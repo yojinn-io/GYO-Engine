@@ -10,6 +10,7 @@
 #include "engine/base/Sha256.hpp"
 
 #include <algorithm>
+#include <map>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -67,6 +68,12 @@ World::World(const Registry& registry, std::string name)
     // Made up front: a bucket's address never changes while a hook records into it.
     for (const Detail::ScheduleRecord& schedule : data.schedules) hookQueues_.push_back(HookQueue{schedule.options.name, {}, 0});
     spikeConflictCheck_ = std::getenv("GYO_SPIKE_CONFLICT") != nullptr;
+    if (const char* cell = std::getenv("GYO_SPIKE_CELL")) {
+        const std::string mode(cell);
+        if (mode == "ga") spikeCellMode_ = SpikeCellMode::Ga;
+        if (mode == "otsu") spikeCellMode_ = SpikeCellMode::Otsu;
+        if (mode == "otsuflat") spikeCellMode_ = SpikeCellMode::OtsuFlat;
+    }
 }
 
 World::HookQueue& World::HookQueueOf(std::string_view schedule) {
@@ -328,6 +335,7 @@ void Push(SystemContext& call, Record record) {
     record.recSeq = (*call.recSeq)++;
     record.emitterZone = call.zone;
     record.level = call.level;
+    record.order = call.callSerial;
     call.queue->push_back(std::move(record));
 }
 
@@ -587,6 +595,37 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
     GYO_ASSERT(!frames_.empty());
     const std::uint32_t level = static_cast<std::uint32_t>(frames_.size() - 1);
 
+    // SPIKE (stamp cell): the marks this level's records meet (cells deeper levels changed
+    // while this level's window was open) and the recording of this level's applies for
+    // every outer level.
+    const bool cellOn = spikeCellMode_ != SpikeCellMode::Off;
+    if (cellOn && cellMarks_.size() < frames_.size()) cellMarks_.resize(frames_.size());
+    const CellMarks* mine = cellOn && !cellMarks_[level].empty() ? &cellMarks_[level] : nullptr;
+    auto markApplied = [&](EntityId entity, ComponentId component, std::uint64_t order, bool present, bool bySpawn) {
+        if (!cellOn) return;
+        for (std::uint32_t f = 0; f < level; ++f) {
+            CellMark& mark = cellMarks_[f][{entity, component}];
+            mark.order = std::max(mark.order, order);
+            mark.present = present;
+            mark.bySpawn = present && bySpawn;
+        }
+    };
+    // Whether a deeper level's apply to the cell supersedes this record (the spike's rule).
+    auto superseded = [&](const Record& r, bool insert) {
+        if (mine == nullptr) return false;
+        const auto it = mine->find({r.entity, r.id});
+        if (it == mine->end()) return false;
+        const CellMark& mark = it->second;
+        if (spikeCellMode_ == SpikeCellMode::Ga) {
+            // One window: remove before every insert or spawn; insert vs insert by order;
+            // a spawn's bundle never beats an insert (spawn, then insert).
+            if (!insert) return mark.present;
+            return mark.present && !mark.bySpawn && r.order < mark.order;
+        }
+        return r.order < mark.order;  // Otsu / OtsuFlat: the later record wins
+    };
+    auto orderKey = [](const Record* r) { return std::make_pair(r->order, r->recSeq); };
+
     // One phase: step 0 applies the hook queue this way, steps 1 to 7 the window's records.
     // pending: records not applied by this phase (step 0 checks the window's zone
     // C inserts too: a zone B hook's despawn recorded before a zone C insert of
@@ -673,13 +712,39 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         }
 
         // Step 3: remove, (EntityId, ComponentId) ascending; OnRemove while the cell is still readable.
-        std::vector<std::pair<EntityId, ComponentId>> removes;
+        // SPIKE (stamp cell) OtsuFlat: inside this phase, per cell, the later of the last
+        // remove and the last insert wins (execution order instead of "remove, then insert").
+        std::map<std::pair<EntityId, ComponentId>, std::pair<std::uint64_t, std::uint32_t>> lastInsert, lastRemove;
+        if (spikeCellMode_ == SpikeCellMode::OtsuFlat) {
+            for (const Record& r : records) {
+                if (r.kind != RecordKind::Insert && r.kind != RecordKind::Remove) continue;
+                auto& table = r.kind == RecordKind::Insert ? lastInsert : lastRemove;
+                auto [it, fresh] = table.try_emplace({r.entity, r.id}, orderKey(&r));
+                if (!fresh) it->second = std::max(it->second, orderKey(&r));
+            }
+        }
+        auto flatLoses = [&](const Record& r) {
+            if (spikeCellMode_ != SpikeCellMode::OtsuFlat) return false;
+            const auto& other = r.kind == RecordKind::Insert ? lastRemove : lastInsert;
+            const auto it = other.find({r.entity, r.id});
+            return it != other.end() && orderKey(&r) < it->second;
+        };
+        std::vector<std::tuple<EntityId, ComponentId, std::uint64_t>> removes;
         for (const Record& r : records) {
-            if (r.kind == RecordKind::Remove) removes.emplace_back(r.entity, r.id);
+            if (r.kind != RecordKind::Remove) continue;
+            if (superseded(r, false) || flatLoses(r)) {
+                ++spikeSkipped_;
+                continue;
+            }
+            removes.emplace_back(r.entity, r.id, r.order);
         }
         std::sort(removes.begin(), removes.end());
-        removes.erase(std::unique(removes.begin(), removes.end()), removes.end());
-        for (const auto& [id, component] : removes) {
+        for (std::size_t i = 0; i < removes.size(); ++i) {
+            const auto [id, component, order] = removes[i];
+            if (i + 1 < removes.size() && std::get<0>(removes[i + 1]) == id && std::get<1>(removes[i + 1]) == component) {
+                continue;  // the cell's last (largest order) remove handles it
+            }
+            markApplied(id, component, order, false, false);
             if (!columns_[component]->Contains(id)) continue;
             auto hooked = RunHooks(HookTrigger::OnRemove, id, component, planPos, schedule, stamp);
             if (!hooked) return hooked;
@@ -704,6 +769,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             }
             MakeAlive(spawn.entity);
             for (Detail::BundleValue& part : spawn.bundle) {
+                markApplied(spawn.entity, part.component, spawn.order, true, true);
                 if (part.value->PutInto(*columns_[part.component], spawn.entity, stamp)) {
                     added.push_back(NewCell{spawn.entity, part.component});
                 }
@@ -714,14 +780,37 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         // largest (planPos, recSeq) of one (entity, component) wins.
         std::vector<Record*> inserts;
         for (Record& r : records) {
-            if (r.kind == RecordKind::Insert) inserts.push_back(&r);
+            if (r.kind != RecordKind::Insert) continue;
+            if (superseded(r, true) || flatLoses(r)) {
+                ++spikeSkipped_;
+                continue;
+            }
+            inserts.push_back(&r);
         }
-        auto insertKey = [](const Record* r) { return std::make_tuple(r->entity, r->id, r->planPos, r->recSeq); };
+        // SPIKE (stamp cell): with a cell mode on, the same-cell order is (order, recSeq):
+        // inside one window of one level it orders like (planPos, recSeq); a record forwarded
+        // from a deeper level carries the order it was recorded with.
+        auto insertKey = [&](const Record* r) {
+            return std::make_tuple(r->entity, r->id, cellOn ? r->order : std::uint64_t{r->planPos}, r->recSeq);
+        };
         std::sort(inserts.begin(), inserts.end(),
                   [&](const Record* a, const Record* b) { return insertKey(a) < insertKey(b); });
         for (std::size_t i = 1; i < inserts.size(); ++i) {
             GYO_ASSERT(insertKey(inserts[i - 1]) != insertKey(inserts[i]));  // the key is unique in a window (F.1)
         }
+        // SPIKE (stamp cell): the outer run level whose pending spawn makes the id, if any.
+        auto outerSpawnLevel = [&](EntityId entity) -> std::optional<std::uint32_t> {
+            if (!cellOn || level == 0) return std::nullopt;
+            for (const Record& r : window_) {
+                if (r.kind == RecordKind::Spawn && r.entity == entity) return r.level;
+            }
+            for (std::uint32_t f = 0; f < level; ++f) {
+                for (const Record& r : HookQueueOf(frames_[f].schedule).records) {
+                    if (r.kind == RecordKind::Spawn && r.entity == entity) return f;
+                }
+            }
+            return std::nullopt;
+        };
         for (std::size_t i = 0; i < inserts.size();) {
             std::size_t end = i + 1;
             while (end < inserts.size() && inserts[end]->entity == inserts[i]->entity && inserts[end]->id == inserts[i]->id) {
@@ -729,9 +818,22 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             }
             Record& winner = *inserts[end - 1];
             if (!std::binary_search(entities_.begin(), entities_.end(), winner.entity)) {
-                droppedMissingEntity_ += end - i;
-            } else if (winner.value->PutInto(*columns_[winner.id], winner.entity, stamp)) {
-                added.push_back(NewCell{winner.entity, winner.id});
+                if (const std::optional<std::uint32_t> f = outerSpawnLevel(winner.entity)) {
+                    // Forward the winner to level f's window (after its spawn, at f's sync point).
+                    Record forwarded = std::move(winner);
+                    forwarded.level = *f;
+                    const auto at = std::upper_bound(window_.begin(), window_.end(), *f,
+                                                     [](std::uint32_t lv, const Record& r) { return lv < r.level; });
+                    window_.insert(at, std::move(forwarded));
+                    ++spikeForwarded_;
+                } else {
+                    droppedMissingEntity_ += end - i;
+                }
+            } else {
+                markApplied(winner.entity, winner.id, winner.order, true, false);
+                if (winner.value->PutInto(*columns_[winner.id], winner.entity, stamp)) {
+                    added.push_back(NewCell{winner.entity, winner.id});
+                }
             }
             i = end;
         }
@@ -780,8 +882,10 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         for (Record& r : records) {
             if (r.kind == RecordKind::ResourceInsert || r.kind == RecordKind::ResourceRemove) resourceOps.push_back(&r);
         }
-        std::sort(resourceOps.begin(), resourceOps.end(), [](const Record* a, const Record* b) {
-            return std::make_tuple(a->id, a->planPos, a->recSeq) < std::make_tuple(b->id, b->planPos, b->recSeq);
+        std::sort(resourceOps.begin(), resourceOps.end(), [&](const Record* a, const Record* b) {
+            const std::uint64_t pa = cellOn ? a->order : a->planPos;
+            const std::uint64_t pb = cellOn ? b->order : b->planPos;
+            return std::make_tuple(a->id, pa, a->recSeq) < std::make_tuple(b->id, pb, b->recSeq);
         });
         for (Record* op : resourceOps) {
             Detail::ResourceBase& slot = *resources_[op->id];
@@ -834,6 +938,13 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
     if (Result step0 = phase(hookRecords, &windowRecords, foreign); !step0) return step0;
     // Steps 1 to 7.
     if (Result rest = phase(windowRecords, nullptr, foreign); !rest) return rest;
+    // SPIKE (stamp cell): this level's window is closed; its marks are used up.
+    if (cellOn) {
+        std::size_t total = 0;
+        for (const CellMarks& t : cellMarks_) total += t.size();
+        spikeMarksPeak_ = std::max(spikeMarksPeak_, total);
+        cellMarks_[level].clear();
+    }
     // Step 8.
     ++syncEpoch_;
     return {};
@@ -841,6 +952,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
 
 void World::DiscardDeferred() noexcept {
     window_.clear();
+    for (CellMarks& t : cellMarks_) t.clear();
     for (HookQueue& queue : hookQueues_) {
         queue.records.clear();
         queue.recSeq = 0;

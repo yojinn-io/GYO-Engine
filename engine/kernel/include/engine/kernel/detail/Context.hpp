@@ -87,6 +87,10 @@ struct Record {
     bool withId = false;
     // SPIKE (nested queue): the run level that recorded it (0 = the outermost Run).
     std::uint32_t level = 0;
+    // SPIKE (stamp cell): the recording call's serial (World::callSerial_). With recSeq
+    // it is one global total order of records in execution order, across run levels
+    // and hook queues; within one window of one level it orders like (planPos, recSeq).
+    std::uint64_t order = 0;
     std::unique_ptr<ValueBox> value;
     std::vector<BundleValue> bundle;
 

@@ -42,6 +42,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <map>
 #include <vector>
 
 namespace GYO::Kernel {
@@ -391,6 +392,36 @@ private:
     [[nodiscard]] std::optional<std::string> CrossLevelConflict(const std::vector<Detail::Record>& applying,
                                                                 const std::vector<const std::vector<Detail::Record>*>& foreign) const;
 
+    // SPIKE (stamp cell): how a pending outer record meets a cell a deeper run level
+    // already changed by a deferred apply.
+    //   Off       the nested-queue spike as it was (outer records apply after, always win).
+    //   Ga        goal A, "as if in one window": an outer remove loses to any deeper insert
+    //             of the cell; an outer insert loses to a later deeper insert; an outer
+    //             insert beats a deeper remove (one window: remove, then insert).
+    //   Otsu      goal B, execution order, across levels only: an outer remove or insert
+    //             loses to any later deeper insert or remove of the cell.
+    //   OtsuFlat  Otsu plus execution order inside one window too (remove vs insert of one
+    //             cell: the later record wins), to see what the flat rule change breaks.
+    // Every mode but Off also forwards a deeper insert into an id an outer level has a
+    // pending spawn of, instead of dropping it, and orders step 5 / 7 by (order, recSeq).
+public:
+    enum class SpikeCellMode : std::uint8_t { Off, Ga, Otsu, OtsuFlat };
+private:
+    SpikeCellMode spikeCellMode_ = SpikeCellMode::Off;
+    struct CellMark {
+        std::uint64_t order = 0;  // the largest record order a deeper level applied to the cell
+        bool present = false;     // whether the last deeper apply left the cell present
+        bool bySpawn = false;     // the last deeper apply that left it present was a spawn's bundle
+    };
+    // Ordered: kernel_guard K2 bans unordered containers and hashes in engine/kernel.
+    using CellMarks = std::map<std::pair<EntityId, ComponentId>, CellMark>;
+    // One table per run level f: the cells deeper levels changed by deferred applies while
+    // level f's window is open; read and cleared at level f's next sync point.
+    std::vector<CellMarks> cellMarks_;
+    std::uint64_t spikeSkipped_ = 0;    // outer records skipped by a cell mark
+    std::uint64_t spikeForwarded_ = 0;  // deeper inserts forwarded to an outer level
+    std::size_t spikeMarksPeak_ = 0;    // the largest total number of marks seen
+
     ChangeStamp stamp_ = 0;
     std::uint64_t syncEpoch_ = 0;
     std::uint64_t callSerial_ = 0;
@@ -429,6 +460,21 @@ struct NestedSpikeAccess {
     }
     static void SetRespawnCheck(World& world, bool on) { world.spikeRespawnCheck_ = on; }
     static void SetConflictCheck(World& world, bool on) { world.spikeConflictCheck_ = on; }
+    static void SetCellMode(World& world, World::SpikeCellMode mode) { world.spikeCellMode_ = mode; }
+    static std::uint64_t Skipped(const World& world) { return world.spikeSkipped_; }
+    static std::uint64_t Forwarded(const World& world) { return world.spikeForwarded_; }
+    static std::size_t MarksPeak(const World& world) { return world.spikeMarksPeak_; }
+    // (level, order) of every record in the one window queue, in queue order.
+    static std::vector<std::pair<std::uint32_t, std::uint64_t>> PendingOrders(const World& world) {
+        std::vector<std::pair<std::uint32_t, std::uint64_t>> out;
+        for (const auto& r : world.window_) out.emplace_back(r.level, r.order);
+        return out;
+    }
+    static std::size_t Marks(const World& world) {
+        std::size_t n = 0;
+        for (const auto& t : world.cellMarks_) n += t.size();
+        return n;
+    }
 };
 
 } // namespace GYO::Kernel
