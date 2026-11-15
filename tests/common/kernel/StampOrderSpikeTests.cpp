@@ -470,7 +470,7 @@ TEST_CASE("spike stamp order S8: three levels, and the despawn in the outer sche
             const std::string l0 = Case([](Registrar& r) { ThreeLevels(r, true); }, host, mode, describe);
             const std::string l1 = Case([](Registrar& r) { ThreeLevels(r, false); }, host, mode, describe);
             const std::string flat = Case(flatBuild, host, mode, describe);
-            MESSAGE("S8 three levels [" << std::string(mode.name) << (alive ? " 5 alive" : " 5 absent") << "] despawn at level 0: " << l0
+            MESSAGE("S8 three levels [" << std::string(mode.name) << std::string(alive ? " 5 alive" : " 5 absent") << "] despawn at level 0: " << l0
                                         << " | at level 1: " << l1 << " | one window: " << flat);
             if (mode.birth == 0) continue;
             if (!alive) {
