@@ -24,6 +24,7 @@ set(GYO_KERNEL_TEST_SOURCES
     NestedQueueSpikeTests.cpp
     StampOrderSpikeTests.cpp
     StampOrderSpikeCost.cpp
+    ConsumeSpikeTests.cpp
     zone_c_fixture/SyntheticSimulation.cpp
     zone_c_fixture/AnotherSimulation.cpp
 )

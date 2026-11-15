@@ -67,13 +67,8 @@ World::World(const Registry& registry, std::string name)
     // Made up front: a bucket's address never changes while a hook records into it.
     for (const Detail::ScheduleRecord& schedule : data.schedules) hookQueues_.push_back(HookQueue{schedule.options.name, {}, 0});
     spikeConflictCheck_ = std::getenv("GYO_SPIKE_CONFLICT") != nullptr;
-    if (const char* birth = std::getenv("GYO_SPIKE_BIRTH")) {
-        const std::string b(birth);
-        spikeBirth_ = b == "i" ? SpikeBirth::Record : b == "ii" ? SpikeBirth::Sync : SpikeBirth::Off;
-    }
-    if (const char* respawn = std::getenv("GYO_SPIKE_RESPAWN")) {
-        spikeRespawn_ = std::string(respawn) == "b1" ? SpikeRespawn::B1 : SpikeRespawn::B2;
-    }
+    if (const char* consume = std::getenv("GYO_SPIKE_CONSUME")) spikeConsume_ = std::string(consume) != "off";
+    if (const char* z5 = std::getenv("GYO_SPIKE_CONSUME_Z5")) spikeConsumeZ5_ = std::string(z5) != "off";
 }
 
 World::HookQueue& World::HookQueueOf(std::string_view schedule) {
@@ -114,9 +109,7 @@ bool World::Despawn(EntityId id) {
             columns_[c]->Erase(id);
         }
     }
-    const auto at = std::lower_bound(entities_.begin(), entities_.end(), id);
-    births_.erase(births_.begin() + (at - entities_.begin()));
-    entities_.erase(at);
+    entities_.erase(std::lower_bound(entities_.begin(), entities_.end(), id));
     ++entitiesEpoch_;
     return true;
 }
@@ -137,18 +130,11 @@ std::optional<ChangeStamp> World::TickStamp(Domain domain, std::uint64_t tick) c
     return slot.stamp;
 }
 
-void World::MakeAlive(EntityId id, ChangeStamp birth) {
+void World::MakeAlive(EntityId id) {
     const auto at = std::lower_bound(entities_.begin(), entities_.end(), id);
     if (at != entities_.end() && *at == id) return;
-    births_.insert(births_.begin() + (at - entities_.begin()), birth);
     entities_.insert(at, id);
     ++entitiesEpoch_;
-}
-
-ChangeStamp World::BirthOf(EntityId id) const {
-    const auto at = std::lower_bound(entities_.begin(), entities_.end(), id);
-    GYO_ASSERT(at != entities_.end() && *at == id);
-    return births_[static_cast<std::size_t>(at - entities_.begin())];
 }
 
 void World::Access(Detail::EntryKind kind, std::uint32_t id, std::uint8_t mode, bool structural) const {
@@ -344,7 +330,6 @@ void Push(SystemContext& call, Record record) {
     record.recSeq = (*call.recSeq)++;
     record.emitterZone = call.zone;
     record.level = call.level;
-    record.stamp = call.stamp;
     call.queue->push_back(std::move(record));
 }
 
@@ -612,55 +597,46 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
     // window's); foreign: the lists that stay pending past this sync point. A record's
     // level tag is not used here: a hook queue's records keep the level of the run that
     // recorded them, which need not be the level the schedule runs at now.
+    // SPIKE (consume): the outer lists, writable: the same lists as foreign (filled below).
+    std::vector<std::vector<Record>*> outerLists;
     auto phase = [&](std::vector<Record>& records, const std::vector<Record>* sameWindow,
                      const std::vector<const std::vector<Record>*>& foreign) -> Result {
         std::vector<const std::vector<Record>*> pending;
         if (sameWindow != nullptr) pending.push_back(sameWindow);
         pending.insert(pending.end(), foreign.begin(), foreign.end());
+        // SPIKE (consume): the ids this phase spawns with SpawnWithId, and the outer
+        // records of those ids that this sync point applies first and takes out:
+        // despawns (step 2) and removes (step 3). Outer inserts stay. Collected
+        // here, taken out after the Z5 recheck (a Z5 hit applies and takes out nothing).
+        std::vector<EntityId> consumeIds;
+        std::vector<const Record*> consumedDespawns;
+        if (spikeConsume_) {
+            for (const Record& r : records) {
+                if (r.kind == RecordKind::Spawn && r.withId) consumeIds.push_back(r.entity);
+            }
+            std::sort(consumeIds.begin(), consumeIds.end());
+            consumeIds.erase(std::unique(consumeIds.begin(), consumeIds.end()), consumeIds.end());
+        }
+        auto consumes = [&](const Record& r) {
+            return (r.kind == RecordKind::Despawn || r.kind == RecordKind::Remove) &&
+                   std::binary_search(consumeIds.begin(), consumeIds.end(), r.entity);
+        };
+        if (!consumeIds.empty()) {
+            for (const std::vector<Record>* list : outerLists) {
+                for (const Record& r : *list) {
+                    if (consumes(r) && r.kind == RecordKind::Despawn) consumedDespawns.push_back(&r);
+                }
+            }
+        }
         // SPIKE K0-16: a SpawnWithId of an id a foreign list still despawns would
         // be applied before that despawn (outer levels apply later); Err instead
         // of the step 4 GYO_ASSERT or a silent reversal of "despawn, then spawn".
-        // SPIKE (stamp order): a despawn record is void when its target, alive now, was
-        // born after the record was made (the record is about an earlier entity of that id).
-        const bool stampRule = spikeBirth_ != SpikeBirth::Off;
-        auto isAlive = [&](EntityId id) { return std::binary_search(entities_.begin(), entities_.end(), id); };
-        auto voidDespawn = [&](EntityId id, ChangeStamp recorded) {
-            return stampRule && isAlive(id) && BirthOf(id) > recorded;
-        };
-        // SPIKE (stamp order) B1 / B2: a spawn of an id that is alive now, which this phase
-        // does not despawn itself, while a foreign list still holds a despawn of it that is
-        // valid for the live entity. Without nesting both records would be in one window
-        // (despawn, then spawn: J-32's rejoin).
-        std::vector<const Record*> early;
-        if (stampRule) {
-            for (const Record& spawn : records) {
-                if (spawn.kind != RecordKind::Spawn || !isAlive(spawn.entity)) continue;
-                const bool ownDespawn = std::any_of(records.begin(), records.end(), [&](const Record& r) {
-                    return r.kind == RecordKind::Despawn && r.entity == spawn.entity;
-                });
-                if (ownDespawn) continue;
-                const Record* found = nullptr;
-                for (const std::vector<Record>* list : foreign) {
-                    for (const Record& other : *list) {
-                        if (found == nullptr && other.kind == RecordKind::Despawn && other.entity == spawn.entity &&
-                            !voidDespawn(other.entity, other.stamp)) {
-                            found = &other;
-                        }
-                    }
-                }
-                if (found == nullptr) continue;  // the step 4 GYO_ASSERT, as today
-                if (spikeRespawn_ == SpikeRespawn::B1) {
-                    return Engine::Base::Err(kernelError(KernelErrorCode::NestedRespawn, "K0-16b1",
-                                                         "a spawn of entity " + std::to_string(spawn.entity) +
-                                                             ", which is alive, while an outer run level still has a"
-                                                             " pending despawn of it; nothing applied"));
-                }
-                early.push_back(found);
-            }
-        }
-        if (spikeRespawnCheck_ && !stampRule) {
+        // SPIKE (consume): with consume on, a SpawnWithId never meets a foreign despawn
+        // of its id here (it consumes them), so only allotter spawns are checked.
+        if (spikeRespawnCheck_) {
             for (const Record& spawn : records) {
                 if (spawn.kind != RecordKind::Spawn) continue;
+                if (spikeConsume_ && spawn.withId) continue;
                 for (const std::vector<Record>* list : foreign) {
                     for (const Record& other : *list) {
                         if (other.kind != RecordKind::Despawn || other.entity != spawn.entity) continue;
@@ -674,15 +650,15 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         }
         // Z5 recheck (spec F.2 steps 0 and 2; B-11): before any despawn of this
         // phase, every zone B emitter's target is checked once; a hit applies none.
+        // SPIKE (consume): the consumed outer despawns get it too when spikeConsumeZ5_ is on.
         std::vector<const Record*> despawnRecords;
         for (const Record& r : records) {
             if (r.kind == RecordKind::Despawn) despawnRecords.push_back(&r);
         }
-        despawnRecords.insert(despawnRecords.end(), early.begin(), early.end());
+        if (spikeConsumeZ5_) despawnRecords.insert(despawnRecords.end(), consumedDespawns.begin(), consumedDespawns.end());
         for (const Record* despawnPtr : despawnRecords) {
             const Record& despawn = *despawnPtr;
             if (despawn.emitterZone != Zone::B) continue;
-            if (voidDespawn(despawn.entity, despawn.stamp)) continue;  // SPIKE: a void despawn is not applied
             const EntityId target = despawn.entity;
             std::string reason;
             for (std::size_t c = 0; c < columns_.size() && reason.empty(); ++c) {
@@ -710,33 +686,40 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             }
         }
 
-        // Step 2: despawn, ascending EntityId, only entities alive now, idempotent.
-        // SPIKE (stamp order): one id recorded several times is applied when any of its
-        // records is valid, so the latest record stamp of the id decides.
-        std::vector<std::pair<EntityId, ChangeStamp>> despawns;
-        for (const Record* r : despawnRecords) despawns.emplace_back(r->entity, r->stamp);
-        std::sort(despawns.begin(), despawns.end());
-        {
-            std::vector<std::pair<EntityId, ChangeStamp>> latest;
-            for (const auto& d : despawns) {
-                if (!latest.empty() && latest.back().first == d.first) {
-                    latest.back().second = d.second;  // ascending: the last one is the latest
-                } else {
-                    latest.push_back(d);
+        // SPIKE (consume): copy what steps 2 and 3 need out of the consumed outer records,
+        // then take them out of the outer lists (the pointers above are dead after this).
+        // Nothing records into an outer list while this sync point applies: only running
+        // Systems record into window_, and hooks record into this schedule's queue, which
+        // is not an outer list (a schedule on the run stack cannot run again: X1).
+        std::vector<EntityId> despawns;
+        std::vector<std::pair<EntityId, ComponentId>> removes;
+        if (!consumeIds.empty()) {
+            for (std::vector<Record>* list : outerLists) {
+                for (const Record& r : *list) {
+                    if (!consumes(r)) continue;
+                    if (r.kind == RecordKind::Despawn) {
+                        despawns.push_back(r.entity);
+                        ++(std::binary_search(entities_.begin(), entities_.end(), r.entity) ? spikeConsumedDespawnAlive_
+                                                                                           : spikeConsumedDespawnAbsent_);
+                    } else {
+                        removes.emplace_back(r.entity, r.id);
+                        ++spikeConsumedRemove_;
+                    }
                 }
+                list->erase(std::remove_if(list->begin(), list->end(), consumes), list->end());
             }
-            despawns = std::move(latest);
+            consumedDespawns.clear();
         }
-        for (const auto& [id, recorded] : despawns) {
+
+        // Step 2: despawn, ascending EntityId, only entities alive now, idempotent.
+        for (const Record& r : records) {
+            if (r.kind == RecordKind::Despawn) despawns.push_back(r.entity);
+        }
+        std::sort(despawns.begin(), despawns.end());
+        despawns.erase(std::unique(despawns.begin(), despawns.end()), despawns.end());
+        for (EntityId id : despawns) {
             const auto at = std::lower_bound(entities_.begin(), entities_.end(), id);
             if (at == entities_.end() || *at != id) continue;
-            if (voidDespawn(id, recorded)) {
-                ++spikeVoidedDespawns_;
-                continue;
-            }
-            if (std::any_of(early.begin(), early.end(), [id = id](const Record* r) { return r->entity == id; })) {
-                ++spikeEarlyDespawns_;
-            }
             // OnRemove for every component first (ascending ComponentId), so each hook still reads the whole
             // entity; then destroy in ascending ComponentId (W-7). (Architect's recommendation (a), pending the user.)
             for (std::size_t c = 0; c < columns_.size(); ++c) {
@@ -747,14 +730,11 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             for (std::size_t c = 0; c < columns_.size(); ++c) {
                 columns_[c]->Erase(id);
             }
-            const auto gone = std::lower_bound(entities_.begin(), entities_.end(), id);
-            births_.erase(births_.begin() + (gone - entities_.begin()));
-            entities_.erase(gone);
+            entities_.erase(std::lower_bound(entities_.begin(), entities_.end(), id));
             ++entitiesEpoch_;
         }
 
         // Step 3: remove, (EntityId, ComponentId) ascending; OnRemove while the cell is still readable.
-        std::vector<std::pair<EntityId, ComponentId>> removes;
         for (const Record& r : records) {
             if (r.kind == RecordKind::Remove) removes.emplace_back(r.entity, r.id);
         }
@@ -783,7 +763,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                 // SpawnWithId must not use an id of this World's allotter range (spec A.1).
                 GYO_ASSERT(!data_->allotterOps.owns(*resources_[*data_->allotter], spawn.entity));
             }
-            MakeAlive(spawn.entity, spikeBirth_ == SpikeBirth::Record ? spawn.stamp : stamp);
+            MakeAlive(spawn.entity);
             for (Detail::BundleValue& part : spawn.bundle) {
                 if (part.value->PutInto(*columns_[part.component], spawn.entity, stamp)) {
                     added.push_back(NewCell{spawn.entity, part.component});
@@ -901,8 +881,10 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
     // Foreign lists: the other levels' window records (window_ now) and the hook
     // queues of the other schedules on the run stack. Applying never pushes into
     // them: only hooks record while Applying, and they record into this schedule's queue.
-    std::vector<const std::vector<Record>*> foreign{&window_};
-    for (std::size_t f = 0; f + 1 < frames_.size(); ++f) foreign.push_back(&HookQueueOf(frames_[f].schedule).records);
+    // SPIKE (consume): a phase may take records out of them (see outerLists).
+    outerLists.push_back(&window_);
+    for (std::size_t f = 0; f + 1 < frames_.size(); ++f) outerLists.push_back(&HookQueueOf(frames_[f].schedule).records);
+    std::vector<const std::vector<Record>*> foreign(outerLists.begin(), outerLists.end());
     if (spikeConflictCheck_ && frames_.size() > 1) {
         for (const std::vector<Record>* applying : {&hookRecords, &windowRecords}) {
             if (std::optional<std::string> conflict = CrossLevelConflict(*applying, foreign)) {
