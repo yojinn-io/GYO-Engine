@@ -91,9 +91,57 @@ std::string StepText(const std::string& schedule, std::uint32_t position, const 
 } // namespace
 
 Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) {
-    World& world = world_;
     // E.5: an Interrupted World runs no more; X-9.
-    GYO_ASSERT(world.state_ == WorldState::Ready);
+    GYO_ASSERT(world_.state_ == WorldState::Ready);
+    return RunPlan(schedule, false);
+}
+
+namespace Detail {
+
+// SPIKE (nested schedule, stack of queues; declaration section 4 items 1 to 4, 9).
+Engine::Base::Result<void, KernelError> RunNestedSchedule(SystemContext& call, std::string_view schedule) {
+    // Shortcuts: a hook, a schedule already running and an Interrupted World are
+    // asserts here, not the Err of the declaration (section 2 item 3).
+    GYO_ASSERT(!call.hook && call.product != nullptr);
+    Product& product = *call.product;
+    World& world = product.world_;
+    GYO_ASSERT(world.state_ == WorldState::Running);
+    for (const std::string& running : product.running_) GYO_ASSERT(running != schedule);
+    // Item 3: membership unchanged up to here (the caller's own bypass would show).
+    std::uint64_t* callerStructure = product.structures_.back();
+    GYO_ASSERT(world.MembershipEpoch() == *callerStructure);
+    // Item 4: the caller level's records go onto the stack; the inner level starts empty.
+    if (world.spike_.singleQueue) {
+        world.nestedLevels_.push_back(World::NestedLevel{std::string(call.schedule), {}});
+    } else {
+        world.nestedLevels_.push_back(World::NestedLevel{std::string(call.schedule), std::move(world.window_)});
+        world.window_.clear();
+    }
+    // Item 5 (shortcut): snapshots retaken; the caller's own writes so far are not checked.
+    if (world.verification_) world.TakeSnapshots();
+    struct Restore {
+        World& world;
+        ~Restore() {
+            // A Plan ends with a sync point, so the inner window is empty unless the run stopped.
+            GYO_ASSERT(world.window_.empty() || world.state_ == WorldState::Interrupted);
+            world.window_ = std::move(world.nestedLevels_.back().window);
+            world.nestedLevels_.pop_back();
+        }
+    };
+    Engine::Base::Result<void, KernelError> result = [&] {
+        Restore restore{world};
+        return product.RunPlan(schedule, true);
+    }();
+    // Item 3: the caller's baseline is the state after the inner run.
+    *callerStructure = world.MembershipEpoch();
+    if (world.verification_ && world.state_ == WorldState::Running) world.TakeSnapshots();
+    return result;
+}
+
+} // namespace Detail
+
+Engine::Base::Result<void, KernelError> Product::RunPlan(std::string_view schedule, bool nested) {
+    World& world = world_;
     const Detail::RegistryData& data = *world_.data_;
     const std::string scheduleName(schedule);
     const Plan* plan = registry_->Frozen().PlanOf(scheduleName);
@@ -120,7 +168,7 @@ Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) 
     // comparison that did not go through the World API is the Host's or a
     // reference kept outside a System; checked before any step, so a sync point
     // at the start of the Plan cannot hide it.
-    if (world.verification_) {
+    if (world.verification_ && !nested) {
         const std::vector<std::string> changed = world.CompareBefore();
         if (!changed.empty()) {
             std::string list;
@@ -139,6 +187,16 @@ Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) 
     RunGuard guard(world, world.state_, &World::DiscardDeferred);
     std::uint64_t structure = world.MembershipEpoch();
     std::string previousStep;
+    // SPIKE: this level on the running stacks, popped on every way out.
+    running_.push_back(scheduleName);
+    structures_.push_back(&structure);
+    struct PopLevel {
+        Product& product;
+        ~PopLevel() {
+            product.running_.pop_back();
+            product.structures_.pop_back();
+        }
+    } popLevel{*this};
 
     for (std::uint32_t position = 0; position < plan->steps.size(); ++position) {
         const Step& step = plan->steps[position];
@@ -189,6 +247,7 @@ Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) 
             call.queue = &world.window_;
             call.recSeq = &recSeq;
             call.locals = &mountState.locals;
+            call.product = this;
 
             Engine::Base::Result<void, KernelError> result = [&]() -> Engine::Base::Result<void, KernelError> {
                 // (1) tlCurrent: the conditions' reads are the System's (spec B-5).
@@ -260,7 +319,8 @@ Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) 
             break;
         }
     }
-    world.state_ = WorldState::Ready;
+    // SPIKE: a nested run returns to its caller's Running.
+    world.state_ = nested ? WorldState::Running : WorldState::Ready;
     guard.Disarm();
     return {};
 }

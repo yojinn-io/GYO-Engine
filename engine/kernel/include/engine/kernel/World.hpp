@@ -262,6 +262,24 @@ public:
     // the Host's to install; the kernel has no platform header).
     void SetBreakHook(std::function<void(const KernelError&)> hook) { breakHook_ = std::move(hook); }
 
+    // SPIKE ONLY (nested schedule, stack of queues; case F): every deferred
+    // record not yet applied: the current window, every saved outer level's
+    // window and every schedule's hook queue. No state check, no W-6.
+    [[nodiscard]] std::size_t SpikePendingRecordCount() const noexcept;
+    // SPIKE ONLY: switches that turn parts of the spike off, to show what each part
+    // catches (mutation-style controls) and to try the case G Err.
+    struct SpikeSwitches {
+        bool z5IgnoresOuter = false;            // Z5 recheck: no outer level at all
+        bool z5NearestOnly = false;             // Z5 recheck: only the nearest outer level
+        bool z5IgnoresOuterHookQueues = false;  // Z5 recheck: outer windows only
+        bool discardKeepsOuter = false;         // DiscardDeferred: keeps the saved outer windows
+        bool respawnErr = false;                // case G: Err instead of the "alive" assert
+        bool singleQueue = false;               // control: no saving, one queue for every level (today's code)
+    };
+    void SpikeSetSwitches(SpikeSwitches switches) noexcept { spike_ = switches; }
+    // SPIKE ONLY: the depth of the saved outer levels.
+    [[nodiscard]] std::size_t SpikeNestedDepth() const noexcept { return nestedLevels_.size(); }
+
 private:
     friend class Product;
     friend Detail::SystemContext* Detail::CurrentCall(World&) noexcept;
@@ -289,6 +307,7 @@ private:
     friend std::optional<EntityId> Detail::Allot(World&);
     friend Detail::DiagnosticsBase* Detail::FindDiagnostics(World&, TypeKey) noexcept;
     friend void Detail::AddDiagnostics(World&, TypeKey, std::unique_ptr<Detail::DiagnosticsBase>);
+    friend Engine::Base::Result<void, KernelError> Detail::RunNestedSchedule(Detail::SystemContext&, std::string_view);
     friend std::optional<KernelError> Detail::CombineCall(Detail::SystemContext&, Engine::Base::Result<void, KernelError>,
                                                           const std::vector<std::string>&);
 
@@ -369,6 +388,18 @@ private:
     };
     std::vector<HookQueue> hookQueues_;
     [[nodiscard]] HookQueue& HookQueueOf(std::string_view schedule);
+
+    // SPIKE (nested schedule, stack of queues): one entry per outer level while a
+    // schedule runs inside an ExclusiveWorld System. window: the outer level's
+    // records not yet applied (applied at the outer level's own sync point, with
+    // its Plan positions); schedule: the outer level's schedule (its hook queue
+    // stays in hookQueues_). The Z5 recheck and DiscardDeferred look at every entry.
+    struct NestedLevel {
+        std::string schedule;
+        std::vector<Detail::Record> window;
+    };
+    std::vector<NestedLevel> nestedLevels_;
+    SpikeSwitches spike_;
 
     ChangeStamp stamp_ = 0;
     std::uint64_t syncEpoch_ = 0;

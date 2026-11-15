@@ -21,6 +21,7 @@ set(GYO_KERNEL_TEST_SOURCES
     AccessCheckTests.cpp
     InitialValueTests.cpp
     StrictOrderTests.cpp
+    NestedQueueSpikeTests.cpp
     zone_c_fixture/SyntheticSimulation.cpp
     zone_c_fixture/AnotherSimulation.cpp
 )

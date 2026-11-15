@@ -25,6 +25,7 @@
 namespace GYO::Kernel {
 
 class World;
+class Product;
 struct AccessSet;
 
 namespace Detail {
@@ -131,6 +132,9 @@ struct SystemContext {
     ComponentId hookComponent = 0;
     // The mount's Local<T> storage (spec B-12: one per mount).
     std::vector<std::pair<TypeKey, std::shared_ptr<void>>>* locals = nullptr;
+    // SPIKE (nested schedule, stack of queues): the Executor running this call,
+    // so an ExclusiveWorld System can run another schedule. nullptr for hooks.
+    Product* product = nullptr;
 };
 
 // The call running on this thread (spec A.6 layer 1: tlCurrent, Verification.cpp),
@@ -212,6 +216,11 @@ void Push(SystemContext& call, Record record);
 // is clean. One error alone is returned as is.
 [[nodiscard]] std::optional<KernelError> CombineCall(SystemContext& call, Engine::Base::Result<void, KernelError> result,
                                                      const std::vector<std::string>& changed);
+
+// SPIKE (nested schedule, stack of queues): runs schedule inside the current
+// ExclusiveWorld System call (Executor.cpp). The outer level's deferred records
+// are kept on the World's level stack until the outer sync point.
+[[nodiscard]] Engine::Base::Result<void, KernelError> RunNestedSchedule(SystemContext& call, std::string_view schedule);
 
 // DiagnosticsWriter<T>'s World-side buffer (B-13).
 [[nodiscard]] DiagnosticsBase* FindDiagnostics(World& world, TypeKey key) noexcept;

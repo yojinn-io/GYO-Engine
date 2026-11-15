@@ -78,6 +78,15 @@ private:
 
     Engine::Base::Result<void, KernelError> Fail(KernelError error);
 
+    // SPIKE (nested schedule): the body of Run; nested: called from an
+    // ExclusiveWorld System through Detail::RunNestedSchedule.
+    Engine::Base::Result<void, KernelError> RunPlan(std::string_view schedule, bool nested);
+    friend Engine::Base::Result<void, KernelError> Detail::RunNestedSchedule(Detail::SystemContext&, std::string_view);
+    // SPIKE: the schedules running now, outermost first, and each level's
+    // membership baseline (W-3, J-3), so a nested run resets its caller's.
+    std::vector<std::string> running_;
+    std::vector<std::uint64_t*> structures_;
+
     const Registry* registry_;
     World world_;
     std::vector<SystemState> systems_;

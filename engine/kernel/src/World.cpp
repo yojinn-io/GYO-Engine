@@ -508,6 +508,17 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         return error;
     };
 
+    // SPIKE (stack of queues): the records of the outer levels not yet applied:
+    // each saved window and each outer schedule's hook queue (decl. section 10 items 1, 18).
+    std::vector<const std::vector<Record>*> outerLists;
+    for (std::size_t l = 0; l < nestedLevels_.size(); ++l) {
+        // Spike mutation switches (SpikeSwitches): none / only the nearest level / no hook queues.
+        if (spike_.z5IgnoresOuter) break;
+        if (spike_.z5NearestOnly && l + 1 != nestedLevels_.size()) continue;
+        outerLists.push_back(&nestedLevels_[l].window);
+        if (!spike_.z5IgnoresOuterHookQueues) outerLists.push_back(&HookQueueOf(nestedLevels_[l].schedule).records);
+    }
+
     // One phase: step 0 applies the hook queue this way, steps 1 to 7 the window's records.
     // pending: records of the same window not applied by this phase (step 0
     // checks the window's zone C inserts too: a zone B hook's despawn recorded
@@ -524,7 +535,10 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                     reason = "it has zone C component '" + data_->components[c].name + "'";
                 }
             }
-            for (const std::vector<Record>* list : {static_cast<const std::vector<Record>*>(&records), &pending}) {
+            // SPIKE (stack of queues): also every saved outer level's window and hook queue.
+            std::vector<const std::vector<Record>*> lists{&records, &pending};
+            lists.insert(lists.end(), outerLists.begin(), outerLists.end());
+            for (const std::vector<Record>* list : lists) {
                 for (const Record& other : *list) {
                     if (!reason.empty()) break;
                     if (other.emitterZone != Zone::C || other.entity != target) continue;
@@ -589,6 +603,22 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         for (std::size_t i = 0; i < spawns.size(); ++i) {
             Record& spawn = *spawns[i];
             GYO_ASSERT(i == 0 || spawns[i - 1]->entity != spawn.entity);  // one id spawned twice in a window
+            // SPIKE (case G): an outer level's despawn of the same id is not applied yet.
+            // Alive: the assert below would fire; not alive: the outer sync point would
+            // later despawn this spawn (not nested: despawn then spawn, the spawn stays).
+            // Both become an Err here.
+            if (spike_.respawnErr) {
+                for (const std::vector<Record>* list : outerLists) {
+                    for (const Record& other : *list) {
+                        if (other.kind == RecordKind::Despawn && other.entity == spawn.entity) {
+                            return Engine::Base::Err(kernelError(
+                                KernelErrorCode::SpikeNestedRespawn, "spike-G",
+                                "a spawn of entity " + std::to_string(spawn.entity) +
+                                    " while an outer level's despawn of it is not applied yet; no spawn applied"));
+                        }
+                    }
+                }
+            }
             GYO_ASSERT(!std::binary_search(entities_.begin(), entities_.end(), spawn.entity));  // alive, not despawned
             if (spawn.withId && data_->allotter) {
                 // SpawnWithId must not use an id of this World's allotter range (spec A.1).
@@ -703,8 +733,19 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
     return {};
 }
 
+std::size_t World::SpikePendingRecordCount() const noexcept {
+    std::size_t count = window_.size();
+    for (const NestedLevel& level : nestedLevels_) count += level.window.size();
+    for (const HookQueue& queue : hookQueues_) count += queue.records.size();
+    return count;
+}
+
 void World::DiscardDeferred() noexcept {
     window_.clear();
+    // SPIKE (stack of queues): every saved outer level too (decl. section 10 item 2).
+    if (!spike_.discardKeepsOuter) {
+        for (NestedLevel& level : nestedLevels_) level.window.clear();
+    }
     for (HookQueue& queue : hookQueues_) {
         queue.records.clear();
         queue.recSeq = 0;

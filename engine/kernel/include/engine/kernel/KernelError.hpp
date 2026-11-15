@@ -57,6 +57,8 @@ enum class KernelErrorCode : std::uint8_t {
     AllotterExhausted,
     // Spec W-1 checked after a sync point with verification on.
     StructureBroken,
+    // SPIKE (nested schedule, case G): a spawn of an id whose despawn an outer level has not applied yet.
+    SpikeNestedRespawn,
 };
 
 [[nodiscard]] std::string_view ToString(KernelErrorCode code) noexcept;
