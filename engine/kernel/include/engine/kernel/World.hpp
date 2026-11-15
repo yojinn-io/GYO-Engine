@@ -135,7 +135,7 @@ public:
     void Insert(EntityId id, T value) {
         const ComponentId component = Detail::ComponentIdOf(*this, KeyOf<T>());
         Access(Detail::EntryKind::Component, component, Detail::kModeWrite, true);
-        MakeAlive(id);
+        MakeAlive(id, WriteStamp());
         TypedColumn<T>(component).Put(id, std::move(value), WriteStamp());
     }
 
@@ -307,7 +307,10 @@ private:
     // The checks of every public access (see the file comment). structural:
     // insert, remove, despawn or resource presence.
     void Access(Detail::EntryKind kind, std::uint32_t id, std::uint8_t mode, bool structural) const;
-    void MakeAlive(EntityId id);
+    // SPIKE (stamp order): birth: the entity's birth stamp when it becomes alive here.
+    void MakeAlive(EntityId id, ChangeStamp birth);
+    // SPIKE (stamp order): the birth stamp of a live entity.
+    [[nodiscard]] ChangeStamp BirthOf(EntityId id) const;
     // The stamp a write through the World API carries: in a run, the current
     // step's; in Ready, the stamp the next step will take (a Host write belongs
     // to the next step, so every mount that has not run since sees it: B-12).
@@ -354,6 +357,8 @@ private:
     bool breakOnKernelError_ = false;
 
     std::vector<EntityId> entities_;
+    // SPIKE (stamp order): births_[i] is the birth stamp of entities_[i] (kept in step).
+    std::vector<ChangeStamp> births_;
     std::vector<std::unique_ptr<Detail::ColumnBase>> columns_;
     std::vector<std::unique_ptr<Detail::ResourceBase>> resources_;
     std::vector<std::unique_ptr<Detail::EventBufferBase>> events_;
@@ -386,6 +391,23 @@ private:
     // SPIKE: the cross-level conflict check; on when the environment variable
     // GYO_SPIKE_CONFLICT is set when the World is made (so every spike case can be rerun with it).
     bool spikeConflictCheck_ = false;
+    // SPIKE (stamp order): which stamp an entity's birth is.
+    //   Off:    the rule is off (births are still kept, as the sync point's stamp);
+    //   Record: (i) the stamp of the step that recorded the spawn;
+    //   Sync:   (ii) the stamp of the sync point that applied the spawn.
+    // With the rule on, a despawn record whose stamp is earlier than the target's
+    // birth is void (it was recorded before this entity existed), and the K0-16 check
+    // above is replaced by the respawn mode below. Environment: GYO_SPIKE_BIRTH=i|ii.
+    enum class SpikeBirth : std::uint8_t { Off, Record, Sync };
+    SpikeBirth spikeBirth_ = SpikeBirth::Off;
+    // SPIKE (stamp order): a spawn of a live id that a foreign list still despawns:
+    //   B1: Err (K0-16b1); B2: apply that despawn now (step 2, OnRemove hooks), then spawn.
+    // Environment: GYO_SPIKE_RESPAWN=b1|b2 (default b2).
+    enum class SpikeRespawn : std::uint8_t { B1, B2 };
+    SpikeRespawn spikeRespawn_ = SpikeRespawn::B2;
+    // SPIKE (stamp order): despawn records found void at a sync point; despawns applied early (B2).
+    std::uint64_t spikeVoidedDespawns_ = 0;
+    std::uint64_t spikeEarlyDespawns_ = 0;
     // SPIKE: the cross-level conflict check (World.cpp): the first pair of a record about to be
     // applied and a record that stays pending past this sync point, described, or nothing.
     [[nodiscard]] std::optional<std::string> CrossLevelConflict(const std::vector<Detail::Record>& applying,
@@ -429,6 +451,22 @@ struct NestedSpikeAccess {
     }
     static void SetRespawnCheck(World& world, bool on) { world.spikeRespawnCheck_ = on; }
     static void SetConflictCheck(World& world, bool on) { world.spikeConflictCheck_ = on; }
+    // SPIKE (stamp order). birth: 0 off, 1 (i) record stamp, 2 (ii) sync stamp; respawn: 1 b1, 2 b2.
+    static void SetStampRule(World& world, int birth, int respawn) {
+        world.spikeBirth_ = birth == 1 ? World::SpikeBirth::Record : birth == 2 ? World::SpikeBirth::Sync : World::SpikeBirth::Off;
+        world.spikeRespawn_ = respawn == 1 ? World::SpikeRespawn::B1 : World::SpikeRespawn::B2;
+    }
+    static ChangeStamp Birth(const World& world, EntityId id) { return world.BirthOf(id); }
+    static std::uint64_t VoidedDespawns(const World& world) { return world.spikeVoidedDespawns_; }
+    static std::uint64_t EarlyDespawns(const World& world) { return world.spikeEarlyDespawns_; }
+    static std::size_t PendingDespawnsOf(const World& world, EntityId id) {
+        std::size_t n = 0;
+        for (const auto& r : world.window_) n += r.kind == Detail::RecordKind::Despawn && r.entity == id;
+        for (const auto& queue : world.hookQueues_) {
+            for (const auto& r : queue.records) n += r.kind == Detail::RecordKind::Despawn && r.entity == id;
+        }
+        return n;
+    }
 };
 
 } // namespace GYO::Kernel

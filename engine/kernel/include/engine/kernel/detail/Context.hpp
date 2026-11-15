@@ -87,6 +87,8 @@ struct Record {
     bool withId = false;
     // SPIKE (nested queue): the run level that recorded it (0 = the outermost Run).
     std::uint32_t level = 0;
+    // SPIKE (stamp order): the stamp of the step (or, for a hook, the sync point) that recorded it.
+    ChangeStamp stamp = 0;
     std::unique_ptr<ValueBox> value;
     std::vector<BundleValue> bundle;
 
