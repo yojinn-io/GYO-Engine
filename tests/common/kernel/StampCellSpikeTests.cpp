@@ -123,6 +123,7 @@ const Config kOneWindow{"one-window", false, CellMode::Off};
 const Config kNow{"nested(now)", true, CellMode::Off};
 const Config kGa{"nested+Ga", true, CellMode::Ga};
 const Config kOtsu{"nested+Otsu", true, CellMode::Otsu};
+const Config kOneWindowGa{"one-window+Ga", false, CellMode::Ga};
 
 template <class Build, class Setup, class Observe>
 std::string Outcome(Build build, const Config& c, Setup setup, Observe observe) {
@@ -372,6 +373,23 @@ SystemResult RequestsA1After(CommandsFor<Inserts<ReqA>, Removes<>> c) {
     return Ok();
 }
 
+SystemResult InsertsTag1Into800(CommandsFor<Inserts<Tag>, Removes<>> c) {
+    c.Insert(800, Tag{1});
+    return Ok();
+}
+SystemResult RemovesTagOf800(CommandsFor<Inserts<>, Removes<Tag>> c) {
+    c.Remove<Tag>(800);
+    return Ok();
+}
+SystemResult Spawns800(SpawnWithId<Bundle<Tag>> spawn) {
+    spawn.New(800, Tag{8});
+    return Ok();
+}
+auto TagOf800 = [](Rig& rig) {
+    const Tag* t = rig.world().Get<Tag>(800);
+    return "Tag=" + Opt(t ? &t->t : nullptr) + " dropped=" + std::to_string(rig.world().DroppedMissingEntity());
+};
+
 // Order check: P before X, Q inner, R after X each insert into their own entity and look
 // at the queue's (level, order) pairs.
 std::vector<std::pair<std::uint32_t, std::uint64_t>>& Seen() {
@@ -435,6 +453,22 @@ TEST_CASE("spike stamp cell C7: reverse directions and outer records after X") {
         CHECK(row.now == "R=1 T=20");
         CHECK(row.ga == "R=1 T=20");    // goal Ga would want R=1 T=10: not reached
         CHECK(row.otsu == "R=1 T=20");  // execution order: R=2 filled T first; R=1 overwrites, no refill
+    }
+    SUBCASE("(f) outer insert Tag=1 into 800 before X, inner SpawnWithId(800) with Tag=8") {
+        const Row row = Table("C7f ins vs spawn", [](Registrar& r, bool nested) { Data(r); Before<&InsertsTag1Into800, &Spawns800>(r, nested); },
+                              NoSetup, TagOf800);
+        CHECK(row.oneWindow == "Tag=1 dropped=0");  // spawn, then insert
+        CHECK(row.now == "Tag=1 dropped=0");
+        CHECK(row.ga == "Tag=1 dropped=0");         // a spawn's bundle never beats an insert
+        CHECK(row.otsu == "Tag=8 dropped=0");       // execution order: the insert came first (into nothing)
+    }
+    SUBCASE("(g) outer remove of Tag on 800 before X, inner SpawnWithId(800) with Tag=8") {
+        const Row row = Table("C7g rem vs spawn", [](Registrar& r, bool nested) { Data(r); Before<&RemovesTagOf800, &Spawns800>(r, nested); },
+                              NoSetup, TagOf800);
+        CHECK(row.oneWindow == "Tag=8 dropped=0");  // remove (nothing there), then spawn
+        CHECK(row.now == "Tag=none dropped=0");
+        CHECK(row.ga == "Tag=8 dropped=0");
+        CHECK(row.otsu == "Tag=8 dropped=0");
     }
     SUBCASE("(e) orders: P before X < every inner record < R after X") {
         Seen().clear();
@@ -582,6 +616,33 @@ TEST_CASE("spike stamp cell C9: three levels and hook records") {
         CHECK(row.ga == "C=5");
         CHECK(row.otsu == "C=5");
     }
+}
+
+template <auto InnerInsert>
+void ThreeLevelsSpawn(Registrar& r, bool nested) {
+    Data(r);
+    InnerSchedules(r);
+    if (nested) {
+        r.AddSystem<&Spawns600>(B("P", "A", {"X0"}));
+        r.AddSystem<&RunsInner>(B("X0", "A"));
+        r.AddSystem<&RunsInner2>(In("X1", Zone::B, "Inner", "X"));
+        r.AddSystem<InnerInsert>(In("Q", Zone::B, "Inner2", "X"));
+    } else {
+        r.AddSystem<&Spawns600>(B("P", "A", {"Q"}));
+        r.AddSystem<InnerInsert>(B("Q", "A"));
+    }
+}
+
+TEST_CASE("spike stamp cell C9d: three levels: Tick spawns 600 before X0, Inner2 inserts into 600") {
+    const Row row = Table("C9d 3-level forward", &ThreeLevelsSpawn<&InsertsModeInto600>, NoSetup, [](Rig& rig) {
+        const Mode* m = rig.world().Get<Mode>(600);
+        return "V=" + Opt(m ? &m->m : nullptr) + " dropped=" + std::to_string(rig.world().DroppedMissingEntity()) +
+               " fwd=" + std::to_string(NestedSpikeAccess::Forwarded(rig.world()));
+    });
+    CHECK(row.oneWindow == "V=5 dropped=0 fwd=0");
+    CHECK(row.now == "V=none dropped=1 fwd=0");
+    CHECK(row.ga == "V=5 dropped=0 fwd=1");  // forwarded from level 2 straight to level 0
+    CHECK(row.otsu == row.ga);
 }
 
 // ======== C10: the driving System runs Inner k = 0, 1, 3 times; each run twice
@@ -752,10 +813,11 @@ SystemResult CostQ(CommandsFor<Inserts<Tag>, Removes<>> c) {
 TEST_CASE("spike stamp cell cost: one Tick with n outer and n inner inserts") {
     for (int n : {100, 10000}) {
         for (bool overlap : {true, false}) {
-            for (const Config* c : {&kNow, &kGa, &kOtsu}) {
+            for (const Config* c : {&kOneWindow, &kOneWindowGa, &kNow, &kGa, &kOtsu}) {
                 CostN() = n;
                 CostOverlap() = overlap;
-                auto rig = MakeRig([](Registrar& r) { Data(r); Before<&CostP, &CostQ>(r, true); }, false);
+                const bool nested = c->nested;
+                auto rig = MakeRig([nested](Registrar& r) { Data(r); Before<&CostP, &CostQ>(r, nested); }, false);
                 NestedSpikeAccess::SetCellMode(rig->world(), c->mode);
                 for (int e = 1; e <= 2 * n; ++e) rig->world().Insert(static_cast<EntityId>(e), Mode{0});
                 for (int warm = 0; warm < 2; ++warm) KERNEL_REQUIRE_RUN_OK(rig->Run());
