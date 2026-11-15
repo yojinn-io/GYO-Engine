@@ -32,7 +32,7 @@ SystemResult CostDespawnsAll(Despawn d) {
 
 TEST_CASE("spike stamp order cost: one sync point with N despawns of live entities") {
     const char* birth = std::getenv("GYO_SPIKE_BIRTH");
-    MESSAGE("GYO_SPIKE_BIRTH=" << (birth ? birth : "(unset)") << " sizeof(Record)=" << sizeof(GYO::Kernel::Detail::Record));
+    MESSAGE("GYO_SPIKE_BIRTH=" << std::string(birth ? birth : "(unset)") << " sizeof(Record)=" << sizeof(GYO::Kernel::Detail::Record));
     for (const std::uint32_t n : {100U, 10000U}) {
         CostN() = n;
         std::vector<std::int64_t> samples;

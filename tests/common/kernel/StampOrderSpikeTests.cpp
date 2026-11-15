@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -187,7 +188,7 @@ TEST_CASE("spike stamp order S1: case (a): outer despawn of 5 (absent), inner Sp
                                         [](World&) {}, mode, describe);
         const std::string flat = Case([](Registrar& r) { Data(r); Pair<&DespawnsFive, &SpawnsFiveTag55>(r, false); TagHooks(r); },
                                       [](World&) {}, mode, describe);
-        MESSAGE("S1 [" << mode.name << "] nested: " << nested << " | one window: " << flat << " | log: " << Join(Log()));
+        MESSAGE("S1 [" << std::string(mode.name) << "] nested: " << nested << " | one window: " << flat << " | log: " << Join(Log()));
         // Expected with the rule: the new 5 stays with its Tag; OnAdd once; nothing dropped.
         if (mode.birth != 0) CHECK(nested.rfind("ok Tag=55 hooks=[add-tag:5=55] dropped=0 voided=1", 0) == 0);
         CHECK(flat.rfind("ok Tag=55 hooks=[add-tag:5=55] dropped=0 voided=0", 0) == 0);
@@ -201,7 +202,7 @@ TEST_CASE("spike stamp order S1c: case (a) with a zone C bundle: outer zone B de
                                         [](World&) {}, mode, describe);
         const std::string flat = Case([](Registrar& r) { Data(r); Pair<&DespawnsFive, &SpawnsFivePos>(r, false, Zone::B, Zone::C); },
                                       [](World&) {}, mode, describe);
-        MESSAGE("S1c [" << mode.name << "] nested: " << nested << " | one window: " << flat);
+        MESSAGE("S1c [" << std::string(mode.name) << "] nested: " << nested << " | one window: " << flat);
         // Expected (same as one window): what one window gives.
         if (mode.birth != 0) CHECK(nested.substr(0, nested.find(" voided")) == flat.substr(0, flat.find(" voided")));
     }
@@ -220,7 +221,7 @@ TEST_CASE("spike stamp order S2: case (b): 5 alive, outer despawn of 5, inner Sp
         const std::string fullLog = Join(Log());
         const std::string flat = Case([](Registrar& r) { Data(r); Pair<&DespawnsFive, &SpawnsFiveTag55>(r, false); TagHooks(r); },
                                       host, mode, describe);
-        MESSAGE("S2 [" << mode.name << "] nested: " << nested << " | one window: " << flat << " | nested log: " << fullLog);
+        MESSAGE("S2 [" << std::string(mode.name) << "] nested: " << nested << " | one window: " << flat << " | nested log: " << fullLog);
         CHECK(flat.rfind("ok Tag=55 hooks=[remove-tag:5=5 add-tag:5=55]", 0) == 0);
         if (mode.birth != 0 && mode.respawn == 1) {
             // Expected b1: Err at the inner sync point; nothing of it applied; old 5 kept.
@@ -239,12 +240,11 @@ TEST_CASE("spike stamp order S2: case (b): 5 alive, outer despawn of 5, inner Sp
 TEST_CASE("spike stamp order S3: outer despawn of 7, inner SpawnWithId(5)") {
     auto describe = [](World& w) { return "5:" + TagOf(w, 5) + " 7:" + TagOf(w, 7); };
     for (const Mode2 mode : {kOff, kIb1, kIIb2}) {
-        SUBCASE((std::string("5 absent ") + mode.name).c_str()) {}
         const std::string nested = Case([](Registrar& r) { Data(r); Pair<&DespawnsSeven, &SpawnsFiveTag55>(r, true); },
                                         [](World& w) { w.Insert(7, Tag{7}); }, mode, describe);
         const std::string flat = Case([](Registrar& r) { Data(r); Pair<&DespawnsSeven, &SpawnsFiveTag55>(r, false); },
                                       [](World& w) { w.Insert(7, Tag{7}); }, mode, describe);
-        MESSAGE("S3 5-absent [" << mode.name << "] nested: " << nested << " | one window: " << flat);
+        MESSAGE("S3 5-absent [" << std::string(mode.name) << "] nested: " << nested << " | one window: " << flat);
         CHECK(nested.rfind("ok 5:Tag=55 7:dead voided=0 early=0", 0) == 0);
         CHECK(flat.rfind("ok 5:Tag=55 7:dead voided=0 early=0", 0) == 0);
         // 5 alive as well: no despawn of 5 anywhere, so the step 4 GYO_ASSERT as today.
@@ -252,7 +252,7 @@ TEST_CASE("spike stamp order S3: outer despawn of 7, inner SpawnWithId(5)") {
                                          [](World& w) { w.Insert(7, Tag{7}); w.Insert(5, Tag{5}); }, mode, describe);
         const std::string flat5 = Case([](Registrar& r) { Data(r); Pair<&DespawnsSeven, &SpawnsFiveTag55>(r, false); },
                                        [](World& w) { w.Insert(7, Tag{7}); w.Insert(5, Tag{5}); }, mode, describe);
-        MESSAGE("S3 5-alive [" << mode.name << "] nested: " << nested5 << " | one window: " << flat5);
+        MESSAGE("S3 5-alive [" << std::string(mode.name) << "] nested: " << nested5 << " | one window: " << flat5);
         CHECK(nested5.rfind("ASSERT(", 0) == 0);
         CHECK(nested5.find("alive, not despawned") == std::string::npos);  // the expression text, not the comment
         CHECK(flat5.rfind("ASSERT(", 0) == 0);
@@ -269,7 +269,7 @@ SystemResult SpawnsFourTag44(SpawnWithId<Bundle<Tag>> s) {
 
 TEST_CASE("spike stamp order S4: one sync point: despawn then SpawnWithId of one id; SpawnWithId then despawn of one id") {
     auto two = [](auto first, auto second) {
-        return [first, second](Registrar& r) {
+        return [](Registrar& r) {
             Data(r);
             TagHooks(r);
             r.AddSystem<decltype(first)::value>(B("First", "A", {"Second"}));
@@ -287,7 +287,7 @@ TEST_CASE("spike stamp order S4: one sync point: despawn then SpawnWithId of one
         const std::string rejoinRev = Case(two(SF{}, DF{}), [](World& w) { w.Insert(4, Tag{4}); }, mode, d4);
         const std::string spawnThenDespawn = Case(two(S5{}, D5{}), [](World&) {}, mode, d5);
         const std::string despawnThenSpawn = Case(two(D5{}, S5{}), [](World&) {}, mode, d5);
-        MESSAGE("S4 [" << mode.name << "] despawn4->spawn4: " << rejoin << " | spawn4->despawn4: " << rejoinRev
+        MESSAGE("S4 [" << std::string(mode.name) << "] despawn4->spawn4: " << rejoin << " | spawn4->despawn4: " << rejoinRev
                        << " | spawn5->despawn5 (5 absent): " << spawnThenDespawn << " | despawn5->spawn5: " << despawnThenSpawn);
         // Expected (spec F.2, J-32): the rejoin keeps the new 4 and the hooks see remove then add, in either order.
         CHECK(rejoin.rfind("ok 4:Tag=44 hooks=[remove-tag:4=4 add-tag:4=44] voided=0", 0) == 0);
@@ -329,7 +329,7 @@ TEST_CASE("spike stamp order S5: no nesting, across sync points: a despawn of a 
             r.AddSystem<&DespawnsOut>(B("D", "B"));
         }, [](World& w) { w.SetResource(Out{0}); w.SetResource(RangeAllotter::Of(100, 199)); }, mode,
             [](World& w) { return "N=" + std::to_string(w.Resource<Out>()->value) + ":" + TagOf(w, static_cast<EntityId>(w.Resource<Out>()->value)); });
-        MESSAGE("S5 [" << mode.name << "] despawn E: " << a << " | SpawnWithId A, despawn B: " << b << " | Spawn A, despawn B: " << c);
+        MESSAGE("S5 [" << std::string(mode.name) << "] despawn E: " << a << " | SpawnWithId A, despawn B: " << b << " | Spawn A, despawn B: " << c);
         CHECK(a.rfind("ok 1:dead voided=0", 0) == 0);
         CHECK(b.rfind("ok 6:dead voided=0", 0) == 0);
         CHECK(c.rfind("ok N=100:dead voided=0", 0) == 0);
@@ -349,7 +349,7 @@ TEST_CASE("spike stamp order S6: outer Spawn gets N (not applied), inner despawn
         auto host = [](World& w) { w.SetResource(Out{0}); w.SetResource(RangeAllotter::Of(100, 199)); };
         const std::string nested = Case([](Registrar& r) { Data(r, true); Pair<&AllotSpawn, &DespawnsOut>(r, true); }, host, mode, describe);
         const std::string flat = Case([](Registrar& r) { Data(r, true); Pair<&AllotSpawn, &DespawnsOut>(r, false); }, host, mode, describe);
-        MESSAGE("S6 [" << mode.name << "] nested: " << nested << " | one window: " << flat);
+        MESSAGE("S6 [" << std::string(mode.name) << "] nested: " << nested << " | one window: " << flat);
         // Expected by execution order (the despawn runs after the Spawn handed out N): N dead.
         CHECK(nested.rfind("ok N=100:dead", 0) == 0);
     }
@@ -389,7 +389,7 @@ TEST_CASE("spike stamp order S7: previous Q (outer despawn E, inner insert into 
         };
         const std::string qn = Case(qBuild(true), [](World& w) { w.Insert(1, Tag{0}); }, mode, qDescribe);
         const std::string qf = Case(qBuild(false), [](World& w) { w.Insert(1, Tag{0}); }, mode, qDescribe);
-        MESSAGE("S7 Q [" << mode.name << "] nested: " << qn << " | one window: " << qf);
+        MESSAGE("S7 Q [" << std::string(mode.name) << "] nested: " << qn << " | one window: " << qf);
         // Expected: unchanged from the previous round.
         CHECK(qn.rfind("ok alive(E)=0 hooks=[OnAdd(Mode,1) OnRemove(Mode,1)] dropped=0 voided=0", 0) == 0);
         CHECK(qf.rfind("ok alive(E)=0 hooks=[] dropped=1 voided=0", 0) == 0);
@@ -403,7 +403,7 @@ TEST_CASE("spike stamp order S7: previous Q (outer despawn E, inner insert into 
         };
         const std::string bn = Case(bBuild, [](World& w) { w.Insert(1, Tag{0}); }, mode,
                                     [](World& w) { return "alive(E)=" + std::to_string(w.Alive(1)); });
-        MESSAGE("S7 B [" << mode.name << "] nested: " << bn);
+        MESSAGE("S7 B [" << std::string(mode.name) << "] nested: " << bn);
         CHECK(bn.rfind("Err(Z5 at Inner) alive(E)=1", 0) == 0);
     }
 }
@@ -470,7 +470,7 @@ TEST_CASE("spike stamp order S8: three levels, and the despawn in the outer sche
             const std::string l0 = Case([](Registrar& r) { ThreeLevels(r, true); }, host, mode, describe);
             const std::string l1 = Case([](Registrar& r) { ThreeLevels(r, false); }, host, mode, describe);
             const std::string flat = Case(flatBuild, host, mode, describe);
-            MESSAGE("S8 three levels [" << mode.name << (alive ? " 5 alive" : " 5 absent") << "] despawn at level 0: " << l0
+            MESSAGE("S8 three levels [" << std::string(mode.name) << (alive ? " 5 alive" : " 5 absent") << "] despawn at level 0: " << l0
                                         << " | at level 1: " << l1 << " | one window: " << flat);
             if (mode.birth == 0) continue;
             if (!alive) {
@@ -490,11 +490,11 @@ TEST_CASE("spike stamp order S8: three levels, and the despawn in the outer sche
         auto host = [](World& w) { w.Insert(5, Mode{5}); };
         const std::string ceN = Case([](Registrar& r) { HookQueueCase<&HookDespawnsSelf, &SpawnsFiveMode55>(r, true); }, host, mode, modeDescribe);
         const std::string ceF = Case([](Registrar& r) { HookQueueCase<&HookDespawnsSelf, &SpawnsFiveMode55>(r, false); }, host, mode, modeDescribe);
-        MESSAGE("S8 CE-2 (b) [" << mode.name << "] nested: " << ceN << " | one window (R in stage B): " << ceF);
+        MESSAGE("S8 CE-2 (b) [" << std::string(mode.name) << "] nested: " << ceN << " | one window (R in stage B): " << ceF);
         // (a) version: the hook despawns 6 (absent); the inner schedule spawns 6.
         const std::string caN = Case([](Registrar& r) { HookQueueCase<&HookDespawnsNext, &SpawnsSixMode66>(r, true); }, host, mode, modeDescribe);
         const std::string caF = Case([](Registrar& r) { HookQueueCase<&HookDespawnsNext, &SpawnsSixMode66>(r, false); }, host, mode, modeDescribe);
-        MESSAGE("S8 CE-2 (a) [" << mode.name << "] nested: " << caN << " | one window (R in stage B): " << caF);
+        MESSAGE("S8 CE-2 (a) [" << std::string(mode.name) << "] nested: " << caN << " | one window (R in stage B): " << caF);
         CHECK(ceF.rfind("ok 5:Mode=55 6:dead hooks=[hook-despawn:5 remove-mode:5=5 add-mode:5=55]", 0) == 0);
         CHECK(caF.rfind("ok 5:Mode=5 6:Mode=66 hooks=[hook-despawn:6 add-mode:6=66]", 0) == 0);
         if (mode.birth == 0) continue;
@@ -521,13 +521,13 @@ TEST_CASE("spike stamp order S9: two despawns of one entity (outer and inner); d
     for (const Mode2 mode : {kOff, kIb1, kIIb2, kIb2}) {
         const std::string a = Case([](Registrar& r) { Data(r); TagHooks(r); Pair<&DespawnsFive, &DespawnsFive>(r, true); }, host, mode, describe);
         const std::string af = Case([](Registrar& r) { Data(r); TagHooks(r); Pair<&DespawnsFive, &DespawnsFive>(r, false); }, host, mode, describe);
-        MESSAGE("S9 two despawns [" << mode.name << "] nested: " << a << " | one window: " << af);
+        MESSAGE("S9 two despawns [" << std::string(mode.name) << "] nested: " << a << " | one window: " << af);
         CHECK(a.rfind("ok 5:dead hooks=[remove-tag:5=5] voided=0", 0) == 0);
         CHECK(af.rfind("ok 5:dead hooks=[remove-tag:5=5] voided=0", 0) == 0);
 
         const std::string b = Case([](Registrar& r) { Data(r); TagHooks(r); Pair<&DespawnsFive, &DespawnsAndSpawnsFive>(r, true); }, host, mode, describe);
         const std::string bf = Case([](Registrar& r) { Data(r); TagHooks(r); Pair<&DespawnsFive, &DespawnsAndSpawnsFive>(r, false); }, host, mode, describe);
-        MESSAGE("S9 outer despawn, inner despawn+spawn [" << mode.name << "] nested: " << b << " | one window: " << bf);
+        MESSAGE("S9 outer despawn, inner despawn+spawn [" << std::string(mode.name) << "] nested: " << b << " | one window: " << bf);
         CHECK(bf.rfind("ok 5:Tag=55 hooks=[remove-tag:5=5 add-tag:5=55]", 0) == 0);
         if (mode.birth != 0) CHECK(b.rfind("ok 5:Tag=55 hooks=[remove-tag:5=5 add-tag:5=55] voided=1 early=0", 0) == 0);
 
@@ -564,8 +564,8 @@ TEST_CASE("spike stamp order S9: two despawns of one entity (outer and inner); d
         const std::string cf = Case(twoStagesFlat, host, mode, describe);
         const std::string d = Case(oneStage, host, mode, describe);
         const std::string df = Case(oneStageFlat, host, mode, describe);
-        MESSAGE("S9 two spawns, two stages [" << mode.name << "] nested: " << c << " | one window/two stages: " << cf);
-        MESSAGE("S9 two spawns, one stage [" << mode.name << "] nested: " << d << " | one window: " << df);
+        MESSAGE("S9 two spawns, two stages [" << std::string(mode.name) << "] nested: " << c << " | one window/two stages: " << cf);
+        MESSAGE("S9 two spawns, one stage [" << std::string(mode.name) << "] nested: " << d << " | one window: " << df);
         // Expected: the same GYO_ASSERT as without nesting (alive, not despawned / one id spawned twice).
         CHECK(cf.rfind("ASSERT(", 0) == 0);
         CHECK(df.rfind("ASSERT(", 0) == 0);
@@ -590,7 +590,7 @@ TEST_CASE("spike stamp order S11 (extra): outer remove of Tag from 5 (absent), i
                                    [](World&) {}, mode, describe);
         const std::string f = Case([](Registrar& r) { Data(r); TagHooks(r); Pair<&RemovesTagFromFive, &SpawnsFiveTag55>(r, false); },
                                    [](World&) {}, mode, describe);
-        MESSAGE("S11 [" << mode.name << "] nested: " << n << " | one window: " << f);
+        MESSAGE("S11 [" << std::string(mode.name) << "] nested: " << n << " | one window: " << f);
         CHECK(f.rfind("ok 5:Tag=55 hooks=[add-tag:5=55]", 0) == 0);
         // Expected (same as one window): the new 5 keeps its Tag. The despawn rule does not cover removes.
         CHECK(n.rfind("ok 5:Tag=55 hooks=[add-tag:5=55]", 0) == 0);
@@ -647,7 +647,7 @@ TEST_CASE("spike stamp order S12 (extra): no nesting: hook-queue despawns and sp
             r.Hook<Tag, &HookSpawnsNine>(HookTrigger::OnAdd, {.name = "HS9", .zone = Zone::B});
             r.AddSystem<&TickOneDespawnsNine>(B("D", "B"));
         }, [](World& w) { w.Insert(1, Mode{1}); }, mode, nine);
-        MESSAGE("S12 [" << mode.name << "] (a) Tick hook despawn 9, Frame spawn 9, Tick: " << a << " | (b) Host makes 9: " << b
+        MESSAGE("S12 [" << std::string(mode.name) << "] (a) Tick hook despawn 9, Frame spawn 9, Tick: " << a << " | (b) Host makes 9: " << b
                         << " | (c) hook spawn 9 queued, stage B despawn 9: " << c);
         // Recorded as found (no expectation that the rule leaves these unchanged).
         if (mode.birth == 0) {
