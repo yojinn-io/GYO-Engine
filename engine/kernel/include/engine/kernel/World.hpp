@@ -383,6 +383,13 @@ private:
     std::vector<RunFrame> frames_;
     // SPIKE: the K0-16 check (a SpawnWithId of an id an outer level still despawns) on or off.
     bool spikeRespawnCheck_ = true;
+    // SPIKE: the cross-level conflict check; on when the environment variable
+    // GYO_SPIKE_CONFLICT is set when the World is made (so every spike case can be rerun with it).
+    bool spikeConflictCheck_ = false;
+    // SPIKE: the cross-level conflict check (World.cpp): the first pair of a record about to be
+    // applied and a record that stays pending past this sync point, described, or nothing.
+    [[nodiscard]] std::optional<std::string> CrossLevelConflict(const std::vector<Detail::Record>& applying,
+                                                                const std::vector<const std::vector<Detail::Record>*>& foreign) const;
 
     ChangeStamp stamp_ = 0;
     std::uint64_t syncEpoch_ = 0;
@@ -421,6 +428,7 @@ struct NestedSpikeAccess {
         return n;
     }
     static void SetRespawnCheck(World& world, bool on) { world.spikeRespawnCheck_ = on; }
+    static void SetConflictCheck(World& world, bool on) { world.spikeConflictCheck_ = on; }
 };
 
 } // namespace GYO::Kernel

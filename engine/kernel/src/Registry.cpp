@@ -31,6 +31,7 @@ std::string_view ToString(KernelErrorCode code) noexcept {
     case KernelErrorCode::StructureBroken: return "StructureBroken";
     case KernelErrorCode::NestedRunRejected: return "NestedRunRejected";
     case KernelErrorCode::NestedRespawn: return "NestedRespawn";
+    case KernelErrorCode::NestedConflict: return "NestedConflict";
     }
     return "Unknown";
 }

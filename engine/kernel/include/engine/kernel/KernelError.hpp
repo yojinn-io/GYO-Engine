@@ -61,6 +61,8 @@ enum class KernelErrorCode : std::uint8_t {
     NestedRunRejected,
     // SPIKE (nested queue): a SpawnWithId of an id an outer level still has a pending despawn of.
     NestedRespawn,
+    // SPIKE (nested queue): a record about to be applied pairs with a record an outer level keeps pending.
+    NestedConflict,
 };
 
 [[nodiscard]] std::string_view ToString(KernelErrorCode code) noexcept;

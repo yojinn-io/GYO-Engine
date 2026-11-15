@@ -836,6 +836,81 @@ TEST_CASE("spike nested queue T: a zone C insert left in Tick's hook queue by it
     CHECK(results[0] == results[1]);
 }
 
+// ---- Y (cross-level conflict check: probes for false blocks). Each probe: nested
+// and one-window results with the check off, then nested with the check on.
+
+SystemResult YPInsertsTag2(CommandsFor<Inserts<Tag>, Removes<>> c) {
+    c.Insert(1, Tag{2});
+    return Ok();
+}
+SystemResult YInsertsVel(CommandsFor<Inserts<Pos>, Removes<>> c) {
+    c.Insert(1, Pos{3});
+    return Ok();
+}
+SystemResult YQInsertsTagOther(CommandsFor<Inserts<Tag>, Removes<>> c) {
+    c.Insert(2, Tag{2});
+    return Ok();
+}
+SystemResult YQRequestsOther(CommandsFor<Inserts<ReqA>, Removes<>> c) {
+    c.Insert(2, ReqA{3});
+    return Ok();
+}
+
+struct Probe {
+    std::string name;
+    void (*build)(Registrar&, bool nested);
+};
+
+std::string YState(World& w) {
+    const Tag* t1 = w.Get<Tag>(1);
+    const Tag* t2 = w.Get<Tag>(2);
+    const Pos* p1 = w.Get<Pos>(1);
+    return "tag1=" + Opt(t1 ? &t1->t : nullptr) + " tag2=" + Opt(t2 ? &t2->t : nullptr) + " pos1=" + Opt(p1 ? &p1->x : nullptr);
+}
+
+TEST_CASE("spike nested queue Y: cross-level conflict check, false-block probes") {
+    const std::vector<Probe> probes = {
+        // Same value on both sides: every order gives Tag=2.
+        {"same value insert-insert", [](Registrar& r, bool nested) { Data(r); Pair<&YPInsertsTag2, &YPInsertsTag2>(r, nested); }},
+        // The outer insert is recorded after X (Q2 after X): outer applies last in both shapes.
+        {"outer insert after X vs inner insert", [](Registrar& r, bool nested) {
+             Data(r);
+             r.Schedule(ClockSchedule("Inner", Domain::Frame, {"X"}));
+             if (nested) {
+                 r.AddSystem<&RunsInner>(B("X", "A", {"P2"}));
+                 r.AddSystem<&OQInserts>(In("Q", Zone::B, "Inner", "X"));
+             } else {
+                 r.AddSystem<&OQInserts>(B("Q", "A", {"P2"}));
+             }
+             r.AddSystem<&OPInserts>(B("P2", "A"));
+         }},
+        // Control: different components on one entity.
+        {"control: different components", [](Registrar& r, bool nested) { Data(r); Pair<&OPInserts, &YInsertsVel>(r, nested, Zone::B, Zone::C); }},
+        // Control: same component, different entities.
+        {"control: different entities", [](Registrar& r, bool nested) { Data(r); Pair<&OPInserts, &YQInsertsTagOther>(r, nested); }},
+        // Control: funnel requests on different entities.
+        {"control: funnel, different entities", [](Registrar& r, bool nested) { Data(r); FunnelData(r); Pair<&JPRequests, &YQRequestsOther>(r, nested); }},
+        // K: outer request, inner explicit target.
+        {"K: outer request, inner explicit target", [](Registrar& r, bool nested) { Data(r); FunnelData(r); Pair<&JPRequests, &KQInsertsTgt>(r, nested); }},
+    };
+    for (const Probe& probe : probes) {
+        std::string out[3];
+        for (int mode = 0; mode < 3; ++mode) {  // 0 nested/off, 1 one-window/off, 2 nested/on
+            const bool nested = mode != 1;
+            auto rig = MakeRig([&probe, nested](Registrar& r) { probe.build(r, nested); }, false);
+            rig->world().Insert(1, Mode{0});
+            rig->world().Insert(2, Mode{0});
+            NestedSpikeAccess::SetConflictCheck(rig->world(), mode == 2);
+            const auto result = rig->Run();
+            const Tgt* t = rig->world().Types().ComponentIdOf<Tgt>() ? rig->world().Get<Tgt>(1) : nullptr;
+            out[mode] = result ? YState(rig->world()) + " tgt1=" + Opt(t ? &t->v : nullptr)
+                               : std::string(ToString(result.error().Leaves().front()->code));
+        }
+        MESSAGE("Y " << probe.name << ": nested=" << out[0] << " | one-window=" << out[1] << " | nested+check=" << out[2]
+                     << std::string(out[0] == out[1] && out[2] != out[0] ? "  => FALSE BLOCK" : ""));
+    }
+}
+
 // ---- X2 (extra: a hook-queue record keeps the level tag of the run that recorded it)
 
 SystemResult LInnerSpawnsMarker(SpawnWithId<Bundle<Mode>> spawn, CurrentTick tick) {

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <iterator>
 #include <string>
 #include <tuple>
@@ -65,6 +66,7 @@ World::World(const Registry& registry, std::string name)
     for (const Detail::HookRecord& hook : data.hooks) hookAccess_.push_back(Detail::MakeAccessDesc(hook.access));
     // Made up front: a bucket's address never changes while a hook records into it.
     for (const Detail::ScheduleRecord& schedule : data.schedules) hookQueues_.push_back(HookQueue{schedule.options.name, {}, 0});
+    spikeConflictCheck_ = std::getenv("GYO_SPIKE_CONFLICT") != nullptr;
 }
 
 World::HookQueue& World::HookQueueOf(std::string_view schedule) {
@@ -487,6 +489,74 @@ Engine::Base::Result<void, KernelError> World::RunHooks(HookTrigger trigger, Ent
 
 // ---- The sync point (spec F.2)
 
+// SPIKE: pairs of (record about to be applied a, pending outer-level record o) on the
+// same entity whose result in two windows (a now, o later) differs from one window:
+//   insert/spawn-bundle C  vs  remove C            (one window: remove, then insert)
+//   insert/spawn-bundle C  vs  insert/spawn C      (one window: the larger planPos wins)
+//   insert/spawn-bundle    vs  despawn             (one window: the insert is dropped)
+//   insert/spawn           vs  spawn of the id     (one window: spawn, then insert)
+//   spawn                  vs  despawn of the id   (K0-16; one window: despawn, then spawn)
+//   request R / target T   vs  request R' / T of one funnel target (one window: one round)
+// The Z5 pair stays in the Z5 recheck. Direct funnel links only (no chains).
+std::optional<std::string> World::CrossLevelConflict(const std::vector<Detail::Record>& applying,
+                                                     const std::vector<const std::vector<Detail::Record>*>& foreign) const {
+    using Detail::Record;
+    using Detail::RecordKind;
+    std::vector<const Record*> index;
+    for (const std::vector<Record>* list : foreign) {
+        for (const Record& r : *list) index.push_back(&r);
+    }
+    if (index.empty() || applying.empty()) return std::nullopt;
+    std::sort(index.begin(), index.end(), [](const Record* x, const Record* y) { return x->entity < y->entity; });
+    auto inserted = [](const Record& r) {
+        std::vector<ComponentId> out;
+        if (r.kind == RecordKind::Insert) out.push_back(r.id);
+        if (r.kind == RecordKind::Spawn) {
+            for (const Detail::BundleValue& part : r.bundle) out.push_back(part.component);
+        }
+        return out;
+    };
+    // The funnel targets a component fills (direct declarations), and the component itself.
+    auto funnelKeys = [&](ComponentId c) {
+        std::vector<ComponentId> keys;
+        for (const Detail::InitialValueRecord& rule : data_->initialValues) {
+            if (rule.requestId == c) keys.push_back(rule.targetId);
+        }
+        bool isTarget = false;
+        for (const Detail::InitialValueRecord& rule : data_->initialValues) isTarget = isTarget || rule.targetId == c;
+        if (isTarget) keys.push_back(c);
+        return keys;
+    };
+    auto name = [&](ComponentId c) { return data_->components[c].name; };
+    for (const Record& a : applying) {
+        const std::vector<ComponentId> mine = inserted(a);
+        const bool aIsSpawn = a.kind == RecordKind::Spawn;
+        if (mine.empty() && !aIsSpawn) continue;
+        auto [from, to] = std::equal_range(index.begin(), index.end(), &a,
+                                           [](const Record* x, const Record* y) { return x->entity < y->entity; });
+        for (auto it = from; it != to; ++it) {
+            const Record& o = **it;
+            const std::string at = "entity " + std::to_string(a.entity) + ": ";
+            if (aIsSpawn && o.kind == RecordKind::Despawn) return at + "a spawn here, a despawn pending outside";
+            if (o.kind == RecordKind::Despawn) return at + "an insert here, a despawn pending outside";
+            if (o.kind == RecordKind::Spawn) return at + "an insert or spawn here, a spawn not applied yet outside";
+            const std::vector<ComponentId> theirs = inserted(o);
+            for (ComponentId c : mine) {
+                if (o.kind == RecordKind::Remove && o.id == c) return at + "an insert of '" + name(c) + "' here, a remove pending outside";
+                for (ComponentId d : theirs) {
+                    if (c == d) return at + "an insert of '" + name(c) + "' here and outside";
+                    for (ComponentId k : funnelKeys(c)) {
+                        for (ComponentId l : funnelKeys(d)) {
+                            if (k == l) return at + "'" + name(c) + "' here and '" + name(d) + "' outside fill or name one funnel target '" + name(k) + "'";
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 namespace {
 
 struct NewCell {
@@ -752,6 +822,15 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
     // them: only hooks record while Applying, and they record into this schedule's queue.
     std::vector<const std::vector<Record>*> foreign{&window_};
     for (std::size_t f = 0; f + 1 < frames_.size(); ++f) foreign.push_back(&HookQueueOf(frames_[f].schedule).records);
+    if (spikeConflictCheck_ && frames_.size() > 1) {
+        for (const std::vector<Record>* applying : {&hookRecords, &windowRecords}) {
+            if (std::optional<std::string> conflict = CrossLevelConflict(*applying, foreign)) {
+                return Engine::Base::Err(kernelError(KernelErrorCode::NestedConflict, "K0-X",
+                                                     "a cross-level conflict at the sync point: " + *conflict +
+                                                         "; nothing applied"));
+            }
+        }
+    }
     if (Result step0 = phase(hookRecords, &windowRecords, foreign); !step0) return step0;
     // Steps 1 to 7.
     if (Result rest = phase(windowRecords, nullptr, foreign); !rest) return rest;
