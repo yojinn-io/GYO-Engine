@@ -25,6 +25,7 @@
 namespace GYO::Kernel {
 
 class World;
+class Product;
 struct AccessSet;
 
 namespace Detail {
@@ -84,6 +85,8 @@ struct Record {
     Zone emitterZone = Zone::B;
     // SpawnWithId (no allotter) as opposed to Spawn.
     bool withId = false;
+    // SPIKE (nested queue): the run level that recorded it (0 = the outermost Run).
+    std::uint32_t level = 0;
     std::unique_ptr<ValueBox> value;
     std::vector<BundleValue> bundle;
 
@@ -131,6 +134,9 @@ struct SystemContext {
     ComponentId hookComponent = 0;
     // The mount's Local<T> storage (spec B-12: one per mount).
     std::vector<std::pair<TypeKey, std::shared_ptr<void>>>* locals = nullptr;
+    // SPIKE (nested queue): the run level of this call and the Executor that runs it.
+    std::uint32_t level = 0;
+    Product* product = nullptr;
 };
 
 // The call running on this thread (spec A.6 layer 1: tlCurrent, Verification.cpp),
@@ -212,6 +218,11 @@ void Push(SystemContext& call, Record record);
 // is clean. One error alone is returned as is.
 [[nodiscard]] std::optional<KernelError> CombineCall(SystemContext& call, Engine::Base::Result<void, KernelError> result,
                                                      const std::vector<std::string>& changed);
+
+// SPIKE (nested queue): runs schedule nested inside the current ExclusiveWorld call
+// (Executor.cpp). On return call.syncEpoch and call.stamp hold the values the
+// handle uses from then on.
+[[nodiscard]] Engine::Base::Result<void, KernelError> RunNested(SystemContext& call, std::string_view schedule);
 
 // DiagnosticsWriter<T>'s World-side buffer (B-13).
 [[nodiscard]] DiagnosticsBase* FindDiagnostics(World& world, TypeKey key) noexcept;

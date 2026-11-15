@@ -91,9 +91,77 @@ std::string StepText(const std::string& schedule, std::uint32_t position, const 
 } // namespace
 
 Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) {
-    World& world = world_;
     // E.5: an Interrupted World runs no more; X-9.
-    GYO_ASSERT(world.state_ == WorldState::Ready);
+    GYO_ASSERT(world_.state_ == WorldState::Ready);
+    return RunPlan(schedule, false);
+}
+
+namespace Detail {
+Engine::Base::Result<void, KernelError> RunNested(SystemContext& call, std::string_view schedule) {
+    GYO_ASSERT(call.product != nullptr);
+    return call.product->RunNestedImpl(call, schedule);
+}
+} // namespace Detail
+
+namespace {
+// SPIKE: pops the run frame on every way out (Err, exception).
+template <class Frames>
+class FrameGuard {
+public:
+    explicit FrameGuard(Frames& frames) : frames_(frames) {}
+    ~FrameGuard() { frames_.pop_back(); }
+    FrameGuard(const FrameGuard&) = delete;
+    FrameGuard& operator=(const FrameGuard&) = delete;
+
+private:
+    Frames& frames_;
+};
+} // namespace
+
+Engine::Base::Result<void, KernelError> Product::RunNestedImpl(Detail::SystemContext& call, std::string_view schedule) {
+    World& world = world_;
+    auto reject = [&](std::string message) {
+        return Engine::Base::Err(Detail::CallError(call, KernelErrorCode::NestedRunRejected, "K0", std::move(message)));
+    };
+    // SPIKE shortcuts: no Startup / extract rules, no closure depth.
+    if (world.state_ != WorldState::Running || call.hook || call.access == nullptr || !call.access->wholeWorld) {
+        return reject("RunSchedule outside a running ExclusiveWorld System");
+    }
+    const std::string scheduleName(schedule);
+    if (registry_->Frozen().PlanOf(scheduleName) == nullptr || world.data_->FindSchedule(scheduleName) == nullptr) {
+        return reject("no schedule '" + scheduleName + "'");
+    }
+    for (const auto& frame : world.frames_) {
+        if (frame.schedule == scheduleName) return reject("schedule '" + scheduleName + "' is already running");
+    }
+    // W-3 first half: up to here the calling System changed no membership.
+    GYO_ASSERT(world.MembershipEpoch() == world.frames_.back().structure);
+    // Layer 2: what the calling System wrote so far is its own; checked now, then the snapshot is retaken.
+    if (world.verification_) {
+        const std::vector<std::string> changed = world.CompareAfter(*call.access);
+        if (!changed.empty()) {
+            std::string list;
+            for (const std::string& name : changed) list += (list.empty() ? "" : ", ") + name;
+            return reject("changed outside its declaration before RunSchedule: " + list);
+        }
+    }
+    const std::size_t outer = world.frames_.size() - 1;
+    Engine::Base::Result<void, KernelError> result = RunPlan(schedule, true);
+    // Back in the calling System's frame: a new membership baseline, snapshot, epoch and stamp.
+    GYO_ASSERT(world.frames_.size() == outer + 1);
+    world.frames_.back().structure = world.MembershipEpoch();
+    if (world.verification_) world.TakeSnapshots();
+    call.syncEpoch = world.syncEpoch_;
+    call.stamp = ++world.stamp_;
+    if (result) {
+        // A finished Plan ends with a sync point: no record of a deeper level is left.
+        for (const Detail::Record& r : world.window_) GYO_ASSERT(r.level <= outer);
+    }
+    return result;
+}
+
+Engine::Base::Result<void, KernelError> Product::RunPlan(std::string_view schedule, bool nested) {
+    World& world = world_;
     const Detail::RegistryData& data = *world_.data_;
     const std::string scheduleName(schedule);
     const Plan* plan = registry_->Frozen().PlanOf(scheduleName);
@@ -102,7 +170,7 @@ Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) 
     const Domain domain = record->options.domain;
 
     // KernelSettings is read once, when the first Run starts (LIM-6, J-50).
-    if (!world.hasRun_) {
+    if (!nested && !world.hasRun_) {
         const auto& settings = static_cast<const Detail::ResourceSlot<KernelSettings>&>(*world.resources_[data.kernelSettings]);
         world.verification_ = settings.value && settings.value->accessVerification;
         world.breakOnKernelError_ = settings.value && settings.value->breakOnKernelError;
@@ -120,7 +188,7 @@ Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) 
     // comparison that did not go through the World API is the Host's or a
     // reference kept outside a System; checked before any step, so a sync point
     // at the start of the Plan cannot hide it.
-    if (world.verification_) {
+    if (!nested && world.verification_) {
         const std::vector<std::string> changed = world.CompareBefore();
         if (!changed.empty()) {
             std::string list;
@@ -137,7 +205,9 @@ Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) 
 
     world.state_ = WorldState::Running;
     RunGuard guard(world, world.state_, &World::DiscardDeferred);
-    std::uint64_t structure = world.MembershipEpoch();
+    world.frames_.push_back({scheduleName, world.MembershipEpoch()});
+    FrameGuard<decltype(world.frames_)> frameGuard(world.frames_);
+    const std::size_t frameIndex = world.frames_.size() - 1;
     std::string previousStep;
 
     for (std::uint32_t position = 0; position < plan->steps.size(); ++position) {
@@ -189,6 +259,8 @@ Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) 
             call.queue = &world.window_;
             call.recSeq = &recSeq;
             call.locals = &mountState.locals;
+            call.level = static_cast<std::uint32_t>(frameIndex);
+            call.product = this;
 
             Engine::Base::Result<void, KernelError> result = [&]() -> Engine::Base::Result<void, KernelError> {
                 // (1) tlCurrent: the conditions' reads are the System's (spec B-5).
@@ -214,7 +286,7 @@ Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) 
                 return system.run(call);
             }();
             // W-3: no System call changes membership.
-            GYO_ASSERT(world.MembershipEpoch() == structure);
+            GYO_ASSERT(world.MembershipEpoch() == world.frames_[frameIndex].structure);
             // (5) The comparison after the call, also when (4) was skipped.
             std::vector<std::string> changed;
             if (world.verification_) changed = world.CompareAfter(state.access);
@@ -249,7 +321,7 @@ Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) 
                 }
                 world.TakeSnapshots();
             }
-            structure = world.MembershipEpoch();
+            world.frames_[frameIndex].structure = world.MembershipEpoch();
             previousStep = StepText(scheduleName, position, step.name);
             break;
         }
@@ -260,7 +332,7 @@ Engine::Base::Result<void, KernelError> Product::Run(std::string_view schedule) 
             break;
         }
     }
-    world.state_ = WorldState::Ready;
+    world.state_ = nested ? WorldState::Running : WorldState::Ready;
     guard.Disarm();
     return {};
 }

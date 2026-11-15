@@ -324,6 +324,7 @@ void Push(SystemContext& call, Record record) {
     record.planPos = call.planPos;
     record.recSeq = (*call.recSeq)++;
     record.emitterZone = call.zone;
+    record.level = call.level;
     call.queue->push_back(std::move(record));
 }
 
@@ -447,6 +448,7 @@ Engine::Base::Result<void, KernelError> World::RunHook(std::size_t hook, EntityI
     call.lastRun = 0;
     call.callSerial = ++callSerial_;
     call.syncEpoch = syncEpoch_;
+    call.level = frames_.empty() ? 0 : static_cast<std::uint32_t>(frames_.size() - 1);
     HookQueue& queue = HookQueueOf(schedule);
     call.queue = &queue.records;
     call.recSeq = &queue.recSeq;
@@ -508,11 +510,36 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         return error;
     };
 
+    // SPIKE (nested queue): the current run level. Only this level's records are
+    // applied here; the other levels' records and the hook queues of the other
+    // schedules on the run stack stay pending (foreign), and the Z5 recheck looks at them.
+    GYO_ASSERT(!frames_.empty());
+    const std::uint32_t level = static_cast<std::uint32_t>(frames_.size() - 1);
+
     // One phase: step 0 applies the hook queue this way, steps 1 to 7 the window's records.
-    // pending: records of the same window not applied by this phase (step 0
-    // checks the window's zone C inserts too: a zone B hook's despawn recorded
-    // before a zone C insert of the next window; K-S10).
-    auto phase = [&](std::vector<Record>& records, const std::vector<Record>& pending) -> Result {
+    // pending: records not applied by this phase (step 0 checks the window's zone
+    // C inserts too: a zone B hook's despawn recorded before a zone C insert of
+    // the next window; K-S10; SPIKE: plus every foreign list).
+    auto phase = [&](std::vector<Record>& records, const std::vector<const std::vector<Record>*>& pending) -> Result {
+        // SPIKE K0-16: a SpawnWithId of an id a foreign list still despawns would
+        // be applied before that despawn (outer levels apply later); Err instead
+        // of the step 4 GYO_ASSERT or a silent reversal of "despawn, then spawn".
+        if (spikeRespawnCheck_) {
+            for (const Record& spawn : records) {
+                if (spawn.kind != RecordKind::Spawn) continue;
+                for (const std::vector<Record>* list : pending) {
+                    if (list == nullptr) continue;
+                    for (const Record& other : *list) {
+                        if (other.kind != RecordKind::Despawn || other.entity != spawn.entity || other.level == spawn.level) continue;
+                        return Engine::Base::Err(kernelError(KernelErrorCode::NestedRespawn, "K0-16",
+                                                             "a spawn of entity " + std::to_string(spawn.entity) +
+                                                                 " at level " + std::to_string(spawn.level) +
+                                                                 " while level " + std::to_string(other.level) +
+                                                                 " still has a pending despawn of it; nothing applied"));
+                    }
+                }
+            }
+        }
         // Z5 recheck (spec F.2 steps 0 and 2; B-11): before any despawn of this
         // phase, every zone B emitter's target is checked once; a hit applies none.
         for (const Record& despawn : records) {
@@ -524,12 +551,17 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                     reason = "it has zone C component '" + data_->components[c].name + "'";
                 }
             }
-            for (const std::vector<Record>* list : {static_cast<const std::vector<Record>*>(&records), &pending}) {
+            std::vector<const std::vector<Record>*> lists{&records};
+            lists.insert(lists.end(), pending.begin(), pending.end());
+            for (const std::vector<Record>* list : lists) {
                 for (const Record& other : *list) {
                     if (!reason.empty()) break;
                     if (other.emitterZone != Zone::C || other.entity != target) continue;
                     if (other.kind == RecordKind::Insert || (other.kind == RecordKind::Spawn && other.withId)) {
-                        reason = "a zone C call inserts into it in the same window";
+                        reason = other.level == despawn.level
+                                     ? "a zone C call inserts into it in the same window"
+                                     : "a zone C call of run level " + std::to_string(other.level) +
+                                           " has a pending insert into it";
                     }
                 }
             }
@@ -692,12 +724,23 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
     std::vector<Record> hookRecords = std::move(queue.records);
     queue.records.clear();
     queue.recSeq = 0;
-    std::vector<Record> windowRecords = std::move(window_);
-    window_.clear();
-    const std::vector<Record> none;
-    if (Result step0 = phase(hookRecords, windowRecords); !step0) return step0;
+    // SPIKE: take this level's records out of the one queue; the rest stay in window_.
+    std::vector<Record> windowRecords;
+    {
+        std::vector<Record> keep;
+        for (Record& r : window_) (r.level == level ? windowRecords : keep).push_back(std::move(r));
+        window_ = std::move(keep);
+    }
+    // Foreign lists: the other levels' window records (window_ now) and the hook
+    // queues of the other schedules on the run stack. Applying never pushes into
+    // them: only hooks record while Applying, and they record into this schedule's queue.
+    std::vector<const std::vector<Record>*> foreign{&window_};
+    for (std::size_t f = 0; f + 1 < frames_.size(); ++f) foreign.push_back(&HookQueueOf(frames_[f].schedule).records);
+    std::vector<const std::vector<Record>*> step0Pending{&windowRecords};
+    step0Pending.insert(step0Pending.end(), foreign.begin(), foreign.end());
+    if (Result step0 = phase(hookRecords, step0Pending); !step0) return step0;
     // Steps 1 to 7.
-    if (Result rest = phase(windowRecords, none); !rest) return rest;
+    if (Result rest = phase(windowRecords, foreign); !rest) return rest;
     // Step 8.
     ++syncEpoch_;
     return {};

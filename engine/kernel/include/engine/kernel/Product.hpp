@@ -77,6 +77,10 @@ private:
     };
 
     Engine::Base::Result<void, KernelError> Fail(KernelError error);
+    // SPIKE (nested queue): one Plan run, outermost (nested false) or inside an ExclusiveWorld call.
+    Engine::Base::Result<void, KernelError> RunPlan(std::string_view schedule, bool nested);
+    Engine::Base::Result<void, KernelError> RunNestedImpl(Detail::SystemContext& call, std::string_view schedule);
+    friend Engine::Base::Result<void, KernelError> Detail::RunNested(Detail::SystemContext&, std::string_view);
 
     const Registry* registry_;
     World world_;

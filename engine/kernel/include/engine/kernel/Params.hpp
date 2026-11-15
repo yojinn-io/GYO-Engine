@@ -738,6 +738,17 @@ public:
         return Mut<T>(static_cast<Detail::Column<T>&>(Detail::ColumnAt(*world_, component)).Find(entity), stamp_);
     }
 
+    // SPIKE (nested queue): runs another schedule of this World inside this call.
+    // The outer level's pending records stay pending; the inner schedule does not see them.
+    [[nodiscard]] Engine::Base::Result<void, KernelError> RunSchedule(std::string_view schedule) {
+        Check("ExclusiveWorld");
+        Detail::SystemContext& call = Detail::RequireCall(*world_);
+        Engine::Base::Result<void, KernelError> result = Detail::RunNested(call, schedule);
+        syncEpoch_ = call.syncEpoch;
+        stamp_ = call.stamp;
+        return result;
+    }
+
     // There is no untyped spawn (spec A.1): always Err, in every build (S-13, J-45).
     [[nodiscard]] Engine::Base::Result<EntityId, KernelError> Spawn() {
         Check("ExclusiveWorld");

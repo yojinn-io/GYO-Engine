@@ -47,6 +47,8 @@
 namespace GYO::Kernel {
 
 class Product;
+// SPIKE (nested queue): test-only reads of the pending records (defined by the spike test).
+struct NestedSpikeAccess;
 
 // Spec A.1 state (Building is the Registry's: a World is made only from a frozen Registry).
 enum class WorldState : std::uint8_t {
@@ -264,6 +266,7 @@ public:
 
 private:
     friend class Product;
+    friend struct NestedSpikeAccess;
     friend Detail::SystemContext* Detail::CurrentCall(World&) noexcept;
     friend Detail::SystemContext& Detail::RequireCall(World&);
     friend ComponentId Detail::ComponentIdOf(const World&, TypeKey);
@@ -369,6 +372,17 @@ private:
     };
     std::vector<HookQueue> hookQueues_;
     [[nodiscard]] HookQueue& HookQueueOf(std::string_view schedule);
+
+    // SPIKE (nested queue): the schedules on the run stack, outermost first; the
+    // current run level is frames_.size() - 1. structure: the membership epoch the
+    // frame's next System call is checked against (W-3, rebased after a nested run).
+    struct RunFrame {
+        std::string schedule;
+        std::uint64_t structure = 0;
+    };
+    std::vector<RunFrame> frames_;
+    // SPIKE: the K0-16 check (a SpawnWithId of an id an outer level still despawns) on or off.
+    bool spikeRespawnCheck_ = true;
 
     ChangeStamp stamp_ = 0;
     std::uint64_t syncEpoch_ = 0;
