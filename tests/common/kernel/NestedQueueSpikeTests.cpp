@@ -12,18 +12,6 @@
 #include <string>
 #include <vector>
 
-namespace GYO::Kernel {
-// Test-only reads of the World's pending records (friend of World; spike only).
-struct NestedSpikeAccess {
-    static std::size_t Pending(const World& world) {
-        std::size_t n = world.window_.size();
-        for (const auto& queue : world.hookQueues_) n += queue.records.size();
-        return n;
-    }
-    static std::size_t PendingWindow(const World& world) { return world.window_.size(); }
-    static void SetRespawnCheck(World& world, bool on) { world.spikeRespawnCheck_ = on; }
-};
-} // namespace GYO::Kernel
 
 namespace {
 
@@ -54,6 +42,7 @@ SystemOptions In(std::string name, Zone zone, std::string schedule, std::string 
 
 SystemResult RunsInner(ExclusiveWorld world) { return world.RunSchedule("Inner"); }
 SystemResult RunsInner2(ExclusiveWorld world) { return world.RunSchedule("Inner2"); }
+SystemResult RunsTick(ExclusiveWorld world) { return world.RunSchedule("Tick"); }
 SystemResult DespawnsOne(Despawn despawn) { return despawn.Entity(1); }
 SystemResult ZoneCInsertsPosOne(CommandsFor<Inserts<Pos>, Removes<>> commands) {
     commands.Insert(1, Pos{1});
@@ -437,35 +426,417 @@ TEST_CASE("spike nested queue H: outer and inner records with the same (entity, 
     CHECK(rig->world().Get<Tag>(1)->t == 100);  // the outer record applied at the outer sync point, after
 }
 
-// ---- J (extra: an outer remove and an inner insert of the same cell)
+// ======== J to T (coordinator's added cases). Each runs nested and in one window
+// (the inner System mounted in Tick stage A after P, no X), and prints both.
 
-SystemResult JOuterRemoves(CommandsFor<Inserts<>, Removes<Tag>> commands) {
-    commands.Remove<Tag>(1);
+struct ReqA { std::int32_t x; };  // request of Tgt (Shared, zone B)
+struct ReqB { std::int32_t x; };  // a second request of Tgt
+struct Tgt { std::int32_t v; };   // the funnel target (Exclusive, zone B)
+Tgt TgtFromA(const ReqA& a) { return Tgt{a.x * 10}; }
+Tgt TgtFromB(const ReqB& b) { return Tgt{b.x + 1000}; }
+
+void FunnelData(Registrar& r) {
+    r.Component<ReqA>({.name = "ReqA", .zone = Zone::B, .writePolicy = WritePolicy::Shared});
+    r.Component<ReqB>({.name = "ReqB", .zone = Zone::B, .writePolicy = WritePolicy::Shared});
+    r.Component<Tgt>({.name = "Tgt", .zone = Zone::B});
+    r.InitialValue<Tgt, &TgtFromA>();
+    r.InitialValue<Tgt, &TgtFromB>();
+}
+
+// P in Tick stage A; nested: X (RunsInner) after P and Q in Inner stage X;
+// one window: Q in Tick stage A after P.
+template <auto OuterFn, auto InnerFn>
+void Pair(Registrar& r, bool nested, Zone outerZone = Zone::B, Zone innerZone = Zone::B) {
+    r.Schedule(ClockSchedule("Inner", Domain::Frame, {"X", "Y"}));
+    if (nested) {
+        r.AddSystem<OuterFn>(Sys("P", outerZone, {At("Tick", "A", {"X"})}));
+        r.AddSystem<&RunsInner>(B("X", "A"));
+        r.AddSystem<InnerFn>(In("Q", innerZone, "Inner", "X"));
+    } else {
+        r.AddSystem<OuterFn>(Sys("P", outerZone, {At("Tick", "A", {"Q"})}));
+        r.AddSystem<InnerFn>(Sys("Q", innerZone, {At("Tick", "A")}));
+    }
+}
+
+std::string Opt(const std::int32_t* v) { return v ? std::to_string(*v) : std::string("none"); }
+
+// ---- J (funnel 1)
+SystemResult JPRequests(CommandsFor<Inserts<ReqA>, Removes<>> c) {
+    c.Insert(1, ReqA{3});
     return Ok();
 }
-SystemResult JInnerInserts(CommandsFor<Inserts<Tag>, Removes<>> commands) {
-    commands.Insert(1, Tag{9});
+SystemResult JQReadsTgt(Query<Read<Tgt>> t) {
+    Log().push_back("Q:tgt=" + std::to_string(t.Count()));
+    return Ok();
+}
+SystemResult JInnerYReadsTgt(Query<Read<Tgt>> t) {
+    Log().push_back("innerY:tgt=" + std::to_string(t.Count()));
     return Ok();
 }
 
-TEST_CASE("spike nested queue J (extra): an outer remove and an inner insert of the same cell") {
+TEST_CASE("spike nested queue J: funnel 1: an outer request, the inner schedule reads the target") {
+    for (const bool nested : {true, false}) {
+        CAPTURE(nested);
+        auto rig = MakeRig([nested](Registrar& r) {
+            Data(r);
+            FunnelData(r);
+            Pair<&JPRequests, &JQReadsTgt>(r, nested);
+            if (nested) r.AddSystem<&JInnerYReadsTgt>(In("QY", Zone::B, "Inner", "Y"));
+        }, false);
+        rig->world().Insert(1, Mode{0});
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        const Tgt* t = rig->world().Get<Tgt>(1);
+        MESSAGE("J " << std::string(nested ? "nested" : "one-window") << ": log=[" << Join(Log()) << "] final Tgt=" << (t ? std::to_string(t->v) : "none"));
+        CHECK(Join(Log()) == (nested ? "Q:tgt=0 innerY:tgt=0" : "Q:tgt=0"));
+        REQUIRE(t != nullptr);
+        CHECK(t->v == 30);
+    }
+}
+
+// ---- K (funnel 2)
+SystemResult KQInsertsTgt(CommandsFor<Inserts<Tgt>, Removes<>> c) {
+    c.Insert(1, Tgt{77});
+    return Ok();
+}
+SystemResult KHookOnTgt(HookCtx ctx, Query<Read<Tgt>> t) {
+    const Tgt* v = t.Get<Tgt>(ctx.Entity());
+    Log().push_back("OnAdd(Tgt)=" + std::string(v ? std::to_string(v->v) : "none"));
+    return Ok();
+}
+
+TEST_CASE("spike nested queue K: funnel 2: an outer request, an inner explicit insert of the target") {
+    for (const bool nested : {true, false}) {
+        CAPTURE(nested);
+        auto rig = MakeRig([nested](Registrar& r) {
+            Data(r);
+            FunnelData(r);
+            Pair<&JPRequests, &KQInsertsTgt>(r, nested);
+            r.Hook<Tgt, &KHookOnTgt>(HookTrigger::OnAdd, {.name = "KHook", .zone = Zone::B});
+        }, false);
+        rig->world().Insert(1, Mode{0});
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        const Tgt* t = rig->world().Get<Tgt>(1);
+        MESSAGE("K " << std::string(nested ? "nested" : "one-window") << ": hooks=[" << Join(Log()) << "] final Tgt=" << (t ? std::to_string(t->v) : "none"));
+        REQUIRE(t != nullptr);
+        CHECK(t->v == 77);
+        CHECK(Join(Log()) == "OnAdd(Tgt)=77");
+    }
+}
+
+// ---- L (funnel 3)
+SystemResult LPInsertsA1(CommandsFor<Inserts<ReqA>, Removes<>> c) {
+    c.Insert(1, ReqA{1});
+    return Ok();
+}
+SystemResult LQInsertsA2(CommandsFor<Inserts<ReqA>, Removes<>> c) {
+    c.Insert(1, ReqA{2});
+    return Ok();
+}
+
+TEST_CASE("spike nested queue L: funnel 3: outer request R=1, inner request R=2") {
+    std::string results[2];
+    for (const bool nested : {true, false}) {
+        auto rig = MakeRig([nested](Registrar& r) {
+            Data(r);
+            FunnelData(r);
+            Pair<&LPInsertsA1, &LQInsertsA2>(r, nested);
+        }, false);
+        rig->world().Insert(1, Mode{0});
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        const ReqA* a = rig->world().Get<ReqA>(1);
+        const Tgt* t = rig->world().Get<Tgt>(1);
+        results[nested ? 0 : 1] = "R=" + Opt(a ? &a->x : nullptr) + " T=" + Opt(t ? &t->v : nullptr);
+    }
+    MESSAGE("L nested: " << results[0] << " | one-window: " << results[1]);
+    CHECK(results[0] == "R=1 T=20");  // scan's prediction: R=a, T=f(b)
+    CHECK(results[1] == "R=2 T=20");  // one window: the later (planPos) insert wins both
+}
+
+// ---- M (funnel 4)
+SystemResult MPInsertsA(CommandsFor<Inserts<ReqA>, Removes<>> c) {
+    c.Insert(1, ReqA{4});
+    return Ok();
+}
+SystemResult MQInsertsB(CommandsFor<Inserts<ReqB>, Removes<>> c) {
+    c.Insert(1, ReqB{4});
+    return Ok();
+}
+
+TEST_CASE("spike nested queue M: funnel 4: outer request R1 (lower ComponentId), inner request R2, same target") {
+    std::string results[2];
+    for (const bool nested : {true, false}) {
+        auto rig = MakeRig([nested](Registrar& r) {
+            Data(r);
+            FunnelData(r);
+            Pair<&MPInsertsA, &MQInsertsB>(r, nested);
+        }, false);
+        const auto a = rig->world().Types().ComponentIdOf<ReqA>();
+        const auto b = rig->world().Types().ComponentIdOf<ReqB>();
+        REQUIRE(a.has_value());
+        REQUIRE(b.has_value());
+        REQUIRE(*a < *b);  // R1 = ReqA has the lower ComponentId
+        rig->world().Insert(1, Mode{0});
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        const Tgt* t = rig->world().Get<Tgt>(1);
+        results[nested ? 0 : 1] = "T=" + Opt(t ? &t->v : nullptr);
+    }
+    MESSAGE("M nested: " << results[0] << " (40 = from ReqA, 1004 = from ReqB) | one-window: " << results[1]);
+    CHECK(results[0] == "T=1004");  // scan: decided by the inner R2
+    CHECK(results[1] == "T=40");    // one window: the lower ComponentId R1
+}
+
+// ---- N (remove vs insert)
+SystemResult NPRemoves(CommandsFor<Inserts<>, Removes<Tag>> c) {
+    c.Remove<Tag>(1);
+    return Ok();
+}
+SystemResult NQInserts(CommandsFor<Inserts<Tag>, Removes<>> c) {
+    c.Insert(1, Tag{9});
+    return Ok();
+}
+
+TEST_CASE("spike nested queue N: outer remove of C, inner insert of C") {
+    std::string results[2];
+    for (const bool nested : {true, false}) {
+        auto rig = MakeRig([nested](Registrar& r) {
+            Data(r);
+            Pair<&NPRemoves, &NQInserts>(r, nested);
+        }, false);
+        rig->world().Insert(1, Tag{0});
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        const Tag* t = rig->world().Get<Tag>(1);
+        results[nested ? 0 : 1] = "C=" + Opt(t ? &t->t : nullptr);
+    }
+    MESSAGE("N nested: " << results[0] << " | one-window: " << results[1]);
+    CHECK(results[0] == "C=none");
+    CHECK(results[1] == "C=9");
+}
+
+// ---- O (insert vs insert)
+SystemResult OPInserts(CommandsFor<Inserts<Tag>, Removes<>> c) {
+    c.Insert(1, Tag{1});
+    return Ok();
+}
+SystemResult OQInserts(CommandsFor<Inserts<Tag>, Removes<>> c) {
+    c.Insert(1, Tag{2});
+    return Ok();
+}
+
+TEST_CASE("spike nested queue O: outer insert C=1, inner insert C=2 (Shared)") {
+    std::string results[2];
+    for (const bool nested : {true, false}) {
+        auto rig = MakeRig([nested](Registrar& r) {
+            Data(r);
+            Pair<&OPInserts, &OQInserts>(r, nested);
+        }, false);
+        rig->world().Insert(1, Mode{0});
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        const Tag* t = rig->world().Get<Tag>(1);
+        results[nested ? 0 : 1] = "C=" + Opt(t ? &t->t : nullptr);
+    }
+    MESSAGE("O nested: " << results[0] << " | one-window: " << results[1]);
+    CHECK(results[0] == "C=1");
+    CHECK(results[1] == "C=2");
+}
+
+// ---- P (insert into a spawn not applied yet)
+SystemResult PPSpawns(Spawn<Bundle<Tag>> spawn, ResMut<Out> out) {
+    auto made = spawn.New(Tag{0});
+    if (!made) return Engine::Base::Err(std::move(made).error());
+    out->value = static_cast<std::int64_t>(*made);
+    return Ok();
+}
+SystemResult PQInsertsIntoSpawned(Res<Out> out, CommandsFor<Inserts<Mode>, Removes<>> c) {
+    c.Insert(static_cast<EntityId>(out->value), Mode{5});
+    return Ok();
+}
+SystemResult PPSpawnsWithId(SpawnWithId<Bundle<Tag>> spawn) {
+    spawn.New(600, Tag{0});
+    return Ok();
+}
+SystemResult PQInsertsInto600(CommandsFor<Inserts<Mode>, Removes<>> c) {
+    c.Insert(600, Mode{5});
+    return Ok();
+}
+
+TEST_CASE("spike nested queue P: an outer spawn, an inner insert into the spawned id") {
+    SUBCASE("Spawn (allotter), the id passed through a resource") {
+        std::string results[2];
+        for (const bool nested : {true, false}) {
+            auto rig = MakeRig([nested](Registrar& r) {
+                Data(r, true);
+                Pair<&PPSpawns, &PQInsertsIntoSpawned>(r, nested);
+            }, false);
+            rig->world().SetResource(Out{0});
+            rig->world().SetResource(RangeAllotter::Of(100, 199));
+            KERNEL_REQUIRE_RUN_OK(rig->Run());
+            const EntityId n = static_cast<EntityId>(rig->world().Resource<Out>()->value);
+            const Mode* m = rig->world().Get<Mode>(n);
+            results[nested ? 0 : 1] = "alive(N)=" + std::to_string(rig->world().Alive(n)) + " V=" + Opt(m ? &m->m : nullptr) +
+                                      " dropped=" + std::to_string(rig->world().DroppedMissingEntity());
+        }
+        MESSAGE("P(Spawn) nested: " << results[0] << " | one-window: " << results[1]);
+        CHECK(results[0] == "alive(N)=1 V=none dropped=1");
+        CHECK(results[1] == "alive(N)=1 V=5 dropped=0");
+    }
+    SUBCASE("SpawnWithId") {
+        std::string results[2];
+        for (const bool nested : {true, false}) {
+            auto rig = MakeRig([nested](Registrar& r) {
+                Data(r);
+                Pair<&PPSpawnsWithId, &PQInsertsInto600>(r, nested);
+            }, false);
+            KERNEL_REQUIRE_RUN_OK(rig->Run());
+            const Mode* m = rig->world().Get<Mode>(600);
+            results[nested ? 0 : 1] = "alive(N)=" + std::to_string(rig->world().Alive(600)) + " V=" + Opt(m ? &m->m : nullptr) +
+                                      " dropped=" + std::to_string(rig->world().DroppedMissingEntity());
+        }
+        MESSAGE("P(SpawnWithId) nested: " << results[0] << " | one-window: " << results[1]);
+        CHECK(results[0] == "alive(N)=1 V=none dropped=1");
+        CHECK(results[1] == "alive(N)=1 V=5 dropped=0");
+    }
+}
+
+// ---- Q (outer despawn, inner insert, both zone B)
+SystemResult QQInsertsMode(CommandsFor<Inserts<Mode>, Removes<>> c) {
+    c.Insert(1, Mode{5});
+    return Ok();
+}
+SystemResult QHookAdd(HookCtx ctx) {
+    Log().push_back("OnAdd(Mode," + std::to_string(ctx.Entity()) + ")");
+    return Ok();
+}
+SystemResult QHookRemove(HookCtx ctx) {
+    Log().push_back("OnRemove(Mode," + std::to_string(ctx.Entity()) + ")");
+    return Ok();
+}
+
+TEST_CASE("spike nested queue Q: outer zone B despawn of E, inner zone B insert into E") {
+    std::string results[2];
+    for (const bool nested : {true, false}) {
+        auto rig = MakeRig([nested](Registrar& r) {
+            Data(r);
+            Pair<&DespawnsOne, &QQInsertsMode>(r, nested);
+            r.Hook<Mode, &QHookAdd>(HookTrigger::OnAdd, {.name = "QAdd", .zone = Zone::B});
+            r.Hook<Mode, &QHookRemove>(HookTrigger::OnRemove, {.name = "QRemove", .zone = Zone::B});
+        }, false);
+        rig->world().Insert(1, Tag{0});
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        results[nested ? 0 : 1] = "alive(E)=" + std::to_string(rig->world().Alive(1)) + " hooks=[" + Join(Log()) +
+                                  "] dropped=" + std::to_string(rig->world().DroppedMissingEntity());
+    }
+    MESSAGE("Q nested: " << results[0] << " | one-window: " << results[1]);
+    CHECK(results[0] == "alive(E)=0 hooks=[OnAdd(Mode,1) OnRemove(Mode,1)] dropped=0");
+    CHECK(results[1] == "alive(E)=0 hooks=[] dropped=1");
+}
+
+// ---- R (Z5 counts a zone C spawn)
+SystemResult RPSpawns500(SpawnWithId<Bundle<Pos>> spawn) {
+    spawn.New(500, Pos{5});
+    return Ok();
+}
+SystemResult RQDespawns500(Despawn despawn) { return despawn.Entity(500); }
+
+TEST_CASE("spike nested queue R: outer zone C SpawnWithId(500), inner zone B despawn of 500: Z5") {
+    std::string results[2];
+    for (const bool nested : {true, false}) {
+        auto rig = MakeRig([nested](Registrar& r) {
+            Data(r);
+            Pair<&RPSpawns500, &RQDespawns500>(r, nested, Zone::C, Zone::B);
+        }, false);
+        const auto result = rig->Run();
+        results[nested ? 0 : 1] = std::string(HasCode(result, KernelErrorCode::ZoneCDespawn) ? "Z5" : Text(result)) +
+                                  (Text(result).find("schedule 'Inner'") != std::string::npos ? " at Inner" : "") +
+                                  " alive(500)=" + std::to_string(rig->world().Alive(500));
+    }
+    MESSAGE("R nested: " << results[0] << " | one-window: " << results[1]);
+    CHECK(results[0] == "Z5 at Inner alive(500)=0");
+    CHECK(results[1] == "Z5 alive(500)=0");
+}
+
+// ---- S (the same level reused: A -> B, back, A -> C)
+SystemResult SPInserts(CommandsFor<Inserts<Tag>, Removes<>> c) {
+    c.Insert(1, Tag{1});
+    return Ok();
+}
+SystemResult SRunsTwo(ExclusiveWorld world) {
+    if (auto r = world.RunSchedule("Inner"); !r) return r;
+    Log().push_back("after-Inner:pending=" + std::to_string(NestedSpikeAccess::Pending(*KeptWorld())));
+    if (auto r = world.RunSchedule("Inner2"); !r) return r;
+    Log().push_back("after-Inner2:pending=" + std::to_string(NestedSpikeAccess::Pending(*KeptWorld())));
+    return Ok();
+}
+SystemResult SInnerRecords(CommandsFor<Inserts<Tag>, Removes<>> c) {
+    c.Insert(5, Tag{5});
+    return Ok();
+}
+SystemResult SLooks(Query<Read<Tag>> t) {
+    Log().push_back(std::string("look:tag1=") + (t.Get<Tag>(1) ? "yes" : "no"));
+    return Ok();
+}
+
+TEST_CASE("spike nested queue S: one level reused (Inner, back, Inner2) with an outer record pending") {
     auto rig = MakeRig([](Registrar& r) {
         Data(r);
-        r.Schedule(ClockSchedule("Inner", Domain::Frame, {"X"}));
-        r.AddSystem<&JOuterRemoves>(B("PR", "A", {"X"}));
-        r.AddSystem<&RunsInner>(B("X", "A"));
-        r.AddSystem<&JInnerInserts>(In("II", Zone::B, "Inner", "X"));
+        r.Schedule(ClockSchedule("Inner", Domain::Frame, {"X", "Y"}));
+        r.Schedule(ClockSchedule("Inner2", Domain::Loading, {"Z", "W"}));
+        r.AddSystem<&SPInserts>(B("P", "A", {"X"}));
+        r.AddSystem<&SRunsTwo>(B("X", "A"));
+        r.AddSystem<&SInnerRecords>(In("IR", Zone::B, "Inner", "X"));
+        r.AddSystem<&SLooks>(In("IL", Zone::B, "Inner", "Y"));
+        r.AddSystem<&SInnerRecords>(In("IR2", Zone::B, "Inner2", "Z"));
+        r.AddSystem<&SLooks>(In("IL2", Zone::B, "Inner2", "W"));
     }, false);
-    rig->world().Insert(1, Tag{0});
-    KERNEL_REQUIRE_RUN_OK(rig->Run());
-    // One window (or Inner run after Tick from outside): remove, then insert -> Tag 9.
-    // Per-level queue: the inner insert first, the outer remove later -> no Tag.
-    const Tag* tag = rig->world().Get<Tag>(1);
-    MESSAGE("J actual: tag1=" << (tag ? std::to_string(tag->t) : std::string("none")));
-    CHECK(tag == nullptr);
+    rig->world().Insert(1, Mode{0});
+    rig->world().Insert(5, Mode{0});
+    KeptWorld() = &rig->world();
+    Log().clear();
+    const auto result = rig->Run();
+    KeptWorld() = nullptr;
+    MESSAGE("S actual: " << Text(result) << " log=[" << Join(Log()) << "]");
+    KERNEL_REQUIRE_RUN_OK(result);
+    CHECK(Join(Log()) == "look:tag1=no after-Inner:pending=1 look:tag1=no after-Inner2:pending=1");
+    CHECK(rig->world().Get<Tag>(1)->t == 1);
 }
 
-// ---- L (extra: a hook-queue record keeps the level tag of the run that recorded it)
+// ---- T (which hook queues the Z5 recheck looks at)
+SystemResult TSpawnsVel(SpawnWithId<Bundle<Vel>> spawn) {
+    spawn.New(2, Vel{2});
+    return Ok();
+}
+
+TEST_CASE("spike nested queue T: a zone C insert left in Tick's hook queue by its last sync point, then a Frame zone B despawn") {
+    std::string results[2];
+    for (const bool nested : {true, false}) {
+        auto rig = MakeRig([nested](Registrar& r) {
+            Data(r);
+            r.Schedule(ClockSchedule("Frame", Domain::Frame, {"F"}));
+            r.AddSystem<&TSpawnsVel>(C("S", "C"));  // Tick's last stage
+            r.Hook<Vel, &DZoneCHookInsertsPos>(HookTrigger::OnAdd, {.name = "THook", .zone = Zone::C});
+            if (nested) {
+                r.AddSystem<&RunsTick>(In("X", Zone::B, "Frame", "F", {"Q"}));
+            }
+            r.AddSystem<&DespawnsOne>(In("Q", Zone::B, "Frame", "F"));
+        }, false);
+        rig->world().Insert(1, Tag{0});
+        Engine::Base::Result<void, KernelError> result = Engine::Base::Result<void, KernelError>{};
+        if (nested) {
+            result = rig->Run("Frame");
+        } else {
+            KERNEL_REQUIRE_RUN_OK(rig->Run("Tick"));
+            result = rig->Run("Frame");
+        }
+        results[nested ? 0 : 1] = Text(result).substr(0, 20) + " alive(E)=" + std::to_string(rig->world().Alive(1)) +
+                                  " pending=" + std::to_string(NestedSpikeAccess::Pending(rig->world()));
+    }
+    MESSAGE("T nested: " << results[0] << " | from outside in order: " << results[1]);
+    CHECK(results[0] == results[1]);
+}
+
+// ---- X2 (extra: a hook-queue record keeps the level tag of the run that recorded it)
 
 SystemResult LInnerSpawnsMarker(SpawnWithId<Bundle<Mode>> spawn, CurrentTick tick) {
     if (tick.Tick() == 1) spawn.New(20, Mode{1});
@@ -481,7 +852,7 @@ SystemResult LInnerDespawnsSevenAtTwo(Despawn despawn, CurrentTick tick) {
     return Ok();
 }
 
-TEST_CASE("spike nested queue L (extra): Inner run at level 0, then nested at level 1; its hook queue's spawn and its own window's despawn") {
+TEST_CASE("spike nested queue X2 (extra): Inner run at level 0, then nested at level 1; its hook queue's spawn and its own window's despawn") {
     // One window semantics: step 0 applies the hook's spawn of 7, steps 1 to 7 the
     // window's despawn of 7: legal, 7 is dead at the end. Not an outer/inner pair.
     auto rig = MakeRig([](Registrar& r) {
@@ -499,11 +870,9 @@ TEST_CASE("spike nested queue L (extra): Inner run at level 0, then nested at le
     CHECK_FALSE(rig->world().Alive(7));
 }
 
-// ---- K (rejections the spike needs)
+// ---- X1 (rejections the spike needs)
 
-SystemResult RunsTick(ExclusiveWorld world) { return world.RunSchedule("Tick"); }
-
-TEST_CASE("spike nested queue K: running a schedule already on the run stack is Err") {
+TEST_CASE("spike nested queue X1: running a schedule already on the run stack is Err") {
     auto rig = MakeRig([](Registrar& r) {
         Data(r);
         r.AddSystem<&RunsTick>(B("X", "A"));
@@ -533,13 +902,20 @@ SystemResult CostTimesInner(ExclusiveWorld world) {
     CostSamples().push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count());
     return result;
 }
+inline bool& CostWithDespawn() {
+    static bool on = true;
+    return on;
+}
 SystemResult CostInnerRecords(CommandsFor<Inserts<Tag>, Removes<>> commands, Despawn despawn) {
     commands.Insert(1, Tag{1});
+    if (!CostWithDespawn()) return Ok();
     return despawn.Entity(999999);  // one zone B despawn: the Z5 recheck scans every foreign record once
 }
 
 TEST_CASE("spike nested queue cost: one inner sync point with N records of the outer level pending") {
+    for (const bool withDespawn : {false, true})
     for (const std::uint32_t n : {0U, 100U, 10000U}) {
+        CostWithDespawn() = withDespawn;
         CostRecords() = n;
         CostSamples().clear();
         auto rig = MakeRig([](Registrar& r) {
@@ -553,7 +929,7 @@ TEST_CASE("spike nested queue cost: one inner sync point with N records of the o
         for (int run = 0; run < 21; ++run) KERNEL_REQUIRE_RUN_OK(rig->Run());
         std::vector<std::int64_t> samples = CostSamples();
         std::sort(samples.begin(), samples.end());
-        MESSAGE("COST N=" << n << " median_ns=" << samples[samples.size() / 2] << " min_ns=" << samples.front()
+        MESSAGE("COST despawn=" << withDespawn << " N=" << n << " median_ns=" << samples[samples.size() / 2] << " min_ns=" << samples.front()
                           << " max_ns=" << samples.back() << " runs=" << samples.size());
     }
 }

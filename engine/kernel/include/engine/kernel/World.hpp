@@ -411,4 +411,16 @@ private:
     std::function<void(const KernelError&)> breakHook_;
 };
 
+// SPIKE (nested queue): test-only reads of the pending records. A test outside
+// engine/kernel may not open namespace GYO::Kernel (naming guard N1), so the
+// accessor lives here.
+struct NestedSpikeAccess {
+    static std::size_t Pending(const World& world) {
+        std::size_t n = world.window_.size();
+        for (const auto& queue : world.hookQueues_) n += queue.records.size();
+        return n;
+    }
+    static void SetRespawnCheck(World& world, bool on) { world.spikeRespawnCheck_ = on; }
+};
+
 } // namespace GYO::Kernel
