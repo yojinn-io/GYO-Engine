@@ -48,7 +48,7 @@ set_tests_properties(object_connect.world PROPERTIES LABELS "cpu" TIMEOUT 60
 # input and window Messages written by a test System where sdl_window writes them.
 gyo_get_game_target(object_connect runtime object_connect_runtime)
 add_executable(gyo_object_connect_runtime_tests runtime/TestMain.cpp runtime/RuntimeTests.cpp)
-target_link_libraries(gyo_object_connect_runtime_tests PRIVATE ${object_connect_runtime} GYO::Threads doctest::doctest)
+target_link_libraries(gyo_object_connect_runtime_tests PRIVATE ${object_connect_runtime} GYO::Threads GYO::BootLogo doctest::doctest)
 gyo_product_units(gyo_object_connect_runtime_tests MODULES render_world)
 target_compile_definitions(gyo_object_connect_runtime_tests PRIVATE
     OBJECT_CONNECT_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_connect")

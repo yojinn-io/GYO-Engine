@@ -7,6 +7,7 @@
 #include "SaveGame.hpp"
 #include "TestRangeAllotter.hpp"
 
+#include "engine/orchestration/GenerationGate.hpp"
 #include "engine/orchestration/WorldGeneration.hpp"
 
 #include <doctest/doctest.h>
@@ -469,4 +470,71 @@ TEST_CASE("O-14: Hold after generation has ended leaves held false and the summa
     auto after = WorldOf(*p).Summary();
     REQUIRE(static_cast<bool>(after));
     CHECK(before->Text() == after->Text());
+}
+
+// The Product's generation gate (O-14; boot-logo declaration revision 2): a unit holding it keeps every World
+// generating; the Worlds still generating on their own are counted.
+namespace {
+std::unique_ptr<O::Product> MakeWithGate(std::vector<O::WorldDescription> worlds, O::GenerationGate*& gate) {
+    O::ProductDescription d;
+    d.name = "rpg";
+    d.gameInit = {"Boot"};
+    d.worlds = std::move(worlds);
+    d.configure = [&gate](O::ProductSetup& setup) { gate = &setup.Generation(); };
+    auto built = O::Product::Build(std::move(d), Units().Take());
+    ORCH_REQUIRE_BUILT(built);
+    return std::move(*built);
+}
+} // namespace
+
+TEST_CASE("O-14: while the generation gate is held every World stays generating; each ends the frame after it is let go") {
+    Log().clear();
+    Pieces holding;
+    holding.holdUntilReady = true;
+    std::vector<O::WorldDescription> worlds;
+    worlds.push_back(GenWorld("Map", holding));
+    worlds.push_back(GenWorld("Menu", Pieces{}));
+    O::GenerationGate* gate = nullptr;
+    auto p = MakeWithGate(std::move(worlds), gate);
+    REQUIRE(gate != nullptr);
+    CHECK_MESSAGE(gate->WorldsHolding() == 2, "[wg-gate-built] a World counts from when it is built");
+    gate->Hold();
+    Frame(*p);
+    Frame(*p);
+    CHECK_MESSAGE(p->Generating("Menu"), "[wg-gate-holds] Menu's own generation is done, the gate keeps it generating");
+    CHECK(p->Generating("Map"));
+    CHECK_MESSAGE(gate->WorldsHolding() == 1, "[wg-gate-count] Map still generates on its own; Menu does not count");
+    CHECK(CountLogged("play") == 0);
+    WorldOf(*p, "Map").SetResource(Ready{1});
+    Frame(*p);
+    CHECK_MESSAGE(gate->WorldsHolding() == 0, "[wg-gate-count-down] Map's own generation is done");
+    CHECK((p->Generating("Map") && p->Generating("Menu")));
+    gate->Release();
+    Frame(*p);
+    CHECK_MESSAGE((!p->Generating("Map") && !p->Generating("Menu")), "[wg-gate-released] let go: both end");
+    CHECK(CountLogged("play") == 0);
+    Frame(*p);
+    CHECK(CountLogged("play") == 2);
+}
+
+TEST_CASE("O-14: a World put in place of another counts from its build, once") {
+    Log().clear();
+    Pieces holding;
+    holding.holdUntilReady = true;
+    std::vector<O::WorldDescription> worlds;
+    worlds.push_back(GenWorld("Map", holding));
+    O::GenerationGate* gate = nullptr;
+    auto p = MakeWithGate(std::move(worlds), gate);
+    REQUIRE(gate != nullptr);
+    Frame(*p);
+    REQUIRE(gate->WorldsHolding() == 1);
+    // Replaced while it holds: the place counts once.
+    REQUIRE(static_cast<bool>(p->ReplaceWorld("Map", O::ReplaceRequest{})));
+    CHECK(gate->WorldsHolding() == 1);
+    WorldOf(*p, "Map").SetResource(Ready{1});
+    Frame(*p);
+    REQUIRE(gate->WorldsHolding() == 0);
+    // Replaced after its generation ended: the new World counts until its first round is judged.
+    REQUIRE(static_cast<bool>(p->ReplaceWorld("Map", O::ReplaceRequest{})));
+    CHECK_MESSAGE(gate->WorldsHolding() == 1, "[wg-gate-new-counts] the World put in its place counts from its build");
 }
