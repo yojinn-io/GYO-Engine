@@ -13,6 +13,7 @@
 #include "engine/ui/UiRoot.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,7 +28,7 @@ inline constexpr K::EntityId kScreenCamera = 3'000'030;
 inline constexpr K::EntityId kScreenRoot = 3'000'031;
 
 // A System in Main/Update (after the given Systems).
-[[nodiscard]] K::SystemOptions InScreenUpdate(std::string name, std::vector<std::string> after = {});
+[[nodiscard]] K::SystemOptions InScreenUpdate(std::string name, std::vector<std::string> after = {}, std::vector<K::ConditionRef> conditions = {});
 
 // A 2D camera on the window for a screen's documents (kScreenCamera).
 void PlaceScreenCamera(K::World& world);
@@ -38,12 +39,17 @@ void PlaceScreenDocument(K::World& world, std::string_view documentId, std::stri
 
 // Every screen's part: ScreenRequest, FrameNotes and the GatewayClient (both carried to the next screen), the frame
 // budget (closes the window when it runs out) and the watch of the screen's document (FrameNotes::shown, failure).
+// In the start screen the budget counts only once generation has ended (its frames under the boot logo are not the
+// screens a --frames run checks).
 void BuildScreenCommon(O::WorldSetup& setup);
 
 // The screens' own parts.
 void BuildMenu(O::WorldSetup& setup, const ScreenChange& change);
-// The start screen: the logo document for seconds after it is laid out, then the menu.
-void BuildSplash(O::WorldSetup& setup, double seconds);
+// The start screen (boot-logo declaration 4.5, 4.6, revision 2): nothing of its own under the engine's boot logo. It
+// holds the Frame World's generation while content->load runs on jobs (none: at once, on the World's thread), fills
+// content and, once generation has ended (the boot logo faded too), goes to next. Content that did not load closes the
+// window (FrameNotes::content).
+void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, GYO::Engine::Asset::AssetExecutor* jobs);
 // dataDirectory: the player's (ClientStart); modes: the installed modes, in order, each with the arenas it plays (the
 // single player plays the first, on one of its arenas).
 void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory, const std::vector<ModeChoice>& modes);

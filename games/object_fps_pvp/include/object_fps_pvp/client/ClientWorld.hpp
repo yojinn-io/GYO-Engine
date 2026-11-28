@@ -66,6 +66,7 @@
 #include "engine/transform/Transform.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -122,9 +123,24 @@ struct PresentationContent final {
 // nullopt with error naming the file.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
-struct ClientOptions final {
+// The game's content and the presentation's, shared by every World's build (boot-logo declaration 4.6): given at
+// once, or loaded by the start screen behind the boot logo (load runs once, on another thread).
+struct ClientContent final {
     std::shared_ptr<const world::GameContent> game;
     std::shared_ptr<const PresentationContent> presentation;
+    // What load gives: both, or the text of why they did not load (error not empty).
+    struct Loaded final {
+        std::shared_ptr<const world::GameContent> game;
+        std::shared_ptr<const PresentationContent> presentation;
+        std::string error;
+    };
+    // None: game and presentation are given.
+    std::function<Loaded()> load;
+};
+
+struct ClientOptions final {
+    // Filled before any screen but the start screen is built (the start screen fills it).
+    std::shared_ptr<ClientContent> content;
     std::size_t arena = 0;
     std::uint64_t userId = 0;
     // Where the map's walls and pictures are made (the Product's worker; it outlives the Product). None: in the

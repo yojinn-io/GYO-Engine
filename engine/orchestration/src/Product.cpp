@@ -253,12 +253,12 @@ Base::Result<std::unique_ptr<Product>, ProductStartupReport> Product::Build(Prod
     ScheduleList gameInit(std::move(description.gameInit));
     std::vector<ProductSetup::Installed>& runners = self.runners_;
     for (UnitSlot& unit : self.units_) {
-        ProductSetup setup(self.name_, unit.row, gameInit, *self.buffer_, self.options_, unitErrors, self.onDestroy_);
+        ProductSetup setup(self.name_, unit.row, gameInit, *self.buffer_, self.options_, unitErrors, self.onDestroy_, self.gate_);
         unit.unit->Configure(setup);
         for (auto& installed : setup.runners_) runners.push_back(std::move(installed));
     }
     if (self.configure_) {
-        ProductSetup setup(self.name_, self.name_, gameInit, *self.buffer_, self.options_, unitErrors, self.onDestroy_);
+        ProductSetup setup(self.name_, self.name_, gameInit, *self.buffer_, self.options_, unitErrors, self.onDestroy_, self.gate_);
         self.configure_(setup);
         for (auto& installed : setup.runners_) runners.push_back(std::move(installed));
     }
@@ -332,6 +332,7 @@ Base::Result<std::unique_ptr<Product>, ProductStartupReport> Product::Build(Prod
         slot.exchangeIn = std::move(registration.exchangeIn);
         slot.exchangeOut = std::move(registration.exchangeOut);
         slot.executor = self.MakeExecutor(slot, *slot.registry);
+        self.CountHolding(slot, true);
     }
     for (std::size_t i = 0; i < self.worlds_.size(); ++i) {
         WorldSlot& slot = self.worlds_[i];
@@ -717,6 +718,8 @@ Base::Result<void, OrchestrationError> Product::RunFrameSteps() {
     if (!gameInitRan_) {
         if (auto ran = RunGameInit(); !ran) return ran;
     }
+    // The generation gate as the frame begins: every World of the frame judges against it (O-14).
+    gateHeld_.store(gate_.Held(), std::memory_order_release);
     // Each World: its "in" exchange functions, its round, its "out" ones (exchange declaration 5.1).
     // A World breaking in its round stops here: neither its "out" nor any later World's exchange runs.
     for (WorldSlot& slot : worlds_) {
@@ -754,14 +757,31 @@ Base::Result<void, OrchestrationError> Product::RunRound(WorldSlot& slot, Detail
     for (const std::string& schedule : slot.frame) {
         if (auto ran = RunOn(slot, schedule, lease == nullptr ? "RunFrame" : "WorldLease::RunRound", lease); !ran) return ran;
     }
-    // Judged once the whole frame list ran (an interrupted World is not written): nobody held, generation ends.
+    // Judged once the whole frame list ran (an interrupted World is not written): nobody held, generation ends --
+    // unless the Product's generation gate is held (O-14): then the World stays generating and only stops counting as
+    // loading on its own.
     if (generating) {
         const WorldGeneration* after = world.Resource<WorldGeneration>();
-        if (after != nullptr && !after->held) world.SetResource(WorldGeneration{.generating = false, .held = false});
+        if (after != nullptr) {
+            CountHolding(slot, after->held);
+            if (!after->held && !gateHeld_.load(std::memory_order_acquire)) {
+                world.SetResource(WorldGeneration{.generating = false, .held = false});
+            }
+        }
     }
     // The exchange functions' "out", after the judgement: the "out" of the frame generation ended in reads it ended.
     if (auto exchanged = Exchange(slot.exchangeOut, world, "out"); !exchanged) return exchanged;
     return {};
+}
+
+void Product::CountHolding(WorldSlot& slot, const bool holding) noexcept {
+    if (slot.countedHolding == holding) return;
+    if (holding) {
+        gate_.holding_.fetch_add(1, std::memory_order_acq_rel);
+    } else {
+        gate_.holding_.fetch_sub(1, std::memory_order_acq_rel);
+    }
+    slot.countedHolding = holding;
 }
 
 namespace {
@@ -900,6 +920,7 @@ Base::Result<void, OrchestrationError> Product::ReplaceWorldSteps(std::string_vi
             for (auto& [entry, box] : moved) entry.put(slot.executor->GetWorld(), box);
             throw;
         }
+        CountHolding(slot, false);
         slot.executor.reset();
         slot.registry.reset();
         // An empty place from here on is this replacement's, until it swaps or records the failure.
@@ -1073,6 +1094,7 @@ Base::Result<void, OrchestrationError> Product::ReplaceWorldSteps(std::string_vi
     slot.registry.reset();
     slot.registry = std::move(registration.registry);
     slot.executor = std::move(fresh);
+    CountHolding(slot, true);
     slot.frame = std::move(registration.frame);
     slot.carries = std::move(registration.carries);
     slot.exchangeIn = std::move(registration.exchangeIn);

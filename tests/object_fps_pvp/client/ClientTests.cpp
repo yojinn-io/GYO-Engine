@@ -16,6 +16,7 @@
 #include "object_fps_pvp/client/Screens.hpp"
 
 #include "engine/audio/Mixer.hpp"
+#include "engine/boot_logo/BootLogoModule.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/math/scalar/Angle.hpp"
 #include "engine/model/Animation.hpp"
@@ -62,7 +63,14 @@ namespace T = GYO::Engine::Transform;
 namespace WA = GYO::Engine::WorldAsset;
 namespace sim = object_fps_pvp::sim;
 
+namespace BL = GYO::Engine::BootLogo;
+
 namespace {
+
+// The start screen's tests turn these on for the Setup they make (the others run without the boot logo and with the
+// content given): the boot logo's options, and the content's load (the start screen runs it; none: given).
+std::optional<BL::BootLogoOptions> setupBootLogo;
+std::function<PC::ClientContent::Loaded()> setupLoad;
 
 // The shipped map an arena plays, read from its files (its catalog id names maps/<name>/), as the asset store reads it.
 object_fps_pvp::data::ArenaMap ShippedMapOf(const object_fps_pvp::sim::ArenaContent& arena) {
@@ -178,6 +186,8 @@ struct Setup final {
     bool holdMatch = false;
 
     std::shared_ptr<const PC::PresentationContent> presentation;
+    // What the Client's Worlds read (the start screen fills it when it loads).
+    std::shared_ptr<PC::ClientContent> content;
     // The other Client's input every step (none: it stands).
     std::optional<PW::PlayerInput> otherInput;
 
@@ -212,7 +222,15 @@ struct Setup final {
         auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
         REQUIRE_MESSAGE(presentation.has_value(), error);
         this->presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
-        PC::ClientOptions options{content, this->presentation, 0, 1, jobs};
+        auto given = std::make_shared<PC::ClientContent>();
+        if (setupLoad) {
+            given->load = setupLoad;
+        } else {
+            given->game = content;
+            given->presentation = this->presentation;
+        }
+        this->content = given;
+        PC::ClientOptions options{std::move(given), 0, 1, jobs};
         O::WorldDescription solo = Stepped(PC::ClientSoloWorld(options), kStep / framesPerStep);
         O::WorldDescription sim = Stepped(PC::ClientSimWorld(options), kStep / framesPerStep);
         O::WorldDescription game = Stepped(PC::ClientFrameWorld(options, false), kStep / framesPerStep);
@@ -238,6 +256,12 @@ struct Setup final {
             });
         };
         O::WorldDescription render = PC::ClientRenderWorld(false);
+        // The Render World's time moves a Client frame each frame too (the boot logo's).
+        render.prepare.push_back([perFrame = kStep / framesPerStep](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(GYO::Engine::WorldTime::TimeSampling{static_cast<GYO::Engine::WorldTime::Nanoseconds>(perFrame),
+                                                                GYO::Engine::WorldTime::SamplingMode::ManualDelta});
+            return {};
+        });
         render.build = [inner = std::move(render.build)](O::WorldSetup& setup) {
             inner(setup);
             K::SystemOptions keep;
@@ -263,6 +287,9 @@ struct Setup final {
         start.gateway = gateway.value_or(GYO::Engine::OS::SocketAddress::Loopback(1));
         if (adjust) adjust(start);
         description.options.Set(std::move(start));
+        BL::BootLogoOptions logo;
+        logo.enabled = false;
+        description.options.Set(setupBootLogo.value_or(logo));
         description.worlds.push_back(std::move(solo));
         description.worlds.push_back(std::move(sim));
         description.worlds.push_back(std::move(game));
@@ -1592,38 +1619,111 @@ TEST_CASE("client: portable mode: the marker beside the program puts the files t
     CHECK(PC::ChooseDataPlace(std::string("/opt/gyo/bin/object_fps_pvp"), exists, std::nullopt)->portable);
 }
 
-// The start screen (playtest 2026-11-26, item 6): the logo on black, then the menu after its seconds, or at once on a key.
-TEST_CASE("client: the start screen shows the logo document, then the menu after its seconds or at once on a key") {
-    for (const bool key : {false, true}) {
-        CAPTURE(key);
-        Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Splash}, {}, std::nullopt, {}, 0,
-                    [key](PC::ClientStart& start) { start.splashSeconds = key ? 60.0 : 0.5; });
-        setup.Load();
-        REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Splash, "[pvp-splash-time] the start screen stays once laid out");
-        const auto* root = setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root());
-        REQUIRE(root != nullptr);
-        CHECK(root->canvas == "splash");
-        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        REQUIRE(state != nullptr);
-        CHECK_MESSAGE((state->runtime && !state->failure), "[pvp-splash] the logo document is laid out");
-        CHECK(setup.Notes().failure.empty());
-        if (key) {
-            // Long seconds: still the start screen a while later; a key goes on.
-            setup.Frames(30);
-            CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Splash, "[pvp-splash-time] the start screen waits its seconds");
-            setup.Press(I::KeyCode::Enter);
-            setup.Frames(2);
-            CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-skip] a key goes on to the menu");
-        } else {
-            // Half a second after it was laid out (the Frame World's time moves 1/64 s a frame here): not before, then the menu.
-            setup.Frames(24);
-            CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Splash, "[pvp-splash-time] the start screen waits its seconds");
-            setup.Frames(16);
-            CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-time] after its seconds the menu");
-        }
-        setup.Load();
-        CHECK(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "menu");
+// The start screen (boot-logo declaration 4.5, 4.6, revision 2): the content loads while the Frame World generates; the
+// engine's boot logo keeps the Worlds generating while it shows and waits for that loading; the next screen once
+// generation has ended.
+namespace {
+// A load that waits for open (on the test's own thread), then gives the shipped content, or error.
+struct GatedLoad {
+    std::shared_ptr<std::atomic<bool>> open = std::make_shared<std::atomic<bool>>(false);
+    std::string error;
+    std::function<PC::ClientContent::Loaded()> Function() const {
+        return [open = open, error = error] {
+            while (!open->load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            PC::ClientContent::Loaded loaded;
+            if (!error.empty()) {
+                loaded.error = error;
+                return loaded;
+            }
+            std::string problem;
+            auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, problem);
+            if (!presentation) {
+                loaded.error = problem;
+                return loaded;
+            }
+            loaded.game = ShippedContent();
+            loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
+            return loaded;
+        };
     }
+};
+struct StartScreen {
+    std::unique_ptr<GYO::Engine::Threads::WorkerPool> pool;
+    std::unique_ptr<WA::WorkerPoolExecutor> jobs;
+    std::unique_ptr<Setup> setup;
+    StartScreen(const GatedLoad& load, std::optional<BL::BootLogoOptions> logo, const std::function<void(PC::ClientStart&)>& adjust = {}) {
+        auto started = GYO::Engine::Threads::WorkerPool::Start({.name = "start screen", .threadCount = 1});
+        REQUIRE(static_cast<bool>(started));
+        pool = std::make_unique<GYO::Engine::Threads::WorkerPool>(std::move(started).value());
+        jobs = std::make_unique<WA::WorkerPoolExecutor>(*pool);
+        setupBootLogo = logo;
+        setupLoad = load.Function();
+        setup = std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Splash}, std::string{}, std::nullopt,
+                                        std::vector<std::uint64_t>{}, 0, adjust, jobs.get());
+        setupBootLogo.reset();
+        setupLoad = nullptr;
+    }
+    bool Generating() { return setup->client->Generating("Frame"); }
+};
+} // namespace
+
+TEST_CASE("client: the start screen loads the content under the boot logo, then the menu once the logo has faded") {
+    GatedLoad load;
+    BL::BootLogoOptions logo;
+    logo.seconds = 0.25;
+    StartScreen screen(load, logo);
+    Setup& setup = *screen.setup;
+    // 1/64 s a frame: past the logo's 0.25 s and its 0.5 s fade, had nothing been loading.
+    setup.Frames(60);
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::Splash && screen.Generating()),
+                  "[pvp-splash-wait-load] the start screen generates (loads) until the content is in");
+    CHECK(setup.content->game == nullptr);
+    load.open->store(true);
+    for (int i = 0; i < 2000 && setup.content->game == nullptr; ++i) setup.Frames(1);
+    REQUIRE_MESSAGE(setup.content->game != nullptr, "[pvp-splash-fills] the content is there for the next screens");
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::Splash && screen.Generating()), "[pvp-splash-wait-fade] the logo fades before the menu");
+    for (int i = 0; i < 200 && setup.Screen().screen == PC::Screen::Splash; ++i) setup.Frames(1);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-menu] then the menu");
+    setup.Load();
+    CHECK(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "menu");
+}
+
+TEST_CASE("client: without a boot logo the start screen goes on as soon as the content is in") {
+    GatedLoad load;
+    load.open->store(true);
+    BL::BootLogoOptions off;
+    off.enabled = false;
+    StartScreen screen(load, off);
+    Setup& setup = *screen.setup;
+    for (int i = 0; i < 2000 && setup.content->game == nullptr; ++i) setup.Frames(1);
+    REQUIRE(setup.content->game != nullptr);
+    setup.Frames(3);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-no-logo] the menu once loaded");
+}
+
+TEST_CASE("client: the start screen goes on to the screen it was given") {
+    GatedLoad load;
+    load.open->store(true);
+    BL::BootLogoOptions off;
+    off.enabled = false;
+    StartScreen screen(load, off, [](PC::ClientStart& start) { start.afterSplash = PC::ScreenChange{.screen = PC::Screen::SoloRoom}; });
+    Setup& setup = *screen.setup;
+    for (int i = 0; i < 2000 && setup.Screen().screen == PC::Screen::Splash; ++i) setup.Frames(1);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-splash-after] ClientStart::afterSplash (--connect's game)");
+}
+
+TEST_CASE("client: content that does not load closes the window from the start screen and says why") {
+    GatedLoad load;
+    load.open->store(true);
+    load.error = "rules/movement_rules.json: missing";
+    BL::BootLogoOptions logo;
+    StartScreen screen(load, logo);
+    Setup& setup = *screen.setup;
+    for (int i = 0; i < 2000 && setup.Notes().content.empty(); ++i) setup.Frames(1);
+    CHECK_MESSAGE(setup.Notes().content == "rules/movement_rules.json: missing", "[pvp-splash-error] why, for the program to log");
+    CHECK_MESSAGE(setup.Client().Resource<W::WindowRequest>()->close, "[pvp-splash-close] the window closes");
+    setup.Frames(5);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Splash, "[pvp-splash-stays] no screen that needs the content");
 }
 
 TEST_CASE("client: the menu goes to the lobby and back; the Render World stays and is told of each new Frame World") {
@@ -2825,7 +2925,9 @@ struct NetworkClient final {
         std::string error;
         auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
         REQUIRE_MESSAGE(presentation.has_value(), error);
-        PC::ClientOptions options{ShippedContent(), std::make_shared<const PC::PresentationContent>(std::move(*presentation)), 0, 0, nullptr};
+        PC::ClientOptions options{std::make_shared<PC::ClientContent>(PC::ClientContent{
+                                      ShippedContent(), std::make_shared<const PC::PresentationContent>(std::move(*presentation)), {}}),
+                                  0, 0, nullptr};
         O::ProductDescription description;
         description.name = "pvp-client";
         N::NetProductOptions net;
@@ -2836,6 +2938,9 @@ struct NetworkClient final {
         start.dataDirectory = directory.Utf8();
         start.gateway = gateway;
         description.options.Set(start);
+        BL::BootLogoOptions logo;
+        logo.enabled = false;
+        description.options.Set(logo);
         O::WorldDescription frame = PC::ClientFrameWorld(options, false);
         frame.build = [inner = std::move(frame.build)](O::WorldSetup& setup) {
             inner(setup);

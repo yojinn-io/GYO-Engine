@@ -33,7 +33,7 @@ namespace O = GYO::Engine::Orchestration;
 
 enum class Screen : std::uint8_t {
     Menu,       // the main menu: solo, multiplayer, settings, quit
-    Splash,     // the start screen: the logo (ui/pvp_splash.json), then the menu
+    Splash,     // the start screen: under the engine's boot logo, the content loads; then ClientStart::afterSplash
     SoloRoom,   // single player: the room before a game (the merchant and the tasks have their place), the record
     SoloGame,   // a single player's game: no server
     Lobby,      // multiplayer: the Gateway's rooms (create one, or join one)
@@ -73,6 +73,7 @@ struct FrameNotes final {
     std::string mismatch;          // the Match's content differs from this Client's
     std::string endReason;         // why the last connection ended
     std::string map;               // why the game's map did not load
+    std::string content;           // why the content did not load (the start screen closes the window)
 };
 inline void HashValue(GYO::Kernel::Hasher&, const FrameNotes&) {}
 
@@ -101,8 +102,9 @@ struct ClientStart final {
     std::string settingsPath;
     // The name this player signs in with at the Gateway (PlayerNameCandidate; empty: none).
     std::string name;
-    // How long the start screen shows its logo once it is laid out (a key or a click goes on at once).
-    double splashSeconds = 2.0;
+    // Where the start screen goes once the content is loaded and the boot logo has faded (the menu, or --connect's
+    // game).
+    ScreenChange afterSplash;
 };
 
 

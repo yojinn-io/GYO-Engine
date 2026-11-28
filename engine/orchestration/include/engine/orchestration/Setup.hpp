@@ -5,6 +5,7 @@
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/TypeKey.hpp"
 #include "engine/kernel/World.hpp"
+#include "engine/orchestration/GenerationGate.hpp"
 #include "engine/orchestration/OrchestrationError.hpp"
 
 #include <functional>
@@ -129,14 +130,16 @@ public:
     // Product::Build fails after this Configure. Every object of the buffer is still
     // there while it runs. Work it is responsible for must have stopped when it returns.
     void OnDestroy(std::function<void()> fn);
+    // The Product's generation gate (O-14): it lives as long as the Product, so a unit may keep a pointer to it.
+    [[nodiscard]] GenerationGate& Generation() noexcept { return *gate_; }
 
 private:
     friend class Product;
     ProductSetup(std::string productName, std::string installer, ScheduleList& gameInit, ModuleBuffer& buffer,
                  const OptionBag& options, std::vector<UnitReportedError>& reports,
-                 std::vector<std::function<void()>>& destroys)
+                 std::vector<std::function<void()>>& destroys, GenerationGate& gate)
         : productName_(std::move(productName)), installer_(std::move(installer)), gameInit_(&gameInit), buffer_(&buffer),
-          options_(&options), reports_(&reports), destroys_(&destroys) {}
+          options_(&options), reports_(&reports), destroys_(&destroys), gate_(&gate) {}
     std::string productName_;
     std::string installer_;
     ScheduleList* gameInit_;
@@ -144,6 +147,7 @@ private:
     const OptionBag* options_;
     std::vector<UnitReportedError>* reports_;
     std::vector<std::function<void()>>* destroys_;
+    GenerationGate* gate_;
     struct Installed {
         std::string name;
         std::string installer;

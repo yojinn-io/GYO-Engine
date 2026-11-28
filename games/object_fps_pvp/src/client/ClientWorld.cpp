@@ -1823,12 +1823,14 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
 
 // The arena a game screen plays: the one its change names when this Client has it, else the Client's own.
 std::size_t ArenaOf(const ScreenChange& change, const ClientOptions& options) {
-    return options.game->FindArena(change.map).value_or(options.arena);
+    GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
+    return options.content->game->FindArena(change.map).value_or(options.arena);
 }
 
 // The mode a game screen plays: the one its change names when this Client has it, else the Client's own.
 std::size_t ModeOf(const ScreenChange& change, const ClientOptions& options) {
-    return options.game->FindMode(change.mode).value_or(options.mode);
+    GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
+    return options.content->game->FindMode(change.mode).value_or(options.mode);
 }
 
 void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenChange& change, const std::string& dataDirectory) {
@@ -1890,7 +1892,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     const std::size_t mode = ModeOf(change, options);
     GameOrigin origin{change.screen, change.room, change.screen == Screen::SoloGame ? SoloSavePath(dataDirectory) : std::string(), change.map,
-                      change.connect, options.game};
+                      change.connect, options.content->game};
     const std::uint64_t user = LocalUserOf(change, options);
     const std::size_t played = ArenaOf(change, options);
     setup.Prepare([options, port, origin, user, played, mode](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -1899,8 +1901,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
         // The rules the Sim World starts with (world::BuildWorld); the arena follows the Sim World's.
-        const sim::ArenaContent& arena = options.game->arenas[played];
-        world.SetResource(PW::GameRulesOf(*options.game, mode, played));
+        const sim::ArenaContent& arena = options.content->game->arenas[played];
+        world.SetResource(PW::GameRulesOf(*options.content->game, mode, played));
         world.SetResource(PW::LocalUser{user});
         world.SetResource(PW::MapLoad{});
         world.SetResource(ArenaPictureLoading{.map = arena.map, .jobs = options.jobs});
@@ -1909,9 +1911,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(RemoteView{});
         world.SetResource(ClientAssets{});
         world.SetResource(ClientControls{});
-        world.SetResource(ClientScreen{options.presentation});
+        world.SetResource(ClientScreen{options.content->presentation});
         world.SetResource(ClientHud{});
-        world.SetResource(ClientDoors{.settings = options.presentation->doors});
+        world.SetResource(ClientDoors{.settings = options.content->presentation->doors});
         world.SetResource(InteractionPrompt{});
         world.SetResource(ClientCharacters{});
         ClientSound sound;
@@ -1933,7 +1935,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.Insert(kCamera, R::RenderLayers{0});
         Place(world, kCamera, T::Transform{});
         // The viewmodel camera: after the world camera, its own depth, the first-person weapon's layer only.
-        const ViewmodelDefinition& vm = options.presentation->viewmodel;
+        const ViewmodelDefinition& vm = options.content->presentation->viewmodel;
         C::PerspectiveProjection close;
         close.verticalFov = vm.verticalFov;
         close.nearClip = vm.nearClip;
@@ -2237,7 +2239,9 @@ void ConfigureClient(O::ProductSetup& setup) {
 }
 
 O::WorldDescription ClientSimWorld(ClientOptions options) {
-    O::WorldDescription world = PW::ClientWorld({.content = options.game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
+    // The description's units and options only: its build is replaced below (the content may not be loaded yet, and
+    // the build reads it when the screen plays).
+    O::WorldDescription world = PW::ClientWorld({.content = options.content->game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
     world.name = "Sim";
     // The game only in the screen that plays it; elsewhere the World is its units alone, without a target (no
     // connection: net-connect-target). The player is the connection's user (the Gateway's user id).
@@ -2250,7 +2254,7 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
             RB::RollbackEntry(setup).StepSchedule();
             return;
         }
-        PW::BuildWorld(setup, {.content = options.game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
+        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
                                .localUser = LocalUserOf(screen, options), .jobs = options.jobs},
                        PW::WorldEnd::Client);
         BuildSim(setup);
@@ -2265,7 +2269,8 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
 }
 
 O::WorldDescription ClientSoloWorld(ClientOptions options) {
-    O::WorldDescription world = PW::LocalWorld({.content = options.game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
+    // As ClientSimWorld: the description's units and options; the build is replaced below.
+    O::WorldDescription world = PW::LocalWorld({.content = options.content->game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
     world.name = "Solo";
     // The game only in the single player's game screen; its player at a spawn picked at random for each game.
     world.build = [options](O::WorldSetup& setup) {
@@ -2274,7 +2279,7 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
         const ScreenChange& screen = director->Current();
         if (!SoloPlays(screen.screen)) return;
         std::random_device device;
-        PW::BuildWorld(setup, {.content = options.game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
+        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
                                .localUser = options.userId, .spawn = device(), .jobs = options.jobs},
                        PW::WorldEnd::Local);
         BuildSolo(setup);
@@ -2302,22 +2307,26 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         const auto* start = setup.ProductBuffer().Find<ClientStart>();
         GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
         const std::string& directory = start->dataDirectory;
-        // The modes a room offers (the installed modes), each with the installed arenas it plays, by id.
-        std::vector<ModeChoice> modes;
-        for (std::size_t mode = 0; mode < options.game->modes.size(); ++mode) {
-            ModeChoice choice{options.game->modes[mode].id, options.game->modes[mode].name, {}};
-            for (std::size_t arena = 0; arena < options.game->arenas.size(); ++arena) {
-                if (options.game->Plays(mode, arena)) choice.maps.push_back(options.game->arenas[arena].id);
+        // The modes a room offers (the installed modes), each with the installed arenas it plays, by id. Not in the
+        // start screen: the content is loaded there.
+        const auto modes = [&options] {
+            const world::GameContent& game = *options.content->game;
+            std::vector<ModeChoice> list;
+            for (std::size_t mode = 0; mode < game.modes.size(); ++mode) {
+                ModeChoice choice{game.modes[mode].id, game.modes[mode].name, {}};
+                for (std::size_t arena = 0; arena < game.arenas.size(); ++arena) {
+                    if (game.Plays(mode, arena)) choice.maps.push_back(game.arenas[arena].id);
+                }
+                list.push_back(std::move(choice));
             }
-            modes.push_back(std::move(choice));
-        }
-        GatewayContext gateway{directory, start->gateway, modes};
+            return list;
+        };
         switch (screen.screen) {
         case Screen::Menu: BuildMenu(setup, screen); break;
-        case Screen::Splash: BuildSplash(setup, start->splashSeconds); break;
-        case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, modes); break;
-        case Screen::Lobby: BuildLobby(setup, screen, gateway); break;
-        case Screen::Room: BuildRoom(setup, screen, gateway); break;
+        case Screen::Splash: BuildSplash(setup, options.content, start->afterSplash, options.jobs); break;
+        case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, modes()); break;
+        case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, modes()}); break;
+        case Screen::Room: BuildRoom(setup, screen, GatewayContext{directory, start->gateway, modes()}); break;
         case Screen::SoloGame:
         case Screen::MultiGame: BuildGame(setup, options, screen, directory); break;
         }
@@ -2341,7 +2350,11 @@ O::WorldDescription ClientRenderWorld(const bool gpu) {
     O::WorldDescription world;
     world.name = "Render";
     world.extractFrom = "Frame";
-    world.units = {"entity_ids", "render_world", "camera_render", "sprite_render", "mesh_render", "ui_render"};
+    // world_time and boot_logo: the engine's boot logo over the start (boot-logo declaration 4.5), on per-frame time.
+    world.units = {"entity_ids", "world_time", "render_world", "camera_render", "sprite_render", "mesh_render", "ui_render", "boot_logo"};
+    WT::WorldTimeOptions time;
+    time.fixedStep = false;
+    world.options.Set(std::move(time));
     // A map's regions are made over several frames (the loading's warm-up waits for every draw), so the upload buffer
     // stays near this size instead of the whole map's.
     GYO::Engine::MeshRender::MeshRenderOptions meshes;

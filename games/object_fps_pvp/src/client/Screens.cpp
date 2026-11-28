@@ -6,18 +6,16 @@
 #include "engine/asset/AssetStore.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/camera/Camera.hpp"
-#include "engine/input/Input.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/ui/UiAsset.hpp"
 #include "engine/window/Window.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_asset/AssetView.hpp"
-#include "engine/world_time/TimeTypes.hpp"
 #include "engine/state_machine/RegisterStateMachine.hpp"
 
 #include "client/Pages.hpp"
 
-#include <algorithm>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -25,15 +23,14 @@
 namespace object_fps_pvp::client {
 
 namespace A = GYO::Engine::Asset;
+namespace PW = object_fps_pvp::world;
 namespace Base = GYO::Engine::Base;
 namespace C = GYO::Engine::Camera;
-namespace I = GYO::Engine::Input;
 namespace T = GYO::Engine::Transform;
 namespace Ui = GYO::Engine::Ui;
 namespace W = GYO::Engine::Window;
 namespace WA = GYO::Engine::WorldAsset;
 namespace SM = GYO::Engine::StateMachine;
-namespace WT = GYO::Engine::WorldTime;
 
 namespace {
 
@@ -215,41 +212,41 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
     return {};
 }
 
-// ---- The start screen (assets/object_fps_pvp/ui/pvp_splash.json, canvas "splash"): the logo, for the seconds the
-// product gives once the document is laid out (a slow load does not cut it short), then the menu; any key or click goes
-// on at once. The logo is the document's: a picture in place of its text needs no code here.
+// ---- The start screen (boot-logo declaration 4.5, 4.6; revision 2): nothing of its own under the engine's boot logo.
+// The content loads on another thread while the Frame World generates (its loading holds generation, O-14); the boot
+// logo keeps every World generating while it shows and waits for that loading. Once generation ends (loaded, the logo
+// faded), the next screen. Input is not read here, so a key pressed under the logo reaches no menu.
 
 struct SplashState final {
-    double seconds = 0.0;
-    std::optional<WT::Nanoseconds> shownAt;  // the RealTime the document was first laid out
+    std::shared_ptr<ClientContent> content;
+    PW::WorkerTask<ClientContent::Loaded> load;  // empty: the content was given, or it has been taken
+    ScreenChange next;
 };
 void HashValue(K::Hasher&, const SplashState&) {}
 
-K::SystemResult LeaveSplash(K::Res<WT::RealTime> time, K::Res<I::ButtonInput<I::KeyCode>> keys,
-                            K::Res<I::ButtonInput<I::MouseButton>> mouse, K::Query<K::Read<Ui::UiRootState>> roots,
-                            K::ResMut<SplashState> splash, K::ResMut<ScreenRequest> request) {
-    if (request.Read().next) return {};
-    if (!splash.Read().shownAt) {
-        bool shown = false;
-        bool failed = false;
-        roots.ForEach([&](K::EntityId, const Ui::UiRootState& state) {
-            shown = shown || (state.runtime && !state.failure);
-            failed = failed || state.failure.has_value();
-        });
-        // A logo that cannot be shown (WatchDocument notes why) does not hold the player on a black screen.
-        if (failed) {
-            request->next = ScreenChange{.screen = Screen::Menu};
-            return {};
-        }
-        if (shown) splash->shownAt = time->elapsed;
+// While generating: holds generation until the content is in; content that did not load closes the window.
+K::SystemResult LoadContent(K::ResMut<SplashState> splash, K::ResMut<O::WorldGeneration> generation, K::ResMut<FrameNotes> notes,
+                            K::ResMut<W::WindowRequest> window) {
+    SplashState& state = splash.Get();
+    if (state.content->game) return {};
+    std::optional<ClientContent::Loaded> loaded = state.load.Take();
+    if (!loaded) {
+        if (notes.Read().content.empty()) generation->Hold();
+        return {};
     }
-    const auto any = [](const auto& buttons) {
-        return std::any_of(buttons.AllPressed().begin(), buttons.AllPressed().end(), [&](const auto b) { return buttons.JustPressed(b); });
-    };
-    const bool skipped = any(*keys) || any(*mouse);
-    const auto& at = splash.Read().shownAt;
-    const bool done = at && static_cast<double>(time->elapsed - *at) / 1e9 >= splash.Read().seconds;
-    if (skipped || done) request->next = ScreenChange{.screen = Screen::Menu};
+    if (!loaded->error.empty()) {
+        notes->content = std::move(loaded->error);
+        window->close = true;
+        return {};
+    }
+    state.content->game = std::move(loaded->game);
+    state.content->presentation = std::move(loaded->presentation);
+    return {};
+}
+
+// Once generation has ended: the next screen (none when the content did not load).
+K::SystemResult LeaveSplash(K::Res<SplashState> splash, K::ResMut<ScreenRequest> request) {
+    if (!request.Read().next && splash->content->game) request->next = splash->next;
     return {};
 }
 
@@ -301,13 +298,14 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
     return product.ReplaceWorld("Frame", {});
 }
 
-K::SystemOptions InScreenUpdate(std::string name, std::vector<std::string> after) {
+K::SystemOptions InScreenUpdate(std::string name, std::vector<std::string> after, std::vector<K::ConditionRef> conditions) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
     mount.schedule = std::string(O::DefaultSchedules::frame);
     mount.stage = std::string(O::DefaultSchedules::update);
     mount.after = std::move(after);
+    mount.conditions = std::move(conditions);
     options.mounts.push_back(std::move(mount));
     return options;
 }
@@ -341,6 +339,8 @@ void PlaceScreenDocument(K::World& world, const std::string_view documentId, con
 
 void BuildScreenCommon(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
+    const auto* director = setup.ProductBuffer().Find<ScreenDirector>();
+    const Screen screen = director != nullptr ? director->Current().screen : Screen::Menu;
     r.Resource<ScreenRequest>({.name = "object_fps_pvp.ScreenRequest"});
     r.Resource<FrameNotes>({.name = "object_fps_pvp.FrameNotes"});
     setup.CarryOver<FrameNotes>("object_fps_pvp.FrameNotes");
@@ -350,7 +350,10 @@ void BuildScreenCommon(O::WorldSetup& setup) {
     setup.CarryOver<GatewayClient>("object_fps_pvp.GatewayClient");
     r.Resource<WindowFit>({.name = "object_fps_pvp.WindowFit"});
     setup.CarryOver<WindowFit>("object_fps_pvp.WindowFit");
-    r.AddSystem<&CountFrames>(InScreenUpdate("object_fps_pvp.CountFrames"));
+    // The start screen's frames under the boot logo (while it generates) are not the screens a --frames run checks.
+    std::vector<K::ConditionRef> counted;
+    if (screen == Screen::Splash) counted.push_back(O::AfterGenerating());
+    r.AddSystem<&CountFrames>(InScreenUpdate("object_fps_pvp.CountFrames", {}, std::move(counted)));
     r.AddSystem<&FitWindow>(InScreenUpdate("object_fps_pvp.FitWindow"));
     K::SystemOptions watch;
     watch.name = "object_fps_pvp.WatchDocument";
@@ -363,8 +366,6 @@ void BuildScreenCommon(O::WorldSetup& setup) {
     // function that puts a default does not overwrite a value already there).
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Product needs ConfigureClient (it keeps its ClientStart)");
-    const auto* director = setup.ProductBuffer().Find<ScreenDirector>();
-    const Screen screen = director != nullptr ? director->Current().screen : Screen::Menu;
     const bool gatewayNeeded = screen == Screen::Lobby || screen == Screen::Room || screen == Screen::MultiGame;
     setup.Prepare([start = *start, gatewayNeeded](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         w.SetResource(ScreenRequest{});
@@ -376,13 +377,16 @@ void BuildScreenCommon(O::WorldSetup& setup) {
     });
 }
 
-void BuildSplash(O::WorldSetup& setup, const double seconds) {
+void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, A::AssetExecutor* const jobs) {
     K::Registrar& r = setup.Registrar();
     r.Resource<SplashState>({.name = "object_fps_pvp.SplashState"});
-    r.AddSystem<&LeaveSplash>(InScreenUpdate("object_fps_pvp.LeaveSplash"));
-    setup.Prepare([seconds](K::World& w) -> Base::Result<void, O::OrchestrationError> {
-        w.SetResource(SplashState{seconds, std::nullopt});
-        PlaceScreenDocument(w, "object_fps_pvp.ui.splash", "splash", Ui::UiBindings{}, Ui::UiTextFilter{});
+    r.AddSystem<&LoadContent>(InScreenUpdate("object_fps_pvp.LoadContent", {}, {O::WhileGenerating()}));
+    r.AddSystem<&LeaveSplash>(InScreenUpdate("object_fps_pvp.LeaveSplash", {}, {O::AfterGenerating()}));
+    GYO_ASSERT((content->game || content->load) && "the start screen needs the content or its load");
+    setup.Prepare([content = std::move(content), next = std::move(next), jobs](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        SplashState state{content, {}, next};
+        if (!content->game) state.load = PW::WorkerTask<ClientContent::Loaded>::Start(jobs, content->load);
+        w.SetResource(std::move(state));
         return {};
     });
 }
