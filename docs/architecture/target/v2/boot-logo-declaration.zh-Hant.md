@@ -1,7 +1,7 @@
 # Engine 啟動 Logo 的事前宣告（`v8-arch-gyo2-boot-logo`）
 
 日期：2026-11-28。Engine 任務卡（GYO2 主會話開的卡）。作者 Opus 5.5／high。
-狀態：**草稿，待使用者動工前核准**（第 5 節的決策點；Q3、Logo 下面的字、Logo 的授權已定；Q1、Q2、Q4、Q5 待答）。核准前不實作。
+狀態：**草稿，待使用者動工前核准**（第 5 節的決策點；Q3、Q4、Logo 下面的字、Logo 的授權已定；Q1 待答；Q2、Q5 作者照使用者說的目的（爭取載入時間）判為甲，隨整份宣告核准）。核准前不實作。
 
 **使用者原話**（2026-11-28）：「Engine的啟動Logo，可以默認啟用嗎？如果作者不去手動換，就會在。」
 之後補充目的：「這個畫面出來時，能給後台爭取一下加載時間。」（第 4.2 節、Q2、第 4.6 節）
@@ -125,7 +125,7 @@ Product 層的選項 `BootLogoOptions`（放在 `ProductDescription::options`，
 - 甲（原推薦）：先做一張佔位圖：用 repo 裡已有的 BIZ UDPGothic（OFL 1.1，`assets/object_fps_pvp/LICENSES/BIZUDPGothic-OFL.txt`）排出和現在 PvP 開始畫面一樣的白字「GYO」、灰字「ENGINE」，存成 1920×1080 的透明 PNG，產生圖的腳本也進 repo。之後使用者有正式的圖，只換這一個檔。用字型畫出來的圖不是字型本身，不受 OFL 約束，但出處照樣寫進授權檔。
 - 乙（採用）：使用者提供正式的圖。
 
-**Q4. 和 Object_PvP 的開始畫面怎麼排？**
+**Q4. 和 Object_PvP 的開始畫面怎麼排？** → **已定：甲**（使用者 2026-11-28：「有這個PvP的開始畫面可以取消了。所有都是用這個的。」）。PvP 的開始畫面（`pvp_splash.json`、`splashSeconds`、`Splash` 的文件）取消，改用 Engine 的 Logo（4.5）。以下是當時的選項，留作紀錄。
 - **甲（推薦）**：Engine 的 Logo 取代 PvP 的開始畫面（4.5）。理由：PvP 那頁的內容就是 Engine 的標識。代價：現在可以按鍵跳過，改成固定 2 秒不能跳過。
 - 乙：先 Engine 的 Logo，再 PvP 自己的 Logo（PvP 的頁改成產品名「Object_FPS_PVP」，仍然可以跳過）。啟動時共看到兩頁，約 4 秒。
 - 丙：PvP 用 `BootLogoOptions::image` 把 Engine 的 Logo 換成自己的圖。PvP 就不會出現 Engine 的 Logo，這和使用者要的「Engine 的 Logo 會在」相反，只列出來比較。
