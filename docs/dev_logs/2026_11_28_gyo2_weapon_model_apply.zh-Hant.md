@@ -93,3 +93,13 @@ D184：新的、find 在改動範圍的、殺它的測試被改到的。
 - 換檔後：`object_fps_pvp.*` 加 model／asset 相關 24 項全過；突變與 A/B 見下。
 - 宣告第 2.2 節「逐位元相同」說的是第一次交付；第二次交付的 Nailer 畫面只到浮點誤差等級。權威（每一幀的 digest、`characterDigest`）不經過 viewmodel，`Player_V20.fbx` 也沒有變。
 - 換檔後的突變（相關 10 個）：**10/10 killed**（`mutations-run4.log`）。A/B（`ab-rescale/`）：權威 digest 1257 行逐位元組相同、report 沒有差異。
+
+## 第三次交付：統一成「單位公尺、根物件縮放 1」（2026-11-29）
+
+- 讀了所有 FBX 的原始值（主 checkout `rescale_probe/fbx_raw_scales.py`、`raw_scales.txt`）：匯出設定分成兩組，`UnitScaleFactor` 100（公尺，根物件 1）14 個，`UnitScaleFactor` 1（公分，根物件 ×100）4 個（`Nailer_TPS`、AK 的 FPS／TPS 模型、`Charge`）。AK 的槍出錯，是同一個物件的模型與片段落在不同組。**更正**：我第一次回報時把兩組的「公分／公尺」寫反了（`UnitScaleFactor` 是「1 單位等於幾公分」）。
+- 使用者確認「改成 `UnitScaleFactor` 100、縮放 1」後重新匯出那 4 個（`drive-download-20261128T163954Z-1-001.zip`，SHA-256 `e3be4524…`）。
+- 結果：
+  - 4 個檔都是單位 100、根物件縮放 1。repo 的 12 個 FBX 全部是單位 100、Armature／根物件縮放 1。
+  - `Nailer_TPS.fbx`：和原來的檔逐頂點最大差 0.06 µm，貼圖路徑不變；換進 repo。
+  - AK：槍在 `Charge` 與五個片段下約 1.01 × 0.33 × 0.11 m（和 version01 相同）；模型的靜止姿勢只有一個零件的頂點順序不同（點集相差 1.5e-8 m）。放 art-source `version03/`，不進 repo（A2）。
+- 換檔後：24 項測試全過；A/B（`ab-tps/`）權威 digest 1257 行相同、report 沒有差異；相關突變（第三人稱的槍、貼圖）2/2 killed。

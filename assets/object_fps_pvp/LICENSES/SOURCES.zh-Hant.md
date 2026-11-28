@@ -14,6 +14,6 @@
 | `characters/player/arms/textures/LowPoly_*.png` | 由舊 `Nailer1_FPS.fbx` 的單色材質轉成（2026-10-29），2026-11-28 搬到手臂資料夾 | 使用者本人製作 |
 | `weapons/nailer_v2/viewmodel/models/Nailer_FPS.fbx` 與 `textures/Nailer1_D.png` | 使用者交付（2026-10-29；2026-11-28 拆成槍、手臂、片段三種檔；2026-11-29 `Armature` 縮放改成 1）；PNG 由交付的 JPG 轉成 | 槍的網格與貼圖：使用者本人製作；骨架：同 `Arms.fbx`，unrecorded |
 | `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_{Idle,Shoot,Reload,Draw,Hide}.fbx` | 使用者 2026-11-28 交付（從舊 `Nailer1_FPS.fbx` 拆出；2026-11-29 `Armature` 縮放改成 1 重新匯出）；**骨架與動畫的來源未確認**（同上，使用者答「不確定」） | unrecorded |
-| `weapons/nailer_v2/world/models/Nailer_TPS.fbx` 與 `textures/Nailer2_D.png` | 使用者在 Blender 做的（2026-10-31；2026-11-28 重新匯出，貼圖路徑改成 `../textures/Nailer2_D.png`）；PNG 由 FBX 內嵌的 JPG 轉成 | 使用者本人製作 |
+| `weapons/nailer_v2/world/models/Nailer_TPS.fbx` 與 `textures/Nailer2_D.png` | 使用者在 Blender 做的（2026-10-31；2026-11-28 重新匯出，貼圖路徑改成 `../textures/Nailer2_D.png`；2026-11-29 改成單位公尺、根物件縮放 1）；PNG 由 FBX 內嵌的 JPG 轉成 | 使用者本人製作 |
 | `characters/player/*.json`、`weapons/**/*.json` | 產品自己的資料 | 產品的資料 |
 | `rules/movement_rules.json`、`modes/*.json`、`ui/hit_feedback.json`、`audio/sfx.json` | 產品自己的資料 | 產品的資料 |
