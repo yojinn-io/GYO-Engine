@@ -13,6 +13,7 @@
 #include "engine/ui/UiRoot.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,8 +43,10 @@ void BuildSceneCommon(O::WorldSetup& setup);
 
 // The scenes' own parts.
 void BuildMenu(O::WorldSetup& setup, const SceneChange& change);
-// The start screen: the logo document for seconds after it is laid out, then the menu.
-void BuildSplash(O::WorldSetup& setup, double seconds);
+// The start screen (boot-logo declaration 4.5, 4.6): nothing of its own under the engine's boot logo. It holds the logo
+// while content->load runs on jobs (none: at once, on the World's thread), fills content, releases the logo and, once
+// the logo has faded, goes to next. Content that did not load closes the window (FrameNotes::content).
+void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, SceneChange next, GYO::Engine::Asset::AssetExecutor* jobs);
 // dataDirectory: the player's (ClientStart); modes: the installed modes, in order, each with the arenas it plays (the
 // single player plays the first, on one of its arenas).
 void BuildSoloRoom(O::WorldSetup& setup, const SceneChange& change, const std::string& dataDirectory, const std::vector<ModeChoice>& modes);

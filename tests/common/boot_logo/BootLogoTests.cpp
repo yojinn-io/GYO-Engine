@@ -1,0 +1,454 @@
+// boot_logo (docs/architecture/target/v2/boot-logo.zh-Hant.md): from outside, what the World that draws is asked to
+// draw. A recorder in render_world's Submit stage stands where sdl_gpu's GPUSubmit stands. Tags "[bl-...]" are the
+// mutants' expectations.
+#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <doctest/doctest.h>
+
+#include <cstddef>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "engine/asset/LoadContext.hpp"
+#include "engine/asset/ReadWholeFile.hpp"
+#include "engine/boot_logo/BootLogoModule.hpp"
+#include "engine/camera/Camera.hpp"
+#include "engine/camera/CameraModule.hpp"
+#include "engine/entity_ids/EntityIdsModule.hpp"
+#include "engine/image/PngLoader.hpp"
+#include "engine/kernel/Kernel.hpp"
+#include "engine/orchestration/Orchestration.hpp"
+#include "engine/render/RenderCommands.hpp"
+#include "engine/render/RenderTextures.hpp"
+#include "engine/render_world/RenderWorldModule.hpp"
+#include "engine/transform/TransformModule.hpp"
+#include "engine/world_asset/WorldAssetModule.hpp"
+#include "engine/world_time/TimeTypes.hpp"
+#include "engine/world_time/WorldTimeModule.hpp"
+
+namespace K = GYO::Kernel;
+namespace O = GYO::Engine::Orchestration;
+namespace R = GYO::Engine::Render;
+namespace RW = GYO::Engine::RenderWorld;
+namespace BL = GYO::Engine::BootLogo;
+namespace C = GYO::Engine::Camera;
+namespace WT = GYO::Engine::WorldTime;
+namespace I = GYO::Engine::Image;
+
+namespace {
+
+constexpr WT::Nanoseconds kFrame = 100'000'000;  // each frame advances 0.1 s of real time
+
+// What the last frame's Submit saw.
+struct Seen {
+    std::vector<R::RenderPass> passes;
+    std::vector<R::TextureOp> asks;
+    std::size_t live = 0;
+};
+Seen seen;
+int extraPasses = 0;
+
+K::SystemResult Record(K::Res<R::RenderCommands> commands, K::Res<R::RenderTextures> textures) {
+    seen.passes = commands->passes;
+    seen.asks.assign(textures->Pending().begin(), textures->Pending().end());
+    seen.live = textures->LiveCount();
+    return {};
+}
+// Another producer of the frame, in the last stage: the logo is drawn over it.
+K::SystemResult Produce(K::ResMut<R::RenderCommands> commands) {
+    for (int i = 0; i < extraPasses; ++i) commands->passes.push_back(R::Pass2D{});
+    return {};
+}
+
+K::SystemOptions At(std::string name, std::string_view stage) {
+    K::SystemOptions o;
+    o.name = std::move(name);
+    K::Mount m;
+    m.schedule = std::string(O::DefaultSchedules::frame);
+    m.stage = std::string(stage);
+    o.mounts.push_back(std::move(m));
+    return o;
+}
+
+O::RegisterRow Row(std::string name, const bool library, std::vector<std::string> depends = {}) {
+    O::RegisterRow row;
+    row.name = std::move(name);
+    row.kind = O::UnitKind::Module;
+    row.libraryOnly = library;
+    row.defaultOn = !library;
+    row.depends = std::move(depends);
+    return row;
+}
+template <class M>
+void Add(O::RegisteredUnits& units, std::string name, std::vector<std::string> depends = {}) {
+    units.rows.push_back(Row(name, false, std::move(depends)));
+    units.modules.push_back({std::move(name), std::make_unique<M>()});
+}
+O::RegisteredUnits Units() {
+    O::RegisteredUnits units;
+    for (const char* library : {"render", "image", "asset"}) units.rows.push_back(Row(library, true));
+    Add<GYO::Engine::EntityIds::EntityIdsModule>(units, "entity_ids");
+    Add<WT::WorldTimeModule>(units, "world_time");
+    Add<GYO::Engine::WorldAsset::WorldAssetModule>(units, "world_asset");
+    Add<GYO::Engine::Transform::TransformModule>(units, "transform");
+    Add<C::CameraModule>(units, "camera", {"transform"});
+    Add<RW::RenderWorldModule>(units, "render_world", {"render"});
+    Add<BL::BootLogoModule>(units, "boot_logo", {"render", "render_world", "world_time", "image", "asset"});
+    return units;
+}
+
+// Each frame 0.1 s; the main target of size (unless nullopt).
+O::PrepareFn TimeAndTarget(std::optional<GYO::Engine::Math::Vec2i> size) {
+    return [size](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+        w.SetResource(WT::TimeSampling{kFrame, WT::SamplingMode::ManualDelta});
+        if (size) {
+            C::CameraTargetSizes sizes;
+            sizes.Set(C::CameraTarget{}, C::TargetSize{*size, 1.0F});
+            w.SetResource(std::move(sizes));
+        }
+        return {};
+    };
+}
+
+void Recorders(O::WorldSetup& s) {
+    s.Registrar().AddSystem<&Record>(At("TestRecord", RW::kSubmitStage));
+    s.Registrar().AddSystem<&Produce>(At("TestProduce", O::DefaultSchedules::last));
+}
+
+struct Setup {
+    std::optional<BL::BootLogoOptions> options;
+    std::optional<GYO::Engine::Math::Vec2i> size = GYO::Engine::Math::Vec2i{1600, 900};
+    std::string contentRoot;
+    bool extract = true;
+};
+
+// A World that has the window (camera's target sizes) and a World that draws, extracting from it; or one World that
+// does both (extract false).
+O::ProductDescription Describe(const Setup& setup) {
+    seen = {};
+    extraPasses = 0;
+    O::ProductDescription d;
+    d.name = "boots";
+    if (setup.options) d.options.Set(*setup.options);
+    if (!setup.contentRoot.empty()) {
+        GYO::Engine::WorldAsset::AssetOptions assets;
+        assets.contentRoot = setup.contentRoot;
+        d.options.Set(assets);
+    }
+    if (setup.extract) {
+        O::WorldDescription game;
+        game.name = "Game";
+        game.units = {"entity_ids", "world_time", "transform", "camera"};
+        game.prepare.push_back(TimeAndTarget(setup.size));
+        d.worlds.push_back(std::move(game));
+        O::WorldDescription render;
+        render.name = "Render";
+        render.extractFrom = "Game";
+        render.units = {"entity_ids", "world_time", "render_world", "boot_logo"};
+        render.build = Recorders;
+        render.prepare.push_back(TimeAndTarget(std::nullopt));
+        d.worlds.push_back(std::move(render));
+    } else {
+        O::WorldDescription one;
+        one.name = "Render";
+        one.units = {"entity_ids", "world_time", "transform", "camera", "render_world", "boot_logo"};
+        one.build = Recorders;
+        one.prepare.push_back(TimeAndTarget(setup.size));
+        d.worlds.push_back(std::move(one));
+    }
+    return d;
+}
+
+std::unique_ptr<O::Product> Make(const Setup& setup = {}) {
+    auto built = O::Product::Build(Describe(setup), Units());
+    REQUIRE_MESSAGE(static_cast<bool>(built), (built ? std::string() : built.error().detail));
+    return std::move(*built);
+}
+
+std::string BuildFailure(const Setup& setup) {
+    auto built = O::Product::Build(Describe(setup), Units());
+    if (built) return {};
+    std::string text;
+    for (const O::UnitReportedError& e : built.error().unitErrors) text += e.unit + " " + e.code + " " + e.message + "\n";
+    return text;
+}
+
+void Frames(O::Product& p, const int count = 1) {
+    for (int i = 0; i < count; ++i) {
+        auto ran = p.RunFrame();
+        REQUIRE_MESSAGE(static_cast<bool>(ran), (ran ? std::string() : ran.error().message + "\n" + ran.error().detail));
+    }
+}
+
+const BL::BootLogoStatus& StatusOf(O::Product& p) {
+    const auto* status = std::as_const(p.Buffer()).Find<BL::BootLogoStatus>();
+    REQUIRE(status != nullptr);
+    return *status;
+}
+BL::BootLogoStatus& MutableStatusOf(O::Product& p) {
+    auto* status = p.Buffer().Find<BL::BootLogoStatus>();
+    REQUIRE(status != nullptr);
+    return *status;
+}
+
+const R::Pass2D* LastPass() {
+    if (seen.passes.empty()) return nullptr;
+    return std::get_if<R::Pass2D>(&seen.passes.back());
+}
+
+const R::TextureCreate* CreatedTexture() {
+    for (const R::TextureOp& op : seen.asks) {
+        if (const auto* create = std::get_if<R::TextureCreate>(&op)) return create;
+    }
+    return nullptr;
+}
+
+bool Released() {
+    for (const R::TextureOp& op : seen.asks) {
+        if (std::holds_alternative<R::TextureRelease>(op)) return true;
+    }
+    return false;
+}
+
+I::ImageData Decoded(const std::string& path) {
+    auto bytes = GYO::Engine::Asset::ReadWholeFile(path, I::PngLoader::kDefaultMaxBytes);
+    REQUIRE(static_cast<bool>(bytes));
+    GYO::Engine::Asset::LoadContext context(GYO::Engine::Asset::AssetId("test.picture"), "picture.png", I::PngLoader::kDefaultMaxBytes);
+    auto image = I::PngLoader{}.Load(*bytes, I::PngSettings{}, context);
+    REQUIRE(static_cast<bool>(image));
+    return std::move(*image);
+}
+
+// The colour of the pass's draw (all its vertices have one colour).
+R::Color8 ColourOf(const R::Pass2D& pass, const std::size_t draw) {
+    return pass.vertices[pass.draws[draw].vertexOffset].color;
+}
+// The rectangle of the pass's draw: its first and third vertices.
+GYO::Engine::Math::Rect RectOf(const R::Pass2D& pass, const std::size_t draw) {
+    const auto& a = pass.vertices[pass.draws[draw].vertexOffset].position;
+    const auto& c = pass.vertices[pass.draws[draw].vertexOffset + 2].position;
+    return {a.x, a.y, c.x - a.x, c.y - a.y};
+}
+
+} // namespace
+
+TEST_CASE("boot_logo: by default the engine's logo is drawn over the frame, on black, its height 30% of the shorter side") {
+    auto p = Make();
+    extraPasses = 2;
+    CHECK_MESSAGE(StatusOf(*p).Phase() == BL::BootLogoPhase::Waiting, "[bl-default-on] on by default, waiting for its first frame");
+    Frames(*p);
+    REQUIRE(seen.passes.size() == 3);
+    const R::Pass2D* pass = LastPass();
+    REQUIRE(pass != nullptr);
+    CHECK_MESSAGE(pass->draws.size() == 2, "[bl-last] the logo's pass comes after every pass of the frame");
+    REQUIRE(pass->draws.size() == 2);
+    CHECK(pass->target == 0);
+    REQUIRE(pass->view.has_value());
+    CHECK(pass->view->width == doctest::Approx(1600.0F));
+    CHECK(pass->view->height == doctest::Approx(900.0F));
+    CHECK_MESSAGE(pass->draws[0].texture == R::TextureId{}, "[bl-background] the background is a plain quad");
+    CHECK_MESSAGE((ColourOf(*pass, 0) == R::Color8{0, 0, 0, 255}), "[bl-background-black] black and opaque by default");
+    const auto whole = RectOf(*pass, 0);
+    CHECK(whole.width == doctest::Approx(1600.0F));
+    CHECK(whole.height == doctest::Approx(900.0F));
+
+    const R::TextureCreate* created = CreatedTexture();
+    REQUIRE_MESSAGE(created != nullptr, "[bl-texture] the picture becomes a texture");
+    const I::ImageData engine = Decoded(GYO_BOOT_LOGO_PNG);
+    CHECK_MESSAGE((created->desc.width == engine.Width() && created->desc.height == engine.Height()), "[bl-engine-picture] the engine's logo");
+    CHECK_MESSAGE(created->pixels == std::vector<std::uint8_t>(engine.Pixels().begin(), engine.Pixels().end()),
+                  "[bl-engine-pixels] its pixels as the PNG decodes them");
+    CHECK(pass->draws[1].texture == created->id);
+    CHECK_MESSAGE((ColourOf(*pass, 1) == R::Color8{255, 255, 255, 255}), "[bl-opaque] opaque while shown");
+    const auto picture = RectOf(*pass, 1);
+    CHECK_MESSAGE(picture.height == doctest::Approx(270.0F), "[bl-height] 30% of the shorter side (900)");
+    CHECK(picture.width == doctest::Approx(270.0F * static_cast<float>(engine.Width()) / static_cast<float>(engine.Height())));
+    CHECK_MESSAGE(picture.x == doctest::Approx((1600.0F - picture.width) / 2.0F), "[bl-centre-x] centred");
+    CHECK_MESSAGE(picture.y == doctest::Approx((900.0F - 270.0F) / 2.0F), "[bl-centre-y] centred");
+    CHECK(StatusOf(*p).Showing());
+}
+
+TEST_CASE("boot_logo: the author's picture and background replace the engine's") {
+    Setup setup;
+    setup.contentRoot = GYO_BOOT_LOGO_CONTENT;
+    BL::BootLogoOptions options;
+    options.image = "author_16x8.png";
+    options.background = R::Color8{20, 30, 60, 255};
+    setup.options = options;
+    setup.size = GYO::Engine::Math::Vec2i{400, 1000};
+    auto p = Make(setup);
+    Frames(*p);
+    const R::Pass2D* pass = LastPass();
+    REQUIRE(pass != nullptr);
+    CHECK_MESSAGE(ColourOf(*pass, 0) == (R::Color8{20, 30, 60, 255}), "[bl-author-background] the author's background");
+    const R::TextureCreate* created = CreatedTexture();
+    REQUIRE(created != nullptr);
+    const I::ImageData author = Decoded(std::string(GYO_BOOT_LOGO_CONTENT) + "/author_16x8.png");
+    CHECK_MESSAGE(created->pixels == std::vector<std::uint8_t>(author.Pixels().begin(), author.Pixels().end()),
+                  "[bl-author-picture] the author's picture");
+    const auto picture = RectOf(*pass, 1);
+    CHECK_MESSAGE(picture.height == doctest::Approx(120.0F), "[bl-short-side] the shorter side is the width here (400)");
+    CHECK(picture.width == doctest::Approx(240.0F));
+}
+
+TEST_CASE("boot_logo: a picture wider than the target is made smaller to fit its width") {
+    Setup setup;
+    setup.contentRoot = GYO_BOOT_LOGO_CONTENT;
+    BL::BootLogoOptions options;
+    options.image = "wide_40x4.png";
+    setup.options = options;
+    setup.size = GYO::Engine::Math::Vec2i{100, 1000};
+    auto p = Make(setup);
+    Frames(*p);
+    const R::Pass2D* pass = LastPass();
+    REQUIRE(pass != nullptr);
+    const auto picture = RectOf(*pass, 1);
+    CHECK_MESSAGE(picture.width == doctest::Approx(100.0F), "[bl-fit-width] as wide as the target");
+    CHECK_MESSAGE(picture.height == doctest::Approx(10.0F), "[bl-fit-height] in the picture's proportions");
+    CHECK(picture.y == doctest::Approx(495.0F));
+}
+
+TEST_CASE("boot_logo: turned off, nothing is drawn and no picture is made") {
+    BL::BootLogoOptions options;
+    options.enabled = false;
+    options.image = "not read when off.png";
+    Setup setup;
+    setup.options = options;
+    auto p = Make(setup);
+    CHECK_MESSAGE(StatusOf(*p).Finished(), "[bl-off-finished] finished from the start");
+    Frames(*p, 3);
+    CHECK_MESSAGE(seen.passes.empty(), "[bl-off-no-pass] no pass");
+    CHECK_MESSAGE(seen.live == 0, "[bl-off-no-texture] no texture");
+    CHECK(!StatusOf(*p).Showing());
+}
+
+TEST_CASE("boot_logo: it stays its minimum time, then fades out over 0.5 s and lets its texture go") {
+    BL::BootLogoOptions options;
+    options.seconds = 0.3;
+    Setup setup;
+    setup.options = options;
+    auto p = Make(setup);
+    // Frame 1 shows it; frames 2 to 4 add 0.1 s each; at 0.3 s it starts to fade.
+    Frames(*p, 4);
+    REQUIRE(LastPass() != nullptr);
+    CHECK_MESSAGE(ColourOf(*LastPass(), 0).a == 255, "[bl-minimum] opaque until the minimum time is up");
+    CHECK(StatusOf(*p).Phase() == BL::BootLogoPhase::Fading);
+    Frames(*p);
+    REQUIRE(LastPass() != nullptr);
+    CHECK_MESSAGE(ColourOf(*LastPass(), 0).a == 204, "[bl-fade-background] 0.1 s into the fade: 80%");
+    CHECK_MESSAGE(ColourOf(*LastPass(), 1).a == 204, "[bl-fade-picture] the picture fades with it");
+    Frames(*p, 3);
+    REQUIRE(LastPass() != nullptr);
+    CHECK(ColourOf(*LastPass(), 0).a == 51);
+    CHECK(seen.live == 1);
+    Frames(*p);
+    CHECK_MESSAGE(seen.passes.empty(), "[bl-fade-end] gone after 0.5 s of fading");
+    CHECK_MESSAGE(Released(), "[bl-release] its texture is let go");
+    CHECK(seen.live == 0);
+    CHECK_MESSAGE(StatusOf(*p).Finished(), "[bl-finished] finished");
+    Frames(*p, 2);
+    CHECK(seen.passes.empty());
+}
+
+TEST_CASE("boot_logo: held, it stays past its minimum time; released, it fades") {
+    BL::BootLogoOptions options;
+    options.seconds = 0.0;
+    Setup setup;
+    setup.options = options;
+    auto p = Make(setup);
+    MutableStatusOf(*p).Hold();
+    Frames(*p, 10);
+    REQUIRE(LastPass() != nullptr);
+    CHECK_MESSAGE(ColourOf(*LastPass(), 0).a == 255, "[bl-hold] still opaque after 1 s while held");
+    CHECK(StatusOf(*p).Phase() == BL::BootLogoPhase::Shown);
+    MutableStatusOf(*p).Release();
+    Frames(*p);
+    CHECK_MESSAGE(StatusOf(*p).Phase() == BL::BootLogoPhase::Fading, "[bl-release-fades] released: it fades");
+    Frames(*p);
+    REQUIRE(LastPass() != nullptr);
+    CHECK(ColourOf(*LastPass(), 0).a == 204);
+}
+
+TEST_CASE("boot_logo: it shows once per Product, not again in a World put in place of the one that drew it") {
+    BL::BootLogoOptions options;
+    options.seconds = 0.0;
+    Setup setup;
+    setup.options = options;
+    auto p = Make(setup);
+    Frames(*p, 8);
+    REQUIRE(StatusOf(*p).Finished());
+    auto replaced = p->ReplaceWorld("Render", {});
+    REQUIRE(static_cast<bool>(replaced));
+    Frames(*p, 2);
+    CHECK_MESSAGE(seen.passes.empty(), "[bl-once] not drawn again");
+    CHECK(seen.live == 0);
+}
+
+TEST_CASE("boot_logo: a World that draws what it has itself reads its own target size") {
+    Setup setup;
+    setup.extract = false;
+    setup.size = GYO::Engine::Math::Vec2i{800, 600};
+    auto p = Make(setup);
+    Frames(*p);
+    const R::Pass2D* pass = LastPass();
+    REQUIRE(pass != nullptr);
+    REQUIRE(pass->view.has_value());
+    CHECK_MESSAGE(pass->view->width == doctest::Approx(800.0F), "[bl-own-target] the World's own camera target size");
+    CHECK(RectOf(*pass, 1).height == doctest::Approx(180.0F));
+}
+
+TEST_CASE("boot_logo: until the target's size is known the pass is the background alone") {
+    Setup setup;
+    setup.size = std::nullopt;
+    auto p = Make(setup);
+    Frames(*p);
+    const R::Pass2D* pass = LastPass();
+    REQUIRE(pass != nullptr);
+    CHECK_MESSAGE(pass->draws.size() == 1, "[bl-no-size] the background alone");
+    REQUIRE(pass->view.has_value());
+    CHECK(pass->view->width == doctest::Approx(1.0F));
+    CHECK(RectOf(*pass, 0).width == doctest::Approx(1.0F));
+}
+
+TEST_CASE("boot_logo: carried but in no World that draws, it is Off and finished") {
+    O::ProductDescription d = Describe({});
+    d.worlds.back().units = {"entity_ids", "world_time", "render_world"};
+    auto built = O::Product::Build(std::move(d), Units());
+    REQUIRE_MESSAGE(static_cast<bool>(built), (built ? std::string() : built.error().detail));
+    auto& p = **built;
+    CHECK_MESSAGE(StatusOf(p).Phase() == BL::BootLogoPhase::Off, "[bl-unused-off] nobody draws it");
+    CHECK_MESSAGE(StatusOf(p).Finished(), "[bl-unused-finished] a product waiting for it does not wait");
+    Frames(p, 2);
+    CHECK(seen.passes.empty());
+}
+
+TEST_CASE("boot_logo: an author's picture that cannot be read is a startup error that says what happened") {
+    BL::BootLogoOptions options;
+    Setup setup;
+    setup.contentRoot = GYO_BOOT_LOGO_CONTENT;
+
+    options.image = "absent.png";
+    setup.options = options;
+    std::string failure = BuildFailure(setup);
+    CHECK_MESSAGE(failure.find("boot_logo BL-E2") != std::string::npos, "[bl-e2] a file that cannot be read: " << failure);
+    CHECK(failure.find("absent.png") != std::string::npos);
+
+    options.image = "not_a_png.png";
+    setup.options = options;
+    failure = BuildFailure(setup);
+    CHECK_MESSAGE(failure.find("boot_logo BL-E3") != std::string::npos, "[bl-e3] not a PNG: " << failure);
+
+    options.image = "../outside.png";
+    setup.options = options;
+    failure = BuildFailure(setup);
+    CHECK_MESSAGE(failure.find("boot_logo BL-E1") != std::string::npos, "[bl-e1-path] not a content path: " << failure);
+
+    setup.contentRoot.clear();
+    options.image = "wide_40x4.png";
+    setup.options = options;
+    failure = BuildFailure(setup);
+    CHECK_MESSAGE(failure.find("boot_logo BL-E1") != std::string::npos, "[bl-e1-root] no content root: " << failure);
+}

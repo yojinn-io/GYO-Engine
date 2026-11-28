@@ -2085,8 +2085,8 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".status = \"\u4e2d\u6b62\u3057\u307e\u3057\u305f\", .map = origin->map};",
-   "replace": ".status = \"\u4e2d\u6b62\u3057\u307e\u3057\u305f\"};",
+   "find": ".status = \"中止しました\", .map = origin->map};",
+   "replace": ".status = \"中止しました\"};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
    "expect": "pvp-solo-map-kept"
@@ -2098,7 +2098,7 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScene.cpp",
-   "find": "        bindings.Set(\"map\", \"\u30de\u30c3\u30d7: \" + state.room->map);\n",
+   "find": "        bindings.Set(\"map\", \"マップ: \" + state.room->map);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
@@ -2372,8 +2372,8 @@
     "v8-product-pvp-room-ready-lag (the start is the owner's; the word on an action stays)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScene.cpp",
-   "find": "\"\u958b\u59cb\uff08\u90e8\u5c4b\u4e3b\u306e\u307f\uff09\"",
-   "replace": "\"\u958b\u59cb\"",
+   "find": "\"開始（部屋主のみ）\"",
+   "replace": "\"開始\"",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a listed room is joined*",
    "expect": "pvp-room-start-owner"
@@ -2894,45 +2894,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own shot that hits*",
    "expect": "pvp-hit-marker",
-   "guards": [
-    "v8-product-pvp-playtest-fixes"
-   ]
-  },
-  {
-   "id": "pvp-splash-no-wait",
-   "what": "the start screen goes on to the menu at once",
-   "file": "games/object_fps_pvp/src/client/Scenes.cpp",
-   "find": "    const bool done = at && static_cast<double>(time->elapsed - *at) / 1e9 >= splash.Read().seconds;",
-   "replace": "    const bool done = at.has_value();",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the start screen*",
-   "expect": "pvp-splash-time",
-   "guards": [
-    "v8-product-pvp-playtest-fixes"
-   ]
-  },
-  {
-   "id": "pvp-splash-stays",
-   "what": "the start screen never goes on by itself",
-   "file": "games/object_fps_pvp/src/client/Scenes.cpp",
-   "find": "        if (shown) splash->shownAt = time->elapsed;",
-   "replace": "        (void)shown;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the start screen*",
-   "expect": "pvp-splash-time",
-   "guards": [
-    "v8-product-pvp-playtest-fixes"
-   ]
-  },
-  {
-   "id": "pvp-splash-unskippable",
-   "what": "a key does not go on from the start screen",
-   "file": "games/object_fps_pvp/src/client/Scenes.cpp",
-   "find": "    const bool skipped = any(*keys) || any(*mouse);",
-   "replace": "    const bool skipped = false && (any(*keys) || any(*mouse));",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the start screen*",
-   "expect": "pvp-splash-skip",
    "guards": [
     "v8-product-pvp-playtest-fixes"
    ]
@@ -4430,6 +4391,76 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP arena: what an arena file says*",
    "expect": "65 characters"
+  },
+  {
+   "id": "pvp-splash-no-hold",
+   "what": "the boot logo is not held while the content loads (it fades over a start screen with nothing to go to)",
+   "file": "games/object_fps_pvp/src/client/Scenes.cpp",
+   "find": "            if (logo != nullptr) logo->Hold();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the start screen loads the content*",
+   "expect": "\\[pvp-splash-hold\\]",
+   "guards": [
+    "boot-logo-declaration 4.5",
+    "boot-logo-declaration 4.6"
+   ]
+  },
+  {
+   "id": "pvp-splash-no-release",
+   "what": "the boot logo is never let go once the content is in (the start screen waits for ever)",
+   "file": "games/object_fps_pvp/src/client/Scenes.cpp",
+   "find": "        if (state.logo != nullptr) state.logo->Release();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the start screen loads the content*",
+   "expect": "\\[pvp-splash-release\\]",
+   "guards": [
+    "boot-logo-declaration 4.5",
+    "boot-logo-declaration 4.6"
+   ]
+  },
+  {
+   "id": "pvp-splash-not-filled",
+   "what": "the loaded content is not given to the next scenes' Worlds",
+   "file": "games/object_fps_pvp/src/client/Scenes.cpp",
+   "find": "        state.content->game = std::move(loaded.game);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the start screen loads the content*",
+   "expect": "\\[pvp-splash-fills\\]",
+   "guards": [
+    "boot-logo-declaration 4.5",
+    "boot-logo-declaration 4.6"
+   ]
+  },
+  {
+   "id": "pvp-splash-no-fade-wait",
+   "what": "the next scene comes before the boot logo has faded",
+   "file": "games/object_fps_pvp/src/client/Scenes.cpp",
+   "find": "    if (state.logo == nullptr || state.logo->Finished()) request->next = state.next;",
+   "replace": "    request->next = state.next;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the start screen loads the content*",
+   "expect": "\\[pvp-splash-wait-fade\\]",
+   "guards": [
+    "boot-logo-declaration 4.5",
+    "boot-logo-declaration 4.6"
+   ]
+  },
+  {
+   "id": "pvp-splash-error-open",
+   "what": "content that did not load leaves the window open",
+   "file": "games/object_fps_pvp/src/client/Scenes.cpp",
+   "find": "            window->close = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: content that does not load*",
+   "expect": "\\[pvp-splash-close\\]",
+   "guards": [
+    "boot-logo-declaration 4.5",
+    "boot-logo-declaration 4.6"
+   ]
   }
  ]
 }

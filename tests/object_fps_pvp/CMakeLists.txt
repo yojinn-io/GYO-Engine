@@ -83,7 +83,7 @@ gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
 add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp)
 target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
-target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld gyo_test_loopback_listener
+target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo gyo_test_loopback_listener
     doctest::doctest)
 gyo_product_units(gyo_object_fps_pvp_client_tests MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
     world_ui ui_render)

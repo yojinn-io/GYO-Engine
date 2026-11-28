@@ -81,6 +81,14 @@ namespace PW = object_fps_pvp::world;
 
 void Log(const GYO::Engine::Base::LogLevel level, const std::string& text) { GYO::Engine::Base::Log(level, GYO_GAME_ID, text); }
 
+// When the program started: --verbose says how long after it the window opened, the content loaded and each scene
+// began (the boot logo's measurements, boot-logo declaration 4.6).
+const std::chrono::steady_clock::time_point kProgramStart = std::chrono::steady_clock::now();
+std::string SinceStart() {
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - kProgramStart).count();
+    return std::to_string(ms) + " ms after the start";
+}
+
 // --verbose: the connection and the own player as they change (the game scene's ClientView), the arena the game
 // plays (the Frame World's rules) and when its map is ready.
 struct VerboseWatch final {
@@ -423,8 +431,7 @@ int CheckDrawing(O::Product& product, const std::int64_t frames, const O::Runner
 }
 
 // The Client's Product from its first scene, until its window closes.
-int RunProduct(PC::ClientStart start, const std::uint64_t userId, const std::shared_ptr<const PW::GameContent>& game,
-               const std::shared_ptr<const PC::PresentationContent>& presentation, const std::string& contentRoot,
+int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_ptr<PC::ClientContent> content, const std::string& contentRoot,
                WA::WorkerPoolExecutor& executor, WA::WorkerPoolExecutor& compute, const bool verbose) {
     const std::int64_t frames = start.frames;
     const GYO::Engine::Math::Vec2i resolution = start.settings.resolution;
@@ -435,7 +442,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, const std::sha
     net.role = N::NetRole::Client;
     description.options.Set(net);
     description.options.Set(std::move(start));
-    PC::ClientOptions options{game, presentation, 0, userId, &compute};
+    PC::ClientOptions options{std::move(content), 0, userId, &compute};
     O::WorldDescription frameWorld = PC::ClientFrameWorld(options);
     // The loading screen's warm-up reads what sdl_gpu has shown (DrawnFrames), between the Frame World's rounds.
     frameWorld.build = [inner = std::move(frameWorld.build)](O::WorldSetup& setup) {
@@ -468,7 +475,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, const std::sha
                 watch.mounts.push_back(std::move(mount));
                 return watch;
             };
-            Log(GYO::Engine::Base::LogLevel::Info, "scene: " + SceneName(scene.scene));
+            Log(GYO::Engine::Base::LogLevel::Info, "scene: " + SceneName(scene.scene) + ", " + SinceStart());
             BeatOnExchangeIn(setup, heartbeat, Heartbeat::Part::FrameWorld);
             setup.Registrar().Resource<FrameWatch>({.name = "FrameWatch"});
             setup.Registrar().AddSystem<&WatchFrame>(last("WatchFrame"));
@@ -549,6 +556,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, const std::sha
     }
     const auto* gpu = std::as_const(product->Buffer()).Find<GYO::Plugins::SDLGPU::SDLGPUStatus>();
     if (gpu != nullptr && verbose) Log(GYO::Engine::Base::LogLevel::Info, "drawing on the " + gpu->DriverName() + " GPU driver");
+    if (verbose) Log(GYO::Engine::Base::LogLevel::Info, "the window is open, " + SinceStart());
     std::optional<HeartbeatWatch> watch;
     if (verbose) watch.emplace(heartbeat);
     const O::RunnerExit exit = product->Run();
@@ -575,13 +583,20 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, const std::sha
     if (!notes.failure.empty()) Log(GYO::Engine::Base::LogLevel::Error, notes.failure);
     if (!notes.mismatch.empty()) Log(GYO::Engine::Base::LogLevel::Error, "the Match's content differs from this Client's: " + notes.mismatch);
     if (!notes.map.empty()) Log(GYO::Engine::Base::LogLevel::Error, "the map did not load: " + notes.map);
+    // The content the start screen loads behind the boot logo did not load: the window closed (as the program used to
+    // stop before opening it).
+    if (!notes.content.empty()) {
+        Log(GYO::Engine::Base::LogLevel::Error, "the content did not load: " + notes.content);
+        return 1;
+    }
     if (verbose && !notes.endReason.empty()) Log(GYO::Engine::Base::LogLevel::Info, "the last connection ended: " + notes.endReason);
     int code = CheckDrawing(*product, frames, exit);
     if (frames > 0 && code == 0) {
         // A test's run: a content mismatch fails it; a scene with a document must have shown it.
         if (!notes.mismatch.empty() || !notes.map.empty()) code = 1;
         const auto* director = std::as_const(product->Buffer()).Find<PC::SceneDirector>();
-        const bool documentScene = director != nullptr && director->Current().scene != PC::Scene::MultiGame;
+        const bool documentScene =
+            director != nullptr && director->Current().scene != PC::Scene::MultiGame && director->Current().scene != PC::Scene::Splash;
         if (documentScene && !notes.shown) {
             Log(GYO::Engine::Base::LogLevel::Error, "the scene's document was not shown in " + std::to_string(frames) + " frames");
             code = 1;
@@ -650,19 +665,31 @@ int main(int argc, char** argv) {
         Log(GYO::Engine::Base::LogLevel::Error, "the executable's directory is unknown, so the content cannot be found");
         return 1;
     }
-    std::string error;
-    auto game = PW::LoadGameContent(*contentRoot, error);
-    if (!game) {
-        Log(GYO::Engine::Base::LogLevel::Error, "the content did not load: " + error);
-        return 1;
-    }
-    auto sharedGame = std::make_shared<const PW::GameContent>(std::move(*game));
-    auto presentation = PC::LoadPresentation(*contentRoot, error);
-    if (!presentation) {
-        Log(GYO::Engine::Base::LogLevel::Error, "the content did not load: " + error);
-        return 1;
-    }
-    const auto sharedPresentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
+    // The content loads behind the boot logo, on the compute thread, once the window is open (the start screen;
+    // boot-logo declaration 4.6).
+    auto content = std::make_shared<PC::ClientContent>();
+    content->load = [root = *contentRoot, verbose] {
+        PC::ClientContent::Loaded loaded;
+        const auto began = std::chrono::steady_clock::now();
+        std::string error;
+        auto game = PW::LoadGameContent(root, error);
+        if (!game) {
+            loaded.error = error;
+            return loaded;
+        }
+        auto presentation = PC::LoadPresentation(root, error);
+        if (!presentation) {
+            loaded.error = error;
+            return loaded;
+        }
+        loaded.game = std::make_shared<const PW::GameContent>(std::move(*game));
+        loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
+        if (verbose) {
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
+            Log(GYO::Engine::Base::LogLevel::Info, "the content loaded in " + std::to_string(ms) + " ms, " + SinceStart());
+        }
+        return loaded;
+    };
     // The asset files (a map's regions each a job) on up to 8 threads, the regions' pictures on up to 4 (one job per
     // region; big-map declaration 17.8).
     auto pool = GYO::Engine::Threads::WorkerPool::Start({.name = "object_fps_pvp assets", .threadCount = LoadingThreads(2, 8)});
@@ -724,10 +751,8 @@ int main(int argc, char** argv) {
         }
         return std::move(*host);
     });
-    if (connect) {
-        start.first = PC::SceneChange{.scene = PC::Scene::MultiGame, .connect = N::NetConnectTarget{*connect, userId, {}}};
-    } else {
-        start.first = PC::SceneChange{.scene = PC::Scene::Splash};
-    }
-    return RunProduct(std::move(start), userId, sharedGame, sharedPresentation, *contentRoot, executor, compute, verbose);
+    // The start screen first (the content loads there), then the menu, or --connect's game.
+    start.first = PC::SceneChange{.scene = PC::Scene::Splash};
+    if (connect) start.afterSplash = PC::SceneChange{.scene = PC::Scene::MultiGame, .connect = N::NetConnectTarget{*connect, userId, {}}};
+    return RunProduct(std::move(start), userId, std::move(content), *contentRoot, executor, compute, verbose);
 }

@@ -170,3 +170,12 @@ Q4 選 A：Engine 的 Logo 取代 PvP 的開始畫面。`pvp_splash.json` 和 `s
 - **上段**：Q1 會改登記檔的規則（O-6，編排層的 Design Invariant）；新的 Module 也有公開介面（選項、狀態）。
 - 實作者：Opus／high。設計審查：Opus／high（和作者同模型，報告會寫明）。純淨 Code Review：Fable／high。
 - 突變與 L1 的執行、結果記錄：Opus／medium（上段不用小的模型）。
+
+## 10. 實作時和宣告不同、或宣告沒寫到的地方
+
+1. **帶了卻沒有 World 畫它時是 `Off`**：`Configure` 對每個帶著的登記單位都會跑，即使沒有 World 列它。原本的寫法會讓狀態停在「等第一幀」，等 `Finished()` 的產品（Object_PvP 的開始畫面）就會一直等。所以 `Configure` 先建成 `Off`，有畫圖的 World 的 `Build` 才改成「等第一幀」（`BootLogoStatus::Join`；BL-4）。
+2. **畫圖的 World 要有 `world_time`**：計時用那個 World 的 `RealTime`（4.2 寫了依賴 `world_time`）。Object_PvP 的 Render World 原本沒有 `world_time`，這一批加上（`fixedStep=false`，只要每幀的時間）。
+3. **主目標的大小從哪裡來**：render World 自己不知道視窗多大。`boot_logo` 讀相機的 `CameraTargetSizes` 的目標 0（`window_camera` 從視窗寫）：有 `extractFrom` 時在 extract schedule 從來源 World 讀，沒有時從自己讀。大小還不知道時只畫底色。
+4. **錯誤碼**：BL-E1（路徑不是 content path，或沒有 content root）、BL-E2（讀不到）、BL-E3（不是 PNG）。
+5. **加工的工具**：4.4 原本沒寫用什麼工具。本機的 Python 沒有 PIL，下載要另外取得同意，所以改用 macOS 內建的 Swift（CoreGraphics、CoreText）。這是只在 macOS 上手動跑一次的美術工具，進 git 的是它產生的 PNG（656×741）。
+6. **Object_PvP 的 `GameContent` 怎麼交給 World**：`ClientOptions` 的 `game`、`presentation` 改成一個各 World 共用的 `ClientContent`（`std::shared_ptr`），開始畫面讀好之後填進去，之後的場景建 World 時讀。`ClientFrameWorld` 原本在每個場景都先算「模式清單」（要讀 `GameContent`），改成只在要用的場景算。

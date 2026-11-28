@@ -4053,6 +4053,82 @@
    "target": "gyo_orchestration_tests",
    "cases": "extract: replacing the source: a reader that declares no dynamic insert*",
    "expect": "CommitPlans:\\ no\\ staged\\ round"
+  },
+  {
+   "id": "ur-follow-without-dependencies",
+   "what": "default follow: a Module is carried although an in-World unit it depends on is not",
+   "guards": [
+    "orchestration O-6",
+    "boot-logo-declaration Q1"
+   ],
+   "file": "build/cmake/GyoUnitRegistry.cmake",
+   "find": "                        set(all_carried FALSE)\n",
+   "replace": "                        set(all_carried TRUE)\n",
+   "command": [
+    "{cmake}",
+    "-DGYO_UNIT_REGISTRY_TEST_WORK=build/target/_build/test/unit-registry-mutants",
+    "-P",
+    "tests/common/cmake/UnitRegistryTests.cmake"
+   ],
+   "expect": "follow:\\ carried\\ with\\ its\\ dependencies,\\ not\\ without",
+   "timeout": 300
+  },
+  {
+   "id": "ur-follow-not-disabled",
+   "what": "default follow: DISABLE_MODULES does not take it out",
+   "guards": [
+    "orchestration O-6",
+    "boot-logo-declaration Q1"
+   ],
+   "file": "build/cmake/GyoUnitRegistry.cmake",
+   "find": "            elseif(default_follow AND NOT name IN_LIST ARG_DISABLE_MODULES)\n",
+   "replace": "            elseif(default_follow)\n",
+   "command": [
+    "{cmake}",
+    "-DGYO_UNIT_REGISTRY_TEST_WORK=build/target/_build/test/unit-registry-mutants",
+    "-P",
+    "tests/common/cmake/UnitRegistryTests.cmake"
+   ],
+   "expect": "follow:\\ DISABLE_MODULES\\ takes\\ it\\ out",
+   "timeout": 300
+  },
+  {
+   "id": "ur-follow-disable-refused",
+   "what": "default follow: DISABLE_MODULES naming it is refused as not carried by default",
+   "guards": [
+    "orchestration O-6",
+    "boot-logo-declaration Q1"
+   ],
+   "file": "build/cmake/GyoUnitRegistry.cmake",
+   "find": "        if(NOT default_on AND NOT default_follow)\n",
+   "replace": "        if(NOT default_on)\n",
+   "command": [
+    "{cmake}",
+    "-DGYO_UNIT_REGISTRY_TEST_WORK=build/target/_build/test/unit-registry-mutants",
+    "-P",
+    "tests/common/cmake/UnitRegistryTests.cmake"
+   ],
+   "expect": "DISABLE_MODULES\\ names\\ 'logo',\\ which\\ is\\ not\\ carried\\ by\\ default",
+   "timeout": 300
+  },
+  {
+   "id": "ur-follow-on-plugin",
+   "what": "default follow on a library-only row or a Plugin is accepted",
+   "guards": [
+    "orchestration O-6",
+    "boot-logo-declaration Q1"
+   ],
+   "file": "build/cmake/GyoUnitRegistry.cmake",
+   "find": "        if(default_follow AND (library_only OR kind STREQUAL \"Plugin\"))\n",
+   "replace": "        if(FALSE)\n",
+   "command": [
+    "{cmake}",
+    "-DGYO_UNIT_REGISTRY_TEST_WORK=build/target/_build/test/unit-registry-mutants",
+    "-P",
+    "tests/common/cmake/UnitRegistryTests.cmake"
+   ],
+   "expect": "Invalid\\ unit\\ register\\ case\\ 'follow_library'\\ was\\ accepted",
+   "timeout": 300
   }
  ]
 }
