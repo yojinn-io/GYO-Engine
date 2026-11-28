@@ -111,3 +111,15 @@ D184：新的、find 在改動範圍的、殺它的測試被改到的。
 - 測試：造出來的節點清單，根節點縮放 100 對 1 讀檔失敗、錯誤有節點名；0.9999995 的捨入照樣讀得進來。突變 `pvp-viewmodel-bind-scale`、`pvp-viewmodel-bind-scale-exact` 加上同一個函式裡的三個，5/5 killed（`mutations-run5.log`）。24 項測試全過；A/B（`ab-scalecheck/`）權威 digest 相同、report 沒有差異。
 - 接下來（使用者選 (b)：留在這張卡，#381 合併後開新的 PR）：換槍另寫宣告（`v8-arch-gyo2-weapon-switch`，暫定）：遊戲中按鍵換槍（同步給別人：輸入與網路協議、權威資料都會變）、AK 進 repo（照交付放兩份）、換彈聲 1.727 秒（Nailer 的比例）、擺放由卡片算初值、使用者看畫面調。
 - 畫面確認（使用者，2026-11-29，macOS，`584b19f0` 的 Client）：「視窗有出現，手臂和槍看起來正常」。第三人稱（對手的身體與手上的槍）這次沒有看。
+
+## 合流 gyo2（`ca9434bf`：#383 開機 logo、#375 門與交互骨架；2026-11-29）
+
+- 主會話轉達使用者「按順序合併」：fetch＋merge（不 rebase），合併 commit `9d2c2760`。
+- 衝突 3 個檔，都是 #375 把 Scene 改名成 Screen，和這條線改的同幾行重疊：
+  - `ClientWorld.cpp` 的 `RequestAssets`、`PoseViewmodel`、`AddViewmodel`：取這條線的寫法（模型清單、每個模型一個 handle），`ClientScene scene` 換成 `ClientScreen screen`；gyo2 在這幾段只有改名（逐段對過）。
+  - `ClientWorld.hpp` 的 `LoadPresentation` 說明：兩邊的內容都留（`ui/doors.json` 與經 catalog 的一人稱武器）。
+  - `mutations.json`：兩邊在末尾加的突變都留（376 項，id 不重複，每個 find 在檔內剛好 1 處）。
+- 驗證（macOS 本機）：
+  - 相關 CTest 29/29 通過（`object_fps_pvp|asset.|model.`）。
+  - A/B 以 `ca9434bf` 為 base（`build/evidence/gyo2-weapon-model-apply/ab-merge-ca9434bf/`）：權威 digest 6305 行相同，report 沒有差異。行數比之前的 1257 多，是因為 #375 加了模式與場景。
+  - 突變 16/16 killed（`mutations-merge-ca9434bf.log`）：這條線的 12 項，加上 gyo2 落在 `ClientWorld.cpp` 的 4 項（`pvp-screen-end-stays`、`pvp-interact-key-not-read`、`pvp-interact-press-repeats`、`pvp-placed-cues-unplayed`）。
