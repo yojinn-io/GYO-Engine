@@ -2092,6 +2092,8 @@ private:
 // (until a weapon definition or the mode names them: weapon-model research W1).
 constexpr const char* kViewmodelWeapon = "object_fps_pvp.weapon.nailer_v2";
 constexpr const char* kPlayerPresentation = "object_fps_pvp.player.presentation";
+// How far two exports' rest scales of one node may differ (relative): what an exporter's rounding leaves (0.999999).
+constexpr float kRestScaleTolerance = 1e-4F;
 // The gyo.anim_events version read: the events of each clip of a clip file.
 constexpr std::int64_t kAnimEventsVersion = 2;
 
@@ -2226,6 +2228,16 @@ std::optional<std::vector<GYO::Engine::Model::JointBinding>> BindViewmodelNodes(
                                                  : sourceOf[parent] != kUnbound && sourceOf[parent] == source[b.source].parent;
         if (!same) {
             error = "node '" + target.nodes[b.target].name + "' is under another parent than in the clip's nodes";
+            return std::nullopt;
+        }
+        // The clip's local values are copied as they are, so they must mean the same in the model: a rest scale that
+        // differs (one file exported with its root scaled by 100, the other not) makes the model 100 times off.
+        const Math::Vec3& from = source[b.source].rest.scale;
+        const Math::Vec3& to = target.nodes[b.target].rest.scale;
+        const auto close = [](const float x, const float y) { return std::abs(x - y) <= kRestScaleTolerance * std::max(std::abs(x), std::abs(y)); };
+        if (!close(from.x, to.x) || !close(from.y, to.y) || !close(from.z, to.z)) {
+            error = "node '" + target.nodes[b.target].name + "' has another rest scale than in the clip's nodes (" + std::to_string(to.x) +
+                    " against " + std::to_string(from.x) + ")";
             return std::nullopt;
         }
     }

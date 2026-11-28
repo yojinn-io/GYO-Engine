@@ -103,3 +103,10 @@ D184：新的、find 在改動範圍的、殺它的測試被改到的。
   - `Nailer_TPS.fbx`：和原來的檔逐頂點最大差 0.06 µm，貼圖路徑不變；換進 repo。
   - AK：槍在 `Charge` 與五個片段下約 1.01 × 0.33 × 0.11 m（和 version01 相同）；模型的靜止姿勢只有一個零件的頂點順序不同（點集相差 1.5e-8 m）。放 art-source `version03/`，不進 repo（A2）。
 - 換檔後：24 項測試全過；A/B（`ab-tps/`）權威 digest 1257 行相同、report 沒有差異；相關突變（第三人稱的槍、貼圖）2/2 killed。
+
+## 統一的 FBX 標準與讀檔檢查（2026-11-29）
+
+- 使用者的決定：「b，第7條和讀檔檢查都加」（第 7 條＝`docs/object_fps_pvp/assets.zh-Hant.md` 第 3.1 節「FBX 的匯出標準」：`UnitScaleFactor` 100、Armature 與根物件縮放 1；讀檔檢查＝同名節點的 rest 縮放相同）。比過的另一個做法是「所有節點縮放都是 1」：要重出 `Player_V20`，`characterDigest` 會變，不採。
+- `BindViewmodelNodes` 加第三條檢查：對上骨的節點，rest 縮放和片段檔的相同（相對誤差 `kRestScaleTolerance` 1e-4 以內，匯出的捨入如 0.999999 不算）。這兩次 AK 的錯誤（`Arms.fbx` 的 Armature 0.01 對片段的 1；槍的根節點 100 對 1）都屬於這一種。
+- 測試：造出來的節點清單，根節點縮放 100 對 1 讀檔失敗、錯誤有節點名；0.9999995 的捨入照樣讀得進來。突變 `pvp-viewmodel-bind-scale`、`pvp-viewmodel-bind-scale-exact` 加上同一個函式裡的三個，5/5 killed（`mutations-run5.log`）。24 項測試全過；A/B（`ab-scalecheck/`）權威 digest 相同、report 沒有差異。
+- 接下來（使用者選 (b)：留在這張卡，#381 合併後開新的 PR）：換槍另寫宣告（`v8-arch-gyo2-weapon-switch`，暫定）：遊戲中按鍵換槍（同步給別人：輸入與網路協議、權威資料都會變）、AK 進 repo（照交付放兩份）、換彈聲 1.727 秒（Nailer 的比例）、擺放由卡片算初值、使用者看畫面調。

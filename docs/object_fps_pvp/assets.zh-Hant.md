@@ -100,6 +100,7 @@ assets/object_fps_pvp/
 4. **每把槍的第三人稱持槍片段放武器的 `world/animations/`**：誰拿這把槍誰就用。片段直接取自共用動畫庫時，留在 `animations/<library>/`，不複製。
 5. **武器的動作跟著武器**：第一人稱的片段（含拔槍 `Draw`、收槍 `Hide`）放 `weapons/<weapon>/viewmodel/animations/`；換槍＝舊武器的 `Hide` 接新武器的 `Draw`，不另做片段。手臂的模型檔只有骨架與網格；空手的片段（手上沒有武器時）放 `characters/player/arms/animations/`，有需求時才建。播放時取樣片段檔一次，照骨頭名字（`BindByName`）把姿勢複製給槍與手臂。
 6. **貼圖由模型檔引用**：模型的材質以相對路徑（`../textures/X.png`）引用貼圖，Client 照這個引用畫（catalog 的模型列不關 `textures`）。所以搬貼圖時要一起重新匯出模型；不另寫材質對應表。材質有貼圖時，Client 不用 FBX 裡的底色（顏色用白色）：Blender 在貼圖接到 Base Color 時，仍把那個插槽自己的值寫進 FBX，畫的時候不用它。
+7. **FBX 的匯出標準**（使用者 2026-11-29）：所有 FBX 用同一份匯出設定：`UnitScaleFactor` 100（1 單位＝1 公尺），Armature 與根物件的縮放是 1。同一個物件的模型檔與片段檔一定要用同一份設定，同名節點的縮放才會相同（片段是照名字複製局部值）。網格節點自己的縮放不限：蒙皮網格由骨頭擺放。第一人稱的讀檔會檢查對上骨的節點 rest 縮放相同（相對誤差 1e-4 以內），不合就讀檔失敗、印出節點名。
 
 ## 4. 命名
 

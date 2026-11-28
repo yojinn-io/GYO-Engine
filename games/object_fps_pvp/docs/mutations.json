@@ -4547,6 +4547,32 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: it connects*",
    "expect": "pvp-held-textured"
+  },
+  {
+   "id": "pvp-viewmodel-bind-scale",
+   "what": "a node whose rest scale differs from the clip file's still binds",
+   "guards": [
+    "assets.zh-Hant.md 3.1 rule 7 (user 2026-11-29)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (!close(from.x, to.x) || !close(from.y, to.y) || !close(from.z, to.z)) {",
+   "replace": "        if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a clip file binds to the first-person models*",
+   "expect": "pvp-viewmodel-bind-scale"
+  },
+  {
+   "id": "pvp-viewmodel-bind-scale-exact",
+   "what": "a rounding difference of a rest scale (0.999999) is refused",
+   "guards": [
+    "assets.zh-Hant.md 3.1 rule 7 (user 2026-11-29)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "constexpr float kRestScaleTolerance = 1e-4F;",
+   "replace": "constexpr float kRestScaleTolerance = 0.0F;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a clip file binds to the first-person models*",
+   "expect": "rest scale"
   }
  ]
 }

@@ -1506,6 +1506,16 @@ TEST_CASE("client: a clip file binds to the first-person models only with every 
         CHECK_MESSAGE(!PC::BindViewmodelNodes(source, target, error).has_value(), "[pvp-viewmodel-bind-root] a root bound under a parent");
         CHECK_MESSAGE(error.find("root_j") != std::string::npos, error);
     }
+    {
+        // The clip file's root scaled by 100 where the model's is not (one exported in centimetres, the other in
+        // metres): the copied values would put the model 100 times off. A rounding difference is not one.
+        std::vector<M::Node> source = {node("Armature", M::kNoParent), node("root_j", 0), node("hand_j", 1)};
+        source[1].rest.scale = {1.0F, 0.9999995F, 1.0F};
+        REQUIRE_MESSAGE(PC::BindViewmodelNodes(source, target, error).has_value(), error);
+        source[0].rest.scale = {100.0F, 100.0F, 100.0F};
+        CHECK_MESSAGE(!PC::BindViewmodelNodes(source, target, error).has_value(), "[pvp-viewmodel-bind-scale] another rest scale bound");
+        CHECK_MESSAGE(error.find("Armature") != std::string::npos, error);
+    }
 }
 
 // The models draw their own materials: every texture a shipped model's file names (by a path from the file) is an

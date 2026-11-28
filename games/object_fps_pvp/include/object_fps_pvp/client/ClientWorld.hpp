@@ -124,9 +124,9 @@ struct ViewmodelDefinition final {
 };
 
 // The nodes of a clip file bound to a model's by name (Model::BindByName) for the first-person weapon: every node a
-// skin of the model moves must be bound, and a bound node's parent bound to its source node's parent (the node sits
-// at the same place of the hierarchy, as Bevy's AnimationTargetId, a path of names, ensures). nullopt with error
-// naming the node otherwise.
+// skin of the model moves must be bound, a bound node's parent bound to its source node's parent (the node sits at the
+// same place of the hierarchy, as Bevy's AnimationTargetId, a path of names, ensures), and its rest scale the source
+// node's (the clip's local values are copied as they are). nullopt with error naming the node otherwise.
 [[nodiscard]] std::optional<std::vector<GYO::Engine::Model::JointBinding>> BindViewmodelNodes(
     std::span<const GYO::Engine::Model::Node> source, const GYO::Engine::Model::ModelData& target, std::string& error);
 
