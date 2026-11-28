@@ -1,7 +1,7 @@
 # Engine 啟動 Logo 的事前宣告（`v8-arch-gyo2-boot-logo`）
 
 日期：2026-11-28。Engine 任務卡（GYO2 主會話開的卡）。作者 Opus 5.5／high。
-狀態：**草稿，待使用者動工前核准**（第 5 節的決策點；Q3 已定，Q1、Q2、Q4、Logo 下面的字、Logo 的授權待答）。核准前不實作。
+狀態：**草稿，待使用者動工前核准**（第 5 節的決策點；Q3、Logo 下面的字、Logo 的授權已定；Q1、Q2、Q4、Q5 待答）。核准前不實作。
 
 **使用者原話**（2026-11-28）：「Engine的啟動Logo，可以默認啟用嗎？如果作者不去手動換，就會在。」
 之後補充目的：「這個畫面出來時，能給後台爭取一下加載時間。」（第 4.2 節、Q2、第 4.6 節）
@@ -89,12 +89,12 @@ Product 層的選項 `BootLogoOptions`（放在 `ProductDescription::options`，
 - 圖：使用者 2026-11-28 提供（Q3）。1254×1254 的正方形，奶油色的「GYO」、高帽和烏鴉，黑底，有磨損的質感。原檔（webp）和轉出的 PNG 放在主 checkout 的 `build/art-source/boot_logo/`（git 不追蹤；webp 的 SHA-256 `c198eeb9…7ec0`）。
 - 加工（作者自己判斷，不改圖案）：
   - 依亮度把黑底轉成透明。這樣作者只換 `background` 時也不會露出黑色的方框；底色是預設的黑時，看起來和原圖一樣。
-  - Logo 下面加一行字，和 Logo 做成同一張 PNG（`fill` 量的是整張圖，所以字和 Logo 一起縮放）。用 repo 裡已有的 BIZ UDPGothic（OFL 1.1）畫。字的內容待使用者決定。這樣 `boot_logo` 不需要依賴 text Module。
+  - Logo 下面加一行字，和 Logo 做成同一張 PNG（`fill` 量的是整張圖，所以字和 Logo 一起縮放）。用 repo 裡已有的 BIZ UDPGothic（OFL 1.1）畫。字是「GYO ENGINE」（使用者 2026-11-28：「字寫 GYO ENGINE」）。這樣 `boot_logo` 不需要依賴 text Module。
   - 不再墊 16:9 的透明畫布：大小由 `fill` 決定。
   - 加工的腳本進 repo，從原檔重做一次就得到同一張圖。
 - 放哪裡：`engine/modules/boot_logo/assets/gyo_boot_logo.png`（原圖進 git）。建置時把它的位元組嵌進執行檔（同 Godot 的 `boot_splash_png`；GYO 的先例是 `sdl_gpu` 的 `EmbeddedShaders`，`plugins/sdl_gpu/CMakeLists.txt:92`）。這樣不依賴作者的 content root 和 catalog，作者什麼都沒準備也會顯示。
 - 授權寫在：`engine/modules/boot_logo/assets/LICENSE.zh-Hant.md`（作者、取得方式、授權），格式照 `assets/object_fps_pvp/LICENSES/SOURCES.zh-Hant.md`。
-- 授權：這張圖的作者與授權待使用者回答（例如「使用者自有，隨 GYO-Engine 散布」）。repo 根目錄目前沒有 LICENSE 檔，所以要寫明這張圖能怎麼用。
+- 授權：圖是使用者自己的（使用者 2026-11-28：「圖是我自己的」），隨 GYO-Engine 散布。授權檔寫：作者是使用者本人；原檔是 2026-11-28 提供的 webp（SHA-256）；「GYO ENGINE」用 BIZ UDPGothic（OFL 1.1）畫；加工的腳本在哪裡。repo 根目錄目前沒有 LICENSE 檔，這張圖給其他產品用的條件，等 repo 定授權時一起定。
 
 ### 4.5 和 Object_PvP 自己的開始畫面怎麼排
 
