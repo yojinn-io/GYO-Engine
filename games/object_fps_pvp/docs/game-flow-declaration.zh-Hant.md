@@ -1,5 +1,7 @@
 # 事前宣告：遊戲流程框架（`v8-product-pvp-game-flow`）
 
+> **改名（2026-11-28，`v8-arch-gyo2-interact-door` 第 0 步）**：本文的遊戲流程畫面 `Scene`（`Scenes.hpp`、`SceneChange`、`SceneDirector` 等）已改名為 `Screen`（`Screens.hpp`、`ScreenChange`、`ScreenDirector` 等；對照表見 `docs/architecture/target/v2/interact-door-declaration.zh-Hant.md` 第 7.1 節）。「Scene」改指裝修資料。正文保留當時的寫法，不改寫。
+
 更新：2026-11-26（修訂 7：啟動畫面（`v8-product-pvp-playtest-fixes`）；修訂 6：使用者的兩個決定（`v8-arch-gyo2-decisions-2026-11-26-night`）：3.3 單人房間和多人同一個房間畫面、3.6 解析度改實體像素；修訂 5：新增 3.7「畫面跳轉的兩層」（主會話轉達使用者的關切）；3.6 照第 5 段實作與審查改寫；修訂 4：第 4 段的設計審查之後，3.5 的就緒與開始照實作改寫；修訂 3：第 3 段的設計審查之後，3.4 的 session 與離開房間、列表與選房照實作改寫；修訂 2：第 2 段的設計審查之後，3.1 的 Solo 單位、3.3 的生玩家與暫停照實作改寫；修訂 1：第 1 段實作與設計審查之後，3.2 的 `run` 型別、3.4 的連線目標的給法、第 1 段的槽數照實作改寫，見文末「修訂紀錄」）。Owner：PvP 的遊戲流程框架任務卡（GYO2 主會話開）。**狀態：寫完就動工**（新 AGENTS：只有推翻使用者的決定或動 AGENTS §1 才先問）。
 
 根據（使用者的決定，HANDOFF 全文）：
@@ -231,3 +233,7 @@ struct SDLWindowBetweenFrames final {
   - 3.7：跳轉照「場景之間」那一層（換 World），沒有另一套導航；啟動畫面只出現在程式的第一個場景，回主菜單（撤退、離開大廳）不會再看到。
 - 修訂 8（模式配置 `v8-arch-gyo2-mode-config` 的 M1，使用者的決定「全部照推薦，空殼刪掉」，HANDOFF `v8-arch-gyo2-mode-config-m1`）：
   - 3.3／3.4：房間的「模式」改成模式配置的模式（`assets/object_fps_pvp/modes/`，[模式配置宣告](../../../docs/architecture/target/v2/mode-config-declaration.zh-Hant.md)第 3 節）。`coop`／`survival` 兩個佔位拿掉，等它們有自己的模式檔再出現；現在只有「核心 PvP」（`core_pvp`）。大廳建房在已安裝的模式之間切換（顯示模式檔的 `name`），單人用清單的第一個；房間服務的模式清單照地圖的做法讀 Match 的 content（`--content`，或 `--modes`），matches 起 Match 時帶 `--mode`；房間開始時經 `SceneChange::mode` 進遊戲。
+- 修訂 9（Engine 的啟動 Logo `v8-arch-gyo2-boot-logo`，[宣告](../../../docs/architecture/target/v2/boot-logo-declaration.zh-Hant.md) Q4、Q5；使用者 2026-11-28「有這個PvP的開始畫面可以取消了。所有都是用這個的。」「照建議，核准」）：
+  - 3.1：`Splash` 不再放 `ui/pvp_splash.json`（刪掉，`splashSeconds` 也拿掉），改成「Engine 的啟動 Logo 下面讀遊戲資料」：程式不再在開窗前讀 `GameContent` 與 `PresentationContent`，而是先建 Product、開窗，`Splash` 在 compute 執行緒跑 `ClientContent::load`，讀的期間 `BootLogoStatus::Hold()`；讀好填進各 World 共用的 `ClientContent`、`Release()`，Logo 淡完才換到 `ClientStart::afterSplash`（主菜單，或 `--connect` 的遊戲；`--connect` 也先經 `Splash`）。讀不到：`FrameNotes::content` 記原因、關窗，程式記錯誤後結束。`Splash` 不讀輸入，Logo 期間的按鍵不會點到菜單（原本按任何鍵跳過，現在不能跳過）。
+  - Render World 加 `world_time`（每幀時間，`fixedStep=false`）與 `boot_logo`。
+  - 宣告修訂 2（使用者「就選 A，開始」）：`Splash` 的讀檔改成掛 `WhileGenerating` 的 System（`WorkerTask`），讀的期間 `Hold()` Frame World 的生成，不再呼叫 Logo 的 `Hold`／`Release`；換場景的 System 掛 `AfterGenerating`（Logo 持有 Product 的生成閘門，淡完生成才結束）。`--frames` 在 `Splash` 只在生成結束後才數。

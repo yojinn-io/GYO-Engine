@@ -44,6 +44,18 @@ struct SetData final {
 // Reads a set's block (an object). nullopt with error naming what was wrong.
 using SetReader = std::function<std::optional<SetData>(const GYO::Engine::Json::ObjectView& block, std::string& error)>;
 
+// What a set read from one object of a scene file: the digest of the values it read (into the scene digest) and what
+// it puts on the object's entity in a World that plays the scene with the set on (its components, before the first
+// frame; the scene's glue decides the entity: world/Scene.hpp SceneEntity).
+struct SceneData final {
+    std::uint64_t digest = 0;
+    std::function<void(K::World&, K::EntityId)> put;
+};
+
+// Reads one object of a scene file that belongs to the set (its data, an object). nullopt with error naming what was
+// wrong.
+using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, std::string& error)>;
+
 struct GameplaySet final {
     // Its name (ASCII, as the game's names): the key in a mode file's sets.
     std::string name;
@@ -51,6 +63,11 @@ struct GameplaySet final {
     std::function<void(O::WorldSetup&)> build;
     // Its settings in a mode file (none: it takes {} only).
     SetReader readMode;
+    // Its objects in a scene file (none: a scene may not have one of its objects).
+    SceneReader readScene;
+    // The sets it works on (a kind of interaction needs the interaction set): a mode that turns it on without one of
+    // them does not load (interact-door declaration 2.5; not turned on for it: a mode says what it plays).
+    std::vector<std::string> needs;
 };
 
 // The game's own sets, in registration order (the slot of each is its index). A test may give its own table to
@@ -60,6 +77,20 @@ struct GameplaySet final {
 // The Kernel sets a gameplay set's Systems are members of (Mount::sets).
 [[nodiscard]] std::string GameplaySetFixed(std::string_view set);
 [[nodiscard]] std::string GameplaySetFrame(std::string_view set);
+
+// The core's Systems a gameplay set's Systems may run after (by name).
+inline constexpr const char* kRespawnPlayers = "RespawnPlayers";
+
+// Where a gameplay set's System runs: a stage of the fixed or the frame schedule, after the named Systems; authority:
+// on a networked end only the server runs it (net's OnServer; a Local World is the authority and runs it).
+struct SetSystemMount final {
+    std::string_view schedule;
+    std::string_view stage;
+    std::vector<std::string> after;
+    bool authority = false;
+};
+// The options of a gameplay set's System: its one mount, in the set's Kernel set of that schedule.
+[[nodiscard]] K::SystemOptions GameplaySetSystem(const O::WorldSetup& setup, std::string_view set, std::string name, SetSystemMount mount);
 
 // Which sets a mode turns on, by slot (the set's index in the table).
 struct SetsOn final {

@@ -1,9 +1,10 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
 #include "client/ClientExchange.hpp"
+#include "client/InteractionView.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "client/Pages.hpp"
-#include "client/SceneBuilds.hpp"
+#include "client/ScreenBuilds.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/Interpolation.hpp"
@@ -113,6 +114,7 @@ std::string MismatchText(const PW::ContentMismatch& mismatch) {
     case PW::MismatchKind::Character: return "キャラクター（骨格・アニメーション・当たり判定）が Match と違います";
     case PW::MismatchKind::Arena: return "Match は別のマップ（" + mismatch.matchArena + "）を遊んでいます";
     case PW::MismatchKind::ArenaData: return "マップ「" + mismatch.matchArena + "」のデータ（地図・範囲・床・落下死の高さ・出生点）が Match と違います";
+    case PW::MismatchKind::Scene: return "マップ「" + mismatch.matchArena + "」の配置物（ドアなど）が Match と違います";
     case PW::MismatchKind::Walls: return "マップ「" + mismatch.matchArena + "」の壁が Match と違います";
     case PW::MismatchKind::None: break;
     }
@@ -131,6 +133,7 @@ constexpr K::EntityId kStatusText = 3'000'017;
 constexpr K::EntityId kHitDirection = 3'000'019;
 constexpr K::EntityId kOverlay = 3'000'020;
 constexpr K::EntityId kHitMarker = 3'000'021;
+constexpr K::EntityId kPromptText = 3'000'022;
 
 // The 2D layer: 1280 x 720 units, the origin at the centre, y up; drawn by the HUD camera only.
 constexpr float kHudWidth = 1280.0F;
@@ -186,7 +189,7 @@ void HashValue(K::Hasher&, const CoverState&) {}
 // The world camera's clear colour once the game shows (black before).
 const R::ClearColorConfig kSky{R::ClearColorConfig::Mode::Custom, R::Color8{120, 150, 180, 255}};
 
-// The loading of the game scene (game-flow declaration 3.5). The steps are judged again every frame until ready, so
+// The loading of the game screen (game-flow declaration 3.5). The steps are judged again every frame until ready, so
 // a later change (a new model to load) undoes the steps after it; the progress never goes back.
 struct GameReadiness final {
     double progress = 0.0;
@@ -304,10 +307,10 @@ struct ClientCharacters final {
 };
 void HashValue(K::Hasher&, const ClientCharacters&) {}
 
-struct ClientScene final {
+struct ClientScreen final {
     std::shared_ptr<const PresentationContent> presentation;
 };
-void HashValue(K::Hasher&, const ClientScene&) {}
+void HashValue(K::Hasher&, const ClientScreen&) {}
 
 // The Frame World's map while it becomes the arena's picture (ShowArena's state).
 struct ArenaPictureLoading final {
@@ -358,6 +361,8 @@ struct ClientSound final {
     std::optional<GYO::Engine::Physics3d::BoxSet> walls;
     // The own player's hits, as the hit feedback sees them (a new hit of a living player sounds).
     present::LocalHitFeedback hits;
+    // Sounds at a place, from the last picture (a door's state that changed): played, or dropped without a device.
+    std::vector<PlacedCue> cues;
 };
 void HashValue(K::Hasher&, const ClientSound&) {}
 
@@ -497,16 +502,16 @@ R::Shape2d Flash(const std::array<float, 3> color, const float alpha) {
 
 // ---- Systems
 
-// The models, the font and the sounds, asked for once; the scene and the sounds use them once they are there. A
+// The models, the font and the sounds, asked for once; the screen and the sounds use them once they are there. A
 // model's pictures come with it: the textures its materials name (FbxLoader's references by path) are its
 // dependencies.
-K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientScene> scene, K::Res<PW::GameRules> rules,
+K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientScreen> screen, K::Res<PW::GameRules> rules,
                               K::ResMut<ClientAssets> assets) {
     if (assets.Read().requested) return {};
     ClientAssets& a = assets.Get();
     a.requested = true;
     if (rules->character) a.body = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(rules->character->bodyAssetId));
-    const ViewmodelDefinition& viewmodel = scene->presentation->viewmodel;
+    const ViewmodelDefinition& viewmodel = screen->presentation->viewmodel;
     a.heldWeapon = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.heldModel));
     for (const ViewmodelModel& model : viewmodel.models) {
         a.viewmodel.push_back(requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(model.asset)));
@@ -515,7 +520,7 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
         a.clips[viewmodel.reloadSound] = requests->Load<AU::Clip>(A::AssetId(viewmodel.reloadSound));
     }
     a.font = requests->Load<TX::FontData>(A::AssetId("object_fps_pvp.font.ui"));
-    for (const present::SoundSettings::Cue& cue : scene->presentation->sound.cues) {
+    for (const present::SoundSettings::Cue& cue : screen->presentation->sound.cues) {
         if (!cue.clip.empty() && a.clips.count(cue.clip) == 0) a.clips[cue.clip] = requests->Load<AU::Clip>(A::AssetId(cue.clip));
     }
     return {};
@@ -553,6 +558,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.jump = keys->JustPressed(I::KeyCode::Space);
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
+    frame.interact = keys->JustPressed(I::KeyCode::E);
     frame.forward = keys->Pressed(I::KeyCode::W);
     frame.back = keys->Pressed(I::KeyCode::S);
     frame.left = keys->Pressed(I::KeyCode::A);
@@ -586,11 +592,11 @@ K::SystemResult PrepareOwnInput(K::Res<N::NetWorldLink> link, K::Query<K::Read<N
 // crouch stay.
 PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules) {
     present::StepInput step = state.pending;
-    state.pending.jump = state.pending.fire = state.pending.reload = false;
+    state.pending.jump = state.pending.fire = state.pending.reload = state.pending.interact = false;
     if (state.stale) {
         step.forward = step.right = 0.0F;
         step.present = false;
-        step.jump = step.jumpHeld = step.fire = step.reload = false;
+        step.jump = step.jumpHeld = step.fire = step.reload = step.interact = false;
     }
     PW::PlayerInput input;
     input.forward = step.forward;
@@ -598,12 +604,13 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules)
     input.yaw = step.yaw;
     input.pitch = step.pitch;
     input.present = step.present ? 1 : 0;
-    input.jump = sim::StepJumps(step.jump, step.jumpHeld, rules) ? 1 : 0;
-    input.crouch = step.crouch ? 1 : 0;
-    input.fire = step.fire ? 1 : 0;
-    input.reload = step.reload ? 1 : 0;
+    input.Press(PW::kPressJump, sim::StepJumps(step.jump, step.jumpHeld, rules));
+    input.Hold(PW::kHoldCrouch, step.crouch);
+    input.Press(PW::kPressFire, step.fire);
+    input.Press(PW::kPressReload, step.reload);
+    input.Press(PW::kPressInteract, step.interact);
     // Readiness is not the player's input: stale controls keep it.
-    input.ready = state.pending.ready ? 1 : 0;
+    input.Hold(PW::kHoldReady, state.pending.ready);
     return input;
 }
 
@@ -894,11 +901,11 @@ std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition
 // The first-person weapon's pose from the own player's state (it hangs under the viewmodel camera with a fixed
 // placement: ViewmodelPlacement), hidden while the player is dead, and the reload's sound at the clip's magazine_in.
 K::SystemResult PoseViewmodel(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<WT::RealTime> real,
-                              K::Res<ClientScene> scene, K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientSound> sound,
+                              K::Res<ClientScreen> screen, K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientSound> sound,
                               K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> players,
                               K::Query<K::Read<ViewmodelPart>, K::Write<R::SkinPose>, K::Write<R::RenderLayers>, K::Write<T::Transform>> parts,
                               K::ResMut<ClientCharacters> characters) {
-    const ViewmodelDefinition& viewmodel = scene->presentation->viewmodel;
+    const ViewmodelDefinition& viewmodel = screen->presentation->viewmodel;
     if (viewmodel.models.empty()) return {};
     const std::uint64_t step = sim->stepNanoseconds;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
@@ -958,11 +965,11 @@ K::SystemResult PoseViewmodel(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
 
 // The first-person weapon's parts, once its models are loaded (a failed one is left out): one entity per mesh.
 K::SystemResult AddViewmodel(K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<WA::AssetRequests> requests,
-                             K::Query<K::Read<ViewmodelPart>> parts, K::Res<ClientScene> scene,
+                             K::Query<K::Read<ViewmodelPart>> parts, K::Res<ClientScreen> screen,
                              K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, R::SkinPose, ViewmodelPart, R::RenderLayers,
                                                 K::ChildOf>> spawn) {
     if (parts.Count() != 0) return {};
-    const ViewmodelDefinition& viewmodel = scene->presentation->viewmodel;
+    const ViewmodelDefinition& viewmodel = screen->presentation->viewmodel;
     for (const auto& handle : assets->viewmodel) {
         if (Pending(*view, handle)) return {};
     }
@@ -987,10 +994,11 @@ K::SystemResult AddViewmodel(K::Res<ClientAssets> assets, K::Res<WA::AssetView> 
 
 K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
-                        K::Res<ClientScene> scene,
+                        K::Res<ClientScreen> screen,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>,
                                  K::Read<PW::ShotRecord>> players,
-                        K::Query<K::Write<R::Sprite>> sprites, K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
+                        K::Res<InteractionPrompt> prompt, K::Query<K::Write<R::Sprite>> sprites, K::Query<K::Write<R::Shape2d>> shapes,
+                        K::ResMut<ClientHud> hud) {
     ClientHud& h = hud.Get();
     if (!h.font) {
         if (const TX::FontData* font = view->Get(assets->font)) {
@@ -1020,18 +1028,18 @@ K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user,
     if (body != nullptr) {
         if (hits->attacker != 0 && feet.count(hits->attacker) != 0) attacker = feet[hits->attacker];
         (void)h.feedback.Observe(present::LifeHitRecord{combat->lives, hits->hits}, combat->life, body->feet, attacker, now);
-        feedback = h.feedback.Sample(now, controls->controls.Yaw(), scene->presentation->hitFeedback);
+        feedback = h.feedback.Sample(now, controls->controls.Yaw(), screen->presentation->hitFeedback);
     }
     h.sample = feedback;
     if (shot != nullptr) h.marker.Observe(shot->tick, shot->kind == sim::ShotHitKind::Player, shot->part == sim::HitPart::Head, now);
     if (auto marker = shapes.GetMut<R::Shape2d>(kHitMarker)) {
-        marker.Get() = HitMarkerShape(scene->presentation->hitFeedback.hitMarker, h.marker.Sample(now, scene->presentation->hitFeedback));
+        marker.Get() = HitMarkerShape(screen->presentation->hitFeedback.hitMarker, h.marker.Sample(now, screen->presentation->hitFeedback));
     }
     if (auto flash = shapes.GetMut<R::Shape2d>(kFlash)) {
-        flash.Get() = Flash(scene->presentation->hitFeedback.flash.color, feedback.flashAlpha);
+        flash.Get() = Flash(screen->presentation->hitFeedback.flash.color, feedback.flashAlpha);
     }
     if (auto arc = shapes.GetMut<R::Shape2d>(kHitDirection)) {
-        arc.Get() = HitDirection(scene->presentation->hitFeedback.direction, feedback.directionRadians, feedback.directionAlpha);
+        arc.Get() = HitDirection(screen->presentation->hitFeedback.direction, feedback.directionRadians, feedback.directionAlpha);
     }
     // The texts.
     std::string hpText;
@@ -1072,10 +1080,12 @@ K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user,
     setText(kHpText, hpText, 36.0F);
     setText(kAmmoText, ammoText, 36.0F);
     setText(kStatusText, status, 28.0F);
+    // What the player looks at can be used: only while playing (no status in the way).
+    setText(kPromptText, body != nullptr && status.empty() ? prompt->text : std::string(), 28.0F);
     // A fresh hit turns the HP red for a while.
     if (auto sprite = sprites.GetMut<R::Sprite>(kHpText); sprite && h.texts[kHpText].image) {
         const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-        const auto& red = scene->presentation->hitFeedback.hpHighlight.color;
+        const auto& red = screen->presentation->hitFeedback.hpHighlight.color;
         const R::Color8 color = feedback.hpHighlighted ? R::Color8{byte(red[0]), byte(red[1]), byte(red[2]), 255} : R::Color8{255, 255, 255, 255};
         if (sprite.Read().color.r != color.r || sprite.Read().color.g != color.g || sprite.Read().color.b != color.b) sprite->color = color;
     }
@@ -1083,13 +1093,15 @@ K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user,
 }
 
 K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> assets, K::Res<WA::AssetView> view,
-                           K::Res<ClientScene> scene, K::Res<ClientControls> controls, K::Res<PW::GameRules> rules,
+                           K::Res<ClientScreen> screen, K::Res<ClientControls> controls, K::Res<PW::GameRules> rules,
                            K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::ShotRecord>,
                                     K::Read<PW::HitRecord>> players,
                            K::Res<WT::ActiveTime> time, K::ResMut<ClientSound> sound) {
     ClientSound& s = sound.Get();
+    // The placed cues are this frame's whether or not they can be played.
+    const std::vector<PlacedCue> placedCues = std::exchange(s.cues, {});
     if (s.submitter == nullptr) return {};
-    const present::SoundSettings& settings = scene->presentation->sound;
+    const present::SoundSettings& settings = screen->presentation->sound;
     const TM::TimePoint at = TM::MonotonicClock::now();
     const auto play = [&](const present::SoundCue cue, const present::StereoGains gains) {
         const present::SoundSettings::Cue& c = settings.cues[static_cast<std::size_t>(cue)];
@@ -1109,14 +1121,17 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     });
     // The other players' cues are heard at the own player's ear, from the middle of their body; the arena between them
     // lowers them (PW::Blocked).
-    const auto spatial = [&](const present::SoundCue cue, const PW::PlayerBody& body) {
+    const auto heardAt = [&](const present::SoundCue cue, const Math::Vec3 source) {
         if (own == nullptr) return;
         const Math::Vec3 ear = own->feet + Math::Vec3{0.0F, sim::EyeHeight(rules->body, own->crouched != 0), 0.0F};
-        const Math::Vec3 source =
-            body.feet + Math::Vec3{0.0F, 0.5F * sim::BodyHeight(rules->body, body.crouched != 0), 0.0F};
         const bool occluded = s.walls && PW::Blocked(*s.walls, ear, source);
         if (const auto gains = present::HeardGains(cue, ear, controls->controls.Yaw(), source, occluded, settings)) play(cue, *gains);
     };
+    const auto spatial = [&](const present::SoundCue cue, const PW::PlayerBody& body) {
+        heardAt(cue, body.feet + Math::Vec3{0.0F, 0.5F * sim::BodyHeight(rules->body, body.crouched != 0), 0.0F});
+    };
+    // A door is heard from its leaf (a door's own walls do not occlude it: Blocked asks the map's).
+    for (const auto& [cue, at] : placedCues) heardAt(cue, at);
     const double now = static_cast<double>(time->elapsed) / 1e9;
     std::set<K::EntityId> seen;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
@@ -1195,14 +1210,14 @@ K::SystemResult NoteSessionEnd(K::MessageReader<N::PeerDisconnected> ends, K::Re
     return {};
 }
 
-// Which game the scene is and where it goes back to: the Gateway's room the lobby leaves (multiplayer), the single
+// Which game the screen is and where it goes back to: the Gateway's room the lobby leaves (multiplayer), the single
 // player's save.
 struct GameOrigin final {
-    Scene scene = Scene::MultiGame;
+    Screen screen = Screen::MultiGame;
     std::uint64_t room = 0;
     std::string savePath;
-    std::string map;  // the scene's (SceneChange::map): the single player's room comes back to it
-    std::optional<N::NetConnectTarget> connect;  // the scene's (SceneChange::connect): the game again on another arena
+    std::string map;  // the screen's (ScreenChange::map): the single player's room comes back to it
+    std::optional<N::NetConnectTarget> connect;  // the screen's (ScreenChange::connect): the game again on another arena
     std::shared_ptr<const PW::GameContent> game;  // the arenas and modes this Client has
 };
 void HashValue(K::Hasher&, const GameOrigin&) {}
@@ -1310,7 +1325,7 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Query<K::Wr
 }
 
 // The player's words for where the loading is.
-std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, const PW::MapLoad& map, const Scene scene) {
+std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, const PW::MapLoad& map, const Screen screen) {
     if (!readiness.assets) {
         if (map.stage == PW::MapStage::Reading && map.total > 0) {
             return "地図を読み込んでいます…（" + std::to_string(map.done) + "/" + std::to_string(map.total) + "）";
@@ -1319,17 +1334,17 @@ std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, c
         return "データを読み込んでいます…";
     }
     if (!readiness.warmed) return "描画の準備をしています…";
-    if (!readiness.network) return scene == Scene::MultiGame ? "対戦に接続しています…" : "準備しています…";
+    if (!readiness.network) return screen == Screen::MultiGame ? "対戦に接続しています…" : "準備しています…";
     if (!readiness.ready) return "最初の画面を描いています…";
     if (!sim.started) return "ほかのプレイヤーを待っています…";
     return {};
 }
 
-// ---- The game scene's pages (client/Pages.hpp, GamePage; assets/object_fps_pvp/ui/pvp_game.json): Loading (canvas
+// ---- The game screen's pages (client/Pages.hpp, GamePage; assets/object_fps_pvp/ui/pvp_game.json): Loading (canvas
 // "loading") until the game is ready and the match started, then Playing (no overlay), and Paused (canvas "pause")
 // while the pointer is the player's. Entering a page puts its root on kOverlay (the HUD camera's), leaving takes it.
 
-// The overlay's document, held for the scene (each page's root finds it loaded), and the pause's title.
+// The overlay's document, held for the screen (each page's root finds it loaded), and the pause's title.
 struct OverlayDocument final {
     A::Handle<Ui::UiAsset> document;
     std::string title;
@@ -1379,7 +1394,7 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
     }
     auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay);
     if (!bindings) return {};
-    const std::string text = LoadingText(*readiness, *sim, *map, origin->scene);
+    const std::string text = LoadingText(*readiness, *sim, *map, origin->screen);
     const auto* shown = bindings->Find("loading");
     if (shown == nullptr || std::get<std::string>(*shown) != text) bindings->Set("loading", text);
     const auto* progress = bindings->Find("progress");
@@ -1411,27 +1426,27 @@ K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientC
 // deaths), back to the menu with what was written (or why not). Multiplayer: back to the lobby (the Sim World of the
 // lobby has no target: the connection closes, and the Match writes the save when it sees the player leave).
 K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim,
-                         K::ResMut<GatewayClient> gateway, K::ResMut<SceneRequest> request) {
+                         K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request) {
     for (const Ui::UiAction* action : actions.Read()) {
         if (request.Read().next) continue;
         // pvp.abort (the loading screen's 中止): no game was played. Single player: back to its room, nothing settled;
         // multiplayer: as an evacuation (the room is left).
-        if (action->action == "pvp.abort" && origin->scene == Scene::SoloGame) {
-            request->next = SceneChange{.scene = Scene::SoloRoom, .status = "中止しました", .map = origin->map};
+        if (action->action == "pvp.abort" && origin->screen == Screen::SoloGame) {
+            request->next = ScreenChange{.screen = Screen::SoloRoom, .status = "中止しました", .map = origin->map};
             continue;
         }
         if (action->action != "pvp.evacuate" && action->action != "pvp.abort") continue;
-        if (origin->scene == Scene::MultiGame) {
+        if (origin->screen == Screen::MultiGame) {
             // The player leaves the room too (it gives no connect any more: a later game is a new room). The call
             // goes on in the lobby, which the GatewayClient is carried to.
             if (origin->room != 0) gateway->Ask("leave", LeaveRequest(origin->room, RandomHex(16)));
-            request->next = SceneChange{.scene = Scene::Lobby, .status = "撤退しました"};
+            request->next = ScreenChange{.screen = Screen::Lobby, .status = "撤退しました"};
             continue;
         }
         const auto settled = SettleSolo(origin->savePath, sim->deaths);
         const std::string status = settled ? "撤退しました（死亡 " + std::to_string(sim->deaths) + " 回）。記録しました"
                                            : "撤退しました。記録できません: " + SoloSaveText(settled.error());
-        request->next = SceneChange{.scene = Scene::Menu, .status = status};
+        request->next = ScreenChange{.screen = Screen::Menu, .status = status};
     }
     return {};
 }
@@ -1442,7 +1457,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
 // again on them, as a World plays one arena and one mode (big-map declaration 15.3; mode-config declaration 3.3). The same
 // arena and mode with other content (walls, rules) cannot be played: back with the reason.
 K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin, K::ResMut<FrameNotes> notes,
-                           K::ResMut<SceneRequest> request) {
+                           K::ResMut<ScreenRequest> request) {
     if (request.Read().next) return {};
     const GameOrigin& from = *origin;
     const std::string& mapFailure = !map->failure.empty() ? map->failure : sim->mapLoad.failure;
@@ -1453,11 +1468,11 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
     } else if (const PW::ContentMismatch& mismatch = sim->mismatch; mismatch.kind != PW::MismatchKind::None) {
         // Another mode or arena (not the same one with other content): played again when this Client has the pair.
         const bool another = mismatch.kind == PW::MismatchKind::Mode || mismatch.kind == PW::MismatchKind::Arena;
-        if (from.scene == Scene::MultiGame && from.connect && another && from.game) {
+        if (from.screen == Screen::MultiGame && from.connect && another && from.game) {
             const auto arena = from.game->FindArena(mismatch.matchArena);
             const auto mode = from.game->FindMode(mismatch.matchMode);
             if (arena && mode && from.game->Plays(*mode, *arena)) {
-                request->next = SceneChange{.scene = Scene::MultiGame, .connect = from.connect, .room = from.room, .map = mismatch.matchArena,
+                request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .map = mismatch.matchArena,
                                             .mode = mismatch.matchMode};
                 return {};
             }
@@ -1470,13 +1485,13 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
     } else {
         return {};
     }
-    if (from.scene == Scene::SoloGame) {
-        request->next = SceneChange{.scene = Scene::SoloRoom, .status = std::move(reason), .map = from.map};
+    if (from.screen == Screen::SoloGame) {
+        request->next = ScreenChange{.screen = Screen::SoloRoom, .status = std::move(reason), .map = from.map};
         return {};
     }
     // The room is not left: the player is still its member, and may come back to the Match (the room gives a new
     // connect while the Match is on; the disconnect rules keep the place).
-    request->next = SceneChange{.scene = Scene::Lobby, .status = std::move(reason)};
+    request->next = ScreenChange{.screen = Screen::Lobby, .status = std::move(reason)};
     return {};
 }
 
@@ -1540,6 +1555,8 @@ WorldSnapshot SnapshotOf(K::World& world) {
         copy(player.shot);
         snapshot.players.push_back(std::move(player));
     }
+    snapshot.doors = DoorsOf(world);
+    snapshot.focus = FocusOf(world);
     if (const auto* rules = world.Resource<PW::GameRules>()) {
         snapshot.arenaId = rules->arena.id;
         snapshot.wallsDigest = rules->wallsDigest;
@@ -1630,12 +1647,16 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         }
     }
     mirror.players = std::move(players);
+    // The doors and the focus; a door's state that changed is heard.
+    auto* sound = world.ResourceMut<ClientSound>();
+    std::vector<PlacedCue> heard;
+    ApplyDoors(world, *snapshot, sound != nullptr ? sound->cues : heard);
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
         snapshot->arenaId == rules->arena.id && rules->wallsDigest != snapshot->wallsDigest) {
         world.ResourceMut<PW::GameRules>()->wallsDigest = snapshot->wallsDigest;
     }
-    if (auto* sound = world.ResourceMut<ClientSound>(); sound != nullptr && snapshot->walls) sound->walls = snapshot->walls;
+    if (sound != nullptr && snapshot->walls) sound->walls = snapshot->walls;
     world.SetResource(snapshot->view);
 }
 
@@ -1734,6 +1755,7 @@ void BuildSim(O::WorldSetup& setup) {
     RB::RollbackEntry(setup).SkipDuringResimulation(write);
     r.AddSystem<&WriteStepInput>(std::move(write));
     r.AddSystem<&NoteSessionEnd>(InUpdate("object_fps_pvp.NoteSessionEnd"));
+    BuildInteractionFocus(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -1751,10 +1773,10 @@ void BuildSim(O::WorldSetup& setup) {
     });
 }
 
-// The player of a game scene: the connection's user (the Gateway's user id, or --user with --connect), else this
+// The player of a game screen: the connection's user (the Gateway's user id, or --user with --connect), else this
 // Client's own (single player).
-std::uint64_t LocalUserOf(const SceneChange& scene, const ClientOptions& options) {
-    return scene.connect ? scene.connect->userId : options.userId;
+std::uint64_t LocalUserOf(const ScreenChange& screen, const ClientOptions& options) {
+    return screen.connect ? screen.connect->userId : options.userId;
 }
 
 // The Solo World's part: the controls in, the picture out (the same exchange as the Sim World's), and the step's input
@@ -1766,6 +1788,7 @@ void BuildSolo(O::WorldSetup& setup) {
     write.name = "object_fps_pvp.WriteLocalInput";
     Mount(write, O::DefaultSchedules::fixed, O::DefaultSchedules::first);
     r.AddSystem<&WriteLocalInput>(std::move(write));
+    BuildInteractionFocus(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -1786,7 +1809,7 @@ void BuildSolo(O::WorldSetup& setup) {
     });
 }
 
-// The game scene's types, registered in every scene: the Render World reads them (an extracted type must be
+// The game screen's types, registered in every screen: the Render World reads them (an extracted type must be
 // registered in the source, R1b declaration section 8 point 3).
 void RegisterFrameTypes(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
@@ -1804,8 +1827,9 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<RemoteView>({.name = "object_fps_pvp.RemoteView"});
     r.Resource<ClientAssets>({.name = "object_fps_pvp.ClientAssets"});
     r.Resource<ClientControls>({.name = "object_fps_pvp.ClientControls"});
-    r.Resource<ClientScene>({.name = "object_fps_pvp.ClientScene"});
+    r.Resource<ClientScreen>({.name = "object_fps_pvp.ClientScreen"});
     r.Resource<ClientHud>({.name = "object_fps_pvp.ClientHud"});
+    RegisterDoorViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientCharacters>({.name = "object_fps_pvp.ClientCharacters"});
     r.Component<CharacterPart>({.name = "object_fps_pvp.CharacterPart"});
@@ -1816,17 +1840,19 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<DrawnFrames>({.name = "object_fps_pvp.DrawnFrames"});
 }
 
-// The arena a game scene plays: the one its change names when this Client has it, else the Client's own.
-std::size_t ArenaOf(const SceneChange& change, const ClientOptions& options) {
-    return options.game->FindArena(change.map).value_or(options.arena);
+// The arena a game screen plays: the one its change names when this Client has it, else the Client's own.
+std::size_t ArenaOf(const ScreenChange& change, const ClientOptions& options) {
+    GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
+    return options.content->game->FindArena(change.map).value_or(options.arena);
 }
 
-// The mode a game scene plays: the one its change names when this Client has it, else the Client's own.
-std::size_t ModeOf(const SceneChange& change, const ClientOptions& options) {
-    return options.game->FindMode(change.mode).value_or(options.mode);
+// The mode a game screen plays: the one its change names when this Client has it, else the Client's own.
+std::size_t ModeOf(const ScreenChange& change, const ClientOptions& options) {
+    GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
+    return options.content->game->FindMode(change.mode).value_or(options.mode);
 }
 
-void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const SceneChange& change, const std::string& dataDirectory) {
+void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenChange& change, const std::string& dataDirectory) {
     K::Registrar& r = setup.Registrar();
     r.AddSystem<&RequestAssets>(InUpdate("object_fps_pvp.RequestAssets"));
     K::SystemOptions read;
@@ -1852,7 +1878,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const SceneCh
     r.AddSystem<&AddCharacters>(InUpdate("object_fps_pvp.AddCharacters", {"object_fps_pvp.PoseCharacters", "object_fps_pvp.RequestAssets"}));
     r.AddSystem<&PoseViewmodel>(InUpdate("object_fps_pvp.PoseViewmodel", {"object_fps_pvp.PlaceCamera"}));
     r.AddSystem<&AddViewmodel>(InUpdate("object_fps_pvp.AddViewmodel", {"object_fps_pvp.PoseViewmodel", "object_fps_pvp.RequestAssets"}));
-    r.AddSystem<&ShowHud>(InUpdate("object_fps_pvp.ShowHud"));
+    BuildDoorView(setup);
+    r.AddSystem<&ShowHud>(InUpdate("object_fps_pvp.ShowHud", {kPromptDoors}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds"));
     r.AddSystem<&LeaveOnEnd>(InUpdate("object_fps_pvp.LeaveOnEnd"));
     r.AddSystem<&TrackReadiness>(InUpdate("object_fps_pvp.TrackReadiness", {"object_fps_pvp.RequestAssets", "object_fps_pvp.ShowArena"}));
@@ -1883,8 +1910,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const SceneCh
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     const std::size_t mode = ModeOf(change, options);
-    GameOrigin origin{change.scene, change.room, change.scene == Scene::SoloGame ? SoloSavePath(dataDirectory) : std::string(), change.map,
-                      change.connect, options.game};
+    GameOrigin origin{change.screen, change.room, change.screen == Screen::SoloGame ? SoloSavePath(dataDirectory) : std::string(), change.map,
+                      change.connect, options.content->game};
     const std::uint64_t user = LocalUserOf(change, options);
     const std::size_t played = ArenaOf(change, options);
     setup.Prepare([options, port, origin, user, played, mode](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -1893,8 +1920,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const SceneCh
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
         // The rules the Sim World starts with (world::BuildWorld); the arena follows the Sim World's.
-        const sim::ArenaContent& arena = options.game->arenas[played];
-        world.SetResource(PW::GameRulesOf(*options.game, mode, played));
+        const sim::ArenaContent& arena = options.content->game->arenas[played];
+        world.SetResource(PW::GameRulesOf(*options.content->game, mode, played));
         world.SetResource(PW::LocalUser{user});
         world.SetResource(PW::MapLoad{});
         world.SetResource(ArenaPictureLoading{.map = arena.map, .jobs = options.jobs});
@@ -1903,8 +1930,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const SceneCh
         world.SetResource(RemoteView{});
         world.SetResource(ClientAssets{});
         world.SetResource(ClientControls{});
-        world.SetResource(ClientScene{options.presentation});
+        world.SetResource(ClientScreen{options.content->presentation});
         world.SetResource(ClientHud{});
+        world.SetResource(ClientDoors{.settings = options.content->presentation->doors});
+        world.SetResource(InteractionPrompt{});
         world.SetResource(ClientCharacters{});
         ClientSound sound;
         sound.submitter = port != nullptr ? &port->submitter : nullptr;
@@ -1925,7 +1954,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const SceneCh
         world.Insert(kCamera, R::RenderLayers{0});
         Place(world, kCamera, T::Transform{});
         // The viewmodel camera: after the world camera, its own depth, the first-person weapon's layer only.
-        const ViewmodelDefinition& vm = options.presentation->viewmodel;
+        const ViewmodelDefinition& vm = options.content->presentation->viewmodel;
         C::PerspectiveProjection close;
         close.verticalFov = vm.verticalFov;
         close.nearClip = vm.nearClip;
@@ -1979,17 +2008,18 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const SceneCh
         text(kHpText, {-kHudWidth / 2 + 24, -kHudHeight / 2 + 20, 2}, {-0.5F, -0.5F});
         text(kAmmoText, {kHudWidth / 2 - 24, -kHudHeight / 2 + 20, 2}, {0.5F, -0.5F});
         text(kStatusText, {0, kHudHeight / 2 - 80, 2}, {0.0F, 0.5F});
+        text(kPromptText, {0, -60, 2}, {0.0F, 0.5F});
         // The overlay's document (the pages put their roots on kOverlay, there from the start: GamePage).
         Place(world, kOverlay, T::Transform{});
         world.SetResource(OverlayDocument{world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.game")),
-                                          origin.scene == Scene::SoloGame ? "一時停止" : "メニュー（対戦は続いています）"});
+                                          origin.screen == Screen::SoloGame ? "一時停止" : "メニュー（対戦は続いています）"});
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         ApplySnapshot(*exchange, world);
         return {};
     });
-    const bool solo = change.scene == Scene::SoloGame;
+    const bool solo = change.screen == Screen::SoloGame;
     setup.ExchangeOut([exchange, solo](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         ClientControls& controls = *world.ResourceMut<ClientControls>();
         present::StepInput step = controls.controls.Take();
@@ -2292,6 +2322,16 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         content.sound = std::move(*settings);
     }
     {
+        auto text = ReadText(fs, root + "/ui/doors.json", error);
+        if (!text) return std::nullopt;
+        auto settings = present::ParseDoorPictureSettings(*text, error);
+        if (!settings) {
+            error = root + "/ui/doors.json: " + error;
+            return std::nullopt;
+        }
+        content.doors = *settings;
+    }
+    {
         auto text = ReadText(fs, root + "/ui/hit_feedback.json", error);
         if (!text) return std::nullopt;
         auto settings = present::ParseHitFeedbackSettings(*text, error);
@@ -2312,13 +2352,13 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
 }
 
 void ConfigureClient(O::ProductSetup& setup) {
-    // First: the Worlds need them whether or not the rest is there. The scene the Product starts in (ClientStart;
+    // First: the Worlds need them whether or not the rest is there. The screen the Product starts in (ClientStart;
     // none: the menu).
     setup.Buffer().Create<ClientExchange>();
     const ClientStart* start = setup.Options<ClientStart>();
     const ClientStart first = start != nullptr ? *start : ClientStart{};
     setup.Buffer().Create<ClientStart>(first);
-    setup.Buffer().Create<SceneDirector>(first.first);
+    setup.Buffer().Create<ScreenDirector>(first.first);
     const auto* registry = setup.Buffer().Find<A::AssetLoaderRegistry>();
     if (registry == nullptr) {
         setup.Report("NoAssetStore", "the asset store is not there (world_asset is not carried)");
@@ -2346,25 +2386,27 @@ void ConfigureClient(O::ProductSetup& setup) {
 }
 
 O::WorldDescription ClientSimWorld(ClientOptions options) {
-    O::WorldDescription world = PW::ClientWorld({.content = options.game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
+    // The description's units and options only: its build is replaced below (the content may not be loaded yet, and
+    // the build reads it when the screen plays).
+    O::WorldDescription world = PW::ClientWorld({.content = options.content->game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
     world.name = "Sim";
-    // The game only in the scene that plays it; elsewhere the World is its units alone, without a target (no
+    // The game only in the screen that plays it; elsewhere the World is its units alone, without a target (no
     // connection: net-connect-target). The player is the connection's user (the Gateway's user id).
     world.build = [options](O::WorldSetup& setup) {
-        const auto* director = setup.ProductBuffer().Find<SceneDirector>();
-        GYO_ASSERT(director != nullptr && "the Client's Worlds need ConfigureClient (it makes their SceneDirector)");
-        const SceneChange& scene = director->Current();
-        if (!SimPlays(scene.scene)) {
+        const auto* director = setup.ProductBuffer().Find<ScreenDirector>();
+        GYO_ASSERT(director != nullptr && "the Client's Worlds need ConfigureClient (it makes their ScreenDirector)");
+        const ScreenChange& screen = director->Current();
+        if (!SimPlays(screen.screen)) {
             // The rollback strategy of the description still asks which schedule is the step (RB-E10).
             RB::RollbackEntry(setup).StepSchedule();
             return;
         }
-        PW::BuildWorld(setup, {.content = options.game, .arena = ArenaOf(scene, options), .mode = ModeOf(scene, options),
-                               .localUser = LocalUserOf(scene, options), .jobs = options.jobs},
+        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
+                               .localUser = LocalUserOf(screen, options), .jobs = options.jobs},
                        PW::WorldEnd::Client);
         BuildSim(setup);
-        if (scene.connect) {
-            setup.Prepare([target = *scene.connect](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        if (screen.connect) {
+            setup.Prepare([target = *screen.connect](K::World& w) -> Base::Result<void, O::OrchestrationError> {
                 w.SetResource(target);
                 return {};
             });
@@ -2374,16 +2416,17 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
 }
 
 O::WorldDescription ClientSoloWorld(ClientOptions options) {
-    O::WorldDescription world = PW::LocalWorld({.content = options.game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
+    // As ClientSimWorld: the description's units and options; the build is replaced below.
+    O::WorldDescription world = PW::LocalWorld({.content = options.content->game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
     world.name = "Solo";
-    // The game only in the single player's game scene; its player at a spawn picked at random for each game.
+    // The game only in the single player's game screen; its player at a spawn picked at random for each game.
     world.build = [options](O::WorldSetup& setup) {
-        const auto* director = setup.ProductBuffer().Find<SceneDirector>();
-        GYO_ASSERT(director != nullptr && "the Client's Worlds need ConfigureClient (it makes their SceneDirector)");
-        const SceneChange& scene = director->Current();
-        if (!SoloPlays(scene.scene)) return;
+        const auto* director = setup.ProductBuffer().Find<ScreenDirector>();
+        GYO_ASSERT(director != nullptr && "the Client's Worlds need ConfigureClient (it makes their ScreenDirector)");
+        const ScreenChange& screen = director->Current();
+        if (!SoloPlays(screen.screen)) return;
         std::random_device device;
-        PW::BuildWorld(setup, {.content = options.game, .arena = ArenaOf(scene, options), .mode = ModeOf(scene, options),
+        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
                                .localUser = options.userId, .spawn = device(), .jobs = options.jobs},
                        PW::WorldEnd::Local);
         BuildSolo(setup);
@@ -2403,32 +2446,36 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
     time.fixedStep = false;
     world.options.Set(std::move(time));
     world.build = [options = std::move(options)](O::WorldSetup& setup) {
-        const auto* director = setup.ProductBuffer().Find<SceneDirector>();
-        GYO_ASSERT(director != nullptr && "the Client's Worlds need ConfigureClient (it makes their SceneDirector)");
-        const SceneChange& scene = director->Current();
+        const auto* director = setup.ProductBuffer().Find<ScreenDirector>();
+        GYO_ASSERT(director != nullptr && "the Client's Worlds need ConfigureClient (it makes their ScreenDirector)");
+        const ScreenChange& screen = director->Current();
         RegisterFrameTypes(setup);
-        BuildSceneCommon(setup);
+        BuildScreenCommon(setup);
         const auto* start = setup.ProductBuffer().Find<ClientStart>();
         GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
         const std::string& directory = start->dataDirectory;
-        // The modes a room offers (the installed modes), each with the installed arenas it plays, by id.
-        std::vector<ModeChoice> modes;
-        for (std::size_t mode = 0; mode < options.game->modes.size(); ++mode) {
-            ModeChoice choice{options.game->modes[mode].id, options.game->modes[mode].name, {}};
-            for (std::size_t arena = 0; arena < options.game->arenas.size(); ++arena) {
-                if (options.game->Plays(mode, arena)) choice.maps.push_back(options.game->arenas[arena].id);
+        // The modes a room offers (the installed modes), each with the installed arenas it plays, by id. Not in the
+        // start screen: the content is loaded there.
+        const auto modes = [&options] {
+            const world::GameContent& game = *options.content->game;
+            std::vector<ModeChoice> list;
+            for (std::size_t mode = 0; mode < game.modes.size(); ++mode) {
+                ModeChoice choice{game.modes[mode].id, game.modes[mode].name, {}};
+                for (std::size_t arena = 0; arena < game.arenas.size(); ++arena) {
+                    if (game.Plays(mode, arena)) choice.maps.push_back(game.arenas[arena].id);
+                }
+                list.push_back(std::move(choice));
             }
-            modes.push_back(std::move(choice));
-        }
-        GatewayContext gateway{directory, start->gateway, modes};
-        switch (scene.scene) {
-        case Scene::Menu: BuildMenu(setup, scene); break;
-        case Scene::Splash: BuildSplash(setup, start->splashSeconds); break;
-        case Scene::SoloRoom: BuildSoloRoom(setup, scene, directory, modes); break;
-        case Scene::Lobby: BuildLobby(setup, scene, gateway); break;
-        case Scene::Room: BuildRoom(setup, scene, gateway); break;
-        case Scene::SoloGame:
-        case Scene::MultiGame: BuildGame(setup, options, scene, directory); break;
+            return list;
+        };
+        switch (screen.screen) {
+        case Screen::Menu: BuildMenu(setup, screen); break;
+        case Screen::Splash: BuildSplash(setup, options.content, start->afterSplash, options.jobs); break;
+        case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, modes()); break;
+        case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, modes()}); break;
+        case Screen::Room: BuildRoom(setup, screen, GatewayContext{directory, start->gateway, modes()}); break;
+        case Screen::SoloGame:
+        case Screen::MultiGame: BuildGame(setup, options, screen, directory); break;
         }
     };
     return world;
@@ -2450,7 +2497,11 @@ O::WorldDescription ClientRenderWorld(const bool gpu) {
     O::WorldDescription world;
     world.name = "Render";
     world.extractFrom = "Frame";
-    world.units = {"entity_ids", "render_world", "camera_render", "sprite_render", "mesh_render", "ui_render"};
+    // world_time and boot_logo: the engine's boot logo over the start (boot-logo declaration 4.5), on per-frame time.
+    world.units = {"entity_ids", "world_time", "render_world", "camera_render", "sprite_render", "mesh_render", "ui_render", "boot_logo"};
+    WT::WorldTimeOptions time;
+    time.fixedStep = false;
+    world.options.Set(std::move(time));
     // A map's regions are made over several frames (the loading's warm-up waits for every draw), so the upload buffer
     // stays near this size instead of the whole map's.
     GYO::Engine::MeshRender::MeshRenderOptions meshes;

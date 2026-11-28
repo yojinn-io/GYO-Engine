@@ -1,5 +1,7 @@
 #include "object_fps_pvp/world/GameplaySets.hpp"
 
+#include "engine/net/NetModule.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -7,14 +9,21 @@ namespace object_fps_pvp::world {
 
 void HashValue(K::Hasher&, const ActiveMode&) {}
 
-const std::vector<GameplaySet>& GameSets() {
-    // None yet: the core PvP is the game without sets. W1, the doors, G6 and PV3 add theirs here.
-    static const std::vector<GameplaySet> sets;
-    return sets;
-}
-
 std::string GameplaySetFixed(const std::string_view set) { return "pvp." + std::string(set) + ".fixed"; }
 std::string GameplaySetFrame(const std::string_view set) { return "pvp." + std::string(set) + ".frame"; }
+
+K::SystemOptions GameplaySetSystem(const O::WorldSetup& setup, const std::string_view set, std::string name, SetSystemMount mount) {
+    K::SystemOptions options;
+    options.name = std::move(name);
+    K::Mount m;
+    m.schedule = std::string(mount.schedule);
+    m.stage = std::string(mount.stage);
+    m.after = std::move(mount.after);
+    m.sets = {mount.schedule == O::DefaultSchedules::fixed ? GameplaySetFixed(set) : GameplaySetFrame(set)};
+    if (mount.authority && setup.Options<GYO::Engine::Net::NetWorldOptions>() != nullptr) m.conditions.push_back(GYO::Engine::Net::OnServer());
+    options.mounts.push_back(std::move(m));
+    return options;
+}
 
 std::optional<SetBlocks> ReadSetBlocks(const GYO::Engine::Json::ObjectView& blocks, const std::vector<GameplaySet>& sets,
                                        std::string& error) {
