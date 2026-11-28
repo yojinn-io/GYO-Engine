@@ -60,3 +60,7 @@ Owner：門＋交互骨架的任務卡。分支 `claude/gyo2-interact-door-e11d3
   - 本機 `cpu|shader` 263 項全過；Go `./services/...` 全過。
   - 突變：新 5 個（`pvp-focus-not-found`、`pvp-prompt-kept-on-other-target`、`pvp-placed-cues-unplayed`、`pvp-door-color-compared`、`pvp-only-members-unchecked`）＋ find 改寫的 14 個＋改動範圍與殺它們的測試被改到的既有 29 個，48/48 killed（`SpawnRejected` 的檢查是之後加的，`world: doors` 8 案再跑一次全過）。
   - A/B（基準 `c6e31d6a`）：權威 digest、`rest`、`input` 逐位元組相同，報告沒有差異。
+- **合進 gyo2（`6ad34284`：#379、#380、#377、#370）**（主會話轉達，fetch＋merge，不 rebase）
+  - 衝突只有 `games/object_fps_pvp/src/client/Screens.cpp` 一處：保留本線的改名（`PlaceScreenCamera`、`kScreenCamera`），把 gyo2 新加的 `C::CameraView{}` 放進同一個實體。`ClientWorld.cpp` 的三台相機（gyo2 也加了 `CameraView`）自動合併。
+  - 本機 `cpu|shader` 269 項全過（gyo2 多 6 項）。
+  - 突變：沒有突變的 find 落在合進來的行上；衝突檔 `Screens.cpp` 的 20 個重跑，20/20 killed。另外看到 `ci-plan-no-notice`（`tests/common/ci/r0b3_mutations.json`）與 `au-fp-skip-condition-taken`（`authority_mutations.json`）的 find 在 origin/gyo2 上就已對不上，不是這次合併造成的，不在本線處理。
