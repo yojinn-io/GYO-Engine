@@ -5,6 +5,7 @@
 #include "object_fps_pvp/world/ContentHash.hpp"
 
 #include <algorithm>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -19,10 +20,13 @@ std::optional<SceneContent> ParseScene(const std::string_view text, const std::v
         if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported scene version");
         SceneContent scene;
         scene.id = data::String(data::Member(json, "id"), "id");
-        if (scene.id.empty() || scene.id.size() > sim::kMaxContentIdBytes) throw std::runtime_error("id is 1 to 64 characters");
+        if (scene.id.empty() || scene.id.size() > sim::kMaxContentIdBytes) {
+            throw std::runtime_error("id is 1 to " + std::to_string(sim::kMaxContentIdBytes) + " bytes");
+        }
         const auto objects = data::Member(json, "objects").AsArray();
         if (!objects) throw std::runtime_error("objects is not an array");
         std::size_t index = 0;
+        std::set<std::uint64_t> ids;
         for (const auto item : objects.value()) {
             const std::string at = "object " + std::to_string(index++);
             where = at + ": ";
@@ -30,9 +34,7 @@ std::optional<SceneContent> ParseScene(const std::string_view text, const std::v
             const std::uint64_t id = data::Unsigned(data::Member(object, "id"), "id");
             if (id == 0 || id > kMaxSceneObjectId) throw std::runtime_error("id is not 1 to " + std::to_string(kMaxSceneObjectId));
             where = at + " (id " + std::to_string(id) + "): ";
-            if (std::any_of(scene.objects.begin(), scene.objects.end(), [&](const SceneObject& other) { return other.id == id; })) {
-                throw std::runtime_error("id is another object's");
-            }
+            if (!ids.insert(id).second) throw std::runtime_error("id is another object's");
             const std::string name = data::String(data::Member(object, "set"), "set");
             const auto found = std::find_if(sets.begin(), sets.end(), [&](const GameplaySet& set) { return set.name == name; });
             if (found == sets.end()) throw std::runtime_error("the game has no gameplay set '" + name + "'");
@@ -42,7 +44,7 @@ std::optional<SceneContent> ParseScene(const std::string_view text, const std::v
             read.id = static_cast<std::uint32_t>(id);
             read.slot = static_cast<std::size_t>(found - sets.begin());
             std::string why;
-            auto data = found->readScene(SceneEntity(read.id), fields, why);
+            auto data = found->readScene(fields, why);
             if (!data) throw std::runtime_error("set '" + name + "': " + why);
             read.data = std::move(*data);
             scene.objects.push_back(std::move(read));
@@ -75,8 +77,8 @@ std::uint64_t SceneDigest(const SceneContent& scene, const SetsOn& on, const std
 std::vector<K::EntityId> PutScene(const SceneContent& scene, const SetsOn& on, K::World& world) {
     std::vector<K::EntityId> put;
     for (const SceneObject& object : scene.objects) {
-        if (!on.Has(object.slot)) continue;
-        if (object.data.put) object.data.put(world);
+        if (!on.Has(object.slot) || !object.data.put) continue;
+        object.data.put(world, SceneEntity(object.id));
         put.push_back(SceneEntity(object.id));
     }
     return put;

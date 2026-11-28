@@ -175,10 +175,9 @@ struct ClientView final {
 void HashValue(GYO::Kernel::Hasher&, const ClientView&);
 
 // The doors the Frame World shows (a Resource of the Frame World; interact-door declaration section 8), from the Sim
-// World's pictures: each door's shape, its state as the Sim World last had it (none: never had one), whether the Match
-// is sending it now (world's net NotReceiving: a door it is not sending gives no prompt), how far its picture has
-// swung toward its state (0 shut, 1 open), and its picture's entity (0: not made yet). A state that changes between
-// two pictures is heard (cues, for PlaySounds; opened and closed count them).
+// World's pictures: each door's shape, its last state from the Sim World (none: it never had one; a state the Match
+// stops sending stays), whether the Match is sending it now (net's NotReceiving: no prompt then), how far its picture
+// has swung toward its state (0 shut, 1 open), and its picture's entity (0: not made yet); the swing's pace.
 struct ShownDoor final {
     world::DoorShape shape;
     std::optional<world::DoorState> state;
@@ -188,17 +187,21 @@ struct ShownDoor final {
 };
 struct ClientDoors final {
     std::map<GYO::Kernel::EntityId, ShownDoor> doors;
-    // How far the player reaches (world::InteractionRules; none: the mode has no interaction).
-    std::optional<float> reach;
-    std::vector<std::pair<present::SoundCue, GYO::Engine::Math::Vec3>> cues;
-    std::uint64_t opened = 0;
-    std::uint64_t closed = 0;
+    present::DoorPictureSettings settings;
 };
 void HashValue(GYO::Kernel::Hasher&, const ClientDoors&);
 
-// What the player can do with what they look at, in their words (empty: nothing): a kind's System writes it, the HUD
-// shows it (a Resource of the Frame World).
+// What the own player's view would use now (world::FindInteraction at the Sim World; none: nothing, or the mode has no
+// interaction). A Resource of the Sim (or Solo) World, and of the Frame World as of its last picture.
+struct InteractionFocus final {
+    std::optional<GYO::Kernel::EntityId> target;
+};
+void HashValue(GYO::Kernel::Hasher&, const InteractionFocus&);
+
+// What the player can do with the focus, in their words (empty: nothing): the focus's kind writes it, the HUD shows it
+// (a Resource of the Frame World). Another target clears it.
 struct InteractionPrompt final {
+    std::optional<GYO::Kernel::EntityId> target;
     std::string text;
 };
 void HashValue(GYO::Kernel::Hasher&, const InteractionPrompt&);

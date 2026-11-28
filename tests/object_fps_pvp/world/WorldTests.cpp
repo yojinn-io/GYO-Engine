@@ -119,8 +119,8 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     }
     REQUIRE(options != nullptr);
     PW::PlayerInput every = Input(0.5F, -0.25F, 1.0F, 0.125F);
-    for (const std::uint8_t key : {PW::kPressJump, PW::kPressFire, PW::kPressReload, PW::kPressInteract}) every.Press(key, true);
-    for (const std::uint8_t key : {PW::kHoldCrouch, PW::kHoldReady}) every.Hold(key, true);
+    for (const PW::PressKey key : {PW::kPressJump, PW::kPressFire, PW::kPressReload, PW::kPressInteract}) every.Press(key, true);
+    for (const PW::HoldKey key : {PW::kHoldCrouch, PW::kHoldReady}) every.Hold(key, true);
     PW::PlayerInput held = every;
     REQUIRE(options->held);
     options->held(held);

@@ -49,7 +49,7 @@ struct WorldSnapshot final {
     std::uint64_t version = 0;
     std::vector<PlayerSnapshot> players;  // every entity with an Owner
     std::vector<DoorSnapshot> doors;      // every entity with a DoorShape
-    std::optional<float> reach;           // world::InteractionRules (none: the interaction set is off)
+    std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;
     // Those walls once built (a BoxSet's body is shared and immutable: a copy is a reference), for the sounds'

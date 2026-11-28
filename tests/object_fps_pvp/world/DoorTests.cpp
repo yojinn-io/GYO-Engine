@@ -190,6 +190,17 @@ TEST_CASE("world: doors: a mode that turns doors on without interaction does not
     refused(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 0)", "swing is not 0 < |swing| <= pi");
     refused(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 3.2)", "swing is not 0 < |swing| <= pi");
     refused(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5, "lock": 1)", "a door takes no 'lock'");
+    // The color is the picture's: two ends whose doors differ only in it are furnished alike; the geometry is not.
+    const auto digest = [&](const std::string& text) {
+        const auto scene = PW::ParseScene(text, PW::GameSets(), error);
+        REQUIRE_MESSAGE(scene.has_value(), error);
+        return PW::SceneDigest(*scene, ShippedContent()->modes[Sandbox()].on, PW::GameSets());
+    };
+    const std::string plain = door(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5)");
+    std::string red = plain;
+    red.replace(red.find("[0.5, 0.5, 0.5]"), 15, "[0.9, 0.1, 0.1]");
+    CHECK_MESSAGE(digest(red) == digest(plain), "[pvp-door-color-not-compared]");
+    CHECK(digest(door(R"("width": 1.2, "height": 2, "thickness": 0.1, "swing": 1.5)")) != digest(plain));
 }
 
 TEST_CASE("world: doors: a Match and two Clients: the door is attached before the start, its state reaches both and stands there") {
@@ -204,6 +215,8 @@ TEST_CASE("world: doors: a Match and two Clients: the door is attached before th
         REQUIRE_MESSAGE(client.Get<PW::DoorState>(kDoor) != nullptr, "[pvp-door-match-client] the Client has the door's state");
         CHECK_MESSAGE(client.Get<GYO::Engine::Net::NotReceiving>(kDoor) == nullptr, "[pvp-door-match-client] attached before the start");
         CHECK(client.Resource<GYO::Engine::Net::NetReplicaState>()->attaches >= 1);
+        CHECK_MESSAGE(client.Resource<GYO::Engine::Net::NetReplicaState>()->drops[static_cast<std::size_t>(GYO::Engine::Net::ReplicaDrop::SpawnRejected)] == 0,
+                      "[pvp-door-match-client] attached, not spawned: none rejected");
     }
     // The Match turns it (as OperateDoors does): both Clients are sent the state and stand the door open.
     session.Match().GetMut<PW::DoorState>(kDoor)->open = 1;

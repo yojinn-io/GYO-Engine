@@ -15,6 +15,7 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/math/linear/Vec3.hpp"
+#include "engine/physics_3d/Shapes.hpp"
 #include "engine/transform/Transform.hpp"
 
 #include <cstdint>
@@ -31,7 +32,8 @@ void HashValue(K::Hasher&, const DoorState&);
 // What the scene says of a door: its leaf, standing on the floor at the hinge when shut, runs `width` from the hinge to
 // the right of a body facing `yaw` (PlayerBody's yaw), `height` up and `thickness` across (centred on that line);
 // open, it is turned `swing` radians about the hinge's vertical (the sign says which way). Not decision data: both ends
-// read it from the same scene (the scene digest).
+// read it from the same scene (the scene digest: its geometry; the color is the picture's, so two ends with other
+// colors play together).
 struct DoorShape final {
     GYO::Engine::Math::Vec3 hinge{};
     float yaw = 0.0F;
@@ -42,6 +44,9 @@ struct DoorShape final {
     GYO::Engine::Math::Vec3 color{};
 };
 void HashValue(K::Hasher&, const DoorShape&);
+
+// The leaf: a box of the shape's width, height and thickness, its centre at DoorPose's translation.
+[[nodiscard]] GYO::Engine::Physics3d::Cuboid DoorLeaf(const DoorShape& shape);
 
 // The leaf's turn about the hinge's vertical when it is `turned` of the way open (0: shut, 1: open; a picture swinging
 // between them is in between).

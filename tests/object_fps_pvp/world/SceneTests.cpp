@@ -34,7 +34,7 @@ PW::GameplaySet SizedSet(const std::string& name) {
     PW::GameplaySet set;
     set.name = name;
     set.build = [name](O::WorldSetup& setup) { setup.Registrar().Component<Thing>({.name = name}); };
-    set.readScene = [](const K::EntityId entity, const Json::ObjectView& data, std::string& error) -> std::optional<PW::SetData> {
+    set.readScene = [](const Json::ObjectView& data, std::string& error) -> std::optional<PW::SceneData> {
         std::uint64_t size = 0;
         if (const auto value = data.Find("size")) {
             if (const auto number = value->AsUint64()) size = *number;
@@ -44,7 +44,7 @@ PW::GameplaySet SizedSet(const std::string& name) {
             return std::nullopt;
         }
         const auto read = static_cast<std::uint32_t>(size);
-        return PW::SetData{read, [entity, read](K::World& world) { world.Insert(entity, Thing{read}); }};
+        return PW::SceneData{read, [read](K::World& world, const K::EntityId entity) { world.Insert(entity, Thing{read}); }};
     };
     return set;
 }
@@ -130,8 +130,8 @@ TEST_CASE("world: a scene file that says what it may not does not read, naming t
         CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-scene-read] expected '" << what << "', read: " << error);
     };
     says(Refused(SceneText("", "room", "2")), "unsupported scene version");
-    says(Refused(SceneText("", "")), "id is 1 to 64 characters");
-    says(Refused(SceneText("", std::string(65, 'r'))), "id is 1 to 64 characters");
+    says(Refused(SceneText("", "")), "id is 1 to 64 bytes");
+    says(Refused(SceneText("", std::string(65, 'r'))), "id is 1 to 64 bytes");
     says(Refused(SceneText(Object("0", "crate", R"({"size": 1})"))), "object 0: id is not 1 to 99999");
     says(Refused(SceneText(Object(std::to_string(PW::kMaxSceneObjectId + 1), "crate", R"({"size": 1})"))), "id is not 1 to 99999");
     says(Refused(SceneText(Object("4", "crate", R"({"size": 1})") + ", " + Object("4", "shelf", R"({"size": 1})"))),

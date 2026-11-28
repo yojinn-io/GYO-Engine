@@ -8,7 +8,7 @@ namespace object_fps_pvp::world {
 
 namespace P = GYO::Engine::Physics3d;
 
-Math::Ray ShotRay(const GameRules& rules, const PlayerBody& body) {
+Math::Ray ViewRay(const GameRules& rules, const PlayerBody& body) {
     const float eye = sim::EyeHeight(rules.body, body.crouched != 0);
     return Math::Ray{body.feet + Math::Vec3{0.0F, eye, 0.0F}, sim::ViewDirection(body.yaw, body.pitch)};
 }

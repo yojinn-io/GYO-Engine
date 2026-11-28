@@ -31,7 +31,7 @@ inline constexpr std::uint32_t kMaxSceneObjectId = 99'999;
 struct SceneObject final {
     std::uint32_t id = 0;
     std::size_t slot = 0;
-    SetData data;
+    SceneData data;
 };
 
 // A scene as read: its id and its objects in the file's order. An arena without a scene has none (an empty id).
@@ -51,7 +51,8 @@ struct SceneContent final {
 // not played); a scene with none on has the empty one's digest.
 [[nodiscard]] std::uint64_t SceneDigest(const SceneContent& scene, const SetsOn& on, const std::vector<GameplaySet>& sets);
 
-// Puts the objects of the sets the mode turns on into a World (each reader's put), in the file's order; their entities.
+// Puts the objects of the sets the mode turns on into a World (each reader's put on SceneEntity of its id), in the
+// file's order; the entities it put.
 std::vector<K::EntityId> PutScene(const SceneContent& scene, const SetsOn& on, K::World& world);
 
 } // namespace object_fps_pvp::world

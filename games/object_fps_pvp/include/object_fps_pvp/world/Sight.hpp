@@ -21,7 +21,7 @@ namespace object_fps_pvp::world {
 using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;
 
 // The ray from a body's eye along its view.
-[[nodiscard]] Math::Ray ShotRay(const GameRules& rules, const PlayerBody& body);
+[[nodiscard]] Math::Ray ViewRay(const GameRules& rules, const PlayerBody& body);
 
 // Where the ray meets the arena's floor plane (a solid half-space below it): 0 from inside it, nothing when the arena
 // has none or the ray does not go down to it.

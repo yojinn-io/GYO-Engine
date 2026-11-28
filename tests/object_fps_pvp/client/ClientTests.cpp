@@ -20,6 +20,8 @@
 #include "engine/math/scalar/Angle.hpp"
 #include "engine/model/Animation.hpp"
 #include "engine/net/NetService.hpp"
+#include "engine/physics_3d/Collider.hpp"
+#include "engine/physics_3d/Shapes.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/input/Input.hpp"
@@ -1234,7 +1236,19 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pvp-door-prompt-receiving] not sent: no prompt");
     REQUIRE(static_cast<bool>(setup.Sim().Remove<GYO::Engine::Net::NotReceiving>(door)));
     REQUIRE(FramesUntil(setup, [&] { return prompt() == "[E] 開ける"; }));
-    // E: the Match opens it; the picture swings to it over the presentation's time, and it is heard once.
+    // Something else in front of the door (any collider the view meets first, as at the Match): not the door's prompt.
+    {
+        constexpr K::EntityId screen = 6'000'002;
+        const float eye = object_fps_pvp::sim::EyeHeight(setup.Sim().Resource<PW::GameRules>()->body, false);
+        setup.Sim().Insert(screen, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{GYO::Engine::Physics3d::Cuboid{{0.3F, 0.3F, 0.05F}}}});
+        setup.Sim().Insert(screen, T::Transform{GYO::Engine::Math::Vec3{14.5F, eye, 4.0F - 0.25F * facing}});
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pvp-door-prompt-first-hit] the view meets another collider first");
+        REQUIRE(setup.Sim().Despawn(screen));
+        REQUIRE(FramesUntil(setup, [&] { return prompt() == "[E] 開ける"; }));
+    }
+    // E: the Match opens it; the picture swings to it over the presentation's time, and it is heard once (the player
+    // stands still: no other sound).
+    const std::uint64_t soundsBefore = SoundsSubmitted(*setup.client);
     setup.Next().keys.push_back(Key(I::KeyCode::E));
     setup.Frame();
     setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
@@ -1251,15 +1265,13 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
     REQUIRE(picture != nullptr);
     CHECK_MESSAGE(picture->translation.x == shape.hinge.x, "[pvp-door-swing] the picture turns about the hinge");
     CHECK(picture->rotation.y == doctest::Approx(PW::DoorTurn(shape, 1.0F).y));
-    CHECK_MESSAGE(setup.Client().Resource<PC::ClientDoors>()->opened == 1, "[pvp-door-sound] opening is heard once");
-    CHECK(setup.Client().Resource<PC::ClientDoors>()->closed == 0);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == soundsBefore + 1, "[pvp-door-sound] opening is heard once: " << SoundsSubmitted(*setup.client) - soundsBefore);
     // The open leaf is not before the player any more: nothing to do with what it looks at.
     CHECK_MESSAGE(prompt().empty(), "[pvp-door-prompt] " << prompt());
     // Shut again at the Match: heard once, the picture swings back.
     match.GetMut<PW::DoorState>(door)->open = 0;
     REQUIRE(FramesUntil(setup, [&] { return shown().turned == 0.0F; }));
-    CHECK_MESSAGE(setup.Client().Resource<PC::ClientDoors>()->closed == 1, "[pvp-door-sound] shutting is heard once");
-    CHECK(setup.Client().Resource<PC::ClientDoors>()->opened == 1);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == soundsBefore + 2, "[pvp-door-sound] shutting is heard once: " << SoundsSubmitted(*setup.client) - soundsBefore);
     CHECK_MESSAGE(prompt() == "[E] 開ける", "[pvp-door-prompt] " << prompt());
 }
 

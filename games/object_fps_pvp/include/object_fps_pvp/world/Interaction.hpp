@@ -7,10 +7,14 @@
 // (Bevy's picking: the hit in one place, each author's System looks at the target's components).
 
 #include "object_fps_pvp/world/GameplaySets.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
 
+#include "engine/base/Result.hpp"
 #include "engine/kernel/Kernel.hpp"
+#include "engine/physics_3d/Physics3dError.hpp"
 
 #include <cstdint>
+#include <optional>
 
 namespace object_fps_pvp::world {
 
@@ -31,6 +35,12 @@ struct Interacted final {
     K::EntityId target = 0;
     std::uint64_t tick = 0;
 };
+
+// What a body's view would use: the first collider its view (ViewRay) meets within reach, when that one is
+// Interactable; the floor plane in between stops the view (as it stops a shot). JudgeInteractions' rule, and a
+// Client's Sim World asks it of its own player for the prompt (the one rule, both ends).
+[[nodiscard]] GYO::Engine::Base::Result<std::optional<K::EntityId>, GYO::Engine::Physics3d::Physics3dError> FindInteraction(
+    const Walls& walls, const K::Query<K::Read<Interactable>>& targets, const GameRules& rules, const PlayerBody& body, float reach);
 
 // The set's name, its table entry and the name of its judging System (a kind's System runs after it).
 inline constexpr const char* kInteractionSet = "interaction";

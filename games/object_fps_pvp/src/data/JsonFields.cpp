@@ -76,6 +76,29 @@ bool Boolean(const Json::Value& value, const std::string_view what) {
     return flag.value();
 }
 
+float Finite(const Json::Value& value, const std::string_view what) {
+    const auto number = static_cast<float>(Number(value, what));
+    if (!std::isfinite(number)) throw std::runtime_error(std::string{what} + " is not finite");
+    return number;
+}
+
+GYO::Engine::Math::Vec3 Vector3(const Json::Value& value, const std::string_view what) {
+    const auto array = value.AsArray();
+    if (!array || array.value().Size() != 3) throw std::runtime_error(std::string{what} + " is three numbers");
+    float v[3]{};
+    std::size_t i = 0;
+    for (const auto item : array.value()) v[i++] = Finite(item, what);
+    return {v[0], v[1], v[2]};
+}
+
+void OnlyMembers(const Json::ObjectView& object, const std::initializer_list<std::string_view> names, const std::string_view what) {
+    for (const auto member : object) {
+        bool known = false;
+        for (const std::string_view name : names) known = known || member.key == name;
+        if (!known) throw std::runtime_error(std::string{what} + " takes no '" + std::string(member.key) + "'");
+    }
+}
+
 float Positive(const Json::Value& value, const std::string_view what) {
     const auto number = static_cast<float>(Number(value, what));
     if (!std::isfinite(number) || number <= 0) throw std::runtime_error(std::string{what} + " is not a finite positive number");

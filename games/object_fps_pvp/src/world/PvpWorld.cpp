@@ -478,7 +478,7 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
         const PlayerCombat* fired = players.Get<PlayerCombat>(shooter);
         if (fired == nullptr || fired->lastShotTick != now || fired->life != sim::LifeState::Alive) continue;
         const PlayerBody& body = *players.Get<PlayerBody>(shooter);
-        const Math::Ray ray = ShotRay(*rules, body);
+        const Math::Ray ray = ViewRay(*rules, body);
         std::optional<float> world = FloorAlong(*rules, ray);
         auto wall = P::CastRay(walls, ray, range);
         if (!wall) return PhysicsFailed(wall.error());
@@ -1219,7 +1219,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.AddSystem<&UseWeapons>(Fixed("UseWeapons", update, {"MovePlayers"}, false));
     r.AddSystem<&AnimatePlayers>(Fixed("AnimatePlayers", postUpdate, {}, networked));
     r.AddSystem<&JudgeShots>(Fixed("JudgeShots", postUpdate, {"AnimatePlayers"}, networked));
-    r.AddSystem<&RespawnPlayers>(Fixed("RespawnPlayers", postUpdate, {"JudgeShots"}, networked));
+    r.AddSystem<&RespawnPlayers>(Fixed(kRespawnPlayers, postUpdate, {"JudgeShots"}, networked));
     if (networked) {
         r.AddSystem<&SeatPlayers>(Frame("SeatPlayers", update, N::OnServer()));
         K::SystemOptions show = Frame("ShowPlayers", update, N::OnServer());

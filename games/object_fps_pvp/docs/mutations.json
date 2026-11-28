@@ -4112,8 +4112,8 @@
     "interact-door-declaration 2.3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Interaction.cpp",
-   "find": "        auto hit = P::CastRay(walls, ray, reach->reach);",
-   "replace": "        auto hit = P::CastRay(walls, ray, reach->reach * 10.0F);",
+   "find": "    auto hit = P::CastRay(walls, ray, reach);",
+   "replace": "    auto hit = P::CastRay(walls, ray, reach * 10.0F);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction*",
    "expect": "pvp-interact-reach"
@@ -4125,8 +4125,8 @@
     "interact-door-declaration 2.3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Interaction.cpp",
-   "find": "        auto hit = P::CastRay(walls, ray, reach->reach);",
-   "replace": "        auto hit = P::CastRay(walls, ray, reach->reach, [&](const K::EntityId e) { return targets.Contains(e); });",
+   "find": "    auto hit = P::CastRay(walls, ray, reach);",
+   "replace": "    auto hit = P::CastRay(walls, ray, reach, [&](const K::EntityId e) { return targets.Contains(e); });",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction*",
    "expect": "pvp-interact-wall"
@@ -4164,7 +4164,7 @@
     "interact-door-declaration 2.3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Interaction.cpp",
-   "find": "        interacted.Send(Interacted{actor, (*hit)->entity, now});\n",
+   "find": "        if (*found) interacted.Send(Interacted{actor, **found, now});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction*",
@@ -4177,8 +4177,8 @@
     "interact-door-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/world/Components.hpp",
-   "find": "inline constexpr std::uint8_t kPressInteract = 1U << 3U;",
-   "replace": "inline constexpr std::uint8_t kPressInteract = 1U << 2U;",
+   "find": "    Interact = 1U << 3U,",
+   "replace": "    Interact = 1U << 2U,",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction*",
    "expect": "pvp-interact-key"
@@ -4190,7 +4190,7 @@
     "interact-door-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "                if (found == sets.end() || !mode.on.Has(static_cast<std::size_t>(found - sets.begin()))) {",
+   "find": "                if (!mode.on.Has(static_cast<std::size_t>(found - sets.begin()))) {",
    "replace": "                if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction*",
@@ -4634,8 +4634,8 @@
     "interact-door-declaration 5, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Scene.cpp",
-   "find": "        if (!on.Has(object.slot)) continue;\n",
-   "replace": "",
+   "find": "        if (!on.Has(object.slot) || !object.data.put) continue;",
+   "replace": "        if (!object.data.put) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: *scene*",
    "expect": "pvp-scene-put-off"
@@ -4647,8 +4647,8 @@
     "interact-door-declaration 5, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Scene.cpp",
-   "find": "                throw std::runtime_error(\"id is another object's\");",
-   "replace": "",
+   "find": "            if (!ids.insert(id).second) throw std::runtime_error(\"id is another object's\");",
+   "replace": "            ids.insert(id);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a scene file that says*",
    "expect": "id is another object's', read"
@@ -4738,8 +4738,8 @@
     "interact-door-declaration 3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Doors.cpp",
-   "find": "            if ((blocked = contact->has_value())) break;",
-   "replace": "            if (contact->has_value()) break;",
+   "find": "            blocked = contact->has_value();\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: doors*",
    "expect": "pvp-door-body-in-way"
@@ -4803,7 +4803,7 @@
     "interact-door-declaration 3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Doors.cpp",
-   "find": "        if (networked) N::NetEntry(setup).Replicate<DoorState>(\"DoorState\", DoorStateCodec());\n",
+   "find": "        if (setup.Options<N::NetWorldOptions>() != nullptr) N::NetEntry(setup).Replicate<DoorState>(\"DoorState\", DoorStateCodec());\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: doors*",
@@ -4854,9 +4854,9 @@
    "guards": [
     "interact-door-declaration 8, 9.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (focused != nullptr && focused->receiving) text = focused->state->open != 0 ? \"[E] 閉める\" : \"[E] 開ける\";",
-   "replace": "    if (focused != nullptr && focused->receiving) text = focused->state->open != 0 ? \"[E] 開ける\" : \"[E] 閉める\";",
+   "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
+   "find": "    const std::string text = !door.state || !door.receiving ? std::string() : door.state->open != 0 ? \"[E] 閉める\" : \"[E] 開ける\";",
+   "replace": "    const std::string text = !door.state || !door.receiving ? std::string() : door.state->open != 0 ? \"[E] 開ける\" : \"[E] 閉める\";",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
    "expect": "pvp-door-prompt"
@@ -4867,9 +4867,9 @@
    "guards": [
     "interact-door-declaration 8, 9.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (focused != nullptr && focused->receiving) text =",
-   "replace": "    if (focused != nullptr) text =",
+   "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
+   "find": "    const std::string text = !door.state || !door.receiving ? std::string() :",
+   "replace": "    const std::string text = !door.state ? std::string() :",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
    "expect": "pvp-door-prompt-receiving"
@@ -4880,8 +4880,8 @@
    "guards": [
     "interact-door-declaration 8, 9.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (door.state) door.turned = present::SwingToward(door.turned, door.state->open != 0, seconds, screen->presentation->doors);",
+   "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
+   "find": "        if (door.state) door.turned = present::SwingToward(door.turned, door.state->open != 0, seconds, shown.settings);",
    "replace": "        if (door.state) door.turned = door.state->open != 0 ? 1.0F : 0.0F;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
@@ -4893,7 +4893,7 @@
    "guards": [
     "interact-door-declaration 8, 9.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
    "find": "        const T::Transform pose{door.shape.hinge, PW::DoorTurn(door.shape, door.turned)};",
    "replace": "        const T::Transform pose{door.shape.hinge + Math::Vec3{0.5F, 0.0F, 0.0F}, PW::DoorTurn(door.shape, door.turned)};",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -4906,7 +4906,7 @@
    "guards": [
     "interact-door-declaration 8, 9.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
    "find": "        } else if (door.state->open != shown.state->open) {",
    "replace": "        } else if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -4919,8 +4919,8 @@
    "guards": [
     "interact-door-declaration 8, 9.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "            if (const PW::DoorState* state = world.Get<PW::DoorState>(id)) door.state = *state;\n",
+   "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
+   "find": "        if (const PW::DoorState* state = world.Get<PW::DoorState>(id)) door.state = *state;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
@@ -4951,6 +4951,71 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP door picture*",
    "expect": "pvp-door-swing-read"
+  },
+  {
+   "id": "pvp-focus-not-found",
+   "what": "the Sim World's focus is never set",
+   "guards": [
+    "interact-door-declaration 13.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
+   "find": "            found = *target;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a door*",
+   "expect": "pvp-door-prompt\\] looking at the shut door"
+  },
+  {
+   "id": "pvp-prompt-kept-on-other-target",
+   "what": "a prompt stays when the focus moves to another target",
+   "guards": [
+    "interact-door-declaration 13.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
+   "find": "        prompt.text.clear();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a door*",
+   "expect": "pvp-door-prompt-first-hit"
+  },
+  {
+   "id": "pvp-placed-cues-unplayed",
+   "what": "the placed cues are taken but not played",
+   "guards": [
+    "interact-door-declaration 13.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    for (const auto& [cue, at] : placedCues) heardAt(cue, at);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a door*",
+   "expect": "pvp-door-sound"
+  },
+  {
+   "id": "pvp-door-color-compared",
+   "what": "the door's color is in the scene digest",
+   "guards": [
+    "interact-door-declaration 13.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Doors.cpp",
+   "find": "    for (const float value : {v.hinge.x, v.hinge.y, v.hinge.z, v.yaw, v.width, v.height, v.thickness, v.swing}) HashValue(h, value);",
+   "replace": "    for (const float value : {v.hinge.x, v.hinge.y, v.hinge.z, v.yaw, v.width, v.height, v.thickness, v.swing, v.color.x, v.color.y, v.color.z}) HashValue(h, value);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: doors*",
+   "expect": "pvp-door-color-not-compared"
+  },
+  {
+   "id": "pvp-only-members-unchecked",
+   "what": "a member a data file does not know is taken",
+   "guards": [
+    "interact-door-declaration 13.2"
+   ],
+   "file": "games/object_fps_pvp/src/data/JsonFields.cpp",
+   "find": "        if (!known) throw std::runtime_error(std::string{what} + \" takes no '\" + std::string(member.key) + \"'\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: doors*",
+   "expect": "a door takes no 'lock'"
   }
  ]
 }

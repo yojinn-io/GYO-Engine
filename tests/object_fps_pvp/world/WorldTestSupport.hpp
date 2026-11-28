@@ -421,7 +421,7 @@ struct PlayedMatch {
         return id;
     }
     void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }
-    void Press(const K::EntityId id, const std::uint8_t key, const float yaw = 0.0F) {
+    void Press(const K::EntityId id, const PW::PressKey key, const float yaw = 0.0F) {
         PW::PlayerInput input;
         input.present = 1;
         input.yaw = yaw;
@@ -436,7 +436,7 @@ struct PlayedMatch {
         }
     }
     // Presses key for one step's frames, then releases it and runs on a little.
-    void Tap(const K::EntityId id, const std::uint8_t key = PW::kPressInteract, const float yaw = 0.0F) {
+    void Tap(const K::EntityId id, const PW::PressKey key = PW::kPressInteract, const float yaw = 0.0F) {
         Press(id, key, yaw);
         Run(4);
         Release(id, yaw);

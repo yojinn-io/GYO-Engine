@@ -1,0 +1,189 @@
+#include "client/InteractionView.hpp"
+
+#include "client/BoxModel.hpp"
+#include "object_fps_pvp/present/DoorPicture.hpp"
+#include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/Interaction.hpp"
+
+#include "engine/base/Result.hpp"
+#include "engine/net/NetModule.hpp"
+#include "engine/net/Replication.hpp"
+#include "engine/render/Drawables.hpp"
+#include "engine/transform/Transform.hpp"
+#include "engine/world_time/TimeTypes.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <string>
+
+namespace object_fps_pvp::client {
+
+namespace Base = GYO::Engine::Base;
+namespace Math = GYO::Engine::Math;
+namespace N = GYO::Engine::Net;
+namespace R = GYO::Engine::Render;
+namespace T = GYO::Engine::Transform;
+namespace WT = GYO::Engine::WorldTime;
+namespace PW = object_fps_pvp::world;
+namespace sim = object_fps_pvp::sim;
+
+void HashValue(K::Hasher&, const ClientDoors&) {}
+void HashValue(K::Hasher&, const InteractionPrompt&) {}
+void HashValue(K::Hasher&, const InteractionFocus&) {}
+
+namespace {
+
+// Sim (or Solo) World, Main/Update: what the own living player's view would use, by the Match's rule; none when the
+// mode has no interaction.
+K::SystemResult FocusInteraction(PW::Walls walls, K::Query<K::Read<PW::Interactable>> targets, K::Res<PW::GameRules> rules,
+                                 K::Res<PW::InteractionRules> reach, K::Res<PW::LocalUser> user,
+                                 K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
+                                 K::ResMut<InteractionFocus> focus) {
+    std::optional<K::EntityId> found;
+    if (reach.Present()) {
+        std::optional<PW::PlayerBody> own;
+        players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat) {
+            if (owner.userId == user->userId && combat.life == sim::LifeState::Alive) own = body;
+        });
+        if (own) {
+            auto target = PW::FindInteraction(walls, targets, *rules, *own, reach->reach);
+            if (!target) {
+                return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: the focus's ray failed: " + target.error().message));
+            }
+            found = *target;
+        }
+    }
+    if (focus.Read().target != found) focus->target = found;
+    return {};
+}
+
+// Frame World, Main/Update: each door's picture (a box of its leaf, its origin at the hinge) swings toward the state
+// the Sim World has for it; a door the Sim World has no state for stands as it was.
+K::SystemResult ShowDoors(K::Res<WT::RealTime> real, K::ResMut<ClientDoors> doors, K::Query<K::Write<T::Transform>> placed,
+                          K::Spawn<K::Bundle<T::Transform, R::Mesh3d>> spawn) {
+    if (doors.Read().doors.empty()) return {};
+    ClientDoors& shown = doors.Get();
+    const double seconds = static_cast<double>(real->delta) / 1e9;
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
+    for (auto& [id, door] : shown.doors) {
+        if (door.state) door.turned = present::SwingToward(door.turned, door.state->open != 0, seconds, shown.settings);
+        const T::Transform pose{door.shape.hinge, PW::DoorTurn(door.shape, door.turned)};
+        if (door.picture == 0) {
+            const GYO::Engine::Physics3d::Cuboid leaf = PW::DoorLeaf(door.shape);
+            R::Mesh3d mesh;
+            mesh.model = BoxModel(leaf.halfExtents * 2.0F, Math::Vec3{0.0F, 0.0F, 0.5F});
+            mesh.color = R::Color8{byte(door.shape.color.x), byte(door.shape.color.y), byte(door.shape.color.z), 255};
+            auto made = spawn.New(pose, std::move(mesh));
+            if (!made) return Base::Err(std::move(made).error());
+            door.picture = *made;
+            continue;
+        }
+        if (auto transform = placed.GetMut<T::Transform>(door.picture); transform && !(transform.Read() == pose)) transform.Get() = pose;
+    }
+    return {};
+}
+
+// Frame World, Main/Update, before ShowHud: when the focus is a door, the prompt in the player's words (none while the
+// Match is not sending that door).
+K::SystemResult PromptDoors(K::Res<ClientDoors> doors, K::ResMut<InteractionPrompt> prompt) {
+    if (!prompt.Read().target) return {};
+    const auto found = doors->doors.find(*prompt.Read().target);
+    if (found == doors->doors.end()) return {};
+    const ShownDoor& door = found->second;
+    const std::string text = !door.state || !door.receiving ? std::string() : door.state->open != 0 ? "[E] 閉める" : "[E] 開ける";
+    if (prompt.Read().text != text) prompt->text = text;
+    return {};
+}
+
+K::SystemOptions InFrameUpdate(std::string name, std::vector<std::string> after = {}) {
+    K::SystemOptions options;
+    options.name = std::move(name);
+    K::Mount mount;
+    mount.schedule = std::string(O::DefaultSchedules::frame);
+    mount.stage = std::string(O::DefaultSchedules::update);
+    mount.after = std::move(after);
+    options.mounts.push_back(std::move(mount));
+    return options;
+}
+
+} // namespace
+
+void BuildInteractionFocus(O::WorldSetup& setup) {
+    setup.Registrar().Resource<InteractionFocus>({.name = "object_fps_pvp.InteractionFocus"});
+    setup.Registrar().AddSystem<&FocusInteraction>(InFrameUpdate("object_fps_pvp.FocusInteraction"));
+    setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+        world.SetResource(InteractionFocus{});
+        return {};
+    });
+}
+
+std::vector<DoorSnapshot> DoorsOf(K::World& world) {
+    std::vector<DoorSnapshot> doors;
+    if (!world.Types().ComponentIdOf<PW::DoorShape>()) return doors;
+    // A World with net is told by the Match what it is not sending (net's NotReceiving); one without (Solo) has it all.
+    const bool net = world.Types().ResourceIdOf<N::NetWorldLink>() && world.Resource<N::NetWorldLink>() != nullptr;
+    for (const K::EntityId id : world.Keys<PW::DoorShape>()) {
+        DoorSnapshot door;
+        door.id = id;
+        door.shape = *world.Get<PW::DoorShape>(id);
+        if (const PW::DoorState* state = world.Get<PW::DoorState>(id)) door.state = *state;
+        door.receiving = !net || world.Get<N::NotReceiving>(id) == nullptr;
+        doors.push_back(door);
+    }
+    std::sort(doors.begin(), doors.end(), [](const DoorSnapshot& a, const DoorSnapshot& b) { return a.id < b.id; });
+    return doors;
+}
+
+std::optional<K::EntityId> FocusOf(const K::World& world) {
+    if (!world.Types().ResourceIdOf<InteractionFocus>()) return std::nullopt;
+    const InteractionFocus* focus = world.Resource<InteractionFocus>();
+    return focus != nullptr ? focus->target : std::nullopt;
+}
+
+void RegisterDoorViewTypes(O::WorldSetup& setup) {
+    setup.Registrar().Resource<ClientDoors>({.name = "object_fps_pvp.ClientDoors"});
+    setup.Registrar().Resource<InteractionPrompt>({.name = "object_fps_pvp.InteractionPrompt"});
+}
+
+void BuildDoorView(O::WorldSetup& setup) {
+    setup.Registrar().AddSystem<&ShowDoors>(InFrameUpdate("object_fps_pvp.ShowDoors"));
+    setup.Registrar().AddSystem<&PromptDoors>(InFrameUpdate(kPromptDoors));
+}
+
+void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<PlacedCue>& cues) {
+    // The focus: another target's prompt is not this one's.
+    InteractionPrompt& prompt = *world.ResourceMut<InteractionPrompt>();
+    if (prompt.target != snapshot.focus) {
+        prompt.target = snapshot.focus;
+        prompt.text.clear();
+    }
+    ClientDoors& doors = *world.ResourceMut<ClientDoors>();
+    std::set<K::EntityId> pictured;
+    for (const DoorSnapshot& door : snapshot.doors) {
+        pictured.insert(door.id);
+        const auto [found, fresh] = doors.doors.try_emplace(door.id);
+        ShownDoor& shown = found->second;
+        shown.shape = door.shape;
+        shown.receiving = door.receiving;
+        // No state in this picture (the Match hides the door): the last one stays, the picture stands.
+        if (!door.state) continue;
+        if (fresh || !shown.state) {
+            shown.turned = door.state->open != 0 ? 1.0F : 0.0F;
+        } else if (door.state->open != shown.state->open) {
+            const bool open = door.state->open != 0;
+            cues.emplace_back(open ? present::SoundCue::DoorOpen : present::SoundCue::DoorClose, PW::DoorPose(door.shape, open).translation);
+        }
+        shown.state = door.state;
+    }
+    for (auto it = doors.doors.begin(); it != doors.doors.end();) {
+        if (pictured.contains(it->first)) {
+            ++it;
+            continue;
+        }
+        if (it->second.picture != 0 && world.Alive(it->second.picture)) world.Despawn(it->second.picture);
+        it = doors.doors.erase(it);
+    }
+}
+
+} // namespace object_fps_pvp::client

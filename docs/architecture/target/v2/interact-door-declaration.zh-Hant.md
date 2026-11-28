@@ -491,6 +491,7 @@ Client 是三個 World（`ClientWorld.hpp:3-19`）：Sim 跑網路與預測，Fr
 
     這個對應假設舊欄位只有 0 或 1（寫的地方都從 `bool` 轉，`ClientWorld.cpp:600-605`）；`ab.py` 遇到別的值就判失敗，不默默放過。
   - `--report` 的差異只能是三樣：protocol hash（含 Engine 版本、`PlayerInput` 與 `MatchInfo` 的 Codec）、`DatasetReport` 在核心之後多出的列、`PlayerInput` 那一項的 digest。
+    （第 8 步檢驗者更正：產品的 protocol hash 不含 `kNetProtocolVersion`（`engine/modules/net/src/Replication.cpp:23-33`），第 3 步 3 → 4 時報告沒有變；這裡的「含 Engine 版本」寫寬了，不影響證明。比法實際放在 `build/evidence/gyo2-interact-door/ab.py`，dev_log 第 1 步已寫明。）
 - **蓋不到的**：核心 PvP 裡玩家真的按了 E。這由 `[pvp-interact-off]` 蓋（9.4）。
 - **在哪跑**：macOS（本機）與 Linux 主機；Windows 只跑 L1。結果放主 checkout `build/evidence/gyo2-interact-door/`。
 - **什麼時候跑**：第 0 步之後、第 2 步之後、最後，各一次。
@@ -688,6 +689,46 @@ P2 的預設與單位照別家判（1.5）：作者什麼都不寫時用**卸下
 
 沒蓋到、留著的：K3 下 `Placed` 的刪除、可靠送件被拒當下的藏起、藏起當下的 Resync（都沒有測試）；未知操作的 Malformed 沒有專門的測試。
 
+
+### 13.2 第 8 步的三份審查（2026-11-28）
+
+- 純淨 Code Review：Fable 5.2／high（`pure-code-reviewer`，只給 9 個 commit：第 0～2、4～7 步），20 條。
+- 設計審查：Opus 5.5／high（唯讀），blocker 0、should 1（S1）、note 14、要使用者決定 6 題。
+- 檢驗者：Opus 5.5／high（唯讀），程式的主張都成立；文件 4 處不成立。
+- 報告：主 checkout `build/evidence/gyo2-interact-door/`（`pure-review-steps0-7.zh-Hant.md`、`design-review.zh-Hant.md`、`verification.zh-Hant.md`）。
+
+| 來源 | 指摘 | 處置 |
+|---|---|---|
+| 設計 S1／純淨 1、9 | Client 的焦點把 Match 的規則重寫一份、只認門、向 `ClientSound` 借牆 | **修**：`world::FindInteraction`（Match 與 Client 的 Sim World 共用），焦點經 snapshot 交給 Frame；Frame 不再自己打射線（14.3）。測試加「門前有別的 collider」 |
+| 設計 N3-1／純淨 6 | scene 物件的實體有兩個來源；`put` 為空時仍放 `Placed` | **修**：`SceneData{digest, put(World&, EntityId)}`，reader 不拿實體；`PutScene` 只回報真的放了的 |
+| 純淨 7 | 門板幾何四處各推一次 | **修**：`world::DoorLeaf`，碰撞、轉動檢查、畫面都用它 |
+| 純淨 8 | `ClientDoors` 是雜物袋 | **修**：`reach` 拿掉（焦點在 Sim）、音效佇列搬到 `ClientSound`、測試用的開關次數拿掉（改看混音器實際送出的數）；`ClientDoors` 只剩門與擺動速度 |
+| 純淨 4 | press／hold 旗標同型 | **修**：`enum class PressKey`、`HoldKey`（常數名不變、wire 不變） |
+| 純淨 12 | 顏色進 scene digest | **修**：`DoorShape` 的 hash 只含幾何；測試 `[pvp-door-color-not-compared]` |
+| 純淨 13 | 組的 System 登記是手抄樣板、`"RespawnPlayers"` 字面值 | **修**：`GameplaySetSystem`、`kRespawnPlayers` |
+| 純淨 14 | JSON 小工具又抄一份 | **修**：`data::Finite`、`Vector3`、`OnlyMembers`，門與 interaction 用；其他檔既有的複本不在這條線改 |
+| 純淨 2 | Client 沒有組的擴充點 | **部分修**：門的 Client code 搬到 `client/InteractionView`。組登記自己的 Client 部分：**後續**（第二個種類 #372 的靶子來時一起定） |
+| 純淨 11 | `Sight.hpp` 名實不符 | **部分修**：`ShotRay` → `ViewRay`。檔名與 `Playable`、`BodyCapsule` 的位置不動（都是「一步裡的判斷共用的」，header 開頭的說明照實寫） |
+| 純淨 19、20 | 小項 | **修**：重複 id 用 set、訊息用常數（bytes）、`GameSets()` 搬到 `GameSets.cpp`（定義型別的檔不再 include 具體的組）、`needs` 的名字不在表裡時訊息另說、條件裡的賦值拆開、`SnapshotOf` 判網路用 `NetWorldLink`（設計 N1-1）。**不修**：`SceneContent::id`（錯誤訊息與工具對齊用）、`Interacted::tick`（決策訊息的時間，宣告 2.1）、`ShowPlayers` 名字（核心 System，改名的波及大）、`SoundCueCount`（既有寫法）、digest 欄位表驅動（第五個平行欄位，另開） |
+| 純淨 3／設計題 5 | Client 的按鍵管線仍一鍵一個 bool | **交使用者**（見下） |
+| 純淨 5 | `slot` 指向別處的表、`scenes` 是平行陣列 | **不修**：`slot` 是同一個 `GameContent::sets` 的索引，只有測試會換表（換表時一併清 scene）；收成 arena 與 scene 一組要動所有讀 `content.arenas` 的地方，不在這條線 |
+| 純淨 10 | 提示文字寫死在 System | **不修**：照 HUD 現有的寫法（宣告第 8 節）；按鍵標籤綁定由 Q6 的 action map 處理 |
+| 純淨 15 | entity id 區段散在多檔 | **不修**：既有寫法，`kSceneEntityBase` 的說明列了避開的區段 |
+| 純淨 16 | 同一步兩人按同一扇會轉兩次 | **不修**：宣告 3.2 定的「照 `Interacted` 的順序各切一次」 |
+| 純淨 17 | `CorePvpScript` 依賴 digest 逐型別相加 | **不修**：是 9.3（Q-c，使用者核准）的比法；Engine 的合成方式改了時 A/B 會先失敗（`rest` 對不上），不會默默通過 |
+| 純淨 18 | 門的測試綁出貨內容的座標 | **不修**：門的測試刻意驗出貨的 sandbox；scene 的格式由 `SceneTests` 用測試自己的組驗 |
+| 檢驗 1、4 | 9.3 的 protocol hash 寫寬、比法位置 | **更正**（9.3 的註） |
+| 檢驗 2 | dev_log 第 3 步審查「改寫 9 個的 find」實為 7 個 | **更正** dev_log |
+| 檢驗 3 | 14.2 漏列 `SpawnRejected` 與 `SceneTests` 前提 | **補**：14.2 列上；`[pvp-door-match-client]` 加 `SpawnRejected == 0` |
+
+**要使用者決定的**（設計審查的題目，卡片的建議附在後）：
+
+1. 碰撞是瞬間切換，畫面擺 0.35 秒：這段時間人會穿過畫面上還關著的門，或撞到畫面上已開的門。宣告 3.2 定了「物理瞬間、擺動只是畫面」；手感要不要改（例：擺動縮短、或碰撞跟著擺動）。建議：先玩過再定。
+2. 表現參數放哪：每種一個 `ui/<種類>.json`（現在 `ui/doors.json`）、一個共用的表現檔、或進 scene 資料（會進 `sceneDigest`）。建議：每種一個，直到第二個種類（靶子）出現再看要不要合。
+3. `retired_names` 守衛要不要設退役點（例：gyo2 合回 master 時拿掉）。
+4. Client 的按鍵管線（Frame → Sim 一鍵一個 bool）什麼時候改成遮罩：下次加按鍵時、或等 Q6 的 action map。建議：等 Q6（action map 會重做這段）。
+5. 門看不見時用 `Detach` 還是 `Retain`：這一批沒有差別（開賽前與開賽後門都看得到）；有距離或隊伍的 relevance 規則時再定。
+
 ---
 
 ## 14. 實作和宣告不同的地方
@@ -714,16 +755,18 @@ P2 的預設與單位照別家判（1.5）：作者什麼都不寫時用**卸下
 - **測試**（`tests/object_fps_pvp/world/DoorTests.cpp`，用出貨內容的 sandbox）：
   - 有：放好與姿勢、按 E 開與關（開著時要看向門板才關得到）、太遠、中間有東西、關著擋人擋子彈、開著過得去、壓到活人不轉／死人不算、核心 PvP 沒有門、開 `doors` 沒開 `interaction` 讀取失敗、門的 `data` 檢查、Match＋2 Client（開賽前附上、`NotReceiving` 拿掉；Match 改 `DoorState` 後兩個 Client 收到並擺開）。
   - 和 9.4 不同：`[pvp-door-before-start]`、`[pvp-door-dead]` 沒另寫，由 `interaction` 的測試蓋（開賽前、死了都沒有 `Interacted`，門就不會動）。`[pvp-door-match-client]` 的「A 按 E」改成 Match 直接改 `DoorState`；「B 的預測被關著的門擋住、門開後能過」沒有測試（Client 的移動預測走同一個 `MovePlayers`＋`Walls`，門的 Transform 由 Client 自己的 `PoseDoors` 擺）。
+  - `[pvp-door-match-client]` 沒有檢查 `SpawnRejected` 為 0（9.4 寫了）：第 8 步補上（13.2 V3）。
   - 換掉組表的測試內容（`WithTap`、`WithProbe`、`CoreOnly`）一併清空 scene：scene 物件記的是讀它時那張組表的 slot。
+  - `SceneTests.cpp` 的「arena 的 scene 讀不到」一案：出貨的 pvp_arena 有了 `scene` 欄，測試先拿掉它再插入測試自己的（第 6 步改）。
   - 出貨內容多了 sandbox 與 pvp_arena 的 scene，三個既有測試的前提跟著改：`CoreOnly` 只留沒開組的模式配置；`ArenaTests` 的 pvp_arena 有 scene；`ClientTests` 的「另一個模式配置」用新加的那個的 index（原本寫死 1，現在 1 是 sandbox）。`ModeTests` 的「不認得的組」從 `doors` 改成 `lockers`。
 
 ### 14.3 第 7 步（Client 的門）
 
 - **擺動秒數放 `ui/doors.json`（新，version 1：`swing_seconds`）**：宣告第 8 節寫「擺動秒數、音量、距離放 `audio/sfx.json`」。音量與距離照寫（`sfx.json` version 4 → 5，加 `door_open`、`door_close` 兩個 cue）；擺動是畫面不是聲音，另放表現檔，讀法與擺動的算式在 logic 函式庫（`present/DoorPicture.hpp`：`ParseDoorPictureSettings`、`SwingToward`），可單獨測。
 - **門的形狀經 `WorldSnapshot` 交給 Frame World**：宣告寫「Frame World 從 scene 自己知道門的形狀」。實作是 `WorldSnapshot::doors` 每個元素帶 `{id, DoorShape, DoorState（可沒有）, receiving}`，照 id 由小到大。理由：`SceneContent` 裡存的是組的 reader 讀完的 `put`（放進 World 的函式），不是形狀本身；Frame World 沒有登記門的元件，不能照樣 `put`。形狀是 Sim World 從同一份 scene 放的，交給 Frame 不會不一致。另帶 `reach`（`InteractionRules`；沒開 interaction 時沒有）。
-- **焦點的規則**：照 Match 的判法（2.3）：自己的眼睛沿 Client 的視線（`ClientControls` 的 yaw／pitch）、`reach` 以內、第一個碰到的是地圖的牆（`ClientSound::walls`，Sim 交過來的 `BoxSet`）、地板平面（`FloorAlong`），還是門（照 `DoorState` 的姿勢，不是畫面上擺到一半的姿勢）。`Sight.hpp` 從 `src/world/` 搬到公開的 `include/object_fps_pvp/world/`（Client 共用 `ShotRay`、`FloorAlong`）。
-- **提示**：`FocusDoors` 寫 `InteractionPrompt`（公開的 Frame 資源）；`ShowHud` 只顯示它（`kPromptText`，準星下方），有狀態字（未操作、死了、連線中）時不顯示。
-- **門的畫面**：`client/BoxModel`（共用的長方體 helper：大小、原點在盒內的比例；門用 (0, 0, 0.5)），`Mesh3d.color` 上色；`ShowDoors` 照 `SwingToward` 擺，`Transform` 以門軸為原點、`DoorTurn(shape, turned)`（world 加的：`DoorPose` 也改用它）。
-- **音效**：`ApplySnapshot` 看到兩張圖之間的狀態變了，就記一個 cue（位置是門板中心）與次數（`ClientDoors::opened`／`closed`）；`PlaySounds` 每幀取走 cue（沒有音效裝置時也取走），用和其他人的聲音同一套空間化（`HeardGains`，地圖擋住時降低）。音檔是程式合成的（`games/object_fps_pvp/sounds-src/door_sounds.py`），來源寫進 `LICENSES/SOURCES.zh-Hant.md`。
+- **焦點的規則**（第 8 步審查後改，13.2 S1）：焦點在 Client 的 Sim World 算（`client/InteractionView` 的 `FocusInteraction`），用和 Match 同一個函式 `world::FindInteraction`（`JudgeInteractions` 也改呼叫它）：Sim World 有和 Match 相同的 collider，所以任何 collider 擋在前面、任何 `Interactable` 都和 Match 判得一樣。焦點經 `WorldSnapshot::focus` 交給 Frame。代價：提示照 Sim 的身體（最近一步的視線），比 Frame 的視角最多晚一步。`Sight.hpp` 仍是公開 header（Client 的 System 參數要用 `Walls` 型別）；`ShotRay` 改名 `ViewRay`。
+- **提示**：`InteractionPrompt{target, text}`（公開的 Frame 資源）：`ApplyDoors` 在焦點換了目標時寫 `target`、清掉 `text`；焦點是門時 `PromptDoors` 寫字（Match 沒在送就是空的）；`ShowHud` 只顯示（`kPromptText`，準星下方），有狀態字（未操作、死了、連線中）時不顯示。別的種類各自只寫自己的目標的字，不會互相蓋。
+- **門的畫面**：`client/BoxModel`（共用的長方體 helper：大小、原點在盒內的比例；門用 (0, 0, 0.5)），大小取 `world::DoorLeaf`（門板的幾何只在這裡），`Mesh3d.color` 上色；`ShowDoors` 照 `SwingToward` 擺，`Transform` 以門軸為原點、`DoorTurn(shape, turned)`（world 加的：`DoorPose` 也改用它）。門的 Client code 在 `client/InteractionView.{hpp,cpp}`（`ClientWorld.cpp` 只呼叫登記與套用）。
+- **音效**：`ApplyDoors` 看到兩張圖之間的狀態變了，就在 `ClientSound` 的佇列記一個 cue（位置是門板中心）；`PlaySounds` 每幀取走（沒有音效裝置時也取走），用和其他人的聲音同一套空間化（`HeardGains`，地圖擋住時降低）。音檔是程式合成的（`games/object_fps_pvp/sounds-src/door_sounds.py`），來源寫進 `LICENSES/SOURCES.zh-Hant.md`。
 - **測試**（`ClientTests.cpp` 兩案、logic 的 `DoorPictureTests.cpp` 兩案）：看著關著的門提示「[E] 開ける」、Match 沒在送就不提示、按 E 開門、畫面擺動（有一段在中間）、以門軸轉、開與關各記一次聲音、開著時門板不在眼前就沒有提示、核心 PvP 沒有門也沒有提示。
   - 沒有測試：牆在玩家與門之間時的提示（規則和 Match 共用 `ShotRay`／`FloorAlong`，牆的判定是 `CastRay` 對 `BoxSet`）、`reach` 以外不提示、實際播出的聲音（測試沒有音效裝置，只數 cue）。
