@@ -319,6 +319,7 @@ void PlaceScreenCamera(K::World& world) {
     world.Insert(kScreenCamera, C::CameraTarget{});
     world.Insert(kScreenCamera, C::Projection{C::OrthographicProjection::Default2d()});
     world.Insert(kScreenCamera, C::ComputedCamera{});
+    world.Insert(kScreenCamera, C::CameraView{});
     const T::Transform at;
     world.Insert(kScreenCamera, at);
     world.Insert(kScreenCamera, T::GlobalTransform{T::ToMatrix(at)});
