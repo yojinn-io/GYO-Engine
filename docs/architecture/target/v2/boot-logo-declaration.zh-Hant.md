@@ -1,7 +1,7 @@
 # Engine 啟動 Logo 的事前宣告（`v8-arch-gyo2-boot-logo`）
 
 日期：2026-11-28。Engine 任務卡（GYO2 主會話開的卡）。作者 Opus 5.5／high。
-狀態：**草稿，待使用者動工前核准**（第 5 節的四個決策點）。核准前不實作。
+狀態：**草稿，待使用者動工前核准**（第 5 節的決策點；Q3 已定，Q1、Q2、Q4 和 Logo 的授權待答）。核准前不實作。
 
 **使用者原話**（2026-11-28）：「Engine的啟動Logo，可以默認啟用嗎？如果作者不去手動換，就會在。」
 
@@ -81,10 +81,14 @@ Product 層的選項 `BootLogoOptions`（放在 `ProductDescription::options`，
 
 ### 4.4 Engine 自帶的 Logo 圖檔與授權
 
-- repo 裡現在**沒有** GYO 的 Logo 圖（`git ls-files` 查過：只有 `pvp_splash.json` 的文字「GYO」「ENGINE」）。
+- 圖：使用者 2026-11-28 提供（Q3）。1254×1254 的正方形，奶油色的「GYO」、高帽和烏鴉，黑底，有磨損的質感。原檔（webp）和轉出的 PNG 放在主 checkout 的 `build/art-source/boot_logo/`（git 不追蹤；webp 的 SHA-256 `c198eeb9…7ec0`）。
+- 加工（作者自己判斷，不改圖案）：
+  - 依亮度把黑底轉成透明。這樣作者只換 `background` 時也不會露出黑色的方框；底色是預設的黑時，看起來和原圖一樣。
+  - 放到 1920×1080 的透明畫布中央，Logo 高度約占畫面的 60%，免得「整張放進視窗」時把 Logo 撐到上下貼邊。
+  - 加工的腳本進 repo，從原檔重做一次就得到同一張圖。
 - 放哪裡：`engine/modules/boot_logo/assets/gyo_boot_logo.png`（原圖進 git）。建置時把它的位元組嵌進執行檔（同 Godot 的 `boot_splash_png`；GYO 的先例是 `sdl_gpu` 的 `EmbeddedShaders`，`plugins/sdl_gpu/CMakeLists.txt:92`）。這樣不依賴作者的 content root 和 catalog，作者什麼都沒準備也會顯示。
 - 授權寫在：`engine/modules/boot_logo/assets/LICENSE.zh-Hant.md`（作者、取得方式、授權），格式照 `assets/object_fps_pvp/LICENSES/SOURCES.zh-Hant.md`。
-- 圖本身要使用者決定（Q3）。
+- 授權：這張圖的作者與授權待使用者回答（例如「使用者自有，隨 GYO-Engine 散布」）。repo 根目錄目前沒有 LICENSE 檔，所以要寫明這張圖能怎麼用。
 
 ### 4.5 和 Object_PvP 自己的開始畫面怎麼排
 
@@ -105,9 +109,9 @@ Product 層的選項 `BootLogoOptions`（放在 `ProductDescription::options`，
 - 乙：照 Godot，預設 0 秒，也就是只顯示第一幀。不會拖慢啟動，但等於看不到。
 - 丙：其他秒數。
 
-**Q3. Engine 的 Logo 圖？**
-- **甲（推薦）**：先做一張佔位圖：用 repo 裡已有的 BIZ UDPGothic（OFL 1.1，`assets/object_fps_pvp/LICENSES/BIZUDPGothic-OFL.txt`）排出和現在 PvP 開始畫面一樣的白字「GYO」、灰字「ENGINE」，存成 1920×1080 的透明 PNG，產生圖的腳本也進 repo。之後使用者有正式的圖，只換這一個檔。用字型畫出來的圖不是字型本身，不受 OFL 約束，但出處照樣寫進授權檔。
-- 乙：使用者提供正式的圖（請告訴我檔案在哪裡、授權是什麼），拿到之前不動工。
+**Q3. Engine 的 Logo 圖？** → **已定：乙，用使用者提供的圖**（2026-11-28 使用者貼圖：「這個是logo」；4.4）。以下是當時的選項，留作紀錄。
+- 甲（原推薦）：先做一張佔位圖：用 repo 裡已有的 BIZ UDPGothic（OFL 1.1，`assets/object_fps_pvp/LICENSES/BIZUDPGothic-OFL.txt`）排出和現在 PvP 開始畫面一樣的白字「GYO」、灰字「ENGINE」，存成 1920×1080 的透明 PNG，產生圖的腳本也進 repo。之後使用者有正式的圖，只換這一個檔。用字型畫出來的圖不是字型本身，不受 OFL 約束，但出處照樣寫進授權檔。
+- 乙（採用）：使用者提供正式的圖。
 
 **Q4. 和 Object_PvP 的開始畫面怎麼排？**
 - **甲（推薦）**：Engine 的 Logo 取代 PvP 的開始畫面（4.5）。理由：PvP 那頁的內容就是 Engine 的標識。代價：現在可以按鍵跳過，改成固定 2 秒不能跳過。
