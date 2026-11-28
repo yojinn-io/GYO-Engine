@@ -64,3 +64,9 @@ Owner：門＋交互骨架的任務卡。分支 `claude/gyo2-interact-door-e11d3
   - 衝突只有 `games/object_fps_pvp/src/client/Screens.cpp` 一處：保留本線的改名（`PlaceScreenCamera`、`kScreenCamera`），把 gyo2 新加的 `C::CameraView{}` 放進同一個實體。`ClientWorld.cpp` 的三台相機（gyo2 也加了 `CameraView`）自動合併。
   - 本機 `cpu|shader` 269 項全過（gyo2 多 6 項）。
   - 突變：沒有突變的 find 落在合進來的行上；衝突檔 `Screens.cpp` 的 20 個重跑，20/20 killed。另外看到 `ci-plan-no-notice`（`tests/common/ci/r0b3_mutations.json`）與 `au-fp-skip-condition-taken`（`authority_mutations.json`）的 find 在 origin/gyo2 上就已對不上，不是這次合併造成的，不在本線處理。
+- **合進 gyo2（`0c93d350`：#383 開機 logo）**（主會話轉達「按順序合併」後 #375 又衝突；fetch＋merge，不 rebase）
+  - 衝突 7 檔（`mutations.json`、`ClientWorld.hpp/.cpp`、`ScreenBuilds.hpp`、`Screens.cpp`、`client_main.cpp`、`ClientTests.cpp`）都來自第 0 步的改名。做法：把 gyo2 的 `6ad34284` 與 `0c93d350` 先套上同一套改名（Scene → Screen；對第 0 步的 commit 逐檔比過，差異 0 行），再和本線三方合併。只剩兩處真的衝突：`ClientWorld.hpp` 的 include（兩個都留）、目錄末尾兩邊各加的突變（兩邊都留）。兩邊的行為都保留：#383 的開始畫面（開機 logo 下背景載入、`GenerationGate`、`afterSplash`、`FrameNotes::content`），門線的 `ClientDoors`、焦點、提示、聲音。門的設定改從 `ClientOptions::content->presentation` 讀（#383 把內容收進 `ClientContent`）。
+  - gyo2 本身編不過的兩處（#370 把 `Pass2D::target` 改成 `optional<TextureId>`，nullopt＝主目標；#383 還寫 `0`＝舊的主目標）：`BootLogoPass.cpp` 改成 `std::nullopt`，`BootLogoTests.cpp` 的檢查改成 `!target.has_value()`。突變 `pvp-lobby-ui-not-drawn` 的 find 跟著 #383 在 units 加的 `boot_logo` 改。
+  - 本機 `cpu|shader` 270 項全過；舊名檢查沒有命中。
+  - 突變：新的 5 個（#383 的 `pvp-splash-*`）＋find 改的 1 個＋find 落在合併改動範圍的＋Client 的門、焦點、提示、聲音，19/19 killed。
+  - 看到但不在本線處理（在 origin/gyo2 上就對不上）：`orchestration_mutations.json` 的 `or-runframe-no-gameinit`、`ur-disable-not-default-allowed`、`or-exch-out-before-round`、`or-exch-init-after-in`、`wg-ends-while-held`、`or-exch-out-before-judgement`，以及上次記的兩個。
