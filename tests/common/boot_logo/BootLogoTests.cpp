@@ -262,7 +262,7 @@ TEST_CASE("boot_logo: by default the engine's logo is drawn over the frame, on b
     REQUIRE(pass != nullptr);
     CHECK_MESSAGE(pass->draws.size() == 2, "[bl-last] the logo's pass comes after every pass of the frame");
     REQUIRE(pass->draws.size() == 2);
-    CHECK(pass->target == 0);
+    CHECK_FALSE(pass->target.has_value());  // the main target
     REQUIRE(pass->view.has_value());
     CHECK(pass->view->width == doctest::Approx(1600.0F));
     CHECK(pass->view->height == doctest::Approx(900.0F));

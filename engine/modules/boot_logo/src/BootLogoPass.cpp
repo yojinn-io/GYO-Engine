@@ -49,7 +49,7 @@ void AddQuad(Render::Pass2D& pass, const Math::Rect& r, const Render::Color8 col
 Render::Pass2D LogoPass(const Render::Color8 background, const float opacity, const std::optional<TargetPixels> target,
                         const Render::TextureId texture, const std::optional<Math::Rect> picture) {
     Render::Pass2D pass;
-    pass.target = 0;
+    pass.target = std::nullopt;  // the main target
     const Math::Rect whole = target ? Math::Rect{0.0F, 0.0F, static_cast<float>(target->width), static_cast<float>(target->height)}
                                     : Math::Rect{0.0F, 0.0F, 1.0F, 1.0F};
     pass.view = whole;
