@@ -4138,24 +4138,24 @@
     "boot-logo-declaration revision 2"
    ],
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "            if (!after->held && !gate_.Held()) world.SetResource(WorldGeneration{.generating = false, .held = false});",
-   "replace": "            if (!after->held) world.SetResource(WorldGeneration{.generating = false, .held = false});",
+   "find": "            if (!after->held && !gateHeld_.load(std::memory_order_acquire)) {",
+   "replace": "            if (!after->held) {",
    "target": "gyo_orchestration_tests",
-   "cases": "O-14: while the generation gate is held*,O-14: a World replaced while it generates on its own*",
+   "cases": "O-14: while the generation gate is held*,O-14: a World put in place of another*",
    "expect": "\\[wg\\-gate\\-holds\\]"
   },
   {
    "id": "or-gate-not-counted",
-   "what": "O-14: a World generating on its own is not counted in WorldsLoading (the holder does not wait for it)",
+   "what": "O-14: a World whose Systems hold is not counted in WorldsHolding (the holder does not wait for it)",
    "guards": [
     "orchestration O-14",
     "boot-logo-declaration revision 2"
    ],
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "                    gate_.loading_.fetch_add(1, std::memory_order_acq_rel);",
-   "replace": "                    gate_.loading_.fetch_add(0, std::memory_order_acq_rel);",
+   "find": "        gate_.holding_.fetch_add(1, std::memory_order_acq_rel);",
+   "replace": "        gate_.holding_.fetch_add(0, std::memory_order_acq_rel);",
    "target": "gyo_orchestration_tests",
-   "cases": "O-14: while the generation gate is held*,O-14: a World replaced while it generates on its own*",
+   "cases": "O-14: while the generation gate is held*,O-14: a World put in place of another*",
    "expect": "\\[wg\\-gate\\-count\\]"
   },
   {
@@ -4166,25 +4166,53 @@
     "boot-logo-declaration revision 2"
    ],
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "                } else {\n                    gate_.loading_.fetch_sub(1, std::memory_order_acq_rel);\n",
-   "replace": "                } else {\n",
+   "find": "        gate_.holding_.fetch_sub(1, std::memory_order_acq_rel);",
+   "replace": "        gate_.holding_.fetch_sub(0, std::memory_order_acq_rel);",
    "target": "gyo_orchestration_tests",
-   "cases": "O-14: while the generation gate is held*,O-14: a World replaced while it generates on its own*",
+   "cases": "O-14: while the generation gate is held*,O-14: a World put in place of another*",
    "expect": "\\[wg\\-gate\\-count\\-down\\]"
   },
   {
-   "id": "or-gate-replaced-counted",
-   "what": "O-14: a World replaced while it generates on its own stays counted",
+   "id": "or-gate-new-not-counted",
+   "what": "O-14: a World put in place of one whose generation had ended is not counted (a holder stops waiting before it ran)",
    "guards": [
     "orchestration O-14",
     "boot-logo-declaration revision 2"
    ],
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "    slot.replacing = false;\n    Uncount(slot);\n",
-   "replace": "    slot.replacing = false;\n",
+   "find": "    slot.executor = std::move(fresh);\n    CountHolding(slot, true);\n",
+   "replace": "    slot.executor = std::move(fresh);\n",
    "target": "gyo_orchestration_tests",
-   "cases": "O-14: while the generation gate is held*,O-14: a World replaced while it generates on its own*",
-   "expect": "\\[wg\\-gate\\-uncount\\]"
+   "cases": "O-14: while the generation gate is held*,O-14: a World put in place of another*",
+   "expect": "\\[wg\\-gate\\-new\\-counts\\]"
+  },
+  {
+   "id": "or-gate-not-counted-when-built",
+   "what": "O-14: a World is not counted until its first round (a holder sees 0 and stops waiting before it ran)",
+   "guards": [
+    "orchestration O-14",
+    "boot-logo-declaration revision 2"
+   ],
+   "file": "engine/orchestration/src/Product.cpp",
+   "find": "        self.CountHolding(slot, true);\n",
+   "replace": "",
+   "target": "gyo_orchestration_tests",
+   "cases": "O-14: while the generation gate is held*,O-14: a World put in place of another*",
+   "expect": "\\[wg\\-gate\\-built\\]"
+  },
+  {
+   "id": "or-gate-not-latched",
+   "what": "O-14: each World judges the gate when its own round ends, not as the frame began (the Worlds start in different frames)",
+   "guards": [
+    "orchestration O-14",
+    "boot-logo-declaration revision 2"
+   ],
+   "file": "engine/orchestration/src/Product.cpp",
+   "find": "            if (!after->held && !gateHeld_.load(std::memory_order_acquire)) {",
+   "replace": "            if (!after->held && !gate_.Held()) {",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: it stays its minimum time*",
+   "expect": "\\[bl\\-same\\-frame\\]"
   }
  ]
 }

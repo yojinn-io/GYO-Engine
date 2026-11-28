@@ -12,6 +12,7 @@ add_custom_command(OUTPUT "${gyo_boot_logo_embedded}"
 add_library(gyo_boot_logo STATIC
     src/BootLogoModule.cpp
     src/BootLogoPass.cpp
+    src/BootLogoState.cpp
     "${gyo_boot_logo_embedded}"
 )
 add_library(GYO::BootLogo ALIAS gyo_boot_logo)

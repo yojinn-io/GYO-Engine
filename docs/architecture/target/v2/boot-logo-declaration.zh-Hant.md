@@ -193,11 +193,13 @@ Q4 選 A：Engine 的 Logo 取代 PvP 的開始畫面。`pvp_splash.json` 和 `s
 - C：照 Godot，Logo 期間 runner 只跑畫圖的 World（GYO 的載入靠每幀推進，這樣爭取不到載入時間）。
 
 **設計**：
-1. **編排層的生成閘門**（O-14 加一段）：`ProductSetup::Generation()` 給 Product 一份的 `GenerationGate`。登記單位 `Hold()` 的期間，每個 World 照樣判自己的生成，但自己的生成結束了也保持生成中；放開（`Release()`，計數）之後的第一輪才結束。編排層數「還在靠自己的 System 生成」的 World（`WorldsLoading()`），World 被替換時不再算它。閘門是原子的（借給別的執行緒的 World 在那裡判定）。編排層不認得 Logo。
+1. **編排層的生成閘門**（O-14 加一段）：`ProductSetup::Generation()` 給 Product 一份的 `GenerationGate`。登記單位 `Hold()` 的期間，每個 World 照樣判自己的生成，但自己的生成結束了也保持生成中；放開（`Release()`，計數）之後的第一輪才結束。編排層數「還在靠自己的 System 生成」的 World（`WorldsHolding()`），World 被替換時不再算它。閘門是原子的（借給別的執行緒的 World 在那裡判定）。編排層不認得 Logo。
 2. **`boot_logo` 持有閘門**：有畫圖的 World 加入時 `Hold()`，淡完 `Release()`。關掉，或沒有 World 畫它，就不持有（等於修訂 1 的 `Off`）。
-3. **Logo 等載入**：Logo 收起的條件從「最短時間到、作者沒有 `Hold`」改成「最短時間到、`WorldsLoading()` 為 0」。作者不用接 Logo 的介面，照 O-14 用自己 World 的 `WorldGeneration::Hold()` 表示「還在載入」。
+3. **Logo 等載入**：Logo 收起的條件從「最短時間到、作者沒有 `Hold`」改成「最短時間到、`WorldsHolding()` 為 0」。作者不用接 Logo 的介面，照 O-14 用自己 World 的 `WorldGeneration::Hold()` 表示「還在載入」。
 4. **拿掉 `BootLogoStatus`**：作者不需要讀 Logo 的狀態了（遊戲本來就掛 `AfterGenerating`）。狀態留在 `boot_logo` 自己的 `src/`，公開的只剩 `BootLogoOptions`、兩個常數、stage 名和 Module。這也處理了兩份審查都指出的「跨 World 共用、可以被改的狀態」「公開介面比宣告多」。
 5. **Object_PvP**：`Splash` 的讀檔改成掛 `WhileGenerating` 的 System（用遊戲已有的 `WorkerTask`，處理純淨 Code Review 的 M1），讀的期間 `Hold()` Frame World 的生成；換場景的 System 掛 `AfterGenerating`。`--frames` 的幀數在 `Splash` 只在生成結束後才數（設計審查 S1：冒煙測試照舊檢查主菜單與 `--connect`）。
 6. **Object_Connect**：程式不改。它的選單、BGM（`PlaySounds`）本來就掛 `AfterGenerating`，所以 Logo 淡完才開始。測試加「the music waits for the engine's boot logo to fade」。它原本的測試在測遊戲本身，把 Logo 關掉（設計審查 B1）。
 
 **影響的 Design Invariants**：O-14 加閘門一段；`boot-logo` 頁 BL-3、BL-4 改寫。
+
+**修訂 2 的審查之後**（純淨 Code Review，Fable／high）：閘門改成每幀開始時取一次值，同一幀的 World 一起結束生成；World 建好就計入 `WorldsHolding()`（原本叫 `WorldsLoading()`，它數的是 `Hold()`，改名），第一次判定沒有人 `Hold()` 才扣。沒處理的結構性風險（失敗時一直 `Hold`、跨 World 互等、閘門綁持有者的壽命、只顯示不擋的開關）寫進 Module 頁的 Replacement Criteria。

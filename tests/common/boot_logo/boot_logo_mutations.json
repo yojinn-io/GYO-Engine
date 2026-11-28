@@ -126,9 +126,9 @@
    "guards": [
     "boot-logo BL-3"
    ],
-   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
-   "find": "        if (shown_ < minimum_ || gate_->WorldsLoading() > 0) return 1.0F;",
-   "replace": "        if (gate_->WorldsLoading() > 0) return 1.0F;",
+   "file": "engine/modules/boot_logo/src/BootLogoState.cpp",
+   "find": "        if (shown_ < minimum_ || gate_->WorldsHolding() > 0) return 1.0F;",
+   "replace": "        if (gate_->WorldsHolding() > 0) return 1.0F;",
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: it stays its minimum time*",
    "expect": "\\[bl-minimum\\]"
@@ -139,7 +139,7 @@
    "guards": [
     "boot-logo BL-3"
    ],
-   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
+   "file": "engine/modules/boot_logo/src/BootLogoState.cpp",
    "find": "        return 1.0F - static_cast<float>(fading_) / static_cast<float>(kFadeNanoseconds);",
    "replace": "        return 1.0F;",
    "target": "gyo_boot_logo_tests",
@@ -165,7 +165,7 @@
    "guards": [
     "boot-logo BL-3"
    ],
-   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
+   "file": "engine/modules/boot_logo/src/BootLogoState.cpp",
    "find": "        if (fading_ >= kFadeNanoseconds) {",
    "replace": "        if (false) {",
    "target": "gyo_boot_logo_tests",
@@ -230,8 +230,8 @@
    "guards": [
     "boot-logo BL-3"
    ],
-   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
-   "find": "        if (shown_ < minimum_ || gate_->WorldsLoading() > 0) return 1.0F;",
+   "file": "engine/modules/boot_logo/src/BootLogoState.cpp",
+   "find": "        if (shown_ < minimum_ || gate_->WorldsHolding() > 0) return 1.0F;",
    "replace": "        if (shown_ < minimum_) return 1.0F;",
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: while a World is still loading*",
@@ -258,7 +258,7 @@
     "boot-logo BL-4",
     "orchestration O-14"
    ],
-   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
+   "file": "engine/modules/boot_logo/src/BootLogoState.cpp",
    "find": "    phase_ = Phase::Waiting;\n    gate_->Hold();\n",
    "replace": "    phase_ = Phase::Waiting;\n",
    "target": "gyo_boot_logo_tests",
@@ -272,7 +272,7 @@
     "boot-logo BL-4",
     "orchestration O-14"
    ],
-   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
+   "file": "engine/modules/boot_logo/src/BootLogoState.cpp",
    "find": "            gate_->Release();\n",
    "replace": "",
    "target": "gyo_boot_logo_tests",

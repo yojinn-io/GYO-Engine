@@ -1805,6 +1805,7 @@ std::size_t ArenaOf(const SceneChange& change, const ClientOptions& options) {
 
 // The mode a game scene plays: the one its change names when this Client has it, else the Client's own.
 std::size_t ModeOf(const SceneChange& change, const ClientOptions& options) {
+    GYO_ASSERT(options.content->game != nullptr && "a game scene is built after the start screen filled the content");
     return options.content->game->FindMode(change.mode).value_or(options.mode);
 }
 
@@ -2261,7 +2262,7 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         GYO_ASSERT(director != nullptr && "the Client's Worlds need ConfigureClient (it makes their SceneDirector)");
         const SceneChange& scene = director->Current();
         RegisterFrameTypes(setup);
-        BuildSceneCommon(setup, scene.scene != Scene::Splash);
+        BuildSceneCommon(setup);
         const auto* start = setup.ProductBuffer().Find<ClientStart>();
         GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
         const std::string& directory = start->dataDirectory;

@@ -28,7 +28,7 @@ inline constexpr K::EntityId kSceneCamera = 3'000'030;
 inline constexpr K::EntityId kSceneRoot = 3'000'031;
 
 // A System in Main/Update (after the given Systems).
-[[nodiscard]] K::SystemOptions InSceneUpdate(std::string name, std::vector<std::string> after = {});
+[[nodiscard]] K::SystemOptions InSceneUpdate(std::string name, std::vector<std::string> after = {}, std::vector<K::ConditionRef> conditions = {});
 
 // A 2D camera on the window for a scene's documents (kSceneCamera).
 void PlaceSceneCamera(K::World& world);
@@ -39,9 +39,9 @@ void PlaceSceneDocument(K::World& world, std::string_view documentId, std::strin
 
 // Every scene's part: SceneRequest, FrameNotes and the GatewayClient (both carried to the next scene), the frame
 // budget (closes the window when it runs out) and the watch of the scene's document (FrameNotes::shown, failure).
-// countWhileGenerating false: the budget counts only once generation has ended (the start screen: its frames under
-// the boot logo are not the scene a --frames run checks).
-void BuildSceneCommon(O::WorldSetup& setup, bool countWhileGenerating);
+// In the start screen the budget counts only once generation has ended (its frames under the boot logo are not the
+// scenes a --frames run checks).
+void BuildSceneCommon(O::WorldSetup& setup);
 
 // The scenes' own parts.
 void BuildMenu(O::WorldSetup& setup, const SceneChange& change);

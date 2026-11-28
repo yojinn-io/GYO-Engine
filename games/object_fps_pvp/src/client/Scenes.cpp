@@ -298,13 +298,14 @@ Base::Result<void, O::OrchestrationError> ChangeScene(O::Product& product) {
     return product.ReplaceWorld("Frame", {});
 }
 
-K::SystemOptions InSceneUpdate(std::string name, std::vector<std::string> after) {
+K::SystemOptions InSceneUpdate(std::string name, std::vector<std::string> after, std::vector<K::ConditionRef> conditions) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
     mount.schedule = std::string(O::DefaultSchedules::frame);
     mount.stage = std::string(O::DefaultSchedules::update);
     mount.after = std::move(after);
+    mount.conditions = std::move(conditions);
     options.mounts.push_back(std::move(mount));
     return options;
 }
@@ -335,8 +336,10 @@ void PlaceSceneDocument(K::World& world, const std::string_view documentId, cons
     world.Insert(kSceneRoot, std::move(bindings));
 }
 
-void BuildSceneCommon(O::WorldSetup& setup, const bool countWhileGenerating) {
+void BuildSceneCommon(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
+    const auto* director = setup.ProductBuffer().Find<SceneDirector>();
+    const Scene scene = director != nullptr ? director->Current().scene : Scene::Menu;
     r.Resource<SceneRequest>({.name = "object_fps_pvp.SceneRequest"});
     r.Resource<FrameNotes>({.name = "object_fps_pvp.FrameNotes"});
     setup.CarryOver<FrameNotes>("object_fps_pvp.FrameNotes");
@@ -346,9 +349,10 @@ void BuildSceneCommon(O::WorldSetup& setup, const bool countWhileGenerating) {
     setup.CarryOver<GatewayClient>("object_fps_pvp.GatewayClient");
     r.Resource<WindowFit>({.name = "object_fps_pvp.WindowFit"});
     setup.CarryOver<WindowFit>("object_fps_pvp.WindowFit");
-    K::SystemOptions count = InSceneUpdate("object_fps_pvp.CountFrames");
-    if (!countWhileGenerating) count.mounts.front().conditions.push_back(O::AfterGenerating());
-    r.AddSystem<&CountFrames>(std::move(count));
+    // The start screen's frames under the boot logo (while it generates) are not the scenes a --frames run checks.
+    std::vector<K::ConditionRef> counted;
+    if (scene == Scene::Splash) counted.push_back(O::AfterGenerating());
+    r.AddSystem<&CountFrames>(InSceneUpdate("object_fps_pvp.CountFrames", {}, std::move(counted)));
     r.AddSystem<&FitWindow>(InSceneUpdate("object_fps_pvp.FitWindow"));
     K::SystemOptions watch;
     watch.name = "object_fps_pvp.WatchDocument";
@@ -361,8 +365,6 @@ void BuildSceneCommon(O::WorldSetup& setup, const bool countWhileGenerating) {
     // function that puts a default does not overwrite a value already there).
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Product needs ConfigureClient (it keeps its ClientStart)");
-    const auto* director = setup.ProductBuffer().Find<SceneDirector>();
-    const Scene scene = director != nullptr ? director->Current().scene : Scene::Menu;
     const bool gatewayNeeded = scene == Scene::Lobby || scene == Scene::Room || scene == Scene::MultiGame;
     setup.Prepare([start = *start, gatewayNeeded](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         w.SetResource(SceneRequest{});
@@ -377,12 +379,8 @@ void BuildSceneCommon(O::WorldSetup& setup, const bool countWhileGenerating) {
 void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, SceneChange next, A::AssetExecutor* const jobs) {
     K::Registrar& r = setup.Registrar();
     r.Resource<SplashState>({.name = "object_fps_pvp.SplashState"});
-    K::SystemOptions load = InSceneUpdate("object_fps_pvp.LoadContent");
-    load.mounts.front().conditions.push_back(O::WhileGenerating());
-    r.AddSystem<&LoadContent>(std::move(load));
-    K::SystemOptions leave = InSceneUpdate("object_fps_pvp.LeaveSplash");
-    leave.mounts.front().conditions.push_back(O::AfterGenerating());
-    r.AddSystem<&LeaveSplash>(std::move(leave));
+    r.AddSystem<&LoadContent>(InSceneUpdate("object_fps_pvp.LoadContent", {}, {O::WhileGenerating()}));
+    r.AddSystem<&LeaveSplash>(InSceneUpdate("object_fps_pvp.LeaveSplash", {}, {O::AfterGenerating()}));
     GYO_ASSERT((content->game || content->load) && "the start screen needs the content or its load");
     setup.Prepare([content = std::move(content), next = std::move(next), jobs](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         SplashState state{content, {}, next};

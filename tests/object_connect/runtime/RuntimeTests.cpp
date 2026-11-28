@@ -600,16 +600,16 @@ TEST_CASE("runtime: the music waits for the engine's boot logo to fade") {
     game.OpenWindow();
     // Under the logo the game generates (the content loads on the asset threads meanwhile): no music.
     int frames = 1;
-    std::uint64_t submitted = 0;
+    bool silent = true;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
     while (game.Generating()) {
         REQUIRE(std::chrono::steady_clock::now() < deadline);
-        submitted += game.Sound().submitted;
+        silent = silent && game.Sound().submitted == 0;
         game.Frame();
         ++frames;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    CHECK_MESSAGE(submitted == 0, "[oc-logo-silent] no music while the logo shows");
+    CHECK_MESSAGE(silent, "[oc-logo-silent] no music while the logo shows");
     // 16.67 ms a frame: the minimum 0.5 s and the 0.5 s fade are 60 frames at least.
     CHECK_MESSAGE(frames >= 60, "[oc-logo-held] the game waited for the logo: " << frames << " frames");
     game.Frame();

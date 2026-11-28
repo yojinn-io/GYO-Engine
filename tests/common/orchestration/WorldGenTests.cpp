@@ -497,16 +497,17 @@ TEST_CASE("O-14: while the generation gate is held every World stays generating;
     O::GenerationGate* gate = nullptr;
     auto p = MakeWithGate(std::move(worlds), gate);
     REQUIRE(gate != nullptr);
+    CHECK_MESSAGE(gate->WorldsHolding() == 2, "[wg-gate-built] a World counts from when it is built");
     gate->Hold();
     Frame(*p);
     Frame(*p);
     CHECK_MESSAGE(p->Generating("Menu"), "[wg-gate-holds] Menu's own generation is done, the gate keeps it generating");
     CHECK(p->Generating("Map"));
-    CHECK_MESSAGE(gate->WorldsLoading() == 1, "[wg-gate-count] Map still generates on its own; Menu does not count");
+    CHECK_MESSAGE(gate->WorldsHolding() == 1, "[wg-gate-count] Map still generates on its own; Menu does not count");
     CHECK(CountLogged("play") == 0);
     WorldOf(*p, "Map").SetResource(Ready{1});
     Frame(*p);
-    CHECK_MESSAGE(gate->WorldsLoading() == 0, "[wg-gate-count-down] Map's own generation is done");
+    CHECK_MESSAGE(gate->WorldsHolding() == 0, "[wg-gate-count-down] Map's own generation is done");
     CHECK((p->Generating("Map") && p->Generating("Menu")));
     gate->Release();
     Frame(*p);
@@ -516,7 +517,7 @@ TEST_CASE("O-14: while the generation gate is held every World stays generating;
     CHECK(CountLogged("play") == 2);
 }
 
-TEST_CASE("O-14: a World replaced while it generates on its own leaves the gate's count; the new one counts once it runs") {
+TEST_CASE("O-14: a World put in place of another counts from its build, once") {
     Log().clear();
     Pieces holding;
     holding.holdUntilReady = true;
@@ -526,9 +527,14 @@ TEST_CASE("O-14: a World replaced while it generates on its own leaves the gate'
     auto p = MakeWithGate(std::move(worlds), gate);
     REQUIRE(gate != nullptr);
     Frame(*p);
-    REQUIRE(gate->WorldsLoading() == 1);
+    REQUIRE(gate->WorldsHolding() == 1);
+    // Replaced while it holds: the place counts once.
     REQUIRE(static_cast<bool>(p->ReplaceWorld("Map", O::ReplaceRequest{})));
-    CHECK_MESSAGE(gate->WorldsLoading() == 0, "[wg-gate-uncount] the replaced World no longer counts");
+    CHECK(gate->WorldsHolding() == 1);
+    WorldOf(*p, "Map").SetResource(Ready{1});
     Frame(*p);
-    CHECK(gate->WorldsLoading() == 1);
+    REQUIRE(gate->WorldsHolding() == 0);
+    // Replaced after its generation ended: the new World counts until its first round is judged.
+    REQUIRE(static_cast<bool>(p->ReplaceWorld("Map", O::ReplaceRequest{})));
+    CHECK_MESSAGE(gate->WorldsHolding() == 1, "[wg-gate-new-counts] the World put in its place counts from its build");
 }

@@ -365,7 +365,11 @@ TEST_CASE("boot_logo: it stays its minimum time, then fades out over 0.5 s and l
     CHECK_MESSAGE(Released(), "[bl-release] its texture is let go");
     CHECK(seen.live == 0);
     CHECK_MESSAGE(gameFrames == 0, "[bl-game-waits] the game has not run under the logo");
+    // Let go in the World that draws, after the game World's round: every World judges the gate as the frame began, so
+    // both end their generation in the next frame, together.
+    CHECK_MESSAGE(p->Generating("Render"), "[bl-same-frame] the World that let go does not end before the others");
     Frames(*p);
+    CHECK(!p->Generating("Render"));
     CHECK_MESSAGE(!GameGenerating(*p), "[bl-gate-released] faded out: generation ends");
     Frames(*p);
     CHECK_MESSAGE(gameFrames == 1, "[bl-game-starts] then the game runs");

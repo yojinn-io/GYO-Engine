@@ -4,9 +4,11 @@
 // generating while it holds the gate, as the boot logo does while it shows, so the game (its AfterGenerating
 // Systems) starts only after it. Each World's own generation (its Systems' Hold) is judged as before; a World whose
 // own generation is done stays generating while the gate is held and ends it at the first frame after the gate is let
-// go. The orchestration layer counts the Worlds still generating on their own (WorldsLoading), so the holder can wait
-// for them (the boot logo stays while they load). Atomic: a World lent to another thread judges its generation there
-// (O-13).
+// go. Every World judges against the gate as it was when the frame began (RunFrame), so the Worlds of a Product all end
+// their generation in the same frame. The orchestration layer counts the Worlds whose own Systems hold their generation
+// (WorldsHolding), so the holder can wait for them (the boot logo stays while they hold). A World counts from when it is
+// built until a generating frame in which nobody held it. Atomic: a World lent to another thread judges its generation
+// there (O-13).
 
 #include <atomic>
 #include <cstddef>
@@ -27,14 +29,14 @@ public:
     void Release() noexcept;
     [[nodiscard]] bool Held() const noexcept { return holds_.load(std::memory_order_acquire) > 0; }
 
-    // The Worlds whose own Systems held their generation in their last generating frame (a World built and not yet
-    // run is not counted).
-    [[nodiscard]] std::size_t WorldsLoading() const noexcept { return loading_.load(std::memory_order_acquire); }
+    // The Worlds whose own Systems held their generation in their last generating frame, and those built and not yet
+    // judged.
+    [[nodiscard]] std::size_t WorldsHolding() const noexcept { return holding_.load(std::memory_order_acquire); }
 
 private:
     friend class Product;
     std::atomic<std::size_t> holds_{0};
-    std::atomic<std::size_t> loading_{0};
+    std::atomic<std::size_t> holding_{0};
 };
 
 } // namespace GYO::Engine::Orchestration
