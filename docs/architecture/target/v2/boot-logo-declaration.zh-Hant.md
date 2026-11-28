@@ -1,7 +1,7 @@
 # Engine 啟動 Logo 的事前宣告（`v8-arch-gyo2-boot-logo`）
 
 日期：2026-11-28。Engine 任務卡（GYO2 主會話開的卡）。作者 Opus 5.5／high。
-狀態：**草稿，待使用者動工前核准**（第 5 節的決策點；Q3 已定，Q1、Q2、Q4 和 Logo 的授權待答）。核准前不實作。
+狀態：**草稿，待使用者動工前核准**（第 5 節的決策點；Q3 已定，Q1、Q2、Q4、Logo 下面的字、Logo 的授權待答）。核准前不實作。
 
 **使用者原話**（2026-11-28）：「Engine的啟動Logo，可以默認啟用嗎？如果作者不去手動換，就會在。」
 
@@ -73,8 +73,9 @@ Product 層的選項 `BootLogoOptions`（放在 `ProductDescription::options`，
 | `image` | 空字串＝Engine 的 Logo | `"branding/studio_logo.png"`：content root 底下的路徑，照 `asset` 的 `ContentPath` 規則檢查；只收 PNG（`image` 的 `PngLoader` 解碼，和 Godot 一樣只收 PNG） |
 | `background` | 黑 `#000000FF`（和現在的 PvP 開始畫面一樣；Godot 是深灰） | `{20, 30, 60, 255}` |
 | `seconds` | 2.0（見 Q2） | `1.0` |
+| `fill` | 0.3（圖的高度＝視窗短邊的 30%） | `0.5`：作者的圖要大一點 |
 
-- **怎麼縮放**：圖保持比例，整張放進視窗，置中（Godot 自訂圖的預設 Keep）。其他縮放方式現在沒有人要，不加。Engine 的圖會畫成 16:9、四周留透明的邊，所以放滿視窗時大小剛好。
+- **怎麼縮放**（使用者 2026-11-28：「用Unity Logo一樣的size，不要太大。下面還會有字」）：圖保持比例、置中，高度是視窗**短邊**的 `fill` 倍（寬度照比例；寬度超出視窗時再縮到放得下）。照短邊算是參照 Unity 自訂圖的「Fill percentage」（Unity 文件：依螢幕寬或高較小的一邊計算），這樣直式、超寬螢幕都不會太大。Unity 的「Made with Unity」Logo 本身有多大，文件沒有寫數字，Unity 又是閉源，所以查不到：預設 0.3 是我照 Unity 啟動畫面的一般觀感估的，**未確認**，實機看過再調。不用 Godot 的「整張放進視窗」：正方形的 Logo 會撐到上下貼邊（Unity 論壇也有人抱怨 Logo 幾乎佔滿畫面，官方建議在圖的四周墊透明邊）。其他縮放方式沒有人要，不加。
 - **作者的圖讀不到或不是 PNG**：當成啟動錯誤回報，`Product::Build` 失敗，訊息寫路徑和原因。Godot 是印錯誤之後改用預設的 Logo；那等於 Engine 替作者決定了怎麼處理（§1.9「誤りは何が起きたかを伝えるだけ」），所以不照抄。
 - **建置時拿掉**：產品用 `gyo_product_units(... DISABLE_MODULES boot_logo)`，連程式都不帶（如果 Q1 選甲）。
 - `BootLogoStatus`（Product 的共用處）：`Enabled()`、`Showing()`、`Finished()`、`FromAuthor()`（顯示的是作者的圖還是 Engine 的）、圖的寬高。給作者讀，也給測試從外面確認。
@@ -84,7 +85,8 @@ Product 層的選項 `BootLogoOptions`（放在 `ProductDescription::options`，
 - 圖：使用者 2026-11-28 提供（Q3）。1254×1254 的正方形，奶油色的「GYO」、高帽和烏鴉，黑底，有磨損的質感。原檔（webp）和轉出的 PNG 放在主 checkout 的 `build/art-source/boot_logo/`（git 不追蹤；webp 的 SHA-256 `c198eeb9…7ec0`）。
 - 加工（作者自己判斷，不改圖案）：
   - 依亮度把黑底轉成透明。這樣作者只換 `background` 時也不會露出黑色的方框；底色是預設的黑時，看起來和原圖一樣。
-  - 放到 1920×1080 的透明畫布中央，Logo 高度約占畫面的 60%，免得「整張放進視窗」時把 Logo 撐到上下貼邊。
+  - Logo 下面加一行字，和 Logo 做成同一張 PNG（`fill` 量的是整張圖，所以字和 Logo 一起縮放）。用 repo 裡已有的 BIZ UDPGothic（OFL 1.1）畫。字的內容待使用者決定。這樣 `boot_logo` 不需要依賴 text Module。
+  - 不再墊 16:9 的透明畫布：大小由 `fill` 決定。
   - 加工的腳本進 repo，從原檔重做一次就得到同一張圖。
 - 放哪裡：`engine/modules/boot_logo/assets/gyo_boot_logo.png`（原圖進 git）。建置時把它的位元組嵌進執行檔（同 Godot 的 `boot_splash_png`；GYO 的先例是 `sdl_gpu` 的 `EmbeddedShaders`，`plugins/sdl_gpu/CMakeLists.txt:92`）。這樣不依賴作者的 content root 和 catalog，作者什麼都沒準備也會顯示。
 - 授權寫在：`engine/modules/boot_logo/assets/LICENSE.zh-Hant.md`（作者、取得方式、授權），格式照 `assets/object_fps_pvp/LICENSES/SOURCES.zh-Hant.md`。
