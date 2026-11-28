@@ -282,7 +282,8 @@ JSON 裡**沒有程式讀的欄位**：`nailer_v2_viewmodel.json` 的 `muzzle`�
 
 ## 6. 逐位元一致（A/B）
 
-- 工具：#379 的 `build/evidence/gyo2-arena-rules-split/ab.py`（複製到這張卡的證據資料夾）。base＝`origin/gyo2` 的 `9f7201da`，head＝這張卡的建置；`gyo_object_fps_pvp_core_script --report --check` 的每一幀權威 digest 逐行比較，`report` 行（網路登記與 decision dataset，含 `characterDigest`）印差異。
+- 工具：#379 的 `build/evidence/gyo2-arena-rules-split/ab.py`（複製到這張卡的證據資料夾）。base＝`origin/gyo2` 的 `9f7201da`，head＝這張卡的建置；`gyo_object_fps_pvp_core_script --report --check` 的每一幀權威 digest 逐行比較，`report` 行（網路登記與 decision dataset）印差異。
+- 更正（設計審查 S1，2026-11-29）：`report` 行**不含** `characterDigest`，每一幀的 digest 也不含它（`MatchInfo` 的 `HashValue` 是空的，`PvpWorld.cpp:112`）。所以另外用一支 probe（主 checkout `build/evidence/gyo2-weapon-model-apply/digest_probe/`）在 base 與 head 各印一次 `CharacterDigest`，逐值比較。
 - 預期：**digest 全部相同，`report` 也沒有差異**（第 2.1 節：角色的骨架、高度、hitbox 都沒變；Client 的改動不進權威）。
 - 不同時：停下來回報第一個不同的行，不改測試、不調整資料去湊。
 
@@ -316,3 +317,13 @@ JSON 裡**沒有程式讀的欄位**：`nailer_v2_viewmodel.json` 的 `muzzle`�
 - E2 之後畫面的顏色：4×4 色塊貼圖經過取樣，和直接用 `Color8` 底色畫，在 GPU 上是否逐像素相同沒有確認。兩條路的 sRGB 解碼點可能不同，顏色值本身相同。
 - AK 的 `Charge` 的用途、TPS 是否另做低模：要問使用者（第 3.1、3.2 節）。
 - Blender 的匯出設定（是否套用縮放）只從結果推論，沒有看 .blend 檔。
+
+## 10. 實作結果（2026-11-29）
+
+- 核准的選項：A2、B1、C1、D1、E2（使用者「#381 武器套用 核准。」）。第 3.6 節：`Arms.fbx` 與片段檔的骨架與動畫「不確定」，Patchwood AK「全部自己做的」。
+- 和第 4、5 節不同的地方（理由在 dev_log `docs/dev_logs/2026_11_28_gyo2_weapon_model_apply.zh-Hant.md`）：
+  - 第 4.3 節第 1 步：`ParseCatalog` 改用 `ReadContent`（讀 `content.json` 列出的全部 catalog）。
+  - 第 4.3 節第 4 步：槍與手臂不用兩組欄位，改成「同一個片段驅動的模型」清單（`ViewmodelDefinition::models`，純粹的 Code Review 第 2 項）。
+  - 第 4.3 節第 5 步：進度條不另算貼圖（貼圖是模型的相依，載入照舊等 `dependenciesFinished`）；第三人稱的槍一個網格一個實體；身體等手上的槍讀完（或失敗）才生成。
+  - 第 5 節「片段播得出來」：Idle 的 `main_j` 不動（只有手臂在動），改成「槍或手臂有節點在動」；另加「每個對上的節點等於片段檔自己算出的位置」（設計審查 S4）。
+- A/B 與 `CharacterDigest`：見 dev_log「檢驗」。

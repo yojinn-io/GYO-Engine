@@ -157,8 +157,7 @@ struct ClientAssets final {
     std::vector<A::Handle<GYO::Engine::Model::ModelData>> arenaModels;  // by arena index
     A::Handle<GYO::Engine::Model::ModelData> body;       // the character (Player_V20)
     A::Handle<GYO::Engine::Model::ModelData> heldWeapon; // the third-person weapon
-    A::Handle<GYO::Engine::Model::ModelData> viewmodel;  // the first-person weapon
-    A::Handle<GYO::Engine::Model::ModelData> arms;       // the first-person arms (none: in the weapon's model)
+    std::vector<A::Handle<GYO::Engine::Model::ModelData>> viewmodel;  // per model of ViewmodelDefinition::models
     A::Handle<TX::FontData> font;
     std::map<std::string, A::Handle<AU::Clip>> clips;  // by asset id
 };
@@ -286,10 +285,9 @@ struct CharacterPart final {
 };
 void HashValue(K::Hasher&, const CharacterPart&) {}
 
-// One mesh of the first-person weapon's model, or of the arms' (arms: true).
+// One mesh of a first-person model (its index in ViewmodelDefinition::models).
 struct ViewmodelPart final {
-    std::uint32_t mesh = 0;
-    bool arms = false;
+    std::uint32_t model = 0;
 };
 void HashValue(K::Hasher&, const ViewmodelPart&) {}
 
@@ -510,11 +508,11 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
     if (rules->character) a.body = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(rules->character->bodyAssetId));
     const ViewmodelDefinition& viewmodel = scene->presentation->viewmodel;
     a.heldWeapon = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.heldModel));
-    a.viewmodel = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.weaponModel));
-    if (!viewmodel.armsModel.empty()) a.arms = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.armsModel));
-    if (!scene->presentation->viewmodel.reloadSound.empty() && a.clips.count(scene->presentation->viewmodel.reloadSound) == 0) {
-        const std::string& id = scene->presentation->viewmodel.reloadSound;
-        a.clips[id] = requests->Load<AU::Clip>(A::AssetId(id));
+    for (const ViewmodelModel& model : viewmodel.models) {
+        a.viewmodel.push_back(requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(model.asset)));
+    }
+    if (!viewmodel.reloadSound.empty() && a.clips.count(viewmodel.reloadSound) == 0) {
+        a.clips[viewmodel.reloadSound] = requests->Load<AU::Clip>(A::AssetId(viewmodel.reloadSound));
     }
     a.font = requests->Load<TX::FontData>(A::AssetId("object_fps_pvp.font.ui"));
     for (const present::SoundSettings::Cue& cue : scene->presentation->sound.cues) {
@@ -769,6 +767,11 @@ R::Color8 MaterialColor(const GYO::Engine::Model::ModelData& model, const std::u
     return R::Color8{byte(c[0]), byte(c[1]), byte(c[2]), static_cast<std::uint8_t>(std::lround(std::clamp(c[3], 0.0F, 1.0F) * 255.0F))};
 }
 
+// Neither loaded nor failed yet: what waits for it waits (a failed one is left out).
+bool Pending(const WA::AssetView& view, const A::Handle<GYO::Engine::Model::ModelData>& handle) {
+    return view.Get(handle) == nullptr && view.State(handle) != A::AssetState::Failed;
+}
+
 // A mesh of a model drawn with its own material: the material's texture when the catalog has it (the image the
 // model's file names), else its base colour. With a texture the colour stays white: Blender writes its Base Color
 // socket's own value beside a texture linked to that socket, a value it does not draw with.
@@ -840,8 +843,8 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     return {};
 }
 
-// The parts of every other player that has none, once the models are loaded: one entity per body mesh, and one per
-// mesh of the weapon in its hand (a weapon that failed to load: the body without it).
+// The parts of every other player: one entity per body mesh once the body is loaded, and one per mesh of the weapon in
+// its hand once that is loaded (each made once per player; a weapon that fails: the body without it).
 K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientAssets> assets,
                               K::Res<WA::AssetView> view, K::Res<WA::AssetRequests> requests,
                               K::Query<K::Read<PW::Owner>> players, K::Query<K::Read<CharacterPart>> parts,
@@ -849,22 +852,21 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
                               K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, CharacterPart>> spawnHeld) {
     const GYO::Engine::Model::ModelData* body = view->Get(assets->body);
     if (body == nullptr) return {};
-    const GYO::Engine::Model::ModelData* held = view->Get(assets->heldWeapon);
-    if (held == nullptr && view->State(assets->heldWeapon) != A::AssetState::Failed) return {};
     // The poses are the rig's (read from the same file): the drawn copy must have its nodes.
     if (!rules->character || body->nodes.size() != rules->character->body->nodes.size()) {
         return Failed("the body model the store loaded does not have the character's nodes");
     }
-    std::map<K::EntityId, bool> shown;
-    parts.ForEach([&](K::EntityId, const CharacterPart& part) { shown[part.player] = true; });
+    const GYO::Engine::Model::ModelData* held = view->Get(assets->heldWeapon);
+    std::set<K::EntityId> withBody, withHeld;
+    parts.ForEach([&](K::EntityId, const CharacterPart& part) { (part.mesh == kHeld ? withHeld : withBody).insert(part.player); });
     for (const K::EntityId player : players.Entities()) {
-        if (players.Get<PW::Owner>(player)->userId == user->userId || shown.count(player) != 0) continue;
-        for (std::uint32_t m = 0; m < body->meshes.size(); ++m) {
+        if (players.Get<PW::Owner>(player)->userId == user->userId) continue;
+        for (std::uint32_t m = 0; withBody.count(player) == 0 && m < body->meshes.size(); ++m) {
             auto spawned = spawnBody.New(MeshOf(assets->body, *body, m, *requests), T::Transform{}, T::GlobalTransform{}, R::SkinPose{},
                                          CharacterPart{player, m});
             if (!spawned) return Base::Err(std::move(spawned).error());
         }
-        for (std::uint32_t m = 0; held != nullptr && m < held->meshes.size(); ++m) {
+        for (std::uint32_t m = 0; held != nullptr && withHeld.count(player) == 0 && m < held->meshes.size(); ++m) {
             auto spawned = spawnHeld.New(MeshOf(assets->heldWeapon, *held, m, *requests), T::Transform{}, T::GlobalTransform{},
                                          CharacterPart{player, kHeld});
             if (!spawned) return Base::Err(std::move(spawned).error());
@@ -897,20 +899,18 @@ K::SystemResult PoseViewmodel(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
                               K::Query<K::Read<ViewmodelPart>, K::Write<R::SkinPose>, K::Write<R::RenderLayers>, K::Write<T::Transform>> parts,
                               K::ResMut<ClientCharacters> characters) {
     const ViewmodelDefinition& viewmodel = scene->presentation->viewmodel;
-    if (!viewmodel.weapon) return {};
+    if (viewmodel.models.empty()) return {};
     const std::uint64_t step = sim->stepNanoseconds;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
                         const PW::HitRecord& hits) {
         if (owner.userId != user->userId) return;
         const sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, *rules, sim->tick, step);
-        // The clip file sampled once; its values drive the weapon's and the arms' nodes by name.
+        // The clip file sampled once; its values drive each model's nodes by name.
         const auto [clip, seconds] = ViewmodelClipAt(viewmodel, input);
         std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
-        GYO::Engine::Model::SampleClip(clip->source->nodes, clip->source->clips[clip->clip], seconds,
-                                       clip == &viewmodel.idle ? GYO::Engine::Model::Wrap::Loop : GYO::Engine::Model::Wrap::Clamp, sampled);
-        std::vector<Math::Matrix4> weaponNodes, armsNodes;
-        PoseViewmodelModel(*viewmodel.weapon, clip->weapon, sampled, weaponNodes);
-        if (viewmodel.arms) PoseViewmodelModel(*viewmodel.arms, clip->arms, sampled, armsNodes);
+        GYO::Engine::Model::SampleClip(clip->source->nodes, clip->source->clips[clip->clip], seconds, clip->wrap, sampled);
+        std::vector<std::vector<Math::Matrix4>> poses(viewmodel.models.size());
+        for (std::size_t i = 0; i < poses.size(); ++i) PoseViewmodelModel(*viewmodel.models[i].model, clip->bindings[i], sampled, poses[i]);
         // A dead player's view has no weapon: its parts leave the viewmodel camera's layer.
         const std::uint32_t mask = combat.life == sim::LifeState::Dead ? 0U : 1U << kViewLayer;
         // The recoil: from the frame that first sees a new shot (the prediction's, at once), on the frame's clock.
@@ -927,7 +927,7 @@ K::SystemResult PoseViewmodel(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
         const T::Transform placement = ViewmodelPlacement(viewmodel, recoil);
         parts.ForEach([&](K::EntityId, const ViewmodelPart& part, K::Mut<R::SkinPose> pose, K::Mut<R::RenderLayers> layers,
                           K::Mut<T::Transform> transform) {
-            pose->nodes = part.arms ? armsNodes : weaponNodes;
+            pose->nodes = poses[part.model];
             if (layers.Read().mask != mask) layers->mask = mask;
             // (Written only when it moves: at rest nothing changes.)
             const T::Transform& now = transform.Read();
@@ -956,30 +956,32 @@ K::SystemResult PoseViewmodel(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
     return {};
 }
 
-// The first-person weapon's parts, once its model and the arms' are loaded: one entity per mesh of each.
+// The first-person weapon's parts, once its models are loaded (a failed one is left out): one entity per mesh.
 K::SystemResult AddViewmodel(K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<WA::AssetRequests> requests,
                              K::Query<K::Read<ViewmodelPart>> parts, K::Res<ClientScene> scene,
                              K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, R::SkinPose, ViewmodelPart, R::RenderLayers,
                                                 K::ChildOf>> spawn) {
     if (parts.Count() != 0) return {};
-    const GYO::Engine::Model::ModelData* weapon = view->Get(assets->viewmodel);
-    if (weapon == nullptr) return {};
-    const GYO::Engine::Model::ModelData* arms = assets->arms.Id().Empty() ? nullptr : view->Get(assets->arms);
-    if (!assets->arms.Id().Empty() && arms == nullptr && view->State(assets->arms) != A::AssetState::Failed) return {};
+    const ViewmodelDefinition& viewmodel = scene->presentation->viewmodel;
+    for (const auto& handle : assets->viewmodel) {
+        if (Pending(*view, handle)) return {};
+    }
     // Under the viewmodel camera, at the fixed placement: it follows the camera (Bevy's first-person view model,
     // examples/camera/first_person_view_model.rs: the arms are a child of the camera).
-    const T::Transform placement = ViewmodelPlacement(scene->presentation->viewmodel);
-    const auto add = [&](const A::Handle<GYO::Engine::Model::ModelData>& handle, const GYO::Engine::Model::ModelData& model,
-                         const bool isArms) -> K::SystemResult {
-        for (std::uint32_t m = 0; m < model.meshes.size(); ++m) {
-            auto spawned = spawn.New(MeshOf(handle, model, m, *requests), placement, T::GlobalTransform{T::ToMatrix(placement)},
-                                     R::SkinPose{}, ViewmodelPart{m, isArms}, R::RenderLayers{1U << kViewLayer}, K::ChildOf{kViewCamera});
+    const T::Transform placement = ViewmodelPlacement(viewmodel);
+    for (std::uint32_t i = 0; i < assets->viewmodel.size(); ++i) {
+        const GYO::Engine::Model::ModelData* model = view->Get(assets->viewmodel[i]);
+        if (model == nullptr) continue;
+        // The poses are of the copy the definition read (the same file): the drawn copy must have its nodes.
+        if (model->nodes.size() != viewmodel.models[i].model->nodes.size()) {
+            return Failed("the first-person model the store loaded does not have the definition's nodes: " + viewmodel.models[i].asset);
+        }
+        for (std::uint32_t m = 0; m < model->meshes.size(); ++m) {
+            auto spawned = spawn.New(MeshOf(assets->viewmodel[i], *model, m, *requests), placement, T::GlobalTransform{T::ToMatrix(placement)},
+                                     R::SkinPose{}, ViewmodelPart{i}, R::RenderLayers{1U << kViewLayer}, K::ChildOf{kViewCamera});
             if (!spawned) return Base::Err(std::move(spawned).error());
         }
-        return {};
-    };
-    if (auto added = add(assets->viewmodel, *weapon, false); !added) return added;
-    if (arms != nullptr) return add(assets->arms, *arms, true);
+    }
     return {};
 }
 
@@ -1230,8 +1232,7 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<WA::AssetView
         const ClientAssets& a = *assets;
         add(a.body);
         add(a.heldWeapon);
-        add(a.viewmodel);
-        add(a.arms);
+        for (const auto& model : a.viewmodel) add(model);
         add(a.font);
         for (const auto& [id, clip] : a.clips) add(clip);
         if (const Ui::UiRoot* overlay = roots.Get<Ui::UiRoot>(kOverlay)) {
@@ -2047,7 +2048,10 @@ public:
         auto content = A::ReadContent(root_);
         if (!content) throw std::runtime_error(root_ + ": " + Base::Describe(content.error()));
         for (A::Catalog& catalog : content->catalogs) {
-            for (A::CatalogEntry& entry : catalog.assets) entries_.emplace(entry.id.Text(), std::move(entry));
+            for (A::CatalogEntry& entry : catalog.assets) {
+                std::string id = entry.id.Text();
+                entries_.emplace(std::move(id), std::move(entry));
+            }
         }
     }
 
@@ -2056,7 +2060,7 @@ public:
         if (found == entries_.end()) throw std::runtime_error("the catalog has no '" + id + "'");
         return found->second;
     }
-    [[nodiscard]] std::string Text(const std::string& id) const { return client::Text(fs_, A::JoinContentRoot(root_, Entry(id).path)); }
+    [[nodiscard]] std::string TextOf(const std::string& id) const { return Text(fs_, A::JoinContentRoot(root_, Entry(id).path)); }
 
     // A model with the entry's settings, without its textures (only its nodes, skins and clips are used here); each
     // id read once.
@@ -2088,21 +2092,25 @@ private:
 // (until a weapon definition or the mode names them: weapon-model research W1).
 constexpr const char* kViewmodelWeapon = "object_fps_pvp.weapon.nailer_v2";
 constexpr const char* kPlayerPresentation = "object_fps_pvp.player.presentation";
+// The gyo.anim_events version read: the events of each clip of a clip file.
+constexpr std::int64_t kAnimEventsVersion = 2;
 
 ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weaponId) {
     ViewmodelDefinition viewmodel;
-    const auto definitionDocument = data::ParseDocument(files.Text(weaponId));
+    const auto definitionDocument = data::ParseDocument(files.TextOf(weaponId));
     const auto definition = data::AsObject(definitionDocument.Root(), weaponId);
-    // The models drawn: their nodes and skins, to pose.
-    viewmodel.weaponModel = data::String(data::Member(definition, "model_asset_id"), "model_asset_id");
-    viewmodel.weapon = files.Model(viewmodel.weaponModel);
-    if (data::HasMember(definition, "arms_model_asset_id")) {
-        viewmodel.armsModel = data::String(data::Member(definition, "arms_model_asset_id"), "arms_model_asset_id");
-        viewmodel.arms = files.Model(viewmodel.armsModel);
+    // The models the clips drive: their nodes and skins, to pose.
+    for (const char* member : {"model_asset_id", "arms_model_asset_id"}) {
+        if (!data::HasMember(definition, member)) continue;
+        ViewmodelModel model;
+        model.asset = data::String(data::Member(definition, member), member);
+        model.model = files.Model(model.asset);
+        viewmodel.models.push_back(std::move(model));
     }
-    // The clips: each role's clip file, bound to both models.
+    if (viewmodel.models.empty()) throw std::runtime_error(weaponId + ": no model_asset_id");
+    // The clips: each role's clip file, bound to every model.
     const std::string setId = data::String(data::Member(definition, "animation_set_asset_id"), "animation_set_asset_id");
-    const auto setDocument = data::ParseDocument(files.Text(setId));
+    const auto setDocument = data::ParseDocument(files.TextOf(setId));
     const auto clips = data::AsObject(data::Member(data::AsObject(setDocument.Root(), setId), "clips"), setId + " clips");
     const auto clipOf = [&](const std::string_view role) {
         const auto entry = data::AsObject(data::Member(clips, role), setId + " clip");
@@ -2113,14 +2121,11 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
         const auto found = clip.source->FindClip(name);
         if (!found) throw std::runtime_error(clip.asset + ": no clip '" + name + "'");
         clip.clip = *found;
-        std::string error;
-        auto weapon = BindViewmodelNodes(clip.source->nodes, *viewmodel.weapon, error);
-        if (!weapon) throw std::runtime_error(clip.asset + " to " + viewmodel.weaponModel + ": " + error);
-        clip.weapon = std::move(*weapon);
-        if (viewmodel.arms) {
-            auto arms = BindViewmodelNodes(clip.source->nodes, *viewmodel.arms, error);
-            if (!arms) throw std::runtime_error(clip.asset + " to " + viewmodel.armsModel + ": " + error);
-            clip.arms = std::move(*arms);
+        for (const ViewmodelModel& model : viewmodel.models) {
+            std::string error;
+            auto bound = BindViewmodelNodes(clip.source->nodes, *model.model, error);
+            if (!bound) throw std::runtime_error(clip.asset + " to " + model.asset + ": " + error);
+            clip.bindings.push_back(std::move(*bound));
         }
         return clip;
     };
@@ -2128,12 +2133,19 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     viewmodel.shoot = clipOf("Shoot");
     viewmodel.reload = clipOf("Reload");
     viewmodel.draw = clipOf("Draw");
+    viewmodel.hide = clipOf("Hide");
+    viewmodel.idle.wrap = GYO::Engine::Model::Wrap::Loop;
     // Where it sits: the anchor node of the idle pose's start (in the Idle clip file's own nodes) at the offset,
     // turned (master's ComposeEulerXYZ: X, then Y, then Z).
     const std::string anchorName = data::String(data::Member(definition, "anchor_node"), "anchor_node");
     const GYO::Engine::Model::ModelData& idle = *viewmodel.idle.source;
     const auto anchor = idle.FindNode(anchorName);
     if (!anchor) throw std::runtime_error(viewmodel.idle.asset + ": no node '" + anchorName + "'");
+    // It places the weapon: the weapon's node of that name must be the one the clip drives.
+    const auto& toWeapon = viewmodel.idle.bindings.front();
+    if (std::none_of(toWeapon.begin(), toWeapon.end(), [&](const GYO::Engine::Model::JointBinding& b) { return b.source == *anchor; })) {
+        throw std::runtime_error(viewmodel.models.front().asset + ": no node '" + anchorName + "' bound to the Idle clip");
+    }
     std::vector<GYO::Engine::Model::LocalTransform> local(idle.nodes.size());
     GYO::Engine::Model::SampleClip(idle.nodes, idle.clips[viewmodel.idle.clip], 0.0F, GYO::Engine::Model::Wrap::Clamp, local);
     std::vector<Math::Matrix4> nodes(local.size());
@@ -2153,9 +2165,9 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     viewmodel.recoilRecoveryPerSecond = static_cast<float>(data::Number(data::Member(recoil, "recovery_per_second"), "recoil recovery_per_second"));
     // The reload's event (gyo.anim_events version 2: the events of each clip of a clip file) and its sound.
     const std::string eventsId = data::String(data::Member(definition, "animation_events_asset_id"), "animation_events_asset_id");
-    const auto eventsDocument = data::ParseDocument(files.Text(eventsId));
+    const auto eventsDocument = data::ParseDocument(files.TextOf(eventsId));
     const auto events = data::AsObject(eventsDocument.Root(), eventsId);
-    if (data::Integer(data::Member(events, "version"), "version") != 2) throw std::runtime_error(eventsId + ": unsupported version");
+    if (data::Integer(data::Member(events, "version"), "version") != kAnimEventsVersion) throw std::runtime_error(eventsId + ": unsupported version");
     const auto eventClips = data::Member(events, "clips").AsArray();
     if (!eventClips) throw std::runtime_error(eventsId + ": clips is not an array");
     const std::string& reloadName = viewmodel.reload.source->clips[viewmodel.reload.clip].name;
@@ -2178,17 +2190,17 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     }
     if (!found) throw std::runtime_error(eventsId + ": the reload clip has no magazine_in");
     const std::string soundsId = data::String(data::Member(definition, "event_sounds_asset_id"), "event_sounds_asset_id");
-    const auto soundsDocument = data::ParseDocument(files.Text(soundsId));
+    const auto soundsDocument = data::ParseDocument(files.TextOf(soundsId));
     const auto soundEvents = data::AsObject(data::Member(data::AsObject(soundsDocument.Root(), soundsId), "events"), "events");
     const auto magazine = data::AsObject(data::Member(soundEvents, "magazine_in"), "magazine_in");
     viewmodel.reloadSound = data::String(data::Member(magazine, "sound_asset_id"), "sound_asset_id");
     viewmodel.reloadSoundSync = static_cast<float>(data::Number(data::Member(magazine, "sync_seconds"), "sync_seconds"));
     viewmodel.reloadSoundGain = static_cast<float>(data::Number(data::Member(magazine, "gain"), "gain"));
     // The third-person weapon: the player's presentation names its definition, which names its model.
-    const auto presentationDocument = data::ParseDocument(files.Text(kPlayerPresentation));
+    const auto presentationDocument = data::ParseDocument(files.TextOf(kPlayerPresentation));
     const auto weapon = data::AsObject(data::Member(data::AsObject(presentationDocument.Root(), kPlayerPresentation), "weapon"), "weapon");
     const std::string heldId = data::String(data::Member(weapon, "character_asset_id"), "weapon character_asset_id");
-    const auto heldDocument = data::ParseDocument(files.Text(heldId));
+    const auto heldDocument = data::ParseDocument(files.TextOf(heldId));
     viewmodel.heldModel = data::String(data::Member(data::AsObject(heldDocument.Root(), heldId), "model_asset_id"), "model_asset_id");
     return viewmodel;
 }

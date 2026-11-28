@@ -26,12 +26,13 @@ Owner：「任務卡」武器模型分檔的套用。分支 `claude/gyo2-weapon-
   - `viewmodel.anim_events.json`：version 2，`clips` 是 `{model_asset_id, clip, events}` 的陣列（C1）。
   - `world/character.json`：拿掉 `material_overrides`。
 - **程式**（只改 `games/object_fps_pvp/src/client/ClientWorld.cpp` 與它的標頭；Engine 不改）：
-  - `LoadViewmodel` 經 catalog 讀（`asset::ReadContent`；同一個 id 只讀一次）：武器定義、槍與手臂的模型、四個 role 的片段檔、事件、聲音；第三人稱的槍從 `presentation.json` 的 `weapon.character_asset_id` 找，不再用 `../world/` 的相對路徑。
+  - `LoadViewmodel` 經 catalog 讀（`asset::ReadContent`；同一個 id 只讀一次）：武器定義、片段驅動的模型（`ViewmodelDefinition::models`：槍的，以及定義寫了 `arms_model_asset_id` 時手臂的）、五個 role 的片段檔（`Hide` 現在沒人播，也讀進來對骨，檔壞了讀檔就失敗）、事件、聲音；第三人稱的槍從 `presentation.json` 的 `weapon.character_asset_id` 找，不再用 `../world/` 的相對路徑。
   - `BindViewmodelNodes`（公開，給測試用）：`BindByName` 之後檢查每一根蒙皮骨都對上、對上的節點的父節點也對到來源的父節點；不合就讀檔失敗，錯誤寫片段檔、模型與節點名。
-  - `PoseViewmodelModel`（公開）：rest，再把對上的節點換成取樣值，`ComputeModelSpace`。`PoseViewmodel` 取樣片段檔一次，分別算槍與手臂；`ViewmodelPart` 記它屬於哪一邊。
-  - 錨點改從 Idle 片段檔自己的節點算（值和一體檔相同：宣告第 2.2 節）。
+  - `PoseViewmodelModel`（公開）：rest，再把對上的節點換成取樣值，`ComputeModelSpace`。`PoseViewmodel` 取樣片段檔一次，每個模型各算一次；`ViewmodelPart` 記它是第幾個模型。循環與否是片段的屬性（`ViewmodelClip::wrap`，Idle 循環）。
+  - 錨點從 Idle 片段檔自己的節點算（值和一體檔相同：宣告第 2.2 節），並檢查槍的模型有這個節點、而且對上了骨。
+  - `AddViewmodel` 和 `AddCharacters` 一樣檢查 store 的那份模型有定義那份的節點數；兩邊「等它讀完，失敗就略過」共用 `Pending`。
   - E2：`MeshOf` 給每個網格「材質的貼圖（catalog 有的話）或底色」。有貼圖時顏色是白色：Blender 在貼圖接到 Base Color 時，FBX 仍寫那個插槽自己的值（槍是 0.8），畫的時候不用它；舊程式也是有貼圖就用白色。拿掉 `materialImages`、`heldImage`、`viewmodelImages`、`heldWeaponImage`。貼圖是模型的相依（`FbxLoader` 依路徑宣告），載入的進度照舊等 `dependenciesFinished`；進度條本身不另算這些圖（宣告第 4.3 節第 5 條說「算進去」，但圖的 Handle 要等模型讀完才知道，所以沒做）。
-  - 第三人稱的槍：每個網格一個實體（舊程式只畫第 0 個網格）；槍讀不到時照舊顯示身體（`Failed` 時不等它）。
+  - 第三人稱的槍：每個網格一個實體（舊程式只畫第 0 個網格）。身體與手上的槍各自在自己的模型讀完時生成、每個玩家各一次；槍讀不到時只有身體。
   - `RequestAssets`：viewmodel 的模型 id 從定義來，多要手臂的模型。
   - `CharacterRig.cpp` 只改一行註解（`textures = false` 的理由）。
 - **文件**：
@@ -41,4 +42,41 @@ Owner：「任務卡」武器模型分檔的套用。分支 `claude/gyo2-weapon-
 
 ## 檢驗
 
-（A/B、突變、審查的結果在下面幾節補上。）
+- 既有測試不改期望值。改的是 API 換了（待機姿勢的測試從一體檔改成槍＋手臂，斷言不變）。
+- 新測試：讀出槍、手臂與五個片段檔；每個片段多個時刻，槍與手臂共有的節點逐位元相同、每個對上的節點等於片段檔自己算出的位置（設計審查 S4）、片段播放時有節點在動；造出來的節點清單：少一根蒙皮骨、父節點不同、根掛到別的節點下都讀檔失敗；出貨模型的每個貼圖引用都是 catalog 的 image 列而且檔案存在；Frame World 裡槍與手臂各自的部件、姿勢與貼圖；對手的身體與手上的槍用材質的貼圖、顏色白色（設計審查 S3）。
+- 本機（macOS x86_64，preset `test`）：`object_fps_pvp.*` 加 model／asset 相關，24 項全過。
+- 身體用到的材質是 14 個，不是 15 個：`V08 skin_shadow` 沒有網格在用（交付的檔就是這樣）。它的 PNG 仍被模型檔引用，是模型的相依。
+
+## A/B 與 `CharacterDigest`
+
+- `ab.py`（從 #379 複製，主 checkout `build/evidence/gyo2-weapon-model-apply/`），base＝`origin/gyo2` 的 `6ad34284`（這條線最後合進來的 `gyo2`，含 #370），head＝這張卡的建置：**權威 digest 1257 行逐位元組相同；report 沒有差異**。
+- 設計審查 S1 指出：每一幀的 digest 與 `report` 行都不含 `characterDigest`（`MatchInfo` 的 `HashValue` 是空的），宣告第 6 節原本的描述不對（已更正）。另寫 probe（`digest_probe/`：借用 core script 的編譯與連結命令，在兩棵建置樹各編一次）印 `LoadGameContent` 的 `characterDigest`：base 與 head 都是 `2fac5911fb58b17b`，重算的值也相同。
+
+## 設計審查與純粹的 Code Review
+
+- 設計審查（Opus／high，唯讀）：沒有 blocker，4 個 should、9 個 nit。
+  - 採用：S1（`CharacterDigest` 另外直接比，見上一節；宣告第 6 節更正）、S2（`Hide` 讀進來並對骨）、S3（第三人稱的貼圖測試＋「等手上的槍」的突變）、S4（和片段檔自己的姿勢比）、N3（素材標準第 3.1 節第 6 條補「有貼圖時不用 FBX 的底色」，測試也確認顏色是白色）、N4（`AddViewmodel` 的節點數檢查）、N5（錨點要在槍的模型裡對上骨）。
+  - 不採：N6（catalog 種類的檢查：store 本來就會拒絕，這裡不加守衛）。
+  - 記下：N7（貼圖對不到 catalog 時畫成白色，Client 沒有輸出 `AssetReadiness::failures`；出貨內容由測試守住）、N8（對骨只檢查蒙皮骨：Patchwood AK 是剛體階層、沒有 skin，進遊戲時要另外想）、N9（讀 catalog 有兩套：`CharacterRig` 的 `ReadCatalog` 與這裡的 `ContentFiles`；anim_events 有多個項目符合時取最後一個）。N1、N2 判定合理。
+- 純粹的 Code Review（Fable／high，只給範圍）：13 項。
+  - 採用：第 2 項（槍與手臂改成「片段驅動的模型」清單，`if (arms)` 的分支拿掉，沒有手臂檔＝清單少一個；`ViewmodelPart::mesh` 沒人讀，拿掉）、第 7 項（循環與否放進 `ViewmodelClip::wrap`）、第 8 項（`ContentFiles::Text` 改名 `TextOf`）、第 11 項（`Pending`）、第 1 項的一部分（`AddViewmodel` 的節點數檢查）、第 6 項的一部分（事件檔版本的具名常數）、第 13 項（`reloadSound` 用區域變數、`emplace` 先取 key）。
+  - 不採，記成後續：
+    - 第 1 項的其他部分：`ContentFiles` 提到共用的位置、`CharacterRig` 改用它，會動 `CharacterRig`，不在這張卡。
+    - 第 3 項：第三人稱的槍歸誰，是 W1 `weapon.json` 的事。
+    - 第 4 項：嚴格的對骨、套用對骨移進 Engine 的 model 層，改 Engine。
+    - 第 5 項：「有貼圖時底色怎麼辦」在 loader 正規化，改 Engine。
+    - 第 6 項的事件通用化：事件現在只有 `magazine_in` 一個。
+    - 第 10 項：每幀的配置，沒有量到問題。
+  - 不採：第 12 項的逐位元比較是宣告要的（「逐位元相同」）；內容掃描的測試留在 client 測試（它檢查的是 Client 畫的那條路）。
+
+## 突變
+
+D184：新的、find 在改動範圍的、殺它的測試被改到的。
+
+- 第 1 輪（`806dfcee`）：新增 7 個＋改寫 find 的 `pvp-character-not-shown`，**8/8 killed**。
+- 審查處置後：
+  - `pvp-viewmodel-arms-share-pose`、`pvp-viewmodel-arms-not-drawn`、`pvp-character-not-shown` 的 find 跟著程式改；新增 `pvp-viewmodel-idle-clamped`。
+  - 新增過 `pvp-held-not-waited`（身體等手上的槍）：**survived**。測試裡對手出現時槍早就讀完，「等」觀察不到。判斷這個等待本身不該存在（身體與槍綁在一起，槍晚到就永遠不畫），改成兩者各自生成，突變換成 `pvp-held-not-drawn`。
+  - `pvp-held-not-drawn` 第一次也 survived：`cases` 寫成測試全名的前段，裡面有逗號，doctest 的 `-tc` 在逗號切開，結果一個測試都沒跑。改成 `client: it connects*` 後 killed。
+  - 最後一輪：**10/10 killed**（log：主 checkout `build/evidence/gyo2-weapon-model-apply/mutations-run3.log` 與之後單跑的一個）。
+- 最後的程式上 A/B 再跑一次（`ab-final/`）：權威 digest 1257 行逐位元組相同、report 沒有差異。

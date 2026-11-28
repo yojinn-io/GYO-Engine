@@ -99,7 +99,7 @@ assets/object_fps_pvp/
 3. **敵人拿槍用武器的 `world/`**：和別人看玩家拿槍是同一份；敵人不需要 `viewmodel/`。怪物的爪子、酸液是怪物模型的一部分，不放 `weapons/`。
 4. **每把槍的第三人稱持槍片段放武器的 `world/animations/`**：誰拿這把槍誰就用。片段直接取自共用動畫庫時，留在 `animations/<library>/`，不複製。
 5. **武器的動作跟著武器**：第一人稱的片段（含拔槍 `Draw`、收槍 `Hide`）放 `weapons/<weapon>/viewmodel/animations/`；換槍＝舊武器的 `Hide` 接新武器的 `Draw`，不另做片段。手臂的模型檔只有骨架與網格；空手的片段（手上沒有武器時）放 `characters/player/arms/animations/`，有需求時才建。播放時取樣片段檔一次，照骨頭名字（`BindByName`）把姿勢複製給槍與手臂。
-6. **貼圖由模型檔引用**：模型的材質以相對路徑（`../textures/X.png`）引用貼圖，Client 照這個引用畫（catalog 的模型列不關 `textures`）。所以搬貼圖時要一起重新匯出模型；不另寫材質對應表。
+6. **貼圖由模型檔引用**：模型的材質以相對路徑（`../textures/X.png`）引用貼圖，Client 照這個引用畫（catalog 的模型列不關 `textures`）。所以搬貼圖時要一起重新匯出模型；不另寫材質對應表。材質有貼圖時，Client 不用 FBX 裡的底色（顏色用白色）：Blender 在貼圖接到 Base Color 時，仍把那個插槽自己的值寫進 FBX，畫的時候不用它。
 
 ## 4. 命名
 

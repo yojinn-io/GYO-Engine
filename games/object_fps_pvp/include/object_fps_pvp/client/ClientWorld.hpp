@@ -60,6 +60,7 @@
 
 #include "engine/image/ImageData.hpp"
 #include "engine/math/linear/Quaternion.hpp"
+#include "engine/model/Animation.hpp"
 #include "engine/model/ModelData.hpp"
 #include "engine/model/Retarget.hpp"
 #include "engine/transform/Transform.hpp"
@@ -75,27 +76,35 @@ namespace object_fps_pvp::client {
 
 namespace O = GYO::Engine::Orchestration;
 
+// A model the first-person clips drive: its asset id (the asset store's copy is drawn) and its nodes and skins (the
+// copy here is posed).
+struct ViewmodelModel final {
+    std::string asset;
+    std::shared_ptr<const GYO::Engine::Model::ModelData> model;
+};
+
 // One clip of the first-person weapon (a role of its animation set): the clip file it is in (a skeleton and the
-// clip, sampled once) and which of that file's nodes drive the nodes of the weapon's and the arms' models (bound by
-// name, as the character's clips are: BindViewmodelNodes).
+// clip, sampled once), how it is sampled past its end, and which of that file's nodes drive the nodes of each model
+// (bound by name, as the character's clips are: BindViewmodelNodes).
 struct ViewmodelClip final {
     std::string asset;                                           // the clip file's asset id
     std::shared_ptr<const GYO::Engine::Model::ModelData> source;  // its nodes and clips
     std::uint32_t clip = 0;                                      // in source->clips
-    std::vector<GYO::Engine::Model::JointBinding> weapon, arms;  // source node -> the weapon's / the arms' node
+    GYO::Engine::Model::Wrap wrap = GYO::Engine::Model::Wrap::Clamp;
+    // One list per model of ViewmodelDefinition::models, in its order: source node -> that model's node.
+    std::vector<std::vector<GYO::Engine::Model::JointBinding>> bindings;
 
     [[nodiscard]] float Duration() const { return source->clips[clip].duration; }
 };
 
 // The first-person weapon (weapons/<weapon>/viewmodel/*.json, its models and clip files): where it sits before the
-// viewmodel camera, its clips, and the reload's sound on the clip's magazine_in event. The weapon's and the arms'
-// models are drawn from the asset store; the copies here give their nodes to pose.
+// viewmodel camera, its clips, and the reload's sound on the clip's magazine_in event.
 struct ViewmodelDefinition final {
-    std::string weaponModel;                                     // the weapon's model (asset id)
-    std::string armsModel;                                       // the arms' model; empty: the weapon's model has them
-    std::shared_ptr<const GYO::Engine::Model::ModelData> weapon;  // their nodes and skins (arms: null when empty)
-    std::shared_ptr<const GYO::Engine::Model::ModelData> arms;
-    ViewmodelClip idle, shoot, reload, draw;
+    // The models the clips drive: the weapon's, then the arms' when the definition names them (arms_model_asset_id;
+    // else the weapon's model has them).
+    std::vector<ViewmodelModel> models;
+    // Hide is read and bound (its file is checked) though nothing plays it yet: changing weapons plays it.
+    ViewmodelClip idle, shoot, reload, draw, hide;
     GYO::Engine::Math::Vec3 anchor{};                          // the anchor node at the Idle clip's start
     GYO::Engine::Math::Vec3 offset{};                          // before the camera, in its space
     GYO::Engine::Math::Quaternion rotation{};

@@ -217,8 +217,8 @@
     "port-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "if (body == nullptr) return {};\n    const GYO::Engine::Model::ModelData* held = view->Get(assets->heldWeapon);",
-   "replace": "return {};\n    const GYO::Engine::Model::ModelData* held = view->Get(assets->heldWeapon);",
+   "find": "if (body == nullptr) return {};\n    // The poses are the rig's",
+   "replace": "return {};\n    // The poses are the rig's",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client:*",
    "expect": "every mesh of the model"
@@ -4490,8 +4490,8 @@
     "weapon-model-apply-declaration 4.3 (4)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "            pose->nodes = part.arms ? armsNodes : weaponNodes;",
-   "replace": "            pose->nodes = weaponNodes;",
+   "find": "            pose->nodes = poses[part.model];",
+   "replace": "            pose->nodes = poses.front();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the first-person weapon and arms are drawn*",
    "expect": "pvp-viewmodel-part-pose"
@@ -4503,8 +4503,8 @@
     "weapon-model-apply-declaration 4.3 (5)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (arms != nullptr) return add(assets->arms, *arms, true);",
-   "replace": "",
+   "find": "    for (std::uint32_t i = 0; i < assets->viewmodel.size(); ++i) {",
+   "replace": "    for (std::uint32_t i = 0; i < 1; ++i) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the first-person weapon and arms are drawn*",
    "expect": "pvp-viewmodel-arms-drawn"
@@ -4521,6 +4521,32 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the first-person weapon and arms are drawn*",
    "expect": "pvp-model-texture-drawn"
+  },
+  {
+   "id": "pvp-viewmodel-idle-clamped",
+   "what": "the first-person idle clip is held at its end instead of looping",
+   "guards": [
+    "weapon-model-apply pure code review 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    viewmodel.idle.wrap = GYO::Engine::Model::Wrap::Loop;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the first-person arms follow*",
+   "expect": "Wrap::Loop"
+  },
+  {
+   "id": "pvp-held-not-drawn",
+   "what": "the weapon in another player's hand is not made",
+   "guards": [
+    "weapon-model-apply design review S3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        for (std::uint32_t m = 0; held != nullptr && withHeld.count(player) == 0 && m < held->meshes.size(); ++m) {",
+   "replace": "        for (std::uint32_t m = 0; false && withHeld.count(player) == 0 && m < held->meshes.size(); ++m) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: it connects*",
+   "expect": "pvp-held-textured"
   }
  ]
 }
