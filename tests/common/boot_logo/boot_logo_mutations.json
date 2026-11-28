@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of boot_logo (docs/architecture/target/v2/boot-logo.zh-Hant.md, BL-1 to BL-6; v8-arch-gyo2-boot-logo). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added: BL-6 (the engine's picture inside the program: every default-picture test fails at build time without it); the target size read from the source in the extract schedule (every extracting test fails without a size, [bl-height]); the background alone before a size is known (the view's unit square: no wrong decision a mutant names that bl-default tests do not). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/boot_logo/boot_logo_mutations.json.",
+ "description": "Declared mutants of boot_logo (docs/architecture/target/v2/boot-logo.zh-Hant.md, BL-1 to BL-6, revision 2; v8-arch-gyo2-boot-logo). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added: BL-6 (the engine's picture inside the program: every default-picture test fails at build time without it); the target size read from the source in the extract schedule (every extracting test fails without a size, [bl-height]); the background alone before a size is known (the view's unit square: no wrong decision a mutant names that bl-default tests do not). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/boot_logo/boot_logo_mutations.json. Not added (revision 2): a mutant that lets a replaced World show the logo again (Join's Off check): the picture is dropped when the logo is done, so the mutant changes nothing a test can see (equivalent); [bl-once] stays as the test.",
  "mutants": [
   {
    "id": "bl-default-off",
@@ -114,7 +114,7 @@
     "boot-logo BL-1"
    ],
    "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
-   "find": "Detail::LogoPass(status.Background(), opacity",
+   "find": "Detail::LogoPass(state.Background(), opacity",
    "replace": "Detail::LogoPass(Render::Color8{0, 0, 0, 255}, opacity",
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: the author's picture*",
@@ -127,24 +127,11 @@
     "boot-logo BL-3"
    ],
    "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
-   "find": "        if (shown_ < minimum_ || held_) return 1.0F;",
-   "replace": "        if (held_) return 1.0F;",
+   "find": "        if (shown_ < minimum_ || gate_->WorldsLoading() > 0) return 1.0F;",
+   "replace": "        if (gate_->WorldsLoading() > 0) return 1.0F;",
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: it stays its minimum time*",
    "expect": "\\[bl-minimum\\]"
-  },
-  {
-   "id": "bl-hold-ignored",
-   "what": "BL-3: the author's Hold does not keep the logo",
-   "guards": [
-    "boot-logo BL-3"
-   ],
-   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
-   "find": "        if (shown_ < minimum_ || held_) return 1.0F;",
-   "replace": "        if (shown_ < minimum_) return 1.0F;",
-   "target": "gyo_boot_logo_tests",
-   "cases": "boot_logo: held*",
-   "expect": "\\[bl-hold\\]"
   },
   {
    "id": "bl-no-fade",
@@ -153,7 +140,7 @@
     "boot-logo BL-3"
    ],
    "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
-   "find": "        return 1.0F - static_cast<float>(fading_) / static_cast<float>(fade);",
+   "find": "        return 1.0F - static_cast<float>(fading_) / static_cast<float>(kFadeNanoseconds);",
    "replace": "        return 1.0F;",
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: it stays its minimum time*",
@@ -174,16 +161,16 @@
   },
   {
    "id": "bl-fade-never-ends",
-   "what": "BL-3: the fade never ends (the logo is drawn transparent for ever)",
+   "what": "BL-3, BL-4: the fade never ends: nothing is drawn any more but the gate is never let go (the game never starts)",
    "guards": [
     "boot-logo BL-3"
    ],
    "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
-   "find": "        if (fading_ >= fade) {",
+   "find": "        if (fading_ >= kFadeNanoseconds) {",
    "replace": "        if (false) {",
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: it stays its minimum time*",
-   "expect": "\\[bl-fade-end\\]"
+   "expect": "\\[bl-gate-released\\]"
   },
   {
    "id": "bl-texture-kept",
@@ -197,32 +184,6 @@
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: it stays its minimum time*",
    "expect": "\\[bl-release\\]"
-  },
-  {
-   "id": "bl-shows-again",
-   "what": "BL-4: a World put in place of the one that drew it shows the logo again",
-   "guards": [
-    "boot-logo BL-4"
-   ],
-   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
-   "find": "    if (phase_ == BootLogoPhase::Off && picture_ != nullptr) phase_ = BootLogoPhase::Waiting;",
-   "replace": "    if (picture_ != nullptr) phase_ = BootLogoPhase::Waiting;",
-   "target": "gyo_boot_logo_tests",
-   "cases": "boot_logo: it shows once*",
-   "expect": "\\[bl-once\\]"
-  },
-  {
-   "id": "bl-unused-waits",
-   "what": "BL-4: carried but drawn by no World, the logo waits for ever (a product waiting for Finished never goes on)",
-   "guards": [
-    "boot-logo BL-4"
-   ],
-   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
-   "find": "    setup.Buffer().Create<BootLogoStatus>(BootLogoPhase::Off, std::make_shared",
-   "replace": "    setup.Buffer().Create<BootLogoStatus>(BootLogoPhase::Waiting, std::make_shared",
-   "target": "gyo_boot_logo_tests",
-   "cases": "boot_logo: carried but in no World*",
-   "expect": "\\[bl-unused-off\\]"
   },
   {
    "id": "bl-path-unchecked",
@@ -262,6 +223,74 @@
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: a World that draws what it has itself*",
    "expect": "TEST CASE:\\s+boot_logo: a World that draws what it has itself"
+  },
+  {
+   "id": "bl-loading-ignored",
+   "what": "BL-3: the logo fades while a World is still loading (the game shows half loaded)",
+   "guards": [
+    "boot-logo BL-3"
+   ],
+   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
+   "find": "        if (shown_ < minimum_ || gate_->WorldsLoading() > 0) return 1.0F;",
+   "replace": "        if (shown_ < minimum_) return 1.0F;",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: while a World is still loading*",
+   "expect": "\\[bl-wait-loading\\]"
+  },
+  {
+   "id": "bl-default-seconds",
+   "what": "BL-1: the default minimum is not 2 s",
+   "guards": [
+    "boot-logo BL-1",
+    "boot-logo-declaration Q2"
+   ],
+   "file": "engine/modules/boot_logo/include/engine/boot_logo/BootLogoModule.hpp",
+   "find": "    double seconds = 2.0;",
+   "replace": "    double seconds = 0.5;",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: by default it stays 2 s",
+   "expect": "\\[bl-default-seconds\\]"
+  },
+  {
+   "id": "bl-gate-not-held",
+   "what": "BL-4: the logo does not hold the generation gate: the game starts under it",
+   "guards": [
+    "boot-logo BL-4",
+    "orchestration O-14"
+   ],
+   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
+   "find": "    phase_ = Phase::Waiting;\n    gate_->Hold();\n",
+   "replace": "    phase_ = Phase::Waiting;\n",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: by default*",
+   "expect": "\\[bl-default-on\\]"
+  },
+  {
+   "id": "bl-gate-kept",
+   "what": "BL-4: the logo keeps the gate after it has faded: the game never starts",
+   "guards": [
+    "boot-logo BL-4",
+    "orchestration O-14"
+   ],
+   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
+   "find": "            gate_->Release();\n",
+   "replace": "",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: it stays its minimum time*",
+   "expect": "\\[bl-gate-released\\]"
+  },
+  {
+   "id": "bl-unused-holds",
+   "what": "BL-4: carried but drawn by no World, the logo holds the gate (the game never starts)",
+   "guards": [
+    "boot-logo BL-4"
+   ],
+   "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
+   "find": "setup.Buffer().Create<Detail::BootLogoState>(std::move(picture), options.background, options.seconds, setup.Generation());",
+   "replace": "setup.Buffer().Create<Detail::BootLogoState>(std::move(picture), options.background, options.seconds, setup.Generation()).Join();",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: carried but in no World*",
+   "expect": "\\[bl-unused-off\\]"
   }
  ]
 }

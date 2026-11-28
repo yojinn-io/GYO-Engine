@@ -5,22 +5,17 @@
 
 #include "engine/asset/AssetStore.hpp"
 #include "engine/base/Assert.hpp"
-#include "engine/boot_logo/BootLogoModule.hpp"
 #include "engine/camera/Camera.hpp"
-#include "engine/input/Input.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/ui/UiAsset.hpp"
 #include "engine/window/Window.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_asset/AssetView.hpp"
-#include "engine/world_time/TimeTypes.hpp"
 #include "engine/state_machine/RegisterStateMachine.hpp"
 
 #include "client/Pages.hpp"
 
-#include <algorithm>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -28,16 +23,14 @@
 namespace object_fps_pvp::client {
 
 namespace A = GYO::Engine::Asset;
-namespace BL = GYO::Engine::BootLogo;
+namespace PW = object_fps_pvp::world;
 namespace Base = GYO::Engine::Base;
 namespace C = GYO::Engine::Camera;
-namespace I = GYO::Engine::Input;
 namespace T = GYO::Engine::Transform;
 namespace Ui = GYO::Engine::Ui;
 namespace W = GYO::Engine::Window;
 namespace WA = GYO::Engine::WorldAsset;
 namespace SM = GYO::Engine::StateMachine;
-namespace WT = GYO::Engine::WorldTime;
 
 namespace {
 
@@ -219,47 +212,41 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
     return {};
 }
 
-// ---- The start screen (boot-logo declaration 4.5, 4.6): nothing of its own under the engine's boot logo. The content
-// loads on another thread while the logo holds; once it is in and the logo has faded, the next scene. Input is not
-// read here, so a key pressed under the logo reaches no menu.
-
-// What the loading thread gives the start screen.
-struct PendingContent final {
-    std::mutex mutex;
-    bool done = false;
-    ClientContent::Loaded loaded;
-};
+// ---- The start screen (boot-logo declaration 4.5, 4.6; revision 2): nothing of its own under the engine's boot logo.
+// The content loads on another thread while the Frame World generates (its loading holds generation, O-14); the boot
+// logo keeps every World generating while it shows and waits for that loading. Once generation ends (loaded, the logo
+// faded), the next scene. Input is not read here, so a key pressed under the logo reaches no menu.
 
 struct SplashState final {
-    BL::BootLogoStatus* logo = nullptr;  // none: no boot logo in this Product
     std::shared_ptr<ClientContent> content;
-    std::shared_ptr<PendingContent> pending;  // none: the content was given
+    PW::WorkerTask<ClientContent::Loaded> load;  // empty: the content was given, or it has been taken
     SceneChange next;
 };
 void HashValue(K::Hasher&, const SplashState&) {}
 
-K::SystemResult LeaveSplash(K::ResMut<SplashState> splash, K::ResMut<SceneRequest> request, K::ResMut<FrameNotes> notes,
+// While generating: holds generation until the content is in; content that did not load closes the window.
+K::SystemResult LoadContent(K::ResMut<SplashState> splash, K::ResMut<O::WorldGeneration> generation, K::ResMut<FrameNotes> notes,
                             K::ResMut<W::WindowRequest> window) {
-    if (request.Read().next || !notes.Read().content.empty()) return {};
     SplashState& state = splash.Get();
-    if (state.pending) {
-        ClientContent::Loaded loaded;
-        {
-            const std::lock_guard<std::mutex> lock(state.pending->mutex);
-            if (!state.pending->done) return {};
-            loaded = std::move(state.pending->loaded);
-        }
-        state.pending.reset();
-        if (state.logo != nullptr) state.logo->Release();
-        if (!loaded.error.empty()) {
-            notes->content = std::move(loaded.error);
-            window->close = true;
-            return {};
-        }
-        state.content->game = std::move(loaded.game);
-        state.content->presentation = std::move(loaded.presentation);
+    if (state.content->game) return {};
+    std::optional<ClientContent::Loaded> loaded = state.load.Take();
+    if (!loaded) {
+        if (notes.Read().content.empty()) generation->Hold();
+        return {};
     }
-    if (state.logo == nullptr || state.logo->Finished()) request->next = state.next;
+    if (!loaded->error.empty()) {
+        notes->content = std::move(loaded->error);
+        window->close = true;
+        return {};
+    }
+    state.content->game = std::move(loaded->game);
+    state.content->presentation = std::move(loaded->presentation);
+    return {};
+}
+
+// Once generation has ended: the next scene (none when the content did not load).
+K::SystemResult LeaveSplash(K::Res<SplashState> splash, K::ResMut<SceneRequest> request) {
+    if (!request.Read().next && splash->content->game) request->next = splash->next;
     return {};
 }
 
@@ -348,7 +335,7 @@ void PlaceSceneDocument(K::World& world, const std::string_view documentId, cons
     world.Insert(kSceneRoot, std::move(bindings));
 }
 
-void BuildSceneCommon(O::WorldSetup& setup) {
+void BuildSceneCommon(O::WorldSetup& setup, const bool countWhileGenerating) {
     K::Registrar& r = setup.Registrar();
     r.Resource<SceneRequest>({.name = "object_fps_pvp.SceneRequest"});
     r.Resource<FrameNotes>({.name = "object_fps_pvp.FrameNotes"});
@@ -359,7 +346,9 @@ void BuildSceneCommon(O::WorldSetup& setup) {
     setup.CarryOver<GatewayClient>("object_fps_pvp.GatewayClient");
     r.Resource<WindowFit>({.name = "object_fps_pvp.WindowFit"});
     setup.CarryOver<WindowFit>("object_fps_pvp.WindowFit");
-    r.AddSystem<&CountFrames>(InSceneUpdate("object_fps_pvp.CountFrames"));
+    K::SystemOptions count = InSceneUpdate("object_fps_pvp.CountFrames");
+    if (!countWhileGenerating) count.mounts.front().conditions.push_back(O::AfterGenerating());
+    r.AddSystem<&CountFrames>(std::move(count));
     r.AddSystem<&FitWindow>(InSceneUpdate("object_fps_pvp.FitWindow"));
     K::SystemOptions watch;
     watch.name = "object_fps_pvp.WatchDocument";
@@ -388,26 +377,16 @@ void BuildSceneCommon(O::WorldSetup& setup) {
 void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, SceneChange next, A::AssetExecutor* const jobs) {
     K::Registrar& r = setup.Registrar();
     r.Resource<SplashState>({.name = "object_fps_pvp.SplashState"});
-    r.AddSystem<&LeaveSplash>(InSceneUpdate("object_fps_pvp.LeaveSplash"));
-    BL::BootLogoStatus* logo = setup.ProductBuffer().Find<BL::BootLogoStatus>();
-    setup.Prepare([logo, content = std::move(content), next = std::move(next), jobs](K::World& w) -> Base::Result<void, O::OrchestrationError> {
-        SplashState state{logo, content, nullptr, next};
-        if (!content->game && content->load) {
-            // The logo stays until the content is in (the boot logo's Hold); the load runs once.
-            if (logo != nullptr) logo->Hold();
-            state.pending = std::make_shared<PendingContent>();
-            auto job = [pending = state.pending, load = content->load] {
-                ClientContent::Loaded loaded = load();
-                const std::lock_guard<std::mutex> lock(pending->mutex);
-                pending->loaded = std::move(loaded);
-                pending->done = true;
-            };
-            if (jobs != nullptr) {
-                jobs->Submit(std::move(job));
-            } else {
-                job();
-            }
-        }
+    K::SystemOptions load = InSceneUpdate("object_fps_pvp.LoadContent");
+    load.mounts.front().conditions.push_back(O::WhileGenerating());
+    r.AddSystem<&LoadContent>(std::move(load));
+    K::SystemOptions leave = InSceneUpdate("object_fps_pvp.LeaveSplash");
+    leave.mounts.front().conditions.push_back(O::AfterGenerating());
+    r.AddSystem<&LeaveSplash>(std::move(leave));
+    GYO_ASSERT((content->game || content->load) && "the start screen needs the content or its load");
+    setup.Prepare([content = std::move(content), next = std::move(next), jobs](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        SplashState state{content, {}, next};
+        if (!content->game) state.load = PW::WorkerTask<ClientContent::Loaded>::Start(jobs, content->load);
         w.SetResource(std::move(state));
         return {};
     });

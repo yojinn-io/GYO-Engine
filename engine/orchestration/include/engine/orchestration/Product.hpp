@@ -238,6 +238,8 @@ private:
         // A DropOldFirst replacement dropped the old World and has not swapped yet (error
         // levels P12: an empty place is told apart from a broken one by this, not by guessing).
         bool replacing = false;
+        // Counted in the generation gate's WorldsLoading: its own Systems held its last generating frame (O-14).
+        bool countedLoading = false;
     };
     // One World's registration, built but not yet a World. Its prepare functions and ModuleBuffer live until the
     // prepare functions have run (O-2): the World's slot keeps neither.
@@ -275,6 +277,8 @@ private:
     // is written {true, false}), the frame list, the generation's judgement after (nobody held: {false, false}).
     // The entry point that will run one World's round on its own (the exchange declaration's lent World) shares it.
     Base::Result<void, OrchestrationError> RunRound(WorldSlot& slot, Detail::LeaseShared* lease = nullptr);
+    // The World leaves the gate's WorldsLoading count (its place is emptied or replaced).
+    void Uncount(WorldSlot& slot) noexcept;
     friend class WorldLease;
     // The refusal of an entry point while a World is broken (nullopt: every World is healthy).
     // A World found interrupted without a recorded failure (run outside the Product) is recorded here.
@@ -297,6 +301,8 @@ private:
     std::function<void(ProductSetup&)> configure_;
     OptionBag options_;
     std::unique_ptr<ModuleBuffer> buffer_;
+    // O-14: lives as long as the Product (units keep a pointer from Configure).
+    GenerationGate gate_;
     std::vector<std::function<void()>> onDestroy_;
     std::vector<WorldSlot> worlds_;
     std::vector<std::string> gameInit_;

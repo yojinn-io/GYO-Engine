@@ -23,7 +23,8 @@ struct RegisterRow {
     UnitKind kind = UnitKind::Module;
     // Does not go into a World (a library only; no registration unit).
     bool libraryOnly = true;
-    // A Module a product carries unless it disables it (Plugins: always false).
+    // default=yes: a Module a product carries unless it disables it (Plugins and default=follow rows: false; a follow
+    // row is carried when the product carries what it depends on, which the generated table already decided).
     bool defaultOn = false;
     // Dependencies (Module or Plugin names), public and private alike for the orchestration layer.
     std::vector<std::string> depends;

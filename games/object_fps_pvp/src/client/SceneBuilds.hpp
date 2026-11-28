@@ -39,13 +39,16 @@ void PlaceSceneDocument(K::World& world, std::string_view documentId, std::strin
 
 // Every scene's part: SceneRequest, FrameNotes and the GatewayClient (both carried to the next scene), the frame
 // budget (closes the window when it runs out) and the watch of the scene's document (FrameNotes::shown, failure).
-void BuildSceneCommon(O::WorldSetup& setup);
+// countWhileGenerating false: the budget counts only once generation has ended (the start screen: its frames under
+// the boot logo are not the scene a --frames run checks).
+void BuildSceneCommon(O::WorldSetup& setup, bool countWhileGenerating);
 
 // The scenes' own parts.
 void BuildMenu(O::WorldSetup& setup, const SceneChange& change);
-// The start screen (boot-logo declaration 4.5, 4.6): nothing of its own under the engine's boot logo. It holds the logo
-// while content->load runs on jobs (none: at once, on the World's thread), fills content, releases the logo and, once
-// the logo has faded, goes to next. Content that did not load closes the window (FrameNotes::content).
+// The start screen (boot-logo declaration 4.5, 4.6, revision 2): nothing of its own under the engine's boot logo. It
+// holds the Frame World's generation while content->load runs on jobs (none: at once, on the World's thread), fills
+// content and, once generation has ended (the boot logo faded too), goes to next. Content that did not load closes the
+// window (FrameNotes::content).
 void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, SceneChange next, GYO::Engine::Asset::AssetExecutor* jobs);
 // dataDirectory: the player's (ClientStart); modes: the installed modes, in order, each with the arenas it plays (the
 // single player plays the first, on one of its arenas).

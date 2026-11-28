@@ -1491,8 +1491,9 @@ TEST_CASE("client: portable mode: the marker beside the program puts the files t
     CHECK(PC::ChooseDataPlace(std::string("/opt/gyo/bin/object_fps_pvp"), exists, std::nullopt)->portable);
 }
 
-// The start screen (boot-logo declaration 4.5, 4.6): the content loads under the engine's boot logo, which holds while
-// it loads; the next scene once it is in and the logo has faded.
+// The start screen (boot-logo declaration 4.5, 4.6, revision 2): the content loads while the Frame World generates; the
+// engine's boot logo keeps the Worlds generating while it shows and waits for that loading; the next scene once
+// generation has ended.
 namespace {
 // A load that waits for open (on the test's own thread), then gives the shipped content, or error.
 struct GatedLoad {
@@ -1508,7 +1509,10 @@ struct GatedLoad {
             }
             std::string problem;
             auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, problem);
-            REQUIRE_MESSAGE(presentation.has_value(), problem);
+            if (!presentation) {
+                loaded.error = problem;
+                return loaded;
+            }
             loaded.game = ShippedContent();
             loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
             return loaded;
@@ -1519,7 +1523,7 @@ struct StartScreen {
     std::unique_ptr<GYO::Engine::Threads::WorkerPool> pool;
     std::unique_ptr<WA::WorkerPoolExecutor> jobs;
     std::unique_ptr<Setup> setup;
-    StartScreen(const GatedLoad& load, std::optional<BL::BootLogoOptions> logo) {
+    StartScreen(const GatedLoad& load, std::optional<BL::BootLogoOptions> logo, const std::function<void(PC::ClientStart&)>& adjust = {}) {
         auto started = GYO::Engine::Threads::WorkerPool::Start({.name = "start screen", .threadCount = 1});
         REQUIRE(static_cast<bool>(started));
         pool = std::make_unique<GYO::Engine::Threads::WorkerPool>(std::move(started).value());
@@ -1527,16 +1531,11 @@ struct StartScreen {
         setupBootLogo = logo;
         setupLoad = load.Function();
         setup = std::make_unique<Setup>(1, 4, 0, PC::SceneChange{.scene = PC::Scene::Splash}, std::string{}, std::nullopt,
-                                        std::vector<std::uint64_t>{}, 0, std::function<void(PC::ClientStart&)>{}, jobs.get());
+                                        std::vector<std::uint64_t>{}, 0, adjust, jobs.get());
         setupBootLogo.reset();
         setupLoad = nullptr;
     }
-    ~StartScreen() {
-        setup.reset();
-        jobs.reset();
-        pool.reset();
-    }
-    const BL::BootLogoStatus& Logo() { return *std::as_const(setup->client->Buffer()).Find<BL::BootLogoStatus>(); }
+    bool Generating() { return setup->client->Generating("Frame"); }
 };
 } // namespace
 
@@ -1546,19 +1545,17 @@ TEST_CASE("client: the start screen loads the content under the boot logo, then 
     logo.seconds = 0.25;
     StartScreen screen(load, logo);
     Setup& setup = *screen.setup;
-    setup.Frames(40);
-    CHECK_MESSAGE(setup.Scene().scene == PC::Scene::Splash, "[pvp-splash-wait-load] the start screen waits for the content");
-    CHECK_MESSAGE(screen.Logo().Held(), "[pvp-splash-hold] the boot logo holds while the content loads");
-    CHECK(screen.Logo().Showing());
+    // 1/64 s a frame: past the logo's 0.25 s and its 0.5 s fade, had nothing been loading.
+    setup.Frames(60);
+    CHECK_MESSAGE((setup.Scene().scene == PC::Scene::Splash && screen.Generating()),
+                  "[pvp-splash-wait-load] the start screen generates (loads) until the content is in");
     CHECK(setup.content->game == nullptr);
     load.open->store(true);
-    for (int i = 0; i < 2000 && screen.Logo().Held(); ++i) setup.Frames(1);
-    REQUIRE_MESSAGE(!screen.Logo().Held(), "[pvp-splash-release] loaded: the logo is let go");
-    CHECK_MESSAGE(setup.content->game != nullptr, "[pvp-splash-fills] the content is there for the next scenes");
-    CHECK_MESSAGE(setup.Scene().scene == PC::Scene::Splash, "[pvp-splash-wait-fade] the logo fades before the menu");
+    for (int i = 0; i < 2000 && setup.content->game == nullptr; ++i) setup.Frames(1);
+    REQUIRE_MESSAGE(setup.content->game != nullptr, "[pvp-splash-fills] the content is there for the next scenes");
+    CHECK_MESSAGE((setup.Scene().scene == PC::Scene::Splash && screen.Generating()), "[pvp-splash-wait-fade] the logo fades before the menu");
     for (int i = 0; i < 200 && setup.Scene().scene == PC::Scene::Splash; ++i) setup.Frames(1);
     CHECK_MESSAGE(setup.Scene().scene == PC::Scene::Menu, "[pvp-splash-menu] then the menu");
-    CHECK(screen.Logo().Finished());
     setup.Load();
     CHECK(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "menu");
 }
@@ -1570,8 +1567,21 @@ TEST_CASE("client: without a boot logo the start screen goes on as soon as the c
     off.enabled = false;
     StartScreen screen(load, off);
     Setup& setup = *screen.setup;
-    for (int i = 0; i < 2000 && setup.Scene().scene == PC::Scene::Splash; ++i) setup.Frames(1);
+    for (int i = 0; i < 2000 && setup.content->game == nullptr; ++i) setup.Frames(1);
+    REQUIRE(setup.content->game != nullptr);
+    setup.Frames(3);
     CHECK_MESSAGE(setup.Scene().scene == PC::Scene::Menu, "[pvp-splash-no-logo] the menu once loaded");
+}
+
+TEST_CASE("client: the start screen goes on to the scene it was given") {
+    GatedLoad load;
+    load.open->store(true);
+    BL::BootLogoOptions off;
+    off.enabled = false;
+    StartScreen screen(load, off, [](PC::ClientStart& start) { start.afterSplash = PC::SceneChange{.scene = PC::Scene::SoloRoom}; });
+    Setup& setup = *screen.setup;
+    for (int i = 0; i < 2000 && setup.Scene().scene == PC::Scene::Splash; ++i) setup.Frames(1);
+    CHECK_MESSAGE(setup.Scene().scene == PC::Scene::SoloRoom, "[pvp-splash-after] ClientStart::afterSplash (--connect's game)");
 }
 
 TEST_CASE("client: content that does not load closes the window from the start screen and says why") {

@@ -1,7 +1,7 @@
 # Engine 啟動 Logo 的事前宣告（`v8-arch-gyo2-boot-logo`）
 
 日期：2026-11-28。Engine 任務卡（GYO2 主會話開的卡）。作者 Opus 5.5／high。
-狀態：**修訂 1，使用者 2026-11-28 動工前核准**（「照建議，核准」）。第 5 節的決策點都已定。修訂 1 的改動：照使用者描述的流程加淡出、PvP 改成先開窗再在背景讀資料（4.6），拿掉作者自己加的欄位（`fill`、淡出秒數、`Hold` 的計數、狀態裡的 `FromAuthor` 和寬高）。
+狀態：**修訂 2，使用者 2026-11-28 核准方向「就選 A，開始」**（第 11 節：Logo 顯示的階段還沒進入正式遊戲，接在編排層的生成上；第 4.2、4.3、4.5、4.6 節裡作者的 `Hold`／`Release` 與 `BootLogoStatus` 由第 11 節取代）。修訂 1（使用者 2026-11-28 動工前核准「照建議，核准」）：照使用者描述的流程加淡出、PvP 改成先開窗再在背景讀資料（4.6），拿掉作者自己加的欄位（`fill`、淡出秒數、`Hold` 的計數、狀態裡的 `FromAuthor` 和寬高）。
 
 **使用者原話**（2026-11-28）：「Engine的啟動Logo，可以默認啟用嗎？如果作者不去手動換，就會在。」
 之後補充：
@@ -179,3 +179,25 @@ Q4 選 A：Engine 的 Logo 取代 PvP 的開始畫面。`pvp_splash.json` 和 `s
 4. **錯誤碼**：BL-E1（路徑不是 content path，或沒有 content root）、BL-E2（讀不到）、BL-E3（不是 PNG）。
 5. **加工的工具**：4.4 原本沒寫用什麼工具。本機的 Python 沒有 PIL，下載要另外取得同意，所以改用 macOS 內建的 Swift（CoreGraphics、CoreText）。這是只在 macOS 上手動跑一次的美術工具，進 git 的是它產生的 PNG（656×741）。
 6. **Object_PvP 的 `GameContent` 怎麼交給 World**：`ClientOptions` 的 `game`、`presentation` 改成一個各 World 共用的 `ClientContent`（`std::shared_ptr`），開始畫面讀好之後填進去，之後的場景建 World 時讀。`ClientFrameWorld` 原本在每個場景都先算「模式清單」（要讀 `GameContent`），改成只在要用的場景算。
+
+## 11. 修訂 2：Logo 顯示的階段還沒進入正式遊戲（使用者選 A）
+
+**使用者原話**（2026-11-28，修訂 1 實作之後實機看過）：
+- 「出現Logo的時候，不要把BGM戴上，Logo消退後，才開始。」
+- 「不不不，我的意思是你需要建立機制，logo顯示階段，還沒進入正式遊戲。」
+- 「對比一下其他家的做法。」「A 是類似 godot的機制？」「那如果，我關掉Logo呢？」「就選 A，開始」
+
+**比過的選項**（別家：Godot 的主迴圈在 Logo 之後才開始，主場景在 `Main::start` 裡同步讀，`main/main.cpp:4814`、`:4908-4929`；Unity 的第一個場景在 Logo 後面非同步讀、Logo 結束才啟動；Unreal 的 MoviePlayer 在關卡載入時顯示，遊戲世界之後才開始；Bevy 沒有內建，範例用 `States` 讓遊戲的 System `run_if(in_state(...))`）：
+- **A（採用）**：Logo 期間每個 World 都保持「生成中」（O-14）。載入（`WhileGenerating`）照常跑，遊戲（`AfterGenerating`）不跑，Logo 淡完才開始。結果像 Godot（Logo 期間遊戲沒開始），載入像 Unity（背景非同步讀）。
+- B：照 Bevy，提供條件讓作者自己掛（作者不掛就照跑，不是預設）。
+- C：照 Godot，Logo 期間 runner 只跑畫圖的 World（GYO 的載入靠每幀推進，這樣爭取不到載入時間）。
+
+**設計**：
+1. **編排層的生成閘門**（O-14 加一段）：`ProductSetup::Generation()` 給 Product 一份的 `GenerationGate`。登記單位 `Hold()` 的期間，每個 World 照樣判自己的生成，但自己的生成結束了也保持生成中；放開（`Release()`，計數）之後的第一輪才結束。編排層數「還在靠自己的 System 生成」的 World（`WorldsLoading()`），World 被替換時不再算它。閘門是原子的（借給別的執行緒的 World 在那裡判定）。編排層不認得 Logo。
+2. **`boot_logo` 持有閘門**：有畫圖的 World 加入時 `Hold()`，淡完 `Release()`。關掉，或沒有 World 畫它，就不持有（等於修訂 1 的 `Off`）。
+3. **Logo 等載入**：Logo 收起的條件從「最短時間到、作者沒有 `Hold`」改成「最短時間到、`WorldsLoading()` 為 0」。作者不用接 Logo 的介面，照 O-14 用自己 World 的 `WorldGeneration::Hold()` 表示「還在載入」。
+4. **拿掉 `BootLogoStatus`**：作者不需要讀 Logo 的狀態了（遊戲本來就掛 `AfterGenerating`）。狀態留在 `boot_logo` 自己的 `src/`，公開的只剩 `BootLogoOptions`、兩個常數、stage 名和 Module。這也處理了兩份審查都指出的「跨 World 共用、可以被改的狀態」「公開介面比宣告多」。
+5. **Object_PvP**：`Splash` 的讀檔改成掛 `WhileGenerating` 的 System（用遊戲已有的 `WorkerTask`，處理純淨 Code Review 的 M1），讀的期間 `Hold()` Frame World 的生成；換場景的 System 掛 `AfterGenerating`。`--frames` 的幀數在 `Splash` 只在生成結束後才數（設計審查 S1：冒煙測試照舊檢查主菜單與 `--connect`）。
+6. **Object_Connect**：程式不改。它的選單、BGM（`PlaySounds`）本來就掛 `AfterGenerating`，所以 Logo 淡完才開始。測試加「the music waits for the engine's boot logo to fade」。它原本的測試在測遊戲本身，把 Logo 關掉（設計審查 B1）。
+
+**影響的 Design Invariants**：O-14 加閘門一段；`boot-logo` 頁 BL-3、BL-4 改寫。

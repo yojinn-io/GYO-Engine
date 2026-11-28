@@ -253,12 +253,12 @@ Base::Result<std::unique_ptr<Product>, ProductStartupReport> Product::Build(Prod
     ScheduleList gameInit(std::move(description.gameInit));
     std::vector<ProductSetup::Installed>& runners = self.runners_;
     for (UnitSlot& unit : self.units_) {
-        ProductSetup setup(self.name_, unit.row, gameInit, *self.buffer_, self.options_, unitErrors, self.onDestroy_);
+        ProductSetup setup(self.name_, unit.row, gameInit, *self.buffer_, self.options_, unitErrors, self.onDestroy_, self.gate_);
         unit.unit->Configure(setup);
         for (auto& installed : setup.runners_) runners.push_back(std::move(installed));
     }
     if (self.configure_) {
-        ProductSetup setup(self.name_, self.name_, gameInit, *self.buffer_, self.options_, unitErrors, self.onDestroy_);
+        ProductSetup setup(self.name_, self.name_, gameInit, *self.buffer_, self.options_, unitErrors, self.onDestroy_, self.gate_);
         self.configure_(setup);
         for (auto& installed : setup.runners_) runners.push_back(std::move(installed));
     }
@@ -754,14 +754,32 @@ Base::Result<void, OrchestrationError> Product::RunRound(WorldSlot& slot, Detail
     for (const std::string& schedule : slot.frame) {
         if (auto ran = RunOn(slot, schedule, lease == nullptr ? "RunFrame" : "WorldLease::RunRound", lease); !ran) return ran;
     }
-    // Judged once the whole frame list ran (an interrupted World is not written): nobody held, generation ends.
+    // Judged once the whole frame list ran (an interrupted World is not written): nobody held, generation ends --
+    // unless the Product's generation gate is held (O-14): then the World stays generating and only stops counting as
+    // loading on its own.
     if (generating) {
         const WorldGeneration* after = world.Resource<WorldGeneration>();
-        if (after != nullptr && !after->held) world.SetResource(WorldGeneration{.generating = false, .held = false});
+        if (after != nullptr) {
+            if (after->held != slot.countedLoading) {
+                if (after->held) {
+                    gate_.loading_.fetch_add(1, std::memory_order_acq_rel);
+                } else {
+                    gate_.loading_.fetch_sub(1, std::memory_order_acq_rel);
+                }
+                slot.countedLoading = after->held;
+            }
+            if (!after->held && !gate_.Held()) world.SetResource(WorldGeneration{.generating = false, .held = false});
+        }
     }
     // The exchange functions' "out", after the judgement: the "out" of the frame generation ended in reads it ended.
     if (auto exchanged = Exchange(slot.exchangeOut, world, "out"); !exchanged) return exchanged;
     return {};
+}
+
+void Product::Uncount(WorldSlot& slot) noexcept {
+    if (!slot.countedLoading) return;
+    gate_.loading_.fetch_sub(1, std::memory_order_acq_rel);
+    slot.countedLoading = false;
 }
 
 namespace {
@@ -900,6 +918,7 @@ Base::Result<void, OrchestrationError> Product::ReplaceWorldSteps(std::string_vi
             for (auto& [entry, box] : moved) entry.put(slot.executor->GetWorld(), box);
             throw;
         }
+        Uncount(slot);
         slot.executor.reset();
         slot.registry.reset();
         // An empty place from here on is this replacement's, until it swaps or records the failure.
@@ -1069,6 +1088,7 @@ Base::Result<void, OrchestrationError> Product::ReplaceWorldSteps(std::string_vi
     // Registry; the exchange functions come with the new build.
     for (WorldSlot* reader : readers) reader->registry->CommitPlans();
     slot.replacing = false;
+    Uncount(slot);
     slot.executor.reset();
     slot.registry.reset();
     slot.registry = std::move(registration.registry);

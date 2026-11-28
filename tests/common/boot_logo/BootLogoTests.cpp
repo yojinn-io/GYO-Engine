@@ -50,6 +50,9 @@ struct Seen {
 };
 Seen seen;
 int extraPasses = 0;
+// The game World's loading (a generation System holds while it is true) and how many frames its game logic ran.
+bool gameLoading = false;
+int gameFrames = 0;
 
 K::SystemResult Record(K::Res<R::RenderCommands> commands, K::Res<R::RenderTextures> textures) {
     seen.passes = commands->passes;
@@ -63,14 +66,30 @@ K::SystemResult Produce(K::ResMut<R::RenderCommands> commands) {
     return {};
 }
 
-K::SystemOptions At(std::string name, std::string_view stage) {
+K::SystemOptions At(std::string name, std::string_view stage, std::vector<K::ConditionRef> conditions = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
     m.schedule = std::string(O::DefaultSchedules::frame);
     m.stage = std::string(stage);
+    m.conditions = std::move(conditions);
     o.mounts.push_back(std::move(m));
     return o;
+}
+
+// The game's loading, as an author writes it (O-14): holds generation while there is more to load.
+K::SystemResult Load(K::ResMut<O::WorldGeneration> generation) {
+    if (gameLoading) generation->Hold();
+    return {};
+}
+// The game itself: runs once generation has ended.
+K::SystemResult Play() {
+    ++gameFrames;
+    return {};
+}
+void GameSystems(O::WorldSetup& s) {
+    s.Registrar().AddSystem<&Load>(At("TestLoad", O::DefaultSchedules::update, {O::WhileGenerating()}));
+    s.Registrar().AddSystem<&Play>(At("TestPlay", O::DefaultSchedules::update, {O::AfterGenerating()}));
 }
 
 O::RegisterRow Row(std::string name, const bool library, std::vector<std::string> depends = {}) {
@@ -130,6 +149,8 @@ struct Setup {
 O::ProductDescription Describe(const Setup& setup) {
     seen = {};
     extraPasses = 0;
+    gameLoading = false;
+    gameFrames = 0;
     O::ProductDescription d;
     d.name = "boots";
     if (setup.options) d.options.Set(*setup.options);
@@ -143,6 +164,7 @@ O::ProductDescription Describe(const Setup& setup) {
         game.name = "Game";
         game.units = {"entity_ids", "world_time", "transform", "camera"};
         game.prepare.push_back(TimeAndTarget(setup.size));
+        game.build = GameSystems;
         d.worlds.push_back(std::move(game));
         O::WorldDescription render;
         render.name = "Render";
@@ -155,7 +177,10 @@ O::ProductDescription Describe(const Setup& setup) {
         O::WorldDescription one;
         one.name = "Render";
         one.units = {"entity_ids", "world_time", "transform", "camera", "render_world", "boot_logo"};
-        one.build = Recorders;
+        one.build = [](O::WorldSetup& s) {
+            Recorders(s);
+            GameSystems(s);
+        };
         one.prepare.push_back(TimeAndTarget(setup.size));
         d.worlds.push_back(std::move(one));
     }
@@ -183,16 +208,8 @@ void Frames(O::Product& p, const int count = 1) {
     }
 }
 
-const BL::BootLogoStatus& StatusOf(O::Product& p) {
-    const auto* status = std::as_const(p.Buffer()).Find<BL::BootLogoStatus>();
-    REQUIRE(status != nullptr);
-    return *status;
-}
-BL::BootLogoStatus& MutableStatusOf(O::Product& p) {
-    auto* status = p.Buffer().Find<BL::BootLogoStatus>();
-    REQUIRE(status != nullptr);
-    return *status;
-}
+// The World with the game (the extracting Product's "Game", the one-World Product's "Render").
+bool GameGenerating(O::Product& p) { return p.Generating(p.HasWorld("Game") ? "Game" : "Render"); }
 
 const R::Pass2D* LastPass() {
     if (seen.passes.empty()) return nullptr;
@@ -238,8 +255,8 @@ GYO::Engine::Math::Rect RectOf(const R::Pass2D& pass, const std::size_t draw) {
 TEST_CASE("boot_logo: by default the engine's logo is drawn over the frame, on black, its height 30% of the shorter side") {
     auto p = Make();
     extraPasses = 2;
-    CHECK_MESSAGE(StatusOf(*p).Phase() == BL::BootLogoPhase::Waiting, "[bl-default-on] on by default, waiting for its first frame");
     Frames(*p);
+    CHECK_MESSAGE(GameGenerating(*p), "[bl-default-on] on by default: the game has not started");
     REQUIRE(seen.passes.size() == 3);
     const R::Pass2D* pass = LastPass();
     REQUIRE(pass != nullptr);
@@ -268,7 +285,7 @@ TEST_CASE("boot_logo: by default the engine's logo is drawn over the frame, on b
     CHECK(picture.width == doctest::Approx(270.0F * static_cast<float>(engine.Width()) / static_cast<float>(engine.Height())));
     CHECK_MESSAGE(picture.x == doctest::Approx((1600.0F - picture.width) / 2.0F), "[bl-centre-x] centred");
     CHECK_MESSAGE(picture.y == doctest::Approx((900.0F - 270.0F) / 2.0F), "[bl-centre-y] centred");
-    CHECK(StatusOf(*p).Showing());
+    CHECK(gameFrames == 0);
 }
 
 TEST_CASE("boot_logo: the author's picture and background replace the engine's") {
@@ -318,11 +335,11 @@ TEST_CASE("boot_logo: turned off, nothing is drawn and no picture is made") {
     Setup setup;
     setup.options = options;
     auto p = Make(setup);
-    CHECK_MESSAGE(StatusOf(*p).Finished(), "[bl-off-finished] finished from the start");
     Frames(*p, 3);
     CHECK_MESSAGE(seen.passes.empty(), "[bl-off-no-pass] no pass");
     CHECK_MESSAGE(seen.live == 0, "[bl-off-no-texture] no texture");
-    CHECK(!StatusOf(*p).Showing());
+    CHECK_MESSAGE(!GameGenerating(*p), "[bl-off-no-gate] the game starts as soon as it has loaded");
+    CHECK(gameFrames == 2);
 }
 
 TEST_CASE("boot_logo: it stays its minimum time, then fades out over 0.5 s and lets its texture go") {
@@ -335,7 +352,6 @@ TEST_CASE("boot_logo: it stays its minimum time, then fades out over 0.5 s and l
     Frames(*p, 4);
     REQUIRE(LastPass() != nullptr);
     CHECK_MESSAGE(ColourOf(*LastPass(), 0).a == 255, "[bl-minimum] opaque until the minimum time is up");
-    CHECK(StatusOf(*p).Phase() == BL::BootLogoPhase::Fading);
     Frames(*p);
     REQUIRE(LastPass() != nullptr);
     CHECK_MESSAGE(ColourOf(*LastPass(), 0).a == 204, "[bl-fade-background] 0.1 s into the fade: 80%");
@@ -348,28 +364,45 @@ TEST_CASE("boot_logo: it stays its minimum time, then fades out over 0.5 s and l
     CHECK_MESSAGE(seen.passes.empty(), "[bl-fade-end] gone after 0.5 s of fading");
     CHECK_MESSAGE(Released(), "[bl-release] its texture is let go");
     CHECK(seen.live == 0);
-    CHECK_MESSAGE(StatusOf(*p).Finished(), "[bl-finished] finished");
-    Frames(*p, 2);
+    CHECK_MESSAGE(gameFrames == 0, "[bl-game-waits] the game has not run under the logo");
+    Frames(*p);
+    CHECK_MESSAGE(!GameGenerating(*p), "[bl-gate-released] faded out: generation ends");
+    Frames(*p);
+    CHECK_MESSAGE(gameFrames == 1, "[bl-game-starts] then the game runs");
     CHECK(seen.passes.empty());
 }
 
-TEST_CASE("boot_logo: held, it stays past its minimum time; released, it fades") {
+TEST_CASE("boot_logo: by default it stays 2 s") {
+    auto p = Make();
+    // Frame 1 shows it; 19 more frames are 1.9 s.
+    Frames(*p, 20);
+    CHECK_MESSAGE((LastPass() != nullptr && ColourOf(*LastPass(), 0).a == 255), "[bl-default-seconds] opaque for 2 s by default");
+    REQUIRE(LastPass() != nullptr);
+    // At 2.0 s it starts to fade; the next frame is 0.1 s into the fade.
+    Frames(*p, 2);
+    REQUIRE(LastPass() != nullptr);
+    CHECK_MESSAGE(ColourOf(*LastPass(), 0).a == 204, "[bl-default-seconds] 2 s by default");
+}
+
+TEST_CASE("boot_logo: while a World is still loading it stays past its minimum time; loaded, it fades") {
     BL::BootLogoOptions options;
     options.seconds = 0.0;
     Setup setup;
     setup.options = options;
     auto p = Make(setup);
-    MutableStatusOf(*p).Hold();
+    gameLoading = true;
     Frames(*p, 10);
+    CHECK_MESSAGE((LastPass() != nullptr && ColourOf(*LastPass(), 0).a == 255), "[bl-wait-loading] still opaque after 1 s while the game loads");
     REQUIRE(LastPass() != nullptr);
-    CHECK_MESSAGE(ColourOf(*LastPass(), 0).a == 255, "[bl-hold] still opaque after 1 s while held");
-    CHECK(StatusOf(*p).Phase() == BL::BootLogoPhase::Shown);
-    MutableStatusOf(*p).Release();
-    Frames(*p);
-    CHECK_MESSAGE(StatusOf(*p).Phase() == BL::BootLogoPhase::Fading, "[bl-release-fades] released: it fades");
+    gameLoading = false;
+    // The game World runs before the World that draws: the frame it stops holding, the logo starts to fade.
     Frames(*p);
     REQUIRE(LastPass() != nullptr);
-    CHECK(ColourOf(*LastPass(), 0).a == 204);
+    CHECK(ColourOf(*LastPass(), 0).a == 255);
+    Frames(*p);
+    REQUIRE(LastPass() != nullptr);
+    CHECK_MESSAGE(ColourOf(*LastPass(), 0).a == 204, "[bl-loaded-fades] loaded: it fades");
+    CHECK(GameGenerating(*p));
 }
 
 TEST_CASE("boot_logo: it shows once per Product, not again in a World put in place of the one that drew it") {
@@ -378,8 +411,8 @@ TEST_CASE("boot_logo: it shows once per Product, not again in a World put in pla
     Setup setup;
     setup.options = options;
     auto p = Make(setup);
-    Frames(*p, 8);
-    REQUIRE(StatusOf(*p).Finished());
+    Frames(*p, 9);
+    REQUIRE(!GameGenerating(*p));
     auto replaced = p->ReplaceWorld("Render", {});
     REQUIRE(static_cast<bool>(replaced));
     Frames(*p, 2);
@@ -413,16 +446,15 @@ TEST_CASE("boot_logo: until the target's size is known the pass is the backgroun
     CHECK(RectOf(*pass, 0).width == doctest::Approx(1.0F));
 }
 
-TEST_CASE("boot_logo: carried but in no World that draws, it is Off and finished") {
+TEST_CASE("boot_logo: carried but in no World that draws, it holds nothing") {
     O::ProductDescription d = Describe({});
     d.worlds.back().units = {"entity_ids", "world_time", "render_world"};
     auto built = O::Product::Build(std::move(d), Units());
     REQUIRE_MESSAGE(static_cast<bool>(built), (built ? std::string() : built.error().detail));
     auto& p = **built;
-    CHECK_MESSAGE(StatusOf(p).Phase() == BL::BootLogoPhase::Off, "[bl-unused-off] nobody draws it");
-    CHECK_MESSAGE(StatusOf(p).Finished(), "[bl-unused-finished] a product waiting for it does not wait");
     Frames(p, 2);
     CHECK(seen.passes.empty());
+    CHECK_MESSAGE(!GameGenerating(p), "[bl-unused-off] nobody draws it, so it holds nothing: the game starts");
 }
 
 TEST_CASE("boot_logo: an author's picture that cannot be read is a startup error that says what happened") {

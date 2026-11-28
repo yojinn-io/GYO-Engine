@@ -4394,72 +4394,77 @@
   },
   {
    "id": "pvp-splash-no-hold",
-   "what": "the boot logo is not held while the content loads (it fades over a start screen with nothing to go to)",
+   "what": "the start screen does not hold generation while the content loads (the logo fades and nothing comes next)",
    "file": "games/object_fps_pvp/src/client/Scenes.cpp",
-   "find": "            if (logo != nullptr) logo->Hold();\n",
+   "find": "        if (notes.Read().content.empty()) generation->Hold();\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the start screen loads the content*",
-   "expect": "\\[pvp-splash-hold\\]",
+   "expect": "\\[pvp-splash-wait-load\\]",
    "guards": [
     "boot-logo-declaration 4.5",
-    "boot-logo-declaration 4.6"
-   ]
-  },
-  {
-   "id": "pvp-splash-no-release",
-   "what": "the boot logo is never let go once the content is in (the start screen waits for ever)",
-   "file": "games/object_fps_pvp/src/client/Scenes.cpp",
-   "find": "        if (state.logo != nullptr) state.logo->Release();\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the start screen loads the content*",
-   "expect": "\\[pvp-splash-release\\]",
-   "guards": [
-    "boot-logo-declaration 4.5",
-    "boot-logo-declaration 4.6"
+    "boot-logo-declaration 4.6",
+    "boot-logo-declaration revision 2"
    ]
   },
   {
    "id": "pvp-splash-not-filled",
    "what": "the loaded content is not given to the next scenes' Worlds",
    "file": "games/object_fps_pvp/src/client/Scenes.cpp",
-   "find": "        state.content->game = std::move(loaded.game);\n",
+   "find": "    state.content->game = std::move(loaded->game);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the start screen loads the content*",
    "expect": "\\[pvp-splash-fills\\]",
    "guards": [
     "boot-logo-declaration 4.5",
-    "boot-logo-declaration 4.6"
+    "boot-logo-declaration 4.6",
+    "boot-logo-declaration revision 2"
    ]
   },
   {
    "id": "pvp-splash-no-fade-wait",
-   "what": "the next scene comes before the boot logo has faded",
+   "what": "the next scene comes before generation has ended (under the logo)",
    "file": "games/object_fps_pvp/src/client/Scenes.cpp",
-   "find": "    if (state.logo == nullptr || state.logo->Finished()) request->next = state.next;",
-   "replace": "    request->next = state.next;",
+   "find": "    leave.mounts.front().conditions.push_back(O::AfterGenerating());\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the start screen loads the content*",
    "expect": "\\[pvp-splash-wait-fade\\]",
    "guards": [
     "boot-logo-declaration 4.5",
-    "boot-logo-declaration 4.6"
+    "boot-logo-declaration 4.6",
+    "boot-logo-declaration revision 2"
+   ]
+  },
+  {
+   "id": "pvp-splash-next-fixed",
+   "what": "the start screen always goes to the menu, not to the scene it was given (--connect)",
+   "file": "games/object_fps_pvp/src/client/Scenes.cpp",
+   "find": "    if (!request.Read().next && splash->content->game) request->next = splash->next;",
+   "replace": "    if (!request.Read().next && splash->content->game) request->next = SceneChange{};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the start screen goes on to the scene it was given",
+   "expect": "\\[pvp-splash-after\\]",
+   "guards": [
+    "boot-logo-declaration 4.5",
+    "boot-logo-declaration 4.6",
+    "boot-logo-declaration revision 2"
    ]
   },
   {
    "id": "pvp-splash-error-open",
    "what": "content that did not load leaves the window open",
    "file": "games/object_fps_pvp/src/client/Scenes.cpp",
-   "find": "            window->close = true;\n",
+   "find": "        window->close = true;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: content that does not load*",
    "expect": "\\[pvp-splash-close\\]",
    "guards": [
     "boot-logo-declaration 4.5",
-    "boot-logo-declaration 4.6"
+    "boot-logo-declaration 4.6",
+    "boot-logo-declaration revision 2"
    ]
   }
  ]

@@ -4,6 +4,7 @@
 // the game asks of the window (WarpCursor, WindowRequest) is read back.
 #include <doctest/doctest.h>
 
+#include "engine/boot_logo/BootLogoModule.hpp"
 #include "object_connect/runtime/GameData.hpp"
 #include "object_connect/runtime/Drawing.hpp"
 #include "object_connect/runtime/GameSound.hpp"
@@ -115,7 +116,9 @@ void HashValue(K::Hasher&, const Asked&) {}
 class Game {
 public:
     // withMixer: a mixer in the Product's buffer where sdl_audio puts its own (no device: the test renders it).
-    explicit Game(std::string contentRoot = OBJECT_CONNECT_CONTENT_ROOT, const bool withMixer = true) {
+    // logo: the engine's boot logo (none: off, the tests of the game itself).
+    explicit Game(std::string contentRoot = OBJECT_CONNECT_CONTENT_ROOT, const bool withMixer = true,
+                  std::optional<GYO::Engine::BootLogo::BootLogoOptions> logo = std::nullopt) {
         auto pool = GYO::Engine::Threads::WorkerPool::Start({.name = "test assets", .threadCount = 2});
         REQUIRE(static_cast<bool>(pool));
         pool_ = std::make_unique<GYO::Engine::Threads::WorkerPool>(std::move(pool).value());
@@ -171,6 +174,10 @@ public:
         assets.contentRoot = std::move(contentRoot);
         assets.executor = executor_.get();
         description.options.Set(assets);
+        // The engine's boot logo would keep the game generating its first seconds; most tests are the game's.
+        GYO::Engine::BootLogo::BootLogoOptions off;
+        off.enabled = false;
+        description.options.Set(logo.value_or(off));
         auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
         REQUIRE_MESSAGE(static_cast<bool>(built),
                         (built ? std::string() : built.error().message + "\n" + built.error().detail));
@@ -199,6 +206,7 @@ public:
 
     GYO::Engine::Base::Result<void, O::OrchestrationError> TryFrame() { return product_->RunFrame(); }
 
+    [[nodiscard]] bool Generating() const { return product_->Generating("Main"); }
     void Frame() {
         auto ran = product_->RunFrame();
         REQUIRE_MESSAGE(static_cast<bool>(ran), (ran ? std::string() : ran.error().message + "\n" + ran.error().detail));
@@ -581,6 +589,31 @@ TEST_CASE("runtime: the music starts, ducks under a held vessel and the hold and
     CHECK(stats.stopsSubmitted >= 1);   // the hold stops after its fade
     CHECK_FALSE(game.SoundState().holding);
     CHECK(game.SoundState().relax.Valid());
+}
+
+// The engine's boot logo (boot-logo declaration revision 2; the user: no BGM while the logo shows, it starts after the
+// logo fades): the game is still generating under the logo, so its music (an AfterGenerating System) waits.
+TEST_CASE("runtime: the music waits for the engine's boot logo to fade") {
+    GYO::Engine::BootLogo::BootLogoOptions logo;
+    logo.seconds = 0.5;
+    Game game(OBJECT_CONNECT_CONTENT_ROOT, true, logo);
+    game.OpenWindow();
+    // Under the logo the game generates (the content loads on the asset threads meanwhile): no music.
+    int frames = 1;
+    std::uint64_t submitted = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (game.Generating()) {
+        REQUIRE(std::chrono::steady_clock::now() < deadline);
+        submitted += game.Sound().submitted;
+        game.Frame();
+        ++frames;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK_MESSAGE(submitted == 0, "[oc-logo-silent] no music while the logo shows");
+    // 16.67 ms a frame: the minimum 0.5 s and the 0.5 s fade are 60 frames at least.
+    CHECK_MESSAGE(frames >= 60, "[oc-logo-held] the game waited for the logo: " << frames << " frames");
+    game.Frame();
+    CHECK_MESSAGE(game.Sound().submitted == 2, "[oc-logo-music-after] the intro and the loop once it has faded");
 }
 
 TEST_CASE("runtime: back at the main menu after a level the music starts over") {

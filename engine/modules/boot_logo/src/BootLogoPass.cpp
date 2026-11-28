@@ -56,7 +56,7 @@ Render::Pass2D LogoPass(const Render::Color8 background, const float opacity, co
     Render::Color8 under = background;
     under.a = Scaled(background.a, opacity);
     AddQuad(pass, whole, under, Render::TextureId{});
-    if (target && picture) AddQuad(pass, *picture, Render::Color8{255, 255, 255, Scaled(255, opacity)}, texture);
+    if (picture) AddQuad(pass, *picture, Render::Color8{255, 255, 255, Scaled(255, opacity)}, texture);
     return pass;
 }
 

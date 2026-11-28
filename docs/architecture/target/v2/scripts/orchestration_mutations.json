@@ -4108,7 +4108,7 @@
     "-P",
     "tests/common/cmake/UnitRegistryTests.cmake"
    ],
-   "expect": "DISABLE_MODULES\\ names\\ 'logo',\\ which\\ is\\ not\\ carried\\ by\\ default",
+   "expect": "DISABLE_MODULES\\ names\\ 'logo'",
    "timeout": 300
   },
   {
@@ -4129,6 +4129,62 @@
    ],
    "expect": "Invalid\\ unit\\ register\\ case\\ 'follow_library'\\ was\\ accepted",
    "timeout": 300
+  },
+  {
+   "id": "or-gate-ignored",
+   "what": "O-14: a World whose own generation is done ends it although the gate is held",
+   "guards": [
+    "orchestration O-14",
+    "boot-logo-declaration revision 2"
+   ],
+   "file": "engine/orchestration/src/Product.cpp",
+   "find": "            if (!after->held && !gate_.Held()) world.SetResource(WorldGeneration{.generating = false, .held = false});",
+   "replace": "            if (!after->held) world.SetResource(WorldGeneration{.generating = false, .held = false});",
+   "target": "gyo_orchestration_tests",
+   "cases": "O-14: while the generation gate is held*,O-14: a World replaced while it generates on its own*",
+   "expect": "\\[wg\\-gate\\-holds\\]"
+  },
+  {
+   "id": "or-gate-not-counted",
+   "what": "O-14: a World generating on its own is not counted in WorldsLoading (the holder does not wait for it)",
+   "guards": [
+    "orchestration O-14",
+    "boot-logo-declaration revision 2"
+   ],
+   "file": "engine/orchestration/src/Product.cpp",
+   "find": "                    gate_.loading_.fetch_add(1, std::memory_order_acq_rel);",
+   "replace": "                    gate_.loading_.fetch_add(0, std::memory_order_acq_rel);",
+   "target": "gyo_orchestration_tests",
+   "cases": "O-14: while the generation gate is held*,O-14: a World replaced while it generates on its own*",
+   "expect": "\\[wg\\-gate\\-count\\]"
+  },
+  {
+   "id": "or-gate-not-uncounted",
+   "what": "O-14: a World that stops holding is still counted (the holder waits for ever)",
+   "guards": [
+    "orchestration O-14",
+    "boot-logo-declaration revision 2"
+   ],
+   "file": "engine/orchestration/src/Product.cpp",
+   "find": "                } else {\n                    gate_.loading_.fetch_sub(1, std::memory_order_acq_rel);\n",
+   "replace": "                } else {\n",
+   "target": "gyo_orchestration_tests",
+   "cases": "O-14: while the generation gate is held*,O-14: a World replaced while it generates on its own*",
+   "expect": "\\[wg\\-gate\\-count\\-down\\]"
+  },
+  {
+   "id": "or-gate-replaced-counted",
+   "what": "O-14: a World replaced while it generates on its own stays counted",
+   "guards": [
+    "orchestration O-14",
+    "boot-logo-declaration revision 2"
+   ],
+   "file": "engine/orchestration/src/Product.cpp",
+   "find": "    slot.replacing = false;\n    Uncount(slot);\n",
+   "replace": "    slot.replacing = false;\n",
+   "target": "gyo_orchestration_tests",
+   "cases": "O-14: while the generation gate is held*,O-14: a World replaced while it generates on its own*",
+   "expect": "\\[wg\\-gate\\-uncount\\]"
   }
  ]
 }

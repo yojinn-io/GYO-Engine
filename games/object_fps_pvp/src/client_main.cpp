@@ -595,8 +595,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
         // A test's run: a content mismatch fails it; a scene with a document must have shown it.
         if (!notes.mismatch.empty() || !notes.map.empty()) code = 1;
         const auto* director = std::as_const(product->Buffer()).Find<PC::SceneDirector>();
-        const bool documentScene =
-            director != nullptr && director->Current().scene != PC::Scene::MultiGame && director->Current().scene != PC::Scene::Splash;
+        const bool documentScene = director != nullptr && director->Current().scene != PC::Scene::MultiGame;
         if (documentScene && !notes.shown) {
             Log(GYO::Engine::Base::LogLevel::Error, "the scene's document was not shown in " + std::to_string(frames) + " frames");
             code = 1;

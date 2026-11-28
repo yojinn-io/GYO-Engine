@@ -1799,6 +1799,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
 
 // The arena a game scene plays: the one its change names when this Client has it, else the Client's own.
 std::size_t ArenaOf(const SceneChange& change, const ClientOptions& options) {
+    GYO_ASSERT(options.content->game != nullptr && "a game scene is built after the start screen filled the content");
     return options.content->game->FindArena(change.map).value_or(options.arena);
 }
 
@@ -2196,6 +2197,8 @@ void ConfigureClient(O::ProductSetup& setup) {
 }
 
 O::WorldDescription ClientSimWorld(ClientOptions options) {
+    // The description's units and options only: its build is replaced below (the content may not be loaded yet, and
+    // the build reads it when the scene plays).
     O::WorldDescription world = PW::ClientWorld({.content = options.content->game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
     world.name = "Sim";
     // The game only in the scene that plays it; elsewhere the World is its units alone, without a target (no
@@ -2224,6 +2227,7 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
 }
 
 O::WorldDescription ClientSoloWorld(ClientOptions options) {
+    // As ClientSimWorld: the description's units and options; the build is replaced below.
     O::WorldDescription world = PW::LocalWorld({.content = options.content->game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
     world.name = "Solo";
     // The game only in the single player's game scene; its player at a spawn picked at random for each game.
@@ -2257,7 +2261,7 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         GYO_ASSERT(director != nullptr && "the Client's Worlds need ConfigureClient (it makes their SceneDirector)");
         const SceneChange& scene = director->Current();
         RegisterFrameTypes(setup);
-        BuildSceneCommon(setup);
+        BuildSceneCommon(setup, scene.scene != Scene::Splash);
         const auto* start = setup.ProductBuffer().Find<ClientStart>();
         GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
         const std::string& directory = start->dataDirectory;

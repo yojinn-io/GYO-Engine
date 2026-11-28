@@ -77,7 +77,7 @@ target_include_directories(${object_fps_pvp_world} PRIVATE "${CMAKE_CURRENT_SOUR
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render
         GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine
-    PRIVATE_LIBRARIES GYO::Json GYO::RenderWorld GYO::MeshRender GYO::BootLogo
+    PRIVATE_LIBRARIES GYO::Json GYO::RenderWorld GYO::MeshRender
     SOURCES
     src/client/ClientWorld.cpp
     src/client/Gateway.cpp
