@@ -61,11 +61,13 @@
 #include "engine/image/ImageData.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/model/ModelData.hpp"
+#include "engine/model/Retarget.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -73,11 +75,27 @@ namespace object_fps_pvp::client {
 
 namespace O = GYO::Engine::Orchestration;
 
-// The first-person weapon (weapons/nailer_v2/viewmodel/*.json and its model): where it sits before the viewmodel
-// camera, the picture of each material, its clips, and the reload's sound on the clip's magazine_in event.
+// One clip of the first-person weapon (a role of its animation set): the clip file it is in (a skeleton and the
+// clip, sampled once) and which of that file's nodes drive the nodes of the weapon's and the arms' models (bound by
+// name, as the character's clips are: BindViewmodelNodes).
+struct ViewmodelClip final {
+    std::string asset;                                           // the clip file's asset id
+    std::shared_ptr<const GYO::Engine::Model::ModelData> source;  // its nodes and clips
+    std::uint32_t clip = 0;                                      // in source->clips
+    std::vector<GYO::Engine::Model::JointBinding> weapon, arms;  // source node -> the weapon's / the arms' node
+
+    [[nodiscard]] float Duration() const { return source->clips[clip].duration; }
+};
+
+// The first-person weapon (weapons/<weapon>/viewmodel/*.json, its models and clip files): where it sits before the
+// viewmodel camera, its clips, and the reload's sound on the clip's magazine_in event. The weapon's and the arms'
+// models are drawn from the asset store; the copies here give their nodes to pose.
 struct ViewmodelDefinition final {
-    std::shared_ptr<const GYO::Engine::Model::ModelData> model;  // the skeleton and clips (the store's copy is drawn)
-    std::uint32_t idle = 0, shoot = 0, reload = 0, draw = 0;    // clip indices
+    std::string weaponModel;                                     // the weapon's model (asset id)
+    std::string armsModel;                                       // the arms' model; empty: the weapon's model has them
+    std::shared_ptr<const GYO::Engine::Model::ModelData> weapon;  // their nodes and skins (arms: null when empty)
+    std::shared_ptr<const GYO::Engine::Model::ModelData> arms;
+    ViewmodelClip idle, shoot, reload, draw;
     GYO::Engine::Math::Vec3 anchor{};                          // the anchor node at the Idle clip's start
     GYO::Engine::Math::Vec3 offset{};                          // before the camera, in its space
     GYO::Engine::Math::Quaternion rotation{};
@@ -88,15 +106,25 @@ struct ViewmodelDefinition final {
     // camera's X axis by kick x exp(-recovery x seconds since the shot). The view and the aim do not move.
     float recoilKickRadians = 0.0F;
     float recoilRecoveryPerSecond = 0.0F;
-    std::vector<std::string> materialImages;                   // per material: the image's asset id (empty: none)
     float magazineInSeconds = 0.0F;                            // the event's time in the Reload clip
     std::string reloadSound;                                   // its sound's asset id
     float reloadSoundSync = 0.0F;                              // the sound's sync point (it starts this much earlier)
     float reloadSoundGain = 1.0F;
-    // The third-person weapon (weapons/nailer_v2/world/character.json): its model and its picture.
+    // The third-person weapon's model (the player's presentation.json names its weapon/world/character.json).
     std::string heldModel;
-    std::string heldImage;
 };
+
+// The nodes of a clip file bound to a model's by name (Model::BindByName) for the first-person weapon: every node a
+// skin of the model moves must be bound, and a bound node's parent bound to its source node's parent (the node sits
+// at the same place of the hierarchy, as Bevy's AnimationTargetId, a path of names, ensures). nullopt with error
+// naming the node otherwise.
+[[nodiscard]] std::optional<std::vector<GYO::Engine::Model::JointBinding>> BindViewmodelNodes(
+    std::span<const GYO::Engine::Model::Node> source, const GYO::Engine::Model::ModelData& target, std::string& error);
+
+// The pose of a model the clip drives: the clip file sampled at seconds (the nodes' values in it), copied to the
+// bound nodes of the model (the others at rest), in model space.
+void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, std::span<const GYO::Engine::Model::JointBinding> bindings,
+                        std::span<const GYO::Engine::Model::LocalTransform> sampled, std::vector<GYO::Engine::Math::Matrix4>& out);
 
 // Where the first-person weapon sits under the viewmodel camera (its local Transform): the anchor node of the idle
 // pose's start at the offset, turned by the rotation, and by recoilRadians up about the camera's X axis (the anchor
@@ -114,8 +142,8 @@ struct PresentationContent final {
     ViewmodelDefinition viewmodel;
 };
 
-// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, weapons/nailer_v2/viewmodel/);
-// nullopt with error naming the file.
+// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, and the first-person weapon through
+// the catalog: weapons/nailer_v2/viewmodel/); nullopt with error naming the file.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
 struct ClientOptions final {

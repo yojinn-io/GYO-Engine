@@ -217,8 +217,8 @@
     "port-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "if (body == nullptr) return {};\n    // The poses are the rig's",
-   "replace": "return {};\n    // The poses are the rig's",
+   "find": "if (body == nullptr) return {};\n    const GYO::Engine::Model::ModelData* held = view->Get(assets->heldWeapon);",
+   "replace": "return {};\n    const GYO::Engine::Model::ModelData* held = view->Get(assets->heldWeapon);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client:*",
    "expect": "every mesh of the model"
@@ -4430,6 +4430,97 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP arena: what an arena file says*",
    "expect": "65 characters"
+  },
+  {
+   "id": "pvp-viewmodel-bind-joint",
+   "what": "a clip file that misses a joint of the model's skin still binds",
+   "guards": [
+    "weapon-model-apply-declaration 4.3 (2)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            if (sourceOf[joint] == kUnbound) {",
+   "replace": "            if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a clip file binds to the first-person models*",
+   "expect": "pvp-viewmodel-bind-joint"
+  },
+  {
+   "id": "pvp-viewmodel-bind-parent",
+   "what": "a node bound under another parent than in the clip file is taken",
+   "guards": [
+    "weapon-model-apply-declaration 4.3 (2)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (!same) {",
+   "replace": "        if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a clip file binds to the first-person models*",
+   "expect": "pvp-viewmodel-bind-parent"
+  },
+  {
+   "id": "pvp-viewmodel-bind-root",
+   "what": "a root of the clip file binds to a node that has a parent",
+   "guards": [
+    "weapon-model-apply-declaration 4.3 (2)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        const bool same = parent == M::kNoParent ? source[b.source].parent == M::kNoParent\n                                                 :",
+   "replace": "        const bool same = parent == M::kNoParent ? source[b.source].parent == M::kNoParent\n                                                 : source[b.source].parent == M::kNoParent ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a clip file binds to the first-person models*",
+   "expect": "pvp-viewmodel-bind-root"
+  },
+  {
+   "id": "pvp-viewmodel-copy",
+   "what": "the clip's values are not copied to the bound nodes (the model stays at rest)",
+   "guards": [
+    "weapon-model-apply-declaration 4.3 (4)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    for (const GYO::Engine::Model::JointBinding& b : bindings) local[b.target] = sampled[b.source];",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the first-person arms follow*",
+   "expect": "pvp-viewmodel-clip-moves"
+  },
+  {
+   "id": "pvp-viewmodel-arms-share-pose",
+   "what": "the arms' parts get the weapon's pose",
+   "guards": [
+    "weapon-model-apply-declaration 4.3 (4)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            pose->nodes = part.arms ? armsNodes : weaponNodes;",
+   "replace": "            pose->nodes = weaponNodes;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the first-person weapon and arms are drawn*",
+   "expect": "pvp-viewmodel-part-pose"
+  },
+  {
+   "id": "pvp-viewmodel-arms-not-drawn",
+   "what": "the arms' model is not drawn",
+   "guards": [
+    "weapon-model-apply-declaration 4.3 (5)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (arms != nullptr) return add(assets->arms, *arms, true);",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the first-person weapon and arms are drawn*",
+   "expect": "pvp-viewmodel-arms-drawn"
+  },
+  {
+   "id": "pvp-model-texture-ignored",
+   "what": "a material's texture is not drawn (its base colour only)",
+   "guards": [
+    "weapon-model-apply-declaration 3.5 (E2)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (material < model.materials.size() && !model.materials[material].baseColorImage.Id().Empty()) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the first-person weapon and arms are drawn*",
+   "expect": "pvp-model-texture-drawn"
   }
  ]
 }

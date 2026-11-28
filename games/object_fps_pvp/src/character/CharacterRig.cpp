@@ -81,7 +81,7 @@ Model::ModelData LoadFbx(IO::FS::NativeFileSystem& fs, const std::string& root, 
     const std::vector<std::byte> bytes = ReadBytes(fs, path);
     Model::FbxLoader loader;
     Model::FbxSettings settings;
-    settings.textures = false;  // no texture is needed here (the Client maps its own)
+    settings.textures = false;  // no texture is needed here (the Client draws the store's copy, which has them)
     settings.meshes = found->second.meshes;
     A::LoadContext context(A::AssetId(id), found->second.path, bytes.size());
     auto model = loader.Load(bytes, settings, context);

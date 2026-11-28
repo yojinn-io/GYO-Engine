@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-11-12。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -15,19 +15,33 @@
 
 原則：
 
-- **依對象分資料夾**：一個角色、一個配件、一個武器視角各一個資料夾。模型、定義、專屬貼圖、animset、anim_events 放在一起。
-- **依種類分的資料夾只有這幾個**：動畫庫、字型、UI、音效、規則資料，以及兩個以上對象共用時才建的貼圖。
+- **第一層依對象分資料夾**：一個角色、一個配件、一個武器視角各一個資料夾。定義、animset、anim_events 放在對象資料夾的最上層。
+- **對象資料夾裡依種類分**：`models/`、`animations/`、`textures/`（有才建）。
+- **依種類分的第一層資料夾只有這幾個**：好幾個對象共用的動畫庫、字型、UI、音效、規則資料，以及兩個以上對象共用時才建的貼圖。
 - **原始檔不進 repo**（第 8 節）。
 
 ```text
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             模型、character.json、presentation.json、animations.animset.json、
-│   │                                       ［v8］hitbox.json、textures/（有才建）
+│   ├── player/                             character.json、presentation.json、hitbox.json、animations.animset.json
+│   │   ├── models/                         Player_V20.fbx
+│   │   ├── animations/                     只有這個角色用的片段（有才建）
+│   │   ├── textures/
+│   │   └── arms/                           第一人稱的手臂
+│   │       ├── models/                     完整骨架＋手臂網格，無片段
+│   │       ├── animations/                 空手的片段（有才建，第 3.1 節第 5 條）
+│   │       └── textures/
 │   └── hairstyles/<name>/                  配件
-├── weapons/<weapon>/{viewmodel,world}/     模型＋定義＋animset／anim_events／event_sounds＋textures/
-├── animations/<library>/                   clip 來源模型
+├── weapons/<weapon>/
+│   ├── viewmodel/                          <weapon>_viewmodel.json、viewmodel.animset.json／anim_events／event_sounds
+│   │   ├── models/                         完整骨架＋槍的網格
+│   │   ├── animations/                     完整骨架＋這把槍的片段（含拔槍、收槍），無網格；一個片段一個檔
+│   │   └── textures/
+│   └── world/                              character.json
+│       ├── models/, textures/
+│       └── animations/                     這把槍專屬的第三人稱持槍片段（有才建）
+├── animations/<library>/                   好幾個對象共用的片段（clip 來源模型）
 ├── fonts/
 ├── ui/                                     gyo.ui 文件、HUD 參數
 │   └── textures/                           ［v8］UI 圖片
@@ -45,9 +59,10 @@ assets/object_fps_pvp/
 | Manifest | 根目錄，固定 | `content.json`、`asset_catalog.json` |
 | 定義（character、presentation、viewmodel、hitbox） | 對象資料夾 | 檔名就是 schema 名：`character.json`、`presentation.json`、`viewmodel.json`、`hitbox.json` |
 | animset、anim_events、event_sounds | 被它驅動的對象資料夾 | `<set>.animset.json`、`<set>.anim_events.json`、`<set>.event_sounds.json`（v8-product-event-sounds-migrate） |
-| 3D 模型 | 對象資料夾 | 交付檔名，大小寫不改 |
-| clip 來源模型 | `animations/<library>/` | 交付檔名；只有這裡的模型可以被別的資料夾引用 |
-| 專屬貼圖 | `<對象資料夾>/textures/` | 交付檔名；轉換過的用轉換後的檔名 |
+| 3D 模型 | `<對象>/models/`（骨架＋網格，匯出時關「Baked Animation」） | 交付檔名，大小寫不改 |
+| 片段（一個對象用） | `<對象>/animations/`（骨架＋片段、無網格） | 交付檔名；第一人稱是 `<Weapon>_FPS_<Role>.fbx`，`Role` 和 animset 的鍵一致 |
+| 片段（好幾個對象共用） | `animations/<library>/` | 交付檔名；只有這裡的模型可以被別的資料夾引用 |
+| 專屬貼圖 | `<對象>/textures/` | 交付檔名；轉換過的用轉換後的檔名 |
 | 共用貼圖 | `textures/<group>/` | 第二個對象要用時才建 |
 | UI 文件、HUD 參數 | `ui/` | 小寫 snake_case |
 | UI 圖片 | `ui/textures/` | 交付檔名 |
@@ -74,6 +89,17 @@ assets/object_fps_pvp/
 | `textures/` | texture |
 
 在 `characters/`、`weapons/`、`ui/` 裡，貼圖一定放在名為 `textures` 的資料夾。
+
+### 3.1 放置規則（2026-11-28，武器模型研究第 14.4 節）
+
+同一套規則往下長：第一層依對象分，對象裡依種類分。
+
+1. **敵人放 `characters/`，不另開 `enemies/`**：怪物和玩家要的是同一組東西（模型、骨架、片段、hitbox）。「是不是敵人」由模式配置決定，不是素材的屬性。資料夾名照「它是什麼」取，不照「它扮演什麼角色」取。
+2. **共用的放上層，專屬的放對象裡**：片段只有一個對象用就放 `<對象>/animations/`，第二個對象也要用時才搬到 `animations/<library>/`；貼圖同一條規則（第二個對象要用時才建 `textures/<group>/`）。同一把武器的兩個視角（`viewmodel/`、`world/`）共用的貼圖，放 `weapons/<weapon>/textures/`，只放一份。
+3. **敵人拿槍用武器的 `world/`**：和別人看玩家拿槍是同一份；敵人不需要 `viewmodel/`。怪物的爪子、酸液是怪物模型的一部分，不放 `weapons/`。
+4. **每把槍的第三人稱持槍片段放武器的 `world/animations/`**：誰拿這把槍誰就用。片段直接取自共用動畫庫時，留在 `animations/<library>/`，不複製。
+5. **武器的動作跟著武器**：第一人稱的片段（含拔槍 `Draw`、收槍 `Hide`）放 `weapons/<weapon>/viewmodel/animations/`；換槍＝舊武器的 `Hide` 接新武器的 `Draw`，不另做片段。手臂的模型檔只有骨架與網格；空手的片段（手上沒有武器時）放 `characters/player/arms/animations/`，有需求時才建。播放時取樣片段檔一次，照骨頭名字（`BindByName`）把姿勢複製給槍與手臂。
+6. **貼圖由模型檔引用**：模型的材質以相對路徑（`../textures/X.png`）引用貼圖，Client 照這個引用畫（catalog 的模型列不關 `textures`）。所以搬貼圖時要一起重新匯出模型；不另寫材質對應表。
 
 ## 4. 命名
 
