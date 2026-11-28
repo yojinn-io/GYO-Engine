@@ -4,6 +4,7 @@
 狀態：**草稿，待使用者動工前核准**（第 5 節的決策點；Q3 已定，Q1、Q2、Q4、Logo 下面的字、Logo 的授權待答）。核准前不實作。
 
 **使用者原話**（2026-11-28）：「Engine的啟動Logo，可以默認啟用嗎？如果作者不去手動換，就會在。」
+之後補充目的：「這個畫面出來時，能給後台爭取一下加載時間。」（第 4.2 節、Q2、第 4.6 節）
 
 ## 0. 代號對照
 
@@ -58,9 +59,12 @@
   4. `GPUSubmit` 畫出來、送到視窗。
 
   不需要 UI 文件、字型或 catalog 先讀好：Logo 的圖在 `Product::Build` 時就已經在記憶體裡（Engine 的圖在執行檔裡，作者的圖在這一步讀）。
-- **結束**：開始後過了 `seconds`（預設 2 秒，見決策點 Q2），就不再補 pass，放掉貼圖。
+- **結束**：兩個條件都成立時，就不再補 pass，放掉貼圖：
+  1. 開始後已經過了 `seconds`（預設 2 秒，見 Q2）。
+  2. 沒有作者說「還在載入」（見下一條）。
+- **作者可以延長**（使用者：Logo 是用來爭取載入時間的）：作者在 Logo 還在的時候告訴 Engine「還在載入」，載完再告訴 Engine「好了」，用的是 Product 共用處的 `BootLogoStatus::Hold()`／`Release()`（計數，可以有好幾個人各自延長）。例子：遊戲在 Logo 期間讀主菜單的文件、字型和音效；讀了 3 秒，Logo 就停 3 秒，不會在 2 秒時露出還沒讀好的黑畫面。作者沒有延長的話，就只看最短時間。這和 Unity 的啟動畫面一樣：最短時間和載入時間，取比較長的那個。
 - **只顯示一次**：狀態放在 Product 的共用處（O-15，`BootLogoStatus`），替換 World 不會重來。例子：Object_PvP 換場景會替換 Frame World，以後如果連 Render World 也一起替換，Logo 也不會再出現一次。
-- **Engine 不判斷「作者載入完了沒」**：資產的就緒查詢是「只告訴，等什麼、何時開始是作者的事」（`AssetView.hpp:66-67`）。Logo 也照這條：Engine 只照時間收起來，並用 `BootLogoStatus` 告訴作者 Logo 還在不在。作者要把 Logo 延到自己載完才收、要讓玩家按鍵跳過，這一批都不做（render World 沒有輸入），等有人點名再加（第 6 節）。
+- **Engine 不判斷「作者載入完了沒」**：資產的就緒查詢是「只告訴，等什麼、何時開始是作者的事」（`AssetView.hpp:66-67`）。Logo 也照這條：Engine 不去猜作者在讀什麼，只認作者自己的 `Hold`／`Release`，並用 `BootLogoStatus` 告訴作者 Logo 還在不在。玩家按鍵跳過，這一批不做（render World 沒有輸入，而且 Logo 是用來爭取載入時間的），等有人點名再加（第 6 節）。
 - **輸入不會被擋**：Logo 蓋著的時候，作者的 World 照樣收得到按鍵和滑鼠。例子：如果主菜單就在 Logo 下面，玩家在 Logo 還在的時候按一下，可能剛好點到看不見的按鈕。要不要擋是作者的事（不加守衛，§3）。作者讀 `BootLogoStatus` 決定什麼時候放出自己的畫面。Object_PvP 的做法見 Q4。
 
 ### 4.3 作者怎麼換圖、換底色、關掉
@@ -96,6 +100,12 @@ Product 層的選項 `BootLogoOptions`（放在 `ProductDescription::options`，
 
 見 Q4。推薦案：Object_PvP 的開始畫面本來就是 Engine 的標識（「GYO」「ENGINE」），改由 Engine 的 Logo 取代。`Splash` 場景留下，但不再放文件，只在 Logo 下面等；`BootLogoStatus::Finished()`（或 `enabled` 為 false）之後才進主菜單，所以玩家在 Logo 期間按鍵不會點到菜單。`pvp_splash.json` 和 `splashSeconds` 刪掉；`--connect` 直接進遊戲時一樣會蓋 Logo。
 
+### 4.6 Object_PvP 現在的載入，Logo 爭取不到
+
+- 現況：Object_PvP 在**開視窗之前**同步讀遊戲資料（`client_main.cpp:654` `LoadGameContent`、`:660` `LoadPresentation`），讀完才 `Product::Build`（`:539`）開視窗。這段時間玩家什麼都看不到，Logo 也還沒出來，所以 Logo 爭取不到這段時間。這段實際要多久，**未量測**。
+- Logo 能爭取到的，是開窗之後在背景讀的部分（`AssetStore` 的工作執行緒，例如主菜單的文件、字型）。
+- 要讓 Logo 也蓋住現在開窗前的那段，Object_PvP 要改成先開窗、在 Logo 期間到背景讀遊戲資料，讀完 `Release`。`GameContent` 是建 World 時就要用的（`ClientOptions`），所以改動不小。這是產品的事，不在這一批。建議先量那段要多久，再另開產品的卡（見 Q5）。
+
 ## 5. 要使用者決定的事
 
 **Q1. 「預設就有」用哪一種做法？**（影響 O-6 和登記檔的規則，所以要問）
@@ -106,8 +116,8 @@ Product 層的選項 `BootLogoOptions`（放在 `ProductDescription::options`，
 | 乙 | 做進 `render_world`：凡是會畫圖的 World 都有，不用列；關掉只能靠選項 | 每個畫圖的產品都有，連列都不用列 | `render_world` 多一份和它本來職責無關的工作；現有的 render、`sdl_gpu` 測試（`"render_world"` 在 repo 出現 30 次）前 2 秒都會多一個 pass，要逐一關掉或改期待 |
 | 丙 | 獨立 Module，`default=no`，作者自己列 | 沒列就沒有 | 不符合「作者不去換就會在」 |
 
-**Q2. 顯示多久？**
-- **甲（推薦）**：最短 2 秒（`seconds` 預設 2.0，和現在的 Object_PvP 一樣），不能跳過。理由見第 3 節最後一段：GYO 開窗之後沒有同步載入，照 Godot 的 0 秒就看不到。
+**Q2. 顯示多久？**（使用者補充的目的：爭取載入時間）
+- **甲（推薦）**：最短 2 秒（`seconds` 預設 2.0，和現在的 Object_PvP 一樣），作者可以用 `Hold` 延到載完（4.2），不能跳過。理由見第 3 節最後一段：GYO 開窗之後沒有同步載入，照 Godot 的 0 秒就看不到。
 - 乙：照 Godot，預設 0 秒，也就是只顯示第一幀。不會拖慢啟動，但等於看不到。
 - 丙：其他秒數。
 
@@ -120,10 +130,14 @@ Product 層的選項 `BootLogoOptions`（放在 `ProductDescription::options`，
 - 乙：先 Engine 的 Logo，再 PvP 自己的 Logo（PvP 的頁改成產品名「Object_FPS_PVP」，仍然可以跳過）。啟動時共看到兩頁，約 4 秒。
 - 丙：PvP 用 `BootLogoOptions::image` 把 Engine 的 Logo 換成自己的圖。PvP 就不會出現 Engine 的 Logo，這和使用者要的「Engine 的 Logo 會在」相反，只列出來比較。
 
+**Q5. Object_PvP 開窗前的同步載入（4.6）怎麼處理？**
+- **甲（推薦）**：這一批只在 PvP 開窗之後的部分用 `Hold`（主菜單的文件和字型讀好才收 Logo）。開窗前的那段先量要多久；如果明顯，再開產品的卡，改成在 Logo 期間到背景讀。
+- 乙：這一批連 PvP 開窗前的載入一起搬到背景。範圍會變大，而且動到產品的啟動流程。
+
 ## 6. 範圍
 
 - 做：`engine/modules/boot_logo`（Module、選項、狀態、Engine 的圖和授權、嵌入）；登記檔一列（照 Q1）；Object_PvP 的調整（照 Q4）；Module 的頁 `boot-logo.zh-Hant.md`（Design Invariants 和 Replacement Criteria，合併前核准定稿）；`target/v2/README.md` 加一列；dev_log。
-- 不做（有人點名再加）：按鍵跳過；延到作者載完才收；淡入淡出；多張 Logo 依序播；Godot 那些縮放方式（Cover、Ignore 等）；直接收 CPU 像素當作者的圖（現在只收路徑）。
+- 不做（有人點名再加）：按鍵跳過；淡入淡出；多張 Logo 依序播；Godot 那些縮放方式（Cover、Ignore 等）；直接收 CPU 像素當作者的圖（現在只收路徑）。
 - 不碰：Kernel、`sdl_window`、`sdl_gpu`、`ui`、`world_ui`。
 - 不改：HANDOFF、批次表（這張卡不改；使用者的決定照四樣格式轉給主會話）。
 
@@ -135,6 +149,7 @@ Product 層的選項 `BootLogoOptions`（放在 `ProductDescription::options`，
 | 換圖後顯示作者的圖 | `image` 指向測試用的 PNG、`background` 換色：貼圖的像素等於那張 PNG，清成作者的底色；`FromAuthor()` 為 true | CI 三平台（cpu） |
 | 關掉後不顯示 | `enabled = false`：每一幀都沒有 Logo 的 pass、沒有建貼圖；`Showing()` 從頭到尾都是 false | CI 三平台（cpu） |
 | 時間到就收 | 推 `RealTime`：未滿 `seconds` 時有 pass，滿了之後沒有，貼圖放掉；替換 World 之後不會再出現 | CI 三平台（cpu） |
+| 作者延長 | `Hold()` 之後，過了 `seconds` 仍有 pass；`Release()` 之後下一幀收起；兩個人 `Hold`、只有一個 `Release` 時仍有 pass | CI 三平台（cpu） |
 | 作者的圖讀不到 | 路徑不存在、檔案不是 PNG：`Product::Build` 失敗，訊息有路徑 | CI 三平台（cpu） |
 | 預設帶（Q1 甲） | `cmake.UnitRegistry`：帶 `render_world` 的產品就帶 `boot_logo`，沒帶 `render_world` 就不帶，`DISABLE_MODULES` 可以拿掉 | CI 三平台 |
 | 真的畫到視窗 | `sdl_gpu` 的顯示視窗：Logo 期間的幀照常送出（`FramesShown` 增加） | Linux（Lavapipe＋Xvfb）、本機 |
