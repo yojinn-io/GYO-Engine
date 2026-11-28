@@ -110,3 +110,4 @@ D184：新的、find 在改動範圍的、殺它的測試被改到的。
 - `BindViewmodelNodes` 加第三條檢查：對上骨的節點，rest 縮放和片段檔的相同（相對誤差 `kRestScaleTolerance` 1e-4 以內，匯出的捨入如 0.999999 不算）。這兩次 AK 的錯誤（`Arms.fbx` 的 Armature 0.01 對片段的 1；槍的根節點 100 對 1）都屬於這一種。
 - 測試：造出來的節點清單，根節點縮放 100 對 1 讀檔失敗、錯誤有節點名；0.9999995 的捨入照樣讀得進來。突變 `pvp-viewmodel-bind-scale`、`pvp-viewmodel-bind-scale-exact` 加上同一個函式裡的三個，5/5 killed（`mutations-run5.log`）。24 項測試全過；A/B（`ab-scalecheck/`）權威 digest 相同、report 沒有差異。
 - 接下來（使用者選 (b)：留在這張卡，#381 合併後開新的 PR）：換槍另寫宣告（`v8-arch-gyo2-weapon-switch`，暫定）：遊戲中按鍵換槍（同步給別人：輸入與網路協議、權威資料都會變）、AK 進 repo（照交付放兩份）、換彈聲 1.727 秒（Nailer 的比例）、擺放由卡片算初值、使用者看畫面調。
+- 畫面確認（使用者，2026-11-29，macOS，`584b19f0` 的 Client）：「視窗有出現，手臂和槍看起來正常」。第三人稱（對手的身體與手上的槍）這次沒有看。
