@@ -80,3 +80,16 @@ D184：新的、find 在改動範圍的、殺它的測試被改到的。
   - `pvp-held-not-drawn` 第一次也 survived：`cases` 寫成測試全名的前段，裡面有逗號，doctest 的 `-tc` 在逗號切開，結果一個測試都沒跑。改成 `client: it connects*` 後 killed。
   - 最後一輪：**10/10 killed**（log：主 checkout `build/evidence/gyo2-weapon-model-apply/mutations-run3.log` 與之後單跑的一個）。
 - 最後的程式上 A/B 再跑一次（`ab-final/`）：權威 digest 1257 行逐位元組相同、report 沒有差異。
+
+## 第二次交付：Armature 縮放改成 1（2026-11-29）
+
+- 經 side chat 轉來：使用者在 Blender 修正 Armature 縮放，新的壓縮檔 `gyo_object_pvp-20261128T160240Z-1-001.zip`（SHA-256 `010ce5f8…`），要求重跑手臂的包圍盒確認。詳細在主 checkout `build/evidence/gyo2-weapon-model-apply/rescale_probe/README.md`。
+- 和 repo 不同的只有 `Arms.fbx` 與 Nailer 的 6 個 FPS 檔；AK 是五個帶手臂的片段。
+- 結果：
+  - 手臂：Nailer 五個片段下和原來相同（0.37 × 0.23 × 0.48 m）；AK 片段下約 0.92 × 0.27 × 0.50 m（原本約 34 m），手臂的 100 倍問題解決。
+  - Nailer 新舊（9 個時刻，同一個頂點）：槍最大 7.8 µm、手臂最大 15 µm、錨點 0.24 µm。**不是逐位元相同**（骨頭矩陣的縮放從 0.01 變 1）。
+  - AK 的槍（新問題）：五個帶手臂的片段裡根節點 `Patchwood AK` 縮放是 1，模型檔與 `Charge` 是 100，槍縮到幾乎看不見。
+- 使用者的決定（這張卡問的）：7 個檔「換進 #381」；AK 的槍「我在 Blender 再修」。AK 這次的檔放 art-source 的 `version02/`（含 `authoring/`），不進 repo。
+- 換檔後：`object_fps_pvp.*` 加 model／asset 相關 24 項全過；突變與 A/B 見下。
+- 宣告第 2.2 節「逐位元相同」說的是第一次交付；第二次交付的 Nailer 畫面只到浮點誤差等級。權威（每一幀的 digest、`characterDigest`）不經過 viewmodel，`Player_V20.fbx` 也沒有變。
+- 換檔後的突變（相關 10 個）：**10/10 killed**（`mutations-run4.log`）。A/B（`ab-rescale/`）：權威 digest 1257 行逐位元組相同、report 沒有差異。
