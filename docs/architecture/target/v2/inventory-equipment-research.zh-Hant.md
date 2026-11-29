@@ -1,6 +1,6 @@
 # 背包與裝備系統怎麼做（`v8-arch-gyo2-inventory-research`）
 
-更新：2026-11-28（新建）。Owner：研究卡（由 GYO2 重建主會話開出，`v8-arch-gyo2-inventory-research-start`）。**狀態：只是研究，不實作。第 10 節的 U1～U6 等使用者決定。**
+更新：2026-11-29（記入 U1、U2 的決定與批次順序）；2026-11-28（新建）。Owner：研究卡（由 GYO2 重建主會話開出，`v8-arch-gyo2-inventory-research-start`）。**狀態：只是研究，不實作。U1、U2 已決定（第 12 節）；U3～U6 等使用者決定。**
 
 查的版本：`gyo2` 65988d9f；門與交互骨架（#375，還沒合併）看 `origin/claude/gyo2-interact-door-e11d33` ce63d6fd 的 `interact-door-declaration.zh-Hant.md`（以下簡稱「門宣告」）；技能研究（#374，還沒合併）看 `origin/claude/gyo2-skill-research-c63667`。本地源碼（路徑從各 repo 的根算起）：Bevy 6a911653f、bevy_replicon d80c849、lightyear 736e1695、flecs 09790b5f7、Godot 94fc09c、Unity Netcode for Entities 7.2.0（c4cabf4）。
 
@@ -41,11 +41,11 @@
 
 ### 0.3 結論（先講）
 
-1. **每個物品是一個實體**（推薦，U1）。物品定義是資料檔（像 W1 的 `weapon.json`），實例是實體上的 component（耐久、彈匣、堆疊數）。地上、背包裡、身上三種狀態是**同一個實體換 component**，編號不變、實例狀態不必搬。flecs 的背包範例、Unity Netcode 的 FPS 撿槍例子都是這樣；Lyra 也是「定義＋實例物件」，只是用 UObject。
-2. **物品在哪裡用一個「來源存目標」的 component 表示**：`ItemIn{holder, slot}`（名字暫定）。角色也是一種 holder，它的格子就是裝備欄。這正是 Bevy 的 Relationship 的形（來源側存一個目標、一個實體同一種關係只有一個＝物品只能在一個地方）。Kernel 現在只有 `ChildOf`／`Children` 一對，通用的關係入口是 RC 27 定了形、沒有實作。**不要拿 `ChildOf` 表示「在背包裡」**：它帶 Transform 的傳播與連帶刪除（死了東西會跟著被刪），意思不對（U2）。
+1. **每個物品是一個實體**（U1，使用者已選 (a)，第 12 節）。物品定義是資料檔（像 W1 的 `weapon.json`），實例是實體上的 component（耐久、彈匣、堆疊數）。地上、背包裡、身上三種狀態是**同一個實體換 component**，編號不變、實例狀態不必搬。flecs 的背包範例、Unity Netcode 的 FPS 撿槍例子都是這樣；Lyra 也是「定義＋實例物件」，只是用 UObject。
+2. **物品在哪裡用一個「來源存目標」的 component 表示**：`ItemIn{holder, slot}`（名字暫定）。角色也是一種 holder，它的格子就是裝備欄。這正是 Bevy 的 Relationship 的形（來源側存一個目標、一個實體同一種關係只有一個＝物品只能在一個地方）。Kernel 現在只有 `ChildOf`／`Children` 一對，通用的關係入口是 RC 27 定了形、沒有實作。**不要拿 `ChildOf` 表示「在背包裡」**：它帶 Transform 的傳播與連帶刪除（死了東西會跟著被刪），意思不對（U2）。**使用者選了 U2 (a)：先在 Kernel 做通用 Relationship，`ItemIn` 建在它上面（第 12 節）。**
 3. **背包是 Server 權威，可見性用 net 現有的機制就做得到**：別人的背包裡的物品整個實體不給看（`PeerVisibility` 以實體為單位）；身上的裝備大家看得到，但彈匣剩幾發這種只給擁有者（C-VIS2 的私人 component，`Replication.hpp:457-461`、`:638-664`）。這和 Lyra（背包只給擁有者、裝備給所有人）、Unity（`SendToOwner`）、replicon（可見性範圍到 component）同一個分法。
 4. **回滾只包每 tick 輸入會改的值**（推薦，U4）：目前拿哪一欄、換槍開始的 tick、彈匣剩幾發。撿起、丟下、搬動只在 Match 改，Client 不預測、照收到的直接寫。理由：預測裡增刪 component 或實體很難回滾正確（Unity 文件點名），而撿東西慢一個 RTT 是各家都接受的。
-5. **最小可玩版本（I1＋I2）不用改 Engine**：撿起（E）、丟下（G）、兩把槍切換（1／2）。容器、背包整理那一批（I4）才需要 Engine 補兩件已點名的機制：Kernel 的通用關係（RC 27 (b)）＋網路複製關係時的先後（K8），以及 Client → Match 的可靠訊息（#361 Q6）。
+5. **最小可玩版本（I1＋I2）不用改 Engine**（研究時的推薦；使用者選 U2 (a) 後，Kernel 通用 Relationship 排在 I1 之前，順序見第 12 節）：撿起（E）、丟下（G）、兩把槍切換（1／2）。容器、背包整理那一批（I4）才需要 Engine 補兩件已點名的機制：Kernel 的通用關係（RC 27 (b)）＋網路複製關係時的先後（K8），以及 Client → Match 的可靠訊息（#361 Q6）。
 6. **核心 PvP 也把那一把射釘槍變成武器實體**（推薦，U3）：開槍只有一條路。核心 PvP 的結果（位置、命中、血量）逐位元相同；權威 digest 的組成會變（彈藥從 `PlayerCombat` 搬到武器實體），照 #374 7.3 (a)／門宣告 9.3 的比法證明。
 
 ---
@@ -187,7 +187,9 @@ items/<item>/item.json          物品定義（新）
 | 和別家 | Bevy、flecs | 同 (a) 的資料形 | Lyra、Unity |
 | 換到 (a) 的成本 | — | 資料與 wire 不變，只把型別改登記成關係、刪掉遊戲自己的篩選 | 要改資料模型 |
 
-推薦 (b)：最小可玩版本只有「兩把槍在兩個欄位」，反向集合用不到；而 (a) 要先等 Kernel 與 net 兩批，會擋住 I1、I2。**這不是「之後可以放寬」的保守選項**（`v8-arch-gyo2-mechanism-not-conservative`）：資料形一開始就是關係的形，(a) 直接排進批次表、在容器批之前做，觸發條件是「有套娃的容器」（RC 27 (b) 的第一個點名使用者）。
+**決定（2026-11-29）：使用者選 (a)**，`ItemIn` 建在 Kernel 通用 Relationship 上，角色身上的格子也用 `ItemIn`、不另做 `Loadout`（第 12 節）。下面一段是研究時的推薦，留作比較的紀錄。
+
+研究時推薦 (b)：最小可玩版本只有「兩把槍在兩個欄位」，反向集合用不到；而 (a) 要先等 Kernel 與 net 兩批，會擋住 I1、I2。**這不是「之後可以放寬」的保守選項**（`v8-arch-gyo2-mechanism-not-conservative`）：資料形一開始就是關係的形，(a) 直接排進批次表、在容器批之前做，觸發條件是「有套娃的容器」（RC 27 (b) 的第一個點名使用者）。
 
 不拿 `ChildOf` 的理由（三條都會壞）：
 1. `Children` 帶連帶刪除（`Relationship.hpp:8-9`）：玩家實體被刪時身上的東西跟著刪，屍體掉落就做不到。
@@ -326,6 +328,8 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 
 ## 7. 分批建議（第 6 題）
 
+> **使用者決定 U2 (a) 之後的順序（2026-11-29，第 12 節）**：① Kernel 通用 Relationship（I3 的 Kernel 那一件提前，另開卡、上段）→ ② I1 武器實體掛玩家裝備欄 → ③ 換槍批（`v8-arch-gyo2-weapon-switch`）→ ④ I4 起背包、容器、搜屍。下面的樹與表是研究時的推薦，順序以這一段為準。
+
 最小可玩版本＝**I1＋I2**：撿起、丟下、兩把槍切換。不用改 Engine。
 
 ```text
@@ -358,10 +362,10 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 ## 8. 推薦總結
 
 1. 物品＝實體；定義＝資料檔（片段由各玩法組讀）；實例狀態＝component。
-2. 位置＝物品身上一個「來源存目標」的 component，角色的格子就是裝備欄；先用遊戲的一般 component，容器批之前換成 Kernel 的通用關係。不用 `ChildOf`。
+2. 位置＝物品身上一個「來源存目標」的 component，角色的格子就是裝備欄；研究時推薦先用遊戲的一般 component、容器批之前換成 Kernel 的通用關係，**使用者選了先做 Kernel 的通用關係（U2 (a)）**。不用 `ChildOf`。
 3. 可見性用現有的 net 機制；Engine 這一題不加東西。
 4. 回滾只包每 tick 輸入會改的值；撿、丟、搬由 Match 改、Client 不預測。
-5. 最小可玩版本 I1＋I2 不改 Engine；I3 是 Engine 的三件已點名機制，在 I4 之前。
+5. 最小可玩版本 I1＋I2 不改 Engine；I3 是 Engine 的三件已點名機制，在 I4 之前。（使用者選 U2 (a)：Kernel 通用 Relationship 提前到 I1 之前，第 12 節。）
 6. 核心 PvP 的射釘槍也變成武器實體，開槍只有一條路。
 
 ---
@@ -381,8 +385,8 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 
 | 代號 | 問題 | 比過的選項 | 推薦 | 出處 |
 |---|---|---|---|---|
-| **U1** | 物品是不是實體？ | (a) 每個物品一個實體；(b) 容器裡的是資料列、地上與身上的才是實體 | **(a)**：撤離射擊一定有套娃與搜別人的容器，(b) 兩件都要繞路；三種狀態轉換時編號與實例狀態不變 | 第 3.2 節；flecs `inventory_system/src/main.cpp:279-302`；Unity `ghost-groups.md:38-80`；Lyra [E2] |
-| **U2** | 「物品在哪」用什麼表示？ | (a) Kernel 通用關係現在就開；(b) 遊戲的一般 component、形和 (a) 相同，(a) 排在容器批 I4 之前；(c) `Loadout` 陣列＋容器清單兩套 | **(b)**：最小版本用不到反向集合，(a) 會擋住 I1、I2；資料形一開始就是關係，(a) 直接排進批次表（不是「以後再說」）；(c) 不保證「只在一個地方」 | 第 3.3 節；Bevy `relationship/mod.rs:66-94`、`clone_entities.rs:2401-2415`；Kernel RC 27 |
+| **U1**（已決定：(a)） | 物品是不是實體？ | (a) 每個物品一個實體；(b) 容器裡的是資料列、地上與身上的才是實體 | **(a)**：撤離射擊一定有套娃與搜別人的容器，(b) 兩件都要繞路；三種狀態轉換時編號與實例狀態不變 | 第 3.2 節；flecs `inventory_system/src/main.cpp:279-302`；Unity `ghost-groups.md:38-80`；Lyra [E2] |
+| **U2**（已決定：(a)；研究推薦 (b)） | 「物品在哪」用什麼表示？ | (a) Kernel 通用關係現在就開；(b) 遊戲的一般 component、形和 (a) 相同，(a) 排在容器批 I4 之前；(c) `Loadout` 陣列＋容器清單兩套 | **(b)**：最小版本用不到反向集合，(a) 會擋住 I1、I2；資料形一開始就是關係，(a) 直接排進批次表（不是「以後再說」）；(c) 不保證「只在一個地方」 | 第 3.3 節；Bevy `relationship/mod.rs:66-94`、`clone_entities.rs:2401-2415`；Kernel RC 27 |
 | **U3** | 核心 PvP 的射釘槍也變成武器實體嗎？ | (a) 是，開槍只有一條路，核心 PvP 的 digest 組成變、結果不變（照 #374 7.3 (a) 證明）；(b) 否，背包開著才有武器實體，`PlayerCombat` 的彈藥留給核心 PvP（兩條開槍的路） | **(a)**：兩條路以後每改一次開槍都要改兩份；`v8-arch-gyo2-weapon-system-split` 已寫「武器 entity 掛玩家下自帶彈藥冷卻」；門宣告改 `PlayerInput` 也是同一種證明 | 第 7 節 I1；`HANDOFF.md:415`；門宣告 9.3 |
 | **U4** | 回滾包不包含背包？ | (a) 只回滾每 tick 輸入改的值（`ActiveItem`、`Magazine`、`WeaponTiming`）；(b) 全部回滾、撿起也預測；(c) 都不預測 | **(a)**：換槍、開槍要馬上；撿起慢一個 RTT 各家都接受；預測裡增刪 component 難回滾正確 | 第 4.2 節；Unity `prediction-smoothing.md:43`、`ghost-spawning.md:40-50`；Lyra [G] |
 | **U5** | 第一個容器的形狀？ | (a) 先欄位（I4），格子＋轉向＋重量在 I5；(b) 一開始就做格子 | **(a)**：欄位版先把容器、可見性、搬動、UI 的骨架跑通；格子只改 `slot` 的編碼與一個規則 System | 第 3.4 節；塔科夫（公開資料，未確認細節） |
@@ -408,4 +412,41 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 
 ## 12. 使用者的決定
 
-（待填）
+主會話轉交（side chat 2026-11-29，local_49ad55df）；正式紀錄在 `HANDOFF.md` 的 `v8-arch-gyo2-inventory-u1`、`v8-arch-gyo2-inventory-u2-kernel-relationship`（gyo2 365fcae2）。這一節照那兩列抄要點，以 HANDOFF 為準。
+
+### 12.1 U1：每個物品一個實體
+
+- **原話**：「嗯選（a）」。
+- **決定**：(a) 每個物品一個實體；地上、背包裡、身上是同一個實體換 component，編號與實例狀態不變。
+- **比過的**：(b) 容器裡是資料列，只有地上與身上的才是實體。
+- **理由**：撤離射擊一定有套娃與搜別人的容器，(b) 兩件都要繞路；和 Bevy 的方向一致（Bevy 沒有背包，只給 Relationship，`bevy_ecs/src/relationship/mod.rs:60-100`，只能連實體）。
+- **附帶建議（使用者沒有明確採納，只給開卡時參考）**：實作批加「一千個物品實體時每 tick 的時間與頻寬」量測；網路的部分不進背包的核心規則。
+
+### 12.2 U2：先在 Kernel 做通用 Relationship
+
+- **原話**：「我偏向（a）…理由如下：1）遊戲就是用來讓Engine承壓的，看看遊戲缺什麼，缺了就補充。2）背包屬於遊戲邏輯，Engine提供的機制，但這個機制不應該只為單一遊戲服務，這個機制應該是通用設計。3）可以等Kernel做完。」追問身上的空間後：「可以，先把 kernel Relationship 弄好」。
+- **決定**：
+  1. U2 (a)：在 Kernel 實作通用 Relationship（`Registrar::Relationship<R>`；現在只有 `ChildOf`／`Children` 一對，`engine/ecs/kernel/include/engine/kernel/Relationship.hpp`），`ItemIn{holder, slot}` 建在它上面。
+  2. 角色本身是 holder，身上的格子（主武器、副武器、護甲、背包欄）就是裝備欄，也用 `ItemIn`，**不另做 `Loadout` 暫代**。
+- **比過的**：(b) 遊戲層的一般 component、I4 之前再換成 Kernel（研究時的推薦，不擋換槍）；(c) `Loadout`＋容器清單兩套；身上先用 `Loadout` 暫代、讓換槍先做（side chat 一度提出後收回：違反理由 2）。
+- **理由**：原話三點；保守的選項會被上層蓋住、沒人回頭改（`v8-arch-gyo2-mechanism-not-conservative`）。flecs、Bevy 都是「物品實體＋Exclusive 關係、機制在 Kernel」；Unity Entities 沒有通用關係、靠遊戲維護。
+- **Kernel 宣告的要求（使用者同意的方向）**：機制通用、不只為背包；用多個場景驗證選項——物品→容器（Exclusive、容器刪了東西不跟著刪）、武器→持有者（一對一）、玩家→隊伍（多對一、反查）、鎖定目標（目標死了自動解除）、載具座位（一對一）、既有的 `ChildOf`（連帶刪除）；Bevy（`bevy_ecs/src/relationship/mod.rs:60-100`）與 flecs（`examples/cpp/game_mechanics/inventory_system/src/main.cpp:279-281` 的 `flecs::Exclusive`、OnDelete）兩家都有的選項進 Kernel，只有一家有的寫理由；權威 A/B。
+
+### 12.3 決定後的批次順序
+
+```text
+背包與裝備（U2 (a) 之後）
+├─ ① high｜Kernel 通用 Relationship（另開卡、上段；先寫事前宣告、使用者核准）
+├─ ② high｜I1 武器實體掛玩家裝備欄（ItemIn；含核心 PvP 的射釘槍，若 U3 定 (a)）
+├─ ③ high｜換槍批 v8-arch-gyo2-weapon-switch（切 ActiveItem；宣告照常寫，標明排在 ①② 之後）
+└─ ④ high｜I4 起：背包、容器、搜屍體（之後 I5～I7 照第 7 節）
+```
+
+和第 7 節的推薦比，變的地方：
+- I3 裡的 Kernel 通用關係提前成 ①；`ItemIn` 從 I1 起就是 Kernel 的關係，I4 不再有「改登記成關係」這一步。
+- I3 剩下的兩件——net 複製關係、目標晚到時等（K8），與 Client → Match 的可靠訊息（#361 Q6）——這次的決定沒有點名位置。卡片的看法（不是決定）：K8 在 Client 第一次要收到 `ItemIn` 時就需要（② 或 ③，看 Client 何時要知道「哪一把在哪一欄」），可以在 ① 的事前宣告裡一起判斷要不要併入；可靠訊息仍在 ④ 之前。
+- 原 I2 裡的撿起、丟下這次沒有排位置；切換的部分由 ③ 做。
+
+### 12.4 U3～U6
+
+side chat 還在問，等主會話轉交。
