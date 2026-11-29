@@ -67,8 +67,8 @@ struct QueryTerm<Read<T>> {
 template <class T>
 struct QueryTerm<Write<T>> {
     static_assert(!kNoInPlaceWrite<T>,
-                  "GYO_KERNEL_REJECT_RELATIONSHIP_WRITE_TERM: ChildOf and Children are not written in place; insert or "
-                  "remove ChildOf (DI-KS 29)");
+                  "GYO_KERNEL_REJECT_RELATIONSHIP_WRITE_TERM: a relationship's source and target are not written in place; "
+                  "insert or remove the source (DI-KS 29)");
     static constexpr bool valid = true;
     static constexpr bool readOnly = false;
     using Contribution = TypeList<Access::ComponentWrite<T>>;
@@ -544,7 +544,7 @@ public:
     template <class T>
     void Insert(EntityId entity, T value) {
         static_assert(!kKeptByKernel<T>,
-                      "GYO_KERNEL_REJECT_RELATIONSHIP_COMMANDS_INSERT: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_COMMANDS_INSERT: a relationship's target is kept by the kernel (DI-KS 29)");
         Check("Commands");
         Detail::SystemContext& call = Detail::RequireCall(*world_);
         Detail::Record record = Detail::Record::Of(Detail::RecordKind::Insert, entity, Detail::ComponentIdOf(*world_, KeyOf<T>()));
@@ -555,7 +555,7 @@ public:
     template <class T>
     void Remove(EntityId entity) {
         static_assert(!kKeptByKernel<T>,
-                      "GYO_KERNEL_REJECT_RELATIONSHIP_COMMANDS_REMOVE: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_COMMANDS_REMOVE: a relationship's target is kept by the kernel (DI-KS 29)");
         Check("Commands");
         Detail::Push(Detail::RequireCall(*world_),
                      Detail::Record::Of(Detail::RecordKind::Remove, entity, Detail::ComponentIdOf(*world_, KeyOf<T>())));
@@ -604,9 +604,9 @@ class CommandsFor;
 template <class... I, class... R>
 class CommandsFor<Inserts<I...>, Removes<R...>> final : Detail::Handle {
     static_assert((!kKeptByKernel<I> && ...),
-                  "GYO_KERNEL_REJECT_RELATIONSHIP_COMMANDS_FOR_INSERT: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                  "GYO_KERNEL_REJECT_RELATIONSHIP_COMMANDS_FOR_INSERT: a relationship's target is kept by the kernel (DI-KS 29)");
     static_assert((!kKeptByKernel<R> && ...),
-                  "GYO_KERNEL_REJECT_RELATIONSHIP_COMMANDS_FOR_REMOVE: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                  "GYO_KERNEL_REJECT_RELATIONSHIP_COMMANDS_FOR_REMOVE: a relationship's target is kept by the kernel (DI-KS 29)");
     GYO_KERNEL_HANDLE(CommandsFor) : Handle(call) {}
 
 public:
@@ -641,7 +641,7 @@ template <class... C>
 class Spawn<Bundle<C...>> final : Detail::Handle {
     static_assert(sizeof...(C) > 0, "a Bundle names at least one component");
     static_assert((!kKeptByKernel<C> && ...),
-                  "GYO_KERNEL_REJECT_RELATIONSHIP_SPAWN: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                  "GYO_KERNEL_REJECT_RELATIONSHIP_SPAWN: a relationship's target is kept by the kernel (DI-KS 29)");
     GYO_KERNEL_HANDLE(Spawn) : Handle(call) {}
 
 public:
@@ -675,7 +675,7 @@ template <class... C>
 class SpawnWithId<Bundle<C...>> final : Detail::Handle {
     static_assert(sizeof...(C) > 0, "a Bundle names at least one component");
     static_assert((!kKeptByKernel<C> && ...),
-                  "GYO_KERNEL_REJECT_RELATIONSHIP_SPAWN_WITH_ID: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                  "GYO_KERNEL_REJECT_RELATIONSHIP_SPAWN_WITH_ID: a relationship's target is kept by the kernel (DI-KS 29)");
     GYO_KERNEL_HANDLE(SpawnWithId) : Handle(call) {}
 
 public:
@@ -922,7 +922,7 @@ public:
     // World's is not written; a cell the World has and this does not is removed.
     template <class T, class Eq = std::equal_to<T>>
     void Column(std::vector<std::pair<EntityId, T>> cells, Eq eq = {}) {
-        if constexpr (std::is_same_v<T, Children>) namesChildren_ = true;
+        if constexpr (kRelationshipTarget<T>) givenTargets_.push_back(KeyOf<T>());
         diffs_.push_back([cells = std::move(cells), eq](World& world, std::span<const EntityId> before,
                                                         std::span<const EntityId> after,
                                                         std::vector<Detail::Record>& out) mutable {
@@ -978,8 +978,8 @@ private:
 
     std::vector<EntityId> alive_;
     bool hasAlive_ = false;
-    // DI-KS 33: Column<Children> was given (put back as given, not kept by the kernel).
-    bool namesChildren_ = false;
+    // DI-KS 33: the relationship targets given with Column (put back as given, not kept by the kernel).
+    std::vector<TypeKey> givenTargets_;
     std::vector<Diff> diffs_;
 };
 
@@ -1018,7 +1018,7 @@ public:
         requires Detail::ExclusiveClosure<F, T&>
     [[nodiscard]] VisitResult<std::invoke_result_t<F&, T&>> Modify(EntityId entity, F&& f) {
         static_assert(!kNoInPlaceWrite<T>,
-                      "GYO_KERNEL_REJECT_RELATIONSHIP_EXCLUSIVE_MODIFY: ChildOf and Children are not written in place (DI-KS 29)");
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_EXCLUSIVE_MODIFY: a relationship's source and target are not written in place (DI-KS 29)");
         Check("ExclusiveWorld");
         auto* cell = Column<T>().Find(entity);
         if (cell == nullptr) return Absent<std::invoke_result_t<F&, T&>>();
@@ -1082,7 +1082,7 @@ public:
     [[nodiscard]] Engine::Base::Result<EntityId, KernelError> Spawn(C... values) {
         static_assert(sizeof...(C) > 0, "ExclusiveWorld::Spawn names at least one component");
         static_assert((!kKeptByKernel<C> && ...),
-                      "GYO_KERNEL_REJECT_RELATIONSHIP_EXCLUSIVE_SPAWN: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_EXCLUSIVE_SPAWN: a relationship's target is kept by the kernel (DI-KS 29)");
         Check("ExclusiveWorld");
         Detail::Record record = Detail::Record::Of(Detail::RecordKind::Spawn, 0);
         (record.bundle.push_back(Detail::BundleValue{Detail::ComponentIdOf(*world_, KeyOf<C>()),
@@ -1106,7 +1106,7 @@ public:
                                                                                                   C... values) {
         static_assert(sizeof...(C) > 0, "ExclusiveWorld::SpawnWithId names at least one component");
         static_assert((!kKeptByKernel<C> && ...),
-                      "GYO_KERNEL_REJECT_RELATIONSHIP_EXCLUSIVE_SPAWN_WITH_ID: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_EXCLUSIVE_SPAWN_WITH_ID: a relationship's target is kept by the kernel (DI-KS 29)");
         Check("ExclusiveWorld");
         Detail::Record record = Detail::Record::Of(Detail::RecordKind::Spawn, id);
         record.withId = true;
@@ -1123,7 +1123,7 @@ public:
     template <class T>
     [[nodiscard]] Engine::Base::Result<bool, KernelError> Insert(EntityId entity, T value) {
         static_assert(!kKeptByKernel<T>,
-                      "GYO_KERNEL_REJECT_RELATIONSHIP_EXCLUSIVE_INSERT: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_EXCLUSIVE_INSERT: a relationship's target is kept by the kernel (DI-KS 29)");
         Check("ExclusiveWorld");
         Detail::Record record = Detail::Record::Of(Detail::RecordKind::Insert, entity, Detail::ComponentIdOf(*world_, KeyOf<T>()));
         record.value = std::make_unique<Detail::TypedBox<T>>(std::move(value));
@@ -1136,7 +1136,7 @@ public:
     template <class T>
     [[nodiscard]] Engine::Base::Result<bool, KernelError> Remove(EntityId entity) {
         static_assert(!kKeptByKernel<T>,
-                      "GYO_KERNEL_REJECT_RELATIONSHIP_EXCLUSIVE_REMOVE: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_EXCLUSIVE_REMOVE: a relationship's target is kept by the kernel (DI-KS 29)");
         Check("ExclusiveWorld");
         auto done = Change(Detail::Record::Of(Detail::RecordKind::Remove, entity, Detail::ComponentIdOf(*world_, KeyOf<T>())));
         if (!done) return Engine::Base::Err(std::move(done).error());
@@ -1291,7 +1291,7 @@ public:
             records.push_back(std::move(record));
         }
         for (RestoreSet::Diff& diff : set.diffs_) diff(*world_, before, after, records);
-        return Detail::ApplyRestore(call, std::move(records), stamp_, closures_ > 0, set.namesChildren_);
+        return Detail::ApplyRestore(call, std::move(records), stamp_, closures_ > 0, std::move(set.givenTargets_));
     }
 
 private:

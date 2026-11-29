@@ -376,6 +376,19 @@ ComponentId Registrar::RegisterComponent(TypeKey key, Shape shape, ComponentOpti
     return id;
 }
 
+void Registrar::RegisterRelationship(TypeKey source, Shape sourceShape, Detail::MakeColumnFn makeSource, TypeKey target,
+                                     Shape targetShape, Detail::MakeColumnFn makeTarget, RelationshipKind kind,
+                                     Detail::RelationshipOps ops) {
+    Detail::RegistryData& data = *data_;
+    // R-E2 / R-E5 are recorded by RegisterComponent; a relationship with a component that is not its own has no row.
+    const std::size_t before = data.components.size();
+    const ComponentId sourceId = RegisterComponent(source, sourceShape, ComponentOptions{kind.source}, makeSource);
+    if (data.components.size() != before + 1) return;
+    const ComponentId targetId = RegisterComponent(target, targetShape, ComponentOptions{kind.target}, makeTarget);
+    if (data.components.size() != before + 2) return;
+    data.relationships.push_back(Detail::RelationshipRecord{sourceId, targetId, kind, ops});
+}
+
 ComponentId TypeKeyCollisionProbe::RegisterComponent(Registrar& registrar, TypeKey key, std::size_t size,
                                                      std::size_t align, ComponentOptions options) {
     return registrar.RegisterComponent(key, Registrar::Shape{size, align, true}, std::move(options), nullptr);
@@ -683,10 +696,14 @@ void AddKernelRegistrations(RegistryData& data) {
         data.columnMakers.push_back(make);
         return id;
     };
-    data.childOf = component(KeyOf<ChildOf>(), sizeof(ChildOf), alignof(ChildOf), std::is_trivially_copyable_v<ChildOf>,
-                             "ChildOf", &MakeColumn<ChildOf>);
-    data.children = component(KeyOf<Children>(), sizeof(Children), alignof(Children),
-                              std::is_trivially_copyable_v<Children>, "Children", &MakeColumn<Children>);
+    const ComponentId childOf = component(KeyOf<ChildOf>(), sizeof(ChildOf), alignof(ChildOf),
+                                          std::is_trivially_copyable_v<ChildOf>, ChildOf::kRelationship.source,
+                                          &MakeColumn<ChildOf>);
+    const ComponentId children = component(KeyOf<Children>(), sizeof(Children), alignof(Children),
+                                           std::is_trivially_copyable_v<Children>, ChildOf::kRelationship.target,
+                                           &MakeColumn<Children>);
+    // The first row of the relationship table (DI-KS 34).
+    data.relationships.push_back(RelationshipRecord{childOf, children, ChildOf::kRelationship, RelationshipOpsOf<ChildOf>()});
 }
 
 } // namespace

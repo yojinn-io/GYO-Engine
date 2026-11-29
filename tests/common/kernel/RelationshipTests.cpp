@@ -46,7 +46,6 @@ inline void HashValue(Hasher& h, const Crowd& v) { HashValue(h, v.first); }
 
 Mark MarkFromChildOf(const ChildOf& c) { return Mark{static_cast<std::int32_t>(c.parent)}; }
 Crowd CrowdFromChildren(const Children& c) { return Crowd{static_cast<std::int32_t>(c[0])}; }
-ChildOf ChildOfFromMark(const Mark& m) { return ChildOf{static_cast<EntityId>(m.from)}; }
 
 // What a driver System does on one Run.
 struct Act {
@@ -1048,13 +1047,6 @@ TEST_CASE("relationship: a load that spawns children in the saved order gives th
 }
 
 // ---- Ownership (DI-KS 29)
-
-TEST_CASE("relationship: an owner cannot declare the initial value of the kernel's ChildOf [kr-kernel-owned]") {
-    auto built = Finish({{"test", [](Registrar& r) {
-                              r.Component<Mark>({.name = "Mark"});
-                              r.InitialValue<ChildOf, &ChildOfFromMark>();
-                          }}});
-    REQUIRE_FALSE(static_cast<bool>(built.result));
-    CHECK(built.result.error().Has(StartupCode::RE4));
-    CHECK_MESSAGE(Describe(built).find("which kernel owns") != std::string::npos, Describe(built));
-}
+// [kr-kernel-owned] is a compile-failure sample since v8-arch-gyo2-kernel-relationship-general (the user's Q4 (A):
+// no relationship's source, ChildOf included, is an initial value target): compile_fail/RelationshipSample.cpp,
+// variant REL_INITIAL_VALUE_CHILDOF.
