@@ -42,6 +42,7 @@
 #include "engine/kernel/Hash.hpp"
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/Registry.hpp"
+#include "engine/kernel/Relationship.hpp"
 #include "engine/kernel/TypeKey.hpp"
 #include "engine/kernel/World.hpp"
 #include "engine/net/Codec.hpp"
@@ -96,6 +97,22 @@ struct ComponentEntry final {
     std::function<bool(ReplicaWorld&, Kernel::EntityId, std::span<const std::byte>, std::uint64_t tick)> toInbox;
     // K3: the entity certainly has no T from tick on (RollbackInbox::Removed).
     std::function<void(ReplicaWorld&, Kernel::EntityId, std::uint64_t tick)> removedToInbox;
+    // A relationship's source side (Kernel::kRelationshipSource<T>; net-relationship declaration 6.2): what the
+    // protocol hash takes of its declaration, how the server sends it, and its target read from the World or the wire.
+    struct Source {
+        Kernel::RelationshipKind kind;
+        // The source's visibility is its target's (ReplicateOptions::visibility).
+        bool follow = false;
+        // When the target is not at a client, the whole source entity is withheld there (else only this component).
+        bool withholdEntity = true;
+        // The entity's target now; nullopt when it has no T.
+        std::function<std::optional<Kernel::EntityId>(ReplicaWorld&, Kernel::EntityId)> targetOf;
+        // The target the bytes name; nullopt when they are not a T.
+        std::function<std::optional<Kernel::EntityId>(std::span<const std::byte>)> targetOfBytes;
+        // Every (source entity, target) of the World.
+        std::function<void(ReplicaWorld&, const std::function<void(Kernel::EntityId, Kernel::EntityId)>&)> visitTargets;
+    };
+    std::optional<Source> source;
 };
 
 // One replicated Resource (Q8 (b)), type-erased where its types are known (ReplicateResource<R, V>).
@@ -209,8 +226,11 @@ enum class ReplicaDrop : std::uint8_t {
     StaleValue,
     // K3: a value older than the confirmed point by more than the rollback depth (D-7: dropped, counted).
     BeyondDepth,
+    // A relationship's source whose target is not alive at this client: not inserted (the kernel would take the
+    // relationship the entity has off), the one it has kept (net-relationship declaration 6.2).
+    RelationshipRejected,
 };
-inline constexpr std::size_t kReplicaDropCount = 7;
+inline constexpr std::size_t kReplicaDropCount = 8;
 
 // The ledger of one Peer (declaration D-5; on the Peer entity, NT-10): what that client has been sent and has
 // confirmed. It decides what to send; it is not a copy of the game's state.
@@ -219,6 +239,9 @@ struct LedgerEntity final {
     std::uint64_t mask = 0;
     // The World stamp of the newest snapshot of this entity the client confirmed (or that went reliably).
     Kernel::ChangeStamp confirmedStamp = 0;
+    // The World stamp when its relationship sources last went reliably: a source changed after it sends the
+    // entity's structure again (a relationship never goes as a value: net-relationship declaration 6.2).
+    Kernel::ChangeStamp relationshipStamp = 0;
 };
 struct PendingPart final {
     Kernel::ChangeStamp stamp = 0;
@@ -257,6 +280,17 @@ struct PeerLedger final {
     // How many of the server's removed Placed entities (NetPlacedRecord::gone) this client was sent the despawn of.
     std::size_t placedGoneSent = 0;
     std::uint32_t longestWait = 0;
+    // Relationship sources whose target is not at this client (net-relationship declaration 6.4, Q-A2): the entities
+    // withheld whole and the (entity, wire) withheld alone last tick, ascending, and each count of the moments one
+    // went from sent to withheld.
+    std::vector<Kernel::EntityId> withheldEntities;
+    std::vector<std::pair<Kernel::EntityId, std::uint16_t>> withheldComponents;
+    std::uint64_t relationshipsWithheld = 0;
+    std::uint64_t componentsWithheld = 0;
+    // The cycles of followed relationships seen last tick (each by its smallest entity), and the count of the ticks
+    // one was first seen in.
+    std::vector<Kernel::EntityId> cycles;
+    std::uint64_t followCycles = 0;
     // What this client sent that the server dropped (confirmations, resyncs, inputs), by reason.
     std::array<std::uint64_t, kReplicaDropCount> drops{};
 };
@@ -361,6 +395,12 @@ struct NetReplicaState final {
         std::vector<std::pair<std::uint16_t, std::vector<std::byte>>> values;
     };
     std::map<Kernel::EntityId, WaitingDirect> waitingDirect;
+    // K3: a relationship's source that does not roll back, for a source or a target not in the World yet as the server
+    // means it (net-relationship declaration 6.4): by (entity, wire), the newest bytes; written once both are.
+    std::map<std::pair<Kernel::EntityId, std::uint16_t>, std::vector<std::byte>> waitingRelationships;
+    std::uint64_t relationshipsWaiting = 0;
+    // Replacements applied (an entity's old copy despawned and a new one made in one structure update).
+    std::uint64_t replaces = 0;
     std::array<std::uint64_t, kReplicaDropCount> drops{};
 };
 inline void HashValue(Kernel::Hasher&, const NetReplicaState&) {}
@@ -685,10 +725,28 @@ bool IsClient(Kernel::Res<NetWorldRole> role);
 [[nodiscard]] inline Kernel::ConditionRef OnServer() { return Kernel::Condition<&Detail::IsServer>("net.OnServer"); }
 [[nodiscard]] inline Kernel::ConditionRef OnClient() { return Kernel::Condition<&Detail::IsClient>("net.OnClient"); }
 
+// Whose visibility a relationship's source has at a Peer (net-relationship declaration 6.4, Q-A (A)).
+enum class RelationshipVisibility : std::uint8_t {
+    // Its own (the Peer's PeerVisibility).
+    Own,
+    // Its target's, up to the first entity that follows nothing: seen when every such root is seen and at that client.
+    FollowTarget,
+};
+// What the server does with a relationship's source whose target is not at a client (Q-A2 (a'')).
+enum class WhenTargetAbsent : std::uint8_t {
+    // The whole source entity is not sent (removed there when it was).
+    WithholdEntity,
+    // The entity is sent without this component.
+    WithholdComponent,
+};
+
 // The options of NetEntry::Replicate<T> (step 5).
 struct ReplicateOptions final {
     // Private data (C-VIS2): sent only to a Peer whose PeerVisibility shows it (ShowPrivate<T>) for that entity.
     bool privateComponent = false;
+    // A relationship's source only (Kernel::kRelationshipSource<T>).
+    RelationshipVisibility visibility = RelationshipVisibility::Own;
+    WhenTargetAbsent whenTargetAbsent = WhenTargetAbsent::WithholdEntity;
 };
 
 // The author's way in: made from the WorldSetup of any Build of a World the net Module is built into (the
@@ -702,9 +760,19 @@ public:
     // The server's value bytes per tick and Peer (step 5; 0: no limit, the default). Over it, the values that do not
     // fit wait for a later tick by accumulated priority (NetPriority); a simulating client is told which (NotSent).
     void ValueBytesPerTick(std::uint32_t bytes) { table_->valueBytesPerTick = bytes; }
+    // A relationship's source (Kernel::kRelationshipSource<T>) is replicated as any component; its target side is
+    // not (the client's kernel keeps it from the sources). See the options for its visibility.
     template <class T>
     void Replicate(std::string name, Codec<T> codec = DefaultCodec<T>(), ReplicateOptions options = {}) {
+        static_assert(!Kernel::kRelationshipTarget<T>,
+                      "GYO_NET_REJECT_REPLICATE_RELATIONSHIP_TARGET: replicate the relationship's source; its target side "
+                      "is kept by the kernel at each end (net-relationship declaration 6.2)");
         GYO_ASSERT(codec.encode && codec.decode && "NetEntry::Replicate<T>: give T's codec (encode and decode); no byte copy");
+        if constexpr (!Kernel::kRelationshipSource<T>) {
+            GYO_ASSERT(options.visibility == RelationshipVisibility::Own &&
+                       options.whenTargetAbsent == WhenTargetAbsent::WithholdEntity &&
+                       "NetEntry::Replicate<T>: visibility and whenTargetAbsent are a relationship source's options");
+        }
         GYO_ASSERT(table_->registry.components.size() < 64 && "NetEntry::Replicate: at most 64 replicated components");
         auto entry = std::make_shared<ComponentEntry>();
         entry->name = std::move(name);
@@ -712,6 +780,28 @@ public:
         entry->wire = static_cast<std::uint16_t>(table_->registry.components.size());
         entry->key = Kernel::KeyOf<T>();
         entry->privateComponent = options.privateComponent;
+        if constexpr (Kernel::kRelationshipSource<T>) {
+            ComponentEntry::Source source;
+            source.kind = T::kRelationship;
+            source.follow = options.visibility == RelationshipVisibility::FollowTarget;
+            source.withholdEntity = options.whenTargetAbsent == WhenTargetAbsent::WithholdEntity;
+            source.targetOf = [](ReplicaWorld& world, Kernel::EntityId id) -> std::optional<Kernel::EntityId> {
+                auto read = world.template Read<T>(id, [](const T& value) { return T::TargetOf(value); });
+                if (!read) return std::nullopt;
+                return *read;
+            };
+            source.targetOfBytes = [decode = codec.decode](std::span<const std::byte> bytes) -> std::optional<Kernel::EntityId> {
+                T value{};
+                NetReader reader(bytes);
+                if (!decode(reader, value) || reader.Remaining() != 0) return std::nullopt;
+                return T::TargetOf(value);
+            };
+            source.visitTargets = [](ReplicaWorld& world, const std::function<void(Kernel::EntityId, Kernel::EntityId)>& f) {
+                world.template ReadColumn<T>(
+                    [&f](Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp, const T& value) { f(id, T::TargetOf(value)); });
+            };
+            entry->source = std::move(source);
+        }
         entry->visit = [](ReplicaWorld& world, const std::function<void(Kernel::EntityId, Kernel::ChangeStamp)>& f) {
             world.template ReadColumn<T>([&f](Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp changed, const T&) {
                 f(id, changed);
@@ -742,14 +832,27 @@ public:
                 if (!spawned) return ApplyOutcome::Failed;
                 return spawned->has_value() ? ApplyOutcome::Rejected : ApplyOutcome::Applied;
             }
-            // Modify sets the cell's changed stamp, so the game's Changed<T> sees the write.
-            auto modified = world.template Modify<T>(id, [&value](T& cell) { cell = std::move(value); });
-            if (!modified) return ApplyOutcome::Failed;
-            if (*modified) return ApplyOutcome::Applied;
-            if (mode == ApplyMode::SetIfPresent) return ApplyOutcome::Missing;
-            auto inserted = world.Insert(id, std::move(value));
-            if (!inserted) return ApplyOutcome::Failed;
-            return *inserted ? ApplyOutcome::Applied : ApplyOutcome::Missing;
+            if constexpr (Kernel::kRelationshipSource<T>) {
+                // A relationship's source is never written in place (DI-KS 29): inserted, which moves it to the new
+                // target in one step. The caller checked the target is alive (a refused insert would take the
+                // relationship the entity has off).
+                if (mode == ApplyMode::SetIfPresent) {
+                    auto present = world.template Read<T>(id, [](const T&) {});
+                    if (!present || !*present) return ApplyOutcome::Missing;
+                }
+                auto inserted = world.Insert(id, std::move(value));
+                if (!inserted) return ApplyOutcome::Failed;
+                return *inserted ? ApplyOutcome::Applied : ApplyOutcome::Missing;
+            } else {
+                // Modify sets the cell's changed stamp, so the game's Changed<T> sees the write.
+                auto modified = world.template Modify<T>(id, [&value](T& cell) { cell = std::move(value); });
+                if (!modified) return ApplyOutcome::Failed;
+                if (*modified) return ApplyOutcome::Applied;
+                if (mode == ApplyMode::SetIfPresent) return ApplyOutcome::Missing;
+                auto inserted = world.Insert(id, std::move(value));
+                if (!inserted) return ApplyOutcome::Failed;
+                return *inserted ? ApplyOutcome::Applied : ApplyOutcome::Missing;
+            }
         };
         entry->remove = [](ReplicaWorld& world, Kernel::EntityId id) {
             auto removed = world.template Remove<T>(id);

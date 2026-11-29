@@ -93,7 +93,7 @@ N::MemoryLinkSettings Lossy() {
 }
 
 std::string Drops(const N::NetReplicaState& state) {
-    const char* names[] = {"StaleGeneration", "StaleEpoch", "Malformed", "SpawnRejected", "MissingTarget", "StaleValue", "BeyondDepth"};
+    const char* names[] = {"StaleGeneration", "StaleEpoch", "Malformed", "SpawnRejected", "MissingTarget", "StaleValue", "BeyondDepth", "RelationshipRejected"};
     std::string out;
     for (std::size_t i = 0; i < N::kReplicaDropCount; ++i) out += std::string(i ? " " : "") + names[i] + "=" + std::to_string(state.drops[i]);
     return out;
