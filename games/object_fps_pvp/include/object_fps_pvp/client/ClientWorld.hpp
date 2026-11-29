@@ -239,8 +239,8 @@ struct ShownDoor final {
     GYO::Kernel::EntityId picture = 0;
 };
 struct ClientDoors final {
-    std::map<GYO::Kernel::EntityId, ShownDoor> doors;
-    present::DoorPictureSettings settings;
+    std::map<GYO::Kernel::EntityId, ShownDoor> doors{};
+    present::DoorPictureSettings settings{};
 };
 void HashValue(GYO::Kernel::Hasher&, const ClientDoors&);
 

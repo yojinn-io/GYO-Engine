@@ -92,6 +92,8 @@ target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE
     PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
 if(MSVC)
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE /W4 /permissive- /utf-8 /bigobj)
+    # The tests call the C library's getenv, which MSVC deprecates (C4996) for its own *_s functions.
+    target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE NOMINMAX)
 else()
     target_compile_options(gyo_object_fps_pvp_client_tests PRIVATE -Wall -Wextra -Wpedantic)

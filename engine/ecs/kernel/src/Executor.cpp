@@ -459,11 +459,11 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunPlan(std::string_view 
                     world.trackRoundRecorders_ = true;
                     const ChangeStamp roundStamp = ++world.stamp_;
                     world.state_ = WorldState::Applying;
-                    Engine::Base::Result<void, KernelError> applied = world.ApplySync(position, scheduleName, roundStamp);
+                    Engine::Base::Result<void, KernelError> roundApplied = world.ApplySync(position, scheduleName, roundStamp);
                     world.state_ = WorldState::Running;
                     world.trackRoundRecorders_ = false;
-                    if (!applied) {
-                        KernelError error = std::move(applied).error();
+                    if (!roundApplied) {
+                        KernelError error = std::move(roundApplied).error();
                         error.Wrap(roundText(round));
                         // As at a sync point: a refused hook left its error already (D4 (i)).
                         return Fail(std::move(error), nested, !world.leftError_.has_value());

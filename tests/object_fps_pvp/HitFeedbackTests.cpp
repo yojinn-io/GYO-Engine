@@ -164,7 +164,7 @@ TEST_CASE("Hit shake reaches only the camera: sent view angles are bit-identical
     ClientView shaken, still;
     shaken.Reset(0.3F, -0.2F);
     still.Reset(0.3F, -0.2F);
-    const std::vector<std::pair<float, float>> mouse{{12, -4}, {0, 0}, {-30, 9}, {7, 7}, {500, -900}, {-3, 2}, {0, 1}};
+    const std::vector<std::pair<float, float>> mouse{{12.0F, -4.0F}, {0.0F, 0.0F}, {-30.0F, 9.0F}, {7.0F, 7.0F}, {500.0F, -900.0F}, {-3.0F, 2.0F}, {0.0F, 1.0F}};
     double now = 1.0;
     bool shook = false;
     for (std::size_t frame = 0; frame < mouse.size(); ++frame, now += 1.0 / 60) {

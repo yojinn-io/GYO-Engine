@@ -25,7 +25,11 @@ namespace GYO::Engine::IO::FS {
             case OS::OSErrorCode::InvalidEncoding: return IOErrorCode::InvalidPath;
             case OS::OSErrorCode::Unsupported:     return IOErrorCode::NotSupported;
             case OS::OSErrorCode::TooLarge:
-            case OS::OSErrorCode::IOFailed:        return otherwise;
+            case OS::OSErrorCode::IOFailed:
+            case OS::OSErrorCode::InvalidAddress:
+            case OS::OSErrorCode::AddressInUse:
+            case OS::OSErrorCode::Unreachable:
+            case OS::OSErrorCode::WouldBlock:      return otherwise;
             }
             return otherwise;
         }

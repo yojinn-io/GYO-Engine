@@ -18,6 +18,7 @@ constexpr std::int64_t ToNanoseconds(const double seconds) {
 }
 
 constexpr std::int64_t kFadeNanoseconds = ToNanoseconds(kFadeSeconds);
+constexpr std::int64_t kLongestWaitNanoseconds = ToNanoseconds(kLongestWaitSeconds);
 
 } // namespace
 
@@ -42,7 +43,7 @@ float BootLogoState::Advance(const std::int64_t realDeltaNanoseconds) noexcept {
         return 1.0F;
     case Phase::Shown:
         shown_ += delta;
-        if (shown_ < minimum_ || gate_->WorldsHolding() > 0) return 1.0F;
+        if (shown_ < minimum_ || (gate_->WorldsHolding() > 0 && shown_ < kLongestWaitNanoseconds)) return 1.0F;
         phase_ = Phase::Fading;
         return 1.0F;
     case Phase::Fading:

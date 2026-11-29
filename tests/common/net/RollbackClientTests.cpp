@@ -457,11 +457,11 @@ Run RunSample(const N::MemoryLinkSettings& link, const std::int64_t serverStepsP
         if (Placing().on && sample.ClientTick() > 120 && sample.ClientTick() < 150) {
             // The crate's Body moves by its Speed every step (it bounces only at +-200): a step where it did not is a
             // rollback that put an older value back.
-            const Body* now = sample.ClientWorld().Get<Body>(kPlacedCrate);
-            if (now != nullptr && lastPlacedBody && lastPlacedTick && sample.ClientTick() == *lastPlacedTick + 1 && now->x != lastPlacedBody->x + 1) {
+            const Body* crate = sample.ClientWorld().Get<Body>(kPlacedCrate);
+            if (crate != nullptr && lastPlacedBody && lastPlacedTick && sample.ClientTick() == *lastPlacedTick + 1 && crate->x != lastPlacedBody->x + 1) {
                 ++run.placedJumpsWhileHidden;
             }
-            lastPlacedBody = now != nullptr ? std::optional<Body>(*now) : std::nullopt;
+            lastPlacedBody = crate != nullptr ? std::optional<Body>(*crate) : std::nullopt;
             lastPlacedTick = sample.ClientTick();
         }
         if (shape == Shape::Seen && sample.ClientTick() == 180 && Reshaped().tintAgain != 0) {

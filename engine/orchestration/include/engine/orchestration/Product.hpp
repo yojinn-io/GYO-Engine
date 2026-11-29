@@ -84,9 +84,9 @@ enum class ReplaceOrder : unsigned char {
 
 struct ReplaceRequest {
     // This replacement's prepare function, after the units' and the description's.
-    PrepareFn extra;
+    PrepareFn extra{};
     // Schedules run on the new World before it is swapped in (loading a save).
-    std::vector<std::string> beforeSwap;
+    std::vector<std::string> beforeSwap{};
     ReplaceOrder order = ReplaceOrder::BuildNewFirst;
 };
 

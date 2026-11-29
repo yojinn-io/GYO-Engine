@@ -45,17 +45,17 @@ enum class Screen : std::uint8_t {
 struct ScreenChange final {
     Screen screen = Screen::Menu;
     // The line the screen shows first (why it came back); empty: its own.
-    std::string status;
+    std::string status{};
     // MultiGame: whom the Sim World connects to.
-    std::optional<GYO::Engine::Net::NetConnectTarget> connect;
+    std::optional<GYO::Engine::Net::NetConnectTarget> connect{};
     // The Gateway's room: Room, the room entered; MultiGame, the room the game came from (0: none, --connect).
     std::uint64_t room = 0;
     // SoloGame, MultiGame: the arena played, by its id (the room's map); empty, or one this Client does not have: the
     // Client's own (ClientOptions::arena; a Match then says which it plays).
-    std::string map;
+    std::string map{};
     // SoloGame, MultiGame: the mode played, by its id (the room's mode); empty, or one this Client does not have: the
     // Client's own (ClientOptions::mode; a Match then says which it plays).
-    std::string mode;
+    std::string mode{};
 };
 
 // The Frame World's request for the next screen (written by a screen's System; the runner reads it between frames).
@@ -69,11 +69,11 @@ inline void HashValue(GYO::Kernel::Hasher&, const ScreenRequest&) {}
 struct FrameNotes final {
     std::int64_t framesLeft = -1;  // > 0: the frames before the window closes itself (--frames); -1: never
     bool shown = false;            // a screen's document was laid out
-    std::string failure;           // why a screen's document was not shown (empty: no failure seen)
-    std::string mismatch;          // the Match's content differs from this Client's
-    std::string endReason;         // why the last connection ended
-    std::string map;               // why the game's map did not load
-    std::string content;           // why the content did not load (the start screen closes the window)
+    std::string failure{};           // why a screen's document was not shown (empty: no failure seen)
+    std::string mismatch{};          // the Match's content differs from this Client's
+    std::string endReason{};         // why the last connection ended
+    std::string map{};               // why the game's map did not load
+    std::string content{};           // why the content did not load (the start screen closes the window)
 };
 inline void HashValue(GYO::Kernel::Hasher&, const FrameNotes&) {}
 

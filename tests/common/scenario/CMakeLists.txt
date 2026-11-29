@@ -12,6 +12,8 @@ target_link_libraries(gyo_scenario_tests PRIVATE GYO::Orchestration GYO::EntityI
 target_compile_definitions(gyo_scenario_tests PRIVATE GYO_SCENARIO_TEST_BINARY_DIR="${CMAKE_CURRENT_BINARY_DIR}")
 if(MSVC)
     target_compile_options(gyo_scenario_tests PRIVATE /W4 /permissive- /bigobj)
+    # The tests call the C library's tmpfile, which MSVC deprecates (C4996) for its own *_s functions.
+    target_compile_definitions(gyo_scenario_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_definitions(gyo_scenario_tests PRIVATE NOMINMAX)
 else()
     target_compile_options(gyo_scenario_tests PRIVATE -Wall -Wextra -Wpedantic)

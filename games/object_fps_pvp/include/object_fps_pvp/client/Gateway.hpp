@@ -161,10 +161,10 @@ public:
 
 private:
     struct Call {
-        std::string tag;
-        GatewayRequest request;
+        std::string tag{};
+        GatewayRequest request{};
         bool retried = false;  // opened the session again once already
-        std::optional<std::int64_t> asked;  // the first Update that saw it waiting
+        std::optional<std::int64_t> asked{};  // the first Update that saw it waiting
         std::int64_t waited = 0;            // from asked to its turn
     };
     struct Going {

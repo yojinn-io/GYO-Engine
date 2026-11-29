@@ -191,7 +191,7 @@ inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kMatchIds{1, 1'000'000
 inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kClientIds{1'000'001, 2'000'000};
 
 struct WorldOptions final {
-    std::shared_ptr<const GameContent> content;
+    std::shared_ptr<const GameContent> content{};
     // The arena the World plays (an index into content->arenas): its map is read while the World generates.
     std::size_t arena = 0;
     // The mode it plays (an index into content->modes): its rule tables.
@@ -199,15 +199,15 @@ struct WorldOptions final {
     // A Client: its user id (NetProductOptions::userId). The Match: 0.
     std::uint64_t localUser = 0;
     // The Match: its seats (Seats); a Client: none.
-    std::shared_ptr<Seats> seats;
+    std::shared_ptr<Seats> seats{};
     // Local: the spawn index of the local player (taken modulo the arena's spawns; the product picks it at random).
     std::size_t spawn = 0;
     // The Match: the users the start waits for (the room's members; none: played from the first step), and how long
     // after the first player came it waits at most (0: no limit).
-    std::vector<std::uint64_t> expectUsers;
+    std::vector<std::uint64_t> expectUsers{};
     std::uint32_t startDeadlineSeconds = 60;
     // The Match: the room's members' names by user (match::ParsePlayerNames; none: every player's name is empty).
-    std::map<std::uint64_t, std::string> playerNames;
+    std::map<std::uint64_t, std::string> playerNames{};
     // Where the map's walls are built (the Product's worker; not owned, it outlives the World). None: in the System,
     // on the World's thread.
     GYO::Engine::Asset::AssetExecutor* jobs = nullptr;

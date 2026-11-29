@@ -269,8 +269,8 @@ private:
     // picture; in id order.
     struct TargetState {
         std::uint32_t id = 0;
-        std::optional<TargetSize> size;
-        std::optional<TargetSize> applied;
+        std::optional<TargetSize> size{};
+        std::optional<TargetSize> applied{};
         bool asked = false;
         bool unanswered = false;
         bool drawn = false;

@@ -226,9 +226,9 @@ struct Setup final {
         other = BuildClient(matchContent, std::make_shared<N::MemoryLink>(second.second), 2, reader, matchArena, matchMode);
 
         std::string error;
-        auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
-        REQUIRE_MESSAGE(presentation.has_value(), error);
-        this->presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
+        auto loaded = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+        REQUIRE_MESSAGE(loaded.has_value(), error);
+        this->presentation = std::make_shared<const PC::PresentationContent>(std::move(*loaded));
         auto given = std::make_shared<PC::ClientContent>();
         if (setupLoad) {
             given->load = setupLoad;
@@ -2749,7 +2749,7 @@ TEST_CASE("client: gateway: each exchange is kept for the log: what was asked, i
     client.Ask("record", PC::SaveRequest());
     // The client's time is what each Update is given: one step per Update. An exchange answered within the Update
     // that started it took no step, so the list is held for a known number of Updates: it took at least those.
-    constexpr std::int64_t kStep = 1'000'000;
+    constexpr std::int64_t kUpdateStep = 1'000'000;
     constexpr int kHeldUpdates = 20;
     gateway.Hold("GET", "/v1/rooms");
     std::vector<PC::GatewayResult> results;
@@ -2758,7 +2758,7 @@ TEST_CASE("client: gateway: each exchange is kept for the log: what was asked, i
     const auto begin = std::chrono::steady_clock::now();
     while (results.size() < 2 && std::chrono::steady_clock::now() - begin < std::chrono::seconds(5)) {
         if (auto result = client.Update(now)) results.push_back(std::move(*result));
-        now += kStep;
+        now += kUpdateStep;
         if (gateway.Held() == 1 && ++heldUpdates == kHeldUpdates) gateway.Release();
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -2772,7 +2772,7 @@ TEST_CASE("client: gateway: each exchange is kept for the log: what was asked, i
     // The list went at once (its session first: they share its wait); the record waited behind both.
     CHECK((calls[0].waited == 0 && calls[1].waited == 0));
     CHECK_MESSAGE(calls[2].waited >= calls[0].took + calls[1].took, "[pvp-gw-calls-waited] " << calls[2].waited);
-    CHECK_MESSAGE(calls[1].took >= kHeldUpdates * kStep, "[pvp-gw-calls-took] " << calls[1].took);
+    CHECK_MESSAGE(calls[1].took >= kHeldUpdates * kUpdateStep, "[pvp-gw-calls-took] " << calls[1].took);
     CHECK_MESSAGE(client.TakeCalls().empty(), "a take empties them");
 }
 

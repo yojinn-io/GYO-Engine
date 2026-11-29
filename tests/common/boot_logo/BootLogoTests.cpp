@@ -409,6 +409,29 @@ TEST_CASE("boot_logo: while a World is still loading it stays past its minimum t
     CHECK(GameGenerating(*p));
 }
 
+TEST_CASE("boot_logo: it waits at most 30 s for a World that is still loading; that World still loads on its own after") {
+    BL::BootLogoOptions options;
+    options.seconds = 0.0;
+    Setup setup;
+    setup.options = options;
+    auto p = Make(setup);
+    gameLoading = true;
+    // Frame 1 shows it; 300 more frames are 30 s: the last of them sees the wait is up.
+    Frames(*p, 301);
+    CHECK_MESSAGE((LastPass() != nullptr && ColourOf(*LastPass(), 0).a == 255), "[bl-longest-wait] opaque for 30 s while the game loads");
+    Frames(*p);
+    CHECK_MESSAGE((LastPass() != nullptr && ColourOf(*LastPass(), 0).a == 204), "[bl-longest-wait] after 30 s it fades though the game still loads");
+    // 0.4 s more of fading, then it lets the gate go.
+    Frames(*p, 4);
+    CHECK(seen.passes.empty());
+    Frames(*p, 2);
+    CHECK_MESSAGE(GameGenerating(*p), "[bl-longest-wait-still-loading] the game World still generates while it loads");
+    CHECK_MESSAGE(gameFrames == 0, "[bl-longest-wait-still-loading] the game does not start before it has loaded");
+    gameLoading = false;
+    Frames(*p, 2);
+    CHECK_MESSAGE(gameFrames == 1, "[bl-longest-wait-loaded] loaded: the game starts");
+}
+
 TEST_CASE("boot_logo: it shows once per Product, not again in a World put in place of the one that drew it") {
     BL::BootLogoOptions options;
     options.seconds = 0.0;

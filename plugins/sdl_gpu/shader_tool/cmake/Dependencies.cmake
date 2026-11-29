@@ -41,6 +41,14 @@ FetchContent_Declare(gyo_spirvcross
     URL_HASH SHA256=0f295b214b164e42a1d21537c8da7b44569806c16220dda9798558edfaacd11e
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(gyo_spirvcross)
+# Warnings in SPIRV-Cross's own sources are not GYO's to fix (as inkcpp's, plugins/ink/CMakeLists.txt): its CMake
+# builds them as C++11, where MSVC warns about the [[fallthrough]] they use (C5051).
+foreach(spirv_cross_target spirv-cross-core spirv-cross-glsl spirv-cross-msl spirv-cross-hlsl spirv-cross-reflect
+                           spirv-cross-util spirv-cross-cpp spirv-cross-c)
+    if(TARGET ${spirv_cross_target})
+        target_compile_options(${spirv_cross_target} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>)
+    endif()
+endforeach()
 
 FetchContent_Declare(gyo_shadercross
     URL https://codeload.github.com/libsdl-org/SDL_shadercross/tar.gz/e55cf5e31ced6f3d1be5cc6d0c50e99384f9f4ba

@@ -62,10 +62,10 @@ struct ObserverOptions {
 // A named group of a schedule's Systems (spec C.1 sets): order edges and run
 // conditions given once for every member.
 struct SetOptions {
-    std::string name;
-    std::string schedule;
-    std::vector<std::string> before;
-    std::vector<std::string> after;
+    std::string name{};
+    std::string schedule{};
+    std::vector<std::string> before{};
+    std::vector<std::string> after{};
 };
 
 enum class ExecutorKind : std::uint8_t {
@@ -86,16 +86,16 @@ struct SyncPointOptions {
 // Run advances no tick (the tick is the time Module's, engine/world_time;
 // v8-arch-gyo2-clock-out-of-kernel).
 struct ScheduleOptions {
-    std::string name;
+    std::string name{};
     // The only schedule kind where Extract parameters are legal (spec H.6).
     bool extract = false;
-    std::vector<std::string> stages;
-    std::vector<SyncPointOptions> syncPoints;
+    std::vector<std::string> stages{};
+    std::vector<SyncPointOptions> syncPoints{};
     ExecutorKind executor = ExecutorKind::Serial;
     // The most hook rounds after the last sync point of a Run (spec F-12). Empty:
     // the World's KernelSettings::hookRoundLimit. 0 is D-E20. In the Plan
     // fingerprint.
-    std::optional<std::uint32_t> hookRoundLimit;
+    std::optional<std::uint32_t> hookRoundLimit{};
 };
 
 } // namespace GYO::Kernel
