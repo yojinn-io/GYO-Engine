@@ -243,6 +243,53 @@ void BuildFamily(O::WorldSetup& s) {
     s.Registrar().AddSystem<&Family>(In("Family", "FixedUpdate", "Update"));
 }
 
+// An author's relationship that changes inside the step (kernel DI-KS 29 to 34; declaration
+// v8-arch-gyo2-kernel-relationship-general 9.1, the game's example of its section 1): items 61, 60 put into bag 1
+// (an order the ids do not give, restored as given at the rollback point); while predicting, the first item bag 1
+// lists is moved to bag 2 and put back (so which item moves depends on the order HeldItems is restored in), one
+// item gets a new slot in the same bag, then, in the phase bag 2 is despawned, 63 is handed from 2 to 1 (the user's
+// Q3: it stays in 1) while 2's other item stays without ItemIn (Detach). ItemIn and HeldItems both roll back (R-2
+// premise 8).
+struct ItemIn {
+    K::EntityId holder = 0;
+    std::int32_t slot = 0;
+    static constexpr K::RelationshipKind kRelationship{.source = "ItemIn", .target = "HeldItems"};
+    static K::EntityId TargetOf(const ItemIn& v) noexcept { return v.holder; }
+    friend bool operator==(const ItemIn&, const ItemIn&) = default;
+};
+void HashValue(K::Hasher& h, const ItemIn& v) {
+    HashValue(h, v.holder);
+    HashValue(h, v.slot);
+}
+using HeldItems = K::RelationshipTarget<ItemIn>;
+
+K::SystemResult Inventory(K::SpawnWithId<K::Bundle<ItemIn>> spawn, K::CommandsFor<K::Inserts<ItemIn>, K::Removes<ItemIn>> wire,
+                          K::Despawn despawn, K::Query<K::Read<HeldItems>> held, K::Res<W::Tick> tick) {
+    switch (tick->value) {
+    case 1: spawn.New(61, ItemIn{1, 0}); break;
+    case 2: spawn.New(60, ItemIn{1, 1}); break;  // 1's HeldItems is [61, 60] at the rollback point
+    case 5: {
+        const HeldItems* first = held.Get<HeldItems>(1);
+        if (first != nullptr && !first->empty()) wire.Insert((*first)[0], ItemIn{2, 0});  // 61 from [61, 60]
+        break;
+    }
+    case 6: spawn.New(62, ItemIn{2, 1}); wire.Insert(61, ItemIn{1, 2}); break;
+    case 7: wire.Insert(60, ItemIn{1, 5}); break;  // the same bag, a new slot
+    case 8: spawn.New(63, ItemIn{2, 2}); break;
+    case 9: despawn.Entity(2); wire.Insert(63, ItemIn{1, 0}); break;
+    default: break;
+    }
+    return {};
+}
+void BuildInventory(O::WorldSetup& s) {
+    Build(s);
+    s.Registrar().Relationship<ItemIn>();
+    R::RollbackEntry rollback(s);
+    rollback.Component<ItemIn>();
+    rollback.Component<HeldItems>();
+    s.Registrar().AddSystem<&Inventory>(In("Inventory", "FixedUpdate", "Update"));
+}
+
 std::unique_ptr<O::Product> Make(O::OptionBag options, void (*build)(O::WorldSetup&) = &Build) {
     auto built = O::Product::Build(Game(build, std::move(options)), Units());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
@@ -482,6 +529,27 @@ TEST_CASE("rollback strategy: R-2 with ChildOf and Children: moves, a detach, a 
     CHECK_MESSAGE((std::vector<K::EntityId>(kids->begin(), kids->end()) == std::vector<K::EntityId>{51, 52, 50, 53}),
                   "[rb-r2-family] 2's Children: the attach order, kept through the rollback");
     CHECK_FALSE(WorldOf(*rolled).Alive(54));
+}
+
+TEST_CASE("rollback strategy: R-2 with an author's relationship: items moved while predicting and a bag despawned go back and run again [krg-rollback-items]") {
+    auto straight = Make(WithStrategy(), &BuildInventory);
+    Frames(*straight, 12);
+    auto rolled = Make(WithStrategy({.depth = 20, .mode = R::RollbackMode::Always}), &BuildInventory);
+    Frames(*rolled, 10);
+    REQUIRE_FALSE(WorldOf(*rolled).Alive(2));
+    Inbox(*rolled).ConfirmedThrough(4);
+    Frames(*rolled, 2);
+    CHECK_MESSAGE(SummaryText(*rolled) == SummaryText(*straight), "[krg-rollback-items] the World summaries differ");
+    K::World& world = WorldOf(*rolled);
+    const HeldItems* held = world.Get<HeldItems>(1);
+    REQUIRE(held != nullptr);
+    CHECK_MESSAGE((std::vector<K::EntityId>(held->begin(), held->end()) == std::vector<K::EntityId>{60, 61, 63}),
+                  "[krg-rollback-items] 1's HeldItems: the attach order, kept through the rollback");
+    REQUIRE(world.Get<ItemIn>(60) != nullptr);
+    CHECK_MESSAGE((*world.Get<ItemIn>(60) == ItemIn{1, 5}), "[krg-rollback-items] 60 in bag 1, its new slot");
+    REQUIRE(world.Get<ItemIn>(63) != nullptr);
+    CHECK_MESSAGE((*world.Get<ItemIn>(63) == ItemIn{1, 0}), "[krg-rollback-items] 63 handed to bag 1");
+    CHECK_MESSAGE((world.Alive(62) && world.Get<ItemIn>(62) == nullptr), "[krg-rollback-items] bag 2's item stays without ItemIn");
 }
 
 // ---- R-1: an interface implemented from scratch (no code of the official strategy) goes through the same socket.

@@ -6,6 +6,7 @@
 // Fingerprint.cpp (fingerprints and exports).
 
 #include "engine/kernel/Registry.hpp"
+#include "engine/kernel/detail/RelationshipOps.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -124,6 +125,15 @@ struct InitialValueRecord {
     ComponentId requestId = 0;
 };
 
+// One relationship (Registrar::Relationship<R>; DI-KS 29, 34): its source and target components, its
+// declaration (R::kRelationship) and the operations on its two columns.
+struct RelationshipRecord {
+    ComponentId source = 0;
+    ComponentId target = 0;
+    RelationshipKind kind;
+    RelationshipOps ops;
+};
+
 // The size of each registration input when the pending copy of a later round
 // was made: what is at or past these counts was registered in this round
 // (declaration 3.2 rule 6, R-E7).
@@ -174,10 +184,10 @@ struct RegistryData {
     std::vector<std::uint32_t> allotterOwners;
     std::optional<ResourceId> allotter;
     ResourceId kernelSettings = 0;
-    // The kernel's own relationship pair (Relationship.hpp; DI-KS 29): registered
-    // before any owner, so they are ComponentId 0 and 1 in every Registry.
-    ComponentId childOf = 0;
-    ComponentId children = 1;
+    // The relationship table, in registration order: the order every apply step handles several
+    // relationships in (DI-KS 34). The kernel's ChildOf is the first row, registered before any owner, so
+    // ChildOf and Children are ComponentId 0 and 1 in every Registry; a later round appends rows.
+    std::vector<RelationshipRecord> relationships;
     const RegistryData* extractSource = nullptr;
     // Test seam (spec J-20): non-zero reorders the Scheduler's internal containers.
     std::uint32_t schedulerShuffle = 0;
@@ -233,6 +243,14 @@ struct RegistryData {
 };
 
 [[nodiscard]] std::string SourceText(const std::source_location& source);
+
+// The relationship whose source is component; nullptr when it is no relationship's source.
+[[nodiscard]] inline const RelationshipRecord* RelationshipOfSource(const RegistryData& data, ComponentId component) noexcept {
+    for (const RelationshipRecord& row : data.relationships) {
+        if (row.source == component) return &row;
+    }
+    return nullptr;
+}
 
 // Scheduler.cpp: builds every schedule's Plan into data.plans and its resolved
 // order into data.orders, reporting D-E4, D-E5, D-E6 into data.errors.

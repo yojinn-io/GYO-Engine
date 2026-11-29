@@ -8,6 +8,7 @@
 #include "engine/kernel/Relationship.hpp"
 #include "engine/kernel/SystemTraits.hpp"
 #include "engine/kernel/TypeKey.hpp"
+#include "engine/kernel/detail/RelationshipOps.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -210,7 +211,29 @@ public:
         // in key order by engine/entity_store (target/world section 6, layout 2).
         static_assert(Detail::kStorable<T>,
                       "a component is nothrow move constructible, move assignable and destructible (spec W-8)");
+        static_assert(!kRelationshipSource<T> && !kRelationshipTarget<T>,
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_COMPONENT: a relationship's source and target are registered "
+                      "together, with Registrar::Relationship<Source>() (DI-KS 29)");
         return RegisterComponent(KeyOf<T>(), Shape::Of<T>(), std::move(options), &Detail::MakeColumn<T>);
+    }
+
+    // A relationship (Relationship.hpp; DI-KS 29, 34): R declares it on the type (R::kRelationship, R::TargetOf).
+    // Registers its two components, R and RelationshipTarget<R>, in that order, owned by this owner and named by
+    // R::kRelationship, and appends a row to the relationship table (the table's order is the order of these
+    // calls). A second registration of R is R-E2. A later round may register a new relationship (DI-KS 26).
+    template <class R>
+    void Relationship() {
+        static_assert(kRelationshipSource<R>,
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_DECLARATION: Relationship<R> takes a type that declares its "
+                      "relationship: static constexpr RelationshipKind kRelationship and static EntityId "
+                      "TargetOf(const R&) (DI-KS 29)");
+        if constexpr (kRelationshipSource<R>) {
+            static_assert(Detail::kStorable<R> && Detail::kStorable<RelationshipTarget<R>>,
+                          "a component is nothrow move constructible, move assignable and destructible (spec W-8)");
+            RegisterRelationship(KeyOf<R>(), Shape::Of<R>(), &Detail::MakeColumn<R>, KeyOf<RelationshipTarget<R>>(),
+                                 Shape::Of<RelationshipTarget<R>>(), &Detail::MakeColumn<RelationshipTarget<R>>,
+                                 R::kRelationship, Detail::RelationshipOpsOf<R>());
+        }
     }
 
     template <class T>
@@ -360,7 +383,12 @@ public:
         using Signature = Detail::InitialValueRequest<Target, decltype(Fn)>;
         static_assert(Signature::valid, "InitialValue<Target, Fn>: Fn is a function `Target Fn(const Request&)`");
         static_assert(!kKeptByKernel<Target>,
-                      "GYO_KERNEL_REJECT_RELATIONSHIP_INITIAL_VALUE: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_INITIAL_VALUE: a relationship's target is kept by the kernel from "
+                      "its sources (DI-KS 29)");
+        // The user's Q4 (A): step 5a comes after step 5b, so a source it put would never be checked or attached (DI-KS 30).
+        static_assert(!kRelationshipSource<Target>,
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_SOURCE_INITIAL_VALUE: a relationship's source is not an initial "
+                      "value target; insert or spawn it (DI-KS 29)");
         if constexpr (Signature::valid) {
             using Request = typename Signature::Type;
             static_assert(!std::is_same_v<Target, Request>, "a component is not its own initial value request");
@@ -386,6 +414,9 @@ private:
     Registrar(Detail::RegistryData& data, std::uint32_t owner) : data_(&data), owner_(owner) {}
 
     ComponentId RegisterComponent(TypeKey key, Shape shape, ComponentOptions options, Detail::MakeColumnFn make);
+    void RegisterRelationship(TypeKey source, Shape sourceShape, Detail::MakeColumnFn makeSource, TypeKey target,
+                              Shape targetShape, Detail::MakeColumnFn makeTarget, RelationshipKind kind,
+                              Detail::RelationshipOps ops);
     ResourceId RegisterResource(TypeKey key, Shape shape, ResourceOptions options, Detail::MakeResourceFn make);
     MessageTypeId RegisterMessage(TypeKey key, Shape shape, MessageOptions options, Detail::MakeMessagesFn make);
     EventTypeId RegisterEvent(TypeKey key, Shape shape, EventOptions options);

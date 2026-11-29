@@ -26,22 +26,6 @@
 
 namespace GYO::Kernel {
 
-namespace Detail {
-
-// The kernel's only way to change a Children value (Relationship.hpp: its
-// mutators are private; DI-KS 29).
-struct RelationshipStore {
-    static void Append(Children& children, EntityId child) { children.Append(child); }
-    static bool Erase(Children& children, EntityId child) noexcept { return children.Erase(child); }
-    static Children Of(EntityId child) {
-        Children made;
-        made.Append(child);
-        return made;
-    }
-};
-
-} // namespace Detail
-
 namespace {
 
 bool SameError(const KernelError& a, const KernelError& b) {
@@ -188,23 +172,43 @@ bool World::Despawn(EntityId id) {
     GYO_ASSERT(state_ == WorldState::Ready);  // W-3
     Sync();
     if (!std::binary_search(entities_.begin(), entities_.end(), id)) return false;
-    auto& childOf = TypedColumn<ChildOf>(data_->childOf);
-    auto& children = TypedColumn<Children>(data_->children);
-    // DI-KS 32: the entity, then each child's whole subtree in turn (depth first).
-    std::vector<EntityId> pending{id};
+    const std::vector<Detail::RelationshipRecord>& table = data_->relationships;
+    auto alive = [&](EntityId one) { return std::binary_search(entities_.begin(), entities_.end(), one); };
+    // DI-KS 32, 34: the entity, then the whole subtree of each source of its Despawn relationships in turn
+    // (depth first); then the sources of its Detach relationships lose their relationship (no hook on this path).
+    struct Pending {
+        EntityId id;
+        // Not a despawn: once the subtree of id is done, these sources lose their relationship.
+        bool detach = false;
+        std::vector<std::pair<const Detail::RelationshipRecord*, EntityId>> detached;
+    };
+    std::vector<Pending> pending;
+    pending.push_back(Pending{id, false, {}});
     while (!pending.empty()) {
-        const EntityId one = pending.back();
+        Pending next = std::move(pending.back());
         pending.pop_back();
-        if (!std::binary_search(entities_.begin(), entities_.end(), one)) continue;
-        std::vector<EntityId> kids;
-        if (const Detail::Cell<Children>* cell = children.Find(one)) {
-            for (EntityId kid : cell->value) {
-                const Detail::Cell<ChildOf>* of = childOf.Find(kid);
-                if (of != nullptr && of->value.parent == one) kids.push_back(kid);
+        const EntityId one = next.id;
+        if (next.detach) {
+            for (const auto& [row, source] : next.detached) {
+                if (!alive(source)) continue;
+                Access(Detail::EntryKind::Component, row->source, Detail::kModeWrite, true);
+                columns_[row->source]->Erase(source);
+            }
+            continue;
+        }
+        if (!alive(one)) continue;
+        // What it lists and names, per relationship, read before it is destroyed.
+        std::vector<std::vector<EntityId>> listed(table.size());
+        std::vector<std::optional<EntityId>> named(table.size());
+        for (std::size_t k = 0; k < table.size(); ++k) {
+            const Detail::RelationshipRecord& row = table[k];
+            named[k] = row.ops.targetOf(*columns_[row.source], one);
+            const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], one);
+            if (cell.list == nullptr) continue;
+            for (const EntityId source : *cell.list) {
+                if (row.ops.targetOf(*columns_[row.source], source) == one) listed[k].push_back(source);
             }
         }
-        std::optional<EntityId> parent;
-        if (const Detail::Cell<ChildOf>* cell = childOf.Find(one)) parent = cell->value.parent;
         for (std::size_t c = 0; c < columns_.size(); ++c) {
             if (columns_[c]->Contains(one)) {
                 Access(Detail::EntryKind::Component, static_cast<std::uint32_t>(c), Detail::kModeWrite, true);
@@ -213,85 +217,115 @@ bool World::Despawn(EntityId id) {
         }
         entities_.erase(std::lower_bound(entities_.begin(), entities_.end(), one));
         ++entitiesEpoch_;
-        // DI-KS 30: the parent forgets it (no hook on the Host's path).
-        if (parent) HostDetach(one, *parent);
-        for (auto it = kids.rbegin(); it != kids.rend(); ++it) pending.push_back(*it);
+        // DI-KS 30: the targets it names forget it (no hook on the Host's path).
+        for (std::size_t k = 0; k < table.size(); ++k) {
+            if (named[k]) HostDetach(table[k], one, *named[k]);
+        }
+        Pending detached{one, true, {}};
+        std::vector<EntityId> linked;
+        for (std::size_t k = 0; k < table.size(); ++k) {
+            for (const EntityId source : listed[k]) {
+                if (table[k].kind.onTargetDespawn == OnTargetDespawn::Despawn) {
+                    linked.push_back(source);
+                } else {
+                    detached.detached.emplace_back(&table[k], source);
+                }
+            }
+        }
+        if (!detached.detached.empty()) pending.push_back(std::move(detached));
+        for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});
     }
     return true;
 }
 
-World::Detached World::DetachChild(EntityId child, EntityId parent, ChangeStamp stamp) {
-    Detail::Cell<Children>* cell = TypedColumn<Children>(data_->children).Find(parent);
-    if (cell == nullptr || !Detail::RelationshipStore::Erase(cell->value, child)) return Detached::No;
-    cell->changed = stamp;
-    return cell->value.empty() ? Detached::Emptied : Detached::Yes;
+World::Detached World::DetachSource(const Detail::RelationshipRecord& row, EntityId source, EntityId target,
+                                    ChangeStamp stamp) {
+    const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], target);
+    if (cell.list == nullptr || !Detail::RelationshipStore::Erase(*cell.list, source)) return Detached::No;
+    *cell.changed = stamp;
+    return cell.list->empty() ? Detached::Emptied : Detached::Yes;
 }
 
-bool World::AttachChild(EntityId child, EntityId parent, ChangeStamp stamp) {
-    auto& children = TypedColumn<Children>(data_->children);
-    if (Detail::Cell<Children>* cell = children.Find(parent)) {
-        Detail::RelationshipStore::Append(cell->value, child);
-        cell->changed = stamp;
+bool World::AttachSource(const Detail::RelationshipRecord& row, EntityId source, EntityId target, ChangeStamp stamp) {
+    Detail::ColumnBase& targets = *columns_[row.target];
+    if (const Detail::TargetCell cell = row.ops.cellOf(targets, target); cell.list != nullptr) {
+        Detail::RelationshipStore::Append(*cell.list, source);
+        *cell.changed = stamp;
         return false;
     }
-    children.Put(parent, Detail::RelationshipStore::Of(child), stamp);
+    row.ops.make(targets, target, source, stamp);
     return true;
 }
 
-void World::HostDetach(EntityId child, EntityId parent) {
-    const Detached detached = DetachChild(child, parent, WriteStamp());
+void World::HostDetach(const Detail::RelationshipRecord& row, EntityId source, EntityId target) {
+    const Detached detached = DetachSource(row, source, target, WriteStamp());
     if (detached == Detached::No) return;
-    MarkApiWritten(Detail::EntryKind::Component, data_->children);
-    if (detached == Detached::Emptied) TypedColumn<Children>(data_->children).Erase(parent);
+    MarkApiWritten(Detail::EntryKind::Component, row.target);
+    if (detached == Detached::Emptied) columns_[row.target]->Erase(target);
 }
 
-RejectedRelationship World::RejectedOf(EntityId entity, EntityId target, RelationshipPath path) const {
+RejectedRelationship World::RejectedOf(const Detail::RelationshipRecord& row, EntityId entity, EntityId target,
+                                       RelationshipPath path) const {
     RejectedRelationship rejected;
     rejected.entity = entity;
     rejected.target = target;
     rejected.reason = target == entity ? RelationshipRejectReason::SelfReference : RelationshipRejectReason::TargetNotAlive;
-    rejected.relationship = data_->components[data_->childOf].name;
+    rejected.relationship = data_->components[row.source].name;
     rejected.syncEpoch = syncEpoch_;
     rejected.path = path;
     return rejected;
 }
 
-void World::HostInsertChildOf(EntityId child, ChildOf value) {
-    auto& childOf = TypedColumn<ChildOf>(data_->childOf);
+void World::HostInsertSource(ComponentId component, EntityId source, Detail::ValueBox& value) {
+    const Detail::RelationshipRecord& row = *Detail::RelationshipOfSource(*data_, component);
+    Detail::ColumnBase& sources = *columns_[component];
     const ChangeStamp stamp = WriteStamp();
-    Detail::Cell<ChildOf>* existing = childOf.Find(child);
-    if (value.parent == child || !std::binary_search(entities_.begin(), entities_.end(), value.parent)) {
+    const EntityId target = row.ops.targetIn(value);
+    const std::optional<EntityId> existing = row.ops.targetOf(sources, source);
+    if (target == source || !std::binary_search(entities_.begin(), entities_.end(), target)) {
         // DI-KS 31: the relationship does not hold; one that held before goes (no hook on this path).
-        RejectedRelationship rejected = RejectedOf(child, value.parent, RelationshipPath::Host);
+        RejectedRelationship rejected = RejectedOf(row, source, target, RelationshipPath::Host);
         rejected.emitter = "Host";
         RecordRejectedRelationship(std::move(rejected));
-        if (existing != nullptr) {
-            const EntityId old = existing->value.parent;
-            childOf.Erase(child);
-            HostDetach(child, old);
+        if (existing) {
+            sources.Erase(source);
+            HostDetach(row, source, *existing);
         }
         return;
     }
-    if (existing != nullptr) {
-        if (existing->value.parent == value.parent) {
-            existing->changed = stamp;
+    if (existing) {
+        if (*existing == target) {
+            // The same target again: the new value is written, the target's list unchanged (S2).
+            value.PutInto(sources, source, stamp);
             return;
         }
-        HostDetach(child, existing->value.parent);
+        HostDetach(row, source, *existing);
     }
-    const EntityId parent = value.parent;
-    childOf.Put(child, std::move(value), stamp);
-    AttachChild(child, parent, stamp);
-    MarkApiWritten(Detail::EntryKind::Component, data_->children);
+    if (row.kind.sources == SourcesPerTarget::One) {
+        // Q1 (A): the new source replaces the one the target lists; no hook runs on this path, so it is recorded.
+        const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], target);
+        if (cell.list != nullptr && !cell.list->empty()) {
+            const EntityId old = (*cell.list)[0];
+            RejectedRelationship rejected = RejectedOf(row, old, target, RelationshipPath::Host);
+            rejected.reason = RelationshipRejectReason::Displaced;
+            rejected.emitter = "Host";
+            RecordRejectedRelationship(std::move(rejected));
+            sources.Erase(old);
+            DetachSource(row, old, target, stamp);
+        }
+    }
+    value.PutInto(sources, source, stamp);
+    AttachSource(row, source, target, stamp);
+    MarkApiWritten(Detail::EntryKind::Component, row.target);
 }
 
-bool World::HostRemoveChildOf(EntityId child) {
-    auto& childOf = TypedColumn<ChildOf>(data_->childOf);
-    const Detail::Cell<ChildOf>* existing = childOf.Find(child);
-    if (existing == nullptr) return false;
-    const EntityId parent = existing->value.parent;
-    childOf.Erase(child);
-    HostDetach(child, parent);
+bool World::HostRemoveSource(ComponentId component, EntityId source) {
+    const Detail::RelationshipRecord& row = *Detail::RelationshipOfSource(*data_, component);
+    Detail::ColumnBase& sources = *columns_[component];
+    const std::optional<EntityId> existing = row.ops.targetOf(sources, source);
+    if (!existing) return false;
+    sources.Erase(source);
+    HostDetach(row, source, *existing);
     return true;
 }
 
@@ -810,39 +844,58 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         for (Record& r : records) {
             if (r.kind == RecordKind::Trigger) triggers.push_back(&r);
         }
-        // Relationships (DI-KS 30 to 33): the parents whose Children became empty in this phase (removed
-        // at step 5b if still empty: the net change), and the ChildOf cells this phase added or gave a new
-        // parent, attached at step 5b in (planPos, recSeq) order (the user's Q1 (A')).
-        auto& childOf = TypedColumn<ChildOf>(data_->childOf);
-        auto& children = TypedColumn<Children>(data_->children);
-        const bool keep = relationships != Detail::Relationships::RestoreGiven;
-        std::vector<EntityId> emptied;
-        // Each Children this phase touches, as it was when first touched, with its changed stamp: one that
-        // ends the phase as it began keeps its stamp (DI-KS 30: the stamp moves only when the list changes).
-        std::map<EntityId, std::pair<ChangeStamp, Children>> before;
-        auto touch = [&](EntityId parent) {
-            if (before.contains(parent)) return;
-            if (const Detail::Cell<Children>* cell = children.Find(parent)) {
-                before.emplace(parent, std::make_pair(cell->changed, cell->value));
-            }
-        };
+        // Relationships (DI-KS 30 to 34), one state per row of the relationship table, handled in table order.
         struct Attach {
             std::uint32_t planPos;
             std::uint32_t recSeq;
             const Record* record;
         };
-        std::map<EntityId, Attach> attaches;
-        auto detach = [&](EntityId child, EntityId parent) {
-            if (!keep) return;
-            touch(parent);
-            if (DetachChild(child, parent, stamp) == Detached::Emptied) emptied.push_back(parent);
+        struct Kind {
+            const Detail::RelationshipRecord* row = nullptr;
+            // A restore that names its target puts the target back as given: no upkeep (DI-KS 33).
+            bool keep = true;
+            // The targets whose list became empty in this phase (removed at step 5b if still empty: the net change).
+            std::vector<EntityId> emptied;
+            // Each target cell this phase touches, as it was when first touched, with its changed stamp: one that
+            // ends the phase as it began keeps its stamp (DI-KS 30: the stamp moves only when the list changes).
+            std::map<EntityId, std::pair<ChangeStamp, Detail::SourceList>> before;
+            // The source cells this phase added or gave a new target, attached at step 5b in (planPos, recSeq)
+            // order (the user's Q1 (A')).
+            std::map<EntityId, Attach> attaches;
+            // The user's Q3: the sources whose relationship this phase removes or replaces.
+            std::vector<EntityId> rewired;
+        };
+        std::vector<Kind> kinds;
+        for (const Detail::RelationshipRecord& row : data_->relationships) {
+            const bool given = std::find(relationships.givenTargets.begin(), relationships.givenTargets.end(),
+                                         row.target) != relationships.givenTargets.end();
+            kinds.push_back(Kind{&row, !given, {}, {}, {}, {}});
+        }
+        auto kindOf = [&](ComponentId component) -> Kind* {
+            for (Kind& kind : kinds) {
+                if (kind.row->source == component) return &kind;
+            }
+            return nullptr;
+        };
+        auto touch = [&](Kind& kind, EntityId target) {
+            if (kind.before.contains(target)) return;
+            if (const Detail::TargetCell cell = kind.row->ops.cellOf(*columns_[kind.row->target], target); cell.list != nullptr) {
+                kind.before.emplace(target, std::make_pair(*cell.changed, *cell.list));
+            }
+        };
+        auto detach = [&](Kind& kind, EntityId source, EntityId target) {
+            if (!kind.keep) return;
+            touch(kind, target);
+            if (DetachSource(*kind.row, source, target, stamp) == Detached::Emptied) kind.emptied.push_back(target);
         };
         auto alive = [&](EntityId id) { return std::binary_search(entities_.begin(), entities_.end(), id); };
         const RelationshipPath path = immediate == nullptr ? RelationshipPath::SyncPoint
                                       : derive == Detail::Derive::Nothing ? RelationshipPath::Restore
                                                                           : RelationshipPath::ImmediateChange;
-        auto rejectRelationship = [&](const Record& record, EntityId entity, EntityId target) {
-            RejectedRelationship rejected = RejectedOf(entity, target, path);
+        auto rejectRelationship = [&](const Kind& kind, const Record& record, EntityId entity, EntityId target,
+                                      std::optional<RelationshipRejectReason> reason = std::nullopt) {
+            RejectedRelationship rejected = RejectedOf(*kind.row, entity, target, path);
+            if (reason) rejected.reason = *reason;
             rejected.emitter = std::string(record.emitter);
             rejected.emitterIsHook = record.emitterHook;
             rejected.schedule = std::string(schedule);
@@ -854,35 +907,60 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
 
         // Step 2: despawn, ascending EntityId, only entities alive now, idempotent.
         std::vector<EntityId> despawns;
-        // The user's Q3: a child whose ChildOf this phase removes or replaces is not despawned with its
-        // parent; its ChildOf stays until that record is applied (a replacement is then an overwrite).
-        std::vector<EntityId> rewired;
+        // The user's Q3: a source whose relationship this phase removes or replaces is left alone by its target's
+        // despawn (not despawned with it, not detached); its cell stays until that record is applied (a
+        // replacement is then an overwrite).
         for (const Record& r : records) {
             if (r.kind == RecordKind::Despawn) despawns.push_back(r.entity);
-            if ((r.kind == RecordKind::Remove || r.kind == RecordKind::Insert) && r.id == data_->childOf) {
-                // The same parent again is no detach (R-1, the user 2026-11-23): the child goes with it.
-                const Detail::Cell<ChildOf>* now = childOf.Find(r.entity);
-                const bool sameParent = r.kind == RecordKind::Insert && now != nullptr &&
-                                        static_cast<const Detail::TypedBox<ChildOf>&>(*r.value).value.parent == now->value.parent;
-                if (!sameParent) rewired.push_back(r.entity);
+            if (r.kind != RecordKind::Remove && r.kind != RecordKind::Insert) continue;
+            if (Kind* kind = kindOf(r.id)) {
+                // The same target again is no detach (R-1, the user 2026-11-23): the source goes as its target does.
+                const std::optional<EntityId> now = kind->row->ops.targetOf(*columns_[r.id], r.entity);
+                const bool sameTarget = r.kind == RecordKind::Insert && now && kind->row->ops.targetIn(*r.value) == *now;
+                if (!sameTarget) kind->rewired.push_back(r.entity);
             }
         }
         std::sort(despawns.begin(), despawns.end());
         despawns.erase(std::unique(despawns.begin(), despawns.end()), despawns.end());
-        std::sort(rewired.begin(), rewired.end());
-        const bool expandLinked = relationships == Detail::Relationships::Change;
-        std::vector<EntityId> pending;
+        for (Kind& kind : kinds) std::sort(kind.rewired.begin(), kind.rewired.end());
+        const bool expandLinked = relationships.mode == Detail::Relationships::Mode::Change;
+        // A despawn's work, depth first: despawn id; or (detach), once the subtree of id is done, take the
+        // relationship of the sources it listed in its Detach relationships.
+        struct Pending {
+            EntityId id;
+            bool detach = false;
+            std::vector<std::pair<Kind*, EntityId>> detached;
+        };
+        std::vector<Pending> pending;
         for (EntityId root : despawns) {
-            // DI-KS 32 (the user's Q4): an entity, then each of its Children's whole subtree in turn, depth first.
-            pending.assign(1, root);
+            // DI-KS 32, 34 (the user's Q4; Bevy's on_despawn before on_discard): an entity, then the whole subtree of
+            // each source of its Despawn relationships in turn, depth first; then the sources of its Detach ones.
+            pending.assign(1, Pending{root, false, {}});
             while (!pending.empty()) {
-                const EntityId id = pending.back();
+                Pending next = std::move(pending.back());
                 pending.pop_back();
+                const EntityId id = next.id;
+                if (next.detach) {
+                    for (const auto& [kind, source] : next.detached) {
+                        // One despawned already was notified then, its whole entity readable (B3); one this phase
+                        // despawns itself keeps its relationship for its own despawn (S1).
+                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source)) continue;
+                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);
+                        if (!hooked) return hooked;
+                        columns_[kind->row->source]->Erase(source);
+                    }
+                    continue;
+                }
                 if (!alive(id)) continue;
-                std::vector<EntityId> kids;
-                if (const Detail::Cell<Children>* cell = children.Find(id)) kids.assign(cell->value.begin(), cell->value.end());
-                std::optional<EntityId> parent;
-                if (const Detail::Cell<ChildOf>* cell = childOf.Find(id)) parent = cell->value.parent;
+                // What it lists and names, per relationship, read before it is destroyed.
+                std::vector<std::vector<EntityId>> listed(kinds.size());
+                std::vector<std::optional<EntityId>> named(kinds.size());
+                for (std::size_t k = 0; k < kinds.size(); ++k) {
+                    const Detail::RelationshipRecord& row = *kinds[k].row;
+                    named[k] = row.ops.targetOf(*columns_[row.source], id);
+                    const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], id);
+                    if (cell.list != nullptr) listed[k].assign(cell.list->begin(), cell.list->end());
+                }
                 // OnRemove for every component first (ascending ComponentId), so each hook still reads the whole
                 // entity; then destroy in ascending ComponentId (W-7). (Decided by the user, v8-arch-gyo2-despawn-notify-all-then-destroy.)
                 for (std::size_t c = 0; c < columns_.size(); ++c) {
@@ -895,25 +973,27 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                 }
                 entities_.erase(std::lower_bound(entities_.begin(), entities_.end(), id));
                 ++entitiesEpoch_;
-                if (parent) detach(id, *parent);
-                std::vector<EntityId> linked;
-                for (EntityId kid : kids) {
-                    // Only a child whose ChildOf names this entity (a Children a restore gives may say otherwise).
-                    const Detail::Cell<ChildOf>* cell = childOf.Find(kid);
-                    if (cell == nullptr || cell->value.parent != id) continue;
-                    if (std::binary_search(rewired.begin(), rewired.end(), kid)) continue;  // Q3: its record decides
-                    if (expandLinked) {
-                        linked.push_back(kid);
-                        continue;
-                    }
-                    // A restore leaves it behind: its ChildOf goes now, after its OnRemove; one the restore
-                    // despawns later in this step keeps it for its own despawn.
-                    if (std::binary_search(despawns.begin(), despawns.end(), kid)) continue;
-                    auto hooked = RunHooks(HookTrigger::OnRemove, kid, data_->childOf, planPos, schedule, stamp);
-                    if (!hooked) return hooked;
-                    childOf.Erase(kid);
+                for (std::size_t k = 0; k < kinds.size(); ++k) {
+                    if (named[k]) detach(kinds[k], id, *named[k]);
                 }
-                for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(*it);
+                std::vector<EntityId> linked;
+                Pending detached{id, true, {}};
+                for (std::size_t k = 0; k < kinds.size(); ++k) {
+                    Kind& kind = kinds[k];
+                    for (EntityId source : listed[k]) {
+                        // Only a source whose cell names this entity (a target a restore gives may say otherwise).
+                        if (kind.row->ops.targetOf(*columns_[kind.row->source], source) != id) continue;
+                        if (std::binary_search(kind.rewired.begin(), kind.rewired.end(), source)) continue;  // Q3: its record decides
+                        // A restore expands no Despawn: its sources lose their relationship, as Detach ones do.
+                        if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {
+                            linked.push_back(source);
+                            continue;
+                        }
+                        detached.detached.emplace_back(&kind, source);
+                    }
+                }
+                if (!detached.detached.empty()) pending.push_back(std::move(detached));
+                for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});
             }
         }
 
@@ -928,10 +1008,11 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             if (!columns_[component]->Contains(id)) continue;
             auto hooked = RunHooks(HookTrigger::OnRemove, id, component, planPos, schedule, stamp);
             if (!hooked) return hooked;
-            std::optional<EntityId> parent;
-            if (component == data_->childOf) parent = childOf.Find(id)->value.parent;
+            Kind* kind = kindOf(component);
+            std::optional<EntityId> target;
+            if (kind != nullptr) target = kind->row->ops.targetOf(*columns_[component], id);
             columns_[component]->Erase(id);
-            if (parent) detach(id, *parent);
+            if (target) detach(*kind, id, *target);
         }
 
         std::vector<NewCell> added;
@@ -1032,7 +1113,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                 if (part.value->PutInto(*columns_[part.component], spawn.entity, stamp)) {
                     added.push_back(NewCell{spawn.entity, part.component});
                 }
-                if (part.component == data_->childOf) attaches[spawn.entity] = Attach{spawn.planPos, spawn.recSeq, &spawn};
+                if (Kind* kind = kindOf(part.component)) kind->attaches[spawn.entity] = Attach{spawn.planPos, spawn.recSeq, &spawn};
             }
         }
 
@@ -1059,41 +1140,43 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                 i = end;
                 continue;
             }
-            if (winner.id == data_->childOf) {
-                // DI-KS 31: checked before it is written, so an OnRemove of a replaced ChildOf reads its old value.
-                const EntityId target = static_cast<Detail::TypedBox<ChildOf>&>(*winner.value).value.parent;
-                Detail::Cell<ChildOf>* existing = childOf.Find(winner.entity);
+            if (Kind* kind = kindOf(winner.id)) {
+                const Detail::RelationshipOps& ops = kind->row->ops;
+                Detail::ColumnBase& sources = *columns_[winner.id];
+                // DI-KS 31: checked before it is written, so an OnRemove of a replaced source reads its old value.
+                const EntityId target = ops.targetIn(*winner.value);
+                const std::optional<EntityId> existing = ops.targetOf(sources, winner.entity);
                 // Put by this phase's spawn: never notified, not yet attached.
-                const bool spawned = attaches.contains(winner.entity);
+                const bool spawned = kind->attaches.contains(winner.entity);
                 if (!holds(winner.entity, target)) {
-                    rejectRelationship(winner, winner.entity, target);
-                    if (existing != nullptr && spawned) {
-                        childOf.Erase(winner.entity);
+                    rejectRelationship(*kind, winner, winner.entity, target);
+                    if (existing && spawned) {
+                        sources.Erase(winner.entity);
                         std::erase_if(added, [&](const NewCell& c) {
-                            return c.entity == winner.entity && c.component == data_->childOf;
+                            return c.entity == winner.entity && c.component == winner.id;
                         });
-                        attaches.erase(winner.entity);
-                    } else if (existing != nullptr) {
-                        // A ChildOf that held: removed, as Bevy removes a relationship whose target is gone.
-                        const EntityId old = existing->value.parent;
-                        auto hooked = RunHooks(HookTrigger::OnRemove, winner.entity, data_->childOf, planPos, schedule, stamp);
+                        kind->attaches.erase(winner.entity);
+                    } else if (existing) {
+                        // A source that held: removed, as Bevy removes a relationship whose target is gone.
+                        auto hooked = RunHooks(HookTrigger::OnRemove, winner.entity, winner.id, planPos, schedule, stamp);
                         if (!hooked) return hooked;
-                        childOf.Erase(winner.entity);
-                        detach(winner.entity, old);
+                        sources.Erase(winner.entity);
+                        detach(*kind, winner.entity, *existing);
                     }
                     i = end;
                     continue;
                 }
-                if (existing != nullptr && !spawned) {
-                    if (existing->value.parent == target) {
-                        // The same parent again: written (Changed<ChildOf>), Children unchanged.
-                        existing->changed = stamp;
+                if (existing && !spawned) {
+                    if (*existing == target) {
+                        // The same target again: the new value is written (Changed<R>; its other data may differ),
+                        // the target's list unchanged (S2).
+                        winner.value->PutInto(sources, winner.entity, stamp);
                         i = end;
                         continue;
                     }
-                    detach(winner.entity, existing->value.parent);
+                    detach(*kind, winner.entity, *existing);
                 }
-                attaches[winner.entity] = Attach{winner.planPos, winner.recSeq, &winner};
+                kind->attaches[winner.entity] = Attach{winner.planPos, winner.recSeq, &winner};
             }
             if (winner.value->PutInto(*columns_[winner.id], winner.entity, stamp)) {
                 added.push_back(NewCell{winner.entity, winner.id});
@@ -1105,45 +1188,71 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             return a.entity != b.entity ? a.entity < b.entity : a.component < b.component;
         };
 
-        // Step 5b: relationships (DI-KS 30, 31), after insert and before the initial values, so an
-        // initial value from ChildOf never rests on a ChildOf that does not hold, and one from Children
-        // sees the Children cells made here. A spawned ChildOf is checked here (its parent may be spawned
+        // Step 5b: relationships (DI-KS 30, 31, 34), after insert and before the initial values, so an
+        // initial value from a source never rests on a source that does not hold, and one from a target
+        // sees the target cells made here. A spawned source is checked here (its target may be spawned
         // later in step 4; one that does not hold goes without a hook: nothing saw it); an inserted one was
         // checked before it was written, and nothing since changed who is alive. Attached in (planPos,
-        // recSeq) order (Q1 (A')).
-        std::vector<std::tuple<std::uint32_t, std::uint32_t, EntityId>> order;
-        for (const auto& [child, attach] : attaches) {
-            const Detail::Cell<ChildOf>* cell = childOf.Find(child);
-            GYO_ASSERT(cell != nullptr);
-            if (!holds(child, cell->value.parent)) {
-                rejectRelationship(*attach.record, child, cell->value.parent);
-                childOf.Erase(child);
-                std::erase_if(added, [&](const NewCell& c) { return c.entity == child && c.component == data_->childOf; });
-                continue;
+        // recSeq) order (Q1 (A')); one relationship after another, in table order.
+        for (Kind& kind : kinds) {
+            const Detail::RelationshipOps& ops = kind.row->ops;
+            Detail::ColumnBase& sources = *columns_[kind.row->source];
+            Detail::ColumnBase& targets = *columns_[kind.row->target];
+            std::vector<std::tuple<std::uint32_t, std::uint32_t, EntityId>> order;
+            for (const auto& [source, attach] : kind.attaches) {
+                const std::optional<EntityId> target = ops.targetOf(sources, source);
+                GYO_ASSERT(target.has_value());
+                if (!holds(source, *target)) {
+                    rejectRelationship(kind, *attach.record, source, *target);
+                    sources.Erase(source);
+                    std::erase_if(added, [&](const NewCell& c) { return c.entity == source && c.component == kind.row->source; });
+                    continue;
+                }
+                order.emplace_back(attach.planPos, attach.recSeq, source);
             }
-            order.emplace_back(attach.planPos, attach.recSeq, child);
-        }
-        if (keep) {
+            if (!kind.keep) continue;
             std::sort(order.begin(), order.end());
-            for (const auto& [pos, seq, child] : order) {
-                const EntityId parent = childOf.Find(child)->value.parent;
-                touch(parent);
-                if (AttachChild(child, parent, stamp)) added.push_back(NewCell{parent, data_->children});
+            for (const auto& [pos, seq, source] : order) {
+                const EntityId target = *ops.targetOf(sources, source);
+                touch(kind, target);
+                if (kind.row->kind.sources == SourcesPerTarget::One) {
+                    // Q1 (A), as Bevy's one-to-one: the new source replaces the one the target lists.
+                    const Detail::TargetCell cell = ops.cellOf(targets, target);
+                    if (cell.list != nullptr && !cell.list->empty()) {
+                        const EntityId old = (*cell.list)[0];
+                        const auto isOld = [&](const NewCell& c) { return c.entity == old && c.component == kind.row->source; };
+                        if (std::any_of(added.begin(), added.end(), isOld)) {
+                            // A cell this phase added was never notified (B2): it goes without a hook, recorded.
+                            const auto attached = kind.attaches.find(old);
+                            GYO_ASSERT(attached != kind.attaches.end());  // a cell this phase added is attached here
+                            rejectRelationship(kind, *attached->second.record, old, target,
+                                               RelationshipRejectReason::Displaced);
+                            std::erase_if(added, isOld);
+                        } else {
+                            // Its OnRemove reads it still listed, the new one not yet.
+                            auto hooked = RunHooks(HookTrigger::OnRemove, old, kind.row->source, planPos, schedule, stamp);
+                            if (!hooked) return hooked;
+                        }
+                        sources.Erase(old);
+                        detach(kind, old, target);
+                    }
+                }
+                if (AttachSource(*kind.row, source, target, stamp)) added.push_back(NewCell{target, kind.row->target});
             }
-            // The net change: a parent that lost its last child and got none back loses its Children cell.
-            std::sort(emptied.begin(), emptied.end());
-            emptied.erase(std::unique(emptied.begin(), emptied.end()), emptied.end());
-            for (EntityId parent : emptied) {
-                const Detail::Cell<Children>* cell = children.Find(parent);
-                if (!alive(parent) || cell == nullptr || !cell->value.empty()) continue;
-                auto hooked = RunHooks(HookTrigger::OnRemove, parent, data_->children, planPos, schedule, stamp);
+            // The net change: a target that lost its last source and got none back loses its cell.
+            std::sort(kind.emptied.begin(), kind.emptied.end());
+            kind.emptied.erase(std::unique(kind.emptied.begin(), kind.emptied.end()), kind.emptied.end());
+            for (EntityId target : kind.emptied) {
+                const Detail::TargetCell cell = ops.cellOf(targets, target);
+                if (!alive(target) || cell.list == nullptr || !cell.list->empty()) continue;
+                auto hooked = RunHooks(HookTrigger::OnRemove, target, kind.row->target, planPos, schedule, stamp);
                 if (!hooked) return hooked;
-                children.Erase(parent);
+                targets.Erase(target);
             }
-            // A Children that ends the phase as it began keeps its changed stamp.
-            for (const auto& [parent, was] : before) {
-                Detail::Cell<Children>* cell = children.Find(parent);
-                if (cell != nullptr && cell->value == was.second) cell->changed = was.first;
+            // A target that ends the phase as it began keeps its changed stamp.
+            for (const auto& [target, was] : kind.before) {
+                const Detail::TargetCell cell = ops.cellOf(targets, target);
+                if (cell.list != nullptr && *cell.list == was.second) *cell.changed = was.first;
             }
         }
 
@@ -1269,35 +1378,46 @@ void World::RecordRejectedRelationship(RejectedRelationship rejected) {
 }
 
 std::optional<std::string> World::RelationshipProblem() const {
-    const auto& childOf = TypedColumn<ChildOf>(data_->childOf);
-    const auto& children = TypedColumn<Children>(data_->children);
     auto alive = [&](EntityId id) { return std::binary_search(entities_.begin(), entities_.end(), id); };
-    std::size_t listed = 0;
-    for (const auto& cell : children.cells) {
-        if (cell.value.empty()) return "entity " + std::to_string(cell.id) + " has an empty Children";
-        std::vector<EntityId> sorted(cell.value.begin(), cell.value.end());
-        std::sort(sorted.begin(), sorted.end());
-        if (const auto twice = std::adjacent_find(sorted.begin(), sorted.end()); twice != sorted.end()) {
-            return "entity " + std::to_string(cell.id) + "'s Children lists " + std::to_string(*twice) + " twice";
+    for (const Detail::RelationshipRecord& row : data_->relationships) {
+        const Detail::ColumnBase& sources = *columns_[row.source];
+        const Detail::ColumnBase& targets = *columns_[row.target];
+        const std::string& source = data_->components[row.source].name;
+        const std::string& target = data_->components[row.target].name;
+        std::size_t listed = 0;
+        for (std::size_t i = 0; i < targets.Size(); ++i) {
+            const EntityId id = targets.KeyAt(i);
+            const Detail::SourceList& list = row.ops.listAt(targets, i);
+            if (list.empty()) return "entity " + std::to_string(id) + " has an empty " + target;
+            if (row.kind.sources == SourcesPerTarget::One && list.size() > 1) {
+                return "entity " + std::to_string(id) + "'s " + target + " lists " + std::to_string(list.size()) +
+                       " sources, and it takes one";
+            }
+            std::vector<EntityId> sorted(list.begin(), list.end());
+            std::sort(sorted.begin(), sorted.end());
+            if (const auto twice = std::adjacent_find(sorted.begin(), sorted.end()); twice != sorted.end()) {
+                return "entity " + std::to_string(id) + "'s " + target + " lists " + std::to_string(*twice) + " twice";
+            }
+            for (const EntityId one : sorted) {
+                if (!alive(one) || row.ops.targetOf(sources, one) != id) {
+                    return "entity " + std::to_string(id) + "'s " + target + " lists " + std::to_string(one) + ", whose " +
+                           source + " does not name it";
+                }
+            }
+            listed += list.size();
         }
-        for (const EntityId child : sorted) {
-            const Detail::Cell<ChildOf>* source = childOf.Find(child);
-            if (!alive(child) || source == nullptr || source->value.parent != cell.id) {
-                return "entity " + std::to_string(cell.id) + "'s Children lists " + std::to_string(child) +
-                       ", whose ChildOf does not name it";
+        // Every source names a live target other than itself; with the checks above (each listed source names
+        // that target, no source twice) the counts being equal means each is listed exactly once.
+        for (std::size_t i = 0; i < sources.Size(); ++i) {
+            const EntityId id = sources.KeyAt(i);
+            const EntityId named = row.ops.targetAt(sources, i);
+            if (named == id || !alive(named) || !targets.Contains(named)) {
+                return "entity " + std::to_string(id) + "'s " + source + " names " + std::to_string(named) +
+                       ", which does not list it in " + target;
             }
         }
-        listed += cell.value.size();
+        if (listed != sources.Size()) return target + " and " + source + " do not count the same entities";
     }
-    // Every ChildOf names a live parent other than itself; with the checks above (each listed child's
-    // ChildOf names that parent, no child twice) the counts being equal means each is listed exactly once.
-    for (const auto& cell : childOf.cells) {
-        if (cell.value.parent == cell.id || !alive(cell.value.parent) || children.Find(cell.value.parent) == nullptr) {
-            return "entity " + std::to_string(cell.id) + "'s ChildOf names " + std::to_string(cell.value.parent) +
-                   ", which does not list it in Children";
-        }
-    }
-    if (listed != childOf.cells.size()) return std::string("Children and ChildOf do not count the same entities");
     return std::nullopt;
 }
 
