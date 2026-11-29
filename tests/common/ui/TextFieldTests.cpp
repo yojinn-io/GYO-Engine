@@ -138,9 +138,9 @@ UiText& Text() {
     for (const UiActionEvent& event : submitted.value()) {
         if (event.action == "submit_address") {
             CHECK(event.sourceElement == "address_field");
-            const auto* text = std::get_if<std::string>(&event.payload);
-            REQUIRE(text != nullptr);
-            return *text;
+            const auto* submittedText = std::get_if<std::string>(&event.payload);
+            REQUIRE(submittedText != nullptr);
+            return *submittedText;
         }
     }
     return std::nullopt;

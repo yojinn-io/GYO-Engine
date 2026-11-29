@@ -109,7 +109,8 @@ TEST_CASE("AsInt64 and AsUint64: integer literals only, in range") {
     const Document document = MustParse(
         R"([1.0, 1e2, 9223372036854775807, -9223372036854775808, 9223372036854775808, -0, -5, 18446744073709551615, 18446744073709551616])"sv);
     std::vector<Value> values;
-    for (const Value value : document.Root().AsArray().value()) values.push_back(value);
+    const auto elements = document.Root().AsArray().value();
+    for (const Value value : elements) values.push_back(value);
     REQUIRE(values.size() == 9);
 
     CHECK(I(values[0]) == "WrongKind");
@@ -133,7 +134,8 @@ TEST_CASE("IsIntegerLiteral and AsNumberText") {
     const Document document = MustParse(R"([12, -0, 1.0, 1e2, 1E2, "12", 0.10])"sv);
     std::string pattern;
     std::string_view last;
-    for (const Value value : document.Root().AsArray().value()) {
+    const auto elements = document.Root().AsArray().value();
+    for (const Value value : elements) {
         pattern += value.IsIntegerLiteral() ? 'i' : '-';
         if (auto text = value.AsNumberText()) last = *text;
     }

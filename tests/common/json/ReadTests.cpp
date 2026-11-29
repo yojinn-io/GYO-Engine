@@ -178,15 +178,17 @@ TEST_CASE("ObjectView and ArrayView: walking steps over nested containers") {
     // without running past the end.
     const Document object = MustParse(R"({"a":["x","y","z"],"b":"v","c":"w"})"sv);
     std::vector<std::string_view> keys;
-    for (const Member& member : object.Root().AsObject().value()) keys.push_back(member.key);
+    const auto members = object.Root().AsObject().value();
+    for (const Member& member : members) keys.push_back(member.key);
     CHECK(keys == std::vector<std::string_view>{"a", "b", "c"});
 
     const Document array = MustParse(R"([[1,2],3,4])"sv);
     std::vector<Kind> kinds;
-    for (const Value value : array.Root().AsArray().value()) kinds.push_back(value.GetKind());
+    const auto elements = array.Root().AsArray().value();
+    for (const Value value : elements) kinds.push_back(value.GetKind());
     CHECK(kinds == std::vector<Kind>{Kind::Array, Kind::Number, Kind::Number});
     std::vector<std::string_view> tail;
-    for (const Value value : array.Root().AsArray().value()) {
+    for (const Value value : elements) {
         if (value.GetKind() == Kind::Number) tail.push_back(value.AsNumberText().value());
     }
     CHECK(tail == std::vector<std::string_view>{"3", "4"});
@@ -225,7 +227,8 @@ TEST_CASE("Parse: several threads parse different documents and read one togethe
         threads.emplace_back([&, t] {
             auto document = Parse(texts[t]);
             if (!document) return;
-            for (const Value element : document->Root().AsArray().value()) {
+            const auto elements = document->Root().AsArray().value();
+            for (const Value element : elements) {
                 if (element.AsObject().value().Find("t").value().AsNumberText().value() == std::to_string(t)) ++counts[t];
             }
         });
@@ -238,7 +241,8 @@ TEST_CASE("Parse: several threads parse different documents and read one togethe
     threads.clear();
     for (std::size_t t = 0; t < seen.size(); ++t) {
         threads.emplace_back([&, t] {
-            for (const Value element : shared.Root().AsArray().value()) {
+            const auto elements = shared.Root().AsArray().value();
+            for (const Value element : elements) {
                 if (element.AsObject().value().Size() == 2) ++seen[t];
             }
         });
@@ -281,7 +285,8 @@ TEST_CASE("Parse: deep and wide documents are linear and need no recursion") {
     const Document wide = MustParse(wideArray);
     CHECK(wide.Root().AsArray().value().Size() == 100000);
     std::size_t walked = 0;
-    for (const Value element : wide.Root().AsArray().value()) walked += element.AsObject().value().Size();
+    const auto elements = wide.Root().AsArray().value();
+    for (const Value element : elements) walked += element.AsObject().value().Size();
     CHECK(walked == 100000);
 
     std::string wideObject = "{";

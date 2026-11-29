@@ -309,7 +309,7 @@ void AppendGlyphs(UiText& text, const PlacedText& placed, const UiColor color, c
             result += FormatScalar(value.value(), placeholder.format);
             index = end + 1U;
         }
-        return std::move(result);
+        return result;
     }
     case UiTextSourceKind::Select: {
         auto key = SelectionKey(document, bindings, source.selectionBinding);
@@ -1007,7 +1007,7 @@ struct UiRuntime::Impl final {
         if (!evaluated) {
             return Base::Err(std::move(evaluated).error());
         }
-        return std::move(result);
+        return result;
     }
 
     // Where a press at pointPixels puts the caret in field (whose bounds are pixels) showing utf8: the grapheme
@@ -1052,7 +1052,7 @@ struct UiRuntime::Impl final {
         };
         auto composed = WalkElements(canvas->children, root, root, {}, *document, bindings, compose);
         if (!composed) return Base::Err(std::move(composed).error());
-        return std::move(result);
+        return result;
     }
 };
 
@@ -1150,7 +1150,7 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
         if (input.cancelPressed) {
             impl_->EndEdit();
             impl_->TrackPointer(input);
-            return std::move(events);
+            return events;
         }
         for (const UiTextInput& entry : input.text) {
             ApplyTextInput(*impl_->edit, entry, *editing, impl_->textFilter);
@@ -1162,7 +1162,7 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
             events.push_back({editing->action, editing->id, std::move(impl_->edit->text)});
             impl_->EndEdit();
             impl_->TrackPointer(input);
-            return std::move(events);
+            return events;
         }
     }
 
@@ -1172,7 +1172,7 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
             events.push_back({*impl_->canvas->cancelAction, {}, std::monostate{}});
         }
         impl_->TrackPointer(input);
-        return std::move(events);
+        return events;
     }
 
     auto evaluated = impl_->EvaluateInternal(bindings, viewport);
@@ -1295,7 +1295,7 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
         if (!begun) return Base::Err(std::move(begun).error());
     }
     impl_->TrackPointer(input);
-    return std::move(events);
+    return events;
 }
 
 UiResult<UiFrame> UiRuntime::Compose(

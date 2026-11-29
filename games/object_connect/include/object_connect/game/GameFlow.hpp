@@ -31,7 +31,7 @@ struct GameFlowInput final {
     bool escapePressed = false;
     bool focusLost = false;
     bool mousePrimaryPressed = false;
-    std::optional<std::size_t> hoveredItem;
+    std::optional<std::size_t> hoveredItem{};
 };
 
 struct GameFlowResult final {

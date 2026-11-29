@@ -46,7 +46,7 @@ struct WorldTimeOptions final {
     std::string fixedSchedule = std::string(Orchestration::DefaultSchedules::fixed);
     // Run conditions of RunFixedSteps chosen by the author (a frame they skip leaves its time untaken: the next
     // AdvanceTime discards it, cause NotDriven).
-    std::vector<Kernel::ConditionRef> fixedStepConditions;
+    std::vector<Kernel::ConditionRef> fixedStepConditions{};
 };
 
 // The Systems that may write Tick in one World (WT-5): the time Module's own driver, and those other units add while

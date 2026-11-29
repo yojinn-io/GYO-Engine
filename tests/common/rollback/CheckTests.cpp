@@ -21,7 +21,7 @@ namespace {
 
 struct Speed {
     std::int32_t v = 0;
-    friend bool operator==(const Speed&, const Speed&) = default;
+    [[maybe_unused]] friend bool operator==(const Speed&, const Speed&) = default;
 };
 void HashValue(K::Hasher& h, const Speed& v) { HashValue(h, v.v); }
 struct Hit {
@@ -42,7 +42,7 @@ K::SystemResult ReadHit(K::MessageReader<Hit>) { return {}; }
 struct Bump {
     std::int32_t at = 0;
 };
-void HashValue(K::Hasher& h, const Bump& v) { HashValue(h, v.at); }
+[[maybe_unused]] void HashValue(K::Hasher& h, const Bump& v) { HashValue(h, v.at); }
 K::SystemResult HitOnBump(K::On<Bump>, K::MessageWriter<Hit>) { return {}; }
 K::SystemResult ReadHitOnBump(K::On<Bump>, K::MessageReader<Hit>) { return {}; }
 

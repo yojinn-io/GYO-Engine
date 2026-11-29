@@ -113,7 +113,7 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
         e.layers = l != nullptr ? l->mask : Render::RenderLayers{}.mask;
         const Render::Camera3dDepth* depth = depths.Get(id);
         e.clearDepth = depth != nullptr ? depth->clear : true;
-        if (const Render::CulledEntities* list = culled.Get(id)) e.culled = list->entities;
+        if (const Render::CulledEntities* culledHere = culled.Get(id)) e.culled = culledHere->entities;
         list.emplace_back(std::move(e), waits);
     });
     // A target none of whose cameras draws this frame stands as a frame drew it: retained (one never drawn at its size

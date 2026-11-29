@@ -89,16 +89,16 @@ struct WallTime final {
 
 struct Record final {
     Level level{Level::Info};
-    std::string_view category;
-    std::string_view text;
-    WallTime wall;
+    std::string_view category{};
+    std::string_view text{};
+    WallTime wall{};
     // The engine time base (GYO::Engine::Time::NowNs) when the record was written.
     std::int64_t monoNs{};
     // The World, when the record came from one (Forward, TakeKernelDiagnostics).
-    std::string_view world;
+    std::string_view world{};
     // The record was taken from a World that had already been interrupted (section 5.4).
     bool worldInterrupted{false};
-    std::span<const Field> fields;
+    std::span<const Field> fields{};
 };
 
 } // namespace GYO::Engine::Logging

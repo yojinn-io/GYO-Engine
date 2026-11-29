@@ -84,9 +84,9 @@ inline constexpr const char* kRespawnPlayers = "RespawnPlayers";
 // Where a gameplay set's System runs: a stage of the fixed or the frame schedule, after the named Systems; authority:
 // on a networked end only the server runs it (net's OnServer; a Local World is the authority and runs it).
 struct SetSystemMount final {
-    std::string_view schedule;
-    std::string_view stage;
-    std::vector<std::string> after;
+    std::string_view schedule{};
+    std::string_view stage{};
+    std::vector<std::string> after{};
     bool authority = false;
 };
 // The options of a gameplay set's System: its one mount, in the set's Kernel set of that schedule.
