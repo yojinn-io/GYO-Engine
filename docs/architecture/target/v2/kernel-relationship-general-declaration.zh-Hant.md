@@ -1,6 +1,6 @@
 # 事前宣告：Kernel 的通用 Relationship（`v8-arch-gyo2-kernel-relationship-general`）
 
-更新：2026-11-29（修訂 4）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：實作完成，等合併前核准。** 動工前核准：使用者 2026-11-29 在主會話「#387 核准，動工」（gyo2 HANDOFF `v8-arch-gyo2-kernel-relationship-general-approved`，修訂 3）。實作第 1～4 步：4371cb41、924a9cdc、cf20d2de、第 4 步的文件 commit；dev_log [2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md](../../../dev_logs/2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md)。
+更新：2026-11-29（修訂 5）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：實作完成，等合併前核准。** 動工前核准：使用者 2026-11-29 在主會話「#387 核准，動工」（gyo2 HANDOFF `v8-arch-gyo2-kernel-relationship-general-approved`，修訂 3）。實作第 1～4 步：4371cb41、924a9cdc、cf20d2de、2541b7d1；第 5 步（審查後的修正）：78f805e5（程式）與本稿的文件 commit；dev_log [2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md](../../../dev_logs/2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md)。
 
 經過：
 - 修訂 0（7be8aa04）：照卡片寫。
@@ -9,7 +9,9 @@
 - 修訂 2（ea949fdf）：反映使用者在 side chat 定的兩題（主會話轉來，gyo2 HANDOFF f8b63b6f 的 `v8-arch-gyo2-kernel-relationship-q1`／`-q2`）。Q1 選 (A) 新的取代舊的：拿掉 (B) 的寫法與 `TargetTaken`。Q2 選 (B) 不收（修訂 1 建議 (A)）：Registry 指紋格式維持 9，第 9.3 節的指紋判定變更、`krg-fingerprint-*` 突變、停止條件的「指紋新值」都拿掉，指紋 golden 改列「預期不變」。
 - 修訂 3（f25fa2e3）：反映 Q3～Q6 與使用者的原則「GYO 的關係不定義內容，只提供機制」（主會話轉來，gyo2 HANDOFF 566eb113 的 `v8-arch-gyo2-kernel-relationship-q3`～`-q6`、`v8-arch-gyo2-relationship-mechanism-only`）。Q3 (B) net 批排在本批與 I1 之間（主會話已排進批次表）；Q4 (A) 編譯期拒；Q5 (A) 型別上宣告（覆蓋 KR 的 `RelationshipOptions`，使用者知情同意）；Q6 欄位唯一、多對多都交給遊戲。照原則：第 1 節寫明表裡的型別都是遊戲的例子、新增前提 P15、DI-KS 34 加「Kernel 不定義關係的內容」、RC 27 (b) 與 RC 30 拿掉「多對多」「holder＋slot 唯一」這兩個遊戲規則。
 - 動工前核准（使用者 2026-11-29，主會話「#387 核准，動工」）。
-- **修訂 4（這一份）**：補實作結果（第 1～3 步，證據在主 checkout `build/evidence/gyo2-kernel-relationship-general/`）。(1) 暫名對到實際字面（第 6.1 節末的表）；(2) 第 1、2 步的三點解讀寫進第 6.1、6.3、6.5 節（目標側型別由 `R` 推出；`Restore` 只有沒跑 hook 的取代留 `Displaced`；5b 一種關係處理完才換下一種）；第 6.4 節第 3 點補實作的讀法（`Despawn` 關係裡有自己 despawn 紀錄的來源照常連帶刪）；(3) 第 9.1 節加表外的 `[krg-author-despawn]` 與回滾整合案 `[krg-rollback-items]`；第 9.2 節加 `krg-author-despawn-as-detach`、註明 `krg-despawn-as-detach` 的 find 位置、既有突變的 find 改寫的實際數字；(4) 第 10 節「未確認」改成「走不到」，並記權威 A/B 的結果（完全相同）。條文的最終文字照實作字面寫在 kernel 頁（第 8 節是方向，字面以 kernel 頁為準）。
+- 修訂 4（2541b7d1）：補實作結果（第 1～3 步，證據在主 checkout `build/evidence/gyo2-kernel-relationship-general/`）。(1) 暫名對到實際字面（第 6.1 節末的表）；(2) 第 1、2 步的三點解讀寫進第 6.1、6.3、6.5 節（目標側型別由 `R` 推出；`Restore` 只有沒跑 hook 的取代留 `Displaced`；5b 一種關係處理完才換下一種）；第 6.4 節第 3 點補實作的讀法（`Despawn` 關係裡有自己 despawn 紀錄的來源照常連帶刪）；(3) 第 9.1 節加表外的 `[krg-author-despawn]` 與回滾整合案 `[krg-rollback-items]`；第 9.2 節加 `krg-author-despawn-as-detach`、註明 `krg-despawn-as-detach` 的 find 位置、既有突變的 find 改寫的實際數字；(4) 第 10 節「未確認」改成「走不到」，並記權威 A/B 的結果（完全相同）。條文的最終文字照實作字面寫在 kernel 頁（第 8 節是方向，字面以 kernel 頁為準）。
+- 第 5 步：三份審查——設計審查（Opus／high；blocker 0、should 3、nit 9）、純粹 Code Review（Fable／high，只看程式碼；11 條）、§14.4 驗證者（Opus／high，實跑；1、2、4 成立，3 有漏洞）。主會話決定採用與記成後續的分法（對照在第 17 節）。
+- **修訂 5（這一份）**：反映第 5 步的處理。程式：`Registrar::Relationship<R>()` 與 `RelationshipTarget<R>` 要求 `RelationshipSource<R>`（新標記 `GYO_KERNEL_REJECT_RELATIONSHIP_DECLARATION`，驗證者第 3 點）；登記一種關係時先檢查兩個 key 都能登記、再一起登記，Kernel 的 `ChildOf` 與作者的關係走同一個建列函式（Code Review 第 6 條）；`[krg-linked-own-despawn]` 與 `krg-linked-skips-own-despawn`（設計審查 should 1）。文件：第 6.4 節第 3 點寫明和修訂 3 核准字面的差（should 1）、被別的根或分支連帶刪的 `Detach` 來源的先後（should 3）；第 6.3 節解讀 3 改成「不承諾跨種的中間狀態」（should 2 的 (A)）；第 6.1 節補和 Bevy 的分歧；nit 的字面。標「合併前核准時請使用者確認」的兩件：第 6.4 節第 3 點、第 6.3 節解讀 3。
 
 代號：`v8-arch-gyo2-kernel-relationship-general`（主會話 2026-11-29 已改批次表與 HANDOFF，`-kernel-relationship-general-rename`；`v8-arch-gyo2-kernel-relationship` 是 11-23 子批 KR 的代號）。
 
@@ -173,9 +175,11 @@ Unity：沒有通用關係，其他關係靠每個遊戲各寫一份反向表、
 | 登記 | `Registrar::Relationship<R>()`（不帶選項） |
 | 關係表 | `RegistryData::relationships`（`Detail::RelationshipRecord` 的清單） |
 | 新原因 `Displaced` | `RelationshipRejectReason::Displaced` |
-| 負向樣本 | `compile_fail/RelationshipSample.cpp` 的 `REL_*_ITEM_IN`／`REL_*_HELD_ITEMS`、`REL_COMPONENT_ITEM_IN`／`REL_COMPONENT_HELD_ITEMS`、`REL_INITIAL_VALUE_CHILDOF`／`REL_INITIAL_VALUE_ITEM_IN`（KR 原有 19＋新增 24＝43 個變體） |
+| 負向樣本 | `compile_fail/RelationshipSample.cpp` 的 `REL_*_ITEM_IN`／`REL_*_HELD_ITEMS`、`REL_COMPONENT_ITEM_IN`／`REL_COMPONENT_HELD_ITEMS`、`REL_INITIAL_VALUE_CHILDOF`／`REL_INITIAL_VALUE_ITEM_IN`（KR 原有 19＋新增 24＝43 個變體）；第 5 步加 `REL_NOT_SOURCE_RELATIONSHIP`、`REL_NOT_SOURCE_TARGET`（不是 `RelationshipSource<R>` 的型別交給 `Relationship<R>()`、`RelationshipTarget<R>`），共 45 個 |
 
 **解讀 1（第 1 步）：目標側型別由 `R` 推出。** 第 6.1 節第 1 點把「目標側型別」列在來源型別的宣告裡；實作固定為 `RelationshipTarget<R>`，宣告只寫目標側的名字（`.target`）。作者不能另指一個目標側型別，只能用別名取名字（`using HeldItems = RelationshipTarget<ItemIn>;`）。理由：目標側的形是 Kernel 的（固定寬度、只讀，第 4.2 節不收自訂集合），讓兩個型別一對一對上，`RestoreSet::Column<RelationshipTarget<R>>` 也能從型別判斷是哪一種。
+
+**和 Bevy 的分歧（第 5 步依設計審查補）**：Bevy 把連帶刪除（`LINKED_SPAWN`）與一對一放在目標側（`relationship/mod.rs:275-278`、`:66-79`：目標側的集合型別是單一 `Entity` 就是一對一）；GYO 的目標側是 Kernel 的樣板 `RelationshipTarget<R>`、作者不能另寫，所以這兩項宣告搬到來源的 `kRelationship`（`.onTargetDespawn`、`.sources`）。
 
 ### 6.2 誰能寫（DI-KS 29 一般化）
 
@@ -203,7 +207,7 @@ KR 的機制照舊，**每一種關係各自**套用，多種關係照表的順�
 - **Host 路**：`World::Insert`／`Remove` 依表分派到每一種關係；`World::Despawn` 的展開含第 6.4 節的兩種動作。
 - **當場改**：`ExclusiveWorld` 插入任何一種關係被拒都回 false。
 - **開發版檢查**：`RelationshipProblem` 對每一列查兩邊一致；一對一另查「目標側最多一個」。
-- **解讀 3（第 2 步）：5b 一種關係處理完才換下一種**（照表的順序：一種關係的附掛、一對一的取代、淨差都做完，才換下一種）。所以第 0 列（`ChildOf`）的淨差裡跑的 OnRemove 與 observer，看到的第 1 列以後的關係還沒附掛。這是「多種關係的先後照表的順序」（第 6.1 節）在 5b 的讀法，寫進 DI-KS 30。
+- **解讀 3（第 2 步；第 5 步改寫）：5b 不承諾跨種的中間狀態。** 實作在 5b 照表的順序一種一種做（一種關係的附掛、一對一的取代、淨差都做完，才換下一種），但條文不把這個先後當成承諾：5b 裡的 hook（淨差的 OnRemove、一對一取代的 OnRemove）與 observer 看到的其他種關係不保證已附掛（DI-KS 30）。修訂 4 原本把「一種處理完才換下一種」寫進 DI-KS 30 當規則，設計審查（should 2）指出它成了沒有守衛的新規則。比過的兩個做法：(A) 改成「不保證」← 採用（不多一條規則，也不鎖住之後 5b 的做法）；(B) 讓 hook 看到的跨種狀態成為承諾：5b 分兩趟（先把每一種的附掛做完，再跑淨差與取代的通知），加跨種的案例守住。**合併前核准時請使用者確認選 (A)。**
 
 ### 6.4 目標被刪時（DI-KS 32 一般化；新的「拆開」）
 
@@ -217,7 +221,8 @@ despawn 階段處理一個實體 E 時（E 的全部 OnRemove → 全部銷毀 �
    - 已不活著的（例：第 1 步已被連帶刪掉——它被刪時的 OnRemove 讀得到完整的實體，B3）；
    - 本階段有那一格來源的拿掉或覆寫紀錄的（KR Q3；同一個目標再插入不算，R-1）；
    - **本階段有自己的 despawn 紀錄的**：留給它自己的 despawn（KR 在 `Restore` 的分支已是如此，`World.cpp:904-908`）。不這樣做，同一件事會依 EntityId 大小分成兩種通知（S1）。在它自己被刪之前，它的來源格指著已刪的實體（DI-KS 30 的新例外，第 8.1 節）。
-   - （修訂 4，實作的讀法）跳過「本階段有自己的 despawn 紀錄的」只對 `Detach` 關係做；`Despawn` 關係裡這種來源照 KR 原本的做法在連帶展開時一起刪——被刪時讀得到完整的實體、通知和它自己 despawn 時相同，S1 要避免的「依 EntityId 分成兩種通知」不會發生（`[krg-source-own-despawn]` 守 `Detach` 的兩份）。`Restore` 不展開 `Despawn`，兩種動作都照這一點跳過（同 KR）。
+   - （修訂 4 補、修訂 5 改寫）**和修訂 3 核准字面的差**：修訂 3 的這一點寫「兩種動作都是」，也就是兩種動作都跳過本階段有自己 despawn 紀錄的來源；實作只對 `Detach` 跳過，`Despawn` 關係裡這種來源照 KR 在連帶展開時一起刪（深度優先前序，在它在目標的子樹裡的位置）。理由：照字面在 `Despawn` 也跳過，會改 `ChildOf` 的刪除順序——例：父 10、子依附掛先後 [30, 20]、只有 30 本階段自己有 despawn 紀錄，KR 的 OnRemove 先後是 rm:10 rm:30 rm:20，照字面會變成 rm:10 rm:20 rm:30——和第 6.7 節「行為不變」、P4 衝突；而連帶刪時它讀得到完整的實體、通知和它自己 despawn 時相同，不會產生 S1 要避免的「依 EntityId 分成兩種通知」。守衛：`[krg-linked-own-despawn]`（上面那個例子）與突變 `krg-linked-skips-own-despawn`（在 `Despawn` 的分支加「有自己的 despawn 紀錄就跳過」），第 5 步加；`[krg-source-own-despawn]` 守 `Detach` 的兩份。`Restore` 不展開 `Despawn`，兩種動作都照這一點跳過（同 KR）。**合併前核准時請使用者確認。**
+   - （修訂 5，設計審查 should 3）這個跳過只涵蓋**它自己的** despawn 紀錄。一個 `Detach` 關係的來源 S 若被別的根、或同一個根的別的分支的 `Despawn` 關係連帶刪（例：P 有子 X、Y；S 是 Y 的子，同時以 `Detach` 關係指向 X；刪 P），S 是先收到那個 `Detach` 的 OnRemove、還是先被連帶刪（之後就不由 `Detach` 處理），取決於 EntityId 與樹的先後（明寫的 despawn 依 EntityId 升冪、子樹依附掛先後）。決定性不變；Bevy 的 command 也一樣依先後。
 4. `Restore` 不展開 `Despawn`（KR 照舊）；`Restore` 刪掉的目標留下的來源，關係在同一步拿掉——不論動作（DI-KS 12 補句 (a) 一般化）。
 5. 不加 flecs 的 `Panic`（P6）。
 
@@ -231,7 +236,7 @@ Q1 選 (A)（使用者 2026-11-29：照 Bevy，新的取代舊的）。5b 依 (p
 - 本階段新增的（沒被通知過）→ 不跑 hook、拿掉，留一筆 `RejectedRelationship`（新原因 `Displaced`）。
 - 和 GYO 既有的「同一格多筆 insert，(planPos, recSeq) 最大的勝」同一種先後（P10）。
 - **Host 路**：一次一格，取代舊的；Host 路不跑 hook，舊的那一格直接拿掉並留 `Displaced`（路＝Host）。
-- **`Restore`**：給了目標側就照給的放回（給的和來源矛盾時，開發版檢查報出，同 KR）；沒給就維護——依 EntityId 附掛（DI-KS 12 的紀錄順序），所以 EntityId 大的留下；被取代的照上面的判準（`Restore` 的通知照跑），留 `Displaced`（路＝`Restore`）。
+- **`Restore`**：給了目標側就照給的放回（給的和來源矛盾時，開發版檢查報出，同 KR）；沒給就維護——依 EntityId 附掛（DI-KS 12 的紀錄順序），所以 EntityId 大的留下；被取代的照上面的判準（`Restore` 的通知照跑），留 `Displaced`（路＝`Restore`）。（修訂 5）「EntityId 大的留下」只在本次 `Restore` 放回的來源之間比；目標側裡原本就有、這次沒放回的來源，照上面的判準被取代。
 - **解讀 2（第 2 步）：`Restore` 路只有沒跑 hook 的取代才留 `Displaced`。** 上一點「留 `Displaced`」照字面是每一個被取代的都留；實作照本節第 1 點的判準：被取代的是本次 `Restore` 新增、沒通知過的格 → 不跑 hook、留 `Displaced`；不是新增的 → OnRemove 照跑、不留紀錄（和同步點同一條路、同一個判準）。`Displaced` 的意思是「被取代、而沒有 hook 告訴它」（`RelationshipRejectReason::Displaced` 的註解），Host 路不跑 hook，所以 Host 一律留。`[krg-one-restore]` 照這個讀法判。
 
 
@@ -369,6 +374,7 @@ Q1 選 (A)（使用者 2026-11-29：照 Bevy，新的取代舊的）。5b 依 (p
 |---|---|---|---|
 | `[krg-author-despawn]`（表外） | 作者宣告 `OnTargetDespawn::Despawn` 的關係（測試用 `MountedOn`／`Mounts`）；刪目標 | 來源一起刪 | 第 3 步第一輪 `krg-despawn-as-detach` 的 find 原本放在 `Registrar::RegisterRelationship`（作者的登記路）而存活：上表沒有「作者自己宣告 `Despawn`」的案例。主會話決定留：守 DI-KS 34 寫明的契約（作者能宣告 `Despawn`），不是防誤用 |
 | `[krg-rollback-items]` | `tests/common/rollback/StrategyTests.cpp`：`ItemIn`／`HeldItems` 兩側都登記回滾；預測期間搬物品、刪背包，回滾重跑 | 摘要＝直跑（R-2 等價） | 上一段的整合案。第一版不登記 `ItemIn`／`HeldItems` 也會過，改寫到登記與否分得出（敏感度探測：證據 `step3-rollback-probe.txt`） |
+| `[krg-linked-own-despawn]`（修訂 5） | 父 10、子依附掛先後 [30, 20]、只有 30 本階段自己有 despawn 紀錄；刪 10 | OnRemove 先後 rm:10 rm:30 rm:20（KR 的深度優先前序） | 設計審查 should 1：第 6.4 節第 3 點只對 `Detach` 跳過，`Despawn` 側沒有案例 |
 
 上表 28 個 TEST_CASE（標記 31 個）全部寫成；`RelationshipTests.cpp` 共追加 29 個 TEST_CASE。`gyo_kernel_tests` 492 案／3598 斷言全過；`gyo_rollback_tests` 69 案／1028 斷言全過。
 
@@ -394,10 +400,10 @@ Q1 選 (A)（使用者 2026-11-29：照 Bevy，新的取代舊的）。5b 依 (p
 | `krg-one-displaced-silent` | 取代本階段新增的格時不留紀錄 | `[krg-one-same-phase]` | DI-KS 31 |
 | `krg-one-repointed-silent` | 判準用「本階段附掛」 | `[krg-one-repointed-displaced]` | DI-KS 30〔B2〕 |
 | `krg-structure-childof-only` | `RelationshipProblem` 只查 `ChildOf` | `[krg-structure-check]` | DI-KS 30 |
-
 | `krg-author-despawn-as-detach`（修訂 4 加） | 作者宣告的 `Despawn` 當成 `Detach`（find 在 `Registrar::RegisterRelationship`） | `[krg-author-despawn]` | DI-KS 34 |
+| `krg-linked-skips-own-despawn`（修訂 5 加） | `Despawn` 的連帶展開跳過本階段有自己 despawn 紀錄的來源 | `[krg-linked-own-despawn]` | DI-KS 32 |
 
-（修訂 4）`krg-despawn-as-detach` 的 find 落在 Kernel 登記 `ChildOf` 的那一列（`Registry.cpp` 的 `AddKernelRegistrations`，`data.relationships.push_back(RelationshipRecord{childOf, children, ChildOf::kRelationship, …})`）：`ChildOf` 不經作者的登記路，第一輪放在 `Registrar::RegisterRelationship` 時存活，改到這裡後 killed（`[kr-linked]` 等）。原來的位置改由 `krg-author-despawn-as-detach` 守。結果：19 條 19／19 killed（證據 `step3-mutants-krg.log`）。
+（修訂 4）`krg-despawn-as-detach` 的 find 落在 Kernel 登記 `ChildOf` 的那一列（`Registry.cpp` 的 `AddKernelRegistrations`，`data.relationships.push_back(RelationshipRecord{childOf, children, ChildOf::kRelationship, …})`）：`ChildOf` 不經作者的登記路，第一輪放在 `Registrar::RegisterRelationship` 時存活，改到這裡後 killed（`[kr-linked]` 等）。原來的位置改由 `krg-author-despawn-as-detach` 守。結果：19 條 19／19 killed（證據 `step3-mutants-krg.log`）。（修訂 5）第 5 步把兩處建列合成一個函式 `AddRelationship`（`Registry.cpp`）：`krg-despawn-as-detach` 的 find 改到 `AddKernelRegistrations` 呼叫它時傳的 `ChildOf::kRelationship`，`krg-author-despawn-as-detach` 改到 `Registrar::RegisterRelationship` 呼叫它的那一行；`expect` 不變。第 5 步之後 `krg-` 20 條 20／20 killed（含 `krg-linked-skips-own-despawn`），第 2 步那 64 條重跑 64／64（kernel 62、orchestration 1、rollback 1；它們的 find 第 5 步都沒有改到）。
 
 不立的：`[krg-remove-same-target]`（修訂 0）拿掉——照 R-1 與「同目標當換目標」兩條路的最終狀態相同（沒有 `ItemIn`、一次 OnRemove、一筆紀錄），只差 OnRemove 的時點，案例分不出來（S3）。
 
@@ -446,6 +452,8 @@ Q2 選 (B)，修訂 1 列的指紋判定（J-18、J-20、J-54、初始值的指�
 證據放主 checkout `build/evidence/gyo2-kernel-relationship-general/`。
 
 **結果（修訂 4，第 4 步）**：base＝`7abf3a47`（實作開始時的 `origin/gyo2` 合併點）、head＝`cf20d2de`（第 3 步，程式的最後一個 commit；第 4 步只改文件），同一台 macOS x86_64、同一支 `gyo_object_fps_pvp_core_script --report --check`。digest（非 `report` 行 6305 行）SHA-256 兩邊都是 `ec15d00e…a330d`，report（82 行）兩邊都是 `10de2ab4…2569`，全部輸出（6387 行）兩邊都是 `722a7497…3d9b`：**逐位元組相同**。兩邊各自重跑一次也相同。Linux：未跑。
+
+**結果（修訂 5，第 5 步）**：head＝`78f805e5`（第 5 步的程式 commit），同一個方法和 base `7abf3a47` 比：全部輸出（6387 行）、digest（6305 行）、report（82 行）三個檔逐位元組相同（SHA-256 和 base 相同），head 自己重跑一次也相同（證據 `ab-head-78f805e5*.txt`、`step5-fix-report.md`）。Linux：未跑。
 
 ---
 
@@ -580,7 +588,7 @@ krg  kernel-relationship-general
 
 ## 15. 檢查與核准
 
-- 修訂 0（7be8aa04）→ 敵對式檢查（Opus／high，脈絡分離）→ 修訂 1（7677bb0d）→ 使用者定 Q1 (A)、Q2 (B) → 修訂 2（ea949fdf）→ 使用者定 Q3 (B)、Q4 (A)、Q5 (A)、Q6 交給遊戲＋原則 P15 → 修訂 3（f25fa2e3）→ 使用者本人在主會話動工前核准（「#387 核准，動工」）→ 實作第 1～4 步 → 修訂 4（本稿，補實作結果）→ 第 5 步（設計審查＋純粹 Code Review）→ 合併前核准。
+- 修訂 0（7be8aa04）→ 敵對式檢查（Opus／high，脈絡分離）→ 修訂 1（7677bb0d）→ 使用者定 Q1 (A)、Q2 (B) → 修訂 2（ea949fdf）→ 使用者定 Q3 (B)、Q4 (A)、Q5 (A)、Q6 交給遊戲＋原則 P15 → 修訂 3（f25fa2e3）→ 使用者本人在主會話動工前核准（「#387 核准，動工」）→ 實作第 1～4 步 → 修訂 4（補實作結果）→ 第 5 步（設計審查＋純粹 Code Review＋§14.4 驗證者）→ 修訂 5（本稿，第 5 步的修正）→ 合併前核准。
 
 ---
 
@@ -617,3 +625,37 @@ krg  kernel-relationship-general
 | N9 第 3 步的檔位 | 採用：high | 11 |
 | N10 每個實例不同的處理 | 採用 | 6.10 |
 | N11 名字從哪裡來 | 採用：型別上宣告 | 6.1 |
+
+---
+
+## 17. 第 5 步審查怎麼處理
+
+三份審查（摘要：主 checkout `build/evidence/gyo2-kernel-relationship-general/step5-reviews-summary.md`）。採用與記成後續的分法是主會話定的；「記成後續」的不在本批改，理由寫在表裡。
+
+| 審查 | 條 | 處理 | 理由／改在 |
+|---|---|---|---|
+| §14.4 驗證者 | 3：`TargetOf` 回傳 `const EntityId&` 的型別能用 `Relationship<R>()` 登記並運作，但不是 `RelationshipSource<R>`，所以 `InitialValue`、`Write`、`GetMut`、`Component<R>()` 都不擋 | 採用 | `Relationship<R>()` 與 `RelationshipTarget<R>` 要求 `RelationshipSource<R>`（`GYO_KERNEL_REJECT_RELATIONSHIP_DECLARATION`）；負向樣本 `REL_NOT_SOURCE_RELATIONSHIP`、`REL_NOT_SOURCE_TARGET`；驗證者的探測程式現在編不過（第 6.1 節、DI-KS 29） |
+| §14.4 驗證者 | 5：三平台 | 等 L1 | 本機成立 |
+| 設計審查 | should 1：第 6.4 節第 3 點改了修訂 3 核准的字面；`Despawn` 側沒有案例 | 採用 | 第 6.4 節第 3 點、DI-KS 32 寫明差與理由；`[krg-linked-own-despawn]`、`krg-linked-skips-own-despawn`；合併前核准時請使用者確認 |
+| 設計審查 | should 2：解讀 3 成了沒有守衛的新規則 | 採用 (A) | 第 6.3 節解讀 3、DI-KS 30 改成「不保證、不承諾跨種的中間狀態」；(B)（兩趟＋跨種案例）記為比過的做法；合併前核准時請使用者確認 |
+| 設計審查 | should 3：被別的根連帶刪的 `Detach` 來源，通知依 EntityId 分兩種 | 採用（寫進條文） | 第 6.4 節第 3 點、DI-KS 32：跳過只涵蓋自己的紀錄；先後取決於 EntityId 與樹；決定性不變、Bevy 同 |
+| 設計審查 | nit 1：DI-KS 9 的「一種處理完才換下一種」範圍 | 採用 | 只限 5b，跨種不承諾（DI-KS 9） |
+| 設計審查 | nit 2：「EntityId 大的留下」的範圍 | 採用 | 「本次 `Restore` 放回的來源之間」（DI-KS 12、34；第 6.5 節） |
+| 設計審查 | nit 3：和 Bevy 的分歧（宣告側） | 採用 | 第 6.1 節、DI-KS 29 |
+| 設計審查 | nit 4：Host／同步點兩份走訪 | 記成後續 | 和純粹 Code Review 第 2 條同一件 |
+| 設計審查 | nit 5：`Mode::Restore` 與 `Derive::Nothing` 重複 | 記成後續 | 結構整理，不改行為 |
+| 設計審查 | nit 6：kernel 頁守衛欄漏列 | 採用 | `krg-detach-no-onremove`（DI-KS 34）、`krg-detach-ignores-q3`（DI-KS 32） |
+| 設計審查 | nit 7：第 9.2 節表格斷行 | 採用 | 第 9.2 節 |
+| 設計審查 | nit 8：回滾頁 R-2 前提 8 帶了產品的決定 | 採用 | 改成一般寫法（`rollback.zh-Hant.md`） |
+| 設計審查 | nit 9：structure-check 的案例構造錯誤資料的方式；`Restore` 取代既有格沒有走 `Restore` 路的案例 | 記成後續 | 記錄 |
+| 純粹 Code Review | 1：連帶 despawn 邊算邊套用，被別的分支或根連帶刪的 `Detach` 來源的通知取決於走訪順序與 EntityId；建議 mark-and-sweep | 寫進條文，不改走訪 | 同設計審查 should 3（主會話定的處理）：決定性不變，Bevy 的 command 也依先後 |
+| 純粹 Code Review | 2：關係的轉移在 Host 與同步點各一份；同步點的 phase lambda 約 470 行；One 的擠掉兩份 | 記成後續 | 結構整理，不改行為；本批不做清單外的重構 |
+| 純粹 Code Review | 3：`SourcesPerTarget::One` 是執行期旗標、儲存仍是清單 | 記成後續 | 改成儲存型別表達要動目標側的形（RC 27） |
+| 純粹 Code Review | 4：`Displaced` 借用 `RejectedRelationship`；`Executor.cpp` 用計數差判被拒 | 記成後續 | 分開兩種紀錄、Executor 依紀錄回傳結果；現在的結果是對的 |
+| 純粹 Code Review | 5：沒有 component→關係的索引，線性掃關係表 | 記成後續 | 量到壓力再做 |
+| 純粹 Code Review | 6：`RegisterRelationship` 用元件數判成功，來源成功、目標失敗時留下沒有列的來源；`AddKernelRegistrations` 另一個建列點；名字沒驗證；`Relationship<R>()`、`RelationshipTarget<R>` 不約束 `RelationshipSource<R>` | 採用 | 兩個 key 先檢查再一起登記，任一失敗時兩個元件都不登記、沒有列（R-E2、R-E5 照舊報）；建列只剩 `AddRelationship` 一處（`Registry.cpp`）；名字：一般元件的登記（`Registrar::RegisterComponent` → `ClaimType`）只查 TypeKey、不拒空名字，關係照同一條規則、不加；約束同驗證者第 3 點 |
+| 純粹 Code Review | 7：`ChildOf` 無條件登記 | 保留 | Kernel 內建 `ChildOf` 是使用者的原則（P15） |
+| 純粹 Code Review | 8：命名（`Kind` 撞名、source 三義、`targetOf`／`At`／`In`） | 記成後續 | 改名另排 |
+| 純粹 Code Review | 9：`RelationshipTraits` 殘留；`targetAt`／`listAt` 可省 | 記成後續 | 結構整理 |
+| 純粹 Code Review | 10：`RelationshipTarget<R>` 公開繼承 `Detail::SourceList` | 記成後續 | 結構整理 |
+| 純粹 Code Review | 11：測試整潔度（檔案 2003 行、fixture 與 log hook 重複）；缺案例：連帶刪的來源、One＋Despawn、無名字 | 記成後續 | 整潔度另排；連帶刪的來源寫進條文（should 3），無名字照第 6 條不加 |
