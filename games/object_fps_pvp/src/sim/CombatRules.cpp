@@ -46,16 +46,16 @@ int PartRank(const HitPart part) noexcept {
     return 0;
 }
 
-ShotOutcome ChooseShotOutcome(const std::optional<float> world, const std::span<const PlayerHitCandidate> players,
+ShotOutcome ChooseShotOutcome(const std::optional<WorldHitCandidate> world, const std::span<const PlayerHitCandidate> players,
                               const float range) noexcept {
     ShotOutcome closest{ShotHitKind::Miss, 0, range, HitPart::None};
-    if (world && *world <= range) closest = {ShotHitKind::World, 0, *world, HitPart::None};
+    if (world && world->distance <= range) closest = {ShotHitKind::World, world->target, world->distance, HitPart::None};
     for (const PlayerHitCandidate& candidate : players) {
         if (candidate.distance > range) continue;
         const bool nearer = candidate.distance < closest.distance;
         const bool tie = candidate.distance == closest.distance &&
                          (closest.kind == ShotHitKind::Miss ||
-                          (closest.kind == ShotHitKind::Player && candidate.player < closest.player));
+                          (closest.kind == ShotHitKind::Player && candidate.player < closest.target));
         if (nearer || tie) closest = {ShotHitKind::Player, candidate.player, candidate.distance, candidate.part};
     }
     return closest;
