@@ -455,6 +455,8 @@ Q2 選 (B)，修訂 1 列的指紋判定（J-18、J-20、J-54、初始值的指�
 
 **結果（修訂 5，第 5 步）**：head＝`78f805e5`（第 5 步的程式 commit），同一個方法和 base `7abf3a47` 比：全部輸出（6387 行）、digest（6305 行）、report（82 行）三個檔逐位元組相同（SHA-256 和 base 相同），head 自己重跑一次也相同（證據 `ab-head-78f805e5*.txt`、`step5-fix-report.md`）。Linux：未跑。
 
+**結果（合併 origin/gyo2 34e954e8 之後）**：這次合併帶進核心 PvP 的程式變更（`PvpWorld.cpp` 等，不碰關係），所以 base 改成 `34e954e8`、head＝`63be76d1`（本分支的合併點），用 `build/evidence/gyo2-mode-config/ab.py` 在同一台 macOS 建兩邊、跑同一支腳本：digest 6305 行相同、report 沒有差（`DIGESTS IDENTICAL`），全部輸出（6398 行）`cmp` 逐位元組相同，SHA-256 兩邊都是 `7a6455a4…c043`（證據 `ab2-34e954e8-vs-63be76d1/`）。執行加了逾時（Python 包裝器，逾時殺掉整個行程群組），跑完確認沒有殘留的行程。Linux：未跑。
+
 ---
 
 ## 11. 子批、模型與檔位

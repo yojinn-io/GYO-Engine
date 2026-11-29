@@ -88,6 +88,7 @@ Owner：Kernel（GYO2 主會話開的任務卡）。分支 `claude/gyo2-kernel-r
 - `gyo_rollback_tests`：69 案／1028 斷言。
 - 突變：`krg-` 20 條 20／20 killed（含新的 `krg-linked-skips-own-despawn`；`step5-fix-mutants-krg.log`）。第 2 步那 64 條重跑 64／64（kernel 62、orchestration 1、rollback 1；`step5-fix-mutants-64.log`）；C2 沒有改到它們的 find（第 5 步改過的檔裡，所有清單的 find 110 條都仍唯一）。
 - 權威 A/B：head `78f805e5`（重建目標後）和 base `7abf3a47` 的全部輸出、digest、report 三個檔逐位元組相同（`ab-head-78f805e5*.txt`），head 重跑一次也相同。
+- 權威 A/B（合併 origin/gyo2 34e954e8 之後）：合併帶進核心 PvP 的程式變更，base 改成 `34e954e8`、head＝`63be76d1`，`ab.py` 判定 `DIGESTS IDENTICAL`、report 沒有差，全部輸出 6398 行逐位元組相同（SHA-256 `7a6455a4…c043`；證據 `ab2-34e954e8-vs-63be76d1/`）。macOS 沒有 GNU `timeout`，第一次以 `timeout` 包的執行是 `command not found`、沒有跑；改用 Python 包裝器（`subprocess.Popen(start_new_session=True)`＋`wait(timeout)`，逾時 `os.killpg`）重跑，跑完確認沒有殘留的行程。
 
 ## 未跑
 
