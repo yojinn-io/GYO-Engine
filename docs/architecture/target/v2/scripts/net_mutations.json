@@ -1075,8 +1075,8 @@
     "net 13"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (!rolling->Alive(it->first) || (waiting.notBefore",
-   "replace": "            if (true || (waiting.notBefore",
+   "find": "            if (!rolling->Alive(it->first) || (direct.notBefore",
+   "replace": "            if (true || (direct.notBefore",
    "target": "gyo_net_tests",
    "cases": "k3:*",
    "expect": "K3:\\ a\\ replicated\\ component\\ that\\ does\\ not\\ roll\\ back\\ is\\ written\\ directly"
@@ -1268,8 +1268,8 @@
     "net 13 (B1 of PR-2's review)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (waiting.whole) {",
-   "replace": "            if (waiting.whole && false) {",
+   "find": "            if (direct.whole) {",
+   "replace": "            if (direct.whole && false) {",
    "target": "gyo_net_tests",
    "cases": "k3:*",
    "expect": "B1:\\ a\\ component\\ that\\ does\\ not\\ roll\\ back\\ taken\\ off\\ while\\ hidden\\ is\\ taken\\ off\\ the\\ entity\\ of\\ before"
@@ -1294,8 +1294,8 @@
     "net 13 (S1 b of PR-2's review)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (!rolling->Alive(it->first) || (waiting.notBefore != 0 && (!decided || *decided < waiting.notBefore))) {",
-   "replace": "            if (!rolling->Alive(it->first) || (waiting.notBefore != 0 && !decided)) {",
+   "find": "            if (!rolling->Alive(it->first) || (direct.notBefore != 0 && (!decided || *decided < direct.notBefore))) {",
+   "replace": "            if (!rolling->Alive(it->first) || (direct.notBefore != 0 && !decided)) {",
    "target": "gyo_net_tests",
    "cases": "k3:*",
    "expect": "S1\\ b\\ later\\ frame\\:"

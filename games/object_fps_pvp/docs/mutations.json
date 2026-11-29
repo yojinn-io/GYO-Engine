@@ -5271,7 +5271,7 @@
     "interact-door-declaration 13.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    for (const auto& [cue, at] : placedCues) heardAt(cue, at);\n",
+   "find": "    for (const auto& [cue, leaf] : placedCues) heardAt(cue, leaf);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",

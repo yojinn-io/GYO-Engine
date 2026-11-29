@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of boot_logo (docs/architecture/target/v2/boot-logo.zh-Hant.md, BL-1 to BL-6, revision 2; v8-arch-gyo2-boot-logo). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added: BL-6 (the engine's picture inside the program: every default-picture test fails at build time without it); the target size read from the source in the extract schedule (every extracting test fails without a size, [bl-height]); the background alone before a size is known (the view's unit square: no wrong decision a mutant names that bl-default tests do not). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/boot_logo/boot_logo_mutations.json. Not added (revision 2): a mutant that lets a replaced World show the logo again (Join's Off check): the picture is dropped when the logo is done, so the mutant changes nothing a test can see (equivalent); [bl-once] stays as the test.",
+ "description": "Declared mutants of boot_logo (docs/architecture/target/v2/boot-logo.zh-Hant.md, BL-1 to BL-6, revision 2, the 30 s longest wait; v8-arch-gyo2-boot-logo). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added: BL-6 (the engine's picture inside the program: every default-picture test fails at build time without it); the target size read from the source in the extract schedule (every extracting test fails without a size, [bl-height]); the background alone before a size is known (the view's unit square: no wrong decision a mutant names that bl-default tests do not). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/boot_logo/boot_logo_mutations.json. Not added (revision 2): a mutant that lets a replaced World show the logo again (Join's Off check): the picture is dropped when the logo is done, so the mutant changes nothing a test can see (equivalent); [bl-once] stays as the test.",
  "mutants": [
   {
    "id": "bl-default-off",
@@ -127,8 +127,8 @@
     "boot-logo BL-3"
    ],
    "file": "engine/modules/boot_logo/src/BootLogoState.cpp",
-   "find": "        if (shown_ < minimum_ || gate_->WorldsHolding() > 0) return 1.0F;",
-   "replace": "        if (gate_->WorldsHolding() > 0) return 1.0F;",
+   "find": "        if (shown_ < minimum_ || (gate_->WorldsHolding() > 0 && shown_ < kLongestWaitNanoseconds)) return 1.0F;",
+   "replace": "        if (gate_->WorldsHolding() > 0 && shown_ < kLongestWaitNanoseconds) return 1.0F;",
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: it stays its minimum time*",
    "expect": "\\[bl-minimum\\]"
@@ -231,11 +231,37 @@
     "boot-logo BL-3"
    ],
    "file": "engine/modules/boot_logo/src/BootLogoState.cpp",
-   "find": "        if (shown_ < minimum_ || gate_->WorldsHolding() > 0) return 1.0F;",
+   "find": "        if (shown_ < minimum_ || (gate_->WorldsHolding() > 0 && shown_ < kLongestWaitNanoseconds)) return 1.0F;",
    "replace": "        if (shown_ < minimum_) return 1.0F;",
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: while a World is still loading*",
    "expect": "\\[bl-wait-loading\\]"
+  },
+  {
+   "id": "bl-longest-wait-none",
+   "what": "BL-3: the logo waits for a World that is still loading without end (a World that never stops holding keeps the game behind it)",
+   "guards": [
+    "boot-logo BL-3"
+   ],
+   "file": "engine/modules/boot_logo/src/BootLogoState.cpp",
+   "find": "        if (shown_ < minimum_ || (gate_->WorldsHolding() > 0 && shown_ < kLongestWaitNanoseconds)) return 1.0F;",
+   "replace": "        if (shown_ < minimum_ || gate_->WorldsHolding() > 0) return 1.0F;",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: it waits at most 30 s*",
+   "expect": "\\[bl-longest-wait\\]"
+  },
+  {
+   "id": "bl-longest-wait-short",
+   "what": "BL-3: the longest wait is shorter than 30 s (the logo fades while the game loads)",
+   "guards": [
+    "boot-logo BL-3"
+   ],
+   "file": "engine/modules/boot_logo/include/engine/boot_logo/BootLogoModule.hpp",
+   "find": "inline constexpr double kLongestWaitSeconds = 30.0;",
+   "replace": "inline constexpr double kLongestWaitSeconds = 20.0;",
+   "target": "gyo_boot_logo_tests",
+   "cases": "boot_logo: it waits at most 30 s*",
+   "expect": "\\[bl-longest-wait\\]"
   },
   {
    "id": "bl-default-seconds",

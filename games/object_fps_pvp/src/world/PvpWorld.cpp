@@ -870,12 +870,12 @@ using WallsBuilt = Base::Result<P::BoxSet, P::Physics3dError>;
 // done; only the walls it ends with count, and they are in GameRules::wallsDigest).
 struct ArenaLoading final {
     // The map's asset id (ArenaContent::map).
-    std::string map;
+    std::string map{};
     // The authority (the Match, a Local World): MatchInfo says its arena and walls.
     bool announce = false;
     AS::AssetExecutor* jobs = nullptr;
-    AS::Handle<VM::VoxelMapAsset> handle;
-    WorkerTask<WallsBuilt> walls;
+    AS::Handle<VM::VoxelMapAsset> handle{};
+    WorkerTask<WallsBuilt> walls{};
 };
 void HashValue(K::Hasher&, const ArenaLoading&) {}
 

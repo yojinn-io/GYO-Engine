@@ -1,6 +1,6 @@
 # Engine 的啟動 Logo（`engine/modules/boot_logo`）
 
-更新：2026-11-28（新頁，`v8-arch-gyo2-boot-logo`）。由來：[事前宣告](boot-logo-declaration.zh-Hant.md)修訂 1（使用者 2026-11-28 動工前核准「照建議，核准」）與修訂 2（Logo 顯示的階段還沒進入正式遊戲，使用者選 A：「就選 A，開始」）。**Design Invariants 的最終文字在合併前核准定**。
+更新：2026-11-29（最長等 30 秒，`v8-arch-gyo2-boot-logo-max-wait`；使用者：「現在就加上。最長30秒」）；2026-11-28（新頁，`v8-arch-gyo2-boot-logo`）。由來：[事前宣告](boot-logo-declaration.zh-Hant.md)修訂 1（使用者 2026-11-28 動工前核准「照建議，核准」）與修訂 2（Logo 顯示的階段還沒進入正式遊戲，使用者選 A：「就選 A，開始」）。**Design Invariants 的最終文字在合併前核准定**。
 
 Owner：架構。程式：`engine/modules/boot_logo/`（`GYO::Engine::BootLogo`，target `GYO::BootLogo`，登記單位 `BootLogoModule`）。行為測試：`tests/common/boot_logo/`（ctest `boot_logo.module`）、Object_PvP 的開始畫面（`tests/object_fps_pvp/client/ClientTests.cpp`「the start screen …」）。
 
@@ -25,7 +25,7 @@ GYO::Render、GYO::Image、GYO::Asset（程式庫）、GYO::RenderWorld、GYO::W
 - **選項 `BootLogoOptions`**（產品選項，`Configure` 讀；沒給就是預設）：`enabled`（預設 true）、`image`（作者的 PNG，content root 底下的路徑；空＝Engine 的 Logo）、`background`（預設黑）、`seconds`（最短時間，預設 2.0）。
 - **大小**：圖保持比例、置中，高度是主目標短邊的 `kHeightOfShortSide`（0.3），太寬時縮到和目標一樣寬。不開放調整（使用者：「用Unity Logo一樣的size，不要太大」）。
 - **淡出**：`kFadeSeconds`（0.5，Unity 啟動畫面的淡出時間），不淡入。
-- **時間**：從畫圖的 World 第一次跑 frame schedule 算起，用那個 World 的 `RealTime`（所以畫圖的 World 要有 `world_time`）。最短時間到、而且沒有 World 還在靠自己的 System 生成（載入，`GenerationGate::WorldsHolding()` 為 0），才開始淡出。
+- **時間**：從畫圖的 World 第一次跑 frame schedule 算起，用那個 World 的 `RealTime`（所以畫圖的 World 要有 `world_time`）。最短時間到、而且沒有 World 還在靠自己的 System 生成（載入，`GenerationGate::WorldsHolding()` 為 0），才開始淡出。等載入最多等 `kLongestWaitSeconds`（30 秒，從第一幀算）：到了就淡出、放開閘門，還在載入的 World 自己繼續生成（它的遊戲照樣等它讀完），其他 World 不再被閘門擋。作者的最短時間比 30 秒長時，照最短時間。不開放調整（使用者定 30 秒）。
 - **還沒進入正式遊戲**：有畫圖的 World 加入時，`boot_logo` `Hold()` Product 的生成閘門（O-14），每個 World 因此保持生成中：作者的載入（`WhileGenerating`）照常跑，遊戲（`AfterGenerating`：選單、BGM、輸入的處理）不跑。淡完時 `Release()`，下一輪生成結束、遊戲開始。作者不用接任何 Logo 的介面：照 O-14 把載入與遊戲分開就好。
 - **只顯示一次**：狀態在 Product 的共用處（只有 `boot_logo` 自己讀寫），替換 World 不會重來；淡完時放掉解碼過的圖。
 - **不持有閘門的情況**：`enabled` 是 false，或帶了卻沒有任何畫圖的 World 有它（名單沒列）。生成照 O-14 原本的規則結束。
@@ -38,7 +38,7 @@ GYO::Render、GYO::Image、GYO::Asset（程式庫）、GYO::RenderWorld、GYO::W
 
 - **BL-1 預設與作者的選擇。** 產品不設定時，帶了 `render_world` 就帶 `boot_logo`，顯示 Engine 的 Logo，最短 2 秒。作者可以換圖、換底色、改最短時間、用選項關掉、用 `DISABLE_MODULES` 拿掉。沒有強制顯示的守衛。
 - **BL-2 畫在最上層。** Logo 的 pass 是那一幀 `RenderCommands` 的最後一個，蓋住整個主目標（靠 `kBootLogoStage` 插在 `kSubmitStage` 之前；產品自己在兩者之間再插 stage 時，它的 pass 會在 Logo 之後）。
-- **BL-3 收起的條件。** 不透明，直到從第一幀起過了最短時間、而且沒有 World 還在靠自己生成；之後 0.5 秒線性淡出；淡完不再畫、放掉貼圖與圖。Engine 不猜作者在讀什麼，只看生成。
+- **BL-3 收起的條件。** 不透明，直到從第一幀起過了最短時間、而且沒有 World 還在靠自己生成（最多等 30 秒）；之後 0.5 秒線性淡出；淡完不再畫、放掉貼圖與圖。Engine 不猜作者在讀什麼，只看生成。
 - **BL-4 Logo 期間還沒進入正式遊戲。** 有畫圖的 World 加入時持有 Product 的生成閘門，淡完才放開；所以遊戲（`AfterGenerating`）在 Logo 淡完之後才開始。關掉或沒有 World 畫它時不持有。一個 Product 一次：替換 World 不會再顯示。
 - **BL-5 讀不到是錯誤。** 作者的圖讀不到是啟動錯誤（BL-E1～BL-E3），說明發生了什麼，不換成 Engine 的圖。
 - **BL-6 Engine 的圖在程式裡。** Engine 的 Logo 在建置時嵌進程式，不依賴作者的 content root 和 catalog。
@@ -60,7 +60,7 @@ GYO::Render、GYO::Image、GYO::Asset（程式庫）、GYO::RenderWorld、GYO::W
 - 有產品要在開窗之前就顯示 Logo（例：GPU 還沒好、要先顯示），或要在 Logo 期間顯示進度：重新判斷放哪一層（例：runner 的一段）。
 - 有兩個以上畫圖的 World 都要顯示 Logo 的產品：時間改成照 Product 一份算（現在是每個有它的 World 每幀推進）。
 - 作者點名要按鍵跳過、淡入、多張 Logo：在 `BootLogoOptions` 加欄位（加欄位不破壞相容）。
-- 有產品的 World 在失敗時一直 `Hold()` 生成（例：Object_PvP 讀地圖失敗時的 `MapStage::Failed`），而且這個 World 在 Logo 期間就建好：Logo 會一直不收起，蓋住顯示失敗原因的畫面。現在不會發生（Object_PvP 的那些 World 在開始畫面之後才建）。發生時，加「最長等多久」或讓作者指定等哪些 World（純淨 Code Review 修訂 2 的 H1）。
-- 有產品讓 World A 的生成等 World B 的遊戲邏輯（`AfterGenerating`）產出的東西：閘門讓 B 一直生成中，A 也就一直等（閘門之前 B 會自己結束）。發生時同上。
+- 有產品的載入正常就要超過 30 秒：Logo 會在載入結束前淡出。這時把 `kLongestWaitSeconds` 改成作者可調（現在固定）。
+- 有產品讓 World A 的生成等 World B 的遊戲邏輯（`AfterGenerating`）產出的東西：閘門讓 B 保持生成中，A 等到 30 秒閘門放開才動。發生時讓作者指定 Logo 等哪些 World（純淨 Code Review 修訂 2 的 H1；World 失敗一直 `Hold()` 的情況不算：使用者「World失敗了正常就直接退出了，根本就不會hold」）。
 - 畫圖的 World 被換成不帶 `boot_logo` 的描述、或不再跑幀：`boot_logo` 持有的閘門不會放開。現在沒有這種產品；發生時讓閘門的持有綁在持有者的壽命上（例：解構時放開的持有物件）。
 - 想要「只顯示、不擋遊戲開始」的作者：在 `BootLogoOptions` 加開關（使用者選 A 時沒有要這個）。

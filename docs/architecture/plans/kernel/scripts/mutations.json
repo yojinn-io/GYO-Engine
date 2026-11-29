@@ -1682,8 +1682,8 @@
       "id": "hf-not-applying",
       "what": "a round is applied while the World is Running (v8-arch-gyo2-hook-flush, spec F-12)",
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "                    world.state_ = WorldState::Applying;\n                    Engine::Base::Result<void, KernelError> applied = world.ApplySync(position, scheduleName, roundStamp);",
-      "replace": "                    Engine::Base::Result<void, KernelError> applied = world.ApplySync(position, scheduleName, roundStamp);",
+      "find": "                    world.state_ = WorldState::Applying;\n                    Engine::Base::Result<void, KernelError> roundApplied = world.ApplySync(position, scheduleName, roundStamp);",
+      "replace": "                    Engine::Base::Result<void, KernelError> roundApplied = world.ApplySync(position, scheduleName, roundStamp);",
       "target": "gyo_kernel_tests",
       "cases": "J-54: a round is applied while*",
       "expect": "expected\\ GYO_ASSERT\\ to\\ fail:\\ rig\\->Run\\(\\)"
@@ -1702,8 +1702,8 @@
       "id": "hf-round-error-unwrapped",
       "what": "an Err in a round lacks the round's layer (v8-arch-gyo2-hook-flush, spec F-12)",
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "                        KernelError error = std::move(applied).error();\n                        error.Wrap(roundText(round));",
-      "replace": "                        KernelError error = std::move(applied).error();",
+      "find": "                        KernelError error = std::move(roundApplied).error();\n                        error.Wrap(roundText(round));",
+      "replace": "                        KernelError error = std::move(roundApplied).error();",
       "target": "gyo_kernel_tests",
       "cases": "J-54: an Err in a round*",
       "expect": "result\\.error\\(\\)\\.Text\\(\\)\\.find\\(\"hook\\ round\\ 1\"\\)\\ !=\\ std::string::npos"
@@ -2680,8 +2680,8 @@
       "id": "hf-round-err-layer-always-one",
       "file": "engine/ecs/kernel/src/Executor.cpp",
       "target": "gyo_kernel_tests",
-      "find": "KernelError error = std::move(applied).error();\n                        error.Wrap(roundText(round));",
-      "replace": "KernelError error = std::move(applied).error();\n                        error.Wrap(roundText(1));",
+      "find": "KernelError error = std::move(roundApplied).error();\n                        error.Wrap(roundText(round));",
+      "replace": "KernelError error = std::move(roundApplied).error();\n                        error.Wrap(roundText(1));",
       "expect": "J\\-54: an Err in round 2 names another round",
       "what": "an Err in a round always says round 1 (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush)",
       "cases": "J-54: an Err in round 2*"

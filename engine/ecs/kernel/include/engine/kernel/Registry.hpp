@@ -148,21 +148,21 @@ template <auto Fn, class V>
 // own order targets, sets and run conditions. One System may have several
 // mounts, at most one per schedule (D-E19).
 struct Mount {
-    std::string schedule;
-    std::string stage;
+    std::string schedule{};
+    std::string stage{};
     // Names of Systems, sets or sync points of the same schedule.
-    std::vector<std::string> before;
-    std::vector<std::string> after;
-    std::vector<std::string> sets;
-    std::vector<ConditionRef> conditions;
+    std::vector<std::string> before{};
+    std::vector<std::string> after{};
+    std::vector<std::string> sets{};
+    std::vector<ConditionRef> conditions{};
 };
 
 struct SystemOptions {
-    std::string name;
+    std::string name{};
     // Effect names registered with Registrar::Effect. "Diagnostics" cannot be
     // written here; it comes only from DiagnosticsWriter<T> (spec S-8).
-    std::vector<std::string> effects;
-    std::vector<Mount> mounts;
+    std::vector<std::string> effects{};
+    std::vector<Mount> mounts{};
 };
 
 enum class HookTrigger : std::uint8_t {

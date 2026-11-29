@@ -39,8 +39,8 @@ struct StateMachineOptions {
     Kernel::StagePlace place = Kernel::StagePlace::After;
     // Run conditions and sets of the apply System. They hold back every apply, the first one included (example:
     // AfterGenerating() to enter the initial value only once the World has generated; declaration section 6).
-    std::vector<Kernel::ConditionRef> conditions;
-    std::vector<std::string> sets;
+    std::vector<Kernel::ConditionRef> conditions{};
+    std::vector<std::string> sets{};
 };
 
 namespace Detail {

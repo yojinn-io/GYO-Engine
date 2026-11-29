@@ -520,14 +520,14 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             // The server messages of this frame, after the structure they may point into.
             for (const OutgoingServerMessage& message : outgoing) {
                 if (message.recipient && *message.recipient != peerEntity) continue;
-                std::vector<std::byte> body;
-                NetWriter messageWriter(body);
+                std::vector<std::byte> messageBody;
+                NetWriter messageWriter(messageBody);
                 Head(messageWriter, Kind::ServerMessage, generation, ledger.epoch);
                 messageWriter.Value(message.wire);
                 messageWriter.Value(StructureOnWire(ledger.lastStructureTick));
                 messageWriter.Value(static_cast<std::uint32_t>(message.bytes.size()));
                 messageWriter.Bytes(message.bytes);
-                if (connection->Send(kReliableChannel, body)) {
+                if (connection->Send(kReliableChannel, messageBody)) {
                     ++ledger.serverMessagesSent;
                 } else {
                     ++ledger.reliableRejected;
@@ -645,11 +645,11 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             }
             for (const Candidate& candidate : candidates) {
                 if (!candidate.sent) continue;
-                const std::span<const std::byte> one(candidateBytes.data() + candidate.offset, candidate.size);
+                const std::span<const std::byte> entityData(candidateBytes.data() + candidate.offset, candidate.size);
                 // An entity's data is never split: a part closes before an entity that would not fit.
                 const std::size_t resourcesHere = partCountSoFar == 0 ? resourceBytes.size() + 2 + 8 * deferred.size() : 0;
-                if ((currentCount > 0 || resourcesHere > 0) && current.size() + resourcesHere + one.size() > kValuePartBudget) close();
-                current.insert(current.end(), one.begin(), one.end());
+                if ((currentCount > 0 || resourcesHere > 0) && current.size() + resourcesHere + entityData.size() > kValuePartBudget) close();
+                current.insert(current.end(), entityData.begin(), entityData.end());
                 currentEntities.push_back(candidate.entity);
                 ++currentCount;
             }
@@ -820,7 +820,7 @@ SystemResult ApplyStructure(ReplicaWorld& world, const NetRegistry& registry, Ne
             if (static_cast<HiddenRule>(rule) == HiddenRule::Detach) {
                 TakeOffReplicated(world, registry, state, entity, tick, rolling, 0);
                 state.waitingDirect.erase(entity);
-                for (auto it = state.written.lower_bound({entity, 0}); it != state.written.end() && it->first.first == entity;) {
+                for (auto it = state.written.lower_bound({entity, std::uint16_t{0}}); it != state.written.end() && it->first.first == entity;) {
                     it = state.written.erase(it);
                 }
             }
@@ -852,7 +852,7 @@ SystemResult ApplyStructure(ReplicaWorld& world, const NetRegistry& registry, Ne
                 auto despawned = world.Despawn(entity);
                 if (!despawned) return Base::Err(std::move(despawned).error());
             }
-            for (auto it = state.written.lower_bound({entity, 0}); it != state.written.end() && it->first.first == entity;) {
+            for (auto it = state.written.lower_bound({entity, std::uint16_t{0}}); it != state.written.end() && it->first.first == entity;) {
                 it = state.written.erase(it);
             }
             continue;
@@ -1267,21 +1267,21 @@ SystemResult ApplyReplication(ReplicaWorld world) {
         }
         // The values of components that do not roll back, for entities a rollback has put back since.
         for (auto it = state.waitingDirect.begin(); it != state.waitingDirect.end();) {
-            const NetReplicaState::WaitingDirect& waiting = it->second;
-            if (!rolling->Alive(it->first) || (waiting.notBefore != 0 && (!decided || *decided < waiting.notBefore))) {
+            const NetReplicaState::WaitingDirect& direct = it->second;
+            if (!rolling->Alive(it->first) || (direct.notBefore != 0 && (!decided || *decided < direct.notBefore))) {
                 ++it;
                 continue;
             }
-            if (waiting.whole) {
+            if (direct.whole) {
                 // The spawn's set is whole: a component that does not roll back and is not in it is taken off.
                 for (std::uint16_t wire = 0; wire < registry->components.size(); ++wire) {
                     if (rolling->Component(wire)) continue;
-                    const bool carried = std::any_of(waiting.values.begin(), waiting.values.end(),
+                    const bool carried = std::any_of(direct.values.begin(), direct.values.end(),
                                                      [wire](const auto& value) { return value.first == wire; });
                     if (!carried) (void)registry->components[wire]->remove(world, it->first);
                 }
             }
-            for (const auto& [wire, bytes] : waiting.values) {
+            for (const auto& [wire, bytes] : direct.values) {
                 if (registry->components[wire]->apply(world, it->first, bytes, ApplyMode::Set) == ApplyOutcome::Failed) {
                     result = Base::Err(Kernel::KernelError(Kernel::KernelErrorCode::SystemFailed, "the net Module could not apply a value"));
                 }
