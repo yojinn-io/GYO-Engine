@@ -9,8 +9,8 @@
 //
 // While it shows, the game has not started: it holds the Product's generation gate (O-14), so every World stays
 // generating -- loading goes on (WhileGenerating), the game's AfterGenerating Systems wait. It stays at least
-// BootLogoOptions::seconds of real time and as long as any World still generates on its own (it is loading), then
-// fades out over kFadeSeconds, lets the gate go, and the game starts. Once per Product: a World replaced does not show
+// BootLogoOptions::seconds of real time and as long as any World still generates on its own (it is loading), but no
+// longer than kLongestWaitSeconds for that loading; then it fades out over kFadeSeconds, lets the gate go, and the game starts. Once per Product: a World replaced does not show
 // it again. Carried but in no World that draws (a units list that does not name it), or turned off, it holds nothing.
 //
 // The picture is decoded in Configure: the engine's (assets/gyo_boot_logo.png, inside the program) or the author's
@@ -48,6 +48,10 @@ struct BootLogoOptions final {
 inline constexpr float kHeightOfShortSide = 0.3F;
 // How long the fade out takes, in seconds (Unity's splash adds 0.5 s for its fade out).
 inline constexpr double kFadeSeconds = 0.5;
+// The longest it waits, from its first frame, for the Worlds that still generate on their own: then it fades even if
+// they have not finished (they still generate after it, on their own; the gate no longer holds the others). The
+// minimum time BootLogoOptions::seconds still counts when it is longer.
+inline constexpr double kLongestWaitSeconds = 30.0;
 // The stage boot_logo inserts before render_world's kSubmitStage, in render_world's schedule.
 inline constexpr std::string_view kBootLogoStage = "BootLogo";
 
