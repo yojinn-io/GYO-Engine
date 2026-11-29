@@ -21,6 +21,7 @@
 #include "engine/time/MonotonicClock.hpp"
 #include "plugins/sdl_gpu/SDLGPUPlugin.hpp"
 
+#include "TestMaterials.hpp"
 #include "GPUDevice.hpp"
 #include "FramesInFlight.hpp"
 #include "PassLabels.hpp"
@@ -43,7 +44,7 @@ R::RenderCommands FourKinds() {
     commands.passes.push_back(R::Pass3D{});
     R::PassFullscreen fullscreen;
     fullscreen.target = R::TextureId{5};
-    fullscreen.shader = "test_invert.frag";
+    fullscreen.shader = TestShader("test_invert.frag");
     commands.passes.push_back(fullscreen);
     R::Pass2D overlay;
     overlay.target = R::TextureId{5};
@@ -57,18 +58,18 @@ double Micro(const T::Duration d) { return std::chrono::duration<double, std::mi
 
 TEST_CASE("sdl_gpu pass labels: each pass is named by its place in RenderCommands, its kind and its target") {
     const R::RenderCommands commands = FourKinds();
-    CHECK_MESSAGE(G::PassLabel(commands.passes[0], 0) == "#0 PassDepth -> target 3", "[tm-names-kind] " << G::PassLabel(commands.passes[0], 0));
-    CHECK_MESSAGE(G::PassLabel(commands.passes[1], 1) == "#1 Pass3D -> main", "[tm-names-target] " << G::PassLabel(commands.passes[1], 1));
-    CHECK_MESSAGE(G::PassLabel(commands.passes[2], 2) == "#2 PassFullscreen test_invert.frag -> target 5",
-                  "[tm-names-shader] " << G::PassLabel(commands.passes[2], 2));
-    CHECK_MESSAGE(G::PassLabel(commands.passes[3], 3) == "#3 Pass2D -> target 5", "[tm-names-target] " << G::PassLabel(commands.passes[3], 3));
+    CHECK_MESSAGE(G::PassLabel(commands.passes[0], 0, TestShaderNames()) == "#0 PassDepth -> target 3", "[tm-names-kind] " << G::PassLabel(commands.passes[0], 0, TestShaderNames()));
+    CHECK_MESSAGE(G::PassLabel(commands.passes[1], 1, TestShaderNames()) == "#1 Pass3D -> main", "[tm-names-target] " << G::PassLabel(commands.passes[1], 1, TestShaderNames()));
+    CHECK_MESSAGE(G::PassLabel(commands.passes[2], 2, TestShaderNames()) == "#2 PassFullscreen test_invert.frag -> target 5",
+                  "[tm-names-shader] " << G::PassLabel(commands.passes[2], 2, TestShaderNames()));
+    CHECK_MESSAGE(G::PassLabel(commands.passes[3], 3, TestShaderNames()) == "#3 Pass2D -> target 5", "[tm-names-target] " << G::PassLabel(commands.passes[3], 3, TestShaderNames()));
 
     // Two passes alike are told apart by their place.
     R::RenderCommands alike;
     alike.passes.push_back(R::Pass2D{});
     alike.passes.push_back(R::Pass2D{});
     G::FrameTiming timing;
-    G::BeginTiming(timing, 7, alike);
+    G::BeginTiming(timing, 7, alike, TestShaderNames());
     REQUIRE(timing.passes.size() == 2);
     CHECK_MESSAGE(timing.passes[0].name != timing.passes[1].name, "[tm-names-distinct] " << timing.passes[0].name);
 
@@ -77,13 +78,13 @@ TEST_CASE("sdl_gpu pass labels: each pass is named by its place in RenderCommand
     timing.passes[0].recorded = true;
     timing.passes[0].cpu = T::Duration{5};
     timing.debugGroups = 2;
-    G::BeginTiming(timing, 8, commands);
+    G::BeginTiming(timing, 8, commands, TestShaderNames());
     CHECK(timing.frame == 8);
     CHECK_MESSAGE(timing.debugGroups == 0, "[tm-timing-groups-reset] " << timing.debugGroups);
     REQUIRE(timing.passes.size() == commands.passes.size());
     std::set<std::string> names;
     for (std::size_t i = 0; i < timing.passes.size(); ++i) {
-        CHECK_MESSAGE(timing.passes[i].name == G::PassLabel(commands.passes[i], i), "[tm-timing-named] pass " << i << ": " << timing.passes[i].name);
+        CHECK_MESSAGE(timing.passes[i].name == G::PassLabel(commands.passes[i], i, TestShaderNames()), "[tm-timing-named] pass " << i << ": " << timing.passes[i].name);
         CHECK_MESSAGE((!timing.passes[i].recorded && timing.passes[i].cpu == T::Duration{0}), "[tm-timing-unrecorded] pass " << i);
         names.insert(timing.passes[i].name);
     }
@@ -113,7 +114,7 @@ TEST_CASE("sdl_gpu timing: a captured frame has one timing per pass, a debug gro
     // The wall time of the Capture: recording, handing to the GPU and the wait all happen inside it, so it bounds every
     // time the frame reports (from outside, not a number written in).
     const T::TimePoint before = T::Now();
-    REQUIRE(static_cast<bool>(device.Capture({}, {}, commands, R::TargetSize{8, 8}, tally, receipt)));
+    REQUIRE(static_cast<bool>(device.Capture({}, {}, commands, TestShaderNames(), R::TargetSize{8, 8}, tally, receipt)));
     const T::Duration wall = T::Now() - before;
     REQUIRE(tally.unmappedPasses == 1);
     const std::optional<G::FrameTiming> first = device.LastFrameTiming();
@@ -121,7 +122,7 @@ TEST_CASE("sdl_gpu timing: a captured frame has one timing per pass, a debug gro
     REQUIRE_MESSAGE(first->passes.size() == commands.passes.size(), "[tm-one-per-pass] " << first->passes.size() << " timings");
     T::Duration recording{0};
     for (std::size_t i = 0; i < commands.passes.size(); ++i) {
-        CHECK_MESSAGE(first->passes[i].name == G::PassLabel(commands.passes[i], i), "[tm-one-per-pass] pass " << i << ": " << first->passes[i].name);
+        CHECK_MESSAGE(first->passes[i].name == G::PassLabel(commands.passes[i], i, TestShaderNames()), "[tm-one-per-pass] pass " << i << ": " << first->passes[i].name);
         MESSAGE("[tm-print] " << first->passes[i].name << ": recorded " << first->passes[i].recorded << ", CPU " << Micro(first->passes[i].cpu)
                               << " us");
         recording += first->passes[i].cpu;
@@ -145,7 +146,7 @@ TEST_CASE("sdl_gpu timing: a captured frame has one timing per pass, a debug gro
                                  << Micro(seen->within) / 1000.0 << " ms of its handing (the Capture took " << Micro(wall) / 1000.0 << " ms)");
 
     // The next frame has the next number, and its own timings.
-    REQUIRE(static_cast<bool>(device.Capture({}, {}, commands, R::TargetSize{8, 8}, tally, receipt)));
+    REQUIRE(static_cast<bool>(device.Capture({}, {}, commands, TestShaderNames(), R::TargetSize{8, 8}, tally, receipt)));
     REQUIRE(device.LastFrameTiming().has_value());
     CHECK_MESSAGE(device.LastFrameTiming()->frame == first->frame + 1, "[tm-frames-count] " << device.LastFrameTiming()->frame);
     CHECK_MESSAGE(device.LastFrameTiming()->debugGroups == 2, "[tm-groups-per-frame] counted per frame: " << device.LastFrameTiming()->debugGroups);

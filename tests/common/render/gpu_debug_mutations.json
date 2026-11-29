@@ -35,7 +35,7 @@
         "render-pipeline-declaration 15 判定 T1"
       ],
       "file": "plugins/sdl_gpu/src/PassLabels.hpp",
-      "find": "        out += fullscreen->shader;",
+      "find": "            out += *name;\n",
       "replace": "",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu pass labels:*",
@@ -62,7 +62,7 @@
         "render-pipeline-declaration 15 判定 T1"
       ],
       "file": "plugins/sdl_gpu/src/PassLabels.hpp",
-      "find": "        WritePassLabel(pass.name, commands.passes[i], i);\n",
+      "find": "        WritePassLabel(pass.name, commands.passes[i], i, shaders);\n",
       "replace": "",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu pass labels:*",
@@ -117,8 +117,8 @@
         "render-pipeline-declaration 15 判定 T2"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "BeginTiming(timing, ++framesRecorded, commands);",
-      "replace": "BeginTiming(timing, framesRecorded, commands);",
+      "find": "BeginTiming(timing, ++framesRecorded, commands, frameShaders);",
+      "replace": "BeginTiming(timing, framesRecorded, commands, frameShaders);",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu timing:*",
       "expect": "\\[tm\\-one\\-per\\-pass\\]|\\[tm\\-frames\\-count\\]"
@@ -130,8 +130,8 @@
         "render-pipeline-declaration 15 判定 T2"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "    void BeginFrame(const R::RenderCommands& commands) { BeginTiming(timing, ++framesRecorded, commands); }",
-      "replace": "    void BeginFrame(const R::RenderCommands& commands) {\n        BeginTiming(timing, ++framesRecorded, commands);\n        for (PassTiming& t : timing.passes) t.recorded = true;\n    }",
+      "find": "        BeginTiming(timing, ++framesRecorded, commands, frameShaders);\n    }",
+      "replace": "        BeginTiming(timing, ++framesRecorded, commands, frameShaders);\n        for (PassTiming& t : timing.passes) t.recorded = true;\n    }",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu timing:*",
       "expect": "\\[tm\\-unmapped\\-unrecorded\\]"
@@ -197,7 +197,7 @@
         "render-pipeline-declaration 15.8"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "    state_->BeginFrame(commands);\n    if (!state_->DrawFrame",
+      "find": "    state_->BeginFrame(commands, shaders);\n    if (!state_->DrawFrame",
       "replace": "    if (!state_->DrawFrame",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu timing:*",

@@ -1,7 +1,7 @@
 # 總宣告：渲染管線線（`v8-arch-gyo2-render-pipeline`）
 
 更新：2026-11-27（修訂 1：記入使用者的決定，第 12 節）。Owner：渲染管線線的任務卡（GYO2 主會話開）。
-**狀態：總宣告；第 11 節的決定點已由使用者決定（第 12 節），合併等使用者說「合併」。** 第 13 節 A1 小宣告：修訂 1（2026-11-27，設計審查與純淨 Code Review 之後）。 第 14 節 A2 小宣告（2026-11-27；修訂 1：設計審查與純淨 Code Review 之後，第 14.10 節）。 第 15 節 A3 小宣告（2026-11-28；修訂 1 第 15.8 節、修訂 2 第 15.9 節）。 第 16 節 A4 小宣告（2026-11-28；修訂 1 第 16.8 節、修訂 2 第 16.9 節）。 第 17 節 B1 小宣告（2026-11-29；2026-11-30 動工前核准，實作中）。 這一階段只寫宣告與分批，不寫實作程式；各批開工前另寫小宣告（判定、測試、突變）。
+**狀態：總宣告；第 11 節的決定點已由使用者決定（第 12 節），合併等使用者說「合併」。** 第 13 節 A1 小宣告：修訂 1（2026-11-27，設計審查與純淨 Code Review 之後）。 第 14 節 A2 小宣告（2026-11-27；修訂 1：設計審查與純淨 Code Review 之後，第 14.10 節）。 第 15 節 A3 小宣告（2026-11-28；修訂 1 第 15.8 節、修訂 2 第 15.9 節）。 第 16 節 A4 小宣告（2026-11-28；修訂 1 第 16.8 節、修訂 2 第 16.9 節）。 第 17 節 B1 小宣告（2026-11-29；2026-11-30 動工前核准，實作中；實作的補充第 17.11 節）。 這一階段只寫宣告與分批，不寫實作程式；各批開工前另寫小宣告（判定、測試、突變）。
 
 **核心一句**（每一項都拿來對照）：**清單照原樣全做。Engine 只給「只有 Engine 做得到」的機制（畫到哪裡、pass 的先後、材質怎麼接 shader、光與影怎麼算）；PBR、tonemapping、後處理這些是 Engine 給的「預設規則」，作者可以換掉；遊戲自己的 shader、材質參數、哪個模式開哪些效果，是遊戲的資料。**
 
@@ -1047,3 +1047,17 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 5. **已定，照卡片判**（使用者在動工前核准時一併同意，2026-11-30；HANDOFF `v8-arch-gyo2-render-b1-approved`）：fragment shader 的 variant 以目標的顏色空間選、離線編好（Bevy 執行時加 shader def）。它是第 4.6 節「shader 離線編」的延伸，見第 17.3 節。原本沒有列進上面四件（回報時漏報）。
 
 **動工前核准**：使用者 2026-11-30 在主會話說「#392 核准」（head `b4b4f25f`；HANDOFF `v8-arch-gyo2-render-b1-approved`），涵蓋 Q-B1-1、Q-B1-2 與上面五件。
+
+### 17.11 實作時補上或和上面不同的地方（2026-11-30，卡片判）
+
+照第 17.3 節實作；下面是宣告沒寫到、實作時才定的，都不改第 17.6 節的 DI，也沒有放寬任何既有判定。
+
+1. **後端怎麼拿到 `RenderShaders`**：`GPUDevice::Submit`／`Capture` 多一個 `const RenderShaders&` 參數（`GPUSubmit` 多讀一個 `Res<RenderShaders>`，SDL-5：只讀），一幀錄製的期間後端持有它的指標。測試以一張整個執行檔共用的表（`plugins/sdl_gpu/tests/TestMaterials.hpp`）。
+2. **pass 的名稱**（A3 的 debug group，`PassLabels.hpp`）：全畫面 pass 的名稱寫 shader 的名字，現在要經 `RenderShaders::NameOf`，所以 `WritePassLabel`／`PassLabel`／`BeginTiming` 多一個 `RenderShaders` 參數；沒有名字的 id 寫 `shader <id>`。`[tm-names-shader]` 的期待值不動，只改輸入（第 17.4 節表的第 3 列同一類）。
+3. **`TonemappingPass` 多一個 `RenderShaders&`**（第一個參數）：它自己以 `Named("tonemapping.frag")` 取 id；`ComposePasses` 把它的表傳下去。
+4. **`MeshMaterial3d::material` 是 null** 時當作沒有材質（畫 `Mesh3d` 自己的 unlit）。
+5. **材質的參數大小**不在抽取時檢查，後端斷言（16 的倍數），同全畫面 pass。
+6. **shader 格式**：裝置取「所有內建 shader」的格式交集（原本只取開機時建的那幾個）；內建的 unlit 兩個 shader 不再開機時建，第一次用到時經和全畫面 pass 同一個快取（以 shader、不以 id）建。
+7. **測試的 shader 多一個** `test_material_two_linear.frag`：第 17.5 節的三個只有一個帶兩張貼圖的，而且沒有線性 variant，抓不到「lane 1～3 不寫」；加了它，線性 target 上第二張貼圖照自己的 lane 取光（`[gm-linear-lanes]`）。
+8. **突變的數目**：`material_mutations.json` 新 19 個（宣告列 18 個，其中「鍵不含材質」「選 variant 不看 `ColourSpace`」兩個是既有突變的改寫：`in-key-texture` → `in-key-material`、`gh-unlit-bytes`；新加「沒有那種 shader 的 draw 不計數」與「pass 的材質一份一個」兩個）。門檻 20（4 條條文 × 5）以內。另有 9 個既有突變的 find 落在本批改過的行，照新程式改寫 find（守的性質不變）：`g3-texture-ignored`、`g3-texture-missing-not-counted`、`re-alpha-writes-depth`、`tm-label-shader-dropped`、`tm-timing-not-named`、`tm-frames-not-counted`、`tm-unmapped-recorded`、`tm-timing-not-begun`、`cp-hdr-tonemapping-whole`。
+9. **`gh-unlit-bytes` 的 expect** 改成資源數的斷言：線性 target 上選了 bytes 的 shader 時，它沒有宣告線性顏色的 uniform，後端先斷言、到不了像素的判斷。

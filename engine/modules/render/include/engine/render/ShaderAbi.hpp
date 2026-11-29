@@ -52,7 +52,8 @@ inline constexpr std::uint32_t kPass2DVertexSamplers = 0;
 inline constexpr std::uint32_t kPass2DFragmentUniformBuffers = 0;
 inline constexpr std::uint32_t kPass2DFragmentSamplers = 1;
 
-// ---- The 3D pass (render.zh-Hant.md section 8): unlit, the texture times the instance's colour.
+// ---- The 3D pass (render.zh-Hant.md section 8). Its fragment stage is its draw's material's (below); the built-in
+// unlit material's is mesh3d.frag (the texture times the instance's colour) and, on a linear target, mesh3d_linear.frag.
 inline constexpr std::string_view kMesh3DVertexSource = "mesh3d.vert.hlsl";
 inline constexpr std::string_view kMesh3DFragmentSource = "mesh3d.frag.hlsl";
 
@@ -92,13 +93,28 @@ static_assert(sizeof(Mesh3DViewUniform) == 64);
     return u;
 }
 
-// Fragment sampler slot 0: the draw's texture. The colour comes with the instance (no fragment uniform).
-inline constexpr std::uint32_t kMesh3DTextureSlot = 0;
-
 inline constexpr std::uint32_t kMesh3DVertexUniformBuffers = 1;
 inline constexpr std::uint32_t kMesh3DVertexSamplers = 0;
+// The built-in unlit material's fragment stage: one texture, no parameters (the colour comes with the instance).
 inline constexpr std::uint32_t kMesh3DFragmentUniformBuffers = 0;
 inline constexpr std::uint32_t kMesh3DFragmentSamplers = 1;
+
+// ---- A material's fragment stage (render-pipeline declaration 17.3 point 4, RD-16; Material3d, ExtractedMaterial).
+// It takes Mesh3D.hlsli's Mesh3DVarying (the uv, the instance's colour). Its textures and samplers at slots
+// kMaterialFirstTextureSlot, ... in the material's order (space2); its parameters, when it has some, the cbuffer at
+// fragment uniform slot kMaterialParametersSlot (b0, space3); a shader without parameters declares none. Its linear
+// variant (the one drawn on a linear target) takes the Engine's LinearColourUniform at the slot after the parameters
+// (LinearColourSlotOf: slot 0 without parameters, so the unlit material's is as the A4 one; slot 1 with), lane i being 1
+// when texture i samples as linear light (so such a material has at most kMaterialLinearTexturesAtMost textures). A
+// backend asserts that the shader declares as many samplers as the material has textures and MaterialUniformBuffers
+// uniform buffers (a Programmer Error otherwise).
+inline constexpr std::uint32_t kMaterialFirstTextureSlot = 0;
+inline constexpr std::uint32_t kMaterialParametersSlot = 0;
+inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
+[[nodiscard]] constexpr std::uint32_t LinearColourSlotOf(const bool hasParameters) noexcept { return hasParameters ? 1 : 0; }
+[[nodiscard]] constexpr std::uint32_t MaterialUniformBuffers(const bool hasParameters, const bool linear) noexcept {
+    return (hasParameters ? 1 : 0) + (linear ? 1 : 0);
+}
 
 // ---- The depth-only pass (render-pipeline declaration section 14): the 3D pass's vertex input and uniform, no colour.
 inline constexpr std::string_view kDepthVertexSource = "depth.vert.hlsl";
@@ -128,8 +144,9 @@ inline constexpr std::uint32_t kFullscreenFragmentUniformBuffersAtMost = 1;
 // 16.8): the same vertex stages, inputs and texture slot as pass2d / mesh3d, a fragment stage of their own that takes the
 // colour and the texel to linear light before it multiplies them (a Color8 decoded; a texel decoded unless the draw's
 // texture samples as linear light). Their fragment uniform at slot 0 (b0, space3) is LinearColourUniform: lane 0 is 1
-// when the draw's texture samples as linear light (SampledAsLinear), else 0. A backend uses these on a target whose
-// ColourSpaceOf is Linear and the pass2d / mesh3d ones on every other.
+// when the draw's texture samples as linear light (SampledAsLinear), else 0 (a material's lanes 1 to 3: its textures 1
+// to 3, above). A backend uses these on a target whose ColourSpaceOf is Linear and the pass2d / mesh3d ones on every
+// other.
 inline constexpr std::string_view kPass2DLinearFragmentSource = "pass2d_linear.frag.hlsl";
 inline constexpr std::string_view kMesh3DLinearFragmentSource = "mesh3d_linear.frag.hlsl";
 inline constexpr std::uint32_t kLinearColourUniformSlot = 0;

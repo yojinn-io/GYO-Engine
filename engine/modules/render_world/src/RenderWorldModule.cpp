@@ -11,6 +11,7 @@
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Presentation.hpp"
 #include "engine/render/RenderMeshes.hpp"
+#include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTextures.hpp"
 
 namespace GYO::Engine::RenderWorld {
@@ -56,6 +57,7 @@ void RenderWorldModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<Render::RenderFrameReceipt>({.name = "RenderFrameReceipt"});
     r.Resource<Render::RenderMeshes>({.name = "RenderMeshes"});
     r.Resource<Render::RenderImages>({.name = "RenderImages"});
+    r.Resource<Render::RenderShaders>({.name = "RenderShaders"});
     r.Resource<Render::Presentation>({.name = "Presentation"});
     r.InsertStage(options.schedule, options.after, Kernel::StagePlace::After, std::string(kSubmitStage));
     r.InsertStage(options.schedule, kSubmitStage, Kernel::StagePlace::After, std::string(kCleanupStage));
@@ -80,6 +82,7 @@ void RenderWorldModule::Build(Orchestration::WorldSetup& setup) {
         PutIfAbsent<Render::RenderFrameReceipt>(world);
         PutIfAbsent<Render::RenderMeshes>(world);
         PutIfAbsent<Render::RenderImages>(world);
+        PutIfAbsent<Render::RenderShaders>(world);
         PutIfAbsent<Render::Presentation>(world);
         return {};
     });

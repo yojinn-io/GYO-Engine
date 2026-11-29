@@ -17,6 +17,7 @@
 #include "engine/render/Presentation.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderMeshes.hpp"
+#include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "plugins/sdl/NativeWindow.hpp"
 #include "plugins/sdl_gpu/SDLGPUPlugin.hpp"
@@ -114,15 +115,18 @@ public:
     // Applies the asks in order (textures, then meshes), then draws the passes on their targets and shows the
     // window's picture. Target 0 is the window; a render target has the size render's asks give it. receipt: what got
     // done (render-pipeline declaration 14.13): each target size applied, and, when the frame was handed to the GPU,
-    // each render target a pass drew on.
+    // each render target a pass drew on. shaders: the names of the shader ids commands name (the render World's
+    // RenderShaders; read only).
     FrameOutcome Submit(std::span<const Engine::Render::TextureOp> asks, std::span<const Engine::Render::MeshOp> meshAsks,
-                        const Engine::Render::RenderCommands& commands, FrameTally& tally, Engine::Render::RenderFrameReceipt& receipt);
+                        const Engine::Render::RenderCommands& commands, const Engine::Render::RenderShaders& shaders, FrameTally& tally,
+                        Engine::Render::RenderFrameReceipt& receipt);
     // Applies the asks, draws the passes on a picture of this size instead of the window (target 0 is the picture;
     // render targets keep the sizes render's asks give them) and reads it back, waiting for the GPU. A zero size is a
-    // Programmer Error. receipt: as Submit's.
+    // Programmer Error. shaders, receipt: as Submit's.
     [[nodiscard]] Engine::Base::Result<CapturedImage, CaptureFailure> Capture(std::span<const Engine::Render::TextureOp> asks,
                                                                            std::span<const Engine::Render::MeshOp> meshAsks,
                                                                            const Engine::Render::RenderCommands& commands,
+                                                                           const Engine::Render::RenderShaders& shaders,
                                                                            Engine::Render::TargetSize size, FrameTally& tally,
                                                                            Engine::Render::RenderFrameReceipt& receipt);
     // Sets the window's swapchain to the first present mode of mode's chain the window supports (ChoosePresentMode),

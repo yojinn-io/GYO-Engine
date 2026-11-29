@@ -408,8 +408,8 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "TonemappingPass(*camera.hdr, camera.target, PixelsOf(camera.computed.viewport),",
-      "replace": "TonemappingPass(*camera.hdr, camera.target, std::nullopt,",
+      "find": "TonemappingPass(shaders, *camera.hdr, camera.target, PixelsOf(camera.computed.viewport),",
+      "replace": "TonemappingPass(shaders, *camera.hdr, camera.target, std::nullopt,",
       "target": "gyo_render_tests",
       "cases": "compose: a Hdr camera clears its picture*",
       "expect": "\\[cp\\-hdr\\-tonemap\\-pass\\]"
@@ -628,17 +628,18 @@
     },
     {
       "id": "gh-unlit-bytes",
-      "what": "H6: the 3D pass on a linear target takes the bytes fragment stage",
+      "what": "H6 (RD-16): a 3D draw on a linear target takes its material's shader of bytes (the unlit one: mesh3d.frag), not its linear variant; caught by the resource-count assertion (the bytes shader declares no linear colour uniform)",
       "guards": [
         "render-pipeline-declaration 判定 H6",
-        "render RD-15"
+        "render RD-15",
+        "render-pipeline-declaration 17.6 RD-16"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "(colour->space == R::ColourSpace::Linear ? meshFragmentLinear : meshFragment)",
-      "replace": "meshFragment",
+      "find": "                const R::ShaderId id = linearTarget ? material->linear : material->encoded;",
+      "replace": "                const R::ShaderId id = material->encoded;",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu hdr: the unlit 3D pass*",
-      "expect": "\\[gh\\-unlit\\-linear\\]"
+      "expect": "a material's shader declares its parameters' uniform"
     },
     {
       "id": "gh-2d-bytes",
