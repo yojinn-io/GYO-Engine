@@ -740,7 +740,7 @@
    "find": "            return BadSettings(\"unknown member \\\"\" + std::string(member.key) + \"\\\"\");",
    "replace": "            continue;",
    "target": "gyo_model_fbx_tests",
-   "cases": "FbxLoader settings: meshes and textures and nothing else",
+   "cases": "FbxLoader settings: meshes and textures and tangents and nothing else",
    "expect": "materials"
   },
   {
@@ -792,7 +792,7 @@
    "find": "        } else if (member.key == \"textures\") {",
    "replace": "        } else if (false) {",
    "target": "gyo_model_fbx_tests",
-   "cases": "FbxLoader settings: meshes and textures and nothing else",
+   "cases": "FbxLoader settings: meshes and textures and tangents and nothing else",
    "expect": "noTextures\\.has_value\\(\\)"
   },
   {
@@ -949,7 +949,7 @@
     "render-pipeline-declaration 判定 L4"
    ],
    "file": "engine/modules/model/src/FbxLoader.cpp",
-   "find": "    for (Mesh& mesh : imported->meshes) GenerateTangents(mesh);\n",
+   "find": "        for (Mesh& mesh : imported->meshes) static_cast<void>(GenerateTangents(mesh));\n",
    "replace": "",
    "target": "gyo_model_fbx_tests",
    "cases": "FbxLoader gives each mesh with uvs MikkTSpace's tangents; none to a mesh without",

@@ -236,8 +236,8 @@
     "render-pipeline-declaration 17.6 RD-4"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                    bindings.push_back(SDL_GPUTextureSamplerBinding{tex->texture, tex->filter == R::TextureFilter::Nearest ? nearest : linear});\n                    if (linearTarget)",
-   "replace": "                    bindings.insert(bindings.begin(), SDL_GPUTextureSamplerBinding{tex->texture, tex->filter == R::TextureFilter::Nearest ? nearest : linear});\n                    if (linearTarget)",
+   "find": "                    bindings.push_back(SDL_GPUTextureSamplerBinding{tex->texture, tex->filter == R::TextureFilter::Nearest ? nearest : linear});\n                    if (pushLinear)",
+   "replace": "                    bindings.insert(bindings.begin(), SDL_GPUTextureSamplerBinding{tex->texture, tex->filter == R::TextureFilter::Nearest ? nearest : linear});\n                    if (pushLinear)",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu material: a material's textures*",
    "expect": "\\[gm\\-textures\\-in\\-order\\]"

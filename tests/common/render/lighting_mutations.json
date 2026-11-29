@@ -386,8 +386,8 @@
     "render-pipeline-declaration 判定 L6"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                                                  Abi::kMesh3DTangentOffset};",
-   "replace": "                                                  Abi::kMesh3DNormalOffset};",
+   "find": "SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Abi::kMesh3DTangentOffset);",
+   "replace": "SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Abi::kMesh3DNormalOffset);",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu lighting: a normal map tilts the surface towards its green; flipped for DirectX's; without tangents it is left out",
    "expect": "\\[gl\\-normal\\-map\\]"

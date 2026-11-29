@@ -1350,3 +1350,47 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 9. **後端的光**：每個有打光 draw 的 `Pass3D` 一對 storage buffer（`State::lightBuffers`，第 k 個這種 pass 用第 k 對，不夠就長），每幀 cycle 上傳一次；點光的 buffer 至少一個元素（storage buffer 不能是空的，數目在表頭）。pass 對 buffer 的對應用 `std::size_t` 的 sentinel，不用 `std::optional`：GCC 14 對 `optional` 當 vector 索引報 `-Wmaybe-uninitialized`（誤報），會讓 L1 的警告計數失敗。
 10. **突變**：`lt-exposure-unlit`（「unlit 也乘 Exposure」）做不出來：unlit 的 shader 不宣告光的 buffer，讀不到曝光，`[gl-abi-resources]` 判它的 storage buffer 是 0。換成 `lt-exposure-ignored`（打光的光沒乘曝光）。另把「base 貼圖用 `Rgba8Unorm`」單列（`sm-base-format`）。新突變共 32 個（render／sdl_gpu 29、model 3），超過第 19.5 節寫的 30——那一節列的項目本身就是 32 項，總數筆誤 30→32。照停止條件報主會話；主會話暫定 A（保留 32 個，README 第 8 點的門檻是 7 條 × 5＝35），待使用者確認（HANDOFF `v8-arch-gyo2-render-b4-mutations-32`）；使用者選 B 時拿掉 `lt-exposure-default` 與 `sm-base-format`。既有突變有 6 個因為本批改寫了那幾行而照新程式改 find（守的性質不變）：`p2-filter-ignored`、`p3-skin-normal-unnormalized`、`g3-transform-world-ignored`、`g3-transform-order`、`p3-unbound-not-at-node`、`mb-ufbx-public`；`tm-default-method` 照修訂 1 改。
 11. **測試的檔名**：render 的 CPU 案在 `tests/common/render/LightingTests.cpp`（`render.data`、`render.pipeline3d`），GPU 案在 `plugins/sdl_gpu/tests/LightingTests.cpp`（`sdl_gpu.lighting`，另含一個 `sdl_gpu.shaders` 的 ABI 案），model 的在 `tests/common/model/TangentTests.cpp`（新的 ctest `gyo_model_tangent_tests`）。
+
+### 19.13 修訂 1：設計審查與純粹 Code Review 之後（2026-11-30）
+
+審查兩份（主 checkout `build/evidence/v8-arch-gyo2-render-b4/`）：設計審查（Opus／high）Blocker 0、Should 3、Nit 5；純粹 Code Review（Fable／high）高 2、中 10、低 10。範圍都是 `origin/gyo2..69c259da`。以這裡為準的改動與不改的理由：
+
+**改了的**（卡片判）：
+1. **FBX 的 tangent 可以關**（設計 S2、純粹 M4）：`FbxSettings::tangents`（預設 true，同 Godot 的 `meshes/ensure_tangents`）；Match 不畫，可以關掉省 MikkTSpace 的時間與每頂點 16 bytes。產生移到規則 4（`Validate`）之前，產出的也照規則判。Data Contract 升成 `fbx` 第 2 版（model 頁第 3 節）。
+2. **`GenerateTangents` 的前提與失敗**（純粹 M5）：index 不在範圍內、joint／weight 不是一頂點一個、MikkTSpace 失敗，都回 false、網格不動；沒有三角形用到的頂點給 (1, 0, 0, 1)。`[[nodiscard]]`。
+3. **`range <= 0` 的點光與聚光不進表**（純粹 M6）：到不了任何地方；原本視錐把它當半徑 0、shader 當沒有截斷，兩邊矛盾。
+4. **`Queue3d` 的 pass 帶相機的那一半**（設計 N3、純粹 M1 的一部分）：`ViewLightingOf(camera)`（相機位置、曝光、曲線）由 `Queue3d` 填，`LightsFor` 在它上面加光與環境光；只呼叫 `Queue3d` 的不會拿到錯的曝光與曲線。`ViewLighting` 自己的預設寫明是後端的恆等（不縮放、不加曲線）。
+5. **上限只在一處截**（設計 N2、純粹 M9）：`LightsFor` 截並計數；`ToGpu` 只截方向光（固定 10 格的陣列，為了記憶體安全）；後端不再自己截點光、不改寫數目。
+6. **後端**（純粹 M2、L7）：選 variant 的 `VariantOf` 一處，`ReadsLights` 與 `RecordMeshes` 共用；`boundLights` 改成 bool、兩個 slot 用 `kLightingViewSlot`／`kLightingPointsSlot` 放；有打光的 draw 卻沒有光時（只有斷言關掉時到得了）跳過並計數，不解參考空指標；vertex attribute 照 location 放（`at(location, …)`）；4 張貼圖的斷言與 lane 的寫入只在推 `LinearColourUniform` 時做（原本線性目標上一律寫 lane，貼圖超過 4 張會寫出陣列）。
+7. **shader**（設計 N5、純粹 L1、L6、M7、H2 的一部分）：`StandardMaterialParameters.hlsli` 一份給打光與 unlit；`50 × 0.33` 收成 `kPbrF0Occlusion`；`mesh3d.vert` 的 `sign` 改名 `mirror`（遮住 intrinsic）；沒有法線（0）的網格用三角形自己的法線、轉向相機（原本 `normalize(0)` 得 NaN）；點光在 range 外直接跳過（衰減本來就是 0，省掉 BRDF）。
+8. **名字**（設計 N1、純粹 L2）：`ExtractHdr` 改名 `ExtractCameraSettings`（它抽曲線、曝光與 Hdr 的 target）。
+9. **測試**（純粹 M10、L10）：GPU 新一案：sRGB 的 base 貼圖、非白的實例色、emissive 貼圖（`[gl-textures-instance]`）、兩面受光的背面（`[gl-double-sided]`）、沒有法線的網格（`[gl-no-normal]`）；CPU：`range <= 0`（`[lt-no-range]`）、`Queue3d` 帶相機的那一半（`[lt-queue-camera]`）、FBX 的 `tangents` 設定與關掉（`[mf-settings-tangents*]`、`[mf-tangents-off]`）、`GenerateTangents` 的前提與沒用到的頂點（`[tg-unnamed]`）。清掉沒用的 `Expectation`、`* 1.0`；`WithNormalMap` 用真的圖。
+10. **突變的修正**（第一輪 20/29）：測試名有逗號、或 `cases` 裡有逗號，doctest 的 `-tc` 把逗號當分隔、一個案也沒跑，判成 survived（`lt-exposure-formula`、`lt-exposure-default`、`sm-f0`、`sm-normal-without-map`）→ 新測試名的逗號改成分號、`cases` 寫全名；layers／視錐那一案先撞到沒標籤的 `REQUIRE`（`lt-layers`、`lt-frustum-centre` wrong_failure）→ 每個判斷各帶標籤；ORM 那一案的標籤是 `const char*` 陣列，doctest 印成「1」（`sm-orm-roughness`、`sm-occlusion`、`sm-metallic-diffuse` wrong_failure）→ 改成 `std::string`。`lt-range-falloff` 因 shader 在 range 外提早跳過，改由點光那一案的逐像素判（range 內接近邊緣處）抓。
+
+**不改、交使用者的**（公開介面；兩份審查都提到）：
+- **Q-B4-4 view 的資料放哪**（設計 S1、純粹 M1、M3）：光的 storage buffer 的 slot 0 現在放了相機位置、曝光、曲線（view 的屬性），B2 的遊戲 shader 會照這份 ABI 寫。第 19.14 節。
+
+**不改、理由**（卡片判）：
+- 純粹 H1（`Hdr` 開關改變 unlit 的外觀）、M8（兩個 unlit、flag argument）：使用者定的 U1（unlit 不 tonemap）、Q-B4-2（預設 SBDT）、Q-B4-1（`unlit` 旗標）的後果；記在 render 頁第 8.8 節，免得被當成 bug。
+- 純粹 H2（256 上限、照 entity 留、逐像素全掃）：使用者 2026-11-30 照卡片判核准（不分 cluster、256／10、多的計數，HANDOFF `-render-b2-b4-self-judged`）；照 entity 留是 Bevy 的（`light.rs:1256-1267`：讓超過上限時每幀留同一組）。改成作者可選的排序或上限是 RC-B4-12。
+- 設計 S3、純粹 L8（兩條「要不要解碼」）：目前正確；RC-B4-13。
+- 設計 N4（鏡射的實例＋兩面受光用原始的 `SV_IsFrontFace`）：鏡射的實例連 cull `Back` 都會剔錯面（B1 起就是），要 Bevy 的每實例旗標（`MESH_FLAGS_SIGN_DETERMINANT_MODEL_3X3_BIT`）改 cull 與 front face，不是這一批；RC-B4-14。
+- 純粹 L4（光的顏色 `Color8`、材質的 `float`）：光的強度在強度欄位、顏色是作者面對的 sRGB（同 `ClearColor`）；材質的 `baseColor` 和 `Model::Material` 同空間、方便作者轉。不統一。
+- 純粹 L5（`tangents` 用 `std::array` 不用 `Vec4`）：同一個 struct 的 `vertexWeights` 也是 `std::array<float, 4>`；model 不依賴 `Vec4` 的有限檢查。不改。
+- 純粹 L9（48-byte 頂點）：記下；大地圖的頂點壓縮在第 8 節的「不做」（B2 之後由大地圖線判）。
+- 純粹 M10 的「參考與實作同源」：`PbrReference.hpp` 照 Bevy 的式子另寫一份倍精度的，GPU 案比的是兩份；寫死的已知數值（Bevy 跑出來的）沒有可用的來源（本機沒有 Bevy 的執行環境），記成缺口。
+- 突變：本修訂多的判定（`[lt-no-range]`、`[lt-queue-camera]`、`[mf-settings-tangents]`、`[mf-tangents-off]`、`[tg-unnamed]`、`[gl-textures-instance]`、`[gl-double-sided]`、`[gl-no-normal]`）沒有加突變：突變數 32 是主會話暫定、待使用者確認的數（HANDOFF `-render-b4-mutations-32`），再加要先問。候選列在 dev_log。
+
+**新 RC**：
+- **RC-B4-11**（改寫）：F1 在轉檔時壓成 KTX2 → 每次使用的取樣格式和檔案的格式誰優先。另外：asset 處理卡的轉檔做好後，tangent 的產生移到轉檔那一步（同 Godot 在匯入時做，設計 S2）。
+- **RC-B4-12**：光很多、超過上限的光很重要（近的、亮的被丟）→ 上限做成選項、排序鍵交作者（優先度欄位或比較函式），或 clustered forward（RC-RP2）。
+- **RC-B4-13**：unlit 改成在線性空間乘（Bevy 的做法）的那一天 → 拿掉 `LinearColourUniform`、解除 RC-B1-3 的 4 張上限；「`Rgba8Unorm` 的意思由 shader 決定」寫進 RD-15／RD-16。
+- **RC-B4-14**：鏡射的實例要剔對面、兩面受光要照對面 → 每實例的行列式正負號（Bevy 的 mesh flags），cull 與 front face 照它換。
+- **RC-B4-15**：一台相機有多個 `Pass3D`（C 段的 prepass、透明）→ 光以相機為鍵上傳一次（Bevy 每個 view 一份），不跟著 pass 複製。
+
+### 19.14 交使用者的選項（修訂 1）
+
+1. **Q-B4-4 view 的資料（相機位置、曝光、曲線）放哪**：
+   - **A（建議）維持一個 view 的 storage buffer，照內容改名**：slot 0 的 `GpuViewLighting` 改名 `GpuView`（view：相機、曝光、曲線；光的表頭：環境光、方向光、數目），RD-4 寫明「slot 0＝view」，B2 照它寫。不多 binding、不碰 uniform slot 的排法。和 Bevy 的衝突點：Bevy 的 `ViewUniform`（`bevy_render/src/view/mod.rs:747-748`）與 `Lights` 是兩個 binding；gyo2 是一個。膠水：無。代價：只要相機位置的 shader（霧）也要宣告這個 buffer。
+   - **B 照 Bevy 拆開**：view（相機、曝光、曲線）改成 fragment uniform（材質參數之後的 slot），光的 buffer 只放光。和 Bevy 一致；但 uniform slot 的排法會和 B1 的 `LinearColourUniform`（也在參數之後、可不宣告）撞在一起：線性 variant 宣告 2 個 uniform 時分不出是「參數＋線性色」還是「參數＋view」，要再加一條規則或固定 slot（B1 的接受規則要改）。
+   - **C 維持現狀、不改名**：最少；名字和內容不一致（兩份審查都指出）。

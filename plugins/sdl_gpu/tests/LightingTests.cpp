@@ -243,7 +243,7 @@ TEST_CASE("sdl_gpu lighting: a directional; a point; a spot and an ambient light
     LightingCase c;
     const Shading shading{};
     struct Light {
-        const char* tag;
+        std::string tag;
         R::ViewLighting lighting;
     };
     std::vector<Light> lights;
@@ -425,7 +425,7 @@ TEST_CASE("sdl_gpu lighting: the ORM picture's red; green and blue are the occlu
     commands.passes.push_back(std::move(pass));
     const Picture p = c.Frame(commands);
     REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
-    const char* tags[4] = {"[gl-orm-white]", "[gl-orm-occlusion]", "[gl-orm-roughness]", "[gl-orm-metallic]"};
+    const std::array<std::string, 4> tags{"[gl-orm-white]", "[gl-orm-occlusion]", "[gl-orm-roughness]", "[gl-orm-metallic]"};
     for (std::uint32_t i = 0; i < 4; ++i) {
         CAPTURE(tags[i]);
         Shading shading;

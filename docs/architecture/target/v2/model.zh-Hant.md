@@ -72,11 +72,11 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
 ```
 
 - `type`：`model`。`format`：`fbx`（副檔名推得出，可省）。
-- `settings`：可以不寫（＝兩個都 `true`）。寫的話只能有 `meshes`、`textures`，值是 `true` 或 `false`：`meshes: false` 不讀幾何（`meshes` 空，節點、材質、片段照樣），給只要骨架與動畫的使用者（Match）；`textures: false` 不宣告貼圖的 reference（檔名照樣留在材質裡），給要自己對貼圖的作者（M-16）。其他成員、其他值都是 `BadSettings`。不認得的成員不忽略：之後加設定是放寬（加版本）。
+- `settings`：可以不寫（＝三個都 `true`）。寫的話只能有 `meshes`、`textures`、`tangents`（B4 加，第 2 版），值是 `true` 或 `false`：`meshes: false` 不讀幾何（`meshes` 空，節點、材質、片段照樣），給只要骨架與動畫的使用者（Match）；`textures: false` 不宣告貼圖的 reference（檔名照樣留在材質裡），給要自己對貼圖的作者（M-16）；`tangents: false` 不產生 tangent（`Mesh::tangents` 空），給不畫法線圖或根本不畫的使用者（Match；同 Godot 匯入的 `meshes/ensure_tangents`，那邊也預設開）。其他成員、其他值都是 `BadSettings`。不認得的成員不忽略：之後加設定是放寬（加版本）。
 
 **大小**（不是 loader 的規則）：預設上限 64 MiB，產品可用 asset 的 `byteLimits` 依（`model`、`fbx`）覆寫；超過是 asset 的 `TooLarge`。ufbx 本身的工作記憶體與結果各限「至少 256 MiB、且是這一項檔案上限的 8 倍」：產品放寬 `byteLimits` 時跟著放寬（超過是 `Undecodable`；M-14）。
 
-**檔案格式（`fbx` 第 1 版）**：FBX（binary 與 ASCII，ufbx 收的版本）。loader 照下表判，回第一條違反的碼（`FbxLoaderCode`）：
+**檔案格式（`fbx` 第 2 版；第 2 版＝B4：有 uv 的網格帶 MikkTSpace 的 tangent、settings 加 `tangents`）**：FBX（binary 與 ASCII，ufbx 收的版本）。loader 照下表判，回第一條違反的碼（`FbxLoaderCode`）：
 
 | # | 規則 | 碼 |
 |---|---|---|
@@ -94,7 +94,7 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
   - **貼圖是模型的依賴（asset 宣告的使用者決定 11：Engine 推出、loader 宣告引用）**：`textures` 不是 `false` 時，每個有貼圖檔名的材質做一次 `ReferencePath<ImageData>`（相對於模型檔所在的目錄），材質的 `baseColorImage` 帶著 store 對到的 id（沒有 catalog 時是空的）。路徑對不到 catalog 的項目（`UnlistedReference`）、超出內容根目錄或是絕對路徑（`BadReference`），是**依賴**的失敗：模型自己照樣 `Loaded`，只有「連同依賴」是 `Failed`（asset.zh-Hant.md 第 7 節）。沒有登記 image 的 loader（Match）時依賴略過。照 Bevy：glTF 的路徑貼圖宣告成依賴（`bevy_gltf/src/loader/mod.rs:1344-1353`），要不要載材質由 `GltfLoaderSettings::load_materials`（`:254`）控制。
   - **轉過檔的貼圖**（RC-AS6 的情況）：FBX 寫的是原檔名，catalog 裡是轉過的檔時，引用對不到。PvP 有兩個：viewmodel 寫 `../textures/Nailer1_D.jpg`、第三人稱武器寫 `nailer2_world_v02.fbm/…_basecolor_1k.jpg`，catalog 裡是 PNG。PvP 移植時二選一：重新匯出 FBX 讓它寫 PNG 的路徑，或那兩項設 `textures: false`、產品自己照 `baseColorTexture` 對（記在 PvP 盤點第 4.1 節）。
   - #313 曾不宣告 reference，理由寫「宣告了會讓模型載入失敗」——不成立（見上），而且等於推翻決定 11；合併後的設計審查找出，修訂 1 改回。
-- **網格**：每個材質分區一個 `Mesh`（名字是節點名）；多邊形照 ufbx 三角化；完全相同的頂點（位置、法線、UV、joint、權重的位元組）合併（`ufbx_generate_indices`）。法線缺的由 ufbx 產生。UV 的 v 翻成 `1 − v`（FBX 的原點在左下）。有 uv 的網格以 `GenerateTangents`（MikkTSpace）產生 tangent（同 Godot 匯入的 `meshes/ensure_tangents` 預設）；檔案裡的 tangent 不讀（一種來源：法線圖是對著 MikkTSpace 烘的）。
+- **網格**：每個材質分區一個 `Mesh`（名字是節點名）；多邊形照 ufbx 三角化；完全相同的頂點（位置、法線、UV、joint、權重的位元組）合併（`ufbx_generate_indices`）。法線缺的由 ufbx 產生。UV 的 v 翻成 `1 − v`（FBX 的原點在左下）。settings 的 `tangents` 開著時（預設），有 uv 的網格以 `GenerateTangents`（MikkTSpace）產生 tangent（同 Godot 匯入的 `meshes/ensure_tangents` 預設），在規則 4 之前做，產出的也照規則 4 判；檔案裡的 tangent 不讀（一種來源：法線圖是對著 MikkTSpace 烘的）。
 - **蒙皮**：每頂點取權重最大的 4 個（同權重時 joint 小的先），再縮放成和為 1；沒有正權重的頂點四個都是 0。inverse bind＝ufbx 的 `geometry_to_bone`。dual-quaternion 蒙皮照 linear 讀、blend shape（morph）與 cache deformer 不讀（基本形照常）——見 M-7。
 - **片段**：每個 animation stack 一個片段（名字是 stack 名），`ufbx_bake_anim` 以每秒 60 個 key 烘（`kBakeRate`；ufbx 保留原本就是 24／30 Hz 的 key），開頭對齊 0。key 時間轉成 float 後若相同，留後面那個（一個 step 烘成的兩個 key）。`duration`＝stack 的播放長度與最後一個 key 的較大者。
 
