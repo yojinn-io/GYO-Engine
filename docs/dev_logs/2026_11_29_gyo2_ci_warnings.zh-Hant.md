@@ -117,10 +117,57 @@ log 裡還有不屬於編譯警告、也不是 annotation 的訊息（附錄 B�
     - 自己寫 vswhere＋vcvarsall 的 pwsh 步驟：少一個外部 action，但要自己處理環境變數的差分，以及多行值寫進 `GITHUB_ENV`。不採用。
     - 留著讓 runner 強制跑在 node24：annotation 不會消失。不採用。
 - `plugins/sdl_gpu/CMakeLists.txt`：`ExternalProject_Add(gyo_shader_host_tools)` 前設 `CMP0225` 為 NEW。這個 host build 不安裝任何東西（`INSTALL_COMMAND ""`），新舊行為沒有差別，設了之後 CMake 就不再報 author 警告。
+- `plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake`：SPIRV-Cross 的 8 個 target 加 `/w`（`-w`），照 inkcpp 的前例。只有快取沒命中、host tools 重建時才看得到這個警告（C5051），經過見第 3 節。
 
 ## 3. 驗證
 
-（待填：本機 CTest、Linux GCC 14.2 全量建置、L1 dispatch、突變、A/B）
+證據都在主 checkout 的 `build/evidence/gyo2-ci-warnings/`。
+
+- 本機（macOS x86_64，preset `test`，Apple Clang）：全量建置只剩 1 個警告（`Render.cpp:225`，另一張卡負責）。`ctest -L "cpu|shader"` **270/270 通過**（`local-macos/`）。
+- Linux 主機（Ubuntu 24.04，GCC 14.2.0，與 CI 同版；preset `ci-linux`）：
+  - 全量建置只剩第 4 節的 `-Wmaybe-uninitialized` 和 `Render.cpp:225`（`linux-gcc/build.log`）。
+  - `plugins/sdl_gpu/tests` 沒有編到：借用的舊 shader tool 不認得 `--function`。這部分以 L1 為準。
+- 權威 A/B（`ab/`；腳本是 #379／#381 的 `ab.py`；base 是 `origin/gyo2` 的 `c2958af5`，和這張卡的 base `2e4706b8` 之間只差 HANDOFF 文件）：權威 digest **6305 行逐位元組相同**，report 沒有差異。補預設成員值沒有改變語義。
+- 突變：改名後更新的 8 個在 Linux 建置上跑（`tests/common/mutation/run_mutations.py`），**8/8 killed**（`mutations.log`）。照 D184，只跑 find 落在改動範圍的那幾個。
+- `tests/common/ci/test_workflow_gates.py`：36 項通過。
+- L1 dispatch 第 1 次（run 46227156293，`867236d5`）：三平台綠，Node.js 20 的 annotation 消失。
+  - 剩下的警告：第 4 節的 `-Wmaybe-uninitialized`、`Render.cpp:225`，以及 windows 一個新的 `_deps/gyo_spirvcross-src/spirv_msl.cpp` C5051。
+  - C5051 的來源：這張卡改了 `plugins/sdl_gpu/CMakeLists.txt`，shader host tools 的快取 key 跟著變，快取沒命中、從原始碼重建。SPIRV-Cross 自己的 CMake 用 C++11 建置，MSVC 對它用的 `[[fallthrough]]` 報 C5051。以前的 run 都命中快取，所以看不到。
+  - 處理：照 inkcpp 的前例（`plugins/ink/CMakeLists.txt:44`），只在 SPIRV-Cross 的 target 上加 `/w`（`-w`）。
+  - 比過的做法：升級 SPIRV-Cross。上游在 2026-11 改成 `/* fallthrough */`，但同一段期間也改了很多 MSL 的輸出，等於改 shader 的結果，要另做驗證，不在這張卡的範圍。
+- L1 dispatch 第 2 次（run 46229646366，`ae8a5377`）：三平台綠。
+  - windows 的 shader host tools 這次也沒命中快取，SPIRV-Cross 有重新編譯，C5051 沒有再出現。
+  - macOS 的 CMP0225 author 警告也沒有了。
+
+### 修改後的計數
+
+來源：run 46229646366 的 L1 job log（`after2/`）。
+
+| | linux-x64 | macos-arm64 | windows-x64 |
+|---|---:|---:|---:|
+| 不重複的編譯警告（修改前 → 修改後） | 290 → 6 | 27 → 1 | 29 → 0 |
+| 含 "warning" 的行（修改前 → 修改後） | 1472 → 175 | 70 → 17 | 256 → 1 |
+| Actions 的 warning annotation | 0 → 0 | 0 → 0 | 1 → 0 |
+
+剩下的：
+- linux：第 4 節的 `-Wmaybe-uninitialized`，5 處，等使用者決定。
+- linux 與 macos：`Render.cpp:225`，各 1 處，另一張卡 `local_dbe0da97` 會給 `RenderTextures.hpp` 的 `TargetState` 補 `{}`。
+
+各行數裡沒有被算成警告的是：
+- windows 的 1 行：commit 訊息。
+- linux：`-Wmaybe-uninitialized` 的內聯展開與 note 行，以及 SDL 的 wayland-scanner。
+- macos：DXC 的 CMake 與 ld 訊息（附錄 B）。
+
+逐檔：
+
+| file | kind | linux-x64 | macos-arm64 | windows-x64 |
+|---|---|---:|---:|---:|
+| `<std>/c++/14/bits/shared_ptr_base.h` | `-Wmaybe-uninitialized` | 1 |  |  |
+| `<std>/c++/14/bits/stl_vector.h` | `-Wmaybe-uninitialized` | 2 |  |  |
+| `engine/modules/render/include/engine/render/RenderCommands.hpp` | `-Wmaybe-uninitialized` | 2 |  |  |
+| `engine/modules/render/src/Render.cpp` | `-Wmissing-field-initializers` | 1 | 1 |  |
+| **total (unique file:line:kind)** | | **6** | **1** | **0** |
+| lines containing "warning" (grep -ci) | | 175 | 17 | 1 |
 
 ## 4. 沒處理、交使用者決定：GCC 的 `-Wmaybe-uninitialized`
 
@@ -146,7 +193,117 @@ log 裡還有不屬於編譯警告、也不是 annotation 的訊息（附錄 B�
 
 ## 附錄 A：修改前的完整表（檔案×種類，不重複的行數）
 
-（由 `table-before.md` 產生）
+| file | kind | linux-x64 | macos-arm64 | windows-x64 |
+|---|---|---:|---:|---:|
+| `<std>/c++/14/bits/shared_ptr_base.h` | `-Wmaybe-uninitialized` | 1 |  |  |
+| `<std>/c++/14/bits/stl_vector.h` | `-Wmaybe-uninitialized` | 2 |  |  |
+| `<std>/utility` | `C4244` |  |  | 1 |
+| `_deps/doctest-src/doctest/doctest.h` | `C5285` |  |  | 1 |
+| `engine/core/io/include/engine/io/helpers/FileAllCommon.hpp` | `-Wredundant-move` | 1 |  |  |
+| `engine/core/io/include/engine/io/helpers/ReadAllText.hpp` | `-Wredundant-move` | 1 |  |  |
+| `engine/core/io/src/fs/NativeFileSystem.cpp` | `-Wswitch` |  | 1 |  |
+| `engine/ecs/kernel/src/Executor.cpp` | `C4456` |  |  | 1 |
+| `engine/modules/camera/src/CameraModule.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `engine/modules/camera_render/src/CameraRenderModule.cpp` | `C4458` |  |  | 1 |
+| `engine/modules/input/src/InputModule.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `engine/modules/logging/include/engine/logging/Write.hpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `engine/modules/logging/src/JsonLines.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `engine/modules/logging/src/Logger.cpp` | `-Wmissing-field-initializers` | 4 |  |  |
+| `engine/modules/net/src/Replication.cpp` | `C4456` |  |  | 3 |
+| `engine/modules/render/include/engine/render/RenderCommands.hpp` | `-Wmaybe-uninitialized` | 2 |  |  |
+| `engine/modules/render/src/Render.cpp` | `-Wmissing-field-initializers` | 1 | 1 |  |
+| `engine/modules/state_machine/include/engine/state_machine/RegisterStateMachine.hpp` | `-Wmissing-field-initializers` | 2 |  |  |
+| `engine/modules/transform/src/TransformModule.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `engine/modules/ui/src/UiRuntime.cpp` | `-Wredundant-move` | 7 |  |  |
+| `engine/modules/visibility/src/VisibilityModule.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `engine/modules/window/src/WindowModule.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `engine/modules/world_logging/src/Forward.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `engine/modules/world_ui/src/WorldUiModule.cpp` | `-Wmissing-field-initializers` | 2 |  |  |
+| `games/object_fps_pvp/src/client/ClientWorld.cpp` | `-Wmissing-field-initializers` | 12 |  |  |
+| `games/object_fps_pvp/src/client/ClientWorld.cpp` | `C4456` |  |  | 2 |
+| `games/object_fps_pvp/src/client/Gateway.cpp` | `-Wmissing-field-initializers` | 1 | 1 |  |
+| `games/object_fps_pvp/src/client/LobbyScreen.cpp` | `-Wmissing-field-initializers` | 2 |  |  |
+| `games/object_fps_pvp/src/client/RoomScreen.cpp` | `-Wmissing-field-initializers` | 3 |  |  |
+| `games/object_fps_pvp/src/client/Screens.cpp` | `-Wmissing-field-initializers` | 3 | 1 |  |
+| `games/object_fps_pvp/src/client/SoloScreen.cpp` | `-Wmissing-field-initializers` | 2 |  |  |
+| `games/object_fps_pvp/src/client_main.cpp` | `-Wmissing-field-initializers` | 2 |  |  |
+| `games/object_fps_pvp/src/world/Doors.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `games/object_fps_pvp/src/world/PvpWorld.cpp` | `-Wmissing-field-initializers` | 3 |  |  |
+| `plugins/ink/src/adapters/inkcpp/Dialogue.cpp` | `C4267` |  |  | 5 |
+| `plugins/sdl_audio/tests/SDLAudioPluginTests.cpp` | `C4996` |  |  | 1 |
+| `plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp` | `C4458` |  |  | 3 |
+| `plugins/sdl_window/tests/adapters/sdl/SDLWindowTests.cpp` | `-Wmissing-field-initializers` | 1 | 1 |  |
+| `plugins/sdl_window/tests/adapters/sdl/SDLWindowTests.cpp` | `-Wunused-variable` |  | 1 |  |
+| `tests/common/authority/AuthorityTestSupport.hpp` | `-Wmissing-field-initializers` | 1 | 1 |  |
+| `tests/common/authority/ConsistencyTests.cpp` | `-Wmissing-field-initializers` | 2 |  |  |
+| `tests/common/authority/ServerChecksTests.cpp` | `-Wmissing-field-initializers` | 2 | 2 |  |
+| `tests/common/authority/sources_fixture/AnotherSimulation.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/common/authority/sources_fixture/ReaderOnly.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/common/authority/sources_fixture/SyntheticSimulation.cpp` | `-Wmissing-field-initializers` | 2 |  |  |
+| `tests/common/image/PngLoaderTests.cpp` | `-Wdangling-reference` | 3 |  |  |
+| `tests/common/json/NumberTests.cpp` | `-Wdangling-reference` | 2 |  |  |
+| `tests/common/json/ReadTests.cpp` | `-Wdangling-reference` | 6 |  |  |
+| `tests/common/json/ScenarioTests.cpp` | `-Wdangling-reference` | 4 |  |  |
+| `tests/common/json/WriteTests.cpp` | `-Wdangling-reference` | 2 |  |  |
+| `tests/common/kernel/CoverageTests.cpp` | `-Wmissing-field-initializers` | 3 |  |  |
+| `tests/common/kernel/ExecutorTests.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/common/kernel/ExtractTests.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/common/kernel/MessageCursorTests.cpp` | `-Wmissing-field-initializers` | 2 | 1 |  |
+| `tests/common/kernel/SchedulerTests.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/common/logging/AppendTests.cpp` | `-Wmissing-field-initializers` | 3 |  |  |
+| `tests/common/logging/FatalTests.cpp` | `-Wmissing-field-initializers` | 21 |  |  |
+| `tests/common/logging/FileSinkTests.cpp` | `-Wmissing-field-initializers` | 9 |  |  |
+| `tests/common/logging/FormatTests.cpp` | `-Wmissing-field-initializers` | 10 |  |  |
+| `tests/common/logging/FormatTests.cpp` | `C4996` |  |  | 2 |
+| `tests/common/logging/LoggerTests.cpp` | `-Wmissing-field-initializers` | 21 |  |  |
+| `tests/common/logging/WriteAllocationTests.cpp` | `-Wmissing-field-initializers` | 4 |  |  |
+| `tests/common/model/FbxLoaderTests.cpp` | `-Wdangling-reference` | 6 |  |  |
+| `tests/common/net/ConnectTargetTests.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/common/net/PlacedTests.cpp` | `-Wmissing-field-initializers` | 5 |  |  |
+| `tests/common/net/RollbackClientTests.cpp` | `-Wmissing-field-initializers` | 1 | 1 |  |
+| `tests/common/net/RollbackClientTests.cpp` | `C4456` |  |  | 1 |
+| `tests/common/orchestration/ExchangeTests.cpp` | `-Wmissing-field-initializers` | 4 |  |  |
+| `tests/common/orchestration/GameInitTests.cpp` | `-Wmissing-field-initializers` | 1 | 1 |  |
+| `tests/common/orchestration/ModuleBufferTests.cpp` | `-Wmissing-field-initializers` | 8 |  |  |
+| `tests/common/orchestration/ProductBufferTests.cpp` | `-Wmissing-field-initializers` | 17 |  |  |
+| `tests/common/orchestration/RestoreFlowTests.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/common/orchestration/WorldGenTests.cpp` | `-Wmissing-field-initializers` | 2 |  |  |
+| `tests/common/os/ProcessTests.cpp` | `-Wformat-truncation=` | 1 |  |  |
+| `tests/common/rollback/CheckTests.cpp` | `-Wmissing-field-initializers` | 2 | 2 |  |
+| `tests/common/rollback/CheckTests.cpp` | `-Wunused-function` | 1 | 2 |  |
+| `tests/common/rollback/RegistrationsTests.cpp` | `-Wmissing-field-initializers` | 2 | 2 |  |
+| `tests/common/rollback/RollbackBudget.cpp` | `-Wmissing-field-initializers` | 1 | 1 |  |
+| `tests/common/rollback/RollbackBudget.cpp` | `C4996` |  |  | 1 |
+| `tests/common/rollback/StrategyTests.cpp` | `-Wmissing-field-initializers` | 3 | 2 |  |
+| `tests/common/rollback/StrategyTests.cpp` | `-Wunused-function` |  | 1 |  |
+| `tests/common/scenario/ScenarioSegment3Tests.cpp` | `-Wmissing-field-initializers` | 6 |  |  |
+| `tests/common/scenario/ScenarioSegment3Tests.cpp` | `C4996` |  |  | 1 |
+| `tests/common/scenario/ScenarioSegment4Tests.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/common/scenario/ScenarioSegment5Tests.cpp` | `-Wmissing-field-initializers` | 1 | 1 |  |
+| `tests/common/scenario/ScenarioSegment6Tests.cpp` | `-Wmissing-field-initializers` | 3 |  |  |
+| `tests/common/state_machine/BehaviorTests.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/common/state_machine/CombinationTests.cpp` | `-Wmissing-field-initializers` | 2 | 1 |  |
+| `tests/common/trace/TraceBudget.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/common/trace/TraceTests.cpp` | `-Wmissing-field-initializers` | 24 |  |  |
+| `tests/common/ui/TextFieldTests.cpp` | `C4457` |  |  | 1 |
+| `tests/common/world_asset/ScenarioTests.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/common/world_logging/LoggingBudget.cpp` | `-Wmissing-field-initializers` | 3 |  |  |
+| `tests/common/world_logging/WorldLoggingTestSupport.hpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/common/world_time/WorldGenTimeTests.cpp` | `-Wmissing-field-initializers` | 2 |  |  |
+| `tests/object_connect/game/GameFlowTests.cpp` | `-Wmissing-field-initializers` | 2 |  |  |
+| `tests/object_fps_pvp/client/../world/WorldTestSupport.hpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/object_fps_pvp/client/ClientTests.cpp` | `-Wmissing-field-initializers` | 13 | 3 |  |
+| `tests/object_fps_pvp/client/ClientTests.cpp` | `C4458` |  |  | 1 |
+| `tests/object_fps_pvp/client/ClientTests.cpp` | `C4459` |  |  | 1 |
+| `tests/object_fps_pvp/client/ClientTests.cpp` | `C4996` |  |  | 2 |
+| `tests/object_fps_pvp/script/CorePvpScript.cpp` | `-Wmissing-field-initializers` | 4 |  |  |
+| `tests/object_fps_pvp/world/LocalTests.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/object_fps_pvp/world/MapLoadTests.cpp` | `-Wmissing-field-initializers` | 2 |  |  |
+| `tests/object_fps_pvp/world/SavesTests.cpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/object_fps_pvp/world/WorldTestSupport.hpp` | `-Wmissing-field-initializers` | 1 |  |  |
+| `tests/voxel_map_editor/GoxImportTests.cpp` | `C4458` |  |  | 1 |
+| **total (unique file:line:kind)** | | **290** | **27** | **29** |
+| lines containing "warning" (grep -ci) | | 1472 | 70 | 256 |
 
 ## 附錄 B：不屬於編譯警告、也不是 annotation 的 log 訊息
 
