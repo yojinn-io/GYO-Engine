@@ -1200,7 +1200,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 - **L3**（cpu，`render.extract`）：`ExtractLights` 抽三種光與環境光（相機的 `AmbientLight` 取代 `GlobalAmbientLight`、都沒有時是預設）；`Exposure` 抽進 `ExtractedCamera`（沒有元件＝9.7）；同一張圖以 sRGB 與 bytes 兩種格式用時是兩張貼圖、同格式只建一次；`MeshRenderStatus::LightsDropped`。
 - **L4**（cpu，model）：`GenerateTangents` 的解析案——平面四邊形（u 向右、v 向下）的 tangent＝世界的 u 方向、`B = w × cross(N, T)` 指向貼圖的上方；u 鏡射時 w 反號；uv 轉 90° 時 tangent 跟著轉；沒有 uv 或法線時不產生；`Validate` 的新規則；範例 FBX 經 loader 有 tangent、長度 1、和法線正交（誤差內）。
 - **L5**（shader，`sdl_gpu.shaders`）：`standard*.frag`、`standard_unlit*.frag` 嵌進去、資源數和 ABI 一致（4 個 sampler、1 個參數 uniform、storage buffer 2 個（unlit 0 個）、不宣告 `LinearColourUniform`）；`mesh3d.vert` 的 vertex input 數。
-- **L6**（gpu，`sdl_gpu.lighting`，Lavapipe；第 5.1 節的驗收）：16×16 的受光面，**方向光、點光、聚光、環境光各一案**，像素和 `PbrReference` 的值差 ≤ 2（bytes 目標、曲線 `None`、在 shader 裡編碼）；Hdr 相機（線性 variant＋tonemapping pass）同一場景差 ≤ 2；**法線圖翻轉受光的一側**（綠色朝上的圖在上方的光下比下方的光亮，`flipNormalMapY` 反過來）；非等比縮放的面的亮度照 inverse-transpose 的法線；ORM 的 R／G／B 各自只改 AO／roughness／metallic；emissive；`Exposure` 加 1 時打光的部分減半、unlit 不變；`unlit` 旗標的像素＝baseColor×貼圖；點光的 range 外是只有環境光；聚光錐外是只有環境光；沒有 tangent 的網格套法線圖時＝沒有法線圖。
+- **L6**（gpu，`sdl_gpu.lighting`，Lavapipe——CI 與 Linux 主機都明確指定 `lvp_icd`，第 19.5 節；第 5.1 節的驗收）：16×16 的受光面，**方向光、點光、聚光、環境光各一案**，像素和 `PbrReference` 的值差 ≤ 2（bytes 目標、曲線 `None`、在 shader 裡編碼）；Hdr 相機（線性 variant＋tonemapping pass）同一場景差 ≤ 2；**法線圖翻轉受光的一側**（綠色朝上的圖在上方的光下比下方的光亮，`flipNormalMapY` 反過來）；非等比縮放的面的亮度照 inverse-transpose 的法線；ORM 的 R／G／B 各自只改 AO／roughness／metallic；emissive；`Exposure` 加 1 時打光的部分減半、unlit 不變；`unlit` 旗標的像素＝baseColor×貼圖；點光的 range 外是只有環境光；聚光錐外是只有環境光；沒有 tangent 的網格套法線圖時＝沒有法線圖。
 - **L7**（gpu）：B1 前與 B1 的畫面不變——`sdl_gpu.pass3d`、`sdl_gpu.hdr`、`sdl_gpu.material` 原樣通過（`Vertex3D` 變 48 bytes、`Mesh3DVarying` 變長之後，unlit 的像素不變）。
 - **L8**（Metal，本機 Mac）：`sdl_gpu.lighting`、`sdl_gpu.material`、`sdl_gpu.pass3d` 在 Metal 上跑一次（CI 沒有 macOS 的 GPU 像素；小 target，不是重 GPU 量測）。結果記 dev_log；不是 CI 的判定。
 - **L9**：既有測試照過（`render.*`、`camera.module`、`sdl_gpu.*`、`ui.*`、model 的測試、`object_fps_pvp.*`）；第 19.5 節的突變全部 killed。
@@ -1229,7 +1229,12 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
   - model（MD-2、MD-6）：`GenerateTangents` 的 w 正負號反了；loader 不產生；`Validate` 不檢查 tangent 的數目。
   - `unlit` 一個只在 Q-B4-1 選 B 時有；選 A 時 29 個。超過門檻時先停下報數量與理由（A4 的先例）。
 - **既有突變**（D184）：find 落在本批改過的程式裡的（`Queue3d`、`ExtractMeshes3d`、`MeshVertices`、`SkinVertices`、`RenderImages::Use`、3D 的 vertex input 與 pipeline、`RecordPass3D` 的綁定、`ExtractHdr` 周邊、`Validate`、`UfbxImport`）全部重跑，改了 find 的照 B1 的做法列在 dev_log。
-- **在哪裡跑**（使用者 2026-11-30，`v8-arch-gyo2-linux-compute-render-b2-b4`）：建置、cpu、shader、突變、Lavapipe 的 gpu 在 Linux 主機 192.168.3.20 的 `~/Workspace/render-b4`；Mac 只跑 L8 的 Metal。逾時一律由 Python 包、逾時殺整個行程群組。
+- **在哪裡跑**（使用者 2026-11-30，`v8-arch-gyo2-linux-compute-render-b2-b4`；GPU 的分工是使用者同日「照這樣分工，轉給 B2 和 B4」，主會話轉交）：
+  - 建置、cpu、shader、突變、gpu 的判定都在 Linux 主機 192.168.3.20 的 `~/Workspace/render-b4`（SSH 只用 `id_ed25519_karasu_yomi`＋`IdentitiesOnly`；不改主機設定，要 sudo 的交使用者）。
+  - **gpu 的判定（L6、L7）只在 Lavapipe 上跑**，和 L1 linux-x64 同一個裝置，像素比對的結果才和 CI 一致；推上去之前先在這裡跑一遍。**明確指定裝置、不讓系統挑**：照 L1 的做法（`.github/workflows/cross-platform.yml:171-182`）找出唯一的 `lvp_icd*.json`、設 `VK_DRIVER_FILES` 與 `VK_ICD_FILENAMES` 指到它，`SDL_VIDEODRIVER=x11`、`xvfb-run`，並先存一份 `vulkaninfo --summary` 確認只看到 llvmpipe。主機上另有 `nvidia_icd.json`（驅動連不上，不處理），指定 ICD 就不會被挑到。
+  - **AMD Radeon 680M（RADV）不當判定的對照**：真顯示卡的像素可能和 Lavapipe 差幾個值。只用來看效能（打光、點光數量對幀時間的影響，RC-RP2 的量測），或抓真顯示卡才會出現的問題。在 Radeon 上量效能屬於重 GPU 量測：開跑前先向主會話說明要跑什麼、影響多大，取得使用者同意（`warn-before-heavy-local-runs`）；結果只記 dev_log、不是判定。
+  - Mac 只跑 L8 的 Metal。
+  - 逾時一律由 Python 包、逾時殺整個行程群組。
 
 ### 19.6 DI 定稿
 
@@ -1264,6 +1269,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 - SDL_GPU 的 storage buffer 在 Lavapipe／Metal 上做不到第 19.3 節第 6 點的排法 → 停下報實測與出處。
 - 要做 B2 的東西（`ShaderData`、材質檔、具名參數）或 C 段的陰影才走得通 → 停下回報。
 - 突變超過 30 個 → 停下報數量與理由。
+- 要在 Radeon（RADV）上量效能、或任何重 GPU 量測 → 先向主會話說明內容與影響，等使用者同意再跑。
 - 時間超過估計的 1.5 倍（54 h），或單一問題超過 2 小時 → 停下回報（`time-box-and-decision-gate`）。
 
 估時：28～36 h（未量；比第 5.1 節的 24～36 h 多 tangent 的依賴與光的 ABI）。
