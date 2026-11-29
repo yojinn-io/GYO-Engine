@@ -50,7 +50,9 @@ Owner：「任務卡」啟動 Logo（由 GYO2 重建主會話開出）。分支 
   - 數量：BL-1～BL-6（6 條）＋O-14、O-6 各改一段，上限 8 × 5＝40；本批 35 個。
 - 修訂 2 的審查之後（`d678ee81` 之後的 commit）：全量 `ctest -L "cpu|gpu"` 269/269；相關的 40 個 ctest 在最後一次改動後再跑一次全過。突變：boot_logo 22/22（6 個 find 隨 `BootLogoState.cpp` 搬家，第一次 stale）、`or-gate-*` 6/6（`or-gate-replaced-counted` survived：一個 World 只有一個計數旗標，替換時先扣再加是多餘的，拿掉那一行，改成 `or-gate-new-not-counted`，測試加「替換生成已結束的 World」）、`pvp-splash-*` 5/5、`ur-follow-*` 4/4（登記檔沒再改）。
 - 實機（使用者，這台 Mac）：Object_Connect 在修訂 2 上——Logo 期間沒有聲音、選單沒出來，淡完才進主選單、BGM 才響。使用者：「對，就是這樣」。
-- 本機 Mac 是 Intel（macos-x64，只做本機建置）；L1 三平台見 PR。
+- 本機 Mac 是 Intel（macos-x64，只做本機建置）。
+- L1（手動 dispatch，`d55f22ab`，run 46152311180）：`L1 / linux-x64`、`L1 / windows-x64`、`L1 / macos-arm64` 都 success。
+- Object_PvP 開給使用者看（這台 Mac，2026-11-29，`d55f22ab`，`--verbose` 的日誌；使用者還沒給看法）：視窗 1173 ms 打開就是 Logo，遊戲資料在 Logo 下面讀了 825 ms（1998 ms 讀完），3926 ms 進主菜單。
 
 ## 量測（`--verbose`，本機；同時有全量建置在背景跑，數字偏大）
 
