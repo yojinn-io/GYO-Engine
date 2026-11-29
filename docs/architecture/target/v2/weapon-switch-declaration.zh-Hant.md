@@ -11,11 +11,12 @@
 - ① Kernel 通用 Relationship：`v8-arch-gyo2-kernel-relationship-general`（#387）。
 - （net 批）
 - ② I1：武器實體掛在玩家的裝備欄。
+- （I2：撿起，訓練圖那一把）
 - （存檔批：`v8-arch-gyo2-save-loadout-rules` 的「身上」上繳、結算傳回、撤 D7）
 - ③ 這批：換槍，切換 `ActiveItem`。
 - ④ 背包、容器、搜屍：I4 起。
 
-整體順序 #387 → net 批 → I1 → 存檔批 → 換槍 → I4 起（`v8-arch-gyo2-weapon-switch-review-7`，使用者「照建議」）。這批要等 ①② 合併；存檔批和這批的先後，使用者沒有另外指定（影響第 4.1 節選 S1 還是 S2）。
+整體順序 #387 → net 批 #393 → I1（含 W1）→ I2 → 存檔批 → 換槍 → I4 起；I1、I2、存檔批三批接著合（`v8-arch-gyo2-inventory-i1-b`，改了 `-weapon-switch-review-7` 的順序；兩者使用者都是「照建議」）。這批要等 ①② 合併；存檔批和這批的先後，使用者沒有另外指定（影響第 4.1 節的出貨內容，見第 0.5 節）。
 
 ①② 合併以前，這份宣告只是計畫：
 
@@ -36,13 +37,16 @@
   - `v8-arch-gyo2-weapon-switch-f`、`-h`、`-i`、`-j`、`-l`、`-k`（`gyo2` 8f8dfa3e 起）
   - `v8-arch-gyo2-authority-hash-not-fixed-needs`（34e954e8）、`v8-arch-gyo2-save-loadout-rules`（a9790ca8）
   - `v8-arch-gyo2-weapon-switch-review-1`～`-7`（`-2a`、`-2b`）：使用者審 bd7873f7 第 10 節 7 項（dd8e13dc）
+  - `v8-arch-gyo2-weapon-switch-approved`：使用者核准 b9dfeb4e（「#384 #389 核准，動工」），順序不變
+  - `v8-arch-gyo2-inventory-i1-a`（`ActiveItem` 由 I1 引入）、`-b`（順序）、`-d`（子彈在 I1 做成物品）、`-e`（`:265` 在 I1 改）（`gyo2` 692bc14a 起）
   - `v8-arch-gyo2-inventory-u2-kernel-relationship`
   - `v8-arch-gyo2-inventory-u3`、`v8-arch-gyo2-inventory-u4`、`v8-arch-gyo2-inventory-u4-search-budget`（`gyo2` 3d76bbfa 起）
   - `v8-arch-gyo2-weapon-system-split`
   - `v8-arch-gyo2-weapon-model-u1-folders`
   - `v8-arch-gyo2-weapon-model-draw-hide-emptyhand`
 - 研究 #382：`inventory-equipment-research.zh-Hant.md`，分支 `claude/gyo2-inventory-research-d29919` 的 `960ef8b6`。用到第 3.1、3.3、4.1～4.3、5、7、10 節。
-- 模式配置宣告第 6 節：`mode-config-declaration.zh-Hant.md:265`，W1 與 W3 `loadout_switch`。那一句被 L2 與 `-review-2b`（拿掉開關）覆蓋，在這批的 PR 裡照 `-review-3` 的句子改（第 4.4 節）。
+- 模式配置宣告第 6 節：`mode-config-declaration.zh-Hant.md:265`，W1 與 W3 `loadout_switch`。那一句被 L2 與 `-review-2b`（拿掉開關）覆蓋；**改寫在 I1 的 PR（#390）裡做**，句子照 `-review-3`，這批不改（`v8-arch-gyo2-inventory-i1-e`，第 4.4 節）。
+- I1 統合宣告（#390）：`inventory-integration-declaration.zh-Hant.md`，分支 `claude/infallible-mayer-554ad2` 的 `c64dbfc6`。第 2.3 節列了這份要跟著改的地方，照第 0.5 節處理。
 - 批次表：`rebuild-batch-plan.zh-Hant.md` 第 90 行（W1／W2）。
 - 前一批：`weapon-model-apply-declaration.zh-Hant.md`、`docs/dev_logs/2026_11_28_gyo2_weapon_model_apply.zh-Hant.md`。
 
@@ -115,12 +119,12 @@ L1 時，核心 PvP 只多一個永遠是 0 的 `select`，整個核心 PvP 可�
 | 核心 PvP 的裝備欄 | 只有 Nailer | 帶什麼照玩家的裝備（第 4.1 節），可以有 AK。帶 AK 的玩家多一個武器實體 |
 | `ActiveItem` | 只在練習場 | 一律存在（不設開關，`-review-2b`） |
 | `select`、hold `Fire` | 核心 PvP 永遠 0 | 兩個模式都真的會用到 |
-| 核心 PvP 的 `rulesDigest` | 不變 | 不設玩法組，`sets` 不變。AK 的定義若放進模式的清單（照 W1／I1，第 9 節）才變 |
+| 核心 PvP 的 `rulesDigest` | 不變 | 不設玩法組，`sets` 不變。AK 的定義若放進模式的清單（照 W1／I1，第 9 節）才變。**待 I1 定案後照改**：照 #390，AK 加進遊戲內容的安裝清單，模式不列，`rulesDigest` 因清單多一把而變（第 0.5 節） |
 | 核心 PvP 的權威 digest | 只有 `PlayerInput` 那一欄 | 多了 `ActiveItem`、AK 的武器實體（`Item`、`Magazine`、`WeaponTiming`、`ItemIn`） |
 | 實體編號 | 不變 | 可能位移：帶的武器實體數不同，之後生成的實體拿到的編號會不同（第 6 節的投影照 `Owner` 對應） |
 | 存檔與 Match 對外的回報 | 不變 | 這批不碰。Gateway D7 的存檔服務（`PlayerSave.hpp`、`SaveSync.hpp`、`MatchSaves`）照 `v8-arch-gyo2-save-loadout-rules` 會撤掉，另一批做、時機待定；這批不讀不寫它，也不靠它給裝備，所以撤掉在這批之前或之後都不用改這批。「身上」上繳 Match、結算傳回 Client 的資料結構與 codec 是存檔那一批的事，這批不加 |
 | 驗證 | 整個核心 PvP 逐位元比 | 分兩部分：只拿 Nailer、不換槍的場次逐位元比結果；換槍與 AK 的場次另寫 world、rollback、network 測試（第 5、6 節） |
-| `mode-config-declaration.zh-Hant.md:265` | 照舊 | 這批的 PR 裡改成 `-review-3` 的句子（第 4.4 節） |
+| `mode-config-declaration.zh-Hant.md:265` | 照舊 | I1 的 PR 裡改成 `-review-3` 的句子，這批不改（`-inventory-i1-e`，第 4.4 節） |
 
 使用者審過：「沒問題」（`v8-arch-gyo2-weapon-switch-review-1`）。
 
@@ -134,6 +138,21 @@ L1 時，核心 PvP 只多一個永遠是 0 的 `select`，整個核心 PvP 可�
 - 武器幾把、裝備欄幾格、有沒有等級，只放在資料裡（玩家的存檔、角色資料、模式配置的規則）。
 - digest 是每個 component 各自的 `HashValue`，實體與 component 有幾個就算幾個，不寫死數量；`ActiveItem.slot` 是 `std::uint8_t` 的欄位編號；`select` 指到沒有武器的欄就不理。所以 1 把、2 把、N 把都成立。
 - 這份宣告裡的「兩把」「Nailer＋AK」「主、副」都是**資料**，不是規則、判定或 hash 的前提。測試的規則部分用 0、1、2、3 把的裝備各跑（第 5 節）。
+
+### 0.5 待 I1 定案後照改（#390 統合宣告第 2.3 節）
+
+I1 統合宣告（#390，`c64dbfc6`）第 2.3 節列了這份要跟著改的地方。它們照的是使用者已定的決定（`-inventory-i1-a`、`-b`、`-d`、`-e`、`-weapon-data-b`），不必重新核准；但 I1 還沒定案、還沒合併，所以這裡只**標明**，正文原句留著，旁邊標「待 I1 定案後照改」。I1 合併後、開工時照 I1 的定案改寫正文；改的時候若發現某一處改變了已核准的規則意思，照第 8.2 節停下。
+
+| # | 這份的位置 | 原句 | #390 第 2.3 節的改法 | 會不會改變已核准規則的意思 |
+|---|---|---|---|---|
+| 1 | 第 2.2 節 | 模式規則表有 `weapons`、`items` | 遊戲內容的兩張安裝清單（S1、S2），模式不列 | 不會：原句本來就寫「照 W1／I1」 |
+| 2 | 第 4.1 節「模式」、第 0.4 節、第 4.2 節 `rulesDigest`、第 8.3 節 (b) | AK 放進 W1／I1 定的清單；放在模式裡才改模式 json、才變 `rulesDigest` | AK 加進 `weapons/weapons.json`、`items/items.json`，兩個模式 json 都不動；`rulesDigest` 因清單多一把而變；`ModeTests.cpp:42-56` 不動 | 不會：原句已列「不在模式裡」這一支 |
+| 3 | 第 4.1 節「裝備怎麼放」、第 5 節、第 8.2 節 | 測試 T1；出貨 S1／S2／S4 | T1 用 I1 的 S7 入口；S2（暫時的開發參數）、S4（I1 的暫時給法）不再需要 | 換槍規則不變；**出貨的選項變少**：存檔批在這批之後才合時，S1 用不了、S2 也沒了，照第 8.2 節停下（不是規則意思的改變，是動工條件） |
+| 4 | 第 4.2 節「權威資料」 | 這批新加 `ActiveItem{slot, since}` | `ActiveItem{slot}` 由 I1 引入（固定登記、初值＝第 1 個有武器的格，照裝備欄的格序）；這批加 `since` 與目標 | 不會：初值、存在、複製、回滾的規則與已核准的相同，只是換一批做（`-inventory-i1-a`） |
+| 5 | 第 4.3 節「第一人稱」 | 這批把 `viewmodels` 改成從 `weapon.json` 讀、拿掉 `kViewmodelWeapon` | I1 已做（C3）；這批只做多把切換顯示與收槍、拔槍片段 | 不會：這批的範圍變小 |
+| 6 | 第 6 節第一部分 | 「只拿 Nailer」照 I1 或存檔批留下的給法 | 用 S7 入口給每個玩家一把 Nailer（I1 第 6 節的同一個做法） | 不會：`-review-5` 已寫由 I1 重寫 |
+| 7 | 第 4.2 節規則 1（`-inventory-i1-d` 帶來的，不在第 2.3 節） | 換槍中止換彈，彈藥不補 | 子彈在 I1 做成物品、換彈從身上扣；「不補」＝中止的換彈不改彈匣、也不扣身上的子彈 | 看 I1 的扣法：換彈結束才扣→不會；換彈開始就扣→會，照第 8.2 節停下 |
+| 8 | 第 4.4 節 | 這批改 `:265` | I1 的 PR 改（`-inventory-i1-e`） | 已改（使用者定的，從核准清單拿掉，第 10 節） |
 
 ---
 
@@ -174,7 +193,7 @@ L1 時，核心 PvP 只多一個永遠是 0 的 `select`，整個核心 PvP 可�
 - 物品定義 `items/<item>/item.json`：
   - `slots` 寫能放哪種欄。
   - `weapon` 引用 W1 的 `weapon.json`。
-- 模式規則表有 `weapons`（W1）與 `items`（I1），兩者都進 `rulesDigest`。
+- 模式規則表有 `weapons`（W1）與 `items`（I1），兩者都進 `rulesDigest`。**（待 I1 定案後照改）**：照 #390，是遊戲內容的兩張安裝清單 `weapons/weapons.json`、`items/items.json`（統合宣告 S1、S2），模式不列；兩者都進 `rulesDigest`。
 - 武器實體帶 `Item`（定義的索引）、`Magazine`（私人）、`WeaponTiming`（`nextShotTick`、`reloadEndTick`，私人）。
 - 武器實體以 `ItemIn{holder = 玩家, slot = 主武器}` 掛在玩家的裝備欄。裝備欄的清單放角色資料。
 - `UseWeapons` 讀玩家「目前那一欄」的武器實體。② 只有一欄，那一欄就是主武器。
@@ -341,6 +360,7 @@ W1 照 F1 另開一批，這一節不寫。下面三步都在 ①② 合併之�
 
 - 不設玩法組（`-review-2b`），不放起始裝備、不限制能帶什麼（`-review-2a`、`v8-arch-gyo2-save-loadout-rules`）。
 - AK 的武器與物品定義放進 W1／I1 定的定義清單。W1 的計畫是模式 `rules` 的 `weapons`；「模式不限制能帶什麼」之後還放不放在模式裡，由 W1／I1 照存檔規則定，這批照它們（第 9 節）。放在模式裡時，`core_pvp.json` 與 `sandbox.json` 都加 AK；不在模式裡時，兩個 json 都不動。
+  - **（待 I1 定案後照改）**：照 #390，AK 加進 `weapons/weapons.json` 與 `items/items.json`，兩個模式的 json 都不動；`rulesDigest` 因清單多一把而變。
 - 兩個模式其他的規則（移動、傷害、arena、其他玩法組）不動。
 
 **裝備怎麼放**（換槍規則不管來源；這裡只定這批的測試與出貨內容怎麼讓玩家手上有槍）
@@ -351,7 +371,7 @@ W1 照 F1 另開一批，這一節不寫。下面三步都在 ①② 合併之�
 
 | 選項 | 做法 | 暫時？ |
 |---|---|---|
-| **T1（推薦）** | 測試直接把 N 把（0～3）武器實體掛進玩家的裝備欄：有 I1 的「裝備進場」入口就用它，沒有就由測試的 helper 生成實體＋`ItemIn` | 不是暫時：換槍規則本來就只看裝備欄 |
+| **T1（推薦）** | 測試直接把 N 把（0～3）武器實體掛進玩家的裝備欄：有 I1 的「裝備進場」入口就用它，沒有就由測試的 helper 生成實體＋`ItemIn`。**（待 I1 定案後照改）**：照 #390，用 I1 的 S7 入口（統合宣告的「身上」清單） | 不是暫時：換槍規則本來就只看裝備欄 |
 | T2 | 測試寫一份 Client 存檔的「身上」，走進場的路 | 要等存檔那一批；換槍測試會綁在存檔的格式上 |
 
 推薦 T1：換槍測的是「有 N 把時怎麼換」，不該跟著存檔格式改。存檔怎麼變成裝備，由存檔那一批自己測。
@@ -368,6 +388,8 @@ W1 照 F1 另開一批，這一節不寫。下面三步都在 ①② 合併之�
 S2 的理由：開發參數只在 Match 端、一行就能拿掉，換槍規則不知道它的存在；和最終方向一樣是「Match 照進場時給的清單生成武器實體」，只是清單暫時從參數來，不是從 Client 的存檔來。
 
 動工時先看 I1 與存檔那一批的進度，再在 S1、S2、S4 之間選；選 S2 或 S4 時，PR 與 dev_log 寫明是暫時做法和拿掉的條件。
+
+**（待 I1 定案後照改）**：照 #390，S2、S4 不再需要（I1 沒有暫時給法；`-weapon-data-b` (2) 不用過渡期寫法），出貨只剩 S1（和 S3，要使用者同意）。存檔批若在這批之後才合，S1 用不了，照第 8.2 節停下（第 0.5 節）。
 
 **文件**：
 
@@ -390,7 +412,7 @@ S2 的理由：開發參數只在 Match 端、一行就能拿掉，換槍規則�
 
 **權威資料**：
 
-- 新 component `ActiveItem{slot, since}`，放在玩家身上。
+- 新 component `ActiveItem{slot, since}`，放在玩家身上。**（待 I1 定案後照改）**：照 #390 與 `-inventory-i1-a`，`ActiveItem{slot}`（固定登記、一律存在、初值、公開複製、回滾）由 I1 引入；這批只加 `since` 與目標。下面四點的規則不變，只是改由 I1 做。
   - 固定登記、一律存在，不屬任何玩法組（`-review-2b`）。
   - 生成或重生時，`slot`＝第 1 個有武器的欄；裝備欄空的時候 `slot`＝0（沒拿槍）。
   - 公開複製：對手要知道你拿哪一把。
@@ -406,6 +428,7 @@ S2 的理由：開發參數只在 Match 端、一行就能拿掉，換槍規則�
 1. 開始換：玩家活著、沒在換，`select` 指到另一個有武器實體的欄。
    - `since = now`，記下目標。
    - 舊武器的換彈中止：`WeaponTiming.reloadEndTick = 0`，彈藥不補。
+   - **（待 I1 定案後照改）**：子彈在 I1 做成物品，換彈從身上的子彈物品扣（`-inventory-i1-d`）。「彈藥不補」的意思是中止的換彈不改彈匣、也不扣身上的子彈；I1 若在換彈開始時就扣，中止時怎麼算就是規則的意思改變，照第 8.2 節停下。
 2. 收槍：`now < since + ticks(舊.hideSeconds)` 的期間不能開槍、不能換彈，`select` 不理。
 3. 到 `since + ticks(舊.hideSeconds)` 那一步：目前的欄＝目標。
 4. 拔槍：到 `since + ticks(舊.hide) + ticks(新.draw)` 為止，一樣不能開槍、不能換彈。
@@ -421,7 +444,7 @@ S2 的理由：開發參數只在 Match 端、一行就能拿掉，換槍規則�
 **預期的權威差異**（兩個模式相同）：
 
 - 多了 `ActiveItem`（每個玩家都有）；帶 AK 的玩家多了 AK 的武器實體（`Item`、`Magazine`、`WeaponTiming`、`ItemIn`）；`PlayerInput` 多了 `select` 與 hold `Fire`。每一幀的權威 digest 都會變。
-- `rulesDigest`：AK 的定義放進模式的清單時才變（第 4.1 節）。舊版的 Client 連新版的 Match，codec 版本 4 不同；`rulesDigest` 不同時照現有的 `ContentMismatch` 擋下來。
+- `rulesDigest`：AK 的定義放進模式的清單時才變（第 4.1 節）。**（待 I1 定案後照改）**：照 #390 一定變（安裝清單多一把）。舊版的 Client 連新版的 Match，codec 版本 4 不同；`rulesDigest` 不同時照現有的 `ContentMismatch` 擋下來。
 - 帶的武器實體數不同時，之後生成的實體編號可能位移。
 - 只拿 Nailer、不換槍的場次，對戰結果逐位元不變（第 6 節第一部分）。
 
@@ -429,7 +452,7 @@ S2 的理由：開發參數只在 Match 端、一行就能拿掉，換槍規則�
 
 **第一人稱**：
 
-- `PresentationContent::viewmodels`：每把武器一個 `ViewmodelDefinition`，從 `weapon.json` 的視角索引讀。拿掉寫死的 `kViewmodelWeapon`。
+- `PresentationContent::viewmodels`：每把武器一個 `ViewmodelDefinition`，從 `weapon.json` 的視角索引讀。拿掉寫死的 `kViewmodelWeapon`。**（待 I1 定案後照改）**：照 #390，這一條 I1 已做（統合宣告 C3）；這批只做多把同時載入後的切換顯示與收槍、拔槍片段。
 - `AddViewmodel`：每把武器各生成一組零件；`ViewmodelPart` 加武器的定義索引。
 - `PoseViewmodel`：只畫目前那一欄的武器那一組，其他組的 `RenderLayers` 遮罩為 0。
 - 片段的選法（`ViewmodelClipAt`）加兩段，排在換彈之前：
@@ -466,10 +489,7 @@ S2 的理由：開發參數只在 Match 端、一行就能拿掉，換槍規則�
 
 ### 4.4 文件
 
-- `mode-config-declaration.zh-Hant.md:265`（這批的 PR 裡改；句子照 `-review-3`，使用者「可以。」）：
-  - 現在：「W3 的背包切換另成一個玩法組 `loadout_switch`（武器實體、切換的 component 固定登記；核心 PvP 不開＝只有一把、不出現切換的 component）」。
-  - 改成：「W3 的換槍不另設玩法組：武器實體與 `ActiveItem` 固定登記、一律存在；能不能換，由裝備欄裡有幾把武器決定（只有一把時 `select` 不理）。練習場和戰場同一套規則（`v8-arch-gyo2-weapon-switch-l`）。裝備從哪裡來見 `v8-arch-gyo2-save-loadout-rules`。」
-  - 同一格「核心 PvP 模式」欄裡 W1 的那半句（「`weapons` 只列 nailer_v2…A/B 相同」）講的是 W1 那一批，不改。
+- `mode-config-declaration.zh-Hant.md:265`：**這批不改**。`:181` 與 `:265` 都在 I1 的 PR（#390）裡一起改，`:265` 用 `-review-3` 定的句子（`v8-arch-gyo2-inventory-i1-e`，使用者「照建議」；理由：兩邊改同一行會衝突，兩行的前提都已被推翻，在 I1 一次對上新設計）。開工時確認 gyo2 上的 `:265` 已是 `-review-3` 的句子；不是時回報主會話，這批仍不改。
 - `docs/object_fps_pvp/assets.zh-Hant.md`：第 4.1 節的改動。
 - dev_log。
 - HANDOFF 由主會話記。
@@ -494,7 +514,7 @@ S2 的理由：開發參數只在 Match 端、一行就能拿掉，換槍規則�
 **出貨的內容**：
 
 - 「兩個模式的武器與裝備相同」的內容測試不做（`-review-4`）。
-- 選 S2 時：沒給開發參數，玩家沒有裝備；給了，就是參數列的那幾把。
+- 選 S2 時：沒給開發參數，玩家沒有裝備；給了，就是參數列的那幾把。**（待 I1 定案後照改）**：S2 拿掉時這條一起拿掉（第 4.1 節）。
 
 **預測**（rollback 測試，兩個模式各跑）：
 
@@ -537,7 +557,7 @@ base＝這批開工時的 `origin/gyo2`（② 已合併；存檔批若已合併�
 
 **第一部分：只拿 Nailer、不換槍的場次，逐位元一致**（兩個模式各一場）
 
-- 裝備和 base 相同：每個玩家一把 Nailer，用 base 那時的給法。I1 改成從存檔讀裝備之後，「只拿 Nailer」場次的設定方式要重寫，這件由 I1 宣告處理（`-review-5`）；這批照 I1（或存檔批）留下的給法設定，不另做。另加一個變體：同樣的場次但每個玩家再多帶一把 AK、從不換，結果也要相同（多一個實體不改結果）。
+- 裝備和 base 相同：每個玩家一把 Nailer，用 base 那時的給法。I1 改成從存檔讀裝備之後，「只拿 Nailer」場次的設定方式要重寫，這件由 I1 宣告處理（`-review-5`）；這批照 I1（或存檔批）留下的給法設定，不另做。**（待 I1 定案後照改）**：照 #390，用 S7 入口給每個玩家一把 Nailer（I1 第 6 節的同一個做法）；子彈在 I1 做成物品（`-inventory-i1-d`），身上的子彈也照 I1 第 6 節的給法放。另加一個變體：同樣的場次但每個玩家再多帶一把 AK、從不換，結果也要相同（多一個實體不改結果）。
 - 同一份輸入腳本：`select` 一直是 0；開槍用 press `Fire`。Nailer 不讀 hold `Fire`，腳本裡的 hold 照實際的按鍵寫。
 - 整個權威 digest 會變（第 4.2 節），所以不用前一批的 `ab.py` 比 digest，改用投影 probe：每一幀投影出結果，逐幀逐位元比較，預期全部相同。
 - 投影的內容，照 U3 的要求：
@@ -584,7 +604,7 @@ base＝這批開工時的 `origin/gyo2`（② 已合併；存檔批若已合併�
 | 1 | AK 的素材與定義（第 4.1 節） | 實作 Opus／high（這張卡） | 半天 |
 | 2 | 權威、輸入、協議（第 4.2 節）＋world／rollback／network 測試，兩個模式各跑 | 實作 Opus／high | 一天 |
 | 3 | 呈現與擺放初值（第 4.3 節）＋Client 測試 | 實作 Opus／high | 一天 |
-| 4 | 第 6 節的兩部分、相關突變、`:265` 與其他文件、dev_log；第 8.3 節 (a) 的 1～5 由另一個檢證者照實際資料確認 | 實作 Opus／high；檢證者 Opus／high（不是實作者，只拿第 6 節、第 8.3 節與 probe 的輸出） | 半天 |
+| 4 | 第 6 節的兩部分、相關突變、文件（第 4.4 節；`:265` 不在這批）、dev_log；第 8.3 節 (a) 的 1～5 由另一個檢證者照實際資料確認 | 實作 Opus／high；檢證者 Opus／high（不是實作者，只拿第 6 節、第 8.3 節與 probe 的輸出） | 半天 |
 | 5 | 設計審查；純粹的 Code Review | 審查 Opus／high；純粹的 Code Review Fable／high | 半天 |
 | 6 | draft PR，手動 dispatch L1；使用者看畫面調擺放 | — | — |
 
@@ -598,7 +618,8 @@ base＝這批開工時的 `origin/gyo2`（② 已合併；存檔批若已合併�
 
 - 開工時 ① 或 ② 還沒合併。
 - I1 的裝備欄、`ItemIn` 的形狀讓第 4.2 節規則的意思改變時（`-review-6`；只是名字或欄位位置不同時，照 I1 改，不停）。
-- 動工時 S1、S2、S4 都用不了（第 4.1 節）。
+- 動工時 S1、S2、S4 都用不了（第 4.1 節）。**（待 I1 定案後照改）**：S2、S4 拿掉後＝動工時存檔批還沒合併（S1 用不了）。
+- I1 的子彈扣法讓「換槍中止換彈、彈藥不補」的意思改變時（第 4.2 節規則 1）。
 - 第 6 節第一部分的投影有任何不同，或有實體編號對不到玩家。
 - 核心 PvP 的既有測試（含 network cross、Go `services`）要改判定才能過，而第 8.3 節沒有列。
 - 要改 Engine（renderer、Kernel、net Module、rollback Module）。
@@ -629,7 +650,7 @@ base＝這批開工時的 `origin/gyo2`（② 已合併；存檔批若已合併�
 
 **(b) 既有測試，只改輸入、不改判定**
 
-- `ModeTests.cpp:42-56`（同樣的值換一種寫法，digest 相同）：AK 的定義放進模式的清單時，測試寫的兩份（`core_pvp`、換寫法的 `copy`）跟著加；不放時不動。判定不變。
+- `ModeTests.cpp:42-56`（同樣的值換一種寫法，digest 相同）：AK 的定義放進模式的清單時，測試寫的兩份（`core_pvp`、換寫法的 `copy`）跟著加；不放時不動。判定不變。**（待 I1 定案後照改）**：照 #390 模式不列武器，這條不動；`rulesDigest` 的比較改成 I1 之後的形，照 I1。
 - `ModeTests.cpp:30-40`、`WorldTests.cpp:456`：比的是出貨的 `rulesDigest`，判定不變。
 - `GameplaySetTests`、`InteractionTests`、`SceneTests` 用的是測試自己寫的 `core_pvp`（沒有組），不受出貨內容影響，不動。
 - Go `services/cmd/services/main_test.go:16`：模式清單不變。
@@ -649,19 +670,26 @@ base＝這批開工時的 `origin/gyo2`（② 已合併；存檔批若已合併�
 - AK 的 TPS 和 FPS 是同一個模型（51 個網格）。第三人稱每個對手多 51 個網格的成本沒量過；沒觀測到問題就不處理。L2 之後核心 PvP 也有這個成本。
 - Lyra 的 QuickBar／EquipmentDefinition 的細節：沒有源碼。
 - J 表的數值是初值，沒有試打。L2 之後 AK 也進核心 PvP，平衡由使用者打過再調（J）。
-- 武器與物品的定義清單放哪裡：W1 的計畫是模式 `rules` 的 `weapons`。「模式不限制能帶什麼」之後，玩家帶進一把模式清單沒有的槍時怎麼辦，要 W1／I1 照存檔規則定。這批照它們，不自己定。
+- 武器與物品的定義清單放哪裡：W1 的計畫是模式 `rules` 的 `weapons`。「模式不限制能帶什麼」之後，玩家帶進一把模式清單沒有的槍時怎麼辦，要 W1／I1 照存檔規則定。這批照它們，不自己定。#390 的答案：遊戲內容的安裝清單、模式不列（第 0.5 節），I1 合併後照改。
 - 存檔批與這批誰先：整體順序寫存檔批在前，但使用者沒有另外指定兩者的先後（`-review-7`）。動工時看存檔批合併了沒，決定第 4.1 節選 S1 還是 S2。
 - AGENTS.md §14.4 的條文：現在的 AGENTS.md 已拿掉第 14 節，`agents/navigator.md` 仍引用「§14.4 的 1～5」。第 8.3 節照 `9dbed417^` 的 AGENTS.md 第 14.4 節寫。
 
 ## 10. 動工前核准的清單
 
-第 3 節六項、第 10 節舊版 7 項都審過了（`-review-1`～`-7`）。使用者在主會話確認時，看的是這幾項：
+**已核准**：使用者 2026-11-29 在主會話「#384 #389 核准，動工」，核准的是 head `b9dfeb4e` 的這份清單，第 8.3 節 (a) 的驗收放寬一併核准；順序不變，#387 與 I1 都合併後由主會話通知開工（`v8-arch-gyo2-weapon-switch-approved`）。
+
+核准後的兩次調整（都照使用者已定的決定，不重新核准）：
+
+- 原第 4 項「`:265` 換成 `-review-3` 的句子」拿掉：改在 I1 的 PR 做（`v8-arch-gyo2-inventory-i1-e`，使用者「照建議」）。
+- 第 3、8 項旁加註：第 0.5 節的「待 I1 定案後照改」；順序照 `-inventory-i1-b`。
+
+核准時看的項目（編號照核准時，第 4 項已拿掉）：
 
 1. 第 0.4 節：L2 的影響範圍（審過，「沒問題」）。
 2. 第 0.2、0.4 節：不設 `loadout_switch` 玩法組，`ActiveItem` 一律存在（`-review-2b`）；裝備從哪裡來不寫死、模式 json 不放起始裝備（`-review-2a`）；「權威 hash 不依賴固定的玩法需求」一段。
-3. 第 4.1 節「裝備怎麼放」：測試 T1；出貨 S1／S2（S2 是存檔批之前的暫時做法）。**這一項還沒審過**（S1～S4 是在 bd7873f7 之後加的）。
-4. 第 4.4 節：`:265` 換成 `-review-3` 的句子（審過，「可以。」）。
+3. 第 4.1 節「裝備怎麼放」：測試 T1；出貨 S1／S2（S2 是存檔批之前的暫時做法）。待 I1 定案後照改：T1 用 S7 入口，S2、S4 拿掉（第 0.5 節第 3 列）。
+4. （拿掉：`:265` 改在 I1 的 PR，`-inventory-i1-e`。）
 5. 第 5、6 節：第一部分不變；第二部分由新測試守；「只有一把時 `select` 不理」的測試與突變；拿掉「兩個模式的武器與裝備相同」（審過，「可以。」）。
 6. 第 8.3 節 (a)：驗收範圍的 1～5；「只拿 Nailer」場次的設定方式由 I1 宣告重寫（審過，「同意。」）。
-7. 第 8.1、8.2 節：停止條件與估計，已照 `-review-6` 改三處（審過，「可以。」）。
-8. 順序：#387 → net 批 → I1 → 存檔批 → 換槍 → I4 起；這批在 #387 與 I1 合併後開工（審過，「照建議」）。
+7. 第 8.1、8.2 節：停止條件與估計，已照 `-review-6` 改三處（審過，「可以。」）。第 8.2 節多兩條標注（第 0.5 節第 3、7 列）。
+8. 順序：#387 → net 批 → I1 → 存檔批 → 換槍 → I4 起；這批在 #387 與 I1 合併後開工（審過，「照建議」）。之後由 `-inventory-i1-b` 改成 #387 → net 批 #393 → I1 → I2 → 存檔批 → 換槍 → I4 起；開工條件不變。
