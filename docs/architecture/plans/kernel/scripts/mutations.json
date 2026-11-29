@@ -8428,6 +8428,275 @@
       "expect": "\\[kr\\-same\\-parent\\-then\\-despawn\\]"
     },
     {
+      "id": "krg-detach-kept",
+      "what": "when a target is despawned, the sources of its Detach relationships keep their relationship (OnRemove runs, the cell stays). Only it catches the Detach work leaving the source cell (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 34",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        columns_[kind->row->source]->Erase(source);",
+      "replace": "                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        (void)kind;",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-detach\\-on\\-target\\-despawn\\]"
+    },
+    {
+      "id": "krg-detach-as-despawn",
+      "what": "a Detach relationship is expanded as a Despawn one at a sync point: the items and the locker go with their target (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 34",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                        if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {",
+      "replace": "                        if (expandLinked) {",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "(?=[\\s\\S]*\\[krg\\-detach\\-on\\-target\\-despawn\\])[\\s\\S]*\\[krg\\-lock\\-released\\]"
+    },
+    {
+      "id": "krg-despawn-as-detach",
+      "what": "the kernel's own row of the relationship table records ChildOf as Detach: a parent's children stay. Unlike kr-linked-off (the sync point's expansion off), it changes the declaration the table keeps, so every path (sync point, immediate change, Host) reads Detach (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel DI-KS 34",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/Registry.cpp",
+      "find": "    data.relationships.push_back(RelationshipRecord{childOf, children, ChildOf::kRelationship, RelationshipOpsOf<ChildOf>()});",
+      "replace": "    data.relationships.push_back(RelationshipRecord{childOf, children, RelationshipKind{ChildOf::kRelationship.source, ChildOf::kRelationship.target, OnTargetDespawn::Detach, ChildOf::kRelationship.sources}, RelationshipOpsOf<ChildOf>()});",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[kr\\-linked\\]"
+    },
+    {
+      "id": "krg-author-despawn-as-detach",
+      "what": "Registrar::Relationship<R>() records every author's relationship as Detach, whatever R declares: an author's Despawn relationship leaves its sources (step 3 of v8-arch-gyo2-kernel-relationship-general adds it: the declaration's 9.2 has no mutant for an author's Despawn, and krg-despawn-as-detach on the kernel's row does not reach it) (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 34",
+        "kernel-relationship-general-declaration 6.1",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/Registry.cpp",
+      "find": "    data.relationships.push_back(Detail::RelationshipRecord{sourceId, targetId, kind, ops});",
+      "replace": "    kind.onTargetDespawn = OnTargetDespawn::Detach;\n    data.relationships.push_back(Detail::RelationshipRecord{sourceId, targetId, kind, ops});",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-author\\-despawn\\]"
+    },
+    {
+      "id": "krg-detach-no-onremove",
+      "what": "the Detach work takes the source's relationship without its OnRemove (and its Remove observers) (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 34",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        columns_[kind->row->source]->Erase(source);",
+      "replace": "                        columns_[kind->row->source]->Erase(source);",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-detach\\-on\\-target\\-despawn\\]"
+    },
+    {
+      "id": "krg-detach-ignores-q3",
+      "what": "the Detach work does not leave alone a source whose relationship this phase replaces (the user's Q3 kept for Despawn only): an item moved out of a container despawned in the same phase is taken out, then put in again (OnRemove and OnAdd) (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                        if (std::binary_search(kind.rewired.begin(), kind.rewired.end(), source)) continue;  // Q3: its record decides",
+      "replace": "                        if (kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn && std::binary_search(kind.rewired.begin(), kind.rewired.end(), source)) continue;",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-detach\\-q3\\]"
+    },
+    {
+      "id": "krg-detach-before-linked",
+      "what": "a despawned entity's Detach work runs before the subtrees of its Despawn relationships (Bevy's on_despawn before on_discard reversed) (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 34",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                if (!detached.detached.empty()) pending.push_back(std::move(detached));\n                for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});\n            }\n        }",
+      "replace": "                for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});\n                if (!detached.detached.empty()) pending.push_back(std::move(detached));\n            }\n        }",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "(?=[\\s\\S]*\\[krg\\-mixed\\-actions\\])[\\s\\S]*\\[krg\\-source\\-in\\-two\\-kinds\\]"
+    },
+    {
+      "id": "krg-own-despawn-ignored",
+      "what": "the Detach work does not skip a source this phase despawns itself: an item with a larger id than its container gets a Detach OnRemove before its own despawn (S1) (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source)) continue;",
+      "replace": "                        if (!alive(source)) continue;",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-source\\-own\\-despawn\\]"
+    },
+    {
+      "id": "krg-table-first-only",
+      "what": "the apply steps keep only the first row of the relationship table (ChildOf): an author's relationship is a plain component there (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 30",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = std::find(relationships.givenTargets.begin(), relationships.givenTargets.end(),\n                                         row.target) != relationships.givenTargets.end();",
+      "replace": "        for (const Detail::RelationshipRecord& row : std::span(data_->relationships).first(1)) {\n            const bool given = std::find(relationships.givenTargets.begin(), relationships.givenTargets.end(),\n                                         row.target) != relationships.givenTargets.end();",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-item\\-in\\-container\\]"
+    },
+    {
+      "id": "krg-same-target-keeps-old-data",
+      "what": "an insert naming the same target again does not write the new value (the old program's stamp only): the new slot is lost (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 30",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                        winner.value->PutInto(sources, winner.entity, stamp);",
+      "replace": "                        (void)sources;",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-same\\-target\\-new\\-data\\]"
+    },
+    {
+      "id": "krg-restore-flag-shared",
+      "what": "a restore that names one relationship's target puts back every target as given (one flag for the whole phase): HeldItems is not kept when only Children is named (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 12",
+        "kernel DI-KS 33",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = std::find(relationships.givenTargets.begin(), relationships.givenTargets.end(),\n                                         row.target) != relationships.givenTargets.end();",
+      "replace": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = !relationships.givenTargets.empty();",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-restore\\-per\\-kind\\]"
+    },
+    {
+      "id": "krg-restore-keeps-dangling",
+      "what": "a restore leaves an author's (Detach) relationship naming a target it despawns: only the Despawn relationships' sources lose theirs (6.4 item 4: whatever the action). Unlike kr-restore-keeps-dangling, ChildOf still loses its (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 12",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source)) continue;",
+      "replace": "                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source) || (!expandLinked && kind->row->kind.onTargetDespawn == OnTargetDespawn::Detach)) continue;",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-restore\\-target\\-gone\\]"
+    },
+    {
+      "id": "krg-host-childof-only",
+      "what": "the Host's World::Insert keeps the target of ChildOf only: an author's source is put as a plain component (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 30",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/include/engine/kernel/World.hpp",
+      "find": "        if constexpr (kRelationshipSource<T>) {\n            Detail::TypedBox<T> box(std::move(value));",
+      "replace": "        if constexpr (std::is_same_v<T, ChildOf>) {\n            Detail::TypedBox<T> box(std::move(value));",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-host\\]"
+    },
+    {
+      "id": "krg-hook-path-childof-only",
+      "what": "the records hooks made (the hook queue's step 0, and the hook rounds) keep only ChildOf: a hook's ItemIn is put as a plain component. Every application shares the phase, so the mutant tells the hook's records by Record::emitterHook (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 30",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            if (Kind* kind = kindOf(winner.id)) {",
+      "replace": "            if (Kind* kind = winner.emitterHook && winner.id != 0 ? nullptr : kindOf(winner.id)) {",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-hook\\-queue\\-phase\\]"
+    },
+    {
+      "id": "krg-one-keeps-both",
+      "what": "a SourcesPerTarget::One relationship replaces no one: the seat lists two passengers (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 34",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                if (kind.row->kind.sources == SourcesPerTarget::One) {",
+      "replace": "                if (false) {",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-one\\-replace\\]"
+    },
+    {
+      "id": "krg-one-first-wins",
+      "what": "of two sources this phase adds for one One target, the first attached stays and the later is the one recorded Displaced (the user's Q1 (A) reversed for the same phase) (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 34",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                        if (std::any_of(added.begin(), added.end(), isOld)) {",
+      "replace": "                        if (std::any_of(added.begin(), added.end(), isOld)) {\n                            const EntityId later = source;\n                            rejectRelationship(kind, *kind.attaches.at(later).record, later, target, RelationshipRejectReason::Displaced);\n                            std::erase_if(added, [&](const NewCell& c) { return c.entity == later && c.component == kind.row->source; });\n                            sources.Erase(later);\n                            continue;\n                        }\n                        if (false) {",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-one\\-same\\-phase\\]"
+    },
+    {
+      "id": "krg-one-displaced-silent",
+      "what": "a One source this phase added and a later record replaces goes without a RejectedRelationship (Displaced) (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 31",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                            rejectRelationship(kind, *attached->second.record, old, target,\n                                               RelationshipRejectReason::Displaced);",
+      "replace": "                            (void)attached;",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-one\\-same\\-phase\\]"
+    },
+    {
+      "id": "krg-one-repointed-silent",
+      "what": "a replaced One source is told by its OnRemove only when this phase did not attach it (B2's test read as 'attached here', not 'added here'): a passenger who changed seats goes unseen (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 30",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                        if (std::any_of(added.begin(), added.end(), isOld)) {",
+      "replace": "                        if (kind.attaches.contains(old)) {",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-one\\-repointed\\-displaced\\]"
+    },
+    {
+      "id": "krg-structure-childof-only",
+      "what": "verification checks only the first row of the relationship table (ChildOf and Children) (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "guards": [
+        "kernel DI-KS 30",
+        "kernel-relationship-general-declaration 9.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "    for (const Detail::RelationshipRecord& row : data_->relationships) {\n        const Detail::ColumnBase& sources = *columns_[row.source];",
+      "replace": "    for (const Detail::RelationshipRecord& row : std::span(data_->relationships).first(1)) {\n        const Detail::ColumnBase& sources = *columns_[row.source];",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-structure\\-check\\]"
+    },
+    {
       "id": "ex-reads-reader",
       "what": "An Extract<Read<T>> handle reads the reading World instead of the source (DI-KS 36). ex-res-reads-reader is the same error in ExtractRes, another constructor.",
       "guards": [

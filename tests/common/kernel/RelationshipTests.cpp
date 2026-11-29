@@ -1050,3 +1050,954 @@ TEST_CASE("relationship: a load that spawns children in the saved order gives th
 // [kr-kernel-owned] is a compile-failure sample since v8-arch-gyo2-kernel-relationship-general (the user's Q4 (A):
 // no relationship's source, ChildOf included, is an initial value target): compile_fail/RelationshipSample.cpp,
 // variant REL_INITIAL_VALUE_CHILDOF.
+
+// ---- Relationships an author declares (v8-arch-gyo2-kernel-relationship-general, DI-KS 29 to 34; declaration
+// docs/architecture/target/v2/kernel-relationship-general-declaration.zh-Hant.md, section 9.1: the [krg-...] tags,
+// which the krg- mutants of section 9.2 expect). The relationships below are the game's examples of the
+// declaration's section 1, in the tests only: the kernel knows none of them.
+
+namespace {
+
+// An item in a container (Detach, many items per holder); slot is the game's data.
+struct ItemIn {
+    EntityId holder = 0;
+    std::int32_t slot = 0;
+    static constexpr RelationshipKind kRelationship{.source = "ItemIn", .target = "HeldItems"};
+    static EntityId TargetOf(const ItemIn& v) noexcept { return v.holder; }
+    friend bool operator==(const ItemIn&, const ItemIn&) = default;
+};
+inline void HashValue(Hasher& h, const ItemIn& v) {
+    HashValue(h, v.holder);
+    HashValue(h, v.slot);
+}
+using HeldItems = RelationshipTarget<ItemIn>;
+
+// A player in a team.
+struct MemberOf {
+    EntityId team = 0;
+    static constexpr RelationshipKind kRelationship{.source = "MemberOf", .target = "Members"};
+    static EntityId TargetOf(const MemberOf& v) noexcept { return v.team; }
+};
+inline void HashValue(Hasher& h, const MemberOf& v) { HashValue(h, v.team); }
+using Members = RelationshipTarget<MemberOf>;
+
+// A lock on a target (released when the target is despawned).
+struct Targeting {
+    EntityId target = 0;
+    static constexpr RelationshipKind kRelationship{.source = "Targeting", .target = "TargetedBy"};
+    static EntityId TargetOf(const Targeting& v) noexcept { return v.target; }
+};
+inline void HashValue(Hasher& h, const Targeting& v) { HashValue(h, v.target); }
+using TargetedBy = RelationshipTarget<Targeting>;
+
+// A passenger in a seat (one passenger per seat).
+struct SeatedIn {
+    EntityId seat = 0;
+    static constexpr RelationshipKind kRelationship{
+        .source = "SeatedIn", .target = "Occupant", .sources = SourcesPerTarget::One};
+    static EntityId TargetOf(const SeatedIn& v) noexcept { return v.seat; }
+    friend bool operator==(const SeatedIn&, const SeatedIn&) = default;
+};
+inline void HashValue(Hasher& h, const SeatedIn& v) { HashValue(h, v.seat); }
+using Occupant = RelationshipTarget<SeatedIn>;
+
+// A part mounted on a weapon, despawned with it (an author's Despawn relationship).
+struct MountedOn {
+    EntityId weapon = 0;
+    static constexpr RelationshipKind kRelationship{
+        .source = "MountedOn", .target = "Mounts", .onTargetDespawn = OnTargetDespawn::Despawn};
+    static EntityId TargetOf(const MountedOn& v) noexcept { return v.weapon; }
+};
+inline void HashValue(Hasher& h, const MountedOn& v) { HashValue(h, v.weapon); }
+using Mounts = RelationshipTarget<MountedOn>;
+
+template <class Target>
+std::vector<EntityId> Sources(World& world, EntityId target) {
+    const Target* list = world.Get<Target>(target);
+    if (list == nullptr) return {};
+    return {list->begin(), list->end()};
+}
+std::vector<EntityId> Held(World& world, EntityId holder) { return Sources<HeldItems>(world, holder); }
+
+// Spawns with an ItemIn in the bundle (stage A, after DriveSecond).
+using ItemSpawn = SpawnWithId<Bundle<Item, ItemIn>>;
+using ItemSpawnScript = std::map<std::uint64_t, std::function<void(ItemSpawn&)>>;
+ItemSpawnScript& ItemSpawns() {
+    static ItemSpawnScript s;
+    return s;
+}
+SystemResult DriveItemSpawns(ItemSpawn spawn, Res<TickCount> tick) {
+    const auto found = ItemSpawns().find(tick->value);
+    if (found != ItemSpawns().end()) found->second(spawn);
+    return Ok();
+}
+
+// Hooks that log (a hook reads only its own entity).
+std::string HolderText(const ItemIn* v) {
+    return v == nullptr ? "none" : std::to_string(v->holder) + "/" + std::to_string(v->slot);
+}
+// An item's own despawn: "rm:<id>", with "@<holder>" while its ItemIn is still readable.
+SystemResult ItemGone(HookCtx ctx, Query<Read<ItemIn>> of) {
+    const ItemIn* v = of.Get<ItemIn>(ctx.Entity());
+    Log().push_back("rm:" + std::to_string(ctx.Entity()) + (v == nullptr ? "" : "@" + std::to_string(v->holder)));
+    return Ok();
+}
+SystemResult ItemInRemoved(HookCtx ctx, Query<Read<ItemIn>> of) {
+    Log().push_back("item-:" + std::to_string(ctx.Entity()) + ">" + HolderText(of.Get<ItemIn>(ctx.Entity())));
+    return Ok();
+}
+SystemResult ItemInAdded(HookCtx ctx) {
+    Log().push_back("item+:" + std::to_string(ctx.Entity()));
+    return Ok();
+}
+SystemResult MemberRemoved(HookCtx ctx) {
+    Log().push_back("member-:" + std::to_string(ctx.Entity()));
+    return Ok();
+}
+SystemResult LockRemoved(HookCtx ctx, Query<Read<Targeting>> of) {
+    const Targeting* v = of.Get<Targeting>(ctx.Entity());
+    Log().push_back("lock-:" + std::to_string(ctx.Entity()) + ">" + (v == nullptr ? "none" : std::to_string(v->target)));
+    return Ok();
+}
+SystemResult SeatRemoved(HookCtx ctx) {
+    Log().push_back("seat-:" + std::to_string(ctx.Entity()));
+    return Ok();
+}
+SystemResult SeatAdded(HookCtx ctx) {
+    Log().push_back("seat+:" + std::to_string(ctx.Entity()));
+    return Ok();
+}
+SystemResult HeldAdded(HookCtx ctx) {
+    Log().push_back("held+:" + std::to_string(ctx.Entity()));
+    return Ok();
+}
+SystemResult HeldRemoved(HookCtx ctx) {
+    Log().push_back("held-:" + std::to_string(ctx.Entity()));
+    return Ok();
+}
+SystemResult TargetedAdded(HookCtx ctx) {
+    Log().push_back("targeted+:" + std::to_string(ctx.Entity()));
+    return Ok();
+}
+SystemResult TargetedRemoved(HookCtx ctx) {
+    Log().push_back("targeted-:" + std::to_string(ctx.Entity()));
+    return Ok();
+}
+// Observers read across entities.
+SystemResult ObserveItemRemoved(On<Remove<ItemIn>> on, Query<Read<ItemIn>> of) {
+    const EntityId item = *on.Target();
+    Log().push_back("obs-item-:" + std::to_string(item) + ">" + HolderText(of.Get<ItemIn>(item)));
+    return Ok();
+}
+SystemResult ObserveSeatRemoved(On<Remove<SeatedIn>> on, Query<Read<SeatedIn>> of, Query<Read<Occupant>> occupant) {
+    const EntityId passenger = *on.Target();
+    const EntityId seat = of.Get<SeatedIn>(passenger)->seat;
+    const Occupant* list = occupant.Get<Occupant>(seat);
+    Log().push_back("obs-seat-:" + std::to_string(passenger) + (list != nullptr && list->Contains(passenger) ? ":listed" : ":unlisted") +
+                    ":" + std::to_string(list == nullptr ? 0U : list->size()));
+    return Ok();
+}
+SystemResult WatchItems(Query<Read<ItemIn>, Changed<ItemIn>> of, Query<Read<HeldItems>, Changed<HeldItems>> held) {
+    of.ForEach([](EntityId id, const ItemIn&) { Log().push_back("itemin~:" + std::to_string(id)); });
+    held.ForEach([](EntityId id, const HeldItems&) { Log().push_back("held~:" + std::to_string(id)); });
+    return Ok();
+}
+SystemResult ReadHeldOf10(Query<Read<HeldItems>> held) {
+    const HeldItems* list = held.Get<HeldItems>(10);
+    Log().push_back("C-sees-held:" + std::to_string(list == nullptr ? 0U : list->size()));
+    return Ok();
+}
+// A hook that puts the entity it sees into holder 10 (its record waits for the next sync point, or the hook rounds).
+SystemResult PutInto10(HookCtx ctx, Commands commands) {
+    commands.Insert(ctx.Entity(), ItemIn{10, 0});
+    return Ok();
+}
+
+// The four relationships, in this order (the relationship table: ChildOf, ItemIn, MemberOf, Targeting, SeatedIn),
+// the item and source hooks, and the System that spawns with an ItemIn.
+void Krg(Registrar& r) {
+    r.Relationship<ItemIn>();
+    r.Relationship<MemberOf>();
+    r.Relationship<Targeting>();
+    r.Relationship<SeatedIn>();
+    r.Hook<Item, &ItemGone>(HookTrigger::OnRemove, {.name = "ItemGone"});
+    r.Hook<ItemIn, &ItemInRemoved>(HookTrigger::OnRemove, {.name = "ItemInRemoved"});
+    r.Hook<ItemIn, &ItemInAdded>(HookTrigger::OnAdd, {.name = "ItemInAdded"});
+    r.Hook<MemberOf, &MemberRemoved>(HookTrigger::OnRemove, {.name = "MemberRemoved"});
+    r.Hook<Targeting, &LockRemoved>(HookTrigger::OnRemove, {.name = "LockRemoved"});
+    r.Hook<SeatedIn, &SeatRemoved>(HookTrigger::OnRemove, {.name = "SeatRemoved"});
+    r.Hook<SeatedIn, &SeatAdded>(HookTrigger::OnAdd, {.name = "SeatAdded"});
+    r.AddSystem<&DriveItemSpawns>(In("DriveItemSpawns", "A", {"DriveSecond"}));
+}
+
+std::unique_ptr<Rig> StartKrg(std::function<void(Registrar&)> more = {}) {
+    ItemSpawns().clear();
+    return Start([more](Registrar& r) {
+        Krg(r);
+        if (more) more(r);
+    });
+}
+
+// The state of the items, for the restore cases.
+struct SavedItems {
+    std::vector<EntityId> alive;
+    std::vector<std::pair<EntityId, Item>> items;
+    std::vector<std::pair<EntityId, ChildOf>> childOf;
+    std::vector<std::pair<EntityId, Children>> children;
+    std::vector<std::pair<EntityId, ItemIn>> itemIn;
+};
+SavedItems& ItemSnapshot() {
+    static SavedItems saved;
+    return saved;
+}
+SystemResult SaveItems(ExclusiveWorld<>& world) {
+    SavedItems saved;
+    saved.alive = world.Entities();
+    world.ReadColumn<Item>([&](EntityId id, ChangeStamp, ChangeStamp, const Item& v) { saved.items.emplace_back(id, v); });
+    world.ReadColumn<ChildOf>([&](EntityId id, ChangeStamp, ChangeStamp, const ChildOf& v) { saved.childOf.emplace_back(id, v); });
+    world.ReadColumn<Children>([&](EntityId id, ChangeStamp, ChangeStamp, const Children& v) { saved.children.emplace_back(id, v); });
+    world.ReadColumn<ItemIn>([&](EntityId id, ChangeStamp, ChangeStamp, const ItemIn& v) { saved.itemIn.emplace_back(id, v); });
+    ItemSnapshot() = std::move(saved);
+    return Ok();
+}
+
+std::vector<RejectedRelationship> Rejected(World& world) { return world.Diagnostics<RejectedRelationship>(); }
+
+} // namespace
+
+// ---- Declaring and registering (6.1)
+
+TEST_CASE("relationship: an author's relationships come after ChildOf, in registration order, in ComponentIds and in the table [krg-register]") {
+    // Targeting is registered before ItemIn here: the table's order is the registration order, not the names'.
+    auto rig = Start([](Registrar& r) {
+        r.Relationship<Targeting>();
+        r.Relationship<ItemIn>();
+        r.Hook<Targeting, &LockRemoved>(HookTrigger::OnRemove, {.name = "LockRemoved"});
+        r.Hook<ItemIn, &ItemInRemoved>(HookTrigger::OnRemove, {.name = "ItemInRemoved"});
+    });
+    const FrozenRegistry& frozen = rig->built.registry->Frozen();
+    CHECK(frozen.ComponentIdOf<ChildOf>() == std::optional<ComponentId>(0));
+    CHECK(frozen.ComponentIdOf<Children>() == std::optional<ComponentId>(1));
+    const std::optional<ComponentId> first = frozen.ComponentIdOf<Targeting>();
+    REQUIRE(first.has_value());
+    CHECK(*first > *frozen.ComponentIdOf<Item>());
+    CHECK(frozen.ComponentIdOf<TargetedBy>() == std::optional<ComponentId>(*first + 1));
+    CHECK(frozen.ComponentIdOf<ItemIn>() == std::optional<ComponentId>(*first + 2));
+    CHECK(frozen.ComponentIdOf<HeldItems>() == std::optional<ComponentId>(*first + 3));
+    // 10 is the target of both: its despawn detaches the Targeting sources before the ItemIn ones (the table's
+    // order), though the locker's id is larger; and the kernel's ChildOf (row 0) despawns its child first.
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 20, 30});
+        a.commands.Insert(20, ItemIn{10, 1});
+        a.commands.Insert(30, Targeting{10});
+    };
+    Early()[2] = [](Act& a) { a.despawn.Entity(10); };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Joined() == "lock-:30>10 item-:20>10/1");
+}
+
+TEST_CASE("relationship: a relationship registered in a later round is kept from then on; ChildOf is as before [krg-later-round]") {
+    auto rig = Start();
+    World& world = rig->world();
+    world.Insert(10, Item{10});
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(static_cast<bool>(rig->built.registry->Register(RegistrationOwner{"later", 9}, [](Registrar& r) { r.Relationship<ItemIn>(); })));
+    REQUIRE(static_cast<bool>(rig->built.registry->BuildPlans()));
+    world.Insert(20, ItemIn{10, 1});
+    CHECK(Held(world, 10) == std::vector<EntityId>{20});
+    Early()[2] = [](Act& a) {
+        Items(a, {11});
+        a.commands.Insert(20, ItemIn{11, 1});
+        a.spawnChild.New(30, ChildOf{11});
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(world.Get<HeldItems>(10) == nullptr);
+    CHECK(Held(world, 11) == std::vector<EntityId>{20});
+    CHECK(Kids(world, 11) == std::vector<EntityId>{30});
+    Early()[3] = [](Act& a) { a.despawn.Entity(11); };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_FALSE(world.Alive(30));
+    CHECK(world.Alive(20));
+    CHECK(world.Get<ItemIn>(20) == nullptr);
+    CHECK(world.RejectedRelationships() == 0U);
+}
+
+// ---- The upkeep of every relationship (6.2, 6.3)
+
+TEST_CASE("relationship: items put into a container are in its HeldItems in attach order [krg-item-in-container]") {
+    auto rig = StartKrg();
+    Early()[1] = [](Act& a) { Items(a, {5, 10}); };
+    // Spawned with ItemIn in one phase, recorded 32, 30, 31: the record order, not the id order.
+    ItemSpawns()[2] = [](ItemSpawn& spawn) {
+        spawn.New(32, Item{32}, ItemIn{10, 0});
+        spawn.New(30, Item{30}, ItemIn{10, 1});
+        spawn.New(31, Item{31}, ItemIn{10, 2});
+    };
+    Early()[3] = [](Act& a) { a.commands.Insert(5, ItemIn{10, 3}); };  // an older entity, put in last
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Held(world, 10) == (std::vector<EntityId>{32, 30, 31}));
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Held(world, 10) == (std::vector<EntityId>{32, 30, 31, 5}));
+    CHECK(world.Get<HeldItems>(5) == nullptr);
+    CHECK(world.RejectedRelationships() == 0U);
+}
+
+TEST_CASE("relationship: the same holder again writes the new slot; HeldItems keeps its order and its stamp [krg-same-target-new-data]") {
+    auto rig = StartKrg([](Registrar& r) { r.AddSystem<&WatchItems>(In("WatchItems", "C")); });
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 20, 21});
+        a.commands.Insert(20, ItemIn{10, 1});
+        a.commands.Insert(21, ItemIn{10, 3});
+    };
+    Early()[2] = [](Act& a) { a.commands.Insert(20, ItemIn{10, 7}); };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    const auto stamps = world.Stamps<HeldItems>(10);
+    REQUIRE(stamps.has_value());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(world.Get<ItemIn>(20) != nullptr);
+    CHECK(world.Get<ItemIn>(20)->slot == 7);
+    CHECK_MESSAGE(Joined() == "itemin~:20", "Changed<ItemIn> of 20 only; no OnRemove, no OnAdd, HeldItems unchanged: " << Joined());
+    CHECK(Held(world, 10) == (std::vector<EntityId>{20, 21}));
+    CHECK(world.Stamps<HeldItems>(10) == stamps);
+}
+
+TEST_CASE("relationship: an item moved from one container to another leaves one and comes last in the other [krg-move-container]") {
+    auto rig = StartKrg();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11, 20, 21, 22});
+        a.commands.Insert(20, ItemIn{10, 1});
+        a.commands.Insert(21, ItemIn{10, 2});
+        a.commands.Insert(22, ItemIn{11, 1});
+    };
+    Early()[2] = [](Act& a) { a.commands.Insert(20, ItemIn{11, 5}); };
+    Early()[3] = [](Act& a) { a.commands.Insert(21, ItemIn{11, 6}); };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Held(world, 10) == std::vector<EntityId>{21});
+    CHECK(Held(world, 11) == (std::vector<EntityId>{22, 20}));
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(world.Get<HeldItems>(10) == nullptr, "a container left with no item has no HeldItems cell");
+    CHECK(Held(world, 11) == (std::vector<EntityId>{22, 20, 21}));
+    REQUIRE(world.Get<ItemIn>(21) != nullptr);
+    CHECK(*world.Get<ItemIn>(21) == ItemIn{11, 6});
+}
+
+// ---- A despawned target (6.4)
+
+TEST_CASE("relationship: despawning a container leaves its items, each told once by its OnRemove and its observer [krg-detach-on-target-despawn]") {
+    auto rig = StartKrg([](Registrar& r) { r.Observer<Remove<ItemIn>, &ObserveItemRemoved>({.name = "obs-ItemIn"}); });
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11, 20, 21, 22});
+        a.commands.Insert(21, ItemIn{10, 7});
+        a.commands.Insert(20, ItemIn{10, 3});
+        a.commands.Insert(22, ItemIn{11, 1});
+    };
+    Early()[2] = [](Act& a) { a.despawn.Entity(10); };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(Held(world, 10) == (std::vector<EntityId>{21, 20}));
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_FALSE(world.Alive(10));
+    CHECK(world.Alive(20));
+    CHECK(world.Alive(21));
+    CHECK(world.Get<ItemIn>(20) == nullptr);
+    CHECK(world.Get<ItemIn>(21) == nullptr);
+    CHECK(Held(world, 11) == std::vector<EntityId>{22});
+    CHECK(Joined() == "rm:10 obs-item-:21>10/7 item-:21>10/7 obs-item-:20>10/3 item-:20>10/3");
+    CHECK(world.RejectedRelationships() == 0U);
+}
+
+TEST_CASE("relationship: a lock on a target that is despawned is released [krg-lock-released]") {
+    auto rig = StartKrg();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 30});
+        a.commands.Insert(30, Targeting{10});
+    };
+    Early()[2] = [](Act& a) { a.despawn.Entity(10); };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(Sources<TargetedBy>(world, 10) == std::vector<EntityId>{30});
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(world.Alive(30));
+    CHECK(world.Get<Targeting>(30) == nullptr);
+    CHECK(Joined() == "rm:10 lock-:30>10");
+}
+
+TEST_CASE("relationship: a despawned locker leaves its target's TargetedBy; the last one takes the cell [krg-source-despawn]") {
+    auto rig = StartKrg();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 30, 31});
+        a.commands.Insert(30, Targeting{10});
+        a.commands.Insert(31, Targeting{10});
+    };
+    Early()[2] = [](Act& a) { a.despawn.Entity(30); };
+    Early()[3] = [](Act& a) { a.despawn.Entity(31); };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Sources<TargetedBy>(world, 10) == (std::vector<EntityId>{30, 31}));
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Sources<TargetedBy>(world, 10) == std::vector<EntityId>{31});
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(world.Alive(10));
+    CHECK(world.Get<TargetedBy>(10) == nullptr);
+}
+
+TEST_CASE("relationship: a team lists its members in join order; one leaves; the team disbands and no one keeps MemberOf [krg-team-reverse]") {
+    auto rig = StartKrg();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 20, 21, 22});
+        a.commands.Insert(22, MemberOf{10});
+        a.commands.Insert(20, MemberOf{10});
+        a.commands.Insert(21, MemberOf{10});
+    };
+    Early()[2] = [](Act& a) { a.commands.Remove<MemberOf>(20); };
+    Early()[3] = [](Act& a) { a.despawn.Entity(10); };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Sources<Members>(world, 10) == (std::vector<EntityId>{22, 20, 21}));
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Sources<Members>(world, 10) == (std::vector<EntityId>{22, 21}));
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    for (EntityId player : {EntityId{20}, EntityId{21}, EntityId{22}}) {
+        CAPTURE(player);
+        CHECK(world.Alive(player));
+        CHECK(world.Get<MemberOf>(player) == nullptr);
+    }
+    CHECK(Joined() == "rm:10 member-:22 member-:21");
+}
+
+TEST_CASE("relationship: an item moved out of a container the same System despawns is moved, not taken out and put back [krg-detach-q3]") {
+    auto rig = StartKrg();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11, 20});
+        a.commands.Insert(20, ItemIn{10, 1});
+    };
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(20, ItemIn{11, 4});
+        a.despawn.Entity(10);
+    };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Held(world, 11) == std::vector<EntityId>{20});
+    REQUIRE(world.Get<ItemIn>(20) != nullptr);
+    CHECK(*world.Get<ItemIn>(20) == ItemIn{11, 4});
+    CHECK_MESSAGE(Joined() == "rm:10", "no OnRemove and no OnAdd of ItemIn: " << Joined());
+}
+
+TEST_CASE("relationship: despawning an entity that is a parent and a holder: itself, then its children's subtrees, then its items [krg-mixed-actions]") {
+    auto rig = StartKrg();
+    // The item's id is smaller than the child's: the order is the actions', not the ids'.
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 20, 30, 31});
+        a.commands.Insert(20, ItemIn{10, 1});
+        a.commands.Insert(30, ChildOf{10});
+        a.commands.Insert(31, ChildOf{30});
+    };
+    Early()[2] = [](Act& a) { a.despawn.Entity(10); };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_FALSE(world.Alive(30));
+    CHECK_FALSE(world.Alive(31));
+    CHECK(world.Alive(20));
+    CHECK(world.Get<ItemIn>(20) == nullptr);
+    CHECK(Joined() == "rm:10 rm:30 rm:31 item-:20>10/1");
+}
+
+TEST_CASE("relationship: a child that is also an item of its parent is despawned whole, with no OnRemove of ItemIn of its own after [krg-source-in-two-kinds]") {
+    auto rig = StartKrg();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 20});
+        a.commands.Insert(20, ChildOf{10});
+        a.commands.Insert(20, ItemIn{10, 2});
+    };
+    Early()[2] = [](Act& a) { a.despawn.Entity(10); };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_FALSE(world.Alive(20));
+    CHECK_MESSAGE(Joined() == "rm:10 rm:20@10 item-:20>10/2",
+                  "20's despawn reads its ItemIn, and nothing comes after it: " << Joined());
+}
+
+TEST_CASE("relationship: an item despawned in the phase its container is gets its own despawn's notices only, whatever the ids [krg-source-own-despawn]") {
+    for (const EntityId item : {EntityId{5}, EntityId{20}}) {
+        CAPTURE(item);
+        auto rig = StartKrg();
+        Early()[1] = [item](Act& a) {
+            Items(a, {10, item});
+            a.commands.Insert(item, ItemIn{10, 1});
+        };
+        Early()[2] = [item](Act& a) {
+            a.despawn.Entity(10);
+            a.despawn.Entity(item);
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        const std::string own = "rm:" + std::to_string(item) + "@10 item-:" + std::to_string(item) + ">10/1";
+        CHECK(Joined() == (item < 10 ? own + " rm:10" : "rm:10 " + own));
+        CHECK_FALSE(rig->world().Alive(item));
+    }
+}
+
+TEST_CASE("relationship: two relationships attached and detached in one phase each hold, one after the other in table order [krg-two-kinds-one-phase]") {
+    auto rig = StartKrg([](Registrar& r) {
+        r.Hook<HeldItems, &HeldAdded>(HookTrigger::OnAdd, {.name = "HeldAdded"});
+        r.Hook<HeldItems, &HeldRemoved>(HookTrigger::OnRemove, {.name = "HeldRemoved"});
+        r.Hook<TargetedBy, &TargetedAdded>(HookTrigger::OnAdd, {.name = "TargetedAdded"});
+        r.Hook<TargetedBy, &TargetedRemoved>(HookTrigger::OnRemove, {.name = "TargetedRemoved"});
+    });
+    // The locker's ids are smaller than the items': the order of the target cells is the table's (ItemIn before Targeting).
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11, 5, 6, 20, 21});
+        a.commands.Insert(20, ItemIn{10, 1});
+        a.commands.Insert(5, Targeting{10});
+    };
+    Early()[2] = [](Act& a) {
+        a.commands.Remove<ItemIn>(20);
+        a.commands.Remove<Targeting>(5);
+        a.commands.Insert(6, Targeting{11});
+        a.commands.Insert(21, ItemIn{11, 1});
+    };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(world.Get<HeldItems>(10) == nullptr);
+    CHECK(world.Get<TargetedBy>(10) == nullptr);
+    CHECK(Held(world, 11) == std::vector<EntityId>{21});
+    CHECK(Sources<TargetedBy>(world, 11) == std::vector<EntityId>{6});
+    CHECK(Joined() == "lock-:5>10 item-:20>10/1 held-:10 targeted-:10 held+:11 targeted+:11 item+:21");
+}
+
+TEST_CASE("relationship: an author's Despawn relationship despawns its sources with their target, depth first [krg-author-despawn]") {
+    auto rig = StartKrg([](Registrar& r) { r.Relationship<MountedOn>(); });
+    // 30 is mounted on 20, 31 on 30; 20 is also an item of 10 (Detach): despawning 20 takes 30 and 31, not 10.
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 20, 30, 31});
+        a.commands.Insert(20, ItemIn{10, 1});
+        a.commands.Insert(30, MountedOn{20});
+        a.commands.Insert(31, MountedOn{30});
+    };
+    Early()[2] = [](Act& a) { a.despawn.Entity(20); };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(Sources<Mounts>(world, 20) == std::vector<EntityId>{30});
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_FALSE(world.Alive(20));
+    CHECK_FALSE(world.Alive(30));
+    CHECK_FALSE(world.Alive(31));
+    CHECK(world.Alive(10));
+    CHECK(world.Get<HeldItems>(10) == nullptr);
+    CHECK(Joined() == "rm:20@10 item-:20>10/1 rm:30 rm:31");
+}
+
+// ---- Relationships that do not hold (6.6)
+
+TEST_CASE("relationship: an author's relationship naming an entity that is not alive, or itself, does not hold, recorded with its name [krg-dead-target] [krg-self]") {
+    auto rig = StartKrg();
+    Early()[1] = [](Act& a) { Items(a, {20, 21}); };
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(20, ItemIn{99, 1});
+        a.commands.Insert(21, Targeting{21});
+    };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(world.Get<ItemIn>(20) == nullptr);
+    CHECK(world.Get<Targeting>(21) == nullptr);
+    CHECK(world.Get<TargetedBy>(21) == nullptr);
+    const std::vector<RejectedRelationship> rejected = Rejected(world);
+    REQUIRE(rejected.size() == 2U);
+    CHECK(rejected[0].entity == 20U);
+    CHECK(rejected[0].target == 99U);
+    CHECK(rejected[0].reason == RelationshipRejectReason::TargetNotAlive);
+    CHECK(rejected[0].relationship == "ItemIn");
+    CHECK(rejected[0].path == RelationshipPath::SyncPoint);
+    CHECK(rejected[1].entity == 21U);
+    CHECK(rejected[1].reason == RelationshipRejectReason::SelfReference);
+    CHECK(rejected[1].relationship == "Targeting");
+}
+
+// ---- Every application keeps them (6.3)
+
+TEST_CASE("relationship: a hook's ItemIn is applied at step 0 of the next sync point [krg-hook-queue-phase]") {
+    auto rig = StartKrg([](Registrar& r) {
+        r.Hook<Item, &PutInto10>(HookTrigger::OnAdd, {.name = "PutInto10"});
+        r.AddSystem<&ReadHeldOf10>(In("ReadHeldOf10", "C"));
+    });
+    rig->world().Insert(10, Item{10});  // the Host's path: no hook
+    Early()[1] = [](Act& a) { Items(a, {30}); };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Held(rig->world(), 10) == std::vector<EntityId>{30});
+    CHECK(Logged("C-sees-held:1"));
+}
+
+TEST_CASE("relationship: a hook's ItemIn at the last sync point is applied by the hook rounds [krg-hook-round]") {
+    auto rig = StartKrg([](Registrar& r) { r.Hook<Item, &PutInto10>(HookTrigger::OnAdd, {.name = "PutInto10"}); });
+    rig->world().Insert(10, Item{10});
+    Late()[1] = [](Act& a) { Items(a, {40}); };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Held(rig->world(), 10) == std::vector<EntityId>{40});
+}
+
+TEST_CASE("relationship: an immediate ItemIn is kept before it returns, one that does not hold returns false; a container despawned now leaves its item [krg-immediate]") {
+    auto rig = StartKrg();
+    Early()[1] = [](Act& a) { Items(a, {10, 11, 20, 21}); };
+    Exclusive()[1] = [](ExclusiveWorld<>& world) -> SystemResult {
+        auto held = world.Insert(20, ItemIn{10, 1});
+        REQUIRE(static_cast<bool>(held));
+        CHECK(*held);
+        std::size_t listed = 0;
+        (void)world.Read<HeldItems>(10, [&](const HeldItems& h) { listed = h.size(); });
+        CHECK(listed == 1U);
+        auto failed = world.Insert(21, ItemIn{99, 1});
+        REQUIRE(static_cast<bool>(failed));
+        CHECK_FALSE(*failed);
+        auto put = world.Insert(21, ItemIn{11, 2});
+        REQUIRE(static_cast<bool>(put));
+        CHECK(*put);
+        auto gone = world.Despawn(11);
+        REQUIRE(static_cast<bool>(gone));
+        CHECK(*gone);
+        return Ok();
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK(Held(world, 10) == std::vector<EntityId>{20});
+    CHECK(world.Alive(21));
+    CHECK(world.Get<ItemIn>(21) == nullptr);
+    CHECK(Joined() == "item+:20 item+:21 rm:11 item-:21>11/2");
+    const auto rejected = Rejected(world);
+    REQUIRE(rejected.size() == 1U);
+    CHECK(rejected[0].path == RelationshipPath::ImmediateChange);
+    CHECK(rejected[0].relationship == "ItemIn");
+}
+
+TEST_CASE("relationship: the Host's puts keep HeldItems; its despawn of a container leaves the items, without a hook [krg-host]") {
+    auto rig = StartKrg();
+    World& world = rig->world();
+    world.Insert(10, Item{10});
+    world.Insert(20, ItemIn{10, 1});
+    world.Insert(21, ItemIn{10, 2});
+    CHECK(Held(world, 10) == (std::vector<EntityId>{20, 21}));
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    // After a Run the boundary snapshots exist: the Host's puts change HeldItems through the World API.
+    world.Insert(22, ItemIn{10, 3});
+    world.Insert(21, ItemIn{10, 5});
+    CHECK(world.Get<ItemIn>(21)->slot == 5);
+    CHECK(Held(world, 10) == (std::vector<EntityId>{20, 21, 22}));
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(world.Remove<ItemIn>(20));
+    CHECK(Held(world, 10) == (std::vector<EntityId>{21, 22}));
+    REQUIRE(world.Despawn(10));
+    CHECK(world.Alive(21));
+    CHECK(world.Alive(22));
+    CHECK(world.Get<ItemIn>(21) == nullptr);
+    CHECK(world.Get<ItemIn>(22) == nullptr);
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Joined().empty());
+}
+
+// ---- Restore (6.3, 6.4)
+
+TEST_CASE("relationship: a restore that names Children but not HeldItems puts Children back as given and keeps HeldItems itself [krg-restore-per-kind]") {
+    auto rig = StartKrg();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11, 20, 30});
+        a.commands.Insert(20, ItemIn{10, 1});
+        a.commands.Insert(30, ChildOf{10});
+    };
+    Exclusive()[1] = [](ExclusiveWorld<>& world) { return SaveItems(world); };
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(20, ItemIn{11, 1});
+        a.commands.Insert(30, ChildOf{11});
+    };
+    Exclusive()[2] = [](ExclusiveWorld<>& world) -> SystemResult {
+        RestoreSet set;
+        set.Alive(ItemSnapshot().alive);
+        set.Column<Item>(ItemSnapshot().items);
+        set.Column<ChildOf>(ItemSnapshot().childOf);
+        set.Column<Children>(ItemSnapshot().children);
+        set.Column<ItemIn>(ItemSnapshot().itemIn);
+        return world.Restore(std::move(set));
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK(Held(world, 10) == std::vector<EntityId>{20});
+    CHECK(world.Get<HeldItems>(11) == nullptr);
+    CHECK(Kids(world, 10) == std::vector<EntityId>{30});
+    CHECK(world.Get<Children>(11) == nullptr);
+}
+
+TEST_CASE("relationship: a restore that despawns a container takes the ItemIn of an item it leaves [krg-restore-target-gone]") {
+    auto rig = StartKrg();
+    Early()[1] = [](Act& a) { Items(a, {20}); };
+    Exclusive()[1] = [](ExclusiveWorld<>& world) { return SaveItems(world); };
+    // 10 is born after the save and 20 is put into it: the restore takes 10 away, 20 was alive then.
+    Early()[2] = [](Act& a) {
+        Items(a, {10});
+        a.commands.Insert(20, ItemIn{10, 1});
+    };
+    Exclusive()[3] = [](ExclusiveWorld<>& world) -> SystemResult {
+        RestoreSet set;
+        set.Alive(ItemSnapshot().alive);
+        set.Column<Item>(ItemSnapshot().items);
+        return world.Restore(std::move(set));
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(Held(rig->world(), 10) == std::vector<EntityId>{20});
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK_FALSE(world.Alive(10));
+    CHECK(world.Alive(20));
+    CHECK(world.Get<ItemIn>(20) == nullptr);
+    CHECK(Joined() == "rm:10 item-:20>10/1");
+}
+
+// ---- Loading (6.8): only ItemIn is saved; HeldItems comes from the order the sources are put back
+
+TEST_CASE("relationship: a load that puts the items back in the saved order gives the same HeldItems, by the Host or in one phase [krg-load]") {
+    // Saved: container 10 holding 31, 30 (that order; 30 was put in first, taken out and put back).
+    auto saved = StartKrg();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 30, 31});
+        a.commands.Insert(30, ItemIn{10, 1});
+        a.commands.Insert(31, ItemIn{10, 2});
+    };
+    Early()[2] = [](Act& a) {
+        Items(a, {11});
+        a.commands.Insert(30, ItemIn{11, 0});
+    };
+    Early()[3] = [](Act& a) { a.commands.Insert(30, ItemIn{10, 1}); };
+    for (int run = 0; run < 3; ++run) KERNEL_REQUIRE_RUN_OK(saved->Run());
+    const std::vector<EntityId> order = Held(saved->world(), 10);
+    REQUIRE(order == (std::vector<EntityId>{31, 30}));
+    // The save: each item's ItemIn in its holder's order.
+    std::vector<std::pair<EntityId, ItemIn>> file;
+    for (EntityId item : order) file.emplace_back(item, *saved->world().Get<ItemIn>(item));
+    SUBCASE("the Host puts the holder, then the items") {
+        auto rig = StartKrg();
+        World& world = rig->world();
+        world.Insert(10, Item{10});
+        for (const auto& [item, in] : file) world.Insert(item, in);
+        CHECK(Held(world, 10) == order);
+    }
+    SUBCASE("spawned in one phase, the items after the holder") {
+        auto rig = StartKrg();
+        Early()[1] = [](Act& a) { Items(a, {10}); };
+        ItemSpawns()[1] = [file](ItemSpawn& spawn) {
+            for (const auto& [item, in] : file) spawn.New(item, Item{static_cast<std::int32_t>(item)}, in);
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        CHECK(Held(rig->world(), 10) == order);
+    }
+}
+
+// ---- One source per target (6.5, the user's Q1 (A))
+
+TEST_CASE("relationship: a passenger sitting in a taken seat replaces the one there, who is told while still listed [krg-one-replace]") {
+    auto rig = StartKrg([](Registrar& r) { r.Observer<Remove<SeatedIn>, &ObserveSeatRemoved>({.name = "obs-SeatedIn"}); });
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 20, 21});
+        a.commands.Insert(20, SeatedIn{10});
+    };
+    Early()[2] = [](Act& a) { a.commands.Insert(21, SeatedIn{10}); };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(Sources<Occupant>(world, 10) == std::vector<EntityId>{20});
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "obs-seat-:20:listed:1 seat-:20 seat+:21", "20's OnRemove once, the seat listing 20 only: " << Joined());
+    CHECK(world.Get<SeatedIn>(20) == nullptr);
+    CHECK(world.Alive(20));
+    CHECK(Sources<Occupant>(world, 10) == std::vector<EntityId>{21});
+    CHECK(world.RejectedRelationships() == 0U);
+}
+
+TEST_CASE("relationship: two new passengers sitting in one seat in one phase: the later record sits, the other goes unseen and recorded [krg-one-same-phase]") {
+    auto rig = StartKrg();
+    Early()[1] = [](Act& a) { Items(a, {10, 22, 23}); };
+    // Recorded 23 first, then 22: the later record sits, whatever the ids.
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(23, SeatedIn{10});
+        a.commands.Insert(22, SeatedIn{10});
+    };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Sources<Occupant>(world, 10) == std::vector<EntityId>{22});
+    CHECK(world.Get<SeatedIn>(23) == nullptr);
+    CHECK_MESSAGE(Joined() == "seat+:22", "no OnAdd and no OnRemove of 23: " << Joined());
+    const auto rejected = Rejected(world);
+    REQUIRE(rejected.size() == 1U);
+    CHECK(rejected[0].entity == 23U);
+    CHECK(rejected[0].target == 10U);
+    CHECK(rejected[0].reason == RelationshipRejectReason::Displaced);
+    CHECK(rejected[0].relationship == "SeatedIn");
+    CHECK(rejected[0].path == RelationshipPath::SyncPoint);
+    CHECK(rejected[0].emitter == "DriveEarly");
+}
+
+TEST_CASE("relationship: a passenger who changes seats and is replaced in the new seat in one phase is told, and leaves the old seat [krg-one-repointed-displaced]") {
+    auto rig = StartKrg([](Registrar& r) { r.Observer<Remove<SeatedIn>, &ObserveSeatRemoved>({.name = "obs-SeatedIn"}); });
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11, 20, 21});
+        a.commands.Insert(20, SeatedIn{11});
+    };
+    // 20 moves from 11 to 10; 21 sits in 10 with a later record.
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(20, SeatedIn{10});
+        a.commands.Insert(21, SeatedIn{10});
+    };
+    World& world = rig->world();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Joined() == "obs-seat-:20:listed:1 seat-:20 seat+:21", "20 had its OnAdd: its OnRemove runs once: " << Joined());
+    CHECK(world.Get<SeatedIn>(20) == nullptr);
+    CHECK(world.Get<Occupant>(11) == nullptr);
+    CHECK(Sources<Occupant>(world, 10) == std::vector<EntityId>{21});
+    CHECK(world.RejectedRelationships() == 0U);
+}
+
+TEST_CASE("relationship: the Host's seat replaces the one there and records it; a restore keeps the larger id and records the other [krg-one-host] [krg-one-restore]") {
+    SUBCASE("the Host") {
+        auto rig = StartKrg();
+        World& world = rig->world();
+        world.Insert(10, Item{10});
+        world.Insert(30, SeatedIn{10});
+        world.Insert(31, SeatedIn{10});
+        CHECK(Sources<Occupant>(world, 10) == std::vector<EntityId>{31});
+        CHECK(world.Get<SeatedIn>(30) == nullptr);
+        CHECK(world.Alive(30));
+        const auto rejected = Rejected(world);
+        REQUIRE(rejected.size() == 1U);
+        CHECK(rejected[0].entity == 30U);
+        CHECK(rejected[0].target == 10U);
+        CHECK(rejected[0].reason == RelationshipRejectReason::Displaced);
+        CHECK(rejected[0].path == RelationshipPath::Host);
+        CHECK(rejected[0].emitter == "Host");
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        CHECK(Joined().empty());
+    }
+    SUBCASE("a restore that does not name Occupant, with two passengers for one seat") {
+        auto rig = StartKrg();
+        Early()[1] = [](Act& a) { Items(a, {10, 20, 21}); };
+        Exclusive()[1] = [](ExclusiveWorld<>& world) { return SaveItems(world); };
+        Exclusive()[2] = [](ExclusiveWorld<>& world) -> SystemResult {
+            RestoreSet set;
+            set.Alive(ItemSnapshot().alive);
+            set.Column<Item>(ItemSnapshot().items);
+            set.Column<SeatedIn>({{21, SeatedIn{10}}, {20, SeatedIn{10}}});
+            return world.Restore(std::move(set));
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        World& world = rig->world();
+        CHECK(Sources<Occupant>(world, 10) == std::vector<EntityId>{21});
+        CHECK(world.Get<SeatedIn>(20) == nullptr);
+        CHECK_MESSAGE(Joined() == "seat+:21", Joined());
+        const auto rejected = Rejected(world);
+        REQUIRE(rejected.size() == 1U);
+        CHECK(rejected[0].entity == 20U);
+        CHECK(rejected[0].reason == RelationshipRejectReason::Displaced);
+        CHECK(rejected[0].path == RelationshipPath::Restore);
+    }
+}
+
+// ---- The summary (6.8) and the structure check (6.3)
+
+TEST_CASE("relationship: the same steps with author relationships give the same summary [krg-summary]") {
+    auto run = [] {
+        auto rig = StartKrg();
+        Early()[1] = [](Act& a) {
+            Items(a, {10, 11, 20, 21, 22, 30});
+            a.commands.Insert(21, ItemIn{10, 1});
+            a.commands.Insert(20, ItemIn{10, 2});
+            a.commands.Insert(22, MemberOf{11});
+            a.commands.Insert(30, SeatedIn{11});
+        };
+        Early()[2] = [](Act& a) {
+            a.commands.Insert(21, ItemIn{11, 4});
+            a.commands.Insert(20, ItemIn{10, 9});
+            a.commands.Insert(22, Targeting{20});
+            a.commands.Insert(20, SeatedIn{11});
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        return Summary(rig->world());
+    };
+    const std::string first = run();
+    CHECK(first == run());
+}
+
+TEST_CASE("relationship: with verification on, an author's source and target that disagree, or a one-to-one target listing two, are reported [krg-structure-check]") {
+    SUBCASE("ItemIn and HeldItems that disagree") {
+        auto rig = StartKrg();
+        Early()[1] = [](Act& a) {
+            Items(a, {10, 20});
+            a.commands.Insert(20, ItemIn{10, 1});
+        };
+        // Put back HeldItems {20} but no ItemIn on 20.
+        Exclusive()[2] = [](ExclusiveWorld<>& world) -> SystemResult {
+            HeldItems copy;
+            (void)world.Read<HeldItems>(10, [&](const HeldItems& held) { copy = held; });
+            RestoreSet set;
+            set.Column<ItemIn>({});
+            set.Column<HeldItems>({{10, copy}});
+            return world.Restore(std::move(set));
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        const auto result = rig->Run();
+        REQUIRE_FALSE(static_cast<bool>(result));
+        const std::string text = result.error().Text();
+        CHECK_MESSAGE(text.find("HeldItems lists 20, whose ItemIn does not name it") != std::string::npos, text);
+    }
+    SUBCASE("an Occupant given two passengers") {
+        auto rig = StartKrg();
+        Early()[1] = [](Act& a) {
+            Items(a, {10, 20, 21});
+            a.commands.Insert(20, ItemIn{10, 1});
+            a.commands.Insert(21, ItemIn{10, 2});
+        };
+        // A RestoreSet that breaks R-2 premise 8: an Occupant listing 20 and 21 (copied from a HeldItems), and both
+        // passengers naming that seat.
+        Exclusive()[2] = [](ExclusiveWorld<>& world) -> SystemResult {
+            HeldItems two;
+            (void)world.Read<HeldItems>(10, [&](const HeldItems& held) { two = held; });
+            Occupant both;
+            static_cast<Detail::SourceList&>(both) = static_cast<const Detail::SourceList&>(two);
+            RestoreSet set;
+            set.Column<SeatedIn>({{20, SeatedIn{10}}, {21, SeatedIn{10}}});
+            set.Column<Occupant>({{10, both}});
+            return world.Restore(std::move(set));
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        const auto result = rig->Run();
+        REQUIRE_FALSE(static_cast<bool>(result));
+        const std::string text = result.error().Text();
+        CHECK_MESSAGE(text.find("Occupant lists 2 sources, and it takes one") != std::string::npos, text);
+    }
+}
