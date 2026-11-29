@@ -221,10 +221,10 @@ void SortUnique(std::vector<T>& values) {
     values.erase(std::unique(values.begin(), values.end()), values.end());
 }
 
-// Registers one type key; R-E2 when the key is taken (R-E5 when the shapes
+// Whether one type key is free to register; R-E2 when the key is taken (R-E5 when the shapes
 // differ, so the key cannot be the same type: spec C.4).
-std::optional<std::uint32_t> ClaimType(RegistryData& data, TypeKey key, std::size_t size, std::size_t align,
-                                       TypeRole role, std::uint32_t id, std::uint32_t owner, const std::string& name) {
+bool TypeKeyFree(RegistryData& data, TypeKey key, std::size_t size, std::size_t align, TypeRole role,
+                 std::uint32_t owner, const std::string& name) {
     if (const TypeEntry* existing = data.FindType(key)) {
         // Same role, different shape: the key cannot be one type (R-E5). Anything else is a second registration.
         if (existing->role == role && (existing->size != size || existing->align != align)) {
@@ -239,10 +239,50 @@ std::optional<std::uint32_t> ClaimType(RegistryData& data, TypeKey key, std::siz
                            data.OwnerName(existing->owner) + ", again by " + data.OwnerName(owner) + ")",
                        {data.OwnerName(existing->owner), data.OwnerName(owner), name});
         }
-        return std::nullopt;
+        return false;
     }
+    return true;
+}
+
+// Registers one type key (TypeKeyFree reports why it cannot).
+std::optional<std::uint32_t> ClaimType(RegistryData& data, TypeKey key, std::size_t size, std::size_t align,
+                                       TypeRole role, std::uint32_t id, std::uint32_t owner, const std::string& name) {
+    if (!TypeKeyFree(data, key, size, align, role, owner, name)) return std::nullopt;
     data.types.push_back(TypeEntry{key, size, align, role, id, owner});
     return id;
+}
+
+// One of the two components of a relationship, as its registration gives it.
+struct RelationshipComponent {
+    TypeKey key;
+    std::size_t size;
+    std::size_t align;
+    bool trivialRelocate;
+    MakeColumnFn make;
+};
+
+// Registers one relationship (the kernel's ChildOf and every Registrar::Relationship<R>; DI-KS 29, 34): its
+// source and target components, in that order, owned by owner and named by kind, and its row of the relationship
+// table. Both keys are checked before either is taken, so a registration that fails (R-E2, R-E5) leaves neither
+// component and no row.
+void AddRelationship(RegistryData& data, std::uint32_t owner, const RelationshipComponent& source,
+                     const RelationshipComponent& target, const RelationshipKind& kind, const RelationshipOps& ops) {
+    const bool sourceFree =
+        TypeKeyFree(data, source.key, source.size, source.align, TypeRole::Component, owner, kind.source);
+    const bool targetFree =
+        TypeKeyFree(data, target.key, target.size, target.align, TypeRole::Component, owner, kind.target);
+    if (!sourceFree || !targetFree) return;
+    const auto put = [&](const RelationshipComponent& component, const char* name) {
+        const auto id = static_cast<ComponentId>(data.components.size());
+        data.types.push_back(TypeEntry{component.key, component.size, component.align, TypeRole::Component, id, owner});
+        data.components.push_back(
+            ColumnInfo{name, component.size, component.align, component.trivialRelocate, data.OwnerName(owner)});
+        data.columnMakers.push_back(component.make);
+        return id;
+    };
+    const ComponentId sourceId = put(source, kind.source);
+    const ComponentId targetId = put(target, kind.target);
+    data.relationships.push_back(RelationshipRecord{sourceId, targetId, kind, ops});
 }
 
 class SystemResolver final : public AccessResolver {
@@ -374,6 +414,16 @@ ComponentId Registrar::RegisterComponent(TypeKey key, Shape shape, ComponentOpti
                                          data.OwnerName(owner_)});
     data.columnMakers.push_back(make);
     return id;
+}
+
+void Registrar::RegisterRelationship(TypeKey source, Shape sourceShape, Detail::MakeColumnFn makeSource, TypeKey target,
+                                     Shape targetShape, Detail::MakeColumnFn makeTarget, RelationshipKind kind,
+                                     Detail::RelationshipOps ops) {
+    GYO_ASSERT(data_->building);
+    Detail::AddRelationship(*data_, owner_,
+                            {source, sourceShape.size, sourceShape.align, sourceShape.trivialRelocate, makeSource},
+                            {target, targetShape.size, targetShape.align, targetShape.trivialRelocate, makeTarget},
+                            kind, ops);
 }
 
 ComponentId TypeKeyCollisionProbe::RegisterComponent(Registrar& registrar, TypeKey key, std::size_t size,
@@ -674,19 +724,14 @@ void AddKernelRegistrations(RegistryData& data) {
     data.resourceMakers.push_back(&MakeResource<KernelSettings>);
     data.effects.push_back(EffectRecord{kDiagnosticsEffect, kKernelOwner});
     // The relationship pair (DI-KS 29; declaration v8-arch-gyo2-kernel-relationship 5.1):
-    // every World has ChildOf and Children, as every Bevy World has bevy_ecs's.
-    auto component = [&](TypeKey key, std::size_t size, std::size_t align, bool trivial, const char* name,
-                         MakeColumnFn make) {
-        const auto id = static_cast<ComponentId>(data.components.size());
-        data.types.push_back(TypeEntry{key, size, align, TypeRole::Component, id, kKernelOwner});
-        data.components.push_back(ColumnInfo{name, size, align, trivial, kKernelOwnerName});
-        data.columnMakers.push_back(make);
-        return id;
-    };
-    data.childOf = component(KeyOf<ChildOf>(), sizeof(ChildOf), alignof(ChildOf), std::is_trivially_copyable_v<ChildOf>,
-                             "ChildOf", &MakeColumn<ChildOf>);
-    data.children = component(KeyOf<Children>(), sizeof(Children), alignof(Children),
-                              std::is_trivially_copyable_v<Children>, "Children", &MakeColumn<Children>);
+    // every World has ChildOf and Children, as every Bevy World has bevy_ecs's
+    // (ComponentId 0 and 1, the first row of the relationship table, DI-KS 34).
+    AddRelationship(data, kKernelOwner,
+                    {KeyOf<ChildOf>(), sizeof(ChildOf), alignof(ChildOf), std::is_trivially_copyable_v<ChildOf>,
+                     &MakeColumn<ChildOf>},
+                    {KeyOf<Children>(), sizeof(Children), alignof(Children), std::is_trivially_copyable_v<Children>,
+                     &MakeColumn<Children>},
+                    ChildOf::kRelationship, RelationshipOpsOf<ChildOf>());
 }
 
 } // namespace
