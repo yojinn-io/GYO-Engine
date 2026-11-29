@@ -1744,7 +1744,7 @@
     "net-relationship-declaration 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            follows_[i] = (taken.mask & sources.follow) != 0 &&",
+   "find": "            follows_[i] = (filtered & sources.follow) != 0 &&",
    "replace": "            follows_[i] = false &&",
    "target": "gyo_net_tests",
    "cases": "relationship: a follower goes and comes*",
@@ -1770,8 +1770,8 @@
     "net-relationship-declaration 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            follows_[i] = (taken.mask & sources.follow) != 0 &&",
-   "replace": "            follows_[i] = (taken.mask & sources.follow) != 0 && !(visibility_ && !visibility_->everything && visibility_->Sees(taken.id)) &&",
+   "find": "            follows_[i] = (filtered & sources.follow) != 0 &&",
+   "replace": "            follows_[i] = (filtered & sources.follow) != 0 && !(visibility_ && !visibility_->everything && visibility_->Sees(taken.id)) &&",
    "target": "gyo_net_tests",
    "cases": "relationship: a follower goes and comes*",
    "expect": "\\[nr\\-follow\\-wins\\]"
@@ -1801,6 +1801,19 @@
    "target": "gyo_net_tests",
    "cases": "relationship: a follower's private*",
    "expect": "\\[nr\\-follow\\-private\\]"
+  },
+  {
+   "id": "nr-follow-private-source",
+   "what": "a private relationship the Peer is not shown is followed all the same",
+   "guards": [
+    "net-relationship-declaration 15.1"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            follows_[i] = (filtered & sources.follow) != 0 &&",
+   "replace": "            follows_[i] = (taken.mask & sources.follow) != 0 &&",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a followed relationship the Peer*",
+   "expect": "\\[nr\\-follow\\-private\\-source\\]"
   },
   {
    "id": "nr-cycle-counted-per-tick",
@@ -1931,6 +1944,19 @@
    "target": "gyo_net_tests",
    "cases": "relationship: a Placed entity that becomes an ordinary one*",
    "expect": "\\[nr\\-commit\\-replace\\-sources\\]"
+  },
+  {
+   "id": "nr-commit-no-protect-hidden",
+   "what": "a source the update does not change keeps pointing at a target that is despawned (the kernel takes a hidden Placed child with it)",
+   "guards": [
+    "net-relationship-declaration 15.1"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            if (target == nullptr || target->op != StructureOp::Replace) {\n                TakeOffWire(world, registry, state, one.entity, one.wire, tick, rolling);\n                continue;\n            }",
+   "replace": "            if (target == nullptr || target->op != StructureOp::Replace) continue;",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a hidden Placed child*",
+   "expect": "\\[nr\\-placed\\-hidden\\-child\\]"
   },
   {
    "id": "nr-replace-as-two",

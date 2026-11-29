@@ -438,10 +438,12 @@ public:
         mask_.assign(count, 0);
         for (std::size_t i = 0; i < count; ++i) {
             const Snapshot::Entity& taken = snapshot.entities[i];
-            follows_[i] = (taken.mask & sources.follow) != 0 &&
+            // Following through what this Peer is sent: a private relationship it is not shown is not followed.
+            const std::uint64_t filtered = Filtered(registry, taken, privateMask);
+            follows_[i] = (filtered & sources.follow) != 0 &&
                           !std::binary_search(cycles.entities.begin(), cycles.entities.end(), taken.id);
             visible_[i] = follows_[i] || Sees(taken.id);
-            mask_[i] = visible_[i] ? Filtered(registry, taken, privateMask) : 0;
+            mask_[i] = visible_[i] ? filtered : 0;
         }
         for (bool changed = true; changed;) {
             changed = false;
@@ -1425,10 +1427,14 @@ SystemResult ApplyStructure(ReplicaWorld& world, const NetRegistry& registry, Ne
                 }
                 continue;
             }
-            // Kept as it is: only a replaced target is still there in the result (a despawned one's sources changed
-            // at the server too).
+            // Not changed by this update (a hidden Placed copy, or not in it): it stays in the result, its target does
+            // not. A despawned target's is taken off now, so the kernel does not take the entity with it; a replaced
+            // one's is put back on the new copy in C4.
             const ParsedOp* target = opFor(one.target);
-            if (target == nullptr || target->op != StructureOp::Replace) continue;
+            if (target == nullptr || target->op != StructureOp::Replace) {
+                TakeOffWire(world, registry, state, one.entity, one.wire, tick, rolling);
+                continue;
+            }
             PutBack back{one.entity, one.wire, {}};
             NetWriter writer(back.bytes);
             if (!entry.encode(world, one.entity, writer)) continue;

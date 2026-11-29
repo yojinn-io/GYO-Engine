@@ -1,6 +1,6 @@
 # 事前宣告：關係的網路同步（`v8-arch-gyo2-net-relationship`）
 
-更新：2026-11-30（修訂 8）。Owner：net Module（GYO2 主會話開出的任務卡）。**狀態：動工前已核准（2026-11-30；修訂 7 的 Q-E 也已核准），實作中。**#387 已合併（2026-11-30，`gyo2` 的 merge commit 9037309f）。
+更新：2026-11-30（修訂 8＋第 15 節實作紀錄）。Owner：net Module（GYO2 主會話開出的任務卡）。**狀態：動工前已核准（2026-11-30；修訂 7 的 Q-E 也已核准），實作完成，等合併前核准（第 15 節；替換的範圍交使用者，第 15.5 節）。**#387 已合併（2026-11-30，`gyo2` 的 merge commit 9037309f）。
 
 經過：
 - 修訂 0（5463c8c3）：照卡片寫。
@@ -612,7 +612,7 @@ v8-arch-gyo2-net-relationship
 
 ## 13. 檢查與核准
 
-- 修訂 0（5463c8c3）→ 使用者在 side chat 修正 Q-A 的方向 → 修訂 1（22fdf48d）→ 使用者定 Q-B (A) → 修訂 2（ce1c383c）→ 使用者定 Q-C (A) → 修訂 3（1a45738a）→ 使用者定 Q-D (A)＋局部純粹 Code Review → 修訂 4（4261e50a）→ 使用者定敵對式檢查 (A) → 敵對式檢查（Opus／high，脈絡分離；blocker 2、should 9、nit 13）→ 修訂 5（bd4446fc）→ 使用者本人在主會話動工前核准，照推薦定 Q-A A、Q-A1 (i)、Q-A2 (a″) → 修訂 6（82660bf9）→ 實作第 1 步的前提查證：同一則有同號的刪＋生，停 → 使用者定方向（tick＝commit）→ 修訂 7（2bc5a9b9）→ 使用者核准 Q-E (A) → 修訂 8（本稿）→（#387 已合併，9037309f）→ 實作第 1～4 步 → 合併前核准。
+- 修訂 0（5463c8c3）→ 使用者在 side chat 修正 Q-A 的方向 → 修訂 1（22fdf48d）→ 使用者定 Q-B (A) → 修訂 2（ce1c383c）→ 使用者定 Q-C (A) → 修訂 3（1a45738a）→ 使用者定 Q-D (A)＋局部純粹 Code Review → 修訂 4（4261e50a）→ 使用者定敵對式檢查 (A) → 敵對式檢查（Opus／high，脈絡分離；blocker 2、should 9、nit 13）→ 修訂 5（bd4446fc）→ 使用者本人在主會話動工前核准，照推薦定 Q-A A、Q-A1 (i)、Q-A2 (a″) → 修訂 6（82660bf9）→ 實作第 1 步的前提查證：同一則有同號的刪＋生，停 → 使用者定方向（tick＝commit）→ 修訂 7（2bc5a9b9）→ 使用者核准 Q-E (A) → 修訂 8（本稿）→（#387 已合併，9037309f）→ 實作第 1～4 步（第 15 節）→ 合併前核准。
 
 ---
 
@@ -650,3 +650,55 @@ v8-arch-gyo2-net-relationship
 檢查帶出的新決定點：Q-A2 的選項（S1），已併進第 12 節。其他（S6 不收跟隨、S8 不遞迴等）是本卡在已定的範圍內判，列在第 12.1 節。
 
 檢查者的「未確認」：回滾 Module 呼叫 `Restore` 的細節沒有逐行讀（B1 依據 Kernel 程式與 net 頁）；伺服器同一 tick 重用編號沒查（B2 的修法假設不會，本稿放進實作第 1 步與停止條件）；第 3.3 節的 grep 沒重跑（本卡修訂 1 時跑過）。
+
+---
+
+## 15. 實作紀錄（實作第 1～4 步；合併前核准用）
+
+實作：cc040470（C1～C5、替換、跟隨、扣下、K3 的等）、cbd7236c（局部純粹 Code Review 的處理、`nr-` 突變）、32e50d64（突變存活與設計審查的處理）；合併 `origin/gyo2` 67fec4f4。模型／檔位：第 1～3 步 Opus／high（實際 Opus 5.5）；局部與整批的純粹 Code Review Fable／high（`pure-code-reviewer`）；設計審查 Opus／high（脈絡分離、唯讀）。
+
+### 15.1 和本宣告字面的偏離
+
+| # | 宣告 | 實作 | 理由 |
+|---|---|---|---|
+| 1 | 第 6.4 節：「存在」用 `peerMask` | 扣下也算進去，結果是最大不動點（先當每個實體整份都送，規則拿掉的拿掉到不再變為止） | 局部純粹 Code Review B1：照順序 memo 時互指的關係依求值順序而變，非跟隨的互指會每 tick 來回生刪；`[nr-cycle-own-stable]` |
+| 2 | 第 6.11 節：替換是「生成或附上」，結果和今天一樣 | 替換只剩生成；`Placed` 同號再放（拿掉又放回）是延續（照 `Placed` 附上或改了，Client 留著自己那份） | 局部純粹 Code Review S3：`Replace(附上)` 在 K1／K2 先刪再查 `Placed` 必失敗；同一 tick 拿掉又放回在伺服器的 `Placed` 差分裡本來就不出現。舊的行為（沒送過的 Peer 刪了再附上→`MissingTarget`）因此改變。**語義交使用者**（第 15.5 節） |
+| 3 | 第 6.2 節：關係來源在值的訊息裡用 `SetIfPresent` | 當 `Malformed` | 發送端一律不在值裡送來源（局部純粹 Code Review S7）；收到就是壞的 |
+| 4 | 第 6.4 節：先完整解析 | 解析時另驗 wire 範圍、`Despawn`／`Hide` 不帶元件、來源的目標解得出；同一個編號出現兩次＝`Malformed` | 局部純粹 Code Review S3、S8 |
+| 5 | 第 6.4 節 C4：`One` 的關係換目標的先拿掉 | 拿掉這一步 | Kernel 的插入（`World.cpp:1215-1235`，`ExclusiveWorld` 也走這段）把目標清單上原有的來源跑 OnRemove 並拿掉，不記 `Displaced`（`Displaced` 只給同一次套用新加的格）；突變 `nr-set-before-remove` 存活證明觀測上同等。也去掉 K3 會等時座位空幾幀的問題（設計審查 S2） |
+| 6 | 第 6.4 節 K3 | 直接寫入時，同一格較舊的等待值丟掉 | `[nr-conservation]` K3 版抓到：較舊的等待值（目標是還沒決定的新容器）在較新的直接寫入之後才 flush；`nr-k3-older-waiting-kept` |
+| 7 | 第 6.4 節 C1 | 結果裡拿掉的來源「現在拿掉」 | `Despawn` 的關係不會在 C3 把來源連帶刪 |
+| 8 | 第 8.1 節 `[nr-conservation]` 判 hook 次數 | 不判 hook 次數 | 和已核准的限界（C1 先拿掉、C4 再插回多一對 OnRemove／OnAdd，修訂 8）矛盾 |
+| 9 | 第 8.1 節 `[nr-k3-rolled-back]` | 比狀態，不比 digest | 會回滾的關係經入口，digest 含入口的歷史 |
+| 10 | 第 6.7 節計數 | 多 `PeerLedger::componentsWithheld` | (a″) 的兩種扣法分開數 |
+| 11 | （無） | C1 讀 Kernel 的反向清單 `RelationshipTarget<T>`（`ComponentEntry::Source::sourcesOf`），不掃整欄 | 設計審查 S3 |
+| 12 | 第 6.4 節 C1 只處理結果裡改到的來源 | 這一則沒改到的來源（藏起的 `Placed`、不在這一則裡的）而目標被刪 → 現在拿掉 | 整批純粹 Code Review S1：藏起的 `Placed` 帶 `ChildOf`、父同一 tick 離開視線時，Kernel 在 C3 把 Client 的 `Placed` 那份連帶刪，之後再看到時 `Attach` 找不到（`MissingTarget`），永遠回不來；`[nr-placed-hidden-child]`、`nr-commit-no-protect-hidden` |
+| 13 | 第 6.4 節：跟隨看實體的元件 | 看這個 Peer 收得到的元件（私人元件濾掉之後） | 整批純粹 Code Review S2：私人的跟隨關係沒對 Peer 顯示時，實體被當成跟隨、跳過自己的可見性，而那個關係又不在送的遮罩裡、目標從沒被查，看不到的實體被送出；`[nr-follow-private-source]`、`nr-follow-private-source` |
+
+### 15.2 突變
+
+- 宣告列的 `nr-follow-one-level`、`nr-follow-any-root` 在最大不動點下寫不成單點的改動，改成 `nr-follow-failure-ignored`（跟隨失敗不拿掉）；`nr-relationship-as-value` 改名 `nr-relationship-not-restructured`；`nr-spawn-before-despawn-same-id` 由 `nr-replace-old-kept` 代替。另加 `nr-commit-no-protect-replace`、`nr-replace-old-kept`、`nr-k3-older-waiting-kept`、`nr-follow-private-source`、`nr-commit-no-protect-hidden` 等（現在 `nr-` 28 條）。
+- 刪掉：`nr-set-before-remove`、`nr-one-taken-off-when-refused`（程式跟著拿掉，偏離 5）；`nr-k3-wait-whole-entity`（同幀等價：實體其他不回滾的值進 `waitingDirect`，同一幀就在關係的等待之前 flush，外部分不出；要守的性質由構造保證）。
+- 第一輪（cbd7236c，find 落在改動範圍的 `nt-` 78 條＋當時的 `nr-` 29 條）：100／107；存活的 7 條中 6 條是測試的問題（K3 的 `cases` 有逗號，doctest 切成兩個 filter、0 個案例；跟隨的判定窗一次都沒開；兩個根之一是 `ChildOf` 的父，連帶刪蓋掉差異），1 條是偏離 5。修正後重跑 `nr-` 27 條：25／27（`nt-` 的 78 條第一輪全殺，之後的改動不碰它們的 find），再刪 1 條等價的。
+- **存活未確定：`nr-k3-wait-alive-only`**（等的條件不看「目標的生成未決定」，修訂 5 的 B1）。三種丟包的探測都沒做出結果不同的情況（最後一種在突變下一幀內關係被 Restore 拆開，但下一幀又寫回）。外部看不出差別，也沒證明條件不需要；程式保留。證據：主 checkout `build/evidence/gyo2-net-relationship/step5-mutation-survivors.md`。
+- `[nr-replaced-placed-continues]`（偏離 2 的案例）沒有單點突變殺得了：延續在兩處決定（伺服器 `Placed` 差分不記同一 tick 拿掉又放回、`replace` 要求現在不是 `Placed`），只改一處結果相同。
+
+### 15.3 審查的處理
+
+| 審查 | 結論 | 採用 | 不採用 |
+|---|---|---|---|
+| 局部純粹 Code Review（第 1 步，cc040470，Fable／high） | blocker 1、should 8 | B1 最大不動點；S1 `One` 只在新目標會插入時先拿掉（之後偏離 5 整段拿掉）；S2 (a) 生成成功才算；S3 `placedGone` 去重、再成 `Placed` 不當消失、替換只剩生成；S7 當 `Malformed`；S8 解析時驗；世代切換清 `waitingRelationships` | S2 (b)（RC-NT10，已核准）；S4 重構 `ApplyStructure`（記成後續）；S5 三套換手機制統一（`movedNow` 避免多一對 hook；`One` 的先拿掉已在偏離 5 拿掉）；S6（第 6.2 節已核准的代價） |
+| 設計審查（第 4 步，cbd7236c，Opus／high） | blocker 0、should 4、nit 6 | S1 文件＋`[nr-replaced-placed-continues]`；S2 `SourceWaits` 一個函式（後半由偏離 5 解決）；S3 `sourcesOf`；N1～N3 文件 | S4 compile_fail 的 CMake 驅動抽到 `tests/common/support/`（Kernel 那份是 #387 的檔，記成後續）；N4、N5（重複解碼、`PutBack` 的 encode 失敗不計數）不改 |
+| 整批純粹 Code Review（32e50d64，Fable／high） | blocker 0、should 8、nit 13 | S1、S2（偏離 12、13；先寫失敗的案例再修） | S3 K1／K3 兩種寫入改 Strategy、S4 拆 `ApplyStructure`／`ReplicateOut`、S5 `ComponentEntry` 改型別抹除的類別、S6 `WriteSource` 回傳結果、S7 環與扣下的紀錄移出 `PeerLedger`、S8 固定點改 worklist（J-4 量過，第 15.4 節）：記成後續；nit 不改（N6 世代切換不清 `waitingDirect` 是之前那批的程式） |
+
+### 15.4 判定
+
+- J-1：`gyo_net_tests` 145 案全過（`net.relationship` 33 案）；本機 `ctest -LE gpu` 277／277（合併 `origin/gyo2` 67fec4f4 後）；負向編譯樣本控制組可編譯、兩個變體各以自己的標記失敗。三平台 L1：見 PR。
+- J-2：最終 `nr-` 28 條 27／28（存活未確定的 `nr-k3-wait-alive-only`，第 15.2 節）；相關 `nt-` 78 條全殺。**和字面「新突變全部被殺」不同**，交合併前核准。
+- J-3：權威 digest（6305 行）與 `report` 行（93 行，含協議雜湊）逐位元組相同（base fb052422 vs 最終程式）。
+- J-4：沒有關係 ReplicateOut 961.0 → 1013.8 µs（+5.5%，bytes 相同）；有關係 own 1001.4、follow 1003.3 µs，是 none（732.6 µs）的 1.37 倍；都在停止條件內。證據：主 checkout `build/evidence/gyo2-net-relationship/j4/summary.md`。
+- 第 6.8 節「K3 上舊目標被刪、同一 tick 換到新目標時，物品不在任何地方的幀數」：**沒有量**。
+
+### 15.5 要使用者定的
+
+- **替換的範圍**（偏離 2）：**A（建議）**接受現在的（替換只有生成；`Placed` 同號再放是延續）。**B** 回到「生成或附上」（`Placed` 同號再放也送替換：Client 那份刪掉再附上，Client 自己加的元件沒了）。A 的理由：`Placed` 的編號就是身分（門那一批的契約），同一個門拿掉又放回不該讓 Client 那份重來；B 要另寫 `Replace(附上)` 的路徑，K1／K2 先刪再附上必失敗，得改成「不刪、整份重設」。

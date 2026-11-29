@@ -756,6 +756,59 @@ TEST_CASE("relationship: a follower's private component follows its own ShowPriv
     CHECK_MESSAGE(rig.Client().Get<Secret>(kItem) == nullptr, "[nr-follow-private] the item's is not: its own ShowPrivate");
 }
 
+TEST_CASE("relationship: a followed relationship the Peer is not shown (private) does not make its entity seen [nr-follow-private-source]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kA);
+            Spawn(world, kHolder);
+            Spawn(world, kItem);
+            Put(world, kItem, kHolder);
+        }
+    };
+    // Only A is seen; the item's relationship is private and not shown.
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t) -> std::optional<N::PeerVisibility> {
+        return Showing({kHolder, kItem}, world);
+    };
+    Rig rig(Options{.item = N::ReplicateOptions{.privateComponent = true, .visibility = N::RelationshipVisibility::FollowTarget}});
+    bool itemEver = false;
+    rig.RunTo(40, [&] { itemEver |= rig.Client().Alive(kItem); });
+    CHECK_MESSAGE(rig.Client().Alive(kA), "A, seen, is there");
+    CHECK_MESSAGE(!rig.Client().Alive(kHolder), "the holder is not seen");
+    CHECK_MESSAGE(!itemEver, "[nr-follow-private-source] the item, not seen, its relationship not shown, is never sent");
+}
+
+TEST_CASE("relationship: a hidden Placed child stays when its parent leaves the Peer's sight [nr-placed-hidden-child]") {
+    // way 0: the door and its parent hidden in the same tick; way 1: the door hidden first, its parent later.
+    for (int way = 0; way < 2; ++way) {
+        Reset();
+        Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kHolder);
+                (void)world.Insert(kDoor, K::ChildOf{kHolder});
+            }
+        };
+        Current().sight = [way](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            if (tick < 20 || tick >= 40) return std::nullopt;
+            if (way == 1 && tick < 25) return Showing({kDoor}, world);
+            return Showing({kDoor, kHolder}, world);
+        };
+        Rig rig(Options{});
+        for (K::World* world : {&rig.Server(), &rig.Client()}) {
+            world->Insert(kDoor, N::Placed{});
+            world->Insert(kDoor, Position{7, 7});
+        }
+        rig.RunTo(19);
+        REQUIRE(ParentOf(rig.Client(), kDoor) == std::optional<K::EntityId>{kHolder});
+        bool doorLost = false;
+        rig.RunTo(70, [&] { doorLost |= !rig.Client().Alive(kDoor); });
+        INFO("way " << way);
+        CHECK_MESSAGE(!doorLost, "[nr-placed-hidden-child] the Placed door is never despawned at the client");
+        CHECK_MESSAGE(ParentOf(rig.Client(), kDoor) == std::optional<K::EntityId>{kHolder}, "[nr-placed-hidden-child] seen again: back on its parent");
+        CHECK(rig.Dropped(N::ReplicaDrop::MissingTarget) == 0);
+    }
+}
+
 TEST_CASE("relationship: a source whose target is not at the client is withheld, whole or alone [nr-withhold-entity] [nr-withhold-component]") {
     for (const bool whole : {true, false}) {
         Reset();
