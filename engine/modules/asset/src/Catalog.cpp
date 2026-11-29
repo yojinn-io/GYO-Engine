@@ -16,7 +16,7 @@
 namespace GYO::Engine::Asset {
 namespace {
 
-constexpr std::array<std::string_view, 3> kManifestKeys{"version", "catalogs", "shader_bundles"};
+constexpr std::array<std::string_view, 2> kManifestKeys{"version", "catalogs"};
 constexpr std::array<std::string_view, 2> kCatalogKeys{"version", "assets"};
 constexpr std::array<std::string_view, 5> kEntryKeys{"id", "type", "path", "format", "settings"};
 
@@ -242,11 +242,6 @@ CatalogResult<ContentManifest> ParseContentManifest(const std::string_view text,
         manifest.catalogs.emplace_back(*path);
         ++index;
     }
-    if (const std::optional<Json::Value> bundles = root->Find("shader_bundles")) {
-        auto bundleText = Compact(*bundles, At(sourceName, "shader_bundles"));
-        if (!bundleText) return Base::Err(std::move(bundleText).error());
-        manifest.shaderBundles = std::move(*bundleText);
-    }
     auto extra = Preserve(*root, kManifestKeys, sourceName);
     if (!extra) return Base::Err(std::move(extra).error());
     manifest.extra = std::move(*extra);
@@ -373,10 +368,6 @@ CatalogResult<std::string> WriteContentManifest(const ContentManifest& manifest)
     if (auto preserved = CheckPreserved(manifest.extra, kManifestKeys, kContentManifestName); !preserved) {
         return Base::Err(std::move(preserved).error());
     }
-    if (manifest.shaderBundles && !Json::Parse(*manifest.shaderBundles)) {
-        return Base::Err(Fail(CatalogFailureCode::WriteFailed, "shader_bundles is not JSON",
-                              std::string(kContentManifestName)));
-    }
     std::string text;
     Json::Writer writer(text);
     writer.BeginObject();
@@ -386,10 +377,6 @@ CatalogResult<std::string> WriteContentManifest(const ContentManifest& manifest)
     writer.BeginArray();
     for (const std::string& path : manifest.catalogs) writer.String(path);
     writer.EndArray();
-    if (manifest.shaderBundles) {
-        writer.Key("shader_bundles");
-        (void)WriteRaw(writer, *manifest.shaderBundles); // checked above
-    }
     WritePreserved(writer, manifest.extra);
     writer.EndObject();
     return FinishWriting(writer, text);

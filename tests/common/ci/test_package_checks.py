@@ -137,7 +137,7 @@ class InstalledCheckTests(unittest.TestCase):
         assets = self.stage / "bin/assets" / APP
         assets.mkdir(parents=True)
         (assets / "content.json").write_text(json.dumps({
-            "version": 1, "catalogs": ["catalog.json"], "shader_bundles": []}))
+            "version": 1, "catalogs": ["catalog.json"]}))
         (assets / "catalog.json").write_text(json.dumps({
             "version": 1, "assets": [{"path": "data.txt"}]}))
         (assets / "data.txt").write_text("present")
@@ -154,9 +154,6 @@ class InstalledCheckTests(unittest.TestCase):
             with self.subTest(case=case["name"]):
                 documents = {root + "/content.json": case["content"]}
                 documents.update((root + "/" + name, catalog) for name, catalog in case["catalogs"].items())
-                if isinstance(case["content"], dict):
-                    for bundle in case["content"]["shader_bundles"]:
-                        documents[root + "/" + bundle["path"] + "/manifest.json"] = {"programs": []}
                 if case["valid"]:
                     files = required_files(self.contract, documents.__getitem__)
                     self.assertIn(root + "/content.json", files)
@@ -167,18 +164,17 @@ class InstalledCheckTests(unittest.TestCase):
     def write_declared_content(self):
         root = f"bin/assets/{APP}"
         documents = {
-            root + "/content.json": {"version": 1, "catalogs": ["catalog.json"],
-                "shader_bundles": [{"name": "builtin", "path": "shaders/builtin"}]},
+            root + "/content.json": {"version": 1, "catalogs": ["catalog.json"]},
+            # A processed entry is deployed at its source's path with the output format (AS-14).
             root + "/catalog.json": {"version": 1, "assets": [
-                {"id": "data", "type": "custom", "path": "nested/data.bin"}]},
-            root + "/shaders/builtin/manifest.json": {"programs": [{"variants": [
-                {"vertex": {"file": "dxil/vertex.bin"}, "fragment": {"file": "dxil/fragment.bin"}}]}]},
+                {"id": "data", "type": "custom", "path": "nested/data.bin"},
+                {"id": "shader.game", "type": "shader", "path": "shaders/game.hlsl", "format": "shader"}]},
         }
         for relative, document in documents.items():
             path = self.stage / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(document), encoding="utf-8")
-        for relative in ("nested/data.bin", "shaders/builtin/dxil/vertex.bin", "shaders/builtin/dxil/fragment.bin"):
+        for relative in ("nested/data.bin", "shaders/game.hlsl"):
             path = self.stage / root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"declared artifact")
@@ -186,13 +182,13 @@ class InstalledCheckTests(unittest.TestCase):
         self.contract["checks"] = []
         return self.stage / root
 
-    def test_declared_catalog_and_shader_inventory_is_accepted(self):
+    def test_declared_catalog_and_processed_inventory_is_accepted(self):
         self.write_declared_content()
         self.assertTrue(self.run_checks())
 
     def test_undeclared_programs_nested_in_product_assets_are_rejected(self):
         assets = self.write_declared_content()
-        for relative in ("nested/rogue.exe", "shaders/builtin/dxil/rogue"):
+        for relative in ("nested/rogue.exe", "shaders/rogue"):
             path = assets / relative
             path.write_bytes(b"undeclared executable")
             with self.subTest(relative=relative), self.assertRaisesRegex(ValueError, "Unregistered file"):

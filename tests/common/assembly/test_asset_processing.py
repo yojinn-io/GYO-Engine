@@ -1,0 +1,221 @@
+"""Asset processing in assembly: a catalog entry's source deployed as its processor made it (AS-14)."""
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "build"))
+from workspace import TemporaryDirectory
+import assemble_runtime
+from assemble_runtime import assemble, replace_file
+from asset_processing import load_processor_table
+
+PROCESSOR = Path(__file__).resolve().parent / "fixtures" / "upper_processor.py"
+
+
+class AssetProcessingTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory(prefix="gyo-asset-processing-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.assets = self.root / "source"
+        (self.assets / "text").mkdir(parents=True)
+        self.stage, self.cache, self.runs = self.root / "stage", self.root / "cache", self.root / "runs.txt"
+        self.output = self.stage / "bin/assets/sample"
+        patcher = mock.patch.dict(os.environ, {"GYO_TEST_PROCESSOR_RUNS": str(self.runs)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.content = {"version": 1, "catalogs": ["catalog.json"]}
+        self.catalog = {"version": 1, "assets": [
+            {"id": "sample.hello", "type": "text", "path": "text/hello.src", "settings": {"include": "tail.inc"}},
+            {"id": "sample.plain", "type": "text", "path": "text/plain.txt"}]}
+        (self.assets / "text/hello.src").write_text("hello ")
+        (self.assets / "text/tail.inc").write_text("tail")
+        (self.assets / "text/plain.txt").write_text("plain")
+        # A copy, so that changing the processor's file changes no file of the repository.
+        self.program = self.root / "upper_processor.py"
+        self.program.write_text(PROCESSOR.read_text())
+        self.processor = {"name": "test.upper", "version": 1, "type": "text", "from": "src", "to": "txt",
+                          "command": [sys.executable, "-B", str(self.program)]}
+        self.required = []
+
+    def run_assembly(self):
+        (self.assets / "content.json").write_text(json.dumps(self.content))
+        (self.assets / "catalog.json").write_text(json.dumps(self.catalog))
+        table = self.root / "processors.json"
+        table.write_text(json.dumps({"version": 1, "processors": [self.processor], "required": self.required}))
+        assemble("sample", self.stage, self.assets, processors=table, cache=self.cache)
+        return json.loads((self.output / "catalog.json").read_text())
+
+    def run_count(self):
+        return len(self.runs.read_text().splitlines()) if self.runs.exists() else 0
+
+    def snapshot(self):
+        return {path.relative_to(self.output).as_posix(): path.read_bytes()
+                for path in self.output.rglob("*") if path.is_file()}
+
+    # P-1: what is deployed.
+    def test_a_processed_entry_is_deployed_at_its_path_with_the_output_format_and_settings(self):
+        deployed = self.run_assembly()
+        self.assertEqual((self.output / "text/hello.src").read_bytes(), b"HELLO tail")
+        hello, plain = deployed["assets"]
+        self.assertEqual(hello, {"id": "sample.hello", "type": "text", "path": "text/hello.src",
+                                 "settings": {"from": {"include": "tail.inc"}}, "format": "txt"})
+        self.assertEqual(plain, self.catalog["assets"][1])
+        self.assertEqual((self.output / "text/plain.txt").read_text(), "plain")
+        self.assertFalse((self.output / "text/tail.inc").exists(), "a file no entry lists is not deployed")
+        self.assertEqual(json.loads((self.output / "content.json").read_text()), self.content)
+
+    def test_without_output_settings_the_deployed_entry_has_none(self):
+        self.catalog["assets"][0]["settings"] = {"no_output_settings": True}
+        hello = self.run_assembly()["assets"][0]
+        self.assertNotIn("settings", hello)
+        self.assertEqual(hello["format"], "txt")
+
+    def test_an_entry_without_a_processor_is_copied_and_its_catalog_kept_as_written(self):
+        self.processor["from"] = "other"
+        self.run_assembly()
+        self.assertEqual((self.output / "text/hello.src").read_text(), "hello ")
+        self.assertEqual((self.output / "catalog.json").read_text(), json.dumps(self.catalog))
+        self.assertEqual(self.run_count(), 0)
+
+    def test_the_format_written_chooses_the_processor_over_the_extension(self):
+        self.catalog["assets"][1]["format"] = "src"
+        deployed = self.run_assembly()
+        self.assertEqual((self.output / "text/plain.txt").read_text(), "PLAIN")
+        self.assertEqual(deployed["assets"][1]["format"], "txt")
+
+    # P-2: when processing runs again.
+    def test_an_unchanged_source_is_not_processed_again(self):
+        self.run_assembly()
+        self.run_assembly()
+        self.assertEqual(self.run_count(), 1)
+        self.stage.joinpath("bin").rename(self.root / "elsewhere")
+        self.run_assembly()
+        self.assertEqual(self.run_count(), 1, "a new stage is filled from the cache")
+        self.assertEqual((self.output / "text/hello.src").read_bytes(), b"HELLO tail")
+
+    def test_each_input_of_a_result_makes_it_run_again_once(self):
+        changes = {
+            "a byte of the source": lambda: (self.assets / "text/hello.src").write_text("hellO "),
+            "the settings": lambda: self.catalog["assets"][0]["settings"].update({"extra": 1}),
+            "a file the processor read": lambda: (self.assets / "text/tail.inc").write_text("TAIL"),
+            "the processor's version": lambda: self.processor.update({"version": 2}),
+            "the processor's command": lambda: self.processor.update({"command": [sys.executable, str(self.program)]}),
+            "a file the command names": lambda: self.program.write_text(self.program.read_text() + "\n"),
+        }
+        self.run_assembly()
+        for name, change in changes.items():
+            with self.subTest(change=name):
+                before = self.run_count()
+                change()
+                self.run_assembly()
+                self.assertEqual(self.run_count(), before + 1)
+                self.run_assembly()
+                self.assertEqual(self.run_count(), before + 1)
+
+    def test_a_damaged_cache_is_processed_again_without_an_error(self):
+        self.run_assembly()
+        for record in self.cache.rglob("record.json"):
+            record.write_text("not json")
+        self.run_assembly()
+        self.assertEqual(self.run_count(), 2)
+
+    # P-3: failures leave the earlier stage as it was.
+    def assert_fails_and_keeps_stage(self, pattern):
+        before = self.snapshot()
+        with self.assertRaisesRegex(ValueError, pattern):
+            self.run_assembly()
+        self.assertEqual(self.snapshot(), before)
+
+    def test_a_failing_processor_fails_assembly_with_its_output_as_it_was(self):
+        self.run_assembly()
+        self.catalog["assets"][0]["settings"] = {"fail": True}
+        self.assert_fails_and_keeps_stage(r"(?s)text/hello\.src \(ids sample\.hello; processor test\.upper\) failed "
+                                          r"with exit status 3.*processor stdout: line 1 is wrong.*"
+                                          r"processor stderr: details")
+        self.assertEqual([path for path in self.cache.iterdir() if path.name.startswith(".work-")], [])
+
+    def test_two_ids_processing_one_source_need_the_same_settings(self):
+        self.run_assembly()
+        same = dict(self.catalog["assets"][0], id="sample.again")
+        self.catalog["assets"].append(same)
+        before = self.run_count()
+        self.run_assembly()
+        self.assertEqual(self.run_count(), before, "one source with the same settings is one result")
+        same["settings"] = {"include": "tail.inc", "extra": 1}
+        self.assert_fails_and_keeps_stage("sample.hello and sample.again process text/hello.src")
+
+    def test_one_source_cannot_be_both_processed_and_copied(self):
+        self.run_assembly()
+        self.catalog["assets"].append({"id": "sample.raw", "type": "binary", "path": "text/hello.src"})
+        self.assert_fails_and_keeps_stage("sample.raw deploys text/hello.src as it is")
+
+    def test_a_processed_path_cannot_be_a_catalog_file(self):
+        self.run_assembly()
+        self.catalog["assets"].append({"id": "sample.catalog", "type": "text", "path": "catalog.json", "format": "src"})
+        self.assert_fails_and_keeps_stage("Processed asset path catalog.json is also a catalog file")
+
+    def test_what_the_processor_writes_is_checked(self):
+        self.run_assembly()
+        for setting, pattern in (("no_output", "without writing --output"),
+                                 ("bad_output_settings", "--output-settings is not a JSON object"),
+                                 ("missing_input", "--inputs names a file that is absent")):
+            with self.subTest(setting=setting):
+                self.catalog["assets"][0]["settings"] = {setting: True}
+                self.assert_fails_and_keeps_stage(pattern)
+
+    def test_a_required_format_without_a_processor_fails_assembly(self):
+        self.required = [{"type": "text", "from": "src"}]
+        self.run_assembly()
+        self.processor["from"] = "other"
+        self.assert_fails_and_keeps_stage("Product sample: id sample.hello is text/src, which must be processed")
+
+    def test_the_processor_table_is_checked(self):
+        rows = {"version": 1, "processors": [self.processor, dict(self.processor, name="test.second")]}
+        with self.assertRaisesRegex(ValueError, "already has processor test.upper"):
+            load_processor_table(rows)
+        for change in ({"version": 2}, {"processors": {}}, {"required": [{"type": "text", "from": "Bad"}]}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                load_processor_table({"version": 1, "processors": [], **change})
+        with self.assertRaisesRegex(ValueError, "Processor executable not found"):
+            self.processor["command"] = [str(self.root / "absent-program")]
+            self.run_assembly()
+
+    # P-4: a reader of the stage never sees part of a file.
+    def test_files_are_replaced_by_renaming_a_whole_file_beside_them(self):
+        target = self.root / "replaced.bin"
+        target.write_bytes(b"old")
+        renames = []
+        real = os.replace
+
+        def record(source, destination):
+            renames.append((Path(source), Path(destination)))
+            self.assertEqual(Path(source).read_bytes(), b"new", "the file is whole before it is renamed")
+            real(source, destination)
+        with mock.patch.object(assemble_runtime.os, "replace", record):
+            replace_file(target, b"new")
+        self.assertEqual(renames[0][0].parent, target.parent)
+        self.assertEqual(renames[0][1], target)
+        self.assertEqual(target.read_bytes(), b"new")
+
+        def fail(source, destination):
+            raise OSError("rename refused")
+        with mock.patch.object(assemble_runtime.os, "replace", fail), self.assertRaises(OSError):
+            replace_file(target, b"newer")
+        self.assertEqual(target.read_bytes(), b"new")
+        self.assertEqual(sorted(path.name for path in self.root.iterdir() if path.name.startswith(".replaced")), [])
+
+    def test_assembly_replaces_through_replace_file(self):
+        self.run_assembly()
+        (self.assets / "text/plain.txt").write_text("changed")
+        with mock.patch.object(assemble_runtime, "replace_file", wraps=replace_file) as replaced:
+            self.run_assembly()
+        self.assertEqual([call.args[0].name for call in replaced.call_args_list], ["plain.txt"])
+
+
+if __name__ == "__main__":
+    unittest.main()

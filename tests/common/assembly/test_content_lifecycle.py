@@ -1,6 +1,7 @@
 """Build a compiler-free graph to verify source-presence changes and deployment."""
 from pathlib import Path
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,7 +21,8 @@ class ContentLifecycleTests(unittest.TestCase):
         self.source, self.binary = self.root / "source", self.root / "build"
         self.output, self.preview, self.installed = (self.root / name for name in ("products", "preview", "installed"))
         (self.source / "build/cmake").mkdir(parents=True)
-        for relative in ("build/cmake/GyoContent.cmake", "build/assemble_runtime.py", "build/content_contract.py"):
+        for relative in ("build/cmake/GyoContent.cmake", "build/assemble_runtime.py", "build/content_contract.py",
+                         "build/asset_processing.py", "build/workspace.py"):
             if (ROOT / relative).is_file():
                 shutil.copy2(ROOT / relative, self.source / relative)
         (self.source / "CMakeLists.txt").write_text(
@@ -30,7 +32,8 @@ class ContentLifecycleTests(unittest.TestCase):
             'include(build/cmake/GyoContent.cmake)\n'
             'add_custom_target(game ALL)\ngyo_attach_content(game sample)\n'
             'add_custom_target(preview ALL)\n'
-            f'gyo_stage_game_content(preview sample "{self.preview.as_posix()}")\n', encoding="utf-8")
+            f'gyo_stage_game_content(preview sample "{self.preview.as_posix()}")\n'
+            'gyo_finalize_content()\n', encoding="utf-8")
         self.assets = self.source / "assets/sample"
 
     def run_command(self, *command, success=True):
@@ -44,7 +47,7 @@ class ContentLifecycleTests(unittest.TestCase):
     def prepare_assets(self):
         self.assets.mkdir(parents=True, exist_ok=True)
         (self.assets / "content.json").write_text(json.dumps({
-            "version": 1, "catalogs": ["catalog.json"], "shader_bundles": []}))
+            "version": 1, "catalogs": ["catalog.json"]}))
         (self.assets / "catalog.json").write_text(json.dumps({
             "version": 1, "assets": [{"id": "sample", "type": "text", "path": "data.txt"}]}))
         (self.assets / "data.txt").write_text("current")
@@ -85,6 +88,43 @@ class ContentLifecycleTests(unittest.TestCase):
         self.prepare_assets()
         self.run_command("cmake", "--build", self.binary)
         self.assertTrue((self.output / "sample/bin/assets/sample/data.txt").is_file())
+
+    def test_a_processed_entry_reaches_build_install_and_preview_and_only_its_change_runs_again(self):
+        # P-6 of the asset processing declaration: the product carries the unit registering the processor.
+        processor = self.source / "upper_processor.py"
+        shutil.copy2(ROOT / "tests/common/assembly/fixtures/upper_processor.py", processor)
+        lists = self.source / "CMakeLists.txt"
+        lists.write_text(lists.read_text().replace(
+            "gyo_finalize_content()\n",
+            "set_property(TARGET game PROPERTY GYO_PRODUCT_UNITS gpu)\n"
+            "find_package(Python3 REQUIRED COMPONENTS Interpreter)\n"
+            "gyo_register_content_processor(NAME test.upper VERSION 1 UNIT gpu TYPE text FROM src TO txt\n"
+            f'    COMMAND "${{Python3_EXECUTABLE}}" -B "{processor.as_posix()}")\n'
+            "gyo_finalize_content()\n"), encoding="utf-8")
+        self.prepare_assets()
+        catalog = {"version": 1, "assets": [{"id": "sample", "type": "text", "path": "data.txt"},
+                                            {"id": "sample.loud", "type": "text", "path": "loud.src"}]}
+        (self.assets / "catalog.json").write_text(json.dumps(catalog))
+        (self.assets / "loud.src").write_text("quiet")
+        runs = self.root / "runs.txt"
+        os.environ["GYO_TEST_PROCESSOR_RUNS"] = str(runs)
+        self.addCleanup(os.environ.pop, "GYO_TEST_PROCESSOR_RUNS", None)
+        self.run_command("cmake", "-S", self.source, "-B", self.binary, "-G", "Ninja")
+        self.run_command("cmake", "--build", self.binary)
+        self.run_command("cmake", "--install", self.binary, "--component", "sample", "--prefix", self.installed)
+        for stage in (self.output / "sample", self.preview, self.installed):
+            root = stage / "bin/assets/sample"
+            self.assertEqual((root / "loud.src").read_text(), "QUIET", str(stage))
+            self.assertEqual(json.loads((root / "catalog.json").read_text())["assets"][1]["format"], "txt")
+            self.assertEqual((root / "data.txt").read_text(), "current")
+        self.assertEqual(len(runs.read_text().splitlines()), 1, "build, preview and install share one result")
+        (self.assets / "data.txt").write_text("changed")
+        self.run_command("cmake", "--build", self.binary)
+        self.assertEqual(len(runs.read_text().splitlines()), 1, "a copied entry's change runs no processor")
+        (self.assets / "loud.src").write_text("louder")
+        self.run_command("cmake", "--build", self.binary)
+        self.assertEqual(len(runs.read_text().splitlines()), 2)
+        self.assertEqual((self.output / "sample/bin/assets/sample/loud.src").read_text(), "LOUDER")
 
     def test_invalid_existing_content_preserves_every_successful_stage(self):
         self.prepare_assets()
