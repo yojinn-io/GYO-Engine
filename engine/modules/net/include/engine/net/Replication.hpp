@@ -835,11 +835,7 @@ public:
             if constexpr (Kernel::kRelationshipSource<T>) {
                 // A relationship's source is never written in place (DI-KS 29): inserted, which moves it to the new
                 // target in one step. The caller checked the target is alive (a refused insert would take the
-                // relationship the entity has off).
-                if (mode == ApplyMode::SetIfPresent) {
-                    auto present = world.template Read<T>(id, [](const T&) {});
-                    if (!present || !*present) return ApplyOutcome::Missing;
-                }
+                // relationship the entity has off). It comes in structure updates only.
                 auto inserted = world.Insert(id, std::move(value));
                 if (!inserted) return ApplyOutcome::Failed;
                 return *inserted ? ApplyOutcome::Applied : ApplyOutcome::Missing;

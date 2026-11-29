@@ -50,6 +50,17 @@ struct TestSeat {
 };
 void HashValue(K::Hasher& h, const TestSeat& v) { HashValue(h, v.vehicle); }
 using TestSeated = K::RelationshipTarget<TestSeat>;
+// The same names as TestItemIn, one source a target (the protocol hash case: only the kind differs).
+struct OneItemIn {
+    K::EntityId holder = 0;
+    std::int32_t slot = 0;
+    static constexpr K::RelationshipKind kRelationship{.source = "TestItemIn", .target = "TestHeld", .sources = K::SourcesPerTarget::One};
+    static K::EntityId TargetOf(const OneItemIn& v) noexcept { return v.holder; }
+};
+void HashValue(K::Hasher& h, const OneItemIn& v) {
+    HashValue(h, v.holder);
+    HashValue(h, v.slot);
+}
 
 // A private component (C-VIS2), and one only the client has (never replicated).
 struct Secret {
@@ -340,6 +351,11 @@ N::PeerVisibility Showing(std::initializer_list<K::EntityId> hidden, K::Exclusiv
     return visibility;
 }
 N::ReplicateOptions Follow() { return N::ReplicateOptions{.visibility = N::RelationshipVisibility::FollowTarget}; }
+// Following alone, a target not at the client withholding only the component (so a case of following is not also
+// decided by the withholding).
+N::ReplicateOptions FollowOnly() {
+    return N::ReplicateOptions{.visibility = N::RelationshipVisibility::FollowTarget, .whenTargetAbsent = N::WhenTargetAbsent::WithholdComponent};
+}
 N::ReplicateOptions WithholdComponent() { return N::ReplicateOptions{.whenTargetAbsent = N::WhenTargetAbsent::WithholdComponent}; }
 
 void Reset() { Current() = Scripted{}; }
@@ -530,7 +546,7 @@ TEST_CASE("relationship: a follower goes and comes with its holder [nr-follow-hi
             }
             return visibility;
         };
-        Rig rig(Options{.item = Follow()});
+        Rig rig(Options{.item = FollowOnly()});
         bool itemWhileHidden = false, holderWhileHidden = false, bothAlways = true;
         rig.RunTo(70, [&] {
             const std::uint64_t t = rig.Replica().appliedStructureTick.value_or(0);
@@ -566,7 +582,7 @@ TEST_CASE("relationship: following up two levels to the root [nr-follow-chain]")
         if (tick < 20 || tick >= 40) return std::nullopt;
         return Showing({kHolder}, world);
     };
-    Rig rig(Options{.item = Follow()});
+    Rig rig(Options{.item = FollowOnly()});
     bool anyWhileHidden = false;
     rig.RunTo(70, [&] {
         const std::uint64_t t = rig.Replica().appliedStructureTick.value_or(0);
@@ -592,7 +608,7 @@ TEST_CASE("relationship: two followed relationships, one root seen and one not [
         if (tick < 20) return std::nullopt;
         return Showing({kB}, world);
     };
-    Rig rig(Options{.item = Follow(), .child = Follow()});
+    Rig rig(Options{.item = FollowOnly(), .child = FollowOnly()});
     rig.RunTo(50);
     CHECK_MESSAGE(!rig.Client().Alive(kItem), "[nr-follow-two-kinds] every root must be seen: the item is not sent");
     CHECK(rig.Client().Alive(kA));
@@ -616,14 +632,42 @@ TEST_CASE("relationship: a cycle of followed relationships has its own visibilit
         return Showing({kB}, world);
     };
     // A points at B, not seen: A goes without its relationship (the author's (a)).
-    Rig rig(Options{.item = N::ReplicateOptions{.visibility = N::RelationshipVisibility::FollowTarget,
-                                                .whenTargetAbsent = N::WhenTargetAbsent::WithholdComponent}});
+    Rig rig(Options{.item = FollowOnly()});
     rig.RunTo(50);
     CHECK_MESSAGE(rig.Client().Alive(kA), "[nr-follow-cycle] A on the cycle: its own visibility, seen");
     CHECK_MESSAGE(!rig.Client().Alive(kB), "[nr-follow-cycle] B on the cycle: its own visibility, not seen");
     CHECK_MESSAGE(rig.Client().Alive(kX), "[nr-follow-cycle] X following the cycle: its own visibility, seen");
     REQUIRE(rig.Ledger() != nullptr);
     CHECK_MESSAGE(rig.Ledger()->followCycles == 1, "[nr-follow-cycle] counted the tick it was first seen: " << rig.Ledger()->followCycles);
+}
+
+TEST_CASE("relationship: relationships that point at each other, not followed, give one answer every tick [nr-cycle-own-stable]") {
+    Reset();
+    // B (the smaller id) is in A and sits in C; A is in B. C is not seen: B is withheld (its seat's vehicle is not
+    // there), so A is too (its holder is not there). The answer does not depend on what was sent the tick before.
+    constexpr K::EntityId kCycleB = 300'400, kCycleA = 300'410, kCycleC = 300'420;
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick != 5) return;
+        Spawn(world, kCycleB);
+        Spawn(world, kCycleA);
+        Spawn(world, kCycleC);
+        Put(world, kCycleB, kCycleA);
+        Put(world, kCycleA, kCycleB);
+        (void)world.Insert(kCycleB, TestSeat{kCycleC});
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t) -> std::optional<N::PeerVisibility> {
+        return Showing({kCycleC}, world);
+    };
+    Rig rig(Options{});
+    rig.RunTo(20);
+    REQUIRE(rig.Ledger() != nullptr);
+    const std::uint64_t before = rig.Ledger()->structuresSent;
+    bool aEver = false;
+    rig.RunTo(60, [&] { aEver |= rig.Client().Alive(kCycleA) || rig.Client().Alive(kCycleB); });
+    CHECK_MESSAGE(!aEver, "[nr-cycle-own-stable] neither is at the client");
+    CHECK_MESSAGE(rig.Ledger()->structuresSent == before, "[nr-cycle-own-stable] no structure goes in 40 quiet ticks: "
+                                                              << rig.Ledger()->structuresSent - before);
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
 }
 
 TEST_CASE("relationship: an item dropped is judged by its own visibility from that tick, not removed and made again [nr-follow-drop]") {
@@ -829,24 +873,42 @@ TEST_CASE("relationship: a Placed target not seen, and a target the server keeps
 }
 
 TEST_CASE("relationship: a source whose target is not alive at the client is not inserted, the one it had kept [nr-rejected-keeps-old]") {
-    Reset();
-    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
-        if (tick == 5) {
-            Spawn(world, kA);
-            Spawn(world, kB);
-            Spawn(world, kItem);
-            Put(world, kItem, kA);
+    // Many (TestItemIn) and One (TestSeat).
+    for (const bool seat : {false, true}) {
+        Reset();
+        Current().script = [seat](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kA);
+                Spawn(world, kB);
+                Spawn(world, kItem);
+                if (seat) {
+                    (void)world.Insert(kItem, TestSeat{kA});
+                } else {
+                    Put(world, kItem, kA);
+                }
+            }
+            if (tick == 30) {
+                if (seat) {
+                    (void)world.Insert(kItem, TestSeat{kB});
+                } else {
+                    Put(world, kItem, kB);
+                }
+            }
+        };
+        Rig rig(Options{});
+        rig.RunTo(20);
+        REQUIRE(rig.Client().Alive(kB));
+        // The client's own change (P11: not refused): B gone there, so the server's move names a target not alive.
+        REQUIRE(rig.Client().Despawn(kB));
+        rig.RunTo(50);
+        CHECK_MESSAGE(rig.Dropped(N::ReplicaDrop::RelationshipRejected) >= 1, "[nr-rejected-keeps-old] counted");
+        if (seat) {
+            const TestSeat* kept = rig.Client().Get<TestSeat>(kItem);
+            CHECK_MESSAGE((kept != nullptr && kept->vehicle == kA), "[nr-rejected-keeps-old] One: the relationship it had stays");
+        } else {
+            CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kA, 0}), "[nr-rejected-keeps-old] the relationship it had stays");
         }
-        if (tick == 30) Put(world, kItem, kB);
-    };
-    Rig rig(Options{});
-    rig.RunTo(20);
-    REQUIRE(rig.Client().Alive(kB));
-    // The client's own change (P11: not refused): B gone there, so the server's move names a target not alive.
-    REQUIRE(rig.Client().Despawn(kB));
-    rig.RunTo(50);
-    CHECK_MESSAGE(rig.Dropped(N::ReplicaDrop::RelationshipRejected) >= 1, "[nr-rejected-keeps-old] counted");
-    CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kA, 0}), "[nr-rejected-keeps-old] the relationship it had stays");
+    }
 }
 
 TEST_CASE("relationship: a structure update that cannot be read is applied not at all [nr-malformed-whole]") {
@@ -896,13 +958,17 @@ TEST_CASE("relationship: a tick where no relationship changed sends no structure
 }
 
 TEST_CASE("relationship: the declaration of a replicated relationship is in the protocol hash [nr-protocol-hash]") {
-    const auto hashOf = [](const std::function<void(N::NetEntry&)>& registering) {
+    const auto hashOf = [](const std::function<void(N::NetEntry&)>& registering, const bool one = false) {
         std::uint64_t hash = 0;
         End end = GameEnd(N::NetRole::Server, {});
         end.build = [&](O::WorldSetup& s) {
             s.Registrar().Component<Position>({.name = "Position"});
-            s.Registrar().Relationship<TestItemIn>();
-            s.Registrar().Relationship<TestSeat>();
+            if (one) {
+                s.Registrar().Relationship<OneItemIn>();
+            } else {
+                s.Registrar().Relationship<TestItemIn>();
+                s.Registrar().Relationship<TestSeat>();
+            }
             N::NetEntry net(s);
             registering(net);
         };
@@ -912,13 +978,18 @@ TEST_CASE("relationship: the declaration of a replicated relationship is in the 
         return hash;
     };
     const std::uint64_t item = hashOf([](N::NetEntry& net) { net.Replicate<TestItemIn>("Rel", ItemCodec()); });
-    const std::uint64_t seat = hashOf([](N::NetEntry& net) {
-        N::Codec<TestSeat> codec = SeatCodec();
-        net.Replicate<TestSeat>("Rel", codec);
-    });
+    const std::uint64_t one = hashOf(
+        [](N::NetEntry& net) {
+            net.Replicate<OneItemIn>("Rel", {[](N::NetWriter& w, const OneItemIn& v) {
+                                                 w.Value(v.holder);
+                                                 w.Value(v.slot);
+                                             },
+                                             [](N::NetReader& r, OneItemIn& v) { return r.Value(v.holder) && r.Value(v.slot); }, 1});
+        },
+        true);
     const std::uint64_t followed = hashOf([](N::NetEntry& net) { net.Replicate<TestItemIn>("Rel", ItemCodec(), Follow()); });
     const std::uint64_t plain = hashOf([](N::NetEntry& net) { net.Replicate<Position>("Position", PositionCodec()); });
-    CHECK_MESSAGE(item != seat, "[nr-protocol-hash] the same name and version, a relationship of another kind: another hash");
+    CHECK_MESSAGE(item != one, "[nr-protocol-hash] the same names and version, sources per target differ: another hash");
     CHECK_MESSAGE(item == followed, "[nr-protocol-hash] following is how the server sends: not in the hash");
     // gyo.net.registrations/3;c:Position:1; as before this batch (FNV-1a 64).
     CHECK_MESSAGE(plain == GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;c:Position:1;"),

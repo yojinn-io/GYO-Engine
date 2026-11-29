@@ -19,8 +19,14 @@
 // "wire" mode replays G-8's scenario (ReplicationTests.cpp, BytesPerTick: one Client, the busy game to tick 120, 130
 // frames, 16 ms a frame) and prints its bytes per tick and the digest of the server's datagrams.
 //
+// "rel" mode (net-relationship declaration 8.4, J-4): 2 Peers, 8 holders and 1000 items whose Position changes every
+// tick, each Peer's PeerVisibility showing every other holder and every item. none: the items hold no relationship;
+// own: each is in a holder by BudgetItemIn (its own visibility, withheld whole when its holder is not seen); follow:
+// the same, following its holder. It reports the same numbers (ReplicateOut's mean is the one J-4 compares).
+//
 // Usage: gyo_net_budget [peers] [frames]   (default 8 Peers, 2000 frames after 300 of warm-up)
 //        gyo_net_budget wire
+//        gyo_net_budget rel none|own|follow [frames]
 
 #include <algorithm>
 #include <chrono>
@@ -45,6 +51,34 @@ namespace N = GYO::Engine::Net;
 using namespace GYO::Test::Net;
 
 namespace {
+
+// The relationship of the "rel" mode: an item in a holder.
+struct BudgetItemIn {
+    K::EntityId holder = 0;
+    static constexpr K::RelationshipKind kRelationship{.source = "BudgetItemIn", .target = "BudgetHeld"};
+    static K::EntityId TargetOf(const BudgetItemIn& v) noexcept { return v.holder; }
+};
+void HashValue(K::Hasher& h, const BudgetItemIn& v) { HashValue(h, v.holder); }
+N::Codec<BudgetItemIn> BudgetItemCodec() {
+    return {[](N::NetWriter& w, const BudgetItemIn& v) { w.Value(v.holder); }, [](N::NetReader& r, BudgetItemIn& v) { return r.Value(v.holder); }, 1};
+}
+// The "rel" mode's choice: 0 none, 1 own, 2 follow; -1 not the "rel" mode.
+int& RelMode() {
+    static int mode = -1;
+    return mode;
+}
+void RegisterRel(O::WorldSetup& s) {
+    if (RelMode() < 0) return;
+    s.Registrar().Relationship<BudgetItemIn>();
+    N::NetEntry net(s);
+    N::ReplicateOptions options;
+    if (RelMode() == 2) options.visibility = N::RelationshipVisibility::FollowTarget;
+    net.Replicate<BudgetItemIn>("BudgetItemIn", BudgetItemCodec(), options);
+}
+constexpr K::EntityId kFirstHolder = 60'001;
+constexpr K::EntityId kHolders = 8;
+constexpr K::EntityId kFirstItem = 61'001;
+constexpr K::EntityId kItems = 1000;
 
 // FNV-1a over every datagram the Match sent, with its length and destination in front.
 struct Digest {
@@ -221,8 +255,10 @@ int WireMode() {
 
 int main(int argc, char** argv) {
     if (argc > 1 && std::strcmp(argv[1], "wire") == 0) return WireMode();
-    const int peerCount = argc > 1 ? std::atoi(argv[1]) : 8;
-    const int frames = argc > 2 ? std::atoi(argv[2]) : 2000;
+    const bool rel = argc > 2 && std::strcmp(argv[1], "rel") == 0;
+    if (rel) RelMode() = std::strcmp(argv[2], "follow") == 0 ? 2 : std::strcmp(argv[2], "own") == 0 ? 1 : 0;
+    const int peerCount = rel ? 2 : argc > 1 ? std::atoi(argv[1]) : 8;
+    const int frames = rel ? (argc > 3 ? std::atoi(argv[3]) : 2000) : argc > 2 ? std::atoi(argv[2]) : 2000;
     constexpr int kWarmup = 300;
     const auto kPeers = static_cast<std::size_t>(peerCount);
     auto clock = std::make_shared<N::NetTime>(0);
@@ -243,7 +279,16 @@ int main(int argc, char** argv) {
     server.net.seed = 5;
     server.build = [rules](O::WorldSetup& s) {
         RegisterGame(s, rules);
+        RegisterRel(s);
         s.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            if (RelMode() >= 0) {
+                for (K::EntityId h = 0; h < kHolders; ++h) world.Insert(kFirstHolder + h, Position{0, 0});
+                for (K::EntityId i = 0; i < kItems; ++i) {
+                    world.Insert(kFirstItem + i, Position{static_cast<std::int32_t>(i), 0});
+                    if (RelMode() > 0) world.Insert(kFirstItem + i, BudgetItemIn{kFirstHolder + i % kHolders});
+                }
+                return {};
+            }
             for (K::EntityId id = 50'001; id <= 50'400; ++id) {
                 world.Insert(id, Position{static_cast<std::int32_t>(id), 0});
                 world.Insert(id, Health{100});
@@ -259,6 +304,10 @@ int main(int argc, char** argv) {
     std::vector<std::unique_ptr<O::Product>> clients;
     for (std::size_t i = 0; i < kPeers; ++i) {
         End client = GameEnd(N::NetRole::Client, rules);
+        client.build = [rules](O::WorldSetup& s) {
+            RegisterGame(s, rules);
+            RegisterRel(s);
+        };
         client.range = E::EntityIdsOptions{static_cast<K::EntityId>(200'001 + i * 100'000), static_cast<K::EntityId>(300'000 + i * 100'000)};
         client.net.link = std::make_shared<N::MemoryLink>(links[i].second);
         client.target.server = N::MemoryLink::EndpointA();
@@ -276,6 +325,18 @@ int main(int argc, char** argv) {
     std::vector<double> matchUs, clientUs, downBytes;
     std::uint64_t downDatagrams = 0;
     for (int frame = 0; frame < kWarmup + frames; ++frame) {
+        if (rel && frame == 10) {
+            // Each Peer sees every other holder and every item.
+            auto& world = (*builtServer)->World("Net").GetWorld();
+            for (const K::EntityId id : world.Entities()) {
+                if (world.Get<N::Peer>(id) == nullptr) continue;
+                N::PeerVisibility visibility;
+                visibility.everything = false;
+                for (K::EntityId h = 0; h < kHolders; h += 2) visibility.Show(kFirstHolder + h);
+                for (K::EntityId i = 0; i < kItems; ++i) visibility.Show(kFirstItem + i);
+                world.Insert(id, std::move(visibility));
+            }
+        }
         Times().matchNs = Times().clientNs = 0;
         Times().counting = frame >= kWarmup;
         std::fill(wire->bytes.begin(), wire->bytes.end(), 0);
