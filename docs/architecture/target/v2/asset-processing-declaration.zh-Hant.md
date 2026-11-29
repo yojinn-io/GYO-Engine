@@ -318,3 +318,21 @@ PvP 要一個受傷時畫面泛紅的全畫面 shader。作者（或日後的登
 - **四個小要求**，已寫進本宣告：(1) 登記帶 `DEPENDS`（ExternalProject 或外給的執行檔），指紋含 `COMMAND` 的全部參數（第 4.3、4.6 節）；(2) `type: shader` 而產品沒有 shader 處理器時不可原樣部署（`gyo_require_content_processor`、P5、Q-AP-4）；(3) 部署項目的 `settings` 只來自 `--output-settings`，處理設定不帶過去（第 4.4 節）；(4) 處理器失敗時原樣印出 stdout／stderr、建置失敗、不寫輸出（第 4.4 節）。
 - **之後**：B3 要的「來源檔 → id → 部署的檔」與重新處理的入口寫在第 4.8 節的「給 B3 的接點」；F1 用同一種登記。B2 卡會在本 PR 推上後把它第 18 節的需求 (a)～(f)、`shader_bundles` 那句、C5 的測試形狀改成指向本宣告的條文。
 - **B2 已改**（#394 head `b2ec3405`，照本宣告 `26aeed73`）：第 18.3 節第 1 點指向本宣告第 4.2～4.10 節；B2 做 `sdl_gpu.shader`（VERSION 1、TYPE shader、FROM hlsl、TO shader）的登記與 render 的 `gyo_require_content_processor`；工具照第 4.4 節，不寫 `--output-settings`，`--inputs` 列 render 的 `.hlsli`；處理設定 `{use, variants}` 在項目的 `settings`；B2 的 C5 用真的處理器跑本卡的組裝（機制本身由本卡的測試用處理器守）；P5 的時機在組裝，B2 同意。
+
+## 14. 實作時的調整（2026-11-30）
+
+照核准的版本 `bccaa25b` 實作；和宣告字面不同的地方：
+
+| # | 宣告 | 實作 | 理由 |
+|---|---|---|---|
+| 1 | 第 4.3 節的登記沒有寫「哪個單位登記的」 | `gyo_register_content_processor` 多一個必填的 `UNIT <單位>` | 「只給帶它的產品」要知道登記者是哪個單位；CMake 在 Plugin 的目錄裡沒有可靠的「目前單位」變數，明寫比猜好。產品帶的單位由 `gyo_product_units` 記在 main 執行檔的 `GYO_PRODUCT_UNITS`。**改了第 4.3 節：已通知 B2 卡** |
+| 2 | 第 4.4 節：`--inputs` 寫成「回 0 時寫」 | 可寫可不寫，沒寫＝來源以外沒讀別的檔 | 沒有 include 的處理器（日後的貼圖）不必寫空清單。**改了第 4.4 節：已通知 B2 卡**（B2 照寫也相容） |
+| 3 | 第 4.6 節：指紋含「處理器執行檔的雜湊」 | 含 command 的程式**和其他指到檔的參數**的雜湊 | 處理器是腳本時（`python3 -B upper_processor.py`）程式是直譯器，改腳本不會重做；P-2 的「換處理器的檔」案抓到 |
+| 4 | 第 4.3 節：`gyo-build.json` 加 `content_processors` | 不加 | 沒有讀它的地方：CI 的 Metal 檢查照 Q-AP-3 A 改看 `has_shader_tools`（第 6 節）。沒用的欄位不留 |
+| 5 | 第 4.9 節：preview 等 stage「共用快取」 | 測試與設計程式的 stage 的內容目標排在產品自己的內容目標之後 | P-6 抓到：Ninja 並行跑兩個組裝，同一項處理兩次、兩邊同時換同一個快取目錄會撞。排順序後一個寫、其餘命中 |
+| 6 | 第 4.5 節：部署的 `content.json` | 原樣保留不認得的頂層鍵（原本 Python 會整理成三個鍵） | 和 C++ 的「不認得的成員照留」一致（Q-AP-3 A 之後 `shader_bundles` 也是這一種） |
+| 7 | — | `.gitignore` 的 `/build/*` 加 `!/build/asset_processing.py` | 新模組被忽略、第一次推上去主機建置找不到（`ModuleNotFoundError`）。建置主機抓到 |
+| 8 | 第 6 節：刪掉的 bundle 案 | Python 範例集 `tests/common/fixtures/asset_contract/cases.json` 刪 `shader-*` 7 案；`valid-build-only-shader-source` 改名 `valid-unknown-shader-bundles-kept`（同內容，照「不認得的鍵照留」仍合法）；其餘案拿掉 `"shader_bundles": []` | 第 6 節的列；守的性質不在了 |
+| 9 | 第 6 節：生命週期測試 | 合成的 CMakeLists 多一行 `gyo_finalize_content()`、複製的檔多 `asset_processing.py`、`workspace.py` | 輸入的改動；期待值不動 |
+
+突變：`tests/common/assembly/mutations.json` 16 個（門檻 16），本機 macOS 16/16 killed。
