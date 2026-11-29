@@ -18,8 +18,10 @@ namespace GYO::Engine::Model {
 // mesh's other vertices and their order stay. With the mesh's left-handed
 // model space and its top-left uv origin, MikkTSpace's sign is the tangent's
 // w as it is: w * cross(normal, tangent) points where v falls (up in the
-// texture). false, the mesh unchanged: no uv, a normal or uv count other than
-// one per position, or indices not three per triangle.
-bool GenerateTangents(Mesh& mesh);
+// texture). A vertex no triangle names gets the tangent (1, 0, 0, 1). false,
+// the mesh unchanged: no uv, a normal, uv, joint or weight count other than
+// one per position (none for the joints and weights), indices not three per
+// triangle or naming no vertex, or MikkTSpace failing.
+[[nodiscard]] bool GenerateTangents(Mesh& mesh);
 
 } // namespace GYO::Engine::Model

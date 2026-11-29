@@ -1,8 +1,10 @@
 #include "engine/model/Tangents.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <vector>
 
 #include "adapters/mikktspace/MikkTSpace.hpp"
@@ -12,9 +14,14 @@ namespace GYO::Engine::Model {
 bool GenerateTangents(Mesh& mesh) {
     const std::size_t vertexCount = mesh.positions.size();
     if (mesh.uvs.empty() || mesh.uvs.size() != vertexCount || mesh.normals.size() != vertexCount || mesh.indices.size() % 3 != 0) return false;
-    const std::vector<std::array<float, 4>> corners = Detail::CornerTangents(mesh.positions, mesh.normals, mesh.uvs, mesh.indices);
-    const bool skinned = !mesh.vertexJoints.empty();
-    std::vector<std::array<float, 4>> tangents(vertexCount);
+    const bool skinned = !mesh.vertexJoints.empty() || !mesh.vertexWeights.empty();
+    if (skinned && (mesh.vertexJoints.size() != vertexCount || mesh.vertexWeights.size() != vertexCount)) return false;
+    if (std::any_of(mesh.indices.begin(), mesh.indices.end(), [&](const std::uint32_t i) { return i >= vertexCount; })) return false;
+    const std::optional<std::vector<std::array<float, 4>>> made = Detail::CornerTangents(mesh.positions, mesh.normals, mesh.uvs, mesh.indices);
+    if (!made) return false;
+    const std::vector<std::array<float, 4>>& corners = *made;
+    // A vertex no triangle names keeps a tangent of a unit length and a sign.
+    std::vector<std::array<float, 4>> tangents(vertexCount, std::array<float, 4>{1.0F, 0.0F, 0.0F, 1.0F});
     std::vector<bool> given(vertexCount, false);
     // The copies made of each vertex, by their tangent.
     std::map<std::uint32_t, std::vector<std::uint32_t>> copies;

@@ -512,20 +512,20 @@ struct GPUDevice::State {
         buffers[1].slot = Abi::kMesh3DInstanceSlot;
         buffers[1].pitch = Abi::kMesh3DInstanceStride;
         buffers[1].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
-        constexpr std::uint32_t kAttributes = 5 + Abi::kMesh3DWorldColumns;
+        // One attribute per location (ShaderAbi.hpp): location i at index i.
+        constexpr std::uint32_t kAttributes = Abi::kMesh3DTangentLocation + 1;
         SDL_GPUVertexAttribute attributes[kAttributes]{};
-        attributes[0] = {Abi::kMesh3DPositionLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, Abi::kMesh3DPositionOffset};
-        attributes[1] = {Abi::kMesh3DUvLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, Abi::kMesh3DUvOffset};
-        attributes[3 + Abi::kMesh3DWorldColumns] = {Abi::kMesh3DNormalLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
-                                                  Abi::kMesh3DNormalOffset};
-        attributes[4 + Abi::kMesh3DWorldColumns] = {Abi::kMesh3DTangentLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
-                                                  Abi::kMesh3DTangentOffset};
+        const auto at = [&](const std::uint32_t location, const std::uint32_t slot, const SDL_GPUVertexElementFormat format,
+                            const std::uint32_t offset) { attributes[location] = {location, slot, format, offset}; };
+        at(Abi::kMesh3DPositionLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, Abi::kMesh3DPositionOffset);
+        at(Abi::kMesh3DUvLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, Abi::kMesh3DUvOffset);
         for (std::uint32_t column = 0; column < Abi::kMesh3DWorldColumns; ++column) {
-            attributes[2 + column] = {Abi::kMesh3DWorldLocation + column, Abi::kMesh3DInstanceSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
-                                   Abi::kMesh3DWorldOffset + column * 4 * static_cast<std::uint32_t>(sizeof(float))};
+            at(Abi::kMesh3DWorldLocation + column, Abi::kMesh3DInstanceSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
+               Abi::kMesh3DWorldOffset + column * 4 * static_cast<std::uint32_t>(sizeof(float)));
         }
-        attributes[2 + Abi::kMesh3DWorldColumns] = {Abi::kMesh3DColorLocation, Abi::kMesh3DInstanceSlot,
-                                                 SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, Abi::kMesh3DColorOffset};
+        at(Abi::kMesh3DColorLocation, Abi::kMesh3DInstanceSlot, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, Abi::kMesh3DColorOffset);
+        at(Abi::kMesh3DNormalLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, Abi::kMesh3DNormalOffset);
+        at(Abi::kMesh3DTangentLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Abi::kMesh3DTangentOffset);
         SDL_GPUGraphicsPipelineCreateInfo info{};
         // A depth-only pass's vertex stage reads the position and the world alone; the other inputs stay bound.
         info.vertex_shader = depthOnly ? depthVertex : meshVertex;
@@ -917,14 +917,17 @@ struct GPUDevice::State {
     // Whether a 3D pass on its target (on) has a draw whose material's shader for the target's colour space reads the
     // view's lights (declares storage buffers; ShaderAbi.hpp's lighting ABI).
     bool ReadsLights(const R::Pass3D& pass, const Target& on) const {
-        const bool linearTarget = on.space == R::ColourSpace::Linear;
         for (const R::Draw3D& draw : pass.draws) {
             if (draw.material >= pass.materials.size()) continue;
-            const R::ExtractedMaterial& material = pass.materials[draw.material];
-            const EmbeddedShader* shader = ShaderOf(linearTarget ? material.linear : material.encoded);
+            const EmbeddedShader* shader = ShaderOf(VariantOf(pass.materials[draw.material], on));
             if (shader != nullptr && shader->resources.storageBuffers > 0) return true;
         }
         return false;
+    }
+
+    // The fragment shader a material draws with on a target: the variant of the target's colour space (RD-16).
+    static R::ShaderId VariantOf(const R::ExtractedMaterial& material, const Target& on) noexcept {
+        return on.space == R::ColourSpace::Linear ? material.linear : material.encoded;
     }
 
     // Places the lights of each 3D pass that has a lit draw (ReadsLights) after the geometry: the pass's pair of
@@ -938,10 +941,8 @@ struct GPUDevice::State {
             Frame::LightingUpload upload;
             upload.buffers = frame.lighting.size();
             upload.view = Abi::ToGpu(pass->lighting);
-            const std::size_t points = pass->lighting.points.size() < Abi::kMaxPointLights ? pass->lighting.points.size() : Abi::kMaxPointLights;
-            upload.view.counts[1] = static_cast<std::uint32_t>(points);
-            upload.points.reserve(points == 0 ? 1 : points);
-            for (std::size_t i = 0; i < points; ++i) upload.points.push_back(Abi::ToGpu(pass->lighting.points[i]));
+            upload.points.reserve(pass->lighting.points.empty() ? 1 : pass->lighting.points.size());
+            for (const R::ViewPointLight& light : pass->lighting.points) upload.points.push_back(Abi::ToGpu(light));
             if (upload.points.empty()) upload.points.push_back(Abi::GpuPointLight{});
             frame.total = AlignUp(frame.total);
             upload.viewOffset = frame.total;
@@ -1402,8 +1403,8 @@ struct GPUDevice::State {
         }
         SDL_GPUGraphicsPipeline* boundPipeline = nullptr;
         SDL_GPUBuffer* boundVertices = nullptr;
-        // The lights' storage buffers bound so far (a lit draw binds as many as its shader declares).
-        std::uint32_t boundLights = 0;
+        // Whether the pass's lights are bound (by its first lit draw).
+        bool boundLights = false;
         std::vector<SDL_GPUTextureSamplerBinding> boundTextures;
         std::vector<SDL_GPUTextureSamplerBinding> bindings;
         for (const Draw& draw : draws) {
@@ -1442,7 +1443,7 @@ struct GPUDevice::State {
                 // The material's shader of the target's colour space (RD-16): a material with none of that kind, or a
                 // name the device does not carry, draws nothing.
                 const bool linearTarget = on.space == R::ColourSpace::Linear;
-                const R::ShaderId id = linearTarget ? material->linear : material->encoded;
+                const R::ShaderId id = VariantOf(*material, on);
                 const EmbeddedShader* shader = ShaderOf(id);
                 if (shader == nullptr) {
                     ++tally.skippedDraws;
@@ -1456,12 +1457,17 @@ struct GPUDevice::State {
                            "a material's shader declares its parameters' uniform (when it has some) and, on a linear target, at most the linear colour's besides");
                 pushLinear = linearTarget && shader->resources.uniformBuffers > Abi::MaterialParameterBuffers(!material->parameters.empty());
                 GYO_ASSERT(material->parameters.size() % 16 == 0 && "a material's parameters are float4 lanes (a multiple of 16 bytes)");
-                GYO_ASSERT((!linearTarget || material->textures.size() <= Abi::kMaterialLinearTexturesAtMost) &&
-                           "a material drawn on a linear target has at most four textures (LinearColourUniform's lanes)");
+                GYO_ASSERT((!pushLinear || material->textures.size() <= Abi::kMaterialLinearTexturesAtMost) &&
+                           "a material whose linear variant takes the linear colour has at most four textures (LinearColourUniform's lanes)");
                 GYO_ASSERT(Abi::LightingStorageBuffersAccepted(shader->resources.storageBuffers) &&
                            "a lit shader declares the view's lights, or them and the point lights (ShaderAbi.hpp's lighting ABI)");
                 lightBuffersRead = shader->resources.storageBuffers;
                 GYO_ASSERT((lightBuffersRead == 0 || lights != nullptr) && "a pass with a lit draw has its lights placed (PlaceLighting)");
+                if (lightBuffersRead > 0 && lights == nullptr) {
+                    ++tally.skippedDraws;
+                    tally.lastRefusal = "a lit material's pass without its lights";
+                    continue;
+                }
                 bindings.clear();
                 bool sampled = true;
                 for (std::size_t t = 0; t < material->textures.size() && sampled; ++t) {
@@ -1470,7 +1476,7 @@ struct GPUDevice::State {
                     sampled = tex && !SamplesOwnTarget(writes, texture);
                     if (!sampled) break;
                     bindings.push_back(SDL_GPUTextureSamplerBinding{tex->texture, tex->filter == R::TextureFilter::Nearest ? nearest : linear});
-                    if (linearTarget) linearTexels.lanes[t] = tex->linear ? 1.0F : 0.0F;
+                    if (pushLinear) linearTexels.lanes[t] = tex->linear ? 1.0F : 0.0F;
                 }
                 if (!sampled) {
                     ++tally.skippedDraws;
@@ -1510,11 +1516,13 @@ struct GPUDevice::State {
                 if (pushLinear) {
                     SDL_PushGPUFragmentUniformData(cmd, Abi::LinearColourSlotOf(!material->parameters.empty()), &linearTexels, sizeof(linearTexels));
                 }
-                // The view's lights, once per pass (the pass's pair; a draw declaring more than the ones bound binds them).
-                if (lightBuffersRead > boundLights) {
-                    SDL_GPUBuffer* const buffers[2] = {lights->view, lights->points};
+                // The view's lights, once per pass (its pair, both bound whatever the shader reads of them).
+                if (lightBuffersRead > 0 && !boundLights) {
+                    SDL_GPUBuffer* buffers[2]{};
+                    buffers[Abi::kLightingViewSlot] = lights->view;
+                    buffers[Abi::kLightingPointsSlot] = lights->points;
                     SDL_BindGPUFragmentStorageBuffers(render, Abi::kLightingViewSlot, buffers, 2);
-                    boundLights = 2;
+                    boundLights = true;
                 }
             }
             const auto firstVertex = static_cast<std::int32_t>(draw.vertexOffset);

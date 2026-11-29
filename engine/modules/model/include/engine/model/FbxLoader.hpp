@@ -11,7 +11,7 @@
 #include "engine/asset/LoadContext.hpp"
 #include "engine/model/ModelData.hpp"
 
-// The model loader: type "model", format "fbx" (version 1), the Data Contract
+// The model loader: type "model", format "fbx" (version 2: the tangents), the Data Contract
 // in docs/architecture/target/v2/model.zh-Hant.md section 3. Binary and ASCII
 // FBX come out as one ModelData in model space (metres, +Y up, +Z forward,
 // left-handed); animations are baked to keys. Each material's base colour
@@ -59,6 +59,10 @@ struct FbxSettings final {
     // the materials), for an author who maps them to images itself, as
     // Bevy's glTF loader's load_materials turns materials off.
     bool textures = true;
+    // false: no tangents (Mesh::tangents empty), for a user that draws no
+    // normal map or none at all (a Match), as Godot's importer's
+    // meshes/ensure_tangents (on by default there too).
+    bool tangents = true;
 
     [[nodiscard]] friend bool operator==(const FbxSettings&, const FbxSettings&) = default;
 };
@@ -76,9 +80,9 @@ public:
     // The rate animations are baked at, keys per second.
     static constexpr double kBakeRate = 60.0;
 
-    // No settings: meshes and textures. {"meshes": true | false, "textures":
-    // true | false}, each member optional; any other member or value is
-    // BadSettings.
+    // No settings: meshes, textures and tangents. {"meshes": true | false,
+    // "textures": true | false, "tangents": true | false}, each member
+    // optional; any other member or value is BadSettings.
     [[nodiscard]] Base::Result<Settings, Asset::LoaderFailure<Code>> ParseSettings(
         std::optional<std::string_view> settingsJson) const;
 

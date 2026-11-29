@@ -7,6 +7,9 @@
 // the view's lights (Lighting.hlsli): a shader includes that first.
 
 static const float kPbrPi = 3.14159265358979323846f;
+// No real material reflects less than 2% at normal incidence: F0 below it fades the Fresnel term (and the ambient
+// specular) out, Filament's pre-baked specular occlusion (pbr_lighting.wesl:318-323, pbr_ambient.wesl:21-24).
+static const float3 kPbrF0Occlusion = float3(50.0f * 0.33f, 50.0f * 0.33f, 50.0f * 0.33f);
 
 // pbr_lighting.wesl:127-138: the inverse square falloff, smoothly to nothing at the light's range.
 float PbrDistanceAttenuation(float distanceSquare, float inverseRangeSquared)
@@ -47,7 +50,7 @@ float PbrFSchlick(float f0, float f90, float VdotH)
 // pbr_lighting.wesl:318-323: f90 for ambient occlusion.
 float3 PbrFresnel(float3 f0, float LdotH)
 {
-    const float f90 = saturate(dot(f0, float3(50.0f * 0.33f, 50.0f * 0.33f, 50.0f * 0.33f)));
+    const float f90 = saturate(dot(f0, kPbrF0Occlusion));
     return PbrFSchlick3(f0, f90, LdotH);
 }
 
@@ -138,7 +141,7 @@ float3 PbrAmbient(PbrSurface s, float3 ambient, float occlusion)
 {
     const float3 diffuseAmbient = PbrEnvBrdfApprox(s.diffuseColor, PbrFAb(1.0f, s.NdotV));
     const float3 specularAmbient = PbrEnvBrdfApprox(s.F0, s.Fab);
-    const float specularOcclusion = saturate(dot(s.F0, float3(50.0f * 0.33f, 50.0f * 0.33f, 50.0f * 0.33f)));
+    const float specularOcclusion = saturate(dot(s.F0, kPbrF0Occlusion));
     return (diffuseAmbient + specularAmbient * specularOcclusion) * ambient * occlusion;
 }
 
@@ -157,6 +160,11 @@ float3 PbrLight(PbrSurface s, float occlusion)
         const GpuPointLight p = pointLights[j];
         const float3 toLight = p.positionInverseSquareRange.xyz - s.position;
         const float distanceSquare = dot(toLight, toLight);
+        // Past its range the light gives nothing (its falloff is 0 there): no BRDF to work out.
+        if (distanceSquare * p.positionInverseSquareRange.w >= 1.0f)
+        {
+            continue;
+        }
         const float3 L = toLight * rsqrt(max(distanceSquare, 1.0e-12f));
         const float attenuation = PbrDistanceAttenuation(distanceSquare, p.positionInverseSquareRange.w);
         // pbr_lighting.wesl:816-820: the cone (a point light's scale 0, offset 1: 1).

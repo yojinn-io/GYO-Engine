@@ -22,7 +22,8 @@ Base::Err<Failure> Fail(const FbxLoaderCode code, const char* message, const Ass
 
 Base::Err<Failure> BadSettings(const std::string& detail) {
     return Base::Err(
-        Failure::Make(FbxLoaderCode::BadSettings, "the settings of an fbx model are {\"meshes\": true | false, \"textures\": true | false}",
+        Failure::Make(FbxLoaderCode::BadSettings,
+                      "the settings of an fbx model are {\"meshes\": true | false, \"textures\": true | false, \"tangents\": true | false}",
                       detail));
 }
 
@@ -55,6 +56,8 @@ Base::Result<FbxSettings, Asset::LoaderFailure<FbxLoaderCode>> FbxLoader::ParseS
             target = &settings.meshes;
         } else if (member.key == "textures") {
             target = &settings.textures;
+        } else if (member.key == "tangents") {
+            target = &settings.tangents;
         } else {
             return BadSettings("unknown member \"" + std::string(member.key) + "\"");
         }
@@ -75,16 +78,20 @@ Base::Result<ModelData, Asset::LoaderFailure<FbxLoaderCode>> FbxLoader::Load(con
         const Detail::ImportFailure& failure = imported.error();
         return Fail(failure.code, failure.message.c_str(), context, failure.detail);
     }
+    // The tangents of normal mapping, MikkTSpace's, for each mesh with uvs (as
+    // Godot's importer, meshes/ensure_tangents), before the rules are checked
+    // so what it makes is checked too. The file's own tangents are not read:
+    // one source, the one normal maps are baked against. A mesh it cannot read
+    // keeps none (rule 4 then says why, for a mesh of bad shape).
+    if (settings.tangents) {
+        for (Mesh& mesh : imported->meshes) static_cast<void>(GenerateTangents(mesh));
+    }
     // 4
     if (auto valid = Validate(*imported); !valid) {
         return Fail(FbxLoaderCode::BadData, "the file's content breaks a rule of model data", context,
                     std::string(ToString(valid.error().code)) + ": " + valid.error().message + " (" +
                         valid.error().detail + ")");
     }
-    // The tangents of normal mapping, MikkTSpace's, for each mesh with uvs
-    // (as Godot's importer, meshes/ensure_tangents). The file's own tangents
-    // are not read: one source, the one normal maps are baked against.
-    for (Mesh& mesh : imported->meshes) GenerateTangents(mesh);
     // The textures, as references to images by path from the model's file
     // (asset 5.17): a path no catalog entry has is the dependency's failure,
     // not the model's.

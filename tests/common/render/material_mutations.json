@@ -223,8 +223,8 @@
     "render-pipeline-declaration 17.6 RD-4"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                    if (linearTarget) linearTexels.lanes[t] = tex->linear ? 1.0F : 0.0F;",
-   "replace": "                    if (linearTarget && t == 0) linearTexels.lanes[t] = tex->linear ? 1.0F : 0.0F;",
+   "find": "                    if (pushLinear) linearTexels.lanes[t] = tex->linear ? 1.0F : 0.0F;",
+   "replace": "                    if (pushLinear && t == 0) linearTexels.lanes[t] = tex->linear ? 1.0F : 0.0F;",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu material: on a Hdr picture*",
    "expect": "\\[gm\\-linear\\-lanes\\]"

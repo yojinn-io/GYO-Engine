@@ -11,6 +11,7 @@
 #include "Color.hlsli"
 #include "Lighting.hlsli"
 #include "Pbr.hlsli"
+#include "StandardMaterialParameters.hlsli"
 
 Texture2D<float4> emissiveTexture : register(t1, space2);
 SamplerState emissiveSampler : register(s1, space2);
@@ -19,16 +20,6 @@ SamplerState ormSampler : register(s2, space2);
 Texture2D<float4> normalMapTexture : register(t3, space2);
 SamplerState normalMapSampler : register(s3, space2);
 
-cbuffer StandardMaterialParameters : register(b0, space3)
-{
-    float4 baseColor;
-    // x, y, z the emissive light; w the exposure's weight on it.
-    float4 emissive;
-    // x the perceptual roughness, y the metallic, z the reflectance.
-    float4 surface;
-    // x a normal map, y its green flipped, z both faces lit as the front.
-    float4 flags;
-};
 
 // The surface's light at this pixel, the camera's exposure applied (rgb), and its alpha.
 float4 StandardMaterialLight(Mesh3DVarying input, bool isFront)
@@ -39,7 +30,11 @@ float4 StandardMaterialLight(Mesh3DVarying input, bool isFront)
     const float perceptualRoughness = surface.x * orm.g;
     const float metallic = surface.y * orm.b;
     const float occlusion = orm.r;
-    float3 N = normalize(input.worldNormal);
+    // A mesh without normals (zero ones): the triangle's own, turned to face the camera below (worked out for every
+    // pixel: derivatives in uniform control flow).
+    const float3 faceNormal = normalize(cross(ddx(input.worldPosition), ddy(input.worldPosition)));
+    const bool hasNormal = dot(input.worldNormal, input.worldNormal) > 0.0f;
+    float3 N = hasNormal ? normalize(input.worldNormal) : faceNormal;
     // A normal map, when the material has one and the mesh its tangents (pbr_functions.wesl:148-172, 175-213): the TBN
     // neither normalized nor made orthogonal again, the result normalized.
     if (flags.x > 0.5f && dot(input.worldTangent.xyz, input.worldTangent.xyz) > 0.0f)
@@ -61,6 +56,10 @@ float4 StandardMaterialLight(Mesh3DVarying input, bool isFront)
     const GpuViewLighting view = viewLighting[0];
     const float exposure = view.cameraPositionExposure.w;
     const float3 V = normalize(view.cameraPositionExposure.xyz - input.worldPosition);
+    if (!hasNormal && dot(N, V) < 0.0f)
+    {
+        N = -N;
+    }
     const PbrSurface s = PbrSurfaceOf(input.worldPosition, N, V, base.rgb, perceptualRoughness, metallic, surface.z);
     // pbr_functions.wesl:822,832,850: the emissive light by the alpha, the exposure on it by its weight.
     const float3 emitted = emissive.rgb * emissiveTexture.Sample(emissiveSampler, input.uv).rgb * base.a * lerp(1.0f, exposure, emissive.w);

@@ -218,7 +218,7 @@ std::vector<std::uint32_t> Bits(const ModelData& m) {
 
 } // namespace
 
-TEST_CASE("FbxLoader settings: meshes and textures and nothing else") {
+TEST_CASE("FbxLoader settings: meshes and textures and tangents and nothing else") {
     const FbxLoader loader;
     const auto none = loader.ParseSettings(std::nullopt);
     REQUIRE(none.has_value());
@@ -242,8 +242,12 @@ TEST_CASE("FbxLoader settings: meshes and textures and nothing else") {
     REQUIRE(empty.has_value());
     CHECK(empty->meshes);
     CHECK(empty->textures);
+    CHECK_MESSAGE(empty->tangents, "[mf-settings-tangents-default] tangents by default");
+    const auto noTangents = loader.ParseSettings(R"({"tangents":false})");
+    REQUIRE(noTangents.has_value());
+    CHECK_MESSAGE((!noTangents->tangents && noTangents->meshes && noTangents->textures), "[mf-settings-tangents] tangents off alone");
     for (const std::string bad :
-         {R"({"meshes":1})", R"({"meshes":"false"})", R"({"textures":"no"})", R"({"materials":true})", "[]", "not json"}) {
+         {R"({"meshes":1})", R"({"meshes":"false"})", R"({"textures":"no"})", R"({"tangents":0})", R"({"materials":true})", "[]", "not json"}) {
         CAPTURE(bad);
         const auto result = loader.ParseSettings(bad);
         REQUIRE_FALSE(result.has_value());
@@ -603,6 +607,12 @@ TEST_CASE("FbxLoader gives each mesh with uvs MikkTSpace's tangents, none to a m
     }
     CHECK(sawTangents);
     CHECK(Model::Validate(*loaded).has_value());
+    const auto bare = Load(Bar(), FbxSettings{true, true, false});
+    REQUIRE(bare.has_value());
+    for (const Model::Mesh& mesh : bare->meshes) {
+        CAPTURE(mesh.name);
+        CHECK_MESSAGE(mesh.tangents.empty(), "[mf-tangents-off] tangents: false makes none");
+    }
 }
 
 TEST_CASE("FbxLoader gives the same model for the same bytes on any thread (AS-3)") {

@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -16,8 +17,9 @@ namespace GYO::Engine::Model::Detail {
 
 // MikkTSpace's tangent of each corner of the triangles (indices: three per
 // triangle, naming positions, normals and uvs): x, y, z the unit tangent, w
-// its sign (genTangSpaceDefault, fSign). One per index, in their order.
-[[nodiscard]] std::vector<std::array<float, 4>> CornerTangents(std::span<const Math::Vec3> positions, std::span<const Math::Vec3> normals,
+// its sign (genTangSpaceDefault, fSign). One per index, in their order;
+// nullopt when MikkTSpace fails (it could not allocate its work).
+[[nodiscard]] std::optional<std::vector<std::array<float, 4>>> CornerTangents(std::span<const Math::Vec3> positions, std::span<const Math::Vec3> normals,
                                                                std::span<const Math::Vec2> uvs, std::span<const std::uint32_t> indices);
 
 } // namespace GYO::Engine::Model::Detail

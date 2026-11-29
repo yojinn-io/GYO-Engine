@@ -140,6 +140,16 @@ TEST_CASE("GenerateTangents: a vertex whose corners get two tangents is split, t
               .has_value());
 }
 
+TEST_CASE("GenerateTangents gives a vertex no triangle names a tangent of a unit length and a sign") {
+    Mesh mesh = Square();
+    mesh.positions.push_back({5, 5, 5});
+    mesh.normals.push_back({0, 0, -1});
+    mesh.uvs.push_back({0, 0});
+    REQUIRE(Model::GenerateTangents(mesh));
+    REQUIRE(mesh.tangents.size() == 5);
+    CHECK_MESSAGE((mesh.tangents[4] == std::array<float, 4>{1, 0, 0, 1}), "[tg-unnamed] (1, 0, 0, 1)");
+}
+
 TEST_CASE("GenerateTangents makes none for a mesh it cannot read") {
     SUBCASE("no uv") {
         Mesh mesh = Square();
@@ -156,6 +166,19 @@ TEST_CASE("GenerateTangents makes none for a mesh it cannot read") {
     SUBCASE("indices not three per triangle") {
         Mesh mesh = Square();
         mesh.indices.pop_back();
+        CHECK_FALSE(Model::GenerateTangents(mesh));
+        CHECK(mesh.tangents.empty());
+    }
+    SUBCASE("an index naming no vertex") {
+        Mesh mesh = Square();
+        mesh.indices[4] = 9;
+        CHECK_FALSE(Model::GenerateTangents(mesh));
+        CHECK(mesh.tangents.empty());
+    }
+    SUBCASE("joints not one per position") {
+        Mesh mesh = Square();
+        mesh.vertexJoints.assign(3, std::array<std::uint16_t, 4>{});
+        mesh.vertexWeights.assign(4, std::array<float, 4>{1, 0, 0, 0});
         CHECK_FALSE(Model::GenerateTangents(mesh));
         CHECK(mesh.tangents.empty());
     }

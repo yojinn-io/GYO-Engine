@@ -7,13 +7,7 @@
 #include "Mesh3D.hlsli"
 #include "Color.hlsli"
 
-cbuffer StandardMaterialParameters : register(b0, space3)
-{
-    float4 baseColor;
-    float4 emissive;
-    float4 surface;
-    float4 flags;
-};
+#include "StandardMaterialParameters.hlsli"
 
 float4 StandardUnlitColour(Mesh3DVarying input)
 {

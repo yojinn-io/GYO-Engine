@@ -13,6 +13,7 @@
 #include "engine/base/Assert.hpp"
 #include "engine/math/linear/Vec4.hpp"
 #include "engine/render/Compose.hpp"
+#include "engine/render/Lights.hpp"
 #include "engine/world_asset/AssetView.hpp"
 
 namespace GYO::Engine::Render {
@@ -233,6 +234,8 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
                               static_cast<std::uint32_t>(vp.size.x), static_cast<std::uint32_t>(vp.size.y)};
     pass.clipFromWorld = camera.view.clipFromWorld;
     pass.clearDepth = camera.clearDepth;
+    // The camera's part of the lighting; its lights are mesh_render's (LightsFor).
+    pass.lighting = ViewLightingOf(camera);
 
     // 0: opaque and depth-tested, near to far; 1: blended and depth-tested, far to near; 2: not depth-tested, far to near.
     struct Entry {

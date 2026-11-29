@@ -118,9 +118,13 @@ inline void HashValue(Kernel::Hasher&, const ExtractedLights&) {}
 // An ambient light's colour, linear, times its brightness.
 [[nodiscard]] Math::Vec3 AmbientOf(Color8 color, float brightness) noexcept;
 
-// The lights one 3D camera's pass holds (Pass3D::lighting; render-pipeline declaration 19.3 point 3): the lights
-// whose layers it shares a bit with; of the point and spot lights, those whose range's sphere is not wholly outside
-// its frustum (as Bevy assigns to its clusters only what the frustum holds). The directional lights by source entity,
+// What one 3D camera's lighting takes of the camera: its position, its exposure and its tonemapping curve; no lights
+// and no ambient light (Queue3d's pass starts with it).
+[[nodiscard]] ViewLighting ViewLightingOf(const ExtractedCamera& camera);
+
+// The lights one 3D camera's pass holds (Pass3D::lighting; render-pipeline declaration 19.3 point 3), its
+// ViewLightingOf with: the lights whose layers it shares a bit with; of the point and spot lights, those with a range
+// (a range of 0 or less reaches nothing) whose range's sphere is not wholly outside its frustum (as Bevy assigns to its clusters only what the frustum holds). The directional lights by source entity,
 // at most kMaxDirectionalLights; the point lights before the spot lights, each by source entity (Bevy's order, light.rs
 // :1256-1267: the same lights are kept from frame to frame when there are too many), at most kMaxPointLights; the
 // lights past those are left out and added to dropped. Its camera's position and exposure, its ambient light (its own,

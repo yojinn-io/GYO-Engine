@@ -79,11 +79,16 @@ ExtractedLight ExtractLight(const std::uint64_t entity, const Math::Matrix4& wor
 
 Math::Vec3 AmbientOf(const Color8 color, const float brightness) noexcept { return LinearOf(color) * brightness; }
 
-ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped) {
+ViewLighting ViewLightingOf(const ExtractedCamera& camera) {
     ViewLighting out;
     if (const std::optional<Math::Matrix4> worldFromView = Math::Inverse(camera.view.viewFromWorld)) out.cameraPosition = PositionOf(*worldFromView);
     out.exposure = camera.exposure;
     out.tonemapping = static_cast<std::uint8_t>(camera.tonemapping);
+    return out;
+}
+
+ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped) {
+    ViewLighting out = ViewLightingOf(camera);
     out.ambient = lights.globalAmbient;
     for (const CameraAmbient& own : lights.cameras) {
         if (own.camera == camera.entity) out.ambient = own.ambient;
@@ -99,7 +104,7 @@ ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lig
         if ((light.layers & camera.layers) == 0) continue;
         if (light.kind == LightKind::Directional) {
             directional.push_back(&light);
-        } else if (inFrustum(light)) {
+        } else if (light.range > 0.0F && inFrustum(light)) {
             points.push_back(&light);
         }
     }
@@ -120,7 +125,7 @@ ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lig
     for (const ExtractedLight* light : points) {
         ViewPointLight p;
         p.position = light->position;
-        p.inverseSquareRange = light->range > 0.0F ? 1.0F / (light->range * light->range) : 0.0F;
+        p.inverseSquareRange = 1.0F / (light->range * light->range);
         p.colour = light->colour;
         p.spotDirection = light->direction;
         p.spotScale = light->spotScale;

@@ -183,7 +183,8 @@ inline void HashValue(Kernel::Hasher&, const RenderModelMeshes&) {}
 // wherever they stand (a draw where its nearest instance stands, its instances near to far), the others only when they
 // are neighbours in that order. An item with geometry of its own (skinned) is a draw of its own. materials: the ones
 // the items name (Extracted3dItems::materials); the pass holds those its draws name, each once, in the order they are
-// first named. nullopt: the camera is not valid or not a 3D camera.
+// first named. Its lighting has the camera's part (ViewLightingOf), no lights. nullopt: the camera is not valid or not a
+// 3D camera.
 [[nodiscard]] std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, std::span<const Extracted3dItem> items,
                                             std::span<const ExtractedMaterial> materials);
 

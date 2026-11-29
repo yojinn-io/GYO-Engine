@@ -50,7 +50,7 @@ void SetTangent(const SMikkTSpaceContext* context, const float tangent[], const 
 
 } // namespace
 
-std::vector<std::array<float, 4>> CornerTangents(const std::span<const Math::Vec3> positions, const std::span<const Math::Vec3> normals,
+std::optional<std::vector<std::array<float, 4>>> CornerTangents(const std::span<const Math::Vec3> positions, const std::span<const Math::Vec3> normals,
                                                  const std::span<const Math::Vec2> uvs, const std::span<const std::uint32_t> indices) {
     // A corner MikkTSpace gives nothing (it gives every corner of a triangle it reads) stays without a tangent.
     std::vector<std::array<float, 4>> out(indices.size(), std::array<float, 4>{0.0F, 0.0F, 0.0F, 1.0F});
@@ -65,7 +65,7 @@ std::vector<std::array<float, 4>> CornerTangents(const std::span<const Math::Vec
     SMikkTSpaceContext context{};
     context.m_pInterface = &callbacks;
     context.m_pUserData = &geometry;
-    genTangSpaceDefault(&context);
+    if (genTangSpaceDefault(&context) == 0) return std::nullopt;
     return out;
 }
 
