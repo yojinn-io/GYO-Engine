@@ -2,7 +2,7 @@
 
 ## 0. 狀態與根據
 
-- **狀態**：事前宣告。**等使用者本人在主會話核准；核准前不實作。**
+- **狀態**：**使用者 2026-11-30 動工前核准**（原話「核准」，在本卡；核准的版本 `bccaa25b`）。選項 Q-AP-1～4 同日「照建議」全選 A（第 12 節）。
 - 批次代號 `v8-arch-gyo2-asset-processing`；分支 `claude/gyo2-asset-processing`（基於 gyo2 `077f76f8`），draft PR 開向 `gyo2`。
 - 設定：Opus／high。上段：改 Data Contract（catalog 的 `path` 的意思、`content.json`）、建置層的公開介面（處理器的登記）、Tool↔Engine 的資料契約（處理器的命令列）。
 - 由來：HANDOFF `v8-arch-gyo2-render-b2-q2-shader-as-asset`、`v8-arch-gyo2-asset-processing-card`（使用者 2026-11-30 side chat，經主會話）。使用者原話：「其實一直以來，我都是想吧HLSL當成資源或者腳本來管理的。這個我想選C，也要在這一批一起處理。超過範圍的部分交給主會話開任務卡。」「選A，catalog 先一個個加，如果而且這個登記，其實不是由人去管的。後面會有工具接手。」「asset 處理卡 注意，shader 還是放在assets裡。」
