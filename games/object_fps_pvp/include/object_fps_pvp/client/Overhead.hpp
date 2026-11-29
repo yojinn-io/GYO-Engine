@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <variant>
 
@@ -38,23 +39,40 @@ struct OverheadPart final {
 };
 void HashValue(GYO::Kernel::Hasher&, const OverheadPart&);
 
+// What the Frame World draws that stands between the eye and a thing: the map's walls and the boxes of the scene's
+// objects as they are drawn (a door swung part of the way stands part of the way; a target as it stands). The labels
+// over the heads and the sounds of the other things ask the same (overhead-ui declaration 4.3, O9 (a)): what hides a
+// thing from the eye also muffles it. Bodies do not stand between.
+struct OccluderBox final {
+    GYO::Engine::Physics3d::Cuboid box;
+    GYO::Engine::Physics3d::Pose pose;
+};
+struct Occluders final {
+    const GYO::Engine::Physics3d::BoxSet* walls = nullptr;  // none: not built yet
+    std::span<const OccluderBox> boxes;
+};
+
+// Whether something drawn stands between `from` and `to`. A box `to` is inside does not (a sound from a door's leaf is
+// not behind the leaf), nor one the segment only touches at `to` (a thing against a wall).
+[[nodiscard]] bool Occluded(const Occluders& occluders, GYO::Engine::Math::Vec3 from, GYO::Engine::Math::Vec3 to);
+
 // Where an overhead label goes on the HUD's 2D layer this frame, or why it does not show.
 enum class OverheadHidden : std::uint8_t {
     NoView,     // the world camera has no picture to place it in (its target's size is not known yet)
     Behind,     // behind the camera, or nearer than its near plane (camera's PastFarPlane, PastNearPlane)
     OffScreen,  // outside the world camera's viewport
-    Occluded,   // the walls stand between the camera and the anchor
+    Occluded,   // something drawn stands between the camera and the anchor (Occluded)
 };
 using OverheadPlacement = std::variant<GYO::Engine::Math::Vec2, OverheadHidden>;
 
 // The world camera (its derived values and where it is) and the HUD camera: the anchor's point on the world camera's
 // picture (camera's WorldToViewport, Bevy's world_to_viewport), then that point on the HUD camera's 2D plane
-// (ViewportToWorld2d, Bevy's viewport_to_world_2d). The cheap reasons first; the walls (none: nothing stands between)
-// last. There is no distance limit: what the world camera draws gets its label.
+// (ViewportToWorld2d, Bevy's viewport_to_world_2d). The cheap reasons first; what stands between last. There is no
+// distance limit: what the world camera draws gets its label.
 [[nodiscard]] OverheadPlacement PlaceOverhead(const GYO::Engine::Camera::ComputedCamera& world,
                                               const GYO::Engine::Transform::GlobalTransform& worldView,
                                               const GYO::Engine::Camera::ComputedCamera& hud,
                                               const GYO::Engine::Transform::GlobalTransform& hudView, GYO::Engine::Math::Vec3 anchor,
-                                              const GYO::Engine::Physics3d::BoxSet* walls);
+                                              const Occluders& occluders);
 
 } // namespace object_fps_pvp::client

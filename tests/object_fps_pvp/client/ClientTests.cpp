@@ -12,6 +12,7 @@
 #include "object_fps_pvp/client/LocalFiles.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/SoloSave.hpp"
+#include "object_fps_pvp/world/Targets.hpp"
 
 #include "gyo_test/LoopbackListener.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
@@ -3181,7 +3182,7 @@ std::optional<GYO::Engine::Math::Vec2> Expected(K::World& world, const GYO::Engi
     REQUIRE(eye != 0);
     REQUIRE(flat != 0);
     const PC::OverheadPlacement placed = PC::PlaceOverhead(*world.Get<C::ComputedCamera>(eye), *world.Get<T::GlobalTransform>(eye),
-                                                           *world.Get<C::ComputedCamera>(flat), *world.Get<T::GlobalTransform>(flat), anchor, nullptr);
+                                                           *world.Get<C::ComputedCamera>(flat), *world.Get<T::GlobalTransform>(flat), anchor, {});
     if (const auto* at = std::get_if<GYO::Engine::Math::Vec2>(&placed)) return *at;
     return std::nullopt;
 }
@@ -3610,4 +3611,168 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
         a.Focus(false);
         b.Focus(true);
     }
+}
+
+// The targets' labels and what is drawn standing between (overhead-ui declaration section 5 C4, C5), in the shipped
+// sandbox on pvp_arena: targets 101 (2.5, 0, 16) and 102 (8, 0, 16), engaged, no name, 150 points; 103 (15, 0, 16),
+// always, named, 600 points; the door (scene id 1) at the hinge (14, 0, 4), its leaf along +X, 2.1 m high.
+namespace {
+
+constexpr K::EntityId kSmallTarget = PW::SceneEntity(101);
+constexpr K::EntityId kBigTarget = PW::SceneEntity(103);
+constexpr K::EntityId kArenaDoor = PW::SceneEntity(1);
+
+std::size_t SandboxMode() {
+    const auto sandbox = ShippedContent()->FindMode("sandbox");
+    REQUIRE(sandbox.has_value());
+    return *sandbox;
+}
+
+// The own player looks along +Z or -Z (its spawn's yaw): the side of `at` along its look that is `metres` before it.
+float Facing(Setup& setup) {
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    const float facing = std::cos(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->yaw);
+    REQUIRE(std::abs(facing) > 0.99F);
+    return facing > 0.0F ? 1.0F : -1.0F;
+}
+void StandBefore(Setup& setup, const GYO::Engine::Math::Vec3 at, const float metres) {
+    const float facing = Facing(setup);
+    GameWorld(*setup.match).GetMut<PW::PlayerBody>(PW::OwnPlayer(setup.Sim()))->feet = {at.x, 0.0F, at.z - metres * facing};
+    setup.Frames(60);
+}
+// The other player `metres` beyond `at` along the own player's look.
+K::EntityId RivalBeyond(Setup& setup, const GYO::Engine::Math::Vec3 at, const float metres) {
+    const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
+    REQUIRE(rival != 0);
+    GameWorld(*setup.match).GetMut<PW::PlayerBody>(rival)->feet = {at.x, 0.0F, at.z + metres * Facing(setup)};
+    setup.Frames(60);
+    return rival;
+}
+
+// A bar's fill (its second rectangle): its width, or none when it draws no fill.
+std::optional<float> FillWidth(const R::Shape2d& bar) {
+    if (bar.vertices.size() < 8) return std::nullopt;
+    float low = bar.vertices[4].position.x, high = low;
+    for (std::size_t i = 4; i < 8; ++i) {
+        low = std::min(low, bar.vertices[i].position.x);
+        high = std::max(high, bar.vertices[i].position.x);
+    }
+    return high - low;
+}
+
+void Judged(Setup& setup, const K::EntityId target, const std::uint32_t damage) {
+    K::World& match = GameWorld(*setup.match);
+    match.GetMut<PW::TargetState>(target)->hp -= damage;
+    PW::ShotRecord record;
+    record.tick = TickOf(match);
+    record.kind = sim::ShotHitKind::World;
+    record.target = target;
+    record.distance = 3.0F;
+    *match.GetMut<PW::ShotRecord>(PW::OwnPlayer(setup.Sim())) = record;
+}
+
+} // namespace
+
+TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by its health, with the hit marker, and fades") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), SandboxMode());
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    setup.Shown();
+    StandBefore(setup, {2.5F, 0.0F, 16.0F}, 3.0F);
+    K::World& client = setup.Client();
+    const auto* label = client.Get<PC::Overhead>(kSmallTarget);
+    REQUIRE_MESSAGE(label != nullptr, "[pvp-overhead-target] a target has a label");
+    CHECK(label->label.empty());
+    REQUIRE(label->health.has_value());
+    CHECK(*label->health == 1.0F);
+    CHECK(label->bar == object_fps_pvp::present::OverheadPolicy::Engaged);
+    const PW::TargetShape& shape = *client.Get<PW::TargetShape>(kSmallTarget);
+    CHECK_MESSAGE(label->anchor.y > shape.at.y + shape.size.y, "over its top");
+    LabelParts parts = PartsOf(client, kSmallTarget);
+    REQUIRE(parts.bar != 0);
+    CHECK_MESSAGE(client.Get<R::Shape2d>(parts.bar)->vertices.empty(), "[pvp-overhead-target-engaged] not hit: no bar");
+    CHECK(parts.name == 0);
+    CHECK_FALSE(HitMarkerColor(client).has_value());
+    // The own shot hits it (the Match's judgement and the target's state, as JudgeShots and DamageTargets write them).
+    Judged(setup, kSmallTarget, 25'000);
+    bool marked = false;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+                        marked = marked || HitMarkerColor(client).has_value();
+                        return !client.Get<R::Shape2d>(parts.bar)->vertices.empty();
+                    }),
+                    "[pvp-overhead-target-hit] the own hit shows its bar");
+    setup.Frames(5);
+    marked = marked || HitMarkerColor(client).has_value();
+    CHECK_MESSAGE(marked, "[pvp-overhead-target-marker] a hit on a target shows the hit marker");
+    const auto& s = setup.presentation->overhead;
+    const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
+    REQUIRE(width.has_value());
+    CHECK_MESSAGE(*width == doctest::Approx(s.barWidthPixels * 125.0F / 150.0F).epsilon(0.01), "[pvp-overhead-target-fraction] " << *width);
+    // After its hold and its fade: gone.
+    setup.Frames(static_cast<int>((s.holdSeconds + s.fadeSeconds) * 64.0) + 16);
+    CHECK_MESSAGE(client.Get<R::Shape2d>(parts.bar)->vertices.empty(), "[pvp-overhead-target-fade] the bar went");
+    // Hit again; the Match stops sending its state (net's NotReceiving at the Sim World): only what has no state, no bar.
+    Judged(setup, kSmallTarget, 25'000);
+    REQUIRE(FramesUntil(setup, [&] { return !client.Get<R::Shape2d>(parts.bar)->vertices.empty(); }));
+    setup.Sim().Insert(kSmallTarget, GYO::Engine::Net::NotReceiving{});
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return client.Get<PW::TargetState>(kSmallTarget) == nullptr; }),
+                    "[pvp-overhead-target-no-state] not sent: the picture has no state");
+    setup.Frames(2);
+    CHECK_MESSAGE(!client.Get<PC::Overhead>(kSmallTarget)->health.has_value(), "[pvp-overhead-target-no-state] no state: no bar");
+    CHECK(client.Get<R::Shape2d>(PartsOf(client, kSmallTarget).bar)->vertices.empty());
+    CHECK_MESSAGE(client.Get<R::Mesh3d>(kSmallTarget) != nullptr, "it stands as it was");
+}
+
+TEST_CASE("client: overhead: an always target shows its name and its bar before any hit") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), SandboxMode());
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    setup.Shown();
+    StandBefore(setup, {15.0F, 0.0F, 16.0F}, 3.0F);
+    K::World& client = setup.Client();
+    const auto* label = client.Get<PC::Overhead>(kBigTarget);
+    REQUIRE(label != nullptr);
+    CHECK_MESSAGE(label->label == "大きな的", "[pvp-overhead-target-name] " << label->label);
+    CHECK(label->bar == object_fps_pvp::present::OverheadPolicy::Always);
+    const LabelParts parts = PartsOf(client, kBigTarget);
+    REQUIRE(parts.name != 0);
+    REQUIRE(parts.bar != 0);
+    CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-target-always] its name");
+    const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
+    REQUIRE_MESSAGE(width.has_value(), "[pvp-overhead-target-always] its bar, full");
+    CHECK(*width == doctest::Approx(setup.presentation->overhead.barWidthPixels).epsilon(0.01));
+    // Broken (the Match's state): drawn darker.
+    const R::Color8 whole = client.Get<R::Mesh3d>(kBigTarget)->color;
+    GameWorld(*setup.match).GetMut<PW::TargetState>(kBigTarget)->hp = 0;
+    GameWorld(*setup.match).GetMut<PW::TargetState>(kBigTarget)->brokenTick = TickOf(GameWorld(*setup.match));
+    REQUIRE(FramesUntil(setup, [&] { return client.Get<PW::TargetState>(kBigTarget)->brokenTick != 0; }));
+    CHECK_MESSAGE(client.Get<R::Mesh3d>(kBigTarget)->color.r < whole.r, "[pvp-target-broken-drawn] darker while broken");
+}
+
+TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; the door's picture swung open shows it") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), SandboxMode());
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    setup.Shown();
+    K::World& client = setup.Client();
+    // The rival 2 m beyond the shut door, the own player 2 m before it.
+    const GYO::Engine::Math::Vec3 door{14.5F, 0.0F, 4.0F};
+    StandBefore(setup, door, 2.0F);
+    const K::EntityId rival = RivalBeyond(setup, door, 2.0F);
+    REQUIRE(client.Get<PC::Overhead>(rival) != nullptr);
+    const LabelParts parts = PartsOf(client, rival);
+    REQUIRE(parts.name != 0);
+    CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-door-hides] the shut door stands between");
+    // Opened at the Match: while the picture swings it still stands between at first, then the name shows.
+    const auto shown = [&]() -> const PC::ShownDoor& { return client.Resource<PC::ClientDoors>()->doors.at(kArenaDoor); };
+    GameWorld(*setup.match).GetMut<PW::DoorState>(kArenaDoor)->open = 1;
+    REQUIRE(FramesUntil(setup, [&] { return shown().state && shown().state->open == 1; }));
+    CHECK_MESSAGE(shown().turned < 0.5F, "the picture has only begun to swing");
+    CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-door-drawn] as the door is drawn, not as its state says");
+    REQUIRE(FramesUntil(setup, [&] { return shown().turned == 1.0F; }));
+    setup.Frames(2);
+    CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-door-open-shows] swung open, the name shows");
+    // Behind the big target (2.4 m high): hidden.
+    const GYO::Engine::Math::Vec3 big{15.0F, 0.0F, 16.0F};
+    StandBefore(setup, big, 3.0F);
+    RivalBeyond(setup, big, 2.0F);
+    CHECK_MESSAGE(!NameShows(client, PartsOf(client, rival).name), "[pvp-overhead-target-hides] a target stands between");
 }

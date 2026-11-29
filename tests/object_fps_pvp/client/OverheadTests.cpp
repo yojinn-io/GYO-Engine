@@ -16,6 +16,8 @@ namespace C = GYO::Engine::Camera;
 namespace Math = GYO::Engine::Math;
 namespace P = GYO::Engine::Physics3d;
 namespace T = GYO::Engine::Transform;
+using object_fps_pvp::client::OccluderBox;
+using object_fps_pvp::client::Occluders;
 using object_fps_pvp::client::OverheadHidden;
 using object_fps_pvp::client::PlaceOverhead;
 
@@ -74,17 +76,17 @@ TEST_CASE("client: overhead: the anchor's place on the HUD is the world camera's
     const float halfHeight = std::tan(kFov / 2.0F);
     const float halfWidth = halfHeight * 1280.0F / 720.0F;
     // Straight ahead: the centre.
-    const Math::Vec2 ahead = Shown(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{0.0F, 0.0F, 10.0F}, nullptr));
+    const Math::Vec2 ahead = Shown(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{0.0F, 0.0F, 10.0F}, {}));
     CHECK_MESSAGE(ahead.x == doctest::Approx(0.0F).epsilon(0.01), "[pvp-overhead-place]");
     CHECK(ahead.y == doctest::Approx(0.0F).epsilon(0.01));
     // To the right (+X) by an angle: x by the field of view, y unchanged.
     const float angle = 0.3F;
     const Math::Vec2 right =
-        Shown(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{10.0F * std::tan(angle), 0.0F, 10.0F}, nullptr));
+        Shown(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{10.0F * std::tan(angle), 0.0F, 10.0F}, {}));
     CHECK_MESSAGE(right.x == doctest::Approx(std::tan(angle) / halfWidth * 640.0F).epsilon(0.001), "[pvp-overhead-place-x]");
     CHECK(std::abs(right.y) < 0.01F);
     // Above: y up on the HUD (the viewport's y runs down).
-    const Math::Vec2 above = Shown(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{0.0F, 1.0F, 10.0F}, nullptr));
+    const Math::Vec2 above = Shown(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{0.0F, 1.0F, 10.0F}, {}));
     CHECK_MESSAGE(above.y == doctest::Approx(0.1F / halfHeight * 360.0F).epsilon(0.001), "[pvp-overhead-place-y]");
     CHECK(std::abs(above.x) < 0.01F);
     // Both ways, as Bevy's 2d_viewport_to_world example checks: the ray back through the anchor's viewport point meets
@@ -98,7 +100,7 @@ TEST_CASE("client: overhead: the anchor's place on the HUD is the world camera's
     const Math::Vec3 direction = ray->direction * (1.0F / Math::Length(ray->direction));
     const Math::Vec3 off = along - direction * Math::Dot(along, direction);
     CHECK(Math::Length(off) < 1e-3F);
-    const Math::Vec2 placed = Shown(PlaceOverhead(world, view, hud, kHudView, anchor, nullptr));
+    const Math::Vec2 placed = Shown(PlaceOverhead(world, view, hud, kHudView, anchor, {}));
     CHECK(placed.x == doctest::Approx(point->x - 640.0F).epsilon(0.001));
     CHECK(placed.y == doctest::Approx(360.0F - point->y).epsilon(0.001));
 }
@@ -108,26 +110,60 @@ TEST_CASE("client: overhead: behind the camera, off the picture, or behind a wal
     const C::ComputedCamera hud = HudCamera();
     const Math::Vec3 eye{0.0F, 1.6F, 0.0F};
     const T::GlobalTransform view = At(eye);
-    CHECK_MESSAGE(Hidden(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{0.0F, 0.0F, -5.0F}, nullptr)) == OverheadHidden::Behind,
+    CHECK_MESSAGE(Hidden(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{0.0F, 0.0F, -5.0F}, {})) == OverheadHidden::Behind,
                   "[pvp-overhead-behind]");
-    CHECK(Hidden(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{0.0F, 0.0F, 0.01F}, nullptr)) == OverheadHidden::Behind);
-    CHECK_MESSAGE(Hidden(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{20.0F, 0.0F, 5.0F}, nullptr)) ==
+    CHECK(Hidden(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{0.0F, 0.0F, 0.01F}, {})) == OverheadHidden::Behind);
+    CHECK_MESSAGE(Hidden(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{20.0F, 0.0F, 5.0F}, {})) ==
                       OverheadHidden::OffScreen,
                   "[pvp-overhead-offscreen]");
-    CHECK(Hidden(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{0.0F, -20.0F, 5.0F}, nullptr)) == OverheadHidden::OffScreen);
+    CHECK(Hidden(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{0.0F, -20.0F, 5.0F}, {})) == OverheadHidden::OffScreen);
     // A wall across the way at z 4..5; the anchor at z 10.
     const P::BoxSet wall = Walls({{{-3.0F, 0.0F, 4.0F}, {3.0F, 3.0F, 5.0F}}});
     const Math::Vec3 behindWall = eye + Math::Vec3{0.0F, 0.5F, 10.0F};
-    CHECK_MESSAGE(Hidden(PlaceOverhead(world, view, hud, kHudView, behindWall, &wall)) == OverheadHidden::Occluded, "[pvp-overhead-occluded]");
+    CHECK_MESSAGE(Hidden(PlaceOverhead(world, view, hud, kHudView, behindWall, Occluders{&wall, {}})) == OverheadHidden::Occluded, "[pvp-overhead-occluded]");
     // The wall moved aside: shown.
     const P::BoxSet aside = Walls({{{10.0F, 0.0F, 4.0F}, {13.0F, 3.0F, 5.0F}}});
-    Shown(PlaceOverhead(world, view, hud, kHudView, behindWall, &aside));
+    Shown(PlaceOverhead(world, view, hud, kHudView, behindWall, Occluders{&aside, {}}));
     // An anchor against the wall's near face is not behind it.
-    Shown(PlaceOverhead(world, view, hud, kHudView, Math::Vec3{0.0F, 2.0F, 4.0F}, &wall));
+    Shown(PlaceOverhead(world, view, hud, kHudView, Math::Vec3{0.0F, 2.0F, 4.0F}, Occluders{&wall, {}}));
     // No distance limit: 140 m away (inside the far plane) with nothing between, shown.
-    const Math::Vec2 far = Shown(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{0.0F, 0.0F, 140.0F}, &aside));
+    const Math::Vec2 far = Shown(PlaceOverhead(world, view, hud, kHudView, eye + Math::Vec3{0.0F, 0.0F, 140.0F}, Occluders{&aside, {}}));
     CHECK_MESSAGE(std::abs(far.x) < 0.01F, "[pvp-overhead-no-distance-limit]");
     // A camera without a picture yet (no window size): nothing to place it in.
     const C::ComputedCamera none = C::Compute(C::Camera{}, C::Projection{C::PerspectiveProjection{}}, nullptr);
-    CHECK(Hidden(PlaceOverhead(none, view, hud, kHudView, behindWall, nullptr)) == OverheadHidden::NoView);
+    CHECK(Hidden(PlaceOverhead(none, view, hud, kHudView, behindWall, {})) == OverheadHidden::NoView);
+}
+
+TEST_CASE("client: overhead: a drawn box stands between as it is drawn: turned out of the way it does not; one the thing is in does not") {
+    namespace Q = GYO::Engine::Math;
+    const P::Cuboid leaf{{0.5F, 1.05F, 0.05F}};
+    const Math::Vec3 eye{0.0F, 1.6F, 0.0F};
+    const Math::Vec3 behind{0.0F, 1.6F, 6.0F};
+    // A leaf across the way at z 3 (1 m along X, turned 0): the thing behind it is hidden.
+    const std::vector<OccluderBox> across{{leaf, P::Pose{{0.0F, 1.05F, 3.0F}, Q::Quaternion{}}}};
+    CHECK_MESSAGE(object_fps_pvp::client::Occluded(Occluders{nullptr, across}, eye, behind), "[pvp-overhead-drawn-boxes]");
+    // The same leaf turned a quarter about +Y (its picture swung open): it runs along Z beside the way, not across it.
+    const std::vector<OccluderBox> swung{
+        {leaf, P::Pose{{0.6F, 1.05F, 3.0F}, Q::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, 1.5707963F)}}};
+    CHECK_MESSAGE(!object_fps_pvp::client::Occluded(Occluders{nullptr, swung}, eye, behind), "[pvp-overhead-drawn-pose]");
+    // Half way (turned 45 degrees about its hinge at x -0.5), it still crosses the way.
+    const float half = 0.7853982F;
+    const Math::Vec3 hinge{-0.5F, 1.05F, 3.0F};
+    const std::vector<OccluderBox> halfway{
+        {leaf, P::Pose{hinge + Q::Rotate(Q::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, -half), Math::Vec3{0.5F, 0.0F, 0.0F}),
+                       Q::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, -half)}}};
+    CHECK(object_fps_pvp::client::Occluded(Occluders{nullptr, halfway}, eye, behind));
+    // A thing inside the box (a sound from the leaf itself) is not behind it; a thing against its far face is.
+    CHECK_MESSAGE(!object_fps_pvp::client::Occluded(Occluders{nullptr, across}, eye, Math::Vec3{0.0F, 1.6F, 3.0F}), "[pvp-overhead-inside-box]");
+    CHECK(object_fps_pvp::client::Occluded(Occluders{nullptr, across}, eye, Math::Vec3{0.0F, 1.6F, 3.2F}));
+    // Against its near face: not behind it.
+    CHECK(!object_fps_pvp::client::Occluded(Occluders{nullptr, across}, eye, Math::Vec3{0.0F, 1.6F, 2.95F}));
+    // The walls and the boxes both count, and PlaceOverhead asks them.
+    const P::BoxSet wall = Walls({{{-3.0F, 0.0F, 4.0F}, {3.0F, 3.0F, 5.0F}}});
+    CHECK(object_fps_pvp::client::Occluded(Occluders{&wall, {}}, eye, behind));
+    const C::ComputedCamera world = WorldCamera();
+    const C::ComputedCamera hud = HudCamera();
+    CHECK_MESSAGE(Hidden(PlaceOverhead(world, At(eye), hud, kHudView, behind, Occluders{nullptr, across})) == OverheadHidden::Occluded,
+                  "[pvp-overhead-drawn-boxes]");
+    Shown(PlaceOverhead(world, At(eye), hud, kHudView, behind, Occluders{nullptr, swung}));
 }

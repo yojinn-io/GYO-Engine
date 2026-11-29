@@ -434,7 +434,7 @@ O6～O8 已定（第 9.3 節）。修訂 3 多一個：
 - 擋物要每幀對門與靶子的 `Cuboid` 打射線（照 Frame 畫的姿勢）：門與靶子只有幾個，不量；`CastRay` 對旋轉的 `Cuboid` 有沒有缺陷，第 7 節的停止條件已列。
 - 很多怪物時每幀的射線成本：沒量，等怪物那張卡。
 
-**動工**：2026-11-28 使用者「開工」（HANDOFF `v8-arch-gyo2-overhead-ui-start-impl`），基準 e32eaf02。
+**動工**：2026-11-28 使用者「開工」（HANDOFF `v8-arch-gyo2-overhead-ui-start-impl`），基準 e32eaf02。第 3、4 步：2026-11-29（門線合併後，O9 (a)），基準 753c9005。
 
 ## 11. 實作時和宣告不同的地方
 
@@ -451,3 +451,20 @@ O6～O8 已定（第 9.3 節）。修訂 3 多一個：
 | 7 | P4 測 `PlayerLabel` 和房間同字串 | 不另測：#376 已有 `[pvp-label-fallback]`、`[pvp-label-name]`；C1 比對頭頂的字＝`PlayerLabel(2, PlayerName)` | 同一件事不測兩次 |
 | 8 | 錨點＝`Head` 判定形狀的中心＋`headClearance` | 同左；`PoseCharacters` 用同一個姿勢的 `PlaceHitShapes` 算頭的中心，留在 `ClientCharacters::heads`；`head_clearance_metres` 0.35 | — |
 | 9 | Solo（單人）的玩家 | Solo World 沒有網路，也沒有登記 `PlayerName`（`PvpWorld.cpp` 的 `networked`）；`SnapshotOf` 只在 World 有登記時才複製名字，單人時頭頂是「Player N」 | 實作時第一次跑全部 Client 測試時，單人的案例在這裡 assert（`ComponentIdOf` 檢查後通過） |
+
+### 11.2 第 3、4 步
+
+開工時門線（#375，0322c45b）與 #381（ba02aa57）已合併進 `gyo2`；O9 使用者選 (a)（HANDOFF `v8-arch-gyo2-overhead-ui-o9`，2026-11-29：「這個聲音現在目前夠用了。沒必要擴大」），聲音模型照現狀，只把擋物換成同一份。基準 `gyo2` 753c9005（merge 進分支：655991d3）。
+
+| # | 宣告寫的 | 實作 | 理由 |
+|---|---|---|---|
+| 1 | 靶子的 `data` 寫 `resetSeconds` | `reset_seconds`（其他欄位是單字，不變） | 同一個遊戲的資料檔都是 snake_case（`ui/overhead.json`、`rules/*.json`）；門的欄位剛好都是單字 |
+| 2 | `TargetShape` 進 `sceneDigest` | 只有長方體（`at`、`yaw`、`size`）、`health`、`reset_seconds` 進 digest；`name`、`overhead`、`color` 不進 | 照門的 `color`（#375）：畫面的欄位兩端不同也能一起玩；影響判定的才比 |
+| 3 | `WorldSnapshot::targets` 是 `{id, TargetState}`，「沒有那一筆＝沒在收資料」 | `TargetSnapshot{id, shape, optional<state>}`：每個有 `TargetShape` 的實體都在，`state` 只在收資料時有 | 照門的 `DoorSnapshot`：Frame World 沒有 scene，形狀要從 Sim World 帶過來才畫得出來；「沒有 `state`＝沒在收資料」和宣告的意思相同 |
+| 4 | Frame 的靶子是另做的網格實體（像門的 `picture`） | Frame 的靶子就是同號的實體（`SceneEntity(id)`）：`TargetShape`、`TargetState`、`Transform`、`Mesh3d` 都在它上面 | `NoteOwnHits` 照 `ShotRecord::target` 記「打到誰」，`Overhead` 也在同一個實體上，打中就對上，不用換號；靶子不動，不需要門那樣每幀擺的 System（玩家也是同號） |
+| 5 | `DamageTargets`：讀「`kind` 是 `World`、`target` 有 `TargetState`」的 `ShotRecord`；「打壞的不扣」 | 只看「這一步的、`target` 有 `TargetState`」；不另外判斷打壞：從剩下的血扣（`ShotDamage` 的上限是剩下的血） | 兩個條件都是多的：`Player` 的 `target` 是玩家，玩家沒有 `TargetState`；打壞＝`hp` 0，扣的一定是 0。`kind` 那一條是突變 `pvp-target-any-kind` survived 時發現的（拿掉條件與突變）；打壞那一條是寫突變時對照程式看出來的，沒有登記突變 |
+| 6 | `Shootable` 由靶子組放 | 元件由核心登記（`BuildWorld`，`PlayerMotion` 之後），靶子組只放到實體上 | `JudgeShots` 是核心的 System，每個 World 都讀它；登記放在組裡，換一張組表（測試）時 `JudgeShots` 就讀不到 |
+| 7 | `health`「正整數」 | 1～1 000 000 點（milli-points 存得進 `uint32`） | 上限要寫出來，否則換算會溢位 |
+| 8 | 擋物＝地圖的牆＋門＋靶子 | Frame 的 Resource `ArenaWalls` 改成 `ClientOccluders`（牆＋這一幀畫出來的長方體）；`GatherOccluders`（Main／Update，`ShowDoors` 之後）收門（照 `turned` 的姿勢；`picture` 還沒做的不算）與靶子；聲音與名字都問 `client::Occluded`。`to` 在某個長方體裡面時，那個長方體不算擋（門的聲音從門板裡發出） | 一個擋物來源、兩個使用者（O9 (a)）；門板自己的聲音被自己擋住是錯的 |
+| 9 | C5 也測聲音 | 聲音的遮蔽沒有從外面測：Client 測試看得到的只有送出幾個聲音（`Mixer::Stats`），看不到音量；現有的牆的遮蔽也沒有外部測試。用 `client::Occluded` 的純測試與 `present::HeardGains` 既有的測試涵蓋 | 要測音量得讓混音器算出波形，不在這張卡的範圍；記成已知的缺口 |
+| 10 | 靶子三個「放在出生點看得到的地方」 | 101 (2.5, 0, 16)、102 (8, 0, 16)：0.6×1.8×0.3 m、150 點、3 秒；103 (15, 0, 16)：1.2×2.4×0.4 m、600 點、5 秒、`always`、「大きな的」 | 出生點在 x 5、朝 ±Z；柱子在 x 10～12、z 9～11；門在 (14, 0, 4)：都避開 |

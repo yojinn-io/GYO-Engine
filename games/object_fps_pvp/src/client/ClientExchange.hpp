@@ -7,6 +7,7 @@
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/Targets.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/physics_3d/Shapes.hpp"
@@ -46,15 +47,23 @@ struct DoorSnapshot final {
     std::optional<PW::DoorState> state;  // none: the Sim World has none now (taken off while the Match hides it)
     bool receiving = true;               // the Match is sending it (not NotReceiving)
 };
+// A target of the scene as the Sim World has it (overhead-ui declaration 3.5, as the doors): its shape, and its state
+// while the Match sends it (none: the Sim World has none, or the Match is not sending it now).
+struct TargetSnapshot final {
+    K::EntityId id = 0;
+    PW::TargetShape shape;
+    std::optional<PW::TargetState> state;
+};
 struct WorldSnapshot final {
     std::uint64_t version = 0;
     std::vector<PlayerSnapshot> players;  // every entity with an Owner
     std::vector<DoorSnapshot> doors;      // every entity with a DoorShape
+    std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;
-    // Those walls once built (a BoxSet's body is shared and immutable: a copy is a reference), for the sounds'
-    // occlusion in the Frame World.
+    // Those walls once built (a BoxSet's body is shared and immutable: a copy is a reference), for what the Frame
+    // World's sounds and labels ask stands between (client::Occluders).
     std::optional<GYO::Engine::Physics3d::BoxSet> walls;
     ClientView view;
 };

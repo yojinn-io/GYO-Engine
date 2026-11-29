@@ -8,6 +8,7 @@ Owner：頭頂 UI 的任務卡。分支 `claude/gyo2-overhead-ui-f702b2`（PR #3
 2. O3／O4：顯示名字、隊友也顯示；驗證用測試地圖裡的靶子。
 3. O6 (b)：隊友只顯示名字；O7 (a)：靶子放 `pvp_arena`＋`sandbox`＋門的 scene 檔；O8 (a′)：`JudgeShots` 只記打到的實體。
 4. 動工核准：使用者「開工」（HANDOFF `v8-arch-gyo2-overhead-ui-start-impl`）。#367（99e20ae3）、#376（1bfb527b）已合併並 merge 進這條分支。
+5. O9 (a)（2026-11-29，HANDOFF `v8-arch-gyo2-overhead-ui-o9`）：名字與聲音看同一份擋物（地圖的牆＋門＋靶子）；聲音模型照現狀，不開聲音傳播研究。
 
 ## 各步
 
@@ -25,6 +26,48 @@ Owner：頭頂 UI 的任務卡。分支 `claude/gyo2-overhead-ui-f702b2`（PR #3
 - 本機（macOS，`test` preset）：全部建置通過；`ctest -L "cpu|shader"` 260 項全過。
 - 沒跑：L1 三平台（PR 線完成時 dispatch）、實機看畫面（名字晃不晃、字的大小：交使用者 playtest）、設計審查與純淨 Code Review（合併前，第 5 步）。
 
-## 停在第 2 步
+## 停在第 2 步（2026-11-28）
 
 - 第 3、4 步（靶子）要等門線（#375）的 `Placed`、scene、`sandbox` 合併；2026-11-28 查 `origin/gyo2`，三者都還沒有（門線最新是宣告的 85e15d27）。照主會話的指示停下回報，不自己發明 scene 格式。
+- 同日 #379（arena 規則拆分，30616969）合併：merge 進來（56a474a7），`PlaySounds` 的身體高度改讀 `rules.body`。
+
+## 第 3、4 步（2026-11-29）
+
+- 門線 #375（0322c45b）、#381（ba02aa57）合併後 merge `gyo2` 753c9005（655991d3，只放衝突的解法：`ArenaWalls`、流程畫面改名 `Scene → Screen`、`pvp-viewmodel-bind-parent` 的 find 加長成一處）。
+- **第 3 步**（上段）：
+  - `sim::WorldHitCandidate{distance, target}`、`ShotOutcome::player` → `target`。
+  - 核心元件 `Shootable`（`BuildWorld` 登記）：`JudgeShots` 打到的第一個 collider 有 `Shootable` 時，`ShotRecord::target` 記它（`kind` 照舊 `World`、`damage` 0），`ShotRecord` 的 Codec 1 → 2。
+  - `targets` 組（`world/Targets.hpp`／`.cpp`）：`TargetState`（決策資料，Codec 1）、`TargetShape`、`readScene`（`at`、`yaw`、`size`、`health`、`reset_seconds`、`overhead`、選填 `name`、`color`）、`DamageTargets`、`ResetTargets`（authority）。
+  - `sandbox` 開 `targets`；`scenes/pvp_arena.json` 加 101～103。
+  - W1～W3：`tests/object_fps_pvp/world/TargetTests.cpp`；`ChooseShotOutcome` 的名字測試在 `RulesTests.cpp`。
+- **第 4 步**（下段）：
+  - `TargetSnapshot`／`TargetsOf`／`ApplyTargets`（`client/TargetView`）：Frame 的靶子是同號實體（`TargetShape`、`TargetState`、`Mesh3d`，打壞時變暗）。
+  - `TagTargetOverheads`：名字、有 state 時的血條、`engaged`／`always`。
+  - 命中標記：`World` 而且 `target` 不是 0 也出。
+  - `ClientOccluders`＋`GatherOccluders`＋`client::Occluded`：名字與聲音都看地圖的牆＋畫出來的門與靶子。
+  - C4、C5 在 `ClientTests.cpp`；`Occluded` 的純測試在 `client/OverheadTests.cpp`。
+- 和宣告不同的地方：宣告第 11.2 節（十條）。
+- 實作中修的：
+  - W2 原本假設 60 Hz，實際是 64 Hz，改成用 World 自己的步長算。
+  - 兩人同時打的測試，第二個人原本站在第一個人後面，改成站在靶子側面。
+  - C4 的淡出幀數改成 64 幀／秒。
+
+### 突變（D184）
+
+- 移動的 find 三個（`pvp-shot-wall-ignored`、`pvp-tie-higher-id`、`pvp-overhead-not-occluded`）改對到新的程式。
+- 新增 20 個（`pvp-target-*`、`pvp-overhead-*` 的第 4 步），第一輪結果：
+  - 20／23 killed。
+  - `pvp-target-any-kind` survived：`DamageTargets` 的 `kind` 條件是多的，拿掉條件與突變。
+  - `pvp-target-resets-at-once`、`pvp-target-state-while-hidden` 是 wrong_failure（先失敗的 REQUIRE 沒有標記）：補標記後 killed。
+- 最後 22／22 killed；目錄 409 個，id 不重複，每個 find 都只對到一處。
+
+### 檢驗（第 3、4 步）
+
+- 本機（macOS，`test` preset）：全部建置通過；`ctest -R object_fps_pvp` 10 項全過。
+- **A/B**（主 checkout `build/evidence/gyo2-overhead-ui/ab.py`，複製自門線；base `gyo2` 753c9005，head 這條分支）：
+  - 權威 digest 1257 行、`rest` 2182 行、`input` 2866 行逐位元組相同。
+  - report 的差異：protocol hash；`ShotRecord` v1 → v2；`TargetState` v1；三端的 dataset 各多 `component TargetState`、`system DamageTargets`、`system ResetTargets`。
+- 沒跑：
+  - Linux 的 A/B、設計審查、純淨 Code Review（第 5 步）。
+  - 實機看畫面（交使用者 playtest）。
+  - merge commit 655991d3 單獨的建置（只建了加上第 3、4 步之後的樹）。

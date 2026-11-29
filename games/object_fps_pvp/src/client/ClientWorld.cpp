@@ -2,6 +2,7 @@
 
 #include "client/ClientExchange.hpp"
 #include "client/InteractionView.hpp"
+#include "client/TargetView.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
@@ -369,13 +370,16 @@ struct ClientSound final {
 };
 void HashValue(K::Hasher&, const ClientSound&) {}
 
-// The walls of the arena the Sim (or Solo) World plays, from its picture (none before they are built): what stands
-// between the own player and another thing (the other players' sounds are lowered behind them; the labels over the
-// heads do not show).
-struct ArenaWalls final {
+// What the Frame World draws that stands between the own player and another thing (client::Occluders; overhead-ui
+// declaration 4.3, O9 (a)): the walls of the arena the Sim (or Solo) World plays, from its picture (none before they
+// are built), and this frame's boxes of the scene's objects as they are drawn (GatherOccluders). The other things'
+// sounds are lowered behind them and the labels over the heads do not show.
+struct ClientOccluders final {
     std::optional<GYO::Engine::Physics3d::BoxSet> walls;
+    std::vector<OccluderBox> boxes;
+    [[nodiscard]] Occluders View() const { return Occluders{walls ? &*walls : nullptr, boxes}; }
 };
-void HashValue(K::Hasher&, const ArenaWalls&) {}
+void HashValue(K::Hasher&, const ClientOccluders&) {}
 
 // The own shots' hits as the labels over the heads see them (the own ShotRecord, by its tick): when the own player last
 // hit each thing (ActiveTime seconds). The first record seen (a join, a scene) is not a hit.
@@ -1060,7 +1064,11 @@ K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user,
         feedback = h.feedback.Sample(now, controls->controls.Yaw(), screen->presentation->hitFeedback);
     }
     h.sample = feedback;
-    if (shot != nullptr) h.marker.Observe(shot->tick, shot->kind == sim::ShotHitKind::Player, shot->part == sim::HitPart::Head, now);
+    // A hit on what a shot answers for is marked: a player, or a Shootable the shot named (overhead-ui declaration 3.5).
+    if (shot != nullptr) {
+        const bool hit = shot->kind == sim::ShotHitKind::Player || (shot->kind == sim::ShotHitKind::World && shot->target != 0);
+        h.marker.Observe(shot->tick, hit, shot->part == sim::HitPart::Head, now);
+    }
     if (auto marker = shapes.GetMut<R::Shape2d>(kHitMarker)) {
         marker.Get() = HitMarkerShape(screen->presentation->hitFeedback.hitMarker, h.marker.Sample(now, screen->presentation->hitFeedback));
     }
@@ -1125,7 +1133,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
                            K::Res<ClientScreen> screen, K::Res<ClientControls> controls, K::Res<PW::GameRules> rules,
                            K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::ShotRecord>,
                                     K::Read<PW::HitRecord>> players,
-                           K::Res<WT::ActiveTime> time, K::Res<ArenaWalls> walls, K::ResMut<ClientSound> sound) {
+                           K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> occluders, K::ResMut<ClientSound> sound) {
     ClientSound& s = sound.Get();
     // The placed cues are this frame's whether or not they can be played.
     const std::vector<PlacedCue> placedCues = std::exchange(s.cues, {});
@@ -1148,18 +1156,18 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         bodies[id] = &body;
         if (owner.userId == user->userId) own = &body;
     });
-    // The other players' cues are heard at the own player's ear, from the middle of their body; the arena between them
-    // lowers them (PW::Blocked).
+    // The other players' cues are heard at the own player's ear, from the middle of their body; what is drawn between
+    // them lowers them (Occluded: the same as hides a label).
     const auto heardAt = [&](const present::SoundCue cue, const Math::Vec3 source) {
         if (own == nullptr) return;
         const Math::Vec3 ear = own->feet + Math::Vec3{0.0F, sim::EyeHeight(rules->body, own->crouched != 0), 0.0F};
-        const bool occluded = walls->walls && PW::Blocked(*walls->walls, ear, source);
+        const bool occluded = Occluded(occluders->View(), ear, source);
         if (const auto gains = present::HeardGains(cue, ear, controls->controls.Yaw(), source, occluded, settings)) play(cue, *gains);
     };
     const auto spatial = [&](const present::SoundCue cue, const PW::PlayerBody& body) {
         heardAt(cue, body.feet + Math::Vec3{0.0F, 0.5F * sim::BodyHeight(rules->body, body.crouched != 0), 0.0F});
     };
-    // A door is heard from its leaf (a door's own walls do not occlude it: Blocked asks the map's).
+    // A door is heard from its leaf (its own leaf does not stand between: the cue is inside it).
     for (const auto& [cue, at] : placedCues) heardAt(cue, at);
     const double now = static_cast<double>(time->elapsed) / 1e9;
     std::set<K::EntityId> seen;
@@ -1271,6 +1279,45 @@ K::SystemResult TagPlayerOverheads(K::Res<ClientScreen> screen, K::Res<ClientCha
     return {};
 }
 
+// The scene's targets: the name the scene gives (none: no name) and a bar by their health while the Match sends their
+// state (none: no bar), shown as the scene says (engaged or always).
+K::SystemResult TagTargetOverheads(K::Res<ClientScreen> screen, K::Query<K::Read<PW::TargetShape>> targets,
+                                   K::Query<K::Read<PW::TargetState>> states, K::Query<K::Write<Overhead>> labels,
+                                   K::CommandsFor<K::Inserts<Overhead>, K::Removes<>> commands) {
+    const float clearance = screen->presentation->overhead.headClearanceMetres;
+    targets.ForEach([&](const K::EntityId id, const PW::TargetShape& shape) {
+        const PW::TargetState* state = states.Get<PW::TargetState>(id);
+        Overhead label{shape.at + Math::Vec3{0.0F, shape.size.y + clearance, 0.0F}, shape.name,
+                       state != nullptr ? std::optional<float>(present::HealthFraction(state->hp, shape.health)) : std::nullopt,
+                       shape.bar == PW::TargetBar::Always ? present::OverheadPolicy::Always : present::OverheadPolicy::Engaged};
+        if (auto now = labels.GetMut<Overhead>(id)) {
+            now.Get() = std::move(label);
+        } else {
+            commands.Insert(id, std::move(label));
+        }
+    });
+    return {};
+}
+
+// Main/Update, after ShowDoors (this frame's swing): the boxes of the scene's objects as they are drawn, for what the
+// sounds and the labels ask stands between. A door's leaf where its picture has swung to (one whose picture is not
+// made yet is not drawn); a target where it stands.
+K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::TargetShape>> targets, K::ResMut<ClientOccluders> occluders) {
+    std::vector<OccluderBox> boxes;
+    for (const auto& [id, door] : doors->doors) {
+        if (door.picture == 0) continue;
+        const Math::Quaternion turn = PW::DoorTurn(door.shape, door.turned);
+        const Math::Vec3 centre = door.shape.hinge + Math::Rotate(turn, Math::Vec3{0.5F * door.shape.width, 0.5F * door.shape.height, 0.0F});
+        boxes.push_back(OccluderBox{PW::DoorLeaf(door.shape), GYO::Engine::Physics3d::Pose{centre, turn}});
+    }
+    targets.ForEach([&](K::EntityId, const PW::TargetShape& shape) {
+        const T::Transform pose = PW::TargetPose(shape);
+        boxes.push_back(OccluderBox{PW::TargetBox(shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}});
+    });
+    occluders->boxes = std::move(boxes);
+    return {};
+}
+
 // A health bar: its back, and its fill from the left by the fraction (the low colour at or below the low mark).
 R::Shape2d OverheadBar(const present::OverheadSettings& s, const float fraction, const float alpha) {
     R::Shape2d shape;
@@ -1292,7 +1339,7 @@ R::Shape2d OverheadBar(const present::OverheadSettings& s, const float fraction,
 // alpha by its policy (present::OverheadBarAlpha); hidden behind the camera, off the picture or behind the walls. Its
 // pieces are made for a new one and go with it. Transform and GlobalTransform are written together (no parent): the
 // label is drawn where it is this frame.
-K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime> time, K::Res<OwnHits> hits, K::Res<ArenaWalls> walls,
+K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime> time, K::Res<OwnHits> hits, K::Res<ClientOccluders> occluders,
                               K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Read<Overhead>> labels,
                               K::Query<K::Read<OverheadPart>, K::Write<R::Sprite>> names,
                               K::Query<K::Read<OverheadPart>, K::Write<R::Shape2d>> bars,
@@ -1319,13 +1366,14 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         float barAlpha = 0.0F;
     };
     std::map<K::EntityId, Shown> shown;
+    const Occluders view = occluders->View();
     labels.ForEach([&](const K::EntityId id, const Overhead& label) {
         Shown& one = shown[id];
         const auto last = hits->last.find(id);
         one.barAlpha = present::OverheadBarAlpha(label.bar, label.health, last != hits->last.end() ? std::optional<double>(last->second) : std::nullopt,
                                                  now, s);
         if (label.label.empty() && one.barAlpha <= 0.0F) return;
-        const OverheadPlacement placement = PlaceOverhead(*world, eye, *flat, flatEye, label.anchor, walls->walls ? &*walls->walls : nullptr);
+        const OverheadPlacement placement = PlaceOverhead(*world, eye, *flat, flatEye, label.anchor, view);
         if (const auto* at = std::get_if<Math::Vec2>(&placement)) one.at = *at;
     });
     const auto put = [&placed](const K::EntityId part, const Math::Vec2 at) {
@@ -1775,6 +1823,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
         snapshot.players.push_back(std::move(player));
     }
     snapshot.doors = DoorsOf(world);
+    snapshot.targets = TargetsOf(world);
     snapshot.focus = FocusOf(world);
     if (const auto* rules = world.Resource<PW::GameRules>()) {
         snapshot.arenaId = rules->arena.id;
@@ -1872,12 +1921,13 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     auto* sound = world.ResourceMut<ClientSound>();
     std::vector<PlacedCue> heard;
     ApplyDoors(world, *snapshot, sound != nullptr ? sound->cues : heard);
+    ApplyTargets(world, *snapshot);
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
         snapshot->arenaId == rules->arena.id && rules->wallsDigest != snapshot->wallsDigest) {
         world.ResourceMut<PW::GameRules>()->wallsDigest = snapshot->wallsDigest;
     }
-    if (snapshot->walls) world.ResourceMut<ArenaWalls>()->walls = snapshot->walls;
+    if (snapshot->walls) world.ResourceMut<ClientOccluders>()->walls = snapshot->walls;
     world.SetResource(snapshot->view);
 }
 
@@ -2041,6 +2091,9 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Component<PW::HitRecord>({.name = "HitRecord"});
     r.Component<PW::ShotRecord>({.name = "ShotRecord"});
     r.Component<PW::PlayerName>({.name = "PlayerName"});
+    // The scene's targets, as copies (TargetView).
+    r.Component<PW::TargetShape>({.name = "TargetShape"});
+    r.Component<PW::TargetState>({.name = "TargetState"});
     r.Resource<PW::GameRules>({.name = "GameRules"});
     r.Resource<PW::LocalUser>({.name = "LocalUser"});
     r.Resource<PW::MapLoad>({.name = "MapLoad"});
@@ -2053,7 +2106,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<ClientHud>({.name = "object_fps_pvp.ClientHud"});
     RegisterDoorViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
-    r.Resource<ArenaWalls>({.name = "object_fps_pvp.ArenaWalls"});
+    r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
     r.Resource<OwnHits>({.name = "object_fps_pvp.OwnHits"});
     r.Component<Overhead>({.name = "object_fps_pvp.Overhead"});
     r.Component<OverheadPart>({.name = "object_fps_pvp.OverheadPart"});
@@ -2106,9 +2159,11 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&AddViewmodel>(InUpdate("object_fps_pvp.AddViewmodel", {"object_fps_pvp.PoseViewmodel", "object_fps_pvp.RequestAssets"}));
     BuildDoorView(setup);
     r.AddSystem<&ShowHud>(InUpdate("object_fps_pvp.ShowHud", {kPromptDoors}));
-    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds"));
+    r.AddSystem<&GatherOccluders>(InUpdate("object_fps_pvp.GatherOccluders", {"object_fps_pvp.ShowDoors"}));
+    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {"object_fps_pvp.GatherOccluders"}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
     r.AddSystem<&TagPlayerOverheads>(InUpdate("object_fps_pvp.TagPlayerOverheads", {"object_fps_pvp.PoseCharacters", "object_fps_pvp.AddCharacters"}));
+    r.AddSystem<&TagTargetOverheads>(InUpdate("object_fps_pvp.TagTargetOverheads"));
     {
         K::SystemOptions show;
         show.name = "object_fps_pvp.ShowOverheads";
@@ -2176,7 +2231,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         ClientSound sound;
         sound.submitter = port != nullptr ? &port->submitter : nullptr;
         world.SetResource(std::move(sound));
-        world.SetResource(ArenaWalls{});
+        world.SetResource(ClientOccluders{});
         world.SetResource(OwnHits{});
         // The world camera.
         C::PerspectiveProjection perspective;

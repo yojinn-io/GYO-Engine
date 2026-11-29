@@ -35,13 +35,16 @@
 //                                   (and shaken by a hit: the camera only, not the view the player controls)
 //                    MoveBodies     a stand-in body for every other living player follows it (or goes)
 //                    AddBodies      ... and is made for one that has none
+//                    GatherOccluders after ShowDoors: the scene's boxes as drawn (a door's leaf as swung, a target),
+//                                   with the map's walls what the sounds and the labels ask stands between
 //                    PlaySounds     shots, hits, footsteps (present/SoundCues), at the moment of the frame
 //                    NoteOwnHits    the own ShotRecord: when the own player last hit what (the labels' bars)
 //                    TagPlayerOverheads every other living player whose body is drawn: its name over its head
 //                                   (client/Overhead.hpp Overhead; PlayerLabel), no bar
+//                    TagTargetOverheads every target of the scene: its name, and its bar while its state is sent
 //   Main/PostUpdate  ShowOverheads  after the cameras' update and the propagation: every Overhead's name and bar on the
 //                                   2D layer where the world camera sees it (client::PlaceOverhead; none behind the
-//                                   camera, off the picture or behind the walls), the bar's alpha by present/Overhead
+//                                   camera, off the picture or behind what is drawn), the bar's alpha by present/Overhead
 //                    LeaveOnEnd     the connection ended, the Match's content differs, or a map did not load: back to
 //                                   the lobby (the Match plays another arena this Client has: the game again on it)
 //                    TrackReadiness the loading (game-flow declaration 3.5): the game's assets with their

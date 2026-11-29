@@ -80,6 +80,7 @@ struct GameplaySet final {
 
 // The core's Systems a gameplay set's Systems may run after (by name).
 inline constexpr const char* kRespawnPlayers = "RespawnPlayers";
+inline constexpr const char* kJudgeShots = "JudgeShots";
 
 // Where a gameplay set's System runs: a stage of the fixed or the frame schedule, after the named Systems; authority:
 // on a networked end only the server runs it (net's OnServer; a Local World is the authority and runs it).

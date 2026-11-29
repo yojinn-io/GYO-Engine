@@ -79,6 +79,7 @@ void HashValue(K::Hasher& h, const PlayerCombat& v) {
     HashValue(h, v.lastShotTick);
     HashValue(h, v.shots);
 }
+void HashValue(K::Hasher&, const Shootable&) {}
 void HashValue(K::Hasher& h, const ShotRecord& v) {
     HashValue(h, v.tick);
     HashValue(h, static_cast<std::uint8_t>(v.kind));
@@ -183,7 +184,8 @@ N::Codec<ShotRecord> ShotCodec() {
                 return r.Value(v.tick) && r.Value(v.kind) && r.Value(v.target) && r.Value(v.part) && r.Value(v.damage) &&
                        r.Value(v.distance);
             },
-            1};
+            // 2: a World hit names the Shootable it met in target (overhead-ui declaration 3.5); the bytes are as in 1.
+            2};
 }
 N::Codec<HitRecord> HitCodec() {
     return {[](N::NetWriter& w, const HitRecord& v) {
@@ -468,7 +470,8 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
 }
 
 K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>, K::Write<ShotRecord>, K::Write<HitRecord>> players,
-                           K::Query<K::Read<PlayerMotion>> motions, Walls walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
+                           K::Query<K::Read<PlayerMotion>> motions, Walls walls, K::Query<K::Read<Shootable>> shootable, K::Res<GameRules> rules,
+                           K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const sim::CombatRules& combat = rules->combat;
     const float range = combat.shotRange;
@@ -479,10 +482,14 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
         if (fired == nullptr || fired->lastShotTick != now || fired->life != sim::LifeState::Alive) continue;
         const PlayerBody& body = *players.Get<PlayerBody>(shooter);
         const Math::Ray ray = ViewRay(*rules, body);
-        std::optional<float> world = FloorAlong(*rules, ray);
+        // The world's nearest: the floor (nothing to name) or the first collider; a Shootable one is named.
+        std::optional<sim::WorldHitCandidate> world;
+        if (const std::optional<float> floor = FloorAlong(*rules, ray)) world = sim::WorldHitCandidate{*floor, 0};
         auto wall = P::CastRay(walls, ray, range);
         if (!wall) return PhysicsFailed(wall.error());
-        if (*wall && (!world || (*wall)->hit.t < *world)) world = (*wall)->hit.t;
+        if (*wall && (!world || (*wall)->hit.t < world->distance)) {
+            world = sim::WorldHitCandidate{(*wall)->hit.t, shootable.Contains((*wall)->entity) ? (*wall)->entity : K::EntityId{0}};
+        }
         std::vector<sim::PlayerHitCandidate> candidates;
         for (const K::EntityId target : players.Entities()) {
             if (target == shooter) continue;
@@ -516,7 +523,7 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
         ShotRecord record;
         record.tick = now;
         record.kind = outcome.kind;
-        record.target = static_cast<K::EntityId>(outcome.player);
+        record.target = static_cast<K::EntityId>(outcome.target);
         record.part = outcome.part;
         record.distance = outcome.distance;
         if (outcome.kind == sim::ShotHitKind::Player) {
@@ -1173,6 +1180,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     authority.Component<PlayerInput>("PlayerInput", {.input = true});
     r.Component<Owner>({.name = "Owner"});
     r.Component<PlayerMotion>({.name = "PlayerMotion"});
+    r.Component<Shootable>({.name = "Shootable"});
     r.Resource<GameRules>({.name = "GameRules"});
     r.Resource<MatchInfo>({.name = "MatchInfo"});
     r.Resource<LocalUser>({.name = "LocalUser"});
@@ -1218,8 +1226,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.AddSystem<&MovePlayers>(Fixed("MovePlayers", update, end != WorldEnd::Client ? std::vector<std::string>{"StartMatch"} : std::vector<std::string>{}, false));
     r.AddSystem<&UseWeapons>(Fixed("UseWeapons", update, {"MovePlayers"}, false));
     r.AddSystem<&AnimatePlayers>(Fixed("AnimatePlayers", postUpdate, {}, networked));
-    r.AddSystem<&JudgeShots>(Fixed("JudgeShots", postUpdate, {"AnimatePlayers"}, networked));
-    r.AddSystem<&RespawnPlayers>(Fixed(kRespawnPlayers, postUpdate, {"JudgeShots"}, networked));
+    r.AddSystem<&JudgeShots>(Fixed(kJudgeShots, postUpdate, {"AnimatePlayers"}, networked));
+    r.AddSystem<&RespawnPlayers>(Fixed(kRespawnPlayers, postUpdate, {kJudgeShots}, networked));
     if (networked) {
         r.AddSystem<&SeatPlayers>(Frame("SeatPlayers", update, N::OnServer()));
         K::SystemOptions show = Frame("ShowPlayers", update, N::OnServer());
