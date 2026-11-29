@@ -1,12 +1,13 @@
 # 事前宣告：關係的網路同步（`v8-arch-gyo2-net-relationship`）
 
-更新：2026-11-29（修訂 3）。Owner：net Module（GYO2 主會話開出的任務卡）。**狀態：宣告，等動工前核准。** 核准前不實作；實作等 #387 合併後才開始。
+更新：2026-11-29（修訂 4）。Owner：net Module（GYO2 主會話開出的任務卡）。**狀態：宣告，等動工前核准。** 核准前不實作；實作等 #387 合併後才開始。
 
 經過：
 - 修訂 0（5463c8c3）：照卡片寫。
 - 修訂 1（22fdf48d）：反映使用者在 side chat 對 Q-A 的方向修正（主會話轉來，gyo2 HANDOFF 028effe1 的 `v8-arch-gyo2-net-relevance-not-line-of-sight`；**不是核准**，Q-B～Q-D 使用者還沒看）。原話（依序）：「首先，Client看不到，但是數據裡有嗎？」「這個核心問題不是AK應該如何，而是敵人應該如何，AK只是身上的物件，我看不到敵人，同樣我也看不到AK。」「但是這裡我得說一下，目前不要考慮作弊的事，這裡有個很麻煩的問題。如果我和敵人隔著一堵牆，那麼雙方的數據應該都下放到對應的client中。要不然，你無法判斷2個client什麼時候會越過這堵牆。後續我還有技能有加速。如果我的機器上感知不到（例如手臂露出牆角什麼的），我根本無法做戰術選擇，」「你先去交叉對比我的說法，看看成熟實作是怎麼做的（考慮防作弊是最麻煩的，而且更本無法杜絕，只能提高門檻，這個對於我們來說，成本就不可想像了）」「轉過去。」改動：(1) 「看不到」寫明是 net 的相關性過濾（`PeerVisibility`），不是視線；三家都沒有內建視線剔除（第 3.3 節查證）；(2) Q-A 改成「物品的可見性要不要跟著持有者、由誰做」，原本的四個選項降成邊角情況的子題 Q-A2；(3) 「三趟」重寫存在的理由（第 6.4 節），並發現修訂 0 漏的一種情況：關係的換目標走 Unreliable 的值、舊目標同一 tick 離開時 Client 會永久丟掉關係——改成關係來源的變更走結構更新（第 6.2 節）；(4) 補三家原始碼對照（第 3 節）。
 - 修訂 2（ce1c383c）：記下使用者定的 Q-B（主會話轉來，gyo2 HANDOFF 1cf96e41 的 `v8-arch-gyo2-net-relationship-qb`；**不是核准**，Q-A 等使用者看修訂 1 的改寫，Q-C、Q-D 使用者還在看）。原話：「照建議，就是做個簡單的結構校驗。」Q-B 選 (A)：第 6.5 節、第 7 節、第 12 節標成已定；其他內容不變。
-- **修訂 3（這一份）**：記下使用者定的 Q-C（主會話轉來，gyo2 HANDOFF ee32f412 的 `v8-arch-gyo2-net-relationship-qc`；**不是核准**，Q-A（修訂 1 的改寫）與 Q-D、敵對式檢查使用者還在看）。原話：「照建議」。Q-C 選 (A)：第 3.4 節、第 6.3 節、第 6.9 節、第 12 節標成已定；其他內容不變。
+- 修訂 3（1a45738a）：記下使用者定的 Q-C（主會話轉來，gyo2 HANDOFF ee32f412 的 `v8-arch-gyo2-net-relationship-qc`；**不是核准**，Q-A（修訂 1 的改寫）與 Q-D、敵對式檢查使用者還在看）。原話：「照建議」。Q-C 選 (A)：第 3.4 節、第 6.3 節、第 6.9 節、第 12 節標成已定；其他內容不變。
+- **修訂 4（這一份）**：記下使用者定的 Q-D（主會話轉來，gyo2 HANDOFF d71fb43d 的 `v8-arch-gyo2-net-relationship-qd`；**不是核准**，Q-A（修訂 1 的改寫）與要不要做敵對式檢查使用者還沒定）。原話：「照建議，如果判斷重要性，可以局部用Fable」；side chat 問用法後選「B」。Q-D 選 (A)，另加一層局部的純粹 Code Review：第 10 節、第 12 節；其他內容不變。
 
 根據：
 - HANDOFF `v8-arch-gyo2-kernel-relationship-q3`（使用者 2026-11-29「這個照推薦。」）：#387 Q3 選 (B)，關係的網路同步另開一批，排在 #387 與 I1 之間，I1 不必夾帶 net 的改動。
@@ -397,14 +398,21 @@ K3：
 ```
 v8-arch-gyo2-net-relationship
 ├─ 宣告（本稿）                                                   ｜Opus／high
-├─ 第 1 步 net：插入、目標側拒、改值走結構、跟隨、扣下、三趟、K3 等目標、雜湊、計數 ｜Opus／high（三趟與 K3 的等：Q-D）
+├─ 第 1 步 net：插入、目標側拒、改值走結構、跟隨、扣下、三趟、K3 等目標、雜湊、計數 ｜Opus／high（Q-D (A)：全程 high，不用 xhigh）
 ├─ 第 2 步 測試 [nr-…]、負向樣本、突變 nr-                               ｜Opus／high
 ├─ 第 3 步 文件（net 頁 NT-9／NT-11／第 14、15 節／RC、權威與回滾頁的一句、dev_log）｜Opus／medium
 ├─ 第 4 步 設計審查（照批次表〈每批的設計審查〉）                          ｜Opus／high
-└─ 純粋な Code Review                                                  ｜Fable／high（navigator 的規則）
+├─ 第 1 步之後 局部的純粹 Code Review（三趟與 K3 等目標的程式範圍）     ｜Fable／high（Q-D；`pure-code-reviewer`）
+└─ 純粋な Code Review（整批）                                            ｜Fable／high（navigator 的規則）
 ```
 
 - 驗證者：計畫沒另指派時照實作者（Opus）。
+- **第 1 步的時序邏輯（Q-D，已定）**（使用者 2026-11-29：「照建議，如果判斷重要性，可以局部用Fable」；side chat 問用法後選「B」：Fable 只對這段做純粹 Code Review，不當實作者。gyo2 HANDOFF `v8-arch-gyo2-net-relationship-qd`）：
+  - 第 1 步全程 Opus／high，不用 xhigh（使用者 11-19：xhigh 只在調查時用；這段是實作，後面有 CI、測試、突變把關）。
+  - 寫完第 1 步後，另對這段跑一次局部的純粹 Code Review：Fable／high，用 `pure-code-reviewer`（定義有 model 與 effort），prompt 只給程式範圍（`ApplyStructure` 的三趟、`waitingDirect` 等目標的部分、`peerMask` 的有效可見性與扣下；以 commit 範圍或檔案＋行號給），不給設計意圖、計畫、經過（navigator〈純粹な Code Review〉）。
+  - 本卡的判斷：**這段重要，會跑**——三趟的先後與 K3 的等是時序邏輯（ギアボックスの xhigh の定義に当たる種類），也是使用者說「最容易出複製 bug」的地方（U4）。
+  - 指出的問題照設計審查的處理：採用的改進、不採用的寫理由，記在宣告與 dev_log。
+  - navigator 規則不改：Fable 照舊只用在純粹 Code Review；整批的純粹 Code Review 照常另跑。
 
 **和其他卡碰不碰同一批檔**：
 
@@ -453,8 +461,8 @@ v8-arch-gyo2-net-relationship
 - **A（已選）**：不保證；反向清單（例：`HeldItems`）兩端只保證成員相同。要分主副武器時看 `ItemIn` 的 `slot`，不看清單順序。同 Bevy／replicon。理由：清單的順序本身沒有意義，順序由 `slot` 決定；I1 的統合宣告已照「用 `slot` 判，不用清單順序」寫。
 - B：保證兩端順序相同——要改 Kernel 維護反向清單的方式（或把順序上 wire、Client 用 `RestoreSet::Column` 放回），會碰到 #387 與 Kernel 的契約（RC-NT3）。
 
-**Q-D 第 1 步「三趟的先後」與「K3 等目標」用不用 xhigh**（第 10 節）
-- **A（建議）**：high，靠第 8 節的案例與突變。
+**Q-D 第 1 步「三趟的先後」與「K3 等目標」用不用 xhigh**（第 10 節）——**已定：A，另加一層局部的純粹 Code Review**（使用者 2026-11-29：「照建議，如果判斷重要性，可以局部用Fable」；side chat 問用法後選「B」：Fable 只對這段做純粹 Code Review，不當實作者。gyo2 HANDOFF `v8-arch-gyo2-net-relationship-qd`）
+- **A（已選）**：high，靠第 8 節的案例與突變；寫完後對這段另跑一次純粹 Code Review（Fable／high，`pure-code-reviewer`，prompt 只給程式範圍），見第 10 節。理由：xhigh 只在調查時用；想多一層不同模型的檢查，就用現有規則允許的純粹 Code Review。
 - B：這兩段局部 xhigh，做完降回 high。
 
 另外可選：動工前核准前，要不要對本宣告跑一次敵對式檢查（Opus／high，脈絡分離：只給本稿與元的要求）。
@@ -474,4 +482,4 @@ v8-arch-gyo2-net-relationship
 
 ## 13. 檢查與核准
 
-- 修訂 0（5463c8c3）→ 使用者在 side chat 修正 Q-A 的方向 → 修訂 1（22fdf48d）→ 使用者定 Q-B (A) → 修訂 2（ce1c383c）→ 使用者定 Q-C (A) → 修訂 3（本稿）→（若使用者要）敵對式檢查 → 使用者定 Q-A、Q-D → 修訂 → 使用者本人在主會話動工前核准 → 等 #387 合併 → 實作第 1～4 步 → 合併前核准。
+- 修訂 0（5463c8c3）→ 使用者在 side chat 修正 Q-A 的方向 → 修訂 1（22fdf48d）→ 使用者定 Q-B (A) → 修訂 2（ce1c383c）→ 使用者定 Q-C (A) → 修訂 3（1a45738a）→ 使用者定 Q-D (A)＋局部純粹 Code Review → 修訂 4（本稿）→（若使用者要）敵對式檢查 → 使用者定 Q-A → 修訂 → 使用者本人在主會話動工前核准 → 等 #387 合併 → 實作第 1～4 步 → 合併前核准。
