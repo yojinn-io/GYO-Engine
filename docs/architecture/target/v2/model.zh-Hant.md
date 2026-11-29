@@ -4,6 +4,8 @@
 
 2026-11-24 修訂 1（合併後的設計審查，`build/evidence/v8-arch-gyo2-model/design-review.md`）：skin 的共用資料移到 `ModelData::skins`（M-13）；retarget 的參考姿勢可由呼叫者給（M-6）；ufbx 的記憶體上限跟著檔案大小上限（M-14）；材質在 FBX 值是空的時退回 PBR（M-15）；拿掉 adapter 自己的一套錯誤碼。貼圖照 asset 宣告的使用者決定 11 改成宣告 reference、加 `textures` 設定（M-16；主會話 2026-11-24 判 (a)：改回已核准的決定，不是推翻）。
 
+2026-11-30（`v8-arch-gyo2-render-b4`）：網格加 `tangents` 與 `GenerateTangents`（MikkTSpace）；FBX loader 在有 uv 時產生 tangent；MikkTSpace 是第二個外部組件，只在 `src/adapters/mikktspace/`（第 2 節、3 節的網格、MD-1、MD-2、MD-5、MD-6）。照[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)第 19 節（使用者定 Q-B4-3＝A：參考實作；卡片判「tangent 一律 MikkTSpace 產生、不讀檔案的」）。
+
 2026-11-28（`v8-arch-gyo2-model-pose-ops`）：照研究 #363 的 D3（HANDOFF `v8-arch-gyo2-anim-layers-decisions`），第 1 層補逐節點權重的 `Blend`、`ApplyAdditive`、`CrossedEvents`（4.2、4.6 節、MD-3、MD-7）；事前宣告與卡片自判的 K-1～K-16 在 [`model-pose-ik-declaration.zh-Hant.md`](model-pose-ik-declaration.zh-Hant.md)，U1 (A) 是使用者 2026-11-28 定的。同日（`v8-arch-gyo2-model-two-bone-ik`）：照 D2、D5 (b) 加 two-bone IK 的純函式 `SolveTwoBoneIK`（4.7 節、MD-8），U2 (a) 是使用者 2026-11-28 定的。
 
 ## 一個例子
@@ -33,7 +35,7 @@ GYO::Base、GYO::Math ◄── GYO::Model ──► GYO::Asset（loader 介面�
 |---|---|
 | `Node` | `name`、`parent`（**在它之前的節點**，或 `kNoParent`）、`rest`（`LocalTransform`：檔案裡沒有動畫時的姿勢）。骨架就是節點表本身：片段與蒙皮都用節點的索引 |
 | `Material` | `name`、`baseColor`（linear RGB＋straight alpha，沒有就白）、`baseColorTexture`（檔裡寫的貼圖檔名，沒有就空）。只是資料：不開檔、不解碼 |
-| `Mesh` | 一個材質的三角形表：`node`、`material`（或 `kNoMaterial`）、`positions`、`normals`、`uvs`（空或每頂點一個；(0, 0) 是貼圖左上角，和 image IM-2 一致）、`indices`（每三角形三個）、`skin`（`ModelData::skins` 的索引或 `kNoSkin`）；有 skin 時每頂點 4 個 `vertexJoints`（`uint16`，指 skin 的 `joints`）與 `vertexWeights`（由大到小，和為 1 或全為 0），照 Bevy 的 `Uint16x4`／`Float32x4` 屬性（`bevy_mesh/src/mesh.rs:416-424`） |
+| `Mesh` | 一個材質的三角形表：`node`、`material`（或 `kNoMaterial`）、`positions`、`normals`、`uvs`（空或每頂點一個；(0, 0) 是貼圖左上角，和 image IM-2 一致）、`tangents`（空或每頂點一個：xyz 是 u 增加的方向、單位長，w 是 ±1，`w × cross(normal, tangent)` 指向 v 減少的方向＝貼圖的上方、法線圖的綠色；照 Bevy 的 `ATTRIBUTE_TANGENT`，`bevy_mesh/src/mesh.rs:402`；`GenerateTangents` 以 MikkTSpace 產生，同一個頂點的角拿到不同 tangent 時拆開頂點）、`indices`（每三角形三個）、`skin`（`ModelData::skins` 的索引或 `kNoSkin`）；有 skin 時每頂點 4 個 `vertexJoints`（`uint16`，指 skin 的 `joints`）與 `vertexWeights`（由大到小，和為 1 或全為 0），照 Bevy 的 `Uint16x4`／`Float32x4` 屬性（`bevy_mesh/src/mesh.rs:416-424`） |
 | `Skin` | 一副 skin 共用的部分：`joints`（節點索引）、`inverseBindMatrices`（每 joint 一個：bind 時網格空間→joint 空間）。放在 `ModelData::skins`，網格以索引指它；同一個 FBX 網格的各材質分區共用一份，render 每副 skin 算一次 joint palette。照 Bevy：skin 是共用的 `GltfSkin`（`bevy_gltf/src/assets.rs:236-247`），每個 primitive 的 `SkinnedMesh` 指同一份 inverse bindposes（`bevy_mesh/src/skinning.rs:16-19,34`） |
 | `AnimationClip` | `name`、`duration`（秒）、`nodeCount`（為哪個大小的節點表做的）、`tracks`（每節點至多一條） |
 | `Track` | `node` 與三個 channel：`translation`、`rotation`、`scale`，各是 `Keys`（`times` 嚴格遞增、在 [0, duration] 內，`values` 一對一）。空的 channel＝那個節點的 rest 值 |
@@ -51,7 +53,7 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
 | 碼 | 規則 |
 |---|---|
 | `BadNode` | 節點的 parent 在它之前（或沒有）；rest 值有限 |
-| `BadMesh` | 網格的節點在範圍內；材質在範圍內或 `kNoMaterial`；`normals` 每頂點一個、`uvs` 空或每頂點一個；索引數是 3 的倍數、每個在範圍內；頂點值有限 |
+| `BadMesh` | 網格的節點在範圍內；材質在範圍內或 `kNoMaterial`；`normals` 每頂點一個、`uvs` 空或每頂點一個、`tangents` 空或每頂點一個；索引數是 3 的倍數、每個在範圍內；頂點值有限 |
 | `BadSkin` | skin：joint 在範圍內；inverse bind 每 joint 一個、有限。網格：`skin` 在範圍內或 `kNoSkin`；沒有 skin 就沒有 `vertexJoints`／`vertexWeights`；有就每頂點一個、指的 joint 在 skin 的 `joints` 裡；權重有限、不為負、和為 1（容許 1e-4）或全為 0 |
 | `BadClip` | `nodeCount` 等於節點數；track 的節點在範圍內、不重複；channel 的 times 與 values 一樣多、times 有限、嚴格遞增、在 [0, duration] 內；值與 duration 有限、duration 不為負 |
 
@@ -92,7 +94,7 @@ loader 回的每個 `ModelData` 都守這些規則；工具或測試手做的先
   - **貼圖是模型的依賴（asset 宣告的使用者決定 11：Engine 推出、loader 宣告引用）**：`textures` 不是 `false` 時，每個有貼圖檔名的材質做一次 `ReferencePath<ImageData>`（相對於模型檔所在的目錄），材質的 `baseColorImage` 帶著 store 對到的 id（沒有 catalog 時是空的）。路徑對不到 catalog 的項目（`UnlistedReference`）、超出內容根目錄或是絕對路徑（`BadReference`），是**依賴**的失敗：模型自己照樣 `Loaded`，只有「連同依賴」是 `Failed`（asset.zh-Hant.md 第 7 節）。沒有登記 image 的 loader（Match）時依賴略過。照 Bevy：glTF 的路徑貼圖宣告成依賴（`bevy_gltf/src/loader/mod.rs:1344-1353`），要不要載材質由 `GltfLoaderSettings::load_materials`（`:254`）控制。
   - **轉過檔的貼圖**（RC-AS6 的情況）：FBX 寫的是原檔名，catalog 裡是轉過的檔時，引用對不到。PvP 有兩個：viewmodel 寫 `../textures/Nailer1_D.jpg`、第三人稱武器寫 `nailer2_world_v02.fbm/…_basecolor_1k.jpg`，catalog 裡是 PNG。PvP 移植時二選一：重新匯出 FBX 讓它寫 PNG 的路徑，或那兩項設 `textures: false`、產品自己照 `baseColorTexture` 對（記在 PvP 盤點第 4.1 節）。
   - #313 曾不宣告 reference，理由寫「宣告了會讓模型載入失敗」——不成立（見上），而且等於推翻決定 11；合併後的設計審查找出，修訂 1 改回。
-- **網格**：每個材質分區一個 `Mesh`（名字是節點名）；多邊形照 ufbx 三角化；完全相同的頂點（位置、法線、UV、joint、權重的位元組）合併（`ufbx_generate_indices`）。法線缺的由 ufbx 產生。UV 的 v 翻成 `1 − v`（FBX 的原點在左下）。
+- **網格**：每個材質分區一個 `Mesh`（名字是節點名）；多邊形照 ufbx 三角化；完全相同的頂點（位置、法線、UV、joint、權重的位元組）合併（`ufbx_generate_indices`）。法線缺的由 ufbx 產生。UV 的 v 翻成 `1 − v`（FBX 的原點在左下）。有 uv 的網格以 `GenerateTangents`（MikkTSpace）產生 tangent（同 Godot 匯入的 `meshes/ensure_tangents` 預設）；檔案裡的 tangent 不讀（一種來源：法線圖是對著 MikkTSpace 烘的）。
 - **蒙皮**：每頂點取權重最大的 4 個（同權重時 joint 小的先），再縮放成和為 1；沒有正權重的頂點四個都是 0。inverse bind＝ufbx 的 `geometry_to_bone`。dual-quaternion 蒙皮照 linear 讀、blend shape（morph）與 cache deformer 不讀（基本形照常）——見 M-7。
 - **片段**：每個 animation stack 一個片段（名字是 stack 名），`ufbx_bake_anim` 以每秒 60 個 key 烘（`kBakeRate`；ufbx 保留原本就是 24／30 Hz 的 key），開頭對齊 0。key 時間轉成 float 後若相同，留後面那個（一個 step 烘成的兩個 key）。`duration`＝stack 的播放長度與最後一個 key 的較大者。
 
@@ -222,11 +224,11 @@ span 大小不合、chain 的索引超出或不是祖先關係、非有限的 ta
 
 條號用 MD-。
 
-1. **MD-1 ufbx 只在一個 adapter。** `ufbx.h` 只被 `engine/modules/model/src/adapters/ufbx/` 與 `third_party/ufbx/` 的實作檔 include；`gyo_ufbx` 只被 `gyo_model` **私有**連結，標頭不出現在任何 `include/` 下（AGENTS §1-4）。adapter 對外只有 `Detail::ImportFbx`，用 model 自己的型別。`UFBX_NO_STDIO` 放在 `gyo_ufbx` 的 PUBLIC 定義。守衛：設定時的檢查 `gyo_expect_model_links`（`tests/common/model/CMakeLists.txt`：連結恰好那五個、`gyo_ufbx` 不在 `gyo_model` 的 INTERFACE 連結裡）；別的 target 沒有 ufbx 的 include 路徑；「沒有別的 target 連 `gyo_ufbx`」靠審查。
-2. **MD-2 模型是 CPU 的資料。** `ModelData` 是第 2 節的型別與規則：擁有全部的值，沒有渲染的 handle、解碼的貼圖、匯入器的指標；父在子之前；權重和為 1 或全 0；片段帶 `nodeCount`。守衛：`AnimationTests.cpp` 的 `Validate` 各規則各條件、規則的先後。
+1. **MD-1 ufbx 與 MikkTSpace 各只在一個 adapter。** `ufbx.h` 只被 `engine/modules/model/src/adapters/ufbx/` 與 `third_party/ufbx/` 的實作檔 include、`mikktspace.h` 只被 `src/adapters/mikktspace/` 與 `third_party/mikktspace/` 的實作檔 include（B4）；`gyo_ufbx`、`gyo_mikktspace` 只被 `gyo_model` **私有**連結，標頭不出現在任何 `include/` 下（AGENTS §1-4）。adapter 對外只有 `Detail::ImportFbx`，用 model 自己的型別。`UFBX_NO_STDIO` 放在 `gyo_ufbx` 的 PUBLIC 定義。守衛：設定時的檢查 `gyo_expect_model_links`（`tests/common/model/CMakeLists.txt`：連結恰好那五個、`gyo_ufbx` 不在 `gyo_model` 的 INTERFACE 連結裡）；別的 target 沒有 ufbx 的 include 路徑；「沒有別的 target 連 `gyo_ufbx`」靠審查。
+2. **MD-2 模型是 CPU 的資料。** `ModelData` 是第 2 節的型別與規則：擁有全部的值，沒有渲染的 handle、解碼的貼圖、匯入器的指標；父在子之前；權重和為 1 或全 0；片段帶 `nodeCount`；tangent 空或每頂點一個（B4），`GenerateTangents` 照第 2 節的慣例（左手、uv 左上原點下 w 照 MikkTSpace 的原值）。守衛：`AnimationTests.cpp` 的 `Validate` 各規則各條件、規則的先後。
 3. **MD-3 第 1 層是純函式。** `RestPose`、`SampleClip`、`Blend`（兩個）、`ApplyAdditive`、`ComputeModelSpace`、`CrossedEvents`、`SolveTwoBoneIK` 沒有時鐘、World、呼叫之間的狀態；照第 4.1～4.3 節的定義。守衛：`AnimationTests.cpp` 的取樣（key 之間、key 上、channel 外、Clamp、Loop、duration 0、最短路徑）、混合（含逐節點的權重、和單一權重逐位元相同、寫回輸入）、additive（base＝reference 得 motion、motion＝reference 得 base、節點自己的框架、半個權重、寫回 base）、模型空間、Programmer Error 各案；`FbxLoaderTests.cpp` 用範例檔的骨頭轉 90 度驗證整條路（載入→取樣→模型空間→蒙皮）。
 4. **MD-4 retarget 搬相對 rest 的動作。** 第 4.4 節的公式與規則；binding 是呼叫者的資料。守衛：`AnimationTests.cpp` 的 retarget 各案（相同節點表、rest 的 key 給 target 的 rest、呼叫者給的參考姿勢、父 rest 不同時模型空間的旋轉變化相同、平移換座標與比例、scale 比例、丟掉沒綁的、三條規則與先後）。
-5. **MD-5 中立、沒有裝置。** `GYO::Model` 的連結恰好是 `GYO::Base`、`GYO::Math`、`GYO::Asset`、`GYO::Image`、`GYO::Json`、`gyo_ufbx`：沒有 SDL、渲染、GPU、World、產品名。守衛：`gyo_expect_model_links`；中立靠審查。
+5. **MD-5 中立、沒有裝置。** `GYO::Model` 的連結恰好是 `GYO::Base`、`GYO::Math`、`GYO::Asset`、`GYO::Image`、`GYO::Json`、`gyo_ufbx`、`gyo_mikktspace`：沒有 SDL、渲染、GPU、World、產品名。守衛：`gyo_expect_model_links`；中立靠審查。
 6. **MD-6 模型的 Data Contract。** `model`／`fbx` 的規則、先後、轉法、settings 與 Version 在第 3 節；loader 是純函式（沒有 World、時鐘、全域可變狀態；不開檔），只連 `GYO::Model` 就能呼叫。守衛：`FbxLoaderTests.cpp` 的 settings、規則 1（含認成 OBJ 的檔）、2、範例檔的節點／空間的左右手／材質／貼圖的 reference 與 `textures: false`／網格／材質分區共用 skin／蒙皮／UV／片段、「the texture is the model's dependency and not its failure」（經 store：對到 image 項目、對不到時模型照樣 Loaded、關掉）、`meshes: false`、「same model for the same bytes, on any thread (AS-3)」「through the asset store」兩案。規則 3（`Unsupported`）沒有檔案能觸發的測試（要多 skin 的網格，Blender 做不出），靠審查；規則 4（`BadData`）只由突變 `mf-weights-not-scaled`（權重沒正規化→整檔被拒）間接守住。
 7. **MD-7 事件的區間穿越。** `CrossedEvents` 照第 4.6 節：前進 `[from, to)`、倒播 `(to, from]` 照穿過的順序；`Clamp` 走到端點的那一段穿過端點上的時刻一次；`Loop` 跨圈接上、一圈以上每個時刻一次；沒有狀態。守衛：`AnimationTests.cpp` 的 `CrossedEvents` 各案（開閉、連續區間不重不漏、倒播的順序、跨尾端與跨開頭、未取餘的時間、一圈以上、0 與 duration 同時、Clamp 的尾端與開頭、不動與 duration 0、Programmer Error）。
 8. **MD-8 two-bone IK。** `SolveTwoBoneIK` 照第 4.7 節：只改 root 與 mid 的旋轉；tip 到可達的目標、伸不到時伸直、太近時折起；往 pole 那一側彎，pole 在直線上時取目前 mid 那一側；weight 0 逐位元不動、之間逐骨 slerp；在模型空間解（祖先的旋轉、root 與 mid 之間的節點）。守衛：`AnimationTests.cpp` 的 `SolveTwoBoneIK` 各案（伸得到且其餘不變、pole 的側邊與共面、伸不到、剛好伸到、目標在身體裡與折回半圈、目標在 root 或骨長 0、權重 0、權重 0.5、pole 在直線上、祖先有旋轉與縮放且中間隔一個節點、Programmer Error）。

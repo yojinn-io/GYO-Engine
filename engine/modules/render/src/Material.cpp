@@ -55,6 +55,7 @@ std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, con
     out.textures.reserve(material.textures.size());
     for (const MaterialTexture& texture : material.textures) {
         ResolvedImage image = ResolveImage(texture.image, texture.filter, view);
+        image.key.format = texture.format;
         Math::Vec2 size{};
         const std::optional<TextureId> id = images.Use(image.key, image.data, std::move(image.holder), textures, size);
         if (!id) return std::nullopt;

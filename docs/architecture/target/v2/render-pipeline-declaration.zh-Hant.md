@@ -1334,3 +1334,19 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 
 **突變**：`tm-default-method` 只改 find／what（既有突變的改寫，不算新的），預定數與門檻不變（30／30）。
 
+
+### 19.12 實作時補上或和上面不同的地方（2026-11-30，卡片判）
+
+動工前核准：使用者 2026-11-30 在主會話說「核准」（head `77c8ec3f`；HANDOFF `v8-arch-gyo2-render-b2-b4-punch-approved`）。照第 19.3 節實作；下面是宣告沒寫到、實作時才定的。都不改第 19.6 節的 DI，也沒有放寬任何既有判定（第 19.4 節的表照舊，只多了 `[tm-default]` 那一列，修訂 1 已寫）。
+
+1. **`GenerateTangents` 會拆頂點**：MikkTSpace 的標頭明寫結果是每個角一份、「不要用既有的 index 表平均或覆寫」（`mikktspace.h` 的 `m_setTSpaceBasic`）。所以同一個頂點的角拿到不同 tangent（鏡射的 uv 接縫）時，為每個多出的 tangent 複製一份頂點（位置、法線、uv、joint、權重都抄），索引指向複製的那份；其他頂點與順序不動。同 Godot 的 `SurfaceTool::generate_tangents(true)`（split）；Bevy 是直接覆寫（`bevy_mesh/src/mikktspace.rs`），在鏡射接縫上會錯。判定 `[tg-split-*]`。
+2. **MikkTSpace 的來源**：作者的 repo `github.com/mmikk/MikkTSpace`，commit `3e895b49d05ea07e4c2133156cfa94369e19e409`（2020-03-25，master 的最新）；`mikktspace.h` SHA-256 `17fc433894f24c73753d548086cc4d8c5c0379f4a6edfb98b5da243e4f0bc3d0`、`mikktspace.c` SHA-256 `de87e74107df766ce68108801262bd8d53899414236b59810509a8fc2a51e288`（`third_party/mikktspace/CMakeLists.txt`，同 ufbx 的做法）。它的 target 關掉警告（`-w`／`/w`）：L1 的警告計數連 `_deps/` 的檔案都算，而那份程式不是我們能改的。
+3. **退化的 uv**：uv 面積是 0 的三角形，MikkTSpace 給的是備用值（不在表面上）。範例 FBX 的部分面就是這樣，所以「tangent 和法線正交」只對有 uv 面積的三角形的角判（`[mf-tangents-in-surface]`）。沒有 uv 的網格不產生 tangent（`[mf-no-uv-no-tangents]`）。
+4. **光的暫存器**：HLSL 的巨集不能算 `t[n + 1]`，所以第 19.3 節第 6 點的 `GYO_LIGHTING_FIRST_REGISTER` 改成兩個：`GYO_LIGHTING_VIEW_REGISTER`、`GYO_LIGHTING_POINTS_REGISTER`（沒定義就 `#error`）。上限 10／256 放在 `LightingLimits.h`，C++ 與 HLSL 共用一份（同 `TonemappingMethods.h`）。
+5. **`StandardMaterial{unlit}` 只有 base 一張貼圖**：unlit 的 shader 只取 base，DXC 會把沒讀的貼圖剝掉，sampler 數就和四張對不上（後端斷言）。所以 `StandardMaterialOf` 在 unlit 時只給 base；其他三張也就不載入。參數的排法不變。
+6. **兩面受光**：Bevy 有 `double_sided` 與 `cull_mode` 兩個欄位（文件說兩者要一起設）；gyo2 只看 `cull`：`None`＝兩面都畫、背面的法線反過來照（參數 flags 的 z）。一個欄位、不會設成矛盾的組合。
+7. **相機的位置**：`LightsFor` 從 `CameraView::viewFromWorld` 的反矩陣取，不在 `ExtractedCamera` 多一個欄位。
+8. **`ImageKey` 的格式**由 `ExtractMaterial` 填（`ResolveImage` 的介面不變，2D 照舊 `Rgba8Unorm`）。第 19.7 節 RC-B4-9 的前提更正：SDL_GPU 3.4 沒有「同一張貼圖開另一種格式的 view」，A1 已經查過（第 13.1 節、`TextureDesc::format` 的註解），所以兩份貼圖是唯一的做法；RC-B4-9 改成「記憶體成問題時，改由打包工具（F1）把圖分成 sRGB 與 linear 兩種檔案」。
+9. **後端的光**：每個有打光 draw 的 `Pass3D` 一對 storage buffer（`State::lightBuffers`，第 k 個這種 pass 用第 k 對，不夠就長），每幀 cycle 上傳一次；點光的 buffer 至少一個元素（storage buffer 不能是空的，數目在表頭）。pass 對 buffer 的對應用 `std::size_t` 的 sentinel，不用 `std::optional`：GCC 14 對 `optional` 當 vector 索引報 `-Wmaybe-uninitialized`（誤報），會讓 L1 的警告計數失敗。
+10. **突變**：`lt-exposure-unlit`（「unlit 也乘 Exposure」）做不出來：unlit 的 shader 不宣告光的 buffer，讀不到曝光，`[gl-abi-resources]` 判它的 storage buffer 是 0。換成 `lt-exposure-ignored`（打光的光沒乘曝光）。另把「base 貼圖用 `Rgba8Unorm`」單列（`sm-base-format`）。新突變共 32 個（render／sdl_gpu 29、model 3），超過第 19.5 節寫的 30——那一節列的項目本身就是 32 項，總數寫錯；已報主會話、等使用者定（停止條件）。既有突變有 6 個因為本批改寫了那幾行而照新程式改 find（守的性質不變）：`p2-filter-ignored`、`p3-skin-normal-unnormalized`、`g3-transform-world-ignored`、`g3-transform-order`、`p3-unbound-not-at-node`、`mb-ufbx-public`；`tm-default-method` 照修訂 1 改。
+11. **測試的檔名**：render 的 CPU 案在 `tests/common/render/LightingTests.cpp`（`render.data`、`render.pipeline3d`），GPU 案在 `plugins/sdl_gpu/tests/LightingTests.cpp`（`sdl_gpu.lighting`，另含一個 `sdl_gpu.shaders` 的 ABI 案），model 的在 `tests/common/model/TangentTests.cpp`（新的 ctest `gyo_model_tangent_tests`）。

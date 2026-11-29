@@ -20,6 +20,7 @@
 
 #include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/linear/Vec4.hpp"
 #include "engine/model/ModelData.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Pipeline2d.hpp"
@@ -145,13 +146,26 @@ private:
 inline void HashValue(Kernel::Hasher&, const Extracted3dItems&) {}
 inline void HashValue(Kernel::Hasher&, const RenderModelMeshes&) {}
 
-// A model mesh's vertices as Vertex3D: positions, normals (zero when the mesh has none) and uvs (zero when none).
+// A model mesh's vertices as Vertex3D: positions, normals (zero when the mesh has none), uvs (zero when none) and
+// tangents (zero when none).
 [[nodiscard]] std::vector<Vertex3D> MeshVertices(const Model::Mesh& mesh);
 
+// A normal under a matrix's 3x3: by its inverse-transpose (its cofactor matrix, which is the determinant times the
+// inverse-transpose, turned round when the determinant is negative), unit length; zero for a zero normal. Normals stay
+// perpendicular to the surface under a scale that is not the same on every axis (render-pipeline declaration 19.3
+// point 7; Bevy's mesh_normal_local_to_world, bevy_pbr/src/render/mesh_functions.wesl:65). The 3D vertex shader turns
+// normals the same way.
+[[nodiscard]] Math::Vec3 TransformNormal(const Math::Matrix4& m, Math::Vec3 normal) noexcept;
+// A tangent under a matrix's 3x3: x, y, z by it, unit length (zero stays zero); w turned round when the determinant is
+// negative (a mirroring matrix), so w * cross(normal, tangent) is still where v falls (Bevy's
+// mesh_tangent_local_to_world, mesh_functions.wesl:95-114).
+[[nodiscard]] Math::Vec4 TransformTangent(const Math::Matrix4& m, Math::Vec4 tangent) noexcept;
+
 // Layer 3 of skeletal animation on the CPU (model.zh-Hant.md section 2.1, the formula render follows): each vertex's
-// model-space position is the sum over its four influences of weight x nodes[joint] x inverseBind(joint) x position;
-// normals the same with the matrices' rotation part, normalized. A vertex whose weights are all 0 keeps its
-// position. nodes: the model-space matrix of every node (SkinPose). The mesh must have a skin of model.
+// skin matrix is the sum over its four influences of weight x nodes[joint] x inverseBind(joint); its model-space
+// position is that matrix times its position, its normal and tangent turned by it (TransformNormal, TransformTangent).
+// A vertex whose weights are all 0 is placed by its mesh's node. nodes: the model-space matrix of every node
+// (SkinPose). The mesh must have a skin of model.
 [[nodiscard]] std::vector<Vertex3D> SkinVertices(const Model::ModelData& model, const Model::Mesh& mesh,
                                                  std::span<const Math::Matrix4> nodes);
 

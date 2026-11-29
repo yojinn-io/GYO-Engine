@@ -8,6 +8,7 @@
 
 #include "adapters/ufbx/UfbxImport.hpp"
 #include "engine/json/Document.hpp"
+#include "engine/model/Tangents.hpp"
 
 namespace GYO::Engine::Model {
 namespace {
@@ -80,6 +81,10 @@ Base::Result<ModelData, Asset::LoaderFailure<FbxLoaderCode>> FbxLoader::Load(con
                     std::string(ToString(valid.error().code)) + ": " + valid.error().message + " (" +
                         valid.error().detail + ")");
     }
+    // The tangents of normal mapping, MikkTSpace's, for each mesh with uvs
+    // (as Godot's importer, meshes/ensure_tangents). The file's own tangents
+    // are not read: one source, the one normal maps are baked against.
+    for (Mesh& mesh : imported->meshes) GenerateTangents(mesh);
     // The textures, as references to images by path from the model's file
     // (asset 5.17): a path no catalog entry has is the dependency's failure,
     // not the model's.

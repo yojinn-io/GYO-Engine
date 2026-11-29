@@ -4,15 +4,15 @@
   "mutants": [
     {
       "id": "tm-default-method",
-      "what": "H1: the default curve is not None (no curve; revision 16.9: the author picks the curve)",
+      "what": "H1: the default curve is not SomewhatBoringDisplayTransform (revision 16.9 made it None; the user's Q-B4-2 of 2026-11-30, render-pipeline declaration 19.3 point 11, made it SomewhatBoringDisplayTransform once lights came)",
       "guards": [
         "render-pipeline-declaration 判定 H1",
         "render RD-14",
-        "render-pipeline-declaration 16.9"
+        "render-pipeline-declaration 19.3"
       ],
       "file": "engine/modules/render/include/engine/render/Drawables.hpp",
-      "find": "    Method method = Method::None;",
-      "replace": "    Method method = Method::ReinhardLuminance;",
+      "find": "    Method method = Method::SomewhatBoringDisplayTransform;",
+      "replace": "    Method method = Method::None;",
       "target": "gyo_render_tests",
       "cases": "render: the default tonemapping*",
       "expect": "\\[tm\\-default\\]"

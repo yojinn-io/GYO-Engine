@@ -811,8 +811,8 @@
     "render section 7"
    ],
    "file": "engine/modules/render/src/Pipeline2d.cpp",
-   "find": "        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), key.filter},",
-   "replace": "        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), TextureFilter::Linear},",
+   "find": "        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), key.filter, key.format},",
+   "replace": "        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), TextureFilter::Linear, key.format},",
    "target": "gyo_render_tests",
    "cases": "pipeline2d: a picture*",
    "expect": "\\[p2\\-image\\-filter\\]"
@@ -1075,8 +1075,8 @@
     "render section 8.4"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "        out[v].normal = length > 0.0F ? normal * (1.0F / length) : normal;",
-   "replace": "        out[v].normal = normal * 0.5F;",
+   "find": "    return Math::NormalizeOrZero(det < 0.0F ? cofactor * -1.0F : cofactor);",
+   "replace": "    return (det < 0.0F ? cofactor * -1.0F : cofactor) * 0.5F;",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: CPU skinning*",
    "expect": "\\[p3\\-skin\\-normal\\]"
@@ -1413,8 +1413,8 @@
     "sdl section 7"
    ],
    "file": "engine/modules/render/shaders/mesh3d.vert.hlsl",
-   "find": "    output.position = mul(mul(float4(input.position, 1.0f), world), clipFromWorld);",
-   "replace": "    output.position = mul(float4(input.position, 1.0f), clipFromWorld);",
+   "find": "    const float4 worldPosition = mul(float4(input.position, 1.0f), world);",
+   "replace": "    const float4 worldPosition = float4(input.position, 1.0f);",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: a retained*",
    "expect": "\\[g3\\-mesh\\-world\\]"
@@ -1427,7 +1427,7 @@
     "sdl section 7"
    ],
    "file": "engine/modules/render/shaders/mesh3d.vert.hlsl",
-   "find": "    output.position = mul(mul(float4(input.position, 1.0f), world), clipFromWorld);",
+   "find": "    output.position = mul(worldPosition, clipFromWorld);",
    "replace": "    output.position = mul(mul(float4(input.position, 1.0f), clipFromWorld), world);",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: a retained*",
@@ -1615,7 +1615,7 @@
     "render section 8.4"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "                out[v].position = Math::TransformPoint(nodes[mesh.node], out[v].position);\n",
+   "find": "            blended = nodes[mesh.node];\n",
    "replace": "",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: skinning multiplies*",

@@ -906,8 +906,8 @@
     "model MD-1"
    ],
    "file": "engine/modules/model/CMakeLists.txt",
-   "find": "target_link_libraries(gyo_model PRIVATE gyo_ufbx)",
-   "replace": "target_link_libraries(gyo_model PUBLIC gyo_ufbx)",
+   "find": "target_link_libraries(gyo_model PRIVATE gyo_ufbx gyo_mikktspace)",
+   "replace": "target_link_libraries(gyo_model PUBLIC gyo_ufbx PRIVATE gyo_mikktspace)",
    "target": "gyo_model_animation_tests",
    "expect": "gyo_model exposes gyo_ufbx",
    "expect_build_failure": true
@@ -924,6 +924,51 @@
    "target": "gyo_model_animation_tests",
    "expect": "gyo_model links",
    "expect_build_failure": true
+  },
+  {
+   "id": "md-tangent-sign",
+   "what": "MD-2: GenerateTangents's sign turned round (Bevy's flip, for its right-handed space: here the bitangent would point down the texture)",
+   "guards": [
+    "model MD-2",
+    "render-pipeline-declaration 19.6 MD-2",
+    "render-pipeline-declaration 判定 L4"
+   ],
+   "file": "engine/modules/model/src/adapters/mikktspace/MikkTSpace.cpp",
+   "find": "{tangent[0], tangent[1], tangent[2], sign};",
+   "replace": "{tangent[0], tangent[1], tangent[2], -sign};",
+   "target": "gyo_model_tangent_tests",
+   "cases": "GenerateTangents: an upright texture*",
+   "expect": "\\[tg\\-upright\\-bitangent\\]"
+  },
+  {
+   "id": "mf-no-tangents",
+   "what": "MD-6: the FBX loader gives no tangents",
+   "guards": [
+    "model MD-6",
+    "render-pipeline-declaration 19.6 MD-6",
+    "render-pipeline-declaration 判定 L4"
+   ],
+   "file": "engine/modules/model/src/FbxLoader.cpp",
+   "find": "    for (Mesh& mesh : imported->meshes) GenerateTangents(mesh);\n",
+   "replace": "",
+   "target": "gyo_model_fbx_tests",
+   "cases": "FbxLoader gives each mesh with uvs*",
+   "expect": "\\[mf\\-tangents\\]"
+  },
+  {
+   "id": "md-tangents-count",
+   "what": "MD-2: Validate takes tangents that are neither none nor one per position",
+   "guards": [
+    "model MD-2",
+    "render-pipeline-declaration 19.6 MD-2",
+    "render-pipeline-declaration 判定 L4"
+   ],
+   "file": "engine/modules/model/src/ModelData.cpp",
+   "find": "        if (!mesh.tangents.empty() && mesh.tangents.size() != vertexCount) {",
+   "replace": "        if (false) {",
+   "target": "gyo_model_animation_tests",
+   "cases": "Validate rule 2: BadMesh",
+   "expect": "BadMesh"
   }
  ]
 }

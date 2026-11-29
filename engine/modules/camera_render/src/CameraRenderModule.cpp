@@ -139,16 +139,18 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
     return {};
 }
 
-// After ExtractCameras: each drawing camera's curve and its Hdr targets (render-pipeline declaration section 16,
+// After ExtractCameras: each drawing camera's curve, its exposure and its Hdr targets (render-pipeline declaration section 16,
 // revision 16.8; HdrTargets, RenderTargets.hpp): a Camera3d with Hdr draws on a picture of its own; every 3D camera on a
 // target a Hdr camera draws on this frame tests the one depth of that target. Made by the render World itself,
 // following their target's size; let go when no camera draws with them.
 SystemResult ExtractHdr(Kernel::Extract<Kernel::Read<Render::Hdr>> hdr, Kernel::Extract<Kernel::Read<Render::Tonemapping>> tonemappings,
-                        Kernel::ResMut<Render::ExtractedCameras> cameras, Kernel::ResMut<Render::RenderTextures> textures,
-                        Kernel::ResMut<Render::HdrTargets> targets) {
+                        Kernel::Extract<Kernel::Read<Render::Exposure>> exposures, Kernel::ResMut<Render::ExtractedCameras> cameras,
+                        Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::HdrTargets> targets) {
     std::vector<Render::HdrCamera> withHdr;
     for (Render::ExtractedCamera& camera : cameras.Get().cameras) {
         if (const Render::Tonemapping* t = tonemappings.Get(camera.entity)) camera.tonemapping = t->method;
+        // The light its lit materials take (render-pipeline declaration 19.3 point 2).
+        if (const Render::Exposure* e = exposures.Get(camera.entity)) camera.exposure = e->Scale();
         if (camera.is3d && hdr.Contains(camera.entity)) withHdr.push_back(Render::HdrCamera{camera.entity, camera.target});
     }
     Render::SyncHdrTargets(withHdr, textures.Get(), targets.Get());
