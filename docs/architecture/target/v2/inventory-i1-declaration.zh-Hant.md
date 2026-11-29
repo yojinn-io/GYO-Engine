@@ -1,6 +1,6 @@
 # I1 武器實體掛在玩家的裝備欄：事前宣告（`v8-arch-gyo2-inventory-i1`）
 
-任務卡（原 W1 卡）2026-11-29。這份是 I1 的事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。
+任務卡（原 W1 卡）2026-11-29；修訂 1（同日）反映 net 批 #393（head `5463c8c3`）的四條契約（第 3.3、3.5 節；Q-A、Q-C 依 #393 的決定）。這份是 I1 的事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。
 
 **來歷**：原本是 W1 的宣告（`v8-arch-gyo2-weapon-data`，檔名 `weapon-data-declaration.zh-Hant.md`，head `cd3bdf22`、`fee16c81`）。使用者審過以後把 W1 併進 I1、當第一步（`v8-arch-gyo2-weapon-data-merge-into-i1`，推翻 F1），A、B、C 三點定為 A1、B（武器圖鑑、不用過渡期寫法、只有訓練圖擺武器）、C3（`-weapon-data-a`／`-b`／`-c`）。W1 的內容沿用在第 2 節。
 
@@ -126,8 +126,8 @@
 | `Item` | 每件物品 | `definition`：物品定義表的索引 | 是 | 公開 | 不（只在 Match 改，`-inventory-u4`） |
 | `Magazine` | 武器物品 | `rounds` | 是 | **私人**（holder 的擁有者） | 是 |
 | `WeaponTiming` | 武器物品 | `nextShotTick`、`reloadEndTick`（從 `PlayerCombat` 搬來） | 是 | 私人 | 是 |
-| `ItemIn` | 每件在 holder 裡的物品 | `holder`、`slot`；`kRelationship{.source = "ItemIn", .target = "HeldItems"}`（`Detach`、`Many`） | 是 | 公開（net 批的機制） | 不 |
-| `HeldItems` | holder | `RelationshipTarget<ItemIn>`，Kernel 維護 | 隨 `ItemIn` | 隨 `ItemIn` | 不 |
+| `ItemIn` | 每件在 holder 裡的物品 | `holder`、`slot`；`kRelationship{.source = "ItemIn", .target = "HeldItems"}`（`Detach`、`Many`） | 是 | 公開；Codec 由遊戲寫（I1），複製的機制是 net 批 #393 的 | 不 |
+| `HeldItems` | holder | `RelationshipTarget<ItemIn>`，Kernel 維護 | **不 Mark** | **不複製**：Client 的 Kernel 從收到的 `ItemIn` 推出 | 不 |
 | `ActiveItem` | 玩家 | `slot`（0＝空手） | 是 | 公開 | 是 |
 
 - `ItemIn` 的寫法照 #387 的入口（`Relationship.hpp:63-75`、`Registry.hpp:225`）：
@@ -143,6 +143,9 @@
   using HeldItems = K::RelationshipTarget<ItemIn>;
   ```
   只能插入或拿掉，不能就地寫（`Relationship.hpp:219`）；I1 只在進場時插入。
+- **`ItemIn` 的 Codec**：`holder`（實體編號）＋`slot`（`std::uint32_t`），I1 寫（#393 的契約 1）。
+- **兩端的 `HeldItems` 順序不保證相同**（依 #393 Q-C 的決定）：遊戲裡所有「哪一件在哪一格」「第 1 個有武器的格」都照 `ItemIn.slot` 與裝備欄的格序，不照 `HeldItems` 的順序；`HeldItems` 只用來找「這個 holder 有哪幾件」。所以不 Mark `HeldItems`（它的雜湊帶順序，`Relationship.hpp` 的 `HashValue` 先寫數量再逐件寫）。
+- **Client 看不到持有者時**，Client 上的物品沒有 `ItemIn`（#393 的契約 2；誰判斷持有者在不在這個 Client，依 #393 Q-A 的決定）。I1 裡物品的持有者都是玩家，玩家的可見性照 `ShowPlayers`（`PvpWorld.cpp:760`）；Client 的讀法要容許「看得到物品、它沒有 `ItemIn`」：那一件不畫、不算在任何人身上。
 - **私人複製**：`Magazine`、`WeaponTiming` 照 #382 第 4.1 節用 `Replicate<T>(…, {.privateComponent = true})`＋`ShowPrivate<T>(擁有者)`（`Replication.hpp` 的私人資料，#382 引 `:638-664`、`:474-482`，實作時照當時的行號）。擁有者＝`ItemIn.holder` 的 `Owner`；由一個 Match 端 System 每 tick 對照（照 `ShowPlayers`，`PvpWorld.cpp:760`）。
 - **`PlayerCombat`** 剩 `hp`、`life`、`lives`、`lifeTick`、`respawnTick`、`lastShotTick`、`shots`；它的 Codec 跟著改（交換內容在同一段一起改：若 G2、G6 在附近合併，codec 版本一起升）。
 - `ActiveItem` 的初值：生成、重生時＝裝備欄裡第 1 個有武器的格（照 #384 第 4.2 節的規則）；沒有＝0。#384 加 `since` 與目標，`slot` 的意思不變。
@@ -167,7 +170,7 @@ struct CarriedItem final {
 
 | 處 | 改成 |
 |---|---|
-| `UseWeapons`（`PvpWorld.cpp:444-468`） | 玩家的 `ActiveItem` → `HeldItems` 裡 `slot` 相同的那一件 → 它的 `Item` → 物品定義的 `weapon` → `WeaponRules`；寫那一件的 `Magazine`、`WeaponTiming`。`ActiveItem{0}` 或那一格是空的：不開槍、不換彈 |
+| `UseWeapons`（`PvpWorld.cpp:444-468`） | 玩家的 `ActiveItem` → `HeldItems` 裡 `ItemIn.slot` 相同的那一件（逐件比 `slot`，不用清單位置） → 它的 `Item` → 物品定義的 `weapon` → `WeaponRules`；寫那一件的 `Magazine`、`WeaponTiming`。`ActiveItem{0}` 或那一格是空的：不開槍、不換彈 |
 | `JudgeShots`（`:472` 起） | 射程（`:477`）與傷害讀開槍那一步的那一件 |
 | `Die`（`:405-411`）、`FreshCombat`（`:599-602`）、`RespawnPlayers`（`:607`） | 第 3.4 節的重生規則 |
 | 換彈動畫的起點（`:1396`） | 讀那一件的 `reloadSeconds` 與 `WeaponTiming` |
@@ -243,7 +246,7 @@ struct CarriedItem final {
 - **比對值**：6 欄各改一個、武器張數、物品的 `slots`、裝備欄的格名，各自讓 `rulesDigest`／`characterDigest` 變。
 - **入口**：空清單＝空手（`ActiveItem{0}`、按開火沒有 `ShotRecord`）；`primary` 一把＝`ActiveItem{1}`；只有 `secondary` 一把＝`ActiveItem{2}`；第 3.4 節每一種清單錯誤：那一件不生成、留診斷、其他照放；物品實體在玩家之後生成。
 - **行為**：兩個臨時 content 資料夾裝不同的 `weapon.json`（彈匣 12 與 3、冷卻、換彈、射程、傷害），開槍、換彈、射程外、傷害照各自的表（照 `world/WorldTestSupport.hpp` 的 `ModeFolder`）；重生補滿每一件、死亡作廢換彈。
-- **複製與回滾**（`network` 標籤、只在本機，照現有規則）：對手看得到 `Item`、`ItemIn`、`ActiveItem`，看不到 `Magazine`、`WeaponTiming`；Client 預測開槍後被修正時 `Magazine` 回到 Match 的值；`ItemIn` 不回滾。
+- **複製與回滾**（`network` 標籤、只在本機，照現有規則）：對手看得到 `Item`、`ItemIn`、`ActiveItem`，看不到 `Magazine`、`WeaponTiming`；Client 的 `HeldItems` 成員和 Match 相同（不比順序）；兩件物品以相反的順序插入時，`UseWeapons` 仍拿 `ActiveItem.slot` 那一件；Client 預測開槍後被修正時 `Magazine` 回到 Match 的值；`ItemIn` 不回滾。
 - **畫面**：`kViewmodelWeapon` 拿掉後第一人稱照武器表讀；空手時不畫槍。
 
 ### 7.2 突變（D184：新的、find 在改動範圍、殺它的測試被改）
@@ -306,7 +309,7 @@ v8-arch-gyo2-inventory-i1（一個 PR：#390，開向 gyo2）
 
 ## 10. 沒查到、未確認的
 
-- net 批還沒開卡：`ItemIn` 在 Client 上怎麼寫、目標晚到時等，照 net 批的宣告；I1 只寫依賴。
+- net 批 #393 的 Q-A、Q-C 還沒定：第 3.3 節照「依 #393 的決定」寫，兩種答案下 I1 的讀法（只看 `slot`、容許沒有 `ItemIn`）都成立；Q-A 若選「Client 自己判斷」，Client 端的可見性寫法照 #393 改，不動 I1 的形狀。
 - 私人複製的介面（`privateComponent`、`ShowPrivate`）的行號照 #382 的引用，合併後的現行行號實作時再查。
 - 角色資料 `character.json` 的格式說明在哪份文件：未查，實作時 `git grep '"body"'` 找。
 - 有沒有別處造 content 資料夾而少了新檔（證據腳本寫的合成內容）：repo 內只有出貨內容與 `ModeFolder`；主 checkout `build/evidence/` 下的腳本未逐一查，實作時 `grep 'arenas.json'` 一次。
