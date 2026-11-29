@@ -42,13 +42,15 @@ Math::Quaternion DoorTurn(const DoorShape& shape, const float turned) {
     return Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, shape.yaw + shape.swing * turned);
 }
 
-T::Transform DoorPose(const DoorShape& shape, const bool open) {
-    const Math::Quaternion turn = DoorTurn(shape, open ? 1.0F : 0.0F);
+T::Transform DoorLeafPose(const DoorShape& shape, const float turned) {
+    const Math::Quaternion turn = DoorTurn(shape, turned);
     T::Transform pose;
     pose.translation = shape.hinge + Math::Rotate(turn, Math::Vec3{0.5F * shape.width, 0.5F * shape.height, 0.0F});
     pose.rotation = turn;
     return pose;
 }
+
+T::Transform DoorPose(const DoorShape& shape, const bool open) { return DoorLeafPose(shape, open ? 1.0F : 0.0F); }
 
 namespace {
 

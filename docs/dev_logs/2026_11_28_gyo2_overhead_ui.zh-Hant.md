@@ -67,7 +67,21 @@ Owner：頭頂 UI 的任務卡。分支 `claude/gyo2-overhead-ui-f702b2`（PR #3
 - **A/B**（主 checkout `build/evidence/gyo2-overhead-ui/ab.py`，複製自門線；base `gyo2` 753c9005，head 這條分支）：
   - 權威 digest 1257 行、`rest` 2182 行、`input` 2866 行逐位元組相同。
   - report 的差異：protocol hash；`ShotRecord` v1 → v2；`TargetState` v1；三端的 dataset 各多 `component TargetState`、`system DamageTargets`、`system ResetTargets`。
-- 沒跑：
-  - Linux 的 A/B、設計審查、純淨 Code Review（第 5 步）。
-  - 實機看畫面（交使用者 playtest）。
-  - merge commit 655991d3 單獨的建置（只建了加上第 3、4 步之後的樹）。
+- 沒跑：實機看畫面（交使用者 playtest）；merge commit 655991d3 單獨的建置（只建了加上第 3、4 步之後的樹）。
+- L1 dispatch：run 46229316165（head 3864d278）。
+
+## 第 5 步（2026-11-29）
+
+- **Linux A/B**（Ryzen 7 6800H、g++ 13.3；主 checkout `build/evidence/gyo2-overhead-ui/linux.sh`，git bundle 傳 commit，重用 `gyo2-mode-config` 在主機上的建置樹；base 753c9005、head 3864d278）：權威 digest 1257 行、`rest` 2182 行、`input` 2866 行逐位元組相同；report 的差異和 macOS 相同。輸出在 `build/evidence/gyo2-overhead-ui/linux/`。macOS 與 Linux 之間的 digest 不比（A/B 只比同一台的 base 與 head）。
+- **設計審查**（Opus／high，唯讀）：blocker 0、should 4、nit 8。**純淨 Code Review**（Fable／high，只給範圍 `753c9005...3864d278`）：10 項。報告都在 `build/evidence/gyo2-overhead-ui/`，處置在宣告 11.3。
+- 採用的改動：
+  - 擋物帶擁有者：被標示的東西自己的方塊不擋，眼睛在方塊裡也不算擋。
+  - 命中標記改用 `target != 0`。
+  - `NoteOwnHits` 照時間忘記命中。
+  - `DoorLeafPose(shape, turned)`。
+  - C5 加上柱子後面的情況。
+  - 名字長度的訊息改用常數；`gap_pixels` 可以是 0。
+  - `HitMarker::Observe` 的參數改名。
+- 寫柱子的測試時，第一次的視線剛好沿著柱子的邊（x 11），沒有擋到。地圖解碼時的 x／z 可能看反了，改成走柱子中間（x 10.5）；宣告 11.2 第 10 列不再寫柱子的座標。
+- 突變（D184：新的、改過的，以及 find 在這條線改到的段落 ±3 行內的）：47／47 killed。目錄 412 個，id 不重複，每個 find 都只對到一處。另外修正兩個 find：`pvp-overhead-not-occluded`，和門線的 `pvp-door-swing-ignored`（`DoorPose` 改成呼叫 `DoorLeafPose`）。
+- 處置後的檢驗：`ctest -R object_fps_pvp` 10 項全過；A/B（macOS，base 753c9005）權威 digest、`rest`、`input` 仍逐位元組相同，report 和第 3、4 步相同。

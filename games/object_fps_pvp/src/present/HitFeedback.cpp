@@ -148,7 +148,7 @@ HitFeedbackSample LocalHitFeedback::Sample(const double nowSeconds, const float 
     return sample;
 }
 
-void HitMarker::Observe(const std::uint64_t shotTick, const bool hitPlayer, const bool head, const double nowSeconds) noexcept {
+void HitMarker::Observe(const std::uint64_t shotTick, const bool hit, const bool head, const double nowSeconds) noexcept {
     if (!seen_) {
         // The record before this Client looked is not shown.
         seen_ = true;
@@ -157,7 +157,7 @@ void HitMarker::Observe(const std::uint64_t shotTick, const bool hitPlayer, cons
     }
     if (shotTick <= tick_) return;
     tick_ = shotTick;
-    if (!hitPlayer) return;
+    if (!hit) return;
     active_ = true;
     head_ = head;
     startSeconds_ = nowSeconds;

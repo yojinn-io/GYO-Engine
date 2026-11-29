@@ -167,3 +167,21 @@ TEST_CASE("client: overhead: a drawn box stands between as it is drawn: turned o
                   "[pvp-overhead-drawn-boxes]");
     Shown(PlaceOverhead(world, At(eye), hud, kHudView, behind, Occluders{nullptr, swung}));
 }
+
+TEST_CASE("client: overhead: a thing's own box does not hide its label; an eye inside a box does not see it as standing between") {
+    namespace Q = GYO::Engine::Math;
+    const P::Cuboid big{{0.6F, 1.2F, 0.2F}};
+    // A target's box (owner 7) and its label's anchor above its top; the eye low and near its narrow side, so the line
+    // to the anchor runs through the box's top.
+    const std::vector<OccluderBox> target{{big, P::Pose{{0.0F, 1.2F, 0.0F}, Q::Quaternion{}}, 7}};
+    const Math::Vec3 eye{0.0F, 1.6F, -0.5F};
+    const Math::Vec3 anchor{0.0F, 2.75F, 0.15F};
+    REQUIRE(object_fps_pvp::client::Occluded(Occluders{nullptr, target}, eye, anchor));
+    CHECK_MESSAGE(!object_fps_pvp::client::Occluded(Occluders{nullptr, target}, eye, anchor, 7), "[pvp-overhead-own-box]");
+    CHECK(object_fps_pvp::client::Occluded(Occluders{nullptr, target}, eye, anchor, 8));
+    // The eye inside a box (a door's leaf swinging past it): that box does not stand between.
+    const std::vector<OccluderBox> leaf{{P::Cuboid{{0.5F, 1.05F, 0.05F}}, P::Pose{{0.0F, 1.05F, 0.0F}, Q::Quaternion{}}, 1}};
+    CHECK_MESSAGE(!object_fps_pvp::client::Occluded(Occluders{nullptr, leaf}, Math::Vec3{0.0F, 1.6F, 0.0F}, Math::Vec3{0.0F, 1.6F, 5.0F}),
+                  "[pvp-overhead-eye-inside]");
+    CHECK(object_fps_pvp::client::Occluded(Occluders{nullptr, leaf}, Math::Vec3{0.0F, 1.6F, -1.0F}, Math::Vec3{0.0F, 1.6F, 5.0F}));
+}

@@ -1064,11 +1064,9 @@ K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user,
         feedback = h.feedback.Sample(now, controls->controls.Yaw(), screen->presentation->hitFeedback);
     }
     h.sample = feedback;
-    // A hit on what a shot answers for is marked: a player, or a Shootable the shot named (overhead-ui declaration 3.5).
-    if (shot != nullptr) {
-        const bool hit = shot->kind == sim::ShotHitKind::Player || (shot->kind == sim::ShotHitKind::World && shot->target != 0);
-        h.marker.Observe(shot->tick, hit, shot->part == sim::HitPart::Head, now);
-    }
+    // A hit on what a shot answers for is marked: the shot named it (a player, or a Shootable: overhead-ui declaration
+    // 3.5), as the labels' bars count it (NoteOwnHits).
+    if (shot != nullptr) h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now);
     if (auto marker = shapes.GetMut<R::Shape2d>(kHitMarker)) {
         marker.Get() = HitMarkerShape(screen->presentation->hitFeedback.hitMarker, h.marker.Sample(now, screen->presentation->hitFeedback));
     }
@@ -1227,10 +1225,10 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
 // ---- The labels over the heads (overhead-ui declaration, sections 3 and 4): each kind's source System writes Overhead
 // on its things; ShowOverheads shows every Overhead the same way.
 
-// When the own player last hit what (the own ShotRecord: a newer tick that names a target). A thing gone is forgotten.
-K::SystemResult NoteOwnHits(K::Res<PW::LocalUser> user, K::Res<WT::ActiveTime> time,
-                            K::Query<K::Read<PW::Owner>, K::Read<PW::ShotRecord>> players, K::Query<K::Read<Overhead>> labelled,
-                            K::ResMut<OwnHits> hits) {
+// When the own player last hit what (the own ShotRecord: a newer tick that names a target). A hit is forgotten once
+// it can no longer show a bar (after the engaged hold and fade).
+K::SystemResult NoteOwnHits(K::Res<ClientScreen> screen, K::Res<PW::LocalUser> user, K::Res<WT::ActiveTime> time,
+                            K::Query<K::Read<PW::Owner>, K::Read<PW::ShotRecord>> players, K::ResMut<OwnHits> hits) {
     OwnHits& h = hits.Get();
     const double now = static_cast<double>(time->elapsed) / 1e9;
     players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::ShotRecord& shot) {
@@ -1244,7 +1242,8 @@ K::SystemResult NoteOwnHits(K::Res<PW::LocalUser> user, K::Res<WT::ActiveTime> t
         h.seen = shot.tick;
         if (shot.target != 0) h.last[shot.target] = now;
     });
-    std::erase_if(h.last, [&](const auto& entry) { return labelled.Get<Overhead>(entry.first) == nullptr; });
+    const present::OverheadSettings& s = screen->presentation->overhead;
+    std::erase_if(h.last, [&](const auto& entry) { return now - entry.second > s.holdSeconds + s.fadeSeconds; });
     return {};
 }
 
@@ -1306,13 +1305,12 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
     std::vector<OccluderBox> boxes;
     for (const auto& [id, door] : doors->doors) {
         if (door.picture == 0) continue;
-        const Math::Quaternion turn = PW::DoorTurn(door.shape, door.turned);
-        const Math::Vec3 centre = door.shape.hinge + Math::Rotate(turn, Math::Vec3{0.5F * door.shape.width, 0.5F * door.shape.height, 0.0F});
-        boxes.push_back(OccluderBox{PW::DoorLeaf(door.shape), GYO::Engine::Physics3d::Pose{centre, turn}});
+        const T::Transform pose = PW::DoorLeafPose(door.shape, door.turned);
+        boxes.push_back(OccluderBox{PW::DoorLeaf(door.shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
     }
-    targets.ForEach([&](K::EntityId, const PW::TargetShape& shape) {
+    targets.ForEach([&](const K::EntityId id, const PW::TargetShape& shape) {
         const T::Transform pose = PW::TargetPose(shape);
-        boxes.push_back(OccluderBox{PW::TargetBox(shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}});
+        boxes.push_back(OccluderBox{PW::TargetBox(shape), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
     });
     occluders->boxes = std::move(boxes);
     return {};
@@ -1373,7 +1371,7 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         one.barAlpha = present::OverheadBarAlpha(label.bar, label.health, last != hits->last.end() ? std::optional<double>(last->second) : std::nullopt,
                                                  now, s);
         if (label.label.empty() && one.barAlpha <= 0.0F) return;
-        const OverheadPlacement placement = PlaceOverhead(*world, eye, *flat, flatEye, label.anchor, view);
+        const OverheadPlacement placement = PlaceOverhead(*world, eye, *flat, flatEye, label.anchor, view, id);
         if (const auto* at = std::get_if<Math::Vec2>(&placement)) one.at = *at;
     });
     const auto put = [&placed](const K::EntityId part, const Math::Vec2 at) {

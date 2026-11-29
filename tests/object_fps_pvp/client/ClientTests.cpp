@@ -3770,6 +3770,11 @@ TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; 
     REQUIRE(FramesUntil(setup, [&] { return shown().turned == 1.0F; }));
     setup.Frames(2);
     CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-door-open-shows] swung open, the name shows");
+    // Behind the pillar in the middle of the map: hidden (the walls come from the Sim World's picture).
+    const GYO::Engine::Math::Vec3 pillar{10.5F, 0.0F, 10.5F};
+    StandBefore(setup, pillar, 3.5F);
+    RivalBeyond(setup, pillar, 2.5F);
+    CHECK_MESSAGE(!NameShows(client, PartsOf(client, rival).name), "[pvp-overhead-wall-hides] the map's wall stands between");
     // Behind the big target (2.4 m high): hidden.
     const GYO::Engine::Math::Vec3 big{15.0F, 0.0F, 16.0F};
     StandBefore(setup, big, 3.0F);

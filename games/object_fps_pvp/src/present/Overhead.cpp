@@ -64,7 +64,8 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
         const auto bar = data::AsObject(data::Member(json, "bar"), "bar");
         settings.barWidthPixels = Positive(bar, "width_pixels");
         settings.barHeightPixels = Positive(bar, "height_pixels");
-        settings.gapPixels = Positive(bar, "gap_pixels");
+        settings.gapPixels = static_cast<float>(data::Number(data::Member(bar, "gap_pixels"), "gap_pixels"));
+        if (!std::isfinite(settings.gapPixels) || settings.gapPixels < 0) throw std::runtime_error("gap_pixels is negative");
         settings.backColor = Color(data::Member(bar, "back_color"), "bar.back_color");
         settings.backAlpha = Fraction(bar, "back_alpha", false);
         settings.fillColor = Color(data::Member(bar, "fill_color"), "bar.fill_color");

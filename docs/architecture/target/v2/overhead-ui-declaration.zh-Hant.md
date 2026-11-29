@@ -467,4 +467,36 @@ O6～O8 已定（第 9.3 節）。修訂 3 多一個：
 | 7 | `health`「正整數」 | 1～1 000 000 點（milli-points 存得進 `uint32`） | 上限要寫出來，否則換算會溢位 |
 | 8 | 擋物＝地圖的牆＋門＋靶子 | Frame 的 Resource `ArenaWalls` 改成 `ClientOccluders`（牆＋這一幀畫出來的長方體）；`GatherOccluders`（Main／Update，`ShowDoors` 之後）收門（照 `turned` 的姿勢；`picture` 還沒做的不算）與靶子；聲音與名字都問 `client::Occluded`。`to` 在某個長方體裡面時，那個長方體不算擋（門的聲音從門板裡發出） | 一個擋物來源、兩個使用者（O9 (a)）；門板自己的聲音被自己擋住是錯的 |
 | 9 | C5 也測聲音 | 聲音的遮蔽沒有從外面測：Client 測試看得到的只有送出幾個聲音（`Mixer::Stats`），看不到音量；現有的牆的遮蔽也沒有外部測試。用 `client::Occluded` 的純測試與 `present::HeardGains` 既有的測試涵蓋 | 要測音量得讓混音器算出波形，不在這張卡的範圍；記成已知的缺口 |
-| 10 | 靶子三個「放在出生點看得到的地方」 | 101 (2.5, 0, 16)、102 (8, 0, 16)：0.6×1.8×0.3 m、150 點、3 秒；103 (15, 0, 16)：1.2×2.4×0.4 m、600 點、5 秒、`always`、「大きな的」 | 出生點在 x 5、朝 ±Z；柱子在 x 10～12、z 9～11；門在 (14, 0, 4)：都避開 |
+| 10 | 靶子三個「放在出生點看得到的地方」 | 101 (2.5, 0, 16)、102 (8, 0, 16)：0.6×1.8×0.3 m、150 點、3 秒；103 (15, 0, 16)：1.2×2.4×0.4 m、600 點、5 秒、`always`、「大きな的」 | 出生點在 x 5、朝 ±Z；地圖中間有柱子；門在 (14, 0, 4)：都避開 |
+
+### 11.3 第 5 步：兩份審查的處置
+
+設計審查（Opus／high，唯讀；`build/evidence/gyo2-overhead-ui/design-review.zh-Hant.md`）：blocker 0、should 4、nit 8。純淨 Code Review（Fable／high，只給範圍 `753c9005...3864d278`；`pure-review-steps1-4.zh-Hant.md`）：10 項。兩份都在主 checkout 的 `build/evidence/gyo2-overhead-ui/`。
+
+**採用**
+
+| 來源 | 內容 | 改了什麼 |
+|---|---|---|
+| 設計 S3、純淨 2 | 靶子自己的方塊擋住自己的名牌；眼睛在方塊裡（門板轉過眼前）時被當成擋住 | `OccluderBox` 帶擁有者；`Occluded(…, except)`、`PlaceOverhead(…, labelled)` 不看被標示那個東西的方塊；`from` 在方塊裡也不算擋（和 `to` 對稱）。純測試＋突變 `pvp-overhead-own-box-hides`、`pvp-overhead-eye-inside-stands` |
+| 設計 S2、純淨 1（部分） | 「這一槍算不算打中」三處寫法不一致 | 命中標記改成 `target != 0`，和 `NoteOwnHits` 同一條（`Player` 一定有 `target`，`Miss` 一定沒有）；`HitMarker::Observe` 的參數 `hitPlayer` → `hit`（設計 N5） |
+| 設計 S4 | `NoteOwnHits` 用「沒有 `Overhead`」忘記命中，和 `Tag*Overheads` 沒有排序；命中被綁在名牌的生死上 | 改成照時間忘記：過了 `hold_seconds + fade_seconds` 的命中已經不影響血條，就拿掉 |
+| 設計 S1（部分） | C3「對手在牆後就隱藏」沒有 Client 整合測試，`ApplySnapshot` 放牆那一行沒有守著 | C5 加「地圖中間的柱子後面」一段＋突變 `pvp-overhead-walls-not-applied` |
+| 設計 N1、純淨 7（部分） | 門板的姿勢寫了三次 | `world::DoorLeafPose(shape, turned)`；`DoorPose(shape, bool)` 與 `GatherOccluders` 都用它 |
+| 設計 N8 | dev_log 說 Linux A/B 沒跑 | 已跑（見 dev_log） |
+| 純淨 8（部分） | 名字長度的訊息寫死「64」；`gap_pixels` 不能是 0 | 訊息用 `kMaxTargetNameBytes`；`gap_pixels` 可以是 0（不是負數就好） |
+
+**不採用**
+
+| 來源 | 內容 | 理由 |
+|---|---|---|
+| 純淨 1 | 為「打中 Shootable」加 `ShotHitKind` 的值 | 使用者的決定 O8 (a′)：不加值（第 9.3 節）；讀的那一側改成同一條（上表） |
+| 設計 S1（另一半） | C5「門帶 `NotReceiving` 時照它停著的姿勢判」的整合測試 | Client 的 `Setup` 沒辦法讓 Match 停止傳門（藏起來是 Match 的可見度決定的）；「照畫出來的姿勢、不照 `DoorState`」已由 C5 的「門剛打開、畫面才開始轉時仍擋住」與突變 `pvp-overhead-door-by-state` 守著，`NotReceiving` 時畫面停著是門線的行為（`ApplyDoors`，#375 已測） |
+| 設計 S2（另一半） | 打中靶子也播 `HitConfirmed` | O9 的決定是「聲音模型維持現狀」；宣告只說命中標記。要加由使用者決定（記成之後的事） |
+| 純淨 3 | `ShowOverheads` 太大；overhead 的 System 搬到 `client/OverheadView.cpp`；`OverheadPart::bar` 改成兩個 marker | 它們用 `ClientWorld.cpp` 內部的 `ClientScreen`、`ClientHud`、`TextPicture`、HUD camera 的常數；搬出去要先把這些拉到標頭，是 `ClientWorld.cpp` 整體的整理，不在這張卡（記成之後的事） |
+| 純淨 4 | Sim→Frame 的鏡像做成泛型（Bevy Extract） | 目前兩種（門會轉、要 picture；靶子不動、同號實體）；有第三種時再抽，現在抽只會照兩個例子猜形狀 |
+| 純淨 5 | `TargetBar` 與 `present::OverheadPolicy` 合一；`TargetShape` 拆出外觀 | `world` 不依賴表現層的型別，所以各有一個 enum；`TargetShape` 照門的 `DoorShape`（也帶 `color`），兩組一致 |
+| 純淨 6 | `JudgeShots` 改發 message，`DamageTargets` 用 `MessageReader` | `ShotRecord` 是複製給 Client 的決策資料；改成 message 是核心的改動，A/B 的範圍也會變。現在 `DamageTargets` 用 `tick` 判斷這一步的，和核心其他讀 `ShotRecord` 的地方相同 |
+| 純淨 7（其餘）、8（其餘）、9 | 解析 helper、顏色檢查、`byte` 的重複；`kBrokenShade`、z 0.5、`* 1000` 等寫死的值；每幀寫入；`OverheadHidden` 的原因只有測試在分辨 | 和既有的程式（`HitFeedback.cpp`、門）同一種寫法，要整理就整個遊戲一起整理；`OverheadHidden` 的原因是給測試與之後的除錯用的，留著 |
+| 純淨 10 | 測試綁出貨內容 | 和門線一樣：C4、C5、W 系列驗的就是出貨的 `sandbox`；資料的檢查已用 inline scene |
+| 設計 N2、N4、N6、N7 | 註解、走不到的移除、契約頁只指過去、`to` 在裡面與 `kApart` 重疊 | N2 的條件已寫在 `DamageTargets` 的註解；N4 走不到；N6 照門；N7 `to` 在裡面是給聲音的（聲音沒有實體號） |
+| 設計 N3 | O9 對聲音的改動沒有測試守著 | 記成已知的缺口（11.2 第 9 列）：Client 測試看不到音量 |

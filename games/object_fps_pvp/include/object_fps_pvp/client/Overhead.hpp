@@ -46,15 +46,18 @@ void HashValue(GYO::Kernel::Hasher&, const OverheadPart&);
 struct OccluderBox final {
     GYO::Engine::Physics3d::Cuboid box;
     GYO::Engine::Physics3d::Pose pose;
+    GYO::Kernel::EntityId owner = 0;  // the thing it is the box of
 };
 struct Occluders final {
     const GYO::Engine::Physics3d::BoxSet* walls = nullptr;  // none: not built yet
     std::span<const OccluderBox> boxes;
 };
 
-// Whether something drawn stands between `from` and `to`. A box `to` is inside does not (a sound from a door's leaf is
-// not behind the leaf), nor one the segment only touches at `to` (a thing against a wall).
-[[nodiscard]] bool Occluded(const Occluders& occluders, GYO::Engine::Math::Vec3 from, GYO::Engine::Math::Vec3 to);
+// Whether something drawn stands between `from` and `to`. The box of `except` does not (a thing does not hide its own
+// label), nor a box `from` or `to` is inside (a sound from a door's leaf is not behind the leaf; an eye in a leaf
+// swinging past does not see through it), nor one the segment only touches at `to` (a thing against a wall).
+[[nodiscard]] bool Occluded(const Occluders& occluders, GYO::Engine::Math::Vec3 from, GYO::Engine::Math::Vec3 to,
+                            GYO::Kernel::EntityId except = 0);
 
 // Where an overhead label goes on the HUD's 2D layer this frame, or why it does not show.
 enum class OverheadHidden : std::uint8_t {
@@ -67,12 +70,12 @@ using OverheadPlacement = std::variant<GYO::Engine::Math::Vec2, OverheadHidden>;
 
 // The world camera (its derived values and where it is) and the HUD camera: the anchor's point on the world camera's
 // picture (camera's WorldToViewport, Bevy's world_to_viewport), then that point on the HUD camera's 2D plane
-// (ViewportToWorld2d, Bevy's viewport_to_world_2d). The cheap reasons first; what stands between last. There is no
-// distance limit: what the world camera draws gets its label.
+// (ViewportToWorld2d, Bevy's viewport_to_world_2d). The cheap reasons first; what stands between last (not the
+// labelled thing's own box). There is no distance limit: what the world camera draws gets its label.
 [[nodiscard]] OverheadPlacement PlaceOverhead(const GYO::Engine::Camera::ComputedCamera& world,
                                               const GYO::Engine::Transform::GlobalTransform& worldView,
                                               const GYO::Engine::Camera::ComputedCamera& hud,
                                               const GYO::Engine::Transform::GlobalTransform& hudView, GYO::Engine::Math::Vec3 anchor,
-                                              const Occluders& occluders);
+                                              const Occluders& occluders, GYO::Kernel::EntityId labelled = 0);
 
 } // namespace object_fps_pvp::client

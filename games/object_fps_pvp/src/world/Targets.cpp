@@ -118,7 +118,7 @@ std::optional<SceneData> ReadTarget(const Json::ObjectView& data, std::string& e
         shape.bar = Bar(data::Member(data, "overhead"));
         if (data::HasMember(data, "name")) {
             shape.name = data::String(data::Member(data, "name"), "name");
-            if (shape.name.size() > kMaxTargetNameBytes) throw std::runtime_error("name is longer than 64 bytes");
+            if (shape.name.size() > kMaxTargetNameBytes) throw std::runtime_error("name is longer than " + std::to_string(kMaxTargetNameBytes) + " bytes");
         }
         shape.color = data::Vector3(data::Member(data, "color"), "color");
         for (const float channel : {shape.color.x, shape.color.y, shape.color.z}) {
