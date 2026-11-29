@@ -1,6 +1,6 @@
 # I1 武器實體掛在玩家的裝備欄：事前宣告（`v8-arch-gyo2-inventory-i1`）
 
-任務卡（原 W1 卡）2026-11-29；修訂 1（同日）反映 net 批 #393（head `5463c8c3`）的四條契約（第 3.3、3.5 節；Q-A、Q-C 依 #393 的決定）；修訂 2（2026-11-30）統合宣告的 A 已定為 (A1)（HANDOFF `v8-arch-gyo2-inventory-i1-a`）；修訂 3（同日）B 已定為 (B1)（`-inventory-i1-b`，第 1 節第 6 點）。這份是 I1 的事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。
+任務卡（原 W1 卡）2026-11-29；修訂 1（同日）反映 net 批 #393（head `5463c8c3`）的四條契約（第 3.3、3.5 節；Q-A、Q-C 依 #393 的決定）；修訂 2（2026-11-30）統合宣告的 A 已定為 (A1)（HANDOFF `v8-arch-gyo2-inventory-i1-a`）；修訂 3（同日）B 已定為 (B1)（`-inventory-i1-b`，第 1 節第 6 點）；修訂 4（同日）C 已定（`-inventory-settlement`：結算屬於遊戲層、寫不寫回由地圖或模式定；I1 不碰）。這份是 I1 的事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。
 
 **來歷**：原本是 W1 的宣告（`v8-arch-gyo2-weapon-data`，檔名 `weapon-data-declaration.zh-Hant.md`，head `cd3bdf22`、`fee16c81`）。使用者審過以後把 W1 併進 I1、當第一步（`v8-arch-gyo2-weapon-data-merge-into-i1`，推翻 F1），A、B、C 三點定為 A1、B（武器圖鑑、不用過渡期寫法、只有訓練圖擺武器）、C3（`-weapon-data-a`／`-b`／`-c`）。W1 的內容沿用在第 2 節。
 
@@ -27,7 +27,7 @@
 
 | 做 | 不做（誰做） |
 |---|---|
-| 統合 S1 武器規則表、S2 物品定義表、S3 物品實體、S4 `ItemIn`、S5 裝備欄、S6 `ActiveItem`；S7 的 Match 端入口 | S7 的 Client 端、wire、回覆、結算（存檔批）；Gateway D7 的存檔服務（存檔批拿掉） |
+| 統合 S1 武器規則表、S2 物品定義表、S3 物品實體、S4 `ItemIn`、S5 裝備欄、S6 `ActiveItem`；S7 的 Match 端入口 | S7 的 Client 端、wire、回覆、這局結果的寫回（存檔批）；結算的內容與畫面、這局怎樣算結束（遊戲與地圖）；Gateway D7 的存檔服務（存檔批拿掉） |
 | C3：Client 從 `weapon.json` 找第一人稱與第三人稱定義檔，畫 `ActiveItem` 那一件 | 多把同時的切換顯示、收槍拔槍片段、第三人稱 `sockets`／`grip`（#384） |
 | `rulesDigest` 收武器表與物品表；`CharacterDigest` 收裝備欄 | `OnGround`、撿起、訓練圖的那一把（I2） |
 | 物品實體與 `ActiveItem` 的登記（權威、複製、回滾） | 作者關係的複製機制（net 批；I1 只登記 `ItemIn` 要被複製） |
@@ -291,7 +291,7 @@ v8-arch-gyo2-inventory-i1（一個 PR：#390，開向 gyo2）
 
 ## 9. 要使用者決定的點
 
-這一份自己的決定點只有一個；其他的在統合宣告第 5 節（A～E），這一份照它們的推薦寫；A 已定為 (A1)（`-inventory-i1-a`）、B 已定為 (B1)（`-inventory-i1-b`），C～E 待定。
+這一份自己的決定點只有一個；其他的在統合宣告第 5 節（A～E），這一份照它們的推薦寫；A 已定為 (A1)（`-inventory-i1-a`）、B 已定為 (B1)（`-inventory-i1-b`）、C 已定（`-inventory-settlement`），D、E 待定。
 
 | # | 問題 | 選項 | 推薦 | 證據 |
 |---|---|---|---|---|
