@@ -1161,7 +1161,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
    - 抽取時以 shader 的反射（`ShaderVariantData::parameters`）打包，**照 Godot**：照 shader 的參數逐一走，材質給了就寫在它的位移、沒給就是零；材質給了 shader 沒有的名字、或元素數對不上型別的，不用。那個 draw **照畫**，`MeshRenderStatus` 計數、記最後一個名字（告訴外面發生了什麼，不替作者決定）。具名參數配上沒有反射的 shader（內建、以名字指的）→ 資料錯誤，同第 6 點跳過、計數。
    - 兩個 variant 的排法相同（工具在建置時保證，第 3 點），所以一份 bytes 給兩邊（B1 的 `ExtractedMaterial` 不變）。顏色值照給的寫，不像 Godot 依目標轉線性（B1：線性 variant 自己解碼）。
 8. **材質檔**（第 2 步）：
-   - `MaterialLoader`（type `material`、format `json`，在 `render`；`render` 的依賴加 `json`，`config/modules.csv` 那一列）。Output 就是 `Material3d`（Bevy 的 `StandardMaterial`、Godot 的材質 resource 都是 asset）。欄位：`shader`（`ShaderData` 的 id，或 `{"builtin": {"encoded": …, "linear": …}}` 指內建的名字）、`parameters`（物件：名字→數字的陣列）、`textures`（陣列，**照 shader 的取樣順序**：`{image, filter}`；具名的貼圖是 RC-B2-2）、`blend`、`depth_test`、`depth_write`、`cull`。
+   - `MaterialLoader`（type `material`、format `json`，在 `render`；`render` 的依賴加 `json`，`config/modules.csv` 那一列）。Output 就是 `Material3d`（Bevy 的 `StandardMaterial`、Godot 的材質 resource 都是 asset）。欄位：`shader`（`ShaderData` 的 id，或 `{"builtin": {"encoded": …, "linear": …}}` 指內建的名字）、`parameters`（物件：名字→數字的陣列）、`textures`（陣列，**照 shader 的取樣順序**：`{image, filter, format}`，`format` 可省、跟 B4 的 `MaterialTexture::format`，見第 18.3 節末的 B4 協調；具名的貼圖是 RC-B2-2）、`blend`、`depth_test`、`depth_write`、`cull`。
    - loader 只能宣告參考：shader 與圖以 `AssetRef` 記下（`LoadContext`）。所以 `Material3d::shader` 的型別從 `MaterialShader` 改成 **`ShaderRef = variant<MaterialShader（內建的兩個名字）, Asset::Handle<ShaderData>, Asset::AssetRef<ShaderData>, shared_ptr<const ShaderData>>`**（Bevy 的 `ShaderRef{Default, Handle, Path}`；`ImageRef` 的先例），`ImageRef` 加 `Asset::AssetRef<Image::ImageData>` 那一種；`MeshMaterial3d` 加 `Asset::Handle<Material3d>` 那一種（`ModelRef` 的先例）。抽取時經 `AssetView` 解析；shader 或圖還沒載好就不畫（同圖，Bevy 的 `ShaderNotLoaded` 重試）。
    - 熱重載（換掉材質檔或 shader 檔）是 B3；B2 的形狀讓它成立：新的值＝新的 `Material3d`／`ShaderData`＝新的 id。
 
@@ -1177,7 +1177,13 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 
 **和 Godot 比**：共通流程向登記的平台要編譯器、參數具名且從 shader 反射、打包照 shader 的參數走（沒給的填零、shader 沒有的不用）——三點照 Godot。不同的是：Godot 在執行時也能編（烘好的只是快取），gyo2 只有離線；Godot 有 uniform 的預設值（shader 語言的 `= value`），HLSL 的 cbuffer 沒有，所以沒給就是零；Godot 依目標把顏色轉線性，gyo2 交給線性 variant 自己解碼（B1）。
 
-**B4 的協調**（B4 卡同時在寫宣告）：兩批都會碰 `Drawables.hpp`（B2 改 `Material3d::shader`、`parameters` 的型別；B4 加 `StandardMaterial` 產生 `Material3d`）、`ShaderAbi.hpp`（B4 可能加光的 uniform、動材質的 slot）、`MeshRenderModule.cpp`、`GPUDevice.cpp`、`plugins/sdl_gpu/CMakeLists.txt`（B4 加內建 shader）、`ShaderTool.cpp`（B4 的 `TONEMAP_IN_SHADER` variant 也要 define）、本宣告的節號與開頭的狀態列。做法：(1) 材質 slot 的規則只在 `ShaderAbi.hpp`，B2 的 loader 讀它，B4 改 slot 時遊戲 shader 的判斷跟著變、不必協調兩份；(2) B2 的工具的 define 入口給內建模式也開（`--define`），B4 要用就用，不必等；(3) 誰後合併誰 fetch＋merge `gyo2` 跟上（不 rebase），衝突照兩邊的宣告解，語意衝突（例：B4 的 slot 和 B2 的「參數在 slot 0」不相容）停下交主會話；(4) 節號：B2 用第 18 節，B4 若也寫第 18 節，後合併的改號。
+**B4 的協調**（B4 卡同時在寫宣告）：兩批都會碰 `Drawables.hpp`（B2 改 `Material3d::shader`、`parameters` 的型別；B4 加 `StandardMaterial` 產生 `Material3d`）、`ShaderAbi.hpp`（B4 可能加光的 uniform、動材質的 slot）、`MeshRenderModule.cpp`、`GPUDevice.cpp`、`plugins/sdl_gpu/CMakeLists.txt`（B4 加內建 shader）、`ShaderTool.cpp`（B4 的 `TONEMAP_IN_SHADER` variant 也要 define）、本宣告的節號與開頭的狀態列。做法：(1) 材質 slot 的規則只在 `ShaderAbi.hpp`，B2 的 loader 讀它，B4 改 slot 時遊戲 shader 的判斷跟著變、不必協調兩份；(2) B2 的工具的 define 入口給內建模式也開（`--define`），B4 要用就用，不必等；(3) 誰後合併誰 fetch＋merge `gyo2` 跟上（不 rebase），衝突照兩邊的宣告解，語意衝突（例：B4 的 slot 和 B2 的「參數在 slot 0」不相容）停下交主會話；(4) 節號：B2 用第 18 節，B4 用第 19 節（B4 卡 2026-11-30 通知）。
+
+**B4 已通知的協調點**（B4 宣告 draft #396，未核准、可能再改；共享筆記 `gyo2-render-b4-coordination.zh-Hant.md`）：
+- `Mesh3DVarying` 在後面多 `worldPosition`、`worldNormal`、`worldTangent`；遊戲的材質 shader 照 include `Mesh3D.hlsli` 就拿得到，B2 不另做。
+- Engine 的光是兩個 fragment storage buffer，接在材質的貼圖之後（space2，`GYO_LIGHTING_FIRST_REGISTER`），宣告 0／1／2 個。**B2 的 loader 對 `use: material` 的判斷要接受這條**：storage buffer 的規則也寫成 `ShaderAbi.hpp` 的一個函式（同 `MaterialUniformBuffersAccepted`），loader 只呼叫它。B2 先合併時，loader 只接受 0 個（現在的 ABI）、B4 合併 gyo2 時改那個函式；B4 先合併時，B2 照它寫。反射本來就帶 storage buffer 數（第 18.3 節第 4 點的 `resources`），工具不必改。C1 的 `AbiMismatch` 案跟著那個函式的版本寫。
+- `MaterialTexture` 多 `TextureFormat format`（預設 `Rgba8Unorm`）：B2 的材質檔的 `textures` 每項多一個可省的 `format`（`rgba8_unorm`／`rgba8_unorm_srgb`；沒寫＝預設）。B4 先合併就照它的列舉寫；B2 先合併就先不寫這個欄位，B4 合併時加（材質檔的格式 version 不變：可省的欄位）。
+- `Vertex3D` 變 48 bytes：B2 不碰頂點。
 
 ### 18.4 判定（合併前）
 
