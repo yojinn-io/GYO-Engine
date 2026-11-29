@@ -48,7 +48,7 @@ Owner：渲染管線線 B1 的卡片。分支 `claude/gyo2-render-b1`（從 `gyo
   - `plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp:1346`：`RecordMeshes` 的區域變數 `fragment` 遮住成員 `State::fragment`（2D pass 的 shader）。
   - 本機（Apple clang）不出這種警告，所以本機的建置沒看到。
 - **修正**：改名，不用 pragma、不動基準。`BeginFrame` 的參數改成 `frameNameTable`（同 `DrawFrame` 的參數）；材質的 shader 改叫 `shader`（同 `RecordPassFullscreen` 的區域變數）。find 因而改寫的突變 3 個（`tm-frames-not-counted`、`tm-unmapped-recorded`、`mt-no-shader-not-counted`）。本機 `render.*`、`sdl_gpu.*`（去掉 `budget`、`frames`）20/20；重跑相關突變 10/10 killed（`gpu_debug` 的 3 個、`GPUDevice.cpp` 裡材質的 6 個、`gh-unlit-bytes`）。
-- **第二次**：見本批最後一個 commit 之後的回報（run id 寫在 PR）。
+- **第二次**：手動 dispatch run `46293491147`（head `682fe5b8`）：**success**。`L1 / windows-x64`、`L1 / macos-arm64`、`L1 / linux-x64` 三個 job 都 success（Linux 的 `-L gpu` 在 Xvfb＋Lavapipe 下跑，含 `sdl_gpu.material`）。之後只改這份 dev_log 時沿用這一次。
 
 ## 突變
 
@@ -89,7 +89,7 @@ Owner：渲染管線線 B1 的卡片。分支 `claude/gyo2-render-b1`（從 `gyo
 
 ## 已知缺口、沒跑的
 
-- **Windows D3D12、Linux Lavapipe** 的 GPU 行為本機沒有跑：交 L1（Linux 的 `-L gpu` 在 Xvfb 下跑 `sdl_gpu.material`）。
+- **Windows D3D12** 的 GPU 像素沒有驗（L1 的 Windows 只跑 cpu／shader）；Linux Lavapipe 由 L1 跑過（`46293491147`）。
 - `sdl_gpu.budget`（量測）、`sdl_gpu.frames`（要開視窗）沒跑。
 - 純粹 Code Review 只看了 `8843d3d1..431ac1b1`，修訂 1 的修正沒有再審。
 - 沒有貼圖的材質能過，是靠 DXC 剝掉沒用到的 `meshTexture`（`Mesh3D.hlsli` 宣告的）；沒有寫成測試（設計審查 N5，不改）。
