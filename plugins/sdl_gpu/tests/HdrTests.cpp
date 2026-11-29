@@ -120,8 +120,8 @@ R::PassFullscreen Light(const R::TextureId target, const std::array<float, 4> li
     return pass;
 }
 
-// A 2D rectangle in pixels (y down), opaque.
-void Quad2D(R::Pass2D& pass, const Rect r, const R::Color8 colour) {
+// A 2D rectangle in pixels (y down), opaque, sampling texture (the white one by default).
+void Quad2D(R::Pass2D& pass, const Rect r, const R::Color8 colour, const R::TextureId texture = {}) {
     const auto base = static_cast<std::uint32_t>(pass.vertices.size());
     pass.vertices.push_back({{r.x, r.y}, {0.0F, 0.0F}, colour});
     pass.vertices.push_back({{r.x + r.width, r.y}, {1.0F, 0.0F}, colour});
@@ -129,7 +129,7 @@ void Quad2D(R::Pass2D& pass, const Rect r, const R::Color8 colour) {
     pass.vertices.push_back({{r.x, r.y + r.height}, {0.0F, 1.0F}, colour});
     const auto first = static_cast<std::uint32_t>(pass.indices.size());
     for (const std::uint32_t i : {0U, 1U, 2U, 0U, 2U, 3U}) pass.indices.push_back(base + i);
-    pass.draws.push_back(R::Draw2D{R::TextureId{}, R::BlendMode::Opaque, std::nullopt, first, 6, 0});
+    pass.draws.push_back(R::Draw2D{texture, R::BlendMode::Opaque, std::nullopt, first, 6, 0});
 }
 
 // A 3D pass of one unlit rectangle over world x 0..4 (the left half) at depth 0.5, world x 0..8 and y 0..8 to clip.
@@ -220,7 +220,7 @@ TEST_CASE("sdl_gpu hdr: the unlit 3D pass and a clear on a picture, through no c
     CHECK_MESSAGE(through.Near(4, 0, 8, 8, kClear), "[gh-clear-decoded] the clear colour stands on the picture for its light");
 }
 
-TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an sRGB texture's once, a bytes texture's decoded") {
+TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an sRGB texture's once, a bytes texture's decoded, in 2D and 3D") {
     HdrCase c;
     const R::TextureId picture = c.HdrPicture();
     // A 2D pass of a colour above the decoding's toe on the picture, through no curve: its bytes again (decoded on the
@@ -233,7 +233,8 @@ TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an 
     flat.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
     const Picture p = c.Frame(flat);
     CHECK_MESSAGE(p.Near(0, 0, 8, 8, kColour), "[gh-2d-linear] a 2D pass's colour stands on the picture for its light");
-    // The same bytes in an sRGB texture (sampled as linear light) and in a bytes texture, each times white in a 3D pass.
+    // The same bytes in an sRGB texture (sampled as linear light) and in a bytes texture, each times white in a 2D pass
+    // and in a 3D pass.
     const std::vector<std::uint8_t> pixel{188, 188, 188, 255};
     const R::TextureId srgb = c.textures.Create(R::TextureDesc{1, 1, R::TextureFilter::Nearest, R::TextureFormat::Rgba8UnormSrgb}, pixel);
     const R::TextureId bytes = c.textures.Create(R::TextureDesc{1, 1, R::TextureFilter::Nearest, R::TextureFormat::Rgba8Unorm}, pixel);
@@ -248,6 +249,17 @@ TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an 
         const Picture q = c.Frame(solid);
         CHECK_MESSAGE(q.tally.skippedDraws == 0, std::string(tag) << " drawn: " << q.tally.lastRefusal);
         CHECK_MESSAGE(q.Near(0, 0, 4, 8, R::Color8{188, 188, 188, 255}), std::string(tag));
+    }
+    for (const auto& [texture, tag] : {std::pair{srgb, "[gh-2d-srgb-texture-once] an sRGB texture's texel in a 2D pass is not decoded twice"},
+                                       std::pair{bytes, "[gh-2d-bytes-texture-decoded] a bytes texture's texel in a 2D pass is decoded"}}) {
+        R::RenderCommands solid;
+        R::Pass2D sampled = On(picture, R::Color8{0, 0, 0, 255});
+        Quad2D(sampled, Rect{0, 0, 8, 8}, R::Color8{255, 255, 255, 255}, texture);
+        solid.passes.push_back(std::move(sampled));
+        solid.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
+        const Picture q = c.Frame(solid);
+        CHECK_MESSAGE(q.tally.skippedDraws == 0, std::string(tag) << " drawn: " << q.tally.lastRefusal);
+        CHECK_MESSAGE(q.Near(0, 0, 8, 8, R::Color8{188, 188, 188, 255}), std::string(tag));
     }
 }
 
