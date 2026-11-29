@@ -1192,6 +1192,14 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 - **G2**（gpu，Mac 的 Metal）：G1 同一組在本機 Metal 跑（L1 的 macOS 只跑 cpu|shader；這台 Mac 只跑這個）。
 - **M**：既有測試照過（`render.*`、`camera.module`、`sdl_gpu.*`、`ui.*`、`object_fps_pvp.*`、`build.*`、`cmake.*`）；第 18.5 節的突變全部 killed。
 
+**在哪台機器跑**（使用者 2026-11-30 定的算力分工，經主會話轉：「照這樣分工，轉給 B2 和 B4」）：
+
+- **Linux 主機 192.168.3.20**（SSH 只用 `-i ~/.ssh/id_ed25519_karasu_yomi -o IdentitiesOnly=yes`；工作資料夾 `~/Workspace/render-b2`，從 GitHub clone／fetch 本分支；不改主機設定，要 sudo 的交使用者）：建置、cpu、shader（S1）、Python 與 cmake 的測試（C1～C6）、突變，以及 **GPU 測試（G1 與既有的 `gpu` 標籤）——在 llvmpipe（Lavapipe）上跑，推上去之前先在這裡跑一遍**。L1 的 linux-x64 跑的就是 Lavapipe，所以像素比對的結果和 CI 一致。
+- **指定裝置，不讓系統自己挑**：照 L1 的做法（`.github/workflows/cross-platform.yml:166-186`）——找 `/usr/share/vulkan/icd.d/lvp_icd*.json` 且只有一個，`VK_DRIVER_FILES` 與 `VK_ICD_FILENAMES` 都指它，`SDL_VIDEODRIVER=x11`、`SDL_AUDIODRIVER=dummy`、`XDG_RUNTIME_DIR` 設成自己的暫存目錄，在 `xvfb-run -a -s '-screen 0 1920x1080x24'` 底下先存一份 `vulkaninfo --summary`（證據：確認是 llvmpipe）再跑 `ctest -L gpu`。這台另有 `nvidia_icd.json`（`nvidia-smi` 連不上驅動，不處理、不改設定），只要上面兩個變數指著 Lavapipe 就不會被挑到。
+- **AMD Radeon 680M（RADV）**：只拿來看效能、或抓真顯示卡才有的問題；它的像素可能和 Lavapipe 差幾個值，**不當 CI 的對照**，判定的期待值不照它調。要在它上面跑重的量測先問（`warn-before-heavy-local-runs`）。
+- **這台 Mac**：只跑 Metal 上的 GPU 測試（G2）。
+- 每次執行都加逾時（Python，逾時殺整個行程群組），跑完確認程序結束；證據（`vulkaninfo`、ctest 的 junit 與 log、突變結果）放主 checkout 的 `build/evidence/v8-arch-gyo2-render-b2/`。
+
 **改判定的檢證**（改的每一項寫守的性質、放寬面、收緊面、另有判定守著、證據）：
 
 | 判定 | 守的性質 | 放寬面 | 收緊面 | 另有判定守著 | 證據 |
