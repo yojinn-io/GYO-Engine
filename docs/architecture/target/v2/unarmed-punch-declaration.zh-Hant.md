@@ -9,9 +9,16 @@
 修訂 3（2026-11-30）：**使用者在本卡改了方向，推翻 A1**。原話（依序）：「Punch 其實可以把他當成一個武器，默認持有的，放下武器就默認有這個」；卡片問兩題，使用者選「武器圖鑑裡一把，非物品（推薦）」「有槍時也能主動收槍」；卡片給看法後：「可以，照這個寫修訂 3，轉給主會話」。改了的地方：
 - **A**：A1（角色資料 `unarmed`）→ **A4：拳頭是武器圖鑑裡的一把預設武器，不是物品**（第 4.1 節）。拿掉 `UnarmedRules`、`UnarmedTiming`、`JudgeAttack`：揮拳就是用預設武器開一槍，走開槍的同一條路。
 - **新功能：主動收槍**：有槍時也能收起來換成拳頭（第 4.9 節）。原本在「不做」。
-- **新的決策點 G～J**（第 10 節）：收槍鍵、拳頭的拔出收起片段、手臂片段放哪、武器表的兩層由誰改。
+- **新的決策點 G～J**（第 10 節）：收槍鍵、拳頭的拔出收起片段、手臂片段放哪、武器表的兩層由誰改（修訂 4 已定）。
 - B1、C1、D1、E1、F1 的決定不變；D1、E1 的寫法跟著 A4 調整（第 4.6、4.7 節）。
 - 這一版要使用者再核准一次（第 10 節的改判與新決策點）。
+
+修訂 4（2026-11-30）：使用者在主會話對第 10.3 節的決定（HANDOFF `v8-arch-gyo2-unarmed-punch-g-j`；**還不是核准**）。原話：「收槍鍵：長按F」「拳頭的拔出、收起動畫：照建議」「手臂揮拳片段放哪：照建議」「weapon.json 拆兩層的改動誰來做：照建議」。照這個改：
+- **G：長按 F**（使用者自己提的，不是卡片推薦的 G1 另設 `X`）。長按在 Client 判、門檻是資料（初值 0.4 s）、短按 F 沒有意思（第 4.9.1 節）。
+- **H1**：拳頭不做拔出、收起片段，各 0.1 s。
+- **I1**：手臂片段放 `weapons/fists/viewmodel/animations/`（推翻 `-weapon-model-draw-hide-emptyhand` (4)）；交付規格的檔名與位置跟著改（第 4.7.1 節）。
+- **J1**：`weapon.json` 的兩層（與 `world` 選填）在 I1 裡一開始就做，由主會話轉給 I1 卡；本份不再自己定一份形狀，改寫成「照 I1 的兩層」。
+- 要使用者在主會話核准這一版。
 
 **使用者原話**（最初）：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 
@@ -29,15 +36,15 @@
 2. 按下那一步，Match 從你的眼睛沿視線往前判 1.5 m：打到人就扣血（打頭照被打的人的部位倍率加倍），打到牆就停在牆上。
 3. 0.5 秒內再按不會再打（冷卻）。
 
-撿起槍（I2）、換到槍（`1`）以後，左鍵就是開槍。按收槍鍵（暫定 `X`，決策點 G），槍播 `Hide` 收起來，手上換回拳頭；按 `1` 再拿出槍。死了重生，回到第 1 把槍（沒有槍就是拳頭）。
+撿起槍（I2）、換到槍（`1`）以後，左鍵就是開槍。**長按 F**（約 0.4 秒），槍播 `Hide` 收起來，手上換回拳頭；按 `1` 再拿出槍。死了重生，回到第 1 把槍（沒有槍就是拳頭）。
 
 ### 0.2 結論
 
 - **前提：作者能處理**。全部是遊戲層的資料、component、System；Engine 不改（命中判定是開槍現有的 `CastRay`，第一人稱用現有的載入路徑）。
 - **拳頭是武器圖鑑裡的一把預設武器，不是物品**（A4，使用者定）：`weapons/fists/weapon.json`，和 Nailer、AK 同一種定義；角色資料寫 `default_weapon` 指到它（怪物可以指到別的）。拳頭不生成物品實體、不佔裝備欄、不進存檔、不能撿起或丟下；`ActiveItem{0}` 的意思從「空手」變成「用預設武器」。
 - **揮拳＝用預設武器開一槍**：`UseWeapons`、`JudgeShots` 照舊，讀「目前的武器」時，`ActiveItem{0}` 就是持有者的預設武器；數值經 `FinalWeaponRules`（參數形狀不變）。預設武器的時序 `WeaponTiming` 放在持有者（玩家）身上。
-- **武器表要分兩層**：`rules` 只放所有武器都有的（傷害、最大傷害、射程、冷卻）；彈匣、換彈、口徑放進選填的 `rules.magazine`。拳頭沒有 `magazine`＝不用彈藥、不能換彈。`world`（第三人稱模型）也改成選填。這是改 I1 定的共用形狀 S1；誰來改是決策點 J。
-- **`PlayerInput` 的欄位不改**；#384 的 `select` 多一個保留值「換到預設武器」，給收槍用（第 4.9 節）。
+- **武器表分兩層，由 I1 做**（J1，已定）：所有武器都有的欄放 `rules`，彈匣、換彈、口徑放選填的一層；`world` 選填。本份照 I1 定的形狀用，不另定一份。拳頭沒有彈匣那一層＝不用彈藥、不能換彈。
+- **`PlayerInput` 的欄位與 codec 都不改**；#384 的 `select` 多一個保留值「換到預設武器」。長按 F 在 Client 判，到門檻的那一步送一次這個值（第 4.9 節）。
 - **命中判定**：視線射線，長度＝拳頭的 `shot_range`（B1，已定）；**時間點**：按下那一步就判（C1，已定）。
 - **第三人稱**：UAL1 的 `Punch_Jab`、`Punch_Cross` 輪流（D1，已定）；哪一把武器開槍時上半身播什麼，寫在武器的 `rules.body_action`（拳頭＝`punch`、槍＝`shoot`），Match 的 hitbox 姿勢照它。
 - **第一人稱**：使用者在 Blender 做手臂片段（E1，已定）；掛在拳頭的 `viewmodel` 定義底下，和 Nailer、AK 同一條路（第 4.7 節）。
@@ -61,7 +68,7 @@
 | P10 | 拔槍 `Draw`、收槍 `Hide` 是武器的片段，放 `weapons/<weapon>/viewmodel/animations/`；空手的第一人稱片段放 `characters/player/arms/animations/` | 使用者（2026-11-28） | `-weapon-model-draw-hide-emptyhand` (1)(4)；拳頭變成武器後，(4) 要不要改成跟著武器放，是決策點 I |
 | P11 | 換槍：舊武器 `Hide` 播完 → 換 → 新武器 `Draw`；`select` 指到空格或目前那一格時不理 | 使用者（#384 已核准） | #384 第 4.2 節規則 1～4、`-weapon-model-draw-hide-emptyhand` (2)；收槍照同一套（第 4.9 節） |
 | P12 | I1、I2、存檔批三批接著合，中間不插別批 | 使用者 | `-inventory-i1-b`（B1）；F1 |
-| P13 | 武器定義 `weapon.json` 的 `rules` 6 欄＋`caliber` 全部必填、程式不留預設；`viewmodel`、`world` 必填 | 作者（I1 定的 S1） | I1 宣告第 2.3 節、統合 S1；A4 要改它（決策點 J） |
+| P13 | 武器定義 `weapon.json` 的形狀（S1）由 I1 定：J1 之後是兩層（所有武器都有的欄＋選填的彈匣那一層）、`world` 選填 | 作者（I1 定的 S1） | I1 宣告第 2.3 節、統合 S1；J1（HANDOFF `v8-arch-gyo2-unarmed-punch-g-j`） |
 
 ---
 
@@ -156,43 +163,18 @@
 
 **A4（使用者 2026-11-30 在本卡定，推翻 A1）：拳頭是武器圖鑑裡的一把預設武器，不是物品。**
 
-`weapons/fists/weapon.json`（照決策點 J 的兩層形狀；`version` 在 J1 時是 I1 定的 1，J2 時本批升成 2；`hide_seconds`、`draw_seconds`、`automatic` 是 #384 加的欄）：
+`weapons/fists/weapon.json`。**武器表的兩層與 `world` 選填照 I1 定的形狀**（J1，HANDOFF `v8-arch-gyo2-unarmed-punch-g-j`：主會話把兩層的內容轉給 I1 卡，I1 一開始就做）；本份不另定欄名與版本，只寫拳頭要什麼：
 
-```json
-{
-  "version": 1,
-  "rules": {
-    "shot_damage": 15,
-    "maximum_shot_damage": 30,
-    "shot_range": 1.5,
-    "cooldown_seconds": 0.5,
-    "automatic": false,
-    "hide_seconds": 0.1,
-    "draw_seconds": 0.1,
-    "body_action": "punch"
-  },
-  "viewmodel": "viewmodel/fists_viewmodel.json"
-}
-```
+- 所有武器都有的那一層：傷害 15、最大傷害 30、射程 1.5 m、冷卻 0.5 s，加 #384 的 `automatic: false`、`hide_seconds: 0.1`、`draw_seconds: 0.1`（H1），加本批的 `body_action: "punch"`。
+- **沒有**彈匣那一層（容量、換彈、口徑）＝不用彈藥、不能換彈。
+- **沒有** `world`（第三人稱手上不畫東西）；`viewmodel` 指到 `viewmodel/fists_viewmodel.json`（第 4.7 節）。
 
-射釘槍照同一種形狀，多一層 `magazine`（值和 I1 的一樣，不改行為）：
+卡片當初給 I1 的形狀建議（修訂 3，主會話已轉給 I1 卡；**以 I1 合併後的形狀為準**）：`rules` 放傷害、最大傷害、射程、冷卻，必填；彈匣、換彈時間、口徑放進選填的 `rules.magazine`，有就三欄都必填、沒有就三欄都沒有（不把三個欄各自改成選填，免得多出「有容量沒有口徑」這種要擋的組合）；`world` 選填。
 
-```json
-"rules": {
-  "shot_damage": 25, "maximum_shot_damage": 50, "shot_range": 100, "cooldown_seconds": 0.16666666666666666,
-  "automatic": false, "hide_seconds": …, "draw_seconds": …, "body_action": "shoot",
-  "magazine": { "capacity": 12, "reload_seconds": 1.5, "caliber": "nail" }
-},
-"viewmodel": "viewmodel/nailer_v2_viewmodel.json",
-"world": "world/character.json"
-```
-
-- **兩層的意思**：`rules` 放每一把武器都有的（傷害、最大傷害、射程、冷卻，＋#384 的三欄、本批的 `body_action`），全部必填；`rules.magazine` 選填，**有＝用彈匣**（容量、換彈時間、口徑都必填），**沒有＝不用彈藥、不能換彈**。不把三個欄各自改成選填：「有彈匣」是一件事，三個欄要一起有或一起沒有，分開選填就多出「有容量沒有口徑」這種不合法的組合要擋。
-- **`world` 改選填**：沒有＝第三人稱手上不畫東西（拳頭）。`viewmodel` 仍必填（拳頭的第一人稱是手臂，第 4.7 節）。
-- **`body_action`**（本批新加，必填）：這把武器開槍時第三人稱的上半身播哪一組：`shoot`（現在的 `Pistol_Shoot`）或 `punch`（`Punch_Jab`／`Punch_Cross` 輪流）。它會改 Match 算 hitbox 用的姿勢，所以放在 `rules`、進 `rulesDigest`，不放 Client 才讀的 `world` 檔。
+- **`body_action`**（本批新加，所有武器必填；射釘槍、AK 填 `shoot`）：這把武器開槍時第三人稱的上半身播哪一組：`shoot`（現在的 `Pistol_Shoot`）或 `punch`（`Punch_Jab`／`Punch_Cross` 輪流）。它會改 Match 算 hitbox 用的姿勢，所以放在 `rules`、進 `rulesDigest`，不放 Client 才讀的 `world` 檔。
 - **欄名**：拳頭也用 `shot_damage`、`shot_range` 這些名字；改名不在本批（設計審查看）。
 - `weapons/weapons.json` 列 `fists/weapon.json`。`items/items.json` **不列**拳頭（不是物品）。
-- **角色資料**：`characters/player/character.json`（I1 後 version 3 → 本批 version 4）加必填的 `"default_weapon": "fists/weapon.json"`（路徑相對 `weapons/`，必須在 `weapons/weapons.json` 裡；不在、或指到有 `magazine` 的武器，都是讀檔錯誤——預設武器沒有實體，沒有地方放彈匣）。進 `characterDigest`（存武器表的索引）。
+- **角色資料**：`characters/player/character.json`（I1 後 version 3 → 本批 version 4）加必填的 `"default_weapon": "fists/weapon.json"`（路徑相對 `weapons/`，必須在 `weapons/weapons.json` 裡；不在、或指到有彈匣那一層的武器，都是讀檔錯誤——預設武器沒有實體，沒有地方放彈匣）。進 `characterDigest`（存武器表的索引）。
 - **初值**（第 9.4 節）：我定，使用者打過再改（`-weapon-switch-j` 的做法）。
 
 **為什麼比 A1 好**（卡片給的看法，使用者同意「照這個寫」）：
@@ -203,9 +185,9 @@
 | 開槍與揮拳的路 | 要把判定抽成 `JudgeAttack`，兩個來源各叫一次 | `UseWeapons`、`JudgeShots` 原樣，`ActiveItem{0}` 時「目前的武器」是預設武器 |
 | 第一人稱的定義 | 空手另一份定義、另一條讀法 | `weapon.json` 的 `viewmodel`，和 Nailer、AK 同一條讀法（I1 的 C3） |
 | 收槍 | 要另想「收到哪裡」 | 收到預設武器，照 #384 的換槍（第 4.9 節） |
-| 之後的近戰武器（刀） | 另外再想 | 「沒有 `magazine` 的武器」，刀是物品、拳頭是預設，形狀相同 |
+| 之後的近戰武器（刀） | 另外再想 | 「沒有彈匣那一層的武器」，刀是物品、拳頭是預設，形狀相同 |
 | 數值跟擁有者走 | 拳頭數值在角色 | 拳頭數值在拳頭這把武器；用哪一把當預設在角色（怪物可以指到爪子） |
-| 代價 | 不改 S1 | 改 S1（兩層、`world` 選填、`body_action`），要先改統合宣告（決策點 J） |
+| 代價 | 不改 S1 | S1 要兩層、`world` 選填（J1：由 I1 一開始就做），本批再加 `body_action` |
 
 被比過、沒選的：A1 角色資料 `unarmed`；A2 武器圖鑑的隱含武器（要把三個欄各自改選填、`FinalWeaponRules` 多一個版本）——A4 是 A2 的整理版：兩層形狀取代各自選填，`FinalWeaponRules` 參數不變（下一節）；A3 模式規則表；「一件一直在身上的物品」（使用者在本卡比過、沒選：`ActiveItem` 永遠不是 0、撿起丟下存檔都要排除它）。
 
@@ -216,12 +198,12 @@ I1 第 3.5 節定了「讀玩家的那一件只有一個函式」。本批把它
 | `ActiveItem` | 目前的武器（規則） | 時序 `WeaponTiming` 在哪 | 彈匣 |
 |---|---|---|---|
 | 指到一格、那一格有武器物品 | 那一件的 `Item` → 物品定義 → `weapon` | 那一件物品上（I1） | 那一件的 `Magazine` |
-| `0` | 持有者角色的 `default_weapon` | **持有者（玩家）身上** | 沒有（預設武器不能有 `magazine`） |
+| `0` | 持有者角色的 `default_weapon` | **持有者（玩家）身上** | 沒有（預設武器不能有彈匣那一層） |
 | 指到一格、那一格是空的或不是武器 | 沒有（不開槍、不換彈），照 I1 | — | — |
 
 - `FinalWeaponRules(world, weapon, holder)`（I1 第 2.5 節）的**參數形狀不變**：`weapon == 0` 時回傳 `holder` 角色的預設武器的基礎值（之後的修正值，例如拳套加傷害，一樣在函式裡面找）。
 - 預設武器的 `WeaponTiming`：玩家生成時就給（固定登記、一律存在，和 `ActiveItem` 同一處）；**同一個 component 型別**，私人複製給擁有者、回滾，和物品上的 `WeaponTiming` 一樣。I1 的私人複製 System 是「`ItemIn.holder` 的 `Owner`」，本批加「自己有 `Owner` 的就是自己」。
-- `UseWeapons`：開槍的規則不分武器——活著、可以操作、沒在換槍（#384）、不在冷卻、（有 `magazine` 的）有彈、press `Fire`（`automatic` 看 hold）→ 開一槍：`WeaponTiming.nextShotTick`、`PlayerCombat.lastShotTick`、`++shots`；有 `magazine` 的扣彈。沒有 `magazine` 的武器：按 `R` 不理。
+- `UseWeapons`：開槍的規則不分武器——活著、可以操作、沒在換槍（#384）、不在冷卻、（有彈匣那一層的）有彈、press `Fire`（`automatic` 看 hold）→ 開一槍：`WeaponTiming.nextShotTick`、`PlayerCombat.lastShotTick`、`++shots`；有彈匣那一層的扣彈。沒有彈匣那一層的武器：按 `R` 不理。
 - `JudgeShots`：**原樣**。射程、傷害讀 `FinalWeaponRules`（I1 已是），被打的人的部位倍率讀 `FinalCharacterStats`（I1 已是）。所以修訂 2 的 `JudgeAttack` 抽出不用做了。
 - `ShotRecord`、`HitRecord`、命中標記、受擊聲：原樣。揮拳就是一槍。
 - **`PlayerInput` 不改欄位、不升 codec 版本**：左鍵照舊是 press `Fire`，意思由「目前的武器」決定。
@@ -266,9 +248,9 @@ UAL 的片段照骨名套不上手臂（第 2.4 節：共同骨名 0 個；rest 
 
 A4 之後的接法：
 
-- 拳頭的第一人稱定義 `weapons/fists/viewmodel/fists_viewmodel.json`：**沒有槍的模型**，只有手臂 `arms_model_asset_id`（`object_fps_pvp.model.player.arms`）、片段集、事件、擺放。`model_asset_id` 改選填（沒有＝只畫手臂）。I1 的 C3 照 `weapon.json` 的 `viewmodel` 讀，`ActiveItem{0}` 時讀預設武器的那一份——I1 的「空手什麼都不畫」變成「畫拳頭」。
+- 拳頭的第一人稱定義 `weapons/fists/viewmodel/fists_viewmodel.json`（I1，已定）：**沒有槍的模型**，只有手臂 `arms_model_asset_id`（`object_fps_pvp.model.player.arms`）、片段集、事件、擺放。`model_asset_id` 改選填（沒有＝只畫手臂）。I1 的 C3 照 `weapon.json` 的 `viewmodel` 讀，`ActiveItem{0}` 時讀預設武器的那一份——I1 的「空手什麼都不畫」變成「畫拳頭」。
 - `anchor_node` 用手臂裡的骨頭（`Arms.fbx` 有 `main_j`，或 `RightHand1`），擺放初值照片段第 0 幀算，使用者看畫面調（`-weapon-switch-placement`）。
-- 片段集的角色（`viewmodel.animset.json`）：`Idle`、`Shoot` 必填；`Shoot` 可以寫**一段或兩段**，兩段時照 `shots` 的奇偶輪流（拳頭的左右）；`Reload` 在沒有 `magazine` 的武器可以不寫；`Draw`、`Hide` 看決策點 H。
+- 片段集的角色（`viewmodel.animset.json`）：`Idle`、`Shoot` 必填；`Shoot` 可以寫**一段或兩段**，兩段時照 `shots` 的奇偶輪流（拳頭的左右）；`Reload` 在沒有彈匣的武器可以不寫；`Draw`、`Hide` 可以不寫（拳頭不寫，H1）。
 - `ViewmodelClipAt`（`ClientWorld.cpp:920-933`）：不用加「揮拳」的分支，開槍那一格照輪流選；沒有 `Draw` 時新的一命直接播 `Idle`。
 
 被比過、沒選的：E2 執行期 retarget（`Retarget`＋骨名對照表＋two-bone IK；rest pose 差 87°～114° 的校正與從眼睛看的位置沒試過）；E3 真第一人稱（渲染線）；E4 E2 原型→E1 精修；E5 不畫。
@@ -279,9 +261,9 @@ A4 之後的接法：
 
 | 項目 | 規格 |
 |---|---|
-| **要幾段** | **三段**：待機 1 段＋揮拳**左右手各 1 段**（D1 是左右輪流，第一人稱跟著輪流）。只做得出一段揮拳時，交一段也可以：兩拳都播它。H2 時另加 `Draw`、`Hide` 各一段 |
-| **檔名** | I1（推薦）：`Fists_FPS_Idle.fbx`、`Fists_FPS_Punch_L.fbx`、`Fists_FPS_Punch_R.fbx`（照 `Nailer_FPS_<動作>.fbx`）。I2：`Arms_FPS_Unarmed_Idle.fbx`、`Arms_FPS_Punch_L.fbx`、`Arms_FPS_Punch_R.fbx` |
-| **放的位置** | I1（推薦）：`assets/object_fps_pvp/weapons/fists/viewmodel/animations/`（片段跟著武器走）。I2：`assets/object_fps_pvp/characters/player/arms/animations/`（`-weapon-model-draw-hide-emptyhand` (4) 原樣）。使用者交 FBX 給卡片，卡片放進 repo、登記 catalog。Blender 原始檔放主 checkout 的 `build/art-source/object_fps_pvp/`（I1：`weapons/fists/`；I2：`characters/player/arms/`；不進 git） |
+| **要幾段** | **三段**：待機 1 段＋揮拳**左右手各 1 段**（D1 是左右輪流，第一人稱跟著輪流）。只做得出一段揮拳時，交一段也可以：兩拳都播它 |
+| **檔名** | `Fists_FPS_Idle.fbx`、`Fists_FPS_Punch_L.fbx`、`Fists_FPS_Punch_R.fbx`（照 `Nailer_FPS_<動作>.fbx` 的命名：武器名＋`_FPS_`＋動作） |
+| **放的位置** | repo 的 `assets/object_fps_pvp/weapons/fists/viewmodel/animations/`（I1，已定：片段跟著武器走，推翻 `-weapon-model-draw-hide-emptyhand` (4) 的「空手片段放手臂資料夾」）。使用者交 FBX 給卡片，卡片放進 repo、登記 catalog。Blender 原始檔放主 checkout 的 `build/art-source/object_fps_pvp/weapons/fists/`（不進 git） |
 | **骨架** | 沿用 `Arms.fbx` 的 `Armature` → `Mark23_Root`，53 根骨頭**一根都不改**：名字、父子關係、rest 都和 `Arms.fbx` 相同（載入時照骨名對、要求父骨頭也對上、rest scale 相同，`ClientWorld.cpp:2535-2570`）。槍骨 `main_j`、`Mag_j`、`side_j` 留著、不用動 |
 | **縮放與單位** | `Armature` 縮放 1；匯出的單位和現有的 Nailer 片段相同（FBX 的 UnitScaleFactor 100）。最簡單：用匯出 Nailer 片段的同一組匯出設定 |
 | **檔裡放什麼** | 只放骨架和一個動作（不帶網格、材質、貼圖）。動作名：`Idle`、`Punch_L`、`Punch_R`（匯出後 FBX 裡是 `Armature|Idle` 等，和 Nailer 同一種） |
@@ -291,32 +273,46 @@ A4 之後的接法：
 | **第 0 幀的姿勢** | **待機和兩段揮拳的第 0 幀都是同一個「舉拳護臉」的姿勢**；揮拳的最後一幀回到這個姿勢，互換時不會跳。從相機看：兩個拳頭在畫面下半部左右兩側，不擋準星 |
 | **從哪裡改** | 可以用 UAL1 的 `Punch_Jab`、`Punch_Cross` 在 Blender retarget 到 `Arms` 的骨架當底，再從相機的角度調；也可以直接在手臂骨架上做。UAL 是 T-pose、手臂是持握姿勢（第 2.4 節），retarget 時先對好參考姿勢；社群碰過上臂轉錯（第 3 節，原文未確認） |
 | **看畫面** | 相機照 `nailer_v2_viewmodel.json`（`vertical_fov_degrees` 55、`near_clip` 0.01）。擺放初值由卡片照第 0 幀算，使用者看畫面調 |
-| **拔出、收起** | H1（推薦）：不用做；H2：各做一段，長度等於拳頭的 `draw_seconds`、`hide_seconds` |
+| **拔出、收起** | **不用做**（H1，已定）：拳頭的 `draw_seconds`、`hide_seconds` 各 0.1 s，這段時間第一人稱直接播待機 |
 
 ### 4.8 HUD、聲音
 
-- HUD：沒有 `magazine` 的武器不顯示彈藥（拳頭）；不加圖示。
+- HUD：沒有彈匣那一層的武器不顯示彈藥（拳頭）；不加圖示。
 - 聲音：開槍聲現在是看 `lastShotTick` 播同一個聲音（`ClientWorld.cpp:1173-1188`）。揮拳也會寫 `lastShotTick`，**會播出射釘槍的槍聲**。所以本批把「開槍聲」改成看目前的武器：現在開槍聲是固定的 `present::SoundCue::LocalShot`／`RemoteShot`，不是每把武器各一個；本批讓聲音由武器的定義帶（帶在哪一個檔，實作時照現有的 `viewmodel.event_sounds.json` 這類每把各一份的檔定，第 11 節），拳頭沒有聲音素材＝不播；第三人稱別人開槍的聲音一樣看那個人目前的武器。揮拳、打中的音效有素材時另加（第 7 節）。
 
 ### 4.9 主動收槍（使用者 2026-11-30 加：「有槍時也能主動收槍」）
 
-有槍時按收槍鍵 → 目前的槍播 `Hide` → 換到預設武器（拳頭）→ 拳頭的 `Draw`。走 #384 的換槍，不另做一條路。
+有槍時**長按 F** → 目前的槍播 `Hide` → 換到預設武器（拳頭）→ 拳頭的 `Draw`。走 #384 的換槍，不另做一條路。
 
 - **輸入**：#384 的 `select`（`uint8`；0＝沒按，1～9＝第 n 個武器欄）多一個保留值 **`255`＝換到預設武器**（`kSelectDefaultWeapon`）。欄位、codec 不變；只是規則認得這個值。`select` 指到空格、口袋、目前那一格仍然不理（#384 規則，不改）。
-- **鍵位**：決策點 G。
+- **鍵位**：**長按 F**（G，使用者定）。怎麼判見第 4.9.1 節。
 - **規則**（`SwitchWeapons`，#384 新加的 System；Match 判定、Client 預測同一段）：#384 的規則 1 加一句：`select == 255`、玩家活著、沒在換、`ActiveItem != 0` → 開始換，目標＝0。之後照 #384 規則 2～4：收的期間（舊武器的 `hide_seconds`）不能開槍、不能換彈；收完那一步 `ActiveItem` 變成 0；拔的期間（拳頭的 `draw_seconds`）不能開槍。從拳頭換到槍：按 `1`，`select == 1` 本來就成立（#384 規則 1「指到另一個有武器實體的欄」，舊＝拳頭，收的時間＝拳頭的 `hide_seconds`）。
 - **換彈中收槍**：照 #384 規則 1：舊武器的換彈中止、彈藥不補（I1 的子彈扣法照 #384 那一條）。
 - **重生**：照 #384 規則 6：回到第 1 個有武器的欄；沒有就是 0（拳頭）。收槍不是「記住的狀態」，死了就回到第 1 把槍。
 - **權威差異**：`select` 多一個會被用到的值；`ActiveItem` 多了「從槍換到 0」的轉換。沒有新 component。
 
+#### 4.9.1 長按 F 怎麼判
+
+**判在 Client 的輸入層；`PlayerInput` 送的仍是一步一次的 `select = 255`，欄位與 codec 都不改。**
+
+- **怎麼送**：`Controls`（`present/Controls.hpp`）記 F 按下的時刻；按住到門檻的那一刻，留一個「收槍」的 press，下一個 step 取走時寫成 `select = 255`（和 `pendingFire_`、`pendingJump_` 一樣，每個 press 只給一個 step，`Controls.hpp:60-67`、`:80-83`）。同一次按住只送一次；放開再按才會再送。放開時沒到門檻：什麼都不送。
+- **為什麼放 Client**：Match 只需要知道「這一步要收槍」，不需要知道鍵按了多久。先例：`hold_jump` 也是 Client 照規則把「按住」轉成每一步的 press（`ClientWorld.cpp:613-630`，`sim::StepJumps`），Match 只收到 press。收槍不影響別人，作弊沒有好處（誰都能直接送 `select = 255`），所以不需要 Match 自己數。
+- **門檻是資料**：`assets/object_fps_pvp/controls/controls.json`（新檔，`{"version": 1, "holster_hold_seconds": 0.4}`）。只有 Client 讀，**不進任何 digest**（兩端的判定不看它；每個 Client 的門檻不同也不會分岔）。之後要讓玩家自己調，就是 `settings.json`（`client/Settings.hpp:8-9`）蓋過它，不在本批。程式不留預設值：檔裡少了是讀檔錯誤。
+- **初值 0.4 s**：Unity Input System 的 Hold 互動預設 0.4 s（`InputSettings.defaultHoldTime`）；Unreal Enhanced Input 的 Hold 觸發預設 1.0 s（`UInputTriggerHold::HoldTimeThreshold`）。兩者都**憑記憶，未讀原始碼**（本機沒有 Unity Input System 與 Unreal 的原始碼）。選短的那個：收槍是戰鬥中的動作，1 秒太久；比 0.4 s 再短，按一下 F 就容易誤收。使用者試過再改資料。
+- **計時用的時鐘**：Client 的實際時間（`WT::RealTime`，`ClientWorld.cpp:936` 等處已在用），不是 Sim 的 tick；門檻是手感，不是規則。
+- **短按 F**：**沒有意思**。互動仍是 E（`ClientWorld.cpp:584` `frame.interact = keys->JustPressed(I::KeyCode::E)`）。不把短按 F 綁別的事：使用者只定了長按；短按留空，之後要用時（例：檢視武器）再定，那時要想「短按在放開時才觸發」才不會和長按衝突。
+- **按住 F 時其他鍵照常**：可以邊按住邊移動、開槍；到門檻那一步才開始收槍，收的期間照 #384 不能開槍。
+- **在 Match 判的做法**（比過、沒選）：`HoldKey` 加一個「F 按住」的位元，Match 在玩家身上記按下的 tick、到門檻才換。代價：多一個權威、回滾的狀態；門檻變成規則、要進 `rulesDigest`；`holds` 的意思改變，codec 要升版——#384 已經把 codec 升到 4，本批在 #384 之後，要再升到 5，或回頭改已核准的 #384 一起升。都不需要。
+
 ---
 
 ## 5. 比對值與權威 digest
 
-- `rulesDigest`：武器表多一把（拳頭）；每把武器的 `WeaponRules` 的雜湊照兩層的新形狀寫（`magazine` 有沒有、`body_action`）。值會變；舊 Client 連新 Match 判成「規則不同」，這是對的。
+- `rulesDigest`：武器表多一把（拳頭）；每把武器的 `WeaponRules` 的雜湊照兩層的新形狀寫（有沒有彈匣那一層、`body_action`）。值會變；舊 Client 連新 Match 判成「規則不同」，這是對的。
 - `characterDigest`：多收 `default_weapon`（武器表的索引）、兩段揮拳片段、`AnimationRules.punchSeconds`。值會變。
 - 每一幀的權威 digest：每個玩家多一份 `WeaponTiming`（預設武器的）。值會變。
 - `--report` 的 protocol hash 與 `DatasetReport`：玩家身上多一種已登記的 component；`PlayerInput` 的 codec 不變。
+- 長按的門檻 `controls.json` 不進任何 digest（只有 Client 讀，第 4.9.1 節）。
 
 ---
 
@@ -324,18 +320,18 @@ A4 之後的接法：
 
 | 檔 | I1（#390） | #384 換槍 | 本批 |
 |---|---|---|---|
-| `weapons/*/weapon.json`、`weapons/weapons.json`、讀它們的程式（`WeaponRules`） | 新建（一層） | 加 `hide_seconds`、`draw_seconds`、`automatic`，加 AK | 兩層（J1 時由 I1 做）、`world` 選填、`body_action`、加拳頭 |
-| `world/PvpWorld.cpp` 的 `UseWeapons`、讀目前武器的函式 | 改讀 `ActiveItem` 那一件 | 加收槍、拔槍、`automatic` | `ActiveItem{0}`＝預設武器；沒有 `magazine` 的不換彈 |
+| `weapons/*/weapon.json`、`weapons/weapons.json`、讀它們的程式（`WeaponRules`） | 新建（一層） | 加 `hide_seconds`、`draw_seconds`、`automatic`，加 AK | 照 I1 的兩層（J1）；加 `body_action`、加拳頭 |
+| `world/PvpWorld.cpp` 的 `UseWeapons`、讀目前武器的函式 | 改讀 `ActiveItem` 那一件 | 加收槍、拔槍、`automatic` | `ActiveItem{0}`＝預設武器；沒有彈匣那一層的不換彈 |
 | 同檔 `SwitchWeapons` | — | 新建 | `select == 255` |
 | 同檔 `AnimationInputOf`、登記 | 新 component 登記 | `ActiveItem.since`、目標 | 玩家身上的 `WeaponTiming`、`shotAction` |
 | `sim/PlayerAnimation.{hpp,cpp}` | — | `AnimationInput` 加換槍的時間點 | `shotAction`、`UpperClip` 兩種、`punch_seconds` |
 | `character/CharacterRig.cpp`、`animations.animset.json`、`presentation.json` | — | `presentation.json` 的 `weapon` 換成 `sockets`（H1） | 兩段片段、`punch_seconds` |
 | `characters/player/character.json` | version 3 | — | version 4（`default_weapon`） |
-| `client/ClientWorld.cpp` 的 `LoadViewmodel`、`ViewmodelClipAt`、聲音、輸入 | 照 `weapon.json` 讀、空手不畫 | 多把切換、`Hide`／`Draw`、數字鍵 | 沒有槍模型的定義、`Shoot` 輪流、聲音看武器、收槍鍵 |
+| `client/ClientWorld.cpp` 的 `LoadViewmodel`、`ViewmodelClipAt`、聲音、輸入 | 照 `weapon.json` 讀、空手不畫 | 多把切換、`Hide`／`Draw`、數字鍵 | 沒有槍模型的定義、`Shoot` 輪流、聲音看武器、長按 F（`Controls`、`controls.json`） |
 
 三批都改同一批檔，不能並行。已定 F1：排在 #384 合併之後。I1、I2、存檔批接著合、中間不插（P12）。
 
-**和 I1 的接口**：A4 要改 S1 的形狀（兩層、`world` 選填、`body_action`、預設武器）。照統合宣告「改形狀先改統合宣告」：本批的 PR 先改統合宣告的 S1、S6、S10 列，再改程式（J2 時）；J1 時兩層與 `world` 選填由 I1 一起做，本批只加 `body_action` 與預設武器。
+**和 I1 的接口**：兩層與 `world` 選填由 I1 一開始就做（J1）。本批還要加的 `body_action` 與「預設武器」（`default_weapon`、`ActiveItem{0}` 的新意思、`FinalWeaponRules(0)`）也是共用形狀 S1、S6、S10 的擴充：照統合宣告「改形狀先改統合宣告」，本批的 PR 先改統合宣告那三列，再改程式。
 
 ---
 
@@ -343,7 +339,7 @@ A4 之後的接法：
 
 - 空手時第三人稱的待機、瞄準姿勢（現在拿拳頭也是手槍的姿勢）。
 - 揮拳、打中的音效素材（沒有素材；本批只讓拳頭不播槍聲）。
-- 近戰武器（刀）、近戰欄（RC-1；形狀已能放：「沒有 `magazine` 的武器物品」）。
+- 近戰武器（刀）、近戰欄（RC-1；形狀已能放：「沒有彈匣那一層的武器物品」）。
 - 按住連打、蓄力、組合技、格擋（拳頭的 `automatic` 是 `false`）。
 - 回溯判定（lag compensation）：開槍現在也不回溯。
 - `ShotRecord`、`shot_*` 欄名的改名。
@@ -359,15 +355,17 @@ A4 之後的接法：
 - **DI-UP-1** 攻擊的輸入只有 `Fire`；開槍還是揮拳由「目前的武器」決定，輸入不帶「揮拳」。
 - **DI-UP-2** 揮拳就是用預設武器開一槍：`UseWeapons`、`JudgeShots`、`ShotRecord`、`HitRecord` 不分武器，只有一條路。
 - **DI-UP-3** 預設武器不是物品：沒有 `Item`、沒有 `ItemIn`、不在裝備欄、不進存檔、不能撿起丟下；它的時序 `WeaponTiming` 在持有者身上。`ActiveItem{0}`＝用預設武器。
-- **DI-UP-4** 「用不用彈匣」是武器有沒有 `rules.magazine`；沒有的武器不換彈、不扣子彈、HUD 不顯示彈藥。
+- **DI-UP-4** 「用不用彈匣」是武器有沒有彈匣那一層（I1 的兩層形狀）；沒有的武器不換彈、不扣子彈、HUD 不顯示彈藥。
 - **DI-UP-5** 收槍是換槍的一種（目標＝預設武器），不另做一條路。
+- **DI-UP-6** 長按只在 Client 的輸入層判；Match 只收到一步一次的 `select = 255`，門檻不是規則。
 
 ### 8.2 Revisit Conditions（什麼時候重看）
 
-- **RC-1** 要做近戰武器（刀）時：刀是「沒有 `magazine` 的武器物品」；重看 `shot_*` 欄名與 `body_action` 的種類夠不夠。
+- **RC-1** 要做近戰武器（刀）時：刀是「沒有彈匣那一層的武器物品」；重看 `shot_*` 欄名與 `body_action` 的種類夠不夠。
 - **RC-2** 使用者覺得打不到（B1 太難對準）或打擊感不對（C1 先扣血）時：重看 B2、C2。
 - **RC-3** 要做拿拳頭時的第三人稱姿勢時：`world` 定義或 `body_action` 加「持握姿勢」。
 - **RC-4** 開槍加了回溯判定時：揮拳自動跟著（DI-UP-2）。
+- **RC-6** 短按 F 要給意思時：短按改成放開時才觸發，和長按分開（第 4.9.1 節）。
 - **RC-5** 修正值批做「拳套」「力量」這類改拳頭數值的東西時：在 `FinalWeaponRules(world, 0, holder)` 裡找，不另開路。
 
 ---
@@ -376,15 +374,15 @@ A4 之後的接法：
 
 ### 9.1 分批、模型／檔位
 
-上段：資料格式（`weapon.json` 兩層（J2 時 version 2）、角色資料 version 4、`presentation.json` version 2）、交換內容、權威 digest 的組成、核心 PvP 的規則、`select` 的新值。一個 PR、一條功能線，目標 `gyo2`，#384 合併後開工。
+上段：資料格式（`weapon.json` 的 `body_action` 與拳頭、角色資料 version 4、`presentation.json` version 2、新檔 `controls.json`）、交換內容、權威 digest 的組成、核心 PvP 的規則、`select` 的新值。一個 PR、一條功能線，目標 `gyo2`，#384 合併後開工。
 
 ```text
 v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 合併後開工）
-├─ 第 0 步｜Opus/medium｜下段｜git merge origin/gyo2；對照 I1、#384 合併後的欄位名；統合宣告 S1、S6、S10 的改寫（J2 時）；A/B 基準
-├─ 第 1 步｜Opus/high  ｜上段｜weapon.json 兩層（J2 時）、world 選填、body_action、fists；default_weapon；讀目前武器的函式、
+├─ 第 0 步｜Opus/medium｜下段｜git merge origin/gyo2；對照 I1、#384 合併後的欄位名與兩層形狀；統合宣告 S1、S6、S10 的擴充；A/B 基準
+├─ 第 1 步｜Opus/high  ｜上段｜body_action、fists；default_weapon；讀目前武器的函式、
 │                              FinalWeaponRules(0)、玩家身上的 WeaponTiming 與私人複製；UseWeapons；world／rollback／network 測試
 ├─ 第 2 步｜Opus/high  ｜上段｜第三人稱：kClipNames、animset、punch_seconds、shotAction、ResolveActions；聲音看武器
-├─ 第 3 步｜Opus/high  ｜上段｜收槍：select 255、收槍鍵、SwitchWeapons 的一句；測試
+├─ 第 3 步｜Opus/high  ｜上段｜收槍：select 255、SwitchWeapons 的一句；長按 F（Controls、controls.json）；測試
 ├─ 第 4 步｜Opus/high  ｜上段｜第一人稱：沒有槍模型的定義、Shoot 輪流（素材交付後）
 ├─ 第 5 步｜Opus/medium｜下段｜A/B、相關突變、文件、dev_log；改判定的檢證由另一個檢證者 Opus/high 照實際資料確認
 └─ 第 6 步｜Opus/high＋Fable/high｜設計審查（Opus/high）、純粹的 Code Review（Fable/high，只給 git 範圍）、處置、dispatch 三平台 L1
@@ -403,13 +401,13 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 合併後開工）
 
 ### 9.2 估計
 
-第 0 步 1 小時（J2 時 2 小時）；第 1 步 6 小時（J2 時 8 小時：兩層要改 I1 已合併的讀檔與測試）；第 2 步 3 小時；第 3 步 2 小時；第 4 步 3 小時（素材交付後）；第 5 步 2 小時；第 6 步 3 小時。超過估計 1.5 倍就停下回報。
+第 0 步 1.5 小時；第 1 步 6 小時；第 2 步 3 小時；第 3 步 3 小時；第 4 步 3 小時（素材交付後）；第 5 步 2 小時；第 6 步 3 小時。超過估計 1.5 倍就停下回報。
 
 ### 9.3 停下回報的條件
 
 1. 開工時 #384 還沒合併進 `gyo2`。
 2. I1、#384 合併後的 `ActiveItem`、`FinalWeaponRules`、`select`、`SwitchWeapons` 的形狀讓第 4.2、4.9 節的意思改變（只是名字或欄位位置不同時照改、不停）。
-3. 選 J1 而 I1 合併時沒有做成兩層（或做法和第 4.1 節不同）：停下，不在本批補。
+3. I1 合併時沒有做成兩層，或做法讓「拳頭沒有彈匣那一層」放不進去：停下，不在本批補。
 4. 要改 S10 的函式參數形狀才做得下去。
 5. 要改 Engine（physics_3d、model、net、rollback）才做得下去。
 6. 第 9.5 節的 A/B 有任何一行不同。
@@ -425,7 +423,8 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 合併後開工）
 | `maximum_shot_damage` | 30 點 | 打頭 2000‰＝30 點；Nailer 上限 50 點 |
 | `shot_range` | 1.5 m | 身體半徑 0.25 m；Source 的撬棍約 75 單位≈1.9 m（憑記憶） |
 | `cooldown_seconds` | 0.5 s | Nailer 1/6 s |
-| `hide_seconds`、`draw_seconds` | 0.1 s | H1（沒有片段）時只是很短的空檔；Nailer 的 `Hide` 片段 0.367 s、`Draw` 0.833 s |
+| `hide_seconds`、`draw_seconds` | 0.1 s | H1（已定，沒有片段）：很短的空檔；Nailer 的 `Hide` 片段 0.367 s、`Draw` 0.833 s |
+| `controls.json` 的 `holster_hold_seconds` | 0.4 s | Unity Input System 的 Hold 預設 0.4 s、Unreal Enhanced Input 的 Hold 預設 1.0 s（都憑記憶） |
 | `presentation.punch_seconds` | 0.5 s | 等於冷卻；`Punch_Jab` 0.867 s 播成 0.5 s |
 
 ### 9.5 核心 PvP 結果不變的證明（A/B）
@@ -433,7 +432,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 合併後開工）
 照 I1 第 6 節的腳本與比法（`CorePvpScript` 多印的結果行、`ab.py`）。
 
 - 每個玩家照 I1 的做法拿一把 Nailer 與子彈：沒有人用預設武器、沒有人按收槍鍵。
-- **必須相同**：I1 第 6 節列的全部結果行。J1 時 I1 自己的 A/B 已涵蓋兩層；J2 時本批另外比 probe：Nailer 的 6 個數值欄讀出來逐位元相同（兩層只搬位置）。
+- **必須相同**：I1 第 6 節列的全部結果行（兩層的搬動由 I1 自己的 A/B 證明，J1）。
 - **允許不同**：每一幀的權威 digest（玩家身上多了 `WeaponTiming`）、`rulesDigest`（武器表多拳頭、雜湊形狀變）、`characterDigest`（`default_weapon`、兩段片段、`punchSeconds`）、`--report` 的 protocol hash 與 `DatasetReport`。每一種寫進 dev_log。
 - 多印每個玩家身上（預設武器）的 `WeaponTiming`：整場都是初值。
 - 證據放主 checkout `build/evidence/gyo2-unarmed-punch/`。
@@ -445,7 +444,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 合併後開工）
 | 核心 PvP 的權威 digest | 組成變（玩家身上多 `WeaponTiming`）；驗收照 I1 的「結果逐步相同」 | `-inventory-u3` (a) 已核准的放寬 |
 | I1 的測試「空清單＝空手、按開火沒有 `ShotRecord`」 | 空清單＝拿預設武器，按開火**會**開一槍（附近沒有人時 `ShotRecord` 是 `Miss`，或打到牆的 `World`）。改成：「空清單＝`ActiveItem{0}`；按開火用預設武器開一槍，射程、傷害是預設武器的；沒有任何物品被扣彈」 | 使用者要的新行為（A4）；守的性質（沒有槍就不會用槍）由新寫法繼續守 |
 | I1 的「空手時第一人稱、第三人稱都不畫槍」 | 第一人稱改成畫拳頭（手臂）；第三人稱照舊不畫東西（拳頭沒有 `world`） | E1、A4 |
-| I1 的 `weapon.json` 讀檔測試（三個欄必填） | 改成 `magazine` 整層選填、層內三欄必填（J2 時本批改；J1 時 I1 改） | A4、決策點 J |
+| I1 的 `weapon.json` 讀檔測試 | 本批只加 `body_action` 必填的案例；兩層的讀檔測試是 I1 的（J1） | A4、J1 |
 | #384 的「`select` 指到空格不理」 | 不變；多一條「`select == 255` 換到預設武器」 | 4.9 節 |
 | 刪除或合併的測試 | 沒有 | — |
 
@@ -453,12 +452,13 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 合併後開工）
 
 ### 9.7 新測試（本機＋L1 三平台；network 照檔案原本的標籤）
 
-- **讀檔**：`magazine` 整層有或沒有；層內少一欄是錯誤；`world` 沒有可以；`body_action` 少或不認得是錯誤；`default_weapon` 少、不在武器表、指到有 `magazine` 的武器都是錯誤；`presentation.json` 的 `punch_seconds`；animset 少 `punch_left`／`punch_right`；第一人稱 `Shoot` 一段或兩段。
-- **比對值**：拳頭各欄、`magazine` 有沒有、`body_action`、`default_weapon` 各改一個，`rulesDigest`／`characterDigest` 跟著變。
+- **讀檔**：`body_action` 少或不認得是錯誤；拳頭沒有彈匣那一層、沒有 `world` 讀得進來；`controls.json` 少檔、少欄、門檻不是有限正數是錯誤；`default_weapon` 少、不在武器表、指到有彈匣那一層的武器都是錯誤；`presentation.json` 的 `punch_seconds`；animset 少 `punch_left`／`punch_right`；第一人稱 `Shoot` 一段或兩段。
+- **比對值**：拳頭各欄、`body_action`、`default_weapon` 各改一個，`rulesDigest`／`characterDigest` 跟著變；改 `controls.json` 時都不變。
 - **規則**：`ActiveItem{0}` 時 press `Fire` 開一槍（預設武器的射程、傷害、冷卻）；冷卻內不開；按 `R` 不理；有槍時 press `Fire` 開槍、預設武器的時序不變；死亡時不開；重生後時序歸零。
 - **判定**：1.5 m 內正面打到對手、扣 15 點；1.5 m 外打不到；中間有牆打不到；打頭照**被打的人**的部位倍率、30 點封頂；打死照 `Die`；打到 `Shootable` 寫 `World`。
 - **收槍**：有槍時 `select 255` → 收的期間不能開槍 → 收完 `ActiveItem` 是 0 → 拔的期間不能開槍 → 之後揮拳；`ActiveItem{0}` 時 `select 255` 不理；換彈中收槍，換彈中止、彈匣與子彈不變；收槍後死亡，重生回到第 1 把槍；從拳頭 `select 1` 換回槍，收的時間是拳頭的 `hide_seconds`。裝備欄 0、1、2 把各跑一次（P5）。
-- **最終值**：臨時 content 改拳頭的 `weapon.json`，傷害、距離、冷卻跟著變；改 `default_weapon` 指到另一把沒有 `magazine` 的武器，用那一把。
+- **長按 F**（`Controls` 的單元測試，不用 World）：按住不到門檻放開＝不送；按住到門檻＝那一個 step 的 `select` 是 255、之後的 step 不是；一直按著＝只送一次；放開再按＝再送一次；兩個 frame 之間跨過門檻、但這段時間沒有 step＝下一個 step 取走；門檻讀自資料（臨時 `controls.json` 改成 1.0 s 時，0.5 s 不送）；短按 F 不送任何東西、也不觸發互動。
+- **最終值**：臨時 content 改拳頭的 `weapon.json`，傷害、距離、冷卻跟著變；改 `default_weapon` 指到另一把沒有彈匣那一層的武器，用那一把。
 - **第三人稱**：`shots` 偶數播左、奇數播右；拿槍開槍仍播 `Shoot`；優先順序（受擊 > 換彈 > 開槍）；揮拳中 Match 的軀幹與頭的 hitbox 照揮拳片段的姿勢放。
 - **聲音**：拿拳頭開一槍不播射釘槍的槍聲；別人揮拳也不播。
 - **複製與回滾**（`network` 標籤，只在本機）：對手看不到你身上的 `WeaponTiming`、看得到 `ActiveItem` 與 `lastShotTick`；Client 預測揮拳後被修正時 `WeaponTiming` 回到 Match 的值；收槍的 `select 255` 在 Client 預測、被修正時 `ActiveItem` 回到 Match 的值。
@@ -466,7 +466,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 合併後開工）
 
 ### 9.8 突變（D184：新的、find 在改動範圍、殺它的測試被改）
 
-新增約 18 個：`ActiveItem{0}` 不用預設武器（不開槍）；預設武器讀成第 1 件物品；`FinalWeaponRules(0)` 回傳錯的武器；沒有 `magazine` 也換彈；沒有 `magazine` 也扣彈；`magazine` 層內少欄不報錯；`default_weapon` 指到有 `magazine` 的不報錯；玩家身上的 `WeaponTiming` 不回滾、不進 `HashValue`、公開複製；`body_action` 不進 `rulesDigest`；`shotAction` 左右顛倒；拳頭播槍聲；`select 255` 不理；`select 255` 在 `ActiveItem{0}` 時也換；收的期間可以開槍；收完不變成 0；重生保留收槍。只跑這些與殺它們的測試被改到的；完整重跑不在這一批。
+新增約 22 個：`ActiveItem{0}` 不用預設武器（不開槍）；預設武器讀成第 1 件物品；`FinalWeaponRules(0)` 回傳錯的武器；沒有彈匣那一層也換彈；沒有彈匣那一層也扣彈；`default_weapon` 指到有彈匣那一層的不報錯；玩家身上的 `WeaponTiming` 不回滾、不進 `HashValue`、公開複製；`body_action` 不進 `rulesDigest`；`shotAction` 左右顛倒；拳頭播槍聲；`select 255` 不理；`select 255` 在 `ActiveItem{0}` 時也換；收的期間可以開槍；收完不變成 0；重生保留收槍；長按不到門檻也送；一次按住送兩次；門檻寫死不讀資料；短按 F 也收槍。只跑這些與殺它們的測試被改到的；完整重跑不在這一批。
 
 ---
 
@@ -490,20 +490,24 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 合併後開工）
 | **A4** | 拳頭是武器圖鑑裡的一把預設武器，不是物品；角色資料 `default_weapon` 指到它 | 「Punch 其實可以把他當成一個武器，默認持有的，放下武器就默認有這個」；選「武器圖鑑裡一把，非物品（推薦）」；「可以，照這個寫修訂 3」 | 武器圖鑑裡一把（非物品）／一件一直在身上的物品／維持 A1 | 只剩一種規則、一條開槍的路；第一人稱照 `viewmodel` 讀；收槍有地方收；刀之後照樣放（第 4.1 節的表） |
 | **收槍** | 有槍時也能主動收起來，換成拳頭；走 #384 的換槍，`select` 多一個保留值 | 選「有槍時也能主動收槍」 | 身上沒有槍時才是拳頭（原設計）／有槍時也能主動收槍 | 使用者選的；放在本批，#384 已核准的宣告一字不改（F1 排在 #384 之後） |
 
-### 10.3 新的決策點
+### 10.3 修訂 3 的決策點（已定，HANDOFF `v8-arch-gyo2-unarmed-punch-g-j`；原話：「收槍鍵：長按F」「拳頭的拔出、收起動畫：照建議」「手臂揮拳片段放哪：照建議」「weapon.json 拆兩層的改動誰來做：照建議」）
 
-| # | 問題 | 選項 | 推薦 | 證據 |
-|---|---|---|---|---|
-| **G** | 收槍用哪個鍵 | **G1** 另設收槍鍵（暫定 `X`）／G2 再按一次目前那一格的數字鍵／G3 兩者都可以 | **G1**：#384 的「`select` 指到目前那一格不理」不用改，數字鍵的意思不變；Tarkov 是另設一個收槍鍵（**憑記憶，未讀原始碼**）。G2 要改 #384 已核准的規則 | 第 4.9 節；#384 第 4.2 節 |
-| **H** | 拳頭要不要有拔出、收起片段 | **H1** 不做片段，`hide_seconds`、`draw_seconds` 各 0.1 s／H2 使用者另做 `Draw`、`Hide` 兩段 | **H1**：手臂片段先做三段就好；0.1 s 的空檔畫面上看不太出來。拔槍、收槍是武器自己的片段（`-weapon-model-draw-hide-emptyhand` (1)），槍的 `Hide`、`Draw` 照常播 | 第 4.7.1、9.4 節 |
-| **I** | 拳頭的手臂片段放哪 | **I1** `weapons/fists/viewmodel/animations/`（片段跟著武器走）／I2 `characters/player/arms/animations/`（照原決定） | **I1**：拳頭現在是一把武器，照 `-weapon-model-draw-hide-emptyhand` (1)「武器的片段放武器資料夾」與「一個對象用就放對象裡」；**推翻同一列的 (4)**「空手片段放手臂資料夾」，要使用者確認 | 第 4.7.1 節；HANDOFF `-weapon-model-draw-hide-emptyhand` |
-| **J** | 武器表的兩層（`rules.magazine`）與 `world` 選填誰來改 | **J1** 現在告訴 I1 卡，I1 一起做成兩層（I1 還沒寫程式）／J2 本批再改（I1 照原宣告做一層） | **J1**：不先做一個之後馬上要改的形狀；I1 還沒開工，改宣告最便宜。代價：已核准的 I1 宣告與統合宣告的 S1 要改一處、交使用者確認；`body_action` 與預設武器仍留在本批 | 第 4.1、6 節；I1 宣告第 2.3 節、統合 S1 |
+| # | 已定 | 比過的 | 理由 |
+|---|---|---|---|
+| **G** | **長按 F**（使用者自己提的） | G1 另設 `X`（卡片推薦）／G2 再按目前那一格的數字鍵／G3 兩者都可以 | 使用者定；F 目前沒有綁定（互動是 E）。卡片接著自判的：判在 Client、門檻 0.4 s 寫成資料、短按 F 沒有意思（第 4.9.1 節） |
+| **H** | **H1** 拳頭不做拔出、收起片段，各 0.1 s | H2 使用者另做兩段 | 照推薦：先做三段手臂片段就好 |
+| **I** | **I1** 手臂片段放 `weapons/fists/viewmodel/animations/` | I2 `characters/player/arms/animations/` | 照推薦：拳頭是武器，片段跟著武器走；**推翻 `-weapon-model-draw-hide-emptyhand` (4)** |
+| **J** | **J1** 兩層與 `world` 選填由 I1 一開始就做（主會話轉給 I1 卡） | J2 本批再改 | 照推薦：不先做一個之後馬上要改的形狀；本份改成照 I1 的形狀 |
 
 **卡片自己判、不交決定的**（核准時一起看）：
 
+- 長按 F 在 Client 的輸入層判，`PlayerInput` 的欄位與 codec 不改（第 4.9.1 節）。
+- 長按的門檻寫在新檔 `controls/controls.json`，初值 0.4 s，不進 digest（第 4.9.1 節）。
+- 短按 F 沒有意思、不綁別的事（第 4.9.1 節）。
+
 - `PlayerInput` 不改欄位；收槍用 `select` 的保留值 `255`（第 4.9 節）。
 - 預設武器的時序用既有的 `WeaponTiming`，放在玩家身上，不新增 component（第 4.5 節）。
-- `default_weapon` 不能指到有 `magazine` 的武器（第 4.1 節）。
+- `default_weapon` 不能指到有彈匣那一層的武器（第 4.1 節）。
 - 開槍後馬上換槍時，那一槍的上半身片段看這一步的目前武器（第 4.6 節）。
 - 拳頭不播槍聲：開槍聲改看目前的武器（第 4.8 節）。
 - 第 9.4 節的初值表；之後使用者自己改。
@@ -516,10 +520,11 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 合併後開工）
 
 - 手臂骨架的來源（`Mark23_Root`）：仍未確認；本卡只看了使用者兩個 FPS 槍包 zip 的檔名，沒有解壓。
 - UAL1 `Punch_Jab` 出的是左手還是右手：沒有看片段的內容，實作時看了再定名字（第 9.3 節第 8 條）。
-- Source、CS、GTA、Tarkov、Lyra 的做法都是憑記憶，沒有原始碼（第 3 節已標明）。Tarkov 的收槍鍵（G1 的參考）也是憑記憶。
+- Source、CS、GTA、Tarkov、Lyra 的做法都是憑記憶，沒有原始碼（第 3 節已標明）。Unity Input System、Unreal Enhanced Input 的長按預設值（0.4 s、1.0 s）也是憑記憶。
 - E2 的效果：`Retarget` 的介面與實作讀過，UAL → 手臂沒有實際跑過（E1 已定，不做 E2）。
 - rest pose 的比較是用 FBX 的原始屬性算的（`fbxrest.py`），沒有經過 Engine 的 ufbx 讀檔；兩邊的角度關係不受 Engine 的座標轉換影響，但數值和 Engine 讀到的不會逐位相同。
 - 主會話摘要裡的「Rigify 上臂轉錯、改手動 X 軸或 Rigodotify」「Unreal First Person Rendering 5.6 是 beta、已知問題 UE-250355」：打開的原文裡找不到；作者 Patreon 那篇打不開（第 3 節）。
+- I1 的兩層形狀的實際欄名與版本：主會話轉給 I1 卡的是卡片的建議，以 I1 合併後的為準（第 9.3 節第 3 條）。
 - I1、#384 合併後的實際欄位名與行號：本份照兩份宣告的文字寫，開工時照合併後的程式（第 9.3 節第 2 條）。#384 的 `hide_seconds`、`draw_seconds` 接不接受 0.1 這種沒有片段的值（有沒有要求和片段長度一致）：#384 宣告沒寫，開工時查。
 - `LoadViewmodel` 讀「沒有槍模型」的定義要改幾處：實作時查。
 - 揮拳片段的 `spine_01`、`spine_03` 轉多少（軀幹與頭的 hitbox 會移動多少）：沒有量，實作時用第 9.7 節的測試看。
