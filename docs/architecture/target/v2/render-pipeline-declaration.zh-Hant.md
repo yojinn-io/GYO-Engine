@@ -1081,7 +1081,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 
 ## 19. B4 小宣告：光與 PBR（`v8-arch-gyo2-render-b4`）
 
-2026-11-30。主會話交 B4（Opus／high；上段：公開介面＝光的元件、`StandardMaterial`、相機的 `Exposure`；資料形式＝`Vertex3D` 加 tangent、`Model::Mesh` 加 tangent）。**宣告階段：寫完停下，等使用者在主會話核准後才實作。** 第 18 節留給同時寫宣告的 B2（`v8-arch-gyo2-render-b2`）；兩張卡的協調在第 19.3 節第 10 點。
+2026-11-30（修訂 1 同日：記入使用者對第 19.10 節三題與卡片判的決定、B2 改走「HLSL 當資源」後的協調，第 19.11 節）。主會話交 B4（Opus／high；上段：公開介面＝光的元件、`StandardMaterial`、相機的 `Exposure`；資料形式＝`Vertex3D` 加 tangent、`Model::Mesh` 加 tangent）。**宣告階段：寫完停下，等使用者在主會話核准後才實作。** 第 18 節留給同時寫宣告的 B2（`v8-arch-gyo2-render-b2`）；兩張卡的協調在第 19.3 節第 10 點。
 
 讀的版本：gyo2 `be39f9d1`（B1 #392 已合併）；Bevy `6a911653f`（本機，2026-11-10）；Godot `94fc09c`（本機，2026-11-23）；SDL 3.4.0 的 `SDL_gpu.h`（主 checkout 的建置目錄 `_deps/sdl3-src`）。
 
@@ -1131,7 +1131,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 | 光的值、放幾盞、哪個模式開打光、曝光值 | **〔作者〕** | 遊戲的資料；PvP 卡照模式配置接 |
 | 模型檔的材質（`Model::Material`）轉成 `StandardMaterial` | **〔作者〕**（現在） | 第 4.5 節、第 17.2 節：先由作者轉；要自動轉時是 model 那一側的事（RC-B4-4） |
 
-### 19.3 設計（卡片判；交使用者的三題在第 19.10 節，下面照建議寫）
+### 19.3 設計（卡片判；第 19.10 節的三題使用者已照建議定，下面就是定下的寫法）
 
 **例子**：PvP 的走廊，作者在模式配置開了「打光」：場景有一個 `DirectionalLight{illuminance: 10 000}`（太陽）、走廊上三盞 `PointLight{intensity: 800 lm, range: 6 m}`、世界相機帶 `Exposure{ev100: 9.7}`；牆是 `MeshMaterial3d{StandardMaterialOf({baseColorTexture: wall_D, ormTexture: wall_ORM, normalMapTexture: wall_N})}`、地上的箱子仍是沒有材質的 `Mesh3d`（unlit，畫面照舊）。每幀：`mesh_render` 的 `ExtractLights` 抽出四盞光→`Queue3dPasses` 給世界相機的 `Pass3D` 附上這個 view 的光（三盞點光都在視錐裡、沒超過上限）→後端把光寫進兩個 storage buffer、牆的 draw 綁上→牆的 shader 照 Bevy 的式子算光、乘 `Exposure`；世界相機沒帶 `Hdr`，就在 shader 裡照相機的曲線 tonemap、編碼成 bytes（`TONEMAP_IN_SHADER`）；帶 `Hdr` 時寫線性的光、由 tonemapping pass 做。
 
@@ -1146,12 +1146,12 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
    - `Queue3d`（render 的純函式）多拿 `ExtractedLights`，為每台相機組 `Pass3D::lighting`（`ViewLighting`，第 6 點）：只留 `RenderLayers` 有交集的光；點光與聚光再丟掉**範圍的球完全在視錐外的**（`MakeFrustum(clipFromWorld)` 對球；Bevy 的 cluster 指派也只看視錐內的）；方向光照實體排序、最多 **10**（同 Bevy）；點光與聚光照（點光在前、聚光在後、實體）排序、最多 **256**（Bevy 沒有 storage buffer 時是 204，那是 16 KB uniform 的上限；gyo2 用 storage buffer，上限只為了每個像素的迴圈有界，量到成本時看 RC-RP2）。
    - **超過上限**：多的不畫、計數——`MeshRenderStatus` 多 `LightsDropped()`（這一幀所有相機丟掉的光的數目；Bevy 是警告一次）。不是錯誤：告訴外面發生了什麼（`errors-inform-not-prescribe`）。
 4. **`StandardMaterial`**（`render`；Q-B1-2 A：作者面對的值＋產生 `Material3d` 的函式 `StandardMaterialOf(const StandardMaterial&)`，名字實作時照 `UnlitMaterial` 的寫法定）：
-   - 欄位與預設（照 Bevy）：`baseColor`（線性 RGBA，白；同 `Model::Material::baseColor` 的空間，方便作者轉）、`baseColorTexture`、`emissive`（線性 RGB，黑，可以超過 1）、`emissiveExposureWeight`（0）、`emissiveTexture`、`perceptualRoughness`（0.5）、`metallic`（0）、`reflectance`（0.5，F0＝0.16×r²）、`ormTexture`（R＝AO、G＝roughness、B＝metallic，Q4）、`normalMapTexture`、`flipNormalMapY`（false）、`unlit`（false；Q-B4-1 B）、`blend`、`depthTest`、`depthWrite`、`cull`（**預設 `Back`**，同 Bevy；`Mesh3d` 自己的預設 `None` 不變）、`filter`。
+   - 欄位與預設（照 Bevy）：`baseColor`（線性 RGBA，白；同 `Model::Material::baseColor` 的空間，方便作者轉）、`baseColorTexture`、`emissive`（線性 RGB，黑，可以超過 1）、`emissiveExposureWeight`（0）、`emissiveTexture`、`perceptualRoughness`（0.5）、`metallic`（0）、`reflectance`（0.5，F0＝0.16×r²）、`ormTexture`（R＝AO、G＝roughness、B＝metallic，Q4）、`normalMapTexture`、`flipNormalMapY`（false）、`unlit`（false；Q-B4-1 已定 B）、`blend`、`depthTest`、`depthWrite`、`cull`（**預設 `Back`**，同 Bevy；`Mesh3d` 自己的預設 `None` 不變）、`filter`。
    - **和 Bevy 不同**：Bevy 的 roughness／metallic 與 occlusion 是兩個貼圖欄位（可以指同一張）；gyo2 照 Q4 只有一個 `ormTexture`（同 Godot 的 `ORMMaterial3D`）。理由：使用者定的美術規格就是一張 `_ORM`；少一張貼圖也讓線性 variant 的 4 張上限（RC-B1-3）夠用。膠水：無。要分開時（例：AO 用第二套 uv）是 RC-B4-6。
    - 產生的 `Material3d`：shader `{standard.frag, standard_linear.frag}`（`unlit` 時 `{standard_unlit.frag, standard_unlit_linear.frag}`）；貼圖照固定順序 `base、emissive、orm、normal`（沒有的是白貼圖）；**每張貼圖帶取樣的格式**（第 5 點）：base、emissive 是 `Rgba8UnormSrgb`，orm、normal 是 `Rgba8Unorm`；參數是 `StandardMaterialParameters`（`ShaderAbi.hpp`，float4 的 lane：baseColor、emissive＋weight、roughness／metallic／reflectance／flags）；flags 寫「有沒有法線圖」與「翻 Y」——沒有法線圖時白貼圖不會被讀成法線（Bevy 是 shader def `STANDARD_MATERIAL_NORMAL_MAP`）。
    - **BRDF 照 Bevy 的式子**：diffuse＝`Fd_Burley`；specular＝`D_GGX`×`V_SmithGGXCorrelated`×`F_Schlick`、含 `specular_multiscatter`；環境光＝`EnvBRDFApprox`×環境色×AO（含 Bevy 的 specular occlusion）；點光的衰減＝`getDistanceAttenuation`；聚光再乘錐角衰減的平方；metallic 時 diffuse 色＝baseColor×(1−metallic)。`Mesh3d::color`（實例色，bytes）解碼後乘 baseColor（B1：顏色是實例的）。HLSL 在 `render/shaders/Pbr.hlsli`；CPU 參考在測試 `tests/common/render/PbrReference.hpp`（倍精度，同 `TonemappingReference.hpp` 的做法）。
    - **兩個 variant**：`standard.frag`（bytes 的目標）在 shader 裡照相機的曲線 tonemap、再 sRGB 編碼（`TONEMAP_IN_SHADER`；include A4 的 `Tonemapping.hlsli`、`Color.hlsli`）；`standard_linear.frag`（Hdr 相機的中間圖）寫乘過 `Exposure` 的線性光，曲線由 tonemapping pass 做（不 tonemap 兩次）。兩者都不宣告 `LinearColourUniform`：貼圖的格式已經決定取樣出來是不是線性（第 5 點），B1 修訂 1 允許不宣告。
-   - **unlit 旗標**（Q-B4-1 B）：`standard_unlit*`＝baseColor×base 貼圖×實例色（都在線性空間），emissive、光、`Exposure` 都不看（Bevy `pbr.wesl:83-86`）；照 U1 不 tonemap：bytes 目標上直接編碼、線性目標上寫線性。**和 B1 的 `UnlitMaterial` 不同的地方寫在註解**：`UnlitMaterial` 在 bytes 目標上照 bytes 乘（現在的畫面），`StandardMaterial{unlit}` 在線性空間乘再編碼；白色時兩者一樣，有顏色時乘出來的值不同（線性空間較正確，同 Bevy；`UnlitMaterial` 照舊是為了畫面不變）。
+   - **unlit 旗標**（Q-B4-1 已定 B）：`standard_unlit*`＝baseColor×base 貼圖×實例色（都在線性空間），emissive、光、`Exposure` 都不看（Bevy `pbr.wesl:83-86`）；照 U1 不 tonemap：bytes 目標上直接編碼、線性目標上寫線性。**和 B1 的 `UnlitMaterial` 不同的地方寫在註解**：`UnlitMaterial` 在 bytes 目標上照 bytes 乘（現在的畫面），`StandardMaterial{unlit}` 在線性空間乘再編碼；白色時兩者一樣，有顏色時乘出來的值不同（線性空間較正確，同 Bevy；`UnlitMaterial` 照舊是為了畫面不變）。
 5. **貼圖的取樣格式**（RD-16 補；B1 的「不做：sRGB 貼圖兩份」由這批做）：`MaterialTexture` 多 `TextureFormat format`（預設 `Rgba8Unorm`＝B1 的行為）；`ImageKey` 多格式，`RenderImages::Use` 照它建貼圖——同一張圖以兩種格式用就是兩張貼圖（第 4.4 節的〔未確認〕「同一張圖開兩種格式的 view」不追：兩份最簡單、和 RD-3 的 id 規則一致；記憶體成問題時 RC-B4-9）。2D 照舊 `Rgba8Unorm`（RP-4）。
 6. **光的資料與 ABI**（RD-4 補；資料在 `RenderCommands.hpp`，HLSL 在 `render/shaders/Lighting.hlsli`）：
    - `Pass3D::lighting`＝`ViewLighting{cameraPosition, exposure, ambient（線性、乘過 brightness）, tonemapping（相機的曲線）, directional[], clusterable[]}`：值都是 Engine 換算好的（線性顏色×強度、方向、candela、range 的倒數平方、聚光的 scale／offset）。每台相機一份；沒有光時兩個陣列是空的、環境光照預設。
@@ -1170,12 +1170,17 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
    - `Model::GenerateTangents(Mesh&)`：純函式，MikkTSpace；要三角形、法線、uv，缺一就不產生（回報沒產生，不是錯誤）。產出後照 gyo2 的座標（左手、uv 原點左上）換成「`B = w × cross(N, T)` 指向 uv 的 v 減少的方向（貼圖的上方）」——Bevy 為右手座標把 w 反號（`mikktspace.rs:126-129`），gyo2 是左手、v 向下，**正負號在實作時以測試定（第 19.5 節的解析案），不照抄 Bevy 的反號**。
    - FBX loader：網格有法線與 uv 就產生（同 Godot 的 `ensure_tangents` 預設；Bevy 只在材質有法線圖時，但 `Model::Material` 沒有法線圖的欄位，loader 不知道）。**不讀檔案裡的 tangent**：一律以 MikkTSpace 產生，保證和烘法線圖的那一套一致、不必驗證 FBX 的手性換算（Bevy、Godot 都優先用檔案的；RC-B4-2）。代價：每個頂點 16 bytes、載入時多算一次。
    - 作者自己做的網格（`voxel_map`、`BoxModel`、`ArenaMap`）：作者要法線圖就呼叫 `GenerateTangents`；這批不改它們（PvP 卡照模式配置接）。`MeshVertices` 抄 tangent（沒有的是 0）。
-   - **MikkTSpace 的程式從哪來**是 Q-B4-3（建議 A：抓參考實作的兩個檔，放 model 的 adapter，同 ufbx 的 MD-1 做法：釘 commit＋SHA-256、私有連結、標頭只在 `src/adapters/mikktspace/`）。MD-1、MD-5 的連結清單跟著改。
+   - **MikkTSpace 的程式從哪來**是 Q-B4-3（**已定 A**：抓參考實作的兩個檔，只從官方來源下載，放 model 的 adapter，同 ufbx 的 MD-1 做法：釘 commit＋SHA-256、私有連結、標頭只在 `src/adapters/mikktspace/`）。MD-1、MD-5 的連結清單跟著改。
 9. **TONEMAP_IN_SHADER 與 U1**：只有打光的 `standard.frag` 在 shader 裡 tonemap；B1 的 unlit 與 `StandardMaterial{unlit}` 不 tonemap（U1）。Bevy 的 `tonemaps_in_shader` 條件（第 16.1 節，含「畫到 Image 的相機也跑 tonemapping pass」）不照搬：gyo2 的分法只看目標的 `ColourSpace`（bytes 的目標在 shader 裡、線性的經 pass），同 B1 的 variant 規則。
-10. **和 B2 的協調**（B2 卡 `v8-arch-gyo2-render-b2` 同時寫宣告）：
-    - **B4 定、B2 用**：`Mesh3DVarying` 多的三個欄位、`Lighting.hlsli` 與兩個 storage buffer 的 ABI、`MaterialTexture::format`。B2 的遊戲 shader 描述（具名參數、反射比對）要接受「fragment storage buffer 0／1／2 個＝Engine 的光」這條；B4 先合併時 B2 照它寫，B2 先合併時 B4 把反射的接受規則加進 B2 的檢查。
-    - **B4 不用 B2 的東西**：`standard*.frag` 是內建 shader，照 B1 的路嵌進 `sdl_gpu`（不經 `ShaderData`、材質檔）。`StandardMaterial` 的材質檔（具名參數）是 B2 之後的事（RC-B4-8）。
+10. **和 B2 的協調**（B2 卡 `v8-arch-gyo2-render-b2`；修訂 1：使用者把 Q-B2-2 改成 C——遊戲的 HLSL 當資源放 `assets/<遊戲>/`、catalog 直接指 HLSL、建置時由 asset 處理卡做的轉檔編譯，B2 等那張卡合併後才實作，HANDOFF `v8-arch-gyo2-render-b2-q2-shader-as-asset`、`-asset-processing-card`）：
+    - **B4 定、B2 用**：`Mesh3DVarying` 多的三個欄位、`Lighting.hlsli` 與兩個 storage buffer 的 ABI、`MaterialTexture::format`。接受規則（fragment storage buffer 0／1／2 個＝Engine 的光，其他是錯）定在 `ShaderAbi.hpp`，B4 的後端用它斷言內建 shader。
+    - **改走 C 之後要調的兩點**（卡片判；交 B2 卡照它寫）：
+      - **反射的比對在轉檔時做**：遊戲 shader 不再經 CMake 的 shader 工具，而是在 asset 處理的轉檔那一步編譯、讀反射；那一步（或 `ShaderData` 載入時）要用 `ShaderAbi.hpp` 的同一條接受規則，對不上是資料錯誤、照 RC-B1-7 跳過計數（材質來自檔案，不斷言）。規則只有一份，B4 不另寫。
+      - **轉檔要看得到 Engine 的 ABI 標頭**：`assets/<遊戲>/` 的 HLSL `#include` 的 `Mesh3D.hlsli`、`Lighting.hlsli`、`Color.hlsli`、`Tonemapping.hlsli` 在 `engine/modules/render/shaders/`。轉檔時 include 路徑要有它（同現在 `sdl_gpu` 編內建 shader 的做法）；標頭照舊只有 Engine 這一份，不複製進 `assets/`（RD-4：兩邊一起改）。這是 B2／asset 處理卡要接的，B4 不改轉檔。
+    - **`MaterialTexture::format` 不受 C 影響**：取樣格式是每次使用的（同一張圖可以 sRGB 與 bytes 各用一次，第 5 點），材質檔的貼圖欄位照樣帶 `format`。之後 F1 在轉檔時壓成 KTX2（BC7 的 sRGB／linear 是檔案自己的格式）時，「每次使用的格式」和「檔案的格式」會碰在一起——在 F1 解（RC-B4-11）。
+    - **B4 不用 B2 的東西**：`standard*.frag` 是 Engine 內建的 shader，照 B1 的路嵌進 `sdl_gpu`（不經 `ShaderData`、材質檔、asset 處理），不受 Q-B2-2 改 C 影響。`StandardMaterial` 的材質檔（具名參數）是 B2 之後的事（RC-B4-8）。所以 B4 不等 asset 處理卡，大概會比 B2 先合併；B2 照合併後的 ABI 寫。
     - 同檔：兩張卡都改 `ShaderAbi.hpp`、`Mesh3D.hlsli`、`RenderCommands.hpp`、`GPUDevice.cpp`、本文件；後合併的那一張 fetch＋merge gyo2 解衝突（不 rebase）。章節：B2 用第 18 節、B4 用第 19 節。共享筆記 `gyo2-render-b4-coordination.zh-Hant.md`。
+11. **預設曲線改成 `SomewhatBoringDisplayTransform`**（Q-B4-2 已定 B；RC-A4-7 由此解）：`Tonemapping::method` 的預設（`Drawables.hpp:144-148`）從 `None` 改成 `SomewhatBoringDisplayTransform`，註解改寫理由（有了 Bevy 單位的打光，`None` 會把受光面截白；LUT 的曲線做好時看 RC-A4-1）。影響：沒放 `Tonemapping` 的 Hdr 相機的 tonemapping pass，與沒放 `Tonemapping` 的相機上打光材質的 `TONEMAP_IN_SHADER`；不帶 Hdr 的 unlit 照 U1 不 tonemap，今天的畫面不變（沒有遊戲開 `Hdr`）。RD-14 的「預設 `None`」跟著改。
 
 **偏離 Bevy 的地方、理由與膠水**：
 
@@ -1215,6 +1220,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 | `[rd-abi-*]` 裡 `Vertex3D` 的大小（`static_assert(sizeof(Vertex3D) == 32)`，`RenderCommands.hpp:135`；`Pipeline3dTests.cpp:345` 用 `sizeof` 算位元組） | 頂點的排法兩邊一致 | 無：既有欄位的 offset 不變，32 → 48 是加欄位 | tangent 的 offset 32 進 `static_assert` | L1；`sdl_gpu.pass3d` 的像素 | `:345` 用 `sizeof`，期待值跟著型別 |
 | `Validate`「BadMesh」各條件（`AnimationTests.cpp:159-169`） | 網格的形狀不對時拒絕 | 無 | 多一條 tangent 的規則 | L4 | 既有各條件原樣 |
 | FBX 範例檔的網格比對（`Bits`，`FbxLoaderTests.cpp:188-210`） | 同樣的 bytes 得到同樣的模型（AS-3） | 無：比的是兩次載入、各執行緒的結果相同（`:570-578`），不是固定值 | `Bits` 多序列化 tangent（tangent 也要逐位元相同） | MD-6 的「same model for the same bytes」 | `:570-578` 只和同一次執行的第一次載入比 |
+| `[tm-default]`（`tests/common/render/TonemappingTests.cpp:86`）＋突變 `tm-default-method`（`hdr_mutations.json:6`） | 預設曲線是定好的那一條 | 無：期待值從 `None` 換成 `SomewhatBoringDisplayTransform`，是使用者定的改（Q-B4-2 B），不是放鬆 | 無 | 曲線本身的式子由 `[tm-curve-*]` 守；GPU 的案都明寫曲線、不依賴預設（第 16.9 節） | 只改期待值與訊息；突變只改 find／what |
 
 沒有任何既有判定被放寬或刪掉。
 
@@ -1227,7 +1233,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
   - 頂點與 ABI（RD-4）：tangent 的 w 不乘（`B = cross(N, T)`）；法線用模型的 3×3 而不是 cofactor；tangent 的 location 讀到 normal；`SkinVertices` 不轉 tangent。
   - 貼圖格式（RD-16）：`ImageKey` 不含格式（sRGB 與 bytes 共用一張）；base 貼圖用 `Rgba8Unorm`。
   - model（MD-2、MD-6）：`GenerateTangents` 的 w 正負號反了；loader 不產生；`Validate` 不檢查 tangent 的數目。
-  - `unlit` 一個只在 Q-B4-1 選 B 時有；選 A 時 29 個。超過門檻時先停下報數量與理由（A4 的先例）。
+  - Q-B4-1 已定 B，所以 `unlit` 那一個在內，共 30 個。超過門檻時先停下報數量與理由（A4 的先例）。
 - **既有突變**（D184）：find 落在本批改過的程式裡的（`Queue3d`、`ExtractMeshes3d`、`MeshVertices`、`SkinVertices`、`RenderImages::Use`、3D 的 vertex input 與 pipeline、`RecordPass3D` 的綁定、`ExtractHdr` 周邊、`Validate`、`UfbxImport`）全部重跑，改了 find 的照 B1 的做法列在 dev_log。
 - **在哪裡跑**（使用者 2026-11-30，`v8-arch-gyo2-linux-compute-render-b2-b4`；GPU 的分工是使用者同日「照這樣分工，轉給 B2 和 B4」，主會話轉交）：
   - 建置、cpu、shader、突變、gpu 的判定都在 Linux 主機 192.168.3.20 的 `~/Workspace/render-b4`（SSH 只用 `id_ed25519_karasu_yomi`＋`IdentitiesOnly`；不改主機設定，要 sudo 的交使用者）。
@@ -1243,6 +1249,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 - **RD-4**（補）：`Vertex3D` 48 bytes（tangent 在 32）；3D 的 vertex input 加 normal（7）、tangent（8）；`Mesh3DVarying` 加世界的位置、法線、tangent，法線以 cofactor 轉；光的 ABI（兩個 fragment storage buffer，接在材質的貼圖之後；宣告 0／1／2 個）；`StandardMaterialParameters`。
 - **RD-16**（補）：材質的每張貼圖帶取樣格式，`RenderImages` 以（圖、filter、格式）為鍵。
 - **MD-2**（補，model 頁）：`Mesh::tangents` 是空或一頂點一個；**MD-6**（補）：FBX loader 在有法線與 uv 時以 MikkTSpace 產生 tangent、不讀檔案的；**MD-1、MD-5**（改）：MikkTSpace 只在 `src/adapters/mikktspace/`、私有連結，連結清單多一個（Q-B4-3 選 A 時）。
+- **RD-14**（改）：預設曲線從 `None` 改成 `SomewhatBoringDisplayTransform`（Q-B4-2 B）。
 - RP-1 由 RD-18 落實（作者用同一個材質機制＋`Lighting.hlsli` 換掉 PBR）；RC-A4-7 由 Q-B4-2 解。
 
 ### 19.7 RC
@@ -1257,6 +1264,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 - **RC-B4-7**：很多光、每盞只照一小塊（每個 view 256 盞不夠又不值得 cluster）→ Godot Mobile 式的每物件光表（要每 draw 的資料，影響 IN-1）。
 - **RC-B4-8**：`StandardMaterial` 要從材質檔讀（B2 的具名參數）→ 給 `StandardMaterialParameters` 一份 shader 描述，材質檔照名字給值。
 - **RC-B4-9**：同一張圖兩種格式的兩份貼圖占用的記憶體成為問題 → 後端開不同格式的 view（SDL_GPU 能不能做要先查，第 4.4 節的〔未確認〕）。
+- **RC-B4-11**（修訂 1）：F1 在 asset 處理的轉檔時把貼圖壓成 KTX2（BC7 的 sRGB／linear 是檔案自己的格式）→ 「每次使用的取樣格式」（`MaterialTexture::format`）和「檔案的格式」要定誰優先、對不上時怎麼報（Bevy 的 `ImageLoaderSettings::is_srgb`、Godot 匯入時定）。
 - **RC-B4-10**：光要照網格以外的東西（2D 光、粒子、volumetric）→ 光的抽取從 `mesh_render` 搬到自己的 Module（Bevy 的 `bevy_light`）。
 
 ### 19.8 停止條件
@@ -1283,10 +1291,11 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 只列和 Bevy（主參考）或使用者之前的決定不同、要你定的三題；其他寫在第 19.3 節的表，是卡片判、可推翻。
 
 1. **Q-B4-1 `StandardMaterial` 要不要帶 unlit 旗標**（第 5 節的待問；B1 時定「先獨立、B4 再問」）：
+   - **已定：B**（使用者，2026-11-30，經 side chat 轉主會話；原話「Q-B4-1：照建議」；HANDOFF `v8-arch-gyo2-render-b4-q1-q3`）。兩種 unlit 在有顏色時乘法的空間不同（`UnlitMaterial` 照 bytes、`StandardMaterial{unlit}` 在線性空間），寫進兩邊的註解。下面留比過的三個選項。
    - **A 維持 B1**：`StandardMaterial` 沒有 `unlit`。不打光的用 `UnlitMaterial` 或不給材質的 `Mesh3d`。最少；但和 Bevy 的 `unlit`、Godot 的 `SHADING_MODE_UNSHADED`、glTF 的 `KHR_materials_unlit` 不同形：之後讀 glTF 時要把 unlit 的材質分到另一個函式。
    - **B（建議）旗標放在 `StandardMaterial` 的資料上**：產生材質的函式看到 `unlit` 就換一對不打光的 shader（`standard_unlit*`），shader 裡不分支（B1 的「variant 離線編」）。B1 的 `UnlitMaterial` 與沒有材質的 `Mesh3d` 不動、畫面不變。作者面對的形狀和 Bevy、Godot、glTF 一樣。代價：有兩種 unlit——有顏色時乘法的空間不同（`UnlitMaterial` 照 bytes 乘、為了今天的畫面不變；`StandardMaterial{unlit}` 在線性空間乘，同 Bevy），要寫在註解；多一對 shader。
    - **C 照 Bevy 字面、合成一個**：拿掉獨立的 `UnlitMaterial`，沒有材質的 `Mesh3d` 改畫 `StandardMaterial{unlit}`。只有一種 unlit；但有顏色的 unlit 畫面會變（照 bytes 乘改成線性空間乘），推翻 B1「現在的畫面不變」，`sdl_gpu.pass3d` 的期待值要改。
-2. **Q-B4-2 RC-A4-7：有了打光之後，預設的 tonemapping 曲線**（A4 定 `None`、B4 再問，第 16.9 節）。**前提是光照 Bevy 的單位與 `Exposure` 預設**（第 19.3 節第 1、2 點，卡片判）：預設的太陽（10 000 lux）在預設曝光（ev100 9.7，倍率 0.001）下，正對太陽的白色面約是 **3.2**（10 000 × 0.001 ÷ π），18% 灰約 0.57。用 Bevy 的式子算成輸出的 byte（`TonemappingReference.hpp` 的式子；sRGB 編碼後）：
+2. **Q-B4-2 RC-A4-7：有了打光之後，預設的 tonemapping 曲線**（A4 定 `None`、B4 再問，第 16.9 節）。**已定：B `SomewhatBoringDisplayTransform`**（使用者，2026-11-30，經 side chat 轉主會話；原話「照建議。」；HANDOFF `v8-arch-gyo2-render-b4-q1-q3`；設計在第 19.3 節第 11 點）。下面留比過的選項與數字。**前提是光照 Bevy 的單位與 `Exposure` 預設**（第 19.3 節第 1、2 點，卡片判）：預設的太陽（10 000 lux）在預設曝光（ev100 9.7，倍率 0.001）下，正對太陽的白色面約是 **3.2**（10 000 × 0.001 ÷ π），18% 灰約 0.57。用 Bevy 的式子算成輸出的 byte（`TonemappingReference.hpp` 的式子；sRGB 編碼後）：
 
    | 線性的值 | `None` | `SomewhatBoringDisplayTransform` | `KhronosPbrNeutral` | `AcesFitted` |
    |---|---|---|---|---|
@@ -1301,8 +1310,27 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
    - **C 改成 `KhronosPbrNeutral`**：0.76 以下幾乎原樣（`Hdr` 的 unlit 幾乎不變：1.0 → 240），只壓亮部；但亮部很快就貼近白（1.6 → 249、3.2 → 253），明暗不太看得出來。Bevy 的說明是「對比高、壓灰，為商品展示設計」（`view/mod.rs:338-343`）。
    - 參考：如果你想要 Godot 式的「能量 1 的白光正對白色面＝1」（無單位、曝光倍率 1），`None` 就夠用——那是推翻第 19.3 節第 1、2 點的卡片判，記在 RC-B4-3；要的話說一聲，我改宣告。
 3. **Q-B4-3 MikkTSpace 的程式從哪來**（新的外部依賴，要下載）：
+   - **已定：A**（使用者，2026-11-30，經 side chat 轉主會話；原話「可以照建議。」；HANDOFF `v8-arch-gyo2-render-b4-q1-q3`）。使用者同意實作時下載 `mikktspace.c`、`mikktspace.h` 兩個檔：**只從官方來源**（作者 Morten Mikkelsen 的 GitHub `mmikk/MikkTSpace`）下載，不從鏡像或別的 repo（含 Godot、Blender 帶的副本）抓；照 ufbx 釘 commit＋SHA-256，commit 與 hash 寫進 PR。下面留比過的三個選項。
    - **A（建議）抓參考實作**：Morten Mikkelsen 的 `mikktspace.h`、`mikktspace.c`（zlib 授權〔知〕；Bevy 的註解說 Blender、Unity、Unreal、Godot 都用 MikkTSpace 的做法，`bevy_pbr/src/render/pbr_functions.wesl:150-153`；Bevy 的 `bevy_mikktspace` 是它的移植〔知〕），照 ufbx 的做法：釘 commit＋SHA-256、`third_party/mikktspace/`、只被 model 私有連結、標頭只在 adapter（MD-1 的做法）。下載在核准後、實作時做；commit 與 hash 寫進 PR。
    - **B 自己移植**（Bevy 的做法）：不加依賴；但整份 C（約 1 800 行〔知〕）要自己轉、自己對照，錯了很難看出來（法線圖只會「有點怪」）。
    - **C 用 meshoptimizer 的 `meshopt_generateTangents`**（Godot 4.8 的做法）：要 MikkTSpace 相容得開 `meshopt_TangentCompatible`（它自己說品質較差）；為一個函式引入整個函式庫。
 
-**卡片判、和別家不同、供知悉**（可推翻）：不分 cluster、每個 view 點光＋聚光 256 盞、方向光 10 盞，多的計數（RC-RP2）；光的抽取放在 `mesh_render`、不開新 Module（RC-B4-10）；一個 `ormTexture`（Q4）；法線矩陣在 vertex shader 用 cofactor（`Instance3D` 不動）；tangent 一律 MikkTSpace 產生、不讀檔案的（RC-B4-2）；有法線與 uv 就產生（同 Godot）；光的顏色是 `Color8`；`StandardMaterial` 的 cull 預設 `Back`（同 Bevy；`Mesh3d` 的 `None` 不變）；光的單位照 Bevy（lux、lumen、cd/m²）、`Exposure` 照 Bevy（Q-B4-2 的前提）。
+**卡片判、和別家不同**——下列六件**已定，照卡片判**（使用者，2026-11-30，經 side chat 轉主會話；原話「轉過去。」；HANDOFF `v8-arch-gyo2-render-b2-b4-self-judged`）：不分 cluster、每個 view 點光＋聚光 256 盞、方向光 10 盞、多的計數；光的抽取放 `mesh_render`；一張 `ormTexture`；tangent 一律 MikkTSpace 產生、不讀檔案的；光的單位與 `Exposure` 照 Bevy；`StandardMaterial` 的 cull 預設 `Back`。其餘仍是卡片判、可推翻（轉交的清單沒列到的：法線矩陣用 cofactor、有法線與 uv 就產生 tangent、光的顏色是 `Color8`）。原文留在下面：
+
+原文：不分 cluster、每個 view 點光＋聚光 256 盞、方向光 10 盞，多的計數（RC-RP2）；光的抽取放在 `mesh_render`、不開新 Module（RC-B4-10）；一個 `ormTexture`（Q4）；法線矩陣在 vertex shader 用 cofactor（`Instance3D` 不動）；tangent 一律 MikkTSpace 產生、不讀檔案的（RC-B4-2）；有法線與 uv 就產生（同 Godot）；光的顏色是 `Color8`；`StandardMaterial` 的 cull 預設 `Back`（同 Bevy；`Mesh3d` 的 `None` 不變）；光的單位照 Bevy（lux、lumen、cd/m²）、`Exposure` 照 Bevy（Q-B4-2 的前提）。
+
+### 19.11 修訂 1：使用者的決定與 B2 改走 C 之後（2026-11-30）
+
+**這不是動工前核准**：核准等使用者本人在主會話說。下面是 side chat 審 #396 的決定（主會話記進 HANDOFF，gyo2 `077f76f8`）。
+
+| 題 | 決定 | 原話 | HANDOFF | 改了 |
+|---|---|---|---|---|
+| Q-B4-1 | B：`StandardMaterial` 加 `unlit` 旗標、換一對不打光的 shader；兩種 unlit 的差別寫進註解 | 「Q-B4-1：照建議」 | `v8-arch-gyo2-render-b4-q1-q3` | 第 19.10 節 |
+| Q-B4-2 | B：預設曲線 `SomewhatBoringDisplayTransform` | 「照建議。」 | 同上 | 第 19.3 節第 11 點、第 19.4 節的表加 `[tm-default]`、第 19.6 節 RD-14 |
+| Q-B4-3 | A：下載 `mikktspace.c`／`.h`，只從官方來源，釘 commit＋SHA-256、寫進 PR | 「可以照建議。」 | 同上 | 第 19.3 節第 8 點、第 19.10 節 |
+| 卡片判六件 | 照卡片判 | 「轉過去。」 | `v8-arch-gyo2-render-b2-b4-self-judged` | 第 19.10 節末 |
+
+**B2 改走 C 的影響**（HANDOFF `v8-arch-gyo2-render-b2-q2-shader-as-asset`、`-asset-processing-card`；卡片判，第 19.3 節第 10 點）：B4 的內建 shader 不受影響；storage buffer 的接受規則照舊只在 `ShaderAbi.hpp` 一份，改由遊戲 shader 的轉檔那一步（或 `ShaderData` 載入）用它；轉檔的 include 路徑要有 `engine/modules/render/shaders/`；`MaterialTexture::format` 不變，和 F1 轉檔的格式怎麼對在 RC-B4-11。B4 不等 asset 處理卡。
+
+**突變**：`tm-default-method` 只改 find／what（既有突變的改寫，不算新的），預定數與門檻不變（30／30）。
+
