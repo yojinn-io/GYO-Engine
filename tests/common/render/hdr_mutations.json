@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Declared mutants of HDR and tonemapping (render-pipeline declaration section 16 and its revision 16.8, v8-arch-gyo2-render-a4; 判定 H1 to H6; render RD-4, RD-11, RD-13 to RD-15). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The gh- mutants need a GPU (label gpu, Lavapipe); the shader ones (Tonemapping.hlsli, Color.hlsli, LinearColour.hlsli, tonemapping.frag.hlsl) rebuild the embedded shaders. Retired with revision 16.8: the CPU curves' mutants (tm-reinhard-formula, tm-luminance-weights, tm-aces-fit, tm-boring-curve, tm-pbr-toe, tm-negative-kept, tm-luminance-black: the CPU curves are now the tests' own reference, TonemappingReference.hpp, checked against Bevy's values; the Engine's curves are the shader's, guarded by the gh- ones), the sRGB functions' (tm-encode-*, tm-decode-toe: render uses Math's DecodeSrgb / EncodeSrgb, guarded by math's tests), Exposure's (tm-exposure-*, re-hdr-exposure-ignored: Exposure moved to B4), tm-bytes-alpha (the tests' reference), gh-method-values (one list of values for both sides now, TonemappingMethods.h: a wrong value is the same on both sides), tm-sync-per-camera and re-hdr's per-target picture (a picture per camera now). Not added (with the reason): the shader's negative channels taken as 0 and its black guard (no GPU stimulus is negative or black under that curve); the tonemapping pass's alpha (every stimulus has alpha 1); a picture put in retained (no code names a picture there: camera_render retains targets of source cameras only); the backend's texture flag (GPUTexture::linear) apart from gh-linear-flag-not-pushed (the same wrong flag reaches the shader).",
+  "description": "Declared mutants of HDR and tonemapping (render-pipeline declaration section 16 and its revision 16.8, v8-arch-gyo2-render-a4; 判定 H1 to H6; render RD-4, RD-11, RD-13 to RD-15). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The gh- mutants need a GPU (label gpu, Lavapipe); the shader ones (Tonemapping.hlsli, Color.hlsli, LinearColour.hlsli, tonemapping.frag.hlsl) rebuild the embedded shaders. Retired with revision 16.8: the CPU curves' mutants (tm-reinhard-formula, tm-luminance-weights, tm-aces-fit, tm-boring-curve, tm-pbr-toe, tm-negative-kept, tm-luminance-black: the CPU curves are now the tests' own reference, TonemappingReference.hpp, checked against Bevy's values; the Engine's curves are the shader's, guarded by the gh- ones), the sRGB functions' (tm-encode-*, tm-decode-toe: render uses Math's DecodeSrgb / EncodeSrgb, guarded by math's tests), Exposure's (tm-exposure-*, re-hdr-exposure-ignored: Exposure moved to B4), tm-bytes-alpha (the tests' reference), gh-method-values (one list of values for both sides now, TonemappingMethods.h: a wrong value is the same on both sides), tm-sync-per-camera and re-hdr's per-target picture (a picture per camera now). Not added (with the reason): the shader's negative channels taken as 0 and its black guard (no GPU stimulus is negative or black under that curve); the tonemapping pass's alpha (every stimulus has alpha 1); a picture put in retained (no code names a picture there: camera_render retains targets of source cameras only); the backend's texture flag (GPUTexture::linear) apart from gh-linear-flag-not-pushed (2D) and gh-3d-linear-flag-not-set (3D; the same wrong flag reaches the shader).",
   "mutants": [
     {
       "id": "tm-default-method",
@@ -699,7 +699,7 @@
     },
     {
       "id": "gh-linear-flag-not-pushed",
-      "what": "H6: the backend tells no draw its texture samples as linear light",
+      "what": "H6: the backend tells no 2D draw its texture samples as linear light (PushLinearColour: the 2D pass's linear colour uniform)",
       "guards": [
         "render-pipeline-declaration 判定 H6",
         "render RD-15"
@@ -707,6 +707,21 @@
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
       "find": "Abi::ToLinearColour(texture.linear)",
       "replace": "Abi::ToLinearColour(false)",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu hdr: on a picture every colour*",
+      "expect": "\\[gh\\-2d\\-srgb\\-texture\\-once\\]"
+    },
+    {
+      "id": "gh-3d-linear-flag-not-set",
+      "what": "H6 (RD-16): the backend tells no 3D draw its material's textures sample as linear light (each lane of the material's linear colour uniform 0)",
+      "guards": [
+        "render-pipeline-declaration 判定 H6",
+        "render RD-15",
+        "render RD-16"
+      ],
+      "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+      "find": "if (linearTarget) linearTexels.lanes[t] = tex->linear ? 1.0F : 0.0F;",
+      "replace": "if (linearTarget) linearTexels.lanes[t] = 0.0F;",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu hdr: on a picture every colour*",
       "expect": "\\[gh\\-srgb\\-texture\\-once\\]"

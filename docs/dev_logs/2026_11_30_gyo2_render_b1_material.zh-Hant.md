@@ -94,3 +94,11 @@ Owner：渲染管線線 B1 的卡片。分支 `claude/gyo2-render-b1`（從 `gyo
 - 純粹 Code Review 只看了 `8843d3d1..431ac1b1`，修訂 1 的修正沒有再審。
 - 沒有貼圖的材質能過，是靠 DXC 剝掉沒用到的 `meshTexture`（`Mesh3D.hlsli` 宣告的）；沒有寫成測試（設計審查 N5，不改）。
 - 本批之外的既有突變（find 不在改動行附近、殺它的測試只改了輸入的型別）沒有重跑，留給 PR 線合併前的完整重跑（D184）。
+
+## 合併後的完整重跑與 2D 線性旗標的補洞（`v8-arch-gyo2-render-b1-linear-flag`）
+
+- **完整重跑**（D184，#392 合併後，gyo2 `42511353`，本機 macOS、GPU 在 Metal）：find 落在 render 線模組的 9 份目錄共 395 個，**394 killed、1 survived、0 stale**。紀錄在主 checkout `build/evidence/v8-arch-gyo2-render-b1/full_mutations_42511353.md`。
+- **survived `gh-linear-flag-not-pushed`**：B1 把 3D 改成材質路徑、自己填 `linearTexels.lanes[t]`，`PushLinearColour` 只剩 2D 呼叫；殺它的 `[gh-srgb-texture-once]` 畫的是 3D，2D 在線性 target 上只畫白貼圖（解碼與否都是 1），2D 取樣 sRGB 貼圖時旗標錯成 false（重複解碼）沒有測試看得見。
+- **批內漏選的原因**：B1 的相關突變只照「find 在改動範圍」選，把「殺它的測試被改」（`HdrTests.cpp` 的 `Scene` 改成材質）當成「只改了輸入的型別」略過（見「已知缺口」最後一條）；殺它的測試走的路徑被改時，那個突變要算相關。
+- **補**：`HdrTests.cpp` 的 `Quad2D` 可以帶貼圖，同一個 case 加 2D 的 `[gh-2d-srgb-texture-once]`、`[gh-2d-bytes-texture-decoded]`；`gh-linear-flag-not-pushed` 的 expect 指到 `[gh-2d-srgb-texture-once]`；3D 的旗標另加突變 `gh-3d-linear-flag-not-set`（`tex->linear ? 1.0F : 0.0F` → `0.0F`，由 `[gh-srgb-texture-once]` 殺）。
+- **驗證**（本機 macOS，GPU 在 Metal）：`sdl_gpu hdr*` 5 個 case 全過（84 個 assertion）；`ctest` 全部 289/289。突變：`hdr_mutations.json` 整份 **52/52 killed**（含 `gh-linear-flag-not-pushed`、新的 `gh-3d-linear-flag-not-set`）；`cases` 指到 `sdl_gpu hdr` 的只有這一份。Linux Lavapipe 由 L1 跑。

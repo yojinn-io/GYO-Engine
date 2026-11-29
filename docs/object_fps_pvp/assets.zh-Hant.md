@@ -202,7 +202,7 @@ assets/object_fps_pvp/
 | Retro Weapon Pack V1 | 130 | 全部只留在原始檔：分開的手臂／槍與 84 個只含動畫的 FBX（手臂 70、槍 14）需要額外組裝／外部綁定。 |
 | Ultimate Gun Pack, July 2019 | 222 | 只有 Pistol_1。其他武器／配件與其他格式留在原始檔。 |
 | Universal Animation Library Standard | 9 | Standard FBX 與它自己的 mannequin。Root Motion 與其他格式留在原始檔。 |
-| Universal Animation Library 2 Standard | 13 | 全部延後，包括 Root Motion 與分開的女性 mannequin。 |
+| Universal Animation Library 2 Standard | 13 | 2026-11-30 選進 Standard FBX（`animations/ual_mannequin/UAL2_Standard.fbx`，`v8-arch-gyo2-ual2-standard`）。Root Motion、glb 與分開的女性 mannequin 留在原始檔。 |
 | Universal Base Characters Standard | 112 | 兩個 FullBody FBX 與六份角色專屬的貼圖複本。其餘髮型、變體、normal／roughness 貼圖與其他格式留在原始檔。 |
 
 ### A.2 模型的限制（當時的檢查結果）
