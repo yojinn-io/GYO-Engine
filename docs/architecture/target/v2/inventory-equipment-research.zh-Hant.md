@@ -1,6 +1,6 @@
 # 背包與裝備系統怎麼做（`v8-arch-gyo2-inventory-research`）
 
-更新：2026-11-29（記入 U1～U3 的決定與批次順序）；2026-11-28（新建）。Owner：研究卡（由 GYO2 重建主會話開出，`v8-arch-gyo2-inventory-research-start`）。**狀態：只是研究，不實作。U1～U3 已決定（第 12 節）；U4～U6 等使用者決定。**
+更新：2026-11-29（記入 U1～U4 的決定、批次順序、防複製的要求）；2026-11-28（新建）。Owner：研究卡（由 GYO2 重建主會話開出，`v8-arch-gyo2-inventory-research-start`）。**狀態：只是研究，不實作。U1～U4 已決定（第 12 節）；U5、U6 等使用者決定。**
 
 查的版本：`gyo2` 65988d9f；門與交互骨架（#375，還沒合併）看 `origin/claude/gyo2-interact-door-e11d33` ce63d6fd 的 `interact-door-declaration.zh-Hant.md`（以下簡稱「門宣告」）；技能研究（#374，還沒合併）看 `origin/claude/gyo2-skill-research-c63667`。本地源碼（路徑從各 repo 的根算起）：Bevy 6a911653f、bevy_replicon d80c849、lightyear 736e1695、flecs 09790b5f7、Godot 94fc09c、Unity Netcode for Entities 7.2.0（c4cabf4）。
 
@@ -44,7 +44,7 @@
 1. **每個物品是一個實體**（U1，使用者已選 (a)，第 12 節）。物品定義是資料檔（像 W1 的 `weapon.json`），實例是實體上的 component（耐久、彈匣、堆疊數）。地上、背包裡、身上三種狀態是**同一個實體換 component**，編號不變、實例狀態不必搬。flecs 的背包範例、Unity Netcode 的 FPS 撿槍例子都是這樣；Lyra 也是「定義＋實例物件」，只是用 UObject。
 2. **物品在哪裡用一個「來源存目標」的 component 表示**：`ItemIn{holder, slot}`（名字暫定）。角色也是一種 holder，它的格子就是裝備欄。這正是 Bevy 的 Relationship 的形（來源側存一個目標、一個實體同一種關係只有一個＝物品只能在一個地方）。Kernel 現在只有 `ChildOf`／`Children` 一對，通用的關係入口是 RC 27 定了形、沒有實作。**不要拿 `ChildOf` 表示「在背包裡」**：它帶 Transform 的傳播與連帶刪除（死了東西會跟著被刪），意思不對（U2）。**使用者選了 U2 (a)：先在 Kernel 做通用 Relationship，`ItemIn` 建在它上面（第 12 節）。**
 3. **背包是 Server 權威，可見性用 net 現有的機制就做得到**：別人的背包裡的物品整個實體不給看（`PeerVisibility` 以實體為單位）；身上的裝備大家看得到，但彈匣剩幾發這種只給擁有者（C-VIS2 的私人 component，`Replication.hpp:457-461`、`:638-664`）。這和 Lyra（背包只給擁有者、裝備給所有人）、Unity（`SendToOwner`）、replicon（可見性範圍到 component）同一個分法。
-4. **回滾只包每 tick 輸入會改的值**（推薦，U4）：目前拿哪一欄、換槍開始的 tick、彈匣剩幾發。撿起、丟下、搬動只在 Match 改，Client 不預測、照收到的直接寫。理由：預測裡增刪 component 或實體很難回滾正確（Unity 文件點名），而撿東西慢一個 RTT 是各家都接受的。
+4. **回滾只包每 tick 輸入會改的值**（U4，使用者已選 (a)，並要求防複製 bug，第 12.5 節）：目前拿哪一欄、換槍開始的 tick、彈匣剩幾發。撿起、丟下、搬動只在 Match 改，Client 不預測、照收到的直接寫。理由：預測裡增刪 component 或實體很難回滾正確（Unity 文件點名），而撿東西慢一個 RTT 是各家都接受的。
 5. **最小可玩版本（I1＋I2）不用改 Engine**（研究時的推薦；使用者選 U2 (a) 後，Kernel 通用 Relationship 排在 I1 之前，順序見第 12 節）：撿起（E）、丟下（G）、兩把槍切換（1／2）。容器、背包整理那一批（I4）才需要 Engine 補兩件已點名的機制：Kernel 的通用關係（RC 27 (b)）＋網路複製關係時的先後（K8），以及 Client → Match 的可靠訊息（#361 Q6）。
 6. **核心 PvP 也把那一把射釘槍變成武器實體**（U3，使用者已選 (a)，第 12 節）：開槍只有一條路。核心 PvP 的結果（位置、命中、血量）逐位元相同；權威 digest 的組成會變（彈藥從 `PlayerCombat` 搬到武器實體），照 #374 7.3 (a)／門宣告 9.3 的比法證明。
 
@@ -271,6 +271,8 @@ Kernel 的結構變更延後到同步點套用（DI-KS 9）：`PickUpItems` 處�
 | 難處 | 小：都是值的變化，和現在的 `PlayerCombat` 同一種 | 預測中增刪 component：Unity 寫明會讓修正套不上（`prediction-smoothing.md:43`）；兩人搶同一把時 Client 預測錯要把實體「還回去」 | 換槍的延遲在 PvP 不可接受 |
 | 別家 | Lyra 撿起只在 Server 加（`HasAuthority()`，[G]） | Unity 的 predicted spawning 要另一套配對（`ghost-spawning.md:40-50`） | — |
 
+**決定（2026-11-29）：使用者選 (a)，並要求注意複製 bug；落實方式與驗證見第 12.5 節。**
+
 推薦 (a)。撿起、丟下、搬動在 Client 照收到的直接寫（K3 的「不回滾的直接寫」，門宣告 4.3）。對照權威回滾宣告：私人資料的預算估算已經含背包（`authority-rollback-declaration.zh-Hant.md:249`），(a) 只回滾其中一小部分。
 
 **換彈要扣背包裡的子彈時**（塔科夫式；核心 PvP 是無限備彈）：扣 `Stack` 的值可以預測；扣到 0 要刪實體，那一步留給 Match（預測裡不刪）。這條等有「備彈來自背包」的模式配置再寫進那一批。
@@ -388,7 +390,7 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 | **U1**（已決定：(a)） | 物品是不是實體？ | (a) 每個物品一個實體；(b) 容器裡的是資料列、地上與身上的才是實體 | **(a)**：撤離射擊一定有套娃與搜別人的容器，(b) 兩件都要繞路；三種狀態轉換時編號與實例狀態不變 | 第 3.2 節；flecs `inventory_system/src/main.cpp:279-302`；Unity `ghost-groups.md:38-80`；Lyra [E2] |
 | **U2**（已決定：(a)；研究推薦 (b)） | 「物品在哪」用什麼表示？ | (a) Kernel 通用關係現在就開；(b) 遊戲的一般 component、形和 (a) 相同，(a) 排在容器批 I4 之前；(c) `Loadout` 陣列＋容器清單兩套 | **(b)**：最小版本用不到反向集合，(a) 會擋住 I1、I2；資料形一開始就是關係，(a) 直接排進批次表（不是「以後再說」）；(c) 不保證「只在一個地方」 | 第 3.3 節；Bevy `relationship/mod.rs:66-94`、`clone_entities.rs:2401-2415`；Kernel RC 27 |
 | **U3**（已決定：(a)） | 核心 PvP 的射釘槍也變成武器實體嗎？ | (a) 是，開槍只有一條路，核心 PvP 的 digest 組成變、結果不變（照 #374 7.3 (a) 證明）；(b) 否，背包開著才有武器實體，`PlayerCombat` 的彈藥留給核心 PvP（兩條開槍的路） | **(a)**：兩條路以後每改一次開槍都要改兩份；`v8-arch-gyo2-weapon-system-split` 已寫「武器 entity 掛玩家下自帶彈藥冷卻」；門宣告改 `PlayerInput` 也是同一種證明 | 第 7 節 I1；`HANDOFF.md:415`；門宣告 9.3 |
-| **U4** | 回滾包不包含背包？ | (a) 只回滾每 tick 輸入改的值（`ActiveItem`、`Magazine`、`WeaponTiming`）；(b) 全部回滾、撿起也預測；(c) 都不預測 | **(a)**：換槍、開槍要馬上；撿起慢一個 RTT 各家都接受；預測裡增刪 component 難回滾正確 | 第 4.2 節；Unity `prediction-smoothing.md:43`、`ghost-spawning.md:40-50`；Lyra [G] |
+| **U4**（已決定：(a)） | 回滾包不包含背包？ | (a) 只回滾每 tick 輸入改的值（`ActiveItem`、`Magazine`、`WeaponTiming`）；(b) 全部回滾、撿起也預測；(c) 都不預測 | **(a)**：換槍、開槍要馬上；撿起慢一個 RTT 各家都接受；預測裡增刪 component 難回滾正確 | 第 4.2 節；Unity `prediction-smoothing.md:43`、`ghost-spawning.md:40-50`；Lyra [G] |
 | **U5** | 第一個容器的形狀？ | (a) 先欄位（I4），格子＋轉向＋重量在 I5；(b) 一開始就做格子 | **(a)**：欄位版先把容器、可見性、搬動、UI 的骨架跑通；格子只改 `slot` 的編碼與一個規則 System | 第 3.4 節；塔科夫（公開資料，未確認細節） |
 | **U6** | scene 裡的物品怎麼生成？ | (a) scene 放「戰利品點」，Match 開局擲骰生成（Server 配號），固定物品才用 `Placed`；(b) 全部照門的做法用 `Placed`，兩端都從 scene 放 | **(a)**：隨機戰利品不能讓 Client 事先知道；`Placed` 適合門那種兩端都該有、沒有秘密的東西 | 第 3.6 節；門宣告 1.3、5；Unity pre-spawned ghost（`PrespawnComponents.cs:9-33`，門宣告引用） |
 
@@ -457,6 +459,33 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 - **理由**：做法改了就不留歷史包袱；還沒正式發布；延續 `v8-arch-gyo2-weapon-system-split`（武器實體掛在玩家下、自帶彈藥與冷卻）；選 (b) 的話核心 PvP 也沒辦法換槍。
 - **對 ② I1 的影響**：I1 的證明照第 7 節 I1 那一列寫的做（扣掉搬動的項目、`PlayerCombat.ammo` ↔ 武器的彈匣逐步對照）；第 7 節「武器實體在玩家之後生成、玩家編號不變」的確認仍要在 I1 做。
 
-### 12.5 U4～U6
+### 12.5 U4：只回滾每 tick 輸入改的值，並防複製 bug
+
+正式紀錄在 `HANDOFF.md` 的 `v8-arch-gyo2-inventory-u4`。
+
+- **原話**：「我選（a），但是這個得注意，這個地方是最容易出複製bug的地方。」
+- **決定**：(a) 只回滾每 tick 輸入會改的值（`ActiveItem`、`Magazine`、`WeaponTiming`）；撿起、丟下、搬動只在 Match 改，Client 不預測、照收到的寫（慢一個 RTT）。
+- **比過的**：(b) 全部回滾、撿起也預測；(c) 都不預測。
+- **理由**：換槍、開槍要馬上；撿起慢一個 RTT 各家都接受；預測中增刪實體很難回滾正確（Unity `prediction-smoothing.md:43`、`ghost-spawning.md:40-50`）。
+
+**使用者附帶的要求：防複製（dupe）bug。** 下面的落實方式是 side chat 整理、使用者要求的；背包相關批次（I3／I4 起）的事前宣告要逐條寫進要求、逐條對照。
+
+| # | 要求 | 例子 |
+|---|---|---|
+| 1 | 只有 Server 生成、刪除物品實體；Client 不生成、不刪除 | A 的畫面不會先「變出」一把撿起來的槍 |
+| 2 | 物品操作的請求有編號、冪等：同一個編號只執行一次（呼應 gateway 原意「內部協議保留身分與冪等」） | 「把子彈搬到背包第 7 格」重送三次，只搬一次 |
+| 3 | 搬動＝改 `ItemIn` 的一個值（Exclusive），沒有中間狀態 | 不會有「已經從胸掛拿出、還沒放進背包」的一步，所以也不會同時在兩處或兩處都不在 |
+| 4 | 同一個 tick 兩人拿同一個物品：Server 用固定順序處理，後者因為物品已不在原處被拒（第 3.7 節的漏斗 System） | A、B 同時按 E 撿同一把步槍，只有一個人拿到 |
+| 5 | 存檔（`PlayerSave`／`SaveSync`）與場上狀態只有一個來源；寫明存檔點在哪個 tick、存的是哪一份（撤離的瞬間、斷線重連） | 撤離那一刻存進存檔的背包，就是場上那一刻的背包；斷線重連不會從存檔再生一份 |
+| 6 | 物品的位置不進回滾；回滾只改指向（`ActiveItem` 等），不重建物品 | Client 回滾重算換槍時，不會把一把槍生出第二份 |
+
+**驗證**（這些是契約測試，不是誤用守衛）：
+- **守恆測試**：隨機撿、丟、搬、交易、死亡、斷線重連、存檔之後，每個物品恰好在一處；物品總數只因生成、銷毀規則而改變。
+- 請求重送、晚到、亂序，結果都相同。
+- **突變**：拿掉冪等、把搬動拆成兩步，都要被守恆測試抓到。
+
+卡片的補充（不是決定）：要求 3 落在 ① Kernel 通用 Relationship 的 Exclusive 選項上，① 的宣告可以先把「改一個值、沒有中間狀態」寫成關係的契約；要求 2 的請求編號要走 Client → Match 的可靠訊息（#361 Q6），和第 12.3 節那一件同一個位置判斷。
+
+### 12.6 U5、U6
 
 side chat 還在問，等主會話轉交。
