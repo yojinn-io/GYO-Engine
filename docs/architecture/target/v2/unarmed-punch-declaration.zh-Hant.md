@@ -2,6 +2,8 @@
 
 任務卡 2026-11-30。這份是事前宣告，交使用者在主會話核准；核准前不寫實作程式。實作排在 I1（#390）合併之後，和其他批的先後見第 6 節決策點 F。作者 Opus 5.5／high。
 
+修訂 1（2026-11-30）：照主會話轉來的使用者問題「第一人稱的動畫，能不能用第三人稱的來改？」，第 2.4 節加 `Model::Retarget` 的查證與兩套 rest pose 的比較，第 3 節加網路查證（UAL 能不能做第一人稱），第 4.7 節的決策點 E 改成主會話給的三個方向（E1 離線、E2 執行期、E3 真第一人稱）加 E4（E2 原型→E1 精修）、E5（不畫）。推薦不變（E1）。
+
 **使用者原話**：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 
 **依據**：HANDOFF `v8-arch-gyo2-inventory-i1-a`～`-f`、`-inventory-i1-approved`、`-inventory-settlement`、`-authority-hash-not-fixed-needs`、`-weapon-switch-*`、`-weapon-model-draw-hide-emptyhand`；#390 分支（`claude/infallible-mayer-554ad2`，head `04816cb7`）的 `inventory-integration-declaration.zh-Hant.md`、`inventory-i1-declaration.zh-Hant.md`；#384 分支（`claude/gyo2-weapon-switch`，head `2132e237`）的 `weapon-switch-declaration.zh-Hant.md`；`origin/gyo2` `3eac99d5` 的程式。
@@ -27,7 +29,7 @@
 - **照開槍的路**：Client 預測自己的揮拳時序，Match 判命中；命中判定與傷害和 `JudgeShots` 共用同一段（射線、hitbox 姿勢、牆、`Shootable`、`ShotRecord`、`HitRecord`）。新加一個 component `UnarmedTiming`（在玩家身上，固定登記、一律存在；公開複製、回滾）。
 - **命中判定**：視線射線，長度＝`reach`（推薦 B1）；**時間點**：按下那一步就判（推薦 C1）。
 - **第三人稱**：UAL1 的 `Punch_Jab`、`Punch_Cross` 輪流（推薦 D1），疊在上半身（照 `Shoot` 的做法）；Match 的 hitbox 姿勢也跟著動。
-- **第一人稱**：手臂的骨架和 UAL 完全不同（共同骨名 0 個，第 2.4 節），照 `BindByName` 對骨套不上。推薦 E1：使用者用手臂的骨架做「空手待機＋揮拳」兩段（和 Nailer、AK 的第一人稱片段同一套骨架、同一個載入路徑）。
+- **第一人稱**：手臂的骨架和 UAL 完全不同（共同骨名 0 個；rest pose 一邊 T-pose、一邊持握姿勢，第 2.4 節），照 `BindByName` 對骨套不上，一定要轉換一次。推薦 E1：使用者在 Blender 把 UAL 的拳 retarget 到手臂骨架、從相機角度調好，匯出成手臂片段（和 Nailer、AK 的第一人稱片段同一套骨架、同一個載入路徑）。執行期 retarget（E2）用 Engine 現有的 `Retarget`＋two-bone IK 做得到、Engine 不改，但 rest pose 校正與從眼睛看的位置都沒試過。
 - **只拿 Nailer 的場次結果逐步相同**（沒有人空手、沒有人揮拳）；權威 digest 的組成會變（多了 `UnarmedTiming`）。
 
 ---
@@ -89,6 +91,17 @@
 
 - **UAL 與手臂共同的骨名：0 個**（`compare.txt`）。所以照 `BindByName` 對骨，UAL 的片段一根骨頭都對不上手臂；`BindViewmodelNodes` 也要求父子關係一致（UAL 的 `clavicle_l` 在 `spine_03` 下、手臂的 `LeftShoulder1` 在 `Spine2_1` 下，中間沒有 `pelvis`、`spine_01`、`spine_02`）。
 - 手臂骨架的來源仍未確認（`SOURCES.zh-Hant.md:14`）；使用者 `~/Documents/3DModel/` 的兩個 FPS 槍包的檔案清單裡沒有 `Mark23` 或揮拳片段（只看了 zip 的檔名，沒解壓）。但 AK 的第一人稱片段就是在這套骨架上做的，所以在 Blender 用這套骨架做新片段是走得通的路（E1）。
+- **`Model::Retarget` 能不能吃骨名對照表**：能。它收的是 `JointBinding{source, target}` 的清單（`Retarget.hpp:47-51`），是兩邊節點的**索引**，不看名字；`BindByName` 只是產生這份清單的一種做法（`Retarget.hpp:11-14`）。實作只檢查每個索引在範圍內、每個節點最多綁一次、綁到的節點上面的 rest scale 是均勻的正數（`Retarget.cpp:123-154`）。每個節點的父座標各自從自己那一邊的參考姿勢算（`Retarget.cpp:138-141`、`:165-168`），所以兩邊的骨頭層數不同也可以（UAL 的 `clavicle_l` 上面有 `pelvis`～`spine_03`，手臂的 `LeftShoulder1` 上面只有 `Spine2_1`）。參考姿勢可以由作者給（`sourceReference`、`targetReference`，`Retarget.hpp:96-102`；不給就用 rest）。**沒有實際跑過 UAL → 手臂的 retarget**，畫面好不好看不知道。
+- **兩套 rest pose 差多少**（`fbxrest.py`：用 FBX 的 `Lcl Translation`／`Lcl Rotation`／`Lcl Scaling` 加 `PreRotation`、`PostRotation`、Euler XYZ 算出模型空間的關節位置；方向用兩肩連線當「右」、胸椎到兩肩中點當「上」建一個身體座標，兩邊的軸向慣例不同也能比。Engine 讀 FBX 時另外轉成左手 Y 朝上、1 m（`engine/modules/model/src/adapters/ufbx/UfbxImport.cpp:65-68`），兩邊都轉，不影響這裡比的角度。檔裡沒有非零的 pivot 或其他旋轉順序）：
+
+  | | UAL1（`upperarm`→`lowerarm`→`hand`） | 手臂 `Arms.fbx`（`LeftArm1`→`LeftForeArm1`→`LeftHand1`） |
+  |---|---|---|
+  | 姿勢 | **T-pose**：上臂水平朝外（右手 (1.00, 0.01, −0.02)） | **持握姿勢**：右上臂朝前上 (0.05, 0.58, 0.81)，左上臂朝前上、往中間 (0.41, 0.33, 0.85) |
+  | 手肘的角度 | 178°（幾乎打直） | 右 122°、左 129° |
+  | 上臂、前臂長／肩寬 | 0.72、0.71 | 0.75、0.78～0.80 |
+  | 兩邊上臂方向差 | — | 右 約 87°、左 約 114° |
+
+  意思：照 rest 當參考姿勢做 retarget，UAL 的「從 T-pose 到出拳」的旋轉差會疊到手臂的「持握姿勢」上，拳會打到別的方向。所以 E2 一定要另給參考姿勢（例：UAL 一段出拳前的待機幀對手臂 `Idle` 的第 0 幀），再用 IK 把拳頭拉到相機前方。比例也不同（肩寬的單位不同：UAL 0.384、手臂 0.334，檔案單位），位移要用 `translationScale` 或不帶位移。
 - 片段長度（`durations.txt`）：UAL1 `Punch_Jab` 0.867 s、`Punch_Cross` 1.000 s、`Pistol_Shoot` 0.633 s；UAL2 `Melee_Hook` 0.467 s、`Melee_Hook_Rec` 0.600 s。UAL1 另有 `A_TPose`（E2 可當參考姿勢）、`Idle_Loop`（不拿槍的待機）。
 
 ---
@@ -110,6 +123,18 @@
 | Unity Netcode 7.2.0 | 同上，0 件；伺服器回溯的文件只講射線 | 查了 | — |
 
 **第一人稱的片段**：CoD、Tarkov 這類 FPS 的第一人稱手臂片段是另外做的，不從第三人稱搬（**憑記憶，未讀原始碼**）。本 repo 的 Nailer、AK 也是：第一人稱片段在手臂骨架上，第三人稱片段在 UAL 上，兩套分開（第 2.3、2.4 節）。
+
+**UAL 能不能拿來做第一人稱（網路查證；使用者要求查，主會話給網址，本卡派 web-fetch 子 agent 打開原文確認，Opus／medium，2026-11-30）**：
+
+| 來源 | 原文確認的結果 | 和決策點 E 的關係 |
+|---|---|---|
+| Quaternius UAL1、UAL2 官方頁（`quaternius.com/packs/universalanimationlibrary.html`、`…library2.html`） | **部分確認**：兩頁都寫用通用人形骨架做、可用於 Unreal、Godot、Unity。頁面沒有寫「第三人稱」「全身」，也沒有提第一人稱或只有手臂的內容（沒寫，不等於「沒有」） | 官方沒有第一人稱的片段可以直接用 |
+| Godot 商店 UAL 頁（`store.godotengine.org/asset/quaternius/universal-animation-library/`） | 一則「不推薦」評論（2026-08-08）確認寫了：UpperChest 的骨頭彎太多，套到別的角色上很難看。主會話摘要裡的「Rigify 上臂轉錯、改手動 X 軸或用 Rigodotify」**在這頁的 12 則評論裡找不到**（出處未確認）。商店說明寫「Compatible with other common rigs (Mixamo for example)」 | 執行期 retarget（E2）若把胸椎也對上，會帶進 UpperChest 的彎曲；只對手臂可避開 |
+| 作者 Patreon `posts/universal-120-124709737` | **頁面打不開（403），未讀原文** | — |
+| Codeberg `jamesonBradfield/Quaternius_IK_Rigged_with_animations` | 確認：Godot 4.6＋的 CC0 外掛，Quaternius 角色的手腳加 two-bone IK（`TwoBoneIK3D`），附已 retarget 好的 UAL1 片段；README 自稱「a foundation, not a finished system」 | 社群把 UAL 套到別的骨架時配 two-bone IK，和 E2 的做法相同方向 |
+| Cascadeur `help/first_person_camera` | 確認：相機拖到頭的關節上、跟著頭動；頭的網格擋視線時藏起來 | 真第一人稱（E3）的做法 |
+| Opsive `?p=985` | **部分**：只讀到模型做的摘要，提到跟著頭、沒有頭骨時取頭的位移平均；沒有讀到「相機綁頭骨、藏頭」的原文 | 同上，不當依據 |
+| Unreal `first-person-rendering`（頁面標題是 5.9 文件） | 確認：第一人稱的物件用自己的 FOV 與縮放畫；進階設定另放一個世界可見的全身網格給影子與反射，第一人稱網格本身是手臂（可加腿）。**頁面沒有寫「beta」，也沒有 UE-250355**（主會話摘要裡這兩點未確認） | 這是渲染線的功能，不放在本批（第 7 節） |
 
 ---
 
@@ -222,21 +247,24 @@ struct UnarmedTiming final {
 
 ### 4.7 第一人稱的動畫（決策點 E）
 
-UAL 的片段套不上手臂（第 2.4 節）。
+UAL 的片段照骨名套不上手臂（第 2.4 節：共同骨名 0 個），一定要經過一次轉換。使用者問「第一人稱的動畫，能不能用第三人稱的來改？」，主會話給了三個方向（A 離線、B 執行期、C 真第一人稱），這裡寫成 E1～E4；E5 是不做。
 
-**推薦 E1：使用者在 Blender 用手臂的骨架做兩段片段**——空手待機 `Idle`、揮拳 `Punch`（左右各一段、或一段，使用者定）。
+**不管選哪一個，Client 這一側都要的**（E3 除外）：
 
-- 放 `characters/player/arms/animations/`（P10）：例 `Arms_FPS_Unarmed_Idle.fbx`、`Arms_FPS_Punch_L.fbx`、`Arms_FPS_Punch_R.fbx`；`Armature` 縮放 1（素材標準第 3.1 節第 7 條）。
-- 加一份空手的第一人稱定義 `characters/player/arms/unarmed_viewmodel.json`：只有手臂模型（沒有槍）、片段集、擺放。I1 後 Client 畫 `ActiveItem` 那一件的 `viewmodel`；空手時改畫這一份（I1 的「空手什麼都不畫」改成「畫空手的手臂」）。
-- `LoadViewmodel`（`ClientWorld.cpp:2649` 一帶）要能讀「沒有槍的定義」：`model_asset_id` 改選填，或只列手臂。`anchor_node` 用手臂裡的骨頭（`Arms.fbx` 有 `main_j`，或 `RightHand1`），實作時照片段第 0 幀定擺放初值，使用者看畫面調（照 `-weapon-switch-placement` 的做法）。
+- 空手的手臂片段放 `characters/player/arms/animations/`（P10）：例 `Arms_FPS_Unarmed_Idle.fbx`、`Arms_FPS_Punch_L.fbx`、`Arms_FPS_Punch_R.fbx`；`Armature` 縮放 1（素材標準第 3.1 節第 7 條）。E2 時不放檔，片段在載入時從 UAL 算出來。
+- 一份空手的第一人稱定義 `characters/player/arms/unarmed_viewmodel.json`：只有手臂模型（沒有槍）、片段集、擺放。I1 後 Client 畫 `ActiveItem` 那一件的 `viewmodel`；空手時改畫這一份（I1 的「空手什麼都不畫」改成「畫空手的手臂」）。
+- `LoadViewmodel`（`ClientWorld.cpp:2649` 一帶）要能讀「沒有槍的定義」：`model_asset_id` 改選填，或只列手臂。`anchor_node` 用手臂裡的骨頭（`Arms.fbx` 有 `main_j`，或 `RightHand1`），擺放初值照片段第 0 幀算，使用者看畫面調（照 `-weapon-switch-placement`）。
 - `ViewmodelClipAt` 加揮拳：`punchSeconds` 這一命內、還沒播完 → `Punch`（左右照 `punchRight`）；其他 → 空手 `Idle`。
-- 和 Nailer、AK 同一套骨架、同一個載入路徑（`BindViewmodelNodes`），Engine 與載入方式不改。
 
-| 選項 | 片段從哪來 | 代價 |
-|---|---|---|
-| **E1（推薦）** | 使用者用手臂骨架做空手待機＋揮拳 | 要使用者做素材；實作在素材交付前可以先做判定與第三人稱，第一人稱等素材（第 9.1 節第 3 步） |
-| E2 | 程式在載入時把 UAL 的 `Punch_Jab`／`Punch_Cross` 經 `Model::Retarget` 搬到手臂：骨對照表（`spine_03`→`Spine2_1`、`clavicle_l`→`LeftShoulder1`、`upperarm_l`→`LeftArm1`、`lowerarm_l`→`LeftForeArm1`、`hand_l`→`LeftHand1`、手指 4 節對 4 節，右手同）放在一個資料檔；參考姿勢用 UAL 的 `A_TPose` 與手臂的 rest | Engine 不改（P8）；但 UAL 的拳是從身體高度打出去，第一人稱的手臂掛在相機上，搬過來的角度與位置對不對、會不會穿過畫面，**沒有試過，不知道**；要先做一版給使用者看畫面，不好看就回到 E1。業界的第一人稱片段是另外做的（第 3 節，憑記憶） |
-| E3 | 第一人稱不畫手臂（照 I1 的「空手什麼都不畫」），只有判定、第三人稱、命中標記 | 自己看不到出拳，只靠準星與命中標記；之後要補時就是 E1 或 E2 |
+| 選項 | 做法 | Engine | 代價 |
+|---|---|---|---|
+| **E1（推薦；主會話的 A，主會話也傾向這個）** | 使用者在 Blender 把 UAL 的 `Punch_Jab`／`Punch_Cross`（或 `Melee_Hook`）retarget 到 `Arms` 的骨架，只留手臂，從相機的角度調姿勢，再匯出成手臂片段；也可以直接在手臂骨架上做。待機一樣做一段 | 不改；載入走 `BindViewmodelNodes`，和 Nailer、AK 同一條路 | 要使用者動手。社群把 UAL 套到別的骨架時碰過手臂轉錯（摘要說要改上臂的軸向，原文未確認，第 3 節），在 Blender 裡看得到、當場調。實作可以先做判定與第三人稱，第一人稱等素材（第 9.1 節第 3 步） |
+| E2（主會話的 B） | 執行期 retarget：一張骨名對照表（資料檔：`clavicle_l`→`LeftShoulder1`、`upperarm_l`→`LeftArm1`、`lowerarm_l`→`LeftForeArm1`、`hand_l`→`LeftHand1`、手指 `index_01_l`～`index_04_leaf_l`→`LeftHandIndex1_1`～`LeftHandIndex4_1` 等，右手同；胸椎 `spine_03`→`Spine2_1` 要不要對，試了再定，對上會帶進 UpperChest 的彎曲）→ `Model::Retarget`（E2 的第一層）；拳頭的位置用 `Model::SolveTwoBoneIK` 拉到相機前方（第二層，必要時） | 不改：`Retarget` 吃任意的 `JointBinding`、可以給參考姿勢（第 2.4 節）；two-bone IK 已有（`Animation.hpp:89-117`，實作 `Animation.cpp:231` 起，照 Godot `TwoBoneIK3D`） | 兩件要處理：(1) **rest pose 校正**：UAL 是 T-pose、手臂是持握姿勢，上臂方向差 87°～114°（第 2.4 節），不能用 rest 當參考，要另選參考姿勢（例：UAL 出拳前的那一幀對手臂 `Idle` 的第 0 幀）；(2) **位置**：UAL 的拳從胸口的高度往身體前方打，從眼睛看位置不對，要加偏移或用 IK 把拳頭拉到畫面裡。兩件都**沒有試過**，要先做一版給使用者看畫面 |
+| E3（主會話的 C） | 真第一人稱：畫全身、相機放在頭上，第三人稱的片段原樣用（Cascadeur 的做法，第 3 節） | 不改 Engine，但改動大：第一人稱整套要換掉（`AddViewmodel`、`PoseViewmodel`、兩支相機的 FOV、近平面），頭要藏起來，開槍、換彈的第一人稱片段也要改成看全身的。Unreal 的 First Person Rendering 是渲染線的做法（第 7 節） | 主會話不建議；不在本批 |
+| E4 | E2 先做原型、看過畫面後再用 E1 精修 | 同 E2 | 程式要寫 E2 的對照表、參考姿勢、IK；E1 的片段到了以後，E2 的程式要不要留下來，到時再定（留下＝兩條路都要測） |
+| E5 | 第一人稱不畫手臂（照 I1 的「空手什麼都不畫」），只有判定、第三人稱、命中標記 | 不改 | 自己看不到出拳，只靠準星與命中標記 |
+
+推薦 E1 的理由：轉換做一次、在 Blender 裡看著調，結果是和 Nailer、AK 一樣的手臂片段，程式只有一條路；E2 的兩件校正都沒有試過，效果不知道；業界的第一人稱片段多是另外做的（第 3 節，憑記憶）。
 
 ### 4.8 HUD、聲音
 
@@ -288,6 +316,7 @@ UAL 的片段套不上手臂（第 2.4 節）。
 - 按住連打、蓄力、組合技、格擋。
 - 回溯判定（lag compensation）：開槍現在也不回溯，揮拳照開槍。
 - `ShotRecord` 改名。
+- 真第一人稱（畫全身、相機在頭上）、Unreal 那種第一人稱物件另用 FOV 與縮放畫：屬渲染線的功能（決策點 E 的 E3），要做時另開批。
 
 ---
 
@@ -321,7 +350,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；F1 時在 #384 合併後�
 ├─ 第 1 步｜Opus/high  ｜上段｜角色資料 unarmed、UnarmedRules、CharacterStats、characterDigest；UnarmedTiming 與登記；UseWeapons 空手分支；
 │                              JudgeAttack 抽出、JudgeShots 加揮拳；world／rollback／network 測試
 ├─ 第 2 步｜Opus/high  ｜上段｜第三人稱：kClipNames、animset、presentation punch_seconds、AnimationInput、ResolveActions；hitbox 測試
-├─ 第 3 步｜Opus/high  ｜上段｜第一人稱（E1：素材交付後；E2：retarget 試作給使用者看畫面；E3：不做）
+├─ 第 3 步｜Opus/high  ｜上段｜第一人稱（E1：素材交付後；E2、E4：retarget＋IK 試作給使用者看畫面；E3：不在本批；E5：不做）
 ├─ 第 4 步｜Opus/medium｜下段｜A/B、相關突變、文件、dev_log；改判定的檢證由另一個檢證者 Opus/high 照實際資料確認
 └─ 第 5 步｜Opus/high＋Fable/high｜設計審查（Opus/high）、純粹的 Code Review（Fable/high，只給 git 範圍）、處置、dispatch 三平台 L1
 ```
@@ -339,7 +368,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；F1 時在 #384 合併後�
 
 ### 9.2 估計
 
-第 0 步 1 小時；第 1 步 5 小時；第 2 步 3 小時；第 3 步：E1 3 小時（素材交付後）、E2 5 小時（含試作）、E3 0；第 4 步 2 小時；第 5 步 3 小時。超過估計 1.5 倍就停下回報。
+第 0 步 1 小時；第 1 步 5 小時；第 2 步 3 小時；第 3 步：E1 3 小時（素材交付後）、E2 6 小時（對照表、參考姿勢、IK、試作）、E4 為 E2＋E1、E5 0；第 4 步 2 小時；第 5 步 3 小時。超過估計 1.5 倍就停下回報。
 
 ### 9.3 停下回報的條件
 
@@ -349,7 +378,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；F1 時在 #384 合併後�
 4. 要改 Engine（physics_3d、model、net、rollback）才做得下去。
 5. 第 9.5 節的 A/B 有任何一行不同。
 6. 第 9.6 節以外，有既有測試的期望值非改不可。
-7. E2 的試作畫面使用者說不行：停下、回到決策點 E。
+7. E2、E4 的試作畫面使用者說不行：停下、回到決策點 E。E3 被選時：停下，另開渲染線的批（不在本批做）。
 8. 片段載入後 Jab 與 Cross 的手和名字對不上，而改名之外還要改片段：停下回報。
 
 ### 9.4 初值（我定，使用者打過再改）
@@ -378,7 +407,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；F1 時在 #384 合併後�
 |---|---|---|
 | 核心 PvP 的權威 digest | 組成變（多 `UnarmedTiming`）；驗收照 I1 的「結果逐步相同」 | `-inventory-u3` (a) 已核准的放寬；本批只多一個 component |
 | I1 的測試「空清單＝空手、按開火沒有 `ShotRecord`」（I1 宣告第 7.1 節「入口」） | 空手按開火**會**揮拳；附近沒有人時 `ShotRecord` 是 `Miss`（或打到牆的 `World`）。這條改成「空手按開火沒有開槍（彈匣、`lastShotTick` 不變），而 `UnarmedTiming.lastTick` 是那一步」 | 使用者要的新行為；守的性質（空手不會開槍）不變、由新寫法繼續守 |
-| I1 的「空手時第一人稱不畫」（I1 宣告第 3.6 節、第 9 節卡片自判） | E1、E2 時改成畫空手的手臂；E3 時不變 | 決策點 E |
+| I1 的「空手時第一人稱不畫」（I1 宣告第 3.6 節、第 9 節卡片自判） | E1、E2、E4 時改成畫空手的手臂；E5 時不變 | 決策點 E |
 | 刪除或合併的測試 | 沒有 | — |
 
 守的性質、緩的面、締的面、其他判定是否繼續守、證據位置，寫在 dev_log；檢證者 Opus／high 照實際資料確認。
@@ -392,7 +421,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；F1 時在 #384 合併後�
 - **最終值**：臨時角色資料改 `unarmed`，傷害、距離、冷卻跟著變。
 - **第三人稱**：`count` 偶數播左、奇數播右；`ResolveActions` 的優先順序（受擊 > 換彈 > 開槍 > 揮拳）；揮拳中 Match 的軀幹與頭的 hitbox 照揮拳片段的姿勢放（和不揮拳時的位置不同）。
 - **複製與回滾**（`network` 標籤，只在本機）：對手看得到 `UnarmedTiming`；Client 預測揮拳後被修正時 `UnarmedTiming` 回到 Match 的值；Match 判的 `ShotRecord`、`HitRecord` 到 Client。
-- **第一人稱**（E1、E2）：空手時畫手臂、揮拳時播 `Punch`；拿槍時不畫空手的手臂。
+- **第一人稱**（E1、E2、E4）：空手時畫手臂、揮拳時播 `Punch`；拿槍時不畫空手的手臂。
 
 ### 9.8 突變（D184：新的、find 在改動範圍、殺它的測試被改）
 
@@ -408,7 +437,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；F1 時在 #384 合併後�
 | **B** | 命中判定 | **B1** 視線射線、長度 `reach`／B2 射線＋球重疊補／B3 球掃掠（要改 Engine） | **B1**：和開槍同一段程式；Engine 不改；lightyear 的伺服器判定與回溯都是射線 | 第 4.3 節；`Queries.hpp:11-18`；lightyear `query.rs:99-190` |
 | **C** | 什麼時候算打到 | **C1** 按下那一步／C2 延遲 `impact_seconds` | **C1**：和開槍同一步，沒有「出拳中」的狀態，死亡、換槍、回滾不用多處理；代價是先扣血、拳頭後到 | 第 4.4 節 |
 | **D** | 第三人稱用哪幾段 UAL | **D1** UAL1 `Punch_Jab`＋`Punch_Cross` 輪流／D2 只用 `Punch_Jab`／D3 UAL2 `Melee_Hook`（等 #395、改成可多個片段庫） | **D1**：同一個片段庫（UAL1），不用改 `CharacterRig` 的規則；左右輪流看起來像連打 | 第 4.6 節；`durations.txt` |
-| **E** | 第一人稱動畫從哪來 | **E1** 使用者用手臂骨架做空手待機＋揮拳／E2 程式把 UAL 的拳經 `Retarget` 搬到手臂（先試作、看畫面）／E3 第一人稱不畫 | **E1**：UAL 和手臂共同骨名 0 個，`BindByName` 套不上；手臂骨架就是 Nailer、AK 片段用的那一套，同一個載入路徑；業界第一人稱片段另外做（憑記憶）。E2 Engine 不改但效果沒試過 | 第 2.4、4.7 節；`build/evidence/gyo2-unarmed-punch/compare.txt` |
+| **E** | 第一人稱動畫從哪來（使用者問「能不能用第三人稱的來改」） | **E1** 離線：使用者在 Blender 把 UAL 的拳 retarget 到手臂骨架、從相機角度調、匯出手臂片段（主會話的 A）／E2 執行期：骨名對照表＋`Retarget`＋必要時 two-bone IK（主會話的 B）／E3 真第一人稱：畫全身、相機在頭上（主會話的 C，不在本批）／E4 E2 原型→E1 精修／E5 第一人稱不畫 | **E1**：轉換只做一次、在 Blender 裡看著調，結果和 Nailer、AK 的手臂片段同一條路；E2 Engine 不改（`Retarget` 吃任意對照、可給參考姿勢；IK 已有），但 rest pose 差 87°～114°（T-pose 對持握姿勢）的校正與從眼睛看的位置都沒試過 | 第 2.4、3、4.7 節；`build/evidence/gyo2-unarmed-punch/compare.txt`、`fbxrest.py` 的輸出 |
 | **F** | 排在哪 | **F1** 換槍 #384 之後／F2 存檔批之後、#384 之前／F3 I1 之後馬上 | **F1**：三批都改 `UseWeapons`、`JudgeShots` 等同一批檔，不能並行；排在 #384 後，已核准的 #384 不用改 | 第 6 節；`-inventory-i1-b`、`-weapon-switch-review-7` |
 
 **卡片自己判、不交決定的**（核准時一起看）：
@@ -428,7 +457,9 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；F1 時在 #384 合併後�
 - 手臂骨架的來源（`Mark23_Root`）：仍未確認；本卡只看了使用者兩個 FPS 槍包 zip 的檔名，沒有解壓。
 - UAL1 `Punch_Jab` 出的是左手還是右手、`Punch_Cross` 是不是另一隻手：沒有看片段的內容，實作時看第 0 幀與中段的手的位置再定名字（第 9.3 節第 8 條）。
 - Source、CS、GTA、Tarkov、Lyra 的做法都是憑記憶，沒有原始碼（第 3 節已標明）。
-- E2 的搬法效果：沒有試過。
+- E2 的效果：`Retarget` 的介面與實作讀過，UAL → 手臂沒有實際跑過；參考姿勢選哪一幀、胸椎要不要對、IK 的目標放在相機前多遠，都要試作才知道。
+- rest pose 的比較是用 FBX 的原始屬性算的（`fbxrest.py`），沒有經過 Engine 的 ufbx 讀檔；兩邊的角度關係不受 Engine 的座標轉換影響，但數值和 Engine 讀到的不會逐位相同。
+- 主會話摘要裡的「Rigify 上臂轉錯、改手動 X 軸或 Rigodotify」「Unreal First Person Rendering 5.6 是 beta、已知問題 UE-250355」：打開的原文裡找不到；作者 Patreon 那篇打不開（第 3 節）。
 - I1、#384 合併後的實際欄位名與行號：本份照兩份宣告的文字寫，開工時照合併後的程式（第 9.3 節第 2 條）。
 - `LoadViewmodel` 讀「只有手臂、沒有槍」的定義要改幾處：實作時查（E1、E2）。
 - 揮拳片段的 `spine_01`、`spine_03` 轉多少（軀幹與頭的 hitbox 會移動多少）：沒有量，實作時用第 9.7 節的測試看。
