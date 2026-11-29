@@ -1,6 +1,6 @@
 # 背包與裝備系統怎麼做（`v8-arch-gyo2-inventory-research`）
 
-更新：2026-11-29（記入 U1～U4 的決定、批次順序、防複製與翻找預算的要求）；2026-11-28（新建）。Owner：研究卡（由 GYO2 重建主會話開出，`v8-arch-gyo2-inventory-research-start`）。**狀態：只是研究，不實作。U1～U4 已決定（第 12 節）；U5、U6 等使用者決定。**
+更新：2026-11-29（記入 U1～U5 的決定、批次順序、防複製與翻找預算的要求）；2026-11-28（新建）。Owner：研究卡（由 GYO2 重建主會話開出，`v8-arch-gyo2-inventory-research-start`）。**狀態：只是研究，不實作。U1～U5 已決定（第 12 節）；U6 等使用者決定。**
 
 查的版本：`gyo2` 65988d9f；門與交互骨架（#375，還沒合併）看 `origin/claude/gyo2-interact-door-e11d33` ce63d6fd 的 `interact-door-declaration.zh-Hant.md`（以下簡稱「門宣告」）；技能研究（#374，還沒合併）看 `origin/claude/gyo2-skill-research-c63667`。本地源碼（路徑從各 repo 的根算起）：Bevy 6a911653f、bevy_replicon d80c849、lightyear 736e1695、flecs 09790b5f7、Godot 94fc09c、Unity Netcode for Entities 7.2.0（c4cabf4）。
 
@@ -208,6 +208,8 @@ items/<item>/item.json          物品定義（新）
 | 格子（grid） | 物品有 W×H、可轉；容器有一個或多個格子；`slot` 換成 (x, y, 轉了沒) | 撤離射擊的手感核心（空間取捨）；判定要做矩形放置，UI 要能拖、能轉 | 塔科夫（公開資料） |
 | 重量 | 不擋撿起，只改移動 | 一個加總值；接技能研究的 `EffectiveMovement(基準, 裝備, 修飾, now)`（技能研究第 4 節，`skill-research.zh-Hant.md:200-210`）——移動速度只有一個入口 | 塔科夫（公開資料：超重時體力掉得快、走得慢） |
 
+**決定（2026-11-29）：使用者選 U5 (a)，照推薦（第 12.6 節）。**
+
 推薦（U5）：I4 先做欄位（容量＝格數），I5 再做格子＋轉向＋重量。欄位版的 `ItemIn.slot` 是一個整數，格子版是 (x, y, r)；格子在 I5 改 `slot` 的編碼（Codec 升版），規則 System 換一個。核心 PvP 都不開。
 
 ### 3.5 裝備欄位與護甲
@@ -391,7 +393,7 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 | **U2**（已決定：(a)；研究推薦 (b)） | 「物品在哪」用什麼表示？ | (a) Kernel 通用關係現在就開；(b) 遊戲的一般 component、形和 (a) 相同，(a) 排在容器批 I4 之前；(c) `Loadout` 陣列＋容器清單兩套 | **(b)**：最小版本用不到反向集合，(a) 會擋住 I1、I2；資料形一開始就是關係，(a) 直接排進批次表（不是「以後再說」）；(c) 不保證「只在一個地方」 | 第 3.3 節；Bevy `relationship/mod.rs:66-94`、`clone_entities.rs:2401-2415`；Kernel RC 27 |
 | **U3**（已決定：(a)） | 核心 PvP 的射釘槍也變成武器實體嗎？ | (a) 是，開槍只有一條路，核心 PvP 的 digest 組成變、結果不變（照 #374 7.3 (a) 證明）；(b) 否，背包開著才有武器實體，`PlayerCombat` 的彈藥留給核心 PvP（兩條開槍的路） | **(a)**：兩條路以後每改一次開槍都要改兩份；`v8-arch-gyo2-weapon-system-split` 已寫「武器 entity 掛玩家下自帶彈藥冷卻」；門宣告改 `PlayerInput` 也是同一種證明 | 第 7 節 I1；`HANDOFF.md:415`；門宣告 9.3 |
 | **U4**（已決定：(a)） | 回滾包不包含背包？ | (a) 只回滾每 tick 輸入改的值（`ActiveItem`、`Magazine`、`WeaponTiming`）；(b) 全部回滾、撿起也預測；(c) 都不預測 | **(a)**：換槍、開槍要馬上；撿起慢一個 RTT 各家都接受；預測裡增刪 component 難回滾正確 | 第 4.2 節；Unity `prediction-smoothing.md:43`、`ghost-spawning.md:40-50`；Lyra [G] |
-| **U5** | 第一個容器的形狀？ | (a) 先欄位（I4），格子＋轉向＋重量在 I5；(b) 一開始就做格子 | **(a)**：欄位版先把容器、可見性、搬動、UI 的骨架跑通；格子只改 `slot` 的編碼與一個規則 System | 第 3.4 節；塔科夫（公開資料，未確認細節） |
+| **U5**（已決定：(a)） | 第一個容器的形狀？ | (a) 先欄位（I4），格子＋轉向＋重量在 I5；(b) 一開始就做格子 | **(a)**：欄位版先把容器、可見性、搬動、UI 的骨架跑通；格子只改 `slot` 的編碼與一個規則 System | 第 3.4 節；塔科夫（公開資料，未確認細節） |
 | **U6** | scene 裡的物品怎麼生成？ | (a) scene 放「戰利品點」，Match 開局擲骰生成（Server 配號），固定物品才用 `Placed`；(b) 全部照門的做法用 `Placed`，兩端都從 scene 放 | **(a)**：隨機戰利品不能讓 Client 事先知道；`Placed` 適合門那種兩端都該有、沒有秘密的東西 | 第 3.6 節；門宣告 1.3、5；Unity pre-spawned ghost（`PrespawnComponents.cs:9-33`，門宣告引用） |
 
 卡片自己判的（照別家與已定規則，和別家不同時才問）：
@@ -507,6 +509,15 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 
 卡片的補充（不是決定）：net 現在有的是「每 tick、每個 Peer 的值位元組預算」＋累積優先度（`Replication.hpp:175-176`、`:535-543`、`:702-704`，`ValueBytesPerTick`、`NetPriority`），管的是值的變化；「每 tick 每個玩家新增可見物品的數量上限」目前沒看到對應的機制。新可見實體的結構（生成）算不算進那個位元組預算，**未確認**，要在背包批的宣告裡讀程式確認，再決定是新增機制還是擴充現有的預算。
 
-### 12.6 U5、U6
+### 12.6 U5：第一個容器先做欄位
+
+正式紀錄在 `HANDOFF.md` 的 `v8-arch-gyo2-inventory-u5`。
+
+- **原話**：「照推薦」。
+- **決定**：(a) 第一個容器先做欄位（I4，`ItemIn.slot` 是整數）；格子＋轉向＋重量在 I5（`slot` 改成 (x, y, r) 的編碼、Codec 升版、換成「放得下嗎」的規則 System）。`slot` 是 `ItemIn` 的資料，不是關係本身，換成格子不動 Kernel。核心 PvP 不開容器。
+- **比過的**：(b) 一開始就做格子。
+- **理由**：先讓容器、可見性、搬動、搜屍體、UI、防複製的骨架單獨跑通，並驗證守恆（第 12.5 節）；格子只是一個規則 System。塔科夫的細節未查證（第 11 節）。
+
+### 12.7 U6
 
 side chat 還在問，等主會話轉交。
