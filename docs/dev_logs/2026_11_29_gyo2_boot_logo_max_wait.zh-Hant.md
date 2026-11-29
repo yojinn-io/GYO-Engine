@@ -18,4 +18,5 @@ Owner：「任務卡」啟動 Logo（由 GYO2 重建主會話開出）。分支 
 - `boot_logo.module`：新增「it waits at most 30 s for a World that is still loading; that World still loads on its own after」（`[bl-longest-wait]`、`[bl-longest-wait-still-loading]`、`[bl-longest-wait-loaded]`），全部 13 案通過。
 - 突變（D184：find 在改動範圍的與新的）：`boot_logo_mutations.json` 全部 24/24 killed。新增 `bl-longest-wait-none`（不設上限）、`bl-longest-wait-short`（20 秒）；`bl-loading-ignored` 的 find 跟著改。第一次 `bl-minimum-ignored` stale（它的 find 是被改的那一行），改 find 後重跑 killed。
 - 全量 `ctest -L "cpu|gpu"`：282/282 通過。
-- L1 見 PR。
+- L1（手動 dispatch，`8046815f`，run 46230069241）：`L1 / linux-x64`、`L1 / windows-x64`、`L1 / macos-arm64` 都 success。
+- Object_PvP 開給使用者看（這台 Mac，`8046815f`，`--verbose` 的日誌；使用者還沒給看法）：視窗 822 ms 打開就是 Logo，資料在 Logo 下面讀了 544 ms，之後進主菜單；使用者從主菜單結束。
