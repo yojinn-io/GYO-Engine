@@ -1,7 +1,7 @@
 # 總宣告：渲染管線線（`v8-arch-gyo2-render-pipeline`）
 
 更新：2026-11-27（修訂 1：記入使用者的決定，第 12 節）。Owner：渲染管線線的任務卡（GYO2 主會話開）。
-**狀態：總宣告；第 11 節的決定點已由使用者決定（第 12 節），合併等使用者說「合併」。** 第 13 節 A1 小宣告：修訂 1（2026-11-27，設計審查與純淨 Code Review 之後）。 第 14 節 A2 小宣告（2026-11-27；修訂 1：設計審查與純淨 Code Review 之後，第 14.10 節）。 第 15 節 A3 小宣告（2026-11-28；修訂 1 第 15.8 節、修訂 2 第 15.9 節）。 第 16 節 A4 小宣告（2026-11-28；修訂 1 第 16.8 節、修訂 2 第 16.9 節）。 第 17 節 B1 小宣告（2026-11-29；Q-B1-1、Q-B1-2 已定 A（2026-11-30）；**卡片判的四件等使用者看完，核准前不實作**）。 這一階段只寫宣告與分批，不寫實作程式；各批開工前另寫小宣告（判定、測試、突變）。
+**狀態：總宣告；第 11 節的決定點已由使用者決定（第 12 節），合併等使用者說「合併」。** 第 13 節 A1 小宣告：修訂 1（2026-11-27，設計審查與純淨 Code Review 之後）。 第 14 節 A2 小宣告（2026-11-27；修訂 1：設計審查與純淨 Code Review 之後，第 14.10 節）。 第 15 節 A3 小宣告（2026-11-28；修訂 1 第 15.8 節、修訂 2 第 15.9 節）。 第 16 節 A4 小宣告（2026-11-28；修訂 1 第 16.8 節、修訂 2 第 16.9 節）。 第 17 節 B1 小宣告（2026-11-29；Q-B1-1、Q-B1-2 已定 A，卡片判的四件已定照卡片判（2026-11-30）；**等使用者本人在主會話說動工前核准，核准前不實作**）。 這一階段只寫宣告與分批，不寫實作程式；各批開工前另寫小宣告（判定、測試、突變）。
 
 **核心一句**（每一項都拿來對照）：**清單照原樣全做。Engine 只給「只有 Engine 做得到」的機制（畫到哪裡、pass 的先後、材質怎麼接 shader、光與影怎麼算）；PBR、tonemapping、後處理這些是 Engine 給的「預設規則」，作者可以換掉；遊戲自己的 shader、材質參數、哪個模式開哪些效果，是遊戲的資料。**
 
@@ -233,6 +233,8 @@ v8-arch-gyo2-render-pipeline
 - **並行**：A3 與 A4 可並行；B2、B3 與 B4 在 B1 之後可並行（碰同檔時協調）；F1 在 A1 之後任何時候；C 與 D、E 在各自的前置之後可並行。照 `split-large-task-integrator-first`：改基盤介面（`RenderCommands`、`CameraPasses`）的 A1、A2、B1 不和別批並寫。
 - **PR**：照 `fewer-prs`，建議一段一條線（A、B、C、D、E、F 各一個 PR，段內各批各自 commit）；由主會話定。
 - **每批的小宣告**：開工前寫判定、測試、突變（D184：每批只跑相關突變）；合併前照批次表〈每批的設計審查〉審查。
+- **開工時交使用者的待問**：
+  - **B4**：`StandardMaterial` 要不要也帶 unlit 旗標（Bevy 的 `unlit`、Godot 的 `SHADING_MODE_UNSHADED`、glTF 的 `KHR_materials_unlit`），還是照 B1 維持獨立的內建 unlit 材質（使用者 2026-11-30 定 B1 先獨立、B4 再問，HANDOFF `v8-arch-gyo2-render-b1-self-judged`，第 17.10 節）。同批另有 RC-A4-7（加打光後 tonemapping 的預設曲線，第 16.9 節）。
 - **Object_PvP 的接法**（路線 (A)）：每批做完，由 PvP 卡在 Object_PvP 的模式配置接上（例：「核心 PvP」模式先不開光照，畫面照舊）；這條線不改 PvP 的遊戲程式，除了驗收要的最小場景。
 
 ## 6. 驗收方法（CI）
@@ -1035,4 +1037,11 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
    - **A（建議）**：**資料形狀**（Godot 的 `ShaderMaterial` 那一層）：一個 `Material3d{shader, parameters, textures, 狀態}`；內建的 unlit（與 B4 的 `StandardMaterial`）是產生它的型別或函式（Godot 的 `BaseMaterial3D` 產生 shader＋參數）。理由：`RenderCommands` 本來就是資料（RD-1）；B3 熱重載的「材質檔」與 AGENTS §1.7（只經資料交接）要的就是這個形狀；遊戲 shader 的材質不必寫 C++ 型別。和 Bevy 的衝突點：Bevy 的作者寫一個 Rust 型別＋`MaterialPlugin<M>`，參數的排法由 `AsBindGroup` 從型別推出；gyo2 的作者給 bytes（B2 起可照描述檔以名字給）。膠水：內建材質各一個打包函式。
    - **B**：**照 Bevy 的型別形狀**：C++ 的 `Material` concept（shader、`Pack` 參數、貼圖、狀態）＋`MeshMaterial3d<M>` template＋`mesh_render` 的 `AddMaterial<M>`（每個型別一個 extract System，Bevy 的 `MaterialPlugin<M>`）。型別安全、參數的排法在編譯時對上；代價：每個材質型別一個登記，材質檔要每個型別一個 loader，遊戲 shader 都要寫一個 C++ 型別。
 
-**卡片判、可推翻的（和別家不同處，供知悉）**：每幀的值、不留 GPU 物件（Bevy、Godot 都留）；合批以內容、不以身分（Bevy 以 bind group）；variant 以顏色空間選、離線編（Bevy 執行時加 shader def）；B1 的 unlit 是自己的內建材質（Bevy、Godot 是標準材質的旗標，B4 時再交你）；材質檔放 B2（第 4.5 節沒指定哪一批）。
+**卡片判、和別家不同的四件：已定，照卡片判**（使用者，2026-11-30，經主會話；原話「照建議」；HANDOFF `v8-arch-gyo2-render-b1-self-judged`）。理由：B1 只做機制，從簡單的做法起步。
+
+1. 材質是每幀的值、不留 GPU 物件（Bevy、Godot 都留）。之後真的變慢再改（RC-B1-4、RC-B1-5）。
+2. 合批比材質的內容、不比身分（Bevy 比 bind group）。
+3. B1 的 unlit 是獨立的內建材質（Bevy、Godot 是標準材質上的旗標）。B4 開工時再問要不要改成旗標（第 5 節「開工時交使用者的待問」）。
+4. 材質檔與具名參數排到 B2（第 4.5 節沒指定哪一批）。
+
+另一件卡片判、沒有列進上面四件：variant 以目標的顏色空間選、離線編（Bevy 執行時加 shader def）。它是第 4.6 節「shader 離線編」（使用者沒有推翻的卡片判）的延伸，見第 17.3 節。
