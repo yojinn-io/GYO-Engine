@@ -245,7 +245,7 @@ master 的結構：Client ↔ Gateway（Go 行程，外部 protobuf）↔ Match�
 |---|---|---|---|
 | `animations/ual_mannequin/UAL1_Standard.fbx` | 23.8 MB | CC0（Universal Animation Library；`assets.zh-Hant.md` 附錄 A.3） | 可放；原樣進 git（主會話判，比照 Object_Connect 音訊的先例，`v8-arch-gyo2-pvp-assets-license`） |
 | `characters/player/Player_V20.fbx` | 0.83 MB | 使用者在 Blender 做的（2026-10-29 交付），授權 `unrecorded` | 使用者本人製作，可放（`v8-arch-gyo2-pvp-assets-license`） |
-| `weapons/nailer_v2/viewmodel/Nailer1_FPS.fbx` | 2.8 MB | 使用者交付（2026-10-29），`unrecorded` | 使用者本人製作，可放（`v8-arch-gyo2-pvp-assets-license`） |
+| `weapons/nailer_v2/viewmodel/Nailer1_FPS.fbx` | 2.8 MB | 使用者交付（2026-10-29），`unrecorded` | 使用者本人製作，可放（`v8-arch-gyo2-pvp-assets-license`）。2026-11-29 更正：手臂骨架與第一人稱動畫衍生自一個 CC0 模型，網格才是本人製作（`v8-arch-gyo2-asset-sources-arms-nailer`；現況見 `assets/object_fps_pvp/LICENSES/SOURCES.zh-Hant.md`） |
 | `weapons/nailer_v2/viewmodel/textures/Nailer1_D.png` | 1.3 MB | 由交付的 JPG 轉的，`unrecorded` | 使用者本人製作，可放（`v8-arch-gyo2-pvp-assets-license`） |
 | `weapons/nailer_v2/viewmodel/textures/LowPoly_{Skin,Glove,Skin_Shadow}.png` | 各 74 B | 由交付的單色材質生成，`unrecorded` | 使用者本人製作，可放（`v8-arch-gyo2-pvp-assets-license`） |
 | `weapons/nailer_v2/world/Nailer2_TPS.fbx` | 0.37 MB | 使用者在 Blender 做的（2026-10-31），`unrecorded` | 使用者本人製作，可放（`v8-arch-gyo2-pvp-assets-license`） |
