@@ -35,8 +35,8 @@
     "port-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "if (*wall && (!world || (*wall)->hit.t < *world)) world = (*wall)->hit.t;",
-   "replace": "(void)wall;",
+   "find": "if (*wall && (!world || (*wall)->hit.t < world->distance)) {",
+   "replace": "if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the pillar*",
    "expect": "the pillar stops a shot"
@@ -48,8 +48,8 @@
     "port-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/sim/CombatRules.cpp",
-   "find": "candidate.player < closest.player",
-   "replace": "candidate.player > closest.player",
+   "find": "candidate.player < closest.target",
+   "replace": "candidate.player > closest.target",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP combat rules: the shot's outcome*",
    "expect": "the shot's outcome"
@@ -2850,8 +2850,8 @@
    "id": "pvp-marker-miss-clears",
    "what": "a newer miss takes the shown marker away",
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "    if (!hitPlayer) return;\n    active_ = true;",
-   "replace": "    active_ = hitPlayer;\n    if (!hitPlayer) return;",
+   "find": "    if (!hit) return;\n    active_ = true;",
+   "replace": "    active_ = hit;\n    if (!hit) return;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit marker*",
    "expect": "alpha",
@@ -4027,6 +4027,188 @@
    "expect": "pvp-name-host-not-asked"
   },
   {
+   "id": "pvp-overhead-engaged-as-always",
+   "what": "an engaged bar shows as if always",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "if (policy == OverheadPolicy::Always || *health <= settings.lowHealth) return 1.0F;",
+   "replace": "return 1.0F;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "A health bar shows*",
+   "expect": "pvp-overhead-engaged-unhit"
+  },
+  {
+   "id": "pvp-overhead-low-ignored",
+   "what": "low health does not keep the bar",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "policy == OverheadPolicy::Always || *health <= settings.lowHealth",
+   "replace": "policy == OverheadPolicy::Always",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "A health bar shows*",
+   "expect": "pvp-overhead-low"
+  },
+  {
+   "id": "pvp-overhead-no-hold",
+   "what": "the bar starts fading at the hit",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "    if (since <= settings.holdSeconds) return 1.0F;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "A health bar shows*",
+   "expect": "pvp-overhead-hold"
+  },
+  {
+   "id": "pvp-overhead-no-fade",
+   "what": "the bar never fades",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "    return static_cast<float>(1.0 - fading / settings.fadeSeconds);",
+   "replace": "    return 1.0F;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "A health bar shows*",
+   "expect": "pvp-overhead-fade"
+  },
+  {
+   "id": "pvp-overhead-fraction-milli",
+   "what": "the fraction counts whole points rounded down: a little health left is an empty bar",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "const std::uint32_t left = sim::DisplayPoints(milliPoints);",
+   "replace": "const std::uint32_t left = milliPoints / 1000;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "A health bar's fraction*",
+   "expect": "pvp-overhead-fraction-points"
+  },
+  {
+   "id": "pvp-overhead-settings-unchecked",
+   "what": "a negative hold is taken",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "if (!std::isfinite(seconds) || seconds < 0) throw",
+   "replace": "if (!std::isfinite(seconds)) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Overhead settings*",
+   "expect": "pvp-overhead-settings"
+  },
+  {
+   "id": "pvp-overhead-behind-shown",
+   "what": "a point behind the camera is not told behind",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Overhead.cpp",
+   "find": "return code == C::ViewportConversionFailureCode::PastNearPlane || code == C::ViewportConversionFailureCode::PastFarPlane",
+   "replace": "return code == C::ViewportConversionFailureCode::PastNearPlane",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: behind*",
+   "expect": "pvp-overhead-behind"
+  },
+  {
+   "id": "pvp-overhead-offscreen-shown",
+   "what": "a point off the picture is placed",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Overhead.cpp",
+   "find": "        return OverheadHidden::OffScreen;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: behind*",
+   "expect": "pvp-overhead-offscreen"
+  },
+  {
+   "id": "pvp-overhead-not-occluded",
+   "what": "the walls are not asked",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Overhead.cpp",
+   "find": "    if (Occluded(occluders, eye, anchor, labelled)) return OverheadHidden::Occluded;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: behind*",
+   "expect": "pvp-overhead-occluded"
+  },
+  {
+   "id": "pvp-overhead-player-bar",
+   "what": "a player's label has a health bar",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                       std::nullopt, present::OverheadPolicy::Engaged};",
+   "replace": "                       1.0F, present::OverheadPolicy::Always};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: the other player*",
+   "expect": "pvp-overhead-player-no-bar"
+  },
+  {
+   "id": "pvp-overhead-player-room-label",
+   "what": "the label is not the room's words",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "PlayerLabel(owner.userId, name != nullptr ? name->text : std::string_view{})",
+   "replace": "\"Player\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: the other player's name*",
+   "expect": "pvp-overhead-player-name"
+  },
+  {
+   "id": "pvp-overhead-next-frame",
+   "what": "only the Transform is written: the label is drawn where it was",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (auto global = placed.GetMut<T::GlobalTransform>(part)) global.Get() = T::GlobalTransform{T::ToMatrix(t)};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: the other player's name*",
+   "expect": "pvp-overhead-(at|same-frame)"
+  },
+  {
+   "id": "pvp-overhead-hidden-shown",
+   "what": "a hidden label is still drawn",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        const bool visible = found->second.at && cached.image;",
+   "replace": "        const bool visible = static_cast<bool>(cached.image);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: turned away*",
+   "expect": "pvp-overhead-hidden-behind"
+  },
+  {
+   "id": "pvp-overhead-parts-stay",
+   "what": "a label's pieces stay after its thing goes",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            despawn.Entity(part);\n            h.texts.erase(part);\n",
+   "replace": "            h.texts.erase(part);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: turned away*",
+   "expect": "pvp-overhead-gone"
+  },
+  {
    "id": "pvp-held-drops-holds",
    "what": "a held input drops its holds too (a held crouch or readiness ends when an input is missing)",
    "guards": [
@@ -4569,8 +4751,8 @@
     "weapon-model-apply-declaration 4.3 (2)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (!same) {",
-   "replace": "        if (false) {",
+   "find": "        if (!same) {\n            error = \"node '",
+   "replace": "        if (false) {\n            error = \"node '",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a clip file binds to the first-person models*",
    "expect": "pvp-viewmodel-bind-parent"
@@ -4881,8 +5063,8 @@
     "interact-door-declaration 3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Doors.cpp",
-   "find": "    const Math::Quaternion turn = DoorTurn(shape, open ? 1.0F : 0.0F);",
-   "replace": "    const Math::Quaternion turn = DoorTurn(shape, 0.0F);",
+   "find": "return DoorLeafPose(shape, open ? 1.0F : 0.0F);",
+   "replace": "return DoorLeafPose(shape, 0.0F);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: doors*",
    "expect": "pvp-door-pose\\] open"
@@ -5195,6 +5377,292 @@
     "boot-logo-declaration 4.6",
     "boot-logo-declaration revision 2"
    ]
+  },
+  {
+   "id": "pvp-target-every-wall-named",
+   "what": "JudgeShots names every collider it meets, not only a Shootable",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "shootable.Contains((*wall)->entity) ? (*wall)->entity : K::EntityId{0}",
+   "replace": "(*wall)->entity",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: targets: a shot that meets what is not Shootable*",
+   "expect": "pvp-target-only-shootable"
+  },
+  {
+   "id": "pvp-target-shootable-unnamed",
+   "what": "JudgeShots names no Shootable",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "shootable.Contains((*wall)->entity) ? (*wall)->entity : K::EntityId{0}",
+   "replace": "K::EntityId{0}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: targets: a shot that meets a target*",
+   "expect": "pvp-target-judged"
+  },
+  {
+   "id": "pvp-target-outcome-unnamed",
+   "what": "the outcome drops the world entity the candidate names",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/CombatRules.cpp",
+   "find": "closest = {ShotHitKind::World, world->target, world->distance, HitPart::None};",
+   "replace": "closest = {ShotHitKind::World, 0, world->distance, HitPart::None};",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP combat rules: the shot's outcome*",
+   "expect": "pvp-target-outcome"
+  },
+  {
+   "id": "pvp-target-any-tick",
+   "what": "DamageTargets takes every ShotRecord, not only this step's",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Targets.cpp",
+   "find": "if (shot.tick != tick->value || !targets.Contains(shot.target))",
+   "replace": "if (!targets.Contains(shot.target))",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: targets: a shot that meets a target*",
+   "expect": "pvp-target-damage"
+  },
+  {
+   "id": "pvp-target-never-breaks",
+   "what": "a target at 0 does not break",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Targets.cpp",
+   "find": "            if (was.hp == 0) state->brokenTick = now;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: targets: at nothing left*",
+   "expect": "pvp-target-break"
+  },
+  {
+   "id": "pvp-target-never-resets",
+   "what": "a broken target is never whole again",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Targets.cpp",
+   "find": "            state.Get() = TargetState{shape.health, 0};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: targets: at nothing left*",
+   "expect": "pvp-target-reset"
+  },
+  {
+   "id": "pvp-target-resets-at-once",
+   "what": "a broken target is whole again at the next step",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Targets.cpp",
+   "find": "now >= was.brokenTick + sim::TicksFor(shape.resetSeconds, step)",
+   "replace": "now >= was.brokenTick",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: targets: at nothing left*",
+   "expect": "pvp-target-reset"
+  },
+  {
+   "id": "pvp-target-health-unchecked",
+   "what": "a target of 0 points is read",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Targets.cpp",
+   "find": "if (points < 1 || points > kMaxTargetHealthPoints)",
+   "replace": "if (points > kMaxTargetHealthPoints)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: targets: a target's data*",
+   "expect": "pvp-target-read"
+  },
+  {
+   "id": "pvp-target-name-compared",
+   "what": "a target's name goes into the scene digest",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Targets.cpp",
+   "find": "    HashValue(h, v.resetSeconds);\n}",
+   "replace": "    HashValue(h, v.resetSeconds);\n    HashValue(h, v.name);\n}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: targets: a target's data*",
+   "expect": "pvp-target-picture-not-compared"
+  },
+  {
+   "id": "pvp-target-reset-not-compared",
+   "what": "a target's reset time is not in the scene digest",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/Targets.cpp",
+   "find": "    HashValue(h, v.resetSeconds);\n}",
+   "replace": "}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: targets: a target's data*",
+   "expect": "pvp-target-compared"
+  },
+  {
+   "id": "pvp-target-state-while-hidden",
+   "what": "a target the Match is not sending still carries its state to the picture",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/TargetView.cpp",
+   "find": "(!net || world.Get<N::NotReceiving>(id) == nullptr)",
+   "replace": "true",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a target's bar*",
+   "expect": "pvp-overhead-target-no-state"
+  },
+  {
+   "id": "pvp-target-broken-drawn-whole",
+   "what": "a broken target is drawn as a whole one",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/TargetView.cpp",
+   "find": "TargetColor(target.shape, target.state->brokenTick != 0)",
+   "replace": "TargetColor(target.shape, false)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: an always target*",
+   "expect": "pvp-target-broken-drawn"
+  },
+  {
+   "id": "pvp-overhead-target-always",
+   "what": "an engaged target's bar shows as always",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "shape.bar == PW::TargetBar::Always ? present::OverheadPolicy::Always : present::OverheadPolicy::Engaged",
+   "replace": "present::OverheadPolicy::Always",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a target's bar*",
+   "expect": "pvp-overhead-target-engaged"
+  },
+  {
+   "id": "pvp-overhead-target-engaged",
+   "what": "an always target's bar shows as engaged",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "shape.bar == PW::TargetBar::Always ? present::OverheadPolicy::Always : present::OverheadPolicy::Engaged",
+   "replace": "present::OverheadPolicy::Engaged",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: an always target*",
+   "expect": "pvp-overhead-target-always"
+  },
+  {
+   "id": "pvp-overhead-target-unmarked",
+   "what": "a hit on a Shootable shows no hit marker",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "h.marker.Observe(shot->tick, shot->target != 0,",
+   "replace": "h.marker.Observe(shot->tick, shot->kind == sim::ShotHitKind::Player,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a target's bar*",
+   "expect": "pvp-overhead-target-marker"
+  },
+  {
+   "id": "pvp-overhead-walls-only",
+   "what": "only the map's walls stand between (the drawn boxes are not gathered)",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    occluders->boxes = std::move(boxes);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: what is drawn hides a name*",
+   "expect": "pvp-overhead-door-hides"
+  },
+  {
+   "id": "pvp-overhead-door-by-state",
+   "what": "a door stands between as its state says, not as its picture is drawn",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "PW::DoorLeafPose(door.shape, door.turned)",
+   "replace": "PW::DoorLeafPose(door.shape, door.state && door.state->open != 0 ? 1.0F : 0.0F)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: what is drawn hides a name*",
+   "expect": "pvp-overhead-door-drawn"
+  },
+  {
+   "id": "pvp-overhead-inside-box-stands",
+   "what": "a box the thing is inside stands between",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Overhead.cpp",
+   "find": "if (inside(to) || inside(from)) continue;",
+   "replace": "if (inside(from)) continue;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a drawn box*",
+   "expect": "pvp-overhead-inside-box"
+  },
+  {
+   "id": "pvp-overhead-box-unposed",
+   "what": "a drawn box is asked where it is not (its pose dropped)",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Overhead.cpp",
+   "find": "P::CastRay(P::Shape{box.box}, box.pose, ray, length)",
+   "replace": "P::CastRay(P::Shape{box.box}, P::Pose{}, ray, length)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a drawn box*",
+   "expect": "pvp-overhead-drawn-boxes"
+  },
+  {
+   "id": "pvp-overhead-own-box-hides",
+   "what": "a thing's own box hides its label",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Overhead.cpp",
+   "find": "        if (except != 0 && box.owner == except) continue;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a thing's own box*",
+   "expect": "pvp-overhead-own-box"
+  },
+  {
+   "id": "pvp-overhead-eye-inside-stands",
+   "what": "a box the eye is inside stands between",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Overhead.cpp",
+   "find": "if (inside(to) || inside(from)) continue;",
+   "replace": "if (inside(to)) continue;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a thing's own box*",
+   "expect": "pvp-overhead-eye-inside"
+  },
+  {
+   "id": "pvp-overhead-walls-not-applied",
+   "what": "the map's walls of the picture are not taken",
+   "guards": [
+    "overhead-ui-declaration 5.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (snapshot->walls) world.ResourceMut<ClientOccluders>()->walls = snapshot->walls;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: what is drawn hides a name*",
+   "expect": "pvp-overhead-wall-hides"
   }
  ]
 }
