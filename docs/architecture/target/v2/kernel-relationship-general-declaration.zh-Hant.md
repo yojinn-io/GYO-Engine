@@ -1,11 +1,12 @@
 # 事前宣告：Kernel 的通用 Relationship（`v8-arch-gyo2-kernel-relationship-general`）
 
-更新：2026-11-29（修訂 1）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：修訂 1，等使用者的動工前核准（第 12.1 節 Q1～Q6）。核准前不動 `engine/`、`tests/`。**
+更新：2026-11-29（修訂 2）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：修訂 2。Q1 選 (A)、Q2 選 (B)（使用者 2026-11-29，side chat）；Q3～Q6 與第 12.1 節末「一起同意的」等使用者的動工前核准。核准前不動 `engine/`、`tests/`。**
 
 經過：
 - 修訂 0（7be8aa04）：照卡片寫。
 - 敵對式檢查：**Opus／high，脈絡分離**（只給宣告與元的要求；使用者 2026-11-29「跑敵對式檢查，Opus／high」）。blocker 3、should 15、nit 11，全部採用（對照在第 16 節）。報告：主 checkout `build/evidence/gyo2-kernel-relationship-general/declaration-r0-adversarial-opus.md`。
-- **修訂 1（這一份）**：最大的改動——(1) 一個實體有多種關係被刪時，改成照 Bevy 的先後：先展開「一起刪」、再「拆開」（B3，原稿寫反）；(2) 一對一被擠掉時「跑不跑 OnRemove」改用「這一格是不是本階段新增」判（B2）；(3) 作者的關係當 `InitialValue` 的 Target 會破兩邊一致，新增 Q4（B1）；(4) 入口的形改了 KR 定的 `RelationshipOptions`、多對多與欄位唯一不進 Kernel，從「本卡自己判」移到交使用者（Q5、Q6）；(5) 跟上 gyo2 22896d6b：U3 (a) 讓 I1 的核心 PvP 就有 `ItemIn`，U4 (a) 讓 Client 一定要收到它，而 net 現在連關係的來源側都複製不了——Q3 的建議改成「net 批排在本批與 I1 之間」；(6) 動作改名 `Detach`／`Despawn`（N5）。
+- 修訂 1（7677bb0d）：最大的改動——(1) 一個實體有多種關係被刪時，改成照 Bevy 的先後：先展開「一起刪」、再「拆開」（B3，原稿寫反）；(2) 一對一被擠掉時「跑不跑 OnRemove」改用「這一格是不是本階段新增」判（B2）；(3) 作者的關係當 `InitialValue` 的 Target 會破兩邊一致，新增 Q4（B1）；(4) 入口的形改了 KR 定的 `RelationshipOptions`、多對多與欄位唯一不進 Kernel，從「本卡自己判」移到交使用者（Q5、Q6）；(5) 跟上 gyo2 22896d6b：U3 (a) 讓 I1 的核心 PvP 就有 `ItemIn`，U4 (a) 讓 Client 一定要收到它，而 net 現在連關係的來源側都複製不了——Q3 的建議改成「net 批排在本批與 I1 之間」；(6) 動作改名 `Detach`／`Despawn`（N5）。
+- **修訂 2（這一份）**：反映使用者在 side chat 定的兩題（主會話轉來，gyo2 HANDOFF f8b63b6f 的 `v8-arch-gyo2-kernel-relationship-q1`／`-q2`）。Q1 選 (A) 新的取代舊的：拿掉 (B) 的寫法與 `TargetTaken`。Q2 選 (B) 不收（修訂 1 建議 (A)）：Registry 指紋格式維持 9，第 9.3 節的指紋判定變更、`krg-fingerprint-*` 突變、停止條件的「指紋新值」都拿掉，指紋 golden 改列「預期不變」。
 
 代號：`v8-arch-gyo2-kernel-relationship-general`（主會話 2026-11-29 已改批次表與 HANDOFF，`-kernel-relationship-general-rename`；`v8-arch-gyo2-kernel-relationship` 是 11-23 子批 KR 的代號）。
 
@@ -149,7 +150,7 @@ Unity：沒有通用關係，其他關係靠每個遊戲各寫一份反向表、
 
 **前提**：Engine 的事（P1）。
 
-- **型別上宣告**（建議，Q5 (A)；照 Bevy 的 derive：`linked_spawn`、`ALLOW_SELF_REFERENTIAL` 是型別上的常數，`mod.rs:127`、`:278`）。來源型別宣告：目標欄（一個 `EntityId` 欄位）、目標側型別、目標被刪時的動作（`Detach`／`Despawn`）、每個目標的來源數（`Many`／`One`）、兩個元件的名字（名字進指紋與 `RejectedRelationship.relationship`；`ChildOf`／`Children` 照舊）。字面在實作第 1 步定（候選：`Kernel::RelationshipOf<R>` 特化，或 `R` 的 `static constexpr` 規格＋取目標欄的函式），條件是**編譯期可知**——第 6.2 節的擋要在型別層判斷。KR 定的是「`Registrar::Relationship<R>(RelationshipOptions)`，選項 `linkedDespawn`、`allowSelf`」（KR 第 5.1 節，只定形），所以改形交使用者。
+- **型別上宣告**（建議，Q5 (A)；照 Bevy 的 derive：`linked_spawn`、`ALLOW_SELF_REFERENTIAL` 是型別上的常數，`mod.rs:127`、`:278`）。來源型別宣告：目標欄（一個 `EntityId` 欄位）、目標側型別、目標被刪時的動作（`Detach`／`Despawn`）、每個目標的來源數（`Many`／`One`）、兩個元件的名字（名字進 `RejectedRelationship.relationship`；兩個元件照一般元件登記，名字、大小、對齊照現在進 Registry 指紋，關係表本身不進——Q2 (B)；`ChildOf`／`Children` 照舊）。字面在實作第 1 步定（候選：`Kernel::RelationshipOf<R>` 特化，或 `R` 的 `static constexpr` 規格＋取目標欄的函式），條件是**編譯期可知**——第 6.2 節的擋要在型別層判斷。KR 定的是「`Registrar::Relationship<R>(RelationshipOptions)`，選項 `linkedDespawn`、`allowSelf`」（KR 第 5.1 節，只定形），所以改形交使用者。
 - **目標側型別**：Kernel 提供一個樣板（暫名 `Kernel::RelationshipTarget<R>`，名字照 Bevy 的 trait 名），表示和現在的 `Children` 相同（固定寬度、只讀走訪）。作者用別名取名字（`using HeldItems = Kernel::RelationshipTarget<ItemIn>;`）。`Children` 照舊。
 - **登記**：`Registrar::Relationship<R>()` 一次登記來源與目標兩個元件，owner 是登記的人；再登記是 R-E2。宣告了關係的型別只用 `Component<R>()` 登記是編譯期拒（訊息指向 `Relationship<R>()`）。
 - **之後一輪登記**（DI-KS 26）：新的關係（兩個元件都是新的）照新元件准；World 接上新版本時，關係表照登記順序往後加，既有的列不變。實作第 1 步確認 DI-KS 26「對既有元件加 hook 或 `InitialValue`」的限制不擋這件。
@@ -201,7 +202,7 @@ despawn 階段處理一個實體 E 時（E 的全部 OnRemove → 全部銷毀 �
 
 **前提**：Engine 的事——同一個同步點兩筆附掛到同一個座位，只有套用時看得到；作者在 System 裡先查「座位空不空」只看得到上一個同步點。
 
-以 Q1 (A)（照 Bevy：新的取代舊的）寫。5b 依 (planPos, recSeq) 附掛；附掛到已有來源的目標時，原來的來源被取代：
+Q1 選 (A)（使用者 2026-11-29：照 Bevy，新的取代舊的）。5b 依 (planPos, recSeq) 附掛；附掛到已有來源的目標時，原來的來源被取代：
 - **判準是「那一格是不是本階段新增的」**（在 `added` 裡），不是「是不是本階段附掛的」（B2：本階段從 S0 換到 S 的既有格也會被附掛，但它早就收過 OnAdd）。
 - 不是本階段新增的（含本階段換了目標的既有格）→ OnRemove 照跑，然後拿掉。OnRemove 跑的時候目標側仍列著它、新的還沒加上（同 Bevy：先排拿掉舊的、再排加新的，`mod.rs:179-206`），所以不是 DI-KS 30 的例外。
 - 本階段新增的（沒被通知過）→ 不跑 hook、拿掉，留一筆 `RejectedRelationship`（新原因 `Displaced`）。
@@ -209,18 +210,17 @@ despawn 階段處理一個實體 E 時（E 的全部 OnRemove → 全部銷毀 �
 - **Host 路**：一次一格，取代舊的；Host 路不跑 hook，舊的那一格直接拿掉並留 `Displaced`（路＝Host）。
 - **`Restore`**：給了目標側就照給的放回（給的和來源矛盾時，開發版檢查報出，同 KR）；沒給就維護——依 EntityId 附掛（DI-KS 12 的紀錄順序），所以 EntityId 大的留下；被取代的照上面的判準（`Restore` 的通知照跑），留 `Displaced`（路＝`Restore`）。
 
-Q1 (B)（有人時拒絕新的）也用同一個判準：被拒的是本階段新增的格 → 不跑 hook、拿掉、`TargetTaken`；是換目標的既有格 → 當成拿掉（OnRemove 照跑，同 DI-KS 31 的覆寫）、`TargetTaken`。
 
 ### 6.6 不合法的目標（DI-KS 31 一般化）
 
-不變，只是對每一種關係：目標不活著、指向自己 → 不成立、留 `RejectedRelationship`（`relationship` 欄是那種關係的來源元件名）。原因多 `Displaced`（Q1 (A)）或 `TargetTaken`（Q1 (B)）。
+不變，只是對每一種關係：目標不活著、指向自己 → 不成立、留 `RejectedRelationship`（`relationship` 欄是那種關係的來源元件名）。原因多 `Displaced`（Q1 (A)）。
 
 ### 6.7 既有 `ChildOf` 的使用者
 
 - 公開介面不變：`Kernel::ChildOf{parent}`、`Kernel::Children` 的名字與成員、ComponentId 0、1、`HashValue`、`RejectedRelationship` 的欄位與 `relationship == "ChildOf"`。transform、physics_3d、PvP（含 Client 的第一人稱模型）、回滾的整合案**不改程式**。
 - 行為不變：KR 的 43 案照舊要過；Q4 選 (A) 時 `[kr-kernel-owned]`（R-E4）改成負向編譯樣本（第 9.3 節）。
 - `kr-` 34 個與另外 6 個非 `kr-` 突變的 find 會因寫死改查表而要改寫，`expect` 不放寬（第 9.2 節）。
-- Registry 指紋（Q2）。
+- Registry 指紋不變（Q2 (B)：格式維持 9，既有 golden 不改）。
 
 ### 6.8 回滾、權威、決定性、存檔
 
@@ -229,8 +229,8 @@ Q1 (B)（有人時拒絕新的）也用同一個判準：被拒的是本階段�
 | World 摘要（DI-KS 27） | 兩側都是一般的欄；目標側的 `HashValue` 由 Kernel 提供（個數＋依序每個編號，同 `Children`）；來源側的 `HashValue` 作者寫（含目標欄與資料欄） | **進**（關係的變更＝兩個欄的變更） |
 | 回滾 | 作者要回滾一種關係時，來源與目標側都登記（R-2 前提 8 一般化）；`Restore` 照第 6.3 節 | 登記了就進 snapshot。U4 (a)：`ItemIn` 不回滾，就不登記 |
 | 權威 digest | 要當判定資料時 `authority.Mark<ItemIn>()`；值裡有目標的編號，兩端要相同（同 `ChildOf`） | 作者 Mark 了就進。U3 (a) 之後 I1 怎麼 Mark 由 I1 定 |
-| 兩端的一致檢查 | 權威的 consistency fingerprint 按名字雜湊判定型別與 System 的存取，**不含關係的動作**；兩端把 `ItemIn` 宣告成不同動作時偵測不到（S8）。不在本批：權威 Module 的範圍；Q2 (C) | — |
-| Registry 指紋 | Q2 | 測試的 golden |
+| 兩端的一致檢查 | 權威的 consistency fingerprint 按名字雜湊判定型別與 System 的存取，**不含關係的動作**；兩端把 `ItemIn` 宣告成不同動作時偵測不到（S8）。不在本批：關係要不要進握手的 hash，等 Q3 定了再看（使用者 2026-11-29，Q2 的理由） | — |
+| Registry 指紋 | 不收關係表（Q2 (B)）；兩側照一般元件登記 | 測試的 golden，不改 |
 | 存檔與讀檔 | 存來源側；目標側由讀檔時的附掛先後重現（DI-KS 33 一般化）；Host 直接放時先放目標、再放來源（KR 第 5.7 節一般化） | — |
 | 決定性 | 先後只取決於 (planPos, recSeq)、EntityId、表的順序（P10）；沒有新的平手 | — |
 | `RejectedRelationship` | 和現在一樣不進摘要（診斷不是 World 狀態） | 不進 |
@@ -256,7 +256,7 @@ Q1 (B)（有人時拒絕新的）也用同一個判準：被拒的是本階段�
 
 | 選項 | 和 Kernel 職責（ECS）的邊界 | 回滾、權威、決定性 | 對既有 `ChildOf` 的影響 | 測試與突變 |
 |---|---|---|---|---|
-| 關係表＋入口（6.1，Q5） | 職責清單 (14)「關係」已有；從一種擴成作者可宣告的多種 | 摘要格式不變；指紋 Q2 | 程式從寫死改查表；公開介面與行為不變 | `[krg-register]`、`[krg-later-round]`、負向樣本 |
+| 關係表＋入口（6.1，Q5） | 職責清單 (14)「關係」已有；從一種擴成作者可宣告的多種 | 摘要格式不變；指紋格式不變（Q2 (B)） | 程式從寫死改查表；公開介面與行為不變 | `[krg-register]`、`[krg-later-round]`、負向樣本 |
 | 誰能寫（6.2，Q4） | 同 DI-KS 29 | 同目標再插入寫值，進摘要 | Q4 (A) 時 `[kr-kernel-owned]` 改負向樣本 | `[krg-same-target-new-data]`、`krg-same-target-keeps-old-data`；Q4 的樣本或案例 |
 | 維護一般化（6.3） | 同 DI-KS 30 | 兩側照常進摘要；`Restore` 每種一個旗標 | 不變 | `[krg-two-kinds-one-phase]`、`[krg-restore-per-kind]`、`[krg-hook-queue-phase]`、`[krg-hook-round]`、`[krg-host]`、`[krg-immediate]` |
 | 拆開與先後（6.4） | 「兩邊一致」的一部分（不留懸空的來源，flecs `ComponentTraits.md:156` 的保證） | 拆開是一般的元件變更，進摘要；先後依表的順序與 Bevy 的先後 | `ChildOf` 是 `Despawn`；只有一種關係時不變 | `[krg-detach-on-target-despawn]`、`[krg-detach-q3]`、`[krg-mixed-actions]`、`[krg-source-in-two-kinds]`、`[krg-source-own-despawn]` |
@@ -276,7 +276,7 @@ Q1 (B)（有人時拒絕新的）也用同一個判準：被拒的是本階段�
 - **DI-KS 15**：職責清單 (14) 改成「關係——兩側的形、兩邊一致的維護、目標被刪時的兩種動作、一對一、`ChildOf`／`Children`、`RejectedRelationship`」。
 - **DI-KS 29**：作者用 `Registrar::Relationship<R>()` 登記自己的關係（Q5）；「Kernel 內部目前寫死 `ChildOf` …延到開放通用入口的那一批」改成「Kernel 內部一張關係表，`ChildOf` 是 Kernel 登記的一列」；「只定形」只剩指向自己、自訂集合、重排；Q4 的結果。
 - **DI-KS 30**：名詞一般化；OnRemove 的例外加兩種：(5) `Detach` 動作中的來源（目標已不在）；(6) 本階段有自己的 despawn 紀錄、目標先被刪的來源，在它自己被刪之前指著已刪的實體。同目標再插入寫值、目標側不動。
-- **DI-KS 31**：名詞一般化；原因加 `Displaced`（或 `TargetTaken`）。
+- **DI-KS 31**：名詞一般化；原因加 `Displaced`。
 - **DI-KS 32**：改名「目標被刪時」：先展開 `Despawn`、再 `Detach`；三種不由動作處理的來源（第 6.4 節）。
 - **DI-KS 33**：名詞一般化（存來源側、目標側的順序由附掛先後重現）。
 - **RC 27**：(b) 由本批回答，改寫成「(b) 作者的關係需要 Kernel 認得資料欄的意思（依某個鍵唯一、依欄位排序、只改資料的就地寫），或要多對多——停下交使用者」。
@@ -305,7 +305,7 @@ Q1 (B)（有人時拒絕新的）也用同一個判準：被拒的是本階段�
 
 | 標記 | 案例 | 判定 |
 |---|---|---|
-| `[krg-register]` | 登記兩種作者的關係＋`ChildOf` | ComponentId 依登記順序；（Q2 (A)）**同名、同大小、同對齊**的兩份 Registry 只差動作、只差來源數，指紋各不同 |
+| `[krg-register]` | 登記兩種作者的關係＋`ChildOf` | ComponentId 依登記順序；關係表依登記順序（`ChildOf` 第 0 列） |
 | `[krg-later-round]` | 之後一輪登記一種新關係，World 接上 | 新關係照常維護；既有關係不受影響 |
 | `[krg-item-in-container]` | 生成三件 `ItemIn{背包, slot}` | `HeldItems` 依附掛先後 |
 | `[krg-same-target-new-data]` | `ItemIn{A, 3}` 再插入 `ItemIn{A, 7}` | `slot` 是 7；`Changed<ItemIn>` true；`HeldItems` 不動、順序不動、stamp 不動 |
@@ -358,8 +358,6 @@ Q1 (B)（有人時拒絕新的）也用同一個判準：被拒的是本階段�
 | `krg-one-first-wins` | 同一階段先附掛的勝 | `[krg-one-same-phase]` | DI-KS 34〔Q1 (A)〕 |
 | `krg-one-displaced-silent` | 取代本階段新增的格時不留紀錄 | `[krg-one-same-phase]` | DI-KS 31 |
 | `krg-one-repointed-silent` | 判準用「本階段附掛」 | `[krg-one-repointed-displaced]` | DI-KS 30〔B2〕 |
-| `krg-fingerprint-no-action` | 指紋不收動作 | `[krg-register]`（同名的兩份） | Q2 (A) |
-| `krg-fingerprint-no-count` | 指紋不收來源數 | `[krg-register]`（同名的兩份） | Q2 (A) |
 | `krg-structure-childof-only` | `RelationshipProblem` 只查 `ChildOf` | `[krg-structure-check]` | DI-KS 30 |
 
 不立的：`[krg-remove-same-target]`（修訂 0）拿掉——照 R-1 與「同目標當換目標」兩條路的最終狀態相同（沒有 `ItemIn`、一次 OnRemove、一筆紀錄），只差 OnRemove 的時點，案例分不出來（S3）。
@@ -370,22 +368,17 @@ Q1 (B)（有人時拒絕新的）也用同一個判準：被拒的是本階段�
 
 | 判定 | 位置 | 為什麼 |
 |---|---|---|
-| J-18 Registry 指紋 golden 與版本、J-20 三組指紋 | `RegistryTests.cpp:41`、`:64`、`:65`；`SchedulerTests.cpp:138`、`:140`、`:142`、`:175` | Q2 (A)：格式 9 → 10 |
-| J-54 的 Registry 指紋與版本 | `HookFlushTests.cpp:541`、`:935` | 同上 |
-| 初始值的指紋寫死值與版本 | `InitialValueTests.cpp:610`、`:656` | 同上 |
-| J-55 的版本 | `SpawnRejectTests.cpp:812` | 同上 |
-| 突變 `rs-iv-registry-version-1` 的 find 與 expect | `mutations.json:1539`（find `kRegistryFingerprintVersion = 9;`、expect `version == 9U`） | 同上（S5） |
 | `[kr-kernel-owned]`（R-E4） | `RelationshipTests.cpp:1052-1060` | Q4 (A)：改成負向編譯樣本 |
 
-（清單用 `git grep '"9:[0-9a-f]\{8\}\|version == 9U'` 在 365fcae2 上列出；第 0 步再列一次，多出來的停下回報。）
+Q2 選 (B)，修訂 1 列的指紋判定（J-18、J-20、J-54、初始值的指紋寫死值、J-55 的版本、突變 `rs-iv-registry-version-1`）都不改，移到下面的「預期不變」。
 
-1. **守的性質**：Registry 指紋只取決於登記與宣告、三平台相同；`ChildOf` 不能當初始值的目標。
-2. **緩的面**：沒有（新值一樣是一個固定值；R-E4 的執行期拒絕變成編譯期拒絕，拒得更早）。
-3. **締的面**：動作與來源數不同時指紋不同；作者的關係也不能當初始值的目標。
+1. **守的性質**：`ChildOf` 不能當初始值的目標（Q4 (A) 時）。
+2. **緩的面**：沒有（R-E4 的執行期拒絕變成編譯期拒絕，拒得更早）。
+3. **締的面**：作者的關係也不能當初始值的目標。
 4. 由同一批判定繼續守。
-5. 根據：第 0 步在三平台 L1 取得新值；§14.4 的驗證者（Opus／high，另一個 Agent）用實際輸出確認 1～5。
+5. 根據：負向編譯樣本在三平台 L1 以自己的標記失敗；§14.4 的驗證者（Opus／high，另一個 Agent）用實際輸出確認 1～5。
 
-**預期不變**（變了就停下回報）：J-32 World 摘要 golden（`WorldTests.cpp:519`）、ComponentId 0、1、`[kr-…]` 其餘全部的期待值。
+**預期不變**（變了就停下回報）：J-32 World 摘要 golden（`WorldTests.cpp:519`）；Registry 指紋 golden 與格式 9（`RegistryTests.cpp:41`、`:64`、`:65`；`SchedulerTests.cpp:138`、`:140`、`:142`、`:175`；`HookFlushTests.cpp:541`、`:935`；`InitialValueTests.cpp:610`、`:656`；`SpawnRejectTests.cpp:812`；突變 `rs-iv-registry-version-1`，`mutations.json:1539`）；ComponentId 0、1；`[kr-…]` 其餘全部的期待值。
 
 ### 9.4 受け入れ判定
 
@@ -415,15 +408,15 @@ Q1 (B)（有人時拒絕新的）也用同一個判準：被拒的是本階段�
 
 ## 11. 子批、模型與檔位
 
-上段（`agents/navigator.md`）：Kernel 的公開介面、Design Invariants、Registry 指紋（資料形式）。
+上段（`agents/navigator.md`）：Kernel 的公開介面、Design Invariants。
 
 ```text
 krg  kernel-relationship-general
 ├─ 第 0 步  跟上 gyo2、基準建置與測試、既有突變基準（kr- 與六個）、
-│           指紋清單再掃、核心腳本有沒有走到 Client 的 ChildOf                 ｜Opus／medium
+│           指紋 golden 不變的確認、核心腳本有沒有走到 Client 的 ChildOf       ｜Opus／medium
 ├─ 第 1 步  型別上的宣告（Q5）、RelationshipTarget<R>、Relationship<R>() 登記、
 │           關係表（ChildOf＝第 0 列）、之後一輪登記、編譯期擋一般化（Q4）、
-│           指紋（Q2）、負向樣本                                               ｜Opus／high
+│           負向樣本                                                           ｜Opus／high
 ├─ 第 2 步  套用步驟查表（各套用路）、同目標再插入寫值、Detach 與先後、
 │           一對一（Q1）、Restore 每種一個旗標、Host、當場改、
 │           RelationshipProblem；既有突變的 find 改寫                         ｜Opus／high
@@ -448,20 +441,28 @@ krg  kernel-relationship-general
 
 ### 12.1 要使用者定的
 
-**Q1 一個目標只能一個來源（一對一）——只有 Bevy 有。**
+**Q1 一個目標只能一個來源（一對一）——只有 Bevy 有。** **已定：(A)**（使用者 2026-11-29，side chat：「嗯，照建議」；理由：照宣告的建議，和 insert「後寫的勝」同一種先後。gyo2 HANDOFF `v8-arch-gyo2-kernel-relationship-q1`）
 
 | | 機制 | 取捨 | 證據 |
 |---|---|---|---|
-| **(A) 進 Kernel，新的取代舊的（建議）** | 5b 依 (planPos, recSeq) 附掛；舊的不是本階段新增的跑 OnRemove，是本階段新增的留 `Displaced`；Host、`Restore` 同一條規則 | 照 Bevy；和 GYO「同一格多筆 insert 最大的勝」同一種先後。座位的搶位由遊戲先查空不空，同一個同步點的競爭由 Kernel 保證只剩一個。代價：5b 多一種處理、7 案 4 突變 | Bevy `mod.rs:66-79`、`:179-206`；`relationship_source_collection.rs:390-396`；第 6.5 節 |
-| (B) 進 Kernel，有人時拒絕新的 | 附掛到有人的目標 → 新的不成立、`TargetTaken`；換目標的既有格當成拿掉 | 「座位有人就坐不下」直覺；但偏離 Bevy，同階段是「先附掛的勝」，和 insert 的「後寫的勝」相反 | DI-KS 31；第 6.5 節末 |
+| **(A) 進 Kernel，新的取代舊的（建議；已選）** | 5b 依 (planPos, recSeq) 附掛；舊的不是本階段新增的跑 OnRemove，是本階段新增的留 `Displaced`；Host、`Restore` 同一條規則 | 照 Bevy；和 GYO「同一格多筆 insert 最大的勝」同一種先後。座位的搶位由遊戲先查空不空，同一個同步點的競爭由 Kernel 保證只剩一個。代價：5b 多一種處理、7 案 4 突變 | Bevy `mod.rs:66-79`、`:179-206`；`relationship_source_collection.rs:390-396`；第 6.5 節 |
+| (B) 進 Kernel，有人時拒絕新的 | 附掛到有人的目標 → 新的不成立、`TargetTaken`；換目標的既有格當成拿掉 | 「座位有人就坐不下」直覺；但偏離 Bevy，同階段是「先附掛的勝」，和 insert 的「後寫的勝」相反 | DI-KS 31（修訂 2 拿掉了 (B) 的細節） |
 | (C) 不進，遊戲自己保證 | 座位寫成 `SeatedIn{vehicle, seat}`，座位唯一由遊戲判（同 Q6 (a)） | 本批小一點；遊戲在 Kernel 外只看得到上一個同步點，同一個同步點兩筆時要自己在一個 System 裡排隊 | 第 5 節「載具座位」 |
 
-**Q2 Registry 指紋收不收關係表（格式 9 → 10）。**
+**Q2 Registry 指紋收不收關係表。** **已定：(B) 不收**（使用者 2026-11-29，side chat；修訂 1 建議 (A)。gyo2 HANDOFF `v8-arch-gyo2-kernel-relationship-q2`）
+
+使用者的原話：「我說說我的想法，這個東西是外部測試用的話，保存位置就應該和Engine 機制無關，如果什麼都要往Engine裡面塞，就會誕生一堆奇怪的只。如果是那種注入的測試點，其實加也可以，但是必須寫明，同時用Log帶出來，出口入口都是同樣的路徑，不要額外在Engine上開洞。」
+
+理由（主會話轉來）：`RegistryFingerprint()` 在正式程式裡沒有人讀，只有測試的 golden 讀（第 3 節）。Bevy 的 bevy_ecs 和 flecs 都沒有整個 Registry 的 hash；Unity Entities 只有每個型別的 StableTypeHash（讀存檔用）。這類 hash 在網路層的握手——bevy_replicon 的 ProtocolHash（`client.rs:246`、`server.rs:270`）、Unity Netcode `GhostCollectionSystem.cs:139-147`——相當於 GYO 權威 Module 的 consistency fingerprint。照使用者的判準，只給外部測試用的東西不放進 Engine 機制。關係要不要進握手的 hash，等 Q3 定了再看。
+
+不在本批（主會話另排）：現有的 `RegistryFingerprint()` 要不要移出 Engine（測試自己從 Registry 的公開資訊算，或做成寫明的測試點、用 Log 帶出、出入口同一路徑）。
+
+比過的選項（修訂 1 的表）：
 
 | | 機制 | 取捨 | 證據 |
 |---|---|---|---|
-| **(A) 收（建議）** | 每列：來源與目標的 ComponentId、動作、來源數 | 照「Registry 指紋收改變行為的宣告」的先例（初始值宣告在格式 2 加入、hook、observer 都在內）。代價：第 9.3 節的 golden 改一次。**注意**：正式程式裡沒有人讀這個指紋，兩端的一致檢查不靠它（第 6.8 節） | `Fingerprint.cpp:13-27`、`:73-74`；第 3 節「Registry 指紋的讀者」 |
-| (B) 不收 | 動作在型別上，同一份程式碼就相同 | golden 不改；「同一型別、兩次建置動作不同」在測試裡也看不出來 | — |
+| (A) 收 | 每列：來源與目標的 ComponentId、動作、來源數 | 照「Registry 指紋收改變行為的宣告」的先例（初始值宣告在格式 2 加入、hook、observer 都在內）。代價：第 9.3 節的 golden 改一次。**注意**：正式程式裡沒有人讀這個指紋，兩端的一致檢查不靠它（第 6.8 節） | `Fingerprint.cpp:13-27`、`:73-74`；第 3 節「Registry 指紋的讀者」 |
+| **(B) 不收（已選）** | 動作在型別上，同一份程式碼就相同 | golden 不改；「同一型別、兩次建置動作不同」在測試裡也看不出來 | — |
 | (C) (A)，並另開權威批把動作收進 consistency fingerprint | (A)＋兩端握手時比得出來 | 兩端宣告不同時偵測得到；是權威 Module 的範圍，不在本批（另開卡） | `ServerAuthorityStrategy.cpp:287` 起；`NetModule.cpp:296` |
 
 **Q3 網路複製關係（K8）什麼時候做。**（修訂 0 的建議是 (A)「I1 宣告時再判」，跟上 U3、U4 之後改成 (B)。）
@@ -485,7 +486,7 @@ krg  kernel-relationship-general
 | | 機制 | 取捨 | 證據 |
 |---|---|---|---|
 | **(A) 型別上宣告（建議）** | 動作、來源數、目標欄、名字都在型別上；`Registrar::Relationship<R>()` 不帶選項 | 照 Bevy 的 derive；第 6.2 節的編譯期擋要在型別層知道「這是來源側」，選項放執行期就判斷不了；同一型別不會在兩份 Registry 有兩種意思 | Bevy `mod.rs:127`、`:278`；第 6.1 節 |
-| (B) 照 KR：`Relationship<R>(RelationshipOptions)` 帶執行期選項，型別上只標「是來源側／目標側」 | 動作與來源數在登記時給 | 和 KR 定的形相同；同一型別可在不同 Registry 選不同動作（指紋看得出，Q2）；型別上仍要一個標記才擋得住 | `kernel-relationship-declaration.zh-Hant.md:108` |
+| (B) 照 KR：`Relationship<R>(RelationshipOptions)` 帶執行期選項，型別上只標「是來源側／目標側」 | 動作與來源數在登記時給 | 和 KR 定的形相同；同一型別可在不同 Registry 選不同動作（Q2 選 (B)，指紋看不出）；型別上仍要一個標記才擋得住 | `kernel-relationship-declaration.zh-Hant.md:108` |
 
 **Q6 不進 Kernel 的兩件（只有一家有、或兩家都沒有）。**
 
@@ -496,7 +497,7 @@ krg  kernel-relationship-general
 
 兩件各自可以選「進」，選了的那一件另寫一節。
 
-**核准時一起同意的**：第 8.1 節的條文改寫（DI-KS 9、12、15、29～33、RC 27）與新條文（DI-KS 34、RC 30）；★ R-2 前提 8 與 C-10；第 9.3 節的判定變更（依 Q2、Q4 的選擇）。
+**核准時一起同意的**：第 8.1 節的條文改寫（DI-KS 9、12、15、29～33、RC 27）與新條文（DI-KS 34、RC 30）；★ R-2 前提 8 與 C-10；第 9.3 節的判定變更（Q2 選 (B) 之後只剩 Q4 (A) 時的 `[kr-kernel-owned]`）。
 
 ### 12.2 本卡照 Bevy 原始碼、命名規範、職責清單自己判的（有異議再改）
 
@@ -518,7 +519,7 @@ krg  kernel-relationship-general
 |---|---|---|
 | 背包研究卡（#382，已完成） | U3～U6 已定；本宣告第 5 節的「先搬再刪」、`Detach`、欄位唯一交給遊戲，是 I4 防複製要求 3 的落點 | 核准後經主會話記進 I4 的宣告要求 |
 | 武器套用卡（換槍宣告） | 換槍＝切 `ActiveItem`，不碰關係；排在本批、net 批（Q3 (B) 時）、I1 之後 | 經主會話 |
-| 主會話 | Q3 的結果排 net 批；Q2 (C) 時另開權威卡 | 回報 |
+| 主會話 | Q3 的結果排 net 批；關係要不要進握手的 hash（Q3 定了之後）；`RegistryFingerprint()` 要不要移出 Engine（Q2 帶出的待查） | 回報 |
 
 ---
 
@@ -529,13 +530,13 @@ krg  kernel-relationship-general
 - 要改回滾 Module、權威、net、編排層的程式 → 停下（Q3 (C) 時 net 除外）。
 - DI-KS 26 的限制擋住之後一輪登記關係 → 停下。
 - 權威 A/B 不相同 → 停下。
-- 指紋新值三平台不一致 → 停下。
+- Registry 指紋 golden 變了 → 停下（Q2 (B)）。
 
 ---
 
 ## 15. 檢查與核准
 
-- 修訂 0（7be8aa04）→ 敵對式檢查（Opus／high，脈絡分離）→ 修訂 1（本稿）→ 主會話轉使用者做動工前核准（Q1～Q6 與第 12.1 節末「一起同意的」）。
+- 修訂 0（7be8aa04）→ 敵對式檢查（Opus／high，脈絡分離）→ 修訂 1（7677bb0d）→ 使用者定 Q1 (A)、Q2 (B) → 修訂 2（本稿）→ 主會話轉使用者做動工前核准（Q3～Q6 與第 12.1 節末「一起同意的」）。
 - 核准前不動 `engine/`、`tests/`。
 
 ---
@@ -550,11 +551,11 @@ krg  kernel-relationship-general
 | S1 自己有 despawn 紀錄的來源 | 採用：留給自己的 despawn；DI-KS 30 新例外；案例兩份、突變 | 6.4、8.1、9 |
 | S2 同目標再插入要寫值 | 採用 | 3、6.2、9 |
 | S3 突變殺不掉、等價案例 | 採用：`[krg-detach-q3]` 加「沒有 OnRemove／OnAdd」；`[krg-remove-same-target]` 拿掉、寫理由 | 9 |
-| S4 指紋案例要同名 | 採用；加 `krg-fingerprint-no-count` | 9 |
+| S4 指紋案例要同名 | 採用；加 `krg-fingerprint-no-count`（修訂 2：Q2 選 (B)，指紋的案例與突變拿掉） | 9 |
 | S5 清單不完整 | 採用：`rs-iv-registry-version-1`；六個非 `kr-` 突變 | 9.2、9.3 |
 | S6 一對一的 Host、`Restore`、OnRemove 看到什麼、DI-KS 30 例外 | 採用 | 6.5、8.1、9 |
 | S7 DI-KS 9 漏列 | 採用 | 8.1 |
-| S8 Q2 (A) 的好處沒有機制 | 採用：取捨改寫；加 Q2 (C) | 3、6.8、Q2 |
+| S8 Q2 (A) 的好處沒有機制 | 採用：取捨改寫；加 Q2 (C)（修訂 2：使用者選 (B)） | 3、6.8、Q2 |
 | S9 net 複製不了來源側；U4 | 採用：寫明；Q3 建議改 (B) | 3、6.9、Q3 |
 | S10 入口的形改了 KR 定的 | 採用：新 Q5 | 6.1、Q5 |
 | S11 武器→持有者的一對一 | 採用：兩種讀法；欄位唯一交使用者 | 5、Q6 (a) |
