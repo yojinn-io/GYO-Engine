@@ -21,6 +21,8 @@ add_executable(gyo_rollback_budget RollbackBudget.cpp)
 target_link_libraries(gyo_rollback_budget PRIVATE GYO::Rollback)
 if(MSVC)
     target_compile_options(gyo_rollback_budget PRIVATE /W4 /permissive-)
+    # The tests call the C library's fopen, which MSVC deprecates (C4996) for its own *_s functions.
+    target_compile_definitions(gyo_rollback_budget PRIVATE _CRT_SECURE_NO_WARNINGS)
 else()
     target_compile_options(gyo_rollback_budget PRIVATE -Wall -Wextra -Wpedantic)
 endif()

@@ -126,7 +126,7 @@
     "big-map-declaration K1"
    ],
    "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-   "find": "        if (const Render::CulledEntities* list = culled.Get(id)) e.culled = list->entities;",
+   "find": "        if (const Render::CulledEntities* culledHere = culled.Get(id)) e.culled = culledHere->entities;",
    "replace": "",
    "target": "gyo_render_tests",
    "cases": "render_extract: with the visibility*",

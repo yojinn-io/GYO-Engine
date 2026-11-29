@@ -69,7 +69,7 @@ namespace GYO::Engine::IO::Helpers {
             out.resize(old + n);
             std::memcpy(out.data() + old, buf.data(), n);
         }
-        return std::move(out);
+        return out;
     }
 
     inline IOResult<void> WriteAllToStream(Stream::IStream& s, Base::ConstSpan<std::byte> data) {

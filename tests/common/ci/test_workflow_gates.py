@@ -803,7 +803,7 @@ python() { printf '%s\\n' "$@" > python-arguments; }
                 stats = step_with(job, "sccache --stop-server")
                 self.assertIn("if: always() && steps.setup.outcome == 'success'", stats)
         # One owner for hosted toolchain facts: none remain inline in jobs.
-        for inline in ("ilammy/msvc-dev-cmd", "apt-get install", "xcode-select", "CMAKE_CXX_COMPILER_LAUNCHER"):
+        for inline in ("setup-msvc-dev", "apt-get install", "xcode-select", "CMAKE_CXX_COMPILER_LAUNCHER"):
             self.assertNotIn(inline, self.quick + self.shared)
         self.assertIn("steps.setup.outcome == 'success'", step_with(native, "id: core"))
         # The host-targeted core preset runs once per host, never on a cross-built row.

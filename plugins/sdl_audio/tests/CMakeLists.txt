@@ -10,6 +10,8 @@ target_link_libraries(gyo_sdl_audio_tests PRIVATE gyo_sdl_unattended_assertions)
 target_link_libraries(gyo_sdl_audio_tests PRIVATE GYO::OS doctest::doctest)
 if(MSVC)
     target_compile_options(gyo_sdl_audio_tests PRIVATE /W4 /permissive-)
+    # The tests call the C library's getenv, which MSVC deprecates (C4996) for its own *_s functions.
+    target_compile_definitions(gyo_sdl_audio_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_definitions(gyo_sdl_audio_tests PRIVATE NOMINMAX)
 else()
     target_compile_options(gyo_sdl_audio_tests PRIVATE -Wall -Wextra -Wpedantic)

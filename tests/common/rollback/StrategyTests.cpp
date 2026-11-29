@@ -1077,7 +1077,7 @@ namespace {
 // entity's next step, the step adds each entity's own Steer to its Health.
 struct Steer {
     std::int32_t move = 0;
-    friend bool operator==(const Steer&, const Steer&) = default;
+    [[maybe_unused]] friend bool operator==(const Steer&, const Steer&) = default;
 };
 inline void HashValue(K::Hasher& h, const Steer& v) { HashValue(h, v.move); }
 

@@ -545,9 +545,9 @@ struct GPUDevice::State {
         }
         auto made = fragments.find(&shader);
         if (made == fragments.end()) {
-            SDL_GPUShader* fragment = MakeShader(device, shader, error);
-            if (fragment == nullptr) return nullptr;
-            made = fragments.emplace(&shader, fragment).first;
+            SDL_GPUShader* madeFragment = MakeShader(device, shader, error);
+            if (madeFragment == nullptr) return nullptr;
+            made = fragments.emplace(&shader, madeFragment).first;
         }
         const SDL_GPUColorTargetDescription target = ColorTarget(format, blend);
         SDL_GPUGraphicsPipelineCreateInfo info{};
@@ -569,9 +569,9 @@ struct GPUDevice::State {
     }
 
     // The depth texture of a colour target of this size (made again when the size changes). false: SDL refused it.
-    bool EnsureDepth(Depth& depth, const R::TargetSize size, std::string& error) {
-        if (depth.texture != nullptr && depth.size == size) return true;
-        if (depth.texture != nullptr) SDL_ReleaseGPUTexture(device, depth.texture);
+    bool EnsureDepth(Depth& targetDepth, const R::TargetSize size, std::string& error) {
+        if (targetDepth.texture != nullptr && targetDepth.size == size) return true;
+        if (targetDepth.texture != nullptr) SDL_ReleaseGPUTexture(device, targetDepth.texture);
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
         info.format = depthFormat;
@@ -581,10 +581,10 @@ struct GPUDevice::State {
         info.layer_count_or_depth = 1;
         info.num_levels = 1;
         info.sample_count = SDL_GPU_SAMPLECOUNT_1;
-        depth.texture = SDL_CreateGPUTexture(device, &info);
-        depth.size = depth.texture != nullptr ? size : R::TargetSize{};
-        if (depth.texture == nullptr) error = SDLError("SDL_CreateGPUTexture (depth)");
-        return depth.texture != nullptr;
+        targetDepth.texture = SDL_CreateGPUTexture(device, &info);
+        targetDepth.size = targetDepth.texture != nullptr ? size : R::TargetSize{};
+        if (targetDepth.texture == nullptr) error = SDLError("SDL_CreateGPUTexture (depth)");
+        return targetDepth.texture != nullptr;
     }
 
     bool EnsureBuffer(SDL_GPUBuffer*& buffer, std::uint32_t& size, const std::uint64_t need, const SDL_GPUBufferUsageFlags usage,
@@ -1178,7 +1178,7 @@ struct GPUDevice::State {
     void RecordPass3D(SDL_GPUCommandBuffer* cmd, const Target& on, const R::PassWrites& writes, const SDL_GPUColorTargetInfo& colour,
                       const R::Pass3D& pass, const std::uint32_t vertexBase, const std::uint32_t indexBase, const std::uint32_t instanceBase,
                       FrameTally& tally) {
-        SDL_GPUTexture* depth = nullptr;
+        SDL_GPUTexture* depthTexture = nullptr;
         bool undefined = false;
         if (pass.depth) {
             const auto it = targets.find(pass.depth->value);
@@ -1198,17 +1198,17 @@ struct GPUDevice::State {
                 SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &colour, 1, nullptr));
                 return;
             }
-            depth = t.texture;
+            depthTexture = t.texture;
             undefined = BeginWrite(t);
         } else if (EnsureDepth(*on.depth, on.size, tally.lastRefusal)) {
-            depth = on.depth->texture;
+            depthTexture = on.depth->texture;
         } else {
             // No depth to draw with: the pass's draws are skipped; the colour is still what the rule above says.
             tally.skippedDraws += pass.draws.size();
             SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &colour, 1, nullptr));
             return;
         }
-        RecordMeshes(cmd, on, writes, &colour, depth, pass.clearDepth || undefined, pass, std::span<const R::Draw3D>(pass.draws), vertexBase,
+        RecordMeshes(cmd, on, writes, &colour, depthTexture, pass.clearDepth || undefined, pass, std::span<const R::Draw3D>(pass.draws), vertexBase,
                      indexBase, instanceBase, tally);
     }
 

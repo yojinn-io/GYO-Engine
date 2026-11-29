@@ -49,6 +49,11 @@ else()
     endforeach()
     # The name gyo_shader_host_tools is what the build layer reports in gyo-build.json (shader_host_tools) and CI
     # caches the host build for.
+    # The host build installs nothing (INSTALL_COMMAND ""); take CMake's behaviour of setting its install prefix to
+    # <INSTALL_DIR> rather than leave the policy unset.
+    if(POLICY CMP0225)
+        cmake_policy(SET CMP0225 NEW)
+    endif()
     ExternalProject_Add(gyo_shader_host_tools
         SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shader_tool"
         BINARY_DIR "${GYO_SHADER_HOST_BUILD_DIR}"

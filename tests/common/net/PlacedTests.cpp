@@ -36,7 +36,7 @@ struct Script {
     std::uint64_t hideTo = kNever;
     std::uint64_t takeDoorAt = kNever;
     std::uint64_t despawnAt = kNever;
-    std::optional<N::HiddenRule> rule;
+    std::optional<N::HiddenRule> rule{};
     bool doorOnly = false;
     std::uint64_t takeDoorOnlyAt = kNever;
 };

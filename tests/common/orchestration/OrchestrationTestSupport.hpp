@@ -87,10 +87,10 @@ inline K::SystemOptions In(std::string name, std::string schedule, std::vector<s
 
 // The callbacks of a synthetic unit; each one also logs the call.
 struct Calls {
-    std::function<void(O::ProductSetup&)> configure;
-    std::function<void(O::WorldSetup&)> build;
-    std::function<void(const K::FrozenRegistry&, O::WorldFinish&)> finish;
-    std::function<void(const K::FrozenRegistry&, O::WorldCheck&)> check;
+    std::function<void(O::ProductSetup&)> configure{};
+    std::function<void(O::WorldSetup&)> build{};
+    std::function<void(const K::FrozenRegistry&, O::WorldFinish&)> finish{};
+    std::function<void(const K::FrozenRegistry&, O::WorldCheck&)> check{};
 };
 
 template <class Base>
