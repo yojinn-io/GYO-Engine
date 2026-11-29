@@ -33,7 +33,10 @@ Owner：渲染管線線 B4 的卡片。分支 `claude/gyo2-render-b4`（從 `gyo
   - 途中一次 model 的測試崩潰：tar 同步保留了 Mac 的修改時間，比基線建置的 object 舊，ninja 沒重編用舊 `ModelData.hpp` 編的 object（`Mesh` 的排法不一致）。之後同步一律 `tar -m`，再之後改成 push＋`reset --hard` 對齊。不是程式的問題。
 - **Mac（Metal，SDL 的驗證開著，8×8 的小案）**：`sdl_gpu.shaders`、`pass3d`、`hdr`、`material`、`lighting` **5/5**（`69c259da`）。修訂 1 之後：見下。
 - **修訂 1 之後**（`9d3f0f81` 之後的修正）：Linux `ctest -L 'cpu|shader'` **271/271**、Lavapipe `ctest -L gpu` **14/14**；Mac（Metal）`sdl_gpu.shaders`、`pass3d`、`hdr`、`material`、`lighting` **5/5**。
-- **L1**：（待補）
+- **L1**：
+  - 第一次：手動 dispatch run `46312590849`（head `69c259da`，實作）：windows-x64、macos-arm64 success；linux-x64 跑到一半時因為修訂 1 已經推上去而取消。
+  - 第二次：run `46315795774`（head `61370fee`，修訂 1）：**windows-x64 failure**——警告計數擋下一則新的 MSVC C4456（`engine/modules/model/src/Tangents.cpp:37`：內層的 `made` 遮住修訂 1 加的外層 `made`）；macos-arm64 success；linux-x64 被新的 dispatch 取消。Apple clang 與 gcc-14 都不出這種警告，所以本機與 Linux 主機的建置沒看到。修正：外層改名 `generated`（`a49e1316`），Linux 上 model 的三個測試執行檔照過。
+  - 第三次：手動 dispatch run `46318871932`（head `a49e1316`）：**success**，`L1 / windows-x64`、`L1 / macos-arm64`、`L1 / linux-x64` 三個 job 都 success（Linux 的 `-L gpu` 在 Xvfb＋Lavapipe 下跑，含 `sdl_gpu.lighting`）。之後只改這份 dev_log 時沿用這一次。
 
 ## 突變
 
