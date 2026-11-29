@@ -9,9 +9,9 @@
 //            cameras, the HUD, the characters, the sounds. It shows the Sim World's players as copies by their ids.
 //   "Render" extracts from "Frame".
 //
-// They are the game scene of the Client's scenes (Scenes.hpp): the descriptions below read the Product's
-// SceneDirector, and register the game only in Scene::MultiGame (the Sim World elsewhere is empty; the Frame World is
-// the scene's).
+// They are the game screen of the Client's screens (Screens.hpp): the descriptions below read the Product's
+// ScreenDirector, and register the game only in Screen::MultiGame (the Sim World elsewhere is empty; the Frame World is
+// the screen's).
 //
 // Sim and Frame hand each other two things through one object of the Product (ClientExchange, each half behind its
 // own lock): the Sim World's "out" puts the newest picture (its players, the arena, ClientView); the Frame World's
@@ -60,19 +60,26 @@
 // Frame World has no rollback: what it makes stays until it takes it away.
 
 #include "object_fps_pvp/data/ArenaMap.hpp"
+#include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/present/Overhead.hpp"
 #include "object_fps_pvp/present/SoundCues.hpp"
+#include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/image/ImageData.hpp"
 #include "engine/math/linear/Quaternion.hpp"
+#include "engine/model/Animation.hpp"
 #include "engine/model/ModelData.hpp"
+#include "engine/model/Retarget.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -80,11 +87,35 @@ namespace object_fps_pvp::client {
 
 namespace O = GYO::Engine::Orchestration;
 
-// The first-person weapon (weapons/nailer_v2/viewmodel/*.json and its model): where it sits before the viewmodel
-// camera, the picture of each material, its clips, and the reload's sound on the clip's magazine_in event.
+// A model the first-person clips drive: its asset id (the asset store's copy is drawn) and its nodes and skins (the
+// copy here is posed).
+struct ViewmodelModel final {
+    std::string asset;
+    std::shared_ptr<const GYO::Engine::Model::ModelData> model;
+};
+
+// One clip of the first-person weapon (a role of its animation set): the clip file it is in (a skeleton and the
+// clip, sampled once), how it is sampled past its end, and which of that file's nodes drive the nodes of each model
+// (bound by name, as the character's clips are: BindViewmodelNodes).
+struct ViewmodelClip final {
+    std::string asset;                                           // the clip file's asset id
+    std::shared_ptr<const GYO::Engine::Model::ModelData> source;  // its nodes and clips
+    std::uint32_t clip = 0;                                      // in source->clips
+    GYO::Engine::Model::Wrap wrap = GYO::Engine::Model::Wrap::Clamp;
+    // One list per model of ViewmodelDefinition::models, in its order: source node -> that model's node.
+    std::vector<std::vector<GYO::Engine::Model::JointBinding>> bindings;
+
+    [[nodiscard]] float Duration() const { return source->clips[clip].duration; }
+};
+
+// The first-person weapon (weapons/<weapon>/viewmodel/*.json, its models and clip files): where it sits before the
+// viewmodel camera, its clips, and the reload's sound on the clip's magazine_in event.
 struct ViewmodelDefinition final {
-    std::shared_ptr<const GYO::Engine::Model::ModelData> model;  // the skeleton and clips (the store's copy is drawn)
-    std::uint32_t idle = 0, shoot = 0, reload = 0, draw = 0;    // clip indices
+    // The models the clips drive: the weapon's, then the arms' when the definition names them (arms_model_asset_id;
+    // else the weapon's model has them).
+    std::vector<ViewmodelModel> models;
+    // Hide is read and bound (its file is checked) though nothing plays it yet: changing weapons plays it.
+    ViewmodelClip idle, shoot, reload, draw, hide;
     GYO::Engine::Math::Vec3 anchor{};                          // the anchor node at the Idle clip's start
     GYO::Engine::Math::Vec3 offset{};                          // before the camera, in its space
     GYO::Engine::Math::Quaternion rotation{};
@@ -95,15 +126,25 @@ struct ViewmodelDefinition final {
     // camera's X axis by kick x exp(-recovery x seconds since the shot). The view and the aim do not move.
     float recoilKickRadians = 0.0F;
     float recoilRecoveryPerSecond = 0.0F;
-    std::vector<std::string> materialImages;                   // per material: the image's asset id (empty: none)
     float magazineInSeconds = 0.0F;                            // the event's time in the Reload clip
     std::string reloadSound;                                   // its sound's asset id
     float reloadSoundSync = 0.0F;                              // the sound's sync point (it starts this much earlier)
     float reloadSoundGain = 1.0F;
-    // The third-person weapon (weapons/nailer_v2/world/character.json): its model and its picture.
+    // The third-person weapon's model (the player's presentation.json names its weapon/world/character.json).
     std::string heldModel;
-    std::string heldImage;
 };
+
+// The nodes of a clip file bound to a model's by name (Model::BindByName) for the first-person weapon: every node a
+// skin of the model moves must be bound, a bound node's parent bound to its source node's parent (the node sits at the
+// same place of the hierarchy, as Bevy's AnimationTargetId, a path of names, ensures), and its rest scale the source
+// node's (the clip's local values are copied as they are). nullopt with error naming the node otherwise.
+[[nodiscard]] std::optional<std::vector<GYO::Engine::Model::JointBinding>> BindViewmodelNodes(
+    std::span<const GYO::Engine::Model::Node> source, const GYO::Engine::Model::ModelData& target, std::string& error);
+
+// The pose of a model the clip drives: the clip file sampled at seconds (the nodes' values in it), copied to the
+// bound nodes of the model (the others at rest), in model space.
+void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, std::span<const GYO::Engine::Model::JointBinding> bindings,
+                        std::span<const GYO::Engine::Model::LocalTransform> sampled, std::vector<GYO::Engine::Math::Matrix4>& out);
 
 // Where the first-person weapon sits under the viewmodel camera (its local Transform): the anchor node of the idle
 // pose's start at the offset, turned by the rotation, and by recoilRadians up about the camera's X axis (the anchor
@@ -113,33 +154,48 @@ struct ViewmodelDefinition final {
 // The recoil seconds after a shot (ViewmodelDefinition's recoil), in radians.
 [[nodiscard]] float RecoilRadians(const ViewmodelDefinition& viewmodel, double seconds);
 
-// What the Client reads before it starts, besides the game's content: the sound and hit feedback settings and the
-// first-person weapon.
+// What the Client reads before it starts, besides the game's content: the sound, hit feedback and door picture
+// settings and the first-person weapon.
 struct PresentationContent final {
     present::SoundSettings sound;
     present::HitFeedbackSettings hitFeedback;
+    present::DoorPictureSettings doors;
     present::OverheadSettings overhead;
     ViewmodelDefinition viewmodel;
 };
 
-// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/overhead.json,
-// weapons/nailer_v2/viewmodel/);
-// nullopt with error naming the file.
+// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json, and
+// the first-person weapon through the catalog: weapons/nailer_v2/viewmodel/); nullopt with error naming the file.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
-struct ClientOptions final {
+// The game's content and the presentation's, shared by every World's build (boot-logo declaration 4.6): given at
+// once, or loaded by the start screen behind the boot logo (load runs once, on another thread).
+struct ClientContent final {
     std::shared_ptr<const world::GameContent> game;
     std::shared_ptr<const PresentationContent> presentation;
+    // What load gives: both, or the text of why they did not load (error not empty).
+    struct Loaded final {
+        std::shared_ptr<const world::GameContent> game;
+        std::shared_ptr<const PresentationContent> presentation;
+        std::string error;
+    };
+    // None: game and presentation are given.
+    std::function<Loaded()> load;
+};
+
+struct ClientOptions final {
+    // Filled before any screen but the start screen is built (the start screen fills it).
+    std::shared_ptr<ClientContent> content;
     std::size_t arena = 0;
     std::uint64_t userId = 0;
     // Where the map's walls and pictures are made (the Product's worker; it outlives the Product). None: in the
     // System, on the World's thread.
     GYO::Engine::Asset::AssetExecutor* jobs = nullptr;
-    // The mode a game scene plays when its change names none this Client has (an index into game->modes).
+    // The mode a game screen plays when its change names none this Client has (an index into game->modes).
     std::size_t mode = 0;
 };
 
-// The Product's part (its configure): the ClientExchange and the SceneDirector (from the product option ClientStart;
+// The Product's part (its configure): the ClientExchange and the ScreenDirector (from the product option ClientStart;
 // none: the menu), the game's loaders join the asset store (the map's, world::ConfigureGame; fbx, png, fonts, sounds,
 // gyo.ui documents), and a submitter of sdl_audio's mixer when there is one (none: the Client is silent).
 void ConfigureClient(O::ProductSetup& setup);
@@ -148,11 +204,11 @@ void ConfigureClient(O::ProductSetup& setup);
 // players it copies by their ids.
 inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kFrameIds{2'000'001, 3'000'000};
 
-// The three Worlds: "Sim" (the client World and the Client's input; its NetConnectTarget is the scene's connect),
+// The three Worlds: "Sim" (the client World and the Client's input; its NetConnectTarget is the screen's connect),
 // "Frame" (units listed: the Modules it needs and sdl_window when window is true) and "Render" (extracts from "Frame";
 // with sdl_gpu when gpu is true, false for a test without a device; its Extract copies the player's VSync into render's
 // Presentation). Sim and Frame need ConfigureClient (their
-// ClientExchange and SceneDirector).
+// ClientExchange and ScreenDirector).
 [[nodiscard]] O::WorldDescription ClientSimWorld(ClientOptions options);
 // "Solo": the game's Local World (world::LocalWorld; no net), the single player's game; the same exchange as "Sim".
 [[nodiscard]] O::WorldDescription ClientSoloWorld(ClientOptions options);
@@ -179,6 +235,38 @@ struct ClientView final {
 };
 void HashValue(GYO::Kernel::Hasher&, const ClientView&);
 
+// The doors the Frame World shows (a Resource of the Frame World; interact-door declaration section 8), from the Sim
+// World's pictures: each door's shape, its last state from the Sim World (none: it never had one; a state the Match
+// stops sending stays), whether the Match is sending it now (net's NotReceiving: no prompt then), how far its picture
+// has swung toward its state (0 shut, 1 open), and its picture's entity (0: not made yet); the swing's pace.
+struct ShownDoor final {
+    world::DoorShape shape;
+    std::optional<world::DoorState> state;
+    bool receiving = false;
+    float turned = 0.0F;
+    GYO::Kernel::EntityId picture = 0;
+};
+struct ClientDoors final {
+    std::map<GYO::Kernel::EntityId, ShownDoor> doors;
+    present::DoorPictureSettings settings;
+};
+void HashValue(GYO::Kernel::Hasher&, const ClientDoors&);
+
+// What the own player's view would use now (world::FindInteraction at the Sim World; none: nothing, or the mode has no
+// interaction). A Resource of the Sim (or Solo) World, and of the Frame World as of its last picture.
+struct InteractionFocus final {
+    std::optional<GYO::Kernel::EntityId> target;
+};
+void HashValue(GYO::Kernel::Hasher&, const InteractionFocus&);
+
+// What the player can do with the focus, in their words (empty: nothing): the focus's kind writes it, the HUD shows it
+// (a Resource of the Frame World). Another target clears it.
+struct InteractionPrompt final {
+    std::optional<GYO::Kernel::EntityId> target;
+    std::string text;
+};
+void HashValue(GYO::Kernel::Hasher&, const InteractionPrompt&);
+
 // What the Client shows, for its program and its tests.
 struct ClientStatus final {
     bool connected = false;
@@ -194,7 +282,7 @@ struct ClientStatus final {
 // Of the Frame World.
 [[nodiscard]] ClientStatus StatusOf(GYO::Kernel::World& world);
 
-// What the World that draws has shown (a Resource of the game scene's Frame World): the program writes it between
+// What the World that draws has shown (a Resource of the game screen's Frame World): the program writes it between
 // frames from the drawing's status (sdl_gpu's SDLGPUStatus, through an exchange function), for the loading screen's
 // warm-up (game-flow declaration 3.5). Not known (a test without a device): the warm-up is not waited for.
 struct DrawnFrames final {

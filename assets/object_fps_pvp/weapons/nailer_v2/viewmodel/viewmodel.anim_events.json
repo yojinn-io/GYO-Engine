@@ -1,10 +1,13 @@
 {
   "schema": "gyo.anim_events",
-  "version": 1,
-  "model_asset_id": "object_fps_pvp.model.nailer_v2",
-  "clips": {
-    "Armature|Reload": [
-      { "seconds": 1.8870078722635908, "event": "magazine_in" }
-    ]
-  }
+  "version": 2,
+  "clips": [
+    {
+      "model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.reload",
+      "clip": "Armature|Reload",
+      "events": [
+        { "seconds": 1.8870078722635908, "event": "magazine_in" }
+      ]
+    }
+  ]
 }

@@ -151,6 +151,31 @@ expect_equal("${selected}" "walk;extra;tool" "disable, add a default-no Module a
 gyo_unit_selection(G selected PLUGINS gadget tool MODULES aux extra)
 expect_equal("${selected}" "walk;extra;aux;off;tool;gadget" "register order, not argument order")
 
+# --- default follow: carried when every in-World dependency is ---------------
+# walk (yes), draw (no), logo (follow, on draw), mark (follow, on walk), badge (follow,
+# on logo: decided after it in register order), core is library-only (never counts).
+write_registers(follow
+    "core,core,GYO::Core,The core,yes,no,,,,\nwalk,walk,T::Walk,Walking,no,yes,core,,Test::Walk,test/Walk.hpp\ndraw,draw,T::Draw,Drawing,no,no,walk,,Test::Draw,test/Draw.hpp\nlogo,logo,T::Logo,On drawing,no,FOLLOW,core,draw,Test::Logo,test/Logo.hpp\nmark,mark,T::Mark,On walking,no,follow,walk,,Test::Mark,test/Mark.hpp\nbadge,badge,T::Badge,On the logo,no,follow,logo,,Test::Badge,test/Badge.hpp\n"
+    "")
+gyo_load_unit_registers(F "${work}/follow.modules.csv" "${work}/follow.plugins.csv")
+get_property(value GLOBAL PROPERTY F_logo_FOLLOW)
+expect_equal("${value}" "TRUE" "default FOLLOW spelled in capitals")
+get_property(value GLOBAL PROPERTY F_logo_DEFAULT)
+expect_equal("${value}" "FALSE" "a follow row is not default yes")
+gyo_unit_selection(F selected)
+expect_equal("${selected}" "walk;mark" "follow: carried with its dependencies, not without (draw not listed)")
+gyo_unit_selection(F selected MODULES draw)
+expect_equal("${selected}" "walk;draw;logo;mark;badge" "follow: listing the dependency brings it, and a follow row on it")
+gyo_unit_selection(F selected MODULES draw DISABLE_MODULES logo)
+expect_equal("${selected}" "walk;draw;mark" "follow: DISABLE_MODULES takes it out, and the row that follows it")
+gyo_unit_selection(F selected DISABLE_MODULES walk)
+expect_equal("${selected}" "" "follow: a disabled dependency leaves it out without an error")
+gyo_unit_selection(F selected MODULES logo draw)
+expect_equal("${selected}" "walk;draw;logo;mark;badge" "follow: listed like any Module")
+expect_failure(follow_listed_without_dependency "'logo' depends on 'draw', which the product does not carry"
+    -DGYO_UNIT_REGISTRY_TEST_CASE=select "-DTEST_MODULES=${work}/follow.modules.csv" "-DTEST_PLUGINS=${work}/follow.plugins.csv"
+    "-DTEST_MODULE_LIST=logo")
+
 # --- The Plugins a build adds (only those selected, SDL-2) --------------------
 gyo_plugin_selection(G plugins)
 expect_equal("${plugins}" "" "no Plugin requested: none added")
@@ -195,10 +220,13 @@ expect_bad_registers(bad_unit "a,a,T::A,A,no,no,,,X A,a/A.hpp\n" "" "'a' unit 'X
 expect_bad_registers(bad_header "a,a,T::A,A,no,no,,,X::A,a A.hpp\n" "" "'a' header 'a A.hpp' is not a header path")
 expect_bad_registers(default_library "a,a,T::A,A,yes,yes,,,,\n" "" "'a' has default yes, but only an in-World Module may")
 expect_bad_registers(default_plugin "" "p,p,T::P,P,no,yes,,,X::P,p/P.hpp\n" "'p' has default yes, but only an in-World Module may")
+expect_bad_registers(follow_library "a,a,T::A,A,yes,follow,,,,\n" "" "'a' has default follow, but only an in-World Module may")
+expect_bad_registers(follow_plugin "" "p,p,T::P,P,no,follow,,,X::P,p/P.hpp\n" "'p' has default follow, but only an in-World Module may")
+expect_bad_registers(default_on_follow "f,f,T::F,F,no,follow,,,X::F,f/F.hpp\nd,d,T::D,D,no,yes,f,,X::D,d/D.hpp\n" "" "'d' is carried by default but depends on 'f', which is not")
 expect_bad_registers(default_needs_listed "w,w,T::W,W,no,no,,,X::W,w/W.hpp\nd,d,T::D,D,no,yes,w,,X::D,d/D.hpp\n" "" "'d' is carried by default but depends on 'w', which is not")
 # Read as no, each would be a valid row: only the strict reading refuses them.
 expect_bad_registers(bad_yes_no "a,a,T::A,A,maybe,no,,,X::A,a/A.hpp\n" "" "column 'library_only' must be yes or no")
-expect_bad_registers(bad_default "a,a,T::A,A,no,perhaps,,,X::A,a/A.hpp\n" "" "column 'default' must be yes or no")
+expect_bad_registers(bad_default "a,a,T::A,A,no,perhaps,,,X::A,a/A.hpp\n" "" "column 'default' must be yes, follow or no")
 expect_failure(missing_file "Registry does not exist" -DGYO_UNIT_REGISTRY_TEST_CASE=load
     "-DTEST_MODULES=${work}/absent.csv" "-DTEST_PLUGINS=${work}/absent.csv")
 

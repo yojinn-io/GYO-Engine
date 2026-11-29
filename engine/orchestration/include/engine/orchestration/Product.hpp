@@ -238,6 +238,9 @@ private:
         // A DropOldFirst replacement dropped the old World and has not swapped yet (error
         // levels P12: an empty place is told apart from a broken one by this, not by guessing).
         bool replacing = false;
+        // Counted in the generation gate's WorldsHolding (O-14): built and not yet judged, or its own Systems held its
+        // last generating frame.
+        bool countedHolding = false;
     };
     // One World's registration, built but not yet a World. Its prepare functions and ModuleBuffer live until the
     // prepare functions have run (O-2): the World's slot keeps neither.
@@ -275,6 +278,9 @@ private:
     // is written {true, false}), the frame list, the generation's judgement after (nobody held: {false, false}).
     // The entry point that will run one World's round on its own (the exchange declaration's lent World) shares it.
     Base::Result<void, OrchestrationError> RunRound(WorldSlot& slot, Detail::LeaseShared* lease = nullptr);
+    // The World's place in the gate's WorldsHolding count (O-14): counted when it is built, uncounted when a generating
+    // frame nobody held is judged or its place is emptied or replaced.
+    void CountHolding(WorldSlot& slot, bool holding) noexcept;
     friend class WorldLease;
     // The refusal of an entry point while a World is broken (nullopt: every World is healthy).
     // A World found interrupted without a recorded failure (run outside the Product) is recorded here.
@@ -297,6 +303,10 @@ private:
     std::function<void(ProductSetup&)> configure_;
     OptionBag options_;
     std::unique_ptr<ModuleBuffer> buffer_;
+    // O-14: lives as long as the Product (units keep a pointer from Configure). gateHeld_: the gate as RunFrame began,
+    // what every World's round of that frame judges against (a World lent to another thread reads the last one).
+    GenerationGate gate_;
+    std::atomic<bool> gateHeld_{false};
     std::vector<std::function<void()>> onDestroy_;
     std::vector<WorldSlot> worlds_;
     std::vector<std::string> gameInit_;
