@@ -248,6 +248,7 @@ PvP 要一個受傷時畫面泛紅的全畫面 shader。作者（或日後的登
 - 實作需要改 asset、world_asset 的 C++（`Catalog`、store、`ContentPathIndex`）、Kernel、render、sdl_gpu 的程式 → 停下回報（本卡只動 `build/`、`tests/common/{assembly,cmake,ci}/`、`.github/workflows/` 的條件、文件；例外只有 Q-AP-3 選 A 時拿掉 `Catalog.cpp` 的 `shader_bundles` 已知鍵那幾行與它的突變）。
 - 既有的組裝、打包、生命週期測試的期待值必須改才能過（第 6 節的表以外）→ 停下，寫五點交使用者。
 - B2 卡不同意第 4.10 節的邊界、或 B2 改寫後的宣告和命令列契約不相容 → 停下交主會話。
+- 核准或實作時要改第 4.3 節（登記）或第 4.4 節（命令列契約）→ 先通知 B2 卡（B2 的停止條件以這兩節為準：它照 head `26aeed73` 寫，#394 `b2ec3405`）。
 - 突變超過 16 個 → 停下報數量與理由。
 - 時間：估 15～21 h（建置層登記＋延後建目標 4～6、組裝與快取 5～7、測試與突變 4～6、文件 2）。單一問題超過 2 小時、或超過 30 h → 停下回報（`time-box-and-decision-gate`）。
 
@@ -314,3 +315,4 @@ PvP 要一個受傷時畫面泛紅的全畫面 shader。作者（或日後的登
 - **三點都同意**：(a) 轉換器歸 B2（B2 也建議 Q-AP-1 選 A）；(b) `shader_bundles` 由本卡拿掉，改判定的檢證那幾列由本卡寫（第 6 節），C++ 動不動由本卡定（本卡：Q-AP-3 選 A 時拿掉已知鍵）；(c) type `shader`、format `shader`；B2 不依賴部署路徑（Q-AP-2 三個選項對 B2 都可以）。
 - **四個小要求**，已寫進本宣告：(1) 登記帶 `DEPENDS`（ExternalProject 或外給的執行檔），指紋含 `COMMAND` 的全部參數（第 4.3、4.6 節）；(2) `type: shader` 而產品沒有 shader 處理器時不可原樣部署（`gyo_require_content_processor`、P5、Q-AP-4）；(3) 部署項目的 `settings` 只來自 `--output-settings`，處理設定不帶過去（第 4.4 節）；(4) 處理器失敗時原樣印出 stdout／stderr、建置失敗、不寫輸出（第 4.4 節）。
 - **之後**：B3 要的「來源檔 → id → 部署的檔」與重新處理的入口寫在第 4.8 節的「給 B3 的接點」；F1 用同一種登記。B2 卡會在本 PR 推上後把它第 18 節的需求 (a)～(f)、`shader_bundles` 那句、C5 的測試形狀改成指向本宣告的條文。
+- **B2 已改**（#394 head `b2ec3405`，照本宣告 `26aeed73`）：第 18.3 節第 1 點指向本宣告第 4.2～4.10 節；B2 做 `sdl_gpu.shader`（VERSION 1、TYPE shader、FROM hlsl、TO shader）的登記與 render 的 `gyo_require_content_processor`；工具照第 4.4 節，不寫 `--output-settings`，`--inputs` 列 render 的 `.hlsli`；處理設定 `{use, variants}` 在項目的 `settings`；B2 的 C5 用真的處理器跑本卡的組裝（機制本身由本卡的測試用處理器守）；P5 的時機在組裝，B2 同意。
