@@ -223,11 +223,17 @@ public:
     // calls). A second registration of R is R-E2. A later round may register a new relationship (DI-KS 26).
     template <class R>
     void Relationship() {
-        static_assert(Detail::kStorable<R> && Detail::kStorable<RelationshipTarget<R>>,
-                      "a component is nothrow move constructible, move assignable and destructible (spec W-8)");
-        RegisterRelationship(KeyOf<R>(), Shape::Of<R>(), &Detail::MakeColumn<R>, KeyOf<RelationshipTarget<R>>(),
-                             Shape::Of<RelationshipTarget<R>>(), &Detail::MakeColumn<RelationshipTarget<R>>,
-                             R::kRelationship, Detail::RelationshipOpsOf<R>());
+        static_assert(kRelationshipSource<R>,
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_DECLARATION: Relationship<R> takes a type that declares its "
+                      "relationship: static constexpr RelationshipKind kRelationship and static EntityId "
+                      "TargetOf(const R&) (DI-KS 29)");
+        if constexpr (kRelationshipSource<R>) {
+            static_assert(Detail::kStorable<R> && Detail::kStorable<RelationshipTarget<R>>,
+                          "a component is nothrow move constructible, move assignable and destructible (spec W-8)");
+            RegisterRelationship(KeyOf<R>(), Shape::Of<R>(), &Detail::MakeColumn<R>, KeyOf<RelationshipTarget<R>>(),
+                                 Shape::Of<RelationshipTarget<R>>(), &Detail::MakeColumn<RelationshipTarget<R>>,
+                                 R::kRelationship, Detail::RelationshipOpsOf<R>());
+        }
     }
 
     template <class T>

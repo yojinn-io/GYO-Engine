@@ -1555,6 +1555,30 @@ TEST_CASE("relationship: an item despawned in the phase its container is gets it
     }
 }
 
+TEST_CASE("relationship: a child with a despawn of its own in the phase its parent is despawned goes with its parent, in attach order [krg-linked-own-despawn]") {
+    auto rig = Start([](Registrar& r) { r.Hook<Item, &ItemRemoved>(HookTrigger::OnRemove, {.name = "ItemRemoved"}); });
+    // P 10 with children 30 then 20 (attach order, not id order); only 30 is despawned by a record of its own too.
+    Early()[1] = [](Act& a) { Items(a, {10, 30, 20}); };
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(30, ChildOf{10});
+        a.commands.Insert(20, ChildOf{10});
+    };
+    Early()[3] = [](Act& a) {
+        a.despawn.Entity(10);
+        a.despawn.Entity(30);
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(Kids(rig->world(), 10) == (std::vector<EntityId>{30, 20}));
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    // The linked despawn takes 30 in its place in 10's subtree, not later as its own record's root.
+    CHECK(Joined() == "rm:10 rm:30 rm:20");
+    CHECK_FALSE(rig->world().Alive(10));
+    CHECK_FALSE(rig->world().Alive(20));
+    CHECK_FALSE(rig->world().Alive(30));
+}
+
 TEST_CASE("relationship: two relationships attached and detached in one phase each hold, one after the other in table order [krg-two-kinds-one-phase]") {
     auto rig = StartKrg([](Registrar& r) {
         r.Hook<HeldItems, &HeldAdded>(HookTrigger::OnAdd, {.name = "HeldAdded"});

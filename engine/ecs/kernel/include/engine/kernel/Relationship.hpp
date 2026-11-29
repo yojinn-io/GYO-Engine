@@ -167,6 +167,10 @@ private:
 // listed). Read only: kept by the kernel. Named by the author with an alias (Bevy's RelationshipTarget trait).
 template <class R>
 class RelationshipTarget : public Detail::SourceList {
+    static_assert(RelationshipSource<R>,
+                  "GYO_KERNEL_REJECT_RELATIONSHIP_DECLARATION: R declares its relationship: static constexpr "
+                  "RelationshipKind kRelationship and static EntityId TargetOf(const R&) (DI-KS 29)");
+
 public:
     using Source = R;
 };

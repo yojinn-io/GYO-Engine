@@ -24,6 +24,9 @@
 //   REL_INITIAL_VALUE_CHILDOF, REL_INITIAL_VALUE_ITEM_IN   a relationship's source as an initial value target
 //                                                          (the user's Q4 (A); REL_INITIAL_VALUE_CHILDOF replaces
 //                                                          the run-time case [kr-kernel-owned])
+//   REL_NOT_SOURCE_RELATIONSHIP, REL_NOT_SOURCE_TARGET     a type that is not a RelationshipSource (its TargetOf
+//                                                          returns a reference) given to Registrar::Relationship
+//                                                          or RelationshipTarget
 #include "engine/kernel/Kernel.hpp"
 
 namespace {
@@ -196,6 +199,18 @@ SystemResult Bad(ExclusiveWorld<> world) { (void)world.SpawnWithId(1, HeldItems{
 [[maybe_unused]] void Bad(Registrar& registrar) { registrar.InitialValue<ChildOf, &SampleChildOf>(); }
 #elif defined(REL_INITIAL_VALUE_ITEM_IN)
 [[maybe_unused]] void Bad(Registrar& registrar) { registrar.InitialValue<ItemIn, &SampleItemIn>(); }
+#elif defined(REL_NOT_SOURCE_RELATIONSHIP) || defined(REL_NOT_SOURCE_TARGET)
+struct RefSeat {
+    EntityId on = 0;
+    static constexpr RelationshipKind kRelationship{.source = "RefSeat", .target = "RefRiders"};
+    static const EntityId& TargetOf(const RefSeat& value) noexcept { return value.on; }
+    friend bool operator==(const RefSeat&, const RefSeat&) = default;
+};
+#if defined(REL_NOT_SOURCE_RELATIONSHIP)
+[[maybe_unused]] void Bad(Registrar& registrar) { registrar.Relationship<RefSeat>(); }
+#else
+[[maybe_unused]] void Bad() { (void)sizeof(RelationshipTarget<RefSeat>); }
+#endif
 #endif
 
 } // namespace

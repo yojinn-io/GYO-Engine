@@ -8464,8 +8464,8 @@
         "kernel-relationship-general-declaration 9.2"
       ],
       "file": "engine/ecs/kernel/src/Registry.cpp",
-      "find": "    data.relationships.push_back(RelationshipRecord{childOf, children, ChildOf::kRelationship, RelationshipOpsOf<ChildOf>()});",
-      "replace": "    data.relationships.push_back(RelationshipRecord{childOf, children, RelationshipKind{ChildOf::kRelationship.source, ChildOf::kRelationship.target, OnTargetDespawn::Detach, ChildOf::kRelationship.sources}, RelationshipOpsOf<ChildOf>()});",
+      "find": "                    ChildOf::kRelationship, RelationshipOpsOf<ChildOf>());",
+      "replace": "                    RelationshipKind{ChildOf::kRelationship.source, ChildOf::kRelationship.target, OnTargetDespawn::Detach, ChildOf::kRelationship.sources}, RelationshipOpsOf<ChildOf>());",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-linked\\]"
@@ -8479,8 +8479,8 @@
         "kernel-relationship-general-declaration 9.2"
       ],
       "file": "engine/ecs/kernel/src/Registry.cpp",
-      "find": "    data.relationships.push_back(Detail::RelationshipRecord{sourceId, targetId, kind, ops});",
-      "replace": "    kind.onTargetDespawn = OnTargetDespawn::Detach;\n    data.relationships.push_back(Detail::RelationshipRecord{sourceId, targetId, kind, ops});",
+      "find": "    Detail::AddRelationship(*data_, owner_,",
+      "replace": "    kind.onTargetDespawn = OnTargetDespawn::Detach;\n    Detail::AddRelationship(*data_, owner_,",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[krg\\-author\\-despawn\\]"
@@ -8540,6 +8540,20 @@
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[krg\\-source\\-own\\-despawn\\]"
+    },
+    {
+      "id": "krg-linked-skips-own-despawn",
+      "what": "the Despawn expansion skips a source this phase despawns by a record of its own too (the Detach rule of S1 applied to Despawn): that child goes later, as its own record's root, not in its place in its parent's subtree (KR's depth-first preorder) (v8-arch-gyo2-kernel-relationship-general step 5)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-relationship-general-declaration 6.4"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                        if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                            linked.push_back(source);",
+      "replace": "                        if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                            if (std::binary_search(despawns.begin(), despawns.end(), source)) continue;\n                            linked.push_back(source);",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[krg\\-linked\\-own\\-despawn\\]"
     },
     {
       "id": "krg-table-first-only",
