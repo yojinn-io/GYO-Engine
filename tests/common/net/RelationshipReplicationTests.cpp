@@ -547,16 +547,20 @@ TEST_CASE("relationship: a follower goes and comes with its holder [nr-follow-hi
             return visibility;
         };
         Rig rig(Options{.item = FollowOnly()});
+        // While hidden: the client has applied the structure of tick 20 or later, and the server has not reached 40
+        // (where the holder is seen again), so no later structure can have reached it.
         bool itemWhileHidden = false, holderWhileHidden = false, bothAlways = true;
+        int framesHidden = 0;
         rig.RunTo(70, [&] {
-            const std::uint64_t t = rig.Replica().appliedStructureTick.value_or(0);
-            if (t >= 22 && t < 40) {
+            if (rig.Replica().appliedStructureTick.value_or(0) >= 20 && rig.ServerTick() < 40) {
+                ++framesHidden;
                 itemWhileHidden |= rig.Client().Alive(kItem);
                 holderWhileHidden |= rig.Client().Alive(kHolder);
             }
             if (rig.ServerTick() >= 15) bothAlways &= rig.Client().Alive(kItem) && rig.Client().Alive(kHolder);
         });
         if (way < 2) {
+            CHECK_MESSAGE(framesHidden > 10, "frames observed while the holder is hidden: " << framesHidden);
             CHECK_MESSAGE(!holderWhileHidden, "the hidden holder is not at the client");
             CHECK_MESSAGE(!itemWhileHidden, (way == 0 ? "[nr-follow-hidden]" : "[nr-follow-wins]") << " the item is not there while its holder is not");
         } else {
@@ -584,10 +588,14 @@ TEST_CASE("relationship: following up two levels to the root [nr-follow-chain]")
     };
     Rig rig(Options{.item = FollowOnly()});
     bool anyWhileHidden = false;
+    int framesHidden = 0;
     rig.RunTo(70, [&] {
-        const std::uint64_t t = rig.Replica().appliedStructureTick.value_or(0);
-        if (t >= 22 && t < 40) anyWhileHidden |= rig.Client().Alive(kBox) || rig.Client().Alive(kAmmo);
+        if (rig.Replica().appliedStructureTick.value_or(0) >= 20 && rig.ServerTick() < 40) {
+            ++framesHidden;
+            anyWhileHidden |= rig.Client().Alive(kBox) || rig.Client().Alive(kAmmo);
+        }
     });
+    CHECK_MESSAGE(framesHidden > 10, "frames observed while the root is hidden: " << framesHidden);
     CHECK_MESSAGE(!anyWhileHidden, "[nr-follow-chain] the box and the ammo are not there while the root is not");
     CHECK_MESSAGE((ItemOf(rig.Client(), kAmmo) == TestItemIn{kBox, 0}), "[nr-follow-chain] back: the ammo in the box");
     CHECK((ItemOf(rig.Client(), kBox) == TestItemIn{kHolder, 0}));
@@ -600,15 +608,19 @@ TEST_CASE("relationship: two followed relationships, one root seen and one not [
             Spawn(world, kA);
             Spawn(world, kB);
             Spawn(world, kItem);
-            Put(world, kItem, kA);
-            (void)world.Insert(kItem, K::ChildOf{kB});
+            Put(world, kItem, kB);
+            (void)world.Insert(kItem, K::ChildOf{kA});
         }
     };
+    // B, not seen, is the item's holder (Detach), so the item is not taken away with B at the client: only following
+    // removes it.
     Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
         if (tick < 20) return std::nullopt;
         return Showing({kB}, world);
     };
     Rig rig(Options{.item = FollowOnly(), .child = FollowOnly()});
+    rig.RunTo(19);
+    CHECK_MESSAGE(rig.Client().Alive(kItem), "both roots seen: the item is there");
     rig.RunTo(50);
     CHECK_MESSAGE(!rig.Client().Alive(kItem), "[nr-follow-two-kinds] every root must be seen: the item is not sent");
     CHECK(rig.Client().Alive(kA));
@@ -1059,6 +1071,45 @@ TEST_CASE("relationship: a Placed entity that becomes an ordinary one is replace
         CHECK_MESSAGE((ItemOf(client, kItem) == TestItemIn{kDoor, 1}), "[nr-commit-replace-sources] the item stays on the door");
         CHECK_MESSAGE(ParentOf(client, kChild) == std::optional<K::EntityId>{kDoor},
                       "[nr-commit-replace-sources] the child stays, not despawned with the old copy");
+    }
+}
+
+TEST_CASE("relationship: a Placed entity taken off and put back in one tick goes on, seen or hidden [nr-replaced-placed-continues]") {
+    for (const bool hidden : {false, true}) {
+        Reset();
+        Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kItem);
+                Put(world, kItem, kDoor);
+            }
+            if (tick == 20) {
+                // Placed again in the same tick: one result, the same Placed entity (no replace); its item moves slot.
+                (void)world.Remove<N::Placed>(kDoor);
+                (void)world.Insert(kDoor, N::Placed{});
+                Put(world, kItem, kDoor, 1);
+            }
+        };
+        Current().sight = [hidden](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            // Hidden: not seen over the tick it is Placed again, seen again at 30.
+            if (!hidden || tick < 10 || tick >= 30) return std::nullopt;
+            return Showing({kDoor}, world);
+        };
+        Rig rig(Options{.item = WithholdComponent()});
+        for (K::World* world : {&rig.Server(), &rig.Client()}) {
+            world->Insert(kDoor, N::Placed{});
+            world->Insert(kDoor, Position{2, 2});
+        }
+        rig.Client().Insert(kDoor, Local{9});
+        rig.RunTo(60);
+        K::World& client = rig.Client();
+        INFO("hidden " << hidden);
+        CHECK_MESSAGE(rig.Replica().replaces == 0, "[nr-replaced-placed-continues] no replace: " << rig.Replica().replaces);
+        CHECK_MESSAGE(client.Get<N::Placed>(kDoor) != nullptr, "[nr-replaced-placed-continues] the client's Placed copy is kept");
+        CHECK_MESSAGE(client.Get<Local>(kDoor) != nullptr, "[nr-replaced-placed-continues] the same copy: its own component stays");
+        CHECK_MESSAGE((ItemOf(client, kItem) == TestItemIn{kDoor, 1}), "[nr-replaced-placed-continues] the item on the door, moved");
+        CHECK(rig.Dropped(N::ReplicaDrop::SpawnRejected) == 0);
+        CHECK(rig.Dropped(N::ReplicaDrop::MissingTarget) == 0);
+        CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
     }
 }
 

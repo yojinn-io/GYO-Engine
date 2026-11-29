@@ -109,4 +109,5 @@ PvP 射擊的 Match 與 Client 都選 `ServerAuthorityStrategy`。作者在產�
 - 時間 Module 的步長等設定不進一致性指紋（延到網路 Module 的宣告：放指紋或放握手）。
 - digest 何時比、不一致怎麼辦，延到網路 Module；本批只用在回歸測試與 scenario 第 5 段（`duel`）。
 - `authority_scan` 只收 `gyo.authority-sources`；Kernel 舊名 `gyo.zone-c-sources` 的清單第 6 步起拒收（契約頁改名為 [authority-sources](../../authority-sources.zh-Hant.md)）。
+- 〔`v8-arch-gyo2-net-relationship`，實作，合併前核准定稿〕關係的目標側（`RelationshipTarget<R>`）的順序兩端不保證相同（網路頁第 15 節），`HashValue` 含順序：`Mark` 關係時 Mark 來源側（例 `Mark<ItemIn>`），不要 Mark 目標側。
 - 新增的錯誤型別 `AuthorityFailure`（E2：`NoAuthority`、`SourceOutsideRoot`），在合併前核准時給使用者看（宣告 10.3：新型別照後綴取名）。

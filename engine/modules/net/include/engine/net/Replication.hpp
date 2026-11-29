@@ -111,6 +111,8 @@ struct ComponentEntry final {
         std::function<std::optional<Kernel::EntityId>(std::span<const std::byte>)> targetOfBytes;
         // Every (source entity, target) of the World.
         std::function<void(ReplicaWorld&, const std::function<void(Kernel::EntityId, Kernel::EntityId)>&)> visitTargets;
+        // The sources the target lists, in the kernel's order (its RelationshipTarget<T>); none when it lists none.
+        std::function<std::vector<Kernel::EntityId>(ReplicaWorld&, Kernel::EntityId)> sourcesOf;
     };
     std::optional<Source> source;
 };
@@ -799,6 +801,12 @@ public:
             source.visitTargets = [](ReplicaWorld& world, const std::function<void(Kernel::EntityId, Kernel::EntityId)>& f) {
                 world.template ReadColumn<T>(
                     [&f](Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp, const T& value) { f(id, T::TargetOf(value)); });
+            };
+            source.sourcesOf = [](ReplicaWorld& world, Kernel::EntityId target) {
+                auto listed = world.template Read<Kernel::RelationshipTarget<T>>(
+                    target, [](const Kernel::RelationshipTarget<T>& list) { return std::vector<Kernel::EntityId>(list.begin(), list.end()); });
+                if (!listed || !listed->has_value()) return std::vector<Kernel::EntityId>{};
+                return std::move(**listed);
             };
             entry->source = std::move(source);
         }

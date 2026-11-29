@@ -1145,6 +1145,12 @@ bool SpawnUndecided(const NetReplicaState& state, const Kernel::EntityId target)
     return waiting != state.waitingDirect.end() && waiting->second.notBefore != 0;
 }
 
+// K3: whether a relationship's source that does not roll back waits, until the source and its target are in the World
+// as the server means them (net-relationship declaration 6.4).
+bool SourceWaits(const NetReplicaState& state, const RollingBack& rolling, const Kernel::EntityId entity, const Kernel::EntityId target) {
+    return !rolling.Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling.Alive(target) || SpawnUndecided(state, target);
+}
+
 // Writes one relationship's source received for entity (alive), after checking its target is alive here (a refused
 // insert would take the relationship the entity has off: net-relationship declaration 6.2). Err only for a kernel error.
 SystemResult WriteSource(ReplicaWorld& world, const NetRegistry& registry, NetReplicaState& state, const Kernel::EntityId entity,
@@ -1192,7 +1198,7 @@ SystemResult ReceiveSource(ReplicaWorld& world, const NetRegistry& registry, Net
             Drop(state, ReplicaDrop::Malformed);
             return {};
         }
-        if (!rolling->Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling->Alive(*target) || SpawnUndecided(state, *target)) {
+        if (SourceWaits(state, *rolling, entity, *target)) {
             auto [kept, added] = state.waitingRelationships.try_emplace({entity, wire});
             kept->second.assign(bytes.begin(), bytes.end());
             if (added) ++state.relationshipsWaiting;
@@ -1392,9 +1398,11 @@ SystemResult ApplyStructure(ReplicaWorld& world, const NetRegistry& registry, Ne
         std::vector<Pointing> pointing;
         for (const auto& entry : registry.components) {
             if (!entry->source) continue;
-            entry->source->visitTargets(world, [&](const Kernel::EntityId entity, const Kernel::EntityId target) {
-                if (In(going, target) && !In(going, entity)) pointing.push_back(Pointing{entity, entry->wire, target});
-            });
+            for (const Kernel::EntityId target : going) {
+                for (const Kernel::EntityId entity : entry->source->sourcesOf(world, target)) {
+                    if (!In(going, entity)) pointing.push_back(Pointing{entity, entry->wire, target});
+                }
+            }
         }
         for (const Pointing& one : pointing) {
             const ParsedOp* parsed = opFor(one.entity);
@@ -1446,23 +1454,14 @@ SystemResult ApplyStructure(ReplicaWorld& world, const NetRegistry& registry, Ne
         if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;
     }
 
-    // C4: the relationships' sources. Taken off first (and a One relationship's moving sources, so two that swap
-    // targets do not displace each other), then set in the order of the operations.
+    // C4: the relationships' sources. Taken off first, then set in the order of the operations. Two sources of a One
+    // relationship that swap targets need nothing more: the kernel's insert takes the one the target lists off with
+    // its hook, and the other's insert puts it back.
     std::vector<Kernel::EntityId> alive = rolling != nullptr ? *rolling->alive : world.Entities();
     for (const ParsedOp& parsed : ops) {
         if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;
         for (const std::uint16_t wire : parsed.removed) {
             if (IsSource(registry, wire)) TakeOffWire(world, registry, state, parsed.entity, wire, tick, rolling);
-        }
-        if (parsed.op != StructureOp::Change && parsed.op != StructureOp::Attach) continue;
-        for (const auto& [wire, bytes] : parsed.sets) {
-            if (!IsSource(registry, wire) || registry.components[wire]->source->kind.sources != Kernel::SourcesPerTarget::One) continue;
-            if (rolling != nullptr && rolling->Component(wire)) continue;
-            const ComponentEntry& entry = *registry.components[wire];
-            const std::optional<Kernel::EntityId> now = entry.source->targetOf(world, parsed.entity);
-            const Kernel::EntityId next = *entry.source->targetOfBytes(bytes);
-            // Only when the new one will be inserted: a refused one keeps the relationship the entity has.
-            if (now && *now != next && In(alive, next)) (void)entry.remove(world, parsed.entity);
         }
     }
     for (ParsedOp& parsed : ops) {
@@ -1882,8 +1881,7 @@ SystemResult ApplyReplication(ReplicaWorld world) {
             const Kernel::EntityId entity = it->first.first;
             const std::uint16_t wire = it->first.second;
             const std::optional<Kernel::EntityId> target = registry->components[wire]->source->targetOfBytes(it->second);
-            if (target && (!rolling->Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling->Alive(*target) ||
-                           SpawnUndecided(state, *target))) {
+            if (target && SourceWaits(state, *rolling, entity, *target)) {
                 ++it;
                 continue;
             }

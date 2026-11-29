@@ -1881,19 +1881,6 @@
    "expect": "\\[nr\\-rejected\\-keeps\\-old\\]"
   },
   {
-   "id": "nr-one-taken-off-when-refused",
-   "what": "a One relationship's source is taken off before its new target is checked",
-   "guards": [
-    "net-relationship-declaration 8.2"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (now && *now != next && In(alive, next)) (void)entry.remove(world, parsed.entity);",
-   "replace": "            if (now && *now != next) (void)entry.remove(world, parsed.entity);",
-   "target": "gyo_net_tests",
-   "cases": "relationship: a source whose target is not alive*",
-   "expect": "\\[nr\\-rejected\\-keeps\\-old\\] One"
-  },
-  {
    "id": "nr-relationship-not-restructured",
    "what": "a relationship's change does not send its entity's structure (it never goes then: not as a value either)",
    "guards": [
@@ -1991,24 +1978,11 @@
     "net-relationship-declaration 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "    // C2: the spawns.\n    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Spawn) continue;\n        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;\n    }\n\n    // C3: the despawns, and each replace's old copy then its new one.\n    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Despawn && parsed.op != StructureOp::Replace) continue;\n        if (SystemResult ended = EndEntity(world, state, parsed.entity, tick, rolling); !ended) return ended;\n        if (parsed.op == StructureOp::Despawn) continue;\n        ++state.replaces;\n        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;\n    }\n\n    // C4: the relationships' sources. Taken off first (and a One relationship's moving sources, so two that swap\n    // targets do not displace each other), then set in the order of the operations.\n    std::vector<Kernel::EntityId> alive = rolling != nullptr ? *rolling->alive : world.Entities();\n    for (const ParsedOp& parsed : ops) {\n        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;\n        for (const std::uint16_t wire : parsed.removed) {\n            if (IsSource(registry, wire)) TakeOffWire(world, registry, state, parsed.entity, wire, tick, rolling);\n        }\n        if (parsed.op != StructureOp::Change && parsed.op != StructureOp::Attach) continue;\n        for (const auto& [wire, bytes] : parsed.sets) {\n            if (!IsSource(registry, wire) || registry.components[wire]->source->kind.sources != Kernel::SourcesPerTarget::One) continue;\n            if (rolling != nullptr && rolling->Component(wire)) continue;\n            const ComponentEntry& entry = *registry.components[wire];\n            const std::optional<Kernel::EntityId> now = entry.source->targetOf(world, parsed.entity);\n            const Kernel::EntityId next = *entry.source->targetOfBytes(bytes);\n            // Only when the new one will be inserted: a refused one keeps the relationship the entity has.\n            if (now && *now != next && In(alive, next)) (void)entry.remove(world, parsed.entity);\n        }\n    }\n    for (ParsedOp& parsed : ops) {\n        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;\n        const bool made = parsed.op == StructureOp::Spawn || parsed.op == StructureOp::Replace;\n        for (const auto& set : parsed.sets) {\n            const std::uint16_t wire = set.first;\n            if (!IsSource(registry, wire) || std::binary_search(movedNow.begin(), movedNow.end(), std::pair{parsed.entity, wire})) continue;\n            // K3: a spawn's sources the author rolls back went to the inbox with it (MakeEntity).\n            if (made && rolling != nullptr && rolling->Component(wire)) continue;\n            const ApplyMode mode = parsed.spawnWithSource ? ApplyMode::Spawn : ApplyMode::Set;\n            if (SystemResult written = ReceiveSource(world, registry, state, parsed.entity, wire, set.second, tick, rolling, mode, alive);\n                !written) {\n                return written;\n            }\n            // Spawned with it, or not (its target refused): the next source spawns it then.\n            if (mode == ApplyMode::Spawn && registry.components[wire]->source->targetOf(world, parsed.entity)) {\n                parsed.spawnWithSource = false;\n                InsertSorted(alive, parsed.entity);\n            }\n        }\n    }\n",
-   "replace": "    // C3: the despawns, and each replace's old copy then its new one.\n    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Despawn && parsed.op != StructureOp::Replace) continue;\n        if (SystemResult ended = EndEntity(world, state, parsed.entity, tick, rolling); !ended) return ended;\n        if (parsed.op == StructureOp::Despawn) continue;\n        ++state.replaces;\n        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;\n    }\n\n    // C4: the relationships' sources. Taken off first (and a One relationship's moving sources, so two that swap\n    // targets do not displace each other), then set in the order of the operations.\n    std::vector<Kernel::EntityId> alive = rolling != nullptr ? *rolling->alive : world.Entities();\n    for (const ParsedOp& parsed : ops) {\n        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;\n        for (const std::uint16_t wire : parsed.removed) {\n            if (IsSource(registry, wire)) TakeOffWire(world, registry, state, parsed.entity, wire, tick, rolling);\n        }\n        if (parsed.op != StructureOp::Change && parsed.op != StructureOp::Attach) continue;\n        for (const auto& [wire, bytes] : parsed.sets) {\n            if (!IsSource(registry, wire) || registry.components[wire]->source->kind.sources != Kernel::SourcesPerTarget::One) continue;\n            if (rolling != nullptr && rolling->Component(wire)) continue;\n            const ComponentEntry& entry = *registry.components[wire];\n            const std::optional<Kernel::EntityId> now = entry.source->targetOf(world, parsed.entity);\n            const Kernel::EntityId next = *entry.source->targetOfBytes(bytes);\n            // Only when the new one will be inserted: a refused one keeps the relationship the entity has.\n            if (now && *now != next && In(alive, next)) (void)entry.remove(world, parsed.entity);\n        }\n    }\n    for (ParsedOp& parsed : ops) {\n        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;\n        const bool made = parsed.op == StructureOp::Spawn || parsed.op == StructureOp::Replace;\n        for (const auto& set : parsed.sets) {\n            const std::uint16_t wire = set.first;\n            if (!IsSource(registry, wire) || std::binary_search(movedNow.begin(), movedNow.end(), std::pair{parsed.entity, wire})) continue;\n            // K3: a spawn's sources the author rolls back went to the inbox with it (MakeEntity).\n            if (made && rolling != nullptr && rolling->Component(wire)) continue;\n            const ApplyMode mode = parsed.spawnWithSource ? ApplyMode::Spawn : ApplyMode::Set;\n            if (SystemResult written = ReceiveSource(world, registry, state, parsed.entity, wire, set.second, tick, rolling, mode, alive);\n                !written) {\n                return written;\n            }\n            // Spawned with it, or not (its target refused): the next source spawns it then.\n            if (mode == ApplyMode::Spawn && registry.components[wire]->source->targetOf(world, parsed.entity)) {\n                parsed.spawnWithSource = false;\n                InsertSorted(alive, parsed.entity);\n            }\n        }\n    }\n    // C2: the spawns.\n    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Spawn) continue;\n        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;\n    }\n\n",
+   "find": "    // C2: the spawns.\n    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Spawn) continue;\n        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;\n    }\n\n    // C3: the despawns, and each replace's old copy then its new one.\n    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Despawn && parsed.op != StructureOp::Replace) continue;\n        if (SystemResult ended = EndEntity(world, state, parsed.entity, tick, rolling); !ended) return ended;\n        if (parsed.op == StructureOp::Despawn) continue;\n        ++state.replaces;\n        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;\n    }\n\n    // C4: the relationships' sources. Taken off first, then set in the order of the operations. Two sources of a One\n    // relationship that swap targets need nothing more: the kernel's insert takes the one the target lists off with\n    // its hook, and the other's insert puts it back.\n    std::vector<Kernel::EntityId> alive = rolling != nullptr ? *rolling->alive : world.Entities();\n    for (const ParsedOp& parsed : ops) {\n        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;\n        for (const std::uint16_t wire : parsed.removed) {\n            if (IsSource(registry, wire)) TakeOffWire(world, registry, state, parsed.entity, wire, tick, rolling);\n        }\n    }\n    for (ParsedOp& parsed : ops) {\n        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;\n        const bool made = parsed.op == StructureOp::Spawn || parsed.op == StructureOp::Replace;\n        for (const auto& set : parsed.sets) {\n            const std::uint16_t wire = set.first;\n            if (!IsSource(registry, wire) || std::binary_search(movedNow.begin(), movedNow.end(), std::pair{parsed.entity, wire})) continue;\n            // K3: a spawn's sources the author rolls back went to the inbox with it (MakeEntity).\n            if (made && rolling != nullptr && rolling->Component(wire)) continue;\n            const ApplyMode mode = parsed.spawnWithSource ? ApplyMode::Spawn : ApplyMode::Set;\n            if (SystemResult written = ReceiveSource(world, registry, state, parsed.entity, wire, set.second, tick, rolling, mode, alive);\n                !written) {\n                return written;\n            }\n            // Spawned with it, or not (its target refused): the next source spawns it then.\n            if (mode == ApplyMode::Spawn && registry.components[wire]->source->targetOf(world, parsed.entity)) {\n                parsed.spawnWithSource = false;\n                InsertSorted(alive, parsed.entity);\n            }\n        }\n    }\n",
+   "replace": "    // C3: the despawns, and each replace's old copy then its new one.\n    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Despawn && parsed.op != StructureOp::Replace) continue;\n        if (SystemResult ended = EndEntity(world, state, parsed.entity, tick, rolling); !ended) return ended;\n        if (parsed.op == StructureOp::Despawn) continue;\n        ++state.replaces;\n        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;\n    }\n\n    // C4: the relationships' sources. Taken off first, then set in the order of the operations. Two sources of a One\n    // relationship that swap targets need nothing more: the kernel's insert takes the one the target lists off with\n    // its hook, and the other's insert puts it back.\n    std::vector<Kernel::EntityId> alive = rolling != nullptr ? *rolling->alive : world.Entities();\n    for (const ParsedOp& parsed : ops) {\n        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;\n        for (const std::uint16_t wire : parsed.removed) {\n            if (IsSource(registry, wire)) TakeOffWire(world, registry, state, parsed.entity, wire, tick, rolling);\n        }\n    }\n    for (ParsedOp& parsed : ops) {\n        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;\n        const bool made = parsed.op == StructureOp::Spawn || parsed.op == StructureOp::Replace;\n        for (const auto& set : parsed.sets) {\n            const std::uint16_t wire = set.first;\n            if (!IsSource(registry, wire) || std::binary_search(movedNow.begin(), movedNow.end(), std::pair{parsed.entity, wire})) continue;\n            // K3: a spawn's sources the author rolls back went to the inbox with it (MakeEntity).\n            if (made && rolling != nullptr && rolling->Component(wire)) continue;\n            const ApplyMode mode = parsed.spawnWithSource ? ApplyMode::Spawn : ApplyMode::Set;\n            if (SystemResult written = ReceiveSource(world, registry, state, parsed.entity, wire, set.second, tick, rolling, mode, alive);\n                !written) {\n                return written;\n            }\n            // Spawned with it, or not (its target refused): the next source spawns it then.\n            if (mode == ApplyMode::Spawn && registry.components[wire]->source->targetOf(world, parsed.entity)) {\n                parsed.spawnWithSource = false;\n                InsertSorted(alive, parsed.entity);\n            }\n        }\n    }\n    // C2: the spawns.\n    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Spawn) continue;\n        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;\n    }\n",
    "target": "gyo_net_tests",
    "cases": "relationship: an item's holder*",
    "expect": "\\[nr\\-same\\-update\\-order\\]"
-  },
-  {
-   "id": "nr-set-before-remove",
-   "what": "a One relationship's moving sources are not taken off first",
-   "guards": [
-    "net-relationship-declaration 8.2"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (now && *now != next && In(alive, next)) (void)entry.remove(world, parsed.entity);\n",
-   "replace": "",
-   "target": "gyo_net_tests",
-   "cases": "relationship: two seats*",
-   "expect": "\\[nr\\-seat\\-swap\\]"
   },
   {
    "id": "nr-only-relationship-first-pass",
@@ -2069,10 +2043,10 @@
     "net-relationship-declaration 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (!rolling->Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling->Alive(*target) || SpawnUndecided(state, *target)) {",
-   "replace": "        if (!rolling->Alive(entity) || state.waitingDirect.count(entity) != 0) {",
+   "find": "    return !rolling.Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling.Alive(target) || SpawnUndecided(state, target);",
+   "replace": "    return !rolling.Alive(entity) || state.waitingDirect.count(entity) != 0;",
    "target": "gyo_net_tests",
-   "cases": "relationship: K3, an item picked up*",
+   "cases": "relationship: K3? an item picked up*",
    "expect": "\\[nr\\-k3\\-direct\\-waits\\]"
   },
   {
@@ -2082,24 +2056,11 @@
     "net-relationship-declaration 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (!rolling->Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling->Alive(*target) || SpawnUndecided(state, *target)) {",
-   "replace": "        if (!rolling->Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling->Alive(*target)) {",
+   "find": "    return !rolling.Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling.Alive(target) || SpawnUndecided(state, target);",
+   "replace": "    return !rolling.Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling.Alive(target);",
    "target": "gyo_net_tests",
-   "cases": "relationship: K3, a holder that left*",
+   "cases": "relationship: K3? a holder that left*",
    "expect": "\\[nr\\-k3\\-target\\-reenters\\-before\\-confirm\\]"
-  },
-  {
-   "id": "nr-k3-wait-whole-entity",
-   "what": "K3 holds every value of an entity back while one of its relationships waits",
-   "guards": [
-    "net-relationship-declaration 8.2"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        } else if (!rolling->Alive(entity) || state.waitingDirect.count(entity) != 0) {",
-   "replace": "        } else if (!rolling->Alive(entity) || state.waitingDirect.count(entity) != 0 || !state.waitingRelationships.empty()) {",
-   "target": "gyo_net_tests",
-   "cases": "relationship: K3, an item picked up*",
-   "expect": "\\[nr\\-k3\\-direct\\-waits\\]"
   },
   {
    "id": "nr-k3-older-waiting-kept",
