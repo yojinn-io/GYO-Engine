@@ -1,6 +1,6 @@
 # 事前宣告：關係的網路同步（`v8-arch-gyo2-net-relationship`）
 
-更新：2026-11-30（修訂 5）。Owner：net Module（GYO2 主會話開出的任務卡）。**狀態：宣告，等動工前核准。** 核准前不實作；實作等 #387 合併後才開始。
+更新：2026-11-30（修訂 5）。Owner：net Module（GYO2 主會話開出的任務卡）。**狀態：宣告，等動工前核准。** 核准前不實作。#387 已合併（2026-11-30，`gyo2` 的 merge commit 9037309f）。
 
 經過：
 - 修訂 0（5463c8c3）：照卡片寫。
@@ -9,6 +9,7 @@
 - 修訂 3（1a45738a）：記下使用者定的 Q-C（主會話轉來，gyo2 HANDOFF ee32f412 的 `v8-arch-gyo2-net-relationship-qc`；**不是核准**，Q-A（修訂 1 的改寫）與 Q-D、敵對式檢查使用者還在看）。原話：「照建議」。Q-C 選 (A)：第 3.4 節、第 6.3 節、第 6.9 節、第 12 節標成已定；其他內容不變。
 - 修訂 4（4261e50a）：記下使用者定的 Q-D（主會話轉來，gyo2 HANDOFF d71fb43d 的 `v8-arch-gyo2-net-relationship-qd`；**不是核准**，Q-A（修訂 1 的改寫）與要不要做敵對式檢查使用者還沒定）。原話：「照建議，如果判斷重要性，可以局部用Fable」；side chat 問用法後選「B」。Q-D 選 (A)，另加一層局部的純粹 Code Review：第 10 節、第 12 節；其他內容不變。
 - **修訂 5（這一份）**：使用者定敵對式檢查選 (A)（主會話轉來，gyo2 HANDOFF 1d627993 的 `v8-arch-gyo2-net-relationship-adversarial`；原話「照建議」；**不是核准**）。在修訂 4 上做了一次（Opus／high，脈絡分離）：blocker 2、should 9、nit 13，處理見第 14 節。最大的改動：(1) K3 的等目標加「目標的生成還沒決定過」（B1）；(2) 三趟的順序改成「生成 → 關係 → 刪除與其他」，並先完整解析再套用（B2、N9）；(3) Q-A2 加 (a′)「扣下整個來源實體」與 (a″)「每種關係由作者選」，建議 (a″) 預設 (a′)（S1，要使用者定）；(4) net 插入關係前先查目標（S4：Kernel 被拒時會拿掉原本的關係）；(5) 協議雜湊不收跟隨（S6）；(6) 測試與突變重寫（S9）。Q-A 仍未定。
+- 修訂 5 補記（2026-11-30）：#387 合併進 `gyo2`（merge commit 9037309f，合併的 head 就是 a909f6ba）。對照合併後的程式：a909f6ba 到合併後的 `gyo2` 之間沒有改到 `engine/`、`tests/common/net/`、`tests/common/kernel/`、`tests/common/rollback/` 的程式（只有 CI 的警告閘門），第 6.10 節的介面都在，本宣告引用的 Kernel 與 net 的行號照舊。只改狀態，內容不變。
 
 根據：
 - HANDOFF `v8-arch-gyo2-kernel-relationship-q3`（使用者 2026-11-29「這個照推薦。」）：#387 Q3 選 (B)，關係的網路同步另開一批，排在 #387 與 I1 之間，I1 不必夾帶 net 的改動。
@@ -19,7 +20,7 @@
 - `v8-arch-gyo2-net-relevance-not-line-of-sight`（修訂 1 的根據，見上）。
 - `v8-arch-gyo2-parallel-render-b1-net-relationship`：本卡先寫宣告、開 draft PR、停下等核准。
 
-讀的版本：`origin/gyo2` 028effe1；#387 的 PR（yojinn-io/GYO-Engine#387，分支 `claude/gyo2-kernel-relationship-general`）head **a909f6ba**（實作完成、等 L1、未合併）——本宣告裡 Kernel 的介面都以這個 head 為準。參考實作：bevy_replicon 本機 `d80c849`；lightyear 本機 `736e1695`；Unity Netcode 本機 7.2.0（`c4cabf4`）。行號都是這些版本的。
+讀的版本：`origin/gyo2` 028effe1；#387 的 PR（yojinn-io/GYO-Engine#387，分支 `claude/gyo2-kernel-relationship-general`）head **a909f6ba**（寫宣告時未合併；2026-11-30 以這個 head 合併，merge commit 9037309f）——本宣告裡 Kernel 的介面都以這個 head 為準。參考實作：bevy_replicon 本機 `d80c849`；lightyear 本機 `736e1695`；Unity Netcode 本機 7.2.0（`c4cabf4`）。行號都是這些版本的。
 
 ---
 
@@ -310,7 +311,7 @@ K3：
 
 ### 6.10 和 #387 的介面依賴
 
-本批只用 #387 head a909f6ba 的公開介面：`Kernel::kRelationshipSource<T>`、`kRelationshipTarget<T>`、`R::kRelationship`（`.target`、`.onTargetDespawn`、`.sources`）、`R::TargetOf`、`RelationshipTarget<R>`、`ExclusiveWorld::Insert`／`Remove`／`SpawnWithId`／`Despawn`／`ReadColumn`、`RejectedRelationship`。#387 合併前這些介面若改，回到本宣告改寫再交核准。
+本批只用 #387 head a909f6ba 的公開介面：`Kernel::kRelationshipSource<T>`、`kRelationshipTarget<T>`、`R::kRelationship`（`.target`、`.onTargetDespawn`、`.sources`）、`R::TargetOf`、`RelationshipTarget<R>`、`ExclusiveWorld::Insert`／`Remove`／`SpawnWithId`／`Despawn`／`ReadColumn`、`RejectedRelationship`。#387 合併前這些介面若改，回到本宣告改寫再交核准。（2026-11-30：#387 以這個 head 合併，這些介面都在合併後的 `gyo2` 裡，沒改。）
 
 ---
 
@@ -538,7 +539,7 @@ v8-arch-gyo2-net-relationship
 
 ## 13. 檢查與核准
 
-- 修訂 0（5463c8c3）→ 使用者在 side chat 修正 Q-A 的方向 → 修訂 1（22fdf48d）→ 使用者定 Q-B (A) → 修訂 2（ce1c383c）→ 使用者定 Q-C (A) → 修訂 3（1a45738a）→ 使用者定 Q-D (A)＋局部純粹 Code Review → 修訂 4（4261e50a）→ 使用者定敵對式檢查 (A) → 敵對式檢查（Opus／high，脈絡分離；blocker 2、should 9、nit 13）→ 修訂 5（本稿）→ 使用者定 Q-A（含 Q-A1、Q-A2）→ 修訂 → 使用者本人在主會話動工前核准 → 等 #387 合併 → 實作第 1～4 步 → 合併前核准。
+- 修訂 0（5463c8c3）→ 使用者在 side chat 修正 Q-A 的方向 → 修訂 1（22fdf48d）→ 使用者定 Q-B (A) → 修訂 2（ce1c383c）→ 使用者定 Q-C (A) → 修訂 3（1a45738a）→ 使用者定 Q-D (A)＋局部純粹 Code Review → 修訂 4（4261e50a）→ 使用者定敵對式檢查 (A) → 敵對式檢查（Opus／high，脈絡分離；blocker 2、should 9、nit 13）→ 修訂 5（本稿）→ 使用者定 Q-A（含 Q-A1、Q-A2）→ 修訂 → 使用者本人在主會話動工前核准 →（#387 已合併，9037309f）→ 實作第 1～4 步 → 合併前核准。
 
 ---
 
