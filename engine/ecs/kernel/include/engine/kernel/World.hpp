@@ -65,6 +65,10 @@ namespace GYO::Kernel {
 
 class WorldExecutor;
 
+namespace Detail {
+struct RelationshipRecord;
+}
+
 // What a World declares when it is made (DI-KS 26, L5). dynamicInsert: whether
 // Registry::Register may add to the Registry it was made from while it lives;
 // false makes every Register on that Registry return DynamicInsertRefused.
@@ -206,7 +210,7 @@ public:
     template <class T>
     [[nodiscard]] T* GetMut(EntityId id) {
         static_assert(!kNoInPlaceWrite<T>,
-                      "GYO_KERNEL_REJECT_RELATIONSHIP_WORLD_GET_MUT: ChildOf and Children are not written in place (DI-KS 29)");
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_WORLD_GET_MUT: a relationship's source and target are not written in place (DI-KS 29)");
         const ComponentId component = Detail::ComponentIdOf(*this, KeyOf<T>());
         Access(Detail::EntryKind::Component, component, Detail::kModeWrite, false);
         auto* cell = TypedColumn<T>(component).Find(id);
@@ -220,12 +224,13 @@ public:
     template <class T>
     void Insert(EntityId id, T value) {
         static_assert(!kKeptByKernel<T>,
-                      "GYO_KERNEL_REJECT_RELATIONSHIP_WORLD_INSERT: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_WORLD_INSERT: a relationship's target is kept by the kernel (DI-KS 29)");
         const ComponentId component = Detail::ComponentIdOf(*this, KeyOf<T>());
         Access(Detail::EntryKind::Component, component, Detail::kModeWrite, true);
         MakeAlive(id);
-        if constexpr (std::is_same_v<T, ChildOf>) {
-            HostInsertChildOf(id, value);  // DI-KS 30, 31: Children kept here too
+        if constexpr (kRelationshipSource<T>) {
+            Detail::TypedBox<T> box(std::move(value));
+            HostInsertSource(component, id, box);  // DI-KS 30, 31: the target kept here too
         } else {
             TypedColumn<T>(component).Put(id, std::move(value), WriteStamp());
         }
@@ -235,17 +240,17 @@ public:
     template <class T>
     bool Remove(EntityId id) {
         static_assert(!kKeptByKernel<T>,
-                      "GYO_KERNEL_REJECT_RELATIONSHIP_WORLD_REMOVE: Children is kept by the kernel from ChildOf (DI-KS 29)");
+                      "GYO_KERNEL_REJECT_RELATIONSHIP_WORLD_REMOVE: a relationship's target is kept by the kernel (DI-KS 29)");
         const ComponentId component = Detail::ComponentIdOf(*this, KeyOf<T>());
         Access(Detail::EntryKind::Component, component, Detail::kModeWrite, true);
-        if constexpr (std::is_same_v<T, ChildOf>) return HostRemoveChildOf(id);  // DI-KS 30
+        if constexpr (kRelationshipSource<T>) return HostRemoveSource(component, id);  // DI-KS 30
         return columns_[component]->Erase(id);
     }
 
     // Host, Ready only: destroys every component of id in ascending
     // ComponentId order (spec W-7); no hook runs (hooks run at sync points).
-    // Its Children go with it, depth first (DI-KS 32), and its parent's
-    // Children forget it (DI-KS 30).
+    // The sources of its Despawn relationships go with it, depth first (DI-KS 32), then the sources of its
+    // Detach relationships lose their relationship (DI-KS 34), and the targets it names forget it (DI-KS 30).
     bool Despawn(EntityId id);
 
     // ---- Resources
@@ -450,34 +455,35 @@ private:
     // Applying records and notifying (OnAdd, OnRemove, observers) is one thing; deriving new data from a new
     // cell is another, and belongs to a change. A restore puts back what it is given and derives nothing
     // (DI-KS 12; user 2026-11-22, (a2)); every other application derives.
-    // relationships: how ChildOf / Children are kept (DI-KS 30 to 33): a change keeps
-    // Children and expands linked despawns; a restore keeps Children without the
-    // expansion, or, when it names Children, puts it back as given.
+    // relationships: how the relationships are kept (DI-KS 30 to 34): a change keeps every
+    // target and expands the Despawn relationships; a restore keeps the targets without
+    // the expansion, and puts back as given each target it names.
     Engine::Base::Result<void, KernelError> ApplySync(std::uint32_t planPos, std::string_view schedule,
                                                       ChangeStamp stamp, std::vector<Detail::Record>* immediate = nullptr,
                                                       Detail::Derive derive = Detail::Derive::InitialValues,
-                                                      Detail::Relationships relationships = Detail::Relationships::Change);
+                                                      Detail::Relationships relationships = {});
     // Spec F-13: counts one dropped spawn and appends its diagnostics record.
     void RecordRejectedSpawn(RejectedSpawn rejected);
     // DI-KS 31: counts one relationship that did not hold and appends its diagnostics record.
     void RecordRejectedRelationship(RejectedRelationship rejected);
-    // The Host's World::Insert<ChildOf> and Remove<ChildOf> (DI-KS 30, 31; no hook runs).
-    void HostInsertChildOf(EntityId child, ChildOf value);
-    bool HostRemoveChildOf(EntityId child);
-    // The relationship primitives every path shares (DI-KS 30): take child out of parent's Children (the
-    // cell stays: an apply phase removes an empty one at step 5b, the Host's path at once), and append
-    // child, making the cell when there is none (true then). No hook runs here.
+    // The Host's World::Insert and Remove of a relationship's source (DI-KS 30, 31; no hook runs).
+    void HostInsertSource(ComponentId component, EntityId source, Detail::ValueBox& value);
+    bool HostRemoveSource(ComponentId component, EntityId source);
+    // The relationship primitives every path shares (DI-KS 30), for one row of the relationship table: take
+    // source out of target's list (the cell stays: an apply phase removes an empty one at step 5b, the Host's
+    // path at once), and append source, making the cell when there is none (true then). No hook runs here.
     enum class Detached : std::uint8_t { No, Yes, Emptied };
-    Detached DetachChild(EntityId child, EntityId parent, ChangeStamp stamp);
-    bool AttachChild(EntityId child, EntityId parent, ChangeStamp stamp);
-    // The Host's path: detach, mark Children written through the World API, drop an empty cell.
-    void HostDetach(EntityId child, EntityId parent);
+    Detached DetachSource(const Detail::RelationshipRecord& row, EntityId source, EntityId target, ChangeStamp stamp);
+    bool AttachSource(const Detail::RelationshipRecord& row, EntityId source, EntityId target, ChangeStamp stamp);
+    // The Host's path: detach, mark the target written through the World API, drop an empty cell.
+    void HostDetach(const Detail::RelationshipRecord& row, EntityId source, EntityId target);
     // The fields of a RejectedRelationship every path fills (DI-KS 31).
-    [[nodiscard]] RejectedRelationship RejectedOf(EntityId entity, EntityId target, RelationshipPath path) const;
+    [[nodiscard]] RejectedRelationship RejectedOf(const Detail::RelationshipRecord& row, EntityId entity, EntityId target,
+                                                  RelationshipPath path) const;
     // Appends one record of the kernel's own diagnostics (RejectedSpawn, RejectedRelationship).
     template <class R>
     void RecordKernelDiagnostics(R record);
-    // DI-KS 30 with verification on: ChildOf and Children agree (StructureProblem).
+    // DI-KS 30 with verification on: every relationship's source and target agree (StructureProblem).
     [[nodiscard]] std::optional<std::string> RelationshipProblem() const;
     // Spec E.5: discards every record not yet applied (hook queue included).
     void DiscardDeferred() noexcept;

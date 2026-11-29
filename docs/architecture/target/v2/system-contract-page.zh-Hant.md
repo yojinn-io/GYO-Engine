@@ -1,6 +1,6 @@
 # 作者怎麼寫一個 System（一頁；現況）
 
-更新：2026-11-23（第 3 節表的 Extract 列、新第 20 節：`v8-arch-gyo2-sdl-extract`——Extract 的讀法；Kernel DI-KS 35～37、編排層 O-12）；2026-11-23（新第 19 節「父子與關係」、第 17 節補讀檔裡的父子：`v8-arch-gyo2-kernel-relationship`——Kernel DI-KS 29～33）；2026-11-23（第 3、15 節、新第 18 節：`v8-arch-gyo2-kernel-res-changed`——Resource 的 `Changed()`；Kernel DI-KS 28）；2026-11-22（新第 17 節「讀檔」、第 13、14 節的讀檔改成指過去：`v8-arch-gyo2-restore-impl`）；2026-11-22（第 5 節「訊息」、第 14 節、新第 15 節：`v8-arch-gyo2-event-cursor-reeval`——帶條件或不常跑的讀者的寫法；Kernel 的規則不變）；2026-11-20（第 1、3、4、5、7、9、10 節、第 11.1、11.4、11.6 節：`v8-arch-gyo2-time-events`——Kernel 沒有時鐘與 tick，事件分保留式 `Message` 與推送式 `Event`；只改被拿掉的東西）；2026-11-18（第 11.5 節、第 12 節、新第 13 節：`v8-arch-gyo2-orchestration-skeleton`——開局與登記單位搬到編排層，加編排層一節）；2026-11-18（第 11.6 節：同一批修正——配發器的 id 還活著時 `Spawn` 不回 id、例外離開當場改讓 World 中斷）；2026-11-18（第 3 節、第 5 節、第 6 節、第 9 節、第 11.2、11.4、11.6 節：`v8-arch-gyo2-kernel-subtract-structure` 第 3 段——`ExclusiveWorld` 當場改成員與增刪 Resource、`Commands` 增刪 Resource）；2026-11-18（第 3～6 節、第 9～11 節：同一批第 1 段——歧義不報錯、執行期不攔 untyped 寫入、`ExclusiveWorld` 讀寫任何值、`KernelSettings` 可讀寫、綁執行緒的 Resource）；2026-11-18（第 6 節末、第 12 節：同一批第 2 段——兩步登記、之後再登記、動態插入的宣告）；2026-11-16（第 3 節 `ExclusiveWorld` 那一列、第 11 節：K0 `v8-arch-gyo2-nested-schedule`）；2026-11-14。Owner：架構（GYO2 重建會話）。**狀態：給使用者確認 System 契約用的說明頁。寫的是 `gyo2` 上已經能跑的程式（機制的骨架在 PR #225 併入；第 8 節的初始值宣告在分支 `claude/gyo2-funnel`），不是新設計。** 例子取自 `tests/common/kernel/SkeletonTests.cpp`。
+更新：2026-11-29（新第 19.1 節「自己的關係」：`v8-arch-gyo2-kernel-relationship-general`——Kernel DI-KS 29～34）；2026-11-23（第 3 節表的 Extract 列、新第 20 節：`v8-arch-gyo2-sdl-extract`——Extract 的讀法；Kernel DI-KS 35～37、編排層 O-12）；2026-11-23（新第 19 節「父子與關係」、第 17 節補讀檔裡的父子：`v8-arch-gyo2-kernel-relationship`——Kernel DI-KS 29～33）；2026-11-23（第 3、15 節、新第 18 節：`v8-arch-gyo2-kernel-res-changed`——Resource 的 `Changed()`；Kernel DI-KS 28）；2026-11-22（新第 17 節「讀檔」、第 13、14 節的讀檔改成指過去：`v8-arch-gyo2-restore-impl`）；2026-11-22（第 5 節「訊息」、第 14 節、新第 15 節：`v8-arch-gyo2-event-cursor-reeval`——帶條件或不常跑的讀者的寫法；Kernel 的規則不變）；2026-11-20（第 1、3、4、5、7、9、10 節、第 11.1、11.4、11.6 節：`v8-arch-gyo2-time-events`——Kernel 沒有時鐘與 tick，事件分保留式 `Message` 與推送式 `Event`；只改被拿掉的東西）；2026-11-18（第 11.5 節、第 12 節、新第 13 節：`v8-arch-gyo2-orchestration-skeleton`——開局與登記單位搬到編排層，加編排層一節）；2026-11-18（第 11.6 節：同一批修正——配發器的 id 還活著時 `Spawn` 不回 id、例外離開當場改讓 World 中斷）；2026-11-18（第 3 節、第 5 節、第 6 節、第 9 節、第 11.2、11.4、11.6 節：`v8-arch-gyo2-kernel-subtract-structure` 第 3 段——`ExclusiveWorld` 當場改成員與增刪 Resource、`Commands` 增刪 Resource）；2026-11-18（第 3～6 節、第 9～11 節：同一批第 1 段——歧義不報錯、執行期不攔 untyped 寫入、`ExclusiveWorld` 讀寫任何值、`KernelSettings` 可讀寫、綁執行緒的 Resource）；2026-11-18（第 6 節末、第 12 節：同一批第 2 段——兩步登記、之後再登記、動態插入的宣告）；2026-11-16（第 3 節 `ExclusiveWorld` 那一列、第 11 節：K0 `v8-arch-gyo2-nested-schedule`）；2026-11-14。Owner：架構（GYO2 重建會話）。**狀態：給使用者確認 System 契約用的說明頁。寫的是 `gyo2` 上已經能跑的程式（機制的骨架在 PR #225 併入；第 8 節的初始值宣告在分支 `claude/gyo2-funnel`），不是新設計。** 例子取自 `tests/common/kernel/SkeletonTests.cpp`。
 
 **本頁例子裡的型別（`Position`、`Velocity`、`Health`、`Arrival`、`Hit`、`Stats` 等）都是範例產品自己定義的，Engine 裡沒有。** Engine 提供的是 `Query`、`Res`、`Spawn`、`Registrar::InitialValue` 這些泛型的機制；元件叫什麼、有哪些、初始值怎麼算，都由產品決定。
 
@@ -667,6 +667,48 @@ K::SystemResult DropOnDeath(K::Query<K::Read<Health>, K::Read<K::Children>> hero
 - **不成立的關係**：父不活著、或指向自己時，那一筆不成立（原本有的 `ChildOf` 也拿掉），留一筆 `RejectedRelationship`（`World::Diagnostics<RejectedRelationship>()`、`World::RejectedRelationships()`），不是錯誤。網路複製時父比子晚到，等父到了再插入（網路複製那一批處理，照 lightyear 的 `PendingChildOf`）。Kernel 不查環。
 - **回滾**：兩個都登記（`rollback.Component<ChildOf>()`、`rollback.Component<Children>()`）——`Children` 的先後是歷史，只登記 `ChildOf` 時放回後順序可能和直跑不同（回滾頁 R-2 前提 8）。
 - **準備函式裡直接放**（`World::Insert`）也維護兩邊、連帶刪除；先放父再放子。
+
+### 19.1 自己的關係（`Registrar::Relationship<R>()`）
+
+（`v8-arch-gyo2-kernel-relationship-general`，使用者 2026-11-29 動工前核准；規則全文在 kernel [DI-KS 29～34](../kernel.zh-Hant.md#di-ks-29)。照 Bevy 的 `Relationship`／`RelationshipTarget`。）
+
+`ChildOf` 是 Kernel 內建的一種關係；作者用同一個入口宣告自己的。**Kernel 只提供機制、不定義關係的內容**：Kernel 只記「A 指向 B」、維護 B 上的清單、B 被刪時照宣告處理 A。下面的 `ItemIn`、`HeldItems`、「格子」都是範例產品自己定義的，Engine 裡沒有。
+
+背包裡的物品：物品指向裝它的實體（背包或角色），帶自己在第幾格；背包上的清單列出它裝的物品：
+
+```cpp
+struct ItemIn {
+    K::EntityId holder = 0;   // 目標欄
+    std::int32_t slot = 0;    // 作者的資料
+    static constexpr K::RelationshipKind kRelationship{.source = "ItemIn", .target = "HeldItems"};
+    static K::EntityId TargetOf(const ItemIn& v) noexcept { return v.holder; }
+};
+inline void HashValue(K::Hasher& h, const ItemIn& v) { HashValue(h, v.holder); HashValue(h, v.slot); }
+using HeldItems = K::RelationshipTarget<ItemIn>;   // 目標側：Kernel 的樣板，名字是作者取的
+
+r.Relationship<ItemIn>();   // 一次登記 ItemIn 與 HeldItems（owner 是你）
+```
+
+- **宣告在型別上**：`kRelationship` 寫兩個元件的名字、目標被刪時的動作 `.onTargetDespawn`、每個目標的來源數 `.sources`；`TargetOf` 告訴 Kernel 哪一欄是目標。只用 `r.Component<ItemIn>()` 登記、或把 `ItemIn`（含 `ChildOf`）當 `InitialValue` 的目標，都在編譯時失敗。來源側的 `HashValue` 自己寫（目標欄與資料欄都要進），目標側的由 Kernel 提供。
+- **兩種動作**：`OnTargetDespawn::Detach`（預設）——背包被刪，物品**留下**，`ItemIn` 被拿掉（每件物品的 OnRemove 照跑、讀得到自己的值；`Remove<ItemIn>` 的 observer 也照跑；掉到地上還是刪掉，遊戲在那裡決定）。`OnTargetDespawn::Despawn`——來源一起刪（`ChildOf` 就是這一種）。
+- **先後**：一個實體同時是幾種關係的目標時，先展開全部 `Despawn`（連帶刪的整棵子樹）、再處理 `Detach`，各照登記的順序（照 Bevy）。所以「角色是武器的 `ChildOf` 父、又是物品的 `ItemIn` holder」被刪時，OnRemove 的順序是：角色的全部 → 子（含子樹）→ 物品的 `ItemIn`。
+- **一對一**：`.sources = K::SourcesPerTarget::One`（例：`SeatedIn{seat}`，一個座位只坐一個人）。新的來源取代舊的：舊的那一格被拿掉、OnRemove 照跑（那時座位的清單還列著它）；同一個同步點兩個新乘客搶同一個座位，`(planPos, recSeq)` 大的坐下，另一個沒收過通知，直接拿掉、留一筆 `RejectedRelationship`（原因 `Displaced`）。座位要不要先查空不空，是遊戲的事。
+- **換格子＝同一個目標再插入**：`commands.Insert(item, ItemIn{bag, 7})`——值寫進去、`Changed<ItemIn>` 為 true，`HeldItems` 不動、順序不動。換到別的容器也是再插入：排到新容器的最後。來源側不能就地改（`Write<ItemIn>` 編譯失敗）。
+- **先搬再刪容器**：要把東西從要刪的容器搬走，在**同一個 System** 裡先插入新的 `ItemIn`、再刪容器——同一個階段裡有搬動紀錄的物品不被「拆開」，從 `ItemIn{舊容器}` 直接變成 `ItemIn{新位置}`，沒有 OnRemove／OnAdd、沒有「不在任何地方」的中間狀態。反過來「刪容器、在 OnRemove 裡放到地上」要到下一個同步點才套用，中間有一個同步點物品不在任何地方。Kernel 的「拆開」是不留懸空參照的底線，不是搬東西的路。
+
+```cpp
+K::SystemResult DropBag(K::Query<K::Read<HeldItems>> bags, K::Commands commands, K::Despawn despawn, K::Res<Dropped> ground) {
+    bags.ForEach([&](K::EntityId bag, const HeldItems& items) {
+        for (K::EntityId item : items) commands.Insert(item, ItemIn{ground->entity, 0});   // 先搬……
+        despawn.Entity(bag);                                                               // ……再刪
+    });
+    return {};
+}
+```
+
+- **一格放幾件、能不能雙持、同時鎖定多個目標**：遊戲規則，Kernel 不管（使用者 Q6）。一格一件由遊戲的放置 System 判；同時鎖定多個目標用「鎖定」中介實體各帶一個 `Targeting`。
+- **回滾**：要回滾就兩側都登記（`rollback.Component<ItemIn>()`、`rollback.Component<HeldItems>()`，回滾頁 R-2 前提 8）；不回滾的關係不登記。
+- **網路複製**：現在 net 複製不了任何關係的來源側（`ChildOf` 也一樣），由之後的 net 批處理。
 
 ## 20. 從別的 World 讀（Extract）
 
