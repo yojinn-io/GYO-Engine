@@ -9,5 +9,5 @@ float4 main(Mesh3DVarying input) : SV_Target0
 {
     const float3 first = meshTexture.Sample(meshSampler, input.uv).rgb;
     const float3 second = secondTexture.Sample(secondSampler, input.uv).rgb;
-    return float4(saturate(first + second * 0.5f), 1.0f) * input.color;
+    return float4(first + second * 0.5f, 1.0f) * input.color;
 }

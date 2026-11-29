@@ -188,12 +188,16 @@ TEST_CASE("sdl_gpu shaders: the tests' material shaders and the unlit one use wh
         const G::EmbeddedShader* shader = find(e.name);
         REQUIRE_MESSAGE(shader != nullptr, "[gm-abi-carried] " << e.name);
         CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && shader->resources.samplers == e.textures &&
-                       shader->resources.uniformBuffers == Abi::MaterialUniformBuffers(e.parameters, e.linear) &&
+                       shader->resources.uniformBuffers == (e.parameters ? 1U : 0U) + (e.linear ? 1U : 0U) &&
+                       Abi::MaterialUniformBuffersAccepted(shader->resources.uniformBuffers, e.parameters, e.linear) &&
                        shader->resources.storageTextures == 0 && shader->resources.storageBuffers == 0),
                       "[gm-abi-resources] " << e.name << ": a sampler per texture, the parameters' uniform and the linear colour's");
     }
     CHECK_MESSAGE((Abi::LinearColourSlotOf(false) == 0 && Abi::LinearColourSlotOf(true) == 1),
                   "[gm-abi-linear-slot] the linear colour after the parameters (slot 0 without, as the unlit one's)");
+    CHECK_MESSAGE((Abi::MaterialUniformBuffersAccepted(1, true, true) && Abi::MaterialUniformBuffersAccepted(0, false, true) &&
+                   !Abi::MaterialUniformBuffersAccepted(1, false, false) && !Abi::MaterialUniformBuffersAccepted(3, true, true)),
+                  "[gm-abi-linear-optional] a linear variant may leave the linear colour out; nothing else is taken");
 }
 
 TEST_CASE("sdl_gpu material: materials of other parameters draw their own pixels; one material's instances keep their colours") {

@@ -1468,8 +1468,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                if (!sampled) {\n                    ++tally.skippedDraws;\n                    continue;",
-   "replace": "                if (!sampled) {\n                    continue;",
+   "find": "                    ++tally.skippedDraws;\n                    tally.lastRefusal = \"a material's texture has no GPU texture, or is its pass's target\";",
+   "replace": "                    tally.lastRefusal = \"a material's texture has no GPU texture, or is its pass's target\";",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: a texture*",
    "expect": "\\[g3\\-tex\\-missing\\-counted\\]"

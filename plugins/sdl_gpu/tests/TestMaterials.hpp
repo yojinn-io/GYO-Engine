@@ -4,10 +4,10 @@
 // whole test executable (a render World's own table, as the Plugin's GPUSubmit reads it), and the built-in unlit
 // material of a texture as mesh_render makes it (Render::UnlitMaterial, its shaders' names given ids here).
 
-#include <algorithm>
 #include <cstdint>
 #include <string_view>
 
+#include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/ShaderAbi.hpp"
@@ -33,12 +33,10 @@ namespace GYO::Plugins::SDLGPU {
     return material;
 }
 
-// The index of material in the pass's materials, added when no equal one is there (as Queue3d puts each one once).
+// The index of material in the pass's materials, added when no equal one is there (render's AddMaterial, as Queue3d
+// puts each one once).
 [[nodiscard]] inline std::uint32_t Use(Engine::Render::Pass3D& pass, const Engine::Render::ExtractedMaterial& material) {
-    const auto found = std::find(pass.materials.begin(), pass.materials.end(), material);
-    if (found != pass.materials.end()) return static_cast<std::uint32_t>(found - pass.materials.begin());
-    pass.materials.push_back(material);
-    return static_cast<std::uint32_t>(pass.materials.size() - 1);
+    return Engine::Render::AddMaterial(pass.materials, material);
 }
 
 } // namespace GYO::Plugins::SDLGPU

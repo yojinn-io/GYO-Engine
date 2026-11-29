@@ -28,10 +28,9 @@ float4 LinearBytes(float4 colour)
     return float4(SrgbToLinear(colour.rgb), colour.a);
 }
 
-// The texel and the colour (bytes, Color8) as linear light, multiplied; alpha as it is.
+// Texture 0's texel and the colour (bytes, Color8) as linear light, multiplied; alpha as it is.
 float4 LinearTimes(float4 texel, float4 colour)
 {
-    const float3 light = linearColour.x > 0.5f ? texel.rgb : SrgbToLinear(texel.rgb);
-    return float4(light * SrgbToLinear(colour.rgb), texel.a * colour.a);
+    return LinearTexel(texel, 0) * LinearBytes(colour);
 }
 #endif

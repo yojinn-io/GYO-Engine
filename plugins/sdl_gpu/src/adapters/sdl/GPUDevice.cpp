@@ -314,8 +314,10 @@ struct GPUDevice::State {
     // The shaders full-screen passes and materials may name besides the embedded ones (GPUDevice::Create's more; a
     // generated table that outlives the device).
     std::span<const EmbeddedShader> more;
-    // The frame's shader names (the render World's RenderShaders), while a frame is recorded (DrawFrame).
+    // While a frame is recorded (DrawFrame): its shader names (the render World's RenderShaders) and, by id, the shader
+    // each names (nullptr: none, or one the device does not carry), resolved once at the frame's start.
     const R::RenderShaders* shaders = nullptr;
+    std::vector<const EmbeddedShader*> frameShaders;
     // The fragment shaders of full-screen passes and materials, made the first time a pass names them. Kept by the
     // shader (its name), never by a World's id.
     std::unordered_map<const EmbeddedShader*, SDL_GPUShader*> fragments;
@@ -542,10 +544,7 @@ struct GPUDevice::State {
     }
 
     // The shader of an id of the frame's RenderShaders; nullptr for none, and when the device carries none of its name.
-    const EmbeddedShader* ShaderOf(const R::ShaderId id) const {
-        const std::string* name = shaders != nullptr ? shaders->NameOf(id) : nullptr;
-        return name != nullptr ? FindShader(*name) : nullptr;
-    }
+    const EmbeddedShader* ShaderOf(const R::ShaderId id) const { return id.value < frameShaders.size() ? frameShaders[id.value] : nullptr; }
 
     // The name an id stands for, for the frame's refusals.
     std::string NameOf(const R::ShaderId id) const {
@@ -1103,14 +1102,19 @@ struct GPUDevice::State {
     // false: the uploads failed (error says why); the main picture then gets one pass that clears it, and no pass of
     // commands is recorded (frameTiming keeps them all unrecorded). frameTiming: the frame's (BeginFrame).
     bool DrawFrame(SDL_GPUCommandBuffer* cmd, const std::span<const R::TextureOp> asks, const std::span<const R::MeshOp> meshAsks,
-                   const R::RenderCommands& commands, const R::RenderShaders& frameShaders, const std::optional<Target>& main,
+                   const R::RenderCommands& commands, const R::RenderShaders& frameNameTable, const std::optional<Target>& main,
                    FrameTiming& frameTiming, FrameTally& tally, std::string& error, R::RenderFrameReceipt& receipt) {
-        // The shader names this frame's ids stand for, while it is recorded.
+        // The shaders this frame's ids stand for, while it is recorded: resolved by name once (index 0: none).
         struct FrameShaders {
-            const R::RenderShaders*& at;
-            ~FrameShaders() { at = nullptr; }
-        } const frameNames{shaders};
-        shaders = &frameShaders;
+            State& state;
+            ~FrameShaders() {
+                state.shaders = nullptr;
+                state.frameShaders.clear();
+            }
+        } const frameNames{*this};
+        shaders = &frameNameTable;
+        frameShaders.assign(frameNameTable.Count() + 1, nullptr);
+        for (std::uint32_t id = 1; id < frameShaders.size(); ++id) frameShaders[id] = FindShader(*frameNameTable.NameOf(R::ShaderId{id}));
         Frame frame;
         frameDraws.Clear();
         ApplyAsks(asks, frame, tally, receipt);
@@ -1330,6 +1334,8 @@ struct GPUDevice::State {
             std::optional<MeshColour> output;
             const R::ExtractedMaterial* material = nullptr;
             Abi::LinearColourUniform linearTexels{};
+            // Whether the draw's shader takes the linear colour uniform (a linear variant that declares it).
+            bool pushLinear = false;
             if constexpr (kColour) {
                 GYO_ASSERT(draw.material < materials.size() && "a 3D draw names a material of its pass");
                 material = &materials[draw.material];
@@ -1346,8 +1352,9 @@ struct GPUDevice::State {
                 }
                 GYO_ASSERT(fragment->stage == ShaderStage::Fragment && "a material's shader is a fragment shader");
                 GYO_ASSERT(fragment->resources.samplers == material->textures.size() && "a material has as many textures as its shader samples");
-                GYO_ASSERT(fragment->resources.uniformBuffers == Abi::MaterialUniformBuffers(!material->parameters.empty(), linearTarget) &&
-                           "a material's shader declares its parameters' uniform (when it has some) and, on a linear target, the linear colour's");
+                GYO_ASSERT(Abi::MaterialUniformBuffersAccepted(fragment->resources.uniformBuffers, !material->parameters.empty(), linearTarget) &&
+                           "a material's shader declares its parameters' uniform (when it has some) and, on a linear target, at most the linear colour's besides");
+                pushLinear = linearTarget && fragment->resources.uniformBuffers > Abi::MaterialParameterBuffers(!material->parameters.empty());
                 GYO_ASSERT(material->parameters.size() % 16 == 0 && "a material's parameters are float4 lanes (a multiple of 16 bytes)");
                 GYO_ASSERT((!linearTarget || material->textures.size() <= Abi::kMaterialLinearTexturesAtMost) &&
                            "a material drawn on a linear target has at most four textures (LinearColourUniform's lanes)");
@@ -1363,6 +1370,7 @@ struct GPUDevice::State {
                 }
                 if (!sampled) {
                     ++tally.skippedDraws;
+                    tally.lastRefusal = "a material's texture has no GPU texture, or is its pass's target";
                     continue;
                 }
                 output = MeshColour{fragment, on.format, draw.blend};
@@ -1395,7 +1403,7 @@ struct GPUDevice::State {
                     SDL_PushGPUFragmentUniformData(cmd, Abi::kMaterialParametersSlot, material->parameters.data(),
                                                    static_cast<std::uint32_t>(material->parameters.size()));
                 }
-                if (on.space == R::ColourSpace::Linear) {
+                if (pushLinear) {
                     SDL_PushGPUFragmentUniformData(cmd, Abi::LinearColourSlotOf(!material->parameters.empty()), &linearTexels, sizeof(linearTexels));
                 }
             }

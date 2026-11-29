@@ -1,7 +1,7 @@
 # 總宣告：渲染管線線（`v8-arch-gyo2-render-pipeline`）
 
 更新：2026-11-27（修訂 1：記入使用者的決定，第 12 節）。Owner：渲染管線線的任務卡（GYO2 主會話開）。
-**狀態：總宣告；第 11 節的決定點已由使用者決定（第 12 節），合併等使用者說「合併」。** 第 13 節 A1 小宣告：修訂 1（2026-11-27，設計審查與純淨 Code Review 之後）。 第 14 節 A2 小宣告（2026-11-27；修訂 1：設計審查與純淨 Code Review 之後，第 14.10 節）。 第 15 節 A3 小宣告（2026-11-28；修訂 1 第 15.8 節、修訂 2 第 15.9 節）。 第 16 節 A4 小宣告（2026-11-28；修訂 1 第 16.8 節、修訂 2 第 16.9 節）。 第 17 節 B1 小宣告（2026-11-29；2026-11-30 動工前核准，實作中；實作的補充第 17.11 節）。 這一階段只寫宣告與分批，不寫實作程式；各批開工前另寫小宣告（判定、測試、突變）。
+**狀態：總宣告；第 11 節的決定點已由使用者決定（第 12 節），合併等使用者說「合併」。** 第 13 節 A1 小宣告：修訂 1（2026-11-27，設計審查與純淨 Code Review 之後）。 第 14 節 A2 小宣告（2026-11-27；修訂 1：設計審查與純淨 Code Review 之後，第 14.10 節）。 第 15 節 A3 小宣告（2026-11-28；修訂 1 第 15.8 節、修訂 2 第 15.9 節）。 第 16 節 A4 小宣告（2026-11-28；修訂 1 第 16.8 節、修訂 2 第 16.9 節）。 第 17 節 B1 小宣告（2026-11-29；2026-11-30 動工前核准，實作中；實作的補充第 17.11 節、修訂 1 第 17.12 節）。 這一階段只寫宣告與分批，不寫實作程式；各批開工前另寫小宣告（判定、測試、突變）。
 
 **核心一句**（每一項都拿來對照）：**清單照原樣全做。Engine 只給「只有 Engine 做得到」的機制（畫到哪裡、pass 的先後、材質怎麼接 shader、光與影怎麼算）；PBR、tonemapping、後處理這些是 Engine 給的「預設規則」，作者可以換掉；遊戲自己的 shader、材質參數、哪個模式開哪些效果，是遊戲的資料。**
 
@@ -938,7 +938,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 7. **抽取與排隊**（`mesh_render`）：
    - `ExtractMeshes3d` 多讀 `MeshMaterial3d`：照第 5 點得到這個網格的 `Material3d`；每張貼圖經 `RenderImages::Use`（同現在），有一張還沒好就不畫（同現在的「圖還沒好」）；shader 名字經 `RenderShaders::Named`。結果是 `ExtractedMaterial{shader ids, parameters, textures 的 TextureId}`，`Extracted3dItems::materials` 一份一個（**以內容去重**：值相同就是同一份，不看來源是哪個指標），`Extracted3dItem::material` 是它的索引。
    - **IN-1 的鍵**：`BatchKey{mesh, material, blend, depthTest, depthWrite, cull}`——`texture` 換成 `material`（材質的內容，含它的貼圖）；pipeline 狀態仍逐項在鍵裡（它們決定 pipeline）。`Queue3d` 把 pass 用到的材質抄進 `Pass3D::materials`（照第一次用到的順序），draw 指它的索引。
-   - **以內容、不以身分**（偏離 Bevy，第 17.3 節表）：Bevy 比材質的 bind group（`core_3d/mod.rs:207`），兩個值相同的材質 asset 不併；gyo2 每幀抽的是值，值相同畫出來就一樣，併起來是對的，也不必追蹤身分。代價：每幀比較參數的 bytes（少量；RC-B1-4）。
+   - **以內容、不以身分**（偏離 Bevy，第 17.3 節表）：Bevy 比材質的 bind group（`core_3d/mod.rs:207`），兩個值相同的材質 asset 不併〔修訂 1 更正，第 17.12 節：bindless 時 Bevy 比的是 slab，值不同的材質也可以同一個 draw〕；gyo2 每幀抽的是值，值相同畫出來就一樣，併起來是對的，也不必追蹤身分。代價：每幀比較參數的 bytes（少量；RC-B1-4）。
 8. **後端**（`sdl_gpu`）：
    - pipeline 的鍵：`Pipeline3D{fragment, colour{format, blend}, depthTest, depthWrite, cull}`——`fragment` 是照目標的 `ColourSpace` 從材質選出的那一個 shader（取代原本的 `colour.space`：space 決定的就是選哪個 shader）。只寫深度的 pass 照舊沒有 fragment／顏色（`depth.frag`）。
    - 每個 draw：綁材質的貼圖（`SDL_BindGPUFragmentSamplers` 從 slot 0 起）、push 參數（slot 0）、線性 variant push `LinearColourUniform`（參數之後的 slot）；和上一個 draw 相同的就不重綁（同現在的貼圖）。shader 第一次用到時建（同全畫面 pass 的 `fragments`）。
@@ -946,7 +946,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
    - 沒有那個名字的 shader、沒有那種 variant、資源數對不上以外的失敗（SDL 拒絕 pipeline）：draw 跳過、計 `skippedDraws`（同全畫面 pass）。資源數對不上是 Programmer Error（第 4 點）。
 9. **`PassFullscreen::shader` 換成 `ShaderId`**（RC-A2-3 的前一半）：tonemapping pass 由 `ComposePasses` 經 `RenderShaders::Named("tonemapping.frag")` 拿 id（`ComposeCameraPasses` 多一個 `ResMut<RenderShaders>`）；後端 `NameOf` 之後照舊找內建表或 `more`。`GPUDevice::Create` 的 `more` 照舊（B2 改成 `ShaderData` 的路或拿掉，RC-A2-3 的後一半）。
 10. **`ReadsOf`** 取 draw 的材質的全部貼圖（白貼圖不算）；後端「取樣自己的目標」看材質的每張貼圖（RP-3、A2 的規則不變，只是讀的來源換了）。
-11. **RC-IN1 的解法**（第 10 節：「自訂 shader 要每實體 uniform 時的 `NoAutomaticBatching`」）：**不觸發**。材質的參數就是材質的 uniform；要每個實體不同的值，就給不同的材質（內容不同、IN-1 的鍵不同、不併），不需要關掉合批。`NoAutomaticBatching` 只在 shader 要讀 draw 以外的每實體資料（例：讀實例編號去查 storage buffer）時才需要——B1 沒有那種入口。RC-IN1 留著、條件改寫成那一句。
+11. **RC-IN1 的解法**（第 10 節：「自訂 shader 要每實體 uniform 時的 `NoAutomaticBatching`」）：**不觸發**。材質的參數就是材質的 uniform；要每個實體不同的值，就給不同的材質（內容不同、IN-1 的鍵不同、不併），不需要關掉合批。`NoAutomaticBatching` 只在 shader 要讀 draw 以外的每實體資料（例：讀實例編號去查 storage buffer）時才需要——B1 沒有那種入口。RC-IN1 留著、條件改寫成那一句。〔修訂 1 補上大量實體各自帶值時的條件，第 17.12 節〕
 
 **偏離 Bevy 的地方、理由與膠水**：
 
@@ -1060,4 +1060,21 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 6. **shader 格式**：裝置取「所有內建 shader」的格式交集（原本只取開機時建的那幾個）；內建的 unlit 兩個 shader 不再開機時建，第一次用到時經和全畫面 pass 同一個快取（以 shader、不以 id）建。
 7. **測試的 shader 多一個** `test_material_two_linear.frag`：第 17.5 節的三個只有一個帶兩張貼圖的，而且沒有線性 variant，抓不到「lane 1～3 不寫」；加了它，線性 target 上第二張貼圖照自己的 lane 取光（`[gm-linear-lanes]`）。
 8. **突變的數目**：`material_mutations.json` 新 19 個（宣告列 18 個，其中「鍵不含材質」「選 variant 不看 `ColourSpace`」兩個是既有突變的改寫：`in-key-texture` → `in-key-material`、`gh-unlit-bytes`；新加「沒有那種 shader 的 draw 不計數」與「pass 的材質一份一個」兩個）。門檻 20（4 條條文 × 5）以內。另有 9 個既有突變的 find 落在本批改過的行，照新程式改寫 find（守的性質不變）：`g3-texture-ignored`、`g3-texture-missing-not-counted`、`re-alpha-writes-depth`、`tm-label-shader-dropped`、`tm-timing-not-named`、`tm-frames-not-counted`、`tm-unmapped-recorded`、`tm-timing-not-begun`、`cp-hdr-tonemapping-whole`。
-9. **`gh-unlit-bytes` 的 expect** 改成資源數的斷言：線性 target 上選了 bytes 的 shader 時，它沒有宣告線性顏色的 uniform，後端先斷言、到不了像素的判斷。
+9. **`gh-unlit-bytes` 的 expect** 改成資源數的斷言：線性 target 上選了 bytes 的 shader 時，它沒有宣告線性顏色的 uniform，後端先斷言、到不了像素的判斷。〔修訂 1 改回像素的判斷，第 17.12 節〕
+
+### 17.12 修訂 1：設計審查與純粹 Code Review 之後（2026-11-30）
+
+審查兩份（主 checkout `build/evidence/v8-arch-gyo2-render-b1/`）：設計審查（Opus／high）Blocker 0、Should 5、Nit 6；純粹 Code Review（Fable／high）高 2、中 5、低 4。逐項處理在 dev_log `2026_11_30_gyo2_render_b1_material.zh-Hant.md`〈設計審查與純粹 Code Review〉。改了的（以這裡為準）：
+
+1. **線性 variant 不一定要宣告 `LinearColourUniform`**（設計 S1）：後端接受 uniform 數＝「參數的數」或「參數＋1」，有宣告才 push。沒有貼圖、用不到 lane 的線性 variant（只有參數的程序式材質）不必假裝讀它；DXC 剝掉沒用到的資源時也不會變成 Programmer Error。第 17.3 節第 4 點「資源數的契約」改成這兩種。`ShaderAbi::MaterialUniformBuffers` 換成 `MaterialUniformBuffersAccepted`。
+2. **`gh-unlit-bytes` 的 expect 改回 `[gh-unlit-linear]`**（設計 S4）：第 1 點之後 bytes 的 unlit shader（0 個 uniform）在線性 target 上被接受、不撞斷言，錯的是像素，由 H6 的像素判定抓。第 17.11 節第 9 點作廢。
+3. **和 Bevy 的對照更正**（設計 S2）：Bevy bindless 時 batch set 比的是 `material_bind_group_index.group`（slab），`slot` 放進每個實例的 `MeshUniform`（`bevy_pbr/src/render/mesh.rs:2941-2960`）——值不同、同型別的材質可以是同一個 draw。Godot 另有每實例的材質值（`instance_geometry_set_shader_parameter`，`servers/rendering/rendering_server.h:782`）。gyo2 的「每個實體不同的值＝不同材質」在大量實體時是每實體一個 draw，兩家都有避開的路。使用者決定的「以值合批」不變；RC 補上條件（下面）。
+4. **RC 的改寫與新增**：
+   - **RC-IN1**（再改寫）：shader 要讀 draw 以外的每實體資料 → `NoAutomaticBatching`；**大量實體各自帶材質的值**（每實體一個 draw 成為幀時間的主要部分）→ 每實例的參數 slot（Bevy 的 bindless slot、Godot 的 instance uniform），和 RC-B1-5 的 storage buffer 一起做。
+   - **RC-B1-4**（改寫）：每幀以值去重（`AddMaterial` 線性比較，N 個網格 M 種材質是 O(N·M)）或 `MaterialOf` 的複製成為抽取的主要成本 → 每幀以 hash(shader、參數、貼圖) 為鍵的索引；`MaterialOf` 有材質時不複製；unlit 的預設路直接組 `ExtractedMaterial`。
+   - **RC-B1-7**（新）：材質來自檔案（B2）或熱重載（B3）時，shader 的資源數和材質不符是資料錯誤 → 那個 draw 跳過、計數、`lastRefusal`（同沒有那種 variant 的處理），不再斷言。B1 的材質由 C++ 組，照全畫面 pass（A2）是 Programmer Error。
+5. **後端每幀解析一次 shader 的 id**（設計 N2、N3、純淨 M1）：一幀開頭照 `RenderShaders` 把每個 id 解析成後端帶著的 shader（以 id 為索引的表），draw 以索引取，不再每個 draw 以名字線性找；這張表只在一幀錄製的期間有效，仍以名字（shader）留快取、不跨 World。
+6. **突變**：新 `mt-material-state-ignored`（設計 N1：有材質時混合、深度、cull 取 `Mesh3d` 的），`material_mutations.json` 共 20 個（門檻 20）。
+7. **小處**：push 線性顏色處用同一個 `linearTarget`（N4）；貼圖沒有 GPU 物件時也寫 `lastRefusal`（純淨 L2）；`LinearTimes` 改用 `LinearTexel`＋`LinearBytes`；測試的 `Use` 改用 `AddMaterial`、測試 shader 的 `saturate` 對齊（純淨 L1）。
+
+不改的（理由在 dev_log）：使用者決定的 Q-B1-1、Q-B1-2 與五件（純淨 H1、M2）；`ExtractedMaterial` 的名字（純淨 M5）；`RecordMeshes` 先解析再畫（純淨 M4，跟 RC-B1-5 一起）；`Mesh3D.hlsli` 的 `meshTexture`（設計 N5）。

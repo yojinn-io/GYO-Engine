@@ -105,15 +105,21 @@ inline constexpr std::uint32_t kMesh3DFragmentSamplers = 1;
 // fragment uniform slot kMaterialParametersSlot (b0, space3); a shader without parameters declares none. Its linear
 // variant (the one drawn on a linear target) takes the Engine's LinearColourUniform at the slot after the parameters
 // (LinearColourSlotOf: slot 0 without parameters, so the unlit material's is as the A4 one; slot 1 with), lane i being 1
-// when texture i samples as linear light (so such a material has at most kMaterialLinearTexturesAtMost textures). A
-// backend asserts that the shader declares as many samplers as the material has textures and MaterialUniformBuffers
-// uniform buffers (a Programmer Error otherwise).
+// when texture i samples as linear light (so such a material has at most kMaterialLinearTexturesAtMost textures); a
+// linear variant that reads no lane (no texture to decode) need not declare it, and the backend pushes it only when it
+// is declared. A backend asserts that the shader declares as many samplers as the material has textures and a number
+// of uniform buffers MaterialUniformBuffersAccepted takes (a Programmer Error otherwise).
 inline constexpr std::uint32_t kMaterialFirstTextureSlot = 0;
 inline constexpr std::uint32_t kMaterialParametersSlot = 0;
 inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
 [[nodiscard]] constexpr std::uint32_t LinearColourSlotOf(const bool hasParameters) noexcept { return hasParameters ? 1 : 0; }
-[[nodiscard]] constexpr std::uint32_t MaterialUniformBuffers(const bool hasParameters, const bool linear) noexcept {
-    return (hasParameters ? 1 : 0) + (linear ? 1 : 0);
+// The parameters' uniform buffers a material's shader declares (one when it has parameters).
+[[nodiscard]] constexpr std::uint32_t MaterialParameterBuffers(const bool hasParameters) noexcept { return hasParameters ? 1 : 0; }
+// Whether a material's shader may declare this many uniform buffers: its parameters', and on a linear target (its
+// linear variant) the linear colour's too or not.
+[[nodiscard]] constexpr bool MaterialUniformBuffersAccepted(const std::uint32_t declared, const bool hasParameters, const bool linear) noexcept {
+    const std::uint32_t parameters = MaterialParameterBuffers(hasParameters);
+    return declared == parameters || (linear && declared == parameters + 1);
 }
 
 // ---- The depth-only pass (render-pipeline declaration section 14): the 3D pass's vertex input and uniform, no colour.

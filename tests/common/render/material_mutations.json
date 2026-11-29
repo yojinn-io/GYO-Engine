@@ -109,6 +109,19 @@
    "expect": "\\[mt\\-texture\\-waits\\]"
   },
   {
+   "id": "mt-material-state-ignored",
+   "what": "RD-16 (Q-B1-1 A): under a MeshMaterial3d the draw still takes the Mesh3d's blend, not the material's",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
+   "find": "        item.blend = material.blend;",
+   "replace": "        item.blend = m.blend;",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a Mesh3d without a MeshMaterial3d*",
+   "expect": "\\[mt\\-material\\-state\\]"
+  },
+  {
    "id": "mt-dedup-off",
    "what": "IN-1: materials of one value are not one (batching by identity: equal materials of two sources never join)",
    "guards": [
