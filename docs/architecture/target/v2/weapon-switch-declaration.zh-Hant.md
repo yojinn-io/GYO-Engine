@@ -8,7 +8,7 @@
 
 **排序：這批排在兩批之後**（HANDOFF `v8-arch-gyo2-inventory-u2-kernel-relationship` (3)）。
 
-- ① Kernel 通用 Relationship：`v8-arch-gyo2-relationship-general`，另開卡。
+- ① Kernel 通用 Relationship：`v8-arch-gyo2-kernel-relationship-general`（#387）。
 - ② I1：武器實體掛在玩家的裝備欄。
 - ③ 這批：換槍，切換 `ActiveItem`。
 - ④ 背包、容器、搜屍：I4 起。
@@ -29,6 +29,7 @@
   - 第二次：U2 的決定、排在 ①② 之後、不設計 `Loadout` 之類的暫代、以 #382 的 I1～I7 為準。
 - HANDOFF：
   - `v8-arch-gyo2-inventory-u2-kernel-relationship`
+  - `v8-arch-gyo2-inventory-u3`、`v8-arch-gyo2-inventory-u4`、`v8-arch-gyo2-inventory-u4-search-budget`（`gyo2` 3d76bbfa 起）
   - `v8-arch-gyo2-weapon-system-split`
   - `v8-arch-gyo2-weapon-model-u1-folders`
   - `v8-arch-gyo2-weapon-model-draw-hide-emptyhand`
@@ -69,6 +70,8 @@ base：`origin/gyo2` 的 `1e9b1b7d`（含 #381 的合併 `ba02aa57`）。
 | AK 的檔照交付放：`viewmodel/` 與 `world/` 各一份貼圖 | 使用者 2026-11-29「照交付放兩份」 |
 | AK 換彈聲 `magazine_in` 在 1.727 s：照 Nailer 的比例，1.887 s／3.733 s × AK 的 3.417 s | 使用者 2026-11-29「先照 Nailer 的比例」 |
 | 擺放（第一人稱的位置、第三人稱的握法）的初值由這張卡算，使用者看畫面調 | 使用者 2026-11-29「我算初值，你看畫面調」 |
+| U3 (a)：核心 PvP 的射釘槍也是武器實體，掛玩家裝備欄，彈藥與冷卻在武器上，開槍只有一條路。權威 digest 的組成會變；核心 PvP 的結果（位置、命中、血量）要逐位元相同，用 A/B 證明 | `v8-arch-gyo2-inventory-u3` |
+| U4 (a)：只回滾每一步輸入改的值（`ActiveItem`、`Magazine`、`WeaponTiming`）；撿起、丟下、搬動只在 Match 改，Client 不預測。使用者附帶要求防複製：只有 Server 生成、刪除物品，操作請求冪等，守恆測試 | `v8-arch-gyo2-inventory-u4`、`-u4-search-budget` |
 | 素材用 art-source 的 `patchwood_ak/version03/export/`。它符合素材標準第 3.1 節第 7 條：單位 100，Armature 與根物件縮放 1 | 前一批 dev_log「第三次交付」；使用者「b，第7條和讀檔檢查都加」 |
 
 ### 0.3 結論
@@ -82,10 +85,8 @@ base：`origin/gyo2` 的 `1e9b1b7d`（含 #381 的合併 `ba02aa57`）。
 - AK 做成全自動（第 3.3 節 I2）。
 - 換槍只在練習場（sandbox）開（第 3.5 節 L1）。
 - Engine 不改：剛體網格的零件照節點擺，renderer 已支援（`Pipeline3d.cpp:194-197`）。
-- 依賴 #382 還沒問的兩項：
-  - U3：核心 PvP 的射釘槍也變成武器實體。
-  - U4：只回滾每一步輸入會改的值，`ActiveItem` 在裡面。
-  - 這份照兩項的推薦 (a) 寫。使用者定成別的，第 4.2 節要改（第 9 節）。
+- #382 的 U3、U4 已定，都是 (a)，和這份原本的假設一致（第 0.2 節）。
+- 換槍不生成、不刪除物品，也不改 `ItemIn`：只改玩家身上的 `ActiveItem`，以及舊武器 `WeaponTiming` 的換彈中止。所以 U4 的防複製要求（物品操作的冪等、守恆）不經過這批的程式。第 5 節仍加一條守恆的確認：換槍前後，每把武器的 `ItemIn` 與總數不變。
 
 **要使用者決定的**：F、H、I、J、K、L 六項（第 3 節）。每項都有推薦；照推薦核准時寫「照推薦」即可。
 
@@ -308,7 +309,7 @@ W1 照 F1 另開一批，這一節不寫。下面三步都在 ①② 合併之�
 - 新 component `ActiveItem{slot, since}`，放在玩家身上。
   - 屬玩法組 `loadout_switch`：固定登記，組開著才放。
   - 公開複製：對手要知道你拿哪一把。
-  - 預測，在 U4 (a) 的回滾範圍裡。
+  - 預測，在 U4 (a) 的回滾範圍裡（`v8-arch-gyo2-inventory-u4`）。
 - 加一個收槍、拔槍的「目標」，記要換到哪一欄、收完才生效。放法：
   - A：`ActiveItem` 多一個 `target` 欄。
   - B：`slot` 在收完那一步才改。
@@ -397,6 +398,7 @@ W1 照 F1 另開一批，這一節不寫。下面三步都在 ①② 合併之�
 - 持有的輸入不會重複換。
 - 全自動按住會連發、照冷卻；Nailer 按住只開一槍。
 - 核心 PvP 配置下，沒有 `ActiveItem`，`select` 不理。
+- 守恆（U4）：反覆換槍、換槍中死亡與重生之後，每把武器的 `ItemIn` 不變，武器實體的總數不變。
 
 **預測**（rollback 測試）：
 
@@ -437,9 +439,9 @@ base＝② 合併後的 `origin/gyo2`。
 - **核心 PvP**：
   - `loadout_switch` 不開，只有 `PlayerInput` 多一個永遠是 0 的 `select`。
   - 先跑前一批的 `ab.py`：若 `PlayerInput` 的 hash 照「多一欄」改，每一幀的 digest 會變。
-  - 這時改用投影 probe：每一幀投影出舊的欄位，逐幀逐位元比較，預期全部相同。
-  - 舊的欄位：`PlayerBody`、`PlayerCombat`、`ShotRecord`、`HitRecord`、武器實體的 `Magazine`／`WeaponTiming`、`PlayerInput` 除了 `select` 以外的欄。
-  - 門與交互（#374 7.3 (a)）改 `PlayerInput` 時用的是同一種證明。
+  - 這時改用投影 probe：每一幀投影出結果，逐幀逐位元比較，預期全部相同。
+  - 比的是結果，照 U3 的要求：位置（`PlayerBody`）、命中（`ShotRecord`、`HitRecord`）、血量與生死（`PlayerCombat`），加上武器實體的 `Magazine`／`WeaponTiming`、`PlayerInput` 除了 `select` 以外的欄。
+  - 門與交互（#374 7.3 (a)）改 `PlayerInput` 時用的是同一種證明；U3 也指定這種比法（`v8-arch-gyo2-inventory-u3`）。
 - **練習場**：沒有可以逐位元比的基準（多了 `ActiveItem`），由第 5 節的規則測試與 rollback 測試確認。
 - 不同時停下回報，不改測試、不調資料去湊。
 - probe 放 `build/evidence/gyo2-weapon-switch/`，不進 repo。
@@ -477,9 +479,7 @@ base＝② 合併後的 `origin/gyo2`。
 ## 9. 未確認
 
 - **②、① 的定案**：`ActiveItem` 的欄位、`select` 的位置、起始裝備的格式、裝備欄的名字（`primary`、`secondary`），都照 #382 的暫定名寫。① 與 ② 的宣告定案後照它們改。
-- **U3**（核心 PvP 的射釘槍也是武器實體）、**U4**（回滾範圍）：#382 還沒問。這份照推薦 (a) 寫。
-  - U3 定 (b) 時：核心 PvP 不用武器實體，第 6 節的核心 PvP 證明改比 `PlayerCombat`。
-  - U4 定 (c)（不預測）時：第 4.2 節的「預測」拿掉，換槍慢一個 RTT。
+- **U3、U4**：已定，都是 (a)（`v8-arch-gyo2-inventory-u3`、`v8-arch-gyo2-inventory-u4`，`gyo2` 3d76bbfa 起）。這份的假設不用改，不再是未確認。
 - AK `Idle` 第 0 幀的錨點節點名，以及握把零件是哪個網格：第 4.3 節的初值要在第 3 步讀檔後才知道。
 - AK 的 TPS 和 FPS 是同一個模型（51 個網格）。第三人稱每個對手多 51 個網格的成本沒量過；沒觀測到問題就不處理。
 - Lyra 的 QuickBar／EquipmentDefinition 的細節：沒有源碼。
