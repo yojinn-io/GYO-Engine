@@ -1,6 +1,6 @@
 # L1 的警告關卡：事前宣告（`v8-arch-gyo2-ci-warning-gate`）
 
-任務卡，2026-11-29。**2026-11-29 使用者在 side chat 審第 10 節：Q1～Q4 都「照建議」**（主會話轉來，記在 gyo2 HANDOFF 75bdee29 的 `v8-arch-gyo2-ci-warning-gate-q1`～`-q4`）。**這不是動工前核准**：核准前不寫實作程式，等使用者在主會話核准。作者 Opus 5.5／high，不開子 agent。
+任務卡，2026-11-29。**2026-11-29 使用者在 side chat 審第 10 節：Q1～Q4 都「照建議」**（主會話轉來，記在 gyo2 HANDOFF 75bdee29 的 `v8-arch-gyo2-ci-warning-gate-q1`～`-q4`）。**2026-11-29 使用者在主會話核准動工**（「#384 #389 核准，動工」；HANDOFF 575a37c3 `v8-arch-gyo2-ci-warning-gate-approved`），第 1 節的基準清單一起確認。作者 Opus 5.5／high，不開子 agent。
 
 決定的出處：`docs/architecture/target/v2/HANDOFF.md` 的 `v8-arch-gyo2-ci-warnings-baseline`、`v8-arch-gyo2-ci-warnings-maybe-uninit` 兩列；`docs/dev_logs/2026_11_29_gyo2_ci_warnings.zh-Hant.md` 第 4、5 節與附錄 A。
 
@@ -103,7 +103,7 @@ L1 的建置有兩次：
 
 ## 5. annotation 的等級（Q4）
 
-GitHub 的上限是每個 step 10 個 warning、10 個 error，每個 job 50 個（**憑記憶，實作時查官方文件確認**）。新警告一律 `::error`（附檔案、行），超過上限的只進 step summary。
+GitHub 的上限是每個 step 10 個 warning、10 個 error（官方文件 REST「Check runs」的 `output.annotations` 說明；宣告初稿憑記憶寫的「每個 job 50 個」官方文件沒寫，實作時查過後更正）。新警告一律 `::error`（附檔案、行），超過上限的只進 step summary。
 
 | 選項 | 基準內的警告 |
 |---|---|
@@ -169,4 +169,4 @@ GitHub 的上限是每個 step 10 個 warning、10 個 error，每個 job 50 個
 
 出處：gyo2 HANDOFF `v8-arch-gyo2-ci-warning-gate-q1`～`-q4`（75bdee29）。第 6 節的基準檔照 Q1 B 的形式（檔案×種類 → 不重複行數）。
 
-還沒定：動工前核准（使用者在主會話）。第 1 節的基準清單（linux 5 個、macos 0、windows 0；不含 `Render.cpp:225`、C5051）也在那時一起確認。
+動工前核准：2026-11-29 使用者在主會話（見開頭），第 1 節的基準清單（linux 5 個、macos 0、windows 0；不含 `Render.cpp:225`、C5051）一起確認。
