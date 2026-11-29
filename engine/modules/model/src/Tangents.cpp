@@ -17,9 +17,9 @@ bool GenerateTangents(Mesh& mesh) {
     const bool skinned = !mesh.vertexJoints.empty() || !mesh.vertexWeights.empty();
     if (skinned && (mesh.vertexJoints.size() != vertexCount || mesh.vertexWeights.size() != vertexCount)) return false;
     if (std::any_of(mesh.indices.begin(), mesh.indices.end(), [&](const std::uint32_t i) { return i >= vertexCount; })) return false;
-    const std::optional<std::vector<std::array<float, 4>>> made = Detail::CornerTangents(mesh.positions, mesh.normals, mesh.uvs, mesh.indices);
-    if (!made) return false;
-    const std::vector<std::array<float, 4>>& corners = *made;
+    const std::optional<std::vector<std::array<float, 4>>> generated = Detail::CornerTangents(mesh.positions, mesh.normals, mesh.uvs, mesh.indices);
+    if (!generated) return false;
+    const std::vector<std::array<float, 4>>& corners = *generated;
     // A vertex no triangle names keeps a tangent of a unit length and a sign.
     std::vector<std::array<float, 4>> tangents(vertexCount, std::array<float, 4>{1.0F, 0.0F, 0.0F, 1.0F});
     std::vector<bool> given(vertexCount, false);
