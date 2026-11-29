@@ -1,0 +1,175 @@
+# 物品、裝備與武器規則表：統合宣告（`v8-arch-gyo2-inventory-integration`）
+
+任務卡（原 W1 卡）2026-11-29。這一份只寫**各系統的邊界與關聯**：共用的形狀由誰定、各系統依賴什麼、提供什麼、先後。各批自己的實作細節不寫在這裡，寫在各批的宣告（I1 的在 [inventory-i1-declaration.zh-Hant.md](inventory-i1-declaration.zh-Hant.md)）。**改共用形狀（基盤介面）的工作只放在這一份**；其他各份只引用這裡的編號（S1～S9），要改形狀時先改這一份、交使用者核准。核准前不實作。作者 Opus 5.5／high。
+
+出處：HANDOFF `v8-arch-gyo2-inventory-integration`（本份的職責與寫法）、`-weapon-data-a`／`-b`／`-c`／`-merge-into-i1`、`-save-loadout-rules`、`-authority-hash-not-fixed-needs`、`-relationship-mechanism-only`、`-inventory-u1`～`-u6`、`-inventory-u4-search-budget`、`-kernel-relationship-q1`～`-q6`、`-weapon-switch-review-1`～`-7`、`-weapon-switch-l`、`-dialogue-not-shop`；批次表 `rebuild-batch-plan.zh-Hant.md` 的「Kernel 通用 Relationship」那一列（I1 起的順序）；#387（`claude/gyo2-kernel-relationship-general`，head `a909f6ba`）、#384（`claude/gyo2-weapon-switch`，head `b9dfeb4e`）、#382 背包研究 `inventory-equipment-research.zh-Hant.md`。
+
+---
+
+## 0. 前提、原則、結論
+
+### 0.1 用遊戲的例子
+
+新玩家第一次進遊戲，身上什麼都沒有。他進訓練圖，地上擺著一把射釘槍，按 E 撿起來，射釘槍掛到他的主武器欄。他在訓練圖結算，存檔的「身上」寫進這把槍和彈匣裡的釘子。之後他進 PvP，Client 把「身上」交給 Match，Match 在他的主武器欄生成一把射釘槍實體。他打完一局活著結算，Match 把結果傳回，Client 寫回存檔；他中途退出就等於死亡，「身上」已經空了。之後有了商人，他也可以找商人拿一把射釘槍和 120 發。
+
+這段路上每一步都碰到同一組形狀：武器規則表（射釘槍的數值與兩個視角的檔）、物品實體（地上那一把、主武器欄那一把是同一個實體）、裝備欄（`ItemIn{holder, slot}`）、拿著哪一把（`ActiveItem`）、進場的「身上」（存檔與 Match 之間交的那一份）。這一份把它們一次定好，讓 I1、存檔批、換槍、撿起、商人各自只做自己那一段。
+
+### 0.2 已定的前提（這份宣告不推翻）
+
+| 前提 | 出處 | 掛在它上面的 |
+|---|---|---|
+| 每個物品一個實體；地上、背包、身上是同一個實體換 component，編號與實例狀態不變 | `-inventory-u1` (a) | S3、S4、第 3 節 |
+| `ItemIn{holder, slot}` 建在 Kernel 通用 Relationship 上；角色本身是 holder，身上的格子（主／副武器…）＝裝備欄，也用 `ItemIn`，不另做 `Loadout` | `-inventory-u2-kernel-relationship` (1)(2) | S4、S5 |
+| 核心 PvP 的射釘槍也是武器實體、掛裝備欄；彈藥與冷卻在武器上；開槍只有一條路。核心 PvP 的**結果**（位置、命中、血量）逐位元相同，digest 組成可以變 | `-inventory-u3` (a) | S3、第 3 節、I1 第 6 節 |
+| 只回滾每 tick 輸入改的值（`ActiveItem`、`Magazine`、`WeaponTiming`）；撿、丟、搬只在 Match 改，Client 照收到的寫；防複製六條 | `-inventory-u4` (a)＋附帶要求 | S3、S4、S6 |
+| `slot` 是 `ItemIn` 的資料（整數），格子版（I5）只改 `slot` 的編碼，不動 Kernel | `-inventory-u5` (a) | S4 |
+| 武器規則表 `weapons/weapons.json`：遊戲裡有哪幾種武器、數值從哪裡讀；列幾把都可以，現在只有 Nailer；不管玩家帶什麼、不管模式能用什麼；模式設定不提武器 | `-weapon-data-b` (1) | S1、S9 |
+| 不用過渡期寫法（沒有 `HeldWeapon()`、沒有「清單只准一把」）；這是整體設計 | `-weapon-data-b` (2) | 全部 |
+| 只有訓練圖在地上擺一把武器讓玩家撿；PvP 地圖不這樣做 | `-weapon-data-b` (3) | S8、第 2 節 |
+| W1 併進 I1，當 I1 的第一步（推翻 F1） | `-weapon-data-merge-into-i1` | 第 2 節 |
+| 程式裡不留武器的預設數值 | `-weapon-data-a`（A1） | S1 |
+| `weapon.json` 寫上第一人稱、第三人稱定義檔，Client 從 `weapon.json` 找到它們 | `-weapon-data-c`（C3） | S1 |
+| 存檔放 Client，單機與聯機共用；分「身上」與「倉庫」，進場與結算只動「身上」；聯機進場時「身上」交給 Match、等 Match 回覆收到才從存檔刪；結算時 Match 傳回、Client 寫；中途退出＝死亡＝全丟；單機死亡、中途退出都不丟；Match 不留玩家資料、但有資料結構與 codec；新玩家沒有預設裝備，商人給射釘槍＋120 發（賣出價值 0、可重複領）；模式設定不放起始裝備、不限制能帶什麼；拿掉 Gateway D7 的存檔服務 | `-save-loadout-rules` | S7、第 2 節 |
+| 換槍只依賴「裝備欄裡有 N 把武器實體」；`ActiveItem` 固定登記、一律存在；只有一把時 `select` 不理；不設玩法組 | `-weapon-switch-review-2a`、`-2b` | S6、第 2 節 |
+| 順序：#387 → net 批 → I1（含 W1）→ 存檔批 → 換槍 #384 → I4 起；存檔批和換槍的先後沒另外指定 | `-weapon-switch-review-7`、`-weapon-data-merge-into-i1` | 第 2 節 |
+| 商店 NPC 的對話和商品是兩個系統；台本最多發事件 | `-dialogue-not-shop` | S9 |
+
+### 0.3 兩條原則怎麼落到形狀上
+
+- **權威 hash 不依賴固定需求**（`-authority-hash-not-fixed-needs`）：武器有幾種、裝備欄有幾格、身上帶幾件，全部來自資料（S1、S2、S5、S7）。程式裡沒有「兩把」「主／副」這種常數；每一幀的權威 digest 走過世界裡現有的實體與 component（`PvpWorld.cpp:60` 起的 `HashValue`），表的雜湊逐項走過（帶數量）。一格、N 格、零件都成立。
+- **關係只提供機制**（`-relationship-mechanism-only`）：Kernel（#387）只提供「A 指向 B、B 上的反向清單、B 被刪時照宣告處理 A」（`Relationship.hpp:46-69`、`:169`，head `a909f6ba`）。`ItemIn`、`HeldItems`、「物品」「欄位」「能放什麼」全部在遊戲（`games/object_fps_pvp/`），由遊戲用 `Registrar::Relationship<ItemIn>()`（`Registry.hpp:225`）自己宣告。
+
+### 0.4 結論
+
+1. 共用的形狀有九個（S1～S9，第 1 節）。每一個寫明**誰定義**（第一個引入它的批）、**誰讀**、**誰之後會擴充**。
+2. I1 提供 S1～S6 與 S7 的 Match 端入口；存檔批提供 S7 的 Client 端與 wire、結算；撿起批提供 S8；商人批提供 S9；換槍只擴充 S6 與 S1 的欄位（第 2 節）。
+3. 要使用者決定的有 A～E 五點（第 5 節）。最大的一點是 **B：I1 合併後到「有人拿得到槍」之間有空窗**——不用過渡期寫法，就要決定空窗多長、哪幾批要緊接著合。
+
+---
+
+## 1. 共用的形狀（S1～S9）
+
+名字是本份定的；欄位的細節（JSON 鍵名、讀檔錯誤、Codec 位元組）由引入它的批定，改了形狀（多一種東西、少一個欄、意思變了）才回到這一份。
+
+| # | 形狀 | 長相 | 定義者（引入的批） | 讀的 | 之後擴充 |
+|---|---|---|---|---|---|
+| **S1** | 武器規則表 | `weapons/weapons.json`（安裝清單，照 `maps/arenas.json`）列 `weapons/<w>/weapon.json`；`weapon.json` 有 `rules`（6 欄：傷害、最大傷害、射程、彈匣、冷卻、換彈，全部必填、程式不留預設）、`viewmodel`（第一人稱定義檔）、`world`（第三人稱定義檔），路徑相對武器資料夾 | **I1 第 1 步（W1）** | `UseWeapons`、`JudgeShots`、重生補彈匣、HUD、Client 的第一人稱與第三人稱、`rulesDigest` | 換槍：`rules` 加 `hide_seconds`、`draw_seconds`、`automatic`；清單加 AK |
+| **S2** | 物品定義表 | `items/items.json`（安裝清單）列 `items/<i>/item.json`；`item.json` 有穩定的 `id`（存檔用）、`slots`（能放哪種欄）、`weapon`（武器規則表裡的一把，選填）、之後的 `stack`、`container`、`armor` | **I1** | 生成物品實體、放進欄時的檢查、存檔、商人、撿起 | 商人（彈藥：`stack`）、I4（`container`）、I6（`armor`） |
+| **S3** | 物品實體 | 每件物品一個實體：`Item{definition}`（S2 的索引，決策資料、公開）；武器另有 `Magazine{rounds}`（私人、回滾）、`WeaponTiming{nextShotTick, reloadEndTick}`（私人、回滾）。`PlayerCombat` 拿掉 `ammo`、`nextShotTick`、`reloadEndTick` | **I1** | `UseWeapons`、`JudgeShots`、HUD、存檔、撿起 | 撿起：`OnGround`；商人：`Stack`；I6：`Durability` |
+| **S4** | 物品在哪裡 | `ItemIn{holder, slot}`：遊戲宣告的關係（`kRelationship{.source="ItemIn", .target="HeldItems"}`，`OnTargetDespawn::Detach`、`SourcesPerTarget::Many`）；`using HeldItems = RelationshipTarget<ItemIn>;` 在 holder 上由 Kernel 維護。不回滾。搬動＝重新插入一個 `ItemIn`（#387 的「換目標或改資料欄＝再插入」） | **I1**（建在 #387 上；複製靠 net 批） | 所有讀「誰身上有什麼」的 System | I4：holder 可以是容器；I5：`slot` 的編碼 |
+| **S5** | 裝備欄 | 角色資料 `characters/<c>/character.json` 加裝備欄的清單（每格一個名字與種類，例 `primary`、`secondary`）；`ItemIn.slot`＝這個清單的第幾格（1 起算，0 不用）；物品定義的 `slots` 寫能放哪種格 | **I1** | 生成物品實體、放進欄的檢查、`ActiveItem`、換槍的 `select`、撿起 | I6：護甲欄、背包欄 |
+| **S6** | 拿著哪一把 | `ActiveItem{slot}`，在玩家身上，固定登記、一律存在；生成與重生時＝第 1 個有武器的格，裝備欄沒有武器時＝0（空手）；公開複製、回滾 | **I1**（決策點 A） | `UseWeapons`、`JudgeShots`、HUD、第一人稱與第三人稱畫哪一把 | 換槍：加 `since` 與收槍、拔槍的目標（#384 第 4.2 節），`select` 輸入 |
+| **S7** | 進場的「身上」 | 一份清單，每件：物品 `id`（S2）、放在哪一格（S5 的名字）、實例狀態（武器的 `Magazine`；之後的 `Stack`）。同一份資料有三個用處：存檔的「身上」、Client 交給 Match 的 wire、Match 結算傳回的結果 | 形狀：**本份**；Match 端入口「照清單生成物品實體、掛進裝備欄」：**I1**；Client 端讀寫、wire、回覆、結算：**存檔批** | Match 的入場、單機的入場、存檔、測試與 A/B | 倉庫（存檔批，只在存檔裡、不進場） |
+| **S8** | 地上的物品 | 物品實體沒有 `ItemIn`、有 `OnGround{位置、朝向}`；撿起＝拿掉 `OnGround`、插入 `ItemIn`，同一個實體。訓練圖的那一把是 scene 物件（玩法組 `pickups`，照 `games/object_fps_pvp/docs/scene-format.zh-Hant.md`；scene 物件兩端用同一個 id 放好，`Scene.hpp:3-7`、`:22-27`） | **撿起批（I2）** | 交互（`Interacted`）、`Walls`、可見性 | 死亡掉落（I2 的模式規則）、戰利品點（I7） |
+| **S9** | 給物品的人（商人） | 商人的資料檔（給什麼、價錢）；和對話台本分開（`-dialogue-not-shop`）：對話最多發「打開商店」事件，交易由商店系統做；給的東西照 S7 的一件生成物品實體、插入 `ItemIn` | **商人批** | 交互、商店 UI、存檔（結算時才寫進「身上」） | 倉庫、買賣 |
+
+**刻意不放進共用形狀的**：`ActiveItem` 的換槍狀態（#384 自己的）、存檔檔案的外層格式（存檔批自己的，只要求「身上」的每件長得像 S7）、商店 UI、翻找的預算（I4）。
+
+**模式配置（#367）在這些形狀裡的位置**：模式**不**列武器、物品、起始裝備，也**不**限制能帶什麼（S1、S2 是遊戲內容，S7 來自存檔）。模式仍可以帶**規則**（例：死亡掉不掉、重生補不補彈匣、備彈從哪裡扣），這些是「怎麼玩」，不是「能帶什麼」。`mode-config-declaration.zh-Hant.md:181`、`:265` 怎麼改見決策點 E。
+
+---
+
+## 2. 各系統：依賴、提供、先後
+
+### 2.1 總覽
+
+```text
+物品與裝備（統合：本份）
+├─ #387 Kernel 通用 Relationship｜提供 Registrar::Relationship<R>、RelationshipTarget<R>、Detach／Despawn、Many／One
+├─ net 批｜提供 作者關係的複製（ItemIn 到 Client）、目標晚到時等
+├─ I1（含 W1）｜提供 S1～S6、S7 的 Match 端入口；核心 PvP 的射釘槍變成實體
+├─ 存檔批｜提供 S7 的 Client 端、wire、回覆、結算；拿掉 D7
+├─ 撿起批 I2｜提供 S8、訓練圖的那一把
+├─ 換槍 #384｜擴充 S1（hide/draw/automatic、AK）、S6（since、目標、select）
+├─ 商人批｜提供 S9、彈藥物品（S2 的 stack、S3 的 Stack）
+└─ I4 起（容器、格子、護甲、戰利品）
+```
+
+### 2.2 關聯表
+
+| 系統 | 依賴（形狀／前一批） | 提供 | 不做 | 先後 |
+|---|---|---|---|---|
+| **#387 Kernel 通用 Relationship** | — | `Registrar::Relationship<R>`（`Registry.hpp:225`）、`RelationshipTarget<R>`（`Relationship.hpp:169`）、`OnTargetDespawn`（`:46`）、`SourcesPerTarget`（`:54`）、`RejectedRelationship`（`:247`）；來源只能插入或拿掉、不能就地寫（`:219`） | 物品、欄位的概念（P15） | 已實作，等 L1 |
+| **net 批**（代號開卡時定） | #387 | 作者宣告的關係（`ItemIn`）在 Client 上照收到的寫；目標還沒到時等（KR 的 K8；#387 宣告第 6.9 節） | 物品的規則 | #387 之後、I1 之前 |
+| **I1**（`v8-arch-gyo2-inventory-i1`） | #387、net 批 | S1（W1）、S2、S3、S4、S5、S6；S7 的 Match 端入口（單機與聯機同一條）；`UseWeapons`、`JudgeShots`、重生、HUD、第一人稱與第三人稱改讀物品實體；C3 的 Client 讀法；`rulesDigest` 收 S1、S2 | Client 存檔、wire 上的「身上」、結算（存檔批）；`OnGround`、撿起（I2）；商人；換槍的收槍拔槍與 `select`（#384） | net 批之後 |
+| **存檔批**（`v8-arch-gyo2-save-loadout`） | I1 的 S2、S7 入口 | Client 存檔的「身上」與「倉庫」；聯機進場時把「身上」交給 Match、等回覆才刪；結算時 Match 傳回、Client 寫；單機進場讀、結算寫；**結算是什麼**（決策點 C）；拿掉 `PlayerSave.hpp`、`SaveSync.hpp`、`MatchSaves`（Gateway D7） | 物品的形狀（照 S2、S7） | I1 之後 |
+| **撿起批 I2**（`v8-product-pvp-pickup-drop`，#382 第 7.2 節） | I1 的 S3、S4、S5；交互（`Interaction.hpp`，`Interacted`） | S8；訓練圖 scene 的那一把（只在 `pvp_training_v1` 的 scene，玩法組只在 `sandbox` 模式開，`modes/sandbox.json:9-13`）；同一步兩人撿同一把的固定順序；守恆測試從這一批開始；死亡掉落的模式規則 | PvP 地圖擺武器 | I1 之後（和存檔批的先後：決策點 B） |
+| **換槍 #384** | I1 的 S1、S5、S6（裝備欄有 N 把） | AK；S1 的 `hide_seconds`、`draw_seconds`、`automatic`；S6 的 `since` 與目標；`PlayerInput.select`、hold `Fire`；第一人稱多把切換、第三人稱 `sockets`／`grip` | 裝備從哪裡來（照 S7）；`ActiveItem` 的存在與初值（I1） | I1 之後；和存檔批的先後未指定 |
+| **商人批**（代號開卡時定） | I1 的 S2、S3、S7；存檔批（結算才寫進存檔）；交互 | S9；彈藥物品（`items/nail_ammo/item.json` 之類，S2 的 `stack`、S3 的 `Stack`）；備彈從身上扣的規則（決策點 D） | 對話台本的內容（`-dialogue-not-shop`） | 存檔批之後 |
+| **#367 模式配置** | — | 模式的規則表（`movement`、`damage`）與玩法組；**不列**武器、物品、起始裝備 | 能帶什麼 | `:181`、`:265` 的改寫在 I1 的 PR（決策點 E） |
+| **I4 起** | 以上 | 容器、翻找、格子、護甲、戰利品點 | — | #384 之後（批次表） |
+
+### 2.3 換槍 #384 的宣告要跟著改的地方（給 #384 卡，本卡不改它的分支）
+
+- 第 2.2 節「模式規則表有 `weapons`（W1）與 `items`（I1）」→ 遊戲內容的兩張安裝清單（S1、S2），模式不列。
+- 第 4.1 節「AK 的武器與物品定義放進 W1／I1 定的定義清單」→ AK 加進 `weapons/weapons.json` 與 `items/items.json`，兩個模式的 json 都不動；`rulesDigest` 因清單多一把而變。
+- 第 4.1 節「裝備怎麼放」的 T1 → 用 I1 的 S7 入口；S2、S4（暫時的開發參數、I1 的暫時給法）不再需要：I1 沒有暫時給法。
+- 第 4.2 節 `ActiveItem{slot, since}` → `ActiveItem{slot}` 由 I1 引入（決策點 A），#384 加 `since` 與目標。
+- 第 4.3 節「`PresentationContent::viewmodels` 從 `weapon.json` 的視角索引讀、拿掉 `kViewmodelWeapon`」→ I1 已做（C3）；#384 只做多把同時載入後的切換顯示與收槍拔槍片段。
+- 第 6 節「只拿 Nailer 的場次」→ 用 S7 入口給每個玩家一把 Nailer（I1 第 6 節的同一個做法）。
+
+---
+
+## 3. 成熟方案（源碼）
+
+本機版本：Bevy `6a911653f`、flecs `09790b5f7`（v4）。Bevy 是主參考（`v8-arch-gyo2-hierarchy-bevy-and-primary-reference`）。
+
+| 問題 | Bevy | flecs | 其他 | GYO 怎麼取 |
+|---|---|---|---|---|
+| 物品在哪裡 | 來源側一個 component 存目標，目標側的集合由 hook 維護（`crates/bevy_ecs/src/relationship/mod.rs:150-215`、`:219-260`）；一個實體同一種關係只能指一個目標（`:32`） | `ContainedBy` 登記成 `flecs::Exclusive`（`examples/cpp/game_mechanics/inventory_system/src/main.cpp:279-281`），搬動＝重新 add、舊的 pair 被取代（`:153-154`） | — | S4：#387 照 Bevy 的形；一個 `ItemIn`＝天生 Exclusive |
+| 關係帶資料（`slot`） | 可以：多欄時標出目標欄（`mod.rs:43-47`），但**其他欄必須 `Default`**、helper 會把它們填成預設（`macro_logic/src/component.rs:441-446`），而且 relationship component 一律 `Immutable`（`component.rs:310-312`），改值＝重新插入 | pair 的第一個元素是 component 時帶資料（`docs/Relationships.md:877-882`） | lightyear `ControlledBy` 也標 immutable（`crates/replication/replication/src/control.rs:52`） | S4：`slot` 是 `ItemIn` 的欄；#387 也是「只能插入或拿掉、不能就地寫」（`Relationship.hpp:219`），搬格子＝再插入，和 Bevy 一致 |
+| 容器被刪時 | 預設拿掉來源上的關係、來源留下（`mod.rs:307-327`）；`linked_spawn` 才一起刪（`:82-94`） | `OnDeleteTarget` 的 `Remove`（預設）／`Delete`／`Panic`（`docs/ComponentTraits.md:319-333`） | — | S4：`Detach`（屍體、背包被刪時物品留下，#382 第 3.3 節） |
+| 定義是資料、實例是實體 | 定義是 `Asset`，實體上放 `Handle<T>`（`examples/asset/custom_asset.rs:64-65`） | prefab＋`IsA`，實例預設複製值（`docs/ComponentTraits.md:1257-1269`）；實例反查種類（`main.cpp:40-88`） | Unity Entities 的 blob asset 由 component 引用（`com.unity.entities/Documentation~/blob-assets-concept.md:7-9`）；Mass 的 shared fragment（`MassSample/README.md:168`） | S2、S3：`Item{definition}` 指到內容表，數值不複製到實體上（同 Bevy 的 handle、Unity 的 blob）；實例自己的狀態（`Magazine`）才在實體上 |
+| 「裝備中」 | 沒有範例 | `Active` tag，不限一件（`main.cpp:14`、`:332-335`），**沒有欄位編號** | Unity ghost group 只講撿、丟、帶三把（`com.unity.netcode/Documentation~/ghost-groups.md:40-41`） | S5：欄位編號放 `ItemIn.slot`，欄的清單放角色資料（#382 第 3.3、3.5 節） |
+| 「多件中拿著一件」 | 沒有 | 沒有 | 四家都沒有 | S6：`ActiveItem{slot}` 在玩家身上（#382 第 3.3 節）；不是關係，因為它指的是欄、不是實體（欄空了它還在） |
+
+**和別家不同的地方**：
+
+1. **欄位編號**：四家都沒有「關係上帶欄位編號」的範例。GYO 照 Bevy「關係帶資料」與 flecs「pair 帶資料」的能力放 `slot`，欄位的意思由遊戲定（P15）。膠水：`slot` 在 `ItemIn` 裡、不是 Bevy 那種 `Default` 填的欄——GYO 的入口是插入整個 `ItemIn`，沒有 Bevy `with_related` 那種只給目標的 helper，所以不會被填成 0。
+2. **`ActiveItem` 不是關係**：Bevy 一對一關係（`mod.rs:67-80`）也能表示「唯一拿著的」，但它指向實體；換槍要的是「換到第 n 格」、格空了也要記得，所以放欄的編號。這是 #382 研究時的形，#384 已照它寫。
+
+#382 引用的源碼行號核對結果（偵察，Opus／high）：大部分相符；兩處要更正、記在第 6 節。
+
+---
+
+## 4. 測試與驗收的分工
+
+| 驗什麼 | 在哪一批 |
+|---|---|
+| S1、S2、S5 的讀檔（每種錯誤一案）、`rulesDigest` 收表 | I1 |
+| 核心 PvP 結果逐位元相同（每個玩家用 S7 入口拿一把 Nailer） | I1（第 6 節） |
+| 「身上」交給 Match、回覆、刪、結算寫回、中途退出＝全丟；單機不丟 | 存檔批 |
+| 守恆（每件物品恰在一處）、同一步兩人撿同一把 | I2 起（#382 第 12.5 節） |
+| 裝備欄有 0～3 把時的換槍 | #384（測試用 S7 入口給裝備，T1） |
+| 商人可重複給、給的東西結算後進存檔 | 商人批 |
+
+---
+
+## 5. 要使用者決定的點
+
+| # | 問題 | 選項 | 推薦 | 證據 |
+|---|---|---|---|---|
+| **A** | `ActiveItem` 由誰引入 | **(A1) I1 引入 `ActiveItem{slot}`**（固定登記、初值＝第 1 個有武器的格），I1 的開槍就讀它；#384 只加 `since`、目標與 `select` (A2) 照 #384 原稿由換槍引入，I1 的開槍讀「主武器欄」 | **(A1)**。機制：(A2) 的「讀主武器欄」就是一種 `HeldWeapon()`，換槍時再拿掉——`-weapon-data-b` (2) 不要過渡期寫法。(A1) 的 `ActiveItem` 和 #384 定的初值規則相同（#384 第 4.2 節「生成或重生時，`slot`＝第 1 個有武器的欄」），換槍只是讓它會變。取捨：I1 多一個回滾、複製的 component；#384 的宣告要改一處（第 2.3 節） | #384 第 4.2 節；#382 第 3.3 節 |
+| **B** | I1 合併後「有人拿得到槍」之前的空窗 | **(B1) I1 → I2（撿起＋訓練圖那一把）→ 存檔批，三批緊接著合**；這段期間 gyo2 上只有訓練圖拿得到槍（I2 之後），PvP 要等存檔批把「身上」帶進場；測試與 A/B 一律用 S7 入口給裝備，不受影響 (B2) 存檔批先於 I2：存檔批合了以後，「身上」還是空的（沒有撿起、沒有商人），要手寫存檔才有槍 (B3) 把存檔批的「身上」交接併進 I1 | **(B1)**。機制：照使用者的「只有訓練圖擺武器」，拿到第一把槍的路是撿起；「身上」要有東西，就得先有撿起再有結算。三批之間沒有任何暫時程式，空窗只是 gyo2 上的玩法暫時玩不到。(B2) 讓存檔批的驗收只能靠手寫存檔；(B3) 讓 I1 變得更大（I1 已含 W1）。取捨：(B1) 改了使用者定的順序（原本 I1 → 存檔批 → 換槍，I2 在 I4 一組），I2 要提前；空窗期間不做 PvP 實機試玩 | `-weapon-switch-review-7`；`-weapon-data-b` (3)；#382 第 7.1 節 |
+| **C** | 「結算」是什麼（`-save-loadout-rules`「在遊戲結算（現在還沒有）時寫入」） | **(C1) 存檔批定一個「結算」事件**，誰發由遊戲流程與模式規則定；這一輪：訓練圖（單機與聯機）的 Esc「撤離」＝結算；核心 PvP 沒有局的結束，聯機離開＝死亡＝全丟（照規則） (C2) 訓練圖離開不結算，只有之後的撤離點、局結束才結算（訓練圖撿的槍帶不走，要等商人或撤離模式） | **(C1)**。機制：沒有結算，撿到的槍永遠進不了存檔，B 的那條路走不通。現在的「撤離」只是回選單（`games/object_fps_pvp/docs/game-flow-declaration.zh-Hant.md:104`）。取捨：訓練圖聯機時 Esc 撤離就能把東西帶走，和「聯機中途退出＝死亡」的界線靠「撤離＝結算、斷線與強制關閉＝離開」分開——要使用者確認這條界線 | `-save-loadout-rules`；`game-flow-declaration.zh-Hant.md:104` |
+| **D** | 120 發彈藥（備彈）什麼時候變成物品 | **(D1) 商人批**一起做：彈藥物品（`stack`）、換彈從身上扣；I1 照現行「備彈無限、換彈補滿彈匣」 (D2) I1 就做備彈物品與扣除 | **(D1)**。機制：I1 要證明核心 PvP 結果逐位元相同（U3），現在核心 PvP 是無限備彈；備彈一改，結果就不同，證明要另寫。商人是第一個給彈藥的來源，備彈物品和它一起才有使用者。取捨：商人批之前「120 發」這個數字沒有地方放；核心 PvP 要不要也從身上扣備彈，到商人批時再定（是規則，可以放模式配置） | `-inventory-u3`；#382 第 4.2 節末段 |
+| **E** | #367 `mode-config-declaration.zh-Hant.md:181`、`:265` 要不要改寫 | **(E1) 在 I1 的 PR 一起改**：`:181` 的「之後 W1 加 `weapons`」改成「武器與物品是遊戲內容的安裝清單（統合宣告 S1、S2），模式不列」；`:265` 的 W1 那一列改寫成 I1，W3 那句照 `-weapon-switch-review-3` 的原文 (E2) 不改，在兩行旁加註指向本份 | **(E1)**。機制：已核准的宣告寫著和現行決定相反的做法，之後的卡讀到會照它做（#384 就照 `:265` 寫了「放進模式的清單」）；文件與同一條線一起改（批次的慣例）。取捨：改已核准的宣告，所以交使用者 | `mode-config-declaration.zh-Hant.md:181`、`:265`；`-weapon-data-b`；`-weapon-switch-review-3` |
+
+卡片自己判、不交決定的（使用者可推翻）：
+
+- **S2 物品定義表另立**（不讓物品實體直接指武器）：商人給的彈藥不是武器、之後的護甲也不是，`Item` 要指到一張能放所有物品的表；武器規則表只回答武器的數值（`-weapon-data-b` (1)）。照 #382 第 3.1 節與 #384 第 4.1 節（`items/patchwood_ak/item.json`）。
+- **`Item` 在 wire 上用表的索引、存檔用 `id`**：兩端的表由 `rulesDigest` 保證相同，索引短；存檔跨版本，表的順序可能變，所以用穩定的 `id`（照 #382 第 3.1 節「部位用表索引上 wire」）。
+- **S4 用 `Detach`、`Many`**：一個玩家身上有多件（主、副…）；玩家實體被刪時物品留下（屍體掉落）。「一格只放一件」是遊戲的檢查（#387 Q6 (a)）。
+- **重生時物品留在身上、彈匣補滿**：核心 PvP 現在的行為（`PvpWorld.cpp:599-602`、`:627`）；死亡掉落是 I2 的模式規則。
+- **訓練圖的那一把是 scene 物件**、不是開局生成：位置固定、兩端同一個 id（`Scene.hpp:3-7`、`:22-27`），照 U6「固定物品用 `Placed`」。
+- 名字：`ItemIn`、`HeldItems`、`Item`、`Magazine`、`WeaponTiming`、`ActiveItem` 照 #382、#387 用過的；`pickups` 這個玩法組名由 I2 定。
+
+---
+
+## 6. 沒查到、未確認的
+
+- #382 的兩處引用要更正（偵察結果，沒跑範例）：第 12.2 節的 `main.cpp:279-281`「OnDelete」——範例沒有用 OnDelete，容器被刪的條件是 `OnDeleteTarget`（`docs/ComponentTraits.md:319-333`）；第 87 行「`Attack` 共用」——flecs v4 預設複製（`ComponentTraits.md:1265-1269`），範例沒給 `Attack` 登記 Inherit。不影響本份的形狀；由圖書管理員或下一次動 #382 的卡改。
+- Bevy 生態有沒有背包、裝備欄的 crate：本機沒有，未查。Unity、Mass 沒有物品範例。
+- net 批的介面（作者關係怎麼複製、Client 收到 `ItemIn` 時目標還沒到怎麼辦）：net 批還沒開卡；本份只寫 I1 依賴它。
+- 商人放在哪張圖、怎麼觸發（NPC 實體、交互、商店 UI）：使用者只定了給什麼，商人批開卡時定。
+- 結算時 Match 傳回的結果裡，除了「身上」還有沒有別的（局數、死亡數：`-save-loadout-rules` 說「若還要，改放 Client 存檔」）：存檔批定。

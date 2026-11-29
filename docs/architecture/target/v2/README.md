@@ -104,7 +104,8 @@
 - [ink-spike-declaration.zh-Hant.md](ink-spike-declaration.zh-Hant.md)：`v8-arch-gyo2-ink-spike` 的事前宣告（Ink＋inkcpp 的單機 spike；第 11 節使用者的決定、第 12 節實作時發現的事）。
 - [arena-rules-split-declaration.zh-Hant.md](arena-rules-split-declaration.zh-Hant.md)：`v8-arch-gyo2-arena-rules-split` 的事前宣告（arena 檔只留地圖類並加選填的 `scene`；移動速度、跳高、重力進模式配置的 `movement` 表，墜落傷害進新的 `damage` 表，身體尺寸進角色資料；arena `sets` 的去留；核心 PvP 用權威 digest 的 A/B 證明不變）。
 - [weapon-model-apply-declaration.zh-Hant.md](weapon-model-apply-declaration.zh-Hant.md)：`v8-arch-gyo2-weapon-model-apply` 的事前宣告（使用者重新匯出的模型套進 `assets/object_fps_pvp`：手臂、槍、片段分檔，第一人稱取樣片段檔一次、照骨名複製給槍與手臂；`Player_V20` 改用 V08 色塊貼圖；Patchwood AK 的手臂縮放對不上；貼圖改用 FBX 的依路徑引用；核心 PvP 用權威 digest 的 A/B 證明不變）。
-- [weapon-data-declaration.zh-Hant.md](weapon-data-declaration.zh-Hant.md)：`v8-arch-gyo2-weapon-data`（W1）的事前宣告（`CombatRules` 的 6 個武器欄位搬進 `weapons/<weapon>/weapon.json`，模式配置的 `rules` 加 `weapons`；素材資料夾那一半已在 #381 做完；核心 PvP 用權威 digest 的 A/B 證明不變）。
+- [inventory-integration-declaration.zh-Hant.md](inventory-integration-declaration.zh-Hant.md)：`v8-arch-gyo2-inventory-integration` 的統合宣告（物品、裝備與武器規則表的共用形狀 S1～S9 由誰定、I1、存檔批、撿起、換槍、商人、模式配置各依賴什麼與先後；改共用形狀只在這一份）。
+- [inventory-i1-declaration.zh-Hant.md](inventory-i1-declaration.zh-Hant.md)：`v8-arch-gyo2-inventory-i1` 的事前宣告（第 1 步＝原 W1 武器規則表 `weapons/weapons.json`；物品定義表、物品實體、裝備欄 `ItemIn`、`ActiveItem`、進場的「身上」的 Match 端入口；核心 PvP 的射釘槍變成實體，結果逐位元相同；原檔名 `weapon-data-declaration`）。
 
 ## dev_log
 
