@@ -1081,7 +1081,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 
 ## 18. B2 小宣告：遊戲 shader（`v8-arch-gyo2-render-b2`）
 
-2026-11-30。B1（#392）合併後，主會話交 B2（B4 由另一張卡同時寫宣告；B3 排在 B2 之後）。Opus／high（上段：資料形式＝處理過的 shader 檔、catalog 裡 shader 項的處理設定；公開介面＝`Material3d::shader`、`RenderShaders`、`GPUDevice::Create`；處理器的登記）。**動工前核准：2026-11-30（head `94acd5bf`，第 18.10 節末）；asset 處理卡合併前不實作（第 18.8 節）。** 修訂 1（2026-11-30）：照使用者的 Q-B2-1 A、Q-B2-2 C 改寫第 18.2 節起（第 18.10 節）。
+2026-11-30。B1（#392）合併後，主會話交 B2（B4 由另一張卡同時寫宣告；B3 排在 B2 之後）。Opus／high（上段：資料形式＝處理過的 shader 檔、catalog 裡 shader 項的處理設定；公開介面＝`Material3d::shader`、`RenderShaders`、`GPUDevice::Create`；處理器的登記）。**動工前核准：2026-11-30（head `94acd5bf`；修訂 2 `b2ec3405` 也涵蓋，第 18.10 節末）；asset 處理卡合併前不實作（第 18.8 節）。** 修訂 1（2026-11-30）：照使用者的 Q-B2-1 A、Q-B2-2 C 改寫第 18.2 節起（第 18.10 節）。
 
 讀的版本：gyo2 `be39f9d1`（B1 #392 已合併，42511353）；Bevy `6a911653f`；Godot `94fc09c`；SDL_shadercross `e55cf5e3`（建置抓下來的 `_deps/gyo_shadercross-src`）。
 
@@ -1277,3 +1277,5 @@ asset 處理的機制（catalog 指來源、組裝轉檔、處理器的登記、
 **動工前核准**：使用者 2026-11-30 在主會話說「核准」（引用主會話列的「等你核准的：…B2 #394…」；HANDOFF `v8-arch-gyo2-render-b2-b4-punch-approved`），核准的是 head `94acd5bf`（修訂 1）；實作等 asset 處理卡（#399）合併後才開始。
 
 **修訂 2（核准之後，head `b2ec3405`）：對齊 asset 處理宣告（#399 head `26aeed73`）**。改的只是把邊界指向 #399 的條文，B2 的設計（shader 的格式、ABI、反射、`RenderShaders`、後端、具名參數、材質檔）沒有變。和 `94acd5bf` 不同的：(1) 處理器的登記與「一定要處理」用 #399 的 `gyo_register_content_processor`、`gyo_require_content_processor`（後者由 `render` 呼叫）；(2) 處理設定從「交 asset 處理卡定」變成 catalog 項的 `settings`（#399 的卡片判），工具的命令列照 #399 第 4.4 節；(3) **新的卡片判**：主機工具連 `third_party/yyjson` 讀 `--settings`；(4) 沒有處理器時的時機從 B2 建議的 configure 時改成組裝時（#399 的 Q-AP-4 A，B2 同意）；(5) C5 改成以真的 `sdl_gpu.shader` 跑 #399 的組裝，突變多「`render` 不呼叫 `gyo_require_content_processor`」一個（共 20 個，門檻 20）；(6) `shader_bundles` 的去留與它的改判定的檢證指向 #399 的 Q-AP-3、第 6 節。
+
+**修訂 2 的核准**：使用者 2026-11-30 在本卡直接說「yyjson 照建議，核准涵蓋 b2ec3405」。第 (3) 點的 yyjson 照卡片判，核准涵蓋修訂 2 的六點。
