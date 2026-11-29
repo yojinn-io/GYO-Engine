@@ -1,12 +1,13 @@
 # 事前宣告：Kernel 的通用 Relationship（`v8-arch-gyo2-kernel-relationship-general`）
 
-更新：2026-11-29（修訂 2）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：修訂 2。Q1 選 (A)、Q2 選 (B)（使用者 2026-11-29，side chat）；Q3～Q6 與第 12.1 節末「一起同意的」等使用者的動工前核准。核准前不動 `engine/`、`tests/`。**
+更新：2026-11-29（修訂 3）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：修訂 3。Q1～Q6 都已定（使用者 2026-11-29，side chat）；等使用者本人在主會話做動工前核准（第 12.1 節末「一起同意的」）。核准前不動 `engine/`、`tests/`。**
 
 經過：
 - 修訂 0（7be8aa04）：照卡片寫。
 - 敵對式檢查：**Opus／high，脈絡分離**（只給宣告與元的要求；使用者 2026-11-29「跑敵對式檢查，Opus／high」）。blocker 3、should 15、nit 11，全部採用（對照在第 16 節）。報告：主 checkout `build/evidence/gyo2-kernel-relationship-general/declaration-r0-adversarial-opus.md`。
 - 修訂 1（7677bb0d）：最大的改動——(1) 一個實體有多種關係被刪時，改成照 Bevy 的先後：先展開「一起刪」、再「拆開」（B3，原稿寫反）；(2) 一對一被擠掉時「跑不跑 OnRemove」改用「這一格是不是本階段新增」判（B2）；(3) 作者的關係當 `InitialValue` 的 Target 會破兩邊一致，新增 Q4（B1）；(4) 入口的形改了 KR 定的 `RelationshipOptions`、多對多與欄位唯一不進 Kernel，從「本卡自己判」移到交使用者（Q5、Q6）；(5) 跟上 gyo2 22896d6b：U3 (a) 讓 I1 的核心 PvP 就有 `ItemIn`，U4 (a) 讓 Client 一定要收到它，而 net 現在連關係的來源側都複製不了——Q3 的建議改成「net 批排在本批與 I1 之間」；(6) 動作改名 `Detach`／`Despawn`（N5）。
-- **修訂 2（這一份）**：反映使用者在 side chat 定的兩題（主會話轉來，gyo2 HANDOFF f8b63b6f 的 `v8-arch-gyo2-kernel-relationship-q1`／`-q2`）。Q1 選 (A) 新的取代舊的：拿掉 (B) 的寫法與 `TargetTaken`。Q2 選 (B) 不收（修訂 1 建議 (A)）：Registry 指紋格式維持 9，第 9.3 節的指紋判定變更、`krg-fingerprint-*` 突變、停止條件的「指紋新值」都拿掉，指紋 golden 改列「預期不變」。
+- 修訂 2（ea949fdf）：反映使用者在 side chat 定的兩題（主會話轉來，gyo2 HANDOFF f8b63b6f 的 `v8-arch-gyo2-kernel-relationship-q1`／`-q2`）。Q1 選 (A) 新的取代舊的：拿掉 (B) 的寫法與 `TargetTaken`。Q2 選 (B) 不收（修訂 1 建議 (A)）：Registry 指紋格式維持 9，第 9.3 節的指紋判定變更、`krg-fingerprint-*` 突變、停止條件的「指紋新值」都拿掉，指紋 golden 改列「預期不變」。
+- **修訂 3（這一份）**：反映 Q3～Q6 與使用者的原則「GYO 的關係不定義內容，只提供機制」（主會話轉來，gyo2 HANDOFF 566eb113 的 `v8-arch-gyo2-kernel-relationship-q3`～`-q6`、`v8-arch-gyo2-relationship-mechanism-only`）。Q3 (B) net 批排在本批與 I1 之間（主會話已排進批次表）；Q4 (A) 編譯期拒；Q5 (A) 型別上宣告（覆蓋 KR 的 `RelationshipOptions`，使用者知情同意）；Q6 欄位唯一、多對多都交給遊戲。照原則：第 1 節寫明表裡的型別都是遊戲的例子、新增前提 P15、DI-KS 34 加「Kernel 不定義關係的內容」、RC 27 (b) 與 RC 30 拿掉「多對多」「holder＋slot 唯一」這兩個遊戲規則。
 
 代號：`v8-arch-gyo2-kernel-relationship-general`（主會話 2026-11-29 已改批次表與 HANDOFF，`-kernel-relationship-general-rename`；`v8-arch-gyo2-kernel-relationship` 是 11-23 子批 KR 的代號）。
 
@@ -24,12 +25,14 @@
 
 | 場景 | 寫法（本宣告的形） | 目標被刪時 | 每個目標幾個來源 |
 |---|---|---|---|
-| **物品→容器**（背包裡的子彈） | 物品上 `ItemIn{holder, slot}`；holder 上 Kernel 維護的 `HeldItems` 列出它裝的物品 | 物品**不跟著刪**，`ItemIn` 被拆開（OnRemove 照跑，遊戲決定掉到地上或刪掉） | 多個 |
+| **物品→容器**（背包裡的子彈） | 物品上 `ItemIn{holder, slot}`；holder 上的 `HeldItems` 列出它裝的物品（名字與 `ItemIn` 的欄位是遊戲定的，清單的內容由 Kernel 維護） | 物品**不跟著刪**，`ItemIn` 被拆開（OnRemove 照跑，遊戲決定掉到地上或刪掉） | 多個 |
 | **武器→持有者**（I1：射釘槍掛在玩家的主武器欄，U3 (a)） | 同上：`ItemIn{玩家, 主武器欄}`。不另做一種關係（第 5 節「一對一」的兩種讀法） | 同上 | 多個 |
 | **玩家→隊伍**（要反查「隊伍裡有誰」） | 玩家上 `MemberOf{team}`；隊伍上 `Members` | 玩家留下、`MemberOf` 拆開 | 多個 |
 | **鎖定目標**（目標死了自動解除；被鎖的一方知道「誰在鎖我」） | 鎖定方 `Targeting{target}`；目標上 `TargetedBy` | `Targeting` 拆開＝自動解除 | 多個 |
 | **載具座位**（一個座位只坐一個人） | 乘客上 `SeatedIn{seat}`（座位是實體）；座位上 `Occupant` | 乘客留下、`SeatedIn` 拆開 | **一個**（Q1） |
 | **既有的父子** | 不變：`ChildOf{parent}`／`Children` | **子跟著刪** | 多個 |
+
+表裡的型別（`ItemIn`、`HeldItems`、`MemberOf`、`Targeting`、`SeatedIn`…）與「物品」「欄位」「座位」這些概念都是**遊戲（作者）定義的例子**，不是 Kernel 的型別。Kernel 只做三件事：記「A 指向 B」、維護 B 上的反向清單、B 被刪時照宣告處理 A（P15）。`ChildOf` 是 Kernel 內建的那一種；`ItemIn` 由遊戲用同一個入口自己宣告。
 
 一句話：Kernel 現在只認得 `ChildOf`／`Children` 一對；本批讓作者用同一套機制宣告自己的關係，每種關係選「目標被刪時拆開還是一起刪」與「一個目標一個來源還是多個」，`ChildOf` 變成這套機制裡 Kernel 自己登記的那一種。
 
@@ -40,7 +43,7 @@
 | # | 前提 | 誰定的／出處 | 掛在上面的決定 |
 |---|---|---|---|
 | P1 | 實體之間的關係由 Kernel 提供，是通用機制、不只為背包 | 使用者 2026-11-29（U2 (a)，原話第 2 點） | 全部 |
-| P2 | `ItemIn{holder, slot}`；每個物品一個實體；角色是 holder，裝備欄也用 `ItemIn` | 使用者 2026-11-29（U1 (a)、U2 決定 (2)） | 第 5 節；Q6 |
+| P2 | `ItemIn{holder, slot}`；每個物品一個實體；角色是 holder，裝備欄也用 `ItemIn`（遊戲的型別與概念，P15） | 使用者 2026-11-29（U1 (a)、U2 決定 (2)） | 第 5 節；Q6 |
 | P3 | 兩家都有的選項進 Kernel；只有一家有的寫理由再定；ECS 以 Bevy 為主參考，偏離寫衝突點與膠水量 | 使用者 2026-11-29；`v8-arch-gyo2-hierarchy-bevy-and-primary-reference`（11-23） | 第 4 節；Q1、Q4～Q6 |
 | P4 | KR 已核准的機制：維護在套用步驟（5b：insert 之後、初始值之前）；目標側＝附掛先後 (A′)；本階段明寫的關係紀錄優先於連帶（Q3）；連帶刪除深度優先前序（Q4）；同值再插入不算拆開（R-1） | 使用者 2026-11-23 | 第 6.3、6.4 節：一般化，不改語意 |
 | P5 | 來源側只能插入或拿掉、不可就地改；目標側只有 Kernel 寫（`RestoreSet` 放回除外）；編譯期擋 | DI-KS 29（KR） | 第 6.2 節 |
@@ -53,6 +56,7 @@
 | P12 | 核心 PvP 的射釘槍也變成武器實體，掛 `ItemIn`（I1） | 使用者 2026-11-29（U3 (a)） | Q3 |
 | P13 | 撿／丟／搬只在 Match 改，Client 照收到的寫；防複製：搬動＝改 `ItemIn` 一個值、無中間狀態、守恆測試 | 使用者 2026-11-29（U4 (a)＋附帶要求） | 第 5 節末、第 6.4 節、Q3 |
 | P14 | `slot` 是 `ItemIn` 的資料，換格子不動 Kernel | 使用者 2026-11-29（U5） | 第 6.2 節（S2） |
+| P15 | **GYO 的關係不定義內容，只提供機制**：Kernel 只負責「A 指向 B」、維護反向清單、B 被刪時照宣告處理 A；「物品」「欄位」這些概念、`ItemIn{holder, slot}` 型別、放置規則全部由遊戲定義；`ChildOf` 是 Kernel 內建的關係，`ItemIn` 由遊戲用同一個入口自己宣告。原話：先問「Bevy的關係其實是用於Engine自己的機制的，這個掛入，其實也是遊戲層的？」，之後「那就好，順便記一下，GYO的關係，不定義內容，只提供機制。」對照 Bevy `examples/ecs/relationships.rs:1-12`（內建 `ChildOf`／`Children`，作者用兩個元件定義自己的關係）、`crates/bevy_ecs/src/relationship/mod.rs:43-47`（derive 的形） | 使用者 2026-11-29（`v8-arch-gyo2-relationship-mechanism-only`） | 第 1 節；第 6.10 節；DI-KS 34；RC 27、30；Q6 |
 
 ---
 
@@ -150,8 +154,8 @@ Unity：沒有通用關係，其他關係靠每個遊戲各寫一份反向表、
 
 **前提**：Engine 的事（P1）。
 
-- **型別上宣告**（建議，Q5 (A)；照 Bevy 的 derive：`linked_spawn`、`ALLOW_SELF_REFERENTIAL` 是型別上的常數，`mod.rs:127`、`:278`）。來源型別宣告：目標欄（一個 `EntityId` 欄位）、目標側型別、目標被刪時的動作（`Detach`／`Despawn`）、每個目標的來源數（`Many`／`One`）、兩個元件的名字（名字進 `RejectedRelationship.relationship`；兩個元件照一般元件登記，名字、大小、對齊照現在進 Registry 指紋，關係表本身不進——Q2 (B)；`ChildOf`／`Children` 照舊）。字面在實作第 1 步定（候選：`Kernel::RelationshipOf<R>` 特化，或 `R` 的 `static constexpr` 規格＋取目標欄的函式），條件是**編譯期可知**——第 6.2 節的擋要在型別層判斷。KR 定的是「`Registrar::Relationship<R>(RelationshipOptions)`，選項 `linkedDespawn`、`allowSelf`」（KR 第 5.1 節，只定形），所以改形交使用者。
-- **目標側型別**：Kernel 提供一個樣板（暫名 `Kernel::RelationshipTarget<R>`，名字照 Bevy 的 trait 名），表示和現在的 `Children` 相同（固定寬度、只讀走訪）。作者用別名取名字（`using HeldItems = Kernel::RelationshipTarget<ItemIn>;`）。`Children` 照舊。
+- **型別上宣告**（Q5 (A)，使用者 2026-11-29 定；照 Bevy 的 derive：`linked_spawn`、`ALLOW_SELF_REFERENTIAL` 是型別上的常數，`mod.rs:127`、`:278`）。來源型別宣告：目標欄（一個 `EntityId` 欄位）、目標側型別、目標被刪時的動作（`Detach`／`Despawn`）、每個目標的來源數（`Many`／`One`）、兩個元件的名字（名字進 `RejectedRelationship.relationship`；兩個元件照一般元件登記，名字、大小、對齊照現在進 Registry 指紋，關係表本身不進——Q2 (B)；`ChildOf`／`Children` 照舊）。字面在實作第 1 步定（候選：`Kernel::RelationshipOf<R>` 特化，或 `R` 的 `static constexpr` 規格＋取目標欄的函式），條件是**編譯期可知**——第 6.2 節的擋要在型別層判斷。KR 定的是「`Registrar::Relationship<R>(RelationshipOptions)`，選項 `linkedDespawn`、`allowSelf`」（KR 第 5.1 節，只定形）；改形使用者知情並同意（Q5）。
+- **目標側型別**：Kernel 提供一個樣板（暫名 `Kernel::RelationshipTarget<R>`，名字照 Bevy 的 trait 名），表示和現在的 `Children` 相同（固定寬度、只讀走訪）。作者用別名取名字（遊戲寫的例：`using HeldItems = Kernel::RelationshipTarget<ItemIn>;`）。`Children` 照舊。
 - **登記**：`Registrar::Relationship<R>()` 一次登記來源與目標兩個元件，owner 是登記的人；再登記是 R-E2。宣告了關係的型別只用 `Component<R>()` 登記是編譯期拒（訊息指向 `Relationship<R>()`）。
 - **之後一輪登記**（DI-KS 26）：新的關係（兩個元件都是新的）照新元件准；World 接上新版本時，關係表照登記順序往後加，既有的列不變。實作第 1 步確認 DI-KS 26「對既有元件加 hook 或 `InitialValue`」的限制不擋這件。
 - **Kernel 內部**：一張關係表（每列：來源與目標的 ComponentId、名字、動作、來源數、型別抹除的取目標／建目標側／附掛／拿掉）。`ChildOf` 是 Kernel 在 `Registry` 建立時登記的第 0 列（ComponentId 0、1 不變）。套用步驟裡所有 `data_->childOf` 的分支改成查表（ComponentId → 列）。**多種關係的先後一律照表的順序**（＝登記順序＝來源 ComponentId 升冪）。
@@ -160,7 +164,7 @@ Unity：沒有通用關係，其他關係靠每個遊戲各寫一份反向表、
 
 KR 第 5.2 節的表，「`ChildOf`」換成「每種關係的來源側」、「`Children`」換成「每種關係的目標側」，**例外一列**：
 
-- **`Registrar::InitialValue<來源側, …>` 的目標**：KR 拒 `InitialValue<ChildOf>` 靠的是 owner 是 Kernel（R-E4，`kernel-relationship-declaration.zh-Hant.md:123`），作者的關係 owner 是作者，照搬會變成「准」。第 5a 步在 5b 之後，5a 放進的來源格不會被檢查、不會附掛，DI-KS 30 被破。交使用者：Q4。
+- **`Registrar::InitialValue<來源側, …>` 的目標**：KR 拒 `InitialValue<ChildOf>` 靠的是 owner 是 Kernel（R-E4，`kernel-relationship-declaration.zh-Hant.md:123`），作者的關係 owner 是作者，照搬會變成「准」。第 5a 步在 5b 之後，5a 放進的來源格不會被檢查、不會附掛，DI-KS 30 被破。Q4 選 (A)：每一種關係的來源側（含 `ChildOf`）當 `InitialValue` 的 Target 時編譯期拒。
 - `RelationshipTraits` 從特化兩個型別改成依第 6.1 節的宣告判斷（來源側：`noInPlaceWrite`；目標側：`keptByKernel`）。
 - **換目標或改資料欄＝再插入**。同一個目標再插入：**寫入新值**並打 stamp（`Changed<ItemIn>` 是 true），目標側不動、順序不動。現在的程式只打 stamp、不寫值（`World.cpp:1094-1099`），對 `ChildOf` 沒差（值一定相同），一般化時要改成寫值——U5「換格子不動 Kernel」靠這一條（S2）。
 - 不開「只改資料欄」的就地寫（第 4.2 節）。
@@ -218,7 +222,7 @@ Q1 選 (A)（使用者 2026-11-29：照 Bevy，新的取代舊的）。5b 依 (p
 ### 6.7 既有 `ChildOf` 的使用者
 
 - 公開介面不變：`Kernel::ChildOf{parent}`、`Kernel::Children` 的名字與成員、ComponentId 0、1、`HashValue`、`RejectedRelationship` 的欄位與 `relationship == "ChildOf"`。transform、physics_3d、PvP（含 Client 的第一人稱模型）、回滾的整合案**不改程式**。
-- 行為不變：KR 的 43 案照舊要過；Q4 選 (A) 時 `[kr-kernel-owned]`（R-E4）改成負向編譯樣本（第 9.3 節）。
+- 行為不變：KR 的 43 案照舊要過；Q4 (A) 讓 `[kr-kernel-owned]`（R-E4）改成負向編譯樣本（第 9.3 節）。
 - `kr-` 34 個與另外 6 個非 `kr-` 突變的 find 會因寫死改查表而要改寫，`expect` 不放寬（第 9.2 節）。
 - Registry 指紋不變（Q2 (B)：格式維持 9，既有 golden 不改）。
 
@@ -237,13 +241,15 @@ Q1 選 (A)（使用者 2026-11-29：照 Bevy，新的取代舊的）。5b 依 (p
 
 ### 6.9 網路複製（KR 的 K8）——Q3
 
+**Q3 選 (B)**：另開 net 批，排在本批與 I1 之間（主會話已排進批次表）。本批只做 Kernel 這一側。
+
 - **現在 net 複製不了任何關係的來源側**：`Replication.hpp:746` 用 `ExclusiveWorld::Modify<T>` 寫收到的值，來源側在那裡編譯期拒（`Params.hpp:1020-1021`）。所以 net 要支援關係，至少要：來源側改走插入（再插入＝換目標或改資料），以及目標還沒到時等（lightyear `PendingChildOf`，`crates/replication/replication/src/hierarchy.rs:44-56`、`:358-376`）。
 - **I1 就需要它**：U3 (a) 讓核心 PvP 的射釘槍在 I1 變成 `ItemIn{玩家, 主武器欄}` 的武器實體；Client 要預測開槍（回滾 `Magazine`、`ActiveItem`），得知道哪一把在哪一欄；U4 (a) 定了 Client 照收到的寫、不自己生成。所以 Client 在 I1 就要收到 `ItemIn`。
 - Kernel 這一側：目標不在＝不成立＋紀錄（第 6.6 節），本批不改。
 
 ### 6.10 範圍的限界（本批不做）
 
-- 欄位唯一（Q6 (a)）、多對多（Q6 (b)）。
+- 欄位唯一（一格放幾把、能不能雙持）與多對多（同時鎖定多個目標）：遊戲規則，交給遊戲（Q6，P15）。多個鎖定用一個「鎖定」中介實體一個 `Targeting` 做得出來。
 - 每個實例不同的處理（lightyear 的 `ControlledBy.lifetime` 把「控制者斷線時怎麼辦」放在每個實例的資料裡，`control.rs:58-59`）：本宣告的動作是每種型別一個；每個實例不同的處理由遊戲在 OnRemove 或 observer 做。
 - 指向自己的開關、自訂集合、重排、`Symmetric`／`Acyclic`、連帶複製、只改資料的就地寫：第 4.2 節。
 - 走訪的輔助（最外層 holder）：寫在遊戲；兩個以上的 Module 各寫一份時再看。
@@ -257,11 +263,11 @@ Q1 選 (A)（使用者 2026-11-29：照 Bevy，新的取代舊的）。5b 依 (p
 | 選項 | 和 Kernel 職責（ECS）的邊界 | 回滾、權威、決定性 | 對既有 `ChildOf` 的影響 | 測試與突變 |
 |---|---|---|---|---|
 | 關係表＋入口（6.1，Q5） | 職責清單 (14)「關係」已有；從一種擴成作者可宣告的多種 | 摘要格式不變；指紋格式不變（Q2 (B)） | 程式從寫死改查表；公開介面與行為不變 | `[krg-register]`、`[krg-later-round]`、負向樣本 |
-| 誰能寫（6.2，Q4） | 同 DI-KS 29 | 同目標再插入寫值，進摘要 | Q4 (A) 時 `[kr-kernel-owned]` 改負向樣本 | `[krg-same-target-new-data]`、`krg-same-target-keeps-old-data`；Q4 的樣本或案例 |
+| 誰能寫（6.2，Q4） | 同 DI-KS 29 | 同目標再插入寫值，進摘要 | Q4 (A)：`[kr-kernel-owned]` 改負向樣本 | `[krg-same-target-new-data]`、`krg-same-target-keeps-old-data`；Q4 (A) 的負向樣本 |
 | 維護一般化（6.3） | 同 DI-KS 30 | 兩側照常進摘要；`Restore` 每種一個旗標 | 不變 | `[krg-two-kinds-one-phase]`、`[krg-restore-per-kind]`、`[krg-hook-queue-phase]`、`[krg-hook-round]`、`[krg-host]`、`[krg-immediate]` |
 | 拆開與先後（6.4） | 「兩邊一致」的一部分（不留懸空的來源，flecs `ComponentTraits.md:156` 的保證） | 拆開是一般的元件變更，進摘要；先後依表的順序與 Bevy 的先後 | `ChildOf` 是 `Despawn`；只有一種關係時不變 | `[krg-detach-on-target-despawn]`、`[krg-detach-q3]`、`[krg-mixed-actions]`、`[krg-source-in-two-kinds]`、`[krg-source-own-despawn]` |
 | 一對一（6.5，Q1） | 只有 Kernel 看得到同一個同步點的兩筆附掛 | 取代依 (planPos, recSeq)；`Restore` 依 EntityId | 不影響（`ChildOf` 是 `Many`） | `[krg-one-*]` 五案 |
-| 網路複製（6.9，Q3） | 不在 Kernel | 見 Q3 | net 也才能複製 `ChildOf` | 不在本批 |
+| 網路複製（6.9，Q3） | 不在 Kernel | Q3 (B)：另開 net 批 | net 也才能複製 `ChildOf` | 不在本批 |
 
 ---
 
@@ -274,17 +280,17 @@ Q1 選 (A)（使用者 2026-11-29：照 Bevy，新的取代舊的）。5b 依 (p
 - **DI-KS 9**：KR 補的「第 5b 步：關係」與「despawn 展開連帶刪除」改成每一種關係；despawn 階段加「`Detach` 的拆開（在 E 的子樹之後）」；5b 加「一對一的取代」。
 - **DI-KS 12**：補句的「`Children`」「`ChildOf`」改成每一種關係的兩側；「`RestoreSet` 沒給目標側」改成「沒給那一種關係的目標側」。
 - **DI-KS 15**：職責清單 (14) 改成「關係——兩側的形、兩邊一致的維護、目標被刪時的兩種動作、一對一、`ChildOf`／`Children`、`RejectedRelationship`」。
-- **DI-KS 29**：作者用 `Registrar::Relationship<R>()` 登記自己的關係（Q5）；「Kernel 內部目前寫死 `ChildOf` …延到開放通用入口的那一批」改成「Kernel 內部一張關係表，`ChildOf` 是 Kernel 登記的一列」；「只定形」只剩指向自己、自訂集合、重排；Q4 的結果。
+- **DI-KS 29**：作者用 `Registrar::Relationship<R>()` 登記自己的關係（Q5）；「Kernel 內部目前寫死 `ChildOf` …延到開放通用入口的那一批」改成「Kernel 內部一張關係表，`ChildOf` 是 Kernel 登記的一列」；「只定形」只剩指向自己、自訂集合、重排；每一種關係的來源側（含 `ChildOf`）不能當 `InitialValue` 的 Target，編譯期拒（Q4 (A)，取代 R-E4 對 `ChildOf` 的執行期拒）。
 - **DI-KS 30**：名詞一般化；OnRemove 的例外加兩種：(5) `Detach` 動作中的來源（目標已不在）；(6) 本階段有自己的 despawn 紀錄、目標先被刪的來源，在它自己被刪之前指著已刪的實體。同目標再插入寫值、目標側不動。
 - **DI-KS 31**：名詞一般化；原因加 `Displaced`。
 - **DI-KS 32**：改名「目標被刪時」：先展開 `Despawn`、再 `Detach`；三種不由動作處理的來源（第 6.4 節）。
 - **DI-KS 33**：名詞一般化（存來源側、目標側的順序由附掛先後重現）。
-- **RC 27**：(b) 由本批回答，改寫成「(b) 作者的關係需要 Kernel 認得資料欄的意思（依某個鍵唯一、依欄位排序、只改資料的就地寫），或要多對多——停下交使用者」。
+- **RC 27**：(b) 由本批回答，改寫成「(b) 作者的關係需要 Kernel 認得資料欄的意思（依某個鍵唯一、依欄位排序、只改資料的就地寫）——停下交使用者」。Kernel 不定義關係的內容（P15）；欄位唯一與多對多是遊戲規則（Q6），不是 Kernel 的停止條件。
 
 ### 8.2 新條文
 
-- **DI-KS 34 關係的種類。** 每一種關係在型別上宣告目標被刪時的動作——`Detach`（預設：來源的關係在同一步拿掉，OnRemove 照跑）或 `Despawn`（來源一起刪，DI-KS 32）——與每個目標的來源數（`Many`；`One`：Q1）。同一個實體身上有多種關係時，先展開全部 `Despawn`、再處理 `Detach`，各照關係表的順序（照 Bevy）。守衛：`krg-` 的案例與突變。
-- **RC 30 關係的種類不夠**：兩個以上的產品或 Module 為了同一件事在 Kernel 外補關係的維護（例：自己掃來源做「目標被刪時改指目標的目標」、自己做多對多的反向表、自己做「holder＋slot 唯一」的排隊），或點名的 Feature 需要 `Panic` 式的拒刪——停下交使用者「加一種動作／來源數」或「修還是重建」。
+- **DI-KS 34 關係的種類。** 每一種關係在型別上宣告目標被刪時的動作——`Detach`（預設：來源的關係在同一步拿掉，OnRemove 照跑）或 `Despawn`（來源一起刪，DI-KS 32）——與每個目標的來源數（`Many`；`One`：Q1）。同一個實體身上有多種關係時，先展開全部 `Despawn`、再處理 `Detach`，各照關係表的順序（照 Bevy）。Kernel 只提供機制、不定義關係的內容：哪些實體之間有關係、資料欄的意思、放置規則由作者定；`ChildOf` 是 Kernel 內建的一種，作者的關係用同一個入口宣告（P15）。守衛：`krg-` 的案例與突變。
+- **RC 30 關係的種類不夠**：兩個以上的產品或 Module 為了同一件事在 Kernel 外補關係的維護（例：自己掃來源做「目標被刪時改指目標的目標」；欄位唯一、多對多這類遊戲規則不算，Q6），或點名的 Feature 需要 `Panic` 式的拒刪——停下交使用者「加一種動作／來源數」或「修還是重建」。
 
 ### 8.3 其他文件
 
@@ -333,7 +339,7 @@ Q1 選 (A)（使用者 2026-11-29：照 Bevy，新的取代舊的）。5b 依 (p
 | `[krg-summary]` | 同一組操作兩個 World | 摘要相同 |
 | `[krg-structure-check]` | 存取驗證打開，`Restore` 給了矛盾的 `ItemIn`／`HeldItems`；一對一的目標側給兩個 | `StructureProblem` 報出 |
 
-負向編譯樣本：KR 的清單逐條對 `ItemIn`／`HeldItems` 各加一個；「只用 `Component<ItemIn>()` 登記」；Q4 (A) 時 `InitialValue<ItemIn, …>` 與 `InitialValue<ChildOf, …>`。
+負向編譯樣本：KR 的清單逐條對 `ItemIn`／`HeldItems` 各加一個；「只用 `Component<ItemIn>()` 登記」；Q4 (A)：`InitialValue<ItemIn, …>` 與 `InitialValue<ChildOf, …>`。
 
 回滾 Module 的整合案（`tests/common/rollback/`）：預測期間搬物品、刪背包後回滾，兩側都登記時 R-2 等價。
 
@@ -372,7 +378,7 @@ Q1 選 (A)（使用者 2026-11-29：照 Bevy，新的取代舊的）。5b 依 (p
 
 Q2 選 (B)，修訂 1 列的指紋判定（J-18、J-20、J-54、初始值的指紋寫死值、J-55 的版本、突變 `rs-iv-registry-version-1`）都不改，移到下面的「預期不變」。
 
-1. **守的性質**：`ChildOf` 不能當初始值的目標（Q4 (A) 時）。
+1. **守的性質**：`ChildOf` 不能當初始值的目標（Q4 (A)）。
 2. **緩的面**：沒有（R-E4 的執行期拒絕變成編譯期拒絕，拒得更早）。
 3. **締的面**：作者的關係也不能當初始值的目標。
 4. 由同一批判定繼續守。
@@ -465,39 +471,40 @@ krg  kernel-relationship-general
 | **(B) 不收（已選）** | 動作在型別上，同一份程式碼就相同 | golden 不改；「同一型別、兩次建置動作不同」在測試裡也看不出來 | — |
 | (C) (A)，並另開權威批把動作收進 consistency fingerprint | (A)＋兩端握手時比得出來 | 兩端宣告不同時偵測得到；是權威 Module 的範圍，不在本批（另開卡） | `ServerAuthorityStrategy.cpp:287` 起；`NetModule.cpp:296` |
 
-**Q3 網路複製關係（K8）什麼時候做。**（修訂 0 的建議是 (A)「I1 宣告時再判」，跟上 U3、U4 之後改成 (B)。）
+**Q3 網路複製關係（K8）什麼時候做。** **已定：(B)**（使用者 2026-11-29，side chat：「這個照推薦。」；理由：U3 定了釘槍也是武器實體，U4 讓 Client 在 I1 就要收到 `ItemIn`，先把關係同步獨立成一批，I1 就不用夾帶 net 的改動。gyo2 HANDOFF 566eb113 `v8-arch-gyo2-kernel-relationship-q3`）
 
 | | 機制 | 取捨 | 證據 |
 |---|---|---|---|
 | (A) 另開 net 批，I1 宣告時判前後 | 本批只定 Kernel 這一側 | 本批範圍清楚；但 U3 (a)＋U4 (a) 已經定了 Client 在 I1 就要收到 `ItemIn`，「I1 可能不需要」的前提不成立了 | 第 6.9 節 |
-| **(B) 另開 net 批，排在本批與 I1 之間（建議）** | net：來源側改走插入、目標晚到時等（照 lightyear `PendingChildOf`）；可以和本批的第 3～5 步並行寫宣告 | Kernel 與 net 各一批、各自上段審查；I1 晚一批開工 | `Replication.hpp:746`、`Params.hpp:1020-1021`；lightyear `hierarchy.rs:44-56`、`:358-376` |
+| **(B) 另開 net 批，排在本批與 I1 之間（建議；已選）** | net：來源側改走插入、目標晚到時等（照 lightyear `PendingChildOf`）；可以和本批的第 3～5 步並行寫宣告 | Kernel 與 net 各一批、各自上段審查；I1 晚一批開工 | `Replication.hpp:746`、`Params.hpp:1020-1021`；lightyear `hierarchy.rs:44-56`、`:358-376` |
 | (C) 併進本批 | 本批同時改 `engine/modules/net` | 一次到位；但跨 Kernel 與 net 兩個部件、wire 可能動，上段的範圍與審查變大 | 同上 |
 
-**Q4 作者的關係（與 `ChildOf`）能不能當 `InitialValue` 的目標。**
+**Q4 作者的關係（與 `ChildOf`）能不能當 `InitialValue` 的目標。** **已定：(A)**（使用者 2026-11-29，side chat：先問「別家如何做的？」，對照後「照推薦。」。gyo2 HANDOFF 566eb113 `v8-arch-gyo2-kernel-relationship-q4`）
+
+對照（主會話轉來）：「生成時自動帶一個有意義的目標」三家都沒有。Bevy 的 required components 自動帶上的關係只能是 `Default`／`FromWorld` 的值，`ChildOf` 的 `FromWorld` 是 `Entity::PLACEHOLDER`（`crates/bevy_ecs/src/hierarchy.rs:121-125`）；flecs 的 `With` trait 只沿用既有關係的目標，不憑空帶一個目標；Unity Entities 沒有對應的功能。持有者要到 spawn 當下才知道；選 (B) 會讓同步點變成迴圈。
 
 | | 機制 | 取捨 | 證據 |
 |---|---|---|---|
-| **(A) 編譯期拒（建議）** | 來源側當 `InitialValue<Target, …>` 的 Target 時 `static_assert`；`ChildOf` 也一樣（原本是執行期的 R-E4） | 守 DI-KS 30（契約，不是防誤用）；一條規則管全部關係。代價：`[kr-kernel-owned]` 改成負向編譯樣本（第 9.3 節） | `Registry.hpp:362-363`；`World.cpp:1108`（5b）在 `:1150`（5a）之前；KR 第 5.2 節 |
+| **(A) 編譯期拒（建議；已選）** | 來源側當 `InitialValue<Target, …>` 的 Target 時 `static_assert`；`ChildOf` 也一樣（原本是執行期的 R-E4） | 守 DI-KS 30（契約，不是防誤用）；一條規則管全部關係。代價：`[kr-kernel-owned]` 改成負向編譯樣本（第 9.3 節） | `Registry.hpp:362-363`；`World.cpp:1108`（5b）在 `:1150`（5a）之前；KR 第 5.2 節 |
 | (B) 准，5a 之後再對 5a 放進的來源格跑一次 5b | 改 DI-KS 9 的步驟順序：5a 的每一輪之後補附掛 | 接近 Bevy（required components 的插入照跑關係的 hook）；但 5a 與 5b 互相觸發（從目標側推的初始值），步驟要變成迴圈，DI-KS 9 改動大 | DI-KS 9；KR 第 5.3 節「為什麼 5b 在 5a 之前」 |
 | (C) 作者的關係執行期拒（R-E4 一般化） | 登記時查「Target 是關係的來源」→ R-E4 | `[kr-kernel-owned]` 不改；但同一件事在型別層能判卻放到執行期，和第 6.2 節其他入口的擋不一致 | `RelationshipTests.cpp:1052-1060` |
 
-**Q5 入口的形：改 KR 定的 `RelationshipOptions`。**
+**Q5 入口的形：改 KR 定的 `RelationshipOptions`。** **已定：(A)**（使用者 2026-11-29，side chat：「照推薦。」；覆蓋 KR（11-23 核准）的 `RelationshipOptions` 執行期形，使用者知情並同意。理由：Q4 的編譯期拒要在型別層就知道這是關係的來源側；選 (B) 型別上還得另加標記，兩邊都要寫。gyo2 HANDOFF 566eb113 `v8-arch-gyo2-kernel-relationship-q5`）
 
 | | 機制 | 取捨 | 證據 |
 |---|---|---|---|
-| **(A) 型別上宣告（建議）** | 動作、來源數、目標欄、名字都在型別上；`Registrar::Relationship<R>()` 不帶選項 | 照 Bevy 的 derive；第 6.2 節的編譯期擋要在型別層知道「這是來源側」，選項放執行期就判斷不了；同一型別不會在兩份 Registry 有兩種意思 | Bevy `mod.rs:127`、`:278`；第 6.1 節 |
+| **(A) 型別上宣告（建議；已選）** | 動作、來源數、目標欄、名字都在型別上；`Registrar::Relationship<R>()` 不帶選項 | 照 Bevy 的 derive；第 6.2 節的編譯期擋要在型別層知道「這是來源側」，選項放執行期就判斷不了；同一型別不會在兩份 Registry 有兩種意思 | Bevy `mod.rs:127`、`:278`；第 6.1 節 |
 | (B) 照 KR：`Relationship<R>(RelationshipOptions)` 帶執行期選項，型別上只標「是來源側／目標側」 | 動作與來源數在登記時給 | 和 KR 定的形相同；同一型別可在不同 Registry 選不同動作（Q2 選 (B)，指紋看不出）；型別上仍要一個標記才擋得住 | `kernel-relationship-declaration.zh-Hant.md:108` |
 
-**Q6 不進 Kernel 的兩件（只有一家有、或兩家都沒有）。**
+**Q6 不進 Kernel 的兩件（只有一家有、或兩家都沒有）。** **已定：(a)、(b) 都交給遊戲，不進 Kernel**（使用者 2026-11-29，side chat：「等等，這2個東西不都是應該交給遊戲層也就是作者來做的呀。主武器只能防一把或者雙持，都是遊戲裡的邏輯。多個鎖定也是，和引擎沒有關係吧。」；理由：一格放幾把、能不能雙持是遊戲規則；鎖定多個目標，作者用中介實體就做得出來。gyo2 HANDOFF 566eb113 `v8-arch-gyo2-kernel-relationship-q6`）
 
 | | 機制 | 取捨 | 證據 |
 |---|---|---|---|
-| **(a) 欄位唯一（holder＋slot 只放一件）交給遊戲（建議：交給遊戲）** | 遊戲的放置 System 在 Match 上判（它是權威，同一個 System 依序放） | 兩家都沒有；Kernel 要做就得認得資料欄的意思（RC 27 (b)）。膠水：遊戲一個放置規則 System（I2／I4 本來就要寫「放得下嗎」） | 第 5 節「兩種讀法」；#382 第 3.4 節、U5 |
-| **(b) 多對多不進（建議：不進）** | 一個實體一種關係只指一個目標 | 只有 flecs；GYO 一個實體一型別一個元件，要做得改儲存成 pair id（推翻 Kernel 的儲存）。膠水：同時鎖定多個目標＝一個「鎖定」中介實體一個 `Targeting`；同時在隊伍與小隊＝兩種關係型別。之後要開＝改儲存，代價大 | flecs `ComponentTraits.md:806-807`（不加 `Exclusive` 就可多個） |
+| **(a) 欄位唯一（holder＋slot 只放一件）交給遊戲（建議：交給遊戲；已選）** | 遊戲的放置 System 在 Match 上判（它是權威，同一個 System 依序放） | 兩家都沒有；Kernel 要做就得認得資料欄的意思（RC 27 (b)）。膠水：遊戲一個放置規則 System（I2／I4 本來就要寫「放得下嗎」） | 第 5 節「兩種讀法」；#382 第 3.4 節、U5 |
+| **(b) 多對多不進（建議：不進；已選）** | 一個實體一種關係只指一個目標 | 只有 flecs；GYO 一個實體一型別一個元件，要做得改儲存成 pair id（推翻 Kernel 的儲存）。膠水：同時鎖定多個目標＝一個「鎖定」中介實體一個 `Targeting`；同時在隊伍與小隊＝兩種關係型別。之後要開＝改儲存，代價大 | flecs `ComponentTraits.md:806-807`（不加 `Exclusive` 就可多個） |
 
-兩件各自可以選「進」，選了的那一件另寫一節。
 
-**核准時一起同意的**：第 8.1 節的條文改寫（DI-KS 9、12、15、29～33、RC 27）與新條文（DI-KS 34、RC 30）；★ R-2 前提 8 與 C-10；第 9.3 節的判定變更（Q2 選 (B) 之後只剩 Q4 (A) 時的 `[kr-kernel-owned]`）。
+**動工前核准時一起同意的**（使用者本人在主會話確認）：第 8.1 節的條文改寫（DI-KS 9、12、15、29～33、RC 27）與新條文（DI-KS 34、RC 30）；★ R-2 前提 8 與 C-10；第 9.3 節的判定變更（Q2 (B) 之後只剩 Q4 (A) 的 `[kr-kernel-owned]` 改成負向編譯樣本）。
 
 ### 12.2 本卡照 Bevy 原始碼、命名規範、職責清單自己判的（有異議再改）
 
@@ -518,8 +525,8 @@ krg  kernel-relationship-general
 | 對象 | 什麼 | 處理 |
 |---|---|---|
 | 背包研究卡（#382，已完成） | U3～U6 已定；本宣告第 5 節的「先搬再刪」、`Detach`、欄位唯一交給遊戲，是 I4 防複製要求 3 的落點 | 核准後經主會話記進 I4 的宣告要求 |
-| 武器套用卡（換槍宣告） | 換槍＝切 `ActiveItem`，不碰關係；排在本批、net 批（Q3 (B) 時）、I1 之後 | 經主會話 |
-| 主會話 | Q3 的結果排 net 批；關係要不要進握手的 hash（Q3 定了之後）；`RegistryFingerprint()` 要不要移出 Engine（Q2 帶出的待查） | 回報 |
+| 武器套用卡（換槍宣告） | 換槍＝切 `ActiveItem`，不碰關係；排在本批、net 批（Q3 (B)）、I1 之後 | 經主會話 |
+| 主會話 | net 批（Q3 (B)，已排進批次表）；關係要不要進握手的 hash（在 net 批一起看）；`RegistryFingerprint()` 要不要移出 Engine（Q2 帶出的待查） | 回報 |
 
 ---
 
@@ -527,7 +534,7 @@ krg  kernel-relationship-general
 
 - `[kr-…]` 任何一案的期待值要改（Q4 (A) 的那一案除外）、或 J-32 摘要 golden 變了 → 停下回報。
 - 維護需要改 DI-KS 11 或 18（hook 的種類、清空輪）→ 停下（RC 26）。
-- 要改回滾 Module、權威、net、編排層的程式 → 停下（Q3 (C) 時 net 除外）。
+- 要改回滾 Module、權威、net、編排層的程式 → 停下（net 在 Q3 (B) 的 net 批做）。
 - DI-KS 26 的限制擋住之後一輪登記關係 → 停下。
 - 權威 A/B 不相同 → 停下。
 - Registry 指紋 golden 變了 → 停下（Q2 (B)）。
@@ -536,7 +543,7 @@ krg  kernel-relationship-general
 
 ## 15. 檢查與核准
 
-- 修訂 0（7be8aa04）→ 敵對式檢查（Opus／high，脈絡分離）→ 修訂 1（7677bb0d）→ 使用者定 Q1 (A)、Q2 (B) → 修訂 2（本稿）→ 主會話轉使用者做動工前核准（Q3～Q6 與第 12.1 節末「一起同意的」）。
+- 修訂 0（7be8aa04）→ 敵對式檢查（Opus／high，脈絡分離）→ 修訂 1（7677bb0d）→ 使用者定 Q1 (A)、Q2 (B) → 修訂 2（ea949fdf）→ 使用者定 Q3 (B)、Q4 (A)、Q5 (A)、Q6 交給遊戲＋原則 P15 → 修訂 3（本稿）→ 使用者本人在主會話做動工前核准（第 12.1 節末「一起同意的」）。
 - 核准前不動 `engine/`、`tests/`。
 
 ---
