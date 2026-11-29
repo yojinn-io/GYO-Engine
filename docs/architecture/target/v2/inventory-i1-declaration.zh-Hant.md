@@ -1,6 +1,6 @@
 # I1 武器實體掛在玩家的裝備欄：事前宣告（`v8-arch-gyo2-inventory-i1`）
 
-任務卡（原 W1 卡）2026-11-29；修訂 1（同日）反映 net 批 #393（head `5463c8c3`）的四條契約（第 3.3、3.5 節；Q-A、Q-C 依 #393 的決定）；修訂 2（2026-11-30）統合宣告的 A 已定為 (A1)（HANDOFF `v8-arch-gyo2-inventory-i1-a`）；修訂 3（同日）B 已定為 (B1)（`-inventory-i1-b`，第 1 節第 6 點）；修訂 4（同日）C 已定（`-inventory-settlement`：結算屬於遊戲層、寫不寫回由地圖或模式定；I1 不碰）；修訂 5（同日）D 已定為 (D2)（`-inventory-i1-d`）：子彈在 I1 就是物品實體、換彈從身上扣（第 2.3、3.1～3.5、4、6、7、8 節）。這份是 I1 的事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。
+任務卡（原 W1 卡）2026-11-29；修訂 1（同日）反映 net 批 #393（head `5463c8c3`）的四條契約（第 3.3、3.5 節；Q-A、Q-C 依 #393 的決定）；修訂 2（2026-11-30）統合宣告的 A 已定為 (A1)（HANDOFF `v8-arch-gyo2-inventory-i1-a`）；修訂 3（同日）B 已定為 (B1)（`-inventory-i1-b`，第 1 節第 6 點）；修訂 4（同日）C 已定（`-inventory-settlement`：結算屬於遊戲層、寫不寫回由地圖或模式定；I1 不碰）；修訂 5（同日）D 已定為 (D2)（`-inventory-i1-d`）：子彈在 I1 就是物品實體、換彈從身上扣（第 2.3、3.1～3.5、4、6、7、8 節）；修訂 6（同日）E 已定為 (E1)（`-inventory-i1-e`，第 5 節寫出 `:181`、`:265` 的新句子）。這份是 I1 的事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。
 
 **來歷**：原本是 W1 的宣告（`v8-arch-gyo2-weapon-data`，檔名 `weapon-data-declaration.zh-Hant.md`，head `cd3bdf22`、`fee16c81`）。使用者審過以後把 W1 併進 I1、當第一步（`v8-arch-gyo2-weapon-data-merge-into-i1`，推翻 F1），A、B、C 三點定為 A1、B（武器圖鑑、不用過渡期寫法、只有訓練圖擺武器）、C3（`-weapon-data-a`／`-b`／`-c`）。W1 的內容沿用在第 2 節。
 
@@ -31,7 +31,7 @@
 | C3：Client 從 `weapon.json` 找第一人稱與第三人稱定義檔，畫 `ActiveItem` 那一件 | 多把同時的切換顯示、收槍拔槍片段、第三人稱 `sockets`／`grip`（#384） |
 | `rulesDigest` 收武器表與物品表；`CharacterDigest` 收裝備欄 | `OnGround`、撿起、訓練圖的那一把（I2） |
 | 物品實體與 `ActiveItem` 的登記（權威、複製、回滾） | 作者關係的複製機制（net 批；I1 只登記 `ItemIn` 要被複製） |
-| `mode-config-declaration.zh-Hant.md:181`、`:265` 的改寫（統合決策點 E 選 (E1) 時） | 商人（商人批） |
+| `mode-config-declaration.zh-Hant.md:181`、`:265` 的改寫（統合決策點 E 已定 E1；新句子見第 5 節） | 商人（商人批） |
 | 子彈物品 `nail_ammo`、`Stack`、口袋、換彈從身上扣、扣到 0 由 Match 刪（統合決策點 D 已定 D2） | 訓練圖擺子彈、撿起與併疊、口袋滿了的處理（I2） |
 | 核心 PvP 結果的 A/B | `PlayerInput` 與它的 codec（版本 3）、`select`、AK（#384） |
 
@@ -226,7 +226,14 @@ struct CarriedItem final {
 - `docs/object_fps_pvp/assets.zh-Hant.md`：第 2 節的樹加 `weapons/weapons.json`、`weapons/<w>/weapon.json`、`items/items.json`、`items/<i>/item.json`；第 3 節的「定義」列；開頭的「更新」行。
 - `assets/object_fps_pvp/LICENSES/SOURCES.zh-Hant.md:20`（產品自己的資料那一列）加 `weapons/weapons.json`、`weapons/*/weapon.json`、`items/**`。
 - 角色資料的格式說明（`character.json` version 3）寫在它現在的地方（實作時查，第 10 節）。
-- 統合決策點 E 選 (E1) 時：`mode-config-declaration.zh-Hant.md:181`（「之後 W1 加 `weapons`」→「武器與物品是遊戲內容的安裝清單（統合宣告 S1、S2），模式不列」）、`:265`（W1 那一列改成 I1；W3 那句照 `-weapon-switch-review-3` 的原文），註明出處。
+- `mode-config-declaration.zh-Hant.md`（統合決策點 E 已定 E1，`-inventory-i1-e`；#384 不改這兩行）：
+  - **`:181`**（`rules` 那一列的說明）：「種類由遊戲程式認得：第一批只有 `movement`；之後 W1 加 `weapons`、G6 加 `damage`」→「種類由遊戲程式認得：第一批只有 `movement`；之後 G6 加 `damage`。武器與物品不是模式的規則表：它們是遊戲內容的安裝清單（`weapons/weapons.json`、`items/items.json`，物品統合宣告 S1、S2），模式不列，也不列起始裝備（`v8-arch-gyo2-weapon-data-b`、`v8-arch-gyo2-save-loadout-rules`）」。
+  - **`:265`**（W1 那一列）整列改成 I1：
+    - 批：「**I1 物品與裝備**（含 W1 武器資料化，`v8-arch-gyo2-weapon-data-merge-into-i1`）」。
+    - 怎麼掛：「不掛在模式上：武器規則表與物品定義表是遊戲內容（物品統合宣告 S1、S2），模式不列武器、物品、起始裝備，也不限制能帶什麼；`CombatRules` 裡武器的欄位搬進 `weapon.json`；`UseWeapons`／`JudgeShots` 讀 `ActiveItem` 指的那一件；換彈從身上的子彈物品扣（`v8-arch-gyo2-inventory-i1-d`）」。
+    - 核心 PvP 模式：「玩家照進場的『身上』（S7）拿裝備；A/B 給每個玩家一把 Nailer 與夠用的子彈，結果相同（I1 宣告第 6 節）。」接著放 `-weapon-switch-review-3` 定的句子，照 I1 改一處：「W3 的換槍不另設玩法組：武器實體的 component 與 `ActiveItem` 固定登記，`ActiveItem` 一律在玩家身上（I1 引入，`v8-arch-gyo2-inventory-i1-a`）；能不能換，由裝備欄裡有幾把武器決定（只有一把時 `select` 不理）。練習場和戰場同一套規則（`v8-arch-gyo2-weapon-switch-l`）。裝備從哪裡來見 `v8-arch-gyo2-save-loadout-rules`。」
+    - **和 `-weapon-switch-review-3` 原句的差異**（使用者說對不上就照 I1 改、寫出差異）：原句是「W3 的換槍不另設玩法組：武器實體與 `ActiveItem` 固定登記、一律存在；能不能換，由裝備欄裡有幾把武器決定（只有一把時 `select` 不理）。練習場和戰場同一套規則（`v8-arch-gyo2-weapon-switch-l`）。裝備從哪裡來見 `v8-arch-gyo2-save-loadout-rules`。」。「武器實體與 `ActiveItem` 固定登記、一律存在」讀起來像每個玩家一定有武器實體；I1 裡登記的是 component（`Item`、`Magazine`、`WeaponTiming`、`ItemIn`、`ActiveItem`、`Stack`），一律在玩家身上的只有 `ActiveItem`；武器實體照 S7 的清單生成，清單是空的就沒有（空手，`ActiveItem{0}`）。所以改成「武器實體的 component 與 `ActiveItem` 固定登記，`ActiveItem` 一律在玩家身上」，並註明 `ActiveItem` 由 I1 引入。其他字照原句。I1 多了口袋（D2），`select` 指到口袋時不理是 #384 的事（統合第 2.3 節），不寫進這句。
+  - 兩處都註明出處（`v8-arch-gyo2-inventory-i1-e`）。
 - `README.md`（本目錄）兩份宣告的連結（已改）。
 - dev_log：`docs/dev_logs/2026_11_xx_gyo2_inventory_i1.zh-Hant.md`，和該批同一個變更提交。
 - 不改：批次表、HANDOFF（主會話寫）、#384 的宣告（#384 卡照統合第 2.3 節改）。
@@ -321,7 +328,7 @@ v8-arch-gyo2-inventory-i1（一個 PR：#390，開向 gyo2）
 
 ## 9. 要使用者決定的點
 
-這一份自己的決定點只有一個；其他的在統合宣告第 5 節（A～E），這一份照它們的推薦寫；A 已定為 (A1)（`-inventory-i1-a`）、B 已定為 (B1)（`-inventory-i1-b`）、C 已定（`-inventory-settlement`）、D 已定為 (D2)（`-inventory-i1-d`），E 待定。
+這一份自己的決定點只有一個；其他的在統合宣告第 5 節（A～E），這一份照它們的推薦寫；A 已定為 (A1)（`-inventory-i1-a`）、B 已定為 (B1)（`-inventory-i1-b`）、C 已定（`-inventory-settlement`）、D 已定為 (D2)（`-inventory-i1-d`）、E 已定為 (E1)（`-inventory-i1-e`）。
 
 | # | 問題 | 選項 | 推薦 | 證據 |
 |---|---|---|---|---|
