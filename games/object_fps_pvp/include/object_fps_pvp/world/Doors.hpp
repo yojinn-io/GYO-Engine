@@ -52,7 +52,10 @@ void HashValue(K::Hasher&, const DoorShape&);
 // between them is in between).
 [[nodiscard]] GYO::Engine::Math::Quaternion DoorTurn(const DoorShape& shape, float turned);
 
-// The leaf's pose for a state: its centre and its turn about +Y (DoorTurn of 0 or 1).
+// The leaf's pose when it is `turned` of the way open: its centre and its turn about +Y (DoorTurn).
+[[nodiscard]] GYO::Engine::Transform::Transform DoorLeafPose(const DoorShape& shape, float turned);
+
+// The leaf's pose for a state: DoorLeafPose of 0 or 1.
 [[nodiscard]] GYO::Engine::Transform::Transform DoorPose(const DoorShape& shape, bool open);
 
 inline constexpr const char* kDoorsSet = "doors";

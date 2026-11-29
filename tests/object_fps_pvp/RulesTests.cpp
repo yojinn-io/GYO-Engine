@@ -260,17 +260,28 @@ TEST_CASE("PvP combat rules: the shot's outcome and its ties") {
     CHECK(miss.distance == range);
     // The nearest wins.
     const std::vector<PlayerHitCandidate> two{{7, 5.0F, HitPart::Body}, {3, 4.0F, HitPart::Leg}};
-    ShotOutcome nearest = ChooseShotOutcome(10.0F, two, range);
+    ShotOutcome nearest = ChooseShotOutcome(WorldHitCandidate{10.0F, 0}, two, range);
     CHECK(nearest.kind == ShotHitKind::Player);
-    CHECK(nearest.player == 3);
+    CHECK(nearest.target == 3);
     CHECK(nearest.part == HitPart::Leg);
     // A wall nearer than the players stops the shot.
-    CHECK(ChooseShotOutcome(3.0F, two, range).kind == ShotHitKind::World);
+    CHECK(ChooseShotOutcome(WorldHitCandidate{3.0F, 0}, two, range).kind == ShotHitKind::World);
     // A wall at the same distance as a player wins.
-    CHECK(ChooseShotOutcome(4.0F, two, range).kind == ShotHitKind::World);
+    CHECK(ChooseShotOutcome(WorldHitCandidate{4.0F, 0}, two, range).kind == ShotHitKind::World);
+    // The world's entity the candidate names is the outcome's target (overhead-ui declaration 3.5, O8 (a')), also when
+    // it wins the tie; it is not a player's hit, so no part.
+    const ShotOutcome named = ChooseShotOutcome(WorldHitCandidate{4.0F, 3'100'101}, two, range);
+    CHECK_MESSAGE(named.kind == ShotHitKind::World, "[pvp-target-outcome]");
+    CHECK_MESSAGE(named.target == 3'100'101, "[pvp-target-outcome]");
+    CHECK(named.distance == 4.0F);
+    CHECK(named.part == HitPart::None);
+    CHECK(ChooseShotOutcome(WorldHitCandidate{3.0F, 0}, two, range).target == 0);
+    // A named world entity beyond the range is not hit.
+    CHECK(ChooseShotOutcome(WorldHitCandidate{150.0F, 3'100'101}, {}, range).kind == ShotHitKind::Miss);
+    CHECK(ChooseShotOutcome(WorldHitCandidate{150.0F, 3'100'101}, {}, range).target == 0);
     // Players at one distance: the lowest id, whatever the order.
     const std::vector<PlayerHitCandidate> tied{{9, 6.0F, HitPart::Body}, {4, 6.0F, HitPart::Body}, {6, 6.0F, HitPart::Body}};
-    CHECK(ChooseShotOutcome(std::nullopt, tied, range).player == 4);
+    CHECK(ChooseShotOutcome(std::nullopt, tied, range).target == 4);
     // Beyond the range: not hit.
     const std::vector<PlayerHitCandidate> far{{1, 150.0F, HitPart::Body}};
     CHECK(ChooseShotOutcome(std::nullopt, far, range).kind == ShotHitKind::Miss);
