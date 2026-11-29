@@ -1,6 +1,6 @@
 # 事前宣告：關係的網路同步（`v8-arch-gyo2-net-relationship`）
 
-更新：2026-11-30（修訂 6）。Owner：net Module（GYO2 主會話開出的任務卡）。**狀態：動工前已核准（2026-11-30），實作中。**#387 已合併（2026-11-30，`gyo2` 的 merge commit 9037309f）。
+更新：2026-11-30（修訂 7）。Owner：net Module（GYO2 主會話開出的任務卡）。**狀態：動工前已核准（2026-11-30）；實作第 1 步的前提查證照停止條件停下，Q-E 等使用者定（修訂 7）。實作沒開始。**#387 已合併（2026-11-30，`gyo2` 的 merge commit 9037309f）。
 
 經過：
 - 修訂 0（5463c8c3）：照卡片寫。
@@ -10,7 +10,8 @@
 - 修訂 4（4261e50a）：記下使用者定的 Q-D（主會話轉來，gyo2 HANDOFF d71fb43d 的 `v8-arch-gyo2-net-relationship-qd`；**不是核准**，Q-A（修訂 1 的改寫）與要不要做敵對式檢查使用者還沒定）。原話：「照建議，如果判斷重要性，可以局部用Fable」；side chat 問用法後選「B」。Q-D 選 (A)，另加一層局部的純粹 Code Review：第 10 節、第 12 節；其他內容不變。
 - 修訂 5（bd4446fc）：使用者定敵對式檢查選 (A)（主會話轉來，gyo2 HANDOFF 1d627993 的 `v8-arch-gyo2-net-relationship-adversarial`；原話「照建議」；**不是核准**）。在修訂 4 上做了一次（Opus／high，脈絡分離）：blocker 2、should 9、nit 13，處理見第 14 節。最大的改動：(1) K3 的等目標加「目標的生成還沒決定過」（B1）；(2) 三趟的順序改成「生成 → 關係 → 刪除與其他」，並先完整解析再套用（B2、N9）；(3) Q-A2 加 (a′)「扣下整個來源實體」與 (a″)「每種關係由作者選」，建議 (a″) 預設 (a′)（S1，要使用者定）；(4) net 插入關係前先查目標（S4：Kernel 被拒時會拿掉原本的關係）；(5) 協議雜湊不收跟隨（S6）；(6) 測試與突變重寫（S9）。Q-A 仍未定。
 - 修訂 5 補記（2026-11-30）：#387 合併進 `gyo2`（merge commit 9037309f，合併的 head 就是 a909f6ba）。對照合併後的程式：a909f6ba 到合併後的 `gyo2` 之間沒有改到 `engine/`、`tests/common/net/`、`tests/common/kernel/`、`tests/common/rollback/` 的程式（只有 CI 的警告閘門），第 6.10 節的介面都在，本宣告引用的 Kernel 與 net 的行號照舊。只改狀態，內容不變。
-- **修訂 6（這一份）**：使用者本人在主會話動工前核准（使用者 2026-11-30：「#390 #393 照推薦，核准」。gyo2 HANDOFF dda5a2e6 的 `v8-arch-gyo2-net-relationship-approved`）。照推薦定：**Q-A 選 A**、**Q-A1 選 (i)**、**Q-A2 選 (a″)**（預設 (a′)）；一併核准第 12.1 節自判的 S6（雜湊不收跟隨）、S8 部分採用（不遞迴，RC-NT10）。第 12 節標成已定；設計內容不變。
+- 修訂 6（82660bf9）：使用者本人在主會話動工前核准（使用者 2026-11-30：「#390 #393 照推薦，核准」。gyo2 HANDOFF dda5a2e6 的 `v8-arch-gyo2-net-relationship-approved`）。照推薦定：**Q-A 選 A**、**Q-A1 選 (i)**、**Q-A2 選 (a″)**（預設 (a′)）；一併核准第 12.1 節自判的 S6（雜湊不收跟隨）、S8 部分採用（不遞迴，RC-NT10）。第 12 節標成已定；設計內容不變。
+- **修訂 7（這一份）**：實作第 1 步先查三趟的前提，查到同一則結構更新裡同一個編號會有「刪＋生」（`Placed` 的路徑，第 6.11 節），照停止條件停下。使用者在 side chat 定方向（使用者在 side chat，主會話轉來；gyo2 HANDOFF 258a1713 的 `v8-arch-gyo2-net-tick-as-commit`；**不是核准**）：「我不想寫特例，如果 刪除有限成立，那麼 生+刪的順序就完全不可能實現了。」「喔對了，是一個tick內。」「其實也對，tick的時效很短。這個就是一次提交，類似 db的一次commit （crud）放在一起也是一個結果。」改動：(1) 三趟拿掉，改成「一則＝一次 commit」：伺服器每個編號一個淨結果（加「替換」），Client 先解析成結果再照一條規則套用（第 6.4 節）；(2) 第 6.11 節：伺服器現況的查證、替換的改法、和門那一批 `Placed` 契約的關係；(3) 第 3.5 節：兩家怎麼定義一包、有沒有替換；(4) 第 7、8、10、11、12 節跟著改；Q-E 交使用者定；估時 2 天半 → 3 天。
 
 根據：
 - HANDOFF `v8-arch-gyo2-kernel-relationship-q3`（使用者 2026-11-29「這個照推薦。」）：#387 Q3 選 (B)，關係的網路同步另開一批，排在 #387 與 I1 之間，I1 不必夾帶 net 的改動。
@@ -138,10 +139,22 @@
 | 可見性跟隨（Q-A 的 A） | 取 lightyear 的**概念**：作者選哪種關係要跟隨 | 同 lightyear `HierarchySendPlugin<R>` | 偏離做法：lightyear 用另一個關係 `ReplicateLike` 與 observer 推狀態；GYO 在送的時候從 Kernel 的來源直接往上走到根（不加元件、不推狀態，第 6.4 節）。膠水：`peerMask` 的可見性換成「有效可見性」（約 50 行） |
 | 成員明寫的可見性（Q-A1） | 建議跟隨優先 | **偏離** lightyear（明寫優先）、同 Unity | 使用者的原則「不會出現物品到了、持有者沒到」 |
 | 關係來源的改值走結構（第 6.2 節） | 取 Unity「成員與根同一個 snapshot」的保證 | **偏離** replicon（mutation） | 衝突點：GYO 的值 Unreliable、結構 Reliable 分兩條路，換目標與舊目標離開同一 tick 時會丟關係（第 6.2 節）。膠水：帳本每個實體多一個戳記（約 30 行） |
-| 同一則結構更新裡的先後（第 6.4 節） | 自己判：先完整解析，三趟（生成 → 關係 → 刪除與其他） | replicon 靠佔位、lightyear 靠 `PendingChildOf` 不需要 | 膠水：`ApplyStructure` 改成解析＋三趟（約 100 行） |
+| 一則結構更新＝一次 commit（第 6.4 節，Q-E） | 修訂 7：伺服器每個編號一個淨結果（加替換）；Client 先解析成結果，再照「連帶處理只碰到結果裡也不在的」套用 | 一包＝一個 tick 的結果，同 replicon、Unity（第 3.5 節）；替換是 GYO 自己要的（同號＋`Placed`） | 膠水：伺服器約 40 行（第 6.11 節）；`ApplyStructure` 改成解析＋C1～C5（約 150 行） |
 | 協議雜湊收關係的宣告（Q-B） | 已定：收（不收跟隨） | 同 replicon「每種登記一個 part」 | 約 10 行；沒有關係的登記雜湊不變 |
 | 目標側的順序跨端相同（Q-C） | 已定：不保證（Q-C (A)） | 同 Bevy／replicon | 無 |
 | `sync_related_entities` 的值同一則 | 本批只對關係來源做（走結構）；相關實體的其他值不做 | lightyear 對跟隨的關係都開 | RC-NT11 |
+
+### 3.5 一包的意思與「替換」（修訂 7，Q-E）
+
+| 問題 | bevy_replicon（lightyear 的收送建在它上面，`lightyear/crates/replication/replication/Cargo.toml:64`） | Unity Netcode 7.2.0 |
+|---|---|---|
+| 一包是什麼 | 一個 tick 一則 update message，分段：對映 → 刪除 → 拿掉元件 → 改變（含生成），Client 照段套用（`src/client.rs:376-444`） | 一個 tick 一個 snapshot：先是刪除的 ghost 清單（`Runtime/Snapshot/GhostReceiveSystem.cs:498-558`），再是每個 ghost 的資料；生成與刪除排進佇列、之後的 System 做（`:547-551`，`GhostDespawnQueues`） |
+| 送結果還是過程 | 結果：同一 tick 生了又刪的不送刪除（`src/server.rs:552-557`） | 結果（snapshot） |
+| 同一個編號換了一份 | 不會發生：Bevy 的 `Entity` 帶世代，新的實體是不同的 `Entity`，Client 對映到另一個 Client 實體（`src/client.rs:672-700`） | 不會在同一包相遇：ghost id 等所有 Client 都確認了刪除才回收（`Runtime/Snapshot/GhostSendSystem.cs:2443-2452`）；身分是（ghost id，spawn tick）（`GhostReceiveSystem.cs:36-71`） |
+| 有沒有「替換」 | 沒有（沒有需要） | 沒有（同上）；預先放好的 ghost（GYO 的 `Placed`）另有 `ServerDestroyedPrespawns` 記刪過的（`Runtime/Snapshot/GhostSendSystem.cs:677`），同 GYO 的 `placedGone` |
+| 目標先刪、來源改掛到新目標同一包 | 刪除段先套用；Bevy 刪父時連帶刪子（`ChildOf` 的 linked spawn）。Client 的註解說實體「might have already been despawned because of hierarchy」（`src/client.rs:582-584`）。照程式推，改掛到新父的子會先被連帶刪掉；**沒跑、未確認**有沒有別處補 | — |
+
+GYO 和兩家的差：GYO 兩端同號（NT-9）、`Placed` 的編號就是身分（門那一批 P1），所以同一個編號會在同一包裡「換一份」，兩家都碰不到這件事——替換是 GYO 自己要的結果種類。一包＝一個 tick 的結果，和兩家相同。
 
 ---
 
@@ -149,13 +162,13 @@
 
 | 場景 | 關係 | Client 看到的 |
 |---|---|---|
-| 同一 tick 生成敵人與槍（槍的編號較小） | `ItemIn`（Detach，跟隨） | 第一趟先生成兩個（非關係元件），第二趟設 `ItemIn` → 成立 |
-| 箱子 → 敵人（兩者都相關） | 同上 | 槍的 `ItemIn` 變了 → 那一 tick 槍走結構；第二趟 `Insert` 換目標，一步完成 |
+| 同一 tick 生成敵人與槍（槍的編號較小） | `ItemIn`（Detach，跟隨） | C2 先生成兩個（非關係元件），C4 設 `ItemIn` → 成立 |
+| 箱子 → 敵人（兩者都相關） | 同上 | 槍的 `ItemIn` 變了 → 那一 tick 槍走結構；C4 `Insert` 換目標，一步完成 |
 | 敵人離開相關範圍 | 同上 | 槍跟著敵人：同一則裡兩個都刪；敵人回來時兩個一起生成、`ItemIn` 在 |
-| 槍從 A 交給 B、A 同一 tick 離開相關範圍（B 早就在） | 同上 | 槍跟著 B、留下；第二趟換目標（A、B 都還在），第三趟刪 A 時槍已不指向 A |
-| 槍從 A 交給 B、A 同一 tick 離開、B 同一 tick 才進來 | 同上（或 `ChildOf`） | 第一趟生成 B，第二趟換目標（A 還在、B 已在），第三趟刪 A：沒有 OnRemove，`ChildOf` 的子不被連帶刪（第 14 節 B2） |
+| 槍從 A 交給 B、A 同一 tick 離開相關範圍（B 早就在） | 同上 | 槍跟著 B、留下；C1 就把槍改掛到 B（B 活著、不是離開的），C3 刪 A 時槍已不指向 A |
+| 槍從 A 交給 B、A 同一 tick 離開、B 同一 tick 才進來 | 同上（或 `ChildOf`） | C1 先拿掉槍的關係（B 還不在）、C2 生成 B、C3 刪 A（槍不再指著 A，不被波及）、C4 槍掛到 B：`ChildOf` 的子不被連帶刪（第 14 節 B2） |
 | 敵人死亡、同一 tick 生成屍體容器、物品搬進容器 | `ItemIn` | 同上：一步的搬動，沒有「掉在地上」的中間狀態 |
-| 敵人被刪 | 同上 | 伺服器 Detach 已拿掉 `ItemIn`；第二趟拿掉、第三趟刪敵人；槍留下（伺服器的槍不再跟隨任何人，用自己的可見性；作者的規則要照常算它，第 6.4 節） |
+| 敵人被刪 | 同上 | 伺服器 Detach 已拿掉 `ItemIn`；C3 刪敵人時 Kernel 拿掉槍的 `ItemIn`（和 Match 一樣）；槍留下（伺服器的槍不再跟隨任何人，用自己的可見性；作者的規則要照常算它，第 6.4 節） |
 | 箱子裡的子彈盒、箱子在敵人背包裡 | `ItemIn` 兩層 | 往上走到根（敵人）：根相關則三個都送 |
 | 父子 | `ChildOf`（Despawn，作者選跟隨） | 子跟著父進出；父被刪時兩端都連帶刪，子的刪除 op 找不到實體 → 不改結果（`Params.hpp:1149-1154`） |
 | 作者沒讓某種關係跟隨、目標不相關 | 作者的關係 | Q-A2 (a′)：整個來源實體不送（不會出現「物品到了、持有者沒到」） |
@@ -164,6 +177,7 @@
 | K3：槍在地上早就相關、敵人這一刻進入相關範圍並撿起 | `ItemIn` 不回滾 | 敵人要到確認點的回滾才進 World；`ItemIn` 在 `waitingDirect` 等 |
 | K3：敵人退出還沒在確認點生效、下一 tick 又進來並撿起槍 | `ItemIn` 不回滾 | 舊的那份敵人還活著，但它的進入還沒決定過 → `ItemIn` 照樣等，不寫到舊的那份上（第 14 節 B1） |
 | K3：作者把一種關係登記成會回滾 | 作者的關係 | 來源走入口，目標的進出也走入口，同一次確認點的回滾一起放回 |
+| 門從 `Placed` 擺件變成一般實體（看得到或藏起中） | 指著門的作者的關係 | 一條替換：C1 保護結果裡還指著門的來源、C3 刪舊的門並生成新的、C4 掛回（第 6.11 節） |
 | Object_PvP 開打後（全部都送） | — | 跟隨不改任何東西（`everything` 時每個實體都看得到）；持有者都是複製的玩家，(a′) 不扣任何東西 |
 
 ---
@@ -235,20 +249,28 @@
 
 被扣下的計 `PeerLedger::relationshipsWithheld`：**從「送」變成「扣下」的那一刻加一**（不是每 tick 加）；(a′) 與 (a) 分開計。正常設定下是 0（`ChildOf` 選 (a) 而父是伺服器內部實體時不是 0，那是預期的）。目標回來時那個實體的遮罩改變，照現有規則走結構、值併進同一則。
 
-**Client（`ApplyStructure`）一則結構更新：先完整解析，再分三趟套用**——A、B 都需要。
+**一則結構更新＝一次 commit（修訂 7，Q-E；使用者的方向 `v8-arch-gyo2-net-tick-as-commit`）**——A、B 都需要。修訂 5 的「三趟（生成 → 關係 → 刪除與其他）」拿掉：第 1 步的前提查證找到同一則裡同一個編號會有「刪＋生」（第 6.11 節），三趟會先生成（撞上活著的編號被丟，`-spawn-reject-drop-count-reason`）、再把它刪掉。
 
-先把整則讀成 op 清單（任何一處 `Malformed` → 整則丟掉、計數，不套用任何 op；現在是邊讀邊套用，`Replication.cpp:782-946`，中途 `Malformed` 會留下半套，第 14 節 N9）。伺服器的帳本保證同一則裡同一個實體不會同時有刪除與生成（帳本迴圈看到快照裡還有它就不刪，`Replication.cpp:432-437`；快照迴圈只對帳本裡沒有的實體寫 Spawn，`:461-467`；伺服器同一 tick 重用編號會不會發生，實作第 1 步查 entity_ids 的配發器、寫進 dev_log，第 11 節）。
+**伺服器：每個編號一個 tick 只送一個淨結果**（第 6.11 節查證）。結果只有四種：生成（`Spawn`，`Placed` 是 `Attach`）、刪除（`Despawn`；`Placed` 看不到時是 `Hide`）、改了（`Change`）、**替換**（新的 `Replace`＝5：舊的那份刪掉、新的那份整份生成或附上）。「先生再刪」不送（快照裡沒有，帳本裡也沒有）；「刪生刪」只送刪除；「先刪再生、換了一份」送一條替換，不再送刪＋生兩條。
 
-| 趟 | 做什麼 | 沒有這一趟、或順序反過來會怎樣 |
+**Client：先完整解析成「每個編號一個結果」，再整筆套進 World。** 任何一處 `Malformed` → 整則丟掉、計數，不套用任何 op（現在是邊讀邊套用，`Replication.cpp:782-946`，第 14 節 N9）。套用的規則只有一條：**Kernel 的連帶處理（目標被刪時拿掉或連帶刪來源，#387 第 6.4 節）只能碰到結果裡也不在的東西。** 照這條排出的順序：
+
+| 步 | 做什麼 | 少了這一步、或順序反過來會怎樣 |
 |---|---|---|
-| 第一趟 | 生成（用第一個非關係元件；全部都是關係來源的實體留到第二趟）、`Placed` 的附掛 | 敵人與槍同一 tick 進入相關範圍、槍的編號較小（槍在開局的戰利品點生成、敵人後來才連上；U6）：照編號順序時設 `ItemIn` 時敵人還沒生成 → 關係不成立 |
-| 第二趟 | 所有關係來源的拿掉與設值（這時舊目標還在、新目標已在）；全是關係來源的實體在這裡 `SpawnWithId`。同一趟裡先做全部的拿掉、再做全部的設值，設值照 op 的順序（實體編號升冪、同一個實體依 wire） | 舊目標在這一則離開、新目標在這一則才生成時（換手時舊持有者走遠、新持有者剛進來；敵人死亡同一 tick 生成屍體容器把物品搬進去）：若先刪舊目標，`ChildOf` 的子被 Client 的 Kernel 連帶刪掉、永久遺失，`ItemIn` 多一次「掉在地上」（第 14 節 B2）。`One` 的關係兩個來源交換座位時，先拿掉再設值才不會互相擠掉 |
-| 第三趟 | 刪除、`Placed` 的隱藏、非關係元件的加減與設值 | 刪除排在關係之前就是上一列的錯 |
+| C1 保護 | 這一則要刪或替換掉的實體（下稱「離開的」），凡是有複製的關係來源指著它、而結果裡那個來源還在、還有那種關係的：結果的目標現在就活著而且不是離開的 → 現在就 `Insert` 改掛；否則現在先 `Remove`，C4 再插 | 舊目標這一則被刪、來源改掛到這一則才生成的新目標（換手、屍體容器，第 14 節 B2）；或來源指著一個被替換的實體、結果還指著它（同號的新那份）：沒有這一步，C3 刪舊的時候 `ChildOf` 的子被連帶刪掉、`ItemIn` 被拿掉 |
+| C2 生成 | `Spawn`：用第一個非關係元件 `SpawnWithId`（只有關係來源的實體留到 C4） | 敵人與槍同一 tick 進來、槍的編號較小（U6）：設 `ItemIn` 時敵人還沒生成 → 關係不成立 |
+| C3 刪除與替換 | `Despawn`；`Replace`：刪掉舊的那份，再生成（或附上）新的那份。這時 Kernel 的連帶處理只碰到結果裡也不在的（同一則裡也被刪的子、拿掉了關係的來源、Client 自己的實體） | — |
+| C4 關係 | 結果裡拿掉的關係先拿掉；`One` 的關係換目標的先拿掉；再照 op 的順序設值（含 C1 留下的、只有關係來源的實體的 `SpawnWithId`）；插入前先查目標（第 6.2 節） | 設值在生成或替換之前：目標還不在。`One` 的兩個來源交換座位：不先拿掉會互相擠掉（`Displaced`） |
+| C5 其他 | 非關係元件的加減與設值、`Placed` 的附上與藏起 | — |
 
-全是關係來源的實體在第二趟生成時，它的目標不會是同一趟才生成的全是關係來源的實體（「存在」不遞迴，上面）。
+- 這不是「同一個編號的例外」：一個編號只有一個結果，C1～C5 對所有實體用同一條規則；替換是一種結果，不是兩個 op 的組合。
+- 目標被刪而來源的結果是「拿掉了關係」（`Detach`）時，Kernel 在 C3 拿掉它（OnRemove 時目標已不在，和 Match 一樣）；C4 的拿掉找不到、不改結果。
+- 只有關係來源的實體在 C4 生成時，它的目標不會是同一步才生成的只有關係來源的實體（「存在」不遞迴，上面）。
+- 為什麼不用 `ChangeStamp` 排先後：刪除沒有 stamp、同一步裡的操作 stamp 相同；而且使用者 11-15 說 stamp 只是機制、誰用誰判斷（`-stamp-order-spike`）。一包是結果，不是過程，不需要排過程的先後。
+- 為什麼不把「刪除優先」當通用規則：「生＋刪」就無法表達（使用者否決）；照 tick＝commit，「生＋刪」本來就不送。
 
 K3：
-- 不回滾的來源（例 `ItemIn`，U4）照現在寫進 World 或進 `waitingDirect`；**加一個等的條件**（第 14 節 B1）：目標在 Client 的 World 還不活著，**或目標自己在 `waitingDirect` 裡還有一筆 `notBefore` 沒被決定過的生成**（目標退出還沒在確認點生效、又進來了：舊的那份還活著，但之後回到退出與進入之間的回滾會刪掉它，`net.zh-Hant.md:366`；Kernel 的 `Restore` 不展開 `Despawn`，刪掉的目標的來源只失去關係，#387 head 的 `World.cpp:987`），那一格留在 `waitingDirect`，條件不成立的那一幀再寫。`ApplyReplication` 寫 `waitingDirect` 的那一段（`Replication.cpp:1268-1290`）照同一個條件。拿掉照現在直接拿掉（第二趟）。
+- 不回滾的來源（例 `ItemIn`，U4）照現在寫進 World 或進 `waitingDirect`；**加一個等的條件**（第 14 節 B1）：目標在 Client 的 World 還不活著，**或目標自己在 `waitingDirect` 裡還有一筆 `notBefore` 沒被決定過的生成**（目標退出還沒在確認點生效、又進來了：舊的那份還活著，但之後回到退出與進入之間的回滾會刪掉它，`net.zh-Hant.md:366`；Kernel 的 `Restore` 不展開 `Despawn`，刪掉的目標的來源只失去關係，#387 head 的 `World.cpp:987`），那一格留在 `waitingDirect`，條件不成立的那一幀再寫。`ApplyReplication` 寫 `waitingDirect` 的那一段（`Replication.cpp:1268-1290`）照同一個條件。拿掉照現在直接拿掉（C4）。K3 的刪除與替換的舊那份走入口（`Exited`），不在這一則裡刪，所以 C1 的保護只對 K1、K2 有作用；K3 上目標被回滾刪掉的窗口由這裡的等的條件擋。
 - 等的只有關係那一格（第 14 節 N4）：`waitingDirect` 的一筆照現在是「這個實體的全部不回滾值一起等」（`Replication.cpp:893`、`:1060`），實作把關係來源的格分開記，其他不回滾的值照原本的條件寫，不跟著關係等一個 RTT。
 - 會回滾的來源走入口（`RollbackInbox::Value`／`Removed`），目標的進出也走入口（`Entered`／`Exited`），在同一次確認點的回滾裡一起放回，由 Kernel 的 `Restore` 維護（#387 第 6.3 節）。跟隨與 (a′) 保證來源與目標在同一個 tick 進出；(a) 的關係也在同一個 tick 拿掉、加回。net 不需要另外等。
 - K3 不回滾的關係在回滾重算的 tick 裡讀到的是「現在」的值（撿起前的 tick 也看到已撿起）：U4 (a) 的後果，不是本批的錯；寫進 net 頁，I1 寫換槍、開槍的預測時要知道（第 14 節 N13）。
@@ -272,7 +294,7 @@ K3：
 
 - **net 不決定回不回滾**：作者用回滾 Module 登記了那種關係（R-2 前提 8，#387 改寫）才走入口；沒登記就直接寫。兩條都支援（P12）。
 - **U4 下的 `ItemIn`**：不回滾 → 直接寫；Client 不預測撿起／丟下／搬動。換槍、開槍回滾的是 `ActiveItem`、`Magazine`、`WeaponTiming` 這類每 tick 的值，不是關係。
-- **pickup／drop 只在 Match**：遊戲規則（P5）。net 這一側保證：Client 上一個來源實體同一時刻只有一個 `R`（Kernel 的 Exclusive），搬動在 Client 是同一則結構更新裡的一次 `Insert`，沒有「先拿掉再加上」（第 6.4 節第二趟，含新目標同一則才生成、舊目標同一則離開的情況）。
+- **pickup／drop 只在 Match**：遊戲規則（P5）。net 這一側保證：Client 上一個來源實體同一時刻只有一個 `R`（Kernel 的 Exclusive），搬動在 Client 是同一則結構更新裡的一次 `Insert`，沒有「先拿掉再加上」（第 6.4 節 C1、C4，含新目標同一則才生成、舊目標同一則離開的情況）。
 - **防複製**：物品是實體，Client 上同一個物品只有一個實體、一個 `ItemIn`，不可能同時在兩處；Q-A2 (a′) 也不讓「別人手上的槍躺在地上」這種伺服器沒有過的狀態出現。第 8 節 `[nr-conservation]` 驗的是「Client 的每個（來源→目標）等於 Match 某個已套用的 tick 的值」，不是 Kernel 本來就保證的不變量（第 14 節 S9）。
 - **K3 的風險點**（修訂 5 改寫，第 14 節 B1）：不回滾的來源在 Client 的 World 裡、目標卻被回滾的 `Restore` 刪掉時，Kernel 拿掉來源的關係（`World.cpp:987`）而伺服器不重送。會發生的窗口是「目標退出、還沒在確認點生效時又進來」（`net.zh-Hant.md:366`；修訂 4 寫的「照現在的保證不會發生」是錯的，`:363` 講的是進入生效之後）。第 6.4 節的等的條件把這個窗口擋在 net 裡；`[nr-k3-target-reenters-before-confirm]` 與突變 `nr-k3-wait-alive-only` 守。等的條件之外還有別的窗口、而原因在回滾 Module → 停（第 11 節）。
 
@@ -281,21 +303,23 @@ K3：
 - `ReplicaDrop::RelationshipRejected`：Client 要套用一個來源時目標不活著（net 先查、不呼叫 `Insert`，第 6.2 節）。`kReplicaDropCount` 7 → 8；`tests/common/net/ReplicationTests.cpp:96` 的 `names[]` 加一個名字（迴圈跑到 `kReplicaDropCount`，不加會越界讀，第 14 節 N1）。應為 0。
 - `PeerLedger::relationshipsWithheld`（(a′)、(a) 分開）：從「送」變成「扣下」的那一刻加一（第 6.4 節）。
 - `PeerLedger::followCycles`：一個環第一次被看到的那一 tick 加一。
+- `NetReplicaState::replaces`：套用的替換（第 6.4 節 C3）。
 - `NetReplicaState::relationshipsWaiting`：K3 因第 6.4 節的等的條件而留在 `waitingDirect` 的格數（進去的那一刻加一）。
 
 ### 6.8 目標被刪時的處理順序（彙整）
 
 | 誰被刪 | Match | Client（K1、K2） | Client（K3） |
 |---|---|---|---|
-| 目標被刪，關係是 `Detach`（`ItemIn`） | Kernel：目標的子樹 → 每個來源的 OnRemove → 拿掉（#387 第 6.4 節） | 同一則：第二趟拿掉來源（OnRemove 時目標還活著）、第三趟刪目標 | 不回滾的來源第二趟直接拿掉；目標在確認點的回滾刪 |
-| 目標被刪，關係是 `Despawn`（`ChildOf`） | Kernel 連帶刪來源（深度優先前序） | 第三趟刪目標，Client 的 Kernel 連帶刪來源；來源自己的刪除 op 找不到實體、不改結果 | 目標與來源都在確認點的回滾刪（`Restore` 不展開 `Despawn`，各自的 `Exited`） |
-| 目標被刪，同一 tick 來源換到新目標（屍體容器、殘骸） | Kernel：本階段換了目標的來源不被連帶刪、不被拆開（#387 KR Q3） | 第一趟生成新目標、第二趟換目標、第三趟刪舊目標：一步的搬動 | 不回滾的來源：新目標的生成未決定前在 `waitingDirect` 等（第 6.4 節），舊目標退出生效時 Kernel 會先拆開它——K3 上從那次回滾的 `Restore` 到下一次寫 `waitingDirect` 之間物品不在任何地方（幾幀，實作第 1 步量；寫進限界） |
+| 目標被刪，關係是 `Detach`（`ItemIn`） | Kernel：目標的子樹 → 每個來源的 OnRemove → 拿掉（#387 第 6.4 節） | 同一則：C3 刪目標時 Client 的 Kernel 拿掉來源（OnRemove 時目標已不在，和 Match 一樣） | 不回滾的來源 C4 直接拿掉；目標在確認點的回滾刪 |
+| 目標被刪，關係是 `Despawn`（`ChildOf`） | Kernel 連帶刪來源（深度優先前序） | C3 刪目標，Client 的 Kernel 連帶刪來源；來源自己的刪除 op 找不到實體、不改結果 | 目標與來源都在確認點的回滾刪（`Restore` 不展開 `Despawn`，各自的 `Exited`） |
+| 目標被刪，同一 tick 來源換到新目標（屍體容器、殘骸） | Kernel：本階段換了目標的來源不被連帶刪、不被拆開（#387 KR Q3） | C1 先拿掉（新目標還不在）、C2 生成新目標、C3 刪舊目標、C4 掛上：Client 上 OnRemove／OnAdd 各一次，Match 上沒有（限界） | 不回滾的來源：新目標的生成未決定前在 `waitingDirect` 等（第 6.4 節），舊目標退出生效時 Kernel 會先拆開它——K3 上從那次回滾的 `Restore` 到下一次寫 `waitingDirect` 之間物品不在任何地方（幾幀，實作第 1 步量；寫進限界） |
 | 目標離開這個 Client 的相關範圍（跟隨） | 不變 | 來源跟著離開：同一則裡兩個都刪 | 兩個都在確認點退出 |
 | 目標離開相關範圍（不跟隨，Q-A2 (a′)） | 不變 | 來源也被扣下：同一則裡兩個都刪 | 同左 |
-| 目標離開相關範圍（不跟隨，Q-A2 (a)） | 不變 | 第二趟拿掉來源、第三趟刪目標；來源留著 | 同左；目標在確認點退出 |
-| 來源自己被刪 | Kernel 從目標清單拿掉 | 第三趟刪來源，Kernel 拿掉 | 確認點 |
+| 目標離開相關範圍（不跟隨，Q-A2 (a)） | 不變 | C3 刪目標時 Kernel 拿掉來源的那一格；來源留著 | 同左；目標在確認點退出 |
+| 來源自己被刪 | Kernel 從目標清單拿掉 | C3 刪來源，Kernel 拿掉 | 確認點 |
+| 目標被替換（`Placed` 換了一份），來源的結果還指著它 | Kernel：刪舊的時拿掉或連帶刪來源；作者同一 tick 再插回去的不被拆開（#387 KR Q3） | C1 先拿掉、C3 替換、C4 插回：來源留著（OnRemove／OnAdd 各一次） | 替換走入口（`Exited`＋`Entered`）；不回滾的來源照第 6.4 節的等的條件等 |
 
-**和 Match 的差**：Client 上 `Detach` 來源的 OnRemove 跑的時候目標還活著（第二趟），Match 上跑的時候目標已不在。寫進 net 頁的限界：Client 上的 hook 與 observer 讀到的是「這個關係在這個 Client 不再成立」，不是「伺服器做了什麼」。
+**和 Match 的差**：結果相同，過程不一定相同——C1 先拿掉、C4 再插回的來源，在 Client 上多一對 OnRemove／OnAdd（Match 上是同一階段的改掛，#387 KR Q3）。寫進 net 頁的限界：Client 上的 hook 與 observer 讀到的是「這一則的結果在這個 Client 怎麼達成」，不是「伺服器做了什麼」。
 
 ### 6.9 範圍的限界（本批不做）
 
@@ -308,11 +332,35 @@ K3：
 - `Replicate<ChildOf>` 是全有或全無：伺服器上所有複製實體的 `ChildOf` 都送，包括伺服器內部的父子（父不複製時，(a′) 下子不送、(a) 下子送而沒有 `ChildOf`）。replicon 用 `replicate_filtered` 只送一部分（`bevy_replicon/src/lib.rs:259-261`）；本批不做，作者可以用自己的關係代替 `ChildOf`（第 14 節 N10）。
 - K3 上「舊目標被刪、同一 tick 換到新目標」的不回滾來源，從回滾的 `Restore` 到下一次寫 `waitingDirect` 之間不在任何地方（第 6.8 節；幾幀，實作第 1 步量並寫進 dev_log）。要消掉得讓 net 改動回滾的 `Restore` 先後，不在本批。
 - 每 tick 每玩家新增可見物品的預算（U4 追加的翻找）：I4 起，接 `PeerVisibility`；本批只量第 8.4 節的成本。
+- 一般實體（不是 `Placed`）同一 tick 用同一個編號刪掉又生成：伺服器分不出換了一份（Kernel 不認世代，第 6.11 節），送一條改結構；Client 上那份留著它自己的元件。有點名的需要時是 RC-NT13（要 Kernel 給實體一個「這一份」的身分）。
 - Client 自己插入或拿掉一個複製的來源：不擋（P11）；伺服器不會因此重送，Client 的改動留到伺服器上那個來源變了為止（第 14 節 S7）。寫進 net 頁。
 
 ### 6.10 和 #387 的介面依賴
 
 本批只用 #387 head a909f6ba 的公開介面：`Kernel::kRelationshipSource<T>`、`kRelationshipTarget<T>`、`R::kRelationship`（`.target`、`.onTargetDespawn`、`.sources`）、`R::TargetOf`、`RelationshipTarget<R>`、`ExclusiveWorld::Insert`／`Remove`／`SpawnWithId`／`Despawn`／`ReadColumn`、`RejectedRelationship`。#387 合併前這些介面若改，回到本宣告改寫再交核准。（2026-11-30：#387 以這個 head 合併，這些介面都在合併後的 `gyo2` 裡，沒改。）
+
+### 6.11 伺服器的淨結果與替換（修訂 7，第 1 步的前提查證）
+
+**查證（讀程式＋本機探測）**：`ReplicateOut` 每 tick 拿快照和帳本比（`Replication.cpp:317`、`:400-485`），送的是結果、不是過程：
+- 「先生再刪」不送：快照裡沒有、帳本裡也沒有 → 什麼都不寫。replicon 同（`bevy_replicon/src/server.rs:552-557`：「spawn and despawn could happen during the same tick」，沒送過的不送刪除）。
+- 「刪生刪」只送刪除：帳本有、快照沒有 → 帳本迴圈寫一條刪除（`:438-441`）。
+- 一般實體同一 tick 用同一個編號刪掉又生成（作者的 `SpawnWithId`，配發器範圍外）：快照裡還有它 → 帳本當成同一個實體，送一條改結構。預設的 `RangeAllotter` 不重用編號（EI-2，`engine/modules/entity_ids/include/engine/entity_ids/RangeAllotter.hpp:28-37`）；Kernel 只比整個 64 位元、不認世代（`Storage.hpp:40-42`），伺服器分不出「換了一份」——限界（第 6.9 節），`-nested-same-id-respawn-not-engine`。
+- **例外在 `Placed` 的路徑**：帳本迴圈之後另有兩個迴圈寫刪除——藏起的 `Placed` 被伺服器拿掉（`goneHidden`，`:443-449`）、伺服器刪過的 `Placed` 對還沒送過的 Peer（`placedGone`，`:450-460`）——它們只看帳本，不看快照；同一個編號在快照裡還在、帳本裡沒有時，快照迴圈再寫一條生成或附上（`:461-484`）。**同一則就有刪＋生兩條**。會發生的情況：
+  1. 藏起中的 `Placed` 實體被拿掉 `Placed`、實體還在（門從擺件變成一般實體），之後又看得到：刪＋生。本機探測：Client 的那份被刪掉又生成（它自己的元件 `Local` 不見了）；證據在主 checkout `build/evidence/gyo2-net-relationship/step1-id-reuse-probe.txt`（臨時案例，沒有提交）。
+  2. `Placed` 的編號刪掉後同號再生：刪＋生或刪＋附上。門那一批定了 scene 物件的 `id` 不重用（`interact-door-declaration.zh-Hant.md:317`，使用者「id不能重用沒問題」），是作者工具的責任；Engine 不加守衛（P11）。
+  3. 拿掉 `Placed` 又加回去、對一個沒收過它的 Peer：刪＋附上。`Placed` 是第一步之前放好的（`Replication.hpp:509`），執行期加回去不在門那一批的契約裡。
+- 另一個查到的不一致：**看得到的時候**拿掉 `Placed`，伺服器什麼都不送（帳本迴圈 `:438` 跳過、快照迴圈遮罩沒變），Client 的那份留著它自己的 `Placed`；同一件事在藏起中發生卻是刪＋生。照 tick＝commit，兩者的結果都是「換了一份」。
+
+**改法（A 選項，約 40 行）**：
+- `StructureOp` 加 5＝替換（後面跟著新那份的種類：生成或附上，和它的整份值）；`kNetProtocolVersion` 4 → 5（門那一批加附上、藏起時 3 → 4 的先例，`Handshake.hpp:26-29`）。
+- `goneHidden`、`placedGone` 兩個迴圈：那個編號在快照裡、這個 Peer 的遮罩不是 0 → 不寫刪除，記成「替換」；快照迴圈寫它時用替換。
+- 看得到的 `Placed` 實體失去 `Placed`（`NetPlacedRecord` 的 `live` 有、`placedNow` 沒有、帳本裡有）→ 這一 tick 送替換（新那份照一般實體生成）。
+- 帳本照現有的寫法更新（替換後當一般實體記在 `entities`；`hidden`、`placedGoneSent` 照舊推進）。
+
+**和門那一批（#375，`interact-door-declaration.zh-Hant.md` 第 4 節；`net.zh-Hant.md:394-399`）的 `Placed` 契約**：
+- 不改既有的任何一條：附上不是生成、藏起照 `WhenHidden`、只有伺服器的刪除會刪掉 Client 的那份、刪過的對沒送過的 Peer 也送一次。
+- 改的是 wire 的寫法：原本拆成刪＋生兩條的結果，改成一條替換；Client 上看到的結果和今天一樣（舊的那份刪掉、新的那份生成）。
+- 多定一種情況：「`Placed` 實體在伺服器失去 `Placed`」原本沒有定義（看得到時不送、藏起時刪＋生），改成一律替換。`net.zh-Hant.md` 的 `Placed` 一條補一句；門那一批的宣告不改。
 
 ---
 
@@ -320,13 +368,15 @@ K3：
 
 **net 頁（`net.zh-Hant.md`）**：
 - **NT-9 補句**：「關係的來源側照一般元件複製，目標編號原樣上 wire；目標側不複製（`Replicate<RelationshipTarget<R>>` 編譯期拒），Client 的 Kernel 由來源推出。」
-- **NT-11（新）關係的複製**：「(1) 收到的來源一律插入，不就地寫；來源的改值走結構更新；(2) 作者選了跟隨的關係，來源的有效可見性＝往上走到根的可見性，而且根在那個 Client 存在（Q-A；所有讀可見性的地方）；(3) 目標不在那個 Client 時扣下來源（Q-A2；net 插入前先查目標）；(4) Client 一則結構更新先完整解析，再分三趟：生成 → 關係 → 刪除與其他；(5) K3 不回滾的來源等目標在 World 裡、而且目標的生成已決定過才寫；(6) 協議雜湊收複製的關係來源的宣告（Q-B (A)，已定；不收跟隨）。目標側的順序不跨端保證。」守衛：第 8 節的 `[nr-…]`；突變 `nr-…`。
+- **NT-11（新）關係的複製**：「(1) 收到的來源一律插入，不就地寫；來源的改值走結構更新；(2) 作者選了跟隨的關係，來源的有效可見性＝往上走到根的可見性，而且根在那個 Client 存在（Q-A；所有讀可見性的地方）；(3) 目標不在那個 Client 時扣下來源（Q-A2；net 插入前先查目標）；(4) 一則結構更新＝一次 commit：伺服器每個編號一個淨結果（生成、刪除、改了、替換），Client 先完整解析成結果，再套進 World，Kernel 的連帶處理只碰到結果裡也不在的；(5) K3 不回滾的來源等目標在 World 裡、而且目標的生成已決定過才寫；(6) 協議雜湊收複製的關係來源的宣告（Q-B (A)，已定；不收跟隨）。目標側的順序不跨端保證。」守衛：第 8 節的 `[nr-…]`；突變 `nr-…`。
 - **NT-1 (3)**：「可見性」加「跟隨」。**NT-8**：理由加 `RelationshipRejected`。
 - **第 8 節的限界**：拿掉「父子關係不在本線…K8 的待辦」那一條（`net.zh-Hant.md:276`），改指第 15 節（新節：關係的複製）。
 - **第 14 節（相關性）**：寫明「相關性不是視線；規則由作者定；跟隨見第 15 節」。
 - **RC-NT10（新）**：有點名的產品需要「只有關係來源的實體當目標」，或 Client 要知道不相關的目標（Q-A2 (b) 的情況）。
 - **RC-NT11（新）**：有點名的產品需要相關實體的其他值同一則到。
 - **RC-NT12（新）**：每 tick 換目標的關係讓結構更新的大小或可靠佇列成了問題。
+- **RC-NT13（新）**：有點名的產品需要一般實體同號換一份時 Client 也換一份（要 Kernel 的「這一份」身分）。
+- **`Placed` 一條（第 394-399 行）補一句**：「伺服器上 `Placed` 實體失去 `Placed`、或刪掉後同號再生，送 5＝替換（舊的那份刪掉、新的那份生成或附上）；`kNetProtocolVersion` 5。」門那一批的宣告不改（第 6.11 節）。
 
 **其他文件**：
 - `authority.zh-Hant.md`：限界加一句「目標側的順序不跨端，`Mark` 關係時 Mark 來源側」。
@@ -346,11 +396,11 @@ K3：
 | 標記 | 做什麼 | 判定 |
 |---|---|---|
 | `[nr-basic]` | Match 生成持有者 H 與物品 I（`ItemIn{H}`） | Client 的 I 有 `ItemIn{H}`；H 的目標側＝[I]；`RejectedRelationship` 0、`RelationshipRejected` 0 |
-| `[nr-same-update-order]` | I 的編號小於 H、同一 tick 生成 | 同上（第一趟生成、第二趟設） |
-| `[nr-only-relationship]` | 實體只有一個複製元件、而且是關係來源 | 第二趟生成，關係成立 |
+| `[nr-same-update-order]` | I 的編號小於 H、同一 tick 生成 | 同上（C2 生成、C4 設） |
+| `[nr-only-relationship]` | 實體只有一個複製元件、而且是關係來源 | C4 生成，關係成立 |
 | `[nr-move]` | `ItemIn` 從 A 換到 B（都看得到），**那一 tick 的值訊息全部丟掉** | 結構套用的那一幀就看到 `ItemIn{B}`（不等值重送，第 14 節 N12）；任何一幀 I 只在一個清單 |
 | `[nr-move-old-leaves]` | I 從 A 換到 B（B 早就在）、A 同一 tick 對 Peer 不相關；`TestItemIn` 與 `ChildOf` 各一次 | I 在 B、沒有 OnRemove；`ChildOf` 的子沒被連帶刪 |
-| `[nr-move-to-new-old-leaves]` | 同上，但 B 同一 tick 才生成（或才進入相關範圍）；`TestItemIn`、`ChildOf` 各一次；另一組「H 死亡、同一 tick 生成容器 Q、物品搬進 Q」 | 子沒被連帶刪、物品沒有 OnRemove（第 14 節 B2） |
+| `[nr-move-to-new-old-leaves]` | 同上，但 B 同一 tick 才生成（或才進入相關範圍）；`TestItemIn`、`ChildOf` 各一次；另一組「H 死亡、同一 tick 生成容器 Q、物品搬進 Q」 | 子沒被連帶刪、物品沒有 OnRemove（第 14 節 B2）；這是 Q-E 的 B2 案例 |
 | `[nr-seat-swap]` | `One`：S1 從 X 換到 Y、S2 從 Y 換到 X，同一則 | 兩端目標側相同、`Displaced` 0 |
 | `[nr-follow-hidden]` | 跟隨：H 對 Peer 不相關 → 相關 | 不相關期間 Client 沒有 H 也沒有 I；回來時兩個一起、`ItemIn{H}` 在 |
 | `[nr-follow-chain]` | 跟隨兩層：子彈盒在箱子、箱子在 H | 根 H 不相關時三個都不送，相關時三個都送 |
@@ -372,6 +422,10 @@ K3：
 | `[nr-rejected-keeps-old]` | 測試直接讓 Client 收到一個目標不活著的來源（手寫的結構訊息） | `RelationshipRejected` 加一；原本成立的關係還在（不呼叫 `Insert`，第 14 節 S4） |
 | `[nr-malformed-whole]` | 一則結構更新的最後一個 op 讀不了 | 整則沒有套用任何 op（第 14 節 N9） |
 | `[nr-no-resend-unchanged]` | 關係沒變的 tick | `structuresSent` 不增加（帳本的關係戳記有記） |
+| `[nr-commit-spawn-despawn]` | 先生再刪：Match 同一 tick 生成 E（有複製元件）又刪掉 | 那一則沒有 E 的 op；Client 從來沒有 E（伺服器只送結果，第 6.11 節） |
+| `[nr-commit-despawn-spawn-despawn]` | 刪生刪：Client 已有 E；Match 同一 tick 刪 E、同號 `SpawnWithId`、再刪 | 一條刪除；Client 沒有 E；`SpawnRejected` 0 |
+| `[nr-commit-replace]` | 替換：`Placed` 的門 D 在藏起中、與看得到時各一次被拿掉 `Placed`、之後看得到 | 各收到一條替換（`replaces` 加一、`SpawnRejected` 0、`MissingTarget` 0）；Client 那份換成新的（它自己的元件不在）；兩次的結果相同（第 6.11 節） |
+| `[nr-commit-replace-sources]` | 替換＋來源：`TestItemIn` 與 `ChildOf` 的來源指著 D，伺服器同一 tick 把 D 換成一般實體並把來源插回 | 來源留著、指著 D；`ChildOf` 的子沒被連帶刪（第 6.4 節 C1） |
 | `[nr-protocol-hash]` | 兩端對同名關係宣告不同動作；另一組沒有關係的登記；另一組只有跟隨不同 | 第一組 `ProtocolMismatch`；第二組雜湊與改之前寫死的值相同；第三組照常連上（跟隨不進雜湊，第 14 節 S6） |
 | `[nr-k3-direct-waits]` | K3，`ItemIn` 不回滾；I 早就相關，H 這一刻進入相關範圍並撿起 | `ItemIn` 等到 H 活著才寫；I 的其他不回滾值照原本的條件寫（不跟著等，第 14 節 N4）；`RelationshipRejected` 0 |
 | `[nr-k3-target-reenters-before-confirm]` | K3：H 在 T1 退出、T2 回來並撿起 I；兩則結構同一幀套用，確認點落在 T1 | `ItemIn` 沒有寫到舊的那份 H 上；確認點到 T2 後 `ItemIn{H}` 在（第 14 節 B1） |
@@ -398,10 +452,13 @@ K3：
 | `nr-insert-without-check` | 不先查目標就 `Insert` | `[nr-rejected-keeps-old]` |
 | `nr-relationship-as-value` | 關係來源的改值走值的路 | `[nr-move]`（那一 tick 的值全丟）、`[nr-move-old-leaves]` |
 | `nr-relationship-stamp-unset` | 帳本的關係戳記沒記（每 tick 重送結構） | `[nr-no-resend-unchanged]` |
-| `nr-despawn-before-relationships` | 刪除排在關係之前 | `[nr-move-to-new-old-leaves]` |
-| `nr-set-before-spawn` | 關係的設值排在生成之前 | `[nr-same-update-order]` |
-| `nr-set-before-remove` | 第二趟裡設值排在拿掉之前 | `[nr-seat-swap]` |
-| `nr-only-relationship-first-pass` | 全是關係來源的實體在第一趟生成 | `[nr-only-relationship]` |
+| `nr-commit-no-protect` | 拿掉 C1（不先改掛或拿掉指著離開的實體的來源） | `[nr-move-to-new-old-leaves]`、`[nr-commit-replace-sources]` |
+| `nr-replace-as-two` | 伺服器照舊把替換寫成刪＋生兩條 | `[nr-commit-replace]` |
+| `nr-replace-seen-skipped` | 看得到時失去 `Placed` 不送替換 | `[nr-commit-replace]`（看得到的那次） |
+| `nr-spawn-before-despawn-same-id` | C3 的替換先生成再刪 | `[nr-commit-replace]` |
+| `nr-set-before-spawn` | C4 排在 C2 之前 | `[nr-same-update-order]` |
+| `nr-set-before-remove` | C4 裡設值排在拿掉之前 | `[nr-seat-swap]` |
+| `nr-only-relationship-first-pass` | 只有關係來源的實體在 C2 生成 | `[nr-only-relationship]` |
 | `nr-apply-while-parsing` | 邊讀邊套用 | `[nr-malformed-whole]` |
 | `nr-hash-ignores-kind` | 雜湊不收動作 | `[nr-protocol-hash]` |
 | `nr-hash-changes-plain` | 沒有關係的登記也多寫一段 | `[nr-protocol-hash]` |
@@ -415,7 +472,7 @@ K3：
 ### 8.3 判定的變更
 
 - 預期不變：既有 `net.*` 全部；沒有關係的登記的協議雜湊；核心 PvP 的權威 digest 與 `report` 行（第 9 節）。
-- 預期改變：`kReplicaDropCount` 7 → 8；`ReplicationTests.cpp:96` 的 `names[]` 加名字、`RollbackClientTests.cpp:553` 的輸出字串跟著變（只是訊息，不是判定）。**不改任何判定的值**；實作第 1 步把改到的測試行列出、交合併前核准。
+- 預期改變：`kNetProtocolVersion` 4 → 5（替換，第 6.11 節；`SessionTests.cpp:110` 用 `+ 1` 寫，不改）；`net.placed` 現有案例的判定不變（替換只用在新的情況）；`kReplicaDropCount` 7 → 8；`ReplicationTests.cpp:96` 的 `names[]` 加名字、`RollbackClientTests.cpp:553` 的輸出字串跟著變（只是訊息，不是判定）。**不改任何判定的值**；實作第 1 步把改到的測試行列出、交合併前核准。
 - 變了就停（第 11 節）。
 
 ### 8.4 受け入れ判定
@@ -442,19 +499,19 @@ K3：
 ```
 v8-arch-gyo2-net-relationship
 ├─ 宣告（本稿）                                                   ｜Opus／high
-├─ 第 1 步 net：插入、目標側拒、改值走結構、跟隨、扣下、三趟、K3 等目標、雜湊、計數 ｜Opus／high（Q-D (A)：全程 high，不用 xhigh）
+├─ 第 1 步 net：插入、目標側拒、改值走結構、跟隨、扣下、一次 commit（淨結果＋替換、解析＋C1～C5）、K3 等目標、雜湊、計數 ｜Opus／high（Q-D (A)：全程 high，不用 xhigh）
 ├─ 第 2 步 測試 [nr-…]、負向樣本、突變 nr-                               ｜Opus／high
 ├─ 第 3 步 文件（net 頁 NT-9／NT-11／第 14、15 節／RC、權威與回滾頁的一句、dev_log）｜Opus／medium
 ├─ 第 4 步 設計審查（照批次表〈每批的設計審查〉）                          ｜Opus／high
-├─ 第 1 步之後 局部的純粹 Code Review（三趟與 K3 等目標的程式範圍）     ｜Fable／high（Q-D；`pure-code-reviewer`）
+├─ 第 1 步之後 局部的純粹 Code Review（一次 commit 與 K3 等目標的程式範圍） ｜Fable／high（Q-D；`pure-code-reviewer`）
 └─ 純粋な Code Review（整批）                                            ｜Fable／high（navigator 的規則）
 ```
 
 - 驗證者：計畫沒另指派時照實作者（Opus）。
 - **第 1 步的時序邏輯（Q-D，已定）**（使用者 2026-11-29：「照建議，如果判斷重要性，可以局部用Fable」；side chat 問用法後選「B」：Fable 只對這段做純粹 Code Review，不當實作者。gyo2 HANDOFF `v8-arch-gyo2-net-relationship-qd`）：
   - 第 1 步全程 Opus／high，不用 xhigh（使用者 11-19：xhigh 只在調查時用；這段是實作，後面有 CI、測試、突變把關）。
-  - 寫完第 1 步後，另對這段跑一次局部的純粹 Code Review：Fable／high，用 `pure-code-reviewer`（定義有 model 與 effort），prompt 只給程式範圍——第 1 步的 commit 範圍，或檔案＋行號（`engine/modules/net/src/Replication.cpp` 的 `ApplyStructure`、`ReplicateOut`、`ApplyReplication` 改到的行）；不寫「三趟」「等目標」「扣下」這類設計的說法，不給設計意圖、計畫、經過（navigator〈純粹な Code Review〉，第 14 節 N8）。
-  - 本卡的判斷：**這段重要，會跑**——三趟的先後與 K3 的等是時序邏輯（ギアボックスの xhigh の定義に当たる種類），也是使用者說「最容易出複製 bug」的地方（U4）。
+  - 寫完第 1 步後，另對這段跑一次局部的純粹 Code Review：Fable／high，用 `pure-code-reviewer`（定義有 model 與 effort），prompt 只給程式範圍——第 1 步的 commit 範圍，或檔案＋行號（`engine/modules/net/src/Replication.cpp` 的 `ApplyStructure`、`ReplicateOut`、`ApplyReplication` 改到的行）；不寫「commit」「保護」「替換」「等目標」「扣下」這類設計的說法，不給設計意圖、計畫、經過（navigator〈純粹な Code Review〉，第 14 節 N8）。
+  - 本卡的判斷：**這段重要，會跑**——一則的套用順序與 K3 的等是時序邏輯（ギアボックスの xhigh の定義に当たる種類），也是使用者說「最容易出複製 bug」的地方（U4）。
   - 指出的問題照設計審查的處理：採用的改進、不採用的寫理由，記在宣告與 dev_log。
   - navigator 規則不改：Fable 照舊只用在純粹 Code Review；整批的純粹 Code Review 照常另跑。
 
@@ -474,11 +531,13 @@ v8-arch-gyo2-net-relationship
 - #387 合併時介面和第 6.10 節列的不同 → 停，改宣告。
 - 要改 Kernel（`engine/ecs/kernel/**`）才做得到 → 停（RC-NT3）。
 - 要在 Client 存一份伺服器的來源值、或用 observer 認出 Kernel 的移除才做得到 → 停（那是 Q-A2 的 (b)，換做法要使用者定）。
-- 實作第 1 步查到伺服器會在同一 tick 刪掉一個實體又用同一個編號生成（三趟的前提，第 6.4 節）→ 停，改宣告。
+- ~~實作第 1 步查到伺服器會在同一 tick 刪掉一個實體又用同一個編號生成 → 停~~：2026-11-30 查到會（`Placed` 的路徑，第 6.11 節），已停；修訂 7 改成一次 commit，Q-E 等使用者定。
+- C1～C5 之外還要按編號寫特例才過得了第 8 節的案例 → 停（使用者：「我不想寫特例」）。
+- 替換要改門那一批的既有條文（第 6.11 節列的四條之外）才做得到 → 停。
 - `[nr-k3-target-reenters-before-confirm]`、`[nr-k3-holder-survives-rollback]` 或 K3 的 `[nr-conservation]` 失敗、而原因不在第 6.4 節的等的條件、在回滾 Module → 停（第 6.6 節）。
 - 核心 PvP 的 digest、`report` 行、既有 `net.*` 任何判定變了 → 停。
 - J-4：沒有關係的情況下 `ReplicateOut` 時間增加超過 10%、或有關係的情況超過 2 倍 → 停，比做法。
-- 時間：估計 2 天半（第 1 步 1 天、第 2 步 1 天（含 net 的負向編譯樣本的 CMake 設施）、第 3～4 步半天）；超過 1.5 倍、或單一問題卡超過 2 小時 → 停下回報（`time-box-and-decision-gate`）。
+- 時間：估計 3 天（第 1 步 1 天半（一次 commit 與替換多半天）、第 2 步 1 天（含 net 的負向編譯樣本的 CMake 設施）、第 3～4 步半天）；超過 1.5 倍、或單一問題卡超過 2 小時 → 停下回報（`time-box-and-decision-gate`）。
 
 ---
 
@@ -504,7 +563,19 @@ v8-arch-gyo2-net-relationship
 - (c) 不處理：Kernel 拒時還會拿掉原本的關係；目標回來時關係不會回來。
 - (d) 佔位實體（replicon）：之後真的實體同號被拒。
 
-**三趟**不是選項：A、B 都需要；修訂 5 照敵對式檢查（B2）把順序改成「生成 → 關係 → 刪除與其他」，並改成先完整解析再套用（第 6.4 節）。「關係來源的改值走結構更新」（修訂 1）也是 A、B 都需要。有異議請提。
+**Q-E 一則結構更新怎麼套用（修訂 7）**——未定；方向已定（使用者在 side chat，gyo2 HANDOFF 258a1713 的 `v8-arch-gyo2-net-tick-as-commit`：「其實也對，tick的時效很短。這個就是一次提交，類似 db的一次commit （crud）放在一起也是一個結果。」不寫特例；**不是核准**）。三個選項伺服器那一側相同：每個編號一個淨結果，加 5＝替換，看得到時失去 `Placed` 也送替換（第 6.11 節；`kNetProtocolVersion` 5；門那一批的既有條文不改）。差在 Client：
+- **A（建議）net 自己整筆套用**：先解析成結果，照「Kernel 的連帶處理只碰到結果裡也不在的」排成 C1～C5（第 6.4 節）。不改 Kernel；約 150 行。代價：C1 先拿掉、C4 再插回的來源，Client 上多一對 OnRemove／OnAdd（寫進限界，第 6.8 節）。
+- B Kernel 提供「一批變更在一個同步點套用」：net 把整則轉成一批紀錄交給 Kernel，Kernel 照它自己的同步點（分階段：刪除 → 拿掉 → 生成 → 加上；本階段改掛的來源不被拆開，#387 KR Q3）套用，net 不必做 C1。結果和 hook 次數都和 Kernel 自己的同步點一樣，最貼近「一次 commit」；但要改 Kernel（本批停止條件 RC-NT3），要另開一批 Kernel 的宣告，I1 往後排；K3 的刪除與生成本來就進回滾入口，這個入口只管 K1、K2 的那部分。
+- C 伺服器送淨結果、Client 照修訂 5 的三趟、不做 C1：被替換的實體上「結果還指著它」的來源會被連帶刪或拿掉（B2 換個樣子），不建議。
+
+| 比較 | A | B | C |
+|---|---|---|---|
+| 改 Kernel | 不改 | 改（新入口） | 不改 |
+| B2、替換時的來源 | C1 保護 | Kernel 的同一階段保護 | 會丟 |
+| Client 的 hook 次數 | 可能比 Match 多一對 | 和 Kernel 同步點一樣 | — |
+| I1 什麼時候能開工 | 本批合併後 | Kernel 批＋本批合併後 | — |
+
+「關係來源的改值走結構更新」（修訂 1）A、B、C 都需要，不是選項。
 
 **Q-B 關係的宣告進哪個 hash**（第 6.5 節；#387 Q2 留下的）——**已定：A**（使用者 2026-11-29：「照建議，就是做個簡單的結構校驗。」gyo2 HANDOFF `v8-arch-gyo2-net-relationship-qb`）
 - **A（已選）**：net 的協議雜湊，只對複製的關係來源多寫一段；沒有關係的登記雜湊不變，核心 PvP 的 `report` 預期完全相同。用途是簡單的結構校驗。理由：和 bevy_replicon 的 `ProtocolHash` 同一類，接上 #387 Q2 的判斷。
@@ -540,7 +611,7 @@ v8-arch-gyo2-net-relationship
 
 ## 13. 檢查與核准
 
-- 修訂 0（5463c8c3）→ 使用者在 side chat 修正 Q-A 的方向 → 修訂 1（22fdf48d）→ 使用者定 Q-B (A) → 修訂 2（ce1c383c）→ 使用者定 Q-C (A) → 修訂 3（1a45738a）→ 使用者定 Q-D (A)＋局部純粹 Code Review → 修訂 4（4261e50a）→ 使用者定敵對式檢查 (A) → 敵對式檢查（Opus／high，脈絡分離；blocker 2、should 9、nit 13）→ 修訂 5（bd4446fc）→ 使用者本人在主會話動工前核准，照推薦定 Q-A A、Q-A1 (i)、Q-A2 (a″) → 修訂 6（本稿）→（#387 已合併，9037309f）→ 實作第 1～4 步 → 合併前核准。
+- 修訂 0（5463c8c3）→ 使用者在 side chat 修正 Q-A 的方向 → 修訂 1（22fdf48d）→ 使用者定 Q-B (A) → 修訂 2（ce1c383c）→ 使用者定 Q-C (A) → 修訂 3（1a45738a）→ 使用者定 Q-D (A)＋局部純粹 Code Review → 修訂 4（4261e50a）→ 使用者定敵對式檢查 (A) → 敵對式檢查（Opus／high，脈絡分離；blocker 2、should 9、nit 13）→ 修訂 5（bd4446fc）→ 使用者本人在主會話動工前核准，照推薦定 Q-A A、Q-A1 (i)、Q-A2 (a″) → 修訂 6（82660bf9）→ 實作第 1 步的前提查證：同一則有同號的刪＋生，停 → 使用者定方向（tick＝commit）→ 修訂 7（本稿）→ 使用者定 Q-E →（#387 已合併，9037309f）→ 實作第 1～4 步 → 合併前核准。
 
 ---
 
@@ -551,7 +622,7 @@ v8-arch-gyo2-net-relationship
 | # | 級 | 問題（一句） | 處理 | 改在哪 |
 |---|---|---|---|---|
 | B1 | blocker | K3 的等目標只看 `Alive`：目標退出未生效又進來時，來源寫到舊的那份上，回滾後關係永久消失 | 採用：等的條件加「目標自己有未決定的生成」；寫入照同一條件；第 6.6 節的風險點改寫 | 6.4、6.6、7、8（`[nr-k3-target-reenters-before-confirm]`、`nr-k3-wait-alive-only`）、11 |
-| B2 | blocker | 舊目標這一則離開、新目標這一則才生成時，先刪舊目標會連帶刪子／多一次拿掉 | 採用：順序改成「生成 → 關係 → 刪除與其他」；寫明帳本不會同一則刪又生成同一個實體，編號重用在第 1 步查 | 4、6.4、6.8、8（`[nr-move-to-new-old-leaves]`、`nr-despawn-before-relationships`）、11 |
+| B2 | blocker | 舊目標這一則離開、新目標這一則才生成時，先刪舊目標會連帶刪子／多一次拿掉 | 採用：順序改成「生成 → 關係 → 刪除與其他」；寫明帳本不會同一則刪又生成同一個實體，編號重用在第 1 步查。**修訂 7**：第 1 步查到會（第 6.11 節），三趟拿掉，改成一次 commit（第 6.4 節 C1～C5，Q-E） | 4、6.4、6.8、8（`[nr-move-to-new-old-leaves]`、`nr-despawn-before-relationships`）、11 |
 | S1 | should（要使用者定） | Q-A2 (a) 只扣那一格，物品照送，等同視覺上的複製 | 採用：Q-A2 加 (a′)、(a″)，建議改成 (a″) 預設 (a′) | 4、6.2、6.4、12 |
 | S2 | should | Q-A1 (i) 下物品停止跟隨那一 tick 就看自己的可見性 | 採用：寫明作者的規則要照常算跟隨中的實體；不另存上一 tick 的值（NT-1） | 6.4、12、8（`[nr-follow-drop]`） |
 | S3 | should | B 沒寫排程要求 | 採用：寫進 B 與第 12 節的比較表 | 6.4、12 |
