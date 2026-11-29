@@ -1,7 +1,7 @@
 # 總宣告：渲染管線線（`v8-arch-gyo2-render-pipeline`）
 
 更新：2026-11-27（修訂 1：記入使用者的決定，第 12 節）。Owner：渲染管線線的任務卡（GYO2 主會話開）。
-**狀態：總宣告；第 11 節的決定點已由使用者決定（第 12 節），合併等使用者說「合併」。** 第 13 節 A1 小宣告：修訂 1（2026-11-27，設計審查與純淨 Code Review 之後）。 第 14 節 A2 小宣告（2026-11-27；修訂 1：設計審查與純淨 Code Review 之後，第 14.10 節）。 第 15 節 A3 小宣告（2026-11-28；修訂 1 第 15.8 節、修訂 2 第 15.9 節）。 第 16 節 A4 小宣告（2026-11-28；修訂 1 第 16.8 節、修訂 2 第 16.9 節）。 第 17 節 B1 小宣告（2026-11-29；Q-B1-1 已定 A（2026-11-30）；**Q-B1-2 與卡片判的四件等使用者看完，核准前不實作**）。 這一階段只寫宣告與分批，不寫實作程式；各批開工前另寫小宣告（判定、測試、突變）。
+**狀態：總宣告；第 11 節的決定點已由使用者決定（第 12 節），合併等使用者說「合併」。** 第 13 節 A1 小宣告：修訂 1（2026-11-27，設計審查與純淨 Code Review 之後）。 第 14 節 A2 小宣告（2026-11-27；修訂 1：設計審查與純淨 Code Review 之後，第 14.10 節）。 第 15 節 A3 小宣告（2026-11-28；修訂 1 第 15.8 節、修訂 2 第 15.9 節）。 第 16 節 A4 小宣告（2026-11-28；修訂 1 第 16.8 節、修訂 2 第 16.9 節）。 第 17 節 B1 小宣告（2026-11-29；Q-B1-1、Q-B1-2 已定 A（2026-11-30）；**卡片判的四件等使用者看完，核准前不實作**）。 這一階段只寫宣告與分批，不寫實作程式；各批開工前另寫小宣告（判定、測試、突變）。
 
 **核心一句**（每一項都拿來對照）：**清單照原樣全做。Engine 只給「只有 Engine 做得到」的機制（畫到哪裡、pass 的先後、材質怎麼接 shader、光與影怎麼算）；PBR、tonemapping、後處理這些是 Engine 給的「預設規則」，作者可以換掉；遊戲自己的 shader、材質參數、哪個模式開哪些效果，是遊戲的資料。**
 
@@ -950,7 +950,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 
 | Bevy | gyo2 | 理由 | 膠水 |
 |---|---|---|---|
-| `Material` trait＋每型別一個 `MaterialPlugin<M>`、`MeshMaterial3d<M>` | 一個資料形狀 `Material3d`＋`MeshMaterial3d`；內建材質是產生 `Material3d` 的函式（Godot 的 `BaseMaterial3D` → `ShaderMaterial` 那一層） | 第 17.10 節 Q-B1-2 | 內建材質各一個函式；沒有每型別的登記 |
+| `Material` trait＋每型別一個 `MaterialPlugin<M>`、`MeshMaterial3d<M>` | 一個資料形狀 `Material3d`＋`MeshMaterial3d`；內建材質是產生 `Material3d` 的函式（Godot 的 `BaseMaterial3D` → `ShaderMaterial` 那一層） | 第 17.10 節 Q-B1-2（使用者已定 A：GYO 的遊戲內容走資料，B2 的材質檔與 B3 的熱重載直接讀寫這份資料）。**刻意的分歧**：代價是參數的排法沒有編譯時的型別檢查（Bevy 由 `AsBindGroup` 從型別推出），要靠 shader 端的描述——B1 只有 bytes 與大小，描述檔在 B2（RC-B1-6） | 內建材質各一個函式；沒有每型別的登記 |
 | 混合、cull 在材質（`alpha_mode`、`cull_mode`） | 同（`Material3d`）；沒有材質的 `Mesh3d` 自己的欄位就是內建 unlit 的設定 | Q-B1-1；PvP 不改 | 一個「沒有材質時」的規則 |
 | 沒有 `MeshMaterial3d` 的預設是洋紅色的 `StandardMaterial` | 沒有 `MeshMaterial3d` 畫 unlit（`Mesh3d` 的 image×color） | 現在的畫面不變（第 5.1 節 B1 的驗收）；`StandardMaterial` 在 B4 | 無 |
 | 執行時以鍵加 shader def 編變體 | 離線編好的 variant，以目標的 `ColourSpace` 選 | shader 離線編（第 4.6 節，使用者沒有推翻的卡片判） | 材質帶兩個名字 |
@@ -1004,6 +1004,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 - **RC-B1-4**：每幀比較材質的內容成為抽取的主要成本 → 以來源的身分（`MeshMaterial3d` 的指標）先分、內容只在身分不同時比。
 - **RC-B1-5**：參數超過 uniform 適合的大小（`SDL_gpu.h:305-307`），或 push 的成本成為主要部分 → storage buffer＋留住材質的 GPU 物件（Bevy 的 `PreparedMaterial`）。
 - **RC-IN1**（改寫）：shader 要讀 draw 以外的每實體資料 → `NoAutomaticBatching`（第 17.3 節第 11 點）。
+- **RC-B1-6**（Q-B1-2 的代價）：參數的排法和 shader 對不上的錯誤在 B1 只能靠畫面與測試發現（材質是 bytes，沒有 Bevy `AsBindGroup` 那種編譯時檢查）→ shader 端的描述檔（B2，具名參數）在建材質時對名字、型別與大小；若 B2 前就有排錯的事故，提前做描述檔的檢查，不改回型別形狀。
 - RC-A2-3：前一半（`ShaderId`）在本批解；後一半（`more` → `ShaderData`）留給 B2。
 
 ### 17.8 停止條件
@@ -1030,6 +1031,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
    - **B**：材質只持有 shader、參數、貼圖；混合／深度／cull 一律留在 `Mesh3d`。改動最少，「只在沒有材質時用」的欄位只剩 image、filter；和 Bevy、Godot 都不同——要 Add 混合的材質（E1 的粒子）得靠每個用它的 `Mesh3d` 自己設對。
    - **C**：照 Bevy 字面：`Mesh3d` 只剩模型、網格與實例色，外觀全部經 `MeshMaterial3d`（沒有材質時畫預設材質）。最乾淨；但 PvP 的 `MeshOf`、`InteractionView`、`TargetView`、`BoxModel` 要改，要等 I1、#384 合併後由 PvP 卡改（這張卡不碰 PvP），B1 的合併會跟著延後。
 2. **Q-B1-2 材質的形狀**：
+   - **已定：A**（使用者，2026-11-30，經 side chat 轉主會話；原話「照建議」；HANDOFF `v8-arch-gyo2-render-b1-q2`）。理由：GYO 的遊戲內容走資料，B2 的材質檔、B3 的熱重載直接讀寫這份資料。和 Bevy 是刻意的分歧；代價是參數的型別檢查要靠 shader 端的描述（第 17.3 節的偏離表、RC-B1-6）。下面留比過的兩個選項。
    - **A（建議）**：**資料形狀**（Godot 的 `ShaderMaterial` 那一層）：一個 `Material3d{shader, parameters, textures, 狀態}`；內建的 unlit（與 B4 的 `StandardMaterial`）是產生它的型別或函式（Godot 的 `BaseMaterial3D` 產生 shader＋參數）。理由：`RenderCommands` 本來就是資料（RD-1）；B3 熱重載的「材質檔」與 AGENTS §1.7（只經資料交接）要的就是這個形狀；遊戲 shader 的材質不必寫 C++ 型別。和 Bevy 的衝突點：Bevy 的作者寫一個 Rust 型別＋`MaterialPlugin<M>`，參數的排法由 `AsBindGroup` 從型別推出；gyo2 的作者給 bytes（B2 起可照描述檔以名字給）。膠水：內建材質各一個打包函式。
    - **B**：**照 Bevy 的型別形狀**：C++ 的 `Material` concept（shader、`Pack` 參數、貼圖、狀態）＋`MeshMaterial3d<M>` template＋`mesh_render` 的 `AddMaterial<M>`（每個型別一個 extract System，Bevy 的 `MaterialPlugin<M>`）。型別安全、參數的排法在編譯時對上；代價：每個材質型別一個登記，材質檔要每個型別一個 loader，遊戲 shader 都要寫一個 C++ 型別。
 
