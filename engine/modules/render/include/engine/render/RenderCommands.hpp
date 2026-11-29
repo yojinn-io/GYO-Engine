@@ -256,6 +256,8 @@ struct ViewPointLight final {
 // lit light), the ambient light (its colour, linear, times its brightness), the curve a material drawn on a target of
 // bytes tonemaps with (the camera's Tonemapping method's value, TonemappingMethods.h), and its lights: the directional
 // ones, then the point lights and the spot lights (points first). The values are the ones a shader takes as they are.
+// Its defaults are the backend's identity (no exposure scaling, no curve, no light); a camera's values are render's
+// ViewLightingOf (Lights.hpp), which Queue3d's pass starts with.
 struct ViewLighting final {
     Math::Vec3 cameraPosition{};
     float exposure = 1.0F;

@@ -60,7 +60,7 @@ TEST_CASE("GenerateTangents: an upright texture's tangent is where u grows and i
     }
 }
 
-TEST_CASE("GenerateTangents: a texture mirrored in u flips the tangent and its sign, the bitangent still up") {
+TEST_CASE("GenerateTangents: a texture mirrored in u flips the tangent and its sign; the bitangent still up") {
     Mesh mesh = Square();
     for (Vec2& uv : mesh.uvs) uv.x = 1.0F - uv.x;
     REQUIRE(Model::GenerateTangents(mesh));
@@ -86,7 +86,7 @@ TEST_CASE("GenerateTangents: a texture turned a quarter follows it") {
     }
 }
 
-TEST_CASE("GenerateTangents: a vertex whose corners get two tangents is split, the rest kept") {
+TEST_CASE("GenerateTangents: a vertex whose corners get two tangents is split; the rest kept") {
     // Two squares side by side sharing the edge x = 1, the right one's texture mirrored in u about that edge (a
     // symmetric model's uv seam): the shared vertices have one uv, but the left face's tangent is +X, the right's -X.
     Mesh mesh;

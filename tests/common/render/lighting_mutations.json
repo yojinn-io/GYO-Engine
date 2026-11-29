@@ -14,7 +14,7 @@
    "find": "return std::exp2(-ev100) / 1.2F;",
    "replace": "return std::exp2(-ev100);",
    "target": "gyo_render_tests",
-   "cases": "render: the lights', the ambient light's and the exposure's defaults*",
+   "cases": "render: the lights'; the ambient light's and the exposure's defaults are Bevy's",
    "expect": "\\[lt\\-exposure\\-scale\\]"
   },
   {
@@ -29,7 +29,7 @@
    "find": "    float ev100 = 9.7F;",
    "replace": "    float ev100 = 9.0F;",
    "target": "gyo_render_tests",
-   "cases": "render: the lights', the ambient light's and the exposure's defaults*",
+   "cases": "render: the lights'; the ambient light's and the exposure's defaults are Bevy's",
    "expect": "\\[lt\\-exposure\\-default\\]"
   },
   {
@@ -44,7 +44,7 @@
    "find": "    out.colour = LinearOf(color) * (lumens / (4.0F * std::numbers::pi_v<float>));",
    "replace": "    out.colour = LinearOf(color) * lumens;",
    "target": "gyo_render_tests",
-   "cases": "render: a light is extracted*",
+   "cases": "render: a light is extracted along its entity's forward; its colour linear times its strength",
    "expect": "\\[lt\\-candela\\]"
   },
   {
@@ -59,12 +59,12 @@
    "find": "ViewDirectionalLight{light->direction * -1.0F, light->colour}",
    "replace": "ViewDirectionalLight{light->direction, light->colour}",
    "target": "gyo_render_tests",
-   "cases": "pipeline3d: a view's lights are those*",
+   "cases": "pipeline3d: a view's lights are those of its layers; the point and spot ones whose range reaches its frustum",
    "expect": "\\[lt\\-view\\-values\\]"
   },
   {
    "id": "lt-range-falloff",
-   "what": "RD-17: no falloff to the range (the inverse square alone): a point light reaches past its range",
+   "what": "RD-17: no falloff to the range (the inverse square alone): a point light's falloff near its range is wrong (past it the shader skips the light)",
    "guards": [
     "render RD-17",
     "render-pipeline-declaration 19.6 RD-17",
@@ -74,8 +74,8 @@
    "find": "    const float smoothFactor = saturate(1.0f - factor * factor);",
    "replace": "    const float smoothFactor = 1.0f;",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: past a point light's range*",
-   "expect": "\\[gl\\-range\\]"
+   "cases": "sdl_gpu lighting: a directional; a point; a spot and an ambient light each light a surface as Bevy's formulas do,sdl_gpu lighting: past a point light's range*",
+   "expect": "\\[gl\\-(point|range)\\]"
   },
   {
    "id": "lt-cone-angles",
@@ -89,7 +89,7 @@
    "find": "    const float cosOuter = std::cos(light.outerAngle);",
    "replace": "    const float cosOuter = std::cos(light.innerAngle);",
    "target": "gyo_render_tests",
-   "cases": "render: a light is extracted*",
+   "cases": "render: a light is extracted along its entity's forward; its colour linear times its strength",
    "expect": "\\[lt\\-spot\\-cone\\]"
   },
   {
@@ -104,7 +104,7 @@
    "find": "        if ((light.layers & camera.layers) == 0) continue;\n",
    "replace": "",
    "target": "gyo_render_tests",
-   "cases": "pipeline3d: a view's lights are those*",
+   "cases": "pipeline3d: a view's lights are those of its layers; the point and spot ones whose range reaches its frustum",
    "expect": "\\[lt\\-layers\\]"
   },
   {
@@ -119,7 +119,7 @@
    "find": "Math::SignedDistance(plane, light.position) >= -light.range;",
    "replace": "Math::SignedDistance(plane, light.position) >= 0.0F;",
    "target": "gyo_render_tests",
-   "cases": "pipeline3d: a view's lights are those*",
+   "cases": "pipeline3d: a view's lights are those of its layers; the point and spot ones whose range reaches its frustum",
    "expect": "\\[lt\\-frustum\\-reach\\]"
   },
   {
@@ -134,7 +134,7 @@
    "find": "        if (a->kind != b->kind) return a->kind == LightKind::Point;",
    "replace": "        if (a->kind != b->kind) return a->kind == LightKind::Spot;",
    "target": "gyo_render_tests",
-   "cases": "pipeline3d: a view's lights in order*",
+   "cases": "pipeline3d: a view's lights in order; point lights before spot lights; each by entity; the ones past the limits counted",
    "expect": "\\[lt\\-order\\]"
   },
   {
@@ -149,7 +149,7 @@
    "find": "        dropped += points.size() - ShaderAbi::kMaxPointLights;\n",
    "replace": "",
    "target": "gyo_render_tests",
-   "cases": "pipeline3d: a view's lights in order*",
+   "cases": "pipeline3d: a view's lights in order; point lights before spot lights; each by entity; the ones past the limits counted",
    "expect": "\\[lt\\-dropped\\]"
   },
   {
@@ -164,7 +164,7 @@
    "find": "        if (own.camera == camera.entity) out.ambient = own.ambient;\n",
    "replace": "",
    "target": "gyo_render_tests",
-   "cases": "pipeline3d: a view's lighting has*",
+   "cases": "pipeline3d: a view's lighting has its camera's position; exposure and curve; and its own ambient light over the global one",
    "expect": "\\[lt\\-ambient\\-own\\]"
   },
   {
@@ -179,7 +179,7 @@
    "find": "    return {Math::DecodeSrgb(static_cast<float>(color.r) / 255.0F), Math::DecodeSrgb(static_cast<float>(color.g) / 255.0F),\n            Math::DecodeSrgb(static_cast<float>(color.b) / 255.0F)};",
    "replace": "    return {static_cast<float>(color.r) / 255.0F, static_cast<float>(color.g) / 255.0F, static_cast<float>(color.b) / 255.0F};",
    "target": "gyo_render_tests",
-   "cases": "render: a light is extracted*",
+   "cases": "render: a light is extracted along its entity's forward; its colour linear times its strength",
    "expect": "\\[lt\\-colour\\-decoded\\]"
   },
   {
@@ -194,7 +194,7 @@
    "find": "    return float4(PbrLight(s, occlusion) * exposure + emitted, base.a);",
    "replace": "    return float4(PbrLight(s, occlusion) + emitted, base.a);",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: the exposure scales*",
+   "cases": "sdl_gpu lighting: the exposure scales the lit light; not the unlit materials; and the emissive light by its weight",
    "expect": "\\[gl\\-exposure\\-half\\]"
   },
   {
@@ -209,7 +209,7 @@
    "find": "    const float perceptualRoughness = surface.x * orm.g;",
    "replace": "    const float perceptualRoughness = surface.x * orm.b;",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: the ORM picture's*",
+   "cases": "sdl_gpu lighting: the ORM picture's red; green and blue are the occlusion; the roughness and the metallic",
    "expect": "\\[gl\\-orm\\-roughness\\]"
   },
   {
@@ -224,7 +224,7 @@
    "find": "    const float occlusion = orm.r;",
    "replace": "    const float occlusion = 1.0f;",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: the ORM picture's*",
+   "cases": "sdl_gpu lighting: the ORM picture's red; green and blue are the occlusion; the roughness and the metallic",
    "expect": "\\[gl\\-orm\\-occlusion\\]"
   },
   {
@@ -239,7 +239,7 @@
    "find": "    const float3 dielectric = 0.16f * reflectance * reflectance * float3(1.0f, 1.0f, 1.0f);",
    "replace": "    const float3 dielectric = reflectance * float3(1.0f, 1.0f, 1.0f);",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: a directional, a point*",
+   "cases": "sdl_gpu lighting: a directional; a point; a spot and an ambient light each light a surface as Bevy's formulas do",
    "expect": "\\[gl\\-directional\\]"
   },
   {
@@ -254,7 +254,7 @@
    "find": "    s.diffuseColor = baseColor * (1.0f - metallic);",
    "replace": "    s.diffuseColor = baseColor;",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: the ORM picture's*",
+   "cases": "sdl_gpu lighting: the ORM picture's red; green and blue are the occlusion; the roughness and the metallic",
    "expect": "\\[gl\\-orm\\-(white|metallic|roughness|occlusion)\\]"
   },
   {
@@ -269,7 +269,7 @@
    "find": "        if (flags.y > 0.5f)",
    "replace": "        if (flags.y > 1.5f)",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: a normal map tilts*",
+   "cases": "sdl_gpu lighting: a normal map tilts the surface towards its green; flipped for DirectX's; without tangents it is left out",
    "expect": "\\[gl\\-normal\\-map\\-flip\\]"
   },
   {
@@ -284,7 +284,7 @@
    "find": "    if (flags.x > 0.5f && dot(input.worldTangent.xyz, input.worldTangent.xyz) > 0.0f)",
    "replace": "    if (dot(input.worldTangent.xyz, input.worldTangent.xyz) > 0.0f)",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: a directional, a point*",
+   "cases": "sdl_gpu lighting: a directional; a point; a spot and an ambient light each light a surface as Bevy's formulas do",
    "expect": "\\[gl\\-directional\\]"
   },
   {
@@ -299,7 +299,7 @@
    "find": "LinearToSrgb(Tonemap(viewLighting[0].counts.z, light.rgb))",
    "replace": "LinearToSrgb(light.rgb)",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: on a target of bytes*",
+   "cases": "sdl_gpu lighting: on a target of bytes the shader tonemaps with the camera's curve; on a Hdr picture the pass does; once",
    "expect": "\\[gl\\-tonemap\\-in\\-shader\\]"
   },
   {
@@ -314,7 +314,7 @@
    "find": "    return float4(light.rgb, saturate(light.a));",
    "replace": "    return float4(light.rgb / (1.0f + light.rgb), saturate(light.a));",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: on a target of bytes*",
+   "cases": "sdl_gpu lighting: on a target of bytes the shader tonemaps with the camera's curve; on a Hdr picture the pass does; once",
    "expect": "\\[gl\\-tonemap\\-once\\]"
   },
   {
@@ -329,7 +329,7 @@
    "find": "    const std::string_view encoded = material.unlit ? ShaderAbi::kStandardUnlitFragmentSource : ShaderAbi::kStandardFragmentSource;",
    "replace": "    const std::string_view encoded = ShaderAbi::kStandardFragmentSource;",
    "target": "gyo_render_tests",
-   "cases": "render: StandardMaterialOf with unlit*",
+   "cases": "render: StandardMaterialOf with unlit: the unlit pair; the base colour picture alone; the same parameters",
    "expect": "\\[sm\\-unlit\\]"
   },
   {
@@ -344,7 +344,7 @@
    "find": "lerp(1.0f, exposure, emissive.w)",
    "replace": "lerp(exposure, 1.0f, emissive.w)",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: the exposure scales*",
+   "cases": "sdl_gpu lighting: the exposure scales the lit light; not the unlit materials; and the emissive light by its weight",
    "expect": "\\[gl\\-(exposure\\-half|emissive\\-weight)\\]"
   },
   {
@@ -359,7 +359,7 @@
    "find": "        const float3 B = input.worldTangent.w * cross(input.worldNormal, T);",
    "replace": "        const float3 B = cross(input.worldNormal, T);",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: a normal map tilts*",
+   "cases": "sdl_gpu lighting: a normal map tilts the surface towards its green; flipped for DirectX's; without tangents it is left out",
    "expect": "\\[gl\\-normal\\-map\\]"
   },
   {
@@ -371,7 +371,7 @@
     "render-pipeline-declaration 判定 L6"
    ],
    "file": "engine/modules/render/shaders/mesh3d.vert.hlsl",
-   "find": "    const float3 normal = (c12 * input.normal.x + cross(c2, c0) * input.normal.y + cross(c0, c1) * input.normal.z) * sign;",
+   "find": "    const float3 normal = (c12 * input.normal.x + cross(c2, c0) * input.normal.y + cross(c0, c1) * input.normal.z) * mirror;",
    "replace": "    const float3 normal = c0 * input.normal.x + c1 * input.normal.y + c2 * input.normal.z;",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu lighting: a scale not the same*",
@@ -389,7 +389,7 @@
    "find": "                                                  Abi::kMesh3DTangentOffset};",
    "replace": "                                                  Abi::kMesh3DNormalOffset};",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu lighting: a normal map tilts*",
+   "cases": "sdl_gpu lighting: a normal map tilts the surface towards its green; flipped for DirectX's; without tangents it is left out",
    "expect": "\\[gl\\-normal\\-map\\]"
   },
   {
@@ -404,7 +404,7 @@
    "find": "        out[v].tangent = TransformTangent(blended, out[v].tangent);\n",
    "replace": "",
    "target": "gyo_render_tests",
-   "cases": "pipeline3d: a skinned vertex's normal*",
+   "cases": "pipeline3d: a skinned vertex's normal by its skin matrix's inverse-transpose; its tangent by the matrix",
    "expect": "\\[p3\\-skin\\-tangent\\]"
   },
   {

@@ -952,7 +952,7 @@
    "find": "    for (Mesh& mesh : imported->meshes) GenerateTangents(mesh);\n",
    "replace": "",
    "target": "gyo_model_fbx_tests",
-   "cases": "FbxLoader gives each mesh with uvs*",
+   "cases": "FbxLoader gives each mesh with uvs MikkTSpace's tangents; none to a mesh without",
    "expect": "\\[mf\\-tangents\\]"
   },
   {

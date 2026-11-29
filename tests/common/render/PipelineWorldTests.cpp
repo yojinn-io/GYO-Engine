@@ -1272,7 +1272,7 @@ const R::Pass3D* ScenePass() {
 
 } // namespace
 
-TEST_CASE("render_extract: a 3D camera's pass holds the source's lights of its layers, its exposure and its ambient light") {
+TEST_CASE("render_extract: a 3D camera's pass holds the source's lights of its layers; its exposure and its ambient light") {
     auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
     K::World& game = GameOf(*p);
     Camera3dAt(game, 2);

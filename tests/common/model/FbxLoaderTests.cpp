@@ -571,7 +571,7 @@ TEST_CASE("FbxLoader with meshes false: the same nodes and materials and clips b
     CHECK(NodesAndClips(*bare) == NodesAndClips(*full));
 }
 
-TEST_CASE("FbxLoader gives each mesh with uvs MikkTSpace's tangents, none to a mesh without") {
+TEST_CASE("FbxLoader gives each mesh with uvs MikkTSpace's tangents; none to a mesh without") {
     const auto loaded = Load(Bar());
     REQUIRE(loaded.has_value());
     bool sawTangents = false;

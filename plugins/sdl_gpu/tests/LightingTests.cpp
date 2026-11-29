@@ -27,6 +27,7 @@
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render/ShaderAbi.hpp"
 #include "engine/render/StandardMaterial.hpp"
+#include "engine/image/ImageData.hpp"
 
 #include "GPUDevice.hpp"
 #include "PbrReference.hpp"
@@ -70,9 +71,6 @@ struct Picture {
         return R::Color8{image.pixels[i], image.pixels[i + 1], image.pixels[i + 2], image.pixels[i + 3]};
     }
 };
-
-// What a pixel should be, by its column and row (row 0 on top).
-using Expectation = R::Color8 (*)(void*, std::uint32_t, std::uint32_t);
 
 bool Close(const R::Color8 a, const R::Color8 b, const int tolerance = kTolerance) {
     const auto off = [&](const std::uint8_t x, const std::uint8_t y) { return std::abs(static_cast<int>(x) - static_cast<int>(y)) > tolerance; };
@@ -179,9 +177,11 @@ R::ExtractedMaterial Standard(const R::StandardMaterial& material, const std::ar
     return out;
 }
 
-// A StandardMaterial that has a normal map (its picture is given to Standard as a TextureId).
+// A StandardMaterial that has a normal map: its flag comes from the picture being there (any picture; the one drawn is
+// given to Standard as a TextureId).
 R::StandardMaterial WithNormalMap(R::StandardMaterial material) {
-    material.normalMapTexture = std::shared_ptr<const Engine::Image::ImageData>{};
+    material.normalMapTexture = std::make_shared<const Engine::Image::ImageData>(1, 1, Engine::Image::ColorSpace::Linear,
+                                                                                  std::vector<std::uint8_t>{128, 128, 255, 255});
     return material;
 }
 
@@ -239,7 +239,7 @@ TEST_CASE("sdl_gpu shaders: StandardMaterial's shaders use what render's materia
                   "[gl-abi-vertex] the 3D vertex stage still takes the view alone");
 }
 
-TEST_CASE("sdl_gpu lighting: a directional, a point, a spot and an ambient light each light a surface as Bevy's formulas do") {
+TEST_CASE("sdl_gpu lighting: a directional; a point; a spot and an ambient light each light a surface as Bevy's formulas do") {
     LightingCase c;
     const Shading shading{};
     struct Light {
@@ -337,7 +337,7 @@ TEST_CASE("sdl_gpu lighting: past a point light's range and outside a spot light
     CHECK_MESSAGE(Close(p.At(4, 5), Lit(shading, ambientOnly, PixelPoint(4, 5), {0, 0, -1})), "[gl-cone] outside the cone: the ambient light alone");
 }
 
-TEST_CASE("sdl_gpu lighting: a normal map tilts the surface towards its green, flipped for DirectX's; without tangents it is left out") {
+TEST_CASE("sdl_gpu lighting: a normal map tilts the surface towards its green; flipped for DirectX's; without tangents it is left out") {
     LightingCase c;
     // A tangent-space normal tilted up (green high): (0, 0.71, 0.71).
     const R::TextureId tilted = c.Pixel(R::Color8{128, 218, 218, 255});
@@ -399,12 +399,12 @@ TEST_CASE("sdl_gpu lighting: a scale not the same on every axis turns normals by
     const M::Vec3 turned = R::TransformNormal(stretched, leaning);
     CHECK_MESSAGE(Matches(p, 0, 0, 8, 8, [&](const std::uint32_t x, const std::uint32_t row) {
                       const P::D3 point = PixelPoint(x, row);
-                      return Lit(Shading{}, view, {point.x, point.y, point.z * 1.0}, P::Of(turned));
+                      return Lit(Shading{}, view, point, P::Of(turned));
                   }),
                   "[gl-normal-inverse-transpose] the normal by the inverse-transpose");
 }
 
-TEST_CASE("sdl_gpu lighting: the ORM picture's red, green and blue are the occlusion, the roughness and the metallic") {
+TEST_CASE("sdl_gpu lighting: the ORM picture's red; green and blue are the occlusion; the roughness and the metallic") {
     LightingCase c;
     R::StandardMaterial material;
     material.baseColor = {0.8F, 0.5F, 0.2F, 1.0F};
@@ -438,7 +438,7 @@ TEST_CASE("sdl_gpu lighting: the ORM picture's red, green and blue are the occlu
     CHECK_MESSAGE(p.At(2, 4).r < p.At(0, 4).r, "[gl-orm-occlusion-darker] less occlusion is less ambient light");
 }
 
-TEST_CASE("sdl_gpu lighting: the exposure scales the lit light, not the unlit materials, and the emissive light by its weight") {
+TEST_CASE("sdl_gpu lighting: the exposure scales the lit light; not the unlit materials; and the emissive light by its weight") {
     LightingCase c;
     R::StandardMaterial lit;
     lit.baseColor = {0.6F, 0.6F, 0.6F, 1.0F};
@@ -475,7 +475,7 @@ TEST_CASE("sdl_gpu lighting: the exposure scales the lit light, not the unlit ma
                   "[gl-emissive-weight] weight 1: the emissive light exposed too");
 }
 
-TEST_CASE("sdl_gpu lighting: StandardMaterial's unlit multiplies its colours as linear light, lit by nothing") {
+TEST_CASE("sdl_gpu lighting: StandardMaterial's unlit multiplies its colours as linear light; lit by nothing") {
     LightingCase c;
     R::StandardMaterial unlit;
     unlit.unlit = true;
@@ -500,7 +500,7 @@ TEST_CASE("sdl_gpu lighting: StandardMaterial's unlit multiplies its colours as 
                   "[gl-unlit] base colour x texture x instance colour in linear light, encoded; no light, no exposure, no curve");
 }
 
-TEST_CASE("sdl_gpu lighting: on a target of bytes the shader tonemaps with the camera's curve; on a Hdr picture the pass does, once") {
+TEST_CASE("sdl_gpu lighting: on a target of bytes the shader tonemaps with the camera's curve; on a Hdr picture the pass does; once") {
     LightingCase c;
     const R::TextureId picture = c.HdrPicture();
     R::StandardMaterial bright;
@@ -533,6 +533,45 @@ TEST_CASE("sdl_gpu lighting: on a target of bytes the shader tonemaps with the c
     CHECK_MESSAGE(Matches(throughPass, 0, 0, 8, 8,
                           [&](const std::uint32_t x, const std::uint32_t row) { return Lit(shading, view, PixelPoint(x, row), {0, 0, -1}); }),
                   "[gl-tonemap-once] linear light on the picture, the curve once in the tonemapping pass");
+}
+
+TEST_CASE("sdl_gpu lighting: the base colour and emissive pictures and the instance colour as linear light; a back face of both faces and a mesh without normals lit as the front") {
+    LightingCase c;
+    const R::Color8 baseTexel{200, 150, 100, 255};
+    const R::Color8 emissiveTexel{128, 64, 255, 255};
+    const R::Color8 instance{255, 200, 128, 255};
+    const R::TextureId base = c.Pixel(baseTexel, R::TextureFormat::Rgba8UnormSrgb);
+    const R::TextureId glow = c.Pixel(emissiveTexel, R::TextureFormat::Rgba8UnormSrgb);
+    R::StandardMaterial material;
+    material.emissive = {0.3F, 0.3F, 0.3F};
+    material.cull = R::CullMode::None;
+    R::RenderCommands commands;
+    commands.passes.push_back(Clear(std::nullopt));
+    R::Pass3D pass = Scene();
+    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.2F, 0.4F, -0.9F}), {1.5F, 1.5F, 1.5F}});
+    pass.lighting.ambient = {0.05F, 0.05F, 0.05F};
+    pass.materials = {Standard(material, {base, glow, R::TextureId{}, R::TextureId{}})};
+    // Left: the front. Middle: the same seen from its back (wound the other way, its normal away from the camera).
+    // Right: no normals.
+    Quad(pass, 0, 0, 3, 8, 0, {}, instance);
+    R::Draw3D& back = Quad(pass, 3, 0, 6, 8, 0, {}, instance, {0, 0, 1});
+    std::swap(pass.indices[back.indexOffset + 1], pass.indices[back.indexOffset + 2]);
+    std::swap(pass.indices[back.indexOffset + 4], pass.indices[back.indexOffset + 5]);
+    Quad(pass, 6, 0, 8, 8, 0, {}, instance, {0, 0, 0});
+    for (R::Draw3D& draw : pass.draws) draw.cull = R::CullMode::None;
+    const R::ViewLighting view = pass.lighting;
+    commands.passes.push_back(std::move(pass));
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+    Shading shading;
+    shading.material = material;
+    shading.baseTexel = Linear(baseTexel);
+    shading.instance = Linear(instance);
+    shading.emissiveTexel = Linear(emissiveTexel);
+    const auto front = [&](const std::uint32_t x, const std::uint32_t row) { return Lit(shading, view, PixelPoint(x, row), {0, 0, -1}); };
+    CHECK_MESSAGE(Matches(p, 0, 0, 3, 8, front), "[gl-textures-instance] the pictures decoded and the instance colour decoded, as the reference's");
+    CHECK_MESSAGE(Matches(p, 3, 0, 6, 8, front), "[gl-double-sided] both faces lit: the back face lit as the front");
+    CHECK_MESSAGE(Matches(p, 6, 0, 8, 8, front), "[gl-no-normal] no normals: the triangle's own, facing the camera");
 }
 
 } // namespace GYO::Plugins::SDLGPU

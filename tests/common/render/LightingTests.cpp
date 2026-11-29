@@ -5,11 +5,13 @@
 // expectations.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <variant>
 #include <vector>
 
@@ -72,7 +74,7 @@ Abi::StandardMaterialParameters ParametersOf(const R::Material3d& material) {
 
 } // namespace
 
-TEST_CASE("render: the lights', the ambient light's and the exposure's defaults are Bevy's") {
+TEST_CASE("render: the lights'; the ambient light's and the exposure's defaults are Bevy's") {
     CHECK_MESSAGE(R::DirectionalLight{}.illuminance == 10000.0F, "[lt-defaults] a directional light: AMBIENT_DAYLIGHT, 10 000 lux");
     CHECK_MESSAGE((R::PointLight{}.intensity == 1000000.0F && R::PointLight{}.range == 20.0F), "[lt-defaults] a point light: 1 000 000 lm, 20 m");
     CHECK_MESSAGE((R::SpotLight{}.innerAngle == 0.0F && Near(R::SpotLight{}.outerAngle, std::numbers::pi_v<float> / 4.0F)),
@@ -85,7 +87,7 @@ TEST_CASE("render: the lights', the ambient light's and the exposure's defaults 
     CHECK_MESSAGE(R::ExtractedCamera{}.exposure == R::Exposure{}.Scale(), "[lt-exposure-camera] a camera without Exposure takes the default's");
 }
 
-TEST_CASE("render: a light is extracted along its entity's forward, its colour linear times its strength") {
+TEST_CASE("render: a light is extracted along its entity's forward; its colour linear times its strength") {
     // Its local axes in the world as the matrix's columns: x to -Z, y to +Y, forward +Z to +X; at (3, 4, 5).
     M::Matrix4 turned;
     turned.values = {0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 3, 4, 5, 1};
@@ -114,29 +116,49 @@ TEST_CASE("render: a light is extracted along its entity's forward, its colour l
     CHECK_MESSAGE(Near(R::AmbientOf(R::Color8{255, 255, 255, 255}, 80.0F), {80.0F, 80.0F, 80.0F}), "[lt-ambient] colour times brightness");
 }
 
-TEST_CASE("pipeline3d: a view's lights are those of its layers, the point and spot ones whose range reaches its frustum") {
+TEST_CASE("pipeline3d: a view's lights are those of its layers; the point and spot ones whose range reaches its frustum") {
     const R::ExtractedCamera camera = Camera3d();
     R::ExtractedLights lights;
     lights.lights.push_back(Point(1, {1.0F, 0.0F, 10.0F}));
-    lights.lights.push_back(Point(2, {1.0F, 0.0F, 10.0F}, 1.0F, 2));
+    lights.lights.push_back(Point(2, {1.0F, 0.0F, 11.0F}, 1.0F, 2));
     // Behind the camera, its range far from the near plane.
     lights.lights.push_back(Point(3, {1.0F, 0.0F, -20.0F}, 5.0F));
     // Behind the camera, its range reaching in front of it.
     lights.lights.push_back(Point(4, {1.0F, 0.0F, -4.0F}, 3.0F));
+    // In front of the camera with no range: it reaches nothing.
+    lights.lights.push_back(Point(7, {1.0F, 0.0F, 12.0F}, 0.0F));
     lights.lights.push_back(Directional(5));
     lights.lights.push_back(Directional(6, 2));
     std::uint64_t dropped = 0;
     const R::ViewLighting view = R::LightsFor(camera, lights, dropped);
-    REQUIRE(view.points.size() == 2);
-    CHECK_MESSAGE(Near(view.points[0].position, {1.0F, 0.0F, 10.0F}), "[lt-layers] the light of its layer, not the other one's");
-    CHECK_MESSAGE(Near(view.points[1].position, {1.0F, 0.0F, -4.0F}), "[lt-frustum-reach] a light behind it whose range reaches into its frustum");
+    const auto has = [&](const float z) {
+        return std::count_if(view.points.begin(), view.points.end(), [&](const R::ViewPointLight& p) { return Near(p.position.z, z); });
+    };
+    CHECK_MESSAGE(has(10.0F) == 1, "[lt-layers-kept] the light of its layer");
+    CHECK_MESSAGE(has(11.0F) == 0, "[lt-layers] not the other layer's");
+    CHECK_MESSAGE(has(-4.0F) == 1, "[lt-frustum-reach] a light behind it whose range reaches into its frustum");
+    CHECK_MESSAGE(has(-20.0F) == 0, "[lt-frustum-out] a light whose range is wholly outside its frustum");
+    CHECK_MESSAGE(has(12.0F) == 0, "[lt-no-range] a light of no range");
     CHECK_MESSAGE(view.directional.size() == 1, "[lt-layers-directional] the directional light of its layer");
     CHECK_MESSAGE(dropped == 0, "[lt-dropped-none] nothing left out within the limits");
-    CHECK_MESSAGE((Near(view.points[0].inverseSquareRange, 1.0F) && Near(view.directional[0].towardLight, {0.0F, 0.0F, -1.0F})),
+    REQUIRE(has(10.0F) == 1);
+    const auto kept = std::find_if(view.points.begin(), view.points.end(), [](const R::ViewPointLight& p) { return Near(p.position.z, 10.0F); });
+    CHECK_MESSAGE((Near(kept->inverseSquareRange, 1.0F) && view.directional.size() == 1 && Near(view.directional[0].towardLight, {0.0F, 0.0F, -1.0F})),
                   "[lt-view-values] 1 / range^2; towards the light, against its forward");
 }
 
-TEST_CASE("pipeline3d: a view's lights in order, point lights before spot lights, each by entity; the ones past the limits counted") {
+TEST_CASE("pipeline3d: Queue3d's pass starts with its camera's part of the lighting and no lights") {
+    R::ExtractedCamera camera = Camera3d();
+    camera.exposure = 0.5F;
+    camera.tonemapping = R::Tonemapping::Method::Reinhard;
+    const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, {});
+    REQUIRE(pass.has_value());
+    CHECK_MESSAGE((Near(pass->lighting.cameraPosition, {1.0F, 0.0F, -2.0F}) && pass->lighting.exposure == 0.5F &&
+                   pass->lighting.tonemapping == GYO_TONEMAP_REINHARD && pass->lighting.points.empty() && pass->lighting.directional.empty()),
+                  "[lt-queue-camera] the camera's position, exposure and curve; no light");
+}
+
+TEST_CASE("pipeline3d: a view's lights in order; point lights before spot lights; each by entity; the ones past the limits counted") {
     const R::ExtractedCamera camera = Camera3d();
     R::ExtractedLights lights;
     lights.lights.push_back(Spot(1, {1.0F, 0.0F, 5.0F}));
@@ -159,7 +181,7 @@ TEST_CASE("pipeline3d: a view's lights in order, point lights before spot lights
     CHECK_MESSAGE(Near(view.points.front().position.z, 5.0F + 0.01F * (Abi::kMaxPointLights + 2)), "[lt-limit-stable] kept by entity, smallest first");
 }
 
-TEST_CASE("pipeline3d: a view's lighting has its camera's position, exposure and curve, and its own ambient light over the global one") {
+TEST_CASE("pipeline3d: a view's lighting has its camera's position; exposure and curve; and its own ambient light over the global one") {
     R::ExtractedCamera camera = Camera3d(9);
     camera.exposure = 0.25F;
     camera.tonemapping = R::Tonemapping::Method::AcesFitted;
@@ -213,7 +235,7 @@ TEST_CASE("render: StandardMaterial's defaults are Bevy's; StandardMaterialOf ma
     CHECK_MESSAGE((none.flags[0] == 0.0F && none.flags[1] == 0.0F && none.flags[2] == 0.0F), "[sm-flags-none] no normal map: the white texture is not a normal");
 }
 
-TEST_CASE("render: StandardMaterialOf with unlit: the unlit pair, the base colour picture alone, the same parameters") {
+TEST_CASE("render: StandardMaterialOf with unlit: the unlit pair; the base colour picture alone; the same parameters") {
     R::StandardMaterial material;
     material.unlit = true;
     material.baseColor = {0.5F, 1.0F, 0.25F, 1.0F};
@@ -253,7 +275,7 @@ TEST_CASE("render: the 3D vertex and lighting ABI") {
                   "[rd-abi-lighting-point] the point light's lanes");
 }
 
-TEST_CASE("pipeline3d: a mesh's vertices keep its tangents; a normal turns by the inverse-transpose, a tangent's sign with a mirror") {
+TEST_CASE("pipeline3d: a mesh's vertices keep its tangents; a normal turns by the inverse-transpose; a tangent's sign with a mirror") {
     Md::Mesh mesh;
     mesh.positions = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
     mesh.normals = {{0, 0, -1}, {0, 0, -1}, {0, 0, -1}};
@@ -278,7 +300,7 @@ TEST_CASE("pipeline3d: a mesh's vertices keep its tangents; a normal turns by th
     CHECK_MESSAGE((Near(kept.x, 1.0F) && kept.w == -1.0F), "[p3-tangent-kept] no mirror: the sign as it was");
 }
 
-TEST_CASE("pipeline3d: a skinned vertex's normal by its skin matrix's inverse-transpose, its tangent by the matrix") {
+TEST_CASE("pipeline3d: a skinned vertex's normal by its skin matrix's inverse-transpose; its tangent by the matrix") {
     Md::ModelData model;
     model.nodes.resize(1);
     Md::Skin skin;
