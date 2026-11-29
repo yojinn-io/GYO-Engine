@@ -84,7 +84,7 @@
 - [kernel-summary-messages-declaration.zh-Hant.md](kernel-summary-messages-declaration.zh-Hant.md)：`v8-arch-gyo2-kernel-summary-messages` 的事前宣告（World 摘要與訊息：序號與游標是歷史的計數，回滾重跑或外部事件會讓同樣的狀態得到不同摘要）。使用者 2026-11-23 選 (b)。
 - [kernel-relationship-declaration.zh-Hant.md](kernel-relationship-declaration.zh-Hant.md)：`v8-arch-gyo2-kernel-relationship`（子批 KR）的事前宣告（照 Bevy 把父子關係放進 Kernel：`ChildOf`／`Children`、兩邊一致的維護在套用步驟、連帶刪除、回滾與讀檔裡的父子）。使用者 2026-11-23 動工前核准（Q1～Q4 照建議）。
 - [kernel-relationship-merge-approval.zh-Hant.md](kernel-relationship-merge-approval.zh-Hant.md)：KR 的合併前核准頁（R-1 同值再插入算不算拆開、條文的最終文字、和宣告的偏差、判定的變更、審查）。
-- [kernel-relationship-general-declaration.zh-Hant.md](kernel-relationship-general-declaration.zh-Hant.md)：`v8-arch-gyo2-kernel-relationship-general` 的事前宣告（Kernel 的通用 Relationship：作者宣告自己的關係、目標被刪時拿掉或一起刪、一對一、`ChildOf` 變成關係表的一列；背包 `ItemIn` 是第一個使用者）。修訂 3（敵對式檢查後；使用者 2026-11-29 定 Q1～Q6 與「關係不定義內容，只提供機制」），等動工前核准。
+- [kernel-relationship-general-declaration.zh-Hant.md](kernel-relationship-general-declaration.zh-Hant.md)：`v8-arch-gyo2-kernel-relationship-general` 的事前宣告（Kernel 的通用 Relationship：作者宣告自己的關係、目標被刪時拿掉或一起刪、一對一、`ChildOf` 變成關係表的一列；背包 `ItemIn` 是第一個使用者）。修訂 4（修訂 3 經使用者 2026-11-29 動工前核准；修訂 4 補實作結果）。實作完成，等合併前核准。
 - [restore-entry-declaration.zh-Hant.md](restore-entry-declaration.zh-Hant.md)：`v8-arch-gyo2-restore-entry` 的事前宣告（讀檔一律在新的 World、編號兩種寫法、hook 照常觸發；讀檔放編排層的生成世界）；修訂 11，使用者 2026-11-17 核准（ec31e863）。
 - [threads-io-review-declaration.zh-Hant.md](threads-io-review-declaration.zh-Hant.md)：`v8-arch-gyo2-threads-io-review` 的重審報告兼事前宣告（threads 加 `WorkerPool`、`RoleThread` 不改名；io 拿掉沒有使用者的部分與 `Vfs`、補 `TooLarge` 與多執行緒讀的契約）；修訂 1，使用者 2026-11-22 動工前核准（74d38577）。
 - [orchestration-skeleton-declaration.zh-Hant.md](orchestration-skeleton-declaration.zh-Hant.md)：`v8-arch-gyo2-orchestration-skeleton` 的事前宣告（編排層的骨架：登記單位、`Product`、遊戲初始化與每幀清單、runner、準備、替換與帶過去、動態插入的警告、Module／Plugin 登記檔、Kernel 拿掉開局與登記單位、scenario test 第一段）；修訂 7，使用者 2026-11-18 動工前核准。
@@ -163,6 +163,7 @@
 - [2026_11_23_gyo2_sdl_i_image.zh-Hant.md](../../../dev_logs/2026_11_23_gyo2_sdl_i_image.zh-Hant.md)：SDL 線子批 I（`v8-arch-gyo2-sdl-i`；image Module＋stb_image v2.34 adapter，下載經使用者同意；Object_Connect 的 11 張 PNG 在本機載過、和獨立解碼器的像素總和一致）。
 - [2026_11_24_gyo2_model.zh-Hant.md](../../../dev_logs/2026_11_24_gyo2_model.zh-Hant.md)：model Module（`v8-arch-gyo2-model`；ufbx v0.23.1 adapter，下載經使用者同意；PvP 的 4 個 FBX 在本機載過：骨架 77／65／53、片段 43＋5、retarget 43/43）。
 - [2026_11_27_gyo2_ink_spike.zh-Hant.md](../../../dev_logs/2026_11_27_gyo2_ink_spike.zh-Hant.md)：Ink spike 的 I1、I2（`v8-arch-gyo2-ink-spike`）。
+- [2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md](../../../dev_logs/2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md)：Kernel 的通用 Relationship（`v8-arch-gyo2-kernel-relationship-general`）——作者用 `Registrar::Relationship<R>()` 宣告自己的關係、`Detach`／`Despawn`、一對一（`Displaced`）、關係表（`ChildOf` 第 0 列）；Kernel DI-KS 9、12、15、29～33 改寫、DI-KS 34、RC 30 新增；說明頁第 19.1 節；權威 A/B 逐位元組相同。
 
 ## 沒有搬過來的
 
