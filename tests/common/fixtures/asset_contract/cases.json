@@ -1,5 +1,11 @@
 {
   "cases": [
+    {"name": "valid-format-and-settings", "valid": true, "content": {"version": 1, "catalogs": ["catalog.json"]}, "catalogs": {"catalog.json": {"version": 1, "assets": [{"id": "fixture", "type": "text", "path": "data.txt", "format": "txt", "settings": {"trim": true}}]}}},
+    {"name": "asset-format-number", "valid": false, "content": {"version": 1, "catalogs": ["catalog.json"]}, "catalogs": {"catalog.json": {"version": 1, "assets": [{"id": "fixture", "type": "text", "path": "data.txt", "format": 7}]}}},
+    {"name": "asset-format-uppercase", "valid": false, "content": {"version": 1, "catalogs": ["catalog.json"]}, "catalogs": {"catalog.json": {"version": 1, "assets": [{"id": "fixture", "type": "text", "path": "data.txt", "format": "TXT"}]}}},
+    {"name": "asset-no-extension-no-format", "valid": false, "content": {"version": 1, "catalogs": ["catalog.json"]}, "catalogs": {"catalog.json": {"version": 1, "assets": [{"id": "fixture", "type": "text", "path": "data"}]}}},
+    {"name": "asset-settings-string", "valid": false, "content": {"version": 1, "catalogs": ["catalog.json"]}, "catalogs": {"catalog.json": {"version": 1, "assets": [{"id": "fixture", "type": "text", "path": "data.txt", "settings": "fast"}]}}},
+    {"name": "asset-settings-null", "valid": false, "content": {"version": 1, "catalogs": ["catalog.json"]}, "catalogs": {"catalog.json": {"version": 1, "assets": [{"id": "fixture", "type": "text", "path": "data.txt", "settings": null}]}}},
     {"name": "valid-catalog", "valid": true, "content": {"version": 1, "catalogs": ["catalog.json"]}, "catalogs": {"catalog.json": {"version": 1, "assets": [{"id": "fixture", "type": "text", "path": "data.txt"}]}}},
     {"name": "valid-no-catalogs", "valid": true, "content": {"version": 1, "catalogs": []}, "catalogs": {"catalog.json": {"version": 1, "assets": [{"id": "fixture", "type": "text", "path": "data.txt"}]}}},
     {"name": "valid-empty-catalog", "valid": true, "content": {"version": 1, "catalogs": ["catalog.json"]}, "catalogs": {"catalog.json": {"version": 1, "assets": []}}},

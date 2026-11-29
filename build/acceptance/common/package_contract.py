@@ -231,7 +231,8 @@ def required_files(manifest: dict, read_document=None) -> set[str]:
     content_path = f"bin/assets/{manifest['product']}/content.json"
     if read_document is None or content_path not in required:
         return required
-    content = validate_content(read_document(content_path))
+    content = read_document(content_path)
+    validate_content(content)
     root = str(PurePosixPath(content_path).parent)
     required.update(root + "/" + name for name in catalog_files(
         content, lambda name: read_document(root + "/" + name)))

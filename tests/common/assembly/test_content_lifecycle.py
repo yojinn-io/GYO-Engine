@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "build"))
@@ -94,6 +95,7 @@ class ContentLifecycleTests(unittest.TestCase):
         processor = self.source / "upper_processor.py"
         shutil.copy2(ROOT / "tests/common/assembly/fixtures/upper_processor.py", processor)
         lists = self.source / "CMakeLists.txt"
+        self.assertIn("gyo_finalize_content()\n", lists.read_text())
         lists.write_text(lists.read_text().replace(
             "gyo_finalize_content()\n",
             "set_property(TARGET game PROPERTY GYO_PRODUCT_UNITS gpu)\n"
@@ -107,8 +109,9 @@ class ContentLifecycleTests(unittest.TestCase):
         (self.assets / "catalog.json").write_text(json.dumps(catalog))
         (self.assets / "loud.src").write_text("quiet")
         runs = self.root / "runs.txt"
-        os.environ["GYO_TEST_PROCESSOR_RUNS"] = str(runs)
-        self.addCleanup(os.environ.pop, "GYO_TEST_PROCESSOR_RUNS", None)
+        environment = mock.patch.dict(os.environ, {"GYO_TEST_PROCESSOR_RUNS": str(runs)})
+        environment.start()
+        self.addCleanup(environment.stop)
         self.run_command("cmake", "-S", self.source, "-B", self.binary, "-G", "Ninja")
         self.run_command("cmake", "--build", self.binary)
         self.run_command("cmake", "--install", self.binary, "--component", "sample", "--prefix", self.installed)

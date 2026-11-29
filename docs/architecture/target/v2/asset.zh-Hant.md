@@ -278,7 +278,7 @@ asset 的三個是受約束的泛型：`Sink` 要能用自己的雜湊函式寫�
 - **AS-13 依賴由 Engine 推出。** loader 經 `LoadContext` 宣告引用（id 或 catalog 裡的路徑），拿到不持有的 `AssetRef`；持有依賴的是 store 的依賴邊；就緒查詢的「好了」包含遞迴的全部依賴；父項自己的狀態不因依賴失敗而變；依賴的（`type`、`format`）在這個 Product 沒有 loader 也沒有預先登記就略過，略過是單調的，所以會晚登記的 loader 必須預先登記；同一個強連通分量裡的邊全部是 E2 `CyclicReference`、都不持有，結果和完成順序無關。
   - 守衛：`depend:` 群組 14 案（鏈、鏈頭放掉、菱形、循環兩種順序、自我引用、經已標循環的邊閉合、依賴失敗與父項、經路徑引用、邊級 `UnknownId` 與 `TypeMismatch`、略過與單調、祖先回復、邊級失敗不回復、父項解碼失敗、`AssetRef` 不持有）；`loader: ReferencePath refuses what cannot name a content file`；`loader: with a path index, ReferencePath maps a path to an id or names why not`；`view: readiness with dependencies, a loader still to come, a skipped and a failed reference`；`depend: a failed dependency is read again by each parent that finishes after it (5.5, as Bevy)`；`store: a Failed(NoLoader) asset waits once its loader is preregistered and it is requested again`。突變 `ar-ref-bad-recorded`、`as-store-cycle-not-marked`、`as-store-cycle-skips-marked-edges`、`as-store-skip-ignores-preregistration`、`as-store-edge-type-unchecked`、`as-snapshot-finished-early`、`as-store-edge-reloads-failed`、`as-store-noloader-then-waits`、`as-snapshot-root-failed`、`as-store-pump-one-round`、`as-store-edge-holds-nothing`。
 
-- **AS-14 資產處理**（2026-11-30，`v8-arch-gyo2-asset-processing`）。組裝以（`type`、來源 format）找這個產品帶的單位登記的處理器，經 version 1 的命令列契約處理（第 10 節）；指紋＝處理器（名、版本、命令、命令裡指到的檔的雜湊）＋項目（type、format、settings）＋來源位元組，命中另要每個 `--inputs` 檔的雜湊不變；全部成功才寫 stage，stage 的每個檔原子替換；處理器失敗是建置失敗、訊息帶 id 與處理器原樣的輸出；同一個來源被兩個 id 指時 type、format、settings 要相同，處理過的來源不能同時被另一個 id 原樣部署。
+- **AS-14 資產處理**（2026-11-30，`v8-arch-gyo2-asset-processing`）。組裝以（`type`、來源 format）找這個產品帶的單位登記的處理器，經 version 1 的命令列契約處理（第 10 節）；指紋＝處理器（名、版本、命令、命令裡指到的檔的雜湊）＋項目（type、format、settings）＋來源位元組，命中另要每個 `--dependencies` 檔的雜湊不變；全部成功才寫 stage，stage 的每個檔原子替換；處理器失敗是建置失敗、訊息帶 id 與處理器原樣的輸出；同一個來源被兩個 id 指時 type、format、settings 要相同，處理過的來源不能同時被另一個 id 原樣部署。
   - 守衛：`tests/common/assembly/test_asset_processing.py` 全部（P-1～P-4）；`test_content_lifecycle.py` 的 `test_a_processed_entry_reaches_build_install_and_preview_and_only_its_change_runs_again`；`test_package_checks.py` 的 `test_declared_catalog_and_processed_inventory_is_accepted`。突變 `tests/common/assembly/mutations.json` 的 `ap-` 15 個（`ap-register-overwrites` 以外）。
 - **AP-B 處理器的登記**（建置層，2026-11-30）。擁有格式的單位以 `gyo_register_content_processor` 登記；只有被選、被設定的單位登記得到（SDL-2）；只有帶它的產品用它；同一（type、from）只能一個；內容目標在 Plugin 設定之後由 `gyo_finalize_content` 建、排在處理器的 `DEPENDS` 之後；擁有型別的 Module 以 `gyo_require_content_processor` 宣告「一定要處理」的格式，產品沒有它的處理器時組裝失敗（P5）。
   - 守衛：`cmake.ContentProcessor`（`tests/common/cmake/ContentProcessorTests.cmake`）；`test_asset_processing.py` 的 `test_a_required_format_without_a_processor_fails_assembly`。突變 `ap-register-overwrites`、`ap-p5-unchecked`。
@@ -298,11 +298,12 @@ asset 的三個是受約束的泛型：`Sink` 要能用自己的雜湊函式寫�
 - **RC-AS7**：某個 Feature 需要在最後一個 Handle 消失後保留值（寬限），或渲染那批要在上傳 GPU 之後丟掉 CPU 的副本（第二段釋放）。
 - **RC-AS8**：執行期讀 catalog 的成本（啟動時間、記憶體）超出預算，或 catalog 必須由 build 產生才能保證一致（像 Unity）。
 - **RC-AS9**：World 的資料需要鎖才保得住；或 store 的鎖必須含讀檔或解碼；或 `Load` 等鎖、套用點持鎖的時間超出預算；或某個點名的型別做不到 AS-10 (c)。日後 schedule 改成 Parallel 時，多個 System 同時 `Load` 的 `AssetRequests` 要重看。
-- **RC-AP1**：處理要看別的 asset 的**處理結果**（例：材質要等 shader 處理完才能驗參數；Bevy 的 process dependency）→ `--inputs` 擴成 id、照依賴排順序。
+- **RC-AP1**：處理要看別的 asset 的**處理結果**（例：材質要等 shader 處理完才能驗參數；Bevy 的 process dependency）→ `--dependencies` 擴成 id、照依賴排順序。
 - **RC-AP2**：發版要跨平台共用同一份內容，或網路要比處理過的內容身分 → 部署帶多平台的結果（Godot 的 `path.<feature>`）或雜湊改讀來源（第 9 節的限界）。
 - **RC-AP3**：組裝的時間超出預算（貼圖壓縮進來後最可能）→ 並行處理，或處理器一次吃多個項目。
 - **RC-AP4**：快取的大小成問題 → 加清理（照來源刪沒用到的）。
 - **RC-AP5**：作者要對某一項不處理（例：UI 的 PNG 不壓縮）→ `settings` 加處理器自己讀的開關，或 catalog 加欄位（升不升版到時判）。
+- **RC-AP7**：兩個組裝要同時寫同一份快取（例：多個建置目錄共用一份快取、或建置圖讓同一產品的組裝並行）→ 快取改成以指紋為鍵、內容不可變（ccache、Bazel action cache 的做法；處理後才知道的依賴用 ccache 的兩層 manifest）。
 - **RC-AP6**：開發時要「改來源就自動重處理」，或熱重載要「只重做一項」的入口 → 常駐的監看工具（B3 或工具卡）。
 - **RC-IM1**（日後 image Module 的 DI 節）：不可信來源的圖成為 Feature，或 stb_image 的缺陷影響我們的內容，就換 adapter。
 
@@ -346,23 +347,27 @@ gyo_require_content_processor(TYPE <type> FROM <來源 format>)
 **命令列契約**（version 1，處理器照它寫）：
 
 ```text
-<command…> --input <來源檔> --settings <JSON 檔> --output <輸出檔> --output-settings <JSON 檔> --inputs <JSON 檔>
+<command…> --input <來源檔> --settings <JSON 檔> --output <輸出檔> --output-settings <JSON 檔> --dependencies <JSON 檔>
 ```
 
 - `--settings`：catalog 項目的 `settings`（沒寫就是 `{}`），處理設定只給處理器，不帶到部署的 catalog。
-- 回 0：`--output` 寫好；`--output-settings` 可寫（JSON 物件，成為部署項目的 `settings`）；`--inputs` 可寫（`{"version": 1, "files": ["<絕對路徑>", …]}`，來源以外讀過的檔，例如 include）。
-- 回非 0：組裝失敗，訊息帶來源、id、處理器名，接著原樣印出處理器的 stdout 與 stderr；快取與 stage 不寫。
+- 回 0：`--output` 寫好；`--output-settings` 可寫（JSON 物件，成為部署項目的 `settings`）；`--dependencies` 可寫（`{"version": 1, "files": ["<絕對路徑>", …]}`，來源以外讀過的檔，例如 include）。
+- 處理器的 stdout 與 stderr 合成一道、照原本的順序收下：回 0 時印出來（警告不被吞掉）；回非 0 時組裝失敗，訊息帶來源、id、處理器名，接著原樣附上這些輸出；快取與 stage 不寫。
 - 三個輸出路徑都在組裝給的暫存目錄裡；處理器不寫別處（靠審查）。
 
 **組裝**（`build/assemble_runtime.py`、`build/asset_processing.py`）：
 
 1. 驗來源的 `content.json` 與 catalog（第 3 節的規則）。
 2. 每一項：（`type`、有效 format）有處理器 → 處理；在 `required` 裡卻沒有處理器 → 失敗（P5：訊息帶產品、id）；都不是 → 原樣複製。
-3. 規則：同一個來源被兩個以上的 id 處理時 type、format、settings 要相同（只處理一次）；處理過的來源不能再被另一個 id 原樣部署；處理過的路徑不能是 catalog 檔；處理器回 0 卻沒寫 `--output`、`--output-settings` 不是 JSON 物件、`--inputs` 列了不存在的檔，都是失敗。
+3. 規則：同一個來源被兩個以上的 id 處理時 type、format、settings 要相同（只處理一次）；處理過的來源不能再被另一個 id 原樣部署；處理過的路徑不能是 catalog 檔；處理器回 0 卻沒寫 `--output`、`--output-settings` 不是 JSON 物件、`--dependencies` 列了不存在的檔，都是失敗。
 4. 指紋命中就用快取，否則跑處理器。**全部成功**才寫 stage；任何一項失敗，舊的 stage 不動。
-5. stage：刪掉不在清單的檔；每個檔位元組不同才換，換法是在同目錄寫暫存檔再 rename；`content.json` 最後寫。來源檔、快取、處理器表不進 stage。
+5. stage：照「資產、catalog、`content.json`」的順序，位元組不同的檔才換，換法是在同目錄寫暫存檔再 rename（每個檔原子；整批不是一次換）；不再列著的檔最後才刪。`content.json` 原樣複製。來源檔、快取、處理器表不進 stage。
 
-**指紋**：SHA-256（處理器的 `name`、`version`、`command`、command 的程式與其他指到檔的參數的雜湊；項目的 `type`、`format`、正規化的 `settings`；來源位元組的雜湊）。命中另要紀錄裡每個 `--inputs` 檔的雜湊和現在相同。紀錄讀不了就當沒命中、重做。
+**指紋**：SHA-256（處理器的 `name`、`version`、`command`、command 的程式與其他指到檔的參數的雜湊；項目的 `type`、`format`、正規化的 `settings`；來源位元組的雜湊）。命中另要紀錄裡每個 `--dependencies` 檔的雜湊和現在相同。紀錄讀不了就當沒命中、重做。每個檔的雜湊每次組裝只算一次。環境變數不進指紋。
+
+**快取的前提**：一個快取目錄屬於一個產品的組裝、同時只有一個寫入者（建置層給每個產品一份 `content/<產品>/cache`，共用它的 stage 排在產品的內容目標之後）。快取以來源路徑為鍵、一個來源一格；兩個組裝同時寫同一份快取不在保證內（RC-AP7）。
+
+**規則的鏡像**：Python 的組裝與打包檢查和 C++ 的 catalog 一樣查規則 6、7（`format` 是 `[a-z0-9]+`、沒有副檔名就要寫 `format`、`settings` 是物件），因為處理器以它們選、以它們餵；範例在 `tests/common/fixtures/asset_contract/cases.json`。
 
 **和熱重載（B3）**：執行期監看的是部署的（處理過的）檔；來源由建置命令（內容目標 `gyo_<產品>--content`）重處理。來源 catalog 給「來源路徑 → id」，部署的 catalog 給「id → 部署的檔」；stage 的檔是原子替換，一個 id 的部署路徑在重處理之間不變。
 

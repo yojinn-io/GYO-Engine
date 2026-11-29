@@ -9,8 +9,8 @@
     "asset AS-14"
    ],
    "file": "build/asset_processing.py",
-   "find": "\"type\": entry_type, \"format\": source_format, \"settings\": settings, \"source\": _sha256_file(source),",
-   "replace": "\"type\": entry_type, \"format\": source_format, \"source\": _sha256_file(source),",
+   "find": "\"type\": processor.type, \"format\": processor.source_format, \"settings\": job.settings,",
+   "replace": "\"type\": processor.type, \"format\": processor.source_format,",
    "command": [
     "{python}",
     "-B",
@@ -28,7 +28,7 @@
     "asset AS-14"
    ],
    "file": "build/asset_processing.py",
-   "find": "\"files\": _command_files(processor[\"command\"])},",
+   "find": "\"files\": [digests.of(path) for path in _command_files(processor.command)]},",
    "replace": "\"files\": []},",
    "command": [
     "{python}",
@@ -47,8 +47,8 @@
     "asset AS-14"
    ],
    "file": "build/asset_processing.py",
-   "find": "\"processor\": {\"name\": processor[\"name\"], \"version\": processor[\"version\"], \"command\": processor[\"command\"],",
-   "replace": "\"processor\": {\"name\": processor[\"name\"], \"version\": processor[\"version\"],",
+   "find": "\"processor\": {\"name\": processor.name, \"version\": processor.version, \"command\": list(processor.command),",
+   "replace": "\"processor\": {\"name\": processor.name, \"version\": processor.version,",
    "command": [
     "{python}",
     "-B",
@@ -66,8 +66,8 @@
     "asset AS-14"
    ],
    "file": "build/asset_processing.py",
-   "find": "for item in record[\"inputs\"]:",
-   "replace": "for item in []:",
+   "find": "    for item in dependencies:\n        if not isinstance(item, dict)",
+   "replace": "    for item in []:\n        if not isinstance(item, dict)",
    "command": [
     "{python}",
     "-B",
@@ -85,7 +85,7 @@
     "asset AS-14"
    ],
    "file": "build/asset_processing.py",
-   "find": "if not path.is_file() or _sha256_file(path) != item[\"sha256\"]:",
+   "find": "if not path.is_file() or digests.of(path) != item.get(\"sha256\"):",
    "replace": "if not path.is_file():",
    "command": [
     "{python}",
@@ -142,8 +142,8 @@
     "asset AS-12"
    ],
    "file": "build/assemble_runtime.py",
-   "find": "files = {path: results[path].output if path in results else source for path, source in sources.items()}",
-   "replace": "files = {path: results[path].output for path in results}",
+   "find": "    files = [(path, results[path].output if path in results else source)\n             for path, source in sources.items() if path not in catalogs]",
+   "replace": "    files = [(path, results[path].output)\n             for path, source in sources.items() if path in results]",
    "command": [
     "{python}",
     "-B",
@@ -161,7 +161,7 @@
     "asset AS-12"
    ],
    "file": "build/assemble_runtime.py",
-   "find": "            entry[\"format\"] = outputs[entry[\"path\"]]\n",
+   "find": "            entry[\"format\"] = jobs[entry[\"path\"]].processor.output_format\n",
    "replace": "",
    "command": [
     "{python}",
@@ -199,8 +199,8 @@
     "asset AS-12"
    ],
    "file": "build/assemble_runtime.py",
-   "find": "files = {path: results[path].output if path in results else source for path, source in sources.items()}",
-   "replace": "files = {path: source for path, source in sources.items()}",
+   "find": "    files = [(path, results[path].output if path in results else source)",
+   "replace": "    files = [(path, source)",
    "command": [
     "{python}",
     "-B",
@@ -212,14 +212,71 @@
    "expect": "test_a_processed_entry_is_deployed_at_its_path_with_the_output_format_and_settings"
   },
   {
+   "id": "ap-settings-compared-loosely",
+   "what": "P1: settings of two ids are compared as Python values, so true equals 1",
+   "guards": [
+    "asset AS-14"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "request = (pair, canonical(entry.get(\"settings\", {})))",
+   "replace": "request = (pair, json.loads(canonical(entry.get(\"settings\", {}))))",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_settings_are_compared_in_their_written_form"
+  },
+  {
+   "id": "ac-format-unchecked",
+   "what": "rule 7 in assembly: a written format that is not [a-z0-9]+ is taken",
+   "guards": [
+    "asset AS-12"
+   ],
+   "file": "build/content_contract.py",
+   "find": "if not isinstance(entry[\"format\"], str) or not FORMAT.fullmatch(entry[\"format\"]):",
+   "replace": "if not isinstance(entry[\"format\"], str):",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_content_contract.py"
+   ],
+   "expect": "asset\\-format\\-uppercase"
+  },
+  {
+   "id": "ac-settings-unchecked",
+   "what": "rule 7 in assembly: settings that are not an object are taken",
+   "guards": [
+    "asset AS-12"
+   ],
+   "file": "build/content_contract.py",
+   "find": "if \"settings\" in entry and not isinstance(entry[\"settings\"], dict):",
+   "replace": "if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_content_contract.py"
+   ],
+   "expect": "asset\\-settings\\-string"
+  },
+  {
    "id": "ap-p1-unchecked",
    "what": "P1: two ids process one source with different settings",
    "guards": [
     "asset AS-14"
    ],
    "file": "build/assemble_runtime.py",
-   "find": "if path in jobs and (jobs[path][1][\"type\"]",
-   "replace": "if False and path in jobs and (jobs[path][1][\"type\"]",
+   "find": "if path in asked and asked[path] != request:",
+   "replace": "if False and path in asked and asked[path] != request:",
    "command": [
     "{python}",
     "-B",

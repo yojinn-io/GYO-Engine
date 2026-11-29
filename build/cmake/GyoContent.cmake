@@ -10,7 +10,7 @@ include_guard(GLOBAL)
 # configures can register (Design Invariant SDL-2), and only the products
 # carrying UNIT use it. COMMAND is the program and its fixed arguments (the
 # assembler appends --input, --settings, --output, --output-settings and
-# --inputs); DEPENDS names the targets or files that make it.
+# --dependencies); DEPENDS names the targets or files that make it.
 function(gyo_register_content_processor)
     cmake_parse_arguments(PARSE_ARGV 0 ARG "" "NAME;VERSION;UNIT;TYPE;FROM;TO" "COMMAND;DEPENDS")
     if(DEFINED ARG_UNPARSED_ARGUMENTS OR NOT ARG_NAME OR "${ARG_VERSION}" STREQUAL "" OR NOT ARG_UNIT

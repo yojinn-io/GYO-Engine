@@ -10,6 +10,7 @@ Nothing else is converted, and there is no source-tree fallback.
 """
 
 import argparse
+import contextlib
 import copy
 import json
 import os
@@ -20,8 +21,8 @@ import sys
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from content_contract import decode_json, relative_path, validate_content, read_catalogs, effective_format
-from asset_processing import ProcessorTable, process, read_processor_table
+from content_contract import CONTENT_JSON, decode_json, relative_path, validate_content, read_catalogs, effective_format
+from asset_processing import Digests, Job, ProcessorTable, canonical, process, read_processor_table
 from workspace import TemporaryDirectory
 
 
@@ -39,44 +40,41 @@ def regular(root, path):
     return result
 
 
-def _settings(entry):
-    return entry.get("settings", {})
-
-
-def processing_jobs(product, catalogs, table):
-    """{source path: (processor, entry)} for the entries to process, after the assembly rules."""
-    jobs, ids = {}, {}
+def processing_jobs(product, catalogs, table, sources):
+    """{source path: Job} for the entries to process, after the assembly rules."""
+    asked, ids = {}, {}
     for catalog in catalogs.values():
         for entry in catalog["assets"]:
             pair = (entry["type"], effective_format(entry))
+            path = entry["path"]
             if pair in table.processors:
-                path = entry["path"]
-                if path in jobs and (jobs[path][1]["type"], effective_format(jobs[path][1]), _settings(jobs[path][1])) \
-                        != (entry["type"], pair[1], _settings(entry)):
+                request = (pair, canonical(entry.get("settings", {})))
+                if path in asked and asked[path] != request:
                     raise ValueError(f"Ids {ids[path][0]} and {entry['id']} process {path} with different "
                                      "type, format or settings; one source has one processed result")
-                jobs.setdefault(path, (table.processors[pair], entry))
+                asked[path] = request
                 ids.setdefault(path, []).append(entry["id"])
             elif pair in table.required:
                 raise ValueError(f"Product {product}: id {entry['id']} is {pair[0]}/{pair[1]}, which must be processed, "
                                  f"and the units this product carries registered no {pair[0]}/{pair[1]} processor")
     for catalog in catalogs.values():
         for entry in catalog["assets"]:
-            if entry["path"] in jobs and entry["id"] not in ids[entry["path"]]:
+            if entry["path"] in asked and entry["id"] not in ids[entry["path"]]:
                 raise ValueError(f"Id {entry['id']} deploys {entry['path']} as it is, which id "
                                  f"{ids[entry['path']][0]} processes; one source has one deployed file")
-    for path in jobs:
+    for path in asked:
         if path in catalogs:
             raise ValueError(f"Processed asset path {path} is also a catalog file")
-    return jobs, ids
+    return {path: Job(table.processors[pair], sources[path], path, json.loads(settings), tuple(ids[path]))
+            for path, (pair, settings) in asked.items()}
 
 
-def deployed_catalog(catalog, results, outputs):
+def deployed_catalog(catalog, jobs, results):
     """The catalog as deployed: each processed entry names its output format and settings."""
     deployed = copy.deepcopy(catalog)
     for entry in deployed["assets"]:
         if entry["path"] in results:
-            entry["format"] = outputs[entry["path"]]
+            entry["format"] = jobs[entry["path"]].processor.output_format
             if results[entry["path"]].settings is None:
                 entry.pop("settings", None)
             else:
@@ -85,22 +83,29 @@ def deployed_catalog(catalog, results, outputs):
 
 
 def content_files(product, assets, table, cache):
-    """{deployed relative path: Path or bytes}; every source is validated and processed first."""
-    content = validate_content(document(regular(assets, "content.json")))
+    """[(deployed relative path, Path or bytes)] in writing order: files, then catalogs, then content.json.
+
+    Every source is validated and processed first; a processed result is read
+    from the cache, which must outlive the deployment.
+    """
+    descriptor = regular(assets, CONTENT_JSON)
+    content = document(descriptor)
+    validate_content(content)
     catalogs = read_catalogs(content, lambda name: document(regular(assets, name)))
     sources = {entry["path"]: regular(assets, entry["path"])
                for catalog in catalogs.values() for entry in catalog["assets"]}
-    jobs, ids = processing_jobs(product, catalogs, table)
-    results, outputs = {}, {}
-    for path, (processor, entry) in jobs.items():
-        results[path] = process(processor, sources[path], path, entry["type"], effective_format(entry),
-                                _settings(entry), ids[path], cache)
-        outputs[path] = processor["to"]
-    files = {path: results[path].output if path in results else source for path, source in sources.items()}
+    jobs = processing_jobs(product, catalogs, table, sources)
+    digests = Digests()
+    results = {path: process(job, cache, digests) for path, job in jobs.items()}
+    for result in results.values():
+        if result.log:
+            print(result.log, end="" if result.log.endswith("\n") else "\n")
+    files = [(path, results[path].output if path in results else source)
+             for path, source in sources.items() if path not in catalogs]
     for name, catalog in catalogs.items():
         touched = any(entry["path"] in results for entry in catalog["assets"])
-        files[name] = deployed_catalog(catalog, results, outputs) if touched else regular(assets, name)
-    files["content.json"] = (json.dumps(content, indent=2) + "\n").encode("utf-8")
+        files.append((name, deployed_catalog(catalog, jobs, results) if touched else regular(assets, name)))
+    files.append((CONTENT_JSON, descriptor))
     return files
 
 
@@ -115,51 +120,53 @@ def replace_file(target, data):
         temporary.unlink(missing_ok=True)
 
 
+def deploy(destination, files):
+    """Each file whose bytes differ is replaced whole, in order; files no longer listed are removed last."""
+    destination.mkdir(parents=True, exist_ok=True)
+    for path in destination.rglob("*"):
+        if path.is_symlink():
+            raise ValueError(f"Refusing to follow staged symbolic link: {path}")
+    for name, value in files:
+        data = value if isinstance(value, bytes) else value.read_bytes()
+        target = destination / name
+        if not target.is_file() or target.read_bytes() != data:
+            replace_file(target, data)
+    wanted = {name for name, _ in files}
+    for path in sorted(destination.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+        if path.is_file() and path.relative_to(destination).as_posix() not in wanted:
+            path.unlink()
+        elif path.is_dir() and not any(path.iterdir()):
+            path.rmdir()
+
+
 def assemble(product, stage, assets=None, executable=None, processors=None, cache=None):
     if not re.fullmatch(r"[a-z][a-z0-9_]*", product):
         raise ValueError("Invalid product identity")
-    if assets is None and processors is not None:
-        raise ValueError("A processor table requires a content descriptor")
+    if assets is None and (processors is not None or cache is not None):
+        raise ValueError("A processor table or a cache requires a content descriptor")
     stage = stage.resolve()
     destination = stage / "bin" / "assets" / product
     if destination.is_symlink() or not destination.resolve().is_relative_to(stage):
         raise ValueError("Runtime content destination escapes the selected stage")
     table = ProcessorTable() if processors is None else read_processor_table(processors)
-    # Validate and process the complete source set before touching an earlier successful stage.
-    files = None
-    if assets is not None:
-        if cache is None:
-            with TemporaryDirectory(prefix="gyo-content-cache-") as temporary:
-                files = {name: (value.read_bytes() if isinstance(value, Path) else value)
-                         for name, value in content_files(product, assets.resolve(strict=True), table,
-                                                          Path(temporary)).items()}
-        else:
+    with contextlib.ExitStack() as scope:
+        files = None
+        if assets is not None:
+            if cache is None:
+                cache = Path(scope.enter_context(TemporaryDirectory(prefix="gyo-content-cache-")))
+            # Validate and process the complete source set before touching an earlier successful stage.
             files = content_files(product, assets.resolve(strict=True), table, cache.resolve())
-    if executable is not None:
-        executable = executable.resolve(strict=True)
-        (stage / "bin").mkdir(parents=True, exist_ok=True)
-        target = stage / "bin" / executable.name
-        if executable != target.resolve():
-            shutil.copy2(executable, target)
-    if files is None:
-        if destination.exists():
-            shutil.rmtree(destination)
-        return
-    destination.mkdir(parents=True, exist_ok=True)
-    for path in destination.rglob("*"):
-        if path.is_symlink():
-            raise ValueError(f"Refusing to follow staged symbolic link: {path}")
-    for path in sorted(destination.rglob("*"), key=lambda p: len(p.parts), reverse=True):
-        if path.is_file() and path.relative_to(destination).as_posix() not in files:
-            path.unlink()
-        elif path.is_dir() and not any(path.iterdir()):
-            path.rmdir()
-    # content.json last: a reader that sees it sees the catalogs and files it lists.
-    for name in sorted(files, key=lambda name: name == "content.json"):
-        data = files[name] if isinstance(files[name], bytes) else files[name].read_bytes()
-        target = destination / name
-        if not target.is_file() or target.read_bytes() != data:
-            replace_file(target, data)
+        if executable is not None:
+            executable = executable.resolve(strict=True)
+            (stage / "bin").mkdir(parents=True, exist_ok=True)
+            target = stage / "bin" / executable.name
+            if executable != target.resolve():
+                shutil.copy2(executable, target)
+        if files is None:
+            if destination.exists():
+                shutil.rmtree(destination)
+            return
+        deploy(destination, files)
 
 
 def main():

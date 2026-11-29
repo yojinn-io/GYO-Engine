@@ -1,4 +1,5 @@
 """Asset processing in assembly: a catalog entry's source deployed as its processor made it (AS-14)."""
+import io
 import json
 import os
 from pathlib import Path
@@ -139,6 +140,27 @@ class AssetProcessingTests(unittest.TestCase):
                                           r"processor stderr: details")
         self.assertEqual([path for path in self.cache.iterdir() if path.name.startswith(".work-")], [])
 
+    def test_settings_are_compared_in_their_written_form(self):
+        # true and 1 are equal in Python but not as JSON: the processor would see different settings.
+        self.catalog["assets"][0]["settings"] = {"flag": True}
+        self.catalog["assets"].append(dict(self.catalog["assets"][0], id="sample.again", settings={"flag": 1}))
+        with self.assertRaisesRegex(ValueError, "sample.hello and sample.again process text/hello.src"):
+            self.run_assembly()
+
+    def test_a_processor_that_succeeds_has_its_output_shown(self):
+        self.catalog["assets"][0]["settings"] = {"warn": True}
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as shown:
+            self.run_assembly()
+        self.assertIn("processor warning: kept going", shown.getvalue())
+
+    def test_without_a_cache_a_processed_result_lives_until_it_is_deployed(self):
+        (self.assets / "content.json").write_text(json.dumps(self.content))
+        (self.assets / "catalog.json").write_text(json.dumps(self.catalog))
+        table = self.root / "processors.json"
+        table.write_text(json.dumps({"version": 1, "processors": [self.processor]}))
+        assemble("sample", self.stage, self.assets, processors=table)
+        self.assertEqual((self.output / "text/hello.src").read_bytes(), b"HELLO tail")
+
     def test_two_ids_processing_one_source_need_the_same_settings(self):
         self.run_assembly()
         same = dict(self.catalog["assets"][0], id="sample.again")
@@ -162,8 +184,8 @@ class AssetProcessingTests(unittest.TestCase):
     def test_what_the_processor_writes_is_checked(self):
         self.run_assembly()
         for setting, pattern in (("no_output", "without writing --output"),
-                                 ("bad_output_settings", "--output-settings is not a JSON object"),
-                                 ("missing_input", "--inputs names a file that is absent")):
+                                 ("bad_output_settings", "--output-settings that is not a JSON object"),
+                                 ("missing_input", "named a --dependencies file that is absent")):
             with self.subTest(setting=setting):
                 self.catalog["assets"][0]["settings"] = {setting: True}
                 self.assert_fails_and_keeps_stage(pattern)
@@ -174,15 +196,22 @@ class AssetProcessingTests(unittest.TestCase):
         self.processor["from"] = "other"
         self.assert_fails_and_keeps_stage("Product sample: id sample.hello is text/src, which must be processed")
 
-    def test_the_processor_table_is_checked(self):
+    def test_a_processor_table_has_one_processor_per_type_and_format(self):
         rows = {"version": 1, "processors": [self.processor, dict(self.processor, name="test.second")]}
         with self.assertRaisesRegex(ValueError, "already has processor test.upper"):
             load_processor_table(rows)
-        for change in ({"version": 2}, {"processors": {}}, {"required": [{"type": "text", "from": "Bad"}]}):
-            with self.subTest(change=change), self.assertRaises(ValueError):
+
+    def test_a_processor_table_names_the_field_it_refuses(self):
+        for change, pattern in (({"version": 2}, "version is not 1"), ({"processors": {}}, "processors is not an array"),
+                                ({"required": [{"type": "text", "from": "Bad"}]}, r"required\[0\]\.from"),
+                                ({"processors": [dict(self.processor, to="TXT")]}, r"processors\[0\]\.to"),
+                                ({"processors": [dict(self.processor, command=[])]}, r"processors\[0\]\.command")):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, pattern):
                 load_processor_table({"version": 1, "processors": [], **change})
+
+    def test_a_processor_that_is_not_there_fails_assembly(self):
+        self.processor["command"] = [str(self.root / "absent-program")]
         with self.assertRaisesRegex(ValueError, "Processor executable not found"):
-            self.processor["command"] = [str(self.root / "absent-program")]
             self.run_assembly()
 
     # P-4: a reader of the stage never sees part of a file.
@@ -209,12 +238,6 @@ class AssetProcessingTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b"new")
         self.assertEqual(sorted(path.name for path in self.root.iterdir() if path.name.startswith(".replaced")), [])
 
-    def test_assembly_replaces_through_replace_file(self):
-        self.run_assembly()
-        (self.assets / "text/plain.txt").write_text("changed")
-        with mock.patch.object(assemble_runtime, "replace_file", wraps=replace_file) as replaced:
-            self.run_assembly()
-        self.assertEqual([call.args[0].name for call in replaced.call_args_list], ["plain.txt"])
 
 
 if __name__ == "__main__":

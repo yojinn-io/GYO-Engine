@@ -12,6 +12,11 @@ import math
 from pathlib import PurePosixPath
 import re
 
+CONTENT_JSON = "content.json"
+# A written "format" (C++ IsValidFormat, rule 7).
+FORMAT = re.compile(r"[a-z0-9]+")
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
 
 def decode_json(text, source="content JSON"):
     """Reject non-JSON constants and numeric overflow, including in metadata."""
@@ -61,9 +66,8 @@ def relative_path(value):
     return value
 
 
-
 def validate_content(content):
-    """Validate content.json (version 1 with a catalogs array) and return it.
+    """Validate content.json: integer version 1 and a catalogs array of distinct content paths.
 
     Members other than version and catalogs are kept as written and not read,
     as the C++ asset module does (docs/architecture/target/v2/asset.zh-Hant.md,
@@ -71,14 +75,35 @@ def validate_content(content):
     """
     if (not isinstance(content, dict) or type(content.get("version")) is not int
             or content["version"] != 1 or not isinstance(content.get("catalogs"), list)):
-        raise ValueError("content.json requires integer version 1 and a catalogs array")
-    catalogs = []
+        raise ValueError(f"{CONTENT_JSON} requires integer version 1 and a catalogs array")
+    seen = set()
     for value in content["catalogs"]:
         name = relative_path(value)
-        if name == "content.json" or name in catalogs:
+        if name == CONTENT_JSON or name in seen:
             raise ValueError(f"Duplicate or reserved catalog path: {name}")
-        catalogs.append(name)
-    return content
+        seen.add(name)
+
+
+def path_extension(path):
+    """The extension of the path's last segment (after its last dot), ASCII lowercased, as the C++ PathExtension."""
+    name = path.rsplit("/", 1)[-1]
+    return name.rsplit(".", 1)[1].translate(_ASCII_LOWER) if "." in name else ""
+
+
+def _validate_entry(entry, catalog_name):
+    if not isinstance(entry, dict) or any(
+            not isinstance(entry.get(field), str) or not entry[field] for field in ("id", "type", "path")):
+        raise ValueError(f"{catalog_name}: asset entries require nonempty string id/type/path")
+    if relative_path(entry["path"]) == CONTENT_JSON:
+        raise ValueError(f"Asset paths cannot replace {CONTENT_JSON}")
+    # Rules 6 and 7 of the C++ catalog: what a loader or a processor is chosen by.
+    if "format" in entry:
+        if not isinstance(entry["format"], str) or not FORMAT.fullmatch(entry["format"]):
+            raise ValueError(f"{catalog_name}: {entry['id']}: format is not [a-z0-9]+: {entry['format']!r}")
+    elif not path_extension(entry["path"]):
+        raise ValueError(f"{catalog_name}: {entry['id']}: path {entry['path']} has no extension and no format is written")
+    if "settings" in entry and not isinstance(entry["settings"], dict):
+        raise ValueError(f"{catalog_name}: {entry['id']}: settings is not a JSON object")
 
 
 def read_catalogs(content, read_catalog):
@@ -94,15 +119,10 @@ def read_catalogs(content, read_catalog):
                 or catalog["version"] != 1 or not isinstance(catalog.get("assets"), list)):
             raise ValueError(f"{name}: expected integer version 1 and assets array")
         for entry in catalog["assets"]:
-            if not isinstance(entry, dict) or any(
-                    not isinstance(entry.get(field), str) or not entry[field]
-                    for field in ("id", "type", "path")):
-                raise ValueError(f"{name}: asset entries require nonempty string id/type/path")
+            _validate_entry(entry, name)
             if entry["id"] in identities:
                 raise ValueError(f"{name}: duplicate asset id across content catalogs: {entry['id']}")
             identities.add(entry["id"])
-            if relative_path(entry["path"]) == "content.json":
-                raise ValueError("Asset paths cannot replace content.json")
         catalogs[name] = catalog
     return catalogs
 
@@ -114,19 +134,8 @@ def catalog_files(content, read_catalog):
 
 
 def effective_format(entry):
-    """The format a loader or processor is chosen by, as the C++ EffectiveFormat.
+    """The format a loader or processor is chosen by (C++ EffectiveFormat): the written one, else the extension.
 
-    The written "format", otherwise the extension of the path's last segment
-    (after its last dot), lowercased; None when there is neither.
+    The entry must have passed read_catalogs.
     """
-    if isinstance(entry.get("format"), str):
-        return entry["format"]
-    name = entry["path"].rsplit("/", 1)[-1]
-    if "." not in name:
-        return None
-    extension = name.rsplit(".", 1)[1]
-    # ASCII only, as the C++ PathExtension.
-    return extension.translate(_ASCII_LOWER) if extension else None
-
-
-_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+    return entry.get("format") or path_extension(entry["path"])

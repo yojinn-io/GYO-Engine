@@ -336,3 +336,24 @@ PvP 要一個受傷時畫面泛紅的全畫面 shader。作者（或日後的登
 | 9 | 第 6 節：生命週期測試 | 合成的 CMakeLists 多一行 `gyo_finalize_content()`、複製的檔多 `asset_processing.py`、`workspace.py` | 輸入的改動；期待值不動 |
 
 突變：`tests/common/assembly/mutations.json` 16 個（門檻 16），本機 macOS 16/16 killed。
+
+**純粹 Code Review 之後的修正**（Fable／high，2026-11-30，範圍 `origin/gyo2..f139dffc` 的程式；四個 `*.cmake` 依審查規則沒讀）：
+
+| 發現 | 處理 |
+|---|---|
+| 1 快取一個來源一格、無鎖、兩步換目錄：並行的組裝會撞 | 不改成內容定址：建置層給每個產品一份快取、共用它的 stage 已串行（第 14 節第 5 列），沒觀測到並行。前提寫進 asset 頁第 10 節，加 RC-AP7 |
+| 2 Python 不查 `format`／`settings`，處理器卻以它們選、以它們餵 | 改：`content_contract.py` 照 C++ 的規則 6、7 查；範例集加 6 案；突變 `ac-format-unchecked`、`ac-settings-unchecked` |
+| 3 stage 只有單檔原子；刪檔在寫檔之前 | 改：寫的順序明寫成「資產、catalog、`content.json`」，不再列著的檔最後才刪。整批一次換不做（B3 需要的是單檔原子，第 4.8 節）；拿掉「斷言 `assemble` 呼叫 `replace_file`」的互動測試 |
+| 4 沒給 `--cache` 時整批讀進記憶體 | 改：暫存快取以 `ExitStack` 活到部署完，部署逐檔讀；加測試 `test_without_a_cache_a_processed_result_lives_until_it_is_deployed` |
+| 5 雜湊每個工作都重算 | 改：`Digests` 每次組裝每個檔只算一次。環境變數不進指紋，寫進 asset 頁 |
+| 6 四個同鍵的 dict、裸 dict 的處理器列、八個位置參數 | 改：`Processor`、`Job` dataclass，`process(job, cache, digests)`，失敗丟 `ProcessingError` |
+| 7 成功時輸出被丟掉、兩道輸出串接 | 改：合成一道照順序收；回 0 時印出。逾時不加（建置工具的慣例；需要時是處理器表的選項） |
+| 8 settings 用 Python 的 `==` 比（`true == 1`） | 改：比正規化的 JSON；突變 `ap-settings-compared-loosely` |
+| 9 `content.json` 每次重新序列化 | 改：原樣複製 |
+| 10 `--inputs` 和 `--input` 只差一個字母 | 改名 `--dependencies`（命令列契約 version 1 的字面；B2 還沒實作，已通知 B2 卡） |
+| 11 驗證訊息不說哪一欄；快取紀錄靠攔例外 | 改：逐欄訊息；紀錄逐欄判，只攔 `OSError`、`ValueError` |
+| 12 測試耦合 | 改：拿掉互動測試、處理器表的測試拆三個、生命週期測試先斷言錨點、環境變數改 `mock.patch.dict` |
+| 13 零碎 | 改：`CONTENT_JSON`、`FORMAT` 常數、空行、`_ASCII_LOWER` 的位置、有 `cache` 沒 `assets` 也拒絕 |
+| 14 C++ | 無發現 |
+
+突變：`tests/common/assembly/mutations.json` 19 個（第 7 節的門檻 16＋審查修正的 3 個，各守一個新規則），本機 19/19 killed。
