@@ -99,6 +99,7 @@
     {"id": "object_fps_pvp.texture.player.arms.glove", "type": "image", "path": "characters/player/arms/textures/LowPoly_Glove.png"},
     {"id": "object_fps_pvp.texture.player.arms.skin_shadow", "type": "image", "path": "characters/player/arms/textures/LowPoly_Skin_Shadow.png"},
     {"id": "object_fps_pvp.model.animation.ual1_mannequin", "type": "model", "path": "animations/ual_mannequin/UAL1_Standard.fbx", "settings": {"meshes": false, "textures": false}},
+    {"id": "object_fps_pvp.model.animation.ual2_mannequin", "type": "model", "path": "animations/ual_mannequin/UAL2_Standard.fbx", "settings": {"meshes": false, "textures": false}},
     {"id": "object_fps_pvp.weapon.nailer_v2", "type": "text", "path": "weapons/nailer_v2/viewmodel/nailer_v2_viewmodel.json"},
     {"id": "object_fps_pvp.animset.nailer_v2.viewmodel", "type": "text", "path": "weapons/nailer_v2/viewmodel/viewmodel.animset.json"},
     {"id": "object_fps_pvp.anim_events.nailer_v2.viewmodel", "type": "text", "path": "weapons/nailer_v2/viewmodel/viewmodel.anim_events.json"},

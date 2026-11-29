@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <string>
@@ -13,7 +14,10 @@
 
 #include "AssertTestSupport.hpp"
 #include "Receipts.hpp"
+#include "engine/image/ImageData.hpp"
+#include "engine/render/Drawables.hpp"
 #include "engine/render/RenderCommands.hpp"
+#include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTargets.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render/ShaderAbi.hpp"
@@ -254,8 +258,9 @@ TEST_CASE("render: what each kind of pass draws on and samples") {
     }
     R::Pass3D scene;
     scene.depth = R::TextureId{4};
+    scene.materials.emplace_back();
+    scene.materials.back().textures = {R::TextureId{7}};
     scene.draws.push_back(R::Draw3D{});
-    scene.draws.back().texture = R::TextureId{7};
     R::PassFullscreen post;
     post.target = R::TextureId{8};
     post.inputs = {R::TextureId{9}, R::TextureId{2}};
@@ -278,6 +283,51 @@ TEST_CASE("render: what each kind of pass draws on and samples") {
                   "[rd-pass-writes-3d] a 3D pass draws colour on its target and depth on its depth target");
     CHECK_MESSAGE((!shadowWrites.colour && !shadowWrites.WritesColour(std::nullopt) && shadowWrites.Writes(R::TextureId{10})),
                   "[rd-pass-writes-depth-only] a depth-only pass draws no colour, only its depth target");
+}
+
+TEST_CASE("render: RenderShaders gives a name one id, from 1, never again; none for no name; a new table starts again") {
+    R::RenderShaders shaders;
+    const R::ShaderId a = shaders.Named("a.frag");
+    const R::ShaderId b = shaders.Named("b.frag");
+    CHECK_MESSAGE((a == R::ShaderId{1} && b == R::ShaderId{2}), "[rd-shaders-from-one] ids from 1, in the order asked");
+    CHECK_MESSAGE(shaders.Named("a.frag") == a, "[rd-shaders-same-name] the same name, the same id");
+    CHECK_MESSAGE(shaders.Named("c.frag") == R::ShaderId{3}, "[rd-shaders-not-reused] a new name, a new id");
+    CHECK_MESSAGE((shaders.NameOf(a) != nullptr && *shaders.NameOf(a) == "a.frag" && shaders.NameOf(b) != nullptr && *shaders.NameOf(b) == "b.frag"),
+                  "[rd-shaders-name-of] each id's name");
+    CHECK_MESSAGE((shaders.NameOf(R::ShaderId{}) == nullptr && shaders.NameOf(R::ShaderId{4}) == nullptr && shaders.Named("") == R::ShaderId{}),
+                  "[rd-shaders-none] ShaderId{} names nothing, an id not given names nothing, no name is ShaderId{}");
+    CHECK_MESSAGE(shaders.Count() == 3, "[rd-shaders-count] three names");
+    R::RenderShaders next;
+    CHECK_MESSAGE(next.Named("c.frag") == R::ShaderId{1}, "[rd-shaders-new-table] a new table gives ids from 1 again");
+}
+
+TEST_CASE("render: a 3D pass samples every texture of its draws' materials, in order, the white one left out") {
+    R::Pass3D scene;
+    scene.materials.resize(2);
+    scene.materials[0].textures = {R::TextureId{5}, R::TextureId{}, R::TextureId{6}};
+    scene.materials[1].textures = {R::TextureId{8}};
+    scene.draws.resize(2);
+    scene.draws[0].material = 1;
+    scene.draws[1].material = 0;
+    CHECK_MESSAGE((R::ReadsOf(scene) == std::vector<R::TextureId>{R::TextureId{8}, R::TextureId{5}, R::TextureId{6}}),
+                  "[rd-pass-reads-material] each draw's material's textures, in the draws' order and the material's");
+}
+
+TEST_CASE("render: the built-in unlit material: its two shaders, no parameters, one texture, the state given") {
+    const std::shared_ptr<const GYO::Engine::Image::ImageData> picture = std::make_shared<const GYO::Engine::Image::ImageData>();
+    const R::Material3d unlit = R::UnlitMaterial(picture, R::TextureFilter::Nearest, R::BlendMode::Alpha, false, true, R::CullMode::Back);
+    CHECK_MESSAGE((unlit.shader.encoded == "mesh3d.frag" && unlit.shader.linear == "mesh3d_linear.frag"),
+                  "[rd-unlit-shaders] mesh3d.frag on bytes, mesh3d_linear.frag on linear light");
+    CHECK_MESSAGE(unlit.parameters.empty(), "[rd-unlit-no-parameters] none");
+    REQUIRE_MESSAGE(unlit.textures.size() == 1, "[rd-unlit-one-texture] one texture");
+    const auto* held = std::get_if<std::shared_ptr<const GYO::Engine::Image::ImageData>>(&unlit.textures[0].image);
+    CHECK_MESSAGE((held != nullptr && *held == picture && unlit.textures[0].filter == R::TextureFilter::Nearest), "[rd-unlit-texture] the image and filter given");
+    CHECK_MESSAGE((unlit.blend == R::BlendMode::Alpha && !unlit.depthTest && unlit.depthWrite == std::optional<bool>{true} && unlit.cull == R::CullMode::Back),
+                  "[rd-unlit-state] the blend, depth and cull given");
+    const R::Material3d plain = R::UnlitMaterial(std::monostate{});
+    CHECK_MESSAGE((plain.blend == R::BlendMode::Opaque && plain.depthTest && !plain.depthWrite && plain.cull == R::CullMode::None &&
+                   plain.textures[0].filter == R::TextureFilter::Linear),
+                  "[rd-unlit-defaults] opaque, depth-tested, depth written by its blend, both faces, linear");
 }
 
 TEST_CASE("render: RP-3 as data: a target is sampled only after an earlier pass of the frame drew on it, or retained with a picture") {

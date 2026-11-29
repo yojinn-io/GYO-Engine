@@ -15,6 +15,7 @@
 #include "engine/render/Compose.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Pipeline2d.hpp"
+#include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTargets.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
@@ -159,8 +160,8 @@ SystemResult ExtractHdr(Kernel::Extract<Kernel::Read<Render::Hdr>> hdr, Kernel::
 }
 
 SystemResult ComposeCameraPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel::ResMut<Render::CameraPasses> passes,
-                                 Kernel::ResMut<Render::RenderCommands> commands) {
-    Render::ComposePasses(*cameras, passes.Get(), commands.Get());
+                                 Kernel::ResMut<Render::RenderShaders> shaders, Kernel::ResMut<Render::RenderCommands> commands) {
+    Render::ComposePasses(*cameras, passes.Get(), shaders.Get(), commands.Get());
     return {};
 }
 

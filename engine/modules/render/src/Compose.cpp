@@ -39,7 +39,7 @@ void Append(const std::span<std::vector<RenderPass>> phases, RenderCommands& out
 
 } // namespace
 
-void ComposePasses(const ExtractedCameras& cameras, CameraPasses& passes, RenderCommands& out) {
+void ComposePasses(const ExtractedCameras& cameras, CameraPasses& passes, RenderShaders& shaders, RenderCommands& out) {
     out.retained.insert(out.retained.end(), cameras.retained.begin(), cameras.retained.end());
     for (RenderPass& pass : passes.beforeCameras) out.passes.push_back(std::move(pass));
     passes.beforeCameras.clear();
@@ -74,7 +74,7 @@ void ComposePasses(const ExtractedCameras& cameras, CameraPasses& passes, Render
         CameraPhases& phases = i < passes.byCamera.size() ? passes.byCamera[i] : none;
         Append(phases.Through(CameraPhase::PostProcess), out);
         if (camera.hdr) {
-            out.passes.push_back(TonemappingPass(*camera.hdr, camera.target, PixelsOf(camera.computed.viewport), camera.tonemapping,
+            out.passes.push_back(TonemappingPass(shaders, *camera.hdr, camera.target, PixelsOf(camera.computed.viewport), camera.tonemapping,
                                                  first ? BlendMode::Opaque : BlendMode::Alpha));
         }
         Append(phases.After(CameraPhase::PostProcess), out);
@@ -85,12 +85,12 @@ std::optional<TextureId> PhaseTarget(const ExtractedCamera& camera, const Camera
     return camera.hdr && phase <= CameraPhase::PostProcess ? camera.hdr : camera.target;
 }
 
-PassFullscreen TonemappingPass(const TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,
+PassFullscreen TonemappingPass(RenderShaders& shaders, const TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,
                                const Tonemapping::Method method, const BlendMode blend) {
     PassFullscreen pass;
     pass.target = std::move(output);
     pass.viewport = std::move(viewport);
-    pass.shader = std::string(ShaderAbi::ShaderName(ShaderAbi::kTonemappingFragmentSource));
+    pass.shader = shaders.Named(ShaderAbi::ShaderName(ShaderAbi::kTonemappingFragmentSource));
     pass.inputs = {picture};
     const ShaderAbi::TonemappingParameters parameters = ShaderAbi::ToParameters(static_cast<std::uint8_t>(method));
     pass.parameters.resize(sizeof(parameters));

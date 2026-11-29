@@ -25,6 +25,7 @@
 #include "engine/kernel/Hash.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/RenderCommands.hpp"
+#include "engine/render/RenderShaders.hpp"
 
 namespace GYO::Engine::Render {
 
@@ -92,15 +93,16 @@ inline void HashValue(Kernel::Hasher&, const CameraPasses&) {}
 // its viewport, replacing what is there when it is the first camera on the target and blending over it (alpha) when
 // it is not (Bevy's upscaling, bevy_core_pipeline/src/upscaling/mod.rs:70-78); then its Overlay, bytes on its target
 // (RP-4). So a Hdr camera keeps what earlier cameras drew where it draws nothing, as one without Hdr does.
-void ComposePasses(const ExtractedCameras& cameras, CameraPasses& passes, RenderCommands& out);
+// shaders: the render World's (RenderShaders.hpp), which names the tonemapping pass's shader.
+void ComposePasses(const ExtractedCameras& cameras, CameraPasses& passes, RenderShaders& shaders, RenderCommands& out);
 
 // Where a camera's passes of a phase draw: a Hdr camera's phases up to PostProcess on its picture, the rest (and every
 // phase of a camera without Hdr) on its target. The pipelines take their pass targets from here.
 [[nodiscard]] std::optional<TextureId> PhaseTarget(const ExtractedCamera& camera, CameraPhase phase) noexcept;
 
-// A Hdr camera's tonemapping pass: the built-in full-screen shader (ShaderAbi.hpp, kTonemappingFragmentSource) over
-// viewport of output, sampling picture, the method in its parameters, put on output by blend.
-[[nodiscard]] PassFullscreen TonemappingPass(TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,
+// A Hdr camera's tonemapping pass: the built-in full-screen shader (ShaderAbi.hpp, kTonemappingFragmentSource; its id
+// from shaders) over viewport of output, sampling picture, the method in its parameters, put on output by blend.
+[[nodiscard]] PassFullscreen TonemappingPass(RenderShaders& shaders, TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,
                                              Tonemapping::Method method, BlendMode blend);
 
 } // namespace GYO::Engine::Render
