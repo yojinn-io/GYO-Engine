@@ -1,6 +1,6 @@
 # I1 武器實體掛在玩家的裝備欄：事前宣告（`v8-arch-gyo2-inventory-i1`）
 
-任務卡（原 W1 卡）2026-11-29；修訂 1（同日）反映 net 批 #393（head `5463c8c3`）的四條契約（第 3.3、3.5 節；Q-A、Q-C 依 #393 的決定）；修訂 2（2026-11-30）統合宣告的 A 已定為 (A1)（HANDOFF `v8-arch-gyo2-inventory-i1-a`）；修訂 3（同日）B 已定為 (B1)（`-inventory-i1-b`，第 1 節第 6 點）；修訂 4（同日）C 已定（`-inventory-settlement`：結算屬於遊戲層、寫不寫回由地圖或模式定；I1 不碰）。這份是 I1 的事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。
+任務卡（原 W1 卡）2026-11-29；修訂 1（同日）反映 net 批 #393（head `5463c8c3`）的四條契約（第 3.3、3.5 節；Q-A、Q-C 依 #393 的決定）；修訂 2（2026-11-30）統合宣告的 A 已定為 (A1)（HANDOFF `v8-arch-gyo2-inventory-i1-a`）；修訂 3（同日）B 已定為 (B1)（`-inventory-i1-b`，第 1 節第 6 點）；修訂 4（同日）C 已定（`-inventory-settlement`：結算屬於遊戲層、寫不寫回由地圖或模式定；I1 不碰）；修訂 5（同日）D 已定為 (D2)（`-inventory-i1-d`）：子彈在 I1 就是物品實體、換彈從身上扣（第 2.3、3.1～3.5、4、6、7、8 節）。這份是 I1 的事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。
 
 **來歷**：原本是 W1 的宣告（`v8-arch-gyo2-weapon-data`，檔名 `weapon-data-declaration.zh-Hant.md`，head `cd3bdf22`、`fee16c81`）。使用者審過以後把 W1 併進 I1、當第一步（`v8-arch-gyo2-weapon-data-merge-into-i1`，推翻 F1），A、B、C 三點定為 A1、B（武器圖鑑、不用過渡期寫法、只有訓練圖擺武器）、C3（`-weapon-data-a`／`-b`／`-c`）。W1 的內容沿用在第 2 節。
 
@@ -15,10 +15,10 @@
 **前提：這是作者能處理的**（遊戲層的資料、component、System；Engine 不改，Kernel 只用 #387 的入口）。
 
 1. **第 1 步（原 W1）**：武器規則表 `weapons/weapons.json` 與 `weapons/nailer_v2/weapon.json`（`rules` 6 欄＋`viewmodel`＋`world`）；`sim::WeaponRules`；`CombatRules` 只剩生命與部位倍率；程式不留武器的預設數值。
-2. **物品與裝備**：物品定義表 `items/items.json` 與 `items/nailer_v2/item.json`；角色資料加裝備欄（`primary`、`secondary`）；物品實體（`Item`、`Magazine`、`WeaponTiming`）、`ItemIn{holder, slot}`（遊戲宣告的關係）、`ActiveItem{slot}`。`PlayerCombat` 拿掉 `ammo`、`nextShotTick`、`reloadEndTick`。
+2. **物品與裝備**：物品定義表 `items/items.json` 與 `items/nailer_v2/item.json`、`items/nail_ammo/item.json`（子彈，D2）；角色資料加裝備欄（`primary`、`secondary`、口袋 `pocket_1`～`pocket_4`）；物品實體（`Item`、`Magazine`、`WeaponTiming`、`Stack`）、`ItemIn{holder, slot}`（遊戲宣告的關係）、`ActiveItem{slot}`。`PlayerCombat` 拿掉 `ammo`、`nextShotTick`、`reloadEndTick`。
 3. **進場的「身上」**：Match 端（單機也一樣）照一份清單生成物品實體、掛進裝備欄。I1 沒有人填這份清單（存檔批填）；測試與 A/B 直接給它。
-4. **讀的地方**：`UseWeapons`、`JudgeShots`、死亡、重生、換彈動畫、HUD、第一人稱、第三人稱，全部改讀 `ActiveItem` 指的那一件。
-5. **證明**：核心 PvP 每個玩家用入口拿一把 Nailer 的場次，結果（位置、命中、血量、彈藥與時序）逐步相同；權威 digest 的組成會變（`-inventory-u3` 已核准這個放寬）。
+4. **讀的地方**：`UseWeapons`、`JudgeShots`、死亡、重生、換彈動畫、HUD、第一人稱、第三人稱，全部改讀 `ActiveItem` 指的那一件。換彈從口袋裡同口徑的子彈扣（備彈不再無限）。
+5. **證明**：核心 PvP 每個玩家用入口拿一把 Nailer 與夠用的子彈的場次，結果（位置、命中、血量、彈匣與時序）逐步相同；另比子彈守恆（彈匣裝進的＝口袋扣掉的）；權威 digest 的組成會變（`-inventory-u3` 已核准這個放寬）。
 6. I1 合併後，出貨的遊戲裡沒有人拿得到槍，直到撿起批（I2）與存檔批合併（統合宣告決策點 B，已定 B1：I1 → I2 → 存檔批接著合）。I1 合併到存檔批合併之間核心 PvP 不能實際遊玩，這是已知、使用者接受的空窗期（統合宣告第 2.1 節末）；I1 的測試與 A/B 直接給 S7 的清單，不受影響。
 
 ---
@@ -31,7 +31,8 @@
 | C3：Client 從 `weapon.json` 找第一人稱與第三人稱定義檔，畫 `ActiveItem` 那一件 | 多把同時的切換顯示、收槍拔槍片段、第三人稱 `sockets`／`grip`（#384） |
 | `rulesDigest` 收武器表與物品表；`CharacterDigest` 收裝備欄 | `OnGround`、撿起、訓練圖的那一把（I2） |
 | 物品實體與 `ActiveItem` 的登記（權威、複製、回滾） | 作者關係的複製機制（net 批；I1 只登記 `ItemIn` 要被複製） |
-| `mode-config-declaration.zh-Hant.md:181`、`:265` 的改寫（統合決策點 E 選 (E1) 時） | 商人、彈藥物品、備彈從身上扣（商人批，統合決策點 D） |
+| `mode-config-declaration.zh-Hant.md:181`、`:265` 的改寫（統合決策點 E 選 (E1) 時） | 商人（商人批） |
+| 子彈物品 `nail_ammo`、`Stack`、口袋、換彈從身上扣、扣到 0 由 Match 刪（統合決策點 D 已定 D2） | 訓練圖擺子彈、撿起與併疊、口袋滿了的處理（I2） |
 | 核心 PvP 結果的 A/B | `PlayerInput` 與它的 codec（版本 3）、`select`、AK（#384） |
 
 **不碰**：Kernel（`engine/ecs/kernel/`，#387 的範圍）；Engine 的其他 Module；素材檔（FBX、PNG）；部位倍率與生命規則（G6 與之後）；`presentation.json` 的 `weapon`（第三人稱的擺放，#384 H1 才改）。
@@ -49,6 +50,7 @@
 | `shotDamage`、`maximumShotDamage`、`shotRange`、`magazineCapacity`、`cooldownSeconds`、`reloadSeconds` | `weapon.json` 的 `rules` | 每把槍不同（#384 J 表：AK 與 Nailer 不同） |
 | `headPermille`、`bodyPermille`、`legPermille` | 留在 `CombatRules` | 部位倍率歸肢體傷害批 G6（部位資料化 (1c)） |
 | `maximumHp`、`respawnSeconds` | 留在 `CombatRules` | 生命規則，不是武器的 |
+| （新）`caliber` | `weapon.json` 的 `rules` | 吃哪一種彈，每把槍不同（D2）；不是從 `CombatRules` 搬來的，不影響第 9 節 F 問的 6 欄切法 |
 
 這個切法原本寫在 #384 第 3.1 節「W1 怎麼切欄位」，使用者以「照推薦」選了 F1。F1 推翻的是「W1 單獨一批」這個排法；切法本身只看「換槍會不會換」，和排法無關，這一份照用。**待使用者確認**（第 9 節）。
 
@@ -76,17 +78,18 @@
     "shot_range": 100,
     "magazine_capacity": 12,
     "cooldown_seconds": 0.16666666666666666,
-    "reload_seconds": 1.5
+    "reload_seconds": 1.5,
+    "caliber": "nail"
   },
   "viewmodel": "viewmodel/nailer_v2_viewmodel.json",
   "world": "world/character.json"
 }
 ```
 
-- **`rules`**：傷害寫點數，讀進來 ×1000 成 milli-points、必須是整數 milli-points（照 `damage_rules.json` 的 `points_per_metre`，`src/sim/DamageRules.cpp:30-36`）。`cooldown_seconds` 寫 `1.0 / 6.0` 的最短往返十進位；Json 模組用 fast_float 解析（`engine/modules/json/src/adapters/fast_float/DecimalToDouble.cpp:14`，正確捨入），讀到的 double 和 `1.0 / 6.0` 逐位元相同。每個欄位必填，程式不留預設（A1）。讀檔錯誤：不是 version 1、少欄位或型別不對、傷害不是 0 以上的整數 milli-points、`shot_range`／`reload_seconds`／`cooldown_seconds` 不是有限正數、`magazine_capacity` 不是 1 以上的整數。#384 在 `rules` 同一層加 `hide_seconds`、`draw_seconds`、`automatic`。
+- **`rules`**：傷害寫點數，讀進來 ×1000 成 milli-points、必須是整數 milli-points（照 `damage_rules.json` 的 `points_per_metre`，`src/sim/DamageRules.cpp:30-36`）。`cooldown_seconds` 寫 `1.0 / 6.0` 的最短往返十進位；Json 模組用 fast_float 解析（`engine/modules/json/src/adapters/fast_float/DecimalToDouble.cpp:14`，正確捨入），讀到的 double 和 `1.0 / 6.0` 逐位元相同。每個欄位必填，程式不留預設（A1）。讀檔錯誤：不是 version 1、少欄位或型別不對、傷害不是 0 以上的整數 milli-points、`shot_range`／`reload_seconds`／`cooldown_seconds` 不是有限正數、`magazine_capacity` 不是 1 以上的整數、`caliber` 不是 1～32 字元的字串。#384 在 `rules` 同一層加 `hide_seconds`、`draw_seconds`、`automatic`。
 - **`viewmodel`、`world`**（C3）：第一人稱、第三人稱定義檔，路徑相對武器資料夾（`assets/object_fps_pvp/weapons/nailer_v2/viewmodel/nailer_v2_viewmodel.json`、`.../world/character.json`，`origin/gyo2` 上都有）。兩個都必填；路徑規則同上；Match 只檢查路徑的形，**Client** 讀到 Presentation 時才讀檔（Match 不讀畫面的檔，現在也是）。
 - 兩個視角檔**不進 `rulesDigest`**：它們是畫面，不是判定；現在第一人稱的內容也不在任何比對值裡（`ContentHash.cpp` 只有規則與角色，`:162`）。
-- 型別：`sim::WeaponRules`（6 欄，`operator==`，沒有初值以外的預設；`sim/WeaponRules.hpp/.cpp`，照 `MovementRules` 的檔案切法）與 `world::WeaponDefinition{WeaponRules rules; std::string viewmodel; std::string world;}`（Match 與 Client 共用的讀法）。
+- 型別：`sim::WeaponRules`（6 個數值欄＋`caliber`，`operator==`，沒有初值以外的預設；`sim/WeaponRules.hpp/.cpp`，照 `MovementRules` 的檔案切法）與 `world::WeaponDefinition{WeaponRules rules; std::string viewmodel; std::string world;}`（Match 與 Client 共用的讀法）。
 
 ### 2.4 `ShotDamage`
 
@@ -99,25 +102,42 @@
 ### 3.1 物品定義表 `items/items.json` 與 `items/<i>/item.json`（version 1，新；統合 S2）
 
 ```json
-{ "version": 1, "items": ["nailer_v2/item.json"] }
+{ "version": 1, "items": ["nailer_v2/item.json", "nail_ammo/item.json"] }
 ```
 ```json
 { "version": 1, "id": "nailer_v2", "slots": ["primary"], "weapon": "nailer_v2/weapon.json" }
 ```
+```json
+{ "version": 1, "id": "nail_ammo", "slots": ["pocket"], "stack": 60, "ammo": { "caliber": "nail" } }
+```
 
 - `id`：1～64 字元、表內唯一；存檔與 S7 用它（跨版本穩定）。wire 上的 `Item` 用表的索引（統合第 5 節卡片自判）。
-- `slots`：這件能放進哪幾格（S5 的格名）；空陣列是錯誤（I1 只有武器；彈藥之類不進裝備欄的物品，商人批再放寬）。
-- `weapon`：武器規則表裡的一把（路徑相對 `weapons/`，必須在 `weapons/weapons.json` 裡）。選填（之後的彈藥沒有）；I1 的唯一一件有。
-- catalog 加 `object_fps_pvp.items`、`object_fps_pvp.item.nailer_v2`。
+- `slots`：這件能放進哪幾種格（S5 的格的**種類**）；空陣列是錯誤（I1 的物品都放在裝備欄的格裡：武器在武器格、子彈在口袋）。
+- `weapon`：武器規則表裡的一把（路徑相對 `weapons/`，必須在 `weapons/weapons.json` 裡）。選填；`nailer_v2` 有、`nail_ammo` 沒有。
+- `stack`（D2）：一疊最多幾個，1 以上的整數；選填，有＝可堆疊（實體帶 `Stack`）。`60`：商人給的 120 發＝兩疊。
+- `ammo`（D2）：`{ "caliber": 字串 }`，這是哪一種彈；選填。有 `ammo` 的必須有 `stack`；同時有 `weapon` 與 `stack` 是讀檔錯誤（武器不堆疊）。`caliber` 沒有任何武器用到，不是錯誤（之後可以先放子彈再放槍）。
+- catalog 加 `object_fps_pvp.items`、`object_fps_pvp.item.nailer_v2`、`object_fps_pvp.item.nail_ammo`。
 
 ### 3.2 裝備欄（統合 S5）
 
-`characters/player/character.json` version 2 → 3，加必填的 `"equipment_slots": ["primary", "secondary"]`。
+`characters/player/character.json` version 2 → 3，加必填的 `equipment_slots`：
 
-- 格名 1～32 字元、唯一；可以是空陣列（沒有裝備欄的角色）。`ItemIn.slot`＝這個清單的第幾個（1 起算；0 不用，`ActiveItem{0}`＝空手）。
-- 兩格是 `-weapon-switch-l`（L2）定的「所有模式都是主、副兩把」；放在角色資料、不放程式（`-authority-hash-not-fixed-needs`）。
-- `CharacterDigest`（`ContentHash.cpp:162`）收格名清單：兩端格子不同時 `MatchInfo::characterDigest` 擋下。
-- 物品定義的 `slots` 裡有角色沒有的格名：讀檔錯誤（`LoadGameContent` 讀完兩邊時對照）。
+```json
+"equipment_slots": [
+  { "name": "primary",   "kind": "primary" },
+  { "name": "secondary", "kind": "secondary" },
+  { "name": "pocket_1",  "kind": "pocket" },
+  { "name": "pocket_2",  "kind": "pocket" },
+  { "name": "pocket_3",  "kind": "pocket" },
+  { "name": "pocket_4",  "kind": "pocket" }
+]
+```
+
+- `name` 1～32 字元、唯一（S7 與存檔用它）；`kind` 1～32 字元（物品定義的 `slots` 對它）。可以是空陣列（沒有裝備欄的角色）。`ItemIn.slot`＝這個清單的第幾個（1 起算；0 不用，`ActiveItem{0}`＝空手）。
+- 武器兩格是 `-weapon-switch-l`（L2）定的「所有模式都是主、副兩把」；口袋 4 格照塔科夫（統合第 5 節卡片自判）。都放在角色資料、不放程式（`-authority-hash-not-fixed-needs`）。
+- 一格放一件；一疊子彈算一件（flecs 的 `Amount` 也是一疊佔一格，`inventory_system/src/main.cpp:255-256`）。
+- `CharacterDigest`（`ContentHash.cpp:162`）收格的清單（格數＋每格的 `name`、`kind`）：兩端格子不同時 `MatchInfo::characterDigest` 擋下。
+- 物品定義的 `slots` 裡有沒有任何格是這個種類：讀檔錯誤（`LoadGameContent` 讀完兩邊時對照）。
 
 ### 3.3 component（統合 S3、S4、S6）
 
@@ -126,6 +146,7 @@
 | `Item` | 每件物品 | `definition`：物品定義表的索引 | 是 | 公開 | 不（只在 Match 改，`-inventory-u4`） |
 | `Magazine` | 武器物品 | `rounds` | 是 | **私人**（holder 的擁有者） | 是 |
 | `WeaponTiming` | 武器物品 | `nextShotTick`、`reloadEndTick`（從 `PlayerCombat` 搬來） | 是 | 私人 | 是 |
+| `Stack` | 可堆疊的物品（子彈） | `count`（1～`stack`；Match 刪掉之前，預測裡可以是 0） | 是 | 私人（holder 的擁有者） | 是（換彈每 tick 會扣它，`-inventory-u4` (a)） |
 | `ItemIn` | 每件在 holder 裡的物品 | `holder`、`slot`；`kRelationship{.source = "ItemIn", .target = "HeldItems"}`（`Detach`、`Many`） | 是 | 公開；Codec 由遊戲寫（I1），複製的機制是 net 批 #393 的 | 不 |
 | `HeldItems` | holder | `RelationshipTarget<ItemIn>`，Kernel 維護 | **不 Mark** | **不複製**：Client 的 Kernel 從收到的 `ItemIn` 推出 | 不 |
 | `ActiveItem` | 玩家 | `slot`（0＝空手） | 是 | 公開 | 是 |
@@ -146,7 +167,9 @@
 - **`ItemIn` 的 Codec**：`holder`（實體編號）＋`slot`（`std::uint32_t`），I1 寫（#393 的契約 1）。
 - **兩端的 `HeldItems` 順序不保證相同**（依 #393 Q-C 的決定）：遊戲裡所有「哪一件在哪一格」「第 1 個有武器的格」都照 `ItemIn.slot` 與裝備欄的格序，不照 `HeldItems` 的順序；`HeldItems` 只用來找「這個 holder 有哪幾件」。所以不 Mark `HeldItems`（它的雜湊帶順序，`Relationship.hpp` 的 `HashValue` 先寫數量再逐件寫）。
 - **Client 看不到持有者時**，Client 上的物品沒有 `ItemIn`（#393 的契約 2；誰判斷持有者在不在這個 Client，依 #393 Q-A 的決定）。I1 裡物品的持有者都是玩家，玩家的可見性照 `ShowPlayers`（`PvpWorld.cpp:760`）；Client 的讀法要容許「看得到物品、它沒有 `ItemIn`」：那一件不畫、不算在任何人身上。
-- **私人複製**：`Magazine`、`WeaponTiming` 照 #382 第 4.1 節用 `Replicate<T>(…, {.privateComponent = true})`＋`ShowPrivate<T>(擁有者)`（`Replication.hpp` 的私人資料，#382 引 `:638-664`、`:474-482`，實作時照當時的行號）。擁有者＝`ItemIn.holder` 的 `Owner`；由一個 Match 端 System 每 tick 對照（照 `ShowPlayers`，`PvpWorld.cpp:760`）。
+- **彈藥數放在哪裡**（D2）：彈匣裡的在武器的 `Magazine::rounds`，備彈在每一疊的 `Stack::count`。沒有「玩家的總備彈」這種彙總 component；要總數時走 `HeldItems` 加起來（HUD）。每一幀的權威 digest 多了 `Stack` 的 `HashValue`（`count`），疊數、口袋幾格都不寫死（`-authority-hash-not-fixed-needs`）。
+- **扣到 0 的那一疊**：Match 端（`end != WorldEnd::Client`，`PvpWorld.cpp:1225` 的同一種條件；單機也是）的 System `RemoveEmptyStacks` 排在 `UseWeapons` 之後，同一步刪掉那個實體（`ItemIn` 跟著不見，`HeldItems` 由 Kernel 更新）；Client 預測裡不刪，`Stack{0}` 留到收到 Match 的刪除（#382 第 4.2 節末段）。
+- **私人複製**：`Magazine`、`WeaponTiming`、`Stack` 照 #382 第 4.1 節用 `Replicate<T>(…, {.privateComponent = true})`＋`ShowPrivate<T>(擁有者)`（`Replication.hpp` 的私人資料，#382 引 `:638-664`、`:474-482`，實作時照當時的行號）。擁有者＝`ItemIn.holder` 的 `Owner`；由一個 Match 端 System 每 tick 對照（照 `ShowPlayers`，`PvpWorld.cpp:760`）。
 - **`PlayerCombat`** 剩 `hp`、`life`、`lives`、`lifeTick`、`respawnTick`、`lastShotTick`、`shots`；它的 Codec 跟著改（交換內容在同一段一起改：若 G2、G6 在附近合併，codec 版本一起升）。
 - `ActiveItem` 的初值：生成、重生時＝裝備欄裡第 1 個有武器的格（照 #384 第 4.2 節的規則）；沒有＝0。#384 加 `since` 與目標，`slot` 的意思不變。
 
@@ -156,27 +179,28 @@
 struct CarriedItem final {
     std::string item;     // the item definition's id (S2)
     std::string slot;     // the equipment slot's name (S5)
-    std::uint32_t rounds; // a weapon's Magazine
+    std::uint32_t rounds; // a weapon's Magazine (0 for others)
+    std::uint32_t count;  // a stackable item's Stack (0 for others)
 };
 ```
 
 - **資料從哪裡來**：一個 Resource `CarriedAtEntry`：`userId` → `std::vector<CarriedItem>`。存檔批由 wire（聯機）或磁碟（單機）填它；**I1 裡沒有人填**，出貨的遊戲每個玩家拿到空的清單（空手）。測試與 A/B 直接寫這個 Resource。這不是過渡期寫法：入口是最終的形，I1 只是還沒有資料的來源（統合決策點 B）。
-- **誰用**：`SeatPlayers`（`PvpWorld.cpp:646`，聯機）與 `SpawnLocalPlayer`（`:781`，單機）在生成玩家**之後**，照清單生成物品實體：`Item`、武器另加 `Magazine{rounds}`、`WeaponTiming{}`、`ItemIn{玩家, 格的序號}`；再設 `ActiveItem`。一個 System 做完，沒有中間狀態（防複製要求 3）。
-- **清單不對時**：不認得的 `id`、角色沒有這一格、這件不能放這一格、兩件放同一格（`#387 Q6 (a)` 交給遊戲）、`rounds` 大於彈匣：**那一件不生成**，留一筆診斷（物品、格、原因），其他照放。只告訴外面發生了什麼，不替存檔批決定怎麼處理（`-error-levels`、errors-inform）。存檔批要不要回報給 Client，由它定。
-- **重生**：物品留在身上；每件武器的 `Magazine` 補滿、`WeaponTiming` 歸零（核心 PvP 現在的行為：`FreshCombat`，`PvpWorld.cpp:599-602`，`RespawnPlayers` `:627`）。死亡時進行中的換彈作廢（`Die`，`:405-411`）改成作廢 `ActiveItem` 那一件的 `reloadEndTick`。
+- **誰用**：`SeatPlayers`（`PvpWorld.cpp:646`，聯機）與 `SpawnLocalPlayer`（`:781`，單機）在生成玩家**之後**，照清單生成物品實體：`Item`、武器另加 `Magazine{rounds}`、`WeaponTiming{}`，可堆疊的另加 `Stack{count}`、`ItemIn{玩家, 格的序號}`；再設 `ActiveItem`。一個 System 做完，沒有中間狀態（防複製要求 3）。
+- **清單不對時**：不認得的 `id`、角色沒有這一格、這件不能放這一格、兩件放同一格（`#387 Q6 (a)` 交給遊戲）、`rounds` 大於彈匣、`count` 是 0 或大於 `stack`、不是武器卻給了 `rounds`、不能堆疊卻給了 `count`：**那一件不生成**，留一筆診斷（物品、格、原因），其他照放。只告訴外面發生了什麼，不替存檔批決定怎麼處理（`-error-levels`、errors-inform）。存檔批要不要回報給 Client，由它定。
+- **重生**：物品留在身上；每件武器的 `Magazine` 補滿、`WeaponTiming` 歸零，**不扣**身上的子彈、`Stack` 不變（核心 PvP 現在的行為，第 6 節的比對靠它；要不要扣是模式規則，之後再定）（核心 PvP 現在的行為：`FreshCombat`，`PvpWorld.cpp:599-602`，`RespawnPlayers` `:627`）。死亡時進行中的換彈作廢（`Die`，`:405-411`）改成作廢 `ActiveItem` 那一件的 `reloadEndTick`。
 - **實體編號**：物品實體在玩家之後生成，第 1 個玩家的編號不變；**第 2 個玩家起的編號會位移**（中間多了第 1 個玩家的物品）。`ShotRecord::target`、`HitRecord::attacker` 存的是玩家的編號（`Components.hpp:76`、`:88`），所以第 6 節的比對把編號換成 `Owner::userId` 再比。權威 digest 不含實體編號（門宣告 4.4）。
 
 ### 3.5 讀的地方
 
 | 處 | 改成 |
 |---|---|
-| `UseWeapons`（`PvpWorld.cpp:444-468`） | 玩家的 `ActiveItem` → `HeldItems` 裡 `ItemIn.slot` 相同的那一件（逐件比 `slot`，不用清單位置） → 它的 `Item` → 物品定義的 `weapon` → `WeaponRules`；寫那一件的 `Magazine`、`WeaponTiming`。`ActiveItem{0}` 或那一格是空的：不開槍、不換彈 |
+| `UseWeapons`（`PvpWorld.cpp:444-468`） | 玩家的 `ActiveItem` → `HeldItems` 裡 `ItemIn.slot` 相同的那一件（逐件比 `slot`，不用清單位置） → 它的 `Item` → 物品定義的 `weapon` → `WeaponRules`；寫那一件的 `Magazine`、`WeaponTiming`。`ActiveItem{0}` 或那一格是空的、那一件不是武器：不開槍、不換彈。**換彈**（D2）：開始時要 `rounds` 小於彈匣、而且身上至少有 1 發同 `caliber` 的子彈（`Stack.count` 大於 0 的疊），否則不開始；結束時（現在 `:453-455` 補滿的那一步）要裝 `彈匣 − rounds` 發，照 S5 的格序逐疊扣（不照 `HeldItems` 的順序），不夠就裝多少算多少 |
 | `JudgeShots`（`:472` 起） | 射程（`:477`）與傷害讀開槍那一步的那一件 |
 | `Die`（`:405-411`）、`FreshCombat`（`:599-602`）、`RespawnPlayers`（`:607`） | 第 3.4 節的重生規則 |
 | 換彈動畫的起點（`:1396`） | 讀那一件的 `reloadSeconds` 與 `WeaponTiming` |
-| HUD（`client/ClientWorld.cpp:1096` 附近） | 那一件的 `Magazine` 與彈匣上限；空手時不顯示彈藥 |
+| HUD（`client/ClientWorld.cpp:1096` 附近） | 那一件的 `Magazine` 與彈匣上限，加身上同 `caliber` 的備彈總數（走 `HeldItems` 加 `Stack`）；空手時不顯示彈藥 |
 | `GameRules`（`Components.hpp:172-189`） | 加 `std::vector<WeaponDefinition> weapons`、`std::vector<ItemDefinition> items`（從 `GameContent` 複製） |
-| `ContentHash` | `HashValue(Hasher&, const WeaponRules&)`、物品定義（`id`、`slots`、`weapon` 的索引）；`CombatRules` 那個少 6 欄 |
+| `ContentHash` | `HashValue(Hasher&, const WeaponRules&)`（含 `caliber`）、物品定義（`id`、`slots`、`weapon` 的索引、`stack`、`ammo.caliber`）；`CombatRules` 那個少 6 欄 |
 
 讀「玩家的那一件」只有一個函式（玩家 → `ActiveItem` → `HeldItems` → 那一件），`UseWeapons`、`JudgeShots`、動畫、HUD 都用它。它不是 W1 稿的 `HeldWeapon()`：它照 `ActiveItem` 與裝備欄找，一格、N 格都一樣，換槍批不用拿掉它。
 
@@ -190,8 +214,9 @@ struct CarriedItem final {
 
 ## 4. 比對值
 
-- `rulesDigest`：標籤 `gyo.object_fps_pvp.rules/2` → `rules/3`。組成：模式（id、組、arena）＋ `movement` ＋ `damage` ＋ **武器規則表（張數＋每張的 `WeaponRules`，表的順序）** ＋ **物品定義表（件數＋每件的 `id`、`slots`、`weapon` 的索引）** ＋ `CombatRules`（剩下的欄位）。兩張表是遊戲共用的，每個模式的 `rulesDigest` 都收同一份。值會變；舊 Client 連新 Match 判成「規則不同」，這是對的。
-- `characterDigest`：收裝備欄（第 3.2 節）。值會變。
+- `rulesDigest`：標籤 `gyo.object_fps_pvp.rules/2` → `rules/3`。組成：模式（id、組、arena）＋ `movement` ＋ `damage` ＋ **武器規則表（張數＋每張的 `WeaponRules`，含 `caliber`，表的順序）** ＋ **物品定義表（件數＋每件的 `id`、`slots`（個數＋每個）、`weapon` 的索引、`stack`（沒有＝0）、`ammo.caliber`（沒有＝空字串））** ＋ `CombatRules`（剩下的欄位）。兩張表是遊戲共用的，每個模式的 `rulesDigest` 都收同一份。值會變；舊 Client 連新 Match 判成「規則不同」，這是對的。
+- `characterDigest`：收裝備欄（第 3.2 節：格數＋每格的 `name`、`kind`）。值會變。
+- 每一幀的權威 digest：多了 `Stack` 的 `HashValue`（`count`），和 `Magazine` 一樣是 per-component、Kernel 走過現有實體來算；子彈幾疊、口袋幾格都不寫進 hash 的程式（`-authority-hash-not-fixed-needs`）。
 - 兩者都不在每一幀的權威 digest 裡（`GameRules`、`MatchInfo` 的 `HashValue` 是空的：`PvpWorld.cpp:110-111`）。
 
 ---
@@ -217,9 +242,12 @@ struct CarriedItem final {
   - `PlayerCombat` 的 `hp`、`life`、`lives`、`lifeTick`、`respawnTick`、`lastShotTick`、`shots`；
   - 「拿著的那把」的彈藥與時序：改前＝`PlayerCombat` 的 `ammo`、`nextShotTick`、`reloadEndTick`；改後＝那一件的 `Magazine::rounds`、`WeaponTiming` 的兩欄；
   - `ShotRecord`、`HitRecord`，實體編號換成 `userId`。
-- **玩家怎麼拿到槍**：改後，腳本在每個玩家進場前寫 `CarriedAtEntry`：一件 `nailer_v2` 在 `primary`、`rounds = 12`。改前照現在（`PlayerCombat` 自帶）。
+- **玩家怎麼拿到槍與子彈**：改後，腳本在每個玩家進場前寫 `CarriedAtEntry`：一件 `nailer_v2` 在 `primary`、`rounds = 12`；`nail_ammo` 4 疊各 60 發，放 `pocket_1`～`pocket_4`（共 240 發）。改前照現在（`PlayerCombat` 自帶、備彈無限）。
+- **比對的基準**（D2）：基準是**未改動的程式**（無限備彈）在第 0 步印出的行。改後的場次給每個玩家夠用的子彈，讓「備彈有限」在這場裡永遠不會被碰到；這樣換彈每一次都和無限備彈裝一樣多，結果行就應該逐位元相同。「夠不夠」不用猜：第 0 步在基準上多印每個玩家**累計裝進彈匣的發數**（每次換彈結束時 `彈匣 − 換彈前的 rounds`，加總），改後開跑前檢查它不超過 240；超過就停下回報（第 8 節停止條件 1），不加口袋、不改 `stack` 去湊。
+- **必須相同**：`PlayerBody` 全部欄位；`PlayerCombat` 剩下的七欄；拿著的那一把的彈匣（`rounds`）與時序（`nextShotTick`、`reloadEndTick`）；`ShotRecord`、`HitRecord`（編號換成 `userId`）；coverage 行；累計裝進彈匣的發數。
+- **預期會變、另外比的**：改後才有的行——每個玩家每一疊的 `Stack::count` 與身上的備彈總數。它們沒有基準可比，改比**子彈守恆**：每一步「240 − 身上的備彈總數」＝「到這一步累計裝進彈匣的發數」（基準印的那一行）。`Stack` 從不增加；扣到 0 的那一疊在同一步被 Match 刪掉（這場給 240 發，若累計到 60 的倍數就會碰到）。
 - **比對**：主 checkout `build/evidence/gyo2-inventory-i1/ab.py`（從 `gyo2-weapon-model-apply/ab.py` 複製，加這種比法）。上面的行每一步逐位元組相同；coverage 行（`fire`、`reload`、`empty`、`kill`、`respawn`、`landing`、`net-*`，`CorePvpScript.cpp:321-386`、`:534-552`）完全相同。
-- **允許不同的**：每一幀的權威 digest（組成變了：彈藥從 `PlayerCombat` 搬到物品實體、多了 `Item`、`ItemIn`、`ActiveItem`）；`--report` 的 protocol hash 與 `DatasetReport` 的列（新 component、`PlayerCombat` 的 Codec）；`rulesDigest`、`characterDigest` 的值。每一種寫進 dev_log，說明為什麼不同。
+- **允許不同的**：每一幀的權威 digest（組成變了：彈藥從 `PlayerCombat` 搬到物品實體、多了 `Item`、`ItemIn`、`ActiveItem`、`Stack`）；實體編號（每個玩家多了 5 件物品，第 2 個玩家起位移更多；比對已換成 `userId`）；`--report` 的 protocol hash 與 `DatasetReport` 的列（新 component、`PlayerCombat` 的 Codec）；`rulesDigest`、`characterDigest` 的值。每一種寫進 dev_log，說明為什麼不同。
 - **probe**（照 #381 的 `digest_probe/`）：head 印 `LoadGameContent` 的武器表第 1 把 6 欄（`%a`）、base 印 `CombatRules{}` 的同 6 欄，逐位元比。
 - **在哪跑**：macOS（本機）；Linux 主機建議跑（上段的資料格式與交換內容），使用者說主機可用時跑，沒跑就寫未跑。Windows 只跑 L1。
 - **什麼時候跑**：第 0 步之後（兩邊都有新行）、第 3 步之後、最後。
@@ -230,6 +258,7 @@ struct CarriedItem final {
 | 項目 | 改了什麼 | 依據 |
 |---|---|---|
 | 核心 PvP 的受入判定 | 從「每一幀權威 digest 逐位元相同」改成「結果逐步相同」（上面的比法） | `-inventory-u3` (a)，使用者已核准這個放寬 |
+| 核心 PvP 的備彈 | 從「無限」改成「身上的子彈」；A/B 給夠用的子彈，所以結果行不變，另比子彈守恆（上面的比法） | `-inventory-i1-d`（D2），使用者的選擇 |
 | `CorePvpScript.cpp:270-273`、`:333`、`:346`、`:352` | 彈藥從 `PlayerCombat.ammo` 改讀那一件的 `Magazine`；`:352` 的上限從 `CombatRules{}` 改讀內容的武器表（A1：程式沒有預設值） | 值相同；第 6 節的逐步對照證明 |
 | 用到 `PlayerCombat.ammo` 等三欄的既有測試（`world/WorldTests.cpp`、`DoorTests.cpp`、`InteractionTests.cpp`、`world/WorldTestSupport.hpp` 等，實作時 `git grep` 列全） | 玩家怎麼拿到槍改成寫 `CarriedAtEntry`；斷言照舊、讀的位置換 | 期望值不變 |
 | 刪除或合併的測試 | 沒有 | — |
@@ -242,16 +271,17 @@ struct CarriedItem final {
 
 ### 7.1 新測試（本機＋L1 三平台；network 照檔案原本的標籤）
 
-- **讀檔**：武器規則表、`weapon.json`、物品定義表、`item.json`、`equipment_slots` 的每一種讀檔錯誤一案；出貨內容讀出的 6 欄等於舊的 `CombatRules` 值（`cooldownSeconds == 1.0 / 6.0` 逐位元）。
-- **比對值**：6 欄各改一個、武器張數、物品的 `slots`、裝備欄的格名，各自讓 `rulesDigest`／`characterDigest` 變。
+- **讀檔**：武器規則表、`weapon.json`（含 `caliber`）、物品定義表、`item.json`（含 `stack`、`ammo`、兩者的組合錯誤）、`equipment_slots`（`name`、`kind`）的每一種讀檔錯誤一案；出貨內容讀出的 6 欄等於舊的 `CombatRules` 值（`cooldownSeconds == 1.0 / 6.0` 逐位元）。
+- **比對值**：6 欄與 `caliber` 各改一個、武器張數、物品的 `slots`、`stack`、`ammo.caliber`、裝備欄的格數、`name`、`kind`，各自讓 `rulesDigest`／`characterDigest` 變。
 - **入口**：空清單＝空手（`ActiveItem{0}`、按開火沒有 `ShotRecord`）；`primary` 一把＝`ActiveItem{1}`；只有 `secondary` 一把＝`ActiveItem{2}`；第 3.4 節每一種清單錯誤：那一件不生成、留診斷、其他照放；物品實體在玩家之後生成。
 - **行為**：兩個臨時 content 資料夾裝不同的 `weapon.json`（彈匣 12 與 3、冷卻、換彈、射程、傷害），開槍、換彈、射程外、傷害照各自的表（照 `world/WorldTestSupport.hpp` 的 `ModeFolder`）；重生補滿每一件、死亡作廢換彈。
-- **複製與回滾**（`network` 標籤、只在本機，照現有規則）：對手看得到 `Item`、`ItemIn`、`ActiveItem`，看不到 `Magazine`、`WeaponTiming`；Client 的 `HeldItems` 成員和 Match 相同（不比順序）；兩件物品以相反的順序插入時，`UseWeapons` 仍拿 `ActiveItem.slot` 那一件；Client 預測開槍後被修正時 `Magazine` 回到 Match 的值；`ItemIn` 不回滾。
+- **換彈從身上扣**（D2）：身上沒有同口徑的子彈時不開始換彈；只有別種 `caliber` 時也不開始；結束時不夠就裝多少算多少；兩疊時先扣格序前面的那一疊——兩疊以相反順序插入時結果相同（不照 `HeldItems` 的順序）；扣到 0 的那一疊 Match 同一步刪掉、Client 預測裡留著 `Stack{0}` 直到收到刪除；重生不扣子彈；子彈守恆（彈匣多的＝疊少的）；HUD 的備彈總數。
+- **複製與回滾**（`network` 標籤、只在本機，照現有規則）：對手看得到 `Item`、`ItemIn`、`ActiveItem`，看不到 `Magazine`、`WeaponTiming`、`Stack`；Client 預測換彈後被修正時 `Stack` 回到 Match 的值；Client 的 `HeldItems` 成員和 Match 相同（不比順序）；兩件物品以相反的順序插入時，`UseWeapons` 仍拿 `ActiveItem.slot` 那一件；Client 預測開槍後被修正時 `Magazine` 回到 Match 的值；`ItemIn` 不回滾。
 - **畫面**：`kViewmodelWeapon` 拿掉後第一人稱照武器表讀；空手時不畫槍。
 
 ### 7.2 突變（D184：新的、find 在改動範圍、殺它的測試被改）
 
-- **新增**（約 15 個）：武器表與物品表的版本檢查、零把、同一路徑兩次、`weapon` 不在表裡；整數 milli-points 檢查；`magazine_capacity` 的下限；`UseWeapons` 讀程式的值或第一件而不是 `ActiveItem` 那一件；`JudgeShots` 的射程與傷害不讀那一件；重生不補滿；`rulesDigest` 不收武器表或物品表；`CharacterDigest` 不收裝備欄；入口的格名對照拿掉、兩件同一格不檢查；`ActiveItem` 的初值改成固定 1；私人複製拿掉。
+- **新增**（約 23 個）：武器表與物品表的版本檢查、零把、同一路徑兩次、`weapon` 不在表裡；整數 milli-points 檢查；`magazine_capacity` 的下限；`UseWeapons` 讀程式的值或第一件而不是 `ActiveItem` 那一件；`JudgeShots` 的射程與傷害不讀那一件；重生不補滿；`rulesDigest` 不收武器表或物品表；`CharacterDigest` 不收裝備欄；入口的格名對照拿掉、兩件同一格不檢查；`ActiveItem` 的初值改成固定 1；私人複製拿掉；（D2）換彈不檢查身上有沒有子彈、不比 `caliber`、照 `HeldItems` 的順序扣、不夠時照樣裝滿、扣到 0 不刪、Client 也刪、重生扣子彈、`Stack` 不進 `HashValue`、`rulesDigest` 不收 `stack` 或 `caliber`。
 - **find 會變的既有條目**：實作後 `git grep` 每一條 find，零命中的改寫（已知：`pvp-cooldown-ignored`、`pvp-head-multiplier-ignored`；`PlayerCombat` 的 Codec 相關）。
 - 只跑上面這些與殺它們的測試被改到的；完整重跑不在這一批。
 
@@ -261,10 +291,10 @@ struct CarriedItem final {
 
 ```text
 v8-arch-gyo2-inventory-i1（一個 PR：#390，開向 gyo2）
-├─ 第 0 步｜Opus/medium｜下段｜CorePvpScript 多印結果（未改動的程式），ab.py 的比法，跑一次 base
+├─ 第 0 步｜Opus/medium｜下段｜CorePvpScript 多印結果與累計裝彈數（未改動的程式），ab.py 的比法，跑一次 base
 ├─ 第 1 步｜Opus/high  ｜上段｜W1：武器規則表、weapon.json、WeaponRules、CombatRules 拆欄、ShotDamage、rulesDigest、catalog
-├─ 第 2 步｜Opus/high  ｜上段｜物品定義表、裝備欄、Item／Magazine／WeaponTiming／ItemIn／ActiveItem、CarriedAtEntry 入口、
-│                              五處讀值、PlayerCombat 拆欄與 Codec、登記（權威、複製、回滾）
+├─ 第 2 步｜Opus/high  ｜上段｜物品定義表、裝備欄（含口袋）、Item／Magazine／WeaponTiming／Stack／ItemIn／ActiveItem、CarriedAtEntry 入口、
+│                              五處讀值、換彈從身上扣與 RemoveEmptyStacks、PlayerCombat 拆欄與 Codec、登記（權威、複製、回滾）
 ├─ 第 3 步｜Opus/high  ｜上段｜Client：C3 的第一人稱與第三人稱、HUD
 ├─ 第 4 步｜Opus/medium｜下段｜A/B＋probe（macOS；Linux 看主機）、相關突變、文件、dev_log、§14.4 的 1～5
 └─ 第 5 步｜Opus/high＋Fable/high｜審查：設計審查（Opus/high）、純粹的 Code Review（Fable/high，只給 git 範圍）、處置、dispatch 三平台 L1
@@ -279,9 +309,9 @@ v8-arch-gyo2-inventory-i1（一個 PR：#390，開向 gyo2）
 
 - 除純粹的 Code Review 的 Fable，模型都不超過主會話（Opus）。Fable 不能用時用 Opus，報告寫明。
 - **前置**：#387 與 net 批合進 `gyo2`。實作前 `git merge origin/gyo2`（不 rebase）。
-- **時間**：第 0 步 1 小時；第 1 步 3 小時；第 2 步 8 小時；第 3 步 3 小時；第 4 步 3 小時；第 5 步 3 小時。超過 1.5 倍就停下回報。
+- **時間**：第 0 步 1 小時；第 1 步 3 小時；第 2 步 11 小時（D2 加子彈物品與換彈扣除約 3 小時）；第 3 步 3 小時；第 4 步 3 小時；第 5 步 3 小時。超過 1.5 倍就停下回報。
 - **停下回報的條件**：
-  1. 第 6 節的結果行、coverage 有任何一行不同；probe 的 6 欄有任何一欄不同。
+  1. 第 6 節的結果行、coverage 有任何一行不同；子彈守恆有任何一步不成立；probe 的 6 欄有任何一欄不同；基準的累計裝彈數超過 240。
   2. 第 6.1 節以外，有既有測試的期望值非改不可。
   3. 要動 Kernel、Engine、`PlayerInput` 才做得下去；或 net 批的機制不夠 `ItemIn` 用。
   4. 實作時發現統合宣告的形狀（S1～S7）要改（先改統合宣告、交使用者）。
@@ -291,7 +321,7 @@ v8-arch-gyo2-inventory-i1（一個 PR：#390，開向 gyo2）
 
 ## 9. 要使用者決定的點
 
-這一份自己的決定點只有一個；其他的在統合宣告第 5 節（A～E），這一份照它們的推薦寫；A 已定為 (A1)（`-inventory-i1-a`）、B 已定為 (B1)（`-inventory-i1-b`）、C 已定（`-inventory-settlement`），D、E 待定。
+這一份自己的決定點只有一個；其他的在統合宣告第 5 節（A～E），這一份照它們的推薦寫；A 已定為 (A1)（`-inventory-i1-a`）、B 已定為 (B1)（`-inventory-i1-b`）、C 已定（`-inventory-settlement`）、D 已定為 (D2)（`-inventory-i1-d`），E 待定。
 
 | # | 問題 | 選項 | 推薦 | 證據 |
 |---|---|---|---|---|
@@ -302,7 +332,8 @@ v8-arch-gyo2-inventory-i1（一個 PR：#390，開向 gyo2）
 - 重生時物品留在身上、彈匣補滿、時序歸零（核心 PvP 現在的行為）；死亡掉落是 I2 的模式規則。
 - 清單錯誤時「那一件不生成、留診斷、其他照放」，不整份拒收。
 - 空手時第一人稱、第三人稱都不畫槍。
-- `CarriedItem` 只有 `rounds` 一個實例欄位；`Stack` 之類由商人批加。
+- `CarriedItem` 的實例欄位只有 `rounds`（武器）與 `count`（可堆疊）；不用的那一欄必須是 0。
+- A/B 給每人 4 疊 240 發，夠不夠由基準的累計裝彈數判，不夠就停下（不改資料去湊）。
 - 原 W1 的自判照舊：`rulesDigest` 的值變、不保留舊的位元組順序；新 catalog id 另取；傷害寫點數；`rules` 包一層；`CombatRules` 不改名；`ShotDamage` 的參數名不改。
 
 ---
@@ -313,5 +344,7 @@ v8-arch-gyo2-inventory-i1（一個 PR：#390，開向 gyo2）
 - 私人複製的介面（`privateComponent`、`ShowPrivate`）的行號照 #382 的引用，合併後的現行行號實作時再查。
 - 角色資料 `character.json` 的格式說明在哪份文件：未查，實作時 `git grep '"body"'` 找。
 - 有沒有別處造 content 資料夾而少了新檔（證據腳本寫的合成內容）：repo 內只有出貨內容與 `ModeFolder`；主 checkout `build/evidence/` 下的腳本未逐一查，實作時 `grep 'arenas.json'` 一次。
-- Unreal Lyra 的武器定義與 `WeaponInstance`：本機沒有源碼，未確認。
+- Unreal Lyra 的武器定義與 `WeaponInstance`、備彈的 tag 數值：本機沒有源碼，未確認。
+- Match 端刪掉物品實體（`RemoveEmptyStacks`）時，net 把刪除送到 Client、Client 的 `HeldItems` 跟著更新：刪除實體的複製是現有機制，`ItemIn` 那一側照 #393；實作時用第 7.1 節的測試確認。
+- `CorePvpScript` 的累計裝彈數會不會超過 240：第 0 步跑了才知道。
 - 第 2 個玩家起的實體編號位移，是不是只影響 `ShotRecord`／`HitRecord` 的值：其他存玩家編號的地方（`PeerControls`、`Owner` 以外）實作時 `git grep EntityId` 查一次。
