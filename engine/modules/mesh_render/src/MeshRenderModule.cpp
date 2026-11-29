@@ -17,6 +17,7 @@
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderMeshes.hpp"
+#include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/transform/Transform.hpp"
@@ -66,15 +67,17 @@ struct MeshRenderStatusLink final {
 void HashValue(Kernel::Hasher&, const MeshRenderStatusLink&) {}
 
 SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshes,
+                             Kernel::Extract<Kernel::Read<Render::MeshMaterial3d>> meshMaterials,
                              Kernel::Extract<Kernel::Read<Transform::GlobalTransform>> globals,
                              Kernel::Extract<Kernel::Read<Render::SkinPose>> poses,
                              Kernel::Extract<Kernel::Read<Render::RenderLayers>> layers,
                              Kernel::ExtractRes<WorldAsset::AssetView> assets, Kernel::ResMut<Render::Extracted3dItems> out,
                              Kernel::ResMut<Render::RenderModelMeshes> modelMeshes, Kernel::ResMut<Render::RenderMeshes> renderMeshes,
                              Kernel::ResMut<Render::RenderImages> images, Kernel::ResMut<Render::RenderTextures> textures,
-                             Kernel::Res<MeshRenderStatusLink> link) {
+                             Kernel::ResMut<Render::RenderShaders> shaders, Kernel::Res<MeshRenderStatusLink> link) {
     const WorldAsset::AssetView* view = assets.Present() ? &*assets : nullptr;
     std::vector<Render::Extracted3dItem> items;
+    std::vector<Render::ExtractedMaterial> materials;
     meshes.ForEach([&](const Kernel::EntityId id, const Render::Mesh3d& m) {
         const Transform::GlobalTransform* g = globals.Get(id);
         if (g == nullptr) return;
@@ -85,21 +88,21 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
         Render::ModelMeshKey key = resolved.key;
         key.mesh = m.mesh;
         const Model::Mesh& mesh = model->meshes[m.mesh];
-        Math::Vec2 size{};
-        Render::ResolvedImage image = Render::ResolveImage(m.image, m.filter, view);
-        const std::optional<Render::TextureId> texture =
-            images.Get().Use(image.key, image.data, std::move(image.holder), textures.Get(), size);
-        if (!texture) return;
+        // The entity's material, or the Mesh3d's own unlit one; a texture of it not ready yet: not drawn this frame.
+        const Render::Material3d material = Render::MaterialOf(m, meshMaterials.Get(id));
+        std::optional<Render::ExtractedMaterial> extracted =
+            Render::ExtractMaterial(material, view, images.Get(), textures.Get(), shaders.Get());
+        if (!extracted) return;
         Render::Extracted3dItem item;
         item.entity = id;
         const Render::RenderLayers* l = layers.Get(id);
         item.layers = l != nullptr ? l->mask : Render::RenderLayers{}.mask;
-        item.texture = *texture;
+        item.material = Render::AddMaterial(materials, std::move(*extracted));
         item.color = m.color;
-        item.blend = m.blend;
-        item.depthTest = m.depthTest;
-        item.depthWrite = m.depthWrite.value_or(m.blend == Render::BlendMode::Opaque);
-        item.cull = m.cull;
+        item.blend = material.blend;
+        item.depthTest = material.depthTest;
+        item.depthWrite = material.depthWrite.value_or(material.blend == Render::BlendMode::Opaque);
+        item.cull = material.cull;
         const std::vector<Math::Matrix4> nodes = NodesOf(*model, poses.Get(id));
         item.world = Render::PlaceMesh(g->matrix, mesh, nodes);
         if (mesh.skin != Model::kNoSkin && mesh.skin < model->skins.size()) {
@@ -117,6 +120,7 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
         items.push_back(std::move(item));
     });
     out.Get().items = std::move(items);
+    out.Get().materials = std::move(materials);
     // Every Mesh3d of the frame has been met: held models none of them drew let their meshes go.
     modelMeshes.Get().EndFrame(renderMeshes.Get());
     if (link->status != nullptr) link->status->SetMeshesWaiting(modelMeshes.Read().Waiting());
@@ -127,7 +131,7 @@ SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel
                            Kernel::ResMut<Render::CameraPasses> passes) {
     Render::CameraPasses& slots = passes.Get();
     for (std::size_t i = 0; i < cameras->cameras.size() && i < slots.byCamera.size(); ++i) {
-        std::optional<Render::Pass3D> pass = Render::Queue3d(cameras->cameras[i], items->items);
+        std::optional<Render::Pass3D> pass = Render::Queue3d(cameras->cameras[i], items->items, items->materials);
         if (pass) slots.byCamera[i][Render::CameraPhase::Opaque].push_back(std::move(*pass));
     }
     return {};

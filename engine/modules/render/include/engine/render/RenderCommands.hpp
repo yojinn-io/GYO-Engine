@@ -181,9 +181,34 @@ struct MeshDraw {
     CullMode cull = CullMode::None;
 };
 
-// One draw of a 3D pass: a MeshDraw with its colour, the texture times each instance's colour put on the target by blend.
+// A shader the backend carries, by the id the data side gave its name (RenderShaders.hpp). ShaderId{} (0): none.
+struct ShaderId final {
+    std::uint32_t value = 0;
+
+    friend bool operator==(const ShaderId&, const ShaderId&) = default;
+};
+
+// A material as a 3D pass draws it (render-pipeline declaration 17, Design Invariant RD-16; the source side is
+// Drawables.hpp's Material3d): this frame's values, which the backend binds for each draw that names it and keeps
+// nothing of (no GPU object). The fragment shader is picked by the target's ColourSpace: encoded on a target of
+// bytes, linear on one of linear light, each ShaderId{} when the material has none of that kind (a draw of it on such
+// a target draws nothing, counted by the backend). The ABI of both is ShaderAbi.hpp's material one: the textures at
+// sampler slots 0, 1, ... in this order, the parameters (float4 lanes, a multiple of 16 bytes; empty: none) at fragment
+// uniform slot 0.
+struct ExtractedMaterial final {
+    ShaderId encoded;
+    ShaderId linear;
+    std::vector<std::uint8_t> parameters;
+    std::vector<TextureId> textures;
+
+    friend bool operator==(const ExtractedMaterial&, const ExtractedMaterial&) = default;
+};
+
+// One draw of a 3D pass: a MeshDraw drawn with a material of its pass (Pass3D::materials), each instance's colour
+// handed to the material's shader, put on the target by blend.
 struct Draw3D final : MeshDraw {
-    TextureId texture{};
+    // An index of the pass's materials.
+    std::uint32_t material = 0;
     BlendMode blend = BlendMode::Opaque;
 };
 
@@ -213,6 +238,8 @@ struct Pass3D final : MeshGeometry {
     // false: the depth the passes before it left (Bevy's Camera3dDepthLoadOp::Load); a depth no pass wrote this frame
     // is undefined, as in Bevy (a depth target no pass drew on since it was made starts cleared).
     bool clearDepth = true;
+    // The materials its draws name, each one once.
+    std::vector<ExtractedMaterial> materials;
     std::vector<Draw3D> draws;
 };
 
@@ -226,11 +253,11 @@ struct PassFullscreen final {
     std::optional<TextureId> target;
     // As Pass2D's: the pixels the triangle covers; nullopt: the whole target.
     std::optional<PixelRect> viewport;
-    // The fragment shader, by the name the backend carries it under (an HLSL file's name without ".hlsl"; render's
-    // ShaderAbi.hpp names the built-in ones: the Engine's one is the tonemapping pass's, A4, render-pipeline declaration
-    // 16). Its stage takes FullscreenVarying (shaders/Fullscreen.hlsli). A shader the backend does not carry draws
-    // nothing (counted). The material mechanism (B1) replaces the name with an id.
-    std::string shader;
+    // The fragment shader, by the id RenderShaders gave the name the backend carries it under (an HLSL file's name
+    // without ".hlsl"; render's ShaderAbi.hpp names the built-in ones: the Engine's one is the tonemapping pass's, A4,
+    // render-pipeline declaration 16). Its stage takes FullscreenVarying (shaders/Fullscreen.hlsli). A shader the
+    // backend does not carry draws nothing (counted).
+    ShaderId shader;
     // What the shader samples: its textures and samplers 0, 1, ... in this order (render targets, pictures). As many
     // as the shader declares.
     std::vector<TextureId> inputs;
@@ -277,8 +304,8 @@ struct PassWrites final {
 // labels and reports (render-pipeline declaration 15).
 [[nodiscard]] const char* PassKindName(const RenderPass& pass) noexcept;
 
-// What a pass samples, in the order it names them: its draws' textures (the white texture left out) or a full-screen
-// pass's inputs. What it draws on (WritesOf) is not sampled: a backend skips a draw that names it.
+// What a pass samples, in the order it names them: its draws' textures (a 3D draw's: every texture of its material;
+// the white texture left out) or a full-screen pass's inputs. What it draws on (WritesOf) is not sampled: a backend skips a draw that names it.
 [[nodiscard]] std::vector<TextureId> ReadsOf(const RenderPass& pass);
 
 // This frame's passes, drawn in their order (render_world's Resource; empty at the start of each frame).

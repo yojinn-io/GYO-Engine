@@ -20,6 +20,7 @@
 #include "engine/image/ImageData.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
+#include "engine/render/RenderShaders.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Pipeline2d.hpp"
@@ -704,11 +705,11 @@ namespace {
 
 // Queues a full-screen pass into the first camera's PostProcess phase and a depth-only pass as a view of no camera,
 // ordered before the pipelines' Systems: what comes out is in the phases' order, not the Systems'.
-K::SystemResult QueueEarly(K::ResMut<R::CameraPasses> passes) {
+K::SystemResult QueueEarly(K::ResMut<R::CameraPasses> passes, K::ResMut<R::RenderShaders> shaders) {
     R::CameraPasses& slots = passes.Get();
     if (slots.byCamera.empty()) return {};
     R::PassFullscreen post;
-    post.shader = "post";
+    post.shader = shaders.Get().Named("post");
     slots.byCamera[0][R::CameraPhase::PostProcess].push_back(std::move(post));
     R::PassDepth shadow;
     shadow.target = R::TextureId{99};
@@ -866,6 +867,85 @@ TEST_CASE("render_extract: a Mesh3d of a model the author holds is drawn without
     Frames(*p);
     CHECK_MESSAGE((kept() == 0 && live() == 0), "[mh-held-let-go] a held model no Mesh3d draws is let go");
     CHECK_MESSAGE(MeshAsks(1) == 1, "[mh-held-released] the backend is told its mesh is released");
+}
+
+TEST_CASE("render_extract: a Mesh3d without a MeshMaterial3d draws the unlit material of its own image and state; with one, the material's") {
+    // render-pipeline declaration 17.3 points 5 and 7.
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    K::World& render = p->World("Render").GetWorld();
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{1280, 720}, 1.0F});
+    game.Insert(1, C::Camera{});
+    game.Insert(1, C::Camera3d{});
+    game.Insert(1, C::CameraTarget{});
+    game.Insert(1, C::Projection{C::PerspectiveProjection{}});
+    game.Insert(1, C::ComputedCamera{});
+    game.Insert(1, C::CameraView{});
+    Place(game, 1, 0.0F, 0.0F, -5.0F);
+    const std::shared_ptr<const GYO::Engine::Model::ModelData> model = HeldTriangle(1.0F);
+    const std::shared_ptr<const I::ImageData> wood = Picture();
+    const std::shared_ptr<const I::ImageData> paint = Picture();
+    // 2 and 5: no material, the same image and state; 3: a material (its texture the wood), its Mesh3d's image the
+    // paint; 4: a material whose texture is not there.
+    R::Mesh3d plain;
+    plain.model = model;
+    plain.image = wood;
+    plain.blend = R::BlendMode::Alpha;
+    plain.cull = R::CullMode::Back;
+    game.Insert(2, plain);
+    Place(game, 2, 0.0F, 0.0F, 0.0F);
+    game.Insert(5, plain);
+    Place(game, 5, 1.0F, 0.0F, 0.0F);
+    R::Mesh3d covered;
+    covered.model = model;
+    covered.image = paint;
+    covered.blend = R::BlendMode::Opaque;
+    covered.cull = R::CullMode::Back;
+    covered.depthTest = false;
+    auto material = std::make_shared<R::Material3d>();
+    material->shader = R::MaterialShader{"panel.frag", "panel_linear.frag"};
+    material->parameters.assign(16, 7);
+    material->textures = {R::MaterialTexture{wood, R::TextureFilter::Linear}};
+    material->blend = R::BlendMode::Alpha;
+    material->depthWrite = true;
+    material->cull = R::CullMode::None;
+    game.Insert(3, covered);
+    game.Insert(3, R::MeshMaterial3d{material});
+    Place(game, 3, 2.0F, 0.0F, 0.0F);
+    auto waiting = std::make_shared<R::Material3d>(*material);
+    waiting->textures = {R::MaterialTexture{std::shared_ptr<const I::ImageData>{}, R::TextureFilter::Linear}};
+    game.Insert(4, plain);
+    game.Insert(4, R::MeshMaterial3d{waiting});
+    Place(game, 4, 3.0F, 0.0F, 0.0F);
+    Frames(*p);
+
+    const R::Extracted3dItems& extracted = *render.Resource<R::Extracted3dItems>();
+    const R::RenderShaders& shaders = *render.Resource<R::RenderShaders>();
+    const auto itemOf = [&](const K::EntityId id) -> const R::Extracted3dItem* {
+        for (const R::Extracted3dItem& item : extracted.items) {
+            if (item.entity == id) return &item;
+        }
+        return nullptr;
+    };
+    const auto named = [&](const R::ShaderId id, const char* name) { return shaders.NameOf(id) != nullptr && *shaders.NameOf(id) == name; };
+    const R::Extracted3dItem* two = itemOf(2);
+    const R::Extracted3dItem* three = itemOf(3);
+    REQUIRE((two != nullptr && three != nullptr && itemOf(5) != nullptr));
+    CHECK_MESSAGE(itemOf(4) == nullptr, "[mt-texture-waits] a material whose texture is not there is not drawn this frame");
+    const R::ExtractedMaterial& unlit = extracted.materials[two->material];
+    CHECK_MESSAGE((named(unlit.encoded, "mesh3d.frag") && named(unlit.linear, "mesh3d_linear.frag") && unlit.parameters.empty() &&
+                   unlit.textures.size() == 1 && unlit.textures[0] != R::TextureId{}),
+                  "[mt-unlit-default] no MeshMaterial3d: the unlit material of the Mesh3d's image");
+    CHECK_MESSAGE((two->blend == R::BlendMode::Alpha && two->cull == R::CullMode::Back && two->depthTest && !two->depthWrite),
+                  "[mt-unlit-state] its blend, depth and cull the Mesh3d's (blended: no depth written)");
+    CHECK_MESSAGE(itemOf(5)->material == two->material, "[mt-material-value] two meshes of one image and state: one material");
+    const R::ExtractedMaterial& panel = extracted.materials[three->material];
+    CHECK_MESSAGE((named(panel.encoded, "panel.frag") && named(panel.linear, "panel_linear.frag") && panel.parameters == material->parameters &&
+                   panel.textures == unlit.textures),
+                  "[mt-material-used] a MeshMaterial3d: its shaders, parameters and textures");
+    CHECK_MESSAGE((three->blend == R::BlendMode::Alpha && three->depthTest && three->depthWrite && three->cull == R::CullMode::None),
+                  "[mt-material-state] its blend, depth and cull, not the Mesh3d's");
+    CHECK_MESSAGE(render.Resource<R::RenderImages>()->Count() == 1, "[mt-mesh-image-unused] the Mesh3d's own image is not loaded under a material");
 }
 
 TEST_CASE("render_extract: a handed model's vertices are taken once its GPU meshes are made, and it is still drawn") {
@@ -1053,10 +1133,12 @@ const R::ExtractedCamera* ExtractedOf(O::Product& p, const K::EntityId id) {
     return nullptr;
 }
 
-std::size_t TonemapsOf(const std::vector<R::RenderPass>& passes, const R::TextureId picture) {
+// The tonemapping passes of picture (shaders: the render World's, which named their shader).
+std::size_t TonemapsOf(const std::vector<R::RenderPass>& passes, const R::TextureId picture, const R::RenderShaders& shaders) {
     return static_cast<std::size_t>(std::count_if(passes.begin(), passes.end(), [&](const R::RenderPass& pass) {
         const auto* f = std::get_if<R::PassFullscreen>(&pass);
-        return f != nullptr && f->inputs == std::vector<R::TextureId>{picture} && f->shader == "tonemapping.frag";
+        const std::string* name = f != nullptr ? shaders.NameOf(f->shader) : nullptr;
+        return f != nullptr && f->inputs == std::vector<R::TextureId>{picture} && name != nullptr && *name == "tonemapping.frag";
     }));
 }
 
@@ -1096,6 +1178,7 @@ TEST_CASE("render_extract: Hdr 3D cameras have a picture each and share their ta
     CHECK_MESSAGE(*world->hdr != *viewmodel->hdr, "[re-hdr-picture-each] each Hdr camera its own");
     const R::TextureId picture = *world->hdr;
     const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
     const R::RenderTargetDesc* desc = textures.FindTarget(picture);
     const auto* follows = desc != nullptr ? std::get_if<R::FollowTarget>(&desc->size) : nullptr;
     CHECK_MESSAGE((desc != nullptr && desc->format == R::RenderTargetFormat::Rgba16Float && follows != nullptr && !follows->target),
@@ -1114,7 +1197,7 @@ TEST_CASE("render_extract: Hdr 3D cameras have a picture each and share their ta
             return p3 != nullptr && p3->target == target && p3->depth == world->depth;
         });
     };
-    CHECK_MESSAGE((drawsOn(picture) == 1 && drawsOn(*viewmodel->hdr) == 1 && TonemapsOf(all, picture) == 1 && TonemapsOf(all, *viewmodel->hdr) == 1),
+    CHECK_MESSAGE((drawsOn(picture) == 1 && drawsOn(*viewmodel->hdr) == 1 && TonemapsOf(all, picture, shaders) == 1 && TonemapsOf(all, *viewmodel->hdr, shaders) == 1),
                   "[re-hdr-composed] each Hdr camera's scene on its picture with the shared depth, tonemapped onto the target");
     CHECK_MESSAGE(!Unwritten(all, seen.back().retained, textures), "[re-hdr-rp3] the pictures are drawn before they are sampled");
     Frames(*p);
@@ -1145,7 +1228,8 @@ TEST_CASE("render_extract: a Hdr camera on a render target that does not update:
     REQUIRE_MESSAGE((camera != nullptr && camera->hdr.has_value()), "[re-hdr-update-first-drawn] a target with no picture is drawn, its camera with its picture");
     const R::TextureId picture = *camera->hdr;
     const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
-    CHECK_MESSAGE((PassesOn(seen[0].all, screen) > 0 && TonemapsOf(seen[0].all, picture) == 1 && !Retains(seen[0], screen) &&
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    CHECK_MESSAGE((PassesOn(seen[0].all, screen) > 0 && TonemapsOf(seen[0].all, picture, shaders) == 1 && !Retains(seen[0], screen) &&
                    !Unwritten(seen[0].all, seen[0].retained, textures)),
                   "[re-hdr-update-first-drawn] tonemapped onto the monitor, nothing retained, every sample drawn first");
     Frames(*p);
@@ -1156,7 +1240,7 @@ TEST_CASE("render_extract: a Hdr camera on a render target that does not update:
     source.Insert(1, R::TargetUpdate{R::TargetUpdate::Mode::Once});
     Frames(*p);
     const R::ExtractedCamera* again = ExtractedOf(*p, 1);
-    CHECK_MESSAGE((again != nullptr && again->hdr.has_value() && *again->hdr != picture && TonemapsOf(seen[2].all, *again->hdr) == 1 &&
+    CHECK_MESSAGE((again != nullptr && again->hdr.has_value() && *again->hdr != picture && TonemapsOf(seen[2].all, *again->hdr, shaders) == 1 &&
                    !Unwritten(seen[2].all, seen[2].retained, textures)),
                   "[re-hdr-update-once-drawn] Once draws again, on a picture made again");
     Frames(*p);

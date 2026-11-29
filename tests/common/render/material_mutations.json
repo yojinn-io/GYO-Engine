@@ -1,0 +1,272 @@
+{
+ "version": 1,
+ "description": "Declared mutants of materials (render-pipeline declaration section 17, v8-arch-gyo2-render-b1; RD-16, IN-1, RD-4, RD-12 as 17.6 writes them): the shaders' ids, the built-in unlit material and the Mesh3d's default, a material as a frame draws it and as a pass holds it, and sdl_gpu's binding of a material's shader, textures and values. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The ones in GPUDevice.cpp need a GPU (label gpu). Kept elsewhere, rewritten for the material (not added here): IN-1's key without the material is in-key-material (instancing_mutations.json); the 3D pass on a linear target taking the bytes shader is gh-unlit-bytes (hdr_mutations.json). Not added (with the reason): the resource-count assertions (Programmer Errors: criterion 3 asks for decisions, and no guard is added against misuse).",
+ "mutants": [
+  {
+   "id": "mt-shaders-same-name-new-id",
+   "what": "RD-16: a name asked again gets a new id (one shader, two ids: two pipelines, no batching by value)",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16",
+    "render-pipeline-declaration 17.6 RD-12"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "    if (const auto found = ids_.find(name); found != ids_.end()) return ShaderId{found->second};\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: RenderShaders*",
+   "expect": "\\[rd\\-shaders\\-same\\-name\\]"
+  },
+  {
+   "id": "mt-shaders-id-reused",
+   "what": "RD-16: an id is given again to another name (an id then names two shaders)",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "    const auto id = static_cast<std::uint32_t>(names_.size());",
+   "replace": "    const auto id = static_cast<std::uint32_t>(names_.size() > 2 ? names_.size() - 1 : names_.size());",
+   "target": "gyo_render_tests",
+   "cases": "render: RenderShaders*",
+   "expect": "\\[rd\\-shaders\\-not\\-reused\\]"
+  },
+  {
+   "id": "mt-shaders-from-zero",
+   "what": "RD-16: the ids start at 0, so the first name is ShaderId{} (none)",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "    const auto id = static_cast<std::uint32_t>(names_.size());",
+   "replace": "    const auto id = static_cast<std::uint32_t>(names_.size() - 1);",
+   "target": "gyo_render_tests",
+   "cases": "render: RenderShaders*",
+   "expect": "\\[rd\\-shaders\\-from\\-one\\]"
+  },
+  {
+   "id": "mt-shaders-name-of-wrong",
+   "what": "RD-16: NameOf gives the first name for every id (the backend finds the wrong shader)",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16",
+    "render-pipeline-declaration 17.6 RD-12"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "    return &names_[id.value - 1];",
+   "replace": "    return &names_.front();",
+   "target": "gyo_render_tests",
+   "cases": "render: RenderShaders*",
+   "expect": "\\[rd\\-shaders\\-name\\-of\\]"
+  },
+  {
+   "id": "mt-unlit-shaders-swapped",
+   "what": "RD-16: the unlit material draws its linear variant on bytes (and the bytes one on linear light)",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "    material.shader.encoded = std::string(ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource));",
+   "replace": "    material.shader.encoded = std::string(ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource));",
+   "target": "gyo_render_tests",
+   "cases": "render: the built-in unlit material*",
+   "expect": "\\[rd\\-unlit\\-shaders\\]"
+  },
+  {
+   "id": "mt-default-state-ignored",
+   "what": "RD-16 (Q-B1-1 A): a Mesh3d without a material draws the unlit default state, not its own blend, depth and cull",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "    return UnlitMaterial(mesh.image, mesh.filter, mesh.blend, mesh.depthTest, mesh.depthWrite, mesh.cull);",
+   "replace": "    return UnlitMaterial(mesh.image, mesh.filter);",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a Mesh3d without a MeshMaterial3d*",
+   "expect": "\\[mt\\-unlit\\-state\\]"
+  },
+  {
+   "id": "mt-material-mesh-image",
+   "what": "RD-16: under a MeshMaterial3d the Mesh3d's own image is still loaded and drawn",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "    if (given != nullptr && given->material != nullptr) return *given->material;",
+   "replace": "    if (given != nullptr && given->material != nullptr) {\n        Material3d material = *given->material;\n        material.textures = {MaterialTexture{mesh.image, mesh.filter}};\n        return material;\n    }",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a Mesh3d without a MeshMaterial3d*",
+   "expect": "\\[mt\\-mesh\\-image\\-unused\\]"
+  },
+  {
+   "id": "mt-texture-not-ready-drawn",
+   "what": "RD-16: a material whose texture is not ready is drawn without it (the texture list out of step with the shader)",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "        if (!id) return std::nullopt;",
+   "replace": "        if (!id) continue;",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a Mesh3d without a MeshMaterial3d*",
+   "expect": "\\[mt\\-texture\\-waits\\]"
+  },
+  {
+   "id": "mt-material-state-ignored",
+   "what": "RD-16 (Q-B1-1 A): under a MeshMaterial3d the draw still takes the Mesh3d's blend, not the material's",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
+   "find": "        item.blend = material.blend;",
+   "replace": "        item.blend = m.blend;",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a Mesh3d without a MeshMaterial3d*",
+   "expect": "\\[mt\\-material\\-state\\]"
+  },
+  {
+   "id": "mt-dedup-off",
+   "what": "IN-1: materials of one value are not one (batching by identity: equal materials of two sources never join)",
+   "guards": [
+    "render-pipeline-declaration 17.6 IN-1",
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "    const auto found = std::find(materials.begin(), materials.end(), material);",
+   "replace": "    const auto found = materials.end();",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: materials of one value*",
+   "expect": "\\[in\\-material\\-value\\]"
+  },
+  {
+   "id": "mt-dedup-without-parameters",
+   "what": "IN-1: materials that differ only in parameters are taken as one (the second's parameters lost)",
+   "guards": [
+    "render-pipeline-declaration 17.6 IN-1",
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "    const auto found = std::find(materials.begin(), materials.end(), material);",
+   "replace": "    const auto found = std::find_if(materials.begin(), materials.end(), [&](const ExtractedMaterial& m) {\n        return m.encoded == material.encoded && m.linear == material.linear && m.textures == material.textures;\n    });",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: materials of one value*",
+   "expect": "\\[in\\-material\\-value\\]"
+  },
+  {
+   "id": "mt-pass-material-extract-index",
+   "what": "RD-16: a draw names its material by the extract's index, not the pass's (a pass of only some materials names the wrong one)",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "        draw.material = named->second;",
+   "replace": "        draw.material = item.material;",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: materials of one value*",
+   "expect": "\\[p3\\-pass\\-materials\\-own\\]"
+  },
+  {
+   "id": "mt-pass-materials-not-once",
+   "what": "RD-16: the pass holds a material once per draw that names it, not once",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "        if (added) pass.materials.push_back(materials[item.material]);\n        draw.material = named->second;",
+   "replace": "        pass.materials.push_back(materials[item.material]);\n        draw.material = static_cast<std::uint32_t>(pass.materials.size() - 1);",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: materials of one value*",
+   "expect": "\\[p3\\-pass\\-materials\\-once\\]"
+  },
+  {
+   "id": "mt-reads-first-texture",
+   "what": "RP-3 (RD-16): only a material's first texture counts as what the pass samples",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16",
+    "render-pipeline-declaration 17.3 第 10 點"
+   ],
+   "file": "engine/modules/render/src/Render.cpp",
+   "find": "                           for (const TextureId texture : p.materials[draw.material].textures) {",
+   "replace": "                           for (const TextureId texture : std::span<const TextureId>(p.materials[draw.material].textures).first(1)) {",
+   "target": "gyo_render_tests",
+   "cases": "render: a 3D pass samples every texture*",
+   "expect": "\\[rd\\-pass\\-reads\\-material\\]"
+  },
+  {
+   "id": "mt-parameters-not-pushed",
+   "what": "RD-4: the backend does not push a material's parameters",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-4",
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "                if (!material->parameters.empty()) {\n                    SDL_PushGPUFragmentUniformData(cmd, Abi::kMaterialParametersSlot,",
+   "replace": "                if (false) {\n                    SDL_PushGPUFragmentUniformData(cmd, Abi::kMaterialParametersSlot,",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu material: materials of other parameters*",
+   "expect": "\\[gm\\-parameters\\]"
+  },
+  {
+   "id": "mt-linear-colour-slot-zero",
+   "what": "RD-4: on a linear target the linear colour uniform is pushed at slot 0 over the parameters",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-4"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "SDL_PushGPUFragmentUniformData(cmd, Abi::LinearColourSlotOf(!material->parameters.empty()), &linearTexels, sizeof(linearTexels));",
+   "replace": "SDL_PushGPUFragmentUniformData(cmd, Abi::kLinearColourUniformSlot, &linearTexels, sizeof(linearTexels));",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu material: on a Hdr picture*",
+   "expect": "\\[gm\\-linear\\-variant\\]"
+  },
+  {
+   "id": "mt-linear-lanes-unwritten",
+   "what": "RD-4: on a linear target only texture 0's lane is written (texture 1 to 3 decoded twice or not at all)",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-4"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "                    if (linearTarget) linearTexels.lanes[t] = tex->linear ? 1.0F : 0.0F;",
+   "replace": "                    if (linearTarget && t == 0) linearTexels.lanes[t] = tex->linear ? 1.0F : 0.0F;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu material: on a Hdr picture*",
+   "expect": "\\[gm\\-linear\\-lanes\\]"
+  },
+  {
+   "id": "mt-textures-reversed",
+   "what": "RD-4: a material's textures bound in the other order (texture 1 at slot 0)",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-4"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "                    bindings.push_back(SDL_GPUTextureSamplerBinding{tex->texture, tex->filter == R::TextureFilter::Nearest ? nearest : linear});\n                    if (linearTarget)",
+   "replace": "                    bindings.insert(bindings.begin(), SDL_GPUTextureSamplerBinding{tex->texture, tex->filter == R::TextureFilter::Nearest ? nearest : linear});\n                    if (linearTarget)",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu material: a material's textures*",
+   "expect": "\\[gm\\-textures\\-in\\-order\\]"
+  },
+  {
+   "id": "mt-pipeline-key-without-fragment",
+   "what": "RD-16: the 3D pipeline is kept by format, blend, depth and cull only (a second material's shader draws with the first's pipeline)",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "            if (p.colour == colour && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;",
+   "replace": "            const bool sameColour = p.colour.has_value() == colour.has_value() &&\n                                    (!colour || (p.colour->format == colour->format && p.colour->blend == colour->blend));\n            if (sameColour && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu material: a material's textures*",
+   "expect": "\\[gm\\-shader\\-pipeline\\]"
+  },
+  {
+   "id": "mt-no-shader-not-counted",
+   "what": "RD-16: a material with no shader of the target's colour space (or one the device does not carry) is skipped uncounted",
+   "guards": [
+    "render-pipeline-declaration 17.6 RD-16"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "                if (shader == nullptr) {\n                    ++tally.skippedDraws;",
+   "replace": "                if (shader == nullptr) {",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu material: a material with no shader*",
+   "expect": "\\[gm\\-no\\-variant\\-counted\\]"
+  }
+ ]
+}

@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include "engine/render/RenderShaders.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/RenderTargets.hpp"
@@ -143,10 +144,12 @@ TEST_CASE("render: what a tonemapping pass writes for a pixel, and the pass's da
                   "[tm-bytes] the curve, then the encoding, to the nearest byte");
     CHECK_MESSAGE((TM::TonemapToBytes(Method::None, {4.0F, 0.5F, 0.0F}, 0.5F) == R::Color8{255, 188, 0, 128}),
                   "[tm-bytes-none] clamped and encoded");
+    R::RenderShaders shaders;
     const R::PassFullscreen pass =
-        R::TonemappingPass(R::TextureId{7}, R::TextureId{3}, R::PixelRect{1, 2, 3, 4}, Method::AcesFitted, R::BlendMode::Alpha);
+        R::TonemappingPass(shaders, R::TextureId{7}, R::TextureId{3}, R::PixelRect{1, 2, 3, 4}, Method::AcesFitted, R::BlendMode::Alpha);
     CHECK_MESSAGE((pass.target == R::TextureId{3} && pass.viewport == R::PixelRect{1, 2, 3, 4}), "[tm-pass-on] on the camera's target, over its viewport");
-    CHECK_MESSAGE(pass.shader == "tonemapping.frag", "[tm-pass-shader] the built-in tonemapping shader by its name");
+    CHECK_MESSAGE((shaders.NameOf(pass.shader) != nullptr && *shaders.NameOf(pass.shader) == "tonemapping.frag"),
+                  "[tm-pass-shader] the built-in tonemapping shader by its name (through RenderShaders)");
     CHECK_MESSAGE((pass.inputs.size() == 1 && pass.inputs[0] == R::TextureId{7}), "[tm-pass-input] it samples the picture");
     CHECK_MESSAGE(pass.blend == R::BlendMode::Alpha, "[tm-pass-blend] put on the target by the blend given");
     REQUIRE(pass.parameters.size() == sizeof(Abi::TonemappingParameters));
