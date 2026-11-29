@@ -4,6 +4,8 @@
 
 修訂 1（2026-11-30）：照主會話轉來的使用者問題「第一人稱的動畫，能不能用第三人稱的來改？」，第 2.4 節加 `Model::Retarget` 的查證與兩套 rest pose 的比較，第 3 節加網路查證（UAL 能不能做第一人稱），第 4.7 節的決策點 E 改成主會話給的三個方向（E1 離線、E2 執行期、E3 真第一人稱）加 E4（E2 原型→E1 精修）、E5（不畫）。推薦不變（E1）。
 
+修訂 2（2026-11-30）：**使用者動工前核准**（HANDOFF `v8-arch-gyo2-render-b2-b4-punch-approved`）。原話：引用主會話列的「等你核准的：換槍 #384、I1 #390、B2 #394、B4 #396、揮拳 #397」回「核准」（head `3787d44c`）。使用者沒有逐題選，視為照推薦：**A1、B1、C1、D1、E1、F1**；第 10 節「卡片自己判」的各項一起核准。照 F1，實作等換槍 #384 合併進 `gyo2` 後才開工（#384 排在 I1 之後），由主會話通知。第 4.7.1 節加第一人稱手臂片段的交付規格（E1，給使用者）。
+
 **使用者原話**：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 
 **依據**：HANDOFF `v8-arch-gyo2-inventory-i1-a`～`-f`、`-inventory-i1-approved`、`-inventory-settlement`、`-authority-hash-not-fixed-needs`、`-weapon-switch-*`、`-weapon-model-draw-hide-emptyhand`；#390 分支（`claude/infallible-mayer-554ad2`，head `04816cb7`）的 `inventory-integration-declaration.zh-Hant.md`、`inventory-i1-declaration.zh-Hant.md`；#384 分支（`claude/gyo2-weapon-switch`，head `2132e237`）的 `weapon-switch-declaration.zh-Hant.md`；`origin/gyo2` `3eac99d5` 的程式。
@@ -266,6 +268,28 @@ UAL 的片段照骨名套不上手臂（第 2.4 節：共同骨名 0 個），�
 
 推薦 E1 的理由：轉換做一次、在 Blender 裡看著調，結果是和 Nailer、AK 一樣的手臂片段，程式只有一條路；E2 的兩件校正都沒有試過，效果不知道；業界的第一人稱片段多是另外做的（第 3 節，憑記憶）。
 
+**已定 E1**（`v8-arch-gyo2-render-b2-b4-punch-approved`）。
+
+#### 4.7.1 第一人稱手臂片段的交付規格（E1，給使用者）
+
+照現有的 Nailer 第一人稱片段檔的實際格式寫（`build/evidence/gyo2-unarmed-punch/clip_files.txt`：`Nailer_FPS_{Idle,Shoot,Reload,Draw,Hide}.fbx` 每個檔只有 `Armature`＋53 根骨頭、沒有網格，一個動作，30 fps，FBX 單位 100，`Armature` 縮放 1）。
+
+| 項目 | 規格 |
+|---|---|
+| **要幾段** | **三段**：空手待機 1 段＋揮拳**左右手各 1 段**（D1 是左右輪流，第一人稱跟著輪流）。只做得出一段揮拳時，交一段也可以：兩拳都播它（交付時說一聲，程式照實際的段數讀） |
+| **檔名** | `Arms_FPS_Unarmed_Idle.fbx`、`Arms_FPS_Punch_L.fbx`、`Arms_FPS_Punch_R.fbx`（照 `Nailer_FPS_<動作>.fbx` 的命名） |
+| **放的位置** | repo 的 `assets/object_fps_pvp/characters/player/arms/animations/`（`-weapon-model-draw-hide-emptyhand` (4)）。使用者交 FBX 給卡片，卡片放進 repo、登記 catalog。Blender 原始檔放主 checkout 的 `build/art-source/object_fps_pvp/characters/player/arms/`（不進 git） |
+| **骨架** | 沿用 `Arms.fbx` 的 `Armature` → `Mark23_Root`，53 根骨頭**一根都不改**：名字、父子關係、rest 都和 `Arms.fbx` 相同（載入時照骨名對、要求父骨頭也對上、rest scale 相同，`ClientWorld.cpp:2535-2570`）。槍骨 `main_j`、`Mag_j`、`side_j` 留著、不用動（空手時沒有槍，它們不畫） |
+| **縮放與單位** | `Armature` 縮放 1；匯出的單位和現有的 Nailer 片段相同（FBX 的 UnitScaleFactor 100）。最簡單的做法：用匯出 Nailer 片段的同一組匯出設定 |
+| **檔裡放什麼** | 只放骨架和一個動作（Armature only，不帶網格、材質、貼圖）。動作名：`Idle`、`Punch_L`、`Punch_R`（匯出後 FBX 裡是 `Armature|Idle`、`Armature|Punch_L`、`Armature|Punch_R`，和 Nailer 的 `Armature|Idle` 同一種） |
+| **幀率** | 30 fps |
+| **待機的長度** | 約 1 秒（30 幀，和 Nailer 的 `Idle` 一樣），**循環**：最後一幀等於第 0 幀 |
+| **揮拳的長度** | **0.4～0.5 秒（12～15 幀），不要超過 0.5 秒**：冷卻是 0.5 秒（第 9.4 節初值），第一人稱的片段照原本的速度播，比冷卻長的話下一拳會把它切掉。拳頭打到最遠的那一幀放在 **0.1～0.15 秒（第 3～5 幀）**：命中在按下那一步就判（C1），拳頭要很快到位，畫面才不會比扣血晚太多 |
+| **第 0 幀的姿勢** | **待機和兩段揮拳的第 0 幀都是同一個「舉拳護臉」的姿勢**；揮拳的最後一幀回到這個姿勢。這樣待機和揮拳互換時不會跳。從相機看：兩個拳頭在畫面下半部、左右兩側，不擋準星 |
+| **從哪裡改** | 可以用 UAL1 的 `Punch_Jab`、`Punch_Cross` 在 Blender retarget 到 `Arms` 的骨架當底，再從相機的角度調；也可以直接在手臂骨架上做。UAL 是 T-pose、手臂是持握姿勢（第 2.4 節），retarget 時要先對好參考姿勢；社群碰過上臂轉錯（第 3 節，原文未確認） |
+| **看畫面** | 相機的位置與角度照 `nailer_v2_viewmodel.json`（`vertical_fov_degrees` 55、`near_clip` 0.01）。擺放初值（`offset_meters`、`rotation_degrees`）由卡片照第 0 幀算，使用者看畫面調（`-weapon-switch-placement` 的做法） |
+| **不用做** | 拔出、收起（`Draw`、`Hide`）：空手不做；新的一命開始時直接播待機 |
+
 ### 4.8 HUD、聲音
 
 - HUD：空手時不顯示彈藥（I1 已是）；不加拳頭的圖示。
@@ -431,16 +455,16 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；F1 時在 #384 合併後�
 
 ## 10. 要使用者決定的點
 
-| # | 問題 | 選項 | 推薦 | 證據 |
+| # | 問題 | 選項 | 推薦（**已定：照推薦**（HANDOFF `v8-arch-gyo2-render-b2-b4-punch-approved`）） | 證據 |
 |---|---|---|---|---|
-| **A** | 拳頭的數值放在哪 | **A1** 角色資料 `unarmed`、經 `FinalCharacterStats`／A2 武器圖鑑裡的隱含武器 `weapons/fists/weapon.json`／A3 模式規則表 `unarmed` | **A1**：數值跟擁有者走（`-inventory-i1-f`）；空手的意思、S1 與 S10 的形狀都不用改。A2 要讓 `weapon.json` 的彈匣、換彈、口徑變選填、`FinalWeaponRules` 多一個沒有實體的版本；A3 和「跟擁有者走」相反 | 第 4.1 節；I1 宣告第 2.3、2.5 節 |
-| **B** | 命中判定 | **B1** 視線射線、長度 `reach`／B2 射線＋球重疊補／B3 球掃掠（要改 Engine） | **B1**：和開槍同一段程式；Engine 不改；lightyear 的伺服器判定與回溯都是射線 | 第 4.3 節；`Queries.hpp:11-18`；lightyear `query.rs:99-190` |
-| **C** | 什麼時候算打到 | **C1** 按下那一步／C2 延遲 `impact_seconds` | **C1**：和開槍同一步，沒有「出拳中」的狀態，死亡、換槍、回滾不用多處理；代價是先扣血、拳頭後到 | 第 4.4 節 |
-| **D** | 第三人稱用哪幾段 UAL | **D1** UAL1 `Punch_Jab`＋`Punch_Cross` 輪流／D2 只用 `Punch_Jab`／D3 UAL2 `Melee_Hook`（等 #395、改成可多個片段庫） | **D1**：同一個片段庫（UAL1），不用改 `CharacterRig` 的規則；左右輪流看起來像連打 | 第 4.6 節；`durations.txt` |
-| **E** | 第一人稱動畫從哪來（使用者問「能不能用第三人稱的來改」） | **E1** 離線：使用者在 Blender 把 UAL 的拳 retarget 到手臂骨架、從相機角度調、匯出手臂片段（主會話的 A）／E2 執行期：骨名對照表＋`Retarget`＋必要時 two-bone IK（主會話的 B）／E3 真第一人稱：畫全身、相機在頭上（主會話的 C，不在本批）／E4 E2 原型→E1 精修／E5 第一人稱不畫 | **E1**：轉換只做一次、在 Blender 裡看著調，結果和 Nailer、AK 的手臂片段同一條路；E2 Engine 不改（`Retarget` 吃任意對照、可給參考姿勢；IK 已有），但 rest pose 差 87°～114°（T-pose 對持握姿勢）的校正與從眼睛看的位置都沒試過 | 第 2.4、3、4.7 節；`build/evidence/gyo2-unarmed-punch/compare.txt`、`fbxrest.py` 的輸出 |
-| **F** | 排在哪 | **F1** 換槍 #384 之後／F2 存檔批之後、#384 之前／F3 I1 之後馬上 | **F1**：三批都改 `UseWeapons`、`JudgeShots` 等同一批檔，不能並行；排在 #384 後，已核准的 #384 不用改 | 第 6 節；`-inventory-i1-b`、`-weapon-switch-review-7` |
+| **A** | 拳頭的數值放在哪 | **A1** 角色資料 `unarmed`、經 `FinalCharacterStats`／A2 武器圖鑑裡的隱含武器 `weapons/fists/weapon.json`／A3 模式規則表 `unarmed` | **已定 A1**。**A1**：數值跟擁有者走（`-inventory-i1-f`）；空手的意思、S1 與 S10 的形狀都不用改。A2 要讓 `weapon.json` 的彈匣、換彈、口徑變選填、`FinalWeaponRules` 多一個沒有實體的版本；A3 和「跟擁有者走」相反 | 第 4.1 節；I1 宣告第 2.3、2.5 節 |
+| **B** | 命中判定 | **B1** 視線射線、長度 `reach`／B2 射線＋球重疊補／B3 球掃掠（要改 Engine） | **已定 B1**。**B1**：和開槍同一段程式；Engine 不改；lightyear 的伺服器判定與回溯都是射線 | 第 4.3 節；`Queries.hpp:11-18`；lightyear `query.rs:99-190` |
+| **C** | 什麼時候算打到 | **C1** 按下那一步／C2 延遲 `impact_seconds` | **已定 C1**。**C1**：和開槍同一步，沒有「出拳中」的狀態，死亡、換槍、回滾不用多處理；代價是先扣血、拳頭後到 | 第 4.4 節 |
+| **D** | 第三人稱用哪幾段 UAL | **D1** UAL1 `Punch_Jab`＋`Punch_Cross` 輪流／D2 只用 `Punch_Jab`／D3 UAL2 `Melee_Hook`（等 #395、改成可多個片段庫） | **已定 D1**。**D1**：同一個片段庫（UAL1），不用改 `CharacterRig` 的規則；左右輪流看起來像連打 | 第 4.6 節；`durations.txt` |
+| **E** | 第一人稱動畫從哪來（使用者問「能不能用第三人稱的來改」） | **E1** 離線：使用者在 Blender 把 UAL 的拳 retarget 到手臂骨架、從相機角度調、匯出手臂片段（主會話的 A）／E2 執行期：骨名對照表＋`Retarget`＋必要時 two-bone IK（主會話的 B）／E3 真第一人稱：畫全身、相機在頭上（主會話的 C，不在本批）／E4 E2 原型→E1 精修／E5 第一人稱不畫 | **已定 E1**。**E1**：轉換只做一次、在 Blender 裡看著調，結果和 Nailer、AK 的手臂片段同一條路；E2 Engine 不改（`Retarget` 吃任意對照、可給參考姿勢；IK 已有），但 rest pose 差 87°～114°（T-pose 對持握姿勢）的校正與從眼睛看的位置都沒試過 | 第 2.4、3、4.7 節；`build/evidence/gyo2-unarmed-punch/compare.txt`、`fbxrest.py` 的輸出 |
+| **F** | 排在哪 | **F1** 換槍 #384 之後／F2 存檔批之後、#384 之前／F3 I1 之後馬上 | **已定 F1**。**F1**：三批都改 `UseWeapons`、`JudgeShots` 等同一批檔，不能並行；排在 #384 後，已核准的 #384 不用改 | 第 6 節；`-inventory-i1-b`、`-weapon-switch-review-7` |
 
-**卡片自己判、不交決定的**（核准時一起看）：
+**卡片自己判、不交決定的**（已和本份一起核准（HANDOFF `v8-arch-gyo2-render-b2-b4-punch-approved`））：
 
 - `PlayerInput` 不改、不加「揮拳」位元（第 4.2 節）。
 - 揮拳只看 press、不連打（第 4.2 節）。
