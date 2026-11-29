@@ -33,8 +33,9 @@ public:
 
     // A World that draws has boot_logo: the first time, the logo waits for that World's first frame and holds the gate.
     void Join() noexcept;
-    // One frame of real time of the World that draws: advances the phase (it stays while the minimum time is not up or
-    // a World still holds its generation) and gives this frame's opacity, 0 when nothing is drawn.
+    // One frame of real time of the World that draws: advances the phase (it stays while the minimum time is not up, or
+    // a World still holds its generation and the longest wait is not up) and gives this frame's opacity, 0 when nothing
+    // is drawn.
     float Advance(std::int64_t realDeltaNanoseconds) noexcept;
 
     [[nodiscard]] const std::shared_ptr<const Image::ImageData>& Picture() const noexcept { return picture_; }
