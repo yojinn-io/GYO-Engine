@@ -1,6 +1,6 @@
 # 背包與裝備系統怎麼做（`v8-arch-gyo2-inventory-research`）
 
-更新：2026-11-29（記入 U1～U5 的決定、批次順序、防複製與翻找預算的要求）；2026-11-28（新建）。Owner：研究卡（由 GYO2 重建主會話開出，`v8-arch-gyo2-inventory-research-start`）。**狀態：只是研究，不實作。U1～U5 已決定（第 12 節）；U6 等使用者決定。**
+更新：2026-11-29（U1～U6 全部定案：決定、批次順序與各批範圍、防複製與翻找預算的要求）；2026-11-28（新建）。Owner：研究卡（由 GYO2 重建主會話開出，`v8-arch-gyo2-inventory-research-start`）。**狀態：只是研究，不實作。U1～U6 全部已決定（第 12 節）；分批照決定調整（第 7 節）。**
 
 查的版本：`gyo2` 65988d9f；門與交互骨架（#375，還沒合併）看 `origin/claude/gyo2-interact-door-e11d33` ce63d6fd 的 `interact-door-declaration.zh-Hant.md`（以下簡稱「門宣告」）；技能研究（#374，還沒合併）看 `origin/claude/gyo2-skill-research-c63667`。本地源碼（路徑從各 repo 的根算起）：Bevy 6a911653f、bevy_replicon d80c849、lightyear 736e1695、flecs 09790b5f7、Godot 94fc09c、Unity Netcode for Entities 7.2.0（c4cabf4）。
 
@@ -45,7 +45,7 @@
 2. **物品在哪裡用一個「來源存目標」的 component 表示**：`ItemIn{holder, slot}`（名字暫定）。角色也是一種 holder，它的格子就是裝備欄。這正是 Bevy 的 Relationship 的形（來源側存一個目標、一個實體同一種關係只有一個＝物品只能在一個地方）。Kernel 現在只有 `ChildOf`／`Children` 一對，通用的關係入口是 RC 27 定了形、沒有實作。**不要拿 `ChildOf` 表示「在背包裡」**：它帶 Transform 的傳播與連帶刪除（死了東西會跟著被刪），意思不對（U2）。**使用者選了 U2 (a)：先在 Kernel 做通用 Relationship，`ItemIn` 建在它上面（第 12 節）。**
 3. **背包是 Server 權威，可見性用 net 現有的機制就做得到**：別人的背包裡的物品整個實體不給看（`PeerVisibility` 以實體為單位）；身上的裝備大家看得到，但彈匣剩幾發這種只給擁有者（C-VIS2 的私人 component，`Replication.hpp:457-461`、`:638-664`）。這和 Lyra（背包只給擁有者、裝備給所有人）、Unity（`SendToOwner`）、replicon（可見性範圍到 component）同一個分法。
 4. **回滾只包每 tick 輸入會改的值**（U4，使用者已選 (a)，並要求防複製 bug，第 12.5 節）：目前拿哪一欄、換槍開始的 tick、彈匣剩幾發。撿起、丟下、搬動只在 Match 改，Client 不預測、照收到的直接寫。理由：預測裡增刪 component 或實體很難回滾正確（Unity 文件點名），而撿東西慢一個 RTT 是各家都接受的。
-5. **最小可玩版本（I1＋I2）不用改 Engine**（研究時的推薦；使用者選 U2 (a) 後，Kernel 通用 Relationship 排在 I1 之前，順序見第 12 節）：撿起（E）、丟下（G）、兩把槍切換（1／2）。容器、背包整理那一批（I4）才需要 Engine 補兩件已點名的機制：Kernel 的通用關係（RC 27 (b)）＋網路複製關係時的先後（K8），以及 Client → Match 的可靠訊息（#361 Q6）。
+5. **最小可玩版本（I1＋I2）不用改 Engine**（研究時的推薦；使用者選 U2 (a) 後，Kernel 通用 Relationship 排在 I1 之前，決定後的順序與範圍見第 7 節）：撿起（E）、丟下（G）、兩把槍切換（1／2）。容器、背包整理那一批（I4）才需要 Engine 補兩件已點名的機制：Kernel 的通用關係（RC 27 (b)）＋網路複製關係時的先後（K8），以及 Client → Match 的可靠訊息（#361 Q6）。
 6. **核心 PvP 也把那一把射釘槍變成武器實體**（U3，使用者已選 (a)，第 12 節）：開槍只有一條路。核心 PvP 的結果（位置、命中、血量）逐位元相同；權威 digest 的組成會變（彈藥從 `PlayerCombat` 搬到武器實體），照 #374 7.3 (a)／門宣告 9.3 的比法證明。
 
 ---
@@ -232,7 +232,7 @@ items/<item>/item.json          物品定義（新）
 
 **地上的物品不擋人**：撿起要打得到（交互用射線），但不能當牆。physics 的查詢吃作者自己的 `Query`（`SpatialQuery.hpp:85-90`），所以 `Walls` 加 `Without<OnGround>`、交互的 Query 另外收 `OnGround`——遊戲層的改動，Engine 不用加碰撞圖層。
 
-**scene 裡的物品**（U6）：門宣告把「可撿的東西」放進 Scene（`HANDOFF.md:452`）。但撤離射擊的戰利品通常是**隨機**的，Client 不該事先知道哪裡有什麼。推薦：scene 裡放的是「戰利品點」（位置＋戰利品表的名字），**Match 開局擲骰、生成物品實體**（Server 配號、照一般實體複製）；固定的物品（任務道具）才用門宣告的 `Placed`。對照：Unity 的 pre-spawned ghost 是「場景裡的東西兩端都有」，適合門、不適合隨機戰利品。
+**scene 裡的物品**（U6，使用者已選 (a)，第 12.7 節）：門宣告把「可撿的東西」放進 Scene（`HANDOFF.md:452`）。但撤離射擊的戰利品通常是**隨機**的，Client 不該事先知道哪裡有什麼。推薦：scene 裡放的是「戰利品點」（位置＋戰利品表的名字），**Match 開局擲骰、生成物品實體**（Server 配號、照一般實體複製）；固定的物品（任務道具）才用門宣告的 `Placed`。對照：Unity 的 pre-spawned ghost 是「場景裡的東西兩端都有」，適合門、不適合隨機戰利品。
 
 ### 3.7 同一步兩個人撿同一把（Kernel 的延後套用）
 
@@ -287,7 +287,7 @@ Kernel 的結構變更延後到同步點套用（DI-KS 9）：`PickUpItems` 處�
 |---|---|---|
 | 撿起（E） | 每 tick 輸入（已有：`kPressInteract`） | 不用 |
 | 丟下（G） | 每 tick 輸入：`presses` 加一個位元 | I2 |
-| 換槍（1／2／滾輪） | 每 tick 輸入：要一個值（第幾欄），`PlayerInput` 加一個 `std::uint8_t select`（0＝沒按） | I2；Codec 和 G2、G6 同一段一起升（`animation-layers-ik-stance-research.zh-Hant.md:324`） |
+| 換槍（1／2／滾輪） | 每 tick 輸入：要一個值（第幾欄），`PlayerInput` 加一個 `std::uint8_t select`（0＝沒按） | ③ 換槍（#384；決定後從 I2 移出，第 7.3 節）；Codec 和 G2、G6 同一段一起升（`animation-layers-ik-stance-research.zh-Hant.md:324`） |
 | 拖曳整理、在容器之間搬、拆堆疊 | **Client → Match 的可靠訊息**（現在沒有，#361 Q6） | I3（Engine）、I4 用 |
 
 ---
@@ -297,8 +297,8 @@ Kernel 的結構變更延後到同步點套用（DI-KS 9）：`PickUpItems` 處�
 | 既有決定 | 關係 | 要改它嗎 |
 |---|---|---|
 | **W1** 武器欄位搬進武器定義 | 物品定義的 `weapon` 引用 `weapon.json`；W1 照原樣做 | 不改。W1 做完，I1 再把「武器狀態」從 `PlayerCombat` 搬到武器實體 |
-| **W3 `loadout_switch`**（模式配置宣告第 6 節） | I2 的「兩把槍切換」就是它：`ActiveItem`＋`select` | 不改名字與方向。W3 原本寫「武器實體、切換的 component」，和本研究同形 |
-| **W4 撿丟** | I2 的撿起、丟下 | 併進 I2（和 W3 同一批：撿到第二把才有得切） |
+| **W3 `loadout_switch`**（模式配置宣告第 6 節） | 研究時是 I2 的「兩把槍切換」，決定後是 ③ 換槍（#384）：`ActiveItem`＋`select` | 不改名字與方向。W3 原本寫「武器實體、切換的 component」，和本研究同形 |
+| **W4 撿丟** | I2 的撿起、丟下 | 研究時建議併進 I2（和 W3 同一批）；決定後換槍先做（③），撿丟留在 I2（第 7.3 節） |
 | **武器模型 U1 (a)、`Draw`／`Hide`** | `ActiveItem.since` 是換槍開始的 tick，G2 從它推算「舊 `Hide` 播完 → 換網格與片段來源 → 新 `Draw`」 | 不改。第一人稱畫哪把槍＝`ActiveItem` 指的那一欄的武器定義 |
 | **部位傷害 L1 (1c)、(部位, 數值)** | 護甲用部位的名字；減傷的位置等 G6／L4 | 不改。I6 和 G6 同時定 |
 | **模式配置 (R1)** | 新的 component 全部固定登記、只在組開著時放；核心 PvP 不開背包的組 | 不改。新組：`pickups`、`loadout_switch`、`containers`、`grid`、`weight`、`armor`、`loot` |
@@ -314,7 +314,7 @@ Kernel 的結構變更延後到同步點套用（DI-KS 9）：`PickUpItems` 處�
 | 需求 | 前提 | 歸屬 | 現況 |
 |---|---|---|---|
 | 物品是實體、實例狀態是 component | 作者能處理（ECS 本來就給） | Object_PvP | 有 |
-| 「物品在哪」的來源側 component | 作者能處理（一般 component） | Object_PvP（I1、I2） | 有 |
+| 「物品在哪」的來源側 component | 作者能處理（一般 component）；**U2 (a) 後改建在 Kernel 的通用關係上** | Object_PvP 定義 `ItemIn`（I1 起），關係的機制在 Kernel（①） | 有 |
 | 反向集合由 Kernel 維護、一個實體一種關係只有一個（通用關係） | **Engine 要解決**：反向集合要和每一次套用、回滾、讀檔一致（DI-KS 30、33），作者做的話每個產品各寫一份、還跟不上 `Restore` | Kernel（RC 27 (b)） | 形定了、沒實作 |
 | 複製關係時目標晚到要等（K8） | **Engine 要解決**：只有 net 知道兩筆的先後 | net | 待辦 |
 | 每個 Peer 看哪些實體、哪些私人 component | Engine 已有 | net（C-VIS1、C-VIS2） | 有 |
@@ -332,45 +332,67 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 
 ## 7. 分批建議（第 6 題）
 
-> **使用者決定 U2 (a) 之後的順序（2026-11-29，第 12 節）**：① Kernel 通用 Relationship（I3 的 Kernel 那一件提前，另開卡、上段）→ ② I1 武器實體掛玩家裝備欄 → ③ 換槍批（`v8-arch-gyo2-weapon-switch`）→ ④ I4 起背包、容器、搜屍。下面的樹與表是研究時的推薦，順序以這一段為準。
+這一節是使用者決定 U1～U6 之後（2026-11-29）的版本。研究時的推薦（「最小可玩版本 I1＋I2 不改 Engine、Kernel 的通用關係放在 I3」）改了哪裡，見第 7.3 節。
 
-最小可玩版本＝**I1＋I2**：撿起、丟下、兩把槍切換。不用改 Engine。
+### 7.1 順序
 
 ```text
-背包與裝備
-├─ I1 high｜武器實體化：核心 PvP 的射釘槍也變成武器實體（物品定義、Item、Magazine、WeaponTiming）
-├─ I2 high｜撿起、丟下、兩把槍切換（=W3 的 sim＋W4）：ItemIn、OnGround、ActiveItem、select、G 鍵
-├─ I3 high｜Engine：通用關係（RC 27 (b)）＋複製關係（K8）＋Client→Match 可靠訊息（#361 Q6）
-├─ I4 high｜容器：背包與胸掛是可裝東西的裝備（欄位版）、私人可見性、搜屍體、背包 UI
-├─ I5 high｜格子＋轉向＋重量（接 EffectiveMovement）
-├─ I6 high｜護甲（和 G6／L4 一起定減傷的位置）
-└─ I7 high｜戰利品點（scene）＋Match 擲骰、死亡掉落、撤離保留
+背包與裝備（U1～U6 決定後）
+├─ ① high｜Kernel 通用 Relationship：v8-arch-gyo2-kernel-relationship-general（事前宣告 #387）
+├─ ② high｜I1 武器實體掛在玩家的裝備欄（ItemIn；核心 PvP 的射釘槍也是，U3）
+├─ ③ high｜換槍：v8-arch-gyo2-weapon-switch（#384；切 ActiveItem）
+└─ ④ 背包、容器起
+   ├─ I2 high｜撿起、丟下（位置未定，見 7.2）
+   ├─ I3 high｜Engine 剩下的：net 複製關係（K8，看 #387 Q3）＋Client→Match 可靠訊息（#361 Q6）＋翻找的可見預算
+   ├─ I4 high｜容器（欄位版）、可見性、翻找、搜屍體、搬動、背包 UI、防複製的守恆測試
+   ├─ I5 high｜格子＋轉向＋重量
+   ├─ I6 high｜護甲
+   └─ I7 high｜戰利品點＋Match 擲骰、死亡掉落、撤離保留
 ```
+
+①～④ 的先後是使用者定的（`v8-arch-gyo2-inventory-u2-kernel-relationship`）；④ 裡面各批的先後是卡片的建議。
+
+### 7.2 各批的範圍
 
 | 批 | 內容 | 上段／下段（根據） | 模型／檔位（實作者、審查者、檢證者；純淨 Code Review） | 前置 |
 |---|---|---|---|---|
-| I1 `v8-product-pvp-item-entity` | 物品定義檔與模式表 `items`；武器實體（玩家生成時一起生成）；`PlayerCombat` 的彈藥與時序搬到武器實體；`UseWeapons` 改讀武器實體；核心 PvP 的證明照 #374 7.3 (a)：扣掉搬動的項目，權威 digest 每步相同，`PlayerCombat.ammo` ↔ `Magazine` 逐步對照 | **上段**：資料格式（定義檔、模式表）、交換內容（新 component 的 Codec）、核心 PvP 的 digest 組成 | Opus／high；Opus／high；Opus／high；Fable／high | W1 |
-| I2 `v8-product-pvp-pickup-drop-switch` | `ItemIn`、`OnGround`、`ActiveItem`；`PlayerInput` 加 `select` 與丟下的位元；`PickUpItems` 讀 `Interacted`；丟下；兩把槍切換的 sim（G2 的動畫接它）；`Walls` 排除地上的物品；死亡時的掉落規則（模式配置）；可見性：`Magazine` 私人 | **上段**：wire（`PlayerInput` Codec）、決定性（同一步搶同一把）、權威 | 同上 | I1、#375 合併、G2 同段 |
-| I3 `v8-arch-gyo2-relationship-general`＋net 兩件 | Kernel 的通用關係入口（RC 27 (b)：Bevy 的 Relationship 帶資料、連帶刪除可選、一對一可選）；net 複製關係、目標晚到時等（K8）；遊戲能登記自己的 Client → Match 可靠訊息 | **上段**：Kernel 的公開介面、wire、DI-KS 改條文 | 同上 | 可以和 I2 並行 |
-| I4 `v8-product-pvp-containers` | 背包、胸掛（物品定義的 `container`）；欄位版容量；`ItemIn` 改登記成 I3 的關係；可見性 System（背包裡的整個藏、正在搜的人看得到）；搜屍體；搬動走可靠訊息；背包 UI | **上段**：資料格式、可見性規則、wire（UI 的部分是下段，可以拆成子批由 Sonnet 以上做，但 UI 讀的資料先在上段定） | 同上 | I2、I3 |
-| I5 `v8-product-pvp-inventory-grid` | `slot` 改成 (x, y, r)（Codec 升版）；矩形放置規則；轉向；重量加總接 `EffectiveMovement` | **上段**：資料格式、Codec | 同上 | I4；重量要等技能研究的 `EffectiveMovement` 定案或在這一批先做只有重量一個來源的版本 |
+| ① `v8-arch-gyo2-kernel-relationship-general` | Kernel 通用 Relationship（`Registrar::Relationship<R>`）：帶資料、Exclusive、刪目標時的動作可選、一對一可選；用六個場景驗證（物品→容器、武器→持有者、玩家→隊伍、鎖定目標、載具座位、既有的 `ChildOf`）；兩家（Bevy、flecs）都有的進 Kernel；權威 A/B。範圍以 #387 的宣告為準 | **上段**：Kernel 的公開介面、DI-KS 改條文 | 照 #387 宣告 | 無 |
+| ② I1 `v8-product-pvp-item-entity` | 物品定義檔與模式表 `items`；武器實體（玩家生成之後才生成，玩家編號不變）；`ItemIn{玩家, 欄}` 建在 ① 上；`PlayerCombat` 的彈藥與時序搬到武器實體（`Magazine` 私人、`WeaponTiming`）；`UseWeapons` 改讀武器實體；**核心 PvP 也是**（U3），證明：位置、命中、血量逐位元相同，權威 digest 組成改變，照 #374 7.3 (a)／門宣告 9.3 的 A/B；`Magazine`、`WeaponTiming` 進回滾（U4） | **上段**：資料格式（定義檔、模式表）、交換內容（新 component 的 Codec）、核心 PvP 的 digest 組成 | Opus／high；Opus／high；Opus／high；Fable／high | ①；W1（先後看 #384 宣告） |
+| ③ `v8-arch-gyo2-weapon-switch`（#384） | `ActiveItem{slot, since}`、`PlayerInput` 的 `select`、G2 的收槍／拔槍；`ActiveItem` 進回滾（U4）；Patchwood AK。範圍以 #384 的宣告為準 | **上段**：wire（`PlayerInput` Codec）、回滾 | 照 #384 宣告 | ①、② |
+| I2 `v8-product-pvp-pickup-drop` | `OnGround`；`PickUpItems` 讀 `Interacted`；G 鍵丟下；`Walls` 排除地上的物品；死亡時的掉落規則（模式配置）；同一個 tick 兩人撿同一把由漏斗 System 固定順序（第 3.7 節）；防複製第 12.5 節的要求 1、4、6；守恆測試從這一批開始 | **上段**：決定性（同一步搶同一把）、權威 | Opus／high；Opus／high；Opus／high；Fable／high | ②、③（#375 已合併） |
+| I3 Engine 剩下的（代號開卡時取） | net 複製作者關係、目標晚到時等（K8；若 #387 的 Q3 把它併進 ①，這一件就移走）；遊戲能登記自己的 Client → Match 可靠訊息，請求帶編號、冪等（#361 Q6、防複製要求 2）；翻找要的「每 tick 每個玩家新增可見物品的上限」（現有的 `ValueBytesPerTick` 管不管得到，未確認，第 12.5.1 節） | **上段**：wire、net 的公開介面 | Opus／high；Opus／high；Opus／high；Fable／high | ①；可以和 ②、③ 並行 |
+| I4 `v8-product-pvp-containers` | 背包、胸掛（物品定義的 `container`）；欄位版容量（`ItemIn.slot` 是整數，U5）；可見性 System（背包裡的整個藏、正在搜的人看得到）；翻找（逐件翻出、時間與順序放模式配置，第 12.5.1 節）；搜屍體；搬動走可靠訊息；背包 UI；防複製六條全部寫進宣告、守恆測試＋重送／晚到／亂序＋突變（拿掉冪等、拆成兩步）；量「N 人同時翻找時每 tick 的流量與檢查時間」 | **上段**：資料格式、可見性規則、wire（UI 的部分是下段，可以拆成子批由 Sonnet 以上做，但 UI 讀的資料先在上段定） | Opus／high；Opus／high；Opus／high；Fable／high | I2、I3 |
+| I5 `v8-product-pvp-inventory-grid` | `slot` 改成 (x, y, r)（Codec 升版）；「放得下嗎」的規則 System；轉向；重量加總接 `EffectiveMovement`；不動 Kernel（U5） | **上段**：資料格式、Codec | 同上 | I4；重量要等技能研究的 `EffectiveMovement` 定案，或在這一批先做只有重量一個來源的版本 |
 | I6 `v8-product-pvp-armor` | 護甲定義的 `armor`；減傷的位置；耐久 | **上段**：判定 | 同上 | I4、G6、L4 |
-| I7 `v8-product-pvp-loot` | scene 的戰利品點、戰利品表（模式配置）、Match 擲骰（只在 Match）；撤離保留（局外資料的介面另開研究） | **上段**：scene 格式、內容比對（戰利品表進 `rulesDigest`、擲骰結果不進） | 同上 | I4、#375 |
+| I7 `v8-product-pvp-loot` | scene 的戰利品點（位置＋戰利品表名）、戰利品表（模式配置）、Match 開局擲骰生成物品實體（Server 配號、照一般實體複製）；固定物品才用 `Placed`（U6）；撤離保留：存檔點的 tick 與存哪一份寫明（防複製要求 5；局外資料的介面另開研究） | **上段**：scene 格式、內容比對（戰利品表進 `rulesDigest`、擲骰結果不進） | 同上 | I4 |
 
-- 模型與檔位照 `agents/navigator.md` 與 `agents/effort-gearbox.md`：上段不用小模型；ultracode 與純淨 Code Review 以外的實作、審查用 Opus；檔位 high（主力）。決定性的局部（I2 的搶同一把、I3 的關係維護）要不要升 xhigh，開那一批時照使用者 2026-11-19 的用法（xhigh 只在需要調查時用）判斷。
-- **I1 要先確認一件事**：武器實體在玩家之後生成，玩家的 `EntityId` 才不會變（`ShotRecord.target`、`HitRecord.attacker` 存的是玩家編號）。權威 digest 不含實體編號（門宣告 4.4），但命中紀錄的值含。
-- Codec 的升版照 G2、G6「交換內容在同一段一起改」（`animation-layers-ik-stance-research.zh-Hant.md:324`）：I2 的 `select` 和 G2 的切換狀態同一段。
+- 模型與檔位照 `agents/navigator.md` 與 `agents/effort-gearbox.md`：上段不用小模型；ultracode 與純淨 Code Review 以外的實作、審查用 Opus；檔位 high（主力）。①、③ 照各自宣告的指定。決定性的局部（I2 的搶同一把、I3 的冪等）要不要升 xhigh，開那一批時照使用者 2026-11-19 的用法（xhigh 只在需要調查時用）判斷。
+- **② 要先確認一件事**：武器實體在玩家之後生成，玩家的 `EntityId` 才不會變（`ShotRecord.target`、`HitRecord.attacker` 存的是玩家編號）。權威 digest 不含實體編號（門宣告 4.4），但命中紀錄的值含。
+- Codec 的升版照 G2、G6「交換內容在同一段一起改」（`animation-layers-ik-stance-research.zh-Hant.md:324`）：③ 的 `select` 和 G2 的切換狀態同一段。
+- 代號：① 由 `v8-arch-gyo2-kernel-relationship` 改成 `-general`，因為前者已是 11-23 的 `ChildOf`／`Children` 那一批（`v8-arch-gyo2-kernel-relationship-general-rename`）。I1～I7 的代號是暫定，開卡時再定。
+
+### 7.3 和研究時的推薦相比，改了的地方
+
+| 項目 | 研究時 | 決定後 | 根據 |
+|---|---|---|---|
+| Kernel 通用關係 | I3，排在 I4 之前；I1、I2 先用遊戲的一般 component | ①，排在最前；`ItemIn` 從 I1 起就是 Kernel 的關係，I4 不再有「改登記成關係」這一步 | U2 (a) |
+| 最小可玩版本 | I1＋I2 不改 Engine | 要先等 ① | U2 (a)（原話「可以等Kernel做完」） |
+| 換槍 | 和撿起、丟下一起在 I2 | 單獨一批 ③（#384） | `v8-arch-gyo2-inventory-u2-kernel-relationship` (3) |
+| 撿起、丟下 | I2 | 仍叫 I2，位置未定；卡片的看法：③ 之後、I4 之前（E／G 走每 tick 輸入，不需要可靠訊息） | 未排 |
+| net 兩件 | 和 Kernel 一起在 I3 | I3 只剩 net 的部分；K8 的時機看 #387 Q3 | #387 第 6.9 節 |
+| 防複製、翻找 | 沒有 | 寫進 I2、I3、I4、I7 的範圍 | U4、U4 追加 |
 
 ---
 
-## 8. 推薦總結
+## 8. 推薦總結（決定後）
 
-1. 物品＝實體；定義＝資料檔（片段由各玩法組讀）；實例狀態＝component。
-2. 位置＝物品身上一個「來源存目標」的 component，角色的格子就是裝備欄；研究時推薦先用遊戲的一般 component、容器批之前換成 Kernel 的通用關係，**使用者選了先做 Kernel 的通用關係（U2 (a)）**。不用 `ChildOf`。
-3. 可見性用現有的 net 機制；Engine 這一題不加東西。
-4. 回滾只包每 tick 輸入會改的值；撿、丟、搬由 Match 改、Client 不預測。
-5. 最小可玩版本 I1＋I2 不改 Engine；I3 是 Engine 的三件已點名機制，在 I4 之前。（使用者選 U2 (a)：Kernel 通用 Relationship 提前到 I1 之前，第 12 節。）
-6. 核心 PvP 的射釘槍也變成武器實體，開槍只有一條路。
+1. 物品＝實體（U1）；定義＝資料檔（片段由各玩法組讀）；實例狀態＝component。
+2. 位置＝物品身上的 `ItemIn{holder, slot}`，建在 Kernel 通用 Relationship 上（U2）；角色的格子就是裝備欄，不另做 `Loadout`。不用 `ChildOf`。
+3. 核心 PvP 的射釘槍也是武器實體，開槍只有一條路；核心 PvP 的結果逐位元相同，用 A/B 證明（U3）。
+4. 可見性用現有的 net 機制；回滾只包每 tick 輸入會改的值，撿、丟、搬由 Match 改、Client 不預測（U4）；防複製六條與守恆測試寫進背包各批的宣告；開容器逐件翻找、Engine 只給每 tick 的可見預算（U4 追加）。
+5. 第一個容器先做欄位，格子＋轉向＋重量在 I5，不動 Kernel（U5）。
+6. scene 放戰利品點，Match 開局擲骰生成；固定物品才用 `Placed`（U6）。
+7. 順序：① Kernel 通用 Relationship（#387）→ ② I1 → ③ 換槍（#384）→ ④ I2、I3、I4 起。
 
 ---
 
@@ -387,6 +409,8 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 
 ## 10. 要使用者決定的點
 
+（2026-11-29 全部已決定，見第 12 節；下表是研究時的比較，留作紀錄。）
+
 | 代號 | 問題 | 比過的選項 | 推薦 | 出處 |
 |---|---|---|---|---|
 | **U1**（已決定：(a)） | 物品是不是實體？ | (a) 每個物品一個實體；(b) 容器裡的是資料列、地上與身上的才是實體 | **(a)**：撤離射擊一定有套娃與搜別人的容器，(b) 兩件都要繞路；三種狀態轉換時編號與實例狀態不變 | 第 3.2 節；flecs `inventory_system/src/main.cpp:279-302`；Unity `ghost-groups.md:38-80`；Lyra [E2] |
@@ -394,7 +418,7 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 | **U3**（已決定：(a)） | 核心 PvP 的射釘槍也變成武器實體嗎？ | (a) 是，開槍只有一條路，核心 PvP 的 digest 組成變、結果不變（照 #374 7.3 (a) 證明）；(b) 否，背包開著才有武器實體，`PlayerCombat` 的彈藥留給核心 PvP（兩條開槍的路） | **(a)**：兩條路以後每改一次開槍都要改兩份；`v8-arch-gyo2-weapon-system-split` 已寫「武器 entity 掛玩家下自帶彈藥冷卻」；門宣告改 `PlayerInput` 也是同一種證明 | 第 7 節 I1；`HANDOFF.md:415`；門宣告 9.3 |
 | **U4**（已決定：(a)） | 回滾包不包含背包？ | (a) 只回滾每 tick 輸入改的值（`ActiveItem`、`Magazine`、`WeaponTiming`）；(b) 全部回滾、撿起也預測；(c) 都不預測 | **(a)**：換槍、開槍要馬上；撿起慢一個 RTT 各家都接受；預測裡增刪 component 難回滾正確 | 第 4.2 節；Unity `prediction-smoothing.md:43`、`ghost-spawning.md:40-50`；Lyra [G] |
 | **U5**（已決定：(a)） | 第一個容器的形狀？ | (a) 先欄位（I4），格子＋轉向＋重量在 I5；(b) 一開始就做格子 | **(a)**：欄位版先把容器、可見性、搬動、UI 的骨架跑通；格子只改 `slot` 的編碼與一個規則 System | 第 3.4 節；塔科夫（公開資料，未確認細節） |
-| **U6** | scene 裡的物品怎麼生成？ | (a) scene 放「戰利品點」，Match 開局擲骰生成（Server 配號），固定物品才用 `Placed`；(b) 全部照門的做法用 `Placed`，兩端都從 scene 放 | **(a)**：隨機戰利品不能讓 Client 事先知道；`Placed` 適合門那種兩端都該有、沒有秘密的東西 | 第 3.6 節；門宣告 1.3、5；Unity pre-spawned ghost（`PrespawnComponents.cs:9-33`，門宣告引用） |
+| **U6**（已決定：(a)） | scene 裡的物品怎麼生成？ | (a) scene 放「戰利品點」，Match 開局擲骰生成（Server 配號），固定物品才用 `Placed`；(b) 全部照門的做法用 `Placed`，兩端都從 scene 放 | **(a)**：隨機戰利品不能讓 Client 事先知道；`Placed` 適合門那種兩端都該有、沒有秘密的東西 | 第 3.6 節；門宣告 1.3、5；Unity pre-spawned ghost（`PrespawnComponents.cs:9-33`，門宣告引用） |
 
 卡片自己判的（照別家與已定規則，和別家不同時才問）：
 - 物品定義另成 `items/<item>/item.json`、引用 W1 的 `weapon.json`（Lyra Fragment 的形；W1 不改）。
@@ -416,7 +440,16 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 
 ## 12. 使用者的決定
 
-主會話轉交（side chat 2026-11-29，local_49ad55df）；正式紀錄在 `HANDOFF.md` 的 `v8-arch-gyo2-inventory-u1`、`v8-arch-gyo2-inventory-u2-kernel-relationship`（gyo2 365fcae2）。這一節照那兩列抄要點，以 HANDOFF 為準。
+主會話轉交（side chat 2026-11-29，local_49ad55df）；正式紀錄在 `HANDOFF.md` 的 `v8-arch-gyo2-inventory-u1`、`-inventory-u2-kernel-relationship`、`-inventory-u3`、`-inventory-u4`、`-inventory-u4-search-budget`、`-inventory-u5`、`-inventory-u6` 與 `-kernel-relationship-general-rename`（gyo2 f5db0cdc）。這一節照那幾列抄要點，以 HANDOFF 為準。
+
+| 代號 | 決定 | 本節 |
+|---|---|---|
+| U1 | (a) 每個物品一個實體 | 12.1 |
+| U2 | (a) 先在 Kernel 做通用 Relationship，`ItemIn` 建在它上面 | 12.2、12.3 |
+| U3 | (a) 核心 PvP 的射釘槍也變成武器實體 | 12.4 |
+| U4 | (a) 只回滾每 tick 輸入改的值；防複製六條；翻找與可見預算 | 12.5、12.5.1 |
+| U5 | (a) 第一個容器先做欄位 | 12.6 |
+| U6 | (a) scene 放戰利品點、Match 開局擲骰 | 12.7 |
 
 ### 12.1 U1：每個物品一個實體
 
@@ -438,18 +471,11 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 
 ### 12.3 決定後的批次順序
 
-```text
-背包與裝備（U2 (a) 之後）
-├─ ① high｜Kernel 通用 Relationship（另開卡、上段；先寫事前宣告、使用者核准）
-├─ ② high｜I1 武器實體掛玩家裝備欄（ItemIn；含核心 PvP 的射釘槍，U3 (a)）
-├─ ③ high｜換槍批 v8-arch-gyo2-weapon-switch（切 ActiveItem；宣告照常寫，標明排在 ①② 之後）
-└─ ④ high｜I4 起：背包、容器、搜屍體（之後 I5～I7 照第 7 節）
-```
+使用者定的順序：① Kernel 通用 Relationship（上段，先寫事前宣告、使用者核准）→ ② I1 武器實體掛玩家裝備欄（含核心 PvP 的射釘槍，U3 (a)）→ ③ 換槍批（切 `ActiveItem`；宣告照常寫，標明排在 ①② 之後）→ ④ 背包、容器、搜屍體（I4 起）。
 
-和第 7 節的推薦比，變的地方：
-- I3 裡的 Kernel 通用關係提前成 ①；`ItemIn` 從 I1 起就是 Kernel 的關係，I4 不再有「改登記成關係」這一步。
-- I3 剩下的兩件——net 複製關係、目標晚到時等（K8），與 Client → Match 的可靠訊息（#361 Q6）——這次的決定沒有點名位置。卡片的看法（不是決定）：K8 在 Client 第一次要收到 `ItemIn` 時就需要（② 或 ③，看 Client 何時要知道「哪一把在哪一欄」），可以在 ① 的事前宣告裡一起判斷要不要併入；可靠訊息仍在 ④ 之前。
-- 原 I2 裡的撿起、丟下這次沒有排位置；切換的部分由 ③ 做。
+- ① 的代號是 `v8-arch-gyo2-kernel-relationship-general`（事前宣告 #387）；原本寫的 `v8-arch-gyo2-kernel-relationship` 已是 11-23 的 `ChildOf`／`Children` 那一批，所以改名（`v8-arch-gyo2-kernel-relationship-general-rename`）。
+- ③ 是 `v8-arch-gyo2-weapon-switch`（#384）。
+- 各批的範圍與這次決定帶來的改動見第 7 節（7.2、7.3）。
 
 ### 12.4 U3：核心 PvP 的射釘槍也變成武器實體
 
@@ -518,6 +544,12 @@ Engine 這一側出現的詞只有「關係（relationship）」「私人 compon
 - **比過的**：(b) 一開始就做格子。
 - **理由**：先讓容器、可見性、搬動、搜屍體、UI、防複製的骨架單獨跑通，並驗證守恆（第 12.5 節）；格子只是一個規則 System。塔科夫的細節未查證（第 11 節）。
 
-### 12.7 U6
+### 12.7 U6：scene 放戰利品點，Match 開局擲骰生成
 
-side chat 還在問，等主會話轉交。
+正式紀錄在 `HANDOFF.md` 的 `v8-arch-gyo2-inventory-u6`。
+
+- **原話**：「照建議」。
+- **決定**：(a) scene 放「戰利品點」（位置＋戰利品表名），Match 開局由 Server 擲骰生成物品實體（Server 配號、照一般實體複製）；固定物品（任務道具）才用門宣告的 `Placed`。
+- **比過的**：(b) 全部用 `Placed`、兩端從 scene 放（Client 事先知道內容，也沒辦法每局隨機）。
+- **理由**：隨機戰利品不能讓 Client 事先知道；和 U4「物品只有 Server 生成」以及翻找的「晚送、防透視」一致；`Placed` 適合門這種兩端都該有、沒有秘密的東西（Unity 的 pre-spawned ghost 同理）。
+- 落在 I7（第 7.2 節）。
