@@ -11,6 +11,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -117,7 +118,7 @@ std::vector<Vec3> Skinned(const ModelData& model, const Model::Mesh& mesh, const
     return out;
 }
 
-const Model::Mesh& MeshNamed(const ModelData& model, const std::string& name) {
+const Model::Mesh& MeshNamed(const ModelData& model, const std::string_view name) {
     const auto found = std::find_if(model.meshes.begin(), model.meshes.end(),
                                     [&](const Model::Mesh& mesh) { return mesh.name == name; });
     INFO("mesh " << name);
@@ -635,7 +636,7 @@ Asset::CatalogEntry Entry(const std::string& id, std::optional<std::string> sett
     return entry;
 }
 
-const Asset::AssetRecord& Record(const Asset::AssetSnapshot& snapshot, const std::string& id) {
+const Asset::AssetRecord& Record(const Asset::AssetSnapshot& snapshot, const std::string_view id) {
     const Asset::AssetRecord* const record = snapshot.Find(Asset::AssetId(id));
     REQUIRE(record != nullptr);
     return *record;

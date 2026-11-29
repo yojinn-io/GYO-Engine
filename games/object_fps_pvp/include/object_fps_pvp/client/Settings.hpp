@@ -38,7 +38,7 @@ struct ClientSettings final {
     bool vsync = true;
     // The name the player chose; none: the machine's host name stands in (PlayerNameCandidate). An empty name is a
     // choice too: no name, so a display shows its fallback.
-    std::optional<std::string> name;
+    std::optional<std::string> name{};
     friend bool operator==(const ClientSettings&, const ClientSettings&) = default;
 };
 

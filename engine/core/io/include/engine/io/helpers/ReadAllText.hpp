@@ -17,7 +17,7 @@ namespace GYO::Engine::IO::Helpers {
             std::memcpy(s.data(), bytes.data(), bytes.size());
         }
         StripUtf8Bom(s);
-        return std::move(s);
+        return s;
     }
 
 } // namespace GYO::Engine::IO::Helpers

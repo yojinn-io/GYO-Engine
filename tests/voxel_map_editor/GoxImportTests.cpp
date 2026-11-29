@@ -112,7 +112,7 @@ struct GoxFile final {
         std::string out = "GOX ";
         Little(out, version);
         out += extraChunks;
-        std::string layers;
+        std::string layerChunks;
         std::int32_t next = 0;
         std::string blocks;
         for (const auto& layer : this->layers) {
@@ -145,9 +145,9 @@ struct GoxFile final {
             }
             if (layer.shape) Entry(data, "shape", "sphere");
             Little(data, 0);
-            Chunk(layers, "LAYR", data);
+            Chunk(layerChunks, "LAYR", data);
         }
-        return out + blocks + layers;
+        return out + blocks + layerChunks;
     }
 
     static void Chunk(std::string& out, const std::string& type, const std::string& data) {

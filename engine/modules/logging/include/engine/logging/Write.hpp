@@ -23,10 +23,10 @@ namespace GYO::Engine::Logging {
 // What the caller hands in; the Logger adds the time.
 struct Entry final {
     Level level{Level::Info};
-    std::string_view category;
-    std::string_view text;
-    std::span<const Field> fields;
-    std::string_view world;
+    std::string_view category{};
+    std::string_view text{};
+    std::span<const Field> fields{};
+    std::string_view world{};
     bool worldInterrupted{false};
 };
 

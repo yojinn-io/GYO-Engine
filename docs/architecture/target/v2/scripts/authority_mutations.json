@@ -521,13 +521,13 @@
   },
   {
    "id": "au-fp-skip-condition-taken",
-   "what": "the rollback's skipped-while-resimulating condition is taken into the fingerprint (5.5: rollback registrations are at one end only). Only it catches the condition filter",
+   "what": "the rollback's skipped-while-resimulating condition is taken into the fingerprint (5.5: rollback registrations are at one end only). Only it catches the condition filter (find/replace updated to the current code by v8-arch-gyo2-tech-debt-mutations-warning; the property is the same)",
    "guards": [
     "authority DI-A 5"
    ],
    "file": "engine/modules/authority/src/ServerAuthorityStrategy.cpp",
-   "find": "                if (!Rollback::IsSkipCondition(condition)) conditions.push_back(condition.Name());",
-   "replace": "                conditions.push_back(condition.Name());",
+   "find": "                if (!Rollback::IsSkipCondition(condition)) conditions.push_back(condition.Identity());",
+   "replace": "                conditions.push_back(condition.Identity());",
    "target": "gyo_authority_tests",
    "cases": "authority consistency: the rollback's skipped*",
    "expect": "\\[au\\-fp\\-skip\\-one\\-end\\]"

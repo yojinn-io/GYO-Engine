@@ -315,13 +315,13 @@ void HashValue(K::Hasher&, const ClientScreen&) {}
 // The Frame World's map while it becomes the arena's picture (ShowArena's state).
 struct ArenaPictureLoading final {
     // The map's asset id (ArenaContent::map).
-    std::string map;
+    std::string map{};
     A::AssetExecutor* jobs = nullptr;
-    A::Handle<VM::VoxelMapAsset> handle;
+    A::Handle<VM::VoxelMapAsset> handle{};
     // One job per region (the regions are made on as many threads as the executor has), and what each gave.
-    std::vector<PW::WorkerTask<std::optional<data::RegionPicture>>> regions;
-    std::vector<std::optional<std::optional<data::RegionPicture>>> made;
-    std::shared_ptr<const IM::ImageData> palette;
+    std::vector<PW::WorkerTask<std::optional<data::RegionPicture>>> regions{};
+    std::vector<std::optional<std::optional<data::RegionPicture>>> made{};
+    std::shared_ptr<const IM::ImageData> palette{};
 };
 void HashValue(K::Hasher&, const ArenaPictureLoading&) {}
 
@@ -952,8 +952,8 @@ K::SystemResult PoseViewmodel(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
                 characters->reloadSounded = combat.reloadEndTick;
                 const auto found = assets->clips.find(viewmodel.reloadSound);
                 if (found != assets->clips.end()) {
-                    if (const AU::Clip* clip = view->Get(found->second)) {
-                        static_cast<void>(sound->submitter->Play(AU::PlayRequest{*clip, TM::MonotonicClock::now(), viewmodel.reloadSoundGain,
+                    if (const AU::Clip* reloadClip = view->Get(found->second)) {
+                        static_cast<void>(sound->submitter->Play(AU::PlayRequest{*reloadClip, TM::MonotonicClock::now(), viewmodel.reloadSoundGain,
                                                                                  viewmodel.reloadSoundGain, false}));
                     }
                 }
@@ -1131,7 +1131,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         heardAt(cue, body.feet + Math::Vec3{0.0F, 0.5F * sim::BodyHeight(rules->body, body.crouched != 0), 0.0F});
     };
     // A door is heard from its leaf (a door's own walls do not occlude it: Blocked asks the map's).
-    for (const auto& [cue, at] : placedCues) heardAt(cue, at);
+    for (const auto& [cue, leaf] : placedCues) heardAt(cue, leaf);
     const double now = static_cast<double>(time->elapsed) / 1e9;
     std::set<K::EntityId> seen;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,

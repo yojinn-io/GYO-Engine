@@ -194,10 +194,10 @@
   },
   {
    "id": "or-runframe-no-gameinit",
-   "what": "O-1: RunFrame does not run game initialization first",
+   "what": "O-1: RunFrame does not run game initialization first (find/replace updated to the current code by v8-arch-gyo2-tech-debt-mutations-warning; the property is the same)",
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "    if (!gameInitRan_) {\n        if (auto ran = RunGameInit(); !ran) return ran;\n    }\n    // Each World: its \"in\" exchange functions, its round, its \"out\" ones (exchange declaration 5.1).\n    // A World breaking in its round stops here: neither its \"out\" nor any later World's exchange runs.\n    for (WorldSlot& slot : worlds_) {",
-   "replace": "    // Each World: its \"in\" exchange functions, its round, its \"out\" ones (exchange declaration 5.1).\n    // A World breaking in its round stops here: neither its \"out\" nor any later World's exchange runs.\n    for (WorldSlot& slot : worlds_) {",
+   "find": "    if (!gameInitRan_) {\n        if (auto ran = RunGameInit(); !ran) return ran;\n    }\n    // The generation gate as the frame begins: every World of the frame judges against it (O-14).\n",
+   "replace": "    // The generation gate as the frame begins: every World of the frame judges against it (O-14).\n",
    "target": "gyo_orchestration_tests",
    "cases": "O-1: insertions place*",
    "expect": "\\[or\\-gi\\-order\\-once\\] t \\| s \\| t \\| s",
@@ -1058,17 +1058,17 @@
   },
   {
    "id": "ur-select-dep-unchecked",
-   "what": "step 3 (unit registers): a carried unit's in-World dependency may be left out",
+   "what": "step 3 (unit registers): a carried unit's in-World dependency may be left out (find/replace updated to the current code by v8-arch-gyo2-tech-debt-mutations-warning; the property is the same; the register check stops at its first failing case, which is now follow_listed_without_dependency, added before disable_needed by v8-arch-gyo2-boot-logo, and it fails at the same check)",
    "file": "build/cmake/GyoUnitRegistry.cmake",
-   "find": "            if(NOT dep_library_only AND NOT dep IN_LIST selected)\n",
-   "replace": "            if(FALSE)\n",
+   "find": "            if(NOT dep_library_only AND NOT dep IN_LIST selected)\n                message(FATAL_ERROR \"gyo_product_units: '${name}' depends on",
+   "replace": "            if(FALSE)\n                message(FATAL_ERROR \"gyo_product_units: '${name}' depends on",
    "command": [
     "{cmake}",
     "-DGYO_UNIT_REGISTRY_TEST_WORK=build/target/_build/test/unit-registry-mutants",
     "-P",
     "tests/common/cmake/UnitRegistryTests.cmake"
    ],
-   "expect": "Invalid\\ unit\\ register\\ case\\ 'disable_needed'\\ was\\ accepted",
+   "expect": "Invalid\\ unit\\ register\\ case\\ 'follow_listed_without_dependency'\\ was\\ accepted",
    "timeout": 300
   },
   {
@@ -1752,9 +1752,9 @@
   },
   {
    "id": "ur-disable-not-default-allowed",
-   "what": "step 3 G-8 follow-up: DISABLE_MODULES may name a Module that is not carried by default",
+   "what": "step 3 G-8 follow-up: DISABLE_MODULES may name a Module that is not carried by default (find/replace updated to the current code by v8-arch-gyo2-tech-debt-mutations-warning; the property is the same)",
    "file": "build/cmake/GyoUnitRegistry.cmake",
-   "find": "        if(NOT default_on)\n            message(FATAL_ERROR \"gyo_product_units: DISABLE_MODULES names",
+   "find": "        if(NOT default_on AND NOT default_follow)\n            message(FATAL_ERROR \"gyo_product_units: DISABLE_MODULES names",
    "replace": "        if(FALSE)\n            message(FATAL_ERROR \"gyo_product_units: DISABLE_MODULES names",
    "command": [
     "{cmake}",
@@ -3246,28 +3246,28 @@
   },
   {
    "id": "or-exch-out-before-round",
-   "what": "RunFrame calls the \"out\" exchange functions before the round (5.1: in, round, out). Only it catches the out side's place (find/replace updated to the current code by v8-arch-gyo2-net-order-mutations; the property is the same)",
+   "what": "RunFrame calls the \"out\" exchange functions before the round (5.1: in, round, out). Only it catches the out side's place (find/replace updated to the current code by v8-arch-gyo2-net-order-mutations; the property is the same) (find/replace updated to the current code by v8-arch-gyo2-tech-debt-mutations-warning; the property is the same)",
    "guards": [
     "orchestration O-12",
     "exchange-declaration 5.1"
    ],
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "    if (auto exchanged = Exchange(slot.exchangeIn, world, \"in\"); !exchanged) return exchanged;\n    for (const std::string& schedule : slot.frame) {\n        if (auto ran = RunOn(slot, schedule, lease == nullptr ? \"RunFrame\" : \"WorldLease::RunRound\", lease); !ran) return ran;\n    }\n    // Judged once the whole frame list ran (an interrupted World is not written): nobody held, generation ends.\n    if (generating) {\n        const WorldGeneration* after = world.Resource<WorldGeneration>();\n        if (after != nullptr && !after->held) world.SetResource(WorldGeneration{.generating = false, .held = false});\n    }\n    // The exchange functions' \"out\", after the judgement: the \"out\" of the frame generation ended in reads it ended.\n    if (auto exchanged = Exchange(slot.exchangeOut, world, \"out\"); !exchanged) return exchanged;\n",
-   "replace": "    if (auto exchanged = Exchange(slot.exchangeIn, world, \"in\"); !exchanged) return exchanged;\n    if (auto exchanged = Exchange(slot.exchangeOut, world, \"out\"); !exchanged) return exchanged;\n    for (const std::string& schedule : slot.frame) {\n        if (auto ran = RunOn(slot, schedule, lease == nullptr ? \"RunFrame\" : \"WorldLease::RunRound\", lease); !ran) return ran;\n    }\n    // Judged once the whole frame list ran (an interrupted World is not written): nobody held, generation ends.\n    if (generating) {\n        const WorldGeneration* after = world.Resource<WorldGeneration>();\n        if (after != nullptr && !after->held) world.SetResource(WorldGeneration{.generating = false, .held = false});\n    }\n    // The exchange functions' \"out\", after the judgement: the \"out\" of the frame generation ended in reads it ended.\n",
+   "find": "    if (auto exchanged = Exchange(slot.exchangeIn, world, \"in\"); !exchanged) return exchanged;\n    for (const std::string& schedule : slot.frame) {\n        if (auto ran = RunOn(slot, schedule, lease == nullptr ? \"RunFrame\" : \"WorldLease::RunRound\", lease); !ran) return ran;\n    }\n    // Judged once the whole frame list ran (an interrupted World is not written): nobody held, generation ends --\n    // unless the Product's generation gate is held (O-14): then the World stays generating and only stops counting as\n    // loading on its own.\n    if (generating) {\n        const WorldGeneration* after = world.Resource<WorldGeneration>();\n        if (after != nullptr) {\n            CountHolding(slot, after->held);\n            if (!after->held && !gateHeld_.load(std::memory_order_acquire)) {\n                world.SetResource(WorldGeneration{.generating = false, .held = false});\n            }\n        }\n    }\n    // The exchange functions' \"out\", after the judgement: the \"out\" of the frame generation ended in reads it ended.\n    if (auto exchanged = Exchange(slot.exchangeOut, world, \"out\"); !exchanged) return exchanged;\n",
+   "replace": "    if (auto exchanged = Exchange(slot.exchangeIn, world, \"in\"); !exchanged) return exchanged;\n    if (auto exchanged = Exchange(slot.exchangeOut, world, \"out\"); !exchanged) return exchanged;\n    for (const std::string& schedule : slot.frame) {\n        if (auto ran = RunOn(slot, schedule, lease == nullptr ? \"RunFrame\" : \"WorldLease::RunRound\", lease); !ran) return ran;\n    }\n    // Judged once the whole frame list ran (an interrupted World is not written): nobody held, generation ends --\n    // unless the Product's generation gate is held (O-14): then the World stays generating and only stops counting as\n    // loading on its own.\n    if (generating) {\n        const WorldGeneration* after = world.Resource<WorldGeneration>();\n        if (after != nullptr) {\n            CountHolding(slot, after->held);\n            if (!after->held && !gateHeld_.load(std::memory_order_acquire)) {\n                world.SetResource(WorldGeneration{.generating = false, .held = false});\n            }\n        }\n    }\n    // The exchange functions' \"out\", after the judgement: the \"out\" of the frame generation ended in reads it ended.\n",
    "target": "gyo_orchestration_tests",
    "cases": "exchange: X-1 RunFrame*",
    "expect": "\\[or\\-exch\\-order\\] in net@A in game@A out net@A out logs@A out game@A a"
   },
   {
    "id": "or-exch-init-after-in",
-   "what": "RunFrame's game initialization runs after the Worlds' rounds, so after the first World's \"in\" (5.1: it comes before it). Only it catches that place (or-runframe-no-gameinit drops it) (find/replace updated to the current code by v8-arch-gyo2-net-order-mutations; the property is the same)",
+   "what": "RunFrame's game initialization runs after the Worlds' rounds, so after the first World's \"in\" (5.1: it comes before it). Only it catches that place (or-runframe-no-gameinit drops it) (find/replace updated to the current code by v8-arch-gyo2-net-order-mutations; the property is the same) (find/replace updated to the current code by v8-arch-gyo2-tech-debt-mutations-warning; the property is the same)",
    "guards": [
     "orchestration O-12",
     "exchange-declaration 5.1"
    ],
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "    if (!gameInitRan_) {\n        if (auto ran = RunGameInit(); !ran) return ran;\n    }\n    // Each World: its \"in\" exchange functions, its round, its \"out\" ones (exchange declaration 5.1).\n    // A World breaking in its round stops here: neither its \"out\" nor any later World's exchange runs.\n    for (WorldSlot& slot : worlds_) {\n        if (slot.lease) continue;  // lent to another thread: its holder runs it (O-13)\n        if (auto ran = RunRound(slot); !ran) return ran;\n    }\n",
-   "replace": "    // Each World: its \"in\" exchange functions, its round, its \"out\" ones (exchange declaration 5.1).\n    // A World breaking in its round stops here: neither its \"out\" nor any later World's exchange runs.\n    for (WorldSlot& slot : worlds_) {\n        if (slot.lease) continue;  // lent to another thread: its holder runs it (O-13)\n        if (auto ran = RunRound(slot); !ran) return ran;\n    }\n    if (!gameInitRan_) {\n        if (auto ran = RunGameInit(); !ran) return ran;\n    }\n",
+   "find": "    if (!gameInitRan_) {\n        if (auto ran = RunGameInit(); !ran) return ran;\n    }\n    // The generation gate as the frame begins: every World of the frame judges against it (O-14).\n    gateHeld_.store(gate_.Held(), std::memory_order_release);\n    // Each World: its \"in\" exchange functions, its round, its \"out\" ones (exchange declaration 5.1).\n    // A World breaking in its round stops here: neither its \"out\" nor any later World's exchange runs.\n    for (WorldSlot& slot : worlds_) {\n        if (slot.lease) continue;  // lent to another thread: its holder runs it (O-13)\n        if (auto ran = RunRound(slot); !ran) return ran;\n    }\n",
+   "replace": "    // The generation gate as the frame begins: every World of the frame judges against it (O-14).\n    gateHeld_.store(gate_.Held(), std::memory_order_release);\n    // Each World: its \"in\" exchange functions, its round, its \"out\" ones (exchange declaration 5.1).\n    // A World breaking in its round stops here: neither its \"out\" nor any later World's exchange runs.\n    for (WorldSlot& slot : worlds_) {\n        if (slot.lease) continue;  // lent to another thread: its holder runs it (O-13)\n        if (auto ran = RunRound(slot); !ran) return ran;\n    }\n    if (!gameInitRan_) {\n        if (auto ran = RunGameInit(); !ran) return ran;\n    }\n",
    "target": "gyo_orchestration_tests",
    "cases": "exchange: X-8*",
    "expect": "\\[or\\-exch\\-init\\-first\\] in game@A"
@@ -3540,14 +3540,14 @@
   },
   {
    "id": "wg-ends-while-held",
-   "what": "generation ends after a frame in which a System held (a half-built World starts). Only it catches the judgement reading held",
+   "what": "generation ends after a frame in which a System held (a half-built World starts). Only it catches the judgement reading held (find/replace updated to the current code by v8-arch-gyo2-tech-debt-mutations-warning; the property is the same)",
    "guards": [
     "orchestration O-14",
     "world-gen-declaration 判定 1"
    ],
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "        if (after != nullptr && !after->held) world.SetResource(WorldGeneration{.generating = false, .held = false});",
-   "replace": "        if (after != nullptr) world.SetResource(WorldGeneration{.generating = false, .held = false});",
+   "find": "            if (!after->held && !gateHeld_.load(std::memory_order_acquire)) {",
+   "replace": "            if (!gateHeld_.load(std::memory_order_acquire)) {",
    "target": "gyo_orchestration_tests",
    "cases": "O-14:*",
    "expect": "\\[wg\\-c2\\-held\\]"
@@ -3640,15 +3640,15 @@
   },
   {
    "id": "or-exch-out-before-judgement",
-   "what": "the \"out\" exchange functions run before generation's judgement, so the out of the frame generation ended in still reads it generating (W-2; C19). Only it catches the out's place against the judgement",
+   "what": "the \"out\" exchange functions run before generation's judgement, so the out of the frame generation ended in still reads it generating (W-2; C19). Only it catches the out's place against the judgement (find/replace updated to the current code by v8-arch-gyo2-tech-debt-mutations-warning; the property is the same)",
    "guards": [
     "orchestration O-12",
     "orchestration O-14",
     "exchange-declaration W-2"
    ],
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "    // Judged once the whole frame list ran (an interrupted World is not written): nobody held, generation ends.\n    if (generating) {\n        const WorldGeneration* after = world.Resource<WorldGeneration>();\n        if (after != nullptr && !after->held) world.SetResource(WorldGeneration{.generating = false, .held = false});\n    }\n    // The exchange functions' \"out\", after the judgement: the \"out\" of the frame generation ended in reads it ended.\n    if (auto exchanged = Exchange(slot.exchangeOut, world, \"out\"); !exchanged) return exchanged;\n",
-   "replace": "    if (auto exchanged = Exchange(slot.exchangeOut, world, \"out\"); !exchanged) return exchanged;\n    // Judged once the whole frame list ran (an interrupted World is not written): nobody held, generation ends.\n    if (generating) {\n        const WorldGeneration* after = world.Resource<WorldGeneration>();\n        if (after != nullptr && !after->held) world.SetResource(WorldGeneration{.generating = false, .held = false});\n    }\n",
+   "find": "    // Judged once the whole frame list ran (an interrupted World is not written): nobody held, generation ends --\n    // unless the Product's generation gate is held (O-14): then the World stays generating and only stops counting as\n    // loading on its own.\n    if (generating) {\n        const WorldGeneration* after = world.Resource<WorldGeneration>();\n        if (after != nullptr) {\n            CountHolding(slot, after->held);\n            if (!after->held && !gateHeld_.load(std::memory_order_acquire)) {\n                world.SetResource(WorldGeneration{.generating = false, .held = false});\n            }\n        }\n    }\n    // The exchange functions' \"out\", after the judgement: the \"out\" of the frame generation ended in reads it ended.\n    if (auto exchanged = Exchange(slot.exchangeOut, world, \"out\"); !exchanged) return exchanged;\n",
+   "replace": "    if (auto exchanged = Exchange(slot.exchangeOut, world, \"out\"); !exchanged) return exchanged;\n    // Judged once the whole frame list ran (an interrupted World is not written): nobody held, generation ends --\n    // unless the Product's generation gate is held (O-14): then the World stays generating and only stops counting as\n    // loading on its own.\n    if (generating) {\n        const WorldGeneration* after = world.Resource<WorldGeneration>();\n        if (after != nullptr) {\n            CountHolding(slot, after->held);\n            if (!after->held && !gateHeld_.load(std::memory_order_acquire)) {\n                world.SetResource(WorldGeneration{.generating = false, .held = false});\n            }\n        }\n    }\n",
    "target": "gyo_orchestration_tests",
    "cases": "exchange: X-9*",
    "expect": "\\[or\\-exch\\-generation\\] in generating \\| r \\| out generating \\| in generating \\| r \\| out generating \\| in generating \\| r \\| out generating"

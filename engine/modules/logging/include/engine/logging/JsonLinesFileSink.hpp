@@ -45,7 +45,7 @@ public:
 
 struct JsonLinesFileOptions final {
     // UTF-8. Ignored when both outputs are injected.
-    std::string path;
+    std::string path{};
     // Starts the file empty (it is truncated once, then opened to append).
     bool truncate{false};
     // Lines waiting for the writer; a line that finds this many is dropped. Positive.
@@ -57,8 +57,8 @@ struct JsonLinesFileOptions final {
     std::int64_t (*monoNs)() noexcept = nullptr;
     // Tests only: what the writer thread and the fatal path write to, instead
     // of the file at path. Both or neither.
-    std::shared_ptr<LineOutput> output;
-    std::shared_ptr<LineOutput> fatalOutput;
+    std::shared_ptr<LineOutput> output{};
+    std::shared_ptr<LineOutput> fatalOutput{};
 };
 
 class JsonLinesFileSink final : public Sink {

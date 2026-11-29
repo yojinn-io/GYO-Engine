@@ -35,13 +35,13 @@ struct LevelRule final {
 // at Install; the levels may change at run time with SetLevel.
 struct SinkFilter final {
     // Category prefixes the sink takes; empty takes every category.
-    std::vector<std::string> include;
+    std::vector<std::string> include{};
     // Category prefixes the sink never takes, checked after include.
-    std::vector<std::string> exclude;
+    std::vector<std::string> exclude{};
     // The minimum level of a category no rule in levels matches.
     Level minimum{Level::Info};
     // Per-prefix minimum levels; the longest matching prefix wins. Prefixes are distinct.
-    std::vector<LevelRule> levels;
+    std::vector<LevelRule> levels{};
 };
 
 struct SinkSetup final {
@@ -62,7 +62,7 @@ struct LoggerClock final {
 };
 
 struct LoggerOptions final {
-    std::vector<SinkSetup> sinks;
+    std::vector<SinkSetup> sinks{};
     // GYO::Engine::Base::Log's lines become records (the category and text as
     // given; Debug, Info, Warning and Error as the same levels).
     bool takeBaseLog{true};
@@ -80,7 +80,7 @@ struct LoggerOptions final {
     // Reserved at Install for the fatal path's text and JSON lines, so that
     // writing them allocates nothing unless a line is longer.
     std::size_t fatalLineCapacity{8192};
-    LoggerClock clock;
+    LoggerClock clock{};
 };
 
 class LoggerHandle;
