@@ -4,7 +4,7 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 
 這一頁**取代**[時間設計](rebuild-time-design.zh-Hant.md)第 11 節的批次表（那一張建立在「Kernel 管組裝、限制在 Kernel」的前提上，已過時）。新的前提是 2026-11-16～17 在邊界卡定的：Kernel 只做 ECS、另立編排層、時鐘與 tick 在時間的 Module、權威與回滾是作者可選的策略式 Module、每層一份職責清單（HANDOFF `v8-arch-gyo2-kernel-is-ecs-no-restrictions`、`-orchestration-layer-name`、`-clock-out-of-kernel`、`-rollback-module-strategy`、`-layer-duty-lists` 等）。舊卡回收了什麼、哪些不帶進來：[recovered-from-stale-cards.zh-Hant.md](recovered-from-stale-cards.zh-Hant.md)。
 
-每一批開工前都有事前宣告、經使用者核准；實作批的判定照 AGENTS §14。
+每一批開工前都有事前宣告、經使用者核准；實作批的停止條件與改判定的說明寫在該批的事前宣告。
 
 ---
 

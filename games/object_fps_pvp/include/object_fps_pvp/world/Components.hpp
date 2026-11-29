@@ -69,7 +69,16 @@ struct PlayerCombat final {
     friend bool operator==(const PlayerCombat&, const PlayerCombat&) = default;
 };
 
-// The Match's judgement of a player's last shot (written only at the Match).
+// A collider a shot answers for (a target, later a monster or a crate): when it is the first thing a shot meets,
+// JudgeShots names it in the ShotRecord (kind World, target the entity) and the set it belongs to decides what the hit
+// does. The core deals it no damage and knows no kind of it (overhead-ui declaration 3.5, O8 (a')). Not decision data,
+// not replicated: put at both ends from the scene.
+struct Shootable final {};
+void HashValue(K::Hasher&, const Shootable&);
+
+// The Match's judgement of a player's last shot (written only at the Match): kind Player, target the player hit (the
+// core dealt the damage); kind World, target the Shootable met (0: the floor, or a collider that is not Shootable), no
+// damage; kind Miss, target 0.
 struct ShotRecord final {
     std::uint64_t tick = 0;
     sim::ShotHitKind kind = sim::ShotHitKind::Miss;
