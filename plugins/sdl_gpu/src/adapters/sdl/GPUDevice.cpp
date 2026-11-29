@@ -983,8 +983,8 @@ struct GPUDevice::State {
 
     // A new frame to record: its number, and its timing begun over the last one (one per pass of commands, none
     // recorded). Submit and Capture call it before DrawFrame.
-    void BeginFrame(const R::RenderCommands& commands, const R::RenderShaders& frameShaders) {
-        BeginTiming(timing, ++framesRecorded, commands, frameShaders);
+    void BeginFrame(const R::RenderCommands& commands, const R::RenderShaders& frameNameTable) {
+        BeginTiming(timing, ++framesRecorded, commands, frameNameTable);
     }
 
     // Hands the frame recorded on cmd to the GPU with its fence, not waiting for it: the targets its passes drew on are
@@ -1343,18 +1343,18 @@ struct GPUDevice::State {
                 // name the device does not carry, draws nothing.
                 const bool linearTarget = on.space == R::ColourSpace::Linear;
                 const R::ShaderId id = linearTarget ? material->linear : material->encoded;
-                const EmbeddedShader* fragment = ShaderOf(id);
-                if (fragment == nullptr) {
+                const EmbeddedShader* shader = ShaderOf(id);
+                if (shader == nullptr) {
                     ++tally.skippedDraws;
                     tally.lastRefusal = id == R::ShaderId{} ? std::string("a material without a shader for this target's colour space")
                                                             : "no shader named " + NameOf(id) + " for a material";
                     continue;
                 }
-                GYO_ASSERT(fragment->stage == ShaderStage::Fragment && "a material's shader is a fragment shader");
-                GYO_ASSERT(fragment->resources.samplers == material->textures.size() && "a material has as many textures as its shader samples");
-                GYO_ASSERT(Abi::MaterialUniformBuffersAccepted(fragment->resources.uniformBuffers, !material->parameters.empty(), linearTarget) &&
+                GYO_ASSERT(shader->stage == ShaderStage::Fragment && "a material's shader is a fragment shader");
+                GYO_ASSERT(shader->resources.samplers == material->textures.size() && "a material has as many textures as its shader samples");
+                GYO_ASSERT(Abi::MaterialUniformBuffersAccepted(shader->resources.uniformBuffers, !material->parameters.empty(), linearTarget) &&
                            "a material's shader declares its parameters' uniform (when it has some) and, on a linear target, at most the linear colour's besides");
-                pushLinear = linearTarget && fragment->resources.uniformBuffers > Abi::MaterialParameterBuffers(!material->parameters.empty());
+                pushLinear = linearTarget && shader->resources.uniformBuffers > Abi::MaterialParameterBuffers(!material->parameters.empty());
                 GYO_ASSERT(material->parameters.size() % 16 == 0 && "a material's parameters are float4 lanes (a multiple of 16 bytes)");
                 GYO_ASSERT((!linearTarget || material->textures.size() <= Abi::kMaterialLinearTexturesAtMost) &&
                            "a material drawn on a linear target has at most four textures (LinearColourUniform's lanes)");
@@ -1373,7 +1373,7 @@ struct GPUDevice::State {
                     tally.lastRefusal = "a material's texture has no GPU texture, or is its pass's target";
                     continue;
                 }
-                output = MeshColour{fragment, on.format, draw.blend};
+                output = MeshColour{shader, on.format, draw.blend};
             }
             SDL_GPUGraphicsPipeline* pipeline = Pipeline3DFor(output, draw, tally.lastRefusal);
             if (pipeline == nullptr) {

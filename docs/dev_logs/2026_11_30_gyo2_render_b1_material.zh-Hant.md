@@ -41,6 +41,15 @@ Owner：渲染管線線 B1 的卡片。分支 `claude/gyo2-render-b1`（從 `gyo
 - **修訂 1 之後**（`431ac1b1` 之後的修正）：`render.*`、`sdl_gpu.*`（去掉 `budget`、`frames`）20/20；`ctest -L 'cpu|shader'` 重跑 **270/270**。
 - **L1**：見下面「L1」。
 
+## L1
+
+- **第一次**：手動 dispatch run `46288202135`（head `880eff71`，已併進 gyo2 的 `0f403e0b`）：**failure**。linux-x64 success、macos-arm64 success、**windows-x64 failure**。原因：#389 剛併進 gyo2 的警告計數擋下兩則新的 MSVC 警告 C4458（區域變數或參數遮住類別成員），基準裡 `GPUDevice.cpp` 的 C4458 是 0 則：
+  - `plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp:986`：`BeginFrame` 的參數 `frameShaders` 遮住成員 `State::frameShaders`。
+  - `plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp:1346`：`RecordMeshes` 的區域變數 `fragment` 遮住成員 `State::fragment`（2D pass 的 shader）。
+  - 本機（Apple clang）不出這種警告，所以本機的建置沒看到。
+- **修正**：改名，不用 pragma、不動基準。`BeginFrame` 的參數改成 `frameNameTable`（同 `DrawFrame` 的參數）；材質的 shader 改叫 `shader`（同 `RecordPassFullscreen` 的區域變數）。find 因而改寫的突變 3 個（`tm-frames-not-counted`、`tm-unmapped-recorded`、`mt-no-shader-not-counted`）。本機 `render.*`、`sdl_gpu.*`（去掉 `budget`、`frames`）20/20；重跑相關突變 10/10 killed（`gpu_debug` 的 3 個、`GPUDevice.cpp` 裡材質的 6 個、`gh-unlit-bytes`）。
+- **第二次**：見本批最後一個 commit 之後的回報（run id 寫在 PR）。
+
 ## 突變
 
 - 新 `tests/common/render/material_mutations.json`：**20 個**（宣告列 18 個裡「鍵不含材質」「選 variant 不看 `ColourSpace`」兩個是既有突變的改寫；多出的：pass 的材質一份一個、沒有那種 shader 不計數、有材質時狀態取 `Mesh3d` 的（設計審查 N1））。改的條文 RD-16、IN-1、RD-4、RD-12，共 4 條，門檻 20（README 基準 8）以內；每個的 `what` 寫了別的抓不到的錯。沒加的：資源數的斷言（Programmer Error，不加擋誤用的守衛）。

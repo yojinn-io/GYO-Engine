@@ -262,8 +262,8 @@
     "render-pipeline-declaration 17.6 RD-16"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                if (fragment == nullptr) {\n                    ++tally.skippedDraws;",
-   "replace": "                if (fragment == nullptr) {",
+   "find": "                if (shader == nullptr) {\n                    ++tally.skippedDraws;",
+   "replace": "                if (shader == nullptr) {",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu material: a material with no shader*",
    "expect": "\\[gm\\-no\\-variant\\-counted\\]"

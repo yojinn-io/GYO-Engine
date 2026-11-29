@@ -117,8 +117,8 @@
         "render-pipeline-declaration 15 判定 T2"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "BeginTiming(timing, ++framesRecorded, commands, frameShaders);",
-      "replace": "BeginTiming(timing, framesRecorded, commands, frameShaders);",
+      "find": "BeginTiming(timing, ++framesRecorded, commands, frameNameTable);",
+      "replace": "BeginTiming(timing, framesRecorded, commands, frameNameTable);",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu timing:*",
       "expect": "\\[tm\\-one\\-per\\-pass\\]|\\[tm\\-frames\\-count\\]"
@@ -130,8 +130,8 @@
         "render-pipeline-declaration 15 判定 T2"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "        BeginTiming(timing, ++framesRecorded, commands, frameShaders);\n    }",
-      "replace": "        BeginTiming(timing, ++framesRecorded, commands, frameShaders);\n        for (PassTiming& t : timing.passes) t.recorded = true;\n    }",
+      "find": "        BeginTiming(timing, ++framesRecorded, commands, frameNameTable);\n    }",
+      "replace": "        BeginTiming(timing, ++framesRecorded, commands, frameNameTable);\n        for (PassTiming& t : timing.passes) t.recorded = true;\n    }",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu timing:*",
       "expect": "\\[tm\\-unmapped\\-unrecorded\\]"
