@@ -156,10 +156,10 @@
     },
     {
       "id": "ci-plan-no-notice",
-      "what": "a skipped package is not announced",
+      "what": "a skipped package is not announced (find/replace updated to the current code by v8-arch-gyo2-tech-debt-mutations-warning; the property is the same)",
       "file": ".github/workflows/build-and-validate.yml",
-      "find": "echo \"::notice::No tool is registered",
-      "replace": "true \"::notice::No tool is registered",
+      "find": "echo \"::notice::No release tool is selected",
+      "replace": "true \"::notice::No release tool is selected",
       "command": [
         "{python}",
         "-B",
