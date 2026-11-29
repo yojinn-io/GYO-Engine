@@ -6,6 +6,8 @@
 
 修訂 2（2026-11-30）：A 已定為 (A1)（HANDOFF `v8-arch-gyo2-inventory-i1-a`，第 5 節）；B～E 仍待使用者決定。
 
+修訂 3（2026-11-30）：B 已定為 (B1)（HANDOFF `v8-arch-gyo2-inventory-i1-b`，第 5 節）；第 0.2 節的順序、第 2.1 節的總覽、第 2.2 節的關聯表照新順序改；第 2.1 節末寫明已知的空窗期。C～E 仍待使用者決定。
+
 出處：HANDOFF `v8-arch-gyo2-inventory-integration`（本份的職責與寫法）、`-weapon-data-a`／`-b`／`-c`／`-merge-into-i1`、`-save-loadout-rules`、`-authority-hash-not-fixed-needs`、`-relationship-mechanism-only`、`-inventory-u1`～`-u6`、`-inventory-u4-search-budget`、`-kernel-relationship-q1`～`-q6`、`-weapon-switch-review-1`～`-7`、`-weapon-switch-l`、`-dialogue-not-shop`；批次表 `rebuild-batch-plan.zh-Hant.md` 的「Kernel 通用 Relationship」那一列（I1 起的順序）；#387（`claude/gyo2-kernel-relationship-general`，head `a909f6ba`）、#384（`claude/gyo2-weapon-switch`，head `b9dfeb4e`）、#382 背包研究 `inventory-equipment-research.zh-Hant.md`。
 
 ---
@@ -35,7 +37,7 @@
 | `weapon.json` 寫上第一人稱、第三人稱定義檔，Client 從 `weapon.json` 找到它們 | `-weapon-data-c`（C3） | S1 |
 | 存檔放 Client，單機與聯機共用；分「身上」與「倉庫」，進場與結算只動「身上」；聯機進場時「身上」交給 Match、等 Match 回覆收到才從存檔刪；結算時 Match 傳回、Client 寫；中途退出＝死亡＝全丟；單機死亡、中途退出都不丟；Match 不留玩家資料、但有資料結構與 codec；新玩家沒有預設裝備，商人給射釘槍＋120 發（賣出價值 0、可重複領）；模式設定不放起始裝備、不限制能帶什麼；拿掉 Gateway D7 的存檔服務 | `-save-loadout-rules` | S7、第 2 節 |
 | 換槍只依賴「裝備欄裡有 N 把武器實體」；`ActiveItem` 固定登記、一律存在；只有一把時 `select` 不理；不設玩法組 | `-weapon-switch-review-2a`、`-2b` | S6、第 2 節 |
-| 順序：#387 → net 批 → I1（含 W1）→ 存檔批 → 換槍 #384 → I4 起；存檔批和換槍的先後沒另外指定 | `-weapon-switch-review-7`、`-weapon-data-merge-into-i1` | 第 2 節 |
+| 順序：#387 → net 批 #393 → I1（含 W1）→ I2 → 存檔批 → 換槍 #384 → I4 起；I1、I2、存檔批三批接著合、中間不插別批；存檔批和換槍的先後沒另外指定（2026-11-30 起；原本的 I1 → 存檔批 → 換槍、I2 在 I4 一組，由 B1 改掉） | `-weapon-switch-review-7`、`-weapon-data-merge-into-i1`、`-inventory-i1-b` | 第 2 節 |
 | 商店 NPC 的對話和商品是兩個系統；台本最多發事件 | `-dialogue-not-shop` | S9 |
 
 ### 0.3 兩條原則怎麼落到形狀上
@@ -47,7 +49,7 @@
 
 1. 共用的形狀有九個（S1～S9，第 1 節）。每一個寫明**誰定義**（第一個引入它的批）、**誰讀**、**誰之後會擴充**。
 2. I1 提供 S1～S6 與 S7 的 Match 端入口；存檔批提供 S7 的 Client 端與 wire、結算；撿起批提供 S8；商人批提供 S9；換槍只擴充 S6 與 S1 的欄位（第 2 節）。
-3. 要使用者決定的有 A～E 五點（第 5 節）；A 已定為 (A1)，B～E 待定。最大的一點是 **B：I1 合併後到「有人拿得到槍」之間有空窗**——不用過渡期寫法，就要決定空窗多長、哪幾批要緊接著合。
+3. 要使用者決定的有 A～E 五點（第 5 節）；A 已定為 (A1)、B 已定為 (B1)，C～E 待定。B 定的是 **I1 合併後到「有人拿得到槍」之間的空窗**：不用過渡期寫法，I1、I2、存檔批三批接著合；I1 合併到存檔批合併之間核心 PvP 不能實際遊玩，這是已知、使用者接受的空窗期（第 2.1 節末）。
 
 ---
 
@@ -82,12 +84,16 @@
 ├─ #387 Kernel 通用 Relationship｜提供 Registrar::Relationship<R>、RelationshipTarget<R>、Detach／Despawn、Many／One
 ├─ net 批｜提供 作者關係的複製（ItemIn 到 Client）、目標晚到時等
 ├─ I1（含 W1）｜提供 S1～S6、S7 的 Match 端入口；核心 PvP 的射釘槍變成實體
-├─ 存檔批｜提供 S7 的 Client 端、wire、回覆、結算；拿掉 D7
-├─ 撿起批 I2｜提供 S8、訓練圖的那一把
+├─ 撿起批 I2｜提供 S8、訓練圖的那一把（緊接 I1）
+├─ 存檔批｜提供 S7 的 Client 端、wire、回覆、結算；拿掉 D7（緊接 I2）
 ├─ 換槍 #384｜擴充 S1（hide/draw/automatic、AK）、S6（since、目標、select）
 ├─ 商人批｜提供 S9、彈藥物品（S2 的 stack、S3 的 Stack）
 └─ I4 起（容器、格子、護甲、戰利品）
 ```
+
+順序（B1，`-inventory-i1-b`）：#387 → net 批 #393 → I1（含 W1）→ I2 → 存檔批 → 換槍 #384 → I4 起。I1、I2、存檔批三批接著合進 gyo2，中間不插別批；存檔批和換槍誰先，使用者沒有指定。
+
+**已知的空窗期（使用者接受）**：I1 合併到存檔批合併之間，核心 PvP 不能實際遊玩——玩家進場時 S7 的清單沒有人填，所有人空手（I1 宣告第 3.4 節）。I1 合併到 I2 合併之間，訓練圖也拿不到槍；I2 合併後只有訓練圖撿得到。這段期間不做 PvP 實機試玩；測試與逐位元 A/B 直接給 S7 的清單，不受影響。空窗期靠三批接著合縮短，不靠過渡期寫法消掉（`-weapon-data-b` (2)）。結算的定義（決策點 C）也在存檔批，要存檔批合併、而且有結算，撿到的槍才帶得進核心 PvP。
 
 ### 2.2 關聯表
 
@@ -96,9 +102,9 @@
 | **#387 Kernel 通用 Relationship** | — | `Registrar::Relationship<R>`（`Registry.hpp:225`）、`RelationshipTarget<R>`（`Relationship.hpp:169`）、`OnTargetDespawn`（`:46`）、`SourcesPerTarget`（`:54`）、`RejectedRelationship`（`:247`）；來源只能插入或拿掉、不能就地寫（`:219`） | 物品、欄位的概念（P15） | 已實作，等 L1 |
 | **net 批 #393**（`v8-arch-gyo2-net-relationship`） | #387 | 作者宣告的關係在 Client 上照收到的寫（來源一律插入、目標側不複製）；目標還沒進 World 時等；給 I1 的契約：`ItemIn` 的 Codec 由遊戲寫、Mark `ItemIn` 不 Mark `HeldItems`、兩端目標側順序不保證相同（Q-C）、看不到持有者時物品沒有 `ItemIn`（Q-A） | 物品的規則、`ItemIn` 的 Codec | #387 之後、I1 之前 |
 | **I1**（`v8-arch-gyo2-inventory-i1`） | #387、net 批 | S1（W1）、S2、S3、S4、S5、S6；S7 的 Match 端入口（單機與聯機同一條）；`UseWeapons`、`JudgeShots`、重生、HUD、第一人稱與第三人稱改讀物品實體；C3 的 Client 讀法；`rulesDigest` 收 S1、S2 | Client 存檔、wire 上的「身上」、結算（存檔批）；`OnGround`、撿起（I2）；商人；換槍的收槍拔槍與 `select`（#384） | net 批之後 |
-| **存檔批**（`v8-arch-gyo2-save-loadout`） | I1 的 S2、S7 入口 | Client 存檔的「身上」與「倉庫」；聯機進場時把「身上」交給 Match、等回覆才刪；結算時 Match 傳回、Client 寫；單機進場讀、結算寫；**結算是什麼**（決策點 C）；拿掉 `PlayerSave.hpp`、`SaveSync.hpp`、`MatchSaves`（Gateway D7） | 物品的形狀（照 S2、S7） | I1 之後 |
-| **撿起批 I2**（`v8-product-pvp-pickup-drop`，#382 第 7.2 節） | I1 的 S3、S4、S5；交互（`Interaction.hpp`，`Interacted`） | S8；訓練圖 scene 的那一把（只在 `pvp_training_v1` 的 scene，玩法組只在 `sandbox` 模式開，`modes/sandbox.json:9-13`）；同一步兩人撿同一把的固定順序；守恆測試從這一批開始；死亡掉落的模式規則 | PvP 地圖擺武器 | I1 之後（和存檔批的先後：決策點 B） |
-| **換槍 #384** | I1 的 S1、S5、S6（裝備欄有 N 把） | AK；S1 的 `hide_seconds`、`draw_seconds`、`automatic`；S6 的 `since` 與目標；`PlayerInput.select`、hold `Fire`；第一人稱多把切換、第三人稱 `sockets`／`grip` | 裝備從哪裡來（照 S7）；`ActiveItem` 的存在與初值（I1） | I1 之後；和存檔批的先後未指定 |
+| **撿起批 I2**（`v8-product-pvp-pickup-drop`，#382 第 7.2 節） | I1 的 S3、S4、S5；交互（`Interaction.hpp`，`Interacted`） | S8；訓練圖 scene 的那一把（只在 `pvp_training_v1` 的 scene，玩法組只在 `sandbox` 模式開，`modes/sandbox.json:9-13`）；同一步兩人撿同一把的固定順序；守恆測試從這一批開始；死亡掉落的模式規則 | PvP 地圖擺武器 | I1 之後、緊接著合（B1）；存檔批之前 |
+| **存檔批**（`v8-arch-gyo2-save-loadout`） | I1 的 S2、S7 入口 | Client 存檔的「身上」與「倉庫」；聯機進場時把「身上」交給 Match、等回覆才刪；結算時 Match 傳回、Client 寫；單機進場讀、結算寫；**結算是什麼**（決策點 C）；拿掉 `PlayerSave.hpp`、`SaveSync.hpp`、`MatchSaves`（Gateway D7） | 物品的形狀（照 S2、S7） | I2 之後、緊接著合（B1）；和換槍的先後未指定 |
+| **換槍 #384** | I1 的 S1、S5、S6（裝備欄有 N 把） | AK；S1 的 `hide_seconds`、`draw_seconds`、`automatic`；S6 的 `since` 與目標；`PlayerInput.select`、hold `Fire`；第一人稱多把切換、第三人稱 `sockets`／`grip` | 裝備從哪裡來（照 S7）；`ActiveItem` 的存在與初值（I1） | I1、I2 之後；和存檔批的先後未指定 |
 | **商人批**（代號開卡時定） | I1 的 S2、S3、S7；存檔批（結算才寫進存檔）；交互 | S9；彈藥物品（`items/nail_ammo/item.json` 之類，S2 的 `stack`、S3 的 `Stack`）；備彈從身上扣的規則（決策點 D） | 對話台本的內容（`-dialogue-not-shop`） | 存檔批之後 |
 | **#367 模式配置** | — | 模式的規則表（`movement`、`damage`）與玩法組；**不列**武器、物品、起始裝備 | 能帶什麼 | `:181`、`:265` 的改寫在 I1 的 PR（決策點 E） |
 | **I4 起** | 以上 | 容器、翻找、格子、護甲、戰利品點 | — | #384 之後（批次表） |
@@ -154,7 +160,7 @@
 | # | 問題 | 選項 | 推薦 | 證據 |
 |---|---|---|---|---|
 | **A**（**已定：A1**） | `ActiveItem` 由誰引入 | **(A1) I1 引入 `ActiveItem{slot}`**（固定登記、初值＝第 1 個有武器的格），I1 的開槍就讀它；#384 只加 `since`、目標與 `select` (A2) 照 #384 原稿由換槍引入，I1 的開槍讀「主武器欄」 | **(A1)**。機制：(A2) 的「讀主武器欄」就是一種 `HeldWeapon()`，換槍時再拿掉——`-weapon-data-b` (2) 不要過渡期寫法。(A1) 的 `ActiveItem` 和 #384 定的初值規則相同（#384 第 4.2 節「生成或重生時，`slot`＝第 1 個有武器的欄」），換槍只是讓它會變。取捨：I1 多一個回滾、複製的 component；#384 的宣告要改一處（第 2.3 節）。**決定**：使用者選 (A1)，原話「照建議」；理由照使用者原則「不要用臨時做法，這個是整體設計」（`-weapon-data-b`）：I1 一開始就是最終形狀，換槍 #384 只在上面加收槍、拔槍的時間與 `select`（HANDOFF `v8-arch-gyo2-inventory-i1-a`） | #384 第 4.2 節；#382 第 3.3 節；HANDOFF `-inventory-i1-a` |
-| **B** | I1 合併後「有人拿得到槍」之前的空窗 | **(B1) I1 → I2（撿起＋訓練圖那一把）→ 存檔批，三批緊接著合**；這段期間 gyo2 上只有訓練圖拿得到槍（I2 之後），PvP 要等存檔批把「身上」帶進場；測試與 A/B 一律用 S7 入口給裝備，不受影響 (B2) 存檔批先於 I2：存檔批合了以後，「身上」還是空的（沒有撿起、沒有商人），要手寫存檔才有槍 (B3) 把存檔批的「身上」交接併進 I1 | **(B1)**。機制：照使用者的「只有訓練圖擺武器」，拿到第一把槍的路是撿起；「身上」要有東西，就得先有撿起再有結算。三批之間沒有任何暫時程式，空窗只是 gyo2 上的玩法暫時玩不到。(B2) 讓存檔批的驗收只能靠手寫存檔；(B3) 讓 I1 變得更大（I1 已含 W1）。取捨：(B1) 改了使用者定的順序（原本 I1 → 存檔批 → 換槍，I2 在 I4 一組），I2 要提前；空窗期間不做 PvP 實機試玩 | `-weapon-switch-review-7`；`-weapon-data-b` (3)；#382 第 7.1 節 |
+| **B**（**已定：B1**） | I1 合併後「有人拿得到槍」之前的空窗 | **(B1) I1 → I2（撿起＋訓練圖那一把）→ 存檔批，三批緊接著合**；這段期間 gyo2 上只有訓練圖拿得到槍（I2 之後），PvP 要等存檔批把「身上」帶進場；測試與 A/B 一律用 S7 入口給裝備，不受影響 (B2) 存檔批先於 I2：存檔批合了以後，「身上」還是空的（沒有撿起、沒有商人），要手寫存檔才有槍 (B3) 把存檔批的「身上」交接併進 I1 | **(B1)**。機制：照使用者的「只有訓練圖擺武器」，拿到第一把槍的路是撿起；「身上」要有東西，就得先有撿起再有結算。三批之間沒有任何暫時程式，空窗只是 gyo2 上的玩法暫時玩不到。(B2) 讓存檔批的驗收只能靠手寫存檔；(B3) 讓 I1 變得更大（I1 已含 W1）。取捨：(B1) 改了使用者定的順序（原本 I1 → 存檔批 → 換槍，I2 在 I4 一組），I2 要提前；空窗期間不做 PvP 實機試玩。**決定**：使用者選 (B1)，原話「照建議。」；I1、I2、存檔批三批接著合進 gyo2、中間不插別批，改了原本的順序（`-weapon-switch-review-7`）；I1 合併到存檔批合併之間核心 PvP 不能實際遊玩，是已知、使用者接受的空窗期（第 2.1 節末）（HANDOFF `v8-arch-gyo2-inventory-i1-b`） | `-weapon-switch-review-7`；`-weapon-data-b` (3)；#382 第 7.1 節；HANDOFF `-inventory-i1-b` |
 | **C** | 「結算」是什麼（`-save-loadout-rules`「在遊戲結算（現在還沒有）時寫入」） | **(C1) 存檔批定一個「結算」事件**，誰發由遊戲流程與模式規則定；這一輪：訓練圖（單機與聯機）的 Esc「撤離」＝結算；核心 PvP 沒有局的結束，聯機離開＝死亡＝全丟（照規則） (C2) 訓練圖離開不結算，只有之後的撤離點、局結束才結算（訓練圖撿的槍帶不走，要等商人或撤離模式） | **(C1)**。機制：沒有結算，撿到的槍永遠進不了存檔，B 的那條路走不通。現在的「撤離」只是回選單（`games/object_fps_pvp/docs/game-flow-declaration.zh-Hant.md:104`）。取捨：訓練圖聯機時 Esc 撤離就能把東西帶走，和「聯機中途退出＝死亡」的界線靠「撤離＝結算、斷線與強制關閉＝離開」分開——要使用者確認這條界線 | `-save-loadout-rules`；`game-flow-declaration.zh-Hant.md:104` |
 | **D** | 120 發彈藥（備彈）什麼時候變成物品 | **(D1) 商人批**一起做：彈藥物品（`stack`）、換彈從身上扣；I1 照現行「備彈無限、換彈補滿彈匣」 (D2) I1 就做備彈物品與扣除 | **(D1)**。機制：I1 要證明核心 PvP 結果逐位元相同（U3），現在核心 PvP 是無限備彈；備彈一改，結果就不同，證明要另寫。商人是第一個給彈藥的來源，備彈物品和它一起才有使用者。取捨：商人批之前「120 發」這個數字沒有地方放；核心 PvP 要不要也從身上扣備彈，到商人批時再定（是規則，可以放模式配置） | `-inventory-u3`；#382 第 4.2 節末段 |
 | **E** | #367 `mode-config-declaration.zh-Hant.md:181`、`:265` 要不要改寫 | **(E1) 在 I1 的 PR 一起改**：`:181` 的「之後 W1 加 `weapons`」改成「武器與物品是遊戲內容的安裝清單（統合宣告 S1、S2），模式不列」；`:265` 的 W1 那一列改寫成 I1，W3 那句照 `-weapon-switch-review-3` 的原文 (E2) 不改，在兩行旁加註指向本份 | **(E1)**。機制：已核准的宣告寫著和現行決定相反的做法，之後的卡讀到會照它做（#384 就照 `:265` 寫了「放進模式的清單」）；文件與同一條線一起改（批次的慣例）。取捨：改已核准的宣告，所以交使用者 | `mode-config-declaration.zh-Hant.md:181`、`:265`；`-weapon-data-b`；`-weapon-switch-review-3` |
