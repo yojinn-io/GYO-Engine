@@ -1,6 +1,6 @@
 # L1 的警告關卡：事前宣告（`v8-arch-gyo2-ci-warning-gate`）
 
-任務卡，2026-11-29。這一階段只寫事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high，不開子 agent。
+任務卡，2026-11-29。**2026-11-29 使用者在 side chat 審第 10 節：Q1～Q4 都「照建議」**（主會話轉來，記在 gyo2 HANDOFF 75bdee29 的 `v8-arch-gyo2-ci-warning-gate-q1`～`-q4`）。**這不是動工前核准**：核准前不寫實作程式，等使用者在主會話核准。作者 Opus 5.5／high，不開子 agent。
 
 決定的出處：`docs/architecture/target/v2/HANDOFF.md` 的 `v8-arch-gyo2-ci-warnings-baseline`、`v8-arch-gyo2-ci-warnings-maybe-uninit` 兩列；`docs/dev_logs/2026_11_29_gyo2_ci_warnings.zh-Hant.md` 第 4、5 節與附錄 A。
 
@@ -158,13 +158,15 @@ GitHub 的上限是每個 step 10 個 warning、10 個 error，每個 job 50 個
 
 ---
 
-## 10. 要使用者決定的
+## 10. 使用者的決定（2026-11-29，side chat，四題都「照建議」）
 
-| # | 問題 | 建議 |
-|---|---|---|
-| Q1 | 比對的鍵 | **B** 檔案＋種類，比不重複行數（第 2 節） |
-| Q2 | 數哪些 log | **B** `build.log`＋linux 的 `core-build.log`（第 3 節） |
-| Q3 | 少於基準時 | **B** 通過、出 notice（第 4 節） |
-| Q4 | 基準內警告的 annotation | **A** `::warning`（第 5 節） |
+| # | 問題 | 決定 | 理由（使用者審查時的說法，經主會話轉來） |
+|---|---|---|---|
+| Q1 | 比對的鍵 | **B** 檔案＋種類，比不重複的行數，不看行號（第 2 節） | 行號一移動，A 會讓 L1 無故變紅；B 漏判的情況很少見 |
+| Q2 | 數哪些 log | **B** `build.log`＋linux 的 `core-build.log`，只數編譯警告（第 3 節） | A 會漏掉 `core-build.log` 裡的新警告；把所有含 warning 的行都算進去，會連測試故意印出的 warning 字樣也算 |
+| Q3 | 少於基準時 | **B** 通過、出一則 notice，不強制調低基準（第 4 節） | 這 5 個 GCC 誤報會因為無關的改動消失又冒出來 |
+| Q4 | annotation | **A** 基準內 `::warning`；新增的 `::error`，並讓 job 失敗（第 5 節） | 已知的警告也一直看得到，呼應 `v8-arch-gyo2-ci-warnings-baseline` |
 
-第 1 節的基準清單（linux 5 個、macos 0、windows 0；不含 `Render.cpp:225`、C5051）也請一起確認。
+出處：gyo2 HANDOFF `v8-arch-gyo2-ci-warning-gate-q1`～`-q4`（75bdee29）。第 6 節的基準檔照 Q1 B 的形式（檔案×種類 → 不重複行數）。
+
+還沒定：動工前核准（使用者在主會話）。第 1 節的基準清單（linux 5 個、macos 0、windows 0；不含 `Render.cpp:225`、C5051）也在那時一起確認。
