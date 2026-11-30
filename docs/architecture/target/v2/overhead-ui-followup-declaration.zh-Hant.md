@@ -529,4 +529,5 @@ Linux（192.168.3.20）gcc-14，`ci-linux`；證據在主 checkout `build/eviden
 - 完整建置（merge `gyo2` f9cdf84e 之後，含 B4）：exit 0；`warning_gate.py check --platform linux-x64` 通過（`build-full.log`、`warn-full.txt`）。審查修正後重編的檔（`ClientWorld.cpp`、`HitFeedback.cpp`、`HitMarks.cpp` 與測試）0 個 `warning:`，門檻通過（`build-s4.log`、`build-final-inc.log`、`warn-final.txt`）。
 - `ctest -L "cpu|shader"`：273 項中 272 通過，失敗的 1 項是第 11.6 節那兩列（已改，`test-cpu.log`）；之後 `object_fps_pvp.{logic,world,client.*}` 6/6 通過（`test-s3.log`、`test-s4b.log`）。審查修正只動 Object_PvP 的 Client 與它的測試，其他測試沒有重跑。
 - Lavapipe 的 `-L gpu`：14/14 通過（`test-gpu.log`，審查修正之前；修正不碰 render）。
+- L1（dispatch，head 6c30d13f）：run 46479986706，linux-x64、macos-arm64、windows-x64 都 success，CI gate success。
 - 突變（D184：新的、find 在改動範圍、殺它的測試被改；這次把 #372 的全部一起重跑）：**54/54 killed**（`mut5.log`）。內容：#372 的 24 條 `pvp-overhead-*`（含 11.4 的 `pvp-overhead-settings-unchecked`）與 6 條 `pvp-marker-*`，這張卡的 24 條（含 11.4 的 `pvp-overhead-name-settings-unchecked`）。

@@ -41,7 +41,7 @@ Owner：11-30 試玩問題的任務卡。分支 `claude/gyo2-overhead-ui-followu
 ## 檢驗
 
 - Linux（gcc-14，`ci-linux`）：完整建置通過、警告門檻通過、改到的檔 0 個警告；`ctest -L "cpu|shader"` 只差那兩列（已改），之後 Object_PvP 6/6；Lavapipe `-L gpu` 14/14。證據在主 checkout `build/evidence/gyo2-overhead-ui-followup/`。
-- L1 三平台：推上去後 dispatch（結果記在宣告與 PR）。
+- L1 三平台：dispatch run 46479986706（head 6c30d13f）linux-x64、macos-arm64、windows-x64 都 success，CI gate success。
 - 沒跑：本機 macOS 建置；實機看畫面（瞄到才出的手感、停留秒數、縮小的下限、黃與紅好不好分、0.6 秒夠不夠）：交使用者 playtest。
 
 ## 已知、留給之後的
