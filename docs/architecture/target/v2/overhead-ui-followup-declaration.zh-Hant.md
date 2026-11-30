@@ -2,7 +2,9 @@
 
 任務卡，2026-11-30。這一階段只寫事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。HANDOFF 的來源列是 `v8-arch-gyo2-playtest-1130-findings`。
 
-行號以 `gyo2` f161c640 為準。
+行號以 `gyo2` f161c640 為準（修訂 1 時 merge 了 335feb23，只多了 HANDOFF 兩列，行號不變）。
+
+- **修訂 1**（2026-11-30）：使用者定了三點（第 9 節，HANDOFF `v8-arch-gyo2-overhead-ui-followup-n`、`-k1-k2`）：**N 選 A＋D**（不是卡片推薦的 C）：平常不顯示名字，準心對到才顯示，顯示的名字隨距離縮小；**K1 (a)**、**K2 (a)** 照推薦。第 0.3、0.4、1.4～1.8、3、4、5、7、8 節跟著改；第 1.2、1.3 節（選項與對照）留著當比過的紀錄。多了兩個決策點：「準心對到」的判定（R）與縮小的曲線（S）。修訂前的版本是 032e1378。
 
 ---
 
@@ -18,22 +20,25 @@
 
 | 前提 | 出處 |
 |---|---|
-| 頭頂 UI 畫在螢幕空間（HUD camera 1280×720），名字固定大小；被牆、門、靶子擋住時不顯示；敵方玩家與隊友只顯示名字、不顯示血條；靶子（代替怪物）照 Overwatch 交戰中才顯示血條 | #372 宣告（`overhead-ui-declaration.zh-Hant.md`）第 0.2、2.3、3.2、4.3 節；HANDOFF `v8-arch-gyo2-overhead-ui-o1`、`-names-targets`、`-o6-o8` |
+| 頭頂 UI 畫在螢幕空間（HUD camera 1280×720）；被牆、門、靶子擋住時不顯示（名字的「看得到就顯示、固定大小」由這份宣告改，0.3 節）；敵方玩家與隊友只顯示名字、不顯示血條；靶子（代替怪物）照 Overwatch 交戰中才顯示血條 | #372 宣告（`overhead-ui-declaration.zh-Hant.md`）第 0.2、2.3、3.2、4.3 節；HANDOFF `v8-arch-gyo2-overhead-ui-o1`、`-names-targets`、`-o6-o8` |
 | 射擊只在 Match 判（`JudgeShots` 掛 `OnServer`，`PvpWorld.cpp:1229`）；`ShotRecord`、`HitRecord`、`PlayerCombat` 由 Match 複製給 Client；Client 只預測自己的移動與開槍（`MovePlayers`、`UseWeapons`） | `games/object_fps_pvp/src/world/PvpWorld.cpp:1208-1230` |
 | 命中標記（準心旁的 X）看自己的 `ShotRecord`：`target != 0` 就出，打到頭用 `head_color` | `ClientWorld.cpp:1069`；`present/HitFeedback.hpp:106-125`；`ui/hit_feedback.json` |
 | 聲音模型維持現狀（O9 (a)：「這個聲音現在目前夠用了。沒必要擴大」） | HANDOFF `v8-arch-gyo2-overhead-ui-o9` |
 | 使用者原則：玩法數值是資料；Engine 只提供機制；不用臨時做法 | 卡片 brief（主會話轉交） |
 
-### 0.3 會推翻的一條（先講清楚）
+### 0.3 會推翻的兩條（先講清楚）
 
-#372 第 2.4 節第 3 點、第 8 節卡片自判：「**不設距離上限；名字看得到就顯示**」。理由是使用者 11-27 那句「遠了看不到血條，但是又能看到人，覺得怪怪的」。這次使用者試玩後說名字在遠處太顯眼，所以**名字**改成「看得清人才顯示」。**血條不變**：靶子（怪物）的血條仍照 Overwatch，交戰中就顯示、沒有距離條件（第 1.5 節，卡片自判，可改）。
+1. #372 第 2.4 節第 3 點、第 8 節卡片自判：「**不設距離上限；名字看得到就顯示**」。理由是使用者 11-27 那句「遠了看不到血條，但是又能看到人，覺得怪怪的」。這次使用者試玩後說名字在遠處太顯眼，又選了 A＋D：**名字**改成「準心對到才顯示、隨距離縮小」。
+2. #372 第 2.4 節第 4 點：「**不取瞄準時顯示**」（當時理由：來源互相矛盾、要每幀打選取射線）。使用者這次要的就是瞄準時顯示。
+
+**血條不變**：靶子（怪物）的血條仍照 Overwatch，交戰中就顯示，不看準心、不看距離（使用者的決定，HANDOFF `-n`）。
 
 ### 0.4 結論（一段話）
 
 **Engine 不改、協議不改、Match 不改。** 兩件都在 Client 的表現層：
 
-1. **名字**：固定大小照舊，但**依「那個人在畫面上有多高」淡出**（推薦 C，第 1.4 節）：人在畫面上高於 `visible_body_pixels` 時名字全亮，低於 `hidden_body_pixels` 時不顯示，中間線性淡出。用畫面上的大小而不是公尺，是因為使用者說的是「人物還看不清」：看不看得清看的是畫面上的大小，之後加瞄準鏡（FOV 變小）時，遠處的人被放大，名字也跟著出現。門檻放 `ui/overhead.json`。
-2. **擊殺**：命中標記在**這一槍讓對方死亡（或讓靶子壞掉）**時改用 `kill.color`（紅）、顯示 `kill.seconds`，放 `ui/hit_feedback.json`。「這一槍是擊殺」由 Client **從 Match 已經複製過來的權威資料推出**（被打的人 `PlayerCombat` 在這一槍的 tick 死亡、`HitRecord` 的 attacker 是自己），不預測、不加 wire 欄位（推薦 K1 (a)，第 2.2 節）。現在的爆頭色就是紅（`head_color [1.0, 0.25, 0.2]`），和擊殺紅撞色，所以爆頭色要換（K2，第 2.5 節）。
+1. **名字**（N＝A＋D，使用者已選）：**平常不顯示**；世界 camera 正中（準心）的射線**先碰到**某個人時才顯示，準心離開後短暫停留再淡出；顯示的名字**隨距離縮小**，有下限。射線對「牆＋門＋靶子＋畫出來的其他玩家的判定形狀」取最近的，所以牆後的人瞄不到、名字不會穿牆，也不能拿來找人（推薦 R-a，第 1.5 節）。縮小用反比＋下限（推薦 S1，第 1.6 節）。停留秒數、縮小的參數放 `ui/overhead.json`。
+2. **擊殺**（K1 (a)、K2 (a)，使用者已選）：命中標記在**這一槍讓對方死亡（或讓靶子壞掉）**時改用 `kill.color`（紅）、顯示 `kill.seconds`，放 `ui/hit_feedback.json`。「這一槍是擊殺」由 Client **從 Match 已經複製過來的權威資料推出**（被打的人 `PlayerCombat` 在這一槍的 tick 死亡、`HitRecord` 的 attacker 是自己；靶子看 `brokenTick`），不預測、不加 wire 欄位。爆頭色從紅改黃（白＝打中、黃＝爆頭、紅＝擊殺）。
 
 ---
 
@@ -60,7 +65,7 @@
 
 名字是白色、固定大小，人越遠越小，名字就越比人顯眼。這就是「人物還看不清的時候，就看到碩大的名字」。
 
-### 1.2 選項
+### 1.2 選項（比過的紀錄；使用者選了 A＋D，見 1.4）
 
 前提：**作者能處理的**（遊戲層的表現規則與資料）。Engine 已有的機制（`WorldToViewport`、`ViewportToWorld2d`、HUD 的 `Sprite`）都夠用。
 
@@ -91,48 +96,104 @@
 
 **看到的共通點**：寫實射擊多半根本不給敵人名字；給的話，靠「瞄到」（D）或「距離」（B）收斂。用畫面上的大小（C）決定名牌的，在別家遊戲裡沒查到直接的例子；C 取的是 Bevy 引擎自己的做法（用畫面上的大小決定畫法），用來實現使用者說的「看得清人」。
 
-### 1.4 推薦：**C**（依畫面上的高度淡出）
+### 1.4 決定：**A＋D**（修訂 1）
 
-理由：
+使用者選 A＋D，不是卡片推薦的 C（HANDOFF `v8-arch-gyo2-overhead-ui-followup-n`，第 9 節）。原話：「N：我想選 A、D否則，偵查完全可以靠名字來做了。」
 
-1. 使用者的問題是「人還看不清，名字先看到」。B 用公尺近似「看不看得清」，C 直接量它。兩者在現在（FOV 固定、沒有瞄準鏡）效果接近；差在之後：FOV 設定、瞄準鏡、大型怪物，B 都得另加規則，C 不用（不用之後再補，`gyo2-mechanism-not-conservative`）。
-2. 不選 A：縮小的字還是在那裡，遠處仍是一個「那裡有人」的提醒，只是變小。
-3. 不選 D／E：違反「隊友也要顯示名字」的使用者決定（近處的隊友沒瞄就沒名字），又要每幀選取射線；E 的「瞄到才出」在 PvP 仍是提醒。
-4. 不加 Engine 機制：`WorldToViewport` 已有，只多算一個點。
+**side chat 的理解（請使用者再確認一次）**：
 
-**初始值**（資料，試玩再調）：`visible_body_pixels` 36（約 23 m）、`hidden_body_pixels` 18（約 47 m）。在 47 m 外人和名字一樣高的時候名字已經完全不見；23 m 內照現在全亮。`pvp_arena` 的尺寸裡，近距離交戰照舊看得到名字。
+- **平常不顯示名字**；**準心對到那個人時才顯示**（D）。
+- 顯示出來的名字**隨距離縮小**（A）。
+- 名字只用來確認「瞄到的是誰」，**不能拿來找人**，也不能拿來確認「哪裡有人」。
 
-### 1.5 做法（C）
+side chat 用這段話向使用者確認過；使用者沒有否認、直接往下回答了 K1、K2，但也沒有明說「對」。這份宣告照這個理解寫，交核准時請使用者再看一次。
 
-**資料**：`ui/overhead.json` 升到 `version` 2，`name` 加兩欄：
+**理由**（使用者的）：名字在沒瞄到人時也看得到，就能靠名字偵查（遠處冒出一個名字，就知道那裡有人）。C 雖然在遠處淡掉，近中距離仍會先看到名字、才看到人。
+
+**推翻的**：#372 第 2.4 節第 3 點與第 8 節「不設距離上限；名字看得到就顯示」（0.3 節），以及 #372 第 2.4 節第 4 點「不取瞄準時顯示」。**不推翻的**：血條照 #372（交戰中顯示，不看準心、不看距離）；被擋住不顯示照 #372。
+
+### 1.5 「準心對到」怎麼判定（R）
+
+前提：**作者能處理的**（遊戲層的表現規則）。Engine 已有的機制：`Physics3d::CastRay` 對單一形狀（Capsule、Cuboid、BoxSet，`engine/modules/physics_3d/include/engine/physics_3d/Queries.hpp:94`）；Frame 已經在每個畫出來的玩家身上用這一幀的姿勢擺判定形狀（`PoseCharacters` 裡的 `PlaceHitShapes`，`ClientWorld.cpp:854-862`，現在只留頭的中心）；擋物 `client::Occluders`（地圖的牆＋門＋靶子，`client/Overhead.hpp:46-60`）。
+
+**準心在哪裡**：HUD 的準心畫在畫面正中（HUD camera 的原點），所以「準心對到」＝**世界 camera 的正中那條射線**先碰到的東西。和開槍的射線（`ViewRay`，照玩家控制的視角）只差在受擊的鏡頭晃動（只在 render camera，`present/HitFeedback.hpp:127-150`，0.25 秒、約 1°）；用畫面上的準心，是因為名字要回答「我畫面上準心下的是誰」。卡片自判，可改。
+
+| # | 判定 | 被擋住 | 好處 | 壞處 |
+|---|---|---|---|---|
+| **R-a** | **細射線**：從世界 camera 沿畫面正中打一條射線，對「牆（`BoxSet`）＋門與靶子的長方體＋每個畫出來的其他玩家的判定形狀（膠囊）」取最近的命中；命中的東西有 `Overhead` 就是「瞄到它」 | **自然包含**：先碰到牆，就瞄不到牆後的人；前面的人擋住後面的人 | 和「子彈會打到誰」同一種判斷，最不能拿來偵查：要準心已經壓在人身上才出名字，這時你已經看到人了 | 遠處的人很細，準心稍偏就沒名字（靠下面的 `linger_seconds` 緩和）；每幀多一條射線＋幾個膠囊（玩家只有幾個） |
+| R-b | **畫面上的半徑**：錨點（或身體中心）在畫面上離準心 ≤ `aim.radius_pixels` 的人，取最近的一個；另打一條遮擋射線（`client::Occluded`） | 要另打 | 容易對到，遠處也一樣寬 | **能拿來偵查**：準心掃過一片草叢或暗處，半徑內「沒注意到的人」會冒出名字。這正是使用者要擋的。畫面上固定半徑在遠處等於世界裡很寬 |
+| R-c | **射線＋判定形狀加粗**：R-a，但每個膠囊半徑加 `aim.margin_metres` | 同 R-a | 比 R-a 好對 | 加粗的量在遠處也一樣（世界單位），對細的遠處目標幫助有限；多一個要調的數 |
+
+**推薦 R-a＋短暫停留**：
+
+- **R-a** 最符合使用者的理由（名字不能用來找人）：準心壓在人身上才有名字。
+- **停留**：準心離開後，名字照 `aim.linger_seconds` 留著、再用 `aim.fade_seconds` 淡出；準心掃過一下就閃一下的問題由它解決。再對到同一個人就回到全亮。初始值 0.3 秒＋0.2 秒（資料，試玩再調）。
+- **射程**：到世界 camera 的 far（150 m，`ClientWorld.cpp:153`）為止；畫不出來的東西本來就瞄不到。不另加資料。
+- **判定形狀用 Frame 畫出來的姿勢**（和 #372 的「看畫出來的東西」同一個原則；Match 判子彈用的是 Match 的姿勢，兩者可能差一點，名字回答的是「畫面上的是誰」）。`ClientCharacters` 從「只留頭的中心」改成留這一幀所有的判定形狀（頭的中心從裡面取）。
+- **自己**不算（射線從自己的眼睛出發，自己的身體不在候選裡）。
+
+**純函式**：`client::AimedAt(ray, occluders, shapes) → EntityId`（0：沒瞄到人，或先碰到牆）。牆的 owner 是 0；門、靶子的長方體帶 owner（#372 已有 `OccluderBox::owner`）；玩家的膠囊帶玩家的實體。
+
+### 1.6 名字隨距離縮小（S）
+
+名字只在瞄到時出現，縮小是為了讓遠處的名字不蓋過人（使用者選的 A）。距離＝世界 camera 到錨點。
+
+| # | 曲線 | 好處 | 壞處 |
+|---|---|---|---|
+| **S1** | **反比、有下限**：比例＝`clamp(full_metres / d, min_scale, 1)` | 近處像貼在世界裡一樣跟著透視變小；下限讓字還讀得出來 | 到下限之後就不再變小 |
+| S2 | 線性：`near_metres` 內 1、`far_metres` 外 `min_scale`、中間線性 | 好理解 | 和透視不一樣，近處縮得太慢或太快；多一個數 |
+| S3 | 照畫面上的高度（第 1.2 節 C 的量法）：比例＝`clamp(人在畫面上的高度 / ref_pixels, min_scale, 1)` | 之後加瞄準鏡（FOV 變小）時，放大看的人名字也跟著變大 | 使用者說的是「隨距離」；FOV 固定的現在和 S1 一樣 |
+
+**推薦 S1**：直接是使用者說的「隨距離縮小」；現在 FOV 固定，S3 的好處用不到，等有瞄準鏡時再看要不要換（換的時候只動這個純函式與資料）。
+
+**初始值**（資料，試玩再調）：`full_metres` 10、`min_scale` 0.6。10 m 內字高 18；17 m 起到下限（字高約 11，還讀得出來）。
+
+**縮小怎麼畫**：文字圖照 #372 的快取（名字不變就不重畫），名牌實體的 `Transform` 縮放；不用每種大小各畫一張文字圖。
+
+### 1.7 資料、套用範圍、和既有的關係
+
+**資料**：`ui/overhead.json` 升到 `version` 2：
 
 ```json
-"name": { "text_pixels": 18, "color": [1.0, 1.0, 1.0], "visible_body_pixels": 36, "hidden_body_pixels": 18 }
+"name": { "text_pixels": 18, "color": [1.0, 1.0, 1.0],
+          "aim": { "linger_seconds": 0.3, "fade_seconds": 0.2 },
+          "scale": { "full_metres": 10.0, "min_scale": 0.6 } }
 ```
 
-讀取錯誤（照 `ParseOverheadSettings` 的既有寫法，說哪一欄）：缺欄、不是數字、負數、`visible_body_pixels` 不大於 `hidden_body_pixels`。單位是 HUD 單位（和 `text_pixels` 同一個尺，1280×720）。
+讀取錯誤（照 `ParseOverheadSettings` 的寫法，說哪一欄）：缺欄、不是數字、秒數負數、`full_metres` 不是正數、`min_scale` 不在 (0, 1]。
 
-**`Overhead` 多一個點**：`base`（世界座標，被標示那個東西的底）。
+**System**：
 
-| 來源 System | `anchor`（照舊） | `base`（新） |
-|---|---|---|
-| `TagPlayerOverheads` | 頭的中心＋`head_clearance_metres` | 頭的中心往下到腳（`PlayerBody::feet` 經 Frame 的姿勢；蹲下、倒地時跟著變矮） |
-| `TagTargetOverheads` | 頂面中心＋`head_clearance_metres` | 底面中心（scene 的 `at`） |
+| System | 改什麼 |
+|---|---|
+| `PoseCharacters` | `ClientCharacters` 留這一幀每個畫出來的玩家的所有判定形狀（現在只留頭的中心） |
+| `AimNames`（新，Main／PostUpdate，camera 的 `kUpdateSet` 與 transform 的 `kPropagateSet` 之後、`ShowOverheads` 之前） | 用這一幀的世界 camera 做 `AimedAt`；記「最後一次瞄到誰、什麼時候」（Frame 的 Resource `AimedName`，只記一個；換人時舊的立刻消失，不和新的一起留著） |
+| `ShowOverheads` | 名字的 alpha＝`present::AimedNameAlpha(瞄到的時間, now, settings)`（瞄著＝1；離開後 `linger` 內 1，`fade` 內線性到 0）；比例＝`present::NameScale(d, settings)`；血條照舊 |
 
-**畫面上的高度**：`ShowOverheads` 對 `base` 與「頂」（`anchor` 減掉 clearance；或由來源 System 直接給 `top`，實作時照程式選一個寫法，不改意思）各做 `WorldToViewport`→`ViewportToWorld2d`，取兩點在 HUD 上的距離。`base` 換不出來（在鏡頭後面、比 near 近）時，**名字照全亮**：只有那個東西非常近、下半已經在鏡頭外時才會這樣，不做投影的近似。用 N3 釘住這一條。
-
-**純函式**：`present::NameAlpha(bodyPixels, settings)`：≥ visible → 1；≤ hidden → 0；中間線性。
-
-**套用範圍（卡片自判，可改）**：
+**套用範圍**：
 
 | 對象 | 名字 | 血條 |
 |---|---|---|
-| 敵方玩家、隊友 | 照 C 淡出 | 沒有（照舊） |
-| 靶子（怪物的代替） | 照 C 淡出（同一套規則：行為統一） | **照舊**：`engaged`／`always` 的方針，不看距離（0.3 節） |
+| 敵方玩家 | 瞄到才顯示、隨距離縮小 | 沒有（照舊） |
+| 隊友 | 同上（**現在沒有隊伍**；有隊伍時要不要改成常駐，到時再定，不在這次） | 沒有（照舊） |
+| 靶子（怪物的代替） | 同上（行為統一；只有 `always` 的大靶子有名字） | **照舊**：`engaged`／`always`，不看準心、不看距離 |
 
-靶子的名字只有 `always` 的大靶子有（「大きな的」1.2×2.4 m），它在畫面上比人高，同距離下比人晚消失，這是 C 想要的（大東西遠一點也看得清）。
+**和既有的關係**：
 
-**和既有的關係**：名字的 alpha 是 0 時不擺名字的 `Sprite`；血條照舊（名字與血條本來就是兩個部件，`OverheadPart`）。被擋住的判斷順序不變（先便宜的，最後射線）：名字 alpha 0、血條 alpha 0 時不打遮蔽射線（#372 第 4.2 節的規則照舊）。
+- 被擋住：R-a 的射線先碰到牆就瞄不到，所以名字不會穿牆。#372 的 `PlaceOverhead` 遮蔽（錨點在頭上 0.35 m）照舊套在整個名牌上，不拿掉（血條還要它）。
+- 名字 alpha 0、血條 alpha 0 時不擺名牌、也不打遮蔽射線（#372 第 4.2 節照舊）。
+- 名字在血條上方（`ShowOverheads` 的 `lift`，`ClientWorld.cpp:1414`）；名字消失時血條的位置不動。
+
+### 1.8 別家「瞄準才顯示名字」
+
+| 誰 | 做法 | 查證 |
+|---|---|---|
+| Counter-Strike 2／CS:GO | `hud_showtargetid`：準心對到敵人時顯示名字，預設開；Danger Zone 另有「在多遠內才顯示」 | △（第 1.3 節的出處） |
+| Battlefield 6 | 標記要用準心對準、有距離與角度限制，看不見時消失 | △（第 1.3 節） |
+| Source SDK 的 `CTargetID`（hl2mp 的 HUD） | 每幀從眼睛打一條射線，打到玩家就在準心下顯示名字 | **未確認**（憑記憶；Source SDK 不在本機） |
+| Halo、Destiny | 準心對到敵人時顯示名字（Destiny 還有血條），隊友常駐 | **未確認**（憑記憶） |
+
+**看到的共通點**：「瞄到才顯示」的一派，判定是準心下的那一個（射線）；R-a 就是這個做法。範圍與停留秒數沒查到。
 
 ---
 
@@ -159,7 +220,7 @@
 | (b) | `ShotRecord` 加一欄 `killed`（Match 的 `JudgeShots` 寫），Codec 2 → 3 | **改**（wire 與 protocol hash；I1 #390 也要升 `PlayerCombat` 的 Codec） | 也是權威；和自己的 `ShotRecord` 同時到，不用等別人的資料 |
 | (c) | Client 自己預測（Client 也打射線判死活） | 不改 | Client 沒有對手姿勢的 lag compensation，會判錯；判錯要收回「紅」，比沒有更糟。別家也不這樣做（2.4） |
 
-**推薦 (a)**。理由：
+**推薦 (a)；使用者已選 (a)**（「K1、K2照建議。」）。理由：
 
 1. 不改協議、不改 Match：這張卡是 Client 表現層（下段），brief 說「需要改協議就停下回報」；(a) 證明不需要。
 2. 「誰殺的」Match 已經寫在 `HitRecord.attacker`；同一個 tick 兩個人打同一個人時，`JudgeShots` 照 EntityId 順序判，**第一個把血打到 0 的人**之後，對方已經不是 `Alive`，後面的人的射線不再算它（`PvpWorld.cpp:497`），所以 `HitRecord.attacker` 就是唯一的兇手。只看「自己的 `ShotRecord.target` 死了」會讓同一步也打中、但沒殺的人也看到紅，所以 `attacker == 自己` 這一條是必要的。
@@ -199,7 +260,7 @@
 | (b) | 擊殺紅；爆頭也維持紅，擊殺只靠秒數長一點來分 | 改最少，但「紅＝擊殺」不成立，使用者的話（「以讓人知道，這個是擊殺了」）達不到 |
 | (c) | 擊殺紅；爆頭不另外上色（回到白） | 少一種資訊（打到頭的回饋），#372 之前的 playtest 修正（11-26，C）會退回去 |
 
-**推薦 (a)**。黃色是卡片選的值，不是查到的慣例（憑記憶：有些射擊遊戲爆頭用黃，**未確認**），試玩後再調；是資料，不用改程式。
+**推薦 (a)；使用者已選 (a)**。黃色是卡片選的值，不是查到的慣例（憑記憶：有些射擊遊戲爆頭用黃，**未確認**），試玩後再調；是資料，不用改程式。
 
 **擊殺又打到頭**：顯示擊殺紅（擊殺優先；「這一槍殺了」比「打到哪」重要）。卡片自判，可改。
 
@@ -232,27 +293,34 @@
 
 | # | 測試 | 判定 | 在哪 |
 |---|---|---|---|
-| N1 | `NameAlpha`：≥ visible → 1；≤ hidden → 0；正中間 → 0.5；visible、hidden 從讀到的設定來 | 相等 | `tests/object_fps_pvp/OverheadTests.cpp`（logic，cpu） |
-| N2 | `ui/overhead.json` v2：缺 `visible_body_pixels`／`hidden_body_pixels`、負數、visible ≤ hidden、`version` 1 → 讀取失敗並說哪一欄 | 錯誤訊息相符 | 同上 |
-| N3 | 畫面上的高度：正前方 d 公尺、高 h 的東西 → 526×h/d 附近（由 FOV 手算）；距離加倍 → 高度減半；`base` 在鏡頭後面 → 名字全亮 | 誤差 < 0.5 HUD 單位 | `tests/object_fps_pvp/client/OverheadTests.cpp`（cpu） |
-| N4 | Client 整合（`ClientTests.cpp` 的 `Setup`）：對手在近處 → 名字 alpha 1；移到人的高度低於 `hidden_body_pixels` 的距離 → 沒有名字；兩個門檻中間 → 0 < alpha < 1。距離由測試照讀到的設定與 FOV 算，不寫死門檻 | 相符 | `object_fps_pvp.client.*`（cpu） |
-| N5 | 靶子：`always` 的大靶子在遠處 → 名字淡掉、血條照舊在；`engaged` 的靶子被打中後在遠處 → 血條照舊出現 | 相符 | 同上 |
+| N1 | `AimedNameAlpha`：瞄著 → 1；離開後 `linger_seconds` 內 → 1；淡出的一半 → 0.5；之後 → 0；從沒瞄到 → 0；再瞄到 → 1 | 相等 | `tests/object_fps_pvp/OverheadTests.cpp`（logic，cpu） |
+| N2 | `NameScale`：d ≤ `full_metres` → 1；d＝2×`full_metres` → 0.5（若 ≥ `min_scale`）；很遠 → `min_scale`；數值從讀到的設定來 | 相等 | 同上 |
+| N3 | `ui/overhead.json` v2：缺 `name.aim`／`name.scale` 的欄、秒數負數、`full_metres` ≤ 0、`min_scale` 不在 (0, 1]、`version` 1 → 讀取失敗並說哪一欄 | 錯誤訊息相符 | 同上 |
+| N4 | `AimedAt`：射線穿過一個膠囊 → 那個人；擦過旁邊 → 0；牆在人前面 → 0；兩個人前後重疊 → 前面那個；門、靶子的長方體帶 owner → 那個 owner；牆（owner 0）→ 0 | 相符 | `tests/object_fps_pvp/client/OverheadTests.cpp`（cpu） |
+| N5 | Client 整合（`ClientTests.cpp` 的 `Setup`）：對手在視野裡、準心不在他身上 → **沒有名字**；轉過去讓準心壓在他身上 → 名字出現（文字照 #372 C1）；轉開 → `linger_seconds` 內還在、`linger＋fade` 之後消失；對手在柱子後、準心對著柱子 → 沒有名字；對手在近處與遠處（照讀到的設定算）→ 名字的縮放＝`NameScale(d)` | 相符 | `object_fps_pvp.client.*`（cpu） |
+| N6 | 靶子：`always` 的大靶子 → 血條一直在、名字**只在瞄到時**出現；`engaged` 的靶子被打中後 → 血條照舊出現（不看準心） | 相符 | 同上 |
 | K1 | `HitMarker`：命中後同一槍 `ConfirmKill` → `kill`、秒數＝`kill.seconds`；確認舊的一槍 → 不變；有更新的一槍之後確認舊的 → 不變；標記消失後才確認 → 不顯示；第一次看到的紀錄（加入、換畫面）即使是擊殺也不顯示（照現有規則） | 相符 | `tests/object_fps_pvp/HitFeedbackTests.cpp`（cpu） |
 | K2 | `KilledBy`：被打者 `Dead`＋`lifeTick == T`＋`HitRecord{tick T, attacker 自己}` → 是；`attacker` 是別人（同一步別人補刀）→ 否；在 T 之後才死（例：跌落）→ 否；`Miss`、`World` 打到牆 → 否；靶子 `brokenTick == T` → 是；更早就壞了 → 否 | 相符 | `tests/object_fps_pvp/client/`（cpu） |
 | K3 | Client 整合：Match 端把對手的血設到一槍會死，自己開槍 → X 是 `kill.color`；不會死的一槍 → `color`；不會死的爆頭 → `head_color`；擊殺且爆頭 → `kill.color`；被打者的死亡比 `ShotRecord` 晚幾幀才套用 → 仍轉成擊殺（在標記的秒數內）；`sandbox` 把靶子打壞的那一槍 → `kill.color` | 相符 | 同上 |
 | K4 | `ui/hit_feedback.json` v3：缺 `kill`、`kill.color` 範圍外、`kill.seconds` 不是正數、`version` 2 → 讀取失敗並說哪一欄 | 錯誤訊息相符 | `HitFeedbackTests.cpp` |
 
 - **不跑 A/B**：這張卡不改 `world/`、`sim/`、Match 的 System 與複製的型別；權威 digest 沒有理由變。驗法：PR 的 diff 不碰 `games/object_fps_pvp/src/world/`、`include/object_fps_pvp/world/`、`include/object_fps_pvp/sim/`（第 5 步審查時確認；碰到了就停下，第 5 節）。
-- **既有測試的判定**：`[pvp-hit-marker]`、`[pvp-hit-marker-head]`（`ClientTests.cpp:896-939`）的期望色是從讀到的設定取，`head_color` 換值不用改測試；那個測試直接寫 `ShotRecord`、對手沒死，不會變成擊殺。#372 的 C1～C5 若有對手站在 `hidden_body_pixels` 以外的距離、而斷言「有名字」的，判定會變：照「改判定的檢證」寫明守的性質（名牌的位置與隱藏條件）、緩的面（遠處的名字）、緊的面（新的 N4）、證據位置，交使用者看過才改。實作第一步先跑一次列出來。
-- 實機（字淡出的距離、紅與黃好不好分、0.6 秒夠不夠）：交使用者 playtest。CI 沒有 GPU 的畫面比對。
+- **既有測試的判定**：`[pvp-hit-marker]`、`[pvp-hit-marker-head]`（`ClientTests.cpp:896-939`）的期望色是從讀到的設定取，`head_color` 換值不用改測試；那個測試直接寫 `ShotRecord`、對手沒死，不會變成擊殺。
+- **#372 的名字測試判定會變**（D 讓「看得到就有名字」不再成立）。預先列出（實作第一步先跑一次，照實際失敗的補齊）：
+  - `client: overhead: the other player's name stands over its head …`（`ClientTests.cpp:3232`，`[pvp-overhead-shown]`、`[pvp-overhead-at]`、`[pvp-overhead-same-frame]`）：對手站在正前方 4 m，準心可能已經壓在他身上；轉開 60 個 count 之後名字進入停留，位置的斷言仍可在停留中檢查。
+  - `… an always target shows its name and its bar before any hit`（`:3726`，`[pvp-overhead-target-always] its name`）：**判定改變**：沒瞄到時沒有名字，血條照舊。
+  - `… what is drawn hides a name …`（`:3751`，門、牆、靶子擋住）：門開了之後要準心壓在人身上才有名字。
+  - 每一條都照「改判定的檢證」寫：守的性質（名牌的位置、文字、隱藏條件、同一幀跟著 camera）、緩的面（沒瞄到就沒有名字）、緊的面（新的 N5、N6）、緩掉的性質由哪個判定繼續守（名字的位置與文字由 N5 在瞄準時守；擋住由 N4、N5 守）、證據位置。交使用者看過才改。
+- 實機（瞄到才出的手感、停留秒數、縮小的下限、紅與黃好不好分、0.6 秒夠不夠）：交使用者 playtest。CI 沒有 GPU 的畫面比對。
 
 ### 3.1 突變（D184：新的，find 在改動範圍裡）
 
 預定的方向（id `pvp-overhead-name-*`、`pvp-kill-*`，實際在各步定）：
 
-- `NameAlpha` 方向反了（近的淡、遠的亮）；visible／hidden 對調；淡出不線性（直接 0/1）。
-- 畫面上的高度用 `anchor` 而不是 `base`（高度恆為 clearance）；`base` 在鏡頭後面時隱藏名字。
-- 血條也套用名字的淡出（靶子的血條遠處消失）。
+- 名字不看準心（看得到就顯示）；停留不計時（離開後一直在）；淡出不降；換人時舊的不消失。
+- `AimedAt` 不看牆（穿牆瞄到）；前後重疊時取後面那個；靶子的長方體不帶 owner（瞄不到靶子）；把自己算進候選。
+- `NameScale` 沒有下限（遠處縮到 0）；方向反了（遠的大）；用 `min_scale` 當上限。
+- 血條也套用準心或縮小（靶子的血條沒瞄到就消失）。
 - `KilledBy` 不看 `attacker`（補刀的人也紅）；不看 `lifeTick == T`（之後跌死也算）；靶子不看 `brokenTick == T`。
 - `ConfirmKill` 接受舊的一槍；標記消失後仍接受；`Sample` 不回傳 `kill`（顏色永遠是一般色）。
 - `HitMarkerShape` 爆頭優先於擊殺。
@@ -266,19 +334,19 @@
 
 ```
 v8-arch-gyo2-overhead-ui-followup（一個 PR，開向 gyo2）
-├─ 第 1 步｜Opus/high  ｜上段｜名字：NameAlpha、overhead.json v2、Overhead.base、ShowOverheads；N1～N5
+├─ 第 1 步｜Opus/high  ｜上段｜名字：AimedAt、AimNames、AimedNameAlpha、NameScale、overhead.json v2、ShowOverheads；N1～N6、#372 測試的改判定的檢證
 ├─ 第 2 步｜Opus/high  ｜上段｜擊殺：HitMarker.ConfirmKill、KilledBy、ShowHud、hit_feedback.json v3、head_color；K1～K4
 └─ 第 3 步｜Opus/medium｜下段｜突變、設計審查、純淨 Code Review、dev_log
 ```
 
 | 步 | 內容 | 上段／下段（根據） | 實作者 | 審查者 | 檢驗者 |
 |---|---|---|---|---|---|
-| 1 | 第 1.5 節 | **上段**：`ui/overhead.json` 的格式升版本（navigator 的「資料形式」）。brief 把這張卡定為下段（Client 表現層）；表現檔只有 Client 讀、不進比對值，但照 navigator 判不準時算上段。模型與檔位兩種判法都是 Opus／high，結果相同 | Opus／high | Opus／high（第 3 步一起） | Opus／high |
+| 1 | 第 1.5～1.7 節 | **上段**：`ui/overhead.json` 的格式升版本（navigator 的「資料形式」）。brief 把這張卡定為下段（Client 表現層）；表現檔只有 Client 讀、不進比對值，但照 navigator 判不準時算上段。模型與檔位兩種判法都是 Opus／high，結果相同 | Opus／high | Opus／high（第 3 步一起） | Opus／high |
 | 2 | 第 2.6、2.7 節 | **上段**：`ui/hit_feedback.json` 升版本（同上）。讀權威資料但不改它 | Opus／high | Opus／high | Opus／high |
 | 3 | 第 3.1 節的突變；設計審查（Opus／high，唯讀，報告放主 checkout `build/evidence/gyo2-overhead-ui-followup/`）；純淨 Code Review（Fable／high，只給 git 範圍）；dev_log | 下段（執行與紀錄）；檢驗上段的成果，不用小模型 | Opus／medium | — | Opus／medium |
 
 - 模型都不超過主會話（Opus）；Fable 只在純淨 Code Review（navigator）。
-- **時間**：第 1 步約半天，第 2 步約半天，第 3 步約半天。超過 1.5 倍就停下回報。
+- **時間**：第 1 步約一天（多了射線與 #372 測試的改判定的檢證），第 2 步約半天，第 3 步約半天。超過 1.5 倍就停下回報。
 - 兩件互不依賴，但都改 `ClientWorld.cpp`（`ShowOverheads` 與 `ShowHud`），所以同一個寫者依序做，不拆兩張卡。
 
 ---
@@ -290,6 +358,8 @@ v8-arch-gyo2-overhead-ui-followup（一個 PR，開向 gyo2）
 3. 第 3 節「既有測試的判定」列出來的要改的斷言，超過 #372 的 C 系列以外（例：碰到核心 PvP 腳本或 world 測試）。
 4. 開工時 I1 #390 已合併，且 `PlayerCombat` 的 `life`／`lifeTick` 或 `HitRecord` 被搬走或改意思（現在的 I1 宣告保留它們，見第 6 節）。
 5. 時間超過估計 1.5 倍。
+6. #372 的名字測試要改的斷言，碰到名字以外的性質（例：血條、命中標記、門與靶子的 Sim 側），或改判定的檢證找不到別的判定守住緩掉的性質。
+7. `CastRay` 對 Frame 擺的膠囊或旋轉的長方體有缺陷（#372 也列了同一條）。
 
 ---
 
@@ -308,16 +378,22 @@ v8-arch-gyo2-overhead-ui-followup（一個 PR，開向 gyo2）
 
 ## 7. 要使用者決定的點
 
+已定：N＝A＋D、K1 (a)、K2 (a)（第 9 節）。修訂 1 剩下的：
+
 | # | 問題 | 選項 | 推薦 |
 |---|---|---|---|
-| **N** | 名字在遠處怎麼顯示（第 1.2 節） | **A** 隨距離縮小／**B** 固定大小、超過公尺數淡出／**C** 固定大小、依人在畫面上的高度淡出／**D** 只在準心對到時顯示／**E** C＋D | **C**：直接量「看不看得清人」；FOV、瞄準鏡、大型怪物不用另加規則；不違反「隊友也顯示名字」。初始門檻 36／18 HUD 單位（約 23 m 全亮、47 m 消失），是資料、試玩再調 |
-| **K1** | 「這一槍是擊殺」從哪裡得知（第 2.2 節） | **(a)** Client 讀已複製的權威資料推（不改協議）／**(b)** `ShotRecord` 加 `killed`（改協議，上段，這張卡停下另排）／**(c)** Client 預測 | **(a)**：不改協議與 Match；Client 不預測射擊，所以不會有要收回的紅；兇手照 `HitRecord.attacker`，同一步補刀不會兩個人都紅 |
-| **K2** | 爆頭色已經是紅，和擊殺撞色（第 2.5 節） | **(a)** 擊殺紅、爆頭改黃／**(b)** 都紅、擊殺只靠秒數分／**(c)** 擊殺紅、爆頭回到白 | **(a)**：白＝打中、黃＝爆頭、紅＝擊殺；只改資料 |
+| **確認** | side chat 對 N 的理解是否正確（第 1.4 節）：平常不顯示名字、準心對到才顯示、顯示的名字隨距離縮小；名字不能用來找人或確認哪裡有人 | 對／不對（請說哪裡不對） | — |
+| **R** | 「準心對到」怎麼判定（第 1.5 節） | **R-a** 細射線，對牆＋門＋靶子＋畫出來的判定形狀取最近的／R-b 畫面上的半徑＋另打遮擋射線／R-c 射線＋判定形狀加粗 | **R-a＋停留**：準心壓在人身上才有名字，牆後瞄不到、前面的人擋後面的人，不能拿來偵查。準心離開後停留 0.3 秒、淡出 0.2 秒（資料） |
+| **S** | 名字隨距離縮小的曲線（第 1.6 節） | **S1** 反比＋下限／S2 兩個距離之間線性／S3 照畫面上的高度 | **S1**：就是「隨距離」；10 m 內字高 18，17 m 起到下限 0.6（字高約 11）（資料） |
 
 卡片自己判的（不是決策點，列出來讓你知道；要改就說）：
 
-- 名字的淡出也用在靶子的名字；**血條不看距離**（照 Overwatch 的交戰中顯示，第 1.5 節、0.3 節）。
-- 被擋住就不顯示，#372 已做，照舊。
+- 準心＝世界 camera 正中的射線（畫面上的準心），不是開槍的視角射線；差別只在受擊晃動的 0.25 秒（第 1.5 節）。
+- 判定形狀用 Frame 畫出來的姿勢（名字回答「畫面上的是誰」）。
+- 射程到 camera 的 far 150 m，不另加資料。
+- 一次只記一個瞄到的人；換人時舊的立刻消失。
+- 隊友：現在沒有隊伍，照同一條規則；有隊伍時要不要改成常駐，到時再定。
+- 靶子的名字也照「瞄到才顯示」；**血條不看準心、不看距離**（第 1.7 節、0.3 節）。
 - 打壞靶子算擊殺（靶子是怪物的代替）；同一步兩人打壞同一個靶子時兩人都紅，這次接受（第 2.2 節）。
 - 擊殺又爆頭 → 擊殺紅（第 2.5 節）。
 - 擊殺用同一個 X 換顏色＋自己的秒數（`kill.seconds` 0.6），不加骷髏、不放大、**不加擊殺音效**（O9 的「聲音維持現狀」）。
@@ -326,10 +402,23 @@ v8-arch-gyo2-overhead-ui-followup（一個 PR，開向 gyo2）
 
 ## 8. 沒查到、未確認的
 
-- 用「畫面上的大小」決定名牌顯示的遊戲：沒查到直接的例子；C 的根據是 Bevy 自己的 `anchor_indicator`（源碼）和使用者的話。
+- 「瞄到才顯示名字」的判定細節（射線還是範圍、停留秒數、距離上限）：CS2、Battlefield 只有二手資料；Source SDK `CTargetID`、Halo、Destiny 憑記憶。R-a、停留秒數、縮小的參數都是卡片的值，沒有出處。
+- side chat 對 N 的理解：使用者沒有否認、也沒有明說「對」（第 1.4 節）。
 - COD「擊殺時 X 變紅」、Apex 骷髏、CS2／Valorant／塔科夫沒有命中標記、Overwatch 與 PUBG 的名字規則：憑記憶。
 - 黃色當爆頭色是不是慣例：憑記憶，未確認。
 - 被打者的死亡和自己的 `ShotRecord` 在實際網路上差幾幀：沒量；K3 用測試釘「晚到仍轉成擊殺」，實際延遲看試玩。
-- 初始門檻（36／18、0.6 秒）：卡片的值，沒有出處。
+- 初始值（停留 0.3＋0.2 秒、`full_metres` 10、`min_scale` 0.6、`kill.seconds` 0.6、爆頭黃）：卡片的值，沒有出處。
 
-**動工**：等使用者核准（N、K1、K2）。
+## 9. 使用者的決定（2026-11-30）
+
+side chat 轉主會話，主會話記進 HANDOFF、轉給這張卡。**不是動工前核准**。
+
+| # | 決定 | 原話（逐字） | 比過的選項 | 理由 | 本文 |
+|---|---|---|---|---|---|
+| N | **A＋D**：平常不顯示名字，準心對到才顯示；顯示的名字隨距離縮小（side chat 的理解，待使用者再確認） | 「N：我想選 A、D否則，偵查完全可以靠名字來做了。」 | A、B、C（卡片推薦）、D、E（第 1.2 節） | 名字在沒瞄到人時也看得到，就能靠名字偵查；C 在近中距離仍會先看到名字 | 1.4～1.8 |
+| K1 | **(a)**：Client 讀已複製的權威資料判斷擊殺，不改協議 | 「K1、K2照建議。」 | (b) `ShotRecord` 加 `killed`；(c) Client 預測 | 不改協議；以 Match 為準，不會紅了又收回 | 2.2、2.3 |
+| K2 | **(a)**：打中白、爆頭黃、擊殺紅，只改 `ui/hit_feedback.json` | 同上 | (b) 都紅；(c) 爆頭回白 | 三種一眼分得出；只改資料 | 2.5、2.6 |
+
+出處：HANDOFF `v8-arch-gyo2-overhead-ui-followup-n`、`v8-arch-gyo2-overhead-ui-followup-k1-k2`（gyo2 335feb23）。
+
+**動工**：等使用者本人在主會話核准（確認、R、S）。
