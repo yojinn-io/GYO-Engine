@@ -200,8 +200,14 @@ struct ExtractedMaterial final {
     ShaderId linear;
     std::vector<std::uint8_t> parameters;
     std::vector<TextureId> textures;
+    // The material came from content (a material file, render-pipeline declaration 18.3 point 4): its misfits with its
+    // shader are the data's error (skipped, counted) rather than a Programmer Error. Not part of its value: equal
+    // materials are one, from content when any of them is (AddMaterial).
+    bool fromContent = false;
 
-    friend bool operator==(const ExtractedMaterial&, const ExtractedMaterial&) = default;
+    friend bool operator==(const ExtractedMaterial& a, const ExtractedMaterial& b) {
+        return a.encoded == b.encoded && a.linear == b.linear && a.parameters == b.parameters && a.textures == b.textures;
+    }
 };
 
 // One draw of a 3D pass: a MeshDraw drawn with a material of its pass (Pass3D::materials), each instance's colour

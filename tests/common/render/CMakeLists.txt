@@ -1,6 +1,6 @@
 # Tests of the render Module and render_world (docs/architecture/target/v2/render.zh-Hant.md, RD-1 to RD-4). Data and
 # arithmetic only: no backend, no GPU (the 2D pass on a GPU is sdl_gpu's test, label gpu).
-add_executable(gyo_render_tests TestMain.cpp RenderTests.cpp TonemappingTests.cpp RenderWorldTests.cpp Pipeline2dTests.cpp Pipeline3dTests.cpp PipelineWorldTests.cpp VisibilityTests.cpp ShaderDataTests.cpp)
+add_executable(gyo_render_tests TestMain.cpp RenderTests.cpp TonemappingTests.cpp RenderWorldTests.cpp Pipeline2dTests.cpp Pipeline3dTests.cpp PipelineWorldTests.cpp VisibilityTests.cpp ShaderDataTests.cpp MaterialFileTests.cpp)
 target_link_libraries(gyo_render_tests PRIVATE GYO::Render GYO::RenderWorld GYO::WorldRender GYO::CameraRender GYO::SpriteRender GYO::MeshRender
     GYO::Visibility GYO::EntityIds gyo_test_support doctest::doctest)
 # The asset path of sprite_render reads a real PNG through world_asset (the store's test executor and content).
@@ -23,15 +23,18 @@ add_test(NAME render.pipeline3d COMMAND gyo_render_tests "--test-case=pipeline3d
 add_test(NAME render.visibility COMMAND gyo_render_tests "--test-case=visibility:*")
 # A game's shader file (render-pipeline declaration 18): ShaderLoader on files built byte by byte.
 add_test(NAME render.shader_data COMMAND gyo_render_tests "--test-case=render shader data:*")
-set_tests_properties(render.data render.world render.pipeline2d render.extract render.pipeline3d render.visibility render.shader_data PROPERTIES LABELS "cpu" TIMEOUT 60
+# Named parameters and material files (render-pipeline declaration 18).
+add_test(NAME render.material COMMAND gyo_render_tests "--test-case=render material:*")
+set_tests_properties(render.data render.world render.pipeline2d render.extract render.pipeline3d render.visibility render.shader_data render.material PROPERTIES LABELS "cpu" TIMEOUT 60
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 
 include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")
 # RD-1: render links Base, the kernel (for HashValue), Math and, for their types only, the Modules whose data the
-# pipelines read (asset, image, world_asset, transform, camera); no Plugin, no SDL. render_world links render and the
+# pipelines read (asset, image, world_asset, transform, camera), and json to read its own data format (material files,
+# render-pipeline declaration 18.3 point 7); no Plugin, no SDL. render_world links render and the
 # orchestration layer besides them; the render World's units link render_world, and sprite_render camera_render.
 function(gyo_expect_render_links)
-    gyo_expect_links(gyo_render GYO::Asset GYO::Base GYO::Camera GYO::Image GYO::Kernel GYO::Math GYO::Model GYO::Transform GYO::WorldAsset)
+    gyo_expect_links(gyo_render GYO::Asset GYO::Base GYO::Camera GYO::Image GYO::Json GYO::Kernel GYO::Math GYO::Model GYO::Transform GYO::WorldAsset)
     gyo_expect_links(gyo_render_world GYO::Base GYO::Kernel GYO::Orchestration GYO::Render)
     gyo_expect_links(gyo_world_render GYO::Base GYO::Camera GYO::Kernel GYO::Orchestration GYO::Render)
     gyo_expect_links(gyo_camera_render GYO::Base GYO::Kernel GYO::Orchestration GYO::Render GYO::RenderWorld)

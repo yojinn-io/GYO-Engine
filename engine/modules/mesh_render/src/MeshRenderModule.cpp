@@ -78,6 +78,7 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
     const WorldAsset::AssetView* view = assets.Present() ? &*assets : nullptr;
     std::vector<Render::Extracted3dItem> items;
     std::vector<Render::ExtractedMaterial> materials;
+    Render::MaterialReport report;
     meshes.ForEach([&](const Kernel::EntityId id, const Render::Mesh3d& m) {
         const Transform::GlobalTransform* g = globals.Get(id);
         if (g == nullptr) return;
@@ -88,11 +89,16 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
         Render::ModelMeshKey key = resolved.key;
         key.mesh = m.mesh;
         const Model::Mesh& mesh = model->meshes[m.mesh];
-        // The entity's material, or the Mesh3d's own unlit one; a texture of it not ready yet: not drawn this frame.
-        const Render::Material3d material = Render::MaterialOf(m, meshMaterials.Get(id));
+        // The entity's material, or the Mesh3d's own unlit one; it, its shader or a texture not ready yet: not drawn
+        // this frame.
+        bool fromContent = false;
+        const std::optional<Render::Material3d> found = Render::MaterialOf(m, meshMaterials.Get(id), view, fromContent);
+        if (!found) return;
+        const Render::Material3d& material = *found;
         std::optional<Render::ExtractedMaterial> extracted =
-            Render::ExtractMaterial(material, view, images.Get(), textures.Get(), shaders.Get());
+            Render::ExtractMaterial(material, view, images.Get(), textures.Get(), shaders.Get(), report);
         if (!extracted) return;
+        extracted->fromContent = fromContent;
         Render::Extracted3dItem item;
         item.entity = id;
         const Render::RenderLayers* l = layers.Get(id);
@@ -123,7 +129,10 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
     out.Get().materials = std::move(materials);
     // Every Mesh3d of the frame has been met: held models none of them drew let their meshes go.
     modelMeshes.Get().EndFrame(renderMeshes.Get());
-    if (link->status != nullptr) link->status->SetMeshesWaiting(modelMeshes.Read().Waiting());
+    if (link->status != nullptr) {
+        link->status->SetMeshesWaiting(modelMeshes.Read().Waiting());
+        link->status->SetMaterials(std::move(report));
+    }
     return {};
 }
 

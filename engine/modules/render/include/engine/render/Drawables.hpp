@@ -21,6 +21,8 @@
 #include <variant>
 #include <vector>
 
+#include "engine/asset/AssetRef.hpp"
+#include "engine/asset/AssetTypeName.hpp"
 #include "engine/asset/Handle.hpp"
 #include "engine/image/ImageData.hpp"
 #include "engine/kernel/Hash.hpp"
@@ -31,15 +33,18 @@
 #include "engine/model/ModelData.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTextures.hpp"
+#include "engine/render/ShaderData.hpp"
 #include "engine/render/TonemappingMethods.h"
 
 namespace GYO::Engine::Render {
 
 // The picture a drawable shows: none (the white texture: the vertex colours alone), an image asset (drawn once it is
-// loaded; until then the drawable is skipped, as Bevy skips a sprite whose image is not ready), or an image the author
+// loaded; until then the drawable is skipped, as Bevy skips a sprite whose image is not ready), an image the author
 // holds (a glyph atlas the game rasterizes into; a new ImageData is a new picture, the old one is let go when no
-// drawable shows it any more).
-using ImageRef = std::variant<std::monostate, Asset::Handle<Image::ImageData>, std::shared_ptr<const Image::ImageData>>;
+// drawable shows it any more), or an image another asset refers to (a material file's texture: the store keeps it
+// while the referring asset lives; render-pipeline declaration 18.3 point 7).
+using ImageRef = std::variant<std::monostate, Asset::Handle<Image::ImageData>, std::shared_ptr<const Image::ImageData>,
+                              Asset::AssetRef<Image::ImageData>>;
 
 // Which cameras draw an entity: a camera draws it when their masks share a bit. No RenderLayers: layer 0 (mask 1),
 // as Bevy's default. 32 layers (Bevy's is unbounded); a HUD is a second camera on another layer.
@@ -219,15 +224,35 @@ struct Mesh3d final {
     TextureFilter filter = TextureFilter::Linear;
 };
 
-// The fragment shaders of a material, by the names a backend carries them under (RenderShaders.hpp): the one drawn
-// on a target of bytes, and the one drawn on a target of linear light (a Hdr camera's picture; ColourSpace). An empty
-// name: the material has no shader of that kind, and draws nothing on such a target (the backend counts it). Shaders
-// are compiled offline, so a variant is a shader of its own, picked by the target's colour space (Bevy specializes at
-// run time with shader defs, bevy_pbr/src/render/mesh.rs:3100-3147).
+// The fragment shaders of a built-in material, by the names a backend carries them under (RenderShaders.hpp): the one
+// drawn on a target of bytes, and the one drawn on a target of linear light (a Hdr camera's picture; ColourSpace). An
+// empty name: the material has no shader of that kind, and draws nothing on such a target (the backend counts it).
+// Shaders are compiled offline, so a variant is a shader of its own, picked by the target's colour space (Bevy
+// specializes at run time with shader defs, bevy_pbr/src/render/mesh.rs:3100-3147).
 struct MaterialShader final {
     std::string encoded;
     std::string linear;
 };
+
+// A material's shader (Bevy's ShaderRef, bevy_shader/src/shader.rs:357): a built-in one by its names, or a game's
+// shader (ShaderData, render-pipeline declaration 18) — an asset (drawn once it is loaded), one another asset refers
+// to (a material file's), or one the author holds; its variant of the target's colour space is drawn.
+using ShaderRef = std::variant<MaterialShader, Asset::Handle<ShaderData>, Asset::AssetRef<ShaderData>, std::shared_ptr<const ShaderData>>;
+
+// One of a material's parameters by its name (render-pipeline declaration 18.3 point 6): its values, as many as its
+// type in the shader has elements (a float4: 4; a float4x4: 16, row by row as the cbuffer lays it out), written as the
+// type's elements are (float, or 32-bit integers).
+struct NamedParameter final {
+    std::string name;
+    std::vector<double> values;
+
+    friend bool operator==(const NamedParameter&, const NamedParameter&) = default;
+};
+
+// A material's parameters: the fragment uniform's bytes as they are (float4 lanes, a multiple of 16 bytes; empty: the
+// shader declares none), or values by name, laid out as the game shader's reflection says when the material is drawn
+// (Godot's ShaderMaterial parameters, servers/rendering/renderer_rd/storage_rd/material_storage.cpp:747-825).
+using MaterialParameters = std::variant<std::vector<std::uint8_t>, std::vector<NamedParameter>>;
 
 // A texture of a material: a picture (as a drawable's: none is the white texture) and how it is sampled.
 struct MaterialTexture final {
@@ -242,9 +267,8 @@ struct MaterialTexture final {
 // takes the Engine's LinearColourUniform at the slot after them (ShaderAbi.hpp). A built-in material is a function that
 // makes one (UnlitMaterial; Godot's BaseMaterial3D makes its shader and parameters the same way).
 struct Material3d final {
-    MaterialShader shader;
-    // The fragment uniform's bytes, in float4 lanes (a multiple of 16 bytes); empty: the shader declares none.
-    std::vector<std::uint8_t> parameters;
+    ShaderRef shader;
+    MaterialParameters parameters;
     std::vector<MaterialTexture> textures;
     BlendMode blend = BlendMode::Opaque;
     // false: drawn over whatever is nearer (an overlay in the world).
@@ -260,11 +284,24 @@ struct Material3d final {
 [[nodiscard]] Material3d UnlitMaterial(ImageRef image, TextureFilter filter = TextureFilter::Linear, BlendMode blend = BlendMode::Opaque,
                                        bool depthTest = true, std::optional<bool> depthWrite = std::nullopt, CullMode cull = CullMode::None);
 
-// On an entity with a Mesh3d: the material its mesh is drawn with (Bevy's MeshMaterial3d, bevy_pbr/src/mesh_material.rs:41).
-// The value the author holds (as ImageRef's held image: gyo2's asset has no run-time add); a new Material3d is a new
-// material, as changing a parameter is (a material file is B2's). Null: none (the Mesh3d's own unlit material).
+} // namespace GYO::Engine::Render
+
+// A material file's value is a Material3d (MaterialLoader).
+template <>
+struct GYO::Engine::Asset::AssetTypeName<GYO::Engine::Render::Material3d> {
+    static constexpr std::string_view value = "material";
+};
+
+namespace GYO::Engine::Render {
+
+// On an entity with a Mesh3d: the material its mesh is drawn with (Bevy's MeshMaterial3d, bevy_pbr/src/mesh_material.rs:41):
+// a material file's asset when file names one (MaterialLoader; drawn once it is loaded), else the value the author
+// holds (as ImageRef's held image: gyo2's asset has no run-time add; a new Material3d is a new material, as changing a
+// parameter is). Neither: the Mesh3d's own unlit material. (Two members rather than a std::variant: GCC warns falsely
+// on moving such a variant inside a component's storage, and the warning gate counts it; v8-arch-gyo2-ci-warnings-maybe-uninit.)
 struct MeshMaterial3d final {
-    std::shared_ptr<const Material3d> material;
+    std::shared_ptr<const Material3d> material{};
+    Asset::Handle<Material3d> file{};
 };
 
 // A 3D camera's depth (Bevy's Camera3d::depth_load_op): clear: each camera starts with a cleared depth (the default:

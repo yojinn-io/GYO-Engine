@@ -5,6 +5,7 @@
 add_library(gyo_render STATIC
     src/Compose.cpp
     src/Material.cpp
+    src/MaterialLoader.cpp
     src/Pipeline2d.cpp
     src/Pipeline3d.cpp
     src/Render.cpp
