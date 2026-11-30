@@ -54,10 +54,10 @@ TEST_CASE("Overhead settings come from the product file and reject invalid value
              {"\"hold_seconds\": 3.0", "\"hold_seconds\": -1", "hold_seconds"},
              {"\"fade_seconds\": 1.0", "\"fade\": 1.0", "fade_seconds"},
              {"\"engaged\"", "\"engagement\"", "engaged"},
-             {"\"aim\"", "\"aiming\"", "name.aim"},
+             {"\"aim\"", "\"aiming\"", "aim"},
              {"\"linger_seconds\": 0.3", "\"linger_seconds\": -0.3", "linger_seconds"},
              {"\"fade_seconds\": 0.2", "\"fade_seconds\": -1", "fade_seconds"},
-             {"\"scale\"", "\"scaling\"", "name.scale"},
+             {"\"scale\"", "\"scaling\"", "scale"},
              {"\"full_metres\": 10.0", "\"full_metres\": 0", "full_metres"},
              {"\"min_scale\": 0.6", "\"min_scale\": 0", "min_scale"},
              {"\"min_scale\": 0.6", "\"min_scale\": 1.5", "min_scale"}}) {
