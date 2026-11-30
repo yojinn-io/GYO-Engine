@@ -1,0 +1,367 @@
+{
+ "version": 1,
+ "description": "Declared mutants of asset processing in the build layer (docs/architecture/target/v2/asset.zh-Hant.md, AS-12, AS-14, AP-B; declaration docs/architecture/target/v2/asset-processing-declaration.zh-Hant.md, section 7). Run: python3 -B tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog tests/common/assembly/mutations.json --cmake <cmake>",
+ "mutants": [
+  {
+   "id": "ap-fp-settings",
+   "what": "fingerprint: the entry's settings are left out",
+   "guards": [
+    "asset AS-14"
+   ],
+   "file": "build/asset_processing.py",
+   "find": "\"type\": processor.type, \"format\": processor.source_format, \"settings\": job.settings,",
+   "replace": "\"type\": processor.type, \"format\": processor.source_format,",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "change='the\\ settings'"
+  },
+  {
+   "id": "ap-fp-command-files",
+   "what": "fingerprint: the files the command names are not hashed",
+   "guards": [
+    "asset AS-14"
+   ],
+   "file": "build/asset_processing.py",
+   "find": "\"files\": [digests.of(path) for path in _command_files(processor.command)]},",
+   "replace": "\"files\": []},",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "change='a\\ file\\ the\\ command\\ names'"
+  },
+  {
+   "id": "ap-fp-command",
+   "what": "fingerprint: the command's arguments are left out",
+   "guards": [
+    "asset AS-14"
+   ],
+   "file": "build/asset_processing.py",
+   "find": "\"processor\": {\"name\": processor.name, \"version\": processor.version, \"command\": list(processor.command),",
+   "replace": "\"processor\": {\"name\": processor.name, \"version\": processor.version,",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "change=\\\"the\\ processor's\\ command\\\""
+  },
+  {
+   "id": "ap-cache-inputs-ignored",
+   "what": "cache: the files a processor read are not checked",
+   "guards": [
+    "asset AS-14"
+   ],
+   "file": "build/asset_processing.py",
+   "find": "    for item in dependencies:\n        if not isinstance(item, dict)",
+   "replace": "    for item in []:\n        if not isinstance(item, dict)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "change='a\\ file\\ the\\ processor\\ read'"
+  },
+  {
+   "id": "ap-cache-inputs-presence",
+   "what": "cache: a file a processor read only has to exist, its bytes are not compared",
+   "guards": [
+    "asset AS-14"
+   ],
+   "file": "build/asset_processing.py",
+   "find": "if not path.is_file() or digests.of(path) != item.get(\"sha256\"):",
+   "replace": "if not path.is_file():",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "change='a\\ file\\ the\\ processor\\ read'"
+  },
+  {
+   "id": "ap-stage-cleared-first",
+   "what": "the earlier stage is cleared before the sources are processed",
+   "guards": [
+    "asset AS-14"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "    table = ProcessorTable() if processors is None else read_processor_table(processors)\n",
+   "replace": "    shutil.rmtree(destination, ignore_errors=True)\n    table = ProcessorTable() if processors is None else read_processor_table(processors)\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_a_failing_processor_fails_assembly_with_its_output_as_it_was"
+  },
+  {
+   "id": "ap-failure-unreported",
+   "what": "a processor's failing exit is not reported with its output",
+   "guards": [
+    "asset AS-14"
+   ],
+   "file": "build/asset_processing.py",
+   "find": "if done.returncode != 0:",
+   "replace": "if done.returncode != 0 and False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_a_failing_processor_fails_assembly_with_its_output_as_it_was"
+  },
+  {
+   "id": "ap-copy-dropped",
+   "what": "an entry without a processor is not deployed",
+   "guards": [
+    "asset AS-12"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "    files = [(path, results[path].output if path in results else source)\n             for path, source in sources.items() if path not in catalogs]",
+   "replace": "    files = [(path, results[path].output)\n             for path, source in sources.items() if path in results]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_a_processed_entry_is_deployed_at_its_path_with_the_output_format_and_settings"
+  },
+  {
+   "id": "ap-format-kept",
+   "what": "the deployed entry keeps the source format",
+   "guards": [
+    "asset AS-12"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "            entry[\"format\"] = jobs[entry[\"path\"]].processor.output_format\n",
+   "replace": "",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_a_processed_entry_is_deployed_at_its_path_with_the_output_format_and_settings"
+  },
+  {
+   "id": "ap-settings-kept",
+   "what": "without output settings the deployed entry keeps the processing settings",
+   "guards": [
+    "asset AS-12"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "entry.pop(\"settings\", None)",
+   "replace": "pass",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_without_output_settings_the_deployed_entry_has_none"
+  },
+  {
+   "id": "ap-source-deployed",
+   "what": "a processed entry deploys its source",
+   "guards": [
+    "asset AS-12"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "    files = [(path, results[path].output if path in results else source)",
+   "replace": "    files = [(path, source)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_a_processed_entry_is_deployed_at_its_path_with_the_output_format_and_settings"
+  },
+  {
+   "id": "ap-settings-compared-loosely",
+   "what": "P1: settings of two ids are compared as Python values, so true equals 1",
+   "guards": [
+    "asset AS-14"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "request = (pair, canonical(entry.get(\"settings\", {})))",
+   "replace": "request = (pair, json.loads(canonical(entry.get(\"settings\", {}))))",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_settings_are_compared_in_their_written_form"
+  },
+  {
+   "id": "ac-format-unchecked",
+   "what": "rule 7 in assembly: a written format that is not [a-z0-9]+ is taken",
+   "guards": [
+    "asset AS-12"
+   ],
+   "file": "build/content_contract.py",
+   "find": "if not isinstance(entry[\"format\"], str) or not FORMAT.fullmatch(entry[\"format\"]):",
+   "replace": "if not isinstance(entry[\"format\"], str):",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_content_contract.py"
+   ],
+   "expect": "asset\\-format\\-uppercase"
+  },
+  {
+   "id": "ac-settings-unchecked",
+   "what": "rule 7 in assembly: settings that are not an object are taken",
+   "guards": [
+    "asset AS-12"
+   ],
+   "file": "build/content_contract.py",
+   "find": "if \"settings\" in entry and not isinstance(entry[\"settings\"], dict):",
+   "replace": "if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_content_contract.py"
+   ],
+   "expect": "asset\\-settings\\-string"
+  },
+  {
+   "id": "ap-p1-unchecked",
+   "what": "P1: two ids process one source with different settings",
+   "guards": [
+    "asset AS-14"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "if path in asked and asked[path] != request:",
+   "replace": "if False and path in asked and asked[path] != request:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_two_ids_processing_one_source_need_the_same_settings"
+  },
+  {
+   "id": "ap-p4-unchecked",
+   "what": "P4: an exit 0 without --output is taken",
+   "guards": [
+    "asset AS-14"
+   ],
+   "file": "build/asset_processing.py",
+   "find": "if not output.is_file():",
+   "replace": "if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_what_the_processor_writes_is_checked"
+  },
+  {
+   "id": "ap-p5-unchecked",
+   "what": "P5: a required format without a processor is copied",
+   "guards": [
+    "asset AS-14",
+    "asset AP-B"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "elif pair in table.required:",
+   "replace": "elif False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_a_required_format_without_a_processor_fails_assembly"
+  },
+  {
+   "id": "ap-direct-write",
+   "what": "the stage's files are written in place, not renamed whole",
+   "guards": [
+    "asset AS-14"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "        temporary.write_bytes(data)\n        os.replace(temporary, target)\n",
+   "replace": "        target.write_bytes(data)\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_files_are_replaced_by_renaming_a_whole_file_beside_them"
+  },
+  {
+   "id": "ap-register-overwrites",
+   "what": "a second processor for the same (type, from) replaces the first",
+   "guards": [
+    "asset AP-B"
+   ],
+   "file": "build/cmake/GyoContent.cmake",
+   "find": "    if(taken)\n        message(FATAL_ERROR \"gyo_register_content_processor ${ARG_NAME}: ${ARG_TYPE}/${ARG_FROM} already has processor ${taken}\")\n    endif()\n",
+   "replace": "",
+   "command": [
+    "{cmake}",
+    "-DGENERATOR=Ninja",
+    "-DWORK_ROOT={build}/mutation-work",
+    "-P",
+    "tests/common/cmake/ContentProcessorTests.cmake"
+   ],
+   "expect": "a\\ second\\ processor\\ for\\ text/src\\ is\\ accepted"
+  }
+ ]
+}
