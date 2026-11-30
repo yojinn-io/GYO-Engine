@@ -8,6 +8,8 @@
 
 修訂 2（2026-12-01）：**決策點 B 已定為 B2**（HANDOFF `v8-arch-gyo2-save-loadout-b`；使用者在 side chat 的原話「照建議」，主會話轉告）：宣告核准後先做第 1 步 net，第 2 步起等 I2 合併；同一批、同一個 PR，合併時機不變（I1 → I2 → 存檔批接著合）。改了先前「實作等 I1、I2 合併後才開始」的交代，使用者知道並同意。不是動工核准：宣告核准前第 1 步也不動。開頭、第 10、11、12 節跟著改；第 1 步碰的檔寫明在第 10 節。C～G 仍待使用者決定。
 
+修訂 3（2026-12-01）：**決策點 C 已定為 C1**（HANDOFF `v8-arch-gyo2-save-loadout-c`；使用者在 side chat 的原話「照建議」，主會話轉告）：「寫不寫回」放在模式的規則表，新種類 `result`（`{"write_back": true}`），每個模式必填；理由照 11-28 的「遊戲規則不綁定地圖，地圖適應規則」（`-mode-config-u3`、#379）。使用者**知情接受**兩個取捨：(1) 和 `-inventory-settlement` 原話「存檔要不要放在地圖裡」的字面不同；(2) `core_pvp` 的 `arenas` 是空＝全部地圖、包含訓練圖，要排除訓練圖得另改清單，不在本批。第 2、6.5、6.10、7、8.1、8.2、8.3、10、12 節跟著改。D～G 仍待使用者決定。
+
 出處：HANDOFF `v8-arch-gyo2-save-loadout-rules`、`-inventory-settlement`、`-inventory-i1-b`、`-inventory-i1-approved`（G1、H1）、`-inventory-i1-d`、`-weapon-switch-review-7`、`-unarmed-punch-a4-holster`、`-mode-config-u3`、`-authority-hash-not-fixed-needs`；統合宣告 `inventory-integration-declaration.zh-Hant.md`（#390 分支）S2、S3、S4、S5、S7、第 2.2 節；I1 宣告 `inventory-i1-declaration.zh-Hant.md` 第 3.4 節。
 
 ---
@@ -88,7 +90,7 @@
 | P5 | Match 不留玩家資料，但有資料結構與 codec | 同上 (5) | 第 6.3、6.6 節 |
 | P6 | 撤掉 D7 的存檔服務與 Match 讀寫存檔；局數、死亡數若還要，放 Client 存檔 | 同上，存檔服務選 A | 第 6.7 節、決策點 E |
 | P7 | 結算內容由遊戲定義；這局怎樣算結束是遊戲或地圖的規則；寫不寫回由地圖或模式決定；存檔批只負責「收到結果、說要寫回就寫回」 | 使用者 `-inventory-settlement` | 第 6.5 節、決策點 C、D、G |
-| P8 | 遊戲規則不綁定地圖；地圖適應規則，不由地圖決定規則 | 使用者 `-mode-config-u3` | 決策點 C（和 P7 的「由地圖」有張力） |
+| P8 | 遊戲規則不綁定地圖；地圖適應規則，不由地圖決定規則 | 使用者 `-mode-config-u3` | 決策點 C（已定 C1，`-save-loadout-c`；和 P7 的「由地圖」有張力） |
 | P9 | 「進結算」由帶來這局結束的那一批加；I1 只做重生 | 使用者 `-inventory-i1-approved`（G1） | 決策點 G |
 | P10 | S7 的一件＝物品 `id`、格名、實例狀態；存檔、wire、結果三個用處同一份資料；存檔用穩定的 `id` | 統合 S7、第 5 節（已核准） | 第 6.1、6.3 節 |
 | P11 | 拳頭是預設武器、不是物品，不進 S2、S7 | 使用者 `-unarmed-punch-a4-holster` | 第 6.5 節（`CarriedOf` 只走物品實體，拳頭自然不在） |
@@ -257,7 +259,7 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
 
 1. **進場**（單人房按開始，換到 `SoloGame` 之前）：`ReadSave`。失敗 → 留在單人房、顯示原因。成功 → `carried` 經 `MatchWorld`／Local 的選項放進 `CarriedAtEntry.byUser[本機使用者]`（I1 的入口，`PvpWorld.hpp:223-225`）；Client 記住這份進場清單。
 2. **進場時被拒的件**：`SpawnLocalPlayer` 用完清單後，`CarriedAtEntry.refused` 有東西 → Frame World 寫一次：把那幾件從 `carried` 移到 `stash`（`rounds`、`count` 照原樣）。沒有被拒的就不寫。找回是哪幾件用清單裡的位置：`CarriedRefusal` 加一個 `index`（在清單裡的第幾件，I1 的型別，加欄不改形，第 6.10 節）。
-3. **這局結束**（現在＝單人撤離，`Evacuate`）：讀模式的「寫不寫回」（決策點 C）。寫回 → `carried` ＝ `CarriedOf(玩家)`（第 6.5 節）；不寫回 → `carried` 不動。戰績（E1）照決策點 E。寫一次。
+3. **這局結束**（現在＝單人撤離，`Evacuate`）：讀這一局模式的 `result.write_back`（第 6.5 節）。寫回 → `carried` ＝ `CarriedOf(玩家)`（第 6.5 節）；不寫回 → `carried` 不動。戰績（E1）照決策點 E。寫一次。
 4. **中途退出、當機、死亡**：不寫。死亡後重生，物品留在身上（I1 的重生規則），撤離時照 3。
 
 ### 6.3 聯機上繳的協議
@@ -312,7 +314,14 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
   3. 同一個 System 刪掉玩家與他的物品（結果送出之後，World 裡不能再有會變的那份）。
 - **Client**：收到 `CarriedOut` → Frame World 讀模式的「寫不寫回」：寫回 → `carried` ＝ `items`；不寫回 → 照決策點 D。戰績照 E。寫一次，然後離開這一局（回大廳）。若寫的時候 `carried` 不是空的（只會在同一資料目錄開兩個 Client 時發生），原本的移到 `stash`，不丟。
 - **單機**同一個 `CarriedOf`、同一個「寫不寫回」的讀法（第 6.2 節第 3 點）。
-- **「寫不寫回」的設定**（決策點 C）：C1 時是模式規則表的新種類 `result`：`rules/result_rules.json`、`{ "version": 1, "write_back": true }`；每個模式必填（程式不留預設，`-weapon-data-a` 的精神）；進 `rulesDigest`（兩端一致）。Client 讀自己的那份（和 Match 的由 `rulesDigest` 保證相同），Match 不必在訊息裡帶。
+- **「寫不寫回」的設定**（決策點 C 已定 C1，`v8-arch-gyo2-save-loadout-c`）：模式規則表的新種類 `result`。
+  - **檔**：`assets/object_fps_pvp/rules/` 下，`{ "version": 1, "write_back": true }`。兩個模式的值相同就共用一個檔（照 `movement_rules.json` 的共用法）；不同就各一個（`core_pvp` 填 `true`，PvP 的結果是要帶出去的；`sandbox` 的值照決策點 D）。檔名實作時照值取（例：`result_write_back.json`、`result_no_write_back.json`）。
+  - **模式檔**：`core_pvp.json`、`sandbox.json` 的 `rules` 都加 `"result": "rules/…"`。
+  - **讀法**（`src/world/Modes.cpp`）：認得的種類加 `result`（`:143-144` 的清單；I1 合併後是 `movement`、`damage`、`death`、`result`）。**必填**：模式的 `rules` 沒有 `result` → 讀取失敗「rules names no result rules」（照 `:161` 的 `movement` 必填的寫法；程式不留預設，`-weapon-data-a` 的精神）。`version` 不是 1、沒有 `write_back`、`write_back` 不是布林、多出不認得的鍵 → 讀取失敗，原因寫明是哪個檔、哪個鍵（照 `movement`、`damage` 表的讀法）。
+  - **放哪**：讀進 `ModeContent`（新欄 `result`，型別 `sim::ResultRules{bool writeBack}`，和 `movement`、`damage` 並列），單人與聯機的 Client 都從自己載入的模式讀。
+  - **雜湊**：進 `rulesDigest`（`Modes.cpp:186-203` 的 `RulesDigest` 多收這張表），兩端一致；Client 讀自己的那份（和 Match 的由 `rulesDigest` 保證相同），Match 不必在訊息裡帶。
+  - **範圍**：只管「這局結果寫不寫回」。「這局怎樣算結束」不在這張表（決策點 G）。地圖檔（arena）不加任何欄位。
+  - **已知的取捨（使用者知情接受）**：`core_pvp` 的 `arenas` 是空＝全部地圖、包含訓練圖；在 `core_pvp` 下玩訓練圖照 `core_pvp` 的 `write_back`。要排除得另改 `core_pvp` 的地圖清單，不在本批。
 - **結算的內容**（帶出的戰利品、擊殺數…）是遊戲層的畫面，本批不做（P7）；`CarriedOut` 只帶存檔要的那一塊。帶來「這局結束」的那一批可以在旁邊加它自己的訊息。
 
 ### 6.6 Match 的資料結構與 codec（P5）
@@ -355,7 +364,7 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
 | `CarriedItem`、`CarriedAtEntry`、`PlanCarried` | I1 `Carried.hpp` | 不改形；`CarriedRefusal` 加 `index`（加欄） |
 | `SpawnCarried`、`SeatPlayers`、`SpawnLocalPlayer` | I1 `PvpWorld.cpp` | 入座等清單、清單用一次；離場刪物品（I1 或 I2 已做就不重寫，第 6.3 節） |
 | `ItemIn`、`HeldItems`、`Item`、`Magazine`、`Stack`、S5 的格序 | I1 | 只讀（`CarriedOf`） |
-| 模式規則表的種類 | `Modes.cpp`（I1 加 `death`） | C1：加 `result` |
+| 模式規則表的種類 | `Modes.cpp`（I1 加 `death`） | 加 `result`（必填，第 6.5 節）；I1 合併後照 `death` 的加法 |
 | 死亡掉落、撤離時的物品處理 | I2 #401 排到 I4 段（`-inventory-i2-q4`） | 本批不碰；離場刪物品和它的關係見第 6.4 節 |
 
 I1 合併時介面和這張表不同 → 停（第 11 節）。
@@ -367,7 +376,7 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 - **net 頁**（`net.zh-Hant.md`）：第 8 節「伺服器訊息」旁加「Client 訊息」一段（第 5.2 節的內容）；NT-1、NT-3、NT-6 補句、RC-NT14（第 5.3 節）；`kNetProtocolVersion` 6 的一行。
 - **gateway 宣告**：D7 撤回（第 6.7 節）。
 - **game-flow 宣告**：P7 改成「存檔在 Client，單機聯機共用（`-save-loadout-rules`）」；3.3 的撤離與存檔檔名。
-- **模式配置宣告**（`mode-config-declaration.zh-Hant.md`）：C1 時規則表種類加 `result` 一行。
+- **模式配置宣告**（`mode-config-declaration.zh-Hant.md`）：規則表種類加 `result` 一行（必填，「這局結果寫不寫回存檔」，`-save-loadout-c`）。
 - **統合宣告**：S7 的「定義者」欄補「存檔批：Client 端、wire（`HandInCarried`、`CarriedReceived`、`CarriedOut`）」；不改形狀。
 - **RC（本批新增，記在本宣告與 game-flow 宣告）**：
   - RC-SAVE1：要跨裝置共用存檔、或要防作弊 → 存檔要回到伺服器端（推翻本批的「存檔放 Client」）。
@@ -394,6 +403,12 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 - 寫了再讀，三塊相同；0 的欄不寫；倉庫的件沒有 `slot`。
 - 沒有檔＝空存檔；`version` 2、壞 JSON、`carried` 缺 `slot` → `BadSave`，錯誤看得出原因。
 - 不認得的物品 `id` 照原樣讀寫（存檔層不檢查）。
+
+**模式的 `result` 表**（`tests/object_fps_pvp/RulesTests.cpp` 或模式讀取的既有測試檔，`cpu`）：
+- 出貨的兩個模式都讀得到 `result`，值照資料（`core_pvp` 為 `true`、`sandbox` 照決策點 D）。
+- 模式的 `rules` 沒有 `result` → 讀取失敗，錯誤寫「no result rules」。
+- `version` 2、沒有 `write_back`、`write_back` 是字串、多一個不認得的鍵 → 讀取失敗，錯誤看得出哪個檔、哪個鍵。
+- 只改 `write_back` 的值 → `rulesDigest` 變；Client 與 Match 的 `write_back` 不同 → 內容比對不合（照現有的 `rulesDigest` 不合的路）。
 
 **單機**（`tests/object_fps_pvp/world/LocalTests.cpp` 與 `client/ClientTests.cpp`，`cpu`）：
 - 存檔的「身上」進場後成為玩家的物品（格、彈匣、疊數）。
@@ -425,6 +440,7 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 - 存檔：讀時不檢查 `version`；0 的欄照寫；倉庫寫出 `slot`；讀不了時照樣進場；讀不了時覆蓋檔案。
 - 上繳：入座不等清單；清單用完不拿掉；用過的 `request` 再生成一次；在場上的使用者另一個 `request` 照收；離場不刪物品；寫檔失敗不離開；被拒的件不移到倉庫。
 - 結算：`CarriedOf` 照 `HeldItems` 的順序而非格序；結果送出後不刪玩家；Client 不看「寫不寫回」。
+- 模式：`result` 不必填（沒有就當寫回）；`write_back` 不進 `rulesDigest`；不檢查 `write_back` 的型別。
 
 拿掉的：find 在 `PlayerSave.cpp`、`SaveSync.cpp`、`MatchSaves.cpp` 的條目，與 `LobbyScreen.cpp`、`Gateway.cpp` 裡讀戰績的條目（第 8.3 節）。
 
@@ -435,6 +451,7 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 | 刪 `PlayerSaveTests`、`SaveSyncTests`、`world/SavesTests`、Go `saves_test.go` 與相關突變 | Match 讀寫存檔服務的格式、冪等、重試、離場寫回 | 這些行為整個不存在了（使用者撤掉 D7） | — | 不需要：性質所屬的功能被使用者拿掉；存檔的正確性改由第 8.1 節「存檔檔案」「單機」「聯機」守 | HANDOFF `-save-loadout-rules`（存檔服務選 A） |
 | `gateway_test.go:45`、`stack_test.go:343-348`：`GET /v1/saves/me` 從 200 改成 404 | Gateway 只讓玩家讀自己的存檔、不讓寫 | 讀的路沒了 | 「沒有這條路」本身變成判定 | 寫的路（`PUT` 404）照舊被判；讀的需求改由本機存檔滿足 | 同上 |
 | `ClientTests.cpp:2248`、`:2774`：大廳讀戰績從 Gateway 改成本機存檔 | 大廳顯示戰績 | 不再驗 Gateway 呼叫的組成 | 驗本機存檔的值顯示正確 | 呼叫組成的其他判定（房間列表等）不動 | 同上、決策點 E |
+| 測試用的模式文字（`tests/object_fps_pvp/world/WorldTestSupport.hpp:330` 的 `kShippedRules` 與各測試自寫的模式 JSON）加 `"result"` 一項 | （不是判定，是測試的輸入資料）模式讀得起來 | — | — | 判定的期望值不改；`result` 變成必填後，沒加的輸入會讀取失敗，所以一起補 | 第 6.5 節 |
 | `ClientTests.cpp:2109`：單機撤離讀 `solo-save.json` v1 → 讀 `save.json` v1（新格式） | 撤離時寫了存檔 | 舊格式的欄（`matches`、`lastWrite`） | 多驗「身上」的內容 | 戰績照驗（E1） | 第 6.1、6.2 節 |
 | I1 的 `SeatPlayers` 案例：入座時點 | 連上就入座 | 改成「連上且清單到了」 | 多驗「清單沒到不入座」 | 測試經選項給清單時入座時點不變（同一幀），I1 的既有案例不改期望 | 第 6.3 節 |
 
@@ -494,7 +511,7 @@ v8-arch-gyo2-save-loadout
 
 | 卡 | 它改的（查到的） | 本批改的 | 重疊與處理 |
 |---|---|---|---|
-| I1 #390（`claude/infallible-mayer-554ad2`，實作中） | `world/Carried.*`、`PvpWorld.cpp`／`.hpp`、`ClientWorld.cpp`／`.hpp`、`modes/*.json`、`rules/death_rules.json`、物品與武器資料 | `Carried.hpp`（加 `index`）、`PvpWorld.cpp`（`SeatPlayers`、`SpawnCarried`、`SpawnLocalPlayer`、新 System）、`ClientWorld.cpp`（撤離、交換）、`Modes.cpp`、`modes/*.json`（C1） | **重疊**。本批在 I1 合併後才動這些檔（fetch＋merge gyo2，不 rebase） |
+| I1 #390（`claude/infallible-mayer-554ad2`，實作中） | `world/Carried.*`、`PvpWorld.cpp`／`.hpp`、`ClientWorld.cpp`／`.hpp`、`modes/*.json`、`rules/death_rules.json`、物品與武器資料 | `Carried.hpp`（加 `index`）、`PvpWorld.cpp`（`SeatPlayers`、`SpawnCarried`、`SpawnLocalPlayer`、新 System）、`ClientWorld.cpp`（撤離、交換）、`Modes.cpp`、`modes/*.json`、`rules/` 的 `result` 表 | **重疊**。本批在 I1 合併後才動這些檔（fetch＋merge gyo2，不 rebase） |
 | I2 #401（`claude/gyo2-inventory-i2`，宣告，head `b72a1b9d`） | 撿起（`Interacted`、`OnGround`、擺放點）、scene、`sandbox.json` 的 `pickups`；可能做離場刪物品（它的第 4.8 節）；不碰 net、`PlayerInput`、`CarriedAtEntry` | `PvpWorld.cpp`（`SeatPlayers` 一帶） | **重疊**。I2 合併後才動；離場刪物品誰做照第 6.3 節第 4 點 |
 | 換槍 #384（`claude/gyo2-weapon-switch`） | `games/object_fps_pvp/**`（`ActiveItem`、`select`、AK） | `PvpWorld.cpp` 不同的 System | 可能同檔不同段。先後未指定：後合的那一批 merge gyo2 後處理衝突 |
 | 揮拳 #397 | `weapons/fists/`、`character.json`、`ActiveItem{0}` | 不碰 | 無；`CarriedOf` 不會帶拳頭（P11），#397 先合時本批補一案 |
@@ -523,8 +540,8 @@ v8-arch-gyo2-save-loadout
 |---|---|---|---|
 | **A**（**已定：A1**） | 上繳與回傳走哪條路 | **(A1)** net 補「遊戲登記的 Client → Match 可靠訊息」（第 5 節），回傳用現有的 `ServerMessage`<br>(A2) 把「身上」塞進握手的不透明欄（`token` 旁邊再加一個）；回傳仍要 A1 的後半<br>(A3) 經 Gateway：Client 進房時把「身上」交給房間服務，服務在開 Match 時轉給 Match；回傳也經 Gateway | **(A1)**。機制：遊戲不能自己開通道（`NetModule.cpp:171`），這一塊只有 Engine 補得了；三家參考都是「遊戲登記、net 照收送」（第 3.2 節）；背包整理、購買（I4、商人）本來就要它（原排 I3），這次提前。(A2) 握手是單一 datagram，I4 之後的「身上」放不下，而且回傳還是要 A1。(A3) 直接連 Match 位址（區網的試玩方式）時沒有 Gateway；也讓服務端重新經手玩家資料，和撤掉 D7 的方向相反。取捨：A1 改 net 協議（版本 6）、上段的 Engine 改動，要使用者核准。**決定**：使用者選 (A1)，原話「照建議」；net 補「遊戲登記的 Client → Match 可靠訊息」（`ClientMessage<M>`／`FromPeer<M>`），回傳用現有的 `ServerMessage`，協議版本 5 → 6；使用者知情核准這個方向，宣告本身仍待動工前核准（HANDOFF `v8-arch-gyo2-save-loadout-a`）。牽動見第 5.4 節 |
 | **B**（**已定：B2**） | net 那一步什麼時候動工 | (B1) 照現在的順序：I1、I2 合併後整批才開始<br>**(B2)** 核准後第 1 步（net）就先做（它不依賴 I1、I2），第 2 步起等 I2 合併；仍是同一批、同一個 PR，合併時機不變 | **(B2)**。機制：第 1 步只碰 `engine/modules/net/**`，和 I1、I2 不同檔；先做完，I2 合併後只剩遊戲的部分，空窗期（`-inventory-i1-b`）縮短約 1 天。不改 B1：三批之間不插別的批，存檔批仍在 I2 之後合。取捨：主會話交代「實作等 I1、I2 合併後才開始」，B2 改這一點，所以交使用者。**決定**：使用者選 (B2)，原話「照建議」；宣告核准後先做第 1 步 net，第 2 步起等 I2 合併；同一批、同一個 PR，合併時機不變（I1 → I2 → 存檔批接著合）；使用者知道這改了先前的交代並同意（HANDOFF `v8-arch-gyo2-save-loadout-b`）。第 1 步碰的檔見第 10 節 |
-| **C** | 「這局結果寫不寫回」的設定放哪裡 | **(C1)** 模式的規則表，新種類 `result`（`{"write_back": true}`），每個模式必填<br>(C2) 地圖檔（arena）加 `write_back` | **(C1)**。機制：使用者 11-28 定過「遊戲規則不綁定地圖；地圖適應規則，不由地圖決定規則」（`-mode-config-u3`），arena 檔因此拆成只放地形（#379）；「寫不寫回」換一張地圖還是同一套規則，屬於模式。取捨：`-inventory-settlement` 的原話是「存檔要不要放在地圖裡」（解讀 1：由地圖決定），C1 和它的字面不同；C1 下「訓練圖」＝在 sandbox 模式下玩的訓練圖，**core_pvp 的 `arenas` 是空＝全部地圖，包含訓練圖**，在 core_pvp 下玩訓練圖照 core_pvp 的設定（要排除得另改 core_pvp 的地圖清單，不在本批）。C2 符合字面，但會讓地圖帶規則 |
-| **D** | 訓練圖（C1 時＝sandbox 模式）這局結果寫不寫回；「不寫回」是什麼意思 | (D1) 寫回<br>**(D2)** 不寫回＝這局不改存檔：結束時「身上」回到進場那份（聯機由 Client 記著進場時送出的清單；中途離開仍是死亡＝全丟）<br>(D3) 不寫回＝結果丟掉：聯機進場時移出的「身上」不回來 | **(D2)**。機制：使用者定「由地圖或模式決定」時的理由是「訓練圖就只拿來練習、不會變成反覆撿槍帶去 PvP 的地方」——D1 正是那個情況；D2 的「不改存檔」和單機的「不寫回＝維持開局那份」同義，單機聯機一條規則。D3 讓聯機進訓練圖帶什麼丟什麼，和「只拿來練習」不合。取捨：**D2 下空窗期要等商人批才結束**（訓練圖撿的槍帶不出去；`core_pvp` 下的訓練圖沒有 `pickups`）；另外，就算選 D1，聯機的撤離在本批也不算「這局結束」（決策點 G 選 G1 時），而單人房固定 core_pvp 模式（`SoloScreen.cpp:117`），進不了 sandbox，所以 **G1 下 D1 也不會讓空窗期在本批結束**——這和 B1 當時「存檔批合併後在訓練圖撿的槍就帶得進核心 PvP」的假設不同，請一併看 |
+| **C**（**已定：C1**） | 「這局結果寫不寫回」的設定放哪裡 | **(C1)** 模式的規則表，新種類 `result`（`{"write_back": true}`），每個模式必填<br>(C2) 地圖檔（arena）加 `write_back` | **(C1)**。機制：使用者 11-28 定過「遊戲規則不綁定地圖；地圖適應規則，不由地圖決定規則」（`-mode-config-u3`），arena 檔因此拆成只放地形（#379）；「寫不寫回」換一張地圖還是同一套規則，屬於模式。取捨：`-inventory-settlement` 的原話是「存檔要不要放在地圖裡」（解讀 1：由地圖決定），C1 和它的字面不同；C1 下「訓練圖」＝在 sandbox 模式下玩的訓練圖，**core_pvp 的 `arenas` 是空＝全部地圖，包含訓練圖**，在 core_pvp 下玩訓練圖照 core_pvp 的設定（要排除得另改 core_pvp 的地圖清單，不在本批）。C2 符合字面，但會讓地圖帶規則。**決定**：使用者選 (C1)，原話「照建議」；寫回設定放模式規則表的新種類 `result`（`{"write_back": true}`），每個模式必填；理由照 11-28 的「遊戲規則不綁定地圖，地圖適應規則」（`-mode-config-u3`、#379）。上面兩個取捨（和 `-inventory-settlement` 字面不同；`core_pvp` 包含訓練圖、排除要另改清單、不在本批）使用者知情接受（HANDOFF `v8-arch-gyo2-save-loadout-c`）。細節見第 6.5 節 |
+| **D** | 訓練圖（C 已定 C1：＝sandbox 模式下的訓練圖）這局結果寫不寫回；「不寫回」是什麼意思 | (D1) 寫回<br>**(D2)** 不寫回＝這局不改存檔：結束時「身上」回到進場那份（聯機由 Client 記著進場時送出的清單；中途離開仍是死亡＝全丟）<br>(D3) 不寫回＝結果丟掉：聯機進場時移出的「身上」不回來 | **(D2)**。機制：使用者定「由地圖或模式決定」時的理由是「訓練圖就只拿來練習、不會變成反覆撿槍帶去 PvP 的地方」——D1 正是那個情況；D2 的「不改存檔」和單機的「不寫回＝維持開局那份」同義，單機聯機一條規則。D3 讓聯機進訓練圖帶什麼丟什麼，和「只拿來練習」不合。取捨：**D2 下空窗期要等商人批才結束**（訓練圖撿的槍帶不出去；`core_pvp` 下的訓練圖沒有 `pickups`）；另外，就算選 D1，聯機的撤離在本批也不算「這局結束」（決策點 G 選 G1 時），而單人房固定 core_pvp 模式（`SoloScreen.cpp:117`），進不了 sandbox，所以 **G1 下 D1 也不會讓空窗期在本批結束**——這和 B1 當時「存檔批合併後在訓練圖撿的槍就帶得進核心 PvP」的假設不同，請一併看 |
 | **E** | 局數、死亡數還要不要 | **(E1)** 要：放 Client 存檔的 `record`，大廳與單人房照現在顯示（聯機的死亡數由 Client 數、離開時寫；當機那局沒記到）<br>(E2) 不要：拿掉戰績的顯示，之後由結算畫面（遊戲層）決定要不要 | **(E1)**。機制：現在兩個畫面都在顯示，撤掉服務不必連功能一起拿掉；放 Client 一個欄，成本小。取捨：聯機死亡數只能「盡量記」（當機時漏），和以前 Match 權威寫的不一樣；使用者原話是「若還要」，所以交決定 |
 | **G** | 聯機的「這局結束」誰產生 | **(G1)** 本批只提供 Match 端入口（`SettleRounds`）與 `CarriedOut`，由測試驅動；第一個真正產生它的是帶來「這局結束」的那一批（例：撤離點）。在那之前聯機沒有寫回，聯機的撤離照舊＝離開＝死亡<br>(G2) 本批把「撤離＝這局結束」做成模式規則（例 `result` 表加 `end_on_evacuate`），sandbox 開、core_pvp 不開；聯機撤離時 Client 用 Client 訊息告訴 Match，等 `CarriedOut` 才離開；單機撤離也改看這條規則 | **(G1)**。機制：使用者定「這局怎樣算結束是遊戲或地圖的規則，I1 與存檔批都不寫死」、「『進結算』由帶來這局結束的那一批加」（`-inventory-settlement`、G1）；單人撤離＝結算是 game-flow 3.3 已有的規則，本批照用、不另立。取捨：G1 下 `CarriedOut` 在出貨的遊戲裡暫時沒有人送（只有測試）；選 D1 又想讓空窗期在本批結束，就要 G2（多一種模式規則、一種 Client 訊息、撤離流程改成等回傳），約多 1 天，而且會改單人撤離現有的行為（core_pvp 不開時單人撤離不再寫回） |
 
