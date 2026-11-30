@@ -35,7 +35,7 @@ bool HasCode(const R::ShaderVariantData& variant) {
 TEST_CASE("sdl_gpu shader data: a material's two variants come with their parameters, textures and counts") {
     std::string why;
     const std::shared_ptr<const R::ShaderData> tint = G::TestShaderData("test_material_tint", &why);
-    REQUIRE_MESSAGE(tint != nullptr, why);
+    REQUIRE_MESSAGE(tint.get() != nullptr, why);
     CHECK_MESSAGE(tint->use == R::ShaderUse::Material, "[gs-use] the settings' use");
     REQUIRE_MESSAGE((tint->encoded && tint->linear), "[gs-variants] both variants the settings ask for");
     const std::vector<R::ShaderParameter> parameters{{"tint", 0, R::ShaderParameterType::Float4}};
@@ -47,7 +47,7 @@ TEST_CASE("sdl_gpu shader data: a material's two variants come with their parame
     CHECK_MESSAGE((tint->encoded->resources == R::ShaderResourceCounts{1, 0, 0, 1} && tint->linear->resources == R::ShaderResourceCounts{1, 0, 0, 2}),
                   "[gs-counts] the linear variant declares the linear colour uniform besides the parameters'");
     const std::shared_ptr<const R::ShaderData> two = G::TestShaderData("test_material_two", &why);
-    REQUIRE_MESSAGE(two != nullptr, why);
+    REQUIRE_MESSAGE(two.get() != nullptr, why);
     CHECK_MESSAGE((two->encoded->textures == std::vector<std::string>{"meshTexture", "secondTexture"} && two->encoded->parameters.empty() &&
                    two->encoded->parameterBytes == 0),
                   "[gs-textures] two textures in sampler order, no parameters");
@@ -56,7 +56,7 @@ TEST_CASE("sdl_gpu shader data: a material's two variants come with their parame
 TEST_CASE("sdl_gpu shader data: each parameter's offset and type are the cbuffer's, as HLSL packs it") {
     std::string why;
     const std::shared_ptr<const R::ShaderData> layout = G::TestShaderData("test_layout", &why);
-    REQUIRE_MESSAGE(layout != nullptr, why);
+    REQUIRE_MESSAGE(layout.get() != nullptr, why);
     REQUIRE(layout->encoded);
     const std::vector<R::ShaderParameter>& parameters = layout->encoded->parameters;
     REQUIRE_MESSAGE(parameters.size() == 13, "[gs-layout] every member reflected");
@@ -82,7 +82,7 @@ TEST_CASE("sdl_gpu shader data: each parameter's offset and type are the cbuffer
 TEST_CASE("sdl_gpu shader data: a full-screen shader comes with the variant its settings ask for alone") {
     std::string why;
     const std::shared_ptr<const R::ShaderData> shift = G::TestShaderData("test_shift", &why);
-    REQUIRE_MESSAGE(shift != nullptr, why);
+    REQUIRE_MESSAGE(shift.get() != nullptr, why);
     CHECK_MESSAGE((shift->use == R::ShaderUse::Fullscreen && shift->encoded && !shift->linear), "[gs-variants] the encoded variant only");
     CHECK_MESSAGE((shift->encoded->parameters == std::vector<R::ShaderParameter>{{"offset", 0, R::ShaderParameterType::Float4}} &&
                    shift->encoded->textures == std::vector<std::string>{"source"} && shift->encoded->resources == R::ShaderResourceCounts{1, 0, 0, 1}),

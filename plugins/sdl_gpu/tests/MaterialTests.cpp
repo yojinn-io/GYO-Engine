@@ -197,7 +197,7 @@ TEST_CASE("sdl_gpu shaders: the tests' material shaders and the unlit one use wh
                               Expected{"test_material_two", 2, false, false}, Expected{"test_material_two", 2, false, true}}) {
         std::string why;
         const std::shared_ptr<const R::ShaderData> data = G::TestShaderData(e.name, &why);
-        REQUIRE_MESSAGE(data != nullptr, "[gm-abi-carried] " << e.name << ": " << why);
+        REQUIRE_MESSAGE(data.get() != nullptr, "[gm-abi-carried] " << e.name << ": " << why);
         const R::ShaderVariantData* variant = data->VariantFor(e.linear ? R::ColourSpace::Linear : R::ColourSpace::Encoded);
         REQUIRE_MESSAGE(variant != nullptr, "[gm-abi-carried] " << e.name << (e.linear ? " has a linear variant" : " has an encoded variant"));
         check(e, variant->resources);
@@ -351,7 +351,7 @@ TEST_CASE("sdl_gpu game shader: a game shader that does not fit its material or 
 TEST_CASE("sdl_gpu game shader: a game shader without code this device takes draws nothing, counted") {
     MaterialCase c;
     const std::shared_ptr<const R::ShaderData> tint = TestShaderData("test_material_tint");
-    REQUIRE(tint != nullptr);
+    REQUIRE(tint.get() != nullptr);
     // The same shader, its encoded variant's code marked as a format it was not compiled to (none this device takes).
     auto foreign = std::make_shared<R::ShaderData>(*tint);
     std::vector<R::ShaderCodeFormat> others;

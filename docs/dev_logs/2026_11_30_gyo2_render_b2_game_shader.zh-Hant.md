@@ -36,15 +36,19 @@ Owner：渲染管線線 B2 的卡片。分支 `claude/gyo2-render-b2`（從 `gyo
 - gyo2 `5e58782f`（含 B4 的合併 `44e05d02`）以一般 merge 跟上。衝突在 `MeshRenderModule.hpp`、`Drawables.hpp`、`GPUDevice.cpp`、`ShaderAbi.hpp`、兩份 CMakeLists、render 頁與宣告，全部保留兩邊。
 - 照主會話轉的三點：storage buffer 的接受規則只留 B4 的 `LightingStorageBuffersAccepted`（`MaterialMisfit` 呼叫它；`[sd-abi-storage-buffers]` 改成 3 個）；材質檔的貼圖多 `format`（`[mf-file-format]`）；slot 0＝`GpuView`。B4 的 `StandardMaterial.cpp` 與兩份 `LightingTests.cpp` 跟著 B2 的型別改（`MaterialShader`、bytes 參數、`Create` 沒有 `more`），期待值不動。
 - Design Invariant 的編號撞號：B4 先合併、用了 RD-17、RD-18，B2 的改成 RD-19、RD-20（宣告第 18.11 節第 14 點）。本文上面的 RD-17、RD-18 已照新號改寫。
+- 驗證（merge `fd822d1b`）：Linux 主機 gcc-14（`ci-linux`，增量建置 156 步、含 merge 動到的全部檔）編譯器的 `warning:` 0（log 裡只有 SDL3 的 CMake policy 警告，既有、第三方）——上一輪完整建置也是 0，警告數沒有增加；`ctest -L "cpu|shader"` 276/276；`ctest -L gpu`（Lavapipe `llvmpipe (LLVM 20.1.2, 256 bits)`、Xvfb）15/15（多了 B4 的 `sdl_gpu.lighting`）。這台 Mac（Metal）：`sdl_gpu.pass2d`、`pass3d`、`targets`、`phases`、`hdr`、`material`、`lighting`、`game_shader`、`shader_data`、`timing`、`shader_content` 11/11，建置的 `warning:` 0。log 在 `build/evidence/v8-arch-gyo2-render-b2/after-b4/`。
 
 ## L1
 
-- （推上去之後手動 dispatch，結果補在這裡。）
+- `84ba7393` 的 run 46432768670：推 merge 時被 concurrency 取消（cancelled），沒有結果。
+- merge `fd822d1b` 的 run 46434867323（手動 dispatch）：linux-x64、macos-arm64 success；**windows-x64 failure**——MSVC 編不過 `plugins/sdl_gpu/tests/ShaderDataTests.cpp`（C2676：doctest 的 `REQUIRE(ptr != nullptr)` 對 `std::shared_ptr` 會把它展開成字串，MSVC 的 `operator<<(ostream, shared_ptr)` 要元素型別能輸出，`ShaderData` 不能；GCC、Clang 沒有實例化這條）；另有 `tests/common/render/ShaderFileBytes.hpp:61` 的 C4244（`{3, 2, 35, 7}` 是 `int` 的 initializer_list）。修法：本批測試裡比 `shared_ptr` 的 7 處改成比 `.get()`（`ShaderDataTests.cpp` 4、`TestMaterials.hpp` 1、`MaterialTests.cpp` 2），bytes 改成 `std::initializer_list<std::uint8_t>`；判定不變。
+- 修正之後的 run：（結果補在這裡）。
 
 ## 突變
 
 - D184 的範圍：新的 `shader_asset_mutations.json` 20 個（門檻 20），加上 find 落在本批改動行前後 2 行、或 `cases` 指到本批改過的測試檔的既有突變 72 個（`gpu_debug` 21、`hdr` 18、`material` 15、`phase` 18）。`material_mutations.json` 裡 5 個 find 對不到新程式（`RenderShaders`、`UnlitMaterial` 改寫），照新程式改 find、守的性質不變。
 - 結果：**92/92 killed**（Linux 主機、GPU 的在 Lavapipe＋Xvfb；log 與選擇清單 `build/evidence/v8-arch-gyo2-render-b2/mutations/`）。跑的樹是審查修正 `6c19575f` 之前一刻的同步（之後只差 `ReleaseLoaded` 的區域變數改名與 `naming.guard` 的 namespace，都不在任何突變的 find 裡）。
+- **B4 合併後重跑**（D184 對 merge：以 gyo2 與 merge 前的本分支兩個基準各算一次「find 在改動行前後 2 行」與「殺它的 TEST_CASE 本體有改動」，取聯集；model 的 9 個不跑——本批沒動 model，那裡的程式與測試和 B4 跑過的一樣；`lighting` 全跑——B4 的 GPU 測試現在跑在 B2 改過的後端上；`shader_asset` 全跑）：`hdr` 8、`shader_asset` 20、`material` 15、`lighting` 31（目錄全數）、`phase` 7，**81/81 killed**（Linux 主機、Lavapipe＋Xvfb）。選擇的腳本與清單、log 在 `build/evidence/v8-arch-gyo2-render-b2/after-b4/mutations/`。`material_mutations.json` 與 `shader_asset_mutations.json` 的 find 在 merge 後都對得到，沒有改寫。
 - 第一輪（審查前）新突變 19/20：`sa-extract-not-loaded-drawn` 存活——「shader 沒載好」在 `ExtractMaterial` 與解析各擋一次，突變一處另一處照擋。審查後只留解析的那一處（`ShaderIdOf`），新突變 `sa-shader-id-of-not-loaded` 由 `[rd-shader-id-of-waits]` 殺。
 
 ## 設計審查與純粹 Code Review（宣告第 18.12 節）
@@ -60,6 +64,7 @@ Owner：渲染管線線 B2 的卡片。分支 `claude/gyo2-render-b2`（從 `gyo
 - 連結守衛（RD-1）的改判定宣告時漏列——由 configure 時的守衛本身擋下（`ExpectLinks.cmake`），補在宣告第 18.11 節第 9 點。
 - MSVC C4458 的風險（B1 的前例）——實作者照 B1 的教訓先查，改了 `ReleaseLoaded` 的區域名；L1 的 Windows 列會確認。
 - `naming.guard`（N17）——由守衛抓到。
+- MSVC 的 doctest＋`shared_ptr`（C2676）與 C4244——Linux、Mac 的建置抓不到，由 L1 的 Windows 列抓到（B1 的 C4458 是同一類：只有 MSVC 會報的）。
 
 ## 已知缺口、沒跑的
 

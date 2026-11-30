@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -58,7 +59,7 @@ public:
             U8(f);
             String("main");
             U32(4);
-            for (const std::uint8_t b : {3, 2, 35, 7}) U8(b);
+            for (const std::uint8_t b : std::initializer_list<std::uint8_t>{3, 2, 35, 7}) U8(b);
         }
     }
     std::vector<std::byte> bytes;

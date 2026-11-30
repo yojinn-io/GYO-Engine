@@ -31,7 +31,7 @@ namespace GYO::Plugins::SDLGPU {
                                                          const Engine::Render::ColourSpace space = Engine::Render::ColourSpace::Encoded) {
     std::string why;
     const std::shared_ptr<const Engine::Render::ShaderData> data = TestShaderData(name, &why);
-    REQUIRE_MESSAGE(data != nullptr, why);
+    REQUIRE_MESSAGE(data.get() != nullptr, why);
     return TestShaderNames().Loaded(data, space);
 }
 
