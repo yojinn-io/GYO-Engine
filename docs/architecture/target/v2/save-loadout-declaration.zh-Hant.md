@@ -2,7 +2,9 @@
 
 任務卡（存檔批）2026-12-01。這一階段只寫事前宣告，交使用者核准；核准前不寫實作程式。實作照 B1（`-inventory-i1-b`）等 I1（#390）、I2 合併後才開始（Engine 那一步能不能提早，見決策點 B）。作者 Opus 5.5／high。
 
-依據：gyo2 `82b0f9f2`（宣告的分支點）；I1 #390 head `dcf9d274`（`claude/infallible-mayer-554ad2`，實作中，未合併）。I2 的宣告還在寫，本稿沒有讀到它的分支（第 10 節）。
+依據：gyo2 `82b0f9f2`（宣告的分支點）；I1 #390 head `dcf9d274`（`claude/infallible-mayer-554ad2`，實作中，未合併）；修訂 1 起另讀 I2 #401 head `b72a1b9d`（`claude/gyo2-inventory-i2`，宣告）。
+
+修訂 1（2026-12-01）：**決策點 A 已定為 A1**（HANDOFF `v8-arch-gyo2-save-loadout-a`；使用者在 side chat 的原話「照建議」，主會話轉告）：net 補遊戲登記的 Client → Match 可靠訊息，回傳用現有的 `ServerMessage`，協議版本 5 → 6；使用者知情核准的是這個方向，宣告本身仍待動工前核准。第 3.3、5、8.4、9、10、11、12 節跟著改；新增第 5.4 節（協議版本 6 的牽動）。同時照 I2 #401 第 4.8 節（它也查到離場的孤兒物品、建議 I1 處理）改第 6.3、6.4、6.10、10、11、13 節。B～G 仍待使用者決定。
 
 出處：HANDOFF `v8-arch-gyo2-save-loadout-rules`、`-inventory-settlement`、`-inventory-i1-b`、`-inventory-i1-approved`（G1、H1）、`-inventory-i1-d`、`-weapon-switch-review-7`、`-unarmed-punch-a4-holster`、`-mode-config-u3`、`-authority-hash-not-fixed-needs`；統合宣告 `inventory-integration-declaration.zh-Hant.md`（#390 分支）S2、S3、S4、S5、S7、第 2.2 節；I1 宣告 `inventory-i1-declaration.zh-Hant.md` 第 3.4 節。
 
@@ -125,7 +127,7 @@
 
 - **取**：遊戲登記訊息型別與 codec、net 不認得內容（P15）；伺服器收到的訊息帶 Peer 與 `userId`（replicon `FromClient`）；可靠有序（三家都有）。
 - **取 Unity 核准的語意，不取它的機制**：Unity 把「核准」做成連線狀態機的一段；GYO 的連線照舊建立，**入座**等「身上」到了才做（`SeatPlayers` 的條件），連線層不多一個狀態。理由：GYO 的握手是無狀態的 netcode 式（`Handshake.hpp:16-19`），在握手裡多一段要伺服器記狀態；入座本來就是遊戲的 System。
-- **偏離**：不把「身上」塞進握手的 `token`（決策點 A 的 A2）——握手是單一 datagram，背包（I4）以後一份「身上」會有幾十件，放不下；而且回傳方向還是要另一條路。
+- **偏離**：不把「身上」塞進握手的 `token`（決策點 A 的 A2；A 已定 A1）——握手是單一 datagram，背包（I4）以後一份「身上」會有幾十件，放不下；而且回傳方向還是要另一條路。
 
 ---
 
@@ -151,7 +153,7 @@
 
 ---
 
-## 5. 設計：net 的部分（決策點 A 選 A1 時）
+## 5. 設計：net 的部分（決策點 A 已定 A1，`v8-arch-gyo2-save-loadout-a`）
 
 ### 5.1 這一題問的是什麼
 
@@ -189,6 +191,18 @@ class NetEntry {
 
 - NT-1 (3)「複製」→ 加「遊戲的訊息（兩個方向）」；NT-3 補「Client 訊息的傳輸鍵同可靠訊息；請求的冪等由產品放在訊息裡」；NT-6：沒有 `ClientMessage` 登記的 World 什麼都不多（守衛照 NT-6 現有的比法）。
 - RC-NT14（新）：有點名的產品需要 Client 訊息和某個 tick 綁定、或要 Client 預測它的結果（那它應該是輸入，不是訊息）；或 Client 訊息和輸入的先後成了判定的前提。
+
+### 5.4 協議版本 6 的牽動（修訂 1；查到 2026-12-01 的 origin）
+
+- **程式**：常數只有一處，`engine/modules/net/include/engine/net/Handshake.hpp:33`（上面 `:24-32` 的版本沿革加一行「6：可靠通道多一種 Client 訊息」）。比對在 `CompareFacts`，照數字比，不改。測試只有 `tests/common/net/SessionTests.cpp:110` 用到，寫成 `kNetProtocolVersion + 1`，不改。#393 已合併的 net 程式除了這個常數，沒有讀版本號的地方。
+- **協議雜湊**：產品的協議雜湊**不含** `kNetProtocolVersion`（`engine/modules/net/src/Replication.cpp:23-43` 的 `NetRegistry::Hash`；門宣告第 494 行的更正）。所以核心 PvP 的 `report` 行裡的協議雜湊變，是因為多了登記（遊戲的兩種 `ServerMessage` 以 `m:` 進雜湊，`ClientMessage` 用新的前綴、和 `m:` 分開，第 5.2 節），不是因為版本號（第 8.4 節 J-3、第 9 節照這個改）。
+- **文件**：`net.zh-Hant.md:120` 的「網路協議版本」那一列還寫 4（#393 升到 5 時沒改到）；第 6 步一起改成 6，沿革補 5、6。
+- **開著的 PR**（2026-12-01 的 head）：#384 `2132e237`、#390 `b1c9d8a7`、#394 `b8198dff`、#397 `8368330e`、#400 `02df5b01`、#401 `b72a1b9d`、#402 `bd527be3`、#403 `83100e85`——都**不碰** `engine/modules/net/**`、`tests/common/net/**`、`net.zh-Hant.md`、`Handshake.hpp`。I2（#401）的撿起走每 tick 的輸入，寫明「不碰 net」（它的第 103 行）；#402 寫明 net 的協議雜湊不受影響（它的第 279 行）。現在沒有別的卡也要升版本號；之後若有，兩邊都改 `Handshake.hpp:33`，後合的取較大的號、沿革各寫一行。
+- **執行中的程式**：版本不同的 Client 與 Match 互相拒絕（`ProtocolMismatch`），這正是升版的目的；每次升版都一樣（#393 升到 5 時也是）。要注意的：
+  - Linux 主機（192.168.3.20，`~/Workspace/` 下）、區網試玩包、場次腳本裡**存檔批合併前建的執行檔**，和合併後建的連不上；跨機器的試玩（例：Windows 的 Client 連 Linux 的 Match）兩端要用同一個 commit 重建。
+  - `network` 標籤的測試（worker、`*_cross`）兩端從同一棵樹建，不受影響；只在本機跑的規則不變。
+  - CI（L1）每次都從同一個 commit 建兩端，不受影響。
+- **Go 服務**：不碰 net 協議（Gateway、房間、分配 Match 只講 HTTP 與 Match 的命令列），不受影響。
 
 ---
 
@@ -275,7 +289,7 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
    - **入座的條件**：`PeerConnected` 時那個使用者已經有清單（上繳到了，或測試與 A/B 經選項給的）才入座；還沒有的連線先等著（記在 `SeatedPlayers`），等清單到了的那一幀入座。沒有逾時（卡片自判，第 12.1 節）。
    - **清單用一次**：`SpawnCarried` 用完 `byUser[userId]` 就拿掉（Match 不留玩家資料，P5；也避免玩家被刪後重連時再生成一次——I1 現在會，第 1.4 節）。拒絕照 I1 記進 `refused`，同一 System 寫 `CarriedReceived`（`recipient`＝這個 Peer）。
 3. **記下的 `request`**：每個使用者這一場最後一個用過的 `request` 與它的拒絕，留到 Match 結束。它是協議的收據，不是玩家的物品資料（P5 的「不留玩家資料」指的是存檔內容）。
-4. **離場**：`SeatPlayers` 刪掉沒人接手的玩家時（`PvpWorld.cpp:895`），**同一個 System 也刪掉他身上的物品**（`HeldItems`）。理由：離場＝死亡＝全丟（P3）；物品刪掉、不掉在地上，所以「收到」在路上遺失時也沒有複製（第 4 節）。I2 若定了死亡掉落，離場要不要也掉，交使用者（第 6.4 節）。
+4. **離場**：`SeatPlayers` 刪掉沒人接手的玩家時（`PvpWorld.cpp:895`），**同一個 System 也刪掉他身上的物品**（`HeldItems`）。理由：離場＝死亡＝全丟（P3）；物品刪掉、不掉在地上，所以「收到」在路上遺失時也沒有複製（第 4 節）。I2（#401 第 4.8 節）也查到這個缺口，建議 I1 處理、I1 沒處理就 I2 第 1 步做（同一個做法）；所以本批開工時先看 I1、I2 合併後的程式：已經有了，本批只加第 8.1 節的案例，不重寫。死亡掉落、撤離時的物品處理 I2 已排到「背包／容器／搜屍（I4 起）」那段（`-inventory-i2-q4`）；到時若改成「離場也掉在地上」，要一起看第 6.4 節的複製路。
 
 **ServerMessage 的順序保證**：`CarriedReceived` 跟在入座那個 tick 的結構更新後面到（第 1.3 節），所以 Client 收到時，玩家與物品已經在 Client 的 World 裡。
 
@@ -284,7 +298,7 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
 - **「收到」之前**：存檔沒動。Match 那邊若已入座，連線結束時玩家與物品刪掉。
 - **「收到」之後**：存檔的「身上」已空；任何離開（斷線、當機、Esc、強制關閉）都一樣：Match 刪掉玩家與物品，Client 不再寫物品。
 - **已知縫**（P14 原型接受，寫明）：
-  - 「收到」在路上、Client 再也不連回來：Match 刪了物品、Client 的「身上」還在 → 玩家**保住**東西（不是複製：Match 那份已刪）。只有 I2 讓離場的物品掉在地上、又被別人撿走時才會變成複製，所以第 6.3 節選「刪掉」。
+  - 「收到」在路上、Client 再也不連回來：Match 刪了物品、Client 的「身上」還在 → 玩家**保住**東西（不是複製：Match 那份已刪）。只有離場的物品掉在地上、又被別人撿走時才會變成複製，所以第 6.3 節選「刪掉」；之後 I4 段若改成「離場也掉」，這條縫要一起處理。
   - 同一個資料目錄同時開兩個 Client：沒有檔案鎖，後寫的蓋掉先寫的（卡片自判）。
   - 存檔在玩家電腦上，可以手改（使用者已接受）。
 
@@ -337,10 +351,10 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
 | 用到的 | 在哪 | 本批怎麼改 |
 |---|---|---|
 | `CarriedItem`、`CarriedAtEntry`、`PlanCarried` | I1 `Carried.hpp` | 不改形；`CarriedRefusal` 加 `index`（加欄） |
-| `SpawnCarried`、`SeatPlayers`、`SpawnLocalPlayer` | I1 `PvpWorld.cpp` | 入座等清單、清單用一次、離場刪物品（第 6.3 節） |
+| `SpawnCarried`、`SeatPlayers`、`SpawnLocalPlayer` | I1 `PvpWorld.cpp` | 入座等清單、清單用一次；離場刪物品（I1 或 I2 已做就不重寫，第 6.3 節） |
 | `ItemIn`、`HeldItems`、`Item`、`Magazine`、`Stack`、S5 的格序 | I1 | 只讀（`CarriedOf`） |
 | 模式規則表的種類 | `Modes.cpp`（I1 加 `death`） | C1：加 `result` |
-| 死亡掉落 | I2（還沒讀到） | 離場刪物品；I2 定的死亡掉落和它的關係見第 6.4 節 |
+| 死亡掉落、撤離時的物品處理 | I2 #401 排到 I4 段（`-inventory-i2-q4`） | 本批不碰；離場刪物品和它的關係見第 6.4 節 |
 
 I1 合併時介面和這張表不同 → 停（第 11 節）。
 
@@ -430,14 +444,14 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 |---|---|---|
 | J-1 | 第 8.1 節全部通過，三平台 L1（gyo2 的 L1 有警告計數：不增加警告） | CI |
 | J-2 | 第 8.2 節新突變全部被殺，相關的照舊被殺 | 本機 `run_mutations`（背景、加逾時） |
-| J-3 | 核心 PvP A/B：權威 digest 逐位元組相同；`report` 行只有協議雜湊與 `kNetProtocolVersion` 變（遊戲多登記三種訊息、net 版本 6），其他相同 | `CorePvpScript`，gyo2 合併基準 vs 本分支；證據放主 checkout `build/evidence/gyo2-save-loadout/` |
+| J-3 | 核心 PvP A/B：權威 digest 逐位元組相同；`report` 行只有協議雜湊變（遊戲多登記三種訊息；協議雜湊不含 `kNetProtocolVersion`，第 5.4 節），其他相同 | `CorePvpScript`，gyo2 合併基準 vs 本分支；證據放主 checkout `build/evidence/gyo2-save-loadout/` |
 | J-4 | Go 測試全過；`services` 起得來（沒有 saves） | `go test ./...`（本機與 L1） |
 
 ---
 
 ## 9. 權威 A/B
 
-A/B 經 `MatchWorld` 的選項給清單（I1 第 6 節的做法）：清單在連線之前就在，入座時點不變、物品生成不變，權威 digest 應逐位元組相同。會變的只有協議雜湊（三種訊息的登記、net 版本），`report` 行照第 8.4 節 J-3 比。A/B 的場次沒有中途離場；若腳本最後有斷線，斷線後的 digest 不在比對範圍（照 I1 的比法）。
+A/B 經 `MatchWorld` 的選項給清單（I1 第 6 節的做法）：清單在連線之前就在，入座時點不變、物品生成不變，權威 digest 應逐位元組相同。會變的只有協議雜湊（三種訊息的登記；net 版本號不進協議雜湊，第 5.4 節），`report` 行照第 8.4 節 J-3 比。A/B 的場次沒有中途離場；若腳本最後有斷線，斷線後的 digest 不在比對範圍（照 I1 的比法）。
 
 ---
 
@@ -469,11 +483,11 @@ v8-arch-gyo2-save-loadout
 | 卡 | 它改的（查到的） | 本批改的 | 重疊與處理 |
 |---|---|---|---|
 | I1 #390（`claude/infallible-mayer-554ad2`，實作中） | `world/Carried.*`、`PvpWorld.cpp`／`.hpp`、`ClientWorld.cpp`／`.hpp`、`modes/*.json`、`rules/death_rules.json`、物品與武器資料 | `Carried.hpp`（加 `index`）、`PvpWorld.cpp`（`SeatPlayers`、`SpawnCarried`、`SpawnLocalPlayer`、新 System）、`ClientWorld.cpp`（撤離、交換）、`Modes.cpp`、`modes/*.json`（C1） | **重疊**。本批在 I1 合併後才動這些檔（fetch＋merge gyo2，不 rebase） |
-| I2（宣告撰寫中，分支本稿沒讀到） | 預計 `PvpWorld.cpp`（撿起、丟下、死亡掉落）、scene、`sandbox.json` 的 `pickups` | 同上；死亡掉落和離場的關係 | **重疊**。I2 合併後才動；I2 的死亡掉落若碰離場，照第 6.4 節交使用者 |
+| I2 #401（`claude/gyo2-inventory-i2`，宣告，head `b72a1b9d`） | 撿起（`Interacted`、`OnGround`、擺放點）、scene、`sandbox.json` 的 `pickups`；可能做離場刪物品（它的第 4.8 節）；不碰 net、`PlayerInput`、`CarriedAtEntry` | `PvpWorld.cpp`（`SeatPlayers` 一帶） | **重疊**。I2 合併後才動；離場刪物品誰做照第 6.3 節第 4 點 |
 | 換槍 #384（`claude/gyo2-weapon-switch`） | `games/object_fps_pvp/**`（`ActiveItem`、`select`、AK） | `PvpWorld.cpp` 不同的 System | 可能同檔不同段。先後未指定：後合的那一批 merge gyo2 後處理衝突 |
 | 揮拳 #397 | `weapons/fists/`、`character.json`、`ActiveItem{0}` | 不碰 | 無；`CarriedOf` 不會帶拳頭（P11），#397 先合時本批補一案 |
 | #400 頭上名字（宣告階段） | `ClientWorld.cpp`（頭上 UI） | `ClientWorld.cpp`（撤離、交換） | 同檔不同段；後合的 merge 處理 |
-| net 方面 | 現在沒有開著的卡動 `engine/modules/net/**`（#393 已合併） | `engine/modules/net/**`、`tests/common/net/**`、`net.zh-Hant.md` | 無 |
+| net 方面 | 現在沒有開著的 PR 動 `engine/modules/net/**`（#393 已合併；2026-12-01 逐一查過，第 5.4 節） | `engine/modules/net/**`、`tests/common/net/**`、`net.zh-Hant.md` | 無；版本號的牽動見第 5.4 節 |
 
 ---
 
@@ -482,8 +496,8 @@ v8-arch-gyo2-save-loadout
 - I1 或 I2 合併時，第 6.10 節的介面不同 → 停，改宣告。
 - 要改握手、連線狀態機或 Kernel 才做得到（第 5 節只加一個訊息種類）→ 停。
 - I1 的 `SeatPlayers` 既有案例要改期望值才過（第 8.3 節最後一列之外）→ 停。
-- 核心 PvP 的權威 digest 變了，或 `report` 行除了協議雜湊與 net 版本還有別的變了 → 停。
-- I2 的死亡掉落讓「離場刪物品」和 I2 的規則衝突 → 停，交使用者（第 6.4 節）。
+- 核心 PvP 的權威 digest 變了，或 `report` 行除了協議雜湊還有別的變了 → 停。
+- 開工時有別的卡也升了 `kNetProtocolVersion`、或改了可靠通道的訊息種類（`Replication.cpp:69`）→ 停，對齊後再動（第 5.4 節）。
 - 既有判定要改值、第 8.3 節沒列的 → 停。
 - 時間：估計約 5 天；超過 1.5 倍、或單一問題卡超過 2 小時 → 停下回報。
 
@@ -493,7 +507,7 @@ v8-arch-gyo2-save-loadout
 
 | # | 問題 | 選項 | 推薦與理由 |
 |---|---|---|---|
-| **A** | 上繳與回傳走哪條路 | **(A1)** net 補「遊戲登記的 Client → Match 可靠訊息」（第 5 節），回傳用現有的 `ServerMessage`<br>(A2) 把「身上」塞進握手的不透明欄（`token` 旁邊再加一個）；回傳仍要 A1 的後半<br>(A3) 經 Gateway：Client 進房時把「身上」交給房間服務，服務在開 Match 時轉給 Match；回傳也經 Gateway | **(A1)**。機制：遊戲不能自己開通道（`NetModule.cpp:171`），這一塊只有 Engine 補得了；三家參考都是「遊戲登記、net 照收送」（第 3.2 節）；背包整理、購買（I4、商人）本來就要它（原排 I3），這次提前。(A2) 握手是單一 datagram，I4 之後的「身上」放不下，而且回傳還是要 A1。(A3) 直接連 Match 位址（區網的試玩方式）時沒有 Gateway；也讓服務端重新經手玩家資料，和撤掉 D7 的方向相反。取捨：A1 改 net 協議（版本 6）、上段的 Engine 改動，要使用者核准 |
+| **A**（**已定：A1**） | 上繳與回傳走哪條路 | **(A1)** net 補「遊戲登記的 Client → Match 可靠訊息」（第 5 節），回傳用現有的 `ServerMessage`<br>(A2) 把「身上」塞進握手的不透明欄（`token` 旁邊再加一個）；回傳仍要 A1 的後半<br>(A3) 經 Gateway：Client 進房時把「身上」交給房間服務，服務在開 Match 時轉給 Match；回傳也經 Gateway | **(A1)**。機制：遊戲不能自己開通道（`NetModule.cpp:171`），這一塊只有 Engine 補得了；三家參考都是「遊戲登記、net 照收送」（第 3.2 節）；背包整理、購買（I4、商人）本來就要它（原排 I3），這次提前。(A2) 握手是單一 datagram，I4 之後的「身上」放不下，而且回傳還是要 A1。(A3) 直接連 Match 位址（區網的試玩方式）時沒有 Gateway；也讓服務端重新經手玩家資料，和撤掉 D7 的方向相反。取捨：A1 改 net 協議（版本 6）、上段的 Engine 改動，要使用者核准。**決定**：使用者選 (A1)，原話「照建議」；net 補「遊戲登記的 Client → Match 可靠訊息」（`ClientMessage<M>`／`FromPeer<M>`），回傳用現有的 `ServerMessage`，協議版本 5 → 6；使用者知情核准這個方向，宣告本身仍待動工前核准（HANDOFF `v8-arch-gyo2-save-loadout-a`）。牽動見第 5.4 節 |
 | **B** | net 那一步什麼時候動工 | (B1) 照現在的順序：I1、I2 合併後整批才開始<br>**(B2)** 核准後第 1 步（net）就先做（它不依賴 I1、I2），第 2 步起等 I2 合併；仍是同一批、同一個 PR，合併時機不變 | **(B2)**。機制：第 1 步只碰 `engine/modules/net/**`，和 I1、I2 不同檔；先做完，I2 合併後只剩遊戲的部分，空窗期（`-inventory-i1-b`）縮短約 1 天。不改 B1：三批之間不插別的批，存檔批仍在 I2 之後合。取捨：主會話交代「實作等 I1、I2 合併後才開始」，B2 改這一點，所以交使用者 |
 | **C** | 「這局結果寫不寫回」的設定放哪裡 | **(C1)** 模式的規則表，新種類 `result`（`{"write_back": true}`），每個模式必填<br>(C2) 地圖檔（arena）加 `write_back` | **(C1)**。機制：使用者 11-28 定過「遊戲規則不綁定地圖；地圖適應規則，不由地圖決定規則」（`-mode-config-u3`），arena 檔因此拆成只放地形（#379）；「寫不寫回」換一張地圖還是同一套規則，屬於模式。取捨：`-inventory-settlement` 的原話是「存檔要不要放在地圖裡」（解讀 1：由地圖決定），C1 和它的字面不同；C1 下「訓練圖」＝在 sandbox 模式下玩的訓練圖，**core_pvp 的 `arenas` 是空＝全部地圖，包含訓練圖**，在 core_pvp 下玩訓練圖照 core_pvp 的設定（要排除得另改 core_pvp 的地圖清單，不在本批）。C2 符合字面，但會讓地圖帶規則 |
 | **D** | 訓練圖（C1 時＝sandbox 模式）這局結果寫不寫回；「不寫回」是什麼意思 | (D1) 寫回<br>**(D2)** 不寫回＝這局不改存檔：結束時「身上」回到進場那份（聯機由 Client 記著進場時送出的清單；中途離開仍是死亡＝全丟）<br>(D3) 不寫回＝結果丟掉：聯機進場時移出的「身上」不回來 | **(D2)**。機制：使用者定「由地圖或模式決定」時的理由是「訓練圖就只拿來練習、不會變成反覆撿槍帶去 PvP 的地方」——D1 正是那個情況；D2 的「不改存檔」和單機的「不寫回＝維持開局那份」同義，單機聯機一條規則。D3 讓聯機進訓練圖帶什麼丟什麼，和「只拿來練習」不合。取捨：**D2 下空窗期要等商人批才結束**（訓練圖撿的槍帶不出去；`core_pvp` 下的訓練圖沒有 `pickups`）；另外，就算選 D1，聯機的撤離在本批也不算「這局結束」（決策點 G 選 G1 時），而單人房固定 core_pvp 模式（`SoloScreen.cpp:117`），進不了 sandbox，所以 **G1 下 D1 也不會讓空窗期在本批結束**——這和 B1 當時「存檔批合併後在訓練圖撿的槍就帶得進核心 PvP」的假設不同，請一併看 |
@@ -520,7 +534,7 @@ v8-arch-gyo2-save-loadout
 
 ## 13. 給主會話的發現（不在本批修，請轉給負責的卡）
 
-1. **I1 的離場留下孤兒物品**（#390 head `dcf9d274`，`PvpWorld.cpp:895`）：連線結束、沒人接手時只刪玩家；`ItemIn` 是 `Detach`，物品留在 World 裡、沒有 `ItemIn` 也沒有 `OnGround`，照它自己的可見性送給大家。I1 的出貨遊戲沒有人填清單，所以現在只在測試與 A/B 出現；統合宣告第 6 節寫「I1 沒有丟下，玩家也不被刪（重生不刪實體），所以 I1 不受影響」，斷線時其實會刪。本批在第 6.3 節第 4 點處理（離場刪物品）；I1 要不要先處理，交主會話與 I1 卡。
+1. **I1 的離場留下孤兒物品**（#390 head `dcf9d274`，`PvpWorld.cpp:895`；I2 #401 第 4.8 節也獨立查到，建議 I1 處理）：連線結束、沒人接手時只刪玩家；`ItemIn` 是 `Detach`，物品留在 World 裡、沒有 `ItemIn` 也沒有 `OnGround`，照它自己的可見性送給大家。I1 的出貨遊戲沒有人填清單，所以現在只在測試與 A/B 出現；統合宣告第 6 節寫「I1 沒有丟下，玩家也不被刪（重生不刪實體），所以 I1 不受影響」，斷線時其實會刪。本批在第 6.3 節第 4 點寫了同一個做法；誰做（I1、I2、本批）交主會話與 I1 卡，本批開工時看合併後的程式，不重寫。
 2. **I1 的清單不會用完拿掉**（`SpawnCarried`，`:796-813`）：玩家被刪後同一使用者重連，會再從同一份清單生成一次。本批第 6.3 節處理（清單用一次）。
 3. **空窗期的結束條件和 B1 當時的假設不同**（決策點 D 的取捨）：單人房固定 core_pvp、`pickups` 只在 sandbox、聯機撤離不算這局結束——照現在的程式，存檔批合併後仍沒有路能把訓練圖撿的槍帶進存檔；要嘛 G2＋D1，要嘛等商人批。
 
