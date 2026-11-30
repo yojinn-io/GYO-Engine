@@ -27,7 +27,10 @@ namespace GYO::Engine::Net {
 // simulating client as NotSent); PR-1 (2) is in gyo2, so a PR-1 client is told ProtocolMismatch (M2 of PR-2's review).
 // 4: a structure update has two more operations, attach (3) and hide (4, with the Placed entity's HiddenRule): a
 // client of 3 would read them as changes (interact-door declaration 4.3).
-inline constexpr std::uint32_t kNetProtocolVersion = 4;
+// 5: a structure update has a replace (5: the entity's old copy despawned and a new one spawned or attached, one
+// result per entity and tick; net-relationship declaration 6.11), and a relationship's source goes with the
+// structure.
+inline constexpr std::uint32_t kNetProtocolVersion = 5;
 
 // Why a connection ended or was never made. Zero is not a reason.
 enum class DisconnectReason : std::uint8_t {
