@@ -1,6 +1,6 @@
 # I2 訓練圖地上的武器與子彈、撿起：事前宣告（`v8-arch-gyo2-inventory-i2`）
 
-任務卡 2026-11-30（主會話開）。修訂 0（`e14f4fbb`）。修訂 1（2026-12-01）：**Q1 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q1`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.1、9.1 節標成已定，第 4.1 節加 side chat 網路查證的別家對照，第 9.2 節改成統合宣告 S8 的改前／改後 diff。這不是核准：Q2～Q5 還在看。這份是 I2 的事前宣告，交使用者本人在主會話核准；**核准後也要等 I1（#390）合併進 `gyo2` 才實作**。作者 Opus 5.5／high。
+任務卡 2026-11-30（主會話開）。修訂 0（`e14f4fbb`）。修訂 1（2026-12-01）：**Q1 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q1`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.1、9.1 節標成已定，第 4.1 節加 side chat 網路查證的別家對照，第 9.2 節改成統合宣告 S8 的改前／改後 diff。修訂 2（同日）：**Q2 已定為 C**（HANDOFF `v8-arch-gyo2-inventory-i2-q2`；使用者在 side chat 的原話「我想選C，為何可互動不只這幾個，先把契約建立好。」，主會話轉告）：每個交互對象自帶距離，沒帶的用模式的預設距離；第 0、1、3、4.4、4.11、6、6.1、7、9、10 節照它改。這不是核准：Q3～Q5 還在看。這份是 I2 的事前宣告，交使用者本人在主會話核准；**核准後也要等 I1（#390）合併進 `gyo2` 才實作**。作者 Opus 5.5／high。
 
 **和統合宣告的關係**：共用的形狀（S1～S10）在 #390 的 `inventory-integration-declaration.zh-Hant.md`（分支 `claude/infallible-mayer-554ad2`，本份讀的是 head `de854432`）。I2 是 S8「地上的物品」的定義者。本份的決策點 **Q1 選 A 時會改 S8 的寫法與統合第 5 節的一條卡片自判**（第 4.1 節）；照統合宣告的規則「改共用形狀先改那一份、交使用者核准」，改的句子寫在第 9.2 節，由 I2 的 PR 在 I1 合併後一起改進統合宣告。
 
@@ -16,7 +16,7 @@
 
 1. **擺放（Q1，已定 A，`-inventory-i2-q1`）**：訓練圖的 scene 放「擺放點」（新玩法組 `pickups`：位置、朝向、物品 `id`、數量、選填的重生秒數）。擺放點本身是 scene 物件；**物品實體由 Match（單機是 Local World）生成**，Server 配號、照一般實體複製。不把物品本身做成 `Placed`。這是 U6「戰利品點＋Match 生成」的同一條路，只是內容固定、不擲骰；I7 只要加「擲骰」。
 2. **地上的物品**：沒有 `ItemIn`、有 `OnGround{position, yaw}`。碰撞體與姿勢由兩端每步從 `OnGround`＋物品定義的 `ground.size` 算出（照門的 `PoseDoors`）。地上的物品**不擋人、不擋子彈**：`Walls` 加 `Without<OnGround>`；交互的射線改看全部碰撞體（照 avian：查詢看得到 sensor，移動自己濾掉）。
-3. **撿起的交互**：同一套交互骨架——按 `E`（`kPressInteract`，`PlayerInput` 不改）、看準心（視線射線）、距離是模式的 `interaction.reach`。距離**推薦把 sandbox 的 reach 調成 2.0 m**（Q2）：現在 1.5 m 從眼睛（1.6 m）量，站著碰不到地面。
+3. **撿起的交互**：同一套交互骨架——按 `E`（`kPressInteract`，`PlayerInput` 不改）、看準心（視線射線）。**距離（Q2，已定 C，`-inventory-i2-q2`）**：交互骨架立一個契約——每個交互對象可以帶自己的距離 `InteractionReach{metres}`，沒帶的用模式的 `interaction.reach`（預設距離，照舊 1.5 m）。門不帶（行為不變）；地上的物品帶 2.0 m（`pickups` 組的設定）：站著眼睛 1.6 m，1.5 m 碰不到地面。
 4. **撿起只在 Match 做**（U4）：`PickUpItems`（authority）讀 `Interacted`，照 `PlanPickup` 決定放哪；同一步兩人撿同一件，照 actor 編號由小到大，後者因物品已不在地上被拒。拿掉 `OnGround`、插入 `ItemIn` 在同一個 System、同一次套用。
 5. **口袋滿了（Q3，推薦 A）**：子彈先併進身上同種的疊（照裝備欄格序），剩下的放第一個空口袋，還剩就留在地上（地上那一疊數量變少）。武器放第一個能放的空格，沒有就不撿。撿起時空手（`ActiveItem{0}`）就拿到手上。
 6. **範圍（Q4，推薦 A）**：只做撿起。丟下（`G`）與死亡掉落延到之後的批——`G` 要改 `PlayerInput` 的位元，和換槍 #384 改同一個 codec。
@@ -93,7 +93,7 @@
 | 玩法組 `pickups`：scene 的擺放點、開局生成、選填的重生（Q5） | 戰利品表與擲骰（I7） |
 | 物品定義 `item.json` 加 `ground`（地上的大小與顏色） | 地上的武器畫模型（表現層之後；I2 畫方塊，第 4.10 節） |
 | 撿起：`PickUpItems`、`PlanPickup`、併疊、口袋滿了（Q3）、空手撿到武器就拿在手上 | 容器、翻找、搬動（I4 起） |
-| 交互射線看全部碰撞體；sandbox 的 `interaction.reach`（Q2） | 每個目標自己的距離（Q2 的 C，不推薦） |
+| 交互射線看全部碰撞體；交互對象自帶距離的契約 `InteractionReach`（Q2 C）、門的 scene 資料可選 `reach`、`pickups` 組的 `reach` | 改模式的預設距離（不改，照舊 1.5 m） |
 | Client：地上物品的方塊、提示「E 撿起 …」與「放不下」 | 撿起的聲音、動畫 |
 | 開打前看得到地上的物品；地上那一疊的 `Stack` 大家都看得到 | 防透視（目前不考慮，`-net-relevance-not-line-of-sight`） |
 | 訓練圖 scene 的擺放點與數值（第 4.11 節）；sandbox 開 `pickups` 組 | PvP 地圖擺物品（不擺，`-weapon-data-b` (3)） |
@@ -183,15 +183,41 @@
 - **鍵**：`E`（`kPressInteract`），和門同一個鍵；`PlayerInput` 不改（不碰 #384 的 codec）。
 - **看準心**（卡片自判）：用同一套骨架——視線射線打到的第一個碰撞體，是 `Interactable` 才算。理由：兩端同一條規則（Client 的提示用同一個函式）；地上有好幾件時，看哪一件就撿哪一件，不用另訂「最近的那一件」的規則；門已經這樣做。對照：lightyear 的範例用距離自動抓（`timeline_switch/src/server.rs:24-27`、`:54-136`），範例裡也沒有同一步兩人抓同一塊的防護（`:110-133`）。
 - **射線看全部碰撞體**：`FindInteraction` 的第一個參數從 `Walls` 改成 `Colliders`（`Query<Read<Collider>, Read<Transform>, Without<ChildOf>>`，就是改之前的 `Walls`）。所以「第一個碰到的碰撞體」包含地上的物品，牆、門擋在前面時一樣擋住。門、牆的結果不變（它們本來就在裡面）。這是 avian 的做法：查詢預設看得到 sensor（`avian/src/spatial_query/query_filter.rs:35-54`、`:97-101`），移動自己濾掉（`avian/src/character_controller/move_and_slide.rs:81`）。
-- **距離**：骨架只有一個 `reach`（模式配置），從眼睛量。站著眼睛 1.6 m，reach 1.5 m 碰不到地面；蹲下（眼睛 1.0 m）水平約 1.1 m。
+- **距離（Q2，已定 C）**：交互對象自帶距離。
 
-| | A sandbox 的 `interaction.reach` 改 2.0（推薦） | B 維持 1.5 | C 每個目標自己的距離 |
-|---|---|---|---|
-| 站著撿地上的 | 可以：水平約 1.3 m（方塊頂 0.12 m） | 要蹲下 | 物品可以設更遠 |
-| 門 | 從 2.0 m 就開得到 | 不變 | 不變 |
-| 改哪裡 | 模式資料一行（`rulesDigest` 跟著變） | 不改 | 骨架：射線打到後再比目標的距離；骨架現在「不知道目標的距離」（`Interaction.hpp:3-7`） |
+**決定（2026-12-01）：C**（HANDOFF `v8-arch-gyo2-inventory-i2-q2`）。原話「我想選C，為何可互動不只這幾個，先把契約建立好。」理由：之後能互動的不只門和物品，建機制這一輪先把契約立好；卡片原推薦 A 的理由「現在只有兩種對象」被這一點蓋過。細節（預設值、門與物品怎麼填）交卡片判，照 AGENTS §1.10（預設方便、不綁作者）。
 
-推薦 A：數值是資料、骨架不變；代價是門也能從遠一點開。核心 PvP 不開 `interaction`，不受影響。
+比過的（修訂 0 的表）：A sandbox 的 `interaction.reach` 改 2.0（門也跟著變遠）；B 維持 1.5（要蹲下才撿得到地上的）；C 每個目標自己的距離（選）。
+
+**契約**（交互骨架，`world/Interaction.hpp`）：
+
+```cpp
+// How far a player reaches this target (metres from the eye), when it is not the mode's default (InteractionRules).
+struct InteractionReach final {
+    float metres = 0.0F;
+};
+```
+
+- 交互對象（`Interactable`）可以帶 `InteractionReach`；沒帶的用 `InteractionRules::reach`（模式配置 `sets.interaction.reach`，意思改成「預設距離」；鍵名不改，資料格式不變）。`Interactable` 照舊是標記，距離另放一個元件——照 Bevy 的「選填元件＝覆寫」：沒有就用預設，作者想給才給。
+- **判法**（`FindInteraction`）：射線打到 `max(預設距離, 世界裡 InteractionReach 的最大值)` 為止；**第一個**碰到的碰撞體是 `Interactable`，而且碰到的距離 ≤ **它自己的**距離（沒帶就是預設距離）→ 交互對象；否則沒有。地板平面在它前面時一樣擋住。
+  - 第一個碰到的不是交互對象、或超過它自己的距離 → 沒有，不往後找（牆、門擋在前面時，後面的物品撿不到）。
+  - **世界裡沒有任何 `InteractionReach` 時，射線長度＝預設距離，和現在逐步相同**：門的行為不變，這是第 6.1 節的接住點。
+- Match 的 `JudgeInteractions` 與 Client 的 `FocusInteraction`（`InteractionView.cpp:39-42`）都只呼叫 `FindInteraction`，所以兩端同一條規則；兩個 System 的參數多一個 `Query<Read<InteractionReach>>`。
+- 距離必須是正的有限數（讀檔錯誤，照 `ReadInteraction` 的判法，`Interaction.cpp:72-75`）。
+
+**預設值：1.5 m 不改**。根據：現在 sandbox 的門就是用程式的 1.5（`Interaction.hpp:26-28`、`modes/sandbox.json` 的 `"interaction": {}`），門宣告的測試 `[pvp-door-reach]` 以它為準；改預設會改門的行為，卻沒有被點名的需要。需要更遠的對象自己帶。
+
+**門**：scene 的門資料加**選填**的 `reach`（`ReadDoor`，`Doors.cpp:101-133`）；有就放 `InteractionReach`，沒有就用預設。訓練圖的門**不填**——行為不變，不用另證。加這一欄是讓「每種交互對象都能自帶距離」在第二種對象上也走得通（門宣告的 `DoorShape` 不變；`reach` 進門的 scene digest）。
+
+**地上的物品**：`pickups` 組的模式設定加選填的 `reach`（`sets.pickups.reach`，公尺）；`PoseGroundItems` 給每件地上的物品放 `InteractionReach{reach}`（沒填就不放、用預設）。sandbox 填 **2.0**。根據：站著眼睛 1.6 m（`character.json:10`）、方塊頂約 0.12 m，2.0 m 時水平約 1.3 m 撿得到；1.5 m 站著碰不到地面。
+- 距離放在組的設定、不放在 `item.json`：要多遠是「躺在地上」這件事決定的（眼睛到地面的高度），不是物品的種類；之後掉落的物品不經過擺放點，也一樣拿得到這個值。有點名的需要（某個擺放點放在桌上、要不同距離）時，擺放點資料再加選填的 `reach`（RC-PU4）。
+
+| | 門 | 地上的物品 |
+|---|---|---|
+| 距離從哪來 | scene 資料選填 `reach`；訓練圖不填 → 預設 1.5 | `sets.pickups.reach`；sandbox 填 2.0 |
+| 誰放 `InteractionReach` | `ReadDoor` 的 `put`（兩端） | `PoseGroundItems`（兩端，推導，不是決策資料） |
+
+核心 PvP 不開 `interaction`、`pickups`，不受影響。
 
 ### 4.5 撿起的規則：`PlanPickup` 與 `PickUpItems`（Q3）
 
@@ -269,7 +295,7 @@
 | 子彈 | 2 盒 `nail_ammo`，每盒 60 發 | 同上 | 一盒＝一疊上限（`item.json` 的 `stack` 60）；兩盒＝商人給的 120 發 |
 | 重生 | Nailer 30 秒、子彈 15 秒 | 同上 | 卡片取的值；靶子是 3～5 秒，物品慢一點避免一直撿 |
 | 位置 | 出生點 (5, 0, 5) 旁、門與靶子之間的空地（實作時在畫面上確認不和牆重疊） | 同上 | 進場就看得到 |
-| reach | 2.0 m（Q2 的 A） | `modes/sandbox.json` 的 `sets.interaction` | 第 4.4 節 |
+| 地上物品的距離 | 2.0 m（Q2 C） | `modes/sandbox.json` 的 `sets.pickups.reach` | 第 4.4 節；門不填、用預設 1.5 |
 | 開 `pickups` 組 | sandbox 開、核心 PvP 不開 | `modes/sandbox.json` | 只有訓練圖擺物品 |
 
 程式裡沒有「1 把」「2 盒」「60」這些常數；權威 digest 只多 `OnGround` 一種 per-component 的 `HashValue`，擺幾件都不改 hash 的程式（`-authority-hash-not-fixed-needs`）。
@@ -295,7 +321,8 @@
 
 ## 6. 判定與比對值
 
-- `rulesDigest`：`rules/3` → `rules/4`；物品定義多收 `ground.size`；sandbox 的 `interaction.reach` 改 2.0（Q2 的 A）只改 sandbox 的值。值會變。
+- `rulesDigest`：`rules/3` → `rules/4`；物品定義多收 `ground.size`；`pickups` 組的設定（`reach`）照組的 `readMode` 進 sandbox 的 `rulesDigest`（`GameplaySets.hpp` 的 `SetData::digest`）；`interaction.reach` 的值不變。
+- 門的 scene digest：門的 `reach` 有填時才收（沒填時 digest 的組成照舊；訓練圖的門不填，值不變）。實作時照 `HashValue` 的寫法讓「沒有」和「有」分得開。值會變。
 - `sceneDigest`：`pickups` 組的擺放點（`item`、`at`、`yaw`、`rounds`、`count`、`respawn_seconds`）進 sandbox 的 scene digest；核心 PvP 不開這一組，不受影響（`scene-format.zh-Hant.md` 第 4 節）。
 - 每一步的權威 digest：多 `OnGround` 與 `PickupSlot` 的 per-component `HashValue`（`Collider`、`Transform`、`Interactable` 是推導的，不 Mark）。核心 PvP 沒有地上的物品、沒有擺放點，digest 的值不變。
 - 協議雜湊與一致性指紋：多登記 `OnGround`（複製）、`PickupPoint`、`PickupSlot`、`PickupRefused`，值會變（每個 World 都登記每個組，`GameplaySets.hpp:3-7`）。
@@ -306,6 +333,7 @@
 |---|---|---|---|---|---|
 | `Walls` 加 `Without<OnGround>` | 牆擋人、擋子彈、擋門的轉動 | 有 `OnGround` 的碰撞體不擋 | — | 只有地上的物品帶 `OnGround`；牆、門、靶子、玩家都不帶 → [pu-ground-not-wall]（地上的物品不擋移動、不擋子彈）＋既有的牆、門、靶子測試照舊通過；核心 PvP A/B 逐位元相同（第 7.2 節） | 實作後在第 10 節記 |
 | `FindInteraction` 從 `Walls` 改看全部碰撞體 | 交互打到「第一個碰到的碰撞體」 | 範圍多了地上的物品 | — | 門的交互測試照舊（門本來就在兩個集合裡）；[pu-wall-blocks-pickup]（牆在物品前面時撿不到） | 同上 |
+| 交互距離從「模式一個值」改成「對象自己的，沒有用預設」（Q2 C） | 超過距離的對象不能交互 | 帶 `InteractionReach` 而且比預設遠的對象，超過預設也交互得到 | 帶得比預設近的對象，在預設內也可能交互不到 | 沒有任何 `InteractionReach` 時射線長度＝預設、判法和現在逐步相同 → 既有 `[pvp-door-reach]`、`[pvp-door-wall-between]` 不改判定照舊通過；`[pu-reach-own]`（自帶距離內外、自帶得比預設近、前面有牆或門時擋住） | 同上 |
 | 物品定義 version 1 → 2、`ground` 必填 | 讀檔錯誤一種一案 | — | 少 `ground` 變成讀檔錯誤 | I1 的讀檔測試照新版本改資料（不改判定） | 同上 |
 | `ShowPlayers` 開打前多送地上的物品 | 開打前只看得到自己與擺設 | 多了地上的物品 | — | 地上的物品沒有秘密（訓練圖的 scene 兩端都讀得到）；[pu-visible-before-start] | 同上 |
 
@@ -324,7 +352,9 @@
 | `[pu-local-pickup]` | Local World：走到槍前看著它按 E → 槍在主武器欄、`ActiveItem` 指它、地上沒有了；再撿子彈 → 進口袋；換彈從撿到的子彈扣 |
 | `[pu-ground-not-wall]` | 地上的物品不擋移動、不擋子彈 |
 | `[pu-wall-blocks-pickup]` | 牆或關著的門在物品前面時撿不到 |
-| `[pu-reach]` | reach 內撿得到、外撿不到；站著撿得到地上的（Q2 A） |
+| `[pu-reach-own]` | Q2 C 的契約：對象自帶距離內交互得到、外交互不到；帶得比預設近的在預設內交互不到；沒帶的用預設；第一個碰到的是牆、門或超過自己距離的對象時，後面的對象交互不到 |
+| `[pu-reach-ground]` | 站著看著 2.0 m 內地上的物品撿得到（sandbox 的 `pickups.reach`） |
+| `[pu-read-reach]` | `pickups.reach`、門的 `reach` 不是正的有限數 → 讀檔錯誤 |
 | `[pu-same-step-two-players]` | Match：兩人同一步撿同一把 → 編號小的拿到、另一人什麼都沒有、`ActiveItem` 不變；同一盒子彈 → 總數守恆 |
 | `[pu-respawn]` | 撿走後 `respawn_seconds` 那一步再生成一件；只撿走一部分不重生；沒有 `respawn_seconds` 不再生成 |
 | `[pu-leave-removes-items]` | 連線結束的玩家的物品被刪、沒有留下孤兒（第 4.8 節；I1 已處理時改成確認 I1 的測試在） |
@@ -363,10 +393,13 @@
 | `FindInteraction` 改回只看 `Walls` | `[pu-local-pickup]` |
 | 撿到武器時不設 `ActiveItem` | `[pu-local-pickup]` |
 | 重生在物品還在點上時也生成 | `[pu-respawn]` |
+| `FindInteraction` 忽略 `InteractionReach`、一律用預設距離 | `[pu-reach-own]`、`[pu-reach-ground]` |
+| 射線只打到預設距離（不取最大值） | `[pu-reach-own]`（比預設遠的對象） |
+| 第一個碰到的對象超過自己距離時，改成往後找下一個 | `[pu-reach-own]`（後面的對象交互不到） |
 | 開打前不送地上的物品 | `[pu-visible-before-start]` |
 | 離線不刪物品（I2 處理時） | `[pu-leave-removes-items]`、`[pu-conservation]` (a) |
 
-約 13 條。I1 的 `PlanCarried` 驗法共用後，I1 既有的突變若 find 落在改動範圍，照 D184 重跑。
+約 16 條。I1 的 `PlanCarried` 驗法共用後，I1 既有的突變若 find 落在改動範圍，照 D184 重跑。
 
 ---
 
@@ -403,6 +436,7 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 | 批 | 會碰到的檔 | 怎麼處理 |
 |---|---|---|
 | **I1 #390**（實作中） | `world/Components.hpp`、`PvpWorld.cpp`（`ShowPlayers`、`SeatPlayers`）、`Carried.*`（`PlanCarried` 的驗法共用）、`items/*.json`、`ContentHash.cpp`、`modes/sandbox.json`；統合宣告（Q1 A 時改 S8） | I2 在 I1 合併後才實作，不並行改同一檔；第 4.8 節的缺口由 I1 卡決定放哪一批 |
+| **Q2 C 對 I1／統合宣告的牽動** | 統合宣告 S1～S10 都沒寫交互距離（S8 只寫「交互（`Interacted`）」），**不用改 S 條**。I1 `dcf9d274` 沒改 `Interaction.*`、`Doors.cpp`、`InteractionView.cpp`；只改了 `tests/object_fps_pvp/world/InteractionTests.cpp`、`DoorTests.cpp` 的 `LoadModes` 參數與死亡規則表（`git diff origin/gyo2...b1c9d8a7`） | **I1 的 PR 不用改**。Q2 C 的程式（`Interaction.hpp/.cpp`、`Doors.cpp`、`InteractionView.cpp`）與那兩個測試檔，全部在 I2 的 PR、I1 合併後才改 |
 | **存檔批**（未開卡） | I2 不碰存檔的檔；存檔批讀 `CarriedAtEntry` 與 S7 | 不衝突。W（訓練圖寫不寫回）是存檔批的設定 |
 | **換槍 #384**（核准後未實作，PR 目前只有文件） | `PlayerInput` 與 codec、`ActiveItem`（加 `since`）、`ClientWorld.cpp` 的第一人稱切換、`weapons.json`／`items.json`（加 AK） | I2 不改 `PlayerInput`（Q4 A 的理由之一）。`items.json` 加 AK 時要照 version 2 寫 `ground`——#384 卡要知道（第 9.3 節）。「空手撿到武器就拿在手上」動的是 `ActiveItem.slot`，#384 加的 `since` 由它決定撿起時要不要設 |
 | **揮拳 #397**（宣告） | `ActiveItem{0}` 的意思改成「用預設武器（拳頭）」 | I2 的「`ActiveItem` 是 0 時撿到武器就拿在手上」在 #397 之後仍成立（從拳頭換成撿到的槍）；#397 卡要知道（第 9.3 節） |
@@ -417,7 +451,7 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 | # | 問題 | 選項 | 推薦 | 證據 |
 |---|---|---|---|---|
 | **Q1**（**已定：A**，`-inventory-i2-q1`，原話「照建議」） | 地上的物品怎麼擺 | **A** scene 放擺放點、Match 生成物品（改已核准的統合 S8 與一條卡片自判） **B** 照統合 S8 原文：物品本身是 scene 物件（`Placed`） | **A**。地上的物品只有一種、一條網路路徑；重生與 I7 都要 A 的路；符合 U4 第 1 條與 U6。代價：sandbox 的編號由 Match 配、會位移；擺放點多兩個元件 | 第 4.1 節；`Replication.hpp:551-570`；Unity `ghost-spawning.md:136-151` |
-| **Q2** | 撿起的距離 | **A** sandbox 的 `interaction.reach` 改 2.0 m **B** 維持 1.5 m（要蹲下才撿得到地上的） **C** 每個目標自己的距離（改骨架） | **A**。資料一行、骨架不變；代價：門也能從 2.0 m 開 | 第 4.4 節；`character.json:10`；`Interaction.hpp:3-7` |
+| **Q2**（**已定：C**，`-inventory-i2-q2`，原話「我想選C，為何可互動不只這幾個，先把契約建立好。」） | 撿起的距離 | **A** sandbox 的 `interaction.reach` 改 2.0 m **B** 維持 1.5 m（要蹲下才撿得到地上的） **C** 每個交互對象自帶距離（改骨架） | 卡片原推薦 A（資料一行、骨架不變）；使用者選 C：之後能互動的不只門和物品，先立契約。細節見第 4.4 節：`InteractionReach` 選填、預設 1.5 不改、門不填、地上物品 2.0 | 第 4.4 節；`character.json:10`；`Interaction.hpp:3-7` |
 | **Q3** | 子彈撿起時放不下 | **A** 先併同種的疊、剩的放空口袋、還剩留在地上（地上那一疊變少） **B** 整疊放得下才撿，否則不撿 | **A**。能拿多少拿多少；地上不多出新實體 | 第 4.5 節；flecs `factory/src/main.cpp:211-237` |
 | **Q4** | I2 的範圍 | **A** 只做撿起（＋離線的物品，若 I1 沒處理） **B** 再加死亡掉落（模式規則） **C** 再加 `G` 丟下（改 `PlayerInput`） | **A**。B1 要的是縮短空窗；`G` 和 #384 改同一個 codec；死亡掉落沒有被點名的需求（核心 PvP 重生保留物品是現在的行為）。丟下與死亡掉落另排一批 | 第 3 節；#382 第 4.3 節；`-inventory-i1-b` |
 | **Q5** | 擺放點要不要重生 | **A** 選填 `respawn_seconds`，訓練圖填（槍 30 秒、子彈 15 秒） **B** 不重生 | **A**。資料決定；同一張圖的靶子已有 `reset_seconds` | 第 4.9 節 |
@@ -463,7 +497,8 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 
 ### 9.4 卡片自己判的（一併核准）
 
-- 撿起用門的骨架：`E`、看準心、`reach`（第 4.4 節）。
+- 撿起用門的骨架：`E`、看準心（第 4.4 節）。
+- Q2 C 的細節（使用者交卡片判）：距離另放選填元件 `InteractionReach`、`Interactable` 照舊是標記；預設距離 1.5 m 不改；門的 scene 資料加選填 `reach`、訓練圖不填；地上物品的距離放 `sets.pickups.reach`、sandbox 填 2.0（第 4.4 節）。
 - 交互射線看全部碰撞體、`Walls` 加 `Without<OnGround>`（照 avian 的 `Sensor`，第 4.4、5 節）。
 - 碰撞體與姿勢兩端從 `OnGround` 推導，不複製（照 `PoseDoors`，第 4.3 節）。
 - `ground` 必填、`size` 進 `rulesDigest`、`color` 不進（第 4.2 節）。
@@ -471,7 +506,7 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 - 只併同一個物品定義、不只看口徑（第 4.5 節）。
 - 地上的物品先畫成色塊，武器模型之後（第 4.10 節）。
 - 訓練圖的數值（第 4.11 節）；擺放點 id 從 201 起。
-- 名字：`OnGround`（統合 S8 已用）、`pickups`（統合說由 I2 定）、`PickupPoint`、`PickupSlot`、`PickupRefused`、`PlanPickup`、`PickUpItems`、`SpawnPickups`、`PoseGroundItems`、`PromptPickups`、`Colliders`。
+- 名字：`OnGround`（統合 S8 已用）、`pickups`（統合說由 I2 定）、`PickupPoint`、`PickupSlot`、`PickupRefused`、`PlanPickup`、`PickUpItems`、`SpawnPickups`、`PoseGroundItems`、`PromptPickups`、`Colliders`、`InteractionReach`。
 
 ---
 
@@ -489,6 +524,8 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 - **DI-PU2**：物品實體只由 authority 端生成、刪除（U4 第 1 條）。
 - **DI-PU3**：地上的物品不在 `Walls` 裡；交互射線看得到它（第 4.3、4.4 節）。
 - **DI-PU4**：撿起的放法只有一個函式（`PlanPickup`），Match 與 Client 的提示共用。
+- **DI-PU5**：交互對象的距離＝它的 `InteractionReach`，沒有就是模式的預設距離；判法只有一個函式（`FindInteraction`），Match 與 Client 共用。
 - **RC-PU1**：net 加了 Client 與 Match 的權威 digest 比對 → `PickupSlot` 改成只在 authority 端。
 - **RC-PU2**：一張圖的地上物品上百件 → 量交互射線與姿勢推導的成本，必要時改成空間索引。
 - **RC-PU3**：有點名的需求要丟下或死亡掉落 → 另開一批（Q4 的 B、C），`PlanPickup` 的反向（`PlanDrop`）和死亡的模式規則一起定。
+- **RC-PU4**：有點名的需要讓某個擺放點（或某件物品）的距離不同於 `pickups.reach` → 擺放點資料加選填 `reach`（或 `item.json` 的 `ground.reach`）。
