@@ -1875,8 +1875,8 @@ const T* Find(const K::World& world) {
     return world.Types().ResourceIdOf<T>() ? world.Resource<T>() : nullptr;
 }
 
-// The weapon a player holds as the picture needs it (HeldView): what this World has of it (another player's magazine,
-// timing and stacks are private: not here, so not known).
+// The weapon a player holds as the picture needs it (HeldView): what this World has of it (another player's magazine
+// and stacks are private: not here, so not known).
 std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
     const K::EntityId item = PW::HeldWeapon(world, player);
     if (item == 0) return std::nullopt;

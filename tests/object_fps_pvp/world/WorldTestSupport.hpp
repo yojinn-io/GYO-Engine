@@ -287,12 +287,13 @@ struct Session {
 
     // expectUsers, startDeadlineSeconds: the Match's start (none: played from the first step). clientArena: the arena
     // the Clients play (none: the Match's). matchContent: the Match's (none: the shipped content). mode: the mode every
-    // end plays (an index into the content's modes).
+    // end plays (an index into the content's modes). carried: what each user enters with.
     Session(const int clientCount, const std::uint32_t capacity, const std::size_t matchArena = 0,
             std::shared_ptr<const PW::GameContent> clientContent = ShippedContent(), std::vector<std::uint64_t> expectUsers = {},
             const std::uint32_t startDeadlineSeconds = 60, const std::optional<std::size_t> clientArena = std::nullopt,
             std::shared_ptr<const PW::GameContent> matchContent = nullptr, const std::size_t mode = 0,
-            std::map<std::uint64_t, std::string> playerNames = {}) {
+            std::map<std::uint64_t, std::string> playerNames = {},
+            std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers()) {
         seats = std::make_shared<PW::Seats>(capacity);
         std::vector<N::MemoryLink> serverEnds;
         for (int i = 0; i < clientCount; ++i) {
@@ -305,7 +306,7 @@ struct Session {
         }
         auto reader = [c = clock] { return *c; };
         match = BuildMatch(matchContent ? matchContent : ShippedContent(), std::make_shared<HubLink>(serverEnds), seats, reader, matchArena,
-                           std::move(expectUsers), startDeadlineSeconds, mode, std::move(playerNames));
+                           std::move(expectUsers), startDeadlineSeconds, mode, std::move(playerNames), std::move(carried));
         for (int i = 0; i < clientCount; ++i) {
             clients.push_back(BuildClient(clientContent, std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second),
                                           static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), mode));

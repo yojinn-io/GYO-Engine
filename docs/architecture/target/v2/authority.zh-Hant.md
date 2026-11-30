@@ -1,6 +1,6 @@
 # 權威 Module（`engine/modules/authority`）
 
-更新：2026-11-23（`v8-arch-gyo2-net-module` 第 3 步後半 3b：AU-E5 讀 World 的 `TickWriters(buffer)`；實作，合併前核准定稿）；2026-11-23（`v8-arch-gyo2-net-module` 第 3 步前半：判定的輸入是元件時也代為登記輸入紀錄，第 4 節限界那一條改寫、AU-E6 的例外含元件的輸入；網路宣告第 5 節，使用者已核准；**實作，最終文字在合併前核准定稿**）；2026-11-22（`v8-arch-gyo2-exchange` 第 0 步：DI-A 9 加連結集的守衛、DI-A 2 指向 K9 的「拿掉的名字」）；2026-11-22（`v8-arch-gyo2-batch4-followups`：DI-A 2 的守衛改成常設的寫法）；2026-11-21（新頁，`v8-arch-gyo2-authority-rollback` 第 5 步）。Owner：架構。程式：`engine/modules/authority/`（`GYO::Engine::Authority`，target `GYO::Authority`，登記單位 `AuthorityModule`）。行為測試：`tests/common/authority/`（ctest `authority.authority_socket`、`authority.authority_registrations`、`authority.authority_checks`、`authority.authority_consistency`、`authority.authority_sources`、`authority.sources_scan`，標籤 `cpu`）；突變清單 [`scripts/authority_mutations.json`](scripts/authority_mutations.json)（`au-`）。產品那一側的來源掃描：`tests/common/authority_scan/`（原 `zone_scan`，第 5 步照命名規範改名；規則 ZS1～ZS7 不改名）。
+更新：2026-11-30（`v8-arch-gyo2-inventory-i1`：`Component<T>` 收關係的來源，改用 Kernel 的 `Relationship<T>` 登記；DI-A 11、第 4 節限界，HANDOFF `v8-arch-gyo2-inventory-i1-impl-q1-q2`）；2026-11-23（`v8-arch-gyo2-net-module` 第 3 步後半 3b：AU-E5 讀 World 的 `TickWriters(buffer)`；實作，合併前核准定稿）；2026-11-23（`v8-arch-gyo2-net-module` 第 3 步前半：判定的輸入是元件時也代為登記輸入紀錄，第 4 節限界那一條改寫、AU-E6 的例外含元件的輸入；網路宣告第 5 節，使用者已核准；**實作，最終文字在合併前核准定稿**）；2026-11-22（`v8-arch-gyo2-exchange` 第 0 步：DI-A 9 加連結集的守衛、DI-A 2 指向 K9 的「拿掉的名字」）；2026-11-22（`v8-arch-gyo2-batch4-followups`：DI-A 2 的守衛改成常設的寫法）；2026-11-21（新頁，`v8-arch-gyo2-authority-rollback` 第 5 步）。Owner：架構。程式：`engine/modules/authority/`（`GYO::Engine::Authority`，target `GYO::Authority`，登記單位 `AuthorityModule`）。行為測試：`tests/common/authority/`（ctest `authority.authority_socket`、`authority.authority_registrations`、`authority.authority_checks`、`authority.authority_consistency`、`authority.authority_sources`、`authority.sources_scan`，標籤 `cpu`）；突變清單 [`scripts/authority_mutations.json`](scripts/authority_mutations.json)（`au-`）。產品那一側的來源掃描：`tests/common/authority_scan/`（原 `zone_scan`，第 5 步照命名規範改名；規則 ZS1～ZS7 不改名）。
 
 由來：[權威份](authority-module-declaration.zh-Hant.md)（修訂 5，已核准）第 4、5、7 節；[第 4 批宣告](authority-rollback-declaration.zh-Hant.md)第 4、6 節與第 11.2 節（方向使用者 2026-11-20 核准：「DI 文字方向照建議」）。Design Invariants 的最終文字使用者 2026-11-22 核准（[合併前核准](authority-rollback-merge-approval.zh-Hant.md)）；和權威份字面不同的地方在條末標「實作」。
 
@@ -66,7 +66,7 @@ PvP 射擊的 Match 與 Client 都選 `ServerAuthorityStrategy`。作者在產�
 **DI-A 10 標記不重複登記**：別的 Module 已登記的型別與 System 只標記、不重複登記；標記、`Ingress`、`Runs`、`OneEndOnly` 對不到唯讀登記表是啟動錯誤 AU-E4。守衛：`authority registrations: a mark only records…`、`authority checks: AU-E4…`。
 
 <a id="di-a-11"></a>
-**DI-A 11 代為登記在登記當下**：代為登記（進 Kernel、進回滾、重跑時不跑）都在作者呼叫權威登記入口的當下做（`OnRegister`），一定在建 Plan 之前；策略在建 World 時選定（`AuthorityOptions`）。沒選策略時入口仍把型別放進 Kernel（讓作者看到 AU-E2 而不是 R-E4）、也把入口 System 加進去，`Check` 報 AU-E2（實作，宣告 4.2；任何一種權威登記都算「有權威登記」）。守衛：`authority registrations:` 各案（加入口 System 這一半從外面看不到：World 一定停在 AU-E2，不立守衛）。
+**DI-A 11 代為登記在登記當下**：代為登記（進 Kernel、進回滾、重跑時不跑）都在作者呼叫權威登記入口的當下做（`OnRegister`），一定在建 Plan 之前；進 Kernel 用 Kernel 已有的登記：關係的來源（`kRelationshipSource<T>`）用 `Registrar::Relationship<T>()`（來源與目標一起，名字照 `T::kRelationship`），其他元件用 `Registrar::Component<T>`；目標側不能登記成判定資料（編譯期拒絕 `GYO_AUTHORITY_REJECT_RELATIONSHIP_TARGET`）。這只是讓權威入口接上 Kernel 的關係機制，權威不多做事（`v8-arch-gyo2-inventory-i1-impl-q1-q2`）；策略在建 World 時選定（`AuthorityOptions`）。沒選策略時入口仍把型別放進 Kernel（讓作者看到 AU-E2 而不是 R-E4）、也把入口 System 加進去，`Check` 報 AU-E2（實作，宣告 4.2；任何一種權威登記都算「有權威登記」）。守衛：`authority registrations:` 各案（加入口 System 這一半從外面看不到：World 一定停在 AU-E2，不立守衛）。
 
 <a id="di-a-12"></a>
 **DI-A 12 digest**（第 4 批宣告 11.2 加）：digest 的每個值用 Kernel 定的同一個雜湊客製點（`HashValue`），以型別的權威登記序號一起雜湊，合併和順序無關（相加 mod 2^64：兩個相同的值不會像 XOR 那樣互相抵銷；實作）。不含實體 id（宣告 4.4：本批不定）。守衛：`authority consistency: the digest is order free…`（同一組值換到別的實體上 digest 不變；相同的值不抵銷；排除；tick）、`…hashes each value with its type's number`。
@@ -109,5 +109,5 @@ PvP 射擊的 Match 與 Client 都選 `ServerAuthorityStrategy`。作者在產�
 - 時間 Module 的步長等設定不進一致性指紋（延到網路 Module 的宣告：放指紋或放握手）。
 - digest 何時比、不一致怎麼辦，延到網路 Module；本批只用在回歸測試與 scenario 第 5 段（`duel`）。
 - `authority_scan` 只收 `gyo.authority-sources`；Kernel 舊名 `gyo.zone-c-sources` 的清單第 6 步起拒收（契約頁改名為 [authority-sources](../../authority-sources.zh-Hant.md)）。
-- 〔`v8-arch-gyo2-net-relationship`，實作，合併前核准定稿〕關係的目標側（`RelationshipTarget<R>`）的順序兩端不保證相同（網路頁第 15 節），`HashValue` 含順序：`Mark` 關係時 Mark 來源側（例 `Mark<ItemIn>`），不要 Mark 目標側。
+- 〔`v8-arch-gyo2-net-relationship`，實作，合併前核准定稿；`v8-arch-gyo2-inventory-i1` 改寫〕關係的目標側（`RelationshipTarget<R>`）的順序兩端不保證相同（網路頁第 15 節），`HashValue` 含順序：判定資料登記關係的來源側（`authority.Component<ItemIn>`，DI-A 11），目標側不登記（編譯期拒絕）。`Mark<T>` 只收 Resource。
 - 新增的錯誤型別 `AuthorityFailure`（E2：`NoAuthority`、`SourceOutsideRoot`），在合併前核准時給使用者看（宣告 10.3：新型別照後綴取名）。

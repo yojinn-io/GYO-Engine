@@ -20,7 +20,7 @@
 //                                                mode and one arena: another one is another World)
 //   Main/Update         SpawnLocalPlayer         Local only: the local user's player at LocalSpawn
 //                       ShowPlayers              Match only: before the start a connection sees only its player (and
-//                                                its items, which follow their holder); its items' private data
+//                                                its items, which follow their holder); its items' magazines and stacks
 //   FixedUpdate/Update  StartMatch               the authority: Waiting -> Playing (MatchInfo::phase) when every
 //                                                expected player is ready, or at the deadline; before it MovePlayers
 //                                                and UseWeapons take no input

@@ -61,8 +61,8 @@
     "port-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/sim/CombatRules.cpp",
-   "find": "case HitPart::Head: permille = rules.headPermille; break;",
-   "replace": "case HitPart::Head: permille = rules.bodyPermille; break;",
+   "find": "case HitPart::Head: permille = target.headPermille; break;",
+   "replace": "case HitPart::Head: permille = target.bodyPermille; break;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP combat rules: the damage*",
    "expect": "the damage of each part"
@@ -74,8 +74,8 @@
     "port-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "now >= next.nextShotTick",
-   "replace": "true",
+   "find": "rounds > 0 && now >= timing.nextShotTick",
+   "replace": "rounds > 0 && true",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot hits*",
    "expect": "the cooldown holds the next"
@@ -230,8 +230,8 @@
     "port-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        sim::Advance(motion->locomotion, AnimationInputOf(body, combat, hits, *rules, tick->value, step), rules->character->rules);",
-   "replace": "        static_cast<void>(motion);",
+   "find": "        sim::Advance(motion->locomotion, AnimationInputOf(body, combat, hits, reload, tick->value, step), rules->character->rules);",
+   "replace": "        static_cast<void>(motion);\n        static_cast<void>(reload);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot a stride*",
    "expect": "meets its front leg"
@@ -1799,8 +1799,8 @@
     "game-flow-declaration 4 (segment 4)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (playing) {\n            if (now != nullptr) commands.Remove<N::PeerVisibility>(peer);",
-   "replace": "        if (true) {\n            if (now != nullptr) commands.Remove<N::PeerVisibility>(peer);",
+   "find": "        own.everything = playing;\n",
+   "replace": "        own.everything = true;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: before the start*",
    "expect": "pvp-start-hidden"
@@ -2746,8 +2746,8 @@
    "id": "pvp-fall-no-death",
    "what": "a fall that takes the last HP leaves the body alive",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (after.hp == 0) Die(after, rules->combat, now, StepNanos(*time));",
-   "replace": "        (void)now;",
+   "find": "        if (after.hp == 0) {\n            Die(after, rules->death, now, StepNanos(*time));",
+   "replace": "        if (after.hp == 0) {\n            (void)now;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a landing from above*",
    "expect": "pvp-fall-kills",
@@ -3126,7 +3126,7 @@
     "mode-config-declaration 3.2"
    ],
    "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "            if (kind != \"movement\" && kind != \"damage\") return fail(",
+   "find": "            if (kind != \"movement\" && kind != \"damage\" && kind != \"death\") return fail(",
    "replace": "            if (false) return fail(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a mode that names*",
@@ -4699,7 +4699,7 @@
     "arena-rules-split-declaration 6.3 (design review S1)"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "\"version\") != 2) throw std::runtime_error(\"character.json: unsupported version\");",
+   "find": "\"version\") != 3) throw std::runtime_error(\"character.json: unsupported version\");",
    "replace": "\"version\") < 1) throw std::runtime_error(\"character.json: unsupported version\");",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character's body is read*",
@@ -4803,8 +4803,8 @@
     "weapon-model-apply-declaration 4.3 (5)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    for (std::uint32_t i = 0; i < assets->viewmodel.size(); ++i) {",
-   "replace": "    for (std::uint32_t i = 0; i < 1; ++i) {",
+   "find": "        for (std::uint32_t i = 0; i < assets->viewmodels[w].size(); ++i) {",
+   "replace": "        for (std::uint32_t i = 0; i < 1; ++i) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the first-person weapon and arms are drawn*",
    "expect": "pvp-viewmodel-arms-drawn"
@@ -5302,8 +5302,8 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: doors*",
    "expect": "a door takes no 'lock'"
-   },
-   {
+  },
+  {
    "id": "pvp-splash-no-hold",
    "what": "the start screen does not hold generation while the content loads (the logo fades and nothing comes next)",
    "file": "games/object_fps_pvp/src/client/Screens.cpp",

@@ -33,7 +33,7 @@ namespace PW = object_fps_pvp::world;
 // The weapon a player holds, as the picture needs it (the Frame World has no items: the Sim World sums them up per
 // player): which weapon (an index into GameRules::weapons), its magazine's rounds and the rounds the player carries of
 // its caliber (none: unknown here -- another player's are private -- or a weapon without a magazine), and when its
-// reload ends (0: none).
+// reload ends (0: none; everyone's is seen).
 struct HeldView final {
     std::uint32_t weapon = 0;
     std::optional<std::uint32_t> rounds;

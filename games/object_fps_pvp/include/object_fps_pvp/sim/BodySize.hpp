@@ -6,7 +6,7 @@
 
 namespace object_fps_pvp::sim {
 
-// The character's body (characters/player/character.json, version 2, its body): the standing and the crouched
+// The character's body (characters/player/character.json, version 3, its body): the standing and the crouched
 // capsule's height, its radius, and the eye's height in each stance. The one source of the body for collision, shots,
 // the camera and the character's scale.
 struct BodySize final {

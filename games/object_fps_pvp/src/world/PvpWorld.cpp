@@ -942,8 +942,8 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
 // objects: furnishing is not hidden) (it is the only rule of relevance so far, which another rule -- distance, teams --
 // would have to join) (net's PeerVisibility: the others' places are not sent, so no Client can show them); from the
 // start it sees everything. An item follows its holder (ItemIn's registration), so a hidden player's items are hidden
-// with it. A connection sees the private data (Magazine, WeaponTiming, Stack) of the items its player holds, before the
-// start and after. Main/Update, after SeatPlayers.
+// with it. A connection sees the private data (Magazine, Stack) of the items its player holds, before the start and
+// after. Main/Update, after SeatPlayers.
 K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Query<K::Read<N::PeerVisibility>> visibility,
                             K::Query<K::Read<N::Peer>> peers, K::Query<K::Read<N::Placed>> placed, HeldQuery held, K::Res<MatchInfo> info,
                             K::CommandsFor<K::Inserts<N::PeerVisibility>, K::Removes<N::PeerVisibility>> commands) {
@@ -963,7 +963,6 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
                 std::sort(mine.begin(), mine.end());
                 for (const K::EntityId item : mine) {
                     own.ShowPrivate<Magazine>(item);
-                    own.ShowPrivate<WeaponTiming>(item);
                     own.ShowPrivate<Stack>(item);
                 }
             }
@@ -1444,14 +1443,15 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     authority.Component<ShotRecord>("ShotRecord");
     authority.Component<HitRecord>("HitRecord");
     authority.Component<PlayerInput>("PlayerInput", {.input = true});
-    // The items (inventory-i1 declaration 3.3): Item changes only at the Match (no rollback); the weapon's state and
-    // the stacks a Client predicts roll back. ItemIn is a relationship: the kernel keeps HeldItems on the holder.
+    // The items (inventory-i1 declaration 3.3): Item and ItemIn change only at the Match (no rollback); the weapon's
+    // state and the stacks a Client predicts roll back. ItemIn is a relationship: the kernel keeps HeldItems on the
+    // holder (not decision data: its order is each end's own).
     authority.Component<ActiveItem>("ActiveItem");
     authority.Component<Item>("Item", {.rollback = A::RollbackChoice::NoRollback});
     authority.Component<Magazine>("Magazine");
     authority.Component<WeaponTiming>("WeaponTiming");
     authority.Component<Stack>("Stack");
-    r.Relationship<ItemIn>();
+    authority.Component<ItemIn>("ItemIn", {.rollback = A::RollbackChoice::NoRollback});
     r.Component<Owner>({.name = "Owner"});
     r.Component<PlayerMotion>({.name = "PlayerMotion"});
     r.Component<Shootable>({.name = "Shootable"});
@@ -1492,9 +1492,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         net.Replicate<ItemIn>("ItemIn", ItemInCodec(),
                               {.visibility = N::RelationshipVisibility::FollowTarget, .whenTargetAbsent = N::WhenTargetAbsent::WithholdEntity});
         net.Replicate<ActiveItem>("ActiveItem", ActiveItemCodec());
-        // The weapon's state and the stacks: only to the holder's own connection (ShowPlayers).
+        // The weapon's timing is seen by everyone (the third person's reload is drawn from it, as the Match poses the hit
+        // shapes from it); its magazine and the stacks only by the holder's own connection (ShowPlayers).
+        net.Replicate<WeaponTiming>("WeaponTiming", TimingCodec());
         net.Replicate<Magazine>("Magazine", MagazineCodec(), {.privateComponent = true});
-        net.Replicate<WeaponTiming>("WeaponTiming", TimingCodec(), {.privateComponent = true});
         net.Replicate<Stack>("Stack", StackCodec(), {.privateComponent = true});
         N::NetEntry::ResourceOptions<MatchInfo> info;
         info.codec = MatchInfoCodec();
