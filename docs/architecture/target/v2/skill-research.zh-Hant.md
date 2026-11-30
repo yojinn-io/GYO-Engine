@@ -2,7 +2,11 @@
 
 研究卡，2026-11-27。只研究、只改文件；交出決策點，不寫程式。使用者的決定由主會話記錄（HANDOFF），本文件不寫「使用者的決定」一節。
 
-**狀態**：研究中，決策點暫緩：等技能的展示方式與 HUD 定了再看（HANDOFF `v8-arch-gyo2-skill-cutscene-research-held`）。
+**狀態**：研究紀錄，2026-11-30 併入 gyo2；推薦未經使用者核准，開卡時再定。
+
+（先前的狀態：研究中，決策點暫緩：等技能的展示方式與 HUD 定了再看（HANDOFF `v8-arch-gyo2-skill-cutscene-research-held`）。併入的決定：HANDOFF `v8-arch-gyo2-research-373-374-merge`。）
+
+**行號基準**：文中 gyo2 程式的檔名與行號以研究當時的 gyo2 `85df84da` 為準；#367 的引用以 PR #367 研究當時的 head 為準（之後已合併，merge `99e20ae3`）。併入時（gyo2 `3d4da660`）程式已有變動，正文不改，差異與受之後決定影響的地方見第 0.5 節。
 
 ## 0. 前提、範圍、判斷依據
 
@@ -51,6 +55,29 @@
 | 「現有的 `PlayerCombat` 記的是開始的 tick」 | 判定用的冷卻已經是結束的 tick（`nextShotTick`、`reloadEndTick`）；開始的 tick 只給畫面 | 技能冷卻用結束的 tick 是**沿用現有寫法**，不是新寫法（第 3.2 節） |
 | 「後期有修改跳躍效果的 SKILL 可以直接修改」 | 連跳的規則在 Client 算成一個位元；sim 不知道「按住」，也分不出「這一步剛按下」和「一直按著」 | 2 段跳（要分出空中的「按下」）、蓄力跳（要知道按了多久）、改連跳的技能，都要**先把跳躍規則搬進 sim**，輸入改送原始的「按下」與「按住」（決策點 K1） |
 | 「瞬移要由 Match 檢查目的地能不能站」 | GYO 的預測是兩端跑同一個 System：Client 預測時用同一個 `Fits` 檢查（`PvpWorld.cpp:278`），Match 的結果自動是權威，預測錯就回滾。不需要 GAS 那種「Client 請求、Server 另外驗證」的第二條路 | 瞬移不另立驗證流程（第 3.4 節） |
+
+### 0.5 併入 gyo2 時的註記（2026-11-30，正文未改）
+
+正文是 2026-11-27～29 的研究紀錄，不改寫。下面兩張表只標出「哪裡已經變了」「哪裡會被之後的決定影響」；開卡時以這裡和當時的程式為準。
+
+**程式現況的差異**（gyo2 `3d4da660`，併入時讀的）：
+
+| 正文的地方 | 研究當時（`85df84da`） | 併入時 | 對研究的影響 |
+|---|---|---|---|
+| 0.3「模式配置（#367，OPEN）」、第 5 節 | PR #367 未合併 | 已合併（merge `99e20ae3`） | 玩法組、規則表、run condition 的形狀照合併後的程式讀 |
+| 0.3「數值來源」「速度」、4.1 | 移動速度、跳高在 `ArenaContent`；`MoveSpeed(arena, rules, crouched)` | arena 規則已拆出：`movementSpeed`、`jumpHeight` 在 `sim::MovementRules`（`MovementRules.hpp:13-14`）；`MoveSpeed(rules, crouched)`（`:27`） | 4.1 說的「arena 規則欄位拆出之後，基準來自模式規則表」已成立 |
+| 0.3「輸入」、3.1 輸入列、K6、7.3 | `PlayerInput` 是 `jump`、`fire`、`reload`、`crouch` 各一個 bool | 改成 `presses`／`holds` 兩個位元組（`Components.hpp:127-167`）；多了 `Interact`（按下）、`Ready`（按住） | K6 的「每欄按下＋按住」可以放進這兩個位元組（各剩 4、6 位元，未細算）；Codec 是否已改版未查 |
+| 0.3「連跳」、0.4 第 2 列、K1 | Client 算 `StepJumps`（`ClientWorld.cpp:586`） | **仍在 Client 算**：`input.Press(PW::kPressJump, sim::StepJumps(step.jump, step.jumpHeld, rules))`（`ClientWorld.cpp:630`）；`StepJumps` 在 `MovementRules.hpp:31-33` | K1 的問題照舊；`holds` 已有位元組，原始的「按住跳」可放一個 `HoldKey` 位元 |
+| 0.3「冷卻的記法」 | `PlayerCombat::nextShotTick`、`reloadEndTick` | 同（`Components.hpp:55-64`）；I1 與揮拳批（見下表）已核准、併入時還沒實作 | 實作 I1／揮拳後，武器的冷卻欄位會搬到 `WeaponTiming`；「結束的 tick」寫法是否保留，以那時的程式為準 |
+| 4.2 (S1) 提到的 `CombatRules::headPermille` | 在 `CombatRules` | 併入時仍在（`CombatRules.hpp:25`）；I1 決定部位倍率跟角色走 | 只是寫法的例子，不影響結論 |
+
+**會被 2026-11-29～30 決定影響的地方**：
+
+| 決定（HANDOFF） | 內容（摘要） | 影響正文的哪裡 |
+|---|---|---|
+| `v8-arch-gyo2-inventory-i1-f`、`-inventory-i1-approved` | 數值採「基礎值＋修正值」：資料檔只放基礎值，開槍、換彈、受傷都經「取最終值」的函式讀；現在沒有修正值、原樣回傳；**修正值系統另排一批**；修正值是物品實體上的 component | 1.1「修飾」列、第 4 節：正文的「一個入口、每步從基準重算」和這個決定同形狀；`EffectiveMovement` 開卡時應照 I1 的「取最終值」函式的命名與參數形狀，不另立一種。K3（疊加公式）屬於「修正值系統」那一批要定的事。3.1 把有時效的修飾放在玩家的 `SkillSlots`，而 I1 的修正值放在物品實體上——兩個來源要由同一個取最終值函式合起來讀，開卡時定 |
+| `v8-arch-gyo2-stat-layout-redesign-after-inventory` | 背包完成後重新設計數值分布（哪些值屬於武器、角色、裝備、模式；修正值怎麼疊加） | 第 4 節、K3、K8、7.2 的 S2：技能修飾改哪些數值、怎麼疊，排在這次重新設計之後再定 |
+| `v8-arch-gyo2-unarmed-punch-a4-holster`、`-unarmed-punch-approved` | 揮拳＝用預設武器（`weapons/fists/weapon.json`）開一槍，走 `UseWeapons`、`JudgeShots`；預設武器的 `WeaponTiming` 放玩家身上（私人、回滾）；主動收槍用 `select` 的保留值 255，`PlayerInput` 欄位與 codec 不改 | 0.3「冷卻的記法」、3.2：武器類的冷卻走 `WeaponTiming`；近戰型的技能可先問「能不能寫成一把武器」再決定要不要進 `SkillSlots`。第 9 節「S1 和 W1 的武器切換輸入併在一起，免得 Codec 連升兩次」：揮拳批不改 codec；W1 的換槍輸入（`select`）併入時還不在 `PlayerInput` 裡，這條排序提醒照舊 |
 
 ---
 
