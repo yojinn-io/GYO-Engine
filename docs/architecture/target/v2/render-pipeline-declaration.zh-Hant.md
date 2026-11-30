@@ -1081,7 +1081,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 
 ## 18. B2 小宣告：遊戲 shader（`v8-arch-gyo2-render-b2`）
 
-2026-11-30。B1（#392）合併後，主會話交 B2（B4 由另一張卡同時寫宣告；B3 排在 B2 之後）。Opus／high（上段：資料形式＝處理過的 shader 檔、catalog 裡 shader 項的處理設定；公開介面＝`Material3d::shader`、`RenderShaders`、`GPUDevice::Create`；處理器的登記）。**動工前核准：2026-11-30（head `94acd5bf`；修訂 2 `b2ec3405` 也涵蓋，第 18.10 節末）；asset 處理卡合併前不實作（第 18.8 節）。** 修訂 1（2026-11-30）：照使用者的 Q-B2-1 A、Q-B2-2 C 改寫第 18.2 節起（第 18.10 節）。
+2026-11-30。B1（#392）合併後，主會話交 B2（B4 由另一張卡同時寫宣告；B3 排在 B2 之後）。Opus／high（上段：資料形式＝處理過的 shader 檔、catalog 裡 shader 項的處理設定；公開介面＝`Material3d::shader`、`RenderShaders`、`GPUDevice::Create`；處理器的登記）。**動工前核准：2026-11-30（head `94acd5bf`；修訂 2 `b2ec3405` 也涵蓋，第 18.10 節末）；asset 處理卡合併前不實作（第 18.8 節）。** 修訂 1（2026-11-30）：照使用者的 Q-B2-1 A、Q-B2-2 C 改寫第 18.2 節起（第 18.10 節）。**修訂 3（2026-12-01，S-5 選 B，第 18.13 節）待重新核准。**
 
 讀的版本：gyo2 `be39f9d1`（B1 #392 已合併，42511353）；Bevy `6a911653f`；Godot `94fc09c`；SDL_shadercross `e55cf5e3`（建置抓下來的 `_deps/gyo_shadercross-src`）。
 
@@ -1319,7 +1319,7 @@ asset 處理的機制（catalog 指來源、組裝轉檔、處理器的登記、
 | 設計 S-2、純淨 M1、H4：asset 的值三種認法；位址的 ABA；圖的參考 life 0 互相驅逐 | 採用：第 18.11 節第 2、10 點（`AssetView::Life`）；`[rd-loaded-asset-life]`、`[rd-loaded-one-copy]`。純淨 M1 的「表直接持有 store 的 `shared_ptr`、後端不複製碼」不採：要再開 `AssetView` 的另一個口，複製每個鍵一次、成本小 |
 | 設計 S-3：解析 `ShaderRef` 沒有公開出口 | 採用 `ShaderIdOf`；`Loaded(key, …)` 仍公開（測試與 `ShaderIdOf` 用；改成 private 要 render 的標頭互相 include） |
 | 設計 S-4、純淨 H2：格式的規格放在 Plugin、三處各寫一份 | 部分採用：規格搬到 render 的 `ShaderData.hpp`、名字成 `ShaderAbi.hpp` 的常數、後端的格式改 switch、對齊測試涵蓋 13 種型別。不採「render 提供 writer、工具與測試共用」：工具是主機建置、連不到 render；render 的 writer 只給測試用就是「只給測試的放 Engine」（使用者 #387 Q2 的原則） |
-| 設計 S-5、純淨 H3：兩個 variant 的排法只靠處理器保證 | 採用最小改法（loader 比對、`PackParameters` 的界線）。「參數與貼圖提到 `ShaderData` 層」會改已核准的資料形式，**交使用者**（下面「要使用者決定的」） |
+| 設計 S-5、純淨 H3：兩個 variant 的排法只靠處理器保證 | 卡片當時採最小改法（loader 比對、`PackParameters` 的界線），把「參數與貼圖提到 `ShaderData` 層」交使用者。**使用者 2026-12-01 選 B**：改法在第 18.13 節（修訂 3，待重新核准） |
 | 設計 S-6、純淨 M8 的 include 掃描 | 採用：第 18.11 節第 8 點 |
 | 設計 S-7：測試用了建置層的內部介面 | 不在本批改（`GyoContent.cmake` 是 asset 處理卡的檔）：後續，交主會話排給 asset 處理線（公開「查處理器命令」與「產生處理器表」的函式） |
 | 設計 N-1、N-2 | 採用（switch；每個鍵複製一次） |
@@ -1333,8 +1333,77 @@ asset 處理的機制（catalog 指來源、組裝轉檔、處理器的登記、
 
 沒有放寬任何既有判定（第 18.11 節第 9 點是宣告時漏列的連結守衛）。
 
-**要使用者決定的（合併前核准時一起交）**：
-- **S-5 的資料形式**：A（卡片建議）維持現在的形狀（每個 variant 各帶參數與貼圖），loader 比對兩者；B 把參數、參數大小、貼圖名字提到 `ShaderData` 這一層、variant 只留資源數與碼（型別本身表示不出錯的狀態；檔的格式要改版成 version 2、工具與 loader 一起改）。A 的理由：兩個 variant 由同一份原始碼編、工具已保證一致，loader 再比一次；B 是更乾淨的型別，但改已核准的資料形式。
+**要使用者決定的（合併前核准時一起交）**：S-5 的資料形式——**已定：B**（使用者 2026-12-01，原話「選 B」，HANDOFF `v8-arch-gyo2-render-b2-s5`）。卡片原本建議 A（維持每個 variant 各帶參數與貼圖、loader 比對），比過的選項與理由留在 HANDOFF 那一列；改法見第 18.13 節。
+
+### 18.13 修訂 3：S-5 選 B——`ShaderData` 與檔案 version 2（2026-12-01，**待重新核准；核准前不改程式**）
+
+**決定**（HANDOFF `v8-arch-gyo2-render-b2-s5`）：參數表、參數大小、貼圖名字提到 `ShaderData` 層、只存一份；variant 只留資源數與碼；檔案格式升到 version 2，工具與 loader 一起改。理由（使用者）：B 讓「兩個 variant 不一致」這種錯誤狀態表示不出來，A 是先開出可能出錯的形狀、再加檢查去擋（`no-shit-mountain`）；B2 還沒合併、也沒有出貨資料用這個格式，現在改最便宜。
+
+**規則對照**（已記進 HANDOFF）：卡片以「工具已保證一致、loader 再比一次」選了最小改法——該抓到的是 `gyo2-mechanism-not-conservative`（建機制這一輪，保守的形狀會被上層蓋住）與 `no-shit-mountain`（先問該不該存在）；實際抓到的是審查（純粹 Code Review H3、設計審查 S-5）。
+
+#### 18.13.1 改前、改後
+
+型別（`engine/modules/render/include/engine/render/ShaderData.hpp`）：
+
+| | 改前（version 1，現在的程式） | 改後（version 2） |
+|---|---|---|
+| `ShaderData` | `use`、`encoded`、`linear`（`optional<ShaderVariantData>`） | `use`、**`parameterBytes`、`parameters`、`textures`**、`encoded`、`linear` |
+| `ShaderVariantData` | `resources`、`parameterBytes`、`parameters`、`textures`、`code` | `resources`、`code` |
+| `resources.samplers` | 檔裡存、loader 比對「＝貼圖名字的個數」 | **檔裡不存**；loader 填成 `textures.size()`（後端照舊從 `resources` 拿數字建 GPU shader） |
+
+檔（render 的資料契約；整數 little-endian；字串＝u32 長度＋UTF-8）：
+
+```
+改前 version 1：
+  "GYOSHADR" | u32 1 | u8 use | u8 variants | u16 0
+  每個 variant（encoded 先）：
+    u32 samplers, storage textures, storage buffers, uniform buffers | u32 parameter bytes
+    u32 參數個數, 每個: string 名字, u32 位移, u8 型別
+    u32 貼圖個數, 每個: string 名字（＝ samplers）
+    u32 碼的個數（非 0）, 每個: u8 格式, string 入口, u32 長度, bytes
+
+改後 version 2：
+  "GYOSHADR" | u32 2 | u8 use | u8 variants | u16 0
+  u32 parameter bytes | u32 參數個數, 每個: string 名字, u32 位移, u8 型別
+  u32 貼圖個數, 每個: string 名字（sampler slot 的順序）
+  每個 variant（encoded 先）：
+    u32 storage textures, storage buffers, uniform buffers
+    u32 碼的個數（非 0）, 每個: u8 格式, string 入口, u32 長度, bytes
+```
+
+**B 裡卡片多判的一點（請一起核准）**：sampler 數不存。理由同 B——貼圖名字已經是共用的一份，再存每個 variant 的 sampler 數，就又開出「名字 3 個、sampler 2 個」這種錯誤狀態、又要 loader 擋（`[sd-textures-count]`）。留在 variant 的三個數各有原因、不能從共用的那份推：uniform buffer（`linear` variant 多 B1 的 `LinearColour`，第 18.11 節第 8 點）、storage buffer（B4 的光，打光與否是那份碼宣告的）、storage texture（ABI 現在要 0，留著是 SDL 建 shader 要的數字）。若使用者要照字面「variant 只留資源數」連 sampler 數也留，loader 就保留 `[sd-textures-count]` 的比對——其他不變。
+
+#### 18.13.2 受影響的地方
+
+- **處理器**（`plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp`）：照舊每個 variant 編一次、各自反射；兩個 variant 的參數或貼圖不同照舊**在處理器失敗**（`process_variants_differ`，S1）——這不是重複的守衛：處理器是資料的出處，要先判寫哪一份；不一致時兩份都不對。寫檔改成共用的一份＋每個 variant 的三個數與碼。`sdl_gpu` 的登記 `VERSION 1 → 2`（輸出契約變了；指紋本來就含工具的雜湊，舊快取不會被誤用，改 VERSION 是讓處理器表寫明）。
+- **loader**（`ShaderLoader.cpp`）：只讀 version 2；version 1 回 `UnknownVersion`（沒有出貨資料，不做轉換）。拿掉「兩個 variant 比對」與「貼圖名字＝sampler 數」兩項檢查（形狀表示不出來）；參數的位移與大小、`parameters` 與 `parameterBytes` 一致只查一次；ABI 照舊每個 variant 以 `MaterialMisfit`／`FullscreenMisfit` 判（貼圖數與參數大小用共用的那份）。
+- **render**：`ExtractMaterial` 的打包直接用 `ShaderData` 的參數（不再挑一個 variant）；`PackParameters(named, const ShaderData&, report)`（改前收 `ShaderVariantData`）。`RenderShaders`、`DataOf`、後端（`GPUDevice.cpp` 讀 variant 的 `resources` 與 `code`）不用改。
+- **文件**：`ShaderData.hpp` 的格式註解、render 頁 RD-19 與第 4 節、SDL 頁的處理模式、本節以上提到「兩個 variant 排法相同（處理器保證）」的地方（第 18.3 節第 2、3、6 點）加註「version 2：只存一份」。
+- **#399（asset 處理）**：機制、catalog、組裝、處理器表都不動。catalog 的 shader 項（`type: shader`、`settings` 的 `use`／`variants`）、`--process` 的命令列、`TO shader` 都一樣；只有 `sdl_gpu` 自己登記的 VERSION 數字變。
+- **B4**：不受影響（B4 的內建 shader 不走處理器、不是 `ShaderData`）。
+
+#### 18.13.3 測試與改判定的檢證
+
+| 判定 | 改法 | 守的性質現在由誰守 |
+|---|---|---|
+| `render.shader_data` `[sd-variants-disagree]`（兩個 variant 排法不同 → 拒絕） | **拿掉** | 「一份材質的參數 bytes 兩個 variant 都對」：型別只存一份（表示不出來）＋處理器的 `process_variants_differ`（S1）在源頭擋。放寬的面：loader 不再擋「手做的、兩份不同的檔」——version 2 寫不出這種檔 |
+| `render.shader_data` `[sd-textures-count]`（貼圖名字數≠sampler 數 → 拒絕） | **拿掉**（若使用者要留 sampler 數則保留） | sampler 數＝名字數由 loader 填（`[sd-read-counts]` 改成查填出的數） |
+| `render.shader_data` `[sd-unknown-version]` | **收緊**：version 1 也拒絕（多一個案 `[sd-version-1-refused]`） | — |
+| `[sd-read-parameters]`、`[sd-read-variants]`、`[sd-read-counts]`、`[sd-past-size]`、`[sd-abi-*]` 等 | 輸入改用 version 2 的檔（`ShaderFileBytes.hpp` 的寫法跟著改）；期待值不動 | — |
+| `sdl_gpu.shader_data` `[gs-parameters]`、`[gs-textures]`、`[gs-layout-*]` | 讀 `data->parameters`／`data->textures`（改前讀 variant 的）；期待值不動 | — |
+| `sdl_gpu.material` `[gm-abi-carried]`、`sdl_gpu.game_shader`、`render.material`（`Layout()` 改成 `ShaderData`）、`render.extract`（`PipelineWorldTests.cpp` 手做的 `ShaderData`） | 型別跟著改；期待值不動 | — |
+| `sdl_gpu.shader_tool.process_variants_differ` | 不動 | — |
+
+改判定的檢證（三件：拿掉兩個、收緊一個）的檢證者照實作者：Opus 5.5／high，以實際資料確認——version 1 的檔被拒、兩份不同的 variant 在處理器失敗、`ShaderLoader` 填的 sampler 數讓 Lavapipe 與 Metal 的 GPU 測試照舊通過。
+
+**突變**（D184）：`shader_asset_mutations.json` 拿掉 `sa-loader-variants-not-compared`（find 的程式不存在了），`sa-loader-version` 改 find 到 version 2，新 `sa-loader-samplers-not-filled`（loader 不填 sampler 數：後端建出 0 個 sampler 的 shader，殺它的是 `[sd-read-counts]` 與 `sdl_gpu.game_shader`），維持 20 個（門檻 20）；`sa-pack-*` 兩個的 find 跟著 `PackParameters` 的參數改。其餘照 D184：find 落在改動行前後 2 行、或殺它的 TEST_CASE 本體被改的既有突變重跑。
+
+#### 18.13.4 估時、驗證、審查
+
+- 估時（卡片確認 side chat 的「半天到一天」）：程式與測試 3～4 小時（工具的寫法、型別、loader、render 兩處、6 個測試檔）；驗證約 2 小時機器時間（Linux 主機 gcc-14 建置＋`cpu|shader`＋Lavapipe GPU、Mac Metal、突變）；設計審查與純粹 Code Review 只看這次的差分約 1 小時；L1 約 1 小時。合計 6～8 小時，落在「半天到一天」內。
+- 算力分工照舊（第 18.4 節後的「在哪台機器跑」）；gcc-14 的警告數照舊不增加。
+- 審查：資料形式改了，重做設計審查（Opus／high）與純粹 Code Review（Fable／high，範圍只給這次的 git 範圍）。
+- 停止條件：上面任何一項需要動 #399 的機制、catalog 或處理器表；或要改 B4 的程式 → 停下交主會話。估時超過 1.5 倍（12 小時）→ 停下回報。
 
 ## 19. B4 小宣告：光與 PBR（`v8-arch-gyo2-render-b4`）
 
