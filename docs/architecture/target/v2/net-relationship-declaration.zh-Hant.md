@@ -680,7 +680,10 @@ v8-arch-gyo2-net-relationship
 - 宣告列的 `nr-follow-one-level`、`nr-follow-any-root` 在最大不動點下寫不成單點的改動，改成 `nr-follow-failure-ignored`（跟隨失敗不拿掉）；`nr-relationship-as-value` 改名 `nr-relationship-not-restructured`；`nr-spawn-before-despawn-same-id` 由 `nr-replace-old-kept` 代替。另加 `nr-commit-no-protect-replace`、`nr-replace-old-kept`、`nr-k3-older-waiting-kept`、`nr-follow-private-source`、`nr-commit-no-protect-hidden` 等（現在 `nr-` 28 條）。
 - 刪掉：`nr-set-before-remove`、`nr-one-taken-off-when-refused`（程式跟著拿掉，偏離 5）；`nr-k3-wait-whole-entity`（同幀等價：實體其他不回滾的值進 `waitingDirect`，同一幀就在關係的等待之前 flush，外部分不出；要守的性質由構造保證）。
 - 第一輪（cbd7236c，find 落在改動範圍的 `nt-` 78 條＋當時的 `nr-` 29 條）：100／107；存活的 7 條中 6 條是測試的問題（K3 的 `cases` 有逗號，doctest 切成兩個 filter、0 個案例；跟隨的判定窗一次都沒開；兩個根之一是 `ChildOf` 的父，連帶刪蓋掉差異），1 條是偏離 5。修正後重跑 `nr-` 27 條：25／27（`nt-` 的 78 條第一輪全殺，之後的改動不碰它們的 find），再刪 1 條等價的。
-- **存活未確定：`nr-k3-wait-alive-only`**（等的條件不看「目標的生成未決定」，修訂 5 的 B1）。三種丟包的探測都沒做出結果不同的情況（最後一種在突變下一幀內關係被 Restore 拆開，但下一幀又寫回）。外部看不出差別，也沒證明條件不需要；程式保留。證據：主 checkout `build/evidence/gyo2-net-relationship/step5-mutation-survivors.md`。
+- **`nr-k3-wait-alive-only`（等的條件不看「目標的生成未決定」，修訂 5 的 B1）**：一度存活。使用者問（`v8-arch-gyo2-393-survivor-investigate`）：「現在沒有服務器裁剪，這個問題還成立嗎？而且這個應該關心的不是槍，而是敵人A吧。」查證：
+  - 推論（照程式）：「目標活著、但生成未決定」只在目標同一個編號的退出還沒決定、又進來時出現（`MakeEntity` 寫 `waitingDirect.notBefore`，`Replication.cpp:1286-1294`；K3 在 First 不生不刪，舊的那份留到 Restore）。路徑有三條：(a) 作者用 `PeerVisibility` 裁剪讓 A 離開又回來；(b) 替換（`Placed` 變一般實體，同一則 `Exited`＋`Entered`）；(c) Resync（新世代清掉等待，不經這條）。跟隨的來源、`WithholdEntity` 的來源，A 不在時自己也被刪，回來時自己的生成也未決定（`waitingDirect.count(entity)`），不靠這半句；**靠這半句的是來源一直在**：`WithholdComponent` 的來源，或本來掛在別處、A 回來的那一 tick 才換到 A 的來源。現在的 Object_PvP 開打後全部都送（`games/object_fps_pvp/src/world/PvpWorld.cpp:755-766`），(a) 不會發生；作者自己裁剪時會。
+  - 實際跑：(b) 加 `[nr-k3-replaced-target]`，正確的程式與突變都通過——同一 tick 的退出與進來在同一次 Restore 決定，門一直在，關係依編號留著。(a) 原本的 `[nr-k3-target-reenters-before-confirm]` 殺不到，是因為丟整個 datagram 時 tick 41 的結構也一起丟了（同一個 datagram），危險的順序沒發生；改成只讓 41 的值不算（值的訊息改成 tick 2），結構 41 照到：confirmed 停在 40（退出已決定、回來未決定），突變下關係寫在舊的那份上、被那次回滾拆掉、之後永遠不在（`item none` 到結束），正確的程式等到回來決定後寫入。重跑 `nr-k3-*` 3／3 killed。
+  - 結論：路徑存在（作者裁剪＋來源一直在＋confirmed 落在退出與回來之間），半句保留，突變被殺。
 - `[nr-replaced-placed-continues]`（偏離 2 的案例）沒有單點突變殺得了：延續在兩處決定（伺服器 `Placed` 差分不記同一 tick 拿掉又放回、`replace` 要求現在不是 `Placed`），只改一處結果相同。
 
 ### 15.3 審查的處理
@@ -693,8 +696,8 @@ v8-arch-gyo2-net-relationship
 
 ### 15.4 判定
 
-- J-1：`gyo_net_tests` 145 案全過（`net.relationship` 33 案）；本機 `ctest -LE gpu` 277／277（合併 `origin/gyo2` 67fec4f4 後）；負向編譯樣本控制組可編譯、兩個變體各以自己的標記失敗。三平台 L1：見 PR。
-- J-2：最終 `nr-` 28 條 27／28（存活未確定的 `nr-k3-wait-alive-only`，第 15.2 節）；相關 `nt-` 78 條全殺。**和字面「新突變全部被殺」不同**，交合併前核准。
+- J-1：`gyo_net_tests` 146 案全過（`net.relationship` 34 案）；本機 `ctest -LE gpu` 277／277（合併 `origin/gyo2` 67fec4f4 後）；負向編譯樣本控制組可編譯、兩個變體各以自己的標記失敗。三平台 L1：見 PR。
+- J-2：最終 `nr-` 28 條全殺（`nr-k3-wait-alive-only` 補案例後被殺，第 15.2 節）；相關 `nt-` 78 條全殺。
 - J-3：權威 digest（6305 行）與 `report` 行（93 行，含協議雜湊）逐位元組相同（base fb052422 vs 最終程式）。
 - J-4：沒有關係 ReplicateOut 961.0 → 1013.8 µs（+5.5%，bytes 相同）；有關係 own 1001.4、follow 1003.3 µs，是 none（732.6 µs）的 1.37 倍；都在停止條件內。證據：主 checkout `build/evidence/gyo2-net-relationship/j4/summary.md`。
 - 第 6.8 節「K3 上舊目標被刪、同一 tick 換到新目標時，物品不在任何地方的幀數」：**沒有量**。

@@ -33,16 +33,16 @@ Owner：net Module（GYO2 主會話開的任務卡）。分支 `claude/gyo2-net-
 ## 驗證（本機 macOS x86_64，`test` preset，RelWithDebInfo）
 
 - 建置：全部目標 rc 0；編譯警告 0（ld 對 merge 帶進來的第三方 dxc 有 4 則重複函式庫的警告，不是本批的程式）。
-- `gyo_net_tests`：145 案全過（`net.relationship` 33 案）。`ctest -LE gpu`（合併 `origin/gyo2` 67fec4f4 後）：277／277。network 標籤的測試只在本機跑（4 個，全過）。
+- `gyo_net_tests`：146 案全過（`net.relationship` 34 案）。`ctest -LE gpu`（合併 `origin/gyo2` 67fec4f4 後）：277／277。network 標籤的測試只在本機跑（4 個，全過）。
 - 突變（D184）：
   - 第一輪（cbd7236c）：find 落在改動範圍的 `nt-` 78 條＋`nr-` 29 條，100／107。存活 7 條的原因與處理見主 checkout `build/evidence/gyo2-net-relationship/step5-mutation-survivors.md`：K3 的 `cases` 有逗號（doctest 切成兩個 filter、0 個案例跑）、跟隨的判定窗從沒開過（正確的程式也是空判定）、`ChildOf` 的連帶刪蓋掉差異、`One` 的先拿掉觀測上不必要（程式拿掉）。
-  - 修正後 `nr-` 27 條：25／27；`nr-k3-wait-whole-entity` 是同幀等價（刪）；`nr-k3-wait-alive-only` 存活未確定（三種丟包的探測都做不出結果差，程式保留）。
+  - 修正後 `nr-` 27 條：25／27；`nr-k3-wait-whole-entity` 是同幀等價（刪）；`nr-k3-wait-alive-only` 這時存活（三種丟包的探測都做不出結果差；之後查證補案例後被殺，見下）。
 - L1：第一次（run 46312126262，head 1b42f1b5）linux-x64 被警告計數擋下：測試全過，但 GCC 的 `-Wmissing-field-initializers` 在 `RelationshipReplicationTests.cpp` 對測試用的 `Options{.item = …}` 報了 `child`／`seat` 沒有初始值（指定初始化少寫的成員沒有預設值；本機只用 AppleClang 建置，沒有這個警告）。改成給 `Options` 的成員加 `= {}`（同一個 struct 的 `k3 = false` 的寫法），在 Linux 主機用 `ci-linux`（gcc-14）建置確認。
 - J-4：沒有關係 +5.5%（bytes 相同），有關係 1.37 倍；`build/evidence/gyo2-net-relationship/j4/summary.md`。
 
 ### 最終重跑
 
-- 突變：最終 `nr-` 28 條 27／28 killed（`mutations-nr-final.log`）；存活的是 `nr-k3-wait-alive-only`（上述）。整批純粹 Code Review 的修正加了 `nr-follow-private-source`、`nr-commit-no-protect-hidden`，`nr-follow-ignored`、`nr-follow-own-wins` 的 find 跟著改；目錄 154 條，find 全部唯一。`nt-` 78 條第一輪全殺，之後的改動不碰它們的 find（逐條對照改動的行）。
+- 突變：最終 `nr-` 28 條 27／28 killed（`mutations-nr-final.log`）；存活的 `nr-k3-wait-alive-only` 照使用者的追問查證後補案例，3／3 killed（`mutations-k3-survivor.log`），所以是 28／28。查證：原本的案例丟整個 datagram，tick 41 的結構跟著丟，危險的順序（結構 41 已套用、confirmed 停在 40）沒發生；改成只讓 41 的值不算後，突變下物品的關係被回滾拆掉、永遠不在。路徑要作者自己裁剪（現在的 Object_PvP 開打後全部都送），而且來源一直在（`WithholdComponent`，或那一 tick 才換到 A）。替換的路徑（`[nr-k3-replaced-target]`）不受影響：同一 tick 的退出與進來一起決定。宣告第 15.2 節。整批純粹 Code Review 的修正加了 `nr-follow-private-source`、`nr-commit-no-protect-hidden`，`nr-follow-ignored`、`nr-follow-own-wins` 的 find 跟著改；目錄 154 條，find 全部唯一。`nt-` 78 條第一輪全殺，之後的改動不碰它們的 find（逐條對照改動的行）。
 - J-3（權威 A/B，`ab.py`）：base fb052422 vs 本分支最終程式（head 端重連了最新的 net），`gyo_object_fps_pvp_core_script --report --check`：digest 6305 行、`report` 93 行，兩邊逐位元組相同（sha256 `7a6455a4a356a316…`，`cmp` 相同）。證明的範圍：核心 PvP 不複製任何關係，所以是「沒改到的路沒退步」；協議雜湊在沒有關係的登記上不變。證據：`build/evidence/gyo2-net-relationship/ab-final/`。
 
 ## 和宣告的偏離
@@ -54,5 +54,5 @@ Owner：net Module（GYO2 主會話開的任務卡）。分支 `claude/gyo2-net-
 - `ApplyStructure`、`ReplicateOut` 拆開；K1／K3 兩種寫入改 Strategy；`ComponentEntry` 改型別抹除的類別；`WriteSource` 回傳結果（整批純粹 Code Review S3～S6）。
 - 環與扣下的紀錄移出 `PeerLedger`、Resync 的語意；固定點改 worklist（S7、S8）。
 - 負向編譯樣本的 CMake 驅動抽到 `tests/common/support/`（設計審查 S4，Kernel 那份是 #387 的檔）。
-- `nr-k3-wait-alive-only` 能不能做出結果不同的情況（宣告修訂 5 的 B1）；第 6.8 節 K3 的幀數沒量。
+- 宣告第 6.8 節：K3 上舊目標被刪、同一 tick 換到新目標時物品不在任何地方的幀數，沒量。
 - 世代切換不清 `waitingDirect`（之前那批的程式，整批純粹 Code Review N6）。

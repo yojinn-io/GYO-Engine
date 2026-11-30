@@ -1368,13 +1368,17 @@ TEST_CASE("relationship: K3, a holder that left and came back before the client 
     Rig rig(Options{.k3 = true});
     rig.RunTo(39);
     REQUIRE(rig.Client().Alive(kHolder));
-    // Ticks 40 (the holder leaves) and 41 (it is back and takes the item) reach the client in one frame; the values of
-    // 41 are lost, so the confirmed point stays at 40 once both are applied.
+    // Ticks 40 (the holder leaves) and 41 (it is back and takes the item) reach the client in one frame. Only the values
+    // of 41 are lost, not its structure (the datagram carries both: its values message is made one of tick 2, long
+    // confirmed), so the confirmed point is 40 once both structures are applied: the holder's exit is decided, its
+    // return is not, and a relationship written on its copy of before would be taken off by that rollback for good.
     bool dropped = false;
     rig.tap->edit = [&](std::vector<std::byte>& datagram) {
-        if (dropped || FindMessage(datagram, 5, 41) == std::string::npos) return true;
+        const std::size_t at = FindMessage(datagram, 5, 41);
+        if (dropped || at == std::string::npos) return true;
         dropped = true;
-        return false;
+        datagram[at + 9] = std::byte{2};
+        return true;
     };
     rig.ServerTwiceThenClient();
     REQUIRE(rig.ServerTick() == 41);
@@ -1383,6 +1387,35 @@ TEST_CASE("relationship: K3, a holder that left and came back before the client 
     CHECK(dropped);
     CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 0}),
                   "[nr-k3-target-reenters-before-confirm] the item is in the holder that came back");
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
+TEST_CASE("relationship: K3, an item and a child put on a Placed door the tick it is replaced wait for its new copy [nr-k3-replaced-target]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kItem);
+            Spawn(world, kChild);
+        }
+        if (tick == 20) {
+            // One update: the door's replace (its old copy exits, the new one enters, neither decided yet at the
+            // client) and the relationships that point at it.
+            (void)world.Remove<N::Placed>(kDoor);
+            Put(world, kItem, kDoor, 1);
+            (void)world.Insert(kChild, K::ChildOf{kDoor});
+        }
+    };
+    Rig rig(Options{.k3 = true});
+    for (K::World* world : {&rig.Server(), &rig.Client()}) {
+        world->Insert(kDoor, N::Placed{});
+        world->Insert(kDoor, Position{2, 2});
+    }
+    rig.RunTo(80);
+    K::World& client = rig.Client();
+    CHECK(rig.Replica().replaces == 1);
+    CHECK_MESSAGE(client.Alive(kChild), "[nr-k3-replaced-target] the child is not taken with the door's old copy");
+    CHECK_MESSAGE((ItemOf(client, kItem) == TestItemIn{kDoor, 1}), "[nr-k3-replaced-target] the item is on the door's new copy");
+    CHECK_MESSAGE(ParentOf(client, kChild) == std::optional<K::EntityId>{kDoor}, "[nr-k3-replaced-target] the child is on the door's new copy");
     CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
 }
 
