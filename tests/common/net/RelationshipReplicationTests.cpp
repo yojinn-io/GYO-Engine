@@ -1,0 +1,1442 @@
+// The replication of relationships (net-relationship declaration section 8.1, group net.relationship): a server and a
+// client over memory links. A script at the server makes the game's moves by tick (spawns, moves of an item between
+// holders, a holder leaving the Peer's sight, despawns); the cases read the client's World after each frame. The
+// relationships are the test's own (TestItemIn: Detach, many per holder; TestSeat: One) and the kernel's ChildOf.
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <random>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "GameTestSupport.hpp"
+#include "NetTestSupport.hpp"
+#include "engine/base/Fnv1a.hpp"
+#include "engine/net/Handshake.hpp"
+#include "engine/net/MemoryLink.hpp"
+#include "engine/rollback/Inbox.hpp"
+#include "engine/rollback/Registrations.hpp"
+#include "engine/rollback/StateRollbackStrategy.hpp"
+
+namespace N = GYO::Engine::Net;
+namespace R = GYO::Engine::Rollback;
+using namespace GYO::Test::Net;
+
+namespace {
+
+struct TestItemIn {
+    K::EntityId holder = 0;
+    std::int32_t slot = 0;
+    static constexpr K::RelationshipKind kRelationship{.source = "TestItemIn", .target = "TestHeld"};
+    static K::EntityId TargetOf(const TestItemIn& v) noexcept { return v.holder; }
+    friend bool operator==(const TestItemIn&, const TestItemIn&) = default;
+};
+void HashValue(K::Hasher& h, const TestItemIn& v) {
+    HashValue(h, v.holder);
+    HashValue(h, v.slot);
+}
+using TestHeld = K::RelationshipTarget<TestItemIn>;
+
+struct TestSeat {
+    K::EntityId vehicle = 0;
+    static constexpr K::RelationshipKind kRelationship{.source = "TestSeat", .target = "TestSeated", .sources = K::SourcesPerTarget::One};
+    static K::EntityId TargetOf(const TestSeat& v) noexcept { return v.vehicle; }
+};
+void HashValue(K::Hasher& h, const TestSeat& v) { HashValue(h, v.vehicle); }
+using TestSeated = K::RelationshipTarget<TestSeat>;
+// The same names as TestItemIn, one source a target (the protocol hash case: only the kind differs).
+struct OneItemIn {
+    K::EntityId holder = 0;
+    std::int32_t slot = 0;
+    static constexpr K::RelationshipKind kRelationship{.source = "TestItemIn", .target = "TestHeld", .sources = K::SourcesPerTarget::One};
+    static K::EntityId TargetOf(const OneItemIn& v) noexcept { return v.holder; }
+};
+void HashValue(K::Hasher& h, const OneItemIn& v) {
+    HashValue(h, v.holder);
+    HashValue(h, v.slot);
+}
+
+// A private component (C-VIS2), and one only the client has (never replicated).
+struct Secret {
+    std::int32_t value = 0;
+};
+void HashValue(K::Hasher& h, const Secret& v) { HashValue(h, v.value); }
+struct Local {
+    std::int32_t value = 0;
+};
+void HashValue(K::Hasher& h, const Local& v) { HashValue(h, v.value); }
+
+N::Codec<TestItemIn> ItemCodec() {
+    return {[](N::NetWriter& w, const TestItemIn& v) {
+                w.Value(v.holder);
+                w.Value(v.slot);
+            },
+            [](N::NetReader& r, TestItemIn& v) { return r.Value(v.holder) && r.Value(v.slot); }, 1};
+}
+N::Codec<K::ChildOf> ChildCodec() {
+    return {[](N::NetWriter& w, const K::ChildOf& v) { w.Value(v.parent); }, [](N::NetReader& r, K::ChildOf& v) { return r.Value(v.parent); }, 1};
+}
+N::Codec<TestSeat> SeatCodec() {
+    return {[](N::NetWriter& w, const TestSeat& v) { w.Value(v.vehicle); }, [](N::NetReader& r, TestSeat& v) { return r.Value(v.vehicle); }, 1};
+}
+N::Codec<Secret> SecretCodec() {
+    return {[](N::NetWriter& w, const Secret& v) { w.Value(v.value); }, [](N::NetReader& r, Secret& v) { return r.Value(v.value); }, 1};
+}
+
+// The ids the script uses: outside both allotter ranges (SpawnWithId).
+constexpr K::EntityId kItem = 300'005;
+constexpr K::EntityId kHolder = 300'010;
+constexpr K::EntityId kA = 300'020;
+constexpr K::EntityId kB = 300'030;
+constexpr K::EntityId kQ = 300'040;
+constexpr K::EntityId kChild = 300'050;
+constexpr K::EntityId kBox = 300'060;
+constexpr K::EntityId kAmmo = 300'003;
+constexpr K::EntityId kDoor = 300'070;
+constexpr K::EntityId kSeat1 = 300'080;
+constexpr K::EntityId kSeat2 = 300'081;
+constexpr K::EntityId kServerOnly = 300'090;
+constexpr K::EntityId kE = 300'100;
+
+// How the test registers its relationships (the same at both ends).
+struct Options {
+    N::ReplicateOptions item = {};
+    N::ReplicateOptions child = {};
+    N::ReplicateOptions seat = {};
+    // K3: the client simulates and rolls back; rollItem: TestItemIn and its target side roll back.
+    bool k3 = false;
+    bool rollItem = false;
+};
+
+// The script: what the server does at each tick, and what user 1's Peer sees (nullopt: no PeerVisibility).
+using Script = std::function<void(K::ExclusiveWorld<>&, std::uint64_t tick)>;
+using Sight = std::function<std::optional<N::PeerVisibility>(K::ExclusiveWorld<>&, std::uint64_t tick)>;
+struct Scripted {
+    Script script;
+    Sight sight;
+};
+Scripted& Current() {
+    static Scripted current;
+    return current;
+}
+
+// The OnAdd and OnRemove of TestItemIn and ChildOf in one World.
+struct HookLog {
+    std::uint64_t itemAdded = 0, itemRemoved = 0, childAdded = 0, childRemoved = 0;
+};
+void HashValue(K::Hasher&, const HookLog&) {}
+K::SystemResult ItemAdded(K::HookCtx, K::ResMut<HookLog> log) {
+    ++log->itemAdded;
+    return {};
+}
+K::SystemResult ItemRemoved(K::HookCtx, K::ResMut<HookLog> log) {
+    ++log->itemRemoved;
+    return {};
+}
+K::SystemResult ChildAdded(K::HookCtx, K::ResMut<HookLog> log) {
+    ++log->childAdded;
+    return {};
+}
+K::SystemResult ChildRemoved(K::HookCtx, K::ResMut<HookLog> log) {
+    ++log->childRemoved;
+    return {};
+}
+
+std::uint64_t TickOf(K::ExclusiveWorld<>& world) { return world.Read<W::Tick>([](const W::Tick& t) { return t.value; })->value_or(0); }
+
+K::SystemResult RunScript(K::ExclusiveWorld<> world) {
+    const std::uint64_t tick = TickOf(world);
+    const Scripted& current = Current();
+    if (current.script) current.script(world, tick);
+    for (const K::EntityId peer : world.Entities()) {
+        auto user = world.Read<N::Peer>(peer, [](const N::Peer& p) { return p.userId; });
+        if (!user || !user->has_value()) continue;
+        std::optional<N::PeerVisibility> sight = current.sight ? current.sight(world, tick) : std::nullopt;
+        if (sight) {
+            if (auto inserted = world.Insert(peer, std::move(*sight)); !inserted) return GYO::Engine::Base::Err(std::move(inserted).error());
+        } else {
+            (void)world.Remove<N::PeerVisibility>(peer);
+        }
+    }
+    return {};
+}
+
+void Register(O::WorldSetup& s, const Options& options) {
+    auto& r = s.Registrar();
+    // K3: Position is decision data (the authority registers it, and it rolls back).
+    if (!options.k3) r.Component<Position>({.name = "Position"});
+    r.Component<Secret>({.name = "Secret"});
+    r.Component<Local>({.name = "Local"});
+    r.Relationship<TestItemIn>();
+    r.Relationship<TestSeat>();
+    r.Resource<HookLog>({.name = "HookLog"});
+    if (!options.k3) {
+        r.Hook<TestItemIn, &ItemAdded>(K::HookTrigger::OnAdd, {.name = "ItemAdded"});
+        r.Hook<TestItemIn, &ItemRemoved>(K::HookTrigger::OnRemove, {.name = "ItemRemoved"});
+        r.Hook<K::ChildOf, &ChildAdded>(K::HookTrigger::OnAdd, {.name = "ChildAdded"});
+        r.Hook<K::ChildOf, &ChildRemoved>(K::HookTrigger::OnRemove, {.name = "ChildRemoved"});
+    }
+    if (options.k3) {
+        A::AuthorityEntry authority(s);
+        authority.Component<Position>("Position");
+        if (options.rollItem) {
+            // A relationship rolls back with its target side (R-2 premise 8).
+            R::RollbackEntry rollback(s);
+            rollback.Component<TestItemIn>();
+            rollback.Component<TestHeld>();
+        }
+        R::RollbackEntry(s).StepSchedule();
+    }
+    N::NetEntry net(s);
+    net.Replicate<Position>("Position", PositionCodec());
+    net.Replicate<TestItemIn>("TestItemIn", ItemCodec(), options.item);
+    net.Replicate<K::ChildOf>("ChildOf", ChildCodec(), options.child);
+    net.Replicate<TestSeat>("TestSeat", SeatCodec(), options.seat);
+    net.Replicate<Secret>("Secret", SecretCodec(), {.privateComponent = true});
+    K::SystemOptions script = Fixed("RunScript", true);
+    script.mounts.front().stage = "PostUpdate";
+    r.AddSystem<&RunScript>(std::move(script));
+    s.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+        world.SetResource(W::TimeSampling{15'625'000, W::SamplingMode::ManualDelta});
+        world.SetResource(HookLog{});
+        return {};
+    });
+}
+
+// A link at the server that can change what it sends (the malformed case) or drop it (the K3 case).
+class Tap final : public N::Link {
+public:
+    explicit Tap(N::MemoryLink end) : end_(std::move(end)) {}
+    std::function<bool(std::vector<std::byte>&)> edit;  // false: the datagram is dropped
+    N::NetResult<void> Send(const N::Endpoint to, const std::span<const std::byte> datagram) override {
+        if (!edit) return end_.Send(to, datagram);
+        std::vector<std::byte> copy(datagram.begin(), datagram.end());
+        if (!edit(copy)) return {};
+        return end_.Send(to, copy);
+    }
+    N::NetResult<std::optional<N::ReceivedDatagram>> Receive(const std::span<std::byte> buffer) override { return end_.Receive(buffer); }
+
+private:
+    N::MemoryLink end_;
+};
+
+// Where a replication message of kind (1 structure, 5 values) for tick starts in a datagram (its head: kind, the
+// generation, the epoch 0, the tick), or npos.
+std::size_t FindMessage(const std::vector<std::byte>& datagram, const std::uint8_t kind, const std::uint32_t tick) {
+    for (std::size_t at = 0; at + 13 <= datagram.size(); ++at) {
+        if (std::to_integer<std::uint8_t>(datagram[at]) != kind) continue;
+        bool match = true;
+        for (std::size_t i = 0; i < 4 && match; ++i) match = std::to_integer<std::uint8_t>(datagram[at + 5 + i]) == 0;
+        for (std::size_t i = 0; i < 4 && match; ++i) {
+            match = std::to_integer<std::uint8_t>(datagram[at + 9 + i]) == ((tick >> (8 * i)) & 0xFFu);
+        }
+        if (match) return at;
+    }
+    return std::string::npos;
+}
+
+struct Rig {
+    std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
+    std::shared_ptr<N::NetTime> serverAhead = std::make_shared<N::NetTime>(0);
+    std::pair<N::MemoryLink, N::MemoryLink> links;
+    std::shared_ptr<Tap> tap;
+    std::unique_ptr<O::Product> server, client;
+
+    explicit Rig(const Options& options, const N::MemoryLinkSettings& link = {}) : links(N::MemoryLink::Pair(link)) {
+        auto reader = [now = clock] { return *now; };
+        auto serverReader = [now = clock, ahead = serverAhead] { return *now + *ahead; };
+        tap = std::make_shared<Tap>(links.first);
+        End s = GameEnd(N::NetRole::Server, {});
+        s.build = [options](O::WorldSetup& setup) { Register(setup, options); };
+        s.net.link = tap;
+        s.net.clock = serverReader;
+        s.net.seed = 17;
+        End c = GameEnd(N::NetRole::Client, {});
+        c.build = [options](O::WorldSetup& setup) { Register(setup, options); };
+        c.net.link = std::make_shared<N::MemoryLink>(links.second);
+        c.target.server = N::MemoryLink::EndpointA();
+        c.target.userId = 1;
+        c.net.clock = reader;
+        if (options.k3) {
+            s.authority = std::make_shared<A::ServerAuthorityStrategy>();
+            c.authority = std::make_shared<A::ServerAuthorityStrategy>();
+        }
+        auto builtServer = O::Product::Build(Describe(s), Units(true));
+        REQUIRE_MESSAGE(static_cast<bool>(builtServer), Reported(builtServer));
+        server = std::move(*builtServer);
+        auto description = Describe(c);
+        if (options.k3) description.worlds[0].options.Set(R::RollbackOptions{std::make_shared<R::StateRollbackStrategy>()});
+        auto builtClient = O::Product::Build(std::move(description), Units(true));
+        REQUIRE_MESSAGE(static_cast<bool>(builtClient), Reported(builtClient));
+        client = std::move(*builtClient);
+    }
+    void Frame() {
+        REQUIRE(static_cast<bool>(server->RunFrame()));
+        REQUIRE(static_cast<bool>(client->RunFrame()));
+        links.first.Advance();
+        *clock += Ms(16);
+    }
+    // Two server frames (two ticks) before the client's next one.
+    void ServerTwiceThenClient() {
+        REQUIRE(static_cast<bool>(server->RunFrame()));
+        *serverAhead += Ms(16);
+        REQUIRE(static_cast<bool>(server->RunFrame()));
+        REQUIRE(static_cast<bool>(client->RunFrame()));
+        links.first.Advance();
+        *clock += Ms(16);
+    }
+    K::World& Client() { return client->World("Net").GetWorld(); }
+    K::World& Server() { return server->World("Net").GetWorld(); }
+    std::uint64_t ServerTick() { return Server().Resource<W::Tick>()->value; }
+    const N::NetReplicaState& Replica() { return *Client().Resource<N::NetReplicaState>(); }
+    const N::PeerLedger* Ledger() {
+        for (const K::EntityId id : Server().Entities()) {
+            if (const auto* ledger = Server().Get<N::PeerLedger>(id)) return ledger;
+        }
+        return nullptr;
+    }
+    std::uint64_t Dropped(const N::ReplicaDrop reason) { return Replica().drops[static_cast<std::size_t>(reason)]; }
+    const HookLog& Hooks(K::World& world) { return *world.Resource<HookLog>(); }
+    // Frames until the server's tick reaches tick.
+    void RunTo(const std::uint64_t tick, const std::function<void()>& each = {}) {
+        for (int i = 0; i < 2000 && ServerTick() < tick; ++i) {
+            Frame();
+            if (each) each();
+        }
+    }
+};
+
+// Read helpers.
+std::optional<TestItemIn> ItemOf(K::World& world, const K::EntityId id) {
+    if (const TestItemIn* item = world.Get<TestItemIn>(id)) return *item;
+    return std::nullopt;
+}
+std::optional<K::EntityId> ParentOf(K::World& world, const K::EntityId id) {
+    if (const K::ChildOf* child = world.Get<K::ChildOf>(id)) return child->parent;
+    return std::nullopt;
+}
+std::set<K::EntityId> HeldBy(K::World& world, const K::EntityId holder) {
+    std::set<K::EntityId> held;
+    if (const TestHeld* list = world.Get<TestHeld>(holder)) held.insert(list->begin(), list->end());
+    return held;
+}
+// How many holders list the item (0 or 1 for an item that is in one place at a time).
+int Listings(K::World& world, const K::EntityId item) {
+    int count = 0;
+    for (const K::EntityId id : world.Entities()) {
+        if (const TestHeld* list = world.Get<TestHeld>(id)) count += static_cast<int>(std::count(list->begin(), list->end(), item));
+    }
+    return count;
+}
+bool HasPosition(K::ExclusiveWorld<>& world, const K::EntityId id) {
+    const auto read = world.Read<Position>(id, [](const Position&) {});
+    return read && *read;
+}
+void Spawn(K::ExclusiveWorld<>& world, const K::EntityId id, const std::int32_t x = 0) { (void)world.SpawnWithId(id, Position{x, 0}); }
+void Put(K::ExclusiveWorld<>& world, const K::EntityId item, const K::EntityId holder, const std::int32_t slot = 0) {
+    (void)world.Insert(item, TestItemIn{holder, slot});
+}
+N::PeerVisibility Showing(std::initializer_list<K::EntityId> hidden, K::ExclusiveWorld<>& world) {
+    N::PeerVisibility visibility;
+    visibility.everything = false;
+    for (const K::EntityId id : world.Entities()) {
+        if (std::find(hidden.begin(), hidden.end(), id) == hidden.end()) visibility.Show(id);
+    }
+    return visibility;
+}
+N::ReplicateOptions Follow() { return N::ReplicateOptions{.visibility = N::RelationshipVisibility::FollowTarget}; }
+// Following alone, a target not at the client withholding only the component (so a case of following is not also
+// decided by the withholding).
+N::ReplicateOptions FollowOnly() {
+    return N::ReplicateOptions{.visibility = N::RelationshipVisibility::FollowTarget, .whenTargetAbsent = N::WhenTargetAbsent::WithholdComponent};
+}
+N::ReplicateOptions WithholdComponent() { return N::ReplicateOptions{.whenTargetAbsent = N::WhenTargetAbsent::WithholdComponent}; }
+
+void Reset() { Current() = Scripted{}; }
+
+} // namespace
+
+TEST_CASE("relationship: an item's holder is its relationship at the client, the holder's list kept by the kernel [nr-basic] [nr-same-update-order]") {
+    for (const bool itemFirst : {false, true}) {
+        Reset();
+        const K::EntityId item = itemFirst ? kItem : kItem + 20;  // kItem < kHolder < kItem + 20
+        Current().script = [item](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick != 5) return;
+            Spawn(world, kHolder);
+            Spawn(world, item);
+            Put(world, item, kHolder, 2);
+        };
+        Rig rig(Options{});
+        rig.RunTo(30);
+        K::World& client = rig.Client();
+        CHECK_MESSAGE((ItemOf(client, item) == TestItemIn{kHolder, 2}),
+                      (itemFirst ? "[nr-same-update-order]" : "[nr-basic]") << " the item is in its holder at the client");
+        CHECK_MESSAGE(HeldBy(client, kHolder) == std::set<K::EntityId>{item}, "the holder's list is the kernel's, from the source");
+        CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+        CHECK(rig.Dropped(N::ReplicaDrop::SpawnRejected) == 0);
+        CHECK(rig.Dropped(N::ReplicaDrop::MissingTarget) == 0);
+    }
+}
+
+TEST_CASE("relationship: an entity whose one replicated component is a relationship's source [nr-only-relationship]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) Spawn(world, kHolder);
+        if (tick == 8) (void)world.SpawnWithId(kItem, TestItemIn{kHolder, 1});
+    };
+    Rig rig(Options{});
+    rig.RunTo(30);
+    CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 1}), "[nr-only-relationship] spawned with its relationship");
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
+TEST_CASE("relationship: a move between holders is one step at the client, in one list at a time [nr-move]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kA);
+            Spawn(world, kB);
+            Spawn(world, kItem);
+            Put(world, kItem, kA);
+        }
+        if (tick == 20) Put(world, kItem, kB);
+        if (tick == 40) Put(world, kItem, kA, 3);
+    };
+    Rig rig(Options{});
+    int notOnce = 0;
+    rig.RunTo(70, [&] {
+        if (rig.Client().Alive(kItem) && rig.Client().Get<TestItemIn>(kItem) != nullptr && Listings(rig.Client(), kItem) != 1) ++notOnce;
+    });
+    CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kA, 3}), "[nr-move] the client has the server's last move");
+    CHECK_MESSAGE(notOnce == 0, "[nr-move] the item is listed by one holder in every frame: " << notOnce);
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
+TEST_CASE("relationship: an item handed to a holder there while the old one leaves the Peer's sight [nr-move-old-leaves]") {
+    for (const bool hideOld : {true, false}) {
+        Reset();
+        Current().script = [hideOld](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kA);
+                Spawn(world, kB);
+                Spawn(world, kItem);
+                Spawn(world, kChild);
+                Put(world, kItem, kA);
+                (void)world.Insert(kChild, K::ChildOf{kA});
+            }
+            if (tick == 20) {
+                Put(world, kItem, kB);
+                (void)world.Insert(kChild, K::ChildOf{kB});
+                if (!hideOld) (void)world.Despawn(kA);
+            }
+        };
+        Current().sight = [hideOld](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            if (!hideOld || tick < 20) return std::nullopt;
+            return Showing({kA}, world);
+        };
+        Rig rig(Options{});
+        rig.RunTo(50);
+        K::World& client = rig.Client();
+        CHECK_MESSAGE((ItemOf(client, kItem) == TestItemIn{kB, 0}), "[nr-move-old-leaves] the item is in B at the client");
+        CHECK_MESSAGE(ParentOf(client, kChild) == std::optional<K::EntityId>{kB}, "[nr-move-old-leaves] the child is B's, not despawned with A");
+        CHECK_MESSAGE(!client.Alive(kA), "A is gone at the client");
+        CHECK_MESSAGE(rig.Hooks(client).itemRemoved == rig.Hooks(rig.Server()).itemRemoved,
+                      "[nr-move-old-leaves] the item's OnRemove ran as often as at the server: " << rig.Hooks(client).itemRemoved << " vs "
+                                                                                                 << rig.Hooks(rig.Server()).itemRemoved);
+        CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+    }
+}
+
+TEST_CASE("relationship: the old holder leaves while the new one comes in the same update (B2) [nr-move-to-new-old-leaves]") {
+    // Three ways: B spawned that tick; B coming into sight that tick; A despawned and a container Q spawned that tick.
+    for (int way = 0; way < 3; ++way) {
+        Reset();
+        Current().script = [way](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kA);
+                Spawn(world, kItem);
+                Spawn(world, kChild);
+                Put(world, kItem, kA);
+                (void)world.Insert(kChild, K::ChildOf{kA});
+                if (way == 1) Spawn(world, kB);
+            }
+            if (tick == 20) {
+                const K::EntityId next = way == 2 ? kQ : kB;
+                if (way != 1) Spawn(world, next);
+                Put(world, kItem, next);
+                (void)world.Insert(kChild, K::ChildOf{next});
+                if (way == 2) (void)world.Despawn(kA);
+            }
+        };
+        Current().sight = [way](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            if (way == 2) return std::nullopt;
+            if (tick < 20) return way == 1 ? std::optional<N::PeerVisibility>(Showing({kB}, world)) : std::nullopt;
+            return Showing({kA}, world);
+        };
+        Rig rig(Options{});
+        rig.RunTo(50);
+        K::World& client = rig.Client();
+        const K::EntityId next = way == 2 ? kQ : kB;
+        CHECK_MESSAGE((ItemOf(client, kItem) == TestItemIn{next, 0}), "[nr-move-to-new-old-leaves] way " << way << ": the item is in its new holder");
+        CHECK_MESSAGE(ParentOf(client, kChild) == std::optional<K::EntityId>{next},
+                      "[nr-move-to-new-old-leaves] way " << way << ": the child moved, not despawned with its old parent");
+        CHECK(!client.Alive(kA));
+        CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+        CHECK(rig.Dropped(N::ReplicaDrop::SpawnRejected) == 0);
+    }
+}
+
+TEST_CASE("relationship: two seats of a One relationship swap in one update [nr-seat-swap]") {
+    Reset();
+    constexpr K::EntityId kX = 300'200, kY = 300'210;
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kX);
+            Spawn(world, kY);
+            Spawn(world, kSeat1);
+            Spawn(world, kSeat2);
+            (void)world.Insert(kSeat1, TestSeat{kX});
+            (void)world.Insert(kSeat2, TestSeat{kY});
+        }
+        if (tick == 20) {
+            (void)world.Remove<TestSeat>(kSeat2);
+            (void)world.Insert(kSeat1, TestSeat{kY});
+            (void)world.Insert(kSeat2, TestSeat{kX});
+        }
+    };
+    Rig rig(Options{});
+    rig.RunTo(50);
+    K::World& client = rig.Client();
+    CHECK_MESSAGE(client.Get<TestSeat>(kSeat1) != nullptr, "[nr-seat-swap] seat 1 keeps a vehicle");
+    CHECK_MESSAGE(client.Get<TestSeat>(kSeat2) != nullptr, "[nr-seat-swap] seat 2 keeps a vehicle");
+    if (client.Get<TestSeat>(kSeat1) && client.Get<TestSeat>(kSeat2)) {
+        CHECK((client.Get<TestSeat>(kSeat1)->vehicle == kY && client.Get<TestSeat>(kSeat2)->vehicle == kX));
+    }
+    std::uint64_t displaced = 0;
+    for (const K::RejectedRelationship& rejected : client.Diagnostics<K::RejectedRelationship>()) {
+        displaced += rejected.reason == K::RelationshipRejectReason::Displaced ? 1 : 0;
+    }
+    CHECK_MESSAGE(displaced == 0, "[nr-seat-swap] no seat displaced at the client: " << displaced);
+}
+
+TEST_CASE("relationship: a follower goes and comes with its holder [nr-follow-hidden] [nr-follow-wins] [nr-follow-everything]") {
+    for (int way = 0; way < 3; ++way) {
+        Reset();
+        Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kHolder);
+                Spawn(world, kItem);
+                Put(world, kItem, kHolder);
+            }
+        };
+        // way 0: the holder hidden in [20, 40), the item in the Peer's list; way 1: the same, only the item listed
+        // (Q-A1 (i)); way 2: everything seen.
+        Current().sight = [way](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            if (way == 2 || tick < 20 || tick >= 40) return std::nullopt;
+            N::PeerVisibility visibility = Showing({kHolder}, world);
+            if (way == 1) {
+                visibility.entities.clear();
+                visibility.Show(kItem);
+            }
+            return visibility;
+        };
+        Rig rig(Options{.item = FollowOnly()});
+        // While hidden: the client has applied the structure of tick 20 or later, and the server has not reached 40
+        // (where the holder is seen again), so no later structure can have reached it.
+        bool itemWhileHidden = false, holderWhileHidden = false, bothAlways = true;
+        int framesHidden = 0;
+        rig.RunTo(70, [&] {
+            if (rig.Replica().appliedStructureTick.value_or(0) >= 20 && rig.ServerTick() < 40) {
+                ++framesHidden;
+                itemWhileHidden |= rig.Client().Alive(kItem);
+                holderWhileHidden |= rig.Client().Alive(kHolder);
+            }
+            if (rig.ServerTick() >= 15) bothAlways &= rig.Client().Alive(kItem) && rig.Client().Alive(kHolder);
+        });
+        if (way < 2) {
+            CHECK_MESSAGE(framesHidden > 10, "frames observed while the holder is hidden: " << framesHidden);
+            CHECK_MESSAGE(!holderWhileHidden, "the hidden holder is not at the client");
+            CHECK_MESSAGE(!itemWhileHidden, (way == 0 ? "[nr-follow-hidden]" : "[nr-follow-wins]") << " the item is not there while its holder is not");
+        } else {
+            CHECK_MESSAGE(bothAlways, "[nr-follow-everything] everything seen: both there in every frame");
+        }
+        CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 0}), "both back together, the item in its holder");
+        CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+    }
+}
+
+TEST_CASE("relationship: following up two levels to the root [nr-follow-chain]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kHolder);
+            Spawn(world, kBox);
+            Spawn(world, kAmmo);
+            Put(world, kBox, kHolder);
+            Put(world, kAmmo, kBox);
+        }
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        if (tick < 20 || tick >= 40) return std::nullopt;
+        return Showing({kHolder}, world);
+    };
+    Rig rig(Options{.item = FollowOnly()});
+    bool anyWhileHidden = false;
+    int framesHidden = 0;
+    rig.RunTo(70, [&] {
+        if (rig.Replica().appliedStructureTick.value_or(0) >= 20 && rig.ServerTick() < 40) {
+            ++framesHidden;
+            anyWhileHidden |= rig.Client().Alive(kBox) || rig.Client().Alive(kAmmo);
+        }
+    });
+    CHECK_MESSAGE(framesHidden > 10, "frames observed while the root is hidden: " << framesHidden);
+    CHECK_MESSAGE(!anyWhileHidden, "[nr-follow-chain] the box and the ammo are not there while the root is not");
+    CHECK_MESSAGE((ItemOf(rig.Client(), kAmmo) == TestItemIn{kBox, 0}), "[nr-follow-chain] back: the ammo in the box");
+    CHECK((ItemOf(rig.Client(), kBox) == TestItemIn{kHolder, 0}));
+}
+
+TEST_CASE("relationship: two followed relationships, one root seen and one not [nr-follow-two-kinds]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kA);
+            Spawn(world, kB);
+            Spawn(world, kItem);
+            Put(world, kItem, kB);
+            (void)world.Insert(kItem, K::ChildOf{kA});
+        }
+    };
+    // B, not seen, is the item's holder (Detach), so the item is not taken away with B at the client: only following
+    // removes it.
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        if (tick < 20) return std::nullopt;
+        return Showing({kB}, world);
+    };
+    Rig rig(Options{.item = FollowOnly(), .child = FollowOnly()});
+    rig.RunTo(19);
+    CHECK_MESSAGE(rig.Client().Alive(kItem), "both roots seen: the item is there");
+    rig.RunTo(50);
+    CHECK_MESSAGE(!rig.Client().Alive(kItem), "[nr-follow-two-kinds] every root must be seen: the item is not sent");
+    CHECK(rig.Client().Alive(kA));
+}
+
+TEST_CASE("relationship: a cycle of followed relationships has its own visibility, counted once [nr-follow-cycle]") {
+    Reset();
+    constexpr K::EntityId kX = 300'300;
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kA);
+            Spawn(world, kB);
+            Spawn(world, kX);
+            Put(world, kA, kB);
+            Put(world, kB, kA);
+            Put(world, kX, kA);
+        }
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        if (tick < 20) return std::nullopt;
+        return Showing({kB}, world);
+    };
+    // A points at B, not seen: A goes without its relationship (the author's (a)).
+    Rig rig(Options{.item = FollowOnly()});
+    rig.RunTo(50);
+    CHECK_MESSAGE(rig.Client().Alive(kA), "[nr-follow-cycle] A on the cycle: its own visibility, seen");
+    CHECK_MESSAGE(!rig.Client().Alive(kB), "[nr-follow-cycle] B on the cycle: its own visibility, not seen");
+    CHECK_MESSAGE(rig.Client().Alive(kX), "[nr-follow-cycle] X following the cycle: its own visibility, seen");
+    REQUIRE(rig.Ledger() != nullptr);
+    CHECK_MESSAGE(rig.Ledger()->followCycles == 1, "[nr-follow-cycle] counted the tick it was first seen: " << rig.Ledger()->followCycles);
+}
+
+TEST_CASE("relationship: relationships that point at each other, not followed, give one answer every tick [nr-cycle-own-stable]") {
+    Reset();
+    // B (the smaller id) is in A and sits in C; A is in B. C is not seen: B is withheld (its seat's vehicle is not
+    // there), so A is too (its holder is not there). The answer does not depend on what was sent the tick before.
+    constexpr K::EntityId kCycleB = 300'400, kCycleA = 300'410, kCycleC = 300'420;
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick != 5) return;
+        Spawn(world, kCycleB);
+        Spawn(world, kCycleA);
+        Spawn(world, kCycleC);
+        Put(world, kCycleB, kCycleA);
+        Put(world, kCycleA, kCycleB);
+        (void)world.Insert(kCycleB, TestSeat{kCycleC});
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t) -> std::optional<N::PeerVisibility> {
+        return Showing({kCycleC}, world);
+    };
+    Rig rig(Options{});
+    rig.RunTo(20);
+    REQUIRE(rig.Ledger() != nullptr);
+    const std::uint64_t before = rig.Ledger()->structuresSent;
+    bool aEver = false;
+    rig.RunTo(60, [&] { aEver |= rig.Client().Alive(kCycleA) || rig.Client().Alive(kCycleB); });
+    CHECK_MESSAGE(!aEver, "[nr-cycle-own-stable] neither is at the client");
+    CHECK_MESSAGE(rig.Ledger()->structuresSent == before, "[nr-cycle-own-stable] no structure goes in 40 quiet ticks: "
+                                                              << rig.Ledger()->structuresSent - before);
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
+TEST_CASE("relationship: an item dropped is judged by its own visibility from that tick, not removed and made again [nr-follow-drop]") {
+    for (const bool seenAfter : {true, false}) {
+        Reset();
+        Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kHolder);
+                Spawn(world, kItem);
+                Put(world, kItem, kHolder);
+            }
+            if (tick == 20) (void)world.Remove<TestItemIn>(kItem);
+        };
+        Current().sight = [seenAfter](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            if (seenAfter || tick < 20) return std::nullopt;
+            return Showing({kItem}, world);
+        };
+        Rig rig(Options{.item = Follow()});
+        rig.RunTo(50);
+        K::World& client = rig.Client();
+        CHECK_MESSAGE(client.Alive(kItem) == seenAfter, "[nr-follow-drop] dropped: there exactly when its own rule sees it");
+        if (seenAfter) {
+            CHECK_MESSAGE(client.Get<TestItemIn>(kItem) == nullptr, "[nr-follow-drop] it is in no holder");
+            CHECK_MESSAGE(rig.Hooks(client).itemAdded == 1, "[nr-follow-drop] not made again (one OnAdd): " << rig.Hooks(client).itemAdded);
+        }
+    }
+}
+
+TEST_CASE("relationship: a Placed entity that follows a root not seen is hidden, not stripped [nr-follow-placed]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kHolder);
+            Put(world, kDoor, kHolder);
+        }
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        if (tick < 20) return std::nullopt;
+        return Showing({kHolder}, world);
+    };
+    Options options{.item = Follow()};
+    Rig rig(options);
+    // The door is put in at both ends before the first step.
+    for (K::World* world : {&rig.Server(), &rig.Client()}) {
+        world->Insert(kDoor, N::Placed{});
+        world->Insert(kDoor, Position{7, 7});
+    }
+    rig.RunTo(50);
+    CHECK_MESSAGE(rig.Replica().hides >= 1, "[nr-follow-placed] the door is hidden at the client: " << rig.Replica().hides);
+    CHECK_MESSAGE(rig.Client().Alive(kDoor), "the door stays at the client");
+    CHECK_MESSAGE(rig.Client().Get<N::NotReceiving>(kDoor) != nullptr, "[nr-follow-placed] it carries NotReceiving");
+}
+
+TEST_CASE("relationship: a follower's private component follows its own ShowPrivate [nr-follow-private]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kHolder);
+            Spawn(world, kItem);
+            Put(world, kItem, kHolder);
+            (void)world.Insert(kItem, Secret{4});
+            (void)world.Insert(kHolder, Secret{5});
+        }
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t) -> std::optional<N::PeerVisibility> {
+        N::PeerVisibility visibility = Showing({}, world);
+        visibility.ShowPrivate<Secret>(kHolder);
+        return visibility;
+    };
+    Rig rig(Options{.item = Follow()});
+    rig.RunTo(40);
+    CHECK(rig.Client().Alive(kItem));
+    CHECK_MESSAGE(rig.Client().Get<Secret>(kHolder) != nullptr, "the holder's private component is shown");
+    CHECK_MESSAGE(rig.Client().Get<Secret>(kItem) == nullptr, "[nr-follow-private] the item's is not: its own ShowPrivate");
+}
+
+TEST_CASE("relationship: a followed relationship the Peer is not shown (private) does not make its entity seen [nr-follow-private-source]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kA);
+            Spawn(world, kHolder);
+            Spawn(world, kItem);
+            Put(world, kItem, kHolder);
+        }
+    };
+    // Only A is seen; the item's relationship is private and not shown.
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t) -> std::optional<N::PeerVisibility> {
+        return Showing({kHolder, kItem}, world);
+    };
+    Rig rig(Options{.item = N::ReplicateOptions{.privateComponent = true, .visibility = N::RelationshipVisibility::FollowTarget}});
+    bool itemEver = false;
+    rig.RunTo(40, [&] { itemEver |= rig.Client().Alive(kItem); });
+    CHECK_MESSAGE(rig.Client().Alive(kA), "A, seen, is there");
+    CHECK_MESSAGE(!rig.Client().Alive(kHolder), "the holder is not seen");
+    CHECK_MESSAGE(!itemEver, "[nr-follow-private-source] the item, not seen, its relationship not shown, is never sent");
+}
+
+TEST_CASE("relationship: a hidden Placed child stays when its parent leaves the Peer's sight [nr-placed-hidden-child]") {
+    // way 0: the door and its parent hidden in the same tick; way 1: the door hidden first, its parent later.
+    for (int way = 0; way < 2; ++way) {
+        Reset();
+        Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kHolder);
+                (void)world.Insert(kDoor, K::ChildOf{kHolder});
+            }
+        };
+        Current().sight = [way](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            if (tick < 20 || tick >= 40) return std::nullopt;
+            if (way == 1 && tick < 25) return Showing({kDoor}, world);
+            return Showing({kDoor, kHolder}, world);
+        };
+        Rig rig(Options{});
+        for (K::World* world : {&rig.Server(), &rig.Client()}) {
+            world->Insert(kDoor, N::Placed{});
+            world->Insert(kDoor, Position{7, 7});
+        }
+        rig.RunTo(19);
+        REQUIRE(ParentOf(rig.Client(), kDoor) == std::optional<K::EntityId>{kHolder});
+        bool doorLost = false;
+        rig.RunTo(70, [&] { doorLost |= !rig.Client().Alive(kDoor); });
+        INFO("way " << way);
+        CHECK_MESSAGE(!doorLost, "[nr-placed-hidden-child] the Placed door is never despawned at the client");
+        CHECK_MESSAGE(ParentOf(rig.Client(), kDoor) == std::optional<K::EntityId>{kHolder}, "[nr-placed-hidden-child] seen again: back on its parent");
+        CHECK(rig.Dropped(N::ReplicaDrop::MissingTarget) == 0);
+    }
+}
+
+TEST_CASE("relationship: a source whose target is not at the client is withheld, whole or alone [nr-withhold-entity] [nr-withhold-component]") {
+    for (const bool whole : {true, false}) {
+        Reset();
+        Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kHolder);
+                Spawn(world, kItem);
+                Put(world, kItem, kHolder);
+            }
+        };
+        Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            if (tick >= 40) return std::nullopt;
+            return Showing({kHolder}, world);
+        };
+        Rig rig(Options{.item = whole ? N::ReplicateOptions{} : WithholdComponent()});
+        bool itemThere = false, looseThere = false;
+        rig.RunTo(35, [&] {
+            itemThere |= rig.Client().Alive(kItem);
+            looseThere |= rig.Client().Alive(kItem) && rig.Client().Get<TestItemIn>(kItem) == nullptr;
+        });
+        if (whole) {
+            CHECK_MESSAGE(!itemThere, "[nr-withhold-entity] the item is not at the client while its holder is not");
+        } else {
+            CHECK_MESSAGE(looseThere, "[nr-withhold-component] the item is there without its relationship");
+        }
+        REQUIRE(rig.Ledger() != nullptr);
+        const std::uint64_t counted = whole ? rig.Ledger()->relationshipsWithheld : rig.Ledger()->componentsWithheld;
+        CHECK_MESSAGE(counted == 1, "withheld counted once: " << counted);
+        rig.RunTo(70);
+        CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 0}), "the holder back: the item and its relationship with it");
+        CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+    }
+}
+
+TEST_CASE("relationship: a ChildOf whose parent is not seen, the author's (a) [nr-childof-parent-hidden]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kA);
+            Spawn(world, kChild);
+            (void)world.Insert(kChild, K::ChildOf{kA});
+        }
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        if (tick >= 40) return std::nullopt;
+        return Showing({kA}, world);
+    };
+    Rig rig(Options{.child = WithholdComponent()});
+    rig.RunTo(35);
+    CHECK_MESSAGE(rig.Client().Alive(kChild), "[nr-childof-parent-hidden] the child is there");
+    CHECK_MESSAGE(rig.Client().Get<K::ChildOf>(kChild) == nullptr, "[nr-childof-parent-hidden] without ChildOf");
+    rig.RunTo(70);
+    CHECK_MESSAGE(ParentOf(rig.Client(), kChild) == std::optional<K::EntityId>{kA}, "the parent back: ChildOf back");
+}
+
+TEST_CASE("relationship: a target whose components are all private and not shown is not at the client [nr-target-private-only]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            (void)world.SpawnWithId(kHolder, Secret{1});
+            Spawn(world, kItem);
+            Put(world, kItem, kHolder);
+        }
+    };
+    Rig rig(Options{});
+    rig.RunTo(40);
+    CHECK_MESSAGE(!rig.Client().Alive(kHolder), "the holder has nothing this Peer is shown");
+    CHECK_MESSAGE(!rig.Client().Alive(kItem), "[nr-target-private-only] the item is withheld (its target is not there)");
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
+TEST_CASE("relationship: a despawned holder: Detach keeps the item, Despawn takes the child [nr-target-despawn-detach] [nr-target-despawn-linked]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kHolder);
+            Spawn(world, kItem);
+            Spawn(world, kChild);
+            Put(world, kItem, kHolder);
+            (void)world.Insert(kChild, K::ChildOf{kHolder});
+        }
+        if (tick == 20) (void)world.Despawn(kHolder);
+    };
+    Rig rig(Options{});
+    rig.RunTo(50);
+    K::World& client = rig.Client();
+    CHECK_MESSAGE(client.Alive(kItem), "[nr-target-despawn-detach] the item stays");
+    CHECK_MESSAGE(client.Get<TestItemIn>(kItem) == nullptr, "[nr-target-despawn-detach] without its relationship");
+    CHECK(!client.Alive(kHolder));
+    CHECK_MESSAGE(!client.Alive(kChild), "[nr-target-despawn-linked] the child went with its parent, at both ends");
+    CHECK(!rig.Server().Alive(kChild));
+    CHECK(rig.Dropped(N::ReplicaDrop::MissingTarget) == 0);
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
+TEST_CASE("relationship: a Placed target not seen, and a target the server keeps to itself [nr-placed-target] [nr-server-only-target]") {
+    for (int way = 0; way < 3; ++way) {
+        Reset();
+        // way 0: the target is Placed and hidden; way 1: the target has no replicated component, withheld whole;
+        // way 2: the same, withheld alone.
+        Current().script = [way](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick != 5) return;
+            if (way > 0) (void)world.SpawnWithId(kServerOnly, Local{1});
+            Spawn(world, kItem);
+            Put(world, kItem, way == 0 ? kDoor : kServerOnly);
+        };
+        Current().sight = [way](K::ExclusiveWorld<>& world, const std::uint64_t) -> std::optional<N::PeerVisibility> {
+            if (way != 0) return std::nullopt;
+            return Showing({kDoor}, world);
+        };
+        Rig rig(Options{.item = way == 2 ? WithholdComponent() : N::ReplicateOptions{}});
+        for (K::World* world : {&rig.Server(), &rig.Client()}) {
+            world->Insert(kDoor, N::Placed{});
+            world->Insert(kDoor, Position{1, 1});
+        }
+        rig.RunTo(40);
+        K::World& client = rig.Client();
+        if (way == 0) {
+            CHECK_MESSAGE((ItemOf(client, kItem) == TestItemIn{kDoor, 0}), "[nr-placed-target] sent, its relationship holds");
+        } else if (way == 1) {
+            CHECK_MESSAGE(!client.Alive(kItem), "[nr-server-only-target] (a'): not sent");
+        } else {
+            CHECK_MESSAGE((client.Alive(kItem) && client.Get<TestItemIn>(kItem) == nullptr), "[nr-server-only-target] (a): sent without it");
+        }
+        CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+    }
+}
+
+TEST_CASE("relationship: a source whose target is not alive at the client is not inserted, the one it had kept [nr-rejected-keeps-old]") {
+    // Many (TestItemIn) and One (TestSeat).
+    for (const bool seat : {false, true}) {
+        Reset();
+        Current().script = [seat](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kA);
+                Spawn(world, kB);
+                Spawn(world, kItem);
+                if (seat) {
+                    (void)world.Insert(kItem, TestSeat{kA});
+                } else {
+                    Put(world, kItem, kA);
+                }
+            }
+            if (tick == 30) {
+                if (seat) {
+                    (void)world.Insert(kItem, TestSeat{kB});
+                } else {
+                    Put(world, kItem, kB);
+                }
+            }
+        };
+        Rig rig(Options{});
+        rig.RunTo(20);
+        REQUIRE(rig.Client().Alive(kB));
+        // The client's own change (P11: not refused): B gone there, so the server's move names a target not alive.
+        REQUIRE(rig.Client().Despawn(kB));
+        rig.RunTo(50);
+        CHECK_MESSAGE(rig.Dropped(N::ReplicaDrop::RelationshipRejected) >= 1, "[nr-rejected-keeps-old] counted");
+        if (seat) {
+            const TestSeat* kept = rig.Client().Get<TestSeat>(kItem);
+            CHECK_MESSAGE((kept != nullptr && kept->vehicle == kA), "[nr-rejected-keeps-old] One: the relationship it had stays");
+        } else {
+            CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kA, 0}), "[nr-rejected-keeps-old] the relationship it had stays");
+        }
+    }
+}
+
+TEST_CASE("relationship: a structure update that cannot be read is applied not at all [nr-malformed-whole]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 30) {
+            Spawn(world, kA);
+            Spawn(world, kItem);
+            Put(world, kItem, kA);
+        }
+    };
+    Rig rig(Options{});
+    rig.RunTo(10);
+    bool edited = false;
+    rig.tap->edit = [&](std::vector<std::byte>& datagram) {
+        const std::size_t at = FindMessage(datagram, 1, 30);
+        if (edited || at == std::string::npos || at + 17 > datagram.size()) return true;
+        // One operation more than it has: the last one cannot be read.
+        datagram[at + 13] = static_cast<std::byte>(std::to_integer<std::uint8_t>(datagram[at + 13]) + 1);
+        edited = true;
+        return true;
+    };
+    rig.RunTo(40);
+    REQUIRE(edited);
+    CHECK_MESSAGE(rig.Dropped(N::ReplicaDrop::Malformed) >= 1, "the update is dropped");
+    CHECK_MESSAGE((!rig.Client().Alive(kA) && !rig.Client().Alive(kItem)), "[nr-malformed-whole] none of its operations was applied");
+}
+
+TEST_CASE("relationship: a tick where no relationship changed sends no structure [nr-no-resend-unchanged]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kHolder);
+            Spawn(world, kItem);
+            Put(world, kItem, kHolder);
+        }
+        // The item's position changes every tick: values only.
+        if (tick > 5) (void)world.Insert(kItem, Position{static_cast<std::int32_t>(tick), 0});
+    };
+    Rig rig(Options{});
+    rig.RunTo(20);
+    REQUIRE(rig.Ledger() != nullptr);
+    const std::uint64_t before = rig.Ledger()->structuresSent;
+    rig.RunTo(60);
+    CHECK_MESSAGE(rig.Ledger()->structuresSent == before, "[nr-no-resend-unchanged] structures sent in 40 quiet ticks: "
+                                                              << rig.Ledger()->structuresSent - before);
+}
+
+TEST_CASE("relationship: the declaration of a replicated relationship is in the protocol hash [nr-protocol-hash]") {
+    const auto hashOf = [](const std::function<void(N::NetEntry&)>& registering, const bool one = false) {
+        std::uint64_t hash = 0;
+        End end = GameEnd(N::NetRole::Server, {});
+        end.build = [&](O::WorldSetup& s) {
+            s.Registrar().Component<Position>({.name = "Position"});
+            if (one) {
+                s.Registrar().Relationship<OneItemIn>();
+            } else {
+                s.Registrar().Relationship<TestItemIn>();
+                s.Registrar().Relationship<TestSeat>();
+            }
+            N::NetEntry net(s);
+            registering(net);
+        };
+        auto built = O::Product::Build(Describe(end), Units(true));
+        REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
+        hash = (*built)->World("Net").GetWorld().Resource<N::NetWorldLink>()->registry->Hash();
+        return hash;
+    };
+    const std::uint64_t item = hashOf([](N::NetEntry& net) { net.Replicate<TestItemIn>("Rel", ItemCodec()); });
+    const std::uint64_t one = hashOf(
+        [](N::NetEntry& net) {
+            net.Replicate<OneItemIn>("Rel", {[](N::NetWriter& w, const OneItemIn& v) {
+                                                 w.Value(v.holder);
+                                                 w.Value(v.slot);
+                                             },
+                                             [](N::NetReader& r, OneItemIn& v) { return r.Value(v.holder) && r.Value(v.slot); }, 1});
+        },
+        true);
+    const std::uint64_t followed = hashOf([](N::NetEntry& net) { net.Replicate<TestItemIn>("Rel", ItemCodec(), Follow()); });
+    const std::uint64_t plain = hashOf([](N::NetEntry& net) { net.Replicate<Position>("Position", PositionCodec()); });
+    CHECK_MESSAGE(item != one, "[nr-protocol-hash] the same names and version, sources per target differ: another hash");
+    CHECK_MESSAGE(item == followed, "[nr-protocol-hash] following is how the server sends: not in the hash");
+    // gyo.net.registrations/3;c:Position:1; as before this batch (FNV-1a 64).
+    CHECK_MESSAGE(plain == GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;c:Position:1;"),
+                  "[nr-protocol-hash] a registration that is no relationship hashes as before");
+}
+
+TEST_CASE("relationship: what is spawned and despawned in one tick is not sent; spawn, despawn, despawn sends one despawn [nr-commit-spawn-despawn] [nr-commit-despawn-spawn-despawn]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) Spawn(world, kE);
+        if (tick == 20) {
+            Spawn(world, kA);
+            (void)world.Despawn(kA);
+            (void)world.Despawn(kE);
+            Spawn(world, kE);
+            (void)world.Despawn(kE);
+        }
+    };
+    Rig rig(Options{});
+    rig.RunTo(15);
+    REQUIRE(rig.Client().Alive(kE));
+    rig.Client().Insert(kE, Local{3});
+    bool aEver = false;
+    rig.RunTo(40, [&] { aEver |= rig.Client().Alive(kA); });
+    CHECK_MESSAGE(!aEver, "[nr-commit-spawn-despawn] never at the client");
+    CHECK_MESSAGE(!rig.Client().Alive(kE), "[nr-commit-despawn-spawn-despawn] gone at the client");
+    CHECK(rig.Dropped(N::ReplicaDrop::SpawnRejected) == 0);
+    CHECK(rig.Dropped(N::ReplicaDrop::MissingTarget) == 0);
+}
+
+TEST_CASE("relationship: a Placed entity that becomes an ordinary one is replaced, seen or hidden [nr-commit-replace] [nr-commit-replace-sources]") {
+    for (const bool hidden : {false, true}) {
+        Reset();
+        Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kItem);
+                Spawn(world, kChild);
+                Put(world, kItem, kDoor);
+                (void)world.Insert(kChild, K::ChildOf{kDoor});
+            }
+            if (tick == 20) {
+                // The door becomes an ordinary entity; its item and child are put on it again in the same tick.
+                (void)world.Remove<N::Placed>(kDoor);
+                Put(world, kItem, kDoor, 1);
+                (void)world.Insert(kChild, K::ChildOf{kDoor});
+            }
+        };
+        Current().sight = [hidden](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            // Hidden: seen again at the tick it stops being Placed (one result for that tick: a replace).
+            if (!hidden || tick < 10 || tick >= 20) return std::nullopt;
+            return Showing({kDoor}, world);
+        };
+        Rig rig(Options{.item = WithholdComponent(), .child = WithholdComponent()});
+        for (K::World* world : {&rig.Server(), &rig.Client()}) {
+            world->Insert(kDoor, N::Placed{});
+            world->Insert(kDoor, Position{2, 2});
+        }
+        rig.Client().Insert(kDoor, Local{9});
+        rig.RunTo(60);
+        K::World& client = rig.Client();
+        CHECK_MESSAGE(rig.Replica().replaces == 1, "[nr-commit-replace] one replace (hidden " << hidden << "): " << rig.Replica().replaces);
+        CHECK(rig.Dropped(N::ReplicaDrop::SpawnRejected) == 0);
+        CHECK(rig.Dropped(N::ReplicaDrop::MissingTarget) == 0);
+        CHECK_MESSAGE(client.Alive(kDoor), "the door is there");
+        CHECK_MESSAGE(client.Get<N::Placed>(kDoor) == nullptr, "[nr-commit-replace] the client's Placed copy was replaced");
+        CHECK_MESSAGE(client.Get<Local>(kDoor) == nullptr, "[nr-commit-replace] a new copy: the old one's own component is gone");
+        CHECK_MESSAGE((ItemOf(client, kItem) == TestItemIn{kDoor, 1}), "[nr-commit-replace-sources] the item stays on the door");
+        CHECK_MESSAGE(ParentOf(client, kChild) == std::optional<K::EntityId>{kDoor},
+                      "[nr-commit-replace-sources] the child stays, not despawned with the old copy");
+    }
+}
+
+TEST_CASE("relationship: a Placed entity taken off and put back in one tick goes on, seen or hidden [nr-replaced-placed-continues]") {
+    for (const bool hidden : {false, true}) {
+        Reset();
+        Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kItem);
+                Put(world, kItem, kDoor);
+            }
+            if (tick == 20) {
+                // Placed again in the same tick: one result, the same Placed entity (no replace); its item moves slot.
+                (void)world.Remove<N::Placed>(kDoor);
+                (void)world.Insert(kDoor, N::Placed{});
+                Put(world, kItem, kDoor, 1);
+            }
+        };
+        Current().sight = [hidden](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            // Hidden: not seen over the tick it is Placed again, seen again at 30.
+            if (!hidden || tick < 10 || tick >= 30) return std::nullopt;
+            return Showing({kDoor}, world);
+        };
+        Rig rig(Options{.item = WithholdComponent()});
+        for (K::World* world : {&rig.Server(), &rig.Client()}) {
+            world->Insert(kDoor, N::Placed{});
+            world->Insert(kDoor, Position{2, 2});
+        }
+        rig.Client().Insert(kDoor, Local{9});
+        rig.RunTo(60);
+        K::World& client = rig.Client();
+        INFO("hidden " << hidden);
+        CHECK_MESSAGE(rig.Replica().replaces == 0, "[nr-replaced-placed-continues] no replace: " << rig.Replica().replaces);
+        CHECK_MESSAGE(client.Get<N::Placed>(kDoor) != nullptr, "[nr-replaced-placed-continues] the client's Placed copy is kept");
+        CHECK_MESSAGE(client.Get<Local>(kDoor) != nullptr, "[nr-replaced-placed-continues] the same copy: its own component stays");
+        CHECK_MESSAGE((ItemOf(client, kItem) == TestItemIn{kDoor, 1}), "[nr-replaced-placed-continues] the item on the door, moved");
+        CHECK(rig.Dropped(N::ReplicaDrop::SpawnRejected) == 0);
+        CHECK(rig.Dropped(N::ReplicaDrop::MissingTarget) == 0);
+        CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+    }
+}
+
+namespace {
+
+// The conservation run: random moves of items between holders, holders coming and going and leaving the Peer's
+// sight, a holder dying with a container made that tick, over a lossy link (fixed seeds). The server records each
+// tick's (item -> holder); every frame each item at the client is where the server had it at some tick the client
+// applied, and the client never has an (item, holder) the server never had.
+struct Conservation {
+    std::uint64_t notAServerState = 0;
+    std::uint64_t pairsNeverAtServer = 0;
+    std::uint64_t endMismatch = 0;
+    std::uint64_t rejected = 0;
+    // The first mismatch at the end, in words.
+    std::string detail;
+};
+
+Conservation RunConservation(const std::uint64_t seed, const bool follow, const bool k3) {
+    Reset();
+    constexpr std::uint64_t kQuietFrom = 300;
+    std::mt19937_64 random(seed);
+    std::vector<K::EntityId> holders, items;
+    for (K::EntityId i = 0; i < 6; ++i) holders.push_back(310'000 + i);
+    for (K::EntityId i = 0; i < 10; ++i) items.push_back(301'000 + i);
+    K::EntityId nextHolder = 310'100;
+    std::map<std::uint64_t, std::map<K::EntityId, K::EntityId>> history;  // server tick -> item -> holder (0: none)
+    std::set<std::pair<K::EntityId, K::EntityId>> everAtServer;
+    std::set<K::EntityId> hiddenHolders;
+    Current().script = [&](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 3) {
+            for (const K::EntityId holder : holders) Spawn(world, holder);
+            for (const K::EntityId item : items) Spawn(world, item);
+        }
+        if (tick > 3 && tick < kQuietFrom) {
+            std::vector<K::EntityId> alive;
+            for (const K::EntityId holder : holders) {
+                if (HasPosition(world, holder)) alive.push_back(holder);
+            }
+            const auto pick = [&](const std::vector<K::EntityId>& from) { return from[random() % from.size()]; };
+            for (int move = 0; move < 3 && !alive.empty(); ++move) {
+                const K::EntityId item = pick(items);
+                switch (random() % 6) {
+                case 0:
+                case 1:
+                case 2: Put(world, item, pick(alive), static_cast<std::int32_t>(random() % 4)); break;
+                case 3: (void)world.Remove<TestItemIn>(item); break;
+                case 4: {
+                    // A holder dies; a container is made that tick and its items moved in.
+                    const K::EntityId dying = pick(alive);
+                    const K::EntityId container = nextHolder++;
+                    Spawn(world, container);
+                    holders.push_back(container);
+                    for (const K::EntityId one : items) {
+                        auto in = world.Read<TestItemIn>(one, [](const TestItemIn& v) { return v.holder; });
+                        if (in && in->has_value() && **in == dying) Put(world, one, container);
+                    }
+                    (void)world.Despawn(dying);
+                    break;
+                }
+                default: {
+                    const K::EntityId holder = pick(alive);
+                    if (!hiddenHolders.erase(holder)) hiddenHolders.insert(holder);
+                    break;
+                }
+                }
+            }
+        }
+        auto& now = history[tick];
+        for (const K::EntityId item : items) {
+            auto in = world.Read<TestItemIn>(item, [](const TestItemIn& v) { return v.holder; });
+            const K::EntityId holder = in && in->has_value() ? **in : 0;
+            now[item] = holder;
+            everAtServer.insert({item, holder});
+        }
+    };
+    Current().sight = [&](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        N::PeerVisibility visibility;
+        visibility.everything = false;
+        for (const K::EntityId id : world.Entities()) {
+            if (hiddenHolders.count(id) == 0) visibility.Show(id);
+        }
+        if (tick >= kQuietFrom) hiddenHolders.clear();
+        return visibility;
+    };
+    N::MemoryLinkSettings lossy;
+    lossy.seed = seed;
+    lossy.aToB = N::MemoryLinkImpairment{.lossPer10000 = 1500, .duplicatePer10000 = 300, .delayPer10000 = 1500, .maxDelaySteps = 3};
+    lossy.bToA = lossy.aToB;
+    Rig rig(Options{.item = follow ? Follow() : N::ReplicateOptions{}, .k3 = k3}, lossy);
+    Conservation result;
+    const auto check = [&] {
+        K::World& client = rig.Client();
+        const std::uint64_t applied = rig.Replica().appliedStructureTick.value_or(0);
+        for (const K::EntityId item : items) {
+            if (!client.Alive(item)) continue;
+            const TestItemIn* in = client.Get<TestItemIn>(item);
+            const K::EntityId holder = in != nullptr ? in->holder : 0;
+            if (everAtServer.count({item, holder}) == 0) ++result.pairsNeverAtServer;
+            bool some = false;
+            for (const auto& [tick, state] : history) {
+                if (tick > applied) break;
+                const auto at = state.find(item);
+                some |= at != state.end() && at->second == holder;
+            }
+            if (!some) ++result.notAServerState;
+        }
+    };
+    rig.RunTo(kQuietFrom + 120, check);
+    K::World& client = rig.Client();
+    for (const K::EntityId item : items) {
+        const TestItemIn* server = rig.Server().Get<TestItemIn>(item);
+        const TestItemIn* there = client.Get<TestItemIn>(item);
+        if (!client.Alive(item)) continue;
+        if ((server == nullptr) != (there == nullptr) || (server != nullptr && !(*server == *there))) {
+            if (result.endMismatch++ == 0) {
+                const auto& waiting = rig.Replica().waitingRelationships;
+                result.detail = "item " + std::to_string(item) + " at the server in " + (server ? std::to_string(server->holder) : "none") +
+                                ", at the client in " + (there ? std::to_string(there->holder) : "none") + "; waiting " +
+                                std::to_string(waiting.size()) + ", relationshipsWaiting " + std::to_string(rig.Replica().relationshipsWaiting) +
+                                (server ? ", its holder alive at the client " + std::to_string(client.Alive(server->holder)) : "");
+            }
+        }
+    }
+    result.rejected = rig.Dropped(N::ReplicaDrop::RelationshipRejected);
+    Reset();
+    return result;
+}
+
+} // namespace
+
+TEST_CASE("relationship: items are never in two places nor where the server never had them, K1 [nr-conservation]") {
+    for (const std::uint64_t seed : {11u, 23u, 47u}) {
+        for (const bool follow : {false, true}) {
+            const Conservation result = RunConservation(seed, follow, false);
+            INFO("seed " << seed << " follow " << follow);
+            CHECK_MESSAGE(result.pairsNeverAtServer == 0, "[nr-conservation] an (item, holder) the server never had: " << result.pairsNeverAtServer);
+            CHECK_MESSAGE(result.notAServerState == 0, "[nr-conservation] an item where the server had it at no applied tick: " << result.notAServerState);
+            CHECK_MESSAGE(result.endMismatch == 0, "[nr-conservation] at the end, a seen item's relationship is the server's: " << result.endMismatch);
+            CHECK_MESSAGE(result.rejected == 0, "[nr-conservation] none rejected");
+        }
+    }
+}
+
+TEST_CASE("relationship: items are never in two places nor where the server never had them, K3 [nr-conservation]") {
+    for (const std::uint64_t seed : {11u, 23u, 47u}) {
+        const Conservation result = RunConservation(seed, seed == 23u, true);
+        INFO("seed " << seed);
+        CHECK_MESSAGE(result.pairsNeverAtServer == 0, "[nr-conservation] K3: an (item, holder) the server never had: " << result.pairsNeverAtServer);
+        CHECK_MESSAGE(result.notAServerState == 0, "[nr-conservation] K3: an item where the server had it at no applied tick: " << result.notAServerState);
+        CHECK_MESSAGE(result.endMismatch == 0, "[nr-conservation] K3: at the end, a seen item's relationship is the server's: " << result.endMismatch
+                                                                                                                              << " (" << result.detail << ")");
+        CHECK_MESSAGE(result.rejected == 0, "[nr-conservation] K3: none rejected");
+    }
+}
+
+TEST_CASE("relationship: K3, an item picked up by a holder coming in waits for it, its other values do not [nr-k3-direct-waits] [nr-k3-holder-survives-rollback]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kHolder);
+            Spawn(world, kItem);
+        }
+        if (tick == 30) {
+            Put(world, kItem, kHolder);
+            (void)world.Insert(kItem, Secret{2});
+        }
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        N::PeerVisibility visibility = tick < 30 ? Showing({kHolder}, world) : Showing({}, world);
+        visibility.ShowPrivate<Secret>(kItem);
+        return visibility;
+    };
+    Rig rig(Options{.k3 = true});
+    bool secretBeforeItem = false, lost = false, had = false;
+    rig.RunTo(120, [&] {
+        K::World& client = rig.Client();
+        const bool in = client.Get<TestItemIn>(kItem) != nullptr;
+        if (!in && client.Get<Secret>(kItem) != nullptr) secretBeforeItem = true;
+        if (had && !in) lost = true;
+        had |= in;
+    });
+    CHECK_MESSAGE(rig.Replica().relationshipsWaiting >= 1, "[nr-k3-direct-waits] the relationship waited for its holder");
+    CHECK_MESSAGE(secretBeforeItem, "[nr-k3-direct-waits] the item's other value that does not roll back was not held back with it");
+    CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 0}), "[nr-k3-direct-waits] written once the holder is there");
+    CHECK_MESSAGE(!lost, "[nr-k3-holder-survives-rollback] once written, the relationship stays through the rollbacks");
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
+TEST_CASE("relationship: K3, a holder that left and came back before the client decided its exit gets the item, not its old copy [nr-k3-target-reenters-before-confirm]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kHolder);
+            Spawn(world, kItem);
+        }
+        if (tick == 41) Put(world, kItem, kHolder);
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        if (tick != 40) return std::nullopt;
+        return Showing({kHolder}, world);
+    };
+    Rig rig(Options{.k3 = true});
+    rig.RunTo(39);
+    REQUIRE(rig.Client().Alive(kHolder));
+    // Ticks 40 (the holder leaves) and 41 (it is back and takes the item) reach the client in one frame. Only the values
+    // of 41 are lost, not its structure (the datagram carries both: its values message is made one of tick 2, long
+    // confirmed), so the confirmed point is 40 once both structures are applied: the holder's exit is decided, its
+    // return is not, and a relationship written on its copy of before would be taken off by that rollback for good.
+    bool dropped = false;
+    rig.tap->edit = [&](std::vector<std::byte>& datagram) {
+        const std::size_t at = FindMessage(datagram, 5, 41);
+        if (dropped || at == std::string::npos) return true;
+        dropped = true;
+        datagram[at + 9] = std::byte{2};
+        return true;
+    };
+    rig.ServerTwiceThenClient();
+    REQUIRE(rig.ServerTick() == 41);
+    rig.tap->edit = {};
+    rig.RunTo(120);
+    CHECK(dropped);
+    CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 0}),
+                  "[nr-k3-target-reenters-before-confirm] the item is in the holder that came back");
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
+TEST_CASE("relationship: K3, an item and a child put on a Placed door the tick it is replaced wait for its new copy [nr-k3-replaced-target]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kItem);
+            Spawn(world, kChild);
+        }
+        if (tick == 20) {
+            // One update: the door's replace (its old copy exits, the new one enters, neither decided yet at the
+            // client) and the relationships that point at it.
+            (void)world.Remove<N::Placed>(kDoor);
+            Put(world, kItem, kDoor, 1);
+            (void)world.Insert(kChild, K::ChildOf{kDoor});
+        }
+    };
+    Rig rig(Options{.k3 = true});
+    for (K::World* world : {&rig.Server(), &rig.Client()}) {
+        world->Insert(kDoor, N::Placed{});
+        world->Insert(kDoor, Position{2, 2});
+    }
+    rig.RunTo(80);
+    K::World& client = rig.Client();
+    CHECK(rig.Replica().replaces == 1);
+    CHECK_MESSAGE(client.Alive(kChild), "[nr-k3-replaced-target] the child is not taken with the door's old copy");
+    CHECK_MESSAGE((ItemOf(client, kItem) == TestItemIn{kDoor, 1}), "[nr-k3-replaced-target] the item is on the door's new copy");
+    CHECK_MESSAGE(ParentOf(client, kChild) == std::optional<K::EntityId>{kDoor}, "[nr-k3-replaced-target] the child is on the door's new copy");
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
+TEST_CASE("relationship: K3, a relationship the author rolls back goes through the inbox with its target's ends [nr-k3-rolled-back]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kA);
+            Spawn(world, kB);
+            Spawn(world, kItem);
+            Put(world, kItem, kA);
+        }
+        if (tick == 30) Put(world, kItem, kB, 1);
+        if (tick == 50) (void)world.Despawn(kB);
+    };
+    Rig rig(Options{.k3 = true, .rollItem = true});
+    rig.RunTo(45);
+    CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kB, 1}), "[nr-k3-rolled-back] moved at the client through the rollback");
+    rig.RunTo(90);
+    CHECK_MESSAGE((rig.Client().Alive(kItem) && rig.Client().Get<TestItemIn>(kItem) == nullptr),
+                  "[nr-k3-rolled-back] its holder gone: the item stays, without a relationship");
+    CHECK_MESSAGE(rig.Replica().relationshipsWaiting == 0, "[nr-k3-rolled-back] a rolled-back relationship does not wait");
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
