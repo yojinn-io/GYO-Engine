@@ -1,10 +1,11 @@
 # 事前宣告：`RegistryFingerprint()` 移出 Engine（`v8-arch-gyo2-registry-fingerprint`）
 
-更新：2026-12-01（修訂 1）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：Q1 已定（A）；Q2、Q3 照已定的決定涵蓋（第 13.1 節）。等動工前核准，核准前不改程式。**
+更新：2026-12-01（修訂 2）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：Q1 已定（A）；Q2、Q3 暫停，等維修通道研究卡（HANDOFF `v8-arch-gyo2-maintenance-channel-research`）。實作也等研究卡回來；核准前不改程式。**
 
 經過：
 - 修訂 0（bd527be3）：照卡片寫，Q1 列 A／B1／B2／C 四個選項。
-- **修訂 1（這一份）**：反映使用者對 Q1 的決定（side chat 轉主會話，gyo2 HANDOFF `v8-arch-gyo2-registry-fingerprint-q1`）。B1、C 改標「11-29 已排除」；依 A 改寫第 1、5、6、13 節；Q2、Q3 重看後標成已被涵蓋、附出處。
+- 修訂 1（6d3c8c2d）：反映使用者對 Q1 的決定（side chat 轉主會話，gyo2 HANDOFF `v8-arch-gyo2-registry-fingerprint-q1`）。B1、C 改標「11-29 已排除」；依 A 改寫第 1、5、6、13 節；Q2、Q3 重看後標成已被涵蓋、附出處。
+- **修訂 2（這一份）**：主會話補正（使用者另開維修通道研究卡，HANDOFF `v8-arch-gyo2-maintenance-channel-research`；研究結論可能改變 Q1／Q2 的前提）。撤回修訂 1「Q2、Q3 已被涵蓋」的判斷，改標「暫停，等研究卡」；side chat 提出的疑點寫進第 3.4 節當待研究的題目，不下結論；第 12、13.2 節裡「不加公開讀取」改成等研究卡。Q1＝A 不變。
 
 基準：`gyo2` 38ffcb20。本稿所有檔名與行號照這一版；掃描一律用 `git grep`（不用 BSD `grep -P`），每次掃描都先用已知會命中的檔案確認掃描有效。
 
@@ -114,7 +115,12 @@
 | 具名的元件集合（名字、成員） | 部分：`SetMembers(SetId)` 能讀成員，沒有列出全部集合的入口；被讀到的集合可以從存取集合的 `setReads` 找到 |
 | 配發器（哪一個 Resource） | **不能** |
 
-所以測試自己算時，這四樣算不進去（第 7 節寫放寬面與誰另外守著）。本卡**不**為了測試去加這四個公開讀取：加了就是「為外部測試在 Engine 開洞」，正好是使用者原話要避免的。
+所以照現在的讀取面，測試自己算時這四樣算不進去（第 7 節 J1 寫放寬面與誰另外守著）。
+
+**待研究的題目（不下結論；交 HANDOFF `v8-arch-gyo2-maintenance-channel-research`）**：這四樣——owner 名單的順序、effect 的名字、全部具名集合的名單、配發器綁哪個 Resource——外部讀不到，是**本來就不該公開**，還是 **`FrozenRegistry` 的讀取面有漏**？
+- 修訂 0 把「補公開讀取」當成「為外部測試在 Engine 開洞」；side chat 指出兩件事沒有分開討論：若作者寫除錯工具、編輯器時合理需要這四樣，補上是讓 `FrozenRegistry` 完整（DI-KS 25 的唯讀登記表），不是替測試開洞。
+- 這一題的答案會改變第 7 節 J1 的放寬面（補上就沒有放寬面）、第 12 節的停止條件與第 13.2 節的自判；研究卡回來前三處都不定。
+- 也和研究卡的主題「要不要留維修通道（ECS 的 hash／內省），別家怎麼做」相連：若結論是留，Q1、Q2 的前提要重看。
 
 ## 4. 參考實作的對照（`~/Code/GitHome`）
 
@@ -145,11 +151,19 @@
 2. Kernel 拿掉第 3.1 節的三樣（範圍見下面的 Q2）。`struct Fingerprint` 留下（`World::Summary`、權威用）。
 3. 測試的呼叫點從 `x.registry->Frozen().RegistryFingerprint()` 改成 `RegistryFingerprintOf(x.registry->Frozen())`；案例名字不改，所以 ctest 的名字（`J-18:*`、`J-20:*` 等）不變。golden 重取一次（判定的變更見第 7 節）。
 
-**Q2（範圍）：已被 11-29 的判準涵蓋，取 (b) 三樣一起搬。** `Plan::fingerprint` 與 `ExportPlans()` 和 `RegistryFingerprint()` 是同一類：正式程式沒人讀（第 3.2 節），只有 Kernel 的測試讀；`ExportPlans` 甚至被 orchestration 守衛禁止產品呼叫。11-29 定的判準是「只給外部測試用的東西不放在 Engine 機制裡」（`-kernel-relationship-q2` 的理由欄），不是只針對 `RegistryFingerprint()` 這一個名字；三樣都只有測試讀，判準對三樣的答案相同，所以不再交使用者選。三者也綁在一起：Registry 指紋把每張 Plan 的指紋文字算進去（`Fingerprint.cpp:283`），報告把 Registry 指紋印進去（`:292`）。只搬一樣時，報告還要先改格式（7→8），之後再搬時把 J-54／J-55／J-20 再改一次。
+**Q2（範圍）：暫停，等維修通道研究卡（HANDOFF `v8-arch-gyo2-maintenance-channel-research`）。** 下面是修訂 0 的比較，保留當研究卡回來後的材料；修訂 1 寫的「已被 11-29 的判準涵蓋」撤回。
 
-（若使用者認為 11-29 的判準不涵蓋 Plan 指紋與報告，改回 (a) 的差：Kernel 只拿掉 `:73-87`、`:220-285` 與報告的 `registry` 那一行，報告格式 7→8；測試只改用到 R 的 20 處；突變退 13 隻、改 2 隻。）
+`Plan::fingerprint` 與 `ExportPlans()` 和 `RegistryFingerprint()` 是同一類：正式程式沒人讀（第 3.2 節），只有 Kernel 的測試讀；`ExportPlans` 甚至被 orchestration 守衛禁止產品呼叫。三者也綁在一起：Registry 指紋把每張 Plan 的指紋文字算進去（`Fingerprint.cpp:283`），報告把 Registry 指紋印進去（`:292`）。只搬一樣時，報告還要先改格式（7→8），之後再搬時把 J-54／J-55／J-20 再改一次。
 
-同一判準也涵蓋、但本批不做的：`Plan::declaredEdges` 與 `NonDataflowEdges()`／`NonDataflowEdgesExtended()`（`Plan.hpp:68`、`:74-75`），讀者也只有測試與報告。它們由 Scheduler 在解析順序時算出（`Scheduler.cpp:466`），搬走要動排序的程式，和本批「只搬指紋」的大小不同。交主會話另排（第 13.2 節），不是要使用者定的題。
+| | (a) 只搬 `RegistryFingerprint()` | (b) 三樣一起搬（修訂 0 的推薦） |
+|---|---|---|
+| Kernel 公開介面 | 拿掉 1 個函式 | 拿掉 2 個函式＋`Plan::fingerprint` 欄位 |
+| 測試 | 用到 R 的 20 處 | 24 處 |
+| 突變 | 退 13、改 2 | 退 22、改 1 |
+
+（(a) 的細節：Kernel 只拿掉 `:73-87`、`:220-285` 與報告的 `registry` 那一行，報告格式 7→8；測試只改用到 R 的 20 處；突變退 13 隻、改 2 隻。）
+
+同類、本批不做的：`Plan::declaredEdges` 與 `NonDataflowEdges()`／`NonDataflowEdgesExtended()`（`Plan.hpp:68`、`:74-75`），讀者也只有測試與報告。它們由 Scheduler 在解析順序時算出（`Scheduler.cpp:466`），搬走要動排序的程式，和本批「只搬指紋」的大小不同。要不要動也看研究卡的結論；本卡不碰。
 
 ### 5.2 B2（做法 2）：比過、未選
 
@@ -158,7 +172,7 @@
 - 會打破 `kernel.el-silent`：預設的 handler 不分級別、每一行都寫 stderr（`engine/core/base/include/engine/base/Log.hpp` 的 `DefaultLogHandler`），而 `silent_cases.txt` 的案例都會建 Plan。
 - 每一次 `BuildPlans`（含動態插入的之後一輪）都多算一次 SHA-256 並寫一行，只為了測試；A 不必付這些就做得到。
 
-### 5.3 改多少（A(b)）
+### 5.3 改多少（A(b)；Q2 暫停，數字照 (b) 列）
 
 | | A(b) |
 |---|---|
@@ -274,7 +288,7 @@ v8-arch-gyo2-registry-fingerprint
 
 - 第 1 步發現測試側的指紋在兩個執行檔或三個平台算出不同的值 → 停，回報（表示有 Kernel 的公開資訊不決定性，那是 Kernel 的缺陷，另開）。
 - 第 1 步發現第 7 節 J1 的放寬面沒有判定另外守著（四樣之中有一樣影響行為、又沒有別的案例） → 停，交使用者定「補案例」還是「接受」；不自己加公開讀取。
-- 任何一步需要在 Kernel 加公開讀取、test seam 或 Log → 停（違反本批的前提）。
+- 任何一步需要在 Kernel 加 test seam 或 Log → 停（違反 Q1＝A）。要不要加公開讀取照研究卡的結論（第 3.4 節），結論以外的加法 → 停。
 - `rs-iv-fb5-sort-tiebreak-dropped` 實跑沒被殺 → 停。
 - 估時：第 1、2 步合計約 3 小時；超過 1.5 倍（4.5 小時）停下回報。
 
@@ -282,26 +296,26 @@ v8-arch-gyo2-registry-fingerprint
 
 ### 13.1 要使用者定的
 
-**沒有剩下的題目，只剩動工前核准。**
-
 | 題 | 狀態 | 出處 |
 |---|---|---|
 | Q1 選哪個做法 | **已定：A**（使用者 2026-12-01） | HANDOFF `v8-arch-gyo2-registry-fingerprint-q1` |
-| Q2 範圍 | **已被涵蓋：(b)**。11-29 的判準「只給外部測試用的東西不放在 Engine 機制裡」對三樣答案相同（第 5.1 節） | HANDOFF `v8-arch-gyo2-kernel-relationship-q2`（理由欄）；第 3.2 節的讀者掃描 |
-| Q3 刪 J-55 一案與版本檢查（J3）、刪報告文字的檢查（J5） | **已被涵蓋**：被刪的檢查驗的是 Q1、Q2 拿掉的東西本身（Engine 指紋的格式版本、`ExportPlans` 的文字），東西不在了檢查就沒有對象。照改判定的檢證，由第 2 步的驗證者（Opus／high）用實際資料核對第 7 節 J1～J5 | Q1、Q2 的決定；第 7 節 |
+| Q2 範圍：(a) 只搬 `RegistryFingerprint()`／(b) 連 `Plan::fingerprint`、`ExportPlans()` | **暫停**，等維修通道研究卡 | HANDOFF `v8-arch-gyo2-maintenance-channel-research` |
+| Q3 刪 J-55 一案與版本檢查（J3）、刪報告文字的檢查（J5） | **暫停**，等維修通道研究卡（隨 Q2 變） | HANDOFF `v8-arch-gyo2-maintenance-channel-research` |
+| 第 3.4 節的疑點（四樣讀不到是不該公開還是讀取面有漏） | **待研究**，不下結論 | HANDOFF `v8-arch-gyo2-maintenance-channel-research` |
 
-使用者若認為 Q2 不在 11-29 的判準內，改回 (a) 的差見第 5.1 節括號；Q3 隨之只剩 J3 的 Registry 版本部分。
+實作等研究卡回來、Q2／Q3 定了、使用者動工前核准後才開始。
 
 ### 13.2 本卡自己判的（有異議再改）
 
-- 不為測試加 `FrozenRegistry` 的公開讀取（owner 名單、effect 名字、具名集合名單、配發器）。
+- （撤回，改等研究卡）修訂 0 自判「不為測試加 `FrozenRegistry` 的公開讀取」；這一點現在是第 3.4 節的待研究題目。
 - K9 不加名字；O3 拿掉 `ExportPlans(`。
 - 測試側的檔名與函式名沿用「Registry fingerprint」。
-- `Plan::declaredEdges` 與 `NonDataflowEdges*`：同一判準涵蓋，但搬走要動 Scheduler 的排序程式，不在本批；交主會話另排。
+- `Plan::declaredEdges` 與 `NonDataflowEdges*`：不在本批（搬走要動 Scheduler 的排序程式）；要不要動看研究卡的結論。
 
 ## 14. 檢查與核准
 
 - 修訂 0：照卡片寫。沒有跑敵對式檢查（卡片沒有要求；要跑的話照 navigator：Opus／high，脈絡分離，只給本稿與原要求）。
 - 修訂 1：Q1 已定（A），Q2、Q3 標成被涵蓋（第 13.1 節）。
+- 修訂 2：Q2、Q3 改成暫停、等研究卡；第 3.4 節加待研究的題目。
 - 規則對照（HANDOFF `-registry-fingerprint-q1` 已記）：修訂 0 把 11-29 已排除的 B1、C 重新列成選項。該抓到的＝`check-history-before-judging`（判斷前先翻 HANDOFF 決定表）；實際抓到的＝使用者。
 - 動工前核准：等使用者在主會話核准。核准前不改程式。
