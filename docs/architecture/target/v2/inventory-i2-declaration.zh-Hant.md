@@ -1,6 +1,6 @@
 # I2 訓練圖地上的武器與子彈、撿起：事前宣告（`v8-arch-gyo2-inventory-i2`）
 
-任務卡 2026-11-30（主會話開）。修訂 0。這份是 I2 的事前宣告，交使用者本人在主會話核准；**核准後也要等 I1（#390）合併進 `gyo2` 才實作**。作者 Opus 5.5／high。
+任務卡 2026-11-30（主會話開）。修訂 0（`e14f4fbb`）。修訂 1（2026-12-01）：**Q1 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q1`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.1、9.1 節標成已定，第 4.1 節加 side chat 網路查證的別家對照，第 9.2 節改成統合宣告 S8 的改前／改後 diff。這不是核准：Q2～Q5 還在看。這份是 I2 的事前宣告，交使用者本人在主會話核准；**核准後也要等 I1（#390）合併進 `gyo2` 才實作**。作者 Opus 5.5／high。
 
 **和統合宣告的關係**：共用的形狀（S1～S10）在 #390 的 `inventory-integration-declaration.zh-Hant.md`（分支 `claude/infallible-mayer-554ad2`，本份讀的是 head `de854432`）。I2 是 S8「地上的物品」的定義者。本份的決策點 **Q1 選 A 時會改 S8 的寫法與統合第 5 節的一條卡片自判**（第 4.1 節）；照統合宣告的規則「改共用形狀先改那一份、交使用者核准」，改的句子寫在第 9.2 節，由 I2 的 PR 在 I1 合併後一起改進統合宣告。
 
@@ -14,7 +14,7 @@
 
 **前提：這是作者能處理的**（遊戲層的資料、component、System、玩法組；Engine 不改。Kernel 只用 #387 的關係入口，net 只用 #393 的跟隨與 `PeerVisibility`）。
 
-1. **擺放（Q1，推薦 A）**：訓練圖的 scene 放「擺放點」（新玩法組 `pickups`：位置、朝向、物品 `id`、數量、選填的重生秒數）。擺放點本身是 scene 物件；**物品實體由 Match（單機是 Local World）生成**，Server 配號、照一般實體複製。不把物品本身做成 `Placed`。這是 U6「戰利品點＋Match 生成」的同一條路，只是內容固定、不擲骰；I7 只要加「擲骰」。
+1. **擺放（Q1，已定 A，`-inventory-i2-q1`）**：訓練圖的 scene 放「擺放點」（新玩法組 `pickups`：位置、朝向、物品 `id`、數量、選填的重生秒數）。擺放點本身是 scene 物件；**物品實體由 Match（單機是 Local World）生成**，Server 配號、照一般實體複製。不把物品本身做成 `Placed`。這是 U6「戰利品點＋Match 生成」的同一條路，只是內容固定、不擲骰；I7 只要加「擲骰」。
 2. **地上的物品**：沒有 `ItemIn`、有 `OnGround{position, yaw}`。碰撞體與姿勢由兩端每步從 `OnGround`＋物品定義的 `ground.size` 算出（照門的 `PoseDoors`）。地上的物品**不擋人、不擋子彈**：`Walls` 加 `Without<OnGround>`；交互的射線改看全部碰撞體（照 avian：查詢看得到 sensor，移動自己濾掉）。
 3. **撿起的交互**：同一套交互骨架——按 `E`（`kPressInteract`，`PlayerInput` 不改）、看準心（視線射線）、距離是模式的 `interaction.reach`。距離**推薦把 sandbox 的 reach 調成 2.0 m**（Q2）：現在 1.5 m 從眼睛（1.6 m）量，站著碰不到地面。
 4. **撿起只在 Match 做**（U4）：`PickUpItems`（authority）讀 `Interacted`，照 `PlanPickup` 決定放哪；同一步兩人撿同一件，照 actor 編號由小到大，後者因物品已不在地上被拒。拿掉 `OnGround`、插入 `ItemIn` 在同一個 System、同一次套用。
@@ -140,6 +140,17 @@
 | 別家 | Unity：prespawn 適合「長存、不常換」的東西，會被刪掉再換的建議改成 server 的 runtime spawner（`ghost-spawning.md:136-151`） | Unity：prespawn 的例子有 weapon pickups（`ghost-spawning.md:41`）；lightyear `PreSpawned`、replicon `Signature` 用 hash 配對兩端各自生成的實體（第 5 節） |
 
 推薦 A。機制上 B 會讓「地上的物品」分成兩種、各走一條網路路徑，而且重生仍要 A 的那條路；A 和 U6、U4 第 1 條一致。**A 改的是已核准的統合 S8 與一條卡片自判**，所以交使用者。
+
+**決定（2026-12-01）：A**（HANDOFF `v8-arch-gyo2-inventory-i2-q1`）。原話「照建議」；使用者先要 side chat「先去確認細節，可以上網查」，看過查證結果才回答。統合宣告 S8 照第 9.2 節的 diff 改。
+
+**商業遊戲的對照（side chat 網路查證；本卡沒有重查，沒有源碼）**：
+
+| 遊戲 | 做法 | 和 A 的對應 | 出處（side chat 列的） |
+|---|---|---|---|
+| DayZ | 生成點和 `types.xml` 的 `nominal`／`restock`／`lifetime` 分開，由 Server 生成並回收 | 擺放點＝生成點；數量與重生是資料 | DayZ 主機商指南 |
+| Unreal Tournament | `PickupFactory` 帶 `InventoryType` 與 `RespawnTime`；玩家丟下的東西另用 `DroppedPickup` | `PickupFactory`＝擺放點，`RespawnTime`＝Q5 的 `respawn_seconds`；丟下的物品是另一條（Q4、RC-PU3） | beyondunreal wiki |
+| Halo Forge | 擺放的物件帶 Respawn Rate／Place at Start，實際上是生成點 | 編輯器裡看起來在擺物品，存下來的是擺放點——之後的地圖工具可照這個形（工具產出 `pickups` 物件，AGENTS §1.7） | halopedia、forgehub |
+| 逃離塔科夫 | 社群的 SPT 用每個位置的機率池；官方機制未確認 | I7 的戰利品點（擲骰）是同一條路 | SPT 2.3.0 release notes |
 
 ### 4.2 物品定義加 `ground`
 
@@ -405,18 +416,44 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 
 | # | 問題 | 選項 | 推薦 | 證據 |
 |---|---|---|---|---|
-| **Q1** | 地上的物品怎麼擺 | **A** scene 放擺放點、Match 生成物品（改已核准的統合 S8 與一條卡片自判） **B** 照統合 S8 原文：物品本身是 scene 物件（`Placed`） | **A**。地上的物品只有一種、一條網路路徑；重生與 I7 都要 A 的路；符合 U4 第 1 條與 U6。代價：sandbox 的編號由 Match 配、會位移；擺放點多兩個元件 | 第 4.1 節；`Replication.hpp:551-570`；Unity `ghost-spawning.md:136-151` |
+| **Q1**（**已定：A**，`-inventory-i2-q1`，原話「照建議」） | 地上的物品怎麼擺 | **A** scene 放擺放點、Match 生成物品（改已核准的統合 S8 與一條卡片自判） **B** 照統合 S8 原文：物品本身是 scene 物件（`Placed`） | **A**。地上的物品只有一種、一條網路路徑；重生與 I7 都要 A 的路；符合 U4 第 1 條與 U6。代價：sandbox 的編號由 Match 配、會位移；擺放點多兩個元件 | 第 4.1 節；`Replication.hpp:551-570`；Unity `ghost-spawning.md:136-151` |
 | **Q2** | 撿起的距離 | **A** sandbox 的 `interaction.reach` 改 2.0 m **B** 維持 1.5 m（要蹲下才撿得到地上的） **C** 每個目標自己的距離（改骨架） | **A**。資料一行、骨架不變；代價：門也能從 2.0 m 開 | 第 4.4 節；`character.json:10`；`Interaction.hpp:3-7` |
 | **Q3** | 子彈撿起時放不下 | **A** 先併同種的疊、剩的放空口袋、還剩留在地上（地上那一疊變少） **B** 整疊放得下才撿，否則不撿 | **A**。能拿多少拿多少；地上不多出新實體 | 第 4.5 節；flecs `factory/src/main.cpp:211-237` |
 | **Q4** | I2 的範圍 | **A** 只做撿起（＋離線的物品，若 I1 沒處理） **B** 再加死亡掉落（模式規則） **C** 再加 `G` 丟下（改 `PlayerInput`） | **A**。B1 要的是縮短空窗；`G` 和 #384 改同一個 codec；死亡掉落沒有被點名的需求（核心 PvP 重生保留物品是現在的行為）。丟下與死亡掉落另排一批 | 第 3 節；#382 第 4.3 節；`-inventory-i1-b` |
 | **Q5** | 擺放點要不要重生 | **A** 選填 `respawn_seconds`，訓練圖填（槍 30 秒、子彈 15 秒） **B** 不重生 | **A**。資料決定；同一張圖的靶子已有 `reset_seconds` | 第 4.9 節 |
 | **W**（不擋 I2） | 訓練圖這局結果寫不寫回存檔 | **A** 不寫回：訓練圖只練習；核心 PvP 的第一把槍要等商人批 **B** 寫回：存檔批合併後空窗就結束；訓練圖可以反覆撿 Nailer 帶走（商人本來就免費給，現在沒有經濟差別） | **建議存檔批開卡時定**。I2 的程式不依賴它（寫不寫回是存檔批讀的地圖設定）；Q5 的重生在 A、B 下都成立 | `-inventory-settlement`；統合第 2.1 節末 |
 
-### 9.2 Q1 選 A 時，統合宣告要改的句子（I2 的 PR 在 I1 合併後改）
+### 9.2 統合宣告 S8 的改寫（Q1 已定 A；I2 的 PR 在 I1 合併後改）
 
-- **S8** 的「訓練圖的那一把與子彈是 scene 物件（玩法組 `pickups`，…；scene 物件兩端用同一個 id 放好，`Scene.hpp:3-7`、`:22-27`）」→「訓練圖的那一把與子彈由 scene 的擺放點（玩法組 `pickups`）指定，Match（單機是 Local World）開局生成物品實體、Server 配號、照一般實體複製；擺放點可選重生。I7 的戰利品點是同一條路加擲骰（U6）」。
-- **第 5 節卡片自判**「訓練圖的那一把是 scene 物件、不是開局生成：位置固定、兩端同一個 id（…），照 U6『固定物品用 `Placed`』」→ 改成上面的句子，並註明「I2 宣告 Q1 改定（使用者核准日期、原話）」。
-- **第 2.2 節 I2 那一列**的「訓練圖 scene 的那一把與子彈」照同一句改。
+統合宣告在 #390（I1）的分支上、還沒合併，所以這個修改放在 I2 的 PR：I1 合併、I2 merge `origin/gyo2` 之後，照下面的 diff 改 `docs/architecture/target/v2/inventory-integration-declaration.zh-Hant.md`。底稿是 #390 head `b1c9d8a7` 的統合宣告；I1 合併前那一份若再改到這三行，照合併時的內容重做 diff、交使用者看。動工前核准時連同這個 diff 一起看。
+
+改的三處（片段）：
+
+| 位置 | 改前 | 改後 |
+|---|---|---|
+| S8「長相」 | 訓練圖的那一把與子彈是 scene 物件（玩法組 `pickups`，…；scene 物件兩端用同一個 id 放好，`Scene.hpp:3-7`、`:22-27`） | 訓練圖的那一把與子彈由 scene 的**擺放點**指定（玩法組 `pickups`，…；擺放點寫明放哪一種物品、數量與實例狀態，可選重生秒數（I2 Q5））；Match（單機是 Local World）開局**生成物品實體**、Server 配號、照一般實體複製；物品本身不是 scene 物件、不是 `Placed`（I2 宣告 Q1 選 A，`-inventory-i2-q1`）。I7 的戰利品點是同一條路加擲骰（U6） |
+| S8「定義者」 | **撿起批（I2）** | **撿起批（I2）**（擺放點：I2 Q1） |
+| 第 2.2 節 I2 那一列「提供」 | 訓練圖 scene 的那一把與子彈（D2，… | 訓練圖 scene 的擺放點與 Match 生成的那一把與子彈（I2 Q1 選 A；D2，… |
+| 第 5 節卡片自判 | **訓練圖的那一把是 scene 物件**、不是開局生成：位置固定、兩端同一個 id（`Scene.hpp:3-7`、`:22-27`），照 U6「固定物品用 `Placed`」。 | 刪除線保留原句，註明 2026-12-01 由 I2 宣告 Q1 改定為 A（`-inventory-i2-q1`，原話「照建議」）；改成「訓練圖的那一把與子彈由 scene 的擺放點指定、Match 開局生成物品實體，和 U6 的戰利品點同一條路；`Placed` 留給擺放點這種兩端都該有、不會被拿走的東西」。 |
+
+- 「可選重生秒數（I2 Q5）」這半句跟著 Q5：Q5 選 B 時拿掉，其他不變。
+- S8 的其他內容（`OnGround`、撿起＝拿掉 `OnGround`、插入 `ItemIn`、同一個實體；「之後擴充」的死亡掉落、戰利品點）不改。死亡掉落跟著 Q4，Q4 定了之後若要改再另列。
+
+完整 diff（`-U0`，一行是一整列表格）：
+
+```diff
+--- a/inventory-integration-declaration.zh-Hant.md
++++ b/inventory-integration-declaration.zh-Hant.md
+@@ -85 +85 @@
+-| **S8** | 地上的物品 | 物品實體沒有 `ItemIn`、有 `OnGround{位置、朝向}`；撿起＝拿掉 `OnGround`、插入 `ItemIn`，同一個實體。訓練圖的那一把與子彈是 scene 物件（玩法組 `pickups`，照 `games/object_fps_pvp/docs/scene-format.zh-Hant.md`；scene 物件兩端用同一個 id 放好，`Scene.hpp:3-7`、`:22-27`） | **撿起批（I2）** | 交互（`Interacted`）、`Walls`、可見性 | 死亡掉落（I2 的模式規則）、戰利品點（I7） |
++| **S8** | 地上的物品 | 物品實體沒有 `ItemIn`、有 `OnGround{位置、朝向}`；撿起＝拿掉 `OnGround`、插入 `ItemIn`，同一個實體。訓練圖的那一把與子彈由 scene 的**擺放點**指定（玩法組 `pickups`，照 `games/object_fps_pvp/docs/scene-format.zh-Hant.md`；擺放點寫明放哪一種物品、數量與實例狀態，可選重生秒數（I2 Q5））；Match（單機是 Local World）開局**生成物品實體**、Server 配號、照一般實體複製；物品本身不是 scene 物件、不是 `Placed`（I2 宣告 Q1 選 A，HANDOFF `v8-arch-gyo2-inventory-i2-q1`）。I7 的戰利品點是同一條路加擲骰（U6） | **撿起批（I2）**（擺放點：I2 Q1） | 交互（`Interacted`）、`Walls`、可見性 | 死亡掉落（I2 的模式規則）、戰利品點（I7） |
+@@ -124 +124 @@
+-| **撿起批 I2**（`v8-product-pvp-pickup-drop`，#382 第 7.2 節） | I1 的 S3、S4、S5；交互（`Interaction.hpp`，`Interacted`） | S8；訓練圖 scene 的那一把與子彈（D2，`-inventory-i1-d`；只在 `pvp_training_v1` 的 scene，玩法組只在 `sandbox` 模式開，`modes/sandbox.json:9-13`）；同一步兩人撿同一把的固定順序；撿子彈時併進身上同種的疊、放不下的進空口袋、口袋滿了怎樣（I2 定）；守恆測試從這一批開始；死亡掉落的模式規則。**訓練圖這局結果寫不寫回存檔，使用者還沒定**（`-inventory-settlement`）：寫不寫回是地圖或模式的設定，I2 不寫死 | PvP 地圖擺武器 | I1 之後、緊接著合（B1）；存檔批之前 |
++| **撿起批 I2**（`v8-product-pvp-pickup-drop`，#382 第 7.2 節） | I1 的 S3、S4、S5；交互（`Interaction.hpp`，`Interacted`） | S8；訓練圖 scene 的擺放點與 Match 生成的那一把與子彈（I2 Q1 選 A；D2，`-inventory-i1-d`；只在 `pvp_training_v1` 的 scene，玩法組只在 `sandbox` 模式開，`modes/sandbox.json:9-13`）；同一步兩人撿同一把的固定順序；撿子彈時併進身上同種的疊、放不下的進空口袋、口袋滿了怎樣（I2 定）；守恆測試從這一批開始；死亡掉落的模式規則。**訓練圖這局結果寫不寫回存檔，使用者還沒定**（`-inventory-settlement`）：寫不寫回是地圖或模式的設定，I2 不寫死 | PvP 地圖擺武器 | I1 之後、緊接著合（B1）；存檔批之前 |
+@@ -215 +215 @@
+-- **訓練圖的那一把是 scene 物件**、不是開局生成：位置固定、兩端同一個 id（`Scene.hpp:3-7`、`:22-27`），照 U6「固定物品用 `Placed`」。
++- ~~訓練圖的那一把是 scene 物件、不是開局生成~~（2026-12-01 由 I2 宣告 Q1 改定為 A，HANDOFF `v8-arch-gyo2-inventory-i2-q1`，使用者原話「照建議」）：訓練圖的那一把與子彈由 scene 的擺放點指定、Match 開局生成物品實體，和 U6 的戰利品點同一條路；`Placed` 留給擺放點這種兩端都該有、不會被拿走的東西。
+```
 
 ### 9.3 要轉給其他卡的（主會話轉）
 
