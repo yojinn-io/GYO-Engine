@@ -9,6 +9,7 @@
 | `fonts/BIZUDPGothic-Regular.ttf` | BIZ UDPGothic | SIL OFL 1.1（`BIZUDPGothic-OFL.txt`） |
 | `maps/*.json`、`maps/*.voxel_mesh.json` | 產品自己的資料（voxel 地圖編輯器烘出，master `assets/object_fps_pvp/maps/`） | 產品的資料 |
 | `animations/ual_mannequin/UAL1_Standard.fbx` | Universal Animation Library（master `docs/object_fps_pvp/assets.zh-Hant.md` 附錄 A.3） | CC0 |
+| `animations/ual_mannequin/UAL2_Standard.fbx` | Universal Animation Library 2 Standard（Quaternius，原始包的 `Unity/UAL2_Standard.fbx`；2026-11-30 使用者交付，`v8-arch-gyo2-ual2-standard`）。只放沒有 root motion 的 Standard FBX；`_RM`、glb 與女性 mannequin 留在原始檔 | CC0（原始包 `License.txt`：CC0 1.0 Universal） |
 | `characters/player/models/Player_V20.fbx` | 使用者在 Blender 做的（2026-10-29 交付；2026-11-28 重新匯出，材質改成引用 `../textures/`） | 使用者本人製作 |
 | `characters/player/textures/V08_*.png`（15 張） | 使用者 2026-11-28 交付：4×4 單色色塊，顏色等於舊版材質的底色 | 使用者本人製作 |
 | `characters/player/arms/models/Arms.fbx` | 使用者 2026-11-28 交付（從舊的一體檔 `Nailer1_FPS.fbx` 拆出；2026-11-29 把 `Armature` 縮放改成 1 重新匯出）。手臂的網格與舊檔相同；**骨架的來源未確認**（根節點叫 `Mark23_Root`；使用者 2026-11-28 答「不確定」，`v8-arch-gyo2-weapon-model-apply`） | 網格：使用者本人製作；骨架：unrecorded |

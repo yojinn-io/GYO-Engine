@@ -203,6 +203,9 @@ std::vector<std::uint32_t> Bits(const ModelData& m) {
             Append(out, uv.x);
             Append(out, uv.y);
         }
+        for (const auto& t : mesh.tangents) {
+            for (const float f : t) Append(out, f);
+        }
         out.insert(out.end(), mesh.indices.begin(), mesh.indices.end());
         out.push_back(mesh.skin);
         for (const auto& j : mesh.vertexJoints) out.insert(out.end(), j.begin(), j.end());
@@ -215,7 +218,7 @@ std::vector<std::uint32_t> Bits(const ModelData& m) {
 
 } // namespace
 
-TEST_CASE("FbxLoader settings: meshes and textures and nothing else") {
+TEST_CASE("FbxLoader settings: meshes and textures and tangents and nothing else") {
     const FbxLoader loader;
     const auto none = loader.ParseSettings(std::nullopt);
     REQUIRE(none.has_value());
@@ -239,8 +242,12 @@ TEST_CASE("FbxLoader settings: meshes and textures and nothing else") {
     REQUIRE(empty.has_value());
     CHECK(empty->meshes);
     CHECK(empty->textures);
+    CHECK_MESSAGE(empty->tangents, "[mf-settings-tangents-default] tangents by default");
+    const auto noTangents = loader.ParseSettings(R"({"tangents":false})");
+    REQUIRE(noTangents.has_value());
+    CHECK_MESSAGE((!noTangents->tangents && noTangents->meshes && noTangents->textures), "[mf-settings-tangents] tangents off alone");
     for (const std::string bad :
-         {R"({"meshes":1})", R"({"meshes":"false"})", R"({"textures":"no"})", R"({"materials":true})", "[]", "not json"}) {
+         {R"({"meshes":1})", R"({"meshes":"false"})", R"({"textures":"no"})", R"({"tangents":0})", R"({"materials":true})", "[]", "not json"}) {
         CAPTURE(bad);
         const auto result = loader.ParseSettings(bad);
         REQUIRE_FALSE(result.has_value());
@@ -562,6 +569,50 @@ TEST_CASE("FbxLoader with meshes false: the same nodes and materials and clips b
     REQUIRE(bare.has_value());
     CHECK(bare->meshes.empty());
     CHECK(NodesAndClips(*bare) == NodesAndClips(*full));
+}
+
+TEST_CASE("FbxLoader gives each mesh with uvs MikkTSpace's tangents; none to a mesh without") {
+    const auto loaded = Load(Bar());
+    REQUIRE(loaded.has_value());
+    bool sawTangents = false;
+    for (const Model::Mesh& mesh : loaded->meshes) {
+        CAPTURE(mesh.name);
+        if (mesh.uvs.empty()) {
+            CHECK_MESSAGE(mesh.tangents.empty(), "[mf-no-uv-no-tangents] no uv: no tangent space");
+            continue;
+        }
+        sawTangents = true;
+        REQUIRE_MESSAGE(mesh.tangents.size() == mesh.positions.size(), "[mf-tangents] a mesh with uvs has a tangent per vertex");
+        for (const auto& t : mesh.tangents) {
+            const Vec3 tangent{t[0], t[1], t[2]};
+            CHECK(Near(std::sqrt(Math::Dot(tangent, tangent)), 1.0F, 1.0e-3F));
+            CHECK(std::fabs(t[3]) == 1.0F);
+        }
+        // Where a triangle has an area in uv (MikkTSpace has a tangent space there; a face whose uvs are one point
+        // gets its fallback), its corners' tangents lie in the surface: perpendicular to the normals.
+        for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+            const Math::Vec2 a = mesh.uvs[mesh.indices[i]];
+            const Math::Vec2 b = mesh.uvs[mesh.indices[i + 1]];
+            const Math::Vec2 c = mesh.uvs[mesh.indices[i + 2]];
+            const float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            if (std::fabs(area) < 1.0e-6F) continue;
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::uint32_t v = mesh.indices[i + k];
+                const auto& t = mesh.tangents[v];
+                const Vec3 tangent{t[0], t[1], t[2]};
+                INFO("vertex " << v << " tangent " << Show(tangent) << " normal " << Show(mesh.normals[v]));
+                CHECK_MESSAGE(Near(Math::Dot(tangent, mesh.normals[v]), 0.0F, 1.0e-3F), "[mf-tangents-in-surface] perpendicular to the normal");
+            }
+        }
+    }
+    CHECK(sawTangents);
+    CHECK(Model::Validate(*loaded).has_value());
+    const auto bare = Load(Bar(), FbxSettings{true, true, false});
+    REQUIRE(bare.has_value());
+    for (const Model::Mesh& mesh : bare->meshes) {
+        CAPTURE(mesh.name);
+        CHECK_MESSAGE(mesh.tangents.empty(), "[mf-tangents-off] tangents: false makes none");
+    }
 }
 
 TEST_CASE("FbxLoader gives the same model for the same bytes on any thread (AS-3)") {

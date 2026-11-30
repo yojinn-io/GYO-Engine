@@ -41,7 +41,7 @@ class SyntheticRepository:
 
     def record(self, **changes) -> Path:
         document = {
-            "configuration": "Release", "shader_bundles": False, "shader_host_tools": False,
+            "configuration": "Release", "shader_host_tools": False,
             "go_modules": [{"owner": "engine", "path": "shared"}, {"owner": "alpha", "path": "games/alpha"},
                            {"owner": "beta", "path": "games/beta"}],
             "go_services": [{"owner": "alpha", "role": "relay", "module": "games/alpha", "package": "./cmd/relay",

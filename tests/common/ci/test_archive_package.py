@@ -128,7 +128,7 @@ class ArchiveMetadataTests(unittest.TestCase):
         stage = Path(self.workspace.name) / "content-stage"
         assets = stage / f"bin/assets/{APP}"
         assets.mkdir(parents=True)
-        (assets / "content.json").write_text(json.dumps({"version":1,"catalogs":["catalog.json"],"shader_bundles":[]}))
+        (assets / "content.json").write_text(json.dumps({"version":1,"catalogs":["catalog.json"]}))
         (assets / "catalog.json").write_text(json.dumps({"version":1,"assets":[{"id":"new","type":"binary","path":"new.bin"}]}))
         contract = manifest()
         contract["required_files"].append(f"bin/assets/{APP}/content.json")
@@ -142,7 +142,7 @@ class ArchiveMetadataTests(unittest.TestCase):
         for case in cases:
             with self.subTest(case=case["name"]):
                 documents = {
-                    content_root + "/content.json": b'{"version":1,"catalogs":["catalog.json"],"shader_bundles":[]}',
+                    content_root + "/content.json": b'{"version":1,"catalogs":["catalog.json"]}',
                     content_root + "/catalog.json": b'{"version":1,"assets":[]}',
                 }
                 name = "catalog.json" if case["kind"] == "catalog" else "content.json"

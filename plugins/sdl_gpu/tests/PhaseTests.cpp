@@ -13,6 +13,7 @@
 #include <optional>
 #include <ostream>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,7 @@
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTextures.hpp"
 
+#include "TestMaterials.hpp"
 #include "GPUDevice.hpp"
 #include "FrameDraws.hpp"
 #include "RenderContracts.hpp"
@@ -75,17 +77,19 @@ void ClipQuad(Pass& pass, const float x0, const float x1, const float z, const R
     pass.vertices = {{{x0, -1, z}, {}, {}}, {{x1, -1, z}, {}, {}}, {{x1, 1, z}, {}, {}}, {{x0, 1, z}, {}, {}}};
     pass.indices = {0, 1, 2, 0, 2, 3};
     pass.instances.push_back(R::Instance3D{{}, colour});
-    // One draw of the pass's own six indices and its one instance (a Draw3D or a MeshDraw).
+    // One draw of the pass's own six indices and its one instance (a Draw3D, of the white texture's unlit material, or
+    // a MeshDraw).
     pass.draws.emplace_back();
     pass.draws.back().indexCount = 6;
     pass.draws.back().instanceCount = 1;
+    if constexpr (std::is_same_v<Pass, R::Pass3D>) pass.draws.back().material = Use(pass, UnlitOf(R::TextureId{}));
 }
 
 R::PassFullscreen Fullscreen(const std::optional<R::TextureId> target, std::string shader, std::vector<R::TextureId> inputs,
                              std::vector<float> lanes = {}) {
     R::PassFullscreen pass;
     pass.target = target;
-    pass.shader = std::move(shader);
+    pass.shader = TestShader(shader);
     pass.inputs = std::move(inputs);
     pass.parameters.resize(lanes.size() * sizeof(float));
     if (!lanes.empty()) std::memcpy(pass.parameters.data(), lanes.data(), pass.parameters.size());
@@ -137,7 +141,7 @@ struct PhaseCase {
     Picture Frame(const R::RenderCommands& commands) {
         Picture picture;
         R::RenderFrameReceipt receipt;
-        auto captured = Device().Capture(textures.Pending(), {}, commands, kSize, picture.tally, receipt);
+        auto captured = Device().Capture(textures.Pending(), {}, commands, TestShaderNames(), kSize, picture.tally, receipt);
         REQUIRE_MESSAGE(static_cast<bool>(captured), (captured ? std::string() : captured.error().message));
         picture.image = std::move(*captured);
         // As render_world's Cleanup: the frame ends with the backend's receipt (kept in the picture as it was written).
@@ -149,7 +153,7 @@ struct PhaseCase {
         for (auto it = live.rbegin(); it != live.rend(); ++it) textures.Release(*it);
         G::FrameTally tally;
         R::RenderFrameReceipt receipt;
-        static_cast<void>(Device().Capture(textures.Pending(), {}, R::RenderCommands{}, kSize, tally, receipt));
+        static_cast<void>(Device().Capture(textures.Pending(), {}, R::RenderCommands{}, TestShaderNames(), kSize, tally, receipt));
     }
 };
 
@@ -252,7 +256,7 @@ TEST_CASE("sdl_gpu phases: a depth-only pass writes a Depth target; a 3D pass te
     own.target = colour;
     own.depth = depth;
     ClipQuad(own, -1.0F, 1.0F, 0.5F);
-    own.draws.back().texture = depth;
+    own.draws.back().material = Use(own, UnlitOf(depth));
     loop.passes.push_back(std::move(own));
     const Picture q = c.Frame(loop);
     CHECK_MESSAGE(q.tally.skippedDraws == 1, "[gd-own-depth-skipped] the draw sampling its pass's depth target is skipped and counted");
@@ -282,7 +286,7 @@ TEST_CASE("sdl_gpu phases: a target the program drew on whose frame the GPU did 
     drew.passes.push_back(On(target, kRed));
     R::RenderFrameReceipt receipt;
     G::FrameTally tally;
-    REQUIRE(static_cast<bool>(Device().Capture(c.textures.Pending(), {}, R::RenderCommands{}, kSize, tally, receipt)));
+    REQUIRE(static_cast<bool>(Device().Capture(c.textures.Pending(), {}, R::RenderCommands{}, TestShaderNames(), kSize, tally, receipt)));
     c.textures.EndFrame(drew, receipt);
     REQUIRE((c.textures.WasDrawn(target) && !c.textures.HasPicture(target)));
     // The next frame retains it and samples it.
@@ -310,7 +314,7 @@ TEST_CASE("sdl_gpu phases: a target asked to be made again (render asks again wh
     Quad(sampling, Rect{0, 0, 8, 8}, kWhite, target);
     next.passes.push_back(std::move(sampling));
     Picture p;
-    auto captured = Device().Capture(again, {}, next, kSize, p.tally, p.receipt);
+    auto captured = Device().Capture(again, {}, next, TestShaderNames(), kSize, p.tally, p.receipt);
     REQUIRE(static_cast<bool>(captured));
     p.image = std::move(*captured);
     CHECK_MESSAGE((p.tally.skippedDraws == 0 && p.tally.unmappedPasses == 0 && p.All(0, 0, 8, 8, kRed)),

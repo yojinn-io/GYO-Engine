@@ -26,6 +26,7 @@
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Pipeline2d.hpp"
 
+#include "TestMaterials.hpp"
 #include "GPUDevice.hpp"
 #include "TestShaders.hpp"
 #include "TonemappingReference.hpp"
@@ -88,7 +89,7 @@ struct HdrCase {
     Picture Frame(const R::RenderCommands& commands) {
         Picture picture;
         R::RenderFrameReceipt receipt;
-        auto captured = Device().Capture(textures.Pending(), {}, commands, kSize, picture.tally, receipt);
+        auto captured = Device().Capture(textures.Pending(), {}, commands, TestShaderNames(), kSize, picture.tally, receipt);
         REQUIRE_MESSAGE(static_cast<bool>(captured), (captured ? std::string() : captured.error().message));
         picture.image = std::move(*captured);
         textures.EndFrame(commands, receipt);
@@ -98,7 +99,7 @@ struct HdrCase {
         for (auto it = live.rbegin(); it != live.rend(); ++it) textures.Release(*it);
         G::FrameTally tally;
         R::RenderFrameReceipt receipt;
-        static_cast<void>(Device().Capture(textures.Pending(), {}, R::RenderCommands{}, kSize, tally, receipt));
+        static_cast<void>(Device().Capture(textures.Pending(), {}, R::RenderCommands{}, TestShaderNames(), kSize, tally, receipt));
     }
 };
 
@@ -113,14 +114,14 @@ R::Pass2D On(const std::optional<R::TextureId> target, const R::Color8 clear) {
 R::PassFullscreen Light(const R::TextureId target, const std::array<float, 4> light) {
     R::PassFullscreen pass;
     pass.target = target;
-    pass.shader = "test_constant.frag";
+    pass.shader = TestShader("test_constant.frag");
     pass.parameters.resize(sizeof(light));
     std::memcpy(pass.parameters.data(), light.data(), sizeof(light));
     return pass;
 }
 
-// A 2D rectangle in pixels (y down), opaque.
-void Quad2D(R::Pass2D& pass, const Rect r, const R::Color8 colour) {
+// A 2D rectangle in pixels (y down), opaque, sampling texture (the white one by default).
+void Quad2D(R::Pass2D& pass, const Rect r, const R::Color8 colour, const R::TextureId texture = {}) {
     const auto base = static_cast<std::uint32_t>(pass.vertices.size());
     pass.vertices.push_back({{r.x, r.y}, {0.0F, 0.0F}, colour});
     pass.vertices.push_back({{r.x + r.width, r.y}, {1.0F, 0.0F}, colour});
@@ -128,7 +129,7 @@ void Quad2D(R::Pass2D& pass, const Rect r, const R::Color8 colour) {
     pass.vertices.push_back({{r.x, r.y + r.height}, {0.0F, 1.0F}, colour});
     const auto first = static_cast<std::uint32_t>(pass.indices.size());
     for (const std::uint32_t i : {0U, 1U, 2U, 0U, 2U, 3U}) pass.indices.push_back(base + i);
-    pass.draws.push_back(R::Draw2D{R::TextureId{}, R::BlendMode::Opaque, std::nullopt, first, 6, 0});
+    pass.draws.push_back(R::Draw2D{texture, R::BlendMode::Opaque, std::nullopt, first, 6, 0});
 }
 
 // A 3D pass of one unlit rectangle over world x 0..4 (the left half) at depth 0.5, world x 0..8 and y 0..8 to clip.
@@ -143,7 +144,7 @@ R::Pass3D Scene(const std::optional<R::TextureId> target, const R::Color8 colour
     R::Draw3D draw;
     draw.indexCount = 6;
     draw.instanceCount = 1;
-    draw.texture = texture;
+    draw.material = Use(pass, UnlitOf(texture));
     pass.draws.push_back(draw);
     return pass;
 }
@@ -170,7 +171,7 @@ TEST_CASE("sdl_gpu hdr: light past 1 on a Rgba16Float picture comes out of each 
         for (const std::array<float, 4>& light : kLight) {
             R::RenderCommands commands;
             commands.passes.push_back(Light(picture, light));
-            commands.passes.push_back(R::TonemappingPass(picture, std::nullopt, std::nullopt, curve.method, R::BlendMode::Opaque));
+            commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, curve.method, R::BlendMode::Opaque));
             const Picture p = c.Frame(commands);
             const R::Color8 expected = GYO::Test::Tonemapping::TonemapToBytes(curve.method, {light[0], light[1], light[2]}, light[3]);
             CHECK_MESSAGE(p.tally.skippedDraws == 0, std::string(curve.tag) << " drawn: " << p.tally.lastRefusal);
@@ -189,7 +190,7 @@ TEST_CASE("sdl_gpu hdr: the tonemapping pass reads the picture at its own pixels
     commands.passes.push_back(std::move(into));
     commands.passes.push_back(On(std::nullopt, R::Color8{0, 255, 0, 255}));
     // Over the right half: pixel x shows the picture's x (stretched over the viewport, x 6 would show the picture's 5).
-    commands.passes.push_back(R::TonemappingPass(picture, std::nullopt, R::PixelRect{4, 0, 4, 8}, Method::None, R::BlendMode::Opaque));
+    commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, R::PixelRect{4, 0, 4, 8}, Method::None, R::BlendMode::Opaque));
     const Picture p = c.Frame(commands);
     CHECK_MESSAGE(p.Near(0, 0, 4, 8, R::Color8{0, 255, 0, 255}), "[gh-viewport-only] outside its viewport the target is as it was");
     CHECK_MESSAGE((p.Near(4, 0, 6, 8, R::Color8{255, 0, 0, 255}) && p.Near(6, 0, 8, 8, R::Color8{0, 0, 255, 255})),
@@ -212,14 +213,14 @@ TEST_CASE("sdl_gpu hdr: the unlit 3D pass and a clear on a picture, through no c
     R::RenderCommands hdr;
     hdr.passes.push_back(On(picture, kClear));
     hdr.passes.push_back(Scene(picture, kColour));
-    hdr.passes.push_back(R::TonemappingPass(picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
+    hdr.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
     const Picture through = c.Frame(hdr);
     CHECK_MESSAGE(through.tally.skippedDraws == 0, "[gh-unlit-drawn] " << through.tally.lastRefusal);
     CHECK_MESSAGE(through.Near(0, 0, 4, 8, kColour), "[gh-unlit-linear] the unlit colour stands on the picture for its light");
     CHECK_MESSAGE(through.Near(4, 0, 8, 8, kClear), "[gh-clear-decoded] the clear colour stands on the picture for its light");
 }
 
-TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an sRGB texture's once, a bytes texture's decoded") {
+TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an sRGB texture's once, a bytes texture's decoded, in 2D and 3D") {
     HdrCase c;
     const R::TextureId picture = c.HdrPicture();
     // A 2D pass of a colour above the decoding's toe on the picture, through no curve: its bytes again (decoded on the
@@ -229,10 +230,11 @@ TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an 
     R::Pass2D into = On(picture, R::Color8{0, 0, 0, 255});
     Quad2D(into, Rect{0, 0, 8, 8}, kColour);
     flat.passes.push_back(std::move(into));
-    flat.passes.push_back(R::TonemappingPass(picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
+    flat.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
     const Picture p = c.Frame(flat);
     CHECK_MESSAGE(p.Near(0, 0, 8, 8, kColour), "[gh-2d-linear] a 2D pass's colour stands on the picture for its light");
-    // The same bytes in an sRGB texture (sampled as linear light) and in a bytes texture, each times white in a 3D pass.
+    // The same bytes in an sRGB texture (sampled as linear light) and in a bytes texture, each times white in a 2D pass
+    // and in a 3D pass.
     const std::vector<std::uint8_t> pixel{188, 188, 188, 255};
     const R::TextureId srgb = c.textures.Create(R::TextureDesc{1, 1, R::TextureFilter::Nearest, R::TextureFormat::Rgba8UnormSrgb}, pixel);
     const R::TextureId bytes = c.textures.Create(R::TextureDesc{1, 1, R::TextureFilter::Nearest, R::TextureFormat::Rgba8Unorm}, pixel);
@@ -243,10 +245,21 @@ TEST_CASE("sdl_gpu hdr: on a picture every colour is its light: a 2D pass's, an 
         R::RenderCommands solid;
         solid.passes.push_back(On(picture, R::Color8{0, 0, 0, 255}));
         solid.passes.push_back(Scene(picture, R::Color8{255, 255, 255, 255}, texture));
-        solid.passes.push_back(R::TonemappingPass(picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
+        solid.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
         const Picture q = c.Frame(solid);
         CHECK_MESSAGE(q.tally.skippedDraws == 0, std::string(tag) << " drawn: " << q.tally.lastRefusal);
         CHECK_MESSAGE(q.Near(0, 0, 4, 8, R::Color8{188, 188, 188, 255}), std::string(tag));
+    }
+    for (const auto& [texture, tag] : {std::pair{srgb, "[gh-2d-srgb-texture-once] an sRGB texture's texel in a 2D pass is not decoded twice"},
+                                       std::pair{bytes, "[gh-2d-bytes-texture-decoded] a bytes texture's texel in a 2D pass is decoded"}}) {
+        R::RenderCommands solid;
+        R::Pass2D sampled = On(picture, R::Color8{0, 0, 0, 255});
+        Quad2D(sampled, Rect{0, 0, 8, 8}, R::Color8{255, 255, 255, 255}, texture);
+        solid.passes.push_back(std::move(sampled));
+        solid.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, Method::None, R::BlendMode::Opaque));
+        const Picture q = c.Frame(solid);
+        CHECK_MESSAGE(q.tally.skippedDraws == 0, std::string(tag) << " drawn: " << q.tally.lastRefusal);
+        CHECK_MESSAGE(q.Near(0, 0, 8, 8, R::Color8{188, 188, 188, 255}), std::string(tag));
     }
 }
 
@@ -292,7 +305,7 @@ TEST_CASE("sdl_gpu hdr: composed, a Hdr camera keeps what other cameras drew whe
         Quad2D(ui, Rect{0, 0, 8, 2}, kWhite);
         passes.byCamera[1][R::CameraPhase::Overlay].push_back(std::move(ui));
         R::RenderCommands commands;
-        R::ComposePasses(cameras, passes, commands);
+        R::ComposePasses(cameras, passes, TestShaderNames(), commands);
         const Picture p = c.Frame(commands);
         CHECK_MESSAGE((p.Near(0, 0, 8, 2, kWhite) && p.Near(0, 2, 4, 8, kRed) && p.Near(4, 2, 8, 8, kBlue)),
                       "[gh-ui-kept] the UI camera after a Hdr camera keeps its pixels, the Hdr camera's around it");
@@ -306,7 +319,7 @@ TEST_CASE("sdl_gpu hdr: composed, a Hdr camera keeps what other cameras drew whe
         R::CameraPasses passes;
         passes.byCamera.resize(2);
         R::RenderCommands commands;
-        R::ComposePasses(cameras, passes, commands);
+        R::ComposePasses(cameras, passes, TestShaderNames(), commands);
         const Picture p = c.Frame(commands);
         CHECK_MESSAGE((p.Near(0, 0, 4, 8, kRed) && p.Near(4, 0, 8, 8, kGreen)), "[gh-split-kept] two Hdr cameras on halves keep each other's half");
     }
@@ -319,7 +332,7 @@ TEST_CASE("sdl_gpu hdr: composed, a Hdr camera keeps what other cameras drew whe
         passes.byCamera.resize(2);
         passes.byCamera[1][R::CameraPhase::Opaque].push_back(Scene(R::PhaseTarget(cameras.cameras[1], R::CameraPhase::Opaque), kRed));
         R::RenderCommands commands;
-        R::ComposePasses(cameras, passes, commands);
+        R::ComposePasses(cameras, passes, TestShaderNames(), commands);
         const Picture p = c.Frame(commands);
         CHECK_MESSAGE((p.Near(0, 0, 4, 8, kRed) && p.Near(4, 0, 8, 8, kGreen)),
                       "[gh-blend-over] a Hdr camera without a colour draws over the background, which stays where it draws nothing");

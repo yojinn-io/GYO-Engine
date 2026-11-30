@@ -357,7 +357,7 @@ class WorkflowGateTests(unittest.TestCase):
         native = job_block(self.shared, "native")
         self.assertIn('gyo-build.json" -Raw | ConvertFrom-Json', native)
         steps = re.split(r"(?m)^      - ", native)
-        for marker, field in (("xcrun -sdk macosx metal -v", "has_shader_bundles"),
+        for marker, field in (("xcrun -sdk macosx metal -v", "has_shader_tools"),
                               ("uses: actions/cache@", "has_shader_tools"),
                               ('ctest --test-dir "$env:GYO_HOST_TOOLS"', "has_shader_tools")):
             step = next(step for step in steps if marker in step)
@@ -1207,7 +1207,7 @@ python() { printf '%s\\n' "$@" > python-arguments; }
     def test_build_record_lists_every_field_ci_reads(self):
         build = (ROOT / "build/cmake/GyoBuild.cmake").read_text(encoding="utf-8")
         write = next(line for line in build.splitlines() if "gyo-build.json" in line and line.startswith("file(WRITE"))
-        for field in ("shader_bundles", "shader_host_tools", "go_modules", "go_services", "products"):
+        for field in ("shader_host_tools", "go_modules", "go_services", "products"):
             self.assertIn(f'\\"{field}\\":', write)
 
     def test_every_external_action_is_pinned_to_a_full_commit(self):

@@ -2,12 +2,14 @@
 
 // The C++ side of the passes' shader ABI (docs/architecture/target/v2/render.zh-Hant.md, section 4; Design Invariant
 // RD-4). The HLSL side is shaders/Pass2D.hlsli, Mesh3D.hlsli, Fullscreen.hlsli, Tonemapping.hlsli and
-// TonemappingMethods.h; a backend binds what is written here. Both sides change together.
+// TonemappingMethods.h, Lighting.hlsli, Pbr.hlsli and LightingLimits.h; a backend binds what is written here. Both
+// sides change together.
 
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
 
+#include "engine/render/LightingLimits.h"
 #include "engine/render/RenderCommands.hpp"
 
 namespace GYO::Engine::Render::ShaderAbi {
@@ -52,18 +54,25 @@ inline constexpr std::uint32_t kPass2DVertexSamplers = 0;
 inline constexpr std::uint32_t kPass2DFragmentUniformBuffers = 0;
 inline constexpr std::uint32_t kPass2DFragmentSamplers = 1;
 
-// ---- The 3D pass (render.zh-Hant.md section 8): unlit, the texture times the instance's colour.
+// ---- The 3D pass (render.zh-Hant.md section 8). Its fragment stage is its draw's material's (below); the built-in
+// unlit material's is mesh3d.frag (the texture times the instance's colour) and, on a linear target, mesh3d_linear.frag.
 inline constexpr std::string_view kMesh3DVertexSource = "mesh3d.vert.hlsl";
 inline constexpr std::string_view kMesh3DFragmentSource = "mesh3d.frag.hlsl";
 
-// Vertex input, buffer slot 0, one Vertex3D per vertex; the normal is not bound (unlit).
+// Vertex input, buffer slot 0, one Vertex3D per vertex. The normal and the tangent came after the instance's inputs
+// (render-pipeline declaration 19.3 point 7): their locations follow, the others' stay.
 inline constexpr std::uint32_t kMesh3DVertexSlot = 0;
 inline constexpr std::uint32_t kMesh3DVertexStride = sizeof(Vertex3D);
 inline constexpr std::uint32_t kMesh3DPositionLocation = 0;  // float3
 inline constexpr std::uint32_t kMesh3DUvLocation = 1;        // float2
+inline constexpr std::uint32_t kMesh3DNormalLocation = 7;    // float3
+inline constexpr std::uint32_t kMesh3DTangentLocation = 8;   // float4
 inline constexpr std::uint32_t kMesh3DPositionOffset = offsetof(Vertex3D, position);
+inline constexpr std::uint32_t kMesh3DNormalOffset = offsetof(Vertex3D, normal);
 inline constexpr std::uint32_t kMesh3DUvOffset = offsetof(Vertex3D, uv);
-static_assert(kMesh3DPositionOffset == 0 && kMesh3DUvOffset == 24);
+inline constexpr std::uint32_t kMesh3DTangentOffset = offsetof(Vertex3D, tangent);
+static_assert(kMesh3DPositionOffset == 0 && kMesh3DNormalOffset == 12 && kMesh3DUvOffset == 24 && kMesh3DTangentOffset == 32 &&
+              kMesh3DVertexStride == 48);
 
 // Vertex input, buffer slot 1, one Instance3D per instance (big-map declaration section 16). A backend binds the pass's
 // instances and a draw names its range by its first instance (first_instance), which instance-rate inputs follow on
@@ -92,13 +101,133 @@ static_assert(sizeof(Mesh3DViewUniform) == 64);
     return u;
 }
 
-// Fragment sampler slot 0: the draw's texture. The colour comes with the instance (no fragment uniform).
-inline constexpr std::uint32_t kMesh3DTextureSlot = 0;
-
 inline constexpr std::uint32_t kMesh3DVertexUniformBuffers = 1;
 inline constexpr std::uint32_t kMesh3DVertexSamplers = 0;
+// The built-in unlit material's fragment stage: one texture, no parameters (the colour comes with the instance).
 inline constexpr std::uint32_t kMesh3DFragmentUniformBuffers = 0;
 inline constexpr std::uint32_t kMesh3DFragmentSamplers = 1;
+
+// ---- A material's fragment stage (render-pipeline declaration 17.3 point 4, RD-16; Material3d, ExtractedMaterial).
+// It takes Mesh3D.hlsli's Mesh3DVarying (the uv, the instance's colour). Its textures and samplers at slots
+// kMaterialFirstTextureSlot, ... in the material's order (space2); its parameters, when it has some, the cbuffer at
+// fragment uniform slot kMaterialParametersSlot (b0, space3); a shader without parameters declares none. Its linear
+// variant (the one drawn on a linear target) takes the Engine's LinearColourUniform at the slot after the parameters
+// (LinearColourSlotOf: slot 0 without parameters, so the unlit material's is as the A4 one; slot 1 with), lane i being 1
+// when texture i samples as linear light (so such a material has at most kMaterialLinearTexturesAtMost textures); a
+// linear variant that reads no lane (no texture to decode) need not declare it, and the backend pushes it only when it
+// is declared. A backend asserts that the shader declares as many samplers as the material has textures and a number
+// of uniform buffers MaterialUniformBuffersAccepted takes (a Programmer Error otherwise).
+inline constexpr std::uint32_t kMaterialFirstTextureSlot = 0;
+inline constexpr std::uint32_t kMaterialParametersSlot = 0;
+inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
+[[nodiscard]] constexpr std::uint32_t LinearColourSlotOf(const bool hasParameters) noexcept { return hasParameters ? 1 : 0; }
+// The parameters' uniform buffers a material's shader declares (one when it has parameters).
+[[nodiscard]] constexpr std::uint32_t MaterialParameterBuffers(const bool hasParameters) noexcept { return hasParameters ? 1 : 0; }
+// Whether a material's shader may declare this many uniform buffers: its parameters', and on a linear target (its
+// linear variant) the linear colour's too or not.
+[[nodiscard]] constexpr bool MaterialUniformBuffersAccepted(const std::uint32_t declared, const bool hasParameters, const bool linear) noexcept {
+    const std::uint32_t parameters = MaterialParameterBuffers(hasParameters);
+    return declared == parameters || (linear && declared == parameters + 1);
+}
+
+// ---- The lights a lit material reads (render-pipeline declaration 19.3 point 6; Design Invariant RD-17; the C++ side
+// of shaders/Lighting.hlsli). Two fragment storage buffers after the material's sampled textures (SDL_GPU puts storage
+// buffers after the sampled textures in t[n], space2: SDL_gpu.h:2696-2697), so their registers are t[the material's
+// texture count + slot]: slot kLightingViewSlot the view, one GpuView (the camera's position, exposure and tonemapping
+// curve, and the lights' header: the ambient light, the counts, the directional lights; the user's Q-B4-4, one buffer
+// for the view where Bevy binds its ViewUniform and its Lights apart), slot kLightingPointsSlot the point and spot
+// lights (GpuPointLight, points first). A shader
+// declares none (it is not lit), the first, or both (LightingStorageBuffersAccepted): a backend binds what it declares
+// and asserts the rest (a Programmer Error). The one rule for every lit shader, the Engine's and a game's.
+inline constexpr std::uint32_t kLightingViewSlot = 0;
+inline constexpr std::uint32_t kLightingPointsSlot = 1;
+// The lights one view holds at most (Bevy's MAX_DIRECTIONAL_LIGHTS, bevy_pbr/src/render/light.rs:236; its clusterable
+// objects have no such limit with storage buffers, 204 without, bevy_pbr/src/cluster/mod.rs:31): the rest are left
+// out and counted (MeshRenderStatus::LightsDropped).
+inline constexpr std::uint32_t kMaxDirectionalLights = GYO_MAX_DIRECTIONAL_LIGHTS;
+inline constexpr std::uint32_t kMaxPointLights = GYO_MAX_POINT_LIGHTS;
+[[nodiscard]] constexpr bool LightingStorageBuffersAccepted(const std::uint32_t declared) noexcept { return declared <= 2; }
+
+// float4 lanes, as the HLSL structs (StructuredBuffer elements: 16-byte lanes on every backend).
+struct GpuDirectionalLight final {
+    float towardLight[4];
+    float colour[4];
+};
+static_assert(sizeof(GpuDirectionalLight) == 32);
+struct GpuView final {
+    // x, y, z the camera's position, w its exposure.
+    float cameraPositionExposure[4];
+    // x, y, z the ambient light; w 0.
+    float ambient[4];
+    // x the directional lights, y the point and spot lights, z the tonemapping method, w 0.
+    std::uint32_t counts[4];
+    GpuDirectionalLight directional[kMaxDirectionalLights];
+};
+static_assert(sizeof(GpuView) == 48 + 32 * kMaxDirectionalLights);
+struct GpuPointLight final {
+    // x, y, z the position, w 1 / range^2.
+    float positionInverseSquareRange[4];
+    float colour[4];
+    // x, y, z the direction it shines along, w the cone's scale.
+    float spotDirectionScale[4];
+    // x the cone's offset; y, z, w 0.
+    float spotOffset[4];
+};
+static_assert(sizeof(GpuPointLight) == 64);
+// A view's lighting as its first buffer holds it (at most kMaxDirectionalLights directional lights: the view holds no
+// more, ViewLighting).
+[[nodiscard]] inline GpuView ToGpu(const ViewLighting& lighting) noexcept {
+    GpuView out{};
+    out.cameraPositionExposure[0] = lighting.cameraPosition.x;
+    out.cameraPositionExposure[1] = lighting.cameraPosition.y;
+    out.cameraPositionExposure[2] = lighting.cameraPosition.z;
+    out.cameraPositionExposure[3] = lighting.exposure;
+    out.ambient[0] = lighting.ambient.x;
+    out.ambient[1] = lighting.ambient.y;
+    out.ambient[2] = lighting.ambient.z;
+    const std::size_t directional = lighting.directional.size() < kMaxDirectionalLights ? lighting.directional.size() : kMaxDirectionalLights;
+    out.counts[0] = static_cast<std::uint32_t>(directional);
+    out.counts[1] = static_cast<std::uint32_t>(lighting.points.size());
+    out.counts[2] = lighting.tonemapping;
+    for (std::size_t i = 0; i < directional; ++i) {
+        const ViewDirectionalLight& d = lighting.directional[i];
+        out.directional[i] = GpuDirectionalLight{{d.towardLight.x, d.towardLight.y, d.towardLight.z, 0.0F}, {d.colour.x, d.colour.y, d.colour.z, 0.0F}};
+    }
+    return out;
+}
+[[nodiscard]] inline GpuPointLight ToGpu(const ViewPointLight& light) noexcept {
+    return GpuPointLight{{light.position.x, light.position.y, light.position.z, light.inverseSquareRange},
+                         {light.colour.x, light.colour.y, light.colour.z, 0.0F},
+                         {light.spotDirection.x, light.spotDirection.y, light.spotDirection.z, light.spotScale},
+                         {light.spotOffset, 0.0F, 0.0F, 0.0F}};
+}
+
+// ---- The built-in PBR material (render-pipeline declaration 19.3 point 4; Design Invariant RD-18; StandardMaterial.hpp):
+// its fragment shaders, lit (encoded: tonemapped and encoded in the shader, linear: linear light for the tonemapping
+// pass) and unlit (StandardMaterial::unlit), its four textures in this order at sampler slots 0 to 3, its parameters
+// at fragment uniform slot 0. Lit, it reads both lighting buffers (t4, t5); unlit, none, and its base colour texture
+// alone. None declares LinearColourUniform: its textures' formats say how they sample.
+inline constexpr std::string_view kStandardFragmentSource = "standard.frag.hlsl";
+inline constexpr std::string_view kStandardLinearFragmentSource = "standard_linear.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitFragmentSource = "standard_unlit.frag.hlsl";
+inline constexpr std::string_view kStandardUnlitLinearFragmentSource = "standard_unlit_linear.frag.hlsl";
+inline constexpr std::uint32_t kStandardBaseColorTexture = 0;
+inline constexpr std::uint32_t kStandardEmissiveTexture = 1;
+inline constexpr std::uint32_t kStandardOrmTexture = 2;
+inline constexpr std::uint32_t kStandardNormalMapTexture = 3;
+inline constexpr std::uint32_t kStandardTextures = 4;
+struct StandardMaterialParameters final {
+    // The base colour, linear, alpha straight.
+    float baseColor[4];
+    // x, y, z the emissive light (linear); w how much the camera's exposure applies to it (0: none, 1: all).
+    float emissive[4];
+    // x the perceptual roughness, y the metallic, z the reflectance; w 0.
+    float surface[4];
+    // x 1 with a normal map, y 1 to flip its green (DirectX's), z 1 when both faces are lit as the front (no
+    // culling: the back face's normal turned round); w 0.
+    float flags[4];
+};
+static_assert(sizeof(StandardMaterialParameters) == 64);
 
 // ---- The depth-only pass (render-pipeline declaration section 14): the 3D pass's vertex input and uniform, no colour.
 inline constexpr std::string_view kDepthVertexSource = "depth.vert.hlsl";
@@ -128,8 +257,9 @@ inline constexpr std::uint32_t kFullscreenFragmentUniformBuffersAtMost = 1;
 // 16.8): the same vertex stages, inputs and texture slot as pass2d / mesh3d, a fragment stage of their own that takes the
 // colour and the texel to linear light before it multiplies them (a Color8 decoded; a texel decoded unless the draw's
 // texture samples as linear light). Their fragment uniform at slot 0 (b0, space3) is LinearColourUniform: lane 0 is 1
-// when the draw's texture samples as linear light (SampledAsLinear), else 0. A backend uses these on a target whose
-// ColourSpaceOf is Linear and the pass2d / mesh3d ones on every other.
+// when the draw's texture samples as linear light (SampledAsLinear), else 0 (a material's lanes 1 to 3: its textures 1
+// to 3, above). A backend uses these on a target whose ColourSpaceOf is Linear and the pass2d / mesh3d ones on every
+// other.
 inline constexpr std::string_view kPass2DLinearFragmentSource = "pass2d_linear.frag.hlsl";
 inline constexpr std::string_view kMesh3DLinearFragmentSource = "mesh3d_linear.frag.hlsl";
 inline constexpr std::uint32_t kLinearColourUniformSlot = 0;

@@ -90,7 +90,14 @@ std::vector<TextureId> ReadsOf(const RenderPass& pass) {
     std::vector<TextureId> reads;
     std::visit(Overloaded{
                    [&](const Pass2D& p) { AppendTextures(p.draws, reads); },
-                   [&](const Pass3D& p) { AppendTextures(p.draws, reads); },
+                   [&](const Pass3D& p) {
+                       for (const Draw3D& draw : p.draws) {
+                           GYO_ASSERT(draw.material < p.materials.size() && "a 3D draw names a material of its pass");
+                           for (const TextureId texture : p.materials[draw.material].textures) {
+                               if (texture != TextureId{}) reads.push_back(texture);
+                           }
+                       }
+                   },
                    [&](const PassFullscreen& p) { reads = p.inputs; },
                    // A depth-only pass's draws have no texture.
                    [](const PassDepth&) {},

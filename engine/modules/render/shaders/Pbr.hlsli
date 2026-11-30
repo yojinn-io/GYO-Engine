@@ -1,0 +1,176 @@
+#ifndef GYO_RENDER_PBR_INCLUDED
+#define GYO_RENDER_PBR_INCLUDED
+// The PBR lighting of StandardMaterial (render-pipeline declaration 19.3 point 4; Design Invariant RD-18): Bevy's, the
+// functions of bevy_pbr/src/render/pbr_lighting.wesl, pbr_functions.wesl and pbr_ambient.wesl at 6a911653f, with the
+// parts StandardMaterial has (no clearcoat, anisotropy, transmission, light radius, shadows, lightmaps). The C++ side
+// is the tests' reference (tests/common/render/PbrReference.hpp, the same formulas; Design Invariant RD-4). It reads
+// the view's lights (Lighting.hlsli): a shader includes that first.
+
+static const float kPbrPi = 3.14159265358979323846f;
+// No real material reflects less than 2% at normal incidence: F0 below it fades the Fresnel term (and the ambient
+// specular) out, Filament's pre-baked specular occlusion (pbr_lighting.wesl:318-323, pbr_ambient.wesl:21-24).
+static const float3 kPbrF0Occlusion = float3(50.0f * 0.33f, 50.0f * 0.33f, 50.0f * 0.33f);
+
+// pbr_lighting.wesl:127-138: the inverse square falloff, smoothly to nothing at the light's range.
+float PbrDistanceAttenuation(float distanceSquare, float inverseRangeSquared)
+{
+    const float factor = distanceSquare * inverseRangeSquared;
+    const float smoothFactor = saturate(1.0f - factor * factor);
+    return smoothFactor * smoothFactor / max(distanceSquare, 0.0001f);
+}
+
+// pbr_lighting.wesl:145-151 (the normal distribution, specular D).
+float PbrDGgx(float roughness, float NdotH)
+{
+    const float oneMinusNdotHSquared = 1.0f - NdotH * NdotH;
+    const float a = NdotH * roughness;
+    const float k = roughness / (oneMinusNdotHSquared + a * a);
+    return k * k * (1.0f / kPbrPi);
+}
+
+// pbr_lighting.wesl:184-190 (the visibility, specular G).
+float PbrVSmithGgxCorrelated(float roughness, float NdotV, float NdotL)
+{
+    const float a2 = roughness * roughness;
+    const float lambdaV = NdotL * sqrt((NdotV - a2 * NdotV) * NdotV + a2);
+    const float lambdaL = NdotV * sqrt((NdotL - a2 * NdotL) * NdotL + a2);
+    return 0.5f / (lambdaV + lambdaL);
+}
+
+// pbr_lighting.wesl:305-316 (Schlick's Fresnel).
+float3 PbrFSchlick3(float3 f0, float f90, float VdotH)
+{
+    return f0 + (f90 - f0) * pow(1.0f - VdotH, 5.0f);
+}
+float PbrFSchlick(float f0, float f90, float VdotH)
+{
+    return f0 + (f90 - f0) * pow(1.0f - VdotH, 5.0f);
+}
+
+// pbr_lighting.wesl:318-323: f90 for ambient occlusion.
+float3 PbrFresnel(float3 f0, float LdotH)
+{
+    const float f90 = saturate(dot(f0, kPbrF0Occlusion));
+    return PbrFSchlick3(f0, f90, LdotH);
+}
+
+// pbr_lighting.wesl:526-539: the polynomial scale and bias of the split-sum (no DFG lookup table).
+float2 PbrFAb(float perceptualRoughness, float NdotV)
+{
+    const float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
+    const float4 c1 = float4(1.0f, 0.0425f, 1.04f, -0.04f);
+    const float4 r = perceptualRoughness * c0 + c1;
+    const float a004 = min(r.x * r.x, exp2(-9.28f * NdotV)) * r.x + r.y;
+    return max(float2(-1.04f, 1.04f) * a004 + r.zw, float2(0.00005f, 0.00005f));
+}
+
+// pbr_lighting.wesl:541-543.
+float3 PbrEnvBrdfApprox(float3 F0, float2 Fab)
+{
+    return F0 * Fab.x + Fab.y;
+}
+
+// pbr_lighting.wesl:545-551.
+float PbrRoughnessOf(float perceptualRoughness)
+{
+    const float clamped = clamp(perceptualRoughness, 0.089f, 1.0f);
+    return clamped * clamped;
+}
+
+// pbr_lighting.wesl:509-523 (Burley's diffuse).
+float PbrFdBurley(float roughness, float NdotV, float NdotL, float LdotH)
+{
+    const float f90 = 0.5f + 2.0f * roughness * LdotH * LdotH;
+    return PbrFSchlick(1.0f, f90, NdotL) * PbrFSchlick(1.0f, f90, NdotV) * (1.0f / kPbrPi);
+}
+
+// What a surface point brings to its lights (Bevy's LightingInput).
+struct PbrSurface
+{
+    float3 position;
+    // Unit normal and unit direction towards the camera.
+    float3 N;
+    float3 V;
+    float NdotV;
+    float perceptualRoughness;
+    float roughness;
+    float3 diffuseColor;
+    float3 F0;
+    float2 Fab;
+};
+
+// pbr_functions.wesl:267-287: the surface's colours from its base colour, metallic and reflectance.
+PbrSurface PbrSurfaceOf(float3 position, float3 N, float3 V, float3 baseColor, float perceptualRoughness, float metallic, float reflectance)
+{
+    PbrSurface s;
+    s.position = position;
+    s.N = N;
+    s.V = V;
+    // pbr_functions.wesl:360 (Neubelt and Pettineo 2013).
+    s.NdotV = max(dot(N, V), 0.0001f);
+    s.perceptualRoughness = perceptualRoughness;
+    s.roughness = PbrRoughnessOf(perceptualRoughness);
+    s.diffuseColor = baseColor * (1.0f - metallic);
+    const float3 dielectric = 0.16f * reflectance * reflectance * float3(1.0f, 1.0f, 1.0f);
+    s.F0 = lerp(dielectric, baseColor, metallic);
+    s.Fab = PbrFAb(perceptualRoughness, s.NdotV);
+    return s;
+}
+
+// The light from one direction L (unit, towards the light), per unit of the light's colour: (diffuse + specular) times
+// N.L (pbr_lighting.wesl's directional_light, and point_light with no radius: the specular's L is L, its roughness the
+// surface's).
+float3 PbrFromDirection(PbrSurface s, float3 L)
+{
+    const float3 H = normalize(L + s.V);
+    const float NdotL = saturate(dot(s.N, L));
+    const float NdotH = saturate(dot(s.N, H));
+    const float LdotH = saturate(dot(L, H));
+    const float3 diffuse = s.diffuseColor * PbrFdBurley(s.roughness, s.NdotV, NdotL, LdotH);
+    const float D = PbrDGgx(s.roughness, NdotH);
+    const float Vis = PbrVSmithGgxCorrelated(s.roughness, s.NdotV, NdotL);
+    const float3 F = PbrFresnel(s.F0, LdotH);
+    // specular_multiscatter (pbr_lighting.wesl:330-343).
+    float3 specular = (D * Vis) * F;
+    specular *= 1.0f + s.F0 * (1.0f / (s.Fab.x + s.Fab.y) - 1.0f);
+    return (diffuse + specular) * NdotL;
+}
+
+// pbr_ambient.wesl:8-27: the ambient light's diffuse and specular, the specular's occlusion, the ambient occlusion.
+float3 PbrAmbient(PbrSurface s, float3 ambient, float occlusion)
+{
+    const float3 diffuseAmbient = PbrEnvBrdfApprox(s.diffuseColor, PbrFAb(1.0f, s.NdotV));
+    const float3 specularAmbient = PbrEnvBrdfApprox(s.F0, s.Fab);
+    const float specularOcclusion = saturate(dot(s.F0, kPbrF0Occlusion));
+    return (diffuseAmbient + specularAmbient * specularOcclusion) * ambient * occlusion;
+}
+
+// The light the view's lights and its ambient light give the surface, before the exposure (pbr_functions.wesl's
+// apply_pbr_lighting: the directional lights, the point and spot lights, the ambient light).
+float3 PbrLight(PbrSurface s, float occlusion)
+{
+    const GpuView view = viewBuffer[0];
+    float3 light = float3(0.0f, 0.0f, 0.0f);
+    for (uint i = 0; i < view.counts.x; ++i)
+    {
+        light += PbrFromDirection(s, view.directional[i].towardLight.xyz) * view.directional[i].colour.rgb;
+    }
+    for (uint j = 0; j < view.counts.y; ++j)
+    {
+        const GpuPointLight p = pointLights[j];
+        const float3 toLight = p.positionInverseSquareRange.xyz - s.position;
+        const float distanceSquare = dot(toLight, toLight);
+        // Past its range the light gives nothing (its falloff is 0 there): no BRDF to work out.
+        if (distanceSquare * p.positionInverseSquareRange.w >= 1.0f)
+        {
+            continue;
+        }
+        const float3 L = toLight * rsqrt(max(distanceSquare, 1.0e-12f));
+        const float attenuation = PbrDistanceAttenuation(distanceSquare, p.positionInverseSquareRange.w);
+        // pbr_lighting.wesl:816-820: the cone (a point light's scale 0, offset 1: 1).
+        const float cone = saturate(dot(-p.spotDirectionScale.xyz, L) * p.spotDirectionScale.w + p.spotOffset.x);
+        light += PbrFromDirection(s, L) * p.colour.rgb * (attenuation * cone * cone);
+    }
+    return light + PbrAmbient(s, view.ambient.rgb, occlusion);
+}
+#endif

@@ -11,6 +11,7 @@
 #include "engine/render/Presentation.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderMeshes.hpp"
+#include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "plugins/sdl/NativeWindow.hpp"
@@ -37,7 +38,8 @@ public:
     // from what was asked last (a refusal is not tried again until it changes: the swapchain waits for the GPU).
     // receipt: render_world's, the one thing of the World this writes (SDL-5): what the frame got done.
     void Submit(const std::uint64_t world, const R::RenderCommands& commands, const R::RenderTextures& textures,
-                const R::RenderMeshes& meshes, const R::Presentation* presentation, R::RenderFrameReceipt& receipt) {
+                const R::RenderMeshes& meshes, const R::RenderShaders& shaders, const R::Presentation* presentation,
+                R::RenderFrameReceipt& receipt) {
         if (!device_) return;
         if (world != drawingWorld_) {
             device_->ForgetMeshes();
@@ -54,7 +56,7 @@ public:
         }
         RequireRenderContracts(commands, textures);
         FrameTally tally;
-        switch (device_->Submit(textures.Pending(), meshes.Pending(), commands, tally, receipt)) {
+        switch (device_->Submit(textures.Pending(), meshes.Pending(), commands, shaders, tally, receipt)) {
         case FrameOutcome::Shown: ++shown_; break;
         case FrameOutcome::Skipped: ++skipped_; break;
         case FrameOutcome::Failed:
@@ -119,13 +121,13 @@ inline void HashValue(Kernel::Hasher&, const SDLGPUHandle&) {}
 // render_world's Submit stage: the frame's presentation, asks and passes to the window. Reads the render World, writes
 // only the frame's receipt (SDL-5).
 SystemResult GPUSubmit(Kernel::Res<SDLGPUHandle> handle, Kernel::Res<R::RenderCommands> commands, Kernel::Res<R::RenderTextures> textures,
-                       Kernel::Res<R::RenderMeshes> meshes, Kernel::Res<R::Presentation> presentation,
-                       Kernel::ResMut<R::RenderFrameReceipt> receipt) {
+                       Kernel::Res<R::RenderMeshes> meshes, Kernel::Res<R::RenderShaders> shaders,
+                       Kernel::Res<R::Presentation> presentation, Kernel::ResMut<R::RenderFrameReceipt> receipt) {
     if (!handle.Present() || handle->service == nullptr || !commands.Present() || !textures.Present() || !meshes.Present() ||
-        !receipt.Present()) {
+        !shaders.Present() || !receipt.Present()) {
         return {};
     }
-    handle->service->Submit(handle->world, *commands, *textures, *meshes, presentation.Present() ? &*presentation : nullptr,
+    handle->service->Submit(handle->world, *commands, *textures, *meshes, *shaders, presentation.Present() ? &*presentation : nullptr,
                             receipt.Get());
     return {};
 }

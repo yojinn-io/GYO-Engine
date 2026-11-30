@@ -811,8 +811,8 @@
     "render section 7"
    ],
    "file": "engine/modules/render/src/Pipeline2d.cpp",
-   "find": "        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), key.filter},",
-   "replace": "        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), TextureFilter::Linear},",
+   "find": "        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), key.filter, key.format},",
+   "replace": "        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), TextureFilter::Linear, key.format},",
    "target": "gyo_render_tests",
    "cases": "pipeline2d: a picture*",
    "expect": "\\[p2\\-image\\-filter\\]"
@@ -1075,8 +1075,8 @@
     "render section 8.4"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "        out[v].normal = length > 0.0F ? normal * (1.0F / length) : normal;",
-   "replace": "        out[v].normal = normal * 0.5F;",
+   "find": "    return Math::NormalizeOrZero(det < 0.0F ? cofactor * -1.0F : cofactor);",
+   "replace": "    return (det < 0.0F ? cofactor * -1.0F : cofactor) * 0.5F;",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: CPU skinning*",
    "expect": "\\[p3\\-skin\\-normal\\]"
@@ -1413,8 +1413,8 @@
     "sdl section 7"
    ],
    "file": "engine/modules/render/shaders/mesh3d.vert.hlsl",
-   "find": "    output.position = mul(mul(float4(input.position, 1.0f), world), clipFromWorld);",
-   "replace": "    output.position = mul(float4(input.position, 1.0f), clipFromWorld);",
+   "find": "    const float4 worldPosition = mul(float4(input.position, 1.0f), world);",
+   "replace": "    const float4 worldPosition = float4(input.position, 1.0f);",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: a retained*",
    "expect": "\\[g3\\-mesh\\-world\\]"
@@ -1427,7 +1427,7 @@
     "sdl section 7"
    ],
    "file": "engine/modules/render/shaders/mesh3d.vert.hlsl",
-   "find": "    output.position = mul(mul(float4(input.position, 1.0f), world), clipFromWorld);",
+   "find": "    output.position = mul(worldPosition, clipFromWorld);",
    "replace": "    output.position = mul(mul(float4(input.position, 1.0f), clipFromWorld), world);",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: a retained*",
@@ -1441,8 +1441,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, Abi::kMesh3DColorOffset};",
-   "replace": "SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, Abi::kMesh3DWorldOffset};",
+   "find": "SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, Abi::kMesh3DColorOffset);",
+   "replace": "SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, Abi::kMesh3DWorldOffset);",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: a texture*",
    "expect": "\\[g3\\-tex\\-tint\\]"
@@ -1455,21 +1455,21 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "binding = SDL_GPUTextureSamplerBinding{tex->texture, ",
-   "replace": "binding = SDL_GPUTextureSamplerBinding{white.texture, ",
+   "find": "bindings.push_back(SDL_GPUTextureSamplerBinding{tex->texture, ",
+   "replace": "bindings.push_back(SDL_GPUTextureSamplerBinding{white.texture, ",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: a texture*",
    "expect": "\\[g3\\-tex\\-top\\-left\\]"
   },
   {
    "id": "g3-texture-missing-not-counted",
-   "what": "a 3D draw naming a missing texture is skipped uncounted",
+   "what": "a 3D draw naming a missing texture (one of its material's) is skipped uncounted",
    "guards": [
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                if (!tex || SamplesOwnTarget(writes, draw.texture)) {\n                    ++tally.skippedDraws;\n                    continue;",
-   "replace": "                if (!tex || SamplesOwnTarget(writes, draw.texture)) {\n                    continue;",
+   "find": "                    ++tally.skippedDraws;\n                    tally.lastRefusal = \"a material's texture has no GPU texture, or is its pass's target\";",
+   "replace": "                    tally.lastRefusal = \"a material's texture has no GPU texture, or is its pass's target\";",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: a texture*",
    "expect": "\\[g3\\-tex\\-missing\\-counted\\]"
@@ -1615,7 +1615,7 @@
     "render section 8.4"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "                out[v].position = Math::TransformPoint(nodes[mesh.node], out[v].position);\n",
+   "find": "            blended = nodes[mesh.node];\n",
    "replace": "",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: skinning multiplies*",
@@ -1654,8 +1654,8 @@
     "render section 8.3"
    ],
    "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
-   "find": "        item.depthWrite = m.depthWrite.value_or(m.blend == Render::BlendMode::Opaque);",
-   "replace": "        item.depthWrite = m.depthWrite.value_or(true);",
+   "find": "        item.depthWrite = material.depthWrite.value_or(material.blend == Render::BlendMode::Opaque);",
+   "replace": "        item.depthWrite = material.depthWrite.value_or(true);",
    "target": "gyo_render_tests",
    "cases": "render_extract: a 3D camera*",
    "expect": "\\[re\\-3d\\-alpha\\-no\\-depth\\-write\\]"

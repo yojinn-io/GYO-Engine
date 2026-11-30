@@ -13,7 +13,7 @@
 // docs/architecture/target/v2/asset-declaration.zh-Hant.md, 5.3; Design
 // Invariant AS-12). The entry file at the content root is content.json:
 //
-//     {"version": 1, "catalogs": ["asset_catalog.json"], "shader_bundles": ...}
+//     {"version": 1, "catalogs": ["asset_catalog.json"]}
 //
 // and each catalog it lists maps ids to content:
 //
@@ -21,10 +21,12 @@
 //                                "path": "characters/hero.json",
 //                                "format": "json", "settings": {}}]}
 //
-// "format" and "settings" are optional. "shader_bundles" belongs to render: it
-// is optional, kept as written and not checked. Top-level members and entry
-// members this version does not know are kept as written and not read, so
-// content written for a later version with new optional members still reads.
+// "format" and "settings" are optional. A path names the entry's source: what
+// a content root holds at that path is the source as it is, or what assembly
+// deployed in its place (AS-14), and "format" and "settings" are then the
+// deployed ones. Top-level members and entry members this version does not
+// know are kept as written and not read, so content written for a later
+// version with new optional members still reads.
 //
 // Reading checks the (A) rules of 5.3 and stops at the first one broken. The
 // same checks run before writing, so what is written reads back equal. Hand
@@ -77,9 +79,7 @@ struct Catalog final {
 struct ContentManifest final {
     // Relative content paths of the catalogs, in order.
     std::vector<std::string> catalogs;
-    // The "shader_bundles" value as compact JSON text, when written.
-    std::optional<std::string> shaderBundles;
-    // Top-level members other than version, catalogs and shader_bundles.
+    // Top-level members other than version and catalogs.
     std::vector<PreservedMember> extra;
 
     [[nodiscard]] friend bool operator==(const ContentManifest&, const ContentManifest&) = default;

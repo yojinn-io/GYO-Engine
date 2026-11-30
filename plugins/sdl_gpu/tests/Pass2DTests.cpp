@@ -32,6 +32,7 @@
 #include "plugins/sdl_gpu/SDLGPUPlugin.hpp"
 #include "plugins/sdl_window/SDLWindowPlugin.hpp"
 
+#include "TestMaterials.hpp"
 #include "GPUDevice.hpp"
 
 // The whole file is in the Plugin's namespace (naming N17: a unit opens only its own root, aliases included).
@@ -110,7 +111,7 @@ struct Picture {
 Picture Draw(const R::RenderCommands& commands, const R::RenderTextures* textures = nullptr) {
     Picture picture;
     const std::span<const R::TextureOp> asks = textures != nullptr ? textures->Pending() : std::span<const R::TextureOp>{};
-    auto captured = Device().Capture(asks, {}, commands, kSize, picture.tally, picture.receipt);
+    auto captured = Device().Capture(asks, {}, commands, TestShaderNames(), kSize, picture.tally, picture.receipt);
     REQUIRE_MESSAGE(static_cast<bool>(captured), (captured ? std::string() : captured.error().message));
     picture.image = std::move(*captured);
     REQUIRE(picture.image.pixels.size() == std::size_t{kSize.width} * kSize.height * 4);
@@ -322,7 +323,7 @@ TEST_CASE("sdl_gpu pass2d: the 2D pipeline's pass of a letterboxed camera, end t
     slots.byCamera.resize(1);
     slots.byCamera[0][R::CameraPhase::Transparent].push_back(std::move(*pass));
     R::RenderCommands commands;
-    R::ComposePasses(cameras, slots, commands);
+    R::ComposePasses(cameras, slots, TestShaderNames(), commands);
     const Picture p = Draw(commands);
     CHECK_MESSAGE(p.All(0, 0, 8, 2, R::Color8{0, 0, 0, 255}), "[gp-pipe-bar-top] the bar above");
     CHECK_MESSAGE(p.All(0, 6, 8, 8, R::Color8{0, 0, 0, 255}), "[gp-pipe-bar-bottom] the bar below");
@@ -496,10 +497,10 @@ TEST_CASE("sdl_gpu budget: a common 2D game's frame") {
     G::GPUDevice& device = **made;
     G::FrameTally tally;
     R::RenderFrameReceipt receipt;
-    static_cast<void>(device.Capture({}, {}, commands, R::TargetSize{1280, 720}, tally, receipt));
+    static_cast<void>(device.Capture({}, {}, commands, TestShaderNames(), R::TargetSize{1280, 720}, tally, receipt));
     constexpr int kRuns = 20;
     const auto start = std::chrono::steady_clock::now();
-    for (int i = 0; i < kRuns; ++i) REQUIRE(static_cast<bool>(device.Capture({}, {}, commands, R::TargetSize{1280, 720}, tally, receipt)));
+    for (int i = 0; i < kRuns; ++i) REQUIRE(static_cast<bool>(device.Capture({}, {}, commands, TestShaderNames(), R::TargetSize{1280, 720}, tally, receipt)));
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / kRuns;
     MESSAGE("[gp-budget] driver " << device.DriverName() << ": " << ms << " ms a frame (budget 8 ms, render.zh-Hant.md section 2)");
     CHECK(ms > 0.0);
@@ -532,7 +533,7 @@ TEST_CASE("sdl_gpu budget: a common 2D game's frame") {
         REQUIRE(queued.has_value());
         R::RenderCommands piped;
         piped.passes.push_back(std::move(*queued));
-        REQUIRE(static_cast<bool>(device.Capture({}, {}, piped, R::TargetSize{1280, 720}, tally, receipt)));
+        REQUIRE(static_cast<bool>(device.Capture({}, {}, piped, TestShaderNames(), R::TargetSize{1280, 720}, tally, receipt)));
     }
     const double pipeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pipeStart).count() / kRuns;
     MESSAGE("[gp-budget-pipeline] driver " << device.DriverName() << ": " << pipeMs
@@ -564,7 +565,7 @@ struct TargetCase {
         textures.SetMainSize(size);
         Picture picture;
         R::RenderFrameReceipt receipt;
-        auto captured = Device().Capture(textures.Pending(), {}, commands, size, picture.tally, receipt);
+        auto captured = Device().Capture(textures.Pending(), {}, commands, TestShaderNames(), size, picture.tally, receipt);
         REQUIRE_MESSAGE(static_cast<bool>(captured), (captured ? std::string() : captured.error().message));
         picture.image = std::move(*captured);
         // As render_world's Cleanup: the frame ends with the backend's receipt (kept in the picture as it was written).
@@ -576,7 +577,7 @@ struct TargetCase {
         for (auto it = live.rbegin(); it != live.rend(); ++it) textures.Release(*it);
         G::FrameTally tally;
         R::RenderFrameReceipt receipt;
-        static_cast<void>(Device().Capture(textures.Pending(), {}, R::RenderCommands{}, kSize, tally, receipt));
+        static_cast<void>(Device().Capture(textures.Pending(), {}, R::RenderCommands{}, TestShaderNames(), kSize, tally, receipt));
     }
 };
 
@@ -630,6 +631,7 @@ TEST_CASE("sdl_gpu targets: a pass draws into an 8 x 8 target and a later pass s
     scene.vertices = {{{-1, -1, 0.5F}, {}, {}}, {{1, -1, 0.5F}, {}, {}}, {{1, 1, 0.5F}, {}, {}}, {{-1, 1, 0.5F}, {}, {}}};
     scene.indices = {0, 1, 2, 0, 2, 3};
     scene.instances.push_back(R::Instance3D{{}, kYellow});
+    scene.materials.push_back(UnlitOf(R::TextureId{}));
     scene.draws.push_back(R::Draw3D{{R::MeshId{}, 0, 6, 0, 0, 1}});
     next.passes.push_back(std::move(scene));
     next.passes.push_back(SampleTarget(target, 8, 8));
