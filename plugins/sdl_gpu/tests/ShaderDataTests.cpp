@@ -15,6 +15,8 @@
 
 #include "TestShaders.hpp"
 
+namespace GYO::Plugins::SDLGPU {
+
 namespace G = GYO::Plugins::SDLGPU;
 namespace R = GYO::Engine::Render;
 
@@ -95,3 +97,5 @@ TEST_CASE("sdl_gpu shader data: a shader that breaks its use's ABI is written by
     REQUIRE_FALSE(loaded.has_value());
     CHECK_MESSAGE(loaded.error().code == R::ShaderLoaderCode::AbiMismatch, "[gs-abi-refused] " << loaded.error().message << ": " << loaded.error().detail);
 }
+
+} // namespace GYO::Plugins::SDLGPU

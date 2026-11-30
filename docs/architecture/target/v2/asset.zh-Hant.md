@@ -189,6 +189,7 @@ struct TextureLoader {
 - `State(handle)`：請求級失敗 → `Failed`；Handle 有核心、而視圖裡沒有相同的（id、生命序號）→ `Queued`（本幀剛送出的、舊視圖配新生命、從別的 World 帶來或 Extract 來而建在本 World 上次拉取之後的）；Handle 不指向任何 id → `NotRequested`；其餘照視圖。
 - `Failure(handle)`：`Failed` 背後的失敗（請求級或 id 級），否則空。
 - `Get(handle)`、`Get(AssetRef<U>)`：`Loaded` 且 C++ 型別相合時回 `const T*`，否則空；指標只在這次 System 執行期間有效。父項的連同依賴是 `Complete` 時，非循環、非略過的依賴一定讀得到。
+- `Life(AssetRef<U>)`：參考指的那個 asset 在這份視圖裡的生命序號（同 Handle 的：重新載入是新的序號），讓指同一個值的參考與 Handle 鍵得一樣；視圖裡沒有它的紀錄時是 0（渲染管線線 B2：材質檔的圖與 shader，[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)第 18.11 節）。
 - `SourceDigest(handle)`：SHA-256 的文字；沒算或沒讀檔時空。
 - `Ready(一組 UntypedHandle)` → `AssetReadiness`：`allFinished`（每一筆 `Loaded` 或失敗；`WaitingForLoader`、`Queued` 不算結束）、`complete`（每一筆 `Loaded` 且連同依賴 `Complete`）、`dependenciesFinished`、`loaded`／`failed` 筆數、`failures`（`AssetReadyFailure`：屬於這組的哪個 Handle、父項、id、碼）、`skipped`、`waitingForLoader`、`ids`（整串）。`UntypedHandle` 從任何 `Handle<T>` 隱式轉來。
 - `Unfinished(一組 UntypedHandle)`：還沒結束的筆數。

@@ -1,7 +1,7 @@
 # 總宣告：渲染管線線（`v8-arch-gyo2-render-pipeline`）
 
 更新：2026-11-27（修訂 1：記入使用者的決定，第 12 節）。Owner：渲染管線線的任務卡（GYO2 主會話開）。
-**狀態：總宣告；第 11 節的決定點已由使用者決定（第 12 節），合併等使用者說「合併」。** 第 13 節 A1 小宣告：修訂 1（2026-11-27，設計審查與純淨 Code Review 之後）。 第 14 節 A2 小宣告（2026-11-27；修訂 1：設計審查與純淨 Code Review 之後，第 14.10 節）。 第 15 節 A3 小宣告（2026-11-28；修訂 1 第 15.8 節、修訂 2 第 15.9 節）。 第 16 節 A4 小宣告（2026-11-28；修訂 1 第 16.8 節、修訂 2 第 16.9 節）。 第 17 節 B1 小宣告（2026-11-29；2026-11-30 動工前核准，#392 已合併；實作的補充第 17.11 節、修訂 1 第 17.12 節）。 第 18 節 B2 小宣告（2026-11-30；修訂 1 照 Q-B2-1 A、Q-B2-2 C 改寫；2026-11-30 動工前核准（head 94acd5bf），asset 處理卡合併後才實作；修訂 2 對齊 asset 處理宣告，第 18.10 節末）。 這一階段只寫宣告與分批，不寫實作程式；各批開工前另寫小宣告（判定、測試、突變）。
+**狀態：總宣告；第 11 節的決定點已由使用者決定（第 12 節），合併等使用者說「合併」。** 第 13 節 A1 小宣告：修訂 1（2026-11-27，設計審查與純淨 Code Review 之後）。 第 14 節 A2 小宣告（2026-11-27；修訂 1：設計審查與純淨 Code Review 之後，第 14.10 節）。 第 15 節 A3 小宣告（2026-11-28；修訂 1 第 15.8 節、修訂 2 第 15.9 節）。 第 16 節 A4 小宣告（2026-11-28；修訂 1 第 16.8 節、修訂 2 第 16.9 節）。 第 17 節 B1 小宣告（2026-11-29；2026-11-30 動工前核准，#392 已合併；實作的補充第 17.11 節、修訂 1 第 17.12 節）。 第 18 節 B2 小宣告（2026-11-30；修訂 1 照 Q-B2-1 A、Q-B2-2 C 改寫；2026-11-30 動工前核准（head 94acd5bf），asset 處理卡 #399 合併後開工、實作中；修訂 2 對齊 asset 處理宣告，第 18.10 節末；實作的補充第 18.11 節、審查第 18.12 節）。 這一階段只寫宣告與分批，不寫實作程式；各批開工前另寫小宣告（判定、測試、突變）。
 
 **核心一句**（每一項都拿來對照）：**清單照原樣全做。Engine 只給「只有 Engine 做得到」的機制（畫到哪裡、pass 的先後、材質怎麼接 shader、光與影怎麼算）；PBR、tonemapping、後處理這些是 Engine 給的「預設規則」，作者可以換掉；遊戲自己的 shader、材質參數、哪個模式開哪些效果，是遊戲的資料。**
 
@@ -1283,3 +1283,54 @@ asset 處理的機制（catalog 指來源、組裝轉檔、處理器的登記、
 **asset 處理卡實作時的兩處加法**（2026-11-30 該卡通知；它的宣告第 14 節。已對照 #399 head `f139dffc` 的 [asset 頁](asset.zh-Hant.md)第 10 節核對字面：登記、`gyo_require_content_processor`、命令列契約、部署項的 `settings`、P5 都和本節一致）：(1) 登記多一個必填的 `UNIT <單位>`（「只給帶它的產品」要知道登記者）→ B2 寫 `UNIT sdl_gpu`（第 18.3 節第 1 點已改）；(2) `--inputs` 可寫可不寫 → B2 照原計畫寫（列 `render` 的 `.hlsli`）。兩處都相容，不觸發第 18.8 節的停止條件。另外它的指紋也算 command 裡其他指到檔的參數的雜湊，測試與設計程式的 stage 排在產品的內容目標之後、共用快取——B2 不依賴這兩件。
 
 **命令列的改名**（2026-11-30 asset 處理卡通知；#399 head `b43acbca` 的 [asset 頁](asset.zh-Hant.md)第 10 節）：處理器的 `--inputs` 改名 `--dependencies`（純粹 Code Review 指出和 `--input` 只差一個字母），格式不變、可寫可不寫。本節的字面已跟著改（上一段的「兩處加法」是當時的紀錄，照原字）。另外：處理器的 stdout 與 stderr 合成一道、回 0 時也印出（DXC 的警告看得到）；組裝也查項的 `format`、`settings`——B2 不依賴。
+
+### 18.11 實作時補上或和上面不同的地方（2026-11-30，卡片判；第 18.12 節的審查之後定稿）
+
+照第 18.3 節實作；下面是宣告沒寫到、實作時才定的。第 18.6 節的 DI 照舊（字面在 render 頁補齊）；第 9 點是宣告漏列的改判定，第 10 點動到 world_asset 的公開介面。
+
+1. **`GyoContent.cmake` 提早 include**：`render` 與 `sdl_gpu` 在自己被設定時呼叫登記函式，而 `GyoBuild.cmake` 原本在 Plugin 之後才 include 它（`:125`）、`GyoGameProject.cmake` 只在加 MAIN 執行檔時才 include；沒選遊戲的組態（例：只建測試）登記函式還沒定義。改成 `GyoBuild.cmake` 開頭、`GyoGameProject.cmake` 開頭各 include 一次（`include_guard`；`ProjectCompositionTests.cmake` 單獨 include `GyoGameProject.cmake`）。
+2. **`RenderShaders::Loaded` 的鍵**：`ShaderKey{asset id, life}`，作者持有的以位址（同圖的 `ImageKey`）。材質檔裡的 `AssetRef` 本來拿不到 life，所以 world_asset 的 `AssetView` 加 `Life(AssetRef<U>)`（第 10 點），Handle 與參考指同一個值時鍵相同、同值的材質才併得起來，重新載入是新的 life、新的 id。asset 的值由表複製一份持有（store 只給位址），每個鍵一份。材質檔的圖也照這個鍵（純粹 Code Review H4：原本以 life 0 為鍵，和同一張圖的 Handle 每幀互相驅逐）。
+3. **`RenderShaders::EndFrame` 的位置**：`render_world` 的 `ClearRenderFrame`（Submit 之後的 Cleanup stage），和 `RenderImages::EndFrame` 同一處。放掉的 id 之後 `DataOf` 為空，後端每幀照它放掉（不另外給放掉清單：純粹 Code Review M2，清單只活一幀，`Submit` 提早返回時會遺失）。
+4. **`MeshMaterial3d` 是兩個成員**（`material`：作者持有的值；`file`：材質檔的 asset Handle，指著東西時優先），不是宣告寫的 `variant`：component 裡的 `std::variant<shared_ptr, Handle>` 在 Kernel 的儲存區搬動時觸發 GCC 的 `-Wmaybe-uninitialized` 誤報（`WorldRenderModule.cpp`），使用者 2026-11-29 選 C「不處理、不全域關」（HANDOFF `v8-arch-gyo2-ci-warnings-maybe-uninit`），L1 的警告計數會擋新的。兩個成員都有 `{}` 預設值（`-Wmissing-field-initializers`）。
+5. **「材質是不是內容」只有一處決定**：render 的 `ExtractMaterial` 對遊戲 shader 的材質設 `ExtractedMaterial::fromContent`，`mesh_render` 再對材質檔的材質設；`operator==` 不比它，`AddMaterial` 併的時候取 OR（同值的 C++ 材質與材質檔的材質是同一個 draw，併起來的照資料錯誤處理）。後端只讀這一個位元；全畫面 pass 沒有材質，照 shader 是不是遊戲的（設計審查 B-1、純粹 Code Review H1）。
+6. **介面**：`ShaderIdOf(ShaderRef, view, shaders, space)` 是 `ShaderRef` 變成 id 的唯一出口（全畫面 pass 的作者持有 `ShaderRef` 時也用它；設計審查 S-3）；`MaterialOf(mesh, given, view, fromContent)` 回 `optional`（材質檔沒載好＝不畫）；`ExtractMaterial(..., MaterialReport&)`；`MeshRenderStatus::Materials()` 給最近一次抽取的 `MaterialReport`。遊戲 shader 的 `use` 不是 `material` 時不當材質畫（純粹 Code Review M4）。材質檔的內建 shader 配具名參數在 loader 就拒絕（M7）。
+7. **不符的規則只有一份**：`ShaderAbi.hpp` 的 `MaterialMisfit`、`FullscreenMisfit`（回傳原因或 nullptr），loader 載入時、後端每個 draw 都呼叫（設計審查 S-1、純粹 Code Review M3）；B1 的四個資源數斷言收成「不符而且不是內容 → 斷言」一個。loader 另比對兩個 variant 的參數與貼圖排法（設計審查 S-5 的最小改法、純粹 Code Review H3）；`PackParameters` 不寫超出緩衝的成員（作者自己做的 `ShaderData` 沒經過 loader）。
+8. **工具**：反射只看 space3（`Mesh3D.hlsli` 的頂點 uniform 也留在 fragment 的 SPIR-V 裡，Linux 主機實測）；Engine 的 uniform 以 `ShaderAbi.hpp` 的 `kLinearColourBlock` 認，`linear` 帶 `kLinearVariantDefine`（工具是主機建置、include 不到 render，名字照抄、由 `sdl_gpu.shader_data` 對齊）；其餘的 cbuffer 只能有一個且在 b0。`--dependencies` 列 include 目錄底下的全部檔案、加上 `#include` 從那裡追到的（`../` 出去的；設計審查 S-6）。處理模式不收 `--work`，Metal 的中間檔放在 `--output` 旁邊。檔的格式定義搬到 render 的 `ShaderData.hpp`（設計審查 S-4）。前提實測的證據在主 checkout `build/evidence/v8-arch-gyo2-render-b2/premise-reflection/`。
+9. **宣告漏列的改判定：render 的連結守衛**（`tests/common/render/CMakeLists.txt` 的 `gyo_expect_links(gyo_render ...)`，RD-1）：
+   - 守的性質：render 只連 RD-1 列的單位（Base、kernel、Math、為了型別讀的 Module），沒有 Plugin、SDL、GPU 物件。
+   - 放寬面：允許的清單多 `GYO::Json`（材質檔，第 18.3 節第 7 點、第 18.10 節卡片判第 5 件，使用者已核准「render 的依賴加 json」）。
+   - 收緊面：無。
+   - 另有判定守著：「沒有 Plugin、SDL」不變——json 是 Engine 的 Module，yyjson 只在它的 adapter、PRIVATE 連結（`engine/modules/json/CMakeLists.txt:30`）；清單其餘項目照舊逐一比；SDL-2 的拿掉 Plugin 檢查照跑。
+   - 證據：守衛的 diff 只多一個名字，RD-1 的註解同一個 commit 補上理由。
+10. **world_asset 的 `AssetView::Life(AssetRef<U>)`**（公開介面多一個讀取口，[asset 頁](asset.zh-Hant.md)第 6 節）：從視圖的紀錄讀參考指的 asset 的生命序號，視圖沒有紀錄時 0。比過「`AssetRef` 自己帶 life」（loader 宣告參考時還沒有 life）與「shader 以值的位址為鍵」（重新載入落在同一位址時認錯，設計審查 S-2）。
+11. **材質檔的 `"version": 1` 必填**（宣告的例子沒寫）：同 catalog、處理器表的資料契約都帶版本。`textures` 的 `format` 等 B4（還沒合併）。具名參數的值是 `double`（整數型別要整數、在範圍內，否則不用、計數）。
+12. **測試的輸入**：`test_material_tint`／`_linear`、`test_material_two`／`_linear` 各併成一份原始碼（期待值不動）；新 `test_layout`（13 種參數型別都有、位移不為 0，`[gs-layout*]`：處理器寫的型別值逐一讀回）、`test_bad_abi`（全畫面 shader 多宣告 `LinearColour`：工具照寫、loader 拒絕）；`TimingTests` 的全畫面 pass 改用 `Named("test_invert.frag")`——它的裝置本來就沒拿 `more`，行為和以前相同；測試裡遊戲 shader 的材質照 render 的做法設 `fromContent`。C5 的處理器表用建置層產生表的同一個函式（`_gyo_content_processor_table`；設計審查 S-7 指它在契約外，見第 18.12 節）。
+13. **突變**：`shader_asset_mutations.json` 20 個（門檻 20）。審查後加了「loader 不比兩個 variant」「遊戲 shader 的材質沒標內容」兩個，拿掉「處理器收不認得的 settings 鍵」「截斷回錯的碼」兩個（兩者的測試照舊在：`process_unknown_key`、`[sd-truncated]`），理由寫在檔頭。
+
+### 18.12 設計審查與純粹 Code Review（2026-11-30）
+
+兩份報告在主 checkout `build/evidence/v8-arch-gyo2-render-b2/`：設計審查（Opus／high，`design-review.md`）Blocker 1、Should 7、Nit 3；純粹 Code Review（Fable 5.2／high，`pure-code-review.md`）high 4、medium 8、low 8。範圍 `94c0f2cf..e5c2f28b`；處理在 `6c19575f`。
+
+| 指摘 | 處理 |
+|---|---|
+| 設計 B-1、純淨 H1：`fromContent` 沒人讀，材質檔＋內建 shader 的不符會 abort | 採用：第 18.11 節第 5 點；新 `[gg-builtin-content-misfit-counted]`、`[mt-game-shader-content]`、`[mt-file-builtin-merged]`；突變 `sa-game-shader-not-content`、`sa-merge-from-content-lost` |
+| 設計 S-1、純淨 M3：不符的規則寫了三、四份 | 採用：第 18.11 節第 7 點 |
+| 設計 S-2、純淨 M1、H4：asset 的值三種認法；位址的 ABA；圖的參考 life 0 互相驅逐 | 採用：第 18.11 節第 2、10 點（`AssetView::Life`）；`[rd-loaded-asset-life]`、`[rd-loaded-one-copy]`。純淨 M1 的「表直接持有 store 的 `shared_ptr`、後端不複製碼」不採：要再開 `AssetView` 的另一個口，複製每個鍵一次、成本小 |
+| 設計 S-3：解析 `ShaderRef` 沒有公開出口 | 採用 `ShaderIdOf`；`Loaded(key, …)` 仍公開（測試與 `ShaderIdOf` 用；改成 private 要 render 的標頭互相 include） |
+| 設計 S-4、純淨 H2：格式的規格放在 Plugin、三處各寫一份 | 部分採用：規格搬到 render 的 `ShaderData.hpp`、名字成 `ShaderAbi.hpp` 的常數、後端的格式改 switch、對齊測試涵蓋 13 種型別。不採「render 提供 writer、工具與測試共用」：工具是主機建置、連不到 render；render 的 writer 只給測試用就是「只給測試的放 Engine」（使用者 #387 Q2 的原則） |
+| 設計 S-5、純淨 H3：兩個 variant 的排法只靠處理器保證 | 採用最小改法（loader 比對、`PackParameters` 的界線）。「參數與貼圖提到 `ShaderData` 層」會改已核准的資料形式，**交使用者**（下面「要使用者決定的」） |
+| 設計 S-6、純淨 M8 的 include 掃描 | 採用：第 18.11 節第 8 點 |
+| 設計 S-7：測試用了建置層的內部介面 | 不在本批改（`GyoContent.cmake` 是 asset 處理卡的檔）：後續，交主會話排給 asset 處理線（公開「查處理器命令」與「產生處理器表」的函式） |
+| 設計 N-1、N-2 | 採用（switch；每個鍵複製一次） |
+| 純淨 M2：放掉清單會遺失 | 採用：第 18.11 節第 3 點 |
+| 純淨 M4：`use` 沒人查；貼圖名字沒人用 | `use` 採用（第 6 點）；貼圖名字留著（RC-B2-2 具名貼圖會用，檔的格式不必再改版） |
+| 設計的 Bevy 對照、純淨 M5：每幀重新解析與打包 | 不在本批改：記 RC（render 頁 RC-B2-8），量到再快取 |
+| 純淨 M6：`MeshMaterial3d` 兩個欄位；`MaterialOf` 的 out 參數；`operator==` 略過欄位 | 兩個欄位是 GCC 誤報與使用者的 C（第 18.11 節第 4 點）；後兩者是「內容」只有一處決定的代價，寫在註解 |
+| 純淨 M7：可在載入時判的錯誤 | 內建 shader＋具名參數採用（loader 拒絕）；報告帶 asset id 不採（`MaterialReport` 是「告訴外面發生了什麼」的計數，身分要時另加） |
+| 純淨 M8 其餘（格式字串、以名字認 `LinearColour`、`--output-settings` 必填、手寫 JSON、`Process` 太長、variant 寫死兩種） | 不採：`--output-settings` 是處理器契約的必填參數（asset 頁第 10 節）；以名字認是 ABI 的名字（`ShaderAbi.hpp` 的常數）；variant 的軸是 RC-B1-1／RC-B2-3 |
+| 純淨 L1～L8 | L6 的 `TestShader` 缺檔時失敗並說原因、`[gg-loaded-again]` 不綁數字：採用；其餘不採（風格；L3 的 16 有 `ShaderAbi::ParameterLanes`） |
+
+沒有放寬任何既有判定（第 18.11 節第 9 點是宣告時漏列的連結守衛）。
+
+**要使用者決定的（合併前核准時一起交）**：
+- **S-5 的資料形式**：A（卡片建議）維持現在的形狀（每個 variant 各帶參數與貼圖），loader 比對兩者；B 把參數、參數大小、貼圖名字提到 `ShaderData` 這一層、variant 只留資源數與碼（型別本身表示不出錯的狀態；檔的格式要改版成 version 2、工具與 loader 一起改）。A 的理由：兩個 variant 由同一份原始碼編、工具已保證一致，loader 再比一次；B 是更乾淨的型別，但改已核准的資料形式。
