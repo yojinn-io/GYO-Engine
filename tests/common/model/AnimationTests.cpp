@@ -166,7 +166,18 @@ TEST_CASE("Validate rule 2: BadMesh") {
     SUBCASE("an index out of range") { model.meshes[0].indices[2] = 3; }
     SUBCASE("a position not finite") { model.meshes[0].positions[1].x = std::numeric_limits<float>::infinity(); }
     SUBCASE("a uv not finite") { model.meshes[0].uvs[1].y = std::numeric_limits<float>::quiet_NaN(); }
+    SUBCASE("tangents neither none nor one per position") { model.meshes[0].tangents = {{1, 0, 0, 1}, {1, 0, 0, 1}}; }
+    SUBCASE("a tangent not finite") {
+        model.meshes[0].tangents.assign(3, {1, 0, 0, 1});
+        model.meshes[0].tangents[2][3] = std::numeric_limits<float>::infinity();
+    }
     CHECK(CodeOf(model) == ModelDataCode::BadMesh);
+}
+
+TEST_CASE("Validate: a mesh with a tangent per position is valid") {
+    ModelData model = ValidModel();
+    model.meshes[0].tangents.assign(3, {1, 0, 0, -1});
+    CHECK_MESSAGE(Model::Validate(model).has_value(), "[md-tangents-valid] one tangent per position, or none, is a rule kept");
 }
 
 TEST_CASE("Validate: a mesh with no material and no uvs is valid") {

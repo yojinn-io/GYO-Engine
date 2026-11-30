@@ -740,7 +740,7 @@
    "find": "            return BadSettings(\"unknown member \\\"\" + std::string(member.key) + \"\\\"\");",
    "replace": "            continue;",
    "target": "gyo_model_fbx_tests",
-   "cases": "FbxLoader settings: meshes and textures and nothing else",
+   "cases": "FbxLoader settings: meshes and textures and tangents and nothing else",
    "expect": "materials"
   },
   {
@@ -792,7 +792,7 @@
    "find": "        } else if (member.key == \"textures\") {",
    "replace": "        } else if (false) {",
    "target": "gyo_model_fbx_tests",
-   "cases": "FbxLoader settings: meshes and textures and nothing else",
+   "cases": "FbxLoader settings: meshes and textures and tangents and nothing else",
    "expect": "noTextures\\.has_value\\(\\)"
   },
   {
@@ -906,8 +906,8 @@
     "model MD-1"
    ],
    "file": "engine/modules/model/CMakeLists.txt",
-   "find": "target_link_libraries(gyo_model PRIVATE gyo_ufbx)",
-   "replace": "target_link_libraries(gyo_model PUBLIC gyo_ufbx)",
+   "find": "target_link_libraries(gyo_model PRIVATE gyo_ufbx gyo_mikktspace)",
+   "replace": "target_link_libraries(gyo_model PUBLIC gyo_ufbx PRIVATE gyo_mikktspace)",
    "target": "gyo_model_animation_tests",
    "expect": "gyo_model exposes gyo_ufbx",
    "expect_build_failure": true
@@ -924,6 +924,66 @@
    "target": "gyo_model_animation_tests",
    "expect": "gyo_model links",
    "expect_build_failure": true
+  },
+  {
+   "id": "md-tangent-sign",
+   "what": "MD-2: GenerateTangents's sign turned round (Bevy's flip, for its right-handed space: here the bitangent would point down the texture)",
+   "guards": [
+    "model MD-2",
+    "render-pipeline-declaration 19.6 MD-2",
+    "render-pipeline-declaration 判定 L4"
+   ],
+   "file": "engine/modules/model/src/adapters/mikktspace/MikkTSpace.cpp",
+   "find": "{tangent[0], tangent[1], tangent[2], sign};",
+   "replace": "{tangent[0], tangent[1], tangent[2], -sign};",
+   "target": "gyo_model_tangent_tests",
+   "cases": "GenerateTangents: an upright texture*",
+   "expect": "\\[tg\\-upright\\-bitangent\\]"
+  },
+  {
+   "id": "mf-no-tangents",
+   "what": "MD-6: the FBX loader gives no tangents",
+   "guards": [
+    "model MD-6",
+    "render-pipeline-declaration 19.6 MD-6",
+    "render-pipeline-declaration 判定 L4"
+   ],
+   "file": "engine/modules/model/src/FbxLoader.cpp",
+   "find": "        for (Mesh& mesh : imported->meshes) static_cast<void>(GenerateTangents(mesh));\n",
+   "replace": "",
+   "target": "gyo_model_fbx_tests",
+   "cases": "FbxLoader gives each mesh with uvs MikkTSpace's tangents; none to a mesh without",
+   "expect": "\\[mf\\-tangents\\]"
+  },
+  {
+   "id": "md-tangents-count",
+   "what": "MD-2: Validate takes tangents that are neither none nor one per position",
+   "guards": [
+    "model MD-2",
+    "render-pipeline-declaration 19.6 MD-2",
+    "render-pipeline-declaration 判定 L4"
+   ],
+   "file": "engine/modules/model/src/ModelData.cpp",
+   "find": "        if (!mesh.tangents.empty() && mesh.tangents.size() != vertexCount) {",
+   "replace": "        if (false) {",
+   "target": "gyo_model_animation_tests",
+   "cases": "Validate rule 2: BadMesh",
+   "expect": "BadMesh"
+  },
+  {
+   "id": "mf-tangents-setting-unread",
+   "what": "MD-6: the fbx settings' tangents not read (tangents made whatever the entry says)",
+   "guards": [
+    "model MD-6",
+    "render-pipeline-declaration 19.13",
+    "render-pipeline-declaration 判定 L4"
+   ],
+   "file": "engine/modules/model/src/FbxLoader.cpp",
+   "find": "    if (settings.tangents) {",
+   "replace": "    if (true) {",
+   "target": "gyo_model_fbx_tests",
+   "cases": "FbxLoader gives each mesh with uvs MikkTSpace's tangents; none to a mesh without",
+   "expect": "\\[mf\\-tangents\\-off\\]"
   }
  ]
 }

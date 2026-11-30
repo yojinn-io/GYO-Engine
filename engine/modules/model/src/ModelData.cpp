@@ -1,5 +1,6 @@
 #include "engine/model/ModelData.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <string>
@@ -18,6 +19,9 @@ bool Finite(const float v) noexcept { return std::isfinite(v); }
 bool Finite(const Math::Vec2 v) noexcept { return std::isfinite(v.x) && std::isfinite(v.y); }
 bool Finite(const Math::Vec3 v) noexcept { return Math::IsFinite(v); }
 bool Finite(const Math::Quaternion q) noexcept { return Math::IsFinite(q); }
+bool Finite(const std::array<float, 4>& v) noexcept {
+    return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]) && std::isfinite(v[3]);
+}
 bool Finite(const Math::Matrix4& m) noexcept { return Math::IsFinite(m); }
 bool Finite(const LocalTransform& t) noexcept {
     return Finite(t.translation) && Finite(t.rotation) && Finite(t.scale);
@@ -186,7 +190,10 @@ Base::Result<void, ModelDataFailure> Validate(const ModelData& model) {
         for (const std::uint32_t index : mesh.indices) {
             if (index >= vertexCount) return Fail(ModelDataCode::BadMesh, "an index names a vertex", where);
         }
-        if (!AllFinite(mesh.positions) || !AllFinite(mesh.normals) || !AllFinite(mesh.uvs)) {
+        if (!mesh.tangents.empty() && mesh.tangents.size() != vertexCount) {
+            return Fail(ModelDataCode::BadMesh, "a mesh has a tangent per position or none", where);
+        }
+        if (!AllFinite(mesh.positions) || !AllFinite(mesh.normals) || !AllFinite(mesh.uvs) || !AllFinite(mesh.tangents)) {
             return Fail(ModelDataCode::BadMesh, "a mesh's vertex values are finite", where);
         }
         if (auto r = CheckMeshSkin(mesh, model.skins, where); !r) return r;
