@@ -2824,7 +2824,7 @@
    "id": "pvp-marker-first-shown",
    "what": "the hit marker shows the record seen first (before this Client looked)",
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "        seen_ = true;\n        tick_ = shotTick;\n        return;",
+   "find": "        seen_ = true;\n        tick_ = shotTick;\n        return false;",
    "replace": "        seen_ = true;\n        tick_ = 0;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit marker*",
@@ -2837,8 +2837,8 @@
    "id": "pvp-marker-replayed",
    "what": "a later state of the same shot shows the marker again",
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "    if (shotTick <= tick_) return;",
-   "replace": "    if (shotTick < tick_) return;",
+   "find": "    if (shotTick <= tick_) return false;",
+   "replace": "    if (shotTick < tick_) return false;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit marker*",
    "expect": "alpha",
@@ -2850,8 +2850,8 @@
    "id": "pvp-marker-miss-clears",
    "what": "a newer miss takes the shown marker away",
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "    if (!hit) return;\n    active_ = true;",
-   "replace": "    active_ = hit;\n    if (!hit) return;",
+   "find": "    if (!hit) return false;\n    active_ = true;",
+   "replace": "    active_ = hit;\n    if (!hit) return false;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit marker*",
    "expect": "alpha",
@@ -2863,8 +2863,8 @@
    "id": "pvp-marker-no-head",
    "what": "a head hit shows the body's marker",
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "shot->part == sim::HitPart::Head, now);",
-   "replace": "false, now);",
+   "find": "shot->part == sim::HitPart::Head, now)) h.marked = *shot;",
+   "replace": "false, now)) h.marked = *shot;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own shot that hits*",
    "expect": "pvp-hit-marker-head",
@@ -5671,7 +5671,7 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (!label.label.empty() && aimed->target == id) one.nameAlpha = present::AimedNameAlpha(aimed->last, now, s);",
+   "find": "        if (aimed->target == id) one.nameAlpha = present::AimedNameAlpha(aimed->last, now, s);",
    "replace": "        if (!label.label.empty()) one.nameAlpha = 1.0F;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a name shows only while*",
@@ -5827,8 +5827,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
-   "find": " &&\n               victimHits->attacker == shooter;",
-   "replace": ";",
+   "find": "victimHits->tick == shot.tick && victimHits->attacker == shooter;",
+   "replace": "victimHits->tick == shot.tick;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: hit marks: a player that died*",
    "expect": "pvp-kill-attacker"
@@ -5840,7 +5840,7 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
-   "find": "victim->lifeTick == shot.tick && ",
+   "find": "victim->lifeTick == shot.tick &&\n               ",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: hit marks: a player that died*",
@@ -5866,24 +5866,11 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "    if (!active_ || kill_ || shotTick != markedTick_ || shotTick != tick_) return;",
+   "find": "    if (!active_ || kill_ || shotTick != markedTick_) return;",
    "replace": "    if (!active_ || kill_) return;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit marker: a kill confirmed*",
    "expect": "pvp-kill-marker-old-shot"
-  },
-  {
-   "id": "pvp-kill-marker-after-newer",
-   "what": "a shot's kill is confirmed after a newer shot",
-   "guards": [
-    "overhead-ui-followup-declaration 3.1"
-   ],
-   "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "    if (!active_ || kill_ || shotTick != markedTick_ || shotTick != tick_) return;",
-   "replace": "    if (!active_ || kill_ || shotTick != markedTick_) return;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "Hit marker: a kill confirmed*",
-   "expect": "pvp-kill-marker-newer-shot"
   },
   {
    "id": "pvp-kill-marker-late-taken",
@@ -5931,7 +5918,7 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "            h.marker.ConfirmKill(shot->tick, now, screen->presentation->hitFeedback);\n",
+   "find": "        h.marker.ConfirmKill(h.marked->tick, now, screen->presentation->hitFeedback);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own shot that kills*",
@@ -5949,6 +5936,45 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit feedback settings: the kill*",
    "expect": "pvp-kill-settings"
+  },
+  {
+   "id": "pvp-kill-marked-follows-newest",
+   "what": "the newest shot, not the marked one, is asked whether it killed",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now)) h.marked = *shot;",
+   "replace": "    if (shot != nullptr) {\n        h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now);\n        h.marked = *shot;\n    }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an own shot that kills*",
+   "expect": "pvp-kill-marker-rapid-fire"
+  },
+  {
+   "id": "pvp-kill-target-unwired",
+   "what": "the HUD asks no target's state",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                             targets.Get<PW::TargetState>(h.marked->target))) {",
+   "replace": "                             nullptr)) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a nameless target in front*",
+   "expect": "pvp-kill-target-client"
+  },
+  {
+   "id": "pvp-overhead-aim-occluders-ignored",
+   "what": "the crosshair passes what is drawn in front",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), characters->shapes);",
+   "replace": "    const K::EntityId on = AimedAt(*ray, kFar, Occluders{}, characters->shapes);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a nameless target in front*",
+   "expect": "pvp-overhead-aim-blocked"
   }
  ]
 }

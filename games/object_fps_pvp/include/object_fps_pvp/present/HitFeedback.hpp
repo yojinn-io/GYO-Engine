@@ -111,9 +111,9 @@ private:
 // The hit marker of the own shots (the HUD's X beside the crosshair, as in COD): the own player's last judged shot
 // (the Match's ShotRecord), by its tick. A newer shot that hit (it named a player or a Shootable) shows it, in the
 // head colour for a head; a newer miss does not take a shown marker away; the first record seen (a join, a screen) is
-// not shown. That the shot killed may be learnt a little later than the shot (the target's state comes in its own
-// part): confirmed while the marker of that shot still shows and no newer shot came, it turns into the kill's, shown
-// from then for the kill's seconds.
+// not shown. That the marked shot killed may be learnt a little later than the shot (the target's state comes in its
+// own part, maybe after a newer shot of the own): confirmed while that shot's marker still shows, it turns into the
+// kill's, shown from then for the kill's seconds.
 struct HitMarkerSample final {
     float alpha{};
     bool head{};
@@ -121,7 +121,8 @@ struct HitMarkerSample final {
 };
 class HitMarker final {
 public:
-    void Observe(std::uint64_t shotTick, bool hit, bool head, double nowSeconds) noexcept;
+    // Whether this shot is now the marked one.
+    bool Observe(std::uint64_t shotTick, bool hit, bool head, double nowSeconds) noexcept;
     // The shot of shotTick killed what it hit.
     void ConfirmKill(std::uint64_t shotTick, double nowSeconds, const HitFeedbackSettings& settings) noexcept;
     [[nodiscard]] HitMarkerSample Sample(double nowSeconds, const HitFeedbackSettings& settings) const noexcept;

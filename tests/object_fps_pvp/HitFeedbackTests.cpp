@@ -255,7 +255,7 @@ TEST_CASE("Hit marker: a kill confirmed while its shot's marker shows turns it i
     const double kill = settings.hitMarker.kill.seconds;
     HitMarker m;
     m.Observe(10, false, false, 0.0);  // the first record seen
-    m.Observe(14, true, false, 1.0);
+    CHECK_MESSAGE(m.Observe(14, true, false, 1.0), "[pvp-kill-marker-marked] a newer hit is the marked shot");
     CHECK_FALSE(m.Sample(1.0, settings).kill);
     // Confirmed a frame later (the target's state came after the shot's).
     m.ConfirmKill(14, 1.02, settings);
@@ -275,10 +275,10 @@ TEST_CASE("Hit marker: a kill confirmed while its shot's marker shows turns it i
     m.Observe(30, true, false, 8.0);
     m.ConfirmKill(20, 8.0, settings);
     CHECK_MESSAGE(!m.Sample(8.0, settings).kill, "[pvp-kill-marker-old-shot]");
-    // After a newer shot (a miss) the hit's kill is not confirmed.
+    // After a newer shot that missed (the marked shot's marker still shows) its kill is still confirmed: rapid fire.
     m.Observe(31, false, false, 8.01);
     m.ConfirmKill(30, 8.02, settings);
-    CHECK_MESSAGE(!m.Sample(8.02, settings).kill, "[pvp-kill-marker-newer-shot]");
+    CHECK_MESSAGE(m.Sample(8.02, settings).kill, "[pvp-kill-marker-after-miss]");
     // Confirmed after the shot's marker went away: not shown.
     m.Observe(40, true, false, 10.0);
     m.ConfirmKill(40, 10.0 + marker, settings);

@@ -53,6 +53,8 @@ TEST_CASE("client: hit marks: a player that died at the shot's tick by the shoot
     CHECK(!KilledBy(kShooter, shot, &dead, &earlier, nullptr));
     // Its states not received yet: not (yet) a kill.
     CHECK(!KilledBy(kShooter, shot, nullptr, nullptr, nullptr));
+    // The shot's kind says where to look: a player's death does not make a World shot a kill.
+    CHECK_MESSAGE(!KilledBy(kShooter, ShotAt(kVictim, sim::ShotHitKind::World), &dead, &mine, nullptr), "[pvp-kill-by-kind]");
     // A miss names no one.
     CHECK_MESSAGE(!KilledBy(kShooter, ShotAt(0, sim::ShotHitKind::Miss), &dead, &mine, nullptr), "[pvp-kill-miss]");
 }

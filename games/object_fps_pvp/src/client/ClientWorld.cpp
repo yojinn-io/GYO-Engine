@@ -348,8 +348,10 @@ struct ClientHud final {
     present::LocalHitFeedback feedback;
     // This frame's hit feedback (ShowHud samples it; PlaceCamera shakes the camera by it).
     present::HitFeedbackSample sample;
-    // The own shots' hit marker (ShowHud observes the own ShotRecord).
+    // The own shots' hit marker (ShowHud observes the own ShotRecord), and the shot it marks (asked whether it killed
+    // until its marker goes, though newer shots come).
     present::HitMarker marker;
+    std::optional<PW::ShotRecord> marked;
 };
 void HashValue(K::Hasher&, const ClientHud&) {}
 
@@ -849,9 +851,11 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     // Each shown player's pose this frame.
     std::map<K::EntityId, std::vector<Math::Matrix4>> modelSpace;
     std::map<K::EntityId, const PW::PlayerBody*> bodies;
+    std::set<K::EntityId> living;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
                         const PW::HitRecord& hits) {
         if (owner.userId == user->userId) return;
+        if (combat.life == sim::LifeState::Alive) living.insert(id);
         sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, *rules, seen, step);
         input.seconds = shownTick * static_cast<double>(step) / 1e9;
         sim::Locomotion& locomotion = characters->locomotion[id];
@@ -863,13 +867,13 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         bodies[id] = &body;
     });
     // The hit shapes, from the same pose (the shapes the Match judges a shot on: port inventory PV2): the head's middle
-    // for the label, every shape for the crosshair.
+    // for the label, a living player's every shape for the crosshair (a shot passes the dead: JudgeShots).
     characters->heads.clear();
     characters->shapes.clear();
     for (const auto& [id, nodes] : modelSpace) {
         for (const character::HitShape& shape : character::PlaceHitShapes(rig, nodes, bodies[id]->feet, bodies[id]->yaw)) {
-            if (shape.part == sim::HitPart::Head && characters->heads.count(id) == 0) characters->heads[id] = (shape.a + shape.b) * 0.5F;
-            characters->shapes.push_back(AimShape{shape.a, shape.b, shape.radius, id});
+            if (shape.part == sim::HitPart::Head) characters->heads.try_emplace(id, (shape.a + shape.b) * 0.5F);
+            if (living.count(id) != 0) characters->shapes.push_back(AimShape{shape.a, shape.b, shape.radius, id});
         }
     }
     for (auto it = characters->locomotion.begin(); it != characters->locomotion.end();) {
@@ -1041,7 +1045,8 @@ K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user,
                         K::Res<ClientScreen> screen,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>,
                                  K::Read<PW::ShotRecord>> players,
-                        K::Query<K::Read<PW::TargetState>> targets, K::Res<InteractionPrompt> prompt, K::Query<K::Write<R::Sprite>> sprites,
+                        K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> victims, K::Query<K::Read<PW::TargetState>> targets,
+                        K::Res<InteractionPrompt> prompt, K::Query<K::Write<R::Sprite>> sprites,
                         K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
     ClientHud& h = hud.Get();
     if (!h.font) {
@@ -1079,14 +1084,12 @@ K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user,
     h.sample = feedback;
     // A hit on what a shot answers for is marked: the shot named it (a player, or a Shootable: overhead-ui declaration
     // 3.5), as the labels' bars count it (NoteOwnHits).
-    if (shot != nullptr) {
-        h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now);
-        // A kill turns it red (overhead-ui-followup declaration 2.2: K1 (a), from the Match's states, which may come a
-        // frame or two after the shot's).
-        if (KilledBy(ownId, *shot, players.Get<PW::PlayerCombat>(shot->target), players.Get<PW::HitRecord>(shot->target),
-                             targets.Get<PW::TargetState>(shot->target))) {
-            h.marker.ConfirmKill(shot->tick, now, screen->presentation->hitFeedback);
-        }
+    if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now)) h.marked = *shot;
+    // A kill turns it red (overhead-ui-followup declaration 2.2: K1 (a), from the Match's states, which may come a few
+    // frames after the shot's, after a newer shot too).
+    if (h.marked && KilledBy(ownId, *h.marked, victims.Get<PW::PlayerCombat>(h.marked->target), victims.Get<PW::HitRecord>(h.marked->target),
+                             targets.Get<PW::TargetState>(h.marked->target))) {
+        h.marker.ConfirmKill(h.marked->tick, now, screen->presentation->hitFeedback);
     }
     if (auto marker = shapes.GetMut<R::Shape2d>(kHitMarker)) {
         marker.Get() = HitMarkerShape(screen->presentation->hitFeedback.hitMarker, h.marker.Sample(now, screen->presentation->hitFeedback));
@@ -1415,7 +1418,7 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         const auto last = hits->last.find(id);
         one.barAlpha = present::OverheadBarAlpha(label.bar, label.health, last != hits->last.end() ? std::optional<double>(last->second) : std::nullopt,
                                                  now, s);
-        if (!label.label.empty() && aimed->target == id) one.nameAlpha = present::AimedNameAlpha(aimed->last, now, s);
+        if (aimed->target == id) one.nameAlpha = present::AimedNameAlpha(aimed->last, now, s);
         one.nameScale = present::NameScale(Math::Distance(eyeAt, label.anchor), s);
         if (one.nameAlpha <= 0.0F && one.barAlpha <= 0.0F) return;
         const OverheadPlacement placement = PlaceOverhead(*world, eye, *flat, flatEye, label.anchor, view, id);

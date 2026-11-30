@@ -8,9 +8,9 @@
 namespace object_fps_pvp::client {
 
 // Whether the shooter's judged shot killed what it hit, from what the Match judged and sent (the Client judges no
-// shot): a player that died at the shot's tick by the shooter's hit (its HitRecord of that tick names the shooter: of
-// two shots on one player in one step only the one that took its last health is its death's), or a target that broke
-// at the shot's tick. The target's state may be absent (not received yet, not that kind): not a kill.
+// shot), by the shot's kind: a player hit that died at the shot's tick by the shooter's hit (its HitRecord of that
+// tick names the shooter: of two shots on one player in one step only the one that took its last health is its
+// death's), or a Shootable met (a target) that broke at the shot's tick. A state not received yet: not a kill.
 [[nodiscard]] bool KilledBy(GYO::Kernel::EntityId shooter, const world::ShotRecord& shot, const world::PlayerCombat* victim,
                             const world::HitRecord* victimHits, const world::TargetState* target) noexcept;
 
