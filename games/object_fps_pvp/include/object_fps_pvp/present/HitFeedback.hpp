@@ -34,16 +34,21 @@ struct HitFeedbackSettings final {
         double seconds{};
     } shake;
     // The hit marker: an X around the crosshair when the own shot hits a player, four strokes from gapPixels to
-    // gapPixels + lengthPixels out along the diagonals, thicknessPixels wide; headColor for a head.
+    // gapPixels + lengthPixels out along the diagonals, thicknessPixels wide; headColor for a head; the kill's colour
+    // for its seconds when the shot killed (over the head's).
     struct HitMarker final {
         float gapPixels{}, lengthPixels{}, thicknessPixels{};
         std::array<float, 3> color{};
         std::array<float, 3> headColor{};
         double seconds{};
+        struct Kill final {
+            std::array<float, 3> color{};
+            double seconds{};
+        } kill;
     } hitMarker;
 };
 
-// Parses ui/hit_feedback.json (version 2); nullopt with an error otherwise.
+// Parses ui/hit_feedback.json (version 3); nullopt with an error otherwise.
 [[nodiscard]] std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& text, std::string& error);
 
 // The hits a player took in its current life: which life it is, and how many
@@ -106,21 +111,28 @@ private:
 // The hit marker of the own shots (the HUD's X beside the crosshair, as in COD): the own player's last judged shot
 // (the Match's ShotRecord), by its tick. A newer shot that hit (it named a player or a Shootable) shows it, in the
 // head colour for a head; a newer miss does not take a shown marker away; the first record seen (a join, a screen) is
-// not shown.
+// not shown. That the shot killed may be learnt a little later than the shot (the target's state comes in its own
+// part): confirmed while the marker of that shot still shows and no newer shot came, it turns into the kill's, shown
+// from then for the kill's seconds.
 struct HitMarkerSample final {
     float alpha{};
     bool head{};
+    bool kill{};
 };
 class HitMarker final {
 public:
     void Observe(std::uint64_t shotTick, bool hit, bool head, double nowSeconds) noexcept;
+    // The shot of shotTick killed what it hit.
+    void ConfirmKill(std::uint64_t shotTick, double nowSeconds, const HitFeedbackSettings& settings) noexcept;
     [[nodiscard]] HitMarkerSample Sample(double nowSeconds, const HitFeedbackSettings& settings) const noexcept;
 
 private:
     bool seen_{};
     std::uint64_t tick_{};
     bool active_{};
+    std::uint64_t markedTick_{};
     bool head_{};
+    bool kill_{};
     double startSeconds_{};
 };
 

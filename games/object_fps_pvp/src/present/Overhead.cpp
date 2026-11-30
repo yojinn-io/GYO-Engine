@@ -3,6 +3,7 @@
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "data/JsonFields.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -52,7 +53,7 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
         OverheadSettings settings;
         settings.headClearanceMetres = static_cast<float>(data::Number(data::Member(json, "head_clearance_metres"), "head_clearance_metres"));
         if (!std::isfinite(settings.headClearanceMetres) || settings.headClearanceMetres < 0) {
@@ -61,6 +62,12 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
         const auto name = data::AsObject(data::Member(json, "name"), "name");
         settings.textPixels = Positive(name, "text_pixels");
         settings.nameColor = Color(data::Member(name, "color"), "name.color");
+        const auto aim = data::AsObject(data::Member(name, "aim"), "name.aim");
+        settings.aimLingerSeconds = Seconds(aim, "linger_seconds");
+        settings.aimFadeSeconds = Seconds(aim, "fade_seconds");
+        const auto scale = data::AsObject(data::Member(name, "scale"), "name.scale");
+        settings.scaleFullMetres = Positive(scale, "full_metres");
+        settings.scaleMinimum = Fraction(scale, "min_scale", false);
         const auto bar = data::AsObject(data::Member(json, "bar"), "bar");
         settings.barWidthPixels = Positive(bar, "width_pixels");
         settings.barHeightPixels = Positive(bar, "height_pixels");
@@ -98,6 +105,20 @@ float OverheadBarAlpha(const OverheadPolicy policy, const std::optional<float> h
     const double fading = since - settings.holdSeconds;
     if (fading >= settings.fadeSeconds) return 0.0F;
     return static_cast<float>(1.0 - fading / settings.fadeSeconds);
+}
+
+float AimedNameAlpha(const std::optional<double> lastAimed, const double nowSeconds, const OverheadSettings& settings) noexcept {
+    if (!lastAimed) return 0.0F;
+    const double since = nowSeconds - *lastAimed;
+    if (since <= settings.aimLingerSeconds) return 1.0F;
+    const double fading = since - settings.aimLingerSeconds;
+    if (fading >= settings.aimFadeSeconds) return 0.0F;
+    return static_cast<float>(1.0 - fading / settings.aimFadeSeconds);
+}
+
+float NameScale(const float distanceMetres, const OverheadSettings& settings) noexcept {
+    if (!(distanceMetres > settings.scaleFullMetres)) return 1.0F;
+    return std::max(settings.scaleFullMetres / distanceMetres, settings.scaleMinimum);
 }
 
 } // namespace object_fps_pvp::present

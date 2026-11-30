@@ -422,3 +422,64 @@ side chat 轉主會話，主會話記進 HANDOFF、轉給這張卡。**不是動
 出處：HANDOFF `v8-arch-gyo2-overhead-ui-followup-n`、`v8-arch-gyo2-overhead-ui-followup-k1-k2`（gyo2 335feb23）。
 
 **動工**：等使用者本人在主會話核准（確認、R、S）。
+
+使用者 2026-11-30 在主會話對修訂 1（1da45446）說「核准」（HANDOFF `v8-arch-gyo2-overhead-ui-followup-approved`）。主會話問的是「平常不顯示名字，準心對到人才顯示，名字會隨距離縮小，不能拿來找人」這個理解對不對，使用者引用這句後回「核准」，所以第 1.4 節的理解也一起確認。R、S 照推薦（R-a＋停留、S1）。基準 `gyo2` b15a9443（merge 進分支：f43d2177）。
+
+## 10. 實作時和宣告不同的地方（第 1、2 步）
+
+| # | 宣告寫的 | 實作 | 理由 |
+|---|---|---|---|
+| 1 | 第 1、2 步分開做 | 兩步一起寫、一起在 Linux 跑一次（commit 照步分開） | 兩步都改 `ClientWorld.cpp`，基準版建置要約 40 分鐘；一起跑才能一次看完哪些既有判定會變 |
+| 2 | `AimedName` 記「命中的東西有 `Overhead`」 | 命中的東西有 `Overhead` **而且名字不是空的**才算瞄到 | 沒有名字的靶子（101、102）被瞄到時不該讓上一個名字立刻消失；那一刻沒有名字可以顯示 |
+| 3 | 第 3 節「#372 的名字測試判定會變」（預先列了三個） | **四個都沒有失敗**，斷言不用改（第 11.3 節） | 那些測試裡對手或靶子本來就站在正前方，準心剛好壓在上面 |
+| 4 | K3「死亡晚到」 | 測試裡 Match 端的死亡要設 `respawnTick`，否則 `RespawnPlayers` 同一步就讓它復活 | 測試的寫法；產品程式不變 |
+| 5 | 突變 `pvp-overhead-aim-last-met` 的期望 `pvp-overhead-aim-front` | 期望改成新的 `pvp-overhead-aim-tie`（同距離時牆優先） | `CastRay` 已經用目前最近的距離當上限，`hit->t < nearest` 只在**同距離**時有作用；前後兩個人的測試殺不到它。用軸對齊的牆和長方體（兩個面都在 z＝5，t 剛好是 5.0）釘住 |
+
+## 11. 改判定的檢證（第 1 步之前，交使用者看過再改）
+
+實際跑的結果（Linux gcc-14，`ci-linux`；證據在主 checkout `build/evidence/gyo2-overhead-ui-followup/`）：
+
+- `test-s12.log`（實作後第一次跑）：logic 的兩個設定檔測試失敗；新加的兩個整合測試失敗（測試本身的寫法，已修，第 10 節第 4 列與 N5 的距離）。**#372 的名字測試沒有失敗。**
+- `test-s12e.log`（修完新測試後）：client 4/4 通過；logic 只剩下面兩個設定檔測試失敗。
+
+### 11.1 `tests/object_fps_pvp/OverheadTests.cpp:51`（`Overhead settings come from the product file …`）
+
+要改的一行：`{"\"version\": 1", "\"version\": 2", "version"}` → `{"\"version\": 2", "\"version\": 1", "version"}`。
+
+1. **守的性質**：「不支援的 `version` 會被拒絕，錯誤訊息說是 `version`」（`[pvp-overhead-settings]`、`[pvp-overhead-settings-named]`）。
+2. **緩的面**：沒有。原本把出貨檔的 1 改成 2 來造一個不支援的版本；出貨檔升到 2 之後，找不到 `"version": 1`，`REQUIRE` 先失敗（`test-s12.log` 第 21～25 行）。
+3. **緊的面**：改成把 2 改成 1：舊版本（v1）也被拒絕，等於多守了「不讀舊格式」（宣告第 7 節卡片自判「舊版讀取失敗」）。
+4. **緩掉的性質由誰守**：沒有緩掉的性質。
+5. **根據與證據**：宣告第 1.7 節（`version` 2）；`test-s12.log`、`test-s12e.log`。這個測試迴圈裡新加的 7 列（`name.aim`、`name.scale` 的欄）是新增，不是改判定。
+
+### 11.2 `tests/object_fps_pvp/HitFeedbackTests.cpp:56`、`:60`（`Hit feedback settings come from the product file …`）
+
+要改的兩列：
+
+- `{"\"version\": 2", "\"version\": 1"}` → `{"\"version\": 3", "\"version\": 2"}`
+- `{"\"head_color\": [1.0, 0.25, 0.2]", "\"head_color\": [1.0, 0.25]"}` → `{"\"head_color\": [1.0, 0.85, 0.2]", "\"head_color\": [1.0, 0.85]"}`
+
+1. **守的性質**：不支援的版本被拒絕；`head_color` 不是三個數時被拒絕。
+2. **緩的面**：沒有。出貨檔升到 3、`head_color` 換成黃（K2 (a)）之後，舊的字串找不到，`REQUIRE` 先失敗（`test-s12.log` 第 13～17 行），後面的列根本沒跑到。
+3. **緊的面**：版本那一列同 11.1（v2 也被拒絕）。
+4. **緩掉的性質由誰守**：沒有緩掉的性質。`head_color` 的顏色值本身沒有測試寫死（`[pvp-hit-marker-head]` 從讀到的設定取色，`ClientTests.cpp:937`）。
+5. **根據與證據**：宣告第 2.6 節（`version` 3、`head_color` 黃）、HANDOFF `-k1-k2`；`test-s12.log`。
+
+### 11.3 #372 的名字測試（不改）
+
+宣告第 3 節預先列的 `ClientTests.cpp` 的三個（`the other player's name stands over its head …`、`an always target shows its name and its bar before any hit`、`what is drawn hides a name …`）和 `turned away the name hides …`：**斷言一行都不改，全部通過**（`test-s12e.log`）。
+
+- 它們的意思變了一點：名字出現，現在是因為**準心剛好壓在對手或靶子上**（站在正前方），不是「看得到就顯示」。斷言本身仍然成立，所以不算改判定。
+- 「沒瞄到就沒有名字」由新的 N5（`[pvp-overhead-unaimed-hides]`）、N6（`[pvp-overhead-target-unaimed]`）守。
+- 擋住：名字現在有兩道關（瞄準射線先碰到牆就瞄不到；`PlaceOverhead` 的遮蔽照舊）。擔心的是「拿掉其中一道，舊測試還是會過」，所以把殺過舊遮蔽突變的測試全部重跑：**#372 的 23 條 `pvp-overhead-*`（`settings-unchecked` 等 11.4）與 6 條 `pvp-marker-*` 全部仍然被殺**（`mut1.log`）。D184 的「殺它的測試被改」這一條也在這次涵蓋到。
+
+### 11.4 要等改完才能跑的突變
+
+- `pvp-overhead-settings-unchecked`（既有）、`pvp-overhead-name-settings-unchecked`（新）：靠 11.1 的測試；改完後跑。
+
+### 11.5 突變的結果（到目前為止）
+
+- 新加 22 條（1 條等 11.4）：跑的 21 條在 `mut1.log` 先是 19/21（存活 2 條：`pvp-overhead-name-no-linger`、`pvp-overhead-aim-last-met`）→ 補了測試（停留的一半；同距離時牆優先）後 2/2 被殺（`mut2.log`、`mut3.log`），21/21。
+- 既有的 29 條（`mut1.log` 前 29 行）29/29 被殺。
+- 既有的 `pvp-marker-never-fades`、`pvp-overhead-hidden-shown`：改到的行換了，`find` 照新的行重寫，都被殺。
+- 警告：增量建置 0 個 `warning:`；`warning_gate.py check --platform linux-x64` 通過（`build-inc.log`、`warn-base.txt`）。

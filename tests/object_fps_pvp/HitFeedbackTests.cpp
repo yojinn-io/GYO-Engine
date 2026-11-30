@@ -248,3 +248,66 @@ TEST_CASE("Hit marker: a newer own shot that hit a player shows it, the head in 
     CHECK(marker.Sample(5.05, settings).alpha > 0.0F);
     CHECK(marker.Sample(5.05, settings).head);
 }
+
+TEST_CASE("Hit marker: a kill confirmed while its shot's marker shows turns it into the kill's, for the kill's seconds") {
+    const HitFeedbackSettings settings = ProductSettings();
+    const double marker = settings.hitMarker.seconds;
+    const double kill = settings.hitMarker.kill.seconds;
+    HitMarker m;
+    m.Observe(10, false, false, 0.0);  // the first record seen
+    m.Observe(14, true, false, 1.0);
+    CHECK_FALSE(m.Sample(1.0, settings).kill);
+    // Confirmed a frame later (the target's state came after the shot's).
+    m.ConfirmKill(14, 1.02, settings);
+    const HitMarkerSample confirmed = m.Sample(1.02, settings);
+    CHECK_MESSAGE(confirmed.kill, "[pvp-kill-marker]");
+    CHECK(confirmed.alpha == doctest::Approx(1.0F));
+    // Shown for the kill's seconds from the confirmation.
+    CHECK_MESSAGE(m.Sample(1.02 + kill / 2, settings).alpha == doctest::Approx(0.5F), "[pvp-kill-marker-seconds]");
+    CHECK(m.Sample(1.02 + kill, settings).alpha == 0.0F);
+    // A kill on the head: still the kill's (the head kept for the sample).
+    m.Observe(20, true, true, 5.0);
+    CHECK_FALSE(m.Sample(5.0, settings).kill);
+    m.ConfirmKill(20, 5.0, settings);
+    CHECK(m.Sample(5.0, settings).kill);
+    CHECK(m.Sample(5.0, settings).head);
+    // An older shot's confirmation: nothing.
+    m.Observe(30, true, false, 8.0);
+    m.ConfirmKill(20, 8.0, settings);
+    CHECK_MESSAGE(!m.Sample(8.0, settings).kill, "[pvp-kill-marker-old-shot]");
+    // After a newer shot (a miss) the hit's kill is not confirmed.
+    m.Observe(31, false, false, 8.01);
+    m.ConfirmKill(30, 8.02, settings);
+    CHECK_MESSAGE(!m.Sample(8.02, settings).kill, "[pvp-kill-marker-newer-shot]");
+    // Confirmed after the shot's marker went away: not shown.
+    m.Observe(40, true, false, 10.0);
+    m.ConfirmKill(40, 10.0 + marker, settings);
+    CHECK_MESSAGE(!m.Sample(10.0 + marker, settings).kill, "[pvp-kill-marker-late]");
+    // The first record seen, a kill: never shown.
+    HitMarker fresh;
+    fresh.Observe(50, true, false, 12.0);
+    fresh.ConfirmKill(50, 12.0, settings);
+    CHECK_MESSAGE(fresh.Sample(12.0, settings).alpha == 0.0F, "[pvp-kill-marker-first-record]");
+}
+
+TEST_CASE("Hit feedback settings: the kill's colour and seconds") {
+    const HitFeedbackSettings settings = ProductSettings();
+    CHECK(settings.hitMarker.kill.seconds == doctest::Approx(0.6));
+    CHECK(settings.hitMarker.kill.color != settings.hitMarker.color);
+    CHECK(settings.hitMarker.kill.color != settings.hitMarker.headColor);
+    const auto text = ProductSettingsText();
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+             {"\"kill\"", "\"killed\""},
+             {"\"color\": [1.0, 0.15, 0.1]", "\"color\": [1.0, 0.15]"},
+             {"\"color\": [1.0, 0.15, 0.1]", "\"color\": [1.0, 1.15, 0.1]"},
+             {"\"seconds\": 0.6 } }", "\"seconds\": 0 } }"}}) {
+        CAPTURE(to);
+        auto changed = text;
+        const auto at = changed.find(from);
+        REQUIRE(at != std::string::npos);
+        changed.replace(at, from.size(), to);
+        std::string error;
+        CHECK_MESSAGE(!ParseHitFeedbackSettings(changed, error), "[pvp-kill-settings]");
+        CHECK_FALSE(error.empty());
+    }
+}
