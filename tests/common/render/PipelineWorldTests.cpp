@@ -906,8 +906,9 @@ TEST_CASE("render_extract: a material file and a C++ material of one value are o
     const auto shader = requests.Load<R::ShaderData>(GYO::Engine::Asset::AssetId("shader.panel"));
     R::Mesh3d mesh;
     mesh.model = HeldTriangle(1.0F);
-    // 2: the material file. 3: a C++ material of its value (the shader asset by its Handle, tint by name). 4: named
-    // parameters for a built-in shader. 5: the game shader with a name it has no member for.
+    // 2: a C++ material (the shader asset by its Handle, tint by name). 3: the material file of its value (after it in
+    // entity order: one material, still the data's). 4: named parameters for a built-in shader. 5: the game shader with
+    // a name it has no member for.
     const auto cxx = [&](R::ShaderRef ref, std::vector<R::NamedParameter> named) {
         auto material = std::make_shared<R::Material3d>();
         material->shader = std::move(ref);
@@ -918,8 +919,8 @@ TEST_CASE("render_extract: a material file and a C++ material of one value are o
         game.Insert(id, mesh);
         Place(game, id, static_cast<float>(id), 0.0F, 0.0F);
     }
-    game.Insert(2, R::MeshMaterial3d{nullptr, requests.Load<R::Material3d>(GYO::Engine::Asset::AssetId("material.panel"))});
-    game.Insert(3, cxx(shader, {{"tint", {0.5, 0.25, 1, 1}}}));
+    game.Insert(2, cxx(shader, {{"tint", {0.5, 0.25, 1, 1}}}));
+    game.Insert(3, R::MeshMaterial3d{nullptr, requests.Load<R::Material3d>(GYO::Engine::Asset::AssetId("material.panel"))});
     game.Insert(4, cxx(R::MaterialShader{"mesh3d.frag", "mesh3d_linear.frag"}, {{"tint", {1, 1, 1, 1}}}));
     game.Insert(5, cxx(shader, {{"glow", {1}}}));
     const R::Extracted3dItems& extracted = *render.Resource<R::Extracted3dItems>();
@@ -933,8 +934,8 @@ TEST_CASE("render_extract: a material file and a C++ material of one value are o
     CHECK_MESSAGE((itemOf(2) == nullptr && itemOf(3) == nullptr), "[mt-file-waits] the material file and the shader not loaded yet: not drawn");
     executor.RunAll();
     Frames(*p);
-    const R::Extracted3dItem* file = itemOf(2);
-    const R::Extracted3dItem* value = itemOf(3);
+    const R::Extracted3dItem* value = itemOf(2);
+    const R::Extracted3dItem* file = itemOf(3);
     REQUIRE_MESSAGE((file != nullptr && value != nullptr), "[mt-file-drawn] both drawn once loaded");
     CHECK_MESSAGE(file->material == value->material, "[mt-file-one-material] one value, one material, whatever it came from");
     const R::ExtractedMaterial& material = extracted.materials[file->material];

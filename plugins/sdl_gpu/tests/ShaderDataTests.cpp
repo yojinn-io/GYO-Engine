@@ -50,6 +50,18 @@ TEST_CASE("sdl_gpu shader data: a material's two variants come with their parame
                   "[gs-textures] two textures in sampler order, no parameters");
 }
 
+TEST_CASE("sdl_gpu shader data: each parameter's offset and type are the cbuffer's, as HLSL packs it") {
+    std::string why;
+    const std::shared_ptr<const R::ShaderData> layout = G::TestShaderData("test_layout", &why);
+    REQUIRE_MESSAGE(layout != nullptr, why);
+    const std::vector<R::ShaderParameter> expected{{"colour", 0, R::ShaderParameterType::Float4},
+                                                   {"time", 16, R::ShaderParameterType::Float},
+                                                   {"mode", 20, R::ShaderParameterType::Int},
+                                                   {"offset", 24, R::ShaderParameterType::Float2}};
+    CHECK_MESSAGE((layout->encoded && layout->encoded->parameters == expected && layout->encoded->parameterBytes == 32),
+                  "[gs-layout] the members at 0, 16, 20 and 24, the cbuffer 32 bytes");
+}
+
 TEST_CASE("sdl_gpu shader data: a full-screen shader comes with the variant its settings ask for alone") {
     std::string why;
     const std::shared_ptr<const R::ShaderData> shift = G::TestShaderData("test_shift", &why);
