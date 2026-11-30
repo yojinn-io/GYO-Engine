@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -68,6 +68,7 @@ assets/object_fps_pvp/
 | UI 圖片 | `ui/textures/` | 交付檔名 |
 | 字型 | `fonts/` | 交付檔名 |
 | 音效 | `audio/[<group>/]<name>.wav`（48 kHz PCM16，Engine 的音效契約） | 小寫 snake_case |
+| 遊戲的 shader（HLSL） | `shaders/`（放在 `assets/object_fps_pvp/` 底下，不放 `games/` 的程式碼旁；Engine 的基礎 shader 在 Engine 與 Plugin）。catalog 照一般 asset 一個一個登記，建置時由處理器轉成各平台的檔（[asset 頁](../architecture/target/v2/asset.zh-Hant.md)第 10 節） | 小寫 snake_case |
 | 音效設定 | `audio/sfx.json` | |
 | Match 規則資料 | `rules/<topic>.json`，列進同一份 catalog | 主題名，小寫 snake_case |
 | 地圖 | `maps/`，arena 和它引用的烘焙地圖放在一起 | `pvp_<name>.json`、`pvp_<name>.voxel_mesh.json` |
@@ -202,7 +203,7 @@ assets/object_fps_pvp/
 | Retro Weapon Pack V1 | 130 | 全部只留在原始檔：分開的手臂／槍與 84 個只含動畫的 FBX（手臂 70、槍 14）需要額外組裝／外部綁定。 |
 | Ultimate Gun Pack, July 2019 | 222 | 只有 Pistol_1。其他武器／配件與其他格式留在原始檔。 |
 | Universal Animation Library Standard | 9 | Standard FBX 與它自己的 mannequin。Root Motion 與其他格式留在原始檔。 |
-| Universal Animation Library 2 Standard | 13 | 全部延後，包括 Root Motion 與分開的女性 mannequin。 |
+| Universal Animation Library 2 Standard | 13 | 2026-11-30 選進 Standard FBX（`animations/ual_mannequin/UAL2_Standard.fbx`，`v8-arch-gyo2-ual2-standard`）。Root Motion、glb 與分開的女性 mannequin 留在原始檔。 |
 | Universal Base Characters Standard | 112 | 兩個 FullBody FBX 與六份角色專屬的貼圖複本。其餘髮型、變體、normal／roughness 貼圖與其他格式留在原始檔。 |
 
 ### A.2 模型的限制（當時的檢查結果）
