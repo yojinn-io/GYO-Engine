@@ -45,7 +45,7 @@ Owner：任務卡（原 W1 卡）。分支 `claude/infallible-mayer-554ad2`（PR
 |---|---|---|
 | 核心 PvP 的受入判定 | 「每一幀權威 digest 逐位元相同」→「結果逐步相同」 | `-inventory-u3` (a)；`res` 行與 coverage 逐位元、子彈守恆 |
 | 網路一案「兩個 Client 都看得到一號的彈藥」 | 二號 Client 看得到一號的槍、看不到 `Magazine` | 宣告 3.3（`Magazine` 私人）；`[pvp-item-private]` |
-| 模式檔的測試 | `rules` 多寫 `death`（必填） | G1；`[pvp-mode-needs-death]` 一案 |
+| 模式檔的測試 | `rules` 多寫 `death`（必填） | G1；`ModeTests` 的拒收清單多一案「no death rules」 |
 | `TargetTests` 的 `BodyHit`、`DamageTargets` | 靶子受「不分部位」的傷害 | F；值不變；`[pvp-damage-partless]` 單元測試 |
 | `weapon.json` 少了彈匣或 `world`（相對已核准稿） | 放寬：合法 | 出貨內容的斷言（容量 12、`world` 路徑）與 A/B |
 | `body_action`、`CarriedItem.rounds` 給沒有彈匣的武器 | 收緊 | 各一案 |
@@ -76,8 +76,20 @@ Owner：任務卡（原 W1 卡）。分支 `claude/infallible-mayer-554ad2`（PR
 - 選法：find 落在之後改到的行、殺它的測試被改到、第一輪沒殺掉的；加兩條新的（`pvp-entry-list-kept`、`pvp-partless-damage-uncapped`）與 `Targets.cpp` 的 7 條（`BodyHit` 改了）。find 被重構改到的 6 條（`pvp-fall-no-death`、`pvp-reload-*` 四條、`pvp-no-magazine-no-fire`）與權威的 `au-component-input-no-history` 改寫 find。
 - 結果：object_fps_pvp 22 條中 20 條殺掉；2 條 `wrong_failure` 查明：`pvp-item-weapon-not-in-table` 是測試的訊息把 `const char*` 標籤印成「1」（改成 `std::string`），`pvp-item-not-following` 是被「開打前看得到自己的物品」先抓到（expect 改成那個標籤）；重跑 3/3 殺掉。權威 1/1。
 
+## 改判定的檢證（檢證者 Opus／high，2026-12-01）
+
+照 §14.4 的 1～5 逐項用實際資料確認（範圍 `de854432..b189d52e`）：核心 PvP 的受入判定、二號 Client 看不到對手的彈匣、模式檔多寫 `death`、靶子不分部位、`weapon.json` 的放寬與收緊、其他既有測試只移動期望值、沒有刪測試——**全部成立，沒有未宣告、也沒有不受保護的放寬**。檢證者自己跑了 `ab_res.py`（`head1`、`head3` 都相同）、在 Linux 重跑核心腳本（和 `head3.txt` 逐位元組相同）、確認第 0 步 `4af8a11f` 只改了腳本。
+
+檢證者指出的低嚴重度幾點與處置：
+- `ab_res.py` 沒有比 input 行 → 加上（去掉實體編號比；實體編號因物品佔編號而移動，已宣告）：res＋input＋coverage **16869 行逐位元相同**。
+- 宣告第 6.2 節要的「拿掉 Nailer 的 `magazine` 要紅」沒有證據 → 在 Linux 實跑：讀檔測試 `PvP weapons: the shipped…`（`InventoryRulesTests.cpp:106` FATAL）、`world: the shipped content…`（`[pvp-shipped-magazine]`）都紅，核心腳本以「the loadout is refused」結束（exit 2）；跑完還原。
+- A/B 不再逐步比 Client 看到的對手 `WeaponTiming`（舊的 digest 每幀都比）：只有 `InventoryTests` 一案 `[pvp-item-timing-public]`；記下。
+- `DamageTargets` 用開槍那一把的武器，目前只有一把武器、測不出來；記下（換槍 #384 有第二把時補）。
+- 測試的 `BuildMatch`／`Session` 預設給 1～8 號使用者裝備，出貨的遊戲是空手（宣告 3.4 已寫），A/B 只涵蓋有裝備的情形；記下。
+
 ## 最後的檢驗
 
 - Linux（gcc-14，preset `ci-linux`）：cpu＋shader 273/273 通過；警告閘門新增 0。
 - 本機才跑的（network 等）：object_fps_pvp 的 world、client 1～4 通過；go、main（要 GPU 與視窗）、match_process、gateway_client 因環境（沒有 Go、沒有顯示裝置、缺 Go 建的服務）失敗，和本批無關，沒有跑成。
-- 沒做的：Client 端測試缺口（上一節）；三平台 L1 見 PR。
+- macOS（x86_64，preset `test`，Metal）：`object_fps_pvp.main`、`object_fps_pvp.main_connect`（gpu 標籤）通過（2026-12-01，head `b189d52e`）。
+- 沒做的：Client 端測試缺口（上一節，等使用者決定）；三平台 L1 見 PR。

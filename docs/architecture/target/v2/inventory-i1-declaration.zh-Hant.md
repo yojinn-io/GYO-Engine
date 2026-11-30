@@ -367,7 +367,7 @@ struct CarriedItem final {
 | `body_action` | 沒有這一欄 | 必填、只認 `shoot` | **收緊** | 缺少、不認得的值各一案 |
 | `CarriedItem.rounds` 給了沒有彈匣的武器 | （沒有這種武器） | 那一件不生成、留診斷 | **收緊** | 第 3.4 節的清單錯誤測試加一案 |
 
-使用者已確認這張表（`-inventory-i1-two-layer-confirmed`）。兩處放寬都由**出貨內容的斷言**與 A/B 接住；檢證者 Opus／high 在第 4 步照實際資料確認（突變：拿掉 Nailer 的 `magazine` 時，讀檔測試與 A/B 要紅）。
+使用者已確認這張表（`-inventory-i1-two-layer-confirmed`）。兩處放寬都由**出貨內容的斷言**與 A/B 接住（**實作後檢證**：檢證者 Opus／high 2026-12-01 確認第 6.1、6.2 節的判定改動全部成立；拿掉 Nailer 的 `magazine` 實跑，讀檔測試、出貨內容測試與 A/B 都紅，見 dev_log `2026_11_30_gyo2_inventory_i1`）；檢證者 Opus／high 在第 4 步照實際資料確認（突變：拿掉 Nailer 的 `magazine` 時，讀檔測試與 A/B 要紅）。
 
 ---
 
