@@ -10,6 +10,11 @@
 // line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
 // digest (interact-door declaration 9.3).
 //
+// And "res" lines per player, by user id: its body, its life, the magazine and timing of the weapon it holds, its shot
+// and hit records with players named by user id, and the rounds loaded into its magazines so far (every reload that
+// ends adds the capacity less the rounds it began with). The A/B of a change of where these are kept compares those
+// (inventory-i1 declaration 6). A Client prints the held weapon of its own player only.
+//
 // --check: exits 1 unless the script went through every path it is there for (a head, a body and a leg hit, a kill,
 // a respawn, a reload, a fall below the kill height, a landing that hurts, the Clients' walk and hit).
 //
@@ -199,6 +204,90 @@ void PrintInputs(const std::string& label, K::World& world) {
     }
 }
 
+// ---- res: the results by user id
+
+std::string Float(const float value) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%a", static_cast<double>(value));
+    return text;
+}
+
+// A player named by its user id; another entity (a Shootable, the floor's 0, a player gone) by its id.
+std::string Named(K::World& world, const K::EntityId id) {
+    if (const PW::Owner* owner = world.Get<PW::Owner>(id)) return "u" + std::to_string(owner->userId);
+    return "e" + std::to_string(id);
+}
+
+// The magazine and timing of the weapon a player holds (none: it holds no weapon).
+struct Held {
+    std::uint32_t rounds = 0;
+    std::uint32_t capacity = 0;
+    std::uint64_t nextShotTick = 0;
+    std::uint64_t reloadEndTick = 0;
+};
+std::optional<Held> HeldOf(K::World& world, const K::EntityId player) {
+    const PW::PlayerCombat* combat = world.Get<PW::PlayerCombat>(player);
+    if (combat == nullptr) return std::nullopt;
+    return Held{combat->ammo, world.Resource<PW::GameRules>()->combat.magazineCapacity, combat->nextShotTick, combat->reloadEndTick};
+}
+
+// The rounds loaded into a player's magazines so far, by World and user.
+struct Loaded {
+    std::optional<Held> last;
+    std::uint32_t lives = 0;
+    std::uint32_t shots = 0;
+    std::uint64_t rounds = 0;
+};
+std::map<std::string, Loaded>& LoadedByPlayer() {
+    static std::map<std::string, Loaded> loaded;
+    return loaded;
+}
+
+void PrintResults(const std::string& label, K::World& world) {
+    std::map<std::uint64_t, K::EntityId> players;
+    for (const K::EntityId id : world.Keys<PW::Owner>()) {
+        if (world.Get<PW::PlayerBody>(id) != nullptr && world.Get<PW::PlayerCombat>(id) != nullptr) players[world.Get<PW::Owner>(id)->userId] = id;
+    }
+    const PW::LocalUser* local = world.Resource<PW::LocalUser>();
+    const bool client = local != nullptr && local->userId != 0 && label.find(" c") != std::string::npos;
+    const std::string at = "res " + label + " t=" + std::to_string(TickOf(world)) + " u=";
+    for (const auto& [user, id] : players) {
+        const PW::PlayerBody& b = *world.Get<PW::PlayerBody>(id);
+        const PW::PlayerCombat& c = *world.Get<PW::PlayerCombat>(id);
+        std::cout << at << user << " body=" << Float(b.feet.x) << "," << Float(b.feet.y) << "," << Float(b.feet.z) << ","
+                  << Float(b.verticalVelocity) << "," << Float(b.yaw) << "," << Float(b.pitch) << "," << int{b.grounded} << ","
+                  << int{b.crouched} << " life=" << c.hp << "," << int(c.life) << "," << c.lives << "," << c.lifeTick << ","
+                  << c.respawnTick << "," << c.lastShotTick << "," << c.shots << "\n";
+        if (const PW::ShotRecord* shot = world.Get<PW::ShotRecord>(id)) {
+            std::cout << at << user << " shot=" << shot->tick << "," << int(shot->kind) << "," << Named(world, shot->target) << ","
+                      << int(shot->part) << "," << shot->damage << "," << Float(shot->distance) << "\n";
+        }
+        if (const PW::HitRecord* hit = world.Get<PW::HitRecord>(id)) {
+            std::cout << at << user << " hit=" << hit->tick << "," << hit->hits << "," << Named(world, hit->attacker) << "," << int(hit->part)
+                      << "\n";
+        }
+        if (client && user != local->userId) continue;
+        const std::optional<Held> held = HeldOf(world, id);
+        Loaded& loaded = LoadedByPlayer()[label + "/" + std::to_string(user)];
+        // A reload that ended in this life put in the capacity less the rounds it began with (last's: no shot while
+        // reloading). Its end and a death both clear reloadEndTick: it ended when the player is alive after the step, or
+        // when the step loaded rounds or fired (a shot needs the reload done) before a death later in the step.
+        if (held && loaded.last && loaded.last->reloadEndTick != 0 && held->reloadEndTick == 0 && c.lives == loaded.lives &&
+            (c.life == sim::LifeState::Alive || held->rounds > loaded.last->rounds || c.shots > loaded.shots)) {
+            loaded.rounds += held->capacity - loaded.last->rounds;
+        }
+        loaded.last = held;
+        loaded.lives = c.lives;
+        loaded.shots = c.shots;
+        if (held) {
+            std::cout << at << user << " held=" << held->rounds << "," << held->nextShotTick << "," << held->reloadEndTick;
+        } else {
+            std::cout << at << user << " held=none";
+        }
+        std::cout << " loaded=" << loaded.rounds << "\n";
+    }
+}
+
 PW::PlayerInput Input(const float forward, const float right, const float yaw, const float pitch = 0.0F) {
     PW::PlayerInput input;
     input.present = 1;
@@ -287,6 +376,7 @@ struct Lone {
             *clock += std::chrono::milliseconds(16);
             std::cout << label << " t=" << TickOf(World()) << " d=" << DigestOf(World()) << "\n";
             PrintInputs(label, World());
+            PrintResults(label, World());
         }
     }
     const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
@@ -486,6 +576,8 @@ struct Net {
         std::cout << "\n";
         PrintInputs("net m", Match());
         for (std::size_t i = 0; i < clients.size(); ++i) PrintInputs("net c" + std::to_string(i + 1), Client(i));
+        PrintResults("net m", Match());
+        for (std::size_t i = 0; i < clients.size(); ++i) PrintResults("net c" + std::to_string(i + 1), Client(i));
     }
     void Frames(const int n, const std::vector<std::optional<PW::PlayerInput>>& inputs = {}) {
         for (int i = 0; i < n; ++i) Frame(inputs);
@@ -570,6 +662,7 @@ void PlayLocal(Coverage& coverage, const bool report) {
         Must(static_cast<bool>(product->RunFrame()), "local: a frame failed");
         std::cout << "local t=" << TickOf(world) << " d=" << DigestOf(world) << "\n";
         PrintInputs("local", world);
+        PrintResults("local", world);
     };
     frame();
     const K::EntityId player = PlayerOf(world, 9);
