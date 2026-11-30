@@ -1,8 +1,10 @@
 # 過場動畫（即時渲染）：成熟方案比較（`v8-arch-gyo2-cutscene-research`）
 
-更新：2026-11-28（狀態改成暫緩）；2026-11-27（新頁）。Owner：研究卡（由 GYO2 重建主會話開出）。**狀態：研究中，決策點暫緩：很多前提還沒定（HANDOFF `v8-arch-gyo2-skill-cutscene-research-held`）。不實作；這份文件不改任何已定的決定。**
+**狀態：研究紀錄，2026-11-30 併入 gyo2；推薦未經使用者核准，開卡時再定。**
 
-查的版本：`gyo2` 85df84da。Godot（`94fc09c`）、Bevy（`6a911653f`）用 `~/Code/GitHome` 的本地源碼（路徑從各 repo 的根算起）。Unity Timeline、Unreal Sequencer、Bevy 生態的第三方 crate 不在本機（本機的 `com.unity.entities`／`com.unity.netcode` 裡搜不到 `PlayableDirector`），只讀官方網頁與 README（附 URL），沒有下載或 clone。
+更新：2026-11-30（併入 gyo2、程式位置對到 gyo2 3d4da660）；2026-11-28（狀態改成暫緩）；2026-11-27（新頁）。Owner：研究卡（由 GYO2 重建主會話開出）。2026-11-28 的狀態：研究中，決策點暫緩：很多前提還沒定（HANDOFF `v8-arch-gyo2-skill-cutscene-research-held`）。併入的決定見 HANDOFF `v8-arch-gyo2-research-373-374-merge`。不實作；這份文件不改任何已定的決定。
+
+查的版本：`gyo2` 85df84da（研究當時）；GYO 程式的檔名與行號 2026-11-30 改成以 `gyo2` 3d4da660 為準。Godot（`94fc09c`）、Bevy（`6a911653f`）用 `~/Code/GitHome` 的本地源碼（路徑從各 repo 的根算起）。Unity Timeline、Unreal Sequencer、Bevy 生態的第三方 crate 不在本機（本機的 `com.unity.entities`／`com.unity.netcode` 裡搜不到 `PlayableDirector`），只讀官方網頁與 README（附 URL），沒有下載或 clone。
 
 **查證等級**：〔源〕＝讀了源碼、附檔名與行號；〔文〕＝讀了官方文件或 README 的那一頁；〔知〕＝既有知識、這次沒有找到原文；〔未確認〕＝查了但沒找到。
 
@@ -11,7 +13,7 @@
 使用者問：「我要如何加過場動畫（實機渲染）」。兩個例子：
 
 1. **撤離成功**：鏡頭沿一條路徑飛過直升機，角色播登機動畫，配音效與字幕，最後切到結算畫面。
-2. **開場**：現在是 `Scene::Splash` 加寫死的 `splashSeconds`（`games/object_fps_pvp/include/object_fps_pvp/client/Scenes.hpp:100`，預設 2.0 秒）；`LeaveSplash`（`games/object_fps_pvp/src/client/Scenes.cpp:228-256`）讀 `RealTime`，文件排好後計時，按任意鍵或時間到就切主選單。之前提過「資料驅動的開場步驟＋UI tween」，沒有定案（gyo2 的文件與程式裡 `git grep -i tween` 沒有結果）。
+2. **開場**：研究當時（85df84da）是 `Scene::Splash` 加寫死的 `splashSeconds`（預設 2.0 秒），文件排好後計時，按任意鍵或時間到就切主選單。**2026-11-30 註**：之後改成 `Screen::Splash`（`games/object_fps_pvp/include/object_fps_pvp/client/Screens.hpp:36`）：在 Engine 的 `boot_logo` 下讀遊戲資料，`splashSeconds` 拿掉、不能跳過；最短時間是 `BootLogoOptions::seconds`（預設 2.0 秒）、淡出 `kFadeSeconds`（0.5 秒）由 `boot_logo` 做（`engine/modules/boot_logo/include/engine/boot_logo/BootLogoModule.hpp:42-50`）；`LeaveSplash`（`games/object_fps_pvp/src/client/Screens.cpp:247-251`）在 generation 結束後換到 `ClientStart::afterSplash`。之前提過「資料驅動的開場步驟＋UI tween」，沒有定案（gyo2 的文件與程式裡沒有 UI tween：`git grep -iwP 'tweens?'` 只命中音訊的增益漸變，2026-11-30 在 3d4da660 重查）。
 
 判斷依據是 AGENTS.md §1：
 
@@ -140,14 +142,14 @@ Godot 能對任何屬性做動畫靠反射（第 1.3 節）；Bevy 靠閉包、�
 
 **前提**：作者能處理。「撤離成功時播」「開場播完切主選單」「多人時誰看得到」都是遊戲的規則。
 
-- 產品的 System 收到自己的事件（撤離成功的 `Message`、`Scene::Splash` 的進場），生一個帶播放器元件與 binding 表的實體；播完（播放器發一個中性的「結束」訊息）或跳過時，產品切場景。
+- 產品的 System 收到自己的事件（撤離成功的 `Message`、`Screen::Splash` 的進場），生一個帶播放器元件與 binding 表的實體；播完（播放器發一個中性的「結束」訊息）或跳過時，產品切場景。
 - 模式配置（`v8-arch-gyo2-mode-config`）決定這個模式掛不掛過場的 System 與哪些 timeline asset（核心 PvP 模式不掛）。
 
 ## 3. 和現有機制的關係
 
 ### 3.1 相機（`engine/modules/camera`）與「接管」
 
-- 現況：`Camera` 有 `active`、`order`（camera.zh-Hant.md 第 2 節）；PvP 的 `PlaceCamera` 每幀把 `Camera3d` 放在自己的眼睛（`games/object_fps_pvp/src/client/ClientWorld.cpp:696-713`）。
+- 現況：`Camera` 有 `active`、`order`（camera.zh-Hant.md 第 2 節）；PvP 的 `PlaceCamera` 每幀把 `Camera3d` 放在自己的眼睛（`games/object_fps_pvp/src/client/ClientWorld.cpp:741-758`）。
 - 推薦：過場用**另一台相機實體**（binding 名 `heli_camera`），timeline 寫它的 `Transform` 與 `Projection` 的 fov；切換用「activation」軌道寫兩台相機的 `active`（Unity 的 Activation 軌道、Unreal 的 Camera Cut）。遊戲相機的 `PlaceCamera` 不用改。
 - 寬銀幕黑邊：`Letterbox`（CM-6）已經有了，timeline 可以開關它或改比例（2.39:1）。
 - 「鎖輸入」：遊戲把自己的操作 System 掛 run 條件（Kernel 的帶值 run 條件在 #367 的 Kernel 步做，HANDOFF `v8-arch-gyo2-mode-config-u2`），或用 `state_machine` 多一個狀態。**不加進 timeline**：Unreal 能內建是因為它的 PlayerController 有「移動輸入」的概念；GYO 的 Engine 沒有 action map（交互研究 Q6 的缺口），加旗標就是 Engine 替作者決定輸入是什麼。
@@ -192,7 +194,7 @@ Godot 能對任何屬性做動畫靠反射（第 1.3 節）；Bevy 靠閉包、�
 
 - `timeline` 的取樣與播放頭**不讀時鐘**：播放頭的推進函式收 delta（三家的 manual 模式；同 `model` 第 1 層「沒有時鐘」）。
 - `world_timeline` 的預設 System 用 **Frame World 的 `ActiveTime`（每幀的、可暫停的 virtual time）** 推進，掛在 `Main`／`PostUpdate`、`TransformPropagate` 之前（照 Bevy 的 `advance_animations` 的位置，`lib.rs:1316-1335`）。所以遊戲暫停（`TimeControl`）時過場也停；要「暫停選單開著時過場照跑」的作者，用選項換成 `RealTime`。
-- **不用模擬的 tick**：表演性的過場只在 Client 播、不進模擬、不進一致性雜湊。PvP 的 Client 的模擬在另一個 World、另一條執行緒（`ClientWorld.cpp:190-228` 的 Sim World／Frame World），過場屬於 Frame World。
+- **不用模擬的 tick**：表演性的過場只在 Client 播、不進模擬、不進一致性雜湊。PvP 的 Client 的模擬在另一個 World、另一條執行緒（`ClientWorld.cpp:213-247` 的 Sim World／Frame World），過場屬於 Frame World。
 - 音效的時間點用時間基準（第 3.3 節），所以畫面掉幀時聲音照樣準。Unity 的 `DSPClock`、Unreal 的 Audio clock 是「用音訊時鐘推進畫面」；GYO 反過來「把畫面的時刻換成音訊的位置」，混音器已經做了，不必另加時鐘。
 
 ### 4.2 影響模擬的「劇本」不是過場
@@ -294,7 +296,7 @@ PR：照 `fewer-prs`，T1～T3 一條線一個 PR、各批各自 commit；T4 跟
 | Q3 | 時鐘 | (a) 只在 Client 的 Frame World、預設 virtual time、可換 real time；(b) 現在就承諾也能在 Sim World 照 tick 跑（要驗跨平台一致） | **(a)**，取樣保持純函式、不擋 (b)。(b) 要先解 DET-0 類的浮點一致性，沒有點名的需求 |
 | Q4 | 鏡頭路徑的來源 | (A) timeline 的 key；(B) Blender 的 FBX 相機動畫；(A)＋(B) | **(A)＋(B)**（第 6 節）。(B) 讓 Blender 當編輯器；fov 要不要從 FBX 讀另外再定 |
 | Q5 | 編輯工具什麼時候做 | (a) 先不做：手寫 JSON＋Blender＋（B3 之後）熱重載；(b) 和 T1～T3 同時做 | **(a)**，但不是因為「先手動」：成熟方案（Unity、Unreal、Godot）都有編輯器，所以工具遲早要；現在沒有第二個過場、預覽要的渲染（光照）也還沒有，先做工具會在 unlit 的畫面上調鏡頭。使用者若要照「有成熟方案就直接做成工具」，選 (b) |
-| Q6 | 第一個用例 | (a) 開場（`Scene::Splash` 換成 timeline）；(b) 撤離過場 | **(a)**。撤離現在只是暫停選單的一個按鈕（`game-flow-declaration.zh-Hant.md:102`），沒有直升機、沒有撤離點；開場已經存在、小、能驗字幕／淡入／跳過／切場景。代價：淡入需要 UI 的 alpha（第 3.4 節的 (甲)），要一起定 |
+| Q6 | 第一個用例 | (a) 開場（`Screen::Splash` 換成 timeline）；(b) 撤離過場 | **(a)**。撤離現在只是暫停選單的一個按鈕（`games/object_fps_pvp/docs/game-flow-declaration.zh-Hant.md:104`），沒有直升機、沒有撤離點；開場已經存在、小、能驗字幕／淡入／跳過／切場景。代價：淡入需要 UI 的 alpha（第 3.4 節的 (甲)），要一起定。**2026-11-30 註**：開場已改成 Engine 的 `boot_logo`（不能跳過、淡出由它做，見第 0 節），(a) 的前提變了，開卡時重看 |
 | Q7 | 景深、動態模糊 | (a) 加進渲染管線的清單（新的批）；(b) 先不加 | 交使用者：渲染總宣告已定「清單照原樣全做」，加項目是擴大那條線的範圍。過場是第一個點名它們的 Feature |
 | Q8 | 音效從中間開始播 | (a) 混音器加起始偏移（T3 或之前）；(b) 先不做：暫停、跳轉時配音只停、不續播 | **(a)**，在 T4 之前。暫停後繼續、拖預覽都要；Godot 的 `AudioKey::start_offset` 有這個。改 audio 的公開介面（上段） |
 
