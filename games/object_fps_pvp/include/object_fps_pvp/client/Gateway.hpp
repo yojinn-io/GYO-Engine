@@ -8,9 +8,9 @@
 //     ParseSave, ErrorCodeOf). Pure: no socket, no clock.
 //   - GatewayClient: one call at a time over GYO::Http, driven by the caller's Update once a frame (it never blocks);
 //     it opens the session first, and opens it again once when an answer says it is gone (401). The Frame World keeps
-//     it in a Resource carried from scene to scene (the session, and a call still going, go along).
+//     it in a Resource carried from screen to screen (the session, and a call still going, go along).
 //
-// What an error code means for the player is the scene's (the codes only say what happened).
+// What an error code means for the player is the screen's (the codes only say what happened).
 
 #include "engine/http/Http.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -32,9 +32,18 @@ struct GatewaySession final {
     std::int64_t expiresAt = 0;  // Unix seconds
 };
 
+// What this player opens the session with: the device id (its credential; empty: none) and the name it signs in with
+// (PlayerNameCandidate; the identity service sanitizes it).
+struct GatewaySignIn final {
+    std::string deviceId;
+    std::string name;
+};
+
+// name: the one the member signed in with (empty: none; a display shows PlayerLabel).
 struct RoomMember final {
     std::uint64_t userId = 0;
     bool ready = false;
+    std::string name;
 };
 
 // Where a member of a started room connects (its own; 2 minutes).
@@ -71,7 +80,7 @@ struct GatewayRequest final {
     std::string key;
 };
 
-[[nodiscard]] GatewayRequest SessionRequest(const std::string& deviceId);
+[[nodiscard]] GatewayRequest SessionRequest(const GatewaySignIn& signIn);
 [[nodiscard]] GatewayRequest ListRoomsRequest();
 [[nodiscard]] GatewayRequest CreateRoomRequest(const std::string& mode, const std::string& map, std::string key);
 [[nodiscard]] GatewayRequest RoomRequest(std::uint64_t room);
@@ -128,15 +137,15 @@ struct GatewayCallRecord final {
 
 class GatewayClient final {
 public:
-    // gateway: its address; deviceId: this player's (empty: none, unavailable says why; every call then ends at once
+    // gateway: its address; signIn: this player's (no device id: unavailable says why, and every call then ends at once
     // with "no_device"); timeout: how long a call may go without its answer.
-    GatewayClient(GYO::Engine::OS::SocketAddress gateway, std::string deviceId, std::string unavailable = {},
+    GatewayClient(GYO::Engine::OS::SocketAddress gateway, GatewaySignIn signIn, std::string unavailable = {},
                   std::int64_t timeout = kDefaultTimeout);
 
     // Asks for a call; calls go one at a time in the order asked, after the session.
     void Ask(std::string tag, GatewayRequest request);
     // Without a device id: every call ends at once with "no_device".
-    [[nodiscard]] bool Offline() const noexcept { return deviceId_.empty(); }
+    [[nodiscard]] bool Offline() const noexcept { return signIn_.deviceId.empty(); }
     // Whether a call is waiting or going.
     [[nodiscard]] bool Busy() const noexcept { return current_.has_value() || !waiting_.empty(); }
     // One step at now (nanoseconds on any steady clock): starts the next call, polls the current one. A call with no
@@ -152,10 +161,10 @@ public:
 
 private:
     struct Call {
-        std::string tag;
-        GatewayRequest request;
+        std::string tag{};
+        GatewayRequest request{};
         bool retried = false;  // opened the session again once already
-        std::optional<std::int64_t> asked;  // the first Update that saw it waiting
+        std::optional<std::int64_t> asked{};  // the first Update that saw it waiting
         std::int64_t waited = 0;            // from asked to its turn
     };
     struct Going {
@@ -174,7 +183,7 @@ private:
 
     GYO::Engine::OS::SocketAddress gateway_;
     std::string host_;
-    std::string deviceId_;
+    GatewaySignIn signIn_;
     std::string unavailable_;
     std::int64_t timeout_;
     std::optional<GatewaySession> session_;

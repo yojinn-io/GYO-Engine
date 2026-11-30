@@ -9,12 +9,16 @@
 //   Mesh3d drew this frame are let go (RenderModelMeshes::EndFrame). A mesh
 //   without a skin becomes its retained mesh (RenderModelMeshes, made on RenderMeshes the first time) placed at its
 //   node (the entity's SkinPose, else the rest pose); a skinned mesh is skinned on the CPU with the entity's SkinPose
-//   (else the rest pose) into this frame's vertices. Images through render_world's RenderImages, as sprite_render.
+//   (else the rest pose) into this frame's vertices. Each mesh's material (its entity's MeshMaterial3d, else its own
+//   unlit one, Render::MaterialOf) as this frame draws it: its images through render_world's RenderImages, as
+//   sprite_render (one not ready: the mesh waits), its shaders' names through RenderShaders, the materials of the same
+//   value one (Extracted3dItems::materials).
 //   A handed model (Render::HandedModel) has its vertices taken once every mesh of it without a skin is made.
 //   MeshRenderOptions::meshBytesPerFrame limits the bytes of new meshes a frame makes (RenderModelMeshes); how many
 //   wait goes to the Product's MeshRenderStatus.
 // - Queue3dPasses, in MeshRenderOptions::schedule / stage (Main / Update): puts each extracted 3D camera's Queue3d
-//   pass in its slot of CameraPasses; camera_render composes them.
+//   pass in the Opaque phase of its slot of CameraPasses (its blended draws after its opaque ones, in the one pass);
+//   camera_render composes them.
 //
 // The source World needs transform, camera, world_render and world_asset (else R-E4).
 

@@ -109,7 +109,8 @@ TEST_CASE("Scenario F1: trace records written one per line, read back field by f
         REQUIRE(object.has_value());
 
         std::vector<std::int64_t> pending;
-        for (const Value value : object->Find("pending").value().AsArray().value()) {
+        const auto pendingValues = object->Find("pending").value().AsArray().value();
+        for (const Value value : pendingValues) {
             pending.push_back(value.AsInt64().value());
         }
         const bool same = object->Find("tick").value().AsUint64().value() == expected.tick &&
@@ -168,7 +169,8 @@ TEST_CASE("Scenario F2: a content catalog is walked field by field") {
     double scale = 0.0;
     double gain = 0.0;
     std::size_t tags = 0;
-    for (const Value asset : root->Find("assets").value().AsArray().value()) {
+    const auto assetList = root->Find("assets").value().AsArray().value();
+    for (const Value asset : assetList) {
         auto fields = asset.AsObject();
         REQUIRE(fields.has_value());
         ids.push_back(fields->Find("id").value().AsString().value());
@@ -229,8 +231,10 @@ double RegionSum(const std::string& text) {
     auto document = Parse(text);
     if (!document) return -1.0;
     double sum = 0.0;
-    for (const Value cell : document->Root().AsObject().value().Find("cells").value().AsArray().value()) {
-        for (const Value value : cell.AsArray().value()) sum += value.AsDouble().value();
+    const auto cells = document->Root().AsObject().value().Find("cells").value().AsArray().value();
+    for (const Value cell : cells) {
+        const auto values = cell.AsArray().value();
+        for (const Value value : values) sum += value.AsDouble().value();
     }
     return sum;
 }

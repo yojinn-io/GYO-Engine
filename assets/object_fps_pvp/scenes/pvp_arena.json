@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "pvp_arena",
+  "objects": [
+    { "id": 1, "set": "doors",
+      "data": { "hinge": [14.0, 0.0, 4.0], "yaw": 0.0, "width": 1.0, "height": 2.1, "thickness": 0.1,
+                "swing": 1.5707963, "open": false, "color": [0.55, 0.35, 0.2] } },
+    { "id": 101, "set": "targets",
+      "data": { "at": [2.5, 0.0, 16.0], "yaw": 0.0, "size": [0.6, 1.8, 0.3], "health": 150,
+                "reset_seconds": 3.0, "overhead": "engaged", "color": [0.8, 0.2, 0.2] } },
+    { "id": 102, "set": "targets",
+      "data": { "at": [8.0, 0.0, 16.0], "yaw": 0.0, "size": [0.6, 1.8, 0.3], "health": 150,
+                "reset_seconds": 3.0, "overhead": "engaged", "color": [0.8, 0.2, 0.2] } },
+    { "id": 103, "set": "targets",
+      "data": { "at": [15.0, 0.0, 16.0], "yaw": 0.0, "size": [1.2, 2.4, 0.4], "health": 600,
+                "reset_seconds": 5.0, "overhead": "always", "name": "大きな的", "color": [0.3, 0.3, 0.8] } }
+  ]
+}

@@ -1,8 +1,10 @@
 #pragma once
 
 #include "engine/json/Document.hpp"
+#include "engine/math/linear/Vec3.hpp"
 
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 
@@ -23,5 +25,18 @@ namespace object_fps_pvp::data {
 [[nodiscard]] std::uint64_t Unsigned(const GYO::Engine::Json::Value& value, std::string_view what);
 [[nodiscard]] std::string String(const GYO::Engine::Json::Value& value, std::string_view what);
 [[nodiscard]] bool Boolean(const GYO::Engine::Json::Value& value, std::string_view what);
+// A number that is finite as a float.
+[[nodiscard]] float Finite(const GYO::Engine::Json::Value& value, std::string_view what);
+// Three finite numbers.
+[[nodiscard]] GYO::Engine::Math::Vec3 Vector3(const GYO::Engine::Json::Value& value, std::string_view what);
+// Every member of object is one of names (a member it does not know is an error, naming it).
+void OnlyMembers(const GYO::Engine::Json::ObjectView& object, std::initializer_list<std::string_view> names, std::string_view what);
+// A number that is finite and positive as a float.
+[[nodiscard]] float Positive(const GYO::Engine::Json::Value& value, std::string_view what);
+// The member key as Positive; absent: fallback.
+[[nodiscard]] float PositiveOr(const GYO::Engine::Json::ObjectView& object, std::string_view key, float fallback);
+// A file under the content root: a relative path of plain names separated by '/' (none empty, "." or "..", none with
+// a backslash or ':').
+[[nodiscard]] std::string ContentPath(const GYO::Engine::Json::Value& value, std::string_view what);
 
 } // namespace object_fps_pvp::data

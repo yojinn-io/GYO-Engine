@@ -1,10 +1,10 @@
 {
   "version": 1,
   "clips": {
-    "Idle": { "model_asset_id": "object_fps_pvp.model.nailer_v2", "clip": "Armature|Idle" },
-    "Shoot": { "model_asset_id": "object_fps_pvp.model.nailer_v2", "clip": "Armature|Shoot" },
-    "Reload": { "model_asset_id": "object_fps_pvp.model.nailer_v2", "clip": "Armature|Reload" },
-    "Draw": { "model_asset_id": "object_fps_pvp.model.nailer_v2", "clip": "Armature|Draw" },
-    "Hide": { "model_asset_id": "object_fps_pvp.model.nailer_v2", "clip": "Armature|Hide" }
+    "Idle": { "model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.idle", "clip": "Armature|Idle" },
+    "Shoot": { "model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.shoot", "clip": "Armature|Shoot" },
+    "Reload": { "model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.reload", "clip": "Armature|Reload" },
+    "Draw": { "model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.draw", "clip": "Armature|Draw" },
+    "Hide": { "model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.hide", "clip": "Armature|Hide" }
   }
 }

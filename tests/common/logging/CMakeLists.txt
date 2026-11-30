@@ -15,6 +15,8 @@ target_link_libraries(gyo_logging_tests PRIVATE GYO::Logging GYO::Json gyo_test_
 target_compile_definitions(gyo_logging_tests PRIVATE GYO_LOGGING_TEST_BINARY_DIR="${CMAKE_CURRENT_BINARY_DIR}")
 if(MSVC)
     target_compile_options(gyo_logging_tests PRIVATE /W4 /permissive-)
+    # The tests call the C library's fopen and tmpfile, which MSVC deprecates (C4996) for its own *_s functions.
+    target_compile_definitions(gyo_logging_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_compile_definitions(gyo_logging_tests PRIVATE NOMINMAX)
 else()
     target_compile_options(gyo_logging_tests PRIVATE -Wall -Wextra -Wpedantic)

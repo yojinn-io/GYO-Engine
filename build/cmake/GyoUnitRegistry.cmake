@@ -19,6 +19,9 @@
 #   target           the alias that is linked (GYO::<...>; N14's capitals are irregular)
 #   library_only     yes: no registration unit; no: goes into a World
 #   default          yes: products carry this in-World Module unless they disable it;
+#                    follow: as yes, but only for a product that carries every in-World
+#                    unit it depends on (a product without them simply does not carry it,
+#                    as Bevy's DefaultPlugins takes a plugin only with its feature);
 #                    no: carried only when listed (library-only rows and Plugins: no)
 #   depends          ;-separated names, linked PUBLIC (INTERFACE for interface libraries)
 #   private_depends  ;-separated names, linked PRIVATE
@@ -101,7 +104,16 @@ function(_gyo_read_unit_register prefix csv kind)
             message(FATAL_ERROR "Unit register ${csv} row ${row}: '${name}' is already in ${first_file}")
         endif()
         _gyo_unit_yes_no("${value_library_only}" "${csv}" ${row} library_only library_only)
-        _gyo_unit_yes_no("${value_default}" "${csv}" ${row} default default_on)
+        string(TOLOWER "${value_default}" default_lowered)
+        set(default_follow FALSE)
+        if(default_lowered STREQUAL "follow")
+            set(default_on FALSE)
+            set(default_follow TRUE)
+        elseif(default_lowered STREQUAL "yes" OR default_lowered STREQUAL "no")
+            _gyo_unit_yes_no("${value_default}" "${csv}" ${row} default default_on)
+        else()
+            message(FATAL_ERROR "Unit register ${csv} row ${row}: column 'default' must be yes, follow or no, got '${value_default}'")
+        endif()
         if(library_only AND (NOT value_unit STREQUAL "" OR NOT value_header STREQUAL ""))
             message(FATAL_ERROR "Unit register ${csv} row ${row}: '${name}' is library_only but names a unit or header")
         endif()
@@ -120,6 +132,9 @@ function(_gyo_read_unit_register prefix csv kind)
         if(default_on AND (library_only OR kind STREQUAL "Plugin"))
             message(FATAL_ERROR "Unit register ${csv} row ${row}: '${name}' has default yes, but only an in-World Module may")
         endif()
+        if(default_follow AND (library_only OR kind STREQUAL "Plugin"))
+            message(FATAL_ERROR "Unit register ${csv} row ${row}: '${name}' has default follow, but only an in-World Module may")
+        endif()
         if(value_target STREQUAL "")
             message(FATAL_ERROR "Unit register ${csv} row ${row}: '${name}' has no target")
         endif()
@@ -131,6 +146,7 @@ function(_gyo_read_unit_register prefix csv kind)
         set_property(GLOBAL PROPERTY ${prefix}_${name}_TARGET "${value_target}")
         set_property(GLOBAL PROPERTY ${prefix}_${name}_LIBRARY_ONLY "${library_only}")
         set_property(GLOBAL PROPERTY ${prefix}_${name}_DEFAULT "${default_on}")
+        set_property(GLOBAL PROPERTY ${prefix}_${name}_FOLLOW "${default_follow}")
         set_property(GLOBAL PROPERTY ${prefix}_${name}_DEPENDS "${value_depends}")
         set_property(GLOBAL PROPERTY ${prefix}_${name}_PRIVATE "${value_private_depends}")
         set_property(GLOBAL PROPERTY ${prefix}_${name}_UNIT "${value_unit}")
@@ -181,7 +197,10 @@ function(gyo_load_unit_registers prefix modules_csv plugins_csv)
 endfunction()
 
 # The in-World units a product carries, in register order: every in-World
-# Module with default yes, minus DISABLE_MODULES, plus MODULES, plus PLUGINS.
+# Module with default yes, minus DISABLE_MODULES, plus MODULES, plus PLUGINS;
+# and every Module with default follow, minus DISABLE_MODULES, whose in-World
+# dependencies are all carried (its dependencies come earlier in register
+# order, so one pass in that order sees them decided).
 # A name that is not an in-World unit of the right kind, or a carried unit
 # whose in-World dependency is not carried, is a FATAL_ERROR (the
 # orchestration layer checks the same again when the Product is built, since a
@@ -207,7 +226,8 @@ function(gyo_unit_selection prefix output)
     endforeach()
     foreach(name IN LISTS ARG_DISABLE_MODULES)
         get_property(default_on GLOBAL PROPERTY ${prefix}_${name}_DEFAULT)
-        if(NOT default_on)
+        get_property(default_follow GLOBAL PROPERTY ${prefix}_${name}_FOLLOW)
+        if(NOT default_on AND NOT default_follow)
             message(FATAL_ERROR "gyo_product_units: DISABLE_MODULES names '${name}', which is not carried by default")
         endif()
         if(name IN_LIST ARG_MODULES)
@@ -223,8 +243,22 @@ function(gyo_unit_selection prefix output)
             continue()
         endif()
         if(kind STREQUAL "Module")
+            get_property(default_follow GLOBAL PROPERTY ${prefix}_${name}_FOLLOW)
             if((default_on AND NOT name IN_LIST ARG_DISABLE_MODULES) OR name IN_LIST ARG_MODULES)
                 list(APPEND selected "${name}")
+            elseif(default_follow AND NOT name IN_LIST ARG_DISABLE_MODULES)
+                get_property(depends GLOBAL PROPERTY ${prefix}_${name}_DEPENDS)
+                get_property(private GLOBAL PROPERTY ${prefix}_${name}_PRIVATE)
+                set(all_carried TRUE)
+                foreach(dep IN LISTS depends private)
+                    get_property(dep_library_only GLOBAL PROPERTY ${prefix}_${dep}_LIBRARY_ONLY)
+                    if(NOT dep_library_only AND NOT dep IN_LIST selected)
+                        set(all_carried FALSE)
+                    endif()
+                endforeach()
+                if(all_carried)
+                    list(APPEND selected "${name}")
+                endif()
             endif()
         elseif(name IN_LIST ARG_PLUGINS)
             list(APPEND selected "${name}")
@@ -366,6 +400,8 @@ function(gyo_product_units target)
         gyo_load_unit_registers(${prefix} "${modules_csv}" "${plugins_csv}")
     endif()
     gyo_unit_selection(${prefix} selected DISABLE_MODULES ${ARG_DISABLE_MODULES} MODULES ${ARG_MODULES} PLUGINS ${ARG_PLUGINS})
+    # The content processors a product uses are those its units registered (gyo_finalize_content).
+    set_property(TARGET ${target} PROPERTY GYO_PRODUCT_UNITS "${selected}")
     if(prefix STREQUAL "GYO_UNITS" AND ARG_PLUGINS)
         # The build layer adds the Plugins the products carry once every product
         # is configured (build/cmake/GyoBuild.cmake). A product in a Plugin's own

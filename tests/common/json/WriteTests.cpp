@@ -299,7 +299,8 @@ TEST_CASE("Writer and Parse: 200,000 doubles round-trip bit for bit") {
     REQUIRE(document.has_value());
     std::size_t index = 0;
     std::size_t mismatched = 0;
-    for (const Value value : document->Root().AsArray().value()) {
+    const auto elements = document->Root().AsArray().value();
+    for (const Value value : elements) {
         auto read = value.AsDouble();
         if (!read || Bits(*read) != Bits(values[index])) ++mismatched;
         ++index;
@@ -439,7 +440,8 @@ TEST_CASE("WriteValue and AsBool: false stays false") {
     auto document = Parse("[true,false]");
     REQUIRE(document.has_value());
     std::vector<bool> read;
-    for (const Value value : document->Root().AsArray().value()) read.push_back(value.AsBool().value());
+    const auto elements = document->Root().AsArray().value();
+    for (const Value value : elements) read.push_back(value.AsBool().value());
     CHECK(read == std::vector<bool>{true, false});
     std::string out;
     Writer writer(out);

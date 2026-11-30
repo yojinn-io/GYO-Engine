@@ -5,6 +5,7 @@
 #include "plugins/ink/Dialogue.hpp"
 
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -78,7 +79,7 @@ Line ReadLine(std::string text, const ink::runtime::runner_interface& runner, co
     while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
     Line line;
     line.text = std::move(text);
-    for (std::size_t i = 0; i < runner.num_tags(); ++i) {
+    for (ink::size_t i = 0; i < runner.num_tags(); ++i) {
         std::string tag = runner.get_tag(i);
         if (!TakeTag(tag, options.lineIdTag, line.lineId) && !TakeTag(tag, options.speakerTag, line.speaker)) {
             line.tags.push_back(std::move(tag));
@@ -92,7 +93,7 @@ std::vector<Choice> ReadChoices(const ink::runtime::runner_interface& runner, co
     for (const ink::runtime::choice* it = runner.begin(); it != runner.end(); ++it) {
         Choice choice;
         choice.text = it->text();
-        for (std::size_t i = 0; i < it->num_tags(); ++i) {
+        for (ink::size_t i = 0; i < it->num_tags(); ++i) {
             std::string tag = it->get_tag(i);
             if (!TakeTag(tag, options.lineIdTag, choice.lineId)) choice.tags.push_back(std::move(tag));
         }
@@ -160,11 +161,16 @@ Base::Result<Story, DialogueError> LoadStory(const std::span<const std::byte> co
         return Base::Err(MakeError(DialogueErrorCode::NotAStory, "the bytes are too short for a compiled story",
                                    std::to_string(compiled.size()) + " bytes"));
     }
+    // inkcpp counts the bytes in its own size type (32 bits).
+    if (compiled.size() > std::numeric_limits<ink::size_t>::max()) {
+        return Base::Err(MakeError(DialogueErrorCode::NotAStory, "the bytes are too long for a compiled story",
+                                   std::to_string(compiled.size()) + " bytes"));
+    }
     auto bytes = std::make_unique<unsigned char[]>(compiled.size());
     std::memcpy(bytes.get(), compiled.data(), compiled.size());
     try {
         auto data = std::make_shared<Story::Data>();
-        data->story.reset(ink::runtime::story::from_binary(bytes.get(), compiled.size(), true));
+        data->story.reset(ink::runtime::story::from_binary(bytes.get(), static_cast<ink::size_t>(compiled.size()), true));
         bytes.release(); // the story frees it
         data->hash = data->story->hash();
         return Story(std::move(data));
@@ -210,6 +216,11 @@ Base::Result<Restored, DialogueError> Dialogue::Restore(const Story& story, cons
     if (snapshotBytes.size() < kSnapshotHeader) {
         return Base::Err(MakeError(DialogueErrorCode::SnapshotUnreadable, "the bytes are too short for a save"));
     }
+    // inkcpp counts the bytes in its own size type (32 bits).
+    if (snapshotBytes.size() > std::numeric_limits<ink::size_t>::max()) {
+        return Base::Err(MakeError(DialogueErrorCode::SnapshotUnreadable, "the bytes are too long for a save",
+                                   std::to_string(snapshotBytes.size()) + " bytes"));
+    }
 
     auto state = std::make_unique<State>();
     state->story = story.data_;
@@ -226,7 +237,7 @@ Base::Result<Restored, DialogueError> Dialogue::Restore(const Story& story, cons
     try {
         // Not owned: inkcpp reads the bytes only while the dialogue is rebuilt.
         const std::unique_ptr<ink::runtime::snapshot> snapshot(ink::runtime::snapshot::from_binary(
-            reinterpret_cast<const unsigned char*>(snapshotBytes.data()), snapshotBytes.size(), false));
+            reinterpret_cast<const unsigned char*>(snapshotBytes.data()), static_cast<ink::size_t>(snapshotBytes.size()), false));
         if (auto why = Rebuild(ink, *snapshot, state->globals, state->runner)) return Base::Err(failed(std::move(*why)));
         BindCommands(*state);
     } catch (const ink::ink_exception& e) {
@@ -261,13 +272,13 @@ Base::Result<Beat, DialogueError> Dialogue::Advance() {
 Base::Result<void, DialogueError> Dialogue::Choose(const std::size_t index) {
     State& state = *state_;
     if (state.stopped) return Base::Err(Stopped());
-    const std::size_t count = state.runner->num_choices();
+    const ink::size_t count = state.runner->num_choices();
     if (index >= count) {
         return Base::Err(MakeError(DialogueErrorCode::ChoiceOutOfRange, "no choice with this index",
                                    "index " + std::to_string(index) + ", " + std::to_string(count) + " choices"));
     }
     try {
-        state.runner->choose(index);
+        state.runner->choose(static_cast<ink::size_t>(index)); // index < count, an ink::size_t
     } catch (const ink::ink_exception& e) {
         state.stopped = true;
         return Base::Err(MakeError(DialogueErrorCode::ScriptFault, "the story failed on the choice", e.what()));

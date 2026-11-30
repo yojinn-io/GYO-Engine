@@ -1,5 +1,7 @@
 # Gateway 的 Client 端交接說明（`v8-product-pvp-gateway` → 遊戲流程框架卡）
 
+> **改名（2026-11-28，`v8-arch-gyo2-interact-door` 第 0 步）**：本文的遊戲流程畫面 `Scene`（`Scenes.hpp`、`SceneChange`、`SceneDirector` 等）已改名為 `Screen`（`Screens.hpp`、`ScreenChange`、`ScreenDirector` 等；對照表見 `docs/architecture/target/v2/interact-door-declaration.zh-Hant.md` 第 7.1 節）。「Scene」改指裝修資料。正文保留當時的寫法，不改寫。
+
 日期：2026-11-25。寫的人：PvP Gateway 移植卡。主會話 2026-11-25 定：Client 改走 Gateway 的房間流程歸之後的遊戲流程框架卡，Gateway 卡做到 Match 端與 Go 服務，並交這份說明。
 設計與理由在[事前宣告](gateway-declaration.zh-Hant.md)（D1～D9、第 4 節限制 L1～L10）；這頁只寫 Client 要用的介面與接法。
 
@@ -22,7 +24,7 @@
 |---|---|---|---|
 | `POST /v1/session` | — | `{"deviceId":"<1..128 個可見 ASCII>"}` | `{"userId":7,"sessionToken":"…","expiresAt":<Unix 秒>}` |
 | `GET /v1/rooms` | Bearer | — | `{"rooms":[{"id","mode","map","players","capacity","state":"open"}]}`（只列 open） |
-| `POST /v1/rooms` | Bearer、Idempotency-Key | `{"mode":"coop"\|"survival","map":"<arena id>"}` | 房間（建的人自動加入、是房主） |
+| `POST /v1/rooms` | Bearer、Idempotency-Key | `{"mode":"<mode id>","map":"<arena id>"}`（mode：Match 已安裝的模式，`modes/modes.json`；修訂前是 `coop`／`survival`） | 房間（建的人自動加入、是房主） |
 | `GET /v1/rooms/{id}` | Bearer | — | 房間：`{"id","mode","map","players","capacity","state","owner","members":[{"userId","ready"}],"connect"?}` |
 | `POST /v1/rooms/{id}/join` | Bearer、Idempotency-Key | — | 房間（加入別的房會自動離開原本的 open 房） |
 | `POST /v1/rooms/{id}/ready` | Bearer、Idempotency-Key | `{"ready":true\|false}` | 房間 |

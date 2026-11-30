@@ -1,6 +1,8 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
 
 #include "object_fps_pvp/match/AdmissionToken.hpp"
+#include "object_fps_pvp/data/Utf8.hpp"
 #include "object_fps_pvp/sim/PlanarMovement.hpp"
 #include "object_fps_pvp/sim/ViewLimits.hpp"
 
@@ -9,6 +11,7 @@
 #include "engine/asset/AssetStore.hpp"
 #include "engine/authority/AuthorityStrategy.hpp"
 #include "engine/base/Assert.hpp"
+#include "engine/base/Fnv1a.hpp"
 #include "engine/authority/Registrations.hpp"
 #include "engine/authority/ServerAuthorityStrategy.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
@@ -35,6 +38,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
+#include <string_view>
 #include <utility>
 
 namespace object_fps_pvp::world {
@@ -74,6 +79,7 @@ void HashValue(K::Hasher& h, const PlayerCombat& v) {
     HashValue(h, v.lastShotTick);
     HashValue(h, v.shots);
 }
+void HashValue(K::Hasher&, const Shootable&) {}
 void HashValue(K::Hasher& h, const ShotRecord& v) {
     HashValue(h, v.tick);
     HashValue(h, static_cast<std::uint8_t>(v.kind));
@@ -89,6 +95,8 @@ void HashValue(K::Hasher& h, const HitRecord& v) {
     HashValue(h, static_cast<std::uint8_t>(v.part));
 }
 void HashValue(K::Hasher& h, const Owner& v) { HashValue(h, v.userId); }
+void HashValue(K::Hasher& h, const PlayerName& v) { HashValue(h, v.text); }
+void HashValue(K::Hasher&, const PlayerNames&) {}
 void HashValue(K::Hasher&, const PlayerMotion&) {}
 void HashValue(K::Hasher& h, const PlayerInput& v) {
     HashValue(h, v.forward);
@@ -96,11 +104,8 @@ void HashValue(K::Hasher& h, const PlayerInput& v) {
     HashValue(h, v.yaw);
     HashValue(h, v.pitch);
     HashValue(h, v.present);
-    HashValue(h, v.jump);
-    HashValue(h, v.crouch);
-    HashValue(h, v.fire);
-    HashValue(h, v.reload);
-    HashValue(h, v.ready);
+    HashValue(h, v.presses);
+    HashValue(h, v.holds);
 }
 void HashValue(K::Hasher&, const GameRules&) {}
 void HashValue(K::Hasher&, const MatchInfo&) {}
@@ -179,7 +184,8 @@ N::Codec<ShotRecord> ShotCodec() {
                 return r.Value(v.tick) && r.Value(v.kind) && r.Value(v.target) && r.Value(v.part) && r.Value(v.damage) &&
                        r.Value(v.distance);
             },
-            1};
+            // 2: a World hit names the Shootable it met in target (overhead-ui declaration 3.5); the bytes are as in 1.
+            2};
 }
 N::Codec<HitRecord> HitCodec() {
     return {[](N::NetWriter& w, const HitRecord& v) {
@@ -202,54 +208,69 @@ N::InputOptions<PlayerInput> InputOptions() {
                          w.Value(v.yaw);
                          w.Value(v.pitch);
                          w.Value(v.present);
-                         w.Value(v.jump);
-                         w.Value(v.crouch);
-                         w.Value(v.fire);
-                         w.Value(v.reload);
-                         w.Value(v.ready);
+                         w.Value(v.presses);
+                         w.Value(v.holds);
                      },
                      [](N::NetReader& r, PlayerInput& v) {
                          return r.Value(v.forward) && r.Value(v.right) && r.Value(v.yaw) && r.Value(v.pitch) &&
-                                r.Value(v.present) && r.Value(v.jump) && r.Value(v.crouch) && r.Value(v.fire) &&
-                                r.Value(v.reload) && r.Value(v.ready);
+                                r.Value(v.present) && r.Value(v.presses) && r.Value(v.holds);
                      },
-                     2};
-    // A held input is the last one with its presses taken out: a press fires once (C-IN3).
-    options.held = [](PlayerInput& v) {
-        v.jump = 0;
-        v.fire = 0;
-        v.reload = 0;
-    };
+                     3};
+    // A held input is the last one with its presses taken out: a press fires once (C-IN3); its holds are kept.
+    options.held = [](PlayerInput& v) { v.presses = 0; };
     return options;
 }
+// Text on the wire: its length as a Length, then its bytes; a reader refuses one longer than maxBytes.
+template <class Length>
+void WriteText(N::NetWriter& w, const std::string& text) {
+    w.Value(static_cast<Length>(text.size()));
+    w.Bytes(std::as_bytes(std::span(text.data(), text.size())));
+}
+template <class Length>
+bool ReadText(N::NetReader& r, std::string& text, const std::size_t maxBytes) {
+    Length size = 0;
+    std::span<const std::byte> bytes;
+    if (!r.Value(size) || size > maxBytes || !r.Bytes(size, bytes)) return false;
+    text.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    return true;
+}
+// A content id of at most 64 bytes.
+void WriteId(N::NetWriter& w, const std::string& id) { WriteText<std::uint16_t>(w, id); }
+bool ReadId(N::NetReader& r, std::string& id) { return ReadText<std::uint16_t>(r, id, sim::kMaxContentIdBytes); }
+
+// A player's name: at most PlayerName::kMaxBytes, so one byte holds its length.
+static_assert(PlayerName::kMaxBytes <= 0xFF);
+N::Codec<PlayerName> PlayerNameCodec() {
+    return {[](N::NetWriter& w, const PlayerName& v) { WriteText<std::uint8_t>(w, v.text); },
+            [](N::NetReader& r, PlayerName& v) { return ReadText<std::uint8_t>(r, v.text, PlayerName::kMaxBytes); }, 1};
+}
+
 N::Codec<MatchInfo> MatchInfoCodec() {
     return {[](N::NetWriter& w, const MatchInfo& v) {
-                w.Value(static_cast<std::uint16_t>(v.arenaId.size()));
-                for (const char c : v.arenaId) w.Value(static_cast<std::uint8_t>(c));
+                WriteId(w, v.arenaId);
                 w.Value(v.wallsDigest);
+                WriteId(w, v.modeId);
+                w.Value(v.rulesDigest);
+                w.Value(v.characterDigest);
+                w.Value(v.arenaDigest);
+                w.Value(v.sceneDigest);
                 w.Value(static_cast<std::uint8_t>(v.phase));
                 w.Value(v.startTick);
             },
             [](N::NetReader& r, MatchInfo& v) {
-                std::uint16_t size = 0;
-                if (!r.Value(size) || size > 64) return false;
-                v.arenaId.clear();
-                for (std::uint16_t i = 0; i < size; ++i) {
-                    std::uint8_t c = 0;
-                    if (!r.Value(c)) return false;
-                    v.arenaId.push_back(static_cast<char>(c));
-                }
                 std::uint8_t phase = 0;
-                if (!r.Value(v.wallsDigest) || !r.Value(phase) || phase > 1 || !r.Value(v.startTick)) return false;
+                if (!ReadId(r, v.arenaId) || !r.Value(v.wallsDigest) || !ReadId(r, v.modeId) || !r.Value(v.rulesDigest) ||
+                    !r.Value(v.characterDigest) || !r.Value(v.arenaDigest) || !r.Value(v.sceneDigest) || !r.Value(phase) || phase > 1 || !r.Value(v.startTick)) {
+                    return false;
+                }
                 v.phase = static_cast<MatchPhase>(phase);
                 return true;
             },
-            2};
+            6};
 }
 
 // ---- The body's shape and the queries against the walls
 
-using Walls = K::Query<K::Read<P::Collider>, K::Read<T::Transform>, K::Without<K::ChildOf>>;
 
 // The upright capsule of a body of height (feet at the bottom), placed at feet.
 P::Shape BodyShape(const float height, const float radius) { return P::CapsuleY(0.5F * height - radius, radius); }
@@ -293,9 +314,9 @@ K::SystemResult PhysicsFailed(const P::Physics3dError& error) {
 
 // The arena's invisible wall: the feet stay within [radius, width - radius] x [radius, depth - radius] (a move into it
 // keeps its other axis: the body slides along it).
-Math::Vec3 InsideBounds(const sim::ArenaContent& arena, Math::Vec3 feet) {
-    feet.x = std::clamp(feet.x, arena.radius, arena.width - arena.radius);
-    feet.z = std::clamp(feet.z, arena.radius, arena.depth - arena.radius);
+Math::Vec3 InsideBounds(const sim::ArenaContent& arena, const float radius, Math::Vec3 feet) {
+    feet.x = std::clamp(feet.x, radius, arena.width - radius);
+    feet.z = std::clamp(feet.z, radius, arena.depth - radius);
     return feet;
 }
 
@@ -305,6 +326,7 @@ Math::Vec3 InsideBounds(const sim::ArenaContent& arena, Math::Vec3 feet) {
 Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRules& rules, PlayerBody& body,
                                                const PlayerInput& input, const bool alive, const double seconds) {
     const sim::ArenaContent& arena = rules.arena;
+    const sim::BodySize& size = rules.body;
     const bool steering = alive && input.present != 0;
     if (steering) {
         body.yaw = Math::WrapRadians(input.yaw);
@@ -313,30 +335,30 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
     const Math::Vec3 start = body.feet;
     bool crouched = body.crouched != 0;
     if (steering) {
-        const bool jumpFromGround = input.jump != 0 && body.grounded != 0;
-        if (input.crouch != 0 && !jumpFromGround) {
+        const bool jumpFromGround = input.Pressed(kPressJump) && body.grounded != 0;
+        if (input.Held(kHoldCrouch) && !jumpFromGround) {
             crouched = true;
         } else if (crouched) {
             // Standing up needs room for the standing body where the feet are.
-            auto room = Fits(walls, start, arena.bodyHeight, arena.radius);
+            auto room = Fits(walls, start, size.height, size.radius);
             if (!room) return Base::Err(std::move(room).error());
             if (*room) crouched = false;
         }
     }
     body.crouched = crouched ? 1 : 0;
-    const float height = sim::BodyHeight(arena, rules.stance, crouched);
-    const float speed = sim::MoveSpeed(arena, rules.stance, crouched);
+    const float height = sim::BodyHeight(size, crouched);
+    const float speed = sim::MoveSpeed(rules.movement, crouched);
     const sim::GroundPoint step = steering ? sim::ComputePlanarDisplacement(std::clamp(input.forward, -1.0F, 1.0F),
                                                                             std::clamp(input.right, -1.0F, 1.0F), body.yaw,
                                                                             speed, static_cast<float>(seconds))
                                            : sim::GroundPoint{};
     if (body.grounded != 0) {
-        auto ground = OnGround(walls, arena, start, height, arena.radius);
+        auto ground = OnGround(walls, arena, start, height, size.radius);
         if (!ground) return Base::Err(std::move(ground).error());
         body.grounded = *ground ? 1 : 0;
     }
-    if (steering && input.jump != 0 && body.grounded != 0 && !crouched) {
-        body.verticalVelocity = sim::JumpSpeed(arena);
+    if (steering && input.Pressed(kPressJump) && body.grounded != 0 && !crouched) {
+        body.verticalVelocity = sim::JumpSpeed(rules.movement);
         body.grounded = 0;
     }
     float desiredY = start.y;
@@ -344,7 +366,7 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
     float descent = 0.0F;
     const bool airborne = body.grounded == 0;
     if (airborne) {
-        const sim::VerticalStep fall = sim::Fall(start.y, body.verticalVelocity, arena.gravity, seconds, arena.floor);
+        const sim::VerticalStep fall = sim::Fall(start.y, body.verticalVelocity, rules.movement.gravity, seconds, arena.floor);
         desiredY = fall.y;
         body.verticalVelocity = fall.velocity;
         descent = std::max(fall.impact, -fall.velocity);
@@ -355,16 +377,16 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
         P::MoveAndSlideConfig config = MoveConfig();
         if (body.grounded != 0) config.planes.push_back(Math::Vec3{0.0F, 1.0F, 0.0F});
         const float invSeconds = static_cast<float>(1.0 / seconds);
-        auto moved = P::MoveAndSlide(walls, BodyShape(height, arena.radius), BodyPose(start, height), movement * invSeconds,
+        auto moved = P::MoveAndSlide(walls, BodyShape(height, size.radius), BodyPose(start, height), movement * invSeconds,
                                      static_cast<float>(seconds), config);
         if (!moved) return Base::Err(std::move(moved).error());
-        end = InsideBounds(arena, moved->position - Math::Vec3{0.0F, 0.5F * height, 0.0F});
+        end = InsideBounds(arena, size.radius, moved->position - Math::Vec3{0.0F, 0.5F * height, 0.0F});
         if (arena.floor && end.y < *arena.floor) end.y = *arena.floor;
     }
     body.feet = end;
     if (std::abs(end.y - desiredY) > 0.0001F) body.verticalVelocity = 0.0F;
     if (body.verticalVelocity <= 0.0F) {
-        auto ground = OnGround(walls, arena, end, height, arena.radius);
+        auto ground = OnGround(walls, arena, end, height, size.radius);
         if (!ground) return Base::Err(std::move(ground).error());
         body.grounded = *ground ? 1 : 0;
     } else {
@@ -379,13 +401,6 @@ std::uint64_t StepNanos(const WT::ActiveTime& time) { return static_cast<std::ui
 
 // ---- The Systems of the fixed step
 
-// Before the start the players wait: their input is none (they neither move, turn nor fire). By the step, so a Client
-// simulating the steps around the start again gives each the Match's answer.
-const PlayerInput& Playable(const PlayerInput& input, const MatchInfo& info, const std::uint64_t tick) {
-    static const PlayerInput none{};
-    return info.phase == MatchPhase::Playing && tick >= info.startTick ? input : none;
-}
-
 // A living player dies at this tick: the respawn waits the rules' time, a reload in progress is dropped.
 void Die(PlayerCombat& combat, const sim::CombatRules& rules, const std::uint64_t now, const std::uint64_t stepNanos) {
     combat.life = sim::LifeState::Dead;
@@ -395,7 +410,7 @@ void Die(PlayerCombat& combat, const sim::CombatRules& rules, const std::uint64_
 }
 
 // Both ends (the Client predicts its own player): the body moves (StepBody); a living body that lands from higher than
-// the arena's safe height loses HP (sim::LandingDamage), and one whose feet are below the kill height dies.
+// the damage rules' safe height loses HP (sim::LandingDamage), and one whose feet are below the kill height dies.
 K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>, K::Write<PlayerBody>> players,
                             Walls walls, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
                             K::Res<WT::ActiveTime> time) {
@@ -414,7 +429,7 @@ K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat
         }
         if (!(next == body.Read())) body.Get() = next;
         if (!alive) return;
-        const std::uint32_t damage = sim::LandingDamage(rules->arena, *stepped);
+        const std::uint32_t damage = sim::LandingDamage(rules->movement.gravity, rules->damage, *stepped);
         const bool fellOut = sim::BelowKillHeight(rules->arena, next.feet.y);
         if (damage == 0 && !fellOut) return;
         PlayerCombat after = combat.Read();
@@ -440,9 +455,9 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
             next.reloadEndTick = 0;
         }
         if (input.present != 0 && next.reloadEndTick == 0) {
-            if (input.reload != 0 && next.ammo < combat.magazineCapacity) {
+            if (input.Pressed(kPressReload) && next.ammo < combat.magazineCapacity) {
                 next.reloadEndTick = now + sim::TicksFor(combat.reloadSeconds, step);
-            } else if (input.fire != 0 && next.ammo > 0 && now >= next.nextShotTick) {
+            } else if (input.Pressed(kPressFire) && next.ammo > 0 && now >= next.nextShotTick) {
                 --next.ammo;
                 next.nextShotTick = now + sim::TicksFor(combat.cooldownSeconds, step);
                 next.lastShotTick = now;
@@ -454,21 +469,9 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
     return {};
 }
 
-// The shot's ray from a body's eye along its view.
-Math::Ray ShotRay(const GameRules& rules, const PlayerBody& body) {
-    const float eye = sim::EyeHeight(rules.arena, rules.stance, body.crouched != 0);
-    return Math::Ray{body.feet + Math::Vec3{0.0F, eye, 0.0F}, sim::ViewDirection(body.yaw, body.pitch)};
-}
-
-// The body's stance capsule: where a body stands, for placing a spawn (shots meet the shapes on the bones).
-P::Capsule BodyCapsule(const GameRules& rules, const PlayerBody& body) {
-    const float height = sim::BodyHeight(rules.arena, rules.stance, body.crouched != 0);
-    const float r = rules.arena.radius;
-    return P::Capsule{body.feet + Math::Vec3{0.0F, r, 0.0F}, body.feet + Math::Vec3{0.0F, height - r, 0.0F}, r};
-}
-
 K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>, K::Write<ShotRecord>, K::Write<HitRecord>> players,
-                           K::Query<K::Read<PlayerMotion>> motions, Walls walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
+                           K::Query<K::Read<PlayerMotion>> motions, Walls walls, K::Query<K::Read<Shootable>> shootable, K::Res<GameRules> rules,
+                           K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const sim::CombatRules& combat = rules->combat;
     const float range = combat.shotRange;
@@ -478,19 +481,15 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
         const PlayerCombat* fired = players.Get<PlayerCombat>(shooter);
         if (fired == nullptr || fired->lastShotTick != now || fired->life != sim::LifeState::Alive) continue;
         const PlayerBody& body = *players.Get<PlayerBody>(shooter);
-        const Math::Ray ray = ShotRay(*rules, body);
-        std::optional<float> world;
-        // The floor plane (when the arena has one): a solid half-space below it.
-        if (const auto floor = rules->arena.floor) {
-            if (ray.origin.y <= *floor) {
-                world = 0.0F;
-            } else if (ray.direction.y < 0.0F) {
-                world = (ray.origin.y - *floor) / -ray.direction.y;
-            }
-        }
+        const Math::Ray ray = ViewRay(*rules, body);
+        // The world's nearest: the floor (nothing to name) or the first collider; a Shootable one is named.
+        std::optional<sim::WorldHitCandidate> world;
+        if (const std::optional<float> floor = FloorAlong(*rules, ray)) world = sim::WorldHitCandidate{*floor, 0};
         auto wall = P::CastRay(walls, ray, range);
         if (!wall) return PhysicsFailed(wall.error());
-        if (*wall && (!world || (*wall)->hit.t < *world)) world = (*wall)->hit.t;
+        if (*wall && (!world || (*wall)->hit.t < world->distance)) {
+            world = sim::WorldHitCandidate{(*wall)->hit.t, shootable.Contains((*wall)->entity) ? (*wall)->entity : K::EntityId{0}};
+        }
         std::vector<sim::PlayerHitCandidate> candidates;
         for (const K::EntityId target : players.Entities()) {
             if (target == shooter) continue;
@@ -524,7 +523,7 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
         ShotRecord record;
         record.tick = now;
         record.kind = outcome.kind;
-        record.target = static_cast<K::EntityId>(outcome.player);
+        record.target = static_cast<K::EntityId>(outcome.target);
         record.part = outcome.part;
         record.distance = outcome.distance;
         if (outcome.kind == sim::ShotHitKind::Player) {
@@ -558,7 +557,7 @@ K::SystemResult AnimatePlayers(K::Query<K::Read<PlayerBody>, K::Read<PlayerComba
 // Whether a standing body fits at a spawn: free of the walls and of every living body.
 Base::Result<bool, P::Physics3dError> SpawnFree(const Walls& walls, const GameRules& rules, const sim::SpawnPoint& spawn,
                                                 const std::vector<PlayerBody>& living) {
-    auto fits = Fits(walls, spawn.position, rules.arena.bodyHeight, rules.arena.radius);
+    auto fits = Fits(walls, spawn.position, rules.body.height, rules.body.radius);
     if (!fits || !*fits) return fits;
     PlayerBody standing;
     standing.feet = spawn.position;
@@ -712,6 +711,20 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
     return {};
 }
 
+// The Match: each player its name (display-name declaration 5.1), the one the room's roster gives its user (none:
+// empty; longer than the wire carries: cut), once: a player SeatPlayers made that has no PlayerName yet. Its own System, apart from SeatPlayers, which
+// writes decision data: the names stay out of what both ends compare (the consistency fingerprint). Main/Update,
+// after SeatPlayers.
+K::SystemResult NamePlayers(K::Query<K::Read<Owner>, K::Without<PlayerName>> players, K::Res<PlayerNames> names,
+                            K::CommandsFor<K::Inserts<PlayerName>, K::Removes<>> commands) {
+    players.ForEach([&](const K::EntityId id, const Owner& owner) {
+        const auto found = names->byUser.find(owner.userId);
+        const std::string_view name = found != names->byUser.end() ? std::string_view(found->second) : std::string_view();
+        commands.Insert(id, PlayerName{std::string(data::Utf8Prefix(name, PlayerName::kMaxBytes))});
+    });
+    return {};
+}
+
 // The authority (the Match, a Local World): the match starts when every expected user's player says it is ready
 // (PlayerInput::ready: the Client has loaded and drawn the game), or once the deadline after the first player came has
 // passed (one who does not come does not hold the others). FixedUpdate/Update, before MovePlayers.
@@ -724,7 +737,7 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
     bool anyone = false;
     players.ForEach([&](K::EntityId, const Owner& owner, const PlayerInput& input) {
         anyone = true;
-        if (input.ready != 0 && std::find(waiting.expect.begin(), waiting.expect.end(), owner.userId) != waiting.expect.end() &&
+        if (input.Held(kHoldReady) && std::find(waiting.expect.begin(), waiting.expect.end(), owner.userId) != waiting.expect.end() &&
             std::find(ready.begin(), ready.end(), owner.userId) == ready.end()) {
             ready.push_back(owner.userId);
         }
@@ -740,12 +753,12 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
     return {};
 }
 
-// The Match: before the start a connection sees only the player it controls (it is the only rule of relevance so far:
-// from the start the PeerVisibility is taken away, which another rule -- distance, teams -- would have to join) (net's PeerVisibility: the others'
-// places are not sent, so no Client can show them); from the start it sees everything. Main/Update, after
-// SeatPlayers.
+// The Match: before the start a connection sees only the player it controls and what both ends placed (the scene's
+// objects: furnishing is not hidden) (it is the only rule of relevance so far: from the start the PeerVisibility is
+// taken away, which another rule -- distance, teams -- would have to join) (net's PeerVisibility: the others' places
+// are not sent, so no Client can show them); from the start it sees everything. Main/Update, after SeatPlayers.
 K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Query<K::Read<N::PeerVisibility>> visibility,
-                            K::Query<K::Read<N::Peer>> peers, K::Res<MatchInfo> info,
+                            K::Query<K::Read<N::Peer>> peers, K::Query<K::Read<N::Placed>> placed, K::Res<MatchInfo> info,
                             K::CommandsFor<K::Inserts<N::PeerVisibility>, K::Removes<N::PeerVisibility>> commands) {
     const bool playing = info->phase == MatchPhase::Playing;
     peers.ForEach([&](const K::EntityId peer, const N::Peer&) {
@@ -757,6 +770,7 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
         N::PeerVisibility own;
         own.everything = false;
         if (const N::PeerControls* controls = controlling.Get<N::PeerControls>(peer)) own.Show(controls->entity);
+        for (const K::EntityId furnishing : placed.Entities()) own.Show(furnishing);
         if (now == nullptr || now->everything || now->entities != own.entities) commands.Insert(peer, std::move(own));
     });
     return {};
@@ -806,21 +820,46 @@ K::SystemResult ControlOwnPlayer(K::Query<K::Read<N::Peer>, K::Without<N::PeerCo
     return {};
 }
 
-// Client: whether it plays the Match's arena (MatchInfo), once the Match has said its walls.
-// Another arena, or the same one with other walls, is a content mismatch (ContentMismatch): a World plays one arena, so
-// the program builds another World or leaves (big-map declaration 15.3).
-K::SystemResult FollowMatchArena(K::Res<MatchInfo> info, K::Res<GameRules> rules, K::Res<MapLoad> load,
-                                 K::ResMut<ContentMismatch> mismatch) {
+// Client: whether it plays the Match's mode and arena with the same content (MatchInfo), once the Match has said its
+// walls. Another mode or arena, or the same one with other rules or walls, is a content mismatch (ContentMismatch): a
+// World plays one mode and one arena, so the program builds another World or leaves (big-map declaration 15.3;
+// mode-config declaration 3.3). The mode, the rules and another arena are known at once (this World need not read
+// its own map first); the same arena's walls are compared once this World has built its own.
+K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rules, K::Res<ActiveMode> mode, K::Res<MapLoad> load,
+                                   K::ResMut<ContentMismatch> mismatch) {
     const MatchInfo& match = *info;
-    if (match.arenaId.empty() || match.wallsDigest == 0 || !mismatch.Read().reason.empty()) return {};
+    if (match.arenaId.empty() || match.wallsDigest == 0 || mismatch.Read().kind != MismatchKind::None) return {};
     const GameRules& own = *rules;
-    // Another arena is known at once (this World need not read its own map first); the same arena's walls are
-    // compared once this World has built its own.
-    if (match.arenaId == own.arena.id && (load->stage != MapStage::Done || match.wallsDigest == own.wallsDigest)) return {};
+    MismatchKind kind = MismatchKind::None;
+    std::string reason;
+    if (match.modeId != mode->id) {
+        kind = MismatchKind::Mode;
+        reason = "the Match plays mode '" + match.modeId + "', this game '" + mode->id + "'";
+    } else if (match.rulesDigest != mode->rulesDigest) {
+        kind = MismatchKind::Rules;
+        reason = "mode '" + match.modeId + "' differs from the Match's (rules digest)";
+    } else if (match.characterDigest != own.characterDigest) {
+        kind = MismatchKind::Character;
+        reason = "the character differs from the Match's (character digest: skeleton, clips, hit shapes)";
+    } else if (match.arenaId != own.arena.id) {
+        kind = MismatchKind::Arena;
+        reason = "the Match plays arena '" + match.arenaId + "', this game '" + own.arena.id + "'";
+    } else if (match.arenaDigest != own.arenaDigest) {
+        kind = MismatchKind::ArenaData;
+        reason = "arena '" + match.arenaId + "' differs from the Match's (arena digest: map, bounds, floor, kill height, spawns)";
+    } else if (match.sceneDigest != own.sceneDigest) {
+        kind = MismatchKind::Scene;
+        reason = "arena '" + match.arenaId + "' is furnished otherwise than the Match's (scene digest)";
+    } else if (load->stage == MapStage::Done && match.wallsDigest != own.wallsDigest) {
+        kind = MismatchKind::Walls;
+        reason = "arena '" + match.arenaId + "' differs from the Match's (walls digest)";
+    }
+    if (kind == MismatchKind::None) return {};
     ContentMismatch& found = mismatch.Get();
+    found.kind = kind;
     found.matchArena = match.arenaId;
-    found.reason = match.arenaId != own.arena.id ? "the Match plays arena '" + match.arenaId + "', this game '" + own.arena.id + "'"
-                                                 : "arena '" + match.arenaId + "' differs from the Match's (walls digest)";
+    found.matchMode = match.modeId;
+    found.reason = std::move(reason);
     return {};
 }
 
@@ -831,20 +870,20 @@ using WallsBuilt = Base::Result<P::BoxSet, P::Physics3dError>;
 // done; only the walls it ends with count, and they are in GameRules::wallsDigest).
 struct ArenaLoading final {
     // The map's asset id (ArenaContent::map).
-    std::string map;
+    std::string map{};
     // The authority (the Match, a Local World): MatchInfo says its arena and walls.
     bool announce = false;
     AS::AssetExecutor* jobs = nullptr;
-    AS::Handle<VM::VoxelMapAsset> handle;
-    WorkerTask<WallsBuilt> walls;
+    AS::Handle<VM::VoxelMapAsset> handle{};
+    WorkerTask<WallsBuilt> walls{};
 };
 void HashValue(K::Hasher&, const ArenaLoading&) {}
 
 // Why a spawn of the arena is inside its walls, or nothing (whether bodies overlap is decided when they spawn).
-std::optional<std::string> SpawnInWall(const sim::ArenaContent& arena, const P::BoxSet& walls) {
+std::optional<std::string> SpawnInWall(const sim::ArenaContent& arena, const sim::BodySize& size, const P::BoxSet& walls) {
     for (std::size_t index = 0; index < arena.spawns.size(); ++index) {
         const sim::SpawnPoint& spawn = arena.spawns[index];
-        const auto found = P::FindBoxContacts(BodyShape(arena.bodyHeight, arena.radius), BodyPose(spawn.position, arena.bodyHeight), walls,
+        const auto found = P::FindBoxContacts(BodyShape(size.height, size.radius), BodyPose(spawn.position, size.height), walls,
                                               P::Pose{}, 0.0F);
         bool inside = !found;
         if (found) {
@@ -902,7 +941,7 @@ K::SystemResult LoadArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
         return hold();
     }
     P::BoxSet boxes = std::move(**built);
-    if (auto inside = SpawnInWall(rules.Read().arena, boxes)) {
+    if (auto inside = SpawnInWall(rules.Read().arena, rules.Read().body, boxes)) {
         fail(std::move(*inside));
         return hold();
     }
@@ -976,22 +1015,46 @@ const sim::ArenaContent* GameContent::Find(const std::string& id) const {
     return nullptr;
 }
 
-std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error) {
+std::optional<std::size_t> GameContent::FindArena(const std::string_view id) const {
+    for (std::size_t i = 0; i < arenas.size(); ++i) {
+        if (arenas[i].id == id) return i;
+    }
+    return std::nullopt;
+}
+
+bool GameContent::Plays(const std::size_t mode, const std::size_t arena) const { return modes[mode].Plays(arenas[arena].id); }
+
+std::uint64_t GameContent::SceneDigest(const std::size_t mode, const std::size_t arena) const {
+    return world::SceneDigest(scenes[arena], modes[mode].on, sets);
+}
+
+GameRules GameRulesOf(const GameContent& content, const std::size_t mode, const std::size_t arena) {
+    GameRules rules;
+    rules.arena = content.arenas[arena];
+    rules.movement = content.modes[mode].movement;
+    rules.damage = content.modes[mode].damage;
+    rules.combat = content.combat;
+    rules.character = content.character;
+    rules.characterDigest = content.characterDigest;
+    rules.body = content.character->bodySize;
+    rules.arenaDigest = ArenaDigest(content.arenas[arena]);
+    rules.sceneDigest = content.SceneDigest(mode, arena);
+    return rules;
+}
+
+std::optional<std::size_t> GameContent::FindMode(const std::string_view id) const {
+    for (std::size_t i = 0; i < modes.size(); ++i) {
+        if (modes[i].id == id) return i;
+    }
+    return std::nullopt;
+}
+
+std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<GameplaySet>& sets) {
     error.clear();
     GYO::Engine::IO::FS::NativeFileSystem fs;
     const std::string maps = root + "/maps/";
     GameContent content;
-    {
-        const std::string path = root + "/rules/movement_rules.json";
-        auto text = ReadText(fs, path, error);
-        if (!text) return std::nullopt;
-        auto stance = sim::ParseStanceRules(*text, error);
-        if (!stance) {
-            error = path + ": " + error;
-            return std::nullopt;
-        }
-        content.stance = *stance;
-    }
+    content.sets = sets;
     auto listText = ReadText(fs, maps + "arenas.json", error);
     if (!listText) return std::nullopt;
     auto list = sim::ParseArenaList(*listText, error);
@@ -1007,22 +1070,43 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
             error = maps + name + ": " + error;
             return std::nullopt;
         }
-        if (!sim::StanceFits(*arena, content.stance)) {
-            error = maps + name + ": the movement rules do not fit the arena's body";
-            return std::nullopt;
+        // Its scene, read with the sets' table (each object's set reads its data).
+        SceneContent scene;
+        if (arena->scene) {
+            const std::string path = root + "/" + *arena->scene;
+            auto sceneText = ReadText(fs, path, error);
+            if (!sceneText) {
+                error = maps + name + ": its scene: " + error;
+                return std::nullopt;
+            }
+            auto read = ParseScene(*sceneText, sets, error);
+            if (!read) {
+                error = maps + name + ": its scene " + path + ": " + error;
+                return std::nullopt;
+            }
+            scene = std::move(*read);
         }
         content.arenas.push_back(std::move(*arena));
+        content.scenes.push_back(std::move(scene));
     }
-    // The character, for the arenas' body (they share one: the character is drawn and judged at that height).
-    for (const sim::ArenaContent& arena : content.arenas) {
-        if (arena.bodyHeight != content.arenas.front().bodyHeight) {
-            error = maps + arena.id + ": the arenas do not share one body height";
-            return std::nullopt;
+    auto rig = character::LoadCharacterRig(root, error);
+    if (!rig) return std::nullopt;
+    // Every spawn leaves room for the character's body to the arena's bounds.
+    for (std::size_t a = 0; a < content.arenas.size(); ++a) {
+        const sim::ArenaContent& arena = content.arenas[a];
+        for (std::size_t s = 0; s < arena.spawns.size(); ++s) {
+            if (!sim::SpawnInBounds(arena, arena.spawns[s], rig->bodySize.radius)) {
+                error = maps + (*list)[a] + ": spawn " + std::to_string(s) + " of arena '" + arena.id +
+                        "' is outside the bounds for the character's radius";
+                return std::nullopt;
+            }
         }
     }
-    auto rig = character::LoadCharacterRig(root, content.arenas.front().bodyHeight, error);
-    if (!rig) return std::nullopt;
     content.character = std::make_shared<const character::CharacterRig>(std::move(*rig));
+    content.characterDigest = CharacterDigest(*content.character);
+    auto modes = LoadModes(root, content.arenas, content.combat, content.sets, error);
+    if (!modes) return std::nullopt;
+    content.modes = std::move(*modes);
     return content;
 }
 
@@ -1086,7 +1170,7 @@ N::ServerHost::Admission MatchAdmission(std::shared_ptr<Seats> seats, AdmissionC
 }
 
 void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEnd end) {
-    GYO_ASSERT(options.content && options.arena < options.content->arenas.size());
+    GYO_ASSERT(options.content && options.arena < options.content->arenas.size() && options.mode < options.content->modes.size());
     K::Registrar& r = setup.Registrar();
     A::AuthorityEntry authority(setup);
     authority.Component<PlayerBody>("PlayerBody");
@@ -1096,6 +1180,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     authority.Component<PlayerInput>("PlayerInput", {.input = true});
     r.Component<Owner>({.name = "Owner"});
     r.Component<PlayerMotion>({.name = "PlayerMotion"});
+    r.Component<Shootable>({.name = "Shootable"});
     r.Resource<GameRules>({.name = "GameRules"});
     r.Resource<MatchInfo>({.name = "MatchInfo"});
     r.Resource<LocalUser>({.name = "LocalUser"});
@@ -1107,6 +1192,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Resource<LocalSpawn>({.name = "LocalSpawn"});
     r.Resource<LocalDeaths>({.name = "LocalDeaths"});
     r.Resource<MatchStart>({.name = "MatchStart"});
+    r.Resource<ActiveMode>({.name = "ActiveMode"});
     const bool networked = end != WorldEnd::Local;
     {
         K::SystemOptions load;
@@ -1140,15 +1226,15 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.AddSystem<&MovePlayers>(Fixed("MovePlayers", update, end != WorldEnd::Client ? std::vector<std::string>{"StartMatch"} : std::vector<std::string>{}, false));
     r.AddSystem<&UseWeapons>(Fixed("UseWeapons", update, {"MovePlayers"}, false));
     r.AddSystem<&AnimatePlayers>(Fixed("AnimatePlayers", postUpdate, {}, networked));
-    r.AddSystem<&JudgeShots>(Fixed("JudgeShots", postUpdate, {"AnimatePlayers"}, networked));
-    r.AddSystem<&RespawnPlayers>(Fixed("RespawnPlayers", postUpdate, {"JudgeShots"}, networked));
+    r.AddSystem<&JudgeShots>(Fixed(kJudgeShots, postUpdate, {"AnimatePlayers"}, networked));
+    r.AddSystem<&RespawnPlayers>(Fixed(kRespawnPlayers, postUpdate, {kJudgeShots}, networked));
     if (networked) {
         r.AddSystem<&SeatPlayers>(Frame("SeatPlayers", update, N::OnServer()));
         K::SystemOptions show = Frame("ShowPlayers", update, N::OnServer());
         show.mounts.front().after = {"SeatPlayers"};
         r.AddSystem<&ShowPlayers>(std::move(show));
         r.AddSystem<&ControlOwnPlayer>(Frame("ControlOwnPlayer", update, N::OnClient()));
-        r.AddSystem<&FollowMatchArena>(Frame("FollowMatchArena", std::string(O::DefaultSchedules::preUpdate), N::OnClient()));
+        r.AddSystem<&FollowMatchContent>(Frame("FollowMatchContent", std::string(O::DefaultSchedules::preUpdate), N::OnClient()));
     } else {
         K::SystemOptions local;
         local.name = "SpawnLocalPlayer";
@@ -1167,13 +1253,35 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         r.AddSystem<&CountLocalDeaths>(std::move(deaths));
     }
 
+    // The gameplay sets, after every registration of the core (the core's authority numbers and wire ids stay), all of
+    // them whatever the mode: each one's two Kernel sets run only when the mode turns it on.
+    const std::vector<GameplaySet>& sets = options.content->sets;
+    for (std::size_t slot = 0; slot < sets.size(); ++slot) {
+        const GameplaySet& set = sets[slot];
+        r.Set({.name = GameplaySetFixed(set.name), .schedule = std::string(O::DefaultSchedules::fixed)}, {GameplaySetOn(slot, set.name)});
+        r.Set({.name = GameplaySetFrame(set.name), .schedule = std::string(O::DefaultSchedules::frame)}, {GameplaySetOn(slot, set.name)});
+        set.build(setup);
+    }
+
+    // The players' names, after the gameplay sets too: every wire id before them stays (display-name declaration 5.2;
+    // the order rule of the gameplay sets, mode-config declaration section 3). The Match alone gives them.
+    if (networked) {
+        r.Component<PlayerName>({.name = "PlayerName"});
+        N::NetEntry(setup).Replicate<PlayerName>("PlayerName", PlayerNameCodec());
+    }
+    if (end == WorldEnd::Match) {
+        r.Resource<PlayerNames>({.name = "PlayerNames"});
+        K::SystemOptions name = Frame("NamePlayers", update, N::OnServer());
+        name.mounts.front().after = {"SeatPlayers"};
+        r.AddSystem<&NamePlayers>(std::move(name));
+    }
+
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
-        GameRules rules;
-        rules.arena = arena;
-        rules.stance = options.content->stance;
-        rules.combat = options.content->combat;
-        rules.character = options.content->character;
+        const ModeContent& mode = options.content->modes[options.mode];
+        GameRules rules = GameRulesOf(*options.content, options.mode, options.arena);
+        const std::uint64_t arenaDigest = rules.arenaDigest;
+        const std::uint64_t sceneDigest = rules.sceneDigest;
         world.SetResource(std::move(rules));
         world.SetResource(LocalUser{options.localUser});
         world.SetResource(MatchSeats{options.seats});
@@ -1183,6 +1291,17 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(ContentMismatch{});
         world.SetResource(LocalSpawn{options.spawn});
         world.SetResource(LocalDeaths{});
+        if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
+        world.SetResource(ActiveMode{mode.id, mode.rulesDigest, mode.on});
+        // What the sets the mode turns on read, at every end (the rules digest says both ends read the same).
+        for (const auto& [slot, read] : mode.sets) {
+            if (read.put) read.put(world);
+        }
+        // The arena's furnishing: the objects of the sets the mode turns on, at every end with the same ids -- with a
+        // net, placed at both ends (net's Placed: the Match attaches them, it never spawns them).
+        for (const K::EntityId placed : PutScene(options.content->scenes[options.arena], mode.on, world)) {
+            if (end != WorldEnd::Local) world.Insert(placed, N::Placed{});
+        }
         // Who the start waits for: the Match's expected users (none: it is played from the first step, a Match
         // started by hand), a Local World's own player.
         MatchStart start;
@@ -1194,6 +1313,13 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         // The Match (and a Local World) says which arena it plays once its walls are built (LoadArena); a Client's
         // MatchInfo comes from the Match.
         MatchInfo info;
+        if (end != WorldEnd::Client) {
+            info.modeId = mode.id;
+            info.rulesDigest = mode.rulesDigest;
+            info.arenaDigest = arenaDigest;
+            info.sceneDigest = sceneDigest;
+            info.characterDigest = options.content->characterDigest;
+        }
         if (end == WorldEnd::Match && options.expectUsers.empty()) info.phase = MatchPhase::Playing;
         world.SetResource(std::move(info));
         world.Insert(kArenaEntity, T::Transform{});

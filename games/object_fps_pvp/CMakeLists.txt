@@ -5,7 +5,7 @@
 # logic: the game's rules that need no World, window, input, renderer, audio
 # device or network: the arena files and the baked voxel geometry, the
 # movement, stance and combat rules, the planar movement input, the hit
-# feedback and the client view, the sound cues and the Match's admission token
+# feedback and the client view, the overhead labels' look, the sound cues and the Match's admission token
 # (include/object_fps_pvp/match/AdmissionToken.hpp, the services' token/token.go in C++).
 # character: the player's character for the Match and the Client: the body's skeleton, its clips retargeted from
 # the animation library, the pose of a moment (the game's layering over the model library's sampling), the hit
@@ -18,12 +18,12 @@
 # client: the Client's World around the game's (include/object_fps_pvp/client/ClientWorld.hpp): the controls, the
 # first-person camera, the arena's model and the other players' stand-in bodies (render's 3D pipeline), the HUD
 # (its 2D layer), the sounds, and the World that draws (extracts from it).
-# The client library also has the scenes (include/object_fps_pvp/client/Scenes.hpp: one Product, its Worlds replaced
-# when the scene changes, the window open throughout; docs/game-flow-declaration.zh-Hant.md): the menu, the lobby
+# The client library also has the screens (include/object_fps_pvp/client/Screens.hpp: one Product, its Worlds replaced
+# when the screen changes, the window open throughout; docs/game-flow-declaration.zh-Hant.md): the menu, the lobby
 # and the room of the Gateway (its HTTP protocol v1: include/object_fps_pvp/client/Gateway.hpp; ui, world_ui,
 # ui_render), the single player's room, the game.
 # main: the Client (src/client_main.cpp) with the sdl_window, sdl_audio and sdl_gpu Plugins: the menu first; the
-# scenes change between two frames of sdl_window's runner.
+# screens change between two frames of sdl_window's runner.
 # match: the Match (src/match_main.cpp), headless, listening on UDP.
 # services: the Gateway and the services behind it (docs/gateway-declaration.zh-Hant.md), a Go module of its own
 # (go.mod here, the packages in services/): one executable, a subcommand per service. Native builds never need Go.
@@ -36,14 +36,19 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/data/JsonFields.cpp
     src/match/AdmissionToken.cpp
     src/match/LoadThreads.cpp
+    src/match/PlayerRoster.cpp
     src/match/PlayerSave.cpp
     src/match/SaveSync.cpp
     src/present/Controls.cpp
+    src/present/DoorPicture.cpp
     src/present/HitFeedback.cpp
     src/present/Interpolation.cpp
+    src/present/Overhead.cpp
     src/present/SoundCues.cpp
     src/sim/Arena.cpp
+    src/sim/BodySize.cpp
     src/sim/CombatRules.cpp
+    src/sim/DamageRules.cpp
     src/sim/MovementRules.cpp
     src/sim/PlanarMovement.cpp
     src/sim/PlayerAnimation.cpp)
@@ -58,28 +63,43 @@ target_include_directories(${object_fps_pvp_character} PRIVATE "${CMAKE_CURRENT_
 
 gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     PUBLIC_LIBRARIES ${object_fps_pvp_character} GYO::Kernel GYO::Orchestration GYO::WorldTime GYO::Rollback
-        GYO::Authority GYO::EntityIds GYO::Net GYO::Transform GYO::Physics3d GYO::VoxelMap GYO::Asset GYO::WorldAsset
+        GYO::Authority GYO::EntityIds GYO::Net GYO::Transform GYO::Physics3d GYO::VoxelMap GYO::Asset GYO::WorldAsset GYO::Json
     PRIVATE_LIBRARIES GYO::IO GYO::Http
     SOURCES
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp
+    src/world/ContentHash.cpp
+    src/world/Doors.cpp
+    src/world/Targets.cpp
+    src/world/GameplaySets.cpp
+    src/world/GameSets.cpp
     src/world/MatchSaves.cpp
-    src/world/PvpWorld.cpp)
+    src/world/Modes.cpp
+    src/world/Interaction.cpp
+    src/world/PvpWorld.cpp
+    src/world/Scene.cpp
+    src/world/Sight.cpp)
+# The mode files are read with the game's JSON helpers (src/data/JsonFields.hpp, in the logic library).
+target_include_directories(${object_fps_pvp_world} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render
         GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine
     PRIVATE_LIBRARIES GYO::Json GYO::RenderWorld GYO::MeshRender
     SOURCES
+    src/client/BoxModel.cpp
     src/client/ClientWorld.cpp
     src/client/Gateway.cpp
-    src/client/GatewayScene.cpp
-    src/client/LobbyScene.cpp
+    src/client/GatewayScreen.cpp
+    src/client/InteractionView.cpp
+    src/client/TargetView.cpp
+    src/client/LobbyScreen.cpp
     src/client/LocalFiles.cpp
-    src/client/RoomScene.cpp
-    src/client/Scenes.cpp
+    src/client/Overhead.cpp
+    src/client/RoomScreen.cpp
+    src/client/Screens.cpp
     src/client/Settings.cpp
-    src/client/SoloScene.cpp)
+    src/client/SoloScreen.cpp)
 target_include_directories(${object_fps_pvp_client} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 gyo_game_add_executable(main MAIN OUT_TARGET object_fps_pvp_main

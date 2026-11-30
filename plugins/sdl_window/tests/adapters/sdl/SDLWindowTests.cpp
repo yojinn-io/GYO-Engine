@@ -776,7 +776,6 @@ K::SystemResult SlowThenClose(K::ResMut<W::WindowRequest> request) {
     if (++mainFrames == 10) request->close = true;
     return {};
 }
-std::atomic<int> simRoundsToFail{-1};
 K::SystemResult ThrowLater() {
     if (simRounds.fetch_add(1) + 1 == 3) throw std::runtime_error("the lent World's System threw");
     return {};

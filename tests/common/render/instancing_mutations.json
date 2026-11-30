@@ -31,18 +31,19 @@
    "expect": "\\[in\\-mesh\\-apart\\]"
   },
   {
-   "id": "in-key-texture",
-   "what": "I2: items of another texture join the draw",
+   "id": "in-key-material",
+   "what": "I2 (IN-1 as render-pipeline declaration 17.6 writes it): items of another material (another texture, other parameters) join the draw; was in-key-texture before the material (B1)",
    "guards": [
     "big-map-declaration I2",
-    "render IN-1"
+    "render IN-1",
+    "render-pipeline-declaration 17.6 IN-1"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "    key.texture = item.texture.value;\n",
+   "find": "    key.material = item.material;\n",
    "replace": "",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: opaque items*",
-   "expect": "\\[in\\-texture\\-apart\\]"
+   "expect": "\\[in\\-material\\-apart\\]"
   },
   {
    "id": "in-key-cull",
@@ -206,7 +207,7 @@
     "render IN-3"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                instanceBase += static_cast<std::uint32_t>(g.instanceBytes);\n",
+   "find": "            instanceBase += static_cast<std::uint32_t>(g.instanceBytes);\n",
    "replace": "",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: each pass starts*",

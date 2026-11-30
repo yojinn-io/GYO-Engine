@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -574,7 +575,7 @@ Asset::CatalogEntry Entry(const std::string& id, std::optional<std::string> sett
     return entry;
 }
 
-const Asset::AssetRecord& Record(const Asset::AssetSnapshot& snapshot, const std::string& id) {
+const Asset::AssetRecord& Record(const Asset::AssetSnapshot& snapshot, const std::string_view id) {
     const Asset::AssetRecord* const record = snapshot.Find(Asset::AssetId(id));
     REQUIRE(record != nullptr);
     return *record;
