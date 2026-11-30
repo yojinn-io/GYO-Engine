@@ -1,6 +1,6 @@
 # I2 訓練圖地上的武器與子彈、撿起：事前宣告（`v8-arch-gyo2-inventory-i2`）
 
-任務卡 2026-11-30（主會話開）。修訂 0（`e14f4fbb`）。修訂 1（2026-12-01）：**Q1 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q1`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.1、9.1 節標成已定，第 4.1 節加 side chat 網路查證的別家對照，第 9.2 節改成統合宣告 S8 的改前／改後 diff。修訂 2（同日）：**Q2 已定為 C**（HANDOFF `v8-arch-gyo2-inventory-i2-q2`；使用者在 side chat 的原話「我想選C，為何可互動不只這幾個，先把契約建立好。」，主會話轉告）：每個交互對象自帶距離，沒帶的用模式的預設距離；第 0、1、3、4.4、4.11、6、6.1、7、9、10 節照它改。修訂 3（同日）：**Q3 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q3`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.5、9.1 節標成已定，設計內容不變。修訂 4（同日）：**Q4 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q4`；使用者在 side chat 的原話「先做撿起，但是丟棄得排上日程」，主會話轉告）：I2 只做撿起；丟棄排在批次表 `rebuild-batch-plan.zh-Hant.md` 的「背包／容器／搜屍（I4 起）」那段，和死亡掉落、撤離時的物品處理一起設計。第 0、3、9.1、10.1 節照它改。修訂 5（同日）：**Q5 已定為 A，擺放點要可配置**（HANDOFF `v8-arch-gyo2-inventory-i2-q5`；使用者在 side chat 的原話「選A，不貴這個生成點需要可配置。」，「不貴」是「不過」的錯字（side chat 的判讀），主會話轉告）：擺放點的資料改成「放什麼（`content`）＋要不要重生（`respawn`）」兩塊，契約留得下之後的配置（第 4.1.1 節）；第 0、3、4.1、4.9、4.11、6、7、9 節照它改；整份收尾檢查。**Q1～Q5 全部已定；這仍是事前宣告，等使用者本人的動工前核准，核准後也要等 I1（#390）合併進 `gyo2` 才實作。**作者 Opus 5.5／high。
+任務卡 2026-11-30（主會話開）。修訂 0（`e14f4fbb`）。修訂 1（2026-12-01）：**Q1 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q1`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.1、9.1 節標成已定，第 4.1 節加 side chat 網路查證的別家對照，第 9.2 節改成統合宣告 S8 的改前／改後 diff。修訂 2（同日）：**Q2 已定為 C**（HANDOFF `v8-arch-gyo2-inventory-i2-q2`；使用者在 side chat 的原話「我想選C，為何可互動不只這幾個，先把契約建立好。」，主會話轉告）：每個交互對象自帶距離，沒帶的用模式的預設距離；第 0、1、3、4.4、4.11、6、6.1、7、9、10 節照它改。修訂 3（同日）：**Q3 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q3`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.5、9.1 節標成已定，設計內容不變。修訂 4（同日）：**Q4 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q4`；使用者在 side chat 的原話「先做撿起，但是丟棄得排上日程」，主會話轉告）：I2 只做撿起；丟棄排在批次表 `rebuild-batch-plan.zh-Hant.md` 的「背包／容器／搜屍（I4 起）」那段，和死亡掉落、撤離時的物品處理一起設計。第 0、3、9.1、10.1 節照它改。修訂 5（同日）：**Q5 已定為 A，擺放點要可配置**（HANDOFF `v8-arch-gyo2-inventory-i2-q5`；使用者在 side chat 的原話「選A，不貴這個生成點需要可配置。」，「不貴」是「不過」的錯字（side chat 的判讀），主會話轉告）：擺放點的資料改成「放什麼（`content`）＋要不要重生（`respawn`）」兩塊，契約留得下之後的配置（第 4.1.1 節）；第 0、3、4.1、4.9、4.11、6、7、9 節照它改；整份收尾檢查。修訂 6（同日）：**使用者本人動工前核准**（HANDOFF `v8-arch-gyo2-inventory-i2-approved`；使用者在主會話的原話「核准」，核准的是 head `b72a1b9d`）：Q1 A、Q2 C、Q3 A、Q4 A、Q5 A，第 9.4 節的卡片自判，第 9.2 節統合宣告 S8 的修改。同日 B1「三批接著合、中間不插別批」解除（`v8-arch-gyo2-i1-b-lifted`）：I2 只等 I1，I1 合併後換槍 #384 可能先合（第 8.2 節）；W 已由存檔批定為不寫回（`v8-arch-gyo2-save-loadout-d`，第 9.1 節）。設計內容不變。**實作等 I1（#390）合併進 `gyo2` 後，照主會話通知 fetch＋merge 再動工（不 rebase）。**作者 Opus 5.5／high。
 
 **和統合宣告的關係**：共用的形狀（S1～S10）在 #390 的 `inventory-integration-declaration.zh-Hant.md`（分支 `claude/infallible-mayer-554ad2`；修訂 0 讀 head `de854432`，第 9.2 節的 diff 以 head `b1c9d8a7` 為底稿）。I2 是 S8「地上的物品」的定義者。**Q1 已定 A，要改 S8 的寫法與統合第 5 節的一條卡片自判**（第 4.1 節）；照統合宣告的規則「改共用形狀先改那一份、交使用者核准」，改前／改後的 diff 在第 9.2 節，由 I2 的 PR 在 I1 合併後改進統合宣告。
 
@@ -23,7 +23,7 @@
 7. **重生與擺放點的配置（Q5，已定 A，`-inventory-i2-q5`）**：重生是擺放點自己的資料（選填的 `respawn{seconds}`：它的物品被撿走後幾秒再生成一件；沒有＝這一局只生成一次）。擺放點要可配置：資料分「放什麼」（`content`）與「要不要重生」（`respawn`）兩塊，I2 只做固定內容；I7 的機率擲骰是 `content` 多一種寫法，不改契約（第 4.1.1 節）。
 8. **訓練圖的數值（資料）**：1 把 Nailer（彈匣 12 發、滿的）、2 盒 `nail_ammo` 各 60 發；Nailer 重生 30 秒、子彈重生 15 秒。都寫在 scene 檔。
 9. **I1 的缺口（給主會話轉 I1 卡）**：I1 `dcf9d274` 裡，連線結束時 `SeatPlayers` 刪掉玩家（`PvpWorld.cpp:894-895`），`ItemIn` 是 `Detach`，那個玩家的物品會留在 Match 上、沒有 `ItemIn`、也不在地上——不在任何地方。I2 的守恆測試會抓到它。建議 I1 就處理（第 4.8 節）；I1 沒處理的話，I2 第 1 步處理。
-10. 訓練圖這局結果寫不寫回存檔（`-inventory-settlement` 未定）**和 I2 的程式沒有依賴**（寫回是存檔批讀的設定）；建議存檔批開卡時定（第 9.1 節 W）。
+10. 訓練圖這局結果寫不寫回存檔：**已由存檔批定為不寫回**（`v8-arch-gyo2-save-loadout-d`，D2：這局不改存檔，結束時身上回到進場那一份）。和 I2 的程式沒有依賴（寫回是存檔批讀的設定）；Q5 的重生在不寫回時不會讓物品帶出訓練圖（第 9.1 節 W）。
 
 ---
 
@@ -63,11 +63,11 @@
 | scene 放戰利品點、Match 生成；固定物品才用 `Placed` | 使用者（`-inventory-u6` (a)） | 第 4.1 節（Q1） |
 | 只有訓練圖在地上擺武器；PvP 地圖不擺 | 使用者（`-weapon-data-b` (3)） | 第 4.11 節 |
 | 子彈在 I1 就是物品；子彈來源是訓練圖地上擺放、和武器一樣撿 | 使用者（`-inventory-i1-d` D2） | 第 4.5、4.11 節 |
-| I1、I2、存檔批接著合，中間不插別批 | 使用者（`-inventory-i1-b` B1） | 第 8 節 |
+| ~~I1、I2、存檔批接著合，中間不插別批~~（2026-12-01 解除，`v8-arch-gyo2-i1-b-lifted`）：相依照舊——I2 用 I1 的裝備欄、存檔批第 2 步等 I2；中間可插別批，換槍 #384 只等 I1 | 使用者（`-inventory-i1-b` B1；`-i1-b-lifted`） | 第 8、8.2 節 |
 | 物品的可見性跟著持有者（net 提供跟隨，作者選關係）；相關性不用視線 | 使用者（`-net-relevance-not-line-of-sight`、`-net-relationship-approved`） | 第 4.7 節 |
 | 一個 tick＝一次 commit，Client 一則結構更新整筆套用 | 使用者（`-net-relationship-qe-approved`、`-393-replace-scope`） | 第 4.6 節第 3 條 |
 | 權威 hash 不依賴固定的玩法需求 | 使用者（`-authority-hash-not-fixed-needs`） | 第 4.2、4.11、6 節 |
-| 這局結果寫不寫回由地圖或模式定；訓練圖怎麼設未定 | 使用者（`-inventory-settlement`） | 第 9.1 節 W |
+| 這局結果寫不寫回由地圖或模式定；訓練圖不寫回（D2） | 使用者（`-inventory-settlement`、`-save-loadout-d`） | 第 9.1 節 W |
 | 統合 S8：地上的物品＝沒有 `ItemIn`、有 `OnGround`；撿起＝拿掉 `OnGround`、插入 `ItemIn` | 統合宣告（已核准，`-inventory-i1-approved`） | 第 4.3、4.5 節 |
 | 統合 S8 與第 5 節卡片自判：「訓練圖的那一把是 scene 物件、不是開局生成」 | 統合宣告的卡片自判（隨統合宣告核准） | **Q1 已定 A，改它**（第 4.1、9.2 節） |
 
@@ -464,8 +464,8 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 |---|---|---|
 | **I1 #390**（實作中） | `world/Components.hpp`、`PvpWorld.cpp`（`ShowPlayers`、`SeatPlayers`）、`Carried.*`（`PlanCarried` 的驗法共用）、`items/*.json`、`ContentHash.cpp`、`modes/sandbox.json`；統合宣告（照第 9.2 節改 S8） | I2 在 I1 合併後才實作，不並行改同一檔；第 4.8 節的缺口由 I1 卡決定放哪一批 |
 | **Q2 C 對 I1／統合宣告的牽動** | 統合宣告 S1～S10 都沒寫交互距離（S8 只寫「交互（`Interacted`）」），**不用改 S 條**。I1 `dcf9d274` 沒改 `Interaction.*`、`Doors.cpp`、`InteractionView.cpp`；只改了 `tests/object_fps_pvp/world/InteractionTests.cpp`、`DoorTests.cpp` 的 `LoadModes` 參數與死亡規則表（`git diff origin/gyo2...b1c9d8a7`） | **I1 的 PR 不用改**。Q2 C 的程式（`Interaction.hpp/.cpp`、`Doors.cpp`、`InteractionView.cpp`）與那兩個測試檔，全部在 I2 的 PR、I1 合併後才改 |
-| **存檔批**（未開卡） | I2 不碰存檔的檔；存檔批讀 `CarriedAtEntry` 與 S7 | 不衝突。W（訓練圖寫不寫回）是存檔批的設定 |
-| **換槍 #384**（核准後未實作，PR 目前只有文件） | `PlayerInput` 與 codec、`ActiveItem`（加 `since`）、`ClientWorld.cpp` 的第一人稱切換、`weapons.json`／`items.json`（加 AK） | I2 不改 `PlayerInput`（Q4 A 的理由之一）。`items.json` 加 AK 時要照 version 2 寫 `ground`——#384 卡要知道（第 9.3 節）。「空手撿到武器就拿在手上」動的是 `ActiveItem.slot`，#384 加的 `since` 由它決定撿起時要不要設 |
+| **存檔批**（#404） | I2 不碰存檔的檔；存檔批讀 `CarriedAtEntry` 與 S7 | 不衝突。W 已由存檔批定為不寫回（`-save-loadout-d`）；存檔批第 2 步等 I2（`-i1-b-lifted`） |
+| **換槍 #384**（核准後未實作，PR 目前只有文件） | `PlayerInput` 與 codec、`ActiveItem`（加 `since`）、`ClientWorld.cpp` 的第一人稱切換、`weapons.json`／`items.json`（加 AK） | I2 不改 `PlayerInput`（Q4 A 的理由之一）。B1 解除後 #384 可能比 I2 先合：**#384 先合**時 AK 的 `item.json` 是 version 1，I2 把 `item.json` 升 version 2 時連 AK 一起加 `ground`（I2 的範圍，同一個 PR）；**I2 先合**時 #384 照 version 2 寫 `ground`。#384 卡要知道（第 9.3 節）。「空手撿到武器就拿在手上」動的是 `ActiveItem.slot`，#384 加的 `since` 由它決定撿起時要不要設 |
 | **揮拳 #397**（宣告） | `ActiveItem{0}` 的意思改成「用預設武器（拳頭）」 | I2 的「`ActiveItem` 是 0 時撿到武器就拿在手上」在 #397 之後仍成立（從拳頭換成撿到的槍）；#397 卡要知道（第 9.3 節） |
 | **#400 頭上 UI 後續** | `ClientWorld.cpp`、`ClientTests.cpp`、`mutations.json`、`CMakeLists.txt` | 同檔不同處；誰後合併誰 merge，不 rebase |
 
@@ -482,7 +482,7 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 | **Q3**（**已定：A**，`-inventory-i2-q3`，原話「照建議」） | 子彈撿起時放不下 | **A** 先併同種的疊、剩的放空口袋、還剩留在地上（地上那一疊變少） **B** 整疊放得下才撿，否則不撿 | **A**。能拿多少拿多少；地上不多出新實體 | 第 4.5 節；flecs `factory/src/main.cpp:211-237` |
 | **Q4**（**已定：A**，`-inventory-i2-q4`，原話「先做撿起，但是丟棄得排上日程」；丟棄排在批次表 `rebuild-batch-plan.zh-Hant.md` 的「背包／容器／搜屍（I4 起）」那段，和死亡掉落、撤離時的物品處理一起設計） | I2 的範圍 | **A** 只做撿起（＋離線的物品，若 I1 沒處理） **B** 再加死亡掉落（模式規則） **C** 再加 `G` 丟下（改 `PlayerInput`） | **A**。B1 要的是縮短空窗；`G` 和 #384 改同一個 codec；死亡掉落沒有被點名的需求（核心 PvP 重生保留物品是現在的行為）。丟棄、死亡掉落排在批次表「背包／容器／搜屍（I4 起）」那段（`-inventory-i2-q4`） | 第 3 節；#382 第 4.3 節；`-inventory-i1-b` |
 | **Q5**（**已定：A，擺放點要可配置**，`-inventory-i2-q5`，原話「選A，不貴這個生成點需要可配置。」） | 擺放點要不要重生 | **A** 擺放點自帶重生秒數，訓練圖填（槍 30 秒、子彈 15 秒） **B** 不重生 | **A**（照推薦）。使用者追加「擺放點本身要可配置」：資料分 `content`（放什麼）與 `respawn`（要不要重生、幾秒）兩塊，I7 的擲骰是 `content` 多一種寫法、不改契約（第 4.1.1 節） | 第 4.1.1、4.9 節 |
-| **W**（不擋 I2） | 訓練圖這局結果寫不寫回存檔 | **A** 不寫回：訓練圖只練習；核心 PvP 的第一把槍要等商人批 **B** 寫回：存檔批合併後空窗就結束；訓練圖可以反覆撿 Nailer 帶走（商人本來就免費給，現在沒有經濟差別） | **建議存檔批開卡時定**。I2 的程式不依賴它（寫不寫回是存檔批讀的地圖設定）；Q5 的重生在 A、B 下都成立 | `-inventory-settlement`；統合第 2.1 節末 |
+| **W**（**已定：A 不寫回**，存檔批 D2，`v8-arch-gyo2-save-loadout-d`；不擋 I2） | 訓練圖這局結果寫不寫回存檔 | **A** 不寫回：訓練圖只練習；核心 PvP 的第一把槍要等商人批 **B** 寫回：存檔批合併後空窗就結束；訓練圖可以反覆撿 Nailer 帶走（商人本來就免費給，現在沒有經濟差別） | 卡片建議存檔批開卡時定；存檔批 D2 定為不寫回（這局不改存檔，結束時身上回到進場那一份）。I2 的程式不依賴它；Q5 的重生在不寫回時不會讓物品帶出訓練圖 | `-inventory-settlement`；統合第 2.1 節末 |
 
 ### 9.2 統合宣告 S8 的改寫（Q1 已定 A；I2 的 PR 在 I1 合併後改）
 
@@ -520,7 +520,7 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 ### 9.3 要轉給其他卡的（主會話轉）
 
 1. **I1 卡（#390）**：第 4.8 節的離線孤兒物品（`PvpWorld.cpp:894-895` 刪玩家、`ItemIn` 是 `Detach`）。建議 I1 就在 `SeatPlayers` 一起刪那個玩家的物品；統合第 6 節「玩家也不被刪」那句要更正。
-2. **換槍卡（#384）**：`items.json` 加 AK 要照 `item.json` version 2 寫 `ground`；「空手撿到武器就拿在手上」動 `ActiveItem.slot`，`since` 怎麼設由 #384 定。
+2. **換槍卡（#384）**：I2 先合時，`items.json` 加 AK 要照 `item.json` version 2 寫 `ground`；#384 先合時，I2 補 AK 的 `ground`（第 8.2 節）；「空手撿到武器就拿在手上」動 `ActiveItem.slot`，`since` 怎麼設由 #384 定。
 3. **揮拳卡（#397）**：`ActiveItem{0}` 改成「用預設武器」之後，撿到武器仍會換到撿到的那一格（從拳頭換成槍）；有沒有拔槍時間由 #397／#384 定。
 
 ### 9.4 卡片自己判的（一併核准）
