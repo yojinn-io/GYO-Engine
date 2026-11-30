@@ -146,11 +146,25 @@ struct Tonemapping final {
         // Khronos PBR Neutral (tonemapping.wesl:258-301).
         KhronosPbrNeutral = GYO_TONEMAP_KHRONOS_PBR_NEUTRAL,
     };
-    // No curve by default, as Godot's (scene/resources/environment.h:116, TONE_MAPPER_LINEAR): whether and how to
-    // compress the highlights is the author's art rule, and with no curve a camera looks the same with Hdr as without.
-    // Bevy defaults to a curve (TonyMcMapface) because its default is PBR lighting; GYO's comes with B4 (render-pipeline
-    // declaration 16.9, RC-A4-1).
-    Method method = Method::None;
+    // A curve that compresses the highlights by default (render-pipeline declaration 19.3 point 11, the user's choice
+    // of 2026-11-30): with lights in Bevy's units at Bevy's default exposure, a white surface facing the default sun is
+    // about 3.2, and no curve would clip it white. Bevy's default is TonyMcMapface (bevy_render/src/view/mod.rs:332),
+    // which needs a lookup table (RC-A4-1); SomewhatBoringDisplayTransform is its author's curve that needs none. A
+    // camera without Hdr tonemaps only lit materials, in their shader (the unlit ones are not tonemapped, U1).
+    Method method = Method::SomewhatBoringDisplayTransform;
+};
+
+// On a Camera3d: how much of the light reaching it the camera takes, in EV100 (Bevy's Exposure,
+// bevy_camera/src/camera.rs:236; render-pipeline declaration 19.3 point 2). It multiplies the light lit materials
+// compute (direct and ambient; the emissive light as StandardMaterial's emissiveExposureWeight says), not the unlit
+// materials' colours nor the tonemapping pass. No component: the default. A larger ev100 is a darker picture: +1 halves
+// it.
+struct Exposure final {
+    // Bevy's EV100_BLENDER (camera.rs:267): calibrated to Blender's default exposure.
+    float ev100 = 9.7F;
+
+    // exp2(-ev100) / 1.2 (camera.rs:278-280; Filament's physically based camera).
+    [[nodiscard]] float Scale() const noexcept;
 };
 
 // The source World's default clear colour (Bevy's ClearColor; opaque black here, where Bevy's is a dark grey: the
@@ -254,10 +268,13 @@ struct NamedParameter final {
 // (Godot's ShaderMaterial parameters, servers/rendering/renderer_rd/storage_rd/material_storage.cpp:747-825).
 using MaterialParameters = std::variant<std::vector<std::uint8_t>, std::vector<NamedParameter>>;
 
-// A texture of a material: a picture (as a drawable's: none is the white texture) and how it is sampled.
+// A texture of a material: a picture (as a drawable's: none is the white texture) and how it is sampled: between its
+// pixels (filter) and its texels (format: Rgba8Unorm as stored; Rgba8UnormSrgb decoded to linear light, a colour
+// picture a lit material reads). One picture used with two formats is two textures (RenderImages).
 struct MaterialTexture final {
     ImageRef image;
     TextureFilter filter = TextureFilter::Linear;
+    TextureFormat format = TextureFormat::Rgba8Unorm;
 };
 
 // A material for meshes (render-pipeline declaration 17, Design Invariant RD-16; the data layer of Godot's
@@ -374,6 +391,7 @@ inline void HashValue(Kernel::Hasher&, const ClearColorConfig&) {}
 inline void HashValue(Kernel::Hasher&, const TargetUpdate&) {}
 inline void HashValue(Kernel::Hasher&, const Hdr&) {}
 inline void HashValue(Kernel::Hasher&, const Tonemapping&) {}
+inline void HashValue(Kernel::Hasher&, const Exposure&) {}
 inline void HashValue(Kernel::Hasher&, const ClearColor&) {}
 
 } // namespace GYO::Engine::Render

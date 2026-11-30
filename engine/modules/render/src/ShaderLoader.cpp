@@ -1,4 +1,4 @@
-// The shader loader (render-pipeline declaration 18.3 point 3, RD-17): reads render's shader file (its layout is in
+// The shader loader (render-pipeline declaration 18.3 point 3, RD-19): reads render's shader file (its layout is in
 // ShaderData.hpp; a backend's processor writes it) and checks each variant against its use's ABI.
 #include "engine/render/ShaderLoader.hpp"
 

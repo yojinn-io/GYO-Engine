@@ -1,6 +1,6 @@
 #pragma once
 
-// The shaders the render World names (render-pipeline declarations 17 and 18, Design Invariants RD-16, RD-17): an id
+// The shaders the render World names (render-pipeline declarations 17 and 18, Design Invariants RD-16, RD-19): an id
 // for each name a backend carries a shader under (an HLSL file's name without ".hlsl": the built-in ones) and for each
 // variant of a game's shader the World draws with (ShaderData, an asset a backend's processor made at build time).
 // render_world's Resource in the render World; the data side gives the ids (as RenderTextures does), a backend reads

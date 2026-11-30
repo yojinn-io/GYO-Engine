@@ -67,7 +67,7 @@ std::optional<TextureId> RenderImages::Use(const ImageKey& key, const Image::Ima
             }
         }
         const std::span<const std::uint8_t> pixels = data->Pixels();
-        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), key.filter},
+        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), key.filter, key.format},
                                              std::vector<std::uint8_t>(pixels.begin(), pixels.end()));
         Entry entry{id, Math::Vec2{static_cast<float>(data->Width()), static_cast<float>(data->Height())}, std::move(holder), false};
         found = entries_.emplace(key, std::move(entry)).first;

@@ -1,6 +1,7 @@
 #include "engine/render/Pipeline3d.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <compare>
 #include <map>
@@ -12,6 +13,7 @@
 #include "engine/base/Assert.hpp"
 #include "engine/math/linear/Vec4.hpp"
 #include "engine/render/Compose.hpp"
+#include "engine/render/Lights.hpp"
 #include "engine/world_asset/AssetView.hpp"
 
 namespace GYO::Engine::Render {
@@ -52,8 +54,32 @@ std::vector<Vertex3D> MeshVertices(const Model::Mesh& mesh) {
         out[i].position = mesh.positions[i];
         if (i < mesh.normals.size()) out[i].normal = mesh.normals[i];
         if (i < mesh.uvs.size()) out[i].uv = mesh.uvs[i];
+        if (i < mesh.tangents.size()) {
+            const std::array<float, 4>& t = mesh.tangents[i];
+            out[i].tangent = Math::Vec4{t[0], t[1], t[2], t[3]};
+        }
     }
     return out;
+}
+
+Math::Vec3 TransformNormal(const Math::Matrix4& m, const Math::Vec3 normal) noexcept {
+    // The 3x3's columns; its cofactor matrix's columns are their cross products, and cofactor = det * inverse-transpose.
+    const Math::Vec3 c0{m.values[0], m.values[1], m.values[2]};
+    const Math::Vec3 c1{m.values[4], m.values[5], m.values[6]};
+    const Math::Vec3 c2{m.values[8], m.values[9], m.values[10]};
+    const Math::Vec3 c12 = Math::Cross(c1, c2);
+    const Math::Vec3 cofactor = c12 * normal.x + Math::Cross(c2, c0) * normal.y + Math::Cross(c0, c1) * normal.z;
+    const float det = Math::Dot(c0, c12);
+    return Math::NormalizeOrZero(det < 0.0F ? cofactor * -1.0F : cofactor);
+}
+
+Math::Vec4 TransformTangent(const Math::Matrix4& m, const Math::Vec4 tangent) noexcept {
+    const Math::Vec3 t = Math::NormalizeOrZero(Math::TransformVector(m, Math::Vec3{tangent.x, tangent.y, tangent.z}));
+    const Math::Vec3 c0{m.values[0], m.values[1], m.values[2]};
+    const Math::Vec3 c1{m.values[4], m.values[5], m.values[6]};
+    const Math::Vec3 c2{m.values[8], m.values[9], m.values[10]};
+    const float det = Math::Dot(c0, Math::Cross(c1, c2));
+    return Math::Vec4{t.x, t.y, t.z, det < 0.0F ? -tangent.w : tangent.w};
 }
 
 ResolvedModel ResolveModel(const ModelRef& model, const WorldAsset::AssetView* view) {
@@ -166,29 +192,26 @@ std::vector<Vertex3D> SkinVertices(const Model::ModelData& model, const Model::M
     for (std::size_t v = 0; v < out.size() && v < mesh.vertexJoints.size() && v < mesh.vertexWeights.size(); ++v) {
         const auto& joints = mesh.vertexJoints[v];
         const auto& weights = mesh.vertexWeights[v];
-        Math::Vec3 position{};
-        Math::Vec3 normal{};
+        // The vertex's skin matrix: its influences' palette matrices blended by their weights (as Bevy's skin_model,
+        // bevy_pbr/src/render/skinning.wesl): the position by it, the normal by its inverse-transpose, the tangent by it.
+        Math::Matrix4 blended = Math::Zero();
         float total = 0.0F;
         for (std::size_t k = 0; k < 4; ++k) {
             const float w = weights[k];
             if (w == 0.0F) continue;
             const Math::Matrix4& m = palette[joints[k]];
-            position = position + Math::TransformPoint(m, out[v].position) * w;
-            normal = normal + Math::TransformVector(m, out[v].normal) * w;
+            for (std::size_t e = 0; e < 16; ++e) blended.values[e] += m.values[e] * w;
             total += w;
         }
+        // No influence: the vertex sits at the mesh's node as a mesh without a skin does (model.zh-Hant.md 2.1),
+        // brought into model space here because a skinned mesh's world is the entity's alone (PlaceMesh).
         if (total == 0.0F) {
-            // No influence: the vertex sits at the mesh's node as a mesh without a skin does (model.zh-Hant.md 2.1),
-            // brought into model space here because a skinned mesh's world is the entity's alone (PlaceMesh).
-            if (mesh.node < nodes.size()) {
-                out[v].position = Math::TransformPoint(nodes[mesh.node], out[v].position);
-                out[v].normal = Math::TransformVector(nodes[mesh.node], out[v].normal);
-            }
-            continue;
+            if (mesh.node >= nodes.size()) continue;
+            blended = nodes[mesh.node];
         }
-        out[v].position = position;
-        const float length = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
-        out[v].normal = length > 0.0F ? normal * (1.0F / length) : normal;
+        out[v].position = Math::TransformPoint(blended, out[v].position);
+        out[v].normal = TransformNormal(blended, out[v].normal);
+        out[v].tangent = TransformTangent(blended, out[v].tangent);
     }
     return out;
 }
@@ -211,6 +234,8 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
                               static_cast<std::uint32_t>(vp.size.x), static_cast<std::uint32_t>(vp.size.y)};
     pass.clipFromWorld = camera.view.clipFromWorld;
     pass.clearDepth = camera.clearDepth;
+    // The camera's part of the lighting; its lights are mesh_render's (LightsFor).
+    pass.lighting = ViewLightingOf(camera);
 
     // 0: opaque and depth-tested, near to far; 1: blended and depth-tested, far to near; 2: not depth-tested, far to near.
     struct Entry {

@@ -37,7 +37,9 @@
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/math/linear/Vec3.hpp"
+#include "engine/math/linear/Vec4.hpp"
 #include "engine/render/RenderTextures.hpp"
+#include "engine/render/TonemappingMethods.h"
 
 namespace GYO::Engine::Render {
 
@@ -125,14 +127,17 @@ struct Pass2D final {
     std::vector<Draw2D> draws;
 };
 
-// One vertex of a 3D mesh: position, normal and uv, 32 bytes (ShaderAbi.hpp: the 3D pass binds position and uv; the
-// normal is kept for lit shading to come). Model space follows math.md (left-handed, +Y up, +Z forward).
+// One vertex of a 3D mesh: position, normal, uv and tangent, 48 bytes (ShaderAbi.hpp's 3D vertex input). Model space
+// follows math.md (left-handed, +Y up, +Z forward). The tangent is a model mesh's (Model::Mesh::tangents: x, y, z
+// where u grows, w the sign that makes w * cross(normal, tangent) where v falls); all zero for none, and a lit material
+// then leaves its normal map out (render-pipeline declaration 19.3 point 7).
 struct Vertex3D final {
     Math::Vec3 position{};
     Math::Vec3 normal{};
     Math::Vec2 uv{};
+    Math::Vec4 tangent{};
 };
-static_assert(sizeof(Vertex3D) == 32 && alignof(Vertex3D) == 4);
+static_assert(sizeof(Vertex3D) == 48 && alignof(Vertex3D) == 4);
 static_assert(std::is_trivially_copyable_v<Vertex3D> && std::is_standard_layout_v<Vertex3D>);
 
 // A mesh kept from frame to frame (RenderMeshes). MeshId{} (0): none, the draw takes the pass's own vertices.
@@ -231,6 +236,43 @@ struct MeshGeometry {
     std::vector<Instance3D> instances;
 };
 
+// A directional light as a view's lighting holds it (Bevy's GpuDirectionalLight, bevy_pbr/src/render/light.rs:210):
+// the unit direction towards the light, and its colour (linear) times its illuminance (lux).
+struct ViewDirectionalLight final {
+    Math::Vec3 towardLight{};
+    Math::Vec3 colour{};
+};
+
+// A point or spot light as a view's lighting holds it (Bevy's GpuClusteredLight): where it is, its colour (linear)
+// times its luminous intensity (candela), 1 / range^2 (its light fades to nothing at its range,
+// pbr_lighting.wesl's getDistanceAttenuation), and the cone: the unit direction it shines along, and the scale and
+// offset of the cosine to the light's axis (spot_scale, spot_offset, light.rs:1335-1336): the cone's falloff is
+// saturate(cos * spotScale + spotOffset) squared. A point light's is scale 0, offset 1: no cone.
+struct ViewPointLight final {
+    Math::Vec3 position{};
+    float inverseSquareRange = 0.0F;
+    Math::Vec3 colour{};
+    Math::Vec3 spotDirection{};
+    float spotScale = 0.0F;
+    float spotOffset = 1.0F;
+};
+
+// The lights one camera's lit materials see (render-pipeline declaration 19.3 points 3 and 6; Design Invariant RD-17;
+// Bevy's view uniform and its lights' buffers): where the camera is, its exposure (Exposure::Scale; it multiplies the
+// lit light), the ambient light (its colour, linear, times its brightness), the curve a material drawn on a target of
+// bytes tonemaps with (the camera's Tonemapping method's value, TonemappingMethods.h), and its lights: the directional
+// ones, then the point lights and the spot lights (points first). The values are the ones a shader takes as they are.
+// Its defaults are the backend's identity (no exposure scaling, no curve, no light); a camera's values are render's
+// ViewLightingOf (Lights.hpp), which Queue3d's pass starts with.
+struct ViewLighting final {
+    Math::Vec3 cameraPosition{};
+    float exposure = 1.0F;
+    Math::Vec3 ambient{};
+    std::uint8_t tonemapping = GYO_TONEMAP_NONE;
+    std::vector<ViewDirectionalLight> directional;
+    std::vector<ViewPointLight> points;
+};
+
 // A 3D pass on one target (one camera's 3D scene). Its depth starts cleared unless clearDepth is false (each camera
 // has a depth of its own by default, as in Bevy: a viewmodel camera after the world camera draws over the world); its
 // colour starts as the target is (the camera's clear is a pass of its own before it). Draws are drawn in their order.
@@ -247,6 +289,8 @@ struct Pass3D final : MeshGeometry {
     // The materials its draws name, each one once.
     std::vector<ExtractedMaterial> materials;
     std::vector<Draw3D> draws;
+    // The lights its lit materials see (its camera's); a material that reads none is drawn as it is.
+    ViewLighting lighting;
 };
 
 // A full-screen pass (render-pipeline declaration section 14; Bevy's FullscreenShader with a FullscreenMaterial,

@@ -108,8 +108,10 @@ Base::Result<Material3d, Asset::LoaderFailure<MaterialLoaderCode>> MaterialLoade
                         hasImage = true;
                     } else if (field.key == "filter" && text && (*text == "linear" || *text == "nearest")) {
                         texture.filter = *text == "linear" ? TextureFilter::Linear : TextureFilter::Nearest;
+                    } else if (field.key == "format" && text && (*text == "rgba8_unorm" || *text == "rgba8_unorm_srgb")) {
+                        texture.format = *text == "rgba8_unorm_srgb" ? TextureFormat::Rgba8UnormSrgb : TextureFormat::Rgba8Unorm;
                     } else {
-                        return BadMember(context, "textures: {\"image\": <id>, \"filter\": \"linear\" | \"nearest\"}");
+                        return BadMember(context, "textures: {\"image\": <id>, \"filter\": \"linear\" | \"nearest\", \"format\": \"rgba8_unorm\" | \"rgba8_unorm_srgb\"}");
                     }
                 }
                 if (!hasImage) return BadMember(context, "textures: each names its image");

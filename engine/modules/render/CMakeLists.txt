@@ -4,6 +4,7 @@
 # data and compiles the sources. A library, in no World (library_only in config/modules.csv).
 add_library(gyo_render STATIC
     src/Compose.cpp
+    src/Lights.cpp
     src/Material.cpp
     src/MaterialLoader.cpp
     src/Pipeline2d.cpp
@@ -11,6 +12,7 @@ add_library(gyo_render STATIC
     src/Render.cpp
     src/RenderTargets.cpp
     src/ShaderLoader.cpp
+    src/StandardMaterial.cpp
 )
 add_library(GYO::Render ALIAS gyo_render)
 

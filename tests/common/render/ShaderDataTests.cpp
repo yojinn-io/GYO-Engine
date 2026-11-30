@@ -1,4 +1,4 @@
-// A game's shaders on the data side (render-pipeline declaration 18.3 points 3 and 4, Design Invariant RD-17): render's
+// A game's shaders on the data side (render-pipeline declaration 18.3 points 3 and 4, Design Invariant RD-19): render's
 // ShaderLoader on files built here byte by byte (what sdl_gpu's processor writes is sdl_gpu.shader_data's), and
 // RenderShaders' ids of loaded shaders. Tags "[rd-loaded-...]" and "[sd-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
@@ -114,9 +114,9 @@ TEST_CASE("render shader data: a variant that declares what its use's ABI does n
     VariantBytes storageTexture;
     storageTexture.storageTextures = 1;
     CHECK_MESSAGE(CodeOf(File(kMaterial, &storageTexture, nullptr)) == R::ShaderLoaderCode::AbiMismatch, "[sd-abi-storage-textures] a storage texture");
-    VariantBytes storageBuffer;
-    storageBuffer.storageBuffers = 1;
-    CHECK_MESSAGE(CodeOf(File(kMaterial, &storageBuffer, nullptr)) == R::ShaderLoaderCode::AbiMismatch, "[sd-abi-storage-buffers] a storage buffer");
+    VariantBytes storageBuffer;  // the lights are two at most (B4's LightingStorageBuffersAccepted)
+    storageBuffer.storageBuffers = 3;
+    CHECK_MESSAGE(CodeOf(File(kMaterial, &storageBuffer, nullptr)) == R::ShaderLoaderCode::AbiMismatch, "[sd-abi-storage-buffers] storage buffers past the lights'");
     VariantBytes fullscreen;
     fullscreen.uniformBuffers = 2;
     CHECK_MESSAGE(CodeOf(File(kFullscreen, &fullscreen, nullptr)) == R::ShaderLoaderCode::AbiMismatch, "[sd-abi-fullscreen] a full-screen shader's second uniform");

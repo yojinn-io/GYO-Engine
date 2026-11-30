@@ -17,7 +17,7 @@ Owner：渲染管線線 B2 的卡片。分支 `claude/gyo2-render-b2`（從 `gyo
 4. **world_asset**：`AssetView::Life(AssetRef<U>)`（參考與 Handle 鍵得一樣：材質檔的圖與 shader）。
 5. **mesh_render**：`MaterialOf`／`ExtractMaterial` 的新介面；`MeshRenderStatus::Materials()`。**render_world**：`ClearRenderFrame` 呼叫 `RenderShaders::EndFrame`。
 6. **後端**（`GPUDevice.cpp`）：`Loaded` 的 id 照 variant 建 GPU shader（複製碼、以 id 留），`DataOf` 為空與換 World（`ForgetShaders`）時放掉，連同 pipeline；材質來自內容或全畫面 pass 的 shader 是遊戲的時，不符是資料錯誤（跳過、計數，RC-B1-7），否則斷言；拿掉 `GPUDevice::Create` 的 `more` 與工具的 `--function`。
-7. **文件**：render 頁（第 4 節、第 8.3 節、RD-12、RD-16、新 RD-17、RD-18、RC-B2）、SDL 頁（`GPUSubmit`、shader 工具的處理模式與測試）、asset 頁（`AssetView::Life`）、宣告第 18.11～18.12 節。
+7. **文件**：render 頁（第 4 節、第 8.3 節、RD-12、RD-16、新 RD-19、RD-20、RC-B2）、SDL 頁（`GPUSubmit`、shader 工具的處理模式與測試）、asset 頁（`AssetView::Life`）、宣告第 18.11～18.12 節。
 
 ## 測試
 
@@ -30,6 +30,12 @@ Owner：渲染管線線 B2 的卡片。分支 `claude/gyo2-render-b2`（從 `gyo
 - **這台 Mac（Metal）**：`sdl_gpu.pass2d`、`pass3d`、`targets`、`phases`、`hdr`、`material`、`game_shader`、`timing` 8/8；`sdl_gpu.shader_data`、`sdl_gpu.shader_content`（處理器編出 Metal library）2/2。`sdl_gpu.budget`（量測）、`sdl_gpu.frames`（開視窗）沒跑。log 在 `build/evidence/v8-arch-gyo2-render-b2/`。
 - **中途的假結果與處理**：一輪突變被中斷後，同步保留了 Mac 的檔案時間，比突變期間重建的目標檔舊，ninja 沒有重編改過的檔，`render.shader_data` 等跑到舊程式。同步改成比內容、改過的檔用主機時間（`--checksum --no-times`），並在主機 touch 本分支改過的檔後重建；上面的數字都是之後的。
 - **沒跑**：SDL-2 的拿掉 Plugin 檢查（L1 的 Linux 列跑）；Windows（D3D12）的 GPU 像素（L1 的 Windows 只跑 cpu|shader）。
+
+## B4（#396）合併後的對齊
+
+- gyo2 `5e58782f`（含 B4 的合併 `44e05d02`）以一般 merge 跟上。衝突在 `MeshRenderModule.hpp`、`Drawables.hpp`、`GPUDevice.cpp`、`ShaderAbi.hpp`、兩份 CMakeLists、render 頁與宣告，全部保留兩邊。
+- 照主會話轉的三點：storage buffer 的接受規則只留 B4 的 `LightingStorageBuffersAccepted`（`MaterialMisfit` 呼叫它；`[sd-abi-storage-buffers]` 改成 3 個）；材質檔的貼圖多 `format`（`[mf-file-format]`）；slot 0＝`GpuView`。B4 的 `StandardMaterial.cpp` 與兩份 `LightingTests.cpp` 跟著 B2 的型別改（`MaterialShader`、bytes 參數、`Create` 沒有 `more`），期待值不動。
+- Design Invariant 的編號撞號：B4 先合併、用了 RD-17、RD-18，B2 的改成 RD-19、RD-20（宣告第 18.11 節第 14 點）。本文上面的 RD-17、RD-18 已照新號改寫。
 
 ## L1
 
@@ -50,7 +56,7 @@ Owner：渲染管線線 B2 的卡片。分支 `claude/gyo2-render-b2`（從 `gyo
 
 ## 規則對照
 
-- 本來該抓到的：材質檔的資料錯誤會 abort（AGENTS §1.9「Assert 只用在程式的錯誤」、宣告 RD-17）——實作者的自我檢查沒抓到，由兩份審查抓到（設計審查與純粹 Code Review 都列 Blocker／high）。
+- 本來該抓到的：材質檔的資料錯誤會 abort（AGENTS §1.9「Assert 只用在程式的錯誤」、宣告 RD-19）——實作者的自我檢查沒抓到，由兩份審查抓到（設計審查與純粹 Code Review 都列 Blocker／high）。
 - 連結守衛（RD-1）的改判定宣告時漏列——由 configure 時的守衛本身擋下（`ExpectLinks.cmake`），補在宣告第 18.11 節第 9 點。
 - MSVC C4458 的風險（B1 的前例）——實作者照 B1 的教訓先查，改了 `ReleaseLoaded` 的區域名；L1 的 Windows 列會確認。
 - `naming.guard`（N17）——由守衛抓到。
@@ -60,4 +66,3 @@ Owner：渲染管線線 B2 的卡片。分支 `claude/gyo2-render-b2`（從 `gyo
 - `MeshMaterial3d` 是兩個成員（GCC 誤報與使用者的 C，宣告第 18.11 節第 4 點）。
 - 每幀、每個 mesh 重新解析材質與打包具名參數（RC-B2-8）。
 - 遊戲 shader 自己的 `.hlsli`（RC-B2-1）、具名貼圖（RC-B2-2）、variant 的第二個軸（RC-B2-3）。
-- B4 合併後：B2 的 `ShaderLoader` 改呼叫 B4 的 `LightingStorageBuffersAccepted`、拿掉 B2 的 `MaterialStorageBuffersAccepted`；材質檔的 `textures` 加 `format`。

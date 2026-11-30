@@ -105,6 +105,12 @@ struct Mesh final {
     // Empty, or one per vertex. (0, 0) is the top-left corner of the texture,
     // the corner the first byte of an image's pixels is (image IM-2).
     std::vector<Math::Vec2> uvs;
+    // Empty, or one per vertex: the tangent space of normal mapping (as Bevy's
+    // tangent attribute), the unit tangent in x, y, z (the direction u grows
+    // in) and in w +1 or -1, so that w * cross(normal, tangent) is the
+    // bitangent, the direction v falls in (up in the texture, a normal map's
+    // green). GenerateTangents (Tangents.hpp) makes them with MikkTSpace.
+    std::vector<std::array<float, 4>> tangents;
     // Three per triangle.
     std::vector<std::uint32_t> indices;
     // A skin of the model, or kNoSkin.

@@ -1,6 +1,6 @@
 #pragma once
 
-// A game's shader as the Engine draws with it (render-pipeline declaration 18.3 point 3, Design Invariant RD-17): a
+// A game's shader as the Engine draws with it (render-pipeline declaration 18.3 point 3, Design Invariant RD-19): a
 // catalog entry of type "shader" whose HLSL a backend's processor compiled at build time, one fragment shader for each
 // variant (the colour space of the target it draws on, ColourSpace), each with the code of this platform's formats,
 // what it uses and its reflected parameters and textures. ShaderLoader reads the processed file; the asset system

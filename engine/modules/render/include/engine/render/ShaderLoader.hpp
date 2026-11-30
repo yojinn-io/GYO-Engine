@@ -11,7 +11,7 @@
 #include "engine/asset/LoadContext.hpp"
 #include "engine/render/ShaderData.hpp"
 
-// The shader loader (render-pipeline declaration 18.3 point 3, Design Invariant RD-17): type "shader", format "shader"
+// The shader loader (render-pipeline declaration 18.3 point 3, Design Invariant RD-19): type "shader", format "shader"
 // (version 1) — render's shader file (its layout is in ShaderData.hpp), which a backend's processor writes from a
 // catalog entry's HLSL at build time (sdl_gpu's shader tool). It reads the file and checks each variant against the
 // ABI of its use (ShaderAbi.hpp's MaterialMisfit, FullscreenMisfit): a variant that declares what its use does not take

@@ -88,7 +88,7 @@ TEST_CASE("render material: a material file's members become the material, its s
     A::LoadContext context(A::AssetId("material.panel"), "materials/panel.json", R::MaterialLoader::kDefaultMaxBytes);
     const auto loaded = R::MaterialLoader{}.Load(
         Bytes(R"({"version": 1, "shader": "shader.panel", "parameters": {"tint": [1, 0.5, 0, 1], "time": 2},
-                 "textures": [{"image": "ui.panel", "filter": "nearest"}, {"image": "ui.mask"}],
+                 "textures": [{"image": "ui.panel", "filter": "nearest", "format": "rgba8_unorm_srgb"}, {"image": "ui.mask"}],
                  "blend": "alpha", "depth_test": false, "depth_write": true, "cull": "back"})"),
         R::MaterialLoaderSettings{}, context);
     REQUIRE_MESSAGE(loaded.has_value(), (loaded ? std::string() : loaded.error().message + ": " + loaded.error().detail));
@@ -102,6 +102,8 @@ TEST_CASE("render material: a material file's members become the material, its s
     CHECK_MESSAGE((image != nullptr && image->Id() == A::AssetId("ui.panel") && loaded->textures[0].filter == R::TextureFilter::Nearest &&
                    loaded->textures[1].filter == R::TextureFilter::Linear),
                   "[mf-file-textures] the textures in order, references by id, linear unless said");
+    CHECK_MESSAGE((loaded->textures[0].format == R::TextureFormat::Rgba8UnormSrgb && loaded->textures[1].format == R::TextureFormat::Rgba8Unorm),
+                  "[mf-file-format] a texture's format as given, Rgba8Unorm unless said (B4's MaterialTexture::format)");
     CHECK_MESSAGE((loaded->blend == R::BlendMode::Alpha && !loaded->depthTest && loaded->depthWrite == std::optional<bool>{true} &&
                    loaded->cull == R::CullMode::Back),
                   "[mf-file-state] the blend, depth and cull");

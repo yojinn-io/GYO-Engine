@@ -63,9 +63,15 @@ public:
         const std::lock_guard lock(mutex_);
         materials_ = std::move(report);
     }
+    // The lights the last frame's 3D cameras left out, past a view's limits (ShaderAbi.hpp's kMaxDirectionalLights,
+    // kMaxPointLights; render-pipeline declaration 19.3 point 3), summed over the cameras: a light left out is not
+    // drawn, the picture is darker than the scene says.
+    [[nodiscard]] std::uint64_t LightsDropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
+    void SetLightsDropped(const std::uint64_t dropped) noexcept { dropped_.store(dropped, std::memory_order_relaxed); }
 
 private:
     std::atomic<std::uint64_t> waiting_{0};
+    std::atomic<std::uint64_t> dropped_{0};
     mutable std::mutex mutex_;
     Render::MaterialReport materials_;
 };

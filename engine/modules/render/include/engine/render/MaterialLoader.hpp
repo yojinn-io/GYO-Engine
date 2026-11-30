@@ -17,11 +17,12 @@
 //     {"version": 1,
 //      "shader": "<a shader asset's id>" | {"builtin": {"encoded": "<name>", "linear": "<name>"}},
 //      "parameters": {"<name>": [<number>, ...] | <number>, ...},
-//      "textures": [{"image": "<an image asset's id>", "filter": "linear" | "nearest"}, ...],
+//      "textures": [{"image": "<an image asset's id>", "filter": "linear" | "nearest",
+//                    "format": "rgba8_unorm" | "rgba8_unorm_srgb"}, ...],
 //      "blend": "opaque" | "alpha", "depth_test": <bool>, "depth_write": <bool>, "cull": "none" | "back"}
 //
 // "version" and "shader" are required; the rest default as Material3d's do (no parameters, no textures, opaque, depth
-// tested, depth written when opaque, no cull). The parameters are named (laid out by the game shader's reflection when
+// tested, depth written when opaque, no cull; a texture linear and Rgba8Unorm, as MaterialTexture's). The parameters are named (laid out by the game shader's reflection when
 // the material is drawn); the textures go in the shader's sampler order. The shader and the images are references the
 // store loads with the material (LoadContext::Reference). Members it does not know are refused. A product that draws
 // with material files registers it with AssetLoaderRegistry::Register<MaterialLoader>().
