@@ -1,12 +1,17 @@
 # 事前宣告：`RegistryFingerprint()` 移出 Engine（`v8-arch-gyo2-registry-fingerprint`）
 
-更新：2026-12-01（修訂 0）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：等動工前核准。核准前不改程式。**
+更新：2026-12-01（修訂 1）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：Q1 已定（A）；Q2、Q3 照已定的決定涵蓋（第 13.1 節）。等動工前核准，核准前不改程式。**
+
+經過：
+- 修訂 0（bd527be3）：照卡片寫，Q1 列 A／B1／B2／C 四個選項。
+- **修訂 1（這一份）**：反映使用者對 Q1 的決定（side chat 轉主會話，gyo2 HANDOFF `v8-arch-gyo2-registry-fingerprint-q1`）。B1、C 改標「11-29 已排除」；依 A 改寫第 1、5、6、13 節；Q2、Q3 重看後標成已被涵蓋、附出處。
 
 基準：`gyo2` 38ffcb20。本稿所有檔名與行號照這一版；掃描一律用 `git grep`（不用 BSD `grep -P`），每次掃描都先用已知會命中的檔案確認掃描有效。
 
 根據：
 - HANDOFF `v8-arch-gyo2-kernel-relationship-q2`（使用者 2026-11-29，side chat 轉主會話）。#387 Q2 選 B（`RegistryFingerprint()` 不收關係表），同列末留下待查：現有的 `RegistryFingerprint()` 要不要移出 Engine。
 - 使用者原話（同列）：「我說說我的想法，這個東西是外部測試用的話，保存位置就應該和Engine 機制無關，如果什麼都要往Engine裡面塞，就會誕生一堆奇怪的只。如果是那種注入的測試點，其實加也可以，但是必須寫明，同時用Log帶出來，出口入口都是同樣的路徑，不要額外在Engine上開洞。」
+- HANDOFF `v8-arch-gyo2-registry-fingerprint-q1`（使用者 2026-12-01，side chat 轉主會話）。原話：先是「？？？？這個不是訂過嗎？」（side chat 查了 `-kernel-relationship-q2`，確認方向 11-29 已定，剩下只是做法 1 還是做法 2），接著「選 A」。決定：`RegistryFingerprint` 從 Engine 拿掉，由測試自己從 `FrozenRegistry` 的公開資訊計算（做法 1）。比過的只有 A 與 B2；B1、C 在 11-29 已被使用者的原則排除。
 - HANDOFF `v8-arch-gyo2-net-relationship-qb`：關係的宣告收進 net 的協議雜湊（握手的結構校驗）。那是 net 的 `NetRegistry::Hash()`，和本卡無關（第 3.3 節確認沒有重用）。
 
 使用者的核心（動手前寫一句，每一項都拿來對照）：**只給外部測試用的東西，不放在 Engine 的機制裡；真的要測試點，寫明、用 Log 帶出、出入口同一路徑，不在 Engine 另外開洞。**
@@ -19,14 +24,14 @@
 
 遊戲本身、權威、網路都不讀這三樣。兩端握手比的是權威 Module 的 consistency fingerprint 和 net 的協議雜湊，都是自己算的。讀這三樣的只有 Kernel 自己的測試：拿它當「整份 Registry 是不是一模一樣」的比對工具，檢查 id 不受連結順序影響、Plan 不受內部容器順序影響、三個平台算出同一個值。
 
-這一批要決定的是：這個比對工具留在 Kernel 的公開介面上（給所有作者看見），還是搬到測試那一側，由測試自己從 Registry 公開的資訊算。
+方向 11-29 已經定了（`-kernel-relationship-q2`：只給外部測試用的東西不放在 Engine 機制裡），做法 12-01 定為 A（`-registry-fingerprint-q1`）：這個比對工具從 Kernel 的公開介面拿掉，搬到測試那一側，由測試自己從 Registry 公開的資訊算。本稿寫的是怎麼搬、範圍到哪、哪些判定跟著變。
 
 ## 2. 前提表
 
 | # | 前提 | 誰定的／出處 | 掛在它上面的決定 |
 |---|---|---|---|
 | P1 | Engine 只提供機制；只給外部測試用的東西不放進 Engine 機制 | 使用者（AGENTS §1-1；上面的原話） | 選項 A 的方向 |
-| P2 | 注入的測試點可以加，但要寫明、用 Log 帶出、出入口同一路徑 | 使用者（原話） | 選項 B 的形 |
+| P2 | 注入的測試點可以加，但要寫明、用 Log 帶出、出入口同一路徑 | 使用者（原話） | 做法 2（B2）的形；12-01 未選 |
 | P3 | Kernel 沒有 log 呼叫 | error-handling DI 2；error levels D1（使用者核准）；守衛 `tests/common/kernel/kernel_guard.py:52-54`（K6）、`:118-119` | 選項 B2 不可行（第 5.2 節） |
 | P4 | Engine 的錯誤路徑不寫 stderr | error levels D1、D2；`tests/common/support/SilentProbe.cmake`；`tests/common/kernel/silent_cases.txt` | 選項 B2 會打破 `kernel.el-silent` |
 | P5 | 不加防誤用的守衛，只守寫明的契約 | 使用者（AGENTS §3） | 本卡不把 `RegistryFingerprint` 加進 K9 的名單（第 9.2 節） |
@@ -123,65 +128,52 @@
 
 結論：ECS 核心（Bevy、flecs、Unity Entities）都**不**提供整份 Registry 的 hash；有這類 hash 的都在網路層的握手，GYO 對應的是權威的 consistency fingerprint 與 net 的協議雜湊（已經在各自的 Module）。Bevy 驗決定性的方法是測試自己從公開 API 讀結果比對，這正是選項 A。
 
-## 5. 選項
+## 5. 做法
 
-### 5.1 選項 A：測試自己算，Engine 拿掉（推薦）
+### 5.0 Q1 已定：A（做法 1）
+
+使用者 2026-12-01 選 A（HANDOFF `v8-arch-gyo2-registry-fingerprint-q1`；原話見開頭「根據」）。依據是 11-29 的原話「外部測試用的話，保存位置就應該和Engine 機制無關…不要額外在Engine上開洞」（`-kernel-relationship-q2`）。比過的只有 A（做法 1）與 B2（做法 2，第 5.2 節）。
+
+修訂 0 另列的兩個不再是選項：
+- **B1**（留在 Kernel、改成寫明的 test seam、不經 Log）：11-29 已排除。原話要的是「不在 Engine 上開洞」，測試點要「用 Log 帶出」；B1 兩樣都不合。出處：`-kernel-relationship-q2`、`-registry-fingerprint-q1`（比過的欄）。
+- **C**（維持現狀）：11-29 已排除。方向在那天就定了（「保存位置就應該和Engine 機制無關」）。出處同上。
+
+### 5.1 A：測試自己算，Engine 拿掉（已定）
 
 做法：
 1. 測試那一側加一個只有標頭的檔案 `tests/common/kernel/RegistryFingerprint.hpp`，提供 `RegistryFingerprintOf(const FrozenRegistry&)`，只讀第 3.4 節的公開資訊，用 `Engine::Base::Sha256`（`GYO::Kernel` 已經 `PUBLIC` 連 `GYO::Base`，`engine/ecs/kernel/CMakeLists.txt:25`）。回傳 64 位十六進位字串，不帶格式版本（只在同一個 commit 裡和 golden 比，版本沒有讀者）。
-2. Kernel 拿掉第 3.1 節的東西（範圍看 Q2）。`struct Fingerprint` 留下（`World::Summary`、權威用）。
+2. Kernel 拿掉第 3.1 節的三樣（範圍見下面的 Q2）。`struct Fingerprint` 留下（`World::Summary`、權威用）。
 3. 測試的呼叫點從 `x.registry->Frozen().RegistryFingerprint()` 改成 `RegistryFingerprintOf(x.registry->Frozen())`；案例名字不改，所以 ctest 的名字（`J-18:*`、`J-20:*` 等）不變。golden 重取一次（判定的變更見第 7 節）。
 
-**Q2：範圍。** `Plan::fingerprint` 與 `ExportPlans()` 和 `RegistryFingerprint()` 是同一類：正式程式沒人讀（第 3.2 節），只有 Kernel 的測試讀；`ExportPlans` 甚至被 orchestration 守衛禁止產品呼叫。三者在同一個 `Fingerprint.cpp`，也綁在一起（Registry 指紋把每張 Plan 的指紋文字算進去 `:283`；報告把 Registry 指紋印進去 `:292`）。
+**Q2（範圍）：已被 11-29 的判準涵蓋，取 (b) 三樣一起搬。** `Plan::fingerprint` 與 `ExportPlans()` 和 `RegistryFingerprint()` 是同一類：正式程式沒人讀（第 3.2 節），只有 Kernel 的測試讀；`ExportPlans` 甚至被 orchestration 守衛禁止產品呼叫。11-29 定的判準是「只給外部測試用的東西不放在 Engine 機制裡」（`-kernel-relationship-q2` 的理由欄），不是只針對 `RegistryFingerprint()` 這一個名字；三樣都只有測試讀，判準對三樣的答案相同，所以不再交使用者選。三者也綁在一起：Registry 指紋把每張 Plan 的指紋文字算進去（`Fingerprint.cpp:283`），報告把 Registry 指紋印進去（`:292`）。只搬一樣時，報告還要先改格式（7→8），之後再搬時把 J-54／J-55／J-20 再改一次。
 
-| | (a) 只搬 `RegistryFingerprint()` | (b) 三樣一起搬（推薦） |
-|---|---|---|
-| Kernel 公開介面 | 拿掉 1 個函式 | 拿掉 2 個函式＋`Plan::fingerprint` 欄位 |
-| `Fingerprint.cpp` | 拿掉 `:73-87`、`:220-285`；`ExportPlans` 的 `registry` 那一行要拿掉、報告格式 7→8 | 只剩 `Fingerprint::Text()`（約 5 行；可併進 `Registry.cpp` 後刪檔，實作時判） |
-| 測試 | 用到 R 的 20 處改呼叫、golden 重取 | 再加 P 的 6 處、E 的 4 處：P 改用測試側的 Plan 指紋或直接讀 `Plan` 的公開欄位（`steps`、`hookRoundLimit`），E 只留讀公開欄位的那幾行（`declaredEdges`、`NonDataflowEdges()` 已經是公開的，`CoverageTests.cpp:306-308`、`SchedulerTests.cpp:639-640`） |
-| 突變 | 退 13 隻、改 1 隻的 expect、`hf-export-version-kept` 改成 8 | 退 22 隻、改 1 隻的 expect（第 8.2 節） |
-| 之後 | 留下 Plan 指紋與報告這兩樣同類的東西，下次再改同一批測試（J-54、J-55、J-20 三組都同時讀 R 與 P／E） | 一次收完 |
+（若使用者認為 11-29 的判準不涵蓋 Plan 指紋與報告，改回 (a) 的差：Kernel 只拿掉 `:73-87`、`:220-285` 與報告的 `registry` 那一行，報告格式 7→8；測試只改用到 R 的 20 處；突變退 13 隻、改 2 隻。）
 
-推薦 (b)：理由相同、檔案相同、測試相同，分兩次只會把 J-54／J-55／J-20 改兩次。代價是公開介面一次少三樣，所以交你定。
+同一判準也涵蓋、但本批不做的：`Plan::declaredEdges` 與 `NonDataflowEdges()`／`NonDataflowEdgesExtended()`（`Plan.hpp:68`、`:74-75`），讀者也只有測試與報告。它們由 Scheduler 在解析順序時算出（`Scheduler.cpp:466`），搬走要動排序的程式，和本批「只搬指紋」的大小不同。交主會話另排（第 13.2 節），不是要使用者定的題。
 
-不在本批（同類、但動到 Scheduler 的邏輯，列成後續待查）：`Plan::declaredEdges` 與 `NonDataflowEdges()`／`NonDataflowEdgesExtended()`（`Plan.hpp:68`、`:74-75`；`Scheduler.cpp:466` 算出來），讀者也只有測試與報告。它們是遷移計畫的量測（非資料流邊的比例），要不要留在 Kernel 是另一個問題，本卡不碰。
+### 5.2 B2（做法 2）：比過、未選
 
-### 5.2 選項 B：寫明的測試點
+照原話字面，Kernel 在 `BuildPlans` 成功時用 `Base::Log` 印指紋，測試裝 `SetLogHandler` 讀。出口（Log）與入口（測試讀 Log 的方式）就是所有 Engine 日誌的同一條路。未選的理由（記錄用）：
+- 要推翻已核准的決定：Kernel 沒有 log 呼叫是 error-handling DI 2，守衛 K6（`kernel_guard.py:52-54`、`:118-119`）連 `engine/base/Log.hpp` 的 include 都擋。
+- 會打破 `kernel.el-silent`：預設的 handler 不分級別、每一行都寫 stderr（`engine/core/base/include/engine/base/Log.hpp` 的 `DefaultLogHandler`），而 `silent_cases.txt` 的案例都會建 Plan。
+- 每一次 `BuildPlans`（含動態插入的之後一輪）都多算一次 SHA-256 並寫一行，只為了測試；A 不必付這些就做得到。
 
-使用者原話給的第二條路。拆成兩種形：
+### 5.3 改多少（A(b)）
 
-**B1：留在 Kernel，改成寫明的 test seam、不寫 Log。** 照 `TypeKeyCollisionProbe`、`SchedulerShuffleProbe` 的先例（`Registry.hpp:439-453`，註解寫明「Test seam」），把 `RegistryFingerprint()` 從 `FrozenRegistry` 的成員改成 `struct RegistryFingerprintProbe { static Fingerprint Of(const FrozenRegistry&); }`，標頭寫明只給測試用；輸出由測試用 doctest 的 `MESSAGE` 印（現在已經在印，例：`RegistryTests.cpp:63`）。
-- 改多少：Kernel 約 10 行；測試 24 處改名；golden 不變；突變清單 5 隻的 expect 正規式改名（`mutations.json` 裡 expect 含 `RegistryFingerprint\(\)` 的 5 行）。
-- 不足：計算本身仍在 Kernel；那兩個先例是**注入**（測試做不到的事：讓連結器摺疊兩個型別、打亂內部容器），而指紋是**觀察**，測試從公開資訊就算得出來（第 3.4 節），不需要 seam。「用 Log 帶出」也只是測試那一側的 `MESSAGE`，不是 Engine 的 Log。
+| | A(b) |
+|---|---|
+| Kernel 程式 | −約 330 行（`Fingerprint.cpp` 只剩 `Fingerprint::Text()` 約 5 行，可併進 `Registry.cpp` 後刪檔，實作時判；`Registry.hpp`、`RegistryData.hpp`、`Registry.cpp`、`Plan.hpp` 各幾行） |
+| 測試程式 | ＋1 個標頭（約 120 行）；24 處改：R 換成測試側的指紋；P 改用測試側的 Plan 指紋或直接讀 `Plan` 的公開欄位（`steps`、`hookRoundLimit`）；E 只留讀公開欄位的那幾行（`declaredEdges`、`NonDataflowEdges()` 已經是公開的，`CoverageTests.cpp:306-308`、`SchedulerTests.cpp:639-640`） |
+| golden | Registry 3＋1＋1＋1 份、Plan 3＋1 份重取 |
+| 突變 | 退 22、改 1（第 8.2 節） |
+| 守衛 | orchestration O3 拿掉 `ExportPlans(` 與它的樣本（`orchestration_guard.py:11`、`:37`；`test_orchestration_guard.py:85`） |
+| 推翻既有決定 | 否 |
 
-**B2：照原話字面，Kernel 在 `BuildPlans` 成功時用 `Base::Log` 印指紋，測試裝 `SetLogHandler` 讀。** 出口（Log）與入口（測試讀 Log 的方式）就是所有 Engine 日誌的同一條路。
-- 不可行，除非推翻已核准的決定：Kernel 沒有 log 呼叫是 error-handling DI 2，守衛 K6（`kernel_guard.py:52-54`、`:118-119`）連 `engine/base/Log.hpp` 的 include 都擋。
-- 也會打破 `kernel.el-silent`：預設的 handler 不分級別、每一行都寫 stderr（`engine/core/base/include/engine/base/Log.hpp` 的 `DefaultLogHandler`），而 `silent_cases.txt` 的案例都會建 Plan。
-- 每一次 `BuildPlans`（含動態插入的之後一輪）都多算一次 SHA-256 並寫一行，只為了測試。
+## 6. 為什麼 A 做得到（記錄用；Q1 已定）
 
-### 5.3 選項 C：維持現狀（比較用）
-
-不改。代價：只給測試用的東西留在 Kernel 公開介面與 DI-KS 15 的職責清單第 (9) 項；每加一個登記欄位都要討論「要不要進 Registry 指紋」、改格式版本、重取 golden（#387 Q2 就是這一題）。
-
-### 5.4 改多少（總表）
-
-| | A(b) | A(a) | B1 | B2 | C |
-|---|---|---|---|---|---|
-| Kernel 程式 | −約 330 行（`Fingerprint.cpp` 幾乎全刪；`Registry.hpp`、`RegistryData.hpp`、`Registry.cpp`、`Plan.hpp` 各幾行） | −約 80 行 | ±約 10 行 | ＋Log 呼叫；改 K6 | 0 |
-| 測試程式 | ＋1 個標頭（約 120 行）；24 處改；2 個 export 案例縮成讀欄位 | ＋1 個標頭；用到 R 的 20 處改；export 的版本行 | 24 處改名 | 24 處改成讀 Log | 0 |
-| golden | Registry 3＋1＋1＋1 份、Plan 3＋1 份重取 | Registry 的重取 | 不變 | 不變 | 不變 |
-| 突變 | 退 22、改 1 | 退 13、改 2 | 改 5 的 expect | — | 0 |
-| 守衛 | orchestration O3 拿掉 `ExportPlans(` 與它的樣本（`orchestration_guard.py:11`、`:37`；`test_orchestration_guard.py:85`） | 0 | 0 | K6、`el-silent` 要改 | 0 |
-| 推翻既有決定 | 否 | 否 | 否 | **是**（error-handling DI 2、error levels D1） | 否 |
-| 合使用者的核心 | 合（測試的東西放測試） | 合，但留兩樣同類 | 部分（寫明了，但仍在 Engine） | 字面合 (2)，但開了 Kernel 寫 Log 的洞 | 不合 |
-
-## 6. 推薦
-
-**A(b)。** 理由：
-1. 合使用者的核心：三樣的讀者只有測試（第 3.2 節，正式程式 0），而測試從公開資訊就算得出來（第 3.4 節），不需要任何 Engine 的洞或 seam。
+1. 三樣的讀者只有測試（第 3.2 節，正式程式 0），而測試從公開資訊就算得出來（第 3.4 節），不需要任何 Engine 的洞或 seam。
 2. 別家（第 4 節）：ECS 核心都沒有整份 Registry 的 hash；Bevy 驗順序是測試自己讀公開結果比。GYO 的握手 hash 已經在權威與 net。
 3. spec C.2 第 5 點原本的兩個用途，「兩端比對」已搬到權威（P6），只剩「診斷」與 golden；診斷要的話，工具或測試從公開資訊印即可。
-4. B 的兩種形都不如 A：B1 把觀察誤當注入、計算還留在 Kernel；B2 要推翻 Kernel 不寫 Log 的已核准決定。
 
 ## 7. 判定（改判定的檢證）
 
@@ -290,18 +282,26 @@ v8-arch-gyo2-registry-fingerprint
 
 ### 13.1 要使用者定的
 
-- **Q1：哪個選項。** A（推薦）／B1／B2／C。B2 會推翻 error-handling DI 2 與 error levels D1（Kernel 不寫 Log）。
-- **Q2（選 A 時）：範圍。** (a) 只搬 `RegistryFingerprint()`；(b) 連 `Plan::fingerprint`、`ExportPlans()` 一起搬（推薦）。
-- **Q3：第 7 節 J3 刪掉 J-55 一案與各處的版本檢查**，第 7 節 J5 刪掉報告文字的檢查。這兩項是改判定，要你同意。
+**沒有剩下的題目，只剩動工前核准。**
+
+| 題 | 狀態 | 出處 |
+|---|---|---|
+| Q1 選哪個做法 | **已定：A**（使用者 2026-12-01） | HANDOFF `v8-arch-gyo2-registry-fingerprint-q1` |
+| Q2 範圍 | **已被涵蓋：(b)**。11-29 的判準「只給外部測試用的東西不放在 Engine 機制裡」對三樣答案相同（第 5.1 節） | HANDOFF `v8-arch-gyo2-kernel-relationship-q2`（理由欄）；第 3.2 節的讀者掃描 |
+| Q3 刪 J-55 一案與版本檢查（J3）、刪報告文字的檢查（J5） | **已被涵蓋**：被刪的檢查驗的是 Q1、Q2 拿掉的東西本身（Engine 指紋的格式版本、`ExportPlans` 的文字），東西不在了檢查就沒有對象。照改判定的檢證，由第 2 步的驗證者（Opus／high）用實際資料核對第 7 節 J1～J5 | Q1、Q2 的決定；第 7 節 |
+
+使用者若認為 Q2 不在 11-29 的判準內，改回 (a) 的差見第 5.1 節括號；Q3 隨之只剩 J3 的 Registry 版本部分。
 
 ### 13.2 本卡自己判的（有異議再改）
 
 - 不為測試加 `FrozenRegistry` 的公開讀取（owner 名單、effect 名字、具名集合名單、配發器）。
 - K9 不加名字；O3 拿掉 `ExportPlans(`。
 - 測試側的檔名與函式名沿用「Registry fingerprint」。
-- `Plan::declaredEdges` 與 `NonDataflowEdges*` 不在本批，列為後續待查。
+- `Plan::declaredEdges` 與 `NonDataflowEdges*`：同一判準涵蓋，但搬走要動 Scheduler 的排序程式，不在本批；交主會話另排。
 
 ## 14. 檢查與核准
 
 - 修訂 0：照卡片寫。沒有跑敵對式檢查（卡片沒有要求；要跑的話照 navigator：Opus／high，脈絡分離，只給本稿與原要求）。
+- 修訂 1：Q1 已定（A），Q2、Q3 標成被涵蓋（第 13.1 節）。
+- 規則對照（HANDOFF `-registry-fingerprint-q1` 已記）：修訂 0 把 11-29 已排除的 B1、C 重新列成選項。該抓到的＝`check-history-before-judging`（判斷前先翻 HANDOFF 決定表）；實際抓到的＝使用者。
 - 動工前核准：等使用者在主會話核准。核准前不改程式。
