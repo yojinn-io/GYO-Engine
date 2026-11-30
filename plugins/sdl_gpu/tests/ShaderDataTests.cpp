@@ -5,6 +5,7 @@
 // expectations.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -54,12 +55,26 @@ TEST_CASE("sdl_gpu shader data: each parameter's offset and type are the cbuffer
     std::string why;
     const std::shared_ptr<const R::ShaderData> layout = G::TestShaderData("test_layout", &why);
     REQUIRE_MESSAGE(layout != nullptr, why);
-    const std::vector<R::ShaderParameter> expected{{"colour", 0, R::ShaderParameterType::Float4},
-                                                   {"time", 16, R::ShaderParameterType::Float},
-                                                   {"mode", 20, R::ShaderParameterType::Int},
-                                                   {"offset", 24, R::ShaderParameterType::Float2}};
-    CHECK_MESSAGE((layout->encoded && layout->encoded->parameters == expected && layout->encoded->parameterBytes == 32),
-                  "[gs-layout] the members at 0, 16, 20 and 24, the cbuffer 32 bytes");
+    REQUIRE(layout->encoded);
+    const std::vector<R::ShaderParameter>& parameters = layout->encoded->parameters;
+    REQUIRE_MESSAGE(parameters.size() == 13, "[gs-layout] every member reflected");
+    const std::vector<R::ShaderParameter> first{{"colour", 0, R::ShaderParameterType::Float4},
+                                                {"time", 16, R::ShaderParameterType::Float},
+                                                {"mode", 20, R::ShaderParameterType::Int},
+                                                {"offset", 24, R::ShaderParameterType::Float2}};
+    CHECK_MESSAGE(std::equal(first.begin(), first.end(), parameters.begin()), "[gs-layout] the first members at 0, 16, 20 and 24");
+    // Every type's value as the file has it (the processor writes them, render's enum reads them).
+    const std::vector<R::ShaderParameterType> types{R::ShaderParameterType::Float4, R::ShaderParameterType::Float,  R::ShaderParameterType::Int,
+                                                    R::ShaderParameterType::Float2, R::ShaderParameterType::Float3, R::ShaderParameterType::Int2,
+                                                    R::ShaderParameterType::Int3,   R::ShaderParameterType::Int4,   R::ShaderParameterType::Uint,
+                                                    R::ShaderParameterType::Uint2,  R::ShaderParameterType::Uint3,  R::ShaderParameterType::Uint4,
+                                                    R::ShaderParameterType::Float4x4};
+    bool ordered = true;
+    for (std::size_t i = 0; i < parameters.size(); ++i) {
+        CHECK_MESSAGE(parameters[i].type == types[i], "[gs-layout-types] " << parameters[i].name);
+        if (i > 0 && parameters[i].offset <= parameters[i - 1].offset) ordered = false;
+    }
+    CHECK_MESSAGE((ordered && parameters.back().offset + 64 <= layout->encoded->parameterBytes), "[gs-layout] in order, all within the cbuffer");
 }
 
 TEST_CASE("sdl_gpu shader data: a full-screen shader comes with the variant its settings ask for alone") {

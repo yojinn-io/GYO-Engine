@@ -6,6 +6,17 @@
 // what it uses and its reflected parameters and textures. ShaderLoader reads the processed file; the asset system
 // holds the value (asset type "shader"). RenderShaders gives a frame's ids to it (Loaded), a backend makes its GPU
 // shaders from it.
+//
+// The file, version 1 (render's Data Contract; a processor writes it, ShaderLoader reads it). Integers little-endian;
+// a string is its u32 byte length and its UTF-8 bytes:
+//   "GYOSHADR" | u32 version | u8 use (ShaderUse) | u8 variants (bit 0 encoded, bit 1 linear; not 0) | u16 0
+//   each variant present, encoded first:
+//     u32 samplers, storage textures, storage buffers, uniform buffers | u32 parameter bytes (the cbuffer's size)
+//     u32 parameter count, each: string name, u32 offset, u8 type (ShaderParameterType)
+//     u32 texture count, each: string name (sampler slot order; as many as samplers)
+//     u32 code count (not 0), each: u8 format (ShaderCodeFormat), string entry point, u32 size, bytes
+// Two variants lay out their parameters and textures alike. The values of ShaderUse, ShaderParameterType and
+// ShaderCodeFormat below are the file's.
 
 #include <cstdint>
 #include <optional>

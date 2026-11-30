@@ -136,6 +136,11 @@ Base::Result<Material3d, Asset::LoaderFailure<MaterialLoaderCode>> MaterialLoade
         }
     }
     if (!hasShader) return BadMember(context, "shader is required");
+    // A built-in shader has no reflection to lay named parameters out by: refused here, not at every frame.
+    if (const auto* named = std::get_if<std::vector<NamedParameter>>(&material.parameters);
+        named != nullptr && std::holds_alternative<MaterialShader>(material.shader)) {
+        return BadMember(context, "parameters: a built-in shader takes none by name");
+    }
     return material;
 }
 

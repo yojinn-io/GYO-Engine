@@ -98,7 +98,7 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
         std::optional<Render::ExtractedMaterial> extracted =
             Render::ExtractMaterial(material, view, images.Get(), textures.Get(), shaders.Get(), report);
         if (!extracted) return;
-        extracted->fromContent = fromContent;
+        extracted->fromContent = extracted->fromContent || fromContent;
         Render::Extracted3dItem item;
         item.entity = id;
         const Render::RenderLayers* l = layers.Get(id);

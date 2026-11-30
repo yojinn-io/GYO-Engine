@@ -34,9 +34,12 @@ ResolvedImage ResolveImage(const ImageRef& image, const TextureFilter filter, co
         out.holder = *held;
     } else if (const auto* reference = std::get_if<Asset::AssetRef<Image::ImageData>>(&image)) {
         // A material file's texture: the store keeps it while the material lives (render-pipeline declaration 18.3
-        // point 7). A reference has no life of its own: the asset's id alone keys it.
+        // point 7). Keyed as a Handle to the same asset value is (its id and life), so the two share one texture.
         out.key.asset = reference->Id().Text().empty() ? std::string("?") : reference->Id().Text();
-        if (view != nullptr && !reference->Id().Empty()) out.data = view->Get(*reference);
+        if (view != nullptr && !reference->Id().Empty()) {
+            out.key.life = view->Life(*reference);
+            out.data = view->Get(*reference);
+        }
     }
     return out;
 }

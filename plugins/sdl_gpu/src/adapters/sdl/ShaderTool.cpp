@@ -14,8 +14,9 @@
 // Processing (a game's shader, a catalog entry of type "shader"; the processor command line of
 // docs/architecture/target/v2/asset.zh-Hant.md section 10, version 1): compiles one fragment shader once for each
 // variant its settings ask for ("linear" with GYO_TARGET_LINEAR defined as 1), reflects its parameters and textures,
-// and writes render's shader file (ShaderData, render-pipeline declaration 18.3 point 3; the layout is ShaderFile
-// below and engine/modules/render/src/ShaderLoader.cpp reads it). The Metal work files go next to --output.
+// and writes render's shader file (ShaderData, render-pipeline declaration 18.3 point 3; its layout is in render's
+// ShaderData.hpp, and render's ShaderLoader reads it). The define and the Engine's uniform block are render's names
+// (ShaderAbi.hpp's kLinearVariantDefine, kLinearColourBlock). The Metal work files go next to --output.
 //
 //   gyo_sdl_gpu_shader_tool --process --include <dir> --formats ... [--xcrun <path>] [--deployment-target <version>]
 //                           --input <file.hlsl> --settings <file.json> --output <file> --output-settings <file.json>
@@ -581,9 +582,24 @@ Reflection Reflect(const Bytes& spirv, const std::string& where) {
     return reflection;
 }
 
-// The include files a source reads: its #include "..." lines, followed through the include directory (where DXC
-// finds them; the tool hands DXC the source as text, so a path relative to the source is not searched).
-void CollectIncludes(const std::string& text, const std::string& directory, std::vector<std::string>& files) {
+// The include files a source may read, for --dependencies (a file missing from the list leaves a stale processing in
+// the cache, untold): every file directly in the include directory, where DXC looks (the tool hands DXC the source as
+// text, so a path relative to the source is not searched), and the files the #include "..." lines reach through it
+// (an include with "../" leaves the directory). Listing more than is read only costs a reprocessing.
+void ListDirectory(const std::string& directory, std::vector<std::string>& files) {
+    int count = 0;
+    char** names = SDL_GlobDirectory(directory.c_str(), nullptr, 0, &count);
+    if (names == nullptr) Fail("cannot list " + directory + ": " + SDLError());
+    for (int i = 0; i < count; ++i) {
+        const std::string path = directory + "/" + names[i];
+        SDL_PathInfo info{};
+        if (SDL_GetPathInfo(path.c_str(), &info) && info.type == SDL_PATHTYPE_FILE) files.push_back(path);
+    }
+    SDL_free(names);
+    std::sort(files.begin(), files.end());
+}
+
+void CollectIncludes(const std::string& text, const std::string& directory, std::vector<std::string>& files, std::vector<std::string>& visited) {
     std::size_t at = 0;
     while ((at = text.find("#include", at)) != std::string::npos) {
         at += 8;
@@ -593,11 +609,12 @@ void CollectIncludes(const std::string& text, const std::string& directory, std:
         if (close == std::string::npos) break;
         const std::string relative = text.substr(open + 1, close - open - 1);
         const std::string path = directory + "/" + relative;
-        if (std::find(files.begin(), files.end(), path) != files.end()) continue;
+        if (std::find(visited.begin(), visited.end(), path) != visited.end()) continue;
+        visited.push_back(path);
         const std::optional<Bytes> included = TryRead(path);
-        if (!included) continue;
-        files.push_back(path);
-        CollectIncludes(std::string(included->begin(), included->end()), DirectoryOf(path), files);
+        if (!included) continue;  // DXC reports an include it cannot find
+        if (std::find(files.begin(), files.end(), path) == files.end()) files.push_back(path);
+        CollectIncludes(std::string(included->begin(), included->end()), DirectoryOf(path), files, visited);
     }
 }
 
@@ -618,13 +635,9 @@ std::string JsonString(const std::string& text) {
     return out + "\"";
 }
 
-// render's shader file, version 1 (all integers little-endian; a string is its u32 byte length and its UTF-8 bytes):
-//   "GYOSHADR" | u32 version | u8 use (1 material, 2 fullscreen) | u8 variants (bit 0 encoded, bit 1 linear) | u16 0
-//   each variant present, encoded first:
-//     u32 samplers, storage textures, storage buffers, uniform buffers | u32 parameter bytes
-//     u32 parameter count, each: string name, u32 offset, u8 type (ParameterType)
-//     u32 texture count, each: string name
-//     u32 code count, each: u8 format (1 SPIR-V, 2 DXIL, 3 Metal library), string entry point, u32 size, bytes
+// render's shader file, version 1: its layout and the values of its enums are render's Data Contract
+// (engine/modules/render/include/engine/render/ShaderData.hpp); this host program cannot include render, so the values
+// are written out here and sdl_gpu.shader_data reads what it writes with render's ShaderLoader.
 class ShaderFile {
 public:
     void U8(const std::uint8_t value) { bytes_.push_back(value); }
@@ -716,7 +729,9 @@ int Process(const Options& options) {
 
     const Bytes source = Read(options.input);
     std::vector<std::string> includes;
-    CollectIncludes(std::string(source.begin(), source.end()), options.include, includes);
+    ListDirectory(options.include, includes);
+    std::vector<std::string> visited;
+    CollectIncludes(std::string(source.begin(), source.end()), options.include, includes, visited);
     std::string dependencies = "{\"version\": 1, \"files\": [";
     for (std::size_t i = 0; i < includes.size(); ++i) dependencies += (i == 0 ? "" : ", ") + JsonString(includes[i]);
     dependencies += "]}\n";

@@ -39,7 +39,16 @@ ShaderId RenderShaders::Loaded(const ShaderKey& key, const ShaderData* data, std
         entries_[found->second - 1].asked = true;
         return ShaderId{found->second};
     }
-    if (holder == nullptr) holder = std::make_shared<const ShaderData>(*data);
+    if (holder == nullptr) {
+        // One copy per key: the other variant's entry, when there is one, already holds it.
+        for (const auto& [other, id] : loaded_) {
+            if (other.first == key) {
+                holder = entries_[id - 1].data;
+                break;
+            }
+        }
+        if (holder == nullptr) holder = std::make_shared<const ShaderData>(*data);
+    }
     entries_.push_back(Entry{std::string(), std::move(holder), space, true});
     const auto id = static_cast<std::uint32_t>(entries_.size());
     loaded_.emplace(std::move(slot), id);
@@ -48,7 +57,7 @@ ShaderId RenderShaders::Loaded(const ShaderKey& key, const ShaderData* data, std
 
 ShaderId RenderShaders::Loaded(std::shared_ptr<const ShaderData> data, const ColourSpace space) {
     const ShaderData* raw = data.get();
-    return Loaded(ShaderKey{std::string(), raw}, raw, std::move(data), space);
+    return Loaded(ShaderKey{std::string(), 0, raw}, raw, std::move(data), space);
 }
 
 const std::string* RenderShaders::NameOf(const ShaderId id) const noexcept {
@@ -63,7 +72,6 @@ const ShaderVariantData* RenderShaders::DataOf(const ShaderId id) const noexcept
 }
 
 void RenderShaders::EndFrame() {
-    released_.clear();
     for (auto it = loaded_.begin(); it != loaded_.end();) {
         Entry& entry = entries_[it->second - 1];
         if (entry.asked) {
@@ -71,7 +79,6 @@ void RenderShaders::EndFrame() {
             ++it;
             continue;
         }
-        released_.push_back(ShaderId{it->second});
         entry.data.reset();
         it = loaded_.erase(it);
     }
@@ -104,37 +111,44 @@ std::optional<Material3d> MaterialOf(const Mesh3d& mesh, const MeshMaterial3d* g
 
 namespace {
 
-// A material's shader as this frame draws it: its two ids, and the reflection named parameters are laid out by (a
-// game shader's; none for a built-in one). nullopt: a game shader not loaded yet.
-struct ShaderIds {
-    ShaderId encoded;
-    ShaderId linear;
-    const ShaderVariantData* layout = nullptr;
-};
-
-std::optional<ShaderIds> IdsOf(const ShaderRef& shader, const WorldAsset::AssetView* view, RenderShaders& shaders) {
-    if (const auto* names = std::get_if<MaterialShader>(&shader)) return ShaderIds{shaders.Named(names->encoded), shaders.Named(names->linear), nullptr};
+// A game shader as this frame sees it: its key, its value (null: not loaded yet in view, or none) and its holder when
+// the author holds it.
+struct ResolvedShader {
     ShaderKey key;
     const ShaderData* data = nullptr;
     std::shared_ptr<const ShaderData> holder;
+};
+
+ResolvedShader ResolveShader(const ShaderRef& shader, const WorldAsset::AssetView* view) {
+    ResolvedShader out;
     if (const auto* handle = std::get_if<Asset::Handle<ShaderData>>(&shader)) {
-        key.asset = handle->Id().Text();
-        data = view != nullptr ? view->Get(*handle) : nullptr;
+        out.key.asset = handle->Id().Text();
+        out.key.life = Asset::Detail::HandleAccess::Life(*handle);
+        out.data = view != nullptr ? view->Get(*handle) : nullptr;
     } else if (const auto* reference = std::get_if<Asset::AssetRef<ShaderData>>(&shader)) {
-        key.asset = reference->Id().Text();
-        data = view != nullptr ? view->Get(*reference) : nullptr;
+        out.key.asset = reference->Id().Text();
+        if (view != nullptr) {
+            out.key.life = view->Life(*reference);
+            out.data = view->Get(*reference);
+        }
     } else if (const auto* held = std::get_if<std::shared_ptr<const ShaderData>>(&shader); held != nullptr && *held != nullptr) {
-        data = held->get();
-        holder = *held;
+        out.key.held = held->get();
+        out.data = held->get();
+        out.holder = *held;
     }
-    if (data == nullptr) return std::nullopt;
-    key.address = data;
-    ShaderIds ids;
-    ids.encoded = shaders.Loaded(key, data, holder, ColourSpace::Encoded);
-    ids.linear = shaders.Loaded(key, data, holder, ColourSpace::Linear);
-    ids.layout = data->encoded ? &*data->encoded : data->linear ? &*data->linear : nullptr;
-    return ids;
+    return out;
 }
+
+} // namespace
+
+std::optional<ShaderId> ShaderIdOf(const ShaderRef& shader, const WorldAsset::AssetView* view, RenderShaders& shaders, const ColourSpace space) {
+    if (const auto* names = std::get_if<MaterialShader>(&shader)) return shaders.Named(space == ColourSpace::Linear ? names->linear : names->encoded);
+    ResolvedShader resolved = ResolveShader(shader, view);
+    if (resolved.data == nullptr) return std::nullopt;
+    return shaders.Loaded(resolved.key, resolved.data, std::move(resolved.holder), space);
+}
+
+namespace {
 
 // A named parameter's value as its type's 32-bit element; nullopt when it does not fit (an integer type's value not a
 // whole number in its range).
@@ -164,7 +178,9 @@ std::vector<std::uint8_t> PackParameters(const std::vector<NamedParameter>& para
     for (const NamedParameter& given : parameters) {
         const auto member = std::find_if(layout.parameters.begin(), layout.parameters.end(),
                                          [&given](const ShaderParameter& p) { return p.name == given.name; });
-        if (member == layout.parameters.end() || given.values.size() != ElementsOf(member->type)) {
+        // A member past the buffer: a ShaderData the author made, not one the loader checked.
+        if (member == layout.parameters.end() || given.values.size() != ElementsOf(member->type) ||
+            std::size_t{member->offset} + 4u * given.values.size() > bytes.size()) {
             notUsed(given.name);
             continue;
         }
@@ -194,20 +210,31 @@ std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, con
         if (!id) return std::nullopt;
         out.textures.push_back(*id);
     }
-    const std::optional<ShaderIds> ids = IdsOf(material.shader, view, shaders);
-    if (!ids) return std::nullopt;
-    out.encoded = ids->encoded;
-    out.linear = ids->linear;
+    const auto refuse = [&report](std::string why) -> std::optional<ExtractedMaterial> {
+        ++report.materialsRefused;
+        report.lastRefusal = std::move(why);
+        return std::nullopt;
+    };
+    // A game shader: content, so its misfits with the material are the data's (the backend skips and counts them).
+    const ResolvedShader game = ResolveShader(material.shader, view);
+    const ShaderVariantData* layout = nullptr;
+    if (!std::holds_alternative<MaterialShader>(material.shader)) {
+        if (game.data == nullptr) return std::nullopt;
+        if (game.data->use != ShaderUse::Material) return refuse("a material's shader is a full-screen shader");
+        layout = game.data->encoded ? &*game.data->encoded : game.data->linear ? &*game.data->linear : nullptr;
+        out.fromContent = true;
+    }
+    const std::optional<ShaderId> encoded = ShaderIdOf(material.shader, view, shaders, ColourSpace::Encoded);
+    const std::optional<ShaderId> linear = ShaderIdOf(material.shader, view, shaders, ColourSpace::Linear);
+    if (!encoded || !linear) return std::nullopt;
+    out.encoded = *encoded;
+    out.linear = *linear;
     if (const auto* bytes = std::get_if<std::vector<std::uint8_t>>(&material.parameters)) {
         out.parameters = *bytes;
+    } else if (layout == nullptr) {
+        return refuse("named parameters for a shader without a reflection to lay them out by (a built-in one)");
     } else {
-        const auto& named = std::get<std::vector<NamedParameter>>(material.parameters);
-        if (ids->layout == nullptr) {
-            ++report.materialsRefused;
-            report.lastRefusal = "named parameters for a built-in shader (no reflection to lay them out by)";
-            return std::nullopt;
-        }
-        out.parameters = PackParameters(named, *ids->layout, report);
+        out.parameters = PackParameters(std::get<std::vector<NamedParameter>>(material.parameters), *layout, report);
     }
     return out;
 }

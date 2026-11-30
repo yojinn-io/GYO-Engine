@@ -149,6 +149,7 @@ R::ExtractedMaterial Tint(const R::TextureId texture, const std::array<float, 4>
     R::ExtractedMaterial material;
     material.encoded = TestShader("test_material_tint", R::ColourSpace::Encoded);
     material.linear = TestShader("test_material_tint", R::ColourSpace::Linear);
+    material.fromContent = true;  // a game shader's material, as render's ExtractMaterial marks it
     material.textures = {texture};
     material.parameters.resize(sizeof(tint));
     std::memcpy(material.parameters.data(), tint.data(), sizeof(tint));
@@ -160,6 +161,7 @@ R::ExtractedMaterial Two(const R::TextureId first, const R::TextureId second) {
     R::ExtractedMaterial material;
     material.encoded = TestShader("test_material_two", R::ColourSpace::Encoded);
     material.linear = TestShader("test_material_two", R::ColourSpace::Linear);
+    material.fromContent = true;
     material.textures = {first, second};
     return material;
 }
@@ -321,8 +323,20 @@ TEST_CASE("sdl_gpu game shader: a game shader that does not fit its material or 
     commands.passes.push_back(std::move(scene));
     const Picture p = c.Frame(commands);
     CHECK_MESSAGE((p.tally.skippedDraws == 1 && p.Near(0, 0, 8, 8, kBlue) &&
-                   p.tally.lastRefusal.find("a game shader and its material do not fit") != std::string::npos),
+                   p.tally.lastRefusal.find("a material from content and its shader do not fit") != std::string::npos),
                   "[gg-material-misfit-counted] not drawn, counted once, said why: " << p.tally.lastRefusal);
+    // A material file naming a built-in shader: content all the same (render marks it), the unlit shader samples one.
+    R::ExtractedMaterial builtin = UnlitOf(R::TextureId{});
+    builtin.textures.clear();
+    builtin.fromContent = true;
+    R::RenderCommands file;
+    file.passes.push_back(On(std::nullopt, kBlue));
+    R::Pass3D fileScene = Scene();
+    fileScene.materials = {builtin};
+    Quad(fileScene, 0, 0, 8, 8, 0, kWhite);
+    file.passes.push_back(std::move(fileScene));
+    const Picture b = c.Frame(file);
+    CHECK_MESSAGE((b.tally.skippedDraws == 1 && b.Near(0, 0, 8, 8, kBlue)), "[gg-builtin-content-misfit-counted] a material file and a built-in shader that do not fit: counted, not asserted");
     R::PassFullscreen pass;
     pass.shader = TestShader("test_invert");  // samples one input
     R::RenderCommands fullscreen;
@@ -391,15 +405,15 @@ TEST_CASE("sdl_gpu game shader: what RenderShaders lets go of, the device lets g
     const Picture drawn = frame(commandsOf());
     CHECK_MESSAGE((drawn.Near(0, 0, 8, 8, kGreen) && Device().LoadedShaderCount() == 1), "[gg-loaded-made] the game shader drawn and kept by the device");
     table.EndFrame();  // asked this frame: kept
-    CHECK_MESSAGE((table.Released().empty() && table.DataOf(material.encoded) != nullptr), "[gg-asked-kept] a shader asked for this frame stays");
+    CHECK_MESSAGE(table.DataOf(material.encoded) != nullptr, "[gg-asked-kept] a shader asked for this frame stays");
     table.EndFrame();  // not asked since: let go
-    CHECK_MESSAGE((table.Released().size() == 1 && table.Released().front() == material.encoded && table.DataOf(material.encoded) == nullptr),
-                  "[gg-unasked-released] a shader no one asked for is let go, on the released list");
+    CHECK_MESSAGE(table.DataOf(material.encoded) == nullptr, "[gg-unasked-released] a shader no one asked for is let go: its id stands for nothing");
     static_cast<void>(frame(R::RenderCommands{}));
     CHECK_MESSAGE(Device().LoadedShaderCount() == 0, "[gg-released-forgotten] the device let go of it at its next frame");
+    const R::ShaderId first = material.encoded;
     material.encoded = table.Loaded(TestShaderData("test_material_tint"), R::ColourSpace::Encoded);
     const Picture redrawn = frame(commandsOf());
-    CHECK_MESSAGE((material.encoded.value == 2 && redrawn.Near(0, 0, 8, 8, kGreen)), "[gg-loaded-again] asked again after it was let go: a new id, drawn again");
+    CHECK_MESSAGE((material.encoded != first && redrawn.Near(0, 0, 8, 8, kGreen)), "[gg-loaded-again] asked again after it was let go: a new id, drawn again");
     Device().ForgetShaders();
     CHECK_MESSAGE(Device().LoadedShaderCount() == 0, "[gg-forget-shaders] another World draws: every loaded shader let go");
 }

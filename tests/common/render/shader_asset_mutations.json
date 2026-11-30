@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of a game's shaders (render-pipeline declaration section 18, v8-arch-gyo2-render-b2; RD-17, RD-18, RD-16, RD-12 as 18.6 writes them): sdl_gpu's processing mode, render's shader file and its loader, RenderShaders' loaded ids, named parameters and material files, and the backend's loaded shaders. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The GPUDevice.cpp ones and the game shader cases need a GPU (label gpu); the ctest-driven ones run on Linux and macOS (ctest on the PATH). Not added (with the reason): the processor's 'more than one cbuffer' and 'parameters not at b0' refusals (they name what the parameters are, a single rule each, kept by the tool's own tests by review); the Plugin's ForgetShaders call on another World (one line beside ForgetTextures and ForgetMeshes, whose calls have none either).",
+ "description": "Declared mutants of a game's shaders (render-pipeline declaration section 18, v8-arch-gyo2-render-b2; RD-17, RD-18, RD-16, RD-12 as 18.6 writes them): sdl_gpu's processing mode, render's shader file and its loader, RenderShaders' loaded ids, named parameters and material files, and the backend's loaded shaders. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The GPUDevice.cpp ones and the game shader cases need a GPU (label gpu); the ctest-driven ones run on Linux and macOS (ctest on the PATH). Not kept (with the reason): the processor's refusal of settings keys it does not know and the loader's code for a truncated file (dropped for the 20 of the threshold after the reviews added two; both stay tested). Not added (with the reason): the processor's 'more than one cbuffer' and 'parameters not at b0' refusals (they name what the parameters are, a single rule each, kept by the tool's own tests by review); the Plugin's ForgetShaders call on another World (one line beside ForgetTextures and ForgetMeshes, whose calls have none either).",
  "mutants": [
   {
    "id": "sa-tool-linear-no-define",
@@ -53,30 +53,6 @@
    "expect": "process_variants_differ.*Failed"
   },
   {
-   "id": "sa-tool-unknown-key",
-   "what": "RD-17: settings the processor does not know are taken (a misspelt key silently dropped)",
-   "guards": [
-    "render-pipeline-declaration 18.6 RD-17"
-   ],
-   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
-   "find": "            Fail(\"unknown settings key \\\"\" + name + \"\\\" (use, variants)\");",
-   "replace": "            static_cast<void>(name);",
-   "target": "gyo_shader_host_tools",
-   "command": [
-    "ctest",
-    "--test-dir",
-    "{build}/host-tools",
-    "-R",
-    "process_unknown_key",
-    "--output-on-failure"
-   ],
-   "platforms": [
-    "linux",
-    "darwin"
-   ],
-   "expect": "process_unknown_key.*Failed"
-  },
-  {
    "id": "sa-loader-version",
    "what": "RD-17: a file of another version is read as version 1",
    "guards": [
@@ -96,24 +72,24 @@
     "render-pipeline-declaration 18.6 RD-17"
    ],
    "file": "engine/modules/render/src/ShaderLoader.cpp",
-   "find": "    if (const std::string breach = AbiBreach(use, variant, linear); !breach.empty()) {",
-   "replace": "    if (const std::string breach = AbiBreach(use, variant, linear); false) {",
+   "find": "    if (const char* breach = AbiBreach(use, variant, linear); breach != nullptr) {",
+   "replace": "    if (const char* breach = AbiBreach(use, variant, linear); false && breach != nullptr) {",
    "target": "gyo_render_tests",
    "cases": "render shader data:*",
    "expect": "\\[sd\\-abi\\-material\\-uniforms\\]"
   },
   {
-   "id": "sa-loader-truncated-code",
-   "what": "RD-17: a file cut short is told as a bad value (the author looks for the wrong fault)",
+   "id": "sa-loader-variants-not-compared",
+   "what": "RD-17: a file whose two variants lay out their parameters differently loads (one material's bytes then fit only one variant)",
    "guards": [
     "render-pipeline-declaration 18.6 RD-17"
    ],
    "file": "engine/modules/render/src/ShaderLoader.cpp",
-   "find": "    return Fail(ShaderLoaderCode::Truncated, \"the shader file ends inside a part\"",
-   "replace": "    return Fail(ShaderLoaderCode::BadValue, \"the shader file ends inside a part\"",
+   "find": "    if (data.encoded && data.linear &&\n",
+   "replace": "    if (false && data.encoded && data.linear &&\n",
    "target": "gyo_render_tests",
    "cases": "render shader data:*",
-   "expect": "\\[sd\\-truncated\\]"
+   "expect": "\\[sd\\-variants\\-disagree\\]"
   },
   {
    "id": "sa-shaders-loaded-new-id",
@@ -136,7 +112,7 @@
    ],
    "file": "engine/modules/render/src/Material.cpp",
    "find": "    entries_.push_back(Entry{std::string(), std::move(holder), space, true});\n    const auto id = static_cast<std::uint32_t>(entries_.size());",
-   "replace": "    entries_.push_back(Entry{std::string(), std::move(holder), space, true});\n    const auto id = static_cast<std::uint32_t>(entries_.size() - released_.size());",
+   "replace": "    entries_.push_back(Entry{std::string(), std::move(holder), space, true});\n    const auto id = static_cast<std::uint32_t>(entries_.size() > 3 ? entries_.size() - 1 : entries_.size());",
    "target": "gyo_render_tests",
    "cases": "render: RenderShaders*",
    "expect": "\\[rd\\-loaded\\-not\\-reused\\]"
@@ -161,28 +137,41 @@
     "render-pipeline-declaration 18.6 RD-17"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "        released_.push_back(ShaderId{it->second});\n        entry.data.reset();\n        it = loaded_.erase(it);",
+   "find": "        entry.data.reset();\n        it = loaded_.erase(it);",
    "replace": "        ++it;",
    "target": "gyo_render_tests",
    "cases": "render: RenderShaders*",
    "expect": "\\[rd\\-loaded\\-released\\]"
   },
   {
-   "id": "sa-extract-not-loaded-drawn",
-   "what": "RD-17: a material whose game shader is not loaded yet is drawn with no shader (counted as a refusal every frame instead of waiting)",
+   "id": "sa-shader-id-of-not-loaded",
+   "what": "RD-16: a material whose game shader is not loaded yet gets no shader id and is drawn as one without a shader (refused every frame instead of waiting)",
    "guards": [
     "render-pipeline-declaration 18.6 RD-16"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    if (data == nullptr) return std::nullopt;\n    key.address = data;",
-   "replace": "    if (data == nullptr) return ShaderIds{};\n    key.address = data;",
+   "find": "    if (resolved.data == nullptr) return std::nullopt;",
+   "replace": "    if (resolved.data == nullptr) return ShaderId{};",
+   "target": "gyo_render_tests",
+   "cases": "render: ShaderIdOf*",
+   "expect": "\\[rd\\-shader\\-id\\-of\\-waits\\]"
+  },
+  {
+   "id": "sa-game-shader-not-content",
+   "what": "RD-16: a material of a game shader is not marked content (a misfit with the data's shader asserts)",
+   "guards": [
+    "render-pipeline-declaration 18.6 RD-16"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "        out.fromContent = true;\n",
+   "replace": "",
    "target": "gyo_render_tests",
    "cases": "render_extract: a material file*",
-   "expect": "\\[mt\\-file\\-waits\\]"
+   "expect": "\\[mt\\-game\\-shader\\-content\\]"
   },
   {
    "id": "sa-merge-from-content-lost",
-   "what": "RD-16: two equal materials merged keep the first one's origin (a material file's misfit asserts when a C++ one came first)",
+   "what": "RD-16: two equal materials merged keep the first one's origin (a material file of a built-in shader after its C++ twin asserts on the data's misfit)",
    "guards": [
     "render-pipeline-declaration 18.6 RD-16"
    ],
@@ -191,7 +180,7 @@
    "replace": "",
    "target": "gyo_render_tests",
    "cases": "render_extract: a material file*",
-   "expect": "\\[mt\\-file\\-from\\-content\\]"
+   "expect": "\\[mt\\-file\\-builtin\\-merged\\]"
   },
   {
    "id": "sa-pack-not-counted",
@@ -200,8 +189,8 @@
     "render-pipeline-declaration 18.6 RD-16"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "        if (member == layout.parameters.end() || given.values.size() != ElementsOf(member->type)) {\n            notUsed(given.name);",
-   "replace": "        if (member == layout.parameters.end() || given.values.size() != ElementsOf(member->type)) {",
+   "find": "            std::size_t{member->offset} + 4u * given.values.size() > bytes.size()) {\n            notUsed(given.name);",
+   "replace": "            std::size_t{member->offset} + 4u * given.values.size() > bytes.size()) {",
    "target": "gyo_render_tests",
    "cases": "render material:*",
    "expect": "\\[mf\\-not\\-used\\-counted\\]"
@@ -234,16 +223,16 @@
   },
   {
    "id": "sa-backend-content-asserts",
-   "what": "RD-17: a game shader that does not fit its material asserts (the process ends on the data's error, RC-B1-7)",
+   "what": "RD-17: a material from content that does not fit its shader asserts (the process ends on the data's error, RC-B1-7)",
    "guards": [
     "render-pipeline-declaration 18.6 RD-17"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "misfit != nullptr && IsLoaded(id)) {",
-   "replace": "misfit != nullptr && false) {",
+   "find": "GYO_ASSERT(material->fromContent && \"a material C++ made fits its shader",
+   "replace": "GYO_ASSERT(false && \"a material C++ made fits its shader",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu game shader: a game shader that does not fit*",
-   "expect": "a material has as many textures as its shader samples"
+   "expect": "a material C\\+\\+ made fits its shader"
   },
   {
    "id": "sa-backend-released-kept",
@@ -252,7 +241,7 @@
     "render-pipeline-declaration 18.6 RD-17"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "        for (const R::ShaderId released : frameNameTable.Released()) ReleaseLoaded(released.value);\n",
+   "find": "        for (const std::uint32_t id : unwanted) ReleaseLoaded(id);\n",
    "replace": "",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu game shader: what RenderShaders lets go of*",

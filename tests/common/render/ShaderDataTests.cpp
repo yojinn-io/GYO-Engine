@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "engine/asset/LoadContext.hpp"
+#include "engine/render/Drawables.hpp"
+#include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/ShaderLoader.hpp"
 
@@ -90,6 +92,10 @@ TEST_CASE("render shader data: a value out of its range, or bytes after the end,
     VariantBytes format = v;
     format.formats = {9};
     CHECK_MESSAGE(CodeOf(File(kMaterial, &format, nullptr)) == R::ShaderLoaderCode::BadValue, "[sd-bad-format] format 9");
+    VariantBytes other = v;  // the linear variant's parameter under another name
+    other.parameters[0].name = "glow";
+    other.uniformBuffers += 1;
+    CHECK_MESSAGE(CodeOf(File(kMaterial, &v, &other)) == R::ShaderLoaderCode::BadValue, "[sd-variants-disagree] two variants of other parameters");
     std::vector<std::byte> trailing = File(kMaterial, &v, nullptr);
     trailing.push_back(std::byte{0});
     CHECK_MESSAGE(CodeOf(trailing) == R::ShaderLoaderCode::BadValue, "[sd-trailing] a byte after the end");
@@ -151,13 +157,45 @@ TEST_CASE("render: RenderShaders gives a game shader's variant one id while it i
                   "[rd-loaded-none] no such variant, no data: ShaderId{}, no id given");
     CHECK(shaders.Count() == 3);
     shaders.EndFrame();
-    CHECK_MESSAGE((shaders.Released().empty() && shaders.DataOf(encoded) != nullptr), "[rd-loaded-asked-kept] asked this frame: kept");
+    CHECK_MESSAGE(shaders.DataOf(encoded) != nullptr, "[rd-loaded-asked-kept] asked this frame: kept");
     static_cast<void>(shaders.Loaded(data, R::ColourSpace::Linear));
     shaders.EndFrame();
-    CHECK_MESSAGE((shaders.Released().size() == 1 && shaders.Released().front() == encoded && shaders.DataOf(encoded) == nullptr &&
-                   shaders.DataOf(linear) != nullptr && shaders.NameOf(named) != nullptr),
-                  "[rd-loaded-released] not asked since: let go, on the released list; the asked one and the names stay");
+    CHECK_MESSAGE((shaders.DataOf(encoded) == nullptr && shaders.DataOf(linear) != nullptr && shaders.NameOf(named) != nullptr),
+                  "[rd-loaded-released] not asked since: let go (its id stands for nothing); the asked one and the names stay");
     shaders.EndFrame();
-    CHECK_MESSAGE((shaders.Released().size() == 1 && shaders.Released().front() == linear), "[rd-loaded-list-per-frame] each frame's list is its own");
+    CHECK_MESSAGE(shaders.DataOf(linear) == nullptr, "[rd-loaded-released] the other let go a frame later");
     CHECK_MESSAGE(shaders.Loaded(data, R::ColourSpace::Encoded) == R::ShaderId{4}, "[rd-loaded-not-reused] asked again: a new id, never an old one");
+}
+
+TEST_CASE("render: ShaderIdOf gives a built-in shader its name's id, a game shader its variant's, and waits for one not loaded") {
+    auto held = std::make_shared<R::ShaderData>();
+    held->encoded = R::ShaderVariantData{};
+    R::RenderShaders shaders;
+    const std::optional<R::ShaderId> named = R::ShaderIdOf(R::MaterialShader{"a.frag", "a_linear.frag"}, nullptr, shaders, R::ColourSpace::Linear);
+    CHECK_MESSAGE((named && shaders.NameOf(*named) != nullptr && *shaders.NameOf(*named) == "a_linear.frag"), "[rd-shader-id-of] a built-in one: the name of the colour space");
+    const std::optional<R::ShaderId> loaded = R::ShaderIdOf(std::shared_ptr<const R::ShaderData>(held), nullptr, shaders, R::ColourSpace::Encoded);
+    CHECK_MESSAGE((loaded && shaders.DataOf(*loaded) == &*held->encoded), "[rd-shader-id-of] a held one: its variant");
+    const std::optional<R::ShaderId> none = R::ShaderIdOf(std::shared_ptr<const R::ShaderData>(held), nullptr, shaders, R::ColourSpace::Linear);
+    CHECK_MESSAGE((none && *none == R::ShaderId{}), "[rd-shader-id-of] no such variant: ShaderId{}");
+    const R::ShaderRef asset = GYO::Engine::Asset::AssetRef<R::ShaderData>(GYO::Engine::Asset::AssetId("shader.panel"));
+    CHECK_MESSAGE(!R::ShaderIdOf(asset, nullptr, shaders, R::ColourSpace::Encoded).has_value(), "[rd-shader-id-of-waits] an asset not loaded in view: nullopt, not drawn");
+}
+
+TEST_CASE("render: RenderShaders keys an asset's shader by its id and life, and copies its value once") {
+    R::ShaderData asset;  // as the store holds it: the table may not keep its address
+    asset.encoded = R::ShaderVariantData{};
+    asset.linear = R::ShaderVariantData{};
+    R::RenderShaders shaders;
+    const R::ShaderId encoded = shaders.Loaded(R::ShaderKey{"shader.panel", 1, nullptr}, &asset, nullptr, R::ColourSpace::Encoded);
+    const R::ShaderId linear = shaders.Loaded(R::ShaderKey{"shader.panel", 1, nullptr}, &asset, nullptr, R::ColourSpace::Linear);
+    CHECK_MESSAGE((shaders.DataOf(encoded) != nullptr && shaders.DataOf(encoded) != &*asset.encoded), "[rd-loaded-asset-copied] the table holds its own copy");
+    const auto enc = reinterpret_cast<std::uintptr_t>(shaders.DataOf(encoded));
+    const auto lin = reinterpret_cast<std::uintptr_t>(shaders.DataOf(linear));
+    const auto asEnc = reinterpret_cast<std::uintptr_t>(&*asset.encoded);
+    const auto asLin = reinterpret_cast<std::uintptr_t>(&*asset.linear);
+    CHECK_MESSAGE(lin - enc == asLin - asEnc, "[rd-loaded-one-copy] both variants from one copy (one per key)");
+    CHECK_MESSAGE(shaders.Loaded(R::ShaderKey{"shader.panel", 1, nullptr}, &asset, nullptr, R::ColourSpace::Encoded) == encoded,
+                  "[rd-loaded-asset-same] the same id and life: the same id");
+    CHECK_MESSAGE(shaders.Loaded(R::ShaderKey{"shader.panel", 2, nullptr}, &asset, nullptr, R::ColourSpace::Encoded) != encoded,
+                  "[rd-loaded-asset-life] a new life (a reloaded asset): a new id, at the same address all the same");
 }

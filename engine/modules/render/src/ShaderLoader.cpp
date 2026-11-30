@@ -1,5 +1,5 @@
-// The shader loader (render-pipeline declaration 18.3 point 3, RD-17): reads the file a backend's processor writes
-// (layout: plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp, ShaderFile) and checks each variant against its use's ABI.
+// The shader loader (render-pipeline declaration 18.3 point 3, RD-17): reads render's shader file (its layout is in
+// ShaderData.hpp; a backend's processor writes it) and checks each variant against its use's ABI.
 #include "engine/render/ShaderLoader.hpp"
 
 #include <string>
@@ -71,27 +71,13 @@ Base::Err<Failure> Truncated(const Asset::LoadContext& context, const std::strin
     return Fail(ShaderLoaderCode::Truncated, "the shader file ends inside a part", context, part);
 }
 
-// The ABI rule a variant breaks, or empty (ShaderAbi.hpp: the material's and the full-screen pass's fragment stage).
-std::string AbiBreach(const ShaderUse use, const ShaderVariantData& variant, const bool linear) {
-    const ShaderResourceCounts& r = variant.resources;
-    const bool hasParameters = variant.parameterBytes > 0;
-    if (r.storageTextures != 0) return "declares storage textures";
-    if (use == ShaderUse::Material) {
-        if (!ShaderAbi::MaterialUniformBuffersAccepted(r.uniformBuffers, hasParameters, linear)) {
-            return "declares " + std::to_string(r.uniformBuffers) + " uniform buffers (a material's: its parameters', and on a linear target the linear colour's)";
-        }
-        if (!ShaderAbi::MaterialStorageBuffersAccepted(r.storageBuffers)) return "declares " + std::to_string(r.storageBuffers) + " storage buffers";
-        if (linear && r.samplers > ShaderAbi::kMaterialLinearTexturesAtMost) {
-            return "samples " + std::to_string(r.samplers) + " textures on a linear target (at most " +
-                   std::to_string(ShaderAbi::kMaterialLinearTexturesAtMost) + ")";
-        }
-        return {};
-    }
-    if (r.uniformBuffers != ShaderAbi::MaterialParameterBuffers(hasParameters) || r.uniformBuffers > ShaderAbi::kFullscreenFragmentUniformBuffersAtMost) {
-        return "declares " + std::to_string(r.uniformBuffers) + " uniform buffers (a full-screen pass's: its parameters' only)";
-    }
-    if (r.storageBuffers != 0) return "declares storage buffers";
-    return {};
+// The ABI rule a variant breaks, or nullptr (ShaderAbi.hpp's MaterialMisfit and FullscreenMisfit, the rules a backend
+// checks each draw by): a material's textures and a full-screen pass's inputs are the shader's samplers, its parameters
+// the cbuffer's lanes.
+const char* AbiBreach(const ShaderUse use, const ShaderVariantData& variant, const bool linear) {
+    const std::size_t parameterBytes = ShaderAbi::ParameterLanes(variant.parameterBytes);
+    return use == ShaderUse::Material ? ShaderAbi::MaterialMisfit(variant.resources, variant.textures.size(), parameterBytes, linear)
+                                      : ShaderAbi::FullscreenMisfit(variant.resources, variant.textures.size(), parameterBytes);
 }
 
 Base::Result<ShaderVariantData, Failure> ReadVariant(Reader& in, const ShaderUse use, const bool linear, const Asset::LoadContext& context) {
@@ -140,8 +126,8 @@ Base::Result<ShaderVariantData, Failure> ReadVariant(Reader& in, const ShaderUse
         code.format = static_cast<ShaderCodeFormat>(format);
         variant.code.push_back(std::move(code));
     }
-    if (const std::string breach = AbiBreach(use, variant, linear); !breach.empty()) {
-        return Fail(ShaderLoaderCode::AbiMismatch, "a variant does not follow its use's ABI (ShaderAbi.hpp)", context, name + " " + breach);
+    if (const char* breach = AbiBreach(use, variant, linear); breach != nullptr) {
+        return Fail(ShaderLoaderCode::AbiMismatch, "a variant does not follow its use's ABI (ShaderAbi.hpp)", context, name + ": " + breach);
     }
     return variant;
 }
@@ -193,6 +179,12 @@ Base::Result<ShaderData, Asset::LoaderFailure<ShaderLoaderCode>> ShaderLoader::L
         data.linear = std::move(*variant);
     }
     if (!in.AtEnd()) return Fail(ShaderLoaderCode::BadValue, "bytes after the last variant", context, "the end");
+    // One material's parameter bytes go to both variants: they lay out their parameters and textures alike.
+    if (data.encoded && data.linear &&
+        (data.encoded->parameterBytes != data.linear->parameterBytes || data.encoded->parameters != data.linear->parameters ||
+         data.encoded->textures != data.linear->textures)) {
+        return Fail(ShaderLoaderCode::BadValue, "the two variants lay out their parameters or textures differently", context, "the variants");
+    }
     return data;
 }
 

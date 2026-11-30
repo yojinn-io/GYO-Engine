@@ -1180,7 +1180,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 **B4 的協調**（B4 宣告第 19 節，draft #396，未核准、可能再改；共享筆記 `gyo2-render-b4-coordination.zh-Hant.md`）。Q-B2-2 改成 C 不影響下面幾條（它們都在 shader 的 ABI 與材質，不在 shader 從哪來）；已照新做法對過一次：
 
 - 兩批都會碰 `Drawables.hpp`、`ShaderAbi.hpp`、`Mesh3D.hlsli`、`RenderCommands.hpp`、`MeshRenderModule.cpp`、`GPUDevice.cpp`、`plugins/sdl_gpu/CMakeLists.txt`、`ShaderTool.cpp`、本宣告開頭的狀態列。誰後合併誰 fetch＋merge `gyo2` 跟上（不 rebase）；語意衝突停下交主會話。
-- `Mesh3DVarying` 在後面多 `worldPosition`、`worldNormal`、`worldTangent`：遊戲的材質 shader 照 include `Mesh3D.hlsli` 就拿得到；處理器的 include 目錄就是 `render` 的 shader 目錄，B4 的 `Lighting.hlsli` 也在那裡，遊戲 shader 要打光時 include 它、自己設 `GYO_LIGHTING_FIRST_REGISTER`（＝貼圖數）。
+- `Mesh3DVarying` 在後面多 `worldPosition`、`worldNormal`、`worldTangent`：遊戲的材質 shader 照 include `Mesh3D.hlsli` 就拿得到；處理器的 include 目錄就是 `render` 的 shader 目錄，B4 的 `Lighting.hlsli` 也在那裡，遊戲 shader 要打光時 include 它、自己設 `GYO_LIGHTING_VIEW_REGISTER`、`GYO_LIGHTING_POINTS_REGISTER`（接在貼圖之後；B4 的 Q-B4-4 A 之後的名字：slot 0＝view、slot 1＝點光與聚光，buffer 型別 `GpuView`）。B4 先合併時，B2 的 loader 改呼叫 B4 的 `LightingStorageBuffersAccepted`，拿掉 B2 自己的 `MaterialStorageBuffersAccepted`（同一條規則只留一份）。
 - Engine 的光是兩個 fragment storage buffer，接在材質的貼圖之後，宣告 0／1／2 個。**B2 的 loader 對 `use: material` 的判斷要接受這條**：storage buffer 的規則寫成 `ShaderAbi.hpp` 的一個函式（同 `MaterialUniformBuffersAccepted`），loader 只呼叫它。B2 先合併時只接受 0 個、B4 合併 gyo2 時改那個函式；B4 先合併時 B2 照它寫。處理器本來就反射 storage buffer 數（第 2 點）。C1 的 `AbiMismatch` 案跟著那個函式的版本寫。
 - `MaterialTexture` 多 `TextureFormat format`（預設 `Rgba8Unorm`）：B2 的材質檔的 `textures` 每項多一個可省的 `format`（`rgba8_unorm`／`rgba8_unorm_srgb`）。B4 先合併就照它的列舉寫；B2 先合併就先不寫這個欄位，B4 合併時加（可省的欄位，材質檔的 version 不變）。
 - `Vertex3D` 變 48 bytes：B2 不碰頂點。

@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "engine/render/RenderCommands.hpp"
+#include "engine/render/ShaderData.hpp"
 
 namespace GYO::Engine::Render::ShaderAbi {
 
@@ -124,6 +125,24 @@ inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
 // Whether a material's shader may declare this many storage buffers: none (the Engine hands a material no storage
 // buffer yet). A game shader's file is checked with it when it loads (ShaderLoader, render-pipeline declaration 18.3).
 [[nodiscard]] constexpr bool MaterialStorageBuffersAccepted(const std::uint32_t declared) noexcept { return declared == 0; }
+// The size a material's or a full-screen pass's parameter bytes have for a cbuffer of this size (float4 lanes).
+[[nodiscard]] constexpr std::size_t ParameterLanes(const std::size_t cbufferBytes) noexcept { return (cbufferBytes + 15) / 16 * 16; }
+// Why a fragment shader declaring these counts does not fit a material of this many textures and parameter bytes drawn
+// on a target of linear light or not; nullptr when it fits. The one rule a game shader's file is checked by when it
+// loads (ShaderLoader) and a backend checks each draw by (render-pipeline declaration 18.3 point 4; RC-B1-7): a misfit
+// of content is the data's error, one of C++ a Programmer Error.
+[[nodiscard]] constexpr const char* MaterialMisfit(const ShaderResourceCounts& shader, const std::size_t textures, const std::size_t parameterBytes,
+                                                   const bool linear) noexcept {
+    if (shader.storageTextures != 0) return "the shader declares storage textures (a material has none)";
+    if (!MaterialStorageBuffersAccepted(shader.storageBuffers)) return "the shader declares storage buffers a material does not take";
+    if (shader.samplers != textures) return "the shader samples another number of textures than the material has";
+    if (!MaterialUniformBuffersAccepted(shader.uniformBuffers, parameterBytes != 0, linear)) {
+        return "the shader declares uniforms other than the parameters' (and, on a linear target, the linear colour's)";
+    }
+    if (parameterBytes % 16 != 0) return "the parameters are not float4 lanes (a multiple of 16 bytes)";
+    if (linear && textures > kMaterialLinearTexturesAtMost) return "more than four textures on a linear target (LinearColourUniform's lanes)";
+    return nullptr;
+}
 
 // ---- The depth-only pass (render-pipeline declaration section 14): the 3D pass's vertex input and uniform, no colour.
 inline constexpr std::string_view kDepthVertexSource = "depth.vert.hlsl";
@@ -148,6 +167,23 @@ inline constexpr std::uint32_t kFullscreenFirstInputSlot = 0;
 inline constexpr std::uint32_t kFullscreenParametersSlot = 0;
 // A full-screen fragment shader declares at most one uniform buffer (its parameters).
 inline constexpr std::uint32_t kFullscreenFragmentUniformBuffersAtMost = 1;
+// Why a fragment shader declaring these counts does not fit a full-screen pass of this many inputs and parameter
+// bytes; nullptr when it fits (as MaterialMisfit, for the full-screen ABI).
+[[nodiscard]] constexpr const char* FullscreenMisfit(const ShaderResourceCounts& shader, const std::size_t inputs, const std::size_t parameterBytes) noexcept {
+    if (shader.storageTextures != 0 || shader.storageBuffers != 0) return "the shader declares storage textures or buffers (a full-screen pass has none)";
+    if (shader.samplers != inputs) return "the shader samples another number of inputs than the pass has";
+    if ((parameterBytes != 0) != (shader.uniformBuffers != 0) || shader.uniformBuffers > kFullscreenFragmentUniformBuffersAtMost) {
+        return "the shader declares uniforms other than the pass's parameters'";
+    }
+    if (parameterBytes % 16 != 0) return "the parameters are not float4 lanes (a multiple of 16 bytes)";
+    return nullptr;
+}
+
+// ---- A game's shader (render-pipeline declaration 18; ShaderData.hpp has its file's layout). One source compiled once
+// for each variant: the linear one with kLinearVariantDefine defined as 1. Its parameters are the one cbuffer at b0,
+// space3 other than the Engine's linear colour uniform (LinearColour.hlsli's cbuffer kLinearColourBlock).
+inline constexpr std::string_view kLinearVariantDefine = "GYO_TARGET_LINEAR";
+inline constexpr std::string_view kLinearColourBlock = "LinearColour";
 
 // ---- The 2D and 3D passes on a linear target (ColourSpace::Linear, RenderTextures.hpp; render-pipeline declaration
 // 16.8): the same vertex stages, inputs and texture slot as pass2d / mesh3d, a fragment stage of their own that takes the

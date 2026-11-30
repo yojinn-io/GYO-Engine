@@ -74,10 +74,17 @@ struct MaterialReport final {
 [[nodiscard]] std::optional<Material3d> MaterialOf(const Mesh3d& mesh, const MeshMaterial3d* given, const WorldAsset::AssetView* view,
                                                    bool& fromContent);
 
+// A material's shader's id for a target of this colour space (the one way a ShaderRef becomes an id): a built-in one's
+// name through RenderShaders::Named; a game shader's variant through RenderShaders::Loaded, keyed by its asset's id and
+// life (AssetView::Life for a reference) or the address the author holds it at. nullopt: a game shader not loaded yet
+// in view; ShaderId{}: no shader of that kind. A full-screen pass whose author holds a ShaderRef takes its id here too.
+[[nodiscard]] std::optional<ShaderId> ShaderIdOf(const ShaderRef& shader, const WorldAsset::AssetView* view, RenderShaders& shaders, ColourSpace space);
+
 // A material as this frame draws it: each texture's picture through images (as a drawable's, ResolveImage; one not
-// ready yet: nullopt, the mesh is not drawn this frame), its shader's ids through shaders (a built-in one's names; a
-// game shader's variants, RenderShaders::Loaded: one not loaded yet, nullopt), its named parameters laid out as the
-// game shader's reflection says (PackParameters). view: as ResolveImage's.
+// ready yet: nullopt, the mesh is not drawn this frame), its shader's ids through ShaderIdOf (a game shader not loaded
+// yet: nullopt; one not for materials: refused), its named parameters laid out as the game shader's reflection says
+// (PackParameters). A material of a game shader is from content (ExtractedMaterial::fromContent). view: as
+// ResolveImage's.
 [[nodiscard]] std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, const WorldAsset::AssetView* view,
                                                                RenderImages& images, RenderTextures& textures, RenderShaders& shaders,
                                                                MaterialReport& report);

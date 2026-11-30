@@ -66,6 +66,12 @@ TEST_CASE("render material: named parameters go at their offsets as their types'
     odd.parameterBytes = 20;
     odd.parameters = {{"a", 0, R::ShaderParameterType::Float4}, {"b", 16, R::ShaderParameterType::Float}};
     CHECK_MESSAGE(R::PackParameters({}, odd, report).size() == 32, "[mf-size-lanes] rounded up to float4 lanes");
+    R::ShaderVariantData made;  // a ShaderData the author made (no loader checked it): a member past its size
+    made.parameterBytes = 16;
+    made.parameters = {{"far", 32, R::ShaderParameterType::Float4}};
+    R::MaterialReport past;
+    const std::vector<std::uint8_t> kept = R::PackParameters({{"far", {1, 1, 1, 1}}}, made, past);
+    CHECK_MESSAGE((kept.size() == 16 && past.parametersNotUsed == 1), "[mf-past-buffer] a member past the buffer is not written, counted");
 }
 
 TEST_CASE("render material: a named parameter the shader has no fitting member for is not used, counted, and named") {
@@ -130,7 +136,9 @@ TEST_CASE("render material: a material file that is not one, of another version,
                           Case{R"({"version": 1, "shader": "s", "colour": [1]})", R::MaterialLoaderCode::BadMember, "[mf-unknown-member]"},
                           Case{R"({"version": 1, "shader": "s", "blend": "add"})", R::MaterialLoaderCode::BadMember, "[mf-bad-blend]"},
                           Case{R"({"version": 1, "shader": "s", "textures": [{"filter": "linear"}]})", R::MaterialLoaderCode::BadMember, "[mf-texture-no-image]"},
-                          Case{R"({"version": 1, "shader": "s", "parameters": {"tint": "red"}})", R::MaterialLoaderCode::BadMember, "[mf-bad-parameter]"}}) {
+                          Case{R"({"version": 1, "shader": "s", "parameters": {"tint": "red"}})", R::MaterialLoaderCode::BadMember, "[mf-bad-parameter]"},
+                          Case{R"({"version": 1, "shader": {"builtin": {"encoded": "mesh3d.frag"}}, "parameters": {"tint": [1]}})",
+                               R::MaterialLoaderCode::BadMember, "[mf-builtin-named]"}}) {
         A::LoadContext context(A::AssetId("material.bad"), "materials/bad.json", R::MaterialLoader::kDefaultMaxBytes);
         const auto loaded = R::MaterialLoader{}.Load(Bytes(c.text), R::MaterialLoaderSettings{}, context);
         CHECK_MESSAGE((!loaded.has_value() && loaded.error().code == c.code), c.tag << " " << c.text);
