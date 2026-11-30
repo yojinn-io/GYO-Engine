@@ -1,0 +1,457 @@
+# I2 訓練圖地上的武器與子彈、撿起：事前宣告（`v8-arch-gyo2-inventory-i2`）
+
+任務卡 2026-11-30（主會話開）。修訂 0。這份是 I2 的事前宣告，交使用者本人在主會話核准；**核准後也要等 I1（#390）合併進 `gyo2` 才實作**。作者 Opus 5.5／high。
+
+**和統合宣告的關係**：共用的形狀（S1～S10）在 #390 的 `inventory-integration-declaration.zh-Hant.md`（分支 `claude/infallible-mayer-554ad2`，本份讀的是 head `de854432`）。I2 是 S8「地上的物品」的定義者。本份的決策點 **Q1 選 A 時會改 S8 的寫法與統合第 5 節的一條卡片自判**（第 4.1 節）；照統合宣告的規則「改共用形狀先改那一份、交使用者核准」，改的句子寫在第 9.2 節，由 I2 的 PR 在 I1 合併後一起改進統合宣告。
+
+**讀過的程式**：`gyo2` head `82b0f9f2`；I1 的實作 commit `dcf9d274`（#390 分支，第 1～3 步，尚未合併；本份引用 I1 程式時寫「I1 `dcf9d274`」，行號以那個 commit 為準，合併時可能位移）。
+
+出處：HANDOFF `v8-arch-gyo2-inventory-u1`～`-u6`、`-inventory-u4-search-budget`、`-weapon-data-b`、`-inventory-i1-a`～`-f`、`-inventory-settlement`、`-inventory-i1-approved`、`-inventory-i1-two-layer-confirmed`、`-inventory-i1-impl-q1-q2`、`-net-relevance-not-line-of-sight`、`-net-relationship-approved`、`-393-merged`、`-393-replace-scope`、`-authority-hash-not-fixed-needs`；#382 研究 `inventory-equipment-research.zh-Hant.md` 第 3.6、3.7、4.1～4.3、7.2、12.5、12.7 節；門宣告 `interact-door-declaration.zh-Hant.md`；#393 `net-relationship-declaration.zh-Hant.md`。
+
+---
+
+## 0. 結論先講
+
+**前提：這是作者能處理的**（遊戲層的資料、component、System、玩法組；Engine 不改。Kernel 只用 #387 的關係入口，net 只用 #393 的跟隨與 `PeerVisibility`）。
+
+1. **擺放（Q1，推薦 A）**：訓練圖的 scene 放「擺放點」（新玩法組 `pickups`：位置、朝向、物品 `id`、數量、選填的重生秒數）。擺放點本身是 scene 物件；**物品實體由 Match（單機是 Local World）生成**，Server 配號、照一般實體複製。不把物品本身做成 `Placed`。這是 U6「戰利品點＋Match 生成」的同一條路，只是內容固定、不擲骰；I7 只要加「擲骰」。
+2. **地上的物品**：沒有 `ItemIn`、有 `OnGround{position, yaw}`。碰撞體與姿勢由兩端每步從 `OnGround`＋物品定義的 `ground.size` 算出（照門的 `PoseDoors`）。地上的物品**不擋人、不擋子彈**：`Walls` 加 `Without<OnGround>`；交互的射線改看全部碰撞體（照 avian：查詢看得到 sensor，移動自己濾掉）。
+3. **撿起的交互**：同一套交互骨架——按 `E`（`kPressInteract`，`PlayerInput` 不改）、看準心（視線射線）、距離是模式的 `interaction.reach`。距離**推薦把 sandbox 的 reach 調成 2.0 m**（Q2）：現在 1.5 m 從眼睛（1.6 m）量，站著碰不到地面。
+4. **撿起只在 Match 做**（U4）：`PickUpItems`（authority）讀 `Interacted`，照 `PlanPickup` 決定放哪；同一步兩人撿同一件，照 actor 編號由小到大，後者因物品已不在地上被拒。拿掉 `OnGround`、插入 `ItemIn` 在同一個 System、同一次套用。
+5. **口袋滿了（Q3，推薦 A）**：子彈先併進身上同種的疊（照裝備欄格序），剩下的放第一個空口袋，還剩就留在地上（地上那一疊數量變少）。武器放第一個能放的空格，沒有就不撿。撿起時空手（`ActiveItem{0}`）就拿到手上。
+6. **範圍（Q4，推薦 A）**：只做撿起。丟下（`G`）與死亡掉落延到之後的批——`G` 要改 `PlayerInput` 的位元，和換槍 #384 改同一個 codec。
+7. **重生（Q5，推薦 A）**：擺放點可選 `respawn_seconds`：它的物品被撿走後幾秒再生成一件（照同一張圖的靶子 `reset_seconds`）。
+8. **訓練圖的數值（資料）**：1 把 Nailer（彈匣 12 發、滿的）、2 盒 `nail_ammo` 各 60 發；Nailer 重生 30 秒、子彈重生 15 秒。都寫在 scene 檔。
+9. **I1 的缺口（給主會話轉 I1 卡）**：I1 `dcf9d274` 裡，連線結束時 `SeatPlayers` 刪掉玩家（`PvpWorld.cpp:894-895`），`ItemIn` 是 `Detach`，那個玩家的物品會留在 Match 上、沒有 `ItemIn`、也不在地上——不在任何地方。I2 的守恆測試會抓到它。建議 I1 就處理（第 4.8 節）；I1 沒處理的話，I2 第 1 步處理。
+10. 訓練圖這局結果寫不寫回存檔（`-inventory-settlement` 未定）**和 I2 的程式沒有依賴**（寫回是存檔批讀的設定）；建議存檔批開卡時定（第 9.1 節 W）。
+
+---
+
+## 1. 現況（讀程式得到的）
+
+| 項目 | 現況 | 出處 |
+|---|---|---|
+| 交互骨架 | 按 `E` 的那一步，Match 對視線射線（`ViewRay`，眼睛＋視線方向）在 `reach` 內找第一個碰撞體，是 `Interactable` 就發 `Interacted{actor, target, tick}`；照 actor 的 `EntityId` 由小到大；各種類自己的 System 讀它 | `world/Interaction.hpp:3-7`、`:31-43`；`src/world/Interaction.cpp:29-59` |
+| 射線看哪些碰撞體 | `FindInteraction` 對 `Walls` 做 `CastRay` | `Interaction.cpp:31-32` |
+| `Walls` | `Query<Read<Collider>, Read<Transform>, Without<ChildOf>>`：所有碰撞體；移動、開槍、門、出生點都用它 | `world/Sight.hpp:21` |
+| reach | 模式配置 `sets.interaction.reach`（公尺，從眼睛量）；sandbox 是 `{}`，用程式的 1.5 | `Interaction.hpp:26-28`；`Interaction.cpp:63-80`；`modes/sandbox.json:9-13` |
+| 眼睛高度 | 站 1.6 m、蹲 1.0 m | `characters/player/character.json:10` |
+| 門 | scene 物件；兩端放好形狀與狀態；`PoseDoors` 每步從狀態算姿勢；`OperateDoors`（authority）讀 `Interacted` | `world/Doors.hpp:3-11`；`src/world/Doors.cpp:62-132` |
+| scene | 兩端讀同一份檔，物件放在 `SceneEntity(id)`＝3 100 000＋id；非 Local 的端再加 `N::Placed` | `world/Scene.hpp:3-7`、`:22-27`；`PvpWorld.cpp:1299-1304` |
+| `Placed` | 兩端都放好、不經網路生成；Client 那份只會被「附上」、不會被生成；看不到時照 `WhenHidden` 拿掉複製的元件或保留；只有伺服器刪除才會刪 | `engine/net/Replication.hpp:551-570` |
+| 玩法組 | 每個 World 都登記全部的組；模式關掉的組不跑、不放元件；組可以有 `readScene` | `world/GameplaySets.hpp:1-13`、`:43-60` |
+| 訓練圖 | arena `pvp_training_v1`，scene `scenes/pvp_arena.json`（門 1、靶子 101～103）；出生點 4 個 | `maps/pvp_arena.json`；`scenes/pvp_arena.json` |
+| 物品（I1） | `Item{definition}`、`Magazine`、`WeaponTiming`、`Stack`、`ItemIn{holder, slot}`（關係，`Detach`、`Many`）、`HeldItems`、`ActiveItem{slot}` | I1 `dcf9d274` `world/Components.hpp` 的 Items 段 |
+| 物品的複製（I1） | `Item` 公開；`ItemIn` 跟隨持有者、持有者不在時扣下整個物品；`Magazine`、`WeaponTiming`、`Stack` 私人，`ShowPlayers` 只給持有者的連線看 | I1 `dcf9d274` `PvpWorld.cpp:1490-1498`、`:944-977` |
+| 物品的權威（I1） | `Item` 不回滾；`ActiveItem`、`Magazine`、`WeaponTiming`、`Stack` 回滾；`ItemIn` 用 `Relationship<ItemIn>()` | I1 `dcf9d274` `PvpWorld.cpp:1446-1454` |
+| 物品的生成（I1） | `SeatPlayers`／`SpawnLocalPlayer` 照 `CarriedAtEntry` 生成（`ItemSpawn = Spawn<Bundle<Item, ItemIn>>`＋命令插入狀態元件）；`PlanCarried` 驗清單 | I1 `dcf9d274` `PvpWorld.cpp:789-818`；`world/Carried.hpp` |
+| 子彈扣到 0 | `RemoveEmptyStacks`（Match 與 Local）同一步刪掉 | I1 `dcf9d274` `PvpWorld.cpp:577-584` |
+| 連線結束 | 沒有人接手的玩家被刪（`despawn.Entity(player)`）；物品的 `ItemIn` 被 Kernel 拿掉（`Detach`），物品留下 | I1 `dcf9d274` `PvpWorld.cpp:894-895`；統合 S4 |
+| 互動提示（Client） | Sim World 用同一個 `FindInteraction` 算焦點（`FocusInteraction`），Frame World 的 `PromptDoors` 寫字 | `src/client/InteractionView.hpp:3-12`；`InteractionView.cpp:87-96` |
+| 輸入的冪等 | 每 tick 的輸入照 tick 存一格；重複的格算 `duplicates`、已消耗的算 `late`；漏格時 `held` 清掉一次性的按鍵 | `engine/net/Replication.hpp` 的 `InputCounts`、`PeerInput`、`InputOptions::held` |
+
+---
+
+## 2. 前提表
+
+### 2.1 已定的前提（本份不推翻）
+
+| 前提 | 誰定的 | 掛在它上面的 |
+|---|---|---|
+| 每個物品一個實體；地上、身上是同一個實體換元件，編號與實例狀態不變 | 使用者（`-inventory-u1` (a)） | 第 4.3、4.5 節：撿起不生成新實體 |
+| 撿、丟、搬只在 Match 改；Client 不預測、照收到的寫；防複製六條 | 使用者（`-inventory-u4` (a)＋附帶要求） | 第 4.5、4.6 節 |
+| scene 放戰利品點、Match 生成；固定物品才用 `Placed` | 使用者（`-inventory-u6` (a)） | 第 4.1 節（Q1） |
+| 只有訓練圖在地上擺武器；PvP 地圖不擺 | 使用者（`-weapon-data-b` (3)） | 第 4.11 節 |
+| 子彈在 I1 就是物品；子彈來源是訓練圖地上擺放、和武器一樣撿 | 使用者（`-inventory-i1-d` D2） | 第 4.5、4.11 節 |
+| I1、I2、存檔批接著合，中間不插別批 | 使用者（`-inventory-i1-b` B1） | 第 8 節 |
+| 物品的可見性跟著持有者（net 提供跟隨，作者選關係）；相關性不用視線 | 使用者（`-net-relevance-not-line-of-sight`、`-net-relationship-approved`） | 第 4.7 節 |
+| 一個 tick＝一次 commit，Client 一則結構更新整筆套用 | 使用者（`-net-relationship-qe-approved`、`-393-replace-scope`） | 第 4.6 節第 3 條 |
+| 權威 hash 不依賴固定的玩法需求 | 使用者（`-authority-hash-not-fixed-needs`） | 第 4.2、4.11、6 節 |
+| 這局結果寫不寫回由地圖或模式定；訓練圖怎麼設未定 | 使用者（`-inventory-settlement`） | 第 9.1 節 W |
+| 統合 S8：地上的物品＝沒有 `ItemIn`、有 `OnGround`；撿起＝拿掉 `OnGround`、插入 `ItemIn` | 統合宣告（已核准，`-inventory-i1-approved`） | 第 4.3、4.5 節 |
+| 統合 S8 與第 5 節卡片自判：「訓練圖的那一把是 scene 物件、不是開局生成」 | 統合宣告的卡片自判（隨統合宣告核准） | **Q1 的 A 會改它**（第 4.1 節） |
+
+### 2.2 Engine 還是作者
+
+| 問題 | 誰要解決 | 理由 |
+|---|---|---|
+| 物品在哪裡、搬動不留中間狀態 | Kernel 已提供（#387 的關係、只能插入或拿掉） | 不加東西 |
+| 物品跟著持有者被看見 | net 已提供（#393 的 `FollowTarget`、`WithholdEntity`） | 不加東西 |
+| 地上的物品不擋人、但打得到 | 作者 | physics 的查詢吃作者的 `Query`（`SpatialQuery.hpp:1-13`）；avian 的 `Sensor` 也是「查詢看得到、移動自己濾掉」（第 5 節），不用在 Engine 加碰撞圖層 |
+| 撿起的規則（放哪一格、併疊、口袋滿了） | 作者 | 遊戲規則 |
+| 同一步兩人撿同一件 | 作者 | 遊戲的漏斗 System（#382 第 3.7 節），Kernel 的延後套用是已有的機制 |
+| 物品從哪裡出現（擺放點、重生） | 作者 | scene 資料＋遊戲的 System |
+| 撿起的冪等 | net 已提供（每 tick 輸入照 tick 消耗一次） | 不加東西 |
+
+---
+
+## 3. 範圍
+
+| 做 | 不做（誰做） |
+|---|---|
+| 統合 S8：`OnGround`、地上物品的姿勢與碰撞體、`Walls` 排除地上的物品 | 丟下（`G` 鍵）、死亡掉落（之後的批，Q4） |
+| 玩法組 `pickups`：scene 的擺放點、開局生成、選填的重生（Q5） | 戰利品表與擲骰（I7） |
+| 物品定義 `item.json` 加 `ground`（地上的大小與顏色） | 地上的武器畫模型（表現層之後；I2 畫方塊，第 4.10 節） |
+| 撿起：`PickUpItems`、`PlanPickup`、併疊、口袋滿了（Q3）、空手撿到武器就拿在手上 | 容器、翻找、搬動（I4 起） |
+| 交互射線看全部碰撞體；sandbox 的 `interaction.reach`（Q2） | 每個目標自己的距離（Q2 的 C，不推薦） |
+| Client：地上物品的方塊、提示「E 撿起 …」與「放不下」 | 撿起的聲音、動畫 |
+| 開打前看得到地上的物品；地上那一疊的 `Stack` 大家都看得到 | 防透視（目前不考慮，`-net-relevance-not-line-of-sight`） |
+| 訓練圖 scene 的擺放點與數值（第 4.11 節）；sandbox 開 `pickups` 組 | PvP 地圖擺物品（不擺，`-weapon-data-b` (3)） |
+| 守恆測試（從這一批開始）、同一步兩人撿、重送／晚到／亂序 | 存檔的防複製第 5 條（存檔批） |
+| 離線時那個玩家的物品（若 I1 沒處理，第 4.8 節） | 這局結果寫不寫回（存檔批） |
+
+**不碰**：Kernel、net、physics_3d、authority（Engine 全部不改）；`PlayerInput` 與它的 codec（#384）；武器規則表 `weapon.json`；角色資料 `character.json`；I1 的 `CarriedAtEntry` 入口。
+
+---
+
+## 4. 設計
+
+### 4.1 擺放：scene 的擺放點，Match 生成物品（Q1）
+
+**例子**：訓練圖的出生點旁邊地上有一把射釘槍、兩盒釘子。玩家 A 撿走槍；30 秒後同一個地方又出現一把。
+
+**A（推薦）擺放點是 scene 物件，物品由 Match 生成**：
+
+```json
+{ "id": 201, "set": "pickups",
+  "data": { "item": "nailer_v2", "at": [6.5, 0.0, 5.5], "yaw": 0.0, "rounds": 12, "respawn_seconds": 30.0 } },
+{ "id": 202, "set": "pickups",
+  "data": { "item": "nail_ammo", "at": [7.0, 0.0, 5.0], "yaw": 0.0, "count": 60, "respawn_seconds": 15.0 } },
+{ "id": 203, "set": "pickups",
+  "data": { "item": "nail_ammo", "at": [7.4, 0.0, 5.0], "yaw": 0.0, "count": 60, "respawn_seconds": 15.0 } }
+```
+
+- 欄位：`item`（物品定義的 `id`，必填）、`at`（地面上的點，必填）、`yaw`（必填）、`rounds`（有彈匣的武器必填、其他不能給）、`count`（可堆疊的必填、1～`stack`，其他不能給）、`respawn_seconds`（選填，正數；沒有＝這一局只生成一次）。驗的規則和 I1 的 `PlanCarried` 同一套（第 4.5 節的「實例狀態的驗法」共用）。
+- 讀檔時物品定義表已讀好（`LoadGameContent` 讀完物品表再讀 scene）；不認得的 `item` 是讀檔錯誤。**實作第 1 步要先查** `ParseScene` 的 reader 拿不拿得到物品表（`SceneReader` 的參數只有 `data`、`error`，`GameplaySets.hpp:43-48`）；拿不到就在 reader 只存字串、在 `LoadGameContent` 讀完兩邊時對照（I1 對照物品 `slots` 與角色裝備欄也是這個時機，I1 宣告第 3.2 節）。這一條不動共用形狀。
+- 擺放點放在 `SceneEntity(id)`（兩端都有，`Placed`）：元件 `PickupPoint`（上面的資料，不是決策資料，進 scene digest）與 `PickupSlot{item, readyTick}`（現在在這個點上的那一件與下一次生成的 tick；只有 authority 寫）。Client 上的擺放點什麼都不做。
+- `SpawnPickups`（authority：Match 與 Local World；`FixedUpdate/Update`，在 `UseWeapons` 之前）：每個擺放點，`PickupSlot.item` 是 0 而且到了 `readyTick` → 生成一件物品實體（`Item`、`OnGround{at, yaw}`；武器加 `WeaponTiming{}`，有彈匣的加 `Magazine{rounds}`；可堆疊的加 `Stack{count}`），記進 `PickupSlot.item`。開局的 `readyTick` 是 0（第一個 fixed step 就生成；Match 要等牆蓋好，`SeatPlayers` 的同一個條件）。
+- `PickupSlot.item` 指的那一件不再 `OnGround`（被撿走）或不存在（被併掉）→ `item = 0`；有 `respawn_seconds` 時 `readyTick = 現在＋那麼多 tick`，沒有就不再生成（`readyTick` 設成最大值）。只撿走一部分的子彈（Q3 的 A）還在地上，不算離開。
+- 擺放點的 id 從 201 起（scene-format 第 3 節的手寫約定加一行；門 1 起、靶子 101 起）。
+
+**B 物品本身是 scene 物件（`Placed`）**：統合 S8 的原文與第 5 節的卡片自判。兩端從 scene 放好那一件，撿起後同一個實體帶 `Placed` 進背包。
+
+| | A 擺放點＋Match 生成（推薦） | B 物品是 `Placed` |
+|---|---|---|
+| U4 第 1 條「只有 Server 生成物品」 | 符合 | Client 也從 scene 放出物品（第一幀前），字面不符 |
+| 地上的物品有幾種 | 一種：全部是 Match 生成的一般實體（擺放點、之後的掉落、I7 的戰利品點都是） | 兩種：`Placed` 的、一般的；`Placed` 帶進背包後，持有者不在時 net 只能「隱藏」不能刪（`Replication.hpp:551-557`），和 `WithholdEntity`「整個不送、已送過的刪掉」的語意不同，要另外查 #393 的 `Placed` 路徑 |
+| 重生、每局重置 | 擺放點再生成一件 | `Placed` 的編號就是身分，撿走後不能再放同一個 id；要重生還是得有 Match 生成的路 |
+| I7（隨機戰利品） | 只加「擲骰」 | 另做一條 |
+| 代價 | 物品編號由 Match 配，sandbox 裡玩家的編號會往後移（核心 PvP 不開 `pickups`，不受影響）；擺放點多一個元件 | 少一個玩法 System |
+| 別家 | Unity：prespawn 適合「長存、不常換」的東西，會被刪掉再換的建議改成 server 的 runtime spawner（`ghost-spawning.md:136-151`） | Unity：prespawn 的例子有 weapon pickups（`ghost-spawning.md:41`）；lightyear `PreSpawned`、replicon `Signature` 用 hash 配對兩端各自生成的實體（第 5 節） |
+
+推薦 A。機制上 B 會讓「地上的物品」分成兩種、各走一條網路路徑，而且重生仍要 A 的那條路；A 和 U6、U4 第 1 條一致。**A 改的是已核准的統合 S8 與一條卡片自判**，所以交使用者。
+
+### 4.2 物品定義加 `ground`
+
+`items/<i>/item.json` version 1 → 2，加必填的 `ground`：
+
+```json
+{ "version": 2, "id": "nailer_v2", "slots": ["primary"], "weapon": "nailer_v2/weapon.json",
+  "ground": { "size": [0.5, 0.12, 0.2], "color": [0.35, 0.35, 0.4] } }
+{ "version": 2, "id": "nail_ammo", "slots": ["pocket"], "stack": 60, "ammo": { "caliber": "nail" },
+  "ground": { "size": [0.2, 0.12, 0.15], "color": [0.75, 0.6, 0.2] } }
+```
+
+- `size`：放在地上時的方塊（寬、高、深，公尺，都是正數）；撿起的射線打它。`color`：Client 畫方塊的顏色（0～1）。
+- **必填**：每件物品都可能在地上（之後的丟下、掉落），沒有 `ground` 的物品沒有地方畫、也撿不到。
+- `rulesDigest` 收 `size`（影響誰撿得到）；`color` 不收（只是畫面，照門的 `color`）。標籤 `rules/3` → `rules/4`。
+
+### 4.3 地上的物品：`OnGround`、姿勢與碰撞體
+
+| component | 在哪 | 內容 | 權威 | 複製 | 回滾 |
+|---|---|---|---|---|---|
+| `OnGround` | 地上的物品 | `position`（`Vec3`，方塊底面的中心）、`yaw` | Mark（不回滾） | 公開，Codec 1 | 不（只在 Match 改，U4） |
+| `Collider`、`Transform`、`Interactable` | 地上的物品 | 從 `OnGround`＋`ground.size` 算出 | 不是決策資料（推導） | 不複製，兩端自己算 | — |
+
+- `PoseGroundItems`（兩端，`FixedUpdate/First`，照 `PoseDoors`）：有 `OnGround` 的物品，`Transform`＝`position`＋半個高度、繞 +Y 轉 `yaw`；`Collider`＝`ground.size` 的方塊；加 `Interactable`。沒有 `OnGround`、卻還帶著這三個的（剛被撿走）→ 拿掉。所以 Client 不必等任何訊息就能讓射線打到它。
+- **不擋人、不擋子彈**：`Walls` 改成 `Query<Read<Collider>, Read<Transform>, Without<ChildOf>, Without<OnGround>>`（`Sight.hpp:21`，遊戲的型別別名；移動、開槍、門、出生點全部跟著）。
+- 物品進出 `OnGround` 只在 `SpawnPickups`、`PickUpItems`（以及第 4.8 節的離線處理）。
+
+### 4.4 撿起的交互：E、準心、距離（Q2）
+
+- **鍵**：`E`（`kPressInteract`），和門同一個鍵；`PlayerInput` 不改（不碰 #384 的 codec）。
+- **看準心**（卡片自判）：用同一套骨架——視線射線打到的第一個碰撞體，是 `Interactable` 才算。理由：兩端同一條規則（Client 的提示用同一個函式）；地上有好幾件時，看哪一件就撿哪一件，不用另訂「最近的那一件」的規則；門已經這樣做。對照：lightyear 的範例用距離自動抓（`timeline_switch/src/server.rs:24-27`、`:54-136`），範例裡也沒有同一步兩人抓同一塊的防護（`:110-133`）。
+- **射線看全部碰撞體**：`FindInteraction` 的第一個參數從 `Walls` 改成 `Colliders`（`Query<Read<Collider>, Read<Transform>, Without<ChildOf>>`，就是改之前的 `Walls`）。所以「第一個碰到的碰撞體」包含地上的物品，牆、門擋在前面時一樣擋住。門、牆的結果不變（它們本來就在裡面）。這是 avian 的做法：查詢預設看得到 sensor（`avian/src/spatial_query/query_filter.rs:35-54`、`:97-101`），移動自己濾掉（`avian/src/character_controller/move_and_slide.rs:81`）。
+- **距離**：骨架只有一個 `reach`（模式配置），從眼睛量。站著眼睛 1.6 m，reach 1.5 m 碰不到地面；蹲下（眼睛 1.0 m）水平約 1.1 m。
+
+| | A sandbox 的 `interaction.reach` 改 2.0（推薦） | B 維持 1.5 | C 每個目標自己的距離 |
+|---|---|---|---|
+| 站著撿地上的 | 可以：水平約 1.3 m（方塊頂 0.12 m） | 要蹲下 | 物品可以設更遠 |
+| 門 | 從 2.0 m 就開得到 | 不變 | 不變 |
+| 改哪裡 | 模式資料一行（`rulesDigest` 跟著變） | 不改 | 骨架：射線打到後再比目標的距離；骨架現在「不知道目標的距離」（`Interaction.hpp:3-7`） |
+
+推薦 A：數值是資料、骨架不變；代價是門也能從遠一點開。核心 PvP 不開 `interaction`，不受影響。
+
+### 4.5 撿起的規則：`PlanPickup` 與 `PickUpItems`（Q3）
+
+**`PlanPickup(rules, 持有者身上的物品, 地上那一件) → PickupPlan`**（純函式，Match 與 Client 的提示共用）：
+
+- **不能堆疊的物品**（武器）：裝備欄裡第一個（照角色資料的格序）**空的、種類在物品 `slots` 裡**的格 → 整件放進去；沒有 → `Refused{NoSlot}`。
+- **可堆疊的物品**（子彈，Q3）：
+  - **A（推薦）先併、再放、剩的留下**：先依格序加進身上**同一個物品定義**的疊（不是只看 `caliber`：之後同口徑可以有不同的彈），每疊加到 `stack` 為止；還有剩 → 整件（剩下的數量）放進第一個能放的空格；還有剩、而且沒有空格 → 地上那一件留著、`count` 減掉已併走的。一發都放不下 → `Refused{NoRoom}`。
+  - **B 全部放得下才撿**：併疊＋空格容納不了整疊時，什麼都不動、`Refused{NoRoom}`。
+  - A 的取捨：撿子彈「能拿多少拿多少」，地上不會多出新實體（剩下的就是原本那一件）；B 的取捨：規則更短，但口袋差一點裝不下時一發都拿不到。對照：flecs 的工廠範例照容量搬能放的、其餘留著（`flecs/examples/cpp/game_mechanics/factory/src/main.cpp:211-237`）；flecs 的背包範例併疊沒有上限（`inventory_system/src/main.cpp:133-155`）；塔科夫撿彈怎麼處理，未查證（沒有源碼）。
+- 回傳：要加到哪幾疊各多少、整件放哪一格（或不放）、地上剩多少、要不要設 `ActiveItem`。
+
+**`PickUpItems`**（authority：Match 與 Local World；`FixedUpdate/PostUpdate`，在 `JudgeInteractions` 之後，`pickups` 組）：
+
+1. 照 `Interacted` 的順序（actor 由小到大，`Interaction.hpp:31-37`）處理目標有 `Item`＋`OnGround` 的。
+2. 這一步已經被拿走的（自己記一個集合）跳過——Kernel 的結構變更延後套用（#382 第 3.7 節），後到的人看到的還是「在地上」。
+3. `PlanPickup`；拒絕就什麼都不做。
+4. 併疊：直接寫那幾疊的 `Stack`（值的寫入立刻生效，同一步後面的人看到新的數量），地上那一件的 `Stack` 減掉；地上剩 0 → 刪掉那一件（Match 刪，U4 第 1 條）。
+5. 整件放進一格：同一個命令批裡拿掉 `OnGround`、插入 `ItemIn{actor, slot}`（#387：再插入就是搬動）。武器的 `WeaponTiming` 歸零（地上不會在換彈）。
+6. 撿到的是武器、而且 actor 的 `ActiveItem` 是 0（空手）→ 設成那一格（I1 的「第 1 個有武器的格」的同一條規則，`FirstWeaponSlot`）。`ActiveItem` 會回滾，Client 由 Match 的值修正。
+7. 拒絕時發 `PickupRefused{actor, target, reason}`（決策訊息，照 `Interacted` 的登記；給 Client 的提示用，第 4.10 節）。
+
+**實例狀態的驗法共用**：擺放點的 `rounds`／`count`（第 4.1 節）和 I1 的 `PlanCarried` 用同一個函式驗（不認得、`rounds` 大於彈匣、給沒彈匣的、`count` 為 0 或超過 `stack`、給不能堆疊的）。
+
+### 4.6 防複製六條（U4）的對照
+
+| # | 要求 | I2 怎麼做 | 驗證 |
+|---|---|---|---|
+| 1 | 只有 Server 生成、刪除物品 | `SpawnPickups`、`PickUpItems`、離線處理都是 authority System（網路端只在伺服器跑，`SetSystemMount::authority`，`GameplaySets.hpp`）；Client 的 Sim World 不登記它們的執行 | Client 的物品數只因收到的結構改變（[pu-client-never-spawns]）；突變：`PickUpItems` 在 Client 也跑 |
+| 2 | 請求有編號、冪等 | 撿起走每 tick 的輸入：同一個 tick 只消耗一次，重複的格丟掉，漏格時一次性按鍵被清掉（`InputOptions::held`）；目標已不在地上的 `Interacted` 被拒 | 重送／晚到／亂序同一個 `E` → 只撿一次（[pu-input-replay]） |
+| 3 | 搬動＝改一個值、沒有中間狀態 | 拿掉 `OnGround`＋插入 `ItemIn` 在同一個命令批；net 一個 tick 一次 commit，Client 一次套用 | 每一步、兩端，每件物品**恰好**有 `ItemIn`、`OnGround` 其中一個（守恆的不變式 a）；突變：拆成兩步 |
+| 4 | 同一步兩人拿同一件，固定順序、後者被拒 | 第 4.5 節第 1、2 步 | [pu-same-step-two-players]（武器：只有一人拿到；子彈：總數守恆）；突變：拿掉「已被拿走」的集合 |
+| 5 | 存檔與場上只有一個來源 | 不在 I2（存檔批） | — |
+| 6 | 物品位置不進回滾 | `OnGround`、`ItemIn`、`Item` 都不回滾；回滾只改 `ActiveItem`、`Magazine`、`WeaponTiming`、`Stack` 的值 | Client 回滾跨過撿起的那一 tick 時物品不多、不少（[pu-rollback-across-pickup]） |
+
+### 4.7 網路與可見性（照 #393）
+
+- **地上**：沒有 `ItemIn`，不跟隨，照它自己的 `PeerVisibility`。開打後全部都送（`ShowPlayers`，I1 `dcf9d274` `PvpWorld.cpp:941-977`）。**開打前**：`ShowPlayers` 現在只給自己的玩家與 `Placed`；加上「有 `OnGround` 的物品」（卡片自判：地上的東西和擺設一樣不藏；統合第 6 節也提醒過這一點）。
+- **地上那一疊的數量**：`Stack` 是私人元件；地上沒有持有者，`ShowPlayers` 對每個連線 `ShowPrivate<Stack>(地上的那一件)`，讓提示寫得出「釘子 ×60」、Client 的 `PlanPickup` 算得出放不放得下（卡片自判：私人是為了藏「別人身上有多少」，地上的不屬於任何人）。地上武器的 `Magazine` 不給看（要撿起來才知道剩幾發）。
+- **撿起**：插入 `ItemIn` → 開始跟隨持有者（`FollowTarget`）；持有者不在那個 Client 時整件扣下（`WithholdEntity`），和 I1 身上的物品一樣。私人元件改成只給持有者的連線看（`ShowPlayers` 已照 `HeldItems` 做）。
+- **同一 tick 的「拿掉 `OnGround`＋插入 `ItemIn`」**：tick＝commit，Client 一次套用（`-net-relationship-qe-approved`）；同號的「拿掉又放回」照淨結果處理（`-393-replace-scope`）。I2 不需要替換。
+- **生成**：擺放點生成的物品是一般實體，照一般實體複製；`Placed` 只在擺放點上，擺放點沒有複製的元件，伺服器不送它任何東西。
+
+### 4.8 離線的那個玩家的物品（I1 的缺口）
+
+- **現況**：連線結束、沒有人接手時，`SeatPlayers` 刪掉玩家（I1 `dcf9d274` `PvpWorld.cpp:894-895`）。`ItemIn` 是 `Detach`（統合 S4），Kernel 拿掉物品的 `ItemIn`，物品留在 Match：沒有 `ItemIn`、沒有 `OnGround`。開打後照全送規則送到每個 Client（Client 的讀法不畫它）；Match 上永遠不會被清掉。
+- 統合第 6 節寫「I1 沒有丟下，玩家也不被刪（重生不刪實體），所以 I1 不受影響」——重生不刪是對的，**離線會刪**這一點漏了。
+- **建議**：I1 就處理——`SeatPlayers` 刪玩家的同一個命令批裡，把它 `HeldItems` 裡的物品一起刪（`聯機中途退出＝死亡＝全丟`，`-save-loadout-rules`；之後的死亡掉落批要不要改成「掉在地上」，是那一批的模式規則）。不能把 `ItemIn` 改成 `Despawn`：統合 S4 選 `Detach` 是為了之後屍體掉落。
+- I1 沒處理的話，I2 第 1 步做同一件事，並在第 8 節加一步。這是 I1 的範圍內的缺口，所以不另交決定；主會話轉 I1 卡時，由 I1 卡判斷放 I1 或 I2。
+
+### 4.9 重生（Q5）
+
+| | A 擺放點可選 `respawn_seconds`（推薦） | B 不重生，每局固定 |
+|---|---|---|
+| 訓練圖 | 子彈打完、槍被拿走後，等一下又有；多人 sandbox 每個人都拿得到 | 一局裡第一個人拿走就沒了；Local（單機）每次進場會重新生成 |
+| 防複製 | 生成是「生成規則」，守恆測試把它算進總數 | 不變 |
+| 和寫回存檔（W）的關係 | 訓練圖若寫回，可以反覆撿 Nailer 帶走；商人本來就免費、可重複給 Nailer＋120 發（`-save-loadout-rules`），現在沒有經濟上的差別 | 沒有這個問題 |
+| 別家 | 七家源碼都沒有計時重生的範例（偵察 grep `respawn|regrow|resupply|reappear`）；Unity 只建議「會長回來的東西關掉、不要刪」（`ghost-spawning.md:146`） | — |
+| 同一張圖的前例 | 靶子 `reset_seconds`（`scenes/pvp_arena.json`；`world/Targets.hpp`） | — |
+
+推薦 A：秒數是資料，不填就是 B 的行為；同一張圖的靶子已經用一樣的形。
+
+### 4.10 Client：畫面與提示
+
+- **畫面**：每件 `OnGround` 的物品畫成 `ground.size` 的方塊、`ground.color` 的顏色，照門與靶子的畫法（卡片自判：訓練圖現在是灰盒，門、靶子都是色塊；地上的武器畫模型要另外定擺姿、`world` 定義檔是手持用的，屬於表現層之後的批）。
+- **提示**：焦點（`FocusInteraction`，同一個 `FindInteraction`）是地上的物品時，`PromptPickups` 寫「E 撿起 Nailer」「E 撿起 釘子 ×60」；Client 用同一個 `PlanPickup` 算出放不下時寫「放不下」。文字放 `ui/` 的資料檔（照門的提示）。
+- 收到 `PickupRefused` 時不另外顯示（提示已經寫了放不下）；它是給測試與之後的 HUD 用的。若實作時發現 `PickupRefused` 沒有讀者，就照「在嗎？」拿掉它（第 7.3 節的停止條件不含它）。
+- 撿起後 HUD 的備彈數照 I1（走 `HeldItems` 加 `Stack`）。
+
+### 4.11 訓練圖的資料（數值都在資料）
+
+| 項目 | 值 | 放哪 | 理由 |
+|---|---|---|---|
+| 武器 | 1 把 `nailer_v2`，`rounds` 12（滿的） | `scenes/pvp_arena.json` | 使用者：「在地圖上加一把武器」（`-weapon-data-b`） |
+| 子彈 | 2 盒 `nail_ammo`，每盒 60 發 | 同上 | 一盒＝一疊上限（`item.json` 的 `stack` 60）；兩盒＝商人給的 120 發 |
+| 重生 | Nailer 30 秒、子彈 15 秒 | 同上 | 卡片取的值；靶子是 3～5 秒，物品慢一點避免一直撿 |
+| 位置 | 出生點 (5, 0, 5) 旁、門與靶子之間的空地（實作時在畫面上確認不和牆重疊） | 同上 | 進場就看得到 |
+| reach | 2.0 m（Q2 的 A） | `modes/sandbox.json` 的 `sets.interaction` | 第 4.4 節 |
+| 開 `pickups` 組 | sandbox 開、核心 PvP 不開 | `modes/sandbox.json` | 只有訓練圖擺物品 |
+
+程式裡沒有「1 把」「2 盒」「60」這些常數；權威 digest 只多 `OnGround` 一種 per-component 的 `HashValue`，擺幾件都不改 hash 的程式（`-authority-hash-not-fixed-needs`）。
+
+---
+
+## 5. 成熟方案（源碼，偵察 Opus／high 讀的；路徑相對 `~/Code/GitHome`）
+
+| 問題 | 別家 | GYO 怎麼取 |
+|---|---|---|
+| 不擋人的碰撞體、查詢看不看得到 | avian：`Sensor` 是標記元件，不產生碰撞回應（`avian/src/collision/collider/mod.rs:455-484`）；空間查詢**預設包含** sensor，濾法是圖層、排除實體或 predicate（`spatial_query/query_filter.rs:35-54`、`:97-101`；`system_param.rs:200`）；`move_and_slide` 自己 `Without<Sensor>`（`character_controller/move_and_slide.rs:81`）。rapier：預設也打得到 sensor，`QueryFilterFlags::EXCLUDE_SENSORS` 才濾（`rapier/src/pipeline/query_pipeline.rs:601-626`、`:678-691`）。Godot：射線預設**不**看 Area（`godot/scene/3d/physics/ray_cast_3d.h:70-71`）。Jolt：查詢不看 sensor 旗標，自己用圖層濾（`JoltPhysics/Docs/Architecture.md:400-414`） | 照 Bevy 生態（avian）：交互的射線看全部，`Walls`（移動、開槍）濾掉 `OnGround`。physics 的查詢本來就吃作者的 `Query`，不加碰撞圖層 |
+| 撿起的方式 | lightyear `timeline_switch`：Server 決定、2.0 m 內最近的自動抓、按 E 丟下；抓的時候插入 `CarriedBy`、`ControlledBy`（`lightyear/examples/timeline_switch/src/server.rs:24-27`、`:54-136`） | 撿起由 Server 決定（同）；用看準心＋E（門的骨架），不自動抓（第 4.4 節） |
+| 撿起時的同步 | Unity：撿槍把槍加進玩家的 `GhostGroup`，丟下拿掉；沒有 group 會「手先到、槍後到」（`com.unity.netcode/Documentation~/ghost-groups.md:21-33`、`:38-80`）；預測撿球會猜錯，建議等 Server 確認（`prediction-details.md:34-44`） | #393 的跟隨＋一個 tick 一次 commit 對應 GhostGroup；撿起不預測（U4） |
+| 場景放好的 vs 執行時生成的 | Unity：prespawn 兩端都載入，適合長存的東西；會被刪掉再換的，建議改成 server 的 runtime spawner（`ghost-spawning.md:136-151`）；限制：同位置同旋轉不能兩個、編號照 subscene 的區段（`:160-197`）。lightyear `PreSpawned` 用 hash 配對兩端各自生成的（`crates/replication/replication/src/prespawn.rs:31-36`、`:180-260`）；replicon `Signature` 同理（`bevy_replicon/src/shared/replication/signature.rs:15-51`） | 擺放點（不會變的）是 scene 物件；物品（會被拿走、會重生的）由 Match 生成（Q1 的 A） |
+| 同一步兩人撿同一件 | 七家源碼都沒有 Server 端的固定順序範例（偵察 grep `two clients|race|same time|conflict`）；lightyear 範例只看 `block_owner.is_some()`，走延後的 `Commands`，同一 tick 兩個人可能都抓到、後插入的贏（偵察的推論，`timeline_switch/src/server.rs:110-133`） | 漏斗 System 自己記「這一步已被拿走」（#382 第 3.7 節）；這是和別家不同之處：別家沒有寫，GYO 有測試與突變守它 |
+| Client → Server「我要用這個實體」 | replicon `add_mapped_client_event`（`src/shared/message/client_event.rs:19-51`）；lightyear `register_event().add_map_entities()`（`crates/transport/messages/src/trigger.rs:37-55`）；Unity RPC 帶 `ghostMap`（`Runtime/Rpc/IRpcCommand.cs:135-141`） | 撿起不需要：視線射線在 Match 上算，Client 只送「這一 tick 按了 E」（每 tick 輸入，門已是這樣）。I4 的搬動才要可靠訊息 |
+| 併疊 | flecs 背包：同種就加過去、刪掉來源，沒有上限（`flecs/examples/cpp/game_mechanics/inventory_system/src/main.cpp:107-155`）；flecs 工廠：照 `max_stack` 搬能放的、剩的留著（`factory/src/main.cpp:107`、`:211-237`） | Q3 的 A＝工廠的形＋背包的「同種併過去」 |
+| 計時重生 | 都沒有（偵察 grep `respawn|regrow|resupply|reappear`） | 照同一張圖的靶子 `reset_seconds` |
+
+**沒查到的**：bevy、avian、replicon、Godot 都沒有撿起的範例（偵察 grep `pickup|pick_up|PickUp`）；Unity 沒寫 prespawn 換擁有者時怎樣；lightyear 的 replication 沒有權限轉移的介面。塔科夫的撿起、撿彈、口袋滿了的行為未查證（沒有源碼）。
+
+---
+
+## 6. 判定與比對值
+
+- `rulesDigest`：`rules/3` → `rules/4`；物品定義多收 `ground.size`；sandbox 的 `interaction.reach` 改 2.0（Q2 的 A）只改 sandbox 的值。值會變。
+- `sceneDigest`：`pickups` 組的擺放點（`item`、`at`、`yaw`、`rounds`、`count`、`respawn_seconds`）進 sandbox 的 scene digest；核心 PvP 不開這一組，不受影響（`scene-format.zh-Hant.md` 第 4 節）。
+- 每一步的權威 digest：多 `OnGround` 與 `PickupSlot` 的 per-component `HashValue`（`Collider`、`Transform`、`Interactable` 是推導的，不 Mark）。核心 PvP 沒有地上的物品、沒有擺放點，digest 的值不變。
+- 協議雜湊與一致性指紋：多登記 `OnGround`（複製）、`PickupPoint`、`PickupSlot`、`PickupRefused`，值會變（每個 World 都登記每個組，`GameplaySets.hpp:3-7`）。
+
+### 6.1 改判定的檢證
+
+| 改了的判定 | 守的性質 | 放寬的面 | 收緊的面 | 放寬的性質誰接住 | 證據 |
+|---|---|---|---|---|---|
+| `Walls` 加 `Without<OnGround>` | 牆擋人、擋子彈、擋門的轉動 | 有 `OnGround` 的碰撞體不擋 | — | 只有地上的物品帶 `OnGround`；牆、門、靶子、玩家都不帶 → [pu-ground-not-wall]（地上的物品不擋移動、不擋子彈）＋既有的牆、門、靶子測試照舊通過；核心 PvP A/B 逐位元相同（第 7.2 節） | 實作後在第 10 節記 |
+| `FindInteraction` 從 `Walls` 改看全部碰撞體 | 交互打到「第一個碰到的碰撞體」 | 範圍多了地上的物品 | — | 門的交互測試照舊（門本來就在兩個集合裡）；[pu-wall-blocks-pickup]（牆在物品前面時撿不到） | 同上 |
+| 物品定義 version 1 → 2、`ground` 必填 | 讀檔錯誤一種一案 | — | 少 `ground` 變成讀檔錯誤 | I1 的讀檔測試照新版本改資料（不改判定） | 同上 |
+| `ShowPlayers` 開打前多送地上的物品 | 開打前只看得到自己與擺設 | 多了地上的物品 | — | 地上的物品沒有秘密（訓練圖的 scene 兩端都讀得到）；[pu-visible-before-start] | 同上 |
+
+既有測試若因 sandbox 多了物品實體、編號位移而要改期望值，改之前照這張表補一列，不先改測試。
+
+---
+
+## 7. 測試、守恆、突變
+
+### 7.1 新測試（本機＋L1 三平台；network 照檔案原本的標籤）
+
+| 名字（暫定） | 驗什麼 |
+|---|---|
+| `[pu-read-*]` | 擺放點與 `ground` 的讀檔錯誤，一種一案（不認得的 `item`、`rounds`／`count` 的各種不合法、`respawn_seconds` 不是正數、`size` 不是正數、`color` 超出範圍、缺 `ground`） |
+| `[pu-plan-*]` | `PlanPickup`：武器放第一個能放的空格；沒有格被拒；子彈依格序併疊、剩的放空口袋、還剩留在地上（Q3 A）；只併同一個物品定義；不超過 `stack` |
+| `[pu-local-pickup]` | Local World：走到槍前看著它按 E → 槍在主武器欄、`ActiveItem` 指它、地上沒有了；再撿子彈 → 進口袋；換彈從撿到的子彈扣 |
+| `[pu-ground-not-wall]` | 地上的物品不擋移動、不擋子彈 |
+| `[pu-wall-blocks-pickup]` | 牆或關著的門在物品前面時撿不到 |
+| `[pu-reach]` | reach 內撿得到、外撿不到；站著撿得到地上的（Q2 A） |
+| `[pu-same-step-two-players]` | Match：兩人同一步撿同一把 → 編號小的拿到、另一人什麼都沒有、`ActiveItem` 不變；同一盒子彈 → 總數守恆 |
+| `[pu-respawn]` | 撿走後 `respawn_seconds` 那一步再生成一件；只撿走一部分不重生；沒有 `respawn_seconds` 不再生成 |
+| `[pu-leave-removes-items]` | 連線結束的玩家的物品被刪、沒有留下孤兒（第 4.8 節；I1 已處理時改成確認 I1 的測試在） |
+| `[pu-visible-before-start]` | 開打前 Client 看得到地上的物品與地上那一疊的數量 |
+| `[pu-client-never-spawns]` | Client 的物品實體只因收到的結構增減 |
+| `[pu-input-replay]` | 同一個 `E` 重送、晚到、亂序 → 只撿一次 |
+| `[pu-rollback-across-pickup]` | Client 回滾跨過撿起的那一 tick，物品不多不少、`ActiveItem` 收斂到 Match 的值 |
+| `[pu-prompt]` | Client 的提示：「E 撿起 …」、「放不下」 |
+| `[pu-conservation]` | 守恆（下面） |
+
+**守恆測試 `[pu-conservation]`**：固定種子的隨機腳本，1 個 Match＋2 個 Client（loopback，`network` 標籤），sandbox 的測試 scene（擺放點多放幾件、重生秒數短），隨機移動、轉視角、按 E、開槍、換彈、斷線又連回，跑 N 步（N 實作時定，目標本機 1 分鐘內）。每一步檢查：
+
+- (a) Match 上每件物品**恰好**有 `ItemIn`、`OnGround` 其中一個；
+- (b) 沒有兩件物品在同一個 (holder, slot)，`slot` 的種類在物品的 `slots` 裡；
+- (c) 子彈守恆：Σ 地上與身上的 `Stack.count`＋Σ `Magazine.rounds`＋已打出的發數＝擺放點生成過的總發數（含武器生成時的彈匣）；
+- (d) 物品數只因：擺放點生成（＋1）、子彈疊被併掉或打到 0（−1）、離線（−那個人的件數）而變；
+- (e) 每一疊 1～`stack`（Client 預測裡的 0 除外）；
+- (f) Client 收斂後（停止輸入幾步）和 Match 的物品集合、每件的位置（`ItemIn`／`OnGround`）、看得到的狀態相同。
+
+### 7.2 核心 PvP 不變的證明
+
+核心 PvP 不開 `pickups`、`interaction`，沒有地上的物品；改到它的只有 `Walls` 的型別與 `FindInteraction` 的參數。照 I1 第 6 節的腳本（每人用入口拿一把 Nailer 與子彈）跑改前、改後，`res` 行與 coverage 行逐行相同、子彈守恆的行全部成立（Linux 主機）。`rulesDigest` 的值因物品表多 `ground` 而變（預期）。
+
+### 7.3 突變（D184：新的、find 在改動範圍、殺它的測試被改）
+
+| 突變 | 應該被誰殺 |
+|---|---|
+| 拿掉「這一步已被拿走」的集合 | `[pu-same-step-two-players]` |
+| 拿掉 `OnGround` 與插入 `ItemIn` 拆到兩步 | `[pu-conservation]` (a) |
+| 併疊時不減地上那一疊 | `[pu-conservation]` (c)、`[pu-plan-*]` |
+| 併疊不看 `stack` 上限 | `[pu-plan-*]`、`[pu-conservation]` (e) |
+| 放進種類不對的格 | `[pu-plan-*]`、`[pu-conservation]` (b) |
+| 併疊只看 `caliber`、不看物品定義 | `[pu-plan-*]` |
+| `PickUpItems` 在 Client 也跑 | `[pu-client-never-spawns]` |
+| `Walls` 拿掉 `Without<OnGround>` | `[pu-ground-not-wall]` |
+| `FindInteraction` 改回只看 `Walls` | `[pu-local-pickup]` |
+| 撿到武器時不設 `ActiveItem` | `[pu-local-pickup]` |
+| 重生在物品還在點上時也生成 | `[pu-respawn]` |
+| 開打前不送地上的物品 | `[pu-visible-before-start]` |
+| 離線不刪物品（I2 處理時） | `[pu-leave-removes-items]`、`[pu-conservation]` (a) |
+
+約 13 條。I1 的 `PlanCarried` 驗法共用後，I1 既有的突變若 find 落在改動範圍，照 D184 重跑。
+
+---
+
+## 8. 批次（一條線、一個 PR：本 draft PR 接著放實作）
+
+```text
+v8-arch-gyo2-inventory-i2（I1 合併後開工）
+├─ 第 0 步 low｜merge origin/gyo2（含 I1）；查第 4.1 節的 reader 能不能拿到物品表、I1 有沒有處理離線（第 4.8 節）
+├─ 第 1 步 high｜OnGround、ground、Walls／交互射線、PoseGroundItems；（I1 沒處理時）離線刪物品；讀檔測試
+├─ 第 2 步 high｜pickups 組：擺放點、SpawnPickups、重生；PlanPickup、PickUpItems；Local 與 Match 的測試
+├─ 第 3 步 high｜網路：OnGround 複製、ShowPlayers（開打前、地上的 Stack）；Client 畫面與提示；network 測試
+├─ 第 4 步 high｜守恆測試、重送／回滾測試；突變；核心 PvP A/B（Linux 主機）
+├─ 第 5 步 medium｜訓練圖資料、sandbox 模式資料、scene-format 的 id 約定、統合宣告 S8 的改寫（Q1 A 時）、dev_log
+└─ 第 6 步 high｜純粹 Code Review（Fable／high）；設計審查；L1 三平台
+```
+
+- **上段**：權威判定（誰撿到、同一步的順序）、資料格式（`item.json` version 2、scene 的 `pickups`）、交換內容（`OnGround` 的 Codec）、改已核准的共用形狀（S8）。
+- **模型／檔位**：實作者 Opus／high；審查者 Opus／high；檢證者（改判定的檢證）Opus／high；純粹 Code Review Fable／high（`pure-code-reviewer`，只給程式範圍）。第 0、5 步的定型工作照檔位，模型仍是 Opus（上段批次）。
+- **跑在哪**：建置、測試、A/B、突變在 Linux 主機 `~/Workspace/inventory-i2`（SSH `-i ~/.ssh/id_ed25519_karasu_yomi -o IdentitiesOnly=yes`，不改主機設定）。
+- **估時**：實作約 10～14 小時（第 1、2 步各 2～3 h，第 3 步 2 h，第 4 步 3～4 h 含突變，第 5、6 步 2 h）；超過 1.5 倍停下回報。
+
+### 8.1 停止條件
+
+1. 要動 Engine（Kernel、net、physics_3d、authority）的任何程式 → 停。
+2. 第 0 步查到 I1 的形狀和統合 S1～S7 不同（例：`ItemIn`、`Stack`、`PlanCarried` 的介面改了）→ 停，先對統合宣告。
+3. 核心 PvP A/B 有任何一行不同 → 停。
+4. 守恆測試失敗、而且原因不在 I2 的程式（例：#393 的 commit 套用）→ 停，交主會話轉 net。
+5. 要改 `PlayerInput` 或它的 codec → 停（#384 的範圍）。
+6. 既有測試要改判定、而第 6.1 節沒有那一列 → 停，先補檢證。
+7. 估時超過 1.5 倍、或單一問題超過 2 小時 → 停。
+
+### 8.2 和其他批碰不碰到同一批檔
+
+| 批 | 會碰到的檔 | 怎麼處理 |
+|---|---|---|
+| **I1 #390**（實作中） | `world/Components.hpp`、`PvpWorld.cpp`（`ShowPlayers`、`SeatPlayers`）、`Carried.*`（`PlanCarried` 的驗法共用）、`items/*.json`、`ContentHash.cpp`、`modes/sandbox.json`；統合宣告（Q1 A 時改 S8） | I2 在 I1 合併後才實作，不並行改同一檔；第 4.8 節的缺口由 I1 卡決定放哪一批 |
+| **存檔批**（未開卡） | I2 不碰存檔的檔；存檔批讀 `CarriedAtEntry` 與 S7 | 不衝突。W（訓練圖寫不寫回）是存檔批的設定 |
+| **換槍 #384**（核准後未實作，PR 目前只有文件） | `PlayerInput` 與 codec、`ActiveItem`（加 `since`）、`ClientWorld.cpp` 的第一人稱切換、`weapons.json`／`items.json`（加 AK） | I2 不改 `PlayerInput`（Q4 A 的理由之一）。`items.json` 加 AK 時要照 version 2 寫 `ground`——#384 卡要知道（第 9.3 節）。「空手撿到武器就拿在手上」動的是 `ActiveItem.slot`，#384 加的 `since` 由它決定撿起時要不要設 |
+| **揮拳 #397**（宣告） | `ActiveItem{0}` 的意思改成「用預設武器（拳頭）」 | I2 的「`ActiveItem` 是 0 時撿到武器就拿在手上」在 #397 之後仍成立（從拳頭換成撿到的槍）；#397 卡要知道（第 9.3 節） |
+| **#400 頭上 UI 後續** | `ClientWorld.cpp`、`ClientTests.cpp`、`mutations.json`、`CMakeLists.txt` | 同檔不同處；誰後合併誰 merge，不 rebase |
+
+---
+
+## 9. 要使用者決定的點
+
+### 9.1 選項
+
+| # | 問題 | 選項 | 推薦 | 證據 |
+|---|---|---|---|---|
+| **Q1** | 地上的物品怎麼擺 | **A** scene 放擺放點、Match 生成物品（改已核准的統合 S8 與一條卡片自判） **B** 照統合 S8 原文：物品本身是 scene 物件（`Placed`） | **A**。地上的物品只有一種、一條網路路徑；重生與 I7 都要 A 的路；符合 U4 第 1 條與 U6。代價：sandbox 的編號由 Match 配、會位移；擺放點多兩個元件 | 第 4.1 節；`Replication.hpp:551-570`；Unity `ghost-spawning.md:136-151` |
+| **Q2** | 撿起的距離 | **A** sandbox 的 `interaction.reach` 改 2.0 m **B** 維持 1.5 m（要蹲下才撿得到地上的） **C** 每個目標自己的距離（改骨架） | **A**。資料一行、骨架不變；代價：門也能從 2.0 m 開 | 第 4.4 節；`character.json:10`；`Interaction.hpp:3-7` |
+| **Q3** | 子彈撿起時放不下 | **A** 先併同種的疊、剩的放空口袋、還剩留在地上（地上那一疊變少） **B** 整疊放得下才撿，否則不撿 | **A**。能拿多少拿多少；地上不多出新實體 | 第 4.5 節；flecs `factory/src/main.cpp:211-237` |
+| **Q4** | I2 的範圍 | **A** 只做撿起（＋離線的物品，若 I1 沒處理） **B** 再加死亡掉落（模式規則） **C** 再加 `G` 丟下（改 `PlayerInput`） | **A**。B1 要的是縮短空窗；`G` 和 #384 改同一個 codec；死亡掉落沒有被點名的需求（核心 PvP 重生保留物品是現在的行為）。丟下與死亡掉落另排一批 | 第 3 節；#382 第 4.3 節；`-inventory-i1-b` |
+| **Q5** | 擺放點要不要重生 | **A** 選填 `respawn_seconds`，訓練圖填（槍 30 秒、子彈 15 秒） **B** 不重生 | **A**。資料決定；同一張圖的靶子已有 `reset_seconds` | 第 4.9 節 |
+| **W**（不擋 I2） | 訓練圖這局結果寫不寫回存檔 | **A** 不寫回：訓練圖只練習；核心 PvP 的第一把槍要等商人批 **B** 寫回：存檔批合併後空窗就結束；訓練圖可以反覆撿 Nailer 帶走（商人本來就免費給，現在沒有經濟差別） | **建議存檔批開卡時定**。I2 的程式不依賴它（寫不寫回是存檔批讀的地圖設定）；Q5 的重生在 A、B 下都成立 | `-inventory-settlement`；統合第 2.1 節末 |
+
+### 9.2 Q1 選 A 時，統合宣告要改的句子（I2 的 PR 在 I1 合併後改）
+
+- **S8** 的「訓練圖的那一把與子彈是 scene 物件（玩法組 `pickups`，…；scene 物件兩端用同一個 id 放好，`Scene.hpp:3-7`、`:22-27`）」→「訓練圖的那一把與子彈由 scene 的擺放點（玩法組 `pickups`）指定，Match（單機是 Local World）開局生成物品實體、Server 配號、照一般實體複製；擺放點可選重生。I7 的戰利品點是同一條路加擲骰（U6）」。
+- **第 5 節卡片自判**「訓練圖的那一把是 scene 物件、不是開局生成：位置固定、兩端同一個 id（…），照 U6『固定物品用 `Placed`』」→ 改成上面的句子，並註明「I2 宣告 Q1 改定（使用者核准日期、原話）」。
+- **第 2.2 節 I2 那一列**的「訓練圖 scene 的那一把與子彈」照同一句改。
+
+### 9.3 要轉給其他卡的（主會話轉）
+
+1. **I1 卡（#390）**：第 4.8 節的離線孤兒物品（`PvpWorld.cpp:894-895` 刪玩家、`ItemIn` 是 `Detach`）。建議 I1 就在 `SeatPlayers` 一起刪那個玩家的物品；統合第 6 節「玩家也不被刪」那句要更正。
+2. **換槍卡（#384）**：Q1、Q3 定案後，`items.json` 加 AK 要照 `item.json` version 2 寫 `ground`；「空手撿到武器就拿在手上」動 `ActiveItem.slot`，`since` 怎麼設由 #384 定。
+3. **揮拳卡（#397）**：`ActiveItem{0}` 改成「用預設武器」之後，撿到武器仍會換到撿到的那一格（從拳頭換成槍）；有沒有拔槍時間由 #397／#384 定。
+
+### 9.4 卡片自己判的（一併核准）
+
+- 撿起用門的骨架：`E`、看準心、`reach`（第 4.4 節）。
+- 交互射線看全部碰撞體、`Walls` 加 `Without<OnGround>`（照 avian 的 `Sensor`，第 4.4、5 節）。
+- 碰撞體與姿勢兩端從 `OnGround` 推導，不複製（照 `PoseDoors`，第 4.3 節）。
+- `ground` 必填、`size` 進 `rulesDigest`、`color` 不進（第 4.2 節）。
+- 開打前送地上的物品；地上那一疊的數量大家看得到，地上武器的彈匣看不到（第 4.7 節）。
+- 只併同一個物品定義、不只看口徑（第 4.5 節）。
+- 地上的物品先畫成色塊，武器模型之後（第 4.10 節）。
+- 訓練圖的數值（第 4.11 節）；擺放點 id 從 201 起。
+- 名字：`OnGround`（統合 S8 已用）、`pickups`（統合說由 I2 定）、`PickupPoint`、`PickupSlot`、`PickupRefused`、`PlanPickup`、`PickUpItems`、`SpawnPickups`、`PoseGroundItems`、`PromptPickups`、`Colliders`。
+
+---
+
+## 10. 沒查到、未確認的
+
+- `SceneReader` 拿不拿得到物品表（第 4.1 節）：只看了簽名（`GameplaySets.hpp:43-48`），第 0 步查；拿不到時的做法已寫，不動共用形狀。
+- 擺放點的 `PickupSlot` 在 Client 上一直是初值：權威 digest 現在不在 Client 與 Match 之間比（`AuthorityStrategy.hpp:12-14`「Digest and OnMismatch wait for the network Module's declaration」），所以不影響；之後 net 宣告若加了兩端 digest 比對，`PickupSlot` 要改成只放在 authority 端（RC-PU1）。
+- `PickupRefused` 有沒有讀者（第 4.10 節）：實作時若只有測試讀它，照「在嗎？」拿掉，提示照 `PlanPickup` 算。
+- 塔科夫的撿起、撿彈、口袋滿了：未查證（沒有源碼，wiki 之前讀不到）。
+- 物品數多時（例：一千件地上的物品）每 tick 的交互射線與 `PoseGroundItems` 的成本：訓練圖只有 3 件，沒有量；I7 擺大量戰利品時要量（RC-PU2，接 `-inventory-u1` 的附帶建議）。
+
+### 10.1 DI／RC
+
+- **DI-PU1**：每件物品在每一步恰好有 `ItemIn`、`OnGround` 其中一個（守恆測試 (a)）。
+- **DI-PU2**：物品實體只由 authority 端生成、刪除（U4 第 1 條）。
+- **DI-PU3**：地上的物品不在 `Walls` 裡；交互射線看得到它（第 4.3、4.4 節）。
+- **DI-PU4**：撿起的放法只有一個函式（`PlanPickup`），Match 與 Client 的提示共用。
+- **RC-PU1**：net 加了 Client 與 Match 的權威 digest 比對 → `PickupSlot` 改成只在 authority 端。
+- **RC-PU2**：一張圖的地上物品上百件 → 量交互射線與姿勢推導的成本，必要時改成空間索引。
+- **RC-PU3**：有點名的需求要丟下或死亡掉落 → 另開一批（Q4 的 B、C），`PlanPickup` 的反向（`PlanDrop`）和死亡的模式規則一起定。
