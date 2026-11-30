@@ -1,6 +1,6 @@
 # I2 訓練圖地上的武器與子彈、撿起：事前宣告（`v8-arch-gyo2-inventory-i2`）
 
-任務卡 2026-11-30（主會話開）。修訂 0（`e14f4fbb`）。修訂 1（2026-12-01）：**Q1 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q1`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.1、9.1 節標成已定，第 4.1 節加 side chat 網路查證的別家對照，第 9.2 節改成統合宣告 S8 的改前／改後 diff。修訂 2（同日）：**Q2 已定為 C**（HANDOFF `v8-arch-gyo2-inventory-i2-q2`；使用者在 side chat 的原話「我想選C，為何可互動不只這幾個，先把契約建立好。」，主會話轉告）：每個交互對象自帶距離，沒帶的用模式的預設距離；第 0、1、3、4.4、4.11、6、6.1、7、9、10 節照它改。修訂 3（同日）：**Q3 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q3`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.5、9.1 節標成已定，設計內容不變。這不是核准：Q4、Q5 還在看。這份是 I2 的事前宣告，交使用者本人在主會話核准；**核准後也要等 I1（#390）合併進 `gyo2` 才實作**。作者 Opus 5.5／high。
+任務卡 2026-11-30（主會話開）。修訂 0（`e14f4fbb`）。修訂 1（2026-12-01）：**Q1 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q1`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.1、9.1 節標成已定，第 4.1 節加 side chat 網路查證的別家對照，第 9.2 節改成統合宣告 S8 的改前／改後 diff。修訂 2（同日）：**Q2 已定為 C**（HANDOFF `v8-arch-gyo2-inventory-i2-q2`；使用者在 side chat 的原話「我想選C，為何可互動不只這幾個，先把契約建立好。」，主會話轉告）：每個交互對象自帶距離，沒帶的用模式的預設距離；第 0、1、3、4.4、4.11、6、6.1、7、9、10 節照它改。修訂 3（同日）：**Q3 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q3`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.5、9.1 節標成已定，設計內容不變。修訂 4（同日）：**Q4 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q4`；使用者在 side chat 的原話「先做撿起，但是丟棄得排上日程」，主會話轉告）：I2 只做撿起；丟棄排在批次表 `rebuild-batch-plan.zh-Hant.md` 的「背包／容器／搜屍（I4 起）」那段，和死亡掉落、撤離時的物品處理一起設計。第 0、3、9.1、10.1 節照它改。這不是核准：Q5 還在看。這份是 I2 的事前宣告，交使用者本人在主會話核准；**核准後也要等 I1（#390）合併進 `gyo2` 才實作**。作者 Opus 5.5／high。
 
 **和統合宣告的關係**：共用的形狀（S1～S10）在 #390 的 `inventory-integration-declaration.zh-Hant.md`（分支 `claude/infallible-mayer-554ad2`，本份讀的是 head `de854432`）。I2 是 S8「地上的物品」的定義者。本份的決策點 **Q1 選 A 時會改 S8 的寫法與統合第 5 節的一條卡片自判**（第 4.1 節）；照統合宣告的規則「改共用形狀先改那一份、交使用者核准」，改的句子寫在第 9.2 節，由 I2 的 PR 在 I1 合併後一起改進統合宣告。
 
@@ -19,7 +19,7 @@
 3. **撿起的交互**：同一套交互骨架——按 `E`（`kPressInteract`，`PlayerInput` 不改）、看準心（視線射線）。**距離（Q2，已定 C，`-inventory-i2-q2`）**：交互骨架立一個契約——每個交互對象可以帶自己的距離 `InteractionReach{metres}`，沒帶的用模式的 `interaction.reach`（預設距離，照舊 1.5 m）。門不帶（行為不變）；地上的物品帶 2.0 m（`pickups` 組的設定）：站著眼睛 1.6 m，1.5 m 碰不到地面。
 4. **撿起只在 Match 做**（U4）：`PickUpItems`（authority）讀 `Interacted`，照 `PlanPickup` 決定放哪；同一步兩人撿同一件，照 actor 編號由小到大，後者因物品已不在地上被拒。拿掉 `OnGround`、插入 `ItemIn` 在同一個 System、同一次套用。
 5. **口袋滿了（Q3，已定 A，`-inventory-i2-q3`）**：子彈先併進身上同種的疊（照裝備欄格序），剩下的放第一個空口袋，還剩就留在地上（地上那一疊數量變少）。武器放第一個能放的空格，沒有就不撿。撿起時空手（`ActiveItem{0}`）就拿到手上。
-6. **範圍（Q4，推薦 A）**：只做撿起。丟下（`G`）與死亡掉落延到之後的批——`G` 要改 `PlayerInput` 的位元，和換槍 #384 改同一個 codec。
+6. **範圍（Q4，已定 A，`-inventory-i2-q4`）**：只做撿起。丟棄（`G`）與死亡掉落排在批次表 `rebuild-batch-plan.zh-Hant.md` 的「背包／容器／搜屍（I4 起）」那段，和死亡掉落、撤離時的物品處理一起設計。原推薦的理由之一：`G` 要改 `PlayerInput` 的位元，和換槍 #384 改同一個 codec。
 7. **重生（Q5，推薦 A）**：擺放點可選 `respawn_seconds`：它的物品被撿走後幾秒再生成一件（照同一張圖的靶子 `reset_seconds`）。
 8. **訓練圖的數值（資料）**：1 把 Nailer（彈匣 12 發、滿的）、2 盒 `nail_ammo` 各 60 發；Nailer 重生 30 秒、子彈重生 15 秒。都寫在 scene 檔。
 9. **I1 的缺口（給主會話轉 I1 卡）**：I1 `dcf9d274` 裡，連線結束時 `SeatPlayers` 刪掉玩家（`PvpWorld.cpp:894-895`），`ItemIn` 是 `Detach`，那個玩家的物品會留在 Match 上、沒有 `ItemIn`、也不在地上——不在任何地方。I2 的守恆測試會抓到它。建議 I1 就處理（第 4.8 節）；I1 沒處理的話，I2 第 1 步處理。
@@ -89,7 +89,7 @@
 
 | 做 | 不做（誰做） |
 |---|---|
-| 統合 S8：`OnGround`、地上物品的姿勢與碰撞體、`Walls` 排除地上的物品 | 丟下（`G` 鍵）、死亡掉落（之後的批，Q4） |
+| 統合 S8：`OnGround`、地上物品的姿勢與碰撞體、`Walls` 排除地上的物品 | 丟棄（`G` 鍵）、死亡掉落、撤離時的物品處理（Q4 已定 A：排在批次表「背包／容器／搜屍（I4 起）」那段，一起設計，`-inventory-i2-q4`） |
 | 玩法組 `pickups`：scene 的擺放點、開局生成、選填的重生（Q5） | 戰利品表與擲骰（I7） |
 | 物品定義 `item.json` 加 `ground`（地上的大小與顏色） | 地上的武器畫模型（表現層之後；I2 畫方塊，第 4.10 節） |
 | 撿起：`PickUpItems`、`PlanPickup`、併疊、口袋滿了（Q3）、空手撿到武器就拿在手上 | 容器、翻找、搬動（I4 起） |
@@ -148,7 +148,7 @@
 | 遊戲 | 做法 | 和 A 的對應 | 出處（side chat 列的） |
 |---|---|---|---|
 | DayZ | 生成點和 `types.xml` 的 `nominal`／`restock`／`lifetime` 分開，由 Server 生成並回收 | 擺放點＝生成點；數量與重生是資料 | DayZ 主機商指南 |
-| Unreal Tournament | `PickupFactory` 帶 `InventoryType` 與 `RespawnTime`；玩家丟下的東西另用 `DroppedPickup` | `PickupFactory`＝擺放點，`RespawnTime`＝Q5 的 `respawn_seconds`；丟下的物品是另一條（Q4、RC-PU3） | beyondunreal wiki |
+| Unreal Tournament | `PickupFactory` 帶 `InventoryType` 與 `RespawnTime`；玩家丟下的東西另用 `DroppedPickup` | `PickupFactory`＝擺放點，`RespawnTime`＝Q5 的 `respawn_seconds`；丟下的物品是另一條（Q4：丟棄排在「背包／容器／搜屍（I4 起）」那段） | beyondunreal wiki |
 | Halo Forge | 擺放的物件帶 Respawn Rate／Place at Start，實際上是生成點 | 編輯器裡看起來在擺物品，存下來的是擺放點——之後的地圖工具可照這個形（工具產出 `pickups` 物件，AGENTS §1.7） | halopedia、forgehub |
 | 逃離塔科夫 | 社群的 SPT 用每個位置的機率池；官方機制未確認 | I7 的戰利品點（擲骰）是同一條路 | SPT 2.3.0 release notes |
 
@@ -266,7 +266,7 @@ struct InteractionReach final {
 
 - **現況**：連線結束、沒有人接手時，`SeatPlayers` 刪掉玩家（I1 `dcf9d274` `PvpWorld.cpp:894-895`）。`ItemIn` 是 `Detach`（統合 S4），Kernel 拿掉物品的 `ItemIn`，物品留在 Match：沒有 `ItemIn`、沒有 `OnGround`。開打後照全送規則送到每個 Client（Client 的讀法不畫它）；Match 上永遠不會被清掉。
 - 統合第 6 節寫「I1 沒有丟下，玩家也不被刪（重生不刪實體），所以 I1 不受影響」——重生不刪是對的，**離線會刪**這一點漏了。
-- **建議**：I1 就處理——`SeatPlayers` 刪玩家的同一個命令批裡，把它 `HeldItems` 裡的物品一起刪（`聯機中途退出＝死亡＝全丟`，`-save-loadout-rules`；之後的死亡掉落批要不要改成「掉在地上」，是那一批的模式規則）。不能把 `ItemIn` 改成 `Despawn`：統合 S4 選 `Detach` 是為了之後屍體掉落。
+- **建議**：I1 就處理——`SeatPlayers` 刪玩家的同一個命令批裡，把它 `HeldItems` 裡的物品一起刪（`聯機中途退出＝死亡＝全丟`，`-save-loadout-rules`；要不要改成「掉在地上」，在批次表「背包／容器／搜屍（I4 起）」那段和丟棄、死亡掉落一起定（`-inventory-i2-q4`））。不能把 `ItemIn` 改成 `Despawn`：統合 S4 選 `Detach` 是為了之後屍體掉落。
 - I1 沒處理的話，I2 第 1 步做同一件事，並在第 8 節加一步。這是 I1 的範圍內的缺口，所以不另交決定；主會話轉 I1 卡時，由 I1 卡判斷放 I1 或 I2。
 
 ### 4.9 重生（Q5）
@@ -454,7 +454,7 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 | **Q1**（**已定：A**，`-inventory-i2-q1`，原話「照建議」） | 地上的物品怎麼擺 | **A** scene 放擺放點、Match 生成物品（改已核准的統合 S8 與一條卡片自判） **B** 照統合 S8 原文：物品本身是 scene 物件（`Placed`） | **A**。地上的物品只有一種、一條網路路徑；重生與 I7 都要 A 的路；符合 U4 第 1 條與 U6。代價：sandbox 的編號由 Match 配、會位移；擺放點多兩個元件 | 第 4.1 節；`Replication.hpp:551-570`；Unity `ghost-spawning.md:136-151` |
 | **Q2**（**已定：C**，`-inventory-i2-q2`，原話「我想選C，為何可互動不只這幾個，先把契約建立好。」） | 撿起的距離 | **A** sandbox 的 `interaction.reach` 改 2.0 m **B** 維持 1.5 m（要蹲下才撿得到地上的） **C** 每個交互對象自帶距離（改骨架） | 卡片原推薦 A（資料一行、骨架不變）；使用者選 C：之後能互動的不只門和物品，先立契約。細節見第 4.4 節：`InteractionReach` 選填、預設 1.5 不改、門不填、地上物品 2.0 | 第 4.4 節；`character.json:10`；`Interaction.hpp:3-7` |
 | **Q3**（**已定：A**，`-inventory-i2-q3`，原話「照建議」） | 子彈撿起時放不下 | **A** 先併同種的疊、剩的放空口袋、還剩留在地上（地上那一疊變少） **B** 整疊放得下才撿，否則不撿 | **A**。能拿多少拿多少；地上不多出新實體 | 第 4.5 節；flecs `factory/src/main.cpp:211-237` |
-| **Q4** | I2 的範圍 | **A** 只做撿起（＋離線的物品，若 I1 沒處理） **B** 再加死亡掉落（模式規則） **C** 再加 `G` 丟下（改 `PlayerInput`） | **A**。B1 要的是縮短空窗；`G` 和 #384 改同一個 codec；死亡掉落沒有被點名的需求（核心 PvP 重生保留物品是現在的行為）。丟下與死亡掉落另排一批 | 第 3 節；#382 第 4.3 節；`-inventory-i1-b` |
+| **Q4**（**已定：A**，`-inventory-i2-q4`，原話「先做撿起，但是丟棄得排上日程」；丟棄排在批次表 `rebuild-batch-plan.zh-Hant.md` 的「背包／容器／搜屍（I4 起）」那段，和死亡掉落、撤離時的物品處理一起設計） | I2 的範圍 | **A** 只做撿起（＋離線的物品，若 I1 沒處理） **B** 再加死亡掉落（模式規則） **C** 再加 `G` 丟下（改 `PlayerInput`） | **A**。B1 要的是縮短空窗；`G` 和 #384 改同一個 codec；死亡掉落沒有被點名的需求（核心 PvP 重生保留物品是現在的行為）。丟下與死亡掉落另排一批 | 第 3 節；#382 第 4.3 節；`-inventory-i1-b` |
 | **Q5** | 擺放點要不要重生 | **A** 選填 `respawn_seconds`，訓練圖填（槍 30 秒、子彈 15 秒） **B** 不重生 | **A**。資料決定；同一張圖的靶子已有 `reset_seconds` | 第 4.9 節 |
 | **W**（不擋 I2） | 訓練圖這局結果寫不寫回存檔 | **A** 不寫回：訓練圖只練習；核心 PvP 的第一把槍要等商人批 **B** 寫回：存檔批合併後空窗就結束；訓練圖可以反覆撿 Nailer 帶走（商人本來就免費給，現在沒有經濟差別） | **建議存檔批開卡時定**。I2 的程式不依賴它（寫不寫回是存檔批讀的地圖設定）；Q5 的重生在 A、B 下都成立 | `-inventory-settlement`；統合第 2.1 節末 |
 
@@ -528,5 +528,5 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 - **DI-PU5**：交互對象的距離＝它的 `InteractionReach`，沒有就是模式的預設距離；判法只有一個函式（`FindInteraction`），Match 與 Client 共用。
 - **RC-PU1**：net 加了 Client 與 Match 的權威 digest 比對 → `PickupSlot` 改成只在 authority 端。
 - **RC-PU2**：一張圖的地上物品上百件 → 量交互射線與姿勢推導的成本，必要時改成空間索引。
-- **RC-PU3**：有點名的需求要丟下或死亡掉落 → 另開一批（Q4 的 B、C），`PlanPickup` 的反向（`PlanDrop`）和死亡的模式規則一起定。
+- ~~RC-PU3~~（Q4 定案後不再是重新考慮的條件，已排程）：丟棄、死亡掉落、撤離時的物品處理排在批次表 `rebuild-batch-plan.zh-Hant.md` 的「背包／容器／搜屍（I4 起）」那段，和死亡掉落、撤離時的物品處理一起設計（`-inventory-i2-q4`）。給那一批的接點：`PlanPickup` 的反向（`PlanDrop`：放到地上時的位置與 `OnGround`）、`ground.size` 已在物品定義、地上的物品已能被撿起與複製；第 4.8 節的「離線＝物品刪除」是否改成掉在地上，也在那一批和死亡掉落一起定。
 - **RC-PU4**：有點名的需要讓某個擺放點（或某件物品）的距離不同於 `pickups.reach` → 擺放點資料加選填 `reach`（或 `item.json` 的 `ground.reach`）。
