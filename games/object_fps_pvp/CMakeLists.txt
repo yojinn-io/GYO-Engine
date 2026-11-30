@@ -86,6 +86,10 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Sight.cpp)
 # The mode files are read with the game's JSON helpers (src/data/JsonFields.hpp, in the logic library).
 target_include_directories(${object_fps_pvp_world} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+# PvpWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128).
+if(MSVC)
+    target_compile_options(${object_fps_pvp_world} PRIVATE /bigobj)
+endif()
 
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render

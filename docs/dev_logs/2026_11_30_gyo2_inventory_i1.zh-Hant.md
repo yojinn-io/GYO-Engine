@@ -92,4 +92,5 @@ Owner：任務卡（原 W1 卡）。分支 `claude/infallible-mayer-554ad2`（PR
 - Linux（gcc-14，preset `ci-linux`）：cpu＋shader 273/273 通過；警告閘門新增 0。
 - 本機才跑的（network 等）：object_fps_pvp 的 world、client 1～4 通過；go、main（要 GPU 與視窗）、match_process、gateway_client 因環境（沒有 Go、沒有顯示裝置、缺 Go 建的服務）失敗，和本批無關，沒有跑成。
 - macOS（x86_64，preset `test`，Metal）：`object_fps_pvp.main`、`object_fps_pvp.main_connect`（gpu 標籤）通過（2026-12-01，head `b189d52e`）。
+- L1 第一次（run `46487544117`，head `b189d52e`）：windows-x64 在 `PvpWorld.cpp` 編譯失敗，MSVC C1128（obj 的 section 數超過上限：這批的 System 與模板讓它變多）→ world 函式庫在 MSVC 加 `/bigobj`（和 `tests/object_fps_pvp` 的 world 測試、`boot_logo` 同一個寫法）。Client 函式庫沒有報錯，不加。
 - 沒做的：Client 端測試缺口（上一節，等使用者決定）；三平台 L1 見 PR。
