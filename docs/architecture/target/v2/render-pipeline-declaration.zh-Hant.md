@@ -1379,7 +1379,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 - 純粹 L5（`tangents` 用 `std::array` 不用 `Vec4`）：同一個 struct 的 `vertexWeights` 也是 `std::array<float, 4>`；model 不依賴 `Vec4` 的有限檢查。不改。
 - 純粹 L9（48-byte 頂點）：記下；大地圖的頂點壓縮在第 8 節的「不做」（B2 之後由大地圖線判）。
 - 純粹 M10 的「參考與實作同源」：`PbrReference.hpp` 照 Bevy 的式子另寫一份倍精度的，GPU 案比的是兩份；寫死的已知數值（Bevy 跑出來的）沒有可用的來源（本機沒有 Bevy 的執行環境），記成缺口。
-- 突變：本修訂多的判定（`[lt-no-range]`、`[lt-queue-camera]`、`[mf-settings-tangents]`、`[mf-tangents-off]`、`[tg-unnamed]`、`[gl-textures-instance]`、`[gl-double-sided]`、`[gl-no-normal]`）沒有加突變：突變數 32 是主會話暫定、待使用者確認的數（HANDOFF `-render-b4-mutations-32`），再加要先問。候選列在 dev_log。
+- 突變：使用者 2026-11-30 確認 32 個（由暫定改定案，HANDOFF `-render-b4-q4-mutations`）。本修訂多的 8 條判定由主會話判斷：照「契約要補、逐欄細項不補」分，挑守著契約、別的判定又抓不到的，最多 3 條（總數 35，門檻 35 以內），使用者看了可以推翻。補了 `lt-no-range-kept`（RD-17：range ≤ 0 不進表）、`lt-queue-no-camera`（`Queue3d` 的 pass 帶相機的那一半）、`mf-tangents-setting-unread`（MD-6：FBX 的 `tangents` 設定）；其餘 5 條不補，理由逐條在 dev_log。
 
 **新 RC**：
 - **RC-B4-11**（改寫）：F1 在轉檔時壓成 KTX2 → 每次使用的取樣格式和檔案的格式誰優先。另外：asset 處理卡的轉檔做好後，tangent 的產生移到轉檔那一步（同 Godot 在匯入時做，設計 S2）。
@@ -1391,6 +1391,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 ### 19.14 交使用者的選項（修訂 1）
 
 1. **Q-B4-4 view 的資料（相機位置、曝光、曲線）放哪**：
+   - **已定：A**（使用者，2026-11-30，經 side chat 轉主會話；原話「照建議。」；HANDOFF `v8-arch-gyo2-render-b4-q4-mutations`）。已照它改：`GpuViewLighting` → `GpuView`、HLSL 的 buffer `viewLighting` → `viewBuffer`，RD-4 寫明「slot 0＝view」；B2 卡已通知照新名字寫。下面留比過的三個選項。
    - **A（建議）維持一個 view 的 storage buffer，照內容改名**：slot 0 的 `GpuViewLighting` 改名 `GpuView`（view：相機、曝光、曲線；光的表頭：環境光、方向光、數目），RD-4 寫明「slot 0＝view」，B2 照它寫。不多 binding、不碰 uniform slot 的排法。和 Bevy 的衝突點：Bevy 的 `ViewUniform`（`bevy_render/src/view/mod.rs:747-748`）與 `Lights` 是兩個 binding；gyo2 是一個。膠水：無。代價：只要相機位置的 shader（霧）也要宣告這個 buffer。
    - **B 照 Bevy 拆開**：view（相機、曝光、曲線）改成 fragment uniform（材質參數之後的 slot），光的 buffer 只放光。和 Bevy 一致；但 uniform slot 的排法會和 B1 的 `LinearColourUniform`（也在參數之後、可不宣告）撞在一起：線性 variant 宣告 2 個 uniform 時分不出是「參數＋線性色」還是「參數＋view」，要再加一條規則或固定 slot（B1 的接受規則要改）。
    - **C 維持現狀、不改名**：最少；名字和內容不一致（兩份審查都指出）。

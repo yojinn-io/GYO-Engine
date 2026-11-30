@@ -53,7 +53,7 @@ float4 StandardMaterialLight(Mesh3DVarying input, bool isFront)
     {
         N = -N;
     }
-    const GpuViewLighting view = viewLighting[0];
+    const GpuView view = viewBuffer[0];
     const float exposure = view.cameraPositionExposure.w;
     const float3 V = normalize(view.cameraPositionExposure.xyz - input.worldPosition);
     if (!hasNormal && dot(N, V) < 0.0f)

@@ -44,7 +44,10 @@ Owner：渲染管線線 B4 的卡片。分支 `claude/gyo2-render-b4`（從 `gyo
 - D184 的範圍：新的、改寫的，加上 find 落在本批改動行前後 3 行、或殺它的測試案被改過的既有突變（這次照主會話的提醒把「殺它的測試被改」也選進來：`scratchpad` 的 `d184.py` 以 `git diff -U0 origin/gyo2` 算）。全部在 Linux 跑（GPU 的在 Xvfb＋Lavapipe），`run_mutations.py` 經 `python3 -B`。
 - **第一輪**（`69c259da`，62 個）：lighting **20/29**，其他 33/33 除了 `gh-linear-flag-not-pushed` survived（基底的缺口，gyo2 之後由 #398 的 2D 線形旗標測試補上，merge gyo2 後重跑）。lighting 的 9 個是測試的寫法：逗號（4 個 survived）、沒標籤的 `REQUIRE`（2 個 wrong_failure）、`const char*` 的標籤印成「1」（3 個 wrong_failure）；修法在宣告第 19.13 節第 10 點。
 - **第二輪**（修訂 1 之後、merge gyo2 之後，73 個）：**73/73 killed**——lighting 29/29、`render_mutations` 18/18、`phase` 3/3、`material` 5/5、`hdr` 9/9（含 `gh-linear-flag-not-pushed`、#398 的 `gh-3d-linear-flag-not-set`）、`instancing` 2/2、model 7/7。model 的 `mf-settings-unknown`、`mf-textures-setting-unread` 第一次 survived：settings 的測試名本批加了「and tangents」，它們的 `cases` 篩不到；改 `cases` 後重跑 killed（守的性質不變）。
-- 本修訂新加的判定沒有加突變（候選，待使用者定突變數時一起看）：`range <= 0` 不進表、`Queue3d` 帶相機的那一半、FBX 的 `tangents` 設定、沒用到的頂點的 tangent、沒有法線時的退路、兩面受光、sRGB 的 base 與 emissive 貼圖、實例色的解碼。
+- **突變數定案**：使用者 2026-11-30 確認 32 個（「照建議。」，HANDOFF `v8-arch-gyo2-render-b4-q4-mutations`）。修訂 1 多的 8 條判定由主會話判斷（使用者可推翻）：照「契約要補、逐欄細項不補」分，最多補 3 條，總數 35（門檻 35）。
+  - 補（契約、別的判定抓不到）：`lt-no-range-kept`（RD-17 的條文「點光與聚光有範圍」；`[lt-no-range]`，別的光的判定都給了正的 range）、`lt-queue-no-camera`（`Queue3d` 的公開說明「pass 帶相機的那一半」；`[lt-queue-camera]`，抽取的判定經 `LightsFor` 覆蓋、抓不到）、`mf-tangents-setting-unread`（MD-6 的 settings；`[mf-tangents-off]`，別的 FBX 判定都開著 tangent）。
+  - 不補：`[mf-settings-tangents]`（`tangents` 這個 key 的解析：和 `meshes`、`textures` 同一個迴圈與同一張對照表，`mf-settings-unknown`、`mf-textures-setting-unread` 守著同一段的寫法；`[mf-settings-tangents]` 的判定照樣在）；`[tg-unnamed]`（沒用到的頂點給 (1, 0, 0, 1)：逐欄的細項，那個頂點不會被畫，`Validate` 的有限檢查守著它不是 NaN）；`[gl-no-normal]`（沒有法線的網格的退路：壞輸入的處理，不是寫明的契約）；`[gl-double-sided]`（背面的法線反過來：`[sm-flags]` 守著旗標的打包（CPU），shader 那一行是 Bevy 的 `prepare_world_normal` 的照抄，像素判定在；要時加）；`[gl-textures-instance]`（貼圖的格式由 `sm-base-format`、`[sm-formats-*]` 守；實例色的解碼是 shader 裡的一個 `SrgbToLinear`，和 unlit 的 `LinearBytes` 同一個函式，`gh-decode-power` 守著那個函式）。
+- **改名之後**（Q-B4-4＝A）：`sm-no-tonemap-in-shader` 的 find 跟著改（`viewLighting[0]` → `viewBuffer[0]`）。
 
 ## 設計審查與純粹 Code Review（修訂 1，宣告第 19.13 節）
 

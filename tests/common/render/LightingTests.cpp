@@ -258,7 +258,7 @@ TEST_CASE("render: the 3D vertex and lighting ABI") {
     view.tonemapping = GYO_TONEMAP_REINHARD;
     view.directional.push_back(R::ViewDirectionalLight{{0.0F, 1.0F, 0.0F}, {7.0F, 8.0F, 9.0F}});
     view.points.resize(3);
-    const Abi::GpuViewLighting g = Abi::ToGpu(view);
+    const Abi::GpuView g = Abi::ToGpu(view);
     CHECK_MESSAGE((g.cameraPositionExposure[2] == 3.0F && g.cameraPositionExposure[3] == 0.5F && g.ambient[1] == 5.0F), "[rd-abi-lighting-view] camera, exposure, ambient");
     CHECK_MESSAGE((g.counts[0] == 1 && g.counts[1] == 3 && g.counts[2] == GYO_TONEMAP_REINHARD), "[rd-abi-lighting-counts] the counts and the curve");
     CHECK_MESSAGE((g.directional[0].towardLight[1] == 1.0F && g.directional[0].colour[2] == 9.0F), "[rd-abi-lighting-directional] the directional light's lanes");

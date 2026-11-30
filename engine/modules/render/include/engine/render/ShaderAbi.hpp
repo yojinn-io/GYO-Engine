@@ -133,8 +133,10 @@ inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
 // ---- The lights a lit material reads (render-pipeline declaration 19.3 point 6; Design Invariant RD-17; the C++ side
 // of shaders/Lighting.hlsli). Two fragment storage buffers after the material's sampled textures (SDL_GPU puts storage
 // buffers after the sampled textures in t[n], space2: SDL_gpu.h:2696-2697), so their registers are t[the material's
-// texture count + slot]: slot kLightingViewSlot one GpuViewLighting (the camera, the ambient light, the counts and the
-// directional lights), slot kLightingPointsSlot the point and spot lights (GpuPointLight, points first). A shader
+// texture count + slot]: slot kLightingViewSlot the view, one GpuView (the camera's position, exposure and tonemapping
+// curve, and the lights' header: the ambient light, the counts, the directional lights; the user's Q-B4-4, one buffer
+// for the view where Bevy binds its ViewUniform and its Lights apart), slot kLightingPointsSlot the point and spot
+// lights (GpuPointLight, points first). A shader
 // declares none (it is not lit), the first, or both (LightingStorageBuffersAccepted): a backend binds what it declares
 // and asserts the rest (a Programmer Error). The one rule for every lit shader, the Engine's and a game's.
 inline constexpr std::uint32_t kLightingViewSlot = 0;
@@ -152,7 +154,7 @@ struct GpuDirectionalLight final {
     float colour[4];
 };
 static_assert(sizeof(GpuDirectionalLight) == 32);
-struct GpuViewLighting final {
+struct GpuView final {
     // x, y, z the camera's position, w its exposure.
     float cameraPositionExposure[4];
     // x, y, z the ambient light; w 0.
@@ -161,7 +163,7 @@ struct GpuViewLighting final {
     std::uint32_t counts[4];
     GpuDirectionalLight directional[kMaxDirectionalLights];
 };
-static_assert(sizeof(GpuViewLighting) == 48 + 32 * kMaxDirectionalLights);
+static_assert(sizeof(GpuView) == 48 + 32 * kMaxDirectionalLights);
 struct GpuPointLight final {
     // x, y, z the position, w 1 / range^2.
     float positionInverseSquareRange[4];
@@ -174,8 +176,8 @@ struct GpuPointLight final {
 static_assert(sizeof(GpuPointLight) == 64);
 // A view's lighting as its first buffer holds it (at most kMaxDirectionalLights directional lights: the view holds no
 // more, ViewLighting).
-[[nodiscard]] inline GpuViewLighting ToGpu(const ViewLighting& lighting) noexcept {
-    GpuViewLighting out{};
+[[nodiscard]] inline GpuView ToGpu(const ViewLighting& lighting) noexcept {
+    GpuView out{};
     out.cameraPositionExposure[0] = lighting.cameraPosition.x;
     out.cameraPositionExposure[1] = lighting.cameraPosition.y;
     out.cameraPositionExposure[2] = lighting.cameraPosition.z;

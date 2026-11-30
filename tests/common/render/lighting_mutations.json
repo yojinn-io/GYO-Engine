@@ -296,7 +296,7 @@
     "render-pipeline-declaration 判定 L6"
    ],
    "file": "engine/modules/render/shaders/standard.frag.hlsl",
-   "find": "LinearToSrgb(Tonemap(viewLighting[0].counts.z, light.rgb))",
+   "find": "LinearToSrgb(Tonemap(viewBuffer[0].counts.z, light.rgb))",
    "replace": "LinearToSrgb(light.rgb)",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu lighting: on a target of bytes the shader tonemaps with the camera's curve; on a Hdr picture the pass does; once",
@@ -436,6 +436,36 @@
    "target": "gyo_render_tests",
    "cases": "render: StandardMaterial's defaults*",
    "expect": "\\[sm\\-formats\\-colour\\]"
+  },
+  {
+   "id": "lt-no-range-kept",
+   "what": "RD-17: a point or spot light of no range (0 or less) kept in a view's lights (it reaches nothing; the frustum took it as a point, the shader as unbounded)",
+   "guards": [
+    "render RD-17",
+    "render-pipeline-declaration 19.13",
+    "render-pipeline-declaration 判定 L2"
+   ],
+   "file": "engine/modules/render/src/Lights.cpp",
+   "find": "        } else if (light.range > 0.0F && inFrustum(light)) {",
+   "replace": "        } else if (inFrustum(light)) {",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a view's lights are those of its layers; the point and spot ones whose range reaches its frustum",
+   "expect": "\\[lt\\-no\\-range\\]"
+  },
+  {
+   "id": "lt-queue-no-camera",
+   "what": "RD-17: Queue3d's pass without its camera's part of the lighting (a pass not given LightsFor afterwards draws with exposure 1 and no curve)",
+   "guards": [
+    "render RD-17",
+    "render-pipeline-declaration 19.13",
+    "render-pipeline-declaration 判定 L2"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "    pass.lighting = ViewLightingOf(camera);\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: Queue3d's pass starts with its camera's part of the lighting and no lights",
+   "expect": "\\[lt\\-queue\\-camera\\]"
   }
  ]
 }

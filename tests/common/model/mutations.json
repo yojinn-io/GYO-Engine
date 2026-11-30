@@ -969,6 +969,21 @@
    "target": "gyo_model_animation_tests",
    "cases": "Validate rule 2: BadMesh",
    "expect": "BadMesh"
+  },
+  {
+   "id": "mf-tangents-setting-unread",
+   "what": "MD-6: the fbx settings' tangents not read (tangents made whatever the entry says)",
+   "guards": [
+    "model MD-6",
+    "render-pipeline-declaration 19.13",
+    "render-pipeline-declaration 判定 L4"
+   ],
+   "file": "engine/modules/model/src/FbxLoader.cpp",
+   "find": "    if (settings.tangents) {",
+   "replace": "    if (true) {",
+   "target": "gyo_model_fbx_tests",
+   "cases": "FbxLoader gives each mesh with uvs MikkTSpace's tangents; none to a mesh without",
+   "expect": "\\[mf\\-tangents\\-off\\]"
   }
  ]
 }

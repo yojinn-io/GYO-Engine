@@ -1,10 +1,11 @@
 #ifndef GYO_RENDER_LIGHTING_INCLUDED
 #define GYO_RENDER_LIGHTING_INCLUDED
 // The lights a lit material reads (render-pipeline declaration 19.3 point 6; the C++ side is
-// include/engine/render/ShaderAbi.hpp's GpuViewLighting and GpuPointLight, Design Invariant RD-4): two fragment
-// storage buffers after the material's sampled textures. A shader defines their registers before it includes this:
-// GYO_LIGHTING_VIEW_REGISTER t[its texture count] and GYO_LIGHTING_POINTS_REGISTER t[its texture count + 1]
-// (StandardMaterial's four textures: t4, t5). The Engine's lit materials and a game's lit shaders read the same.
+// include/engine/render/ShaderAbi.hpp's GpuView and GpuPointLight, Design Invariant RD-4): two fragment
+// storage buffers after the material's sampled textures: slot 0 the view (viewBuffer: the camera, its exposure and
+// curve, the lights' header and the directional lights), slot 1 the point and spot lights (pointLights). A shader
+// defines their registers before it includes this: GYO_LIGHTING_VIEW_REGISTER t[its texture count] and
+// GYO_LIGHTING_POINTS_REGISTER t[its texture count + 1] (StandardMaterial's four textures: t4, t5). The Engine's lit materials and a game's lit shaders read the same.
 #include "../include/engine/render/LightingLimits.h"
 
 #ifndef GYO_LIGHTING_VIEW_REGISTER
@@ -22,7 +23,7 @@ struct GpuDirectionalLight
     float4 colour;
 };
 
-struct GpuViewLighting
+struct GpuView
 {
     // x, y, z the camera's position; w its exposure (what the lit light is multiplied by).
     float4 cameraPositionExposure;
@@ -45,6 +46,6 @@ struct GpuPointLight
     float4 spotOffset;
 };
 
-StructuredBuffer<GpuViewLighting> viewLighting : register(GYO_LIGHTING_VIEW_REGISTER, space2);
+StructuredBuffer<GpuView> viewBuffer : register(GYO_LIGHTING_VIEW_REGISTER, space2);
 StructuredBuffer<GpuPointLight> pointLights : register(GYO_LIGHTING_POINTS_REGISTER, space2);
 #endif

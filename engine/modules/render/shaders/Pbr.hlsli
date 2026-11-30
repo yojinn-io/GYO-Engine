@@ -149,7 +149,7 @@ float3 PbrAmbient(PbrSurface s, float3 ambient, float occlusion)
 // apply_pbr_lighting: the directional lights, the point and spot lights, the ambient light).
 float3 PbrLight(PbrSurface s, float occlusion)
 {
-    const GpuViewLighting view = viewLighting[0];
+    const GpuView view = viewBuffer[0];
     float3 light = float3(0.0f, 0.0f, 0.0f);
     for (uint i = 0; i < view.counts.x; ++i)
     {

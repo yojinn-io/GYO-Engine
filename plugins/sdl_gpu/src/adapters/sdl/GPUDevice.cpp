@@ -345,7 +345,7 @@ struct GPUDevice::State {
     SDL_GPUBuffer* instances = nullptr;
     std::uint32_t instancesSize = 0;
     // The lights of the frame's 3D passes that have a lit draw (render-pipeline declaration 19.3 point 6; ShaderAbi.hpp's
-    // GpuViewLighting and GpuPointLight): two storage buffers per such pass, the k-th such pass of a frame in the k-th
+    // GpuView and GpuPointLight): two storage buffers per such pass, the k-th such pass of a frame in the k-th
     // pair, grown as needed and written once a frame (cycled). SDL binds a storage buffer whole (no offset), so each
     // pass has its own.
     struct LightBuffers {
@@ -715,7 +715,7 @@ struct GPUDevice::State {
         struct LightingUpload {
             std::size_t buffers = 0;
             std::uint64_t viewOffset = 0;
-            Abi::GpuViewLighting view{};
+            Abi::GpuView view{};
             std::uint64_t pointsOffset = 0;
             std::vector<Abi::GpuPointLight> points;
         };
@@ -946,7 +946,7 @@ struct GPUDevice::State {
             if (upload.points.empty()) upload.points.push_back(Abi::GpuPointLight{});
             frame.total = AlignUp(frame.total);
             upload.viewOffset = frame.total;
-            frame.total += sizeof(Abi::GpuViewLighting);
+            frame.total += sizeof(Abi::GpuView);
             frame.total = AlignUp(frame.total);
             upload.pointsOffset = frame.total;
             frame.total += upload.points.size() * sizeof(Abi::GpuPointLight);
@@ -1009,7 +1009,7 @@ struct GPUDevice::State {
         if (lightBuffers.size() < frame.lighting.size()) lightBuffers.resize(frame.lighting.size());
         for (const Frame::LightingUpload& l : frame.lighting) {
             LightBuffers& b = lightBuffers[l.buffers];
-            if (!EnsureBuffer(b.view, b.viewSize, sizeof(Abi::GpuViewLighting), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, error) ||
+            if (!EnsureBuffer(b.view, b.viewSize, sizeof(Abi::GpuView), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, error) ||
                 !EnsureBuffer(b.points, b.pointsSize, l.points.size() * sizeof(Abi::GpuPointLight), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, error)) {
                 return fail(error);
             }
@@ -1065,7 +1065,7 @@ struct GPUDevice::State {
         for (const Frame::LightingUpload& l : frame.lighting) {
             const LightBuffers& b = lightBuffers[l.buffers];
             const SDL_GPUTransferBufferLocation view{transfer, static_cast<std::uint32_t>(l.viewOffset)};
-            const SDL_GPUBufferRegion viewTo{b.view, 0, static_cast<std::uint32_t>(sizeof(Abi::GpuViewLighting))};
+            const SDL_GPUBufferRegion viewTo{b.view, 0, static_cast<std::uint32_t>(sizeof(Abi::GpuView))};
             SDL_UploadToGPUBuffer(copy, &view, &viewTo, true);
             const SDL_GPUTransferBufferLocation points{transfer, static_cast<std::uint32_t>(l.pointsOffset)};
             const SDL_GPUBufferRegion pointsTo{b.points, 0, static_cast<std::uint32_t>(l.points.size() * sizeof(Abi::GpuPointLight))};
