@@ -42,7 +42,7 @@ TEST_CASE("Overhead settings come from the product file and reject invalid value
     CHECK(settings.scaleMinimum == doctest::Approx(0.6));
     const std::string text = ProductSettingsText();
     for (const auto& [from, to, named] : std::vector<std::tuple<std::string, std::string, std::string>>{
-             {"\"version\": 1", "\"version\": 2", "version"},
+             {"\"version\": 2", "\"version\": 1", "version"},
              {"\"head_clearance_metres\": 0.35", "\"head_clearance_metres\": -0.1", "head_clearance_metres"},
              {"\"text_pixels\": 18", "\"text_pixels\": 0", "text_pixels"},
              {"\"color\": [1.0, 1.0, 1.0]", "\"color\": [1.0, 1.0]", "name.color"},

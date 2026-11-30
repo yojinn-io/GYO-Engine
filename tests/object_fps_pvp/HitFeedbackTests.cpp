@@ -53,11 +53,11 @@ TEST_CASE("Hit feedback settings come from the product file and reject invalid v
     CHECK(settings.hitMarker.color != settings.hitMarker.headColor);
     const auto text = ProductSettingsText();
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
-             {"\"version\": 2", "\"version\": 1"}, {"\"peak_alpha\": 0.35", "\"peak_alpha\": 0"},
+             {"\"version\": 3", "\"version\": 2"}, {"\"peak_alpha\": 0.35", "\"peak_alpha\": 0"},
              {"\"peak_alpha\": 0.35", "\"peak_alpha\": 1.5"}, {"\"dots\": 7", "\"dots\": 1"},
              {"\"seconds\": 0.25", "\"seconds\": -0.25"}, {"[0.85, 0.05, 0.05]", "[1.85, 0.05, 0.05]"},
              {"\"shake\"", "\"wobble\""}, {"\"hit_marker\"", "\"marker\""}, {"\"gap_pixels\": 6", "\"gap_pixels\": 0"},
-             {"\"head_color\": [1.0, 0.25, 0.2]", "\"head_color\": [1.0, 0.25]"}}) {
+             {"\"head_color\": [1.0, 0.85, 0.2]", "\"head_color\": [1.0, 0.85]"}}) {
         CAPTURE(to);
         auto changed = text;
         const auto at = changed.find(from);
