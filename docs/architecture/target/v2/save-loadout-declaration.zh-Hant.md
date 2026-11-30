@@ -16,6 +16,8 @@
 
 修訂 6（2026-12-01）：**決策點 G 已定為 G1**（HANDOFF `v8-arch-gyo2-save-loadout-g`；使用者在 side chat 的原話「照建議」，主會話轉告）：本批只做 Match 端入口 `SettleRounds` 與 `CarriedOut`，由測試驅動；真正發出「這局結束」的是帶來它的那一批（例：撤離點）；使用者知道在那之前聯機不寫回、撤離照舊算死亡。**決策點全部定完：A1、B2、C1、D2、E1、G1**；宣告仍待動工前核准。全文收尾檢查六點的寫法；敵對式檢查見第 14 節。
 
+修訂 7（2026-12-01）：敵對式檢查（Opus／high，脈絡分離）blocker 5、should 9、nit 2；blocker 全部修進宣告，should 採用 8 條、1 條交使用者確認，nit 全修。主要改了第 6.3 節（比對通過才上繳、每次建 `MultiGame` 都有進場清單、重送與放棄、Match 等待逾時、接手不等、待用清單以 Peer 為鍵、收據帶 `intact`、回覆帶 `peer`）、第 6.4 節（入座到寫檔的窗口）、第 6.5 節（`EndRound`、收據沒到時的結算、`fromHandIn`）、第 8.3、8.4 節（I1 測試、J-3 的預期變化）。處理表見第 15 節。
+
 出處：HANDOFF `v8-arch-gyo2-save-loadout-rules`、`-inventory-settlement`、`-inventory-i1-b`、`-inventory-i1-approved`（G1、H1）、`-inventory-i1-d`、`-weapon-switch-review-7`、`-unarmed-punch-a4-holster`、`-mode-config-u3`、`-authority-hash-not-fixed-needs`；統合宣告 `inventory-integration-declaration.zh-Hant.md`（#390 分支）S2、S3、S4、S5、S7、第 2.2 節；I1 宣告 `inventory-i1-declaration.zh-Hant.md` 第 3.4 節。
 
 ---
@@ -65,10 +67,10 @@
 ### 1.3 net 能給遊戲的訊息
 
 - **Match → Client 有**：`NetEntry::ServerMessage<M>`（`engine/modules/net/include/engine/net/Replication.hpp:971-995`）。在同一條 Ordered Reliable 上、跟在它那個 tick 的結構更新後面送；可以只送給一個 Peer（`recipient`，`src/Replication.cpp:828`）；Client 在那個結構套用之後才寫進 `Message<M>`（`net.zh-Hant.md:243`、`:254`）。產品還沒有人用（只有測試的 `DoorOpened`，`tests/common/net/ReplicationTests.cpp:581`）。
-- **Client → Match 沒有**：遊戲只有每 tick 的輸入（`NetEntry::Input<T>`，`Replication.hpp:1003`，Unreliable＋重複）。可靠通道只開兩條、都是 net 自用（`src/NetModule.cpp:171`）；可靠通道上的訊息種類固定（`src/Replication.cpp:69`：`Structure`、`Confirm`、`ServerMessage`、`Resync`、`Values`、`Inputs`）。背包研究已經記下這個缺口（`inventory-equipment-research.zh-Hant.md:322`「Engine 要解決：遊戲不能自己開通道」，原排在 I3）。
+- **Client → Match 沒有**：遊戲只有每 tick 的輸入（`NetEntry::Input<T>`，`Replication.hpp:1003`，Unreliable＋重複）。傳輸通道只開兩條（一條 Ordered Reliable、一條 Unreliable），都是 net 自用（`src/NetModule.cpp:171`）；net 的訊息種類固定（`src/Replication.cpp:69`：`Structure`、`Confirm`、`ServerMessage`、`Resync` 走可靠通道，`Values`、`Inputs` 走 Unreliable，`:66-68`）。背包研究已經記下這個缺口（`inventory-equipment-research.zh-Hant.md:322`「Engine 要解決：遊戲不能自己開通道」，原排在 I3）。
 - **握手**：`ConnectRequest`（`include/engine/net/Handshake.hpp:84-99`）帶 `userId` 與不透明的 `token`（Gateway 簽的進場憑證，D5）；握手封包是單一 datagram，請求補到最少 `kMinRequestDatagram`（`:147-150`）。
 
-### 1.4 I1 留給存檔批的入口（#390 head `dcf9d274`）
+### 1.4 I1 留給存檔批的入口（#390 head `dcf9d274`；2026-12-01 的 head `b1c9d8a7` 另有 `tests/object_fps_pvp/world/InventoryTests.cpp`，第 8.3 節）
 
 - `world/Carried.hpp:20-43`：`CarriedItem{item, slot, rounds, count}`（S7 的一件）、`CarriedRefusal{userId, item, slot, reason}`、Resource `CarriedAtEntry{byUser, refused}`；`HashValue` 是空的（`src/world/Carried.cpp:9`）＝不是判定資料。
 - `src/world/PvpWorld.cpp:796-813` `SpawnCarried`：生成玩家的同一個 System 裡照清單生成物品；**用完不拿掉** `byUser` 的那一份。
@@ -149,15 +151,21 @@
 | 單人撤離、模式說寫回 | 玩家現在身上的東西寫進「身上」 | 寫一次 |
 | 單人撤離、模式說不寫回 | 不改「身上」 | 只改戰績（局數 +1、死亡數加上這局的） |
 | 單人中途關遊戲、當機、死亡後重生再關 | — | 不寫；「身上」維持開局那份 |
-| 聯機：握手被拒、逾時、地圖不同（回大廳） | 沒入座 | 不寫 |
-| 聯機：Match 收到、入座、回「收到」 | 照清單生成物品 | 「身上」清空、拒絕的移到倉庫、局數 +1，寫一次 |
-| 聯機：Match 入座了、「收到」在路上時斷線，Client 沒重連 | Match：玩家與物品刪掉（離場＝死亡） | 不寫，「身上」還在（第 6.4 節的已知縫：沒有複製，因為物品刪掉不掉地上） |
-| 同上，但 Client 重連、再送同一個編號 | Match 認出這個編號用過：不再生成，空手入座，回「收到」（同一份拒絕） | 「身上」清空（東西已在上一條連線離場時沒了） |
-| 聯機：「收到」之後斷線、當機、Esc | Match：玩家與物品刪掉 | 不再寫（「身上」已空） |
-| 聯機：收到「收到」但寫檔失敗 | Client 主動離開這一局（＝死亡，Match 刪掉物品） | 檔案還是舊的、「身上」還在；不會兩邊都有 |
+| 聯機：握手被拒、逾時 | 沒入座 | 不寫 |
+| 聯機：內容比對不合（模式、規則含 `result`、角色、地圖、scene、牆） | Client 不上繳（比對通過才送），照現在回去 | 不寫 |
+| 聯機：`--connect` 直連、或同一個 Match 換模式地圖重建 | 前者讀檔、新編號；後者沿用同一份進場清單與編號 | 照一般流程 |
+| 聯機：Match 收到、入座、回收據 | 照清單生成物品 | 「身上」清空、拒絕的移到倉庫、局數 +1，寫一次 |
+| 聯機：收據被連線拒收（沒送到） | Client 重送同一個編號，Match 回原本的收據（`intact = true`） | 照上一列，只寫一次 |
+| 聯機：重送到放棄時間還沒有收據 | Client 主動離開 | 不寫 |
+| 聯機：Match 等清單逾時 | Match 關掉連線 | 不寫 |
+| 聯機：Match 入座了、收據在路上時斷線，Client 沒重連 | Match：玩家與物品刪掉（離場＝死亡） | 不寫，「身上」還在（第 6.4 節的已知縫：沒有複製，因為物品刪掉不掉地上） |
+| 同上，但 Client 重連、再送同一個編號 | Match 認出這個編號用過：不再生成，空手入座，回收據（同一份拒絕、`intact = false`） | 「身上」清空（東西已在上一條連線離場時沒了）；之後不寫回的結算也不還原 |
+| 聯機：收據之後斷線、當機、Esc | Match：玩家與物品刪掉 | 不再寫（「身上」已空） |
+| 聯機：收到收據但寫檔失敗 | Client 主動離開這一局（＝死亡，Match 刪掉物品） | 檔案還是舊的、「身上」還在；不會兩邊都有 |
 | 聯機：同一使用者已在場上，又從別的 Client 上繳另一個編號 | 整份拒絕 | 那個 Client 把整份移到倉庫（不丟、不複製） |
 | 這局結束（之後的規則）、模式說寫回 | Match 送 `CarriedOut`、同時拿掉玩家與物品 | 「身上」＝結果 |
-| 這局結束、模式說不寫回（sandbox，D2） | 同上 | 「身上」回到進場那份（扣掉進場時被拒、已移到倉庫的件） |
+| 這局結束、但收據一直沒到 | 同上 | 收據那一步與結果同一次寫；結果取代進場清單、不移到倉庫 |
+| 這局結束、模式說不寫回（sandbox，D2） | 同上 | `fromHandIn` → 「身上」回到進場那份（扣掉被拒、已移到倉庫的件）；空手再入座的 → 「身上」空 |
 | 這局結束那一刻斷線 | 結果沒到 | 不寫，東西沒了（P4） |
 | 存檔讀不了（壞掉、比這版新） | 不讓進場（單機、聯機都一樣），房間顯示原因 | 不寫（不覆蓋讀不了的檔） |
 
@@ -194,6 +202,7 @@ class NetEntry {
 - **登記**：`M` 由作者在兩端登記成 Message（照 `ServerMessage`）；`FromPeer<M>` 由 `NetEntry` 在伺服器登記（作者不必知道這個型別怎麼登記）。
 - **協議**：`kNetProtocolVersion` 5 → 6（可靠通道多一個種類，舊 Client 要被 `ProtocolMismatch` 擋下）；協議雜湊收 Client 訊息的名字、順序、codec 版本，和伺服器訊息分開算（方向不同，同名不會撞）。
 - **大小**：一則訊息走可靠通道的分片（`Connection.hpp:21-25` 的 pieces），上限照現有的 `maxMessageBytes`；不另設。
+- **送不出去與過期**：連線拒收（佇列滿、太大）時計數（新計數）、不重送——和 `ServerMessage` 的 `reliableRejected` 同一種語意；要送到由產品重送（第 6.3 節的上繳就是這樣）。每則帶 World 世代與 epoch，伺服器照 `Inputs` 的做法丟掉過期的（`Replication.cpp:1997-2003` 的退路、`:247-258` 對 `Confirm` 的檢查），計進現有的理由。伺服器換 World 時 Client 不會再收到 `PeerConnected`（`NetModule.cpp:78-89` 對 `:105-110`），所以產品不能只在連線建立時送一次。
 - **順序**：同一條可靠通道上，Client 訊息照寫入順序到；和輸入（Unreliable）之間不保證先後（Unity `IRpcCommand.cs:75-79` 同樣聲明）。
 - **不做**：請求編號與冪等是遊戲的（遊戲把編號放在 `M` 裡，第 6.3 節）；net 只保證傳輸層不重複（NT-3 現有）。不回滾、不進 digest：Client 訊息不是輸入，不綁 tick（要綁 tick、要預測的走輸入，背包研究第 39 行的分法）。
 
@@ -274,52 +283,67 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
 
 | 訊息 | 方向 | 內容 | 走 |
 |---|---|---|---|
-| `HandInCarried` | Client → Match | `request`（uint64，這次進場的編號，Client 進場時隨機取）、`items`（`CarriedItem` 的清單） | `NetEntry::ClientMessage`（第 5 節） |
-| `CarriedReceived` | Match → 那一個 Client | `request`、`refused`（被拒的件：清單裡的位置＋原因文字） | `NetEntry::ServerMessage`，`recipient`＝那個 Peer |
-| `CarriedOut` | Match → 那一個 Client | `items`（`CarriedItem` 的清單：這局帶出來的身上） | 同上 |
+| `HandInCarried` | Client → Match | `request`（uint64，這次進場的編號，Client 取一次、同一局不換）、`items`（`CarriedItem` 的清單） | `NetEntry::ClientMessage`（第 5 節） |
+| `CarriedReceived` | Match → 送出上繳的那個 Client | `peer`（**不上 wire**，只給 `recipient` 用）、`request`、`intact`（true＝這條連線控制的玩家身上就是照這份清單生成的那一份；false＝這次沒有生成，見下表）、`refused`（被拒的件：清單裡的位置＋原因文字） | `NetEntry::ServerMessage`，`recipient`＝`[](const CarriedReceived& m) { return m.peer; }` |
+| `CarriedOut` | Match → 那個玩家的 Client | `peer`（不上 wire）、`request`、`refused`（同收據，收據沒到時 Client 從這裡補）、`items`（這局帶出來的身上）、`fromHandIn`（true＝這個玩家的身上是從這次上繳生成、一直延續下來的；false＝空手再入座之後的） | 同上 |
 
+- **收件者**：`ServerMessage` 的 `recipient` 只看訊息內容（`Replication.hpp:975-976`、`:685`），所以兩種回覆都帶 `peer` 欄；codec 不寫它（Client 收到的 `peer` 是 0，Client 不讀它）。
 - **wire 上用字串的 `id` 與格名**（不用表的索引）：被拒的一件可能是 Match 的表裡沒有的 `id`，索引表示不了；三個用處同一份資料（P10）。長度上限：`id` 64 bytes、格名 32 bytes（S2、S5 的上限），件數用 u16。這是 wire 的安全上限，不是玩法的數量（P13）。
+- **`ServerMessage` 不保證送到**：被連線拒收時只計 `reliableRejected`、不重送（`Replication.cpp:836-840`；`net.zh-Hant.md:243`）。所以收據可能不到，Client 用「重送上繳＋Match 冪等地再回」補（下面 Client 第 3 點、Match 的表）。
 
-**Client（`MultiGame` 的 Sim World，net client 角色）**：
-1. 進場前（房間按開始、換到 `MultiGame` 之前）`ReadSave`；失敗 → 不進、顯示原因。成功 → 記住進場清單（`carried`）與新的 `request`，放在 Frame World 的 Resource（例 `EntryCarried{request, items, refused}`），這一局結束或離開時丟掉。進場清單有兩個用處：每次連線上繳時送它（第 2 點）；這局結束、模式說不寫回時，用它把「身上」還原（第 6.5 節，D2）。只在記憶體：當機時沒了，這和「當機＝死亡＝全丟」一致，不另寫磁碟。
-2. 每次這一局的連線建立（Client 的 `PeerConnected`；重連也是）→ 寫 `HandInCarried{request, items}`（同一局永遠同一個 `request`、同一份清單）。
-3. 收到 `CarriedReceived`，`request` 相同、而且這一局還沒處理過 → 交給 Frame World 寫檔：`carried` 清空、`refused` 那幾件移到 `stash`、局數 +1（第 6.7 節）。寫成功 → 繼續玩；**寫失敗 → 主動離開這一局**（回大廳、顯示原因）。之後再收到的 `CarriedReceived` 不理。
-4. Sim World 收訊息、Frame World 寫檔，中間照現在 `ClientView` 的交換（`ClientWorld.hpp:17` 一帶的說明）；寫檔不在 Sim World 的執行緒做。
+**Client（`MultiGame`，net client 角色；讀檔、寫檔在 Frame World，收送訊息在 Sim World，中間照 `ClientView` 的交換，`ClientWorld.hpp:17` 一帶）**：
+1. **進場清單**（Frame World 的 Resource `EntryCarried{request, items, receipt}`）。每次建 `MultiGame` 時：
+   - `ScreenChange` 帶著上一個 `MultiGame` 的 `EntryCarried`（新欄 `entry`）→ 沿用，不重讀檔、不換 `request`。只有「同一個 Match 換模式或地圖重建」這條路會帶（`ClientWorld.cpp:1734-1741` 的 `LeaveOnEnd`，同一個 `connect`）。
+   - 沒帶 → `ReadSave`、新的 `request`。包含三條路：房間按開始、`--connect` 在 splash 之後直接進（`client_main.cpp:757`）、離開後再進新的一局。讀不了 → 不進，回上一個畫面（房間、大廳；`--connect` 時回主選單）並顯示原因。
+   - 這一局結束或離開時丟掉。只在記憶體：當機時沒了，這和「當機＝死亡＝全丟」一致，不另寫磁碟。
+2. **什麼時候送**：**內容比對通過之後**才送——`MatchInfo` 已經到（`arenaId` 不是空的、`wallsDigest` 不是 0）、自己的地圖載完（`MapStage::Done`），而且 `FollowMatchContent`（`PvpWorld.cpp:828-857`）比完是 `None`。比對不合時一件都沒交出去，存檔原封不動（`LeaveOnEnd` 照現在回去）。`MatchInfo` 是複製的 Resource，入座前就送給每個 Peer（`Replication.cpp:599`、`:844`），所以「等比對」不會和「Match 等清單才入座」互相卡住。
+3. **送與重送**：每條連線（重連也算）都要拿到一份這條連線的收據。比對通過後送 `HandInCarried{request, items}`；每 `handInResendSeconds` 秒（`ClientOptions`，預設 1 秒）沒拿到就再送一次，同一個 `request`、同一份清單。從第一次送算起 `handInGiveUpSeconds`（預設 10 秒，照 net 的 `timeoutAfter`）都沒拿到 → 主動離開這一局、顯示原因。這時存檔還沒動；Match 若已入座，連線結束時刪掉玩家與物品，所以不會兩邊都有。
+4. **收據**：這一局**第一次**拿到的收據（`request` 相同）→ 寫一次檔：`carried` 清空、`refused` 那幾件移到 `stash`、局數 +1（第 6.7 節）；記下 `intact`。之後拿到的收據只停止重送，不寫檔。寫失敗 → 主動離開這一局（回去、顯示原因；Match 會刪掉物品，存檔還是舊的）。
 
 **Match**：
-1. 新 System `TakeHandIns`（`Main`／`Update`，在 `SeatPlayers` 之前）讀 `Message<FromPeer<HandInCarried>>`，每則照這個表：
+- **選項**（`MatchWorldOptions`）：`waitForHandIn`（預設 `false`＝I1 現在的行為：連上就入座，沒有清單＝空手，測試與 A/B 經 `carried` 給清單）；`match_main.cpp` 設 `true`。`handInTimeoutSeconds`（預設 15 秒，照 net 的 `handshakeTimeout`）。
+- **等待與收據的狀態**（`SeatedPlayers`，`HashValue` 空）：等著的連線（Peer → 從哪個 tick 開始等）；上繳到、還沒用的清單，**以送出的 Peer 為鍵**（不以 `userId`，同一使用者兩條連線先後上繳不會互相蓋掉）；每個使用者這一場用過的 `request`、它的拒絕、由它生成的玩家（`entryPlayer`）；已結算的 `request`。
+- 新 System `TakeHandIns`（`Main`／`Update`，在 `SeatPlayers` 之前）讀 `Message<FromPeer<HandInCarried>>`，每則（送出的 Peer P、使用者 U、編號 R）照這個表：
 
 | 情況 | 做什麼 |
 |---|---|
-| 這個使用者用過這個 `request`（這一場裡） | 不再生成；那個使用者若沒有玩家，放一份**空**清單讓他入座；回同一份 `CarriedReceived`（記下的拒絕） |
-| 這個使用者在場上、`request` 不同 | 整份拒絕（每件原因「already seated」），回 `CarriedReceived` |
-| 其他 | `CarriedAtEntry.byUser[userId]` ＝ `items`，記下 `request` |
+| R 是 U 已結算的 `request` | 不理（這一局已經結束，Client 收到 `CarriedOut` 後也不再看收據） |
+| R 是 U 用過的 `request` | 不再生成。P 控制的玩家是 `entryPlayer` → 回原本的收據、`intact = true`（收據丟了的情形）。P 沒有玩家、U 也沒有活著的玩家 → 讓 P 空手入座，回原本的拒絕、`intact = false`（東西已經在上一條連線離場時沒了）。其他（P 控制的是空手再入座的玩家）→ 回原本的拒絕、`intact = false` |
+| U 有玩家、R 不同 | 整份拒絕（每件原因「already seated」），回給 P，`intact = false` |
+| 其他 | 存成 P 的待用清單 |
 
-2. `SeatPlayers` 改兩處：
-   - **入座的條件**：`PeerConnected` 時那個使用者已經有清單（上繳到了，或測試與 A/B 經選項給的）才入座；還沒有的連線先等著（記在 `SeatedPlayers`），等清單到了的那一幀入座。沒有逾時（卡片自判，第 12.1 節）。
-   - **清單用一次**：`SpawnCarried` 用完 `byUser[userId]` 就拿掉（Match 不留玩家資料，P5；也避免玩家被刪後重連時再生成一次——I1 現在會，第 1.4 節）。拒絕照 I1 記進 `refused`，同一 System 寫 `CarriedReceived`（`recipient`＝這個 Peer）。
-3. **記下的 `request`**：每個使用者這一場最後一個用過的 `request` 與它的拒絕，留到 Match 結束。它是協議的收據，不是玩家的物品資料（P5 的「不留玩家資料」指的是存檔內容）。
-4. **離場**：`SeatPlayers` 刪掉沒人接手的玩家時（`PvpWorld.cpp:895`），**同一個 System 也刪掉他身上的物品**（`HeldItems`）。理由：離場＝死亡＝全丟（P3）；物品刪掉、不掉在地上，所以「收到」在路上遺失時也沒有複製（第 4 節）。I2（#401 第 4.8 節）也查到這個缺口，建議 I1 處理、I1 沒處理就 I2 第 1 步做（同一個做法）；所以本批開工時先看 I1、I2 合併後的程式：已經有了，本批只加第 8.1 節的案例，不重寫。死亡掉落、撤離時的物品處理 I2 已排到「背包／容器／搜屍（I4 起）」那段（`-inventory-i2-q4`）；到時若改成「離場也掉在地上」，要一起看第 6.4 節的複製路。
+- `SeatPlayers` 改三處：
+  - **接手不等**：同一使用者的新連線接手既有玩家（同一幀結束的、或還開著的舊連線，`PvpWorld.cpp:829-896` 現有的兩條路，使用者 11-25 的決定，`ReplaceTests.cpp:82`）照現在立刻接手，不看清單。
+  - **新入座**：`waitForHandIn = false` 照現在（`byUser` 的清單或空手）。`true` 時，P 有待用清單才入座、生成物品；沒有就記成等著，等清單到的那一幀入座。等超過 `handInTimeoutSeconds` → Match 關掉這條連線（理由寫明；Client 回去，存檔沒動）。偏離 Unity 的只有「連線照舊建立、等的是入座」，逾時照 Unity 的核准逾時（`NetworkStreamConnectionComponent.cs:121`）。
+  - **清單用一次**：用完就拿掉（待用清單、`byUser` 的那一份都一樣；Match 不留玩家資料，P5；也修掉 I1 重連再生成的問題，第 1.4 節）。生成時才記成「用過」（記錄 R、拒絕、`entryPlayer`），同一 System 回收據給 P、`intact = true`。拒絕照 I1 記進 `refused`。
+- **離場**：`SeatPlayers` 刪掉沒人接手的玩家時（`PvpWorld.cpp:895`），**同一個 System 也刪掉他身上的物品**（`HeldItems`）。理由：離場＝死亡＝全丟（P3）；物品刪掉、不掉在地上，所以收據遺失時也沒有複製（第 4 節）。I2（#401 第 4.8 節）也查到這個缺口，建議 I1 處理、I1 沒處理就 I2 第 1 步做（同一個做法）；所以本批開工時先看 I1、I2 合併後的程式：已經有了，本批只加第 8.1 節的案例，不重寫。死亡掉落、撤離時的物品處理 I2 已排到「背包／容器／搜屍（I4 起）」那段（`-inventory-i2-q4`）；到時若改成「離場也掉在地上」，要一起看第 6.4 節的複製路。
+- **記下的狀態留到 Match 結束**：它們是協議的收據，不是玩家的物品資料（P5 的「不留玩家資料」指的是存檔內容）。
 
-**ServerMessage 的順序保證**：`CarriedReceived` 跟在入座那個 tick 的結構更新後面到（第 1.3 節），所以 Client 收到時，玩家與物品已經在 Client 的 World 裡。
+**順序**：`CarriedReceived` 跟在入座那個 tick 的結構更新後面送（第 1.3 節），送到時玩家與物品已經在 Client 的 World 裡；送不到時照上面的重送補。
 
 ### 6.4 斷線、當機的語意（聯機）
 
-- **「收到」之前**：存檔沒動。Match 那邊若已入座，連線結束時玩家與物品刪掉。
-- **「收到」之後**：存檔的「身上」已空；任何離開（斷線、當機、Esc、強制關閉）都一樣：Match 刪掉玩家與物品，Client 不再寫物品。
+- **收據之前**（包括內容比對不合、握手被拒、逾時、放棄重送、Match 的等待逾時）：存檔沒動。Match 那邊若已入座，連線結束時玩家與物品刪掉。
+- **收據之後**：存檔的「身上」已空；任何離開（斷線、當機、Esc、強制關閉）都一樣：Match 刪掉玩家與物品，Client 不再寫物品。
 - **已知縫**（P14 原型接受，寫明）：
-  - 「收到」在路上、Client 再也不連回來：Match 刪了物品、Client 的「身上」還在 → 玩家**保住**東西（不是複製：Match 那份已刪）。只有離場的物品掉在地上、又被別人撿走時才會變成複製，所以第 6.3 節選「刪掉」；之後 I4 段若改成「離場也掉」，這條縫要一起處理。
+  - 收據在路上、Client 再也不連回來（或放棄重送）：Match 刪了物品、Client 的「身上」還在 → 玩家**保住**東西（不是複製：Match 那份已刪）。只有離場的物品掉在地上、又被別人撿走時才會變成複製，所以第 6.3 節選「刪掉」；之後 I4 段若改成「離場也掉」，這條縫要一起處理。
+  - **入座到 Client 寫檔成功之間的窗口**：Match 一入座就收這個玩家的輸入；這段時間裡 Client 當機，存檔還有「身上」、Match 那份會在離場時刪掉，所以現在不會複製。可是一旦有了把物品交出去的方法（I4 的丟下、交給別人），在這段窗口交出去再當機就會複製。I4 段要處理（例：寫檔成功前不收交出物品的操作）；本批不擋輸入。
   - 同一個資料目錄同時開兩個 Client：沒有檔案鎖，後寫的蓋掉先寫的（卡片自判）。
   - 存檔在玩家電腦上，可以手改（使用者已接受）。
 
 ### 6.5 這局結束與結算回傳
 
-- **Match 端入口**：Resource 或訊息「這個使用者的這局結束了」由遊戲或地圖的規則寫（P7、P9；決策點 G 已定 G1，`-save-loadout-g`：本批不寫死誰寫、出貨的遊戲裡暫時沒有人寫，由測試驅動；第一個寫的是帶來「這局結束」的那一批，例：撤離點）。在那之前，聯機的撤離照舊＝離開＝死亡、不寫回。新 System `SettleRounds`（`Main`／`Update`）對每個：
+- **Match 端入口**（決策點 G 已定 G1，`-save-loadout-g`）：World 訊息 `EndRound{userId}`（遊戲的 Message）由遊戲或地圖的規則寫（P7、P9）。本批不寫死誰寫；出貨的遊戲裡暫時沒有人寫，由測試驅動；第一個寫的是帶來「這局結束」的那一批（例：撤離點）。在那之前，聯機的撤離照舊＝離開＝死亡、不寫回。新 System `SettleRounds`（`Main`／`Update`，在 `SeatPlayers` 之後）對每個：
   1. `CarriedOf(world, 玩家)`：走玩家的 `HeldItems`，每件 → `CarriedItem{Item 的定義的 id, ItemIn.slot 的格名, Magazine.rounds, Stack.count}`，照 S5 的格序排（不照 `HeldItems` 的順序，統合 S4）。拳頭不是物品實體，不會出現（P11）。
-  2. `CarriedOut{items}` 送給那個玩家的 Peer。
-  3. 同一個 System 刪掉玩家與他的物品（結果送出之後，World 裡不能再有會變的那份）。
-- **Client**：收到 `CarriedOut` → Frame World 讀模式的「寫不寫回」：寫回 → `carried` ＝ `items`；不寫回（D2，`v8-arch-gyo2-save-loadout-d`：這局不改存檔）→ `carried` ＝ 進場清單扣掉 `CarriedReceived` 的 `refused` 那幾件（被拒的件在「收到」時已移到倉庫，再放回「身上」就變成兩份），`items` 不用。戰績照第 6.7 節（死亡數同一次寫；E1）。寫一次，然後離開這一局（回大廳）。若寫的時候 `carried` 不是空的（只會在同一資料目錄開兩個 Client 時發生），原本的移到 `stash`，不丟。
-- **單機**同一個 `CarriedOf`、同一個「寫不寫回」的讀法（第 6.2 節第 3 點）。單機與聯機的「不寫回」結果相同：「身上」＝進場那份扣掉被拒的件。
+  2. `CarriedOut{peer, request, refused, items, fromHandIn}` 送給那個玩家的 Peer；`fromHandIn`＝這個玩家是不是 `entryPlayer`。
+  3. 同一個 System 刪掉玩家與他的物品（結果送出之後，World 裡不能再有會變的那份），拿掉 `SeatedPlayers.byPeer` 的那一筆與 Peer 的 `PeerControls`（之後連線結束時不會再刪一次），把 R 記成已結算（重送的上繳不再入座，第 6.3 節的表）。
+- **Client**：收到 `CarriedOut`（`request` 相同）→ Frame World 寫一次檔，然後離開這一局（回大廳）：
+  - **收據還沒處理過**（收據丟了）：先補收據那一步（`refused` → `stash`、局數 +1），而且這時存檔的 `carried` 就是進場清單，下面的結果**取代**它、不移到倉庫（移過去就變成兩份）。
+  - **寫回**：`carried` ＝ `items`。
+  - **不寫回**（D2，`v8-arch-gyo2-save-loadout-d`：這局不改存檔）：`fromHandIn` 為 true → `carried` ＝ 進場清單扣掉 `refused` 那幾件（被拒的件已在倉庫，再放回就變成兩份）；false → `carried` 空（進場那份已在中途的離場裡沒了，P3「不恢復」）。`items` 不用。
+  - 戰績照第 6.7 節（死亡數同一次寫；E1）。
+  - 收據已處理過、`carried` 卻不是空的（只會在同一資料目錄開兩個 Client 時發生）→ 原本的移到 `stash`，不丟。
+- **單機**同一個 `CarriedOf`、同一個「寫不寫回」的讀法（第 6.2 節第 3 點）。單機沒有中途的離場，所以單機的「不寫回」一律是「進場那份扣掉被拒的件」，和聯機 `fromHandIn` 為 true 時相同。
 - **中途離開**（聯機）不是這局結束：照 P3 是死亡、全丟，不論模式寫不寫回（D2 的「還原」只在收到 `CarriedOut` 時做）。
 - **「寫不寫回」的設定**（決策點 C 已定 C1，`v8-arch-gyo2-save-loadout-c`）：模式規則表的新種類 `result`。
   - **檔**：`assets/object_fps_pvp/rules/` 下，`{ "version": 1, "write_back": true }`。兩個模式的值相同就共用一個檔（照 `movement_rules.json` 的共用法）；不同就各一個（`core_pvp` 填 `true`，PvP 的結果是要帶出去的；`sandbox` 填 `false`，D2 已定，`-save-loadout-d`）。值不同，所以兩個檔：`rules/result_write_back.json`（`core_pvp`）、`rules/result_no_write_back.json`（`sandbox`）。
@@ -349,8 +373,8 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
 |---|---|---|
 | 單機 | 這局結束（撤離）時 +1，和「身上」同一次寫；不論寫不寫回 | 同一次寫，加上這局的（`ClientView::deaths`，現有） |
 | 單機中途離開、當機 | 不加（現在的行為：只有撤離才記） | 不加 |
-| 聯機 | 收到 `CarriedReceived` 時 +1，和清空「身上」同一次寫（進了場才算一局） | Client 數自己玩家的死亡（新的 Frame 計數，照 `CountLocalDeaths` 的判法、`PvpWorld.cpp:124` 的 `CountDeath`，讀複製來的 `PlayerCombat`）；離開這一局時寫：收到 `CarriedOut` 時和「身上」同一次寫，正常離開（Esc、連線結束回大廳）時另寫一次、只動 `deaths` |
-| 聯機當機 | 已在「收到」時加過 | 這一局的沒記到（使用者知情接受：從 Match 權威變成盡量記） |
+| 聯機 | 收到 `CarriedReceived` 時 +1，和清空「身上」同一次寫（進了場才算一局） | Client 數自己玩家的死亡（新的 Frame 計數，照 `CountLocalDeaths` 的判法、gyo2 `82b0f9f2` 的 `PvpWorld.cpp:124`（I1 `dcf9d274` 上是 `:135`）的 `CountDeath`，讀複製來的 `PlayerCombat`）；離開這一局時寫：收到 `CarriedOut` 時和「身上」同一次寫，正常離開（Esc、連線結束回大廳）時另寫一次、只動 `deaths` |
+| 聯機當機 | 已在收據時加過 | 這一局的沒記到（使用者知情接受：從 Match 權威變成盡量記） |
 
 - 每次寫都是「讀現在的檔 → 改 → 整份寫」，不蓋掉別的欄。
 - 大廳與單人房讀本機存檔顯示，文字照現在（大廳「戦績：出撃 n 回・死亡 n 回」、「まだありません」；單人房「出撃 n 回・死亡 n 回」），只是來源從 Gateway／`solo-save.json` 換成 `save.json`；讀不了時顯示原因（照第 6.1 節）。大廳不再每 5 秒問 Gateway，在進大廳時讀一次。
@@ -360,7 +384,7 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
 
 ### 6.8 存檔不進每幀狀態，不影響回滾與權威 digest
 
-- 存檔只在進場讀一次、在這局結束（或「收到」）寫一次；都在 Frame World，不在固定步裡。
+- 存檔只在進場讀一次、在這局結束（或收據）寫一次；都在 Frame World，不在固定步裡。
 - `CarriedAtEntry` 的 `HashValue` 是空的（I1，`Carried.cpp:9`），`SeatedPlayers` 新加的等待與收據也不進 hash；進 digest 的只有生成出來的物品實體（I1 已經算進）。
 - 兩個訊息（`CarriedReceived`、`CarriedOut`）在 Client 上不回滾：`DeliverServerMessages` 標 `OneEndOnly`、在 `PreUpdate`，不在回滾重算的範圍；`HandInCarried` 不是輸入。
 - `CarriedOf` 只讀。
@@ -446,6 +470,17 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 - `SettleRounds` → `CarriedOut` 內容＝離開前身上的（格序、彈匣、疊數）；Match 同一 tick 沒有那個玩家與物品；Client 照「寫回」寫 `items`；照「不寫回」（D2）寫進場清單扣掉被拒的件，`items` 不進存檔。
 - D2 的邊角：進場時有一件被拒、這局結束且不寫回 → 那一件只在倉庫、不回「身上」（不變成兩份）；不寫回時中途離開 → 「身上」仍是空的（全丟）；不寫回時 Client 在結束前當機 → 「身上」空的（進場清單只在記憶體）。
 - 戰績：收到 `CarriedReceived` → `games` +1；死亡兩次後正常離開 → `deaths` +2、其他欄不變；收到 `CarriedOut` → `deaths` 和「身上」同一次寫；Client 在離開前被關掉 → 這局的 `deaths` 沒加（寫明的取捨）。
+- `waitForHandIn = true`：連上後、比對通過前 Match 沒有這個玩家；Client 比對通過才送 `HandInCarried`。
+- 內容比對不合（例：只差 `result.write_back`、只差 `rulesDigest`）→ Client 沒送上繳、存檔沒被改（比對修改前後的 bytes）。
+- `--connect` 直連（不經房間）→ 讀檔、上繳、入座；同一個 Match 換模式地圖重建 → 沿用同一個 `request`、同一份清單，Match 不再生成第二份。
+- 收據被丟掉（測試讓那一則 `ServerMessage` 不到）→ Client 重送 → Match 回原本的收據、`intact = true` → 只寫一次檔、物品實體數守恆。
+- 一直沒有收據 → `handInGiveUpSeconds` 後 Client 離開、存檔沒被改；Match 刪掉已入座的玩家與物品。
+- 等清單逾時 → Match 關掉連線、Client 回去、存檔沒被改。
+- 同一使用者兩條連線先後上繳 → 各自的清單不互蓋，收據送回各自送出的連線。
+- 接手：同一端點的新握手在同一幀接手玩家，不等清單（`ReplaceTests.cpp:82` 的情形）。
+- 收據沒處理就收到 `CarriedOut` → 收據那一步與結果同一次寫、結果取代進場清單、倉庫只多被拒的件。
+- 空手再入座後結算、模式不寫回 → `fromHandIn = false` → 「身上」空，不還原。
+- 結算後同一個 `request` 重送 → Match 不理、不再入座；`SeatedPlayers.byPeer` 沒有那一筆，之後連線結束不再刪一次。
 - 收到 `CarriedReceived` 但寫檔失敗（測試給一個寫不了的路徑）→ Client 離開這一局，檔案是舊的。
 - 拳頭（#397 合併後才有）不在 `CarriedOut` 裡：#397 若先合，本批補一案；若後合，交給 #397（第 10 節）。
 
@@ -456,12 +491,13 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 
 ### 8.2 突變（`games/object_fps_pvp/docs/mutations.json`、`docs/architecture/target/v2/scripts/net_mutations.json`；D184：只跑新的與相關的）
 
-新增約 22 個（前綴 `sv-`、`nc-`）：
-- net：Client 訊息不交給連線；伺服器不寫 `FromPeer`；`peer` 或 `userId` 填錯；沒連上時不計數；協議雜湊不收 Client 訊息；`Malformed` 不計數。
+新增約 34 個（前綴 `sv-`、`nc-`）：
+- net：Client 訊息被拒收時不計數；過期的世代或 epoch 照收；Client 訊息不交給連線；伺服器不寫 `FromPeer`；`peer` 或 `userId` 填錯；沒連上時不計數；協議雜湊不收 Client 訊息；`Malformed` 不計數。
 - 存檔：讀時不檢查 `version`；0 的欄照寫；倉庫寫出 `slot`；讀不了時照樣進場；讀不了時覆蓋檔案。
 - 上繳：入座不等清單；清單用完不拿掉；用過的 `request` 再生成一次；在場上的使用者另一個 `request` 照收；離場不刪物品；寫檔失敗不離開；被拒的件不移到倉庫。
+- 上繳的時序與冪等（敵對式檢查後加）：比對前就送；不重送；沒有放棄時間；Match 不等逾時；用過的 `request` 回 `intact = true` 給空手再入座的連線；待用清單以 `userId` 為鍵；收據送給被入座的而非送出的連線；接手也等清單；`CarriedOut` 前收據沒處理時把進場清單移到倉庫；`fromHandIn = false` 時照樣還原；結算後重送又入座。
 - 結算：`CarriedOf` 照 `HeldItems` 的順序而非格序；結果送出後不刪玩家；Client 不看「寫不寫回」；不寫回時寫 `items` 而不是進場清單；不寫回時還原整份進場清單（含被拒的件）；不寫回時寫空清單（忘了進場清單）。
-- 戰績：「收到」時不加局數；正常離開時不寫死亡數；不寫回時連戰績也不寫；寫戰績時蓋掉「身上」。
+- 戰績：收據時不加局數；正常離開時不寫死亡數；不寫回時連戰績也不寫；寫戰績時蓋掉「身上」。
 - 模式：`result` 不必填（沒有就當寫回）；`write_back` 不進 `rulesDigest`；不檢查 `write_back` 的型別。
 
 拿掉的：find 在 `PlayerSave.cpp`、`SaveSync.cpp`、`MatchSaves.cpp` 的條目，與 `LobbyScreen.cpp`、`Gateway.cpp` 裡讀戰績的條目（第 8.3 節）。
@@ -471,11 +507,13 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 | 改的判定 | 守過的性質 | 放鬆的面 | 收緊的面 | 放鬆的性質是否仍被別的判定守住 | 根據與證據 |
 |---|---|---|---|---|---|
 | 刪 `PlayerSaveTests`、`SaveSyncTests`、`world/SavesTests`、Go `saves_test.go` 與相關突變 | Match 讀寫存檔服務的格式、冪等、重試、離場寫回 | 這些行為整個不存在了（使用者撤掉 D7） | — | 不需要：性質所屬的功能被使用者拿掉；存檔的正確性改由第 8.1 節「存檔檔案」「單機」「聯機」守 | HANDOFF `-save-loadout-rules`（存檔服務選 A） |
-| `gateway_test.go:45`、`stack_test.go:343-348`：`GET /v1/saves/me` 從 200 改成 404 | Gateway 只讓玩家讀自己的存檔、不讓寫 | 讀的路沒了 | 「沒有這條路」本身變成判定 | 寫的路（`PUT` 404）照舊被判；讀的需求改由本機存檔滿足 | 同上 |
-| `ClientTests.cpp:2248`、`:2774`：大廳讀戰績從 Gateway 改成本機存檔 | 大廳顯示戰績 | 不再驗 Gateway 呼叫的組成 | 驗本機存檔的值顯示正確 | 呼叫組成的其他判定（房間列表等）不動 | 同上、決策點 E |
+| `gateway_test.go:45-53`（`/v1/saves/me` 的轉發）整案拿掉；`stack_test.go:343-348`：`GET /v1/saves/me` 從 200 改成 404 | `gateway_test.go`：轉給存檔服務的請求帶 session 的使用者、不帶名字（轉發標頭）；`stack_test.go`：GET 200、PUT 404 | 轉發標頭的判定隨路由一起沒了；讀的路沒了 | 「沒有這條路」（GET 也 404）變成判定 | 轉發標頭這個性質，在其他還留著的轉發路由（房間）的 Gateway 測試裡照舊被判，本批不動那些案例；PUT 404 照舊 | 決策紀錄 `-save-loadout-rules`（存檔服務選 A） |
+| `ClientTests.cpp:2248`、`:2752-2778`（`[pvp-gw-calls-waited]`）：大廳讀戰績從 Gateway 改成本機存檔 | 大廳顯示戰績；**GatewayClient 的呼叫會排隊**（record 那一呼叫是排在後面的第二個） | 不再驗戰績的 Gateway 呼叫 | 驗本機存檔的值顯示正確 | `[pvp-gw-calls-waited]` 換一個還留著、排在後面的 Gateway 呼叫（例：房間列表的第二次輪詢）當第二個呼叫，排隊的判定照舊 | 同上、決策點 E |
 | 測試用的模式文字（`tests/object_fps_pvp/world/WorldTestSupport.hpp:330` 的 `kShippedRules` 與各測試自寫的模式 JSON）加 `"result"` 一項 | （不是判定，是測試的輸入資料）模式讀得起來 | — | — | 判定的期望值不改；`result` 變成必填後，沒加的輸入會讀取失敗，所以一起補 | 第 6.5 節 |
 | `ClientTests.cpp:2109`：單機撤離讀 `solo-save.json` v1 → 讀 `save.json` v1（新格式） | 撤離時寫了存檔 | 舊格式的欄（`matches`、`lastWrite`） | 多驗「身上」的內容 | 戰績照驗（E1，`-save-loadout-e`） | 第 6.1、6.2 節 |
-| I1 的 `SeatPlayers` 案例：入座時點 | 連上就入座 | 改成「連上且清單到了」 | 多驗「清單沒到不入座」 | 測試經選項給清單時入座時點不變（同一幀），I1 的既有案例不改期望 | 第 6.3 節 |
+| I1 的 `SeatPlayers` 案例（含 `InventoryTests.cpp:448-472` 的 `[pvp-seat-empty-handed]`、gyo2 的 `ReplaceTests.cpp:82` 接手） | 連上就入座；沒有清單＝空手；同一使用者的新連線接手 | 不放鬆：等清單只在 `waitForHandIn = true` 時，預設 `false` 照 I1 | `waitForHandIn = true` 的新案例（第 8.1 節） | 預設照舊，既有案例不改期望；接手不看清單（第 6.3 節） | 第 6.3 節 |
+| `InventoryTests.cpp:458-460`（`[pvp-seat-refused]`，I1 `b1c9d8a7`）：期望的 `CarriedRefusal` 多填 `index`（1、2） | 被拒的件與原因照實記 | — | 多驗被拒的是清單裡的第幾件 | 原本比的四個欄照比 | 第 6.2 節第 2 點（`index`） |
+| `ClientTests.cpp:2125-2149`（`[pvp-screen-reconnects]`：`GameScreen()` 直接進第二局） | 離開後能再進一局 | — | — | 期望不改：第二局沒帶 `EntryCarried`，照第 6.3 節 Client 第 1 點重讀檔、新編號；測試的 Match 用預設 `waitForHandIn = false`，入座時點不變 | 第 6.3 節 |
 
 **實作第 1 步**把實際改到的測試行列出、交合併前核准；任何既有判定要改值、上表沒列的 → 停（第 11 節）。
 
@@ -485,14 +523,14 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 |---|---|---|
 | J-1 | 第 8.1 節全部通過，三平台 L1（gyo2 的 L1 有警告計數：不增加警告） | CI |
 | J-2 | 第 8.2 節新突變全部被殺，相關的照舊被殺 | 本機 `run_mutations`（背景、加逾時） |
-| J-3 | 核心 PvP A/B：權威 digest 逐位元組相同；`report` 行只有協議雜湊變（遊戲多登記三種訊息；協議雜湊不含 `kNetProtocolVersion`，第 5.4 節），其他相同 | `CorePvpScript`，gyo2 合併基準 vs 本分支；證據放主 checkout `build/evidence/gyo2-save-loadout/` |
+| J-3 | 核心 PvP A/B：**權威 digest 逐位元組相同**。`report` 行（`CorePvpScript.cpp:505-516`）預期會變的先列出、照列比：協議雜湊那一行；`m` 行多 `CarriedReceived`、`CarriedOut`（腳本若也印 Client 訊息，多 `HandInCarried`）；`dataset` 行裡 `SeatPlayers` 的存取、`TakeHandIns`、`SettleRounds` 相關的行。這些以外的 `report` 行（`c`、`r`、`i`、其他 `dataset` 行）要相同 | `CorePvpScript`，gyo2 合併基準 vs 本分支；預期會變的清單在實作第 5 步先寫進證據；證據放主 checkout `build/evidence/gyo2-save-loadout/` |
 | J-4 | Go 測試全過；`services` 起得來（沒有 saves） | `go test ./...`（本機與 L1） |
 
 ---
 
 ## 9. 權威 A/B
 
-A/B 經 `MatchWorld` 的選項給清單（I1 第 6 節的做法）：清單在連線之前就在，入座時點不變、物品生成不變，權威 digest 應逐位元組相同。會變的只有協議雜湊（三種訊息的登記；net 版本號不進協議雜湊，第 5.4 節），`report` 行照第 8.4 節 J-3 比。A/B 的場次沒有中途離場；若腳本最後有斷線，斷線後的 digest 不在比對範圍（照 I1 的比法）。
+A/B 經 `MatchWorld` 的選項給清單（I1 第 6 節的做法）：清單在連線之前就在，入座時點不變、物品生成不變，權威 digest 應逐位元組相同。`report` 行預期會變的（協議雜湊、新的 `m` 行、新 System 帶來的 `dataset` 行；net 版本號不進協議雜湊，第 5.4 節）照第 8.4 節 J-3 先列出再比。A/B 的場次沒有中途離場；若腳本最後有斷線，斷線後的 digest 不在比對範圍（照 I1 的比法）。
 
 ---
 
@@ -526,8 +564,8 @@ v8-arch-gyo2-save-loadout
   - `tests/common/net/**`：net 自己的測試，第 8.1 節的 `[nc-…]`。
   - `docs/architecture/target/v2/scripts/net_mutations.json`：net 的突變清單，第 8.2 節的 `nc-`。
   
-  後兩樣是 net 自己的判定，沒有它們，第 1 步就沒有外部可驗的測試（AGENTS §3）。`net.zh-Hant.md` 與 dev_log 留到第 6 步。除了這三處，其他檔一律不碰（第 11 節）。
-- 時間估計：第 1 步 1 天、第 2 步半天、第 3 步 1.5 天、第 4 步半天、第 5 步 1 天、第 6～7 步半天，共約 5 天。
+  後兩樣是 net 自己的判定，沒有它們，第 1 步就沒有外部可驗的測試（AGENTS §3）。**這比使用者 B2 的字面（「只碰 `engine/modules/net/**`」）寬，動工前核准時請使用者明確確認**（敵對式檢查 S8）。`net.zh-Hant.md` 與 dev_log 留到第 6 步。除了這三處，其他檔一律不碰（第 11 節）。
+- 時間估計：第 1 步 1 天、第 2 步半天、第 3 步 2 天（敵對式檢查後加了重送、等待逾時、接手不等、收據遺失的處理）、第 4 步半天、第 5 步 1.5 天、第 6～7 步半天，共約 6 天。
 
 **和其他卡碰不碰同一批檔**：
 
@@ -546,13 +584,14 @@ v8-arch-gyo2-save-loadout
 
 - I1 或 I2 合併時，第 6.10 節的介面不同 → 停，改宣告。
 - 要改握手、連線狀態機或 Kernel 才做得到（第 5 節只加一個訊息種類）→ 停。
-- I1 的 `SeatPlayers` 既有案例要改期望值才過（第 8.3 節最後一列之外）→ 停。
-- 核心 PvP 的權威 digest 變了，或 `report` 行除了協議雜湊還有別的變了 → 停。
+- I1 的 `SeatPlayers`、接手的既有案例要改期望值才過（第 8.3 節列的 `index` 之外）→ 停。
+- 「比對通過才上繳」要改 `FollowMatchContent` 的比法或 `MatchInfo` 的複製才做得到 → 停。
+- 核心 PvP 的權威 digest 變了，或 `report` 行在第 8.4 節 J-3 預先列出的以外還有變 → 停。
 - 第 1 步要動到第 10 節列的三處以外的檔（例：`games/`、Kernel、權威、回滾、編排層、`config/`）才做得到 → 停，先回報（`v8-arch-gyo2-save-loadout-b`）。
 - 第 2 步起要在 I1、I2 合併之前動工 → 不做（B2）。
 - 開工時有別的卡也升了 `kNetProtocolVersion`、或改了可靠通道的訊息種類（`Replication.cpp:69`）→ 停，對齊後再動（第 5.4 節）。
 - 既有判定要改值、第 8.3 節沒列的 → 停。
-- 時間：估計約 5 天；超過 1.5 倍、或單一問題卡超過 2 小時 → 停下回報。
+- 時間：估計約 6 天；超過 1.5 倍、或單一問題卡超過 2 小時 → 停下回報。
 
 ---
 
@@ -575,7 +614,10 @@ v8-arch-gyo2-save-loadout
 - **讀不了的存檔擋下進場、不覆蓋**（第 6.1 節）。
 - **wire 用字串的 `id` 與格名**，不用表的索引（第 6.3 節）。
 - **進場被拒的件移到倉庫**（單機、聯機同一條）：不丟、不複製；`CarriedRefusal` 加 `index`。
-- **清單用一次、入座等清單、等待沒有逾時**：不送清單的 Client 只是一直沒入座（防作弊不考慮，P14）；舊版 Client 在握手就被協議版本擋下。
+- **清單用一次；`waitForHandIn` 預設 `false`、`match_main` 設 `true`；接手不等**：預設照 I1，讓既有測試與 A/B 不變；出貨的 Match 才等上繳。
+- **三個時間值是選項、有預設**：Client 重送 1 秒、放棄 10 秒（net `timeoutAfter`）；Match 等清單逾時 15 秒（net `handshakeTimeout`；Unity 的核准也有逾時）。
+- **比對通過才上繳**：比對不合的局一件都不交出去。
+- **兩種回覆帶不上 wire 的 `peer`**：`recipient` 只看訊息內容。
 - **同一場用過的 `request` 再來：空手入座、回同一份拒絕**；在場上的使用者另一個 `request`：整份拒絕。
 - **離場刪物品、不掉在地上**（第 6.3 節第 4 點、第 6.4 節）。
 - **寫檔失敗就離開這一局**（第 6.3 節 Client 第 3 點）。
@@ -595,5 +637,33 @@ v8-arch-gyo2-save-loadout
 
 ## 14. 檢查與核准
 
-- 敵對式檢查（Opus／high，脈絡分離：只給本稿與使用者的原始要求）：決策點全部定完後跑一次（修訂 6，主會話指示）；結果與處理見第 15 節。
+- 敵對式檢查（Opus／high，脈絡分離：只給本稿與使用者的原始要求）：決策點全部定完後跑一次（修訂 6，主會話指示）；blocker 5 條全修、should 8 條採用、1 條交使用者（S8）、nit 全修。處理見第 15 節。
 - 動工前核准：使用者本人在主會話。
+
+---
+
+## 15. 敵對式檢查的處理（修訂 7）
+
+檢查者：general-purpose，Opus／high（主會話指示：不用 xhigh），唯讀；只給本宣告與使用者的原始要求（決定紀錄 `-save-loadout-rules`、`-inventory-settlement`、`-save-loadout-a`～`-g`），沒給推理與修訂討論；它自己核對程式碼。結果：blocker 5、should 9、nit 2。卡片逐條核對過 blocker 引用的程式（`client_main.cpp:757`、`ClientWorld.cpp:1734-1741`、`PvpWorld.cpp:828-857`、`Replication.cpp:836-840`、`Replication.hpp:685`、I1 `b1c9d8a7` 的 `InventoryTests.cpp:448-472`、`CorePvpScript.cpp:505-516`），都成立。
+
+| # | 等級 | 指出的 | 處理 |
+|---|---|---|---|
+| B1 | blocker | `--connect` 直連與換模式重建不經房間，沒有進場清單，Match 又等清單 → 永遠入不了座 | **修**：每次建 `MultiGame` 都有 `EntryCarried`；重建沿用（`ScreenChange` 帶著）；`[pvp-screen-reconnects]` 列進第 8.3 節（第 6.3 節 Client 第 1 點） |
+| B2 | blocker | 內容比對晚於上繳，比對不合時已交出的全丟 | **修**：比對通過才送（第 6.3 節 Client 第 2 點；第 4 節那一列照實改） |
+| B3 | blocker | `ServerMessage` 被拒不重送；收據沒處理時結算會把進場清單移到倉庫＝複製 | **修**：重送到收據為止、放棄就離開；收據沒處理時結果取代進場清單；`CarriedOut` 帶 `request`、`refused` 補收據（第 6.3、6.5 節） |
+| B4 | blocker | 等清單和 I1 的「沒清單＝空手」測試、已合併的接手規則矛盾；加 `index` 讓 I1 的整體比較失敗 | **修**：`waitForHandIn` 預設 `false`（照 I1），`match_main` 設 `true`；接手不等；`index` 的期望值變更列進第 8.3 節 |
+| B5 | blocker | `report` 行一定多 `m` 行、`dataset` 行，「只有協議雜湊變」做不到 | **修**：J-3 只要求權威 digest 相同，`report` 預期會變的先列出；停止條件照改（第 8.4、9、11 節） |
+| S1 | should | `recipient` 只看訊息內容，回覆沒帶 Peer | **採用**：兩種回覆帶不上 wire 的 `peer` |
+| S2 | should | Client 訊息的拒收、世代與 epoch、伺服器換 World 沒定 | **採用**：拒收計數不重送、照 `Inputs` 丟過期的、產品重送（第 5.2 節） |
+| S3 | should | 「用過」記錄得太早、清單以 `userId` 為鍵、收據送錯連線 | **採用**：生成時才記用過、待用清單以 Peer 為鍵、收據回送出的連線 |
+| S4 | should | `SettleRounds` 的入口型別沒定、結算後入座紀錄沒清 | **採用**：入口＝World 訊息 `EndRound{userId}`；清 `byPeer`、`PeerControls`，記已結算 |
+| S5 | should | 不寫回時會把中途離場已丟的物品還原 | **採用**：收據帶 `intact`、`CarriedOut` 帶 `fromHandIn`；false 時不還原 |
+| S6 | should | 入座到寫檔成功之間的窗口 | **採用（列為已知縫）**：現在沒有交出物品的方法、不會複製；I4 段要處理（第 6.4 節）。本批不擋輸入 |
+| S7 | should | 第 8.3 節寫錯了兩個測試守的性質 | **採用**：照實寫；`[pvp-gw-calls-waited]` 換一個排在後面的 Gateway 呼叫 |
+| S8 | should | 第 1 步碰的檔比 B2 的字面寬 | **交使用者**：動工前核准時明確確認（第 10 節） |
+| S9 | should | 取了 Unity 核准的語意卻沒有逾時 | **採用**：Match 等清單逾時 15 秒、Client 放棄 10 秒 |
+| N1 | nit | 通道數與訊息種類的寫法 | **修**（第 1.3 節） |
+| N2 | nit | `CountDeath` 行號沒標是哪個版本 | **修**（第 6.7 節） |
+
+blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；修後沒有再跑第二輪檢查。
+
