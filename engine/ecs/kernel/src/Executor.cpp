@@ -363,7 +363,7 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunPlan(std::string_view 
                     ++slot;
                     if (!runs) return;
                     call.reader.slot = slot;
-                    if (!condition.Evaluator()(call)) runs = false;
+                    if (!condition.Evaluate(call)) runs = false;
                 };
                 for (const ConditionRef& condition : mount.conditions) evaluate(condition);
                 for (const std::string& setName : mount.sets) {
@@ -459,11 +459,11 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunPlan(std::string_view 
                     world.trackRoundRecorders_ = true;
                     const ChangeStamp roundStamp = ++world.stamp_;
                     world.state_ = WorldState::Applying;
-                    Engine::Base::Result<void, KernelError> applied = world.ApplySync(position, scheduleName, roundStamp);
+                    Engine::Base::Result<void, KernelError> roundApplied = world.ApplySync(position, scheduleName, roundStamp);
                     world.state_ = WorldState::Running;
                     world.trackRoundRecorders_ = false;
-                    if (!applied) {
-                        KernelError error = std::move(applied).error();
+                    if (!roundApplied) {
+                        KernelError error = std::move(roundApplied).error();
                         error.Wrap(roundText(round));
                         // As at a sync point: a refused hook left its error already (D4 (i)).
                         return Fail(std::move(error), nested, !world.leftError_.has_value());
@@ -639,17 +639,18 @@ Engine::Base::Result<Detail::ImmediateOutcome, KernelError> WorldExecutor::Immed
 
     // The change itself, with the handle's stamp: one phase of the sync point's steps 2 to 7.
     const std::uint64_t rejectedBefore = world.rejectedSpawns_;
-    // DI-KS 31: an insert of a ChildOf that does not hold reports false, like an entity that is not alive.
-    const bool insertsChildOf = record.kind == Detail::RecordKind::Insert && record.id == world.data_->childOf;
+    // DI-KS 31: an insert of a relationship's source that does not hold reports false, like an entity that is not alive.
+    const bool insertsSource = record.kind == Detail::RecordKind::Insert &&
+                               Detail::RelationshipOfSource(*world.data_, record.id) != nullptr;
     const std::uint64_t relationshipsBefore = world.rejectedRelationships_;
     std::uint64_t relationshipsAfter = relationshipsBefore;
     std::vector<Detail::Record> change;
     change.push_back(std::move(record));
     Engine::Base::Result<void, KernelError> applied =
-        ApplyImmediateRecords(Detail::Derive::InitialValues, Detail::Relationships::Change, call, std::move(change), stamp,
-                              who, where, &relationshipsAfter);
+        ApplyImmediateRecords(Detail::Derive::InitialValues, Detail::Relationships{}, call, std::move(change), stamp, who,
+                              where, &relationshipsAfter);
     if (!applied) return Engine::Base::Err(std::move(applied).error());
-    if (insertsChildOf && relationshipsAfter > relationshipsBefore) outcome.changed = false;
+    if (insertsSource && relationshipsAfter > relationshipsBefore) outcome.changed = false;
     if (world.rejectedSpawns_ > rejectedBefore) {
         // Spec F-13: recorded in one place (World::RecordRejectedSpawn); read back from there.
         const auto* buffer = static_cast<const Detail::DiagnosticsBuffer<RejectedSpawn>*>(
@@ -666,7 +667,7 @@ Engine::Base::Result<Detail::ImmediateOutcome, KernelError> WorldExecutor::Immed
 // derives nothing (no InitialValue; DI-KS 12). What its hooks record is a change.
 Engine::Base::Result<void, KernelError> WorldExecutor::RestoreFrom(Detail::SystemContext& call,
                                                                    std::vector<Detail::Record> records, ChangeStamp stamp,
-                                                                   bool closureOpen, bool targetsGiven) {
+                                                                   bool closureOpen, std::vector<TypeKey> targetsGiven) {
     GYO_ASSERT(call.access != nullptr && call.access->wholeWorld);
     const std::string who = std::string(call.hook ? "hook '" : "System '") + std::string(call.name) + "'";
     const std::string where = who + " (schedule '" + std::string(call.schedule) + "', step " + std::to_string(call.planPos) + ")";
@@ -680,9 +681,10 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RestoreFrom(Detail::Syste
         record.emitterHook = false;
         record.emitterKey = call.access;
     }
-    // DI-KS 33: a restore that names Children puts it back as given; otherwise the kernel keeps it.
-    return ApplyImmediateRecords(Detail::Derive::Nothing,
-                                 targetsGiven ? Detail::Relationships::RestoreGiven : Detail::Relationships::Restore, call,
+    // DI-KS 33: a restore puts back as given each relationship target it names; the kernel keeps the others.
+    Detail::Relationships relationships{Detail::Relationships::Mode::Restore, {}};
+    for (const TypeKey key : targetsGiven) relationships.givenTargets.push_back(world_.data_->FindType(key)->id);
+    return ApplyImmediateRecords(Detail::Derive::Nothing, std::move(relationships), call,
                                  std::move(records), stamp, who, where);
 }
 
@@ -1119,9 +1121,9 @@ Engine::Base::Result<ImmediateOutcome, KernelError> ApplyImmediate(SystemContext
 }
 
 Engine::Base::Result<void, KernelError> ApplyRestore(SystemContext& call, std::vector<Record> records, ChangeStamp stamp,
-                                                    bool inClosure, bool targetsGiven) {
+                                                    bool inClosure, std::vector<TypeKey> targetsGiven) {
     GYO_ASSERT(call.executor != nullptr);
-    return call.executor->RestoreFrom(call, std::move(records), stamp, inClosure, targetsGiven);
+    return call.executor->RestoreFrom(call, std::move(records), stamp, inClosure, std::move(targetsGiven));
 }
 
 Engine::Base::Result<void, KernelError> TriggerNow(SystemContext& call, EventTypeId id, std::unique_ptr<ValueBox> payload,

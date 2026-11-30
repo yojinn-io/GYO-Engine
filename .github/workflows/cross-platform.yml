@@ -213,6 +213,19 @@ jobs:
           python build/ci/common/plugin_removal.py restore --repository . 2>&1 | Tee-Object -Append "build/target/_build/$env:PRESET/logs/core-removal.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # Compiler warnings of this row's builds against the reviewed baseline
+      # (build/ci/common/warning_baseline.json): a file and kind above its
+      # count fails the row, the rest stay visible as warning annotations.
+      # It runs after failed tests too; the core build log counts when present.
+      - name: Compare compiler warnings with the baseline
+        id: warnings
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          $logs = @("--log", "build/target/_build/$env:PRESET/logs/build.log")
+          if (Test-Path "build/target/_build/$env:PRESET/logs/core-build.log") { $logs += @("--log", "build/target/_build/$env:PRESET/logs/core-build.log") }
+          python build/ci/common/warning_gate.py check --baseline build/ci/common/warning_baseline.json --platform "${{ matrix.platform }}" @logs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # Go work comes only from the configured build record, so it also runs
       # with no registered game; the plan says when the record holds no module.
       # It follows the native steps: a Go failure never skips C++ tests or the

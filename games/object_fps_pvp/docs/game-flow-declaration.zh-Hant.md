@@ -1,5 +1,7 @@
 # 事前宣告：遊戲流程框架（`v8-product-pvp-game-flow`）
 
+> **改名（2026-11-28，`v8-arch-gyo2-interact-door` 第 0 步）**：本文的遊戲流程畫面 `Scene`（`Scenes.hpp`、`SceneChange`、`SceneDirector` 等）已改名為 `Screen`（`Screens.hpp`、`ScreenChange`、`ScreenDirector` 等；對照表見 `docs/architecture/target/v2/interact-door-declaration.zh-Hant.md` 第 7.1 節）。「Scene」改指裝修資料。正文保留當時的寫法，不改寫。
+
 更新：2026-11-26（修訂 7：啟動畫面（`v8-product-pvp-playtest-fixes`）；修訂 6：使用者的兩個決定（`v8-arch-gyo2-decisions-2026-11-26-night`）：3.3 單人房間和多人同一個房間畫面、3.6 解析度改實體像素；修訂 5：新增 3.7「畫面跳轉的兩層」（主會話轉達使用者的關切）；3.6 照第 5 段實作與審查改寫；修訂 4：第 4 段的設計審查之後，3.5 的就緒與開始照實作改寫；修訂 3：第 3 段的設計審查之後，3.4 的 session 與離開房間、列表與選房照實作改寫；修訂 2：第 2 段的設計審查之後，3.1 的 Solo 單位、3.3 的生玩家與暫停照實作改寫；修訂 1：第 1 段實作與設計審查之後，3.2 的 `run` 型別、3.4 的連線目標的給法、第 1 段的槽數照實作改寫，見文末「修訂紀錄」）。Owner：PvP 的遊戲流程框架任務卡（GYO2 主會話開）。**狀態：寫完就動工**（新 AGENTS：只有推翻使用者的決定或動 AGENTS §1 才先問）。
 
 根據（使用者的決定，HANDOFF 全文）：
@@ -100,14 +102,14 @@ struct SDLWindowBetweenFrames final {
 - `BuildWorld`：`Local` 不經 `NetEntry`、不登記 `SeatPlayers`／`ControlOwnPlayer`／`FollowMatchArena`；「Match only」的 Fixed System（`JudgeShots`、`RespawnPlayers`）在 Local 不加 `OnServer` 條件（本來就是權威）。新的 `SpawnLocalPlayer`（準備函式）：本機玩家在**隨機**出生點（`std::random_device` 選 index；單人的亂數不是判定資料，不需要決定性）；`LocalInput`（`FixedUpdate/First`）：交換來的操作寫進玩家的 `PlayerInput`。
 - 交換：`Solo` 用和 `Sim` 一樣的 `ClientExchange`（畫面的那一半不分單人多人）。
 - 撤離：遊戲中 Esc 開暫停的 canvas（繼續、撤離）。撤離＝`SceneRequest{Menu}`＋這一局的結算（離開過的局數＋1、這局的死亡數）寫本機存檔 `<使用者資料目錄>/<profile>/solo-save.json`，格式照 `match/PlayerSave.hpp`（同一份存檔格式，同一個 parse／serialize）。單人房間顯示讀到的存檔（「讀檔」）。
-- 單人房間：~~商人、任務只放兩塊「準備中」的面板；按「開始」進 `SoloGame`，地圖用 content 的第一個（之後由任務決定）。~~（修訂 6）和多人的房間同一個畫面（`pvp_room.json`，canvas `solo_room`：同樣的面板、成員、商人與任務的「準備中」、模式與地圖兩列），差別只在按鈕：多人是「準備」「開始」「退出」，單人是「開始」「マップ」「戻る」。模式固定「生存」（只顯示）；地圖在已安裝的 arena 之間切換，「開始」→ `SceneChange{SoloGame, map}`（大廳建房時選的地圖同樣經 `SceneChange::map` 進遊戲，3.4）；loading 的「中止」回單人房間時帶回那張圖。
+- 單人房間：~~商人、任務只放兩塊「準備中」的面板；按「開始」進 `SoloGame`，地圖用 content 的第一個（之後由任務決定）。~~（修訂 6）和多人的房間同一個畫面（`pvp_room.json`，canvas `solo_room`：同樣的面板、成員、商人與任務的「準備中」、模式與地圖兩列），差別只在按鈕：多人是「準備」「開始」「退出」，單人是「開始」「マップ」「戻る」。~~模式固定「生存」（只顯示）~~（修訂 8）模式用已安裝模式清單（`modes/modes.json`）的第一個（只顯示它的名字）；地圖在已安裝的 arena 之間切換，「開始」→ `SceneChange{SoloGame, map, mode}`（大廳建房時選的地圖同樣經 `SceneChange::map` 進遊戲，3.4）；loading 的「中止」回單人房間時帶回那張圖。
 
 ### 3.4 多人：Client 接 Gateway
 
 - `client::GatewayClient`（純函式＋小狀態，邏輯庫）：每個請求的 `HttpRequest`（路徑、Bearer、`Idempotency-Key`、JSON body）與回應的解析（`Room`、`RoomSummary`、`Connect`、`Session`、錯誤碼），照交接說明第 2 節。冪等鍵：每個操作一把（亂數 hex），重試同一把。
 - 呼叫：Frame World 的 Resource 持有進行中的 `Http::HttpCall`，System 每幀 `Poll`（交接說明第 3 節）。逾時由 Client 決定：5 秒丟掉、顯示錯誤（Gateway 的錯誤碼原樣顯示成玩家的話，不替使用者做處理）。
 - session：第一次用的時候 `POST /v1/session`；token 與到期放 `SceneDirector`（跨場景）；401 的三種碼重拿一次。裝置 id：`<使用者資料目錄>/<profile>/device-id`，第一次用高熵亂數（32 bytes hex）產生（交接說明 L7）；`--profile NAME` 讓同一台 Mac 開兩個 Client。
-- 大廳（`Lobby`）：每秒 `GET /v1/rooms`；列表（`fixed_step_list`，最多 8 列，點一列＝加入）；建房（模式 coop／survival 切換、地圖在 content 的 arena 之間切換）；顯示戰績（`GET /v1/saves/me`：局數、死亡）；回主菜單。
+- 大廳（`Lobby`）：每秒 `GET /v1/rooms`；列表（`fixed_step_list`，最多 8 列，點一列＝加入）；建房（~~模式 coop／survival 切換~~（修訂 8）模式在 content 已安裝的模式之間切換、顯示模式檔的名字，地圖在 content 的 arena 之間切換）；顯示戰績（`GET /v1/saves/me`：局數、死亡）；回主菜單。
 - 房間（`Room`）：每 0.75 秒 `GET /v1/rooms/{id}`；成員與準備；準備切換；房主的「開始」；離開（`POST leave`，回大廳）。`state == "started"` 且有自己的 `connect` → `SceneRequest{MultiGame, connect}`（同一份 GET 的 connect，2 分鐘內）。409／503 的錯誤碼顯示在狀態列。
 - 遊戲（`MultiGame`）：`SceneChange::connect` 放 `NetConnectTarget{server, userId, DecodeHex(token)}`，`Sim` 的 `build` 讀 `SceneDirector` 的它、在準備函式放入。斷線（Refused、逾時、`ClosedByRemote`）→ 回大廳並顯示理由，**不自動重連**（交接說明第 4 節）。撤離＝`NetService::Close`＋Flush（現在 `RunClient` 關窗時做的）→ 回大廳，大廳過幾秒再讀一次存檔（Match 收到離開才寫）。
 - `--connect A.B.C.D:P` 留著（測試與手動）：直接進 `MultiGame`，沒有 token（沒有金鑰的 Match 收）。直接輸入位址的舊大廳（#330，`LobbyWorld`、`lobby/AddressText`）由 Gateway 大廳取代、刪掉（第 3 段）；第 1 段先把它當成一個場景接上，保持每段都能玩。
@@ -229,3 +231,9 @@ struct SDLWindowBetweenFrames final {
 - 修訂 7（`v8-product-pvp-playtest-fixes`，LAN 實機場次的回饋 6「啟動時沒有標識」；使用者的決定「先用文字」）：
   - 3.1：新增場景 `Splash`：程式不帶 `--connect` 時的第一個場景（`ClientStart::first` 的預設仍是 `Menu`，測試照舊從主菜單開始）。Frame World 只放 `ui/pvp_splash.json` 的 `splash` canvas（黑底、文字「GYO」與「ENGINE」）；文件排好之後 `ClientStart::splashSeconds`（預設 2 秒）到了、或按任何鍵與滑鼠鍵，就 `SceneRequest{Menu}`。秒數從**排好**算起，載入慢不會把標識吃掉。換成圖檔只改那份文件（`text` 換 `image`），不改程式。
   - 3.7：跳轉照「場景之間」那一層（換 World），沒有另一套導航；啟動畫面只出現在程式的第一個場景，回主菜單（撤退、離開大廳）不會再看到。
+- 修訂 8（模式配置 `v8-arch-gyo2-mode-config` 的 M1，使用者的決定「全部照推薦，空殼刪掉」，HANDOFF `v8-arch-gyo2-mode-config-m1`）：
+  - 3.3／3.4：房間的「模式」改成模式配置的模式（`assets/object_fps_pvp/modes/`，[模式配置宣告](../../../docs/architecture/target/v2/mode-config-declaration.zh-Hant.md)第 3 節）。`coop`／`survival` 兩個佔位拿掉，等它們有自己的模式檔再出現；現在只有「核心 PvP」（`core_pvp`）。大廳建房在已安裝的模式之間切換（顯示模式檔的 `name`），單人用清單的第一個；房間服務的模式清單照地圖的做法讀 Match 的 content（`--content`，或 `--modes`），matches 起 Match 時帶 `--mode`；房間開始時經 `SceneChange::mode` 進遊戲。
+- 修訂 9（Engine 的啟動 Logo `v8-arch-gyo2-boot-logo`，[宣告](../../../docs/architecture/target/v2/boot-logo-declaration.zh-Hant.md) Q4、Q5；使用者 2026-11-28「有這個PvP的開始畫面可以取消了。所有都是用這個的。」「照建議，核准」）：
+  - 3.1：`Splash` 不再放 `ui/pvp_splash.json`（刪掉，`splashSeconds` 也拿掉），改成「Engine 的啟動 Logo 下面讀遊戲資料」：程式不再在開窗前讀 `GameContent` 與 `PresentationContent`，而是先建 Product、開窗，`Splash` 在 compute 執行緒跑 `ClientContent::load`，讀的期間 `BootLogoStatus::Hold()`；讀好填進各 World 共用的 `ClientContent`、`Release()`，Logo 淡完才換到 `ClientStart::afterSplash`（主菜單，或 `--connect` 的遊戲；`--connect` 也先經 `Splash`）。讀不到：`FrameNotes::content` 記原因、關窗，程式記錯誤後結束。`Splash` 不讀輸入，Logo 期間的按鍵不會點到菜單（原本按任何鍵跳過，現在不能跳過）。
+  - Render World 加 `world_time`（每幀時間，`fixedStep=false`）與 `boot_logo`。
+  - 宣告修訂 2（使用者「就選 A，開始」）：`Splash` 的讀檔改成掛 `WhileGenerating` 的 System（`WorkerTask`），讀的期間 `Hold()` Frame World 的生成，不再呼叫 Logo 的 `Hold`／`Release`；換場景的 System 掛 `AfterGenerating`（Logo 持有 Product 的生成閘門，淡完生成才結束）。`--frames` 在 `Splash` 只在生成結束後才數。

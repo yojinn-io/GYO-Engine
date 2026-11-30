@@ -28,6 +28,7 @@
 #include "plugins/sdl_gpu/SDLGPUPlugin.hpp"
 #include "plugins/sdl_window/SDLWindowPlugin.hpp"
 
+#include "TestMaterials.hpp"
 #include "GPUDevice.hpp"
 
 // The whole file is in the Plugin's namespace (naming N17: a unit opens only its own root, aliases included).
@@ -94,9 +95,12 @@ R::Draw3D& Quad(R::Pass3D& pass, const float x0, const float y0, const float x1,
     return pass.draws.back();
 }
 
-R::Pass3D Scene() {
+// A 3D pass seen through Ortho, its material 0 the unlit one of the white texture (each draw's unless it names
+// another), its shaders named in shaders.
+R::Pass3D Scene(R::RenderShaders& shaders = TestShaderNames()) {
     R::Pass3D pass;
     pass.clipFromWorld = Ortho();
+    pass.materials.push_back(UnlitOf(R::TextureId{}, shaders));
     return pass;
 }
 
@@ -121,6 +125,8 @@ void Quad2D(R::Pass2D& pass, const Rect r, const R::Color8 colour) {
 struct Picture {
     G::CapturedImage image;
     G::FrameTally tally;
+    // What the backend got done (render-pipeline declaration 14.13).
+    R::RenderFrameReceipt receipt;
     [[nodiscard]] R::Color8 At(const std::uint32_t x, const std::uint32_t y) const {
         const std::size_t i = (static_cast<std::size_t>(y) * image.size.width + x) * 4;
         return R::Color8{image.pixels[i], image.pixels[i + 1], image.pixels[i + 2], image.pixels[i + 3]};
@@ -145,7 +151,7 @@ Picture Draw(const R::RenderCommands& commands, const R::RenderTextures* texture
     Picture picture;
     const std::span<const R::TextureOp> asks = textures != nullptr ? textures->Pending() : std::span<const R::TextureOp>{};
     const std::span<const R::MeshOp> meshAsks = meshes != nullptr ? meshes->Pending() : std::span<const R::MeshOp>{};
-    auto captured = Device().Capture(asks, meshAsks, commands, kSize, picture.tally);
+    auto captured = Device().Capture(asks, meshAsks, commands, TestShaderNames(), kSize, picture.tally, picture.receipt);
     REQUIRE_MESSAGE(static_cast<bool>(captured), (captured ? std::string() : captured.error().message));
     picture.image = std::move(*captured);
     REQUIRE(picture.image.pixels.size() == std::size_t{kSize.width} * kSize.height * 4);
@@ -294,16 +300,16 @@ TEST_CASE("sdl_gpu pass3d: a texture times the draw's colour, top row on top; a 
                                             {255, 0, 0, 255, 0, 255, 0, 255, 255, 255, 255, 255, 255, 255, 0, 255});
     R::RenderCommands commands;
     R::Pass3D pass = Scene();
-    Quad(pass, 0, 0, 8, 8, 0.5F, kMagenta).texture = id;
-    Quad(pass, 0, 0, 8, 8, 0.4F, kWhite).texture = R::TextureId{999};
+    Quad(pass, 0, 0, 8, 8, 0.5F, kMagenta).material = Use(pass, UnlitOf(id));
+    Quad(pass, 0, 0, 8, 8, 0.4F, kWhite).material = Use(pass, UnlitOf(R::TextureId{999}));
     commands.passes.push_back(std::move(pass));
-    const Picture p = Draw(commands, &textures);
+    Picture p = Draw(commands, &textures);
     CHECK_MESSAGE(p.All(0, 0, 4, 4, kRed), "[g3-tex-top-left] red times magenta, texture row 0 on top");
     CHECK_MESSAGE(p.All(4, 0, 8, 4, R::Color8{0, 0, 0, 255}), "[g3-tex-top-right] green times magenta is black");
     CHECK_MESSAGE(p.All(0, 4, 4, 8, kMagenta), "[g3-tex-tint] white times magenta is magenta");
     CHECK_MESSAGE(p.All(4, 4, 8, 8, kRed), "[g3-tex-bottom-right] yellow times magenta is red");
     CHECK_MESSAGE(p.tally.skippedDraws == 1, "[g3-tex-missing-counted] a draw naming a texture with no GPU texture is skipped and counted");
-    textures.ClearPending();
+    textures.EndFrame(commands, p.receipt);
     textures.Release(id);
     static_cast<void>(Draw(R::RenderCommands{}, &textures));
 }
@@ -428,7 +434,7 @@ TEST_CASE("sdl_gpu pass3d: drawn among 2D passes in their order; a pass on anoth
     Quad2D(after, Rect{6, 6, 2, 2}, kGreen);
     commands.passes.push_back(std::move(after));
     R::Pass3D elsewhere = Scene();
-    elsewhere.target = 7;  // no picture for target 7
+    elsewhere.target = R::TextureId{7};  // no picture for target 7
     R::Draw3D draw;
     draw.mesh = whole;
     draw.indexCount = 6;
@@ -467,8 +473,9 @@ namespace {
 int meshFrames = 0;
 R::MeshId frameMesh{};
 
-K::SystemResult ProduceMeshFrame(K::ResMut<R::RenderCommands> commands, K::ResMut<R::RenderMeshes> meshes) {
-    R::Pass3D pass = Scene();
+K::SystemResult ProduceMeshFrame(K::ResMut<R::RenderCommands> commands, K::ResMut<R::RenderMeshes> meshes,
+                                 K::ResMut<R::RenderShaders> shaders) {
+    R::Pass3D pass = Scene(shaders.Get());
     if (meshFrames == 0) frameMesh = meshes.Get().Create(QuadVertices(0, 0, 8, 8, 0.5F), {0, 1, 2, 0, 2, 3});
     if (meshFrames < 4) {
         R::Draw3D draw;

@@ -17,6 +17,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -30,6 +31,7 @@
 #include "engine/model/ModelData.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTextures.hpp"
+#include "engine/render/TonemappingMethods.h"
 
 namespace GYO::Engine::Render {
 
@@ -95,6 +97,57 @@ struct ClearColorConfig final {
     Color8 color{0, 0, 0, 255};
 };
 
+// When a camera on a render target draws (render-pipeline declaration 14.11; after Godot's SubViewport
+// render_target_update_mode, scene/main/viewport.h:917-921, which is the viewport's: here it is the camera's and the
+// decision is the target's). No component: Always. A Disabled camera waits while its target has a picture; a target
+// none of whose cameras draws this frame (waiting, inactive, not valid) and that has a picture is retained
+// (RenderCommands::retained: its last picture stands for this frame's); if any camera draws it, its waiting cameras
+// draw too. A target with no picture (made, or its size changed, and not drawn on since) is drawn by its cameras. A
+// camera on the main target always draws (the window's picture is not kept from frame to frame).
+struct TargetUpdate final {
+    enum class Mode : std::uint8_t {
+        // Every frame (Godot's UPDATE_ALWAYS).
+        Always = 1,
+        // In the frame it is seen, then Disabled (Godot's UPDATE_ONCE): world_render sets Disabled at the start of the
+        // next frame.
+        Once,
+        // Not again until its target has no picture (Godot's UPDATE_DISABLED, which this one leaves on a resize).
+        Disabled,
+    };
+    Mode mode = Mode::Always;
+};
+
+// On a Camera3d: the camera draws its phases up to PostProcess on a picture of its own, linear light past 1 kept
+// (a Rgba16Float render target of the render World's), which its tonemapping pass, after its PostProcess phase, puts
+// through a curve, encodes to sRGB bytes and puts on its target (Bevy's Hdr, bevy_camera/src/components.rs:91; opt-in).
+// Not looked at on a camera that is not a Camera3d: the 2D passes blend bytes (RP-4). Render-pipeline declaration 16.
+struct Hdr final {};
+
+// How a Hdr camera's tonemapping pass maps its picture's light into 0 to 1 before it encodes it (Bevy's Tonemapping,
+// bevy_render/src/view/mod.rs:291; the curves of bevy_core_pipeline/src/tonemapping.wesl that need no lookup table). No
+// component: the default method. The values are TonemappingMethods.h's (the shader's too).
+struct Tonemapping final {
+    enum class Method : std::uint8_t {
+        // No curve: the light clamped to 0 to 1 (Bevy's None, the pass bypassed).
+        None = GYO_TONEMAP_NONE,
+        // c / (1 + c) per channel (tonemapping.wesl:230).
+        Reinhard = GYO_TONEMAP_REINHARD,
+        // Reinhard on the Rec. 709 luminance, the colour scaled to it (tonemapping.wesl:245); black stays black.
+        ReinhardLuminance = GYO_TONEMAP_REINHARD_LUMINANCE,
+        // The ACES fit of Stephen Hill (Godot's ACES; tonemapping.wesl:106-140).
+        AcesFitted = GYO_TONEMAP_ACES_FITTED,
+        // Tomasz Stachowiak's SomewhatBoringDisplayTransform (tonemapping.wesl:39-80).
+        SomewhatBoringDisplayTransform = GYO_TONEMAP_SOMEWHAT_BORING_DISPLAY_TRANSFORM,
+        // Khronos PBR Neutral (tonemapping.wesl:258-301).
+        KhronosPbrNeutral = GYO_TONEMAP_KHRONOS_PBR_NEUTRAL,
+    };
+    // No curve by default, as Godot's (scene/resources/environment.h:116, TONE_MAPPER_LINEAR): whether and how to
+    // compress the highlights is the author's art rule, and with no curve a camera looks the same with Hdr as without.
+    // Bevy defaults to a curve (TonyMcMapface) because its default is PBR lighting; GYO's comes with B4 (render-pipeline
+    // declaration 16.9, RC-A4-1).
+    Method method = Method::None;
+};
+
 // The source World's default clear colour (Bevy's ClearColor; opaque black here, where Bevy's is a dark grey: the
 // letterbox bars of a fixed-resolution game are black).
 struct ClearColor final {
@@ -137,16 +190,24 @@ private:
 // run-time add, so the held forms follow ImageRef instead.
 using ModelRef = std::variant<Asset::Handle<Model::ModelData>, std::shared_ptr<const Model::ModelData>, std::shared_ptr<HandedModel>>;
 
-// One mesh of a model (an asset or a held one, ModelRef), drawn by 3D cameras (Bevy's Mesh3d with its MeshMaterial3d, bevy_mesh / bevy_pbr; render
+// One mesh of a model (an asset or a held one, ModelRef), drawn by 3D cameras (Bevy's Mesh3d, bevy_mesh; render
 // batch r2b-3d). A mesh without a skin sits at its node (its rest pose, or the entity's SkinPose when it has one); a
 // skinned mesh's vertices are placed by its skin and the entity's SkinPose (model.zh-Hant.md section 2.1), on the CPU
-// (render.zh-Hant.md section 8.4). The entity's GlobalTransform places the model. The material is the author's:
-// color times image (none: white); the model's own material is data the author reads (model.zh-Hant.md: Material).
+// (render.zh-Hant.md section 8.4). The entity's GlobalTransform places the model.
+//
+// Its material (render-pipeline declaration 17.3 point 5; as Godot's surface material and material_override): the
+// entity's MeshMaterial3d when it has one; else the built-in unlit material of its own image, filter, blend, depth and
+// cull (UnlitMaterial: color times image; none: white). With a MeshMaterial3d those six are not used (the image is not
+// loaded); model, mesh and color are used either way. The model's own material is data the author reads
+// (model.zh-Hant.md: Material).
 struct Mesh3d final {
     ModelRef model;
     // An index of ModelData::meshes; past the end: nothing is drawn.
     std::uint32_t mesh = 0;
+    // The instance's colour (Instance3D::color), whatever the material: the built-in unlit one multiplies its picture
+    // by it; another material's shader takes it as it chooses (Mesh3DVarying::color).
     Color8 color{255, 255, 255, 255};
+    // Used when the entity has no MeshMaterial3d, as are blend, depthTest, depthWrite, cull and filter.
     ImageRef image;
     BlendMode blend = BlendMode::Opaque;
     // false: drawn over whatever is nearer (an overlay in the world).
@@ -156,6 +217,54 @@ struct Mesh3d final {
     std::optional<bool> depthWrite;
     CullMode cull = CullMode::None;
     TextureFilter filter = TextureFilter::Linear;
+};
+
+// The fragment shaders of a material, by the names a backend carries them under (RenderShaders.hpp): the one drawn
+// on a target of bytes, and the one drawn on a target of linear light (a Hdr camera's picture; ColourSpace). An empty
+// name: the material has no shader of that kind, and draws nothing on such a target (the backend counts it). Shaders
+// are compiled offline, so a variant is a shader of its own, picked by the target's colour space (Bevy specializes at
+// run time with shader defs, bevy_pbr/src/render/mesh.rs:3100-3147).
+struct MaterialShader final {
+    std::string encoded;
+    std::string linear;
+};
+
+// A texture of a material: a picture (as a drawable's: none is the white texture) and how it is sampled.
+struct MaterialTexture final {
+    ImageRef image;
+    TextureFilter filter = TextureFilter::Linear;
+};
+
+// A material for meshes (render-pipeline declaration 17, Design Invariant RD-16; the data layer of Godot's
+// ShaderMaterial, servers/rendering/rendering_server.h:183-188): a fragment shader, its parameters and textures, and
+// how it goes on the target. The shader takes the 3D pass's Mesh3DVarying (uv and the instance's colour), the
+// textures at sampler slots 0, 1, ... in this order and the parameters at fragment uniform slot 0; its linear variant
+// takes the Engine's LinearColourUniform at the slot after them (ShaderAbi.hpp). A built-in material is a function that
+// makes one (UnlitMaterial; Godot's BaseMaterial3D makes its shader and parameters the same way).
+struct Material3d final {
+    MaterialShader shader;
+    // The fragment uniform's bytes, in float4 lanes (a multiple of 16 bytes); empty: the shader declares none.
+    std::vector<std::uint8_t> parameters;
+    std::vector<MaterialTexture> textures;
+    BlendMode blend = BlendMode::Opaque;
+    // false: drawn over whatever is nearer (an overlay in the world).
+    bool depthTest = true;
+    // None: written when opaque, not when blended (as Mesh3d's).
+    std::optional<bool> depthWrite;
+    CullMode cull = CullMode::None;
+};
+
+// The built-in unlit material: one texture (image, sampled by filter; none: white) times the instance's colour, alpha
+// straight, decoded to linear light on a linear target (ShaderAbi.hpp's mesh3d and mesh3d_linear fragment shaders, no
+// parameters). What a Mesh3d without a MeshMaterial3d draws, with its own image, filter, blend, depth and cull.
+[[nodiscard]] Material3d UnlitMaterial(ImageRef image, TextureFilter filter = TextureFilter::Linear, BlendMode blend = BlendMode::Opaque,
+                                       bool depthTest = true, std::optional<bool> depthWrite = std::nullopt, CullMode cull = CullMode::None);
+
+// On an entity with a Mesh3d: the material its mesh is drawn with (Bevy's MeshMaterial3d, bevy_pbr/src/mesh_material.rs:41).
+// The value the author holds (as ImageRef's held image: gyo2's asset has no run-time add); a new Material3d is a new
+// material, as changing a parameter is (a material file is B2's). Null: none (the Mesh3d's own unlit material).
+struct MeshMaterial3d final {
+    std::shared_ptr<const Material3d> material;
 };
 
 // A 3D camera's depth (Bevy's Camera3d::depth_load_op): clear: each camera starts with a cleared depth (the default:
@@ -219,11 +328,15 @@ inline void HashValue(Kernel::Hasher&, const VisibilityRange&) {}
 inline void HashValue(Kernel::Hasher&, const CulledEntities&) {}
 inline void HashValue(Kernel::Hasher&, const RenderLayers&) {}
 inline void HashValue(Kernel::Hasher&, const Mesh3d&) {}
+inline void HashValue(Kernel::Hasher&, const MeshMaterial3d&) {}
 inline void HashValue(Kernel::Hasher&, const SkinPose&) {}
 inline void HashValue(Kernel::Hasher&, const Camera3dDepth&) {}
 inline void HashValue(Kernel::Hasher&, const Sprite&) {}
 inline void HashValue(Kernel::Hasher&, const Shape2d&) {}
 inline void HashValue(Kernel::Hasher&, const ClearColorConfig&) {}
+inline void HashValue(Kernel::Hasher&, const TargetUpdate&) {}
+inline void HashValue(Kernel::Hasher&, const Hdr&) {}
+inline void HashValue(Kernel::Hasher&, const Tonemapping&) {}
 inline void HashValue(Kernel::Hasher&, const ClearColor&) {}
 
 } // namespace GYO::Engine::Render

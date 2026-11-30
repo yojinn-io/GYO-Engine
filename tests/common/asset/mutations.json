@@ -241,20 +241,6 @@
    "expect": "accepted\\ invalid\\ example\\ r7\\-settings\\-not\\-object"
   },
   {
-   "id": "as-shader-bundles-required",
-   "what": "5.3 (1): shader_bundles is required again, as on master",
-   "guards": [
-    "asset-declaration 5.3 (1)",
-    "asset AS-12"
-   ],
-   "file": "engine/modules/asset/src/Catalog.cpp",
-   "find": "if (const std::optional<Json::Value> bundles = root->Find(\"shader_bundles\")) {",
-   "replace": "if (!root->Find(\"shader_bundles\")) return Base::Err(Fail(CatalogFailureCode::BadShape, \"shader_bundles is missing\"));\n    if (const std::optional<Json::Value> bundles = root->Find(\"shader_bundles\")) {",
-   "target": "gyo_asset_tests",
-   "cases": "catalog: what the rules deliberately accept*",
-   "expect": "reading\\ valid/type\\-without\\-loader:\\ BadShape"
-  },
-  {
    "id": "as-unknown-dropped",
    "what": "5.3 (1): unknown members are dropped instead of kept",
    "guards": [

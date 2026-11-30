@@ -9,6 +9,7 @@
 #include <utility>
 #include <variant>
 
+#include "engine/base/Assert.hpp"
 #include "engine/math/linear/Vec4.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/world_asset/AssetView.hpp"
@@ -17,12 +18,13 @@ namespace GYO::Engine::Render {
 
 namespace {
 
-// What two items must share to be instances of one draw: the retained mesh (Bevy's BatchCompareData, the mesh asset,
-// bevy_pbr/src/render/mesh.rs:2910), the texture (its material bind group, :2892-2899) and the pipeline (blend, depth,
-// cull; Bevy's pipeline id, bevy_render/src/batching/mod.rs:41-52). The world and the colour go with each instance.
+// What two items must share to be instances of one draw (IN-1): the retained mesh (Bevy's BatchCompareData, the mesh
+// asset, bevy_pbr/src/render/mesh.rs:2910), the material (Bevy's material bind group, :2892-2899; here its value: one
+// index of Extracted3dItems::materials is one value) and the pipeline (blend, depth, cull; Bevy's pipeline id,
+// bevy_render/src/batching/mod.rs:41-52). The world and the colour go with each instance.
 struct BatchKey final {
     std::uint32_t mesh = 0;
-    std::uint32_t texture = 0;
+    std::uint32_t material = 0;
     BlendMode blend = BlendMode::Opaque;
     bool depthTest = true;
     bool depthWrite = true;
@@ -34,7 +36,7 @@ struct BatchKey final {
 BatchKey KeyOf(const Extracted3dItem& item) {
     BatchKey key;
     key.mesh = item.mesh.value;
-    key.texture = item.texture.value;
+    key.material = item.material;
     key.blend = item.blend;
     key.depthTest = item.depthTest;
     key.depthWrite = item.depthWrite;
@@ -196,16 +198,18 @@ Math::Matrix4 PlaceMesh(const Math::Matrix4& global, const Model::Mesh& mesh, co
     return mesh.node < nodes.size() ? Math::Multiply(global, nodes[mesh.node]) : global;
 }
 
-std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<const Extracted3dItem> items) {
-    if (!camera.is3d || !camera.computed.valid) return std::nullopt;
-    const std::optional<Math::Matrix4> viewFromWorld = Math::Inverse(camera.view);
-    if (!viewFromWorld) return std::nullopt;
+std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<const Extracted3dItem> items,
+                              const std::span<const ExtractedMaterial> materials) {
+    if (!camera.is3d || !camera.computed.valid || !camera.view.valid) return std::nullopt;
+    // The camera's view (camera's CM-7): world to clip space for the pass, view space for the distances.
+    const Math::Matrix4& viewFromWorld = camera.view.viewFromWorld;
     Pass3D pass;
-    pass.target = camera.target;
+    pass.target = PhaseTarget(camera, CameraPhase::Opaque);
+    pass.depth = camera.depth;
     const Camera::Viewport& vp = camera.computed.viewport;
     pass.viewport = PixelRect{static_cast<std::uint32_t>(vp.position.x), static_cast<std::uint32_t>(vp.position.y),
                               static_cast<std::uint32_t>(vp.size.x), static_cast<std::uint32_t>(vp.size.y)};
-    pass.clipFromWorld = Math::Multiply(camera.computed.clipFromView, *viewFromWorld);
+    pass.clipFromWorld = camera.view.clipFromWorld;
     pass.clearDepth = camera.clearDepth;
 
     // 0: opaque and depth-tested, near to far; 1: blended and depth-tested, far to near; 2: not depth-tested, far to near.
@@ -222,7 +226,7 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
         if (item.mesh == MeshId{} && item.indices.empty()) continue;
         const int group = !item.depthTest ? 2 : (item.blend == BlendMode::Opaque ? 0 : 1);
         const Math::Vec3 origin{item.world.values[12], item.world.values[13], item.world.values[14]};
-        order.push_back(Entry{i, group, Math::TransformPoint(*viewFromWorld, origin).z});
+        order.push_back(Entry{i, group, Math::TransformPoint(viewFromWorld, origin).z});
     }
     std::sort(order.begin(), order.end(), [&](const Entry& a, const Entry& b) {
         if (a.group != b.group) return a.group < b.group;
@@ -276,13 +280,19 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
         pass.instances[cursor[batchOf[k]]++] = Instance3D{item.world, item.color};
     }
 
+    // The materials the draws name, each once, in the order they are first named: passOf[m] is material m's index in
+    // the pass's.
+    std::map<std::uint32_t, std::uint32_t> passOf;
     pass.draws.reserve(firstOf.size());
     for (std::size_t b = 0; b < firstOf.size(); ++b) {
         const Extracted3dItem& item = items[firstOf[b]];
+        GYO_ASSERT(item.material < materials.size() && "an item names a material of its extract");
         Draw3D draw;
         draw.instanceOffset = offsetOf[b];
         draw.instanceCount = offsetOf[b + 1] - offsetOf[b];
-        draw.texture = item.texture;
+        const auto [named, added] = passOf.try_emplace(item.material, static_cast<std::uint32_t>(pass.materials.size()));
+        if (added) pass.materials.push_back(materials[item.material]);
+        draw.material = named->second;
         draw.blend = item.blend;
         draw.depthTest = item.depthTest;
         draw.depthWrite = item.depthWrite;
@@ -300,38 +310,6 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
         pass.draws.push_back(draw);
     }
     return pass;
-}
-
-void ComposePasses(const ExtractedCameras& cameras, CameraPasses& passes, RenderCommands& out) {
-    std::vector<std::uint32_t> drawn;
-    for (const RenderPass& pass : out.passes) drawn.push_back(TargetOf(pass));
-    for (std::size_t i = 0; i < cameras.cameras.size(); ++i) {
-        const ExtractedCamera& camera = cameras.cameras[i];
-        const bool first = std::find(drawn.begin(), drawn.end(), camera.target) == drawn.end();
-        drawn.push_back(camera.target);
-        if (camera.clear) {
-            Pass2D clear;
-            clear.target = camera.target;
-            if (first) {
-                clear.clear = camera.clear;
-            } else {
-                const Camera::Viewport& vp = camera.computed.viewport;
-                clear.viewport = PixelRect{static_cast<std::uint32_t>(vp.position.x), static_cast<std::uint32_t>(vp.position.y),
-                                           static_cast<std::uint32_t>(vp.size.x), static_cast<std::uint32_t>(vp.size.y)};
-                const auto w = static_cast<float>(vp.size.x);
-                const auto h = static_cast<float>(vp.size.y);
-                const Color8 c = *camera.clear;
-                clear.vertices = {{{0.0F, 0.0F}, {}, c}, {{w, 0.0F}, {}, c}, {{w, h}, {}, c}, {{0.0F, h}, {}, c}};
-                clear.indices = {0, 1, 2, 0, 2, 3};
-                clear.draws.push_back(Draw2D{TextureId{}, BlendMode::Opaque, std::nullopt, 0, 6, 0});
-            }
-            out.passes.push_back(std::move(clear));
-        }
-        if (i < passes.byCamera.size()) {
-            for (RenderPass& pass : passes.byCamera[i]) out.passes.push_back(std::move(pass));
-            passes.byCamera[i].clear();
-        }
-    }
 }
 
 } // namespace GYO::Engine::Render

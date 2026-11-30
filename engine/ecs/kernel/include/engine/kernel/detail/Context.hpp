@@ -71,11 +71,16 @@ enum class Derive : std::uint8_t {
     Nothing,        // a restore: the records are put back as given (DI-KS 12)
 };
 
-// How an application keeps relationships (Relationship.hpp; DI-KS 30 to 33).
-enum class Relationships : std::uint8_t {
-    Change,        // keeps the targets (Children) and expands linked despawns
-    Restore,       // keeps the targets; no linked expansion (a restore gives the whole alive set)
-    RestoreGiven,  // the restore names the target type: put back as given, no upkeep, no linked expansion
+// How an application keeps relationships (Relationship.hpp; DI-KS 30 to 34).
+struct Relationships {
+    enum class Mode : std::uint8_t {
+        Change,   // keeps the targets and expands the Despawn relationships
+        Restore,  // keeps the targets; no Despawn expansion (a restore gives the whole alive set)
+    };
+    Mode mode = Mode::Change;
+    // A restore's target components its RestoreSet names: put back as given, not kept (DI-KS 33). One per
+    // relationship: the others are kept.
+    std::vector<ComponentId> givenTargets;
 };
 
 enum class RecordKind : std::uint8_t {
@@ -299,9 +304,10 @@ struct ImmediateOutcome {
 // initial values, then OnAdd: a hook sees every cell put back), then the hook
 // rounds, as ApplyImmediate; refused and failing as ApplyImmediate. Its Spawn
 // records carry restore (no allotter range check) and an empty bundle.
-// targetsGiven: the RestoreSet names Children (Relationships::RestoreGiven).
+// targetsGiven: the relationship targets the RestoreSet names (Relationships::givenTargets).
 [[nodiscard]] Engine::Base::Result<void, KernelError> ApplyRestore(SystemContext& call, std::vector<Record> records,
-                                                                   ChangeStamp stamp, bool inClosure, bool targetsGiven);
+                                                                   ChangeStamp stamp, bool inClosure,
+                                                                   std::vector<TypeKey> targetsGiven);
 
 // Event cursor declaration 3.3 (time-events declaration 4.2): ExclusiveWorld::
 // Trigger. Runs the observers of event id now, each like one nested System

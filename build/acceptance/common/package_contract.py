@@ -8,7 +8,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from content_contract import decode_json, relative_path, validate_content, catalog_files, shader_files
+from content_contract import decode_json, relative_path, validate_content, catalog_files
 
 # Every package platform a build can target and a product may declare checks for.
 PLATFORMS = ("windows-x64", "linux-x64", "macos-arm64", "macos-x64")
@@ -231,14 +231,11 @@ def required_files(manifest: dict, read_document=None) -> set[str]:
     content_path = f"bin/assets/{manifest['product']}/content.json"
     if read_document is None or content_path not in required:
         return required
-    content = validate_content(read_document(content_path))
+    content = read_document(content_path)
+    validate_content(content)
     root = str(PurePosixPath(content_path).parent)
     required.update(root + "/" + name for name in catalog_files(
         content, lambda name: read_document(root + "/" + name)))
-    for bundle in content["shader_bundles"]:
-        bundle_root = root + "/" + bundle["path"]
-        path = bundle_root + "/manifest.json"
-        required.update(bundle_root + "/" + name for name in shader_files(read_document(path)))
     return required
 
 

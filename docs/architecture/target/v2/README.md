@@ -13,6 +13,7 @@
 - [rollback.zh-Hant.md](rollback.zh-Hant.md)：回滾 Module（`engine/modules/rollback`）——`RollbackStrategy` 的契約、公開登記、官方策略（記錄、判斷、還原、重跑、輸入的歷史、權威值的入口）；Design Invariants R-1～R-8（R-7 取代 Kernel 的 D-E16）與 Replacement Criteria（含從 Kernel 搬來的「回滾等價破裂」；`v8-arch-gyo2-authority-rollback`，最終文字使用者 2026-11-22 核准）。
 - [audio.zh-Hant.md](audio.zh-Hant.md)：混音器 Module（`engine/modules/audio`）——clip、voice、提交口與它的執行緒契約、時間點的換算、後端要求的介面；Design Invariants 1～11 與 Replacement Criteria 1～9（`v8-arch-gyo2-audio-review` 從 master 的 `audio.md` 搬來改寫，最終文字在合併前核准定稿）。
 - [image.zh-Hant.md](image.zh-Hant.md)：圖片 Module（`engine/modules/image`）——一種像素排法（RGBA8、第 0 列在最上面、列距＝寬×4，R2b 照它讀）、`image`／`png` 的 Data Contract 與 `PngLoader`（stb_image 只在 `src/adapters/stb_image/`）；Design Invariants IM-1～IM-4 與 RC-IM1～RC-IM3（`v8-arch-gyo2-sdl-i`，最終文字在合併前核准定稿）。
+- [boot-logo.zh-Hant.md](boot-logo.zh-Hant.md)：Engine 的啟動 Logo（`engine/modules/boot_logo`，`default=follow`）——預設顯示 Engine 的 Logo、作者換圖換色或關掉、最短時間與作者的 `Hold`、淡出、Object_PvP 的開始畫面；Design Invariants BL-1～BL-6 與 Replacement Criteria（`v8-arch-gyo2-boot-logo`，最終文字在合併前核准定稿）。
 - [model.zh-Hant.md](model.zh-Hant.md)：模型 Module（`engine/modules/model`）——模型的 CPU 資料（節點、材質、蒙皮網格、片段）、骨骼動畫第 1 層的純函式（`SampleClip`、`Blend`、`ComputeModelSpace`、相對 rest 的 `Retarget`）、`model`／`fbx` 的 Data Contract 與 `FbxLoader`（ufbx v0.23.1 只在 `src/adapters/ufbx/`）；不依賴 render／GPU／SDL，Match 也能用；Design Invariants MD-1～MD-6 與 RC-MD1～RC-MD4（`v8-arch-gyo2-model`，最終文字在合併前核准定稿）。
 - [json.zh-Hant.md](json.zh-Hant.md)：JSON Module（`engine/modules/json`）的 Design Invariants J-1～J-9 與 Replacement Criteria（最終文字在 `v8-arch-gyo2-json-module` 合併前的合併前核准定稿）。
 - [text.zh-Hant.md](text.zh-Hant.md)：text Module（`engine/modules/text`）——字型的資料契約 `"font"`、FreeType／HarfBuzz／libunibreak 三個 adapter、Design Invariants TX-1～TX-10 與 Replacement Criteria、使用的一方要照做的四件（CCR-14～16）、授權告示的義務（`v8-arch-gyo2-sdl-t`，最終文字在合併前核准定稿）。
@@ -25,6 +26,7 @@
 - [camera.zh-Hant.md](camera.zh-Hant.md)：相機 `camera`（元件、投影、2D／3D、推導值、目標大小的副本、座標換算）的用法、Design Invariants CM-1～CM-5 與 Replacement Criteria（同上）。
 - [voxel-map.zh-Hant.md](voxel-map.zh-Hant.md)：分塊地圖 Module `voxel_map`（`gyo.voxel_map`／`gyo.voxel_region` v1，wire 同 master；region 兩步驗證、展開、兩個 loader）的契約、VM-1～VM-7 與 RC（`v8-arch-gyo2-big-map-s1`）。
 - [big-map-declaration.zh-Hant.md](big-map-declaration.zh-Hant.md)：大地圖線的事前宣告（分層重劃、別家對照、地圖來源、量測、loading、分段）與 S1、S2 小宣告（`v8-arch-gyo2-big-map`）。
+- [overhead-ui-declaration.zh-Hant.md](overhead-ui-declaration.zh-Hant.md)：Object_PvP 頭頂 UI（名字與血條）的事前宣告（螢幕空間 vs billboard、`Overhead` 標記、照 Overwatch 的顯示方針與隱藏條件、測試與分批；敵方玩家不顯示、怪物顯示；`v8-arch-gyo2-overhead-ui`，修訂 3：玩家與隊友只顯示名字、靶子當驗證對象、`JudgeShots` 只記打到的實體；已核准，第 1～4 步實作中，和宣告不同處在第 11 節）。
 - [save-version.zh-Hant.md](save-version.zh-Hant.md)：存檔版本 `save_version`（純程式庫、預設不帶）的 Design Invariants SV-1～SV-3 與 Replacement Criteria（`v8-arch-gyo2-restore-impl`，使用者 2026-11-22 合併前核准）。
 - [sdl.zh-Hant.md](sdl.zh-Hant.md)：SDL 的 Plugin（`plugins/sdl*`）——列與依賴、目錄的形、只建被選的 Plugin（`GYO_PLUGINS`）、SDL 3.4.0 的取得與補丁、Design Invariants SDL-1、SDL-2（子批 P `v8-arch-gyo2-sdl-p` 開頁；W、A、R2a 各自補）。
 - [ink.zh-Hant.md](ink.zh-Hant.md)：ink 的 Plugin（`plugins/ink`，`library_only`）——inkcpp d38608d 的取得、台本的工具端（inklecate 1.1.1）、對話的介面（台詞、選項、指令、種子、存讀與遷移）、錯誤、存檔的位元組、inkcpp 的缺陷 D1～D3、Design Invariants INK-1～INK-6 與 Replacement Criteria（`v8-arch-gyo2-ink-spike`，最終文字在合併前核准）。
@@ -52,6 +54,7 @@
 
 ## 計畫與批次的紀錄
 
+- [boot-logo-declaration.zh-Hant.md](boot-logo-declaration.zh-Hant.md)：`v8-arch-gyo2-boot-logo` 的事前宣告（修訂 1，使用者 2026-11-28 動工前核准「照建議，核准」；Q1 條件式預設帶、Q4 取代 PvP 的開始畫面、Q5 PvP 先開窗在 Logo 期間讀資料）。
 - [transform-camera-declaration.zh-Hant.md](transform-camera-declaration.zh-Hant.md)：`v8-arch-gyo2-sdl-transform-camera`（SDL 線子批 X1：`transform`＋`camera`）的事前宣告（修訂 1，使用者 2026-11-23 動工前核准「照建議，第 1 題選乙，同意副本」）。
 - [transform-hierarchy.zh-Hant.md](transform-hierarchy.zh-Hant.md)：`v8-arch-gyo2-sdl-transform-hierarchy`（SDL 線子批 X2：`transform` 的父子傳播）的一頁短說明（設計取捨、和 Bevy／Unity 的對照、後果、量測的判斷）。
 - [state-machine-declaration.zh-Hant.md](state-machine-declaration.zh-Hant.md)：`v8-arch-gyo2-state-machine` 的事前宣告（修訂 8，2026-11-22 核准）。
@@ -82,6 +85,7 @@
 - [kernel-summary-messages-declaration.zh-Hant.md](kernel-summary-messages-declaration.zh-Hant.md)：`v8-arch-gyo2-kernel-summary-messages` 的事前宣告（World 摘要與訊息：序號與游標是歷史的計數，回滾重跑或外部事件會讓同樣的狀態得到不同摘要）。使用者 2026-11-23 選 (b)。
 - [kernel-relationship-declaration.zh-Hant.md](kernel-relationship-declaration.zh-Hant.md)：`v8-arch-gyo2-kernel-relationship`（子批 KR）的事前宣告（照 Bevy 把父子關係放進 Kernel：`ChildOf`／`Children`、兩邊一致的維護在套用步驟、連帶刪除、回滾與讀檔裡的父子）。使用者 2026-11-23 動工前核准（Q1～Q4 照建議）。
 - [kernel-relationship-merge-approval.zh-Hant.md](kernel-relationship-merge-approval.zh-Hant.md)：KR 的合併前核准頁（R-1 同值再插入算不算拆開、條文的最終文字、和宣告的偏差、判定的變更、審查）。
+- [kernel-relationship-general-declaration.zh-Hant.md](kernel-relationship-general-declaration.zh-Hant.md)：`v8-arch-gyo2-kernel-relationship-general` 的事前宣告（Kernel 的通用 Relationship：作者宣告自己的關係、目標被刪時拿掉或一起刪、一對一、`ChildOf` 變成關係表的一列；背包 `ItemIn` 是第一個使用者）。修訂 4（修訂 3 經使用者 2026-11-29 動工前核准；修訂 4 補實作結果）。實作完成，等合併前核准。
 - [restore-entry-declaration.zh-Hant.md](restore-entry-declaration.zh-Hant.md)：`v8-arch-gyo2-restore-entry` 的事前宣告（讀檔一律在新的 World、編號兩種寫法、hook 照常觸發；讀檔放編排層的生成世界）；修訂 11，使用者 2026-11-17 核准（ec31e863）。
 - [threads-io-review-declaration.zh-Hant.md](threads-io-review-declaration.zh-Hant.md)：`v8-arch-gyo2-threads-io-review` 的重審報告兼事前宣告（threads 加 `WorkerPool`、`RoleThread` 不改名；io 拿掉沒有使用者的部分與 `Vfs`、補 `TooLarge` 與多執行緒讀的契約）；修訂 1，使用者 2026-11-22 動工前核准（74d38577）。
 - [orchestration-skeleton-declaration.zh-Hant.md](orchestration-skeleton-declaration.zh-Hant.md)：`v8-arch-gyo2-orchestration-skeleton` 的事前宣告（編排層的骨架：登記單位、`Product`、遊戲初始化與每幀清單、runner、準備、替換與帶過去、動態插入的警告、Module／Plugin 登記檔、Kernel 拿掉開局與登記單位、scenario test 第一段）；修訂 7，使用者 2026-11-18 動工前核准。
@@ -89,6 +93,7 @@
 - [time-events-declaration.zh-Hant.md](time-events-declaration.zh-Hant.md)：`v8-arch-gyo2-time-events` 的事前宣告（第 3 批：時間 Module `engine/modules/world_time`、Kernel 拿掉時鐘、保留式 `Message` 與游標、推送式 `Event`＋`Observer`、編排層的預設骨架、scenario 第 2 段）；修訂 4，使用者 2026-11-19 動工前核准。
 - [asset-declaration.zh-Hant.md](asset-declaration.zh-Hant.md)：`v8-arch-gyo2-asset` 的事前宣告（asset Module：作者只用 catalog 的 id、資產管理在 World 外、照 Bevy 的演算法、依賴由 Engine 推出）；修訂 3，使用者 2026-11-22 動工前核准（55a14825）；實作完成，使用者 2026-11-23 合併前核准；實作時的調整在第 30 節。
 - [os-user-data-declaration.zh-Hant.md](os-user-data-declaration.zh-Hant.md)：`v8-arch-gyo2-os-user-data` 的事前宣告（core/os 加「這個使用者的資料目錄」：一個公開出口、三個平台注入 base；Q1 名字一層、Q2 新建的層 0700）；修訂 1，使用者 2026-11-22 動工前核准（「Q1 (b)、Q2 (a)，開始」）。
+- [display-name-declaration.zh-Hant.md](display-name-declaration.zh-Hant.md)：Object_PvP 玩家顯示名稱的事前宣告（OS 層的 `Machine::HostName`、`settings.json` 的 `name` 覆寫、名字規則、登入→房間→Match→Client 的路、hash 的影響、隱私、A/B 與分批；`v8-arch-gyo2-display-name`，2026-11-28 核准、已實作，結果在第 13 節）。
 - [world-gen-merge-approval.zh-Hant.md](world-gen-merge-approval.zh-Hant.md)：同一批的合併前核准資料（守衛搬家的 1～5、和宣告的偏差、Design Invariants 的最終文字、設計審查與 §14.4 檢證的結論）；使用者 2026-11-22 核准「照建議，全部核准」。
 - [world-gen-declaration.zh-Hant.md](world-gen-declaration.zh-Hant.md)：`v8-arch-gyo2-world-gen` 的事前宣告（第 5 批：生成世界——每個 World 建好就從「生成中」開始、生成期間每幀照跑、作者用 run 條件 `WhileGenerating()`／`AfterGenerating()` 分開生成與遊戲邏輯、沒人 `Hold()` 就結束；預設的實體配發器 `entity_ids` Module、`RangeAllotter` 搬出 Kernel）；修訂 2，使用者 2026-11-22 動工前核准（「照建議，全部核准」）。
 - [audio-review-declaration.zh-Hant.md](audio-review-declaration.zh-Hant.md)：`v8-arch-gyo2-audio-review` 的重審報告與事前宣告（第 6 批 audio 重審：`Submitter` 不綁執行緒、時間點的邊界；修訂 2，使用者 2026-11-22 動工前核准「照建議，全部核准」；之後 `world_audio` 撤掉（`v8-arch-gyo2-world-audio-withdrawn`），作者的寫法併進 [audio.zh-Hant.md](audio.zh-Hant.md) 第 5 節，clip 的來源與音效 loader 歸 audio 那一側的小批）。
@@ -98,6 +103,8 @@
 - [kernel-mutation-subsumption-report.zh-Hant.md](kernel-mutation-subsumption-report.zh-Hant.md)：同一批第 3 步的 subsumption 檢查（714 個逐個跑全部 Kernel 測試、最小集合 469、退 51 個；使用者 2026-11-19 核准，714 → 663）。
 - [scripts/base_mutations.json](scripts/base_mutations.json)：GYO2 線 Base 的突變清單（`bs-`，`IdIssuer`／`CurrentThreadSerial`；2026-11-19 從 Kernel 的清單搬來，`v8-arch-gyo2-move-bs-mutants`）。
 - [ink-spike-declaration.zh-Hant.md](ink-spike-declaration.zh-Hant.md)：`v8-arch-gyo2-ink-spike` 的事前宣告（Ink＋inkcpp 的單機 spike；第 11 節使用者的決定、第 12 節實作時發現的事）。
+- [arena-rules-split-declaration.zh-Hant.md](arena-rules-split-declaration.zh-Hant.md)：`v8-arch-gyo2-arena-rules-split` 的事前宣告（arena 檔只留地圖類並加選填的 `scene`；移動速度、跳高、重力進模式配置的 `movement` 表，墜落傷害進新的 `damage` 表，身體尺寸進角色資料；arena `sets` 的去留；核心 PvP 用權威 digest 的 A/B 證明不變）。
+- [weapon-model-apply-declaration.zh-Hant.md](weapon-model-apply-declaration.zh-Hant.md)：`v8-arch-gyo2-weapon-model-apply` 的事前宣告（使用者重新匯出的模型套進 `assets/object_fps_pvp`：手臂、槍、片段分檔，第一人稱取樣片段檔一次、照骨名複製給槍與手臂；`Player_V20` 改用 V08 色塊貼圖；Patchwood AK 的手臂縮放對不上；貼圖改用 FBX 的依路徑引用；核心 PvP 用權威 digest 的 A/B 證明不變）。
 
 ## dev_log
 
@@ -157,6 +164,7 @@
 - [2026_11_23_gyo2_sdl_i_image.zh-Hant.md](../../../dev_logs/2026_11_23_gyo2_sdl_i_image.zh-Hant.md)：SDL 線子批 I（`v8-arch-gyo2-sdl-i`；image Module＋stb_image v2.34 adapter，下載經使用者同意；Object_Connect 的 11 張 PNG 在本機載過、和獨立解碼器的像素總和一致）。
 - [2026_11_24_gyo2_model.zh-Hant.md](../../../dev_logs/2026_11_24_gyo2_model.zh-Hant.md)：model Module（`v8-arch-gyo2-model`；ufbx v0.23.1 adapter，下載經使用者同意；PvP 的 4 個 FBX 在本機載過：骨架 77／65／53、片段 43＋5、retarget 43/43）。
 - [2026_11_27_gyo2_ink_spike.zh-Hant.md](../../../dev_logs/2026_11_27_gyo2_ink_spike.zh-Hant.md)：Ink spike 的 I1、I2（`v8-arch-gyo2-ink-spike`）。
+- [2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md](../../../dev_logs/2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md)：Kernel 的通用 Relationship（`v8-arch-gyo2-kernel-relationship-general`）——作者用 `Registrar::Relationship<R>()` 宣告自己的關係、`Detach`／`Despawn`、一對一（`Displaced`）、關係表（`ChildOf` 第 0 列）；Kernel DI-KS 9、12、15、29～33 改寫、DI-KS 34、RC 30 新增；說明頁第 19.1 節；權威 A/B 逐位元組相同。
 
 ## 沒有搬過來的
 

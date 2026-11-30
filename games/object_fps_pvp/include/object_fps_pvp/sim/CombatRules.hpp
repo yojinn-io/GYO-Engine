@@ -50,8 +50,16 @@ struct CombatRules final {
 // At one distance, the higher part of a target counts: Head over Body over Leg.
 [[nodiscard]] int PartRank(HitPart part) noexcept;
 
-// What a shot met first.
+// What a shot met first: nothing within range, the world (whatever it is: the core dealt no damage), or a player (the
+// core dealt the damage).
 enum class ShotHitKind : std::uint8_t { Miss = 0, World = 1, Player = 2 };
+
+// A shot's nearest hit on the world: how far, and the entity it met (0: none to name, as the floor or a wall nothing
+// is to answer for).
+struct WorldHitCandidate final {
+    float distance = 0.0F;
+    std::uint64_t target = 0;
+};
 
 // One player's candidate hit on a shot's ray.
 struct PlayerHitCandidate final {
@@ -60,16 +68,17 @@ struct PlayerHitCandidate final {
     HitPart part = HitPart::None;
 };
 
+// What the shot met first: target is the player hit, or the world's entity the world candidate named (0: none).
 struct ShotOutcome final {
     ShotHitKind kind = ShotHitKind::Miss;
-    std::uint64_t player = 0;
+    std::uint64_t target = 0;
     float distance = 0.0F;
     HitPart part = HitPart::None;
 };
 
 // The shot's outcome from the nearest world hit (nullopt: none within range) and each player's nearest hit: the
 // nearest wins; a world hit at the same distance as a player wins; between players at one distance the lowest id.
-[[nodiscard]] ShotOutcome ChooseShotOutcome(std::optional<float> world, std::span<const PlayerHitCandidate> players,
+[[nodiscard]] ShotOutcome ChooseShotOutcome(std::optional<WorldHitCandidate> world, std::span<const PlayerHitCandidate> players,
                                             float range) noexcept;
 
 // The spawn to (re)appear at: among the spawns where a body can be placed (placeable), the one whose nearest living

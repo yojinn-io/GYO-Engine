@@ -150,7 +150,8 @@ std::string Strftime(const char* format, const std::tm& local) {
 std::string FormatOffset(const std::chrono::seconds offset) {
     const auto total = offset.count() < 0 ? -offset.count() : offset.count();
     const auto minutes = total / 60;
-    char text[16]{};
+    // Room for any long long hours and minutes, so that nothing is cut.
+    char text[48]{};
     std::snprintf(text, sizeof text, "%c%02lld%02lld", offset.count() < 0 ? '-' : '+',
                   static_cast<long long>(minutes / 60), static_cast<long long>(minutes % 60));
     return text;

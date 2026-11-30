@@ -6,7 +6,9 @@
 // the Match.
 
 #include "object_fps_pvp/sim/Arena.hpp"
+#include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/sim/DamageRules.hpp"
 #include "object_fps_pvp/sim/LifeState.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
@@ -15,6 +17,7 @@
 #include "engine/math/linear/Vec3.hpp"
 
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -66,7 +69,16 @@ struct PlayerCombat final {
     friend bool operator==(const PlayerCombat&, const PlayerCombat&) = default;
 };
 
-// The Match's judgement of a player's last shot (written only at the Match).
+// A collider a shot answers for (a target, later a monster or a crate): when it is the first thing a shot meets,
+// JudgeShots names it in the ShotRecord (kind World, target the entity) and the set it belongs to decides what the hit
+// does. The core deals it no damage and knows no kind of it (overhead-ui declaration 3.5, O8 (a')). Not decision data,
+// not replicated: put at both ends from the scene.
+struct Shootable final {};
+void HashValue(K::Hasher&, const Shootable&);
+
+// The Match's judgement of a player's last shot (written only at the Match): kind Player, target the player hit (the
+// core dealt the damage); kind World, target the Shootable met (0: the floor, or a collider that is not Shootable), no
+// damage; kind Miss, target 0.
 struct ShotRecord final {
     std::uint64_t tick = 0;
     sim::ShotHitKind kind = sim::ShotHitKind::Miss;
@@ -100,23 +112,58 @@ struct Owner final {
     friend bool operator==(const Owner&, const Owner&) = default;
 };
 
+// The name a player signed in with (display-name declaration 5.1; empty: none, a display shows PlayerLabel's
+// fallback). The Match gives it (NamePlayers) and every Client receives it; no rule reads it, so it is not decision
+// data. At most kMaxBytes bytes: what the wire carries (NamePlayers cuts a longer one, its codec refuses one).
+struct PlayerName final {
+    static constexpr std::size_t kMaxBytes = 128;
+    std::string text;
+    friend bool operator==(const PlayerName&, const PlayerName&) = default;
+};
+
+// The keys of PlayerInput (interact-door declaration 2.4), each a bit of its kind's field. A press lasts one step: the
+// net Module clears every press when it holds the last input, so a press added here is cleared without more code. A
+// hold is kept while the key is down. The two kinds are two types, so a press is never asked of the holds.
+enum class PressKey : std::uint8_t {
+    Jump = 1U << 0U,
+    Fire = 1U << 1U,
+    Reload = 1U << 2U,
+    // The interaction key (E): the Match casts the step's view to find what it is used on (JudgeInteractions).
+    Interact = 1U << 3U,
+};
+enum class HoldKey : std::uint8_t {
+    Crouch = 1U << 0U,
+    // The Client has loaded the game and drawn it (every input after says so); the Match starts when every expected
+    // player is ready (game-flow declaration 3.5).
+    Ready = 1U << 1U,
+};
+inline constexpr PressKey kPressJump = PressKey::Jump;
+inline constexpr PressKey kPressFire = PressKey::Fire;
+inline constexpr PressKey kPressReload = PressKey::Reload;
+inline constexpr PressKey kPressInteract = PressKey::Interact;
+inline constexpr HoldKey kHoldCrouch = HoldKey::Crouch;
+inline constexpr HoldKey kHoldReady = HoldKey::Ready;
+
 // One step of a player's input. present 0: no input this step (a player the Client does not control, or before
-// the first input reached the Match): the player neither moves nor turns. jump, fire and reload are presses (one
-// step each; the net Module clears them when it holds the last input); crouch is held.
+// the first input reached the Match): the player neither moves nor turns.
 struct PlayerInput final {
     float forward = 0.0F;
     float right = 0.0F;
     float yaw = 0.0F;
     float pitch = 0.0F;
     std::uint8_t present = 0;
-    std::uint8_t jump = 0;
-    std::uint8_t crouch = 0;
-    std::uint8_t fire = 0;
-    std::uint8_t reload = 0;
-    // The Client has loaded the game and drawn it (held: every input after says so); the Match starts when every
-    // expected player is ready (game-flow declaration 3.5).
-    std::uint8_t ready = 0;
+    std::uint8_t presses = 0;  // PressKey bits
+    std::uint8_t holds = 0;    // HoldKey bits
+    [[nodiscard]] bool Pressed(const PressKey key) const { return (presses & static_cast<std::uint8_t>(key)) != 0; }
+    [[nodiscard]] bool Held(const HoldKey key) const { return (holds & static_cast<std::uint8_t>(key)) != 0; }
+    void Press(const PressKey key, const bool down) { presses = Set(presses, static_cast<std::uint8_t>(key), down); }
+    void Hold(const HoldKey key, const bool down) { holds = Set(holds, static_cast<std::uint8_t>(key), down); }
     friend bool operator==(const PlayerInput&, const PlayerInput&) = default;
+
+private:
+    static std::uint8_t Set(const std::uint8_t bits, const std::uint8_t key, const bool down) {
+        return static_cast<std::uint8_t>(down ? bits | key : bits & ~key);
+    }
 };
 
 void HashValue(K::Hasher& h, const PlayerBody& v);
@@ -124,16 +171,28 @@ void HashValue(K::Hasher& h, const PlayerCombat& v);
 void HashValue(K::Hasher& h, const ShotRecord& v);
 void HashValue(K::Hasher& h, const HitRecord& v);
 void HashValue(K::Hasher& h, const Owner& v);
+void HashValue(K::Hasher& h, const PlayerName& v);
 void HashValue(K::Hasher& h, const PlayerMotion& v);
 void HashValue(K::Hasher& h, const PlayerInput& v);
 
-// The match's rules and arena, the same at the Match and every Client (MatchInfo tells the Client which arena).
+// The match's arena, the rules of its mode and its character's body, the same at the Match and every Client (MatchInfo
+// tells the Client which mode and arena). The simulation reads the body here; the character carries the pose and the
+// hit shapes.
 struct GameRules final {
     sim::ArenaContent arena;
-    sim::StanceRules stance;
+    sim::MovementRules movement;
+    sim::DamageRules damage;
     sim::CombatRules combat;
+    // The character's body (character->bodySize: one source, copied with the rules).
+    sim::BodySize body;
     // The arena's walls (BoxSet::Digest): a Client compares it with the Match's (MatchInfo).
     std::uint64_t wallsDigest = 0;
+    // The character's (world::CharacterDigest) and the arena's own values (GameContent::ArenaDigest): a Client compares
+    // them with the Match's (MatchInfo).
+    std::uint64_t characterDigest = 0;
+    std::uint64_t arenaDigest = 0;
+    // The arena's scene as the mode plays it (GameContent::SceneDigest): a Client compares it with the Match's.
+    std::uint64_t sceneDigest = 0;
     // The character whose bones carry the hit shapes (LoadGameContent always gives one).
     std::shared_ptr<const character::CharacterRig> character;
 };
@@ -144,10 +203,16 @@ void HashValue(K::Hasher&, const GameRules&);
 enum class MatchPhase : std::uint8_t { Waiting = 0, Playing = 1 };
 
 // The Match tells every Client which arena it plays and the digest of its walls (replicated; port declaration PV14),
-// and whether the match has started.
+// which mode and the digest of its rules (mode-config declaration 3.3), the digest of its character (11.7), its arena's
+// own values and its scene (interact-door declaration 5.4), and whether the match has started.
 struct MatchInfo final {
     std::string arenaId;
     std::uint64_t wallsDigest = 0;
+    std::string modeId;
+    std::uint64_t rulesDigest = 0;
+    std::uint64_t characterDigest = 0;
+    std::uint64_t arenaDigest = 0;
+    std::uint64_t sceneDigest = 0;
     MatchPhase phase = MatchPhase::Waiting;
     // Playing: the first step of the match (the steps before it wait, also when a Client simulates them again).
     std::uint64_t startTick = 0;

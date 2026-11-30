@@ -1,8 +1,8 @@
 #pragma once
 
-// The C++ side of the 2D pass's shader ABI (docs/architecture/target/v2/render.zh-Hant.md, section 4; Design
-// Invariant RD-4). The HLSL side is shaders/Pass2D.hlsli; a backend binds what is written here. Both sides change
-// together.
+// The C++ side of the passes' shader ABI (docs/architecture/target/v2/render.zh-Hant.md, section 4; Design Invariant
+// RD-4). The HLSL side is shaders/Pass2D.hlsli, Mesh3D.hlsli, Fullscreen.hlsli, Tonemapping.hlsli and
+// TonemappingMethods.h; a backend binds what is written here. Both sides change together.
 
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +11,12 @@
 #include "engine/render/RenderCommands.hpp"
 
 namespace GYO::Engine::Render::ShaderAbi {
+
+// The name a backend carries a shader under: its source's file name without ".hlsl" (sdl_gpu's shader tool, --shader).
+[[nodiscard]] constexpr std::string_view ShaderName(const std::string_view source) noexcept {
+    constexpr std::string_view kSuffix = ".hlsl";
+    return source.ends_with(kSuffix) ? source.substr(0, source.size() - kSuffix.size()) : source;
+}
 
 // The shaders' sources, under render's shaders/ directory; entry point "main" in both.
 inline constexpr std::string_view kPass2DVertexSource = "pass2d.vert.hlsl";
@@ -46,7 +52,8 @@ inline constexpr std::uint32_t kPass2DVertexSamplers = 0;
 inline constexpr std::uint32_t kPass2DFragmentUniformBuffers = 0;
 inline constexpr std::uint32_t kPass2DFragmentSamplers = 1;
 
-// ---- The 3D pass (render.zh-Hant.md section 8): unlit, the texture times the instance's colour.
+// ---- The 3D pass (render.zh-Hant.md section 8). Its fragment stage is its draw's material's (below); the built-in
+// unlit material's is mesh3d.frag (the texture times the instance's colour) and, on a linear target, mesh3d_linear.frag.
 inline constexpr std::string_view kMesh3DVertexSource = "mesh3d.vert.hlsl";
 inline constexpr std::string_view kMesh3DFragmentSource = "mesh3d.frag.hlsl";
 
@@ -86,12 +93,92 @@ static_assert(sizeof(Mesh3DViewUniform) == 64);
     return u;
 }
 
-// Fragment sampler slot 0: the draw's texture. The colour comes with the instance (no fragment uniform).
-inline constexpr std::uint32_t kMesh3DTextureSlot = 0;
-
 inline constexpr std::uint32_t kMesh3DVertexUniformBuffers = 1;
 inline constexpr std::uint32_t kMesh3DVertexSamplers = 0;
+// The built-in unlit material's fragment stage: one texture, no parameters (the colour comes with the instance).
 inline constexpr std::uint32_t kMesh3DFragmentUniformBuffers = 0;
 inline constexpr std::uint32_t kMesh3DFragmentSamplers = 1;
+
+// ---- A material's fragment stage (render-pipeline declaration 17.3 point 4, RD-16; Material3d, ExtractedMaterial).
+// It takes Mesh3D.hlsli's Mesh3DVarying (the uv, the instance's colour). Its textures and samplers at slots
+// kMaterialFirstTextureSlot, ... in the material's order (space2); its parameters, when it has some, the cbuffer at
+// fragment uniform slot kMaterialParametersSlot (b0, space3); a shader without parameters declares none. Its linear
+// variant (the one drawn on a linear target) takes the Engine's LinearColourUniform at the slot after the parameters
+// (LinearColourSlotOf: slot 0 without parameters, so the unlit material's is as the A4 one; slot 1 with), lane i being 1
+// when texture i samples as linear light (so such a material has at most kMaterialLinearTexturesAtMost textures); a
+// linear variant that reads no lane (no texture to decode) need not declare it, and the backend pushes it only when it
+// is declared. A backend asserts that the shader declares as many samplers as the material has textures and a number
+// of uniform buffers MaterialUniformBuffersAccepted takes (a Programmer Error otherwise).
+inline constexpr std::uint32_t kMaterialFirstTextureSlot = 0;
+inline constexpr std::uint32_t kMaterialParametersSlot = 0;
+inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
+[[nodiscard]] constexpr std::uint32_t LinearColourSlotOf(const bool hasParameters) noexcept { return hasParameters ? 1 : 0; }
+// The parameters' uniform buffers a material's shader declares (one when it has parameters).
+[[nodiscard]] constexpr std::uint32_t MaterialParameterBuffers(const bool hasParameters) noexcept { return hasParameters ? 1 : 0; }
+// Whether a material's shader may declare this many uniform buffers: its parameters', and on a linear target (its
+// linear variant) the linear colour's too or not.
+[[nodiscard]] constexpr bool MaterialUniformBuffersAccepted(const std::uint32_t declared, const bool hasParameters, const bool linear) noexcept {
+    const std::uint32_t parameters = MaterialParameterBuffers(hasParameters);
+    return declared == parameters || (linear && declared == parameters + 1);
+}
+
+// ---- The depth-only pass (render-pipeline declaration section 14): the 3D pass's vertex input and uniform, no colour.
+inline constexpr std::string_view kDepthVertexSource = "depth.vert.hlsl";
+inline constexpr std::string_view kDepthFragmentSource = "depth.frag.hlsl";
+// Vertex input: the 3D pass's position (slot kMesh3DVertexSlot, location kMesh3DPositionLocation) and instance world
+// (slot kMesh3DInstanceSlot, locations kMesh3DWorldLocation on); uv and colour are not bound. Vertex uniform slot 0:
+// the pass's clipFromWorld as Mesh3DViewUniform.
+inline constexpr std::uint32_t kDepthVertexUniformBuffers = 1;
+inline constexpr std::uint32_t kDepthVertexSamplers = 0;
+inline constexpr std::uint32_t kDepthFragmentUniformBuffers = 0;
+inline constexpr std::uint32_t kDepthFragmentSamplers = 0;
+
+// ---- The full-screen pass (render-pipeline declaration section 14): one triangle, its vertices 0, 1, 2 (no vertex
+// input, no vertex uniform). Its fragment shader (PassFullscreen::shader) samples the pass's inputs at sampler slots
+// kFullscreenFirstInputSlot, ... in order and reads its parameters, when it has some, at fragment uniform slot
+// kFullscreenParametersSlot (the cbuffer at b0, space3).
+inline constexpr std::string_view kFullscreenVertexSource = "fullscreen.vert.hlsl";
+inline constexpr std::uint32_t kFullscreenVertices = 3;
+inline constexpr std::uint32_t kFullscreenVertexUniformBuffers = 0;
+inline constexpr std::uint32_t kFullscreenVertexSamplers = 0;
+inline constexpr std::uint32_t kFullscreenFirstInputSlot = 0;
+inline constexpr std::uint32_t kFullscreenParametersSlot = 0;
+// A full-screen fragment shader declares at most one uniform buffer (its parameters).
+inline constexpr std::uint32_t kFullscreenFragmentUniformBuffersAtMost = 1;
+
+// ---- The 2D and 3D passes on a linear target (ColourSpace::Linear, RenderTextures.hpp; render-pipeline declaration
+// 16.8): the same vertex stages, inputs and texture slot as pass2d / mesh3d, a fragment stage of their own that takes the
+// colour and the texel to linear light before it multiplies them (a Color8 decoded; a texel decoded unless the draw's
+// texture samples as linear light). Their fragment uniform at slot 0 (b0, space3) is LinearColourUniform: lane 0 is 1
+// when the draw's texture samples as linear light (SampledAsLinear), else 0 (a material's lanes 1 to 3: its textures 1
+// to 3, above). A backend uses these on a target whose ColourSpaceOf is Linear and the pass2d / mesh3d ones on every
+// other.
+inline constexpr std::string_view kPass2DLinearFragmentSource = "pass2d_linear.frag.hlsl";
+inline constexpr std::string_view kMesh3DLinearFragmentSource = "mesh3d_linear.frag.hlsl";
+inline constexpr std::uint32_t kLinearColourUniformSlot = 0;
+inline constexpr std::uint32_t kLinearFragmentUniformBuffers = 1;
+inline constexpr std::uint32_t kLinearFragmentSamplers = 1;
+struct LinearColourUniform final {
+    float lanes[4];
+};
+static_assert(sizeof(LinearColourUniform) == 16);
+[[nodiscard]] constexpr LinearColourUniform ToLinearColour(const bool texelsLinear) noexcept {
+    return LinearColourUniform{{texelsLinear ? 1.0F : 0.0F, 0.0F, 0.0F, 0.0F}};
+}
+
+// ---- The tonemapping pass (render-pipeline declaration section 16; Compose.hpp's TonemappingPass): a full-screen
+// fragment shader of the Engine's own. Its one input is a Hdr camera's picture, read at the pass's own pixel (the
+// picture is as large as the target); its parameters one float4, lane 0 the method's value (TonemappingMethods.h, the
+// one list both sides take), lanes 1 to 3 zero. It writes the curve's result, clamped and sRGB-encoded, and the
+// picture's alpha.
+inline constexpr std::string_view kTonemappingFragmentSource = "tonemapping.frag.hlsl";
+inline constexpr std::uint32_t kTonemappingInputs = 1;
+struct TonemappingParameters final {
+    float lanes[4];
+};
+static_assert(sizeof(TonemappingParameters) == 16);
+[[nodiscard]] constexpr TonemappingParameters ToParameters(const std::uint8_t method) noexcept {
+    return TonemappingParameters{{static_cast<float>(method), 0.0F, 0.0F, 0.0F}};
+}
 
 } // namespace GYO::Engine::Render::ShaderAbi
