@@ -47,7 +47,8 @@ Owner：渲染管線線 B4 的卡片。分支 `claude/gyo2-render-b4`（從 `gyo
 - **突變數定案**：使用者 2026-11-30 確認 32 個（「照建議。」，HANDOFF `v8-arch-gyo2-render-b4-q4-mutations`）。修訂 1 多的 8 條判定由主會話判斷（使用者可推翻）：照「契約要補、逐欄細項不補」分，最多補 3 條，總數 35（門檻 35）。
   - 補（契約、別的判定抓不到）：`lt-no-range-kept`（RD-17 的條文「點光與聚光有範圍」；`[lt-no-range]`，別的光的判定都給了正的 range）、`lt-queue-no-camera`（`Queue3d` 的公開說明「pass 帶相機的那一半」；`[lt-queue-camera]`，抽取的判定經 `LightsFor` 覆蓋、抓不到）、`mf-tangents-setting-unread`（MD-6 的 settings；`[mf-tangents-off]`，別的 FBX 判定都開著 tangent）。
   - 不補：`[mf-settings-tangents]`（`tangents` 這個 key 的解析：和 `meshes`、`textures` 同一個迴圈與同一張對照表，`mf-settings-unknown`、`mf-textures-setting-unread` 守著同一段的寫法；`[mf-settings-tangents]` 的判定照樣在）；`[tg-unnamed]`（沒用到的頂點給 (1, 0, 0, 1)：逐欄的細項，那個頂點不會被畫，`Validate` 的有限檢查守著它不是 NaN）；`[gl-no-normal]`（沒有法線的網格的退路：壞輸入的處理，不是寫明的契約）；`[gl-double-sided]`（背面的法線反過來：`[sm-flags]` 守著旗標的打包（CPU），shader 那一行是 Bevy 的 `prepare_world_normal` 的照抄，像素判定在；要時加）；`[gl-textures-instance]`（貼圖的格式由 `sm-base-format`、`[sm-formats-*]` 守；實例色的解碼是 shader 裡的一個 `SrgbToLinear`，和 unlit 的 `LinearBytes` 同一個函式，`gh-decode-power` 守著那個函式）。
-- **改名之後**（Q-B4-4＝A）：`sm-no-tonemap-in-shader` 的 find 跟著改（`viewLighting[0]` → `viewBuffer[0]`）。
+- **改名之後**（Q-B4-4＝A，`730d063a`）：`sm-no-tonemap-in-shader` 的 find 跟著改（`viewLighting[0]` → `viewBuffer[0]`）。D184 以上一個 head `4beef9bd` 為基準重算（find 落在改動行附近、殺它的測試被改）只有它；加上新的 3 個，Linux 上 **4/4 killed**。
+- **Q-B4-4 之後的驗證**（`730d063a`，Linux、gcc-14）：增量建置 0 則警告，`warning_gate.py check --platform linux-x64` 通過（沒有 `::error`）；`ctest -L 'cpu|shader'` **271/271**、Lavapipe `ctest -L gpu` **14/14**。
 
 ## 設計審查與純粹 Code Review（修訂 1，宣告第 19.13 節）
 
