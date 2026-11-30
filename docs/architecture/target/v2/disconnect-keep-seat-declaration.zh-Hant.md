@@ -1,0 +1,339 @@
+# 事前宣告：斷線保留座位——短線重連接回原本的角色、逾時才算中途退出（`v8-arch-gyo2-disconnect-keep-seat`）
+
+上段（網路與權威、玩家資料）。**本卡只寫宣告；使用者動工前核准之前不動工。**
+
+修訂 0（2026-12-01）。依據：gyo2 `01028fcf`；I1 #390 head `b1c9d8a7`（未合併）；存檔批 #404 head `c40ffb7e`（未合併，宣告修訂 7）；I2 #401 head `b72a1b9d`（未合併）。以下 I1 的行號都是 `b1c9d8a7` 的 `games/object_fps_pvp/src/world/PvpWorld.cpp`。
+
+使用者已核准的方向（HANDOFF `v8-arch-gyo2-disconnect-keep-seat`，原話「其實關鍵是短線重連，如果直接刪掉了，玩家重連之後會如何，應為，玩家當時身上已經沒有存檔了。存檔在match」），本宣告**不重列成選項**：
+
+1. 斷線不刪玩家，保留座位；同一個 userId 重連時接回原本的實體；逾時沒回來才算「中途退出＝死亡」。
+2. 保留多久、可不可以重連是模式規則，放在模式規則表（和存檔批 C1 的 `result` 同一處）。
+3. `ItemIn` 維持 `Detach`（統合 S4 不改）；逾時死亡後物品刪除、掉地上或轉到屍體上，由遊戲決定（`system-contract-page.zh-Hant.md:693`「掉到地上還是刪掉，遊戲在那裡決定」）。
+4. 守恆測試：持有者被刪之後，World 裡不留下「既沒有 `ItemIn`、也沒有 `OnGround`」的物品。
+
+---
+
+## 0. 先用遊戲講
+
+小明帶著射釘槍和 120 發進了核心 PvP 的一局。進場時 Client 已經把存檔的「身上」交給 Match、清空了磁碟上的那一份（存檔批 #404）；從這一刻起，射釘槍只在 Match 的 World 裡。
+
+**現在（I1 `b1c9d8a7`）**：小明的路由器重開。前 1 秒照常；1～10 秒 net 算「中斷」，連線還在，Match 沿用他最後一格輸入（`Replication.hpp:636-667`）；第 10 秒連線結束，`SeatPlayers` 刪掉他的角色（`:895`），射釘槍因為 `ItemIn` 是 `Detach` 變成孤兒、留在 Match 裡沒人看得到也撿不到。小明的 Client 回大廳（`ClientWorld.cpp` 的 `LeaveOnEnd`），大廳只列開著的房間，他回不去。就算回得去，存檔的「身上」已經空了，Match 也已經刪了角色——**東西永久消失**。
+
+**這份宣告之後**：第 10 秒連線結束，Match **不刪角色**，只把他的座位標成「空著」：角色站在原地、不再動（輸入歸零），照常會被打；座位不讓給別人（11-25 已定）。小明的 Client 看到逾時，自己重連（Q3），重新向 Gateway 拿票、建一個新的 Client World、握手；Match 認出同一個 userId，把新連線接到原本那個角色上，整份 World 重送給他（net D-8 本來就這樣）。他回來時角色在原地、射釘槍還在手上。如果他在保留時間（模式規則表，Q1）內一直沒回來，Match 才把他當成中途退出：角色刪掉、身上的物品照遊戲選的處理（Q4）、之後再連進來會被拒（Q2）。
+
+---
+
+## 1. 現況（讀程式與 git）
+
+### 1.1 net：斷線、中斷與重連（Engine，已有）
+
+| 事實 | 位置 |
+|---|---|
+| Client 端狀態：連線、**中斷**（`interruptAfter` 1 秒，連線保留）、斷線（`timeoutAfter` 10 秒，理由 `Timeout`） | `engine/modules/net/include/engine/net/Handshake.hpp:124-129`、`ClientSession.hpp:18-25` |
+| 斷線偵測只在 UDP 上：任何合法 datagram 都刷新存活，沒資料時才送 keepalive（記憶 `udp-only-liveness` 的原則） | `net-module-declaration.zh-Hant.md` D-8、`Handshake.hpp:119-122` |
+| 重連一律是新的連線：產品換新的 Client World（`ReplaceWorld`），用同一個 userId 握手；新 World 沒有舊的複製實體、Match 重送整份、重新對時 | `net-module-declaration.zh-Hant.md` D-8（`:337-356`）、`net.zh-Hant.md` 第 9 節 |
+| **Player 怎麼接回來，由產品依使用者 id 決定**（P15：Engine 不為「斷線重入用同一個編號」加機制） | `net-module-declaration.zh-Hant.md:74`、`:350`；HANDOFF `-nested-same-id-respawn-not-engine` |
+| `Peer{connectionId, userId}`、`PeerConnected`／`PeerDisconnected{peer, userId, reason}`；Peer 不是 Player（P12） | `NetModule.hpp:36-71` |
+| `PeerControls{entity}` 由產品寫；`ApplyInput` 把那個 Peer 的輸入寫進它控制的實體；**缺格時沿用上一格**（`held` 清掉單次觸發） | `Replication.hpp:588-591`、`:636-667` |
+| 同一個 endpoint 更大的 salt＝重連，驗過才結束舊連線（`ClosedByRemote`） | `net.zh-Hant.md:313` |
+
+### 1.2 Match：座位與入座（遊戲，I1）
+
+| 事實 | 位置 |
+|---|---|
+| `Seats`：admission 時每個使用者佔一個座位，**按連線計數**；連線結束 `Release` | `PvpWorld.hpp:132-153`、`PvpWorld.cpp:848`、`:1393-1414` |
+| `SeatPlayers` 已有兩條「新連線接手舊角色」的路（使用者 11-25 `-direct-connect-and-kick-old`「同一個userId可以頂掉」，#340）：(a) 舊連線還開著 → 關掉舊的、接手；(b) 同一幀舊的結束、新的進來 → 接手 | `PvpWorld.cpp:821-892`；`tests/object_fps_pvp/world/ReplaceTests.cpp` |
+| 連線結束、同一幀沒人接手 → **刪掉角色**；`ItemIn` 是 `Detach` → 物品變孤兒 | `PvpWorld.cpp:894-895` |
+| 進場清單 `CarriedAtEntry::byUser` 用完**不拿掉**；新入座時生成 | `PvpWorld.cpp:796-813`、`Carried.hpp:40-43` |
+| Client 認自己的角色靠 `Owner.userId == LocalUser`，不靠實體編號 | `PvpWorld.cpp:1010-1021`（`ControlOwnPlayer`） |
+| `match_main` 的 `--idle-seconds`：`Seats::Taken()` 為 0 持續 N 秒就結束這一局（Gateway 給 60） | `games/object_fps_pvp/src/match_main.cpp:414-430` |
+
+### 1.3 Client 與 Gateway（遊戲）
+
+| 事實 | 位置 |
+|---|---|
+| 斷線（Refused、逾時、`ClosedByRemote`）→ 回大廳並顯示理由，**不自動重連** | `game-flow-declaration.zh-Hant.md:114`；`LeaveOnEnd`（I1 `ClientWorld.cpp:1795-1830`） |
+| `LeaveOnEnd` 的註解已寫「房間不離開，玩家仍是成員，Match 還在時房間會給新的 connect」，但回大廳時沒帶 room id | I1 `ClientWorld.cpp:1826-1829` |
+| 大廳只列開著的房間；沒有「回到對戰」的入口 | `src/client/LobbyScreen.cpp`；`services/rooms/rooms.go` 的 `list`（只列 `Open`） |
+| 已開始的房間的成員 `GET /v1/rooms/{id}` → Gateway 向 Match 服務要**新的票**；Match 已結束 → 410 `match_ended` | `services/rooms/rooms.go:189-233` |
+| 被頂掉的 Client 收到 `ClosedByRemote`，**不要自動重連**（否則同一使用者兩個 Client 互頂） | `docs/gateway-client-handoff.zh-Hant.md` 第 4 節 |
+
+### 1.4 存檔批 #404 依賴的語意（宣告修訂 7）
+
+- 第 6.3 節：Client 的 `EntryCarried{request, items, receipt}` 只在記憶體；每條連線都重送 `HandInCarried{request}` 直到拿到這條連線的收據；Match 的 `TakeHandIns` 表（`R 用過 → P 控制 entryPlayer 就回原收據 intact=true；P 沒玩家、U 也沒活著的玩家 → 空手入座`；`U 有玩家、R 不同 → 整份拒絕`）；「離場刪物品、不掉地上」。
+- 第 6.4 節「斷線、當機的語意」：收據之後任何離開都是 Match 刪玩家與物品。
+- 第 12.1 節：「同一場用過的 `request` 再來：空手入座、回同一份拒絕」「離場刪物品」。
+
+---
+
+## 2. 前提表
+
+| # | 前提 | 誰定的 | 掛在它上面的 |
+|---|---|---|---|
+| P1 | 斷線保留座位、同 userId 接回原實體、逾時才算中途退出＝死亡 | 使用者 12-01 `-disconnect-keep-seat` (1) | 第 4.2、4.5 節 |
+| P2 | 保留多久、可不可以重連＝模式規則，放模式規則表 | 同上 (2) | 第 4.3 節、Q1 |
+| P3 | `ItemIn` 維持 `Detach`；逾時後物品由遊戲決定 | 同上 (3) | 第 4.4 節、Q4 |
+| P4 | 守恆：持有者被刪後不留「無 `ItemIn` 也無 `OnGround`」的物品 | 同上 (4) | 第 4.9 節 |
+| P5 | 結算時還掉線的玩家算死亡；掉線玩家的位子不讓出、新玩家不能中途加入 | 使用者 11-25 `-disconnect-rules` | 第 4.2、4.4 節 |
+| P6 | 同一 userId 帶有效 token 再連 → 頂掉舊連線（已實作） | 使用者 11-25 `-direct-connect-and-kick-old`、#340 | 第 4.5 節（第 7 節第 5 點） |
+| P7 | 聯機：進場時「身上」移出存檔交給 Match；中途退出＝死亡＝全丟；Match 不留玩家資料 | 使用者 11-29 `-save-loadout-rules` | 第 4.4、4.8 節 |
+| P8 | net：重連＝新 Client World＋同 userId 握手＋整份重送；Player 怎麼接回由產品定（P15） | 使用者 11-15、11-25；net D-8 | 第 4.1、4.6 節 |
+| P9 | 斷線偵測與短線重連只在 UDP；資料流當心跳；不加 TCP 心跳 | 使用者（記憶 `udp-only-liveness`） | 第 4.1 節 |
+| P10 | 死亡掉落、撤離時的物品處理排在「背包／容器／搜屍（I4 起）」 | 使用者 12-01 `-inventory-i2-q4` | Q4 |
+| P11 | 最終產品＝有怪物的撤離射擊；很可能做「屍體可搜」 | 使用者 11-27、12-01 | Q4 |
+
+---
+
+## 3. 參考實作
+
+### 3.1 遊戲（上網查證；查證由子 agent Opus／high 做，出處照它的報告）
+
+| 遊戲 | 斷線後角色 | 保留多久 | 回同一局 | 回來的位置 | 逾時／被殺 | 出處 |
+|---|---|---|---|---|---|---|
+| Escape from Tarkov | 留在 raid 裡（間接官方證據：0.14.0.0 修「坐在 BTR 上斷線的玩家模型行為不正確」；1.3.5.0 重連「不必重新載入 world state」）。能不能被打死：**官方未寫，未查證** | **官方未寫**；社群說 3～6 分鐘，互相矛盾 | **可以**（官方）。1.3.5.0「Raid reconnect rework」：網路斷線時直接提示回 raid；Client 當掉（crash、重開機）也能重連，只是比較慢 | 官方只說「回到 raid」；**未查證** | raid 結束沒撤離＝MIA，保險不送回、沒有 FIR；斷線情境是否同一條：**未查證** | Steam 開發日誌 2026-11-18（`store.steampowered.com/news/app/3932890/view/719048067771269206`）；Patch 1.3.5.0；Fandom wiki 的 Changelog、Insurance（社群維護） |
+| DayZ | 留在世界上（活著的角色進 logout 清單、做 exit emote）；昏迷或被綁 → server 殺掉 | `TimeLogout` 預設 15 秒（server 可改）；當掉時是否同值：**未查證** | **不能接回**舊身體：script 裡 `AddToReconnectCache` 被註解掉、註解寫「disable reconnecting to old char」（推論）；倒數結束後重新登入、從資料庫取回角色 | 同 server：原位（推論＋BI 員工確認不 relocation）；換 server：可能被移動＋`TimeHopping` 60 秒懲罰（2019） | 倒數中被殺：屍體留著（預設 3600 秒清除），下次是新角色（推論） | Bohemia 官方 `DayZ-Script-Diff` @`dd9aaf4`：`scripts/5_mission/mission/missionserver.c` L316、L421、L433-451、L661-717、L753-790；`globals.xml`；BI wiki（archive）；BI tracker T147035 |
+| Hunt: Showdown（順帶） | 原地蹲下 | **每次斷線 10 分鐘**，局的時間不停 | 可以 | 原文未寫 | 逾時或拒絕重連 → Hunter 死亡 | `huntshowdown.com/news/introducing-the-long-awaited-reconnect-support-feature`（2021-11-15） |
+
+讀到的共同點：三家的角色都**留在世界上**；兩家（Tarkov、Hunt）可以接回同一個角色，DayZ 的倒數是「讓你不能靠登出逃走」、不是為了重連。**side chat 記憶的「塔科夫局內可以重連」成立（官方）；「DayZ 角色留在世界上」成立，但它不讓接回舊身體。** 保留時間只有 Hunt 有官方數字（10 分鐘）。
+
+### 3.2 網路程式庫（`~/Code/GitHome`，源碼；偵察由子 agent Opus／high 做）
+
+版本：lightyear `736e1695`（`~/Code/GitHome/lightyear`）、bevy_replicon `d80c849`、Unity Netcode for Entities 7.2.0（`com.unity.netcode`）。`bevy_replicon_renet` 與 `com.unity.transport` 本機沒有，它們的 timeout 數值**未查證**。本卡抽查了五處行號（lightyear `control.rs:54-60`、`:77-82`、netcode `server.rs:727-733`；replicon `connected_client.rs:53-60`；Unity `NetworkStreamReceiveSystem.cs:1071-1081`、`NetworkId.cs:16-22`），都和報告相符。
+
+| 程式庫 | 斷線時伺服器端的角色 | 穩定身分 | 接回舊角色 | Client 端 | 自動重連 | 同一 id 的第二條連線 |
+|---|---|---|---|---|---|---|
+| lightyear | 由 `ControlledBy{owner, lifetime}` 決定：`Lifetime::SessionBased`（預設）在 `On<Add<Disconnected>>` 時刪掉；`Persistent` 留下（`crates/replication/replication/src/control.rs:54-60`、`:77-100`、`:147-154`）；遊戲可以掛自己的 observer（`examples/deterministic_replication/src/server.rs:160-172`） | `PeerId::Netcode(client_id)`，後端寫進 connect token（`crates/connection/netcode/src/auth.rs:22-38`） | **沒有**機制；要遊戲用 id 找回舊實體、重設 `ControlledBy`。官方範例反而是重連時刪舊生新（`examples/deterministic_replication/src/server.rs:111-126`） | 斷線時刪掉所有非 `Persistent` 的複製實體、清 map，重連重收整份（`replication/src/client.rs:188-225`） | **沒有**；要自己 `trigger(Connect)`，範例是一個按鈕（`examples/common/src/client_renderer.rs:104-116`） | **拒絕新的**（`ClientIdInUse`，`netcode/src/server.rs:727-733`），等舊的逾時 |
+| bevy_replicon | 沒有 owner 概念，角色**預設留著**；client 的連線實體被刪，hook 是 `On<Remove<ConnectedClient>>`（`src/lib.rs:41-50`） | 選配的 `NetworkId(u64)`，由 backend 給，「跨重連辨識同一個 client」（`src/shared/backend/connected_client.rs:53-83`），`NetworkIdMap` 自動維護 | **沒有**；使用者查 `NetworkIdMap` 自己接 | 離開 `Connected` 時清 `ServerEntityMap`，**不刪**已複製的實體（`src/client.rs:220-243`）；重連重收整份 | **沒有**（backend／使用者） | 不拒絕也不踢；log 後 map 被覆蓋（`connected_client.rs:97-103`） |
+| Unity Netcode | 連線實體被刪；ghost **預設留著**，除非放進連線的 `LinkedEntityGroup`（`Runtime/Connection/NetworkStreamReceiveSystem.cs:1071-1075`；`Documentation~/networked-cube.md:101`）；`NetworkId` 歸還、會被重用（`:1081`；`NetworkId.cs:16-22` 明說不能拿來辨識玩家） | internal 的 `ConnectionUniqueId`＋`NetworkStreamIsReconnected` 標記（`NetworkProtocolVersion.cs:243-254`），使用者讀不到 | 一般重連**沒有**；只有 host migration 會還原（`HostMigration/HostMigrationSystem.cs:441-454`）；要遊戲用自己的身分找回 ghost、改 `GhostOwner` | World 保留，runtime ghost 全刪，重收 snapshot（`Snapshot/GhostReceiveSystem.cs:1474-1508`） | netcode 層**沒有**，要再呼叫 `Connect`（`NetworkStreamDriver.cs:259`） | 不拒絕也不踢，兩條並存（`NetworkStreamReceiveSystem.cs:1217-1224`） |
+
+三家的共同點：(1) **斷線時角色留不留、接不接回，都交給遊戲**——lightyear 給一個 `Lifetime` 開關，replicon、Unity 預設留著；沒有一家幫遊戲把舊角色接到新連線上。(2) 穩定身分由後端給（token 裡的 id），不是連線層配發的編號。(3) Client 端重連＝重收整份。(4) **都沒有自動重連**。(5) 都沒有「中斷但未斷線」的中間狀態（GYO 的 net 有，D-8）。
+
+### 3.3 GYO 取哪些、偏離哪些
+
+- **取**：角色留在世界上（三家遊戲）、接回由遊戲用穩定身分做（三家程式庫；GYO 的 userId 由 Gateway 的 token 給，等同 lightyear 的 `client_id`、replicon 的 `NetworkId`）、Client 重連＝新 World 重收整份（三家；net D-8 已是）。保留時間放資料（DayZ 的 `TimeLogout`、Hunt 的 10 分鐘都是可調的值）。
+- **Engine 不加**：三家程式庫都沒有「把舊角色接到新連線」的內建機制，lightyear 的 `Lifetime` 是唯一的開關，而 GYO 的 `PeerControls` 本來就由產品寫、沒有「連線結束就刪」的預設，等同 replicon、Unity 的「預設留著」。所以不在 net 加 `Lifetime`（加了只是把 `SeatPlayers` 現在的一行搬進 Engine）。
+- **偏離 1（同一 id 的第二條連線）**：lightyear 拒絕新的、replicon 與 Unity 並存；GYO 頂掉舊的（使用者 11-25 已定，`net.zh-Hant.md:313` 已寫偏離理由）。本題不動。
+- **偏離 2（自動重連）**：三家程式庫都沒有，但它們是程式庫，自動重連是遊戲的流程（Tarkov 1.3.5.0、Hunt 都在遊戲層做）。Q3 是 Object_PvP 的 Client 流程，不放進 net。
+- **不取 DayZ 的「不讓接回舊身體」**：使用者的方向就是接回（P1）；DayZ 的倒數是防「登出逃命」，這一點 Q5 A（角色留著照常會被打）已經涵蓋。
+
+---
+
+## 4. 設計
+
+### 4.1 Engine 提供什麼：不加新機制
+
+這一題全部落在遊戲（Object_PvP 的 Match、Client、Gateway 服務）。Engine 已經有的機制夠用，**本批不改 `engine/**`**：
+
+- **net**：斷線偵測（UDP、中斷／斷線兩個門檻）、`PeerConnected`／`PeerDisconnected` 帶 `userId`、`PeerControls` 由產品寫、重連＝新 World＋整份重送＋重新對時（D-8）。P15 已定 Player 怎麼接回由產品決定。
+- **Kernel**：關係的 `Detach`（預設）／`Despawn` 在登記時選；`Detach` 時每件物品的 OnRemove 與 `Remove<ItemIn>` observer 照跑、讀得到自己的值（`system-contract-page.zh-Hant.md:693`）。遊戲要在刪持有者**之前**讀 `HeldItems` 自己處理，或在 observer 裡處理，都是現有的寫法。
+- 這符合「Engine 只提供機制」：保留多久、接不接回、物品去哪都是遊戲的規則。
+
+（判斷前提：Engine 要解決的是「只有 Engine 做得到」的事。這一題的每一步，作者用現有的 net 與 Kernel 都做得到，不必繞過機制。）
+
+### 4.2 Match：空著的座位（`SeatPlayers` 改法）
+
+- **`SeatedPlayers` 加 `vacant`**：`userId → {player, sinceTick}`。`HashValue` 照舊是空的（網路與座位的狀態，不是判定資料）。
+- **連線結束、同一幀沒人接手**（`:894-895` 原本刪角色的地方）：**不刪**。角色移進 `vacant`；同一個 System 把角色的 `PlayerInput` 寫成 `PlayerInput{}`（站著不動、不開槍、`ready` 清掉）。理由：`ApplyInput` 只寫有 `PeerControls` 指著的實體，沒人控制時角色的輸入會停在最後一格（例：一直往前跑、一直按著開火），這是 net 的機制、不歸 net 管，由遊戲在「沒人控制」時歸零。
+- **座位不讓出**（P5）：`Seats` 加「保留」計數——角色進 `vacant` 時保留一個、接回或逾時時放掉。所以保留期間 `Seats::Taken()` 不變，`--idle-seconds` 的「沒人」要等保留結束才開始算（全員都斷線時，這一局不會在保留期間被結束）。
+- **空著的角色**照常是 World 裡的玩家：會被打、會死、會照死亡規則重生（I1 的重生不刪實體）。開打前（`Waiting`）它的 `ready` 是 0，`StartMatch` 照現有的截止時間處理，不另設規則。Q5 問的是這一條要不要改。
+- **新 System `ExpireVacantSeats`**（`Main`／`Update`，在 `SeatPlayers` 之後；只在 Match）：`vacant` 裡 `now - sinceTick ≥ TicksFor(hold_seconds)` 的 → **離場**（第 4.4 節），放掉保留的座位，把 userId 記進 `Seats` 的「已離開這一局」（Q2）。
+- tick 計時用 World 的 tick 與 `sim::TicksFor`（和死亡規則的重生秒數同一個換算），不讀牆上時間。
+
+### 4.3 模式規則表：新種類 `seat`
+
+照存檔批 C1 的 `result`、I1 的 `death` 的寫法（`Modes.cpp` 的種類清單、必填、未知鍵讀取失敗）：
+
+```json
+{ "version": 1, "hold_seconds": 180 }
+```
+
+- `rules/seat_*.json`；`core_pvp.json`、`sandbox.json` 的 `rules` 加 `"seat": "rules/…"`；**必填**，缺了讀取失敗（「rules names no seat rules」）；`hold_seconds` 是 ≥ 0 的有限數，0＝不保留（連線一結束就離場、之後再連照 Q2）。兩個模式值相同就共用一個檔。
+- 讀進 `ModeContent`（`sim::SeatRules{double holdSeconds}`），進 `rulesDigest`：Client 讀自己那份（Q3 的放棄時間要用），和 Match 的由 digest 保證相同。
+- **「可不可以重連」不另開欄位**：`hold_seconds = 0` 就是不能重連。另開布林會出現「可以重連、保留 0 秒」這種沒有意義的組合（自判，第 8 節）。
+- 種類名 `seat`：這張表管的是座位（保留多久），和 `death`（死後怎樣）、`result`（結果寫不寫回）並列（自判，照同組的單字名詞）。
+
+### 4.4 逾時＝離場：物品與結算
+
+- **離場**（`ExpireVacantSeats`）的順序：同一個 System 裡，先處理角色身上的物品（Q4 選的做法），再刪角色。
+  - 現在只有一種做法要做（Q4 推薦 A：刪除）：走角色的 `HeldItems`，每件 `despawn`，再 `despawn` 角色。
+  - 不改 `ItemIn` 的 `Detach`（P3）：之後要「掉地上」或「屍體」時，只換這一段（插 `OnGround`，或把 `ItemIn` 再插到屍體實體上），Kernel 與關係的登記不動。
+- **結算時還掉線**（P5）：存檔批的 `SettleRounds` 碰到 `vacant` 裡的玩家 → 當成離場（`CarriedOut` 送不到任何 Peer，照「算死亡」），走同一段。這一條寫進存檔批的牽動（第 7 節）。
+- 斷線（10 秒）本身**不是**離場：物品不動、角色不刪。
+
+### 4.5 Match：接回
+
+`SeatPlayers` 讀 `PeerConnected` 時，同一個 userId 的角色有三個來源（前兩條已有）：
+
+1. 同一幀結束的連線放出來的（`released`，`:861-863`）；
+2. 還開著的舊連線（`:865-873`，頂掉舊連線，P6）；
+3. **新增：`vacant` 裡的**——拿出來、`PeerControls` 指向它、放掉保留的座位計數（新連線的 admission 已經佔了一個）。
+
+三條都是「接手」：不生成、不看進場清單。角色在它現在的位置（斷線期間被打死重生過，就在重生點）——**這就是 P15「回來時角色在原地」的答案**，不另做「傳回原位」。
+
+Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由「left the match」，Client 回大廳顯示。
+
+### 4.6 Client：重建 World 狀態
+
+照 net D-8，不另做：
+
+- 新的 Client World、同一個 userId 握手 → Match 給新 Peer、整份重送（新 World 的帳本是空的，所有可見的實體都當新的送）→ `ControlOwnPlayer` 用 `Owner.userId` 找到自己的角色（同一個實體編號，因為是 Match 的實體）→ 預測從收到的狀態開始（回滾沒有舊歷史，R-5）→ 對時重新開始。
+- 進場清單：自動重連時，`ScreenChange` 帶上一個 `MultiGame` 的 `EntryCarried`（存檔批第 6.3 節 Client 第 1 點原本只在「換模式或地圖重建」時帶，加上「重連」這條路），同一個 `request` 重送，Match 回原本的收據（`intact = true`，存檔批的表第 2 列）。
+- 就緒的四項（`game-flow-declaration` 第 3.5 節）照舊：資產與地圖已載過，新 World 重讀；「自己的玩家到了」由整份重送滿足。
+
+### 4.7 Client 的重連入口（Q3）
+
+Q3 推薦 A。A 的做法：
+
+- **自動重連**（Client 還開著）：`MultiGame` 收到 `PeerDisconnected` 且理由是 `Timeout`（只有這一種；`ClosedByRemote` 是被頂掉或 Match 關閉、`Refused` 是被拒，都不重連，照 Gateway 交接說明第 4 節）→ 不回大廳，畫面顯示「再接続中…」：
+  - 有 Gateway：`GET /v1/rooms/{room}` 拿新票（`rooms.go:210-233` 已支援）→ `ScreenChange{MultiGame, connect, room, entry}`；410 `match_ended`、被拒 → 回大廳顯示理由。
+  - 沒有 Gateway（`--connect`）：同一個位址再握手。
+  - 每 2 秒試一次；從斷線算起超過自己模式的 `hold_seconds` → 放棄、回大廳（那時 Match 已經把他算離場）。
+- **Client 當掉重開**：Gateway 的 `GET /v1/rooms` 多回一個欄位 `mine`：呼叫者所在、已開始、Match 還在的房間（只給本人）；大廳有它時顯示「対戦に戻る」，按下＝上面的 `GET /v1/rooms/{room}` 路。
+
+### 4.8 進場清單「用一次」與重連
+
+- **用一次照存檔批**：清單生成過就拿掉（`SpawnCarried` 之後從 `byUser`／待用清單移除）。I1 缺口 (2) 的修法不變，仍由存檔批做（`-i1-gaps-from-i2-save` 只推翻了缺口 (1) 的修法）。
+- 重連（保留期間）走「接手」，**從來不需要再用一次清單**：接回的角色身上就是那份物品。
+- 存檔批第 6.3 節 `TakeHandIns` 的表要改的只有一列：「P 沒有玩家、U 也沒有活著的玩家 → 空手入座」——保留之後，U 沒有玩家只會發生在離場（逾時、結算）之後；Q2 選 A 時 admission 就拒絕，這一列刪掉；選 B 時保留。
+- **查到的複製路（存檔批現有設計，本題會放大）**：Client 在「Match 已入座、收據還沒寫進磁碟」時當掉 → 重開時磁碟上的「身上」還在 → 新的 `request` R′、帶整份清單 → Match 看到「U 有玩家、R 不同」→ 整份拒絕 → Client 依「被拒的件移到倉庫」把整份移進倉庫 → **Match 的角色身上一份、倉庫一份**。今天這條路要在 10 秒內重開（頂掉舊連線）才走得到；保留座位後，窗口變成 `hold_seconds`。Q6 問怎麼補，推薦 A（存檔記下這次進場的 `request`，重開沿用）。
+
+### 4.9 守恆測試（P4）
+
+測試輔助函式 `OrphanItems(world)`：所有有 `Item` 的實體裡，沒有 `ItemIn` 也沒有 `OnGround` 的清單。下列每個案例結束時判定它是空的：逾時離場、結算時掉線、Q4 各種做法、I2 的撿起（有 `OnGround` 之後）。實作時 I2 已合併（第 6 節的順序），`OnGround` 可用。
+
+---
+
+## 5. 場景 × 設計
+
+| 場景 | Match | Client | 存檔（#404） |
+|---|---|---|---|
+| 網路斷 0～1 秒 | 照常 | 照常 | — |
+| 1～10 秒 | 連線還在，沿用最後一格輸入（net 的機制） | 「中斷」 | — |
+| 超過 10 秒、`hold_seconds` 內回來 | 角色進 `vacant`、輸入歸零 → 新連線接手 | 自動重連、新 World、整份重送、重送同一個 `request` | 收據已寫過：不再寫；沒寫過：寫一次 |
+| 超過 `hold_seconds` 沒回來 | 離場：物品照 Q4、刪角色、放掉座位、記成已離開 | 放棄、回大廳 | 「身上」已空（或收據沒到時還在：存檔批第 6.4 節的已知縫） |
+| 逾時後才回來 | Q2 | Q2 A：被拒、回大廳 | 不變 |
+| 保留期間被打死 | 照死亡規則重生（核心 PvP 3 秒），物品照 I1 留在身上 | 回來時在重生點 | — |
+| Client 當掉、`hold_seconds` 內重開 | 同「回來」 | 大廳「対戦に戻る」（Q3 A） | Q6 A：沿用 `request`，不會整份進倉庫 |
+| 同一使用者另開一個 Client（舊的還連著） | 頂掉舊的（P6，已有） | 舊的收到 `ClosedByRemote`，不重連 | 同上 |
+| 全員都斷線 | 每個都保留；`Taken()` 不為 0，`--idle-seconds` 等保留結束才算 | — | — |
+| 這局結束時還在 `vacant` | 當離場（P5） | — | `CarriedOut` 送不到 |
+| `hold_seconds = 0` 的模式 | 連線一結束就離場 | 不重連 | — |
+
+---
+
+## 6. 牽動與放在哪個 PR（Q7 推薦 A 時）
+
+| # | 項目 | 現在寫的 | 要改成 | 在哪個 PR |
+|---|---|---|---|---|
+| 1 | 存檔批 #404 第 6.4 節「斷線、當機的語意」 | 收據之後任何離開 → Match 刪玩家與物品 | 斷線＝保留座位；**逾時或結算時還掉線**才是離場；離場的物品照 Q4 | #404（宣告修訂＋實作） |
+| 2 | #404 第 6.3 節 Match「離場」那一點 | `SeatPlayers` 刪玩家時同一個 System 刪物品 | 移到 `ExpireVacantSeats`／`SettleRounds` 的離場；斷線時不刪 | #404 |
+| 3 | #404 第 6.3 節 `TakeHandIns` 表第 2 列「空手入座」與第 12.1 節「同一場用過的 `request` 再來：空手入座」 | 空手入座 | Q2 A：刪掉（admission 拒絕）；B：保留 | #404 |
+| 4 | #404 第 6.3 節 Client 第 1 點「`ScreenChange` 帶 `EntryCarried` 只在換模式或地圖」 | 一條路 | 加「自動重連」；Q6 A 時存檔加 `entry` | #404 |
+| 5 | #404 第 6.4 節已知縫「收據在路上、Client 再也不連回來」 | Match 刪了物品 | 保留期間連回來就拿得到收據（縫變窄）；逾時才照 Q4 | #404 |
+| 6 | #404 第 8.1 節案例 `:466`、`:469`、`:467` | 斷線後重連空手入座；在場的另一個 `request` 整份進倉庫 | 改成第 9 節的案例；`:467` 照 Q6 | #404 |
+| 7 | 統合宣告（#390）第 6 節「I1 沒有丟下，玩家也不被刪（重生不刪實體），所以 I1 不受影響」 | 不對（`:895` 斷線會刪） | 「I1 的重生不刪實體；斷線超過 10 秒時 I1 會刪玩家、物品變孤兒，由 `-disconnect-keep-seat` 改成保留座位、逾時才離場（#404）。I1 本身不改。」 | **#390**（I1 卡改一句文件，不改程式）或 #404（I1 已合併時） |
+| 8 | I1 缺口 (1)（`-i1-gaps-from-i2-save`） | 「刪玩家時物品一起刪」（已推翻） | I1 不做；改由本題（#404）的保留座位處理 | 不改程式；HANDOFF 已標推翻 |
+| 9 | I1 缺口 (2)「進場清單用完拿掉」 | 交 I1 修 | 和本題無衝突：重連走接手、不再用清單。仍由 #404 第 6.3 節做（存檔批本來就寫了） | #404 |
+| 10 | I2 #401 第 4.8 節、`:291`、`:522` 的「離線孤兒物品，建議 I1 處理」 | 建議 I1 刪物品 | 改指向本題；I2 不做 | #401（I2 卡改文件） |
+| 11 | HANDOFF `-disconnect-rules` 的「未定：同一 userId 帶有效 token 重連時要不要頂掉舊連線」 | 未定 | 已在同日 `-direct-connect-and-kick-old` 定案、#340 實作；本題只是加第 3 條接手路 | 主會話記錄（本卡不改 HANDOFF） |
+| 12 | `game-flow-declaration.zh-Hant.md:114`「不自動重連」、`gateway-client-handoff.zh-Hant.md` 第 4 節 | 不自動重連 | Q3 的結果；`ClosedByRemote` 仍不重連 | #404（文件同步） |
+| 13 | `mode-config-declaration.zh-Hant.md` 的規則表種類清單 | movement、damage、death（＋#404 的 result） | 加 `seat` | #404 |
+
+Q7 選 B（獨立一批）時，第 1～6、12、13 項由本卡的 PR 做，#404 改成建在它上面（合併順序 I1 → I2 → 本批 → #404）；選 C 時第 7～9 項在 #390。
+
+---
+
+## 7. 要使用者定的（A／B／C）
+
+| 點 | 問題 | 選項 | 推薦與理由（證據） |
+|---|---|---|---|
+| **Q1** | `hold_seconds` 的值（`core_pvp`、`sandbox`） | **(A)** 兩個都 180 秒<br>(B) 兩個都 60 秒<br>(C) 兩個都 600 秒（照 Hunt） | **(A)**。機制：保留從連線結束算起（已過 10 秒），所以實際約 190 秒。取捨：太短，Client 當掉重開（啟動、Gateway 登入、載圖）來不及——60 秒在慢機器上可能不夠；太長，掉線的人一直佔著位子、角色站著被打（Q5 A 時），對手會覺得「打到一個不會動的人」。180 秒落在 Tarkov 社群說的 3～6 分鐘的下緣、比 Hunt 的 10 分鐘短；Tarkov 官方沒有數字（第 3.1 節）。值在資料裡，試玩後改檔即可 |
+| **Q2** | 逾時（已離場）之後，同一使用者再連進這一局 | **(A)** 拒絕（「已離開這一局」）<br>(B) 空手入座（新角色，存檔批 12.1 現在的寫法） | **(A)**。取捨：B 讓逾時的人換個空手的角色繼續打，「中途退出＝死亡」就不是退出；A 和 Tarkov 的 MIA（raid 對你結束）一致。A 也讓存檔批 `TakeHandIns` 少一列。機制：`Seats` 記「已離開」，admission 拒絕 |
+| **Q3** | Client 的重連入口 | **(A)** 自動重連（`Timeout` 時）＋Client 當掉重開後大廳的「対戦に戻る」（Gateway `GET /v1/rooms` 多一個 `mine`）<br>(B) 只自動重連；當掉重開回不去<br>(C) 不自動；斷線回大廳，大廳有「対戦に戻る」 | **(A)**。取捨：B 不改 Gateway，但當掉＝全丟，「保留座位」只救網路閃斷；C 每次閃斷都要玩家自己按、等載圖；A 多改 Gateway 一個欄位（存檔批本來就要動 Gateway 撤 D7）。Tarkov 1.3.5.0：網路斷線直接提示回 raid、當掉也能回（第 3.1 節）。`ClosedByRemote` 不重連的規則不變（互頂） |
+| **Q4** | Object_PvP 現在：離場（逾時、結算時掉線）的物品 | **(A)** 刪除<br>(B) 掉在地上（`OnGround`，I2 的形）<br>(C) 留一具屍體、物品轉到屍體上（可搜） | **(A)**，搜屍做好時再換。理由：(1) 存檔批第 6.4 節的已知縫：收據在路上、Client 沒回來 → 存檔的「身上」還在；這時物品掉地上被別人撿走就是**複製**，刪除不會；(2) 屍體需要容器與搜索（`-inventory-u4-search-budget` 的翻找），在 I4 起那段（P10）；(3) 改法只換第 4.4 節那一段，`Detach` 不動。**這不是被推翻的「斷線時刪」**：斷線不刪，只有保留逾時之後才刪。I4 換成 B／C 時要一起補第 (1) 點的縫（例：收據要 Client 確認） |
+| **Q5** | 保留期間，空著的座位上的角色 | **(A)** 留在世界上、照常會被打、會死會重生<br>(B) 從世界拿掉（別人看不到、打不到），接回時放回原位 | **(A)**。取捨：B 讓人在打不贏時拔網路線就能保命（combat logging）；A 是三家的共同做法（Tarkov、DayZ、Hunt 的角色都留在世界上，第 3.1 節）。A 不用另寫隱藏與還原 |
+| **Q6** | Client 當掉重開時，進場的 `request` | **(A)** 存檔加 `entry{request, received}`：第一次送上繳前寫進磁碟；重開沿用同一個 `request`；這一局結束、被拒或 410 時清掉<br>(B) 不改存檔：Match 對「U 有玩家、R 不同」回「接手中」，Client 清空「身上」、不移倉庫<br>(C) 不補，記成已知縫 | **(A)**。取捨：A 多一次寫檔（送上繳之前；寫失敗就不進）與存檔格式多一個欄；B 不改格式，但局數會重算或漏算，而且同一帳號兩台機器時會把另一台的「身上」丟掉；C 留一條複製路，窗口是 `hold_seconds`（第 4.8 節）。依賴 Q3：Q3 選 B 時只剩 `--connect` 走得到這條路，但仍會發生 |
+| **Q7** | 放在哪個 PR | **(A)** 併進存檔批 #404（同一個 PR、宣告修訂加一節、多一步）<br>(B) 獨立一批，合併順序 I1 → I2 → 本批 → #404<br>(C) 放進 I1 #390 | **(A)**。理由：#404 本來就改同一段程式（`SeatPlayers`、`TakeHandIns`、離場）、同一段語意（第 6.4 節）、也本來就動 Client 的進場與 Gateway；分兩個 PR 要先後改同一批檔。取捨：#404 變大（估多 1.5～2 天）、要重跑敵對式檢查；B 多一個 PR、#404 要等它；C 讓快完成的 I1 再開新範圍。**記憶 `fewer-prs`（功能線為單位）** |
+
+### 已經定過、不列成選項的
+
+- 斷線保留座位、同 userId 接回、逾時才算中途退出；放模式規則表；`Detach` 不改；守恆測試（`-disconnect-keep-seat`）。
+- **同一 userId 重連要不要頂掉舊連線**：11-25 已定「同一個userId可以頂掉」（`-direct-connect-and-kick-old`），#340 已實作（`PvpWorld.cpp:821-892`、`ReplaceTests.cpp`）。`-disconnect-rules` 同日寫的「未定」是在那之前的紀錄。本題只加第三條接手路（`vacant`）。
+- **「回來時角色在原地」（P15）**：保留座位之後自然成立——角色沒被刪，回來就在它現在的位置（第 4.5 節）。Q5 決定它在這段時間會不會被打。
+
+---
+
+## 8. 本卡照原始碼、命名規範、職責清單自己判的（隨動工前核准一併核准）
+
+- **Engine 不改**（第 4.1 節）：P15、NT-1「不認得 Player」；作者用現有機制做得到。
+- **空座位的輸入歸零由遊戲做**：net 的 `ApplyInput` 只寫被控制的實體、缺格沿用上一格是給短暫丟包用的；「沒人控制了」是產品知道、net 不知道的事。
+- **中斷期間（1～10 秒）沿用最後一格**：不改（net 的機制、和 lightyear 相同的行為；改它會讓一般丟包時角色抖動）。
+- **「可不可以重連」不另開欄位**：`hold_seconds = 0` 就是。
+- **種類名 `seat`、欄名 `hold_seconds`、System 名 `ExpireVacantSeats`、欄 `vacant`、Gateway 欄 `mine`**。
+- **保留的座位算在 `Taken()` 裡**：照 11-25「位子不讓出」；副作用是全員斷線時這一局等保留結束才因沒人而結束。
+- **計時用 World 的 tick**：和死亡規則同一個換算，測試可控。
+- **只有 `Timeout` 觸發自動重連**；每 2 秒試一次；放棄時間＝自己模式的 `hold_seconds`（`rulesDigest` 保證和 Match 相同）。
+- **保留期間被打死照常重生**：不為空座位另設死亡規則。
+
+---
+
+## 9. 判定、測試與突變（Q 都照推薦時）
+
+### 9.1 案例（外部可驗；`world/` 與 `client/` 的 cpu 測試，L1 三平台；走真網路的只在本機）
+
+- 連線結束 → 角色還在、`PlayerInput` 是 `{}`、`Seats::Taken()` 不變；`hold_seconds` 內同 userId 再連 → 接回同一個實體編號、物品還在、位置不變。
+- 保留期間角色被打死 → 照死亡規則重生；接回後在重生點。
+- 超過 `hold_seconds` → 角色與他的物品都被刪（Q4 A）、`Seats::Taken()` 減一、`OrphanItems` 空。
+- 逾時後同 userId 再連 → admission 拒絕「left the match」（Q2 A）。
+- 結算時還在 `vacant` → 當離場（物品照 Q4、`OrphanItems` 空）。
+- 全員斷線 → 保留期間 `Taken()` 不為 0。
+- 模式檔：`seat` 缺、`version` 不是 1、`hold_seconds` 負數／非數字／多出鍵 → 讀取失敗、原因寫明；`seat` 進 `rulesDigest`。
+- `hold_seconds = 0` → 連線一結束就離場。
+- 同一幀結束與重連、舊連線還開著的兩條接手路（`ReplaceTests.cpp`）照舊通過。
+- 存檔批接上之後：保留期間重連、同一個 `request` → 原收據 `intact = true`、物品實體數不變；Q6：當掉重開沿用 `request` → 不會整份進倉庫。
+- Client：`Timeout` → 自動重連（`MemoryLink` 的測試台斷開再接上）；`ClosedByRemote`、`Refused` → 不重連、回大廳；超過 `hold_seconds` → 放棄。
+- Gateway（Go）：`GET /v1/rooms` 的 `mine` 只回本人所在、已開始、Match 還在的房間。
+
+### 9.2 突變（D184：只跑新的與相關的）
+
+`ks-hold-ignored`（連線結束照舊刪角色）、`ks-never-expires`、`ks-expire-at-threshold`（`≥` 改 `>`）、`ks-items-orphaned`（離場只刪角色）、`ks-input-kept`（不歸零）、`ks-seat-released-on-disconnect`、`ks-left-admitted`、`ks-vacant-not-taken-over`（接回時生成新角色）、`ks-settle-skips-vacant`、`ks-reconnect-on-closed-by-remote`、`ks-seat-rules-optional`。
+
+### 9.3 權威 A/B
+
+A/B 的場次沒有中途斷線：入座、生成不變，權威 digest 應逐位元組相同；`report` 行的 `rulesDigest` 會因 `seat` 表變（先列出再比，照存檔批第 8.4 節 J-3 的做法）。
+
+---
+
+## 10. 子批、模型與檔位（Q7 選 A：併進 #404 時由 #404 卡照這裡排）
+
+上段（網路與權威、玩家資料：碰權威的入座與刪除、存檔格式、Client↔Match 的協議用法）。
+
+| 步 | 內容 | 實作者 模型／檔位 | 審查 |
+|---|---|---|---|
+| K1 | Match：`vacant`、輸入歸零、`Seats` 保留與「已離開」、`ExpireVacantSeats`、離場（Q4）、守恆輔助、`seat` 表 | Opus／high | 設計審查 Opus／high |
+| K2 | Client：自動重連、`EntryCarried` 帶過重連、放棄；Q6 的存檔欄 | Opus／high | 同上 |
+| K3 | Gateway `mine`、大廳「対戦に戻る」 | Opus／high（Go＋UI，範圍小也是上段的流程） | 同上 |
+| K4 | 文件同步（第 6 節）、突變、dev_log | Opus／medium | — |
+| 收尾 | 純粹 Code Review | Fable／high（`pure-code-reviewer`，只給程式範圍） | — |
+
+估時：K1 0.5～0.75 天、K2 0.5 天、K3 0.25 天、K4 0.25 天，合計約 1.5～2 天。
+
+## 11. 停止條件
+
+- 需要改 `engine/**` 才做得到（違反第 4.1 節的判斷）→ 停、回報。
+- 接手路在回滾或權威 digest 上出現差異（A/B 不相同）→ 停。
+- 某個案例要改既有測試的判定才能過 → 停，照「改判定的檢證」寫明。
+- 任一步超過估時 1.5 倍 → 停、回報。
+
+## 12. 沒查到、未確認的
+
+- Tarkov：斷線期間角色會不會被打死、保留時間、回來的位置、同帳號從別處登入會不會頂掉——官方都沒寫（第 3.1 節）；社群說法只列為參考、沒有當依據。
+- DayZ：當掉、Alt+F4 時是否也用 `TimeLogout`（engine 端看不到）；「不讓接回舊身體」是從被註解掉的 script 推的。
+- Gateway 的 Match 服務對「已離場的使用者」還會不會發票：`rooms.go` 只看成員資格；Match 端會拒，所以 Client 會看到「left the match」而不是 410。要不要讓 Gateway 也知道，等實作時看（不影響本題的判定）。
+- 自動重連的「2 秒一次」沒有別家的數字可對照（三家程式庫都沒有自動重連，第 3.2 節）；是本卡定的預設，放 `ClientOptions`。
+- renet、Unity Transport 的斷線 timeout 預設值（源碼不在本機）。GYO 的 10 秒照 lightyear netcode 的 `CLIENT_TIMEOUT_SECS`（`Handshake.hpp:126-127`），本題不改。
+
+## 13. 檢查與核准
+
+- 建議動工前核准之前跑一次敵對式檢查（Opus／high，脈絡分離：只給本宣告與使用者的原話），由主會話安排。
+- 動工前核准：使用者定 Q1～Q7 之後。合併只在使用者說「合併」時。
