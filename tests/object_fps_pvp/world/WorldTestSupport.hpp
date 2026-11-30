@@ -169,12 +169,52 @@ std::string Reported(const Built& built) {
     return out;
 }
 
-// A Match Product on a link (an unused memory link end when alone).
+// What a test's player carries (the core PvP script's): a Nailer with a full magazine in its primary slot and four
+// stacks of 60 nails in its pockets.
+inline std::vector<PW::CarriedItem> PlayerLoadout() {
+    return {{"nailer_v2", "primary", 12, 0},
+            {"nail_ammo", "pocket_1", 0, 60},
+            {"nail_ammo", "pocket_2", 0, 60},
+            {"nail_ammo", "pocket_3", 0, 60},
+            {"nail_ammo", "pocket_4", 0, 60}};
+}
+
+// The users 1 to 8 enter a test's Match with PlayerLoadout (the entry's lists: world/Carried.hpp).
+inline std::map<std::uint64_t, std::vector<PW::CarriedItem>> LoadoutForUsers() {
+    std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried;
+    for (std::uint64_t user = 1; user <= 8; ++user) carried[user] = PlayerLoadout();
+    return carried;
+}
+
+// Gives a player the test put in what the entry gives a seated player: the list's items, at ids from nextItem on.
+inline void Equip(K::World& world, const K::EntityId player, K::EntityId& nextItem,
+                  const std::vector<PW::CarriedItem>& list = PlayerLoadout()) {
+    const PW::CarriedPlan plan = PW::PlanCarried(*world.Resource<PW::GameRules>(), world.Get<PW::Owner>(player)->userId, list);
+    REQUIRE(plan.refused.empty());
+    PW::PutCarried(world, player, plan, nextItem);
+}
+
+// The magazine and the timing of the weapon a player holds.
+inline const PW::Magazine& HeldMagazine(K::World& world, const K::EntityId player) {
+    const K::EntityId item = PW::HeldWeapon(world, player);
+    REQUIRE(item != 0);
+    REQUIRE(world.Get<PW::Magazine>(item) != nullptr);
+    return *world.Get<PW::Magazine>(item);
+}
+inline const PW::WeaponTiming& HeldTiming(K::World& world, const K::EntityId player) {
+    const K::EntityId item = PW::HeldWeapon(world, player);
+    REQUIRE(item != 0);
+    REQUIRE(world.Get<PW::WeaponTiming>(item) != nullptr);
+    return *world.Get<PW::WeaponTiming>(item);
+}
+
+// A Match Product on a link (an unused memory link end when alone). carried: what each user enters with.
 inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameContent> content, std::shared_ptr<N::Link> link,
                                               std::shared_ptr<PW::Seats> seats, std::function<N::NetTime()> clock,
                                               const std::size_t arena = 0, std::vector<std::uint64_t> expectUsers = {},
                                               const std::uint32_t startDeadlineSeconds = 60, const std::size_t mode = 0,
-                                              std::map<std::uint64_t, std::string> playerNames = {}) {
+                                              std::map<std::uint64_t, std::string> playerNames = {},
+                                              std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers()) {
     O::ProductDescription description;
     description.name = "pvp-match";
     N::NetProductOptions net;
@@ -188,7 +228,7 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     description.worlds.push_back(Stepped(PW::MatchWorld({.content = std::move(content), .arena = arena, .mode = mode, .seats = seats,
                                                          .expectUsers = std::move(expectUsers),
                                                          .startDeadlineSeconds = startDeadlineSeconds,
-                                                         .playerNames = std::move(playerNames)})));
+                                                         .playerNames = std::move(playerNames), .carried = std::move(carried)})));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
     auto product = std::move(built).value();
@@ -301,7 +341,7 @@ struct ModeFolder {
         root = std::filesystem::temp_directory_path() / ("gyo_pvp_modes_" + std::to_string(random()));
         std::filesystem::create_directories(root / "modes");
         std::filesystem::create_directories(root / "rules");
-        for (const char* table : {"movement_rules.json", "damage_rules.json"}) {
+        for (const char* table : {"movement_rules.json", "damage_rules.json", "death_rules.json"}) {
             std::filesystem::copy_file(std::filesystem::path(PVP_CONTENT_ROOT) / "rules" / table, root / "rules" / table);
         }
     }
@@ -327,7 +367,8 @@ struct ModeFolder {
 };
 
 // The shipped core PvP's rule tables (modes/core_pvp.json's rules).
-inline const std::string kShippedRules = R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json"})";
+inline const std::string kShippedRules =
+    R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json"})";
 
 // A mode file's text.
 inline std::string ModeText(const std::string& id, const std::string& rules = kShippedRules,
@@ -345,7 +386,7 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "modes");
-        for (const char* folder : {"characters", "animations", "rules", "scenes"}) {
+        for (const char* folder : {"characters", "animations", "rules", "scenes", "weapons", "items"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");
@@ -381,7 +422,7 @@ struct ContentFolder {
     // characters/player/character.json with its body (and version) replaced.
     void Character(const std::string& version, const std::string& body) const {
         std::string text = ReadText(root / "characters" / "player" / "character.json");
-        text.replace(text.find("\"version\": 2"), std::string("\"version\": 2").size(), "\"version\": " + version);
+        text.replace(text.find("\"version\": 3"), std::string("\"version\": 3").size(), "\"version\": " + version);
         const std::size_t at = text.find("\"body\":");
         text.replace(at, text.find('}', at) + 1 - at, "\"body\": " + body);
         Write("characters/player/character.json", text);
@@ -395,6 +436,7 @@ struct PlayedMatch {
     std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
     std::unique_ptr<O::Product> product;
     K::EntityId next = 5'000'001;
+    K::EntityId nextItem = 6'000'001;
 
     PlayedMatch(std::shared_ptr<const PW::GameContent> content, const std::size_t mode) {
         product = BuildMatch(std::move(content), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
@@ -407,10 +449,8 @@ struct PlayedMatch {
         PW::PlayerBody body;
         body.feet = feet;
         body.yaw = yaw;
-        const object_fps_pvp::sim::CombatRules rules;
         PW::PlayerCombat combat;
-        combat.hp = rules.maximumHp;
-        combat.ammo = rules.magazineCapacity;
+        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
         World().Insert(id, body);
         World().Insert(id, combat);
         World().Insert(id, PW::ShotRecord{});
@@ -418,6 +458,7 @@ struct PlayedMatch {
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
+        Equip(World(), id, nextItem);
         return id;
     }
     void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }

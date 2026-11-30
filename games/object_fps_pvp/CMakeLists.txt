@@ -49,9 +49,12 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/BodySize.cpp
     src/sim/CombatRules.cpp
     src/sim/DamageRules.cpp
+    src/sim/DeathRules.cpp
+    src/sim/ItemDefinition.cpp
     src/sim/MovementRules.cpp
     src/sim/PlanarMovement.cpp
-    src/sim/PlayerAnimation.cpp)
+    src/sim/PlayerAnimation.cpp
+    src/sim/WeaponRules.cpp)
 target_include_directories(${object_fps_pvp_logic} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 gyo_game_add_library(character OUT_TARGET object_fps_pvp_character
@@ -68,8 +71,10 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     SOURCES
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp
+    src/world/Carried.cpp
     src/world/ContentHash.cpp
     src/world/Doors.cpp
+    src/world/FinalStats.cpp
     src/world/Targets.cpp
     src/world/GameplaySets.cpp
     src/world/GameSets.cpp

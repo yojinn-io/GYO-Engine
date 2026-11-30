@@ -30,9 +30,23 @@ namespace PW = object_fps_pvp::world;
 // newest picture of the game (only the newest is kept: a frame wants the latest); the Frame World's "out" adds the
 // controls (the held keys and the view are the newest; the presses add up, so none is lost however the two clocks
 // run), and the Sim World's "in" takes them.
+// The weapon a player holds, as the picture needs it (the Frame World has no items: the Sim World sums them up per
+// player): which weapon (an index into GameRules::weapons), its magazine's rounds and the rounds the player carries of
+// its caliber (none: unknown here -- another player's are private -- or a weapon without a magazine), and when its
+// reload ends (0: none).
+struct HeldView final {
+    std::uint32_t weapon = 0;
+    std::optional<std::uint32_t> rounds;
+    std::optional<std::uint32_t> carried;
+    std::uint64_t reloadEndTick = 0;
+    friend bool operator==(const HeldView&, const HeldView&) = default;
+};
+
 struct PlayerSnapshot final {
     K::EntityId id = 0;
     PW::Owner owner;
+    // None: it holds no weapon.
+    std::optional<HeldView> held;
     std::optional<PW::PlayerBody> body;
     std::optional<PW::PlayerCombat> combat;
     std::optional<PW::HitRecord> hits;

@@ -1,0 +1,78 @@
+#pragma once
+
+// What a player enters a match carrying (inventory-i1 declaration 3.4; integration declaration S7): a list of items,
+// each its definition's id, the equipment slot it goes in (by name) and its state (a weapon's magazine, a stack's
+// count). The Match's way in (single player the same): when a player is made, its list (CarriedAtEntry, by user) is
+// made into item entities in its slots (SeatPlayers, SpawnLocalPlayer). Who fills the list is not the World's: the save
+// batch does (from the wire or the disk); until then every player enters with nothing.
+
+#include "object_fps_pvp/world/Components.hpp"
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace object_fps_pvp::world {
+
+struct CarriedItem final {
+    std::string item;          // the item definition's id
+    std::string slot;          // the equipment slot's name
+    std::uint32_t rounds = 0;  // a weapon's Magazine (0 for items without a magazine)
+    std::uint32_t count = 0;   // a stackable item's Stack (0 for others)
+    friend bool operator==(const CarriedItem&, const CarriedItem&) = default;
+};
+
+// An entry of a list that was not made: whose, which, and why. The rest of the list is made; what to do about it is not
+// the World's (the errors say what happened, the caller decides).
+struct CarriedRefusal final {
+    std::uint64_t userId = 0;
+    std::string item;
+    std::string slot;
+    std::string reason;
+    friend bool operator==(const CarriedRefusal&, const CarriedRefusal&) = default;
+};
+
+// The lists by user (a Resource; empty: every player enters with nothing), and the entries refused so far (appended
+// when a player is made). Not decision data: the items it makes are.
+struct CarriedAtEntry final {
+    std::map<std::uint64_t, std::vector<CarriedItem>> byUser;
+    std::vector<CarriedRefusal> refused;
+};
+void HashValue(K::Hasher&, const CarriedAtEntry&);
+
+// One item a list makes: its Item, its slot, whether it is a weapon (WeaponTiming), its Magazine (a weapon with a
+// magazine) and its Stack (a stackable item).
+struct PlannedItem final {
+    Item item;
+    std::uint32_t slot = 0;
+    bool weapon = false;
+    std::optional<Magazine> magazine;
+    std::optional<Stack> stack;
+};
+
+// What a list makes: the items in the list's order, the entries refused, and the player's ActiveItem (the first slot,
+// in the character's order, that holds a weapon; 0: none).
+struct CarriedPlan final {
+    std::vector<PlannedItem> items;
+    std::vector<CarriedRefusal> refused;
+    ActiveItem active;
+};
+
+// Checks a user's list against the rules. An entry is refused when its id is no item's, the character has no slot of
+// its name, the item does not go in that kind of slot, an earlier entry took the slot, rounds is above the magazine's
+// capacity or given to an item without a magazine, or count is 0 or above the stack for a stackable item, or given to
+// one that does not stack.
+[[nodiscard]] CarriedPlan PlanCarried(const GameRules& rules, std::uint64_t userId, std::span<const CarriedItem> list);
+
+// The first slot, in the character's order, among the slots given that holds a weapon (0: none): a player's ActiveItem
+// when it is made and when it respawns.
+[[nodiscard]] std::uint32_t FirstWeaponSlot(const GameRules& rules, std::span<const std::pair<std::uint32_t, Item>> held);
+
+// Puts a plan's items into a World at the ids from nextId on (advanced) and sets the holder's ActiveItem: what the
+// entry does, for a test or a script that puts its players in itself.
+void PutCarried(K::World& world, K::EntityId holder, const CarriedPlan& plan, K::EntityId& nextId);
+
+} // namespace object_fps_pvp::world

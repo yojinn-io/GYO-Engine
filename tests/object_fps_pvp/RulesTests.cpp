@@ -217,16 +217,24 @@ TEST_CASE("PvP body: what a character file says of its body and what it refuses"
 }
 
 TEST_CASE("PvP combat rules: the damage of each part") {
-    const CombatRules rules;
-    CHECK(ShotDamage(rules, HitPart::Body, rules.maximumHp) == 25'000);
-    CHECK(ShotDamage(rules, HitPart::Head, rules.maximumHp) == 50'000);
-    CHECK(ShotDamage(rules, HitPart::Leg, rules.maximumHp) == 18'750);
-    CHECK(ShotDamage(rules, HitPart::None, rules.maximumHp) == 0);
+    // The shipped Nailer and character (weapon.json, character.json's health).
+    WeaponRules rules;
+    rules.shotDamage = 25'000;
+    rules.maximumShotDamage = 50'000;
+    const CharacterStats body{100'000, 2000, 1000, 750};
+    CHECK(ShotDamage(rules, body, HitPart::Body, body.maximumHp) == 25'000);
+    CHECK(ShotDamage(rules, body, HitPart::Head, body.maximumHp) == 50'000);
+    CHECK(ShotDamage(rules, body, HitPart::Leg, body.maximumHp) == 18'750);
+    CHECK(ShotDamage(rules, body, HitPart::None, body.maximumHp) == 0);
     // At most maximumShotDamage, and at most what the target has left.
-    CombatRules strong = rules;
-    strong.headPermille = 5000;
-    CHECK(ShotDamage(strong, HitPart::Head, rules.maximumHp) == rules.maximumShotDamage);
-    CHECK(ShotDamage(rules, HitPart::Head, 10'000) == 10'000);
+    CharacterStats soft = body;
+    soft.headPermille = 5000;
+    CHECK(ShotDamage(rules, soft, HitPart::Head, body.maximumHp) == rules.maximumShotDamage);
+    CHECK(ShotDamage(rules, body, HitPart::Head, 10'000) == 10'000);
+    // The part's share is the target's: another target's permille changes the damage, the weapon the same.
+    CharacterStats armoured = body;
+    armoured.bodyPermille = 500;
+    CHECK_MESSAGE(ShotDamage(rules, armoured, HitPart::Body, body.maximumHp) == 12'500, "[pvp-damage-target-permille]");
     CHECK(DisplayPoints(1) == 1);
     CHECK(DisplayPoints(100'000) == 100);
     CHECK(DisplayPoints(75'001) == 76);

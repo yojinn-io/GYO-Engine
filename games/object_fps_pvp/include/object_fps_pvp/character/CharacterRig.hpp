@@ -13,7 +13,9 @@
 // lower is the game's too (port inventory 4.3).
 
 #include "object_fps_pvp/sim/BodySize.hpp"
+#include "object_fps_pvp/sim/CharacterStats.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 
 #include "engine/math/linear/Matrix4.hpp"
@@ -62,6 +64,9 @@ struct CharacterRig final {
     std::string bodyAssetId;
     // The body it plays with (character.json's body): collision, shots, the camera, and the model's scale.
     sim::BodySize bodySize;
+    // Its base values (character.json's health) and its equipment slots, in order (character.json's equipment_slots).
+    sim::CharacterStats stats;
+    std::vector<sim::EquipmentSlot> equipmentSlots;
     std::array<Model::AnimationClip, kClipCount> clips;
     std::vector<std::uint8_t> upperMask;  // per node: 1 for the upper body
     sim::AnimationRules rules;
@@ -75,8 +80,10 @@ struct CharacterRig final {
 };
 
 // Reads the character under root (the game's asset directory). nullopt with error naming the file and what was wrong
-// (character.json not of version 2 or its body not read (sim::ParseBodySize), a clip or node the files name that the
-// models do not have, a retarget refused).
+// (character.json not of version 3, its body not read (sim::ParseBodySize), its equipment slots not an array of
+// objects with a name and a kind of 1 to 32 bytes, two slots of one name, its health's maximum_hp not a whole number
+// of milli-points from 1 to 2^32 - 1, a part's permille (head, body, leg) not a whole number from 0 to 2^32 - 1, a clip
+// or node the files name that the models do not have, a retarget refused).
 [[nodiscard]] std::optional<CharacterRig> LoadCharacterRig(const std::string& root, std::string& error);
 
 // The body's local pose for the moment: the lower body from the locomotion (or the jump, or the death), the upper

@@ -2,6 +2,8 @@
 
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
+
+#include "world/Wielding.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 
@@ -12,6 +14,7 @@
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -58,15 +61,18 @@ N::Codec<TargetState> TargetStateCodec() {
 }
 
 // The authority, FixedUpdate/PostUpdate after JudgeShots: each shot of this step (by its shooter's ascending id) that
-// named a target (a World hit: a player hit names a player, who has no TargetState) takes a body hit's damage from what it has left (a broken one has nothing left: it takes none). Two
-// shots at one target in one step take twice.
-K::SystemResult DamageTargets(K::Query<K::Read<ShotRecord>> shots, K::Query<K::Write<TargetState>> targets, K::Res<GameRules> rules,
-                              K::Res<WT::Tick> tick) {
+// named a target (a World hit: a player hit names a player, who has no TargetState) takes the damage of the weapon it
+// was fired with (its final shot damage, at most its maximum: a target has no parts) from what it has left (a broken one
+// has nothing left: it takes none). Two shots at one target in one step take twice.
+K::SystemResult DamageTargets(K::Query<K::Read<ShotRecord>> shots, K::Query<K::Write<TargetState>> targets, ActiveQuery active,
+                              HeldQuery held, ItemQuery items, K::Res<GameRules> rules, K::Res<WT::Tick> tick) {
     for (const K::EntityId shooter : shots.Entities()) {
         const ShotRecord& shot = *shots.Get<ShotRecord>(shooter);
         if (shot.tick != tick->value || !targets.Contains(shot.target)) continue;
+        const std::optional<Wielded> weapon = WieldedBy(*rules, active, held, items, shooter);
+        if (!weapon) continue;
         auto state = targets.GetMut<TargetState>(shot.target);
-        const std::uint32_t damage = sim::ShotDamage(rules->combat, sim::HitPart::Body, state.Read().hp);
+        const std::uint32_t damage = std::min({weapon->rules.shotDamage, weapon->rules.maximumShotDamage, state.Read().hp});
         if (damage != 0) state->hp -= damage;
     }
     return {};

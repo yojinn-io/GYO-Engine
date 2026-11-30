@@ -7,6 +7,8 @@
 
 #include "WorldTestSupport.hpp"
 
+#include <algorithm>
+
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
@@ -44,7 +46,11 @@ struct TargetMatch : PlayedMatch {
         return *state;
     }
     const PW::ShotRecord& Shot(const K::EntityId shooter) { return *World().Get<PW::ShotRecord>(shooter); }
-    std::uint32_t BodyHit(const std::uint32_t hp) { return sim::ShotDamage(World().Resource<PW::GameRules>()->combat, sim::HitPart::Body, hp); }
+    // A shot's damage on a target: the shipped weapon's shot damage, at most its maximum and what the target has left.
+    std::uint32_t BodyHit(const std::uint32_t hp) {
+        const sim::WeaponRules& weapon = World().Resource<PW::GameRules>()->weapons.front().rules;
+        return std::min({weapon.shotDamage, weapon.maximumShotDamage, hp});
+    }
 };
 
 } // namespace
@@ -130,7 +136,7 @@ TEST_CASE("world: targets: a player in front of a target is hit; a target in fro
         match.Tap(shooter, PW::kPressFire);
         CHECK(match.Shot(shooter).kind == sim::ShotHitKind::Player);
         CHECK(match.Shot(shooter).target == rival);
-        CHECK(match.World().Get<PW::PlayerCombat>(rival)->hp < sim::CombatRules{}.maximumHp);
+        CHECK(match.World().Get<PW::PlayerCombat>(rival)->hp < ShippedContent()->character->stats.maximumHp);
         CHECK_MESSAGE(match.State().hp == match.World().Get<PW::TargetShape>(kTarget)->health, "[pvp-target-damage] the target behind is not hit");
     }
     SUBCASE("target in front") {
@@ -140,7 +146,7 @@ TEST_CASE("world: targets: a player in front of a target is hit; a target in fro
         match.Run(2);
         match.Tap(shooter, PW::kPressFire);
         CHECK(match.Shot(shooter).target == kTarget);
-        CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(rival)->hp == sim::CombatRules{}.maximumHp, "the target stops the shot");
+        CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(rival)->hp == ShippedContent()->character->stats.maximumHp, "the target stops the shot");
     }
 }
 
