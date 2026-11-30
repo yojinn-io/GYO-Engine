@@ -483,3 +483,50 @@ side chat 轉主會話，主會話記進 HANDOFF、轉給這張卡。**不是動
 - 既有的 29 條（`mut1.log` 前 29 行）29/29 被殺。
 - 既有的 `pvp-marker-never-fades`、`pvp-overhead-hidden-shown`：改到的行換了，`find` 照新的行重寫，都被殺。
 - 警告：增量建置 0 個 `warning:`；`warning_gate.py check --platform linux-x64` 通過（`build-inc.log`、`warn-base.txt`）。
+
+### 11.6 核准（2026-12-01）
+
+使用者在 side chat 審第 11 節（head 02df5b01）後回「核准」，主會話轉來並記進 HANDOFF `v8-arch-gyo2-overhead-ui-followup-judgment`。照核准的內容改了 11.1、11.2 的三列（a671a9ef），和核准的字串完全相同。
+
+改完後才跑到的、同一個測試迴圈裡這個 PR 自己新加的兩列（`name.aim`、`name.scale` 缺欄時錯誤訊息要說哪一欄）期望寫錯：讀取時說的是 `aim`、`scale`（`missing member aim`），不是 `name.aim`。這兩列在核准前被版本那一列的 `REQUIRE` 擋住、沒有跑到；改成 `aim`、`scale`（f45e5ebf）。這是這個 PR 新加的列，不是既有的判定。
+
+## 12. 設計審查與純淨 Code Review 的處置（第 3 步）
+
+設計審查（Opus／high，唯讀；`build/evidence/gyo2-overhead-ui-followup/design-review.zh-Hant.md`）：blocker 0、should 3、nit 7。純淨 Code Review（Fable／high，只給 git 範圍；`pure-review.zh-Hant.md`，審查者是唯讀角色，報告由任務卡照它回報的全文存入）：10 項（中 6、低 4）。兩份都在主 checkout 的 `build/evidence/gyo2-overhead-ui-followup/`。
+
+**採用**（c4a76864、95050ba8）
+
+| 來源 | 內容 | 改了什麼 |
+|---|---|---|
+| 純淨 2、設計 S3 | 連射時擊殺可能不變紅：`ShotRecord` 只留最後一槍，射擊間隔（約 1/6 秒）比標記的 0.25 秒短；被打者的死亡比下一槍的紀錄晚到就確認不了 | `HitMarker::Observe` 回傳「這一槍是不是被標記的」，`ClientHud` 記住被標記的那一槍（`marked`），每幀用它問 `KilledBy`；`ConfirmKill` 只要求是被標記的那一槍、而且它的標記還在（不再要求它是最新的一槍）。第 2.2 節「還沒有更新的一槍之前確認到」改成「被標記那一槍的標記還沒消失之前」：新的一槍打中別的東西時標記換成新的那一槍，舊的就不再確認。新的整合測試 `[pvp-kill-marker-rapid-fire]`＋突變 `pvp-kill-marked-follows-newest`；logic 的 `[pvp-kill-marker-newer-shot]` 改成 `[pvp-kill-marker-after-miss]`（這個 PR 自己的測試），突變 `pvp-kill-marker-after-newer` 拿掉（它守的就是改掉的那條規則） |
+| 純淨 1、設計 N2 | `KilledBy` 用「哪個指標不是空的」分派 | 改用 `shot.kind`：`Player` 看被打者、`World` 看靶子。`[pvp-kill-by-kind]` |
+| 設計 N1 | 被打者的狀態借用 `ShowHud` 的玩家 query，多了「對方的 `ShotRecord` 也要到」的條件 | 另開只讀 `PlayerCombat`、`HitRecord` 的 query |
+| 純淨 3（部分）、設計 N4 | 屍體的判定形狀也在瞄準候選裡，Match 判子彈會跳過屍體 | 只有活著的玩家的形狀進候選。**沒有測試守**：要看到差別需要第三個玩家（屍體擋在活人前面），`Setup` 只有兩個玩家 |
+| 純淨 6 | 擊殺的測試都是手寫 Match 的狀態，沒有一條經過真正的 `JudgeShots` | 新的整合測試：對手剩 1 點血，自己真的開槍，Match 判死後準心變紅（`[pvp-kill-marker-judged]`） |
+| 設計 S1、N3 | 「瞄準射線先碰到牆就瞄不到」在整合層沒有判定守（錨點的遮蔽同時也擋住）；沒有名字的靶子不搶準心沒有判定守 | 新的整合測試：對手站在沒有名字的靶子 101 後面，頭上的錨點看得到、準心被靶子擋住 → 沒有名字（`[pvp-overhead-aim-blocked]`）＋突變 `pvp-overhead-aim-occluders-ignored` |
+| 設計 S2 | 靶子的擊殺沒有整合案例；`ShowHud` 傳 `TargetState` 的接線沒有突變守 | 同一個測試的後半：打壞靶子的那一槍 → 紅（`[pvp-kill-target-client]`）＋突變 `pvp-kill-target-unwired` |
+| 設計 N3 | `ShowOverheads` 裡重複的名字空判斷 | 拿掉（`AimNames` 只記有名字的東西） |
+| 純淨 9（部分） | `count()==0` 之後用 `[]` | `try_emplace` |
+
+**不採用**
+
+| 來源 | 內容 | 理由 |
+|---|---|---|
+| 純淨 1（前半） | 由 Match 在 `ShotRecord` 寫 `killed` 或發 kill event | 使用者選了 K1 (a)（不改協議，HANDOFF `-k1-k2`）。純淨審查擔心的「同一 tick 別的死因」：落地傷害在 `MovePlayers`（Update），比 `JudgeShots`（PostUpdate）早；跌死的人在 `JudgeShots` 時已經不是 `Alive`，不會被打中，所以不會誤判。同一步兩人打壞同一個靶子兩人都紅：宣告第 2.2 節已列為接受 |
+| 純淨 3（其餘） | 把三套 pick 抽成 `client/Aim`、共用 `ChooseShotOutcome` 的規則 | 用途不同：名字看畫出來的姿勢、子彈看 Match 的姿勢（宣告第 1.5 節）；同距離規則已和 `ChooseShotOutcome` 一致（世界贏，設計審查確認）。等互動或準心變色也要時再抽 |
+| 純淨 4 | `AimedName` 單格：換到另一個有名字的東西時前一個名字立刻消失 | 宣告第 7 節卡片自判「一次只記一個、換人時舊的立刻消失」 |
+| 純淨 5 | 設定檔測試對出貨 JSON 做字串替換、斷言調校值 | 和既有的設定檔測試同一種寫法；要改就整個遊戲一起改 |
+| 純淨 7、設計 N6 | 兩個 settings parser 的 validator 重複、兩個 `fade_seconds` 的錯誤訊息分不出 | 既有的寫法（`HitFeedback.cpp`、`Overhead.cpp` 各自一套）；整理是另一件事 |
+| 純淨 8 | `HitMarker` 用 bool 與 tick 表達狀態機 | 小；這次 `markedTick_` 變成有用的欄位（純淨 2 的修正） |
+| 純淨 9（其餘）、10 | `kFar` 當瞄準距離、eye 取值與 `elapsed / 1e9` 的重複、`afterCameras`、測試的 `* 64`、`0.0025F` 等 | `kFar` 是宣告第 1.5 節的決定（畫不出來的就瞄不到）；其他和既有程式同一種寫法 |
+| 設計 N5 | 第 3.1 節預定的突變有幾條沒做；`hidden ≥ visible` 是 C 留下的 | 第 3.1 節寫在修訂 1 之前的方向；實際的突變以目錄（`guards` 為 `overhead-ui-followup-declaration 3.1`）為準。`hidden ≥ visible` 已不適用 |
+| 設計 N7 | 改判定之後的 logic 測試與 11.4 兩條突變的結果不在證據裡 | 補上了（第 12.1 節） |
+
+### 12.1 檢驗（審查修正之後）
+
+Linux（192.168.3.20）gcc-14，`ci-linux`；證據在主 checkout `build/evidence/gyo2-overhead-ui-followup/`。
+
+- 完整建置（merge `gyo2` f9cdf84e 之後，含 B4）：exit 0；`warning_gate.py check --platform linux-x64` 通過（`build-full.log`、`warn-full.txt`）。審查修正後重編的檔（`ClientWorld.cpp`、`HitFeedback.cpp`、`HitMarks.cpp` 與測試）0 個 `warning:`，門檻通過（`build-s4.log`、`build-final-inc.log`、`warn-final.txt`）。
+- `ctest -L "cpu|shader"`：273 項中 272 通過，失敗的 1 項是第 11.6 節那兩列（已改，`test-cpu.log`）；之後 `object_fps_pvp.{logic,world,client.*}` 6/6 通過（`test-s3.log`、`test-s4b.log`）。審查修正只動 Object_PvP 的 Client 與它的測試，其他測試沒有重跑。
+- Lavapipe 的 `-L gpu`：14/14 通過（`test-gpu.log`，審查修正之前；修正不碰 render）。
+- 突變（D184：新的、find 在改動範圍、殺它的測試被改；這次把 #372 的全部一起重跑）：**54/54 killed**（`mut5.log`）。內容：#372 的 24 條 `pvp-overhead-*`（含 11.4 的 `pvp-overhead-settings-unchecked`）與 6 條 `pvp-marker-*`，這張卡的 24 條（含 11.4 的 `pvp-overhead-name-settings-unchecked`）。
