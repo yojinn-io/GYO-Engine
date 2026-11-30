@@ -106,9 +106,9 @@ constexpr K::EntityId kE = 300'100;
 
 // How the test registers its relationships (the same at both ends).
 struct Options {
-    N::ReplicateOptions item;
-    N::ReplicateOptions child;
-    N::ReplicateOptions seat;
+    N::ReplicateOptions item = {};
+    N::ReplicateOptions child = {};
+    N::ReplicateOptions seat = {};
     // K3: the client simulates and rolls back; rollItem: TestItemIn and its target side roll back.
     bool k3 = false;
     bool rollItem = false;

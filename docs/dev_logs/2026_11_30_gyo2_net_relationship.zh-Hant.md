@@ -37,6 +37,7 @@ Owner：net Module（GYO2 主會話開的任務卡）。分支 `claude/gyo2-net-
 - 突變（D184）：
   - 第一輪（cbd7236c）：find 落在改動範圍的 `nt-` 78 條＋`nr-` 29 條，100／107。存活 7 條的原因與處理見主 checkout `build/evidence/gyo2-net-relationship/step5-mutation-survivors.md`：K3 的 `cases` 有逗號（doctest 切成兩個 filter、0 個案例跑）、跟隨的判定窗從沒開過（正確的程式也是空判定）、`ChildOf` 的連帶刪蓋掉差異、`One` 的先拿掉觀測上不必要（程式拿掉）。
   - 修正後 `nr-` 27 條：25／27；`nr-k3-wait-whole-entity` 是同幀等價（刪）；`nr-k3-wait-alive-only` 存活未確定（三種丟包的探測都做不出結果差，程式保留）。
+- L1：第一次（run 46312126262，head 1b42f1b5）linux-x64 被警告計數擋下：測試全過，但 GCC 的 `-Wmissing-field-initializers` 在 `RelationshipReplicationTests.cpp` 對測試用的 `Options{.item = …}` 報了 `child`／`seat` 沒有初始值（指定初始化少寫的成員沒有預設值；本機只用 AppleClang 建置，沒有這個警告）。改成給 `Options` 的成員加 `= {}`（同一個 struct 的 `k3 = false` 的寫法），在 Linux 主機用 `ci-linux`（gcc-14）建置確認。
 - J-4：沒有關係 +5.5%（bytes 相同），有關係 1.37 倍；`build/evidence/gyo2-net-relationship/j4/summary.md`。
 
 ### 最終重跑
