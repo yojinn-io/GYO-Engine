@@ -1,6 +1,6 @@
 # I1 武器實體掛在玩家的裝備欄：事前宣告（`v8-arch-gyo2-inventory-i1`）
 
-任務卡（原 W1 卡）2026-11-29；修訂 1（同日）反映 net 批 #393（head `5463c8c3`）的四條契約（第 3.3、3.5 節；Q-A、Q-C 依 #393 的決定）；修訂 2（2026-11-30）統合宣告的 A 已定為 (A1)（HANDOFF `v8-arch-gyo2-inventory-i1-a`）；修訂 3（同日）B 已定為 (B1)（`-inventory-i1-b`，第 1 節第 6 點）；修訂 4（同日）C 已定（`-inventory-settlement`：結算屬於遊戲層、寫不寫回由地圖或模式定；I1 不碰）；修訂 5（同日）D 已定為 (D2)（`-inventory-i1-d`）：子彈在 I1 就是物品實體、換彈從身上扣（第 2.3、3.1～3.5、4、6、7、8 節）；修訂 6（同日）E 已定為 (E1)（`-inventory-i1-e`，第 5 節寫出 `:181`、`:265` 的新句子）；修訂 7（同日）F 已定為「重看」（`-inventory-i1-f`）：數值分給武器、角色、模式，只放基礎值，讀的地方經「取最終值」的函式（第 2.1、2.4、2.5、3.2、3.5、4、6、7、8、9 節）；G（`respawnSeconds`）、H（`CombatRules` 拆不拆）是新的核准項，在統合宣告第 5 節，這一份照它們的推薦（G1、H1）寫。修訂 8（同日）：使用者核准本份與統合宣告（HANDOFF `v8-arch-gyo2-inventory-i1-approved`；使用者在主會話的原話「#390 照推薦，核准」，head `9481047b`）；G 定為 (G1)、H 定為 (H1)、`mode-config-declaration.zh-Hant.md:267` 定為 A（併進本批，第 5 節）；第 9 節卡片自判的各項一起核准。**開工條件**：net 批 #393 合併進 `gyo2` 之後（主會話通知）。修訂 9（同日）：#393 的 Q-A、Q-C 已定（#393 已核准，HANDOFF `v8-arch-gyo2-net-relationship-approved`：Q-A 選 A、Q-A1 選 (i)、Q-A2 選 (a″)；Q-C 選 A，`-net-relationship-qc`），第 3.3、7.1、10 節照它寫：`ItemIn` 登記成跟隨持有者、目標不在時扣下整個物品實體。修訂 10（同日）：揮拳批 #397 定了 A4（HANDOFF `v8-arch-gyo2-unarmed-punch-a4-holster`：拳頭是武器圖鑑裡的一把預設武器、不是物品），使用者選 J1（`-unarmed-punch-g-j`，原話「weapon.json 拆兩層的改動誰來做：照建議」）：I1 一開始就把 `weapon.json` 做成兩層——`rules` 必填傷害、最大傷害、射程、冷卻、`body_action`，選填的 `rules.magazine` 放容量、換彈、口徑；`world` 改選填（第 0、1、2.1、2.3、2.5、3.1、3.3～3.6、4、6、6.2、7、8、9、10 節）。I1 只出貨 Nailer，Nailer 有 `magazine`，行為與 A/B 不變；拳頭本身、`default_weapon`、`ActiveItem{0}`＝預設武器是揮拳批的。這是改已核准的宣告，交使用者確認。這份是 I1 的事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。
+任務卡（原 W1 卡）2026-11-29；修訂 1（同日）反映 net 批 #393（head `5463c8c3`）的四條契約（第 3.3、3.5 節；Q-A、Q-C 依 #393 的決定）；修訂 2（2026-11-30）統合宣告的 A 已定為 (A1)（HANDOFF `v8-arch-gyo2-inventory-i1-a`）；修訂 3（同日）B 已定為 (B1)（`-inventory-i1-b`，第 1 節第 6 點）；修訂 4（同日）C 已定（`-inventory-settlement`：結算屬於遊戲層、寫不寫回由地圖或模式定；I1 不碰）；修訂 5（同日）D 已定為 (D2)（`-inventory-i1-d`）：子彈在 I1 就是物品實體、換彈從身上扣（第 2.3、3.1～3.5、4、6、7、8 節）；修訂 6（同日）E 已定為 (E1)（`-inventory-i1-e`，第 5 節寫出 `:181`、`:265` 的新句子）；修訂 7（同日）F 已定為「重看」（`-inventory-i1-f`）：數值分給武器、角色、模式，只放基礎值，讀的地方經「取最終值」的函式（第 2.1、2.4、2.5、3.2、3.5、4、6、7、8、9 節）；G（`respawnSeconds`）、H（`CombatRules` 拆不拆）是新的核准項，在統合宣告第 5 節，這一份照它們的推薦（G1、H1）寫。修訂 8（同日）：使用者核准本份與統合宣告（HANDOFF `v8-arch-gyo2-inventory-i1-approved`；使用者在主會話的原話「#390 照推薦，核准」，head `9481047b`）；G 定為 (G1)、H 定為 (H1)、`mode-config-declaration.zh-Hant.md:267` 定為 A（併進本批，第 5 節）；第 9 節卡片自判的各項一起核准。**開工條件**：net 批 #393 合併進 `gyo2` 之後（主會話通知）。修訂 9（同日）：#393 的 Q-A、Q-C 已定（#393 已核准，HANDOFF `v8-arch-gyo2-net-relationship-approved`：Q-A 選 A、Q-A1 選 (i)、Q-A2 選 (a″)；Q-C 選 A，`-net-relationship-qc`），第 3.3、7.1、10 節照它寫：`ItemIn` 登記成跟隨持有者、目標不在時扣下整個物品實體。修訂 10（同日）：揮拳批 #397 定了 A4（HANDOFF `v8-arch-gyo2-unarmed-punch-a4-holster`：拳頭是武器圖鑑裡的一把預設武器、不是物品），使用者選 J1（`-unarmed-punch-g-j`，原話「weapon.json 拆兩層的改動誰來做：照建議」）：I1 一開始就把 `weapon.json` 做成兩層——`rules` 必填傷害、最大傷害、射程、冷卻、`body_action`，選填的 `rules.magazine` 放容量、換彈、口徑；`world` 改選填（第 0、1、2.1、2.3、2.5、3.1、3.3～3.6、4、6、6.2、7、8、9、10 節）。I1 只出貨 Nailer，Nailer 有 `magazine`，行為與 A/B 不變；拳頭本身、`default_weapon`、`ActiveItem{0}`＝預設武器是揮拳批的。這是改已核准的宣告；使用者已確認修訂 10（HANDOFF `v8-arch-gyo2-inventory-i1-two-layer-confirmed`；使用者在 side chat 的原話「OK沒問題。」，head `bcab3b9c`，主會話轉告）：兩層形狀、第 6.2 節的兩處放寬與兩處收緊、第 9 節修訂 10 的卡片自判、突變約 33 個與時間多 1.5 小時一起確認。這份是 I1 的事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。
 
 **來歷**：原本是 W1 的宣告（`v8-arch-gyo2-weapon-data`，檔名 `weapon-data-declaration.zh-Hant.md`，head `cd3bdf22`、`fee16c81`）。使用者審過以後把 W1 併進 I1、當第一步（`v8-arch-gyo2-weapon-data-merge-into-i1`，推翻 F1），A、B、C 三點定為 A1、B（武器圖鑑、不用過渡期寫法、只有訓練圖擺武器）、C3（`-weapon-data-a`／`-b`／`-c`）。W1 的內容沿用在第 2 節。
 
@@ -354,7 +354,7 @@ struct CarriedItem final {
 | `body_action` | 沒有這一欄 | 必填、只認 `shoot` | **收緊** | 缺少、不認得的值各一案 |
 | `CarriedItem.rounds` 給了沒有彈匣的武器 | （沒有這種武器） | 那一件不生成、留診斷 | **收緊** | 第 3.4 節的清單錯誤測試加一案 |
 
-兩處放寬都由**出貨內容的斷言**與 A/B 接住；檢證者 Opus／high 在第 4 步照實際資料確認（突變：拿掉 Nailer 的 `magazine` 時，讀檔測試與 A/B 要紅）。
+使用者已確認這張表（`-inventory-i1-two-layer-confirmed`）。兩處放寬都由**出貨內容的斷言**與 A/B 接住；檢證者 Opus／high 在第 4 步照實際資料確認（突變：拿掉 Nailer 的 `magazine` 時，讀檔測試與 A/B 要紅）。
 
 ---
 
@@ -430,7 +430,7 @@ v8-arch-gyo2-inventory-i1（一個 PR：#390，開向 gyo2）
 - 原 W1 的自判照舊：`rulesDigest` 的值變、不保留舊的位元組順序；新 catalog id 另取；傷害寫點數；`rules` 包一層；`ShotDamage` 的參數照 F 改成武器與被打的人的最終值（原稿「`CombatRules` 不改名、`ShotDamage` 的參數名不改」被 F、H1 取代）。
 - 最終值函式的參數是實體、回傳整組值（不是一個值一個函式）：修正值批只改裡面；別家的做法未查到源碼（統合第 6 節）。
 
-修訂 10 卡片自己判的（J1 的細節，和修訂 10 一起交使用者確認）：
+修訂 10 卡片自己判的（J1 的細節；已和修訂 10 一起確認，HANDOFF `v8-arch-gyo2-inventory-i1-two-layer-confirmed`，原話「OK沒問題。」）：
 
 - **沒有 `magazine` 的武器物品，I1 就照規則跑**（不扣彈、不換彈、沒有 `Magazine`），不是「讀得進來但不支援」：讀檔接受的形狀，System 要能處理，不留一種半套的狀態；成本是 `UseWeapons`、重生、HUD、入口各一個分支。比過的：I1 讀到沒有 `magazine` 就當讀檔錯誤，等揮拳批再放開——那樣「兩層的讀法」在 I1 只定了一半，揮拳批還要改 I1 的讀檔與 `UseWeapons`。
 - `body_action` 在 I1 只認 `shoot`、I1 不加讀它的分支（姿勢和現在相同）；`punch` 與照它選片段是揮拳批的。
