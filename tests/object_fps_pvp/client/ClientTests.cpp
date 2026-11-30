@@ -1038,35 +1038,6 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
     CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-rapid-fire] a newer miss came before the marked shot's death");
 }
 
-// The kill of a shot the Match really judges (JudgeShots): the own player fires at the rival before it, one hit point
-// left (overhead-ui-followup design review, pure review 6).
-TEST_CASE("client: an own shot the Match judges to kill shows the kill's colour") {
-    Setup setup;
-    setup.Shown();
-    Capture(setup);
-    const K::EntityId rival = RivalBefore(setup, 4.0F);
-    const auto& marker = setup.presentation->hitFeedback.hitMarker;
-    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
-    GameWorld(*setup.match).GetMut<PW::PlayerCombat>(rival)->hp = 1;
-    setup.Frames(5);
-    I::MouseButtonInput click;
-    click.button = I::MouseButton::Left;
-    click.state = I::ButtonState::Pressed;
-    click.position = {640.0F, 360.0F};
-    setup.Next().buttons.push_back(click);
-    setup.Frame();
-    click.state = I::ButtonState::Released;
-    setup.Next().buttons.push_back(click);
-    bool kill = false;
-    for (int i = 0; i < 60 && !kill; ++i) {
-        setup.Frame();
-        const auto color = HitMarkerColor(setup.Client());
-        kill = color && color->r == byte(marker.kill.color[0]) && color->g == byte(marker.kill.color[1]) && color->b == byte(marker.kill.color[2]);
-    }
-    REQUIRE_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(rival)->life == sim::LifeState::Dead, "the Match judged the shot to kill");
-    CHECK_MESSAGE(kill, "[pvp-kill-marker-judged] the kill's colour");
-}
-
 // The hit is heard where it lands, by distance (the user's decision of 2026-11-26, playtest item 1: B): a near target's
 // hit sounds, a target across the 250 m map is too far to hear (the hit marker still shows). The Match's judgement is
 // written as JudgeShots writes it.
@@ -3496,6 +3467,35 @@ TEST_CASE("client: overhead: a name shows only while the crosshair rests on its 
     CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(object_fps_pvp::present::NameScale(distance, s)),
                   "[pvp-overhead-name-scale-far] " << distance << " m");
     CHECK(client.Get<T::Transform>(parts.name)->scale.x < 1.0F);
+}
+
+// The kill of a shot the Match really judges (JudgeShots): the own player fires at the rival before it, one hit point
+// left (overhead-ui-followup design review, pure review 6).
+TEST_CASE("client: an own shot the Match judges to kill shows the kill's colour") {
+    Setup setup;
+    setup.Shown();
+    Capture(setup);
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    const auto& marker = setup.presentation->hitFeedback.hitMarker;
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+    GameWorld(*setup.match).GetMut<PW::PlayerCombat>(rival)->hp = 1;
+    setup.Frames(5);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.state = I::ButtonState::Pressed;
+    click.position = {640.0F, 360.0F};
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+    click.state = I::ButtonState::Released;
+    setup.Next().buttons.push_back(click);
+    bool kill = false;
+    for (int i = 0; i < 60 && !kill; ++i) {
+        setup.Frame();
+        const auto color = HitMarkerColor(setup.Client());
+        kill = color && color->r == byte(marker.kill.color[0]) && color->g == byte(marker.kill.color[1]) && color->b == byte(marker.kill.color[2]);
+    }
+    REQUIRE_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(rival)->life == sim::LifeState::Dead, "the Match judged the shot to kill");
+    CHECK_MESSAGE(kill, "[pvp-kill-marker-judged] the kill's colour");
 }
 
 namespace {
