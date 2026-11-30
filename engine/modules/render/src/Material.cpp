@@ -1,6 +1,7 @@
 // Materials (render-pipeline declaration 17, Design Invariant RD-16): the shaders' ids (RenderShaders.hpp), the
 // built-in unlit material (Drawables.hpp) and a material as a frame draws it (Pipeline3d.hpp).
 #include <algorithm>
+#include <memory>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -19,16 +20,56 @@ namespace GYO::Engine::Render {
 
 ShaderId RenderShaders::Named(const std::string_view name) {
     if (name.empty()) return ShaderId{};
-    if (const auto found = ids_.find(name); found != ids_.end()) return ShaderId{found->second};
-    names_.emplace_back(name);
-    const auto id = static_cast<std::uint32_t>(names_.size());
-    ids_.emplace(std::string(name), id);
+    if (const auto found = named_.find(name); found != named_.end()) return ShaderId{found->second};
+    entries_.push_back(Entry{std::string(name), nullptr, ColourSpace::Encoded, false});
+    const auto id = static_cast<std::uint32_t>(entries_.size());
+    named_.emplace(std::string(name), id);
     return ShaderId{id};
 }
 
+ShaderId RenderShaders::Loaded(const ShaderKey& key, const ShaderData* data, std::shared_ptr<const ShaderData> holder, const ColourSpace space) {
+    if (data == nullptr || data->VariantFor(space) == nullptr) return ShaderId{};
+    auto slot = std::make_pair(key, space);
+    if (const auto found = loaded_.find(slot); found != loaded_.end()) {
+        entries_[found->second - 1].asked = true;
+        return ShaderId{found->second};
+    }
+    if (holder == nullptr) holder = std::make_shared<const ShaderData>(*data);
+    entries_.push_back(Entry{std::string(), std::move(holder), space, true});
+    const auto id = static_cast<std::uint32_t>(entries_.size());
+    loaded_.emplace(std::move(slot), id);
+    return ShaderId{id};
+}
+
+ShaderId RenderShaders::Loaded(std::shared_ptr<const ShaderData> data, const ColourSpace space) {
+    const ShaderData* raw = data.get();
+    return Loaded(ShaderKey{std::string(), 0, raw}, raw, std::move(data), space);
+}
+
 const std::string* RenderShaders::NameOf(const ShaderId id) const noexcept {
-    if (id.value == 0 || id.value > names_.size()) return nullptr;
-    return &names_[id.value - 1];
+    if (id.value == 0 || id.value > entries_.size() || entries_[id.value - 1].name.empty()) return nullptr;
+    return &entries_[id.value - 1].name;
+}
+
+const ShaderVariantData* RenderShaders::DataOf(const ShaderId id) const noexcept {
+    if (id.value == 0 || id.value > entries_.size()) return nullptr;
+    const Entry& entry = entries_[id.value - 1];
+    return entry.data != nullptr ? entry.data->VariantFor(entry.space) : nullptr;
+}
+
+void RenderShaders::EndFrame() {
+    released_.clear();
+    for (auto it = loaded_.begin(); it != loaded_.end();) {
+        Entry& entry = entries_[it->second - 1];
+        if (entry.asked) {
+            entry.asked = false;
+            ++it;
+            continue;
+        }
+        released_.push_back(ShaderId{it->second});
+        entry.data.reset();
+        it = loaded_.erase(it);
+    }
 }
 
 Material3d UnlitMaterial(ImageRef image, const TextureFilter filter, const BlendMode blend, const bool depthTest,

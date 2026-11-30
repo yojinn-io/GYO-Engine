@@ -62,6 +62,28 @@ SDL_GPUShaderFormat FormatsOf(const EmbeddedShader& shader) noexcept {
     return formats;
 }
 
+// Why a material and the shader drawing it on a target of this colour space do not fit render's material ABI
+// (ShaderAbi.hpp; the backend's asserts below say the same for C++ ones); nullptr when they fit.
+const char* MaterialMisfit(const EmbeddedShader& shader, const R::ExtractedMaterial& material, const bool linearTarget) noexcept {
+    if (shader.resources.samplers != material.textures.size()) return "the shader samples another number of textures";
+    if (!Abi::MaterialUniformBuffersAccepted(shader.resources.uniformBuffers, !material.parameters.empty(), linearTarget)) {
+        return "the shader's uniforms do not match the material's parameters";
+    }
+    if (material.parameters.size() % 16 != 0) return "the parameters are not float4 lanes";
+    if (linearTarget && material.textures.size() > Abi::kMaterialLinearTexturesAtMost) return "more than four textures on a linear target";
+    return nullptr;
+}
+
+// Why a full-screen pass and its shader do not fit render's full-screen ABI (ShaderAbi.hpp); nullptr when they fit.
+const char* FullscreenMisfit(const EmbeddedShader& shader, const R::PassFullscreen& pass) noexcept {
+    if (pass.inputs.size() != shader.resources.samplers) return "the shader samples another number of inputs";
+    if (pass.parameters.empty() != (shader.resources.uniformBuffers == 0) || shader.resources.uniformBuffers > Abi::kFullscreenFragmentUniformBuffersAtMost) {
+        return "the shader's uniforms do not match the pass's parameters";
+    }
+    if (pass.parameters.size() % 16 != 0) return "the parameters are not float4 lanes";
+    return nullptr;
+}
+
 // Offsets inside the transfer buffer: D3D12 places texture copies on 512 bytes. Sums are 64-bit; a frame's uploads
 // past what one transfer buffer can hold (4 GiB) fail the frame.
 constexpr std::uint64_t kPlacement = 512;
@@ -311,15 +333,23 @@ struct GPUDevice::State {
     SDL_GPUShader* depthVertex = nullptr;
     SDL_GPUShader* depthFragment = nullptr;
     SDL_GPUShader* fullscreenVertex = nullptr;
-    // The shaders full-screen passes and materials may name besides the embedded ones (GPUDevice::Create's more; a
-    // generated table that outlives the device).
-    std::span<const EmbeddedShader> more;
-    // While a frame is recorded (DrawFrame): its shader names (the render World's RenderShaders) and, by id, the shader
-    // each names (nullptr: none, or one the device does not carry), resolved once at the frame's start.
+    // A game shader's variant the render World handed over (RenderShaders::Loaded, render-pipeline declaration 18.3
+    // point 4): its code copied and seen as an EmbeddedShader, kept by its id until RenderShaders lets go of the id
+    // (Released) or another World draws (ForgetShaders).
+    struct LoadedShader {
+        std::string name;
+        std::vector<std::vector<std::uint8_t>> code;
+        std::vector<std::string> entryPoints;
+        std::vector<CompiledShader> compiled;
+        EmbeddedShader view;
+    };
+    std::unordered_map<std::uint32_t, std::unique_ptr<LoadedShader>> loaded;
+    // While a frame is recorded (DrawFrame): its shader table (the render World's RenderShaders) and, by id, the shader
+    // each stands for (nullptr: none, or a name the device does not carry), resolved once at the frame's start.
     const R::RenderShaders* shaders = nullptr;
     std::vector<const EmbeddedShader*> frameShaders;
-    // The fragment shaders of full-screen passes and materials, made the first time a pass names them. Kept by the
-    // shader (its name), never by a World's id.
+    // The fragment shaders of full-screen passes and materials, made the first time a pass names them. A built-in one
+    // is kept by its shader (its name), never by a World's id; a loaded one goes with it (ReleaseLoaded).
     std::unordered_map<const EmbeddedShader*, SDL_GPUShader*> fragments;
     std::vector<PipelineFullscreen> pipelinesFullscreen;
     SDL_GPUSampler* linear = nullptr;
@@ -533,18 +563,53 @@ struct GPUDevice::State {
         return made;
     }
 
-    // The shader a full-screen pass or a material names: an embedded one, or one of more; nullptr when the device
-    // carries none of that name.
-    const EmbeddedShader* FindShader(const std::string& name) const {
-        if (const EmbeddedShader* embedded = FindEmbeddedShader(name)) return embedded;
-        for (const EmbeddedShader& shader : more) {
-            if (shader.name == name) return &shader;
+    // The loaded shader of an id, made from the variant the first time the id is met; the same one afterwards.
+    const EmbeddedShader& LoadedOf(const std::uint32_t id, const R::ShaderVariantData& variant) {
+        std::unique_ptr<LoadedShader>& slot = loaded[id];
+        if (slot == nullptr) {
+            slot = std::make_unique<LoadedShader>();
+            slot->name = "loaded shader " + std::to_string(id);
+            for (const R::ShaderCode& code : variant.code) {
+                slot->code.push_back(code.bytes);
+                slot->entryPoints.push_back(code.entryPoint);
+            }
+            for (std::size_t i = 0; i < variant.code.size(); ++i) {
+                // render's ShaderCodeFormat and EmbeddedShaders.hpp's ShaderFormat name the same formats by the same values.
+                slot->compiled.push_back(CompiledShader{static_cast<ShaderFormat>(variant.code[i].format), slot->code[i], slot->entryPoints[i]});
+            }
+            const R::ShaderResourceCounts& r = variant.resources;
+            slot->view = EmbeddedShader{slot->name, ShaderStage::Fragment, {r.samplers, r.storageTextures, r.storageBuffers, r.uniformBuffers}, slot->compiled};
         }
-        return nullptr;
+        return slot->view;
+    }
+
+    // Lets go of a loaded shader and of every pipeline made with it (the address of its view may be taken again).
+    void ReleaseLoaded(const std::uint32_t id) {
+        const auto found = loaded.find(id);
+        if (found == loaded.end()) return;
+        const EmbeddedShader* view = &found->second->view;
+        std::erase_if(pipelines3d, [&](const Pipeline3D& p) {
+            const bool made = p.colour && p.colour->fragment == view;
+            if (made) SDL_ReleaseGPUGraphicsPipeline(device, p.pipeline);
+            return made;
+        });
+        std::erase_if(pipelinesFullscreen, [&](const PipelineFullscreen& p) {
+            const bool made = p.shader == view;
+            if (made) SDL_ReleaseGPUGraphicsPipeline(device, p.pipeline);
+            return made;
+        });
+        if (const auto fragment = fragments.find(view); fragment != fragments.end()) {
+            SDL_ReleaseGPUShader(device, fragment->second);
+            fragments.erase(fragment);
+        }
+        loaded.erase(found);
     }
 
     // The shader of an id of the frame's RenderShaders; nullptr for none, and when the device carries none of its name.
     const EmbeddedShader* ShaderOf(const R::ShaderId id) const { return id.value < frameShaders.size() ? frameShaders[id.value] : nullptr; }
+
+    // Whether an id of the frame's RenderShaders is a loaded shader (content, not C++: its misfits are the data's).
+    bool IsLoaded(const R::ShaderId id) const { return loaded.contains(id.value); }
 
     // The name an id stands for, for the frame's refusals.
     std::string NameOf(const R::ShaderId id) const {
@@ -1104,7 +1169,8 @@ struct GPUDevice::State {
     bool DrawFrame(SDL_GPUCommandBuffer* cmd, const std::span<const R::TextureOp> asks, const std::span<const R::MeshOp> meshAsks,
                    const R::RenderCommands& commands, const R::RenderShaders& frameNameTable, const std::optional<Target>& main,
                    FrameTiming& frameTiming, FrameTally& tally, std::string& error, R::RenderFrameReceipt& receipt) {
-        // The shaders this frame's ids stand for, while it is recorded: resolved by name once (index 0: none).
+        // The shaders this frame's ids stand for, while it is recorded, resolved once (index 0: none): a built-in one by
+        // its name, a loaded one from its variant (made the first time); the ones RenderShaders let go of go first.
         struct FrameShaders {
             State& state;
             ~FrameShaders() {
@@ -1114,7 +1180,14 @@ struct GPUDevice::State {
         } const frameNames{*this};
         shaders = &frameNameTable;
         frameShaders.assign(frameNameTable.Count() + 1, nullptr);
-        for (std::uint32_t id = 1; id < frameShaders.size(); ++id) frameShaders[id] = FindShader(*frameNameTable.NameOf(R::ShaderId{id}));
+        for (const R::ShaderId released : frameNameTable.Released()) ReleaseLoaded(released.value);
+        for (std::uint32_t id = 1; id < frameShaders.size(); ++id) {
+            if (const std::string* name = frameNameTable.NameOf(R::ShaderId{id})) {
+                frameShaders[id] = FindEmbeddedShader(*name);
+            } else if (const R::ShaderVariantData* variant = frameNameTable.DataOf(R::ShaderId{id})) {
+                frameShaders[id] = &LoadedOf(id, *variant);
+            }
+        }
         Frame frame;
         frameDraws.Clear();
         ApplyAsks(asks, frame, tally, receipt);
@@ -1350,6 +1423,12 @@ struct GPUDevice::State {
                                                             : "no shader named " + NameOf(id) + " for a material";
                     continue;
                 }
+                // A game shader and its material that do not fit are the data's error (RC-B1-7): skipped and counted.
+                if (const char* misfit = MaterialMisfit(*shader, *material, linearTarget); misfit != nullptr && IsLoaded(id)) {
+                    ++tally.skippedDraws;
+                    tally.lastRefusal = std::string("a game shader and its material do not fit: ") + misfit;
+                    continue;
+                }
                 GYO_ASSERT(shader->stage == ShaderStage::Fragment && "a material's shader is a fragment shader");
                 GYO_ASSERT(shader->resources.samplers == material->textures.size() && "a material has as many textures as its shader samples");
                 GYO_ASSERT(Abi::MaterialUniformBuffersAccepted(shader->resources.uniformBuffers, !material->parameters.empty(), linearTarget) &&
@@ -1432,6 +1511,10 @@ struct GPUDevice::State {
             return;
         }
         if (shader == nullptr) return skip("no shader named " + NameOf(pass.shader) + " for a full-screen pass");
+        // A game shader that does not fit its pass is the data's error (RC-B1-7): skipped and counted.
+        if (const char* misfit = FullscreenMisfit(*shader, pass); misfit != nullptr && IsLoaded(pass.shader)) {
+            return skip(std::string("a game shader and its full-screen pass do not fit: ") + misfit);
+        }
         GYO_ASSERT(shader->stage == ShaderStage::Fragment && "a full-screen pass's shader is a fragment shader");
         GYO_ASSERT(pass.inputs.size() == shader->resources.samplers && "a full-screen pass has as many inputs as its shader samples");
         GYO_ASSERT(pass.parameters.empty() == (shader->resources.uniformBuffers == 0) &&
@@ -1462,8 +1545,7 @@ struct GPUDevice::State {
     }
 };
 
-Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Create(SDL::NativeWindow* window, const bool debug,
-                                                                                const std::span<const EmbeddedShader> more) {
+Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Create(SDL::NativeWindow* window, const bool debug) {
     RequireMainThread();
     using Engine::Base::Err;
     auto state = std::make_unique<State>();
@@ -1491,15 +1573,9 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
         builtIn.shader = FindEmbeddedShader(Abi::ShaderName(builtIn.source));
         GYO_ASSERT(builtIn.shader != nullptr && "the passes' shaders are compiled into sdl_gpu");
     }
-    // Every embedded shader (the ones made when a pass or a material first names them too).
+    // Every embedded shader (the ones made when a pass or a material first names them too). A game shader is compiled
+    // to this build's formats by the same tool (its variant without this device's format draws nothing, counted).
     for (const EmbeddedShader& embedded : EmbeddedShaders()) formats &= FormatsOf(embedded);
-    // The device takes the formats every shader a pass may name is compiled to; a name is one shader's.
-    for (std::size_t i = 0; i < more.size(); ++i) {
-        GYO_ASSERT(FindEmbeddedShader(more[i].name) == nullptr && "a shader of more named as an embedded one");
-        for (std::size_t j = 0; j < i; ++j) GYO_ASSERT(more[j].name != more[i].name && "two shaders of more with one name");
-        formats &= FormatsOf(more[i]);
-    }
-    state->more = more;
     state->device = SDL_CreateGPUDevice(formats, debug, nullptr);
     if (state->device == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::DeviceFailed, SDLError("SDL_CreateGPUDevice")));
     state->driver = SDL_GetGPUDeviceDriver(state->device);
@@ -1733,6 +1809,13 @@ void GPUDevice::ForgetMeshes() {
     RequireMainThread();
     state_->ReleaseMeshes();
 }
+
+void GPUDevice::ForgetShaders() {
+    RequireMainThread();
+    while (!state_->loaded.empty()) state_->ReleaseLoaded(state_->loaded.begin()->first);
+}
+
+std::size_t GPUDevice::LoadedShaderCount() const noexcept { return state_->loaded.size(); }
 
 std::size_t GPUDevice::TextureCount() const noexcept {
     // A target has no texture until a frame sizes it (or while SDL refuses it).

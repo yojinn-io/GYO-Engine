@@ -121,6 +121,9 @@ inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
     const std::uint32_t parameters = MaterialParameterBuffers(hasParameters);
     return declared == parameters || (linear && declared == parameters + 1);
 }
+// Whether a material's shader may declare this many storage buffers: none (the Engine hands a material no storage
+// buffer yet). A game shader's file is checked with it when it loads (ShaderLoader, render-pipeline declaration 18.3).
+[[nodiscard]] constexpr bool MaterialStorageBuffersAccepted(const std::uint32_t declared) noexcept { return declared == 0; }
 
 // ---- The depth-only pass (render-pipeline declaration section 14): the 3D pass's vertex input and uniform, no colour.
 inline constexpr std::string_view kDepthVertexSource = "depth.vert.hlsl";

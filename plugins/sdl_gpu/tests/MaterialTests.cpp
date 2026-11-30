@@ -1,7 +1,7 @@
 // Materials on a GPU (render-pipeline declaration section 17, Design Invariant RD-16; label gpu, ctest
 // sdl_gpu.material). sdl_gpu's adapter draws RenderCommands on an 8 by 8 picture and reads it back
-// (GPUDevice::Capture): 3D draws of materials of the tests' own shaders (shaders/test_material_*.frag.hlsl, handed
-// to the device as its more), their parameters, textures and instance colours, the variant on a linear target (a Hdr
+// (GPUDevice::Capture): 3D draws of materials of the tests' own shaders (shaders/test_material_*.hlsl, processed as a
+// game's shaders and handed over through RenderShaders::Loaded, TestShaders.hpp), their parameters, textures and instance colours, the variant on a linear target (a Hdr
 // camera's picture) through no curve, and the draws that draw nothing. The world is the one of Pass3DTests.cpp: x 0..8
 // and y 0..8 are the picture, one unit a pixel, y 0 at the bottom row. Tags "[gm-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
@@ -46,7 +46,7 @@ constexpr R::Color8 kWhite{255, 255, 255, 255};
 
 G::GPUDevice& Device() {
     static std::unique_ptr<G::GPUDevice> device = [] {
-        auto made = G::GPUDevice::Create(nullptr, true, G::TestShaders());  // SDL's validation on
+        auto made = G::GPUDevice::Create(nullptr, true);  // SDL's validation on
         REQUIRE_MESSAGE(static_cast<bool>(made), (made ? std::string() : std::string(G::ToString(made.error().code)) + ": " + made.error().message));
         return std::move(*made);
     }();
@@ -147,8 +147,8 @@ R::Draw3D& Quad(R::Pass3D& pass, const float x0, const float y0, const float x1,
 // The tint material (test_material_tint and its linear variant): texture times the instance's colour times tint.
 R::ExtractedMaterial Tint(const R::TextureId texture, const std::array<float, 4> tint) {
     R::ExtractedMaterial material;
-    material.encoded = TestShader("test_material_tint.frag");
-    material.linear = TestShader("test_material_tint_linear.frag");
+    material.encoded = TestShader("test_material_tint", R::ColourSpace::Encoded);
+    material.linear = TestShader("test_material_tint", R::ColourSpace::Linear);
     material.textures = {texture};
     material.parameters.resize(sizeof(tint));
     std::memcpy(material.parameters.data(), tint.data(), sizeof(tint));
@@ -158,8 +158,8 @@ R::ExtractedMaterial Tint(const R::TextureId texture, const std::array<float, 4>
 // The two-texture material (test_material_two and its linear variant): the first plus half the second.
 R::ExtractedMaterial Two(const R::TextureId first, const R::TextureId second) {
     R::ExtractedMaterial material;
-    material.encoded = TestShader("test_material_two.frag");
-    material.linear = TestShader("test_material_two_linear.frag");
+    material.encoded = TestShader("test_material_two", R::ColourSpace::Encoded);
+    material.linear = TestShader("test_material_two", R::ColourSpace::Linear);
     material.textures = {first, second};
     return material;
 }
@@ -170,28 +170,35 @@ std::uint8_t Byte(const float value) { return static_cast<std::uint8_t>(std::lro
 
 TEST_CASE("sdl_gpu shaders: the tests' material shaders and the unlit one use what render's material ABI says") {
     namespace Abi = GYO::Engine::Render::ShaderAbi;
-    const auto find = [](const std::string_view name) -> const G::EmbeddedShader* {
-        for (const G::EmbeddedShader& shader : G::TestShaders()) {
-            if (shader.name == name) return &shader;
-        }
-        return G::FindEmbeddedShader(name);
-    };
     struct Expected {
         std::string_view name;
         std::uint32_t textures;
         bool parameters;
         bool linear;
     };
-    for (const Expected& e : {Expected{"mesh3d.frag", 1, false, false}, Expected{"mesh3d_linear.frag", 1, false, true},
-                              Expected{"test_material_tint.frag", 1, true, false}, Expected{"test_material_tint_linear.frag", 1, true, true},
-                              Expected{"test_material_two.frag", 2, false, false}, Expected{"test_material_two_linear.frag", 2, false, true}}) {
-        const G::EmbeddedShader* shader = find(e.name);
+    const auto check = [](const Expected& e, const R::ShaderResourceCounts& r) {
+        CHECK_MESSAGE((r.samplers == e.textures && r.uniformBuffers == (e.parameters ? 1U : 0U) + (e.linear ? 1U : 0U) &&
+                       Abi::MaterialUniformBuffersAccepted(r.uniformBuffers, e.parameters, e.linear) && r.storageTextures == 0 &&
+                       r.storageBuffers == 0),
+                      "[gm-abi-resources] " << e.name << (e.linear ? " (linear)" : "") << ": a sampler per texture, the parameters' uniform and the linear colour's");
+    };
+    // The built-in unlit material's shaders, carried by the Plugin.
+    for (const Expected& e : {Expected{"mesh3d.frag", 1, false, false}, Expected{"mesh3d_linear.frag", 1, false, true}}) {
+        const G::EmbeddedShader* shader = G::FindEmbeddedShader(e.name);
         REQUIRE_MESSAGE(shader != nullptr, "[gm-abi-carried] " << e.name);
-        CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && shader->resources.samplers == e.textures &&
-                       shader->resources.uniformBuffers == (e.parameters ? 1U : 0U) + (e.linear ? 1U : 0U) &&
-                       Abi::MaterialUniformBuffersAccepted(shader->resources.uniformBuffers, e.parameters, e.linear) &&
-                       shader->resources.storageTextures == 0 && shader->resources.storageBuffers == 0),
-                      "[gm-abi-resources] " << e.name << ": a sampler per texture, the parameters' uniform and the linear colour's");
+        CHECK_MESSAGE(shader->stage == G::ShaderStage::Fragment, "[gm-abi-carried] " << e.name << " is a fragment shader");
+        check(e, R::ShaderResourceCounts{shader->resources.samplers, shader->resources.storageTextures, shader->resources.storageBuffers,
+                                      shader->resources.uniformBuffers});
+    }
+    // The tests' material shaders, processed as a game's (each variant's counts, from its SPIR-V).
+    for (const Expected& e : {Expected{"test_material_tint", 1, true, false}, Expected{"test_material_tint", 1, true, true},
+                              Expected{"test_material_two", 2, false, false}, Expected{"test_material_two", 2, false, true}}) {
+        std::string why;
+        const std::shared_ptr<const R::ShaderData> data = G::TestShaderData(e.name, &why);
+        REQUIRE_MESSAGE(data != nullptr, "[gm-abi-carried] " << e.name << ": " << why);
+        const R::ShaderVariantData* variant = data->VariantFor(e.linear ? R::ColourSpace::Linear : R::ColourSpace::Encoded);
+        REQUIRE_MESSAGE(variant != nullptr, "[gm-abi-carried] " << e.name << (e.linear ? " has a linear variant" : " has an encoded variant"));
+        check(e, variant->resources);
     }
     CHECK_MESSAGE((Abi::LinearColourSlotOf(false) == 0 && Abi::LinearColourSlotOf(true) == 1),
                   "[gm-abi-linear-slot] the linear colour after the parameters (slot 0 without, as the unlit one's)");
@@ -287,7 +294,7 @@ TEST_CASE("sdl_gpu material: a material with no shader of the target's colour sp
     const Picture p = c.Frame(hdr);
     CHECK_MESSAGE((p.tally.skippedDraws == 1 && p.Near(0, 0, 8, 8, kBlue)), "[gm-no-variant-counted] no linear variant: not drawn, counted once");
     R::ExtractedMaterial unknown = bytesOnly;
-    unknown.encoded = TestShader("test_material_none.frag");
+    unknown.encoded = TestShaderNames().Named("test_material_none.frag");
     R::RenderCommands direct;
     direct.passes.push_back(On(std::nullopt, kBlue));
     R::Pass3D straight = Scene();
@@ -296,6 +303,105 @@ TEST_CASE("sdl_gpu material: a material with no shader of the target's colour sp
     direct.passes.push_back(std::move(straight));
     const Picture q = c.Frame(direct);
     CHECK_MESSAGE((q.tally.skippedDraws == 1 && q.Near(0, 0, 8, 8, kBlue)), "[gm-unknown-counted] a shader the device does not carry: not drawn, counted once");
+}
+
+
+// ---- A game's shaders (render-pipeline declaration 18; ctest sdl_gpu.game_shader): what the data gets wrong is
+// counted, not asserted (RC-B1-7), and what RenderShaders lets go of, the device lets go of. Tags "[gg-...]".
+
+TEST_CASE("sdl_gpu game shader: a game shader that does not fit its material or its pass draws nothing, counted, the process goes on") {
+    MaterialCase c;
+    R::ExtractedMaterial bare = Tint(R::TextureId{}, {1.0F, 1.0F, 1.0F, 1.0F});
+    bare.textures.clear();  // the shader samples one texture
+    R::RenderCommands commands;
+    commands.passes.push_back(On(std::nullopt, kBlue));
+    R::Pass3D scene = Scene();
+    scene.materials = {bare};
+    Quad(scene, 0, 0, 8, 8, 0, kWhite);
+    commands.passes.push_back(std::move(scene));
+    const Picture p = c.Frame(commands);
+    CHECK_MESSAGE((p.tally.skippedDraws == 1 && p.Near(0, 0, 8, 8, kBlue) &&
+                   p.tally.lastRefusal.find("a game shader and its material do not fit") != std::string::npos),
+                  "[gg-material-misfit-counted] not drawn, counted once, said why: " << p.tally.lastRefusal);
+    R::PassFullscreen pass;
+    pass.shader = TestShader("test_invert");  // samples one input
+    R::RenderCommands fullscreen;
+    fullscreen.passes.push_back(On(std::nullopt, kBlue));
+    fullscreen.passes.push_back(std::move(pass));
+    const Picture q = c.Frame(fullscreen);
+    CHECK_MESSAGE((q.tally.skippedDraws == 1 && q.Near(0, 0, 8, 8, kBlue) &&
+                   q.tally.lastRefusal.find("a game shader and its full-screen pass do not fit") != std::string::npos),
+                  "[gg-fullscreen-misfit-counted] not drawn, counted once, said why: " << q.tally.lastRefusal);
+}
+
+TEST_CASE("sdl_gpu game shader: a game shader without code this device takes draws nothing, counted") {
+    MaterialCase c;
+    const std::shared_ptr<const R::ShaderData> tint = TestShaderData("test_material_tint");
+    REQUIRE(tint != nullptr);
+    // The same shader, its encoded variant's code marked as a format it was not compiled to (none this device takes).
+    auto foreign = std::make_shared<R::ShaderData>(*tint);
+    std::vector<R::ShaderCodeFormat> others;
+    for (const R::ShaderCodeFormat format : {R::ShaderCodeFormat::Spirv, R::ShaderCodeFormat::Dxil, R::ShaderCodeFormat::Metallib}) {
+        bool compiled = false;
+        for (const R::ShaderCode& code : tint->encoded->code) compiled = compiled || code.format == format;
+        if (!compiled) others.push_back(format);
+    }
+    REQUIRE(!others.empty());
+    for (R::ShaderCode& code : foreign->encoded->code) code.format = others.front();
+    R::ExtractedMaterial material = Tint(R::TextureId{}, {1.0F, 1.0F, 1.0F, 1.0F});
+    material.encoded = TestShaderNames().Loaded(foreign, R::ColourSpace::Encoded);
+    R::RenderCommands commands;
+    commands.passes.push_back(On(std::nullopt, kBlue));
+    R::Pass3D scene = Scene();
+    scene.materials = {material};
+    Quad(scene, 0, 0, 8, 8, 0, kWhite);
+    commands.passes.push_back(std::move(scene));
+    const Picture p = c.Frame(commands);
+    CHECK_MESSAGE((p.tally.skippedDraws == 1 && p.Near(0, 0, 8, 8, kBlue) && !p.tally.lastRefusal.empty()),
+                  "[gg-no-code-counted] not drawn, counted once, said why: " << p.tally.lastRefusal);
+}
+
+TEST_CASE("sdl_gpu game shader: what RenderShaders lets go of, the device lets go of at its next frame; another World's ids start afresh") {
+    MaterialCase c;
+    // A table of its own (as a render World's): the shared device first lets go of what the shared table's ids made, as
+    // the Plugin does when another World draws.
+    Device().ForgetShaders();
+    R::RenderShaders table;
+    R::ExtractedMaterial material = Tint(R::TextureId{}, {0.0F, 1.0F, 0.0F, 1.0F});
+    material.encoded = table.Loaded(TestShaderData("test_material_tint"), R::ColourSpace::Encoded);
+    material.linear = R::ShaderId{};
+    const auto commandsOf = [&] {
+        R::RenderCommands commands;
+        commands.passes.push_back(On(std::nullopt, kBlue));
+        R::Pass3D scene = Scene();
+        scene.materials = {material};
+        Quad(scene, 0, 0, 8, 8, 0, kWhite);
+        commands.passes.push_back(std::move(scene));
+        return commands;
+    };
+    const auto frame = [&](const R::RenderCommands& drawn) {
+        Picture picture;
+        R::RenderFrameReceipt receipt;
+        auto captured = Device().Capture(c.textures.Pending(), {}, drawn, table, kSize, picture.tally, receipt);
+        REQUIRE(static_cast<bool>(captured));
+        picture.image = std::move(*captured);
+        return picture;
+    };
+    constexpr R::Color8 kGreen{0, 255, 0, 255};
+    const Picture drawn = frame(commandsOf());
+    CHECK_MESSAGE((drawn.Near(0, 0, 8, 8, kGreen) && Device().LoadedShaderCount() == 1), "[gg-loaded-made] the game shader drawn and kept by the device");
+    table.EndFrame();  // asked this frame: kept
+    CHECK_MESSAGE((table.Released().empty() && table.DataOf(material.encoded) != nullptr), "[gg-asked-kept] a shader asked for this frame stays");
+    table.EndFrame();  // not asked since: let go
+    CHECK_MESSAGE((table.Released().size() == 1 && table.Released().front() == material.encoded && table.DataOf(material.encoded) == nullptr),
+                  "[gg-unasked-released] a shader no one asked for is let go, on the released list");
+    static_cast<void>(frame(R::RenderCommands{}));
+    CHECK_MESSAGE(Device().LoadedShaderCount() == 0, "[gg-released-forgotten] the device let go of it at its next frame");
+    material.encoded = table.Loaded(TestShaderData("test_material_tint"), R::ColourSpace::Encoded);
+    const Picture redrawn = frame(commandsOf());
+    CHECK_MESSAGE((material.encoded.value == 2 && redrawn.Near(0, 0, 8, 8, kGreen)), "[gg-loaded-again] asked again after it was let go: a new id, drawn again");
+    Device().ForgetShaders();
+    CHECK_MESSAGE(Device().LoadedShaderCount() == 0, "[gg-forget-shaders] another World draws: every loaded shader let go");
 }
 
 } // namespace GYO::Plugins::SDLGPU

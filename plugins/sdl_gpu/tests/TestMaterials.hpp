@@ -1,8 +1,9 @@
 #pragma once
 
-// The shader names and materials of the tests' frames (render-pipeline declaration 17): one RenderShaders for the
-// whole test executable (a render World's own table, as the Plugin's GPUSubmit reads it), and the built-in unlit
-// material of a texture as mesh_render makes it (Render::UnlitMaterial, its shaders' names given ids here).
+// The shaders and materials of the tests' frames (render-pipeline declarations 17 and 18): one RenderShaders for the
+// whole test executable (a render World's own table, as the Plugin's GPUSubmit reads it), the tests' processed shaders
+// given ids in it (TestShaders.hpp), and the built-in unlit material of a texture as mesh_render makes it
+// (Render::UnlitMaterial, its shaders' names given ids here).
 
 #include <cstdint>
 #include <string_view>
@@ -12,6 +13,8 @@
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/ShaderAbi.hpp"
 
+#include "TestShaders.hpp"
+
 namespace GYO::Plugins::SDLGPU {
 
 [[nodiscard]] inline Engine::Render::RenderShaders& TestShaderNames() {
@@ -19,7 +22,12 @@ namespace GYO::Plugins::SDLGPU {
     return shaders;
 }
 
-[[nodiscard]] inline Engine::Render::ShaderId TestShader(const std::string_view name) { return TestShaderNames().Named(name); }
+// The id of a processed test shader's variant for a target of this colour space (RenderShaders::Loaded); ShaderId{}
+// when it does not load or has no such variant.
+[[nodiscard]] inline Engine::Render::ShaderId TestShader(const std::string_view name,
+                                                         const Engine::Render::ColourSpace space = Engine::Render::ColourSpace::Encoded) {
+    return TestShaderNames().Loaded(TestShaderData(name), space);
+}
 
 // The built-in unlit material of texture (the white one: the instance's colour alone), its shaders named in shaders
 // (a World's own, for a frame its GPUSubmit draws).
