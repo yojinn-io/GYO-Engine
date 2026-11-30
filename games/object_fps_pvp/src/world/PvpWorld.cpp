@@ -443,15 +443,13 @@ HeldReload ReloadOf(const std::optional<Wielded>& wielded, const WeaponTiming* t
 
 // ---- The Systems of the fixed step
 
-// A living player dies at this tick: the respawn waits the death rules' time.
-void Die(PlayerCombat& combat, const sim::DeathRules& death, const std::uint64_t now, const std::uint64_t stepNanos) {
+// A living player dies at this tick: the respawn waits the death rules' time, and a reload in progress of the weapon it
+// holds (wielded) is dropped.
+void Die(PlayerCombat& combat, const std::optional<Wielded>& wielded, K::Query<K::Write<WeaponTiming>>& timings,
+         const sim::DeathRules& death, const std::uint64_t now, const std::uint64_t stepNanos) {
     combat.life = sim::LifeState::Dead;
     combat.lifeTick = now;
     combat.respawnTick = now + sim::TicksFor(death.respawnSeconds, stepNanos);
-}
-
-// A reload in progress of the weapon a player who died holds is dropped.
-void DropReload(const std::optional<Wielded>& wielded, K::Query<K::Write<WeaponTiming>>& timings) {
     if (!wielded) return;
     auto timing = timings.GetMut<WeaponTiming>(wielded->item);
     if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;
@@ -482,33 +480,18 @@ K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat
         if (damage == 0 && !fellOut) return;
         PlayerCombat after = combat.Read();
         after.hp = fellOut ? 0 : after.hp - std::min(damage, after.hp);
-        if (after.hp == 0) {
-            Die(after, rules->death, now, StepNanos(*time));
-            DropReload(WieldedBy(*rules, active, held, items, id), timings);
-        }
+        if (after.hp == 0) Die(after, WieldedBy(*rules, active, held, items, id), timings, rules->death, now, StepNanos(*time));
         combat.Get() = after;
     });
     if (failure) return PhysicsFailed(*failure);
     return {};
 }
 
-// The rounds a player carries of a caliber: its stacks of that ammunition, by slot (the character's order, never
-// HeldItems' order).
-std::vector<std::pair<std::uint32_t, K::EntityId>> RoundStacks(const GameRules& rules, const HeldQuery& held, const ItemQuery& items,
-                                                               const K::Query<K::Write<Stack>>& stacks, const K::EntityId holder,
-                                                               const std::string& caliber) {
-    std::vector<std::pair<std::uint32_t, K::EntityId>> found;
-    const HeldItems* list = held.Get<HeldItems>(holder);
-    if (list == nullptr) return found;
-    for (const K::EntityId id : *list) {
-        const Item* item = items.Get<Item>(id);
-        const ItemIn* in = items.Get<ItemIn>(id);
-        if (item == nullptr || in == nullptr || stacks.Get<Stack>(id) == nullptr || item->definition >= rules.items.size()) continue;
-        const std::optional<std::string>& ammo = rules.items[item->definition].ammoCaliber;
-        if (ammo && *ammo == caliber) found.emplace_back(in->slot, id);
-    }
-    std::sort(found.begin(), found.end());
-    return found;
+// A shot of the weapon a player holds at this tick: its cooldown starts, the player's shot is counted.
+void Fire(WeaponTiming& timing, PlayerCombat& combat, const sim::WeaponRules& weapon, const std::uint64_t now, const std::uint64_t step) {
+    timing.nextShotTick = now + sim::TicksFor(weapon.cooldownSeconds, step);
+    combat.lastShotTick = now;
+    ++combat.shots;
 }
 
 // Both ends: the weapon a player holds (ActiveItem) reloads and fires. A reload starts when the magazine is not full
@@ -528,14 +511,18 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
         auto timingCell = timings.GetMut<WeaponTiming>(wielded->item);
         if (!timingCell) return;
         WeaponTiming timing = timingCell.Read();
-        const std::optional<sim::MagazineRules>& magazine = wielded->rules.magazine;
-        auto magazineCell = magazines.GetMut<Magazine>(wielded->item);
-        std::uint32_t rounds = magazineCell ? magazineCell.Read().rounds : 0;
         PlayerCombat combat = cell.Read();
-        if (magazine && magazineCell) {
+        const bool steering = input.present != 0;
+        if (!wielded->rules.magazine) {
+            if (steering && input.Pressed(kPressFire) && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);
+        } else if (auto magazineCell = magazines.GetMut<Magazine>(wielded->item)) {
+            const sim::MagazineRules& magazine = *wielded->rules.magazine;
+            std::uint32_t rounds = magazineCell.Read().rounds;
+            const auto carried = [&] { return RoundStacks(*rules, held, items, stacks, id, magazine.caliber); };
+            // The reload that ends now takes what the magazine lacks, stack by stack.
             if (timing.reloadEndTick != 0 && now >= timing.reloadEndTick) {
-                std::uint32_t lacking = magazine->capacity > rounds ? magazine->capacity - rounds : 0;
-                for (const auto& [slot, stackId] : RoundStacks(*rules, held, items, stacks, id, magazine->caliber)) {
+                std::uint32_t lacking = magazine.capacity > rounds ? magazine.capacity - rounds : 0;
+                for (const auto& [slot, stackId] : carried()) {
                     if (lacking == 0) break;
                     auto stack = stacks.GetMut<Stack>(stackId);
                     const std::uint32_t taken = std::min(lacking, stack.Read().count);
@@ -546,28 +533,22 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
                 }
                 timing.reloadEndTick = 0;
             }
-            if (input.present != 0 && timing.reloadEndTick == 0) {
-                const bool carriesRounds = [&] {
-                    for (const auto& [slot, stackId] : RoundStacks(*rules, held, items, stacks, id, magazine->caliber)) {
-                        if (stacks.Get<Stack>(stackId)->count > 0) return true;
-                    }
-                    return false;
-                }();
-                if (input.Pressed(kPressReload) && rounds < magazine->capacity && carriesRounds) {
-                    timing.reloadEndTick = now + sim::TicksFor(magazine->reloadSeconds, step);
+            if (steering && timing.reloadEndTick == 0) {
+                const auto startsReload = [&] {
+                    if (!input.Pressed(kPressReload) || rounds >= magazine.capacity) return false;
+                    const auto stacksOf = carried();
+                    return std::any_of(stacksOf.begin(), stacksOf.end(),
+                                       [&](const auto& found) { return stacks.Get<Stack>(found.second)->count > 0; });
+                };
+                if (startsReload()) {
+                    timing.reloadEndTick = now + sim::TicksFor(magazine.reloadSeconds, step);
                 } else if (input.Pressed(kPressFire) && rounds > 0 && now >= timing.nextShotTick) {
                     --rounds;
-                    timing.nextShotTick = now + sim::TicksFor(wielded->rules.cooldownSeconds, step);
-                    combat.lastShotTick = now;
-                    ++combat.shots;
+                    Fire(timing, combat, wielded->rules, now, step);
                 }
             }
-        } else if (!magazine && input.present != 0 && input.Pressed(kPressFire) && now >= timing.nextShotTick) {
-            timing.nextShotTick = now + sim::TicksFor(wielded->rules.cooldownSeconds, step);
-            combat.lastShotTick = now;
-            ++combat.shots;
+            if (rounds != magazineCell.Read().rounds) magazineCell->rounds = rounds;
         }
-        if (magazineCell && rounds != magazineCell.Read().rounds) magazineCell->rounds = rounds;
         if (!(timing == timingCell.Read())) timingCell.Get() = timing;
         if (!(combat == cell.Read())) cell.Get() = combat;
     });
@@ -659,8 +640,7 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
             hits->attacker = shooter;
             hits->part = outcome.part;
             if (targetCombat.Read().hp == 0) {
-                Die(targetCombat.Get(), rules->death, now, StepNanos(*time));
-                DropReload(WieldedBy(*rules, active, held, items, target), timings);
+                Die(targetCombat.Get(), WieldedBy(*rules, active, held, items, target), timings, rules->death, now, StepNanos(*time));
             }
         }
         *players.GetMut<ShotRecord>(shooter) = record;
@@ -789,34 +769,13 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
 using PlayerSpawn = K::Spawn<K::Bundle<PlayerBody, PlayerCombat, ShotRecord, HitRecord, Owner, PlayerInput, PlayerMotion, ActiveItem>>;
 using ItemSpawn = K::Spawn<K::Bundle<Item, ItemIn>>;
 
-// The entry (integration declaration S7): the items a user's list makes, spawned in the new player's slots with their
-// state, in the same System as the player (no step sees one without the other); the entries refused are told
-// (CarriedAtEntry::refused) and the rest made.
+// The entry (integration declaration S7): the items of a user's plan (TakeCarried), spawned in the new player's slots
+// with their state, in the same System as the player (no step sees one without the other).
 template <class Commands>
-K::SystemResult SpawnCarried(const GameRules& rules, K::ResMut<CarriedAtEntry>& carried, const std::uint64_t userId, const K::EntityId player,
-                             ItemSpawn& spawn, Commands& commands) {
-    const auto list = carried.Read().byUser.find(userId);
-    if (list == carried.Read().byUser.end()) return {};
-    const CarriedPlan plan = PlanCarried(rules, userId, list->second);
-    if (!plan.refused.empty()) {
-        std::vector<CarriedRefusal>& refused = carried->refused;
-        refused.insert(refused.end(), plan.refused.begin(), plan.refused.end());
-    }
-    for (const PlannedItem& item : plan.items) {
-        auto id = spawn.New(item.item, ItemIn{player, item.slot});
-        if (!id) return Base::Err(std::move(id).error());
-        if (item.weapon) commands.Insert(*id, WeaponTiming{});
-        if (item.magazine) commands.Insert(*id, *item.magazine);
-        if (item.stack) commands.Insert(*id, *item.stack);
-    }
-    return {};
-}
-
-// The player's ActiveItem as it enters: the first slot its list fills with a weapon.
-ActiveItem EnteringActive(const GameRules& rules, const CarriedAtEntry& carried, const std::uint64_t userId) {
-    const auto list = carried.byUser.find(userId);
-    if (list == carried.byUser.end()) return {};
-    return PlanCarried(rules, userId, list->second).active;
+K::SystemResult SpawnCarried(const std::optional<CarriedPlan>& plan, const K::EntityId player, ItemSpawn& spawn, Commands& commands) {
+    if (!plan) return {};
+    return MakeCarried(*plan, player, [&](const Item& item, const ItemIn& in) { return spawn.New(item, in); },
+                       [&](const K::EntityId id, auto component) { commands.Insert(id, std::move(component)); });
 }
 
 // Match: a player for each user that connects (at the farthest free spawn). A user's newer connection takes their
@@ -881,12 +840,14 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
         // No free spawn now: the first one (a spawn is never inside a wall; bodies may overlap until they move).
         const sim::SpawnPoint& point = rules->arena.spawns[chosen->value_or(0)];
         const PlayerBody body = BodyAt(point);
+        // As it enters it has no items: its final values are the character's base values.
         PlayerCombat combat = FreshCombat(rules->stats, 1);
         combat.lifeTick = tick->value;
+        const std::optional<CarriedPlan> plan = TakeCarried(*rules, carried.Get(), joined->userId);
         auto id = spawn.New(body, combat, ShotRecord{}, HitRecord{}, Owner{joined->userId}, PlayerInput{}, PlayerMotion{},
-                            EnteringActive(*rules, carried.Read(), joined->userId));
+                            plan ? plan->active : ActiveItem{});
         if (!id) return Base::Err(std::move(id).error());
-        if (auto items = SpawnCarried(*rules, carried, joined->userId, *id, spawnItem, controls); !items) return items;
+        if (auto items = SpawnCarried(plan, *id, spawnItem, controls); !items) return items;
         controls.Insert(joined->peer, N::PeerControls{*id});
         byPeer[joined->peer] = *id;
         living.push_back(body);
@@ -984,12 +945,14 @@ K::SystemResult SpawnLocalPlayer(K::Query<K::Read<Owner>> players, K::Res<LocalU
     players.ForEach([&](K::EntityId, const Owner& owner) { there = there || owner.userId == user->userId; });
     if (there) return {};
     const sim::SpawnPoint& point = rules->arena.spawns[chosen->index % rules->arena.spawns.size()];
+    // As it enters it has no items: its final values are the character's base values.
     PlayerCombat combat = FreshCombat(rules->stats, 1);
     combat.lifeTick = tick->value;
+    const std::optional<CarriedPlan> plan = TakeCarried(*rules, carried.Get(), user->userId);
     auto id = spawn.New(BodyAt(point), combat, ShotRecord{}, HitRecord{}, Owner{user->userId}, PlayerInput{}, PlayerMotion{},
-                        EnteringActive(*rules, carried.Read(), user->userId));
+                        plan ? plan->active : ActiveItem{});
     if (!id) return Base::Err(std::move(id).error());
-    return SpawnCarried(*rules, carried, user->userId, *id, spawnItem, commands);
+    return SpawnCarried(plan, *id, spawnItem, commands);
 }
 
 // Local: the deaths of its player (CountDeath; Frame/Last, after the steps of the frame).
@@ -1689,23 +1652,21 @@ sim::AnimationInput AnimationInputOf(const PlayerBody& body, const PlayerCombat&
     return input;
 }
 
-K::EntityId ItemInSlot(K::World& world, const K::EntityId holder, const std::uint32_t slot) {
-    const HeldItems* list = world.Get<HeldItems>(holder);
-    if (list == nullptr || slot == 0) return 0;
-    for (const K::EntityId id : *list) {
-        const ItemIn* in = world.Get<ItemIn>(id);
-        if (in != nullptr && in->slot == slot) return id;
-    }
-    return 0;
-}
+K::EntityId ItemInSlot(K::World& world, const K::EntityId holder, const std::uint32_t slot) { return SlotItem(world, world, holder, slot); }
 
 K::EntityId HeldWeapon(K::World& world, const K::EntityId player) {
-    const ActiveItem* active = world.Get<ActiveItem>(player);
     const GameRules* rules = world.Resource<GameRules>();
-    if (active == nullptr || rules == nullptr) return 0;
-    const K::EntityId item = ItemInSlot(world, player, active->slot);
-    const Item* definition = item != 0 ? world.Get<Item>(item) : nullptr;
-    return definition != nullptr && BaseWeaponRules(*rules, *definition) != nullptr ? item : 0;
+    if (rules == nullptr) return 0;
+    const std::optional<Wielded> wielded = WieldedBy(*rules, world, world, world, player);
+    return wielded ? wielded->item : 0;
+}
+
+std::uint32_t CarriedRounds(K::World& world, const K::EntityId player, const std::string& caliber) {
+    const GameRules* rules = world.Resource<GameRules>();
+    if (rules == nullptr) return 0;
+    std::uint32_t rounds = 0;
+    for (const auto& [slot, stack] : RoundStacks(*rules, world, world, world, player, caliber)) rounds += world.Get<Stack>(stack)->count;
+    return rounds;
 }
 
 K::EntityId OwnPlayer(K::World& world) {

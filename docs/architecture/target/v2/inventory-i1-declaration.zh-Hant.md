@@ -19,7 +19,7 @@
 3. **進場的「身上」**：Match 端（單機也一樣）照一份清單生成物品實體、掛進裝備欄。I1 沒有人填這份清單（存檔批填）；測試與 A/B 直接給它。
 4. **讀的地方**：`UseWeapons`、`JudgeShots`、死亡、重生、換彈動畫、HUD、第一人稱、第三人稱，全部改讀 `ActiveItem` 指的那一件。換彈從口袋裡同口徑的子彈扣（備彈不再無限）。
 5. **證明**：核心 PvP 每個玩家用入口拿一把 Nailer 與夠用的子彈的場次，結果（位置、命中、血量、彈匣與時序）逐步相同；另比子彈守恆（彈匣裝進的＝口袋扣掉的）；權威 digest 的組成會變（`-inventory-u3` 已核准這個放寬）。
-6. I1 合併後，出貨的遊戲裡沒有人拿得到槍，直到撿起批（I2）與存檔批合併（統合宣告決策點 B，已定 B1：I1 → I2 → 存檔批接著合）。I1 合併到存檔批合併之間核心 PvP 不能實際遊玩，這是已知、使用者接受的空窗期（統合宣告第 2.1 節末）；I1 的測試與 A/B 直接給 S7 的清單，不受影響。
+6. I1 合併後，出貨的遊戲裡沒有人拿得到槍，直到撿起批（I2）與存檔批合併（統合宣告決策點 B，已定 B1：I1 → I2 → 存檔批接著合；「接著合、中間不插別批」2026-12-01 已解除，I1 合併後換槍 #384 可以先合，使用者在主會話的原話「照建議」，HANDOFF `v8-arch-gyo2-i1-b-lifted`）。I1 合併到存檔批合併之間核心 PvP 不能實際遊玩，這是已知、使用者接受的空窗期（統合宣告第 2.1 節末）；I1 的測試與 A/B 直接給 S7 的清單，不受影響。
 
 ---
 
@@ -262,6 +262,9 @@ struct CarriedItem final {
 
 - **資料從哪裡來**：一個 Resource `CarriedAtEntry`：`userId` → `std::vector<CarriedItem>`。存檔批由 wire（聯機）或磁碟（單機）填它；**I1 裡沒有人填**，出貨的遊戲每個玩家拿到空的清單（空手）。測試與 A/B 直接寫這個 Resource。這不是過渡期寫法：入口是最終的形，I1 只是還沒有資料的來源（統合決策點 B）。
 - **誰用**：`SeatPlayers`（`PvpWorld.cpp:646`，聯機）與 `SpawnLocalPlayer`（`:781`，單機）在生成玩家**之後**，照清單生成物品實體：`Item`、武器另加 `WeaponTiming{}`（有彈匣的再加 `Magazine{rounds}`），可堆疊的另加 `Stack{count}`、`ItemIn{玩家, 格的序號}`；再設 `ActiveItem`。一個 System 做完，沒有中間狀態（防複製要求 3）。
+- **已知缺口：斷線後物品成為孤兒**（I2 卡與存檔批卡讀 I1 實作時發現）：連線結束時 `SeatPlayers` 刪掉玩家，`ItemIn` 是 `Detach`，他的物品留在 Match 上、不在任何人身上。I1 不修，照現狀合併；由斷線保留座位那一批修（斷線不刪玩家、同一個 userId 重連接回原本的實體，`ItemIn` 維持 `Detach`；#406，`v8-arch-gyo2-disconnect-keep-seat`；使用者在主會話的原話「照建議」，HANDOFF `v8-arch-gyo2-i1-gap1-deferred`）。
+- **清單只用一次**（實作時 I2 卡與存檔批卡讀 I1 實作發現，主會話 2026-12-01 轉來）：生成玩家時把那個使用者的清單從 `CarriedAtEntry` 拿掉。用過的清單不會再生成一份物品（不拿掉的話，Match 會複製物品）；斷線保留座位（#406）之後仍然成立。測試 `world: the entry's list is used once…` 只斷言清單用完就不在、物品只生成一次。
+- **進場時的數值**：玩家生成時還沒有物品，最終值＝角色的基礎值（`FreshCombat(rules->stats)`）；清單的 `rounds` 也對武器的基礎彈匣檢查。修正值批要讓進場也有修正值時再改這兩處（設計審查 S4）。
 - **清單不對時**：不認得的 `id`、角色沒有這一格、這件不能放這一格、兩件放同一格（`#387 Q6 (a)` 交給遊戲）、`rounds` 大於彈匣、`count` 是 0 或大於 `stack`、不是有彈匣的武器卻給了 `rounds`、不能堆疊卻給了 `count`：**那一件不生成**，留一筆診斷（物品、格、原因），其他照放。只告訴外面發生了什麼，不替存檔批決定怎麼處理（`-error-levels`、errors-inform）。存檔批要不要回報給 Client，由它定。
 - **重生**：物品留在身上；每件有彈匣的武器的 `Magazine` 補滿、每件武器的 `WeaponTiming` 歸零，**不扣**身上的子彈、`Stack` 不變（核心 PvP 現在的行為，第 6 節的比對靠它；要不要扣是模式規則，之後再定）（核心 PvP 現在的行為：`FreshCombat`，`PvpWorld.cpp:599-602`，`RespawnPlayers` `:627`）。死亡時進行中的換彈作廢（`Die`，`:405-411`）改成作廢 `ActiveItem` 那一件的 `reloadEndTick`。
 - **實體編號**：物品實體在玩家之後生成，第 1 個玩家的編號不變；**第 2 個玩家起的編號會位移**（中間多了第 1 個玩家的物品）。`ShotRecord::target`、`HitRecord::attacker` 存的是玩家的編號（`Components.hpp:76`、`:88`），所以第 6 節的比對把編號換成 `Owner::userId` 再比。權威 digest 不含實體編號（門宣告 4.4）。
@@ -345,6 +348,9 @@ struct CarriedItem final {
 | 核心 PvP 的備彈 | 從「無限」改成「身上的子彈」；A/B 給夠用的子彈，所以結果行不變，另比子彈守恆（上面的比法） | `-inventory-i1-d`（D2），使用者的選擇 |
 | `CorePvpScript.cpp:270-273`、`:333`、`:346`、`:352` | 彈藥從 `PlayerCombat.ammo` 改讀那一件的 `Magazine`；`:352` 的上限從 `CombatRules{}` 改經 `FinalWeaponRules` 讀（A1：程式沒有預設值；H1：`CombatRules` 拿掉） | 值相同；第 6 節的逐步對照證明 |
 | 用到 `PlayerCombat.ammo` 等三欄的既有測試（`world/WorldTests.cpp`、`DoorTests.cpp`、`InteractionTests.cpp`、`world/WorldTestSupport.hpp` 等，實作時 `git grep` 列全） | 玩家怎麼拿到槍改成寫 `CarriedAtEntry`；斷言照舊、讀的位置換 | 期望值不變 |
+| `world/TargetTests.cpp` 的 `BodyHit`、`Targets.cpp` 的 `DamageTargets`（設計審查 S5） | 靶子受的傷害從「軀幹一擊（`shotDamage × bodyPermille / 1000`，封頂）」改成「沒有部位的一擊（`sim::ShotDamage(weapon, hp)`：`shotDamage`，封頂）」：部位倍率跟著角色走（F），靶子不是角色、沒有部位。值不變（出貨的軀幹是 1000‰）；角色的軀幹倍率不再影響靶子 | F（`-inventory-i1-f`）；`sim::ShotDamage` 不分部位的版本有自己的單元測試 `[pvp-damage-partless]` |
+| `world/WorldTests.cpp` 網路一案「兩個 Client 都看得到一號的彈藥」 | 二號 Client 看得到一號的槍、看不到它的 `Magazine` | 宣告第 3.3 節（`Magazine` 私人） |
+| 模式檔的測試（`ModeTests`、`InteractionTests` 等寫的模式） | `rules` 多寫 `death`（必填） | G1 |
 | 刪除或合併的測試 | 沒有 | — |
 
 §14.4 的 1～5 寫在 dev_log，檢證者 Opus／high 照實際資料確認（第 8 節）。

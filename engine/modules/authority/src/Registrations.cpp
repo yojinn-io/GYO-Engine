@@ -95,6 +95,10 @@ void RegisterContext::RegisterInKernel() {
 void RegisterContext::RegisterInRollback() {
     GYO_ASSERT(data_ != nullptr && "RegisterContext::RegisterInRollback: not a data registration");
     if (data_->options.input) {
+        // A relationship's source is never an input: its history would be written back in place, and a source is only
+        // inserted (DI-A 11).
+        GYO_ASSERT((data_->kind != DataKind::Component || data_->ops->recordInput != nullptr) &&
+                   "authority.Component<T>: a relationship's source is not a decision input");
         // A decision input: its recorded history, not rollback state (Z8). Self and NoRollback: the author's own.
         if (data_->ops->recordInput != nullptr && data_->options.rollback == RollbackChoice::Rollback) data_->ops->recordInput(rollback_);
         return;

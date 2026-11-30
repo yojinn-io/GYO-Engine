@@ -46,11 +46,8 @@ struct TargetMatch : PlayedMatch {
         return *state;
     }
     const PW::ShotRecord& Shot(const K::EntityId shooter) { return *World().Get<PW::ShotRecord>(shooter); }
-    // A shot's damage on a target: the shipped weapon's shot damage, at most its maximum and what the target has left.
-    std::uint32_t BodyHit(const std::uint32_t hp) {
-        const sim::WeaponRules& weapon = World().Resource<PW::GameRules>()->weapons.front().rules;
-        return std::min({weapon.shotDamage, weapon.maximumShotDamage, hp});
-    }
+    // A shot's damage on a target (it has no parts): the shipped weapon's.
+    std::uint32_t BodyHit(const std::uint32_t hp) { return sim::ShotDamage(World().Resource<PW::GameRules>()->weapons.front().rules, hp); }
 };
 
 } // namespace

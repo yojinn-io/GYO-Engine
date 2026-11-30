@@ -2746,8 +2746,8 @@
    "id": "pvp-fall-no-death",
    "what": "a fall that takes the last HP leaves the body alive",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (after.hp == 0) {\n            Die(after, rules->death, now, StepNanos(*time));",
-   "replace": "        if (after.hp == 0) {\n            (void)now;",
+   "find": "        if (after.hp == 0) Die(after, WieldedBy(*rules, active, held, items, id), timings, rules->death, now, StepNanos(*time));",
+   "replace": "        static_cast<void>(now);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a landing from above*",
    "expect": "pvp-fall-kills",
@@ -5714,7 +5714,7 @@
    "replace": "false",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: each thing*",
-   "expect": "pvp\\-weapon\\-milli\\-points"
+   "expect": "pvp\\-weapon\\-refused"
   },
   {
    "id": "pvp-weapon-capacity-least-unchecked",
@@ -5727,7 +5727,7 @@
    "replace": "if (false ||",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP weapons: each thing*",
-   "expect": "pvp\\-weapon\\-capacity\\-least"
+   "expect": "pvp\\-weapon\\-refused"
   },
   {
    "id": "pvp-magazine-member-defaulted",
@@ -5895,8 +5895,8 @@
    "find": "        if (in != nullptr && in->slot == slot) return id;",
    "replace": "        if (in != nullptr) return id;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a seated player enters*",
-   "expect": "pvp\\-seat"
+   "cases": "world: the weapon a player uses is the one*",
+   "expect": "pvp\\-held\\-by\\-slot"
   },
   {
    "id": "pvp-range-fixed",
@@ -6013,7 +6013,7 @@
    "replace": ".visibility = N::RelationshipVisibility::Own",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: before the start a Client has its own items*",
-   "expect": "pvp\\-item\\-follow"
+   "expect": "pvp\\-item\\-own\\-before\\-start"
   },
   {
    "id": "pvp-reload-without-rounds",
@@ -6022,8 +6022,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "if (input.Pressed(kPressReload) && rounds < magazine->capacity && carriesRounds) {",
-   "replace": "if (input.Pressed(kPressReload) && rounds < magazine->capacity) {",
+   "find": "                    return std::any_of(stacksOf.begin(), stacksOf.end(),\n                                       [&](const auto& found) { return stacks.Get<Stack>(found.second)->count > 0; });",
+   "replace": "                    static_cast<void>(stacksOf);\n                    return true;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a reload does not start*",
    "expect": "pvp\\-reload\\-needs\\-rounds"
@@ -6034,7 +6034,7 @@
    "guards": [
     "inventory-i1-declaration 7.2"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "file": "games/object_fps_pvp/src/world/Wielding.hpp",
    "find": "        if (ammo && *ammo == caliber) found.emplace_back(in->slot, id);",
    "replace": "        if (ammo) found.emplace_back(in->slot, id);",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6047,7 +6047,7 @@
    "guards": [
     "inventory-i1-declaration 7.2"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "file": "games/object_fps_pvp/src/world/Wielding.hpp",
    "find": "    std::sort(found.begin(), found.end());\n    return found;",
    "replace": "    return found;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6061,8 +6061,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                timing.reloadEndTick = 0;\n            }\n            if (input.present != 0 && timing.reloadEndTick == 0) {",
-   "replace": "                rounds = magazine->capacity;\n                timing.reloadEndTick = 0;\n            }\n            if (input.present != 0 && timing.reloadEndTick == 0) {",
+   "find": "                timing.reloadEndTick = 0;\n            }\n            if (steering && timing.reloadEndTick == 0) {",
+   "replace": "                rounds = magazine.capacity;\n                timing.reloadEndTick = 0;\n            }\n            if (steering && timing.reloadEndTick == 0) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a reload short of rounds*",
    "expect": "pvp\\-reload\\-short"
@@ -6087,8 +6087,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        } else if (!magazine && input.present != 0 && input.Pressed(kPressFire) && now >= timing.nextShotTick) {",
-   "replace": "        } else if (false) {",
+   "find": "            if (steering && input.Pressed(kPressFire) && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);",
+   "replace": "            static_cast<void>(steering);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a weapon without a magazine*",
    "expect": "pvp\\-no\\-magazine\\-fires"
@@ -6118,19 +6118,6 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the rules digest follows*",
    "expect": "pvp\\-rules\\-digest\\-weapon"
-  },
-  {
-   "id": "pvp-rules-digest-no-magazine-presence",
-   "what": "the rules digest does not take whether a weapon has a magazine",
-   "guards": [
-    "inventory-i1-declaration 7.2"
-   ],
-   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
-   "find": "    HashValue(h, static_cast<std::uint8_t>(v.magazine.has_value() ? 1 : 0));\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the rules digest follows*",
-   "expect": "pvp\\-rules\\-digest\\-magazine"
   },
   {
    "id": "pvp-rules-digest-no-items",
@@ -6183,6 +6170,32 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character digest follows each health*",
    "expect": "pvp\\-character\\-digest\\-slots"
+  },
+  {
+   "id": "pvp-entry-list-kept",
+   "what": "the entry's list stays after its player is made (found by the I2 and save batch cards)",
+   "guards": [
+    "inventory-i1-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "    carried.byUser.erase(list);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the entry's list is used once*",
+   "expect": "pvp\\-entry\\-list\\-used"
+  },
+  {
+   "id": "pvp-partless-damage-uncapped",
+   "what": "a hit on what has no parts is not capped at the weapon's maximum",
+   "guards": [
+    "inventory-i1-declaration 6.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/CombatRules.cpp",
+   "find": "    return std::min({weapon.shotDamage, weapon.maximumShotDamage, targetHp});",
+   "replace": "    return std::min(weapon.shotDamage, targetHp);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP combat rules: the damage*",
+   "expect": "pvp\\-damage\\-partless"
   }
  ]
 }

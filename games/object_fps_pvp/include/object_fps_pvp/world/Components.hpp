@@ -219,7 +219,7 @@ struct ItemIn final {
 // The items a holder holds, in no order the two ends share: which item is in which slot is ItemIn::slot's.
 using HeldItems = K::RelationshipTarget<ItemIn>;
 
-// The equipment slot whose item a player uses (0: none; ActiveItemAt finds the item). Every player has it.
+// The equipment slot whose item a player uses (0: none; PvpWorld.hpp HeldWeapon finds the weapon in it). Every player has it.
 struct ActiveItem final {
     std::uint32_t slot = 0;
     friend bool operator==(const ActiveItem&, const ActiveItem&) = default;

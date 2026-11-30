@@ -23,6 +23,10 @@ std::uint32_t ShotDamage(const WeaponRules& weapon, const CharacterStats& target
     return static_cast<std::uint32_t>(std::min<std::uint64_t>(capped, targetHp));
 }
 
+std::uint32_t ShotDamage(const WeaponRules& weapon, const std::uint32_t targetHp) noexcept {
+    return std::min({weapon.shotDamage, weapon.maximumShotDamage, targetHp});
+}
+
 std::uint64_t TicksFor(const double seconds, const std::uint64_t stepNanoseconds) noexcept {
     if (stepNanoseconds == 0 || !(seconds > 0)) return 1;
     // A relative allowance of 1e-6 keeps a step length cut to whole nanoseconds (1/60 s) from adding a step.

@@ -7,7 +7,11 @@
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 
+#include <algorithm>
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace object_fps_pvp::world {
 
@@ -17,35 +21,60 @@ using ActiveQuery = K::Query<K::Read<ActiveItem>>;
 using HeldQuery = K::Query<K::Read<HeldItems>>;
 using ItemQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 
+// Each function reads through any source with Get<T>(entity) -> const T* (a System's K::Query, or a K::World): the
+// Systems and the World's readers (PvpWorld.hpp HeldWeapon, ItemInSlot) share one rule.
+
 // The item in a holder's slot (0: none): the held item whose ItemIn names the slot.
-inline K::EntityId SlotItem(const HeldQuery& held, const ItemQuery& items, const K::EntityId holder, const std::uint32_t slot) {
-    const HeldItems* list = held.Get<HeldItems>(holder);
+template <class Held, class Items>
+K::EntityId SlotItem(Held& held, Items& items, const K::EntityId holder, const std::uint32_t slot) {
+    const HeldItems* list = held.template Get<HeldItems>(holder);
     if (list == nullptr || slot == 0) return 0;
     for (const K::EntityId id : *list) {
-        const ItemIn* in = items.Get<ItemIn>(id);
+        const ItemIn* in = items.template Get<ItemIn>(id);
         if (in != nullptr && in->slot == slot) return id;
     }
     return 0;
 }
 
-inline StatView ViewOf(const GameRules& rules, const ItemQuery& items) {
-    return StatView{rules, [&items](const K::EntityId id) { return items.Get<Item>(id); }};
+template <class Items>
+StatView ViewOf(const GameRules& rules, Items& items) {
+    return StatView{rules, [&items](const K::EntityId id) { return items.template Get<Item>(id); }};
 }
 
-// The weapon a player holds and the rules it acts with: the item in its ActiveItem's slot, when that is a weapon.
+// The weapon a player holds and the rules it acts with: the item in its ActiveItem's slot, when that is a weapon (its
+// final rules: FinalWeaponRules decides).
 struct Wielded final {
     K::EntityId item = 0;
     sim::WeaponRules rules;
 };
-inline std::optional<Wielded> WieldedBy(const GameRules& rules, const ActiveQuery& active, const HeldQuery& held, const ItemQuery& items,
-                                 const K::EntityId player) {
-    const ActiveItem* slot = active.Get<ActiveItem>(player);
+template <class Active, class Held, class Items>
+std::optional<Wielded> WieldedBy(const GameRules& rules, Active& active, Held& held, Items& items, const K::EntityId player) {
+    const ActiveItem* slot = active.template Get<ActiveItem>(player);
     if (slot == nullptr) return std::nullopt;
     const K::EntityId item = SlotItem(held, items, player, slot->slot);
     if (item == 0) return std::nullopt;
     auto final = FinalWeaponRules(ViewOf(rules, items), item, player);
     if (!final) return std::nullopt;
     return Wielded{item, std::move(*final)};
+}
+
+// The stacks a holder carries of a caliber, by slot (the character's order, never HeldItems' order): what a reload of
+// a weapon of that caliber takes from. Stacks: any source of Stack.
+template <class Held, class Items, class Stacks>
+std::vector<std::pair<std::uint32_t, K::EntityId>> RoundStacks(const GameRules& rules, Held& held, Items& items, Stacks& stacks,
+                                                               const K::EntityId holder, const std::string& caliber) {
+    std::vector<std::pair<std::uint32_t, K::EntityId>> found;
+    const HeldItems* list = held.template Get<HeldItems>(holder);
+    if (list == nullptr) return found;
+    for (const K::EntityId id : *list) {
+        const Item* item = items.template Get<Item>(id);
+        const ItemIn* in = items.template Get<ItemIn>(id);
+        if (item == nullptr || in == nullptr || stacks.template Get<Stack>(id) == nullptr || item->definition >= rules.items.size()) continue;
+        const std::optional<std::string>& ammo = rules.items[item->definition].ammoCaliber;
+        if (ammo && *ammo == caliber) found.emplace_back(in->slot, id);
+    }
+    std::sort(found.begin(), found.end());
+    return found;
 }
 
 } // namespace object_fps_pvp::world

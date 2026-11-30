@@ -1565,9 +1565,9 @@
     "authority-module-declaration 4.3",
     "net-module-declaration D-11"
    ],
-   "file": "engine/modules/authority/include/engine/authority/Registrations.hpp",
-   "find": "inline constexpr DataOps kComponentOps{&ComponentIdIn<T>, &RegisterComponent<T>, &ComponentInRollback<T>, &ComponentDigest<T>,\n                                       &RecordComponentInput<T>};",
-   "replace": "inline constexpr DataOps kComponentOps{&ComponentIdIn<T>, &RegisterComponent<T>, &ComponentInRollback<T>, &ComponentDigest<T>};",
+   "file": "engine/modules/authority/src/Registrations.cpp",
+   "find": "        if (data_->ops->recordInput != nullptr && data_->options.rollback == RollbackChoice::Rollback) data_->ops->recordInput(rollback_);",
+   "replace": "        static_cast<void>(rollback_);",
    "target": "gyo_authority_tests",
    "cases": "authority registrations: a component decision input*",
    "expect": "\\[au\\-component\\-input\\-history\\-on\\-behalf\\]"

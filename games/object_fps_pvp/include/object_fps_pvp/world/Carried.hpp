@@ -35,8 +35,8 @@ struct CarriedRefusal final {
     friend bool operator==(const CarriedRefusal&, const CarriedRefusal&) = default;
 };
 
-// The lists by user (a Resource; empty: every player enters with nothing), and the entries refused so far (appended
-// when a player is made). Not decision data: the items it makes are.
+// The lists by user (a Resource; empty: every player enters with nothing; a list is taken out when its user's player
+// is made from it), and the entries refused so far (appended then). Not decision data: the items it makes are.
 struct CarriedAtEntry final {
     std::map<std::uint64_t, std::vector<CarriedItem>> byUser;
     std::vector<CarriedRefusal> refused;
@@ -71,8 +71,27 @@ struct CarriedPlan final {
 // when it is made and when it respawns.
 [[nodiscard]] std::uint32_t FirstWeaponSlot(const GameRules& rules, std::span<const std::pair<std::uint32_t, Item>> held);
 
+// What a plan's items are made of, the one mapping both ways of making them use: each item is spawned with its Item and
+// its ItemIn (spawn(Item, ItemIn) -> Result<EntityId, KernelError>), then given what its kind has (insert(entity,
+// component)): a weapon its WeaponTiming, one with a magazine its Magazine, a stackable item its Stack.
+template <class Spawn, class Insert>
+GYO::Engine::Base::Result<void, K::KernelError> MakeCarried(const CarriedPlan& plan, const K::EntityId holder, Spawn&& spawn, Insert&& insert) {
+    for (const PlannedItem& item : plan.items) {
+        auto id = spawn(item.item, ItemIn{holder, item.slot});
+        if (!id) return GYO::Engine::Base::Err(std::move(id).error());
+        if (item.weapon) insert(*id, WeaponTiming{});
+        if (item.magazine) insert(*id, *item.magazine);
+        if (item.stack) insert(*id, *item.stack);
+    }
+    return {};
+}
+
 // Puts a plan's items into a World at the ids from nextId on (advanced) and sets the holder's ActiveItem: what the
-// entry does, for a test or a script that puts its players in itself.
+// entry does (MakeCarried), for a test or a script that puts its players in itself.
 void PutCarried(K::World& world, K::EntityId holder, const CarriedPlan& plan, K::EntityId& nextId);
+
+// The entry's list of a user, taken out of the lists (it is used once) and planned; its refusals appended to the
+// lists' (CarriedAtEntry::refused). nullopt: the user has no list.
+[[nodiscard]] std::optional<CarriedPlan> TakeCarried(const GameRules& rules, CarriedAtEntry& carried, std::uint64_t userId);
 
 } // namespace object_fps_pvp::world

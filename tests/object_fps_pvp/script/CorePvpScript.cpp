@@ -29,6 +29,7 @@
 //   local  a Local World: its player walks, jumps, fires and reloads.
 
 #include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/authority/Consistency.hpp"
@@ -231,12 +232,12 @@ struct Held {
 std::optional<Held> HeldOf(K::World& world, const K::EntityId player) {
     const K::EntityId item = PW::HeldWeapon(world, player);
     if (item == 0) return std::nullopt;
-    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+    const PW::StatView view{*world.Resource<PW::GameRules>(), [&world](const K::EntityId id) { return world.Get<PW::Item>(id); }};
+    const std::optional<sim::WeaponRules> weapon = PW::FinalWeaponRules(view, item, player);
     const PW::Magazine* magazine = world.Get<PW::Magazine>(item);
     const PW::WeaponTiming* timing = world.Get<PW::WeaponTiming>(item);
-    const auto& weapon = rules.weapons[*rules.items[world.Get<PW::Item>(item)->definition].weapon].rules;
-    if (magazine == nullptr || timing == nullptr || !weapon.magazine) return std::nullopt;
-    return Held{magazine->rounds, weapon.magazine->capacity, timing->nextShotTick, timing->reloadEndTick};
+    if (!weapon || !weapon->magazine || magazine == nullptr || timing == nullptr) return std::nullopt;
+    return Held{magazine->rounds, weapon->magazine->capacity, timing->nextShotTick, timing->reloadEndTick};
 }
 
 // What every player enters with: a Nailer with a full magazine and 240 nails in four stacks.

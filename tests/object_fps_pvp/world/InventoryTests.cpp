@@ -233,7 +233,7 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
     const std::string ammo = ContentFolder::ReadText(folder.root / "items" / "nail_ammo" / "item.json");
     std::string error;
     REQUIRE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), error);
-    const auto refused = [&](const std::string& path, const std::string& text, const std::string& named, const char* tag) {
+    const auto refused = [&](const std::string& path, const std::string& text, const std::string& named, const std::string& tag) {
         CAPTURE(text);
         const std::string before = ContentFolder::ReadText(folder.root / path);
         folder.Write(path, text);
@@ -602,6 +602,21 @@ TEST_CASE("world: a reload short of rounds loads what there is; the emptied stac
     CHECK(match.Timing(a).reloadEndTick == 0U);
 }
 
+TEST_CASE("world: the weapon a player uses is the one in its ActiveItem's slot, whatever the order its items were put in") {
+    ItemMatch match;
+    // A stack listed (and put in) before the weapon: the kernel's list has the stack first.
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nail_ammo", "pocket_1", 0, 10}, {"nailer_v2", "primary", 12, 0}});
+    REQUIRE(match.World().Get<PW::ActiveItem>(a)->slot == 1);
+    const PW::HeldItems* held = match.World().Get<PW::HeldItems>(a);
+    REQUIRE(held != nullptr);
+    REQUIRE_MESSAGE(*held->begin() == PW::ItemInSlot(match.World(), a, 3), "the stack is held first");
+    const std::uint32_t shots = match.World().Get<PW::PlayerCombat>(a)->shots;
+    match.Steer(a, Pressing(PW::kPressFire, std::numbers::pi_v<float> / 2));
+    match.Run(1);
+    CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(a)->shots == shots + 1, "[pvp-held-by-slot] the weapon in slot 1 fired");
+    CHECK_MESSAGE(match.Rounds(a) == 11U, "[pvp-held-by-slot] its magazine");
+}
+
 TEST_CASE("world: a reload takes from the lower slot's stack first, whatever the order the stacks were put in; the rounds add up") {
     ItemMatch match;
     // Pocket 2 listed (and put in) before pocket 1.
@@ -834,4 +849,31 @@ TEST_CASE("world: after a reload a Client's own stacks and magazine settle at th
         CHECK_MESSAGE(client.Get<PW::Stack>(item)->count == match.Get<PW::Stack>(item)->count, "[pvp-client-stack-settles]");
         CHECK_MESSAGE(session.Client(1).Get<PW::Stack>(item) == nullptr, "[pvp-item-private] the other Client");
     }
+}
+
+namespace {
+
+// The items of a World (entities with an Item).
+std::size_t ItemCount(K::World& world) { return world.Keys<PW::Item>().size(); }
+
+} // namespace
+
+// Found by the I2 and save batch cards (2026-12-01): the entry's list is used once: once a user's player is made from
+// it, it is gone, so nothing makes that user's items a second time.
+TEST_CASE("world: the entry's list is used once: once a player is made from it, it is gone and its items are made once") {
+    Session session(2, 2);
+    session.Frames(90);
+    REQUIRE(PlayerOf(session.Match(), 1) != 0);
+    REQUIRE(PlayerOf(session.Match(), 2) != 0);
+    const PW::CarriedAtEntry& carried = *session.Match().Resource<PW::CarriedAtEntry>();
+    CHECK_MESSAGE(carried.byUser.count(1) == 0, "[pvp-entry-list-used] user 1's list is still there");
+    CHECK_MESSAGE(carried.byUser.count(2) == 0, "[pvp-entry-list-used] user 2's list is still there");
+    session.Frames(60);
+    CHECK_MESSAGE(ItemCount(session.Match()) == 2 * PlayerLoadout().size(),
+                  "[pvp-entry-list-used] items at the Match: " << ItemCount(session.Match()));
+    // The plan itself: a second take finds no list.
+    PW::CarriedAtEntry lists{{{7, PlayerLoadout()}}, {}};
+    const PW::GameRules& rules = *session.Match().Resource<PW::GameRules>();
+    CHECK(PW::TakeCarried(rules, lists, 7).has_value());
+    CHECK_MESSAGE(!PW::TakeCarried(rules, lists, 7).has_value(), "[pvp-entry-list-used] a list taken twice");
 }

@@ -73,15 +73,26 @@ CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, cons
 }
 
 void PutCarried(K::World& world, const K::EntityId holder, const CarriedPlan& plan, K::EntityId& nextId) {
-    for (const PlannedItem& item : plan.items) {
-        const K::EntityId id = nextId++;
-        (void)world.Insert(id, item.item);
-        if (item.weapon) (void)world.Insert(id, WeaponTiming{});
-        if (item.magazine) (void)world.Insert(id, *item.magazine);
-        if (item.stack) (void)world.Insert(id, *item.stack);
-        (void)world.Insert(id, ItemIn{holder, item.slot});
-    }
-    (void)world.Insert(holder, plan.active);
+    const auto made = MakeCarried(
+        plan, holder,
+        [&](const Item& item, const ItemIn& in) -> GYO::Engine::Base::Result<K::EntityId, K::KernelError> {
+            const K::EntityId id = nextId++;
+            world.Insert(id, item);
+            world.Insert(id, in);
+            return id;
+        },
+        [&](const K::EntityId id, auto component) { world.Insert(id, std::move(component)); });
+    static_cast<void>(made);  // inserting at given ids does not fail
+    world.Insert(holder, plan.active);
+}
+
+std::optional<CarriedPlan> TakeCarried(const GameRules& rules, CarriedAtEntry& carried, const std::uint64_t userId) {
+    const auto list = carried.byUser.find(userId);
+    if (list == carried.byUser.end()) return std::nullopt;
+    CarriedPlan plan = PlanCarried(rules, userId, list->second);
+    carried.byUser.erase(list);
+    carried.refused.insert(carried.refused.end(), plan.refused.begin(), plan.refused.end());
+    return plan;
 }
 
 } // namespace object_fps_pvp::world

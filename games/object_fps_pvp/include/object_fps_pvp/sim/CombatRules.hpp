@@ -27,6 +27,10 @@ enum class HitPart : std::uint8_t { None = 0, Body = 1, Head = 2, Leg = 3 };
 // that hit no part deals none. HP and damage are in milli-points (100 HP is 100000).
 [[nodiscard]] std::uint32_t ShotDamage(const WeaponRules& weapon, const CharacterStats& target, HitPart part, std::uint32_t targetHp) noexcept;
 
+// The damage of one hit on what has no body parts (a target of the scene): the weapon's shotDamage, at most its
+// maximumShotDamage and at most what the target has left.
+[[nodiscard]] std::uint32_t ShotDamage(const WeaponRules& weapon, std::uint32_t targetHp) noexcept;
+
 // Steps of stepNanoseconds that cover seconds (durations are seconds; the Match's tick rate is the time Module's, not
 // a number here): rounded up, at least 1.
 [[nodiscard]] std::uint64_t TicksFor(double seconds, std::uint64_t stepNanoseconds) noexcept;

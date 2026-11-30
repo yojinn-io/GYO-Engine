@@ -282,6 +282,9 @@ struct HeldReload final {
 // The weapon a player holds: the item in its ActiveItem's slot, when that is a weapon (0: none).
 [[nodiscard]] K::EntityId HeldWeapon(K::World& world, K::EntityId player);
 
+// The rounds a player carries of a caliber: the counts of its stacks of that ammunition (what a reload takes from).
+[[nodiscard]] std::uint32_t CarriedRounds(K::World& world, K::EntityId player, const std::string& caliber);
+
 // The player a Client controls (its own Owner), or 0 before the Match's player has reached it.
 [[nodiscard]] K::EntityId OwnPlayer(K::World& world);
 

@@ -235,6 +235,12 @@ TEST_CASE("PvP combat rules: the damage of each part") {
     CharacterStats armoured = body;
     armoured.bodyPermille = 500;
     CHECK_MESSAGE(ShotDamage(rules, armoured, HitPart::Body, body.maximumHp) == 12'500, "[pvp-damage-target-permille]");
+    // Without parts (a target of the scene): the shot damage, at most the maximum and what is left.
+    CHECK_MESSAGE(ShotDamage(rules, 100'000) == 25'000, "[pvp-damage-partless]");
+    WeaponRules heavy = rules;
+    heavy.shotDamage = 80'000;
+    CHECK_MESSAGE(ShotDamage(heavy, 100'000) == 50'000, "[pvp-damage-partless] at most the maximum");
+    CHECK_MESSAGE(ShotDamage(rules, 10'000) == 10'000, "[pvp-damage-partless] at most what is left");
     CHECK(DisplayPoints(1) == 1);
     CHECK(DisplayPoints(100'000) == 100);
     CHECK(DisplayPoints(75'001) == 76);

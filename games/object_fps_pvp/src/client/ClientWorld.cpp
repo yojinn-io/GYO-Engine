@@ -12,6 +12,7 @@
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/Interpolation.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 
 #include "engine/asset/AssetStore.hpp"
@@ -829,9 +830,9 @@ R::Mesh3d MeshOf(const A::Handle<GYO::Engine::Model::ModelData>& handle, const G
 
 
 // The reload of the weapon a player holds, for its animation (none: no weapon, or a reload not known here).
-PW::HeldReload ReloadOf(const PW::GameRules& rules, const HeldView* held) {
-    if (held == nullptr || held->weapon >= rules.weapons.size() || !rules.weapons[held->weapon].rules.magazine) return {};
-    return PW::HeldReload{held->reloadEndTick, rules.weapons[held->weapon].rules.magazine->reloadSeconds};
+PW::HeldReload ReloadOf(const HeldView* held) {
+    if (held == nullptr || !held->magazine) return {};
+    return PW::HeldReload{held->reloadEndTick, held->magazine->reloadSeconds};
 }
 
 // Every other living player's body parts follow its pose; the parts of a player gone or dead... stay for the death
@@ -855,7 +856,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
                         const PW::HitRecord& hits) {
         if (owner.userId == user->userId) return;
-        sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(*rules, helds.Get<HeldView>(id)), seen, step);
+        sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(helds.Get<HeldView>(id)), seen, step);
         input.seconds = shownTick * static_cast<double>(step) / 1e9;
         sim::Locomotion& locomotion = characters->locomotion[id];
         sim::Advance(locomotion, input, rig.rules);
@@ -959,7 +960,7 @@ std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition
 // camera's layer, and all are without a weapon), its pose from the player's state (it hangs under the viewmodel
 // camera with a fixed placement: ViewmodelPlacement), hidden while the player is dead, the viewmodel camera's
 // projection that weapon's, and the reload's sound at the clip's magazine_in.
-K::SystemResult PoseViewmodel(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<WT::RealTime> real,
+K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<WT::RealTime> real,
                               K::Res<ClientScreen> screen, K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientSound> sound,
                               K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> players,
                               K::Query<K::Read<HeldView>> helds,
@@ -992,7 +993,7 @@ K::SystemResult PoseViewmodel(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
                 projection.Get() = C::Projection{wanted};
             }
         }
-        const sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(*rules, held), sim->tick, step);
+        const sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(held), sim->tick, step);
         // The clip file sampled once; its values drive each model's nodes by name.
         const auto [clip, seconds] = ViewmodelClipAt(viewmodel, input);
         std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
@@ -1086,15 +1087,13 @@ K::SystemResult AddViewmodel(K::Res<ClientAssets> assets, K::Res<WA::AssetView> 
 
 // The HUD's ammunition: the held weapon's magazine (rounds / capacity) and the rounds the player carries of its
 // caliber, or that it reloads; nothing without a weapon, or for one without a magazine.
-std::string AmmoText(const PW::GameRules& rules, const HeldView* held) {
-    if (held == nullptr || held->weapon >= rules.weapons.size() || !held->rounds) return {};
-    const std::optional<sim::MagazineRules>& magazine = rules.weapons[held->weapon].rules.magazine;
-    if (!magazine) return {};
+std::string AmmoText(const HeldView* held) {
+    if (held == nullptr || !held->magazine || !held->rounds) return {};
     if (held->reloadEndTick != 0) return "装填中…";
-    return std::to_string(*held->rounds) + " / " + std::to_string(magazine->capacity) + "  予備 " + std::to_string(held->carried.value_or(0));
+    return std::to_string(*held->rounds) + " / " + std::to_string(held->magazine->capacity) + "  予備 " + std::to_string(held->carried.value_or(0));
 }
 
-K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
+K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
                         K::Res<ClientScreen> screen,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>,
@@ -1164,7 +1163,7 @@ K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user,
         } else if (!controls->controls.Captured()) {
             status = "クリックで操作開始（Tab／Esc で解除）";
         }
-        ammoText = AmmoText(*rules, held);
+        ammoText = AmmoText(held);
     }
     const auto setText = [&](const K::EntityId id, const std::string& text, const float size) {
         auto sprite = sprites.GetMut<R::Sprite>(id);
@@ -1875,30 +1874,25 @@ const T* Find(const K::World& world) {
     return world.Types().ResourceIdOf<T>() ? world.Resource<T>() : nullptr;
 }
 
-// The weapon a player holds as the picture needs it (HeldView): what this World has of it (another player's magazine
-// and stacks are private: not here, so not known).
+// The weapon a player holds as the picture needs it (HeldView): its final values, and what this World has of it
+// (another player's magazine and stacks are private: not here, so not known).
 std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
     const K::EntityId item = PW::HeldWeapon(world, player);
     if (item == 0) return std::nullopt;
     const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+    const PW::StatView view{rules, [&world](const K::EntityId id) { return world.Get<PW::Item>(id); }};
+    const std::optional<sim::WeaponRules> weapon = PW::FinalWeaponRules(view, item, player);
+    const std::uint32_t definition = world.Get<PW::Item>(item)->definition;
+    if (!weapon || definition >= rules.items.size() || !rules.items[definition].weapon) return std::nullopt;
     HeldView held;
-    held.weapon = *rules.items[world.Get<PW::Item>(item)->definition].weapon;
+    held.weapon = *rules.items[definition].weapon;
     if (const PW::WeaponTiming* timing = world.Get<PW::WeaponTiming>(item)) held.reloadEndTick = timing->reloadEndTick;
-    const std::optional<sim::MagazineRules>& magazine = rules.weapons[held.weapon].rules.magazine;
-    const PW::Magazine* rounds = world.Get<PW::Magazine>(item);
-    if (!magazine || rounds == nullptr) return held;
-    held.rounds = rounds->rounds;
-    std::uint32_t carried = 0;
-    if (const PW::HeldItems* items = world.Get<PW::HeldItems>(player)) {
-        for (const K::EntityId id : *items) {
-            const PW::Item* definition = world.Get<PW::Item>(id);
-            const PW::Stack* stack = world.Get<PW::Stack>(id);
-            if (definition == nullptr || stack == nullptr) continue;
-            const std::optional<std::string>& ammo = rules.items[definition->definition].ammoCaliber;
-            if (ammo && *ammo == magazine->caliber) carried += stack->count;
-        }
+    if (!weapon->magazine) return held;
+    held.magazine = HeldView::MagazineView{weapon->magazine->capacity, weapon->magazine->reloadSeconds};
+    if (const PW::Magazine* rounds = world.Get<PW::Magazine>(item)) {
+        held.rounds = rounds->rounds;
+        held.carried = PW::CarriedRounds(world, player, weapon->magazine->caliber);
     }
-    held.carried = carried;
     return held;
 }
 
