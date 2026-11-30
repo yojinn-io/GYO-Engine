@@ -42,7 +42,7 @@ Owner：渲染管線線 B2 的卡片。分支 `claude/gyo2-render-b2`（從 `gyo
 
 - `84ba7393` 的 run 46432768670：推 merge 時被 concurrency 取消（cancelled），沒有結果。
 - merge `fd822d1b` 的 run 46434867323（手動 dispatch）：linux-x64、macos-arm64 success；**windows-x64 failure**——MSVC 編不過 `plugins/sdl_gpu/tests/ShaderDataTests.cpp`（C2676：doctest 的 `REQUIRE(ptr != nullptr)` 對 `std::shared_ptr` 會把它展開成字串，MSVC 的 `operator<<(ostream, shared_ptr)` 要元素型別能輸出，`ShaderData` 不能；GCC、Clang 沒有實例化這條）；另有 `tests/common/render/ShaderFileBytes.hpp:61` 的 C4244（`{3, 2, 35, 7}` 是 `int` 的 initializer_list）。修法：本批測試裡比 `shared_ptr` 的 7 處改成比 `.get()`（`ShaderDataTests.cpp` 4、`TestMaterials.hpp` 1、`MaterialTests.cpp` 2），bytes 改成 `std::initializer_list<std::uint8_t>`；判定不變。
-- 修正之後的 run：（結果補在這裡）。
+- 修正 `fe4de8ee` 的 run 46442776191（手動 dispatch）：**linux-x64、macos-arm64、windows-x64 都 success**（CI gate success）。編譯器警告：windows 0、linux 0；macos 4 個都是 `ld: warning: ignoring duplicate libraries`（DXC 的 LLVM 函式庫），gyo2 的 run 46416029187 一樣 4 個，沒有新增。
 
 ## 突變
 
