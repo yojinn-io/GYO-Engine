@@ -23,6 +23,8 @@
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Lights.hpp"
+#include "engine/render/StandardMaterial.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderMeshes.hpp"
@@ -1246,3 +1248,103 @@ TEST_CASE("render_extract: a Hdr camera on a render target that does not update:
     Frames(*p);
     CHECK_MESSAGE(Retains(seen[3], screen), "[re-hdr-update-once-then-retained] then the monitor is retained");
 }
+
+namespace {
+
+// A 3D camera at (0, 0, -5) looking along +Z on the main target, 100 x 100.
+void Camera3dAt(K::World& world, const K::EntityId id) {
+    world.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{100, 100}, 1.0F});
+    world.Insert(id, C::Camera{});
+    world.Insert(id, C::Camera3d{});
+    world.Insert(id, C::CameraTarget{});
+    world.Insert(id, C::Projection{C::PerspectiveProjection{}});
+    world.Insert(id, C::ComputedCamera{});
+    world.Insert(id, C::CameraView{});
+    Place(world, id, 0.0F, 0.0F, -5.0F);
+}
+
+const R::Pass3D* ScenePass() {
+    for (const R::RenderPass& pass : seen.back().all) {
+        if (const auto* p3 = std::get_if<R::Pass3D>(&pass)) return p3;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+TEST_CASE("render_extract: a 3D camera's pass holds the source's lights of its layers; its exposure and its ambient light") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 2);
+    game.Insert(2, R::Exposure{8.0F});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    game.Insert(4, R::DirectionalLight{R::Color8{255, 255, 255, 255}, 2.0F});
+    Place(game, 4, 0.0F, 10.0F, 0.0F);
+    game.Insert(5, R::SpotLight{});
+    Place(game, 5, 0.0F, 0.0F, 1.0F);
+    game.Insert(6, R::PointLight{});
+    Place(game, 6, 1.0F, 0.0F, 1.0F);
+    game.Insert(7, R::PointLight{});
+    game.Insert(7, R::RenderLayers{2});
+    Place(game, 7, 0.0F, 0.0F, 1.0F);
+    // A light without a GlobalTransform is not anywhere: not extracted.
+    game.Insert(8, R::PointLight{});
+    game.ResourceMut<R::GlobalAmbientLight>()->brightness = 20.0F;
+    Frames(*p);
+    const R::Pass3D* scene = ScenePass();
+    REQUIRE(scene != nullptr);
+    CHECK_MESSAGE(scene->lighting.directional.size() == 1, "[re-lights-directional] the directional light");
+    REQUIRE_MESSAGE(scene->lighting.points.size() == 2, "[re-lights-layers] the point and spot lights of its layer that have a place");
+    CHECK_MESSAGE((scene->lighting.points[0].spotScale == 0.0F && scene->lighting.points[1].spotScale > 0.0F),
+                  "[re-lights-order] the point light (entity 6) before the spot light (entity 5)");
+    CHECK_MESSAGE(scene->lighting.exposure == R::Exposure{8.0F}.Scale(), "[re-exposure] its Exposure's scale");
+    CHECK_MESSAGE(scene->lighting.ambient.x == 20.0F, "[re-ambient-global] the source's GlobalAmbientLight");
+    CHECK_MESSAGE(scene->lighting.tonemapping == static_cast<std::uint8_t>(R::Tonemapping{}.method), "[re-lights-curve] its curve: the default");
+    game.Insert(2, R::AmbientLight{R::Color8{255, 255, 255, 255}, 3.0F});
+    for (K::EntityId e = 20; e < 20 + 11; ++e) {
+        game.Insert(e, R::DirectionalLight{});
+        Place(game, e, 0.0F, 0.0F, 0.0F);
+    }
+    Frames(*p);
+    scene = ScenePass();
+    REQUIRE(scene != nullptr);
+    CHECK_MESSAGE(scene->lighting.ambient.x == 3.0F, "[re-ambient-own] its own AmbientLight");
+    CHECK_MESSAGE(scene->lighting.directional.size() == 10, "[re-lights-limit] ten directional lights at most");
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    REQUIRE(status != nullptr);
+    CHECK_MESSAGE(status->LightsDropped() == 2, "[re-lights-dropped] the two left out are counted for the program");
+}
+
+TEST_CASE("render_extract: a material's picture sampled decoded and as stored is two textures; each format once") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 2);
+    R::StandardMaterial material;
+    material.baseColorTexture = Picture();
+    material.ormTexture = std::get<std::shared_ptr<const I::ImageData>>(material.baseColorTexture);
+    const auto made = std::make_shared<const R::Material3d>(R::StandardMaterialOf(material));
+    const auto triangle = HeldTriangle(1.0F);
+    for (K::EntityId e = 3; e < 5; ++e) {
+        R::Mesh3d mesh;
+        mesh.model = triangle;
+        game.Insert(e, mesh);
+        game.Insert(e, R::MeshMaterial3d{made});
+        Place(game, e, 0.0F, 0.0F, 0.0F);
+    }
+    Frames(*p);
+    std::vector<R::TextureFormat> formats;
+    for (const R::TextureOp& op : seen.back().asks) {
+        if (const auto* create = std::get_if<R::TextureCreate>(&op)) formats.push_back(create->desc.format);
+    }
+    REQUIRE_MESSAGE(formats.size() == 2, "[re-texture-formats] one picture in two formats: two textures, once for both meshes");
+    CHECK_MESSAGE((std::count(formats.begin(), formats.end(), R::TextureFormat::Rgba8UnormSrgb) == 1 &&
+                   std::count(formats.begin(), formats.end(), R::TextureFormat::Rgba8Unorm) == 1),
+                  "[re-texture-formats-kinds] the base colour decoded, the ORM as stored");
+    const R::Pass3D* scene = ScenePass();
+    REQUIRE(scene != nullptr);
+    CHECK_MESSAGE((scene->draws.size() == 1 && scene->draws[0].instanceCount == 2), "[re-standard-batched] one material's two meshes: one draw");
+}
+

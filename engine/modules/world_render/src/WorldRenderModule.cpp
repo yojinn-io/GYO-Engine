@@ -13,6 +13,7 @@
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/World.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Lights.hpp"
 #include "engine/render/RenderTargets.hpp"
 
 namespace GYO::Engine::WorldRender {
@@ -99,7 +100,13 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::TargetUpdate>({.name = "TargetUpdate"});
     r.Component<Render::Hdr>({.name = "Hdr"});
     r.Component<Render::Tonemapping>({.name = "Tonemapping"});
+    r.Component<Render::Exposure>({.name = "Exposure"});
+    r.Component<Render::DirectionalLight>({.name = "DirectionalLight"});
+    r.Component<Render::PointLight>({.name = "PointLight"});
+    r.Component<Render::SpotLight>({.name = "SpotLight"});
+    r.Component<Render::AmbientLight>({.name = "AmbientLight"});
     r.Resource<Render::ClearColor>({.name = "ClearColor"});
+    r.Resource<Render::GlobalAmbientLight>({.name = "GlobalAmbientLight"});
     r.Resource<Render::RenderTargets>({.name = "RenderTargets"});
     r.Resource<SeenOnce>({.name = "SeenOnce"});
     Kernel::SystemOptions write;
@@ -126,6 +133,7 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.AddSystem<&NoteOnceUpdates>(std::move(note));
     setup.Prepare([](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         if (world.Resource<Render::ClearColor>() == nullptr) world.SetResource(Render::ClearColor{});
+        if (world.Resource<Render::GlobalAmbientLight>() == nullptr) world.SetResource(Render::GlobalAmbientLight{});
         if (world.Resource<Render::RenderTargets>() == nullptr) world.SetResource(Render::RenderTargets{});
         if (world.Resource<SeenOnce>() == nullptr) world.SetResource(SeenOnce{});
         return {};
