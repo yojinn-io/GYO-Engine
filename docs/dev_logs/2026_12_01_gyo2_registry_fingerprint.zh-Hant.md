@@ -23,9 +23,18 @@ Owner：Kernel（GYO2 主會話開的任務卡）。分支 `claude/gyo2-registry
 - 建置：全部目標 rc 0；新增的警告 0（只有既有的第三方 `ld: warning: ignoring duplicate libraries`）。
 - CTest（`core` preset 全部）：265／265 通過（cpu 254、gpu 11、build 14）。kernel 的 57 個 ctest 第 0、1、2 步各跑一次都通過。
 - 守衛：`kernel_guard.py`、`orchestration_guard.py` clean；`tests/common/kernel` 的 Python 測試 120 個 OK；`test_orchestration_guard.py` 13 個 OK。
-- 突變（D184，宣告第 8.2 節）：107 條——新加 `rf-` 7、`find` 落在改動範圍 7、殺它的案例被改 93——107／107 killed。第一次跑 `rf-effect-owner-name` 是 wrong_failure（`OwnerName(0)` 是第一個登記的 owner「base」，不是 Kernel，殺它的是別條檢查）；replace 改成 `OwnerName(kKernelOwner)` 後重跑 killed。紀錄在主 checkout `build/evidence/gyo2-registry-fingerprint/`（`mutations-d184.log`、`mutations-rerun.log`）。
-- L1：未跑（使用者 12-01「做完手上工作就先等等」，第 3 步後停下；draft PR 的推送不跑 L1）。
+- 突變（D184，宣告第 8.2 節）：107 條——新加 `rf-` 7、`find` 落在改動範圍 7、殺它的案例被改 93——107／107 killed。第一次跑 `rf-effect-owner-name` 是 wrong_failure（`OwnerName(0)` 是第一個登記的 owner「base」，不是 Kernel，殺它的是別條檢查）；replace 改成 `OwnerName(kKernelOwner)` 後重跑 killed。紀錄在主 checkout `build/evidence/gyo2-registry-fingerprint/`（`mutations-d184.log`、`mutations-rerun.log`）。選取腳本只找 TEST_CASE 內的改動，漏了宣告第 8.2 節點名的 `cv-identity-no-value`、`cv-identity-always-value`（殺手的輔助函式在案例外）；設計審查指出後補跑，連同第 4 步修正碰到的 `ks-real-*` 3 條，5／5 killed（`mutations-s4.log`）。
+- L1：見下面「L1」。
 
-## 審查
+## 審查（第 4 步，使用者「繼續」後）
 
-第 4 步（設計審查 Opus／high、純粹 Code Review Fable／high）未開始，等主會話轉來「繼續」。
+- 設計審查（Opus／high；給宣告與 git 範圍）：程式 blocker 0；流程 blocker 1（`cv-identity-*` 沒跑）、should 2、nit 6。
+- 純粹 Code Review（Fable／high；只給 git 範圍）：blocker 0、should 6、nit 5。
+- 處理對照在宣告第 16 節。採用：`Fingerprint::Text()` 改成 `Plan.hpp` 的 inline（`World.cpp` 的定義拿掉）、`Plan.hpp` 的 `<cstddef>`、`Registry.hpp` 的連續空行、`SchedulerTests.cpp` 檔頭、`Relationship.hpp` 與 `Conditions.hpp` 的註解、J-54 golden 案沒用的 `none`／`t8`。轉主會話記後續：`Fingerprint` 型別搬家、「指紋看得到 X」改直接斷言、golden 改成可 diff 的文字、`NamedSetInfo` 的成員與 `Sets`／`NamedSets` 同詞、測試側改用 `Kernel::Hasher`、`FillSystemInfos` 改名、`SchedulerShuffleProbe`。不採用：`Relationships()` 沒有消費者（使用者 #407 Q6 決定，消費者是 `world_inspection`）。
+- 偏離宣告的一處：第 5.1 節寫「案例名字不改」，J-54 兩案改了標題（`J-54: the schedule's limit is in its Plan and in the Registry fingerprint (test side)`、`J-54: a declared limit's fingerprints are fixed values`）；ctest 名稱是 `J-54:*` 前綴，突變清單沒有引用舊標題。
+- 修正後：建置 rc 0；`kernel.`／`authority.`／`net.`／`rollback.` 的 ctest 86／86。
+- 改判定的檢證（驗證者 Opus／high，實際試驗）：J1～J6 全部成立。試驗：排序依賴容器順序 → J-20 打亂探針失敗；id 依連結順序 → 反序執行檔的 J-18 與兩邊的 J-20 golden 失敗；拿掉測試側指紋的 threadBound／capacity → 對應案例與 golden 失敗；拿掉宣告邊 → J-20 golden、步驟順序、order graph 案例失敗。補充兩點寫進宣告第 7 節（沒有登記內容的 owner 看不到；J2 不再比對的欄位不是完整清單）。試驗 log 在主 checkout `build/evidence/gyo2-registry-fingerprint/verifier/`。
+
+## L1
+
+TODO

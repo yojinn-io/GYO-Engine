@@ -282,8 +282,8 @@ class FrozenRegistry {
 
 | # | 判定 | 守的性質 | 放寬面 | 收緊面 | 另有判定守著？ | 證據 |
 |---|---|---|---|---|---|---|
-| J1 | J-18 跨平台與反序連結的 golden（`RegistryTests.cpp:43`）、J-20 三份 golden（`SchedulerTests.cpp:154`）、`InitialValueTests.cpp:650`、`HookFlushTests.cpp:918` 的值 | R-1、D-1：同樣的登記在三個平台、兩種連結順序得到同一份 Registry 與 Plan | 只剩 owner 名單的順序算不進（A' 不補，第 3.4 節）。effect 名字、具名集合名單、配發器經第 5.4 節的讀取照樣算進 | 每個 `*Info`（含新的 `EffectInfo`、`NamedSetInfo`）的 `owner` 字串逐筆算進（現在只算一次名單） | owner 順序：每筆的 owner 都在指紋裡，owner 名單只是它們第一次出現的順序；owner 順序決定的是 id，id 已經在指紋裡（R-1 的 J-18 檢查 id 本身，`RegistryTests.cpp:43-62`） | 實作第 2 步在三個平台的 L1 各跑一次，值相同、且 J-18 在反序執行檔也通過，才寫進 golden |
-| J2 | 指紋本身的涵蓋（`CoverageTests.cpp:253`、`RegistryTests.cpp:123`、`:132`、`MessageCursorTests.cpp:519`、`ObserverTests.cpp:835`、`:932`、`InitialValueTests.cpp:583`、`:635`、`ConditionValueTests.cpp:92`、`HookFlushTests.cpp:509`） | 「Registry 指紋看得到每個欄位」：原本是為了兩端比對時，欄位不同會被發現（H-4） | 這些案例改成檢查測試側的指紋；它變成測試工具的自我檢查，不再是 Engine 的契約 | 無 | **只有一部分另有判定守著。** H-4 的用途在 `v8-arch-gyo2-authority-rollback` 第 6 步搬到權威，範圍改成權威自己定的決策資料：權威的 consistency fingerprint 只走 `collected.systems`／`collected.hooks`／`collected.observers` 與決策元件的 `InitialValue`（`ServerAuthorityStrategy.cpp:287-427`）。權威守的：條件的值（`ConsistencyTests.cpp:365`）、上限、Runs、寫入、hook 順序、observer 存取、`InitialValue`（`:475`）、逐項涵蓋（`:229`）；`authority_mutations.json` 的 `au-fp-*` 37 隻。**不再有兩端比對的欄位**（這是 authority-rollback 第 6 步留下的放寬，本批不改變）：Resource 的 threadBound、一般訊息的 capacity、事件型別名單、元件的 size／align、非決策 schedule 的選項、set 的 before／after（`git grep -n -i threadBound -- engine/modules/authority/src` 沒有命中） | 案例保留、改呼叫（讓測試側的指紋本身有人驗）；`ConditionValueTests` 的性質（值進 `Identity()`）另由權威 `:365` 守 |
+| J1 | J-18 跨平台與反序連結的 golden（`RegistryTests.cpp:43`）、J-20 三份 golden（`SchedulerTests.cpp:154`）、`InitialValueTests.cpp:650`、`HookFlushTests.cpp:918` 的值 | R-1、D-1：同樣的登記在三個平台、兩種連結順序得到同一份 Registry 與 Plan | 只剩 owner 名單的順序算不進（A' 不補，第 3.4 節）；沒有任何登記內容的 owner 也看不到（驗證者實測：多一個空 owner 時指紋相同；Kernel 裡 owner 索引只用在名字與相等比較，不影響 id、Plan 或行為）。effect 名字、具名集合名單、配發器經第 5.4 節的讀取照樣算進 | 每個 `*Info`（含新的 `EffectInfo`、`NamedSetInfo`）的 `owner` 字串逐筆算進（現在只算一次名單）；schedule 的 `hookRoundLimit`、`AccessSet::deferredInserts` 也算進（舊的 Kernel 指紋不收） | owner 順序：每筆的 owner 都在指紋裡，owner 名單只是它們第一次出現的順序；owner 順序決定的是 id，id 已經在指紋裡（R-1 的 J-18 檢查 id 本身，`RegistryTests.cpp:43-62`） | 實作第 2 步在三個平台的 L1 各跑一次，值相同、且 J-18 在反序執行檔也通過，才寫進 golden |
+| J2 | 指紋本身的涵蓋（`CoverageTests.cpp:253`、`RegistryTests.cpp:123`、`:132`、`MessageCursorTests.cpp:519`、`ObserverTests.cpp:835`、`:932`、`InitialValueTests.cpp:583`、`:635`、`ConditionValueTests.cpp:92`、`HookFlushTests.cpp:509`） | 「Registry 指紋看得到每個欄位」：原本是為了兩端比對時，欄位不同會被發現（H-4） | 這些案例改成檢查測試側的指紋；它變成測試工具的自我檢查，不再是 Engine 的契約 | 無 | **只有一部分另有判定守著。** H-4 的用途在 `v8-arch-gyo2-authority-rollback` 第 6 步搬到權威，範圍改成權威自己定的決策資料：權威的 consistency fingerprint 只走 `collected.systems`／`collected.hooks`／`collected.observers` 與決策元件的 `InitialValue`（`ServerAuthorityStrategy.cpp:287-427`）。權威守的：條件的值（`ConsistencyTests.cpp:365`）、上限、Runs、寫入、hook 順序、observer 存取、`InitialValue`（`:475`）、逐項涵蓋（`:229`）；`authority_mutations.json` 的 `au-fp-*` 37 隻。**不再有兩端比對的欄位**（這是 authority-rollback 第 6 步留下的放寬，本批不改變）：Resource 的 threadBound、一般訊息的 capacity、事件型別名單、元件的 size／align、非決策 schedule 的選項、set 的 before／after（`git grep -n -i threadBound -- engine/modules/authority/src` 沒有命中）。這不是完整清單：決策 schedule 的 stage 列表與 sync point 名字、不寫決策資料的 System／hook／`InitialValue`、effects、named sets、配發器、關係也都不比（驗證者逐項讀 `ServerAuthorityStrategy.cpp:287-427`），同屬 authority-rollback 第 6 步留下的範圍 | 案例保留、改呼叫（讓測試側的指紋本身有人驗）；`ConditionValueTests` 的性質（值進 `Identity()`）另由權威 `:365` 守 |
 | J3 | J-55 的格式版本（`SpawnRejectTests.cpp:805`）、J-54 的 `version == 9U`、`RegistryTests.cpp:65`、`InitialValueTests.cpp:610`、`HookFlushTests.cpp:541` | 格式改了就換版本，舊值不會被當成新內容 | 拿掉：測試側的指紋只在同一個 commit 裡和 golden 比，沒有跨版本的讀者 | 無 | 不需要：版本的讀者（兩端比對）不存在。`-hook-flush-not-in-plan-bump-versions` 的「規則變了就升 Plan 版本」隨之退場（第 5.3 節） | J-55 一案刪除（只剩版本檢查；J-55 還有其他案例，`GYO_KERNEL_J_ENTRIES` 不受影響）；其餘案例只拿掉版本那一行 |
 | J4 | 不變性的等式：J-20 打亂容器（`SchedulerTests.cpp:170`）、`RegistryTests.cpp:94`、DI-KS 4／26／3（`RegistrationRoundTests.cpp:239`、`:283`、`:294`）、`InitialValueTests.cpp:647`、BU-3（`FinishRecord.cpp:92`） | D-1、DI-KS 3、4、26 | 同 J1（只剩 owner 名單的順序算不進） | 同 J1 | 同 J1 | 等式本身不改，只換成測試側的指紋；`rs-iv-fb5-sort-tiebreak-dropped`（改 `Registry.cpp`）照樣要被 `:647` 殺 |
 | J5 | Plan 報告的文字（`HookFlushTests.cpp:509`、`:918` 的報告部分；兩個報告案例見 J6） | 報告的格式（版本行、上限那一行的位置） | 拿掉：報告不存在了 | 無 | 不需要：沒有讀者。上限本身由 `Plan::hookRoundLimit` 直接讀 | 只刪讀報告文字的檢查 |
@@ -452,3 +452,24 @@ v8-arch-gyo2-registry-fingerprint
 | N11 | nit | #400 已合併；#401、#403、#404、#406 沒列 | 採用（第 11 節重查全部開著的 PR） |
 | N12 | nit | 估時沒含第 3、4 步；owner 順序怎麼發現；「值對照」不成立 | 採用（第 10、12 節） |
 | N13 | nit | `SchedulerShuffleProbe` 同型（範圍外） | 轉主會話（第 13.2 節），本批不做 |
+
+## 16. 第 4 步審查怎麼處理
+
+設計審查（Opus／high，給宣告與 git 範圍）：程式 blocker 0；流程 blocker 1、should 2、nit 6。純粹 Code Review（Fable／high，只給 git 範圍）：blocker 0、should 6、nit 5。
+
+| 來源 | 指出 | 處理 |
+|---|---|---|
+| 設計 blocker（流程） | 第 8.2 節列的 `cv-identity-no-value`、`cv-identity-always-value` 沒跑（選取腳本只找 TEST_CASE 內的改動，漏了案例外的輔助函式 `FingerprintOf`） | 補跑，2／2 killed（`mutations-s4.log`） |
+| 設計 should | 第 2 步的改判定的檢證（驗證者 Opus／high）沒有紀錄 | 補跑，結果在 dev_log |
+| 設計 should／純粹 S4 | `Fingerprint` 宣告在 `Plan.hpp`、`Text()` 定義在 `World.cpp` | 採用最小修法：`Text()` 改成 `Plan.hpp` 的 inline。把型別搬到 `Hash.hpp` 或獨立標頭（連同 authority 的 include、`ks-real-*` 3 隻的 `find`）轉主會話記後續 |
+| 設計 nit | `SchedulerTests.cpp` 檔頭還寫 Plan 匯出；`Relationship.hpp:85` 的理由寫到測試；`Plan.hpp` 的 `<cstddef>`；J-54 兩案改了標題；`Conditions.hpp` 換行寬度 | 採用（標題的偏離記進 dev_log；ctest 名稱是 `J-54:*` 前綴，不受影響） |
+| 純粹 N2 | J-54 golden 案留著沒用的 `none`、`t8` | 採用（刪掉，改成 `KERNEL_REQUIRE_OK(t5)`） |
+| 純粹 N3 | `<cstddef>` 與 `Registry.hpp` 連續空行 | 採用 |
+| 純粹 S1 | 「指紋看得到 X」的案例現在驗的是測試工具，單一欄位應直接讀公開讀取 | 不在本批：宣告第 7 節 J2 核准的是「案例保留、改呼叫」；改成直接斷言會改判定。轉主會話記後續 |
+| 純粹 S2 | golden 是不透明的 SHA-256，建議改成可 diff 的文字 dump（Golden Master） | 不在本批，轉主會話記後續（測試工具的設計） |
+| 純粹 S3 | `Relationships()` 沒有消費者，指紋也不收 | 不採用：使用者 12-01 #407 Q6 決定補這個讀取（消費者是 #407 的 `world_inspection` Module）；指紋不收關係表是使用者 11-29 #387 Q2 (B) |
+| 純粹 S5 | `NamedSetInfo` 不帶成員、`Sets()`／`NamedSets()` 同詞異義 | 不在本批：形狀是第 5.4 節本卡自判、已隨核准；改名碰既有公開名，轉主會話記後續 |
+| 純粹 S6 | 測試側 `Bytes` 是第三套編碼器，可改用 `Kernel::Hasher` | 不在本批：`Hasher` 對 `size_t` 的跨平台行為要另查，改了 golden 也要再重取；轉主會話記後續 |
+| 純粹 N1／設計 nit | `FillSystemInfos` 名不符實 | 不改（既有的名字，本批只多填三張表）；記後續 |
+| 純粹 N4、N5 | 指紋逐欄手寫、`"sees every field"` 言過其實；Kernel 自有條目靠字串辨認 | 不改（既有的案名與既有的 Kernel 常數），記後續 |
+
