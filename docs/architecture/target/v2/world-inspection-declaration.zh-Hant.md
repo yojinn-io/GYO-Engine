@@ -1,6 +1,6 @@
 # 事前宣告：維修通道 Module `world_inspection`（`v8-arch-gyo2-maintenance-channel-module`）
 
-更新：2026-12-01（修訂 1）。Owner：Kernel 線（GYO2 主會話開出的任務卡）。**狀態：Q1～Q6 已定（全照推薦，HANDOFF `v8-arch-gyo2-world-inspection-q1-q6`）；Q5、Q6 的 Kernel 改動併進 #402（#402 宣告修訂 4），本批沒有第 0 步。等動工前核准；核准前不改程式。實作要等 #402 合併（第 10 節）。**
+更新：2026-12-01（修訂 1；同日動工前核准）。Owner：Kernel 線（GYO2 主會話開出的任務卡）。**狀態：動工前核准（使用者 2026-12-01「#407 核准」，HANDOFF `v8-arch-gyo2-world-inspection-approved`；核准的是修訂 1，head `0c1fd10a`）。Q1～Q6 已定（HANDOFF `v8-arch-gyo2-world-inspection-q1-q6`）；Q5、Q6 的 Kernel 改動在 #402（修訂 4），本批沒有第 0 步。實作要等 #402 合併後 fetch＋merge `gyo2` 再開始（第 10 節）；不 rebase。**
 
 經過：
 - 修訂 0（eb35b44d）：照卡片寫，Q1～Q6 列 A／B／C 與推薦。
@@ -372,4 +372,5 @@ v8-arch-gyo2-maintenance-channel-module
   - S4（`worldEveryRounds` 是範圍外）：拿掉。`KernelSettings` 留著（World 的公開讀取），列進第 12.2 節。
   - S5（Q2 A 的代價）：補在第 5.8 節。
   - nit：輸出端預設等級（第 1 節）、佇列的主體、`initial_value` 沒有名字、`schema` 改名 `contract`、WI-2 不拉權威、Bevy 行號與 `flatten`、動態插入的時機、修訂 0 的舊句、2 小時的時間盒，都照改。
-- 動工前核准：等使用者在主會話核准（含第 8 節 LG-1 ④ 的判斷）。核准前不改程式；實作在 #402 合併後開始。
+- **動工前核准：使用者 2026-12-01，原話「#407 核准」（主會話轉來；HANDOFF `v8-arch-gyo2-world-inspection-approved`）。** 範圍：修訂 1 全文（head `0c1fd10a`），含第 12.2 節本卡自己判的各點，以及第 8 節「寫 Log 走既有入口 ④、LG-1 條文不改」（主會話同意本卡的判斷，使用者沒有另提意見）。本節這一行是核准後補記，宣告內容沒有改。
+- 實作：等 #402 合併；主會話通知後 `git fetch`＋`merge origin/gyo2`（不 rebase）再動工。
