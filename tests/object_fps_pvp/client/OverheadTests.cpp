@@ -185,3 +185,48 @@ TEST_CASE("client: overhead: a thing's own box does not hide its label; an eye i
                   "[pvp-overhead-eye-inside]");
     CHECK(object_fps_pvp::client::Occluded(Occluders{nullptr, leaf}, Math::Vec3{0.0F, 1.6F, -1.0F}, Math::Vec3{0.0F, 1.6F, 5.0F}));
 }
+
+TEST_CASE("client: overhead: the crosshair looks from the world camera through the middle of its picture") {
+    const C::ComputedCamera world = WorldCamera();
+    const Math::Vec3 eye{2.0F, 1.6F, -3.0F};
+    const auto ray = object_fps_pvp::client::CrosshairRay(world, At(eye));
+    REQUIRE_MESSAGE(ray.has_value(), "[pvp-overhead-crosshair-ray]");
+    // Straight ahead (+Z at yaw 0), a unit vector, from the eye (its near plane).
+    CHECK(ray->direction.x == doctest::Approx(0.0F).epsilon(1e-4));
+    CHECK(ray->direction.y == doctest::Approx(0.0F).epsilon(1e-4));
+    CHECK_MESSAGE(ray->direction.z == doctest::Approx(1.0F), "[pvp-overhead-crosshair-ray] ahead");
+    CHECK(Math::Distance(ray->origin, eye) < 0.1F);
+    const C::ComputedCamera none = C::Compute(C::Camera{}, C::Projection{C::PerspectiveProjection{}}, nullptr);
+    CHECK_FALSE(object_fps_pvp::client::CrosshairRay(none, At(eye)).has_value());
+}
+
+TEST_CASE("client: overhead: the crosshair rests on the nearest of the walls, the scene's boxes and the bodies") {
+    using object_fps_pvp::client::AimedAt;
+    using object_fps_pvp::client::AimShape;
+    const Math::Ray ray{{0.0F, 1.6F, 0.0F}, {0.0F, 0.0F, 1.0F}};
+    // A standing body 10 m ahead (a capsule from the hips to the neck), whose id is 7.
+    const std::vector<AimShape> one{AimShape{{0.0F, 1.0F, 10.0F}, {0.0F, 1.7F, 10.0F}, 0.25F, 7}};
+    CHECK_MESSAGE(AimedAt(ray, 150.0F, {}, one) == 7, "[pvp-overhead-aim-body] on the body");
+    // Beside it: nothing.
+    const std::vector<AimShape> beside{AimShape{{0.6F, 1.0F, 10.0F}, {0.6F, 1.7F, 10.0F}, 0.25F, 7}};
+    CHECK_MESSAGE(AimedAt(ray, 150.0F, {}, beside) == 0, "[pvp-overhead-aim-miss]");
+    // Beyond the range: nothing.
+    CHECK(AimedAt(ray, 5.0F, {}, one) == 0);
+    // A wall in front hides it: no one is aimed at.
+    const P::BoxSet wall = Walls({Math::Aabb{{-2.0F, 0.0F, 5.0F}, {2.0F, 3.0F, 5.5F}}});
+    CHECK_MESSAGE(AimedAt(ray, 150.0F, Occluders{&wall, {}}, one) == 0, "[pvp-overhead-aim-wall]");
+    // A scene box whose face is the wall's face (both met at exactly 5 m): the wall.
+    const std::vector<OccluderBox> flush{OccluderBox{P::Cuboid{{0.5F, 1.0F, 0.25F}}, P::Pose{{0.0F, 1.0F, 5.25F}, {}}, 103}};
+    CHECK_MESSAGE(AimedAt(ray, 150.0F, Occluders{&wall, flush}, {}) == 0, "[pvp-overhead-aim-tie] at one distance the wall");
+    // The wall behind it does not.
+    const P::BoxSet far = Walls({Math::Aabb{{-2.0F, 0.0F, 20.0F}, {2.0F, 3.0F, 20.5F}}});
+    CHECK(AimedAt(ray, 150.0F, Occluders{&far, {}}, one) == 7);
+    // Two bodies one behind the other: the one in front.
+    const std::vector<AimShape> two{AimShape{{0.0F, 1.0F, 20.0F}, {0.0F, 1.7F, 20.0F}, 0.25F, 8},
+                                    AimShape{{0.0F, 1.0F, 10.0F}, {0.0F, 1.7F, 10.0F}, 0.25F, 7}};
+    CHECK_MESSAGE(AimedAt(ray, 150.0F, {}, two) == 7, "[pvp-overhead-aim-front]");
+    // A scene box (a target, a door) is aimed at as its owner, and hides what is behind it.
+    const std::vector<OccluderBox> box{OccluderBox{P::Cuboid{{0.5F, 1.0F, 0.2F}}, P::Pose{{0.0F, 1.0F, 6.0F}, {}}, 103}};
+    CHECK_MESSAGE(AimedAt(ray, 150.0F, Occluders{nullptr, box}, one) == 103, "[pvp-overhead-aim-box]");
+    CHECK(AimedAt(ray, 150.0F, Occluders{nullptr, box}, {}) == 103);
+}
