@@ -94,7 +94,7 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
   - Lavapipe（Xvfb）的 `gpu` 15／15。
   - network 標籤：`match`、`match_load_threads` 過；`match_process`、`gateway_client` 因為主機 configure 時 go 不在 PATH 而沒跑成（ctest 的 go 路徑是空的），照 ctest 的命令手動帶 `~/Workspace/Runtime/go/bin/go` 跑：兩個都過；Go `services/...` 全過。
   - 突變（D184：這一輪的改動與合併時解的衝突、被改的測試、新加的一條 `pvp-ws-training-ak-not-placed`）：5／5 killed（`mutant-selection3.txt`、主機的 `mutations-linux.log`）。
-  - L1：（填）
+  - L1：`eb5cf68b`（run 46653228497）linux-x64、macos-arm64、windows-x64 success，CI gate success。
 
 ## 和宣告不同、或是規則的選擇（給使用者知道）
 
