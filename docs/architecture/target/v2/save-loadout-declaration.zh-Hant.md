@@ -20,6 +20,8 @@
 
 修訂 8（2026-12-01）：照主會話轉來的三件決定改：(1) **B1 解除**（`v8-arch-gyo2-i1-b-lifted`，使用者原話「照建議」）：三批之間可插別批，存檔批第 2 步仍等 I2 合併——開頭、第 2、10、12 節改；(2) **商人另開一批、排在存檔批之後**（`v8-arch-gyo2-merchant-placement`，主會話判）——第 6.9、13 節改；(3) **斷線保留座位**（`v8-arch-gyo2-disconnect-keep-seat`，使用者推翻「斷線刪玩家、物品一起刪」的方向，由 #406 先寫宣告）：本宣告裡依賴「斷線＝刪玩家」的條目標「待 #406 定案後對齊」，列在新的第 6.11 節，**不在本宣告先定新規則**。另：I1 不修孤兒物品、但保留「清單用一次」（`v8-arch-gyo2-i1-gap1-deferred`）——第 6.3、6.10、13 節照改。
 
+**動工前核准**（2026-12-01，HANDOFF `v8-arch-gyo2-save-loadout-approved`；使用者在 side chat 的原話「照建議」，side chat 呈 A 核准／B 等 #406 一起核准、推薦 A，主會話轉告）：核准修訂 8（head `3fb1ef6e`），六個決策點 A1、B2、C1、D2、E1、G1。(a) 第 1 步 net 的範圍包含 `engine/modules/net/**`、`tests/common/net/**`、`net_mutations.json`（net Module 測自己的機制，同一層；第 10 節 S8 的確認）。(b) 第 6.11 節依賴「斷線＝刪玩家」的條目**不在這次核准內**，#406 定案、本宣告對齊後再交核准。使用者知情：「入座後收據還沒寫進磁碟時 Client 當掉 → 身上一份、倉庫一份」的複製路在本設計就存在，要等 #406 Q6 才堵上。照 B2：先做第 1 步 net，第 2 步起等 I2 合併。
+
 出處：HANDOFF `v8-arch-gyo2-save-loadout-rules`、`-inventory-settlement`、`-inventory-i1-b`、`-inventory-i1-approved`（G1、H1）、`-inventory-i1-d`、`-weapon-switch-review-7`、`-unarmed-punch-a4-holster`、`-mode-config-u3`、`-authority-hash-not-fixed-needs`；統合宣告 `inventory-integration-declaration.zh-Hant.md`（#390 分支）S2、S3、S4、S5、S7、第 2.2 節；I1 宣告 `inventory-i1-declaration.zh-Hant.md` 第 3.4 節。
 
 ---
