@@ -51,7 +51,13 @@ Owner：CI（GYO2 重構主會話開的任務卡）。分支 `claude/gyo2-ci-dow
 
 - dispatch run 46658225522（head `e8420aac`）：linux-x64、windows-x64、macos-arm64 都 success，CI gate success。scope job 的 `unittest discover`（含新的 6 案）通過。
 - 三個平台都是「Cache not found for input keys: downloads-v1-…」→ 下載 → configure 成功 → 「Cache saved with key: downloads-v1-…」，每筆約 46～47 MB。Annotation 只有既有的兩種 notice（warning gate 的基準高於實際、macOS runner 排隊），沒有新的 warning。
-- 命中的確認：見「第二次 dispatch」。
+
+## 第二次 dispatch（快取命中）
+
+- run 46668056163（head `5a5c8c2f`，只多 dev_log）：三個平台都 success，CI gate success。
+- 三個平台都是「Cache restored from key: downloads-v1-…」、「Using the restored sccache-v0.18.0-….tar.gz.」，「Save the pinned downloads」skipped（已命中，不存）。
+- Windows、macOS 整個 job 的 `[download N% complete]` 是 0 行；Linux 的 379 行全部在 core baseline 的步驟（設計上不快取），主 configure 是 0 行。
+- Annotation 只有既有的兩種 notice。
 
 ## 在 CI 模擬下載失敗
 
