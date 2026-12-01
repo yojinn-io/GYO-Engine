@@ -1,6 +1,6 @@
 # 事前宣告：`RegistryFingerprint()` 移出 Engine（`v8-arch-gyo2-registry-fingerprint`）
 
-更新：2026-12-01（修訂 3）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：動工前核准（使用者 2026-12-01，HANDOFF `v8-arch-gyo2-registry-fingerprint-approved`；修訂 5，head `682c3cc5`）。實作第 0～3 步完成（dev_log [2026_12_01_gyo2_registry_fingerprint.zh-Hant.md](../../../dev_logs/2026_12_01_gyo2_registry_fingerprint.zh-Hant.md)）；第 4 步（審查）與 L1 等主會話轉來「繼續」。**
+更新：2026-12-01（修訂 3）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：動工前核准（使用者 2026-12-01，HANDOFF `v8-arch-gyo2-registry-fingerprint-approved`；修訂 5，head `682c3cc5`）。實作第 0～4 步完成（dev_log [2026_12_01_gyo2_registry_fingerprint.zh-Hant.md](../../../dev_logs/2026_12_01_gyo2_registry_fingerprint.zh-Hant.md)）；L1 三平台通過（run 46615930578，`ac8fc6ed`）。等合併前核准。**
 
 經過：
 - 修訂 0（bd527be3）：照卡片寫，Q1 列 A／B1／B2／C 四個選項。

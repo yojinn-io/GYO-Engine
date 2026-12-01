@@ -37,4 +37,5 @@ Owner：Kernel（GYO2 主會話開的任務卡）。分支 `claude/gyo2-registry
 
 ## L1
 
-TODO
+- dispatch run 46615930578（head `ac8fc6ed`）：linux-x64、windows-x64、macos-arm64 都 success，CI gate success。golden（Registry 6、Plan 4）在三個平台與反序連結的執行檔都通過，gcc-14 由 linux-x64 驗。
+- 先前在 `10e052e1` dispatch 的 run 46610302758：linux-x64 success；windows-x64、macos-arm64 被上面那一輪的 dispatch 取消（同一個 concurrency group）。
