@@ -1565,9 +1565,9 @@
     "authority-module-declaration 4.3",
     "net-module-declaration D-11"
    ],
-   "file": "engine/modules/authority/include/engine/authority/Registrations.hpp",
-   "find": "inline constexpr DataOps kComponentOps{&ComponentIdIn<T>, &RegisterComponent<T>, &ComponentInRollback<T>, &ComponentDigest<T>,\n                                       &RecordComponentInput<T>};",
-   "replace": "inline constexpr DataOps kComponentOps{&ComponentIdIn<T>, &RegisterComponent<T>, &ComponentInRollback<T>, &ComponentDigest<T>};",
+   "file": "engine/modules/authority/src/Registrations.cpp",
+   "find": "        if (data_->ops->recordInput != nullptr && data_->options.rollback == RollbackChoice::Rollback) data_->ops->recordInput(rollback_);",
+   "replace": "        static_cast<void>(rollback_);",
    "target": "gyo_authority_tests",
    "cases": "authority registrations: a component decision input*",
    "expect": "\\[au\\-component\\-input\\-history\\-on\\-behalf\\]"
@@ -1600,6 +1600,34 @@
    "target": "gyo_authority_tests",
    "cases": "authority checks: AU-E5 accepts a Tick writer*",
    "expect": "\\[au\\-tick\\-writer\\-registered\\]"
+  },
+  {
+   "id": "au-relationship-source-not-registered",
+   "what": "a relationship's source registered through authority.Component<T> does not go into the kernel as the kernel's relationship (v8-arch-gyo2-inventory-i1, impl-q1-q2)",
+   "guards": [
+    "inventory-i1-declaration 3.3",
+    "authority DI-A 11"
+   ],
+   "file": "engine/modules/authority/include/engine/authority/Registrations.hpp",
+   "find": "        r.Relationship<T>();\n",
+   "replace": "        static_cast<void>(r);\n",
+   "target": "gyo_authority_tests",
+   "cases": "authority registrations: a relationship's source*",
+   "expect": "\\[au\\-relationship\\-in\\-kernel\\]"
+  },
+  {
+   "id": "au-relationship-source-not-digested",
+   "what": "the digest does not take a relationship source's values (v8-arch-gyo2-inventory-i1, impl-q1-q2)",
+   "guards": [
+    "inventory-i1-declaration 3.3",
+    "authority DI-A 12"
+   ],
+   "file": "engine/modules/authority/include/engine/authority/Registrations.hpp",
+   "find": "    for (const Kernel::EntityId entity : world.Keys<T>()) {\n        Kernel::Hasher h;\n        HashValue(h, *world.Get<T>(entity));",
+   "replace": "    for (const Kernel::EntityId entity : world.Keys<T>()) {\n        if constexpr (Kernel::kRelationshipSource<T>) continue;\n        Kernel::Hasher h;\n        HashValue(h, *world.Get<T>(entity));",
+   "target": "gyo_authority_tests",
+   "cases": "authority registrations: a relationship's source*",
+   "expect": "\\[au\\-relationship\\-digest\\]"
   }
  ]
 }
