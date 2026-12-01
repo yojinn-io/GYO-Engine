@@ -866,6 +866,6 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
   - `save.json` 不認得的鍵不擋（宣告沒寫；`result` 表照宣告嚴格讀）。
   - `RulesDigest` 的標記從 `rules/4` 升為 `rules/5`（多收 `result` 表）。
   - 沒有測試蓋到「被拒件那次寫檔失敗、由撤離補寫」的分支（要讓第一次寫失敗得改目錄權限，Windows 上做不到）。
-- **第 4 步** `0895d79a`（實作者：general-purpose、Opus／medium）：撤掉 D7（C++、Go、測試、突變 15 條刪、`sv-` 5 條加），大廳戰績改讀本機存檔。Mac：logic 81／81、world 129／129、client 89（2 件 network skipped）、`go test ./...` 全過、新增 ctest `match_saves_unknown` 過。第 8.3 節補列三處隨功能刪掉的判定；`[pvp-gw-e2e-saved]`（network）到第 3 步之前是紅的。
+- **第 4 步** `0895d79a`（實作者：general-purpose、Opus／medium）：撤掉 D7（C++、Go、測試、突變 15 條刪、`sv-` 5 條加），大廳戰績改讀本機存檔。Mac：logic 81／81、world 129／129、client 89（2 件 network skipped）、`go test ./...` 全過、新增 ctest `match_saves_unknown` 過。第 8.3 節補列三處隨功能刪掉的判定；`[pvp-gw-e2e-saved]`（network）到第 3 步之前是紅的。 Linux（`c446740c`）：`ci-linux` 278／278（多了 `match_saves_unknown`）、建置警告 0；突變 `sv-lobby-*` 5／5 被殺。Go 測試只在 Mac 跑（Linux 主機沒有 go 工具鏈）。
 - **第 3 步**：K1 要建出貨的 `rules/seat_*.json`，`hold_seconds` 的出貨值要先問使用者（第 17.10 節），問到之前不動 K1。
 
