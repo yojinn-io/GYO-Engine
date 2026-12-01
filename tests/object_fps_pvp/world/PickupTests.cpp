@@ -447,7 +447,7 @@ TEST_CASE("world: pickups: a pickup point's data and the set's settings are chec
     // The set's settings and a door's reach: positive metres.
     const auto& shipped = *ShippedContent();
     const auto mode = [](const std::string& sets) {
-        return ModeText("p", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json"})", sets, R"(["pvp_training_v1"])");
+        return ModeText("p", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json", "seat": "rules/seat_rules.json"})", sets, R"(["pvp_training_v1"])");
     };
     {
         ModeFolder fine;

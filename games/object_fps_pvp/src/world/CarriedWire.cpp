@@ -109,17 +109,30 @@ N::Codec<CarriedOut> CarriedOutCodec() {
             [](N::NetReader& r, CarriedOut& v) { return r.Value(v.request) && ReadRefused(r, v.refused) && ReadItems(r, v.items); }, 1};
 }
 
+// Neither has a field on the wire (LeftMatch's Peer is the recipient's; a Client reads 0).
+N::Codec<LeaveMatch> LeaveMatchCodec() {
+    return {[](N::NetWriter&, const LeaveMatch&) {}, [](N::NetReader&, LeaveMatch&) { return true; }, 1};
+}
+
+N::Codec<LeftMatch> LeftMatchCodec() {
+    return {[](N::NetWriter&, const LeftMatch&) {}, [](N::NetReader&, LeftMatch&) { return true; }, 1};
+}
+
 void RegisterCarriedWire(GYO::Engine::Orchestration::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
     r.Message<HandInCarried>({.name = "HandInCarried"});
     r.Message<CarriedReceived>({.name = "CarriedReceived"});
     r.Message<CarriedOut>({.name = "CarriedOut"});
     r.Message<EndRound>({.name = "EndRound"});
+    r.Message<LeaveMatch>({.name = "LeaveMatch"});
+    r.Message<LeftMatch>({.name = "LeftMatch"});
     N::NetEntry net(setup);
     net.ClientMessage<HandInCarried>("HandInCarried", HandInCarriedCodec());
     net.ServerMessage<CarriedReceived>("CarriedReceived", CarriedReceivedCodec(),
                                        [](const CarriedReceived& m) -> std::optional<K::EntityId> { return m.peer; });
     net.ServerMessage<CarriedOut>("CarriedOut", CarriedOutCodec(), [](const CarriedOut& m) -> std::optional<K::EntityId> { return m.peer; });
+    net.ClientMessage<LeaveMatch>("LeaveMatch", LeaveMatchCodec());
+    net.ServerMessage<LeftMatch>("LeftMatch", LeftMatchCodec(), [](const LeftMatch& m) -> std::optional<K::EntityId> { return m.peer; });
 }
 
 } // namespace object_fps_pvp::world

@@ -321,6 +321,7 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
 | R 是 U 已結算的 `request` | **重送原本的 `CarriedOut`**，然後關這條連線（`CarriedOut` 收到、寫檔前當掉 → 重開拿得回結果；第 17.5 節） |
 | R 是 U 的進場 `request`，U 的角色 P 是它的 `entryPlayer` | **接手**：`PeerControls` 指向 P、P 離開空座位、保留 −1；回原收據 `intact = true`（收據丟了、斷線重連、當機重開都走這一列；第 17.2 節） |
 | U 有角色、R 不同（新的 R′） | U **已放棄 P**（取消重連後再進來、同一帳號另一台機器）：`Depart(P)`（物品照 Q4 刪）、記「已離開」、回拒絕「left the match」並關這條連線（第 17.2 節；不再整份移進倉庫） |
+| U 已結算、用新的 R′ | 記「已離開」、拒絕（#406 第 4.5 節末段、第 8 節；3b 實作時對齊） |
 | 其他（U 沒有角色、沒離開過） | 存成 P 的待用清單 |
 | U 已離開這一局（保留逾時、主動離開） | 到不了這裡：admission 就拒絕「left the match」（Q2 A，第 17.2 節） |
 
@@ -875,4 +876,11 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
   3. `waitForHandIn = false`（測試與 A/B）時 Client 仍會上繳：這個使用者第一次上繳的 R 記成他現有角色的進場 request、回 `intact = false`、清單不用。
   4. `entry.hold_seconds` 在 3a 寫 0（`seat` 表是 3b）；3b 改成從表抄。
   5. 3a 沒有空座位，兩處暫代、3b 換掉：R 已用但角色已被刪 → 關連線（代替 admission 拒絕「left the match」）；同一使用者兩條連線同一幀都上繳 → 後者關連線。
+- **第 3 步 3b（K1）**（實作者：general-purpose、Opus／high）：`seat` 表（`rules/seat_rules.json`，`hold_seconds` 0，兩個模式共用）、空座位與保留計數、`ExpireVacantSeats`、`Depart`、接手等上繳確認、`LeaveMatch`／`LeftMatch` 與 `LeaveOnRequest`、Client 從 `seat` 表抄 `entry.hold_seconds`；3a 的兩處暫代換成正式規則；3a 在 Linux 存活的 3 件突變補強測試後被殺。Mac：logic 83／83、world 162／162、client 105／105、`ctest -R object_fps_pvp` 19／19（含 network）、警告 0。A/B：權威 digest 相同，`report` 只多了協議雜湊、`m LeftMatch`、三行 `one-end-only`。卡片自判：
+  - A：「已離開」只在 `waitForHandIn = true` 時記（`false` 是 I1 的行為，給既有測試與 A/B；`[pvp-screen-reconnects]` 期望不改）。
+  - B：`hold_seconds = 0` 時連線結束的那一幀就離場（`TicksFor(0)` 至少 1，照字面會保留 1 tick）。
+  - C：已結算的使用者用新的 R′ → 記「已離開」、拒絕（照 #406；第 6.3 節的表已補）。
+  - 已離開的使用者還開著的連線再上繳 → 直接關；還在等接手的連線送 `LeaveMatch` → 取消等待、記「已離開」，`vacant` 的角色到保留逾時才離場；「回拒絕 left the match」＝關連線、log 寫理由（net 的 `Close` 帶不了理由，admission 的拒絕帶得到）。
+  - 3a 的暫代案例 `a player gone with its connection is not made again from its list` 改寫成「保留 0.25 秒逾時後再連 → admission 拒絕」（3a 自己加的案例，不是 gyo2 既有判定）；`[sv-list-used-once]` 的性質照判。
+  - 突變：`ks-` 17 件；8 件因程式移動跟上 find（性質不變）。另有 4 件的 find 不再剛好命中一次（`pvp-solo-game-number-fixed`、`pvp-seat-before-walls`、`pvp-mode-not-followed`、`sv-solo-deaths-not-added`），其中至少兩件是本批第 2 步造成，K4 修。
 

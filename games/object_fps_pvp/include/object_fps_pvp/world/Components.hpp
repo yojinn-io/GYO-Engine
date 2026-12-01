@@ -15,6 +15,7 @@
 #include "object_fps_pvp/sim/LifeState.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 
@@ -255,6 +256,8 @@ struct GameRules final {
     sim::MovementRules movement;
     sim::DamageRules damage;
     sim::DeathRules death;
+    // How long the Match keeps a seat whose connection ended (SeatPlayers, ExpireVacantSeats).
+    sim::SeatRules seat;
     // The game's weapons and items (GameContent's: the same for every mode). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;

@@ -221,20 +221,44 @@ inline K::SystemResult WriteEndRounds(K::ResMut<EndRounds> ends, K::MessageWrite
     return {};
 }
 
-// A Match description with the test's EndRounds (in Main/PreUpdate: SettleRounds reads them in the same frame).
+// The LeaveMatch messages a test writes at a Match as if its connections sent them (a Resource of a test's Match):
+// WriteLeaves writes each once, as net's FromPeer (the Peer and its user), without the network.
+struct Leaves final {
+    std::vector<N::FromPeer<PW::LeaveMatch>> sent;
+};
+inline void HashValue(K::Hasher&, const Leaves&) {}
+
+inline K::SystemResult WriteLeaves(K::ResMut<Leaves> leaves, K::MessageWriter<N::FromPeer<PW::LeaveMatch>> writer) {
+    if (leaves.Read().sent.empty()) return {};
+    for (const N::FromPeer<PW::LeaveMatch>& leave : leaves.Read().sent) writer.Send(leave);
+    leaves->sent.clear();
+    return {};
+}
+
+// A Match description with the test's EndRounds and Leaves (in Main/PreUpdate: SettleRounds and LeaveOnRequest read
+// them in the same frame).
 inline O::WorldDescription WithEndRounds(O::WorldDescription world) {
     world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
         inner(setup);
         setup.Registrar().Resource<EndRounds>({.name = "test.EndRounds"});
+        setup.Registrar().Resource<Leaves>({.name = "test.Leaves"});
+        const auto mount = [] {
+            K::Mount pre;
+            pre.schedule = std::string(O::DefaultSchedules::frame);
+            pre.stage = std::string(O::DefaultSchedules::preUpdate);
+            return pre;
+        };
         K::SystemOptions write;
         write.name = "test.WriteEndRounds";
-        K::Mount mount;
-        mount.schedule = std::string(O::DefaultSchedules::frame);
-        mount.stage = std::string(O::DefaultSchedules::preUpdate);
-        write.mounts.push_back(std::move(mount));
+        write.mounts.push_back(mount());
         setup.Registrar().AddSystem<&WriteEndRounds>(std::move(write));
+        K::SystemOptions leave;
+        leave.name = "test.WriteLeaves";
+        leave.mounts.push_back(mount());
+        setup.Registrar().AddSystem<&WriteLeaves>(std::move(leave));
         setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             w.SetResource(EndRounds{});
+            w.SetResource(Leaves{});
             return {};
         });
     };
@@ -324,6 +348,26 @@ inline K::EntityId PlayerOf(K::World& world, const std::uint64_t userId) {
 
 inline N::NetTime Ms(const std::int64_t ms) { return std::chrono::milliseconds(ms); }
 
+// The shipped content with every mode's seat rules holding a seat for seconds (the tests' own value: the shipped
+// hold_seconds is decided apart; the rules digest is the shipped one, so both ends built from it agree).
+inline std::shared_ptr<const PW::GameContent> HoldContent(const double seconds) {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (PW::ModeContent& mode : content->modes) mode.seat.holdSeconds = seconds;
+    return content;
+}
+
+// The items of a World that nobody holds and that do not lie on the ground (disconnect-keep-seat declaration 4.9): a
+// path that removes a holder leaves none.
+inline std::vector<K::EntityId> OrphanItems(K::World& world) {
+    std::vector<K::EntityId> orphans;
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<PW::Item>(id) != nullptr && world.Get<PW::ItemIn>(id) == nullptr && world.Get<PW::OnGround>(id) == nullptr) {
+            orphans.push_back(id);
+        }
+    }
+    return orphans;
+}
+
 // A Match and clientCount Clients over memory links (a fixed delay of two Advance calls each way), one frame each a
 // step.
 struct Session {
@@ -391,7 +435,7 @@ struct ModeFolder {
         std::filesystem::create_directories(root / "modes");
         std::filesystem::create_directories(root / "rules");
         for (const char* table : {"movement_rules.json", "damage_rules.json", "death_rules.json", "result_write_back.json",
-                                  "result_no_write_back.json"}) {
+                                  "result_no_write_back.json", "seat_rules.json"}) {
             std::filesystem::copy_file(std::filesystem::path(PVP_CONTENT_ROOT) / "rules" / table, root / "rules" / table);
         }
     }
@@ -418,7 +462,7 @@ struct ModeFolder {
 
 // The shipped core PvP's rule tables (modes/core_pvp.json's rules).
 inline const std::string kShippedRules =
-    R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json"})";
+    R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json", "seat": "rules/seat_rules.json"})";
 
 // A mode file's text.
 inline std::string ModeText(const std::string& id, const std::string& rules = kShippedRules,

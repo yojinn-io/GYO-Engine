@@ -1628,7 +1628,8 @@ K::SystemResult NoteCarriedReplies(K::MessageReader<PW::CarriedReceived> receipt
 
 // Which game the screen is and where it goes back to: the Gateway's room the lobby leaves (multiplayer), the player's
 // save and whether its mode writes the game's result back (sim::ResultRules); multiplayer's hand-in: its seconds
-// (client.json's hand_in), the user it plays as and the Gateway it came through (the save's entry).
+// (client.json's hand_in), the user it plays as, the Gateway it came through and how long its mode's Match keeps a seat
+// (sim::SeatRules: the save's entry).
 struct GameOrigin final {
     Screen screen = Screen::MultiGame;
     std::uint64_t room = 0;
@@ -1640,6 +1641,7 @@ struct GameOrigin final {
     PW::HandInSeconds handIn;
     std::uint64_t user = 0;
     std::string gateway;
+    double holdSeconds = 0.0;
 };
 void HashValue(K::Hasher&, const GameOrigin&) {}
 
@@ -1973,7 +1975,7 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
                 return {};
             }
         } else {
-            SaveEntry written{entry->request, sim->matchId, origin->user, EntryAddress{}, 0.0, false};
+            SaveEntry written{entry->request, sim->matchId, origin->user, EntryAddress{}, origin->holdSeconds, false};
             if (origin->room != 0) {
                 written.where = EntryRoom{origin->room, origin->gateway};
             } else if (origin->connect) {
@@ -1981,7 +1983,6 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
                     written.where = EntryAddress{address->ToString()};
                 }
             }
-            // hold_seconds: the mode's seat rules give it (part 3b); none yet, so 0 (no seat is kept).
             const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) { now.entry = written; });
             if (!changed) {
                 LeaveGame(request.Get(), "対戦に入れません: " + SaveText(changed.error()));
@@ -2621,7 +2622,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
     GameOrigin origin{change.screen, change.room, SavePath(dataDirectory), options.content->game->modes[mode].result.writeBack, change.map,
-                      change.connect, options.content->game, start->config.handIn, user, start->gateway.ToString()};
+                      change.connect, options.content->game, start->config.handIn, user, start->gateway.ToString(),
+                      options.content->game->modes[mode].seat.holdSeconds};
     SoloEntry entry{change.carried};
     const EntryCarried multiEntry = change.entry.value_or(EntryCarried{});
     const std::size_t played = ArenaOf(change, options);

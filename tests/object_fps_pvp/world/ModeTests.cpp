@@ -45,9 +45,9 @@ TEST_CASE("world: a mode file reads; a second mode with other rules has another 
                                      R"( "sprint_speed_scale": 1.0, "hold_jump": true})");
     // The same values as core_pvp written otherwise (CRLF, other spaces): the digest does not see the bytes.
     folder.Modes({{"a.json", ModeText("core_pvp")},
-                  {"b.json", "{\r\n  \"arenas\": [],\r\n \"sets\": {},  \"rules\": {\"death\": \"rules/death_rules.json\", \"result\": \"rules/result_write_back.json\", \"damage\": \"rules/damage_rules.json\", \"movement\": \"rules/movement_rules.json\"},\r\n"
+                  {"b.json", "{\r\n  \"arenas\": [],\r\n \"sets\": {},  \"rules\": {\"death\": \"rules/death_rules.json\", \"result\": \"rules/result_write_back.json\", \"seat\": \"rules/seat_rules.json\", \"damage\": \"rules/damage_rules.json\", \"movement\": \"rules/movement_rules.json\"},\r\n"
                              "\"version\": 1, \"id\": \"copy\", \"name\": \"N\"}\r\n"},
-                  {"c.json", ModeText("slow", R"({"movement": "rules/slow.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json"})", "{}", R"(["pvp_training_v1"])")}});
+                  {"c.json", ModeText("slow", R"({"movement": "rules/slow.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json", "seat": "rules/seat_rules.json"})", "{}", R"(["pvp_training_v1"])")}});
     std::string error;
     const auto modes = Load(folder, error);
     REQUIRE_MESSAGE(modes.has_value(), error);
@@ -80,7 +80,7 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
         ModeFolder folder;
         folder.Write("rules/movement.json", movement);
         folder.Write("rules/death.json", tables.death);
-        std::string rules = R"({"movement": "rules/movement.json", "death": "rules/death.json", "result": "rules/result_write_back.json")";
+        std::string rules = R"({"movement": "rules/movement.json", "death": "rules/death.json", "result": "rules/result_write_back.json", "seat": "rules/seat_rules.json")";
         if (damage) {
             folder.Write("rules/damage.json", *damage);
             rules += R"(, "damage": "rules/damage.json")";
@@ -151,8 +151,8 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
 TEST_CASE("world: a mode without damage rules plays with none; a mode's damage rules are read from their file") {
     ModeFolder folder;
     folder.Write("rules/soft.json", R"({"version": 1, "fall_damage": {"safe_height": 2.5, "points_per_metre": 40}})");
-    folder.Modes({{"a.json", ModeText("none", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json"})")},
-                  {"b.json", ModeText("soft", R"({"movement": "rules/movement_rules.json", "damage": "rules/soft.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json"})")}});
+    folder.Modes({{"a.json", ModeText("none", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json", "seat": "rules/seat_rules.json"})")},
+                  {"b.json", ModeText("soft", R"({"movement": "rules/movement_rules.json", "damage": "rules/soft.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json", "seat": "rules/seat_rules.json"})")}});
     std::string error;
     const auto modes = Load(folder, error);
     REQUIRE_MESSAGE(modes.has_value(), error);
@@ -216,8 +216,8 @@ TEST_CASE("world: a mode that names an unknown rule kind, set or arena, no movem
             "no rule kind 'weapons'");
     refused({{"a.json", ModeText("a", "{}")}}, "no movement rules");
     refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json"})")}}, "no death rules");
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json"})", R"({"lockers": {}})")}}, "no gameplay set 'lockers'");
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json"})", "{}", R"(["no_such_arena"])")}},
+    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json", "seat": "rules/seat_rules.json"})", R"({"lockers": {}})")}}, "no gameplay set 'lockers'");
+    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json", "seat": "rules/seat_rules.json"})", "{}", R"(["no_such_arena"])")}},
             "no installed arena has the id 'no_such_arena'");
     refused({{"a.json", ModeText("same")}, {"b.json", ModeText("same")}}, "another installed mode has the id 'same'");
     refused({{"a.json", ModeText(std::string(65, 'a'))}}, "id is 1 to 64 characters");
@@ -229,7 +229,7 @@ TEST_CASE("world: a mode that names an unknown rule kind, set or arena, no movem
 
 TEST_CASE("world: which arenas a mode plays is one question to the content: every choice asks GameContent::Plays") {
     ModeFolder folder;
-    folder.Modes({{"a.json", ModeText("all")}, {"b.json", ModeText("one", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json"})", "{}", R"(["pvp_corners_v1"])")}});
+    folder.Modes({{"a.json", ModeText("all")}, {"b.json", ModeText("one", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json", "seat": "rules/seat_rules.json"})", "{}", R"(["pvp_corners_v1"])")}});
     std::string error;
     auto modes = Load(folder, error);
     REQUIRE_MESSAGE(modes.has_value(), error);
@@ -349,7 +349,7 @@ TEST_CASE("world: result: a mode without result rules does not load; a result ta
         CHECK_FALSE_MESSAGE(modes.has_value(), "[sv-result-refused] " << table);
         for (const std::string& part : expected) CHECK_MESSAGE(error.find(part) != std::string::npos, "[sv-result-refused] " << error);
     };
-    const std::string named = R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result.json"})";
+    const std::string named = R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result.json", "seat": "rules/seat_rules.json"})";
     refused(R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})", "{}", {"no result rules"});
     refused(named, R"({"version": 2, "write_back": true})", {"rules/result.json", "version"});
     refused(named, R"({"version": 1})", {"rules/result.json", "write_back"});
@@ -358,7 +358,7 @@ TEST_CASE("world: result: a mode without result rules does not load; a result ta
     // The two shipped tables read as they say.
     for (const auto& [file, writeBack] : {std::pair<std::string, bool>{"rules/result_write_back.json", true}, {"rules/result_no_write_back.json", false}}) {
         ModeFolder folder;
-        folder.Modes({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": ")" + file + "\"}")}});
+        folder.Modes({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "seat": "rules/seat_rules.json", "result": ")" + file + "\"}")}});
         std::string error;
         const auto modes = Load(folder, error);
         REQUIRE_MESSAGE(modes.has_value(), error);
@@ -371,7 +371,7 @@ TEST_CASE("world: result: write_back is in the rules digest; a Client whose mode
         ModeFolder folder;
         folder.Write("rules/result.json", std::string(R"({"version": 1, "write_back": )") + (writeBack ? "true" : "false") + "}");
         folder.Modes({{"a.json", ModeText("core_pvp", R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json",)"
-                                                      R"( "death": "rules/death_rules.json", "result": "rules/result.json"})")}});
+                                                      R"( "death": "rules/death_rules.json", "result": "rules/result.json", "seat": "rules/seat_rules.json"})")}});
         std::string error;
         auto modes = Load(folder, error);
         REQUIRE_MESSAGE(modes.has_value(), error);
@@ -387,4 +387,57 @@ TEST_CASE("world: result: write_back is in the rules digest; a Client whose mode
     session.Frames(90);
     const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
     CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "[sv-result-mismatch] " << mismatch.reason);
+}
+
+// ---- The seat rules (disconnect-keep-seat declaration 4.3): how long the Match keeps a seat whose connection ended.
+
+TEST_CASE("world: seat: both shipped modes read the shared seat rules") {
+    const PW::GameContent& content = *ShippedContent();
+    for (const PW::ModeContent& mode : content.modes) {
+        CHECK_MESSAGE(mode.seat.holdSeconds == 0.0, "[ks-seat-shipped] " << mode.id << ": 0 until it is measured");
+    }
+    const PW::GameRules rules = PW::GameRulesOf(content, 0, 0);
+    CHECK(rules.seat == content.modes.front().seat);
+}
+
+TEST_CASE("world: seat: a mode without seat rules does not load; a seat table read strictly names its file and key") {
+    const auto refused = [](const std::string& rules, const std::string& table, const std::vector<std::string>& expected) {
+        ModeFolder folder;
+        folder.Write("rules/seat.json", table);
+        folder.Modes({{"a.json", ModeText("a", rules)}});
+        std::string error;
+        const auto modes = Load(folder, error);
+        CHECK_FALSE_MESSAGE(modes.has_value(), "[ks-seat-rules-optional] " << table);
+        for (const std::string& part : expected) CHECK_MESSAGE(error.find(part) != std::string::npos, "[ks-seat-rules-optional] " << error);
+    };
+    const std::string named = R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json", "seat": "rules/seat.json"})";
+    refused(R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json"})", "{}",
+            {"no seat rules"});
+    refused(named, R"({"version": 2, "hold_seconds": 1})", {"rules/seat.json", "version"});
+    refused(named, R"({"version": 1})", {"rules/seat.json", "hold_seconds"});
+    refused(named, R"({"version": 1, "hold_seconds": -1})", {"rules/seat.json", "hold_seconds"});
+    refused(named, R"({"version": 1, "hold_seconds": "5"})", {"rules/seat.json", "hold_seconds"});
+    refused(named, R"({"version": 1, "hold_seconds": 5, "reconnect": true})", {"rules/seat.json", "reconnect"});
+    ModeFolder folder;
+    folder.Write("rules/seat.json", R"({"version": 1, "hold_seconds": 12.5})");
+    folder.Modes({{"a.json", ModeText("a", named)}});
+    std::string error;
+    const auto modes = Load(folder, error);
+    REQUIRE_MESSAGE(modes.has_value(), error);
+    CHECK(modes->front().seat.holdSeconds == 12.5);
+}
+
+TEST_CASE("world: seat: hold_seconds is in the rules digest") {
+    const auto digestWith = [](const std::string& seconds) {
+        ModeFolder folder;
+        folder.Write("rules/seat.json", R"({"version": 1, "hold_seconds": )" + seconds + "}");
+        folder.Modes({{"a.json", ModeText("core_pvp", R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json",)"
+                                                      R"( "death": "rules/death_rules.json", "result": "rules/result_write_back.json", "seat": "rules/seat.json"})")}});
+        std::string error;
+        const auto modes = Load(folder, error);
+        REQUIRE_MESSAGE(modes.has_value(), error);
+        return modes->front().rulesDigest;
+    };
+    CHECK(digestWith("0") == ShippedContent()->modes.front().rulesDigest);
+    CHECK_MESSAGE(digestWith("10") != digestWith("0"), "[ks-seat-digest]");
 }

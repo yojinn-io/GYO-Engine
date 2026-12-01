@@ -143,8 +143,9 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
         bool movement = false;
         bool death = false;
         bool result = false;
+        bool seat = false;
         for (const auto& [kind, rulePath] : file->rules) {
-            if (kind != "movement" && kind != "damage" && kind != "death" && kind != "result") {
+            if (kind != "movement" && kind != "damage" && kind != "death" && kind != "result" && kind != "seat") {
                 return fail("the game knows no rule kind '" + kind + "'");
             }
             auto ruleText = ReadText(fs, root + "/" + rulePath, error);
@@ -161,10 +162,14 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
                 const auto rules = sim::ParseDeathRules(*ruleText, error);
                 if ((read = rules.has_value())) mode.death = *rules;
                 death = read;
-            } else {
+            } else if (kind == "result") {
                 const auto rules = sim::ParseResultRules(*ruleText, error);
                 if ((read = rules.has_value())) mode.result = *rules;
                 result = read;
+            } else {
+                const auto rules = sim::ParseSeatRules(*ruleText, error);
+                if ((read = rules.has_value())) mode.seat = *rules;
+                seat = read;
             }
             if (!read) {
                 error = root + "/" + rulePath + ": " + error;
@@ -174,6 +179,7 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
         if (!movement) return fail("rules names no movement rules");
         if (!death) return fail("rules names no death rules");
         if (!result) return fail("rules names no result rules");
+        if (!seat) return fail("rules names no seat rules");
         for (const std::string& id : mode.arenas) {
             if (std::none_of(arenas.begin(), arenas.end(), [&](const sim::ArenaContent& arena) { return arena.id == id; })) {
                 return fail("no installed arena has the id '" + id + "'");
@@ -191,7 +197,7 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
                 }
             }
         }
-        mode.rulesDigest = RulesDigest(*file, sets, mode.movement, mode.damage, mode.death, mode.result, weapons, items);
+        mode.rulesDigest = RulesDigest(*file, sets, mode.movement, mode.damage, mode.death, mode.result, mode.seat, weapons, items);
         mode.sets = std::move(file->sets);
         modes.push_back(std::move(mode));
     }
@@ -200,11 +206,11 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
 
 std::uint64_t RulesDigest(const ModeFile& mode, const std::vector<GameplaySet>& table, const sim::MovementRules& movement,
                           const sim::DamageRules& damage, const sim::DeathRules& death, const sim::ResultRules& result,
-                          const std::vector<sim::WeaponDefinition>& weapons,
+                          const sim::SeatRules& seat, const std::vector<sim::WeaponDefinition>& weapons,
                           const std::vector<sim::ItemDefinition>& items) {
     K::Hasher h;
     // The mode: what decides the match (its display name does not).
-    HashValue(h, std::string("gyo.object_fps_pvp.rules/5"));
+    HashValue(h, std::string("gyo.object_fps_pvp.rules/6"));
     HashValue(h, mode.id);
     // The sets it turns on, by name, each with the digest of its settings.
     std::vector<std::pair<std::string, std::uint64_t>> sets;
@@ -215,7 +221,7 @@ std::uint64_t RulesDigest(const ModeFile& mode, const std::vector<GameplaySet>& 
     std::sort(arenas.begin(), arenas.end());
     HashValue(h, arenas);
     // The rule tables, by kind (movement, damage), the game's weapons and items (the same for every mode), the death
-    // rules and the result rules.
+    // rules, the result rules and the seat rules.
     HashValue(h, movement);
     HashValue(h, damage);
     HashValue(h, static_cast<std::uint64_t>(weapons.size()));
@@ -224,6 +230,7 @@ std::uint64_t RulesDigest(const ModeFile& mode, const std::vector<GameplaySet>& 
     for (const sim::ItemDefinition& item : items) HashValue(h, item);
     HashValue(h, death);
     HashValue(h, result);
+    HashValue(h, seat);
     return Digest64(h);
 }
 

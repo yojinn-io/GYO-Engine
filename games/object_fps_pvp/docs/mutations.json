@@ -121,12 +121,12 @@
   },
   {
    "id": "pvp-room-not-full",
-   "what": "the admission never refuses (find/replace updated to the current code by v8-arch-gyo2-net-order-mutations; the property is the same)",
+   "what": "the admission never refuses (find/replace updated to the current code by v8-arch-gyo2-net-order-mutations; the property is the same) (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
    "guards": [
     "port-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "if (connections_.size() >= capacity_) return",
+   "find": "if (!seated && Count() >= capacity_) return",
    "replace": "if (false) return",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a Client past the seats*",
@@ -1039,13 +1039,13 @@
   },
   {
    "id": "pvp-gw-seat-newer-refused",
-   "what": "a user's newer connection is refused a seat",
+   "what": "a user's newer connection is refused a seat (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
    "guards": [
     "gateway-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        ++seated->second;\n        return std::nullopt;",
-   "replace": "        return \"the user is already in the match\";",
+   "find": "    ++connections_[userId];\n    return std::nullopt;",
+   "replace": "    if (seated) return \"the user is already in the match\";\n    ++connections_[userId];\n    return std::nullopt;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a seat per user*,world: a keyed*,world: a Match without*",
    "expect": "newer connection was refused"
@@ -2939,12 +2939,12 @@
   },
   {
    "id": "pvp-mode-unknown-rule-kind",
-   "what": "a mode naming a rule kind the game does not know reads (as damage rules)",
+   "what": "a mode naming a rule kind the game does not know reads (as damage rules) (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
    "guards": [
     "mode-config-declaration 3.2"
    ],
    "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "            if (kind != \"movement\" && kind != \"damage\" && kind != \"death\" && kind != \"result\") {\n                return fail(",
+   "find": "            if (kind != \"movement\" && kind != \"damage\" && kind != \"death\" && kind != \"result\" && kind != \"seat\") {\n                return fail(",
    "replace": "            if (false) {\n                return fail(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a mode that names*",
@@ -6935,13 +6935,13 @@
   },
   {
    "id": "sv-hand-in-seat-not-waiting",
-   "what": "with waitForHandIn a connection is seated at once, without its hand-in",
+   "what": "with waitForHandIn a connection is seated at once, without its hand-in (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
    "guards": [
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (state.waitForHandIn) {\n            state.waiting[joined->peer] = tick->value;",
-   "replace": "        if (false) {\n            state.waiting[joined->peer] = tick->value;",
+   "find": "        if (state.waitForHandIn) {\n            if (player) vacate(",
+   "replace": "        if (false) {\n            if (player) vacate(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: a connection is seated only*",
    "expect": "sv-seat-waits"
@@ -6961,26 +6961,26 @@
   },
   {
    "id": "sv-hand-in-request-used-again",
-   "what": "a request already used is not recognised: it is taken as a new one",
+   "what": "a request already used is not recognised: it is taken as a new one (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
    "guards": [
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (entry != state.entries.end() && entry->second.request == request) {",
+   "find": "        if (request == entry.request) {",
    "replace": "        if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: hand-in: a player gone with its connection*",
-   "expect": "sv-list-used-once"
+   "cases": "world: hand-in: the same request again*",
+   "expect": "sv-receipt-again"
   },
   {
    "id": "sv-hand-in-other-request-taken",
-   "what": "a user who plays hands in another request and it is kept",
+   "what": "a user who plays hands in another request and it is kept (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
    "guards": [
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (playing) {\n            CloseConnection(*link, *peer, \"it plays already",
-   "replace": "        if (false) {\n            CloseConnection(*link, *peer, \"it plays already",
+   "find": "        if (request == entry.request) {",
+   "replace": "        if (true) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: a user who plays hands in another request*",
    "expect": "sv-other-request-refused"
@@ -6995,17 +6995,17 @@
    "find": "        state.pending[handIn->peer] = PendingHandIn{user, request, handIn->message.items};",
    "replace": "        state.pending[user] = PendingHandIn{user, request, handIn->message.items};",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: hand-in: a connection is seated only*",
-   "expect": "sv-seat-on-hand-in"
+   "cases": "world: hand-in: a hand-in is kept for the Peer that sent it*",
+   "expect": "sv-hand-in-by-peer"
   },
   {
    "id": "sv-hand-in-no-wait-timeout",
-   "what": "the Match waits for a hand-in for ever",
+   "what": "the Match waits for a hand-in for ever (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
    "guards": [
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (tick->value - it->second >= limit) {",
+   "find": "            if (tick->value - since >= limit) {",
    "replace": "            if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: a connection whose hand-in does not come*",
@@ -7039,12 +7039,12 @@
   },
   {
    "id": "sv-settle-keeps-player",
-   "what": "the settled player stays in the World after its CarriedOut",
+   "what": "the settled player stays in the World after its CarriedOut (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
    "guards": [
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        despawn.Entity(player);\n        state.byPeer.erase(peer);",
+   "find": "        Depart(player, held, despawn);\n        state.byPeer.erase(peer);",
    "replace": "        state.byPeer.erase(peer);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: EndRound settles the player*",
@@ -7322,6 +7322,244 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "config: a missing key*",
    "expect": "sv-config-version"
+  },
+  {
+   "id": "ks-hold-ignored",
+   "what": "a connection that ends takes its player with it (no seat is held)",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    const std::uint64_t limit = hold > 0 ? sim::TicksFor(hold, static_cast<std::uint64_t>(fixed->accumulator.Step())) : 0;",
+   "replace": "    const std::uint64_t limit = 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a connection that ends leaves*",
+   "expect": "ks-hold-ignored"
+  },
+  {
+   "id": "ks-never-expires",
+   "what": "a vacant seat is held for ever",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (tick->value - seat.sinceTick >= limit) expired.push_back(user);",
+   "replace": "        if (false) expired.push_back(user);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a seat held for hold_seconds*",
+   "expect": "ks-never-expires"
+  },
+  {
+   "id": "ks-expire-at-threshold",
+   "what": "a vacant seat is given up a step after hold_seconds",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (tick->value - seat.sinceTick >= limit) expired.push_back(user);",
+   "replace": "        if (tick->value - seat.sinceTick > limit) expired.push_back(user);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a seat held for hold_seconds*",
+   "expect": "ks-expire-at-threshold"
+  },
+  {
+   "id": "ks-items-orphaned",
+   "what": "a departing player leaves its items behind (only the player is removed)",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (const HeldItems* list = held.Get<HeldItems>(player)) {\n        for (const K::EntityId item : *list) despawn.Entity(item);\n    }\n    despawn.Entity(player);",
+   "replace": "    despawn.Entity(player);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a seat held for hold_seconds*",
+   "expect": "ks-items-orphaned"
+  },
+  {
+   "id": "ks-input-kept",
+   "what": "a player nobody controls keeps its last input",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (auto input = inputs.GetMut<PlayerInput>(player); input && !(input.Read() == PlayerInput{})) input.Get() = PlayerInput{};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a connection that ends leaves*",
+   "expect": "ks-input-kept"
+  },
+  {
+   "id": "ks-seat-released-on-disconnect",
+   "what": "a vacant seat is not held: the seat is free once the connection ends",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (seats->seats) seats->seats->Hold(user);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a connection that ends leaves*",
+   "expect": "ks-seat-released-on-disconnect"
+  },
+  {
+   "id": "ks-left-admitted",
+   "what": "a user who left the match is let in again",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (left_.contains(userId)) return \"left the match\";\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: the seats count*",
+   "expect": "ks-left-admitted"
+  },
+  {
+   "id": "ks-vacant-not-taken-over",
+   "what": "the hand-in naming the entry is answered but the new connection does not take the player over",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (!state.byPeer.contains(peer)) {\n                state.byPeer[peer] = player;",
+   "replace": "            if (false) {\n                state.byPeer[peer] = player;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: within the hold*",
+   "expect": "ks-vacant-not-taken-over"
+  },
+  {
+   "id": "ks-takeover-unconfirmed",
+   "what": "with waitForHandIn a newer connection takes the player over at once, without its hand-in",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (player) vacate(joined->userId, *player);\n",
+   "replace": "            if (player) {\n                byPeer[joined->peer] = *player;\n                controls.Insert(joined->peer, N::PeerControls{*player});\n                continue;\n            }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a newer handshake*",
+   "expect": "ks-takeover-unconfirmed"
+  },
+  {
+   "id": "ks-abandoned-kept",
+   "what": "another request from a user whose player waits does not let the player depart",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (const auto vacant = state.vacant.find(user); vacant != state.vacant.end() && vacant->second.player == player) {\n            DepartVacant(state, seats, user, held, despawn);\n        } else {\n            Depart(player, held, despawn);\n            NoteLeft(state, seats, user);\n        }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a new connection that hands in another request*",
+   "expect": "ks-abandoned-kept"
+  },
+  {
+   "id": "ks-hold-not-released-on-takeover",
+   "what": "a seat taken over from its vacant seat stays held",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                state.vacant.erase(vacant);\n                if (seats.seats) seats.seats->Unhold(user);\n",
+   "replace": "                state.vacant.erase(vacant);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: every user away*",
+   "expect": "ks-hold-not-released-on-takeover"
+  },
+  {
+   "id": "ks-settle-skips-vacant",
+   "what": "an EndRound for a player in its vacant seat leaves it there",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            DepartVacant(state, *seats, end->userId, held, despawn);\n            continue;",
+   "replace": "            continue;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: EndRound for a player in its vacant seat*",
+   "expect": "ks-settle-skips-vacant"
+  },
+  {
+   "id": "ks-leave-not-immediate",
+   "what": "LeaveMatch puts the player in a vacant seat instead of letting it depart",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            Depart(player, held, despawn);\n            NoteLeft(state, *seats, user);\n            replies.Send(LeftMatch{leave->peer});",
+   "replace": "            state.vacant[user] = VacantSeat{player, 0};\n            NoteLeft(state, *seats, user);\n            replies.Send(LeftMatch{leave->peer});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: leave: LeaveMatch: the player departs*",
+   "expect": "ks-leave-not-immediate"
+  },
+  {
+   "id": "ks-leave-after-seat",
+   "what": "LeaveOnRequest runs after SeatPlayers",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        leave.mounts.front().before = {\"TakeHandIns\", \"SeatPlayers\", \"SettleRounds\"};",
+   "replace": "        leave.mounts.front().after = {\"SeatPlayers\"};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: leave: a LeaveMatch in the frame its connection ends*",
+   "expect": "ks-leave-after-seat"
+  },
+  {
+   "id": "ks-seat-rules-optional",
+   "what": "a mode without seat rules reads (as holding no seat)",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/Modes.cpp",
+   "find": "        if (!seat) return fail(\"rules names no seat rules\");",
+   "replace": "        if (!seat) mode.seat.holdSeconds = 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: seat: a mode without seat rules*",
+   "expect": "ks-seat-rules-optional"
+  },
+  {
+   "id": "ks-seat-digest",
+   "what": "hold_seconds is not in the rules digest",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/Modes.cpp",
+   "find": "    HashValue(h, seat);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: seat: hold_seconds is in the rules digest*",
+   "expect": "ks-seat-digest"
+  },
+  {
+   "id": "ks-entry-hold",
+   "what": "the save's entry does not keep the mode's hold_seconds",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "SaveEntry written{entry->request, sim->matchId, origin->user, EntryAddress{}, origin->holdSeconds, false};",
+   "replace": "SaveEntry written{entry->request, sim->matchId, origin->user, EntryAddress{}, 0.0, false};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: the entry keeps how long*",
+   "expect": "ks-entry-hold"
   }
  ]
 }

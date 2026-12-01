@@ -1,14 +1,17 @@
 #pragma once
 
-// The hand-in's messages (save-loadout declaration 6.3, 6.5), the same codecs at both ends:
+// The hand-in's messages (save-loadout declaration 6.3, 6.5) and the leave's (17.6), the same codecs at both ends:
 //
 //   HandInCarried    Client -> Match (net ClientMessage)  this entry's request and the list it carries in
 //   CarriedReceived  Match -> the Client that handed in   the receipt: whether its player was made from that list, and
 //                    (net ServerMessage)                  the entries it refused
 //   CarriedOut       Match -> the player's Client         the settlement: what the player carries out
 //   EndRound         a World message at the Match         the game or the map's rules end a player's game (SettleRounds)
+//   LeaveMatch       Client -> Match (net ClientMessage)  the player leaves this match (who: the connection's user)
+//   LeftMatch        Match -> the Client that left        the Match let its player depart (LeaveOnRequest)
+//                    (net ServerMessage)
 //
-// The two replies carry the Peer they go to (peer), which is not on the wire: a ServerMessage's recipient sees only the
+// The replies carry the Peer they go to (peer), which is not on the wire: a ServerMessage's recipient sees only the
 // message. Item ids and slot names go on the wire as text (a refused entry may name an id the Match's tables lack), at
 // most sim::kMaxItemIdBytes and sim::kMaxSlotBytes; a list holds at most 65535 entries. These are the wire's limits,
 // not the game's numbers.
@@ -69,18 +72,34 @@ struct EndRound final {
     std::uint64_t userId = 0;
 };
 
+// Client -> Match: the player leaves this match for good (the menu's leave; disconnect-keep-seat declaration 4.11). No
+// field: the connection's user is who leaves (net's FromPeer::userId), never a value the Client sends.
+struct LeaveMatch final {
+    friend bool operator==(const LeaveMatch&, const LeaveMatch&) = default;
+};
+
+// Match -> the Client that left (peer): its leave is done (or was done before).
+struct LeftMatch final {
+    K::EntityId peer = 0;
+    friend bool operator==(const LeftMatch&, const LeftMatch&) = default;
+};
+
 // Messages, not decision data: nothing of them is hashed (net's FromPeer<M> asks M's HashValue).
 inline void HashValue(K::Hasher&, const HandInCarried&) {}
 inline void HashValue(K::Hasher&, const CarriedReceived&) {}
 inline void HashValue(K::Hasher&, const CarriedOut&) {}
 inline void HashValue(K::Hasher&, const EndRound&) {}
+inline void HashValue(K::Hasher&, const LeaveMatch&) {}
+inline void HashValue(K::Hasher&, const LeftMatch&) {}
 
 [[nodiscard]] GYO::Engine::Net::Codec<HandInCarried> HandInCarriedCodec();
 [[nodiscard]] GYO::Engine::Net::Codec<CarriedReceived> CarriedReceivedCodec();
 [[nodiscard]] GYO::Engine::Net::Codec<CarriedOut> CarriedOutCodec();
+[[nodiscard]] GYO::Engine::Net::Codec<LeaveMatch> LeaveMatchCodec();
+[[nodiscard]] GYO::Engine::Net::Codec<LeftMatch> LeftMatchCodec();
 
-// Registers the four messages, and the three on the wire with the net Module (HandInCarried as a client message, the
-// two replies as server messages sent to their peer). Every networked end calls it, in the same place of its
+// Registers the six messages, and the five on the wire with the net Module (HandInCarried and LeaveMatch as client
+// messages, the replies as server messages sent to their peer). Every networked end calls it, in the same place of its
 // registrations.
 void RegisterCarriedWire(GYO::Engine::Orchestration::WorldSetup& setup);
 

@@ -60,7 +60,7 @@ PW::GameplaySet TapSet() {
     return set;
 }
 
-std::string Mode(const std::string& id, const std::string& sets) { return ModeText(id, R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json"})", sets); }
+std::string Mode(const std::string& id, const std::string& sets) { return ModeText(id, R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json", "seat": "rules/seat_rules.json"})", sets); }
 
 // The shipped content with the interaction set and the tap kind; modes core_pvp (no set) and tap_on (reach 2 m).
 std::shared_ptr<const PW::GameContent> WithTap() {

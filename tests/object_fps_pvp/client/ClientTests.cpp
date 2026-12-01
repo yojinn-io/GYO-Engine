@@ -4335,12 +4335,13 @@ void WriteStart(const TempDirectory& directory, const PC::PlayerSave& save) {
     REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), save).has_value());
 }
 
-// A multiplayer game against a hand-in Match (its mode: matchMode), the player's directory given.
+// A multiplayer game against a hand-in Match (its mode: matchMode), the player's directory given. adjust: the test's
+// change of the Client's start (its client.json).
 std::unique_ptr<Setup> MultiSetup(const TempDirectory& directory, const std::size_t matchMode = 0, std::shared_ptr<const PW::GameContent> content = ShippedContent(),
-                                  std::shared_ptr<const PW::GameContent> matchContent = nullptr) {
-    return std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
-                                   std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content), matchMode, std::move(matchContent),
-                                   HandInMatch());
+                                  std::shared_ptr<const PW::GameContent> matchContent = nullptr,
+                                  const std::function<void(PC::ClientStart&)>& adjust = {}) {
+    return std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, adjust, nullptr,
+                                   std::move(content), matchMode, std::move(matchContent), HandInMatch());
 }
 
 bool Received(const TempDirectory& directory) {
@@ -4401,6 +4402,15 @@ TEST_CASE("client: multiplayer: once the content check passes the entry is writt
     CHECK(PlayerOf(GameWorld(*setup->match), 1) != 0);
 }
 
+TEST_CASE("client: multiplayer: the entry keeps how long its mode's Match holds a seat (the seat rules' hold_seconds)") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(7.5);
+    auto setup = MultiSetup(directory, 0, content, content);
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    CHECK_MESSAGE(ReadBack(directory).entry->holdSeconds == 7.5, "[ks-entry-hold] copied from the mode's seat rules");
+}
+
 TEST_CASE("client: multiplayer: a Match of other content is handed nothing: the save stays as it was") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
@@ -4445,6 +4455,13 @@ TEST_CASE("client: multiplayer: built again on the Match's mode, the entry is ke
     CHECK(setup->Screen().entry->items == MultiSave().carried);
     REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
     CHECK_MESSAGE(MatchItems(*setup) == 5, "[sv-rebuild-keeps-entry] one set of items at the Match");
+    // What comes out differs from what went in (rounds fired at the Match): written back, the save would take it.
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId weapon = PW::HeldWeapon(match, PlayerOf(match, 1));
+    REQUIRE(weapon != 0);
+    auto magazine = match.GetMut<PW::Magazine>(weapon);
+    REQUIRE(static_cast<bool>(magazine));
+    magazine->rounds = magazine->rounds == 1 ? 2 : 1;
     GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200));
     const PC::PlayerSave save = ReadBack(directory);
@@ -4474,10 +4491,19 @@ TEST_CASE("client: multiplayer: while the Match is slow the hand-in is sent agai
 TEST_CASE("client: multiplayer: no receipt within hand_in.give_up_seconds: the game is left, the entry stays, the carried list as it was") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
-    auto setup = MultiSetup(directory);
+    // A give-up shorter than the net's timeout (client.json's net.timeout_seconds): the game is left by the give-up.
+    constexpr double kGiveUp = 2.0;
+    auto setup = MultiSetup(directory, 0, ShippedContent(), nullptr, [](PC::ClientStart& start) { start.config.handIn.giveUp = kGiveUp; });
     REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
     setup->holdMatch = true;
-    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 64 * 12), "[sv-give-up]");
+    int frames = 0;
+    while (setup->Screen().screen != PC::Screen::Lobby && frames < 64 * 12) {
+        setup->Frame();
+        ++frames;
+    }
+    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::Lobby, "[sv-give-up]");
+    CHECK_MESSAGE(frames >= static_cast<int>(kGiveUp * 64.0) - 4, "[sv-give-up] not before give_up_seconds: " << frames << " frames");
+    CHECK_MESSAGE(frames <= static_cast<int>(kGiveUp * 64.0) + 32, "[sv-give-up] at give_up_seconds, not at the net's timeout: " << frames << " frames");
     const PC::PlayerSave save = ReadBack(directory);
     CHECK_MESSAGE(save.entry.has_value(), "[sv-give-up-keeps-entry]");
     CHECK(!save.entry->received);

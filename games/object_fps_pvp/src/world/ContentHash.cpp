@@ -78,6 +78,8 @@ void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) { HashValue(h, v.res
 
 void HashValue(GYO::Kernel::Hasher& h, const ResultRules& v) { HashValue(h, static_cast<std::uint8_t>(v.writeBack ? 1 : 0)); }
 
+void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v) { HashValue(h, v.holdSeconds); }
+
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v) {
     HashValue(h, v.maximumHp);
     HashValue(h, v.headPermille);

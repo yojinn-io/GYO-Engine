@@ -9,7 +9,9 @@
 //
 // The rule kinds the game knows, each a file under the content root: movement (sim/MovementRules.hpp, required),
 // damage (sim/DamageRules.hpp; none: a landing never hurts), death (sim/DeathRules.hpp, required: what follows a
-// death) and result (sim/ResultRules.hpp, required: whether a game's result is written back into the save). The weapons and the items are not a mode's: they are the game's content (sim/WeaponRules.hpp,
+// death), result (sim/ResultRules.hpp, required: whether a game's result is written back into the save) and seat
+// (sim/SeatRules.hpp, required: how long the Match keeps a seat whose connection ended). The weapons and the items are
+// not a mode's: they are the game's content (sim/WeaponRules.hpp,
 // sim/ItemDefinition.hpp), the same for every mode, and go into every mode's rules digest. The arena a match plays
 // adapts to the rules: it decides none of them (arena-rules-split declaration).
 
@@ -19,6 +21,7 @@
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/ResultRules.hpp"
+#include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/GameplaySets.hpp"
@@ -62,6 +65,7 @@ struct ModeContent final {
     sim::DamageRules damage;
     sim::DeathRules death;
     sim::ResultRules result;
+    sim::SeatRules seat;
     // The arenas it plays (empty: all).
     std::vector<std::string> arenas;
     // The gameplay sets it turns on (by slot), and what each read of its settings.
@@ -78,7 +82,7 @@ struct ModeContent final {
 // Reads the installed modes under root (the game's asset directory): modes/modes.json and the files it lists, and each
 // mode's rule tables. nullopt with error naming the file and what was wrong: a file that does not read or parse, two
 // modes with one id, a rule kind the game does not know, no movement rules, a set the table does not have (or its
-// settings do not read), an arena that is not installed, or no movement, death or result rules. The weapons and the items
+// settings do not read), an arena that is not installed, or no movement, death, result or seat rules. The weapons and the items
 // (read before: GameContent) go into each rules digest.
 [[nodiscard]] std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const std::vector<sim::ArenaContent>& arenas,
                                                                 const std::vector<sim::WeaponDefinition>& weapons,
@@ -91,6 +95,7 @@ struct ModeContent final {
 // the items (each one's definition) in the tables' order, each table with its count first.
 [[nodiscard]] std::uint64_t RulesDigest(const ModeFile& mode, const std::vector<GameplaySet>& sets, const sim::MovementRules& movement,
                                         const sim::DamageRules& damage, const sim::DeathRules& death, const sim::ResultRules& result,
+                                        const sim::SeatRules& seat,
                                         const std::vector<sim::WeaponDefinition>& weapons, const std::vector<sim::ItemDefinition>& items);
 
 } // namespace object_fps_pvp::world

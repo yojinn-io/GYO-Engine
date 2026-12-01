@@ -10,15 +10,21 @@
 //                       RemoveEmptyStacks        Match only: a stack a reload emptied is removed
 //   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time
-//   Main/Update         TakeHandIns              Match only: each Client's hand-in (world/CarriedWire.hpp): kept for
-//                                                its connection's seat, or answered (the receipt again, the settlement
-//                                                again, or the connection closed)
+//   Main/Update         LeaveOnRequest           Match only: each Client's LeaveMatch: its player departs (its items,
+//                                                then itself), its user has left the match, LeftMatch goes back
+//                       TakeHandIns              Match only: each Client's hand-in (world/CarriedWire.hpp): kept for
+//                                                its connection's seat, or answered (the user's player taken over, or
+//                                                given up; the settlement again; the connection closed)
 //                       SeatPlayers              Match only: a player for each Peer that connects (with the items it
-//                                                carries: world/Carried.hpp), gone when it goes; with waitForHandIn
+//                                                carries: world/Carried.hpp); when it goes, its player waits in a
+//                                                vacant seat (SeatedPlayers::vacant); with waitForHandIn
 //                       SeatHandedIn             the connection waits until its hand-in is there, which its player is
 //                                                made from (or the wait's time is over: the Match closes it)
+//                       ExpireVacantSeats        Match only: a vacant seat held for the seat rules' hold_seconds: its
+//                                                player departs, its user has left the match
 //                       SettleRounds             Match only: each EndRound: the player's items to its Client
-//                                                (CarriedOut), then the player and its items are gone
+//                                                (CarriedOut), then the player and its items are gone (one in a vacant
+//                                                seat departs, nothing sent)
 //                       ControlOwnPlayer         Client only: PeerControls and PlayerInput on the player it owns
 //   Main/Update         LoadArena                every end, while the World generates: its arena's map from the asset
 //                                                store, then the walls on a worker (world/ArenaLoad.hpp; MapLoad)
@@ -66,6 +72,7 @@
 #include <mutex>
 #include <optional>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -153,23 +160,37 @@ void ConfigureGame(O::ProductSetup& setup);
 // while their connection is still open (from any endpoint: the Client crashed and came back, or reconnected) is let
 // in, and the newer connection replaces the older one (SeatPlayers: the user's decision of 2026-11-25,
 // v8-arch-gyo2-direct-connect-and-kick-old). The seat is counted per connection, so the old connection's release does
-// not free the new one's seat. The admission runs in the World's net System, and the Match's main loop reads Taken
-// (the World may run on its own thread, so the state is behind a lock).
+// not free the new one's seat. A seat whose connection ended is held while its player waits for its user (Hold, at
+// most one per user; disconnect-keep-seat declaration 4.2), so a user's seat is taken while it has an open connection
+// or a held seat. A user who left the match (Leave: the hold ran out, the user left, or gave the player up) is refused
+// ("left the match"). The admission runs in the World's net System, and the Match's main loop reads Taken (the World
+// may run on its own thread, so the state is behind a lock).
 class Seats final {
 public:
     explicit Seats(std::uint32_t capacity = 4) : capacity_(capacity) {}
 
-    // nullopt: seated; else why not ("the match is full").
+    // nullopt: seated; else why not ("left the match", "the match is full").
     [[nodiscard]] std::optional<std::string> Take(std::uint64_t userId);
     void Release(std::uint64_t userId);
-    // The users seated.
+    // The user's seat is held (its connection ended, its player waits), or no longer.
+    void Hold(std::uint64_t userId);
+    void Unhold(std::uint64_t userId);
+    // The user left the match: a connection of theirs is refused from now on.
+    void Leave(std::uint64_t userId);
+    [[nodiscard]] bool Left(std::uint64_t userId) const;
+    // The users seated: with an open connection or a held seat.
     [[nodiscard]] std::uint32_t Taken() const;
 
 private:
+    // Taken, under the lock.
+    [[nodiscard]] std::uint32_t Count() const;
+
     std::uint32_t capacity_;
     mutable std::mutex mutex_;
     // Each seated user's open connections.
     std::map<std::uint64_t, std::uint32_t> connections_;
+    std::set<std::uint64_t> held_;
+    std::set<std::uint64_t> left_;
 };
 
 // A user's entry into this match (save-loadout declaration 6.3): the request it handed in, the entries of its list the
@@ -180,6 +201,13 @@ struct HandInEntry final {
     K::EntityId player = 0;
 };
 
+// A seat whose connection ended (disconnect-keep-seat declaration 4.2): its player, which stays in the World with its
+// input cleared, and the tick it was left at.
+struct VacantSeat final {
+    K::EntityId player = 0;
+    std::uint64_t sinceTick = 0;
+};
+
 // A hand-in kept for its connection's seat: whose, its request and its list.
 struct PendingHandIn final {
     std::uint64_t userId = 0;
@@ -188,14 +216,18 @@ struct PendingHandIn final {
 };
 
 // Match: which player each connection (its Peer entity) controls. A newer connection of the same user takes the
-// player over from the older one; a connection that ends removes only the player it still controls. And the hand-in
+// player over from the older one; a connection that ends leaves only the player it still controls. And the hand-in
 // (save-loadout declaration 6.3): whether a connection is seated only once its hand-in came and how long it waits for it
 // (WorldOptions::waitForHandIn, handInTimeoutSeconds), then its state (kept until the Match ends: they are the
 // protocol's receipts, not the players' items): the connections waiting for their hand-in (since which tick), the
 // hand-ins not used yet (by the Peer that sent them, never by user: two connections of one user do not overwrite each
-// other), each user's entry, and the settlements made (by user and request: what was sent, to send it again).
+// other), each user's entry, and the settlements made (by user and request: what was sent, to send it again). And the
+// vacant seats (disconnect-keep-seat declaration 4.2), by user: a player nobody controls, kept for the seat rules'
+// hold_seconds (ExpireVacantSeats), taken over by a connection of its user (with waitForHandIn, once its hand-in names
+// the player's entry: TakeHandIns).
 struct SeatedPlayers final {
     std::map<K::EntityId, K::EntityId> byPeer;
+    std::map<std::uint64_t, VacantSeat> vacant;
     bool waitForHandIn = false;
     double handInTimeoutSeconds = 0.0;
     std::map<K::EntityId, std::uint64_t> waiting;

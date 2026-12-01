@@ -6,7 +6,8 @@
     "movement": "rules/movement_rules.json",
     "damage": "rules/damage_rules.json",
     "death": "rules/death_rules.json",
-    "result": "rules/result_write_back.json"
+    "result": "rules/result_write_back.json",
+    "seat": "rules/seat_rules.json"
   },
   "sets": {},
   "arenas": []
