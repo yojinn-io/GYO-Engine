@@ -171,14 +171,13 @@ O::PrepareFn PutMirror() {
 }
 
 // "Sim" (the World above, frame {"Step"}) and "View" (extracts Counter from "Sim"); each calls Inspect when asked.
-O::ProductDescription Scenario(const bool inspectSim, const bool inspectView = false, const bool simDynamicInsert = true) {
+O::ProductDescription Scenario(const bool inspectSim, const bool inspectView = false) {
     O::ProductDescription d;
     d.name = "game";
     O::WorldDescription sim;
     sim.name = "Sim";
     sim.skeleton = O::ScheduleSkeleton::Off;
     sim.frame = {"Step"};
-    sim.dynamicInsert = simDynamicInsert;
     sim.build = [inspectSim](O::WorldSetup& s) {
         RegisterSim(s.Registrar());
         if (inspectSim) WI::Inspect(s);
@@ -265,7 +264,6 @@ TEST_CASE("contract: WI-5: a snapshot runs from begin to end; n counts from 0 wi
         REQUIRE(snapshot.records.size() >= 2);
         CHECK(snapshot.records.front().text == "begin");
         CHECK(snapshot.records.back().text == "end");
-        CHECK(Text(snapshot.records.back(), "kind") == snapshot.kind);
         CHECK(Uint(snapshot.records.back(), "records") == snapshot.records.size());
         for (std::size_t i = 0; i < snapshot.records.size(); ++i) {
             const L::StoredRecord& record = snapshot.records[i];
@@ -276,14 +274,13 @@ TEST_CASE("contract: WI-5: a snapshot runs from begin to end; n counts from 0 wi
             CHECK(record.level == L::Level::Debug);
         }
     }
-    CHECK(snapshots[0].kind == "registry");
 }
 
 TEST_CASE("contract: WI-6: each section of the registry snapshot is wired to its read of the FrozenRegistry") {
     Logged logged;
     auto product = Make(Scenario(true));
     const K::FrozenRegistry& types = product->World("Sim").GetWorld().Types();
-    const auto registry = OfKind(Snapshots(logged), "Sim", "registry");
+    const auto registry = Of(Snapshots(logged), "Sim");
     REQUIRE(registry.size() == 1);
     const Snapshot& s = registry[0];
     CHECK(s.Section("component").size() == types.Components().size());
@@ -316,7 +313,7 @@ TEST_CASE("contract: WI-6: a System is referred to by its registration sequence;
     Logged logged;
     auto product = Make(Scenario(true));
     const K::FrozenRegistry& types = product->World("Sim").GetWorld().Types();
-    const Snapshot s = OfKind(Snapshots(logged), "Sim", "registry").at(0);
+    const Snapshot s = Of(Snapshots(logged), "Sim").at(0);
     const K::SystemInfo* live = types.SystemNamed("Gone");
     REQUIRE(live != nullptr);
     std::uint64_t tombstone = 0;
@@ -364,7 +361,7 @@ TEST_CASE("contract: WI-6: a System is referred to by its registration sequence;
 TEST_CASE("contract: WI-6: a set, its order and its conditions carry their schedule (a set name is unique per schedule)") {
     Logged logged;
     auto product = Make(Scenario(true));
-    const Snapshot s = OfKind(Snapshots(logged), "Sim", "registry").at(0);
+    const Snapshot s = Of(Snapshots(logged), "Sim").at(0);
     std::multiset<std::string> sets;
     for (const L::StoredRecord* set : s.Section("set")) sets.insert(Text(*set, "schedule") + "/" + Text(*set, "name"));
     CHECK(sets == std::multiset<std::string>{"Other/Late", "Step/Late"});
@@ -384,7 +381,7 @@ TEST_CASE("contract: WI-6: a set, its order and its conditions carry their sched
 TEST_CASE("contract: WI-6: an extract read carries the source World's name and the source's id") {
     Logged logged;
     auto product = Make(Scenario(false, true));
-    const Snapshot s = OfKind(Snapshots(logged), "View", "registry").at(0);
+    const Snapshot s = Of(Snapshots(logged), "View").at(0);
     std::vector<const L::StoredRecord*> extracts;
     for (const L::StoredRecord* access : s.Section("access")) {
         if (Text(*access, "mode") == "extract_read") extracts.push_back(access);
@@ -396,20 +393,19 @@ TEST_CASE("contract: WI-6: an extract read carries the source World's name and t
     CHECK(Uint(*extracts[0], "id") == *source.ResourceIdOf<Counter>());
 }
 
-TEST_CASE("contract: WI-6: the World's own declaration is one record of the registry snapshot, and nothing else of the World") {
+TEST_CASE("contract: WI-6: the World's options are one record, world_options, carrying dynamic_insert only") {
     Logged logged;
-    auto product = Make(Scenario(true, false, false));
+    O::ProductDescription d = Scenario(true);
+    d.worlds[0].dynamicInsert = false;
+    auto product = Make(std::move(d));
     const auto snapshots = Snapshots(logged);
     REQUIRE(snapshots.size() == 1);
-    const Snapshot& s = snapshots[0];
-    REQUIRE(s.records.size() >= 2);
-    CHECK(s.records[1].text == "world");
-    const auto worlds = s.Section("world");
-    REQUIRE(worlds.size() == 1);
-    CHECK_FALSE(Bool(*worlds[0], "dynamic_insert"));
-    std::set<std::string> keys;
-    for (const L::StoredField& field : worlds[0]->fields) keys.insert(field.key);
-    CHECK(keys == std::set<std::string>{"contract", "version", "n", "dynamic_insert"});
+    const auto options = snapshots[0].Section("world_options");
+    REQUIRE(options.size() == 1);
+    CHECK_FALSE(Bool(*options[0], "dynamic_insert"));
+    std::multiset<std::string> keys;
+    for (const L::StoredField& field : options[0]->fields) keys.insert(field.key);
+    CHECK(keys == std::multiset<std::string>{"contract", "version", "n", "dynamic_insert"});
 }
 
 // ---- When it sends
@@ -418,10 +414,10 @@ TEST_CASE("version: a snapshot goes when the World is built, and again only when
     Logged logged;
     auto product = Make(Scenario(true));
     const std::uint64_t first = product->World("Sim").GetWorld().Types().Version();
-    CHECK(OfKind(Snapshots(logged), "Sim", "registry").size() == 1);
+    CHECK(Of(Snapshots(logged), "Sim").size() == 1);
     Frame(*product);
     Frame(*product);
-    CHECK(OfKind(Snapshots(logged), "Sim", "registry").size() == 1);
+    CHECK(Of(Snapshots(logged), "Sim").size() == 1);
     auto inserted = product->InsertSystems("Sim", "late", [](K::Registrar& r) {
         r.Resource<Mirror>({.name = "Mirror"});
         r.AddSystem<&Late>(In("LateReader", "Step", "B"));
@@ -429,12 +425,12 @@ TEST_CASE("version: a snapshot goes when the World is built, and again only when
     REQUIRE_MESSAGE(static_cast<bool>(inserted), (inserted ? std::string() : inserted.error().detail));
     // The insert built the Plans at once; the next "out" sends the new version.
     Frame(*product);
-    const auto registry = OfKind(Snapshots(logged), "Sim", "registry");
+    const auto registry = Of(Snapshots(logged), "Sim");
     REQUIRE(registry.size() == 2);
     CHECK(registry[1].version != first);
     CHECK(registry[1].version == product->World("Sim").GetWorld().Types().Version());
     Frame(*product);
-    CHECK(OfKind(Snapshots(logged), "Sim", "registry").size() == 2);
+    CHECK(Of(Snapshots(logged), "Sim").size() == 2);
 }
 
 TEST_CASE("version: a sink that starts to take the category later gets the current snapshot at the next round") {
@@ -445,11 +441,11 @@ TEST_CASE("version: a sink that starts to take the category later gets the curre
     CHECK(Snapshots(logged).empty());
     L::SetLevel("memory", WI::kCategory, L::Level::Debug);
     Frame(*product);
-    const auto registry = OfKind(Snapshots(logged), "Sim", "registry");
+    const auto registry = Of(Snapshots(logged), "Sim");
     REQUIRE(registry.size() == 1);
     CHECK(registry[0].version == product->World("Sim").GetWorld().Types().Version());
     Frame(*product);
-    CHECK(OfKind(Snapshots(logged), "Sim", "registry").size() == 1);
+    CHECK(Of(Snapshots(logged), "Sim").size() == 1);
 }
 
 // ---- WI-3: only through logging, and only when taken
@@ -513,7 +509,7 @@ TEST_CASE("unchanged: WI-2: with and without Inspect, the registry and the World
 TEST_CASE("golden: WI-4: the registry snapshot is the same on every platform, without the platform's own fields") {
     Logged logged;
     auto product = Make(Scenario(true));
-    const Snapshot s = OfKind(Snapshots(logged), "Sim", "registry").at(0);
+    const Snapshot s = Of(Snapshots(logged), "Sim").at(0);
     // On a difference doctest prints both texts: the golden file is tests/common/world_inspection/golden_registry.txt.
     CHECK(Normalized(s) == Golden());
 }

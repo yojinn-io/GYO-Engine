@@ -11,6 +11,6 @@
 namespace GYO::Engine::WorldInspection::Detail {
 
 // sourceWorld: the World this one extracts from (WorldSetup::ExtractFrom), named in the extract reads; empty: none.
-void WriteRegistrySnapshot(const Kernel::World& world, Logging::Level level, std::string_view sourceWorld);
+void WriteSnapshot(const Kernel::World& world, Logging::Level level, std::string_view sourceWorld);
 
 } // namespace GYO::Engine::WorldInspection::Detail

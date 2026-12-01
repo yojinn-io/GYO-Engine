@@ -22,13 +22,13 @@ struct Channel final {
     // The registry version of the last snapshot that was written; empty before the first one.
     std::optional<std::uint64_t> sent;
 
-    // Writes a registry snapshot when the registry's version differs from the one last sent,
-    // and only when some sink takes them (without a Logger every record would go to standard error).
+    // Writes a snapshot when the registry's version differs from the one last sent,
+    // and only when some sink takes it (without a Logger every record would go to standard error).
     void Send(const Kernel::World& world) {
         const std::uint64_t version = world.Types().Version();
         if (sent == version) return;
         if (!Logging::Installed() || !Logging::Enabled(options.level, kCategory)) return;
-        Detail::WriteRegistrySnapshot(world, options.level, sourceWorld);
+        Detail::WriteSnapshot(world, options.level, sourceWorld);
         sent = version;
     }
 };

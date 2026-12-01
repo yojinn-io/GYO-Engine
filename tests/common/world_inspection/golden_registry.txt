@@ -1,5 +1,5 @@
-begin contract=1 version=1 kind=registry
-world contract=1 version=1 dynamic_insert=true
+begin contract=1 version=1
+world_options contract=1 version=1 dynamic_insert=true
 component contract=1 version=1 name=Mass trivial_relocate=true owner=game
 component contract=1 version=1 name=Seed trivial_relocate=true owner=game
 component contract=1 version=1 name=DockedTo trivial_relocate=true owner=game
@@ -90,4 +90,4 @@ order_edge contract=1 version=1 schedule=Step first=1 second=4 order_source=stag
 order_edge contract=1 version=1 schedule=Step first=1 second=4 order_source=sync_point
 order_edge contract=1 version=1 schedule=Step first=1 second=6 order_source=stage
 order_edge contract=1 version=1 schedule=Step first=1 second=6 order_source=sync_point
-end contract=1 version=1 kind=registry
+end contract=1 version=1

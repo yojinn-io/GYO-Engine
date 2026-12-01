@@ -55,7 +55,6 @@ struct Logged {
 // One run of records from "begin" to "end".
 struct Snapshot {
     std::string world;
-    std::string kind;
     std::uint64_t version = 0;
     std::vector<L::StoredRecord> records;
 
@@ -95,7 +94,6 @@ inline std::vector<Snapshot> Snapshots(const Logged& logged) {
         if (record.text == "begin") {
             Snapshot snapshot;
             snapshot.world = record.world;
-            snapshot.kind = Text(record, "kind");
             snapshot.version = Uint(record, "version");
             out.push_back(std::move(snapshot));
         }
@@ -105,11 +103,10 @@ inline std::vector<Snapshot> Snapshots(const Logged& logged) {
     return out;
 }
 
-inline std::vector<Snapshot> OfKind(const std::vector<Snapshot>& all, const std::string_view world,
-                                    const std::string_view kind) {
+inline std::vector<Snapshot> Of(const std::vector<Snapshot>& all, const std::string_view world) {
     std::vector<Snapshot> out;
     for (const Snapshot& snapshot : all) {
-        if (snapshot.world == world && snapshot.kind == kind) out.push_back(snapshot);
+        if (snapshot.world == world) out.push_back(snapshot);
     }
     return out;
 }

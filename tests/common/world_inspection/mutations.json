@@ -29,6 +29,19 @@
    "expect": "CHECK\\( Text\\(\\*messages\\[0\\], \"owner\"\\) == types\\.Messages\\(\\)\\[0\\]\\.owner \\)"
   },
   {
+   "id": "wi-world-option-constant",
+   "what": "the World's options record carries a constant instead of the World's own dynamicInsert (the golden World uses the default, so only the case with dynamicInsert = false tells)",
+   "guards": [
+    "world-inspection WI-6"
+   ],
+   "file": "engine/modules/world_inspection/src/Snapshot.cpp",
+   "find": "    out.Record(\"world_options\", [&](Logging::RecordBuilder& r) { r.Add(\"dynamic_insert\", dynamicInsert); });\n",
+   "replace": "    out.Record(\"world_options\", [&](Logging::RecordBuilder& r) { r.Add(\"dynamic_insert\", true || dynamicInsert); });\n",
+   "target": "gyo_world_inspection_tests",
+   "cases": "contract: WI-6: the World's options are one record*",
+   "expect": "CHECK_FALSE\\( Bool\\(\\*options\\[0\\], \"dynamic_insert\"\\) \\)"
+  },
+  {
    "id": "wi-version-not-resent",
    "what": "after the first snapshot, a change of the registry's version sends nothing",
    "guards": [

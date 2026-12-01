@@ -41,3 +41,4 @@ Owner：Kernel 線（GYO2 主會話開的任務卡）。分支 `claude/gyo2-main
 - Q7 B 實作後的兩份差分審查指出本卡給 B 的前提錯了：`KernelSettings` 隨時可寫（`Registry.hpp:455-461`），Module 的 prepare 也排在作者的 prepare 之前；剩下的 `world` 快照只有一筆。交回重判，使用者選 A。
 - `world` 快照與 `WriteWorldSnapshot` 拿掉；`dynamic_insert` 成為 `registry` 快照裡緊接 `begin` 的 `world` 一筆；golden 多這一行。測試：一份快照；`world` 一筆的欄位全集是 `contract`、`version`、`n`、`dynamic_insert`，用 `dynamicInsert = false` 的 World 驗。`kContract` 留在 1（合併前還沒有讀者），理由寫進頁面與標頭。`config/modules.csv` 的描述拿掉「counters」。
 - 規則對照：Q7 B 的前提，該在給選項前先查 Kernel 契約（`check-history-before-judging`、`verify-before-premise` 同類）就抓到；實際是兩份審查抓到的。
+- `050b4504` 的兩份差分審查（設計 0／3／5、純粹 0／3／5）處理在宣告第 15.5 節：拿掉只剩一個值的 `kind`、`world` 改名 `world_options` 並用 structured binding、測試與文字的整理、新增突變 `wi-world-option-constant`（共 8 條）。

@@ -451,3 +451,18 @@ Q7 B 實作（`7f61c63a`）後的兩份差分審查（設計審查 Opus／high�
 不論選哪個，同時處理的（不必另問）：`Inspect.hpp` 頂端還寫著「its counters」；「設定在」的測試要用非預設值（`dynamicInsert = false` 等）而不是預設值比預設值；「計數不在」改成欄位全集的比對，不用舊名字清單；`kContract` 留在 1 的理由（這份形狀還沒離開本分支）寫進頁面。
 
 驗證（`7f61c63a`）：Linux `cpu|shader` 283／283、突變 7／7 killed；L1 dispatch run 46658797370 三平台 success、CI gate success。
+
+### 15.5 Q7' A 實作後的審查與處理
+
+`050b4504` 的兩份差分審查：設計審查（Opus／high）blocker 0／should 3／nit 5；純粹 Code Review（Fable／high）blocker 0／should 3／nit 5。驗證（`050b4504`）：Linux `cpu|shader` 283／283、突變 7／7 killed。
+
+處理（本卡自己判，合併前核准時一起看）：
+- **拿掉 `begin`／`end` 的 `kind`**（設計 S3、純粹 N3）：只剩 `registry` 一個值，帶不出資訊（`no-shit-mountain`，Q7' A 拿掉 `world` 快照的同一個理由）。還沒有讀者，`contract` 照樣留 1。`WriteRegistrySnapshot` 與只有一個呼叫者的 `WriteSnapshot` 併成一個 `WriteSnapshot`，名字不再說「registry」（純粹 S1：裡面也有 World 的宣告）。
+- **`world` 一筆改名 `world_options`**（純粹 N2：和 `Entry::world`、World 的名字同字），抽成 `WriteWorldOptions`，用 structured binding 綁 `WorldOptions` 的每個成員（純粹 N1：多一個成員就編譯不過，不會漏寫）。
+- Module 頁：`world_options` 列移到 `begin` 正下方（設計 S1：「section 照上表」是契約）；「一組」改「一份」（設計 S2，含 WI-7）。
+- 測試：`Scenario` 不加第三個 bool，那一案自己改 `dynamicInsert`（設計 N1、純粹 S2）；案名照實際斷言改；欄位全集用 `multiset`；拿掉 `records[1]` 的位置檢查（順序由 golden 釘）。
+- 突變：新增 `wi-world-option-constant`（設計 N4：golden 用預設值，只有 `dynamicInsert = false` 的案殺得死它，證明改用非預設值有效）；`wi-records-undercount` 因殺它的案改了而重跑（D184）。
+- 文字：`Inspect.cpp` 的代名詞、`config/modules.csv` 的描述（「registry and options」）。
+- 不採用：純粹 S3（`kContract` 何時升）——規則已寫在頁面 WI-6 與標頭；設計 N5（本節的驗證紀錄）照做在下面。
+
+本節的修正沒有再送審查（都是審查自己提的修正）。驗證見 dev_log。

@@ -53,18 +53,6 @@ private:
     Logging::RecordBuilder builder_;
 };
 
-// A whole snapshot: "begin", what body writes, "end" with how many records the snapshot has (itself included).
-template <class Body>
-void WriteSnapshot(const K::World& world, const Logging::Level level, const std::string_view kind, Body&& body) {
-    SnapshotWriter out(world, level);
-    out.Record("begin", [&](Logging::RecordBuilder& r) { r.Add("kind", kind); });
-    body(out);
-    const std::uint64_t records = out.Written() + 1;
-    out.Record("end", [&](Logging::RecordBuilder& r) {
-        r.Add("kind", kind);
-        r.Add("records", records);
-    });
-}
 
 std::string_view ToText(const K::ExecutorKind kind) {
     switch (kind) {
@@ -205,6 +193,13 @@ void WriteAccess(SnapshotWriter& out, const Names& names, const Logging::Field h
         });
     }
     for (const K::AccessKey& key : access.annotatedWrites) emit("annotated_write", ToText(key.kind), names.Of(key));
+}
+
+// The World's own declaration, fixed when the World is made. A binding of every member: a new member of
+// WorldOptions does not compile here until it is written.
+void WriteWorldOptions(SnapshotWriter& out, const K::World& world) {
+    const auto& [dynamicInsert] = world.Options();
+    out.Record("world_options", [&](Logging::RecordBuilder& r) { r.Add("dynamic_insert", dynamicInsert); });
 }
 
 void WriteTypes(SnapshotWriter& out, const K::FrozenRegistry& types, const Names& names) {
@@ -505,17 +500,19 @@ void WritePlans(SnapshotWriter& out, const K::FrozenRegistry& types, const Names
 
 } // namespace
 
-void WriteRegistrySnapshot(const K::World& world, const Logging::Level level, const std::string_view sourceWorld) {
+void WriteSnapshot(const K::World& world, const Logging::Level level, const std::string_view sourceWorld) {
     const K::FrozenRegistry& types = world.Types();
     const Names names(types);
-    WriteSnapshot(world, level, "registry", [&](SnapshotWriter& out) {
-        // The World's own declaration, fixed when it is made (WorldOptions).
-        out.Record("world", [&](Logging::RecordBuilder& r) { r.Add("dynamic_insert", world.Options().dynamicInsert); });
-        WriteTypes(out, types, names);
-        WriteSchedules(out, types);
-        WriteSystems(out, types, names, sourceWorld);
-        WritePlans(out, types, names);
-    });
+    SnapshotWriter out(world, level);
+    out.Record("begin", [](Logging::RecordBuilder&) {});
+    WriteWorldOptions(out, world);
+    WriteTypes(out, types, names);
+    WriteSchedules(out, types);
+    WriteSystems(out, types, names, sourceWorld);
+    WritePlans(out, types, names);
+    // How many records the snapshot has, this one included.
+    const std::uint64_t records = out.Written() + 1;
+    out.Record("end", [&](Logging::RecordBuilder& r) { r.Add("records", records); });
 }
 
 } // namespace GYO::Engine::WorldInspection::Detail
