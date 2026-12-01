@@ -4,6 +4,7 @@
 
 #include "engine/camera/Camera.hpp"
 #include "engine/kernel/Kernel.hpp"
+#include "engine/math/geometry/Ray.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/physics_3d/Shapes.hpp"
@@ -59,6 +60,26 @@ struct Occluders final {
 [[nodiscard]] bool Occluded(const Occluders& occluders, GYO::Engine::Math::Vec3 from, GYO::Engine::Math::Vec3 to,
                             GYO::Kernel::EntityId except = 0);
 
+// One shape of a drawn body the crosshair can rest on (a hit shape of another player in the pose the Frame World draws
+// it in), and whose body it is.
+struct AimShape final {
+    GYO::Engine::Math::Vec3 a{};
+    GYO::Engine::Math::Vec3 b{};
+    float radius = 0.0F;
+    GYO::Kernel::EntityId owner = 0;
+};
+
+// The ray the crosshair looks along: from the world camera through the middle of its picture (the HUD draws the
+// crosshair at the middle). None while the camera has no picture.
+[[nodiscard]] std::optional<GYO::Engine::Math::Ray> CrosshairRay(const GYO::Engine::Camera::ComputedCamera& world,
+                                                                 const GYO::Engine::Transform::GlobalTransform& worldView);
+
+// What the crosshair rests on: the nearest of the map's walls (no one: 0), the boxes of the scene's objects (their
+// owner) and the bodies (their owner) along the ray within range; at one distance a wall, then a box, then a body
+// (what stands in front hides). 0 when nothing is met. The ray's direction is a unit vector.
+[[nodiscard]] GYO::Kernel::EntityId AimedAt(const GYO::Engine::Math::Ray& ray, float range, const Occluders& occluders,
+                                            std::span<const AimShape> bodies);
+
 // Where an overhead label goes on the HUD's 2D layer this frame, or why it does not show.
 enum class OverheadHidden : std::uint8_t {
     NoView,     // the world camera has no picture to place it in (its target's size is not known yet)
@@ -71,7 +92,7 @@ using OverheadPlacement = std::variant<GYO::Engine::Math::Vec2, OverheadHidden>;
 // The world camera (its derived values and where it is) and the HUD camera: the anchor's point on the world camera's
 // picture (camera's WorldToViewport, Bevy's world_to_viewport), then that point on the HUD camera's 2D plane
 // (ViewportToWorld2d, Bevy's viewport_to_world_2d). The cheap reasons first; what stands between last (not the
-// labelled thing's own box). There is no distance limit: what the world camera draws gets its label.
+// labelled thing's own box).
 [[nodiscard]] OverheadPlacement PlaceOverhead(const GYO::Engine::Camera::ComputedCamera& world,
                                               const GYO::Engine::Transform::GlobalTransform& worldView,
                                               const GYO::Engine::Camera::ComputedCamera& hud,
