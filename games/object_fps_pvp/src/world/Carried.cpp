@@ -16,16 +16,52 @@ std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std:
     return first;
 }
 
+std::optional<std::uint32_t> FindItem(const GameRules& rules, const std::string_view id) {
+    const auto definition = std::find_if(rules.items.begin(), rules.items.end(), [&](const sim::ItemDefinition& item) { return item.id == id; });
+    if (definition == rules.items.end()) return std::nullopt;
+    return static_cast<std::uint32_t>(definition - rules.items.begin());
+}
+
+std::optional<ItemInstance> PlanInstance(const GameRules& rules, const std::uint32_t definition, const std::uint32_t rounds,
+                                         const std::uint32_t count, std::string& reason) {
+    ItemInstance made;
+    made.item = Item{definition};
+    const sim::WeaponRules* weapon = BaseWeaponRules(rules, made.item);
+    made.weapon = weapon != nullptr;
+    if (weapon != nullptr && weapon->magazine) {
+        if (rounds > weapon->magazine->capacity) {
+            reason = "more rounds than the magazine holds";
+            return std::nullopt;
+        }
+        made.magazine = Magazine{rounds};
+    } else if (rounds != 0) {
+        reason = "rounds for an item without a magazine";
+        return std::nullopt;
+    }
+    if (const std::optional<std::uint32_t>& stack = rules.items[definition].stack) {
+        if (count == 0 || count > *stack) {
+            reason = "count is not from 1 to the item's stack";
+            return std::nullopt;
+        }
+        made.stack = Stack{count};
+    } else if (count != 0) {
+        reason = "count for an item that does not stack";
+        return std::nullopt;
+    }
+    return made;
+}
+
 CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, const std::span<const CarriedItem> list) {
     CarriedPlan plan;
     std::vector<std::pair<std::uint32_t, Item>> made;
     for (const CarriedItem& entry : list) {
         const auto refuse = [&](std::string reason) { plan.refused.push_back(CarriedRefusal{userId, entry.item, entry.slot, std::move(reason)}); };
-        const auto definition = std::find_if(rules.items.begin(), rules.items.end(), [&](const sim::ItemDefinition& item) { return item.id == entry.item; });
-        if (definition == rules.items.end()) {
+        const std::optional<std::uint32_t> found = FindItem(rules, entry.item);
+        if (!found) {
             refuse("no item has this id");
             continue;
         }
+        const sim::ItemDefinition* definition = &rules.items[*found];
         const auto slot = std::find_if(rules.slots.begin(), rules.slots.end(), [&](const sim::EquipmentSlot& s) { return s.name == entry.slot; });
         if (slot == rules.slots.end()) {
             refuse("the character has no slot of this name");
@@ -40,31 +76,18 @@ CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, cons
             refuse("an earlier entry took the slot");
             continue;
         }
+        std::string reason;
+        const std::optional<ItemInstance> instance = PlanInstance(rules, *found, entry.rounds, entry.count, reason);
+        if (!instance) {
+            refuse(std::move(reason));
+            continue;
+        }
         PlannedItem item;
-        item.item = Item{static_cast<std::uint32_t>(definition - rules.items.begin())};
+        item.item = instance->item;
         item.slot = index;
-        const sim::WeaponRules* weapon = BaseWeaponRules(rules, item.item);
-        item.weapon = weapon != nullptr;
-        if (weapon != nullptr && weapon->magazine) {
-            if (entry.rounds > weapon->magazine->capacity) {
-                refuse("more rounds than the magazine holds");
-                continue;
-            }
-            item.magazine = Magazine{entry.rounds};
-        } else if (entry.rounds != 0) {
-            refuse("rounds for an item without a magazine");
-            continue;
-        }
-        if (definition->stack) {
-            if (entry.count == 0 || entry.count > *definition->stack) {
-                refuse("count is not from 1 to the item's stack");
-                continue;
-            }
-            item.stack = Stack{entry.count};
-        } else if (entry.count != 0) {
-            refuse("count for an item that does not stack");
-            continue;
-        }
+        item.weapon = instance->weapon;
+        item.magazine = instance->magazine;
+        item.stack = instance->stack;
         made.emplace_back(item.slot, item.item);
         plan.items.push_back(std::move(item));
     }

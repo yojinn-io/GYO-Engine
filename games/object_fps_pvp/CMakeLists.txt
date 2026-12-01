@@ -81,6 +81,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/MatchSaves.cpp
     src/world/Modes.cpp
     src/world/Interaction.cpp
+    src/world/Pickups.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
     src/world/Sight.cpp)
@@ -101,6 +102,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/Gateway.cpp
     src/client/GatewayScreen.cpp
     src/client/HitMarks.cpp
+    src/client/GroundView.cpp
     src/client/InteractionView.cpp
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp

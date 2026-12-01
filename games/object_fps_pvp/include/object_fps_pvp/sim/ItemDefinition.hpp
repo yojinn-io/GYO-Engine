@@ -1,14 +1,20 @@
 #pragma once
 
 // The items (inventory-i1 declaration 3.1): the game's item table, items/items.json (version 1: the item files, paths
-// relative to items/, in order), and each item's file, items/<i>/item.json (version 1):
+// relative to items/, in order), and each item's file, items/<i>/item.json (version 2):
 //
-//   { "version": 1, "id": "nailer_v2", "slots": ["primary"], "weapon": "nailer_v2/weapon.json" }
-//   { "version": 1, "id": "nail_ammo", "slots": ["pocket"], "stack": 60, "ammo": { "caliber": "nail" } }
+//   { "version": 2, "id": "nailer_v2", "slots": ["primary"], "weapon": "nailer_v2/weapon.json",
+//     "ground": { "size": [0.5, 0.12, 0.2], "color": [0.35, 0.35, 0.4] } }
+//   { "version": 2, "id": "nail_ammo", "slots": ["pocket"], "stack": 60, "ammo": { "caliber": "nail" },
+//     "ground": { "size": [0.2, 0.12, 0.15], "color": [0.75, 0.6, 0.2] } }
 //
 // id is stable across versions (what a save and the list a player enters with name); slots, the kinds of equipment
 // slot it goes in; weapon, an entry of the weapon table (optional); stack, how many one stack holds (optional: present,
-// the item stacks); ammo, the ammunition it is (optional; it stacks). A weapon does not stack.
+// the item stacks); ammo, the ammunition it is (optional; it stacks). A weapon does not stack. ground, how it lies on
+// the ground (inventory-i2 declaration 4.2): the box a view meets to pick it up (size: width, height, depth in metres)
+// and the colour it is drawn in (a picture's: two ends with other colours play together).
+
+#include "engine/math/linear/Vec3.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -18,6 +24,16 @@
 
 namespace object_fps_pvp::sim {
 
+// How an item lies on the ground: its box (width, height, depth) and the colour of its picture.
+struct GroundLook final {
+    GYO::Engine::Math::Vec3 size{};
+    GYO::Engine::Math::Vec3 color{};
+    friend bool operator==(const GroundLook& a, const GroundLook& b) noexcept {
+        return a.size.x == b.size.x && a.size.y == b.size.y && a.size.z == b.size.z && a.color.x == b.color.x && a.color.y == b.color.y &&
+               a.color.z == b.color.z;
+    }
+};
+
 struct ItemDefinition final {
     std::string id;
     std::vector<std::string> slots;
@@ -26,6 +42,7 @@ struct ItemDefinition final {
     std::optional<std::uint32_t> weapon;
     std::optional<std::uint32_t> stack;
     std::optional<std::string> ammoCaliber;
+    GroundLook ground;
     friend bool operator==(const ItemDefinition&, const ItemDefinition&) = default;
 };
 
@@ -46,10 +63,10 @@ inline constexpr std::size_t kMaxSlotBytes = 32;
 // twice, or no item.
 [[nodiscard]] std::optional<std::vector<std::string>> ParseItemList(std::string_view text, std::string& error);
 
-// Reads an item file (its weapon left unresolved: weaponPath only). nullopt with error: not version 1; id not of 1 to
+// Reads an item file (its weapon left unresolved: weaponPath only). nullopt with error: not version 2; id not of 1 to
 // 64 bytes; slots not an array of 1 to 32 byte strings, or empty; weapon not a path inside the content; stack not a
 // whole number from 1 to 2^32 - 1; ammo not an object or its caliber not of 1 to 32 bytes; ammo without stack; weapon
-// with stack.
+// with stack; ground missing, its size not three positive numbers or a colour channel not 0 to 1.
 [[nodiscard]] std::optional<ItemDefinition> ParseItem(std::string_view text, std::string& error);
 
 } // namespace object_fps_pvp::sim

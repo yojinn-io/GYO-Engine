@@ -232,6 +232,20 @@ void HashValue(K::Hasher& h, const Stack& v);
 void HashValue(K::Hasher& h, const ItemIn& v);
 void HashValue(K::Hasher& h, const ActiveItem& v);
 
+// An item lying on the ground (inventory-i2 declaration 4.3; integration declaration S8): where (the centre of its box's
+// bottom) and which way it faces (as PlayerBody's yaw). An item is held (ItemIn) or on the ground, never both: picking
+// it up takes this off and inserts its ItemIn in one batch of commands. Only the authority changes it; its box, pose
+// and Interactable follow from it at both ends (PoseGroundItems), and it is in no Walls (it stops neither a body nor a
+// shot).
+struct OnGround final {
+    Math::Vec3 position{};
+    float yaw = 0.0F;
+    friend bool operator==(const OnGround& a, const OnGround& b) noexcept {
+        return a.position.x == b.position.x && a.position.y == b.position.y && a.position.z == b.position.z && a.yaw == b.yaw;
+    }
+};
+void HashValue(K::Hasher& h, const OnGround& v);
+
 // The match's arena, the rules of its mode and its character's body, the same at the Match and every Client (MatchInfo
 // tells the Client which mode and arena). The simulation reads the body here; the character carries the pose and the
 // hit shapes.

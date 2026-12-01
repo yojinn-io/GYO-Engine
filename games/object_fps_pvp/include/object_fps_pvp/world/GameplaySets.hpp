@@ -32,6 +32,8 @@ namespace object_fps_pvp::world {
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
 
+struct GameRules;
+
 // What a set read from a mode file: the digest of the values it read (into the rules digest that both ends compare,
 // ModeContent::rulesDigest), and what it puts into a World that plays it (its own Resource, before
 // the first frame). put runs at every end, from the end's own files: the digest says both ends read the same, so a
@@ -52,9 +54,11 @@ struct SceneData final {
     std::function<void(K::World&, K::EntityId)> put;
 };
 
-// Reads one object of a scene file that belongs to the set (its data, an object). nullopt with error naming what was
-// wrong.
-using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, std::string& error)>;
+// Reads one object of a scene file that belongs to the set (its data, an object), against the game's content it may
+// name (content: the weapons, the items and the character's equipment slots; the rest of it is not set). nullopt with
+// error naming what was wrong.
+using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const GameRules& content,
+                                                          std::string& error)>;
 
 struct GameplaySet final {
     // Its name (ASCII, as the game's names): the key in a mode file's sets.

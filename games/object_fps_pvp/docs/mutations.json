@@ -6522,6 +6522,240 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a nameless target in front*",
    "expect": "pvp-overhead-aim-blocked"
+  },
+  {
+   "id": "pu-taken-set-dropped",
+   "what": "an item an earlier actor took in the step is there for a later one",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "        if (!ground.Contains(target) || taken.contains(target)) continue;",
+   "replace": "        if (!ground.Contains(target)) continue;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: two players at one gun*",
+   "expect": "pu-same-step-two-players"
+  },
+  {
+   "id": "pu-pickup-ground-kept",
+   "what": "picking up leaves OnGround on the item (two places at once)",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "            commands.Remove<OnGround>(target);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: conservation*",
+   "expect": "pu-conservation"
+  },
+  {
+   "id": "pu-merge-ground-kept",
+   "what": "a merge adds to the held stacks but leaves the box's count",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "        if (merged != 0) stacks.GetMut<Stack>(target)->count -= merged;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: two players at one gun*",
+   "expect": "pu-same-step-two-players"
+  },
+  {
+   "id": "pu-merge-no-cap",
+   "what": "a merge fills a stack past the item's stack",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "        const std::uint32_t added = std::min(rest, *definition.stack - *entry->count);",
+   "replace": "        const std::uint32_t added = rest;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: PlanPickup*",
+   "expect": "pu-plan-stack"
+  },
+  {
+   "id": "pu-slot-kind-ignored",
+   "what": "an item goes into a free slot of any kind",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "            if (std::find(definition.slots.begin(), definition.slots.end(), rules.slots[i].kind) == definition.slots.end()) continue;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: PlanPickup*",
+   "expect": "pu-plan-stack"
+  },
+  {
+   "id": "pu-merge-by-caliber",
+   "what": "a stack is added to stacks of another item of the same calibre",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "        if (entry.item.definition == item.definition && entry.count && entry.slot != 0) same.push_back(&entry);",
+   "replace": "        if (rules.items[entry.item.definition].ammoCaliber == definition.ammoCaliber && entry.count && entry.slot != 0) same.push_back(&entry);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: PlanPickup*",
+   "expect": "pu-plan-stack"
+  },
+  {
+   "id": "pu-spawn-on-client",
+   "what": "a Client places the points' items itself",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "            setup, kPickupsSet, \"SpawnPickups\", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = true});",
+   "replace": "            setup, kPickupsSet, \"SpawnPickups\", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = false});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a Match and two Clients: a pickup*",
+   "expect": "pu-client-never-spawns"
+  },
+  {
+   "id": "pu-walls-include-ground",
+   "what": "an item on the ground stops bodies and shots",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Sight.hpp",
+   "find": "using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>,\n                       K::Without<OnGround>>;",
+   "replace": "using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: an item on the ground stops neither*",
+   "expect": "pu-ground-not-wall"
+  },
+  {
+   "id": "pu-view-misses-ground",
+   "what": "the interaction's view does not meet the items on the ground",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Sight.hpp",
+   "find": "using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;",
+   "replace": "using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>,\n                           K::Without<OnGround>>;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: E at a gun*",
+   "expect": "pu-local-pickup"
+  },
+  {
+   "id": "pu-no-active-on-pickup",
+   "what": "a weapon picked up empty-handed is not held",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "holding && holding.Read().slot == 0) holding->slot = plan.slot;",
+   "replace": "holding && holding.Read().slot == 0) holding->slot = 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: E at a gun*",
+   "expect": "pu-local-pickup"
+  },
+  {
+   "id": "pu-respawn-while-there",
+   "what": "a point frees itself while its item is still on the ground",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "            if (ground.Contains(slot.Read().item)) continue;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a point places again*",
+   "expect": "pu-respawn"
+  },
+  {
+   "id": "pu-respawn-without-respawn",
+   "what": "a point without a respawn places again",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "point.respawn ? now + sim::TicksFor(point.respawn->seconds, step) : std::numeric_limits<std::uint64_t>::max();",
+   "replace": "point.respawn ? now + sim::TicksFor(point.respawn->seconds, step) : now + 60;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a point places again*",
+   "expect": "pu-respawn"
+  },
+  {
+   "id": "pu-reach-own-ignored",
+   "what": "a target's own reach is not used: the mode's for all",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Interaction.cpp",
+   "find": "    if ((*hit)->hit.t > (own != nullptr ? own->metres : reach)) return std::optional<K::EntityId>{};",
+   "replace": "    if ((*hit)->hit.t > reach) return std::optional<K::EntityId>{};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: interaction: a target's own reach*",
+   "expect": "pu-reach-own"
+  },
+  {
+   "id": "pu-cast-default-only",
+   "what": "the view is cast only as far as the mode's reach",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Interaction.cpp",
+   "find": "    auto hit = P::CastRay(colliders, ray, farthest);",
+   "replace": "    auto hit = P::CastRay(colliders, ray, reach);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: interaction: a target's own reach*",
+   "expect": "pu-reach-own"
+  },
+  {
+   "id": "pu-hidden-before-start",
+   "what": "before the start the items on the ground are not sent",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            for (const K::EntityId lying : ground.Entities()) own.Show(lying);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a Match and two Clients: the items*",
+   "expect": "pu-visible-before-start"
+  },
+  {
+   "id": "pu-ground-stack-private",
+   "what": "a box's count on the ground is not seen",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        for (const K::EntityId lying : ground.Entities()) own.ShowPrivate<Stack>(lying);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a Match and two Clients: the items*",
+   "expect": "pu-visible-before-start"
+  },
+  {
+   "id": "pu-point-content-unchecked",
+   "what": "a pickup point's content is not checked against the item",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "        if (!ResolvePickupContent(content, point.content, reason)) throw std::runtime_error(\"content: \" + reason);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a pickup point's data*",
+   "expect": "pu-read-point"
+  },
+  {
+   "id": "pu-prompt-fits-ignored",
+   "what": "the prompt says every item fits",
+   "guards": [
+    "inventory-i2-declaration 7.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "        shown.fits = !PW::PlanPickup(*rules, held, *item, shown.count).refused;",
+   "replace": "        shown.fits = true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an item on the ground*",
+   "expect": "pu-prompt"
   }
  ]
 }
