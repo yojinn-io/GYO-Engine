@@ -22,6 +22,8 @@
 
 **動工前核准**（2026-12-01，HANDOFF `v8-arch-gyo2-save-loadout-approved`；使用者在 side chat 的原話「照建議」，side chat 呈 A 核准／B 等 #406 一起核准、推薦 A，主會話轉告）：核准修訂 8（head `3fb1ef6e`），六個決策點 A1、B2、C1、D2、E1、G1。(a) 第 1 步 net 的範圍包含 `engine/modules/net/**`、`tests/common/net/**`、`net_mutations.json`（net Module 測自己的機制，同一層；第 10 節 S8 的確認）。(b) 第 6.11 節依賴「斷線＝刪玩家」的條目**不在這次核准內**，#406 定案、本宣告對齊後再交核准。使用者知情：「入座後收據還沒寫進磁碟時 Client 當掉 → 身上一份、倉庫一份」的複製路在本設計就存在，要等 #406 Q6 才堵上。照 B2：先做第 1 步 net，第 2 步起等 I2 合併。
 
+修訂 9（2026-12-01）：照使用者原則 `v8-arch-gyo2-keep-seat-seconds-in-config`（「秒數應該是給作者設定的，並且不要寫在代碼裡。放在配置中。」，主會話轉告）在第 6.11 節加「秒數與次數放設定檔」：列出本宣告寫在程式的三個秒數並歸類（Client 運作參數兩個、Match 運作參數一個），等 #406 併入時和第 6.11 節其他項一起對齊、交核准；第 1 步 net 不受影響。
+
 出處：HANDOFF `v8-arch-gyo2-save-loadout-rules`、`-inventory-settlement`、`-inventory-i1-b`、`-inventory-i1-approved`（G1、H1）、`-inventory-i1-d`、`-weapon-switch-review-7`、`-unarmed-punch-a4-holster`、`-mode-config-u3`、`-authority-hash-not-fixed-needs`；統合宣告 `inventory-integration-declaration.zh-Hant.md`（#390 分支）S2、S3、S4、S5、S7、第 2.2 節；I1 宣告 `inventory-i1-declaration.zh-Hant.md` 第 3.4 節。
 
 ---
@@ -302,11 +304,11 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
    - 沒帶 → `ReadSave`、新的 `request`。包含三條路：房間按開始、`--connect` 在 splash 之後直接進（`client_main.cpp:757`）、離開後再進新的一局。讀不了 → 不進，回上一個畫面（房間、大廳；`--connect` 時回主選單）並顯示原因。
    - 這一局結束或離開時丟掉。只在記憶體：當機時沒了，這和「當機＝死亡＝全丟」一致，不另寫磁碟。
 2. **什麼時候送**：**內容比對通過之後**才送——`MatchInfo` 已經到（`arenaId` 不是空的、`wallsDigest` 不是 0）、自己的地圖載完（`MapStage::Done`），而且 `FollowMatchContent`（`PvpWorld.cpp:828-857`）比完是 `None`。比對不合時一件都沒交出去，存檔原封不動（`LeaveOnEnd` 照現在回去）。`MatchInfo` 是複製的 Resource，入座前就送給每個 Peer（`Replication.cpp:599`、`:844`），所以「等比對」不會和「Match 等清單才入座」互相卡住。
-3. **送與重送**：每條連線（重連也算）都要拿到一份這條連線的收據。比對通過後送 `HandInCarried{request, items}`；每 `handInResendSeconds` 秒（`ClientOptions`，預設 1 秒）沒拿到就再送一次，同一個 `request`、同一份清單。從第一次送算起 `handInGiveUpSeconds`（預設 10 秒，照 net 的 `timeoutAfter`）都沒拿到 → 主動離開這一局、顯示原因。這時存檔還沒動；Match 若已入座，連線結束時刪掉玩家與物品，所以不會兩邊都有。 〔待 #406 定案後對齊，第 6.11 節〕
+3. **送與重送**：每條連線（重連也算）都要拿到一份這條連線的收據。比對通過後送 `HandInCarried{request, items}`；每 `handInResendSeconds` 秒（`ClientOptions`，預設 1 秒）沒拿到就再送一次，同一個 `request`、同一份清單。從第一次送算起 `handInGiveUpSeconds`（預設 10 秒，照 net 的 `timeoutAfter`）都沒拿到 → 主動離開這一局、顯示原因。這時存檔還沒動；Match 若已入座，連線結束時刪掉玩家與物品，所以不會兩邊都有。 〔待 #406 定案後對齊，第 6.11 節〕 〔待 #406 併入時對齊：秒數放設定檔，第 6.11 節〕
 4. **收據**：這一局**第一次**拿到的收據（`request` 相同）→ 寫一次檔：`carried` 清空、`refused` 那幾件移到 `stash`、局數 +1（第 6.7 節）；記下 `intact`。之後拿到的收據只停止重送，不寫檔。寫失敗 → 主動離開這一局（回去、顯示原因；Match 會刪掉物品，存檔還是舊的）。 〔待 #406 定案後對齊，第 6.11 節〕
 
 **Match**：
-- **選項**（`MatchWorldOptions`）：`waitForHandIn`（預設 `false`＝I1 現在的行為：連上就入座，沒有清單＝空手，測試與 A/B 經 `carried` 給清單）；`match_main.cpp` 設 `true`。`handInTimeoutSeconds`（預設 15 秒，照 net 的 `handshakeTimeout`）。
+- **選項**（`MatchWorldOptions`）：`waitForHandIn`（預設 `false`＝I1 現在的行為：連上就入座，沒有清單＝空手，測試與 A/B 經 `carried` 給清單）；`match_main.cpp` 設 `true`。`handInTimeoutSeconds`（預設 15 秒，照 net 的 `handshakeTimeout`）。 〔待 #406 併入時對齊：秒數放設定檔，第 6.11 節〕
 - **等待與收據的狀態**（`SeatedPlayers`，`HashValue` 空）：等著的連線（Peer → 從哪個 tick 開始等）；上繳到、還沒用的清單，**以送出的 Peer 為鍵**（不以 `userId`，同一使用者兩條連線先後上繳不會互相蓋掉）；每個使用者這一場用過的 `request`、它的拒絕、由它生成的玩家（`entryPlayer`）；已結算的 `request`。
 - 新 System `TakeHandIns`（`Main`／`Update`，在 `SeatPlayers` 之前）讀 `Message<FromPeer<HandInCarried>>`，每則（送出的 Peer P、使用者 U、編號 R）照這個表：
 
@@ -433,9 +435,24 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 | 已知縫：收據遺失時「沒有複製，因為物品刪掉」；入座到寫檔的窗口 | 第 6.4 節 | 同上 |
 | 測試與突變：重連空手入座、離場刪物品、放棄與寫檔失敗後 Match 刪物品、`fromHandIn = false` 不還原、用過的 `request` 回 `intact` | 第 8.1、8.2 節 | 同上 |
 
+**秒數與次數放設定檔**（使用者原則 `v8-arch-gyo2-keep-seat-seconds-in-config`，原話「秒數應該是給作者設定的，並且不要寫在代碼裡。放在配置中。」）：本宣告第 6.3 節把下面三個秒數寫成程式選項的預設值（`ClientOptions`、`MatchWorldOptions` 的預設），和這條原則不合。#406 會在 Client 設定檔加 `reconnect` 區塊，兩邊欄位的寫法要一致，所以等 #406 併入時一起對齊、一起交核准；本宣告先不定檔名與鍵名。
+
+| 本宣告裡寫在程式的值 | 在哪 | 歸類 | 對齊後放哪 |
+|---|---|---|---|
+| 上繳的重送間隔 1 秒（`handInResendSeconds`） | 第 6.3 節 Client 第 3 點 | Client 運作參數（兩端不必一致；不進模式規則表、不進 `rulesDigest`） | Client 的設定檔，預設值寫在出貨的設定檔 |
+| 上繳的放棄時間 10 秒（`handInGiveUpSeconds`） | 同上 | Client 運作參數 | 同上 |
+| Match 等清單的逾時 15 秒（`handInTimeoutSeconds`） | 第 6.3 節 Match 的選項 | Match（伺服器）運作參數（各 Match 自己的；不進模式規則表、不進 `rulesDigest`） | Match 的設定（設定檔或啟動參數，照 #406 定的寫法），預設值寫在出貨的設定 |
+
+不是秒數或次數、也不歸這條原則的（照舊）：
+- wire 的安全上限（`id` 64 bytes、格名 32 bytes、件數 u16）：協議的資料格式（第 6.3 節），兩端必須一致，屬 codec，不是作者調的玩法或運作參數。
+- `result.write_back`：已是模式規則表（遊戲規則，進 `rulesDigest`，第 6.5 節）。
+- 戰績的計數（局數 +1、死亡數）：計數規則本身，不是可調的數值。
+- net 第 1 步（Client 訊息）：沒有秒數或次數；佇列容量沿用 net 既有的 `ConnectionSettings::sendQueueCapacity`（作者已可設定）。
+- 撤 D7 時拿掉的 `SaveSync` 常數（重試 5 次、16 tick 起的退避、320 tick 逾時，`SaveSync.hpp:56-59`）：隨 D7 一起刪除，不搬。
+
 **不受影響的**（照舊）：存檔格式與單機的讀寫（第 6.1、6.2 節）；net 的 Client 訊息（第 5 節）；比對通過才上繳、重送、收據的冪等鍵、清單用一次（第 6.3 節的這幾點）；`result` 表、D2 的「不寫回＝這局不改存檔」本身（第 6.5 節）；戰績（第 6.7 節）；撤 D7（第 6.7 節）。
 
-**對實作的影響**：第 1 步（net）不受影響，核准後可照 B2 先做；第 3 步（聯機）裡受影響的部分，等 #406 定案、本宣告對齊並核准後才做（第 11 節）。
+**對實作的影響**：第 1 步（net）不受影響（沒有秒數），核准後可照 B2 先做；第 3 步（聯機）裡受影響的部分，等 #406 定案、本宣告對齊並核准後才做（第 11 節）。
 
 ---
 
