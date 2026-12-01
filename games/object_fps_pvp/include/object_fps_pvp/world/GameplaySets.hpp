@@ -14,6 +14,8 @@
 // declaration section 12). The sets are registered after the core's registrations, in the table's order, so the core's
 // authority registration numbers and wire ids do not move.
 
+#include "object_fps_pvp/world/ItemTables.hpp"
+
 #include "engine/json/Document.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
@@ -31,8 +33,6 @@ namespace object_fps_pvp::world {
 
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
-
-struct GameRules;
 
 // What a set read from a mode file: the digest of the values it read (into the rules digest that both ends compare,
 // ModeContent::rulesDigest), and what it puts into a World that plays it (its own Resource, before
@@ -54,10 +54,9 @@ struct SceneData final {
     std::function<void(K::World&, K::EntityId)> put;
 };
 
-// Reads one object of a scene file that belongs to the set (its data, an object), against the game's content it may
-// name (content: the weapons, the items and the character's equipment slots; the rest of it is not set). nullopt with
-// error naming what was wrong.
-using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const GameRules& content,
+// Reads one object of a scene file that belongs to the set (its data, an object), against the weapon and item tables
+// it may name. nullopt with error naming what was wrong.
+using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const ItemTables& tables,
                                                           std::string& error)>;
 
 struct GameplaySet final {

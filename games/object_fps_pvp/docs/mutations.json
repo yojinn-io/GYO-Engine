@@ -6621,7 +6621,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/world/Sight.hpp",
-   "find": "using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>,\n                       K::Without<OnGround>>;",
+   "find": "using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>,\n                       K::Without<Sensor>>;",
    "replace": "using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: an item on the ground stops neither*",
@@ -6635,7 +6635,7 @@
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/world/Sight.hpp",
    "find": "using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;",
-   "replace": "using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>,\n                           K::Without<OnGround>>;",
+   "replace": "using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>,\n                           K::Without<Sensor>>;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: E at a gun*",
    "expect": "pu-local-pickup"
@@ -6686,8 +6686,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/Interaction.cpp",
-   "find": "    if ((*hit)->hit.t > (own != nullptr ? own->metres : reach)) return std::optional<K::EntityId>{};",
-   "replace": "    if ((*hit)->hit.t > reach) return std::optional<K::EntityId>{};",
+   "find": "    if ((*hit)->hit.t > (own != nullptr ? own->metres : defaultReach)) return std::optional<K::EntityId>{};",
+   "replace": "    if ((*hit)->hit.t > defaultReach) return std::optional<K::EntityId>{};",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction: a target's own reach*",
    "expect": "pu-reach-own"
@@ -6700,7 +6700,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/Interaction.cpp",
    "find": "    auto hit = P::CastRay(colliders, ray, farthest);",
-   "replace": "    auto hit = P::CastRay(colliders, ray, reach);",
+   "replace": "    auto hit = P::CastRay(colliders, ray, defaultReach);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction: a target's own reach*",
    "expect": "pu-reach-own"
@@ -6738,7 +6738,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/Pickups.cpp",
-   "find": "        if (!ResolvePickupContent(content, point.content, reason)) throw std::runtime_error(\"content: \" + reason);\n",
+   "find": "        if (!PlanInstance(tables, point.content.definition, point.content.rounds, point.content.count, reason)) {\n            throw std::runtime_error(\"content: \" + reason);\n        }\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a pickup point's data*",
@@ -6751,8 +6751,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "        shown.fits = !PW::PlanPickup(*rules, held, *item, shown.count).refused;",
-   "replace": "        shown.fits = true;",
+   "find": "        if (focus == id && own != 0) shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;",
+   "replace": "        if (focus == id && own != 0) shown.fits = true;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
    "expect": "pu-prompt"

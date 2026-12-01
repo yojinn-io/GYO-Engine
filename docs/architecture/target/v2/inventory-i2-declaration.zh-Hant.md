@@ -1,6 +1,6 @@
 # I2 訓練圖地上的武器與子彈、撿起：事前宣告（`v8-arch-gyo2-inventory-i2`）
 
-任務卡 2026-11-30（主會話開）。修訂 0（`e14f4fbb`）。修訂 1（2026-12-01）：**Q1 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q1`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.1、9.1 節標成已定，第 4.1 節加 side chat 網路查證的別家對照，第 9.2 節改成統合宣告 S8 的改前／改後 diff。修訂 2（同日）：**Q2 已定為 C**（HANDOFF `v8-arch-gyo2-inventory-i2-q2`；使用者在 side chat 的原話「我想選C，為何可互動不只這幾個，先把契約建立好。」，主會話轉告）：每個交互對象自帶距離，沒帶的用模式的預設距離；第 0、1、3、4.4、4.11、6、6.1、7、9、10 節照它改。修訂 3（同日）：**Q3 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q3`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.5、9.1 節標成已定，設計內容不變。修訂 4（同日）：**Q4 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q4`；使用者在 side chat 的原話「先做撿起，但是丟棄得排上日程」，主會話轉告）：I2 只做撿起；丟棄排在批次表 `rebuild-batch-plan.zh-Hant.md` 的「背包／容器／搜屍（I4 起）」那段，和死亡掉落、撤離時的物品處理一起設計。第 0、3、9.1、10.1 節照它改。修訂 5（同日）：**Q5 已定為 A，擺放點要可配置**（HANDOFF `v8-arch-gyo2-inventory-i2-q5`；使用者在 side chat 的原話「選A，不貴這個生成點需要可配置。」，「不貴」是「不過」的錯字（side chat 的判讀），主會話轉告）：擺放點的資料改成「放什麼（`content`）＋要不要重生（`respawn`）」兩塊，契約留得下之後的配置（第 4.1.1 節）；第 0、3、4.1、4.9、4.11、6、7、9 節照它改；整份收尾檢查。修訂 6（同日）：**使用者本人動工前核准**（HANDOFF `v8-arch-gyo2-inventory-i2-approved`；使用者在主會話的原話「核准」，核准的是 head `b72a1b9d`）：Q1 A、Q2 C、Q3 A、Q4 A、Q5 A，第 9.4 節的卡片自判，第 9.2 節統合宣告 S8 的修改。同日 B1「三批接著合、中間不插別批」解除（`v8-arch-gyo2-i1-b-lifted`）：I2 只等 I1，I1 合併後換槍 #384 可能先合（第 8.2 節）；W 已由存檔批定為不寫回（`v8-arch-gyo2-save-loadout-d`，第 9.1 節）。設計內容不變。**實作等 I1（#390）合併進 `gyo2` 後，照主會話通知 fetch＋merge 再動工（不 rebase）。**作者 Opus 5.5／high。
+任務卡 2026-11-30（主會話開）。修訂 0（`e14f4fbb`）。修訂 1（2026-12-01）：**Q1 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q1`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.1、9.1 節標成已定，第 4.1 節加 side chat 網路查證的別家對照，第 9.2 節改成統合宣告 S8 的改前／改後 diff。修訂 2（同日）：**Q2 已定為 C**（HANDOFF `v8-arch-gyo2-inventory-i2-q2`；使用者在 side chat 的原話「我想選C，為何可互動不只這幾個，先把契約建立好。」，主會話轉告）：每個交互對象自帶距離，沒帶的用模式的預設距離；第 0、1、3、4.4、4.11、6、6.1、7、9、10 節照它改。修訂 3（同日）：**Q3 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q3`；使用者在 side chat 的原話「照建議」，主會話轉告）；第 0、4.5、9.1 節標成已定，設計內容不變。修訂 4（同日）：**Q4 已定為 A**（HANDOFF `v8-arch-gyo2-inventory-i2-q4`；使用者在 side chat 的原話「先做撿起，但是丟棄得排上日程」，主會話轉告）：I2 只做撿起；丟棄排在批次表 `rebuild-batch-plan.zh-Hant.md` 的「背包／容器／搜屍（I4 起）」那段，和死亡掉落、撤離時的物品處理一起設計。第 0、3、9.1、10.1 節照它改。修訂 5（同日）：**Q5 已定為 A，擺放點要可配置**（HANDOFF `v8-arch-gyo2-inventory-i2-q5`；使用者在 side chat 的原話「選A，不貴這個生成點需要可配置。」，「不貴」是「不過」的錯字（side chat 的判讀），主會話轉告）：擺放點的資料改成「放什麼（`content`）＋要不要重生（`respawn`）」兩塊，契約留得下之後的配置（第 4.1.1 節）；第 0、3、4.1、4.9、4.11、6、7、9 節照它改；整份收尾檢查。修訂 6（同日）：**使用者本人動工前核准**（HANDOFF `v8-arch-gyo2-inventory-i2-approved`；使用者在主會話的原話「核准」，核准的是 head `b72a1b9d`）：Q1 A、Q2 C、Q3 A、Q4 A、Q5 A，第 9.4 節的卡片自判，第 9.2 節統合宣告 S8 的修改。同日 B1「三批接著合、中間不插別批」解除（`v8-arch-gyo2-i1-b-lifted`）：I2 只等 I1，I1 合併後換槍 #384 可能先合（第 8.2 節）；W 已由存檔批定為不寫回（`v8-arch-gyo2-save-loadout-d`，第 9.1 節）。設計內容不變。**實作等 I1（#390）合併進 `gyo2` 後，照主會話通知 fetch＋merge 再動工（不 rebase）。**修訂 7（2026-12-01，實作後）：實作紀錄與兩份審查的處理寫在第 11 節（和本份不同的地方都列在那裡）；第 4.8 節的離線物品依使用者的決定由 #406 做（`v8-arch-gyo2-i1-gap1-deferred`），I2 不做；第 6 節的登記清單照實作改。設計的決策點不變。作者 Opus 5.5／high。
 
 **和統合宣告的關係**：共用的形狀（S1～S10）在 #390 的 `inventory-integration-declaration.zh-Hant.md`（分支 `claude/infallible-mayer-554ad2`；修訂 0 讀 head `de854432`，第 9.2 節的 diff 以 head `b1c9d8a7` 為底稿）。I2 是 S8「地上的物品」的定義者。**Q1 已定 A，要改 S8 的寫法與統合第 5 節的一條卡片自判**（第 4.1 節）；照統合宣告的規則「改共用形狀先改那一份、交使用者核准」，改前／改後的 diff 在第 9.2 節，由 I2 的 PR 在 I1 合併後改進統合宣告。
 
@@ -351,7 +351,7 @@ struct InteractionReach final {
 - 門的 scene digest：門的 `reach` 有填時才收（沒填時 digest 的組成照舊；訓練圖的門不填，值不變）。實作時照 `HashValue` 的寫法讓「沒有」和「有」分得開。
 - `sceneDigest`：`pickups` 組的擺放點（`at`、`yaw`、`content` 的寫法與欄位、`respawn` 有沒有與 `seconds`）進 sandbox 的 scene digest（有沒有 `respawn` 要和 `seconds` 分得開）；核心 PvP 不開這一組，不受影響（`scene-format.zh-Hant.md` 第 4 節）。
 - 每一步的權威 digest：多 `OnGround` 與 `PickupSlot` 的 per-component `HashValue`（`Collider`、`Transform`、`Interactable` 是推導的，不 Mark）。核心 PvP 沒有地上的物品、沒有擺放點，digest 的值不變。
-- 協議雜湊與一致性指紋：多登記 `OnGround`（複製）、`PickupPoint`、`PickupSlot`、`PickupRefused`，值會變（每個 World 都登記每個組，`GameplaySets.hpp:3-7`）。
+- 協議雜湊與一致性指紋：多登記 `OnGround`（複製）、`PickupPoint`、`PickupSlot`、`Sensor`、`InteractionReach`，值會變（每個 World 都登記每個組，`GameplaySets.hpp:3-7`）。（修訂 0 列的 `PickupRefused` 實作時沒有做，第 11 節。）
 
 ### 6.1 改判定的檢證
 
@@ -538,6 +538,36 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 - 名字：`OnGround`（統合 S8 已用）、`pickups`（統合說由 I2 定）、`PickupPoint`、`PickupSlot`、`PickupRefused`、`PlanPickup`、`PickUpItems`、`SpawnPickups`、`PoseGroundItems`、`PromptPickups`、`Colliders`、`InteractionReach`、`PickupContent`、`PickupRespawn`、`ResolvePickupContent`。
 
 ---
+
+## 11. 實作紀錄（修訂 7）
+
+實作在 PR #401（head 見 dev_log `docs/dev_logs/2026_12_01_gyo2_inventory_i2.zh-Hant.md`）。和本份不同、或本份沒寫到的：
+
+| 項目 | 本份寫的 | 實作 | 理由 |
+|---|---|---|---|
+| 離線的物品（第 4.8 節） | I1 沒處理就 I2 第 1 步處理 | **不做**；`SeatPlayers` 和 I1 相同 | 使用者定由 #406（斷線保留座位）修（`v8-arch-gyo2-i1-gap1-deferred`）；`[pu-leave-removes-items]` 與它的突變不做，守恆測試不玩離開 |
+| `Walls` 排除地上的物品（第 4.3 節） | `Walls` 加 `Without<OnGround>` | `Walls` 加 `Without<Sensor>`；`Sensor` 是中性的標記，和碰撞體一起放上、一起拿掉 | 兩份審查：拿掉 `OnGround` 到下一步才拿掉碰撞體，中間那一下碰撞體會被當成牆；`Walls` 也不必認得玩法的元件。照 avian：濾的是和碰撞體一起的物理標記 |
+| 撿起時的推導元件 | `PoseGroundItems` 下一步拿掉 | 權威端在撿起的同一批命令拿掉（姿勢、碰撞體、`Sensor`、`Interactable`、reach）；Client 收到後由 `PoseGroundItems` 拿掉；姿勢每步和 `OnGround` 對照、不同就重放 | 同上；不再借 `Interactable` 當「已處理」的旗標 |
+| scene reader 的參數（第 4.1 節） | 第 0 步查 reader 拿不拿得到物品表 | `SceneReader` 收 `ItemTables`（只有武器表與物品表的 view）；scene 改在武器與物品表之後讀 | 拿不到；兩份審查指出先前傳只填一部分的 `GameRules` 是陷阱，改成窄的 view |
+| 權威的兩個 System | 沒寫 | `SpawnPickups`、`PickUpItems` 用回滾 Module 的 `SkipDuringResimulation` | 權威模組的啟動檢查 AU-E6：可回滾 schedule 上寫不回滾的判定資料（`Item`、`OnGround`、`ItemIn`、`PickupSlot`）要標「重跑時不跑」；兩者確實不會重跑（Match 不回滾、Client 不跑） |
+| `OnGround` 的權威登記 | 沒寫 | 放在核心登記的最後 | 放在 `ItemIn` 前面時核心 PvP 的權威 digest 變了（登記順序移動）；放最後之後核心 PvP 腳本的整份輸出逐位元組相同 |
+| `PickupRefused`（第 4.10 節） | 沒有讀者就拿掉 | 不做 | 同左 |
+| 提示的文字（第 4.10 節） | 「E 撿起 Nailer」、文字放 `ui/` | 「[E] 拾う nail_ammo ×60」「持ちきれない …」，寫在程式（和門的提示一樣） | 本份「照門的提示放 `ui/`」的前提不對：門的提示也寫在程式（`InteractionView.cpp`）；物品沒有顯示名稱。顯示名稱與提示文字的資料化留給 UI 的批（第 11.2 節的後續） |
+| 擺放點 `content` 的顯式 0 | 「其他不能給」 | 有給就算錯（即使是 0） | 設計審查 N4 |
+| 改名 | 沒寫 | `PvpWorld.cpp` 匿名 namespace 的 `OnGround(...)` 改名 `StandsOnGround` | 和元件名撞名 |
+| 突變（第 7.3 節） | 約 17 條 | 18 條（第 11.1 節） | 「第一個碰到的對象超過自己距離時往後找」沒有單行寫法，不登記，由 `[pu-reach-own]` 的「螢幕在前」一案守；「`PickUpItems` 在 Client 也跑」是等價（Client 沒有 `Interacted`），改成 `SpawnPickups` 在 Client 跑；「拆成兩步」寫成「撿起時不拿掉 `OnGround`」 |
+
+### 11.1 測試、突變、比對
+
+- 新測試：world 15 案（pickups 13、Local World 1、網路上 E 只作用一次 1）、client 1 案。`[pu-input-replay]` 改成門（重送的 E 會把門關回去）＋確認 net 真的重送了（`duplicates > 0`）；晚到、亂序由 net 自己的輸入緩衝測試守。`[pu-rollback-across-pickup]` 只確認 Client 有回滾策略、預測中收到撿起後收斂；回滾 Module 沒有計數，「重跑確實跨過那一步」沒有直接觀測。守恆加 (d)（物品只從擺放點來、只以堆疊的形式消失）；(f) 只在最後比一次。
+- 核心 PvP（Mac，同一台機器）：base＝`origin/gyo2`（含 I1），整份 23175 行逐位元組相同。
+- 突變：見 dev_log。
+
+### 11.2 兩份審查的處理
+
+- 設計審查（Opus／high，`build/evidence/gyo2-inventory-i2/review-design-opus.md`）：B1（重送的檢查不會失敗）改；S1 補 Local World、回滾前提、守恆 (d)；S2 本節第一列；S3 改成 `Sensor`；S4 改成 `ItemTables`；S5 本節「提示的文字」；N1 第 6 節改；N2、N3 不改（物品不需要牆；重生晚一個 tick，1/60 秒）；N4 改；N5 合成一個 `HeldEntries`；N6 註解寫出 AU-E6、拿掉多餘的條件；N7 client 測試加姿勢；N8 不改（`Walls` 的突變由開槍那一半殺）；N9 本節突變一列；N10 統合宣告 I2 那一列與修訂順序改；N11 註解改。
+- 純粹 Code Review（Fable／high，`review-pure-fable.md`）：高 1 改（`ItemTables`）；高 2 改（`Sensor`；`OnGround` 仍是核心的狀態，`PoseGroundItems` 仍在 `pickups` 組：撿起是這個組的功能）；中 3 改（姿勢每步對照、`Sensor` 當自己的標記）；中 4 部分（可堆疊卻沒有數量改成程式錯誤的斷言；結果的形狀不改成 variant，使用處兩個）；中 5 不改（設計審查確認順序與 `taken` 正確；計畫與套用分開是重寫）；中 6 部分（`HeldEntries` 合一；`PlannedItem`／`ItemInstance`、`Vec3` 的相等／雜湊在 Engine，不在本批）；低 7 改參數名 `defaultReach`；低 8 `fits` 只算焦點；低 9 不改（門的寫法是讓沒填 `reach` 的門雜湊不變）；低 10、11、命名、測試綁出貨內容：記錄、不改；測試的亂數改成只用引擎本身的輸出（distribution 各家不同）。
+- 留給後續（交主會話）：物品的顯示名稱與提示文字資料化；`PlannedItem` 與 `ItemInstance` 合併；Engine 的 `Vec3` 相等、雜湊、codec 輔助。
 
 ## 10. 沒查到、未確認的
 

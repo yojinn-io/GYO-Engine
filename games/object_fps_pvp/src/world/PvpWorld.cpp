@@ -1336,10 +1336,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     if (!LoadWeaponsAndItems(fs, root, *content.character, content, error)) return std::nullopt;
     // Each arena's scene, read with the sets' table (each object's set reads its data) once the weapons and the items
     // its objects may name are read.
-    GameRules tables;
-    tables.weapons = content.weapons;
-    tables.items = content.items;
-    tables.slots = content.character->equipmentSlots;
+    const ItemTables tables{content.weapons, content.items};
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent scene;
         if (const std::optional<std::string>& relative = content.arenas[a].scene) {
@@ -1447,6 +1444,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Component<Owner>({.name = "Owner"});
     r.Component<PlayerMotion>({.name = "PlayerMotion"});
     r.Component<Shootable>({.name = "Shootable"});
+    r.Component<Sensor>({.name = "Sensor"});
     r.Resource<GameRules>({.name = "GameRules"});
     r.Resource<MatchInfo>({.name = "MatchInfo"});
     r.Resource<LocalUser>({.name = "LocalUser"});

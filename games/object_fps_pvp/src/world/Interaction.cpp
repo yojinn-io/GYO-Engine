@@ -30,9 +30,9 @@ void HashValue(K::Hasher& h, const InteractionReach& v) { HashValue(h, v.metres)
 
 Base::Result<std::optional<K::EntityId>, P::Physics3dError> FindInteraction(const Colliders& colliders, const K::Query<K::Read<Interactable>>& targets,
                                                                           const Reaches& reaches, const GameRules& rules, const PlayerBody& body,
-                                                                          const float reach) {
+                                                                          const float defaultReach) {
     // As far as the farthest reach (only the mode's when no target carries its own).
-    float farthest = reach;
+    float farthest = defaultReach;
     for (const K::EntityId id : reaches.Entities()) farthest = std::max(farthest, reaches.Get<InteractionReach>(id)->metres);
     const Math::Ray ray = ViewRay(rules, body);
     auto hit = P::CastRay(colliders, ray, farthest);
@@ -43,7 +43,7 @@ Base::Result<std::optional<K::EntityId>, P::Physics3dError> FindInteraction(cons
     const K::EntityId met = (*hit)->entity;
     if (!targets.Contains(met)) return std::optional<K::EntityId>{};
     const InteractionReach* own = reaches.Get<InteractionReach>(met);
-    if ((*hit)->hit.t > (own != nullptr ? own->metres : reach)) return std::optional<K::EntityId>{};
+    if ((*hit)->hit.t > (own != nullptr ? own->metres : defaultReach)) return std::optional<K::EntityId>{};
     return std::optional<K::EntityId>{met};
 }
 

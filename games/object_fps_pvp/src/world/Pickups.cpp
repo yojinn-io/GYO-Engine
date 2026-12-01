@@ -5,7 +5,10 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 
+#include "object_fps_pvp/world/Sight.hpp"
+
 #include "engine/authority/Registrations.hpp"
+#include "engine/base/Assert.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/rollback/Registrations.hpp"
@@ -76,7 +79,9 @@ PickupPlan PlanPickup(const GameRules& rules, const std::span<const HeldEntry> h
         }
         return 0;
     };
-    if (!definition.stack || !count) {
+    // An item that stacks has its count (every stackable item is made with a Stack): a caller without one is wrong.
+    GYO_ASSERT(!definition.stack || count.has_value());
+    if (!definition.stack) {
         plan.slot = freeSlot();
         if (plan.slot == 0) plan.refused = PickupRefusal::NoSlot;
         return plan;
@@ -87,7 +92,7 @@ PickupPlan PlanPickup(const GameRules& rules, const std::span<const HeldEntry> h
         if (entry.item.definition == item.definition && entry.count && entry.slot != 0) same.push_back(&entry);
     }
     std::sort(same.begin(), same.end(), [](const HeldEntry* a, const HeldEntry* b) { return a->slot < b->slot; });
-    std::uint32_t rest = *count;
+    std::uint32_t rest = count.value_or(0);
     for (const HeldEntry* entry : same) {
         if (rest == 0) break;
         if (*entry->count >= *definition.stack) continue;
@@ -108,27 +113,37 @@ PickupPlan PlanPickup(const GameRules& rules, const std::span<const HeldEntry> h
 
 namespace {
 
-// Both ends, FixedUpdate/First: an item that lies on the ground and is not yet reachable gets its box, its pose and
-// Interactable (and the set's reach); an item no longer on the ground (picked up) loses them. An item on the ground does
-// not move, so its pose is made once.
-K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>, K::Without<Interactable>> lying,
-                                K::Query<K::Read<Item>, K::Read<Interactable>, K::Without<OnGround>> lifted, K::Res<GameRules> rules,
-                                K::Res<PickupRules> settings,
-                                K::CommandsFor<K::Inserts<T::Transform, P::Collider, Interactable, InteractionReach>,
-                                               K::Removes<T::Transform, P::Collider, Interactable, InteractionReach>>
-                                    commands) {
+// What an item on the ground carries besides OnGround, derived from it at both ends: its pose, its box as a Sensor
+// collider, Interactable and the set's reach.
+using GroundDerived = K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, InteractionReach>,
+                                     K::Removes<T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
+
+template <class Commands>
+void TakeGroundDerived(Commands& commands, const K::EntityId id) {
+    commands.template Remove<T::Transform>(id);
+    commands.template Remove<P::Collider>(id);
+    commands.template Remove<Sensor>(id);
+    commands.template Remove<Interactable>(id);
+    commands.template Remove<InteractionReach>(id);
+}
+
+// Both ends, FixedUpdate/First: each item on the ground stands where its OnGround says (its pose made again when it
+// differs), and the first time it is a reachable Sensor box (collider, Sensor, Interactable, the set's reach); an item
+// that carries them and is no longer on the ground (a Client told of a pickup) loses them. (The authority takes them
+// off in the pickup's own batch: PickUpItems.)
+K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>> lying, K::Query<K::Read<T::Transform>> poses,
+                                K::Query<K::Read<Sensor>> sensors, K::Query<K::Read<Item>, K::Read<Sensor>, K::Without<OnGround>> lifted,
+                                K::Res<GameRules> rules, K::Res<PickupRules> settings, GroundDerived commands) {
     lying.ForEach([&](const K::EntityId id, const Item& item, const OnGround& ground) {
-        commands.Insert(id, GroundPose(*rules, item, ground));
+        const T::Transform pose = GroundPose(*rules, item, ground);
+        if (const T::Transform* now = poses.Get<T::Transform>(id); now == nullptr || !(*now == pose)) commands.Insert(id, pose);
+        if (sensors.Contains(id)) return;
         commands.Insert(id, P::Collider{P::Shape{GroundBox(*rules, item)}});
+        commands.Insert(id, Sensor{});
         commands.Insert(id, Interactable{});
         if (settings->reach) commands.Insert(id, InteractionReach{*settings->reach});
     });
-    lifted.ForEach([&](const K::EntityId id, const Item&, const Interactable&) {
-        commands.Remove<T::Transform>(id);
-        commands.Remove<P::Collider>(id);
-        commands.Remove<Interactable>(id);
-        commands.Remove<InteractionReach>(id);
-    });
+    lifted.ForEach([&](const K::EntityId id, const Item&, const Sensor&) { TakeGroundDerived(commands, id); });
     return {};
 }
 
@@ -173,7 +188,9 @@ K::SystemResult SpawnPickups(K::Query<K::Read<PickupPoint>, K::Write<PickupSlot>
 K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K::Read<Item>, K::Read<OnGround>> ground,
                             PickupHeldQuery held, PickupInQuery items, K::Query<K::Write<Stack>> stacks,
                             K::Query<K::Write<WeaponTiming>> timings, K::Query<K::Write<ActiveItem>> active, K::Res<GameRules> rules,
-                            K::Despawn despawn, K::CommandsFor<K::Inserts<ItemIn>, K::Removes<OnGround>> commands) {
+                            K::Despawn despawn,
+                            K::CommandsFor<K::Inserts<ItemIn>, K::Removes<OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>
+                                commands) {
     std::set<K::EntityId> taken;
     for (const Interacted* used : interacted.Read()) {
         const K::EntityId target = used->target;
@@ -192,6 +209,7 @@ K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K:
         if (merged != 0) stacks.GetMut<Stack>(target)->count -= merged;
         if (plan.slot != 0) {
             commands.Remove<OnGround>(target);
+            TakeGroundDerived(commands, target);
             commands.Insert(target, ItemIn{used->actor, plan.slot});
             if (timings.Get<WeaponTiming>(target) != nullptr) timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
             if (BaseWeaponRules(*rules, item) != nullptr) {
@@ -224,7 +242,7 @@ std::optional<SetData> ReadPickupRules(const Json::ObjectView& block, std::strin
 
 // A point's data: at, yaw, content {item, rounds (a weapon with a magazine), count (an item that stacks)}, and an
 // optional respawn {seconds}.
-std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const GameRules& content, std::string& error) {
+std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const ItemTables& tables, std::string& error) {
     PickupPoint point;
     try {
         data::OnlyMembers(data, {"at", "yaw", "content", "respawn"}, "a pickup point");
@@ -233,7 +251,7 @@ std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const Gam
         const auto what = data::AsObject(data::Member(data, "content"), "content");
         data::OnlyMembers(what, {"item", "rounds", "count"}, "content");
         const std::string id = data::String(data::Member(what, "item"), "content.item");
-        const std::optional<std::uint32_t> definition = FindItem(content, id);
+        const std::optional<std::uint32_t> definition = FindItem(tables, id);
         if (!definition) throw std::runtime_error("content.item '" + id + "' is no item's id");
         point.content.definition = *definition;
         const auto whole = [&](const char* key) -> std::uint32_t {
@@ -244,14 +262,19 @@ std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const Gam
         };
         point.content.rounds = whole("rounds");
         point.content.count = whole("count");
-        // A weapon with a magazine names its rounds (an empty one: 0) and a stack its count.
-        const sim::WeaponRules* weapon = BaseWeaponRules(content, Item{*definition});
-        if (weapon != nullptr && weapon->magazine && !data::HasMember(what, "rounds")) {
-            throw std::runtime_error("content.rounds is missing for a weapon with a magazine");
-        }
-        if (content.items[*definition].stack && !data::HasMember(what, "count")) throw std::runtime_error("content.count is missing for an item that stacks");
+        // A weapon with a magazine names its rounds (an empty one: 0) and a stack its count; neither names the other's,
+        // not even as 0.
+        const sim::WeaponRules* weapon = BaseWeaponRules(tables, Item{*definition});
+        const bool magazine = weapon != nullptr && weapon->magazine.has_value();
+        const bool stacks = tables.items[*definition].stack.has_value();
+        if (magazine && !data::HasMember(what, "rounds")) throw std::runtime_error("content.rounds is missing for a weapon with a magazine");
+        if (!magazine && data::HasMember(what, "rounds")) throw std::runtime_error("content: rounds for an item without a magazine");
+        if (stacks && !data::HasMember(what, "count")) throw std::runtime_error("content.count is missing for an item that stacks");
+        if (!stacks && data::HasMember(what, "count")) throw std::runtime_error("content: count for an item that does not stack");
         std::string reason;
-        if (!ResolvePickupContent(content, point.content, reason)) throw std::runtime_error("content: " + reason);
+        if (!PlanInstance(tables, point.content.definition, point.content.rounds, point.content.count, reason)) {
+            throw std::runtime_error("content: " + reason);
+        }
         if (data::HasMember(data, "respawn")) {
             const auto respawn = data::AsObject(data::Member(data, "respawn"), "respawn");
             data::OnlyMembers(respawn, {"seconds"}, "respawn");
@@ -283,18 +306,18 @@ GameplaySet PickupsSet() {
         A::AuthorityEntry(setup).Component<PickupSlot>("PickupSlot", {.rollback = A::RollbackChoice::NoRollback});
         r.AddSystem<&PoseGroundItems>(
             GameplaySetSystem(setup, kPickupsSet, "PoseGroundItems", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::first}));
-        // The authority's two make and move items, which do not roll back (only the authority changes where an item is:
-        // the Match does not resimulate and a Client does not run them), so they are skipped while a World resimulates.
+        // The authority's two write decision data that does not roll back (Item, OnGround, ItemIn, PickupSlot: only the
+        // authority says where an item is). The authority's start check AU-E6 refuses such a writer in a resimulated
+        // schedule unless it is skipped while resimulating; it is truly never resimulated (the Match does not roll back,
+        // a Client does not run it), so it says so.
         K::SystemOptions spawn = GameplaySetSystem(
             setup, kPickupsSet, "SpawnPickups", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = true});
         K::SystemOptions pick = GameplaySetSystem(
             setup, kPickupsSet, "PickUpItems",
             {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::postUpdate, .after = {kJudgeInteractions}, .authority = true});
-        if (setup.Buffer().Find<RB::RollbackRegistrations>() != nullptr) {
-            RB::RollbackEntry rollback(setup);
-            rollback.SkipDuringResimulation(spawn);
-            rollback.SkipDuringResimulation(pick);
-        }
+        RB::RollbackEntry rollback(setup);
+        rollback.SkipDuringResimulation(spawn);
+        rollback.SkipDuringResimulation(pick);
         r.AddSystem<&SpawnPickups>(std::move(spawn));
         r.AddSystem<&PickUpItems>(std::move(pick));
     };

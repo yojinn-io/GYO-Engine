@@ -16,17 +16,24 @@ std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std:
     return first;
 }
 
-std::optional<std::uint32_t> FindItem(const GameRules& rules, const std::string_view id) {
-    const auto definition = std::find_if(rules.items.begin(), rules.items.end(), [&](const sim::ItemDefinition& item) { return item.id == id; });
-    if (definition == rules.items.end()) return std::nullopt;
-    return static_cast<std::uint32_t>(definition - rules.items.begin());
+std::optional<std::uint32_t> FindItem(const ItemTables& tables, const std::string_view id) {
+    const auto definition = std::find_if(tables.items.begin(), tables.items.end(), [&](const sim::ItemDefinition& item) { return item.id == id; });
+    if (definition == tables.items.end()) return std::nullopt;
+    return static_cast<std::uint32_t>(definition - tables.items.begin());
 }
+
+std::optional<std::uint32_t> FindItem(const GameRules& rules, const std::string_view id) { return FindItem(TablesOf(rules), id); }
 
 std::optional<ItemInstance> PlanInstance(const GameRules& rules, const std::uint32_t definition, const std::uint32_t rounds,
                                          const std::uint32_t count, std::string& reason) {
+    return PlanInstance(TablesOf(rules), definition, rounds, count, reason);
+}
+
+std::optional<ItemInstance> PlanInstance(const ItemTables& tables, const std::uint32_t definition, const std::uint32_t rounds,
+                                         const std::uint32_t count, std::string& reason) {
     ItemInstance made;
     made.item = Item{definition};
-    const sim::WeaponRules* weapon = BaseWeaponRules(rules, made.item);
+    const sim::WeaponRules* weapon = BaseWeaponRules(tables, made.item);
     made.weapon = weapon != nullptr;
     if (weapon != nullptr && weapon->magazine) {
         if (rounds > weapon->magazine->capacity) {
@@ -38,7 +45,7 @@ std::optional<ItemInstance> PlanInstance(const GameRules& rules, const std::uint
         reason = "rounds for an item without a magazine";
         return std::nullopt;
     }
-    if (const std::optional<std::uint32_t>& stack = rules.items[definition].stack) {
+    if (const std::optional<std::uint32_t>& stack = tables.items[definition].stack) {
         if (count == 0 || count > *stack) {
             reason = "count is not from 1 to the item's stack";
             return std::nullopt;

@@ -18,6 +18,7 @@
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/GameplaySets.hpp"
+#include "object_fps_pvp/world/Sight.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Vec3.hpp"
@@ -112,15 +113,14 @@ struct PickupPlan final {
 [[nodiscard]] PickupPlan PlanPickup(const GameRules& rules, std::span<const HeldEntry> held, const Item& item,
                                     std::optional<std::uint32_t> count);
 
-// The holder's items as PlanPickup reads them (their stacks' counts through a Query that reads Stack, for reading or
-// writing).
+// The holder's items as PlanPickup reads them, through whatever reads them (a System's Queries, or a World): held gives
+// HeldItems, items gives Item and ItemIn, stacks gives Stack (each a Get<T>(id)).
 using PickupHeldQuery = K::Query<K::Read<HeldItems>>;
 using PickupInQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
-template <class StackQuery>
-[[nodiscard]] std::vector<HeldEntry> HeldEntries(const PickupHeldQuery& held, const PickupInQuery& items, const StackQuery& stacks,
-                                                 const K::EntityId holder) {
+template <class Held, class Items, class Stacks>
+[[nodiscard]] std::vector<HeldEntry> HeldEntries(const Held& held, const Items& items, const Stacks& stacks, const K::EntityId holder) {
     std::vector<HeldEntry> entries;
-    const HeldItems* list = held.Get<HeldItems>(holder);
+    const HeldItems* list = held.template Get<HeldItems>(holder);
     if (list == nullptr) return entries;
     for (const K::EntityId id : *list) {
         const Item* item = items.template Get<Item>(id);

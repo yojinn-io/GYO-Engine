@@ -64,12 +64,15 @@ struct ItemInstance final {
 };
 
 // The index of the item whose id this is (nullopt: none).
+[[nodiscard]] std::optional<std::uint32_t> FindItem(const ItemTables& tables, std::string_view id);
 [[nodiscard]] std::optional<std::uint32_t> FindItem(const GameRules& rules, std::string_view id);
 
-// The instance of the item `definition` (an index into rules.items) with this state. nullopt with the reason: rounds
+// The instance of the item `definition` (an index into the item table) with this state. nullopt with the reason: rounds
 // above the magazine's capacity or given to an item without a magazine; count 0 or above the stack for a stackable
 // item, or given to one that does not stack. The one check a list's entry (PlanCarried) and a placement on the ground
 // (the pickups set) pass.
+[[nodiscard]] std::optional<ItemInstance> PlanInstance(const ItemTables& tables, std::uint32_t definition, std::uint32_t rounds,
+                                                       std::uint32_t count, std::string& reason);
 [[nodiscard]] std::optional<ItemInstance> PlanInstance(const GameRules& rules, std::uint32_t definition, std::uint32_t rounds,
                                                        std::uint32_t count, std::string& reason);
 

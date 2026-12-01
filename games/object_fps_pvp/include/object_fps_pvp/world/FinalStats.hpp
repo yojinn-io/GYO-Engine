@@ -6,6 +6,7 @@
 // component on an item, found by these functions; none yet, so the base value is the final one). Final values are
 // not kept: they are computed when used.
 
+#include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 
 #include <functional>
@@ -29,5 +30,6 @@ struct StatView final {
 // The weapon table's rules an item definition names (nullptr: the item is not a weapon). The base values: rules act
 // with FinalWeaponRules.
 [[nodiscard]] const sim::WeaponRules* BaseWeaponRules(const GameRules& rules, const Item& item);
+[[nodiscard]] const sim::WeaponRules* BaseWeaponRules(const ItemTables& tables, const Item& item);
 
 } // namespace object_fps_pvp::world

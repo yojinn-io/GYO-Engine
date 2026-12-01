@@ -54,7 +54,7 @@ struct Interacted final {
 using Reaches = K::Query<K::Read<InteractionReach>>;
 [[nodiscard]] GYO::Engine::Base::Result<std::optional<K::EntityId>, GYO::Engine::Physics3d::Physics3dError> FindInteraction(
     const Colliders& colliders, const K::Query<K::Read<Interactable>>& targets, const Reaches& reaches, const GameRules& rules,
-    const PlayerBody& body, float reach);
+    const PlayerBody& body, float defaultReach);
 
 // The set's name, its table entry and the name of its judging System (a kind's System runs after it).
 inline constexpr const char* kInteractionSet = "interaction";

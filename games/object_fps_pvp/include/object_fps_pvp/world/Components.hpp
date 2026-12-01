@@ -16,6 +16,7 @@
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
+#include "object_fps_pvp/world/ItemTables.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Vec3.hpp"
@@ -273,6 +274,9 @@ struct GameRules final {
     // The character whose bones carry the hit shapes (LoadGameContent always gives one).
     std::shared_ptr<const character::CharacterRig> character;
 };
+
+// The weapon and item tables of the rules (ItemTables.hpp).
+[[nodiscard]] inline ItemTables TablesOf(const GameRules& rules) { return ItemTables{rules.weapons, rules.items}; }
 void HashValue(K::Hasher&, const GameRules&);
 
 // Before the start the players wait where they stand and see only themselves; then the match is played (game-flow

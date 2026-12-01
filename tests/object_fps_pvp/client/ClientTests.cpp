@@ -1504,6 +1504,9 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     const auto prompt = [&] { return setup.Client().Resource<PC::InteractionPrompt>()->text; };
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない nail_ammo ×60"; }), "[pu-prompt] four full pockets: " << prompt());
     CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Render::Mesh3d>(box) != nullptr, "[pu-prompt] the box is drawn at the Frame World");
+    REQUIRE(setup.Client().Get<T::Transform>(box) != nullptr);
+    CHECK_MESSAGE(setup.Client().Get<T::Transform>(box)->translation.x == doctest::Approx(7.0F), "[pu-prompt] drawn where it lies");
+    CHECK(setup.Client().Get<T::Transform>(box)->translation.z == doctest::Approx(5.0F));
     // The pockets emptied (at the Match): it fits.
     std::vector<K::EntityId> pockets;
     for (const K::EntityId id : *match.Get<PW::HeldItems>(own)) {

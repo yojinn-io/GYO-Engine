@@ -24,26 +24,14 @@ void HashValue(K::Hasher&, const ShownGroundItem&) {}
 
 namespace {
 
-// The own player's items, as PlanPickup reads them (none: no own player).
-std::vector<PW::HeldEntry> OwnHeld(K::World& world) {
-    std::vector<PW::HeldEntry> entries;
+// The own player (0: none).
+K::EntityId OwnHolder(K::World& world) {
     const auto* user = world.Resource<PW::LocalUser>();
-    if (user == nullptr) return entries;
+    if (user == nullptr) return 0;
     for (const K::EntityId id : world.Keys<PW::Owner>()) {
-        if (world.Get<PW::Owner>(id)->userId != user->userId) continue;
-        const PW::HeldItems* held = world.Get<PW::HeldItems>(id);
-        if (held == nullptr) return entries;
-        for (const K::EntityId item : *held) {
-            const PW::Item* what = world.Get<PW::Item>(item);
-            const PW::ItemIn* in = world.Get<PW::ItemIn>(item);
-            if (what == nullptr || in == nullptr) continue;
-            PW::HeldEntry entry{item, in->slot, *what, std::nullopt};
-            if (const PW::Stack* stack = world.Get<PW::Stack>(item)) entry.count = stack->count;
-            entries.push_back(entry);
-        }
-        return entries;
+        if (world.Get<PW::Owner>(id)->userId == user->userId) return id;
     }
-    return entries;
+    return 0;
 }
 
 // Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what E would do.
@@ -64,7 +52,9 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
     if (!world.Types().ComponentIdOf<PW::OnGround>()) return ground;
     const auto* rules = world.Resource<PW::GameRules>();
     if (rules == nullptr) return ground;
-    const std::vector<PW::HeldEntry> held = OwnHeld(world);
+    // Whether it would fit: for the item the own player looks at only (the prompt's).
+    const std::optional<K::EntityId> focus = FocusOf(world);
+    const K::EntityId own = OwnHolder(world);
     for (const K::EntityId id : world.Keys<PW::OnGround>()) {
         const PW::Item* item = world.Get<PW::Item>(id);
         if (item == nullptr || item->definition >= rules->items.size()) continue;
@@ -76,7 +66,7 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.color = definition.ground.color;
         shown.name = definition.id;
         if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
-        shown.fits = !PW::PlanPickup(*rules, held, *item, shown.count).refused;
+        if (focus == id && own != 0) shown.fits = !PW::PlanPickup(*rules, PW::HeldEntries(world, world, world, own), *item, shown.count).refused;
         ground.push_back(std::move(shown));
     }
     std::sort(ground.begin(), ground.end(), [](const GroundItemSnapshot& a, const GroundItemSnapshot& b) { return a.id < b.id; });
