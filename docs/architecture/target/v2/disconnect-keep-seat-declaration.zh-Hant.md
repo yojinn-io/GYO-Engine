@@ -2,6 +2,8 @@
 
 上段（網路與權威、玩家資料）。**本卡只寫宣告；使用者動工前核准之前不動工。**
 
+修訂 5（2026-12-01）：net 的連線設定也放設定檔，「躲危險」記成已知取捨（HANDOFF `v8-arch-gyo2-keep-seat-net-settings-and-tradeoff`）。原話：「1）照建議。2）可以記下來，不過目前風險還沒有那麼誇張，這個是玩法設定的問題，只有在上線之後經歷真實玩家對戰才好處理，想是想不出來的。（強行設定反而還會影響正常玩法）」→ (1) Client 的 `client.json` 與新的 Match 設定檔 `match.json` 各加 `net` 區塊，遊戲讀出來放進 `NetProductOptions::session` 傳給 net，Engine 不改（第 4.12 節）；(2) 第 12 節記已知取捨，不加對策。
+
 修訂 4（2026-12-01）：秒數改放設定檔（HANDOFF `v8-arch-gyo2-keep-seat-seconds-in-config`）。原話：「#406 秒數應該是給作者設定的，並且不要寫在代碼裡。放在配置中。」列出另外三個寫在程式碼裡的秒數後：「照建議。」→ `hold_seconds` 照舊在模式規則表；Client 的三個運作參數搬到新的出貨設定檔 `client.json`（第 4.12 節）。敵對式檢查（Opus／high，脈絡分離）blocker 2、should 7、nit 6 的處理在第 14 節；為了 blocker 改了第 4.5、4.7、4.8、4.10、4.11 節（接手要用上繳的 `request` 確認、`entry` 記 userId 等）。
 
 修訂 3（2026-12-01）：**決策點全部定完**。(1) 使用者更正主動退出（HANDOFF `v8-arch-gyo2-keep-seat-voluntary-leave-fix`），原話：「Alt+F4、按右上角 ×，這些都是無法控制的。全部考慮多了就多到爆了，kill 命令呢？ window 任務管理器呢？所以不考慮，我們只考慮自己的路徑。」→ 拿掉修訂 2 的「關視窗算主動、跳確認框」；只處理遊戲自己的選單離開，其他一切結束方式不判別、不攔截，`entry` 還在＝意外。(2) Q2、Q4、Q5、Q7 都選 A（HANDOFF `v8-arch-gyo2-keep-seat-q2-q4-q5-q7`），原話：「照建議」。(3) 照 I1 現況對齊：I1 照現狀合併、缺口 (1) 留給本題，缺口 (2)「清單用一次」I1 已做（`-i1-gap1-deferred`；I1 head `fe1b543a` 的 `TakeCarried`，`PvpWorld.cpp:846`）。(4) 新增第 6.1 節「併進 #404 的範圍」（對齊 #404 第 6.11 節）。(5) 收尾一致性檢查、敵對式檢查（第 14 節）。
@@ -350,11 +352,35 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
     "retry_seconds": 2,
     "leave_resend_seconds": 1,
     "leave_wait_seconds": 3
+  },
+  "net": {
+    "keepalive_seconds": 0.1,
+    "interrupt_seconds": 1,
+    "timeout_seconds": 10,
+    "handshake_timeout_seconds": 15
   }
 }
 ```
 
+**Match 的出貨設定檔**（修訂 5，新檔 `assets/object_fps_pvp/match/match.json`，`match_main` 從 `--content` 的根讀；`--idle-seconds` 等命令列參數照舊由 Gateway 給，不搬）：
+
+```json
+{
+  "version": 1,
+  "net": {
+    "keepalive_seconds": 0.1,
+    "interrupt_seconds": 1,
+    "timeout_seconds": 10,
+    "handshake_timeout_seconds": 15
+  }
+}
+```
+
+- **`net` 區塊**（`-keep-seat-net-settings-and-tradeoff` (1)）：四個值對應 net 的 `SessionSettings`（`keepaliveInterval`、`interruptAfter`、`timeoutAfter`、`handshakeTimeout`，`engine/modules/net/include/engine/net/Handshake.hpp:119-134`）。遊戲讀出來放進 `NetProductOptions::session`（`NetService.hpp:27-35`；`client_main.cpp:441`、`match_main.cpp:332` 現在建 `NetProductOptions` 的地方）。出貨值＝net 現在的預設（genealogy 照 `Handshake.hpp` 的註解：lightyear netcode）。**Engine 不改**：`SessionSettings` 本來就是帶預設的設定（AGENTS §1-10）。`transport`（`ConnectionSettings`）不搬，本題沒有用到。
+- 為什麼兩端各一份：每一端的值只管自己那一端怎麼判斷對方（Match 的 `timeout_seconds` 決定保留座位從何時開始算；Client 的決定何時進 `ResumeMatch`），兩端不必一致、不進 `rulesDigest`。
+
 - **必填**：檔案、`version`、`reconnect` 與三個欄都必填；`version` 不是 1、欄不是正的有限數、多出不認得的鍵 → Client 啟動失敗、原因寫明檔名與鍵（照 `rules/*.json` 的讀法：`Modes.cpp` 的必填與未知鍵）。程式碼沒有後備值。
+- **兩個檔都必填、讀法相同**（下面三點）。
 - **欄名用 snake_case**：照 `assets/object_fps_pvp` 裡作者資料的寫法（`hold_seconds`、`write_back`、`after_death`）。玩家自己的 `settings.json`（`src/client/Settings.cpp`，`windowMode` 等 camelCase）是玩家偏好、由 Client 寫，和作者的出貨設定是兩回事，不放進去。
 - **不進 `rulesDigest`**：兩端不必一致（Match 不讀它）。
 - **頂層留 `version`、以區塊分類**：之後 Client 的其他運作參數（例：Gateway 請求的逾時）可以放在別的區塊，本題不搬。
@@ -368,7 +394,7 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 | `LeaveMatch` 的重送間隔（1 秒） | Client 運作參數 | `client.json` `reconnect.leave_resend_seconds` |
 | 送出離開後等回覆的上限（3 秒） | Client 運作參數 | `client.json` `reconnect.leave_wait_seconds` |
 | `entry.hold_seconds` | 不是新的數：進場時從 `seat` 表抄下 | 存檔（第 4.10 節） |
-| net 的 `interruptAfter` 1 秒、`timeoutAfter` 10 秒、`handshakeTimeout` 15 秒 | Engine 的連線設定（`SessionSettings`，本題不碰） | 照 net 現狀；本題只引用 |
+| net 的 `keepaliveInterval` 0.1 秒、`interruptAfter` 1 秒、`timeoutAfter` 10 秒、`handshakeTimeout` 15 秒 | 每一端的連線運作參數（修訂 5） | Client：`client.json` `net`；Match：`match.json` `net`；遊戲傳進 `NetProductOptions::session`，Engine 不改 |
 | 死亡規則的重生秒數 | 遊戲規則（既有） | `rules/death_rules.json`（I1） |
 | #404 的 `handInResendSeconds` 1、`handInGiveUpSeconds` 10（Client）、`handInTimeoutSeconds` 15（Match） | 運作參數（#404 的條目，目前寫成 `ClientOptions`／`MatchWorldOptions` 的程式預設） | **交 #404 照同一原則對齊**：Client 的兩個併進 `client.json`（例：`hand_in` 區塊），Match 的放 Match 的啟動參數或設定檔；本宣告不替 #404 定（第 6 節第 19 項） |
 | `match_main` 的 `--idle-seconds`、`--start-deadline-seconds` | Match 運作參數（既有，Gateway 給值） | 照現狀；本題只引用 |
@@ -428,6 +454,7 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 | 17 | 聯機的「撤離」（`game-flow-declaration.zh-Hant.md` 第 3.4 節：`Close`＋Flush → 回大廳）、#404 第 6.5 節「中途離開」 | 直接關連線 | 換成第 4.11 節的離開（先清 `entry`、再送 `LeaveMatch`、等回覆）；名字改「この対戦を離れる」 | #404（文件同步＋實作） |
 | 18 | #404 第 6.7 節戰績 | 聯機死亡數在 `CarriedOut` 或正常離開時寫 | 「正常離開」＝第 4.11 節第 1 步的那一次寫 | #404 |
 | 19 | #404 第 6.3 節 Client 第 3 點、Match 的選項（`handInResendSeconds`、`handInGiveUpSeconds`、`handInTimeoutSeconds`）、第 12.1 節「三個時間值是選項、有預設」 | 程式預設 | 照 `-keep-seat-seconds-in-config` 的原則：Client 的進 `client.json`、Match 的進 Match 的參數；程式不留預設（第 4.12 節） | #404 |
+| 21 | 新檔 `assets/object_fps_pvp/match/match.json` 與 `match_main` 的讀取（`net` 區塊） | 沒有；`NetProductOptions::session` 用 net 的預設 | 第 4.12 節 | #404 |
 | 20 | 新檔 `assets/object_fps_pvp/client/client.json` 與它的讀取 | 沒有 | 第 4.12 節；`asset_catalog.json` 加一列 `{"id": "object_fps_pvp.client_config", "type": "text", "path": "client/client.json"}`（照 `rules/*.json` 的登記，`asset_catalog.json:56-57`）；`seat` 表同樣加一列 | #404 |
 
 ### 6.1 併進 #404 的範圍（Q7 A；照 #404 第 6.11 節另交核准）
@@ -448,7 +475,7 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 
 **#404 不受影響的**：第 1 步 net（`ClientMessage`／`FromPeer`、協議版本 6，#404 head `0a8822ca` 已做）；#404 第 6.11 節「不受影響」那一段列的（存檔格式的既有三塊、單機讀寫、比對才上繳、重送、收據冪等、`result` 表、戰績、撤 D7）。
 
-**#404 估時多多少**：本宣告 K1～K5 合計約 2～2.5 天（第 10 節）；扣掉 #404 原本要做、被取代的（離場刪物品、空手入座的分支與測試，約 0.25 天），**#404 淨增約 2～2.5 天**。
+**#404 估時多多少**：本宣告 K1～K5 合計約 2.5～3 天（第 10 節）；扣掉 #404 原本要做、被取代的（離場刪物品、空手入座的分支與測試，約 0.25 天），**#404 淨增約 2.25～2.75 天**。
 
 ---
 
@@ -517,6 +544,7 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 - 標誌位：啟動時存檔有 `entry` → 先進 `ResumeMatch`；沒有 → 照常（主選單）。
 - `ResumeMatch`：`Timeout`、放棄重送上繳 → 進（`entry` 不清）；結果分類照第 4.7 節的表（token 過期 → 再試；`ProtocolMismatch` 等 → 已結束）；`ClosedByRemote`、`Refused` → 不進、回大廳；Gateway 的假服務回 410／404／沒有 `connect` → 清 `entry`（`received` 真時死亡數 +1）；直連被拒「left the match」→ 清；`MatchInfo.matchId` 不同 → 一件都沒送就關連線、清；相同 → 用 `entry.request` 上繳、拿到原收據 `intact = true`、物品實體數不變；超過 `entry.hold_seconds` → 放棄、清；取消 → 清。
 - 存檔的 `entry`：第一次上繳之前寫、寫失敗就不送；收據那一次把 `received` 改真；結算、主動退出時清；壞了 → `BadSave`。
+- `client.json`、`match.json` 的 `net` 區塊確實傳進 `NetProductOptions::session`（只確認接線：讀出的值等於 net 收到的值；不測 net 的門檻行為）。
 - `client.json`：缺檔、缺欄、`version` 不是 1、值不是正的有限數、多出鍵 → Client 啟動失敗、原因寫明；三個值確實被 `ResumeMatch` 與主動退出用到（測試給自己的 `client.json`，例：重送間隔 0.1 秒時第二則在 0.1 秒後送出）。
 - 模式檔 `seat`：缺、`version` 不是 1、`hold_seconds` 負數／非數字／多出鍵 → 讀取失敗、原因寫明；進 `rulesDigest`。
 - `match_main` 沒有 `--match-id` 時產生非 0 的識別碼。
@@ -566,7 +594,7 @@ A/B 的場次沒有中途斷線：入座、生成不變，權威 digest 應逐�
 | K5 | 第 9.4 節量測、算出 `hold_seconds`、寫進 `rules/seat_*.json` | Opus／medium（照腳本跑、記錄；量測腳本的撰寫算 K2 的一部分） | 使用者看數據 |
 | 收尾 | 純粹 Code Review | Fable／high（`pure-code-reviewer`，只給程式範圍） | — |
 
-估時：K1 0.75～1 天（修訂 4 加了接手確認、已結算重送）、K2 0.75～1 天、K3 0.25 天、K4 0.25 天、K5 0.5 天（含實機），合計約 2.25～2.75 天（修訂 3 拿掉關窗攔截；修訂 4 的敵對式檢查修正加約 0.25 天）。
+估時：K1 0.75～1 天（修訂 4 加了接手確認、已結算重送）、K2 1 天（修訂 5 加兩個設定檔的 `net` 區塊）、K3 0.25 天、K4 0.25 天、K5 0.5 天（含實機），合計約 2.5～3 天（修訂 3 拿掉關窗攔截；修訂 4 的敵對式檢查修正加約 0.25 天）。
 
 ## 11. 停止條件
 
@@ -581,6 +609,7 @@ A/B 的場次沒有中途斷線：入座、生成不變，權威 digest 應逐�
 - DayZ：當掉、Alt+F4 時是否也用 `TimeLogout`（engine 端看不到）；「不讓接回舊身體」是從被註解掉的 script 推的。
 - Gateway（`rooms`、`matches`）把房間放在記憶體裡：Gateway 重開後 `GET /v1/rooms/{room}` 回 404，Client 判成這局已結束，即使 Match 還在跑（`rooms.go:4` 註解「a restart loses them; a started Match goes on」）。原型接受；部署時若要撐過 Gateway 重開，房間要存起來，不在本題。
 - 直連時「Match 不在」和「網路還沒好」分不出來，只能等到 `entry.hold_seconds`。
+- **已知取捨：「關掉重開躲危險」**（`-keep-seat-net-settings-and-tradeoff` (2)）：Alt+F4、kill 落在「意外」、保留座位（`-voluntary-leave-fix`），玩家可能在打不贏時強制關掉、重開再回來。Q5「照常會被打」只減輕。使用者判斷目前風險不大：「這個是玩法設定的問題，只有在上線之後經歷真實玩家對戰才好處理，想是想不出來的。（強行設定反而還會影響正常玩法）」→ 不加對策，上線後依真實對戰再看。
 - **直連沒有「新玩家不能中途加入」的擋法**（敵對式檢查 nit 15）：P5 在 Gateway 的路上靠「只有房間成員拿得到票」成立；直連的 `Seats::Take` 只看容量（`PvpWorld.cpp:1356-1365`），陌生的 userId 可以中途加入。直連是使用者的離線測試環境，本題不改；要擋時另開題（例：`--expect-users` 之外的人在開打後拒絕）。
 - **同一帳號兩台機器**：B 機用自己的 R′ 連進來 → A 機的角色照第 4.5 節表第 3 列離場（物品刪掉）、B 被拒。原型不支援同一帳號同時兩台，結果是「後來的那台讓前一台的這一局結束」，記下、不另處理。
 - Gateway 的 Match 服務對「已離場的使用者」還會不會發票：`rooms.go` 只看成員資格；Match 端會拒，所以 Client 會看到「left the match」而不是 410。要不要讓 Gateway 也知道，等實作時看（不影響本題的判定）。
