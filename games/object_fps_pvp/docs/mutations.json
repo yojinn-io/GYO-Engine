@@ -1903,8 +1903,8 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".status = \"中止しました\", .map = origin->map};",
-   "replace": ".status = \"中止しました\"};",
+   "find": ".status = WithNote(\"中止しました\", entry->problem), .map = origin->map};",
+   "replace": ".status = WithNote(\"中止しました\", entry->problem)};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
    "expect": "pvp-solo-map-kept"
@@ -6641,8 +6641,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "        if (out[i]) save.stash.push_back(StashedItem{item.item, item.rounds, item.count});\n        else save.carried.push_back(item);",
-   "replace": "        if (!out[i]) save.carried.push_back(item);",
+   "find": "    StashRefusedEntries(save, entered, out);\n    save.carried = UnrefusedOf(entered, out);",
+   "replace": "    save.carried = UnrefusedOf(entered, out);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: the single player's refused entries*",
    "expect": "sv-refused-stashed"
@@ -6732,8 +6732,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    entry->stashed = sim->refused.empty() ||",
-   "replace": "    entry->stashed = !sim->refused.empty() ||",
+   "find": "    if (sim->refused.empty()) {",
+   "replace": "    if (!sim->refused.empty()) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the save's carried list is the player's*",
    "expect": "sv-solo-refused-moved"
@@ -7148,8 +7148,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    static_cast<void>(RewriteSave(origin->savePath, [count](PlayerSave& save) { save.record.deaths += count; }));",
-   "replace": "    static_cast<void>(count);",
+   "find": "    const auto written = RewriteSave(origin->savePath, [count](PlayerSave& save) { save.record.deaths += count; });",
+   "replace": "    static_cast<void>(count);\n    const auto written = ReadSave(origin->savePath);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: two deaths*",
    "expect": "sv-leave-deaths"
@@ -7239,8 +7239,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "            if (!out[i]) save.carried.push_back(entered[i]);",
-   "replace": "            save.carried.push_back(entered[i]);",
+   "find": "        if (!out[i]) kept.push_back(entered[i]);",
+   "replace": "        kept.push_back(entered[i]);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a settled game not written back*",
    "expect": "sv-settle-no-write-back"
@@ -7252,7 +7252,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    } else {\n        for (std::size_t i = 0; i < entered.size(); ++i) {\n            if (!out[i]) save.carried.push_back(entered[i]);\n        }\n    }",
+   "find": "    } else {\n        save.carried = UnrefusedOf(entered, out);\n    }",
    "replace": "    }",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a settled game not written back*",
@@ -7415,7 +7415,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (left_.contains(userId)) return \"left the match\";\n",
+   "find": "    if (left_.contains(userId)) return match::AdmissionRefusal::LeftMatch;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: the seats count*",
@@ -7723,11 +7723,148 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
-   "find": "return detail.starts_with(\"token\") ? ResumeVerdict::Retry : ResumeVerdict::Ended;",
-   "replace": "return ResumeVerdict::Ended;",
+   "find": "    case match::AdmissionRefusal::Expired: return ResumeVerdict::Retry;",
+   "replace": "    case match::AdmissionRefusal::Expired: return ResumeVerdict::Ended;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: what ends an attempt's*",
    "expect": "ks-expired-token-retries"
+  },
+  {
+   "id": "sv-refusal-sent-as-text",
+   "what": "the Match's admission sends a refusal's name without its code",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "N::NetFailureCode::MessageRejected, match::EncodeAdmissionRefusal(refusal))",
+   "replace": "N::NetFailureCode::MessageRejected, std::string(match::AdmissionRefusalName(refusal)))",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a keyed Match admits only its tokens",
+   "expect": "another user's token"
+  },
+  {
+   "id": "sv-refusal-unknown-code-read",
+   "what": "a code past the last refusal is read as a refusal",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/match/AdmissionRefusal.cpp",
+   "find": "    if (value < kFirstRefusal || value > kLastRefusal) return std::nullopt;",
+   "replace": "    if (value < kFirstRefusal) return std::nullopt;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "admission refusal: a detail without a code*",
+   "expect": "sv-refusal-unknown-code"
+  },
+  {
+   "id": "sv-refusal-code-tail-ignored",
+   "what": "a code followed by other characters before its bracket is read",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/match/AdmissionRefusal.cpp",
+   "find": "    if (failure != std::errc{} || stopped != end) return std::nullopt;",
+   "replace": "    if (failure != std::errc{}) return std::nullopt;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "admission refusal: a detail without a code*",
+   "expect": "sv-refusal-bad-code"
+  },
+  {
+   "id": "sv-refusal-uncoded-retries",
+   "what": "a refusal without a code this build knows is tried again",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    if (!refusal) return ResumeVerdict::Ended;",
+   "replace": "    if (!refusal) return ResumeVerdict::Retry;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a refusal is judged by its code*",
+   "expect": "sv-refusal-uncoded-ends"
+  },
+  {
+   "id": "sv-refusal-token-ends",
+   "what": "a token refusal (its length) is judged the game's end",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    case match::AdmissionRefusal::Length:\n    case match::AdmissionRefusal::Version:",
+   "replace": "    case match::AdmissionRefusal::Length: return ResumeVerdict::Ended;\n    case match::AdmissionRefusal::Version:",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a refusal is judged by its code*",
+   "expect": "sv-refusal-token-retries"
+  },
+  {
+   "id": "sv-refusal-left-retries",
+   "what": "a refusal for a user who left the match is tried again",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    case match::AdmissionRefusal::LeftMatch:\n    case match::AdmissionRefusal::MatchFull: return ResumeVerdict::Ended;",
+   "replace": "    case match::AdmissionRefusal::LeftMatch: return ResumeVerdict::Retry;\n    case match::AdmissionRefusal::MatchFull: return ResumeVerdict::Ended;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a refusal is judged by its code*",
+   "expect": "sv-refusal-left-ends"
+  },
+  {
+   "id": "sv-refusal-full-retries",
+   "what": "a refusal of a full match is tried again",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    case match::AdmissionRefusal::MatchFull: return ResumeVerdict::Ended;",
+   "replace": "    case match::AdmissionRefusal::MatchFull: return ResumeVerdict::Retry;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a refusal is judged by its code*",
+   "expect": "sv-refusal-full-ends"
+  },
+  {
+   "id": "sv-refused-index-unchecked",
+   "what": "a refusal's index is used without asking whether it is inside the entered list",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        if (refusal.index < entered.size()) out[refusal.index] = true;",
+   "replace": "        out.at(refusal.index) = true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a single player's refusal outside*",
+   "expect": "refusal outside the entered list"
+  },
+  {
+   "id": "sv-leave-deaths-failure-unsaid",
+   "what": "deaths that cannot be written when the game is left are not said",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        change.status = WithNote(std::move(change.status), \"死亡数を記録できません: \" + SaveText(written.error()));",
+   "replace": "        static_cast<void>(change);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: deaths that cannot be written*",
+   "expect": "sv-leave-deaths-failure-said"
+  },
+  {
+   "id": "sv-solo-stash-not-retried",
+   "what": "refused entries the entry could not stash are not stashed by the evacuation",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    entry->stashed = stashed.has_value();",
+   "replace": "    entry->stashed = true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: refused entries that cannot be moved*",
+   "expect": "sv-solo-stash-retried"
   },
   {
    "id": "ks-start-not-resumed",

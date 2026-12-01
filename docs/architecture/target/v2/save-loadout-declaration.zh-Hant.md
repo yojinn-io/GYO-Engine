@@ -894,3 +894,20 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
   - 測試步驟的改動：3a 自加的 `[sv-give-up]` 放棄後改成進 `ResumeMatch`；network 的 `[pvp-gw-e2e-*]` 撤離後多按一次確認框；期望值沒改。
 - **K4**（實作者：general-purpose、Opus／medium）：net 頁（Client 訊息一節、協議版本 6、NT-1／3／6、RC-NT14）、gateway 宣告（D7 撤回）、game-flow（P7、3.3、3.4、RC-SAVE1～3）、交接說明第 4 節、模式配置（`result`、`seat`）、統合宣告 S7、dev_log `2026_12_02_gyo2_save_loadout.zh-Hant.md`；突變的 find 不再剛好命中一次的 6 件修好（本機 6／6 被殺，全目錄 575 件逐件剛好一次）。**K4 查到**：`[nc-…]` 的 9 件沒有任何 ctest 在跑（`tests/common/net/CMakeLists.txt` 的組清單沒有 `client message`），L1 從沒跑過它們；主卡補了 ctest `net.client-message`（第 1 步範圍內的 `tests/common/net/**`）。NT-6 照實作寫：伺服器角色的 World 一定登記 `NetInbox` 與 `ReceiveClientMessages`（隨角色），沒有 Client 訊息時不多的只有 `FromPeer`、Collect／Deliver 與協議雜湊——和第 5.3 節的字面不同。
 
+### 18.1 整批的純粹 Code Review（`pure-code-reviewer`，Fable／high；prompt 只給 `a4409d32..558305d6` 的程式範圍）
+
+blocker 1、should 15、nit 8。處理（修正的實作者：general-purpose、Opus／high；Mac：logic 85／85、world 162／162、client 119／119、5 個 ctest 過；突變新增或改 find 的 21 件本機 21／21 被殺；全目錄 585 件 find 都剛好一次）：
+
+| # | 指出的 | 處理 |
+|---|---|---|
+| B1 | Client 用拒絕訊息英文文字的前綴（`token`）決定「再試」或「判已結束」，後者清 `entry`、加一次死亡，不可逆；改措辭就悄悄變成永久丟失 | **修**：`match::AdmissionRefusal` 擴充成 Match admission 會回的所有拒絕（token 六種、`LeftMatch`、`MatchFull`），兩端共用的 `EncodeAdmissionRefusal`／`DecodeAdmissionRefusal`（`"[refusal N] <name>"`，只讀 code）；`JudgeAttemptEnd` 照 enum 判（token → 再試；離開、滿 → 已結束；解不出 → 已結束，照 #406 的表與原本的行為）；玩家看的文字由 Client 從 enum 取。既有測試改成比 enum、輸入改成編碼過的 detail，判定不變 |
+| S6 | 同一概念兩個型別、兩個 stash 函式，單機那個不檢查範圍（`CarriedAtEntry::refused` 收所有使用者的拒絕，可能寫出界） | **修**：一條有範圍檢查的路（`RefusedOf` 模板），單機只收本機使用者的拒絕；兩個型別保留（一個是 World 的紀錄、一個是 wire 的子集），wire 格式不變 |
+| S8 | 兩處寫檔失敗被吞掉 | **修**：寫 log（Warning）並附在下一個畫面的狀態列；單機被拒件那次失敗照舊由撤離補寫 |
+| N4 | `ItemStates::Get<T>` 對非 `Magazine` 一律回 `stacks` | **修**：`static_assert` 只准 `Magazine`、`Stack` |
+| S3 | `EndRound` 在出貨程式沒有寫入者 | **不改**：這就是決策點 G1（`-save-loadout-g`）：本批只做入口與回傳，由帶來「這局結束」的那一批產生 |
+| S7 | 離開的代價寫在程式裡 | **不改**：照 #406 第 4.7、4.11 節（使用者的決定）；`AbandonEntry` 的三個分支照 #406 的語意 |
+| S14 | `ClientMessage` 沒有大小、數量的作者設定；`ReadItems` 項數沒上限 | **不改**：宣告第 6.3 節定的是 wire 的安全上限（u16 件數、字串長度），連線層有 `maxMessageBytes`；要作者設定的上限等有點名的需要 |
+| S1、S2、S4、S5、S9～S13、S15，N1～N3、N5～N8 | Match 與 Client 兩端「上繳、保留、重連、離開」是散在多個 map 與旗標上的隱性狀態機；重送寫了四份；`ScreenChange`／`GameOrigin` 是參數袋；`EnterGame` 一個函式做兩件事；`ResumeFlow` 的旗標；`world/Config` 的分層與錯誤慣例；`LoadModes` 的字串鏈；檔案過大；命名與重複的小工具等 | **不在本批改**：多數是多天的結構重構（S1、S2 最大），交主會話與使用者決定要不要另開一批（記在給主會話的報告）；本批的正確性由 `HandInTests`、`client: resume` 等案例與突變守著 |
+
+沒有測試的：S6 的使用者過濾（單機 World 只有一個使用者，造不出別人的拒絕）；S8 單機「中止或 `LeaveOnEnd` 時附上 problem」那段。
+

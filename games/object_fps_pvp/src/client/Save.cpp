@@ -219,31 +219,15 @@ Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path, const
     return save;
 }
 
-void StashRefused(PlayerSave& save, const std::span<const world::CarriedItem> entered, const std::span<const world::CarriedRefusal> refused) {
-    if (refused.empty()) return;
-    std::vector<bool> out(entered.size(), false);
-    for (const world::CarriedRefusal& refusal : refused) out[refusal.index] = true;
-    save.carried.clear();
-    for (std::size_t i = 0; i < entered.size(); ++i) {
-        const world::CarriedItem& item = entered[i];
-        if (out[i]) save.stash.push_back(StashedItem{item.item, item.rounds, item.count});
-        else save.carried.push_back(item);
-    }
-}
-
-void SettleSoloGame(PlayerSave& save, const bool writeBack, const std::span<const world::CarriedItem> now, const std::uint64_t deaths) {
-    ++save.record.games;
-    save.record.deaths += deaths;
-    if (writeBack) save.carried.assign(now.begin(), now.end());
-}
-
 namespace {
 
-// Which entries of entered were refused (an index outside entered names none).
-std::vector<bool> RefusedOf(const std::span<const world::CarriedItem> entered, const std::span<const world::RefusedEntry> refused) {
+// Which entries of entered were refused, by the refusals' index (an index outside entered names none): the one reading
+// of a refusal for the World's refusals (world::CarriedRefusal, single player) and the wire's (world::RefusedEntry).
+template <class Refusal>
+std::vector<bool> RefusedOf(const std::span<const world::CarriedItem> entered, const std::span<const Refusal> refused) {
     std::vector<bool> out(entered.size(), false);
-    for (const world::RefusedEntry& entry : refused) {
-        if (entry.index < entered.size()) out[entry.index] = true;
+    for (const Refusal& refusal : refused) {
+        if (refusal.index < entered.size()) out[refusal.index] = true;
     }
     return out;
 }
@@ -256,7 +240,29 @@ void StashRefusedEntries(PlayerSave& save, const std::span<const world::CarriedI
     }
 }
 
+// The entries of entered that were not refused.
+std::vector<world::CarriedItem> UnrefusedOf(const std::span<const world::CarriedItem> entered, const std::vector<bool>& out) {
+    std::vector<world::CarriedItem> kept;
+    for (std::size_t i = 0; i < entered.size(); ++i) {
+        if (!out[i]) kept.push_back(entered[i]);
+    }
+    return kept;
+}
+
 } // namespace
+
+void StashRefused(PlayerSave& save, const std::span<const world::CarriedItem> entered, const std::span<const world::CarriedRefusal> refused) {
+    const std::vector<bool> out = RefusedOf(entered, refused);
+    if (std::find(out.begin(), out.end(), true) == out.end()) return;
+    StashRefusedEntries(save, entered, out);
+    save.carried = UnrefusedOf(entered, out);
+}
+
+void SettleSoloGame(PlayerSave& save, const bool writeBack, const std::span<const world::CarriedItem> now, const std::uint64_t deaths) {
+    ++save.record.games;
+    save.record.deaths += deaths;
+    if (writeBack) save.carried.assign(now.begin(), now.end());
+}
 
 void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
                  const std::span<const world::RefusedEntry> refused) {
@@ -280,9 +286,7 @@ void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const bool write
     if (writeBack) {
         save.carried.assign(carriedOut.begin(), carriedOut.end());
     } else {
-        for (std::size_t i = 0; i < entered.size(); ++i) {
-            if (!out[i]) save.carried.push_back(entered[i]);
-        }
+        save.carried = UnrefusedOf(entered, out);
     }
     save.record.deaths += deaths;
     save.entry.reset();

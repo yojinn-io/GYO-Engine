@@ -11,6 +11,7 @@
 #include "client/Pages.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
+#include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/Interpolation.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
@@ -34,6 +35,7 @@
 #include "engine/audio/WavLoader.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/base/Log.hpp"
+#include "gyo/GameConfig.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/camera/CameraModule.hpp"
 #include "engine/input/Input.hpp"
@@ -1594,9 +1596,12 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
     return {};
 }
 
-// The player's words for why the connection ended.
+// The player's words for why the connection ended. A refusal of the Match's admission says the refusal it names (its
+// code: match::DecodeAdmissionRefusal); a detail without a code is said as it came.
 std::string EndText(const N::PeerDisconnected& end) {
-    const std::string detail = end.detail.empty() ? std::string() : "（" + end.detail + "）";
+    const auto refusal = end.reason == N::DisconnectReason::Refused ? match::DecodeAdmissionRefusal(end.detail) : std::nullopt;
+    const std::string said = refusal ? std::string(match::AdmissionRefusalName(*refusal)) : end.detail;
+    const std::string detail = said.empty() ? std::string() : "（" + said + "）";
     switch (end.reason) {
     case N::DisconnectReason::Refused: return "Match に断られました" + detail;
     case N::DisconnectReason::HandshakeTimeout: return "Match から応答がありません。アドレスと Match の起動を確かめてください";
@@ -1672,12 +1677,13 @@ struct GameOrigin final {
 void HashValue(K::Hasher&, const GameOrigin&) {}
 
 // The single player's entry (save-loadout declaration 6.2): the list it entered with (ScreenChange::carried, the save's
-// carried list as the room read it), whether the Solo World's player made from it has been seen, and whether the entries
-// it refused are in the save's stash.
+// carried list as the room read it), whether the Solo World's player made from it has been seen, whether the entries
+// it refused are in the save's stash, and why their write failed (empty: it did not).
 struct SoloEntry final {
-    std::vector<PW::CarriedItem> entered;
+    std::vector<PW::CarriedItem> entered{};
     bool seen = false;
     bool stashed = false;
+    std::string problem{};
 };
 void HashValue(K::Hasher&, const SoloEntry&) {}
 
@@ -1906,15 +1912,35 @@ K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientC
     return {};
 }
 
+// A write of the save that failed, in the game's log: what was being written and why it failed.
+void LogSaveFailure(const std::string_view what, const SaveFailure& failure) {
+    Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the save was not written (" + std::string(what) + "): " + SaveText(failure));
+}
+
+// A status with a note after it (an empty status: the note alone).
+std::string WithNote(std::string status, const std::string& note) {
+    if (note.empty()) return status;
+    return status.empty() ? note : status + "　" + note;
+}
+
 // Single player: once the Solo World's player is made from the list it entered with, the entries the entry refused move
-// from the save's carried list to its stash, in one write (none refused: no write). A write that fails is not tried
-// again here: the settlement does it in its own write (Evacuate).
+// from the save's carried list to its stash, in one write (none refused: no write). A write that fails is logged and
+// not tried again here: the settlement does it in its own write (Evacuate), and a game left otherwise says it on the
+// next screen (SoloEntry::problem).
 K::SystemResult StashRefusedEntries(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<SoloEntry> entry) {
     if (origin->screen != Screen::SoloGame || entry.Read().seen || sim->ownPlayer == 0) return {};
     entry->seen = true;
+    if (sim->refused.empty()) {
+        entry->stashed = true;
+        return {};
+    }
     const std::vector<PW::CarriedItem>& entered = entry.Read().entered;
-    entry->stashed = sim->refused.empty() ||
-                     RewriteSave(origin->savePath, [&](PlayerSave& save) { StashRefused(save, entered, sim->refused); }).has_value();
+    const auto stashed = RewriteSave(origin->savePath, [&](PlayerSave& save) { StashRefused(save, entered, sim->refused); });
+    entry->stashed = stashed.has_value();
+    if (!stashed) {
+        LogSaveFailure("the refused entries to the stash", stashed.error());
+        entry->problem = "拒否された持ち物を倉庫に移せません: " + SaveText(stashed.error());
+    }
     return {};
 }
 
@@ -2000,7 +2026,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
         // pvp.abort (the loading screen's 中止): no game was played. Single player: back to its room, nothing settled;
         // multiplayer: as an evacuation.
         if (action->action == "pvp.abort" && origin->screen == Screen::SoloGame) {
-            request->next = ScreenChange{.screen = Screen::SoloRoom, .status = "中止しました", .map = origin->map};
+            request->next = ScreenChange{.screen = Screen::SoloRoom, .status = WithNote("中止しました", entry->problem), .map = origin->map};
             continue;
         }
         if (action->action != "pvp.evacuate" && action->action != "pvp.abort") continue;
@@ -2210,17 +2236,23 @@ K::SystemResult GiveUpAttempt(K::Res<GameOrigin> origin, K::Res<EntryCarried> en
 
 // Frame World, multiplayer, Main/Last: a game left otherwise than by its settlement or a leave that wrote them (the
 // connection's end, a failure) writes its deaths into the record (one write, the rest as it is). A game built again
-// for the same Match is not left, nor one that goes to ResumeMatch (its deaths go along).
-K::SystemResult WriteDeathsOnLeave(K::Res<GameOrigin> origin, K::Res<ScreenRequest> request, K::Res<MultiDeaths> deaths,
+// for the same Match is not left, nor one that goes to ResumeMatch (its deaths go along). A write that fails is logged
+// and said after the next screen's status; it is not tried again.
+K::SystemResult WriteDeathsOnLeave(K::Res<GameOrigin> origin, K::ResMut<ScreenRequest> request, K::Res<MultiDeaths> deaths,
                                    K::ResMut<HandInState> state) {
-    if (origin->screen != Screen::MultiGame || !request->next || request->next->screen == Screen::MultiGame ||
-        request->next->screen == Screen::ResumeMatch) {
+    const std::optional<ScreenChange>& next = request.Read().next;
+    if (origin->screen != Screen::MultiGame || !next || next->screen == Screen::MultiGame || next->screen == Screen::ResumeMatch) {
         return {};
     }
     if (state.Read().settled || state.Read().deathsWritten || deaths->count == 0) return {};
     state->deathsWritten = true;
     const std::uint64_t count = deaths->count;
-    static_cast<void>(RewriteSave(origin->savePath, [count](PlayerSave& save) { save.record.deaths += count; }));
+    const auto written = RewriteSave(origin->savePath, [count](PlayerSave& save) { save.record.deaths += count; });
+    if (!written) {
+        LogSaveFailure("the game's deaths", written.error());
+        ScreenChange& change = *request->next;
+        change.status = WithNote(std::move(change.status), "死亡数を記録できません: " + SaveText(written.error()));
+    }
     return {};
 }
 
@@ -2236,8 +2268,8 @@ K::SystemResult WriteDeathsOnLeave(K::Res<GameOrigin> origin, K::Res<ScreenReque
 // ResumeMatch not answered yet: other content is over (EndResume); a connection's end is judged (JudgeAttemptEnd: over, or
 // ResumeMatch again); a map that did not load, ResumeMatch again.
 K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin, K::Res<EntryCarried> entry,
-                           K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real, K::ResMut<HandInState> handIn, K::ResMut<FrameNotes> notes,
-                           K::ResMut<ScreenRequest> request) {
+                           K::Res<SoloEntry> solo, K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real, K::ResMut<HandInState> handIn,
+                           K::ResMut<FrameNotes> notes, K::ResMut<ScreenRequest> request) {
     if (request.Read().next) return {};
     const GameOrigin& from = *origin;
     const bool attempt = Attempting(from, handIn.Read());
@@ -2290,7 +2322,7 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
         return {};
     }
     if (from.screen == Screen::SoloGame) {
-        request->next = ScreenChange{.screen = Screen::SoloRoom, .status = std::move(reason), .map = from.map};
+        request->next = ScreenChange{.screen = Screen::SoloRoom, .status = WithNote(std::move(reason), solo->problem), .map = from.map};
         return {};
     }
     // The room is not left: the player is still its member, and may come back to the Match (the room gives a new
@@ -2417,7 +2449,14 @@ WorldSnapshot SnapshotOf(K::World& world) {
     if (const auto* map = Find<PW::MapLoad>(world)) view.mapLoad = *map;
     if (const auto* deaths = Find<PW::LocalDeaths>(world)) view.deaths = deaths->count;
     if (view.ownPlayer != 0) view.carried = PW::CarriedOf(world, view.ownPlayer);
-    if (const auto* entry = Find<PW::CarriedAtEntry>(world)) view.refused = entry->refused;
+    // The entries of this user's list the World's entry refused (the World keeps every user's).
+    const auto* entry = Find<PW::CarriedAtEntry>(world);
+    const auto* user = Find<PW::LocalUser>(world);
+    if (entry != nullptr && user != nullptr) {
+        for (const PW::CarriedRefusal& refusal : entry->refused) {
+            if (refusal.userId == user->userId) view.refused.push_back(refusal);
+        }
+    }
     if (const auto* info = Find<PW::MatchInfo>(world)) {
         view.started = info->phase == PW::MatchPhase::Playing;
         view.matchId = info->matchId;

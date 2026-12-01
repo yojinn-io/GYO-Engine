@@ -261,7 +261,7 @@ struct ClientView final {
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
-    std::vector<world::CarriedRefusal> refused;     // the entries the World's entry refused (world::CarriedAtEntry)
+    std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
     std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)
     std::optional<world::CarriedReceived> receipt;  // the newest receipt of the Match's on this connection
     std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection

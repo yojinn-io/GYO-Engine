@@ -211,6 +211,21 @@ TEST_CASE("client: save: the single player's refused entries go to the stash onc
     CHECK(kept.stash == save.stash);
 }
 
+TEST_CASE("client: save: a single player's refusal outside the entered list names no entry") {
+    const std::vector<PW::CarriedItem> entered = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}};
+    PC::PlayerSave save;
+    save.carried = entered;
+    save.stash = {{"nail_ammo", 0, 5}};
+    const PC::PlayerSave before = save;
+    PC::StashRefused(save, entered, std::vector<PW::CarriedRefusal>{{9, "ghost", "secondary", "no item has this id", 2},
+                                                                    {9, "ghost", "secondary", "no item has this id", 70}});
+    CHECK_MESSAGE(save == before, "[sv-refused-outside-entered] only indexes outside the list: the save is as it was");
+    PC::StashRefused(save, entered, std::vector<PW::CarriedRefusal>{{9, "ghost", "secondary", "no item has this id", 5},
+                                                                    {9, "nail_ammo", "pocket_1", "count above the stack", 1}});
+    CHECK_MESSAGE(save.carried == (std::vector<PW::CarriedItem>{entered[0]}), "[sv-refused-outside-entered] the entry inside moves, alone");
+    CHECK(save.stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"nail_ammo", 0, 60}}));
+}
+
 // ---- Multiplayer (save-loadout declaration 6.3 point 4, 6.5, 6.7)
 
 namespace {

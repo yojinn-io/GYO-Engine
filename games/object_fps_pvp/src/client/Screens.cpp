@@ -15,6 +15,8 @@
 
 #include "client/Pages.hpp"
 
+#include "object_fps_pvp/match/AdmissionRefusal.hpp"
+
 #include <memory>
 #include <optional>
 #include <random>
@@ -272,12 +274,34 @@ std::string SavePath(const std::string& dataDirectory) {
     return dataDirectory.empty() ? std::string() : dataDirectory + "/save.json";
 }
 
+namespace {
+
+// What the Match's admission refusing an attempt says of the game (disconnect-keep-seat declaration 4.7's table, by the
+// refusal's code: match::DecodeAdmissionRefusal). The token's refusals are not the game's end: a Gateway that could not
+// ask for a new token gave the old one (stale, or not this user's or this Match's), and a later attempt asks again.
+// Left the match and full are: the seat is gone. A refusal without a code this build knows is judged the game's end
+// too, as every refusal but the token's: the token's are the only ones known to pass, and trying an unknown one again
+// would only keep the player waiting for the same end (the flow's give-up, EndAttempt, after hold_seconds).
+ResumeVerdict JudgeRefusal(const std::optional<match::AdmissionRefusal> refusal) noexcept {
+    if (!refusal) return ResumeVerdict::Ended;
+    switch (*refusal) {
+    case match::AdmissionRefusal::Length:
+    case match::AdmissionRefusal::Version:
+    case match::AdmissionRefusal::Signature:
+    case match::AdmissionRefusal::Match:
+    case match::AdmissionRefusal::User:
+    case match::AdmissionRefusal::Expired: return ResumeVerdict::Retry;
+    case match::AdmissionRefusal::LeftMatch:
+    case match::AdmissionRefusal::MatchFull: return ResumeVerdict::Ended;
+    }
+    return ResumeVerdict::Ended;
+}
+
+} // namespace
+
 ResumeVerdict JudgeAttemptEnd(const N::DisconnectReason reason, const std::string_view detail) noexcept {
     switch (reason) {
-    case N::DisconnectReason::Refused:
-        // The Match's admission: a token that is stale or not this user's is not the game's end (a Gateway that could
-        // not ask for a new one gave the old); "left the match", "the match is full" and the rest are.
-        return detail.starts_with("token") ? ResumeVerdict::Retry : ResumeVerdict::Ended;
+    case N::DisconnectReason::Refused: return JudgeRefusal(match::DecodeAdmissionRefusal(detail));
     case N::DisconnectReason::ProtocolMismatch:
     case N::DisconnectReason::StepLengthMismatch:
     case N::DisconnectReason::IdRangeOverlap:

@@ -76,9 +76,10 @@ struct ResumeState final {
 };
 
 // What an attempt's connection that ended says of the game (disconnect-keep-seat declaration 4.7's table): it is
-// over for this Client (refused by the Match -- it left, or the match is full --, or a Client that can never join it:
-// the net's protocol, fingerprint, step or ids differ; closed by the Match), or it may still be joined (the token,
-// the challenge, no answer yet).
+// over for this Client (refused by the Match -- it left, or the match is full, or a refusal without a code this build
+// knows --, or a Client that can never join it: the net's protocol, fingerprint, step or ids differ; closed by the
+// Match), or it may still be joined (the token, the challenge, no answer yet). A refusal is read by the code in its
+// detail (match::DecodeAdmissionRefusal), never by its text.
 enum class ResumeVerdict : std::uint8_t { Ended, Retry };
 [[nodiscard]] ResumeVerdict JudgeAttemptEnd(GYO::Engine::Net::DisconnectReason reason, std::string_view detail) noexcept;
 

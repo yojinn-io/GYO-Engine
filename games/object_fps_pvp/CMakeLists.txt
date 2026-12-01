@@ -5,7 +5,7 @@
 # logic: the game's rules that need no World, window, input, renderer, audio
 # device or network: the arena files and the baked voxel geometry, the
 # movement, stance and combat rules, the planar movement input, the hit
-# feedback and the client view, the overhead labels' look, the sound cues and the Match's admission token
+# feedback and the client view, the overhead labels' look, the sound cues, the Match's admission refusals and its admission token
 # (include/object_fps_pvp/match/AdmissionToken.hpp, the services' token/token.go in C++).
 # character: the player's character for the Match and the Client: the body's skeleton, its clips retargeted from
 # the animation library, the pose of a moment (the game's layering over the model library's sampling), the hit
@@ -33,6 +33,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     PRIVATE_LIBRARIES GYO::Json
     SOURCES
     src/data/JsonFields.cpp
+    src/match/AdmissionRefusal.cpp
     src/match/AdmissionToken.cpp
     src/match/LoadThreads.cpp
     src/match/PlayerRoster.cpp

@@ -50,6 +50,7 @@
 // without input in a step (a player the Client does not control) neither moves nor turns.
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/world/ArenaLoad.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
@@ -163,14 +164,14 @@ void ConfigureGame(O::ProductSetup& setup);
 // not free the new one's seat. A seat whose connection ended is held while its player waits for its user (Hold, at
 // most one per user; disconnect-keep-seat declaration 4.2), so a user's seat is taken while it has an open connection
 // or a held seat. A user who left the match (Leave: the hold ran out, the user left, or gave the player up) is refused
-// ("left the match"). The admission runs in the World's net System, and the Match's main loop reads Taken (the World
+// (LeftMatch). The admission runs in the World's net System, and the Match's main loop reads Taken (the World
 // may run on its own thread, so the state is behind a lock).
 class Seats final {
 public:
     explicit Seats(std::uint32_t capacity = 4) : capacity_(capacity) {}
 
-    // nullopt: seated; else why not ("left the match", "the match is full").
-    [[nodiscard]] std::optional<std::string> Take(std::uint64_t userId);
+    // nullopt: seated; else why not (LeftMatch, MatchFull).
+    [[nodiscard]] std::optional<match::AdmissionRefusal> Take(std::uint64_t userId);
     void Release(std::uint64_t userId);
     // The user's seat is held (its connection ended, its player waits), or no longer.
     void Hold(std::uint64_t userId);
@@ -249,7 +250,8 @@ struct PlayerNames final {
 };
 void HashValue(K::Hasher&, const PlayerNames&);
 
-// The Match's admission without a key (a Match started by hand, --connect, the tests): the seats only.
+// The Match's admission without a key (a Match started by hand, --connect, the tests): the seats only. A refusal is
+// Refused with its code and name as the detail (match::EncodeAdmissionRefusal).
 [[nodiscard]] N::ServerHost::Admission SeatAdmission(std::shared_ptr<Seats> seats);
 
 // What a Match the matches service started checks first (gateway declaration D5): its own key and id, and the wall
@@ -260,8 +262,9 @@ struct AdmissionCheck final {
     std::function<std::int64_t()> nowUnixSeconds;
 };
 
-// The token (match/AdmissionToken.hpp: Refused with the failed field as the detail), then the seats. Security is not
-// in this line (the user, 2026-11-25: "現在不用考慮資安"): no TLS, no rate limit.
+// The token (match/AdmissionToken.hpp), then the seats; a refusal is Refused with its code and name as the detail
+// (match::EncodeAdmissionRefusal). Security is not in this line (the user, 2026-11-25: "現在不用考慮資安"): no TLS, no
+// rate limit.
 [[nodiscard]] N::ServerHost::Admission MatchAdmission(std::shared_ptr<Seats> seats, AdmissionCheck check);
 
 // The allotter ranges: the Match's entities and every Client's own (render, sound) ones; kArenaEntity is outside both.

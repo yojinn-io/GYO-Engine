@@ -102,9 +102,10 @@ struct PlayerSave final {
 [[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path,
                                                                              const std::function<void(PlayerSave&)>& change);
 
-// The entries of the list a player entered with that the entry refused (CarriedRefusal::index into entered), moved from
-// the carried list to the stash with their state: the carried list becomes entered without them. None refused: the
-// save is as it was.
+// The entries of the list a player entered with that the entry refused (CarriedRefusal::index into entered; one outside
+// entered is no entry), moved from the carried list to the stash with their state: the carried list becomes entered
+// without them. None refused: the save is as it was. The refusals are the player's own (the World keeps every user's:
+// the caller gives this user's).
 void StashRefused(PlayerSave& save, std::span<const world::CarriedItem> entered, std::span<const world::CarriedRefusal> refused);
 
 // A single player's game settled (save-loadout declaration 6.2, 6.7): one more game, its deaths added, and, when the

@@ -8,6 +8,7 @@
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
+#include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/LocalFiles.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
@@ -2396,6 +2397,33 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     CHECK_MESSAGE(save->record == (PC::PlayerRecord{2, 5}), "[sv-solo-record] " << save->record.games << " " << save->record.deaths);
 }
 
+TEST_CASE("client: single player: refused entries that cannot be moved to the stash at the entry are moved by the evacuation") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
+    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .map = "pvp_training_v1", .mode = "sandbox",
+                                .carried = EnteringSave().carried};
+    Setup setup(1, 4, 0, game, directory.Utf8());
+    // The player's directory becomes a file while the player is made: the save at its path can be neither read nor written.
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    PlaySolo(setup);
+    setup.Frames(4);
+    const std::string atEntry = FileText((moved / "save.json").string());
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    CHECK_MESSAGE(PC::ReadSave(path).value() == EnteringSave(),
+                  "[sv-solo-stash-retried] the entry's write failed: the save as it was " << atEntry);
+    EvacuateSolo(setup);
+    const auto save = PC::ReadSave(path);
+    REQUIRE(save.has_value());
+    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{EnteringSave().carried[0], EnteringSave().carried[1]}),
+                  "[sv-solo-stash-retried] " << FileText(path));
+    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}),
+                  "[sv-solo-stash-retried] " << FileText(path));
+}
+
 TEST_CASE("client: single player: the sandbox does not write back: the carried list stays, the record counts the game and its death") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
@@ -4564,6 +4592,30 @@ TEST_CASE("client: multiplayer: two deaths, then the game left: the record's dea
     CHECK_MESSAGE(after == before, "[sv-leave-deaths] nothing else changed");
 }
 
+TEST_CASE("client: multiplayer: deaths that cannot be written when the game is left are said after the next screen's status") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = MultiSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    const PC::PlayerSave before = ReadBack(directory);
+    // The player's directory becomes a file: the save at its path can be neither read nor written.
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    setup->Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::Lobby, .status = "接続が切れました"};
+    setup->Frame();
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    REQUIRE(setup->Screen().screen == PC::Screen::Lobby);
+    const std::string status = setup->Screen().status;
+    CHECK_MESSAGE(status.starts_with("接続が切れました　死亡数を記録できません: "), "[sv-leave-deaths-failure-said] " << status);
+    CHECK_MESSAGE(ReadBack(directory) == before, "the save as it was");
+}
+
 // ---- ResumeMatch and the menu's leave (disconnect-keep-seat declaration 4.7, 4.10, 4.11; save-loadout declaration
 // 17.3, 17.4, 17.6): a Match that holds a seat (the mode's seat rules), the Client's own thresholds (client.json).
 
@@ -4643,16 +4695,34 @@ std::unique_ptr<Setup> StartSetup(const TempDirectory& directory, std::optional<
 
 TEST_CASE("client: resume: what ends an attempt's connection: over, or tried again") {
     using R = N::DisconnectReason;
-    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "left the match") == PC::ResumeVerdict::Ended, "[ks-attempt-verdicts]");
-    CHECK(PC::JudgeAttemptEnd(R::Refused, "the match is full") == PC::ResumeVerdict::Ended);
-    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "token expired") == PC::ResumeVerdict::Retry, "[ks-expired-token-retries]");
-    CHECK(PC::JudgeAttemptEnd(R::Refused, "token user") == PC::ResumeVerdict::Retry);
+    using M = object_fps_pvp::match::AdmissionRefusal;
+    const auto refused = [](const M refusal) { return object_fps_pvp::match::EncodeAdmissionRefusal(refusal); };
+    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, refused(M::LeftMatch)) == PC::ResumeVerdict::Ended, "[ks-attempt-verdicts]");
+    CHECK(PC::JudgeAttemptEnd(R::Refused, refused(M::MatchFull)) == PC::ResumeVerdict::Ended);
+    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, refused(M::Expired)) == PC::ResumeVerdict::Retry, "[ks-expired-token-retries]");
+    CHECK(PC::JudgeAttemptEnd(R::Refused, refused(M::User)) == PC::ResumeVerdict::Retry);
     for (const R reason : {R::ProtocolMismatch, R::FingerprintMismatch, R::StepLengthMismatch, R::IdRangeOverlap, R::ClosedByRemote}) {
         CHECK_MESSAGE(PC::JudgeAttemptEnd(reason, "") == PC::ResumeVerdict::Ended, "[ks-attempt-verdicts] " << N::ToString(reason));
     }
     for (const R reason : {R::ChallengeFailed, R::HandshakeTimeout, R::Timeout}) {
         CHECK_MESSAGE(PC::JudgeAttemptEnd(reason, "") == PC::ResumeVerdict::Retry, "[ks-attempt-verdicts] " << N::ToString(reason));
     }
+}
+
+TEST_CASE("client: resume: a refusal is judged by its code, never by its text") {
+    using R = N::DisconnectReason;
+    using M = object_fps_pvp::match::AdmissionRefusal;
+    const auto judged = [](const M refusal) { return PC::JudgeAttemptEnd(R::Refused, object_fps_pvp::match::EncodeAdmissionRefusal(refusal)); };
+    // The token's refusals pass (a later attempt asks for a new token); the seat's do not.
+    for (const M refusal : {M::Length, M::Version, M::Signature, M::Match, M::User, M::Expired}) {
+        CHECK_MESSAGE(judged(refusal) == PC::ResumeVerdict::Retry, "[sv-refusal-token-retries] " << object_fps_pvp::match::AdmissionRefusalName(refusal));
+    }
+    CHECK_MESSAGE(judged(M::LeftMatch) == PC::ResumeVerdict::Ended, "[sv-refusal-left-ends]");
+    CHECK_MESSAGE(judged(M::MatchFull) == PC::ResumeVerdict::Ended, "[sv-refusal-full-ends]");
+    // A refusal without a code this build knows is the game's end, whatever its text says.
+    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "token expired") == PC::ResumeVerdict::Ended, "[sv-refusal-uncoded-ends] the text alone");
+    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "[refusal 99] token expired") == PC::ResumeVerdict::Ended, "[sv-refusal-uncoded-ends] an unknown code");
+    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "") == PC::ResumeVerdict::Ended, "[sv-refusal-uncoded-ends] no detail");
 }
 
 TEST_CASE("client: resume: a connection that times out joins the game again: the same player, the same request, nothing written or made twice") {

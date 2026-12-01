@@ -428,14 +428,14 @@ TEST_CASE("world: keep seat: the seats count a held seat with the connections; a
     seats.Release(1);
     CHECK_MESSAGE(seats.Taken() == 1, "[ks-seat-released-on-disconnect] a held seat stays taken");
     CHECK(!seats.Take(2));
-    CHECK_MESSAGE(seats.Take(3).value_or("") == "the match is full", "a held seat counts against the capacity");
+    CHECK_MESSAGE(seats.Take(3) == object_fps_pvp::match::AdmissionRefusal::MatchFull, "a held seat counts against the capacity");
     CHECK_MESSAGE(!seats.Take(1), "the user of a held seat is let in");
     seats.Unhold(1);
     CHECK(seats.Taken() == 2);
     seats.Release(1);
     seats.Leave(1);
     CHECK(seats.Left(1));
-    CHECK_MESSAGE(seats.Take(1).value_or("") == "left the match", "[ks-left-admitted]");
+    CHECK_MESSAGE(seats.Take(1) == object_fps_pvp::match::AdmissionRefusal::LeftMatch, "[ks-left-admitted]");
     CHECK(seats.Taken() == 1);
 }
 

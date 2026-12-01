@@ -1218,6 +1218,7 @@ struct ItemStates final {
     const K::Query<K::Read<Stack>>& stacks;
     template <class T>
     [[nodiscard]] const T* Get(const K::EntityId id) const {
+        static_assert(std::is_same_v<T, Magazine> || std::is_same_v<T, Stack>, "an item's state is its Magazine or its Stack");
         if constexpr (std::is_same_v<T, Magazine>) {
             return magazines.Get<Magazine>(id);
         } else {
@@ -1783,11 +1784,11 @@ std::uint32_t Seats::Count() const {
     return taken;
 }
 
-std::optional<std::string> Seats::Take(const std::uint64_t userId) {
+std::optional<match::AdmissionRefusal> Seats::Take(const std::uint64_t userId) {
     const std::lock_guard lock(mutex_);
-    if (left_.contains(userId)) return "left the match";
+    if (left_.contains(userId)) return match::AdmissionRefusal::LeftMatch;
     const bool seated = connections_.contains(userId) || held_.contains(userId);
-    if (!seated && Count() >= capacity_) return "the match is full";
+    if (!seated && Count() >= capacity_) return match::AdmissionRefusal::MatchFull;
     ++connections_[userId];
     return std::nullopt;
 }
@@ -1824,11 +1825,18 @@ std::uint32_t Seats::Taken() const {
     return Count();
 }
 
+namespace {
+
+// An admission's refusal as net carries it: Refused, its detail the refusal's code and name.
+N::NetResult<void> RefuseAdmission(const match::AdmissionRefusal refusal) {
+    return Base::Err(N::NetFailure::Make(N::NetFailureCode::MessageRejected, match::EncodeAdmissionRefusal(refusal)));
+}
+
+} // namespace
+
 N::ServerHost::Admission SeatAdmission(std::shared_ptr<Seats> seats) {
     return [seats = std::move(seats)](const N::ConnectRequest& request, N::Endpoint) -> N::NetResult<void> {
-        if (auto refused = seats->Take(request.userId)) {
-            return Base::Err(N::NetFailure::Make(N::NetFailureCode::MessageRejected, std::move(*refused)));
-        }
+        if (const auto refused = seats->Take(request.userId)) return RefuseAdmission(*refused);
         return {};
     };
 }
@@ -1836,11 +1844,9 @@ N::ServerHost::Admission SeatAdmission(std::shared_ptr<Seats> seats) {
 N::ServerHost::Admission MatchAdmission(std::shared_ptr<Seats> seats, AdmissionCheck check) {
     return [seats = std::move(seats), check = std::move(check)](const N::ConnectRequest& request, N::Endpoint) -> N::NetResult<void> {
         if (const auto refused = match::VerifyAdmission(check.key, request.token, check.nowUnixSeconds(), check.matchId, request.userId)) {
-            return Base::Err(N::NetFailure::Make(N::NetFailureCode::MessageRejected, std::string(match::AdmissionRefusalName(*refused))));
+            return RefuseAdmission(*refused);
         }
-        if (auto refused = seats->Take(request.userId)) {
-            return Base::Err(N::NetFailure::Make(N::NetFailureCode::MessageRejected, std::move(*refused)));
-        }
+        if (const auto refused = seats->Take(request.userId)) return RefuseAdmission(*refused);
         return {};
     };
 }
