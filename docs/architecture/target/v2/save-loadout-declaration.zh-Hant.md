@@ -24,6 +24,8 @@
 
 修訂 9（2026-12-01）：照使用者原則 `v8-arch-gyo2-keep-seat-seconds-in-config`（「秒數應該是給作者設定的，並且不要寫在代碼裡。放在配置中。」，主會話轉告）在第 6.11 節加「秒數與次數放設定檔」：列出本宣告寫在程式的三個秒數並歸類（Client 運作參數兩個、Match 運作參數一個），等 #406 併入時和第 6.11 節其他項一起對齊、交核准；第 1 步 net 不受影響。
 
+修訂 10（2026-12-01）：**#406 併入對齊**（#406 head `6eef0154` 修訂 6；Q7 A，主會話轉告）。第 6.11 節的條目與秒數項都寫進正文：第 4 節的斷線列、第 6.3 節（`entry` 在上繳前寫、放棄重送進 `ResumeMatch`、接手等 R 確認、已放棄 → `Depart`、已結算 → 重送 `CarriedOut`、斷線不刪）、第 6.4 節重寫、第 6.5 節（拿掉 `fromHandIn`）、第 8.1、8.2、12.1 節。新增第 17 節（併入的設計、設定檔、推翻的自判、要另交核准的範圍與估時）。第 1 步 net 的實作與審查紀錄在第 16 節。
+
 出處：HANDOFF `v8-arch-gyo2-save-loadout-rules`、`-inventory-settlement`、`-inventory-i1-b`、`-inventory-i1-approved`（G1、H1）、`-inventory-i1-d`、`-weapon-switch-review-7`、`-unarmed-punch-a4-holster`、`-mode-config-u3`、`-authority-hash-not-fixed-needs`；統合宣告 `inventory-integration-declaration.zh-Hant.md`（#390 分支）S2、S3、S4、S5、S7、第 2.2 節；I1 宣告 `inventory-i1-declaration.zh-Hant.md` 第 3.4 節。
 
 ---
@@ -163,12 +165,12 @@
 | 聯機：`--connect` 直連、或同一個 Match 換模式地圖重建 | 前者讀檔、新編號；後者沿用同一份進場清單與編號 | 照一般流程 |
 | 聯機：Match 收到、入座、回收據 | 照清單生成物品 | 「身上」清空、拒絕的移到倉庫、局數 +1，寫一次 |
 | 聯機：收據被連線拒收（沒送到） | Client 重送同一個編號，Match 回原本的收據（`intact = true`） | 照上一列，只寫一次 |
-| 聯機：重送到放棄時間還沒有收據 | Client 主動離開 | 不寫 〔待 #406 定案後對齊，第 6.11 節〕 |
+| 聯機：重送到放棄時間還沒有收據 | Client 關連線、進「再接続中…」（`ResumeMatch`，`entry` 不清） | 不寫；之後照 `ResumeMatch`（第 17.4 節） |
 | 聯機：Match 等清單逾時 | Match 關掉連線 | 不寫 |
-| 聯機：Match 入座了、收據在路上時斷線，Client 沒重連 | Match：玩家與物品刪掉（離場＝死亡） | 不寫，「身上」還在（第 6.4 節的已知縫：沒有複製，因為物品刪掉不掉地上） 〔待 #406 定案後對齊，第 6.11 節〕 |
-| 同上，但 Client 重連、再送同一個編號 | Match 認出這個編號用過：不再生成，空手入座，回收據（同一份拒絕、`intact = false`） | 「身上」清空（東西已在上一條連線離場時沒了）；之後不寫回的結算也不還原 〔待 #406 定案後對齊，第 6.11 節〕 |
-| 聯機：收據之後斷線、當機、Esc | Match：玩家與物品刪掉 | 不再寫（「身上」已空） 〔待 #406 定案後對齊，第 6.11 節〕 |
-| 聯機：收到收據但寫檔失敗 | Client 主動離開這一局（＝死亡，Match 刪掉物品） | 檔案還是舊的、「身上」還在；不會兩邊都有 〔待 #406 定案後對齊，第 6.11 節〕 |
+| 聯機：Match 入座了、收據在路上時斷線 | Match：角色進空座位、保留 `hold_seconds`（第 17.2 節） | 不寫；Client 照 `ResumeMatch` 用 `entry.request` 重連，接回原角色、拿到原收據（`intact = true`）再寫一次 |
+| 同上，保留逾時後才回來 | Match 已讓他離場（物品刪掉）；再連被拒「left the match」 | 清 `entry`；`received` 假時「身上」不動（保住，第 17.7 節的已知縫） |
+| 聯機：收據之後斷線、當機 | Match：保留座位；保留內回來接回原角色，逾時才離場（物品照 Q4 刪掉） | 不再寫物品；選單「この対戦を離れる」才是主動離開（第 17.6 節） |
+| 聯機：收到收據但寫檔失敗 | Client 不清 `entry`、只關連線（Match 照斷線保留） | 檔案還是舊的；下次啟動 `ResumeMatch` 接回、拿原收據再寫 |
 | 聯機：同一使用者已在場上，又從別的 Client 上繳另一個編號 | 整份拒絕 | 那個 Client 把整份移到倉庫（不丟、不複製） |
 | 這局結束（之後的規則）、模式說寫回 | Match 送 `CarriedOut`、同時拿掉玩家與物品 | 「身上」＝結果 |
 | 這局結束、但收據一直沒到 | 同上 | 收據那一步與結果同一次寫；結果取代進場清單、不移到倉庫 |
@@ -292,7 +294,7 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
 |---|---|---|---|
 | `HandInCarried` | Client → Match | `request`（uint64，這次進場的編號，Client 取一次、同一局不換）、`items`（`CarriedItem` 的清單） | `NetEntry::ClientMessage`（第 5 節） |
 | `CarriedReceived` | Match → 送出上繳的那個 Client | `peer`（**不上 wire**，只給 `recipient` 用）、`request`、`intact`（true＝這條連線控制的玩家身上就是照這份清單生成的那一份；false＝這次沒有生成，見下表）、`refused`（被拒的件：清單裡的位置＋原因文字） | `NetEntry::ServerMessage`，`recipient`＝`[](const CarriedReceived& m) { return m.peer; }` |
-| `CarriedOut` | Match → 那個玩家的 Client | `peer`（不上 wire）、`request`、`refused`（同收據，收據沒到時 Client 從這裡補）、`items`（這局帶出來的身上）、`fromHandIn`（true＝這個玩家的身上是從這次上繳生成、一直延續下來的；false＝空手再入座之後的） | 同上 |
+| `CarriedOut` | Match → 那個玩家的 Client | `peer`（不上 wire）、`request`、`refused`（同收據，收據沒到時 Client 從這裡補）、`items`（這局帶出來的身上）。修訂 10 拿掉 `fromHandIn`（第 17.5 節） | 同上 |
 
 - **收件者**：`ServerMessage` 的 `recipient` 只看訊息內容（`Replication.hpp:975-976`、`:685`），所以兩種回覆都帶 `peer` 欄；codec 不寫它（Client 收到的 `peer` 是 0，Client 不讀它）。
 - **wire 上用字串的 `id` 與格名**（不用表的索引）：被拒的一件可能是 Match 的表裡沒有的 `id`，索引表示不了；三個用處同一份資料（P10）。長度上限：`id` 64 bytes、格名 32 bytes（S2、S5 的上限），件數用 u16。這是 wire 的安全上限，不是玩法的數量（P13）。
@@ -304,56 +306,61 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
    - 沒帶 → `ReadSave`、新的 `request`。包含三條路：房間按開始、`--connect` 在 splash 之後直接進（`client_main.cpp:757`）、離開後再進新的一局。讀不了 → 不進，回上一個畫面（房間、大廳；`--connect` 時回主選單）並顯示原因。
    - 這一局結束或離開時丟掉。只在記憶體：當機時沒了，這和「當機＝死亡＝全丟」一致，不另寫磁碟。
 2. **什麼時候送**：**內容比對通過之後**才送——`MatchInfo` 已經到（`arenaId` 不是空的、`wallsDigest` 不是 0）、自己的地圖載完（`MapStage::Done`），而且 `FollowMatchContent`（`PvpWorld.cpp:828-857`）比完是 `None`。比對不合時一件都沒交出去，存檔原封不動（`LeaveOnEnd` 照現在回去）。`MatchInfo` 是複製的 Resource，入座前就送給每個 Peer（`Replication.cpp:599`、`:844`），所以「等比對」不會和「Match 等清單才入座」互相卡住。
-3. **送與重送**：每條連線（重連也算）都要拿到一份這條連線的收據。比對通過後送 `HandInCarried{request, items}`；每 `handInResendSeconds` 秒（`ClientOptions`，預設 1 秒）沒拿到就再送一次，同一個 `request`、同一份清單。從第一次送算起 `handInGiveUpSeconds`（預設 10 秒，照 net 的 `timeoutAfter`）都沒拿到 → 主動離開這一局、顯示原因。這時存檔還沒動；Match 若已入座，連線結束時刪掉玩家與物品，所以不會兩邊都有。 〔待 #406 定案後對齊，第 6.11 節〕 〔待 #406 併入時對齊：秒數放設定檔，第 6.11 節〕
-4. **收據**：這一局**第一次**拿到的收據（`request` 相同）→ 寫一次檔：`carried` 清空、`refused` 那幾件移到 `stash`、局數 +1（第 6.7 節）；記下 `intact`。之後拿到的收據只停止重送，不寫檔。寫失敗 → 主動離開這一局（回去、顯示原因；Match 會刪掉物品，存檔還是舊的）。 〔待 #406 定案後對齊，第 6.11 節〕
+3. **送與重送**：每條連線（重連也算）都要拿到一份這條連線的收據。比對通過後，**先寫存檔的 `entry`**（第 17.3 節；寫失敗就不送、離開這一局，存檔沒動），再送 `HandInCarried{request, items}`；每 `client.json` 的 `hand_in.resend_seconds` 秒沒拿到就再送一次，同一個 `request`、同一份清單。從第一次送算起 `hand_in.give_up_seconds` 秒都沒拿到 → 關連線、進 `ResumeMatch`（`entry` 不清：網路失敗算意外，第 17.4 節）。秒數放設定檔（第 17.8 節）。
+4. **收據**：這一局**第一次**拿到的收據（`request` 相同）→ 寫一次檔：`carried` 清空、`refused` 那幾件移到 `stash`、局數 +1（第 6.7 節）、`entry.received` 改成真（同一次寫）。之後拿到的收據只停止重送，不寫檔。寫失敗 → 不清 `entry`、只關連線（Match 照斷線保留座位；下次啟動 `ResumeMatch` 接回、拿原收據再寫，第 17.4 節）。
 
 **Match**：
-- **選項**（`MatchWorldOptions`）：`waitForHandIn`（預設 `false`＝I1 現在的行為：連上就入座，沒有清單＝空手，測試與 A/B 經 `carried` 給清單）；`match_main.cpp` 設 `true`。`handInTimeoutSeconds`（預設 15 秒，照 net 的 `handshakeTimeout`）。 〔待 #406 併入時對齊：秒數放設定檔，第 6.11 節〕
+- **選項**（`MatchWorldOptions`）：`waitForHandIn`（預設 `false`＝I1 現在的行為：連上就入座，沒有清單＝空手，測試與 A/B 經 `carried` 給清單）；`match_main.cpp` 設 `true`。等上繳的逾時：`match.json` 的 `hand_in.timeout_seconds`（`match_main` 讀出後經 `MatchWorldOptions` 傳進；程式碼不留預設，第 17.8 節）。
 - **等待與收據的狀態**（`SeatedPlayers`，`HashValue` 空）：等著的連線（Peer → 從哪個 tick 開始等）；上繳到、還沒用的清單，**以送出的 Peer 為鍵**（不以 `userId`，同一使用者兩條連線先後上繳不會互相蓋掉）；每個使用者這一場用過的 `request`、它的拒絕、由它生成的玩家（`entryPlayer`）；已結算的 `request`。
 - 新 System `TakeHandIns`（`Main`／`Update`，在 `SeatPlayers` 之前）讀 `Message<FromPeer<HandInCarried>>`，每則（送出的 Peer P、使用者 U、編號 R）照這個表：
 
 | 情況 | 做什麼 |
 |---|---|
-| R 是 U 已結算的 `request` | 不理（這一局已經結束，Client 收到 `CarriedOut` 後也不再看收據） |
-| R 是 U 用過的 `request` | 不再生成。P 控制的玩家是 `entryPlayer` → 回原本的收據、`intact = true`（收據丟了的情形）。P 沒有玩家、U 也沒有活著的玩家 → 讓 P 空手入座，回原本的拒絕、`intact = false`（東西已經在上一條連線離場時沒了）。其他（P 控制的是空手再入座的玩家）→ 回原本的拒絕、`intact = false` 〔待 #406 定案後對齊，第 6.11 節〕 |
-| U 有玩家、R 不同 | 整份拒絕（每件原因「already seated」），回給 P，`intact = false` |
-| 其他 | 存成 P 的待用清單 |
+| R 是 U 已結算的 `request` | **重送原本的 `CarriedOut`**，然後關這條連線（`CarriedOut` 收到、寫檔前當掉 → 重開拿得回結果；第 17.5 節） |
+| R 是 U 的進場 `request`，U 的角色 P 是它的 `entryPlayer` | **接手**：`PeerControls` 指向 P、P 離開空座位、保留 −1；回原收據 `intact = true`（收據丟了、斷線重連、當機重開都走這一列；第 17.2 節） |
+| U 有角色、R 不同（新的 R′） | U **已放棄 P**（取消重連後再進來、同一帳號另一台機器）：`Depart(P)`（物品照 Q4 刪）、記「已離開」、回拒絕「left the match」並關這條連線（第 17.2 節；不再整份移進倉庫） |
+| 其他（U 沒有角色、沒離開過） | 存成 P 的待用清單 |
+| U 已離開這一局（保留逾時、主動離開） | 到不了這裡：admission 就拒絕「left the match」（Q2 A，第 17.2 節） |
 
-- `SeatPlayers` 改三處：
-  - **接手不等**：同一使用者的新連線接手既有玩家（同一幀結束的、或還開著的舊連線，`PvpWorld.cpp:829-896` 現有的兩條路，使用者 11-25 的決定，`ReplaceTests.cpp:82`）照現在立刻接手，不看清單。
-  - **新入座**：`waitForHandIn = false` 照現在（`byUser` 的清單或空手）。`true` 時，P 有待用清單才入座、生成物品；沒有就記成等著，等清單到的那一幀入座。等超過 `handInTimeoutSeconds` → Match 關掉這條連線（理由寫明；Client 回去，存檔沒動）。偏離 Unity 的只有「連線照舊建立、等的是入座」，逾時照 Unity 的核准逾時（`NetworkStreamConnectionComponent.cs:121`）。
+- `SeatPlayers` 改這幾處（第 17.2 節的座位規則一起看）：
+  - **接手等上繳確認**（修訂 10 推翻本卡原本自判的「接手不等」，#406 第 4.5 節、敵對式檢查 blocker 2）：同一 userId 的新連線要接手既有角色 P 時（同一幀結束的、還開著的舊連線、空座位三條路），**先不交控制**：P 放進或留在空座位、輸入歸零，等新連線的 `HandInCarried{R}`，照上表判。舊連線照 11-25 的決定立刻被關（P6 不變）。`waitForHandIn = false` 時照現在立刻接手（`ReplaceTests.cpp:82` 照舊）。
+  - **新入座**：`waitForHandIn = false` 照現在（`byUser` 的清單或空手）。`true` 時，P 有待用清單才入座、生成物品；沒有就記成等著，等清單到的那一幀入座。等超過 `match.json` 的 `hand_in.timeout_seconds` → Match 關掉這條連線（理由寫明；Client 回去，存檔沒動；接手中的角色留在空座位，保留照算）。偏離 Unity 的只有「連線照舊建立、等的是入座」，逾時照 Unity 的核准逾時（`NetworkStreamConnectionComponent.cs:121`）。
   - **清單用一次**：用完就拿掉（待用清單、`byUser` 的那一份都一樣；Match 不留玩家資料，P5；也修掉 I1 重連再生成的問題，第 1.4 節；I1 已決定自己做這一件，`-i1-gap1-deferred`，合併後已有就不重寫）。生成時才記成「用過」（記錄 R、拒絕、`entryPlayer`），同一 System 回收據給 P、`intact = true`。拒絕照 I1 記進 `refused`。
-- **離場**：`SeatPlayers` 刪掉沒人接手的玩家時（`PvpWorld.cpp:895`），**同一個 System 也刪掉他身上的物品**（`HeldItems`）。理由：離場＝死亡＝全丟（P3）；物品刪掉、不掉在地上，所以收據遺失時也沒有複製（第 4 節）。I2（#401 第 4.8 節）也查到這個缺口，建議 I1 處理、I1 沒處理就 I2 第 1 步做（同一個做法）；所以本批開工時先看 I1、I2 合併後的程式：已經有了，本批只加第 8.1 節的案例，不重寫。死亡掉落、撤離時的物品處理 I2 已排到「背包／容器／搜屍（I4 起）」那段（`-inventory-i2-q4`）；到時若改成「離場也掉在地上」，要一起看第 6.4 節的複製路。 〔待 #406 定案後對齊，第 6.11 節〕
+- **斷線不是離場**（修訂 10，`-disconnect-keep-seat`）：連線結束、同一幀沒人接手 → 角色**不刪**，進空座位（第 17.2 節）。**離場**（`Depart`：保留逾時、主動離開、已放棄的接手、結算時還掉線）才處理物品：Q4 A＝同一個 System 先刪角色 `HeldItems` 裡的每件、再刪角色（`ItemIn` 維持 `Detach`，I4 換成掉地上或屍體時只換這一段）。原本「`SeatPlayers` 刪玩家時物品一起刪」的修法已被推翻（`-i1-gap1-deferred`）。
 - **記下的狀態留到 Match 結束**：它們是協議的收據，不是玩家的物品資料（P5 的「不留玩家資料」指的是存檔內容）。
 
 **順序**：`CarriedReceived` 跟在入座那個 tick 的結構更新後面送（第 1.3 節），送到時玩家與物品已經在 Client 的 World 裡；送不到時照上面的重送補。
 
 ### 6.4 斷線、當機的語意（聯機）
 
-〔待 #406 定案後對齊，第 6.11 節〕：本節以「斷線＝離場＝刪玩家」為前提寫成；使用者已改成斷線保留座位（P18），整節待 #406 定案後重寫。
+修訂 10：照 #406（`v8-arch-gyo2-disconnect-keep-seat`）重寫。斷線保留座位、主動離開、自動重連的完整設計在第 17 節。
 
-- **收據之前**（包括內容比對不合、握手被拒、逾時、放棄重送、Match 的等待逾時）：存檔沒動。Match 那邊若已入座，連線結束時玩家與物品刪掉。
-- **收據之後**：存檔的「身上」已空；任何離開（斷線、當機、Esc、強制關閉）都一樣：Match 刪掉玩家與物品，Client 不再寫物品。
+- **收據之前**（內容比對不合、握手被拒、逾時、Match 的等待逾時）：存檔沒動；`entry` 若已寫（上繳前寫），照第 17.4 節：網路失敗進 `ResumeMatch`，比對不合或被拒則清掉。Match 那邊若已入座，角色照斷線保留。
+- **收據之後**：存檔的「身上」已空。**斷線、當機、關窗、kill**（遊戲自己的「離開」以外的一切）＝意外：`entry` 還在；Match 保留座位 `hold_seconds`（模式規則表 `seat`）；Client 還開著就自動重連，關了就在下次啟動時自動重連（`ResumeMatch`），接回原角色。保留逾時沒回來 → 離場（物品刪掉，Q4 A）、死亡數 +1（判已結束時補記）。
+- **選單「この対戦を離れる」**＝主動離開：先清 `entry` 寫檔，再告訴 Match（`LeaveMatch`），Match 立刻讓他離場（第 17.6 節）。這取代原本聯機的「撤離」。
+- **結算時還掉線**（P5，11-25）：當成離場；`CarriedOut` 送不到 → 全丟。`sandbox`（D2 不寫回）也一樣（D2 的還原只在收到 `CarriedOut` 時做）——P5 與 D2 一起的結果，交核准時一併確認（第 17.10 節）。
 - **已知縫**（P14 原型接受，寫明）：
-  - 收據在路上、Client 再也不連回來（或放棄重送）：Match 刪了物品、Client 的「身上」還在 → 玩家**保住**東西（不是複製：Match 那份已刪）。只有離場的物品掉在地上、又被別人撿走時才會變成複製，所以第 6.3 節選「刪掉」；之後 I4 段若改成「離場也掉」，這條縫要一起處理。
-  - **入座到 Client 寫檔成功之間的窗口**：Match 一入座就收這個玩家的輸入；這段時間裡 Client 當機，存檔還有「身上」、Match 那份會在離場時刪掉，所以現在不會複製。可是一旦有了把物品交出去的方法（I4 的丟下、交給別人），在這段窗口交出去再當機就會複製。I4 段要處理（例：寫檔成功前不收交出物品的操作）；本批不擋輸入。
+  - 收據沒寫進磁碟、Client 一直沒回來（超過保留）：Match 刪了物品、Client 的「身上」還在 → 玩家**保住**東西（不是複製）。#406 之後，保留內回來就拿到原收據，縫變窄。I4 段若把離場改成「掉在地上」，這條縫要一起處理（#406 第 4.8 節）。
+  - **入座到 Client 寫檔成功之間的窗口**：Client 在這段時間當機，`entry.request` 讓重開接回原角色（不再整份進倉庫，第 17.2 節）。一旦有了把物品交出去的方法（I4 的丟下、交給別人），在這段窗口交出去再當機仍會複製；I4 段處理，本批不擋輸入。使用者知情（`-save-loadout-approved`：#406 Q6 補的是重開這一半）。
+  - 「關掉重開躲危險」：關窗、kill 算意外、保留座位，擋不完全；使用者判斷上線後再看（`-keep-seat-net-settings-and-tradeoff`）。
   - 同一個資料目錄同時開兩個 Client：沒有檔案鎖，後寫的蓋掉先寫的（卡片自判）。
+  - 同一帳號兩台機器：後來那台用自己的 R′ 上繳 → 前一台的角色離場、後來那台被拒（#406 第 12 節）。
   - 存檔在玩家電腦上，可以手改（使用者已接受）。
 
 ### 6.5 這局結束與結算回傳
 
 - **Match 端入口**（決策點 G 已定 G1，`-save-loadout-g`）：World 訊息 `EndRound{userId}`（遊戲的 Message）由遊戲或地圖的規則寫（P7、P9）。本批不寫死誰寫；出貨的遊戲裡暫時沒有人寫，由測試驅動；第一個寫的是帶來「這局結束」的那一批（例：撤離點）。在那之前，聯機的撤離照舊＝離開＝死亡、不寫回。新 System `SettleRounds`（`Main`／`Update`，在 `SeatPlayers` 之後）對每個：
   1. `CarriedOf(world, 玩家)`：走玩家的 `HeldItems`，每件 → `CarriedItem{Item 的定義的 id, ItemIn.slot 的格名, Magazine.rounds, Stack.count}`，照 S5 的格序排（不照 `HeldItems` 的順序，統合 S4）。拳頭不是物品實體，不會出現（P11）。
-  2. `CarriedOut{peer, request, refused, items, fromHandIn}` 送給那個玩家的 Peer；`fromHandIn`＝這個玩家是不是 `entryPlayer`。
+  2. `CarriedOut{peer, request, refused, items}` 送給那個玩家的 Peer；同時把內容記在這個使用者的結算紀錄（已結算的 R 再上繳時重送，第 17.5 節）。這個玩家在空座位上（結算時還掉線）→ 當離場，不送（P5）。
   3. 同一個 System 刪掉玩家與他的物品（結果送出之後，World 裡不能再有會變的那份），拿掉 `SeatedPlayers.byPeer` 的那一筆與 Peer 的 `PeerControls`（之後連線結束時不會再刪一次），把 R 記成已結算（重送的上繳不再入座，第 6.3 節的表）。
 - **Client**：收到 `CarriedOut`（`request` 相同）→ Frame World 寫一次檔，然後離開這一局（回大廳）：
   - **收據還沒處理過**（收據丟了）：先補收據那一步（`refused` → `stash`、局數 +1），而且這時存檔的 `carried` 就是進場清單，下面的結果**取代**它、不移到倉庫（移過去就變成兩份）。
   - **寫回**：`carried` ＝ `items`。
-  - **不寫回**（D2，`v8-arch-gyo2-save-loadout-d`：這局不改存檔）：`fromHandIn` 為 true → `carried` ＝ 進場清單扣掉 `refused` 那幾件（被拒的件已在倉庫，再放回就變成兩份）；false → `carried` 空（進場那份已在中途的離場裡沒了，P3「不恢復」）。`items` 不用。 〔待 #406 定案後對齊，第 6.11 節〕
+  - **不寫回**（D2，`v8-arch-gyo2-save-loadout-d`：這局不改存檔）：`carried` ＝ 進場清單扣掉 `refused` 那幾件（被拒的件已在倉庫，再放回就變成兩份）。`items` 不用。修訂 10：#406 Q2 A 之後沒有「空手再入座」，`CarriedOut` 的 `fromHandIn` 欄與「false → `carried` 空」的分支拿掉（第 17.5 節）。
   - 戰績照第 6.7 節（死亡數同一次寫；E1）。
   - 收據已處理過、`carried` 卻不是空的（只會在同一資料目錄開兩個 Client 時發生）→ 原本的移到 `stash`，不丟。
 - **單機**同一個 `CarriedOf`、同一個「寫不寫回」的讀法（第 6.2 節第 3 點）。單機沒有中途的離場，所以單機的「不寫回」一律是「進場那份扣掉被拒的件」，和聯機 `fromHandIn` 為 true 時相同。
-- **中途離開**（聯機）不是這局結束：照 P3 是死亡、全丟，不論模式寫不寫回（D2 的「還原」只在收到 `CarriedOut` 時做）。 〔待 #406 定案後對齊，第 6.11 節〕
+- **中途離開**（聯機：選單離開、保留逾時）不是這局結束：照 P3 是死亡、全丟，不論模式寫不寫回（D2 的「還原」只在收到 `CarriedOut` 時做）。斷線本身不是離開（第 6.4 節）。
 - **「寫不寫回」的設定**（決策點 C 已定 C1，`v8-arch-gyo2-save-loadout-c`）：模式規則表的新種類 `result`。
   - **檔**：`assets/object_fps_pvp/rules/` 下，`{ "version": 1, "write_back": true }`。兩個模式的值相同就共用一個檔（照 `movement_rules.json` 的共用法）；不同就各一個（`core_pvp` 填 `true`，PvP 的結果是要帶出去的；`sandbox` 填 `false`，D2 已定，`-save-loadout-d`）。值不同，所以兩個檔：`rules/result_write_back.json`（`core_pvp`）、`rules/result_no_write_back.json`（`sandbox`）。
   - **模式檔**：`core_pvp.json`、`sandbox.json` 的 `rules` 都加 `"result": "rules/…"`。
@@ -422,6 +429,8 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
 I1 合併時介面和這張表不同 → 停（第 11 節）。
 
 ### 6.11 待 #406 定案後對齊的條目（`v8-arch-gyo2-disconnect-keep-seat`）
+
+**修訂 10：已對齊**。#406 定案（head `6eef0154`，修訂 6；Q7 A 併進本批），下表每一列與「秒數放設定檔」都已改寫進正文（第 4、6.3、6.4、6.5、8、12.1 節）與第 17 節。**這些條目與第 17 節是這次要另交使用者核准的範圍**（第 17.10 節）。以下保留對齊前的清單當紀錄。
 
 使用者推翻了「斷線（連線結束）就刪玩家、物品一起刪」的方向，改成**斷線保留座位、同一個 `userId` 重連接回原本的實體**，由 #406 先寫宣告。本宣告不先定新規則；下面這些條目是用舊前提（斷線＝離場＝刪玩家與物品）寫的，#406 定案後逐條對齊，再交使用者核准：
 
@@ -506,9 +515,9 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 **聯機**（`tests/object_fps_pvp/world/` 的 Match＋Client 組合，`MemoryLink`，`cpu`；`UdpLink` 的一案標 network、只在本機）：
 - 上繳 → Match 在清單到了的那一幀才入座（之前沒有玩家實體）→ `CarriedReceived` → Client 的存檔「身上」空、局數 +1。
 - 握手被拒、逾時 → 存檔沒被改。
-- `CarriedReceived` 之前斷線、重連、同一個 `request` → Match 不再生成、空手入座、回同一份拒絕；物品實體數守恆（沒有多出來）。 〔待 #406 定案後對齊，第 6.11 節〕
+- `CarriedReceived` 之前斷線、保留內重連、同一個 `request` → 接手原角色、回原收據 `intact = true`、物品實體數守恆（沒有多出來）；保留逾時後再連 → 拒絕「left the match」（第 17.11 節）。
 - 已在場上的使用者用另一個 `request` 上繳 → 整份拒絕 → 那個 Client 把整份移到倉庫。
-- 離場 → Match 裡玩家與他的物品都沒了（沒有沒 `ItemIn`、沒 `OnGround` 的物品實體）。 〔待 #406 定案後對齊，第 6.11 節〕
+- 斷線 → 角色還在、輸入歸零、座位不放；離場（逾時、主動離開、已放棄的接手、結算時還掉線）→ 角色與物品都沒了、`OrphanItems` 空（第 17.11 節）。
 - 玩家被刪後重連 → 不再從舊清單生成（清單用一次）。
 - `SettleRounds` → `CarriedOut` 內容＝離開前身上的（格序、彈匣、疊數）；Match 同一 tick 沒有那個玩家與物品；Client 照「寫回」寫 `items`；照「不寫回」（D2）寫進場清單扣掉被拒的件，`items` 不進存檔。
 - D2 的邊角：進場時有一件被拒、這局結束且不寫回 → 那一件只在倉庫、不回「身上」（不變成兩份）；不寫回時中途離開 → 「身上」仍是空的（全丟）；不寫回時 Client 在結束前當機 → 「身上」空的（進場清單只在記憶體）。
@@ -517,12 +526,12 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 - 內容比對不合（例：只差 `result.write_back`、只差 `rulesDigest`）→ Client 沒送上繳、存檔沒被改（比對修改前後的 bytes）。
 - `--connect` 直連（不經房間）→ 讀檔、上繳、入座；同一個 Match 換模式地圖重建 → 沿用同一個 `request`、同一份清單，Match 不再生成第二份。
 - 收據被丟掉（測試讓那一則 `ServerMessage` 不到）→ Client 重送 → Match 回原本的收據、`intact = true` → 只寫一次檔、物品實體數守恆。
-- 一直沒有收據 → `handInGiveUpSeconds` 後 Client 離開、存檔沒被改；Match 刪掉已入座的玩家與物品。 〔待 #406 定案後對齊，第 6.11 節〕
+- 一直沒有收據 → `hand_in.give_up_seconds` 後 Client 關連線、進 `ResumeMatch`、`entry` 不清、存檔的「身上」沒被改。
 - 等清單逾時 → Match 關掉連線、Client 回去、存檔沒被改。
 - 同一使用者兩條連線先後上繳 → 各自的清單不互蓋，收據送回各自送出的連線。
 - 接手：同一端點的新握手在同一幀接手玩家，不等清單（`ReplaceTests.cpp:82` 的情形）。
 - 收據沒處理就收到 `CarriedOut` → 收據那一步與結果同一次寫、結果取代進場清單、倉庫只多被拒的件。
-- 空手再入座後結算、模式不寫回 → `fromHandIn = false` → 「身上」空，不還原。 〔待 #406 定案後對齊，第 6.11 節〕
+- （修訂 10 拿掉：沒有空手再入座，`fromHandIn` 已刪）新的 R′ 上繳時 → 原角色 `Depart`、`OrphanItems` 空、新連線被拒，倉庫不多東西。
 - 結算後同一個 `request` 重送 → Match 不理、不再入座；`SeatedPlayers.byPeer` 沒有那一筆，之後連線結束不再刪一次。
 - 收到 `CarriedReceived` 但寫檔失敗（測試給一個寫不了的路徑）→ Client 離開這一局，檔案是舊的。
 - 拳頭（#397 合併後才有）不在 `CarriedOut` 裡：#397 若先合，本批補一案；若後合，交給 #397（第 10 節）。
@@ -538,7 +547,7 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 - net：Client 訊息被拒收時不計數；過期的世代或 epoch 照收；Client 訊息不交給連線；伺服器不寫 `FromPeer`；`peer` 或 `userId` 填錯；沒連上時不計數；協議雜湊不收 Client 訊息；`Malformed` 不計數。
 - 存檔：讀時不檢查 `version`；0 的欄照寫；倉庫寫出 `slot`；讀不了時照樣進場；讀不了時覆蓋檔案。
 - 上繳：入座不等清單；清單用完不拿掉；用過的 `request` 再生成一次；在場上的使用者另一個 `request` 照收；離場不刪物品；寫檔失敗不離開；被拒的件不移到倉庫。
-- 上繳的時序與冪等（敵對式檢查後加）：比對前就送；不重送；沒有放棄時間；Match 不等逾時；用過的 `request` 回 `intact = true` 給空手再入座的連線；待用清單以 `userId` 為鍵；收據送給被入座的而非送出的連線；接手也等清單；`CarriedOut` 前收據沒處理時把進場清單移到倉庫；`fromHandIn = false` 時照樣還原；結算後重送又入座。 〔待 #406 定案後對齊，第 6.11 節〕
+- 上繳的時序與冪等（敵對式檢查後加；修訂 10 照 #406 改）：比對前就送；`entry` 在上繳之後才寫；不重送；沒有放棄時間；Match 不等逾時；待用清單以 `userId` 為鍵；收據送給被入座的而非送出的連線；接手不等 R 確認；R′ 時不 `Depart`；已結算的 R 不重送 `CarriedOut`；`CarriedOut` 前收據沒處理時把進場清單移到倉庫；結算後重送又入座。
 - 結算：`CarriedOf` 照 `HeldItems` 的順序而非格序；結果送出後不刪玩家；Client 不看「寫不寫回」；不寫回時寫 `items` 而不是進場清單；不寫回時還原整份進場清單（含被拒的件）；不寫回時寫空清單（忘了進場清單）。
 - 戰績：收據時不加局數；正常離開時不寫死亡數；不寫回時連戰績也不寫；寫戰績時蓋掉「身上」。
 - 模式：`result` 不必填（沒有就當寫回）；`write_back` 不進 `rulesDigest`；不檢查 `write_back` 的型別。
@@ -609,7 +618,7 @@ v8-arch-gyo2-save-loadout
   - `docs/architecture/target/v2/scripts/net_mutations.json`：net 的突變清單，第 8.2 節的 `nc-`。
   
   後兩樣是 net 自己的判定，沒有它們，第 1 步就沒有外部可驗的測試（AGENTS §3）。**這比使用者 B2 的字面（「只碰 `engine/modules/net/**`」）寬，動工前核准時請使用者明確確認**（敵對式檢查 S8）。`net.zh-Hant.md` 與 dev_log 留到第 6 步。除了這三處，其他檔一律不碰（第 11 節）。
-- 時間估計：第 1 步 1 天、第 2 步半天、第 3 步 2 天（敵對式檢查後加了重送、等待逾時、接手不等、收據遺失的處理）、第 4 步半天、第 5 步 1.5 天、第 6～7 步半天，共約 6 天。
+- 時間估計：第 1 步 1 天（已做）、第 2 步半天、第 3 步 2 天（敵對式檢查後加了重送、等待逾時、收據遺失的處理）、第 4 步半天、第 5 步 1.5 天、第 6～7 步半天，共約 6 天；**加上 #406 併入的淨增約 2.25～2.75 天（#406 第 6.1 節；K1～K5 排進第 3 步，第 17.10 節），合計約 8.25～8.75 天**。
 
 **和其他卡碰不碰同一批檔**：
 
@@ -633,10 +642,11 @@ v8-arch-gyo2-save-loadout
 - 核心 PvP 的權威 digest 變了，或 `report` 行在第 8.4 節 J-3 預先列出的以外還有變 → 停。
 - 第 1 步要動到第 10 節列的三處以外的檔（例：`games/`、Kernel、權威、回滾、編排層、`config/`）才做得到 → 停，先回報（`v8-arch-gyo2-save-loadout-b`）。
 - 第 2 步起要在 I1、I2 合併之前動工 → 不做（B2）。
-- 第 6.11 節列的條目在 #406 定案、本宣告對齊並核准之前就要實作 → 停。
+- 第 6.11 節與第 17 節的條目在使用者核准對齊（第 17.10 節）之前就要實作 → 停。
+- #406 的停止條件一併適用：要改 `engine/**` 才做得到（第 1 步 net 已完成，之後不再改）、接手路讓 A/B 的權威 digest 不同、`hold_seconds` 的實測最大值比想像大很多（例：冷啟動超過 2 分鐘）→ 停、回報（#406 第 9.4、11 節）。
 - 開工時有別的卡也升了 `kNetProtocolVersion`、或改了可靠通道的訊息種類（`Replication.cpp:69`）→ 停，對齊後再動（第 5.4 節）。
 - 既有判定要改值、第 8.3 節沒列的 → 停。
-- 時間：估計約 6 天；超過 1.5 倍、或單一問題卡超過 2 小時 → 停下回報。
+- 時間：估計約 8.25～8.75 天（含 #406 併入）；超過 1.5 倍、或單一問題卡超過 2 小時 → 停下回報。
 
 ---
 
@@ -659,13 +669,13 @@ v8-arch-gyo2-save-loadout
 - **讀不了的存檔擋下進場、不覆蓋**（第 6.1 節）。
 - **wire 用字串的 `id` 與格名**，不用表的索引（第 6.3 節）。
 - **進場被拒的件移到倉庫**（單機、聯機同一條）：不丟、不複製；`CarriedRefusal` 加 `index`。
-- **清單用一次；`waitForHandIn` 預設 `false`、`match_main` 設 `true`；接手不等**：預設照 I1，讓既有測試與 A/B 不變；出貨的 Match 才等上繳。
-- **三個時間值是選項、有預設**：Client 重送 1 秒、放棄 10 秒（net `timeoutAfter`）；Match 等清單逾時 15 秒（net `handshakeTimeout`；Unity 的核准也有逾時）。
+- **清單用一次；`waitForHandIn` 預設 `false`、`match_main` 設 `true`**：預設照 I1，讓既有測試與 A/B 不變；出貨的 Match 才等上繳。（原本這一點還寫「接手不等」，修訂 10 被 #406 推翻，見第 6.3 節、第 17.9 節。）
+- ~~**三個時間值是選項、有預設**~~（修訂 10，使用者原則 `-keep-seat-seconds-in-config`）：放設定檔、程式不留預設——`client.json` 的 `hand_in.resend_seconds`（出貨 1）、`hand_in.give_up_seconds`（出貨 10，照 net `timeoutAfter`）；`match.json` 的 `hand_in.timeout_seconds`（出貨 15，照 net `handshakeTimeout`；Unity 的核准也有逾時）（第 17.8 節）。
 - **比對通過才上繳**：比對不合的局一件都不交出去。
 - **兩種回覆帶不上 wire 的 `peer`**：`recipient` 只看訊息內容。
-- **同一場用過的 `request` 再來：空手入座、回同一份拒絕** 〔待 #406 定案後對齊，第 6.11 節〕；在場上的使用者另一個 `request`：整份拒絕。
-- ~~**離場刪物品、不掉在地上**~~：這個方向已被使用者推翻（`-disconnect-keep-seat`），〔待 #406 定案後對齊，第 6.11 節〕。
-- **寫檔失敗就離開這一局**（第 6.3 節 Client 第 4 點） 〔待 #406 定案後對齊，第 6.11 節〕。
+- ~~**同一場用過的 `request` 再來：空手入座、回同一份拒絕**~~（修訂 10 被 #406 推翻，第 17.9 節）：保留內同一個 R → 接手原角色；在場上的使用者另一個 R′ → 原角色離場、新連線被拒（不再整份移進倉庫）。
+- **離場時物品刪掉、不掉在地上**：只在 `Depart`（保留逾時、主動離開、已放棄的接手、結算時還掉線）時；斷線本身不刪（#406 Q4 A，第 17.2 節）。
+- ~~**寫檔失敗就離開這一局**~~（修訂 10 被 #406 推翻）：收據寫檔失敗 → 不清 `entry`、只關連線，下次啟動接回再寫；`entry` 寫失敗（上繳前）→ 不送、離開這一局，存檔沒動（第 17.3、17.4 節）。
 - **結算回傳時 `carried` 不是空的，原本的移到倉庫**（第 6.5 節）。
 - **沒有檔案鎖**：同一資料目錄同時開兩個 Client 不支援。
 - **名字**：`ClientMessage`、`FromPeer` 照 `ServerMessage`、replicon `FromClient`；`HandInCarried`、`CarriedReceived`、`CarriedOut`、`TakeHandIns`、`SettleRounds`、`CarriedOf`、`SavePath`、`Save.hpp`、`CarriedWire.hpp`、規則種類 `result` 是本卡取的。
@@ -743,4 +753,96 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
 | N5 | 測試的重複與固定的等待幀數 | **部分採用**：改成「跑到連上為止（有上限）」；`HubLink`、`DropOf` 的共用化牽動其他五個既有測試檔，不在本批 |
 | N6 | `[nc-version]` 只是在比常數 | **採用**：拿掉測試與它的突變；版本不同由 `SessionTests.cpp:110` 判 |
 | 產品取捨 | Client 訊息綁定伺服器 World 的世代，World 換掉時會被丟 | **不改**：照第 5.2 節（舊世代的丟掉、產品重送） |
+
+---
+
+## 17. 併入 #406：斷線保留座位、自動重連、主動離開（修訂 10）
+
+依據：#406 宣告 `disconnect-keep-seat-declaration.zh-Hant.md`（`claude/gyo2-disconnect-keep-seat`，head `6eef0154`，修訂 6）。使用者的決定都在那份：方向 `-disconnect-keep-seat`；Q1、Q3、Q6 `-keep-seat-q1-q3-q6`；Q2、Q4、Q5、Q7 `-keep-seat-q2-q4-q5-q7`（Q2 拒絕、Q4 刪除、Q5 留在原地照常被打、Q7 併進本批）；主動退出 `-keep-seat-voluntary-leave`、`-voluntary-leave-fix`；秒數 `-keep-seat-seconds-in-config`；net 設定與已知取捨 `-keep-seat-net-settings-and-tradeoff`。本節寫「本批怎麼做」，每點的理由、源碼與場景在 #406 的對應節，不重抄。
+
+### 17.1 Engine
+
+不改 `engine/**`（#406 第 4.1 節）。第 1 步做好的 Client 訊息（`ClientMessage`／`FromPeer`）就是 `LeaveMatch` 用的通道；net 的斷線偵測、重連＝新 World＋整份重送都是現有的。
+
+### 17.2 Match：空座位、接手、離場（#406 第 4.2、4.4、4.5、4.8 節）
+
+- **空座位**：`SeatedPlayers.vacant`（`userId → {player, sinceTick}`，`HashValue` 空）。連線結束、同一幀沒人接手 → 角色**不刪**，進 `vacant`，同一個 System 把 `PlayerInput` 寫成 `{}`。`Seats` 加「保留」計數（每人最多 1），`Taken()` 在保留期間不變（P5：位子不讓出；`--idle-seconds` 等保留結束才算）。各條路的計數照 #406 第 4.2 節。
+- **`ExpireVacantSeats`**（`Main`／`Update`，`SeatPlayers` 之後）：`now - sinceTick ≥ TicksFor(hold_seconds)` → `Depart`、放掉保留、記「已離開」。
+- **`Depart`**（一個函式，四條路共用：保留逾時、主動離開、已放棄的接手、結算時還掉線）：先刪 `HeldItems` 每件、再刪角色（Q4 A）；`ItemIn` 維持 `Detach`。
+- **「已離開」**：`Seats` 記 userId；admission（`Seats::Take`）拒絕「left the match」（Q2 A）。已結算的使用者不在 admission 擋（要讓他拿回 `CarriedOut`）。
+- **接手**：三條路（同一幀結束、舊連線還開著、`vacant`）都等新連線的上繳 R 確認，照第 6.3 節的表。`waitForHandIn = false` 時照現在立刻接手。
+- **`LeaveOnRequest`**（`Main`／`Update`，在 `TakeHandIns`、`SeatPlayers`、`SettleRounds` 之前）：第 17.6 節。
+- **模式規則表 `seat`**：`{ "version": 1, "hold_seconds": <實測值> }`，必填、進 `rulesDigest`；`hold_seconds = 0`＝不保留；`core_pvp.json`、`sandbox.json` 都列；值照 #406 第 9.4 節的實測（K5）在合併前寫進檔。
+
+### 17.3 存檔的 `entry` 與 `MatchInfo.matchId`（#406 第 4.10 節）
+
+- `save.json` version 1 加選填的 `entry`：`request`、`match`、`user`（十六進位字串）、`where`（`{room, gateway}` 或 `{address}`）、`hold_seconds`（進場時從自己模式的 `seat` 表抄下）、`received`。缺欄、型別不對 → `BadSave`。單機不寫。
+- **寫**：`MatchInfo` 到了、內容比對通過、第一次送 `HandInCarried` 之前（第 6.3 節 Client 第 3 點）；同一個 `request` 已有 `entry`（重連）就不重寫。收據那一次寫檔同時把 `received` 改真。**清**：收到 `CarriedOut` 並寫完、選單離開、`ResumeMatch` 判已結束或玩家取消；其他情形都不清。
+- **`MatchInfo.matchId`**（u64、非 0）：codec 多一欄、codec 版本 +1；`HashValue(MatchInfo)` 本來就是空的，權威 digest 不變。`match_main` 有 `--match-id` 就用，沒有就啟動時亂數產生並寫 log。Client 在上繳前比對它和 `entry.match`。
+
+### 17.4 Client：`ResumeMatch`（#406 第 4.6、4.7 節）
+
+- 一條流程（Frame World 畫面「再接続中…」）兩個入口：**Client 還開著**時收到 `PeerDisconnected{Timeout}`、或上繳的放棄時間到；**啟動**時存檔有 `entry`（主選單、`--connect` 之前）。`ClosedByRemote`、`Refused` 不進（不清 `entry`）。
+- 一律用 `entry.user` 握手；有 Gateway 時用 `entry.where.gateway` 登入、`GET /v1/rooms/{room}` 拿新票；直連用記的位址。每 `client.json` 的 `reconnect.retry_seconds` 秒試一次。結果分「已結束／再試／繼續」照 #406 第 4.7 節的表（410、404、left the match、`ProtocolMismatch` 類、`matchId` 不同、內容比對不合 → 已結束；token 過期、`ChallengeFailed`、`HandshakeTimeout` → 再試；相同 → 用 `entry.request` 上繳、接手、原收據）。
+- 放棄時間＝`entry.hold_seconds`；玩家可取消（確認一次＝放棄這一局）。
+- **判已結束**：清 `entry`；`received` 真 → 死亡數 +1（「身上」本來就空）；假 → 「身上」不動、不加死亡數（第 6.4 節的已知縫）。寫完才離開畫面。
+- 接上了：`ScreenChange{MultiGame, connect, room, entry}`，帶上一個 `MultiGame` 的 `EntryCarried` 與這一局到目前的死亡數（第 6.3 節 Client 第 1 點多一條「重連」的路）。
+
+### 17.5 結算回傳的改動（#406 第 4.4、4.8 節）
+
+- 已結算的 R 再上繳 → Match 重送記下的 `CarriedOut`（Match 把結算內容留到 Match 結束）。
+- `CarriedOut` 拿掉 `fromHandIn`：Q2 A 之後沒有「空手再入座」，D2 的「不寫回」一律＝進場清單扣掉被拒的件（第 6.5 節）。
+- 結算時還在 `vacant` → 當離場，不送 `CarriedOut`（P5）。
+
+### 17.6 主動離開（#406 第 4.11 節）
+
+- 入口只有選單「この対戦を離れる」（取代聯機的「撤離」，確認框「この対戦を離れます。持ち物は全部失います」）。×、Alt+F4、kill 等一律不攔（`closeWhenRequested` 照預設）。
+- Client：先清 `entry` 寫檔（`received` 真 → 死亡數 +1；寫失敗 → 不送、留在這一局）→ 送 `LeaveMatch`（每 `reconnect.leave_resend_seconds` 秒重送）→ 收到 `LeftMatch` 或超過 `reconnect.leave_wait_seconds` → `Close`＋Flush → 回大廳或主選單。
+- 遊戲訊息（`CarriedWire.hpp`，和上繳同一處登記）：`LeaveMatch`（Client → Match，`ClientMessage`，沒有欄位）、`LeftMatch`（Match → 那個 Client，`ServerMessage`，帶不上 wire 的 `peer`）。
+- Match `LeaveOnRequest`：找到玩家 → 拿掉 `byPeer` 與 `PeerControls` → `Depart` → 回 `LeftMatch`；還沒入座 → 丟待用清單、取消等待、記「已離開」、回 `LeftMatch`；已離開 → 只回覆；已結算 → 不理。和 `EndRound` 同一幀 → 離開優先。
+- 第 6.7 節戰績的「正常離開時另寫一次 `deaths`」＝這裡第一步的那一次寫。
+
+### 17.7 已知縫（更新後）
+
+見第 6.4 節。主要的變化：收據遺失、當機重開、取消後連回，都不會再「身上一份、倉庫一份」（`entry.request`＋接手要 R 確認）；剩下「入座到收據寫進磁碟之間交出物品再當機」（要等 I4 有交出物品的方法才可能，交 I4）與「一直沒回來時 Client 保住」。
+
+### 17.8 設定檔（#406 第 4.12 節；`-keep-seat-seconds-in-config`）
+
+新出貨檔，snake_case、頂層 `version`、以區塊分類、全部必填、程式不留預設、不進 `rulesDigest`；`asset_catalog.json` 加登記：
+
+| 檔 | 區塊與鍵（出貨值） |
+|---|---|
+| `assets/object_fps_pvp/client/client.json` | `reconnect.retry_seconds`（2）、`reconnect.leave_resend_seconds`（1）、`reconnect.leave_wait_seconds`（3）；**`hand_in.resend_seconds`（1）、`hand_in.give_up_seconds`（10）**；`net.keepalive_seconds`（0.1）、`net.interrupt_seconds`（1）、`net.timeout_seconds`（10）、`net.handshake_timeout_seconds`（15） |
+| `assets/object_fps_pvp/match/match.json` | **`hand_in.timeout_seconds`（15）**；`net` 同上四個 |
+
+- 粗體是本批原本寫成程式預設的三個秒數（第 6.11 節「秒數與次數放設定檔」），照 #406 的寫法放進 `hand_in` 區塊（卡片自判鍵名，照同組 `reconnect` 的寫法）。
+- `net` 區塊讀出後放進 `NetProductOptions::session`；Engine 不改。兩端的大小關係照 #406 第 4.12 節的表；不在讀檔時檢查（`no-guards-against-misuse`）。
+- `hold_seconds` 是遊戲規則，放模式規則表 `seat`（第 17.2 節），不在這裡。
+
+### 17.9 推翻本卡先前自己判的地方（不是使用者的決定）
+
+| 原本（自判） | 在哪 | 改成 | 依據 |
+|---|---|---|---|
+| 接手不等清單 | 第 6.3 節、第 12.1 節 | 接手要用上繳的 R 確認（`waitForHandIn = true` 時） | #406 第 4.5 節、敵對式檢查 blocker 2：取消重連後連回會「身上一份、倉庫一份」 |
+| 同一場用過的 `request` 再來：空手入座 | 第 6.3 節的表、第 12.1 節 | 保留內＝接手原角色；離場後 admission 拒絕 | 使用者 Q2 A（`-keep-seat-q2-q4-q5-q7`）＋保留座位 |
+| 在場上的使用者另一個 `request`：整份拒絕、移進倉庫 | 第 6.3 節的表 | 原角色 `Depart`、新連線被拒 | #406 第 4.5 節表第 3 列 |
+| 已結算的 `request` 再來：不理 | 第 6.3 節的表 | 重送原本的 `CarriedOut` | #406 敵對式檢查 should 8 |
+| 斷線時刪玩家、物品一起刪 | 第 6.3 節「離場」、第 12.1 節 | 斷線保留；只在 `Depart` 刪 | 使用者 `-disconnect-keep-seat`、`-i1-gap1-deferred`（這一條原本出自主會話判的 `-i1-gaps-from-i2-save`，本卡沿用） |
+| 放棄重送、寫檔失敗 → 主動離開這一局 | 第 6.3 節 Client 第 3、4 點、第 12.1 節 | 不清 `entry`、關連線、`ResumeMatch` | #406 第 4.7 節、敵對式檢查 should 3 |
+| `fromHandIn` 與 D2 的「false → 空」分支 | 第 6.5 節 | 拿掉 | Q2 A 之後不會發生 |
+| 三個秒數是程式選項、有預設 | 第 6.3 節、第 12.1 節 | 放 `client.json`／`match.json` 的 `hand_in` | 使用者原則 `-keep-seat-seconds-in-config` |
+| 聯機撤離＝直接離開 | 第 6.4 節、game-flow 3.4 | 選單「この対戦を離れる」走主動離開 | 使用者 `-keep-seat-voluntary-leave`、`-fix` |
+
+### 17.10 這次要交使用者另外核准的範圍、估時
+
+- **範圍**：第 6.11 節的全部條目（對齊後的寫法在第 4、6.3、6.4、6.5、8.1、8.2、12.1 節）、第 17 節（#406 併入的部分：空座位與保留、`ExpireVacantSeats`、`Depart`、模式規則表 `seat`、`ResumeMatch`、存檔 `entry`、`MatchInfo.matchId`、主動離開 `LeaveMatch`／`LeftMatch`、`client.json`／`match.json` 與 `hand_in`、`reconnect`、`net` 區塊、守恆輔助 `OrphanItems`、座位的兩行 log 與 `hold_seconds` 的實測）、第 17.9 節推翻的自判。
+- **要一併確認的**（#406 第 4.4 節）：`sandbox`（D2 不寫回）結算時還掉線＝全丟（P5 與 D2 一起的結果）。
+- **不在這次核准的**：第 1 步 net（已核准、已做，第 16 節）；第 2 步起的其餘內容（已核准）。
+- **實作順序**：#406 的 K1～K5 排進第 3 步（聯機）：K1 Match（空座位、`Depart`、`seat` 表）→ K2 Client（`ResumeMatch`、`entry`、主動離開、`client.json`）→ K3 `matchId`、座位 log → K4 文件與突變 → K5 實測 `hold_seconds`（實機：Client 在 Windows 與 macOS arm64、Match 在 Linux 主機；跑之前照 `warn-before-heavy-local-runs` 先說影響）。模型／檔位：K1～K3 Opus／high、K4～K5 Opus／medium；收尾的純粹 Code Review Fable／high。
+- **估時**：#406 估 K1～K5 約 2.5～3 天，扣掉本批原本要做、被取代的（離場刪物品、空手入座的分支與測試，約 0.25 天）→ **淨增約 2.25～2.75 天**；本批合計約 8.25～8.75 天（第 10 節）。
+- **K5 的前提**：Linux 主機現在 SSH 拒絕連線（第 16 節）；實測前要使用者把主機叫醒或開 SSH。
+
+### 17.11 測試與突變
+
+照 #406 第 9.1、9.2 節（`world/` 與 `client/` 的 cpu 測試，L1 三平台；走真網路的只在本機），前綴 `ks-`。第 8.1、8.2 節裡被推翻的案例與突變照第 17.9 節換掉；守恆輔助 `OrphanItems` 在每一條刪持有者的路結束時判定為空。
 
