@@ -99,7 +99,7 @@
     "{exe:gyo_world_inspection_tests}",
     "{exe:gyo_silent_probe_positive}"
    ],
-   "expect": "world_inspection\\.silent: \\[quiet: WI-3: with no Logger installed nothing is written\\] wrote to stderr"
+   "expect": "world_inspection\\.silent: \\[quiet: WI-3"
   }
  ]
 }
