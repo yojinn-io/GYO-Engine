@@ -1,6 +1,10 @@
 # 研究：Engine 要不要留「維修通道」（`v8-arch-gyo2-maintenance-channel-research`）
 
-更新：2026-12-01（修訂 0）。Owner：Kernel（GYO2 主會話開出的研究卡）。**狀態：研究結論，等使用者定（第 8 節）。本卡不改程式。**
+更新：2026-12-01（修訂 1）。Owner：Kernel（GYO2 主會話開出的研究卡）。**狀態：使用者已定 A'（第 8.1 節，HANDOFF `v8-arch-gyo2-maintenance-channel-a-prime`）；第 10 節是「維修通道 Module」新批宣告的材料。本卡不改程式。**
+
+經過：
+- 修訂 0（52722b06）：研究結論，列 A／B／C，推薦 A。
+- **修訂 1（這一份）**：記下使用者的決定 A'（第 8.1 節）；新增第 10 節，對照 bevy_remote、bevy_dev_tools、flecs rest／stats 的通道形狀。
 
 基準：`gyo2` 9ec65159。GYO 的檔名與行號照這一版。參考實作在 `~/Code/GitHome`：Bevy 6a911653f（0.20.0-dev）、flecs 09790b5f7、Unity Entities（`com.unity.entities` 鏡像）、Godot 94fc09c。參考實作的行號由四個偵察 agent（Opus／high）逐一打開確認，本卡再抽查每家 3～5 處；「沒有」的結論都附了搜尋式，並用已知會命中的地方確認搜尋有效。
 
@@ -204,9 +208,107 @@ Kernel 自己的診斷紀錄（`DroppedMessages`、`RejectedSpawn`）由 World �
 - 補齊是照既有契約做完，Kernel 不多任何計算，對 11-29 原則逐條都合（第 7 節）。
 - B 留下的不完整，正是別家技術債的起點。C 的報告工具現在沒有讀者，等有工具的需求再開。
 
+### 8.1 使用者的決定：A'（2026-12-01）
+
+出處：HANDOFF `v8-arch-gyo2-maintenance-channel-a-prime`（使用者在 side chat 審本文件第 7、8 節，轉主會話記錄）。
+
+**原話**：side chat 列出 A／B／C 之後，使用者問「我想再一個東西，是我能不能把這個「維修通道」做成module？」。side chat 回答可以，給了 A'／A''／A''' 三個選項，使用者回「照建議。」
+
+**決定 A'**：
+1. 先照 A：`FrozenRegistry` 補三個唯讀讀取（effect 的名字、具名集合的名單、配發器綁哪個 Resource），owner 名單的順序不補，Kernel 不算 hash。這部分併進 #402（#402 的 Q2、Q3 解除暫停，照這個決定重看）。
+2. 另開一批「維修通道 Module」，先寫宣告。它是作者自己選用的 Module，只讀 Kernel 的公開讀取面，把資料整理好後經 Log 等出口送出。UI、報告判讀、hash 計算都在 Engine 外：Module 只當通道，不承擔工具的職能。
+3. 本文件補一節（第 10 節），當作新批宣告的材料。
+
+**比過的**（HANDOFF 同列）：
+- A'：採用（side chat 的推薦）。
+- A''：只做 A，Module 記成待辦，等第一個讀者出現。
+- A'''：A 和 Module 一起併進 #402。
+- 原本的 B、C 被 A 系列取代。
+
+**新批宣告要答的**（HANDOFF 同列）：
+- 出口只用 Log，還是像 BRP 一樣可以遠端查詢（後者會碰到 net）。
+- 只在 debug build 才有，還是用編譯期開關（參照 #403 Q-B3-2）。
+- #402 的測試側指紋要不要改成經這個 Module 取資料。
+
 ## 9. 未確認與限制
 
 - bevy-inspector-egui（生態套件）不在 `~/Code/GitHome`，沒讀；Bevy 部分以 repo 內的 `bevy_inspector`、`bevy_dev_tools`、`bevy_remote` 代替。`bevy_mod_debugdump`（schedule 的 dot 輸出）也不在 repo 內。
 - Unity Entities 的 Editor 為什麼讀 internal，原始碼與文件裡都沒有寫理由。第 5 節「技術債」是從程式推的：有公開的替代品卻沒用（`GetAllSystems()`），第三方要借保留名才進得來。
 - 補三個讀取的程式量（約 30 行）是估的，沒有實作。名字與形狀（例如具名元件集合和 `Sets()` 的 System 集合要怎麼分名字）留給實作卡，照命名規範自己判。
 - 本卡沒有跑任何建置或測試，只讀原始碼。
+
+## 10. 新批「維修通道 Module」的材料：別家的通道形狀
+
+用途：給新批宣告當材料（第 8.1 節第 2、3 點）。這一節只整理別家的做法，不替新批做決定。
+
+來源：兩個偵察 agent（Opus／high）讀了 Bevy 6a911653f 的 `crates/bevy_remote`、`crates/bevy_dev_tools`，以及 flecs 09790b5f7 的 `src/addons/rest.c`、`src/addons/http`、`src/addons/stats`。本卡對每一家抽查了 5～6 處行號。Bevy 的路徑相對於 `bevy/crates/`，flecs 的路徑相對於 flecs 的根目錄。
+
+### 10.1 bevy_remote（BRP）
+
+| 面向 | 內容 |
+|---|---|
+| 送出什麼 | 每個方法回傳一個 serde struct，序列化成 JSON。`schedule.graph` 回傳 dev_tools 的 `ScheduleData`（`bevy_remote/src/builtin_methods.rs:663`，序列化在 `:2094`）；`registry.schema` 回傳 JSON Schema（`BrpJsonSchemaResponse`，`:515-521`；`JsonSchemaBevyType`，`bevy_remote/src/schemas/json_schema.rs:361-397`）；`world.list_components` 回傳排序過的 `Vec<String>`（`builtin_methods.rs:583`、`:1600-1602`）；`world.summarize` 回傳 dev_tools 的 `WorldSummary`（`bevy_remote/src/inspection_methods.rs:195-198`）；`diagnostics.get` 回傳 `Vec<BrpDiagnostic>`（`builtin_methods.rs:627-646`）。外層是 JSON-RPC 2.0（`BrpRequest`，`bevy_remote/src/lib.rs:1464`；`BrpResponse`，`:1585`） |
+| 出口 | 核心是行程內的 channel：`BrpSender`、`BrpReceiver` 是公開的 Resource（`lib.rs:1965`、`:1972`），容量 16（`:744`）。pull 模型：`process_remote_requests` 每幀在 `RemoteLast`（排在 `Last` 之後）清空信箱並執行（`:1986-2010`）。HTTP 是另一個 plugin（`RemoteHttpPlugin`），只是往同一個 channel 送（`bevy_remote/src/http.rs:240-241`），預設綁 127.0.0.1:15702（`:53`、`:61`）。`+watch` 方法每幀重跑，有變化才推（`lib.rs:2015-2025`），經 HTTP 時是 `text/event-stream`（`http.rs:382-386`） |
+| 哪個 build 有 | 獨立的 crate。頂層 feature `bevy_remote`（`bevy/Cargo.toml:413`），不在 `default`（`:139`），也不在 `dev`（`:158-163`）。沒有 `cfg(debug_assertions)`，release 也能開。會強制開 `bevy_utils` 的 `debug` feature，讓名字是真名（`bevy_remote/Cargo.toml:56-57`） |
+| 讀公開還是 private | 只讀公開 API：沒有 `unsafe`，沒用 bevy_ecs 的 `#[doc(hidden)]` 項目。但讀 graph 要 `&mut World`：schedule 有變動時先 `initialize`（`builtin_methods.rs:2044`、`:2061-2075`），正在執行的 schedule 讀不到（`:2054`） |
+| 擴充 | 方法集合和傳輸分開。方法可以用 `RemotePlugin::with_method_*` 加入（`lib.rs:771-816`），執行期也能用 `RemoteMethods::insert` 加（`:1377-1394`）。handler 就是一個 system，簽章是 `In<Option<Value>> -> BrpResult` |
+| 安全 | 只有一層：預設綁 127.0.0.1。沒有唯讀模式，也沒有認證（`bevy_remote/src/client.rs:17-18`）。client 可以改 ECS 裡的任何東西，所以處理請求時拿 World 的獨佔存取（`lib.rs:1984-1985`） |
+
+### 10.2 bevy_dev_tools（`SerializeSchedulesPlugin`、`ScheduleData`、inspection）
+
+| 面向 | 內容 |
+|---|---|
+| 送出什麼 | `AppData { schedules: Vec<ScheduleData> }`（`bevy_dev_tools/src/schedule_data/serde.rs:21`）。`ScheduleData`（`:102`）有 `name`、`systems`、`system_sets`、`hierarchy`、`dependency`、`components`、`conflicts`；`SystemData`（`:134`）有名字、exclusive、deferred、access。全部 derive serde（`:16-20`）。inspection 的 `WorldSummary` 有 entity、archetype、resource 的計數與每個 archetype 的摘要（`bevy_dev_tools/src/inspection/world_summary.rs:37-61`、`:98-110`） |
+| 出口 | `SerializeSchedulesPlugin` 啟動時跑一次（`run_once`），寫成 RON 檔 `app_data.ron`（`bevy_dev_tools/src/schedule_data/plugin.rs:41-47`、`:83-87`），換行固定為 `\n`，讓各平台輸出相同（`:129-130`）。inspection 用回傳值（`world_summary.rs:153-155`），或用 `info!` 寫 log（`:229-239`）。沒有網路出口：要遠端時，由 BRP 拿同一個 struct 送出 |
+| 哪個 build 有 | `schedule_data` 是 crate feature（`bevy_dev_tools/Cargo.toml:23`），不在 `dev` 裡。頂層的 `bevy_dev_tools` 在 `dev` 集合（`bevy/Cargo.toml:158-163`），`dev` 註明不該在發佈版開（`:158`） |
+| 讀公開還是 private | 只讀公開 API（`schedule_data/serde.rs:358-520`）。名字正規化與排序在工具端做（`:587`、`:613-616`）。收集前要先 `initialize`（`plugin.rs:101-108`） |
+| 擴充 | 可以直接呼叫 `AppData::from_schedules`／`ScheduleData::from_schedule`，自己決定出口（`plugin.rs:33-35`）；檔案路徑由一個 Resource 決定 |
+
+### 10.3 flecs 的 http／json／rest
+
+| 面向 | 內容 |
+|---|---|
+| 送出什麼 | JSON。大多數端點呼叫 json addon 的公開函式：`/entity` 用 `ecs_entity_to_json_buf`（`src/addons/rest.c:191-193`），`/query` 用 `ecs_iter_to_json_buf`（`:1092-1108`），`/world` 用 `ecs_world_to_json_buf`（`:242-244`），內部是「公開 query → iter → json」（`src/addons/json/serialize_world.c:15-56`）。`/stats/*`、`/components`、`/tables`、`/queries`、`/commands/*` 是 rest 自己手寫的 JSON（`rest.c:1294-1347`、`:1440-1504`、`:1817-1832`、`:2091-2100`） |
+| 出口 | HTTP，pull 模型。對 `EcsWorld` set `EcsRest{port, ipaddr, readonly}` 時建立 server（`rest.c:2622-2651`），預設 port 27750。http 開兩條執行緒收送，請求只排進佇列（`include/flecs/addons/http.h:10-15`；`src/addons/http/http.c:1304-1309`）；實際處理在 `DequeueRest` system，跑在 `EcsPostFrame` 的主執行緒（`rest.c:2725-2731`）。另有行程內、不開 socket 的請求：`ecs_http_server_request`／`ecs_http_server_http_request`（`http.h:196-216`；`http.c:1399-1446`），wasm 版 explorer 走這一條（`src/addons/app.c:58-78`） |
+| 哪個 build 有 | `FLECS_HTTP`、`FLECS_REST` 預設編入（`include/flecs.h:235`、`:246`），可以用 `FLECS_NO_REST` 排除（`include/flecs/private/addon_defines.h:105`）。**編入不等於啟用**：要 `ECS_IMPORT(world, FlecsRest)` 再 set `EcsRest`（`docs/FlecsRemoteApi.md:28-30`、`:40-44`）。沒有綁 debug build；http 的檔頭寫「intended to be used in a development environment」（`include/flecs/addons/http.h:17`） |
+| 讀公開還是 private | 大量讀 private（`#include "../private_api.h"`）：component record（`rest.c:1614-1826`）、`world->store.tables`（`:2099`）、pipeline 的 ops（`:1480-1485`）、`world->on_commands`（`:2334-2335`）。只用公開 API 做不到的有兩項：命令流擷取（公開檔頭沒有 `on_commands`），以及 pipeline ops（`EcsPipeline` 的結構只在 private 的 `src/addons/pipeline/pipeline.h:22-40`） |
+| 擴充 | 傳輸和格式分得乾淨：http 只認 `ecs_http_reply_action_t` callback，不知道 JSON 和 ECS（`include/flecs/addons/http.h:114-141`）。rest 的路由寫死在 `flecs_rest_reply`（`rest.c:2582-2583`），使用者不能加端點；要加就自己開一個 http server，或把資料放成帶 meta 反射的 component，讓通用的 `/entity`、`/query` 讀到 |
+| 安全 | 有 readonly 模式：拒絕非 GET 與 `call/`，回 403（`rest.c:2443-2453`）。預設綁 0.0.0.0（`include/flecs/addons/rest.h:62`），CORS 全開（`http.c:710-714`），沒有認證。port 被占用時自動加一，最多十次（`http.c:1058-1064`） |
+
+### 10.4 flecs 的 stats
+
+| 面向 | 內容 |
+|---|---|
+| 送出什麼 | struct：`ecs_world_stats_t`、`ecs_pipeline_stats_t`、`ecs_system_stats_t`，每個指標保留 60 格的時間窗（`include/flecs/addons/stats.h:41-53`）；另有 `EcsWorldSummary`（計數加 build info，`:466-507`），用 meta 註冊反射（`src/addons/stats/world_summary.c:95-100`） |
+| 出口 | 兩個出口：(1) 放成 `EcsWorld` 上的 component（`EcsWorldStats`、`EcsPipelineStats` 等，`stats.h:443-463`），等別人來讀（rest 的 `/stats/*` 就是讀這些）；(2) `ecs_world_stats_log` 逐項寫 `ecs_trace`（`src/addons/stats/stats.c:65-70`、`:698-710`），要使用者自己呼叫。收集是週期性的：`Monitor1s/1m/1h/1d/1w` 五個 system 跑在 `EcsPreFrame`（`src/addons/stats/monitor.c:211-256`），1s 每幀取樣，往上逐級 reduce |
+| 哪個 build 有 | `FLECS_STATS` 預設編入（`include/flecs.h:256`），要 `ECS_IMPORT(world, FlecsStats)` 才啟用；沒有綁 debug build |
+| 讀公開還是 private | 公開與 private 混用：`ecs_count_id` 是公開的（`stats.c:276-280`）；`world->event_id`、`world->type_info`、pipeline 的 `pq->ops`、全域計數是 private（`:250`、`:267-273`、`:528`、`:299-323`）。內部的 `ecs_stats_api_t` 不公開，不能擴充（`src/addons/stats/stats.h:32`） |
+| 擴充 | 作者自訂的指標走另一個 addon：metrics（`ecs_metric_init`，值寫進 `EcsMetricValue` component，`include/flecs/addons/metrics.h:45-68`、`:148`） |
+
+### 10.5 總表
+
+| 通道 | 送出什麼 | 格式 | 出口 | 哪個 build 有 | 讀公開／private |
+|---|---|---|---|---|---|
+| bevy_remote（BRP） | 每個方法的 serde struct（schedule、registry schema、world 摘要、diagnostics） | JSON-RPC 2.0 | 行程內 channel，選配 HTTP；pull，`+watch` 逐幀推 | 可選 crate＋feature，不在 default／dev | 公開；讀 graph 要 `&mut World` |
+| bevy_dev_tools | `AppData`／`ScheduleData`、`WorldSummary` | RON、Rust 值、文字 | 檔案（啟動一次）、回傳值、`info!` log | `dev` 集合；`schedule_data` 另開 feature | 公開 |
+| flecs http＋json＋rest | entity、query、world、stats、tables、commands | JSON（一部分手寫） | HTTP pull，主執行緒處理；另有行程內請求 | 預設編入，要 import 才啟用；`FLECS_NO_REST` | 大量 private |
+| flecs stats | world、pipeline、system 的統計 | struct／component；`ecs_trace` 文字 | component（pull）；log 手動呼叫 | 預設編入，要 import；`FLECS_NO_STATS` | 公開與 private 混用 |
+
+### 10.6 給新批宣告的觀察（不是決定）
+
+1. **共通的分層**：送出的資料（payload struct）、格式（serde／json addon）、出口（channel、HTTP、檔案、log）三件事各自分開。
+   - Bevy 的 `ScheduleData` 同時給檔案出口和 BRP 用。
+   - flecs 的 http 完全不知道 JSON 和 ECS。
+   - 對 GYO 的意思：通道 Module 只負責「讀 `FrozenRegistry` → 整理成資料」，出口可以先只接 Log。之後要換出口或加出口，資料那一層不用動。
+2. **只讀公開面做得到，Bevy 是證據**。flecs 的 rest／stats 讀 private，是本文件第 5 節講的技術債；因為 rest 讀了 private，一般使用者就沒辦法自己加端點，只能整個重開一個 server。
+   - 對 GYO 的意思：#402 補的三個讀取（第 8.1 節第 1 點）是這個 Module 只讀公開面的前提。宣告時應逐項列出 Module 要讀什麼，確認每一項都在讀取面上；查到漏的，回到讀取面補，不要讓 Module 讀 private。
+3. **讀的時機**：Bevy 讀 graph 前要先寫 World（`initialize`）；GYO 的 `FrozenRegistry` 本來就是唯讀的，不必寫。但它交出的 span 在下一次 `BuildPlans` 成功後就作廢（DI-KS 25）。通道 Module 要決定什麼時候讀、版本變了要不要再送一次，可以參照 `Version()`。Bevy 的做法是 observer 收 `ScheduleBuilt` 後快取（`bevy_remote/src/lib.rs:2041-2057`）。
+4. **出口只用 Log，還是可以遠端查詢**（HANDOFF 列的第一題）：
+   - 兩家的遠端出口（BRP 的 HTTP、flecs 的 rest）都是另一層，和資料層分開。BRP 沒有 HTTP 也能在行程內用，flecs 有行程內、不開 socket 的請求。
+   - 兩家的遠端出口安全性都很薄：Bevy 只有綁 127.0.0.1；flecs 預設綁 0.0.0.0，沒有認證，只有 readonly 模式。
+   - 對 GYO：遠端查詢會碰 net，也會碰「能不能改 World」。只用 Log 的話，可以照 GYO 已有的路走：Engine 外的 Module 讀、經 Logging 寫，和 `world_logging` 同型（第 3.2 節）。
+5. **在哪個 build 才有**（HANDOFF 列的第二題）：
+   - 兩家都不綁 debug build：Bevy 用 cargo feature，flecs 用編入加 import。
+   - 兩家都是「編入不等於啟用」，作者要明確選用（Bevy 加 plugin；flecs import module）。GYO 的 Module 本來就是作者選用的，這一點天然相符。
+   - 編譯期開關可以參照 #403 Q-B3-2 已定的「CMake 開關＋執行時選項」。
+6. **#402 的測試側指紋要不要改經這個 Module 取資料**（HANDOFF 列的第三題）：Bevy 的前例是讀者共用同一個 payload struct（檔案出口與 BRP 都用 `ScheduleData`），測試在工具端排序後比對（`bevy_dev_tools/src/schedule_data/serde.rs:613-616`）。這一題的取捨（測試多依賴一個 Module，換來少寫一份讀取）留給新批宣告。
