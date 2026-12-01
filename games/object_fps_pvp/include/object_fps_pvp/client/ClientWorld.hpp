@@ -23,6 +23,8 @@
 //   FixedUpdate/First WriteStepInput the controls -> the own Peer's PeerInput slot of the step that runs now, before
 //                                   the net Module's ApplyInput (not while resimulating); a press goes to one step
 //   Main/Update      NoteSessionEnd  the connection ended: why (ClientView::ended)
+//                    SendHandIn      a HandInCarried for each send the Frame World asked (through the exchange)
+//                    NoteCarriedReplies the Match's newest receipt and settlement (ClientView::receipt, outcome)
 // Frame:
 //   Main/PreUpdate   ReadControls   keys and mouse -> the controls (pointer taken or given back: window's cursor
 //                                   grab; the view; the held keys; the presses)
@@ -61,6 +63,16 @@
 //                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
 //                                   player's items when the mode writes the result back) into the save and goes to the
 //                                   menu; multiplayer goes back to the lobby (the connection closes)
+//   Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7; the game's entry, EntryCarried, from its ScreenChange):
+//                    CountOwnDeaths the own player's deaths (world::CountDeath on its copy)
+//                    HandIn         once the content check passed: the save's entry written, then the hand-in asked of
+//                                   the Sim World, again every hand_in.resend_seconds until a receipt; none within
+//                                   hand_in.give_up_seconds: the game is left (the entry stays)
+//                    WriteReceipt   the first receipt: the carried list to the Match, the refused entries to the stash,
+//                                   one more game, the entry received, in one write (a write that fails leaves)
+//                    WriteOutcome   the settlement (CarriedOut): written by the mode's result.write_back, the deaths
+//                                   added, the entry cleared, in one write; back to the lobby
+//   Main/Last        WriteDeathsOnLeave a game left otherwise: its deaths into the record (one write, the rest as it is)
 //
 // The pictures are drawn by "Render" (render_world, camera_render, sprite_render, mesh_render and sdl_gpu). The
 // Frame World has no rollback: what it makes stays until it takes it away.
@@ -239,6 +251,9 @@ struct ClientView final {
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
     std::vector<world::CarriedRefusal> refused;     // the entries the World's entry refused (world::CarriedAtEntry)
+    std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)
+    std::optional<world::CarriedReceived> receipt;  // the newest receipt of the Match's on this connection
+    std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection
     bool started = false;                           // the match has started (world::MatchInfo::phase)
     bool ended = false;                             // the connection ended (refused, timed out, closed by the Match)
     std::string endReason;                          // why, in the player's words

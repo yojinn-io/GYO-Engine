@@ -13,6 +13,10 @@
 //   gyo_object_fps_pvp --load-threads N      parses the map's region files on N threads (1 to 8; without it, or
 //                                            outside 1 to 8, the machine's hardware threads between 2 and 8)
 //
+// The content's match/match.json (world/Config.hpp) gives the Match's own seconds: how long a connection waits for its
+// hand-in, and its connections' thresholds (net's SessionSettings). A Client is seated once its hand-in is there
+// (save-loadout declaration 6.3). The Match's id (MatchInfo::matchId) is --match-id's, else one drawn at random, logged.
+//
 // Started by the matches service (gateway declaration D5, D6):
 //   --match-id ID --admission-key-stdin      admits only a Client whose admission token this Match's key signed for
 //                                            ID; the key is the first line of the standard input (hex), so it is in
@@ -32,6 +36,7 @@
 #include "object_fps_pvp/match/AdmissionToken.hpp"
 #include "object_fps_pvp/match/LoadThreads.hpp"
 #include "object_fps_pvp/match/PlayerRoster.hpp"
+#include "object_fps_pvp/world/Config.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "gyo/GameConfig.hpp"
@@ -55,6 +60,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -262,6 +268,18 @@ int main(int argc, char** argv) {
         Log(GYO::Engine::Base::LogLevel::Error, "the content did not load: " + error);
         return 1;
     }
+    auto config = PW::ReadMatchConfig(*contentRoot, error);
+    if (!config) {
+        Log(GYO::Engine::Base::LogLevel::Error, "the match's settings did not load: " + error);
+        return 1;
+    }
+    // The match's id: the matches service's, else one of its own (never 0).
+    std::uint64_t id = matchId.value_or(0);
+    if (id == 0) {
+        std::random_device device;
+        while (id == 0) id = std::uint64_t{device()} << 32 | device();
+    }
+    Log(GYO::Engine::Base::LogLevel::Info, "match id " + std::to_string(id));
     auto shared = std::make_shared<const PW::GameContent>(std::move(*content));
     std::size_t arena = 0;
     if (!arenaId.empty()) {
@@ -309,10 +327,12 @@ int main(int argc, char** argv) {
     net.role = N::NetRole::Server;
     net.bind = GYO::Engine::OS::SocketAddress::Any(port);
     net.admission = admission ? PW::MatchAdmission(seats, std::move(*admission)) : PW::SeatAdmission(seats);
+    net.session = config->net;
     description.options.Set(net);
     O::WorldDescription world = PW::MatchWorld({.content = shared, .arena = arena, .mode = mode, .seats = seats, .expectUsers = expectUsers,
                                                 .startDeadlineSeconds = startDeadline, .playerNames = std::move(playerNames),
-                                                .jobs = &compute});
+                                                .jobs = &compute, .waitForHandIn = true,
+                                                .handInTimeoutSeconds = config->handInTimeoutSeconds, .matchId = id});
     if (verbose) {
         world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
             inner(setup);

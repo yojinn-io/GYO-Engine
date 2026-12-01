@@ -70,6 +70,8 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp
     src/world/Carried.cpp
+    src/world/CarriedWire.cpp
+    src/world/Config.cpp
     src/world/ContentHash.cpp
     src/world/Doors.cpp
     src/world/FinalStats.cpp

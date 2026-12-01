@@ -17,6 +17,7 @@
 
 #include <memory>
 #include <optional>
+#include <random>
 #include <utility>
 #include <variant>
 
@@ -270,6 +271,22 @@ std::string SavePath(const std::string& dataDirectory) {
     return dataDirectory.empty() ? std::string() : dataDirectory + "/save.json";
 }
 
+ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string& dataDirectory) {
+    if (change.screen != Screen::MultiGame || change.entry) return change;
+    auto save = ReadSave(SavePath(dataDirectory));
+    if (!save) {
+        std::string status = "対戦に入れません: " + SaveText(save.error());
+        if (from == Screen::Room && change.room != 0) return ScreenChange{.screen = Screen::Room, .status = std::move(status), .room = change.room};
+        if (from == Screen::Room || from == Screen::Lobby) return ScreenChange{.screen = Screen::Lobby, .status = std::move(status)};
+        return ScreenChange{.screen = Screen::Menu, .status = std::move(status)};
+    }
+    std::random_device device;
+    std::uint64_t request = 0;
+    while (request == 0) request = std::uint64_t{device()} << 32 | device();
+    change.entry = EntryCarried{request, std::move(save->carried), false};
+    return change;
+}
+
 bool ScreenChangeWanted(O::Product& product) {
     const auto* request = std::as_const(product.World("Frame").GetWorld()).Resource<ScreenRequest>();
     return request != nullptr && request->next.has_value();
@@ -282,7 +299,8 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
     if (request == nullptr || !request->next) return {};
     const bool simBefore = SimPlays(director->Current().screen);
     const bool soloBefore = SoloPlays(director->Current().screen);
-    ScreenChange next = std::move(*request->next);
+    const auto* start = std::as_const(product.Buffer()).Find<ClientStart>();
+    ScreenChange next = EnterGame(std::move(*request->next), director->Current().screen, start != nullptr ? start->dataDirectory : std::string());
     request->next.reset();
     const bool simAfter = SimPlays(next.screen);
     const bool soloAfter = SoloPlays(next.screen);

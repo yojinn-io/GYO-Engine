@@ -58,6 +58,8 @@
     {"id": "object_fps_pvp.death_rules", "type": "text", "path": "rules/death_rules.json"},
     {"id": "object_fps_pvp.result_write_back", "type": "text", "path": "rules/result_write_back.json"},
     {"id": "object_fps_pvp.result_no_write_back", "type": "text", "path": "rules/result_no_write_back.json"},
+    {"id": "object_fps_pvp.client_config", "type": "text", "path": "client/client.json"},
+    {"id": "object_fps_pvp.match_config", "type": "text", "path": "match/match.json"},
     {"id": "object_fps_pvp.modes", "type": "text", "path": "modes/modes.json"},
     {"id": "object_fps_pvp.mode.core_pvp", "type": "text", "path": "modes/core_pvp.json"},
     {"id": "object_fps_pvp.mode.sandbox", "type": "text", "path": "modes/sandbox.json"},

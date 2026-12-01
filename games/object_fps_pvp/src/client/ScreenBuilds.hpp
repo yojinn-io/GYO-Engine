@@ -27,6 +27,11 @@ namespace K = GYO::Kernel;
 inline constexpr K::EntityId kScreenCamera = 3'000'030;
 inline constexpr K::EntityId kScreenRoot = 3'000'031;
 
+// The screen entered for change, coming from the screen from (save-loadout declaration 6.3 point 1): a multiplayer game
+// without an entry takes one from the save (its carried list, under a new request); a save that does not read keeps the
+// player out: back to the room or the lobby it came from (the menu otherwise), with why. Any other change as it is.
+[[nodiscard]] ScreenChange EnterGame(ScreenChange change, Screen from, const std::string& dataDirectory);
+
 // A System in Main/Update (after the given Systems).
 [[nodiscard]] K::SystemOptions InScreenUpdate(std::string name, std::vector<std::string> after = {}, std::vector<K::ConditionRef> conditions = {});
 

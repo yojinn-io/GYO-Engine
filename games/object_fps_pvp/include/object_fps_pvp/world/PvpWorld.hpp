@@ -10,8 +10,15 @@
 //                       RemoveEmptyStacks        Match only: a stack a reload emptied is removed
 //   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time
-//   Main/Update         SeatPlayers              Match only: a player for each Peer that connects (with the items it
-//                                                carries: world/Carried.hpp), gone when it goes
+//   Main/Update         TakeHandIns              Match only: each Client's hand-in (world/CarriedWire.hpp): kept for
+//                                                its connection's seat, or answered (the receipt again, the settlement
+//                                                again, or the connection closed)
+//                       SeatPlayers              Match only: a player for each Peer that connects (with the items it
+//                                                carries: world/Carried.hpp), gone when it goes; with waitForHandIn
+//                       SeatHandedIn             the connection waits until its hand-in is there, which its player is
+//                                                made from (or the wait's time is over: the Match closes it)
+//                       SettleRounds             Match only: each EndRound: the player's items to its Client
+//                                                (CarriedOut), then the player and its items are gone
 //                       ControlOwnPlayer         Client only: PeerControls and PlayerInput on the player it owns
 //   Main/Update         LoadArena                every end, while the World generates: its arena's map from the asset
 //                                                store, then the walls on a worker (world/ArenaLoad.hpp; MapLoad)
@@ -39,6 +46,7 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/world/ArenaLoad.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Modes.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
@@ -117,6 +125,9 @@ struct ContentMismatch final {
     // The arena and the mode the Match plays.
     std::string matchArena;
     std::string matchMode;
+    // Every part was compared (the walls too, once this World built its own) and none differs: the content check has
+    // passed (a Client hands its items in only then: save-loadout declaration 6.3).
+    bool same = false;
 };
 void HashValue(K::Hasher&, const ContentMismatch&);
 
@@ -161,10 +172,36 @@ private:
     std::map<std::uint64_t, std::uint32_t> connections_;
 };
 
+// A user's entry into this match (save-loadout declaration 6.3): the request it handed in, the entries of its list the
+// entry refused, and the player made from that list (entryPlayer; it may be gone since).
+struct HandInEntry final {
+    std::uint64_t request = 0;
+    std::vector<RefusedEntry> refused;
+    K::EntityId player = 0;
+};
+
+// A hand-in kept for its connection's seat: whose, its request and its list.
+struct PendingHandIn final {
+    std::uint64_t userId = 0;
+    std::uint64_t request = 0;
+    std::vector<CarriedItem> items;
+};
+
 // Match: which player each connection (its Peer entity) controls. A newer connection of the same user takes the
-// player over from the older one; a connection that ends removes only the player it still controls.
+// player over from the older one; a connection that ends removes only the player it still controls. And the hand-in
+// (save-loadout declaration 6.3): whether a connection is seated only once its hand-in came and how long it waits for it
+// (WorldOptions::waitForHandIn, handInTimeoutSeconds), then its state (kept until the Match ends: they are the
+// protocol's receipts, not the players' items): the connections waiting for their hand-in (since which tick), the
+// hand-ins not used yet (by the Peer that sent them, never by user: two connections of one user do not overwrite each
+// other), each user's entry, and the settlements made (by user and request: what was sent, to send it again).
 struct SeatedPlayers final {
     std::map<K::EntityId, K::EntityId> byPeer;
+    bool waitForHandIn = false;
+    double handInTimeoutSeconds = 0.0;
+    std::map<K::EntityId, std::uint64_t> waiting;
+    std::map<K::EntityId, PendingHandIn> pending;
+    std::map<std::uint64_t, HandInEntry> entries;
+    std::map<std::uint64_t, std::map<std::uint64_t, CarriedOut>> settled;
 };
 void HashValue(K::Hasher&, const SeatedPlayers&);
 
@@ -220,9 +257,16 @@ struct WorldOptions final {
     // Where the map's walls are built (the Product's worker; not owned, it outlives the World). None: in the System,
     // on the World's thread.
     GYO::Engine::Asset::AssetExecutor* jobs = nullptr;
-    // The Match and Local: what each user enters carrying (CarriedAtEntry; the save batch fills it, none: every player
-    // enters with nothing).
+    // The Match and Local: what each user enters carrying (CarriedAtEntry; none: every player enters with nothing).
     std::map<std::uint64_t, std::vector<CarriedItem>> carried{};
+    // The Match: false (the tests, the scripts), a connection is seated at once with its user's list of carried (or
+    // nothing); true (the Match program), once its hand-in came (TakeHandIns), with that list. How long a connection
+    // waits for it before the Match closes it: match.json's hand_in.timeout_seconds (the program gives it; no value of
+    // its own here).
+    bool waitForHandIn = false;
+    double handInTimeoutSeconds = 0.0;
+    // The Match: its id (MatchInfo::matchId).
+    std::uint64_t matchId = 0;
 };
 
 // Which end a World is.

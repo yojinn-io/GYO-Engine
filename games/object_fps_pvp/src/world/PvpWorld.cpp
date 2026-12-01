@@ -14,6 +14,7 @@
 #include "engine/authority/AuthorityStrategy.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/base/Fnv1a.hpp"
+#include "engine/base/Log.hpp"
 #include "engine/authority/Registrations.hpp"
 #include "engine/authority/ServerAuthorityStrategy.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
@@ -303,17 +304,19 @@ N::Codec<MatchInfo> MatchInfoCodec() {
                 w.Value(v.sceneDigest);
                 w.Value(static_cast<std::uint8_t>(v.phase));
                 w.Value(v.startTick);
+                w.Value(v.matchId);
             },
             [](N::NetReader& r, MatchInfo& v) {
                 std::uint8_t phase = 0;
                 if (!ReadId(r, v.arenaId) || !r.Value(v.wallsDigest) || !ReadId(r, v.modeId) || !r.Value(v.rulesDigest) ||
-                    !r.Value(v.characterDigest) || !r.Value(v.arenaDigest) || !r.Value(v.sceneDigest) || !r.Value(phase) || phase > 1 || !r.Value(v.startTick)) {
+                    !r.Value(v.characterDigest) || !r.Value(v.arenaDigest) || !r.Value(v.sceneDigest) || !r.Value(phase) || phase > 1 || !r.Value(v.startTick) ||
+                    !r.Value(v.matchId)) {
                     return false;
                 }
                 v.phase = static_cast<MatchPhase>(phase);
                 return true;
             },
-            6};
+            7};
 }
 
 // ---- The body's shape and the queries against the walls
@@ -791,6 +794,102 @@ K::SystemResult SpawnCarried(const std::optional<CarriedPlan>& plan, const K::En
                        [&](const K::EntityId id, auto component) { commands.Insert(id, std::move(component)); });
 }
 
+// The Match closes a connection (the hand-in protocol's refusals and the wait's end), saying why in its log.
+void CloseConnection(N::NetWorldLink& link, const N::Peer& peer, const std::string& why) {
+    Base::Log(Base::LogLevel::Info, "object_fps_pvp", "user " + std::to_string(peer.userId) + ": the connection is closed (" + why + ")");
+    if (link.service != nullptr && link.service->Server() != nullptr) link.service->Server()->Close(peer.connectionId);
+}
+
+// What a plan refused, as a receipt says it.
+std::vector<RefusedEntry> ReceiptRefusals(const CarriedPlan& plan) {
+    std::vector<RefusedEntry> refused;
+    refused.reserve(plan.refused.size());
+    for (const CarriedRefusal& refusal : plan.refused) refused.push_back(RefusedEntry{refusal.index, refusal.reason});
+    return refused;
+}
+
+// Match, Main/Update before SeatPlayers: each hand-in a Client sent (save-loadout declaration 6.3), from Peer P of user
+// U with request R:
+//   - R is a request of U's already settled: the settlement is sent again (CarriedOut). The connection is not closed
+//     here: a Close now drops the reply queued this frame (net's Connection::Close sends only the Disconnect); it is
+//     never seated, so the wait closes it (waitForHandIn), and the Client leaves on the CarriedOut;
+//   - R is U's entry: its player still there (the receipt was lost, or a newer connection took the player over) -> the
+//     receipt again to P, intact; its player gone -> the connection is closed (the list is used once; part 3b's
+//     admission refuses such a user, "left the match");
+//   - U has a player made from another request -> refused: the connection is closed (part 3b also lets the old player
+//     depart; until then the player goes with the connection that controls it, as SeatPlayers does);
+//   - else the hand-in is kept for P's seat (SeatHandedIn; a later one of P replaces it).
+// Without waitForHandIn a player is seated without one: the first hand-in of its user becomes the player's entry, the
+// list not used (the receipt says so: not intact).
+K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns, K::Query<K::Read<Owner>> players,
+                            K::Query<K::Read<N::Peer>> peers, K::ResMut<SeatedPlayers> seated,
+                            K::ResMut<N::NetWorldLink> link, K::Res<O::WorldGeneration> generation,
+                            K::MessageWriter<CarriedReceived> receipts, K::MessageWriter<CarriedOut> settlements) {
+    // The hand-ins wait, unread, with the connections SeatPlayers holds while the World generates.
+    if (generation->Generating()) return {};
+    for (const N::FromPeer<HandInCarried>* handIn : handIns.Read()) {
+        const N::Peer* peer = peers.Get<N::Peer>(handIn->peer);
+        if (peer == nullptr) continue;  // the connection is gone
+        const std::uint64_t user = handIn->userId;
+        const std::uint64_t request = handIn->message.request;
+        SeatedPlayers& state = seated.Get();
+        if (const auto done = state.settled.find(user); done != state.settled.end()) {
+            if (const auto out = done->second.find(request); out != done->second.end()) {
+                CarriedOut again = out->second;
+                again.peer = handIn->peer;
+                settlements.Send(std::move(again));
+                continue;
+            }
+        }
+        const auto entry = state.entries.find(user);
+        const bool playing = entry != state.entries.end() && players.Get<Owner>(entry->second.player) != nullptr;
+        if (entry != state.entries.end() && entry->second.request == request) {
+            if (playing) {
+                receipts.Send(CarriedReceived{handIn->peer, request, true, entry->second.refused});
+            } else {
+                CloseConnection(*link, *peer, "the list of request " + std::to_string(request) + " was used");
+            }
+            continue;
+        }
+        if (playing) {
+            CloseConnection(*link, *peer, "it plays already, entered with another request");
+            continue;
+        }
+        if (!state.waitForHandIn) {
+            // Seated without a hand-in: the player of this connection, if it has one, takes this request as its entry.
+            const auto controlled = state.byPeer.find(handIn->peer);
+            if (controlled != state.byPeer.end()) {
+                state.entries[user] = HandInEntry{request, {}, controlled->second};
+                receipts.Send(CarriedReceived{handIn->peer, request, false, {}});
+            }
+            continue;
+        }
+        state.pending[handIn->peer] = PendingHandIn{user, request, handIn->message.items};
+    }
+    return {};
+}
+
+// A new player at the farthest free spawn from the living (no free spawn now: the first one; a spawn is never inside a
+// wall, and bodies may overlap until they move), made from plan (none: empty-handed) with its items in the same
+// System, controlled by peer.
+template <class Commands>
+Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, const std::uint64_t user, const std::optional<CarriedPlan>& plan,
+                                                      std::vector<PlayerBody>& living, Walls& walls, const GameRules& rules,
+                                                      const std::uint64_t tick, PlayerSpawn& spawn, ItemSpawn& spawnItem, Commands& controls) {
+    auto chosen = PickSpawn(walls, rules, living);
+    if (!chosen) return Base::Err(std::move(PhysicsFailed(chosen.error())).error());
+    const PlayerBody body = BodyAt(rules.arena.spawns[chosen->value_or(0)]);
+    // As it enters it has no items: its final values are the character's base values.
+    PlayerCombat combat = FreshCombat(rules.stats, 1);
+    combat.lifeTick = tick;
+    auto id = spawn.New(body, combat, ShotRecord{}, HitRecord{}, Owner{user}, PlayerInput{}, PlayerMotion{}, plan ? plan->active : ActiveItem{});
+    if (!id) return Base::Err(std::move(id).error());
+    if (auto items = SpawnCarried(plan, *id, spawnItem, controls); !items) return Base::Err(std::move(items).error());
+    controls.Insert(peer, N::PeerControls{*id});
+    living.push_back(body);
+    return *id;
+}
+
 // Match: a player for each user that connects (at the farthest free spawn). A user's newer connection takes their
 // player over (the user's decision of 2026-11-25, v8-arch-gyo2-direct-connect-and-kick-old), on both paths:
 //   - from another endpoint, while the older connection is open: the older one is closed here (its PeerDisconnected
@@ -798,6 +897,8 @@ K::SystemResult SpawnCarried(const std::optional<CarriedPlan>& plan, const K::En
 //   - from the same endpoint (a newer handshake: the server ends the older connection and accepts the newer one in the
 //     same frame): the player the ended connection leaves is held until the joins of this frame are seen.
 // A connection that ends removes the player it controls, unless a newer connection of the user takes it in that frame.
+// With waitForHandIn (save-loadout declaration 6.3) a connection with no player to take over waits for its hand-in
+// (SeatHandedIn seats it); without, it is seated at once with its user's list of CarriedAtEntry (used once).
 K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::MessageReader<N::PeerDisconnected> disconnected,
                             K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Read<PlayerCombat>> players,
                             K::Query<K::Read<N::Peer>> peers, Walls walls, K::Res<GameRules> rules,
@@ -808,7 +909,8 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
     // No walls yet: the connections wait, unread. This System runs every frame, so its readers' cursors exist from the
     // first frame and hold the records (a reader that has never run holds none: a mount condition would lose them).
     if (generation->Generating()) return {};
-    std::map<K::EntityId, K::EntityId>& byPeer = seated->byPeer;
+    SeatedPlayers& state = seated.Get();
+    std::map<K::EntityId, K::EntityId>& byPeer = state.byPeer;
     // The players of the connections that ended this frame, by user, until the joins of this frame are seen.
     std::map<std::uint64_t, K::EntityId> released;
     for (const N::PeerDisconnected* gone : disconnected.Read()) {
@@ -816,6 +918,8 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
             released[gone->userId] = found->second;
             byPeer.erase(found);
         }
+        state.waiting.erase(gone->peer);
+        state.pending.erase(gone->peer);
         // Also a connection that ended before its Peer was made (peer 0): its admission took a seat too.
         if (seats->seats) seats->seats->Release(gone->userId);
     }
@@ -848,25 +952,127 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
             controls.Insert(joined->peer, N::PeerControls{*player});
             continue;
         }
-        auto chosen = PickSpawn(walls, *rules, living);
-        if (!chosen) return PhysicsFailed(chosen.error());
-        // No free spawn now: the first one (a spawn is never inside a wall; bodies may overlap until they move).
-        const sim::SpawnPoint& point = rules->arena.spawns[chosen->value_or(0)];
-        const PlayerBody body = BodyAt(point);
-        // As it enters it has no items: its final values are the character's base values.
-        PlayerCombat combat = FreshCombat(rules->stats, 1);
-        combat.lifeTick = tick->value;
-        const std::optional<CarriedPlan> plan = TakeCarried(*rules, carried.Get(), joined->userId);
-        auto id = spawn.New(body, combat, ShotRecord{}, HitRecord{}, Owner{joined->userId}, PlayerInput{}, PlayerMotion{},
-                            plan ? plan->active : ActiveItem{});
+        if (state.waitForHandIn) {
+            state.waiting[joined->peer] = tick->value;
+            continue;
+        }
+        auto id = SpawnSeated(joined->peer, joined->userId, TakeCarried(*rules, carried.Get(), joined->userId), living, walls, *rules, tick->value,
+                              spawn, spawnItem, controls);
         if (!id) return Base::Err(std::move(id).error());
-        if (auto items = SpawnCarried(plan, *id, spawnItem, controls); !items) return items;
-        controls.Insert(joined->peer, N::PeerControls{*id});
         byPeer[joined->peer] = *id;
-        living.push_back(body);
     }
     // Nobody took them over: the players leave with their connections.
     for (const auto& [user, player] : released) despawn.Entity(player);
+    return {};
+}
+
+// Match, Main/Update after SeatPlayers, with waitForHandIn (save-loadout declaration 6.3): each waiting connection whose
+// hand-in is there is seated with a player made from that list (planned: its refusals join CarriedAtEntry's; the list
+// is used once), the user's entry noted (the request, the refusals, the player), and its receipt sent to that
+// connection (intact). One whose hand-in did not come within the wait's seconds is closed (Unity's approval timeout:
+// NetworkStreamConnectionComponent.cs:121; the connection is made as before, it is the seat that waits).
+K::SystemResult SeatHandedIn(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Read<PlayerCombat>> players,
+                             K::Query<K::Read<N::Peer>> peers, Walls walls, K::Res<GameRules> rules, K::ResMut<N::NetWorldLink> link,
+                             K::ResMut<SeatedPlayers> seated, K::Res<WT::Tick> tick, K::Res<WT::FixedTime> fixed,
+                             K::ResMut<CarriedAtEntry> carried, K::MessageWriter<CarriedReceived> receipts, PlayerSpawn spawn,
+                             ItemSpawn spawnItem, K::CommandsFor<K::Inserts<N::PeerControls, WeaponTiming, Magazine, Stack>, K::Removes<>> controls) {
+    if (seated.Read().waiting.empty()) return {};
+    SeatedPlayers& state = seated.Get();
+    std::vector<PlayerBody> living;
+    players.ForEach([&](K::EntityId, const Owner&, const PlayerBody& body, const PlayerCombat& combat) {
+        if (combat.life == sim::LifeState::Alive) living.push_back(body);
+    });
+    const std::uint64_t limit = sim::TicksFor(state.handInTimeoutSeconds, static_cast<std::uint64_t>(fixed->accumulator.Step()));
+    for (auto it = state.waiting.begin(); it != state.waiting.end();) {
+        const K::EntityId peer = it->first;
+        const N::Peer* connection = peers.Get<N::Peer>(peer);
+        if (connection == nullptr) {
+            it = state.waiting.erase(it);
+            continue;
+        }
+        const auto handedIn = state.pending.find(peer);
+        if (handedIn == state.pending.end()) {
+            if (tick->value - it->second >= limit) {
+                CloseConnection(*link, *connection, "no hand-in within " + std::to_string(state.handInTimeoutSeconds) + " s");
+                it = state.waiting.erase(it);
+            } else {
+                ++it;
+            }
+            continue;
+        }
+        const PendingHandIn handIn = std::move(handedIn->second);
+        state.pending.erase(handedIn);
+        // Another connection of the user was seated first (both waited, both handed in): this one is answered as
+        // TakeHandIns answers a hand-in of a user who plays.
+        if (const auto entry = state.entries.find(handIn.userId);
+            entry != state.entries.end() &&
+            std::any_of(state.byPeer.begin(), state.byPeer.end(), [&](const auto& seat) { return seat.second == entry->second.player; })) {
+            CloseConnection(*link, *connection, "it plays already, seated by another connection");
+            it = state.waiting.erase(it);
+            continue;
+        }
+        const CarriedPlan plan = PlanCarried(*rules, handIn.userId, handIn.items);
+        carried->refused.insert(carried->refused.end(), plan.refused.begin(), plan.refused.end());
+        auto id = SpawnSeated(peer, handIn.userId, plan, living, walls, *rules, tick->value, spawn, spawnItem, controls);
+        if (!id) return Base::Err(std::move(id).error());
+        state.byPeer[peer] = *id;
+        HandInEntry& entry = state.entries[handIn.userId] = HandInEntry{handIn.request, ReceiptRefusals(plan), *id};
+        receipts.Send(CarriedReceived{peer, handIn.request, true, entry.refused});
+        it = state.waiting.erase(it);
+    }
+    return {};
+}
+
+// An item's state for CarriedOf, each kind through its own Query (a Query of both matches only items with both).
+struct ItemStates final {
+    const K::Query<K::Read<Magazine>>& magazines;
+    const K::Query<K::Read<Stack>>& stacks;
+    template <class T>
+    [[nodiscard]] const T* Get(const K::EntityId id) const {
+        if constexpr (std::is_same_v<T, Magazine>) {
+            return magazines.Get<Magazine>(id);
+        } else {
+            return stacks.Get<Stack>(id);
+        }
+    }
+};
+
+// Match, Main/Update after SeatPlayers: each EndRound (save-loadout declaration 6.5): the user's player's items
+// (CarriedOf, in the slots' order) go to its connection as CarriedOut, with the entry's request and refusals, and are
+// kept for that request (a later hand-in of it gets them again); then the player and its items are gone in this System
+// (no step sees the items once their values are sent), its connection controls nothing (its end removes nothing) and
+// the request is settled (a hand-in of it seats nothing again). A user without a player here: nothing.
+K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<Owner>> players, HeldQuery held, ItemQuery items,
+                             K::Query<K::Read<Magazine>> magazines, K::Query<K::Read<Stack>> stacks, K::Res<GameRules> rules,
+                             K::ResMut<SeatedPlayers> seated,
+                             K::MessageWriter<CarriedOut> settlements, K::Despawn despawn,
+                             K::CommandsFor<K::Inserts<>, K::Removes<N::PeerControls>> controls) {
+    const ItemStates states{magazines, stacks};
+    for (const EndRound* end : ends.Read()) {
+        SeatedPlayers& state = seated.Get();
+        std::optional<std::pair<K::EntityId, K::EntityId>> found;  // its connection, its player
+        for (const auto& [peer, player] : state.byPeer) {
+            const Owner* owner = players.Get<Owner>(player);
+            if (owner != nullptr && owner->userId == end->userId) found = {peer, player};
+        }
+        if (!found) continue;
+        const auto [peer, player] = *found;
+        CarriedOut out{peer, 0, {}, CarriedOf(*rules, held, items, states, player)};
+        const auto entry = state.entries.find(end->userId);
+        if (entry != state.entries.end()) {
+            out.request = entry->second.request;
+            out.refused = entry->second.refused;
+            state.settled[end->userId][out.request] = out;
+            state.entries.erase(entry);
+        }
+        settlements.Send(std::move(out));
+        if (const HeldItems* list = held.Get<HeldItems>(player)) {
+            for (const K::EntityId item : *list) despawn.Entity(item);
+        }
+        despawn.Entity(player);
+        state.byPeer.erase(peer);
+        controls.Remove<N::PeerControls>(peer);
+    }
     return {};
 }
 
@@ -1010,7 +1216,7 @@ K::SystemResult ControlOwnPlayer(K::Query<K::Read<N::Peer>, K::Without<N::PeerCo
 K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rules, K::Res<ActiveMode> mode, K::Res<MapLoad> load,
                                    K::ResMut<ContentMismatch> mismatch) {
     const MatchInfo& match = *info;
-    if (match.arenaId.empty() || match.wallsDigest == 0 || mismatch.Read().kind != MismatchKind::None) return {};
+    if (match.arenaId.empty() || match.wallsDigest == 0 || mismatch.Read().kind != MismatchKind::None || mismatch.Read().same) return {};
     const GameRules& own = *rules;
     MismatchKind kind = MismatchKind::None;
     std::string reason;
@@ -1036,7 +1242,10 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
         kind = MismatchKind::Walls;
         reason = "arena '" + match.arenaId + "' differs from the Match's (walls digest)";
     }
-    if (kind == MismatchKind::None) return {};
+    if (kind == MismatchKind::None) {
+        if (load->stage == MapStage::Done) mismatch->same = true;
+        return {};
+    }
     ContentMismatch& found = mismatch.Get();
     found.kind = kind;
     found.matchArena = match.arenaId;
@@ -1506,7 +1715,18 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.AddSystem<&JudgeShots>(Fixed(kJudgeShots, postUpdate, {"AnimatePlayers"}, networked));
     r.AddSystem<&RespawnPlayers>(Fixed(kRespawnPlayers, postUpdate, {kJudgeShots}, networked));
     if (networked) {
+        // The hand-in (save-loadout declaration 6.3, 6.5): its messages, then the Systems around SeatPlayers.
+        RegisterCarriedWire(setup);
+        K::SystemOptions take = Frame("TakeHandIns", update, N::OnServer());
+        take.mounts.front().before = {"SeatPlayers"};
+        r.AddSystem<&TakeHandIns>(std::move(take));
         r.AddSystem<&SeatPlayers>(Frame("SeatPlayers", update, N::OnServer()));
+        K::SystemOptions handedIn = Frame("SeatHandedIn", update, N::OnServer());
+        handedIn.mounts.front().after = {"SeatPlayers"};
+        r.AddSystem<&SeatHandedIn>(std::move(handedIn));
+        K::SystemOptions settle = Frame("SettleRounds", update, N::OnServer());
+        settle.mounts.front().after = {"SeatPlayers"};
+        r.AddSystem<&SettleRounds>(std::move(settle));
         K::SystemOptions show = Frame("ShowPlayers", update, N::OnServer());
         show.mounts.front().after = {"SeatPlayers"};
         r.AddSystem<&ShowPlayers>(std::move(show));
@@ -1562,7 +1782,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(std::move(rules));
         world.SetResource(LocalUser{options.localUser});
         world.SetResource(MatchSeats{options.seats});
-        world.SetResource(SeatedPlayers{});
+        SeatedPlayers seated;
+        seated.waitForHandIn = options.waitForHandIn;
+        seated.handInTimeoutSeconds = options.handInTimeoutSeconds;
+        world.SetResource(std::move(seated));
         world.SetResource(MapLoad{});
         world.SetResource(ArenaLoading{.map = arena.map, .announce = end != WorldEnd::Client, .jobs = options.jobs});
         world.SetResource(ContentMismatch{});
@@ -1597,6 +1820,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
             info.arenaDigest = arenaDigest;
             info.sceneDigest = sceneDigest;
             info.characterDigest = options.content->characterDigest;
+            info.matchId = options.matchId;
         }
         if (end == WorldEnd::Match && options.expectUsers.empty()) info.phase = MatchPhase::Playing;
         world.SetResource(std::move(info));

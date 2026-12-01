@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hand_in": {
+    "timeout_seconds": 15
+  },
+  "net": {
+    "keepalive_seconds": 0.1,
+    "interrupt_seconds": 1,
+    "timeout_seconds": 10,
+    "handshake_timeout_seconds": 15
+  }
+}

@@ -237,6 +237,57 @@ void SettleSoloGame(PlayerSave& save, const bool writeBack, const std::span<cons
     if (writeBack) save.carried.assign(now.begin(), now.end());
 }
 
+namespace {
+
+// Which entries of entered were refused (an index outside entered names none).
+std::vector<bool> RefusedOf(const std::span<const world::CarriedItem> entered, const std::span<const world::RefusedEntry> refused) {
+    std::vector<bool> out(entered.size(), false);
+    for (const world::RefusedEntry& entry : refused) {
+        if (entry.index < entered.size()) out[entry.index] = true;
+    }
+    return out;
+}
+
+void StashOf(PlayerSave& save, const world::CarriedItem& item) { save.stash.push_back(StashedItem{item.item, item.rounds, item.count}); }
+
+void StashRefusedEntries(PlayerSave& save, const std::span<const world::CarriedItem> entered, const std::vector<bool>& out) {
+    for (std::size_t i = 0; i < entered.size(); ++i) {
+        if (out[i]) StashOf(save, entered[i]);
+    }
+}
+
+} // namespace
+
+void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
+                 const std::span<const world::RefusedEntry> refused) {
+    StashRefusedEntries(save, entered, RefusedOf(entered, refused));
+    save.carried.clear();
+    ++save.record.games;
+    if (save.entry && save.entry->request == request) save.entry->received = true;
+}
+
+void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const bool writeBack, const std::span<const world::CarriedItem> entered,
+                     const std::span<const world::RefusedEntry> refused, const std::span<const world::CarriedItem> carriedOut,
+                     const std::uint64_t deaths) {
+    const std::vector<bool> out = RefusedOf(entered, refused);
+    if (!receiptTaken) {
+        StashRefusedEntries(save, entered, out);
+        ++save.record.games;
+    } else {
+        for (const world::CarriedItem& item : save.carried) StashOf(save, item);
+    }
+    save.carried.clear();
+    if (writeBack) {
+        save.carried.assign(carriedOut.begin(), carriedOut.end());
+    } else {
+        for (std::size_t i = 0; i < entered.size(); ++i) {
+            if (!out[i]) save.carried.push_back(entered[i]);
+        }
+    }
+    save.record.deaths += deaths;
+    save.entry.reset();
+}
+
 std::string SaveText(const SaveFailure& failure) {
     switch (failure.code) {
     case SaveFailureCode::NoDirectory: return "保存先がありません";

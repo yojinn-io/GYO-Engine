@@ -5,6 +5,7 @@
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
+#include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
@@ -18,6 +19,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -150,6 +152,21 @@ public:
         into.interact = interact;
     }
 
+    // The hand-in the Frame World asks the Sim World to send (save-loadout declaration 6.3: the save is the Frame
+    // World's, the messages the Sim World's): the message and how many sends were asked so far (the Frame World's out
+    // sets them; the Sim World's in takes them when the count is newer than taken, and sends once for it).
+    void AskHandIn(world::HandInCarried message, const std::uint64_t sends) {
+        const std::lock_guard<std::mutex> lock(handInLock_);
+        if (sends == handInSends_) return;
+        handIn_ = std::move(message);
+        handInSends_ = sends;
+    }
+    [[nodiscard]] std::optional<std::pair<world::HandInCarried, std::uint64_t>> TakeHandIn(const std::uint64_t taken) {
+        const std::lock_guard<std::mutex> lock(handInLock_);
+        if (handInSends_ == taken) return std::nullopt;
+        return std::pair{handIn_, handInSends_};
+    }
+
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).
     void SetPaused(const bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
     [[nodiscard]] bool Paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
@@ -161,11 +178,16 @@ public:
             const std::lock_guard<std::mutex> lock(snapshotLock_);
             snapshot_.reset();
         }
-        const std::lock_guard<std::mutex> lock(controlsLock_);
-        controls_ = {};
-        viewTick_.reset();
-        haveControls_ = false;
-        paused_.store(false, std::memory_order_relaxed);
+        {
+            const std::lock_guard<std::mutex> lock(controlsLock_);
+            controls_ = {};
+            viewTick_.reset();
+            haveControls_ = false;
+            paused_.store(false, std::memory_order_relaxed);
+        }
+        const std::lock_guard<std::mutex> lock(handInLock_);
+        handIn_ = {};
+        handInSends_ = 0;
     }
 
 private:
@@ -177,6 +199,9 @@ private:
     std::optional<double> viewTick_;
     bool haveControls_ = false;
     std::atomic<bool> paused_{false};
+    std::mutex handInLock_;
+    world::HandInCarried handIn_;
+    std::uint64_t handInSends_ = 0;
 };
 
 } // namespace object_fps_pvp::client

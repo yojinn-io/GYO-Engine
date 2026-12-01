@@ -1,0 +1,125 @@
+#include "object_fps_pvp/world/CarriedWire.hpp"
+
+#include "object_fps_pvp/data/Utf8.hpp"
+#include "object_fps_pvp/sim/ItemDefinition.hpp"
+
+#include "engine/net/Replication.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <span>
+#include <string_view>
+#include <utility>
+
+namespace object_fps_pvp::world {
+
+namespace N = GYO::Engine::Net;
+
+namespace {
+
+using Count = std::uint16_t;
+
+// Text: its length (u16), then its bytes; a reader refuses one longer than maxBytes.
+void WriteText(N::NetWriter& w, const std::string_view text) {
+    w.Value(static_cast<std::uint16_t>(text.size()));
+    w.Bytes(std::as_bytes(std::span(text.data(), text.size())));
+}
+bool ReadText(N::NetReader& r, std::string& text, const std::size_t maxBytes) {
+    std::uint16_t size = 0;
+    std::span<const std::byte> bytes;
+    if (!r.Value(size) || size > maxBytes || !r.Bytes(size, bytes)) return false;
+    text.assign(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    return true;
+}
+
+// A list's length: at most the wire's 65535 entries are written.
+template <class T>
+std::size_t WriteCount(N::NetWriter& w, const std::vector<T>& list) {
+    const std::size_t count = std::min<std::size_t>(list.size(), std::numeric_limits<Count>::max());
+    w.Value(static_cast<Count>(count));
+    return count;
+}
+
+void WriteItems(N::NetWriter& w, const std::vector<CarriedItem>& items) {
+    const std::size_t count = WriteCount(w, items);
+    for (std::size_t i = 0; i < count; ++i) {
+        const CarriedItem& item = items[i];
+        WriteText(w, item.item);
+        WriteText(w, item.slot);
+        w.Value(item.rounds);
+        w.Value(item.count);
+    }
+}
+bool ReadItems(N::NetReader& r, std::vector<CarriedItem>& items) {
+    Count count = 0;
+    if (!r.Value(count)) return false;
+    items.assign(count, CarriedItem{});
+    for (CarriedItem& item : items) {
+        if (!ReadText(r, item.item, sim::kMaxItemIdBytes) || !ReadText(r, item.slot, sim::kMaxSlotBytes) || !r.Value(item.rounds) ||
+            !r.Value(item.count)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void WriteRefused(N::NetWriter& w, const std::vector<RefusedEntry>& refused) {
+    const std::size_t count = WriteCount(w, refused);
+    for (std::size_t i = 0; i < count; ++i) {
+        w.Value(refused[i].index);
+        WriteText(w, data::Utf8Prefix(refused[i].reason, kMaxRefusalReasonBytes));
+    }
+}
+bool ReadRefused(N::NetReader& r, std::vector<RefusedEntry>& refused) {
+    Count count = 0;
+    if (!r.Value(count)) return false;
+    refused.assign(count, RefusedEntry{});
+    for (RefusedEntry& entry : refused) {
+        if (!r.Value(entry.index) || !ReadText(r, entry.reason, kMaxRefusalReasonBytes)) return false;
+    }
+    return true;
+}
+
+} // namespace
+
+N::Codec<HandInCarried> HandInCarriedCodec() {
+    return {[](N::NetWriter& w, const HandInCarried& v) {
+                w.Value(v.request);
+                WriteItems(w, v.items);
+            },
+            [](N::NetReader& r, HandInCarried& v) { return r.Value(v.request) && ReadItems(r, v.items); }, 1};
+}
+
+// The Peer is not on the wire (the recipient's); a Client reads 0.
+N::Codec<CarriedReceived> CarriedReceivedCodec() {
+    return {[](N::NetWriter& w, const CarriedReceived& v) {
+                w.Value(v.request);
+                w.Value(v.intact);
+                WriteRefused(w, v.refused);
+            },
+            [](N::NetReader& r, CarriedReceived& v) { return r.Value(v.request) && r.Value(v.intact) && ReadRefused(r, v.refused); }, 1};
+}
+
+N::Codec<CarriedOut> CarriedOutCodec() {
+    return {[](N::NetWriter& w, const CarriedOut& v) {
+                w.Value(v.request);
+                WriteRefused(w, v.refused);
+                WriteItems(w, v.items);
+            },
+            [](N::NetReader& r, CarriedOut& v) { return r.Value(v.request) && ReadRefused(r, v.refused) && ReadItems(r, v.items); }, 1};
+}
+
+void RegisterCarriedWire(GYO::Engine::Orchestration::WorldSetup& setup) {
+    K::Registrar& r = setup.Registrar();
+    r.Message<HandInCarried>({.name = "HandInCarried"});
+    r.Message<CarriedReceived>({.name = "CarriedReceived"});
+    r.Message<CarriedOut>({.name = "CarriedOut"});
+    r.Message<EndRound>({.name = "EndRound"});
+    N::NetEntry net(setup);
+    net.ClientMessage<HandInCarried>("HandInCarried", HandInCarriedCodec());
+    net.ServerMessage<CarriedReceived>("CarriedReceived", CarriedReceivedCodec(),
+                                       [](const CarriedReceived& m) -> std::optional<K::EntityId> { return m.peer; });
+    net.ServerMessage<CarriedOut>("CarriedOut", CarriedOutCodec(), [](const CarriedOut& m) -> std::optional<K::EntityId> { return m.peer; });
+}
+
+} // namespace object_fps_pvp::world

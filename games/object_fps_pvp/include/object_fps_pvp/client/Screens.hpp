@@ -18,6 +18,7 @@
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/Settings.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/Config.hpp"
 
 #include "engine/net/NetService.hpp"
 #include "engine/os/SocketAddress.hpp"
@@ -43,6 +44,17 @@ enum class Screen : std::uint8_t {
     MultiGame,  // a game connected to a Match
 };
 
+// A multiplayer game's entry (save-loadout declaration 6.3 point 1): its request (drawn once, kept for the game), the
+// list it hands in (the save's carried list when the game was entered) and whether the Match's receipt was taken into
+// the save. Only in memory: a Client that crashes loses it, as it loses what it carried.
+struct EntryCarried final {
+    std::uint64_t request = 0;
+    std::vector<world::CarriedItem> items;
+    bool receipt = false;
+    friend bool operator==(const EntryCarried&, const EntryCarried&) = default;
+};
+inline void HashValue(GYO::Kernel::Hasher&, const EntryCarried&) {}
+
 // A screen to go to and what it needs.
 struct ScreenChange final {
     Screen screen = Screen::Menu;
@@ -60,6 +72,9 @@ struct ScreenChange final {
     std::string mode{};
     // SoloGame: what the player enters carrying (the save's carried list, read by the single player's room).
     std::vector<world::CarriedItem> carried{};
+    // MultiGame: its entry. Given only by a game built again for the same Match (another mode or arena: LeaveOnEnd);
+    // none: entering the screen reads the save for a new one (EnterGame).
+    std::optional<EntryCarried> entry{};
 };
 
 // The Frame World's request for the next screen (written by a screen's System; the runner reads it between frames).
@@ -109,6 +124,8 @@ struct ClientStart final {
     // Where the start screen goes once the content is loaded and the boot logo has faded (the menu, or --connect's
     // game).
     ScreenChange afterSplash;
+    // The content's client/client.json (world/Config.hpp; the program reads it before it starts).
+    world::ClientConfig config;
 };
 
 

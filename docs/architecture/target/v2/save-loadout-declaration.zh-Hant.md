@@ -579,7 +579,7 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 |---|---|---|
 | J-1 | 第 8.1 節全部通過，三平台 L1（gyo2 的 L1 有警告計數：不增加警告） | CI |
 | J-2 | 第 8.2 節新突變全部被殺，相關的照舊被殺 | 本機 `run_mutations`（背景、加逾時） |
-| J-3 | 核心 PvP A/B：**權威 digest 逐位元組相同**。`report` 行（`CorePvpScript.cpp:505-516`）預期會變的先列出、照列比：協議雜湊那一行；`m` 行多 `CarriedReceived`、`CarriedOut`（腳本若也印 Client 訊息，多 `HandInCarried`）；`dataset` 行裡 `SeatPlayers` 的存取、`TakeHandIns`、`SettleRounds` 相關的行。這些以外的 `report` 行（`c`、`r`、`i`、其他 `dataset` 行）要相同 | `CorePvpScript`，gyo2 合併基準 vs 本分支；預期會變的清單在實作第 5 步先寫進證據；證據放主 checkout `build/evidence/gyo2-save-loadout/` |
+| J-3 | 核心 PvP A/B：**權威 digest 逐位元組相同**。`report` 行（`CorePvpScript.cpp:505-516`）預期會變的先列出、照列比：協議雜湊那一行；`m` 行多 `CarriedReceived`、`CarriedOut`（腳本若也印 Client 訊息，多 `HandInCarried`）；`dataset` 行裡 `SeatPlayers` 的存取、`TakeHandIns`、`SeatHandedIn`、`SettleRounds` 相關的行（含 `one-end-only` 行）；`r MatchInfo` 的 codec 版本（`matchId`，#406 第 4.10 節，3a 實作時補列）。這些以外的 `report` 行（`c`、`r`、`i`、其他 `dataset` 行）要相同 | `CorePvpScript`，gyo2 合併基準 vs 本分支；預期會變的清單在實作第 5 步先寫進證據；證據放主 checkout `build/evidence/gyo2-save-loadout/` |
 | J-4 | Go 測試全過；`services` 起得來（沒有 saves） | `go test ./...`（本機與 L1） |
 
 ---
@@ -869,4 +869,10 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
   - 沒有測試蓋到「被拒件那次寫檔失敗、由撤離補寫」的分支（要讓第一次寫失敗得改目錄權限，Windows 上做不到）。
 - **第 4 步** `0895d79a`（實作者：general-purpose、Opus／medium）：撤掉 D7（C++、Go、測試、突變 15 條刪、`sv-` 5 條加），大廳戰績改讀本機存檔。Mac：logic 81／81、world 129／129、client 89（2 件 network skipped）、`go test ./...` 全過、新增 ctest `match_saves_unknown` 過。第 8.3 節補列三處隨功能刪掉的判定；`[pvp-gw-e2e-saved]`（network）到第 3 步之前是紅的。 Linux（`c446740c`）：`ci-linux` 278／278（多了 `match_saves_unknown`）、建置警告 0；突變 `sv-lobby-*` 5／5 被殺。Go 測試只在 Mac 跑（Linux 主機沒有 go 工具鏈）。
 - **第 3 步**：K1 要建出貨的 `rules/seat_*.json`，`hold_seconds` 的出貨值要先問使用者（第 17.10 節），問到之前不動 K1。
+- **第 3 步 3a**（實作者：general-purpose、Opus／high）：上繳協議（`CarriedWire`、`TakeHandIns`、`SeatHandedIn`、`SettleRounds`、`EndRound`）、Client 的上繳與寫檔、聯機戰績、`client.json`／`match.json`、`MatchInfo.matchId`。Mac：logic 83／83、world 140／140、client 102（2 件 network skipped）；本機 network 的 `object_fps_pvp.gateway_client` 過（`[pvp-gw-e2e-saved]` 轉綠）。A/B：權威 digest 相同，`report` 只有 J-3 列的行變。期望值沒改。卡片自判（和宣告字面的差異）：
+  1. 已結算的 R 重送 `CarriedOut` 後**不在同一幀關連線**：`Close` 之後只送 Disconnect、同一幀排的訊息會被丟（`Connection.cpp:445-450`）；那條連線不會入座，由 Match 的等待逾時關，Client 收到 `CarriedOut` 後自己離開。
+  2. Kernel 的 System 參數上限 16，`SeatPlayers` 已滿：「清單到才入座＋等待逾時＋收據」拆成 `SeatHandedIn`（`SeatPlayers` 之後）。
+  3. `waitForHandIn = false`（測試與 A/B）時 Client 仍會上繳：這個使用者第一次上繳的 R 記成他現有角色的進場 request、回 `intact = false`、清單不用。
+  4. `entry.hold_seconds` 在 3a 寫 0（`seat` 表是 3b）；3b 改成從表抄。
+  5. 3a 沒有空座位，兩處暫代、3b 換掉：R 已用但角色已被刪 → 關連線（代替 admission 拒絕「left the match」）；同一使用者兩條連線同一幀都上繳 → 後者關連線。
 

@@ -208,13 +208,58 @@ inline const PW::WeaponTiming& HeldTiming(K::World& world, const K::EntityId pla
     return *world.Get<PW::WeaponTiming>(item);
 }
 
-// A Match Product on a link (an unused memory link end when alone). carried: what each user enters with.
+// The users whose game a test ends (a Resource of a test's Match): EndRounds writes an EndRound for each, once.
+struct EndRounds final {
+    std::vector<std::uint64_t> users;
+};
+inline void HashValue(K::Hasher&, const EndRounds&) {}
+
+inline K::SystemResult WriteEndRounds(K::ResMut<EndRounds> ends, K::MessageWriter<PW::EndRound> writer) {
+    if (ends.Read().users.empty()) return {};
+    for (const std::uint64_t user : ends.Read().users) writer.Send(PW::EndRound{user});
+    ends->users.clear();
+    return {};
+}
+
+// A Match description with the test's EndRounds (in Main/PreUpdate: SettleRounds reads them in the same frame).
+inline O::WorldDescription WithEndRounds(O::WorldDescription world) {
+    world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+        inner(setup);
+        setup.Registrar().Resource<EndRounds>({.name = "test.EndRounds"});
+        K::SystemOptions write;
+        write.name = "test.WriteEndRounds";
+        K::Mount mount;
+        mount.schedule = std::string(O::DefaultSchedules::frame);
+        mount.stage = std::string(O::DefaultSchedules::preUpdate);
+        write.mounts.push_back(std::move(mount));
+        setup.Registrar().AddSystem<&WriteEndRounds>(std::move(write));
+        setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(EndRounds{});
+            return {};
+        });
+    };
+    return world;
+}
+
+// A Match that seats a connection once its hand-in came (as the Match program), waiting seconds for it, with its id.
+inline std::function<void(PW::WorldOptions&)> HandInMatch(const double seconds = 15.0, const std::uint64_t matchId = 0x51aa07c3e2b94f10ULL) {
+    return [seconds, matchId](PW::WorldOptions& options) {
+        options.waitForHandIn = true;
+        options.handInTimeoutSeconds = seconds;
+        options.matchId = matchId;
+        options.carried.clear();
+    };
+}
+
+// A Match Product on a link (an unused memory link end when alone). carried: what each user enters with. adjust: the
+// test's change of the World's options (HandInMatch). The Match carries EndRounds.
 inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameContent> content, std::shared_ptr<N::Link> link,
                                               std::shared_ptr<PW::Seats> seats, std::function<N::NetTime()> clock,
                                               const std::size_t arena = 0, std::vector<std::uint64_t> expectUsers = {},
                                               const std::uint32_t startDeadlineSeconds = 60, const std::size_t mode = 0,
                                               std::map<std::uint64_t, std::string> playerNames = {},
-                                              std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers()) {
+                                              std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers(),
+                                              const std::function<void(PW::WorldOptions&)>& adjust = {}) {
     O::ProductDescription description;
     description.name = "pvp-match";
     N::NetProductOptions net;
@@ -225,10 +270,10 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     net.admission = PW::SeatAdmission(seats);
     description.options.Set(net);
     ReadShippedMaps(description);
-    description.worlds.push_back(Stepped(PW::MatchWorld({.content = std::move(content), .arena = arena, .mode = mode, .seats = seats,
-                                                         .expectUsers = std::move(expectUsers),
-                                                         .startDeadlineSeconds = startDeadlineSeconds,
-                                                         .playerNames = std::move(playerNames), .carried = std::move(carried)})));
+    PW::WorldOptions options{.content = std::move(content), .arena = arena, .mode = mode, .seats = seats, .expectUsers = std::move(expectUsers),
+                             .startDeadlineSeconds = startDeadlineSeconds, .playerNames = std::move(playerNames), .carried = std::move(carried)};
+    if (adjust) adjust(options);
+    description.worlds.push_back(WithEndRounds(Stepped(PW::MatchWorld(std::move(options)))));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
     auto product = std::move(built).value();
@@ -236,9 +281,11 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     return product;
 }
 
+// adjust: the test's own additions to the client World (its Systems around the game's).
 inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameContent> content, std::shared_ptr<N::Link> link,
                                                const std::uint64_t userId, std::function<N::NetTime()> clock,
-                                               const std::size_t arena = 0, const std::size_t mode = 0) {
+                                               const std::size_t arena = 0, const std::size_t mode = 0,
+                                               const std::function<void(O::WorldDescription&)>& adjust = {}) {
     O::ProductDescription description;
     description.name = "pvp-client";
     N::NetProductOptions net;
@@ -253,6 +300,7 @@ inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameCon
         w.SetResource(target);
         return {};
     });
+    if (adjust) adjust(world);
     description.worlds.push_back(std::move(world));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));

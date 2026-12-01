@@ -6932,6 +6932,396 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby's record is the local save's*",
    "expect": "sv-lobby-record-local"
+  },
+  {
+   "id": "sv-hand-in-seat-not-waiting",
+   "what": "with waitForHandIn a connection is seated at once, without its hand-in",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (state.waitForHandIn) {\n            state.waiting[joined->peer] = tick->value;",
+   "replace": "        if (false) {\n            state.waiting[joined->peer] = tick->value;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a connection is seated only*",
+   "expect": "sv-seat-waits"
+  },
+  {
+   "id": "sv-hand-in-list-kept",
+   "what": "a used hand-in stays kept for its connection",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const PendingHandIn handIn = std::move(handedIn->second);\n        state.pending.erase(handedIn);",
+   "replace": "        const PendingHandIn handIn = handedIn->second;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a connection is seated only*",
+   "expect": "sv-list-taken"
+  },
+  {
+   "id": "sv-hand-in-request-used-again",
+   "what": "a request already used is not recognised: it is taken as a new one",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (entry != state.entries.end() && entry->second.request == request) {",
+   "replace": "        if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a player gone with its connection*",
+   "expect": "sv-list-used-once"
+  },
+  {
+   "id": "sv-hand-in-other-request-taken",
+   "what": "a user who plays hands in another request and it is kept",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (playing) {\n            CloseConnection(*link, *peer, \"it plays already",
+   "replace": "        if (false) {\n            CloseConnection(*link, *peer, \"it plays already",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a user who plays hands in another request*",
+   "expect": "sv-other-request-refused"
+  },
+  {
+   "id": "sv-hand-in-pending-by-user",
+   "what": "the hand-ins kept are keyed by the user, not the Peer that sent them",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        state.pending[handIn->peer] = PendingHandIn{user, request, handIn->message.items};",
+   "replace": "        state.pending[user] = PendingHandIn{user, request, handIn->message.items};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a connection is seated only*",
+   "expect": "sv-seat-on-hand-in"
+  },
+  {
+   "id": "sv-hand-in-no-wait-timeout",
+   "what": "the Match waits for a hand-in for ever",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (tick->value - it->second >= limit) {",
+   "replace": "            if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a connection whose hand-in does not come*",
+   "expect": "sv-wait-timeout"
+  },
+  {
+   "id": "sv-hand-in-settled-not-resent",
+   "what": "a settled request handed in again gets no CarriedOut",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                settlements.Send(std::move(again));",
+   "replace": "                static_cast<void>(again);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a settled request handed in again*",
+   "expect": "sv-settled-again"
+  },
+  {
+   "id": "sv-hand-in-settled-seated-again",
+   "what": "a settled request handed in again is taken as a new one (seated again)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (const auto out = done->second.find(request); out != done->second.end()) {",
+   "replace": "            if (const auto out = done->second.find(request); false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a settled request handed in again*",
+   "expect": "sv-settled-"
+  },
+  {
+   "id": "sv-settle-keeps-player",
+   "what": "the settled player stays in the World after its CarriedOut",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        despawn.Entity(player);\n        state.byPeer.erase(peer);",
+   "replace": "        state.byPeer.erase(peer);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: EndRound settles the player*",
+   "expect": "sv-settle-removes"
+  },
+  {
+   "id": "sv-match-id-not-set",
+   "what": "the Match does not put its id in MatchInfo",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            info.matchId = options.matchId;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: the Match's id reaches*",
+   "expect": "sv-match-id"
+  },
+  {
+   "id": "sv-hand-in-before-check",
+   "what": "the Client hands its items in before the content check passed",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (!sim->connected || !sim->mismatch.same) return {};",
+   "replace": "        if (!sim->connected) return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: once the content check passes*",
+   "expect": "sv-hand-in-after-check"
+  },
+  {
+   "id": "sv-entry-not-written",
+   "what": "the save's entry is not written before the hand-in",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) { now.entry = written; });",
+   "replace": "            const auto changed = RewriteSave(origin->savePath, [](PlayerSave&) {});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: once the content check passes*",
+   "expect": "sv-receipt-written"
+  },
+  {
+   "id": "sv-hand-in-no-resend",
+   "what": "the hand-in is never sent again",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        state->lastSent = now;\n        ++state->sends;",
+   "replace": "        state->lastSent = now;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: while the Match is slow*",
+   "expect": "sv-resend"
+  },
+  {
+   "id": "sv-hand-in-no-give-up",
+   "what": "the Client waits for the receipt for ever",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: no receipt within*",
+   "expect": "sv-give-up"
+  },
+  {
+   "id": "sv-receipt-write-fails-stays",
+   "what": "a receipt that cannot be written does not leave the game",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        LeaveGame(request.Get(), \"記録を書けません: \" + SaveText(written.error()));",
+   "replace": "        static_cast<void>(written);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: a receipt that cannot be written*",
+   "expect": "sv-receipt-write-fails-leaves"
+  },
+  {
+   "id": "sv-outcome-ignores-result",
+   "what": "the Client writes the settlement back whatever the mode says",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        SettleMultiGame(save, entry->receipt, origin->writeBack, entry->items, out.refused, out.items, deaths->count);",
+   "replace": "        SettleMultiGame(save, entry->receipt, true, entry->items, out.refused, out.items, deaths->count);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: built again on the Match's mode*",
+   "expect": "sv-outcome-no-write-back"
+  },
+  {
+   "id": "sv-leave-no-deaths",
+   "what": "a game left otherwise does not write its deaths",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    static_cast<void>(RewriteSave(origin->savePath, [count](PlayerSave& save) { save.record.deaths += count; }));",
+   "replace": "    static_cast<void>(count);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: two deaths*",
+   "expect": "sv-leave-deaths"
+  },
+  {
+   "id": "sv-leave-deaths-drops-rest",
+   "what": "writing the deaths of a game left drops the rest of the save (the stash)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "[count](PlayerSave& save) { save.record.deaths += count; }",
+   "replace": "[count](PlayerSave& save) { save.record.deaths += count; save.stash.clear(); }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: two deaths*",
+   "expect": "sv-leave-deaths"
+  },
+  {
+   "id": "sv-rebuild-new-entry",
+   "what": "a game built again for the same Match takes a new entry",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                                            .mode = mismatch.matchMode, .entry = *entry};",
+   "replace": "                                            .mode = mismatch.matchMode};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: built again on the Match's mode*",
+   "expect": "sv-rebuild-keeps-entry"
+  },
+  {
+   "id": "sv-receipt-refused-not-stashed",
+   "what": "the receipt drops the refused entries instead of stashing them",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    StashRefusedEntries(save, entered, RefusedOf(entered, refused));\n    save.carried.clear();",
+   "replace": "    save.carried.clear();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the receipt empties*",
+   "expect": "sv-receipt-refused-stashed"
+  },
+  {
+   "id": "sv-receipt-no-game",
+   "what": "the receipt does not count the game",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    ++save.record.games;\n    if (save.entry && save.entry->request == request) save.entry->received = true;",
+   "replace": "    if (save.entry && save.entry->request == request) save.entry->received = true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the receipt empties*",
+   "expect": "sv-receipt-game"
+  },
+  {
+   "id": "sv-settle-stashes-entered",
+   "what": "a settlement whose receipt was not taken stashes the entered list too",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    } else {\n        for (const world::CarriedItem& item : save.carried) StashOf(save, item);\n    }",
+   "replace": "    }\n    for (const world::CarriedItem& item : save.carried) StashOf(save, item);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a settlement whose receipt was not taken*",
+   "expect": "sv-settle-without-receipt"
+  },
+  {
+   "id": "sv-settle-no-write-back-items",
+   "what": "a game not written back writes what came out",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (writeBack) {\n        save.carried.assign(carriedOut.begin(), carriedOut.end());",
+   "replace": "    if (true) {\n        save.carried.assign(carriedOut.begin(), carriedOut.end());",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a settled game not written back*",
+   "expect": "sv-settle-no-write-back"
+  },
+  {
+   "id": "sv-settle-no-write-back-restores-refused",
+   "what": "a game not written back puts the refused entries back in the carried list",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "            if (!out[i]) save.carried.push_back(entered[i]);",
+   "replace": "            save.carried.push_back(entered[i]);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a settled game not written back*",
+   "expect": "sv-settle-no-write-back"
+  },
+  {
+   "id": "sv-settle-no-write-back-empty",
+   "what": "a game not written back empties the carried list",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    } else {\n        for (std::size_t i = 0; i < entered.size(); ++i) {\n            if (!out[i]) save.carried.push_back(entered[i]);\n        }\n    }",
+   "replace": "    }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a settled game not written back*",
+   "expect": "sv-settle-no-write-back"
+  },
+  {
+   "id": "sv-settle-no-write-back-no-record",
+   "what": "a game not written back does not write its deaths",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    save.record.deaths += deaths;\n    save.entry.reset();",
+   "replace": "    if (writeBack) save.record.deaths += deaths;\n    save.entry.reset();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a settled game not written back*",
+   "expect": "sv-settle-no-write-back-record"
+  },
+  {
+   "id": "sv-settle-entry-kept",
+   "what": "the settlement does not clear the entry",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    save.record.deaths += deaths;\n    save.entry.reset();",
+   "replace": "    save.record.deaths += deaths;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a settled game written back*",
+   "expect": "sv-settle-entry-cleared"
+  },
+  {
+   "id": "sv-config-unknown-key",
+   "what": "a block takes keys it does not know",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Config.cpp",
+   "find": "    data::OnlyMembers(block, keys, name);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "config: a missing key*",
+   "expect": "sv-config-unknown-key"
+  },
+  {
+   "id": "sv-config-zero-seconds",
+   "what": "a value of 0 or below is taken",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Config.cpp",
+   "find": "    if (!std::isfinite(seconds) || seconds <= 0) throw",
+   "replace": "    if (!std::isfinite(seconds)) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "config: a missing key*",
+   "expect": "sv-config-positive"
+  },
+  {
+   "id": "sv-config-version-unchecked",
+   "what": "the file is read whatever its version",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Config.cpp",
+   "find": "    if (data::Integer(data::Member(root, \"version\"), \"version\") != 1) throw std::runtime_error(\"version is not 1\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "config: a missing key*",
+   "expect": "sv-config-version"
   }
  ]
 }
