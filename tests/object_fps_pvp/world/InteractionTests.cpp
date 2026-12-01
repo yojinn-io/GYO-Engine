@@ -60,7 +60,7 @@ PW::GameplaySet TapSet() {
     return set;
 }
 
-std::string Mode(const std::string& id, const std::string& sets) { return ModeText(id, R"({"movement": "rules/movement_rules.json"})", sets); }
+std::string Mode(const std::string& id, const std::string& sets) { return ModeText(id, R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})", sets); }
 
 // The shipped content with the interaction set and the tap kind; modes core_pvp (no set) and tap_on (reach 2 m).
 std::shared_ptr<const PW::GameContent> WithTap() {
@@ -71,7 +71,7 @@ std::shared_ptr<const PW::GameContent> WithTap() {
         ModeFolder folder;
         folder.Modes({{"core.json", Mode("core_pvp", "{}")}, {"tap.json", Mode("tap_on", R"({"interaction": {"reach": 2.0}, "tap": {}})")}});
         std::string error;
-        auto modes = PW::LoadModes(folder.root.string(), copy->arenas, copy->combat, copy->sets, error);
+        auto modes = PW::LoadModes(folder.root.string(), copy->arenas, copy->weapons, copy->items, copy->sets, error);
         REQUIRE_MESSAGE(modes.has_value(), error);
         copy->modes = std::move(*modes);
         return copy;
@@ -166,7 +166,7 @@ TEST_CASE("world: interaction: before the start E does nothing") {
     body.feet = kFeet;
     world.Insert(player, body);
     PW::PlayerCombat combat;
-    combat.hp = sim::CombatRules{}.maximumHp;
+    combat.hp = ShippedContent()->character->stats.maximumHp;
     world.Insert(player, combat);
     PW::PlayerInput input;
     input.present = 1;
@@ -219,7 +219,7 @@ TEST_CASE("world: interaction: a mode that turns on a kind without the interacti
     const auto& shipped = *ShippedContent();
     const std::vector<PW::GameplaySet> sets{PW::InteractionSet(), TapSet()};
     std::string error;
-    CHECK_FALSE(PW::LoadModes(folder.root.string(), shipped.arenas, shipped.combat, sets, error).has_value());
+    CHECK_FALSE(PW::LoadModes(folder.root.string(), shipped.arenas, shipped.weapons, shipped.items, sets, error).has_value());
     CHECK_MESSAGE(error.find("needs the set 'interaction'") != std::string::npos, "[pvp-door-needs-interaction] " << error);
     // Its reach: positive metres, and nothing else.
     for (const std::string& bad : {std::string(R"({"interaction": {"reach": 0}})"), std::string(R"({"interaction": {"reach": "far"}})"),
@@ -227,6 +227,6 @@ TEST_CASE("world: interaction: a mode that turns on a kind without the interacti
         CAPTURE(bad);
         ModeFolder other;
         other.Modes({{"a.json", Mode("a", bad)}});
-        CHECK_FALSE(PW::LoadModes(other.root.string(), shipped.arenas, shipped.combat, sets, error).has_value());
+        CHECK_FALSE(PW::LoadModes(other.root.string(), shipped.arenas, shipped.weapons, shipped.items, sets, error).has_value());
     }
 }

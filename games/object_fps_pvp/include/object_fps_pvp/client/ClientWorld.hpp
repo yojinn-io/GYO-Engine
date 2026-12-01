@@ -133,8 +133,8 @@ struct ViewmodelDefinition final {
     std::string reloadSound;                                   // its sound's asset id
     float reloadSoundSync = 0.0F;                              // the sound's sync point (it starts this much earlier)
     float reloadSoundGain = 1.0F;
-    // The third-person weapon's model (the player's presentation.json names its weapon/world/character.json).
-    std::string heldModel;
+    // The third-person weapon's model: its weapon.json's world definition's model (none: nothing in the hand).
+    std::optional<std::string> heldModel;
 };
 
 // The nodes of a clip file bound to a model's by name (Model::BindByName) for the first-person weapon: every node a
@@ -158,17 +158,19 @@ void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, std::span<co
 [[nodiscard]] float RecoilRadians(const ViewmodelDefinition& viewmodel, double seconds);
 
 // What the Client reads before it starts, besides the game's content: the sound, hit feedback and door picture
-// settings and the first-person weapon.
+// settings and every weapon's first- and third-person definitions.
 struct PresentationContent final {
     present::SoundSettings sound;
     present::HitFeedbackSettings hitFeedback;
     present::DoorPictureSettings doors;
     present::OverheadSettings overhead;
-    ViewmodelDefinition viewmodel;
+    // By weapon, in the weapon table's order (weapons/weapons.json; an Item's weapon is an index into it).
+    std::vector<ViewmodelDefinition> viewmodels;
 };
 
 // Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json, and
-// the first-person weapon through the catalog: weapons/nailer_v2/viewmodel/); nullopt with error naming the file.
+// for each weapon of weapons/weapons.json the definitions its weapon.json names: viewmodel and world, relative to its
+// folder, through the catalog); nullopt with error naming the file.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
 // The game's content and the presentation's, shared by every World's build (boot-logo declaration 4.6): given at
