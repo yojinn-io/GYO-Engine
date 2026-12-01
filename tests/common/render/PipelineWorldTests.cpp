@@ -53,6 +53,8 @@
 
 #include <cstring>
 #include <fstream>
+#include <thread>
+#include <chrono>
 #include <iterator>
 
 namespace C = GYO::Engine::Camera;
@@ -1456,7 +1458,8 @@ TEST_CASE("render_extract: a material's picture sampled decoded and as stored is
 }
 
 // ---- Hot reload (render-pipeline declaration section 20, judgement R2): the content watched, a file replaced as the
-// assembler does it; the frames run until the reload is seen (no sleep: CTest's timeout bounds the loop). ----
+// assembler does it; the frames run until the reload is seen (no sleep), given up after 20 s with a "[waited]"
+// failure. ----
 
 #if GYO_TEST_FILE_WATCH
 
@@ -1473,6 +1476,19 @@ GYO::Engine::WorldAsset::AssetOptions WatchedOptions(const WorldAssetTest::Conte
     options.executor = &executor;
     options.watch.enabled = true;
     return options;
+}
+
+// Runs frames until done holds; after 20 s, fails naming what did not happen.
+template <class Done>
+void FramesUntil(O::Product& p, Done done, const std::string& what) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{20};
+    while (!done()) {
+        if (std::chrono::steady_clock::now() > until) {
+            FAIL("[waited] " << what);
+        }
+        Frames(p);
+        std::this_thread::yield();
+    }
 }
 
 std::string FileBytes(const char* path) {
@@ -1502,15 +1518,16 @@ TEST_CASE("render_extract: a reloaded image asset is drawn with a new texture an
         if (seen.empty() || seen.back().passes.size() != 1 || seen.back().passes[0].draws.size() != 1) return std::nullopt;
         return seen.back().passes[0].draws[0].texture;
     };
-    while (!drawn()) Frames(*p);
+    Frames(*p);
+    FramesUntil(*p, [&] { return drawn().has_value(); }, "the picture drawn");
     const R::TextureId first = *drawn();
 
     ReplaceContentFile(content, "pic/gradient.png", FileBytes(GYO_RENDER_TEST_PNG));
     std::size_t released = 0;
-    while (!drawn() || *drawn() == first) {
-        Frames(*p);
+    FramesUntil(*p, [&] {
         released += Count(seen.back().asks, 2);
-    }
+        return drawn() && *drawn() != first;
+    }, "[re-reload-image] the reloaded picture drawn");
     CHECK_MESSAGE(*drawn() != first, "[re-reload-image] the same Sprite draws the reloaded picture's new texture");
     Frames(*p);
     released += Count(seen.back().asks, 2);
@@ -1564,17 +1581,16 @@ TEST_CASE("render_extract: a reloaded model asset is drawn with a new mesh and t
         }
         return std::nullopt;
     };
-    do {
-        Frames(*p);
-    } while (!drawnMesh());
+    Frames(*p);
+    FramesUntil(*p, [&] { return drawnMesh().has_value(); }, "the model drawn");
     const R::MeshId first = *drawnMesh();
 
     ReplaceContentFile(content, "model/tri.testmodel", "2.0");
     std::size_t released = 0;
-    do {
-        Frames(*p);
+    FramesUntil(*p, [&] {
         released += MeshAsks(1);
-    } while (!drawnMesh() || *drawnMesh() == first);
+        return drawnMesh() && *drawnMesh() != first;
+    }, "[re-reload-model] the reloaded model drawn");
     Frames(*p);
     released += MeshAsks(1);
     CHECK_MESSAGE(*drawnMesh() != first, "[re-reload-model] the same Mesh3d draws the reloaded model's new mesh");
@@ -1627,18 +1643,19 @@ TEST_CASE("render_extract: a reloaded material file gives the same MeshMaterial3
         std::memcpy(tint, material()->parameters.data(), sizeof tint);
         return tint[0];
     };
-    while (material() == nullptr) Frames(*p);
+    Frames(*p);
+    FramesUntil(*p, [&] { return material() != nullptr; }, "the material drawn");
     REQUIRE(material()->parameters.size() == 16);
     CHECK(tint0() == 0.5F);
     const R::ShaderId shader = material()->encoded;
 
     ReplaceContentFile(content, "materials/panel.json",
                        std::string(R"({"version": 1, "shader": "shader.panel", "parameters": {"tint": [0.75, 0.25, 1, 1]}})"));
-    while (material() == nullptr || tint0() != 0.75F) Frames(*p);
+    FramesUntil(*p, [&] { return material() != nullptr && tint0() == 0.75F; }, "[re-reload-material] the reloaded parameters");
     CHECK_MESSAGE(material()->encoded == shader, "[re-reload-material] new parameters; the shader it names did not change: the same id");
 
     ReplaceContentFile(content, "shaders/panel.shader", shaderBytes);
-    while (material() == nullptr || material()->encoded == shader) Frames(*p);
+    FramesUntil(*p, [&] { return material() != nullptr && material()->encoded != shader; }, "[re-reload-shader] the reloaded shader's id");
     const R::RenderShaders& shaders = *render.Resource<R::RenderShaders>();
     CHECK_MESSAGE(shaders.DataOf(material()->encoded).has_value(), "[re-reload-shader] the reloaded shader: a new id that stands for it");
     Frames(*p);

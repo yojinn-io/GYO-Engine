@@ -1,6 +1,6 @@
 // Watching the content and the World side of reloads (render-pipeline declaration section 20, judgements W1 to W5;
 // AS-15, asset.zh-Hant.md section 8). Waiting for a file system event is a loop over frames until it has come, with
-// no sleep: CTest's timeout bounds it.
+// no sleep, given up after 20 s with a "[waited]" failure naming what did not come.
 #include "WorldAssetSupport.hpp"
 
 #include "AssetAccess.hpp"
@@ -94,6 +94,19 @@ std::unique_ptr<O::Product> WatchedProduct(const std::string& name, const Conten
     return Build(std::move(description), Units());
 }
 
+// Runs frames until done holds; after 20 s, fails naming what did not happen.
+template <class Done>
+void FramesUntil(O::Product& product, Done done, const std::string& what) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{20};
+    while (!done()) {
+        if (std::chrono::steady_clock::now() > until) {
+            FAIL("[waited] " << what);
+        }
+        Frame(product);
+        std::this_thread::yield();
+    }
+}
+
 void CheckWatchCounts(const WA::AssetWatchCounts& counts) {
     CHECK(counts.changes == counts.reloads + counts.ignored);
 }
@@ -114,13 +127,10 @@ TEST_CASE("watch: an atomic replace of a catalog file reloads it, and the same H
         CHECK(WatchOf(p).Status().backend == backend);
         const TextHandle handle = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
         HeldOf(p, "W").handles.push_back(handle);
-        while (TextOf(ViewOf(p, "W"), handle) != "one") Frame(p);
+        FramesUntil(p, [&] { return TextOf(ViewOf(p, "W"), handle) == "one"; }, "the first value");
 
         ReplaceFile(content, "a/one.txt", "two, longer");
-        while (TextOf(ViewOf(p, "W"), handle) != "two, longer") {
-            Frame(p);
-            std::this_thread::yield();
-        }
+        FramesUntil(p, [&] { return TextOf(ViewOf(p, "W"), handle) == "two, longer"; }, "the reloaded value");
         CHECK(ViewOf(p, "W").Revision(handle) == 2);
         CHECK(StoreOf(p).Counts().reloadsReplaced == 1);
         CHECK(WatchOf(p).Counts().reloads >= 1);
@@ -139,14 +149,14 @@ TEST_CASE("watch: a change to a file outside the catalog is ignored; a removed o
     O::Product& p = *product;
     const TextHandle handle = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
     HeldOf(p, "W").handles.push_back(handle);
-    while (TextOf(ViewOf(p, "W"), handle) != "one") Frame(p);
+    FramesUntil(p, [&] { return TextOf(ViewOf(p, "W"), handle) == "one"; }, "the first value");
 
     content.WriteFile("notes/unlisted.txt", "x");
-    while (WatchOf(p).Counts().ignored == 0) Frame(p);
+    FramesUntil(p, [&] { return WatchOf(p).Counts().ignored > 0; }, "the unlisted change ignored");
     CHECK(StoreOf(p).Counts().reloads == 0);
 
     std::filesystem::remove(std::filesystem::path(content.Root()) / "a/one.txt");
-    while (ViewOf(p, "W").ReloadFailures().empty()) Frame(p);
+    FramesUntil(p, [&] { return !ViewOf(p, "W").ReloadFailures().empty(); }, "the reload failure");
     CHECK(ViewOf(p, "W").ReloadFailures()[0].code == Asset::AssetLoadFailureCode::NotFound);
     CHECK(ViewOf(p, "W").Failures().empty());
     CHECK(TextOf(ViewOf(p, "W"), handle) == "one");
@@ -163,14 +173,14 @@ TEST_CASE("watch: a change taken at the apply point starts its reload there, nev
     O::Product& p = *product;
     const TextHandle handle = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
     HeldOf(p, "W").handles.push_back(handle);
-    while (TextOf(ViewOf(p, "W"), handle) != "one") Frame(p);
+    FramesUntil(p, [&] { return TextOf(ViewOf(p, "W"), handle) == "one"; }, "the first value");
 
     ReplaceFile(content, "a/one.txt", "two");
     // No apply point runs for a while: whatever the OS reported waits in the watch's queue.
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds{300};
     while (std::chrono::steady_clock::now() < until) std::this_thread::yield();
     CHECK(StoreOf(p).Counts().reloads == 0);
-    while (StoreOf(p).Counts().reloads == 0) Frame(p);
+    FramesUntil(p, [&] { return StoreOf(p).Counts().reloads > 0; }, "the reload at an apply point");
     CHECK(StoreOf(p).Counts().reloadsQueued == 1);
 }
 
@@ -224,7 +234,7 @@ TEST_CASE("watch: with the default options nothing is watched and a changed file
     CHECK_FALSE(WatchOf(p).Status().backend);
     const TextHandle handle = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
     HeldOf(p, "W").handles.push_back(handle);
-    while (TextOf(ViewOf(p, "W"), handle) != "one") Frame(p);
+    FramesUntil(p, [&] { return TextOf(ViewOf(p, "W"), handle) == "one"; }, "the first value");
     ReplaceFile(content, "a/one.txt", "two");
     for (int frame = 0; frame < 50; ++frame) Frame(p);
     CHECK(StoreOf(p).Counts().reloads == 0);
@@ -249,7 +259,7 @@ TEST_CASE("watch: without GYO_FILE_WATCH a Product asking for watching runs with
     CHECK(status.failure->code == GYO::Engine::OS::OSErrorCode::Unsupported);
     const TextHandle handle = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
     HeldOf(p, "W").handles.push_back(handle);
-    while (TextOf(ViewOf(p, "W"), handle) != "one") Frame(p);
+    FramesUntil(p, [&] { return TextOf(ViewOf(p, "W"), handle) == "one"; }, "the first value");
     ReplaceFile(content, "a/one.txt", "two");
     for (int frame = 0; frame < 20; ++frame) Frame(p);
     CHECK(StoreOf(p).Counts().reloads == 0);
@@ -337,7 +347,8 @@ std::unique_ptr<O::Product> ReloadedInOrder(const std::string& name, AssetTest::
                                             const std::vector<std::string>& reloaded, const std::vector<std::size_t>& order,
                                             std::vector<TextHandle>& held) {
     Content content(name);
-    for (const char* id : {"a", "b", "c", "d"}) content.Add(id, "text", std::string(id) + ".txt", std::string(id));
+    // Catalog order is not id order: the messages' order is the apply point's sort, not the catalog's.
+    for (const char* id : {"c", "a", "d", "b"}) content.Add(id, "text", std::string(id) + ".txt", std::string(id));
     content.Write();
     auto product = WatchedProduct(name, content, executor, {}, {"W"}, true);
     O::Product& p = *product;

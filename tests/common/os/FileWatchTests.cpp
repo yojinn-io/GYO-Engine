@@ -22,7 +22,9 @@
 
 // FileWatch (docs/architecture/os.md Design Invariant 12; render-pipeline
 // declaration section 20, judgements O1 and W4). Waiting for an event is a loop
-// over Drain until it has come, with no sleep: CTest's timeout bounds it.
+// over Drain until it has come, with no sleep, given up after kWait with a
+// "[waited]" failure that names what did not come (so a mutant that stops an
+// event fails the case instead of running into CTest's timeout).
 
 namespace OS = GYO::Engine::OS;
 namespace fs = std::filesystem;
@@ -63,15 +65,21 @@ struct Seen final {
     std::optional<OS::OSError> failure;
 };
 
+constexpr auto kWait = std::chrono::seconds{20};
+
 template <class Predicate>
-Seen DrainUntil(OS::FileWatch& watch, Predicate predicate) {
+Seen DrainUntil(OS::FileWatch& watch, Predicate predicate, const std::string& what) {
     Seen seen;
+    const auto until = std::chrono::steady_clock::now() + kWait;
     for (;;) {
         OS::FileWatchDrain drain = watch.Drain();
         for (const OS::FileChange& change : drain.changes) seen.changes[change.path] = change.kind;
         seen.rescan = seen.rescan || drain.rescan;
         if (drain.failure) seen.failure = drain.failure;
         if (predicate(seen)) return seen;
+        if (std::chrono::steady_clock::now() > until) {
+            FAIL("[waited] " << what);
+        }
         std::this_thread::yield();
     }
 }
@@ -81,6 +89,10 @@ auto Has(const std::string& path, const OS::FileChangeKind kind) {
         const auto found = seen.changes.find(path);
         return found != seen.changes.end() && found->second == kind;
     };
+}
+
+std::string Says(const std::string& path, const OS::FileChangeKind kind) {
+    return path + (kind == OS::FileChangeKind::Changed ? " Changed" : " Removed");
 }
 
 } // namespace
@@ -164,25 +176,30 @@ TEST_CASE("file_watch: both backends report a write, an atomic replace, a remova
         TempTree tree;
         Write(tree.Root() / "kept.txt", "old");
         Write(tree.Root() / "gone.txt", "x");
+        Write(tree.Root() / "old" / "inner.txt", "there before Open");
         auto watch = OS::FileWatch::Open(tree.RootText(), {backend, std::chrono::milliseconds{10}});
         REQUIRE(watch);
         CHECK(watch->Backend() == backend);
 
+        // A directory that was there before Open is watched too.
+        Write(tree.Root() / "old" / "inner.txt", "written after Open");
+        DrainUntil(*watch, Has("old/inner.txt", OS::FileChangeKind::Changed), Says("old/inner.txt", OS::FileChangeKind::Changed));
+
         Write(tree.Root() / "written.txt", "hello");
-        DrainUntil(*watch, Has("written.txt", OS::FileChangeKind::Changed));
+        DrainUntil(*watch, Has("written.txt", OS::FileChangeKind::Changed), Says("written.txt", OS::FileChangeKind::Changed));
 
         Write(tree.Root() / ".kept.txt.tmp", "new, longer");
         REQUIRE(OS::Files::RenameReplacing((tree.Root() / ".kept.txt.tmp").generic_string(),
                                            (tree.Root() / "kept.txt").generic_string()));
-        DrainUntil(*watch, Has("kept.txt", OS::FileChangeKind::Changed));
+        DrainUntil(*watch, Has("kept.txt", OS::FileChangeKind::Changed), Says("kept.txt", OS::FileChangeKind::Changed));
 
         fs::remove(tree.Root() / "gone.txt");
-        DrainUntil(*watch, Has("gone.txt", OS::FileChangeKind::Removed));
+        DrainUntil(*watch, Has("gone.txt", OS::FileChangeKind::Removed), Says("gone.txt", OS::FileChangeKind::Removed));
 
         // Written right after the directory is made: inotify's watch on the new
         // directory may come after the file, so the new directory is walked once.
         Write(tree.Root() / "sub" / "deeper" / "made.txt", "y");
-        DrainUntil(*watch, Has("sub/deeper/made.txt", OS::FileChangeKind::Changed));
+        DrainUntil(*watch, Has("sub/deeper/made.txt", OS::FileChangeKind::Changed), Says("sub/deeper/made.txt", OS::FileChangeKind::Changed));
     }
 }
 
@@ -198,7 +215,7 @@ TEST_CASE("file_watch: a directory renamed in reports the files inside it") {
         DrainUntil(*watch, [](const Seen& seen) {
             return Has("moved/a.txt", OS::FileChangeKind::Changed)(seen) &&
                    Has("moved/inner/b.txt", OS::FileChangeKind::Changed)(seen);
-        });
+        }, "moved/a.txt and moved/inner/b.txt Changed");
     }
 }
 
@@ -210,12 +227,12 @@ TEST_CASE("file_watch: polling sees a change of time alone and of size alone") {
     REQUIRE(watch);
     const fs::file_time_type original = fs::last_write_time(file);
     fs::last_write_time(file, original + std::chrono::seconds{5});
-    DrainUntil(*watch, Has("a.txt", OS::FileChangeKind::Changed));
+    DrainUntil(*watch, Has("a.txt", OS::FileChangeKind::Changed), Says("a.txt", OS::FileChangeKind::Changed));
 
     const fs::file_time_type kept = fs::last_write_time(file);
     Write(file, "123456789");
     fs::last_write_time(file, kept);
-    DrainUntil(*watch, Has("a.txt", OS::FileChangeKind::Changed));
+    DrainUntil(*watch, Has("a.txt", OS::FileChangeKind::Changed), Says("a.txt", OS::FileChangeKind::Changed));
 }
 
 TEST_CASE("file_watch: a root removed while watched ends the watch with NotFound") {
@@ -231,7 +248,7 @@ TEST_CASE("file_watch: a root removed while watched ends the watch with NotFound
         auto watch = OS::FileWatch::Open(tree.RootText(), {backend, std::chrono::milliseconds{10}});
         REQUIRE(watch);
         fs::remove_all(tree.Root());
-        const Seen seen = DrainUntil(*watch, [](const Seen& s) { return s.failure.has_value(); });
+        const Seen seen = DrainUntil(*watch, [](const Seen& s) { return s.failure.has_value(); }, "the watch's failure");
         CHECK(seen.failure->code == OS::OSErrorCode::NotFound);
         const OS::FileWatchDrain later = watch->Drain();
         CHECK(later.failure);
@@ -272,7 +289,7 @@ TEST_CASE("file_watch: Windows reports a lost burst as a rescan") {
     for (int i = 0; i < 4000; ++i) Write(tree.Outside() / "burst" / (longName + std::to_string(i)), "");
     fs::rename(tree.Outside() / "burst", tree.Root() / "burst");
     for (int i = 0; i < 4000; ++i) Write(tree.Root() / (longName + std::to_string(i)), "");
-    DrainUntil(*watch, [](const Seen& seen) { return seen.rescan; });
+    DrainUntil(*watch, [](const Seen& seen) { return seen.rescan; }, "a rescan");
 }
 #endif
 

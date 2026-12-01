@@ -418,4 +418,53 @@ TEST_CASE("sdl_gpu game shader: what RenderShaders lets go of, the device lets g
     CHECK_MESSAGE(Device().LoadedShaderCount() == 0, "[gg-forget-shaders] another World draws: every loaded shader let go");
 }
 
+TEST_CASE("sdl_gpu game shader: a reloaded shader (one asset, a new revision) draws its new pixels; the old one and its pipeline go") {
+    // render-pipeline declaration 20.3 point 6 (G1): the render World keys a game shader by (id, life, revision), so a
+    // reload is a new id; the old id, asked no more, is let go at the frame's end and by the device at its next frame.
+    MaterialCase c;
+    Device().ForgetShaders();
+    R::RenderShaders table;
+    const std::shared_ptr<const R::ShaderData> before = TestShaderData("test_material_tint");
+    const std::shared_ptr<const R::ShaderData> after = TestShaderData("test_material_swap");
+    REQUIRE((before != nullptr && after != nullptr));
+    R::ExtractedMaterial material = Tint(R::TextureId{}, {0.0F, 1.0F, 0.0F, 1.0F});
+    material.linear = R::ShaderId{};
+    const auto loaded = [&](const std::uint64_t revision, const R::ShaderData& data) {
+        return table.Loaded(R::ShaderKey{.asset = "shader.panel", .life = 1, .revision = revision}, &data, nullptr,
+                            R::ColourSpace::Encoded);
+    };
+    const auto frame = [&] {
+        R::RenderCommands commands;
+        commands.passes.push_back(On(std::nullopt, kBlue));
+        R::Pass3D scene = Scene();
+        scene.materials = {material};
+        Quad(scene, 0, 0, 8, 8, 0, kWhite);
+        commands.passes.push_back(std::move(scene));
+        Picture picture;
+        R::RenderFrameReceipt receipt;
+        auto captured = Device().Capture(c.textures.Pending(), {}, commands, table, kSize, picture.tally, receipt);
+        REQUIRE(static_cast<bool>(captured));
+        picture.image = std::move(*captured);
+        return picture;
+    };
+    constexpr R::Color8 kGreen{0, 255, 0, 255};
+    constexpr R::Color8 kMagenta{255, 0, 255, 255};
+    material.encoded = loaded(1, *before);
+    const Picture first = frame();
+    const std::size_t pipelines = Device().PipelineCount();
+    CHECK_MESSAGE((first.Near(0, 0, 8, 8, kGreen) && Device().LoadedShaderCount() == 1), "[gr-before] the shader before the reload drawn");
+    table.EndFrame();
+    const R::ShaderId old = material.encoded;
+    material.encoded = loaded(2, *after);
+    const Picture reloaded = frame();
+    CHECK_MESSAGE((material.encoded != old && reloaded.Near(0, 0, 8, 8, kMagenta)),
+                  "[gr-after] the reloaded shader's own pixels, under a new id");
+    table.EndFrame();  // the old id was not asked this frame: let go
+    CHECK(!table.DataOf(old));
+    static_cast<void>(frame());
+    CHECK_MESSAGE((Device().LoadedShaderCount() == 1 && Device().PipelineCount() == pipelines),
+                  "[gr-released] the device let go of the old shader and its pipeline at its next frame");
+    Device().ForgetShaders();
+}
+
 } // namespace GYO::Plugins::SDLGPU
