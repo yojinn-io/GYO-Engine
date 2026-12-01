@@ -10,6 +10,12 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 option(BUILD_TESTING "Build centralized engine and project tests" OFF)
 option(GYO_BUILD_EXAMPLES "Build the programs under examples/" ${BUILD_TESTING})
 option(GYO_ENABLE_PACKAGING "Generate product manifests and acceptance contracts" OFF)
+# The OS layer's FileWatch (inotify, FSEvents, ReadDirectoryChangesW and the
+# polling fallback) and so asset hot reload (render-pipeline declaration
+# section 20). Off by default, on in the dev preset (and test and ci-<os>,
+# which inherit it), as Bevy's file_watcher is in its dev collection; releases
+# set it off explicitly. Off: FileWatch::Open is Unsupported.
+option(GYO_FILE_WATCH "Build file watching (asset hot reload) for development" OFF)
 set(GYO_PLUGINS "" CACHE STRING
     "Plugins to build besides those the configured products carry: config/plugins.csv names, or ALL")
 include(CTest)
