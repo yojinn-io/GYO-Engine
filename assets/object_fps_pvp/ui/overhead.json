@@ -1,7 +1,9 @@
 {
-  "version": 1,
+  "version": 2,
   "head_clearance_metres": 0.35,
-  "name": { "text_pixels": 18, "color": [1.0, 1.0, 1.0] },
+  "name": { "text_pixels": 18, "color": [1.0, 1.0, 1.0],
+            "aim": { "linger_seconds": 0.3, "fade_seconds": 0.2 },
+            "scale": { "full_metres": 10.0, "min_scale": 0.6 } },
   "bar": { "width_pixels": 72, "height_pixels": 6, "gap_pixels": 4, "back_color": [0.0, 0.0, 0.0], "back_alpha": 0.55,
            "fill_color": [0.95, 0.95, 0.95], "low_color": [0.95, 0.25, 0.2] },
   "engaged": { "low_health": 0.3, "hold_seconds": 3.0, "fade_seconds": 1.0 }
