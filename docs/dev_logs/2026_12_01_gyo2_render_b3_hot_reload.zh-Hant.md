@@ -36,7 +36,10 @@ Owner：渲染管線線 B3 的卡片。分支 `claude/gyo2-render-b3`（從 `gyo
 
 - 第一輪（run 46635626756，只有 OS 層與 CI）：三平台 `os.header_hygiene` 失敗（新標頭沒登記）；Windows `os.file_watch` 逾時（當時的測試沒有等待上限）。
 - 第二輪（run 46643792678）：hygiene 修好；Windows 只剩「大量寫入觸發溢位」20 秒內沒有 rescan，其餘監看的案都過；macOS 的 CI 上 FSEvents 送來 `Open` 之前寫的檔的事件（多出重載）。兩者的處理在宣告 20.13。
-- 第三輪（run 46653905786，head `4f523205`）：見最後的回報（本檔寫時 linux-x64、windows-x64 還在跑；macos-arm64 在「Provision the pinned toolchain」失敗：runner 上沒有固定的 Xcode 16.4，和本批無關，等 run 結束重跑）。
+- 第三輪（run 46653905786，head `4f523205`）：Windows 全過；linux-x64 測試全過但警告計數失敗（OFF 的 `core` 建置：`WatchTests.cpp` 的 `{true}` 少欄位、`CheckWatchCounts` 在 OFF 沒人用；本機的 Linux 只建了 ON），`21eb0b41` 修；macos-arm64 在「Provision the pinned toolchain」失敗（runner 上沒有 Xcode 16.4）。修完在 Linux 主機自己建一次 `core`（OFF）：本批的警告沒有了（只剩既有的 `TextContext.cpp` `-Wmaybe-uninitialized`），OFF 下 os／asset／world_asset 13 個測試通過。
+- 第四輪（run 46665460319，head `21eb0b41`）：linux-x64、windows-x64 全過；macos-arm64 重跑後只壞一案——`world_asset.watch` 的「catalog 外的改動」：FSEvents 送了 `Open` 之前寫的 `a/one.txt`，`Reload` 被呼叫（戳記相同、沒換值），判定寫的是 `reloads == 0`。要守的是「值沒換」，`8854c871` 改成 `reloadsReplaced` 與 `revision`，同類的「套用點才開始」案也改成比前後的差；Mac 本機連跑 10 次通過。這一輪的 macOS 上「監看關掉的 OS 層建置」與警告計數都通過。
+- 第五輪（run 46680877780，head `8854c871`）：windows-x64 通過；linux-x64 的「關掉後執行緒結束」一次時好時壞（`pthread_join` 回來的瞬間 `/proc/self/task` 還列著那條執行緒），`4b00720f` 改成 5 秒內等回原數；macos-arm64 沒拿到 runner（0 個步驟、15 分鐘後取消）。
+- 第六輪（run 46690388523，head `4b00720f`）：**linux-x64、windows-x64 通過**；macos-arm64 兩次都沒拿到 runner 就取消（同時段別的分支 `gyo2-weapon-switch` 的 macOS job 也是 0 個步驟取消：runner 端排不到）。**合併前要再跑一次 macOS**。
 
 ## 突變
 
@@ -68,4 +71,4 @@ Owner：渲染管線線 B3 的卡片。分支 `claude/gyo2-render-b3`（從 `gyo
 - Windows 的原生後端只由 L1 驗；Windows 上「根被刪」的案排除（目錄有開著的 handle 時是 delete-pending）。
 - `world_ui` 的字型以 id 為鍵，字型檔重載後 UI 照舊用舊字型（交主會話排後續）。
 - （id、life、revision）抽成一個值型別（純粹 Code Review M6）交主會話排後續。
-- macOS 的 L1 第三輪因 runner 沒有 Xcode 16.4 失敗，重跑的結果見回報。
+- macOS 的 L1 在最後的 head 沒跑到（runner 排不到）；最後一次跑完的 macOS（head `21eb0b41`）只壞一案，已修並在本機驗過。
