@@ -162,7 +162,10 @@ TEST_CASE("watch: a change to a file outside the catalog is ignored; a removed o
 
     content.WriteFile("notes/unlisted.txt", "x");
     FramesUntil(p, [&] { return WatchOf(p).Counts().ignored > 0; }, "the unlisted change ignored");
-    CHECK(StoreOf(p).Counts().reloads == 0);
+    // No value replaced. (FSEvents may also report a/one.txt, written before the watch opened: that reload finds
+    // the file's stamp unchanged and reads nothing.)
+    CHECK(StoreOf(p).Counts().reloadsReplaced == 0);
+    CHECK(ViewOf(p, "W").Revision(handle) == 1);
 
     std::filesystem::remove(std::filesystem::path(content.Root()) / "a/one.txt");
     FramesUntil(p, [&] { return !ViewOf(p, "W").ReloadFailures().empty(); }, "the reload failure");
@@ -184,13 +187,15 @@ TEST_CASE("watch: a change taken at the apply point starts its reload there, nev
     HeldOf(p, "W").handles.push_back(handle);
     FramesUntil(p, [&] { return TextOf(ViewOf(p, "W"), handle) == "one"; }, "the first value");
 
+    const std::uint64_t before = StoreOf(p).Counts().reloadsReplaced;
     ReplaceFile(content, "a/one.txt", "two");
     // No apply point runs for a while: whatever the OS reported waits in the watch's queue.
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds{300};
     while (std::chrono::steady_clock::now() < until) std::this_thread::yield();
-    CHECK(StoreOf(p).Counts().reloads == 0);
-    FramesUntil(p, [&] { return StoreOf(p).Counts().reloads > 0; }, "the reload at an apply point");
-    CHECK(StoreOf(p).Counts().reloadsQueued == 1);
+    CHECK(StoreOf(p).Counts().reloadsReplaced == before);
+    CHECK(TextOf(ViewOf(p, "W"), handle) == "one");
+    FramesUntil(p, [&] { return TextOf(ViewOf(p, "W"), handle) == "two"; }, "the reload at an apply point");
+    CHECK(StoreOf(p).Counts().reloadsReplaced == before + 1);
 }
 
 TEST_CASE("watch: a rescan compares stamps on the executor and reloads at the next apply point") {
