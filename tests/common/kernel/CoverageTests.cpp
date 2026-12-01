@@ -9,6 +9,7 @@
 // runs it; the variable or System names are what the mutation catalog expects.
 
 #include "KernelTestSupport.hpp"
+#include "RegistryFingerprint.hpp"
 
 #include <type_traits>
 
@@ -28,8 +29,6 @@ SystemResult WriteA(Query<Write<SharedA>>) { return Ok(); }
 SystemResult ReadA(Query<Read<SharedA>>) { return Ok(); }
 SystemResult ReadB(Query<Read<SharedB>>) { return Ok(); }
 SystemResult Nothing() { return Ok(); }
-SystemResult InsertA(CommandsFor<Inserts<SharedA>, Removes<>>) { return Ok(); }
-SystemResult FilterWithA(Query<Write<SharedB>, With<SharedA>>) { return Ok(); }
 SystemResult EditWorld(ExclusiveWorld<>) { return Ok(); }
 SystemResult ReadMarker(Query<Read<TestMarker>>) { return Ok(); }
 SystemResult ExtractPos(Extract<Read<TestPos>>) { return Ok(); }
@@ -257,13 +256,13 @@ TEST_CASE("J-18: the Registry fingerprint sees every field") {
     KERNEL_REQUIRE_OK(base);
     KERNEL_REQUIRE_OK(renamed);
     KERNEL_REQUIRE_OK(added);
-    CHECK(base.registry->Frozen().RegistryFingerprint() != renamed.registry->Frozen().RegistryFingerprint());
-    CHECK(base.registry->Frozen().RegistryFingerprint() != added.registry->Frozen().RegistryFingerprint());
+    CHECK(RegistryFingerprintOf(base.registry->Frozen()) != RegistryFingerprintOf(renamed.registry->Frozen()));
+    CHECK(RegistryFingerprintOf(base.registry->Frozen()) != RegistryFingerprintOf(added.registry->Frozen()));
     for (const std::string field : {"hook access"}) {
         CAPTURE(field);
         Built changed = Variant(false, false, field);
         KERNEL_REQUIRE_OK(changed);
-        CHECK(changed.registry->Frozen().RegistryFingerprint() != base.registry->Frozen().RegistryFingerprint());
+        CHECK(RegistryFingerprintOf(changed.registry->Frozen()) != RegistryFingerprintOf(base.registry->Frozen()));
     }
 }
 
@@ -290,26 +289,4 @@ TEST_CASE("J-12: a run condition cannot be written by hand (its access comes fro
     CHECK(condition.Name() == "ResIsSet");
     CHECK(condition.Resolver() != nullptr);
 }
-
-// ---- B5: the judged ratio uses the plan's definition; the extended one is printed beside it
-
-TEST_CASE("Plan export: a deferred write and a With are not dataflow by the plan's definition, but are in the extended one") {
-    Built built = FinishOne([](Registrar& r) {
-        SharedData(r);
-        r.AddSystem<&InsertA>(Sys("Defer", Sim({"See"})));
-        r.AddSystem<&ReadA>(Sys("See", Sim()));
-        r.AddSystem<&WriteA>(Sys("Writer", {At("FixedUpdate", "Present", {"Filter"})}));
-        r.AddSystem<&FilterWithA>(Sys("Filter", {At("FixedUpdate", "Present")}));
-    });
-    KERNEL_REQUIRE_OK(built);
-    const Plan& plan = *built.registry->Frozen().PlanOf("FixedUpdate");
-    REQUIRE(plan.declaredEdges.size() == 2);
-    CHECK(plan.NonDataflowEdges() == 2);
-    CHECK(plan.NonDataflowEdgesExtended() == 0);
-    const std::string report = built.registry->Frozen().ExportPlans();
-    CHECK(report.find("non_dataflow_edges 2/2 100%") != std::string::npos);
-    CHECK(report.find("non_dataflow_edges_extended 0/2 0%") != std::string::npos);
-    CHECK(report.find("edge Defer -> See non-dataflow extended=dataflow") != std::string::npos);
-}
-
 

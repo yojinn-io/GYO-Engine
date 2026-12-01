@@ -13,6 +13,7 @@
 // expect that tag (docs/architecture/plans/kernel/scripts/mutations.json, ids msg-).
 
 #include "WorldTestSupport.hpp"
+#include "RegistryFingerprint.hpp"
 
 #include <cstdint>
 #include <string>
@@ -527,7 +528,7 @@ TEST_CASE("J-18: a message type's capacity changes the Registry fingerprint") {
     const Built b4 = build(4);
     KERNEL_REQUIRE_OK(b3);
     KERNEL_REQUIRE_OK(b4);
-    CHECK_MESSAGE(b3.registry->Frozen().RegistryFingerprint() != b4.registry->Frozen().RegistryFingerprint(),
+    CHECK_MESSAGE(RegistryFingerprintOf(b3.registry->Frozen()) != RegistryFingerprintOf(b4.registry->Frozen()),
                   "[msg-capacity-registry-fp] the capacity is not in the Registry fingerprint");
 }
 

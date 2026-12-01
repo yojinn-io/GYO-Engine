@@ -82,7 +82,7 @@ class GuardTree(unittest.TestCase):
 
     def test_o3_every_plan_and_system_call_name_is_reported(self):
         for text, needle in (("auto p = r.Plans();", "Plans("), ("auto q = r.PlanOf(\"Main\");", "PlanOf("),
-                             ("auto e = r.ExportPlans();", "ExportPlans("), ("for (auto& s : plan.steps) {}", ".steps"),
+                             ("for (auto& s : plan.steps) {}", ".steps"),
                              ("auto k = StepKind::System;", "StepKind"), ("using I = InvokerOf<int>;", "InvokerOf"),
                              ("f.CallFunction();", "CallFunction"), ("f.CallLambda();", "CallLambda")):
             with self.subTest(text=text):

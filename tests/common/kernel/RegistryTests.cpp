@@ -6,6 +6,7 @@
 // once, instead of asserting when the System is made.
 
 #include "KernelTestSupport.hpp"
+#include "RegistryFingerprint.hpp"
 
 namespace {
 
@@ -38,7 +39,7 @@ void Schedules(Registrar& r) {
 // this order). Same value on linux-x64, windows-x64 and macos-arm64
 // (declaration judgement 4); gyo_kernel_tests_reversed checks it too (link order).
 inline constexpr const char* kJ18RegistryGolden =
-    "9:861f304b48c918a4f3517820aacb849ff263c8f8363eb79032a0bc81cd49c829";
+    "3d370f83d05c46a6c6d1f62ec97659df462bc5f95d78c57914bffc497429742a";
 
 TEST_CASE("J-18: ids follow the Host's plugin order and the order inside each plugin") {
     Built built = Finish({{"movement", Movement}, {"life", Life}, {"host", [](Registrar& r) {
@@ -60,9 +61,8 @@ TEST_CASE("J-18: ids follow the Host's plugin order and the order inside each pl
     REQUIRE(frozen.SystemNamed("ReadPos") != nullptr);
     CHECK(frozen.SystemNamed("ReadPos")->registrationSeq == 0U);
     CHECK(frozen.SystemNamed("WriteHealth")->registrationSeq == 1U);
-    MESSAGE("J-18 registry fingerprint: " << frozen.RegistryFingerprint().Text());
-    CHECK(frozen.RegistryFingerprint().Text() == kJ18RegistryGolden);
-    CHECK(frozen.RegistryFingerprint().version == 9U);
+    MESSAGE("J-18 registry fingerprint: " << RegistryFingerprintOf(frozen));
+    CHECK(RegistryFingerprintOf(frozen) == kJ18RegistryGolden);
 }
 
 TEST_CASE("J-18: swapping two plugins gives ids in the new order") {
@@ -77,7 +77,7 @@ TEST_CASE("J-18: swapping two plugins gives ids in the new order") {
     CHECK(frozen.MessageIdOf<TestOtherEvent>() == 0U);
     Built original = Finish({{"movement", Movement}, {"life", Life}, {"host", Schedules}});
     KERNEL_REQUIRE_OK(original);
-    CHECK(original.registry->Frozen().RegistryFingerprint() != frozen.RegistryFingerprint());
+    CHECK(RegistryFingerprintOf(original.registry->Frozen()) != RegistryFingerprintOf(frozen));
 }
 
 TEST_CASE("J-18: a type key used before registration does not change ids") {
@@ -96,7 +96,7 @@ TEST_CASE("J-18: two Finishes of the same plugin list give the same fingerprint"
     Built b = Finish({{"movement", Movement}, {"life", Life}, {"host", Schedules}});
     KERNEL_REQUIRE_OK(a);
     KERNEL_REQUIRE_OK(b);
-    CHECK(a.registry->Frozen().RegistryFingerprint() == b.registry->Frozen().RegistryFingerprint());
+    CHECK(RegistryFingerprintOf(a.registry->Frozen()) == RegistryFingerprintOf(b.registry->Frozen()));
 }
 
 // The two fields v8-arch-gyo2-kernel-subtract-structure added to the Registry
@@ -125,7 +125,7 @@ TEST_CASE("J-18: the Registry fingerprint sees threadBound") {
     const Built bound = BoundOrNot(true);
     KERNEL_REQUIRE_OK(plain);
     KERNEL_REQUIRE_OK(bound);
-    CHECK_MESSAGE(plain.registry->Frozen().RegistryFingerprint() != bound.registry->Frozen().RegistryFingerprint(),
+    CHECK_MESSAGE(RegistryFingerprintOf(plain.registry->Frozen()) != RegistryFingerprintOf(bound.registry->Frozen()),
                   "J-18 threadBound: two Registries that differ only in ResourceOptions::threadBound have one fingerprint");
 }
 
@@ -134,7 +134,7 @@ TEST_CASE("J-18: the Registry fingerprint sees annotatedWrites") {
     const Built listed = Editing<&EditsListingOther>();
     KERNEL_REQUIRE_OK(none);
     KERNEL_REQUIRE_OK(listed);
-    CHECK_MESSAGE(none.registry->Frozen().RegistryFingerprint() != listed.registry->Frozen().RegistryFingerprint(),
+    CHECK_MESSAGE(RegistryFingerprintOf(none.registry->Frozen()) != RegistryFingerprintOf(listed.registry->Frozen()),
                   "J-18 annotatedWrites: ExclusiveWorld<> and ExclusiveWorld<Writes<R>> give one fingerprint");
 }
 
