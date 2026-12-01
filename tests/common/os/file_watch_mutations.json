@@ -1,0 +1,160 @@
+{
+ "version": 1,
+ "description": "Declared mutants of FileWatch (render-pipeline declaration section 20, v8-arch-gyo2-render-b3; os.md DI 12 as 20.6 writes it). One per independently wrong decision (tests/common/mutation/README.md). Linux's native backend (inotify) is the one mutated here; the mutation host is Linux. Not added, kept to review (20.5): an overflow that does not set rescan (IN_Q_OVERFLOW cannot be made on the host; Windows' case runs in L1), a watch whose thread is not stopped (a detached thread is not seen from outside without a race), and an OFF build whose Open succeeds or that still builds a native backend (the OFF build is not the mutation build; Apple's link check and the OFF case run in L1).",
+ "mutants": [
+  {
+   "id": "fw-not-recursive",
+   "what": "DI 12: inotify watches only the root; a directory there before Open is not watched",
+   "guards": [
+    "os DI 12",
+    "render-pipeline-declaration 20 O1"
+   ],
+   "file": "engine/core/os/src/sys/linux/FileWatch.cpp",
+   "find": "            (void)WatchTree(relative.empty() ? *name : relative + \"/\" + *name);\n",
+   "replace": "",
+   "target": "gyo_os_file_watch_tests",
+   "cases": "file_watch: both backends*",
+   "expect": "\\[waited\\]\\ old/inner\\.txt\\ Changed"
+  },
+  {
+   "id": "fw-rename-in-not-reported",
+   "what": "DI 12: a file renamed in (the assembler's atomic replace) is not reported",
+   "guards": [
+    "os DI 12",
+    "render-pipeline-declaration 20 O1"
+   ],
+   "file": "engine/core/os/src/sys/linux/FileWatch.cpp",
+   "find": "        if ((event.mask & (IN_CLOSE_WRITE | IN_MOVED_TO)) != 0) {\n            queue_->Changed(path);",
+   "replace": "        if ((event.mask & IN_CLOSE_WRITE) != 0) {\n            queue_->Changed(path);",
+   "target": "gyo_os_file_watch_tests",
+   "cases": "file_watch: both backends*",
+   "expect": "\\[waited\\]\\ kept\\.txt\\ Changed"
+  },
+  {
+   "id": "fw-moved-dir-not-walked",
+   "what": "DI 12: a directory renamed in gets a watch but its files are not reported",
+   "guards": [
+    "os DI 12",
+    "render-pipeline-declaration 20 O1"
+   ],
+   "file": "engine/core/os/src/sys/linux/FileWatch.cpp",
+   "find": "                ReportFilesUnder(std::filesystem::path(root_), path, *queue_);\n",
+   "replace": "",
+   "target": "gyo_os_file_watch_tests",
+   "cases": "file_watch: a directory renamed in*",
+   "expect": "\\[waited\\]\\ moved/a\\.txt\\ and\\ moved/inner/b\\.txt\\ Changed"
+  },
+  {
+   "id": "fw-last-kind-not-kept",
+   "what": "DI 12: one entry per path keeps the first kind, not the last",
+   "guards": [
+    "os DI 12",
+    "render-pipeline-declaration 20 O1"
+   ],
+   "file": "engine/core/os/src/common/FileWatch.cpp",
+   "find": "    changes_.insert_or_assign(std::move(path), FileChangeKind::Removed);",
+   "replace": "    changes_.emplace(std::move(path), FileChangeKind::Removed);",
+   "target": "gyo_os_file_watch_tests",
+   "cases": "file_watch: the queue keeps*",
+   "expect": "drain\\.changes\\[0\\]\\ ==\\ OS::FileChange\\{\"a\\.txt\",\\ OS::FileChangeKind::Removed\\}"
+  },
+  {
+   "id": "fw-rescan-not-cleared",
+   "what": "DI 12: a drain's rescan stays set for every later drain",
+   "guards": [
+    "os DI 12",
+    "render-pipeline-declaration 20 O1"
+   ],
+   "file": "engine/core/os/src/common/FileWatch.cpp",
+   "find": "    drain.rescan = rescan_.exchange(false, std::memory_order_acq_rel);",
+   "replace": "    drain.rescan = rescan_.load(std::memory_order_acquire);",
+   "target": "gyo_os_file_watch_tests",
+   "cases": "file_watch: the queue keeps*",
+   "expect": "CHECK_FALSE\\(\\ queue\\.Take\\(\\)\\.rescan\\ \\)"
+  },
+  {
+   "id": "fw-changes-after-failure",
+   "what": "DI 12: changes still come after the watch stopped",
+   "guards": [
+    "os DI 12",
+    "render-pipeline-declaration 20 O1"
+   ],
+   "file": "engine/core/os/src/common/FileWatch.cpp",
+   "find": "    std::lock_guard lock(mutex_);\n    if (failure_) return;\n    changes_.insert_or_assign(std::move(path), FileChangeKind::Changed);",
+   "replace": "    std::lock_guard lock(mutex_);\n    changes_.insert_or_assign(std::move(path), FileChangeKind::Changed);",
+   "target": "gyo_os_file_watch_tests",
+   "cases": "file_watch: a failure stays*",
+   "expect": "CHECK\\(\\ first\\.changes\\.empty\\(\\)\\ \\)"
+  },
+  {
+   "id": "fw-failure-not-kept",
+   "what": "DI 12: a stopped watch is not reported (Drain carries no failure)",
+   "guards": [
+    "os DI 12",
+    "render-pipeline-declaration 20 O1"
+   ],
+   "file": "engine/core/os/src/common/FileWatch.cpp",
+   "find": "    if (!failure_) failure_ = std::move(failure);",
+   "replace": "    (void)failure;",
+   "target": "gyo_os_file_watch_tests",
+   "cases": "file_watch: a root removed*",
+   "expect": "\\[waited\\]\\ the\\ watch's\\ failure"
+  },
+  {
+   "id": "fw-polling-ignores-size",
+   "what": "DI 12: polling compares the modification time only",
+   "guards": [
+    "os DI 12",
+    "render-pipeline-declaration 20 O1"
+   ],
+   "file": "engine/core/os/src/common/PollingFileWatch.cpp",
+   "find": "if (found == last_.end() || !(found->second == seen)) queue_->Changed(path);",
+   "replace": "if (found == last_.end() || found->second.modified != seen.modified) queue_->Changed(path);",
+   "target": "gyo_os_file_watch_tests",
+   "cases": "file_watch: polling sees*",
+   "expect": "\\[waited\\]\\ a\\.txt\\ Changed"
+  },
+  {
+   "id": "fw-polling-ignores-time",
+   "what": "DI 12: polling compares the size only",
+   "guards": [
+    "os DI 12",
+    "render-pipeline-declaration 20 O1"
+   ],
+   "file": "engine/core/os/src/common/PollingFileWatch.cpp",
+   "find": "if (found == last_.end() || !(found->second == seen)) queue_->Changed(path);",
+   "replace": "if (found == last_.end() || found->second.size != seen.size) queue_->Changed(path);",
+   "target": "gyo_os_file_watch_tests",
+   "cases": "file_watch: polling sees*",
+   "expect": "\\[waited\\]\\ a\\.txt\\ Changed"
+  },
+  {
+   "id": "fw-fuse-native",
+   "what": "DI 12: Auto keeps the native backend on FUSE and virtiofs (no notifications arrive there)",
+   "guards": [
+    "os DI 12",
+    "render-pipeline-declaration 20 O1"
+   ],
+   "file": "engine/core/os/src/common/FileSystemPolling.cpp",
+   "find": "    0x65735546, // FUSE_SUPER_MAGIC: FUSE and virtiofs\n",
+   "replace": "",
+   "target": "gyo_os_file_watch_tests",
+   "cases": "file_watch: which file systems*",
+   "expect": "LinuxFileSystemNeedsPolling\\(polled\\)"
+  },
+  {
+   "id": "fw-not-a-directory",
+   "what": "DI 12: a root that is a file is not refused as InvalidPath",
+   "guards": [
+    "os DI 12",
+    "render-pipeline-declaration 20 O1"
+   ],
+   "file": "engine/core/os/src/common/FileWatch.cpp",
+   "find": "    if (status->kind != Files::FileKind::Directory) {",
+   "replace": "    if (false) {",
+   "target": "gyo_os_file_watch_tests",
+   "cases": "file_watch: a root that is missing*",
+   "expect": "file\\.error\\(\\)\\.code\\ ==\\ OS::OSErrorCode::InvalidPath"
+  }
+ ]
+}
