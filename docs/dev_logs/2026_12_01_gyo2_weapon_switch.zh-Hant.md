@@ -56,7 +56,7 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
 - 突變（D184：新的、`find` 在改動範圍、殺它的測試被改；`build/evidence/gyo2-weapon-switch/mutant-selection2.txt`、`mutations-run2.log`）：`af95d169` 上 51／51 killed。其中這批新加 18 條（`pvp-ws-*`），`find` 因這批改動而更新的舊突變 15 條（意圖不變）。
   - 第一輪（`e577a4c8`，46 條）的結果：43 killed；`pvp-ws-hide-fires`、`pvp-ws-busy-select` 是「失敗了但訊息不對」（前者先被 `[ws-hide-no-reload]` 抓到、後者失敗的那兩行 CHECK 沒帶標籤），`pvp-ws-grip-unscaled` 存活（期望值也經過被突變的函式）。三件都改了（expect、標籤、期望值改成獨立組出），第二輪全部 killed。
   - PR 線合併前的完整重跑（目錄全部約 500 條）沒有跑。
-- L1：第一次（`af95d169`，run 46620618834）：macos-arm64、windows-x64 success；linux-x64 的測試全過（273／3／14／242），但警告門檻失敗——gcc-14 對 `SwitchTests.cpp:118-119` 報 `-Wdangling-reference`（`RulesOf` 收暫時字串、回傳參考）。改成回傳值後重跑：（填）
+- L1：第一次（`af95d169`，run 46620618834）：macos-arm64、windows-x64 success；linux-x64 的測試全過（273／3／14／242），但警告門檻失敗——gcc-14 對 `SwitchTests.cpp:118-119` 報 `-Wdangling-reference`（`RulesOf` 收暫時字串、回傳參考）。改成回傳值後重跑（`ea3bbbdc`，run 46629756512）：linux-x64（含警告門檻）、macos-arm64 success；windows-x64 第一次在「準備工具鏈與 compiler cache」那一步下載 sccache v0.18.0 失敗（`Invoke-WebRequest`，已知的偶發），`gh run rerun --failed` 後 success；CI gate success。
 
 ## 改判定的檢證
 
