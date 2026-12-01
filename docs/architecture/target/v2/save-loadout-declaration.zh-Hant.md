@@ -843,6 +843,11 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
 - **實作順序**：#406 的 K1～K5 排進第 3 步（聯機）：K1 Match（空座位、`Depart`、`seat` 表）→ K2 Client（`ResumeMatch`、`entry`、主動離開、`client.json`）→ K3 `matchId`、座位 log → K4 文件與突變 → K5 實測 `hold_seconds`（**Linux 主機可用後**，`-save-loadout-keep-seat-approved`；實機：Client 在 Windows 與 macOS arm64、Match 在 Linux 主機；跑之前照 `warn-before-heavy-local-runs` 先說影響）。模型／檔位：K1～K3 Opus／high、K4～K5 Opus／medium；收尾的純粹 Code Review Fable／high。
 - **估時**：#406 估 K1～K5 約 2.5～3 天，扣掉本批原本要做、被取代的（離場刪物品、空手入座的分支與測試，約 0.25 天）→ **淨增約 2.25～2.75 天**；本批合計約 8.25～8.75 天（第 10 節）。
 - **K5 的前提**：Linux 主機可用後（使用者 2026-12-01「Linux的任務推後」）；現在 SSH 拒絕連線（第 16 節）。
+- **K5 現在能不能做（2026-12-01，主機已開機後的判斷）：不能，照原排程放在第 3 步、K1～K3 之後。** 依據（gyo2 `origin/gyo2` 的程式）：
+  1. #406 第 9.4 節量的是 Match 端「`PeerDisconnected` → 同一 userId 的新連線接手空座位」的間隔 `gap`，讀的是 `SeatPlayers` 在「座位空出」與「接手空座位」寫的兩行 log——那兩行是 K3 加的，現在沒有。
+  2. 現在的 Match 在連線結束時刪掉角色（`PvpWorld.cpp:856` 的 `despawn.Entity(player)`），沒有空座位可接手；兩種情境（當掉重開、斷網 15 秒）要的自動重連 `ResumeMatch` 是 K2，現在也沒有（`grep` `vacant`／`ResumeMatch` 在 `games/object_fps_pvp/src` 零命中）。
+  3. 量測的 Client 機器是 Windows 與 macOS arm64（#406 第 9.4 節）；本卡在 Intel Mac 上，那兩台由使用者操作或另排。
+  用現在的程式量「Client 啟動 → `--connect` 握手完成」只能當當掉重開那條路其中一段的參考，不是第 9.4 節的 `gap`（不含空座位接手、不含 `ResumeMatch`、沒有兩行 log 的時間點），不能拿來定 `hold_seconds`，所以沒有量。
 - **`hold_seconds` 在實測前怎麼填**：#406 第 4.3 節寫「實作與測試期間的測試用自己的值（測試的輸入資料），出貨的值在合併前那一步照第 9.4 節的實測寫進檔」。測試照這條給自己的值；**出貨的 `rules/seat_*.json` 在 K5 之前要放什麼值，宣告沒寫**——做到要建這個檔的那一步（K1）時停下來問，不自己編數字。
 
 ### 17.11 測試與突變
