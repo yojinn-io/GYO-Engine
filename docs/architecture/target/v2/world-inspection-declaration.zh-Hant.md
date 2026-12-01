@@ -430,3 +430,20 @@ v8-arch-gyo2-maintenance-channel-module
 | 設計 N1（WI-2 只比大小） | 採用：比每張 Plan 每一步的名字與 System |
 | 設計 N2、N5 | 列在 15.1（D3、D5） |
 | 純粹 N6～N10 | 不採用（本批）：`kContract` 的名字、`Installed()` 的補償由 Logging 提供、`ObserverInfo::id` 的意思由 Kernel 分類、檔案拆分、案例名的代號。`ObserverInfo::id` 一題轉主會話記待辦（讀取面） |
+
+### 15.4 Q7 B 實作後的審查：前提錯了，交回重判
+
+Q7 B 實作（`7f61c63a`）後的兩份差分審查（設計審查 Opus／high：blocker 1／should 3／nit 3；純粹 Code Review Fable／high：blocker 0／should 5／nit 3）同一個指摘：
+
+- **本卡給 B 的說明寫錯了。** 15.2 寫「`KernelSettings` 不會變」，但 Kernel 的契約是 Host、System（`ResMut`）、hook、run condition、`ExclusiveWorld` 都可以隨時讀寫它（`engine/ecs/kernel/include/engine/kernel/Registry.hpp:455-461`）；它和計數一樣，是送出那一刻的取樣。只有 `dynamic_insert`（建構時的 `WorldOptions`，只有 const 讀取，`World.hpp:169`）真的不變。
+- **時機也不對。** `Inspect` 登記的 prepare 是登記單位的 prepare，排在作者的 `WorldDescription::prepare` 之前（`engine/orchestration/src/Product.cpp:500-505`）；作者照常在自己的 prepare 設 `KernelSettings`，建好時那份快照讀不到。
+- **剩下的 `world` 快照只有一筆記錄**，觸發與版本都和 `registry` 快照相同，獨立的一種 `kind` 換不到東西。
+
+使用者選 B 的前提（「只留不會變的設定」）不成立，本卡不自己改，交使用者重判（**Q7'**）：
+- **A. 只留 `dynamic_insert`，併進 `registry` 快照當一個 section；`world` 這種快照拿掉；`KernelSettings` 和計數一樣，等定期送的觸發點一起加（推薦）。** 理由：照使用者的判準只有它合格；少一種 `kind`、一個函式與一份框架（`no-shit-mountain`）。
+- B. 保留 `KernelSettings`，給它自己的變更偵測（記上次送的值，「出」時比對，不同就重送）。代價：多一套觸發機制，超出 A' 與 Q1～Q6 的範圍。
+- C. `world` 快照整個拿掉，`dynamic_insert` 也等觸發點一起處理。
+
+不論選哪個，同時處理的（不必另問）：`Inspect.hpp` 頂端還寫著「its counters」；「設定在」的測試要用非預設值（`dynamicInsert = false` 等）而不是預設值比預設值；「計數不在」改成欄位全集的比對，不用舊名字清單；`kContract` 留在 1 的理由（這份形狀還沒離開本分支）寫進頁面。
+
+驗證（`7f61c63a`）：Linux `cpu|shader` 283／283、突變 7／7 killed；L1 dispatch run 46658797370 三平台 success、CI gate success。
