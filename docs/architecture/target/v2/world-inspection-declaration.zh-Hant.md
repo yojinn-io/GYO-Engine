@@ -374,3 +374,55 @@ v8-arch-gyo2-maintenance-channel-module
   - nit：輸出端預設等級（第 1 節）、佇列的主體、`initial_value` 沒有名字、`schema` 改名 `contract`、WI-2 不拉權威、Bevy 行號與 `flatten`、動態插入的時機、修訂 0 的舊句、2 小時的時間盒，都照改。
 - **動工前核准：使用者 2026-12-01，原話「#407 核准」（主會話轉來；HANDOFF `v8-arch-gyo2-world-inspection-approved`）。** 範圍：修訂 1 全文（head `0c1fd10a`），含第 12.2 節本卡自己判的各點，以及第 8 節「寫 Log 走既有入口 ④、LG-1 條文不改」（主會話同意本卡的判斷，使用者沒有另提意見）。本節這一行是核准後補記，宣告內容沒有改。
 - 實作：等 #402 合併；主會話通知後 `git fetch`＋`merge origin/gyo2`（不 rebase）再動工。
+
+## 15. 實作紀錄：和本宣告不同的地方、審查的處理（合併前核准用）
+
+實作在 #402 合併（`1631b8a8`）後，`git merge origin/gyo2`（`33380a6e`）再開始。本節是實作後補記，第 0～14 節不改寫。
+
+### 15.1 和本宣告不同的地方（合併前核准時請一起看）
+
+| # | 本宣告寫的 | 實作 | 理由 |
+|---|---|---|---|
+| D1 | 第 5.3 節表：`message_writer` 列 hook | 不列 hook；hook 寫的訊息看它的 `access`（`hook` 序號、`mode=write`、`kind=message`） | 讀取面的寫者清單只給 hook 的名字，名字不保證唯一；同一件事在 `access` 已有唯一的參照（設計審查 S4） |
+| D2 | 欄位 `source`（登記位置）；`order_edge` 的 `source` | 改名 `registered_at`；`order_source` | `source` 一詞三義（登記位置、relationship 的來源元件、順序的來源），正規化要靠欄位名分辨（純粹審查 S5）。`relationship` 的 `source`／`target` 照舊 |
+| D3 | WI-4：`source` 只留「檔名最後一段與行號」；golden 是 SHA-256 | 只留檔名；golden 改成可讀的文字檔 `tests/common/world_inspection/golden_registry.txt`，只比測試自己登記的紀錄（不含 Kernel 與編排層的，也不含 `id`、`n`、`records`） | 行號隨測試檔每次修改而動；雜湊失敗時看不出差在哪；Kernel 多登記一樣東西不該讓這個 Module 紅（兩份審查 S3／S6） |
+| D4 | 名字換 `seq` 由 Module 自己的表決定（墓碑不算） | 用 Kernel 的 `FrozenRegistry::SystemNamed` | 同一條規則不該有兩份（兩份審查 S1／S10）；突變 `wi-system-name-takes-tombstone` 退役，改成守接線的 `wi-system-referred-by-name` |
+| D5 | WI-1 的守法：編譯器＋設計審查 | 另加連結檢查 `gyo_expect_links`（只連 Kernel、Orchestration、Logging） | 守依賴方向（AGENTS §1-3），和 `world_logging` 同型（設計審查 N5） |
+| D6 | 送出的時機只在第 5.4 節 | Module 頁加 WI-7，兩條突變的 `guards` 指向它 | 宣告之後是歷史文件，規則要在頁面上（設計審查 N3） |
+| D7 | 第 4 節「膠水 0」 | Module 頁補記約 40 行的參照轉換，對應 Bevy 的 key→index | 設計審查 S2 |
+
+### 15.2 交使用者判的一題（合併前核准）
+
+**Q7 `world` 快照留不留計數**（兩份審查都指出：設計審查 S5、純粹審查 S1）。`world` 快照只在 World 建好時與登記表換版時送，那兩個時刻 `stamp`、`sync_epoch`、`rejected_*`、`entities` 幾乎都是 0；最需要計數的時候（跑了一段、出現 rejected）不會送。第 12.2 節是本卡自己判的「帶計數、不做週期送出」。
+- **A. 照現狀，寫明是取樣（推薦）。** Module 頁已寫「那一刻的取樣，不是即時值」。資料仍是 World 的公開讀取，讀者知道時刻（`version`、Logger 的時間）。要即時的計數另開一批定觸發點。
+- B. `world` 快照只留不會變的設定（`dynamic_insert`、`KernelSettings` 三項），計數拿掉。代價：Data Contract 少一塊，之後要計數再加回、升 `contract`。
+- C. 現在就加觸發點（週期或作者呼叫）。代價：超出 A' 與 Q1～Q6 的範圍，修訂 0 的 `worldEveryRounds` 就是因此拿掉的。
+
+### 15.3 兩份審查的處理
+
+- 設計審查（Opus／high；給宣告與 git 範圍 `33380a6e..e032a0dc`）：blocker 0／should 6／nit 5。
+- 純粹 Code Review（Fable／high；只給程式檔）：blocker 0／should 11／nit 10。
+
+| 指摘 | 處理 |
+|---|---|
+| 設計 S1、純粹 S10（名字→`seq` 的規則重複） | 採用（D4）。查不到時仍是 `GYO_ASSERT`：讀取面給的 System 名對不到活著的 System 是 Kernel 的不一致，屬程式錯誤（AGENTS §1-9） |
+| 設計 S2（膠水不是 0） | 採用（D7） |
+| 設計 S3、純粹 S6（golden 的耦合與不透明） | 採用（D3） |
+| 設計 S4、純粹 S4 一部分（`hook_name`） | 採用（D1）。純粹 S4 其餘：observer 用名字（observer 的名字唯一）、`extract_read` 用來源的 id（另一個 World 的快照給名字）照宣告；順序圖與平手只給名字是讀取面的形，Module 換成 `seq` 已解 |
+| 設計 S5、純粹 S1（`world` 快照的時機） | 交使用者（15.2 Q7） |
+| 設計 S6（dev_log、LG-1 例句） | 採用：logging 頁 LG-1 加一句（草稿）；dev_log 隨本批 |
+| 純粹 S2（多個輸出端時只有一個「送過」旗標） | 不改程式；Module 頁與標頭寫明：已有輸出端在收時，之後才收的另一個只拿得到下一份。要做到逐輸出端補送，得由 Logging 交出「誰在收」的資訊，超出本批 |
+| 純粹 S3（快照身分；重建後同版本再出現） | 不改程式；Module 頁寫明「同一個 `world` 與 `kind` 以最後一份為準」 |
+| 純粹 S5（欄位名一詞多義） | 部分採用（D2）。`kind` 在不同 section 各有一義、`name` 有時是參照對象，照宣告 Q4 的表，不改 |
+| 純粹 S7（沒有 Logger 的案例沒有斷言） | 不改：判定在 `world_inspection.silent`（`SilentProbe.cmake` 抓 stderr），和 Kernel、編排層的 `el-silent` 同型；突變 `wi-installed-not-asked` 由它殺 |
+| 純粹 S8（`Begin`／`Write` 靠呼叫順序） | 採用：改成 `Record(section, fill)` 與 `WriteSnapshot(…, body)` |
+| 純粹 S9、設計 N4（`Holder` 用字串分派） | 採用：改成 `Logging::Field` |
+| 純粹 S11（契約字彙沒有常數） | 不採用（本批）：Data Contract 寫在 Module 頁；要給工具引用的常數，等第一個工具出現時一起定 |
+| 純粹 N1（`"unknown"` 與假值） | 採用：`GYO_UNREACHABLE()` |
+| 純粹 N2（`WriteAccess` 重複） | 採用：收成一個 `emit` |
+| 純粹 N3（測試讀欄位不查型別） | 採用 |
+| 純粹 N4（版本寫死 +1） | 採用 |
+| 純粹 N5（沒用的 include；前置宣告 `WorldSetup`） | include 採用；前置宣告不採用——命名守衛 N1 不准在別的單位目錄打開 `GYO::Engine::Orchestration` |
+| 設計 N1（WI-2 只比大小） | 採用：比每張 Plan 每一步的名字與 System |
+| 設計 N2、N5 | 列在 15.1（D3、D5） |
+| 純粹 N6～N10 | 不採用（本批）：`kContract` 的名字、`Installed()` 的補償由 Logging 提供、`ObserverInfo::id` 的意思由 Kernel 分類、檔案拆分、案例名的代號。`ObserverInfo::id` 一題轉主會話記待辦（讀取面） |
