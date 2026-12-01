@@ -606,13 +606,16 @@ TEST_CASE("world: pickups: a Match and a Client: one E over the net acts once, t
 
 // Conservation (inventory-i2 declaration 7.1, [pu-conservation]): a Match and two Clients play a seeded random sequence
 // -- walking, looking, E, firing, reloading -- with the points coming back fast, and every step the Match's items are
-// where they may be and the nails add up. (A Client leaving is not played: what its player held is the disconnect
+// where they may be and the rounds (nails and rifle rounds) add up. (A Client leaving is not played: what its player held is the disconnect
 // batch's, #406, v8-arch-gyo2-i1-gap1-deferred.)
 TEST_CASE("world: pickups: conservation over a random play: each item in one place, slots its kinds, stacks in range, nails adding up") {
     Session session(2, 4, Training(), ShippedContent(), {}, 60, std::nullopt, nullptr, Sandbox(), {}, {});
     session.Frames(60);
     K::World& match = session.Match();
-    for (const K::EntityId point : {kGunPoint, kAmmoPointA, kAmmoPointB}) match.GetMut<PW::PickupPoint>(point)->respawn = PW::PickupRespawn{0.5};
+    // Every point of the scene (the Nailer and nails, the AK and rifle rounds): what the points place is all there is.
+    const std::vector<K::EntityId> points = match.Keys<PW::PickupPoint>();
+    REQUIRE(points.size() >= 3);
+    for (const K::EntityId point : points) match.GetMut<PW::PickupPoint>(point)->respawn = PW::PickupRespawn{0.5};
     const PW::GameRules& rules = *match.Resource<PW::GameRules>();
     // Nails the points have placed (a gun's magazine counts), by the item each placed.
     std::set<K::EntityId> placed;
@@ -625,7 +628,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
         return n;
     };
     const auto note = [&] {
-        for (const K::EntityId point : {kGunPoint, kAmmoPointA, kAmmoPointB}) {
+        for (const K::EntityId point : points) {
             const K::EntityId item = match.Get<PW::PickupSlot>(point)->item;
             if (item != 0 && placed.insert(item).second) placedRounds += rounds(item);
         }
@@ -732,7 +735,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
         REQUIRE_MESSAGE(now + shots == placedRounds, "[pu-conservation] (c) frame " << frame << ": " << now << " + " << shots << " vs " << placedRounds);
     }
     // Something happened: items were picked up and points placed again.
-    CHECK_MESSAGE(placed.size() > 3, "[pu-conservation] the points placed again: " << placed.size());
+    CHECK_MESSAGE(placed.size() > points.size(), "[pu-conservation] the points placed again: " << placed.size());
     // (f) Both Clients have what the Match has, each item where the Match has it.
     session.Frames(60);
     for (std::size_t i = 0; i < 2; ++i) {
