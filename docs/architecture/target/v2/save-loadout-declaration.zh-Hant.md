@@ -26,6 +26,8 @@
 
 修訂 10（2026-12-01）：**#406 併入對齊**（#406 head `6eef0154` 修訂 6；Q7 A，主會話轉告）。第 6.11 節的條目與秒數項都寫進正文：第 4 節的斷線列、第 6.3 節（`entry` 在上繳前寫、放棄重送進 `ResumeMatch`、接手等 R 確認、已放棄 → `Depart`、已結算 → 重送 `CarriedOut`、斷線不刪）、第 6.4 節重寫、第 6.5 節（拿掉 `fromHandIn`）、第 8.1、8.2、12.1 節。新增第 17 節（併入的設計、設定檔、推翻的自判、要另交核准的範圍與估時）。第 1 步 net 的實作與審查紀錄在第 16 節。
 
+**#406 併入部分的核准**（2026-12-01，HANDOFF `v8-arch-gyo2-save-loadout-keep-seat-approved`；使用者原話「核准，但是Linux的任務推後。」，主會話轉告）：核准修訂 10（head `da926264`）的第 6.11 節全部條目、第 17 節、第 17.9 節推翻的 9 處；一併確認 sandbox 結算時還斷線＝全丟、秒數的出貨值照第 17.8 節。**Linux 主機的工作延後**：K5（實測重開時間、定 `hold_seconds`）與其他要用 Linux 主機的步驟，等使用者回來、主機可用後再做；在那之前建置、測試、突變在 Mac 上跑。
+
 出處：HANDOFF `v8-arch-gyo2-save-loadout-rules`、`-inventory-settlement`、`-inventory-i1-b`、`-inventory-i1-approved`（G1、H1）、`-inventory-i1-d`、`-weapon-switch-review-7`、`-unarmed-punch-a4-holster`、`-mode-config-u3`、`-authority-hash-not-fixed-needs`；統合宣告 `inventory-integration-declaration.zh-Hant.md`（#390 分支）S2、S3、S4、S5、S7、第 2.2 節；I1 宣告 `inventory-i1-declaration.zh-Hant.md` 第 3.4 節。
 
 ---
@@ -838,9 +840,10 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
 - **範圍**：第 6.11 節的全部條目（對齊後的寫法在第 4、6.3、6.4、6.5、8.1、8.2、12.1 節）、第 17 節（#406 併入的部分：空座位與保留、`ExpireVacantSeats`、`Depart`、模式規則表 `seat`、`ResumeMatch`、存檔 `entry`、`MatchInfo.matchId`、主動離開 `LeaveMatch`／`LeftMatch`、`client.json`／`match.json` 與 `hand_in`、`reconnect`、`net` 區塊、守恆輔助 `OrphanItems`、座位的兩行 log 與 `hold_seconds` 的實測）、第 17.9 節推翻的自判。
 - **要一併確認的**（#406 第 4.4 節）：`sandbox`（D2 不寫回）結算時還掉線＝全丟（P5 與 D2 一起的結果）。
 - **不在這次核准的**：第 1 步 net（已核准、已做，第 16 節）；第 2 步起的其餘內容（已核准）。
-- **實作順序**：#406 的 K1～K5 排進第 3 步（聯機）：K1 Match（空座位、`Depart`、`seat` 表）→ K2 Client（`ResumeMatch`、`entry`、主動離開、`client.json`）→ K3 `matchId`、座位 log → K4 文件與突變 → K5 實測 `hold_seconds`（實機：Client 在 Windows 與 macOS arm64、Match 在 Linux 主機；跑之前照 `warn-before-heavy-local-runs` 先說影響）。模型／檔位：K1～K3 Opus／high、K4～K5 Opus／medium；收尾的純粹 Code Review Fable／high。
+- **實作順序**：#406 的 K1～K5 排進第 3 步（聯機）：K1 Match（空座位、`Depart`、`seat` 表）→ K2 Client（`ResumeMatch`、`entry`、主動離開、`client.json`）→ K3 `matchId`、座位 log → K4 文件與突變 → K5 實測 `hold_seconds`（**Linux 主機可用後**，`-save-loadout-keep-seat-approved`；實機：Client 在 Windows 與 macOS arm64、Match 在 Linux 主機；跑之前照 `warn-before-heavy-local-runs` 先說影響）。模型／檔位：K1～K3 Opus／high、K4～K5 Opus／medium；收尾的純粹 Code Review Fable／high。
 - **估時**：#406 估 K1～K5 約 2.5～3 天，扣掉本批原本要做、被取代的（離場刪物品、空手入座的分支與測試，約 0.25 天）→ **淨增約 2.25～2.75 天**；本批合計約 8.25～8.75 天（第 10 節）。
-- **K5 的前提**：Linux 主機現在 SSH 拒絕連線（第 16 節）；實測前要使用者把主機叫醒或開 SSH。
+- **K5 的前提**：Linux 主機可用後（使用者 2026-12-01「Linux的任務推後」）；現在 SSH 拒絕連線（第 16 節）。
+- **`hold_seconds` 在實測前怎麼填**：#406 第 4.3 節寫「實作與測試期間的測試用自己的值（測試的輸入資料），出貨的值在合併前那一步照第 9.4 節的實測寫進檔」。測試照這條給自己的值；**出貨的 `rules/seat_*.json` 在 K5 之前要放什麼值，宣告沒寫**——做到要建這個檔的那一步（K1）時停下來問，不自己編數字。
 
 ### 17.11 測試與突變
 
