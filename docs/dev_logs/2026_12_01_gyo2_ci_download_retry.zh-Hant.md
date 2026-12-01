@@ -54,7 +54,7 @@ Owner：CI（GYO2 重構主會話開的任務卡）。分支 `claude/gyo2-ci-dow
 
 ## 第二次 dispatch（快取命中）
 
-- run 46668056163（head `5a5c8c2f`，只多 dev_log）：三個平台都 success，CI gate success。
+- run 46668056163（head `e9c9ac68`，只多 dev_log）：三個平台都 success，CI gate success。
 - 三個平台都是「Cache restored from key: downloads-v1-…」、「Using the restored sccache-v0.18.0-….tar.gz.」，「Save the pinned downloads」skipped（已命中，不存）。
 - Windows、macOS 整個 job 的 `[download N% complete]` 是 0 行；Linux 的 379 行全部在 core baseline 的步驟（設計上不快取），主 configure 是 0 行。
 - Annotation 只有既有的兩種 notice。
