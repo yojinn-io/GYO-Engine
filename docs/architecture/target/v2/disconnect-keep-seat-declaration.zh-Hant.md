@@ -2,6 +2,8 @@
 
 上段（網路與權威、玩家資料）。**本卡只寫宣告；使用者動工前核准之前不動工。**
 
+修訂 6（2026-12-01）：主會話轉來 `-keep-seat-net-settings-and-tradeoff`（修訂 5 已先照 HANDOFF 寫入），補上「兩端哪些值要一致」的源碼判斷：握手不比這四個值，沒有必須相等的，只有大小關係（第 4.12 節的表）。
+
 修訂 5（2026-12-01）：net 的連線設定也放設定檔，「躲危險」記成已知取捨（HANDOFF `v8-arch-gyo2-keep-seat-net-settings-and-tradeoff`）。原話：「1）照建議。2）可以記下來，不過目前風險還沒有那麼誇張，這個是玩法設定的問題，只有在上線之後經歷真實玩家對戰才好處理，想是想不出來的。（強行設定反而還會影響正常玩法）」→ (1) Client 的 `client.json` 與新的 Match 設定檔 `match.json` 各加 `net` 區塊，遊戲讀出來放進 `NetProductOptions::session` 傳給 net，Engine 不改（第 4.12 節）；(2) 第 12 節記已知取捨，不加對策。
 
 修訂 4（2026-12-01）：秒數改放設定檔（HANDOFF `v8-arch-gyo2-keep-seat-seconds-in-config`）。原話：「#406 秒數應該是給作者設定的，並且不要寫在代碼裡。放在配置中。」列出另外三個寫在程式碼裡的秒數後：「照建議。」→ `hold_seconds` 照舊在模式規則表；Client 的三個運作參數搬到新的出貨設定檔 `client.json`（第 4.12 節）。敵對式檢查（Opus／high，脈絡分離）blocker 2、should 7、nit 6 的處理在第 14 節；為了 blocker 改了第 4.5、4.7、4.8、4.10、4.11 節（接手要用上繳的 `request` 確認、`entry` 記 userId 等）。
@@ -377,7 +379,18 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 ```
 
 - **`net` 區塊**（`-keep-seat-net-settings-and-tradeoff` (1)）：四個值對應 net 的 `SessionSettings`（`keepaliveInterval`、`interruptAfter`、`timeoutAfter`、`handshakeTimeout`，`engine/modules/net/include/engine/net/Handshake.hpp:119-134`）。遊戲讀出來放進 `NetProductOptions::session`（`NetService.hpp:27-35`；`client_main.cpp:441`、`match_main.cpp:332` 現在建 `NetProductOptions` 的地方）。出貨值＝net 現在的預設（genealogy 照 `Handshake.hpp` 的註解：lightyear netcode）。**Engine 不改**：`SessionSettings` 本來就是帶預設的設定（AGENTS §1-10）。`transport`（`ConnectionSettings`）不搬，本題沒有用到。
-- 為什麼兩端各一份：每一端的值只管自己那一端怎麼判斷對方（Match 的 `timeout_seconds` 決定保留座位從何時開始算；Client 的決定何時進 `ResumeMatch`），兩端不必一致、不進 `rulesDigest`。
+- 為什麼兩端各一份：每一端的值只管自己那一端怎麼判斷對方（Match 的 `timeout_seconds` 決定保留座位從何時開始算；Client 的決定何時進 `ResumeMatch`），不進 `rulesDigest`。
+- **兩端要不要一致（照源碼判）**：握手比的事實只有協議版本、協議雜湊、tick 長度、id 範圍、指紋（`HandshakeFacts`，`Handshake.hpp:71-82`），這四個值**不比**，所以不一致不會被拒，只會改變行為。沒有哪一個必須「相等」；要守的是下面幾條**大小關係**，違反時的後果：
+
+| 關係 | 用在哪（源碼） | 違反時 |
+|---|---|---|
+| 一端的 `keepalive_seconds` ＜ 另一端的 `timeout_seconds` | 沒東西送時才送 keepalive：Client `ClientSession.cpp:137`、Match `ServerHost.cpp:166`；收不到超過 `timeoutAfter` 就斷：Client `ClientSession.cpp:103`、Match `ServerHost.cpp:142` | 安靜的那一端（Match 沒有變化時不送空的 tick；Client 在 loading 時）會被對方判斷線：Match 誤把 Client 放進空座位、Client 誤進 `ResumeMatch`。資料流本身就是心跳，打得熱時看不出來，閒下來才出事 |
+| Match 的 `keepalive_seconds` ＜ Client 的 `interrupt_seconds` | Client 的「中斷」只看多久沒收到（`ClientSession.cpp:105`；Match 沒有中斷狀態） | Match 閒著時 Client 一直在「中斷」與「連線」之間跳；只影響顯示，不斷線 |
+| Client 的 `interrupt_seconds` ＜ Client 的 `timeout_seconds` | `ClientSession.cpp:103-105`（先判斷線） | 沒有「中斷」這一段，直接斷線（同一端的檔內關係） |
+| Client 的 `handshake_timeout_seconds` ＞ Match 的 `timeout_seconds` | 同一個 endpoint 重開的 Client 可能抽到比上一個程序小的 salt，握手會被當舊的丟掉，**直到 Match 讓舊連線逾時**（`NetService.cpp:41-45` 的註解：10 秒 ＜ 15 秒） | 第一次重連的握手在 Match 放掉舊連線前就逾時；`ResumeMatch` 把 `HandshakeTimeout` 歸「再試」（第 4.7 節），所以只是多試幾次、晚一點接回，不會判成已結束 |
+| `hold_seconds`（模式規則表）與兩端的 `timeout_seconds` | 保留從 Match 判斷線（`timeout_seconds`）之後才開始算 | 不是錯，是時間的組成：實際能回來的時間＝Match 的 `timeout_seconds`＋`hold_seconds`；第 9.4 節量的 `gap` 就是從 Match 判斷線算起 |
+
+- **不在讀檔時檢查這些關係**（自判，照記憶 `no-guards-against-misuse`）：兩端的檔在不同機器、不同程序裡讀，Client 讀不到 Match 的值；同一個檔內的關係檢查也只是替作者擋誤用。出貨的兩個檔照上表取值（就是 net 現在的預設，`Handshake.hpp:119-134`），改值的作者照這張表。
 
 - **必填**：檔案、`version`、`reconnect` 與三個欄都必填；`version` 不是 1、欄不是正的有限數、多出不認得的鍵 → Client 啟動失敗、原因寫明檔名與鍵（照 `rules/*.json` 的讀法：`Modes.cpp` 的必填與未知鍵）。程式碼沒有後備值。
 - **兩個檔都必填、讀法相同**（下面三點）。
