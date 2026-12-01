@@ -292,6 +292,9 @@ TEST_CASE("file_watch: closing a watch ends its thread") {
             REQUIRE(watch);
             CHECK(ThreadCount() == before + 1);
         }
+        // pthread_join returns when the thread has ended; the kernel lists its task a moment longer.
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+        while (ThreadCount() != before && std::chrono::steady_clock::now() < until) std::this_thread::yield();
         CHECK(ThreadCount() == before);
     }
 }
