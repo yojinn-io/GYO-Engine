@@ -892,4 +892,5 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
   - 確認框的預設焦點：主動離開在「離れる」、取消重連在「待つ」。
   - `ks-entry-after-hand-in` 沒加（要讓寫 `entry` 單獨失敗得改目錄權限，Windows 做不到；`sv-entry-not-written` 守著）。
   - 測試步驟的改動：3a 自加的 `[sv-give-up]` 放棄後改成進 `ResumeMatch`；network 的 `[pvp-gw-e2e-*]` 撤離後多按一次確認框；期望值沒改。
+- **K4**（實作者：general-purpose、Opus／medium）：net 頁（Client 訊息一節、協議版本 6、NT-1／3／6、RC-NT14）、gateway 宣告（D7 撤回）、game-flow（P7、3.3、3.4、RC-SAVE1～3）、交接說明第 4 節、模式配置（`result`、`seat`）、統合宣告 S7、dev_log `2026_12_02_gyo2_save_loadout.zh-Hant.md`；突變的 find 不再剛好命中一次的 6 件修好（本機 6／6 被殺，全目錄 575 件逐件剛好一次）。**K4 查到**：`[nc-…]` 的 9 件沒有任何 ctest 在跑（`tests/common/net/CMakeLists.txt` 的組清單沒有 `client message`），L1 從沒跑過它們；主卡補了 ctest `net.client-message`（第 1 步範圍內的 `tests/common/net/**`）。NT-6 照實作寫：伺服器角色的 World 一定登記 `NetInbox` 與 `ReceiveClientMessages`（隨角色），沒有 Client 訊息時不多的只有 `FromPeer`、Collect／Deliver 與協議雜湊——和第 5.3 節的字面不同。
 

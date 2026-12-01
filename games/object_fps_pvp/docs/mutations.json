@@ -1474,8 +1474,8 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    ++save.record.games;\n",
-   "replace": "    save.record.games = 1;\n",
+   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n",
+   "replace": "    save.record.games = 1;\n    save.record.deaths += deaths;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
    "expect": "pvp-solo-games"
@@ -2333,8 +2333,8 @@
     "big-map declaration 15.6"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (generation->Generating()) return {};\n",
-   "replace": "",
+   "find": "    // first frame and hold the records (a reader that has never run holds none: a mount condition would lose them).\n    if (generation->Generating()) return {};\n",
+   "replace": "    // first frame and hold the records (a reader that has never run holds none: a mount condition would lose them).\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a Client that connects while the Match generates*",
    "expect": "pvp-seat-waits"
@@ -2996,8 +2996,8 @@
     "mode-config-declaration 3.3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                                            .mode = mismatch.matchMode};",
-   "replace": "                                            .mode = {}};",
+   "find": ".mode = mismatch.matchMode, .entry = *entry};",
+   "replace": ".mode = {}, .entry = *entry};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another mode*",
    "expect": "pvp-mode-again"
@@ -6693,8 +6693,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    save.record.deaths += deaths;\n",
-   "replace": "",
+   "find": "    save.record.deaths += deaths;\n    if (writeBack) save.carried.assign(now.begin(), now.end());\n",
+   "replace": "    if (writeBack) save.carried.assign(now.begin(), now.end());\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: the single player's refused entries*",
    "expect": "sv-solo-record"
@@ -7765,8 +7765,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "        save.entry.reset();\n    }\n    save.record.deaths += added;",
-   "replace": "    }\n    save.record.deaths += added;",
+   "find": "    if (save.entry->received) save.record.deaths += deaths + 1;\n    save.entry.reset();\n",
+   "replace": "    if (save.entry->received) save.record.deaths += deaths + 1;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the menu's leave*",
    "expect": "ks-leave-entry-cleared"
@@ -7779,8 +7779,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "        if (save.entry->received) ++added;",
-   "replace": "        if (false) ++added;",
+   "find": "    if (save.entry->received) save.record.deaths += deaths + 1;",
+   "replace": "    if (false) save.record.deaths += deaths + 1;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the menu's leave*",
    "expect": "ks-leave-death"

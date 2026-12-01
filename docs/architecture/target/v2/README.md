@@ -170,6 +170,7 @@
 - [2026_11_24_gyo2_model.zh-Hant.md](../../../dev_logs/2026_11_24_gyo2_model.zh-Hant.md)：model Module（`v8-arch-gyo2-model`；ufbx v0.23.1 adapter，下載經使用者同意；PvP 的 4 個 FBX 在本機載過：骨架 77／65／53、片段 43＋5、retarget 43/43）。
 - [2026_11_27_gyo2_ink_spike.zh-Hant.md](../../../dev_logs/2026_11_27_gyo2_ink_spike.zh-Hant.md)：Ink spike 的 I1、I2（`v8-arch-gyo2-ink-spike`）。
 - [2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md](../../../dev_logs/2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md)：Kernel 的通用 Relationship（`v8-arch-gyo2-kernel-relationship-general`）——作者用 `Registrar::Relationship<R>()` 宣告自己的關係、`Detach`／`Despawn`、一對一（`Displaced`）、關係表（`ChildOf` 第 0 列）；Kernel DI-KS 9、12、15、29～33 改寫、DI-KS 34、RC 30 新增；說明頁第 19.1 節；權威 A/B 逐位元組相同。
+- [2026_12_02_gyo2_save_loadout.zh-Hant.md](../../../dev_logs/2026_12_02_gyo2_save_loadout.zh-Hant.md)：存檔批（`v8-arch-gyo2-save-loadout`，PR #404；併入 #406 斷線保留座位）——net 的 Client 訊息與協議版本 6、Client 存檔 `save.json`、聯機上繳與結算回傳、`ResumeMatch` 與主動離開、撤掉 Gateway D7；K1～K4 完成，K5 待 Linux 主機。
 
 ## 沒有搬過來的
 
