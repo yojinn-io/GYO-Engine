@@ -383,6 +383,14 @@ struct CarriedItem final {
 - **換彈從身上扣**（D2）：身上沒有同口徑的子彈時不開始換彈；只有別種 `caliber` 時也不開始；結束時不夠就裝多少算多少；兩疊時先扣格序前面的那一疊——兩疊以相反順序插入時結果相同（不照 `HeldItems` 的順序）；扣到 0 的那一疊 Match 同一步刪掉、Client 預測裡留著 `Stack{0}` 直到收到刪除；重生不扣子彈；子彈守恆（彈匣多的＝疊少的）；HUD 的備彈總數。
 - **複製與回滾**（`network` 標籤、只在本機，照現有規則）：對手看得到 `Item`、`ItemIn`、`ActiveItem`、`WeaponTiming`（Q2 A），看不到 `Magazine`、`Stack`；Client 預測換彈後被修正時 `Stack` 回到 Match 的值；開打前另一個玩家與他的物品都不在這個 Client、開打時兩者在同一 tick 一起到、`ItemIn` 指向他（跟隨＋扣下整個實體）；Client 的 `HeldItems` 成員和 Match 相同（不比順序）；兩件物品以相反的順序插入時，`UseWeapons` 仍拿 `ActiveItem.slot` 那一件；Client 預測開槍後被修正時 `Magazine` 回到 Match 的值；`ItemIn` 不回滾。
 - **畫面**：`kViewmodelWeapon` 拿掉後第一人稱照武器表讀；空手時不畫槍；沒有 `world` 的武器第三人稱不畫。
+- **實作後的分類：測試保護的是機制，不是功能**（使用者 2026-12-01 在 side chat 定，HANDOFF `v8-arch-gyo2-i1-client-test-gaps`，選 A。原話：「首先，你做一次分類判斷，這些測試，是保證機制還是保證功能，我一直說的是保護機制，但是不防止無用。你也沒有辦法保證一個會把代碼寫壞的人。但是機制暢通，就不會有奇葩代碼（用垃圾方式反而會繞遠路）」「但是機制也是要分層級喔，engine的機制還是module的機制，還是遊戲層自己的機制。」「選A，另外我那個判斷理由請記下來。」）。機制分 Engine、Module、遊戲層三層，每一層只測自己的機制；用到下層的機制只確認接線，不重測下層的行為。上面「複製與回滾」「畫面」兩項裡，設計審查列為缺口的照這個分：
+  | 項 | 屬於 | 處理 |
+  |---|---|---|
+  | 1 Client 預測錯了被修正 | rollback Module 的機制：`tests/common/rollback/StrategyTests.cpp:376`、`:841`（R-8）、`:1377`（resource 版）已測；遊戲只登記，由 A/B 與權威的一致性指紋守接線 | 不在遊戲層重測 |
+  | 2 物品以相反順序插入 | 「兩端順序不保證」是 net Module 的約定；「照格號找、不照順序」是遊戲層的機制（`ItemIn{holder, slot}`、`UseWeapons`） | 只測遊戲層那一半。Client 與 Match 跑同一份 `UseWeapons`，測一端就夠：`world: a reload takes from the lower slot's stack first…`（`[pvp-reload-slot-order]`）、`world: the weapon a player uses is the one in its ActiveItem's slot…`（`[pvp-held-by-slot]`）；突變 `pvp-reload-held-order`、`pvp-held-not-active-slot` 殺掉 |
+  | 3 Client 預測的空疊 `Stack{0}` 留到 Match 刪除送到 | 遊戲層自己的規則（`RemoveEmptyStacks` 只在權威端） | 補：`world: a Client keeps the stack its predicted reload emptied…`（`[pvp-client-keeps-empty-stack]`）；突變 `pvp-client-removes-stack`（讓它在 Client 也跑）殺掉 |
+  | 4 HUD 的彈藥文字、5 實際畫面 | 功能 | 不測 |
+  | 6 `ItemIn` 不回滾 | Kernel／權威的登記機制，那一層已有測試（`authority registrations: the rollback options…` 的 `[au-norollback]`） | 不在遊戲層重測 |
 
 ### 7.2 突變（D184：新的、find 在改動範圍、殺它的測試被改）
 

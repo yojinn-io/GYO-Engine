@@ -877,3 +877,37 @@ TEST_CASE("world: the entry's list is used once: once a player is made from it, 
     CHECK(PW::TakeCarried(rules, lists, 7).has_value());
     CHECK_MESSAGE(!PW::TakeCarried(rules, lists, 7).has_value(), "[pvp-entry-list-used] a list taken twice");
 }
+
+// The game's own rule (v8-arch-gyo2-i1-client-test-gaps, item 3): a stack a reload emptied is removed by the authority
+// alone; a Client's prediction keeps it at 0 until the Match's removal reaches it.
+TEST_CASE("world: a Client keeps the stack its predicted reload emptied, at 0, until the Match's removal reaches it") {
+    // User 1: an empty magazine and one stack of 5 nails.
+    std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried{{1, {{"nailer_v2", "primary", 0, 0}, {"nail_ammo", "pocket_1", 0, 5}}}};
+    Session session(1, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, 0, {}, carried);
+    session.Frames(90);
+    const K::EntityId player = PlayerOf(session.Client(0), 1);
+    REQUIRE(player != 0);
+    const K::EntityId stack = PW::ItemInSlot(session.Client(0), player, 3);
+    REQUIRE(stack != 0);
+    REQUIRE(session.Client(0).Get<PW::Stack>(stack) != nullptr);
+    PW::PlayerInput reload;
+    reload.present = 1;
+    reload.Hold(PW::kHoldReady, true);
+    reload.Press(PW::kPressReload, true);
+    PW::PlayerInput still;
+    still.present = 1;
+    still.Hold(PW::kHoldReady, true);
+    session.Frame({reload});
+    bool emptyKept = false;
+    bool gone = false;
+    for (int frame = 0; frame < 64 * 4 && !gone; ++frame) {
+        session.Frame({still});
+        const PW::Stack* predicted = session.Client(0).Get<PW::Stack>(stack);
+        if (predicted != nullptr && predicted->count == 0) emptyKept = true;
+        gone = !session.Client(0).Alive(stack);
+    }
+    CHECK_MESSAGE(emptyKept, "[pvp-client-keeps-empty-stack] the Client never held the emptied stack at 0");
+    CHECK_MESSAGE(gone, "[pvp-client-keeps-empty-stack] the Match's removal never reached the Client");
+    CHECK_MESSAGE(!session.Match().Alive(stack), "[pvp-client-keeps-empty-stack] the Match kept the emptied stack");
+    CHECK_MESSAGE(HeldMagazine(session.Client(0), player).rounds == 5U, "[pvp-client-keeps-empty-stack] the magazine took the five");
+}

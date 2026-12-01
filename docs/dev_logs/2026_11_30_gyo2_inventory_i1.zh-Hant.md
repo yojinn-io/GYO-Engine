@@ -69,7 +69,7 @@ Owner：任務卡（原 W1 卡）。分支 `claude/infallible-mayer-554ad2`（PR
 - 設計審查（Opus／high，唯讀）、純粹的 Code Review（Fable／high，`pure-code-reviewer`，只給 git 範圍）。
 - 採用：孤兒物品（I1 不修，見前提 6）；清單用一次；讀持有武器合一（判武器一律經 `FinalWeaponRules`）；物品生成合一（`MakeCarried`）；`UseWeapons` 拆步驟、子彈只在按 R 時才找；死亡連同取消換彈；進場只算一次計畫；Client 的 `HeldView` 帶最終值、Frame World 不讀規則表；靶子的不分部位傷害（判定改動寫進 6.1）；權威模組對關係來源的輸入設 `GYO_ASSERT`、DI-A 11 補句；Components 的過時註解。
 - 記下、不在本批：最終值的接縫只做一半（進場用基礎值，修正值批再收）；`StatView` 每次建 `std::function`；Client 重新解析武器表、四個陣列靠同序（多把武器的 #384）；格號沒有型別（1 起算、0＝空手）；拒收原因是自由文字；權威紀錄名與 Kernel 名來源不同（DI-A 11 已寫明）；`presentation.json` 的 `weapon.character_asset_id` 沒人讀了（#384 換 `sockets` 時處理）；解析輔助重複、`4'294'967'295` 寫死；空手時 viewmodel 投影停在上一把；`PvpWorld.cpp`、`ClientWorld.cpp` 太大；測試的 `AddPlayer` 三份、`Session` 參數過多。
-- Client 端的測試缺口（HUD 與畫面、預測錯了被修正、反序插入在 Client、`Stack{0}` 留到 Match 刪除、`ItemIn` 不回滾）：本批未補，見「最後的檢驗」。
+- Client 端的測試缺口：使用者定「測試保護機制，不保護功能；機制分 Engine／Module／遊戲層，各層只測自己的」（`v8-arch-gyo2-i1-client-test-gaps`，選 A）。只補遊戲層的兩項：照格號找（Match 端已有的兩案就是，`UseWeapons` 兩端同一份）、Client 預測的空疊留到 Match 刪除（新一案＋突變 `pvp-client-removes-stack`，Mac 上跑 4/4 殺掉）。分類表在宣告第 7.1 節。
 
 ## 突變第二輪（審查的修正之後，照 D184 對 `b1c9d8a7` 之後的改動選）
 
@@ -93,4 +93,4 @@ Owner：任務卡（原 W1 卡）。分支 `claude/infallible-mayer-554ad2`（PR
 - 本機才跑的（network 等）：object_fps_pvp 的 world、client 1～4 通過；go、main（要 GPU 與視窗）、match_process、gateway_client 因環境（沒有 Go、沒有顯示裝置、缺 Go 建的服務）失敗，和本批無關，沒有跑成。
 - macOS（x86_64，preset `test`，Metal）：`object_fps_pvp.main`、`object_fps_pvp.main_connect`（gpu 標籤）通過（2026-12-01，head `b189d52e`）。
 - L1 第一次（run `46487544117`，head `b189d52e`）：windows-x64 在 `PvpWorld.cpp` 編譯失敗，MSVC C1128（obj 的 section 數超過上限：這批的 System 與模板讓它變多）→ world 函式庫在 MSVC 加 `/bigobj`（和 `tests/object_fps_pvp` 的 world 測試、`boot_logo` 同一個寫法）。Client 函式庫沒有報錯，不加。
-- 沒做的：Client 端測試缺口（上一節，等使用者決定）；三平台 L1 見 PR。
+- 三平台 L1 見 PR。

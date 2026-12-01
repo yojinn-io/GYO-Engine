@@ -6196,6 +6196,20 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP combat rules: the damage*",
    "expect": "pvp\\-damage\\-partless"
+  },
+  {
+   "id": "pvp-client-removes-stack",
+   "what": "a Client's prediction removes the stack its reload emptied (RemoveEmptyStacks runs at every end)",
+   "guards": [
+    "inventory-i1-declaration 3.3",
+    "v8-arch-gyo2-i1-client-test-gaps"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "r.AddSystem<&RemoveEmptyStacks>(Fixed(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, networked));",
+   "replace": "r.AddSystem<&RemoveEmptyStacks>(Fixed(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, false));",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a Client keeps the stack*",
+   "expect": "pvp\\-client\\-keeps\\-empty\\-stack"
   }
  ]
 }
