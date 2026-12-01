@@ -81,6 +81,21 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
   4. 放寬的部分由誰守：新的 client 測試「按 `2` 換成 AK」檢查拿著 AK 時 AK 的零件畫出來、姿勢用 AK 的節點、Nailer 的藏起來。
   5. 證據：`client.log`。
 
+## I2 合併後：訓練圖的 AK 與步槍子彈（commit `d835ca97`～`12f448c1`）
+
+- merge `origin/gyo2`（I2 #401，`9b29dba7` 起）→ `51be34ae`。衝突三處：`tests/object_fps_pvp/CMakeLists.txt`（兩邊各加一個測試檔，兩個都留）、`PvpWorld.cpp` 的 `HashValue`（這批的 `ActiveItem` 四欄＋I2 的 `OnGround`，兩個都留）、`mutations.json`（兩邊各加的突變都留；同一條兩邊都改的沒有）。
+- I2 的撿起只在空手（`slot == 0`）時設 `slot`，`since`／`target`／`readyTick` 不動：正是「撿起不經收槍拔槍」。
+- 資料：`scenes/pvp_arena.json` 加擺放點 204（AK，30 發，30 s）、205／206（步槍子彈 60，15 s）；AK 與 `rifle_ammo` 的 `item.json` 升 version 2、加 `ground`（I2 先合，所以由這批寫；值在宣告第 0.6 節）。
+- 測試：新的「訓練圖的 AK：空手撿起直接拿在手上、開槍、從旁邊的步槍子彈換彈」。I2 的兩個測試跟著出貨的擺放點：
+  - 「地上每一件」原本寫死 3，改成和 Match 的擺放點數比（判定不變：每個點放一件）。
+  - 守恆測試原本只看三個點，新點的物品被當成「不知道哪來的」；改成場上所有擺放點（判定不變：物品只從點來、總發數守恆）。Linux 第一次跑時就是這一條失敗（`linux1.log`：`[pu-conservation] (d) an item no point placed`），改後通過。
+- 驗證（這一輪起照算力分工在 Linux 主機 `~/Workspace/gyo2-weapon-switch`，gcc-14，`ci-linux` preset）：
+  - `cpu|shader` 277／277（`linux2.log`）；警告門檻 New 0。
+  - Lavapipe（Xvfb）的 `gpu` 15／15。
+  - network 標籤：`match`、`match_load_threads` 過；`match_process`、`gateway_client` 因為主機 configure 時 go 不在 PATH 而沒跑成（ctest 的 go 路徑是空的），照 ctest 的命令手動帶 `~/Workspace/Runtime/go/bin/go` 跑：兩個都過；Go `services/...` 全過。
+  - 突變（D184：這一輪的改動與合併時解的衝突、被改的測試、新加的一條 `pvp-ws-training-ak-not-placed`）：5／5 killed（`mutant-selection3.txt`、主機的 `mutations-linux.log`）。
+  - L1：（填）
+
 ## 和宣告不同、或是規則的選擇（給使用者知道）
 
 - 拔槍期間也不理 `select`（宣告第 4.2 節規則 2 只寫收槍期間）：「拿好了」才能再換，測試 `[ws-busy]` 固定了這一點（設計審查 #11）。要不要讓拔槍途中可以再換，由使用者定。
@@ -89,7 +104,6 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
 
 ## 沒做的與未確認
 
-- 訓練圖擺 AK 與步槍子彈：等 I2（#401）合併（第 0.6 節）。
 - 擺放初值沒看過畫面；使用者看畫面再調。觀察：Nailer 第三人稱的 `scale` 0.107491 是 11-29 改公尺之前的值，乘上之後在手上約 3×11×10 cm；AK 照 1 m 的實際大小畫，兩者差很多，看畫面時一起確認（`build/evidence/gyo2-weapon-switch/placement/README.md`）。
 - 審查的其他意見沒處理、留著：純粹審查 4（換槍的拔槍和新生命的拔槍兩套時間）、5（表現層型別放在 sim／world）、6（數字鍵＝格號寫死、`KeyCode` 連續）、7（`weapon.json`、`presentation.json` 改形狀但 version 不動）、8～10、T3、T4；設計審查 #6～#8、#10、#12。
 - 換槍途中目標格的武器消失時（這批碰不到）：舊槍留在手上、不經拔槍（設計審查 #10），撿丟那一批定規則。
