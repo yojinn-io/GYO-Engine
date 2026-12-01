@@ -142,7 +142,7 @@ TEST_CASE("world: doors: shut, a door stops a body and a shot; open, the doorway
             match.Tap(shooter, PW::kPressFire);
             return match.World().Get<PW::PlayerCombat>(target)->hp;
         };
-        const std::uint32_t full = sim::CombatRules{}.maximumHp;
+        const std::uint32_t full = ShippedContent()->character->stats.maximumHp;
         CHECK_MESSAGE(hpAfterShot(false) == full, "[pvp-door-blocks] the shut leaf stops the shot");
         CHECK_MESSAGE(hpAfterShot(true) < full, "[pvp-door-open-passes] through the open doorway the shot hits");
     }
@@ -174,7 +174,7 @@ TEST_CASE("world: doors: a mode that turns doors on without interaction does not
     folder.Modes({{"doors.json", ModeText("doors_only", kShippedRules, R"({"doors": {}})")}});
     std::string error;
     const auto& content = *ShippedContent();
-    CHECK_FALSE_MESSAGE(PW::LoadModes(folder.root.string(), content.arenas, content.combat, PW::GameSets(), error).has_value(),
+    CHECK_FALSE_MESSAGE(PW::LoadModes(folder.root.string(), content.arenas, content.weapons, content.items, PW::GameSets(), error).has_value(),
                         "[pvp-door-needs-interaction]");
     CHECK_MESSAGE(error.find("the set 'doors' needs the set 'interaction'") != std::string::npos, error);
     const auto door = [](const std::string& fields) {

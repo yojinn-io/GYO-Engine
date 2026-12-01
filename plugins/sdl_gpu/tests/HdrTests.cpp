@@ -3,7 +3,7 @@
 // (GPUDevice::Capture): light written on a Rgba16Float render target goes through the built-in tonemapping shader and
 // is compared, pixel by pixel, with the tests' CPU reference of the same curves (TonemappingReference.hpp), within one
 // byte; the colour rule of a linear target for 2D, 3D and clears; and cameras composed by render's ComposePasses. The
-// light is written by a test shader of the tests' own (shaders/test_constant.frag.hlsl). Tags "[gh-...]" are the
+// light is written by a test shader of the tests' own (shaders/test_constant.hlsl, processed as a game's, TestShaders.hpp). Tags "[gh-...]" are the
 // mutants' expectations.
 #include <doctest/doctest.h>
 
@@ -46,7 +46,7 @@ constexpr R::TargetSize kSize{8, 8};
 
 G::GPUDevice& Device() {
     static std::unique_ptr<G::GPUDevice> device = [] {
-        auto made = G::GPUDevice::Create(nullptr, true, G::TestShaders());  // SDL's validation on
+        auto made = G::GPUDevice::Create(nullptr, true);  // SDL's validation on
         REQUIRE_MESSAGE(static_cast<bool>(made), (made ? std::string() : std::string(G::ToString(made.error().code)) + ": " + made.error().message));
         return std::move(*made);
     }();
@@ -114,7 +114,7 @@ R::Pass2D On(const std::optional<R::TextureId> target, const R::Color8 clear) {
 R::PassFullscreen Light(const R::TextureId target, const std::array<float, 4> light) {
     R::PassFullscreen pass;
     pass.target = target;
-    pass.shader = TestShader("test_constant.frag");
+    pass.shader = TestShader("test_constant");
     pass.parameters.resize(sizeof(light));
     std::memcpy(pass.parameters.data(), light.data(), sizeof(light));
     return pass;

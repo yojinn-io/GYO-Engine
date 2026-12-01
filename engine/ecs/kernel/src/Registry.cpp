@@ -162,16 +162,6 @@ std::size_t StartupReport::Count(StartupCode wanted) const noexcept {
         std::count_if(errors.begin(), errors.end(), [wanted](const StartupError& e) { return e.Is(wanted); }));
 }
 
-std::size_t Plan::NonDataflowEdges() const noexcept {
-    return static_cast<std::size_t>(
-        std::count_if(declaredEdges.begin(), declaredEdges.end(), [](const DeclaredEdge& e) { return !e.dataflow; }));
-}
-
-std::size_t Plan::NonDataflowEdgesExtended() const noexcept {
-    return static_cast<std::size_t>(std::count_if(declaredEdges.begin(), declaredEdges.end(),
-                                                  [](const DeclaredEdge& e) { return !e.dataflowExtended; }));
-}
-
 namespace Detail {
 
 std::string RegistryData::OwnerName(std::uint32_t owner) const {
@@ -643,6 +633,10 @@ std::span<const ObserverInfo> FrozenRegistry::Observers() const noexcept { retur
 std::span<const InitialValueInfo> FrozenRegistry::InitialValues() const noexcept { return data_->initialValueInfos; }
 std::span<const ScheduleInfo> FrozenRegistry::Schedules() const noexcept { return data_->scheduleInfos; }
 std::span<const SetInfo> FrozenRegistry::Sets() const noexcept { return data_->setInfos; }
+std::span<const EffectInfo> FrozenRegistry::Effects() const noexcept { return data_->effectInfos; }
+std::span<const NamedSetInfo> FrozenRegistry::NamedSets() const noexcept { return data_->namedSetInfos; }
+std::optional<ResourceId> FrozenRegistry::Allotter() const noexcept { return data_->allotter; }
+std::span<const RelationshipInfo> FrozenRegistry::Relationships() const noexcept { return data_->relationshipInfos; }
 
 std::span<const OrderEdge> FrozenRegistry::OrderGraph(std::string_view schedule) const noexcept {
     for (const Detail::ScheduleOrder& order : data_->orders) {
@@ -701,10 +695,6 @@ std::optional<MessageTypeId> FrozenRegistry::FindMessage(TypeKey key) const noex
 std::optional<EventTypeId> FrozenRegistry::FindEvent(TypeKey key) const noexcept {
     const Detail::TypeEntry* entry = data_->FindType(key);
     return entry != nullptr && entry->role == Detail::TypeRole::Event ? std::optional<EventTypeId>(entry->id) : std::nullopt;
-}
-
-Fingerprint FrozenRegistry::RegistryFingerprint() const {
-    return Detail::RegistryFingerprintOf(*data_);
 }
 
 
@@ -1200,6 +1190,19 @@ void FillSystemInfos(RegistryData& data) {
         for (const ConditionRef& condition : set.conditions) conditions.push_back(condition.Identity());
         data.setInfos.push_back(SetInfo{set.options, std::move(conditions), data.OwnerName(set.owner)});
     }
+    data.effectInfos.clear();
+    for (const EffectRecord& effect : data.effects) {
+        data.effectInfos.push_back(EffectInfo{effect.name, data.OwnerName(effect.owner)});
+    }
+    data.namedSetInfos.clear();
+    for (const NamedSetRecord& set : data.namedSets) {
+        data.namedSetInfos.push_back(NamedSetInfo{set.name, data.OwnerName(set.owner)});
+    }
+    data.relationshipInfos.clear();
+    for (const RelationshipRecord& row : data.relationships) {
+        data.relationshipInfos.push_back(
+            RelationshipInfo{row.source, row.target, row.kind.onTargetDespawn, row.kind.sources});
+    }
 }
 
 // Declaration 3.2 rule 6: a later round may add components, resources, events,
@@ -1296,8 +1299,7 @@ void ResolveStage(RegistryData& data, bool laterRound) {
     FillSystemInfos(data);
 }
 
-// The checks that come after resolving, the Plans (spec C.2 points 5 and 6)
-// and their fingerprints. Ok when no error was found in the whole round.
+// The checks that come after resolving and the Plans (spec C.2 points 5 and 6). Ok when no error was found in the whole round.
 bool PlanStage(RegistryData& data) {
     data.plans.clear();
     data.ties.clear();
@@ -1309,9 +1311,6 @@ bool PlanStage(RegistryData& data) {
         data.ties.clear();
         data.orders.clear();
         return false;
-    }
-    for (Plan& plan : data.plans) {
-        plan.fingerprint = PlanFingerprintOf(plan);
     }
     return true;
 }

@@ -18,6 +18,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/GyoTools.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/GyoGameProject.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/GyoPackaging.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/GyoUnitRegistry.cmake")
+# Modules and Plugins register content processors while they are configured (asset.zh-Hant.md section 10).
+include("${CMAKE_CURRENT_LIST_DIR}/GyoContent.cmake")
 # Design Invariant 11 of docs/architecture/os.md: every Windows executable of
 # the repository's own sources declares UTF-8 as its ANSI code page. The
 # directories added below are recorded; the manifest is applied once every
@@ -122,7 +124,6 @@ foreach(_gyo_plugin IN LISTS GYO_SELECTED_PLUGINS)
 endforeach()
 gyo_finalize_product_packages()
 # Content targets come after the Plugins, which register the processors of the formats they own.
-include("${CMAKE_CURRENT_LIST_DIR}/GyoContent.cmake")
 gyo_finalize_content()
 set(_gyo_shader_host_tools false)
 if(TARGET gyo_shader_host_tools)

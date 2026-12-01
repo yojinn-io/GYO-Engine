@@ -40,6 +40,33 @@ bool Occluded(const Occluders& occluders, const Math::Vec3 from, const Math::Vec
     return false;
 }
 
+std::optional<Math::Ray> CrosshairRay(const C::ComputedCamera& world, const T::GlobalTransform& worldView) {
+    const float scale = world.scaleFactor;
+    const Math::Vec2 middle{(static_cast<float>(world.viewport.position.x) + static_cast<float>(world.viewport.size.x) / 2.0F) / scale,
+                            (static_cast<float>(world.viewport.position.y) + static_cast<float>(world.viewport.size.y) / 2.0F) / scale};
+    const auto ray = C::ViewportToWorld(world, worldView, middle);
+    if (!ray) return std::nullopt;
+    const float length = Math::Length(ray->direction);
+    if (!(length > 0.0F)) return std::nullopt;
+    return Math::Ray{ray->origin, ray->direction * (1.0F / length)};
+}
+
+GYO::Kernel::EntityId AimedAt(const Math::Ray& ray, const float range, const Occluders& occluders, const std::span<const AimShape> bodies) {
+    float nearest = range;
+    GYO::Kernel::EntityId aimed = 0;
+    // Strictly nearer replaces: at one distance what was met first (a wall, a box, a body) stays.
+    const auto meet = [&](const std::optional<P::RayHit>& hit, const GYO::Kernel::EntityId owner) {
+        if (hit && hit->t < nearest) {
+            nearest = hit->t;
+            aimed = owner;
+        }
+    };
+    if (occluders.walls != nullptr) meet(P::CastRay(P::Shape{*occluders.walls}, P::Pose{}, ray, nearest), 0);
+    for (const OccluderBox& box : occluders.boxes) meet(P::CastRay(P::Shape{box.box}, box.pose, ray, nearest), box.owner);
+    for (const AimShape& body : bodies) meet(P::CastRay(P::Shape{P::Capsule{body.a, body.b, body.radius}}, P::Pose{}, ray, nearest), body.owner);
+    return aimed;
+}
+
 OverheadPlacement PlaceOverhead(const C::ComputedCamera& world, const T::GlobalTransform& worldView, const C::ComputedCamera& hud,
                                 const T::GlobalTransform& hudView, const Math::Vec3 anchor, const Occluders& occluders,
                                 const GYO::Kernel::EntityId labelled) {

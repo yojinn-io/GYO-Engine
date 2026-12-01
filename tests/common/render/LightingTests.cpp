@@ -67,8 +67,9 @@ R::ExtractedLight Directional(const std::uint64_t entity, const std::uint32_t la
 
 Abi::StandardMaterialParameters ParametersOf(const R::Material3d& material) {
     Abi::StandardMaterialParameters p{};
-    REQUIRE(material.parameters.size() == sizeof(p));
-    std::memcpy(&p, material.parameters.data(), sizeof(p));
+    const auto& bytes = std::get<std::vector<std::uint8_t>>(material.parameters);
+    REQUIRE(bytes.size() == sizeof(p));
+    std::memcpy(&p, bytes.data(), sizeof(p));
     return p;
 }
 
@@ -216,7 +217,7 @@ TEST_CASE("render: StandardMaterial's defaults are Bevy's; StandardMaterialOf ma
     material.cull = R::CullMode::None;
     material.blend = R::BlendMode::Alpha;
     const R::Material3d made = R::StandardMaterialOf(material);
-    CHECK_MESSAGE((made.shader.encoded == "standard.frag" && made.shader.linear == "standard_linear.frag"), "[sm-shaders] the lit pair");
+    CHECK_MESSAGE((std::get<R::MaterialShader>(made.shader).encoded == "standard.frag" && std::get<R::MaterialShader>(made.shader).linear == "standard_linear.frag"), "[sm-shaders] the lit pair");
     REQUIRE(made.textures.size() == 4);
     CHECK_MESSAGE((made.textures[0].format == R::TextureFormat::Rgba8UnormSrgb && made.textures[1].format == R::TextureFormat::Rgba8UnormSrgb),
                   "[sm-formats-colour] the base colour and emissive pictures sampled decoded");
@@ -240,7 +241,7 @@ TEST_CASE("render: StandardMaterialOf with unlit: the unlit pair; the base colou
     material.unlit = true;
     material.baseColor = {0.5F, 1.0F, 0.25F, 1.0F};
     const R::Material3d made = R::StandardMaterialOf(material);
-    CHECK_MESSAGE((made.shader.encoded == "standard_unlit.frag" && made.shader.linear == "standard_unlit_linear.frag"), "[sm-unlit] the unlit pair");
+    CHECK_MESSAGE((std::get<R::MaterialShader>(made.shader).encoded == "standard_unlit.frag" && std::get<R::MaterialShader>(made.shader).linear == "standard_unlit_linear.frag"), "[sm-unlit] the unlit pair");
     CHECK_MESSAGE((made.textures.size() == 1 && made.textures[0].format == R::TextureFormat::Rgba8UnormSrgb), "[sm-unlit-texture] its base colour picture");
     CHECK_MESSAGE(ParametersOf(made).baseColor[2] == 0.25F, "[sm-unlit-parameters] its base colour");
     CHECK_MESSAGE(R::UnlitMaterial({}).textures[0].format == R::TextureFormat::Rgba8Unorm, "[mt-format-default] B1's unlit material samples as stored");

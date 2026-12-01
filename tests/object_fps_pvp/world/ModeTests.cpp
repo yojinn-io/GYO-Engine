@@ -21,7 +21,7 @@ namespace {
 
 std::optional<std::vector<PW::ModeContent>> Load(const ModeFolder& folder, std::string& error) {
     const auto& content = *ShippedContent();
-    return PW::LoadModes(folder.root.string(), content.arenas, content.combat, PW::GameSets(), error);
+    return PW::LoadModes(folder.root.string(), content.arenas, content.weapons, content.items, PW::GameSets(), error);
 }
 
 
@@ -45,9 +45,9 @@ TEST_CASE("world: a mode file reads; a second mode with other rules has another 
                                      R"( "sprint_speed_scale": 1.0, "hold_jump": true})");
     // The same values as core_pvp written otherwise (CRLF, other spaces): the digest does not see the bytes.
     folder.Modes({{"a.json", ModeText("core_pvp")},
-                  {"b.json", "{\r\n  \"arenas\": [],\r\n \"sets\": {},  \"rules\": {\"damage\": \"rules/damage_rules.json\", \"movement\": \"rules/movement_rules.json\"},\r\n"
+                  {"b.json", "{\r\n  \"arenas\": [],\r\n \"sets\": {},  \"rules\": {\"death\": \"rules/death_rules.json\", \"damage\": \"rules/damage_rules.json\", \"movement\": \"rules/movement_rules.json\"},\r\n"
                              "\"version\": 1, \"id\": \"copy\", \"name\": \"N\"}\r\n"},
-                  {"c.json", ModeText("slow", R"({"movement": "rules/slow.json", "damage": "rules/damage_rules.json"})", "{}", R"(["pvp_training_v1"])")}});
+                  {"c.json", ModeText("slow", R"({"movement": "rules/slow.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json"})", "{}", R"(["pvp_training_v1"])")}});
     std::string error;
     const auto modes = Load(folder, error);
     REQUIRE_MESSAGE(modes.has_value(), error);
@@ -63,23 +63,31 @@ TEST_CASE("world: a mode file reads; a second mode with other rules has another 
     CHECK(modes->at(2).rulesDigest != modes->at(0).rulesDigest);
 }
 
-TEST_CASE("world: the rules digest follows each rule value: the movement, damage and combat rules") {
+TEST_CASE("world: the rules digest follows each rule value: the movement, damage and death rules, the weapons and the items") {
     // One mode id, read with one rule value changed at a time: each gives another digest.
     const auto& content = *ShippedContent();
     const std::string shippedMovement = R"({"version": 3, "movement_speed": 3, "jump_height": 0.6, "gravity": 18, "crouch_speed_scale": 0.5,)"
                                         R"( "sprint_speed_scale": 1.0, "hold_jump": true})";
     const std::string shippedDamage = R"({"version": 1, "fall_damage": {"safe_height": 4.0, "points_per_metre": 15}})";
-    const auto digestOf = [&](const std::string& movement, const std::optional<std::string>& damage, const sim::CombatRules& combat) {
+    const std::string shippedDeath = R"({"version": 1, "after_death": {"respawn": {"seconds": 3}}})";
+    struct Tables {
+        std::vector<sim::WeaponDefinition> weapons;
+        std::vector<sim::ItemDefinition> items;
+        std::string death;
+    };
+    const Tables shipped{content.weapons, content.items, shippedDeath};
+    const auto digestOf = [&](const std::string& movement, const std::optional<std::string>& damage, const Tables& tables) {
         ModeFolder folder;
         folder.Write("rules/movement.json", movement);
-        std::string rules = R"({"movement": "rules/movement.json")";
+        folder.Write("rules/death.json", tables.death);
+        std::string rules = R"({"movement": "rules/movement.json", "death": "rules/death.json")";
         if (damage) {
             folder.Write("rules/damage.json", *damage);
             rules += R"(, "damage": "rules/damage.json")";
         }
         folder.Modes({{"a.json", ModeText("same", rules + "}")}});
         std::string error;
-        const auto modes = PW::LoadModes(folder.root.string(), content.arenas, combat, PW::GameSets(), error);
+        const auto modes = PW::LoadModes(folder.root.string(), content.arenas, tables.weapons, tables.items, PW::GameSets(), error);
         REQUIRE_MESSAGE(modes.has_value(), error);
         return modes->front().rulesDigest;
     };
@@ -87,24 +95,52 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
         text.replace(text.find(from), from.size(), to);
         return text;
     };
-    const std::uint64_t base = digestOf(shippedMovement, shippedDamage, content.combat);
-    CHECK(digestOf(shippedMovement, shippedDamage, content.combat) == base);
-    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"crouch_speed_scale\": 0.5", "\"crouch_speed_scale\": 0.4"), shippedDamage, content.combat) != base,
+    const std::uint64_t base = digestOf(shippedMovement, shippedDamage, shipped);
+    CHECK(digestOf(shippedMovement, shippedDamage, shipped) == base);
+    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"crouch_speed_scale\": 0.5", "\"crouch_speed_scale\": 0.4"), shippedDamage, shipped) != base,
                   "rulesDigest: the movement rules' crouch speed scale");
-    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"movement_speed\": 3", "\"movement_speed\": 3.5"), shippedDamage, content.combat) != base,
+    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"movement_speed\": 3", "\"movement_speed\": 3.5"), shippedDamage, shipped) != base,
                   "[pvp-rules-digest-speed] rulesDigest: the movement speed");
-    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"jump_height\": 0.6", "\"jump_height\": 0.7"), shippedDamage, content.combat) != base,
+    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"jump_height\": 0.6", "\"jump_height\": 0.7"), shippedDamage, shipped) != base,
                   "[pvp-rules-digest-jump] rulesDigest: the jump height");
-    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"gravity\": 18", "\"gravity\": 17"), shippedDamage, content.combat) != base,
+    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"gravity\": 18", "\"gravity\": 17"), shippedDamage, shipped) != base,
                   "[pvp-rules-digest-gravity] rulesDigest: the gravity");
-    CHECK_MESSAGE(digestOf(shippedMovement, with(shippedDamage, "4.0", "4.5"), content.combat) != base,
+    CHECK_MESSAGE(digestOf(shippedMovement, with(shippedDamage, "4.0", "4.5"), shipped) != base,
                   "[pvp-rules-digest-fall] rulesDigest: the fall damage's safe height");
-    CHECK_MESSAGE(digestOf(shippedMovement, with(shippedDamage, "15}", "16}"), content.combat) != base,
+    CHECK_MESSAGE(digestOf(shippedMovement, with(shippedDamage, "15}", "16}"), shipped) != base,
                   "[pvp-rules-digest-fall] rulesDigest: the fall damage's points");
-    CHECK_MESSAGE(digestOf(shippedMovement, std::nullopt, content.combat) != base, "[pvp-rules-digest-fall] rulesDigest: no damage rules");
-    sim::CombatRules combat = content.combat;
-    combat.legPermille += 1;
-    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, combat) != base, "rulesDigest: the combat rules");
+    CHECK_MESSAGE(digestOf(shippedMovement, std::nullopt, shipped) != base, "[pvp-rules-digest-fall] rulesDigest: no damage rules");
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "3}", "4}")}) != base,
+                  "[pvp-rules-digest-death] rulesDigest: the death rules' respawn seconds");
+    // Each weapon value, the magazine's presence, the weapons' count; each item value.
+    const auto weapon = [&](const auto& change) {
+        Tables tables = shipped;
+        change(tables.weapons.front().rules);
+        return digestOf(shippedMovement, shippedDamage, tables);
+    };
+    CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.shotDamage += 1000; }) != base, "[pvp-rules-digest-weapon] shot damage");
+    CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.maximumShotDamage += 1000; }) != base, "[pvp-rules-digest-weapon] maximum shot damage");
+    CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.shotRange += 1.0F; }) != base, "[pvp-rules-digest-weapon] shot range");
+    CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.cooldownSeconds += 0.01; }) != base, "[pvp-rules-digest-weapon] cooldown");
+    CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.magazine->capacity += 1; }) != base, "[pvp-rules-digest-weapon] magazine capacity");
+    CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.magazine->reloadSeconds += 0.1; }) != base, "[pvp-rules-digest-weapon] reload seconds");
+    CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.magazine->caliber = "rivet"; }) != base, "[pvp-rules-digest-weapon] caliber");
+    CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.magazine.reset(); }) != base, "[pvp-rules-digest-magazine] whether it has a magazine");
+    {
+        Tables two = shipped;
+        two.weapons.push_back(two.weapons.front());
+        CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, two) != base, "[pvp-rules-digest-weapon] the weapons' count");
+    }
+    const auto item = [&](const std::size_t index, const auto& change) {
+        Tables tables = shipped;
+        change(tables.items.at(index));
+        return digestOf(shippedMovement, shippedDamage, tables);
+    };
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.id = "other"; }) != base, "[pvp-rules-digest-item] id");
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.slots.push_back("secondary"); }) != base, "[pvp-rules-digest-item] slots");
+    CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.stack = 30; }) != base, "[pvp-rules-digest-item] stack");
+    CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.ammoCaliber = "rivet"; }) != base, "[pvp-rules-digest-item] ammo caliber");
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.weapon.reset(); }) != base, "[pvp-rules-digest-item] weapon");
     // The shipped core PvP is these tables.
     std::string error;
     const auto movement = sim::ParseMovementRules(shippedMovement, error);
@@ -115,8 +151,8 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
 TEST_CASE("world: a mode without damage rules plays with none; a mode's damage rules are read from their file") {
     ModeFolder folder;
     folder.Write("rules/soft.json", R"({"version": 1, "fall_damage": {"safe_height": 2.5, "points_per_metre": 40}})");
-    folder.Modes({{"a.json", ModeText("none", R"({"movement": "rules/movement_rules.json"})")},
-                  {"b.json", ModeText("soft", R"({"movement": "rules/movement_rules.json", "damage": "rules/soft.json"})")}});
+    folder.Modes({{"a.json", ModeText("none", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})")},
+                  {"b.json", ModeText("soft", R"({"movement": "rules/movement_rules.json", "damage": "rules/soft.json", "death": "rules/death_rules.json"})")}});
     std::string error;
     const auto modes = Load(folder, error);
     REQUIRE_MESSAGE(modes.has_value(), error);
@@ -179,8 +215,9 @@ TEST_CASE("world: a mode that names an unknown rule kind, set or arena, no movem
     refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "weapons": "rules/movement_rules.json"})")}},
             "no rule kind 'weapons'");
     refused({{"a.json", ModeText("a", "{}")}}, "no movement rules");
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json"})", R"({"lockers": {}})")}}, "no gameplay set 'lockers'");
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json"})", "{}", R"(["no_such_arena"])")}},
+    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json"})")}}, "no death rules");
+    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})", R"({"lockers": {}})")}}, "no gameplay set 'lockers'");
+    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})", "{}", R"(["no_such_arena"])")}},
             "no installed arena has the id 'no_such_arena'");
     refused({{"a.json", ModeText("same")}, {"b.json", ModeText("same")}}, "another installed mode has the id 'same'");
     refused({{"a.json", ModeText(std::string(65, 'a'))}}, "id is 1 to 64 characters");
@@ -192,7 +229,7 @@ TEST_CASE("world: a mode that names an unknown rule kind, set or arena, no movem
 
 TEST_CASE("world: which arenas a mode plays is one question to the content: every choice asks GameContent::Plays") {
     ModeFolder folder;
-    folder.Modes({{"a.json", ModeText("all")}, {"b.json", ModeText("one", R"({"movement": "rules/movement_rules.json"})", "{}", R"(["pvp_corners_v1"])")}});
+    folder.Modes({{"a.json", ModeText("all")}, {"b.json", ModeText("one", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})", "{}", R"(["pvp_corners_v1"])")}});
     std::string error;
     auto modes = Load(folder, error);
     REQUIRE_MESSAGE(modes.has_value(), error);
@@ -250,7 +287,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     REQUIRE_MESSAGE(shipped.has_value(), error);
     CHECK(shipped->character->bodySize == ShippedContent()->character->bodySize);
     CHECK(shipped->character->scale == ShippedContent()->character->scale);
-    folder.Character("2", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
+    folder.Character("3", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
     const auto tall = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(tall.has_value(), error);
     const object_fps_pvp::sim::BodySize& body = tall->character->bodySize;
@@ -263,7 +300,7 @@ TEST_CASE("world: the character's body is read from its file into the rig: the b
     CHECK_MESSAGE(tall->character->scale == doctest::Approx(ShippedContent()->character->scale * 1.5F), "[pvp-character-scale] " << tall->character->scale);
     CHECK(tall->characterDigest != ShippedContent()->characterDigest);
     // A body the reader refuses, and a character file of version 1 (no body), do not load.
-    folder.Character("2", R"({"eye_height": 2})");
+    folder.Character("3", R"({"eye_height": 2})");
     CHECK_FALSE(PW::LoadGameContent(folder.root.string(), error).has_value());
     CHECK_MESSAGE(error.find("an eye is above the top of its body") != std::string::npos, error);
     folder.Character("1", R"({})");

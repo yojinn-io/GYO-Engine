@@ -938,6 +938,106 @@ TEST_CASE("client: an own shot that hits shows the hit marker, in the head colou
     CHECK(head->b == byte(marker.headColor[2]));
 }
 
+// The kill's marker (overhead-ui-followup declaration 2.2, K3): from the Match's states, even when the death comes a
+// few frames after the shot.
+TEST_CASE("client: an own shot that kills turns the hit marker into the kill's colour, also when the death comes later") {
+    Setup setup;
+    setup.Loaded();
+    setup.Frames(60);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
+    REQUIRE(own != 0);
+    REQUIRE(rival != 0);
+    const auto& marker = setup.presentation->hitFeedback.hitMarker;
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+    // The Match judged an own shot on the rival at its tick (die: the rival's death by the own hit at that tick).
+    const auto judged = [&](const sim::HitPart part) {
+        K::World& match = GameWorld(*setup.match);
+        const std::uint64_t tick = TickOf(match);
+        PW::ShotRecord record;
+        record.tick = tick;
+        record.kind = sim::ShotHitKind::Player;
+        record.target = rival;
+        record.part = part;
+        record.damage = 1;
+        *match.GetMut<PW::ShotRecord>(own) = record;
+        return tick;
+    };
+    const auto die = [&](const std::uint64_t tick) {
+        K::World& match = GameWorld(*setup.match);
+        auto* combat = match.GetMut<PW::PlayerCombat>(rival);
+        combat->hp = 0;
+        combat->life = sim::LifeState::Dead;
+        combat->lifeTick = tick;
+        combat->respawnTick = tick + 100'000;  // no respawn while this case looks
+        auto* hits = match.GetMut<PW::HitRecord>(rival);
+        hits->tick = tick;
+        ++hits->hits;
+        hits->attacker = own;
+    };
+    const auto until = [&](const auto& want) {
+        for (int i = 0; i < 20; ++i) {
+            setup.Frame();
+            if (const auto color = HitMarkerColor(setup.Client()); color && want(*color)) return true;
+        }
+        return false;
+    };
+    const auto isKill = [&](const R::Color8& c) { return c.r == byte(marker.kill.color[0]) && c.g == byte(marker.kill.color[1]) && c.b == byte(marker.kill.color[2]); };
+    // A kill on the head: the kill's colour (over the head's).
+    die(judged(sim::HitPart::Head));
+    CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-client] a killing shot shows the kill's colour");
+    // Gone after the kill's seconds; the rival back to life (the Match's respawn).
+    setup.Frames(static_cast<int>(marker.kill.seconds * 64) + 4);
+    CHECK(!HitMarkerColor(setup.Client()).has_value());
+    {
+        K::World& match = GameWorld(*setup.match);
+        auto* combat = match.GetMut<PW::PlayerCombat>(rival);
+        combat->hp = 100'000;
+        combat->life = sim::LifeState::Alive;
+        ++combat->lives;
+        combat->lifeTick = TickOf(match);
+    }
+    setup.Frames(10);
+    // A body hit that does not kill: the hit colour, never the kill's.
+    judged(sim::HitPart::Body);
+    bool killShown = false;
+    const bool body = until([&](const R::Color8& c) {
+        killShown = killShown || isKill(c);
+        return c.r == byte(marker.color[0]) && c.g == byte(marker.color[1]) && c.b == byte(marker.color[2]);
+    });
+    CHECK_MESSAGE(body, "[pvp-kill-marker-client] a hit that does not kill keeps the hit colour");
+    CHECK_FALSE(killShown);
+    setup.Frames(static_cast<int>(marker.seconds * 64) + 4);
+    // The death a few frames after the shot (its state in a later part): still the kill's.
+    const std::uint64_t tick = judged(sim::HitPart::Body);
+    REQUIRE(until([&](const R::Color8&) { return true; }));
+    die(tick);
+    CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-late-state] the death that came after the shot");
+    // Rapid fire: a newer shot (a miss) came before the death of the marked one: still the kill's.
+    setup.Frames(static_cast<int>(marker.kill.seconds * 64) + 4);
+    {
+        K::World& match = GameWorld(*setup.match);
+        auto* combat = match.GetMut<PW::PlayerCombat>(rival);
+        combat->hp = 100'000;
+        combat->life = sim::LifeState::Alive;
+        ++combat->lives;
+        combat->lifeTick = TickOf(match);
+    }
+    setup.Frames(10);
+    const std::uint64_t first = judged(sim::HitPart::Body);
+    REQUIRE(until([&](const R::Color8&) { return true; }));
+    {
+        K::World& match = GameWorld(*setup.match);
+        PW::ShotRecord miss;
+        miss.tick = TickOf(match);
+        miss.kind = sim::ShotHitKind::Miss;
+        *match.GetMut<PW::ShotRecord>(own) = miss;
+    }
+    setup.Frames(2);
+    die(first);
+    CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-rapid-fire] a newer miss came before the marked shot's death");
+}
+
 // The hit is heard where it lands, by distance (the user's decision of 2026-11-26, playtest item 1: B): a near target's
 // hit sounds, a target across the 250 m map is too far to hear (the hit marker still shows). The Match's judgement is
 // written as JudgeShots writes it.
@@ -1100,7 +1200,7 @@ TEST_CASE("client: the first-person weapon and arms are drawn from their own mod
     setup.Loaded();
     setup.Frames(60);
     REQUIRE(PC::StatusOf(setup.Client()).playing);
-    const PC::ViewmodelDefinition& viewmodel = setup.presentation->viewmodel;
+    const PC::ViewmodelDefinition& viewmodel = setup.presentation->viewmodels.front();
     REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
     std::vector<std::size_t> parts(viewmodel.models.size(), 0);
     std::set<std::string> images;
@@ -1134,7 +1234,7 @@ TEST_CASE("client: a shot kicks the first-person weapon up and it comes back") {
     setup.Loaded();
     setup.Frames(120);
     REQUIRE(PC::StatusOf(setup.Client()).playing);
-    const PC::ViewmodelDefinition& viewmodel = setup.presentation->viewmodel;
+    const PC::ViewmodelDefinition& viewmodel = setup.presentation->viewmodels.front();
     REQUIRE(viewmodel.recoilKickRadians > 0.0F);
     CHECK(PC::RecoilRadians(viewmodel, 0.0) == doctest::Approx(viewmodel.recoilKickRadians));
     CHECK(PC::RecoilRadians(viewmodel, 1.0) < viewmodel.recoilKickRadians * 0.01F);
@@ -1504,7 +1604,7 @@ TEST_CASE("client: the first-person weapon's idle pose sits before the viewmodel
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
-    const PC::ViewmodelDefinition& viewmodel = presentation->viewmodel;
+    const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels.front();
     const auto& source = *viewmodel.idle.source;
     std::vector<GYO::Engine::Model::LocalTransform> sampled(source.nodes.size());
     GYO::Engine::Model::SampleClip(source.nodes, source.clips[viewmodel.idle.clip], 0.0F, viewmodel.idle.wrap, sampled);
@@ -1566,7 +1666,7 @@ TEST_CASE("client: the first-person arms follow the weapon's clip files, bound b
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
-    const PC::ViewmodelDefinition& viewmodel = presentation->viewmodel;
+    const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels.front();
     REQUIRE(viewmodel.models.size() == 2);
     CHECK(viewmodel.models[0].asset == "object_fps_pvp.model.nailer_v2");
     CHECK(viewmodel.models[1].asset == "object_fps_pvp.model.player.arms");
@@ -3318,6 +3418,86 @@ TEST_CASE("client: overhead: turned away the name hides; the other player gone, 
     CHECK_MESSAGE(PartsOf(client, rival).name == 0, "[pvp-overhead-gone] the name's piece went with the player");
 }
 
+// The name by the crosshair and the distance (overhead-ui-followup declaration 1.5-1.7, N5).
+TEST_CASE("client: overhead: a name shows only while the crosshair rests on its player, lingers, then fades; smaller far away") {
+    Setup setup;
+    setup.Shown();
+    Capture(setup);
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& client = setup.Client();
+    const auto& s = setup.presentation->overhead;
+    const LabelParts parts = PartsOf(client, rival);
+    REQUIRE(parts.name != 0);
+    REQUIRE_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-aimed-shows] the crosshair on the other player");
+    CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(1.0F), "[pvp-overhead-name-scale-near] 4 m: full size");
+    // A little aside (0.35 rad): the other player is still on the picture, the crosshair beside it.
+    setup.Next().motions.push_back(I::MouseMotion{{0.35F / 0.0025F, 0.0F}, {}});
+    setup.Frames(2);
+    REQUIRE(Expected(client, client.Get<PC::Overhead>(rival)->anchor).has_value());
+    CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-aim-linger] just after the crosshair left");
+    setup.Frames(static_cast<int>((s.aimLingerSeconds + s.aimFadeSeconds) * 64) + 4);
+    CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-unaimed-hides] seen, but not aimed at: no name");
+    CHECK(client.Get<PC::Overhead>(rival) != nullptr);
+    // Back on it: shown again.
+    setup.Next().motions.push_back(I::MouseMotion{{-0.35F / 0.0025F, 0.0F}, {}});
+    setup.Frames(2);
+    CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-aimed-again]");
+    // Far away (still under the crosshair; the arena is 20 m across: the own player back to 6.5 m before its middle,
+    // the other 13 m before it): smaller, by the distance from the eye to the label.
+    {
+        const GYO::Engine::Math::Vec3 forward = GroundForward(client);
+        K::World& match = GameWorld(*setup.match);
+        match.GetMut<PW::PlayerBody>(PW::OwnPlayer(setup.Sim()))->feet = GYO::Engine::Math::Vec3{5.0F, 0.0F, 10.0F} - forward * 6.5F;
+        setup.Frames(30);
+    }
+    const K::EntityId far = RivalBefore(setup, 13.0F);
+    REQUIRE(far == rival);
+    REQUIRE(NameShows(client, parts.name));
+    namespace C = GYO::Engine::Camera;
+    GYO::Engine::Math::Vec3 eye{};
+    for (const K::EntityId id : client.Entities()) {
+        const auto* camera = client.Get<C::Camera>(id);
+        if (camera != nullptr && camera->order == 0 && client.Get<C::Camera3d>(id) != nullptr) {
+            const auto& m = client.Get<T::GlobalTransform>(id)->matrix.values;
+            eye = {m[12], m[13], m[14]};
+        }
+    }
+    const float distance = GYO::Engine::Math::Distance(eye, client.Get<PC::Overhead>(rival)->anchor);
+    REQUIRE(distance > s.scaleFullMetres);
+    CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(object_fps_pvp::present::NameScale(distance, s)),
+                  "[pvp-overhead-name-scale-far] " << distance << " m");
+    CHECK(client.Get<T::Transform>(parts.name)->scale.x < 1.0F);
+}
+
+// The kill of a shot the Match really judges (JudgeShots): the own player fires at the rival before it, one hit point
+// left (overhead-ui-followup design review, pure review 6).
+TEST_CASE("client: an own shot the Match judges to kill shows the kill's colour") {
+    Setup setup;
+    setup.Shown();
+    Capture(setup);
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    const auto& marker = setup.presentation->hitFeedback.hitMarker;
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+    GameWorld(*setup.match).GetMut<PW::PlayerCombat>(rival)->hp = 1;
+    setup.Frames(5);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.state = I::ButtonState::Pressed;
+    click.position = {640.0F, 360.0F};
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+    click.state = I::ButtonState::Released;
+    setup.Next().buttons.push_back(click);
+    bool kill = false;
+    for (int i = 0; i < 60 && !kill; ++i) {
+        setup.Frame();
+        const auto color = HitMarkerColor(setup.Client());
+        kill = color && color->r == byte(marker.kill.color[0]) && color->g == byte(marker.kill.color[1]) && color->b == byte(marker.kill.color[2]);
+    }
+    REQUIRE_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(rival)->life == sim::LifeState::Dead, "the Match judged the shot to kill");
+    CHECK_MESSAGE(kill, "[pvp-kill-marker-judged] the kill's colour");
+}
+
 namespace {
 
 // A whole Client (the program's Worlds, headless) against a real Gateway: the "network-room:" cases (their Gateway is
@@ -3746,6 +3926,65 @@ TEST_CASE("client: overhead: an always target shows its name and its bar before 
     GameWorld(*setup.match).GetMut<PW::TargetState>(kBigTarget)->brokenTick = TickOf(GameWorld(*setup.match));
     REQUIRE(FramesUntil(setup, [&] { return client.Get<PW::TargetState>(kBigTarget)->brokenTick != 0; }));
     CHECK_MESSAGE(client.Get<R::Mesh3d>(kBigTarget)->color.r < whole.r, "[pvp-target-broken-drawn] darker while broken");
+}
+
+// A target's name by the crosshair, its bar not (overhead-ui-followup declaration 1.7, N6).
+TEST_CASE("client: overhead: a target's name shows only when aimed at; its bar shows as before, aimed at or not") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), SandboxMode());
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    setup.Shown();
+    K::World& client = setup.Client();
+    // 6 m before the big target and 2.5 m aside: on the picture, the crosshair beside it.
+    StandBefore(setup, {12.5F, 0.0F, 16.0F}, 6.0F);
+    const LabelParts big = PartsOf(client, kBigTarget);
+    REQUIRE(big.name != 0);
+    REQUIRE(big.bar != 0);
+    REQUIRE(Expected(client, client.Get<PC::Overhead>(kBigTarget)->anchor).has_value());
+    CHECK_MESSAGE(!NameShows(client, big.name), "[pvp-overhead-target-unaimed] not aimed at: no name");
+    CHECK_MESSAGE(FillWidth(*client.Get<R::Shape2d>(big.bar)).has_value(), "[pvp-overhead-target-bar-unaimed] the always bar shows");
+    // An engaged target (102, at (8, 0, 16): on the picture) hit while not aimed at: its bar shows.
+    constexpr K::EntityId kMiddleTarget = PW::SceneEntity(102);
+    Judged(setup, kMiddleTarget, 20'000);
+    REQUIRE(FramesUntil(setup, [&] {
+        const LabelParts small = PartsOf(client, kMiddleTarget);
+        return small.bar != 0 && FillWidth(*client.Get<R::Shape2d>(small.bar)).has_value();
+    }));
+    // Straight before the big target: its name.
+    StandBefore(setup, {15.0F, 0.0F, 16.0F}, 6.0F);
+    CHECK_MESSAGE(NameShows(client, big.name), "[pvp-overhead-target-aimed] aimed at: its name");
+}
+
+// The crosshair stops at what is drawn in front (overhead-ui-followup declaration 1.5, R-a), and a target broken by an
+// own shot is a kill (2.2).
+TEST_CASE("client: overhead: a nameless target in front holds the crosshair; an own shot that breaks a target is a kill") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), SandboxMode());
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    setup.Shown();
+    K::World& client = setup.Client();
+    // The rival 1.5 m behind target 101 (1.8 m high, no name), the own player 6 m before it: the crosshair (1.6 m up)
+    // meets the target; the label over the rival's head stands above the target's top, in sight.
+    const GYO::Engine::Math::Vec3 small{2.5F, 0.0F, 16.0F};
+    StandBefore(setup, small, 6.0F);
+    const K::EntityId rival = RivalBeyond(setup, small, 1.5F);
+    REQUIRE(client.Get<PC::Overhead>(rival) != nullptr);
+    const LabelParts parts = PartsOf(client, rival);
+    REQUIRE(parts.name != 0);
+    REQUIRE(Expected(client, client.Get<PC::Overhead>(rival)->anchor).has_value());
+    CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-aim-blocked] the target in front holds the crosshair");
+    // The own shot breaks target 101: the kill's colour.
+    const auto& marker = setup.presentation->hitFeedback.hitMarker;
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+    K::World& match = GameWorld(*setup.match);
+    const std::uint32_t whole = match.Get<PW::TargetState>(kSmallTarget)->hp;
+    Judged(setup, kSmallTarget, whole);
+    match.GetMut<PW::TargetState>(kSmallTarget)->brokenTick = TickOf(match);
+    bool kill = false;
+    for (int i = 0; i < 20 && !kill; ++i) {
+        setup.Frame();
+        const auto color = HitMarkerColor(client);
+        kill = color && color->r == byte(marker.kill.color[0]) && color->g == byte(marker.kill.color[1]) && color->b == byte(marker.kill.color[2]);
+    }
+    CHECK_MESSAGE(kill, "[pvp-kill-target-client] a broken target is a kill");
 }
 
 TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; the door's picture swung open shows it") {

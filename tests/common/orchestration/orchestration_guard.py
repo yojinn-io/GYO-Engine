@@ -8,7 +8,7 @@ The scans the orchestration-skeleton declaration (section 7.4) deferred until sc
       v8-arch-gyo2-batch4-followups, as kernel_guard K5); in angle brackets only a C++ standard library header
       (STANDARD_HEADERS of tests/common/support/source_text.py). The layer carries no third-party ability and no Module's internals (O-4).
   O3  engine/orchestration/ reads no Plan step and calls no System itself (O-3: the runner calls only the
-      Product's entry points and orders no System): Plans(, PlanOf(, ExportPlans(, .steps, StepKind, and the
+      Product's entry points and orders no System): Plans(, PlanOf(, .steps, StepKind, and the
       kernel's System invokers InvokerOf, CallFunction, CallLambda. Read on code with comments and literals blanked.
   O6  a link to a registered unit written by hand in an engine CMakeLists.txt: a GYO:: alias that is the target of
       a row of config/modules.csv or config/plugins.csv, among the arguments of target_link_libraries( in any
@@ -34,7 +34,7 @@ from source_text import (  # noqa: E402
 
 SCANNED = "engine/orchestration"
 ALLOWED_QUOTED = ("engine/kernel/", "engine/base/", "engine/orchestration/")
-O3 = re.compile(r"\bPlans\s*\(|\bPlanOf\s*\(|\bExportPlans\s*\(|\.\s*steps\b|\bStepKind\b"
+O3 = re.compile(r"\bPlans\s*\(|\bPlanOf\s*\(|\.\s*steps\b|\bStepKind\b"
                 r"|\bInvokerOf\b|\bCallFunction\b|\bCallLambda\b")
 REGISTERS = ("config/modules.csv", "config/plugins.csv")
 LINK_CALL = re.compile(r"target_link_libraries\s*\((.*?)\)", re.S)

@@ -88,22 +88,6 @@ bool Intersects(const std::vector<T>& a, const std::vector<T>& b, T* found) {
     return false;
 }
 
-std::vector<AccessKey> Written(const AccessSet& access) {
-    std::vector<AccessKey> keys = access.writes;
-    for (ComponentId id : access.deferredWrites) keys.push_back({AccessKind::Component, id});
-    std::sort(keys.begin(), keys.end());
-    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-    return keys;
-}
-
-std::vector<AccessKey> ReadOrMembership(const AccessSet& access) {
-    std::vector<AccessKey> keys = access.reads;
-    for (ComponentId id : access.membershipReads) keys.push_back({AccessKind::Component, id});
-    std::sort(keys.begin(), keys.end());
-    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-    return keys;
-}
-
 std::string KeyName(const RegistryData& data, const AccessKey& key) {
     switch (key.kind) {
     case AccessKind::Component: return "component '" + data.components[key.id].name + "'";
@@ -249,25 +233,6 @@ private:
                       "' (stage " + s_.stages[st] + ") in schedule '" + s_.name + "', against stage order",
                   {nodes_[from].name, nodes_[to].name}, {source});
             return;
-        }
-        if (IsSystem(from) && IsSystem(to)) {
-            const auto pair = std::make_pair(nodes_[from].system, nodes_[to].system);
-            if (declaredPairs_.insert(pair).second) {
-                const AccessSet& u = SystemOf(from).access;
-                const AccessSet& v = SystemOf(to).access;
-                // The plan's definition: immediate writes against immediate reads and writes.
-                std::vector<AccessKey> touched = v.reads;
-                touched.insert(touched.end(), v.writes.begin(), v.writes.end());
-                std::sort(touched.begin(), touched.end());
-                const bool dataflow = Intersects<AccessKey>(u.writes, touched, nullptr);
-                // Extended: deferred writes of u, and With / Without of v, count too.
-                std::vector<AccessKey> touchedExtended = ReadOrMembership(v);
-                const std::vector<AccessKey> writtenV = Written(v);
-                touchedExtended.insert(touchedExtended.end(), writtenV.begin(), writtenV.end());
-                std::sort(touchedExtended.begin(), touchedExtended.end());
-                const bool extended = Intersects<AccessKey>(Written(u), touchedExtended, nullptr);
-                edges_.push_back(DeclaredEdge{nodes_[from].name, nodes_[to].name, dataflow, extended});
-            }
         }
         if (sf == st) AddEdge(from, to, OrderSource::Declared);
     }
@@ -463,7 +428,6 @@ private:
         for (const auto& [a, b] : conflicts_) {
             GYO_ASSERT(reach_->Test(a, b) ? position[a] < position[b] : position[b] < position[a]);
         }
-        plan.declaredEdges = std::move(edges_);
         data_.plans.push_back(std::move(plan));
         MakeOrder();
     }
@@ -526,8 +490,6 @@ private:
     std::unique_ptr<BitRows> reach_;
     std::vector<std::vector<std::size_t>> succ_;
     std::map<std::pair<std::size_t, std::size_t>, OrderSource> edgeSource_;
-    std::set<std::pair<RegistrationSeq, RegistrationSeq>> declaredPairs_;
-    std::vector<DeclaredEdge> edges_;
     std::vector<std::pair<std::size_t, std::size_t>> conflicts_;
     bool failed_ = false;
 };

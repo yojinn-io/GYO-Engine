@@ -178,7 +178,7 @@ Lyra 的分法：**Engine 給「執行期啟用一包程式與內容」的機制
 |---|---|---|
 | `id` | 模式的 id，進 `MatchInfo`；在 `modes.json` 裡唯一 | 重複：讀取失敗 |
 | `name` | 顯示的名字（大廳、房間） | — |
-| `rules` | 規則表的種類 → 檔案（相對 content 根）。種類由遊戲程式認得：第一批只有 `movement`；之後 W1 加 `weapons`、G6 加 `damage` | 不認得的種類、檔案讀不到或解析失敗：讀取失敗 |
+| `rules` | 規則表的種類 → 檔案（相對 content 根）。種類由遊戲程式認得：第一批只有 `movement`；之後 G6 加 `damage`、I1 加 `death`（死亡後的處理，G1 時）。武器與物品不是模式的規則表：它們是遊戲內容的安裝清單（`weapons/weapons.json`、`items/items.json`，物品統合宣告 S1、S2），模式不列，也不列起始裝備（`v8-arch-gyo2-weapon-data-b`、`v8-arch-gyo2-save-loadout-rules`；本句 `v8-arch-gyo2-inventory-i1-e`） | 不認得的種類、檔案讀不到或解析失敗：讀取失敗 |
 | `sets` | 開啟的玩法組 → 它那一塊設定（物件；沒有設定就是 `{}`）。**列在這裡＝開，沒列＝關** | 遊戲不認得的組名、設定解析失敗：讀取失敗 |
 | `arenas` | 這個模式能玩的 arena id；空＝全部 | 列了沒安裝的 arena：讀取失敗；Match 的 `--arena` 不在清單裡：用法錯誤 |
 
@@ -262,9 +262,9 @@ Lyra 的分法：**Engine 給「執行期啟用一包程式與內容」的機制
 
 | 批 | 怎麼掛 | 核心 PvP 模式 |
 |---|---|---|
-| **W1 武器資料化** | 規則表：模式的 `rules` 加 `weapons`（武器定義檔的清單，例 `weapons/nailer_v2/weapon.json`）；`CombatRules` 裡武器的欄位搬進武器定義，`UseWeapons`／`JudgeShots` 讀它 | `weapons` 只列 nailer_v2，數值＝現在的 `CombatRules`；A/B 相同。W3 的背包切換另成一個玩法組 `loadout_switch`（武器實體、切換的 component 固定登記；核心 PvP 不開＝只有一把、不出現切換的 component） |
+| **I1 物品與裝備**（含 W1 武器資料化，`v8-arch-gyo2-weapon-data-merge-into-i1`） | 不掛在模式上：武器規則表與物品定義表是遊戲內容（物品統合宣告 S1、S2），模式不列武器、物品、起始裝備，也不限制能帶什麼；`CombatRules` 裡武器的欄位搬進 `weapon.json`；`UseWeapons`／`JudgeShots` 讀 `ActiveItem` 指的那一件；換彈從身上的子彈物品扣（`v8-arch-gyo2-inventory-i1-d`）。本列 `v8-arch-gyo2-inventory-i1-e` | 玩家照進場的「身上」（S7）拿裝備；A/B 給每個玩家一把 Nailer 與夠用的子彈，結果相同（I1 宣告第 6 節）。W3 的換槍不另設玩法組：武器實體的 component 與 `ActiveItem` 固定登記，`ActiveItem` 一律在玩家身上（I1 引入，`v8-arch-gyo2-inventory-i1-a`）；能不能換，由裝備欄裡有幾把武器決定（只有一把時 `select` 不理）。練習場和戰場同一套規則（`v8-arch-gyo2-weapon-switch-l`）。裝備從哪裡來見 `v8-arch-gyo2-save-loadout-rules` |
 | **門** | 玩法組 `doors`：`DoorState` 固定登記（authority＋`Replicate`）；System：從 arena 檔的 `sets.doors` 生成門、Match 收「按了」自打射線（`v8-arch-gyo2-interaction-dialogue-decisions` Q1）、改 `DoorState` | 不開：沒有門的實體、沒有 `DoorState` 的格子；arena 檔可以照樣帶門的資料 |
-| **肢體傷害 G6** | 規則表 `damage`：(H3) 的欄位、(d) 的擋／不擋、形狀標籤 → 規則部位（(1c)），進 `rulesDigest`；`LimbHealth` 固定登記，只在表有部位血池時放到玩家身上；後果 (Z1)～(Z3) 是玩法組 `limb_consequences`；`HitRecord::part` 改成傳表的索引（Codec 升版本） | 傷害表＝頭 2000‰、軀幹 1000‰、腿 750‰、沒有部位血池；不放 `LimbHealth`、不開後果；A/B 相同是 G6 的驗收 |
+| **肢體傷害 G6** | 規則表 `damage`：(H3) 的欄位、(d) 的擋／不擋、形狀標籤 → 規則部位（(1c)），進 `rulesDigest`；`LimbHealth` 固定登記，只在表有部位血池時放到玩家身上；後果 (Z1)～(Z3) 是玩法組 `limb_consequences`；`HitRecord::part` 改成傳表的索引（Codec 升版本）。每個部位的倍率在角色資料，不在模式的 `damage` 表（`v8-arch-gyo2-inventory-i1-approved`） | 部位倍率跟著角色走（角色資料的 `health.part_permille`：頭 2000‰、軀幹 1000‰、腿 750‰，物品統合宣告 S10，`v8-arch-gyo2-inventory-i1-f`；本欄 `v8-arch-gyo2-inventory-i1-approved`）；傷害表沒有部位血池；不放 `LimbHealth`、不開後果；A/B 相同是 G6 的驗收 |
 | **PV3 延遲補償** | 玩法組 `lag_compensation`，設定 `{"max_rewind_ms": …}`（L2'）：Match 端記錄判定形狀的歷史（`OnServer`＋組的條件；歷史的 component 兩端都登記）；`JudgeShots` 有這組的設定時照 Client 看到的時間回溯，沒有時用當步的姿勢（今天的做法） | 不開：`JudgeShots` 走今天的路；A/B 相同 |
 
 ---

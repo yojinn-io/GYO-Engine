@@ -316,9 +316,11 @@ TEST_CASE("render: a 3D pass samples every texture of its draws' materials, in o
 TEST_CASE("render: the built-in unlit material: its two shaders, no parameters, one texture, the state given") {
     const std::shared_ptr<const GYO::Engine::Image::ImageData> picture = std::make_shared<const GYO::Engine::Image::ImageData>();
     const R::Material3d unlit = R::UnlitMaterial(picture, R::TextureFilter::Nearest, R::BlendMode::Alpha, false, true, R::CullMode::Back);
-    CHECK_MESSAGE((unlit.shader.encoded == "mesh3d.frag" && unlit.shader.linear == "mesh3d_linear.frag"),
+    const auto* names = std::get_if<R::MaterialShader>(&unlit.shader);
+    CHECK_MESSAGE((names != nullptr && names->encoded == "mesh3d.frag" && names->linear == "mesh3d_linear.frag"),
                   "[rd-unlit-shaders] mesh3d.frag on bytes, mesh3d_linear.frag on linear light");
-    CHECK_MESSAGE(unlit.parameters.empty(), "[rd-unlit-no-parameters] none");
+    const auto* bytes = std::get_if<std::vector<std::uint8_t>>(&unlit.parameters);
+    CHECK_MESSAGE((bytes != nullptr && bytes->empty()), "[rd-unlit-no-parameters] none");
     REQUIRE_MESSAGE(unlit.textures.size() == 1, "[rd-unlit-one-texture] one texture");
     const auto* held = std::get_if<std::shared_ptr<const GYO::Engine::Image::ImageData>>(&unlit.textures[0].image);
     CHECK_MESSAGE((held != nullptr && *held == picture && unlit.textures[0].filter == R::TextureFilter::Nearest), "[rd-unlit-texture] the image and filter given");

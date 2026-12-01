@@ -61,8 +61,8 @@
     "port-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/sim/CombatRules.cpp",
-   "find": "case HitPart::Head: permille = rules.headPermille; break;",
-   "replace": "case HitPart::Head: permille = rules.bodyPermille; break;",
+   "find": "case HitPart::Head: permille = target.headPermille; break;",
+   "replace": "case HitPart::Head: permille = target.bodyPermille; break;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP combat rules: the damage*",
    "expect": "the damage of each part"
@@ -74,8 +74,8 @@
     "port-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "now >= next.nextShotTick",
-   "replace": "true",
+   "find": "rounds > 0 && now >= timing.nextShotTick",
+   "replace": "rounds > 0 && true",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot hits*",
    "expect": "the cooldown holds the next"
@@ -230,8 +230,8 @@
     "port-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        sim::Advance(motion->locomotion, AnimationInputOf(body, combat, hits, *rules, tick->value, step), rules->character->rules);",
-   "replace": "        static_cast<void>(motion);",
+   "find": "        sim::Advance(motion->locomotion, AnimationInputOf(body, combat, hits, reload, tick->value, step), rules->character->rules);",
+   "replace": "        static_cast<void>(motion);\n        static_cast<void>(reload);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot a stride*",
    "expect": "meets its front leg"
@@ -1799,8 +1799,8 @@
     "game-flow-declaration 4 (segment 4)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (playing) {\n            if (now != nullptr) commands.Remove<N::PeerVisibility>(peer);",
-   "replace": "        if (true) {\n            if (now != nullptr) commands.Remove<N::PeerVisibility>(peer);",
+   "find": "        own.everything = playing;\n",
+   "replace": "        own.everything = true;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: before the start*",
    "expect": "pvp-start-hidden"
@@ -2746,8 +2746,8 @@
    "id": "pvp-fall-no-death",
    "what": "a fall that takes the last HP leaves the body alive",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (after.hp == 0) Die(after, rules->combat, now, StepNanos(*time));",
-   "replace": "        (void)now;",
+   "find": "        if (after.hp == 0) Die(after, WieldedBy(*rules, active, held, items, id), timings, rules->death, now, StepNanos(*time));",
+   "replace": "        static_cast<void>(now);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a landing from above*",
    "expect": "pvp-fall-kills",
@@ -2824,7 +2824,7 @@
    "id": "pvp-marker-first-shown",
    "what": "the hit marker shows the record seen first (before this Client looked)",
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "        seen_ = true;\n        tick_ = shotTick;\n        return;",
+   "find": "        seen_ = true;\n        tick_ = shotTick;\n        return false;",
    "replace": "        seen_ = true;\n        tick_ = 0;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit marker*",
@@ -2837,8 +2837,8 @@
    "id": "pvp-marker-replayed",
    "what": "a later state of the same shot shows the marker again",
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "    if (shotTick <= tick_) return;",
-   "replace": "    if (shotTick < tick_) return;",
+   "find": "    if (shotTick <= tick_) return false;",
+   "replace": "    if (shotTick < tick_) return false;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit marker*",
    "expect": "alpha",
@@ -2850,8 +2850,8 @@
    "id": "pvp-marker-miss-clears",
    "what": "a newer miss takes the shown marker away",
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "    if (!hit) return;\n    active_ = true;",
-   "replace": "    active_ = hit;\n    if (!hit) return;",
+   "find": "    if (!hit) return false;\n    active_ = true;",
+   "replace": "    active_ = hit;\n    if (!hit) return false;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "Hit marker*",
    "expect": "alpha",
@@ -2863,8 +2863,8 @@
    "id": "pvp-marker-no-head",
    "what": "a head hit shows the body's marker",
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "shot->part == sim::HitPart::Head, now);",
-   "replace": "false, now);",
+   "find": "shot->part == sim::HitPart::Head, now)) h.marked = *shot;",
+   "replace": "false, now)) h.marked = *shot;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own shot that hits*",
    "expect": "pvp-hit-marker-head",
@@ -2889,8 +2889,8 @@
    "id": "pvp-marker-never-fades",
    "what": "the hit marker stays once shown",
    "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
-   "find": "    return {Fade(nowSeconds - startSeconds_, settings.hitMarker.seconds), head_};",
-   "replace": "    return {1.0F, head_};",
+   "find": "    return {Fade(nowSeconds - startSeconds_, settings.hitMarker.seconds), head_, false};",
+   "replace": "    return {1.0F, head_, false};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own shot that hits*",
    "expect": "pvp-hit-marker",
@@ -3126,7 +3126,7 @@
     "mode-config-declaration 3.2"
    ],
    "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "            if (kind != \"movement\" && kind != \"damage\") return fail(",
+   "find": "            if (kind != \"movement\" && kind != \"damage\" && kind != \"death\") return fail(",
    "replace": "            if (false) return fail(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a mode that names*",
@@ -3268,17 +3268,17 @@
    "expect": "fake match: arguments"
   },
   {
-   "id": "pvp-rules-digest-no-combat",
-   "what": "the rules digest leaves the combat rules out",
+   "id": "pvp-character-digest-no-leg-permille",
+   "what": "the character digest leaves the leg's share out (the combat rules' part permilles moved to the character's health: v8-arch-gyo2-inventory-i1)",
    "guards": [
-    "mode-config-declaration 3.3"
+    "inventory-i1-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
    "find": "    HashValue(h, v.legPermille);",
    "replace": "    (void)v.legPermille;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the rules digest follows*",
-   "expect": "the combat rules"
+   "cases": "world: the character digest follows each health*",
+   "expect": "pvp\\-character\\-digest\\-health"
   },
   {
    "id": "pvp-character-digest-no-hit-shapes",
@@ -4189,8 +4189,8 @@
     "overhead-ui-declaration 5.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        const bool visible = found->second.at && cached.image;",
-   "replace": "        const bool visible = static_cast<bool>(cached.image);",
+   "find": "        const bool visible = found->second.at && cached.image && found->second.nameAlpha > 0.0F;",
+   "replace": "        const bool visible = cached.image && found->second.nameAlpha > 0.0F;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: turned away*",
    "expect": "pvp-overhead-hidden-behind"
@@ -4699,7 +4699,7 @@
     "arena-rules-split-declaration 6.3 (design review S1)"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "\"version\") != 2) throw std::runtime_error(\"character.json: unsupported version\");",
+   "find": "\"version\") != 3) throw std::runtime_error(\"character.json: unsupported version\");",
    "replace": "\"version\") < 1) throw std::runtime_error(\"character.json: unsupported version\");",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character's body is read*",
@@ -4803,8 +4803,8 @@
     "weapon-model-apply-declaration 4.3 (5)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    for (std::uint32_t i = 0; i < assets->viewmodel.size(); ++i) {",
-   "replace": "    for (std::uint32_t i = 0; i < 1; ++i) {",
+   "find": "        for (std::uint32_t i = 0; i < assets->viewmodels[w].size(); ++i) {",
+   "replace": "        for (std::uint32_t i = 0; i < 1; ++i) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the first-person weapon and arms are drawn*",
    "expect": "pvp-viewmodel-arms-drawn"
@@ -5302,8 +5302,8 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: doors*",
    "expect": "a door takes no 'lock'"
-   },
-   {
+  },
+  {
    "id": "pvp-splash-no-hold",
    "what": "the start screen does not hold generation while the content loads (the logo fades and nothing comes next)",
    "file": "games/object_fps_pvp/src/client/Screens.cpp",
@@ -5663,6 +5663,865 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: what is drawn hides a name*",
    "expect": "pvp-overhead-wall-hides"
+  },
+  {
+   "id": "pvp-weapon-list-version-unchecked",
+   "what": "a weapon table of another version reads",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "const auto json = data::AsObject(document.Root(), \"the weapon table\");\n        if (data::Integer(data::Member(json, \"version\"), \"version\") != 1)",
+   "replace": "const auto json = data::AsObject(document.Root(), \"the weapon table\");\n        if (data::Integer(data::Member(json, \"version\"), \"version\") != 1 && false)",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: a weapon table that*",
+   "expect": "pvp\\-weapon\\-table\\-refused"
+  },
+  {
+   "id": "pvp-weapon-list-empty-accepted",
+   "what": "a weapon table that names no weapon reads",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "        if (paths.empty()) throw std::runtime_error(\"the table names no weapon\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: a weapon table that*",
+   "expect": "pvp\\-weapon\\-table\\-refused"
+  },
+  {
+   "id": "pvp-weapon-list-twice-accepted",
+   "what": "a weapon table that names a file twice reads",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "            if (std::find(paths.begin(), paths.end(), path) != paths.end()) throw std::runtime_error(\"the table names '\" + path + \"' twice\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: a weapon table that*",
+   "expect": "pvp\\-weapon\\-table\\-refused"
+  },
+  {
+   "id": "pvp-weapon-milli-points-unchecked",
+   "what": "a damage that is not a whole number of milli-points reads",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "milli != std::floor(milli)",
+   "replace": "false",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: each thing*",
+   "expect": "pvp\\-weapon\\-refused"
+  },
+  {
+   "id": "pvp-weapon-capacity-least-unchecked",
+   "what": "a magazine of no rounds reads",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "if (capacity < 1 ||",
+   "replace": "if (false ||",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: each thing*",
+   "expect": "pvp\\-weapon\\-refused"
+  },
+  {
+   "id": "pvp-magazine-member-defaulted",
+   "what": "a magazine without reload_seconds reads (a default fills it)",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "    magazine.reloadSeconds = PositiveSeconds(data::Member(json, \"reload_seconds\"), \"magazine.reload_seconds\");",
+   "replace": "    magazine.reloadSeconds = data::HasMember(json, \"reload_seconds\") ? PositiveSeconds(data::Member(json, \"reload_seconds\"), \"magazine.reload_seconds\") : 1.0;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: each thing*",
+   "expect": "pvp\\-weapon\\-refused"
+  },
+  {
+   "id": "pvp-body-action-unchecked",
+   "what": "a body_action the game does not know reads",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "if (action != \"shoot\") throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: each thing*",
+   "expect": "pvp\\-weapon\\-refused"
+  },
+  {
+   "id": "pvp-weapon-world-required",
+   "what": "a weapon without a third-person definition does not read",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "        if (data::HasMember(json, \"world\")) weapon.world = data::ContentPath(data::Member(json, \"world\"), \"world\");",
+   "replace": "        weapon.world = data::ContentPath(data::Member(json, \"world\"), \"world\");",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: a weapon without a magazine*",
+   "expect": "pvp\\-weapon\\-world\\-optional"
+  },
+  {
+   "id": "pvp-weapon-magazine-required",
+   "what": "a weapon without a magazine does not read",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "        if (data::HasMember(rules, \"magazine\")) weapon.rules.magazine = ReadMagazine(",
+   "replace": "        weapon.rules.magazine = ReadMagazine(",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: a weapon without a magazine*",
+   "expect": "pvp\\-weapon\\-no\\-magazine"
+  },
+  {
+   "id": "pvp-item-ammo-without-stack",
+   "what": "an item of ammunition that does not stack reads",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "if (item.ammoCaliber && !item.stack) throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: each thing*",
+   "expect": "pvp\\-item\\-refused"
+  },
+  {
+   "id": "pvp-item-weapon-with-stack",
+   "what": "a weapon that stacks reads",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+   "find": "if (item.weaponPath && item.stack) throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP items: each thing*",
+   "expect": "pvp\\-item\\-refused"
+  },
+  {
+   "id": "pvp-item-weapon-not-in-table",
+   "what": "an item whose weapon is not in the weapon table loads (as the first weapon)",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (found == content.weapons.end()) return fail(\"its weapon '\" + *item->weaponPath + \"' is not in weapons/weapons.json\");\n            item->weapon = static_cast<std::uint32_t>(found - content.weapons.begin());",
+   "replace": "            item->weapon = 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: content whose item names*",
+   "expect": "pvp\\-content\\-item\\-weapon"
+  },
+  {
+   "id": "pvp-item-slot-kind-unchecked",
+   "what": "an item of a slot kind the character lacks loads",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                return fail(\"the character has no equipment slot of the kind '\" + kind + \"'\");",
+   "replace": "                continue;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: content whose item names*",
+   "expect": "pvp\\-content\\-item\\-slot\\-kind"
+  },
+  {
+   "id": "pvp-death-rules-optional",
+   "what": "a mode without death rules loads",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Modes.cpp",
+   "find": "        if (!death) return fail(\"rules names no death rules\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a mode that names*",
+   "expect": "no\\ death\\ rules"
+  },
+  {
+   "id": "pvp-death-seconds-ignored",
+   "what": "the respawn waits a fixed time, not the death rules' seconds",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    combat.respawnTick = now + sim::TicksFor(death.respawnSeconds, stepNanos);",
+   "replace": "    combat.respawnTick = now + sim::TicksFor(3.0, stepNanos);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a shot deals the target's share*",
+   "expect": "pvp\\-final\\-death\\-seconds"
+  },
+  {
+   "id": "pvp-maximum-hp-not-character",
+   "what": "the respawn gives fixed HP, not the character's",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        PlayerCombat fresh = FreshCombat(FinalCharacterStats(view, id), lives);",
+   "replace": "        PlayerCombat fresh = FreshCombat(sim::CharacterStats{100'000, 2000, 1000, 750}, lives);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a shot deals the target's share*",
+   "expect": "pvp\\-final\\-maximum\\-hp"
+  },
+  {
+   "id": "pvp-target-share-fixed",
+   "what": "a hit deals a fixed share, not the target character's",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "record.damage = sim::ShotDamage(weapon->rules, FinalCharacterStats(view, target), outcome.part, targetCombat.Read().hp);",
+   "replace": "record.damage = sim::ShotDamage(weapon->rules, sim::CharacterStats{100'000, 2000, 1000, 750}, outcome.part, targetCombat.Read().hp);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a shot deals the target's share*",
+   "expect": "pvp\\-final\\-target\\-permille"
+  },
+  {
+   "id": "pvp-held-not-active-slot",
+   "what": "the weapon a player uses is the first item it holds, not the one in its ActiveItem's slot",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Wielding.hpp",
+   "find": "        if (in != nullptr && in->slot == slot) return id;",
+   "replace": "        if (in != nullptr) return id;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the weapon a player uses is the one*",
+   "expect": "pvp\\-held\\-by\\-slot"
+  },
+  {
+   "id": "pvp-range-fixed",
+   "what": "a shot reaches a fixed range, not the weapon's",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const float range = weapon->rules.shotRange;",
+   "replace": "        const float range = 100.0F;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a second weapon*",
+   "expect": "pvp\\-weapon\\-table\\-range"
+  },
+  {
+   "id": "pvp-respawn-no-refill",
+   "what": "a respawn leaves the magazines as they were",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                if (weapon->magazine && magazine && magazine.Read().rounds != weapon->magazine->capacity) magazine->rounds = weapon->magazine->capacity;",
+   "replace": "                static_cast<void>(magazine);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a respawn fills*",
+   "expect": "pvp\\-respawn\\-refill"
+  },
+  {
+   "id": "pvp-active-fixed-first",
+   "what": "the entry's ActiveItem is slot 1 whatever the list",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "    plan.active.slot = FirstWeaponSlot(rules, made);",
+   "replace": "    plan.active.slot = 1;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the entry's plan: an empty list*",
+   "expect": "pvp\\-entry\\-active\\-secondary"
+  },
+  {
+   "id": "pvp-entry-slot-taken-unchecked",
+   "what": "two entries in one slot are both made",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "        if (std::any_of(plan.items.begin(), plan.items.end(), [&](const PlannedItem& item) { return item.slot == index; })) {",
+   "replace": "        if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the entry's plan refuses*",
+   "expect": "pvp\\-entry\\-refused"
+  },
+  {
+   "id": "pvp-entry-slot-kind-unchecked",
+   "what": "an entry in a slot of a kind the item does not go in is made",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "        if (std::find(definition->slots.begin(), definition->slots.end(), slot->kind) == definition->slots.end()) {",
+   "replace": "        if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the entry's plan refuses*",
+   "expect": "pvp\\-entry\\-refused"
+  },
+  {
+   "id": "pvp-private-not-shown",
+   "what": "a connection does not see its own items' magazines",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                    own.ShowPrivate<Magazine>(item);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: each Client sees*",
+   "expect": "pvp\\-item\\-private\\-own"
+  },
+  {
+   "id": "pvp-magazine-public",
+   "what": "every connection sees every magazine",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "net.Replicate<Magazine>(\"Magazine\", MagazineCodec(), {.privateComponent = true});",
+   "replace": "net.Replicate<Magazine>(\"Magazine\", MagazineCodec());",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: each Client sees*",
+   "expect": "pvp\\-item\\-private"
+  },
+  {
+   "id": "pvp-timing-private",
+   "what": "a weapon's timing is private",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "net.Replicate<WeaponTiming>(\"WeaponTiming\", TimingCodec());",
+   "replace": "net.Replicate<WeaponTiming>(\"WeaponTiming\", TimingCodec(), {.privateComponent = true});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: each Client sees*",
+   "expect": "pvp\\-item\\-timing\\-public"
+  },
+  {
+   "id": "pvp-item-not-following",
+   "what": "an item does not follow its holder's visibility",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": ".visibility = N::RelationshipVisibility::FollowTarget",
+   "replace": ".visibility = N::RelationshipVisibility::Own",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: before the start a Client has its own items*",
+   "expect": "pvp\\-item\\-own\\-before\\-start"
+  },
+  {
+   "id": "pvp-reload-without-rounds",
+   "what": "a reload starts without a round of the caliber",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                    return std::any_of(stacksOf.begin(), stacksOf.end(),\n                                       [&](const auto& found) { return stacks.Get<Stack>(found.second)->count > 0; });",
+   "replace": "                    static_cast<void>(stacksOf);\n                    return true;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a reload does not start*",
+   "expect": "pvp\\-reload\\-needs\\-rounds"
+  },
+  {
+   "id": "pvp-reload-caliber-ignored",
+   "what": "a reload takes any ammunition, not the weapon's caliber",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Wielding.hpp",
+   "find": "        if (ammo && *ammo == caliber) found.emplace_back(in->slot, id);",
+   "replace": "        if (ammo) found.emplace_back(in->slot, id);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a reload does not start*",
+   "expect": "pvp\\-reload\\-caliber"
+  },
+  {
+   "id": "pvp-reload-held-order",
+   "what": "a reload takes the stacks in HeldItems' order, not by slot",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Wielding.hpp",
+   "find": "    std::sort(found.begin(), found.end());\n    return found;",
+   "replace": "    return found;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a reload takes from the lower slot*",
+   "expect": "pvp\\-reload\\-slot\\-order"
+  },
+  {
+   "id": "pvp-reload-fills-anyway",
+   "what": "a reload short of rounds fills the magazine all the same",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                timing.reloadEndTick = 0;\n            }\n            if (steering && timing.reloadEndTick == 0) {",
+   "replace": "                rounds = magazine.capacity;\n                timing.reloadEndTick = 0;\n            }\n            if (steering && timing.reloadEndTick == 0) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a reload short of rounds*",
+   "expect": "pvp\\-reload\\-short"
+  },
+  {
+   "id": "pvp-empty-stack-kept",
+   "what": "a stack a reload emptied stays",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (stack.count == 0) despawn.Entity(id);",
+   "replace": "        static_cast<void>(stack);\n        static_cast<void>(id);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a reload short of rounds*",
+   "expect": "pvp\\-stack\\-removed"
+  },
+  {
+   "id": "pvp-no-magazine-no-fire",
+   "what": "a weapon without a magazine does not fire",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (steering && input.Pressed(kPressFire) && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);",
+   "replace": "            static_cast<void>(steering);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon without a magazine*",
+   "expect": "pvp\\-no\\-magazine\\-fires"
+  },
+  {
+   "id": "pvp-death-keeps-reload",
+   "what": "a player who dies keeps its reload",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;",
+   "replace": "    static_cast<void>(timing);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a player who dies mid-reload*",
+   "expect": "pvp\\-death\\-drops\\-reload"
+  },
+  {
+   "id": "pvp-rules-digest-no-weapons",
+   "what": "the rules digest does not take the weapons",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Modes.cpp",
+   "find": "    for (const sim::WeaponDefinition& weapon : weapons) HashValue(h, weapon.rules);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows*",
+   "expect": "pvp\\-rules\\-digest\\-weapon"
+  },
+  {
+   "id": "pvp-rules-digest-no-items",
+   "what": "the rules digest does not take the items",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Modes.cpp",
+   "find": "    for (const sim::ItemDefinition& item : items) HashValue(h, item);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows*",
+   "expect": "pvp\\-rules\\-digest\\-item"
+  },
+  {
+   "id": "pvp-rules-digest-no-death",
+   "what": "the rules digest does not take the death rules",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Modes.cpp",
+   "find": "    HashValue(h, death);\n    return Digest64(h);",
+   "replace": "    return Digest64(h);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows*",
+   "expect": "pvp\\-rules\\-digest\\-death"
+  },
+  {
+   "id": "pvp-character-digest-no-health",
+   "what": "the character digest does not take its health",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, character.stats);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows each health*",
+   "expect": "pvp\\-character\\-digest\\-health"
+  },
+  {
+   "id": "pvp-character-digest-no-slots",
+   "what": "the character digest does not take its equipment slots",
+   "guards": [
+    "inventory-i1-declaration 7.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    for (const sim::EquipmentSlot& slot : character.equipmentSlots) HashValue(h, slot);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows each health*",
+   "expect": "pvp\\-character\\-digest\\-slots"
+  },
+  {
+   "id": "pvp-entry-list-kept",
+   "what": "the entry's list stays after its player is made (found by the I2 and save batch cards)",
+   "guards": [
+    "inventory-i1-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "    carried.byUser.erase(list);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the entry's list is used once*",
+   "expect": "pvp\\-entry\\-list\\-used"
+  },
+  {
+   "id": "pvp-partless-damage-uncapped",
+   "what": "a hit on what has no parts is not capped at the weapon's maximum",
+   "guards": [
+    "inventory-i1-declaration 6.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/CombatRules.cpp",
+   "find": "    return std::min({weapon.shotDamage, weapon.maximumShotDamage, targetHp});",
+   "replace": "    return std::min(weapon.shotDamage, targetHp);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP combat rules: the damage*",
+   "expect": "pvp\\-damage\\-partless"
+  },
+  {
+   "id": "pvp-client-removes-stack",
+   "what": "a Client's prediction removes the stack its reload emptied (RemoveEmptyStacks runs at every end)",
+   "guards": [
+    "inventory-i1-declaration 3.3",
+    "v8-arch-gyo2-i1-client-test-gaps"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "r.AddSystem<&RemoveEmptyStacks>(Fixed(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, networked));",
+   "replace": "r.AddSystem<&RemoveEmptyStacks>(Fixed(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, false));",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a Client keeps the stack*",
+   "expect": "pvp\\-client\\-keeps\\-empty\\-stack"
+  },
+  {
+   "id": "pvp-overhead-name-unaimed-shown",
+   "what": "a name shows whenever its thing is seen, aimed at or not",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (aimed->target == id) one.nameAlpha = present::AimedNameAlpha(aimed->last, now, s);",
+   "replace": "        if (!label.label.empty()) one.nameAlpha = 1.0F;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a name shows only while*",
+   "expect": "pvp-overhead-unaimed-hides"
+  },
+  {
+   "id": "pvp-overhead-aim-not-held",
+   "what": "resting on a thing does not hold its name",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    aimed->last = static_cast<double>(time->elapsed) / 1e9;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a name shows only while*",
+   "expect": "pvp-overhead-aimed-shows"
+  },
+  {
+   "id": "pvp-overhead-name-no-linger",
+   "what": "a name goes the moment the crosshair leaves",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "    if (since <= settings.aimLingerSeconds) return 1.0F;",
+   "replace": "    if (since <= 0.0) return 1.0F;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "A name shows while*",
+   "expect": "pvp-overhead-name-linger"
+  },
+  {
+   "id": "pvp-overhead-name-no-fade",
+   "what": "a name lingers for ever",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "    if (fading >= settings.aimFadeSeconds) return 0.0F;\n    return static_cast<float>(1.0 - fading / settings.aimFadeSeconds);",
+   "replace": "    (void)fading;\n    return 1.0F;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "A name shows while*",
+   "expect": "pvp-overhead-name-fade"
+  },
+  {
+   "id": "pvp-overhead-name-scale-floorless",
+   "what": "a far name shrinks below the minimum",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "    return std::max(settings.scaleFullMetres / distanceMetres, settings.scaleMinimum);",
+   "replace": "    return settings.scaleFullMetres / distanceMetres;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "A name is smaller with distance*",
+   "expect": "pvp-overhead-name-scale-floor"
+  },
+  {
+   "id": "pvp-overhead-name-scale-unapplied",
+   "what": "the name's scale is not put on its piece",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        t.scale = {scale, scale, 1.0F};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a name shows only while*",
+   "expect": "pvp-overhead-name-scale-far"
+  },
+  {
+   "id": "pvp-overhead-name-settings-unchecked",
+   "what": "min_scale is read unchecked",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "        settings.scaleMinimum = Fraction(scale, \"min_scale\", false);",
+   "replace": "        settings.scaleMinimum = static_cast<float>(data::Number(data::Member(scale, \"min_scale\"), \"min_scale\"));",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Overhead settings come from*",
+   "expect": "pvp-overhead-settings"
+  },
+  {
+   "id": "pvp-overhead-aim-through-walls",
+   "what": "the crosshair rests on what is behind a wall",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Overhead.cpp",
+   "find": "    if (occluders.walls != nullptr) meet(P::CastRay(P::Shape{*occluders.walls}, P::Pose{}, ray, nearest), 0);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: the crosshair rests on the nearest*",
+   "expect": "pvp-overhead-aim-wall"
+  },
+  {
+   "id": "pvp-overhead-aim-last-met",
+   "what": "the last thing met wins, not the nearest",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Overhead.cpp",
+   "find": "        if (hit && hit->t < nearest) {",
+   "replace": "        if (hit) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: the crosshair rests on the nearest*",
+   "expect": "pvp-overhead-aim-tie"
+  },
+  {
+   "id": "pvp-overhead-aim-box-unowned",
+   "what": "a scene box is aimed at as no one",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Overhead.cpp",
+   "find": "    for (const OccluderBox& box : occluders.boxes) meet(P::CastRay(P::Shape{box.box}, box.pose, ray, nearest), box.owner);",
+   "replace": "    for (const OccluderBox& box : occluders.boxes) meet(P::CastRay(P::Shape{box.box}, box.pose, ray, nearest), 0);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: the crosshair rests on the nearest*",
+   "expect": "pvp-overhead-aim-box"
+  },
+  {
+   "id": "pvp-overhead-crosshair-corner",
+   "what": "the crosshair looks through the picture's corner",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/Overhead.cpp",
+   "find": "(static_cast<float>(world.viewport.position.x) + static_cast<float>(world.viewport.size.x) / 2.0F) / scale",
+   "replace": "static_cast<float>(world.viewport.position.x) / scale",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: the crosshair looks*",
+   "expect": "pvp-overhead-crosshair-ray"
+  },
+  {
+   "id": "pvp-overhead-bar-by-aim",
+   "what": "a bar shows by the crosshair, not by its policy",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (!found->second.at || !label.health || found->second.barAlpha <= 0.0F) {",
+   "replace": "        if (!found->second.at || !label.health || found->second.nameAlpha <= 0.0F) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a target's name shows only when aimed*",
+   "expect": "pvp-overhead-target-bar-unaimed"
+  },
+  {
+   "id": "pvp-kill-any-attacker",
+   "what": "another's finishing hit counts as the shooter's kill",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
+   "find": "victimHits->tick == shot.tick && victimHits->attacker == shooter;",
+   "replace": "victimHits->tick == shot.tick;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hit marks: a player that died*",
+   "expect": "pvp-kill-attacker"
+  },
+  {
+   "id": "pvp-kill-any-life-tick",
+   "what": "a later death counts as the shot's kill",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
+   "find": "victim->lifeTick == shot.tick &&\n               ",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hit marks: a player that died*",
+   "expect": "pvp-kill-life-tick"
+  },
+  {
+   "id": "pvp-kill-target-any-broken",
+   "what": "a target broken before counts as the shot's kill",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/HitMarks.cpp",
+   "find": "target->brokenTick != 0 && target->brokenTick == shot.tick;",
+   "replace": "target->brokenTick != 0;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: hit marks: a target that broke*",
+   "expect": "pvp-kill-target-tick"
+  },
+  {
+   "id": "pvp-kill-marker-any-shot",
+   "what": "an older shot's kill is confirmed",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
+   "find": "    if (!active_ || kill_ || shotTick != markedTick_) return;",
+   "replace": "    if (!active_ || kill_) return;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Hit marker: a kill confirmed*",
+   "expect": "pvp-kill-marker-old-shot"
+  },
+  {
+   "id": "pvp-kill-marker-late-taken",
+   "what": "a kill confirmed after the marker went away is shown",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
+   "find": "    if (!(nowSeconds - startSeconds_ < settings.hitMarker.seconds)) return;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Hit marker: a kill confirmed*",
+   "expect": "pvp-kill-marker-late"
+  },
+  {
+   "id": "pvp-kill-marker-hit-seconds",
+   "what": "the kill's marker lasts the hit's seconds",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
+   "find": "    if (kill_) return {Fade(nowSeconds - startSeconds_, settings.hitMarker.kill.seconds), head_, true};",
+   "replace": "    if (kill_) return {Fade(nowSeconds - startSeconds_, settings.hitMarker.seconds), head_, true};",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Hit marker: a kill confirmed*",
+   "expect": "pvp-kill-marker-seconds"
+  },
+  {
+   "id": "pvp-kill-head-over-kill",
+   "what": "a kill on the head shows the head's colour",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    const auto& rgb = sample.kill ? marker.kill.color : sample.head ? marker.headColor : marker.color;",
+   "replace": "    const auto& rgb = sample.head ? marker.headColor : sample.kill ? marker.kill.color : marker.color;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an own shot that kills*",
+   "expect": "pvp-kill-marker-client"
+  },
+  {
+   "id": "pvp-kill-never-confirmed",
+   "what": "the HUD never confirms a kill",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        h.marker.ConfirmKill(h.marked->tick, now, screen->presentation->hitFeedback);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an own shot that kills*",
+   "expect": "pvp-kill-marker-client"
+  },
+  {
+   "id": "pvp-kill-settings-uncolored",
+   "what": "the kill's colour is the hit's",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/HitFeedback.cpp",
+   "find": "        settings.hitMarker.kill.color = Color(data::Member(kill, \"color\"));",
+   "replace": "        settings.hitMarker.kill.color = settings.hitMarker.color;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Hit feedback settings: the kill*",
+   "expect": "pvp-kill-settings"
+  },
+  {
+   "id": "pvp-kill-marked-follows-newest",
+   "what": "the newest shot, not the marked one, is asked whether it killed",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now)) h.marked = *shot;",
+   "replace": "    if (shot != nullptr) {\n        h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now);\n        h.marked = *shot;\n    }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an own shot that kills*",
+   "expect": "pvp-kill-marker-rapid-fire"
+  },
+  {
+   "id": "pvp-kill-target-unwired",
+   "what": "the HUD asks no target's state",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                             targets.Get<PW::TargetState>(h.marked->target))) {",
+   "replace": "                             nullptr)) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a nameless target in front*",
+   "expect": "pvp-kill-target-client"
+  },
+  {
+   "id": "pvp-overhead-aim-occluders-ignored",
+   "what": "the crosshair passes what is drawn in front",
+   "guards": [
+    "overhead-ui-followup-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), characters->shapes);",
+   "replace": "    const K::EntityId on = AimedAt(*ray, kFar, Occluders{}, characters->shapes);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a nameless target in front*",
+   "expect": "pvp-overhead-aim-blocked"
   }
  ]
 }

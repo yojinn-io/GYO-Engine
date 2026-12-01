@@ -10,17 +10,21 @@ namespace object_fps_pvp::sim {
 
 namespace Math = GYO::Engine::Math;
 
-std::uint32_t ShotDamage(const CombatRules& rules, const HitPart part, const std::uint32_t targetHp) noexcept {
+std::uint32_t ShotDamage(const WeaponRules& weapon, const CharacterStats& target, const HitPart part, const std::uint32_t targetHp) noexcept {
     std::uint32_t permille = 0;
     switch (part) {
-    case HitPart::Head: permille = rules.headPermille; break;
-    case HitPart::Body: permille = rules.bodyPermille; break;
-    case HitPart::Leg: permille = rules.legPermille; break;
+    case HitPart::Head: permille = target.headPermille; break;
+    case HitPart::Body: permille = target.bodyPermille; break;
+    case HitPart::Leg: permille = target.legPermille; break;
     case HitPart::None: return 0;
     }
-    const std::uint64_t scaled = std::uint64_t{rules.shotDamage} * permille / 1000;
-    const std::uint64_t capped = std::min<std::uint64_t>(scaled, rules.maximumShotDamage);
+    const std::uint64_t scaled = std::uint64_t{weapon.shotDamage} * permille / 1000;
+    const std::uint64_t capped = std::min<std::uint64_t>(scaled, weapon.maximumShotDamage);
     return static_cast<std::uint32_t>(std::min<std::uint64_t>(capped, targetHp));
+}
+
+std::uint32_t ShotDamage(const WeaponRules& weapon, const std::uint32_t targetHp) noexcept {
+    return std::min({weapon.shotDamage, weapon.maximumShotDamage, targetHp});
 }
 
 std::uint64_t TicksFor(const double seconds, const std::uint64_t stepNanoseconds) noexcept {

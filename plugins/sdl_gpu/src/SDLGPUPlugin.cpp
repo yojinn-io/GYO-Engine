@@ -31,8 +31,8 @@ class Service final {
 public:
     explicit Service(std::unique_ptr<GPUDevice> device) : device_(std::move(device)) {}
 
-    // world: which World draws (its handle's number). A World other than the last one that drew has its own texture
-    // and mesh ids, starting again at 1: the textures and meshes of the earlier World go first. A World whose
+    // world: which World draws (its handle's number). A World other than the last one that drew has its own texture,
+    // mesh and shader ids, starting again at 1: the textures, meshes and game shaders of the earlier World go first. A World whose
     // replacement failed keeps drawing with its own number, and nothing was forgotten (the new one never drew).
     // presentation: the World's (render_world's; nullptr when it has none: left as it is). Set only when it differs
     // from what was asked last (a refusal is not tried again until it changes: the swapchain waits for the GPU).
@@ -44,6 +44,7 @@ public:
         if (world != drawingWorld_) {
             device_->ForgetMeshes();
             device_->ForgetTextures();
+            device_->ForgetShaders();
             drawingWorld_ = world;
         }
         if (presentation != nullptr && presentation->presentMode != askedPresentMode_) {

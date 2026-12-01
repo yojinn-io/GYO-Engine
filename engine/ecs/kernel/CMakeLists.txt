@@ -8,7 +8,6 @@
 # (target/world.zh-Hant.md section 6, layout 2).
 add_library(gyo_kernel STATIC
     src/Executor.cpp
-    src/Fingerprint.cpp
     src/Registry.cpp
     src/Scheduler.cpp
     src/Verification.cpp

@@ -1,7 +1,7 @@
 # 總宣告：渲染管線線（`v8-arch-gyo2-render-pipeline`）
 
 更新：2026-11-27（修訂 1：記入使用者的決定，第 12 節）。Owner：渲染管線線的任務卡（GYO2 主會話開）。
-**狀態：總宣告；第 11 節的決定點已由使用者決定（第 12 節），合併等使用者說「合併」。** 第 13 節 A1 小宣告：修訂 1（2026-11-27，設計審查與純淨 Code Review 之後）。 第 14 節 A2 小宣告（2026-11-27；修訂 1：設計審查與純淨 Code Review 之後，第 14.10 節）。 第 15 節 A3 小宣告（2026-11-28；修訂 1 第 15.8 節、修訂 2 第 15.9 節）。 第 16 節 A4 小宣告（2026-11-28；修訂 1 第 16.8 節、修訂 2 第 16.9 節）。 第 17 節 B1 小宣告（2026-11-29；2026-11-30 動工前核准，實作中；實作的補充第 17.11 節、修訂 1 第 17.12 節）。 這一階段只寫宣告與分批，不寫實作程式；各批開工前另寫小宣告（判定、測試、突變）。
+**狀態：總宣告；第 11 節的決定點已由使用者決定（第 12 節），合併等使用者說「合併」。** 第 13 節 A1 小宣告：修訂 1（2026-11-27，設計審查與純淨 Code Review 之後）。 第 14 節 A2 小宣告（2026-11-27；修訂 1：設計審查與純淨 Code Review 之後，第 14.10 節）。 第 15 節 A3 小宣告（2026-11-28；修訂 1 第 15.8 節、修訂 2 第 15.9 節）。 第 16 節 A4 小宣告（2026-11-28；修訂 1 第 16.8 節、修訂 2 第 16.9 節）。 第 17 節 B1 小宣告（2026-11-29；2026-11-30 動工前核准，#392 已合併；實作的補充第 17.11 節、修訂 1 第 17.12 節）。 第 18 節 B2 小宣告（2026-11-30；修訂 1 照 Q-B2-1 A、Q-B2-2 C 改寫；2026-11-30 動工前核准（head 94acd5bf），asset 處理卡 #399 合併後開工、實作中；修訂 2 對齊 asset 處理宣告，第 18.10 節末；實作的補充第 18.11 節、審查第 18.12 節）。 這一階段只寫宣告與分批，不寫實作程式；各批開工前另寫小宣告（判定、測試、突變）。
 
 **核心一句**（每一項都拿來對照）：**清單照原樣全做。Engine 只給「只有 Engine 做得到」的機制（畫到哪裡、pass 的先後、材質怎麼接 shader、光與影怎麼算）；PBR、tonemapping、後處理這些是 Engine 給的「預設規則」，作者可以換掉；遊戲自己的 shader、材質參數、哪個模式開哪些效果，是遊戲的資料。**
 
@@ -1078,6 +1078,390 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 7. **小處**：push 線性顏色處用同一個 `linearTarget`（N4）；貼圖沒有 GPU 物件時也寫 `lastRefusal`（純淨 L2）；`LinearTimes` 改用 `LinearTexel`＋`LinearBytes`；測試的 `Use` 改用 `AddMaterial`、測試 shader 的 `saturate` 對齊（純淨 L1）。
 
 不改的（理由在 dev_log）：使用者決定的 Q-B1-1、Q-B1-2 與五件（純淨 H1、M2）；`ExtractedMaterial` 的名字（純淨 M5）；`RecordMeshes` 先解析再畫（純淨 M4，跟 RC-B1-5 一起）；`Mesh3D.hlsli` 的 `meshTexture`（設計 N5）。
+
+## 18. B2 小宣告：遊戲 shader（`v8-arch-gyo2-render-b2`）
+
+2026-11-30。B1（#392）合併後，主會話交 B2（B4 由另一張卡同時寫宣告；B3 排在 B2 之後）。Opus／high（上段：資料形式＝處理過的 shader 檔、catalog 裡 shader 項的處理設定；公開介面＝`Material3d::shader`、`RenderShaders`、`GPUDevice::Create`；處理器的登記）。**動工前核准：2026-11-30（head `94acd5bf`；修訂 2 `b2ec3405` 也涵蓋，第 18.10 節末）；asset 處理卡合併前不實作（第 18.8 節）。** 修訂 1（2026-11-30）：照使用者的 Q-B2-1 A、Q-B2-2 C 改寫第 18.2 節起（第 18.10 節）。**修訂 3（2026-12-01，S-5 選 B，第 18.13 節）：2026-12-01 重新核准（head `99f99aa2`，HANDOFF `v8-arch-gyo2-render-b2-s5-approved`）。**
+
+讀的版本：gyo2 `be39f9d1`（B1 #392 已合併，42511353）；Bevy `6a911653f`；Godot `94fc09c`；SDL_shadercross `e55cf5e3`（建置抓下來的 `_deps/gyo_shadercross-src`）。
+
+**已定、這一批要對進去的**：P22 的讀法 (a)（`v8-arch-gyo2-sdl-r2a-builtin-shaders-in-plugin`：內建 shader 跟著 Plugin 嵌進去；**遊戲的** shader 走共通內容管線，「共通管線從已選 Plugin 的登記資料找到 `sdl_gpu` 的編譯工具」）；使用者 2026-11-30 的 Q-B2-1 A、Q-B2-2 C 與先後（第 18.10 節：HLSL 當資源放 `assets/<遊戲>/`、catalog 指它、建置時轉檔；轉檔的機制由 asset 處理卡先做）；第 4.6 節（離線編、遊戲行程不呼叫編譯器、`ShaderData` 經 asset 載入、熱重載是 B3）；B1 的 Q-B1-2 A（材質是資料）、五件（每幀的值、以內容合批、variant 以目標的顏色空間選且離線編好）；B1 留給 B2 的三件（HANDOFF `v8-arch-gyo2-392-merged`）：RC-B1-7、一份原始碼編兩個 variant 的建置登記、具名參數與材質檔；RC-A2-3 的後一半（`more` → `ShaderData`）。
+
+### 18.1 現況（程式，B2 前）與查到的事
+
+- **shader 只有兩張編好的表**：內建的（`plugins/sdl_gpu/CMakeLists.txt:102-117`，`--shader` 逐一列 `render/shaders/` 的檔、寫成 `EmbeddedShaders()`）與測試的（`plugins/sdl_gpu/tests/CMakeLists.txt:19-31`，`--function TestShaders`，經 `GPUDevice::Create` 的 `more` 交給後端，`plugins/sdl_gpu/src/GPUDevice.hpp:107-110`）。後端以名字找（`GPUDevice.cpp:538-545` `FindShader`），一幀開頭把 `RenderShaders` 的 id 解析成表裡的 shader（`:1117`）。裝置的 shader 格式取內建與 `more` 的交集（`:1495-1502`）。
+- **`RenderShaders` 只有名字**：`Named(name)`、`NameOf(id)`，id 從 1 起、不重用（`engine/modules/render/include/engine/render/RenderShaders.hpp:22-34`；註解寫「B2 adds shaders made from a ShaderData asset」）。
+- **材質指 shader 用兩個名字**：`MaterialShader{encoded, linear}`（`Drawables.hpp:227-231`）；`Material3d{shader, parameters（bytes）, textures, 狀態}`（`:244-256`）；`MeshMaterial3d{shared_ptr<const Material3d>}`（`:266-268`）。抽取在 `ExtractMeshes3d`（`engine/modules/mesh_render/src/MeshRenderModule.cpp:68-100`，`MaterialOf`→`ExtractMaterial`→`AddMaterial`）。
+- **資源數不符一律斷言**：材質（`GPUDevice.cpp:1354-1358`）、全畫面 pass（`:1436-1440`）。B1 的材質全由 C++ 組，所以是 Programmer Error；RC-B1-7 留給 B2。
+- **shader 工具**（`plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp`）：HLSL→SPIR-V 不帶 define（`:205` `info.defines = nullptr`）；反射只取資源數（`:256-258`）——〔源〕SDL_shadercross 的反射只有 4 個數字與輸入輸出（`SDL_shadercross.h:70-85`），**沒有 uniform 的大小與成員名字**；SPIRV-Cross 的 C API 已經連進主機工具（`plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake:118`：`gyo_host_shadercross PUBLIC … spirv-cross-c`）。define 有現成的入口（`SDL_shadercross.h:118-129` `SDL_ShaderCross_HLSL_Define`）。
+- **共通內容管線有一半是 master 留下的**：
+  - `content.json` 的 `shader_bundles`：asset 擁有 `content.json`，`shader_bundles` 的內容**歸 render**、asset 照收不驗（`engine/modules/asset/include/engine/asset/Catalog.hpp:16-26`；[asset 頁](asset.zh-Hant.md) `:64`、`:99`）。
+  - 建置：`gyo_attach_content` 看到有宣告就 `FATAL_ERROR`「this tree has no shader pipeline」（`build/cmake/GyoContent.cmake:24-29`）；`GyoBuild.cmake:126-128` 讀全域屬性 `GYO_SHADER_BUNDLE_TARGETS`、`:148` 寫進 `gyo-build.json` 的 `shader_bundles`；CI 在它為真時檢查 macOS 的 Metal 工具（`.github/workflows/build-and-validate.yml:108-119`）。
+  - 組裝：`build/assemble_runtime.py:34-51` 照 `--shader 名=目錄` 複製編好的 bundle；`build/content_contract.py:66-91` 驗 bundle 的 `name`、`path`（部署後拿掉建置用的 `source`），`:117-118` 不准 catalog 的 asset 落在 bundle 的輸出裡，`:123-139` 讀 master 形狀的 `manifest.json`（programs→variants→vertex／fragment 檔）；`build/acceptance/common/package_contract.py:238-241` 照它列必要檔。
+  - [SDL 頁](sdl.zh-Hant.md)〈shader 工具〉「相對 master 拿掉的」：bundle 的 spec 與 manifest、遊戲的 bundle（`gyo_add_shader_bundle`）留到第一個有遊戲 shader 的批。
+- **Plugin 在產品之後才設定**（`GyoBuild.cmake:116-123`），所以產品的 `gyo_attach_content` 跑的時候還看不到 Plugin 登記的東西；`gyo_finalize_product_packages()`（`:123`）是 Plugin 之後的那一步。
+- **asset 的接法**：loader 是擁有那個型別的 Module 寫（`engine/modules/asset/include/engine/asset/AssetLoader.hpp:16-39`）；loader 只能宣告參考（`AssetRef`），抽取時經 `AssetView::Get(AssetRef)` 解析（`engine/modules/world_asset/include/engine/world_asset/AssetView.hpp:111-121`）。`render` 依賴 `asset;image;model;world_asset;transform;camera`，沒有 `json`（`config/modules.csv:28`）。
+- **Linux 主機**（192.168.3.20，2026-11-30 查）：Lavapipe 有（`/usr/share/vulkan/icd.d/lvp_icd.json`，`llvmpipe (LLVM 20.1.2)`，Mesa 25.2.8），Xvfb 有；同一台另有 RADV、NVIDIA 的 ICD，跑 `gpu` 標籤時以 `VK_ICD_FILENAMES` 指定 Lavapipe。
+- **〔源〕Bevy**：
+  - `Shader` 是 asset（`crates/bevy_shader/src/shader.rs:113-131`）；`Source` 有 `SpirV`（`:223-229`），`ShaderLoader` 讀 `spv`／`wgsl`／`wesl`（`:244`、`:264-342`），由 `bevy_render` 登記（`crates/bevy_render/src/lib.rs:386`）。
+  - `ShaderRef{Default, Handle, Path}`（`shader.rs:357-366`）；材質的 `vertex_shader()`／`fragment_shader()` 預設 `Default`＝內建的 mesh shader（`crates/bevy_pbr/src/material.rs:151-158`），`Path` 在建 plugin 時 `asset_server.load`（`:320-332`）。自訂材質的例子：參數的排法寫在 Rust 型別上（`#[uniform(0)]`、`#[texture(1)]`），shader 是 assets 底下的一個檔（`examples/shader/shader_material.rs:8,44-51,56-57`）。
+  - 渲染 World 經 Extract 讀 `Assets<Shader>` 與 `AssetEvent`：`Added`／`Modified` → `set_shader`、把用到它的 pipeline 重排（`crates/bevy_render/src/render_resource/pipeline_cache.rs:947-990`、`:517-531`）；shader 還沒載好時 pipeline 是 `ShaderNotLoaded`、下一幀重試（`:911-916`；`crates/bevy_shader/src/shader_cache.rs:187,538`）。
+  - 內建 shader 嵌在程式裡當 embedded asset（`load_shader_library!`，`crates/bevy_shader/src/lib.rs:28-38`；`embedded_asset!`，`crates/bevy_asset/src/io/embedded/mod.rs:352`）——和 P22 (a) 的內建那一條同一種分工。
+  - **沒有離線編譯**：WGSL／WESL 執行時經 naga 編；SPIR-V 是現成的 bytes 直接交給 wgpu（`pipeline_cache.rs:140`）。
+- **〔源〕Godot**：
+  - 匯出時把 shader 烘成各平台的檔：`ShaderBakerExportPlugin`，平台介面 `create_shader_container_format`、`matches_driver`（`editor/export/shader_baker/shader_baker_export_plugin.h:42-49`），編輯器登記 Vulkan、D3D12、Metal 三個平台（`editor/editor_node.cpp:9743-9757`）；匯出時照材質找到它的 shader 版本去烘（`shader_baker_export_plugin.cpp:277-296`）；執行時先讀快取（`servers/rendering/renderer_rd/shader_rd.cpp:634`）。**「共通的匯出流程向已登記的平台要編譯器」就是 P22 那句話的形狀。**
+  - 參數具名、從 shader 反射：`Shader::get_shader_uniform_list`（`scene/resources/shader.h:94`）經 `get_shader_parameter_list`（`servers/rendering/rendering_server.h:173`；`shader.cpp:155`）；`ShaderMaterial::set_shader_parameter`（`scene/resources/material.h:126-127`）。打包時**照 shader 的 uniform 逐一走**、用 shader 編譯器給的位移寫進 uniform buffer：材質給了就用、沒給用 shader 的預設、再沒有就填零；shader 沒有的名字不會被用到（`servers/rendering/renderer_rd/storage_rd/material_storage.cpp:747-776`、`:798-825`）。
+- **〔源〕兩層的分法**（使用者選 C 時 side chat 讀的，卡片照本機原始碼補行號）：Bevy 的遊戲 shader 是 `assets/shaders/*.wesl`（例 `assets/shaders/animate_shader.wesl`），asset processor 可以把來源處理成部署的檔（`crates/bevy_asset/src/processor/mod.rs:99` `AssetProcessor`、`process.rs:31` `Process`）；Godot 的 `.gdshader` 是資源（`scene/resources/shader_resource_format.cpp:64-75`），引擎的 shader 在 `servers/rendering/renderer_rd/shaders/`。
+- **〔知〕Unity**：ShaderLab 的 `Properties` 是手寫的參數描述，和 HLSL 的 `CBUFFER` 分開；shader 依建置目標離線編、帶變體。
+
+### 18.2 前提：誰要解決
+
+| 項 | 前提 | 理由 |
+|---|---|---|
+| shader 處理後的檔的格式（各平台的碼、資源數、反射出的參數、variant）與它的 loader | **〔Engine〕**（`render`，B2） | `render` 擁有 `ShaderData`（RD-1：資料）；asset 的規則是型別的 Module 寫 loader（AS-2） |
+| 「catalog 指來源、部署處理過的檔」的機制：誰在建置時對哪些項叫處理器、處理器怎麼登記與被找到、處理過的檔放哪、執行時怎麼從來源的路徑找到它 | **〔Engine〕**（建置層＋asset，**asset 處理卡**） | 使用者定的邊界（HANDOFF `v8-arch-gyo2-asset-processing-card`）；之後貼圖壓縮、模型轉檔也用同一套 |
+| shader 的處理器本身：怎麼編（DXC、SDL_shadercross、SPIRV-Cross）、variant、反射、寫出處理過的檔 | **Plugin `sdl_gpu`**（B2） | 外部組件只在 adapter（AGENTS §1.4）；SDL-1；P22「從已選 Plugin 的登記資料找到編譯器」 |
+| ABI 的判斷（這個用途的 shader 可以有幾個 uniform、貼圖、storage buffer） | **〔Engine〕**（`render` 的 `ShaderAbi.hpp`，B2） | 規則只有一份；B4 的光也寫在那裡 |
+| 後端以 `ShaderData` 建 GPU shader、資料錯誤時跳過與計數 | **Plugin `sdl_gpu`**（B2） | 後端只讀渲染 World（SDL-5） |
+| 寫 HLSL、在 catalog 登記 shader 項與它的處理設定、材質檔的值 | **〔作者〕**（登記之後由工具接手，使用者 2026-11-30） | 遊戲的資料（第 4.2 節）；Engine 不承擔工具職能 |
+| 參數名對不上時要不要畫 | **〔作者〕**（Engine 只告訴外面發生了什麼） | `errors-inform-not-prescribe`；見第 18.3 節第 6 點 |
+
+### 18.3 設計（卡片判；照使用者的 Q-B2-1 A、Q-B2-2 C 寫）
+
+**例子**：PvP 受傷時畫面泛紅（全畫面 pass），另有一塊命中時會閃的面板（材質）。作者在 `assets/object_fps_pvp/shaders/` 放 `hurt_tint.hlsl` 與 `panel_flash.hlsl`（各一份原始碼；線性目標的那半用 `#if GYO_TARGET_LINEAR`），在 catalog 一項一項登記：`{"id": "object_fps_pvp.shader.panel_flash", "type": "shader", "path": "shaders/panel_flash.hlsl", "settings": {"use": "material", "variants": ["encoded", "linear"]}}`（處理設定放在項的 `settings`，見第 1 點）。建置時組裝照產品帶的單位登記的處理器表（asset 處理宣告第 4.3 節的 `processors.json`）找到 `sdl_gpu.shader`，編出兩個 variant、寫出處理過的檔，部署的就是它（部署路徑照 asset 處理卡的 Q-AP-2；B2 不依賴它）；遊戲執行時照一般 asset 載入。材質檔 `materials/panel.material.json` 寫 `{"shader": "object_fps_pvp.shader.panel_flash", "parameters": {"flashColor": [1, 0.2, 0.1, 1], "time": [0]}, "textures": [{"image": "object_fps_pvp.ui.panel"}], "blend": "alpha"}`，`MeshMaterial3d` 指這個材質檔；每幀要改 `time` 時，作者換一個 `Material3d`（同 B1）。受傷泛紅由遊戲的 System 以 `RenderShaders::Loaded` 拿 id 組全畫面 pass。Match 不帶 shader 的處理器、不註冊 `ShaderLoader`，這些項對它沒有用處（見第 1 點最後一項）。Engine 自己的 shader（unlit、PBR、tonemapping）照舊嵌在 `sdl_gpu` 裡（P22 (a)），不是 catalog 的項。
+
+本批分兩步、一個 PR（`fewer-prs`）：**第 1 步**＝shader 的路（第 1～5 點）；**第 2 步**＝材質檔與具名參數（第 6～7 點）。每步各自 commit、各自跑相關的測試與突變。**asset 處理卡合併之前不實作**（使用者選的先後 A，第 18.8 節）。
+
+1. **和 asset 處理卡的邊界**（使用者：「超過範圍的部分交給主會話開任務卡」）：
+   - **asset 處理卡做的（機制）**：[asset 處理宣告](asset-processing-declaration.zh-Hant.md)（#399，head `26aeed73`，未核准）第 4.2～4.9 節——catalog 的 `path` 指來源檔、部署的 catalog 由組裝改寫（處理過的項換 `format`、`settings`，執行期 C++ 不改，第 4.2 節）；處理器的登記 `gyo_register_content_processor(NAME … VERSION … TYPE … FROM … TO … COMMAND … DEPENDS …)` 與「一定要處理」的 `gyo_require_content_processor(TYPE … FROM …)`（第 4.3 節）；處理器的命令列契約（第 4.4 節）；組裝的流程與規則 P1～P5（第 4.5 節）；快取與指紋（第 4.6 節）；部署路徑（第 4.7 節，Q-AP-2）；給 B3 的接點（第 4.8 節）。P22 的「已選 Plugin 的登記資料」就是第 4.3 節的登記：只有被選、被設定的單位會呼叫它（SDL-2）。
+   - **B2 做的（shader）**（同上第 4.10 節）：`plugins/sdl_gpu/CMakeLists.txt` 呼叫 `gyo_register_content_processor(NAME sdl_gpu.shader VERSION 1 UNIT sdl_gpu TYPE shader FROM hlsl TO shader COMMAND <shader 工具> --process <平台格式與 Metal 的參數> DEPENDS <gyo_shader_host_tools 或 GYO_SHADER_TOOL_EXECUTABLE>)`；`engine/modules/render/CMakeLists.txt` 呼叫 `gyo_require_content_processor(TYPE shader FROM hlsl)`（執行期沒有 HLSL 的 loader，原樣部署沒有用）；工具的處理模式（第 2 點）；`ShaderData`、`ShaderLoader`（第 3 點）；渲染側與後端（第 4 點）。
+   - **B2 原先對機制的需求 (a)～(f) 都已收進 asset 處理宣告**（它的第 13 節）：(a) 以項為單位、拿得到處理設定＝第 4.4 節的 `--settings`；(b) 依賴建置目標產出的主機工具＝第 4.3 節的 `DEPENDS`；(c) 處理結果依平台不同＝平台格式寫在 `COMMAND` 的固定參數、指紋含 `COMMAND` 的全部參數與處理器執行檔的雜湊（第 4.6 節）；(d) 讀了來源以外的檔（`render` 的 `.hlsli`）＝`--dependencies`（第 4.4 節、P3）；(e) 沒有處理器時不可原樣部署＝`gyo_require_content_processor`＋P5（**時機是組裝時失敗，不是 B2 原本建議的 configure 時**：configure 不讀 catalog，改 catalog 不會重跑 configure（`GyoContent.cmake:17`）——B2 同意這個理由；最後由使用者定 Q-AP-4）；(f) 失敗時原樣印出 stdout／stderr、不寫輸出＝第 4.4 節。
+   - **處理設定放在 catalog 項的 `settings`**（同上第 12 節卡片判第 4 項；取代 B2 原寫的 bundle 描述檔）：`{"use": "material" | "fullscreen", "variants": ["encoded", "linear"] 的非空子集}`。部署的項不帶它（第 4.4 節：部署項的 `settings` 只來自處理器的 `--output-settings`；shader 的處理器不寫，`ShaderLoader` 沒有 settings）。
+   - **`content.json` 的 `shader_bundles`**：B2 改成 C 之後不需要它；拿不拿、怎麼拿由 asset 處理卡定（同上 Q-AP-3，建議 A 拿掉；C++ 的已知鍵與突變 `as-shader-bundles-required` 的處理、改判定的檢證在它的第 6 節）。不論選哪個，B2 都不讀、不寫它。
+   - 遊戲 shader 放 `assets/<遊戲>/` 底下（使用者定；HANDOFF `-render-b2-q2-shader-as-asset`）；catalog 一項一項登記、不加「整個資料夾一條」，登記之後由工具接手。
+2. **處理器**（`ShaderTool.cpp`，新的處理模式；內建的 `EmbeddedShaders()` 模式不變）：
+   - **命令列**照 asset 處理宣告第 4.4 節：`<工具> --process --formats … [--xcrun … --deployment-target … --work …] --input <HLSL> --settings <JSON> --output <檔> --output-settings <JSON> --dependencies <JSON>`。讀 `--settings` 要解析 JSON：**卡片判**：主機工具連 repo 已經釘好的 `third_party/yyjson`（engine 的 `json` Module 用的同一份），只在 `ShaderTool.cpp` 這個 adapter 裡用；比過「CMake 或 Python 包一層把 settings 轉成旗標」（多一層、`--dependencies` 也要轉回去）。`--output-settings` 不寫；`--dependencies` 列讀過的 `render` 的 `.hlsli`（DXC 的 include 處理器回報的檔）。
+   - 一項一次：每個 variant 編一次，`linear` 帶 define `GYO_TARGET_LINEAR=1`，`encoded` 不帶（B1 的「一份原始碼兩個 variant」）。內建的 `mesh3d.frag`／`mesh3d_linear.frag` 照舊是兩個檔（第 18.9 節）。stage 一律是 fragment（材質與全畫面 pass 都只換 fragment；材質的 vertex shader 是 RC-B1-2）。
+   - include 目錄是 `render` 的 shader 目錄（`Mesh3D.hlsli`、`LinearColour.hlsli`，B4 的 `Lighting.hlsli`）；遊戲自己的 `.hlsli` 是 RC-B2-1（shadercross 是交文字、不是交檔名，相對路徑的 include 找不到，`ShaderTool.cpp:198-210`）。
+   - 反射用 SPIRV-Cross 的 C API（已經連著）：fragment uniform 的 cbuffer 的大小、每個成員的名字、位移、型別（float、float2、float3、float4、float4x4、int、uint 系列；其他型別是處理失敗）；sampler 的數目與照 binding 排的貼圖名字；storage buffer 的數目（B4 的光）。〔未確認：DXC 的 SPIR-V 有沒有保留 cbuffer 成員的名字——第 1 步第一件事在 Linux 主機實測，沒有就停（第 18.8 節）〕
+   - **處理器判得了的錯在建置時失敗**（回 1、不寫輸出，同現在）：HLSL 編不過、兩個 variant 的參數排法不同（一份材質的參數 bytes 要兩邊都對）、`use` 或 variant 不認得。
+   - **ABI 不在處理器判**：「`use: material` 的 shader 可以有幾個 uniform、storage buffer」的規則只有一份，是 `render` 的 `ShaderAbi.hpp`；處理器把反射寫進檔，**loader 照 `ShaderAbi.hpp` 判**（第 3 點）。理由：處理器是主機建置、拿不到 `render` 的 C++；同一條規則寫兩份就要再加一個對齊的檢查；B4 改 slot 時也只改一處。
+   - 測試的 shader（`plugins/sdl_gpu/tests/shaders/`）也經這個處理模式編（測試的 CMake 直接以同一組命令列叫工具，`--settings` 用測試自己的 JSON，不經 catalog 與組裝），測試以 `ShaderLoader` 讀處理器的輸出檔（第 4 點的「拿掉 `more`」）；不依賴部署路徑（asset 處理宣告第 13 節）。
+3. **`ShaderData` 與處理過的檔**（`render`，新 RD-19）：
+   - **修訂 3 取代本點的型別與檔**（第 18.13 節）：參數、參數大小、貼圖名字提到 `ShaderData` 層；variant 只留 sampler 以外的資源數與碼；檔 version 2。下面兩條是 version 1 的原文。
+   - `ShaderData{use, encoded, linear}`：`encoded`／`linear` 各是 `optional<ShaderVariantData>`；`ShaderVariantData{resources（sampler、storage texture、storage buffer、uniform buffer 的數目）, parameterBytes, parameters[{name, offset, type}], textures[名字], code[{format, entryPoint, bytes}]}`；`format` 是 `render` 的詞 `ShaderCodeFormat{Spirv, Dxil, Metallib}`（不是 SDL 的型別）。只含這個平台的格式（`GYO_SHADER_FORMATS`，同內建）。
+   - 檔：一個二進位檔（magic、version 1、little endian；字串帶長度），每個平台的建置各一份（使用者已同意的卡片判；Godot 的烘好的檔也是每平台一個容器）。
+   - loader：`ShaderLoader`（type `shader`、format `shader`＝處理器登記的 `TO`，部署的項由組裝改寫成這個 format），沒有 settings，在 `render`。照順序判：magic／version／截斷／欄位範圍 → `ShaderLoaderCode`；然後照 `use` 以 `ShaderAbi.hpp` 判每個 variant 的資源數（`material`：`MaterialUniformBuffersAccepted`、storage buffer 的函式（B4 的光，見下面的協調）、線性 variant 的貼圖 ≤ `kMaterialLinearTexturesAtMost`；`fullscreen`：uniform ≤ `kFullscreenFragmentUniformBuffersAtMost`）→ 不合是 `AbiMismatch`（asset 的載入失敗：E2，這一項沒載入；store 的診斷看得到）。
+4. **`RenderShaders` 與後端**：
+   - `Loaded(shared_ptr<const ShaderData>, ColourSpace)` → `ShaderId`：同一份資料（指標，表持有它）同一個 variant 同一個 id；從 1 起、不重用，和 `Named` 共用號碼空間；資料沒有那種 variant → `ShaderId{}`。`EndFrame()`：這一幀沒用到的放掉、id 進**放掉清單**（同 `RenderImages::EndFrame`，`Pipeline2d.hpp:116-135`）；B3 的熱重載＝新的資料＝新的 id。`DataOf(id)`：後端讀（SDL-5：只讀）。全畫面 pass 也用它（作者的 System 以 `Loaded(…, 目標的 ColourSpace)` 拿 id）。
+   - 後端：一幀開頭的解析（`GPUDevice.cpp:1117`）多一種——`Loaded` 的 id 以那份資料建（第一次用到時）、以 id 留；放掉清單上的放掉；換 World 時全部放掉（同 `ForgetTextures`）。`Named` 的照 B1 以名字留。
+   - **RC-B1-7 在這裡解**：shader 是 `ShaderData`（內容）、或材質來自材質檔時，資源數和材質（或全畫面 pass 的輸入、參數）不符是**資料錯誤**——那個 draw 跳過、計 `skippedDraws`、寫 `lastRefusal`；資料裡沒有這個裝置的格式也一樣。兩者都是 C++ 組的照 B1、A2 斷言（不放寬，第 18.4 節）。`ExtractedMaterial` 多一個「來自內容」的位元。
+   - **拿掉 `more`**（RC-A2-3 的後一半；使用者已同意的卡片判）：`GPUDevice::Create(window, debug)`；工具的 `--function` 模式拿掉；測試的 shader 走第 2 點最後一項。Plugin 不再有「第二張內建表」的入口。
+5. 第 1 步的文件：render 頁、SDL 頁〈shader 工具〉（「相對 master 拿掉的」改成現在的處理模式）、asset 頁（`type: shader` 的項、`sdl_gpu.shader` 處理器；機制與 `shader_bundles` 的字面歸 asset 處理卡）同一個 PR 跟上。
+6. **具名參數**（第 2 步；RC-B1-6 的解；使用者的 Q-B2-1 A）：
+   - `Material3d::parameters` 從 bytes 改成 `MaterialParameters = variant<vector<uint8_t>, vector<NamedParameter>>`；`NamedParameter{name, vector<float>／vector<int32>}`。C++ 照舊可以給 bytes（B1 的測試、內建材質不改）。
+   - 抽取時以 shader 的反射打包，**照 Godot**（`material_storage.cpp:747-776`、`:798-825`）：照 shader 的參數逐一走，材質給了就寫在它的位移、沒給就是零；給了 shader 沒有的名字、或元素數對不上型別的，不用。那個 draw **照畫**，`MeshRenderStatus` 計數、記最後一個名字（使用者已同意的卡片判）。具名參數配上沒有反射的 shader（內建、以名字指的）→ 資料錯誤，同第 4 點跳過、計數。
+   - （修訂 3，第 18.13 節：version 2 只存一份參數與貼圖名字，「兩邊不同」表示不出來；處理器照舊在兩邊反射不同時失敗。）兩個 variant 的排法相同（處理器保證，第 2 點），一份 bytes 給兩邊（B1 的 `ExtractedMaterial` 不變）。顏色值照給的寫，不像 Godot 依目標轉線性（B1：線性 variant 自己解碼）。
+7. **材質檔**（第 2 步）：
+   - `MaterialLoader`（type `material`、format `json`，在 `render`；`render` 的依賴加 `json`，`config/modules.csv` 那一列）。Output 就是 `Material3d`。材質檔不需要處理（JSON 原樣部署）。欄位：`shader`（`ShaderData` 的 id，或 `{"builtin": {"encoded": …, "linear": …}}` 指內建的名字）、`parameters`（物件：名字→數字的陣列）、`textures`（陣列，**照 shader 的取樣順序**：`{image, filter, format}`，`format` 可省、跟 B4 的 `MaterialTexture::format`；具名的貼圖是 RC-B2-2）、`blend`、`depth_test`、`depth_write`、`cull`。
+   - loader 只能宣告參考：shader 與圖以 `AssetRef` 記下。所以 `Material3d::shader` 的型別從 `MaterialShader` 改成 **`ShaderRef = variant<MaterialShader（內建的兩個名字）, Asset::Handle<ShaderData>, Asset::AssetRef<ShaderData>, shared_ptr<const ShaderData>>`**（Bevy 的 `ShaderRef{Default, Handle, Path}`；`ImageRef` 的先例），`ImageRef` 加 `Asset::AssetRef<Image::ImageData>` 那一種（使用者已同意的卡片判）；`MeshMaterial3d` 加 `Asset::Handle<Material3d>` 那一種（`ModelRef` 的先例）。抽取時經 `AssetView` 解析；shader 或圖還沒載好就不畫（同圖，Bevy 的 `ShaderNotLoaded` 重試）。
+   - 熱重載是 B3；B2 的形狀讓它成立：新的值＝新的 `Material3d`／`ShaderData`＝新的 id。HLSL 放在 `assets` 底下，B3 監看的就是來源目錄＋重新處理（處理的觸發是 asset 處理的機制）。
+
+**和 Bevy 的不同、理由與膠水**：
+
+| Bevy | gyo2 | 理由 | 膠水 |
+|---|---|---|---|
+| shader 執行時經 naga 編（WGSL／WESL）；SPIR-V 也能直接載 | 離線處理成各平台的碼、一個檔 | 第 4.6 節（使用者沒推翻的卡片判）；SDL_GPU 要各平台的碼 | 處理器（`sdl_gpu` 的工具的處理模式） |
+| 遊戲 shader 是 `assets/shaders/` 底下的檔，`ShaderRef::Path` 直接指它；asset processor 可以把來源處理成別的檔（`bevy_asset/src/processor/mod.rs:99`、`process.rs:31`） | 同：HLSL 在 `assets/<遊戲>/`，catalog 指它，建置時處理 | 使用者的 Q-B2-2 C；處理的機制由 asset 處理卡做 | 機制在 asset 處理卡；B2 只寫處理器 |
+| 參數的排法寫在 Rust 型別（`AsBindGroup`） | 從 HLSL 反射、材質以名字給 | Q-B1-2 A、Q-B2-1 A；同 Godot | 打包函式（照位移寫） |
+| shader 的 asset 以 `AssetId` 留在 pipeline cache，`Modified` 時重設 | 渲染側的 `RenderShaders` 以資料給 id、後端以 id 留，換資料＝換 id | 同 gyo2 的貼圖（RD-3）；SDL-5 後端只讀 | 放掉清單 |
+
+**和 Godot 比**：`.gdshader` 是資源、在專案內容裡（`scene/resources/shader_resource_format.cpp:64-75`），引擎自己的 shader 編在引擎裡；匯出時由已登記的平台烘成各平台的檔；參數具名、從 shader 反射、照 shader 的參數打包——這幾點照 Godot。不同的是：Godot 執行時也能編（烘好的只是快取），gyo2 只有離線，所以「沒有處理器就不部署」（第 1 點 (e)）；HLSL 的 cbuffer 沒有預設值，沒給就是零；顏色不依目標轉線性。
+
+**B4 的協調**（B4 宣告第 19 節，draft #396，未核准、可能再改；共享筆記 `gyo2-render-b4-coordination.zh-Hant.md`）。Q-B2-2 改成 C 不影響下面幾條（它們都在 shader 的 ABI 與材質，不在 shader 從哪來）；已照新做法對過一次：
+
+- 兩批都會碰 `Drawables.hpp`、`ShaderAbi.hpp`、`Mesh3D.hlsli`、`RenderCommands.hpp`、`MeshRenderModule.cpp`、`GPUDevice.cpp`、`plugins/sdl_gpu/CMakeLists.txt`、`ShaderTool.cpp`、本宣告開頭的狀態列。誰後合併誰 fetch＋merge `gyo2` 跟上（不 rebase）；語意衝突停下交主會話。
+- `Mesh3DVarying` 在後面多 `worldPosition`、`worldNormal`、`worldTangent`：遊戲的材質 shader 照 include `Mesh3D.hlsli` 就拿得到；處理器的 include 目錄就是 `render` 的 shader 目錄，B4 的 `Lighting.hlsli` 也在那裡，遊戲 shader 要打光時 include 它、自己設 `GYO_LIGHTING_VIEW_REGISTER`、`GYO_LIGHTING_POINTS_REGISTER`（接在貼圖之後；B4 的 Q-B4-4 A 之後的名字：slot 0＝view、slot 1＝點光與聚光，buffer 型別 `GpuView`）。B4 先合併時，B2 的 loader 改呼叫 B4 的 `LightingStorageBuffersAccepted`，拿掉 B2 自己的 `MaterialStorageBuffersAccepted`（同一條規則只留一份）。
+- Engine 的光是兩個 fragment storage buffer，接在材質的貼圖之後，宣告 0／1／2 個。**B2 的 loader 對 `use: material` 的判斷要接受這條**：storage buffer 的規則寫成 `ShaderAbi.hpp` 的一個函式（同 `MaterialUniformBuffersAccepted`），loader 只呼叫它。B2 先合併時只接受 0 個、B4 合併 gyo2 時改那個函式；B4 先合併時 B2 照它寫。處理器本來就反射 storage buffer 數（第 2 點）。C1 的 `AbiMismatch` 案跟著那個函式的版本寫。
+- `MaterialTexture` 多 `TextureFormat format`（預設 `Rgba8Unorm`）：B2 的材質檔的 `textures` 每項多一個可省的 `format`（`rgba8_unorm`／`rgba8_unorm_srgb`）。B4 先合併就照它的列舉寫；B2 先合併就先不寫這個欄位，B4 合併時加（可省的欄位，材質檔的 version 不變）。
+- `Vertex3D` 變 48 bytes：B2 不碰頂點。
+- B4 的 `standard*.frag` 是內建 shader，照 B1 的路嵌進 `sdl_gpu`，不經處理、不是 catalog 的項；`StandardMaterial` 的材質檔排在 B2 之後（B4 的 RC-B4-8），用 B2 的 `MaterialLoader`。
+- 之後 F1 的貼圖壓縮也走 asset 處理的同一套機制（處理器另一個 `type`）；B2 是它的第一個使用者。
+
+### 18.4 判定（合併前）
+
+- **S1**（shader，Linux 主機建置的 `sdl_gpu.shader_tool.process_*`）：一項 fixture（兩個 variant）處理得過、寫出處理過的檔；兩個 variant 參數排法不同的 fixture → 回 1、訊息帶來源路徑；HLSL 編不過、`use` 或 variant 不認得 → 回 1、不寫輸出。
+- **C1**（cpu，`render.shader_data`）：`ShaderLoader` 讀**建置時處理器寫出的** fixture（Tool 和 Engine 只經資料交接的對齊測試）：參數的名字、位移、型別、貼圖名字、資源數、兩個 variant 都在；截斷、magic、version、`AbiMismatch`（material 有 3 個 uniform、線性 variant 5 張貼圖、storage buffer 數不被 `ShaderAbi.hpp` 接受、fullscreen 2 個 uniform）各回自己的碼。
+- **C2**（cpu，`render.data`）：`RenderShaders::Loaded`：從 1 起、和 `Named` 不撞號、同資料同 variant 同 id、不同 variant 不同 id、沒有那種 variant 回 `ShaderId{}`；`EndFrame` 放掉沒用到的、進放掉清單、id 不重用；新表重新配。
+- **C3**（cpu，`render.material`，第 2 步）：具名打包——位移照反射、沒給的是零、shader 沒有的名字不用且計數、元素數不對不用且計數、兩個 variant 同一份 bytes；`MaterialLoader` 讀每個欄位、預設值同 `Material3d`、`AssetRef` 宣告到 `LoadContext`、壞的 JSON／不認得的 blend 回碼。
+- **C4**（cpu，`render.extract`）：材質指 `ShaderData` 時 id 是 `Loaded` 的；shader 或材質檔的圖沒載好就不畫；`MeshMaterial3d` 指材質檔 asset 時和同值的 C++ 材質是同一個 draw（以內容）；沒有材質的 `Mesh3d` 和 B1 逐欄相同。
+- **C5**（shader，Linux 主機；機制本身由 asset 處理卡的測試用處理器守，它的第 5、7 節）：帶 `sdl_gpu` 的組態，產品的 `processors.json` 有 `sdl_gpu.shader`（type `shader`、from `hlsl`、to `shader`、`required` 有 shader／hlsl）；以它組裝一份 fixture 內容（一個 `type: shader` 項）→ 部署的項 `format` 是 `shader`、沒有 `settings`，`ShaderLoader` 讀得到；改 `render` 的 `.hlsli` 會重做（`--dependencies`）；沒帶 `sdl_gpu` 的組態沒有這個處理器、fixture 內容照 P5 組裝失敗；SDL-2 的拿掉 Plugin 檢查照樣通過。
+- **G1**（gpu，`sdl_gpu.game_shader`，Lavapipe）：處理過的遊戲 shader（`ShaderLoader` 讀、`Loaded` 拿 id）的材質畫出預期像素——bytes 目標用 `encoded`、Hdr 相機用 `linear`、經 `None` 和 bytes 的差 ≤ 1；具名參數的材質和同值 bytes 的材質像素相同；全畫面 pass 用遊戲 shader；資料錯誤（資源數不符、沒有這種 variant、沒有這個格式）不畫、計一次、`lastRefusal` 有字、程序不 abort。
+- **G2**（gpu，Mac 的 Metal）：G1 同一組在本機 Metal 跑（L1 的 macOS 只跑 cpu|shader）。
+- **M**：既有測試照過（`render.*`、`camera.module`、`sdl_gpu.*`、`ui.*`、`object_fps_pvp.*`、`build.*`、`cmake.*`）；第 18.5 節的突變全部 killed。
+
+**在哪台機器跑**（使用者 2026-11-30 定的算力分工，經主會話轉：「照這樣分工，轉給 B2 和 B4」）：
+
+- **Linux 主機 192.168.3.20**（SSH 只用 `-i ~/.ssh/id_ed25519_karasu_yomi -o IdentitiesOnly=yes`；工作資料夾 `~/Workspace/render-b2`，從 GitHub clone／fetch 本分支；不改主機設定，要 sudo 的交使用者）：建置、cpu、shader（S1）、Python 與 cmake 的測試（C1～C6）、突變，以及 **GPU 測試（G1 與既有的 `gpu` 標籤）——在 llvmpipe（Lavapipe）上跑，推上去之前先在這裡跑一遍**。L1 的 linux-x64 跑的就是 Lavapipe，所以像素比對的結果和 CI 一致。
+- **指定裝置，不讓系統自己挑**：照 L1 的做法（`.github/workflows/cross-platform.yml:166-186`）——找 `/usr/share/vulkan/icd.d/lvp_icd*.json` 且只有一個，`VK_DRIVER_FILES` 與 `VK_ICD_FILENAMES` 都指它，`SDL_VIDEODRIVER=x11`、`SDL_AUDIODRIVER=dummy`、`XDG_RUNTIME_DIR` 設成自己的暫存目錄，在 `xvfb-run -a -s '-screen 0 1920x1080x24'` 底下先存一份 `vulkaninfo --summary`（證據：確認是 llvmpipe）再跑 `ctest -L gpu`。這台另有 `nvidia_icd.json`（`nvidia-smi` 連不上驅動，不處理、不改設定），只要上面兩個變數指著 Lavapipe 就不會被挑到。
+- **AMD Radeon 680M（RADV）**：只拿來看效能、或抓真顯示卡才有的問題；它的像素可能和 Lavapipe 差幾個值，**不當 CI 的對照**，判定的期待值不照它調。要在它上面跑重的量測先問（`warn-before-heavy-local-runs`）。
+- **這台 Mac**：只跑 Metal 上的 GPU 測試（G2）。
+- 每次執行都加逾時（Python，逾時殺整個行程群組），跑完確認程序結束；證據（`vulkaninfo`、ctest 的 junit 與 log、突變結果）放主 checkout 的 `build/evidence/v8-arch-gyo2-render-b2/`。
+
+**改判定的檢證**（改的每一項寫守的性質、放寬面、收緊面、另有判定守著、證據）：
+
+| 判定 | 守的性質 | 放寬面 | 收緊面 | 另有判定守著 | 證據 |
+|---|---|---|---|---|---|
+| 測試的 shader 經 `more`（`PhaseTests.cpp`、`HdrTests.cpp`、`MaterialTests.cpp` 的 `TestShaders()`） | 各案原本的像素與計數 | 無：輸入從 `more`＋`Named` 改成處理過的檔＋`Loaded`，期待值不動 | 無 | 「後端沒有這個名字時不畫、計一次」（`[gf-unknown-counted]` 等）照舊以 `Named` 一個不存在的名字測 | 改前改後同一組期待值；diff 只在輸入 |
+| 材質的資源數不符的斷言（`GPUDevice.cpp:1354-1358`）、全畫面 pass 的（`:1436-1440`） | C++ 組錯是 Programmer Error | 無：兩者都是 C++ 組的仍斷言 | 無 | 來自內容的走 G1 的資料錯誤案（新路，原本不存在） | 既有斷言的路不改 |
+| `Material3d::shader`、`parameters` 的型別改了（`render.pipeline3d`、`render.extract`、`sdl_gpu.material` 裡組材質的案） | 各案原本的判斷 | 無：`MaterialShader{…}`、bytes 照樣能給（variant 的一種） | 無 | M | diff 只在輸入的型別 |
+| `shader_bundles` 的判定（`GyoContent.cmake:24-29` 的 FATAL_ERROR、`content_contract.py:79-91,117-118`、`test_assemble_runtime.py:58-61,90`、`test_package_checks.py:158-171`、asset 的突變 `as-shader-bundles-required`） | 宣告了建不出來的 shader 不會被悄悄略過；作者的 catalog 不蓋掉編好的輸出 | **歸 asset 處理卡**（它的第 6 節，Q-AP-3） | — | 第一個性質由 `gyo_require_content_processor`＋P5 接手（B2 的 render 呼叫、C5 守） | asset 處理宣告第 6 節 |
+
+B2 自己改的判定沒有放寬或刪掉的。
+
+### 18.5 測試與突變
+
+- **測試**：主機的 `sdl_gpu.shader_tool.process_*`（S1，fixture 在 `plugins/sdl_gpu/shader_tool/tests/`）；`render.shader_data`（C1，新 `RenderShaderDataTests.cpp`，fixture 由建置時處理器產生）；`render.data` 加 C2；新 `render.material`（C3）；`render.extract` 加 C4；C5 照 asset 處理卡的測試形狀加在它的測試旁；新 `plugins/sdl_gpu/tests/GameShaderTests.cpp`（G1，ctest `sdl_gpu.game_shader`，標籤 `gpu`），測試的 shader 改經處理模式。
+- **突變**：新 `tests/common/render/shader_asset_mutations.json`。改的條文：新 RD-19、新 RD-20、RD-16（補）、RD-12（補），共 4 條，**門檻 20**。預定的 20 個（每個寫出別的抓不到的錯）：處理器——`linear` 不帶 define、反射的位移全寫 0、不比兩個 variant 的排法、storage buffer 數不寫；loader——不看 version、不判 ABI、截斷不拒；`RenderShaders`——同資料給新 id、放掉後 id 重用、`EndFrame` 不放掉、`Loaded` 和 `Named` 撞號；抽取——shader 沒載好仍畫、材質檔的圖不宣告參考；打包——shader 沒有的名字寫在位移 0、沒給的不清零；後端——來自內容的不符仍斷言、換 World 不放掉 `Loaded` 的、放掉清單不處理；登記——`sdl_gpu` 不登記 shader 的處理器、`render` 不呼叫 `gyo_require_content_processor`（兩個都由 C5 抓）。共 20 個，到門檻；再多時先停下報數量與理由。機制那一半的突變（處理器的查找、部署的對應）歸 asset 處理卡。
+- **既有突變**（D184）：find 落在本批改過的行的全部重跑（`material_mutations.json` 裡 `ExtractMaterial`、`RecordMeshes` 的資源數、`FindShader`；`phases`、`hdr` 裡經 `more` 的）；find 對不到的照新程式改寫 find（守的性質不變），結果記在 dev_log。
+
+### 18.6 DI 定稿
+
+- **RD-19 shader 檔**（新）：遊戲的 shader 處理後是 `render` 擁有的資料 `ShaderData`（type `shader`）：每個 variant（目標的 `ColourSpace`）一份——這個平台的各格式的碼、資源數、反射出的參數（名字、位移、型別）與貼圖名字；由 `sdl_gpu` 的處理器在建置時寫、`render` 的 `ShaderLoader` 讀，ABI 照 `use` 以 `ShaderAbi.hpp` 在載入時判。渲染側以 `RenderShaders::Loaded` 給 id（資料側配、從 1 起、不重用、和名字共用號碼）、沒用到的在幀末放掉；後端以 id 建、以放掉清單與換 World 放掉；來自內容的資源數不符是資料錯誤（跳過、計數），C++ 組的仍是 Programmer Error。守衛：`render.shader_data`、`render.data`、`sdl_gpu.game_shader`、`sdl_gpu.shader_tool.process_*`；突變 `shader_asset_mutations.json`。
+- **RD-20 遊戲 shader 是內容**（新）：遊戲的 shader 是 `assets/<遊戲>/` 底下的 HLSL、catalog 的一個 `type: shader` 項（一項一項登記），經 asset 處理的機制（asset 處理宣告第 4 節）由 `sdl_gpu` 登記的處理器 `sdl_gpu.shader` 在建置時處理，部署的是處理過的檔；處理設定（`use`、`variants`）在項的 `settings`、不帶到部署的項；`render` 宣告 shader／hlsl 一定要處理，產品沒有處理器時組裝不部署原樣的 HLSL（P5）；Engine 自己的 shader 不是 catalog 的項，照 P22 (a) 嵌在 Plugin 裡。守衛：C5、SDL-2 的拿掉 Plugin 檢查。機制本身的 DI 屬 asset 處理卡（AS-12 的改寫）。
+- **RD-16**（補）：`Material3d::shader` 是 `ShaderRef`；參數可以具名，抽取時照 shader 的反射打包（沒給的零、沒有的不用且計數）；材質可以是 asset（`MaterialLoader`）。
+- **RD-12**（補）：`GPUDevice::Create` 沒有 `more`；`PassFullscreen::shader` 的 id 來自 `Named` 或 `Loaded`。
+
+### 18.7 RC
+
+- **RC-B2-1**：遊戲 shader 要自己的 `.hlsli`（共用的函式）→ 處理器把來源目錄加進 include（工具改成以檔名交給 shadercross，或自己展開 include），`.hlsli` 當處理的依賴（機制的第 18.3 節第 1 點 (d)）。
+- **RC-B2-2**：材質檔要以名字給貼圖（貼圖多、順序容易錯）→ `textures` 改物件，照 shader 的貼圖名字排（同具名參數）。
+- **RC-B2-3**：variant 要第二個軸 → 同 RC-B1-1；處理設定的 `variants` 從 `ColourSpace` 的子集改成軸的組合，處理器照組合給 define。
+- **RC-B2-4**：發版要跨平台共用同一份內容（例：一個 zip 給三個平台）→ `ShaderData` 帶多平台的格式。
+- **RC-B2-5**：參數名對不上的事故變多（計數有、但沒人看）→ 開發時把 `MeshRenderStatus` 的計數接到 log 或除錯畫面；不改成不畫。
+- **RC-B2-6**：反射的型別要結構、陣列 → 參數表加元素數與步距（Godot 的 `array_size`，`material_storage.cpp:788-795`）；大到 uniform 不適合時是 RC-B1-5 的 storage buffer。
+- **RC-B2-7**：catalog 一項一項登記真的煩（使用者：「真的煩再加批量」，沒觀測到壓力不擴大）→ 登記的工具產生項，或資料夾一條；屬 asset 處理與工具，不在 Engine。
+- RC-B1-6（具名參數）、RC-B1-7（來自檔案的資源數不符）、RC-A2-3（後一半）在本批解。
+
+### 18.8 停止條件
+
+- **asset 處理卡還沒合併時不實作**（使用者選的先後 A，HANDOFF `-render-b2-q2-shader-as-asset`）。邊界已和它的宣告（#399 head `26aeed73`）對齊（第 18.3 節第 1 點）；它在核准或實作時改了第 4.3、4.4 節（登記、命令列）而 B2 照不上的，停下交主會話，不在 B2 裡自己補一套。
+- DXC 產的 SPIR-V 沒有 cbuffer 成員的名字或位移、SPIRV-Cross 讀不出來（Q-B2-1 A 的前提）→ 停下回報實測與出處，不改成手寫描述。
+- 實作需要改 Kernel、`camera`、net、object_fps_pvp 的程式，或 asset 處理卡範圍內的機制 → 停下回報。
+- 既有的 GPU 期待值（`sdl_gpu.pass3d`、`sdl_gpu.hdr`、`sdl_gpu.material`、`sdl_gpu.phases`）必須改才能過 → 停下回報，不改期待值。
+- 第 18.4 節的表以外，有既有判定要放寬或刪掉 → 停下，寫五點交使用者。
+- SDL-2 的拿掉 Plugin 檢查、或 L1 的警告計數因本批失敗且不是名字遮蔽這類可直接修的 → 停下回報。
+- B4 先合併、它的 ABI 和第 18.3 節不相容 → 停下交主會話。
+- 要做 B3 的事（`Modified`、監看）才走得通 → 停下回報。
+- 突變超過 20 個 → 停下報數量與理由。
+- 時間：估 22～30 h（建置層的共通管線移到 asset 處理卡；多出總宣告第 5.1 節 16～24 h 的是第 2 步的材質檔與具名參數，B1 交過來的），超過 1.5 倍（45 h）或單一問題超過 2 小時 → 停下回報（`time-box-and-decision-gate`）。
+
+### 18.9 不做
+
+asset 處理的機制（catalog 指來源、組裝轉檔、處理器的登記、處理的快取）與 `shader_bundles` 的去留（asset 處理卡，Q-AP-3）；熱重載（B3）；材質的 vertex shader（RC-B1-2）；遊戲 shader 自己的 `.hlsli`（RC-B2-1）；具名的貼圖（RC-B2-2）；執行時編譯；compute shader；`StandardMaterial`、打光（B4）；內建 shader 改成「一份原始碼兩個 variant」或改走處理（內建照舊兩個檔、照舊嵌進去，P22 (a)）；登記 shader 項的工具（RC-B2-7）；模型檔的 `Material` 自動轉成材質檔；PvP 的遊戲 shader 與接法（PvP 卡照模式配置接；本批的驗收用 `sdl_gpu` 測試自己的 fixture 與 C5 的 fixture 產品，不改 `assets/object_fps_pvp/`）。
+
+### 18.10 使用者的決定與交使用者的選項
+
+**已定**（2026-11-30，side chat 轉主會話；都不是動工前核准）：
+
+1. **Q-B2-1 選 A**：shader 參數的描述從 HLSL 反射（Godot），參數只寫在 HLSL 一處。原話「照建議」。HANDOFF `v8-arch-gyo2-render-b2-q1`。比過的：B 手寫描述檔、工具比對；C 不做具名參數。總宣告第 5.1 節 B2 列的驗收「描述與反射對不上時建置失敗」照第 18.3 節第 2 點讀：處理器判得了的錯（編不過、兩個 variant 排法不同）在建置時失敗；用途的 ABI 由 loader 判（C1）。
+2. **Q-B2-2 選 C**（卡片原推薦 A）：HLSL 當資源，catalog 直接指 HLSL、建置時轉檔；遊戲的 shader 放 `assets/<遊戲>/`；Engine 的基礎 shader 照舊留在 Engine 與 Plugin；catalog 一項一項登記、登記之後由工具接手；另開 asset 處理卡先做，B2 等它合併後才實作。原話依序「其實一直以來，我都是想吧HLSL當成資源或者腳本來管理的。這個我想選C，也要在這一批一起處理。超過範圍的部分交給主會話開任務卡。」……「選A，catalog 先一個個加，如果而且這個登記，其實不是由人去管的。後面會有工具接手。」「asset 處理卡 注意，shader 還是放在assets裡。」。HANDOFF `-render-b2-q2-shader-as-asset`、`-asset-processing-card`。比過的：A `content.json` 的 `shader_bundles`；B 遊戲的 CMakeLists 呼叫 `gyo_game_add_shaders`。
+3. **卡片判的照卡片判**（原話「轉過去。」，HANDOFF `-render-b2-b4-self-judged`）：每個平台各一份二進位檔；拿掉 `more` 與 `--function`、測試 shader 改走處理器（原寫「走 bundle」，C 之後改成「走處理器的處理模式」，第 18.3 節第 2 點最後一項）；具名參數對不上照畫並計數、資源數對不上不畫並計數；`ImageRef` 多一種 `AssetRef`。
+
+**改寫後還要你定的**：B2 這一節沒有新的選項。和 B2 有關、但在 asset 處理宣告（#399）裡交你定的：**Q-AP-1**（轉換器歸哪一批；B2 也建議 A：歸 B2）、**Q-AP-3**（`shader_bundles` 拿不拿；B2 不依賴它）、**Q-AP-4**（沒有處理器時；B2 原本建議 configure 時失敗，同意 asset 處理卡的「組裝時失敗」A，理由見第 18.3 節第 1 點）；Q-AP-2（部署路徑）B2 不依賴。下面是卡片判的，供知悉、可推翻：
+
+1. **帶 shader 項、沒有 shader 處理器的產品不部署原樣的 HLSL**：`render` 呼叫 `gyo_require_content_processor(TYPE shader FROM hlsl)`（執行時沒有編譯器；Godot 沒烘好時執行時編、gyo2 做不到）。
+2. **處理設定放 catalog 項的 `settings`**（asset 處理卡的卡片判，B2 照用），部署的項不帶。
+3. **主機工具連 `third_party/yyjson` 讀 `--settings`**（第 18.3 節第 2 點）。
+4. 估時 22～30 h（建置層的共通管線移到 asset 處理卡）。
+
+**動工前核准**：使用者 2026-11-30 在主會話說「核准」（引用主會話列的「等你核准的：…B2 #394…」；HANDOFF `v8-arch-gyo2-render-b2-b4-punch-approved`），核准的是 head `94acd5bf`（修訂 1）；實作等 asset 處理卡（#399）合併後才開始。
+
+**修訂 2（核准之後，head `b2ec3405`）：對齊 asset 處理宣告（#399 head `26aeed73`）**。改的只是把邊界指向 #399 的條文，B2 的設計（shader 的格式、ABI、反射、`RenderShaders`、後端、具名參數、材質檔）沒有變。和 `94acd5bf` 不同的：(1) 處理器的登記與「一定要處理」用 #399 的 `gyo_register_content_processor`、`gyo_require_content_processor`（後者由 `render` 呼叫）；(2) 處理設定從「交 asset 處理卡定」變成 catalog 項的 `settings`（#399 的卡片判），工具的命令列照 #399 第 4.4 節；(3) **新的卡片判**：主機工具連 `third_party/yyjson` 讀 `--settings`；(4) 沒有處理器時的時機從 B2 建議的 configure 時改成組裝時（#399 的 Q-AP-4 A，B2 同意）；(5) C5 改成以真的 `sdl_gpu.shader` 跑 #399 的組裝，突變多「`render` 不呼叫 `gyo_require_content_processor`」一個（共 20 個，門檻 20）；(6) `shader_bundles` 的去留與它的改判定的檢證指向 #399 的 Q-AP-3、第 6 節。
+
+**修訂 2 的核准**：使用者 2026-11-30 在本卡直接說「yyjson 照建議，核准涵蓋 b2ec3405」。第 (3) 點的 yyjson 照卡片判，核准涵蓋修訂 2 的六點。
+
+**asset 處理卡實作時的兩處加法**（2026-11-30 該卡通知；它的宣告第 14 節。已對照 #399 head `f139dffc` 的 [asset 頁](asset.zh-Hant.md)第 10 節核對字面：登記、`gyo_require_content_processor`、命令列契約、部署項的 `settings`、P5 都和本節一致）：(1) 登記多一個必填的 `UNIT <單位>`（「只給帶它的產品」要知道登記者）→ B2 寫 `UNIT sdl_gpu`（第 18.3 節第 1 點已改）；(2) `--inputs` 可寫可不寫 → B2 照原計畫寫（列 `render` 的 `.hlsli`）。兩處都相容，不觸發第 18.8 節的停止條件。另外它的指紋也算 command 裡其他指到檔的參數的雜湊，測試與設計程式的 stage 排在產品的內容目標之後、共用快取——B2 不依賴這兩件。
+
+**命令列的改名**（2026-11-30 asset 處理卡通知；#399 head `b43acbca` 的 [asset 頁](asset.zh-Hant.md)第 10 節）：處理器的 `--inputs` 改名 `--dependencies`（純粹 Code Review 指出和 `--input` 只差一個字母），格式不變、可寫可不寫。本節的字面已跟著改（上一段的「兩處加法」是當時的紀錄，照原字）。另外：處理器的 stdout 與 stderr 合成一道、回 0 時也印出（DXC 的警告看得到）；組裝也查項的 `format`、`settings`——B2 不依賴。
+
+### 18.11 實作時補上或和上面不同的地方（2026-11-30，卡片判；第 18.12 節的審查之後定稿）
+
+照第 18.3 節實作；下面是宣告沒寫到、實作時才定的。第 18.6 節的 DI 照舊（字面在 render 頁補齊）；第 9 點是宣告漏列的改判定，第 10 點動到 world_asset 的公開介面。
+
+1. **`GyoContent.cmake` 提早 include**：`render` 與 `sdl_gpu` 在自己被設定時呼叫登記函式，而 `GyoBuild.cmake` 原本在 Plugin 之後才 include 它（`:125`）、`GyoGameProject.cmake` 只在加 MAIN 執行檔時才 include；沒選遊戲的組態（例：只建測試）登記函式還沒定義。改成 `GyoBuild.cmake` 開頭、`GyoGameProject.cmake` 開頭各 include 一次（`include_guard`；`ProjectCompositionTests.cmake` 單獨 include `GyoGameProject.cmake`）。
+2. **`RenderShaders::Loaded` 的鍵**：`ShaderKey{asset id, life}`，作者持有的以位址（同圖的 `ImageKey`）。材質檔裡的 `AssetRef` 本來拿不到 life，所以 world_asset 的 `AssetView` 加 `Life(AssetRef<U>)`（第 10 點），Handle 與參考指同一個值時鍵相同、同值的材質才併得起來，重新載入是新的 life、新的 id。asset 的值由表複製一份持有（store 只給位址），每個鍵一份。材質檔的圖也照這個鍵（純粹 Code Review H4：原本以 life 0 為鍵，和同一張圖的 Handle 每幀互相驅逐）。
+3. **`RenderShaders::EndFrame` 的位置**：`render_world` 的 `ClearRenderFrame`（Submit 之後的 Cleanup stage），和 `RenderImages::EndFrame` 同一處。放掉的 id 之後 `DataOf` 為空，後端每幀照它放掉（不另外給放掉清單：純粹 Code Review M2，清單只活一幀，`Submit` 提早返回時會遺失）。
+4. **`MeshMaterial3d` 是兩個成員**（`material`：作者持有的值；`file`：材質檔的 asset Handle，指著東西時優先），不是宣告寫的 `variant`：component 裡的 `std::variant<shared_ptr, Handle>` 在 Kernel 的儲存區搬動時觸發 GCC 的 `-Wmaybe-uninitialized` 誤報（`WorldRenderModule.cpp`），使用者 2026-11-29 選 C「不處理、不全域關」（HANDOFF `v8-arch-gyo2-ci-warnings-maybe-uninit`），L1 的警告計數會擋新的。兩個成員都有 `{}` 預設值（`-Wmissing-field-initializers`）。
+5. **「材質是不是內容」只有一處決定**：render 的 `ExtractMaterial` 對遊戲 shader 的材質設 `ExtractedMaterial::fromContent`，`mesh_render` 再對材質檔的材質設；`operator==` 不比它，`AddMaterial` 併的時候取 OR（同值的 C++ 材質與材質檔的材質是同一個 draw，併起來的照資料錯誤處理）。後端只讀這一個位元；全畫面 pass 沒有材質，照 shader 是不是遊戲的（設計審查 B-1、純粹 Code Review H1）。
+6. **介面**：`ShaderIdOf(ShaderRef, view, shaders, space)` 是 `ShaderRef` 變成 id 的唯一出口（全畫面 pass 的作者持有 `ShaderRef` 時也用它；設計審查 S-3）；`MaterialOf(mesh, given, view, fromContent)` 回 `optional`（材質檔沒載好＝不畫）；`ExtractMaterial(..., MaterialReport&)`；`MeshRenderStatus::Materials()` 給最近一次抽取的 `MaterialReport`。遊戲 shader 的 `use` 不是 `material` 時不當材質畫（純粹 Code Review M4）。材質檔的內建 shader 配具名參數在 loader 就拒絕（M7）。
+7. **不符的規則只有一份**：`ShaderAbi.hpp` 的 `MaterialMisfit`、`FullscreenMisfit`（回傳原因或 nullptr），loader 載入時、後端每個 draw 都呼叫（設計審查 S-1、純粹 Code Review M3）；B1 的四個資源數斷言收成「不符而且不是內容 → 斷言」一個。loader 另比對兩個 variant 的參數與貼圖排法（設計審查 S-5 的最小改法、純粹 Code Review H3）；`PackParameters` 不寫超出緩衝的成員（作者自己做的 `ShaderData` 沒經過 loader）。
+8. **工具**：反射只看 space3（`Mesh3D.hlsli` 的頂點 uniform 也留在 fragment 的 SPIR-V 裡，Linux 主機實測）；Engine 的 uniform 以 `ShaderAbi.hpp` 的 `kLinearColourBlock` 認，`linear` 帶 `kLinearVariantDefine`（工具是主機建置、include 不到 render，名字照抄、由 `sdl_gpu.shader_data` 對齊）；其餘的 cbuffer 只能有一個且在 b0。`--dependencies` 列 include 目錄底下的全部檔案、加上 `#include` 從那裡追到的（`../` 出去的；設計審查 S-6）。處理模式不收 `--work`，Metal 的中間檔放在 `--output` 旁邊。檔的格式定義搬到 render 的 `ShaderData.hpp`（設計審查 S-4）。前提實測的證據在主 checkout `build/evidence/v8-arch-gyo2-render-b2/premise-reflection/`。
+9. **宣告漏列的改判定：render 的連結守衛**（`tests/common/render/CMakeLists.txt` 的 `gyo_expect_links(gyo_render ...)`，RD-1）：
+   - 守的性質：render 只連 RD-1 列的單位（Base、kernel、Math、為了型別讀的 Module），沒有 Plugin、SDL、GPU 物件。
+   - 放寬面：允許的清單多 `GYO::Json`（材質檔，第 18.3 節第 7 點、第 18.10 節卡片判第 5 件，使用者已核准「render 的依賴加 json」）。
+   - 收緊面：無。
+   - 另有判定守著：「沒有 Plugin、SDL」不變——json 是 Engine 的 Module，yyjson 只在它的 adapter、PRIVATE 連結（`engine/modules/json/CMakeLists.txt:30`）；清單其餘項目照舊逐一比；SDL-2 的拿掉 Plugin 檢查照跑。
+   - 證據：守衛的 diff 只多一個名字，RD-1 的註解同一個 commit 補上理由。
+10. **world_asset 的 `AssetView::Life(AssetRef<U>)`**（公開介面多一個讀取口，[asset 頁](asset.zh-Hant.md)第 6 節）：從視圖的紀錄讀參考指的 asset 的生命序號，視圖沒有紀錄時 0。比過「`AssetRef` 自己帶 life」（loader 宣告參考時還沒有 life）與「shader 以值的位址為鍵」（重新載入落在同一位址時認錯，設計審查 S-2）。
+11. **材質檔的 `"version": 1` 必填**（宣告的例子沒寫）：同 catalog、處理器表的資料契約都帶版本。`textures` 的 `format` 在 B4 合併後加上（第 14 點）。具名參數的值是 `double`（整數型別要整數、在範圍內，否則不用、計數）。
+12. **測試的輸入**：`test_material_tint`／`_linear`、`test_material_two`／`_linear` 各併成一份原始碼（期待值不動）；新 `test_layout`（13 種參數型別都有、位移不為 0，`[gs-layout*]`：處理器寫的型別值逐一讀回）、`test_bad_abi`（全畫面 shader 多宣告 `LinearColour`：工具照寫、loader 拒絕）；`TimingTests` 的全畫面 pass 改用 `Named("test_invert.frag")`——它的裝置本來就沒拿 `more`，行為和以前相同；測試裡遊戲 shader 的材質照 render 的做法設 `fromContent`。C5 的處理器表用建置層產生表的同一個函式（`_gyo_content_processor_table`；設計審查 S-7 指它在契約外，見第 18.12 節）。
+13. **突變**：`shader_asset_mutations.json` 20 個（門檻 20）。審查後加了「loader 不比兩個 variant」「遊戲 shader 的材質沒標內容」兩個，拿掉「處理器收不認得的 settings 鍵」「截斷回錯的碼」兩個（兩者的測試照舊在：`process_unknown_key`、`[sd-truncated]`），理由寫在檔頭。
+14. **B4（#396）合併後的對齊**（gyo2 `5e58782f`（含 B4 的合併 `44e05d02`）以一般 merge 跟上）：(a) storage buffer 的接受規則只留 B4 的 `LightingStorageBuffersAccepted`（0～2 個），`MaterialMisfit` 呼叫它、B2 的 `MaterialStorageBuffersAccepted` 拿掉；`ShaderDataTests` 的 `[sd-abi-storage-buffers]` 改成 3 個（1、2 個是光的、現在接受）。(b) 材質檔 `textures` 每項多可省的 `format`（`"rgba8_unorm"`／`"rgba8_unorm_srgb"`，照 B4 的 `TextureFormat`，預設 `Rgba8Unorm`），新判定 `[mf-file-format]`。(c) 打光的遊戲 shader 照 B4 的 Q-B4-4 A：slot 0＝`GpuView`、slot 1＝點光與聚光（第 18.3 節末的協調點已照新名字寫）。(d) Design Invariant 的編號：B4 先合併、用了 RD-17（光）、RD-18（`StandardMaterial`），B2 的兩條改成 **RD-19**（遊戲 shader 的檔）、**RD-20**（遊戲 shader 是內容）；本節以上、render 頁、本批的程式註解與突變的 `invariants` 都已改。HANDOFF 與 asset 處理宣告裡當時寫的「RD-17」是那時的紀錄，不改寫（指的是現在的 RD-19）。
+
+### 18.12 設計審查與純粹 Code Review（2026-11-30）
+
+兩份報告在主 checkout `build/evidence/v8-arch-gyo2-render-b2/`：設計審查（Opus／high，`design-review.md`）Blocker 1、Should 7、Nit 3；純粹 Code Review（Fable 5.2／high，`pure-code-review.md`）high 4、medium 8、low 8。範圍 `94c0f2cf..e5c2f28b`；處理在 `6c19575f`。
+
+| 指摘 | 處理 |
+|---|---|
+| 設計 B-1、純淨 H1：`fromContent` 沒人讀，材質檔＋內建 shader 的不符會 abort | 採用：第 18.11 節第 5 點；新 `[gg-builtin-content-misfit-counted]`、`[mt-game-shader-content]`、`[mt-file-builtin-merged]`；突變 `sa-game-shader-not-content`、`sa-merge-from-content-lost` |
+| 設計 S-1、純淨 M3：不符的規則寫了三、四份 | 採用：第 18.11 節第 7 點 |
+| 設計 S-2、純淨 M1、H4：asset 的值三種認法；位址的 ABA；圖的參考 life 0 互相驅逐 | 採用：第 18.11 節第 2、10 點（`AssetView::Life`）；`[rd-loaded-asset-life]`、`[rd-loaded-one-copy]`。純淨 M1 的「表直接持有 store 的 `shared_ptr`、後端不複製碼」不採：要再開 `AssetView` 的另一個口，複製每個鍵一次、成本小 |
+| 設計 S-3：解析 `ShaderRef` 沒有公開出口 | 採用 `ShaderIdOf`；`Loaded(key, …)` 仍公開（測試與 `ShaderIdOf` 用；改成 private 要 render 的標頭互相 include） |
+| 設計 S-4、純淨 H2：格式的規格放在 Plugin、三處各寫一份 | 部分採用：規格搬到 render 的 `ShaderData.hpp`、名字成 `ShaderAbi.hpp` 的常數、後端的格式改 switch、對齊測試涵蓋 13 種型別。不採「render 提供 writer、工具與測試共用」：工具是主機建置、連不到 render；render 的 writer 只給測試用就是「只給測試的放 Engine」（使用者 #387 Q2 的原則） |
+| 設計 S-5、純淨 H3：兩個 variant 的排法只靠處理器保證 | 卡片當時採最小改法（loader 比對、`PackParameters` 的界線），把「參數與貼圖提到 `ShaderData` 層」交使用者。**使用者 2026-12-01 選 B**：改法在第 18.13 節（修訂 3，待重新核准） |
+| 設計 S-6、純淨 M8 的 include 掃描 | 採用：第 18.11 節第 8 點 |
+| 設計 S-7：測試用了建置層的內部介面 | 不在本批改（`GyoContent.cmake` 是 asset 處理卡的檔）：後續，交主會話排給 asset 處理線（公開「查處理器命令」與「產生處理器表」的函式） |
+| 設計 N-1、N-2 | 採用（switch；每個鍵複製一次） |
+| 純淨 M2：放掉清單會遺失 | 採用：第 18.11 節第 3 點 |
+| 純淨 M4：`use` 沒人查；貼圖名字沒人用 | `use` 採用（第 6 點）；貼圖名字留著（RC-B2-2 具名貼圖會用，檔的格式不必再改版） |
+| 設計的 Bevy 對照、純淨 M5：每幀重新解析與打包 | 不在本批改：記 RC（render 頁 RC-B2-8），量到再快取 |
+| 純淨 M6：`MeshMaterial3d` 兩個欄位；`MaterialOf` 的 out 參數；`operator==` 略過欄位 | 兩個欄位是 GCC 誤報與使用者的 C（第 18.11 節第 4 點）；後兩者是「內容」只有一處決定的代價，寫在註解 |
+| 純淨 M7：可在載入時判的錯誤 | 內建 shader＋具名參數採用（loader 拒絕）；報告帶 asset id 不採（`MaterialReport` 是「告訴外面發生了什麼」的計數，身分要時另加） |
+| 純淨 M8 其餘（格式字串、以名字認 `LinearColour`、`--output-settings` 必填、手寫 JSON、`Process` 太長、variant 寫死兩種） | 不採：`--output-settings` 是處理器契約的必填參數（asset 頁第 10 節）；以名字認是 ABI 的名字（`ShaderAbi.hpp` 的常數）；variant 的軸是 RC-B1-1／RC-B2-3 |
+| 純淨 L1～L8 | L6 的 `TestShader` 缺檔時失敗並說原因、`[gg-loaded-again]` 不綁數字：採用；其餘不採（風格；L3 的 16 有 `ShaderAbi::ParameterLanes`） |
+
+沒有放寬任何既有判定（第 18.11 節第 9 點是宣告時漏列的連結守衛）。
+
+**要使用者決定的（合併前核准時一起交）**：S-5 的資料形式——**已定：B**（使用者 2026-12-01，原話「選 B」，HANDOFF `v8-arch-gyo2-render-b2-s5`）。卡片原本建議 A（維持每個 variant 各帶參數與貼圖、loader 比對），比過的選項與理由留在 HANDOFF 那一列；改法見第 18.13 節。
+
+### 18.13 修訂 3：S-5 選 B——`ShaderData` 與檔案 version 2（2026-12-01）
+
+**重新核准**：2026-12-01，使用者原話「照建議」（side chat 的選項：A 核准、sampler 數不存（推薦）；B 核准、照字面保留 sampler 數由 loader 比對），經主會話轉；HANDOFF `v8-arch-gyo2-render-b2-s5-approved`；head `99f99aa2`。範圍：本節全部，含卡片多判的「sampler 數不存、loader 填 `textures.size()`」（和 S-5 的字面「variant 只留資源數」不一致，使用者知道、仍核准）。
+
+**決定**（HANDOFF `v8-arch-gyo2-render-b2-s5`）：參數表、參數大小、貼圖名字提到 `ShaderData` 層、只存一份；variant 只留資源數與碼；檔案格式升到 version 2，工具與 loader 一起改。理由（使用者）：B 讓「兩個 variant 不一致」這種錯誤狀態表示不出來，A 是先開出可能出錯的形狀、再加檢查去擋（`no-shit-mountain`）；B2 還沒合併、也沒有出貨資料用這個格式，現在改最便宜。
+
+**規則對照**（已記進 HANDOFF）：卡片以「工具已保證一致、loader 再比一次」選了最小改法——該抓到的是 `gyo2-mechanism-not-conservative`（建機制這一輪，保守的形狀會被上層蓋住）與 `no-shit-mountain`（先問該不該存在）；實際抓到的是審查（純粹 Code Review H3、設計審查 S-5）。
+
+#### 18.13.1 改前、改後
+
+型別（`engine/modules/render/include/engine/render/ShaderData.hpp`）：
+
+| | 改前（version 1，現在的程式） | 改後（version 2） |
+|---|---|---|
+| `ShaderData` | `use`、`encoded`、`linear`（`optional<ShaderVariantData>`） | `use`、**`parameterBytes`、`parameters`、`textures`**、`encoded`、`linear` |
+| `ShaderVariantData` | `resources`、`parameterBytes`、`parameters`、`textures`、`code` | `resources`、`code` |
+| `resources.samplers` | 檔裡存、loader 比對「＝貼圖名字的個數」 | **檔裡不存**；loader 填成 `textures.size()`（後端照舊從 `resources` 拿數字建 GPU shader） |
+
+檔（render 的資料契約；整數 little-endian；字串＝u32 長度＋UTF-8）：
+
+```
+改前 version 1：
+  "GYOSHADR" | u32 1 | u8 use | u8 variants | u16 0
+  每個 variant（encoded 先）：
+    u32 samplers, storage textures, storage buffers, uniform buffers | u32 parameter bytes
+    u32 參數個數, 每個: string 名字, u32 位移, u8 型別
+    u32 貼圖個數, 每個: string 名字（＝ samplers）
+    u32 碼的個數（非 0）, 每個: u8 格式, string 入口, u32 長度, bytes
+
+改後 version 2：
+  "GYOSHADR" | u32 2 | u8 use | u8 variants | u16 0
+  u32 parameter bytes | u32 參數個數, 每個: string 名字, u32 位移, u8 型別
+  u32 貼圖個數, 每個: string 名字（sampler slot 的順序）
+  每個 variant（encoded 先）：
+    u32 storage textures, storage buffers, uniform buffers
+    u32 碼的個數（非 0）, 每個: u8 格式, string 入口, u32 長度, bytes
+```
+
+**B 裡卡片多判的一點（請一起核准）**：sampler 數不存。理由同 B——貼圖名字已經是共用的一份，再存每個 variant 的 sampler 數，就又開出「名字 3 個、sampler 2 個」這種錯誤狀態、又要 loader 擋（`[sd-textures-count]`）。留在 variant 的三個數各有原因、不能從共用的那份推：uniform buffer（`linear` variant 多 B1 的 `LinearColour`，第 18.11 節第 8 點）、storage buffer（B4 的光，打光與否是那份碼宣告的）、storage texture（ABI 現在要 0，留著是 SDL 建 shader 要的數字）。若使用者要照字面「variant 只留資源數」連 sampler 數也留，loader 就保留 `[sd-textures-count]` 的比對——其他不變。
+
+#### 18.13.2 受影響的地方
+
+- **處理器**（`plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp`）：照舊每個 variant 編一次、各自反射；兩個 variant 的參數或貼圖不同照舊**在處理器失敗**（`process_variants_differ`，S1）——這不是重複的守衛：處理器是資料的出處，要先判寫哪一份；不一致時兩份都不對。寫檔改成共用的一份＋每個 variant 的三個數與碼。`sdl_gpu` 的登記 `VERSION 1 → 2`（輸出契約變了；指紋本來就含工具的雜湊，舊快取不會被誤用，改 VERSION 是讓處理器表寫明）。
+- **loader**（`ShaderLoader.cpp`）：只讀 version 2；version 1 回 `UnknownVersion`（沒有出貨資料，不做轉換）。拿掉「兩個 variant 比對」與「貼圖名字＝sampler 數」兩項檢查（形狀表示不出來）；參數的位移與大小、`parameters` 與 `parameterBytes` 一致只查一次；ABI 照舊每個 variant 以 `MaterialMisfit`／`FullscreenMisfit` 判（貼圖數與參數大小用共用的那份）。
+- **render**：`ExtractMaterial` 的打包直接用 `ShaderData` 的參數（不再挑一個 variant）；`PackParameters(named, const ShaderData&, report)`（改前收 `ShaderVariantData`）。`RenderShaders`、`DataOf`、後端（`GPUDevice.cpp` 讀 variant 的 `resources` 與 `code`）不用改。
+- **文件**：`ShaderData.hpp` 的格式註解、render 頁 RD-19 與第 4 節、SDL 頁的處理模式、本節以上提到「兩個 variant 排法相同（處理器保證）」的地方（第 18.3 節第 2、3、6 點）加註「version 2：只存一份」。
+- **#399（asset 處理）**：機制、catalog、組裝、處理器表都不動。catalog 的 shader 項（`type: shader`、`settings` 的 `use`／`variants`）、`--process` 的命令列、`TO shader` 都一樣；只有 `sdl_gpu` 自己登記的 VERSION 數字變。
+- **B4**：不受影響（B4 的內建 shader 不走處理器、不是 `ShaderData`）。
+
+#### 18.13.3 測試與改判定的檢證
+
+| 判定 | 改法 | 守的性質現在由誰守 |
+|---|---|---|
+| `render.shader_data` `[sd-variants-disagree]`（兩個 variant 排法不同 → 拒絕） | **拿掉** | 「一份材質的參數 bytes 兩個 variant 都對」：型別只存一份（表示不出來）＋處理器的 `process_variants_differ`（S1）在源頭擋。放寬的面：loader 不再擋「手做的、兩份不同的檔」——version 2 寫不出這種檔 |
+| `render.shader_data` `[sd-textures-count]`（貼圖名字數≠sampler 數 → 拒絕） | **拿掉** | 「碼的 sampler 數＝貼圖名字數」：**處理器**在寫檔前比 shadercross 給的數與反射的名字數，不等就失敗（實作時加，第 18.13.5 節；`process_samplers_differ`）。loader 填數只讓兩者一致，不保證對（設計審查 S1 指正本表原寫法） |
+| `render.shader_data` `[sd-unknown-version]` | **收緊**：version 1 也拒絕（多一個案 `[sd-version-1-refused]`） | — |
+| `[sd-read-parameters]`、`[sd-read-variants]`、`[sd-read-counts]`、`[sd-past-size]`、`[sd-abi-*]` 等 | 輸入改用 version 2 的檔（`ShaderFileBytes.hpp` 的寫法跟著改）；期待值不動 | — |
+| `sdl_gpu.shader_data` `[gs-parameters]`、`[gs-textures]`、`[gs-layout-*]` | 讀 `data->parameters`／`data->textures`（改前讀 variant 的）；期待值不動 | — |
+| `sdl_gpu.material` `[gm-abi-carried]`、`sdl_gpu.game_shader`、`render.material`（`Layout()` 改成 `ShaderData`）、`render.extract`（`PipelineWorldTests.cpp` 手做的 `ShaderData`） | 型別跟著改；期待值不動 | — |
+| `sdl_gpu.shader_tool.process_variants_differ` | 不動 | — |
+
+改判定的檢證（三件：拿掉兩個、收緊一個）的檢證者照實作者：Opus 5.5／high，以實際資料確認——version 1 的檔被拒、兩份不同的 variant 在處理器失敗、`ShaderLoader` 填的 sampler 數讓 Lavapipe 與 Metal 的 GPU 測試照舊通過。
+
+**突變**（D184）：`shader_asset_mutations.json` 拿掉 `sa-loader-variants-not-compared`（find 的程式不存在了），`sa-loader-version` 改 find 到 version 2，新 `sa-loader-samplers-not-filled`（loader 不填 sampler 數：後端建出 0 個 sampler 的 shader，殺它的是 `[sd-read-counts]` 與 `sdl_gpu.game_shader`），維持 20 個（門檻 20）；`sa-pack-*` 兩個的 find 跟著 `PackParameters` 的參數改。其餘照 D184：find 落在改動行前後 2 行、或殺它的 TEST_CASE 本體被改的既有突變重跑。
+
+#### 18.13.4 估時、驗證、審查
+
+- 估時（卡片確認 side chat 的「半天到一天」）：程式與測試 3～4 小時（工具的寫法、型別、loader、render 兩處、6 個測試檔）；驗證約 2 小時機器時間（Linux 主機 gcc-14 建置＋`cpu|shader`＋Lavapipe GPU、Mac Metal、突變）；設計審查與純粹 Code Review 只看這次的差分約 1 小時；L1 約 1 小時。合計 6～8 小時，落在「半天到一天」內。
+- 算力分工照舊（第 18.4 節後的「在哪台機器跑」）；gcc-14 的警告數照舊不增加。
+- 審查：資料形式改了，重做設計審查（Opus／high）與純粹 Code Review（Fable／high，範圍只給這次的 git 範圍）。
+- 停止條件：上面任何一項需要動 #399 的機制、catalog 或處理器表；或要改 B4 的程式 → 停下交主會話。估時超過 1.5 倍（12 小時）→ 停下回報。
+
+#### 18.13.5 實作、審查與和上面不同的地方（2026-12-01，卡片判）
+
+**算力**：Linux 主機 192.168.3.20 連不上（ssh refused、ping 不通），使用者決定這次改在 Mac 跑（原話「Linux 不行（我在外面）用Mac跑」，HANDOFF `v8-arch-gyo2-b2-mac-instead-of-linux`）：`cpu|shader` 全套與 D184 突變在這台 Mac（AppleClang）跑；**gcc-14 的建置與警告數、Lavapipe 的 GPU 測試只能在 Linux 驗，這兩項交給 L1 的 linux-x64 列**（L1 在 Linux 用 gcc-14 建置、跑 `render.*` 的 gpu）。
+
+和第 18.13.1～18.13.4 節不同或多出來的——**使用者 2026-12-01 同意**（原話「1）同意」，HANDOFF `v8-arch-gyo2-render-b2-mid-impl`）：
+
+1. **反射只看程式實際讀的變數**（SPIRV-Cross 的 active interface variables，`ShaderTool.cpp` 的 `Reflect`）。理由：shadercross 給的資源數本來就只算讀到的（`SDL_shadercross.c:1782-1790`），反射照全部宣告算會和它對不上——實測：`process_variants_differ` 的 encoded variant 沒讀 `Mesh3D.hlsli` 宣告的 `meshTexture`，反射得 1 個名字、shadercross 得 0 個 sampler。影響：只在一個 variant 讀的貼圖會在處理器以「兩個 variant 不同」失敗；沒讀的 cbuffer 不給參數（DXC 本來就把沒讀的 cbuffer 去掉，第 18.11 節第 8 點的 `test_bad_abi`）。
+2. **處理器檢查 sampler 數＝貼圖名字數**（不等就失敗）：檔裡不存 sampler 數、loader 以名字數填，這個性質只有處理器守得住（設計審查 S1）。測試 `sdl_gpu.shader_tool.process_samplers_differ`（只 `Load`、沒有 sampler 的貼圖）。
+3. **處理器檢查貼圖的 binding 從 t0 起連續**（設計審查 **Blocker B1**）：檔裡的名字照 sampler slot 排、SDL 把材質的貼圖綁在 slot 0、1、…；DXC 保留 binding（`-fspv-preserve-bindings`），一個 include 了 `Mesh3D.hlsli`、沒讀 `meshTexture`（t0）而讀自己 t1 貼圖的 shader，改成第 1 點之後會得到「1 個名字、1 個 sampler」通過所有檢查，但碼讀的是 binding 1——Vulkan 的描述子不合、Metal 讀到沒綁的 `texture(1)`，畫錯而不是回 `Result`。改成在處理器失敗並說「texture albedo at t1, space2 but sampler slot 0」。測試 `sdl_gpu.shader_tool.process_texture_gap`。
+4. **`ShaderLayout`**（純粹 Code Review 第 2 項）：`parameterBytes`、`parameters`、`textures` 收成 `ShaderData::layout` 一個型別；`ReadLayout` 回 `Result<ShaderLayout>`、`ReadVariant` 收 `use` 與 `layout`；`PackParameters(named, const ShaderLayout&, report)`。仍是「提到 `ShaderData` 層、只存一份」。
+5. **測試**：截斷改成每一個前綴長度都試（magic 內是 `NotShader`、之後是 `Truncated`；純粹第 8 項）；版本改用 `ShaderLoader::kVersion ± 1`（純粹第 3 項的一部分）。
+6. **突變**（仍 20 個、門檻 20）：`sa-loader-samplers-not-filled` 換成 `sa-tool-samplers-not-checked`（性質由處理器守，第 2 點；loader 不填時載入時的 ABI 判斷本來就拒絕）；`sa-pack-missing-not-zero` 換成 `sa-tool-texture-gap`（Blocker 的檢查；「沒給的參數是零」是 `std::vector` 的初值，`[mf-missing-zero]` 照舊守）。
+7. 小處：`ExtractMaterial` 判「內建 shader」改用 `holds_alternative<MaterialShader>`（設計 N1）；打包的大小用 `ShaderAbi::ParameterLanes`（純粹第 7 項）；`ShaderData.hpp` 的註解重排（設計 N3）。
+
+**兩份審查**（只看差分 `b9ec264a..a54d234a`；報告在主 checkout `build/evidence/v8-arch-gyo2-render-b2/s5-v2/`）：設計審查 Opus 5.5／high：Blocker 1、Should 2、Nit 4；純粹 Code Review Fable 5.2／high：中 3、低 5、沒有 bug。
+
+| 指摘 | 處理 |
+|---|---|
+| 設計 B1：反射改讀實際變數後，貼圖 binding 有缺口仍通過 | 採用：第 3 點 |
+| 設計 S1、純粹第 5 項：處理器的 sampler 數檢查沒有測試與突變；本節表格說錯誰守 | 採用：第 2、6 點，表格已改 |
+| 設計 S2：反射改法沒寫進宣告 | 採用：第 1 點，交使用者合併前核准時看 |
+| 純粹第 1 項、設計 N2：記憶體裡 sampler 數仍有兩份（`layout.textures.size()` 與每個 variant 的 `resources.samplers`），作者用 C++ 組的 `ShaderData` 可不一致 | **交使用者**（下面） |
+| 純粹第 2 項：layout 沒有型別 | 採用：第 4 點 |
+| 純粹第 3 項：格式常數三份 | 測試改用 `kVersion ± 1`（採用）；共用標頭不採——工具是主機建置、連不到 render（第 18.12 節 S-4 的同一理由） |
+| 純粹第 4 項：貼圖名字沒人讀 | 不採：名字是 sampler slot 的順序、處理器的檢查與訊息用它，RC-B2-2 的具名貼圖會用（第 18.12 節 M4 同） |
+| 純粹第 6 項：`Process` 兩個平行 vector、不一致時訊息不說差在哪 | 不採（低）：差異的細節可從兩個 variant 的反射看；量到不好用再改 |
+| 純粹第 7、8 項，設計 N1、N3 | 採用：第 5、7 點 |
+| 設計 N4：載入時 `MaterialMisfit` 的 sampler 比對恆為假 | 不改：同一條規則後端每個 draw 也用 |
+
+**記憶體裡的 sampler 數——已定：B**（使用者 2026-12-01，原話「2）B」，HANDOFF `v8-arch-gyo2-render-b2-mid-impl`；卡片原建議 A。理由：S-5 選 B 就是要錯的狀態表示不出來，A 留下寫得錯的形狀、再靠執行時抓，正是 S-5 否掉的做法；規則對照：該抓到的是 `no-shit-mountain`）。改法見第 18.13.6 節；下面留比過的兩個選項：
+- **A（卡片建議）維持**：`ShaderVariantData::resources` 照舊是完整的 `ShaderResourceCounts`（含 samplers），loader 以名字數填；作者用 C++ 組 `ShaderData` 時兩份不一致，後端每個 draw 的 `MaterialMisfit` 抓到（內容來的是跳過、計數）。理由：第 18.13.1 節核准的就是這個形狀；B 要改 `RenderShaders::DataOf` 與後端建 shader 的介面。
+- **B 照檔案的形狀**：`ShaderVariantData` 只放 storage texture、storage buffer、uniform buffer 三個數，完整的數由函式從 `layout` 與 variant 算出；`RenderShaders::DataOf` 改回一個同時帶 layout 與 variant 的 view，後端照它建 shader。理由：和 S-5 同一原則（錯的狀態表示不出來）。代價：`RenderShaders`、後端 `GPUDevice.cpp` 的建 shader 與 4～5 個測試檔，約 1～2 小時，加上重跑驗證與突變。
+
+#### 18.13.6 記憶體的形狀照檔案（使用者 2026-12-01 選 B）
+
+- `ShaderVariantData{storageTextures, storageBuffers, uniformBuffers, code}`：variant 只放檔裡有的三個數與碼，沒有 samplers。
+- `ResourcesOf(const ShaderLayout&, const ShaderVariantData&) → ShaderResourceCounts`（`ShaderData.hpp`）：sampler 數＝`layout.textures` 的個數，其餘取 variant 的。loader 的 ABI 判斷、後端建 GPU shader、測試都用它；`ShaderResourceCounts` 照舊是內建 shader 與 ABI 規則用的完整數目。
+- `ShaderData::ResourcesFor(ColourSpace) → optional<ShaderResourceCounts>`：一份完整 shader 的某個 variant 的數（審查後加，純粹第 3 項）；`ResourcesOf` 留給 loader（shader 還沒組好時）。
+- `RenderShaders::DataOf(id) → optional<LoadedVariant>`（改前回 `const ShaderVariantData*`）：`LoadedVariant` 只存 shader 與顏色空間、建構子只有 `RenderShaders` 能呼叫，給 `Shader()`、`Variant()`、`Resources()`；id 不代表東西時是 `nullopt`。（實作第一版是兩個公開指標 `{shader, variant}`，兩份審查都指出「兩個指標要吻合」又是一個寫得錯的形狀——見下表。）
+- 後端 `GPUDevice.cpp` 的 `LoadedOf` 收 `LoadedVariant`、以 `Resources()` 建 shader；`ShaderResourceCounts` 與 sdl_gpu 的 `ShaderResources` 互轉改用 designated initializer。
+- 測試：判定與期待值不動，只改取數的方式（`ResourcesFor`、`DataOf(...)` 的有無與 `Variant()`）；`[rd-loaded-data-of]` 多查 `Shader()`；`[rd-loaded-one-copy]` 改成比兩個 id 的 `Shader()` 位址（不再靠 `optional` 成員的位址差）；新 `[sd-resources-for]`（C++ 組的 `ShaderData`：名字數＝sampler 數、沒有的 variant 是 nullopt）。突變目錄不變（20 個）。
+
+**兩份審查**（只看差分 `f993eda0..594d9bac`；報告在主 checkout `build/evidence/v8-arch-gyo2-render-b2/s5-v2/memory-b-review/`）：設計審查 Opus 5.5／high：Blocker 0、Should 0、Nit 4，和本節逐點相合；純粹 Code Review Fable 5.2／high：中 2、中低 2、低 3，沒有 bug。
+
+| 指摘 | 處理 |
+|---|---|
+| 純粹第 1 項、設計 N1：`LoadedVariant` 兩個可空指標、要吻合，`variant` 可由 shader 與顏色空間推出 | 採用：改成上面的封閉 view（只存 shader 與顏色空間；`nullopt` 是唯一的空狀態） |
+| 純粹第 2 項：同一組數四種形狀、位置式初始化 | 部分採用：轉換處改 designated initializer。四種形狀不合併——檔的三個數、render 的完整數、sdl_gpu 的 `ShaderResources`（內建 shader 用、Plugin 自己的）、測試的位元組各在自己的層 |
+| 純粹第 3 項：`ResourcesOf` 收任意一對 | 採用：加 `ShaderData::ResourcesFor`，測試與 `LoadedVariant` 走它 |
+| 純粹第 4 項、設計 N3：loader 的 sampler 規則恆真 | 不改：同一條規則後端每個 draw 用（`textures` 是材質的貼圖數，在那裡有意義）；拆規則會動 B1／B4 的 `ShaderAbi.hpp`，收益只是 loader 少呼叫一個恆真的比較。性質由處理器守（第 18.13.5 節第 2 點） |
+| 純粹第 5 項、設計 N4：測試繞路、重複、`[rd-loaded-*]` 沒查 shader | 採用：位址差改比 `Shader()`、拿掉 `[gs-textures]` 裡由定義必然成立的 sampler 數、加 `[sd-resources-for]`、放掉與不代表東西的 id 查 `nullopt` |
+| 純粹第 6 項：`LoadedOf` 的前提沒表達 | 隨第 1 項消失（收 `LoadedVariant`，`Variant()` 只在第一次建時取） |
+| 純粹第 7 項：數目的形狀跟著 SDL | 不改（範圍外、既有）：記著；換 backend 時再看 |
+| 設計 N2：同一個鍵不同值時 `Loaded` 的邊角 | 改好了：`DataOf` 在 variant 不在時回 `nullopt`（第一版會回 `{shader, nullptr}`） |
 
 ## 19. B4 小宣告：光與 PBR（`v8-arch-gyo2-render-b4`）
 
