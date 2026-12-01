@@ -1398,7 +1398,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 
 ## 20. B3 小宣告：熱重載（`v8-arch-gyo2-render-b3`）
 
-2026-12-01（修訂 1 同日：記入使用者對第 20.10 節三題的決定與「照清單改」，HANDOFF `v8-arch-gyo2-render-b3-q1`～`-q3`、`-render-b3-change-plan`；修訂 2 同日：敵對式檢查之後，第 20.11 節）。主會話開卡（HANDOFF `v8-arch-gyo2-cards-1130-evening`）。Opus／high（上段：OS 層的新機制與公開介面＝`FileWatch`；asset 的公開介面＝`AssetRecord`、`AssetView` 的讀法、`AssetOptions`、`AssetStoreCounts`、`AssetStoreDiagnostics`；新的 Kernel `Message` `AssetModified` 與它進 World 摘要的決定性；AS-10 (b) 的改寫；render 的保留鍵 RD-6、RD-9、RD-19；建置的開關 `GYO_FILE_WATCH`）。**宣告階段：寫完停下，等使用者在主會話做動工前核准；實作等 B2（#394）合併後才開始。**
+2026-12-01（修訂 1 同日：記入使用者對第 20.10 節三題的決定與「照清單改」，HANDOFF `v8-arch-gyo2-render-b3-q1`～`-q3`、`-render-b3-change-plan`；修訂 2 同日：敵對式檢查之後，第 20.11 節）。主會話開卡（HANDOFF `v8-arch-gyo2-cards-1130-evening`）。Opus／high（上段：OS 層的新機制與公開介面＝`FileWatch`；asset 的公開介面＝`AssetRecord`、`AssetView` 的讀法、`AssetOptions`、`AssetStoreCounts`、`AssetStoreDiagnostics`；新的 Kernel `Message` `AssetModified` 與它進 World 摘要的決定性；AS-10 (b) 的改寫；render 的保留鍵 RD-6、RD-9、RD-19；建置的開關 `GYO_FILE_WATCH`）。**動工前核准：2026-12-01（第 20.10 節末；修訂 2 head `483d958c`，Q-B3-4＝C）；實作等 B2（#394）合併後才開始。**
 
 讀的版本：gyo2 `3b34fe1f`（B1 #392、B4 #396、asset 處理 #399 已合併）；B2 分支 `claude/gyo2-render-b2`（#394，draft，實作與兩份審查已做完；引用的行號以 `fe4de8ee` 讀，現在的 head `99f99aa2` 是之後的 gyo2 合併，B3 引用的幾處沒有變）；Bevy `6a911653f`；Godot `94fc09c`。notify（Bevy 用的第三方 crate）的原始碼不在本機，關於它的只標〔知〕。
 
@@ -1597,7 +1597,7 @@ public:
 - **G1**（gpu，`sdl_gpu.game_shader`，Lavapipe）：一個材質用處理過的遊戲 shader v1 畫出顏色 A；把它換成 v2（同一個 id、同一個 Handle，測試建置時處理好的兩個檔）重載 → 下一幀畫出顏色 B；後端的 loaded shader 數與 pipeline 數在放掉之後回到換之前的數。Mac 的 Metal 同一組（L1 的 macOS 只跑 cpu|shader，同 B2 的 G2）。
 - **M**：既有測試照過（`os.*`、`asset.*`、`world_asset.*`、`render.*`、`sdl_gpu.*`、`ui.*`、`object_fps_pvp.*`、`build.*`、`cmake.*`）；L1 的警告計數不增加（ON、OFF 兩個組態）；第 20.5 節的突變全部 killed。
 
-**兩種建置怎麼測**（修訂 2 更正，第 20.11 節 B1）：ON＝`ci-<os>`（繼承 `test`，三平台）跑 O1、W1～W3、W5、R1、R2、G1。OFF＝「Build and test core without the SDL Plugins」步驟（`core` preset），但它**只在 Linux 跑**（`cross-platform.yml:199-201`），所以今天 L1 裡 OFF 只有 Linux；macOS、Windows 的 OFF 只在 `build-and-validate` 的 release profile（手動觸發的驗收）建。OFF 時和平台有關的只有 OS 層（原生後端不編、Apple 不連 `CoreServices`）——asset／world_asset 沒有 `#if`，Linux 驗到的就是它們。macOS、Windows 的 OFF 要不要進 L1 交使用者（Q-B3-4，第 20.10 節）。發版那一條明寫 OFF，在它的 configure log 看得到；不加新的守衛（`no-guards-against-misuse`）。
+**兩種建置怎麼測**（修訂 2 更正，第 20.11 節 B1）：ON＝`ci-<os>`（繼承 `test`，三平台）跑 O1、W1～W3、W5、R1、R2、G1。OFF＝「Build and test core without the SDL Plugins」步驟（`core` preset），但它**只在 Linux 跑**（`cross-platform.yml:199-201`），所以今天 L1 裡 OFF 只有 Linux；macOS、Windows 的 OFF 只在 `build-and-validate` 的 release profile（手動觸發的驗收）建。OFF 時和平台有關的只有 OS 層（原生後端不編、Apple 不連 `CoreServices`）——asset／world_asset 沒有 `#if`，Linux 驗到的就是它們。macOS、Windows 的 OFF 照 Q-B3-4 的 C（使用者 2026-12-01 定）：`ci-<os>` 的 macOS、Windows job 各加一個小的 OFF 建置，只 configure `GYO_FILE_WATCH=OFF`、只建 `gyo_os` 與 OS 的測試，跑 `os.file_watch` 的 OFF 案（W4 的 OS 那一案）與連結守衛（Apple 的「OFF 不連 `CoreServices`」）。發版那一條明寫 OFF，在它的 configure log 看得到；不加新的守衛（`no-guards-against-misuse`）。
 
 **在哪台機器跑**（同 B2 的分工，`v8-arch-gyo2-linux-compute-render-b2-b4`）：建置、cpu、突變、Lavapipe 的 G1 在 Linux 主機（`~/Workspace/render-b3`，`VK_ICD_FILENAMES` 指 Lavapipe，`xvfb-run`）；inotify 的 O1、W1 也在這裡先跑。這台 Mac 跑 FSEvents 的 O1、W1 與 Metal 的 G1；Windows 的 `ReadDirectoryChangesW` 由 L1 驗。每次執行加逾時、跑完確認程序結束；證據放主 checkout 的 `build/evidence/v8-arch-gyo2-render-b3/`。
 
@@ -1627,7 +1627,7 @@ public:
   - 視圖（4）：`Modified()` 列新的生命；下一次重拉仍列；沒有重拉時不清；`AssetRef` 的 `Revision` 回 0。
   - `AssetModified`（5）：照完成順序寫（不排序）；每次重載一筆；新的生命也送；`HashValue` 不寫 id；準備函式也送。
   - render（3）：`ImageKey`、`ShaderKey`、`ModelMeshKey` 各不比 `revision`。
-  - **不做成突變、靠審查的**（在突變主機上殺不掉，硬留會讓「全部 killed」做不到）：溢位不設 `rescan`（Linux 觸發不了，Windows 的案在 L1）；戳記在讀檔之後才記（外面分不出先後）；OFF 時仍編進原生後端（Linux 的 inotify 不多連任何函式庫，連結守衛只在 Apple 抓得到——Q-B3-4 選 B 或 C 時由 L1 的 macOS 抓）。
+  - **不做成突變、靠審查的**（在突變主機上殺不掉，硬留會讓「全部 killed」做不到）：溢位不設 `rescan`（Linux 觸發不了，Windows 的案在 L1）；戳記在讀檔之後才記（外面分不出先後）；OFF 時仍編進原生後端（Linux 的 inotify 不多連任何函式庫，連結守衛只在 Apple 抓得到——由 Q-B3-4 C 的 L1 macOS OFF 建置抓）。
   - 超過 65 時先停下報數量與理由。
 - **既有突變**（D184）：find 落在本批改過的行的全部重跑（asset 的 `as-store-complete-ignores-life`、`as-store-cancel-uncounted`、`as-store-edge-holds-nothing`、`aw-apply-mid-frame`、`aw-view-life`；OS 的 `guard_mutations.json` 裡連結清單的；render 的 `[p2-image-new-life]` 一帶、B2 的 `shader_asset_mutations.json` 裡 `RenderShaders` 的鍵與 `EndFrame`）；find 對不到的照新程式改寫 find（守的性質不變），結果記在 dev_log。
 
@@ -1663,7 +1663,7 @@ public:
 - 某個平台的原生 API 報不出原子替換（rename 進來）或檔案層級的事件 → 停下回報實測與出處，不在那個平台改用輪詢充數。
 - 溢位（`rescan`）在某個平台的測試裡觸發不了 → 照實回報那個平台的判定少一案，不加只給測試用的旋鈕（除非使用者同意）。
 - 實作需要改 Kernel、orchestration、`FileWatch` 以外的 OS 層公開介面、組裝（#399 的機制），或 object_fps_pvp 的程式 → 停下回報。
-- macOS、Windows 的 OFF 照 Q-B3-4 的決定做；選 A 以外時，`cross-platform.yml` 的改動在本批、照那個選項的範圍，超出就停下交主會話。
+- macOS、Windows 的 OFF 照 Q-B3-4 的 C：`cross-platform.yml` 的改動在本批，只限「macOS、Windows job 各加一個只建 OS 層與它的測試的 OFF 建置」；超出這個範圍（例：要動 `core` 那一步、要加新的 job）就停下交主會話。
 - 「同一段生命裡換值」讓 AS-5、AS-11 的既有守衛必須改期待值才能過 → 停下，照第 20.4 節的表寫五點交使用者。
 - 第 20.4 節的表以外，有既有判定要放寬或刪掉 → 停下寫五點。
 - O1、W1 在某個平台上靠 CTest 的逾時才結束 → 停下回報實測，不加 sleep、不放寬判定。
@@ -1693,12 +1693,12 @@ public:
 
 **還要你定的（修訂 2 新增）**：
 
-5. **Q-B3-4 OFF 的建置在 macOS、Windows 怎麼驗**（Q-B3-2 B 的「開、關兩種建置都要測」；敵對式檢查查到 L1 的 `core` 那一步只在 Linux 跑，`cross-platform.yml:199-201`）：
+5. **Q-B3-4 OFF 的建置在 macOS、Windows 怎麼驗：C**（使用者 2026-12-01 在動工前核准時一併定，原話「3、5 照推薦」，HANDOFF `v8-arch-gyo2-render-b3-approved`；Q-B3-2 B 的「開、關兩種建置都要測」；敵對式檢查查到 L1 的 `core` 那一步只在 Linux 跑，`cross-platform.yml:199-201`）。比過的選項：
    - **A 維持現狀**：L1 裡 OFF 只有 Linux；macOS、Windows 的 OFF 只在 `build-and-validate` 的 release profile（手動觸發的驗收）建。`cross-platform.yml` 不改。代價：Apple 的「OFF 不連 `CoreServices`」與 Windows 的 OFF 平時沒有人建，壞了要到發版驗收才知道。
    - **B 讓 `core` 那一步三平台都跑**：拿掉 `runner.os == 'Linux'`。OFF 在三平台都是完整的建置與測試。代價：macOS、Windows 各多一次完整的 core 建置與測試（CI 時間），而且那一步帶著 SDL Plugin 的移除檢查，在 macOS、Windows 上能不能照跑〔未確認〕，要先試。
    - **C（建議）在 `ci-<os>` 的 macOS、Windows job 加一個小的 OFF 建置**：只 configure `GYO_FILE_WATCH=OFF`、只建 `gyo_os` 與 OS 的測試，跑 `os.file_watch` 的 OFF 案與連結守衛。OFF 時和平台有關的只有 OS 層（asset／world_asset 沒有 `#if`，Linux 的 OFF 已經驗到），所以只驗 OS 層就夠，成本是兩個平台各多一個很小的建置。
 
-**動工前核准**：待使用者在主會話核准（Q-B3-1～3 與「照清單改」都不是動工前核准）；Q-B3-4 與修訂 2 的估時 38～54 h 隨核准一起定。
+**動工前核准**：使用者 2026-12-01 在主會話說「3、5 照推薦」（第 5 項是 #403；HANDOFF `v8-arch-gyo2-render-b3-approved`），核准的是修訂 2（head `483d958c`），涵蓋 Q-B3-1 B、Q-B3-2 B、Q-B3-3 C、`AssetModified` 不分型別、敵對式檢查的處理（第 20.11 節）、修訂 2 加的卡片判、Q-B3-4 C、估時 38～54 h。實作等 B2（#394）合併後 fetch＋merge `gyo2` 再開始（不 rebase）。
 
 ### 20.11 修訂 2：敵對式檢查之後（2026-12-01）
 
