@@ -1398,9 +1398,9 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 
 ## 20. B3 小宣告：熱重載（`v8-arch-gyo2-render-b3`）
 
-2026-12-01（修訂 1 同日：記入使用者對第 20.10 節三題的決定與「照清單改」，HANDOFF `v8-arch-gyo2-render-b3-q1`～`-q3`、`-render-b3-change-plan`）。主會話開卡（HANDOFF `v8-arch-gyo2-cards-1130-evening`）。Opus／high（上段：OS 層的新機制與公開介面＝`FileWatch`；asset 的公開介面＝`AssetRecord`、`AssetView` 的讀法、`AssetOptions`、`AssetStoreCounts`、`AssetStoreDiagnostics`；新的 Kernel `Message` `AssetModified` 與它進 World 摘要的決定性；AS-10 (b) 的改寫；render 的保留鍵 RD-6、RD-9、RD-19；建置的開關 `GYO_FILE_WATCH`）。**宣告階段：寫完停下，等使用者在主會話做動工前核准；實作等 B2（#394）合併後才開始。**
+2026-12-01（修訂 1 同日：記入使用者對第 20.10 節三題的決定與「照清單改」，HANDOFF `v8-arch-gyo2-render-b3-q1`～`-q3`、`-render-b3-change-plan`；修訂 2 同日：敵對式檢查之後，第 20.11 節）。主會話開卡（HANDOFF `v8-arch-gyo2-cards-1130-evening`）。Opus／high（上段：OS 層的新機制與公開介面＝`FileWatch`；asset 的公開介面＝`AssetRecord`、`AssetView` 的讀法、`AssetOptions`、`AssetStoreCounts`、`AssetStoreDiagnostics`；新的 Kernel `Message` `AssetModified` 與它進 World 摘要的決定性；AS-10 (b) 的改寫；render 的保留鍵 RD-6、RD-9、RD-19；建置的開關 `GYO_FILE_WATCH`）。**宣告階段：寫完停下，等使用者在主會話做動工前核准；實作等 B2（#394）合併後才開始。**
 
-讀的版本：gyo2 `3b34fe1f`（B1 #392、B4 #396、asset 處理 #399 已合併）；B2 分支 `claude/gyo2-render-b2` `fe4de8ee`（#394，draft，實作與兩份審查已做完）；Bevy `6a911653f`；Godot `94fc09c`。notify（Bevy 用的第三方 crate）的原始碼不在本機，關於它的只標〔知〕。
+讀的版本：gyo2 `3b34fe1f`（B1 #392、B4 #396、asset 處理 #399 已合併）；B2 分支 `claude/gyo2-render-b2`（#394，draft，實作與兩份審查已做完；引用的行號以 `fe4de8ee` 讀，現在的 head `99f99aa2` 是之後的 gyo2 合併，B3 引用的幾處沒有變）；Bevy `6a911653f`；Godot `94fc09c`。notify（Bevy 用的第三方 crate）的原始碼不在本機，關於它的只標〔知〕。
 
 **已定、這一批要對進去的**：
 - 第 4.6 節：熱重載換的是**編好的**檔；重新處理由建置命令做，遊戲行程不呼叫編譯器；開發用、發版關掉。
@@ -1415,7 +1415,11 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 - **asset 沒有「換值」**：一段生命只發佈一次 `Loaded` 的值（asset 頁 AS-10 (b)）。`AssetRecord` 有 `life`、`attempts`、`state`、`value`、`edges`（`engine/modules/asset/include/engine/asset/AssetSnapshot.hpp:60-77`），沒有「第幾個值」。store 的版本號在任何 info 變動時變（`AssetStore.hpp:341`），`ApplyAssets` 只在版本變了時重拉視圖（`engine/modules/world_asset/src/WorldAssetModule.cpp:30-42`）。
 - **Handle 綁一段生命**：`HandleBody::life`（`engine/modules/asset/include/engine/asset/Handle.hpp:55`），視圖以（id、life）找記錄；視圖裡沒有相同的（id、life）就是 `Queued`、`Get` 回空。所以**熱重載若給新的 life，舊的 Handle 全部變成 `Queued`**——「同一個 Handle 拿到新值」（第 5.1 節的驗收）要求熱重載**留在同一段生命裡換值**。
 - **沒有檔案監看**：store 只在工作裡讀檔（`AssetStore.cpp:680-685`，`ReadWholeFile`）。OS 層有 `Stat`：`FileStatus{kind, sizeBytes, modifiedSinceUnixEpoch}`（`engine/core/os/include/engine/os/Files.hpp:26-33`、`:126`），三個平台都實作了；有 `Thread`、`WakeSignal`；沒有檔案監看。Windows 讀檔開 `FILE_SHARE_DELETE`（`engine/core/os/src/sys/windows/Files.cpp:35,266`），遊戲正在讀時組裝的原子替換照樣成立。
-- **OS 層的規則**（`docs/architecture/os.md` 的 Design Invariants）：DI 3 `GYO::OS` 只連 `GYO::Base` 與 OS 的系統函式庫，守衛 `gyo_expect_os_links`（`tests/common/os/CMakeLists.txt:91-98`：Windows `GYO::Base shell32 ws2_32`，其他 `GYO::Base Threads::Threads`）；DI 4 公開標頭不露 OS 的 handle；DI 5 UTF-8 路徑、`std::chrono`；DI 6 回 `Result<_, OSError>`、OS 的 callback `noexcept`；DI 7 沒有產品知識；DI 8 只持有自己的 OS 資源；DI 10 每個能力在每個 OS 都有明確的結果（做不到報 `Unsupported`，`OSError.hpp:25`）。
+- **OS 層現有的東西**：`Thread.hpp` 只有替目前的執行緒命名、設優先度（`SetCurrentName`、`SetCurrentPriority`），沒有「開一條執行緒」的型別；`Files.hpp` 沒有列目錄；`ResolvedPath`（`Files.hpp:146`）把路徑照平台的規則解開（含符號連結）。IO 層另有 `NativeFileSystem::Stat`（`engine/core/io/include/engine/io/fs/FileInfo.hpp:33-42`，修改時間與大小）；asset 只私有連 `GYO::IO`（`engine/modules/asset/CMakeLists.txt:30`），world_asset 連 `GYO::Base GYO::Kernel GYO::Orchestration GYO::Threads`（`engine/modules/world_asset/CMakeLists.txt:20`）。
+- **L1 的兩個組態**：`ci-<os>`（三平台）與「Build and test core without the SDL Plugins」（`core` preset）——後者**只在 Linux 跑**（`.github/workflows/cross-platform.yml:199-201`，`runner.os == 'Linux'`）。
+- **OS 層的規則**（`docs/architecture/os.md` 的 Design Invariants）：DI 3 `GYO::OS` 只連 `GYO::Base` 與 OS 的系統函式庫，守衛 `gyo_expect_os_links`（`tests/common/os/CMakeLists.txt:91-98`：Windows `GYO::Base shell32 ws2_32`，其他 `GYO::Base Threads::Threads`）；DI 4 公開標頭不露 OS 的 handle；DI 5 UTF-8 路徑、`std::chrono`；DI 6 回 `Result<_, OSError>`，而且「OS 的 callback 只寫一個 lock-free 的 atomic、`noexcept`」（原文是針對 signal handler 與 console control handler 寫的）；DI 7 沒有產品知識；DI 8「只持有自己的 OS 資源與關機旗標；查詢（含檔案狀態）每次都讀 OS，不快取來做判斷」；DI 10 每個能力在每個 OS 都有明確的結果（做不到報 `Unsupported`，`OSError.hpp:25`）。
+- **asset 的依賴循環只標、不解**：`MarkCycles` 把循環裡的邊從 Held 改成 Cyclic、放掉持有、計數移到 `referenceCyclic`（`engine/modules/asset/src/AssetStore.cpp:863-911`）；沒有改回去的路——今天一段生命的邊不會變，所以不需要。
+- **回滾的 message 規則**：在重演的 schedule 裡讀的 message，寫的人也要在重演的 schedule 裡（反之亦然），否則是啟動錯誤 RB-E8（`engine/modules/rollback/src/StateRollbackStrategy.cpp:112-141`）。
 - **以（id、life）為鍵、把 asset 的值做成別的東西留著的地方**（grep `AssetView` 的使用者，`engine/modules/*/src`）：
   - `RenderImages`（`ImageKey{asset, life, …}`，B2 分支 `Pipeline2d.hpp:98`；「新的 life 放掉舊貼圖」`Pipeline2d.cpp:56-66`；RD-6）——sprite、ui、3D 材質的貼圖都經它。
   - `RenderModelMeshes`（`ModelMeshKey`，B2 分支 `Pipeline3d.hpp:109`；「新的 life 放掉舊網格」`Pipeline3d.cpp:145-152`；RD-9）。
@@ -1432,7 +1436,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 | 預設 | 根 `Cargo.toml:139,158-164` | `default` 不含；`dev` 集合含 `file_watcher`，註解寫「開發時開、發佈的 app 不要開」 |
 | 建 watcher 的分支 | `crates/bevy_asset/src/io/source.rs:540-575` | feature 開、不是 wasm／android：建 `FileWatcher`（`:546-566`，路徑不存在只警告 `:565`）；feature 關：`return None`（`:569-575`）——後端的模組整個不編（`io/file/mod.rs:7-8,15-16`） |
 | 執行期選項 | `lib.rs:244-248,368-371` | `watch = watch_for_changes_override.unwrap_or(cfg!(feature = "watch"))` |
-| 要監看卻沒有後端 | `io/source.rs:195-205`、`:505-522` | 只發警告「Consider enabling the `file_watcher` feature.」，照常執行 |
+| 要監看卻沒有後端 | `io/source.rs:195-205`、`:505-522`、`:551-560` | feature 關或路徑不存在：只發警告（「Consider enabling the `file_watcher` feature.」），照常執行；feature 開而 `FileWatcher::new` 失敗：panic |
 | watcher 本體 | `io/file/file_watcher.rs:28,82-249` | `Debouncer<RecommendedWatcher, RecommendedCache>`、遞迴（`:248`）、去抖動 300 ms（`io/source.rs:308,317`）；**只用原生，沒有 `PollWatcher` 的後備**（`crates/` 裡 0 筆） |
 | 事件對應 | `file_watcher.rs:108-235` | 寫完關檔、`Modify(_)` → Modified；`Modify(Name(To))`、`Create` → Added（`:146-157`：**原子替換＝rename 進來，當成 Added，之後同樣重載**）；`Remove` → Removed |
 | 錯誤與重掃 | `file_watcher.rs:240-242` | watcher 的錯誤只記日誌；不處理「需要整體重掃」 |
@@ -1451,6 +1455,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 | 型別 | `event.rs:50-60`；`lib.rs:677` | `#[derive(Message)] enum AssetEvent<A>`，**每個 asset 型別一個**（`add_message::<AssetEvent<A>>()`） |
 | 渲染側 | `crates/bevy_render/src/render_asset.rs:327-330`；`render_resource/pipeline_cache.rs:973-981,517-522` | `Modified` → 那個 asset 重新 extract／prepare；shader 的 → `set_shader`、用到它的 pipeline 重排 |
 | 重載失敗 | `server/info.rs:685-703` | `LoadState` 變 `Failed`，`Assets` 裡的舊值不動 |
+| 不會漏的讀法 | `assets.rs:598-608` | `AssetChanges`（每個 id 最後一次變動的 tick）＋`AssetChanged` 篩選——Bevy 自己也有「序號比對」那一種形狀 |
 
 - **〔源〕Godot**（第二家）：編輯器**輪詢修改時間**：視窗拿回焦點時 `scan_changes`（`editor/editor_node.cpp:1124-1131`），逐檔比 `FileAccess::get_modified_time`（`editor/file_system/editor_file_system.cpp:1255-1259,1584-1594`），變了就重匯入（`:1051`）。換值**留住同一個物件**：`Resource::reload_from_file` 載一份新的再 `copy_from` 進原物件（`core/io/resource.cpp:263-276`）。匯出的遊戲沒有熱重載〔知〕。
 
@@ -1472,14 +1477,20 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 
 1. **在同一段生命裡換值**（asset，改 AS-10 (b)；Godot 的 `copy_from`、Bevy 的同一個 `AssetId`）：
    - `AssetRecord` 加 `revision`：這段生命的第幾個值，第一次 `Loaded` 是 1，每次重載換值加一；新的生命從 1 重新算。（life、revision）認得出一個值；值本身照舊不可變（AS-10 (a)）。
-   - **重載**（store 的 `Reload(id)`；套用點與測試呼叫）：只對活著、`Loaded` 的 info；排一個工作（嘗試序號加一，同 `Failed` 之後重載），**狀態留在 `Loaded`、舊值照舊看得到**（讀值的 System 不會在重載期間少一幀）。
+   - **重載**（store 的 `Reload(id)`；套用點與測試呼叫），照 info 的狀態分（修訂 2，第 20.11 節 B4）：
+     - `Loaded`：排一個工作（嘗試序號加一，同 `Failed` 之後重載），**狀態留在 `Loaded`、舊值照舊看得到**（讀值的 System 不會在重載期間少一幀）。
+     - `Queued`、`Loading`（第一次載入還在路上）：記「讀了之後檔又變了」；那個工作完成、發佈之後，store 當場再排一次重載。否則工作讀到的是舊的位元組、事件卻已經被拉走，值會一直是舊的。
+     - `Failed`：照 `Failed` 再被請求的規則重判（`NotFound` 的檔後來組裝出來了，就排工作），同 Bevy 對 `Added` 也重載。
+     - `WaitingForLoader`、沒有 info（沒人持有）：什麼都不做，算 `reloadsIgnored`（下次被請求時本來就讀最新的檔）。
    - 工作完成時以（生命序號、**嘗試序號**）判：兩個都是最新的才發佈；同一段生命裡更新的重載已經排了 → 這個結果算取消。
    - 成功：換值、`revision` 加一、清掉上一次的重載失敗；依賴邊換成新值宣告的邊——**先**對新的邊走一次請求的三支（同第一次完成），**再**放掉舊邊持有的核心，所以新舊值都引用的依賴不會在中間被移除又重讀；重算受影響的強連通分量；版本號變。
+   - **循環被重載解開**（修訂 2，第 20.11 節 B5）：今天的 `MarkCycles` 只標不解（第 20.1 節）。換值之後重算強連通分量時，原本標成 Cyclic、現在已經不在任何循環裡的邊**改回持有**：對那條邊的目標走一次請求的三支（拿回核心），計數從 `referenceCyclic` 移回請求那一支的類別（`referenceHits`／`referenceRevives`／`referenceNewLives…`），AS-8 的引用等式照樣成立；邊的狀態回到 Held、清掉 `CyclicReference`。例：A→B、B→A 都標成 Cyclic；A 重載後不再引用 B → B→A 不在循環裡 → B 重新持有 A，A 不會在 B 還活著時被移除。AS-13（依賴由 Engine 推出、結果和完成順序無關）在換值之後照樣成立（第 20.4 節的表）。
    - 失敗（讀不到、解碼失敗、loader 丟例外）：**舊值、狀態、依賴邊都不動**，記一個重載失敗（`AssetLoadFailure`，帶嘗試序號）。Bevy 的 `Assets` 也留著舊值；不同的是 Bevy 把狀態改成 `Failed`——GYO 照「錯誤只回報」只記下發生了什麼。
    - **不連鎖**：GYO 的 loader 只宣告引用、不在解碼中途讀別的值或別的檔（asset 頁 RC-AS4 的後一半），依賴的值換了，父項的值不必重做——材質檔記的是 shader 的 `AssetRef`，每幀解析時就拿到 shader 的新值。Bevy 的 loader dependents（`server/mod.rs:1955-1960`）在 GYO 沒有對應的東西（RC-B3-3）。
-   - 讀檔**之前**先 `OS::Stat`，把（修改時間、大小）記在 info 上（先記再讀：記完到讀完之間檔又變了，下次比較一定看得出來，最多多重載一次）。這個戳記給輪詢後備與重掃用（第 3 點）。
+   - **每一個工作**（第一次載入與重載）讀檔**之前**先經 IO 層的 `NativeFileSystem::Stat`（asset 已經私有連 `GYO::IO`，不直接連 OS 層，os.md DI 2）取（修改時間、大小），記在 info 上（先記再讀：記完到讀完之間檔又變了，下次比較一定看得出來，最多多重載一次）。這個戳記給重掃用（第 3 點）。
+   - AS-5（「任何完成順序、任何發佈切分得到相同的 store 內容，不比生命序號與嘗試序號」）的括號加上 `revision`：它依重載的次數變，和完成順序無關，但也不是內容。
 2. **OS 層的 `FileWatch`**（Q-B3-1 B；新 os.md DI 12）：
-   - 位置：`engine/core/os/include/engine/os/FileWatch.hpp`（公開）；`src/common/PollingFileWatch.cpp`（輪詢後備，只用 `Stat`，不分平台）；`src/sys/linux/FileWatch.cpp`（inotify）、`src/sys/macos/FileWatch.cpp`（FSEvents，`kFSEventStreamCreateFlagFileEvents` 給檔案層級的事件）、`src/sys/windows/FileWatch.cpp`（`ReadDirectoryChangesW`，`bWatchSubtree`）；`src/common/FileWatchUnavailable.cpp`（`GYO_FILE_WATCH=OFF` 時取代上面全部，第 5 點）。照平台選檔，同 OS 層現在的做法。
+   - 位置：`engine/core/os/include/engine/os/FileWatch.hpp`（公開）；`src/common/PollingFileWatch.cpp`（輪詢後備：OS 層裡以 `std::filesystem` 遞迴列目錄、取修改時間與大小——os.md DI 2 只禁止 OS 層**以外**用 `std::filesystem` 碰檔案系統）；`src/sys/linux/FileWatch.cpp`（inotify；只在 Linux 選，Windows、Apple、Linux 以外的平台走 `src/sys/FileWatchNone.cpp`：原生回 `Unsupported`，`Auto` 改用輪詢）、`src/sys/macos/FileWatch.cpp`（FSEvents，`kFSEventStreamCreateFlagFileEvents` 給檔案層級的事件）、`src/sys/windows/FileWatch.cpp`（`ReadDirectoryChangesW`，`bWatchSubtree`）；`src/common/FileWatchUnavailable.cpp`（`GYO_FILE_WATCH=OFF` 時取代上面全部，第 5 點）。照平台選檔，同 OS 層現在的做法。
    - 介面（一個對外介面，三個原生後端與輪詢後備在它後面）：
 
 ```cpp
@@ -1502,23 +1513,37 @@ public:
 };
 ```
 
-   - 原生後端各有一條 OS 層的 `Thread`：收 OS 的通知、轉成相對路徑、放進 `FileWatch` 自己的佇列（mutex 保護）；**不呼叫任何回呼**，只進佇列（使用者的條件 2）。同一個路徑在兩次 `Drain` 之間只留最後一筆（rename 進來、寫入、建立都是 `Changed`）。
+   - 原生後端各開一條 `std::thread`（OS 層的 `Thread.hpp` 只有命名與優先度，OS 層也不能用上層的 `GYO::Threads`）：收 OS 的通知、轉成相對路徑、放進 `FileWatch` 自己的佇列（mutex 保護）；**不呼叫任何回呼**，只進佇列（使用者的條件 2）。同一個路徑在兩次 `Drain` 之間只留最後一筆（rename 進來、寫完關檔、建立都是 `Changed`）。
+   - **各後端的細節**（修訂 2）：
+     - inotify 不遞迴：root 底下每個目錄一個 watch，`IN_CREATE|IN_ISDIR`、`IN_MOVED_TO|IN_ISDIR` 時對新目錄加 watch **並掃一次**它的內容（新目錄裡在加 watch 之前就有的檔報 `Changed`，關掉這個空窗）；遮罩是 `IN_CLOSE_WRITE`、`IN_MOVED_TO`、`IN_MOVED_FROM`、`IN_DELETE`、`IN_CREATE`（目錄）——用寫完關檔、不用 `IN_MODIFY`（同 Bevy 的 `Close(Write)`），通用的使用者才不會讀到寫一半的檔；`max_user_watches` 用完（`ENOSPC`）：`Open` 時是開原生失敗（`Auto` 改用輪詢），開了之後是 `rescan`＋`failure`。
+     - FSEvents 回報的是解開符號連結的路徑（macOS 的暫存目錄 `/var` → `/private/var`），root 先經 `ResolvedPath` 再比相對路徑。
+     - 目錄整個 rename 進 root：三個後端都只報目錄本身；`FileWatch` 對它掃一次、裡面的檔各報 `Changed`。
+   - **監看死掉**（root 被刪、inotify 的 `IN_IGNORED`／`IN_DELETE_SELF`、FSEvents 的 `RootChanged`、`ReadDirectoryChangesW` 回錯）：`FileWatchDrain` 多 `std::optional<OSError> failure`，之後的 `Drain` 都帶它、不再有改動（DI 10：不默默停止）。
    - **重掃**（使用者的條件 1）：inotify 的 `IN_Q_OVERFLOW`、Windows 的緩衝溢位（`ERROR_NOTIFY_ENUM_DIR` 或回 0 bytes）、FSEvents 的 `kFSEventStreamEventFlagMustScanSubDirs` → `rescan = true`；呼叫端照自己的資料比一次（asset 用第 1 點的戳記）。
-   - **輪詢後備**：`Auto` 開原生失敗就用輪詢（每 `pollInterval` 遞迴走 root、比修改時間與大小，改動進同一個佇列）；`Polling` 指定輪詢（網路磁碟、Docker／WSL 的掛載上原生開得起來但不送事件時，作者這樣指定；能不能自動判斷是 RC-B3-1）。`Backend()` 照實回報（DI 10）。
-   - os.md 的規則：DI 4 標頭不露 handle（pimpl）；DI 5 UTF-8 路徑、`std::chrono`；DI 6 回 `Result`，OS 的 callback（FSEvents 的 C callback、inotify 與 RDCW 的執行緒迴圈）`noexcept`、不丟例外過界；DI 7 不知道 catalog、asset；DI 8 只持有自己的 OS 資源與佇列。DI 3：macOS 的 FSEvents 要連 `CoreServices` framework（OS 的系統函式庫，DI 3 的字面允許），`gyo_expect_os_links` 的 Apple 清單多一項（第 20.4 節的改判定的檢證）。比過 kqueue（不用新的 framework，但每個目錄一個 fd、rename 進來要自己比目錄內容）。
+   - **輪詢後備**（使用者的條件 1；修訂 2，第 20.11 節 B3）：輪詢＝每 `pollInterval` 遞迴走 root、比修改時間與大小，改動進同一個佇列。`Auto` 在兩種情況用輪詢：
+     - **root 在原生通知收不到事件的檔案系統上**（`Open` 先判）：Linux 以 `statfs` 的 `f_type` 判 NFS、SMB／CIFS、9P（WSL2 掛的 Windows 磁碟、部分 Docker 掛載）、FUSE、virtiofs；macOS 以 `statfs` 的 `MNT_LOCAL` 不在判網路磁碟；Windows 以 `GetDriveTypeW` 的 `DRIVE_REMOTE` 判。判法是 OS 層裡的一個純函式（輸入檔案系統的種類、輸出要不要輪詢），各平台各一份。
+     - **開原生失敗**：只對「原生這條路的失敗」（`Unsupported`、`ENOSPC`／`EMFILE` 這類資源用完、FSEvents 建 stream 失敗）改用輪詢；root 不存在（`NotFound`）、不是目錄（`InvalidPath`）照樣回錯，不改用輪詢。
+     - `Native` 指定原生（開不起來就回錯）、`Polling` 指定輪詢。判法沒認出來的掛載（RC-B3-1）作者以 `Polling` 指定。`Backend()` 照實回報（DI 10）。
+   - os.md 的規則：DI 4 標頭不露 handle（pimpl）；DI 5 UTF-8 路徑、`std::chrono`；DI 7 不知道 catalog、asset。**DI 6、DI 8 的字面要放寬**（修訂 2，第 20.11 節 B2；第 20.4 節的表寫五點）：
+     - DI 6「OS 的 callback 只寫一個 lock-free 的 atomic」：FSEvents 的 C callback 是 OS 的 callback，它要把路徑放進佇列（拿 mutex、配置字串）。改寫成：signal handler 與 console control handler 照舊只寫 atomic；`FileWatch` 的通知 callback（FSEvents 的，在 `FileWatch` 自己建的 dispatch queue 上跑，不是 signal 的情境）可以拿自己佇列的 mutex、配置記憶體，但**整個包在 `try`／`catch (...)` 裡**、`noexcept`，失敗就只設一個 atomic 的 `rescan` 旗標（不丟例外過界、不 `terminate`）。inotify 與 `ReadDirectoryChangesW` 是 `FileWatch` 自己的執行緒迴圈，不是 OS 的 callback，同樣全包。
+     - DI 8「只持有自己的 OS 資源與關機旗標；查詢每次都讀 OS，不快取來做判斷」：`FileWatch` 持有一條執行緒、一個佇列，輪詢後備還留著上一輪的（修改時間、大小）來判斷什麼變了。改寫成：`FileWatch` 是**持有狀態的監看物件**（同 `WakeSignal` 持有自己的待處理訊號），它的佇列與上一輪的戳記是它自己的狀態，不是對外的查詢結果；`Stat` 這類查詢照舊每次都讀 OS。DI 3：macOS 的 FSEvents 要連 `CoreServices` framework（OS 的系統函式庫，DI 3 的字面允許），`gyo_expect_os_links` 的 Apple 清單多一項（第 20.4 節的改判定的檢證）。比過 kqueue（不用新的 framework，但每個目錄一個 fd、rename 進來要自己比目錄內容）。
 3. **asset 怎麼用 `FileWatch`、Handle 換新值的時機**（world_asset、asset；使用者的條件 2）：
-   - `AssetWatchOptions{bool enabled = false; FileWatchBackend backend = Auto; std::chrono::milliseconds pollInterval{500};}` 放在 world_asset 的 `AssetOptions`（轉進 `AssetStoreOptions`）。`enabled` 時 `Configure` 對 `contentRoot` 開一個 `FileWatch`，由 world_asset 持有（同 store）。開不起來（`GYO_FILE_WATCH=OFF` 的 `Unsupported`、或原生與輪詢都失敗）→ 照常執行、不監看，記在 `AssetStoreDiagnostics::Watch()`（要求了沒有、實際的後端 `None`／`Native`／`Polling`、開不起來的 `OSError`）；不寫日誌、不當啟動錯誤（AS-8；Bevy 是發警告、照常執行）。
-   - **只在套用點拉**：`ApplyAssets` 在 `Pump` 之前呼叫 `Drain`，路徑照 catalog 的 `path` 對到 entry（#399 Q-AP-2 A：部署與來源同一個相對路徑），活著、`Loaded` 的才 `Reload`；不在 catalog 的路徑、不是 `Loaded` 的算 `watchIgnored`。`rescan` 為真時，對活著、`Loaded` 的項目以 `Stat` 比第 1 點的戳記，變了的 `Reload`——這一輪 `Stat` 交給執行器做（AS-11：持鎖不碰檔、不佔主執行緒）。原生事件在套用點以前只停在佇列裡，所以「哪一幀開始重載」只依套用點，不依事件到達的時刻。兩個 World 都跑 `ApplyAssets` 時，第一個拉到的處理，第二個拉到空的（store 是 Product 一份）。
+   - `AssetWatchOptions{bool enabled = false; OS::FileWatchBackend backend = Auto; std::chrono::milliseconds pollInterval{500};}` 放在 world_asset 的 `AssetOptions`。**`FileWatch` 由 world_asset 持有、只有 world_asset 碰它**；asset（store）不認得 `FileWatch`，只給 `Reload(id)` 與重掃用的「戳記比較」。所以 world_asset 多一條**公開**的連結 `GYO::OS`（`AssetOptions` 的標頭帶 `OS::FileWatchBackend`），asset 不多連任何東西。`enabled` 時 `Configure` 對 `contentRoot` 開一個 `FileWatch`。開不起來（`GYO_FILE_WATCH=OFF` 的 `Unsupported`、或原生與輪詢都失敗）→ 照常執行、不監看，記在 `AssetStoreDiagnostics::Watch()`（要求了沒有、實際的後端 `None`／`Native`／`Polling`、開不起來的 `OSError`）；不寫日誌、不當啟動錯誤（AS-8；Bevy 是發警告、照常執行）。
+   - **只在套用點拉**：`ApplyAssets` 在 `Pump` 之前呼叫 `Drain`，路徑照 catalog 的 `path` 對到 entry（#399 Q-AP-2 A：部署與來源同一個相對路徑），對 entry 呼叫 `Reload`（第 1 點照狀態分）；不在 catalog 的路徑算 `watchIgnored`。`rescan` 為真時，store 在執行器上跑一個「戳記比較」的工作（讀鎖下抄出活著的項目與戳記，放鎖後經 IO 的 `Stat` 逐一比；AS-11：持鎖不碰檔、不佔主執行緒），結果（變了的 entry 列表）放進 world_asset 的待辦，**下一個套用點**才對它們 `Reload`——重載一律從套用點開始（條件 2）。原生事件在套用點以前只停在佇列裡，所以「哪一幀開始重載」只依套用點，不依事件到達的時刻。兩個 World 都跑 `ApplyAssets` 時，第一個拉到的處理，第二個拉到空的（store 與 `FileWatch` 是 Product 一份）。`failure`（監看死掉）記在 `Watch()`。
    - **看到新值**：重載完成、版本號變之後的**下一個套用點**重拉視圖，同一個 Handle 經 `Get` 讀到新值（同第一次載好，AS-4）。
    - `AssetView::Revision(handle)`、`Revision(AssetRef)`：視圖裡這個值的序號（沒有記錄時 0）。
-   - `AssetView::Modified()`：**這次重拉時**，和這個 World 上一份視圖相比，（id、life）相同而 `revision` 變大的 id，照 id 的字串（位元組序）排序。準備函式建的第一份視圖是空的；新的生命不算；兩次重拉之間重載好幾次只列一次。
+   - `AssetView::Modified()`：**這次重拉時**，和這個 World 上一份視圖相比，（id、life）相同而 `revision` 變大的 id，照 id 的字串（位元組序）排序。準備函式建的第一份視圖是空的；新的生命不算；兩次重拉之間重載好幾次只列一次。**這個套用點沒有重拉**（store 的版本號沒變，`WorldAssetModule.cpp:30-42`）時，`ApplyAssets` 把它清成空的——「`Modified()`」只說「這個套用點」換了什麼。
    - `AssetView::ReloadFailures()`：活著、`Loaded`、最近一次重載失敗的項目（id、嘗試序號、碼），同 `Failures()` 的用法；不混進 `Failures()`（那裡是狀態 `Failed`、沒有值的項目）。
    - store 的 `Reload(id)` 給不建 World 的使用者與測試；作者的 System 沒有「現在重載」的入口（RC-B3-4）。
+   - **監看是 Product 一份**：開了之後，這個 Product 裡所有 World 的 Handle 都會看到換值，包括權威、回滾的 World——判定用的內容可能在一局中間換掉，回滾重演時用的是新值（AS-7：判定用的內容要在進判定之前載完）。所以**帶權威或回滾 World 的產品**開監看＝作者接受這件事（開發時調手感這類用途）；一個 World 一個開關是 RC-B3-9。
+   - 件數：`watchChanges == watchReloads + watchIgnored`（拉到的每一筆改動，要嘛對到 entry 呼叫了 `Reload`、要嘛不在 catalog）；`rescans`、`rescanStats`、`rescanReloads`（重掃找到、下一個套用點才 `Reload` 的）。
 4. **`AssetModified`：換值的事件**（Q-B3-3 C；asset 頁第 8 節照改，第 20.6 節）：
    - 型別：`engine/modules/world_asset/include/engine/world_asset/AssetModified.hpp`：`struct AssetModified final { Asset::AssetId id; };`（過去式，命名 DI 2）；`HashValue(Kernel::Hasher&, const AssetModified&)` 寫 id 的字串（同 `AssetId`）——一定要有，摘要收 message 的紀錄內容（`World.cpp:1596-1603,1619`）。
    - 登記：world_asset 的 `Build` 在每個 World 登記 `r.Message<AssetModified>({.name = "AssetModified"})`（容量預設 1024）。world_asset 預設就帶（`config/modules.csv:15`），Client 與 Match 的登記一致，Registry 指紋相同。
    - **誰送、什麼時機**：只有 `ApplyAssets`：重拉視圖之後，把同一個套用點的 `Modified()` 那一組 id（已照 id 排序）逐一寫 `MessageWriter<AssetModified>`。準備函式不送；新的生命不送；一個 id 一次重拉一筆。`Modified()` 與 `AssetModified` 由同一份比較產生，不會不一致。
-   - **決定性**：同一次重拉的紀錄照 id 排序，同一組換值在任何完成順序下寫出同樣的紀錄、同樣的摘要（Bevy 照完成的先後寫出，`assets.rs:610`，照搬才會有「同一個 World 狀態兩種摘要」）。**哪一幀送出**仍依完成時序（同視圖），所以要比對摘要的 World（權威、回滾）不開監看；監看沒編進去或沒開時一筆都不送，摘要和沒有這個功能時相同。
+   - **決定性**：同一次重拉的紀錄照 id 排序，同一組換值在任何完成順序下寫出同樣的紀錄、同樣的摘要（Bevy 照完成的先後寫出，`assets.rs:610`，照搬才會有「同一個 World 狀態兩種摘要」）。**哪一幀送出**仍依完成時序（同視圖），所以要比對摘要的 World（權威、回滾）不開監看（第 3 點「監看是 Product 一份」）。監看沒編進去或沒開時一筆都不送；這時摘要和今天的不同只在「多登記了 `AssetModified` 這個 message 型別」（摘要收 message 緩衝的數目與每個緩衝的筆數，`World.cpp:1650-1653`；Registry 指紋也收 message 型別），Client 與 Match 一樣登記，兩邊一致。
+   - **回滾的 World**：在重演的 schedule 裡讀 `AssetModified` 是啟動錯誤 RB-E8（寫的人 `ApplyAssets` 在 `Main/First`，不在重演的 schedule 裡；`StateRollbackStrategy.cpp:112-141`）——那裡要跟上換值的用 `Revision`。
+   - 容量用預設 1024：一個套用點換值超過 1024 個 id 時，最舊（id 排序最前）的紀錄被修剪、`DroppedMessages` 記得到；要全部的讀者用 `Modified()`（RC-B3-8）。
    - **兩種的分工**（寫進 asset 頁）：要持有副本、跟上最新版的（render 的保留）用 `Revision`——序號比對不會漏；換了就反應一次的（提示、音效）用 `AssetModified`——有壽命，讀者沒跟上、紀錄被修剪掉就漏（Kernel 的 `DroppedMessages` 記得到）。
    - **不分 asset 型別**（和 Bevy 的 `AssetEvent<A>` 不同；使用者 2026-12-01 同意卡片判，`-render-b3-change-plan`）：
      - **衝突點**：Bevy 每個 asset 型別一個事件型別，讀者以 `MessageReader<AssetEvent<Shader>>` 只收 shader 的；GYO 一個型別，讀者收到全部、自己篩。Bevy 的 `AssetEvent` 還有 `Added`、`Removed`、`Unused`、`LoadedWithDependencies`，本批只做 `Modified`（其餘在 GYO 由 `AssetView` 的狀態與就緒查詢給）。
@@ -1534,6 +1559,7 @@ public:
    - 「同一個素材、新的 life → 放掉舊的」三處改成「同一個素材、（life、revision）不同 → 放掉舊的」：舊的值不可能再被要求，建新的時放掉舊的貼圖、網格（`RenderTextures::Release`、`RenderMeshes::Release`）；shader 照 B2 的路：舊的 id 沒人要、`EndFrame` 放掉、後端下一幀放掉 shader 與它的 pipeline。
    - **GPU 物件怎麼換**：材質沒有 GPU 物件（B1：每幀的值、push uniform），材質檔換了值，下一幀的 `ExtractedMaterial` 就是新的參數與貼圖；shader 是新的 id → 新的 shader 與 pipeline（第一次畫到時建，開發時這一幀可能多花建 pipeline 的時間，RC-B3-6）；貼圖、網格是新的 GPU 物件、舊的放掉（同 Bevy 的 `Modified` → 重新 prepare，`render_asset.rs:327-330`）。
    - 三處都改：它們都經同一個 store 換值，只改 shader 會讓貼圖、模型的「值換了、畫面沒換」。render 用 `Revision`、不讀 `AssetModified`（序號不會漏）。
+   - **換的那一幀**：模型網格的鍵一換，舊網格就不畫；`MeshRenderOptions::meshBytesPerFrame` 這一幀用完時新網格下一幀才建，模型會**少畫至少一幀**（RD-9 既有的「新網格超過上限就等下一幀」，B2 分支 `Pipeline3d.cpp:135-160`）——開發時的現象，寫在 render 頁。`RenderShaders` 的表只增不減（B2 分支 `Material.cpp:35-56`：放掉的 id 不再代表東西，但格子留著），每次重載多一格；開發用，量到再收（RC-B3-10）。
 7. **重新處理**（已定，不是本批的題）：來源由建置命令重處理（第 4.6 節、asset 處理第 4.8 節），本批不加常駐的「改來源就重處理」工具（RC-AP6，工具卡）。開發時的流程寫進 asset 頁：「改 → 建置（內容目標）→ 遊戲自己換」。
 8. **件數**（AS-8 的補充）：重載的工作照舊在 `jobsQueued` 的等式裡（成功算 `jobsLoaded`、失敗算 `jobsFailed`、被更新的重載取消算 `jobsCancelled`）；另加 `reloads == reloadsQueued + reloadsIgnored`、`reloadsReplaced`、`reloadsFailed`；監看的 `watchChanges`（拉到的改動數）、`watchIgnored`、`rescans`、`rescanStats`。
 
@@ -1548,7 +1574,8 @@ public:
 | 每個 asset 型別一個 `AssetEvent<A>` | 一個 `AssetModified{id}`；讀者照 id 查（第 4 點） | world_asset 不認得各 Module 的型別 | 讀者一行判斷；`AssetView::TypeOf` |
 | 渲染側收 `Modified` 事件再 prepare | 渲染側的保留以（life、revision）為鍵 | GYO 的 render 每幀以鍵查（RD-6、RD-9、RD-19）；序號不會漏 | 三個鍵各多一個欄位 |
 | 重載失敗：`Failed`、舊值留在 `Assets` | 狀態留 `Loaded`、舊值照讀、記 `ReloadFailures` | 錯誤只回報，不改變讀值的人看得到什麼 | 一個失敗欄位 |
-| feature 關：回 `None`＋警告 | `GYO_FILE_WATCH=OFF`：`Open` 回 `Unsupported`＋記在 `Watch()` | DI 10；asset 不寫日誌（AS-8） | `FileWatchUnavailable.cpp` |
+| feature 關：回 `None`＋警告；開了卻建不起來：panic | `GYO_FILE_WATCH=OFF`：`Open` 回 `Unsupported`＋記在 `Watch()`；開不起來同樣記、照常執行 | DI 10；asset 不寫日誌（AS-8）；錯誤只回報 | `FileWatchUnavailable.cpp` |
+| 只用原生；網路磁碟上照樣用原生 | `Auto` 先判檔案系統，原生收不到事件的掛載用輪詢 | 使用者的條件 1；DI 10（不默默停止） | 各平台一個判法的純函式 |
 | loader dependents 連鎖重載 | 不連鎖 | GYO 的 loader 不在解碼時讀別的值（RC-B3-3） | 無 |
 | `AssetServer::reload` 給 System 用 | 不給 | RC-B3-4 | 無 |
 | 處理器在行程內監看來源、重處理 | 建置命令重處理（已定） | 遊戲行程不呼叫編譯器（第 4.6 節） | 無（RC-AP6） |
@@ -1559,18 +1586,18 @@ public:
 
 ### 20.4 判定（合併前）
 
-- **R1**（cpu，`asset.store`）：`Reload` 一個 `Loaded` 的 id：生命序號不變、`revision` 從 1 到 2、`Read(handle)`（重載前拿的 Handle）讀到新值；重載期間 `Probe` 的狀態仍是 `Loaded`；不是 `Loaded` 的 id 只算 `reloadsIgnored`、不排工作；同一段生命裡連續兩次 `Reload`，先完成的舊嘗試被取消、只發佈最新的；重載失敗：值與 `revision` 不變、狀態仍 `Loaded`、帶重載失敗的碼與嘗試序號，之後成功的重載清掉它；新值改了引用（A→B）：B 被請求、A 的核心放掉；新舊都引用的 C 不被移除（`removals` 不變、C 沒有新的生命）。件數的等式（第 20.3 節第 8 點）在每一案成立。
-- **O1**（cpu，`os.file_watch`，新；L1 三平台）：原生後端（`Backend() == Native`）報出：寫入、`RenameReplacing` 原子替換、刪除、子目錄裡新建的檔；輪詢後端（`backend = Polling`）報出同一組（修改時間不同、大小相同；大小不同、修改時間相同各一案，以 `std::filesystem::last_write_time` 設）；兩次 `Drain` 之間同一路徑改三次只留一筆；`Drain` 不阻塞（沒有改動時立即回空）；root 不存在 → `Open` 回 `NotFound`；解構之後執行緒結束（再開同一個 root 照樣成立）；Windows 以短時間大量寫入觸發緩衝溢位 → `rescan`（不加只給測試用的緩衝大小旋鈕；觸發不了照第 20.8 節回報）。等事件以「`Drain` 到收到為止」的迴圈，**沒有 sleep**，上限是 CTest 的 `TIMEOUT`（`portable-verification`）。
-- **W1**（cpu，`asset.watch`，新；真的檔、真的 `WorkerPool`；原生與輪詢各跑一次）：開著監看：暫存目錄裡一個 catalog 項目的檔原子替換 → 套用點反覆跑，直到重載換值；不在 catalog 的檔改了 → `watchIgnored`、不重載；檔被刪 → 重載失敗 `NotFound`、舊值照讀；**事件到了、還沒跑套用點 → 不重載**（`reloads` 不變，條件 2）；`rescan`（以測試替身的 `FileWatchDrain` 給）→ 對全部活著的項目比戳記、只重載變了的。
-- **W2**（cpu，`world_asset.view`）：重載換值之後的下一個套用點：同一個 Handle 的 `Get` 是新值、`Revision` 是 2、`Modified()` 只列這個 id；再下一個套用點（沒有換值）`Modified()` 是空的；兩個套用點之間重載兩次只列一次；新的生命不在 `Modified()`；`AssetRef` 的 `Revision` 和 Handle 的相同；`TypeOf(id)` 是 catalog 的 `type`；重載失敗出現在 `ReloadFailures()`、不在 `Failures()`；換值的工作在一幀中間完成時，這一幀的 System 看到舊值、下一個套用點才看到新值。兩個 World：各自的 `Modified()` 都列一次。
+- **R1**（cpu，`asset.store`）：`Reload` 一個 `Loaded` 的 id：生命序號不變、`revision` 從 1 到 2、`Read(handle)`（重載前拿的 Handle）讀到新值；重載期間 `Probe` 的狀態仍是 `Loaded`；不是 `Loaded` 的 id 只算 `reloadsIgnored`、不排工作；同一段生命裡連續兩次 `Reload`，先完成的舊嘗試被取消、只發佈最新的；重載失敗：值與 `revision` 不變、狀態仍 `Loaded`、帶重載失敗的碼與嘗試序號，之後成功的重載清掉它；新值改了引用（A→B）：B 被請求、A 的核心放掉；新舊都引用的 C 不被移除（`removals` 不變、C 沒有新的生命）；**第一次載入還在 `Queued`／`Loading` 時 `Reload` → 那個工作發佈後當場再排一次，最後的值是新的位元組**（以測試的執行器控制「讀完舊位元組 → 換檔 → `Reload` → 完成」的順序）；`Failed(NotFound)` 的 id 檔出現後 `Reload` → 重判、載好；**循環 A↔B，A 重載後不再引用 B → B→A 改回 Held、`referenceCyclic` 減一、請求那一支加一，A 在 B 活著時不被移除**；兩種完成順序換值之後的 store 內容相同（AS-5、AS-13）。件數的等式（第 20.3 節第 3、8 點）在每一案成立。
+- **O1**（cpu，`os.file_watch`，新；L1 三平台）：原生後端（`Backend() == Native`）報出：寫入、`RenameReplacing` 原子替換、刪除、子目錄裡新建的檔；輪詢後端（`backend = Polling`）報出同一組（修改時間不同、大小相同；大小不同、修改時間相同各一案，以 `std::filesystem::last_write_time` 設）；兩次 `Drain` 之間同一路徑改三次只留一筆；`Drain` 不阻塞（沒有改動時立即回空）；root 不存在 → `Open` 回 `NotFound`（`Auto` 不改用輪詢）；inotify：在子目錄建好之後立刻寫進去的檔也報出（新目錄掃一次）；目錄整個 rename 進來 → 裡面的檔各報 `Changed`；root 被刪 → `failure` 帶 `NotFound`、之後沒有改動；檔案系統的判法（純函式）：NFS、SMB、9P、FUSE、virtiofs → 輪詢，ext4、btrfs、xfs、tmpfs → 原生（Linux 的 `f_type` 表；macOS、Windows 各自的判法各一案）；解構之後執行緒結束（Linux 讀 `/proc/self/task` 的數目回到開之前）；Windows 以短時間大量寫入觸發緩衝溢位 → `rescan`（不加只給測試用的緩衝大小旋鈕；Linux 的 `IN_Q_OVERFLOW` 要一萬六千筆以上或 root 權限才調得小，測不到，照第 20.8 節記成那個平台少一案）。等事件以「`Drain` 到收到為止」的迴圈，**沒有 sleep**，上限是 CTest 的 `TIMEOUT`（`portable-verification`）。
+- **W1**（cpu，`world_asset.watch`，新群組；真的檔、真的 `WorkerPool`；原生與輪詢各跑一次）：開著監看：暫存目錄裡一個 catalog 項目的檔原子替換 → 套用點反覆跑，直到重載換值；不在 catalog 的檔改了 → `watchIgnored`、不重載；檔被刪 → 重載失敗 `NotFound`、舊值照讀；**事件到了、還沒跑套用點 → 不重載**（`reloads` 不變，條件 2）；`rescan`（以測試替身的 `FileWatchDrain` 給）→ 戳記比較在執行器上跑完、**下一個套用點**才重載變了的（那之前 `reloads` 不變）；`failure` → 記在 `Watch()`、照常執行。`watchChanges` 的等式成立。
+- **W2**（cpu，`world_asset.view`）：重載換值之後的下一個套用點：同一個 Handle 的 `Get` 是新值、`Revision` 是 2、`Modified()` 只列這個 id；再下一個套用點（沒有換值、沒有重拉）`Modified()` 是空的；兩個套用點之間重載兩次只列一次；新的生命不在 `Modified()`；`AssetRef` 的 `Revision` 和 Handle 的相同；`TypeOf(id)` 是 catalog 的 `type`；重載失敗出現在 `ReloadFailures()`、不在 `Failures()`；換值的工作在一幀中間完成時，這一幀的 System 看到舊值、下一個套用點才看到新值。兩個 World：各自的 `Modified()` 都列一次。
 - **W3**（cpu，`world_asset.scenario`，ON 的組態、執行期選項關）：預設的 `AssetOptions`：不開 `FileWatch`（`Watch()` 的後端 `None`、沒有要求）；改了檔、跑套用點到同一個上限，`reloads == 0`、值不變。
 - **W4**（cpu，OFF 的組態：`core` preset）：`os.file_watch` 一案：`FileWatch::Open` 回 `Unsupported`；`world_asset.scenario` 一案：`enabled = true` 的產品照常建好、`Watch()` 的後端是 `None`、帶 `Unsupported`；改了檔，`reloads == 0`。這兩案只在 OFF 編進測試（CMake 依開關選加哪一組），ON 的組態跑 O1、W1。
-- **W5**（cpu，`world_asset.view`＋`world_asset.summary`）：測試的執行器讓 c、a、b 三個 id 的重載照這個順序完成、另一個 World 照 b、c、a 完成，各跑一個套用點 → 兩邊的 `AssetModified` 都是 a、b、c，兩個 World 的 `World::Summary` 相同；同一個 id 兩次重拉之間重載兩次 → 一筆；沒有換值的套用點 → 零筆；準備函式的第一份視圖、新的生命 → 零筆；監看關 → 零筆、摘要和沒有重載的 World 相同；`AssetModified` 的 id 集合恆等於同一個套用點的 `Modified()`；兩組不同的 id 的摘要不同（`HashValue` 寫了 id）。
+- **W5**（cpu，`world_asset.view`＋`world_asset.summary`）：兩個 Product（各自的 store 與 World），測試的執行器讓 c、a、b 三個 id 的重載在一邊照這個順序完成、另一邊照 b、c、a 完成，各跑一個套用點 → 兩邊的 `AssetModified` 都是 a、b、c，兩個 World 的 `World::Summary` 相同；同一個 id 兩次重拉之間重載兩次 → 一筆；沒有換值的套用點 → 零筆；準備函式的第一份視圖、新的生命 → 零筆；監看關 → 零筆、摘要和沒有重載的 World 相同；在重演的 schedule 掛一個讀 `AssetModified` 的 System → 啟動錯誤 RB-E8；`AssetModified` 的 id 集合恆等於同一個套用點的 `Modified()`；兩組不同的 id 的摘要不同（`HashValue` 寫了 id）。
 - **R2**（cpu，`render.extract`）：材質檔重載（store 的 `Reload` 換成參數不同的 JSON）：同一個 `MeshMaterial3d` 下一幀抽出新的參數、draw 數不變；遊戲 shader 重載：新的 `ShaderId`，舊的 id 在 `EndFrame` 後 `DataOf` 為空；圖、模型重載：新的 `TextureId`／`MeshId`，舊的被 `Release`（計數）；作者持有的圖、模型、shader 不受影響；新的 life 照舊放掉舊的（B2 前的案原樣通過）。
 - **G1**（gpu，`sdl_gpu.game_shader`，Lavapipe）：一個材質用處理過的遊戲 shader v1 畫出顏色 A；把它換成 v2（同一個 id、同一個 Handle，測試建置時處理好的兩個檔）重載 → 下一幀畫出顏色 B；後端的 loaded shader 數與 pipeline 數在放掉之後回到換之前的數。Mac 的 Metal 同一組（L1 的 macOS 只跑 cpu|shader，同 B2 的 G2）。
 - **M**：既有測試照過（`os.*`、`asset.*`、`world_asset.*`、`render.*`、`sdl_gpu.*`、`ui.*`、`object_fps_pvp.*`、`build.*`、`cmake.*`）；L1 的警告計數不增加（ON、OFF 兩個組態）；第 20.5 節的突變全部 killed。
 
-**兩種建置怎麼測**：**不加新的 L1 組態**。L1 每個平台本來就建兩個組態：`ci-<os>`（繼承 `test` → ON）跑 O1、W1～W3、W5、R1、R2、G1；同一個 job 的「Build and test core without the SDL Plugins」步驟（`.github/workflows/cross-platform.yml`，`cmake --preset core`，跑 `ctest`）→ OFF，跑 W4 與其餘既有的 core 測試。發版那一條（`build-and-validate` 的 release profile）明寫 OFF，在它的 configure log 看得到；不加新的守衛（`no-guards-against-misuse`）。
+**兩種建置怎麼測**（修訂 2 更正，第 20.11 節 B1）：ON＝`ci-<os>`（繼承 `test`，三平台）跑 O1、W1～W3、W5、R1、R2、G1。OFF＝「Build and test core without the SDL Plugins」步驟（`core` preset），但它**只在 Linux 跑**（`cross-platform.yml:199-201`），所以今天 L1 裡 OFF 只有 Linux；macOS、Windows 的 OFF 只在 `build-and-validate` 的 release profile（手動觸發的驗收）建。OFF 時和平台有關的只有 OS 層（原生後端不編、Apple 不連 `CoreServices`）——asset／world_asset 沒有 `#if`，Linux 驗到的就是它們。macOS、Windows 的 OFF 要不要進 L1 交使用者（Q-B3-4，第 20.10 節）。發版那一條明寫 OFF，在它的 configure log 看得到；不加新的守衛（`no-guards-against-misuse`）。
 
 **在哪台機器跑**（同 B2 的分工，`v8-arch-gyo2-linux-compute-render-b2-b4`）：建置、cpu、突變、Lavapipe 的 G1 在 Linux 主機（`~/Workspace/render-b3`，`VK_ICD_FILENAMES` 指 Lavapipe，`xvfb-run`）；inotify 的 O1、W1 也在這裡先跑。這台 Mac 跑 FSEvents 的 O1、W1 與 Metal 的 G1；Windows 的 `ReadDirectoryChangesW` 由 L1 驗。每次執行加逾時、跑完確認程序結束；證據放主 checkout 的 `build/evidence/v8-arch-gyo2-render-b3/`。
 
@@ -1582,43 +1609,53 @@ public:
 | asset 頁第 8 節「`AssetView` 告知用輪詢，不用 Kernel 的 `Message`」 | 換值的通知不讓同一個 World 狀態有兩種摘要 | World 裡多一種進摘要的紀錄（`AssetModified`） | 只在套用點送、照 id 排序、一個 id 一筆、和 `Modified()` 同一組；監看沒開時零筆 | W5（兩種完成順序同一個摘要；監看關時摘要不變）；`AssetView` 照舊不寫雜湊（既有 `summary:` 的案不動） | W5 與突變；asset 頁第 8 節的改前改後（使用者已看過，`-render-b3-change-plan`） |
 | `gyo_expect_os_links`（`tests/common/os/CMakeLists.txt:91-98`）與 os.md DI 3 | `GYO::OS` 只連 Base 與 OS 的系統函式庫，沒有第三方 | Apple 且 `GYO_FILE_WATCH=ON` 時清單多 `CoreServices` | `GYO_FILE_WATCH=OFF` 時清單照現在（OFF 的建置連到 `CoreServices` 就失敗） | 它仍是 OS 的系統 framework，DI 3 的字面本來就允許；`os_boundary_guard.py`、DI 4 的標頭檢查照跑 | 守衛的 diff 只多一個條件與一個名字 |
 | RD-6、RD-9 的「同一個素材以新的 life 再被要求時放掉舊的」（`[p2-image-new-life]` 等）、B2 的 `ShaderKey` | 舊值的 GPU 物件不留、不畫錯值 | 無 | 鍵多 `revision`：同一段生命換了值也放掉舊的 | 既有案的輸入與期待值不動（`revision` 都是 1）；R2 的新案 | diff 只在鍵與比較 |
-| AS-8 的件數等式 | 每個工作、請求都有去處 | 無 | 多 `reloads`、監看的等式 | 既有等式不變（重載的工作照舊進 `jobsQueued`） | 既有案的期待值不動 |
+| AS-8 的件數等式 | 每個工作、請求都有去處 | 引用等式裡的 `referenceCyclic` 可以減少（循環被重載解開時移回請求那一支；原本只會增加） | 多 `reloads`、監看的等式 | 既有等式不變（重載的工作照舊進 `jobsQueued`）；R1 的循環案守移回的那一筆 | 既有案的期待值不動 |
+| AS-13（依賴由 Engine 推出、結果和完成順序無關）與 `MarkCycles`「只標不解」 | 循環的判斷和完成順序無關 | Cyclic 的邊可以改回 Held（只在換值之後的重算） | 換值之後同樣要和完成順序無關（R1 的兩種完成順序） | 既有 `depend:` 的循環案不動（沒有重載時永遠不解） | 既有案的期待值不動；R1 新案 |
+| AS-5 的「不比生命序號與嘗試序號」 | store 的內容和完成順序、發佈切分無關 | 比較時多略過 `revision` | 無 | 既有 `equiv:` 的案不動（沒有重載時 `revision` 都是 1） | 條文多一個詞 |
+| os.md DI 6「OS 的 callback 只寫一個 lock-free 的 atomic」 | OS 的 callback 不做會失敗或阻塞的事、不丟例外過界 | `FileWatch` 的通知 callback 可以拿自己佇列的 mutex、配置記憶體（第 20.3 節第 2 點） | 全包 `try`／`catch (...)`、`noexcept`，失敗只設 atomic 的 `rescan` | signal 與 console 的 handler 照舊（既有 `ConsoleTests`、`WakeSignalTests` 不動）；O1 | 條文改寫只多 `FileWatch` 一項 |
+| os.md DI 8「只持有自己的 OS 資源；查詢不快取來做判斷」 | OS 層不替呼叫端保存會過時的事實 | `FileWatch` 持有執行緒、佇列與輪詢的上一輪戳記 | 那些只在 `FileWatch` 物件裡、解構就放掉（O1 的執行緒數）；`Stat` 等查詢照舊每次讀 OS | `WakeSignal` 的先例與它的守衛不動 | 條文改寫只多 `FileWatch` 一項 |
 
-沒有既有判定被刪掉；放寬的是 AS-10 (b) 與 asset 頁第 8 節的條文本身（前者原本就預留給熱重載，後者使用者選 C）與 Apple 的連結清單多一項。
+沒有既有判定被刪掉；放寬的是 AS-10 (b)、asset 頁第 8 節、AS-13 的循環只標不解、AS-5 的比較、os.md DI 6、DI 8 的條文，與 Apple 的連結清單多一項（上表各寫五點）。world_asset 多一條公開的連結 `GYO::OS`（沒有守衛列它的連結清單；寫在 asset 頁第 6 節）。
 
 ### 20.5 測試與突變
 
-- **測試**：新 `tests/common/os/FileWatchTests.cpp`（`os.file_watch`，O1、W4 的一案）；`tests/common/asset/StoreTests.cpp`（`asset.store`）加 R1；新 `tests/common/asset/WatchTests.cpp`（新群組 `asset.watch`，標籤 `cpu`，`TIMEOUT 60`）；`tests/common/world_asset/ViewTests.cpp`（`world_asset.view`）加 W2、W5；`ScenarioTests.cpp` 加 W3、W4 的一案；`SummaryTests.cpp`（`world_asset.summary`）加 W5 的摘要；`tests/common/render/PipelineWorldTests.cpp`（`render.extract`）加 R2；`plugins/sdl_gpu/tests/` 的 `game_shader` 加 G1。
-- **突變**：新 `tests/common/os/file_watch_mutations.json`、`tests/common/asset/reload_mutations.json`（asset、world_asset）、`tests/common/render/hot_reload_mutations.json`。改的條文：AS-10、新 AS-15、AS-8、asset 頁第 8 節、RD-6、RD-9、RD-19、os.md 新 DI 12、DI 3，共 9 條，**門檻 45**。預定約 38 個（每個寫出別的抓不到的錯）：
-  - OS（`FileWatch`）：不遞迴；rename 進來不報；溢位不設 `rescan`；`Auto` 不後備；同一路徑不合併；`Drain` 會阻塞；輪詢不看大小；解構不停執行緒；OFF 時仍編進原生後端（連結守衛抓）；OFF 時 `Open` 回成功。
-  - store：重載給新的生命（舊 Handle 變 `Queued`）；`revision` 不加；先完成的舊嘗試照樣發佈；重載失敗時清掉舊值；重載失敗時改成 `Failed`；重載失敗不記；成功不清上一次的失敗；先放舊邊再加新邊；對不是 `Loaded` 的 info 也排工作；戳記在讀檔之後才記；`reloadsIgnored` 不計。
-  - 監看（asset）：預設開著；事件一到就重載（不等套用點）；`rescan` 時不比戳記；不在 catalog 的路徑也重載；`Unsupported` 時不記 `Watch()`。
-  - 視圖：`Modified()` 列新的生命；`Modified()` 下一次重拉仍列；`AssetRef` 的 `Revision` 回 0。
-  - `AssetModified`：照完成順序寫（不排序）；每次重載一筆；新的生命也送；`HashValue` 不寫 id；準備函式也送。
-  - render：`ImageKey` 不比 `revision`；`ShaderKey` 不比 `revision`；`ModelMeshKey` 不比 `revision`。
-  - 超過 45 時先停下報數量與理由。
+- **測試**：新 `tests/common/os/FileWatchTests.cpp`（`os.file_watch`，O1、W4 的一案）；`tests/common/asset/StoreTests.cpp`（`asset.store`）加 R1；新 `tests/common/world_asset/WatchTests.cpp`（新群組 `world_asset.watch`，標籤 `cpu`，`TIMEOUT 60`；要真的 `WorkerPool` 與套用點，放 world_asset——`gyo_asset_tests` 只連 `GYO::Asset`，AS-3）；`tests/common/world_asset/ViewTests.cpp`（`world_asset.view`）加 W2、W5；`ScenarioTests.cpp` 加 W3、W4 的一案；`SummaryTests.cpp`（`world_asset.summary`）加 W5 的摘要；`tests/common/render/PipelineWorldTests.cpp`（`render.extract`）加 R2；`plugins/sdl_gpu/tests/` 的 `game_shader` 加 G1。
+- **突變**（修訂 2 重排，第 20.11 節 B6）：每個目錄一個檔——`tests/common/os/file_watch_mutations.json`、`tests/common/asset/reload_mutations.json`、`tests/common/world_asset/reload_mutations.json`、`tests/common/render/hot_reload_mutations.json`（突變在 Linux 主機跑，OFF 的那幾個在 Linux 的 OFF 建置跑）。改的條文：AS-5、AS-8、AS-10、AS-13、新 AS-15、asset 頁第 8 節、RD-6、RD-9、RD-19、os.md 新 DI 12、DI 3、DI 6、DI 8，共 13 條，**門檻 65**。預定 42 個（每個寫出別的抓不到的錯）：
+  - OS（`FileWatch`，11）：不遞迴；rename 進來不報；同一路徑不合併；`Drain` 會阻塞；輪詢不看大小；解構不停執行緒（`/proc/self/task`）；OFF 時 `Open` 回成功；檔案系統的判法結果不用（網路磁碟照樣原生）；`NotFound` 也改用輪詢；inotify 的新目錄不掃；監看死掉不報 `failure`。
+  - store（13）：重載給新的生命（舊 Handle 變 `Queued`）；`revision` 不加；先完成的舊嘗試照樣發佈；重載失敗時清掉舊值；重載失敗時改成 `Failed`；重載失敗不記；成功不清上一次的失敗；先放舊邊再加新邊；沒有 info 也排工作；`reloadsIgnored` 不計；`Loading` 中的改動不再排；`Failed` 的不重判；循環解開不改回持有。
+  - 監看（world_asset，6）：預設開著；事件一到就重載（不等套用點）；`rescan` 時不比戳記；重掃的結果當場 `Reload`（不等下一個套用點）；不在 catalog 的路徑也重載；開不起來不記 `Watch()`。
+  - 視圖（4）：`Modified()` 列新的生命；下一次重拉仍列；沒有重拉時不清；`AssetRef` 的 `Revision` 回 0。
+  - `AssetModified`（5）：照完成順序寫（不排序）；每次重載一筆；新的生命也送；`HashValue` 不寫 id；準備函式也送。
+  - render（3）：`ImageKey`、`ShaderKey`、`ModelMeshKey` 各不比 `revision`。
+  - **不做成突變、靠審查的**（在突變主機上殺不掉，硬留會讓「全部 killed」做不到）：溢位不設 `rescan`（Linux 觸發不了，Windows 的案在 L1）；戳記在讀檔之後才記（外面分不出先後）；OFF 時仍編進原生後端（Linux 的 inotify 不多連任何函式庫，連結守衛只在 Apple 抓得到——Q-B3-4 選 B 或 C 時由 L1 的 macOS 抓）。
+  - 超過 65 時先停下報數量與理由。
 - **既有突變**（D184）：find 落在本批改過的行的全部重跑（asset 的 `as-store-complete-ignores-life`、`as-store-cancel-uncounted`、`as-store-edge-holds-nothing`、`aw-apply-mid-frame`、`aw-view-life`；OS 的 `guard_mutations.json` 裡連結清單的；render 的 `[p2-image-new-life]` 一帶、B2 的 `shader_asset_mutations.json` 裡 `RenderShaders` 的鍵與 `EndFrame`）；find 對不到的照新程式改寫 find（守的性質不變），結果記在 dev_log。
 
 ### 20.6 DI 定稿
 
 - **AS-10 (b)**（改寫）：綁定只有 store 換。一段生命的第一個值在第一次完成時發佈；之後只有重載（`Reload`）能在**同一段生命**裡換值，每次 `revision` 加一；工作的結果只在（生命序號、嘗試序號）都是最新時發佈。值本身照 (a) 不可變。
-- **AS-15 熱重載**（新）：store 可以重載活著、`Loaded` 的項目：狀態留 `Loaded`、舊值照讀，成功時換值並換依賴邊（先加新邊、再放舊邊），失敗時只記重載失敗；不連鎖重載父項。監看是 `AssetWatchOptions`（預設關），經 OS 層的 `FileWatch`；改動**只在套用點拉**，路徑照 catalog 對到 entry；`rescan` 時以讀檔前記下的（修改時間、大小）比；`FileWatch` 開不起來照常執行、記在 `Watch()`。World 在套用點看到新值（AS-4）。換值的通知有兩種、作者選用：`AssetView::Revision`／`Modified()`（不會漏）與 Kernel 的 `Message` `AssetModified{id}`（只在套用點送、同一次重拉照 id 排序、每個 id 一筆、和 `Modified()` 同一組、有 `HashValue`）；`ReloadFailures()` 給重載失敗。守衛：`asset.store`（R1）、`asset.watch`（W1）、`world_asset.view`（W2、W5）、`world_asset.scenario`（W3、W4）、`world_asset.summary`（W5）；突變 `reload_mutations.json`。
+- **AS-15 熱重載**（新）：store 的 `Reload` 照狀態分：`Loaded` 的排工作、狀態留 `Loaded`、舊值照讀，成功時換值並換依賴邊（先加新邊、再放舊邊；循環被解開的邊改回持有），失敗時只記重載失敗；`Queued`／`Loading` 的在完成後當場再排一次；`Failed` 的重判；不連鎖重載父項。每個工作讀檔前經 IO 記（修改時間、大小）。監看是 `AssetWatchOptions`（預設關、Product 一份），`FileWatch` 由 world_asset 持有；改動**只在套用點拉**，路徑照 catalog 對到 entry；`rescan` 時在執行器上比戳記，結果在下一個套用點才重載；`FileWatch` 開不起來或死掉照常執行、記在 `Watch()`。World 在套用點看到新值（AS-4）。換值的通知有兩種、作者選用：`AssetView::Revision`／`Modified()`（不會漏）與 Kernel 的 `Message` `AssetModified{id}`（只在套用點送、同一次重拉照 id 排序、每個 id 一筆、和 `Modified()` 同一組、有 `HashValue`）；`ReloadFailures()` 給重載失敗。守衛：`asset.store`（R1）、`world_asset.watch`（W1）、`world_asset.view`（W2、W5）、`world_asset.scenario`（W3、W4）、`world_asset.summary`（W5）；突變 `tests/common/asset/reload_mutations.json`、`tests/common/world_asset/reload_mutations.json`。
 - **AS-8**（補）：`reloads == reloadsQueued + reloadsIgnored`；重載的工作照舊在 `jobsQueued` 的等式裡。
 - **asset 頁第 8 節**（改）：照使用者看過的改後全文（同一個 PR 已改）。
-- **os.md DI 12 `FileWatch`**（新）：一個對外介面遞迴監看一個目錄；原生後端（inotify、FSEvents、`ReadDirectoryChangesW`）為主、輪詢為後備（`Auto`），`Backend()` 照實回報；原生的執行緒只把改動放進自己的佇列、不呼叫回呼，呼叫端以不阻塞的 `Drain` 決定什麼時候拉；同一路徑兩次 `Drain` 之間只留一筆；事件遺失時報 `rescan`；`GYO_FILE_WATCH=OFF` 時原生與輪詢都不編進去，`Open` 回 `Unsupported`。守衛：`os.file_watch`（O1、W4）；突變 `file_watch_mutations.json`。
+- **os.md DI 12 `FileWatch`**（新）：一個對外介面遞迴監看一個目錄；原生後端（inotify、FSEvents、`ReadDirectoryChangesW`）為主、輪詢為後備（`Auto`：原生收不到事件的檔案系統、或原生這條路開不起來），`Backend()` 照實回報；監看死掉在 `Drain` 的 `failure` 回報；原生的執行緒只把改動放進自己的佇列、不呼叫回呼，呼叫端以不阻塞的 `Drain` 決定什麼時候拉；同一路徑兩次 `Drain` 之間只留一筆；事件遺失時報 `rescan`；`GYO_FILE_WATCH=OFF` 時原生與輪詢都不編進去，`Open` 回 `Unsupported`。守衛：`os.file_watch`（O1、W4）；突變 `file_watch_mutations.json`。
 - **os.md DI 3**（補）：Apple 且 `GYO_FILE_WATCH=ON` 時 `GYO::OS` 另連 `CoreServices`（FSEvents）。
+- **os.md DI 6、DI 8**（改寫）：照第 20.4 節的表（`FileWatch` 的通知 callback 全包、失敗只設 atomic；`FileWatch` 是持有狀態的監看物件）。
+- **AS-5**（補）：比較時也略過 `revision`。**AS-13**（補）：循環的邊在換值之後的重算裡可以改回持有，計數移回請求那一支。
 - **RD-6、RD-9、RD-19**（補）：素材的保留（貼圖、模型網格、遊戲 shader）以（id、life、revision）為鍵；同一個素材的鍵換了，舊的放掉。守衛：`render.extract`（R2）、`sdl_gpu.game_shader`（G1）；突變 `hot_reload_mutations.json`。
 - asset 頁 RC-AS4 的前一半（熱重載）在本批解；`#label`（子 asset）與「解碼中途要拿依賴的值」照留。
 
 ### 20.7 RC
 
-- **RC-B3-1**：掛載點（網路磁碟、Docker／WSL）上原生開得起來但不送事件，作者忘了指定 `Polling` 而出事 → `Auto` 自動偵測這種檔案系統、改用輪詢（查 notify 與各平台的判法）。
+- **RC-B3-1**：判法沒認出來的檔案系統（新的虛擬化掛載）上原生開得起來但不送事件 → 判法的表加一項；今天作者以 `Polling` 指定。
 - **RC-B3-2**：輪詢後備與重掃以修改時間比，精度粗的檔案系統（FAT、HFS+ 的秒）漏掉「大小相同、同一秒內換」的改動 → `FileStatus` 加檔案的身分（inode／file id；原子替換一定換身分）。
 - **RC-B3-3**：某個 loader 要在解碼中途讀別的值或別的檔（RC-AS4 的後一半）→ 父項跟著依賴重載（Bevy 的 loader dependents）。
 - **RC-B3-4**：作者要在遊戲裡手動重載（除錯鍵、編輯器）→ `AssetRequests` 加 `Reload(handle)`。
 - **RC-B3-5**：catalog 本身要熱重載（開發中加新的項目、改 id）→ 重讀 catalog、新的 entry 進 store；今天改 catalog 要重開產品。
 - **RC-B3-6**：重載時建 pipeline 的停頓在開發時造成困擾 → 背景建 shader／pipeline，好了再換 id（Bevy 的 pipeline cache 非同步建）。
 - **RC-B3-7**：讀者要 `Added`、`Removed`、`LoadedWithDependencies` 這類事件（Bevy 的 `AssetEvent` 其餘幾種）→ 照 `AssetModified` 的規則（套用點、照 id 排序）加。
+- **RC-B3-8**：一個套用點換值超過 `AssetModified` 的容量（1024）成為實際的情況（整批重新組裝）→ 容量改成 `AssetOptions` 的設定。
+- **RC-B3-9**：同一個產品裡權威／回滾的 World 不要看到換值、其他 World 要 → 監看或換值以 World 為單位開（今天是 Product 一份）。
+- **RC-B3-10**：`RenderShaders` 的格子只增不減，開發時重載次數多到表的成本看得出來 → 放掉的格子回收（id 照舊不重用）。
 
 ### 20.8 停止條件
 
@@ -1626,14 +1663,14 @@ public:
 - 某個平台的原生 API 報不出原子替換（rename 進來）或檔案層級的事件 → 停下回報實測與出處，不在那個平台改用輪詢充數。
 - 溢位（`rescan`）在某個平台的測試裡觸發不了 → 照實回報那個平台的判定少一案，不加只給測試用的旋鈕（除非使用者同意）。
 - 實作需要改 Kernel、orchestration、`FileWatch` 以外的 OS 層公開介面、組裝（#399 的機制），或 object_fps_pvp 的程式 → 停下回報。
-- 要新增 L1 組態才驗得到 OFF → 停下交主會話（`ci` 的改動不在本批）。
+- macOS、Windows 的 OFF 照 Q-B3-4 的決定做；選 A 以外時，`cross-platform.yml` 的改動在本批、照那個選項的範圍，超出就停下交主會話。
 - 「同一段生命裡換值」讓 AS-5、AS-11 的既有守衛必須改期待值才能過 → 停下，照第 20.4 節的表寫五點交使用者。
 - 第 20.4 節的表以外，有既有判定要放寬或刪掉 → 停下寫五點。
 - O1、W1 在某個平台上靠 CTest 的逾時才結束 → 停下回報實測，不加 sleep、不放寬判定。
 - L1 的警告計數因本批增加，或 `core`（OFF）那一步失敗，而且不是能直接修的 → 停下回報。
 - render 以外還有以（id、life）為鍵的保留（`world_ui` 的字型已知，第 20.9 節）→ 列出、交主會話，不在本批改。
 - 突變超過 45 個 → 停下報數量與理由。
-- 時間：估 **32～46 h**（原 14～20 h；多出的是 OS 層三個原生後端與輪詢後備、`GYO_FILE_WATCH` 的兩種建置、`AssetModified` 與它的決定性；使用者 2026-12-01 已知悉，`-render-b3-change-plan`），超過 1.5 倍（69 h）或單一問題超過 2 小時 → 停下回報（`time-box-and-decision-gate`）。
+- 時間：估 **38～54 h**（原 14～20 h；32～46 h 是使用者 2026-12-01 知悉的（`-render-b3-change-plan`）；修訂 2 再加 6～8 h：檔案系統的判法、inotify 的新目錄與監看死掉、載入中的改動、循環解開。修訂 2 的估時隨動工前核准一起交），超過 1.5 倍（81 h）或單一問題超過 2 小時 → 停下回報（`time-box-and-decision-gate`）。
 
 ### 20.9 不做
 
@@ -1652,4 +1689,42 @@ public:
 
 **卡片判、和 Bevy 不同的、供知悉**（可推翻）：重載失敗時狀態留 `Loaded`、舊值照讀（Bevy 改成 `Failed`、值也留著）；不連鎖重載父項（RC-B3-3）；作者的 System 沒有手動重載的入口（RC-B3-4）；render 的三個保留都跟著換（不只 shader）；不去抖動（stage 原子替換＋套用點合併）；`GYO_FILE_WATCH` 的名字跟著 OS 層的機制、OFF 時 `Open` 回 `Unsupported`（不拿掉標頭）；macOS 用 FSEvents（DI 3 的連結清單多 `CoreServices`；比過 kqueue）；`AssetView::TypeOf`。重新處理由建置命令做是已定的（第 4.6 節、asset 處理第 4.8 節），不是本批的題。
 
-**動工前核准**：待使用者在主會話核准（本節的四項決定都不是動工前核准）。
+**修訂 2 加的卡片判**（敵對式檢查之後，第 20.11 節；可推翻）：`Auto` 先判檔案系統（網路磁碟、9P、FUSE、virtiofs 用輪詢）；os.md DI 6、DI 8 的字面放寬（`FileWatch` 的通知 callback 全包、只設 atomic；`FileWatch` 是持有狀態的監看物件）；第一次載入還在路上時改了檔，完成後當場再排一次重載；`Failed` 的項目檔出現後重判；循環被重載解開時邊改回持有（AS-13）；重掃的結果下一個套用點才重載；`Modified()` 沒重拉時清空；監看是 Product 一份（帶權威、回滾 World 的產品開了＝接受判定內容中途換，RC-B3-9）；world_asset 多連 `GYO::OS`；三個在突變主機上殺不掉的突變改成靠審查。
+
+**還要你定的（修訂 2 新增）**：
+
+5. **Q-B3-4 OFF 的建置在 macOS、Windows 怎麼驗**（Q-B3-2 B 的「開、關兩種建置都要測」；敵對式檢查查到 L1 的 `core` 那一步只在 Linux 跑，`cross-platform.yml:199-201`）：
+   - **A 維持現狀**：L1 裡 OFF 只有 Linux；macOS、Windows 的 OFF 只在 `build-and-validate` 的 release profile（手動觸發的驗收）建。`cross-platform.yml` 不改。代價：Apple 的「OFF 不連 `CoreServices`」與 Windows 的 OFF 平時沒有人建，壞了要到發版驗收才知道。
+   - **B 讓 `core` 那一步三平台都跑**：拿掉 `runner.os == 'Linux'`。OFF 在三平台都是完整的建置與測試。代價：macOS、Windows 各多一次完整的 core 建置與測試（CI 時間），而且那一步帶著 SDL Plugin 的移除檢查，在 macOS、Windows 上能不能照跑〔未確認〕，要先試。
+   - **C（建議）在 `ci-<os>` 的 macOS、Windows job 加一個小的 OFF 建置**：只 configure `GYO_FILE_WATCH=OFF`、只建 `gyo_os` 與 OS 的測試，跑 `os.file_watch` 的 OFF 案與連結守衛。OFF 時和平台有關的只有 OS 層（asset／world_asset 沒有 `#if`，Linux 的 OFF 已經驗到），所以只驗 OS 層就夠，成本是兩個平台各多一個很小的建置。
+
+**動工前核准**：待使用者在主會話核准（Q-B3-1～3 與「照清單改」都不是動工前核准）；Q-B3-4 與修訂 2 的估時 38～54 h 隨核准一起定。
+
+### 20.11 修訂 2：敵對式檢查之後（2026-12-01）
+
+敵對式檢查（Opus／high，脈絡分離：只給本節與 HANDOFF 的 `-render-b3-q1`～`-q3`、`-render-b3-change-plan`；可讀程式與 Bevy、Godot 的原始碼核對引用）：Blocker 6、Should 12、Nit 8。報告的全文在本卡的對話裡（宣告階段沒有證據目錄）。逐項處理：
+
+| 指摘 | 處理 |
+|---|---|
+| B1 L1 的 `core`（OFF）只在 Linux 跑，宣告寫成三平台 | 採用：第 20.4 節「兩種建置怎麼測」照實改寫；macOS、Windows 怎麼驗交使用者（Q-B3-4） |
+| B2 os.md DI 6（OS callback 只寫 atomic）、DI 8（不快取來做判斷）被放寬卻沒寫進改判定的檢證 | 採用：第 20.3 節第 2 點寫明怎麼放寬、FSEvents 的 callback 全包只設 atomic；第 20.4 節的表各寫五點；DI 改寫列進第 20.6 節 |
+| B3 使用者的條件 1（網路磁碟、Docker／WSL 用輪詢）只做了「開原生失敗才後備」，掛載上原生開得起來卻收不到事件 | 採用：`Auto` 先以 `statfs`／`GetDriveTypeW` 判檔案系統（第 20.3 節第 2 點）；O1 加判法的案；RC-B3-1 縮成「判法沒認出來的」 |
+| B4 第一次載入還在路上時改了檔，事件被當成 `watchIgnored`，值一直是舊的；`Failed` 的也永遠不重試 | 採用：`Reload` 照狀態分（第 20.3 節第 1 點）；R1 加兩案；突變加兩個 |
+| B5 重載解開循環時沒有設計（`MarkCycles` 只標不解），AS-13、AS-8 受影響 | 採用：邊改回持有、計數移回（第 20.3 節第 1 點）；第 20.4 節的表加 AS-13、AS-8 的放寬面；R1 加循環案 |
+| B6 幾個預定的突變在突變主機上殺不掉 | 採用：重排成 42 個（第 20.5 節）；殺不掉的三個改成靠審查並寫明理由；「解構不停執行緒」改以 `/proc/self/task` 驗；「`Auto` 不後備」換成判法與 `NotFound` 的兩個 |
+| S W1 放 `asset` 會破 AS-3（`gyo_asset_tests` 只連 `GYO::Asset`） | 採用：改成 `world_asset.watch` |
+| S asset 直接呼叫 `OS::Stat` 繞過 IO；`FileWatchBackend` 進 asset 的選項會多連結 | 採用：戳記經 IO 的 `NativeFileSystem::Stat`；`FileWatch` 只在 world_asset，world_asset 多公開連 `GYO::OS`（寫明） |
+| S OS 層沒有「開執行緒」的型別、沒有列目錄 | 採用：原生後端用 `std::thread`；輪詢在 OS 層裡用 `std::filesystem`（DI 2 只管 OS 層以外） |
+| S `Auto` 哪些錯改用輪詢沒寫；`NotFound` 若改用輪詢會和 O1 矛盾 | 採用：只對原生這條路的失敗改用輪詢（第 20.3 節第 2 點） |
+| S inotify 不遞迴、遮罩、`ENOSPC`；FSEvents 的符號連結；目錄 rename 進來 | 採用：第 20.3 節第 2 點「各後端的細節」；O1 加案 |
+| S `Open` 之後監看死掉沒有回報管道 | 採用：`FileWatchDrain::failure`；記在 `Watch()` |
+| S 重掃之後在哪裡 `Reload` 沒寫；每個工作都要記戳記 | 採用：結果交回 world_asset、下一個套用點才重載；每個工作都記 |
+| S 沒有重拉時 `Modified()` 要清空 | 採用：寫明；突變加一個 |
+| S 監看是 Product 一份，權威／回滾的 World 也看到換值；回滾裡讀 `AssetModified` 撞 RB-E8 | 採用：寫明限制與 RB-E8（第 20.3 節第 3、4 點）；W5 加 RB-E8 的案；一個 World 一個開關是 RC-B3-9 |
+| S「摘要和沒有這個功能時相同」不對（登記 message 本身改變摘要與指紋） | 採用：改成「只差在多登記一個 message 型別，Client 與 Match 一致」 |
+| S 監看的件數沒有等式；AS-5 要略過 `revision` | 採用：`watchChanges` 的等式（第 20.3 節第 3 點）；AS-5 列進表 |
+| S 模型網格換的那一幀可能少畫；`RenderShaders` 只增不減 | 採用：寫明（第 20.3 節第 6 點）；RC-B3-10 |
+| N Bevy 建 watcher 失敗是 panic、不是警告 | 採用：第 20.1 節的表與偏離表 |
+| N Bevy 也有不會漏的 `AssetChanges` | 採用：第 20.1 節的表 |
+| N 突變的數目、每個目錄一個檔、W5 要兩個 Product、`src/sys/linux` 也給其他平台用、B2 的 head、`AssetModified` 的容量 | 採用：各處照改（第 20.5 節、W5、第 20.3 節第 2 點、讀的版本、RC-B3-8） |
+| 檢查者沒查的（Bevy `server/mod.rs:1895-1905`、`assets.rs:440-451,680-687,704-724`、`pipeline_cache.rs`；notify 的〔知〕；`MoveFileEx` 對開著 `FILE_SHARE_DELETE` 的檔） | 卡片寫宣告時讀過前兩組 Bevy 的行（第 20.1 節）；notify 照舊標〔知〕；`MoveFileEx` 的那一點實作時在 Windows 的 W1 驗（原子替換的案） |
