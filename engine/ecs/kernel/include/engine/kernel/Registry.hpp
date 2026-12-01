@@ -27,7 +27,7 @@
 // v8-arch-gyo2-kernel-subtract-structure 3.2): Register opens a Registrar for
 // one owner, hands it to a build callable and closes it when the callable
 // returns; BuildPlans resolves what was registered, runs every startup check,
-// builds one Plan per schedule (Scheduler.cpp) and the fingerprints, and raises
+// builds one Plan per schedule (Scheduler.cpp), and raises
 // the version. Every startup error is collected and returned at once (spec
 // D.2, D-5). The first round writes the tables directly (version 0); after the
 // first successful BuildPlans, a round writes a
@@ -64,12 +64,12 @@ class Registry;
 // value it compares with (bevy_ecs/src/schedule/condition.rs:728); here only that
 // one fixed value, never state. The value's hash is part of the condition's
 // identity, so two Worlds whose conditions have one name and other values have
-// other fingerprints. The value's HashValue is the author's: one that writes
+// other consistency fingerprints (authority Module). The value's HashValue is the author's: one that writes
 // nothing gives every value one identity.
 class ConditionRef {
 public:
     [[nodiscard]] const std::string& Name() const noexcept { return name_; }
-    // What the fingerprints take: the name, and with a value "name=<its hash, 16 hex digits>".
+    // What a fingerprint takes: the name, and with a value "name=<its hash, 16 hex digits>".
     [[nodiscard]] std::string Identity() const;
     [[nodiscard]] Detail::ResolveFn Resolver() const noexcept { return resolve_; }
     // The condition's function, to tell which function a condition is (each Fn has one); it needs the condition's value
@@ -186,8 +186,7 @@ struct RegistryData;
 
 // Who registers (the orchestration layer gives it; declaration 3.2): the kernel
 // only stores it, compares two for equality and prints the name. The first
-// Register of each owner fixes its place in the owner list of the Registry
-// fingerprint.
+// Register of each owner fixes its place in the owner list.
 struct RegistrationOwner {
     std::string name;
     std::uint32_t seq = 0;
@@ -497,7 +496,7 @@ struct AccessSet {
     std::vector<ComponentId> deferredWrites;
     // The part of deferredWrites that can add a cell: CommandsFor inserts and
     // bundle components, not removes. Only these make a sync point fill a
-    // component (Registrar::InitialValue); not hashed in the fingerprints.
+    // component (Registrar::InitialValue).
     std::vector<ComponentId> deferredInserts;
     std::vector<SetId> setReads;
     // Component and resource ids of the extract source Registry.
@@ -505,7 +504,7 @@ struct AccessSet {
     // The components and resources an ExclusiveWorld<Writes<T...>> lists
     // (DI-KS 1; components too since v8-arch-gyo2-authority-rollback step 2,
     // authority declaration 5.8): an annotation for the authority Module to
-    // read; not a write, no conflict. In the Registry fingerprint.
+    // read; not a write, no conflict.
     std::vector<AccessKey> annotatedWrites;
     bool changeFilters = false;
     bool local = false;
@@ -639,6 +638,31 @@ struct SetInfo {
     std::string owner;
 };
 
+// One effect (Registrar::Effect), indexed by EffectId. Effect 0 is the kernel's
+// Diagnostics (spec S-8): no System declares it by name; DiagnosticsWriter<T>
+// marks the access set instead.
+struct EffectInfo {
+    std::string name;
+    std::string owner;
+};
+
+// One named component set (Registrar::NamedSet; spec S13), indexed by SetId.
+// Its members: FrozenRegistry::SetMembers.
+struct NamedSetInfo {
+    std::string name;
+    std::string owner;
+};
+
+// One relationship (Registrar::Relationship<R> and the kernel's ChildOf; DI-KS
+// 29, 34), in the order of the relationship table: ChildOf first, then the
+// order the sync point applies them in.
+struct RelationshipInfo {
+    ComponentId source;
+    ComponentId target;
+    OnTargetDespawn onTargetDespawn;
+    SourcesPerTarget sources;
+};
+
 // Where an edge of a schedule's resolved order comes from (FrozenRegistry::OrderGraph).
 enum class OrderSource : std::uint8_t {
     // Stage order alone (through stage ends).
@@ -722,13 +746,11 @@ public:
     [[nodiscard]] std::span<const OrderEdge> OrderGraph(std::string_view schedule) const noexcept;
     // Members of a named set (spec S13), in registration order of the members.
     [[nodiscard]] std::vector<ComponentId> SetMembers(SetId set) const;
-
-    // Fingerprints (spec C.2 point 5, H-4, J-18, J-20). Each carries its
-    // format version; see Fingerprint.cpp for the exact bytes hashed.
-    [[nodiscard]] Fingerprint RegistryFingerprint() const;
-
-    // Text report of every Plan (Plan.hpp ExportPlans).
-    [[nodiscard]] std::string ExportPlans() const;
+    [[nodiscard]] std::span<const EffectInfo> Effects() const noexcept;
+    [[nodiscard]] std::span<const NamedSetInfo> NamedSets() const noexcept;
+    // The resource declared with Registrar::Allotter<T>(); none when no owner declared one.
+    [[nodiscard]] std::optional<ResourceId> Allotter() const noexcept;
+    [[nodiscard]] std::span<const RelationshipInfo> Relationships() const noexcept;
 
 
 private:
@@ -774,7 +796,7 @@ public:
         return {};
     }
 
-    // Step 2. Ok: the version +1, the Plans and fingerprints are built again;
+    // Step 2. Ok: the version +1, the Plans are built again;
     // the Worlds made from this Registry attach the next time they are used.
     // With nothing registered since the last BuildPlans: nothing happens, the
     // version stays. Err: every startup error at once; the round is dropped and

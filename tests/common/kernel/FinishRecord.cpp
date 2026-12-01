@@ -12,6 +12,7 @@
 // "before" the next one.
 
 #include "engine/kernel/Kernel.hpp"
+#include "RegistryFingerprint.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -23,6 +24,7 @@
 namespace {
 
 using namespace GYO::Kernel;
+using GYO::Test::Kernel::RegistryFingerprintOf;
 
 template <int N>
 struct Column {
@@ -89,7 +91,7 @@ int main() {
         }
         const double elapsed = std::chrono::duration<double, std::milli>(end - start).count();
         ms.push_back(elapsed);
-        const std::string text = registry.Frozen().RegistryFingerprint().Text();
+        const std::string text = RegistryFingerprintOf(registry.Frozen());
         if (!fingerprint.empty() && text != fingerprint) {
             std::printf("fingerprint changed between runs\n");
             return 1;

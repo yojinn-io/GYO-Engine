@@ -85,7 +85,7 @@ set(GYO_KERNEL_J_ENTRIES
 foreach(entry IN LISTS GYO_KERNEL_J_ENTRIES)
     add_test(NAME kernel.${entry} COMMAND gyo_kernel_tests "--test-case=${entry}:*")
 endforeach()
-# Everything else in the executable (the Plan export and its dataflow ratio),
+# Everything else in the executable (cases not named by a J entry),
 # plus the J-18 link-order run.
 add_test(NAME kernel.others COMMAND gyo_kernel_tests "--test-case-exclude=J-*,relationship:*")
 # ChildOf and Children (kernel DI-KS 29 to 33; declaration v8-arch-gyo2-kernel-relationship 12.1).

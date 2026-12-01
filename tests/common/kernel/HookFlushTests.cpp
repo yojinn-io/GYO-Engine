@@ -12,6 +12,7 @@
 // the schedule that runs is never the first one (a wrong "first queue" fails).
 
 #include "WorldTestSupport.hpp"
+#include "RegistryFingerprint.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -506,14 +507,14 @@ TEST_CASE("J-54: a System's write of the hook round limit counts from the next R
     }
 }
 
-TEST_CASE("J-54: the schedule's limit is in the Plan and C fingerprints; versions") {
+TEST_CASE("J-54: the schedule's limit is in its Plan and in the Registry fingerprint (test side)") {
     auto build = [](Limits limits) {
         return Finish({{"test", [limits](Registrar& r) {
                             Base(r, limits);
                             r.AddSystem<&ZoneCReadsPos>(Put("ZoneCReadsPos", "Tick", "A"));
                         }}});
     };
-    auto planOf = [](const Built& built, const char* schedule) { return built.registry->Frozen().PlanOf(schedule)->fingerprint; };
+    auto planOf = [](const Built& built, const char* schedule) { return PlanFingerprintOf(*built.registry->Frozen().PlanOf(schedule)); };
     const Built none = build({});
     KERNEL_REQUIRE_OK(none);
     Limits tick5;
@@ -530,19 +531,16 @@ TEST_CASE("J-54: the schedule's limit is in the Plan and C fingerprints; version
     const Built e5 = build(early5);
     // A schedule's limit is in its Plan and in the Registry fingerprint.
     CHECK(planOf(t5, "Tick") != planOf(none, "Tick"));
-    CHECK(t5.registry->Frozen().RegistryFingerprint() != none.registry->Frozen().RegistryFingerprint());
+    CHECK(RegistryFingerprintOf(t5.registry->Frozen()) != RegistryFingerprintOf(none.registry->Frozen()));
     // The same for another schedule.
     CHECK(planOf(e5, "Early") != planOf(none, "Early"));
-    CHECK(e5.registry->Frozen().RegistryFingerprint() != none.registry->Frozen().RegistryFingerprint());
+    CHECK(RegistryFingerprintOf(e5.registry->Frozen()) != RegistryFingerprintOf(none.registry->Frozen()));
     // The value, not only its presence; "not declared" is not the default value.
     CHECK(planOf(t5, "Tick") != planOf(t6, "Tick"));
     CHECK(planOf(t8, "Tick") != planOf(none, "Tick"));
-    CHECK(planOf(none, "Tick").version == 8U);
-    CHECK(none.registry->Frozen().RegistryFingerprint().version == 9U);
-    const std::string report = t5.registry->Frozen().ExportPlans();
-    CHECK(report.find("gyo.kernel.plans 7") == 0);
-    CHECK(report.find("  hook-round-limit 5\n") != std::string::npos);
-    CHECK(report.find("  hook-round-limit default\n") != std::string::npos);
+    // The Plan carries the declared value; a schedule that declares none has none.
+    CHECK(t5.registry->Frozen().PlanOf("Tick")->hookRoundLimit == std::optional<std::uint32_t>{5U});
+    CHECK_FALSE(t5.registry->Frozen().PlanOf("Early")->hookRoundLimit.has_value());
 }
 
 TEST_CASE("J-54: at the limit: Err F-12 once, the World interrupted, the rest not applied, the hooks named") {
@@ -913,9 +911,9 @@ TEST_CASE("J-54: KernelSettings removed between two Runs: the next Run uses the 
                                                 << Text(eight));
 }
 
-// hf-c-fp-eight-as-unset, hf-plan-fp-value-shifted, hf-c-fp-value-shifted, hf-registry-fp-schedule-field-when-declared,
-// hf-export-limit-line-moved. The three texts are fixed values (the same on the L1 platforms: fixed-width types only).
-TEST_CASE("J-54: a declared limit's fingerprints are fixed values; a declared 8 is not 'not declared' in the C fingerprint") {
+// The two texts are fixed values (the same on the L1 platforms: fixed-width types only); the fingerprints are the
+// kernel tests' own (RegistryFingerprint.hpp).
+TEST_CASE("J-54: a declared limit's fingerprints are fixed values") {
     auto build = [](Limits limits) {
         return Finish({{"test", [limits](Registrar& r) {
                             Base(r, limits);
@@ -930,13 +928,10 @@ TEST_CASE("J-54: a declared limit's fingerprints are fixed values; a declared 8 
     tick8.tick = 8U;
     const Built t5 = build(tick5);
     const Built t8 = build(tick8);
-    CHECK_MESSAGE(t5.registry->Frozen().PlanOf("Tick")->fingerprint.Text() == "8:9e9f1eeabb8adadea081c9b457fba880ca1fa9df1b956783177576323485e1c6",
-                  "J-54: Plan fingerprint of a declared limit of 5: " << t5.registry->Frozen().PlanOf("Tick")->fingerprint.Text());
-    CHECK_MESSAGE(t5.registry->Frozen().RegistryFingerprint().Text() == "9:c00dc0102d9f5363fa97b85e8997b4759c73aadda1c5ef63e09028a22ae8435f",
-                  "J-54: Registry fingerprint of a declared limit of 5: " << t5.registry->Frozen().RegistryFingerprint().Text());
-    const std::string report = t5.registry->Frozen().ExportPlans();
-    CHECK_MESSAGE(report.find("  hook-round-limit 5\n  fingerprint 8:") != std::string::npos,
-                  "J-54: the export's hook-round-limit line is not right before the fingerprint line");
+    CHECK_MESSAGE(PlanFingerprintOf(*t5.registry->Frozen().PlanOf("Tick")) == "2e0e7de111f7f53224f6baed1c15c8dea6b1bf641d783d452675bbc2825bd0ff",
+                  "J-54: Plan fingerprint of a declared limit of 5: " << PlanFingerprintOf(*t5.registry->Frozen().PlanOf("Tick")));
+    CHECK_MESSAGE(RegistryFingerprintOf(t5.registry->Frozen()) == "66bbdc8b528b80612b670d6d75c13f03794756c7f4afb2e1e48ef9030a5aba2d",
+                  "J-54: Registry fingerprint of a declared limit of 5: " << RegistryFingerprintOf(t5.registry->Frozen()));
 }
 
 // hf-tostring-de20, hf-de20-no-names.

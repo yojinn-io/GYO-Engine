@@ -4,6 +4,7 @@
 // target/kernel DI-KS 3, 5, 7; spec D.1 to D.3, X-2, H-1.
 
 #include "KernelTestSupport.hpp"
+#include "RegistryFingerprint.hpp"
 
 #include <array>
 #include <functional>
@@ -36,9 +37,7 @@ SystemResult WriteAWithoutB(Query<Write<SharedA>, Without<SharedB>>) { return Ok
 SystemResult SendEvent(MessageWriter<TestEvent>) { return Ok(); }
 SystemResult SendEvent2(MessageWriter<TestEvent>) { return Ok(); }
 SystemResult ReadB(Query<Read<SharedB>>) { return Ok(); }
-SystemResult WriteB(Query<Write<SharedB>>) { return Ok(); }
 SystemResult WriteC(Query<Write<SharedC>>) { return Ok(); }
-SystemResult ReadC(Query<Read<SharedC>>) { return Ok(); }
 SystemResult ReadAB(Query<Read<SharedA>, Read<SharedB>>) { return Ok(); }
 SystemResult WriteMarker(Query<Write<TestMarker>>) { return Ok(); }
 SystemResult ReadMarker(Query<Read<TestMarker>>) { return Ok(); }
@@ -121,25 +120,17 @@ struct Golden {
 };
 
 // Plan fingerprints of FixedUpdate and Registry fingerprints of the three golden
-// registries; the same on every L1 platform (declaration judgement 4). Plan
-// format 2 and the values re-taken by v8-arch-gyo2-hook-flush (the hook round
-// limit is hashed; KernelSettings grew); Plan format 3 and the values re-taken by
-// v8-arch-gyo2-spawn-reject (the sync point drops spawn records); Plan format 4 and the values
-// re-taken by v8-arch-gyo2-nested-schedule (the kernel runs Startup); Plan format 5 and Registry
-// format 3 and the values re-taken by v8-arch-gyo2-kernel-subtract-structure (no runner or
-// affinity, threadBound and annotatedWrites hashed); Plan format 6 and Registry format 4 and the
-// values re-taken by v8-arch-gyo2-orchestration-skeleton (no startup flag; the kernel runs no
-// Startup); Plan format 7 and Registry format 5 and the values re-taken by
-// v8-arch-gyo2-time-events step 3 (no event trim step or trim point; a message type's capacity
-// is hashed); Registry format 7 and the values re-taken by v8-arch-gyo2-time-events step 5
-// (event types and observers hashed, none here): the judgement is unchanged.
+// registries; the same on every L1 platform (declaration judgement 4). The
+// fingerprints are the kernel tests' own (RegistryFingerprint.hpp); the values
+// were re-taken when they left the kernel (v8-arch-gyo2-registry-fingerprint):
+// the judgement is unchanged.
 constexpr std::array<Golden, 3> kGoldens{{
-    {"mixed", &MixedRegistry, "8:a7fb49c5c00c39463f55eb4f32eb07e8367512c7856fe5c446a999cd0b6953ed",
-     "9:07b000ddfccee4534478f8c418bc2c0cb9a5f5c4c6c55c8863321f8ce6336821"},
-    {"deferred", &DeferredRegistry, "8:2f15310ca49ef932db59c66a486bf9330daa0cd971394c0f0948a3ad8d34a564",
-     "9:28535dc23ee05bd44d34674cbc3b7cf81140db2ac9c4623add91a537e39f1a6f"},
-    {"events", &EventRegistry, "8:bc3cd4d3357645f46efcb7670ee3a51e77b4bdb3eabd81e5493b45b32b38ad1d",
-     "9:7699795091d9cec421769f5b623f6e1449c1c230931deca35cc4eb45c4aa9f4d"},
+    {"mixed", &MixedRegistry, "1a3e1145d7c8a650624c6947240a87a9f61b13f0a165b30c2e05ed06a2c4ceed",
+     "453483a4ddff8323fa957f7d4f84c9d1d0ec5a5ffaa79ae94c6fa437890246b9"},
+    {"deferred", &DeferredRegistry, "d9a03867ccc6955fa8ccee0c91d9588a4048a0c8edf58d34bbce9bab0f1ca082",
+     "1d69dea37aec11d90a0bf2a7dff613cbb78bb0bdf3b5bf348aeb37cdb339390f"},
+    {"events", &EventRegistry, "482b82493bb865fbee38384c166b1f41230cb928fe4ab46429b450e8fd3f8186",
+     "7451334cf7ea7cfb749ecbe687ff1db1bbf960873c1ba1547afdb330d97348ed"},
 }};
 
 Built BuildGolden(const Golden& golden, std::uint32_t shuffle = 0) {
@@ -160,19 +151,19 @@ TEST_CASE("J-20: the Plan is built the same twice and with shuffled internal con
         KERNEL_REQUIRE_OK(second);
         const Plan* plan = first.registry->Frozen().PlanOf("FixedUpdate");
         REQUIRE(plan != nullptr);
-        CHECK(plan->fingerprint == second.registry->Frozen().PlanOf("FixedUpdate")->fingerprint);
+        CHECK(PlanFingerprintOf(*plan) == PlanFingerprintOf(*second.registry->Frozen().PlanOf("FixedUpdate")));
         for (std::uint32_t seed : {1U, 2U, 7U}) {
             Built shuffled = BuildGolden(golden, seed);
             KERNEL_REQUIRE_OK(shuffled);
-            CHECK(shuffled.registry->Frozen().PlanOf("FixedUpdate")->fingerprint == plan->fingerprint);
-            CHECK(shuffled.registry->Frozen().PlanOf("Update")->fingerprint ==
-                  first.registry->Frozen().PlanOf("Update")->fingerprint);
-            CHECK(shuffled.registry->Frozen().RegistryFingerprint() == first.registry->Frozen().RegistryFingerprint());
+            CHECK(PlanFingerprintOf(*shuffled.registry->Frozen().PlanOf("FixedUpdate")) == PlanFingerprintOf(*plan));
+            CHECK(PlanFingerprintOf(*shuffled.registry->Frozen().PlanOf("Update")) ==
+                  PlanFingerprintOf(*first.registry->Frozen().PlanOf("Update")));
+            CHECK(RegistryFingerprintOf(shuffled.registry->Frozen()) == RegistryFingerprintOf(first.registry->Frozen()));
         }
-        MESSAGE(std::string(golden.name) << " FixedUpdate plan " << plan->fingerprint.Text() << " registry "
-                            << first.registry->Frozen().RegistryFingerprint().Text());
-        CHECK(plan->fingerprint.Text() == golden.fixedPlan);
-        CHECK(first.registry->Frozen().RegistryFingerprint().Text() == golden.registry);
+        MESSAGE(std::string(golden.name) << " FixedUpdate plan " << PlanFingerprintOf(*plan) << " registry "
+                            << RegistryFingerprintOf(first.registry->Frozen()));
+        CHECK(PlanFingerprintOf(*plan) == golden.fixedPlan);
+        CHECK(RegistryFingerprintOf(first.registry->Frozen()) == golden.registry);
     }
 }
 
@@ -623,30 +614,3 @@ TEST_CASE("J-24: several errors of different codes come back in one report") {
     CHECK(report.detail.find("D-E4") != std::string::npos);
 }
 
-// ---- Plan export and the dataflow ratio (migration plan section 3.5; judgement 7)
-
-TEST_CASE("Plan export: 5 before/after edges, 2 without dataflow, prints 40%") {
-    Built built = WithShared([](Registrar& r) {
-        r.AddSystem<&WriteA>(Sys("E1", Sim({"E2", "E4"})));  // E1->E2 dataflow (A read by E2), E1->E4 none
-        r.AddSystem<&ReadA>(Sys("E2", Sim()));
-        r.AddSystem<&WriteB>(Sys("E3", Sim({"E5"}, {"E2"})));  // E2->E3 none (E2 writes nothing), E3->E5 dataflow
-        r.AddSystem<&WriteC>(Sys("E4", Sim({"E6"})));  // E4->E6 dataflow (C read by E6)
-        r.AddSystem<&ReadB>(Sys("E5", Sim({}, {"E3"})));  // E3->E5 declared from both ends: one edge
-        r.AddSystem<&ReadC>(Sys("E6", Sim()));
-    });
-    KERNEL_REQUIRE_OK(built);
-    const Plan& plan = *built.registry->Frozen().PlanOf("FixedUpdate");
-    CHECK(plan.declaredEdges.size() == 5);
-    CHECK(plan.NonDataflowEdges() == 2);
-    const std::string report = built.registry->Frozen().ExportPlans();
-    CHECK(report.find("non_dataflow_edges 2/5 40%") != std::string::npos);
-    CHECK(report.find("edge E1 -> E4 non-dataflow") != std::string::npos);
-    CHECK(report.find("edge E2 -> E3 non-dataflow") != std::string::npos);
-    CHECK(report.find("edge E1 -> E2 dataflow") != std::string::npos);
-    CHECK(report.find("gyo.kernel.plans 7") == 0);
-    CHECK(report.find("fingerprint 8:") != std::string::npos);
-    // The whole schedule line of format 7 (no runner since v8-arch-gyo2-kernel-subtract-structure; no domain or
-    // clock since v8-arch-gyo2-clock-out-of-kernel; no rollback flag since v8-arch-gyo2-authority-rollback step 6).
-    CHECK_MESSAGE(report.find("\nschedule FixedUpdate\n") != std::string::npos,
-                  "Plan export: the schedule line\n" << report);
-}

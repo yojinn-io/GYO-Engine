@@ -2,8 +2,8 @@
 
 // Engine kernel (docs/architecture/target/kernel.zh-Hant.md): the public
 // headers. System parameter types and their derived access (Params.hpp,
-// SystemTraits.hpp), the Registry and its lifecycle (Registry.hpp), Plans and
-// fingerprints (Plan.hpp) since registry-schedule; the World (World.hpp) and
+// SystemTraits.hpp), the Registry and its lifecycle (Registry.hpp), Plans
+// (Plan.hpp) since registry-schedule; the World (World.hpp) and
 // the WorldExecutor with its Serial Executor (WorldExecutor.hpp) since world-exec
 // (docs/architecture/plans/kernel/migration-plan.zh-Hant.md, section 3).
 // Every file under engine/kernel/ is checked by tests/common/kernel/
