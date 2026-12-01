@@ -17,6 +17,8 @@ void Controls::Face(const float yaw, const float pitch) noexcept {
 void Controls::Release() noexcept {
     captured_ = false;
     pendingFire_ = pendingJump_ = pendingReload_ = pendingInteract_ = false;
+    pendingSelect_ = 0;
+    fireArmed_ = false;
 }
 
 void Controls::Apply(const ControlsFrame& frame) noexcept {
@@ -38,7 +40,10 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
         pendingJump_ = pendingJump_ || frame.jump;
         pendingReload_ = pendingReload_ || frame.reload;
         pendingInteract_ = pendingInteract_ || frame.interact;
+        if (frame.select != 0) pendingSelect_ = frame.select;
+        fireArmed_ = fireArmed_ || frame.click;
     }
+    if (!frame.fireHeld) fireArmed_ = false;
     if (captured_) {
         yaw_ = GYO::Engine::Math::WrapRadians(yaw_ + frame.motion.x * MouseRadiansPerCount);
         pitch_ = std::clamp(pitch_ + frame.motion.y * MouseRadiansPerCount, -sim::MaximumPitchRadians, sim::MaximumPitchRadians);
@@ -60,8 +65,11 @@ StepInput Controls::Take() noexcept {
         input.jump = pendingJump_;
         input.reload = pendingReload_;
         input.interact = pendingInteract_;
+        input.select = pendingSelect_;
+        input.fireHeld = fireArmed_ && held_.fireHeld;
     }
     pendingFire_ = pendingJump_ = pendingReload_ = pendingInteract_ = false;
+    pendingSelect_ = 0;
     return input;
 }
 

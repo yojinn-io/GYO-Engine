@@ -7,6 +7,7 @@
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -42,10 +43,13 @@ struct HeldView final {
         friend bool operator==(const MagazineView&, const MagazineView&) = default;
     };
     std::uint32_t weapon = 0;
+    std::string item;  // its item definition's id (the HUD names the weapon by it)
     std::optional<MagazineView> magazine;
     std::optional<std::uint32_t> rounds;
     std::optional<std::uint32_t> carried;
     std::uint64_t reloadEndTick = 0;
+    // The change of weapons under way (everyone's is seen: ActiveItem is public).
+    PW::HeldChange change;
     friend bool operator==(const HeldView&, const HeldView&) = default;
 };
 
@@ -130,7 +134,9 @@ public:
         const bool fire = into.fire || newer.fire;
         const bool reload = into.reload || newer.reload;
         const bool interact = into.interact || newer.interact;
+        const std::uint8_t select = newer.select != 0 ? newer.select : into.select;
         into = newer;
+        into.select = select;
         into.jump = jump;
         into.fire = fire;
         into.reload = reload;

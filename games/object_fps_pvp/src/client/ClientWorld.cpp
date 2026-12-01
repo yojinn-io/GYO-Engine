@@ -556,7 +556,7 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
     a.requested = true;
     if (rules->character) a.body = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(rules->character->bodyAssetId));
     for (const ViewmodelDefinition& viewmodel : screen->presentation->viewmodels) {
-        a.heldWeapons.push_back(viewmodel.heldModel ? requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(*viewmodel.heldModel))
+        a.heldWeapons.push_back(viewmodel.held ? requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.held->model))
                                                     : A::Handle<GYO::Engine::Model::ModelData>{});
         auto& models = a.viewmodels.emplace_back();
         for (const ViewmodelModel& model : viewmodel.models) models.push_back(requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(model.asset)));
@@ -604,6 +604,11 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
     frame.interact = keys->JustPressed(I::KeyCode::E);
+    // The number keys 1 to 9 ask for the equipment slots 1 to 9 (whether a slot holds a weapon is the rules' to say).
+    for (std::uint8_t n = 1; n <= 9; ++n) {
+        if (keys->JustPressed(static_cast<I::KeyCode>(static_cast<int>(I::KeyCode::Digit1) + n - 1))) frame.select = n;
+    }
+    frame.fireHeld = mouse->Pressed(I::MouseButton::Left);
     frame.forward = keys->Pressed(I::KeyCode::W);
     frame.back = keys->Pressed(I::KeyCode::S);
     frame.left = keys->Pressed(I::KeyCode::A);
@@ -638,10 +643,12 @@ K::SystemResult PrepareOwnInput(K::Res<N::NetWorldLink> link, K::Query<K::Read<N
 PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules) {
     present::StepInput step = state.pending;
     state.pending.jump = state.pending.fire = state.pending.reload = state.pending.interact = false;
+    state.pending.select = 0;
     if (state.stale) {
         step.forward = step.right = 0.0F;
         step.present = false;
-        step.jump = step.jumpHeld = step.fire = step.reload = step.interact = false;
+        step.jump = step.jumpHeld = step.fire = step.fireHeld = step.reload = step.interact = false;
+        step.select = 0;
     }
     PW::PlayerInput input;
     input.forward = step.forward;
@@ -652,6 +659,8 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules)
     input.Press(PW::kPressJump, sim::StepJumps(step.jump, step.jumpHeld, rules));
     input.Hold(PW::kHoldCrouch, step.crouch);
     input.Press(PW::kPressFire, step.fire);
+    input.Hold(PW::kHoldFire, step.fireHeld);
+    input.select = step.select;
     input.Press(PW::kPressReload, step.reload);
     input.Press(PW::kPressInteract, step.interact);
     // Readiness is not the player's input: stale controls keep it.
@@ -853,7 +862,8 @@ PW::HeldReload ReloadOf(const HeldView* held) {
 K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<RemoteView> remote,
                                K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> players,
                                K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts, K::Query<K::Write<T::Transform>> transforms,
-                               K::Query<K::Write<R::SkinPose>> poses, K::ResMut<ClientCharacters> characters, K::Despawn despawn) {
+                               K::Query<K::Write<R::SkinPose>> poses, K::Res<ClientScreen> screen, K::ResMut<ClientCharacters> characters,
+                               K::Despawn despawn) {
     if (!rules->character) return {};
     const character::CharacterRig& rig = *rules->character;
     const std::uint64_t step = sim->stepNanoseconds;
@@ -909,8 +919,16 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         }
         const PW::PlayerBody& body = *shown->second;
         const std::vector<Math::Matrix4>& nodes = modelSpace[which.player];
-        const T::Transform t = which.mesh == kHeld ? FromSimilarity(character::WeaponToWorld(rig, nodes, body.feet, body.yaw))
-                                                   : FromSimilarity(character::BodyToWorld(rig, body.feet, body.yaw));
+        T::Transform t = FromSimilarity(character::BodyToWorld(rig, body.feet, body.yaw));
+        if (which.mesh == kHeld) {
+            // The weapon hangs from the character's socket its grip names (weapon-switch declaration 3.2 H1).
+            const auto& definitions = screen->presentation->viewmodels;
+            if (which.weapon >= definitions.size() || !definitions[which.weapon].held) continue;
+            const ViewmodelDefinition::Held& grip = *definitions[which.weapon].held;
+            const std::optional<std::uint32_t> socket = character::SocketNode(rig, grip.socket);
+            if (!socket) return Failed("a weapon's grip names a socket the character does not have: " + grip.socket);
+            t = FromSimilarity(character::WeaponToWorld(rig, nodes, body.feet, body.yaw, *socket, grip.grip));
+        }
         if (auto transform = transforms.GetMut<T::Transform>(part)) transform.Get() = t;
         if (which.mesh != kHeld) {
             if (auto pose = poses.GetMut<R::SkinPose>(part)) pose->nodes = nodes;
@@ -955,21 +973,6 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
     return {};
 }
 
-// The first-person weapon's clip and time for the own player: the reload over its span, a shot, the draw of a new
-// life, else the idle.
-std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::AnimationInput& input) {
-    if (input.reloadStart && input.reloadEnd && input.seconds < *input.reloadEnd) {
-        const double progress = std::clamp((input.seconds - *input.reloadStart) / (*input.reloadEnd - *input.reloadStart), 0.0, 1.0);
-        return {&viewmodel.reload, static_cast<float>(progress * viewmodel.reload.Duration())};
-    }
-    if (input.shotSeconds && *input.shotSeconds >= input.lifeSeconds && input.seconds - *input.shotSeconds < viewmodel.shoot.Duration()) {
-        return {&viewmodel.shoot, static_cast<float>(input.seconds - *input.shotSeconds)};
-    }
-    if (input.seconds - input.lifeSeconds < viewmodel.draw.Duration()) {
-        return {&viewmodel.draw, static_cast<float>(input.seconds - input.lifeSeconds)};
-    }
-    return {&viewmodel.idle, static_cast<float>(input.seconds)};
-}
 
 // The first-person weapon of the weapon the own player holds (its parts; another weapon's are off the viewmodel
 // camera's layer, and all are without a weapon), its pose from the player's state (it hangs under the viewmodel
@@ -1008,7 +1011,7 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
                 projection.Get() = C::Projection{wanted};
             }
         }
-        const sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(held), sim->tick, step);
+        const sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(held), sim->tick, step, held->change);
         // The clip file sampled once; its values drive each model's nodes by name.
         const auto [clip, seconds] = ViewmodelClipAt(viewmodel, input);
         std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
@@ -1100,12 +1103,13 @@ K::SystemResult AddViewmodel(K::Res<ClientAssets> assets, K::Res<WA::AssetView> 
     return {};
 }
 
-// The HUD's ammunition: the held weapon's magazine (rounds / capacity) and the rounds the player carries of its
-// caliber, or that it reloads; nothing without a weapon, or for one without a magazine.
+// The HUD's ammunition: the held weapon's name (its item's id), its magazine (rounds / capacity) and the rounds the
+// player carries of its caliber, or that it reloads; nothing without a weapon, or for one without a magazine.
 std::string AmmoText(const HeldView* held) {
     if (held == nullptr || !held->magazine || !held->rounds) return {};
-    if (held->reloadEndTick != 0) return "装填中…";
-    return std::to_string(*held->rounds) + " / " + std::to_string(held->magazine->capacity) + "  予備 " + std::to_string(held->carried.value_or(0));
+    if (held->reloadEndTick != 0) return held->item + "  装填中…";
+    return held->item + "  " + std::to_string(*held->rounds) + " / " + std::to_string(held->magazine->capacity) + "  予備 " +
+           std::to_string(held->carried.value_or(0));
 }
 
 K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
@@ -1938,7 +1942,11 @@ std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
     if (!weapon || definition >= rules.items.size() || !rules.items[definition].weapon) return std::nullopt;
     HeldView held;
     held.weapon = *rules.items[definition].weapon;
+    held.item = rules.items[definition].id;
     if (const PW::WeaponTiming* timing = world.Get<PW::WeaponTiming>(item)) held.reloadEndTick = timing->reloadEndTick;
+    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) {
+        held.change = PW::HeldChange{active->target, active->since, weapon->hideSeconds, active->readyTick, weapon->drawSeconds};
+    }
     if (!weapon->magazine) return held;
     held.magazine = HeldView::MagazineView{weapon->magazine->capacity, weapon->magazine->reloadSeconds};
     if (const PW::Magazine* rounds = world.Get<PW::Magazine>(item)) {
@@ -2684,13 +2692,35 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     viewmodel.reloadSoundGain = static_cast<float>(data::Number(data::Member(magazine, "gain"), "gain"));
     // The third-person weapon: its definition names its model.
     if (heldId) {
-        const auto heldDocument = data::ParseDocument(files.TextOf(*heldId));
-        viewmodel.heldModel = data::String(data::Member(data::AsObject(heldDocument.Root(), *heldId), "model_asset_id"), "model_asset_id");
+        std::string error;
+        const auto held = sim::ParseHeldWeapon(files.TextOf(*heldId), error);
+        if (!held) throw std::runtime_error(*heldId + ": " + error);
+        viewmodel.held = ViewmodelDefinition::Held{held->model, held->grip.socket, character::GripMatrix(held->grip)};
     }
     return viewmodel;
 }
 
 } // namespace
+
+std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::AnimationInput& input) {
+    const auto over = [&input](const ViewmodelClip& clip, const double start, const double end) {
+        const double progress = end > start ? std::clamp((input.seconds - start) / (end - start), 0.0, 1.0) : 1.0;
+        return std::pair<const ViewmodelClip*, float>{&clip, static_cast<float>(progress * clip.Duration())};
+    };
+    if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) return over(viewmodel.hide, *input.hideStart, *input.hideEnd);
+    if (input.drawStart && input.drawEnd && input.seconds < *input.drawEnd) return over(viewmodel.draw, *input.drawStart, *input.drawEnd);
+    if (input.reloadStart && input.reloadEnd && input.seconds < *input.reloadEnd) {
+        const double progress = std::clamp((input.seconds - *input.reloadStart) / (*input.reloadEnd - *input.reloadStart), 0.0, 1.0);
+        return {&viewmodel.reload, static_cast<float>(progress * viewmodel.reload.Duration())};
+    }
+    if (input.shotSeconds && *input.shotSeconds >= input.lifeSeconds && input.seconds - *input.shotSeconds < viewmodel.shoot.Duration()) {
+        return {&viewmodel.shoot, static_cast<float>(input.seconds - *input.shotSeconds)};
+    }
+    if (input.seconds - input.lifeSeconds < viewmodel.draw.Duration()) {
+        return {&viewmodel.draw, static_cast<float>(input.seconds - input.lifeSeconds)};
+    }
+    return {&viewmodel.idle, static_cast<float>(input.seconds)};
+}
 
 std::optional<std::vector<GYO::Engine::Model::JointBinding>> BindViewmodelNodes(std::span<const GYO::Engine::Model::Node> source,
                                                                                const GYO::Engine::Model::ModelData& target,

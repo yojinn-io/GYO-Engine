@@ -270,10 +270,23 @@ struct HeldReload final {
     double reloadSeconds = 0.0;
 };
 
+// The change of weapons a player is making, for the first person's clips (ActiveItem): the weapon in hand put away
+// from since over hideSeconds (its final hide seconds) while target is not 0; the weapon in hand taken out until
+// readyTick over drawSeconds (its final draw seconds; readyTick 0: not taken out).
+struct HeldChange final {
+    std::uint32_t target = 0;
+    std::uint64_t since = 0;
+    double hideSeconds = 0.0;
+    std::uint64_t readyTick = 0;
+    double drawSeconds = 0.0;
+    friend bool operator==(const HeldChange&, const HeldChange&) = default;
+};
+
 // What one player is doing for its animation, from its state at tick (seconds are the World's steps of
-// stepNanoseconds).
+// stepNanoseconds). change: its change of weapons (the first person's clips read it; the body's do not).
 [[nodiscard]] sim::AnimationInput AnimationInputOf(const PlayerBody& body, const PlayerCombat& combat, const HitRecord& hits,
-                                                   const HeldReload& reload, std::uint64_t tick, std::uint64_t stepNanoseconds);
+                                                   const HeldReload& reload, std::uint64_t tick, std::uint64_t stepNanoseconds,
+                                                   const HeldChange& change = {});
 
 // The item in a holder's slot (0: none): the held item whose ItemIn names the slot (never HeldItems' order, which the
 // two ends do not share).

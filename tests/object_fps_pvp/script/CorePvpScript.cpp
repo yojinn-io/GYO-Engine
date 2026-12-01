@@ -4,7 +4,7 @@
 // the A/B of the mode configuration (mode-config declaration, section 5) compares the output of the build before a
 // change with the one after it, on one machine (the digest holds floats: it is not compared across machines).
 //
-//   gyo_object_fps_pvp_core_script [--report] [--check]
+//   gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak]
 //
 // Each frame also prints, per World, a "rest" line (the authority digest without PlayerInput's term) and an "input"
 // line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
@@ -16,6 +16,12 @@
 // (inventory-i1 declaration 6). A Client prints the held weapon of its own player only. Every player enters with a
 // Nailer in its primary slot (12 rounds) and four stacks of 60 nails in its pockets (Carried); a "reserve" line says
 // the rounds it carries (each stack's count, then the sum), which the A/B checks against the rounds loaded.
+//
+// --carry-ak: every player also carries the AK in its secondary slot and never changes to it (weapon-switch declaration
+// section 6: the results are the same as without it).
+//
+// A shot's input holds Fire as well as pressing it, as the Client sends it (weapon-switch declaration 4.2); the Nailer
+// reads only the press.
 //
 // --check: exits 1 unless the script went through every path it is there for (a head, a body and a leg hit, a kill,
 // a respawn, a reload, a fall below the kill height, a landing that hurts, the Clients' walk and hit).
@@ -194,7 +200,7 @@ std::string Bits(const float value) {
 std::string InputText(const PW::PlayerInput& v) {
     std::ostringstream out;
     out << "axes=" << Bits(v.forward) << Bits(v.right) << Bits(v.yaw) << Bits(v.pitch) << " present=" << int{v.present}
-        << " presses=" << int{v.presses} << " holds=" << int{v.holds};
+        << " presses=" << int{v.presses} << " holds=" << int{v.holds} << " select=" << int{v.select};
     return out.str();
 }
 
@@ -240,13 +246,22 @@ std::optional<Held> HeldOf(K::World& world, const K::EntityId player) {
     return Held{magazine->rounds, weapon->magazine->capacity, timing->nextShotTick, timing->reloadEndTick};
 }
 
-// What every player enters with: a Nailer with a full magazine and 240 nails in four stacks.
+// --carry-ak.
+bool& CarryAk() {
+    static bool carry = false;
+    return carry;
+}
+
+// What every player enters with: a Nailer with a full magazine and 240 nails in four stacks (and with --carry-ak the AK
+// with a full magazine in its secondary slot).
 std::vector<PW::CarriedItem> Loadout() {
-    return {{"nailer_v2", "primary", 12, 0},
-            {"nail_ammo", "pocket_1", 0, 60},
-            {"nail_ammo", "pocket_2", 0, 60},
-            {"nail_ammo", "pocket_3", 0, 60},
-            {"nail_ammo", "pocket_4", 0, 60}};
+    std::vector<PW::CarriedItem> list = {{"nailer_v2", "primary", 12, 0},
+                                         {"nail_ammo", "pocket_1", 0, 60},
+                                         {"nail_ammo", "pocket_2", 0, 60},
+                                         {"nail_ammo", "pocket_3", 0, 60},
+                                         {"nail_ammo", "pocket_4", 0, 60}};
+    if (CarryAk()) list.push_back({"patchwood_ak", "secondary", 30, 0});
+    return list;
 }
 
 // The users enter with the loadout (the entry's lists).
@@ -346,6 +361,7 @@ PW::PlayerInput Input(const float forward, const float right, const float yaw, c
 PW::PlayerInput Pressed(PW::PlayerInput input, const bool jump, const bool fire, const bool reload, const bool crouch = false) {
     input.Press(PW::kPressJump, jump);
     input.Press(PW::kPressFire, fire);
+    input.Hold(PW::kHoldFire, fire);
     input.Press(PW::kPressReload, reload);
     input.Hold(PW::kHoldCrouch, crouch);
     return input;
@@ -743,8 +759,10 @@ int main(const int argc, char** argv) {
             report = true;
         } else if (arg == "--check") {
             check = true;
+        } else if (arg == "--carry-ak") {
+            CarryAk() = true;
         } else {
-            std::cerr << "usage: gyo_object_fps_pvp_core_script [--report] [--check]\n";
+            std::cerr << "usage: gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak]\n";
             return 2;
         }
     }

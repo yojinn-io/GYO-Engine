@@ -61,6 +61,7 @@
 #include <random>
 #include <chrono>
 #include <set>
+#include <tuple>
 #include <thread>
 #include <variant>
 
@@ -1828,6 +1829,134 @@ TEST_CASE("client: every texture a shipped model names is an image of the catalo
     CHECK(textured["object_fps_pvp.model.player.arms"] == 3);
     CHECK(textured["object_fps_pvp.model.nailer_v2"] == 1);
     CHECK(textured["object_fps_pvp.model.weapon.nailer_v2.world"] == 1);
+    CHECK_MESSAGE(textured["object_fps_pvp.model.patchwood_ak"] == 15, "[ws-ak-textures]");
+    CHECK_MESSAGE(textured["object_fps_pvp.model.weapon.patchwood_ak.world"] == 15, "[ws-ak-textures]");
+}
+
+// ---- Changing weapons (weapon-switch declaration 4.3)
+
+// While a player changes weapons, the first person plays the weapon in hand's Hide over the change's put-away span,
+// then the new one's Draw over its take-out span, each stretched to the rules' time as the reload is.
+TEST_CASE("client: a change of weapons plays Hide, then Draw, each stretched over its span; then the weapon's own clips") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CAPTURE(viewmodel.models.front().asset);
+        sim::AnimationInput input;
+        input.lifeSeconds = 0.0;
+        input.seconds = 10.25;
+        input.hideStart = 10.0;
+        input.hideEnd = 11.0;
+        auto [clip, seconds] = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE(clip == &viewmodel.hide, "[ws-clip-hide]");
+        CHECK_MESSAGE(std::abs(seconds - 0.25F * viewmodel.hide.Duration()) < 1e-5F, "[ws-clip-stretch] a quarter of the way");
+        // Even mid-reload or right after a shot: the change comes first.
+        input.reloadStart = 9.5;
+        input.reloadEnd = 12.0;
+        input.shotSeconds = 10.2;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).first == &viewmodel.hide, "[ws-clip-hide] before the reload and the shot");
+        input = sim::AnimationInput{};
+        input.seconds = 21.5;
+        input.drawStart = 21.0;
+        input.drawEnd = 23.0;
+        std::tie(clip, seconds) = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE(clip == &viewmodel.draw, "[ws-clip-draw]");
+        CHECK_MESSAGE(std::abs(seconds - 0.25F * viewmodel.draw.Duration()) < 1e-5F, "[ws-clip-stretch] the draw over its span");
+        // Taken out: the idle.
+        input.seconds = 23.0;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).first == &viewmodel.idle, "[ws-clip-done]");
+    }
+}
+
+// The AK's first-person model is rigid parts on nodes (no skin): each part's node, or a node above it, is one the clips
+// drive, so every part moves with them.
+TEST_CASE("client: the AK's first-person parts hang from nodes its clips drive, and move over them") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    REQUIRE(presentation->viewmodels.size() == 2);
+    const PC::ViewmodelDefinition& ak = presentation->viewmodels[1];
+    REQUIRE(ak.models.size() == 2);
+    CHECK(ak.models[0].asset == "object_fps_pvp.model.patchwood_ak");
+    const GYO::Engine::Model::ModelData& model = *ak.models[0].model;
+    CHECK(model.skins.empty());
+    REQUIRE(!model.meshes.empty());
+    for (const PC::ViewmodelClip* clip : {&ak.idle, &ak.shoot, &ak.reload, &ak.draw, &ak.hide}) {
+        CAPTURE(clip->asset);
+        std::set<std::uint32_t> bound;
+        for (const auto& b : clip->bindings[0]) bound.insert(b.target);
+        std::size_t loose = 0;
+        for (const auto& mesh : model.meshes) {
+            std::uint32_t node = mesh.node;
+            while (node != GYO::Engine::Model::kNoParent && bound.count(node) == 0) node = model.nodes[node].parent;
+            if (node == GYO::Engine::Model::kNoParent) ++loose;
+        }
+        CHECK_MESSAGE(loose == 0, "[ws-ak-rigid-bound] " << loose << " parts on no driven node");
+        std::vector<Math::Matrix4> first, last;
+        for (const float t : {0.0F, clip->Duration()}) {
+            std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
+            GYO::Engine::Model::SampleClip(clip->source->nodes, clip->source->clips[clip->clip], t, GYO::Engine::Model::Wrap::Clamp, sampled);
+            PC::PoseViewmodelModel(model, clip->bindings[0], sampled, t == 0.0F ? first : last);
+        }
+        std::size_t moved = 0;
+        for (const auto& mesh : model.meshes) {
+            if (std::memcmp(&first[mesh.node], &last[mesh.node], sizeof(Math::Matrix4)) != 0) ++moved;
+        }
+        if (clip != &ak.idle) CHECK_MESSAGE(moved > 0, "[ws-ak-rigid-moves]");
+    }
+    // Its idle pose is before the viewmodel camera, within its planes.
+    const auto& source = *ak.idle.source;
+    std::vector<GYO::Engine::Model::LocalTransform> sampled(source.nodes.size());
+    GYO::Engine::Model::SampleClip(source.nodes, source.clips[ak.idle.clip], 0.0F, ak.idle.wrap, sampled);
+    std::vector<Math::Matrix4> nodes;
+    PC::PoseViewmodelModel(model, ak.idle.bindings[0], sampled, nodes);
+    const Math::Matrix4 toCamera = T::ToMatrix(PC::ViewmodelPlacement(ak));
+    Math::Vec3 sum{};
+    std::size_t count = 0;
+    float nearest = 1e9F;
+    float farthest = -1e9F;
+    for (const auto& mesh : model.meshes) {
+        for (const Math::Vec3& position : mesh.positions) {
+            const Math::Vec3 p = Math::TransformPoint(toCamera, Math::TransformPoint(nodes[mesh.node], position));
+            sum = sum + p;
+            ++count;
+            nearest = std::min(nearest, p.z);
+            farthest = std::max(farthest, p.z);
+        }
+    }
+    REQUIRE(count > 0);
+    const Math::Vec3 centre = sum * (1.0F / static_cast<float>(count));
+    INFO("centre " << centre.x << " " << centre.y << " " << centre.z << ", z " << nearest << " to " << farthest);
+    CHECK_MESSAGE(nearest > ak.nearClip, "[ws-ak-placement]");
+    CHECK_MESSAGE(farthest < ak.farClip, "[ws-ak-placement]");
+    CHECK_MESSAGE(centre.y < 0.0F, "[ws-ak-placement] below the view's middle");
+}
+
+// The third person's weapon hangs from the character's socket its grip names (H1): the Nailer's grip is the placement
+// the character's file had, so its picture is the same.
+TEST_CASE("client: each weapon's third-person grip names a socket of the character; the Nailer's is the old placement") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    const auto rig = ShippedContent()->character;
+    REQUIRE(rig != nullptr);
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CAPTURE(viewmodel.models.front().asset);
+        REQUIRE_MESSAGE(viewmodel.held.has_value(), "[ws-grip]");
+        CHECK_MESSAGE(object_fps_pvp::character::SocketNode(*rig, viewmodel.held->socket).has_value(), "[ws-grip-socket]");
+    }
+    const auto hand = object_fps_pvp::character::SocketNode(*rig, "hand_r");
+    REQUIRE(hand.has_value());
+    CHECK_MESSAGE(rig->body->nodes[*hand].name == "hand_r", "[ws-grip-socket] the socket is its node");
+    sim::WeaponGrip old;
+    old.socket = "hand_r";
+    old.translation = {0.0F, 0.057145F, 0.048573F};
+    const float rotation[4] = {-0.00000102F, 0.7749934F, -0.63196932F, 0.00000081F};
+    std::copy(std::begin(rotation), std::end(rotation), std::begin(old.rotation));
+    old.scale = 0.107491F;
+    const Math::Matrix4 expected = object_fps_pvp::character::GripMatrix(old);
+    CHECK_MESSAGE(std::memcmp(&presentation->viewmodels[0].held->grip, &expected, sizeof(Math::Matrix4)) == 0, "[ws-grip-nailer-same]");
 }
 
 TEST_CASE("client: a hit shows where it came from: the arc toward the attacker, the HP in red, the camera shaken") {

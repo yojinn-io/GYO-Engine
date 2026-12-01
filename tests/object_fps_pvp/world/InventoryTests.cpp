@@ -190,7 +190,9 @@ void CharacterTail(const ContentFolder& folder, const std::string& tail) {
 
 TEST_CASE("world: the shipped content: the Nailer's rules are the old combat values; the character's health and six slots; death after 3 s") {
     const PW::GameContent& content = *ShippedContent();
-    REQUIRE(content.weapons.size() == 1);
+    // The Nailer, then the AK (weapon-switch declaration 0.6: the weapons the shipped table lists).
+    REQUIRE(content.weapons.size() == 2);
+    CHECK(content.weapons[1].path == "patchwood_ak/weapon.json");
     const sim::WeaponDefinition& nailer = content.weapons.front();
     CHECK(nailer.path == "nailer_v2/weapon.json");
     CHECK_MESSAGE(nailer.rules.shotDamage == 25'000U, "[pvp-shipped-weapon] shot damage");
@@ -203,12 +205,15 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     CHECK_MESSAGE(nailer.rules.magazine->reloadSeconds == 1.5, "[pvp-shipped-magazine] reload");
     CHECK_MESSAGE(nailer.rules.magazine->caliber == "nail", "[pvp-shipped-magazine] caliber");
     CHECK_MESSAGE(nailer.world == std::optional<std::string>{"world/character.json"}, "[pvp-shipped-weapon-world]");
-    REQUIRE(content.items.size() == 2);
+    REQUIRE(content.items.size() == 4);
     CHECK(content.items[0].id == "nailer_v2");
     CHECK_MESSAGE(content.items[0].weapon == std::optional<std::uint32_t>{0}, "[pvp-shipped-item-weapon] resolved to the table's index");
     CHECK(content.items[1].id == "nail_ammo");
     CHECK(content.items[1].stack == std::optional<std::uint32_t>{60});
     CHECK(content.items[1].ammoCaliber == std::optional<std::string>{"nail"});
+    CHECK(content.items[2].id == "patchwood_ak");
+    CHECK(content.items[2].weapon == std::optional<std::uint32_t>{1});
+    CHECK(content.items[3].id == "rifle_ammo");
     CHECK_MESSAGE(content.character->stats == (sim::CharacterStats{100'000, 2000, 1000, 750}), "[pvp-shipped-health]");
     const std::vector<sim::EquipmentSlot> slots = {{"primary", "primary"},   {"secondary", "secondary"}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"}};

@@ -105,6 +105,7 @@ void HashValue(K::Hasher& h, const PlayerInput& v) {
     HashValue(h, v.present);
     HashValue(h, v.presses);
     HashValue(h, v.holds);
+    HashValue(h, v.select);
 }
 void HashValue(K::Hasher& h, const Item& v) { HashValue(h, v.definition); }
 void HashValue(K::Hasher& h, const Magazine& v) { HashValue(h, v.rounds); }
@@ -117,7 +118,12 @@ void HashValue(K::Hasher& h, const ItemIn& v) {
     HashValue(h, v.holder);
     HashValue(h, v.slot);
 }
-void HashValue(K::Hasher& h, const ActiveItem& v) { HashValue(h, v.slot); }
+void HashValue(K::Hasher& h, const ActiveItem& v) {
+    HashValue(h, v.slot);
+    HashValue(h, v.target);
+    HashValue(h, v.since);
+    HashValue(h, v.readyTick);
+}
 void HashValue(K::Hasher&, const GameRules&) {}
 void HashValue(K::Hasher&, const MatchInfo&) {}
 void HashValue(K::Hasher&, const LocalUser&) {}
@@ -190,7 +196,14 @@ N::Codec<ItemIn> ItemInCodec() {
             [](N::NetReader& r, ItemIn& v) { return r.Value(v.holder) && r.Value(v.slot); }, 1};
 }
 N::Codec<ActiveItem> ActiveItemCodec() {
-    return {[](N::NetWriter& w, const ActiveItem& v) { w.Value(v.slot); }, [](N::NetReader& r, ActiveItem& v) { return r.Value(v.slot); }, 1};
+    return {[](N::NetWriter& w, const ActiveItem& v) {
+                w.Value(v.slot);
+                w.Value(v.target);
+                w.Value(v.since);
+                w.Value(v.readyTick);
+            },
+            [](N::NetReader& r, ActiveItem& v) { return r.Value(v.slot) && r.Value(v.target) && r.Value(v.since) && r.Value(v.readyTick); },
+            2};
 }
 N::Codec<Magazine> MagazineCodec() {
     return {[](N::NetWriter& w, const Magazine& v) { w.Value(v.rounds); }, [](N::NetReader& r, Magazine& v) { return r.Value(v.rounds); }, 1};
@@ -244,14 +257,19 @@ N::InputOptions<PlayerInput> InputOptions() {
                          w.Value(v.present);
                          w.Value(v.presses);
                          w.Value(v.holds);
+                         w.Value(v.select);
                      },
                      [](N::NetReader& r, PlayerInput& v) {
                          return r.Value(v.forward) && r.Value(v.right) && r.Value(v.yaw) && r.Value(v.pitch) &&
-                                r.Value(v.present) && r.Value(v.presses) && r.Value(v.holds);
+                                r.Value(v.present) && r.Value(v.presses) && r.Value(v.holds) && r.Value(v.select);
                      },
-                     3};
-    // A held input is the last one with its presses taken out: a press fires once (C-IN3); its holds are kept.
-    options.held = [](PlayerInput& v) { v.presses = 0; };
+                     4};
+    // A held input is the last one with its presses and its change of weapons taken out: each acts once (C-IN3); its
+    // holds are kept.
+    options.held = [](PlayerInput& v) {
+        v.presses = 0;
+        v.select = 0;
+    };
     return options;
 }
 // Text on the wire: its length as a Length, then its bytes; a reader refuses one longer than maxBytes.
@@ -494,9 +512,52 @@ void Fire(WeaponTiming& timing, PlayerCombat& combat, const sim::WeaponRules& we
     ++combat.shots;
 }
 
-// Both ends: the weapon a player holds (ActiveItem) reloads and fires. A reload starts when the magazine is not full
-// and the player carries a round of its caliber, and when it ends takes what the magazine lacks from those stacks, in
-// slot order (as many as there are). A weapon without a magazine fires on its cooldown alone and does not reload.
+// Both ends (the Client predicts its own player): a living player changes weapons (weapon-switch declaration 4.2). A
+// change begins when the player is not changing, its weapon is ready, and the step's select names another slot that
+// holds a weapon (an empty slot, a slot holding no weapon, the slot in hand or one the character does not have: no
+// change); the weapon in hand stops its reload (the magazine and the carried rounds untouched). The weapon in hand is
+// put away over its hideSeconds (none in hand: at once); at that step the slot changes and the new weapon is taken out
+// over its drawSeconds (ActiveItem::readyTick). A dead player's change waits; its respawn starts it over (RespawnPlayers).
+K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerCombat>, K::Write<ActiveItem>> players, HeldQuery held,
+                              ItemQuery items, K::Query<K::Write<WeaponTiming>> timings, K::Res<GameRules> rules, K::Res<MatchInfo> info,
+                              K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
+    const std::uint64_t now = tick->value;
+    const std::uint64_t step = StepNanos(*time);
+    players.ForEach([&](const K::EntityId id, const PlayerInput& given, const PlayerCombat& combat, K::Mut<ActiveItem> cell) {
+        if (combat.life != sim::LifeState::Alive) return;
+        const PlayerInput& input = Playable(given, *info, now);
+        ActiveItem active = cell.Read();
+        if (active.target == 0 && now >= active.readyTick && input.present != 0 && input.select != 0 && input.select != active.slot &&
+            WeaponInSlot(*rules, held, items, id, input.select)) {
+            active.target = input.select;
+            active.since = now;
+            if (const std::optional<Wielded> inHand = WeaponInSlot(*rules, held, items, id, active.slot)) {
+                auto timing = timings.GetMut<WeaponTiming>(inHand->item);
+                if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;
+            }
+        }
+        if (active.target != 0) {
+            const std::optional<Wielded> inHand = WeaponInSlot(*rules, held, items, id, active.slot);
+            const std::uint64_t putAway = active.since + (inHand ? sim::TicksFor(inHand->rules.hideSeconds, step) : 0);
+            if (now >= putAway) {
+                // The slot it goes to no longer holds a weapon: the change ends where it began.
+                if (const std::optional<Wielded> next = WeaponInSlot(*rules, held, items, id, active.target)) {
+                    active.slot = active.target;
+                    active.readyTick = now + sim::TicksFor(next->rules.drawSeconds, step);
+                }
+                active.target = 0;
+            }
+        }
+        if (!(active == cell.Read())) cell.Get() = active;
+    });
+    return {};
+}
+
+// Both ends: the weapon a player holds (ActiveItem) reloads and fires, once it is ready (not while the player changes
+// weapons: SwitchWeapons). A reload starts when the magazine is not full and the player carries a round of its caliber,
+// and when it ends takes what the magazine lacks from those stacks, in slot order (as many as there are). The trigger
+// is the press of Fire, or for an automatic weapon Fire held too (it keeps firing on the cooldown). A weapon without a
+// magazine fires on its cooldown alone and does not reload.
 K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>> players, ActiveQuery active, HeldQuery held,
                            ItemQuery items, K::Query<K::Write<Magazine>> magazines, K::Query<K::Write<WeaponTiming>> timings,
                            K::Query<K::Write<Stack>> stacks, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
@@ -512,9 +573,12 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
         if (!timingCell) return;
         WeaponTiming timing = timingCell.Read();
         PlayerCombat combat = cell.Read();
-        const bool steering = input.present != 0;
+        const ActiveItem* hand = active.Get<ActiveItem>(id);
+        const bool ready = hand != nullptr && hand->target == 0 && now >= hand->readyTick;
+        const bool steering = input.present != 0 && ready;
+        const bool trigger = input.Pressed(kPressFire) || (wielded->rules.automatic && input.Held(kHoldFire));
         if (!wielded->rules.magazine) {
-            if (steering && input.Pressed(kPressFire) && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);
+            if (steering && trigger && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);
         } else if (auto magazineCell = magazines.GetMut<Magazine>(wielded->item)) {
             const sim::MagazineRules& magazine = *wielded->rules.magazine;
             std::uint32_t rounds = magazineCell.Read().rounds;
@@ -542,7 +606,7 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
                 };
                 if (startsReload()) {
                     timing.reloadEndTick = now + sim::TicksFor(magazine.reloadSeconds, step);
-                } else if (input.Pressed(kPressFire) && rounds > 0 && now >= timing.nextShotTick) {
+                } else if (trigger && rounds > 0 && now >= timing.nextShotTick) {
                     --rounds;
                     Fire(timing, combat, wielded->rules, now, step);
                 }
@@ -1472,7 +1536,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // The Client takes the phase from the Match; the authority decides it.
     if (end != WorldEnd::Client) r.AddSystem<&StartMatch>(Fixed("StartMatch", update, {}, false));
     r.AddSystem<&MovePlayers>(Fixed("MovePlayers", update, end != WorldEnd::Client ? std::vector<std::string>{"StartMatch"} : std::vector<std::string>{}, false));
-    r.AddSystem<&UseWeapons>(Fixed("UseWeapons", update, {"MovePlayers"}, false));
+    r.AddSystem<&SwitchWeapons>(Fixed("SwitchWeapons", update, {"MovePlayers"}, false));
+    r.AddSystem<&UseWeapons>(Fixed("UseWeapons", update, {"SwitchWeapons"}, false));
     r.AddSystem<&RemoveEmptyStacks>(Fixed("RemoveEmptyStacks", update, {"UseWeapons"}, networked));
     r.AddSystem<&AnimatePlayers>(Fixed("AnimatePlayers", postUpdate, {}, networked));
     r.AddSystem<&JudgeShots>(Fixed(kJudgeShots, postUpdate, {"AnimatePlayers"}, networked));
@@ -1628,7 +1693,7 @@ O::WorldDescription LocalWorld(WorldOptions options) {
 }
 
 sim::AnimationInput AnimationInputOf(const PlayerBody& body, const PlayerCombat& combat, const HitRecord& hits, const HeldReload& reload,
-                                     const std::uint64_t tick, const std::uint64_t stepNanoseconds) {
+                                     const std::uint64_t tick, const std::uint64_t stepNanoseconds, const HeldChange& change) {
     const double stepSeconds = static_cast<double>(stepNanoseconds) / 1e9;
     sim::AnimationInput input;
     const auto at = [stepSeconds](const std::uint64_t t) { return static_cast<double>(t) * stepSeconds; };
@@ -1648,6 +1713,16 @@ sim::AnimationInput AnimationInputOf(const PlayerBody& body, const PlayerCombat&
     if (hits.hits != 0) {
         input.hitSeconds = at(hits.tick);
         input.hitPart = hits.part;
+    }
+    // The steps SwitchWeapons counts (sim::TicksFor of the seconds).
+    const auto span = [&](const double seconds) { return static_cast<double>(sim::TicksFor(seconds, stepNanoseconds)) * stepSeconds; };
+    if (change.target != 0) {
+        input.hideStart = at(change.since);
+        input.hideEnd = *input.hideStart + span(change.hideSeconds);
+    }
+    if (change.readyTick != 0) {
+        input.drawEnd = at(change.readyTick);
+        input.drawStart = *input.drawEnd - span(change.drawSeconds);
     }
     return input;
 }

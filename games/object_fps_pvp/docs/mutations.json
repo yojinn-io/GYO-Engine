@@ -6522,6 +6522,227 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a nameless target in front*",
    "expect": "pvp-overhead-aim-blocked"
+  },
+  {
+   "id": "pvp-ws-hide-fires",
+   "what": "a player fires and reloads while it puts its weapon away",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const bool ready = hand != nullptr && hand->target == 0 && now >= hand->readyTick;",
+   "replace": "        const bool ready = hand != nullptr && now >= hand->readyTick;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change of weapons puts*",
+   "expect": "ws-hide-no-fire"
+  },
+  {
+   "id": "pvp-ws-draw-fires",
+   "what": "a player fires while it takes the new weapon out",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const bool ready = hand != nullptr && hand->target == 0 && now >= hand->readyTick;",
+   "replace": "        const bool ready = hand != nullptr && hand->target == 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change of weapons puts*",
+   "expect": "ws-draw-no-fire"
+  },
+  {
+   "id": "pvp-ws-reload-kept",
+   "what": "a change of weapons does not stop the reload of the weapon in hand",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;\n            }\n        }\n        if (active.target != 0) {",
+   "replace": "            }\n        }\n        if (active.target != 0) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change of weapons stops*",
+   "expect": "ws-stops-reload"
+  },
+  {
+   "id": "pvp-ws-no-hide-time",
+   "what": "the weapon in hand is put away at once",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            const std::uint64_t putAway = active.since + (inHand ? sim::TicksFor(inHand->rules.hideSeconds, step) : 0);",
+   "replace": "            const std::uint64_t putAway = active.since;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change of weapons puts*",
+   "expect": "ws-hide-keeps-slot"
+  },
+  {
+   "id": "pvp-ws-no-draw-time",
+   "what": "the new weapon is ready as soon as the old one is put away",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                    active.readyTick = now + sim::TicksFor(next->rules.drawSeconds, step);",
+   "replace": "                    active.readyTick = now;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change of weapons puts*",
+   "expect": "ws-put-away"
+  },
+  {
+   "id": "pvp-ws-empty-slot-taken",
+   "what": "a select of a slot that holds no weapon changes to it",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (active.target == 0 && now >= active.readyTick && input.present != 0 && input.select != 0 && input.select != active.slot &&\n            WeaponInSlot(*rules, held, items, id, input.select)) {",
+   "replace": "        if (active.target == 0 && now >= active.readyTick && input.present != 0 && input.select != 0 && input.select != active.slot) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a select of the slot in hand*",
+   "expect": "ws-one-weapon"
+  },
+  {
+   "id": "pvp-ws-select-two-slots",
+   "what": "only the first two slots can be changed to",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "input.select != 0 && input.select != active.slot &&\n",
+   "replace": "input.select != 0 && input.select <= 2 && input.select != active.slot &&\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: three weapons*",
+   "expect": "ws-any-count"
+  },
+  {
+   "id": "pvp-ws-busy-select",
+   "what": "a select during a change starts another change",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (active.target == 0 && now >= active.readyTick && input.present != 0",
+   "replace": "        if (input.present != 0",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a select during a change*",
+   "expect": "ws-busy"
+  },
+  {
+   "id": "pvp-ws-auto-press-only",
+   "what": "an automatic weapon fires only on a press",
+   "guards": [
+    "weapon-switch-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const bool trigger = input.Pressed(kPressFire) || (wielded->rules.automatic && input.Held(kHoldFire));",
+   "replace": "        const bool trigger = input.Pressed(kPressFire);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: an automatic weapon*",
+   "expect": "ws-auto-held"
+  },
+  {
+   "id": "pvp-ws-semi-held",
+   "what": "a weapon that is not automatic fires while Fire is held",
+   "guards": [
+    "weapon-switch-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const bool trigger = input.Pressed(kPressFire) || (wielded->rules.automatic && input.Held(kHoldFire));",
+   "replace": "        const bool trigger = input.Pressed(kPressFire) || input.Held(kHoldFire);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: an automatic weapon*",
+   "expect": "ws-semi-held"
+  },
+  {
+   "id": "pvp-ws-active-not-sent",
+   "what": "the other Clients are not sent the slot in hand",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                w.Value(v.slot);\n                w.Value(v.target);",
+   "replace": "                w.Value(std::uint32_t{1});\n                w.Value(v.target);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a Client predicts its own change*",
+   "expect": "ws-public-active"
+  },
+  {
+   "id": "pvp-ws-digest-switch",
+   "what": "the rules digest leaves out a weapon's hide and draw seconds and whether it is automatic",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.hideSeconds);\n    HashValue(h, v.drawSeconds);\n    HashValue(h, static_cast<std::uint8_t>(v.automatic ? 1 : 0));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: *rules digest*",
+   "expect": "pvp-rules-digest-switch"
+  },
+  {
+   "id": "pvp-ws-automatic-unread",
+   "what": "a weapon file's automatic is not read",
+   "guards": [
+    "weapon-switch-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "        weapon.rules.automatic = data::Boolean(data::Member(rules, \"automatic\"), \"automatic\");",
+   "replace": "        weapon.rules.automatic = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the shipped AK*",
+   "expect": "ws-content"
+  },
+  {
+   "id": "pvp-ws-capture-click-held",
+   "what": "the click that takes the pointer, held, holds the trigger",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "        input.fireHeld = fireArmed_ && held_.fireHeld;",
+   "replace": "        input.fireHeld = held_.fireHeld;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the trigger held*",
+   "expect": "ws-controls-held"
+  },
+  {
+   "id": "pvp-ws-select-kept",
+   "what": "a number key asks for its slot in every later step too",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "    pendingSelect_ = 0;\n    return input;",
+   "replace": "    return input;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: a number key*",
+   "expect": "ws-controls-select"
+  },
+  {
+   "id": "pvp-ws-hide-not-stretched",
+   "what": "the Hide clip plays at its own speed, not over the change's span",
+   "guards": [
+    "weapon-switch-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) return over(viewmodel.hide, *input.hideStart, *input.hideEnd);",
+   "replace": "    if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) return {&viewmodel.hide, static_cast<float>(input.seconds - *input.hideStart)};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a change of weapons plays*",
+   "expect": "ws-clip-stretch"
+  },
+  {
+   "id": "pvp-ws-grip-unscaled",
+   "what": "a weapon's grip leaves out its scale",
+   "guards": [
+    "weapon-switch-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "Math::Vec3{grip.scale, grip.scale, grip.scale});",
+   "replace": "Math::Vec3{1.0F, 1.0F, 1.0F});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: each weapon*",
+   "expect": "ws-grip-nailer-same"
   }
  ]
 }
