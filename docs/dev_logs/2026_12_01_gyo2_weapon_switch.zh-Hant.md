@@ -103,7 +103,13 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
 - 突變：`pvp-ws-busy-select` 照新程式更新；新加 `pvp-ws-draw-interrupt-ignored`（拔槍途中的 select 不理）。
 - 驗證（Linux 主機，gcc-14）：`cpu|shader` 277／277、警告門檻 New 0、Lavapipe `gpu` 15／15、network 4（`match_process`、`gateway_client` 手動帶 go）、Go `services/...` 全過（`linux/linux3.log` 等）。
 - 突變（D184：換槍規則的 `pvp-ws-*` 全部、`find` 在這次改動範圍、測試被改；`mutant-selection4.txt`）：13 條。第一次 12／13，`pvp-ws-busy-select` 存活——測試在收槍期間按的是手上那一格（本來就不理），分不出「收槍期間被打斷」；改成收槍期間一直按著目標格（正確的程式不會重來，突變會每一步重新開始收槍），重跑 2／2 killed（`mutations-linux5.log`），合計 13／13。
-- L1：（填）
+- L1：`5bf694fd`（run 46669668627）linux-x64、macos-arm64、windows-x64 success，CI gate success。
+
+## 試玩包（使用者「給我打一個能玩的包，我看槍的大小」）
+
+- 主 checkout 的 `build/evidence/gyo2-playtest-kit-20261201/`（git 不追蹤）：Mac 的 Client 與 Match（`c6d21ffd` 的程式；之後到 `5bf694fd` 只改測試與文件）、組好的資源、`play.command`、`README.txt`。
+- 遊戲沒有直接進單機訓練圖的參數，單機房固定 core_pvp（沒有擺放點），存檔批也還沒合（進場空手）：所以 `play.command` 在本機開 Match（`--arena pvp_training_v1 --mode sandbox`），Client 用 `--connect` 連進去；`./play.command 2` 開兩個視窗看對方手上的槍。
+- 檢查：`GYO_PLAYTEST_CLIENT_ARGS="--frames 600 --verbose"` 加逾時跑一個與兩個 Client 的版本，都進到訓練圖（`playing`）、沒有錯誤、程序都結束（log 在 `build/evidence/gyo2-weapon-switch/playtest-kit-check/logs/`）。槍的縮放沒動。
 
 ## 和宣告不同、或是規則的選擇（給使用者知道）
 
