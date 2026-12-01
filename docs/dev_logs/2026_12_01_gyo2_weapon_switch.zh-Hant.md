@@ -101,7 +101,9 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
 - 使用者原話「拔槍途中可以換」：拔槍期間 `select` 指到另一個有武器的格，就從那一步開始收起正在拔的那把、再拔新的；收槍期間仍然不理。宣告第 4.2 節規則 4 與第 0.6 節加註。
 - 照 AGENTS §2.5：先把 `[ws-busy]` 的案例改成新規則（「收槍時的 select 不理；拔槍時的 select 會再換」，兩個模式各跑），修前在 Linux 失敗（`build/evidence/gyo2-weapon-switch/linux/repro-draw-interrupt-before.txt`：`target 0 == 1`），再改 `SwitchWeapons` 開始換的條件（`Ready(now)` → `target == 0`）。
 - 突變：`pvp-ws-busy-select` 照新程式更新；新加 `pvp-ws-draw-interrupt-ignored`（拔槍途中的 select 不理）。
-- 驗證：（填）
+- 驗證（Linux 主機，gcc-14）：`cpu|shader` 277／277、警告門檻 New 0、Lavapipe `gpu` 15／15、network 4（`match_process`、`gateway_client` 手動帶 go）、Go `services/...` 全過（`linux/linux3.log` 等）。
+- 突變（D184：換槍規則的 `pvp-ws-*` 全部、`find` 在這次改動範圍、測試被改；`mutant-selection4.txt`）：13 條。第一次 12／13，`pvp-ws-busy-select` 存活——測試在收槍期間按的是手上那一格（本來就不理），分不出「收槍期間被打斷」；改成收槍期間一直按著目標格（正確的程式不會重來，突變會每一步重新開始收槍），重跑 2／2 killed（`mutations-linux5.log`），合計 13／13。
+- L1：（填）
 
 ## 和宣告不同、或是規則的選擇（給使用者知道）
 
