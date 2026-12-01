@@ -105,11 +105,10 @@ jobs:
           $build = Get-Content "build/target/_build/$env:PRESET/gyo-build.json" -Raw | ConvertFrom-Json
           "GYO_BUILD_CONFIG=$($build.configuration)" >> $env:GITHUB_ENV
           "has_shader_tools=$($build.shader_host_tools.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          "has_shader_bundles=$($build.shader_bundles.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "product_executable=$((@($build.products) -contains $env:GYO_PRODUCT).ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
       - name: Verify required offline Metal compilation
-        if: runner.os == 'macOS' && steps.configure.outputs.has_shader_bundles == 'true'
+        if: runner.os == 'macOS' && steps.configure.outputs.has_shader_tools == 'true'
         shell: bash
         run: |
           set -euo pipefail

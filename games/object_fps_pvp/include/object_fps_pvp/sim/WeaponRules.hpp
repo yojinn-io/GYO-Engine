@@ -1,0 +1,72 @@
+#pragma once
+
+// The weapons (inventory-i1 declaration 2): the game's weapon table, weapons/weapons.json (version 1: the weapon files,
+// paths relative to weapons/, in order), and each weapon's file, weapons/<w>/weapon.json (version 1):
+//
+//   { "version": 1,
+//     "rules": { "shot_damage": 25, "maximum_shot_damage": 50, "shot_range": 100, "cooldown_seconds": 0.1666...,
+//                "body_action": "shoot",
+//                "magazine": { "capacity": 12, "reload_seconds": 1.5, "caliber": "nail" } },
+//     "viewmodel": "viewmodel/....json", "world": "world/character.json" }
+//
+// rules holds what every weapon has; its magazine, what a weapon that uses a magazine has (none: the weapon uses no
+// ammunition and cannot reload, as fists). Every value is a base value: the rules act with the final values
+// (world/FinalStats.hpp). viewmodel and world are the first- and third-person definitions, relative to the weapon's
+// folder (world optional: none, nothing is drawn in the third person's hand); only a Client reads them.
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace object_fps_pvp::sim {
+
+// What the third person's upper body plays when the weapon fires (the Match's hit shapes are placed on that pose).
+enum class BodyAction : std::uint8_t { Shoot = 0 };
+
+// A weapon's magazine: how many rounds, how long a reload takes, and the ammunition it takes (an item's ammo caliber).
+struct MagazineRules final {
+    std::uint32_t capacity = 0;
+    double reloadSeconds = 0.0;
+    std::string caliber;
+    friend bool operator==(const MagazineRules&, const MagazineRules&) = default;
+};
+
+// A weapon's rules. Damage in milli-points; durations in seconds (sim::TicksFor turns them into steps).
+struct WeaponRules final {
+    std::uint32_t shotDamage = 0;
+    std::uint32_t maximumShotDamage = 0;
+    float shotRange = 0.0F;
+    double cooldownSeconds = 0.0;
+    BodyAction bodyAction = BodyAction::Shoot;
+    // None: it uses no ammunition and cannot reload.
+    std::optional<MagazineRules> magazine;
+    friend bool operator==(const WeaponRules&, const WeaponRules&) = default;
+};
+
+// One installed weapon: its file (relative to weapons/, the table's entry), its rules, and its first- and third-person
+// definitions (relative to its folder).
+struct WeaponDefinition final {
+    std::string path;
+    WeaponRules rules;
+    std::string viewmodel;
+    std::optional<std::string> world;
+    friend bool operator==(const WeaponDefinition&, const WeaponDefinition&) = default;
+};
+
+// The longest caliber, in bytes.
+inline constexpr std::size_t kMaxCaliberBytes = 32;
+
+// Reads weapons/weapons.json. nullopt with error: not version 1, an entry that is not a path inside the content, an
+// entry twice, or no weapon.
+[[nodiscard]] std::optional<std::vector<std::string>> ParseWeaponList(std::string_view text, std::string& error);
+
+// Reads a weapon file (path left empty: the table's entry is the caller's). nullopt with error: not version 1; a member
+// of rules missing or of the wrong kind; a damage not a whole number of milli-points from 0 to 2^32 - 1; shot_range or
+// cooldown_seconds not a finite positive number; body_action not "shoot"; magazine not an object, or one of its three
+// members missing or of the wrong kind, reload_seconds not a finite positive number, capacity not a whole number from 1
+// to 2^32 - 1, caliber not of 1 to 32 bytes; viewmodel missing, viewmodel or world not a path inside the content.
+[[nodiscard]] std::optional<WeaponDefinition> ParseWeapon(std::string_view text, std::string& error);
+
+} // namespace object_fps_pvp::sim

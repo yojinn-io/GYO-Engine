@@ -357,7 +357,7 @@ class WorkflowGateTests(unittest.TestCase):
         native = job_block(self.shared, "native")
         self.assertIn('gyo-build.json" -Raw | ConvertFrom-Json', native)
         steps = re.split(r"(?m)^      - ", native)
-        for marker, field in (("xcrun -sdk macosx metal -v", "has_shader_bundles"),
+        for marker, field in (("xcrun -sdk macosx metal -v", "has_shader_tools"),
                               ("uses: actions/cache@", "has_shader_tools"),
                               ('ctest --test-dir "$env:GYO_HOST_TOOLS"', "has_shader_tools")):
             step = next(step for step in steps if marker in step)
@@ -752,6 +752,25 @@ python() { printf '%s\\n' "$@" > python-arguments; }
                 self.assertIn("runner.os == 'Linux'", step_with(l1, marker))
         self.assertIn("steps.configure.outputs.has_shader_tools == 'true'", step_with(l1, "id: shaders"))
         self.assertIn("steps.configure.outputs.has_shader_tools == 'true'", step_using(l1, "actions/cache"))
+
+    def test_l1_compares_the_warnings_of_its_builds_with_the_baseline(self):
+        l1 = job_block(self.quick, "l1")
+        step = step_with(l1, "id: warnings")
+        self.assertIn("if: ${{ !cancelled() && steps.build.outcome == 'success' }}", step)
+        script = run_script(step)
+        self.assertIn("python build/ci/common/warning_gate.py check --baseline build/ci/common/warning_baseline.json "
+                      '--platform "${{ matrix.platform }}" @logs', script)
+        for log in ("logs/build.log", "logs/core-build.log"):
+            self.assertIn(log, script)
+        self.assertTrue(script.endswith(PROPAGATE), script)
+        # After both builds, before the cache statistics stop the compiler cache.
+        self.assertLess(l1.index("id: core"), l1.index("id: warnings"))
+        self.assertLess(l1.index("id: warnings"), l1.index("sccache --stop-server"))
+        # Every L1 row has a baseline; a row without one would stop instead of comparing.
+        from product_registry import RELEASE_PLATFORMS
+        from warning_gate import load_baseline
+        baseline = load_baseline(ROOT / "build/ci/common/warning_baseline.json")
+        self.assertEqual(sorted(baseline["platforms"]), sorted(RELEASE_PLATFORMS))
 
     def test_l1_and_toolchain_core_baselines_share_one_cacheable_command(self):
         native = run_script(step_with(job_block(self.shared, "native"), "id: core"))
@@ -1188,7 +1207,7 @@ python() { printf '%s\\n' "$@" > python-arguments; }
     def test_build_record_lists_every_field_ci_reads(self):
         build = (ROOT / "build/cmake/GyoBuild.cmake").read_text(encoding="utf-8")
         write = next(line for line in build.splitlines() if "gyo-build.json" in line and line.startswith("file(WRITE"))
-        for field in ("shader_bundles", "shader_host_tools", "go_modules", "go_services", "products"):
+        for field in ("shader_host_tools", "go_modules", "go_services", "products"):
             self.assertIn(f'\\"{field}\\":', write)
 
     def test_every_external_action_is_pinned_to_a_full_commit(self):

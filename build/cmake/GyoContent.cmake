@@ -1,5 +1,54 @@
 include_guard(GLOBAL)
-# CMake schedules compilation; the content manifest and assembler own assets.
+# CMake schedules processing; the content manifest, the catalogs and the
+# assembler own assets (docs/architecture/target/v2/asset.zh-Hant.md, "processing").
+# Products and stages are recorded as they are configured; their content
+# targets are made by gyo_finalize_content once the Plugins are configured,
+# since a selected Plugin registers the processors of the formats it owns.
+
+# A unit that owns a format registers the host program that turns sources of
+# that (TYPE, FROM) into what is deployed, of format TO. Only units a build
+# configures can register (Design Invariant SDL-2), and only the products
+# carrying UNIT use it. COMMAND is the program and its fixed arguments (the
+# assembler appends --input, --settings, --output, --output-settings and
+# --dependencies); DEPENDS names the targets or files that make it.
+function(gyo_register_content_processor)
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "NAME;VERSION;UNIT;TYPE;FROM;TO" "COMMAND;DEPENDS")
+    if(DEFINED ARG_UNPARSED_ARGUMENTS OR NOT ARG_NAME OR "${ARG_VERSION}" STREQUAL "" OR NOT ARG_UNIT
+       OR NOT ARG_TYPE OR NOT ARG_FROM OR NOT ARG_TO OR NOT ARG_COMMAND)
+        message(FATAL_ERROR "gyo_register_content_processor requires NAME, VERSION, UNIT, TYPE, FROM, TO and COMMAND")
+    endif()
+    if(NOT ARG_NAME MATCHES "^[a-z][a-z0-9_.]*$" OR NOT ARG_VERSION MATCHES "^[0-9]+$"
+       OR NOT ARG_FROM MATCHES "^[a-z0-9]+$" OR NOT ARG_TO MATCHES "^[a-z0-9]+$")
+        message(FATAL_ERROR "gyo_register_content_processor ${ARG_NAME}: NAME is [a-z][a-z0-9_.]*, VERSION an integer, FROM and TO [a-z0-9]+")
+    endif()
+    string(MAKE_C_IDENTIFIER "${ARG_TYPE}__${ARG_FROM}" pair)
+    get_property(taken GLOBAL PROPERTY GYO_CONTENT_PROCESSOR_FOR_${pair})
+    if(taken)
+        message(FATAL_ERROR "gyo_register_content_processor ${ARG_NAME}: ${ARG_TYPE}/${ARG_FROM} already has processor ${taken}")
+    endif()
+    get_property(names GLOBAL PROPERTY GYO_CONTENT_PROCESSORS)
+    if(ARG_NAME IN_LIST names)
+        message(FATAL_ERROR "gyo_register_content_processor: processor ${ARG_NAME} is registered twice")
+    endif()
+    set_property(GLOBAL PROPERTY GYO_CONTENT_PROCESSOR_FOR_${pair} "${ARG_NAME}")
+    set_property(GLOBAL APPEND PROPERTY GYO_CONTENT_PROCESSORS "${ARG_NAME}")
+    foreach(field VERSION UNIT TYPE FROM TO COMMAND DEPENDS)
+        set_property(GLOBAL PROPERTY GYO_CONTENT_PROCESSOR_${ARG_NAME}_${field} "${ARG_${field}}")
+    endforeach()
+endfunction()
+
+# The unit that owns TYPE declares that its FROM sources have no use as they
+# are (no runtime loader reads them): assembly fails for a product listing one
+# without carrying a processor for it, rather than deploying the source.
+function(gyo_require_content_processor)
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "TYPE;FROM" "")
+    if(DEFINED ARG_UNPARSED_ARGUMENTS OR NOT ARG_TYPE OR NOT ARG_FROM OR NOT ARG_FROM MATCHES "^[a-z0-9]+$")
+        message(FATAL_ERROR "gyo_require_content_processor requires TYPE and a [a-z0-9]+ FROM")
+    endif()
+    set_property(GLOBAL APPEND PROPERTY GYO_CONTENT_REQUIRED_TYPES "${ARG_TYPE}")
+    set_property(GLOBAL APPEND PROPERTY GYO_CONTENT_REQUIRED_FROM "${ARG_FROM}")
+endfunction()
+
 function(gyo_attach_content target product)
     set(assets "${GYO_REPOSITORY_ROOT}/assets/${product}")
     # Only observe this selected product's source presence. A directory added
@@ -7,9 +56,8 @@ function(gyo_attach_content target product)
     file(GLOB asset_presence CONFIGURE_DEPENDS LIST_DIRECTORIES TRUE
         "${assets}" "${assets}/content.json")
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    set(content_args "")
-    set(dependencies "")
     set(descriptor "${assets}/content.json")
+    set(root "")
     if(IS_DIRECTORY "${assets}")
         if(NOT EXISTS "${descriptor}")
             message(FATAL_ERROR "Asset root requires content.json: ${assets}")
@@ -20,49 +68,135 @@ function(gyo_attach_content target product)
         if(NOT version EQUAL 1)
             message(FATAL_ERROR "Unsupported content manifest: ${descriptor}")
         endif()
-        list(APPEND content_args --assets "${assets}")
-        string(JSON count LENGTH "${content}" shader_bundles)
-        if(count GREATER 0)
-            # The shader pipeline (GyoShaders.cmake with engine/render) is not in
-            # this tree, so declared shader bundles cannot be built.
-            message(FATAL_ERROR "${descriptor} declares ${count} shader bundle(s), but this tree has no shader pipeline")
-        endif()
+        set(root "${assets}")
         set_property(TARGET ${target} PROPERTY GYO_PRODUCT_REQUIRED_FILES "bin/assets/${product}/content.json")
     elseif(EXISTS "${assets}")
         message(FATAL_ERROR "Asset root must be a directory: ${assets}")
     endif()
-    # An empty argument list is deliberate: the assembler removes obsolete
-    # managed content. Keep this operation for local, installed and preview use.
-    set_property(GLOBAL PROPERTY GYO_CONTENT_${product}_REGISTERED TRUE)
-    set_property(GLOBAL PROPERTY GYO_CONTENT_${product}_ARGUMENTS "${content_args}")
-    set_property(GLOBAL PROPERTY GYO_CONTENT_${product}_DEPENDENCIES "${dependencies}")
+    set_property(GLOBAL APPEND PROPERTY GYO_CONTENT_PRODUCTS "${product}")
+    set_property(GLOBAL PROPERTY GYO_CONTENT_${product}_TARGET "${target}")
+    set_property(GLOBAL PROPERTY GYO_CONTENT_${product}_ROOT "${root}")
     set_property(GLOBAL PROPERTY GYO_CONTENT_PYTHON "${Python3_EXECUTABLE}")
-    set(assembler "${GYO_REPOSITORY_ROOT}/build/assemble_runtime.py")
-    add_custom_target(gyo_${product}--content
-        COMMAND "${Python3_EXECUTABLE}" "${assembler}" --product "${product}"
-            --stage "${GYO_OUTPUT_ROOT}/${product}" ${content_args}
-        DEPENDS ${dependencies}
-        COMMENT "Assembling ${product} runtime content" VERBATIM)
-    add_dependencies(${target} gyo_${product}--content)
-    set(arguments "")
-    foreach(argument IN LISTS content_args)
-        string(APPEND arguments " [==[${argument}]==]")
-    endforeach()
-    install(CODE "execute_process(COMMAND [==[${Python3_EXECUTABLE}]==] [==[${assembler}]==] --product [==[${product}]==] --stage \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\" ${arguments} COMMAND_ERROR_IS_FATAL ANY)" COMPONENT "${product}")
 endfunction()
 
 # Separate test and design programs consume the same assembled content rules.
 function(gyo_stage_game_content target product stage)
-    get_property(registered GLOBAL PROPERTY GYO_CONTENT_${product}_REGISTERED)
-    get_property(content_args GLOBAL PROPERTY GYO_CONTENT_${product}_ARGUMENTS)
-    get_property(dependencies GLOBAL PROPERTY GYO_CONTENT_${product}_DEPENDENCIES)
-    get_property(python GLOBAL PROPERTY GYO_CONTENT_PYTHON)
-    if(NOT registered)
-        return()
+    set_property(GLOBAL APPEND PROPERTY GYO_CONTENT_${product}_STAGE_TARGETS "${target}")
+    set_property(GLOBAL APPEND PROPERTY GYO_CONTENT_${product}_STAGE_DIRECTORIES "${stage}")
+endfunction()
+
+function(_gyo_content_json_string value output)
+    string(REPLACE "\\" "\\\\" value "${value}")
+    string(REPLACE "\"" "\\\"" value "${value}")
+    set(${output} "\"${value}\"" PARENT_SCOPE)
+endfunction()
+
+# The processor table (asset_processing.py, version 1) of one product: the
+# processors its units registered and every required format.
+function(_gyo_content_processor_table product units table_output depends_output)
+    set(table "{\"version\":1,\"processors\":[],\"required\":[]}")
+    set(depends "")
+    get_property(names GLOBAL PROPERTY GYO_CONTENT_PROCESSORS)
+    set(index 0)
+    foreach(name IN LISTS names)
+        get_property(unit GLOBAL PROPERTY GYO_CONTENT_PROCESSOR_${name}_UNIT)
+        if(NOT unit IN_LIST units)
+            continue()
+        endif()
+        set(row "{\"command\":[]}")
+        foreach(field NAME TYPE FROM TO)
+            if(field STREQUAL "NAME")
+                set(value "${name}")
+            else()
+                get_property(value GLOBAL PROPERTY GYO_CONTENT_PROCESSOR_${name}_${field})
+            endif()
+            string(TOLOWER "${field}" key)
+            _gyo_content_json_string("${value}" quoted)
+            string(JSON row SET "${row}" "${key}" "${quoted}")
+        endforeach()
+        get_property(version GLOBAL PROPERTY GYO_CONTENT_PROCESSOR_${name}_VERSION)
+        string(JSON row SET "${row}" version "${version}")
+        get_property(command GLOBAL PROPERTY GYO_CONTENT_PROCESSOR_${name}_COMMAND)
+        set(part_index 0)
+        foreach(part IN LISTS command)
+            _gyo_content_json_string("${part}" quoted)
+            string(JSON row SET "${row}" command ${part_index} "${quoted}")
+            math(EXPR part_index "${part_index} + 1")
+        endforeach()
+        string(JSON table SET "${table}" processors ${index} "${row}")
+        math(EXPR index "${index} + 1")
+        get_property(processor_depends GLOBAL PROPERTY GYO_CONTENT_PROCESSOR_${name}_DEPENDS)
+        list(APPEND depends ${processor_depends})
+    endforeach()
+    get_property(required_types GLOBAL PROPERTY GYO_CONTENT_REQUIRED_TYPES)
+    get_property(required_from GLOBAL PROPERTY GYO_CONTENT_REQUIRED_FROM)
+    list(LENGTH required_types count)
+    if(count GREATER 0)
+        math(EXPR last "${count} - 1")
+        foreach(index RANGE ${last})
+            list(GET required_types ${index} type)
+            list(GET required_from ${index} from)
+            _gyo_content_json_string("${type}" quoted_type)
+            _gyo_content_json_string("${from}" quoted_from)
+            string(JSON table SET "${table}" required ${index} "{\"type\":${quoted_type},\"from\":${quoted_from}}")
+        endforeach()
     endif()
-    add_custom_target(${target}--content
-        COMMAND "${python}" "${GYO_REPOSITORY_ROOT}/build/assemble_runtime.py"
-            --product "${product}" --stage "${stage}" ${content_args}
-        DEPENDS ${dependencies} VERBATIM)
-    add_dependencies(${target} ${target}--content)
+    set(${table_output} "${table}" PARENT_SCOPE)
+    set(${depends_output} "${depends}" PARENT_SCOPE)
+endfunction()
+
+function(_gyo_content_target name python arguments depends)
+    set(targets "")
+    set(files "")
+    foreach(dependency IN LISTS depends)
+        if(TARGET "${dependency}")
+            list(APPEND targets "${dependency}")
+        else()
+            list(APPEND files "${dependency}")
+        endif()
+    endforeach()
+    add_custom_target(${name}
+        COMMAND "${python}" "${GYO_REPOSITORY_ROOT}/build/assemble_runtime.py" ${arguments}
+        DEPENDS ${files} VERBATIM)
+    if(targets)
+        add_dependencies(${name} ${targets})
+    endif()
+endfunction()
+
+# Called once every product and Plugin is configured (build/cmake/GyoBuild.cmake).
+function(gyo_finalize_content)
+    get_property(products GLOBAL PROPERTY GYO_CONTENT_PRODUCTS)
+    get_property(python GLOBAL PROPERTY GYO_CONTENT_PYTHON)
+    foreach(product IN LISTS products)
+        get_property(target GLOBAL PROPERTY GYO_CONTENT_${product}_TARGET)
+        get_property(root GLOBAL PROPERTY GYO_CONTENT_${product}_ROOT)
+        # An empty argument list is deliberate: the assembler removes obsolete
+        # managed content. Keep this operation for local, installed and preview use.
+        set(content_args "")
+        set(depends "")
+        if(root)
+            get_property(units TARGET ${target} PROPERTY GYO_PRODUCT_UNITS)
+            _gyo_content_processor_table("${product}" "${units}" table depends)
+            set(work "${CMAKE_BINARY_DIR}/content/${product}")
+            file(GENERATE OUTPUT "${work}/processors.json" CONTENT "${table}\n")
+            set(content_args --assets "${root}" --processors "${work}/processors.json" --cache "${work}/cache")
+        endif()
+        _gyo_content_target(gyo_${product}--content "${python}"
+            "--product;${product};--stage;${GYO_OUTPUT_ROOT}/${product};${content_args}" "${depends}")
+        add_dependencies(${target} gyo_${product}--content)
+        set(arguments "")
+        foreach(argument IN LISTS content_args)
+            string(APPEND arguments " [==[${argument}]==]")
+        endforeach()
+        install(CODE "execute_process(COMMAND [==[${python}]==] [==[${GYO_REPOSITORY_ROOT}/build/assemble_runtime.py]==] --product [==[${product}]==] --stage \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\" ${arguments} COMMAND_ERROR_IS_FATAL ANY)" COMPONENT "${product}")
+        get_property(stage_targets GLOBAL PROPERTY GYO_CONTENT_${product}_STAGE_TARGETS)
+        get_property(stage_directories GLOBAL PROPERTY GYO_CONTENT_${product}_STAGE_DIRECTORIES)
+        foreach(stage_target stage IN ZIP_LISTS stage_targets stage_directories)
+            _gyo_content_target(${stage_target}--content "${python}"
+                "--product;${product};--stage;${stage};${content_args}" "${depends}")
+            add_dependencies(${stage_target} ${stage_target}--content)
+            # After the product's own assembly: the stages share its processing cache, one writer at a time.
+            add_dependencies(${stage_target}--content gyo_${product}--content)
+        endforeach()
+    endforeach()
 endfunction()

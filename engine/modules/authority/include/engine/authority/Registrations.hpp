@@ -194,9 +194,15 @@ std::optional<std::uint32_t> MessageIdIn(const Kernel::FrozenRegistry& registry)
     return registry.MessageIdOf<T>();
 }
 
+// A relationship's source goes into the kernel with its target, as the kernel registers a relationship (Relationship<T>:
+// both components, named by T::kRelationship); any other component by itself, under the record's name.
 template <class T>
 void RegisterComponent(Kernel::Registrar& r, const std::string& name, std::uint32_t) {
-    r.Component<T>({.name = name});
+    if constexpr (Kernel::kRelationshipSource<T>) {
+        r.Relationship<T>();
+    } else {
+        r.Component<T>({.name = name});
+    }
 }
 template <class T>
 void RegisterResource(Kernel::Registrar& r, const std::string& name, std::uint32_t) {
@@ -263,9 +269,19 @@ std::uint64_t ResourceDigest(const Kernel::World& world, std::uint64_t index) {
     return CellDigest(index, h);
 }
 
+// A relationship's source is never an input (an input's history is written back in place; a source is only inserted):
+// it records none.
+template <class T>
+constexpr void (*RecordComponentInputOf())(Rollback::RollbackEntry&) {
+    if constexpr (Kernel::kRelationshipSource<T>) {
+        return nullptr;
+    } else {
+        return &RecordComponentInput<T>;
+    }
+}
 template <class T>
 inline constexpr DataOps kComponentOps{&ComponentIdIn<T>, &RegisterComponent<T>, &ComponentInRollback<T>, &ComponentDigest<T>,
-                                       &RecordComponentInput<T>};
+                                       RecordComponentInputOf<T>()};
 template <class T>
 inline constexpr DataOps kResourceOps{&ResourceIdIn<T>, &RegisterResource<T>, &ResourceInRollback<T>, &ResourceDigest<T>,
                                       &RecordInput<T>};
@@ -330,10 +346,14 @@ class AuthorityEntry {
 public:
     explicit AuthorityEntry(Orchestration::WorldSetup& setup);
 
-    // A decision component. T has a hash function (the digest; checked at compile time).
+    // A decision component. T has a hash function (the digest; checked at compile time). A relationship's source
+    // (Kernel::kRelationshipSource<T>) is registered with its target (the kernel's Relationship<T>); the target is
+    // kept by the kernel and is not decision data (its list's order is each end's own).
     template <class T>
     void Component(std::string name, DataOptions options = {}) {
         static_assert(Kernel::Hashable<T>, "authority.Component<T>: T needs a hash function (HashValue) for the digest");
+        static_assert(!Kernel::kRelationshipTarget<T>,
+                      "GYO_AUTHORITY_REJECT_RELATIONSHIP_TARGET: a relationship's target is kept by the kernel; register its source");
         Data(DataRecord{Kernel::KeyOf<T>(), DataKind::Component, std::move(name), options, 0, &Detail::kComponentOps<T>, 0});
     }
     template <class T>

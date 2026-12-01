@@ -164,11 +164,11 @@ struct Pipeline {
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
 };
 
-// The colour a mesh pipeline puts on its target: the target's format and colour space, and the draw's blend. A
-// depth-only pass has none.
+// The colour a mesh pipeline puts on its target: the fragment shader (the draw's material's, picked by the target's
+// colour space), the target's format and the draw's blend. A depth-only pass has none.
 struct MeshColour {
+    const EmbeddedShader* fragment = nullptr;
     SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
-    R::ColourSpace space = R::ColourSpace::Encoded;
     R::BlendMode blend = R::BlendMode::Opaque;
 
     friend bool operator==(const MeshColour&, const MeshColour&) = default;
@@ -304,19 +304,22 @@ struct GPUDevice::State {
     SwapchainPresentMode presentMode = SwapchainPresentMode::Vsync;
     SDL_GPUShader* vertex = nullptr;
     SDL_GPUShader* fragment = nullptr;
-    // The 2D and 3D passes' fragment stages on a target whose colours are linear light (render's ColourSpace::Linear,
-    // ShaderAbi.hpp's kPass2DLinearFragmentSource / kMesh3DLinearFragmentSource).
+    // The 2D pass's fragment stage on a target whose colours are linear light (render's ColourSpace::Linear,
+    // ShaderAbi.hpp's kPass2DLinearFragmentSource; a 3D draw's is its material's).
     SDL_GPUShader* fragmentLinear = nullptr;
     SDL_GPUShader* meshVertex = nullptr;
-    SDL_GPUShader* meshFragment = nullptr;
-    SDL_GPUShader* meshFragmentLinear = nullptr;
     SDL_GPUShader* depthVertex = nullptr;
     SDL_GPUShader* depthFragment = nullptr;
     SDL_GPUShader* fullscreenVertex = nullptr;
-    // The shaders full-screen passes may name besides the embedded ones (GPUDevice::Create's more; a generated table
-    // that outlives the device).
+    // The shaders full-screen passes and materials may name besides the embedded ones (GPUDevice::Create's more; a
+    // generated table that outlives the device).
     std::span<const EmbeddedShader> more;
-    // Full-screen passes' fragment shaders, made the first time a pass names them.
+    // While a frame is recorded (DrawFrame): its shader names (the render World's RenderShaders) and, by id, the shader
+    // each names (nullptr: none, or one the device does not carry), resolved once at the frame's start.
+    const R::RenderShaders* shaders = nullptr;
+    std::vector<const EmbeddedShader*> frameShaders;
+    // The fragment shaders of full-screen passes and materials, made the first time a pass names them. Kept by the
+    // shader (its name), never by a World's id.
     std::unordered_map<const EmbeddedShader*, SDL_GPUShader*> fragments;
     std::vector<PipelineFullscreen> pipelinesFullscreen;
     SDL_GPUSampler* linear = nullptr;
@@ -341,6 +344,20 @@ struct GPUDevice::State {
     // The 3D passes' instances of the frame (Instance3D, read per instance).
     SDL_GPUBuffer* instances = nullptr;
     std::uint32_t instancesSize = 0;
+    // The lights of the frame's 3D passes that have a lit draw (render-pipeline declaration 19.3 point 6; ShaderAbi.hpp's
+    // GpuView and GpuPointLight): two storage buffers per such pass, the k-th such pass of a frame in the k-th
+    // pair, grown as needed and written once a frame (cycled). SDL binds a storage buffer whole (no offset), so each
+    // pass has its own.
+    struct LightBuffers {
+        SDL_GPUBuffer* view = nullptr;
+        std::uint32_t viewSize = 0;
+        SDL_GPUBuffer* points = nullptr;
+        std::uint32_t pointsSize = 0;
+    };
+    std::vector<LightBuffers> lightBuffers;
+    // While a frame is recorded: the pair of lightBuffers each pass of its commands reads (kNoLights: no lit draw).
+    static constexpr std::size_t kNoLights = static_cast<std::size_t>(-1);
+    std::vector<std::size_t> frameLights;
     // The frames recorded (Submit and Capture), and the last one's timing (render-pipeline declaration 15.3): begun
     // over the one before each frame (its storage kept).
     std::uint64_t framesRecorded = 0;
@@ -367,14 +384,17 @@ struct GPUDevice::State {
             if (vertex != nullptr) SDL_ReleaseGPUShader(device, vertex);
             if (fragment != nullptr) SDL_ReleaseGPUShader(device, fragment);
             if (meshVertex != nullptr) SDL_ReleaseGPUShader(device, meshVertex);
-            if (meshFragment != nullptr) SDL_ReleaseGPUShader(device, meshFragment);
-            for (SDL_GPUShader* shader : {fragmentLinear, meshFragmentLinear, depthVertex, depthFragment, fullscreenVertex}) {
+            for (SDL_GPUShader* shader : {fragmentLinear, depthVertex, depthFragment, fullscreenVertex}) {
                 if (shader != nullptr) SDL_ReleaseGPUShader(device, shader);
             }
             if (transfer != nullptr) SDL_ReleaseGPUTransferBuffer(device, transfer);
             if (vertices != nullptr) SDL_ReleaseGPUBuffer(device, vertices);
             if (indices != nullptr) SDL_ReleaseGPUBuffer(device, indices);
             if (instances != nullptr) SDL_ReleaseGPUBuffer(device, instances);
+            for (LightBuffers& l : lightBuffers) {
+                if (l.view != nullptr) SDL_ReleaseGPUBuffer(device, l.view);
+                if (l.points != nullptr) SDL_ReleaseGPUBuffer(device, l.points);
+            }
             if (window != nullptr) SDL_ReleaseWindowFromGPUDevice(device, window);
             SDL_DestroyGPUDevice(device);
         }
@@ -468,16 +488,21 @@ struct GPUDevice::State {
         return made;
     }
 
-    // The 3D pipeline of a target format and a draw's blend, depth and cull, made the first time it is asked for;
-    // nullptr when SDL refuses. Depth: LESS_OR_EQUAL when the draw tests, ALWAYS and no write when it does not. Cull
-    // Back leaves out the triangles that are clockwise on the screen (counter-clockwise is the front, as Bevy's).
-    // colour: none for a depth-only pass's (its shaders, no colour target).
+    // The 3D pipeline of a fragment shader, a target format and a draw's blend, depth and cull, made the first time it
+    // is asked for (the shader too); nullptr when SDL refuses. Depth: LESS_OR_EQUAL when the draw tests, ALWAYS and no
+    // write when it does not. Cull Back leaves out the triangles that are clockwise on the screen (counter-clockwise is
+    // the front, as Bevy's). colour: none for a depth-only pass's (its shaders, no colour target).
     SDL_GPUGraphicsPipeline* Pipeline3DFor(const std::optional<MeshColour>& colour, const R::MeshDraw& draw, std::string& error) {
         const bool writes = draw.depthTest && draw.depthWrite;
         for (const Pipeline3D& p : pipelines3d) {
             if (p.colour == colour && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;
         }
         const bool depthOnly = !colour;
+        SDL_GPUShader* fragmentShader = depthFragment;
+        if (!depthOnly) {
+            fragmentShader = FragmentOf(*colour->fragment, error);
+            if (fragmentShader == nullptr) return nullptr;
+        }
         const SDL_GPUColorTargetDescription target = depthOnly ? SDL_GPUColorTargetDescription{} : ColorTarget(colour->format, colour->blend);
         // Slot 0 per vertex, slot 1 per instance (ShaderAbi.hpp).
         SDL_GPUVertexBufferDescription buffers[2]{};
@@ -487,20 +512,24 @@ struct GPUDevice::State {
         buffers[1].slot = Abi::kMesh3DInstanceSlot;
         buffers[1].pitch = Abi::kMesh3DInstanceStride;
         buffers[1].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
-        constexpr std::uint32_t kAttributes = 3 + Abi::kMesh3DWorldColumns;
+        // One attribute per location (ShaderAbi.hpp): location i at index i.
+        constexpr std::uint32_t kAttributes = Abi::kMesh3DTangentLocation + 1;
         SDL_GPUVertexAttribute attributes[kAttributes]{};
-        attributes[0] = {Abi::kMesh3DPositionLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, Abi::kMesh3DPositionOffset};
-        attributes[1] = {Abi::kMesh3DUvLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, Abi::kMesh3DUvOffset};
+        const auto at = [&](const std::uint32_t location, const std::uint32_t slot, const SDL_GPUVertexElementFormat format,
+                            const std::uint32_t offset) { attributes[location] = {location, slot, format, offset}; };
+        at(Abi::kMesh3DPositionLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, Abi::kMesh3DPositionOffset);
+        at(Abi::kMesh3DUvLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, Abi::kMesh3DUvOffset);
         for (std::uint32_t column = 0; column < Abi::kMesh3DWorldColumns; ++column) {
-            attributes[2 + column] = {Abi::kMesh3DWorldLocation + column, Abi::kMesh3DInstanceSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
-                                   Abi::kMesh3DWorldOffset + column * 4 * static_cast<std::uint32_t>(sizeof(float))};
+            at(Abi::kMesh3DWorldLocation + column, Abi::kMesh3DInstanceSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
+               Abi::kMesh3DWorldOffset + column * 4 * static_cast<std::uint32_t>(sizeof(float)));
         }
-        attributes[2 + Abi::kMesh3DWorldColumns] = {Abi::kMesh3DColorLocation, Abi::kMesh3DInstanceSlot,
-                                                 SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, Abi::kMesh3DColorOffset};
+        at(Abi::kMesh3DColorLocation, Abi::kMesh3DInstanceSlot, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, Abi::kMesh3DColorOffset);
+        at(Abi::kMesh3DNormalLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, Abi::kMesh3DNormalOffset);
+        at(Abi::kMesh3DTangentLocation, Abi::kMesh3DVertexSlot, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Abi::kMesh3DTangentOffset);
         SDL_GPUGraphicsPipelineCreateInfo info{};
         // A depth-only pass's vertex stage reads the position and the world alone; the other inputs stay bound.
         info.vertex_shader = depthOnly ? depthVertex : meshVertex;
-        info.fragment_shader = depthOnly ? depthFragment : (colour->space == R::ColourSpace::Linear ? meshFragmentLinear : meshFragment);
+        info.fragment_shader = fragmentShader;
         info.vertex_input_state.vertex_buffer_descriptions = buffers;
         info.vertex_input_state.num_vertex_buffers = 2;
         info.vertex_input_state.vertex_attributes = attributes;
@@ -526,14 +555,34 @@ struct GPUDevice::State {
         return made;
     }
 
-    // The shader a full-screen pass names: an embedded one, or one of more; nullptr when the device carries none of
-    // that name.
+    // The shader a full-screen pass or a material names: an embedded one, or one of more; nullptr when the device
+    // carries none of that name.
     const EmbeddedShader* FindShader(const std::string& name) const {
         if (const EmbeddedShader* embedded = FindEmbeddedShader(name)) return embedded;
         for (const EmbeddedShader& shader : more) {
             if (shader.name == name) return &shader;
         }
         return nullptr;
+    }
+
+    // The shader of an id of the frame's RenderShaders; nullptr for none, and when the device carries none of its name.
+    const EmbeddedShader* ShaderOf(const R::ShaderId id) const { return id.value < frameShaders.size() ? frameShaders[id.value] : nullptr; }
+
+    // The name an id stands for, for the frame's refusals.
+    std::string NameOf(const R::ShaderId id) const {
+        const std::string* name = shaders != nullptr ? shaders->NameOf(id) : nullptr;
+        return name != nullptr ? *name : "id " + std::to_string(id.value);
+    }
+
+    // A fragment shader made on the device, the first time a pass names it; nullptr when SDL refuses (error says why).
+    SDL_GPUShader* FragmentOf(const EmbeddedShader& shader, std::string& error) {
+        auto made = fragments.find(&shader);
+        if (made == fragments.end()) {
+            SDL_GPUShader* madeFragment = MakeShader(device, shader, error);
+            if (madeFragment == nullptr) return nullptr;
+            made = fragments.emplace(&shader, madeFragment).first;
+        }
+        return made->second;
     }
 
     // The full-screen pipeline of a fragment shader and a target format, made the first time it is asked for (the
@@ -543,16 +592,12 @@ struct GPUDevice::State {
         for (const PipelineFullscreen& p : pipelinesFullscreen) {
             if (p.shader == &shader && p.format == format && p.blend == blend) return p.pipeline;
         }
-        auto made = fragments.find(&shader);
-        if (made == fragments.end()) {
-            SDL_GPUShader* madeFragment = MakeShader(device, shader, error);
-            if (madeFragment == nullptr) return nullptr;
-            made = fragments.emplace(&shader, madeFragment).first;
-        }
+        SDL_GPUShader* fragmentShader = FragmentOf(shader, error);
+        if (fragmentShader == nullptr) return nullptr;
         const SDL_GPUColorTargetDescription target = ColorTarget(format, blend);
         SDL_GPUGraphicsPipelineCreateInfo info{};
         info.vertex_shader = fullscreenVertex;
-        info.fragment_shader = made->second;
+        info.fragment_shader = fragmentShader;
         info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
         info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
         info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
@@ -666,6 +711,15 @@ struct GPUDevice::State {
         std::uint64_t indexBytes = 0;
         std::uint64_t instanceOffset = 0;
         std::uint64_t instanceBytes = 0;
+        // The lights of each 3D pass with a lit draw, at their offsets: the pass's pair of lightBuffers and its bytes.
+        struct LightingUpload {
+            std::size_t buffers = 0;
+            std::uint64_t viewOffset = 0;
+            Abi::GpuView view{};
+            std::uint64_t pointsOffset = 0;
+            std::vector<Abi::GpuPointLight> points;
+        };
+        std::vector<LightingUpload> lighting;
         std::uint64_t total = 0;
     };
 
@@ -860,6 +914,47 @@ struct GPUDevice::State {
         }
     }
 
+    // Whether a 3D pass on its target (on) has a draw whose material's shader for the target's colour space reads the
+    // view's lights (declares storage buffers; ShaderAbi.hpp's lighting ABI).
+    bool ReadsLights(const R::Pass3D& pass, const Target& on) const {
+        for (const R::Draw3D& draw : pass.draws) {
+            if (draw.material >= pass.materials.size()) continue;
+            const EmbeddedShader* shader = ShaderOf(VariantOf(pass.materials[draw.material], on));
+            if (shader != nullptr && shader->resources.storageBuffers > 0) return true;
+        }
+        return false;
+    }
+
+    // The fragment shader a material draws with on a target: the variant of the target's colour space (RD-16).
+    static R::ShaderId VariantOf(const R::ExtractedMaterial& material, const Target& on) noexcept {
+        return on.space == R::ColourSpace::Linear ? material.linear : material.encoded;
+    }
+
+    // Places the lights of each 3D pass that has a lit draw (ReadsLights) after the geometry: the pass's pair of
+    // lightBuffers in frameLights, its bytes in frame (the point lights at least one element: a storage buffer is never
+    // empty; the view's counts say how many there are).
+    void PlaceLighting(const R::RenderCommands& commands, const std::vector<std::optional<Target>>& resolved, Frame& frame) {
+        frameLights.assign(commands.passes.size(), kNoLights);
+        for (std::size_t p = 0; p < commands.passes.size(); ++p) {
+            const auto* pass = std::get_if<R::Pass3D>(&commands.passes[p]);
+            if (pass == nullptr || !resolved[p] || !ReadsLights(*pass, *resolved[p])) continue;
+            Frame::LightingUpload upload;
+            upload.buffers = frame.lighting.size();
+            upload.view = Abi::ToGpu(pass->lighting);
+            upload.points.reserve(pass->lighting.points.empty() ? 1 : pass->lighting.points.size());
+            for (const R::ViewPointLight& light : pass->lighting.points) upload.points.push_back(Abi::ToGpu(light));
+            if (upload.points.empty()) upload.points.push_back(Abi::GpuPointLight{});
+            frame.total = AlignUp(frame.total);
+            upload.viewOffset = frame.total;
+            frame.total += sizeof(Abi::GpuView);
+            frame.total = AlignUp(frame.total);
+            upload.pointsOffset = frame.total;
+            frame.total += upload.points.size() * sizeof(Abi::GpuPointLight);
+            frameLights[p] = upload.buffers;
+            frame.lighting.push_back(std::move(upload));
+        }
+    }
+
     void ReleaseLater(Frame& frame) {
         for (SDL_GPUTexture* texture : frame.released) SDL_ReleaseGPUTexture(device, texture);
         frame.released.clear();
@@ -894,6 +989,7 @@ struct GPUDevice::State {
                        const std::vector<std::optional<Target>>& resolved, FrameTally& tally, std::string& error) {
         std::vector<Upload> geometry;
         PlaceGeometry(commands, resolved, frame, geometry);
+        PlaceLighting(commands, resolved, frame);
         if (frame.total == 0) {
             ReleaseLater(frame);
             return true;
@@ -910,11 +1006,23 @@ struct GPUDevice::State {
         if (frame.instanceBytes > 0 && !EnsureBuffer(instances, instancesSize, frame.instanceBytes, SDL_GPU_BUFFERUSAGE_VERTEX, error)) {
             return fail(error);
         }
+        if (lightBuffers.size() < frame.lighting.size()) lightBuffers.resize(frame.lighting.size());
+        for (const Frame::LightingUpload& l : frame.lighting) {
+            LightBuffers& b = lightBuffers[l.buffers];
+            if (!EnsureBuffer(b.view, b.viewSize, sizeof(Abi::GpuView), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, error) ||
+                !EnsureBuffer(b.points, b.pointsSize, l.points.size() * sizeof(Abi::GpuPointLight), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, error)) {
+                return fail(error);
+            }
+        }
         auto* mapped = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(device, transfer, true));
         if (mapped == nullptr) return fail(SDLError("SDL_MapGPUTransferBuffer"));
         for (const Upload& u : frame.uploads) std::memcpy(mapped + u.offset, u.bytes, u.size);
         for (const Upload& u : geometry) {
             if (u.size > 0) std::memcpy(mapped + u.offset, u.bytes, u.size);
+        }
+        for (const Frame::LightingUpload& l : frame.lighting) {
+            std::memcpy(mapped + l.viewOffset, &l.view, sizeof(l.view));
+            std::memcpy(mapped + l.pointsOffset, l.points.data(), l.points.size() * sizeof(Abi::GpuPointLight));
         }
         SDL_UnmapGPUTransferBuffer(device, transfer);
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
@@ -953,6 +1061,16 @@ struct GPUDevice::State {
             SDL_GPUBufferRegion destination{instances, 0, static_cast<std::uint32_t>(frame.instanceBytes)};
             SDL_UploadToGPUBuffer(copy, &source, &destination, true);
         }
+        // Each pass's lights once a frame: cycled, so a frame the GPU is still reading keeps its own.
+        for (const Frame::LightingUpload& l : frame.lighting) {
+            const LightBuffers& b = lightBuffers[l.buffers];
+            const SDL_GPUTransferBufferLocation view{transfer, static_cast<std::uint32_t>(l.viewOffset)};
+            const SDL_GPUBufferRegion viewTo{b.view, 0, static_cast<std::uint32_t>(sizeof(Abi::GpuView))};
+            SDL_UploadToGPUBuffer(copy, &view, &viewTo, true);
+            const SDL_GPUTransferBufferLocation points{transfer, static_cast<std::uint32_t>(l.pointsOffset)};
+            const SDL_GPUBufferRegion pointsTo{b.points, 0, static_cast<std::uint32_t>(l.points.size() * sizeof(Abi::GpuPointLight))};
+            SDL_UploadToGPUBuffer(copy, &points, &pointsTo, true);
+        }
         SDL_EndGPUCopyPass(copy);
         ReleaseLater(frame);
         return true;
@@ -960,7 +1078,9 @@ struct GPUDevice::State {
 
     // A new frame to record: its number, and its timing begun over the last one (one per pass of commands, none
     // recorded). Submit and Capture call it before DrawFrame.
-    void BeginFrame(const R::RenderCommands& commands) { BeginTiming(timing, ++framesRecorded, commands); }
+    void BeginFrame(const R::RenderCommands& commands, const R::RenderShaders& frameNameTable) {
+        BeginTiming(timing, ++framesRecorded, commands, frameNameTable);
+    }
 
     // Hands the frame recorded on cmd to the GPU with its fence, not waiting for it: the targets its passes drew on are
     // committed (receipt) and the fence is kept, from this moment, to see the frame done (LookAtFences). nullptr: SDL
@@ -1045,7 +1165,8 @@ struct GPUDevice::State {
                            [&](const R::Pass3D& pass) {
                                requireColour(true);
                                const SDL_GPUColorTargetInfo colour = StartColour(on, std::nullopt, mainBegun);
-                               RecordPass3D(cmd, on, writes, colour, pass, vertexBase, indexBase, instanceBase, tally);
+                               const LightBuffers* lights = p < frameLights.size() && frameLights[p] != kNoLights ? &lightBuffers[frameLights[p]] : nullptr;
+                               RecordPass3D(cmd, on, writes, colour, pass, lights, vertexBase, indexBase, instanceBase, tally);
                            },
                            [&](const R::PassFullscreen& pass) {
                                requireColour(true);
@@ -1077,8 +1198,20 @@ struct GPUDevice::State {
     // false: the uploads failed (error says why); the main picture then gets one pass that clears it, and no pass of
     // commands is recorded (frameTiming keeps them all unrecorded). frameTiming: the frame's (BeginFrame).
     bool DrawFrame(SDL_GPUCommandBuffer* cmd, const std::span<const R::TextureOp> asks, const std::span<const R::MeshOp> meshAsks,
-                   const R::RenderCommands& commands, const std::optional<Target>& main, FrameTiming& frameTiming, FrameTally& tally,
-                   std::string& error, R::RenderFrameReceipt& receipt) {
+                   const R::RenderCommands& commands, const R::RenderShaders& frameNameTable, const std::optional<Target>& main,
+                   FrameTiming& frameTiming, FrameTally& tally, std::string& error, R::RenderFrameReceipt& receipt) {
+        // The shaders this frame's ids stand for, while it is recorded: resolved by name once (index 0: none).
+        struct FrameShaders {
+            State& state;
+            ~FrameShaders() {
+                state.shaders = nullptr;
+                state.frameShaders.clear();
+                state.frameLights.clear();
+            }
+        } const frameNames{*this};
+        shaders = &frameNameTable;
+        frameShaders.assign(frameNameTable.Count() + 1, nullptr);
+        for (std::uint32_t id = 1; id < frameShaders.size(); ++id) frameShaders[id] = FindShader(*frameNameTable.NameOf(R::ShaderId{id}));
         Frame frame;
         frameDraws.Clear();
         ApplyAsks(asks, frame, tally, receipt);
@@ -1176,8 +1309,8 @@ struct GPUDevice::State {
     // transparent black when it is the target's first pass of the frame, as a Pass2D without a clear). vertexBase,
     // indexBase, instanceBase: where the pass's own vertices and indices and its instances are in the frame's buffers.
     void RecordPass3D(SDL_GPUCommandBuffer* cmd, const Target& on, const R::PassWrites& writes, const SDL_GPUColorTargetInfo& colour,
-                      const R::Pass3D& pass, const std::uint32_t vertexBase, const std::uint32_t indexBase, const std::uint32_t instanceBase,
-                      FrameTally& tally) {
+                      const R::Pass3D& pass, const LightBuffers* lights, const std::uint32_t vertexBase,
+                      const std::uint32_t indexBase, const std::uint32_t instanceBase, FrameTally& tally) {
         SDL_GPUTexture* depthTexture = nullptr;
         bool undefined = false;
         if (pass.depth) {
@@ -1208,8 +1341,8 @@ struct GPUDevice::State {
             SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &colour, 1, nullptr));
             return;
         }
-        RecordMeshes(cmd, on, writes, &colour, depthTexture, pass.clearDepth || undefined, pass, std::span<const R::Draw3D>(pass.draws), vertexBase,
-                     indexBase, instanceBase, tally);
+        RecordMeshes(cmd, on, writes, &colour, depthTexture, pass.clearDepth || undefined, pass, std::span<const R::Draw3D>(pass.draws), pass.materials,
+                     lights, vertexBase, indexBase, instanceBase, tally);
     }
 
     // Records one PassDepth on its Depth target (on): cleared to 1 unless the pass keeps it (or it has no picture
@@ -1217,17 +1350,19 @@ struct GPUDevice::State {
     void RecordPassDepth(SDL_GPUCommandBuffer* cmd, const Target& on, const R::PassWrites& writes, const R::PassDepth& pass,
                          const std::uint32_t vertexBase, const std::uint32_t indexBase, const std::uint32_t instanceBase, FrameTally& tally) {
         const bool undefined = BeginWrite(*on.target);
-        RecordMeshes(cmd, on, writes, nullptr, on.texture, pass.clearDepth || undefined, pass, std::span<const R::MeshDraw>(pass.draws),
-                     vertexBase, indexBase, instanceBase, tally);
+        RecordMeshes(cmd, on, writes, nullptr, on.texture, pass.clearDepth || undefined, pass, std::span<const R::MeshDraw>(pass.draws), {},
+                     nullptr, vertexBase, indexBase, instanceBase, tally);
     }
 
     // Records the draws of a pass that draws meshes, geometry its viewport, view, own geometry and instances: a 3D
-    // pass's (Draw3D; colour: how its colour target starts, each draw's texture bound and its blend in its pipeline) or a
-    // depth-only pass's (MeshDraw; colour: none). depth is the depth target, cleared to 1 when clearDepth, else as it
-    // is (and stored, so a later pass may keep it or sample it).
+    // pass's (Draw3D; colour: how its colour target starts, each draw with its material of materials, the shader of the
+    // target's colour space, its textures bound in order and its values pushed, its blend in its pipeline) or a
+    // depth-only pass's (MeshDraw; colour: none, no materials). depth is the depth target, cleared to 1 when
+    // clearDepth, else as it is (and stored, so a later pass may keep it or sample it).
     template <class Draw>
     void RecordMeshes(SDL_GPUCommandBuffer* cmd, const Target& on, const R::PassWrites& writes, const SDL_GPUColorTargetInfo* colour,
                       SDL_GPUTexture* depth, const bool clearDepth, const R::MeshGeometry& pass, const std::span<const Draw> draws,
+                      const std::span<const R::ExtractedMaterial> materials, const LightBuffers* lights,
                       const std::uint32_t vertexBase, const std::uint32_t indexBase, const std::uint32_t instanceBase, FrameTally& tally) {
         constexpr bool kColour = std::is_same_v<Draw, R::Draw3D>;
         GYO_ASSERT((colour != nullptr) == kColour && "a 3D pass's draws on its colour, a depth-only pass's on none");
@@ -1268,7 +1403,10 @@ struct GPUDevice::State {
         }
         SDL_GPUGraphicsPipeline* boundPipeline = nullptr;
         SDL_GPUBuffer* boundVertices = nullptr;
-        SDL_GPUTextureSamplerBinding boundTexture{};
+        // Whether the pass's lights are bound (by its first lit draw).
+        bool boundLights = false;
+        std::vector<SDL_GPUTextureSamplerBinding> boundTextures;
+        std::vector<SDL_GPUTextureSamplerBinding> bindings;
         for (const Draw& draw : draws) {
             GYO_ASSERT(draw.instanceOffset <= pass.instances.size() && draw.instanceCount <= pass.instances.size() - draw.instanceOffset &&
                        "a draw's instances outside its pass");
@@ -1292,17 +1430,60 @@ struct GPUDevice::State {
                 vb = SDL_GPUBufferBinding{it->second.vertices, 0};
                 ib = SDL_GPUBufferBinding{it->second.indices, 0};
             }
-            std::optional<SDL_GPUTextureSamplerBinding> binding;
             std::optional<MeshColour> output;
+            const R::ExtractedMaterial* material = nullptr;
+            Abi::LinearColourUniform linearTexels{};
+            // Whether the draw's shader takes the linear colour uniform (a linear variant that declares it).
+            bool pushLinear = false;
+            // The lights' storage buffers the draw's shader declares (none: not lit).
+            std::uint32_t lightBuffersRead = 0;
             if constexpr (kColour) {
-                const std::optional<Sampled> tex = SampledOf(draw.texture);
-                if (!tex || SamplesOwnTarget(writes, draw.texture)) {
+                GYO_ASSERT(draw.material < materials.size() && "a 3D draw names a material of its pass");
+                material = &materials[draw.material];
+                // The material's shader of the target's colour space (RD-16): a material with none of that kind, or a
+                // name the device does not carry, draws nothing.
+                const bool linearTarget = on.space == R::ColourSpace::Linear;
+                const R::ShaderId id = VariantOf(*material, on);
+                const EmbeddedShader* shader = ShaderOf(id);
+                if (shader == nullptr) {
                     ++tally.skippedDraws;
+                    tally.lastRefusal = id == R::ShaderId{} ? std::string("a material without a shader for this target's colour space")
+                                                            : "no shader named " + NameOf(id) + " for a material";
                     continue;
                 }
-                binding = SDL_GPUTextureSamplerBinding{tex->texture, tex->filter == R::TextureFilter::Nearest ? nearest : linear};
-                output = MeshColour{on.format, on.space, draw.blend};
-                if (on.space == R::ColourSpace::Linear) PushLinearColour(cmd, *tex);
+                GYO_ASSERT(shader->stage == ShaderStage::Fragment && "a material's shader is a fragment shader");
+                GYO_ASSERT(shader->resources.samplers == material->textures.size() && "a material has as many textures as its shader samples");
+                GYO_ASSERT(Abi::MaterialUniformBuffersAccepted(shader->resources.uniformBuffers, !material->parameters.empty(), linearTarget) &&
+                           "a material's shader declares its parameters' uniform (when it has some) and, on a linear target, at most the linear colour's besides");
+                pushLinear = linearTarget && shader->resources.uniformBuffers > Abi::MaterialParameterBuffers(!material->parameters.empty());
+                GYO_ASSERT(material->parameters.size() % 16 == 0 && "a material's parameters are float4 lanes (a multiple of 16 bytes)");
+                GYO_ASSERT((!pushLinear || material->textures.size() <= Abi::kMaterialLinearTexturesAtMost) &&
+                           "a material whose linear variant takes the linear colour has at most four textures (LinearColourUniform's lanes)");
+                GYO_ASSERT(Abi::LightingStorageBuffersAccepted(shader->resources.storageBuffers) &&
+                           "a lit shader declares the view's lights, or them and the point lights (ShaderAbi.hpp's lighting ABI)");
+                lightBuffersRead = shader->resources.storageBuffers;
+                GYO_ASSERT((lightBuffersRead == 0 || lights != nullptr) && "a pass with a lit draw has its lights placed (PlaceLighting)");
+                if (lightBuffersRead > 0 && lights == nullptr) {
+                    ++tally.skippedDraws;
+                    tally.lastRefusal = "a lit material's pass without its lights";
+                    continue;
+                }
+                bindings.clear();
+                bool sampled = true;
+                for (std::size_t t = 0; t < material->textures.size() && sampled; ++t) {
+                    const R::TextureId texture = material->textures[t];
+                    const std::optional<Sampled> tex = SampledOf(texture);
+                    sampled = tex && !SamplesOwnTarget(writes, texture);
+                    if (!sampled) break;
+                    bindings.push_back(SDL_GPUTextureSamplerBinding{tex->texture, tex->filter == R::TextureFilter::Nearest ? nearest : linear});
+                    if (pushLinear) linearTexels.lanes[t] = tex->linear ? 1.0F : 0.0F;
+                }
+                if (!sampled) {
+                    ++tally.skippedDraws;
+                    tally.lastRefusal = "a material's texture has no GPU texture, or is its pass's target";
+                    continue;
+                }
+                output = MeshColour{shader, on.format, draw.blend};
             }
             SDL_GPUGraphicsPipeline* pipeline = Pipeline3DFor(output, draw, tally.lastRefusal);
             if (pipeline == nullptr) {
@@ -1319,9 +1500,30 @@ struct GPUDevice::State {
                 SDL_BindGPUIndexBuffer(render, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
                 boundVertices = vb.buffer;
             }
-            if (binding && (binding->texture != boundTexture.texture || binding->sampler != boundTexture.sampler)) {
-                SDL_BindGPUFragmentSamplers(render, Abi::kMesh3DTextureSlot, &*binding, 1);
-                boundTexture = *binding;
+            if constexpr (kColour) {
+                const auto same = [](const SDL_GPUTextureSamplerBinding& a, const SDL_GPUTextureSamplerBinding& b) {
+                    return a.texture == b.texture && a.sampler == b.sampler;
+                };
+                if (!bindings.empty() && !std::equal(bindings.begin(), bindings.end(), boundTextures.begin(), boundTextures.end(), same)) {
+                    SDL_BindGPUFragmentSamplers(render, Abi::kMaterialFirstTextureSlot, bindings.data(), static_cast<std::uint32_t>(bindings.size()));
+                    boundTextures = bindings;
+                }
+                // The material's values for this draw (push uniforms stay until pushed again: SDL_gpu.h:294-297).
+                if (!material->parameters.empty()) {
+                    SDL_PushGPUFragmentUniformData(cmd, Abi::kMaterialParametersSlot, material->parameters.data(),
+                                                   static_cast<std::uint32_t>(material->parameters.size()));
+                }
+                if (pushLinear) {
+                    SDL_PushGPUFragmentUniformData(cmd, Abi::LinearColourSlotOf(!material->parameters.empty()), &linearTexels, sizeof(linearTexels));
+                }
+                // The view's lights, once per pass (its pair, both bound whatever the shader reads of them).
+                if (lightBuffersRead > 0 && !boundLights) {
+                    SDL_GPUBuffer* buffers[2]{};
+                    buffers[Abi::kLightingViewSlot] = lights->view;
+                    buffers[Abi::kLightingPointsSlot] = lights->points;
+                    SDL_BindGPUFragmentStorageBuffers(render, Abi::kLightingViewSlot, buffers, 2);
+                    boundLights = true;
+                }
             }
             const auto firstVertex = static_cast<std::int32_t>(draw.vertexOffset);
             SDL_DrawGPUIndexedPrimitives(render, draw.indexCount, draw.instanceCount, draw.indexOffset, firstVertex, draw.instanceOffset);
@@ -1337,7 +1539,7 @@ struct GPUDevice::State {
                               const R::PassFullscreen& pass, FrameTally& tally) {
         SDL_GPURenderPass* render = SDL_BeginGPURenderPass(cmd, &colour, 1, nullptr);
         const R::PixelRect area = R::ViewportOf(pass, on.size);
-        const EmbeddedShader* shader = FindShader(pass.shader);
+        const EmbeddedShader* shader = ShaderOf(pass.shader);
         const auto skip = [&](std::string why) {
             ++tally.skippedDraws;
             if (!why.empty()) tally.lastRefusal = std::move(why);
@@ -1347,7 +1549,7 @@ struct GPUDevice::State {
             SDL_EndGPURenderPass(render);
             return;
         }
-        if (shader == nullptr) return skip("no shader named " + pass.shader + " for a full-screen pass");
+        if (shader == nullptr) return skip("no shader named " + NameOf(pass.shader) + " for a full-screen pass");
         GYO_ASSERT(shader->stage == ShaderStage::Fragment && "a full-screen pass's shader is a fragment shader");
         GYO_ASSERT(pass.inputs.size() == shader->resources.samplers && "a full-screen pass has as many inputs as its shader samples");
         GYO_ASSERT(pass.parameters.empty() == (shader->resources.uniformBuffers == 0) &&
@@ -1398,8 +1600,7 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     };
     BuiltIn builtIns[] = {
         {Abi::kPass2DVertexSource, &State::vertex},         {Abi::kPass2DFragmentSource, &State::fragment},
-        {Abi::kMesh3DVertexSource, &State::meshVertex},     {Abi::kMesh3DFragmentSource, &State::meshFragment},
-        {Abi::kPass2DLinearFragmentSource, &State::fragmentLinear},  {Abi::kMesh3DLinearFragmentSource, &State::meshFragmentLinear},
+        {Abi::kMesh3DVertexSource, &State::meshVertex},     {Abi::kPass2DLinearFragmentSource, &State::fragmentLinear},
         {Abi::kDepthVertexSource, &State::depthVertex},     {Abi::kDepthFragmentSource, &State::depthFragment},
         {Abi::kFullscreenVertexSource, &State::fullscreenVertex},
     };
@@ -1407,8 +1608,9 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     for (BuiltIn& builtIn : builtIns) {
         builtIn.shader = FindEmbeddedShader(Abi::ShaderName(builtIn.source));
         GYO_ASSERT(builtIn.shader != nullptr && "the passes' shaders are compiled into sdl_gpu");
-        formats &= FormatsOf(*builtIn.shader);
     }
+    // Every embedded shader (the ones made when a pass or a material first names them too).
+    for (const EmbeddedShader& embedded : EmbeddedShaders()) formats &= FormatsOf(embedded);
     // The device takes the formats every shader a pass may name is compiled to; a name is one shader's.
     for (std::size_t i = 0; i < more.size(); ++i) {
         GYO_ASSERT(FindEmbeddedShader(more[i].name) == nullptr && "a shader of more named as an embedded one");
@@ -1488,7 +1690,8 @@ GPUDevice::~GPUDevice() {
 }
 
 FrameOutcome GPUDevice::Submit(const std::span<const R::TextureOp> asks, const std::span<const R::MeshOp> meshAsks,
-                               const R::RenderCommands& commands, FrameTally& tally, R::RenderFrameReceipt& receipt) {
+                               const R::RenderCommands& commands, const R::RenderShaders& shaders, FrameTally& tally,
+                               R::RenderFrameReceipt& receipt) {
     RequireMainThread();
     GYO_ASSERT(state_->window != nullptr && "Submit needs the window (a device without one only Captures)");
     // The frames handed before, looked at twice, without waiting: before the swapchain's wait (the tighter bound when
@@ -1499,7 +1702,7 @@ FrameOutcome GPUDevice::Submit(const std::span<const R::TextureOp> asks, const s
         lastError_ = SDLError("SDL_AcquireGPUCommandBuffer");
         return FrameOutcome::Failed;
     }
-    state_->BeginFrame(commands);
+    state_->BeginFrame(commands, shaders);
     // The window's picture first: the render targets are drawn whether the window gives one (a minimized window does
     // not) or not.
     SDL_GPUTexture* swapchain = nullptr;
@@ -1514,7 +1717,7 @@ FrameOutcome GPUDevice::Submit(const std::span<const R::TextureOp> asks, const s
     }
     state_->LookAtFences();
     std::string error;
-    const bool uploaded = state_->DrawFrame(cmd, asks, meshAsks, commands, main, state_->timing, tally, error, receipt);
+    const bool uploaded = state_->DrawFrame(cmd, asks, meshAsks, commands, shaders, main, state_->timing, tally, error, receipt);
     if (!uploaded) lastError_ = std::move(error);
     // Not waited for: a later Submit looks at its fence (the frame seen done, render-pipeline declaration 15.9).
     if (state_->Hand(cmd, receipt) == nullptr) {
@@ -1527,8 +1730,9 @@ FrameOutcome GPUDevice::Submit(const std::span<const R::TextureOp> asks, const s
 
 Engine::Base::Result<CapturedImage, CaptureFailure> GPUDevice::Capture(const std::span<const R::TextureOp> asks,
                                                                     const std::span<const R::MeshOp> meshAsks,
-                                                                    const R::RenderCommands& commands, const R::TargetSize size,
-                                                                    FrameTally& tally, R::RenderFrameReceipt& receipt) {
+                                                                    const R::RenderCommands& commands, const R::RenderShaders& shaders,
+                                                                    const R::TargetSize size, FrameTally& tally,
+                                                                    R::RenderFrameReceipt& receipt) {
     RequireMainThread();
     const auto Err = [](std::string text) { return Engine::Base::Err(CaptureFailure::Make(CaptureFailureCode::Refused, std::move(text))); };
     GYO_ASSERT(size.width > 0 && size.height > 0 && "a capture of zero size");
@@ -1559,8 +1763,8 @@ Engine::Base::Result<CapturedImage, CaptureFailure> GPUDevice::Capture(const std
     std::string error;
     const State::Target main{target, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, size, &state_->depth, nullptr};
     state_->LookAtFences();
-    state_->BeginFrame(commands);
-    if (!state_->DrawFrame(cmd, asks, meshAsks, commands, main, state_->timing, tally, error, receipt)) {
+    state_->BeginFrame(commands, shaders);
+    if (!state_->DrawFrame(cmd, asks, meshAsks, commands, shaders, main, state_->timing, tally, error, receipt)) {
         SDL_CancelGPUCommandBuffer(cmd);
         cleanup();
         return Err(std::move(error));

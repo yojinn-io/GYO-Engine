@@ -23,7 +23,18 @@ namespace GYO::Engine::Net {
 std::uint64_t NetRegistry::Hash() const {
     // /3: the value parts carry the replicated Resources (Q8 (b)).
     std::string text = "gyo.net.registrations/3;";
-    for (const auto& entry : components) text += "c:" + entry->name + ":" + std::to_string(entry->version) + ";";
+    for (const auto& entry : components) {
+        text += "c:" + entry->name + ":" + std::to_string(entry->version);
+        if (entry->source) {
+            // A relationship's source: its declaration (net-relationship declaration 6.5, Q-B (A)); how the server
+            // sends it (follow, withhold) is not what the client reads, so it is not taken.
+            const Kernel::RelationshipKind& kind = entry->source->kind;
+            text += std::string(":rel=") + kind.target + "," +
+                    (kind.onTargetDespawn == Kernel::OnTargetDespawn::Despawn ? "despawn" : "detach") + "," +
+                    (kind.sources == Kernel::SourcesPerTarget::One ? "one" : "many");
+        }
+        text += ";";
+    }
     for (const auto& entry : resources) text += "r:" + entry->name + ":" + std::to_string(entry->version) + ";";
     for (const auto& entry : messages) text += "m:" + entry->name + ":" + std::to_string(entry->version) + ";";
     for (const auto& entry : inputs) {
@@ -56,10 +67,12 @@ namespace {
 // reliable channel, Values on the values channel. After the kind: the server World's generation and the client's
 // resync epoch (u32 each).
 enum class Kind : std::uint8_t { Structure = 1, Confirm = 2, ServerMessage = 3, Resync = 4, Values = 5, Inputs = 6 };
-// The operations of a structure update, one per entity: Change (components added or taken off), Spawn, Despawn, and
-// for a Placed entity (interact-door declaration 4.3) Attach (the whole set written on the client's own entity) and
-// Hide (its Peer no longer sees it; the HiddenRule follows). Any other value is Malformed.
-enum class StructureOp : std::uint8_t { Change = 0, Spawn = 1, Despawn = 2, Attach = 3, Hide = 4 };
+// The operations of a structure update, one per entity, its result at the update's tick against what the client was
+// sent before (net-relationship declaration 6.4, 6.11): Change (components added or taken off), Spawn, Despawn, for a
+// Placed entity (interact-door declaration 4.3) Attach (the whole set written on the client's own entity) and Hide
+// (its Peer no longer sees it; the HiddenRule follows), and Replace (the client's Placed copy despawned and an ordinary
+// entity spawned under its id, with its whole set). Any other value is Malformed.
+enum class StructureOp : std::uint8_t { Change = 0, Spawn = 1, Despawn = 2, Attach = 3, Hide = 4, Replace = 5 };
 
 // A value part's payload budget: one part fits one packet without fragments at the default mtu (1170 bytes).
 constexpr std::size_t kValuePartBudget = 1100;
@@ -85,6 +98,13 @@ struct Snapshot {
     };
     enum class Encoding : std::uint8_t { NotYet, Absent, Done };
     std::vector<Entity> entities;
+    // The relationship sources of the entities: (entity, wire, target), by entity then wire.
+    struct Link {
+        Kernel::EntityId entity = 0;
+        std::uint16_t wire = 0;
+        Kernel::EntityId target = 0;
+    };
+    std::vector<Link> links;
     std::vector<Kernel::ChangeStamp> stamps;
     std::vector<Encoding> encoding;
     std::vector<std::uint32_t> offsets;
@@ -95,6 +115,13 @@ struct Snapshot {
         const auto it = std::lower_bound(entities.begin(), entities.end(), id,
                                          [](const Entity& entity, const Kernel::EntityId key) { return entity.id < key; });
         return it != entities.end() && it->id == id ? &*it : nullptr;
+    }
+    [[nodiscard]] std::size_t IndexOf(const Entity& entity) const { return static_cast<std::size_t>(&entity - entities.data()); }
+    [[nodiscard]] std::span<const Link> LinksOf(const Kernel::EntityId id) const {
+        const auto first = std::lower_bound(links.begin(), links.end(), id, [](const Link& link, const Kernel::EntityId key) { return link.entity < key; });
+        auto last = first;
+        while (last != links.end() && last->entity == id) ++last;
+        return {links.data() + (first - links.begin()), static_cast<std::size_t>(last - first)};
     }
     [[nodiscard]] static std::uint32_t Slot(const Entity& entity, const std::uint16_t wire) {
         const std::uint64_t below = wire == 0 ? 0 : (entity.mask & (~std::uint64_t{0} >> (64 - wire)));
@@ -143,6 +170,14 @@ Snapshot Take(ReplicaWorld& world, const NetRegistry& registry) {
         snapshot.entities.back().mask |= std::uint64_t{1} << one.wire;
         snapshot.stamps.push_back(one.stamp);
     }
+    for (const auto& entry : registry.components) {
+        if (!entry->source) continue;
+        entry->source->visitTargets(world, [&](const Kernel::EntityId id, const Kernel::EntityId target) {
+            snapshot.links.push_back(Snapshot::Link{id, entry->wire, target});
+        });
+    }
+    std::sort(snapshot.links.begin(), snapshot.links.end(),
+              [](const Snapshot::Link& a, const Snapshot::Link& b) { return a.entity != b.entity ? a.entity < b.entity : a.wire < b.wire; });
     snapshot.encoding.assign(snapshot.stamps.size(), Snapshot::Encoding::NotYet);
     snapshot.offsets.assign(snapshot.stamps.size(), 0);
     snapshot.lengths.assign(snapshot.stamps.size(), 0);
@@ -278,6 +313,232 @@ void WriteDespawn(NetWriter& ops, const Kernel::EntityId entity) {
     ops.Value(std::uint8_t{0});
 }
 
+// The relationship sources a registration follows (bit = wire id) and every relationship source's.
+struct SourceMasks {
+    std::uint64_t follow = 0;
+    std::uint64_t all = 0;
+};
+SourceMasks SourcesOf(const NetRegistry& registry) {
+    SourceMasks masks;
+    for (const auto& entry : registry.components) {
+        if (!entry->source) continue;
+        masks.all |= std::uint64_t{1} << entry->wire;
+        if (entry->source->follow) masks.follow |= std::uint64_t{1} << entry->wire;
+    }
+    return masks;
+}
+
+// The cycles of followed relationships this frame (net-relationship declaration 6.4; the kernel does not refuse
+// them, a game rule may make one): the snapshot entities on one or following one, ascending, and each cycle by its
+// smallest entity. Such an entity has its own visibility. The same for every Peer.
+struct FollowCycles {
+    std::vector<Kernel::EntityId> entities;
+    std::vector<Kernel::EntityId> keys;
+};
+FollowCycles FindFollowCycles(const Snapshot& snapshot, const std::uint64_t follow) {
+    FollowCycles cycles;
+    if (follow == 0) return cycles;
+    const std::size_t count = snapshot.entities.size();
+    // Each entity's followed targets in the snapshot (an entity outside it follows nothing).
+    std::vector<std::vector<std::size_t>> next(count);
+    for (const Snapshot::Link& link : snapshot.links) {
+        if (((follow >> link.wire) & 1u) == 0) continue;
+        const Snapshot::Entity* from = snapshot.Find(link.entity);
+        const Snapshot::Entity* to = snapshot.Find(link.target);
+        if (from != nullptr && to != nullptr) next[snapshot.IndexOf(*from)].push_back(snapshot.IndexOf(*to));
+    }
+    // Tarjan's strongly connected components, iteratively (a long chain does not grow the call stack).
+    constexpr std::size_t kNone = ~std::size_t{0};
+    std::vector<std::size_t> index(count, kNone), low(count, 0), component(count, kNone);
+    std::vector<bool> onStack(count, false);
+    std::vector<std::size_t> stack;
+    std::vector<std::pair<std::size_t, std::size_t>> walk;
+    std::size_t counter = 0, components = 0;
+    std::vector<bool> cyclic;
+    for (std::size_t start = 0; start < count; ++start) {
+        if (index[start] != kNone || next[start].empty()) continue;
+        walk.emplace_back(start, 0);
+        while (!walk.empty()) {
+            auto& [node, edge] = walk.back();
+            if (edge == 0 && index[node] == kNone) {
+                index[node] = low[node] = counter++;
+                stack.push_back(node);
+                onStack[node] = true;
+            }
+            if (edge < next[node].size()) {
+                const std::size_t to = next[node][edge++];
+                if (index[to] == kNone) {
+                    walk.emplace_back(to, 0);
+                } else if (onStack[to]) {
+                    low[node] = std::min(low[node], index[to]);
+                }
+                continue;
+            }
+            if (low[node] == index[node]) {
+                std::size_t size = 0;
+                Kernel::EntityId key = ~Kernel::EntityId{0};
+                std::size_t member = kNone;
+                do {
+                    member = stack.back();
+                    stack.pop_back();
+                    onStack[member] = false;
+                    component[member] = components;
+                    key = std::min(key, snapshot.entities[member].id);
+                    ++size;
+                } while (member != node);
+                cyclic.push_back(size > 1);
+                if (size > 1) cycles.keys.push_back(key);
+                ++components;
+            }
+            const std::size_t done = node;
+            walk.pop_back();
+            if (!walk.empty()) low[walk.back().first] = std::min(low[walk.back().first], low[done]);
+        }
+    }
+    // An entity that follows one on a cycle has its own visibility too: marked until nothing changes.
+    std::vector<bool> marked(count, false);
+    for (std::size_t i = 0; i < count; ++i) marked[i] = component[i] != kNone && cyclic[component[i]];
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (marked[i]) continue;
+            for (const std::size_t to : next[i]) {
+                if (!marked[to]) continue;
+                marked[i] = true;
+                changed = true;
+                break;
+            }
+        }
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        if (marked[i]) cycles.entities.push_back(snapshot.entities[i].id);
+    }
+    std::sort(cycles.keys.begin(), cycles.keys.end());
+    return cycles;
+}
+
+// What one Peer is sent of the snapshot this tick (C-VIS1, C-VIS2; net-relationship declaration 6.4): an entity it
+// does not see has no components for it, a private component only when its PeerVisibility shows it. An entity that
+// follows its relationship targets is seen when every target it follows is seen and at that client, up to the roots
+// (Q-A1 (i): its own entry in the PeerVisibility is not read). A relationship's source whose target is not at that
+// client is withheld (Q-A2 (a'')): the whole entity, or that component. A target is at the client when it is a live
+// Placed entity, or seen with a replicated component other than a relationship's source left in what it is sent.
+// The relationships may form cycles (the kernel does not refuse them), so the answer is the greatest fixed point:
+// every entity starts as sent whole, and what a rule takes away is taken until nothing changes. It does not depend on
+// the order the entities are looked at.
+class PeerView {
+public:
+    PeerView(const NetRegistry& registry, const Snapshot& snapshot, const PlacedRules& placed, const SourceMasks& sources,
+             const FollowCycles& cycles, const std::optional<PeerVisibility>& visibility, const std::uint64_t privateMask)
+        : snapshot_(snapshot), placed_(placed), sources_(sources), visibility_(visibility) {
+        const std::size_t count = snapshot.entities.size();
+        visible_.assign(count, false);
+        follows_.assign(count, false);
+        followFailed_.assign(count, false);
+        mask_.assign(count, 0);
+        for (std::size_t i = 0; i < count; ++i) {
+            const Snapshot::Entity& taken = snapshot.entities[i];
+            // Following through what this Peer is sent: a private relationship it is not shown is not followed.
+            const std::uint64_t filtered = Filtered(registry, taken, privateMask);
+            follows_[i] = (filtered & sources.follow) != 0 &&
+                          !std::binary_search(cycles.entities.begin(), cycles.entities.end(), taken.id);
+            visible_[i] = follows_[i] || Sees(taken.id);
+            mask_[i] = visible_[i] ? filtered : 0;
+        }
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (std::size_t i = 0; i < count; ++i) {
+                if (mask_[i] == 0) continue;
+                const Snapshot::Entity& taken = snapshot.entities[i];
+                if ((taken.mask & sources.all) == 0) continue;
+                std::uint64_t mask = mask_[i];
+                for (const Snapshot::Link& link : snapshot.LinksOf(taken.id)) {
+                    if (((mask >> link.wire) & 1u) == 0) continue;
+                    const bool followed = follows_[i] && ((sources.follow >> link.wire) & 1u) != 0;
+                    if (AtClient(link.target) && (!followed || Visible(link.target))) continue;
+                    if (followed) {
+                        followFailed_[i] = true;
+                        mask = 0;
+                        break;
+                    }
+                    if (registry.components[link.wire]->source->withholdEntity) {
+                        mask = 0;
+                        break;
+                    }
+                    mask &= ~(std::uint64_t{1} << link.wire);
+                }
+                if (mask == mask_[i]) continue;
+                mask_[i] = mask;
+                changed = true;
+            }
+        }
+        // The withheld sources, from the result: whole entities and components alone.
+        for (std::size_t i = 0; i < count; ++i) {
+            const Snapshot::Entity& taken = snapshot.entities[i];
+            if (!visible_[i] || followFailed_[i]) continue;
+            const std::uint64_t filtered = Filtered(registry, taken, privateMask);
+            if (filtered == 0 || (filtered & sources.all) == 0) continue;
+            if (mask_[i] == 0) {
+                withheldEntities.push_back(taken.id);
+                continue;
+            }
+            for (const Snapshot::Link& link : snapshot.LinksOf(taken.id)) {
+                if (((filtered >> link.wire) & 1u) != 0 && ((mask_[i] >> link.wire) & 1u) == 0) withheldComponents.emplace_back(taken.id, link.wire);
+            }
+        }
+    }
+
+    // Whether this Peer sees the entity (its effective visibility).
+    [[nodiscard]] bool Visible(const Kernel::EntityId id) const {
+        const Snapshot::Entity* taken = snapshot_.Find(id);
+        if (taken == nullptr) return Sees(id);
+        const std::size_t at = snapshot_.IndexOf(*taken);
+        return visible_[at] && !followFailed_[at];
+    }
+    // The components this Peer is sent of the entity (bit = wire id).
+    [[nodiscard]] std::uint64_t Mask(const Snapshot::Entity& taken) const { return mask_[snapshot_.IndexOf(taken)]; }
+    // This tick's withheld sources, ascending.
+    std::vector<Kernel::EntityId> withheldEntities;
+    std::vector<std::pair<Kernel::EntityId, std::uint16_t>> withheldComponents;
+
+private:
+    [[nodiscard]] bool Sees(const Kernel::EntityId id) const { return !visibility_ || visibility_->Sees(id); }
+    // Whether the target is at this Peer's client.
+    [[nodiscard]] bool AtClient(const Kernel::EntityId target) const {
+        if (RuleOf(placed_, target)) return true;
+        const Snapshot::Entity* taken = snapshot_.Find(target);
+        return taken != nullptr && (mask_[snapshot_.IndexOf(*taken)] & ~sources_.all) != 0;
+    }
+    // The entity's components less the private ones this Peer is not shown.
+    [[nodiscard]] std::uint64_t Filtered(const NetRegistry& registry, const Snapshot::Entity& taken, const std::uint64_t privateMask) const {
+        std::uint64_t mask = taken.mask;
+        const std::uint64_t hidden = mask & privateMask;
+        if (hidden == 0) return mask;
+        for (const auto& entry : registry.components) {
+            if (((hidden >> entry->wire) & 1u) == 0) continue;
+            if (!visibility_ || !visibility_->SeesPrivate(taken.id, entry->key)) mask &= ~(std::uint64_t{1} << entry->wire);
+        }
+        return mask;
+    }
+
+    const Snapshot& snapshot_;
+    const PlacedRules& placed_;
+    const SourceMasks& sources_;
+    const std::optional<PeerVisibility>& visibility_;
+    std::vector<bool> visible_;
+    std::vector<bool> follows_;
+    std::vector<bool> followFailed_;
+    std::vector<std::uint64_t> mask_;
+};
+
+// The ids of `now` not in `before` (both ascending).
+template <class T>
+std::size_t NewIn(const std::vector<T>& before, const std::vector<T>& now) {
+    std::size_t count = 0;
+    for (const T& one : now) count += std::binary_search(before.begin(), before.end(), one) ? 0 : 1;
+    return count;
+}
+
 } // namespace
 
 SystemResult ReplicateOut(ReplicaWorld world) {
@@ -327,9 +588,11 @@ SystemResult ReplicateOut(ReplicaWorld world) {
         placedGone = record.gone;
     });
     const Kernel::ChangeStamp now = world.Stamp();
+    const SourceMasks sources = SourcesOf(*registry);
+    const FollowCycles cycles = FindFollowCycles(snapshot, sources.follow);
     // Buffers kept across the Peers of this frame (their capacity is reused, their content is not).
     std::vector<std::byte> structure, ops, current, one, body;
-    std::vector<Kernel::EntityId> restructured, currentEntities, despawned, hiddenNow, goneHidden;
+    std::vector<Kernel::EntityId> restructured, currentEntities, despawned, hiddenNow, goneHidden, replaced, lostPlaced;
     std::vector<LedgerEntity> restructuredAs;
     std::vector<std::vector<std::byte>> parts;
     std::vector<std::vector<Kernel::EntityId>> partEntities;
@@ -376,16 +639,15 @@ SystemResult ReplicateOut(ReplicaWorld world) {
         // component only when its PeerVisibility shows it.
         std::optional<PeerVisibility> visibility;
         (void)world.Read<PeerVisibility>(peerEntity, [&](const PeerVisibility& kept) { visibility = kept; });
-        const auto peerMask = [&](const Snapshot::Entity& taken) -> std::uint64_t {
-            if (visibility && !visibility->Sees(taken.id)) return 0;
-            std::uint64_t mask = taken.mask;
-            const std::uint64_t hidden = mask & privateMask;
-            if (hidden == 0) return mask;
-            for (const auto& entry : registry->components) {
-                if (((hidden >> entry->wire) & 1u) == 0) continue;
-                if (!visibility || !visibility->SeesPrivate(taken.id, entry->key)) mask &= ~(std::uint64_t{1} << entry->wire);
+        PeerView view(*registry, snapshot, placedNow, sources, cycles, visibility, privateMask);
+        // A relationship's source changed since it last went reliably: its entity's structure goes again.
+        const auto sourceChanged = [&](const Snapshot::Entity& taken, const std::uint64_t mask, const LedgerEntity& known) {
+            if ((mask & sources.all) == 0) return false;
+            for (const Snapshot::Link& link : snapshot.LinksOf(taken.id)) {
+                if (((mask >> link.wire) & 1u) == 0) continue;
+                if (snapshot.stamps[Snapshot::Slot(taken, link.wire)] > known.relationshipStamp) return true;
             }
-            return mask;
+            return false;
         };
 
         if (ledger.lastSentTick != tick) {
@@ -404,12 +666,22 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             restructuredAs.clear();
             hiddenNow.clear();
             goneHidden.clear();
+            replaced.clear();
+            // The Placed entities the server took off since this Peer was last sent the record (removed, or no longer
+            // Placed): one still seen is replaced at the client (one result per entity: net-relationship 6.11).
+            lostPlaced.assign(placedGone.begin() + static_cast<std::ptrdiff_t>(std::min(ledger.placedGoneSent, placedGone.size())),
+                              placedGone.end());
+            std::sort(lostPlaced.begin(), lostPlaced.end());
+            const auto seenNow = [&](const Kernel::EntityId entity) {
+                const Snapshot::Entity* taken = snapshot.Find(entity);
+                return taken != nullptr && view.Mask(*taken) != 0;
+            };
             for (auto it = ledger.entities.begin(); it != ledger.entities.end(); ++it) {
                 const Snapshot::Entity* still = snapshot.Find(it->first);
                 if (const std::optional<HiddenRule> rule = RuleOf(placedNow, it->first)) {
                     // A Placed entity (interact-door declaration 4.3): hidden when its Peer no longer sees it, by its
                     // WhenHidden rule; seen with nothing replicated left, its components are taken off and it stays.
-                    if (visibility && !visibility->Sees(it->first)) {
+                    if (!view.Visible(it->first)) {
                         opWriter.Value(it->first);
                         opWriter.Value(static_cast<std::uint8_t>(StructureOp::Hide));
                         opWriter.Value(std::uint8_t{0});
@@ -419,7 +691,7 @@ SystemResult ReplicateOut(ReplicaWorld world) {
                         hiddenNow.push_back(it->first);
                         continue;
                     }
-                    if ((still != nullptr && peerMask(*still) != 0) || it->second.mask == 0) continue;
+                    if ((still != nullptr && view.Mask(*still) != 0) || it->second.mask == 0) continue;
                     opWriter.Value(it->first);
                     opWriter.Value(static_cast<std::uint8_t>(StructureOp::Change));
                     std::uint8_t removedCount = 0;
@@ -431,11 +703,11 @@ SystemResult ReplicateOut(ReplicaWorld world) {
                     opWriter.Value(std::uint8_t{0});
                     ++opCount;
                     restructured.push_back(it->first);
-                    restructuredAs.push_back(LedgerEntity{0, now});
+                    restructuredAs.push_back(LedgerEntity{0, now, now});
                     continue;
                 }
                 // Gone from the World, or no longer seen by this Peer (only WhileVisible): removed at that client.
-                if (still != nullptr && peerMask(*still) != 0) continue;
+                if (still != nullptr && view.Mask(*still) != 0) continue;
                 WriteDespawn(opWriter, it->first);
                 ++opCount;
                 despawned.push_back(it->first);
@@ -443,6 +715,10 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             // A hidden Placed entity the server removed: its client still has it, so the despawn goes there too.
             for (const Kernel::EntityId entity : ledger.hidden) {
                 if (RuleOf(placedNow, entity)) continue;
+                if (seenNow(entity)) {
+                    replaced.push_back(entity);
+                    continue;
+                }
                 WriteDespawn(opWriter, entity);
                 ++opCount;
                 goneHidden.push_back(entity);
@@ -451,25 +727,42 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             // is removed there too (the server's record of the Placed entities it removed, sent to each Peer once).
             for (std::size_t i = ledger.placedGoneSent; i < placedGone.size(); ++i) {
                 const Kernel::EntityId entity = placedGone[i];
-                if (ledger.entities.find(entity) != ledger.entities.end() ||
-                    std::binary_search(ledger.hidden.begin(), ledger.hidden.end(), entity)) {
+                // Placed again (its copy at the client is the one to attach), already handled for this Peer, or named
+                // twice in the record (taken off, put back and taken off again): one result per entity.
+                if (RuleOf(placedNow, entity) || ledger.entities.find(entity) != ledger.entities.end() ||
+                    std::binary_search(ledger.hidden.begin(), ledger.hidden.end(), entity) ||
+                    std::find(placedGone.begin() + static_cast<std::ptrdiff_t>(ledger.placedGoneSent),
+                              placedGone.begin() + static_cast<std::ptrdiff_t>(i), entity) != placedGone.begin() + static_cast<std::ptrdiff_t>(i)) {
+                    continue;
+                }
+                if (seenNow(entity)) {
+                    replaced.push_back(entity);
                     continue;
                 }
                 WriteDespawn(opWriter, entity);
                 ++opCount;
             }
+            std::sort(replaced.begin(), replaced.end());
             for (const Snapshot::Entity& taken : snapshot.entities) {
                 const Kernel::EntityId entity = taken.id;
-                const std::uint64_t mask = peerMask(taken);
+                const std::uint64_t mask = view.Mask(taken);
                 if (mask == 0) continue;
                 auto known = ledger.entities.find(entity);
                 const bool spawn = known == ledger.entities.end();
-                if (!spawn && known->second.mask == mask) continue;
+                const bool isPlaced = RuleOf(placedNow, entity).has_value();
+                // Replaced: the Placed copy the client has is despawned there and this ordinary one spawned, in one
+                // operation (a Placed entity now is attached to the client's copy, never replaced).
+                const bool replace = !isPlaced && ((spawn && std::binary_search(replaced.begin(), replaced.end(), entity)) ||
+                                                   (!spawn && std::binary_search(lostPlaced.begin(), lostPlaced.end(), entity)));
+                if (!spawn && !replace && known->second.mask == mask && !sourceChanged(taken, mask, known->second)) continue;
                 // A Placed entity is already at the client: attached, never spawned.
-                const bool attach = spawn && RuleOf(placedNow, entity).has_value();
+                const bool attach = spawn && isPlaced;
                 opWriter.Value(entity);
-                opWriter.Value(static_cast<std::uint8_t>(attach ? StructureOp::Attach : spawn ? StructureOp::Spawn : StructureOp::Change));
-                const std::uint64_t removed = spawn ? 0 : (known->second.mask & ~mask);
+                opWriter.Value(static_cast<std::uint8_t>(replace  ? StructureOp::Replace
+                                                         : attach ? StructureOp::Attach
+                                                         : spawn  ? StructureOp::Spawn
+                                                                  : StructureOp::Change));
+                const std::uint64_t removed = spawn || replace ? 0 : (known->second.mask & ~mask);
                 std::uint8_t removedCount = 0;
                 for (std::uint16_t wire = 0; wire < 64; ++wire) removedCount += ((removed >> wire) & 1u) ? 1 : 0;
                 opWriter.Value(removedCount);
@@ -478,7 +771,7 @@ SystemResult ReplicateOut(ReplicaWorld world) {
                 }
                 // The values of an entity whose structure changed go with the structure (all of its components).
                 Components(world, *registry, snapshot, taken, mask, opWriter);
-                restructuredAs.push_back(LedgerEntity{mask, now});
+                restructuredAs.push_back(LedgerEntity{mask, now, now});
                 restructured.push_back(entity);
                 ++opCount;
             }
@@ -516,6 +809,19 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             } else {
                 ledger.placedGoneSent = placedGone.size();  // every removed Placed entity was already handled
             }
+            // The withheld sources and the cycles that are new this tick (counted once each time one starts).
+            auto& withheld = view.withheldEntities;
+            std::sort(withheld.begin(), withheld.end());
+            withheld.erase(std::unique(withheld.begin(), withheld.end()), withheld.end());
+            auto& withheldOne = view.withheldComponents;
+            std::sort(withheldOne.begin(), withheldOne.end());
+            withheldOne.erase(std::unique(withheldOne.begin(), withheldOne.end()), withheldOne.end());
+            ledger.relationshipsWithheld += NewIn(ledger.withheldEntities, withheld);
+            ledger.componentsWithheld += NewIn(ledger.withheldComponents, withheldOne);
+            ledger.withheldEntities = std::move(withheld);
+            ledger.withheldComponents = std::move(withheldOne);
+            ledger.followCycles += NewIn(ledger.cycles, cycles.keys);
+            ledger.cycles = cycles.keys;
 
             // The server messages of this frame, after the structure they may point into.
             for (const OutgoingServerMessage& message : outgoing) {
@@ -593,6 +899,8 @@ SystemResult ReplicateOut(ReplicaWorld world) {
                 if (taken == nullptr) continue;
                 std::uint64_t changedMask = 0;
                 for (const auto& entry : registry->components) {
+                    // A relationship's source goes with the structure only (sourceChanged above).
+                    if (entry->source) continue;
                     if (((known.mask >> entry->wire) & 1u) == 0 || ((taken->mask >> entry->wire) & 1u) == 0) continue;
                     if (snapshot.stamps[Snapshot::Slot(*taken, entry->wire)] > known.confirmedStamp) {
                         changedMask |= std::uint64_t{1} << entry->wire;
@@ -751,6 +1059,7 @@ void TakeOffWire(ReplicaWorld& world, const NetRegistry& registry, NetReplicaSta
             if (const auto waiting = state.waitingDirect.find(entity); waiting != state.waitingDirect.end()) {
                 std::erase_if(waiting->second.values, [wire](const auto& value) { return value.first == wire; });
             }
+            state.waitingRelationships.erase({entity, wire});
             if (rolling->Alive(entity)) (void)registry.components[wire]->remove(world, entity);
         } else {
             (void)registry.components[wire]->remove(world, entity);
@@ -772,169 +1081,227 @@ void InsertSorted(std::vector<Kernel::EntityId>& ids, const Kernel::EntityId id)
     if (at == ids.end() || *at != id) ids.insert(at, id);
 }
 
-SystemResult ApplyStructure(ReplicaWorld& world, const NetRegistry& registry, NetReplicaState& state, NetReader& reader,
-                            const RollingBack* rolling) {
-    std::uint32_t tick = 0, opCount = 0;
-    if (!reader.Value(tick) || !reader.Value(opCount)) {
-        Drop(state, ReplicaDrop::Malformed);
-        return {};
-    }
-    for (std::uint32_t op = 0; op < opCount; ++op) {
-        Kernel::EntityId entity = 0;
+// One entity's operation in a structure update: its result at the update's tick (net-relationship declaration 6.4).
+struct ParsedOp {
+    Kernel::EntityId entity = 0;
+    StructureOp op = StructureOp::Change;
+    std::uint8_t rule = 0;
+    std::vector<std::uint16_t> removed;
+    std::vector<std::pair<std::uint16_t, std::span<const std::byte>>> sets;
+    // An attach or a hide for an entity this client did not put in (MissingTarget): nothing of it is applied.
+    bool missing = false;
+    // A spawn whose every component is a relationship's source: spawned with its first one (C4).
+    bool spawnWithSource = false;
+};
+
+// Reads a whole structure update; false when any of it cannot be read (nothing is applied then, N9): a wire id out of
+// range, a despawn or hide that carries components, a relationship's source whose target cannot be read, or an entity
+// named twice (one result per entity).
+bool ParseStructure(NetReader& reader, const NetRegistry& registry, std::uint32_t& tick, std::vector<ParsedOp>& ops) {
+    std::uint32_t opCount = 0;
+    if (!reader.Value(tick) || !reader.Value(opCount)) return false;
+    for (std::uint32_t i = 0; i < opCount; ++i) {
+        ParsedOp parsed;
         std::uint8_t flags = 0, removedCount = 0, setCount = 0;
-        if (!reader.Value(entity) || !reader.Value(flags) || !reader.Value(removedCount)) {
-            Drop(state, ReplicaDrop::Malformed);
-            return {};
+        if (!reader.Value(parsed.entity) || !reader.Value(flags) || flags > static_cast<std::uint8_t>(StructureOp::Replace)) return false;
+        parsed.op = static_cast<StructureOp>(flags);
+        if (!reader.Value(removedCount)) return false;
+        parsed.removed.resize(removedCount);
+        for (auto& wire : parsed.removed) {
+            if (!reader.Value(wire) || wire >= registry.components.size()) return false;
         }
-        std::vector<std::uint16_t> removed(removedCount);
-        for (auto& wire : removed) {
-            if (!reader.Value(wire)) {
-                Drop(state, ReplicaDrop::Malformed);
-                return {};
-            }
-        }
-        if (!reader.Value(setCount)) {
-            Drop(state, ReplicaDrop::Malformed);
-            return {};
-        }
-        if (flags > static_cast<std::uint8_t>(StructureOp::Hide)) {
-            Drop(state, ReplicaDrop::Malformed);
-            return {};
-        }
-        const auto operation = static_cast<StructureOp>(flags);
-        if (operation == StructureOp::Hide) {
-            // A Placed entity this client's Peer stopped seeing (interact-door declaration 4.3): hidden by its rule.
-            std::uint8_t rule = 0;
-            if (!reader.Value(rule) || rule > static_cast<std::uint8_t>(HiddenRule::Retain)) {
-                Drop(state, ReplicaDrop::Malformed);
-                return {};
-            }
-            if (!IsPlaced(world, entity)) {
-                Drop(state, ReplicaDrop::MissingTarget);
-                continue;
-            }
-            if (SystemResult marked = MarkNotReceiving(world, entity); !marked) return marked;
-            std::erase(state.receiving, entity);
-            InsertSorted(state.hiddenPlaced, entity);
-            ++state.hides;
-            if (static_cast<HiddenRule>(rule) == HiddenRule::Detach) {
-                TakeOffReplicated(world, registry, state, entity, tick, rolling, 0);
-                state.waitingDirect.erase(entity);
-                for (auto it = state.written.lower_bound({entity, std::uint16_t{0}}); it != state.written.end() && it->first.first == entity;) {
-                    it = state.written.erase(it);
-                }
-            }
-            continue;
-        }
-        if (operation == StructureOp::Attach && !IsPlaced(world, entity)) {
-            // Attached: the client must have put the entity in (Placed) itself; its values are read past and dropped.
-            Drop(state, ReplicaDrop::MissingTarget);
-            for (std::uint8_t i = 0; i < setCount; ++i) {
-                std::uint16_t wire = 0;
-                std::uint32_t length = 0;
-                std::span<const std::byte> bytes;
-                if (!reader.Value(wire) || !reader.Value(length) || !reader.Bytes(length, bytes)) {
-                    Drop(state, ReplicaDrop::Malformed);
-                    return {};
-                }
-            }
-            continue;
-        }
-        if (operation == StructureOp::Despawn) {
-            std::erase(state.receiving, entity);
-            std::erase(state.hiddenPlaced, entity);
-            if (rolling != nullptr) {
-                // K3: the entity's end goes to the rollback Module (Exited, R-8 A); it is removed at the confirmed point.
-                Inbox(world, [&](Rollback::RollbackInbox& inbox) { inbox.Exited(entity, tick); });
-                ++state.inboxExits;
-                state.waitingDirect.erase(entity);
-            } else {
-                auto despawned = world.Despawn(entity);
-                if (!despawned) return Base::Err(std::move(despawned).error());
-            }
-            for (auto it = state.written.lower_bound({entity, std::uint16_t{0}}); it != state.written.end() && it->first.first == entity;) {
-                it = state.written.erase(it);
-            }
-            continue;
-        }
-        const bool spawnK3 = rolling != nullptr && operation == StructureOp::Spawn;
-        bool knownBefore = false;
-        if (spawnK3) {
-            // K3: the server's spawn goes to the rollback Module (Entered, R-8 A): the entity is put back, with its id,
-            // by the rollback at the confirmed point, and later rollbacks keep it. It is not spawned here.
-            Inbox(world, [&](Rollback::RollbackInbox& inbox) {
-                knownBefore = inbox.AliveAt(entity, std::numeric_limits<std::uint64_t>::max()).has_value();
-                inbox.Entered(entity, tick);
-            });
-            ++state.inboxEntries;
-            if (rolling->Alive(entity)) ++state.entriesWhileAlive;
-            // Its components that do not roll back wait for the entity of this spawn (S1 b, B1 of PR-2's review).
-            auto& waiting = state.waitingDirect[entity];
-            waiting = NetReplicaState::WaitingDirect{};
-            waiting.notBefore = tick;
-            waiting.whole = true;
-        }
-        for (const std::uint16_t wire : removed) TakeOffWire(world, registry, state, entity, wire, tick, rolling);
-        std::vector<std::uint16_t> spawnedRolling;
-        // An attach is the whole set: what it does not carry is taken off after (P3 (a)).
-        std::uint64_t attachedWires = 0;
-        bool first = operation == StructureOp::Spawn;
-        for (std::uint8_t i = 0; i < setCount; ++i) {
+        if (!reader.Value(setCount)) return false;
+        const bool ends = parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide;
+        if (ends && (removedCount != 0 || setCount != 0)) return false;
+        for (std::uint8_t c = 0; c < setCount; ++c) {
             std::uint16_t wire = 0;
             std::uint32_t length = 0;
             std::span<const std::byte> bytes;
-            if (!reader.Value(wire) || !reader.Value(length) || !reader.Bytes(length, bytes) || wire >= registry.components.size()) {
+            if (!reader.Value(wire) || !reader.Value(length) || !reader.Bytes(length, bytes) || wire >= registry.components.size()) return false;
+            const auto& source = registry.components[wire]->source;
+            if (source && !source->targetOfBytes(bytes)) return false;
+            parsed.sets.emplace_back(wire, bytes);
+        }
+        if (parsed.op == StructureOp::Hide && (!reader.Value(parsed.rule) || parsed.rule > static_cast<std::uint8_t>(HiddenRule::Retain))) {
+            return false;
+        }
+        ops.push_back(std::move(parsed));
+    }
+    std::vector<Kernel::EntityId> named;
+    for (const ParsedOp& parsed : ops) named.push_back(parsed.entity);
+    std::sort(named.begin(), named.end());
+    return std::adjacent_find(named.begin(), named.end()) == named.end();
+}
+
+bool IsSource(const NetRegistry& registry, const std::uint16_t wire) {
+    return wire < registry.components.size() && registry.components[wire]->source.has_value();
+}
+
+// Whether the entity is in an ascending list.
+bool In(const std::vector<Kernel::EntityId>& ids, const Kernel::EntityId id) { return std::binary_search(ids.begin(), ids.end(), id); }
+
+// K3: whether a target's spawn is not decided yet (its exit at the confirmed point may still remove the entity of
+// before: net-relationship declaration 6.4, B1).
+bool SpawnUndecided(const NetReplicaState& state, const Kernel::EntityId target) {
+    const auto waiting = state.waitingDirect.find(target);
+    return waiting != state.waitingDirect.end() && waiting->second.notBefore != 0;
+}
+
+// K3: whether a relationship's source that does not roll back waits, until the source and its target are in the World
+// as the server means them (net-relationship declaration 6.4).
+bool SourceWaits(const NetReplicaState& state, const RollingBack& rolling, const Kernel::EntityId entity, const Kernel::EntityId target) {
+    return !rolling.Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling.Alive(target) || SpawnUndecided(state, target);
+}
+
+// Writes one relationship's source received for entity (alive), after checking its target is alive here (a refused
+// insert would take the relationship the entity has off: net-relationship declaration 6.2). Err only for a kernel error.
+SystemResult WriteSource(ReplicaWorld& world, const NetRegistry& registry, NetReplicaState& state, const Kernel::EntityId entity,
+                         const std::uint16_t wire, std::span<const std::byte> bytes, const ApplyMode mode,
+                         const std::vector<Kernel::EntityId>& alive) {
+    const ComponentEntry& entry = *registry.components[wire];
+    const std::optional<Kernel::EntityId> target = entry.source->targetOfBytes(bytes);
+    if (!target) {
+        Drop(state, ReplicaDrop::Malformed);
+        return {};
+    }
+    if (!In(alive, *target)) {
+        Drop(state, ReplicaDrop::RelationshipRejected);
+        return {};
+    }
+    const ApplyOutcome outcome = entry.apply(world, entity, bytes, mode);
+    if (outcome == ApplyOutcome::Failed) {
+        return Base::Err(Kernel::KernelError(Kernel::KernelErrorCode::SystemFailed, "the net Module could not apply a relationship"));
+    }
+    if (outcome == ApplyOutcome::Rejected) Drop(state, ReplicaDrop::SpawnRejected);
+    if (outcome == ApplyOutcome::Missing) Drop(state, ReplicaDrop::MissingTarget);
+    if (outcome == ApplyOutcome::Malformed) Drop(state, ReplicaDrop::Malformed);
+    if (outcome == ApplyOutcome::Unchanged) ++state.unchangedNotWritten;
+    return {};
+}
+
+// One relationship's source received for entity: K3 sends one the author rolls back to the inbox, and keeps one that
+// does not until the source and its target are in the World as the server means them (a target's undecided spawn:
+// the entity of before may still be removed, net-relationship declaration 6.4, B1); K1, K2 write it now.
+SystemResult ReceiveSource(ReplicaWorld& world, const NetRegistry& registry, NetReplicaState& state, const Kernel::EntityId entity,
+                           const std::uint16_t wire, std::span<const std::byte> bytes, const std::uint32_t tick,
+                           const RollingBack* rolling, const ApplyMode mode, const std::vector<Kernel::EntityId>& alive) {
+    state.written[{entity, wire}] = tick;
+    if (rolling != nullptr && rolling->Component(wire)) {
+        if (!registry.components[wire]->toInbox(world, entity, bytes, tick)) {
+            Drop(state, ReplicaDrop::Malformed);
+        } else {
+            ++state.inboxValues;
+        }
+        return {};
+    }
+    if (rolling != nullptr) {
+        const std::optional<Kernel::EntityId> target = registry.components[wire]->source->targetOfBytes(bytes);
+        if (!target) {
+            Drop(state, ReplicaDrop::Malformed);
+            return {};
+        }
+        if (SourceWaits(state, *rolling, entity, *target)) {
+            auto [kept, added] = state.waitingRelationships.try_emplace({entity, wire});
+            kept->second.assign(bytes.begin(), bytes.end());
+            if (added) ++state.relationshipsWaiting;
+            return {};
+        }
+        // Written now: an older value that still waits (for another target) must not come after it.
+        state.waitingRelationships.erase({entity, wire});
+    }
+    return WriteSource(world, registry, state, entity, wire, bytes, mode, alive);
+}
+
+// One component that is not a relationship's source, of an entity alive or waiting (the old per-component write).
+SystemResult WriteComponent(ReplicaWorld& world, const NetRegistry& registry, NetReplicaState& state, const Kernel::EntityId entity,
+                            const std::uint16_t wire, std::span<const std::byte> bytes, const std::uint32_t tick,
+                            const RollingBack* rolling, const ApplyMode mode, std::vector<std::uint16_t>* spawnedRolling) {
+    if (rolling != nullptr) {
+        // K3: a component that rolls back goes to the inbox (not written in First: R-2 premise 5); one that does not
+        // is written directly, or waits until the entity is in the World.
+        if (rolling->Component(wire)) {
+            if (!registry.components[wire]->toInbox(world, entity, bytes, tick)) {
                 Drop(state, ReplicaDrop::Malformed);
-                return {};
+            } else {
+                ++state.inboxValues;
             }
-            if (operation == StructureOp::Attach && wire < 64) attachedWires |= std::uint64_t{1} << wire;
-            if (rolling != nullptr) {
-                // K3: a component that rolls back goes to the inbox (not written in First: R-2 premise 5); one that
-                // does not is written directly, or waits until the entity is in the World.
-                if (rolling->Component(wire)) {
-                    if (!registry.components[wire]->toInbox(world, entity, bytes, tick)) {
-                        Drop(state, ReplicaDrop::Malformed);
-                    } else {
-                        ++state.inboxValues;
-                    }
-                    if (spawnK3) spawnedRolling.push_back(wire);
-                } else if (!rolling->Alive(entity) || state.waitingDirect.count(entity) != 0) {
-                    Wait(state, entity, wire, bytes);
-                } else {
-                    const ApplyOutcome direct = registry.components[wire]->apply(world, entity, bytes, ApplyMode::Set);
-                    if (direct == ApplyOutcome::Failed) {
-                        return Base::Err(Kernel::KernelError(Kernel::KernelErrorCode::SystemFailed,
-                                                             "the net Module could not apply a structure update"));
-                    }
-                    if (direct == ApplyOutcome::Malformed) Drop(state, ReplicaDrop::Malformed);
-                }
-                state.written[{entity, wire}] = tick;
-                continue;
+            if (spawnedRolling != nullptr) spawnedRolling->push_back(wire);
+        } else if (!rolling->Alive(entity) || state.waitingDirect.count(entity) != 0) {
+            Wait(state, entity, wire, bytes);
+        } else {
+            const ApplyOutcome direct = registry.components[wire]->apply(world, entity, bytes, ApplyMode::Set);
+            if (direct == ApplyOutcome::Failed) {
+                return Base::Err(Kernel::KernelError(Kernel::KernelErrorCode::SystemFailed, "the net Module could not apply a structure update"));
             }
-            const ApplyOutcome outcome =
-                registry.components[wire]->apply(world, entity, bytes, first ? ApplyMode::Spawn : ApplyMode::Set);
-            if (outcome == ApplyOutcome::Failed) {
-                return Base::Err(Kernel::KernelError(Kernel::KernelErrorCode::SystemFailed,
-                                                     "the net Module could not apply a structure update"));
-            }
-            if (outcome == ApplyOutcome::Rejected) Drop(state, ReplicaDrop::SpawnRejected);
-            if (outcome == ApplyOutcome::Malformed) Drop(state, ReplicaDrop::Malformed);
-            if (outcome == ApplyOutcome::Missing) Drop(state, ReplicaDrop::MissingTarget);
-            if (outcome == ApplyOutcome::Unchanged) ++state.unchangedNotWritten;
-            first = false;
-            state.written[{entity, wire}] = tick;
+            if (direct == ApplyOutcome::Malformed) Drop(state, ReplicaDrop::Malformed);
         }
-        if (operation == StructureOp::Attach) {
-            // Attached (interact-door declaration 4.3): a component the server's set does not carry was taken off at
-            // the server while the Peer did not see it (P3 (a)); the entity receives again.
-            TakeOffReplicated(world, registry, state, entity, tick, rolling, attachedWires);
-            if (auto unmarked = world.Remove<NotReceiving>(entity); !unmarked) return Base::Err(std::move(unmarked).error());
-            InsertSorted(state.receiving, entity);
-            std::erase(state.hiddenPlaced, entity);
-            ++state.attaches;
-            continue;
+        state.written[{entity, wire}] = tick;
+        return {};
+    }
+    const ApplyOutcome outcome = registry.components[wire]->apply(world, entity, bytes, mode);
+    if (outcome == ApplyOutcome::Failed) {
+        return Base::Err(Kernel::KernelError(Kernel::KernelErrorCode::SystemFailed, "the net Module could not apply a structure update"));
+    }
+    if (outcome == ApplyOutcome::Rejected) Drop(state, ReplicaDrop::SpawnRejected);
+    if (outcome == ApplyOutcome::Malformed) Drop(state, ReplicaDrop::Malformed);
+    if (outcome == ApplyOutcome::Missing) Drop(state, ReplicaDrop::MissingTarget);
+    if (outcome == ApplyOutcome::Unchanged) ++state.unchangedNotWritten;
+    state.written[{entity, wire}] = tick;
+    return {};
+}
+
+// The end of an entity at this client: K1, K2 despawn it now; K3 tells the rollback Module (Exited, R-8 A), which
+// removes it at the confirmed point.
+SystemResult EndEntity(ReplicaWorld& world, NetReplicaState& state, const Kernel::EntityId entity, const std::uint32_t tick,
+                       const RollingBack* rolling) {
+    std::erase(state.receiving, entity);
+    std::erase(state.hiddenPlaced, entity);
+    if (rolling != nullptr) {
+        Inbox(world, [&](Rollback::RollbackInbox& inbox) { inbox.Exited(entity, tick); });
+        ++state.inboxExits;
+        state.waitingDirect.erase(entity);
+        for (auto it = state.waitingRelationships.lower_bound({entity, std::uint16_t{0}});
+             it != state.waitingRelationships.end() && it->first.first == entity;) {
+            it = state.waitingRelationships.erase(it);
         }
-        if (spawnK3 && knownBefore) {
+    } else {
+        auto despawned = world.Despawn(entity);
+        if (!despawned) return Base::Err(std::move(despawned).error());
+    }
+    for (auto it = state.written.lower_bound({entity, std::uint16_t{0}}); it != state.written.end() && it->first.first == entity;) {
+        it = state.written.erase(it);
+    }
+    return {};
+}
+
+// A spawn (or a replace's new copy): K1, K2 spawn the entity with its first component that is not a relationship's
+// source and write the others of them (an entity of only sources is spawned in C4); K3 tells the rollback Module
+// (Entered), which puts it back at the confirmed point.
+SystemResult MakeEntity(ReplicaWorld& world, const NetRegistry& registry, NetReplicaState& state, ParsedOp& parsed,
+                        const std::uint32_t tick, const RollingBack* rolling) {
+    const Kernel::EntityId entity = parsed.entity;
+    if (rolling != nullptr) {
+        bool knownBefore = false;
+        Inbox(world, [&](Rollback::RollbackInbox& inbox) {
+            knownBefore = inbox.AliveAt(entity, std::numeric_limits<std::uint64_t>::max()).has_value();
+            inbox.Entered(entity, tick);
+        });
+        ++state.inboxEntries;
+        if (rolling->Alive(entity)) ++state.entriesWhileAlive;
+        // Its components that do not roll back wait for the entity of this spawn (S1 b, B1 of PR-2's review).
+        auto& waiting = state.waitingDirect[entity];
+        waiting = NetReplicaState::WaitingDirect{};
+        waiting.notBefore = tick;
+        waiting.whole = true;
+        std::vector<std::uint16_t> spawnedRolling;
+        for (const auto& [wire, bytes] : parsed.sets) {
+            if (IsSource(registry, wire) && !rolling->Component(wire)) continue; // C4
+            if (SystemResult written = WriteComponent(world, registry, state, entity, wire, bytes, tick, rolling, ApplyMode::Set, &spawnedRolling);
+                !written) {
+                return written;
+            }
+        }
+        if (knownBefore) {
             // K3, an entity seen again (B1 of PR-2's review): a spawn is the whole set, so a rolling-back component it
             // does not carry was taken off while the entity was away; the inbox's older value must not put it back.
             for (std::uint16_t wire = 0; wire < registry.components.size(); ++wire) {
@@ -942,6 +1309,226 @@ SystemResult ApplyStructure(ReplicaWorld& world, const NetRegistry& registry, Ne
                 registry.components[wire]->removedToInbox(world, entity, tick);
                 ++state.inboxRemovals;
             }
+        }
+        return {};
+    }
+    bool first = true;
+    for (const auto& [wire, bytes] : parsed.sets) {
+        if (IsSource(registry, wire)) continue;
+        if (SystemResult written = WriteComponent(world, registry, state, entity, wire, bytes, tick, nullptr,
+                                                  first ? ApplyMode::Spawn : ApplyMode::Set, nullptr);
+            !written) {
+            return written;
+        }
+        first = false;
+    }
+    parsed.spawnWithSource = first;
+    return {};
+}
+
+// An attach (interact-door declaration 4.3): the whole set is on the client's entity now, what the server's set does
+// not carry was taken off at the server while the Peer did not see it (P3 (a)); the entity receives again.
+SystemResult FinishAttach(ReplicaWorld& world, const NetRegistry& registry, NetReplicaState& state, const ParsedOp& parsed,
+                          const std::uint32_t tick, const RollingBack* rolling) {
+    std::uint64_t attachedWires = 0;
+    for (const auto& set : parsed.sets) {
+        if (set.first < 64) attachedWires |= std::uint64_t{1} << set.first;
+    }
+    TakeOffReplicated(world, registry, state, parsed.entity, tick, rolling, attachedWires);
+    if (auto unmarked = world.Remove<NotReceiving>(parsed.entity); !unmarked) return Base::Err(std::move(unmarked).error());
+    InsertSorted(state.receiving, parsed.entity);
+    std::erase(state.hiddenPlaced, parsed.entity);
+    ++state.attaches;
+    return {};
+}
+
+// Applies one structure update whole as one result (net-relationship declaration 6.4, Q-E (A)): read first, then
+// put into the World so that the kernel's handling of a despawned target (a source detached or despawned with it)
+// reaches only what the result does not have either. Err only for a kernel error (the World cannot go on).
+SystemResult ApplyStructure(ReplicaWorld& world, const NetRegistry& registry, NetReplicaState& state, NetReader& reader,
+                            const RollingBack* rolling) {
+    std::uint32_t tick = 0;
+    std::vector<ParsedOp> ops;
+    if (!ParseStructure(reader, registry, tick, ops)) {
+        Drop(state, ReplicaDrop::Malformed);
+        return {};
+    }
+    // The entities whose copy here goes (despawned, or replaced), and each entity's operation.
+    std::vector<Kernel::EntityId> going;
+    std::vector<std::pair<Kernel::EntityId, std::size_t>> opOf;
+    for (std::size_t i = 0; i < ops.size(); ++i) {
+        ParsedOp& parsed = ops[i];
+        opOf.emplace_back(parsed.entity, i);
+        if (parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Replace) going.push_back(parsed.entity);
+        // An attach or a hide needs the entity the client put in itself (the values of a missing one are dropped).
+        if ((parsed.op == StructureOp::Attach || parsed.op == StructureOp::Hide) && !IsPlaced(world, parsed.entity)) {
+            parsed.missing = true;
+            Drop(state, ReplicaDrop::MissingTarget);
+        }
+    }
+    std::sort(going.begin(), going.end());
+    std::sort(opOf.begin(), opOf.end());
+    const auto opFor = [&](const Kernel::EntityId entity) -> const ParsedOp* {
+        const auto at = std::lower_bound(opOf.begin(), opOf.end(), std::pair<Kernel::EntityId, std::size_t>{entity, 0});
+        return at != opOf.end() && at->first == entity ? &ops[at->second] : nullptr;
+    };
+    const auto setOf = [](const ParsedOp* parsed, const std::uint16_t wire) -> const std::span<const std::byte>* {
+        if (parsed == nullptr) return nullptr;
+        for (const auto& [kept, bytes] : parsed->sets) {
+            if (kept == wire) return &bytes;
+        }
+        return nullptr;
+    };
+
+    // C1 (K1, K2; K3's ends go to the rollback Module): a source that points at an entity whose copy goes and stays in
+    // the result is moved now to a target that stays, taken off now (its relationship is not in the result), or taken
+    // off and put back in C4.
+    struct PutBack {
+        Kernel::EntityId entity;
+        std::uint16_t wire;
+        std::vector<std::byte> bytes;
+    };
+    std::vector<PutBack> putBack;
+    std::vector<std::pair<Kernel::EntityId, std::uint16_t>> movedNow;
+    if (rolling == nullptr && !going.empty()) {
+        std::vector<Kernel::EntityId> alive = world.Entities();
+        struct Pointing {
+            Kernel::EntityId entity;
+            std::uint16_t wire;
+            Kernel::EntityId target;
+        };
+        std::vector<Pointing> pointing;
+        for (const auto& entry : registry.components) {
+            if (!entry->source) continue;
+            for (const Kernel::EntityId target : going) {
+                for (const Kernel::EntityId entity : entry->source->sourcesOf(world, target)) {
+                    if (!In(going, entity)) pointing.push_back(Pointing{entity, entry->wire, target});
+                }
+            }
+        }
+        for (const Pointing& one : pointing) {
+            const ParsedOp* parsed = opFor(one.entity);
+            const ComponentEntry& entry = *registry.components[one.wire];
+            if (parsed != nullptr && std::find(parsed->removed.begin(), parsed->removed.end(), one.wire) != parsed->removed.end()) {
+                // Taken off in the result: now, so a Despawn relationship does not take the source with its target.
+                TakeOffWire(world, registry, state, one.entity, one.wire, tick, rolling);
+                continue;
+            }
+            if (const std::span<const std::byte>* bytes = setOf(parsed, one.wire)) {
+                const std::optional<Kernel::EntityId> next = entry.source->targetOfBytes(*bytes);
+                if (next && In(alive, *next) && !In(going, *next)) {
+                    if (SystemResult moved = WriteSource(world, registry, state, one.entity, one.wire, *bytes, ApplyMode::Set, alive); !moved) {
+                        return moved;
+                    }
+                    state.written[{one.entity, one.wire}] = tick;
+                    movedNow.emplace_back(one.entity, one.wire);
+                } else {
+                    (void)entry.remove(world, one.entity);
+                }
+                continue;
+            }
+            // Not changed by this update (a hidden Placed copy, or not in it): it stays in the result, its target does
+            // not. A despawned target's is taken off now, so the kernel does not take the entity with it; a replaced
+            // one's is put back on the new copy in C4.
+            const ParsedOp* target = opFor(one.target);
+            if (target == nullptr || target->op != StructureOp::Replace) {
+                TakeOffWire(world, registry, state, one.entity, one.wire, tick, rolling);
+                continue;
+            }
+            PutBack back{one.entity, one.wire, {}};
+            NetWriter writer(back.bytes);
+            if (!entry.encode(world, one.entity, writer)) continue;
+            (void)entry.remove(world, one.entity);
+            putBack.push_back(std::move(back));
+        }
+    }
+
+    std::sort(movedNow.begin(), movedNow.end());
+
+    // C2: the spawns.
+    for (ParsedOp& parsed : ops) {
+        if (parsed.op != StructureOp::Spawn) continue;
+        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;
+    }
+
+    // C3: the despawns, and each replace's old copy then its new one.
+    for (ParsedOp& parsed : ops) {
+        if (parsed.op != StructureOp::Despawn && parsed.op != StructureOp::Replace) continue;
+        if (SystemResult ended = EndEntity(world, state, parsed.entity, tick, rolling); !ended) return ended;
+        if (parsed.op == StructureOp::Despawn) continue;
+        ++state.replaces;
+        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;
+    }
+
+    // C4: the relationships' sources. Taken off first, then set in the order of the operations. Two sources of a One
+    // relationship that swap targets need nothing more: the kernel's insert takes the one the target lists off with
+    // its hook, and the other's insert puts it back.
+    std::vector<Kernel::EntityId> alive = rolling != nullptr ? *rolling->alive : world.Entities();
+    for (const ParsedOp& parsed : ops) {
+        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;
+        for (const std::uint16_t wire : parsed.removed) {
+            if (IsSource(registry, wire)) TakeOffWire(world, registry, state, parsed.entity, wire, tick, rolling);
+        }
+    }
+    for (ParsedOp& parsed : ops) {
+        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;
+        const bool made = parsed.op == StructureOp::Spawn || parsed.op == StructureOp::Replace;
+        for (const auto& set : parsed.sets) {
+            const std::uint16_t wire = set.first;
+            if (!IsSource(registry, wire) || std::binary_search(movedNow.begin(), movedNow.end(), std::pair{parsed.entity, wire})) continue;
+            // K3: a spawn's sources the author rolls back went to the inbox with it (MakeEntity).
+            if (made && rolling != nullptr && rolling->Component(wire)) continue;
+            const ApplyMode mode = parsed.spawnWithSource ? ApplyMode::Spawn : ApplyMode::Set;
+            if (SystemResult written = ReceiveSource(world, registry, state, parsed.entity, wire, set.second, tick, rolling, mode, alive);
+                !written) {
+                return written;
+            }
+            // Spawned with it, or not (its target refused): the next source spawns it then.
+            if (mode == ApplyMode::Spawn && registry.components[wire]->source->targetOf(world, parsed.entity)) {
+                parsed.spawnWithSource = false;
+                InsertSorted(alive, parsed.entity);
+            }
+        }
+    }
+    for (const PutBack& back : putBack) {
+        if (SystemResult written = WriteSource(world, registry, state, back.entity, back.wire, back.bytes, ApplyMode::Set, alive); !written) {
+            return written;
+        }
+    }
+
+    // C5: the other components of the changes and attaches, the attaches, and the hides.
+    for (const ParsedOp& parsed : ops) {
+        if (parsed.missing) continue;
+        if (parsed.op == StructureOp::Hide) {
+            // A Placed entity this client's Peer stopped seeing (interact-door declaration 4.3): hidden by its rule.
+            if (SystemResult marked = MarkNotReceiving(world, parsed.entity); !marked) return marked;
+            std::erase(state.receiving, parsed.entity);
+            InsertSorted(state.hiddenPlaced, parsed.entity);
+            ++state.hides;
+            if (static_cast<HiddenRule>(parsed.rule) == HiddenRule::Detach) {
+                TakeOffReplicated(world, registry, state, parsed.entity, tick, rolling, 0);
+                state.waitingDirect.erase(parsed.entity);
+                for (auto it = state.written.lower_bound({parsed.entity, std::uint16_t{0}});
+                     it != state.written.end() && it->first.first == parsed.entity;) {
+                    it = state.written.erase(it);
+                }
+            }
+            continue;
+        }
+        const bool attach = parsed.op == StructureOp::Attach;
+        if (parsed.op != StructureOp::Change && !attach) continue;
+        for (const std::uint16_t wire : parsed.removed) {
+            if (!IsSource(registry, wire)) TakeOffWire(world, registry, state, parsed.entity, wire, tick, rolling);
+        }
+        for (const auto& [wire, bytes] : parsed.sets) {
+            if (IsSource(registry, wire)) continue;
+            if (SystemResult written = WriteComponent(world, registry, state, parsed.entity, wire, bytes, tick, rolling, ApplyMode::Set, nullptr);
+                !written) {
+                return written;
+            }
+        }
+        if (attach) {
+            if (SystemResult attached = FinishAttach(world, registry, state, parsed, tick, rolling); !attached) return attached;
         }
     }
     state.appliedStructureTick = tick;
@@ -1045,6 +1632,11 @@ SystemResult ApplyValues(ReplicaWorld& world, const NetRegistry& registry, NetRe
                 Drop(state, ReplicaDrop::Malformed);
                 return {};
             }
+            if (IsSource(registry, wire)) {
+                // A relationship's source goes with the structure only (net-relationship declaration 6.2).
+                Drop(state, ReplicaDrop::Malformed);
+                continue;
+            }
             if (rolling != nullptr && rolling->Component(wire)) {
                 // K3: into the inbox at the part's tick, late ones too (MC-1: the rollback compares the last value at
                 // or before C), unless older than the confirmed point by more than the depth.
@@ -1106,6 +1698,7 @@ bool Current(NetReplicaState& state, NetReader& reader) {
         state.heldMessages.clear();
         state.ticks.clear();
         state.written.clear();
+        state.waitingRelationships.clear();
         state.resourcesWritten.clear();
         state.maxAppliedTick = 0;
         state.latestConfirmed.reset();
@@ -1275,7 +1868,7 @@ SystemResult ApplyReplication(ReplicaWorld world) {
             if (direct.whole) {
                 // The spawn's set is whole: a component that does not roll back and is not in it is taken off.
                 for (std::uint16_t wire = 0; wire < registry->components.size(); ++wire) {
-                    if (rolling->Component(wire)) continue;
+                    if (rolling->Component(wire) || state.waitingRelationships.count({it->first, wire}) != 0) continue;
                     const bool carried = std::any_of(direct.values.begin(), direct.values.end(),
                                                      [wire](const auto& value) { return value.first == wire; });
                     if (!carried) (void)registry->components[wire]->remove(world, it->first);
@@ -1287,6 +1880,23 @@ SystemResult ApplyReplication(ReplicaWorld world) {
                 }
             }
             it = state.waitingDirect.erase(it);
+        }
+        // The relationships' sources that waited, once the source and its target are in the World as the server means
+        // them (net-relationship declaration 6.4).
+        for (auto it = state.waitingRelationships.begin(); it != state.waitingRelationships.end();) {
+            const Kernel::EntityId entity = it->first.first;
+            const std::uint16_t wire = it->first.second;
+            const std::optional<Kernel::EntityId> target = registry->components[wire]->source->targetOfBytes(it->second);
+            if (target && SourceWaits(state, *rolling, entity, *target)) {
+                ++it;
+                continue;
+            }
+            if (!target) {
+                Drop(state, ReplicaDrop::Malformed);
+            } else if (SystemResult written = WriteSource(world, *registry, state, entity, wire, it->second, ApplyMode::Set, alive); !written) {
+                result = written;
+            }
+            it = state.waitingRelationships.erase(it);
         }
     }
     // The confirmation: only after the parts were processed (written into the World).

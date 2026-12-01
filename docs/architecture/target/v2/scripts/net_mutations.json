@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the net Module, steps 1a, 1b and 2 (docs/architecture/target/v2/net-module-declaration.zh-Hant.md, D-2, D-3, D-4, D-6, D-8, D-10, D-12, D-13, C-MS1 and judgements G-1 to G-5; Design Invariants draft in docs/architecture/target/v2/net.zh-Hant.md; ids nt-). A mutant is killed only when the named test case fails with the expected message.",
+ "description": "Declared mutants of the net Module, steps 1a, 1b and 2 (docs/architecture/target/v2/net-module-declaration.zh-Hant.md, D-2, D-3, D-4, D-6, D-8, D-10, D-12, D-13, C-MS1 and judgements G-1 to G-5; Design Invariants draft in docs/architecture/target/v2/net.zh-Hant.md; ids nt-). A mutant is killed only when the named test case fails with the expected message. The replication of relationships (docs/architecture/target/v2/net-relationship-declaration.zh-Hant.md, section 8.2; ids nr-).",
  "mutants": [
   {
    "id": "nt-ackbits-31",
@@ -461,11 +461,12 @@
    "what": "a value older than one already written for that entity and component overwrites it. Only it catches 'the newer wins' (D-4's key)",
    "guards": [
     "net-module-declaration D-4",
-    "net-module-declaration 判定 G-5"
+    "net-module-declaration 判定 G-5",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (written != state.written.end() && written->second > part.tick) {",
-   "replace": "            if (false) {",
+   "find": "            if (written != state.written.end() && written->second > part.tick) {\n                Drop(state, ReplicaDrop::StaleValue);\n                continue;\n            }\n            if (rolling != nullptr && (!rolling->Alive(entity)",
+   "replace": "            if (false) {\n                Drop(state, ReplicaDrop::StaleValue);\n                continue;\n            }\n            if (rolling != nullptr && (!rolling->Alive(entity)",
    "target": "gyo_net_tests",
    "cases": "replication: G-5*",
    "expect": "G\\-5\\ \\(1\\):\\ at\\ each\\ observed\\ tick\\ T\\ the\\ client\\ equals\\ the\\ server"
@@ -876,11 +877,12 @@
    "what": "A structure update's component for an entity the client lacks is not counted. Only it catches S4's structure count",
    "guards": [
     "net-module-declaration D-12",
-    "net NT-8"
+    "net NT-8",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (outcome == ApplyOutcome::Malformed) Drop(state, ReplicaDrop::Malformed);\n            if (outcome == ApplyOutcome::Missing) Drop(state, ReplicaDrop::MissingTarget);\n",
-   "replace": "            if (outcome == ApplyOutcome::Malformed) Drop(state, ReplicaDrop::Malformed);\n",
+   "find": "    if (outcome == ApplyOutcome::Malformed) Drop(state, ReplicaDrop::Malformed);\n    if (outcome == ApplyOutcome::Missing) Drop(state, ReplicaDrop::MissingTarget);\n",
+   "replace": "    if (outcome == ApplyOutcome::Malformed) Drop(state, ReplicaDrop::Malformed);\n",
    "target": "gyo_net_tests",
    "cases": "replication:*",
    "expect": "S4:\\ a\\ structure\\ update's\\ component\\ for\\ a\\ missing\\ entity\\ is\\ counted"
@@ -1016,10 +1018,11 @@
    "what": "K3 does not tell the rollback Module of the server's spawns (no Entered): the entities never come. Only it catches D-5's entries",
    "guards": [
     "net-module-declaration D-5",
-    "net 13"
+    "net 13",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                inbox.Entered(entity, tick);\n",
+   "find": "            inbox.Entered(entity, tick);\n",
    "replace": "",
    "target": "gyo_net_tests",
    "cases": "k3:*",
@@ -1030,10 +1033,11 @@
    "what": "K3 does not tell the rollback Module of the server's despawns (no Exited). Only it catches D-5's exits",
    "guards": [
     "net-module-declaration D-5",
-    "net 13"
+    "net 13",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                Inbox(world, [&](Rollback::RollbackInbox& inbox) { inbox.Exited(entity, tick); });\n",
+   "find": "        Inbox(world, [&](Rollback::RollbackInbox& inbox) { inbox.Exited(entity, tick); });\n",
    "replace": "",
    "target": "gyo_net_tests",
    "cases": "k3:*",
@@ -1114,11 +1118,12 @@
    "what": "An entity a Peer does not see is sent to it. Only it catches C-VIS1's entity scope",
    "guards": [
     "net-module-declaration C-VIS1",
-    "net 14"
+    "net 14",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (visibility && !visibility->Sees(taken.id)) return 0;\n",
-   "replace": "",
+   "find": "            visible_[i] = follows_[i] || Sees(taken.id);",
+   "replace": "            visible_[i] = true;",
    "target": "gyo_net_tests",
    "cases": "visibility:*",
    "expect": "G\\-11:\\ an\\ entity\\ a\\ Peer\\ does\\ not\\ see\\ is\\ not\\ sent\\ to\\ it"
@@ -1128,11 +1133,12 @@
    "what": "An entity a Peer stops seeing stays at that client (no despawn on losing sight). Only it catches WhileVisible",
    "guards": [
     "net-module-declaration C-VIS1",
-    "net 14"
+    "net 14",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                if (still != nullptr && peerMask(*still) != 0) continue;\n",
-   "replace": "                if (still != nullptr) continue;\n",
+   "find": "                if (still != nullptr && view.Mask(*still) != 0) continue;\n                WriteDespawn(opWriter, it->first);",
+   "replace": "                if (still != nullptr) continue;\n                WriteDespawn(opWriter, it->first);",
    "target": "gyo_net_tests",
    "cases": "visibility:*",
    "expect": "G\\-11:\\ an\\ entity\\ a\\ Peer\\ stops\\ seeing\\ is\\ removed"
@@ -1156,11 +1162,12 @@
    "what": "A private component goes to no Peer, also one shown it. Only it catches ShowPrivate",
    "guards": [
     "net-module-declaration C-VIS2",
-    "net 14"
+    "net 14",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                if (!visibility || !visibility->SeesPrivate(taken.id, entry->key)) mask &= ~(std::uint64_t{1} << entry->wire);\n",
-   "replace": "                mask &= ~(std::uint64_t{1} << entry->wire);\n",
+   "find": "            if (!visibility_ || !visibility_->SeesPrivate(taken.id, entry->key)) mask &= ~(std::uint64_t{1} << entry->wire);",
+   "replace": "            mask &= ~(std::uint64_t{1} << entry->wire);",
    "target": "gyo_net_tests",
    "cases": "visibility:*",
    "expect": "G\\-11:\\ the\\ private\\ component\\ reaches\\ the\\ Peer\\ that\\ is\\ shown\\ it"
@@ -1226,11 +1233,12 @@
    "id": "nt-k3-reentry-removed-missing",
    "what": "A spawn of an entity the inbox still knows does not write Removed for the rolling-back components it does not carry: one taken off while hidden comes back. Only it catches B1's net side",
    "guards": [
-    "net 13 (B1 of PR-2's review)"
+    "net 13 (B1 of PR-2's review)",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (spawnK3 && knownBefore) {",
-   "replace": "        if (spawnK3 && knownBefore && false) {",
+   "find": "        if (knownBefore) {",
+   "replace": "        if (knownBefore && false) {",
    "target": "gyo_net_tests",
    "cases": "k3:*",
    "expect": "B1:\\ a\\ rolling\\-back\\ component\\ taken\\ off\\ while\\ hidden\\ does\\ not\\ come\\ back,\\ its\\ exit\\ not\\ yet\\ forgotten"
@@ -1239,11 +1247,12 @@
    "id": "nt-k3-spawn-written-early",
    "what": "A spawn's non-rolling values are written at once while the entity of before is still in the World; the rollback to a point in [exit, entry) of the same frame removes them for good. Only it catches the waiting at the spawn (S1 b, the recheck's N1). It is also killed through whole (the written value is not among the waiting values, so the write of the spawn's set takes it off), whatever the confirmed point falls on; the case that alone shows the confirmed-point condition works is the later-frame one (nt-k3-spawn-written-before-decided)",
    "guards": [
-    "net 13 (S1 b of PR-2's review)"
+    "net 13 (S1 b of PR-2's review)",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                } else if (!rolling->Alive(entity) || state.waitingDirect.count(entity) != 0) {",
-   "replace": "                } else if (!rolling->Alive(entity)) {",
+   "find": "        } else if (!rolling->Alive(entity) || state.waitingDirect.count(entity) != 0) {",
+   "replace": "        } else if (!rolling->Alive(entity)) {",
    "target": "gyo_net_tests",
    "cases": "k3:*",
    "expect": "S1\\ b\\ same\\ frame\\:"
@@ -1317,11 +1326,12 @@
    "id": "nt-k3-direct-not-written",
    "what": "K3 does not write a non-rolling component a structure update adds to an entity in the World. Only it catches the direct write",
    "guards": [
-    "net 13"
+    "net 13",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                    const ApplyOutcome direct = registry.components[wire]->apply(world, entity, bytes, ApplyMode::Set);",
-   "replace": "                    const ApplyOutcome direct = ApplyOutcome::Applied;",
+   "find": "            const ApplyOutcome direct = registry.components[wire]->apply(world, entity, bytes, ApplyMode::Set);",
+   "replace": "            const ApplyOutcome direct = ApplyOutcome::Applied;",
    "target": "gyo_net_tests",
    "cases": "k3:*",
    "expect": "K3\\:\\ a\\ component\\ that\\ does\\ not\\ roll\\ back\\ added\\ to\\ a\\ seen\\ entity\\ reaches\\ the\\ client"
@@ -1370,11 +1380,12 @@
    "id": "nt-private-without-visibility",
    "what": "A Peer without PeerVisibility gets every private component. Only it catches \"no private component without PeerVisibility\"",
    "guards": [
-    "net 14"
+    "net 14",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                if (!visibility || !visibility->SeesPrivate(taken.id, entry->key)) mask &= ~(std::uint64_t{1} << entry->wire);",
-   "replace": "                if (visibility && !visibility->SeesPrivate(taken.id, entry->key)) mask &= ~(std::uint64_t{1} << entry->wire);",
+   "find": "            if (!visibility_ || !visibility_->SeesPrivate(taken.id, entry->key)) mask &= ~(std::uint64_t{1} << entry->wire);",
+   "replace": "            if (visibility_ && !visibility_->SeesPrivate(taken.id, entry->key)) mask &= ~(std::uint64_t{1} << entry->wire);",
    "target": "gyo_net_tests",
    "cases": "visibility:*",
    "expect": "G\\-11\\:\\ a\\ Peer\\ without\\ PeerVisibility\\ gets\\ no\\ private\\ component"
@@ -1565,11 +1576,12 @@
    "id": "nt-placed-attach-as-spawn",
    "what": "the server spawns a Placed entity instead of attaching it",
    "guards": [
-    "interact-door-declaration 4.2, 4.3, 4.5"
+    "interact-door-declaration 4.2, 4.3, 4.5",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                opWriter.Value(static_cast<std::uint8_t>(attach ? StructureOp::Attach : spawn ? StructureOp::Spawn : StructureOp::Change));",
-   "replace": "                opWriter.Value(static_cast<std::uint8_t>(spawn ? StructureOp::Spawn : StructureOp::Change));",
+   "find": "                const bool attach = spawn && isPlaced;",
+   "replace": "                const bool attach = false;",
    "target": "gyo_net_tests",
    "cases": "placed: an entity both ends put in*",
    "expect": "\\[net\\-placed\\-attach\\]"
@@ -1578,11 +1590,12 @@
    "id": "nt-placed-hide-as-despawn",
    "what": "a hidden Placed entity is despawned at the client",
    "guards": [
-    "interact-door-declaration 4.2, 4.3, 4.5"
+    "interact-door-declaration 4.2, 4.3, 4.5",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (SystemResult marked = MarkNotReceiving(world, entity); !marked) return marked;\n            std::erase(state.receiving, entity);\n            InsertSorted(state.hiddenPlaced, entity);\n            ++state.hides;\n",
-   "replace": "            (void)world.Despawn(entity);\n            continue;\n",
+   "find": "            if (SystemResult marked = MarkNotReceiving(world, parsed.entity); !marked) return marked;\n            std::erase(state.receiving, parsed.entity);\n            InsertSorted(state.hiddenPlaced, parsed.entity);\n            ++state.hides;\n",
+   "replace": "            (void)world.Despawn(parsed.entity);\n            continue;\n",
    "target": "gyo_net_tests",
    "cases": "placed: Detach*",
    "expect": "\\[net\\-placed\\-detach\\]"
@@ -1591,10 +1604,11 @@
    "id": "nt-placed-attach-unchecked",
    "what": "an attach is applied without the client's Placed entity (a stray entity is made)",
    "guards": [
-    "interact-door-declaration 4.2, 4.3, 4.5"
+    "interact-door-declaration 4.2, 4.3, 4.5",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (operation == StructureOp::Attach && !IsPlaced(world, entity)) {",
+   "find": "        if ((parsed.op == StructureOp::Attach || parsed.op == StructureOp::Hide) && !IsPlaced(world, parsed.entity)) {",
    "replace": "        if (false) {",
    "target": "gyo_net_tests",
    "cases": "placed: a client without the entity*",
@@ -1604,11 +1618,12 @@
    "id": "nt-placed-k3-entered",
    "what": "a K3 client writes Entered for an attached Placed entity",
    "guards": [
-    "interact-door-declaration 4.2, 4.3, 4.5"
+    "interact-door-declaration 4.2, 4.3, 4.5",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        const bool spawnK3 = rolling != nullptr && operation == StructureOp::Spawn;",
-   "replace": "        const bool spawnK3 = rolling != nullptr && (operation == StructureOp::Spawn || operation == StructureOp::Attach);",
+   "find": "    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Spawn) continue;",
+   "replace": "    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Spawn && !(rolling != nullptr && parsed.op == StructureOp::Attach)) continue;",
    "target": "gyo_net_tests",
    "cases": "k3: a Placed entity*",
    "expect": "\\[net\\-placed\\-k3\\]"
@@ -1617,10 +1632,11 @@
    "id": "nt-placed-retain-as-detach",
    "what": "Retain takes the replicated components off like Detach",
    "guards": [
-    "interact-door-declaration 4.2, 4.3, 4.5"
+    "interact-door-declaration 4.2, 4.3, 4.5",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (static_cast<HiddenRule>(rule) == HiddenRule::Detach) {",
+   "find": "            if (static_cast<HiddenRule>(parsed.rule) == HiddenRule::Detach) {",
    "replace": "            if (true) {",
    "target": "gyo_net_tests",
    "cases": "placed: Retain*",
@@ -1630,10 +1646,11 @@
    "id": "nt-placed-attach-keeps-marker",
    "what": "an attach does not take NotReceiving off",
    "guards": [
-    "interact-door-declaration 4.2, 4.3, 4.5"
+    "interact-door-declaration 4.2, 4.3, 4.5",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (auto unmarked = world.Remove<NotReceiving>(entity); !unmarked) return Base::Err(std::move(unmarked).error());\n",
+   "find": "    if (auto unmarked = world.Remove<NotReceiving>(parsed.entity); !unmarked) return Base::Err(std::move(unmarked).error());\n",
    "replace": "",
    "target": "gyo_net_tests",
    "cases": "placed: an entity both ends put in*",
@@ -1643,10 +1660,11 @@
    "id": "nt-placed-attach-not-whole",
    "what": "an attach leaves a component the server took off while the entity was hidden (P3)",
    "guards": [
-    "interact-door-declaration 4.2, 4.3, 4.5"
+    "interact-door-declaration 4.2, 4.3, 4.5",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            TakeOffReplicated(world, registry, state, entity, tick, rolling, attachedWires);\n",
+   "find": "    TakeOffReplicated(world, registry, state, parsed.entity, tick, rolling, attachedWires);\n",
    "replace": "",
    "target": "gyo_net_tests",
    "cases": "placed: a replicated component the server took off*",
@@ -1656,11 +1674,12 @@
    "id": "nt-placed-hidden-despawn-lost",
    "what": "a hidden Placed entity the server removed is never removed at its client",
    "guards": [
-    "interact-door-declaration 4.2, 4.3, 4.5"
+    "interact-door-declaration 4.2, 4.3, 4.5",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                if (RuleOf(placedNow, entity)) continue;\n                WriteDespawn(opWriter, entity);\n                ++opCount;\n                goneHidden.push_back(entity);\n",
-   "replace": "                continue;\n",
+   "find": "                WriteDespawn(opWriter, entity);\n                ++opCount;\n                goneHidden.push_back(entity);",
+   "replace": "                continue;",
    "target": "gyo_net_tests",
    "cases": "placed: a despawn at the server*",
    "expect": "\\[net\\-placed\\-despawn\\]"
@@ -1695,11 +1714,12 @@
    "id": "nt-placed-all-off-hidden",
    "what": "a seen Placed entity whose replicated components all go is hidden",
    "guards": [
-    "interact-door-declaration 4.2, 4.3, 4.5; pure Code Review of 77ee6e59"
+    "interact-door-declaration 4.2, 4.3, 4.5; pure Code Review of 77ee6e59",
+    "net-relationship-declaration 8.2 (retargeted to the one-commit apply)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                    if (visibility && !visibility->Sees(it->first)) {",
-   "replace": "                    if ((visibility && !visibility->Sees(it->first)) || still == nullptr) {",
+   "find": "                    if (!view.Visible(it->first)) {",
+   "replace": "                    if (!view.Visible(it->first) || still == nullptr) {",
    "target": "gyo_net_tests",
    "cases": "placed: a seen Placed entity*",
    "expect": "\\[net\\-placed\\-all\\-off\\]"
@@ -1716,6 +1736,370 @@
    "target": "gyo_net_tests",
    "cases": "k3: a Placed entity*",
    "expect": "\\[net\\-placed\\-k3\\-retain\\]"
+  },
+  {
+   "id": "nr-follow-ignored",
+   "what": "a follower has its own visibility",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            follows_[i] = (filtered & sources.follow) != 0 &&",
+   "replace": "            follows_[i] = false &&",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a follower goes and comes*",
+   "expect": "\\[nr\\-follow\\-hidden\\]"
+  },
+  {
+   "id": "nr-follow-failure-ignored",
+   "what": "a follower whose followed target is not seen or not there is still sent",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                    if (followed) {\n                        followFailed_[i] = true;\n                        mask = 0;\n                        break;\n                    }",
+   "replace": "                    if (followed) continue;",
+   "target": "gyo_net_tests",
+   "cases": "relationship: two followed relationships*",
+   "expect": "\\[nr\\-follow\\-two\\-kinds\\]"
+  },
+  {
+   "id": "nr-follow-own-wins",
+   "what": "a follower listed in the PeerVisibility has its own visibility (Q-A1 (ii))",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            follows_[i] = (filtered & sources.follow) != 0 &&",
+   "replace": "            follows_[i] = (filtered & sources.follow) != 0 && !(visibility_ && !visibility_->everything && visibility_->Sees(taken.id)) &&",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a follower goes and comes*",
+   "expect": "\\[nr\\-follow\\-wins\\]"
+  },
+  {
+   "id": "nr-follow-placed-own",
+   "what": "the ledger loop's Placed branch reads the entity's own visibility",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                    if (!view.Visible(it->first)) {",
+   "replace": "                    if (visibility && !visibility->Sees(it->first)) {",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a Placed entity that follows*",
+   "expect": "\\[nr\\-follow\\-placed\\]"
+  },
+  {
+   "id": "nr-follow-private",
+   "what": "a follower's private components are not filtered by its own ShowPrivate",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        const std::uint64_t hidden = mask & privateMask;",
+   "replace": "        const std::uint64_t hidden = (taken.mask & sources_.follow) != 0 ? 0 : mask & privateMask;",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a follower's private*",
+   "expect": "\\[nr\\-follow\\-private\\]"
+  },
+  {
+   "id": "nr-follow-private-source",
+   "what": "a private relationship the Peer is not shown is followed all the same",
+   "guards": [
+    "net-relationship-declaration 15.1"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            follows_[i] = (filtered & sources.follow) != 0 &&",
+   "replace": "            follows_[i] = (taken.mask & sources.follow) != 0 &&",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a followed relationship the Peer*",
+   "expect": "\\[nr\\-follow\\-private\\-source\\]"
+  },
+  {
+   "id": "nr-cycle-counted-per-tick",
+   "what": "a cycle is counted every tick it is seen",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            ledger.followCycles += NewIn(ledger.cycles, cycles.keys);",
+   "replace": "            ledger.followCycles += cycles.keys.size();",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a cycle*",
+   "expect": "\\[nr\\-follow\\-cycle\\]"
+  },
+  {
+   "id": "nr-withhold-cell-only",
+   "what": "(a') withholds only the component",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                    if (registry.components[link.wire]->source->withholdEntity) {",
+   "replace": "                    if (false) {",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a source whose target is not at the client is withheld*",
+   "expect": "\\[nr\\-withhold\\-entity\\]"
+  },
+  {
+   "id": "nr-no-withhold",
+   "what": "a source is sent whether its target is at the client or not (unless followed)",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                    if (AtClient(link.target) && (!followed || Visible(link.target))) continue;",
+   "replace": "                    if (!followed || (AtClient(link.target) && Visible(link.target))) continue;",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a source whose target is not at the client is withheld*",
+   "expect": "\\[nr\\-withhold\\-component\\]"
+  },
+  {
+   "id": "nr-withhold-placed",
+   "what": "a Placed target not seen counts as not at the client",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (RuleOf(placed_, target)) return true;",
+   "replace": "        if (false) return true;",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a Placed target*",
+   "expect": "\\[nr\\-placed\\-target\\]"
+  },
+  {
+   "id": "nr-exists-snapshot-mask",
+   "what": "a target is at the client by the snapshot's mask, not the Peer's",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        return taken != nullptr && (mask_[snapshot_.IndexOf(*taken)] & ~sources_.all) != 0;",
+   "replace": "        return taken != nullptr && (taken->mask & ~sources_.all) != 0;",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a target whose components are all private*",
+   "expect": "\\[nr\\-target\\-private\\-only\\]"
+  },
+  {
+   "id": "nr-insert-without-check",
+   "what": "a source is inserted without checking its target is alive",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    if (!In(alive, *target)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a source whose target is not alive*",
+   "expect": "\\[nr\\-rejected\\-keeps\\-old\\]"
+  },
+  {
+   "id": "nr-relationship-not-restructured",
+   "what": "a relationship's change does not send its entity's structure (it never goes then: not as a value either)",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                if (snapshot.stamps[Snapshot::Slot(taken, link.wire)] > known.relationshipStamp) return true;",
+   "replace": "                if (false) return true;",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a move between holders*",
+   "expect": "\\[nr\\-move\\]"
+  },
+  {
+   "id": "nr-relationship-stamp-unset",
+   "what": "the ledger does not record when the relationship went (its structure every tick)",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                restructuredAs.push_back(LedgerEntity{mask, now, now});",
+   "replace": "                restructuredAs.push_back(LedgerEntity{mask, now, 0});",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a tick where no relationship*",
+   "expect": "\\[nr\\-no\\-resend\\-unchanged\\]"
+  },
+  {
+   "id": "nr-commit-no-protect",
+   "what": "C1 does not move or take off the sources of an entity whose copy goes",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    if (rolling == nullptr && !going.empty()) {",
+   "replace": "    if (false) {",
+   "target": "gyo_net_tests",
+   "cases": "relationship: the old holder leaves while the new one comes*",
+   "expect": "\\[nr\\-move\\-to\\-new\\-old\\-leaves\\]"
+  },
+  {
+   "id": "nr-commit-no-protect-replace",
+   "what": "the same, seen through a replace",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    if (rolling == nullptr && !going.empty()) {",
+   "replace": "    if (false) {",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a Placed entity that becomes an ordinary one*",
+   "expect": "\\[nr\\-commit\\-replace\\-sources\\]"
+  },
+  {
+   "id": "nr-commit-no-protect-hidden",
+   "what": "a source the update does not change keeps pointing at a target that is despawned (the kernel takes a hidden Placed child with it)",
+   "guards": [
+    "net-relationship-declaration 15.1"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            if (target == nullptr || target->op != StructureOp::Replace) {\n                TakeOffWire(world, registry, state, one.entity, one.wire, tick, rolling);\n                continue;\n            }",
+   "replace": "            if (target == nullptr || target->op != StructureOp::Replace) continue;",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a hidden Placed child*",
+   "expect": "\\[nr\\-placed\\-hidden\\-child\\]"
+  },
+  {
+   "id": "nr-replace-as-two",
+   "what": "a hidden Placed entity seen again as an ordinary one goes as a despawn and a spawn",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                if (seenNow(entity)) {\n                    replaced.push_back(entity);\n                    continue;\n                }\n                WriteDespawn(opWriter, entity);\n                ++opCount;\n                goneHidden.push_back(entity);",
+   "replace": "                WriteDespawn(opWriter, entity);\n                ++opCount;\n                goneHidden.push_back(entity);",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a Placed entity that becomes an ordinary one*",
+   "expect": "\\[nr\\-commit\\-replace\\]"
+  },
+  {
+   "id": "nr-replace-seen-skipped",
+   "what": "a seen Placed entity that becomes an ordinary one is not replaced",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "(!spawn && std::binary_search(lostPlaced.begin(), lostPlaced.end(), entity))",
+   "replace": "false",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a Placed entity that becomes an ordinary one*",
+   "expect": "\\[nr\\-commit\\-replace\\]"
+  },
+  {
+   "id": "nr-replace-old-kept",
+   "what": "a replace makes the new copy without ending the old one",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (SystemResult ended = EndEntity(world, state, parsed.entity, tick, rolling); !ended) return ended;\n        if (parsed.op == StructureOp::Despawn) continue;",
+   "replace": "        if (parsed.op == StructureOp::Despawn) {\n            if (SystemResult ended = EndEntity(world, state, parsed.entity, tick, rolling); !ended) return ended;\n            continue;\n        }",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a Placed entity that becomes an ordinary one*",
+   "expect": "\\[nr\\-commit\\-replace\\]"
+  },
+  {
+   "id": "nr-set-before-spawn",
+   "what": "the relationships are set before the spawns",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    // C2: the spawns.\n    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Spawn) continue;\n        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;\n    }\n\n    // C3: the despawns, and each replace's old copy then its new one.\n    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Despawn && parsed.op != StructureOp::Replace) continue;\n        if (SystemResult ended = EndEntity(world, state, parsed.entity, tick, rolling); !ended) return ended;\n        if (parsed.op == StructureOp::Despawn) continue;\n        ++state.replaces;\n        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;\n    }\n\n    // C4: the relationships' sources. Taken off first, then set in the order of the operations. Two sources of a One\n    // relationship that swap targets need nothing more: the kernel's insert takes the one the target lists off with\n    // its hook, and the other's insert puts it back.\n    std::vector<Kernel::EntityId> alive = rolling != nullptr ? *rolling->alive : world.Entities();\n    for (const ParsedOp& parsed : ops) {\n        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;\n        for (const std::uint16_t wire : parsed.removed) {\n            if (IsSource(registry, wire)) TakeOffWire(world, registry, state, parsed.entity, wire, tick, rolling);\n        }\n    }\n    for (ParsedOp& parsed : ops) {\n        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;\n        const bool made = parsed.op == StructureOp::Spawn || parsed.op == StructureOp::Replace;\n        for (const auto& set : parsed.sets) {\n            const std::uint16_t wire = set.first;\n            if (!IsSource(registry, wire) || std::binary_search(movedNow.begin(), movedNow.end(), std::pair{parsed.entity, wire})) continue;\n            // K3: a spawn's sources the author rolls back went to the inbox with it (MakeEntity).\n            if (made && rolling != nullptr && rolling->Component(wire)) continue;\n            const ApplyMode mode = parsed.spawnWithSource ? ApplyMode::Spawn : ApplyMode::Set;\n            if (SystemResult written = ReceiveSource(world, registry, state, parsed.entity, wire, set.second, tick, rolling, mode, alive);\n                !written) {\n                return written;\n            }\n            // Spawned with it, or not (its target refused): the next source spawns it then.\n            if (mode == ApplyMode::Spawn && registry.components[wire]->source->targetOf(world, parsed.entity)) {\n                parsed.spawnWithSource = false;\n                InsertSorted(alive, parsed.entity);\n            }\n        }\n    }\n",
+   "replace": "    // C3: the despawns, and each replace's old copy then its new one.\n    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Despawn && parsed.op != StructureOp::Replace) continue;\n        if (SystemResult ended = EndEntity(world, state, parsed.entity, tick, rolling); !ended) return ended;\n        if (parsed.op == StructureOp::Despawn) continue;\n        ++state.replaces;\n        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;\n    }\n\n    // C4: the relationships' sources. Taken off first, then set in the order of the operations. Two sources of a One\n    // relationship that swap targets need nothing more: the kernel's insert takes the one the target lists off with\n    // its hook, and the other's insert puts it back.\n    std::vector<Kernel::EntityId> alive = rolling != nullptr ? *rolling->alive : world.Entities();\n    for (const ParsedOp& parsed : ops) {\n        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;\n        for (const std::uint16_t wire : parsed.removed) {\n            if (IsSource(registry, wire)) TakeOffWire(world, registry, state, parsed.entity, wire, tick, rolling);\n        }\n    }\n    for (ParsedOp& parsed : ops) {\n        if (parsed.missing || parsed.op == StructureOp::Despawn || parsed.op == StructureOp::Hide) continue;\n        const bool made = parsed.op == StructureOp::Spawn || parsed.op == StructureOp::Replace;\n        for (const auto& set : parsed.sets) {\n            const std::uint16_t wire = set.first;\n            if (!IsSource(registry, wire) || std::binary_search(movedNow.begin(), movedNow.end(), std::pair{parsed.entity, wire})) continue;\n            // K3: a spawn's sources the author rolls back went to the inbox with it (MakeEntity).\n            if (made && rolling != nullptr && rolling->Component(wire)) continue;\n            const ApplyMode mode = parsed.spawnWithSource ? ApplyMode::Spawn : ApplyMode::Set;\n            if (SystemResult written = ReceiveSource(world, registry, state, parsed.entity, wire, set.second, tick, rolling, mode, alive);\n                !written) {\n                return written;\n            }\n            // Spawned with it, or not (its target refused): the next source spawns it then.\n            if (mode == ApplyMode::Spawn && registry.components[wire]->source->targetOf(world, parsed.entity)) {\n                parsed.spawnWithSource = false;\n                InsertSorted(alive, parsed.entity);\n            }\n        }\n    }\n    // C2: the spawns.\n    for (ParsedOp& parsed : ops) {\n        if (parsed.op != StructureOp::Spawn) continue;\n        if (SystemResult made = MakeEntity(world, registry, state, parsed, tick, rolling); !made) return made;\n    }\n",
+   "target": "gyo_net_tests",
+   "cases": "relationship: an item's holder*",
+   "expect": "\\[nr\\-same\\-update\\-order\\]"
+  },
+  {
+   "id": "nr-only-relationship-first-pass",
+   "what": "an entity of only relationship sources is not spawned with its first one",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    parsed.spawnWithSource = first;",
+   "replace": "    parsed.spawnWithSource = false;",
+   "target": "gyo_net_tests",
+   "cases": "relationship: an entity whose one*",
+   "expect": "\\[nr\\-only\\-relationship\\]"
+  },
+  {
+   "id": "nr-apply-while-parsing",
+   "what": "what was read of an update that cannot be read whole is applied",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    if (!ParseStructure(reader, registry, tick, ops)) {",
+   "replace": "    if (!ParseStructure(reader, registry, tick, ops) && ops.empty()) {",
+   "target": "gyo_net_tests",
+   "cases": "relationship: a structure update that cannot be read*",
+   "expect": "\\[nr\\-malformed\\-whole\\]"
+  },
+  {
+   "id": "nr-hash-ignores-kind",
+   "what": "the protocol hash takes a relationship's target name only",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            text += std::string(\":rel=\") + kind.target + \",\" +\n                    (kind.onTargetDespawn == Kernel::OnTargetDespawn::Despawn ? \"despawn\" : \"detach\") + \",\" +\n                    (kind.sources == Kernel::SourcesPerTarget::One ? \"one\" : \"many\");",
+   "replace": "            text += std::string(\":rel=\") + kind.target;",
+   "target": "gyo_net_tests",
+   "cases": "relationship: the declaration*",
+   "expect": "\\[nr\\-protocol\\-hash\\] the same names"
+  },
+  {
+   "id": "nr-hash-changes-plain",
+   "what": "every registration hashes one more segment",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        text += \";\";\n    }",
+   "replace": "        text += \":;\";\n    }",
+   "target": "gyo_net_tests",
+   "cases": "relationship: the declaration*",
+   "expect": "\\[nr\\-protocol\\-hash\\] a registration that is no relationship"
+  },
+  {
+   "id": "nr-k3-no-target-wait",
+   "what": "K3 writes a source without waiting for its target",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    return !rolling.Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling.Alive(target) || SpawnUndecided(state, target);",
+   "replace": "    return !rolling.Alive(entity) || state.waitingDirect.count(entity) != 0;",
+   "target": "gyo_net_tests",
+   "cases": "relationship: K3? an item picked up*",
+   "expect": "\\[nr\\-k3\\-direct\\-waits\\]"
+  },
+  {
+   "id": "nr-k3-wait-alive-only",
+   "what": "K3 waits only for its target to be alive, not for its spawn to be decided",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    return !rolling.Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling.Alive(target) || SpawnUndecided(state, target);",
+   "replace": "    return !rolling.Alive(entity) || state.waitingDirect.count(entity) != 0 || !rolling.Alive(target);",
+   "target": "gyo_net_tests",
+   "cases": "relationship: K3? a holder that left*",
+   "expect": "\\[nr\\-k3\\-target\\-reenters\\-before\\-confirm\\]"
+  },
+  {
+   "id": "nr-k3-older-waiting-kept",
+   "what": "K3 keeps an older waiting value after writing a newer one",
+   "guards": [
+    "net-relationship-declaration 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        state.waitingRelationships.erase({entity, wire});\n    }\n    return WriteSource",
+   "replace": "    }\n    return WriteSource",
+   "target": "gyo_net_tests",
+   "cases": "relationship: items are never*K3*",
+   "expect": "\\[nr\\-conservation\\] K3"
   }
  ]
 }

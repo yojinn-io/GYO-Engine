@@ -9,6 +9,7 @@
 | `fonts/BIZUDPGothic-Regular.ttf` | BIZ UDPGothic | SIL OFL 1.1（`BIZUDPGothic-OFL.txt`） |
 | `maps/*.json`、`maps/*.voxel_mesh.json` | 產品自己的資料（voxel 地圖編輯器烘出，master `assets/object_fps_pvp/maps/`） | 產品的資料 |
 | `animations/ual_mannequin/UAL1_Standard.fbx` | Quaternius 的 Universal Animation Library [Standard]（https://quaternius.com/）。和使用者的 `Universal Animation Library[Standard].zip` 裡的 `Unity/UAL1_Standard.fbx` 逐位元組相同（SHA-256 `21b32d91…`）；同包的 `License.txt` 寫 CC0 1.0、「Models by @Quaternius」（2026-11-29 對照）。master `docs/object_fps_pvp/assets.zh-Hant.md` 附錄 A.3 | CC0 |
+| `animations/ual_mannequin/UAL2_Standard.fbx` | Universal Animation Library 2 Standard（Quaternius，原始包的 `Unity/UAL2_Standard.fbx`；2026-11-30 使用者交付，`v8-arch-gyo2-ual2-standard`）。只放沒有 root motion 的 Standard FBX；`_RM`、glb 與女性 mannequin 留在原始檔 | CC0（原始包 `License.txt`：CC0 1.0 Universal） |
 | `characters/player/models/Player_V20.fbx` | 使用者在 Blender 做的（2026-10-29 交付；2026-11-28 重新匯出，材質改成引用 `../textures/`） | 使用者本人製作 |
 | `characters/player/textures/V08_*.png`（15 張） | 使用者 2026-11-28 交付：4×4 單色色塊，顏色等於舊版材質的底色 | 使用者本人製作 |
 | `characters/player/arms/models/Arms.fbx` | 使用者 2026-11-28 交付（從舊的一體檔 `Nailer1_FPS.fbx` 拆出；2026-11-29 把 `Armature` 縮放改成 1 重新匯出）。網格：使用者把一個 Quaternius 的 CC0 模型（https://quaternius.com/）的手改成自己的，原模型只留下骨架與骨骼動畫（根節點叫 `Mark23_Root`）。使用者 2026-11-29：「https://quaternius.com/ 我用的任務行動骨骼來自這個。」套件名未確認：使用者的素材包（`~/Documents/3DModel`）裡沒有含 `Mark23` 的檔（`v8-arch-gyo2-asset-sources-arms-nailer`） | 網格：使用者本人製作；骨架：衍生自 Quaternius（套件名未確認），CC0 |
@@ -17,6 +18,6 @@
 | `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_{Idle,Shoot,Reload,Draw,Hide}.fbx` | 使用者 2026-11-28 交付（從舊 `Nailer1_FPS.fbx` 拆出；2026-11-29 `Armature` 縮放改成 1 重新匯出）。骨架與骨骼動畫衍生自 `Arms.fbx` 的同一個 Quaternius 模型（https://quaternius.com/，套件名未確認） | 衍生自 Quaternius（套件名未確認），CC0 |
 | `weapons/nailer_v2/world/models/Nailer_TPS.fbx` 與 `textures/Nailer2_D.png` | 使用者在 Blender 做的（2026-10-31；2026-11-28 重新匯出，貼圖路徑改成 `../textures/Nailer2_D.png`；2026-11-29 改成單位公尺、根物件縮放 1）；PNG 由 FBX 內嵌的 JPG 轉成 | 使用者本人製作 |
 | `characters/player/*.json`、`weapons/**/*.json` | 產品自己的資料 | 產品的資料 |
-| `rules/movement_rules.json`、`rules/damage_rules.json`、`modes/*.json`、`scenes/*.json`、`ui/hit_feedback.json`、`ui/doors.json`、`audio/sfx.json` | 產品自己的資料 | 產品的資料 |
+| `rules/movement_rules.json`、`rules/damage_rules.json`、`rules/death_rules.json`、`weapons/weapons.json`、`weapons/*/weapon.json`、`items/**`、`modes/*.json`、`scenes/*.json`、`ui/hit_feedback.json`、`ui/doors.json`、`audio/sfx.json` | 產品自己的資料 | 產品的資料 |
 
 更正（2026-11-29）：舊的一體檔 `Nailer1_FPS.fbx`（2026-11-28 拆檔前，已不在 repo）在移植盤點第 6 節記成「使用者本人製作」。其中的手臂骨架與第一人稱動畫衍生自上面的 Quaternius CC0 模型，不是本人製作；槍與手臂的網格才是本人製作。2026-11-28 至 29 這份表把骨架記成「unrecorded」，也以這次的更正為準。

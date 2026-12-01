@@ -9,7 +9,10 @@
 //   Mesh3d drew this frame are let go (RenderModelMeshes::EndFrame). A mesh
 //   without a skin becomes its retained mesh (RenderModelMeshes, made on RenderMeshes the first time) placed at its
 //   node (the entity's SkinPose, else the rest pose); a skinned mesh is skinned on the CPU with the entity's SkinPose
-//   (else the rest pose) into this frame's vertices. Images through render_world's RenderImages, as sprite_render.
+//   (else the rest pose) into this frame's vertices. Each mesh's material (its entity's MeshMaterial3d, else its own
+//   unlit one, Render::MaterialOf) as this frame draws it: its images through render_world's RenderImages, as
+//   sprite_render (one not ready: the mesh waits), its shaders' names through RenderShaders, the materials of the same
+//   value one (Extracted3dItems::materials).
 //   A handed model (Render::HandedModel) has its vertices taken once every mesh of it without a skin is made.
 //   MeshRenderOptions::meshBytesPerFrame limits the bytes of new meshes a frame makes (RenderModelMeshes); how many
 //   wait goes to the Product's MeshRenderStatus.
@@ -47,9 +50,15 @@ public:
     // The new meshes the last extract did not make for MeshRenderOptions::meshBytesPerFrame (they are not drawn yet).
     [[nodiscard]] std::uint64_t MeshesWaiting() const noexcept { return waiting_.load(std::memory_order_relaxed); }
     void SetMeshesWaiting(const std::uint64_t waiting) noexcept { waiting_.store(waiting, std::memory_order_relaxed); }
+    // The lights the last frame's 3D cameras left out, past a view's limits (ShaderAbi.hpp's kMaxDirectionalLights,
+    // kMaxPointLights; render-pipeline declaration 19.3 point 3), summed over the cameras: a light left out is not
+    // drawn, the picture is darker than the scene says.
+    [[nodiscard]] std::uint64_t LightsDropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
+    void SetLightsDropped(const std::uint64_t dropped) noexcept { dropped_.store(dropped, std::memory_order_relaxed); }
 
 private:
     std::atomic<std::uint64_t> waiting_{0};
+    std::atomic<std::uint64_t> dropped_{0};
 };
 
 class MeshRenderModule final : public Orchestration::Module {

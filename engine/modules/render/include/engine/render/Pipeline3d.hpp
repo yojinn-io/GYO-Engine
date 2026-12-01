@@ -20,11 +20,13 @@
 
 #include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/linear/Vec4.hpp"
 #include "engine/model/ModelData.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderMeshes.hpp"
+#include "engine/render/RenderShaders.hpp"
 
 namespace GYO::Engine::Render {
 
@@ -35,7 +37,8 @@ struct Extracted3dItem final {
     // skinned mesh's vertices are in model space already).
     Math::Matrix4 world{};
     std::uint32_t layers = 1;
-    TextureId texture{};
+    // An index of Extracted3dItems::materials.
+    std::uint32_t material = 0;
     Color8 color{255, 255, 255, 255};
     BlendMode blend = BlendMode::Opaque;
     bool depthTest = true;
@@ -48,10 +51,26 @@ struct Extracted3dItem final {
     std::vector<std::uint32_t> indices;
 };
 
-// render's Resource in the render World (mesh_render): this frame's mesh items, in source entity order.
+// render's Resource in the render World (mesh_render): this frame's mesh items, in source entity order, and the
+// materials they name, each value once (AddMaterial).
 struct Extracted3dItems final {
     std::vector<Extracted3dItem> items;
+    std::vector<ExtractedMaterial> materials;
 };
+
+// The material a Mesh3d is drawn with (Drawables.hpp, Mesh3d): its entity's MeshMaterial3d's (given: not null), else the
+// built-in unlit one of the Mesh3d's own image, filter, blend, depth and cull.
+[[nodiscard]] Material3d MaterialOf(const Mesh3d& mesh, const MeshMaterial3d* given);
+
+// A material as this frame draws it: each texture's picture through images (as a drawable's, ResolveImage; one not
+// ready yet: nullopt, the mesh is not drawn this frame), each shader's name through shaders. view: as ResolveImage's.
+[[nodiscard]] std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, const WorldAsset::AssetView* view,
+                                                               RenderImages& images, RenderTextures& textures, RenderShaders& shaders);
+
+// The index of material in materials, added at the end when no equal one is there: materials of the same value are one
+// (whatever they were made from), so their meshes may be instances of one draw (render-pipeline declaration 17.3
+// point 7; Bevy keys its batches by the material's bind group instead, bevy_core_pipeline/src/core_3d/mod.rs:207).
+std::uint32_t AddMaterial(std::vector<ExtractedMaterial>& materials, ExtractedMaterial material);
 
 // The key of a model mesh's retained GPU mesh: the asset (id and life) or the model the author holds (the address of
 // its ModelData, or of its HandedModel: kept alive by RenderModelMeshes while it has a mesh), and the mesh's index.
@@ -127,13 +146,26 @@ private:
 inline void HashValue(Kernel::Hasher&, const Extracted3dItems&) {}
 inline void HashValue(Kernel::Hasher&, const RenderModelMeshes&) {}
 
-// A model mesh's vertices as Vertex3D: positions, normals (zero when the mesh has none) and uvs (zero when none).
+// A model mesh's vertices as Vertex3D: positions, normals (zero when the mesh has none), uvs (zero when none) and
+// tangents (zero when none).
 [[nodiscard]] std::vector<Vertex3D> MeshVertices(const Model::Mesh& mesh);
 
+// A normal under a matrix's 3x3: by its inverse-transpose (its cofactor matrix, which is the determinant times the
+// inverse-transpose, turned round when the determinant is negative), unit length; zero for a zero normal. Normals stay
+// perpendicular to the surface under a scale that is not the same on every axis (render-pipeline declaration 19.3
+// point 7; Bevy's mesh_normal_local_to_world, bevy_pbr/src/render/mesh_functions.wesl:65). The 3D vertex shader turns
+// normals the same way.
+[[nodiscard]] Math::Vec3 TransformNormal(const Math::Matrix4& m, Math::Vec3 normal) noexcept;
+// A tangent under a matrix's 3x3: x, y, z by it, unit length (zero stays zero); w turned round when the determinant is
+// negative (a mirroring matrix), so w * cross(normal, tangent) is still where v falls (Bevy's
+// mesh_tangent_local_to_world, mesh_functions.wesl:95-114).
+[[nodiscard]] Math::Vec4 TransformTangent(const Math::Matrix4& m, Math::Vec4 tangent) noexcept;
+
 // Layer 3 of skeletal animation on the CPU (model.zh-Hant.md section 2.1, the formula render follows): each vertex's
-// model-space position is the sum over its four influences of weight x nodes[joint] x inverseBind(joint) x position;
-// normals the same with the matrices' rotation part, normalized. A vertex whose weights are all 0 keeps its
-// position. nodes: the model-space matrix of every node (SkinPose). The mesh must have a skin of model.
+// skin matrix is the sum over its four influences of weight x nodes[joint] x inverseBind(joint); its model-space
+// position is that matrix times its position, its normal and tangent turned by it (TransformNormal, TransformTangent).
+// A vertex whose weights are all 0 is placed by its mesh's node. nodes: the model-space matrix of every node
+// (SkinPose). The mesh must have a skin of model.
 [[nodiscard]] std::vector<Vertex3D> SkinVertices(const Model::ModelData& model, const Model::Mesh& mesh,
                                                  std::span<const Math::Matrix4> nodes);
 
@@ -146,10 +178,14 @@ inline void HashValue(Kernel::Hasher&, const RenderModelMeshes&) {}
 // material and mesh instead, bevy_core_pipeline/src/core_3d/mod.rs:172-188), then the blended, depth-tested ones far
 // to near (Bevy's Transparent3d), then those not depth-tested far to near (overlays
 // in the world); ties by source entity. Distance: the view-space z of the item's origin. Items that draw the same
-// retained mesh with the same texture, blend, depth and cull are instances of one draw, each with its world and colour
-// (automatic batching, big-map declaration section 16): the opaque ones wherever they stand (a draw where its nearest
-// instance stands, its instances near to far), the others only when they are neighbours in that order. An item with
-// geometry of its own (skinned) is a draw of its own. nullopt: the camera is not valid or not a 3D camera.
-[[nodiscard]] std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, std::span<const Extracted3dItem> items);
+// retained mesh with the same material (its value), blend, depth and cull are instances of one draw, each with its
+// world and colour (automatic batching, big-map declaration section 16, Design Invariant IN-1): the opaque ones
+// wherever they stand (a draw where its nearest instance stands, its instances near to far), the others only when they
+// are neighbours in that order. An item with geometry of its own (skinned) is a draw of its own. materials: the ones
+// the items name (Extracted3dItems::materials); the pass holds those its draws name, each once, in the order they are
+// first named. Its lighting has the camera's part (ViewLightingOf), no lights. nullopt: the camera is not valid or not a
+// 3D camera.
+[[nodiscard]] std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, std::span<const Extracted3dItem> items,
+                                            std::span<const ExtractedMaterial> materials);
 
 } // namespace GYO::Engine::Render

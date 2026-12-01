@@ -1,6 +1,6 @@
 # 回滾 Module（`engine/modules/rollback`）
 
-更新：2026-11-23（`v8-arch-gyo2-net-module` 第 3 步前半：`Input<T>` 也收元件，R-6 多一種登記；網路宣告第 5 節，使用者已核准；**實作，最終文字在合併前核准定稿**）；2026-11-22（`v8-arch-gyo2-batch4-followups`：R-3 本文改成「不依賴」的寫法（使用者核准）與常設守衛）；2026-11-21（新頁，`v8-arch-gyo2-authority-rollback` 第 4 步）。Owner：架構。程式：`engine/modules/rollback/`（`GYO::Engine::Rollback`，target `GYO::Rollback`，登記單位 `RollbackModule`）。行為測試：`tests/common/rollback/`（ctest `rollback.rollback_registrations`、`rollback.rollback_strategy`、`rollback.rollback_checks`，標籤 `cpu`）；突變清單 [`scripts/rollback_mutations.json`](scripts/rollback_mutations.json)（`rb-`）。
+更新：2026-11-29（`v8-arch-gyo2-kernel-relationship-general`：R-2 前提 8 改成每一種關係的來源與目標側，照[事前宣告](kernel-relationship-general-declaration.zh-Hant.md)第 8.3 節，使用者 2026-11-29 動工前核准；**最終文字在合併前核准定稿**）；2026-11-23（`v8-arch-gyo2-net-module` 第 3 步前半：`Input<T>` 也收元件，R-6 多一種登記；網路宣告第 5 節，使用者已核准；**實作，最終文字在合併前核准定稿**）；2026-11-22（`v8-arch-gyo2-batch4-followups`：R-3 本文改成「不依賴」的寫法（使用者核准）與常設守衛）；2026-11-21（新頁，`v8-arch-gyo2-authority-rollback` 第 4 步）。Owner：架構。程式：`engine/modules/rollback/`（`GYO::Engine::Rollback`，target `GYO::Rollback`，登記單位 `RollbackModule`）。行為測試：`tests/common/rollback/`（ctest `rollback.rollback_registrations`、`rollback.rollback_strategy`、`rollback.rollback_checks`，標籤 `cpu`）；突變清單 [`scripts/rollback_mutations.json`](scripts/rollback_mutations.json)（`rb-`）。
 
 由來：[回滾份](rollback-module-declaration.zh-Hant.md)（修訂 6，已核准）第 5、9 節；[第 4 批宣告](authority-rollback-declaration.zh-Hant.md)第 5、6 節與第 11.3 節（方向使用者 2026-11-20 核准：「DI 文字方向照建議」）。Design Invariants 的最終文字使用者 2026-11-22 核准（[合併前核准](authority-rollback-merge-approval.zh-Hant.md)）；和回滾份字面不同的地方在條末標「實作」。
 
@@ -55,7 +55,8 @@ PvP 射擊的 Client：玩家按前進，Client 不等伺服器，當場預測�
 5. 可回滾的資料在兩個步之間，不被步的 schedule 與巢狀 schedule 以外的 System 寫（還原與權威值的入口除外）。
 6. 步的 schedule 上有生成時，配發器登記成可回滾。
 7. 輸入的入口登記成「重跑時不跑」。
-8. 〔`v8-arch-gyo2-kernel-relationship`；草稿，合併前核准定稿〕回滾父子時，`ChildOf` 與 `Children` 都登記成可回滾（`rollback.Component<ChildOf>()`、`rollback.Component<Children>()`）：`Children` 的順序是附掛的歷史（Kernel DI-KS 30），只登記 `ChildOf` 時，`Restore` 由 Kernel 維護 `Children`、順序依 EntityId，和直跑可能不同。不用 `Derived<Children>()`：`Children` 的寫者是 Kernel、不是 System（R-7）。前提是作者的責任、回滾 Module 不檢查；Kernel 的存取驗證打開時，兩者放回後不一致會報 W-1（Kernel DI-KS 33）。
+8. 〔`v8-arch-gyo2-kernel-relationship`；`v8-arch-gyo2-kernel-relationship-general` 改寫；使用者 2026-11-29 動工前核准，最終文字在合併前核准定稿〕回滾一種關係時，那一種關係的來源與目標側都登記成可回滾（父子：`rollback.Component<ChildOf>()`、`rollback.Component<Children>()`；作者的關係，例：`rollback.Component<ItemIn>()`、`rollback.Component<HeldItems>()`，`HeldItems` 是 `Kernel::RelationshipTarget<ItemIn>` 的別名）：目標側的順序是附掛的歷史（Kernel DI-KS 30），只登記來源側時，`Restore` 由 Kernel 維護目標側、順序依 EntityId（`SourcesPerTarget::One` 的取代也依 EntityId，Kernel DI-KS 34），和直跑可能不同。每一種關係各自判（`RestoreSet` 給了哪一種的目標側，Kernel DI-KS 12）。不用 `Derived<…>()`：目標側的寫者是 Kernel、不是 System（R-7）。不回滾的關係就不登記（例：只在伺服器改、Client 不預測的關係）。前提是作者的責任、回滾 Module 不檢查；Kernel 的存取驗證打開時，兩側放回後不一致會報 W-1（Kernel DI-KS 33）。守衛：`[rb-r2-family]`（父子）、`[krg-rollback-items]`（作者的關係，`tests/common/rollback/StrategyTests.cpp`）。
+   〔`v8-arch-gyo2-net-relationship`，實作，合併前核准定稿〕K3 的 Client 上，會回滾的關係的來源進入口，目標的進出也走入口（`Entered`／`Exited`），在同一次確認點的回滾裡一起放回；不回滾的關係由網路 Module 等來源與目標都在 World 裡才寫（網路頁第 15 節）。
 
 Kernel 的 `Restore` 照給的內容放回、不補 `InitialValue`（DI-KS 12；第 8 步審查 A3 發現它原本會補、等價破掉，使用者選 (a2) 從源頭修），所以「請求在、目標當時不在」也照樣等價，不必當成前提。守衛：`rollback strategy: R-2: a restore puts back a request…`、`…an entity a predicted death took comes back…`。
 

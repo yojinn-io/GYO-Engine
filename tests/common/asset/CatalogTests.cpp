@@ -106,7 +106,6 @@ TEST_CASE("catalog: what the rules deliberately accept reads") {
         const Asset::Content content = Read("unknown-members-kept");
         REQUIRE(content.manifest.extra.size() == 1);
         CHECK(content.manifest.extra[0] == Asset::PreservedMember{"future_manifest_key", R"({"a":[1,2.5,"x"]})"});
-        CHECK_FALSE(content.manifest.shaderBundles.has_value());
         REQUIRE(content.catalogs[0].extra.size() == 1);
         CHECK(content.catalogs[0].extra[0] ==
               Asset::PreservedMember{"generator", R"({"tool":"audio_editor","rev":7})"});
@@ -138,8 +137,10 @@ TEST_CASE("catalog: what the rules deliberately accept reads") {
 TEST_CASE("catalog: master's content passes as it was") {
     const Asset::Content content = Read("master-object-fps-pvp");
     CHECK(content.manifest.catalogs == std::vector<std::string>{"asset_catalog.json"});
-    REQUIRE(content.manifest.shaderBundles.has_value());
-    CHECK(content.manifest.shaderBundles->find(R"("source":"../../engine/render/shaders/builtin/bundle.json")") !=
+    // master's shader_bundles is a member this version does not know: kept as written, not read.
+    REQUIRE(content.manifest.extra.size() == 1);
+    CHECK(content.manifest.extra[0].key == "shader_bundles");
+    CHECK(content.manifest.extra[0].json.find(R"("source":"../../engine/render/shaders/builtin/bundle.json")") !=
           std::string::npos);
     REQUIRE(content.catalogs.size() == 1);
     const Asset::Catalog& catalog = content.catalogs[0];

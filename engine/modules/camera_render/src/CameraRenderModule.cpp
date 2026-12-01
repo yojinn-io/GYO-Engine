@@ -15,6 +15,7 @@
 #include "engine/render/Compose.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Pipeline2d.hpp"
+#include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTargets.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
@@ -28,7 +29,7 @@ using SystemResult = Base::Result<void, Kernel::KernelError>;
 // Before ExtractCameras: a render target of the render World for each of the source's (render-pipeline declaration
 // section 13; Bevy's prepare_assets makes the GpuImage of a target image keyed by its id, render_asset.rs:393).
 constexpr std::string_view kExtractCameras = "ExtractCameras";
-constexpr std::string_view kExtractHdr = "ExtractHdr";
+constexpr std::string_view kExtractCameraSettings = "ExtractCameraSettings";
 
 SystemResult ExtractRenderTargets(Kernel::ExtractRes<Render::RenderTargets> source, Kernel::ExtractRes<Camera::CameraTargetSizes> sizes,
                                   Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::TargetTextures> mapped) {
@@ -138,16 +139,18 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
     return {};
 }
 
-// After ExtractCameras: each drawing camera's curve and its Hdr targets (render-pipeline declaration section 16,
+// After ExtractCameras: each drawing camera's curve, its exposure and its Hdr targets (render-pipeline declaration section 16,
 // revision 16.8; HdrTargets, RenderTargets.hpp): a Camera3d with Hdr draws on a picture of its own; every 3D camera on a
 // target a Hdr camera draws on this frame tests the one depth of that target. Made by the render World itself,
 // following their target's size; let go when no camera draws with them.
-SystemResult ExtractHdr(Kernel::Extract<Kernel::Read<Render::Hdr>> hdr, Kernel::Extract<Kernel::Read<Render::Tonemapping>> tonemappings,
-                        Kernel::ResMut<Render::ExtractedCameras> cameras, Kernel::ResMut<Render::RenderTextures> textures,
-                        Kernel::ResMut<Render::HdrTargets> targets) {
+SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hdr, Kernel::Extract<Kernel::Read<Render::Tonemapping>> tonemappings,
+                        Kernel::Extract<Kernel::Read<Render::Exposure>> exposures, Kernel::ResMut<Render::ExtractedCameras> cameras,
+                        Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::HdrTargets> targets) {
     std::vector<Render::HdrCamera> withHdr;
     for (Render::ExtractedCamera& camera : cameras.Get().cameras) {
         if (const Render::Tonemapping* t = tonemappings.Get(camera.entity)) camera.tonemapping = t->method;
+        // The light its lit materials take (render-pipeline declaration 19.3 point 2).
+        if (const Render::Exposure* e = exposures.Get(camera.entity)) camera.exposure = e->Scale();
         if (camera.is3d && hdr.Contains(camera.entity)) withHdr.push_back(Render::HdrCamera{camera.entity, camera.target});
     }
     Render::SyncHdrTargets(withHdr, textures.Get(), targets.Get());
@@ -159,8 +162,8 @@ SystemResult ExtractHdr(Kernel::Extract<Kernel::Read<Render::Hdr>> hdr, Kernel::
 }
 
 SystemResult ComposeCameraPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel::ResMut<Render::CameraPasses> passes,
-                                 Kernel::ResMut<Render::RenderCommands> commands) {
-    Render::ComposePasses(*cameras, passes.Get(), commands.Get());
+                                 Kernel::ResMut<Render::RenderShaders> shaders, Kernel::ResMut<Render::RenderCommands> commands) {
+    Render::ComposePasses(*cameras, passes.Get(), shaders.Get(), commands.Get());
     return {};
 }
 
@@ -194,13 +197,13 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     extract.mounts.push_back(std::move(mount));
     r.AddSystem<&ExtractCameras>(std::move(extract));
     Kernel::SystemOptions hdrExtract;
-    hdrExtract.name = std::string(kExtractHdr);
+    hdrExtract.name = std::string(kExtractCameraSettings);
     Kernel::Mount hdrMount;
     hdrMount.schedule = std::string(RenderWorld::kExtractSchedule);
     hdrMount.stage = std::string(RenderWorld::kExtractSchedule);
     hdrMount.after.push_back(std::string(kExtractCameras));
     hdrExtract.mounts.push_back(std::move(hdrMount));
-    r.AddSystem<&ExtractHdr>(std::move(hdrExtract));
+    r.AddSystem<&ExtractCameraSettings>(std::move(hdrExtract));
     Kernel::SystemOptions compose;
     compose.name = std::string(kComposeCameraPasses);
     Kernel::Mount composeMount;

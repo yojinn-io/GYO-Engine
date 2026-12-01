@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -24,7 +24,8 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json、presentation.json、hitbox.json、animations.animset.json
+│   ├── player/                             character.json（version 3：身體、裝備欄、health）、presentation.json、hitbox.json、
+│   │                                       animations.animset.json
 │   │   ├── models/                         Player_V20.fbx
 │   │   ├── animations/                     只有這個角色用的片段（有才建）
 │   │   ├── textures/
@@ -33,7 +34,10 @@ assets/object_fps_pvp/
 │   │       ├── animations/                 空手的片段（有才建，第 3.1 節第 5 條）
 │   │       └── textures/
 │   └── hairstyles/<name>/                  配件
+├── weapons/
+│   └── weapons.json                        武器規則表：列出每把的 weapon.json（路徑相對 weapons/，依路徑載入）
 ├── weapons/<weapon>/
+│   ├── weapon.json                         這把的規則（rules；有彈匣的另有 rules.magazine）與兩個視角的定義檔路徑
 │   ├── viewmodel/                          <weapon>_viewmodel.json、viewmodel.animset.json／anim_events／event_sounds
 │   │   ├── models/                         完整骨架＋槍的網格
 │   │   ├── animations/                     完整骨架＋這把槍的片段（含拔槍、收槍），無網格；一個片段一個檔
@@ -46,7 +50,10 @@ assets/object_fps_pvp/
 ├── ui/                                     gyo.ui 文件、HUD 參數
 │   └── textures/                           ［v8］UI 圖片
 ├── audio/[<group>/]<name>.wav, audio/sfx.json
-├── rules/<topic>.json                      Match 規則資料（movement_rules.json，依路徑載入）
+├── items/
+│   ├── items.json                          物品定義表：列出每件的 item.json（路徑相對 items/，依路徑載入）
+│   └── <item>/item.json                    一件物品的定義：id、能放的格、武器、堆疊、彈種
+├── rules/<topic>.json                      Match 規則資料（movement_rules.json、damage_rules.json、death_rules.json，依路徑載入）
 ├── maps/                                   地圖一組平放：arenas.json、pvp_<name>.json，以及 arena 以相鄰檔名
 │                                           引用的烘焙地圖 pvp_<name>.voxel_mesh.json（gyo.voxel_mesh）
 └── textures/<group>/                       兩個以上對象共用時才建（目前沒有）
@@ -58,6 +65,7 @@ assets/object_fps_pvp/
 |---|---|---|
 | Manifest | 根目錄，固定 | `content.json`、`asset_catalog.json` |
 | 定義（character、presentation、viewmodel、hitbox） | 對象資料夾 | 檔名就是 schema 名：`character.json`、`presentation.json`、`viewmodel.json`、`hitbox.json` |
+| 武器規則、物品定義 | `weapons/<weapon>/weapon.json`、`items/<item>/item.json`；兩張表 `weapons/weapons.json`、`items/items.json` 列出它們（遊戲內容，所有模式共用，模式不列） | 檔名就是 schema 名：`weapon.json`、`item.json` |
 | animset、anim_events、event_sounds | 被它驅動的對象資料夾 | `<set>.animset.json`、`<set>.anim_events.json`、`<set>.event_sounds.json`（v8-product-event-sounds-migrate） |
 | 3D 模型 | `<對象>/models/`（骨架＋網格，匯出時關「Baked Animation」） | 交付檔名，大小寫不改 |
 | 片段（一個對象用） | `<對象>/animations/`（骨架＋片段、無網格） | 交付檔名；第一人稱是 `<Weapon>_FPS_<Role>.fbx`，`Role` 和 animset 的鍵一致 |
@@ -68,6 +76,7 @@ assets/object_fps_pvp/
 | UI 圖片 | `ui/textures/` | 交付檔名 |
 | 字型 | `fonts/` | 交付檔名 |
 | 音效 | `audio/[<group>/]<name>.wav`（48 kHz PCM16，Engine 的音效契約） | 小寫 snake_case |
+| 遊戲的 shader（HLSL） | `shaders/`（放在 `assets/object_fps_pvp/` 底下，不放 `games/` 的程式碼旁；Engine 的基礎 shader 在 Engine 與 Plugin）。catalog 照一般 asset 一個一個登記，建置時由處理器轉成各平台的檔（[asset 頁](../architecture/target/v2/asset.zh-Hant.md)第 10 節） | 小寫 snake_case |
 | 音效設定 | `audio/sfx.json` | |
 | Match 規則資料 | `rules/<topic>.json`，列進同一份 catalog | 主題名，小寫 snake_case |
 | 地圖 | `maps/`，arena 和它引用的烘焙地圖放在一起 | `pvp_<name>.json`、`pvp_<name>.voxel_mesh.json` |
@@ -80,6 +89,7 @@ assets/object_fps_pvp/
 | 資料夾 | type |
 |---|---|
 | `characters/`、`weapons/` | model、texture、text |
+| `items/` | text |
 | `animations/` | model |
 | `fonts/` | font |
 | `ui/` | text；`ui/textures/` 放 texture |
@@ -202,7 +212,7 @@ assets/object_fps_pvp/
 | Retro Weapon Pack V1 | 130 | 全部只留在原始檔：分開的手臂／槍與 84 個只含動畫的 FBX（手臂 70、槍 14）需要額外組裝／外部綁定。 |
 | Ultimate Gun Pack, July 2019 | 222 | 只有 Pistol_1。其他武器／配件與其他格式留在原始檔。 |
 | Universal Animation Library Standard | 9 | Standard FBX 與它自己的 mannequin。Root Motion 與其他格式留在原始檔。 |
-| Universal Animation Library 2 Standard | 13 | 全部延後，包括 Root Motion 與分開的女性 mannequin。 |
+| Universal Animation Library 2 Standard | 13 | 2026-11-30 選進 Standard FBX（`animations/ual_mannequin/UAL2_Standard.fbx`，`v8-arch-gyo2-ual2-standard`）。Root Motion、glb 與分開的女性 mannequin 留在原始檔。 |
 | Universal Base Characters Standard | 112 | 兩個 FullBody FBX 與六份角色專屬的貼圖複本。其餘髮型、變體、normal／roughness 貼圖與其他格式留在原始檔。 |
 
 ### A.2 模型的限制（當時的檢查結果）
