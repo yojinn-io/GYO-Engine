@@ -149,6 +149,21 @@ struct MessageEntry final : MessageEntryBase {
     std::function<std::optional<Kernel::EntityId>(const M&)> recipient;
 };
 
+// What a server World receives for a client message M (NetEntry::ClientMessage<M>): the message, the Peer entity of the
+// connection it came on, and that Peer's userId (P12: the product maps it to its player).
+template <class M>
+struct FromPeer final {
+    Kernel::EntityId peer = 0;
+    std::uint64_t userId = 0;
+    M message{};
+};
+template <class M>
+void HashValue(Kernel::Hasher& h, const FromPeer<M>& v) {
+    HashValue(h, v.peer);
+    HashValue(h, v.userId);
+    HashValue(h, v.message);
+}
+
 // One input type (D-11), type-erased where its type is known (NetEntry::Input<T>).
 struct InputEntry final {
     std::string name;
@@ -174,6 +189,8 @@ struct NetRegistry final {
     std::vector<std::shared_ptr<const ComponentEntry>> components;
     std::vector<std::shared_ptr<const ResourceEntry>> resources;
     std::vector<std::shared_ptr<const MessageEntryBase>> messages;
+    // The messages a client sends to the server (NetEntry::ClientMessage<M>); their wire ids are their own.
+    std::vector<std::shared_ptr<const MessageEntryBase>> clientMessages;
     std::vector<std::shared_ptr<const InputEntry>> inputs;
 
     // The protocol hash: names, order and codec versions.
@@ -181,6 +198,13 @@ struct NetRegistry final {
     template <class M>
     [[nodiscard]] const MessageEntry<M>* Message() const {
         for (const auto& entry : messages) {
+            if (entry->key == Kernel::KeyOf<M>()) return static_cast<const MessageEntry<M>*>(entry.get());
+        }
+        return nullptr;
+    }
+    template <class M>
+    [[nodiscard]] const MessageEntry<M>* ClientMessage() const {
+        for (const auto& entry : clientMessages) {
             if (entry->key == Kernel::KeyOf<M>()) return static_cast<const MessageEntry<M>*>(entry.get());
         }
         return nullptr;
@@ -210,6 +234,21 @@ struct NetOutbox final {
     std::optional<std::uint32_t> sentTick;
 };
 inline void HashValue(Kernel::Hasher&, const NetOutbox&) {}
+
+// A client message the server read (ReplicateOut, with the confirmations), kept until DeliverClientMessages hands it to
+// the World: its wire id, the Peer it came from and that Peer's userId.
+struct IncomingClientMessage final {
+    std::uint16_t wire = 0;
+    Kernel::EntityId peer = 0;
+    std::uint64_t userId = 0;
+    std::vector<std::byte> bytes;
+};
+struct NetInbox final {
+    std::vector<IncomingClientMessage> messages;
+    // Handed to the World as FromPeer<M>.
+    std::uint64_t delivered = 0;
+};
+inline void HashValue(Kernel::Hasher&, const NetInbox&) {}
 
 // Why a replication message or value was dropped (D-12): at the client (NetReplicaState), and at the server for what
 // a client sent (PeerLedger: Malformed, StaleEpoch, StaleGeneration).
@@ -267,6 +306,8 @@ struct PeerLedger final {
     std::uint64_t valuePartsSent = 0;
     std::uint64_t serverMessagesSent = 0;
     std::uint64_t confirmationsReceived = 0;
+    // Client messages read from this client (NetEntry::ClientMessage), before they are handed to the World.
+    std::uint64_t clientMessagesReceived = 0;
     // Replicated Resource values sent (Q8 (b)).
     std::uint64_t resourceValuesSent = 0;
     // Reliable sends the connection refused (queue full, too large): the ledger did not move on for them.
@@ -358,6 +399,11 @@ struct NetReplicaState final {
     std::uint64_t serverMessagesReceived = 0;
     std::uint64_t serverMessagesDelivered = 0;
     std::uint64_t confirmationsSent = 0;
+    // Client messages (NetEntry::ClientMessage): handed to the connection, written while there was none (not sent),
+    // and refused by the connection (queue full, too large; not sent again: the product sends again if it must).
+    std::uint64_t clientMessagesSent = 0;
+    std::uint64_t clientMessagesUnsent = 0;
+    std::uint64_t clientMessagesRejected = 0;
     // The client's tick of its last input message (one a tick).
     std::optional<std::uint64_t> lastInputTick;
     // Values that were the World's already: not written (CCR-8).
@@ -714,6 +760,51 @@ SystemResult DeliverServerMessages(Kernel::MessageWriter<M> writer, Kernel::Res<
     return {};
 }
 
+// Client: hands one client message's bytes to the connection on the reliable channel (under the server World's
+// generation and this client World's epoch, as the inputs go), counting what happened.
+void SendClientMessage(const NetWorldLink& link, NetReplicaState& state, std::uint16_t wire, std::span<const std::byte> bytes);
+
+// Client, Main/PostUpdate: reads the World's M with its own cursor and sends each to the server.
+template <class M>
+SystemResult CollectClientMessages(Kernel::MessageReader<M> reader, Kernel::Res<NetWorldLink> link,
+                                   Kernel::ResMut<NetReplicaState> state) {
+    const MessageEntry<M>* entry = link->registry->template ClientMessage<M>();
+    std::vector<std::byte> bytes;
+    for (const M* message : reader.Read()) {
+        bytes.clear();
+        NetWriter writer(bytes);
+        entry->codec.encode(writer, *message);
+        SendClientMessage(*link, state.Get(), entry->wire, bytes);
+    }
+    return {};
+}
+
+// Server, Main/PreUpdate: writes the M the clients sent (read by ReplicateOut) into the World's Message<FromPeer<M>>;
+// one that cannot be read is dropped and counted Malformed on its Peer.
+template <class M>
+SystemResult DeliverClientMessages(Kernel::MessageWriter<FromPeer<M>> writer, Kernel::Res<NetWorldLink> link,
+                                   Kernel::ResMut<NetInbox> inbox, Kernel::Query<Kernel::Write<PeerLedger>> ledgers) {
+    const MessageEntry<M>* entry = link->registry->template ClientMessage<M>();
+    if (inbox.Read().messages.empty()) return {};
+    auto& messages = inbox->messages;
+    for (auto it = messages.begin(); it != messages.end();) {
+        if (it->wire != entry->wire) {
+            ++it;
+            continue;
+        }
+        FromPeer<M> received{it->peer, it->userId, M{}};
+        NetReader reader(it->bytes);
+        if (entry->codec.decode(reader, received.message) && reader.Remaining() == 0) {
+            writer.Send(std::move(received));
+            ++inbox->delivered;
+        } else if (auto ledger = ledgers.template GetMut<PeerLedger>(it->peer)) {
+            ++ledger.Get().drops[static_cast<std::size_t>(ReplicaDrop::Malformed)];
+        }
+        it = messages.erase(it);
+    }
+    return {};
+}
+
 // Marks a System authority.OneEndOnly in a World with an authority strategy; nothing in one without (K1).
 void MarkOneEnd(Orchestration::WorldSetup& setup, const std::string& system, const std::string& reason);
 
@@ -991,6 +1082,34 @@ public:
                 Detail::MountedAt("DeliverServerMessages:" + name, Orchestration::DefaultSchedules::preUpdate));
             // It writes the game's message, which may be decision data, at the client only.
             Detail::MarkOneEnd(*setup_, "DeliverServerMessages:" + name, "the net Module writes the server's messages at the client");
+        }
+    }
+
+    // A World message M a client sends to the server (save-loadout declaration 5.2): the client's product writes M
+    // into its Message<M>; the client sends each one on the Ordered Reliable channel while it is connected (written
+    // with no connection, or refused by it: counted, not sent again); the server writes FromPeer<M> (the message, its
+    // Peer and that Peer's userId) into its Message<FromPeer<M>>. Not an input: it is bound to no tick, not predicted,
+    // not rolled back. M is registered as a Message by the author at both ends; FromPeer<M> is registered here at both
+    // ends (the same registrations at each end).
+    template <class M>
+    void ClientMessage(std::string name, Codec<M> codec) {
+        GYO_ASSERT(codec.encode && codec.decode && "NetEntry::ClientMessage<M>: give M's codec (encode and decode)");
+        auto entry = std::make_shared<MessageEntry<M>>();
+        entry->name = name;
+        entry->version = codec.version;
+        entry->wire = static_cast<std::uint16_t>(table_->registry.clientMessages.size());
+        entry->key = Kernel::KeyOf<M>();
+        entry->codec = std::move(codec);
+        table_->registry.clientMessages.push_back(entry);
+        setup_->Registrar().Message<FromPeer<M>>({.name = "FromPeer:" + name});
+        if (table_->role == NetRole::Server) {
+            setup_->Registrar().AddSystem<&Detail::DeliverClientMessages<M>>(
+                Detail::MountedAt("DeliverClientMessages:" + name, Orchestration::DefaultSchedules::preUpdate));
+            Detail::MarkOneEnd(*setup_, "DeliverClientMessages:" + name, "the net Module writes the clients' messages at the server");
+        } else if (table_->role == NetRole::Client) {
+            setup_->Registrar().AddSystem<&Detail::CollectClientMessages<M>>(
+                Detail::MountedAt("CollectClientMessages:" + name, Orchestration::DefaultSchedules::postUpdate));
+            Detail::MarkOneEnd(*setup_, "CollectClientMessages:" + name, "the net Module sends the client's messages");
         }
     }
 

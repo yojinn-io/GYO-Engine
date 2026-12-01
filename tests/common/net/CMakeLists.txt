@@ -6,7 +6,7 @@
 add_executable(gyo_net_tests TestMain.cpp HeaderTests.cpp ConnectionTests.cpp TransportTests.cpp LinkTests.cpp
     SessionTests.cpp ModuleTests.cpp ReplicationTests.cpp ScenarioTests.cpp InputTests.cpp ReconnectTests.cpp ConnectTargetTests.cpp ClockTests.cpp
     ResourceTests.cpp RollbackClientTests.cpp VisibilityTests.cpp PlacedTests.cpp
-    BandwidthTests.cpp RelationshipReplicationTests.cpp)
+    BandwidthTests.cpp RelationshipReplicationTests.cpp ClientMessageTests.cpp)
 # GYO::StateMachine: the "statesync:" cases join the state machine and the net Module as a product does (neither
 # Module depends on the other).
 target_link_libraries(gyo_net_tests PRIVATE GYO::Net GYO::StateMachine doctest::doctest)
