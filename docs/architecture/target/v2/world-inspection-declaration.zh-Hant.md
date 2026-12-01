@@ -431,7 +431,11 @@ v8-arch-gyo2-maintenance-channel-module
 | 設計 N2、N5 | 列在 15.1（D3、D5） |
 | 純粹 N6～N10 | 不採用（本批）：`kContract` 的名字、`Installed()` 的補償由 Logging 提供、`ObserverInfo::id` 的意思由 Kernel 分類、檔案拆分、案例名的代號。`ObserverInfo::id` 一題轉主會話記待辦（讀取面） |
 
-### 15.4 Q7 B 實作後的審查：前提錯了，交回重判
+### 15.4 Q7 B 實作後的審查：前提錯了，交回重判（Q7' 已定 A）
+
+**已定：A**（使用者 2026-12-01，主會話轉來，原話「Q7'  A，拿掉有什麼影響嗎？」；HANDOFF `v8-arch-gyo2-world-inspection-q7-prime`；`-q7` 那一列已標「前提錯誤，重判」）。`world` 這種快照拿掉；`dynamic_insert` 併進 `registry` 快照，緊接在 `begin` 之後當 `world` 一筆；`KernelSettings` 與計數等「定期送」的觸發點一起加。四個順手修正一起做了：`Inspect.hpp` 頂端的說明、「設定在」的測試改用 `dynamicInsert = false`、欄位改成全集比對、`kContract` 留在 1 的理由寫進頁面與標頭。拿掉的影響：本卡在程式裡找讀者，除了 Module 自己的測試只有 `config/modules.csv` 的描述寫著「counters」（已改）；gyo2 沒有別的讀者，#402 的測試側指紋直接讀 `FrozenRegistry`，Kernel 不動。
+
+下面是當時交出的題目，留作紀錄。
 
 Q7 B 實作（`7f61c63a`）後的兩份差分審查（設計審查 Opus／high：blocker 1／should 3／nit 3；純粹 Code Review Fable／high：blocker 0／should 5／nit 3）同一個指摘：
 

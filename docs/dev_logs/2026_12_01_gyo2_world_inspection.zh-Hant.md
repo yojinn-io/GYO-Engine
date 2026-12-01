@@ -35,3 +35,9 @@ Owner：Kernel 線（GYO2 主會話開的任務卡）。分支 `claude/gyo2-main
 
 - `world` 快照只留 `dynamic_insert` 與 `KernelSettings` 三項；拿掉 `state`、`has_run`、`entities`、`stamp`、`sync_epoch`、`dropped_missing_entity`、`rejected_spawns`、`rejected_relationships`，以及只給它用的 `ToText(WorldState)`。測試改成檢查設定在、計數不在。golden 只比 registry 快照，不受影響。
 - 規則對照：本卡推薦的 A（照現狀、寫明是取樣）該被 `no-shit-mountain` 抓到；實際是兩份審查抓到的。
+
+## Q7' 之後（使用者 2026-12-01「Q7'  A，拿掉有什麼影響嗎？」，`v8-arch-gyo2-world-inspection-q7-prime`）
+
+- Q7 B 實作後的兩份差分審查指出本卡給 B 的前提錯了：`KernelSettings` 隨時可寫（`Registry.hpp:455-461`），Module 的 prepare 也排在作者的 prepare 之前；剩下的 `world` 快照只有一筆。交回重判，使用者選 A。
+- `world` 快照與 `WriteWorldSnapshot` 拿掉；`dynamic_insert` 成為 `registry` 快照裡緊接 `begin` 的 `world` 一筆；golden 多這一行。測試：一份快照；`world` 一筆的欄位全集是 `contract`、`version`、`n`、`dynamic_insert`，用 `dynamicInsert = false` 的 World 驗。`kContract` 留在 1（合併前還沒有讀者），理由寫進頁面與標頭。`config/modules.csv` 的描述拿掉「counters」。
+- 規則對照：Q7 B 的前提，該在給選項前先查 Kernel 契約（`check-history-before-judging`、`verify-before-premise` 同類）就抓到；實際是兩份審查抓到的。

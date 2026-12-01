@@ -171,13 +171,14 @@ O::PrepareFn PutMirror() {
 }
 
 // "Sim" (the World above, frame {"Step"}) and "View" (extracts Counter from "Sim"); each calls Inspect when asked.
-O::ProductDescription Scenario(const bool inspectSim, const bool inspectView = false) {
+O::ProductDescription Scenario(const bool inspectSim, const bool inspectView = false, const bool simDynamicInsert = true) {
     O::ProductDescription d;
     d.name = "game";
     O::WorldDescription sim;
     sim.name = "Sim";
     sim.skeleton = O::ScheduleSkeleton::Off;
     sim.frame = {"Step"};
+    sim.dynamicInsert = simDynamicInsert;
     sim.build = [inspectSim](O::WorldSetup& s) {
         RegisterSim(s.Registrar());
         if (inspectSim) WI::Inspect(s);
@@ -259,7 +260,7 @@ TEST_CASE("contract: WI-5: a snapshot runs from begin to end; n counts from 0 wi
     Logged logged;
     auto product = Make(Scenario(true));
     const auto snapshots = Snapshots(logged);
-    REQUIRE(snapshots.size() == 2);
+    REQUIRE(snapshots.size() == 1);
     for (const Snapshot& snapshot : snapshots) {
         REQUIRE(snapshot.records.size() >= 2);
         CHECK(snapshot.records.front().text == "begin");
@@ -276,7 +277,6 @@ TEST_CASE("contract: WI-5: a snapshot runs from begin to end; n counts from 0 wi
         }
     }
     CHECK(snapshots[0].kind == "registry");
-    CHECK(snapshots[1].kind == "world");
 }
 
 TEST_CASE("contract: WI-6: each section of the registry snapshot is wired to its read of the FrozenRegistry") {
@@ -396,22 +396,20 @@ TEST_CASE("contract: WI-6: an extract read carries the source World's name and t
     CHECK(Uint(*extracts[0], "id") == *source.ResourceIdOf<Counter>());
 }
 
-TEST_CASE("contract: WI-6: the world snapshot carries the World's settings, not its counters") {
+TEST_CASE("contract: WI-6: the World's own declaration is one record of the registry snapshot, and nothing else of the World") {
     Logged logged;
-    auto product = Make(Scenario(true));
-    const Snapshot s = OfKind(Snapshots(logged), "Sim", "world").at(0);
+    auto product = Make(Scenario(true, false, false));
+    const auto snapshots = Snapshots(logged);
+    REQUIRE(snapshots.size() == 1);
+    const Snapshot& s = snapshots[0];
+    REQUIRE(s.records.size() >= 2);
+    CHECK(s.records[1].text == "world");
     const auto worlds = s.Section("world");
     REQUIRE(worlds.size() == 1);
-    const K::World& world = product->World("Sim").GetWorld();
-    CHECK(Bool(*worlds[0], "dynamic_insert") == world.Options().dynamicInsert);
-    const K::KernelSettings* settings = world.Resource<K::KernelSettings>();
-    CHECK(Bool(*worlds[0], "kernel_settings") == (settings != nullptr));
-    if (settings != nullptr) CHECK(Uint(*worlds[0], "hook_round_limit") == settings->hookRoundLimit);
-    // Counters are sampled only when a snapshot goes (the World is built, the registry changes): they are left out.
-    for (const char* counter : {"state", "has_run", "entities", "stamp", "sync_epoch", "dropped_missing_entity",
-                                "rejected_spawns", "rejected_relationships"}) {
-        CHECK_MESSAGE(worlds[0]->Find(counter) == nullptr, "counter " << counter);
-    }
+    CHECK_FALSE(Bool(*worlds[0], "dynamic_insert"));
+    std::set<std::string> keys;
+    for (const L::StoredField& field : worlds[0]->fields) keys.insert(field.key);
+    CHECK(keys == std::set<std::string>{"contract", "version", "n", "dynamic_insert"});
 }
 
 // ---- When it sends
@@ -435,7 +433,6 @@ TEST_CASE("version: a snapshot goes when the World is built, and again only when
     REQUIRE(registry.size() == 2);
     CHECK(registry[1].version != first);
     CHECK(registry[1].version == product->World("Sim").GetWorld().Types().Version());
-    CHECK(OfKind(Snapshots(logged), "Sim", "world").size() == 2);
     Frame(*product);
     CHECK(OfKind(Snapshots(logged), "Sim", "registry").size() == 2);
 }

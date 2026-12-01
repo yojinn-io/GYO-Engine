@@ -509,25 +509,12 @@ void WriteRegistrySnapshot(const K::World& world, const Logging::Level level, co
     const K::FrozenRegistry& types = world.Types();
     const Names names(types);
     WriteSnapshot(world, level, "registry", [&](SnapshotWriter& out) {
+        // The World's own declaration, fixed when it is made (WorldOptions).
+        out.Record("world", [&](Logging::RecordBuilder& r) { r.Add("dynamic_insert", world.Options().dynamicInsert); });
         WriteTypes(out, types, names);
         WriteSchedules(out, types);
         WriteSystems(out, types, names, sourceWorld);
         WritePlans(out, types, names);
-    });
-}
-
-void WriteWorldSnapshot(const K::World& world, const Logging::Level level) {
-    WriteSnapshot(world, level, "world", [&](SnapshotWriter& out) {
-        out.Record("world", [&](Logging::RecordBuilder& r) {
-            r.Add("dynamic_insert", world.Options().dynamicInsert);
-            const K::KernelSettings* settings = world.Resource<K::KernelSettings>();
-            r.Add("kernel_settings", settings != nullptr);
-            if (settings != nullptr) {
-                r.Add("access_verification", settings->accessVerification);
-                r.Add("break_on_kernel_error", settings->breakOnKernelError);
-                r.Add("hook_round_limit", settings->hookRoundLimit);
-            }
-        });
     });
 }
 

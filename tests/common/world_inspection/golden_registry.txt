@@ -1,4 +1,5 @@
 begin contract=1 version=1 kind=registry
+world contract=1 version=1 dynamic_insert=true
 component contract=1 version=1 name=Mass trivial_relocate=true owner=game
 component contract=1 version=1 name=Seed trivial_relocate=true owner=game
 component contract=1 version=1 name=DockedTo trivial_relocate=true owner=game

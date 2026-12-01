@@ -11,12 +11,12 @@ Owner：架構。來源：事前宣告 [world-inspection-declaration.zh-Hant.md]
 `library_only=yes`、`default=no`：產品要用才連結，連結了在 World 的 build 裡呼叫 `Inspect` 才送（Q2，HANDOFF `v8-arch-gyo2-world-inspection-q1-q6`）。不登記任何 System 或 Resource。
 
 **什麼時候送**：
-- World 建好時（prepare）送一份 `registry` 快照，接著一份 `world` 快照。
+- World 建好時（prepare）送一份 `registry` 快照。
 - 之後每輪的「出」：`FrozenRegistry::Version()` 和上一次真的送出的版本不同時，再送一組。動態插入在呼叫當下建 Plan，新版本在下一次「出」送。
 - 沒有裝 Logger（`Logging::Installed()` 為 false）或沒有輸出端收 `world_inspection` 的那個等級時，不讀也不寫，版本也不算送過：輸出端之後才打開，下一次「出」就補送目前這一版。
-- `ReplaceWorld` 之後，新 World 的 build 再跑一次，送新的一組（新的登記表，`version` 可能和舊的相同）。同一個 `world` 與 `kind`，以最後一份為準。
+- `ReplaceWorld` 之後，新 World 的 build 再跑一次，送新的一份（新的登記表，`version` 可能和舊的相同）。同一個 `world` 以最後一份為準。
 - 已經有輸出端在收時，之後才開始收的另一個輸出端只拿得到下一份（版本算送過了）。
-- `world` 快照只帶不會隨執行變的設定（`dynamic_insert`、`KernelSettings`），不帶計數：送出的兩個時刻（World 建好時、登記表換版時）計數幾乎都是 0，帶不出資訊。之後加「定期送」的觸發點時，計數連同觸發點一起加（使用者 2026-12-01 Q7 選 B，HANDOFF `v8-arch-gyo2-world-inspection-q7`）。
+- World 本身只送建構時就定、之後不變的宣告（`WorldOptions::dynamicInsert`），放在 `registry` 快照裡的 `world` 一筆。隨執行會變的（計數、`KernelSettings`）不送：送出的時刻（World 建好時、登記表換版時）和它們變的時刻對不上；之後加「定期送」的觸發點時再一起加（使用者 2026-12-01 Q7' 選 A，HANDOFF `v8-arch-gyo2-world-inspection-q7-prime`；原本的 Q7 B 前提錯誤，見宣告第 15.4 節）。
 
 ## Data Contract（紀錄的形狀，`contract` = 1）
 
@@ -32,7 +32,7 @@ Owner：架構。來源：事前宣告 [world-inspection-declaration.zh-Hant.md]
 
 | section | 一筆是什麼 | 欄位 |
 |---|---|---|
-| `begin` | 一份快照的開頭 | `kind`（`registry`／`world`） |
+| `begin` | 一份快照的開頭 | `kind`（`registry`） |
 | `component` | `Components()` 的一筆 | `id`、`name`、`size`、`align`、`trivial_relocate`、`owner` |
 | `resource` | `Resources()` 的一筆 | `id`、`name`、`size`、`align`、`thread_bound`、`owner` |
 | `message` | `Messages()` 的一筆 | `id`、`name`、`owner`、`capacity` |
@@ -64,7 +64,7 @@ Owner：架構。來源：事前宣告 [world-inspection-declaration.zh-Hant.md]
 | `plan_step` | Plan 的一步 | `schedule`、`index`、`kind`（`system`／`sync_point`）、`system`（System 的步）或 `name`（同步點的步） |
 | `order_edge` | `OrderGraph(schedule)` 的一條邊 | `schedule`、`first`、`second`、`order_source`（`stage`、`declared`、`sync_point`、`tie_break`） |
 | `tie_break` | `TieBreaks()` | `schedule`、`first`、`second` |
-| `world` | World 的設定（`world` 快照；不帶計數，見上） | `dynamic_insert`、`kernel_settings`；`kernel_settings` 為 true 時再加 `access_verification`、`break_on_kernel_error`、`hook_round_limit` |
+| `world` | World 建構時的宣告（緊接在 `begin` 之後，一份快照一筆） | `dynamic_insert` |
 | `end` | 一份快照的結尾 | `kind`、`records`（這份快照的筆數，含頭尾） |
 
 順序：section 照上表（`system_effect`、`mount*`、`access` 跟在全部 `system` 之後，逐個 System 排；`hook` 與 `observer` 各自後面跟它的 `access`）；同一 section 照讀取面給的順序。Module 不排序。
@@ -91,7 +91,7 @@ Owner：架構。來源：事前宣告 [world-inspection-declaration.zh-Hant.md]
 **WI-5 完整性可判。** 每份快照從 `begin` 到 `end`，`n` 從 0 連續，`end` 的 `records` 等於筆數。守法：`contract: WI-5: …`；突變 `wi-records-undercount`。
 
 <a id="wi-6"></a>
-**WI-6 Data Contract。** 上表的 section、欄位與參照規則；改了就升 `contract`。守法：`contract: WI-6: …` 各案（每個 section 接到它的讀取、System 用 `seq` 參照、set 帶 schedule、extract 讀取帶來源、world 快照只帶設定、不帶計數）；突變 `wi-section-dropped`、`wi-owner-wrong-field`、`wi-system-referred-by-name`。
+**WI-6 Data Contract。** 上表的 section、欄位與參照規則；有讀者之後改了就升 `contract`（`contract` 1 的形狀在本批合併前改過幾次——拿掉 `world` 快照、改欄位名——那時還沒有讀者，所以不升）。守法：`contract: WI-6: …` 各案（每個 section 接到它的讀取、System 用 `seq` 參照、set 帶 schedule、extract 讀取帶來源、`world` 一筆只有 `dynamic_insert`）；突變 `wi-section-dropped`、`wi-owner-wrong-field`、`wi-system-referred-by-name`。
 
 <a id="wi-7"></a>
 **WI-7 送出的時機。** World 建好時送一組；之後只在 `FrozenRegistry::Version()` 和上一次真的送出的版本不同時再送；沒有送出（沒有 Logger、沒有輸出端收）不算送過。守法：`version: …` 兩案；突變 `wi-version-not-resent`、`wi-sent-when-not-sent`。
