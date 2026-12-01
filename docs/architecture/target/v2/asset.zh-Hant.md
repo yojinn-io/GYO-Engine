@@ -226,6 +226,10 @@ struct TextureLoader {
 
 - id 是 catalog 的字串，和請求順序、完成時序、World 的歷史都無關。全部結束之後，store 的內容和完成順序無關；哪一筆在哪一幀讓 World 看到依完成時序。
 - asset 的視圖不是判定資料，回滾 Module 不存它、不倒回它。到達時刻要影響判定，走 `rollback.Input<T>`；否則判定用的內容要在進判定之前載完，而且 Handle 要一直持有（AS-7）。
+- **換值（熱重載）的通知有兩種，作者選用**（渲染管線宣告第 20 節，`v8-arch-gyo2-render-b3`；使用者選 C，HANDOFF `v8-arch-gyo2-render-b3-q3`）：
+  - **輪詢**：`AssetView::Revision`（值的序號）與 `Modified()`（這次重拉時換了值的 id）。不會漏：讀者哪一幀來比都比得出來。要持有副本、跟上最新版的（例：render 的貼圖、網格、shader）用這個。
+  - **Kernel 的 `Message` `AssetModified{id}`**：只在套用點（`ApplyAssets`）送；同一次重拉換了值的 id **照 id 的字串排序**、每個 id 一筆，和同一個套用點的 `Modified()` 是同一組；準備函式的第一份視圖與新的生命不送。有壽命：讀者沒跟上、紀錄被修剪掉就漏（`DroppedMessages` 記得到）。換了就反應一次的（例：提示、音效）用這個。
+  - 排序讓同一組換值在任何完成順序下寫出同樣的紀錄、同樣的 `World::Summary`；**哪一幀送出**仍依完成時序（同視圖），所以要比對 Summary 的 World（權威、回滾）不開監看。監看沒編進去或沒開時一筆都不送。
 - 雜湊函式（給 `World::Summary`）：
 
 | 型別 | 寫什麼 | 在哪 |
@@ -234,7 +238,8 @@ struct TextureLoader {
 | `Handle<T>` | id 的字串（不含型別、不含 store 的索引） | asset，經 `AssetId` 的那一個 |
 | `AssetRef<T>` | id 的字串 | asset，經 `AssetId` 的那一個 |
 | `AssetRequests` | 什麼都不寫 | world_asset |
-| `AssetView` | 什麼都不寫（依完成時序變；告知用輪詢，不用 Kernel 的 `Message`） | world_asset |
+| `AssetView` | 什麼都不寫（依完成時序變；換值的輪詢讀法見上） | world_asset |
+| `AssetModified` | id 的字串 | world_asset，經 `AssetId` 的那一個 |
 
 asset 的三個是受約束的泛型：`Sink` 要能用自己的雜湊函式寫字串（`Detail::HashesText<Sink>`；Kernel 的 `Hasher` 符合），所以 asset 不依賴 Kernel，經 ADL 接上 Kernel 的客製點。
 
