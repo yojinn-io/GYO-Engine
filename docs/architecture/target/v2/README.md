@@ -109,6 +109,7 @@
 - [inventory-integration-declaration.zh-Hant.md](inventory-integration-declaration.zh-Hant.md)：`v8-arch-gyo2-inventory-integration` 的統合宣告（物品、裝備與武器規則表的共用形狀 S1～S10 由誰定、I1、存檔批、撿起、換槍、商人、模式配置各依賴什麼與先後；改共用形狀只在這一份）。
 - [inventory-i1-declaration.zh-Hant.md](inventory-i1-declaration.zh-Hant.md)：`v8-arch-gyo2-inventory-i1` 的事前宣告（第 1 步＝原 W1 武器規則表 `weapons/weapons.json`；物品定義表、物品實體、裝備欄 `ItemIn`、`ActiveItem`、進場的「身上」的 Match 端入口；核心 PvP 的射釘槍變成實體，結果逐位元相同；原檔名 `weapon-data-declaration`）。
 - [net-relationship-declaration.zh-Hant.md](net-relationship-declaration.zh-Hant.md)：`v8-arch-gyo2-net-relationship` 的事前宣告（關係的網路同步：收到的來源一律插入、改值走結構、目標側不複製；作者選的關係讓來源的可見性跟著目標；目標不在那個 Client 時不送來源；一則結構更新＝一次 commit（伺服器淨結果＋替換）；K3 等目標；協議雜湊收關係的宣告）。修訂 9（動工前已核准，Q-E 選 A；替換的範圍定 A），實作完成、等合併前核准（第 15 節實作紀錄）。
+- [disconnect-keep-seat-declaration.zh-Hant.md](disconnect-keep-seat-declaration.zh-Hant.md)：`v8-arch-gyo2-disconnect-keep-seat` 的事前宣告（斷線保留座位：連線結束不刪角色、同一 userId 在模式規則表 `seat` 的保留時間內重連接回原本的角色、逾時才算中途退出；Engine 不加機制；Client 自動重連與當掉重開的入口；存檔批 #404 與統合宣告的牽動）。修訂 3：Q1～Q7 與主動退出都已定（`-keep-seat-q1-q3-q6`、`-keep-seat-voluntary-leave`、`-voluntary-leave-fix`、`-keep-seat-q2-q4-q5-q7`）；Q7 併進存檔批 #404，照 #404 第 6.11 節另交核准。修訂 5：秒數與 net 連線設定放設定檔（`-keep-seat-seconds-in-config`、`-keep-seat-net-settings-and-tradeoff`）、敵對式檢查已處理。
 
 ## dev_log
 
