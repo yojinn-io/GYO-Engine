@@ -56,7 +56,7 @@ constexpr int kTolerance = 2;
 
 G::GPUDevice& Device() {
     static std::unique_ptr<G::GPUDevice> device = [] {
-        auto made = G::GPUDevice::Create(nullptr, true, G::TestShaders());  // SDL's validation on
+        auto made = G::GPUDevice::Create(nullptr, true);  // SDL's validation on
         REQUIRE_MESSAGE(static_cast<bool>(made), (made ? std::string() : std::string(G::ToString(made.error().code)) + ": " + made.error().message));
         return std::move(*made);
     }();
@@ -170,9 +170,10 @@ R::Draw3D& Quad(R::Pass3D& pass, const float x0, const float y0, const float x1,
 R::ExtractedMaterial Standard(const R::StandardMaterial& material, const std::array<R::TextureId, 4>& textures = {}) {
     const R::Material3d made = R::StandardMaterialOf(material);
     R::ExtractedMaterial out;
-    out.encoded = TestShader(made.shader.encoded);
-    out.linear = TestShader(made.shader.linear);
-    out.parameters = made.parameters;
+    const auto& names = std::get<R::MaterialShader>(made.shader);
+    out.encoded = TestShaderNames().Named(names.encoded);
+    out.linear = TestShaderNames().Named(names.linear);
+    out.parameters = std::get<std::vector<std::uint8_t>>(made.parameters);
     out.textures.assign(textures.begin(), textures.begin() + static_cast<std::ptrdiff_t>(made.textures.size()));
     return out;
 }

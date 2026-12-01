@@ -1,25 +1,42 @@
 // sdl_gpu's shader tool (docs/architecture/target/v2/sdl.zh-Hant.md, "sdl_gpu", the shader tool): a host program
 // built by plugins/sdl_gpu/shader_tool/ and run at build time. It compiles HLSL files to the asked formats through
 // SDL_shadercross (DXC for HLSL to SPIR-V and SPIR-V to DXIL, SPIRV-Cross for SPIR-V to Metal source, Apple's metal
-// and metallib for the Metal library), reads what each shader uses from its SPIR-V and writes one C++ source that
-// defines EmbeddedShaders() (../../EmbeddedShaders.hpp), or the function --function names (a table of shaders kept apart
-// from the embedded ones: the tests' own). Files and processes go through SDL (os guard R4: no fstream, no file-system
-// calls of std::filesystem in runtime code).
+// and metallib for the Metal library) and reads what each shader uses from its SPIR-V. Files and processes go through
+// SDL (os guard R4: no fstream, no file-system calls of std::filesystem in runtime code). Two modes:
+//
+// Embedding (the shaders sdl_gpu carries): writes one C++ source that defines EmbeddedShaders()
+// (../../EmbeddedShaders.hpp).
 //
 //   gyo_sdl_gpu_shader_tool --output <file.cpp> --include <dir> --formats spirv,dxil,metallib
-//                           [--work <dir>] [--xcrun <path>] [--deployment-target <version>] [--function <name>]
+//                           [--work <dir>] [--xcrun <path>] [--deployment-target <version>]
 //                           --shader <name> <vertex|fragment> <file.hlsl> [--shader ...]
+//
+// Processing (a game's shader, a catalog entry of type "shader"; the processor command line of
+// docs/architecture/target/v2/asset.zh-Hant.md section 10, version 1): compiles one fragment shader once for each
+// variant its settings ask for ("linear" with GYO_TARGET_LINEAR defined as 1), reflects its parameters and textures,
+// and writes render's shader file (ShaderData, render-pipeline declaration 18.3 point 3; its layout is in render's
+// ShaderData.hpp, and render's ShaderLoader reads it). The define and the Engine's uniform block are render's names
+// (ShaderAbi.hpp's kLinearVariantDefine, kLinearColourBlock). The Metal work files go next to --output.
+//
+//   gyo_sdl_gpu_shader_tool --process --include <dir> --formats ... [--xcrun <path>] [--deployment-target <version>]
+//                           --input <file.hlsl> --settings <file.json> --output <file> --output-settings <file.json>
+//                           --dependencies <file.json>
+//
+// The settings: {"use": "material" | "fullscreen", "variants": [a non-empty subset of "encoded", "linear"]}.
+// --dependencies lists the include files the shader reads besides --input; --output-settings is not written.
 //
 // It exits 0 and writes the output, or prints what failed and exits 1 (the output is left as it was).
 
 #include <SDL3/SDL.h>
 #include <SDL3_shadercross/SDL_shadercross.h>
+#include <spirv_cross_c.h>
+#include <yyjson.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -36,29 +53,40 @@ std::string SDLError() {
     return text != nullptr && *text != '\0' ? std::string(text) : std::string("(SDL gave no text)");
 }
 
-Bytes Read(const std::string& path) {
+std::optional<Bytes> TryRead(const std::string& path) {
     std::size_t size = 0;
     void* data = SDL_LoadFile(path.c_str(), &size);
-    if (data == nullptr) Fail("cannot read " + path + ": " + SDLError());
+    if (data == nullptr) return std::nullopt;
     const auto* first = static_cast<const std::uint8_t*>(data);
     Bytes bytes(first, first + size);
     SDL_free(data);
     return bytes;
 }
 
+Bytes Read(const std::string& path) {
+    std::optional<Bytes> bytes = TryRead(path);
+    if (!bytes) Fail("cannot read " + path + ": " + SDLError());
+    return std::move(*bytes);
+}
+
 void Write(const std::string& path, const void* data, const std::size_t size) {
     if (!SDL_SaveFile(path.c_str(), data, size)) Fail("cannot write " + path + ": " + SDLError());
 }
 
+std::string DirectoryOf(const std::string& path) {
+    const std::size_t slash = path.find_last_of("/\\");
+    return slash == std::string::npos ? std::string(".") : path.substr(0, slash);
+}
+
 // Writes next to the destination (its directory made first), then renames: a failed run leaves the old output whole.
-void Publish(const std::string& path, const std::string& text) {
+void Publish(const std::string& path, const void* data, const std::size_t size) {
     const std::size_t slash = path.find_last_of("/\\");
     if (slash != std::string::npos && slash > 0) {
         const std::string directory = path.substr(0, slash);
         if (!SDL_CreateDirectory(directory.c_str())) Fail("cannot make " + directory + ": " + SDLError());
     }
     const std::string temporary = path + ".tmp";
-    Write(temporary, text.data(), text.size());
+    Write(temporary, data, size);
     if (!SDL_RenamePath(temporary.c_str(), path.c_str())) {
         static_cast<void>(SDL_RemovePath(temporary.c_str()));
         Fail("cannot publish " + path + ": " + SDLError());
@@ -100,22 +128,35 @@ Bytes TakeCompilerOutput(void* memory, const std::size_t size, const std::string
     return bytes;
 }
 
+// One compilation: a source file, its stage and the defines it is compiled with.
 struct Shader {
     std::string name;
     SDL_ShaderCross_ShaderStage stage{};
     std::string path;
+    // name, value pairs (a linear variant's GYO_TARGET_LINEAR).
+    std::vector<std::pair<std::string, std::string>> defines;
+};
+
+enum class Use : std::uint8_t {
+    Material = 1,
+    Fullscreen = 2,
 };
 
 struct Options {
+    bool process = false;
     std::string output;
     std::string include;
     std::string work;
     std::string xcrun = "xcrun";
     std::string deploymentTarget;
-    // The function the source defines, declared like EmbeddedShaders() (same signature, same namespace).
-    std::string function = "EmbeddedShaders";
     std::vector<std::string> formats;
+    // Embedding.
     std::vector<Shader> shaders;
+    // Processing.
+    std::string input;
+    std::string settings;
+    std::string outputSettings;
+    std::string dependencies;
 };
 
 std::vector<std::string> Split(const std::string& text, const char separator) {
@@ -138,7 +179,9 @@ Options Parse(const int argc, char** argv) {
     };
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument = argv[i];
-        if (argument == "--output") {
+        if (argument == "--process") {
+            options.process = true;
+        } else if (argument == "--output") {
             options.output = value(i);
         } else if (argument == "--include") {
             options.include = value(i);
@@ -148,10 +191,16 @@ Options Parse(const int argc, char** argv) {
             options.xcrun = value(i);
         } else if (argument == "--deployment-target") {
             options.deploymentTarget = value(i);
-        } else if (argument == "--function") {
-            options.function = value(i);
         } else if (argument == "--formats") {
             options.formats = Split(value(i), ',');
+        } else if (argument == "--input") {
+            options.input = value(i);
+        } else if (argument == "--settings") {
+            options.settings = value(i);
+        } else if (argument == "--output-settings") {
+            options.outputSettings = value(i);
+        } else if (argument == "--dependencies") {
+            options.dependencies = value(i);
         } else if (argument == "--shader") {
             Shader shader;
             shader.name = value(i);
@@ -169,17 +218,27 @@ Options Parse(const int argc, char** argv) {
             Fail("unknown argument " + std::string(argument));
         }
     }
-    if (options.output.empty() || options.include.empty() || options.formats.empty() || options.shaders.empty()) {
-        Fail("--output, --include, --formats and at least one --shader are needed");
+    if (options.output.empty() || options.include.empty() || options.formats.empty()) {
+        Fail("--output, --include and --formats are needed");
     }
     for (const std::string& format : options.formats) {
         if (format != "spirv" && format != "dxil" && format != "metallib") Fail("unknown format " + format);
-        if (format == "metallib" && options.work.empty()) Fail("metallib needs --work");
     }
-    const bool identifier = !options.function.empty() && (std::isalpha(static_cast<unsigned char>(options.function[0])) != 0 || options.function[0] == '_') &&
-                            std::all_of(options.function.begin(), options.function.end(),
-                                        [](const char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; });
-    if (!identifier) Fail("--function needs a C++ identifier, not " + options.function);
+    if (options.process) {
+        if (!options.shaders.empty() || !options.work.empty()) Fail("--process takes no --shader and no --work (the Metal work files go next to --output)");
+        if (options.input.empty() || options.settings.empty() || options.outputSettings.empty() || options.dependencies.empty()) {
+            Fail("--process needs --input, --settings, --output-settings and --dependencies");
+        }
+        options.work = DirectoryOf(options.output);
+    } else {
+        if (options.shaders.empty()) Fail("at least one --shader is needed");
+        if (!options.input.empty() || !options.settings.empty() || !options.outputSettings.empty() || !options.dependencies.empty()) {
+            Fail("--input, --settings, --output-settings and --dependencies belong to --process");
+        }
+        for (const std::string& format : options.formats) {
+            if (format == "metallib" && options.work.empty()) Fail("metallib needs --work");
+        }
+    }
     return options;
 }
 
@@ -192,17 +251,23 @@ struct Compiled {
 struct Result {
     const Shader* shader = nullptr;
     SDL_ShaderCross_GraphicsShaderResourceInfo resources{};
+    Bytes spirv;
     std::vector<Compiled> compiled;
 };
 
 Bytes CompileSpirv(const Shader& shader, const Options& options) {
     const Bytes source = Read(shader.path);
     const std::string text(source.begin(), source.end());
+    std::vector<SDL_ShaderCross_HLSL_Define> defines;
+    for (const auto& [name, defined] : shader.defines) {
+        defines.push_back(SDL_ShaderCross_HLSL_Define{const_cast<char*>(name.c_str()), const_cast<char*>(defined.c_str())});
+    }
+    defines.push_back(SDL_ShaderCross_HLSL_Define{nullptr, nullptr});
     SDL_ShaderCross_HLSL_Info info{};
     info.source = text.c_str();
     info.entrypoint = "main";
     info.include_dir = options.include.c_str();
-    info.defines = nullptr;
+    info.defines = shader.defines.empty() ? nullptr : defines.data();
     info.shader_stage = shader.stage;
     info.props = 0;
     std::size_t size = 0;
@@ -252,25 +317,27 @@ Compiled Metallib(const Bytes& spirv, const Shader& shader, const Options& optio
 Result CompileShader(const Shader& shader, const Options& options) {
     Result result;
     result.shader = &shader;
-    const Bytes spirv = CompileSpirv(shader, options);
-    SDL_ShaderCross_GraphicsShaderMetadata* metadata = SDL_ShaderCross_ReflectGraphicsSPIRV(spirv.data(), spirv.size(), 0);
+    result.spirv = CompileSpirv(shader, options);
+    SDL_ShaderCross_GraphicsShaderMetadata* metadata = SDL_ShaderCross_ReflectGraphicsSPIRV(result.spirv.data(), result.spirv.size(), 0);
     if (metadata == nullptr) Fail(shader.path + ": cannot read what the shader uses: " + SDLError());
     result.resources = metadata->resource_info;
     SDL_free(metadata);
     for (const std::string& format : options.formats) {
         if (format == "spirv") {
-            result.compiled.push_back(Compiled{"spirv", spirv, "main"});
+            result.compiled.push_back(Compiled{"spirv", result.spirv, "main"});
         } else if (format == "dxil") {
-            const SDL_ShaderCross_SPIRV_Info info = SpirvInfo(spirv, shader);
+            const SDL_ShaderCross_SPIRV_Info info = SpirvInfo(result.spirv, shader);
             std::size_t size = 0;
             void* memory = SDL_ShaderCross_CompileDXILFromSPIRV(&info, &size);
             result.compiled.push_back(Compiled{"dxil", TakeCompilerOutput(memory, size, shader.path + " to DXIL"), "main"});
         } else {
-            result.compiled.push_back(Metallib(spirv, shader, options));
+            result.compiled.push_back(Metallib(result.spirv, shader, options));
         }
     }
     return result;
 }
+
+// ---- Embedding: the C++ source of EmbeddedShaders().
 
 std::string Identifier(const std::string& name) {
     std::string id;
@@ -284,7 +351,7 @@ const char* FormatName(const std::string& format) {
     return "ShaderFormat::Metallib";
 }
 
-std::string Source(const std::vector<Result>& results, const std::string& function) {
+std::string Source(const std::vector<Result>& results) {
     std::string out;
     out += "// Generated at build time by sdl_gpu's shader tool (plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp) from\n";
     out += "// HLSL. Do not edit; do not commit.\n";
@@ -315,9 +382,386 @@ std::string Source(const std::vector<Result>& results, const std::string& functi
                ", {" + std::to_string(r.num_samplers) + ", " + std::to_string(r.num_storage_textures) + ", " +
                std::to_string(r.num_storage_buffers) + ", " + std::to_string(r.num_uniform_buffers) + "}, k_" + id + "_compiled},\n";
     }
-    out += "};\n\n} // namespace\n\nstd::span<const EmbeddedShader> " + function + "() noexcept { return kShaders; }\n\n";
+    out += "};\n\n} // namespace\n\nstd::span<const EmbeddedShader> EmbeddedShaders() noexcept { return kShaders; }\n\n";
     out += "} // namespace GYO::Plugins::SDLGPU\n";
     return out;
+}
+
+int Embed(const Options& options) {
+    std::vector<Result> results;
+    for (const Shader& shader : options.shaders) results.push_back(CompileShader(shader, options));
+    const std::string text = Source(results);
+    Publish(options.output, text.data(), text.size());
+    return 0;
+}
+
+// ---- Processing: one game shader to render's shader file.
+
+struct Settings {
+    Use use = Use::Material;
+    bool encoded = false;
+    bool linear = false;
+};
+
+// The catalog entry's settings; anything else in them is refused (a misspelt key would otherwise be dropped).
+Settings ReadSettings(const std::string& path) {
+    const Bytes bytes = Read(path);
+    yyjson_doc* document = yyjson_read(reinterpret_cast<const char*>(bytes.data()), bytes.size(), 0);
+    if (document == nullptr) Fail(path + ": the settings are not JSON");
+    struct Free {
+        yyjson_doc* document;
+        ~Free() { yyjson_doc_free(document); }
+    } const owned{document};
+    yyjson_val* root = yyjson_doc_get_root(document);
+    if (!yyjson_is_obj(root)) Fail("the settings are not a JSON object");
+    Settings settings;
+    bool hasUse = false;
+    bool hasVariants = false;
+    yyjson_obj_iter keys = yyjson_obj_iter_with(root);
+    while (yyjson_val* key = yyjson_obj_iter_next(&keys)) {
+        const std::string name(yyjson_get_str(key), yyjson_get_len(key));
+        yyjson_val* entry = yyjson_obj_iter_get_val(key);
+        if (name == "use") {
+            const std::string use = yyjson_is_str(entry) ? std::string(yyjson_get_str(entry), yyjson_get_len(entry)) : std::string();
+            if (use == "material") {
+                settings.use = Use::Material;
+            } else if (use == "fullscreen") {
+                settings.use = Use::Fullscreen;
+            } else {
+                Fail("settings \"use\" is \"material\" or \"fullscreen\"");
+            }
+            hasUse = true;
+        } else if (name == "variants") {
+            if (!yyjson_is_arr(entry) || yyjson_arr_size(entry) == 0) Fail("settings \"variants\" is a non-empty array");
+            yyjson_arr_iter items = yyjson_arr_iter_with(entry);
+            while (yyjson_val* item = yyjson_arr_iter_next(&items)) {
+                const std::string variant = yyjson_is_str(item) ? std::string(yyjson_get_str(item), yyjson_get_len(item)) : std::string();
+                if (variant != "encoded" && variant != "linear") Fail("unknown variant \"" + variant + "\" (encoded or linear)");
+                bool& slot = variant == "encoded" ? settings.encoded : settings.linear;
+                if (slot) Fail("variant \"" + variant + "\" is given twice");
+                slot = true;
+            }
+            hasVariants = true;
+        } else {
+            Fail("unknown settings key \"" + name + "\" (use, variants)");
+        }
+    }
+    if (!hasUse || !hasVariants) Fail("the settings need \"use\" and \"variants\"");
+    return settings;
+}
+
+// A parameter's type (render's ShaderParameterType; its values are the file's).
+enum class ParameterType : std::uint8_t {
+    Float = 1,
+    Float2,
+    Float3,
+    Float4,
+    Float4x4,
+    Int,
+    Int2,
+    Int3,
+    Int4,
+    Uint,
+    Uint2,
+    Uint3,
+    Uint4,
+};
+
+struct Parameter {
+    std::string name;
+    std::uint32_t offset = 0;
+    ParameterType type{};
+
+    friend bool operator==(const Parameter&, const Parameter&) = default;
+};
+
+// What a variant's SPIR-V says of its parameters and textures.
+struct Reflection {
+    std::uint32_t parameterBytes = 0;
+    std::vector<Parameter> parameters;
+    std::vector<std::string> textures;
+
+    friend bool operator==(const Reflection&, const Reflection&) = default;
+};
+
+// The fragment stage's descriptor sets in SDL_GPU's convention: textures and samplers in 2, uniforms in 3.
+constexpr unsigned kFragmentTextureSet = 2;
+constexpr unsigned kFragmentUniformSet = 3;
+// The Engine's linear colour uniform (render's LinearColour.hlsli): not one of the material's parameters.
+constexpr std::string_view kLinearColourBlock = "LinearColour";
+
+std::string Spvc(const spvc_context context, const std::string& what) {
+    const char* text = spvc_context_get_last_error_string(context);
+    return what + ": " + (text != nullptr ? text : "(SPIRV-Cross gave no text)");
+}
+
+ParameterType TypeOf(const spvc_type type, const std::string& where) {
+    if (spvc_type_get_num_array_dimensions(type) != 0) Fail(where + " is an array (parameters are scalars, vectors and float4x4)");
+    const unsigned size = spvc_type_get_vector_size(type);
+    const unsigned columns = spvc_type_get_columns(type);
+    const spvc_basetype base = spvc_type_get_basetype(type);
+    if (base == SPVC_BASETYPE_FP32 && columns == 4 && size == 4) return ParameterType::Float4x4;
+    if (columns == 1 && size >= 1 && size <= 4) {
+        const auto first = base == SPVC_BASETYPE_FP32 ? ParameterType::Float
+                           : base == SPVC_BASETYPE_INT32 ? ParameterType::Int
+                           : base == SPVC_BASETYPE_UINT32 ? ParameterType::Uint
+                                                          : ParameterType{};
+        if (first != ParameterType{}) return static_cast<ParameterType>(static_cast<unsigned>(first) + size - 1);
+    }
+    Fail(where + " has a type other than float, int or uint scalars and vectors and float4x4");
+}
+
+Reflection Reflect(const Bytes& spirv, const std::string& where) {
+    if (spirv.size() % 4 != 0) Fail(where + ": SPIR-V is not whole words");
+    spvc_context context = nullptr;
+    if (spvc_context_create(&context) != SPVC_SUCCESS) Fail(where + ": cannot start SPIRV-Cross");
+    struct Destroy {
+        spvc_context context;
+        ~Destroy() { spvc_context_destroy(context); }
+    } const owned{context};
+    std::vector<SpvId> words(spirv.size() / 4);
+    std::memcpy(words.data(), spirv.data(), spirv.size());
+    spvc_parsed_ir ir = nullptr;
+    spvc_compiler compiler = nullptr;
+    spvc_set active = nullptr;
+    spvc_resources resources = nullptr;
+    // Only what the code reads: an include declares more (Mesh3D.hlsli's meshTexture) than a shader may sample, and
+    // the counts SDL_shadercross gives (the file's) are of what is read.
+    if (spvc_context_parse_spirv(context, words.data(), words.size(), &ir) != SPVC_SUCCESS ||
+        spvc_context_create_compiler(context, SPVC_BACKEND_NONE, ir, SPVC_CAPTURE_MODE_TAKE_OWNERSHIP, &compiler) != SPVC_SUCCESS ||
+        spvc_compiler_get_active_interface_variables(compiler, &active) != SPVC_SUCCESS ||
+        spvc_compiler_create_shader_resources_for_active_variables(compiler, &resources, active) != SPVC_SUCCESS) {
+        Fail(Spvc(context, where + ": cannot reflect"));
+    }
+    Reflection reflection;
+    const spvc_reflected_resource* list = nullptr;
+    std::size_t count = 0;
+    if (spvc_resources_get_resource_list_for_type(resources, SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, &list, &count) != SPVC_SUCCESS) {
+        Fail(Spvc(context, where + ": cannot list the uniform buffers"));
+    }
+    const spvc_reflected_resource* block = nullptr;
+    for (std::size_t i = 0; i < count; ++i) {
+        // Only the fragment stage's uniforms: an include may declare another stage's (Mesh3D.hlsli's vertex view).
+        if (spvc_compiler_get_decoration(compiler, list[i].id, SpvDecorationDescriptorSet) != kFragmentUniformSet) continue;
+        const std::string name = list[i].name != nullptr ? list[i].name : "";
+        const std::string typeName = spvc_compiler_get_name(compiler, list[i].base_type_id);
+        if (name == kLinearColourBlock || typeName == "type." + std::string(kLinearColourBlock)) continue;
+        if (block != nullptr) Fail(where + ": more than one cbuffer besides the Engine's LinearColour (parameters are one cbuffer at b0, space3)");
+        block = &list[i];
+    }
+    if (block != nullptr) {
+        const std::string blockName = block->name != nullptr ? block->name : "";
+        if (spvc_compiler_get_decoration(compiler, block->id, SpvDecorationBinding) != 0) {
+            Fail(where + ": the parameters' cbuffer " + blockName + " is not at b0, space3");
+        }
+        const spvc_type type = spvc_compiler_get_type_handle(compiler, block->base_type_id);
+        std::size_t size = 0;
+        if (spvc_compiler_get_declared_struct_size(compiler, type, &size) != SPVC_SUCCESS) Fail(Spvc(context, where + ": cannot size " + blockName));
+        reflection.parameterBytes = static_cast<std::uint32_t>(size);
+        const unsigned members = spvc_type_get_num_member_types(type);
+        for (unsigned m = 0; m < members; ++m) {
+            Parameter parameter;
+            const char* memberName = spvc_compiler_get_member_name(compiler, block->base_type_id, m);
+            parameter.name = memberName != nullptr ? memberName : "";
+            if (parameter.name.empty()) Fail(where + ": member " + std::to_string(m) + " of " + blockName + " has no name in the SPIR-V");
+            unsigned offset = 0;
+            if (spvc_compiler_type_struct_member_offset(compiler, type, m, &offset) != SPVC_SUCCESS) {
+                Fail(Spvc(context, where + ": no offset for " + parameter.name));
+            }
+            parameter.offset = offset;
+            parameter.type = TypeOf(spvc_compiler_get_type_handle(compiler, spvc_type_get_member_type(type, m)), where + ": parameter " + parameter.name);
+            reflection.parameters.push_back(std::move(parameter));
+        }
+    }
+    if (spvc_resources_get_resource_list_for_type(resources, SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, &list, &count) != SPVC_SUCCESS) {
+        Fail(Spvc(context, where + ": cannot list the textures"));
+    }
+    std::vector<std::pair<unsigned, std::string>> textures;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (spvc_compiler_get_decoration(compiler, list[i].id, SpvDecorationDescriptorSet) != kFragmentTextureSet) continue;
+        textures.emplace_back(spvc_compiler_get_decoration(compiler, list[i].id, SpvDecorationBinding), list[i].name != nullptr ? list[i].name : "");
+    }
+    std::sort(textures.begin(), textures.end());
+    // The names are in sampler slot order, and SDL binds a material's textures to slots 0, 1, ...: a texture the code
+    // reads at another binding (one before it declared and not read, Mesh3D.hlsli's meshTexture) would read nothing.
+    for (std::size_t slot = 0; slot < textures.size(); ++slot) {
+        auto& [binding, name] = textures[slot];
+        if (binding != slot) {
+            Fail(where + ": texture " + name + " at t" + std::to_string(binding) + ", space" + std::to_string(kFragmentTextureSet) +
+                 " but sampler slot " + std::to_string(slot) + " (the textures read are t0, t1, ... with no gap)");
+        }
+        reflection.textures.push_back(std::move(name));
+    }
+    return reflection;
+}
+
+// The include files a source may read, for --dependencies (a file missing from the list leaves a stale processing in
+// the cache, untold): every file directly in the include directory, where DXC looks (the tool hands DXC the source as
+// text, so a path relative to the source is not searched), and the files the #include "..." lines reach through it
+// (an include with "../" leaves the directory). Listing more than is read only costs a reprocessing.
+void ListDirectory(const std::string& directory, std::vector<std::string>& files) {
+    int count = 0;
+    char** names = SDL_GlobDirectory(directory.c_str(), nullptr, 0, &count);
+    if (names == nullptr) Fail("cannot list " + directory + ": " + SDLError());
+    for (int i = 0; i < count; ++i) {
+        const std::string path = directory + "/" + names[i];
+        SDL_PathInfo info{};
+        if (SDL_GetPathInfo(path.c_str(), &info) && info.type == SDL_PATHTYPE_FILE) files.push_back(path);
+    }
+    SDL_free(names);
+    std::sort(files.begin(), files.end());
+}
+
+void CollectIncludes(const std::string& text, const std::string& directory, std::vector<std::string>& files, std::vector<std::string>& visited) {
+    std::size_t at = 0;
+    while ((at = text.find("#include", at)) != std::string::npos) {
+        at += 8;
+        const std::size_t open = text.find_first_not_of(" \t", at);
+        if (open == std::string::npos || text[open] != '"') continue;
+        const std::size_t close = text.find('"', open + 1);
+        if (close == std::string::npos) break;
+        const std::string relative = text.substr(open + 1, close - open - 1);
+        const std::string path = directory + "/" + relative;
+        if (std::find(visited.begin(), visited.end(), path) != visited.end()) continue;
+        visited.push_back(path);
+        const std::optional<Bytes> included = TryRead(path);
+        if (!included) continue;  // DXC reports an include it cannot find
+        if (std::find(files.begin(), files.end(), path) == files.end()) files.push_back(path);
+        CollectIncludes(std::string(included->begin(), included->end()), DirectoryOf(path), files, visited);
+    }
+}
+
+std::string JsonString(const std::string& text) {
+    std::string out = "\"";
+    for (const char c : text) {
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if (static_cast<unsigned char>(c) < 0x20) {
+            char escaped[8];
+            std::snprintf(escaped, sizeof escaped, "\\u%04x", static_cast<unsigned>(static_cast<unsigned char>(c)));
+            out += escaped;
+        } else {
+            out += c;
+        }
+    }
+    return out + "\"";
+}
+
+// render's shader file, version 2: its layout and the values of its enums are render's Data Contract
+// (engine/modules/render/include/engine/render/ShaderData.hpp); this host program cannot include render, so the values
+// are written out here and sdl_gpu.shader_data reads what it writes with render's ShaderLoader.
+class ShaderFile {
+public:
+    void U8(const std::uint8_t value) { bytes_.push_back(value); }
+    void U16(const std::uint16_t value) {
+        for (int i = 0; i < 2; ++i) bytes_.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+    }
+    void U32(const std::uint32_t value) {
+        for (int i = 0; i < 4; ++i) bytes_.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+    }
+    void Size(const std::size_t value) {
+        if (value > UINT32_MAX) Fail("the shader file has a part above 4 GiB");
+        U32(static_cast<std::uint32_t>(value));
+    }
+    void String(const std::string& text) {
+        Size(text.size());
+        bytes_.insert(bytes_.end(), text.begin(), text.end());
+    }
+    void Raw(const Bytes& data) {
+        Size(data.size());
+        bytes_.insert(bytes_.end(), data.begin(), data.end());
+    }
+    [[nodiscard]] const Bytes& Data() const noexcept { return bytes_; }
+
+private:
+    Bytes bytes_;
+};
+
+constexpr std::string_view kShaderFileMagic = "GYOSHADR";
+constexpr std::uint32_t kShaderFileVersion = 2;
+
+std::uint8_t FormatCode(const std::string& format) {
+    if (format == "spirv") return 1;
+    if (format == "dxil") return 2;
+    return 3;
+}
+
+// The shader's parameters and textures: one for both variants (Process checked they reflect alike).
+void WriteLayout(ShaderFile& file, const Reflection& reflection) {
+    file.U32(reflection.parameterBytes);
+    file.Size(reflection.parameters.size());
+    for (const Parameter& parameter : reflection.parameters) {
+        file.String(parameter.name);
+        file.U32(parameter.offset);
+        file.U8(static_cast<std::uint8_t>(parameter.type));
+    }
+    file.Size(reflection.textures.size());
+    for (const std::string& texture : reflection.textures) file.String(texture);
+}
+
+// A variant: what it declares besides its samplers (as many as the textures' names) and its code.
+void WriteVariant(ShaderFile& file, const Result& result) {
+    file.U32(result.resources.num_storage_textures);
+    file.U32(result.resources.num_storage_buffers);
+    file.U32(result.resources.num_uniform_buffers);
+    file.Size(result.compiled.size());
+    for (const Compiled& compiled : result.compiled) {
+        file.U8(FormatCode(compiled.format));
+        file.String(compiled.entryPoint);
+        file.Raw(compiled.code);
+    }
+}
+
+std::string StemOf(const std::string& path) {
+    const std::size_t slash = path.find_last_of("/\\");
+    std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+    const std::size_t dot = name.find('.');
+    return Identifier(dot == std::string::npos ? name : name.substr(0, dot));
+}
+
+int Process(const Options& options) {
+    const Settings settings = ReadSettings(options.settings);
+    std::vector<Shader> variants;
+    const std::string stem = StemOf(options.input);
+    if (settings.encoded) variants.push_back(Shader{stem + "_encoded", SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT, options.input, {}});
+    if (settings.linear) variants.push_back(Shader{stem + "_linear", SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT, options.input, {{"GYO_TARGET_LINEAR", "1"}}});
+    std::vector<Result> results;
+    std::vector<Reflection> reflections;
+    for (const Shader& variant : variants) {
+        results.push_back(CompileShader(variant, options));
+        reflections.push_back(Reflect(results.back().spirv, options.input + " (" + variant.name + ")"));
+        // The file keeps no sampler count: a reader takes the textures' names' (one name for each sampler).
+        if (results.back().resources.num_samplers != reflections.back().textures.size()) {
+            Fail(options.input + " (" + variant.name + "): " + std::to_string(results.back().resources.num_samplers) + " samplers but " +
+                 std::to_string(reflections.back().textures.size()) + " textures in space" + std::to_string(kFragmentTextureSet) +
+                 " (one sampler for each texture read)");
+        }
+    }
+    // The file keeps one layout for both variants (render-pipeline declaration 18.13): which one would it be.
+    if (reflections.size() == 2 && reflections[0] != reflections[1]) {
+        Fail(options.input + ": the encoded and linear variants lay out their parameters or textures differently");
+    }
+    ShaderFile file;
+    for (const char c : kShaderFileMagic) file.U8(static_cast<std::uint8_t>(c));
+    file.U32(kShaderFileVersion);
+    file.U8(static_cast<std::uint8_t>(settings.use));
+    file.U8(static_cast<std::uint8_t>((settings.encoded ? 1U : 0U) | (settings.linear ? 2U : 0U)));
+    file.U16(0);
+    WriteLayout(file, reflections.front());
+    for (const Result& result : results) WriteVariant(file, result);
+
+    const Bytes source = Read(options.input);
+    std::vector<std::string> includes;
+    ListDirectory(options.include, includes);
+    std::vector<std::string> visited;
+    CollectIncludes(std::string(source.begin(), source.end()), options.include, includes, visited);
+    std::string dependencies = "{\"version\": 1, \"files\": [";
+    for (std::size_t i = 0; i < includes.size(); ++i) dependencies += (i == 0 ? "" : ", ") + JsonString(includes[i]);
+    dependencies += "]}\n";
+    Publish(options.dependencies, dependencies.data(), dependencies.size());
+    Publish(options.output, file.Data().data(), file.Data().size());
+    return 0;
 }
 
 } // namespace
@@ -326,11 +770,9 @@ int main(int argc, char** argv) {
     try {
         const Options options = Parse(argc, argv);
         if (!SDL_ShaderCross_Init()) Fail("SDL_ShaderCross_Init: " + SDLError());
-        std::vector<Result> results;
-        for (const Shader& shader : options.shaders) results.push_back(CompileShader(shader, options));
+        const int code = options.process ? Process(options) : Embed(options);
         SDL_ShaderCross_Quit();
-        Publish(options.output, Source(results, options.function));
-        return 0;
+        return code;
     } catch (const std::exception& error) {
         std::fprintf(stderr, "gyo_sdl_gpu_shader_tool: %s\n", error.what());
         return 1;

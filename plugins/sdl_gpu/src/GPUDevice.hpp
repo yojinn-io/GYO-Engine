@@ -89,7 +89,8 @@ struct FrameTally final {
     std::uint64_t refusedMeshAsks = 0;
     // Draws skipped: their texture or mesh has no GPU object, their pipeline could not be made, or (3D) the pass's
     // depth texture could not be made; a full-screen pass (one draw) whose shader the device does not carry or whose
-    // input has no GPU texture; a draw sampling its own pass's target.
+    // input has no GPU texture; a draw sampling its own pass's target; a game shader (RenderShaders::Loaded) that does not
+    // fit its material or pass, or has no code this device takes (the data's error, render-pipeline declaration 18.3).
     std::uint64_t skippedDraws = 0;
     // Passes whose target has no picture here: neither 0 (the window, or Capture's picture) nor a render target of the
     // asks, or a render target SDL refused.
@@ -104,10 +105,8 @@ public:
     // compiled to, claims the window when one is given (nullptr: a device without a window, which draws only to
     // Capture), makes the passes' shaders, samplers and white texture and picks the depth format of 3D passes and Depth
     // targets (pipelines are made when first drawn with). debug: SDL's GPU validation (the tests; SDL warns and goes on
-    // where the driver has none). more: shaders full-screen passes may name besides the embedded ones (a table the
-    // shader tool generated with --function, which outlives the device: the tests' own; the Plugin gives none).
-    [[nodiscard]] static Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> Create(
-        SDL::NativeWindow* window, bool debug = false, std::span<const EmbeddedShader> more = {});
+    // where the driver has none). A game's shaders come with the frames (RenderShaders::Loaded), not here.
+    [[nodiscard]] static Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> Create(SDL::NativeWindow* window, bool debug = false);
     ~GPUDevice();
     GPUDevice(const GPUDevice&) = delete;
     GPUDevice& operator=(const GPUDevice&) = delete;
@@ -139,10 +138,15 @@ public:
     void ForgetTextures();
     // Lets every mesh of the asks go (as ForgetTextures).
     void ForgetMeshes();
+    // Lets every game shader the frames handed over go (RenderShaders::Loaded), with the pipelines made with them (a
+    // new World's ids start again at 1). The built-in shaders stay.
+    void ForgetShaders();
     // The textures that have a GPU texture now (the white one not counted).
     [[nodiscard]] std::size_t TextureCount() const noexcept;
     // The meshes that have GPU buffers now.
     [[nodiscard]] std::size_t MeshCount() const noexcept;
+    // The game shaders the device keeps now (loaded ones a frame met and RenderShaders has not let go of).
+    [[nodiscard]] std::size_t LoadedShaderCount() const noexcept;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const noexcept;
     // The last frame Submit or Capture recorded: each pass in a debug group named PassLabel, its CPU time
