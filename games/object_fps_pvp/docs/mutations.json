@@ -6990,6 +6990,19 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a held input keeps the holds*",
    "expect": "ws-input-held-select"
+  },
+  {
+   "id": "pvp-ws-training-ak-not-placed",
+   "what": "the training map's AK point places a Nailer instead",
+   "guards": [
+    "weapon-switch-declaration 0.6"
+   ],
+   "file": "assets/object_fps_pvp/scenes/pvp_arena.json",
+   "find": "\"content\": { \"item\": \"patchwood_ak\", \"rounds\": 30 }",
+   "replace": "\"content\": { \"item\": \"nailer_v2\", \"rounds\": 12 }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: the training map's AK*",
+   "expect": "ws-pickup-ak"
   }
  ]
 }
