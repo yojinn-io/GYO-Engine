@@ -1,1 +1,2 @@
-{ "version": 1, "id": "patchwood_ak", "slots": ["secondary"], "weapon": "patchwood_ak/weapon.json" }
+{ "version": 2, "id": "patchwood_ak", "slots": ["secondary"], "weapon": "patchwood_ak/weapon.json",
+  "ground": { "size": [0.9, 0.12, 0.25], "color": [0.45, 0.3, 0.2] } }

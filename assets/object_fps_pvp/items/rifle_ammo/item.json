@@ -1,1 +1,2 @@
-{ "version": 1, "id": "rifle_ammo", "slots": ["pocket"], "stack": 60, "ammo": { "caliber": "rifle" } }
+{ "version": 2, "id": "rifle_ammo", "slots": ["pocket"], "stack": 60, "ammo": { "caliber": "rifle" },
+  "ground": { "size": [0.2, 0.12, 0.15], "color": [0.4, 0.55, 0.25] } }
