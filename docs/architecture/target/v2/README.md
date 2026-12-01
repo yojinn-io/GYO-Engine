@@ -27,6 +27,7 @@
 - [voxel-map.zh-Hant.md](voxel-map.zh-Hant.md)：分塊地圖 Module `voxel_map`（`gyo.voxel_map`／`gyo.voxel_region` v1，wire 同 master；region 兩步驗證、展開、兩個 loader）的契約、VM-1～VM-7 與 RC（`v8-arch-gyo2-big-map-s1`）。
 - [big-map-declaration.zh-Hant.md](big-map-declaration.zh-Hant.md)：大地圖線的事前宣告（分層重劃、別家對照、地圖來源、量測、loading、分段）與 S1、S2 小宣告（`v8-arch-gyo2-big-map`）。
 - [overhead-ui-declaration.zh-Hant.md](overhead-ui-declaration.zh-Hant.md)：Object_PvP 頭頂 UI（名字與血條）的事前宣告（螢幕空間 vs billboard、`Overhead` 標記、照 Overwatch 的顯示方針與隱藏條件、測試與分批；敵方玩家不顯示、怪物顯示；`v8-arch-gyo2-overhead-ui`，修訂 3：玩家與隊友只顯示名字、靶子當驗證對象、`JudgeShots` 只記打到的實體；已核准，第 1～4 步實作中，和宣告不同處在第 11 節）。
+- [overhead-ui-followup-declaration.zh-Hant.md](overhead-ui-followup-declaration.zh-Hant.md)：#372 的後續（11-30 試玩的兩件）：頭頂名字在遠處太顯眼（修訂 1：使用者選 A＋D，準心對到才顯示、隨距離縮小）、擊殺時準心變紅（Client 從已複製的權威資料推，不改協議；爆頭改黃）；`v8-arch-gyo2-overhead-ui-followup`，已核准並實作；和宣告不同處在第 10、12 節，改判定在第 11 節。
 - [save-version.zh-Hant.md](save-version.zh-Hant.md)：存檔版本 `save_version`（純程式庫、預設不帶）的 Design Invariants SV-1～SV-3 與 Replacement Criteria（`v8-arch-gyo2-restore-impl`，使用者 2026-11-22 合併前核准）。
 - [sdl.zh-Hant.md](sdl.zh-Hant.md)：SDL 的 Plugin（`plugins/sdl*`）——列與依賴、目錄的形、只建被選的 Plugin（`GYO_PLUGINS`）、SDL 3.4.0 的取得與補丁、Design Invariants SDL-1、SDL-2（子批 P `v8-arch-gyo2-sdl-p` 開頁；W、A、R2a 各自補）。
 - [ink.zh-Hant.md](ink.zh-Hant.md)：ink 的 Plugin（`plugins/ink`，`library_only`）——inkcpp d38608d 的取得、台本的工具端（inklecate 1.1.1）、對話的介面（台詞、選項、指令、種子、存讀與遷移）、錯誤、存檔的位元組、inkcpp 的缺陷 D1～D3、Design Invariants INK-1～INK-6 與 Replacement Criteria（`v8-arch-gyo2-ink-spike`，最終文字在合併前核准）。
@@ -105,6 +106,8 @@
 - [ink-spike-declaration.zh-Hant.md](ink-spike-declaration.zh-Hant.md)：`v8-arch-gyo2-ink-spike` 的事前宣告（Ink＋inkcpp 的單機 spike；第 11 節使用者的決定、第 12 節實作時發現的事）。
 - [arena-rules-split-declaration.zh-Hant.md](arena-rules-split-declaration.zh-Hant.md)：`v8-arch-gyo2-arena-rules-split` 的事前宣告（arena 檔只留地圖類並加選填的 `scene`；移動速度、跳高、重力進模式配置的 `movement` 表，墜落傷害進新的 `damage` 表，身體尺寸進角色資料；arena `sets` 的去留；核心 PvP 用權威 digest 的 A/B 證明不變）。
 - [weapon-model-apply-declaration.zh-Hant.md](weapon-model-apply-declaration.zh-Hant.md)：`v8-arch-gyo2-weapon-model-apply` 的事前宣告（使用者重新匯出的模型套進 `assets/object_fps_pvp`：手臂、槍、片段分檔，第一人稱取樣片段檔一次、照骨名複製給槍與手臂；`Player_V20` 改用 V08 色塊貼圖；Patchwood AK 的手臂縮放對不上；貼圖改用 FBX 的依路徑引用；核心 PvP 用權威 digest 的 A/B 證明不變）。
+- [inventory-integration-declaration.zh-Hant.md](inventory-integration-declaration.zh-Hant.md)：`v8-arch-gyo2-inventory-integration` 的統合宣告（物品、裝備與武器規則表的共用形狀 S1～S10 由誰定、I1、存檔批、撿起、換槍、商人、模式配置各依賴什麼與先後；改共用形狀只在這一份）。
+- [inventory-i1-declaration.zh-Hant.md](inventory-i1-declaration.zh-Hant.md)：`v8-arch-gyo2-inventory-i1` 的事前宣告（第 1 步＝原 W1 武器規則表 `weapons/weapons.json`；物品定義表、物品實體、裝備欄 `ItemIn`、`ActiveItem`、進場的「身上」的 Match 端入口；核心 PvP 的射釘槍變成實體，結果逐位元相同；原檔名 `weapon-data-declaration`）。
 - [net-relationship-declaration.zh-Hant.md](net-relationship-declaration.zh-Hant.md)：`v8-arch-gyo2-net-relationship` 的事前宣告（關係的網路同步：收到的來源一律插入、改值走結構、目標側不複製；作者選的關係讓來源的可見性跟著目標；目標不在那個 Client 時不送來源；一則結構更新＝一次 commit（伺服器淨結果＋替換）；K3 等目標；協議雜湊收關係的宣告）。修訂 9（動工前已核准，Q-E 選 A；替換的範圍定 A），實作完成、等合併前核准（第 15 節實作紀錄）。
 - [save-loadout-declaration.zh-Hant.md](save-loadout-declaration.zh-Hant.md)：`v8-arch-gyo2-save-loadout` 的事前宣告（存檔批：Client 存檔分「身上」「倉庫」、單機讀寫、聯機上繳等 Match 回覆才刪、結算回傳；net 補遊戲登記的 Client → Match 可靠訊息；撤掉 Gateway D7 的存檔服務）
 

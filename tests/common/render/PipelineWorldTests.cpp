@@ -41,12 +41,16 @@
 #include "engine/image/PngLoader.hpp"
 #include "engine/mesh_render/MeshRenderModule.hpp"
 #include "engine/model/FbxLoader.hpp"
+#include "engine/render/MaterialLoader.hpp"
+#include "engine/render/ShaderLoader.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 
 #include "Receipts.hpp"
+#include "ShaderFileBytes.hpp"
 #include "StoreSupport.hpp"
 #include "WorldAssetSupport.hpp"
 
+#include <cstring>
 #include <fstream>
 #include <iterator>
 
@@ -871,6 +875,108 @@ TEST_CASE("render_extract: a Mesh3d of a model the author holds is drawn without
     CHECK_MESSAGE(MeshAsks(1) == 1, "[mh-held-released] the backend is told its mesh is released");
 }
 
+TEST_CASE("render_extract: a material file and a C++ material of one value are one material; its named parameters laid out by the game shader") {
+    // render-pipeline declaration 18.3 points 4, 6 and 7.
+    WorldAssetTest::Content content("render-material-file");
+    RenderTest::LayoutBytes layout;  // no texture; one float4 parameter, tint
+    layout.textures.clear();
+    const RenderTest::VariantBytes variant;
+    const std::vector<std::byte> shaderFile = RenderTest::File(1, layout, &variant, nullptr);
+    content.Add("shader.panel", "shader", "shaders/panel.shader", std::string(reinterpret_cast<const char*>(shaderFile.data()), shaderFile.size()))
+        .Add("material.panel", "material", "materials/panel.json", std::string(R"({"version": 1, "shader": "shader.panel", "parameters": {"tint": [0.5, 0.25, 1, 1]}})"))
+        .Add("material.plain", "material", "materials/plain.json",
+             std::string(R"({"version": 1, "shader": {"builtin": {"encoded": "mesh3d.frag", "linear": "mesh3d_linear.frag"}}})"))
+        .Write();
+    AssetTest::ControlledExecutor executor;
+    GYO::Engine::WorldAsset::AssetOptions options;
+    options.contentRoot = content.Root();
+    options.executor = &executor;
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}), &options);
+    const auto* registry = std::as_const(p->Buffer()).Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+    REQUIRE(registry != nullptr);
+    REQUIRE(static_cast<bool>(registry->Register<R::ShaderLoader>()));
+    REQUIRE(static_cast<bool>(registry->Register<R::MaterialLoader>()));
+    K::World& game = GameOf(*p);
+    K::World& render = p->World("Render").GetWorld();
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{1280, 720}, 1.0F});
+    game.Insert(1, C::Camera{});
+    game.Insert(1, C::Camera3d{});
+    game.Insert(1, C::CameraTarget{});
+    game.Insert(1, C::Projection{C::PerspectiveProjection{}});
+    game.Insert(1, C::ComputedCamera{});
+    game.Insert(1, C::CameraView{});
+    Place(game, 1, 0.0F, 0.0F, -5.0F);
+    auto& requests = *game.ResourceMut<GYO::Engine::WorldAsset::AssetRequests>();
+    const auto shader = requests.Load<R::ShaderData>(GYO::Engine::Asset::AssetId("shader.panel"));
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    // 2: a C++ material (the shader asset by its Handle, tint by name). 3: the material file of its value. 4: named
+    // parameters for a built-in shader. 5: the game shader with a name it has no member for. 6: a C++ material of the
+    // built-in shader's names, no texture; 7: the material file of its value (after it in entity order: one material,
+    // the data's all the same). 8: a full-screen shader as a material.
+    const auto cxx = [&](R::ShaderRef ref, std::vector<R::NamedParameter> named) {
+        auto material = std::make_shared<R::Material3d>();
+        material->shader = std::move(ref);
+        material->parameters = std::move(named);
+        return R::MeshMaterial3d{std::shared_ptr<const R::Material3d>(std::move(material))};
+    };
+    for (const K::EntityId id : {K::EntityId{2}, K::EntityId{3}, K::EntityId{4}, K::EntityId{5}, K::EntityId{6}, K::EntityId{7}, K::EntityId{8}}) {
+        game.Insert(id, mesh);
+        Place(game, id, static_cast<float>(id), 0.0F, 0.0F);
+    }
+    game.Insert(2, cxx(shader, {{"tint", {0.5, 0.25, 1, 1}}}));
+    game.Insert(3, R::MeshMaterial3d{nullptr, requests.Load<R::Material3d>(GYO::Engine::Asset::AssetId("material.panel"))});
+    game.Insert(4, cxx(R::MaterialShader{"mesh3d.frag", "mesh3d_linear.frag"}, {{"tint", {1, 1, 1, 1}}}));
+    game.Insert(5, cxx(shader, {{"glow", {1}}}));
+    auto builtin = std::make_shared<R::Material3d>();
+    builtin->shader = R::MaterialShader{"mesh3d.frag", "mesh3d_linear.frag"};
+    game.Insert(6, R::MeshMaterial3d{std::shared_ptr<const R::Material3d>(std::move(builtin))});
+    game.Insert(7, R::MeshMaterial3d{nullptr, requests.Load<R::Material3d>(GYO::Engine::Asset::AssetId("material.plain"))});
+    auto fullscreen = std::make_shared<R::ShaderData>();
+    fullscreen->use = R::ShaderUse::Fullscreen;
+    fullscreen->encoded = R::ShaderVariantData{};
+    game.Insert(8, cxx(std::shared_ptr<const R::ShaderData>(std::move(fullscreen)), {}));
+    const R::Extracted3dItems& extracted = *render.Resource<R::Extracted3dItems>();
+    const auto itemOf = [&](const std::uint32_t id) -> const R::Extracted3dItem* {
+        for (const R::Extracted3dItem& item : extracted.items) {
+            if (item.entity == K::EntityId{id}) return &item;
+        }
+        return nullptr;
+    };
+    Frames(*p);
+    CHECK_MESSAGE((itemOf(2) == nullptr && itemOf(3) == nullptr), "[mt-file-waits] the material file and the shader not loaded yet: not drawn");
+    executor.RunAll();
+    Frames(*p);
+    const R::Extracted3dItem* value = itemOf(2);
+    const R::Extracted3dItem* file = itemOf(3);
+    REQUIRE_MESSAGE((file != nullptr && value != nullptr), "[mt-file-drawn] both drawn once loaded");
+    CHECK_MESSAGE(file->material == value->material, "[mt-file-one-material] one value, one material, whatever it came from");
+    const R::ExtractedMaterial& material = extracted.materials[file->material];
+    const R::RenderShaders& shaders = *render.Resource<R::RenderShaders>();
+    CHECK_MESSAGE((shaders.DataOf(material.encoded).has_value() && shaders.NameOf(material.encoded) == nullptr && material.linear == R::ShaderId{}),
+                  "[mt-file-loaded-shader] the game shader's variant by RenderShaders::Loaded; no linear variant: none");
+    float tint[4]{};
+    REQUIRE(material.parameters.size() == 16);
+    std::memcpy(tint, material.parameters.data(), sizeof tint);
+    CHECK_MESSAGE((tint[0] == 0.5F && tint[1] == 0.25F && tint[2] == 1.0F && tint[3] == 1.0F), "[mt-file-packed] tint laid out by the shader's reflection");
+    CHECK_MESSAGE(material.fromContent, "[mt-file-from-content] a material file's material is the data's");
+    CHECK_MESSAGE(itemOf(4) == nullptr, "[mt-named-builtin-refused] named parameters for a built-in shader: not drawn");
+    CHECK_MESSAGE(itemOf(5) != nullptr, "[mt-named-not-used-drawn] a name the shader does not have: drawn all the same");
+    CHECK_MESSAGE((itemOf(5) != nullptr && extracted.materials[itemOf(5)->material].fromContent),
+                  "[mt-game-shader-content] a C++ material of a game shader is content all the same (its misfits are the data's)");
+    const R::Extracted3dItem* cxxPlain = itemOf(6);
+    const R::Extracted3dItem* filePlain = itemOf(7);
+    REQUIRE((cxxPlain != nullptr && filePlain != nullptr));
+    CHECK_MESSAGE((cxxPlain->material == filePlain->material && extracted.materials[filePlain->material].fromContent),
+                  "[mt-file-builtin-merged] a material file of a built-in shader and its C++ twin: one material, the data's");
+    CHECK_MESSAGE(itemOf(8) == nullptr, "[mt-fullscreen-shader-refused] a full-screen shader as a material: not drawn");
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    REQUIRE(status != nullptr);
+    const R::MaterialReport report = status->Materials();
+    CHECK_MESSAGE((report.materialsRefused == 2 && !report.lastRefusal.empty() && report.parametersNotUsed == 1 && report.lastParameterNotUsed == "glow"),
+                  "[mt-material-report] told through MeshRenderStatus: two refused, glow not used");
+}
+
 TEST_CASE("render_extract: a Mesh3d without a MeshMaterial3d draws the unlit material of its own image and state; with one, the material's") {
     // render-pipeline declaration 17.3 points 5 and 7.
     auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
@@ -906,7 +1012,7 @@ TEST_CASE("render_extract: a Mesh3d without a MeshMaterial3d draws the unlit mat
     covered.depthTest = false;
     auto material = std::make_shared<R::Material3d>();
     material->shader = R::MaterialShader{"panel.frag", "panel_linear.frag"};
-    material->parameters.assign(16, 7);
+    material->parameters = std::vector<std::uint8_t>(16, 7);
     material->textures = {R::MaterialTexture{wood, R::TextureFilter::Linear}};
     material->blend = R::BlendMode::Alpha;
     material->depthWrite = true;
@@ -942,7 +1048,7 @@ TEST_CASE("render_extract: a Mesh3d without a MeshMaterial3d draws the unlit mat
                   "[mt-unlit-state] its blend, depth and cull the Mesh3d's (blended: no depth written)");
     CHECK_MESSAGE(itemOf(5)->material == two->material, "[mt-material-value] two meshes of one image and state: one material");
     const R::ExtractedMaterial& panel = extracted.materials[three->material];
-    CHECK_MESSAGE((named(panel.encoded, "panel.frag") && named(panel.linear, "panel_linear.frag") && panel.parameters == material->parameters &&
+    CHECK_MESSAGE((named(panel.encoded, "panel.frag") && named(panel.linear, "panel_linear.frag") && panel.parameters == std::get<std::vector<std::uint8_t>>(material->parameters) &&
                    panel.textures == unlit.textures),
                   "[mt-material-used] a MeshMaterial3d: its shaders, parameters and textures");
     CHECK_MESSAGE((three->blend == R::BlendMode::Alpha && three->depthTest && three->depthWrite && three->cull == R::CullMode::None),
@@ -1347,4 +1453,3 @@ TEST_CASE("render_extract: a material's picture sampled decoded and as stored is
     REQUIRE(scene != nullptr);
     CHECK_MESSAGE((scene->draws.size() == 1 && scene->draws[0].instanceCount == 2), "[re-standard-batched] one material's two meshes: one draw");
 }
-

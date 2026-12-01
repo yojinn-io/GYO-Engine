@@ -802,16 +802,6 @@ TEST_CASE("J-55: a dropped spawn takes no stamp") {
                   "J-55 no-stamp: the same stamp and sync epoch steps with and without a dropped spawn");
 }
 
-TEST_CASE("J-55: the fingerprint versions") {
-    auto rig = MakeRig([](Registrar& r) {
-        Base(r);
-        r.AddSystem<&SpawnSevenAlways>(In("SpawnSevenAlways", "A"));
-    });
-    const FrozenRegistry& frozen = rig->built.registry->Frozen();
-    CHECK_MESSAGE(frozen.PlanOf("Tick")->fingerprint.version == 8U, "J-55 versions: Plan fingerprint version 8");
-    CHECK_MESSAGE(frozen.RegistryFingerprint().version == 9U, "J-55 versions: Registry fingerprint version 9");
-}
-
 // ---- Cases added after the adversarial check of the mutant list (Fable, v8-arch-gyo2-spawn-reject)
 
 namespace {

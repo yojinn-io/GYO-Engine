@@ -1,16 +1,22 @@
 #pragma once
 
-// The shader names and materials of the tests' frames (render-pipeline declaration 17): one RenderShaders for the
-// whole test executable (a render World's own table, as the Plugin's GPUSubmit reads it), and the built-in unlit
-// material of a texture as mesh_render makes it (Render::UnlitMaterial, its shaders' names given ids here).
+// The shaders and materials of the tests' frames (render-pipeline declarations 17 and 18): one RenderShaders for the
+// whole test executable (a render World's own table, as the Plugin's GPUSubmit reads it), the tests' processed shaders
+// given ids in it (TestShaders.hpp), and the built-in unlit material of a texture as mesh_render makes it
+// (Render::UnlitMaterial, its shaders' names given ids here).
+
+#include <doctest/doctest.h>
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/ShaderAbi.hpp"
+
+#include "TestShaders.hpp"
 
 namespace GYO::Plugins::SDLGPU {
 
@@ -19,7 +25,15 @@ namespace GYO::Plugins::SDLGPU {
     return shaders;
 }
 
-[[nodiscard]] inline Engine::Render::ShaderId TestShader(const std::string_view name) { return TestShaderNames().Named(name); }
+// The id of a processed test shader's variant for a target of this colour space (RenderShaders::Loaded); ShaderId{}
+// when it has no such variant. A test shader that does not load fails the case, saying why.
+[[nodiscard]] inline Engine::Render::ShaderId TestShader(const std::string_view name,
+                                                         const Engine::Render::ColourSpace space = Engine::Render::ColourSpace::Encoded) {
+    std::string why;
+    const std::shared_ptr<const Engine::Render::ShaderData> data = TestShaderData(name, &why);
+    REQUIRE_MESSAGE(data.get() != nullptr, why);
+    return TestShaderNames().Loaded(data, space);
+}
 
 // The built-in unlit material of texture (the white one: the instance's colour alone), its shaders named in shaders
 // (a World's own, for a frame its GPUSubmit draws).

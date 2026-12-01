@@ -7,6 +7,8 @@
 
 #include "WorldTestSupport.hpp"
 
+#include <algorithm>
+
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
@@ -44,7 +46,8 @@ struct TargetMatch : PlayedMatch {
         return *state;
     }
     const PW::ShotRecord& Shot(const K::EntityId shooter) { return *World().Get<PW::ShotRecord>(shooter); }
-    std::uint32_t BodyHit(const std::uint32_t hp) { return sim::ShotDamage(World().Resource<PW::GameRules>()->combat, sim::HitPart::Body, hp); }
+    // A shot's damage on a target (it has no parts): the shipped weapon's.
+    std::uint32_t BodyHit(const std::uint32_t hp) { return sim::ShotDamage(World().Resource<PW::GameRules>()->weapons.front().rules, hp); }
 };
 
 } // namespace
@@ -130,7 +133,7 @@ TEST_CASE("world: targets: a player in front of a target is hit; a target in fro
         match.Tap(shooter, PW::kPressFire);
         CHECK(match.Shot(shooter).kind == sim::ShotHitKind::Player);
         CHECK(match.Shot(shooter).target == rival);
-        CHECK(match.World().Get<PW::PlayerCombat>(rival)->hp < sim::CombatRules{}.maximumHp);
+        CHECK(match.World().Get<PW::PlayerCombat>(rival)->hp < ShippedContent()->character->stats.maximumHp);
         CHECK_MESSAGE(match.State().hp == match.World().Get<PW::TargetShape>(kTarget)->health, "[pvp-target-damage] the target behind is not hit");
     }
     SUBCASE("target in front") {
@@ -140,7 +143,7 @@ TEST_CASE("world: targets: a player in front of a target is hit; a target in fro
         match.Run(2);
         match.Tap(shooter, PW::kPressFire);
         CHECK(match.Shot(shooter).target == kTarget);
-        CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(rival)->hp == sim::CombatRules{}.maximumHp, "the target stops the shot");
+        CHECK_MESSAGE(match.World().Get<PW::PlayerCombat>(rival)->hp == ShippedContent()->character->stats.maximumHp, "the target stops the shot");
     }
 }
 
@@ -214,10 +217,10 @@ TEST_CASE("world: targets: a target's data is checked; its picture is not compar
                R"(, "color": [0.5, 0.5, 0.5]}}]})";
     };
     const std::string plain = R"("size": [0.6, 1.8, 0.3], "health": 150, "reset_seconds": 3, "overhead": "engaged")";
-    REQUIRE_MESSAGE(PW::ParseScene(target(plain), PW::GameSets(), error).has_value(), error);
-    CHECK(PW::ParseScene(target(plain + R"(, "name": "的")"), PW::GameSets(), error).has_value());
+    REQUIRE_MESSAGE(PW::ParseScene(target(plain), PW::GameSets(), PW::ItemTables{}, error).has_value(), error);
+    CHECK(PW::ParseScene(target(plain + R"(, "name": "的")"), PW::GameSets(), PW::ItemTables{}, error).has_value());
     const auto refused = [&](const std::string& fields, const std::string& what) {
-        CHECK_FALSE(PW::ParseScene(target(fields), PW::GameSets(), error).has_value());
+        CHECK_FALSE(PW::ParseScene(target(fields), PW::GameSets(), PW::ItemTables{}, error).has_value());
         CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-target-read] expected '" << what << "', read: " << error);
         CHECK_MESSAGE(error.find("id 101") != std::string::npos, error);
     };
@@ -233,7 +236,7 @@ TEST_CASE("world: targets: a target's data is checked; its picture is not compar
     // The picture (name, when the bar shows, color) is the picture's: two ends whose targets differ only in it are
     // furnished alike; the box, the health and the reset time are not.
     const auto digest = [&](const std::string& text) {
-        const auto scene = PW::ParseScene(text, PW::GameSets(), error);
+        const auto scene = PW::ParseScene(text, PW::GameSets(), PW::ItemTables{}, error);
         REQUIRE_MESSAGE(scene.has_value(), error);
         return PW::SceneDigest(*scene, ShippedContent()->modes[Mode("sandbox")].on, PW::GameSets());
     };

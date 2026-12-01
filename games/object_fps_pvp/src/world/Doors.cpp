@@ -97,12 +97,14 @@ K::SystemResult OperateDoors(K::MessageReader<Interacted> interacted, K::Query<K
     return {};
 }
 
-// A door's data: hinge, yaw, width, height, thickness, swing, open, color.
-std::optional<SceneData> ReadDoor(const Json::ObjectView& data, std::string& error) {
+// A door's data: hinge, yaw, width, height, thickness, swing, open, color, and an optional reach (metres from the eye;
+// none: the mode's).
+std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const ItemTables&, std::string& error) {
     DoorShape shape;
     DoorState state;
+    std::optional<InteractionReach> reach;
     try {
-        data::OnlyMembers(data, {"hinge", "yaw", "width", "height", "thickness", "swing", "open", "color"}, "a door");
+        data::OnlyMembers(data, {"hinge", "yaw", "width", "height", "thickness", "swing", "open", "color", "reach"}, "a door");
         shape.hinge = data::Vector3(data::Member(data, "hinge"), "hinge");
         shape.yaw = data::Finite(data::Member(data, "yaw"), "yaw");
         shape.width = data::Positive(data::Member(data, "width"), "width");
@@ -115,6 +117,7 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, std::string& err
         for (const float channel : {shape.color.x, shape.color.y, shape.color.z}) {
             if (channel < 0.0F || channel > 1.0F) throw std::runtime_error("a color channel is not 0 to 1");
         }
+        if (data::HasMember(data, "reach")) reach = InteractionReach{data::Positive(data::Member(data, "reach"), "reach")};
     } catch (const std::runtime_error& failure) {
         error = failure.what();
         return std::nullopt;
@@ -123,7 +126,13 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, std::string& err
     HashValue(h, std::string("gyo.object_fps_pvp.door/1"));
     HashValue(h, shape);
     HashValue(h, state);
-    return SceneData{Digest64(h), [shape, state](K::World& world, const K::EntityId entity) {
+    // A door with its own reach hashes it after a mark; one without hashes as before.
+    if (reach) {
+        HashValue(h, std::string("reach"));
+        HashValue(h, *reach);
+    }
+    return SceneData{Digest64(h), [shape, state, reach](K::World& world, const K::EntityId entity) {
+                         if (reach) world.Insert(entity, *reach);
                          world.Insert(entity, state);
                          world.Insert(entity, shape);
                          world.Insert(entity, Interactable{});

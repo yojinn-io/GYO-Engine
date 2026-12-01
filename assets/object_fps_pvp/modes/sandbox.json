@@ -4,12 +4,14 @@
   "name": "サンドボックス",
   "rules": {
     "movement": "rules/movement_rules.json",
-    "damage": "rules/damage_rules.json"
+    "damage": "rules/damage_rules.json",
+    "death": "rules/death_rules.json"
   },
   "sets": {
     "interaction": {},
     "doors": {},
-    "targets": {}
+    "targets": {},
+    "pickups": { "reach": 2.0 }
   },
   "arenas": ["pvp_training_v1"]
 }

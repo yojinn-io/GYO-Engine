@@ -8,10 +8,13 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
-#include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/sim/CharacterStats.hpp"
 #include "object_fps_pvp/sim/DamageRules.hpp"
+#include "object_fps_pvp/sim/DeathRules.hpp"
+#include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include "engine/kernel/Hash.hpp"
 
@@ -26,7 +29,15 @@ void HashValue(GYO::Kernel::Hasher& h, const SpawnPoint& v);
 // An arena's own values (MatchInfo::arenaDigest): its map, bounds, floor, kill height and spawns. Not its id (compared
 // on its own) nor its scene (the scene's content is compared on its own).
 void HashValue(GYO::Kernel::Hasher& h, const ArenaContent& v);
-void HashValue(GYO::Kernel::Hasher& h, const CombatRules& v);
+// A weapon's rules (the rules digest): what every weapon has, then whether it has a magazine and, if so, the
+// magazine's. Not its files (the picture, not the play).
+void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v);
+// An item's definition (the rules digest): its id, its slot kinds, its weapon's index in the table, its stack and its
+// ammunition (each optional one with a byte saying whether it is there).
+void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v);
+void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v);
+void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v);
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v);
 } // namespace object_fps_pvp::sim
 
@@ -42,7 +53,8 @@ namespace object_fps_pvp::world {
 // The character's digest (the user's decision U1, mode-config declaration 11.7): what the Match judges the shots on
 // and a Client predicts and draws with -- the body model's catalog id, the body (its size), its skeleton (each node's
 // name, parent and rest pose), the clips as retargeted onto it (every key), the upper body's nodes, the animation
-// rules, the scale and anchor to the world, and the hit shapes on the bones (hitbox.json). Left out: the meshes' vertices and the materials, and the
+// rules, the scale and anchor to the world, the hit shapes on the bones (hitbox.json), its equipment slots (each one's
+// name and kind, in order) and its base values (health). Left out: the meshes' vertices and the materials, and the
 // third-person weapon's mount (the picture, not the play).
 [[nodiscard]] std::uint64_t CharacterDigest(const character::CharacterRig& character);
 

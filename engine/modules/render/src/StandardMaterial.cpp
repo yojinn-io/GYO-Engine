@@ -3,7 +3,9 @@
 
 #include <cstring>
 #include <string>
+#include <utility>
 #include <variant>
+#include <vector>
 
 #include "engine/render/ShaderAbi.hpp"
 
@@ -13,8 +15,7 @@ Material3d StandardMaterialOf(const StandardMaterial& material) {
     Material3d out;
     const std::string_view encoded = material.unlit ? ShaderAbi::kStandardUnlitFragmentSource : ShaderAbi::kStandardFragmentSource;
     const std::string_view linear = material.unlit ? ShaderAbi::kStandardUnlitLinearFragmentSource : ShaderAbi::kStandardLinearFragmentSource;
-    out.shader.encoded = std::string(ShaderAbi::ShaderName(encoded));
-    out.shader.linear = std::string(ShaderAbi::ShaderName(linear));
+    out.shader = MaterialShader{std::string(ShaderAbi::ShaderName(encoded)), std::string(ShaderAbi::ShaderName(linear))};
     // Unlit, the base colour picture alone (the others are not read, so not loaded).
     out.textures.resize(material.unlit ? 1 : ShaderAbi::kStandardTextures);
     out.textures[ShaderAbi::kStandardBaseColorTexture] = MaterialTexture{material.baseColorTexture, material.filter, TextureFormat::Rgba8UnormSrgb};
@@ -33,8 +34,9 @@ Material3d StandardMaterialOf(const StandardMaterial& material) {
     p.flags[0] = std::holds_alternative<std::monostate>(material.normalMapTexture) ? 0.0F : 1.0F;
     p.flags[1] = material.flipNormalMapY ? 1.0F : 0.0F;
     p.flags[2] = material.cull == CullMode::None ? 1.0F : 0.0F;
-    out.parameters.resize(sizeof(p));
-    std::memcpy(out.parameters.data(), &p, sizeof(p));
+    std::vector<std::uint8_t> parameters(sizeof(p));
+    std::memcpy(parameters.data(), &p, sizeof(p));
+    out.parameters = std::move(parameters);
     out.blend = material.blend;
     out.depthTest = material.depthTest;
     out.depthWrite = material.depthWrite;

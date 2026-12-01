@@ -109,7 +109,8 @@ std::optional<std::string> ReadText(GYO::Engine::IO::FS::NativeFileSystem& fs, c
 } // namespace
 
 std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const std::vector<sim::ArenaContent>& arenas,
-                                                  const sim::CombatRules& combat, const std::vector<GameplaySet>& sets,
+                                                  const std::vector<sim::WeaponDefinition>& weapons,
+                                                  const std::vector<sim::ItemDefinition>& items, const std::vector<GameplaySet>& sets,
                                                   std::string& error) {
     error.clear();
     GYO::Engine::IO::FS::NativeFileSystem fs;
@@ -140,8 +141,9 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
         mode.name = file->name;
         mode.arenas = file->arenas;
         bool movement = false;
+        bool death = false;
         for (const auto& [kind, rulePath] : file->rules) {
-            if (kind != "movement" && kind != "damage") return fail("the game knows no rule kind '" + kind + "'");
+            if (kind != "movement" && kind != "damage" && kind != "death") return fail("the game knows no rule kind '" + kind + "'");
             auto ruleText = ReadText(fs, root + "/" + rulePath, error);
             if (!ruleText) return std::nullopt;
             bool read = false;
@@ -149,9 +151,13 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
                 const auto rules = sim::ParseMovementRules(*ruleText, error);
                 if ((read = rules.has_value())) mode.movement = *rules;
                 movement = read;
-            } else {
+            } else if (kind == "damage") {
                 const auto rules = sim::ParseDamageRules(*ruleText, error);
                 if ((read = rules.has_value())) mode.damage = *rules;
+            } else {
+                const auto rules = sim::ParseDeathRules(*ruleText, error);
+                if ((read = rules.has_value())) mode.death = *rules;
+                death = read;
             }
             if (!read) {
                 error = root + "/" + rulePath + ": " + error;
@@ -159,6 +165,7 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
             }
         }
         if (!movement) return fail("rules names no movement rules");
+        if (!death) return fail("rules names no death rules");
         for (const std::string& id : mode.arenas) {
             if (std::none_of(arenas.begin(), arenas.end(), [&](const sim::ArenaContent& arena) { return arena.id == id; })) {
                 return fail("no installed arena has the id '" + id + "'");
@@ -176,7 +183,7 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
                 }
             }
         }
-        mode.rulesDigest = RulesDigest(*file, sets, mode.movement, mode.damage, combat);
+        mode.rulesDigest = RulesDigest(*file, sets, mode.movement, mode.damage, mode.death, weapons, items);
         mode.sets = std::move(file->sets);
         modes.push_back(std::move(mode));
     }
@@ -184,10 +191,11 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
 }
 
 std::uint64_t RulesDigest(const ModeFile& mode, const std::vector<GameplaySet>& table, const sim::MovementRules& movement,
-                          const sim::DamageRules& damage, const sim::CombatRules& combat) {
+                          const sim::DamageRules& damage, const sim::DeathRules& death, const std::vector<sim::WeaponDefinition>& weapons,
+                          const std::vector<sim::ItemDefinition>& items) {
     K::Hasher h;
     // The mode: what decides the match (its display name does not).
-    HashValue(h, std::string("gyo.object_fps_pvp.rules/2"));
+    HashValue(h, std::string("gyo.object_fps_pvp.rules/4"));
     HashValue(h, mode.id);
     // The sets it turns on, by name, each with the digest of its settings.
     std::vector<std::pair<std::string, std::uint64_t>> sets;
@@ -197,11 +205,15 @@ std::uint64_t RulesDigest(const ModeFile& mode, const std::vector<GameplaySet>& 
     std::vector<std::string> arenas = mode.arenas;
     std::sort(arenas.begin(), arenas.end());
     HashValue(h, arenas);
-    // The rule tables, by kind (movement, damage), and the combat rules (the game's defaults until a rule table carries
-    // them).
+    // The rule tables, by kind (movement, damage), the game's weapons and items (the same for every mode), and the
+    // death rules.
     HashValue(h, movement);
     HashValue(h, damage);
-    HashValue(h, combat);
+    HashValue(h, static_cast<std::uint64_t>(weapons.size()));
+    for (const sim::WeaponDefinition& weapon : weapons) HashValue(h, weapon.rules);
+    HashValue(h, static_cast<std::uint64_t>(items.size()));
+    for (const sim::ItemDefinition& item : items) HashValue(h, item);
+    HashValue(h, death);
     return Digest64(h);
 }
 

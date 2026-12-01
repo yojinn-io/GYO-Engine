@@ -10,6 +10,13 @@
 // line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
 // digest (interact-door declaration 9.3).
 //
+// And "res" lines per player, by user id: its body, its life, the magazine and timing of the weapon it holds, its shot
+// and hit records with players named by user id, and the rounds loaded into its magazines so far (every reload that
+// ends adds the capacity less the rounds it began with). The A/B of a change of where these are kept compares those
+// (inventory-i1 declaration 6). A Client prints the held weapon of its own player only. Every player enters with a
+// Nailer in its primary slot (12 rounds) and four stacks of 60 nails in its pockets (Carried); a "reserve" line says
+// the rounds it carries (each stack's count, then the sum), which the A/B checks against the rounds loaded.
+//
 // --check: exits 1 unless the script went through every path it is there for (a head, a body and a leg hit, a kill,
 // a respawn, a reload, a fall below the kill height, a landing that hurts, the Clients' walk and hit).
 //
@@ -21,6 +28,8 @@
 //          dies, its respawn;
 //   local  a Local World: its player walks, jumps, fires and reloads.
 
+#include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/authority/Consistency.hpp"
@@ -199,6 +208,130 @@ void PrintInputs(const std::string& label, K::World& world) {
     }
 }
 
+// ---- res: the results by user id
+
+std::string Float(const float value) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%a", static_cast<double>(value));
+    return text;
+}
+
+// A player named by its user id; another entity (a Shootable, the floor's 0, a player gone) by its id.
+std::string Named(K::World& world, const K::EntityId id) {
+    if (const PW::Owner* owner = world.Get<PW::Owner>(id)) return "u" + std::to_string(owner->userId);
+    return "e" + std::to_string(id);
+}
+
+// The magazine and timing of the weapon a player holds (none: it holds no weapon).
+struct Held {
+    std::uint32_t rounds = 0;
+    std::uint32_t capacity = 0;
+    std::uint64_t nextShotTick = 0;
+    std::uint64_t reloadEndTick = 0;
+};
+std::optional<Held> HeldOf(K::World& world, const K::EntityId player) {
+    const K::EntityId item = PW::HeldWeapon(world, player);
+    if (item == 0) return std::nullopt;
+    const PW::StatView view{*world.Resource<PW::GameRules>(), [&world](const K::EntityId id) { return world.Get<PW::Item>(id); }};
+    const std::optional<sim::WeaponRules> weapon = PW::FinalWeaponRules(view, item, player);
+    const PW::Magazine* magazine = world.Get<PW::Magazine>(item);
+    const PW::WeaponTiming* timing = world.Get<PW::WeaponTiming>(item);
+    if (!weapon || !weapon->magazine || magazine == nullptr || timing == nullptr) return std::nullopt;
+    return Held{magazine->rounds, weapon->magazine->capacity, timing->nextShotTick, timing->reloadEndTick};
+}
+
+// What every player enters with: a Nailer with a full magazine and 240 nails in four stacks.
+std::vector<PW::CarriedItem> Loadout() {
+    return {{"nailer_v2", "primary", 12, 0},
+            {"nail_ammo", "pocket_1", 0, 60},
+            {"nail_ammo", "pocket_2", 0, 60},
+            {"nail_ammo", "pocket_3", 0, 60},
+            {"nail_ammo", "pocket_4", 0, 60}};
+}
+
+// The users enter with the loadout (the entry's lists).
+std::map<std::uint64_t, std::vector<PW::CarriedItem>> CarryLoadout(const std::vector<std::uint64_t>& users) {
+    std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried;
+    for (const std::uint64_t user : users) carried[user] = Loadout();
+    return carried;
+}
+
+// The rounds a player carries: each stack it holds, by slot, and their sum.
+std::string ReserveText(K::World& world, const K::EntityId player) {
+    std::map<std::uint32_t, std::uint32_t> bySlot;
+    if (const PW::HeldItems* items = world.Get<PW::HeldItems>(player)) {
+        for (const K::EntityId id : *items) {
+            const PW::Stack* stack = world.Get<PW::Stack>(id);
+            if (stack != nullptr) bySlot[world.Get<PW::ItemIn>(id)->slot] = stack->count;
+        }
+    }
+    std::uint64_t sum = 0;
+    std::string text = "stacks=";
+    for (const auto& [slot, count] : bySlot) {
+        text += std::to_string(slot) + ":" + std::to_string(count) + ",";
+        sum += count;
+    }
+    return text + " reserve=" + std::to_string(sum);
+}
+
+// The rounds loaded into a player's magazines so far, by World and user.
+struct Loaded {
+    std::optional<Held> last;
+    std::uint32_t lives = 0;
+    std::uint32_t shots = 0;
+    std::uint64_t rounds = 0;
+};
+std::map<std::string, Loaded>& LoadedByPlayer() {
+    static std::map<std::string, Loaded> loaded;
+    return loaded;
+}
+
+void PrintResults(const std::string& label, K::World& world) {
+    std::map<std::uint64_t, K::EntityId> players;
+    for (const K::EntityId id : world.Keys<PW::Owner>()) {
+        if (world.Get<PW::PlayerBody>(id) != nullptr && world.Get<PW::PlayerCombat>(id) != nullptr) players[world.Get<PW::Owner>(id)->userId] = id;
+    }
+    const PW::LocalUser* local = world.Resource<PW::LocalUser>();
+    const bool client = local != nullptr && local->userId != 0 && label.find(" c") != std::string::npos;
+    const std::string at = "res " + label + " t=" + std::to_string(TickOf(world)) + " u=";
+    for (const auto& [user, id] : players) {
+        const PW::PlayerBody& b = *world.Get<PW::PlayerBody>(id);
+        const PW::PlayerCombat& c = *world.Get<PW::PlayerCombat>(id);
+        std::cout << at << user << " body=" << Float(b.feet.x) << "," << Float(b.feet.y) << "," << Float(b.feet.z) << ","
+                  << Float(b.verticalVelocity) << "," << Float(b.yaw) << "," << Float(b.pitch) << "," << int{b.grounded} << ","
+                  << int{b.crouched} << " life=" << c.hp << "," << int(c.life) << "," << c.lives << "," << c.lifeTick << ","
+                  << c.respawnTick << "," << c.lastShotTick << "," << c.shots << "\n";
+        if (const PW::ShotRecord* shot = world.Get<PW::ShotRecord>(id)) {
+            std::cout << at << user << " shot=" << shot->tick << "," << int(shot->kind) << "," << Named(world, shot->target) << ","
+                      << int(shot->part) << "," << shot->damage << "," << Float(shot->distance) << "\n";
+        }
+        if (const PW::HitRecord* hit = world.Get<PW::HitRecord>(id)) {
+            std::cout << at << user << " hit=" << hit->tick << "," << hit->hits << "," << Named(world, hit->attacker) << "," << int(hit->part)
+                      << "\n";
+        }
+        if (client && user != local->userId) continue;
+        const std::optional<Held> held = HeldOf(world, id);
+        Loaded& loaded = LoadedByPlayer()[label + "/" + std::to_string(user)];
+        // A reload that ended in this life put in the capacity less the rounds it began with (last's: no shot while
+        // reloading). Its end and a death both clear reloadEndTick: it ended when the player is alive after the step, or
+        // when the step loaded rounds or fired (a shot needs the reload done) before a death later in the step.
+        if (held && loaded.last && loaded.last->reloadEndTick != 0 && held->reloadEndTick == 0 && c.lives == loaded.lives &&
+            (c.life == sim::LifeState::Alive || held->rounds > loaded.last->rounds || c.shots > loaded.shots)) {
+            loaded.rounds += held->capacity - loaded.last->rounds;
+        }
+        loaded.last = held;
+        loaded.lives = c.lives;
+        loaded.shots = c.shots;
+        if (held) {
+            std::cout << at << user << " held=" << held->rounds << "," << held->nextShotTick << "," << held->reloadEndTick;
+        } else {
+            std::cout << at << user << " held=none";
+        }
+        std::cout << " loaded=" << loaded.rounds << "\n";
+        std::cout << at << user << " " << ReserveText(world, id) << "\n";
+    }
+}
+
 PW::PlayerInput Input(const float forward, const float right, const float yaw, const float pitch = 0.0F) {
     PW::PlayerInput input;
     input.present = 1;
@@ -243,6 +376,8 @@ struct Lone {
     std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
     std::unique_ptr<O::Product> product;
     K::EntityId next = 5'000'001;
+    // The players' items: ids of their own, so the players' ids stay what they were before players carried items.
+    K::EntityId nextItem = 6'000'001;
     std::string label;
 
     Lone(std::string name, std::shared_ptr<const PW::GameContent> content) : label(std::move(name)) {
@@ -267,10 +402,9 @@ struct Lone {
         PW::PlayerBody body;
         body.feet = feet;
         body.yaw = yaw;
-        const sim::CombatRules rules;
+        const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         PW::PlayerCombat combat;
-        combat.hp = rules.maximumHp;
-        combat.ammo = rules.magazineCapacity;
+        combat.hp = rules.stats.maximumHp;
         World().Insert(id, body);
         World().Insert(id, combat);
         World().Insert(id, PW::ShotRecord{});
@@ -278,6 +412,10 @@ struct Lone {
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
+        const std::vector<PW::CarriedItem> loadout = Loadout();
+        const PW::CarriedPlan plan = PW::PlanCarried(rules, id, loadout);
+        Must(plan.refused.empty(), label + ": the loadout is refused");
+        PW::PutCarried(World(), id, plan, nextItem);
         return id;
     }
     void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }
@@ -287,9 +425,15 @@ struct Lone {
             *clock += std::chrono::milliseconds(16);
             std::cout << label << " t=" << TickOf(World()) << " d=" << DigestOf(World()) << "\n";
             PrintInputs(label, World());
+            PrintResults(label, World());
         }
     }
     const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
+    Held Weapon(const K::EntityId id) {
+        const std::optional<Held> held = HeldOf(World(), id);
+        Must(held.has_value(), label + ": a player holds no weapon");
+        return *held;
+    }
     const PW::PlayerBody& Body(const K::EntityId id) { return *World().Get<PW::PlayerBody>(id); }
 };
 
@@ -330,7 +474,7 @@ void PlayLone(Coverage& coverage) {
     bool died = false;
     std::uint32_t livesAtKill = 0;
     std::uint64_t respawn = 0;
-    for (int round = 0; round < 40 && lone.Combat(a).ammo > 0; ++round) {
+    for (int round = 0; round < 40 && lone.Weapon(a).rounds > 0; ++round) {
         lone.Steer(a, Pressed(chest, false, true, false));
         lone.Run(1);
         coverage.Shot(*lone.World().Get<PW::ShotRecord>(a));
@@ -343,13 +487,13 @@ void PlayLone(Coverage& coverage) {
         lone.Steer(a, chest);
         lone.Run(11);
     }
-    if (lone.Combat(a).ammo == 0) coverage.Note("empty");
+    if (lone.Weapon(a).rounds == 0) coverage.Note("empty");
     lone.Steer(a, Pressed(chest, false, false, true));
     lone.Run(1);
     lone.Steer(a, chest);
-    const std::uint64_t reloadEnd = lone.Combat(a).reloadEndTick;
+    const std::uint64_t reloadEnd = lone.Weapon(a).reloadEndTick;
     while (reloadEnd != 0 && TickOf(lone.World()) < reloadEnd + 2) lone.Run(1);
-    if (reloadEnd != 0 && lone.Combat(a).ammo == sim::CombatRules{}.magazineCapacity) coverage.Note("reload");
+    if (reloadEnd != 0 && lone.Weapon(a).rounds == lone.Weapon(a).capacity) coverage.Note("reload");
     lone.Steer(a, Input(0, 0, 1.0F));
     while (died && TickOf(lone.World()) < respawn + 4) lone.Run(1);
     lone.Run(4);
@@ -383,7 +527,7 @@ void PlayFall(Coverage& coverage) {
         lone.Steer(id, Input(0, 0, 0));
         lone.Run(64 * 3);
         const PW::PlayerCombat& combat = lone.Combat(id);
-        if (combat.life == sim::LifeState::Alive && combat.hp < sim::CombatRules{}.maximumHp) coverage.Note("landing");
+        if (combat.life == sim::LifeState::Alive && combat.hp < lone.World().Resource<PW::GameRules>()->stats.maximumHp) coverage.Note("landing");
     }
 }
 
@@ -443,7 +587,8 @@ struct Net {
             net.admission = PW::SeatAdmission(seats);
             description.options.Set(net);
             ReadShippedMaps(description);
-            description.worlds.push_back(Stepped(PW::MatchWorld({.content = Shipped(), .arena = 0, .seats = seats, .expectUsers = {1, 2}})));
+            description.worlds.push_back(Stepped(
+                PW::MatchWorld({.content = Shipped(), .arena = 0, .seats = seats, .expectUsers = {1, 2}, .carried = CarryLoadout({1, 2})})));
             match = Build(std::move(description));
         }
         for (int i = 0; i < 2; ++i) {
@@ -486,6 +631,8 @@ struct Net {
         std::cout << "\n";
         PrintInputs("net m", Match());
         for (std::size_t i = 0; i < clients.size(); ++i) PrintInputs("net c" + std::to_string(i + 1), Client(i));
+        PrintResults("net m", Match());
+        for (std::size_t i = 0; i < clients.size(); ++i) PrintResults("net c" + std::to_string(i + 1), Client(i));
     }
     void Frames(const int n, const std::vector<std::optional<PW::PlayerInput>>& inputs = {}) {
         for (int i = 0; i < n; ++i) Frame(inputs);
@@ -558,7 +705,7 @@ void PlayLocal(Coverage& coverage, const bool report) {
     O::ProductDescription description;
     description.name = "pvp-solo";
     ReadShippedMaps(description);
-    description.worlds.push_back(Stepped(PW::LocalWorld({.content = Shipped(), .arena = 0, .localUser = 9, .spawn = 1})));
+    description.worlds.push_back(Stepped(PW::LocalWorld({.content = Shipped(), .arena = 0, .localUser = 9, .spawn = 1, .carried = CarryLoadout({9})})));
     auto product = Build(std::move(description));
     K::World& world = GameWorld(*product);
     if (report) {
@@ -570,6 +717,7 @@ void PlayLocal(Coverage& coverage, const bool report) {
         Must(static_cast<bool>(product->RunFrame()), "local: a frame failed");
         std::cout << "local t=" << TickOf(world) << " d=" << DigestOf(world) << "\n";
         PrintInputs("local", world);
+        PrintResults("local", world);
     };
     frame();
     const K::EntityId player = PlayerOf(world, 9);
