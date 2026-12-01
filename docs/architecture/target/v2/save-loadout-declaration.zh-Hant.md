@@ -731,7 +731,7 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
 - **commit**：`0a8822ca`（實作、`[nc-…]` 9 件、突變 `nc-` 14 件）→ `05eb11b2`（局部純粹 Code Review 的修正）。動到的檔只在核准的三處（`engine/modules/net/**`、`tests/common/net/**`、`net_mutations.json`），沒有碰到第 11 節的停止條件。
 - **本機**（Intel Mac，`test` preset）：`gyo_net_tests` 155／155（新的 9 件＋既有 146 件）；建置沒有警告。
 - **突變**：`nc-` 16／16 被殺（`05eb11b2` 上；`0a8822ca` 上 14／14）。證據：主 checkout `build/evidence/gyo2-save-loadout/step1-mutations-nc.log`、`step1-mutations-nc-r2.log`。**Linux 主機（192.168.3.20）的 SSH 拒絕連線（port 22 Connection refused）**，沒去動主機設定，突變改在本機跑。
-- **L1**：還沒跑（PR 是 draft，`pull_request` 的 L1 會 skip；要手動 dispatch，照主會話的安排）。
+- **L1**：手動 dispatch run `46567871261`（head `7f8b9ef5`）。第 1 次 windows-x64 在 configure 下載第三方 `libunibreak` 時 HTTP 618 失敗（下載問題，不是程式）；`gh run rerun --failed` 第 2 次：linux-x64、windows-x64、macos-arm64 三個 `L1 /` job 都 success，CI gate success。
 - **和第 5.2 節字面的偏離**（都在 net 範圍內、都是審查後的修正）：
   1. Client 訊息走**自己的** Ordered Reliable 通道（`kClientMessageChannel = 2`；`NetModule.cpp` 的通道清單多一條，優先度低於複製的可靠通道），不和 `Confirm`、`Resync` 共用佇列。理由見下表 S1。
   2. 伺服器在 `Main`／`First`（`ReceiveNet` 之後）由 `ReceiveClientMessages` 讀，同一幀的 `PreUpdate` 交給 World（原本放在 `ReplicateOut`，要晚一幀）。
