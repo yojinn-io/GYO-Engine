@@ -67,12 +67,12 @@ inline void HashValue(GYO::Kernel::Hasher&, const EntryCarried&) {}
 // ClientStart::afterSplash; else to the lobby), and the connection the game had when it began in the game (its Match,
 // the entry's address; none at the start: the entry's address is read).
 struct ResumeState final {
-    SaveEntry entry;
+    SaveEntry entry{};
     std::int64_t spent = 0;
-    std::optional<std::int64_t> lastAttempt;
+    std::optional<std::int64_t> lastAttempt{};
     std::uint64_t attempts = 0;
     bool atStart = false;
-    std::optional<GYO::Engine::Net::NetConnectTarget> connect;
+    std::optional<GYO::Engine::Net::NetConnectTarget> connect{};
 };
 
 // What an attempt's connection that ended says of the game (disconnect-keep-seat declaration 4.7's table): it is
