@@ -263,24 +263,37 @@ TEST_CASE("world: a select of the slot in hand, an empty slot, a slot of no weap
     }
 }
 
-TEST_CASE("world: a select during a change, or before the weapon taken out is ready, changes nothing") {
-    SwitchMatch match(ModeOf("core_pvp"));
-    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, Both());
-    match.Steer(a, Selecting(2));
-    match.Run(1);
-    const std::uint64_t began = match.Now();
-    match.Steer(a, Selecting(1));
-    match.Run(3);
-    CHECK_MESSAGE(match.Active(a).target == 2U, "[ws-busy] putting away");
-    match.RunTo(began + Ticks(0.367) + 2);
-    CHECK_MESSAGE(match.Active(a).slot == 2U, "[ws-busy] taking out");
-    CHECK_MESSAGE(match.Active(a).target == 0U, "[ws-busy] taking out: no change");
-    match.RunTo(match.Active(a).readyTick - 1);
-    CHECK_MESSAGE(match.Active(a).slot == 2U, "[ws-busy] still the AK");
-    CHECK_MESSAGE(match.Active(a).target == 0U, "[ws-busy] still no change");
-    // Ready: the held select now changes.
-    match.Run(1);
-    CHECK_MESSAGE(match.Active(a).target == 1U, "[ws-busy] ready: the select acts");
+TEST_CASE("world: a select while the weapon in hand is put away changes nothing; one while the next is taken out changes again") {
+    for (const std::string& mode : kModes) {
+        CAPTURE(mode);
+        SwitchMatch match(ModeOf(mode));
+        const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, Both());
+        match.Steer(a, Selecting(2));
+        match.Run(1);
+        const std::uint64_t began = match.Now();
+        // Putting the Nailer away: a select of slot 1 is not heard.
+        match.Steer(a, Selecting(1));
+        match.Run(3);
+        CHECK_MESSAGE(match.Active(a).target == 2U, "[ws-busy] putting away: no other change");
+        match.Steer(a, Input());
+        match.RunTo(began + Ticks(RulesOf("nailer_v2").hideSeconds));
+        REQUIRE(match.Active(a).slot == 2U);
+        REQUIRE(match.Now() < match.Active(a).readyTick);
+        // Taking the AK out: the select of slot 1 starts another change at once (the AK, half out, is put away).
+        match.Steer(a, Selecting(1));
+        match.Run(1);
+        const std::uint64_t again = match.Now();
+        CHECK_MESSAGE(match.Active(a).target == 1U, "[ws-draw-interrupt] taking out: the select changes again");
+        CHECK_MESSAGE(match.Active(a).since == again, "[ws-draw-interrupt] from this step");
+        CHECK(match.Active(a).slot == 2U);
+        // No shot meanwhile; the Nailer back in hand after the AK's put-away and the Nailer's take-out.
+        match.Steer(a, Pressing(PW::kPressFire));
+        match.RunTo(again + Ticks(RulesOf("patchwood_ak").hideSeconds) + Ticks(RulesOf("nailer_v2").drawSeconds) - 1);
+        CHECK_MESSAGE(match.Combat(a).shots == 0U, "[ws-draw-interrupt] no shot while changing");
+        CHECK_MESSAGE(match.Active(a).slot == 1U, "[ws-draw-interrupt] the Nailer in hand");
+        match.Run(1);
+        CHECK_MESSAGE(match.Combat(a).shots == 1U, "[ws-draw-interrupt] ready at its tick");
+    }
 }
 
 TEST_CASE("world: an automatic weapon fires on its cooldown while Fire is held; the Nailer fires once for a press, held or not") {
