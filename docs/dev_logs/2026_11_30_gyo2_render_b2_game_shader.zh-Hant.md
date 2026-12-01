@@ -38,6 +38,19 @@ Owner：渲染管線線 B2 的卡片。分支 `claude/gyo2-render-b2`（從 `gyo
 - Design Invariant 的編號撞號：B4 先合併、用了 RD-17、RD-18，B2 的改成 RD-19、RD-20（宣告第 18.11 節第 14 點）。本文上面的 RD-17、RD-18 已照新號改寫。
 - 驗證（merge `fd822d1b`）：Linux 主機 gcc-14（`ci-linux`，增量建置 156 步、含 merge 動到的全部檔）編譯器的 `warning:` 0（log 裡只有 SDL3 的 CMake policy 警告，既有、第三方）——上一輪完整建置也是 0，警告數沒有增加；`ctest -L "cpu|shader"` 276/276；`ctest -L gpu`（Lavapipe `llvmpipe (LLVM 20.1.2, 256 bits)`、Xvfb）15/15（多了 B4 的 `sdl_gpu.lighting`）。這台 Mac（Metal）：`sdl_gpu.pass2d`、`pass3d`、`targets`、`phases`、`hdr`、`material`、`lighting`、`game_shader`、`shader_data`、`timing`、`shader_content` 11/11，建置的 `warning:` 0。log 在 `build/evidence/v8-arch-gyo2-render-b2/after-b4/`。
 
+## 修訂 3：S-5 選 B（2026-12-01，宣告第 18.13 節）
+
+- 決定：使用者 2026-12-01 對 S-5 選 B（「選 B」，HANDOFF `v8-arch-gyo2-render-b2-s5`）；卡片寫宣告修訂 3（head `99f99aa2`），使用者重新核准（「照建議」，含卡片多判的「sampler 數不存」，HANDOFF `v8-arch-gyo2-render-b2-s5-approved`）。
+- 做了什麼（`a54d234a`）：`ShaderData` 的參數、參數大小、貼圖名字只存一份（審查後收成 `ShaderLayout`），variant 只留資源數與碼；檔 version 2，sampler 數不寫、loader 以名字數填，version 1 回 `UnknownVersion`；loader 拿掉兩個 variant 的比對與名字數＝sampler 數的比對；處理器寫一份 layout，`sdl_gpu` 的登記 VERSION 2；`PackParameters` 收 layout。
+- 實作時多出來的（宣告第 18.13.5 節，交使用者合併前看）：反射只看實際讀的變數（和 shadercross 的資源數一致——實測 `process_variants_differ` 的 encoded variant 得 1 個名字、0 個 sampler）；處理器檢查 sampler 數＝名字數；審查後加「貼圖 binding 從 t0 連續」（設計審查 Blocker）。
+- 算力：Linux 主機連不上，使用者決定改在 Mac 跑（HANDOFF `v8-arch-gyo2-b2-mac-instead-of-linux`）。**gcc-14 的建置與警告數、Lavapipe 的 GPU 測試由 L1 的 linux-x64 列驗**，本機沒有跑。
+- 改判定的檢證（Opus／high，實際資料）：舊工具產出的 version 1 檔（`test_material_tint.shader`，檔頭 `01 00 00 00`）放進測試目錄，`sdl_gpu.shader_data` 以「a shader file version this loader does not read: … 1」拒絕；兩個 variant 參數不同的來源在處理器失敗（`process_variants_differ`）；有兩張貼圖的測試 shader 讀回 samplers 2，Metal 的 GPU 測試照舊通過。證據 `build/evidence/v8-arch-gyo2-render-b2/s5-v2/`。
+- 驗證（這台 Mac，AppleClang）：完整建置編譯器警告 0（`ld: warning: ignoring duplicate libraries` 4 個是既有的、gyo2 的 L1 也有）；`ctest -L "cpu|shader"` 277/277；主機工具 `-L shader` 8/8（新 `process_texture_gap`、`process_samplers_differ`）；Metal `sdl_gpu.*` 11/11。
+- 突變（D184，Mac）：`a54d234a` 的範圍——`shader_asset` 20/20、`material` 4/4（`mt-shaders-*`，殺它們的 `render.data` 案改了）；審查修正 `f993eda0` 之後 `shader_asset` 再全跑 20/20。共 **44/44 killed**。
+- 審查（只看差分 `b9ec264a..a54d234a`）：設計審查 Opus 5.5／high：Blocker 1、Should 2、Nit 4；純粹 Code Review Fable 5.2／high：中 3、低 5、沒有 bug。處理見宣告第 18.13.5 節的表；記憶體裡的 sampler 數（A 維持／B 照檔案的形狀）交使用者。
+- 規則對照：S-5 本身——該抓到的是 `gyo2-mechanism-not-conservative`、`no-shit-mountain`，實際由審查抓到（HANDOFF 已記）。binding 缺口——反射改法是實作者加的、自己的檢證沒想到 binding 保留，由設計審查抓到。
+- L1：（推上去之後補）。
+
 ## L1
 
 - `84ba7393` 的 run 46432768670：推 merge 時被 concurrency 取消（cancelled），沒有結果。
