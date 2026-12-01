@@ -1440,9 +1440,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     authority.Component<Magazine>("Magazine");
     authority.Component<WeaponTiming>("WeaponTiming");
     authority.Component<Stack>("Stack");
-    // An item on the ground (inventory-i2 declaration 4.3): changed only by the authority, never rolled back.
-    authority.Component<OnGround>("OnGround", {.rollback = A::RollbackChoice::NoRollback});
     authority.Component<ItemIn>("ItemIn", {.rollback = A::RollbackChoice::NoRollback});
+    // An item on the ground (inventory-i2 declaration 4.3): changed only by the authority, never rolled back. Registered
+    // after the core's other decision data, so their places in the digest do not move.
+    authority.Component<OnGround>("OnGround", {.rollback = A::RollbackChoice::NoRollback});
     r.Component<Owner>({.name = "Owner"});
     r.Component<PlayerMotion>({.name = "PlayerMotion"});
     r.Component<Shootable>({.name = "Shootable"});

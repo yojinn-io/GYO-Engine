@@ -4255,8 +4255,8 @@
     "interact-door-declaration 2.3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Interaction.cpp",
-   "find": "    auto hit = P::CastRay(walls, ray, reach);",
-   "replace": "    auto hit = P::CastRay(walls, ray, reach * 10.0F);",
+   "find": "        auto found = FindInteraction(colliders, targets, reaches, *rules, *players.Get<PlayerBody>(actor), reach->reach);",
+   "replace": "        auto found = FindInteraction(colliders, targets, reaches, *rules, *players.Get<PlayerBody>(actor), reach->reach * 10.0F);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction*",
    "expect": "pvp-interact-reach"
@@ -4268,8 +4268,8 @@
     "interact-door-declaration 2.3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Interaction.cpp",
-   "find": "    auto hit = P::CastRay(walls, ray, reach);",
-   "replace": "    auto hit = P::CastRay(walls, ray, reach, [&](const K::EntityId e) { return targets.Contains(e); });",
+   "find": "    auto hit = P::CastRay(colliders, ray, farthest);",
+   "replace": "    auto hit = P::CastRay(colliders, ray, farthest, [&](const K::EntityId e) { return targets.Contains(e); });",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction*",
    "expect": "pvp-interact-wall"
@@ -4985,8 +4985,8 @@
     "interact-door-declaration 5, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (arena->scene) {",
-   "replace": "        if (false) {",
+   "find": "        if (const std::optional<std::string>& relative = content.arenas[a].scene) {",
+   "replace": "        if (const std::optional<std::string>& relative = content.arenas[a].scene; false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: an arena whose scene*",
    "expect": "pvp-scene-missing"
