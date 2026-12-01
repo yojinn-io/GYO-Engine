@@ -22,7 +22,7 @@ Owner：Kernel 線（GYO2 主會話開的任務卡）。分支 `claude/gyo2-main
 - 本機（macOS x86_64，`core` preset）：`world_inspection.*` 6 個 ctest（doctest 12 案）與 `naming.guard`、`naming.guard_selftest` 通過。中途一次 `naming.guard` 失敗：純粹審查建議在 `Inspect.hpp` 前置宣告 `Orchestration::WorldSetup`，守衛 N1 不准在別的單位目錄打開那個 namespace，改回 include。
 - Linux 主機（gcc-14，`ci-linux` preset，`~/Workspace/world-inspection`）：全部建置，`ctest -L "cpu|shader"` 283／283（head `ee1f34dc`）；新檔無警告（第一次建置時 gcc 有兩個 `-Wmissing-field-initializers`，`e032a0dc` 修掉）。
 - 突變（Linux）：7／7 killed（`ee1f34dc`）。第一次跑（`e032a0dc`）`wi-installed-not-asked` 是 wrong_failure：expect 寫了整行，CMake 把 `message(FATAL_ERROR)` 的長訊息折行，對不上；縮短後 killed。
-- L1：dispatch run 46638816511（head `ee1f34dc`）：linux-x64、windows-x64 success；macos-arm64 第一次在「Provision the pinned toolchain」下載時網路錯誤（「The request message was already sent」，還沒到建置），重跑失敗的 job，結果見 PR 的回報。
+- L1：dispatch run 46638816511（head `ee1f34dc`）：linux-x64、windows-x64 success；macos-arm64 第一次在「Provision the pinned toolchain」下載時網路錯誤（「The request message was already sent」，還沒到建置），重跑失敗的 job 後 success；CI gate success。三平台的 golden（文字）一致，gcc-14 由 linux-x64 與 Linux 主機驗、MSVC 由 windows-x64 驗。
 - 證據在主 checkout `build/evidence/gyo2-maintenance-channel-module/`（`mutations.log`、`mutations2.log`、`full-L_cpu+shader.junit.xml`、`linux-ctest-tail.log`、三份審查的 transcript）。
 
 ## 審查
