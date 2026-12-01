@@ -4,6 +4,7 @@
 #include "client/InteractionView.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
+#include "object_fps_pvp/client/HitMarks.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
 #include "client/Pages.hpp"
@@ -319,6 +320,8 @@ struct ClientCharacters final {
     std::optional<WT::Nanoseconds> recoilAt;
     // This frame's middle of each shown player's head hit shape (PoseCharacters): where its label stands.
     std::map<K::EntityId, Math::Vec3> heads;
+    // This frame's hit shapes of every shown player, as drawn (PoseCharacters): what the crosshair rests on.
+    std::vector<AimShape> shapes;
 };
 void HashValue(K::Hasher&, const ClientCharacters&) {}
 
@@ -353,8 +356,10 @@ struct ClientHud final {
     present::LocalHitFeedback feedback;
     // This frame's hit feedback (ShowHud samples it; PlaceCamera shakes the camera by it).
     present::HitFeedbackSample sample;
-    // The own shots' hit marker (ShowHud observes the own ShotRecord).
+    // The own shots' hit marker (ShowHud observes the own ShotRecord), and the shot it marks (asked whether it killed
+    // until its marker goes, though newer shots come).
     present::HitMarker marker;
+    std::optional<PW::ShotRecord> marked;
 };
 void HashValue(K::Hasher&, const ClientHud&) {}
 
@@ -396,6 +401,14 @@ struct OwnHits final {
     std::map<K::EntityId, double> last;
 };
 void HashValue(K::Hasher&, const OwnHits&) {}
+
+// The labels' names as the crosshair shows them: the one thing with a label it last rested on, and when (ActiveTime
+// seconds; it is still resting there while that is now). One at a time: aiming at another lets the last one go.
+struct AimedName final {
+    K::EntityId target = 0;
+    std::optional<double> last;
+};
+void HashValue(K::Hasher&, const AimedName&) {}
 
 // The Product's submitter (ConfigureClient).
 struct SoundPort final {
@@ -512,7 +525,7 @@ R::Shape2d HitMarkerShape(const present::HitFeedbackSettings::HitMarker& marker,
     R::Shape2d shape;
     if (sample.alpha <= 0.0F) return shape;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    const auto& rgb = sample.head ? marker.headColor : marker.color;
+    const auto& rgb = sample.kill ? marker.kill.color : sample.head ? marker.headColor : marker.color;
     const R::Color8 color{byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), byte(sample.alpha)};
     const float inner = marker.gapPixels / std::numbers::sqrt2_v<float>;
     const float outer = (marker.gapPixels + marker.lengthPixels) / std::numbers::sqrt2_v<float>;
@@ -853,9 +866,11 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     // Each shown player's pose this frame.
     std::map<K::EntityId, std::vector<Math::Matrix4>> modelSpace;
     std::map<K::EntityId, const PW::PlayerBody*> bodies;
+    std::set<K::EntityId> living;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
                         const PW::HitRecord& hits) {
         if (owner.userId == user->userId) return;
+        if (combat.life == sim::LifeState::Alive) living.insert(id);
         sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(helds.Get<HeldView>(id)), seen, step);
         input.seconds = shownTick * static_cast<double>(step) / 1e9;
         sim::Locomotion& locomotion = characters->locomotion[id];
@@ -866,14 +881,14 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         character::ModelSpace(rig, local, modelSpace[id]);
         bodies[id] = &body;
     });
-    // The heads, from the same pose (the hit shapes the Match judges a head shot on: port inventory PV2).
+    // The hit shapes, from the same pose (the shapes the Match judges a shot on: port inventory PV2): the head's middle
+    // for the label, a living player's every shape for the crosshair (a shot passes the dead: JudgeShots).
     characters->heads.clear();
+    characters->shapes.clear();
     for (const auto& [id, nodes] : modelSpace) {
         for (const character::HitShape& shape : character::PlaceHitShapes(rig, nodes, bodies[id]->feet, bodies[id]->yaw)) {
-            if (shape.part == sim::HitPart::Head) {
-                characters->heads[id] = (shape.a + shape.b) * 0.5F;
-                break;
-            }
+            if (shape.part == sim::HitPart::Head) characters->heads.try_emplace(id, (shape.a + shape.b) * 0.5F);
+            if (living.count(id) != 0) characters->shapes.push_back(AimShape{shape.a, shape.b, shape.radius, id});
         }
     }
     for (auto it = characters->locomotion.begin(); it != characters->locomotion.end();) {
@@ -1098,8 +1113,9 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
                         K::Res<ClientScreen> screen,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>,
                                  K::Read<PW::ShotRecord>> players,
-                        K::Query<K::Read<HeldView>> helds, K::Res<InteractionPrompt> prompt, K::Query<K::Write<R::Sprite>> sprites, K::Query<K::Write<R::Shape2d>> shapes,
-                        K::ResMut<ClientHud> hud) {
+                        K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> victims,
+                        K::Query<K::Read<PW::TargetState>> targets, K::Res<InteractionPrompt> prompt, K::Query<K::Write<R::Sprite>> sprites,
+                        K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
     ClientHud& h = hud.Get();
     if (!h.font) {
         if (const TX::FontData* font = view->Get(assets->font)) {
@@ -1114,12 +1130,14 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     const PW::HitRecord* hits = nullptr;
     const PW::ShotRecord* shot = nullptr;
     const HeldView* held = nullptr;
+    K::EntityId ownId = 0;
     std::optional<Math::Vec3> attacker;
     std::map<K::EntityId, Math::Vec3> feet;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& b, const PW::PlayerCombat& c,
                         const PW::HitRecord& r, const PW::ShotRecord& s) {
         feet[id] = b.feet;
         if (owner.userId != user->userId) return;
+        ownId = id;
         body = &b;
         combat = &c;
         hits = &r;
@@ -1136,7 +1154,13 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     h.sample = feedback;
     // A hit on what a shot answers for is marked: the shot named it (a player, or a Shootable: overhead-ui declaration
     // 3.5), as the labels' bars count it (NoteOwnHits).
-    if (shot != nullptr) h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now);
+    if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now)) h.marked = *shot;
+    // A kill turns it red (overhead-ui-followup declaration 2.2: K1 (a), from the Match's states, which may come a few
+    // frames after the shot's, after a newer shot too).
+    if (h.marked && KilledBy(ownId, *h.marked, victims.Get<PW::PlayerCombat>(h.marked->target), victims.Get<PW::HitRecord>(h.marked->target),
+                             targets.Get<PW::TargetState>(h.marked->target))) {
+        h.marker.ConfirmKill(h.marked->tick, now, screen->presentation->hitFeedback);
+    }
     if (auto marker = shapes.GetMut<R::Shape2d>(kHitMarker)) {
         marker.Get() = HitMarkerShape(screen->presentation->hitFeedback.hitMarker, h.marker.Sample(now, screen->presentation->hitFeedback));
     }
@@ -1386,6 +1410,25 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
     return {};
 }
 
+// Main/PostUpdate, after the camera Module's update and the transforms' propagation (this frame's camera), before
+// ShowOverheads: what the crosshair rests on this frame (client::AimedAt: the walls, the scene's boxes and the drawn
+// bodies, the nearest). Resting on a thing with a label holds its name; anything else lets the name linger and fade.
+K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> occluders, K::Res<ClientCharacters> characters,
+                         K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Read<T::GlobalTransform>> views,
+                         K::Query<K::Read<Overhead>> labels, K::ResMut<AimedName> aimed) {
+    const C::ComputedCamera* world = cameras.Get<C::ComputedCamera>(kCamera);
+    const T::GlobalTransform* view = views.Get<T::GlobalTransform>(kCamera);
+    if (world == nullptr || view == nullptr) return {};
+    const std::optional<Math::Ray> ray = CrosshairRay(*world, *view);
+    if (!ray) return {};
+    const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), characters->shapes);
+    const Overhead* label = on != 0 ? labels.Get<Overhead>(on) : nullptr;
+    if (label == nullptr || label->label.empty()) return {};
+    aimed->target = on;
+    aimed->last = static_cast<double>(time->elapsed) / 1e9;
+    return {};
+}
+
 // A health bar: its back, and its fill from the left by the fraction (the low colour at or below the low mark).
 R::Shape2d OverheadBar(const present::OverheadSettings& s, const float fraction, const float alpha) {
     R::Shape2d shape;
@@ -1404,10 +1447,12 @@ R::Shape2d OverheadBar(const present::OverheadSettings& s, const float fraction,
 
 // Main/PostUpdate, after the camera Module's update and the transforms' propagation (this frame's cameras): every
 // Overhead's name and bar on the HUD's layer where the world camera sees its anchor (client::PlaceOverhead), its bar's
-// alpha by its policy (present::OverheadBarAlpha); hidden behind the camera, off the picture or behind the walls. Its
+// alpha by its policy (present::OverheadBarAlpha), its name's by the crosshair (present::AimedNameAlpha) and its size by
+// the distance (present::NameScale); hidden behind the camera, off the picture or behind the walls. Its
 // pieces are made for a new one and go with it. Transform and GlobalTransform are written together (no parent): the
 // label is drawn where it is this frame.
-K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime> time, K::Res<OwnHits> hits, K::Res<ClientOccluders> occluders,
+K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime> time, K::Res<OwnHits> hits, K::Res<AimedName> aimed,
+                              K::Res<ClientOccluders> occluders,
                               K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Read<Overhead>> labels,
                               K::Query<K::Read<OverheadPart>, K::Write<R::Sprite>> names,
                               K::Query<K::Read<OverheadPart>, K::Write<R::Shape2d>> bars,
@@ -1428,11 +1473,14 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
     ClientHud& h = hud.Get();
     const double now = static_cast<double>(time->elapsed) / 1e9;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    // Each label's place this frame (none: hidden) and its bar's alpha.
+    // Each label's place this frame (none: hidden), its bar's and its name's alpha, and its name's scale.
     struct Shown final {
         std::optional<Math::Vec2> at;
         float barAlpha = 0.0F;
+        float nameAlpha = 0.0F;
+        float nameScale = 1.0F;
     };
+    const Math::Vec3 eyeAt{eye.matrix.values[12], eye.matrix.values[13], eye.matrix.values[14]};
     std::map<K::EntityId, Shown> shown;
     const Occluders view = occluders->View();
     labels.ForEach([&](const K::EntityId id, const Overhead& label) {
@@ -1440,13 +1488,16 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         const auto last = hits->last.find(id);
         one.barAlpha = present::OverheadBarAlpha(label.bar, label.health, last != hits->last.end() ? std::optional<double>(last->second) : std::nullopt,
                                                  now, s);
-        if (label.label.empty() && one.barAlpha <= 0.0F) return;
+        if (aimed->target == id) one.nameAlpha = present::AimedNameAlpha(aimed->last, now, s);
+        one.nameScale = present::NameScale(Math::Distance(eyeAt, label.anchor), s);
+        if (one.nameAlpha <= 0.0F && one.barAlpha <= 0.0F) return;
         const OverheadPlacement placement = PlaceOverhead(*world, eye, *flat, flatEye, label.anchor, view, id);
         if (const auto* at = std::get_if<Math::Vec2>(&placement)) one.at = *at;
     });
-    const auto put = [&placed](const K::EntityId part, const Math::Vec2 at) {
+    const auto put = [&placed](const K::EntityId part, const Math::Vec2 at, const float scale = 1.0F) {
         T::Transform t;
         t.translation = {std::round(at.x), std::round(at.y), 0.5F};
+        t.scale = {scale, scale, 1.0F};
         if (auto transform = placed.GetMut<T::Transform>(part)) transform.Get() = t;
         if (auto global = placed.GetMut<T::GlobalTransform>(part)) global.Get() = T::GlobalTransform{T::ToMatrix(t)};
     };
@@ -1467,8 +1518,9 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
             cached.text = label.label;
             cached.image = label.label.empty() || !h.font ? nullptr : TextPicture(h, label.label, s.textPixels);
         }
-        const bool visible = found->second.at && cached.image;
-        const R::Color8 color = visible ? R::Color8{byte(s.nameColor[0]), byte(s.nameColor[1]), byte(s.nameColor[2]), 255} : R::Color8{0, 0, 0, 0};
+        const bool visible = found->second.at && cached.image && found->second.nameAlpha > 0.0F;
+        const R::Color8 color = visible ? R::Color8{byte(s.nameColor[0]), byte(s.nameColor[1]), byte(s.nameColor[2]), byte(found->second.nameAlpha)}
+                                        : R::Color8{0, 0, 0, 0};
         const bool same = sprite.Read().color == color &&
                           (visible ? std::get_if<std::shared_ptr<const IM::ImageData>>(&sprite.Read().image) != nullptr &&
                                          *std::get_if<std::shared_ptr<const IM::ImageData>>(&sprite.Read().image) == cached.image
@@ -1482,7 +1534,7 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         if (visible) {
             // Above the bar when the bar shows, else at the anchor.
             const float lift = found->second.barAlpha > 0.0F ? s.barHeightPixels / 2 + s.gapPixels : 0.0F;
-            put(part, *found->second.at + Math::Vec2{0.0F, lift});
+            put(part, *found->second.at + Math::Vec2{0.0F, lift}, found->second.nameScale);
         }
     });
     bars.ForEach([&](const K::EntityId part, const OverheadPart& which, K::Mut<R::Shape2d> shape) {
@@ -2205,6 +2257,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
     r.Resource<OwnHits>({.name = "object_fps_pvp.OwnHits"});
+    r.Resource<AimedName>({.name = "object_fps_pvp.AimedName"});
     r.Component<Overhead>({.name = "object_fps_pvp.Overhead"});
     r.Component<OverheadPart>({.name = "object_fps_pvp.OverheadPart"});
     r.Resource<ClientCharacters>({.name = "object_fps_pvp.ClientCharacters"});
@@ -2261,16 +2314,20 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
     r.AddSystem<&TagPlayerOverheads>(InUpdate("object_fps_pvp.TagPlayerOverheads", {"object_fps_pvp.PoseCharacters", "object_fps_pvp.AddCharacters"}));
     r.AddSystem<&TagTargetOverheads>(InUpdate("object_fps_pvp.TagTargetOverheads"));
-    {
-        K::SystemOptions show;
-        show.name = "object_fps_pvp.ShowOverheads";
+    // After this frame's cameras (the camera Module's update, the transforms' propagation); the names after the aim.
+    const auto afterCameras = [](std::string name, std::vector<std::string> after) {
+        K::SystemOptions options;
+        options.name = std::move(name);
         K::Mount mount;
         mount.schedule = std::string(O::DefaultSchedules::frame);
         mount.stage = std::string(O::DefaultSchedules::postUpdate);
         mount.after = {std::string(C::kUpdateSet), std::string(T::kPropagateSet)};
-        show.mounts.push_back(std::move(mount));
-        r.AddSystem<&ShowOverheads>(std::move(show));
-    }
+        mount.after.insert(mount.after.end(), after.begin(), after.end());
+        options.mounts.push_back(std::move(mount));
+        return options;
+    };
+    r.AddSystem<&AimNames>(afterCameras("object_fps_pvp.AimNames", {}));
+    r.AddSystem<&ShowOverheads>(afterCameras("object_fps_pvp.ShowOverheads", {"object_fps_pvp.AimNames"}));
     r.AddSystem<&LeaveOnEnd>(InUpdate("object_fps_pvp.LeaveOnEnd"));
     r.AddSystem<&TrackReadiness>(InUpdate("object_fps_pvp.TrackReadiness", {"object_fps_pvp.RequestAssets", "object_fps_pvp.ShowArena"}));
     r.AddSystem<&RevealUnderCover>(InUpdate("object_fps_pvp.RevealUnderCover", {"object_fps_pvp.TrackReadiness"}));
@@ -2330,6 +2387,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(std::move(sound));
         world.SetResource(ClientOccluders{});
         world.SetResource(OwnHits{});
+        world.SetResource(AimedName{});
         // The world camera.
         C::PerspectiveProjection perspective;
         perspective.verticalFov = kVerticalFov;
