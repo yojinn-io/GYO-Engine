@@ -96,9 +96,16 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
   - 突變（D184：這一輪的改動與合併時解的衝突、被改的測試、新加的一條 `pvp-ws-training-ak-not-placed`）：5／5 killed（`mutant-selection3.txt`、主機的 `mutations-linux.log`）。
   - L1：`eb5cf68b`（run 46653228497）linux-x64、macos-arm64、windows-x64 success，CI gate success。
 
+## 拔槍途中可以換（`v8-arch-gyo2-weapon-switch-draw-interrupt`）
+
+- 使用者原話「拔槍途中可以換」：拔槍期間 `select` 指到另一個有武器的格，就從那一步開始收起正在拔的那把、再拔新的；收槍期間仍然不理。宣告第 4.2 節規則 4 與第 0.6 節加註。
+- 照 AGENTS §2.5：先把 `[ws-busy]` 的案例改成新規則（「收槍時的 select 不理；拔槍時的 select 會再換」，兩個模式各跑），修前在 Linux 失敗（`build/evidence/gyo2-weapon-switch/linux/repro-draw-interrupt-before.txt`：`target 0 == 1`），再改 `SwitchWeapons` 開始換的條件（`Ready(now)` → `target == 0`）。
+- 突變：`pvp-ws-busy-select` 照新程式更新；新加 `pvp-ws-draw-interrupt-ignored`（拔槍途中的 select 不理）。
+- 驗證：（填）
+
 ## 和宣告不同、或是規則的選擇（給使用者知道）
 
-- 拔槍期間也不理 `select`（宣告第 4.2 節規則 2 只寫收槍期間）：「拿好了」才能再換，測試 `[ws-busy]` 固定了這一點（設計審查 #11）。要不要讓拔槍途中可以再換，由使用者定。
+- 拔槍期間的 `select`：實作時原本不理（設計審查 #11），交使用者後定為 B「拔槍途中可以換」（HANDOFF `v8-arch-gyo2-weapon-switch-draw-interrupt`），見下一節。
 - 撿起：空手撿到武器直接拿在手上、不經收槍拔槍（主會話同意，I2 合併後由 I2 做）。
 - HUD 顯示物品 id（物品定義沒有顯示名；要顯示名得改 S2）。
 

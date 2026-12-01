@@ -6850,15 +6850,15 @@
   },
   {
    "id": "pvp-ws-busy-select",
-   "what": "a select during a change starts another change",
+   "what": "a select while the weapon in hand is put away starts another change",
    "guards": [
     "weapon-switch-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (active.Ready(now) && input.present != 0",
+   "find": "        if (active.target == 0 && input.present != 0",
    "replace": "        if (input.present != 0",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a select during a change*",
+   "cases": "world: a select while*",
    "expect": "ws-busy"
   },
   {
@@ -7003,6 +7003,19 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: the training map's AK*",
    "expect": "ws-pickup-ak"
+  },
+  {
+   "id": "pvp-ws-draw-interrupt-ignored",
+   "what": "a select while the next weapon is taken out is not heard",
+   "guards": [
+    "weapon-switch-declaration 4.2 (v8-arch-gyo2-weapon-switch-draw-interrupt)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (active.target == 0 && input.present != 0",
+   "replace": "        if (active.Ready(now) && input.present != 0",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a select while*",
+   "expect": "ws-draw-interrupt"
   }
  ]
 }

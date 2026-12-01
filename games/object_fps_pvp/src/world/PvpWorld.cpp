@@ -533,8 +533,8 @@ void Fire(WeaponTiming& timing, PlayerCombat& combat, const sim::WeaponRules& we
 }
 
 // Both ends (the Client predicts its own player): a living player changes weapons (weapon-switch declaration 4.2). A
-// change begins when the player is not changing, its weapon is ready, and the step's select names another slot that
-// holds a weapon (an empty slot, a slot holding no weapon, the slot in hand or one the character does not have: no
+// change begins when the player is not putting a weapon away (taking one out may be cut short: the user's decision,
+// v8-arch-gyo2-weapon-switch-draw-interrupt), and the step's select names another slot that holds a weapon (an empty slot, a slot holding no weapon, the slot in hand or one the character does not have: no
 // change); the weapon in hand stops its reload (the magazine and the carried rounds untouched). The weapon in hand is
 // put away over its hideSeconds (none in hand: at once); at that step the slot changes and the new weapon is taken out
 // over its drawSeconds (ActiveItem::readyTick). A dead player's change waits; its respawn starts it over (RespawnPlayers).
@@ -548,7 +548,7 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
         const PlayerInput& input = Playable(given, *info, now);
         ActiveItem active = cell.Read();
         const std::optional<Wielded> inHand = WeaponInSlot(*rules, held, items, id, active.slot);
-        if (active.Ready(now) && input.present != 0 && input.select != 0 && input.select != active.slot &&
+        if (active.target == 0 && input.present != 0 && input.select != 0 && input.select != active.slot &&
             WeaponInSlot(*rules, held, items, id, input.select)) {
             active.target = input.select;
             active.since = now;
