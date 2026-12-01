@@ -66,9 +66,9 @@ bool IsClient(Kernel::Res<NetWorldRole> role) { return role->role == NetRole::Cl
 
 namespace {
 
-// The kinds of replication's messages: the first byte of each. Structure, Confirm, ServerMessage, Resync and
-// ClientMessage go on the reliable channel, Values and Inputs on the values channel. After the kind: the server World's
-// generation and the client's resync epoch (u32 each).
+// The kinds of replication's messages: the first byte of each. Structure, Confirm, ServerMessage and Resync go on the
+// reliable channel, Values and Inputs on the values channel, ClientMessage on the client messages' channel. After the
+// kind: the server World's generation and the client's resync epoch (u32 each).
 enum class Kind : std::uint8_t { Structure = 1, Confirm = 2, ServerMessage = 3, Resync = 4, Values = 5, Inputs = 6, ClientMessage = 7 };
 // The operations of a structure update, one per entity, its result at the update's tick against what the client was
 // sent before (net-relationship declaration 6.4, 6.11): Change (components added or taken off), Spawn, Despawn, for a
@@ -220,12 +220,10 @@ bool StructureApplied(const std::optional<std::uint32_t> needed, const std::opti
     return !needed || (applied && *needed <= *applied);
 }
 
-// The client's messages on the reliable channel: confirmations, resyncs and the product's client messages (kept in
-// inbox for DeliverClientMessages), read by the server before it sends. What cannot be read, is of another kind,
-// generation or epoch is dropped and counted on the Peer (D-12).
+// The client's messages on the reliable channel: confirmations and resyncs, read by the server before it sends.
+// What cannot be read, is of another kind, generation or epoch is dropped and counted on the Peer (D-12).
 void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t serverGeneration, ServerHost& server,
-                const std::uint32_t connectionId, const NetRegistry& registry, const Kernel::EntityId peer,
-                const std::uint64_t userId, std::vector<IncomingClientMessage>& inbox) {
+                const std::uint32_t connectionId) {
     while (auto message = connection.Pop(kReliableChannel)) {
         NetReader reader(*message);
         std::uint8_t kind = 0;
@@ -249,8 +247,7 @@ void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t 
             server.SetEpoch(connectionId, epoch); // a later server World's ledger starts with it (R2)
             continue;
         }
-        const bool clientMessage = kind == static_cast<std::uint8_t>(Kind::ClientMessage);
-        if (kind != static_cast<std::uint8_t>(Kind::Confirm) && !clientMessage) {
+        if (kind != static_cast<std::uint8_t>(Kind::Confirm)) {
             DropAt(ledger, ReplicaDrop::Malformed);
             continue;
         }
@@ -260,19 +257,6 @@ void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t 
         }
         if (epoch != ledger.epoch) {
             DropAt(ledger, ReplicaDrop::StaleEpoch);
-            continue;
-        }
-        if (clientMessage) {
-            std::uint16_t wire = 0;
-            std::uint32_t length = 0;
-            std::span<const std::byte> bytes;
-            if (!reader.Value(wire) || wire >= registry.clientMessages.size() || !reader.Value(length) ||
-                !reader.Bytes(length, bytes) || reader.Remaining() != 0) {
-                DropAt(ledger, ReplicaDrop::Malformed);
-                continue;
-            }
-            ++ledger.clientMessagesReceived;
-            inbox.push_back({wire, peer, userId, std::vector<std::byte>(bytes.begin(), bytes.end())});
             continue;
         }
         std::uint32_t count = 0;
@@ -642,8 +626,6 @@ SystemResult ReplicateOut(ReplicaWorld world) {
     std::vector<Candidate> candidates;
     std::vector<std::byte> candidateBytes;
     std::vector<Kernel::EntityId> deferred;
-    // The client messages read this frame, handed to the World by DeliverClientMessages (next PreUpdate).
-    std::vector<IncomingClientMessage> incoming;
 
     for (const auto& [connectionId, peerEntity] : peers) {
         Connection* connection = server->Find(connectionId);
@@ -655,9 +637,7 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             hasLedger = true;
         });
         if (!hasLedger) continue;
-        std::uint64_t userId = 0;
-        (void)world.Read<Peer>(peerEntity, [&](const Peer& kept) { userId = kept.userId; });
-        ReadClient(ledger, *connection, generation, *server, connectionId, *registry, peerEntity, userId, incoming);
+        ReadClient(ledger, *connection, generation, *server, connectionId);
         // What this Peer sees (C-VIS1, C-VIS2): an entity it does not see has no components for it, and a private
         // component only when its PeerVisibility shows it.
         std::optional<PeerVisibility> visibility;
@@ -1007,11 +987,6 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             ledger.lastSentTick = tick;
         }
         (void)world.Modify<PeerLedger>(peerEntity, [&](PeerLedger& kept) { kept = std::move(ledger); });
-    }
-    if (!incoming.empty()) {
-        (void)world.Modify<NetInbox>([&](NetInbox& box) {
-            for (IncomingClientMessage& message : incoming) box.messages.push_back(std::move(message));
-        });
     }
     return {};
 }
@@ -2007,22 +1982,106 @@ SystemResult ReceiveInputs(ReplicaWorld world) {
     return {};
 }
 
-void SendClientMessage(const NetWorldLink& link, NetReplicaState& state, const std::uint16_t wire, std::span<const std::byte> bytes) {
-    ClientSession* client = link.service != nullptr ? link.service->Client() : nullptr;
+// Server, Main/First after ReceiveNet: each Peer's client messages (their own channel), kept by wire id for
+// DeliverClientMessages in this frame's PreUpdate; what cannot be read, is of another kind, server World or client epoch
+// is dropped and counted on the Peer. The payloads DeliverClientMessages could not decode last frame are counted here.
+SystemResult ReceiveClientMessages(ReplicaWorld world) {
+    NetService* service = nullptr;
+    std::shared_ptr<const NetRegistry> registry;
+    std::map<std::uint32_t, Kernel::EntityId> peers;
+    (void)world.Read<NetWorldLink>([&](const NetWorldLink& link) {
+        service = link.service;
+        registry = link.registry;
+        peers = link.peers;
+    });
+    ServerHost* server = service != nullptr ? service->Server() : nullptr;
+    if (server == nullptr || !registry) return {};
+    std::map<Kernel::EntityId, std::uint64_t> undecoded;
+    (void)world.Modify<NetInbox>([&](NetInbox& box) {
+        undecoded.swap(box.undecoded);
+        if (box.byWire.size() < registry->clientMessages.size()) box.byWire.resize(registry->clientMessages.size());
+    });
+    for (const auto& [connectionId, peer] : peers) {
+        Connection* connection = server->Find(connectionId);
+        std::uint64_t userId = 0;
+        (void)world.Read<Peer>(peer, [&](const Peer& kept) { userId = kept.userId; });
+        std::array<std::uint64_t, kReplicaDropCount> dropped{};
+        if (const auto found = undecoded.find(peer); found != undecoded.end()) {
+            dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)] += found->second;
+        }
+        std::uint32_t epoch = 0;
+        (void)world.Read<PeerLedger>(peer, [&](const PeerLedger& ledger) { epoch = ledger.epoch; });
+        std::uint64_t received = 0;
+        std::vector<std::pair<std::uint16_t, IncomingClientMessage>> taken;
+        while (connection != nullptr) {
+            auto message = connection->Pop(kClientMessageChannel);
+            if (!message) break;
+            NetReader reader(*message);
+            std::uint8_t kind = 0;
+            std::uint32_t generation = 0, messageEpoch = 0;
+            std::uint16_t wire = 0;
+            if (!reader.Value(kind) || kind != static_cast<std::uint8_t>(Kind::ClientMessage) || !reader.Value(generation) ||
+                !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size()) {
+                ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];
+                continue;
+            }
+            if (generation != service->Generation()) {
+                ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];
+                continue;
+            }
+            if (messageEpoch != epoch) {
+                ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];
+                continue;
+            }
+            std::span<const std::byte> bytes;
+            (void)reader.Bytes(reader.Remaining(), bytes);
+            taken.emplace_back(wire, IncomingClientMessage{peer, userId, std::vector<std::byte>(bytes.begin(), bytes.end())});
+            ++received;
+        }
+        if (!taken.empty()) {
+            (void)world.Modify<NetInbox>([&](NetInbox& box) {
+                for (auto& [wire, message] : taken) box.byWire[wire].push_back(std::move(message));
+            });
+        }
+        if (received == 0 && dropped == std::array<std::uint64_t, kReplicaDropCount>{}) continue;
+        (void)world.Modify<PeerLedger>(peer, [&](PeerLedger& ledger) {
+            ledger.clientMessagesReceived += received;
+            for (std::size_t i = 0; i < kReplicaDropCount; ++i) ledger.drops[i] += dropped[i];
+        });
+    }
+    return {};
+}
+
+namespace {
+
+// A client's way up: its connection (none: not connected or no Peer yet) and the server World and client epoch its
+// messages are for (small thing 2: the newest generation seen, else the one of the accept).
+struct Uplink {
+    Connection* connection = nullptr;
+    std::uint32_t generation = 0;
+    std::uint32_t epoch = 0;
+};
+Uplink UplinkOf(NetService* service, const Kernel::EntityId peer, const NetReplicaState& state) {
+    ClientSession* client = service != nullptr ? service->Client() : nullptr;
     Connection* connection = client != nullptr && client->State() != ClientState::Disconnected ? client->Transport() : nullptr;
-    if (connection == nullptr || link.clientPeer == 0) {
+    if (connection == nullptr || peer == 0) return {};
+    return {connection, state.generation.value_or(client->Accepted() ? client->Accepted()->worldGeneration : 0), state.epoch};
+}
+
+} // namespace
+
+void SendClientMessage(const NetWorldLink& link, NetReplicaState& state, const std::uint16_t wire, std::span<const std::byte> bytes) {
+    const Uplink up = UplinkOf(link.service, link.clientPeer, state);
+    if (up.connection == nullptr) {
         ++state.clientMessagesUnsent;
         return;
     }
-    // The server World it is for, as the inputs (small thing 2): the newest generation seen, else the accept's.
-    const std::uint32_t generation = state.generation.value_or(client->Accepted() ? client->Accepted()->worldGeneration : 0);
     std::vector<std::byte> body;
     NetWriter writer(body);
-    Head(writer, Kind::ClientMessage, generation, state.epoch);
+    Head(writer, Kind::ClientMessage, up.generation, up.epoch);
     writer.Value(wire);
-    writer.Value(static_cast<std::uint32_t>(bytes.size()));
     writer.Bytes(bytes);
-    if (connection->Send(kReliableChannel, body)) {
+    if (up.connection->Send(kClientMessageChannel, body)) {
         ++state.clientMessagesSent;
     } else {
         ++state.clientMessagesRejected;
@@ -2039,22 +2098,21 @@ SystemResult SendInputs(ReplicaWorld world) {
         registry = link.registry;
         peer = link.clientPeer;
     });
-    ClientSession* client = service != nullptr ? service->Client() : nullptr;
-    Connection* connection = client != nullptr && client->State() != ClientState::Disconnected ? client->Transport() : nullptr;
-    if (connection == nullptr || !registry || peer == 0) return {};
+    if (!registry) return {};
     // One message a tick (D-11).
     const std::uint64_t tick = world.Read<WorldTime::Tick>([](const WorldTime::Tick& t) { return t.value; })->value_or(0);
     bool due = false;
-    // The server World the inputs are for (small thing 2): the newest generation seen, else the one of the accept.
-    std::uint32_t generation = client->Accepted() ? client->Accepted()->worldGeneration : 0;
-    std::uint32_t epoch = 0;
+    Uplink up;
     (void)world.Modify<NetReplicaState>([&](NetReplicaState& state) {
+        up = UplinkOf(service, peer, state);
+        if (up.connection == nullptr) return;
         due = !state.lastInputTick || *state.lastInputTick != tick;
         state.lastInputTick = tick;
-        if (state.generation) generation = *state.generation;
-        epoch = state.epoch;
     });
     if (!due) return {};
+    Connection* connection = up.connection;
+    const std::uint32_t generation = up.generation;
+    const std::uint32_t epoch = up.epoch;
     for (const auto& entry : registry->inputs) {
         std::vector<std::byte> body;
         NetWriter writer(body);

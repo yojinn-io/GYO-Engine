@@ -167,8 +167,9 @@ void NetModule::Configure(Orchestration::ProductSetup& setup) {
     const NetProductOptions* given = setup.Options<NetProductOptions>();
     if (given == nullptr) return; // G-1: no settings, nothing made, no socket opened
     NetProductOptions options = *given;
-    // The transport's channels are the net Module's own: replication's reliable messages, then its values.
-    options.session.transport.channels = {{ChannelKind::OrderedReliable, 1}, {ChannelKind::Unreliable, 0}};
+    // The transport's channels are the net Module's own: replication's reliable messages, its values, then the
+    // product's client messages (their own reliable channel, below the replication's).
+    options.session.transport.channels = {{ChannelKind::OrderedReliable, 1}, {ChannelKind::Unreliable, 0}, {ChannelKind::OrderedReliable, 0}};
     std::shared_ptr<Link> link = options.link;
     // A server listens from the start; a client's socket opens with its first NetConnectTarget (net-connect-target
     // 4.5: a Product whose client Worlds never name a server never opens one).
@@ -228,6 +229,10 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
         inputs.mounts.front().after.push_back("ReceiveNet");
         r.AddSystem<&Detail::ReceiveInputs>(std::move(inputs));
         Detail::MarkOneEnd(setup, "ReceiveInputs", "the net Module fills the Peers' input buffers at the server");
+        Kernel::SystemOptions clientMessages = Detail::MountedAt("ReceiveClientMessages", Orchestration::DefaultSchedules::first);
+        clientMessages.mounts.front().after.push_back("ReceiveNet");
+        r.AddSystem<&Detail::ReceiveClientMessages>(std::move(clientMessages));
+        Detail::MarkOneEnd(setup, "ReceiveClientMessages", "the net Module reads the clients' messages at the server");
     } else {
         r.Resource<NetReplicaState>({.name = "NetReplicaState"});
         r.Message<ServerWorldReplaced>({.name = "ServerWorldReplaced"});

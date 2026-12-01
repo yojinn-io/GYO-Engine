@@ -2115,6 +2115,19 @@
    "expect": "\\[nc\\-arrives\\]"
   },
   {
+   "id": "nc-wrong-channel",
+   "what": "the client sends its messages on the replication's reliable channel",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    if (up.connection->Send(kClientMessageChannel, body)) {",
+   "replace": "    if (up.connection->Send(kReliableChannel, body)) {",
+   "target": "gyo_net_tests",
+   "cases": "client message: what a client writes*",
+   "expect": "\\[nc\\-arrives\\]"
+  },
+  {
    "id": "nc-deliver-not-written",
    "what": "the server does not write FromPeer<M> into its World",
    "guards": [
@@ -2134,8 +2147,8 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/include/engine/net/Replication.hpp",
-   "find": "FromPeer<M> received{it->peer, it->userId, M{}};",
-   "replace": "FromPeer<M> received{0, it->userId, M{}};",
+   "find": "FromPeer<M> received{message.peer, message.userId, M{}};",
+   "replace": "FromPeer<M> received{0, message.userId, M{}};",
    "target": "gyo_net_tests",
    "cases": "client message: what a client writes*",
    "expect": "\\[nc\\-arrives\\] with the Peer"
@@ -2147,8 +2160,8 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/include/engine/net/Replication.hpp",
-   "find": "FromPeer<M> received{it->peer, it->userId, M{}};",
-   "replace": "FromPeer<M> received{it->peer, 0, M{}};",
+   "find": "FromPeer<M> received{message.peer, message.userId, M{}};",
+   "replace": "FromPeer<M> received{message.peer, 0, M{}};",
    "target": "gyo_net_tests",
    "cases": "client message: what a client writes*",
    "expect": "\\[nc\\-arrives\\] with that Peer"
@@ -2212,33 +2225,46 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                !reader.Bytes(length, bytes) || reader.Remaining() != 0) {\n                DropAt(ledger, ReplicaDrop::Malformed);\n",
-   "replace": "                !reader.Bytes(length, bytes) || reader.Remaining() != 0) {\n",
+   "find": "                !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size()) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n",
+   "replace": "                !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size()) {\n",
    "target": "gyo_net_tests",
    "cases": "client message: what the server cannot read*",
    "expect": "\\[nc\\-dropped\\] unreadable"
   },
   {
-   "id": "nc-wire-unchecked",
-   "what": "the server keeps a client message of a wire id no message has",
+   "id": "nc-kind-unchecked",
+   "what": "the server takes another kind on the client messages' channel",
    "guards": [
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "wire >= registry.clientMessages.size() || ",
+   "find": "kind != static_cast<std::uint8_t>(Kind::ClientMessage) || ",
    "replace": "",
    "target": "gyo_net_tests",
    "cases": "client message: what the server cannot read*",
    "expect": "\\[nc\\-dropped\\] unreadable"
   },
   {
-   "id": "nc-codec-malformed-not-counted",
-   "what": "a payload the codec cannot read is not counted on the Peer",
+   "id": "nc-undecoded-not-noted",
+   "what": "a payload M's codec cannot read is not noted",
    "guards": [
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/include/engine/net/Replication.hpp",
-   "find": "            ++ledger.Get().drops[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n",
+   "find": "            ++inbox->undecoded[message.peer];\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "client message: what the server cannot read*",
+   "expect": "\\[nc\\-dropped\\] unreadable"
+  },
+  {
+   "id": "nc-undecoded-not-counted",
+   "what": "the noted undecodable payloads are not counted on the Peer",
+   "guards": [
+    "save-loadout-declaration 5.2, 8.2"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)] += found->second;\n",
    "replace": "",
    "target": "gyo_net_tests",
    "cases": "client message: what the server cannot read*",
@@ -2251,8 +2277,8 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (generation != serverGeneration) {",
-   "replace": "        if (generation != serverGeneration && !clientMessage) {",
+   "find": "            if (generation != service->Generation()) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];\n                continue;\n            }\n            if (messageEpoch",
+   "replace": "            if (messageEpoch",
    "target": "gyo_net_tests",
    "cases": "client message: what the server cannot read*",
    "expect": "\\[nc\\-dropped\\] another server World"
@@ -2264,24 +2290,24 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (epoch != ledger.epoch) {",
-   "replace": "        if (epoch != ledger.epoch && !clientMessage) {",
+   "find": "            if (messageEpoch != epoch) {",
+   "replace": "            if (false) {",
    "target": "gyo_net_tests",
    "cases": "client message: what the server cannot read*",
    "expect": "\\[nc\\-dropped\\] another client epoch"
   },
   {
-   "id": "nc-version-not-raised",
-   "what": "the net protocol version is not raised for the new kind",
+   "id": "nc-types-mixed",
+   "what": "a client message is delivered under every registered type",
    "guards": [
     "save-loadout-declaration 5.2, 8.2"
    ],
-   "file": "engine/modules/net/include/engine/net/Handshake.hpp",
-   "find": "inline constexpr std::uint32_t kNetProtocolVersion = 6;",
-   "replace": "inline constexpr std::uint32_t kNetProtocolVersion = 5;",
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "    taken.swap(inbox->byWire[entry->wire]);",
+   "replace": "    for (auto& bucket : inbox->byWire) for (auto& one : bucket) taken.push_back(one);",
    "target": "gyo_net_tests",
-   "cases": "client message: the net protocol version*",
-   "expect": "\\[nc\\-version\\]"
+   "cases": "client message: two message types*",
+   "expect": "\\[nc\\-two\\-types\\]"
   }
  ]
 }

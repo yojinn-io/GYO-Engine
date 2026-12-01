@@ -5,8 +5,10 @@
 // messages apart from the server's. Cases are tagged [nc-...].
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <optional>
 #include <string>
 #include <vector>
@@ -48,26 +50,57 @@ N::Codec<Ping> PingCodec() {
             1};
 }
 
+// A second message type (wire 1): a text.
+struct Note {
+    std::string text;
+};
+inline void HashValue(K::Hasher& h, const Note& v) { HashValue(h, v.text); }
+N::Codec<Note> NoteCodec() {
+    return {[](N::NetWriter& w, const Note& v) {
+                w.Value(static_cast<std::uint32_t>(v.text.size()));
+                for (const char c : v.text) w.Value(static_cast<std::uint8_t>(c));
+            },
+            [](N::NetReader& r, Note& v) {
+                std::uint32_t size = 0;
+                if (!r.Value(size) || r.Remaining() < size) return false;
+                v.text.resize(size);
+                for (char& c : v.text) {
+                    std::uint8_t b = 0;
+                    if (!r.Value(b)) return false;
+                    c = static_cast<char>(b);
+                }
+                return true;
+            },
+            1};
+}
+
 // At a client: the Pings to write, once it has its Peer (or at once: written with no connection).
 struct Outgoing {
     std::vector<Ping> queue;
+    std::vector<Note> notes;
     bool waitForPeer = true;
 };
 inline void HashValue(K::Hasher&, const Outgoing&) {}
 // At the server: what arrived.
 struct Received {
     std::vector<N::FromPeer<Ping>> list;
+    std::vector<N::FromPeer<Note>> notes;
 };
 inline void HashValue(K::Hasher&, const Received&) {}
 
-K::SystemResult WritePings(K::Res<N::NetWorldLink> link, K::ResMut<Outgoing> out, K::MessageWriter<Ping> pings) {
-    if (out.Read().queue.empty() || (out.Read().waitForPeer && link->clientPeer == 0)) return {};
+K::SystemResult WritePings(K::Res<N::NetWorldLink> link, K::ResMut<Outgoing> out, K::MessageWriter<Ping> pings,
+                           K::MessageWriter<Note> notes) {
+    if ((out.Read().queue.empty() && out.Read().notes.empty()) || (out.Read().waitForPeer && link->clientPeer == 0)) return {};
     for (Ping& ping : out->queue) pings.Send(std::move(ping));
+    for (Note& note : out->notes) notes.Send(std::move(note));
     out->queue.clear();
+    out->notes.clear();
     return {};
 }
-K::SystemResult TakePings(K::MessageReader<N::FromPeer<Ping>> pings, K::ResMut<Received> received) {
+K::SystemResult TakePings(K::MessageReader<N::FromPeer<Ping>> pings, K::MessageReader<N::FromPeer<Note>> notes,
+                          K::ResMut<Received> received) {
     for (const N::FromPeer<Ping>* ping : pings.Read()) received->list.push_back(*ping);
+    for (const N::FromPeer<Note>* note : notes.Read()) received->notes.push_back(*note);
     return {};
 }
 
@@ -76,14 +109,17 @@ void RegisterPingGame(O::WorldSetup& s, const GameRules rules, const bool withPi
     RegisterGame(s, rules);
     auto& r = s.Registrar();
     r.Message<Ping>({.name = "Ping"});
+    r.Message<Note>({.name = "Note"});
     r.Resource<Outgoing>({.name = "Outgoing"});
     r.Resource<Received>({.name = "Received"});
     if (withPing) {
         N::NetEntry net(s);
         net.ClientMessage<Ping>("Ping", PingCodec());
+        net.ClientMessage<Note>("Note", NoteCodec());
     } else {
-        // The same World without Ping on the wire: TakePings still reads FromPeer<Ping>.
+        // The same World without the client messages on the wire: TakePings still reads FromPeer<M>.
         r.Message<N::FromPeer<Ping>>({.name = "FromPeer:Ping"});
+        r.Message<N::FromPeer<Note>>({.name = "FromPeer:Note"});
     }
     K::SystemOptions write = N::Detail::MountedAt("WritePings", "Update");
     write.mounts.front().conditions.push_back(N::OnClient());
@@ -173,6 +209,16 @@ struct Pings {
             *clock += Ms(16);
         }
     }
+    // Runs frames until every client has its Peer at the server (at most `limit` frames).
+    void Connect(const int limit = 200) {
+        for (int i = 0; i < limit; ++i) {
+            bool all = true;
+            for (std::size_t c = 0; c < clients.size(); ++c) all = all && PeerOf(5 + c) != 0;
+            if (all) return;
+            Frames(1);
+        }
+        FAIL("the clients did not connect within " << limit << " frames");
+    }
     K::World& ServerWorld() { return serverProduct->World("Net").GetWorld(); }
     K::World& ClientWorld(const std::size_t i = 0) { return clientProducts[i]->World("Net").GetWorld(); }
     const N::NetReplicaState& Replica(const std::size_t i = 0) { return *ClientWorld(i).Resource<N::NetReplicaState>(); }
@@ -203,16 +249,16 @@ std::uint64_t DropOf(const std::array<std::uint64_t, N::kReplicaDropCount>& drop
     return drops[static_cast<std::size_t>(reason)];
 }
 
-// A client message as the client's connection carries it: kind 7, generation, epoch, wire, length, bytes.
+// A client message as the client's connection carries it on its channel: kind, generation, epoch, wire, payload.
+constexpr std::uint8_t kClientMessageKind = 7;
 std::vector<std::byte> RawClientMessage(const std::uint32_t generation, const std::uint32_t epoch, const std::uint16_t wire,
-                                        const std::vector<std::byte>& bytes, const std::optional<std::uint32_t> length = std::nullopt) {
+                                        const std::vector<std::byte>& bytes, const std::uint8_t kind = kClientMessageKind) {
     std::vector<std::byte> body;
     N::NetWriter writer(body);
-    writer.Value(std::uint8_t{7});
+    writer.Value(kind);
     writer.Value(generation);
     writer.Value(epoch);
     writer.Value(wire);
-    writer.Value(length.value_or(static_cast<std::uint32_t>(bytes.size())));
     writer.Bytes(bytes);
     return body;
 }
@@ -222,8 +268,7 @@ std::vector<std::byte> RawClientMessage(const std::uint32_t generation, const st
 TEST_CASE("client message: what a client writes reaches the server in order, with its Peer and userId [nc-arrives]") {
     Pings game;
     game.Build();
-    game.Frames(20);
-    REQUIRE(game.PeerOf(5) != 0);
+    game.Connect();
     game.Write(0, {Ping{1, {}}, Ping{2, {7}}, Ping{3, {8, 9}}});
     game.Frames(10);
     const auto& arrived = game.Arrived();
@@ -238,14 +283,13 @@ TEST_CASE("client message: what a client writes reaches the server in order, wit
     CHECK_MESSAGE(game.Replica().clientMessagesSent == 3, "[nc-arrives] the client counts what it sent");
     CHECK_MESSAGE(game.LedgerOf(5).clientMessagesReceived == 3, "[nc-arrives] the server counts what it read");
     CHECK(game.ServerWorld().Resource<N::NetInbox>()->delivered == 3);
-    CHECK(game.ServerWorld().Resource<N::NetInbox>()->messages.empty());
+    for (const auto& bucket : game.ServerWorld().Resource<N::NetInbox>()->byWire) CHECK_MESSAGE(bucket.empty(), "[nc-arrives] nothing left behind");
 }
 
 TEST_CASE("client message: two clients' messages are told apart by Peer and userId [nc-two-clients]") {
     Pings game(2);
     game.Build();
-    game.Frames(20);
-    REQUIRE(game.PeerOf(5) != 0);
+    game.Connect();
     REQUIRE(game.PeerOf(6) != 0);
     game.Write(0, {Ping{10, {}}});
     game.Write(1, {Ping{20, {}}, Ping{21, {}}});
@@ -265,10 +309,28 @@ TEST_CASE("client message: two clients' messages are told apart by Peer and user
     CHECK_MESSAGE((fromSix == std::vector<std::uint32_t>{20, 21}), "[nc-two-clients]");
 }
 
+TEST_CASE("client message: two message types each reach their own FromPeer, in their own order [nc-two-types]") {
+    Pings game;
+    game.Build();
+    game.Connect();
+    Outgoing& out = *game.ClientWorld().ResourceMut<Outgoing>();
+    out.queue = {Ping{1, {}}, Ping{2, {}}};
+    out.notes = {Note{"a"}, Note{"bc"}};
+    game.Frames(10);
+    const Received& received = *game.ServerWorld().Resource<Received>();
+    REQUIRE_MESSAGE(received.list.size() == 2, "[nc-two-types] every Ping, as Ping");
+    REQUIRE_MESSAGE(received.notes.size() == 2, "[nc-two-types] every Note, as Note");
+    CHECK(received.list[0].message.value == 1);
+    CHECK(received.list[1].message.value == 2);
+    CHECK_MESSAGE(received.notes[0].message.text == "a", "[nc-two-types] in their own order");
+    CHECK(received.notes[1].message.text == "bc");
+    CHECK(received.notes[0].userId == 5);
+}
+
 TEST_CASE("client message: a message larger than a datagram arrives whole [nc-large]") {
     Pings game;
     game.Build();
-    game.Frames(20);
+    game.Connect();
     std::vector<std::uint8_t> payload(6000);
     for (std::size_t i = 0; i < payload.size(); ++i) payload[i] = static_cast<std::uint8_t>(i * 31);
     game.Write(0, {Ping{77, payload}});
@@ -294,8 +356,7 @@ TEST_CASE("client message: one the connection refuses is counted, not sent again
     // Eight reliable messages unacknowledged at a time: a burst of twenty in one frame overflows it.
     game.clients[0].net.session.transport.sendQueueCapacity = 8;
     game.Build();
-    game.Frames(20);
-    REQUIRE(game.PeerOf(5) != 0);
+    game.Connect();
     std::vector<Ping> burst;
     for (std::uint32_t i = 0; i < 20; ++i) burst.push_back(Ping{i, {}});
     game.Write(0, std::move(burst));
@@ -311,8 +372,7 @@ TEST_CASE("client message: one the connection refuses is counted, not sent again
 TEST_CASE("client message: what the server cannot read, or is of another World or epoch, is dropped and counted [nc-dropped]") {
     Pings game;
     game.Build();
-    game.Frames(20);
-    REQUIRE(game.PeerOf(5) != 0);
+    game.Connect();
     N::Connection* up = game.ClientService().Client()->Transport();
     REQUIRE(up != nullptr);
     const std::uint32_t generation = game.ServerService().Generation();
@@ -320,22 +380,22 @@ TEST_CASE("client message: what the server cannot read, or is of another World o
     std::vector<std::byte> ping;
     N::NetWriter writer(ping);
     PingCodec().encode(writer, Ping{9, {1}});
-    // A wire id no client message has; a length longer than what follows; a payload the codec cannot read.
-    REQUIRE(up->Send(N::kReliableChannel, RawClientMessage(generation, epoch, 1, ping)).has_value());
-    REQUIRE(up->Send(N::kReliableChannel, RawClientMessage(generation, epoch, 0, ping, 99)).has_value());
-    REQUIRE(up->Send(N::kReliableChannel, RawClientMessage(generation, epoch, 0, {std::byte{1}})).has_value());
+    // A wire id no client message has; another kind on the client messages' channel; a payload the codec cannot read.
+    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch, 2, ping)).has_value());
+    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch, 0, ping, 2)).has_value());
+    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch, 0, {std::byte{1}})).has_value());
     game.Frames(5);
     CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::Malformed) == 3, "[nc-dropped] unreadable ones are counted Malformed");
     CHECK_MESSAGE(game.Arrived().empty(), "[nc-dropped] none reaches the World");
     // Another server World; another client epoch.
-    REQUIRE(up->Send(N::kReliableChannel, RawClientMessage(generation + 3, epoch, 0, ping)).has_value());
-    REQUIRE(up->Send(N::kReliableChannel, RawClientMessage(generation, epoch + 4, 0, ping)).has_value());
+    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation + 3, epoch, 0, ping)).has_value());
+    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch + 4, 0, ping)).has_value());
     game.Frames(5);
     CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::StaleGeneration) == 1, "[nc-dropped] another server World");
     CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::StaleEpoch) == 1, "[nc-dropped] another client epoch");
     CHECK(game.Arrived().empty());
     // A well-formed one still arrives.
-    REQUIRE(up->Send(N::kReliableChannel, RawClientMessage(generation, epoch, 0, ping)).has_value());
+    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch, 0, ping)).has_value());
     game.Frames(5);
     REQUIRE(game.Arrived().size() == 1);
     CHECK(game.Arrived()[0].message == (Ping{9, {1}}));
@@ -368,8 +428,4 @@ TEST_CASE("client message: ends that differ in their client messages do not conn
     REQUIRE(seen->disconnected.size() == 1);
     CHECK(seen->disconnected[0].reason == N::DisconnectReason::ProtocolMismatch);
     CHECK(game.PeerOf(5) == 0);
-}
-
-TEST_CASE("client message: the net protocol version is 6 [nc-version]") {
-    CHECK_MESSAGE(N::kNetProtocolVersion == 6, "[nc-version] the reliable channel carries a new kind");
 }

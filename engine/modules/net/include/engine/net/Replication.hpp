@@ -235,18 +235,20 @@ struct NetOutbox final {
 };
 inline void HashValue(Kernel::Hasher&, const NetOutbox&) {}
 
-// A client message the server read (ReplicateOut, with the confirmations), kept until DeliverClientMessages hands it to
-// the World: its wire id, the Peer it came from and that Peer's userId.
+// A client message the server read (ReceiveClientMessages), kept until DeliverClientMessages hands it to the World in
+// the same frame: the Peer it came from, that Peer's userId and the payload.
 struct IncomingClientMessage final {
-    std::uint16_t wire = 0;
     Kernel::EntityId peer = 0;
     std::uint64_t userId = 0;
     std::vector<std::byte> bytes;
 };
 struct NetInbox final {
-    std::vector<IncomingClientMessage> messages;
+    // By the client message's wire id.
+    std::vector<std::vector<IncomingClientMessage>> byWire;
     // Handed to the World as FromPeer<M>.
     std::uint64_t delivered = 0;
+    // Payloads M's codec could not read, by Peer: counted Malformed on the Peer by the next ReceiveClientMessages.
+    std::map<Kernel::EntityId, std::uint64_t> undecoded;
 };
 inline void HashValue(Kernel::Hasher&, const NetInbox&) {}
 
@@ -306,7 +308,7 @@ struct PeerLedger final {
     std::uint64_t valuePartsSent = 0;
     std::uint64_t serverMessagesSent = 0;
     std::uint64_t confirmationsReceived = 0;
-    // Client messages read from this client (NetEntry::ClientMessage), before they are handed to the World.
+    // Client messages read from this client (NetEntry::ClientMessage; ReceiveClientMessages), before they are decoded.
     std::uint64_t clientMessagesReceived = 0;
     // Replicated Resource values sent (Q8 (b)).
     std::uint64_t resourceValuesSent = 0;
@@ -760,7 +762,7 @@ SystemResult DeliverServerMessages(Kernel::MessageWriter<M> writer, Kernel::Res<
     return {};
 }
 
-// Client: hands one client message's bytes to the connection on the reliable channel (under the server World's
+// Client: hands one client message's bytes to the connection on the client messages' channel (under the server World's
 // generation and this client World's epoch, as the inputs go), counting what happened.
 void SendClientMessage(const NetWorldLink& link, NetReplicaState& state, std::uint16_t wire, std::span<const std::byte> bytes);
 
@@ -779,31 +781,31 @@ SystemResult CollectClientMessages(Kernel::MessageReader<M> reader, Kernel::Res<
     return {};
 }
 
-// Server, Main/PreUpdate: writes the M the clients sent (read by ReplicateOut) into the World's Message<FromPeer<M>>;
-// one that cannot be read is dropped and counted Malformed on its Peer.
+// Server, Main/PreUpdate: writes the M the clients sent (read by ReceiveClientMessages this frame) into the World's
+// Message<FromPeer<M>>; a payload M's codec cannot read is noted for its Peer's Malformed count.
 template <class M>
 SystemResult DeliverClientMessages(Kernel::MessageWriter<FromPeer<M>> writer, Kernel::Res<NetWorldLink> link,
-                                   Kernel::ResMut<NetInbox> inbox, Kernel::Query<Kernel::Write<PeerLedger>> ledgers) {
+                                   Kernel::ResMut<NetInbox> inbox) {
     const MessageEntry<M>* entry = link->registry->template ClientMessage<M>();
-    if (inbox.Read().messages.empty()) return {};
-    auto& messages = inbox->messages;
-    for (auto it = messages.begin(); it != messages.end();) {
-        if (it->wire != entry->wire) {
-            ++it;
-            continue;
-        }
-        FromPeer<M> received{it->peer, it->userId, M{}};
-        NetReader reader(it->bytes);
+    const auto& buckets = inbox.Read().byWire;
+    if (entry->wire >= buckets.size() || buckets[entry->wire].empty()) return {};
+    std::vector<IncomingClientMessage> taken;
+    taken.swap(inbox->byWire[entry->wire]);
+    for (IncomingClientMessage& message : taken) {
+        FromPeer<M> received{message.peer, message.userId, M{}};
+        NetReader reader(message.bytes);
         if (entry->codec.decode(reader, received.message) && reader.Remaining() == 0) {
             writer.Send(std::move(received));
             ++inbox->delivered;
-        } else if (auto ledger = ledgers.template GetMut<PeerLedger>(it->peer)) {
-            ++ledger.Get().drops[static_cast<std::size_t>(ReplicaDrop::Malformed)];
+        } else {
+            ++inbox->undecoded[message.peer];
         }
-        it = messages.erase(it);
     }
     return {};
 }
+
+// Server, Main/First after ReceiveNet: reads the clients' messages (their own channel) into NetInbox.
+SystemResult ReceiveClientMessages(ReplicaWorld world);
 
 // Marks a System authority.OneEndOnly in a World with an authority strategy; nothing in one without (K1).
 void MarkOneEnd(Orchestration::WorldSetup& setup, const std::string& system, const std::string& reason);
@@ -1086,7 +1088,7 @@ public:
     }
 
     // A World message M a client sends to the server (save-loadout declaration 5.2): the client's product writes M
-    // into its Message<M>; the client sends each one on the Ordered Reliable channel while it is connected (written
+    // into its Message<M>; the client sends each one on its own Ordered Reliable channel while it is connected (written
     // with no connection, or refused by it: counted, not sent again); the server writes FromPeer<M> (the message, its
     // Peer and that Peer's userId) into its Message<FromPeer<M>>. Not an input: it is bound to no tick, not predicted,
     // not rolled back. M is registered as a Message by the author at both ends; FromPeer<M> is registered here at both
