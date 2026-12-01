@@ -124,9 +124,11 @@ Base::Result<std::unique_ptr<FileWatchRunner>, OSError> OpenNativeWatch(const st
         dispatch_release(dispatch);
         return Base::Err(MakeOSError(OSErrorCode::IOFailed, "cannot start the FSEvents stream", {NativeErrorDomain::Errno, EIO}));
     }
-    // Events FSEvents had not yet flushed when Start returned would be lost
-    // otherwise: changes made right after Open are delivered.
+    // FSEvents can deliver events of writes made just before the stream
+    // started: flush them now and drop them, so (as the polling backend's
+    // baseline) what the watch reports is what changed after Open returned.
     FSEventStreamFlushSync(stream);
+    (void)context->queue->Take();
     std::unique_ptr<FileWatchRunner> runner = std::make_unique<FSEventsRunner>(std::move(context), dispatch, stream);
     return runner;
 }

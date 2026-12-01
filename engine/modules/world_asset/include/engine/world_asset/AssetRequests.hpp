@@ -19,6 +19,7 @@ namespace GYO::Engine::WorldAsset {
 
 namespace Detail {
 struct AssetAccess;
+class AssetWatcher;
 } // namespace Detail
 
 class AssetRequests final {
@@ -40,9 +41,11 @@ public:
 
 private:
     friend struct Detail::AssetAccess;
-    explicit AssetRequests(Asset::AssetStore& store) noexcept : store_(&store) {}
+    AssetRequests(Asset::AssetStore& store, Detail::AssetWatcher* watcher) noexcept : store_(&store), watcher_(watcher) {}
 
     Asset::AssetStore* store_;
+    // The Product's content watch (render-pipeline declaration 20), for the apply System only.
+    Detail::AssetWatcher* watcher_;
 };
 
 // Not hashed (declaration 5.9.1): a request entry has nothing to compare.
