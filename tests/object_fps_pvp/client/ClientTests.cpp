@@ -313,7 +313,6 @@ struct Setup final {
         net.role = N::NetRole::Client;
         net.link = std::make_shared<N::MemoryLink>(first.second);
         net.clock = reader;
-        description.options.Set(net);
         // Whom it connects to (net-connect-target: the game screen's NetConnectTarget, put by the Sim World's build).
         PC::ClientStart start;
         start.first = firstScreen.value_or(GameScreen());
@@ -322,6 +321,9 @@ struct Setup final {
         // No Gateway given: one nobody answers at (port 1).
         start.gateway = gateway.value_or(GYO::Engine::OS::SocketAddress::Loopback(1));
         if (adjust) adjust(start);
+        // The connection's thresholds are client.json's, as the program sets them.
+        net.session = start.config.net;
+        description.options.Set(net);
         description.options.Set(std::move(start));
         BL::BootLogoOptions logo;
         logo.enabled = false;
@@ -2550,6 +2552,11 @@ public:
         const std::lock_guard<std::mutex> lock(mutex_);
         memberName_ = std::move(name);
     }
+    // Room 3 is started (its reads give the member's connect).
+    void StartRoom() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        started_ = true;
+    }
     // The next read of the rooms answers 401 session_expired (once).
     void ExpireSession() {
         const std::lock_guard<std::mutex> lock(mutex_);
@@ -3982,9 +3989,12 @@ TEST_CASE("network: through the Gateway: a room made, readied and started, playe
                         << PC::StatusOf(client.Frame()).connected);
     // The match starts (this Client was the room's one member, and it is ready): the loading screen goes.
     REQUIRE_MESSAGE(RunUntil(client, [&] { return PC::StatusOf(client.Frame()).started; }, 20), "[pvp-gw-e2e-started]");
-    // Evacuate (Esc: the pause; Enter on 撤退する): the room is left, the connection closes, the Match writes the save.
+    // Leave (Esc: the pause; Enter on この対戦を離れる, then on 離れる, the confirmation's focused button): the save is
+    // written, the Match lets the player go, the room is left, the connection closes.
     for (int i = 0; i < 3; ++i) client.Step();
     Press(client, I::KeyCode::Escape);
+    for (int i = 0; i < 3; ++i) client.Step();
+    Press(client, I::KeyCode::Enter);
     for (int i = 0; i < 3; ++i) client.Step();
     Press(client, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::Lobby; }, 5), "[pvp-gw-e2e-evacuated]");
@@ -4488,20 +4498,22 @@ TEST_CASE("client: multiplayer: while the Match is slow the hand-in is sent agai
     CHECK_MESSAGE(GameWorld(*setup->match).Resource<N::NetInbox>()->delivered >= 2, "[sv-resend] the hand-in came again while the Match was slow");
 }
 
-TEST_CASE("client: multiplayer: no receipt within hand_in.give_up_seconds: the game is left, the entry stays, the carried list as it was") {
+TEST_CASE("client: multiplayer: no receipt within hand_in.give_up_seconds: ResumeMatch, the entry stays, the carried list as it was") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
-    // A give-up shorter than the net's timeout (client.json's net.timeout_seconds): the game is left by the give-up.
+    // A give-up shorter than the net's timeout (client.json's net.timeout_seconds): the game is left by the give-up. The
+    // Match holds a seat (the mode's seat rules): ResumeMatch has a game to join again.
     constexpr double kGiveUp = 2.0;
-    auto setup = MultiSetup(directory, 0, ShippedContent(), nullptr, [](PC::ClientStart& start) { start.config.handIn.giveUp = kGiveUp; });
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, [](PC::ClientStart& start) { start.config.handIn.giveUp = kGiveUp; });
     REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
     setup->holdMatch = true;
     int frames = 0;
-    while (setup->Screen().screen != PC::Screen::Lobby && frames < 64 * 12) {
+    while (setup->Screen().screen != PC::Screen::ResumeMatch && frames < 64 * 12) {
         setup->Frame();
         ++frames;
     }
-    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::Lobby, "[sv-give-up]");
+    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::ResumeMatch, "[sv-give-up] [ks-give-up-resumes]");
     CHECK_MESSAGE(frames >= static_cast<int>(kGiveUp * 64.0) - 4, "[sv-give-up] not before give_up_seconds: " << frames << " frames");
     CHECK_MESSAGE(frames <= static_cast<int>(kGiveUp * 64.0) + 32, "[sv-give-up] at give_up_seconds, not at the net's timeout: " << frames << " frames");
     const PC::PlayerSave save = ReadBack(directory);
@@ -4550,4 +4562,393 @@ TEST_CASE("client: multiplayer: two deaths, then the game left: the record's dea
     CHECK_MESSAGE(after.record.deaths == before.record.deaths + 2, "[sv-leave-deaths] " << after.record.deaths);
     after.record.deaths = before.record.deaths;
     CHECK_MESSAGE(after == before, "[sv-leave-deaths] nothing else changed");
+}
+
+// ---- ResumeMatch and the menu's leave (disconnect-keep-seat declaration 4.7, 4.10, 4.11; save-loadout declaration
+// 17.3, 17.4, 17.6): a Match that holds a seat (the mode's seat rules), the Client's own thresholds (client.json).
+
+namespace {
+
+constexpr std::uint64_t kMatchId = 0x51aa07c3e2b94f10ULL;
+
+// The Client's connection ends by its own timeout after a second of silence; ResumeMatch tries again every second.
+void QuickReconnect(PC::ClientStart& start) {
+    start.config.net.timeoutAfter = std::chrono::seconds(1);
+    start.config.net.handshakeTimeout = std::chrono::milliseconds(500);
+    start.config.reconnect.retry = 1.0;
+}
+
+// The memory link between the Client and the Match loses every datagram both ways (cut), or none.
+void CutLink(Setup& setup, const bool cut) {
+    N::MemoryLinkImpairment impairment;
+    impairment.lossPer10000 = cut ? 10000 : 0;
+    setup.first.first.SetOutgoingImpairment(impairment);
+    setup.first.second.SetOutgoingImpairment(impairment);
+}
+
+// The own player at the Match, and the connection that controls it (0: none).
+K::EntityId ControllerAtMatch(Setup& setup, const K::EntityId player) {
+    K::World& match = GameWorld(*setup.match);
+    for (const K::EntityId id : match.Entities()) {
+        const auto* controls = match.Get<N::PeerControls>(id);
+        if (controls != nullptr && controls->entity == player) return id;
+    }
+    return 0;
+}
+
+// The pause's way out (its focused button), then the leave's confirmation page.
+void AskLeave(Setup& setup) {
+    setup.Press(I::KeyCode::Escape);
+    setup.Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->runtime) break;
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
+    CHECK_MESSAGE(setup.Binding("evacuate_label") == "この対戦を離れる", "[ks-leave-named] " << setup.Binding("evacuate_label"));
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->runtime) break;
+        setup.Frames(1);
+    }
+}
+
+// A save with an entry of a game the player may still be in (the core PvP loadout already handed in when received).
+PC::PlayerSave EntrySave(const PC::SaveEntry& entry) {
+    PC::PlayerSave save = MultiSave();
+    if (entry.received) {
+        save.carried.clear();
+        save.record.games = 1;
+    }
+    save.entry = entry;
+    return save;
+}
+
+// The Client starting at the start screen (then afterSplash: the menu, unless the test says).
+std::unique_ptr<Setup> StartSetup(const TempDirectory& directory, std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt,
+                                  const std::function<void(PC::ClientStart&)>& adjust = {}) {
+    return std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Splash}, directory.Utf8(), gateway, std::vector<std::uint64_t>{}, 0,
+                                   [adjust](PC::ClientStart& start) {
+                                       start.afterSplash = PC::ScreenChange{.screen = PC::Screen::Menu};
+                                       QuickReconnect(start);
+                                       if (adjust) adjust(start);
+                                   },
+                                   nullptr, HoldContent(30.0), 0, HoldContent(30.0), HandInMatch());
+}
+
+} // namespace
+
+TEST_CASE("client: resume: what ends an attempt's connection: over, or tried again") {
+    using R = N::DisconnectReason;
+    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "left the match") == PC::ResumeVerdict::Ended, "[ks-attempt-verdicts]");
+    CHECK(PC::JudgeAttemptEnd(R::Refused, "the match is full") == PC::ResumeVerdict::Ended);
+    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "token expired") == PC::ResumeVerdict::Retry, "[ks-expired-token-retries]");
+    CHECK(PC::JudgeAttemptEnd(R::Refused, "token user") == PC::ResumeVerdict::Retry);
+    for (const R reason : {R::ProtocolMismatch, R::FingerprintMismatch, R::StepLengthMismatch, R::IdRangeOverlap, R::ClosedByRemote}) {
+        CHECK_MESSAGE(PC::JudgeAttemptEnd(reason, "") == PC::ResumeVerdict::Ended, "[ks-attempt-verdicts] " << N::ToString(reason));
+    }
+    for (const R reason : {R::ChallengeFailed, R::HandshakeTimeout, R::Timeout}) {
+        CHECK_MESSAGE(PC::JudgeAttemptEnd(reason, "") == PC::ResumeVerdict::Retry, "[ks-attempt-verdicts] " << N::ToString(reason));
+    }
+}
+
+TEST_CASE("client: resume: a connection that times out joins the game again: the same player, the same request, nothing written or made twice") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    const std::uint64_t request = setup->Screen().entry->request;
+    const K::EntityId player = PlayerOf(GameWorld(*setup->match), 1);
+    REQUIRE(player != 0);
+    KillAtMatch(*setup);
+    setup->Frames(10);
+    REQUIRE(setup->Client().Resource<PC::ClientView>()->ownPlayer != 0);
+    CutLink(*setup, true);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400), "[ks-timeout-resumes]");
+    CHECK_MESSAGE(setup->Screen().deaths == 1, "[ks-resume-deaths-carried] the game's death goes along: " << setup->Screen().deaths);
+    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-timeout-keeps-entry]");
+    CHECK(ReadBack(directory).record.deaths == 0);
+    CutLink(*setup, false);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup->Client()).playing; }, 2000),
+                    "[ks-resume-joins] " << setup->Screen().status);
+    REQUIRE(setup->Screen().entry.has_value());
+    CHECK_MESSAGE(setup->Screen().entry->request == request, "[ks-resume-same-request]");
+    CHECK_MESSAGE(setup->Screen().connect->userId == 1, "[ks-resume-entry-user]");
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ControllerAtMatch(*setup, player) != 0; }, 400), "[ks-resume-takes-over] the new connection controls it");
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == player, "[ks-resume-takes-over] the same player");
+    CHECK_MESSAGE(MatchItems(*setup) == 5, "[ks-resume-takes-over] nothing made twice");
+    const auto receipt = setup->Client().Resource<PC::ClientView>()->receipt;
+    REQUIRE(receipt.has_value());
+    CHECK_MESSAGE(receipt->intact, "[ks-resume-takes-over] the entry's receipt, intact");
+    setup->Frames(30);
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 0}), "[ks-resume-one-receipt] the receipt is not written again");
+    REQUIRE(save.entry.has_value());
+    CHECK(save.entry->request == request);
+    CHECK(save.entry->received);
+    // The game ends: its deaths are the ones before the reconnection too.
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200));
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-resume-deaths-carried] " << ReadBack(directory).record.deaths);
+    CHECK(!ReadBack(directory).entry);
+}
+
+TEST_CASE("client: resume: a Match that closes the connection is not joined again: back to the lobby, the entry kept") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    K::World& match = GameWorld(*setup->match);
+    std::optional<std::uint32_t> connection;
+    for (const K::EntityId id : match.Entities()) {
+        const auto* peer = match.Get<N::Peer>(id);
+        if (peer != nullptr && peer->userId == 1) connection = peer->connectionId;
+    }
+    REQUIRE(connection.has_value());
+    setup->match->Buffer().Find<N::NetService>()->Server()->Close(*connection);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }));
+    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::Lobby, "[ks-closed-not-resumed] " << static_cast<int>(setup->Screen().screen));
+    setup->Frames(60);
+    CHECK_MESSAGE(setup->client->Buffer().Find<N::NetService>()->Client() == nullptr, "[ks-closed-not-resumed] no new connection");
+    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-closed-keeps-entry]");
+}
+
+TEST_CASE("client: resume: the Match's seat given up before the attempt: the game is over, the entry cleared, the leaving one death") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    // The Match holds the seat a quarter second (its own value; the rules' digest is the shipped one at both ends), from
+    // its own timeout of the connection (net's 10 s): the link stays cut until the player departed there.
+    auto setup = MultiSetup(directory, 0, HoldContent(30.0), HoldContent(0.25), QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    REQUIRE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) == 0; }, 64 * 12));
+    CHECK(ReadBack(directory).entry.has_value());
+    CutLink(*setup, false);
+    // Refused at once ("left the match"), not tried again until the hold runs out.
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 64 * 5), "[ks-resume-ended]");
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(!save.entry, "[ks-resume-ended] the entry cleared");
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[ks-resume-ended-death] the leaving is a death (the receipt was written)");
+    CHECK(save.carried.empty());
+    CHECK(OrphanItems(GameWorld(*setup->match)).empty());
+}
+
+TEST_CASE("client: resume: a Match other than the entry's is handed nothing: the game is over") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    const K::EntityId player = PlayerOf(GameWorld(*setup->match), 1);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    // The save's entry names another Match (as when the address now runs another game).
+    PC::PlayerSave other = ReadBack(directory);
+    other.entry->match = kMatchId + 1;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), other).has_value());
+    CutLink(*setup, false);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 3000), "[ks-match-id-checked]");
+    CHECK_MESSAGE(setup->Screen().status.find("別の対戦") != std::string::npos, "[ks-match-id-checked] " << setup->Screen().status);
+    CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-match-id-checked] the entry cleared");
+    CHECK_MESSAGE(ControllerAtMatch(*setup, player) == 0, "[ks-match-id-checked] nothing handed in: the player is not taken over");
+}
+
+TEST_CASE("client: resume: the menu's leave: confirmed, the save written first, the Match lets the player go at once; the menu") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    setup->Shown();
+    AskLeave(*setup);
+    REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave", "[ks-leave-confirm]");
+    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-leave-confirm] nothing written before the confirmation");
+    setup->Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-leave-goes] " << setup->Screen().status);
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == 0, "[ks-leave-departs] the Match let the player go, not into a held seat");
+    CHECK(OrphanItems(GameWorld(*setup->match)).empty());
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(!save.entry, "[ks-leave-entry-cleared]");
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[ks-leave-death] the leaving is a death");
+    setup->Frames(10);
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-leave-death] written once");
+}
+
+TEST_CASE("client: resume: the leave waits for the Match's answer: a LeaveMatch that does not get through at first gets through later") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    setup->Shown();
+    AskLeave(*setup);
+    REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave");
+    // Nothing from the Client reaches the Match for a while (half a second: under the leave's wait, and the Match's
+    // timeout).
+    N::MemoryLinkImpairment lost;
+    lost.lossPer10000 = 10000;
+    setup->first.second.SetOutgoingImpairment(lost);
+    setup->Press(I::KeyCode::Enter);
+    setup->Frames(32);
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) != 0, "the Match has heard nothing yet");
+    setup->first.second.SetOutgoingImpairment({});
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400));
+    setup->Frames(10);
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == 0, "[ks-leave-waits] the Match let the player go, not into a held seat");
+}
+
+TEST_CASE("client: resume: a leave whose save cannot be written stays in the game and sends nothing") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    setup->Shown();
+    AskLeave(*setup);
+    REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave");
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    setup->Press(I::KeyCode::Enter);
+    setup->Frames(120);
+    const bool stayed = setup->Screen().screen == PC::Screen::MultiGame;
+    const std::string said = setup->Binding("leave_status");
+    const bool kept = PlayerOf(GameWorld(*setup->match), 1) != 0 && ControllerAtMatch(*setup, PlayerOf(GameWorld(*setup->match), 1)) != 0;
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    CHECK_MESSAGE(stayed, "[ks-leave-write-first] the player stays");
+    CHECK_MESSAGE(said.find("離れられません") != std::string::npos, "[ks-leave-write-first] " << said);
+    CHECK_MESSAGE(kept, "[ks-leave-write-first] no LeaveMatch: the Match still has the player, controlled");
+    CHECK(ReadBack(directory).entry.has_value());
+}
+
+TEST_CASE("client: resume: at the start an entry joins its game first, as the entry's user with its request; given up, the menu") {
+    TempDirectory directory;
+    PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryAddress{"127.0.0.1:47000"}, 0.5, true};
+    WriteStart(directory, EntrySave(entry));
+    auto setup = StartSetup(directory);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400), "[ks-start-resumes]");
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 100));
+    REQUIRE(setup->Screen().connect.has_value());
+    CHECK_MESSAGE(setup->Screen().connect->userId == 7, "[ks-resume-entry-user] the entry's user, not the Client's own");
+    const auto* address = std::get_if<GYO::Engine::OS::SocketAddress>(&setup->Screen().connect->server);
+    CHECK_MESSAGE((address != nullptr && address->ToString() == "127.0.0.1:47000"), "[ks-resume-entry-address]");
+    REQUIRE(setup->Screen().entry.has_value());
+    CHECK_MESSAGE(setup->Screen().entry->request == entry.request, "[ks-resume-entry-request]");
+    CHECK(setup->Screen().entry->receipt);
+    // Nobody answers at that address: the entry's hold_seconds from the flow's start, then the menu.
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-resume-gives-up]");
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(!save.entry, "[ks-resume-gives-up] the entry cleared");
+    CHECK_MESSAGE(save.record.deaths == 1, "[ks-resume-gives-up] received: the leaving is a death");
+}
+
+TEST_CASE("client: resume: at the start an entry not received gives up without a death; the carried list as it was") {
+    TempDirectory directory;
+    PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryAddress{"127.0.0.1:47000"}, 0.25, false};
+    WriteStart(directory, EntrySave(entry));
+    auto setup = StartSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 400));
+    CHECK_MESSAGE(setup->Screen().entry->items == MultiSave().carried, "[ks-resume-entry-items] the save's carried list, not handed in yet");
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400));
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK(!save.entry);
+    CHECK_MESSAGE(save.record == PC::PlayerRecord{}, "[ks-resume-not-received] no death");
+    CHECK(save.carried == MultiSave().carried);
+}
+
+TEST_CASE("client: resume: through the entry's Gateway: a new connect from the room; an ended match ends it; trouble is tried again") {
+    FakeGateway gateway;
+    const auto entryAt = [&gateway](const std::uint64_t user) {
+        return PC::SaveEntry{0x9f3c2a7b11d04e58ULL, kMatchId, user, PC::EntryRoom{3, gateway.Address().ToString()}, 30.0, true};
+    };
+    SUBCASE("the room's connect: an attempt as the entry's user, with the room's token") {
+        TempDirectory directory;
+        WriteStart(directory, EntrySave(entryAt(7)));
+        gateway.StartRoom();
+        auto setup = StartSetup(directory);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 400), "[ks-resume-gateway-connect]");
+        CHECK_MESSAGE(Asked(gateway, "GET", "/v1/rooms/3"), "[ks-resume-gateway-connect] the room read at the entry's Gateway");
+        const PC::ScreenChange& attempt = setup->Screen();
+        CHECK(attempt.room == 3);
+        CHECK(attempt.connect->userId == 7);
+        CHECK(attempt.connect->token == std::vector<std::byte>{std::byte{0x00}, std::byte{0xff}});
+        CHECK(attempt.entry->request == 0x9f3c2a7b11d04e58ULL);
+    }
+    SUBCASE("a match that ended (410): the entry cleared, the leaving a death, the menu") {
+        TempDirectory directory;
+        WriteStart(directory, EntrySave(entryAt(7)));
+        gateway.EndMatch();
+        auto setup = StartSetup(directory);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-entry-cleared-on-410]");
+        CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-entry-cleared-on-410]");
+        CHECK(ReadBack(directory).record.deaths == 1);
+        CHECK(setup->Screen().status == "対戦は終わりました");
+    }
+    SUBCASE("the room's connect is another user's: this profile cannot join it") {
+        TempDirectory directory;
+        WriteStart(directory, EntrySave(entryAt(9)));
+        gateway.StartRoom();
+        auto setup = StartSetup(directory);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-resume-other-user]");
+        CHECK(!ReadBack(directory).entry);
+    }
+    SUBCASE("the Gateway in trouble until the entry's hold_seconds: the game given up") {
+        TempDirectory directory;
+        PC::SaveEntry entry = entryAt(7);
+        entry.holdSeconds = 1.5;
+        WriteStart(directory, EntrySave(entry));
+        gateway.FailRoomReads(true);
+        auto setup = StartSetup(directory);
+        REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 64 * 4), "[ks-resume-hold-gives-up]");
+        CHECK(!ReadBack(directory).entry);
+    }
+    SUBCASE("the Gateway's trouble (503): asked again after retry_seconds, the entry kept") {
+        TempDirectory directory;
+        WriteStart(directory, EntrySave(entryAt(7)));
+        gateway.FailRoomReads(true);
+        auto setup = StartSetup(directory);
+        const auto reads = [&] {
+            int n = 0;
+            for (const auto& seen : gateway.Requests()) n += seen.method == "GET" && seen.target == "/v1/rooms/3" ? 1 : 0;
+            return n;
+        };
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return reads() >= 2; }, 400), "[ks-resume-retries]");
+        CHECK(setup->Screen().screen == PC::Screen::ResumeMatch);
+        CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-resume-retries] the entry kept");
+    }
+}
+
+TEST_CASE("client: resume: キャンセル asks once; 放棄する gives the game up (the entry cleared, a death); 待つ goes back") {
+    TempDirectory directory;
+    PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryRoom{3, "127.0.0.1:1"}, 30.0, true};
+    WriteStart(directory, EntrySave(entry));
+    // The room's Gateway answers nobody (port 1): the screen stays while its reads fail.
+    auto setup = StartSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    setup->Load();
+    REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "resume");
+    setup->Press(I::KeyCode::Enter);
+    setup->Load();
+    REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "resume_cancel", "[ks-resume-cancel-asks]");
+    // 待つ (the focused button): back to waiting.
+    setup->Press(I::KeyCode::Enter);
+    setup->Load();
+    CHECK_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "resume", "[ks-resume-cancel-waits]");
+    CHECK(ReadBack(directory).entry.has_value());
+    setup->Press(I::KeyCode::Enter);
+    setup->Load();
+    setup->Press(I::KeyCode::Tab);
+    setup->Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 60), "[ks-resume-abandon]");
+    CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-resume-abandon] the entry cleared");
+    CHECK(ReadBack(directory).record.deaths == 1);
 }

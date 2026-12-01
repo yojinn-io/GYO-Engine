@@ -288,6 +288,17 @@ void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const bool write
     save.entry.reset();
 }
 
+void AbandonEntry(PlayerSave& save, const std::uint64_t request, const std::uint64_t deaths) {
+    if (!save.entry || save.entry->request != request) {
+        save.record.deaths += deaths;
+        return;
+    }
+    // Received: the game was counted at its receipt, so its deaths and this leaving's are too. Not received: the
+    // game was never counted and the carried items never left the save, so the record does not change.
+    if (save.entry->received) save.record.deaths += deaths + 1;
+    save.entry.reset();
+}
+
 std::string SaveText(const SaveFailure& failure) {
     switch (failure.code) {
     case SaveFailureCode::NoDirectory: return "保存先がありません";

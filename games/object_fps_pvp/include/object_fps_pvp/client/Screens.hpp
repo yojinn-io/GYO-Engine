@@ -6,6 +6,7 @@
 //   World    units (fixed: the description)               build, by the screen
 //   "Solo"   the game's Local World, no net (own thread)   SoloGame: the game, its player at a random spawn; else empty
 //   "Sim"    the game's client World and net (own thread)  MultiGame: the game and its NetConnectTarget; else empty
+//                                                          (ResumeMatch too: each of its attempts is a MultiGame)
 //   "Frame"  window, input, cameras, world_ui, sdl_window  each screen its own (the menu, the lobby, the game)
 //   "Render" extracts from "Frame", ui_render, sdl_gpu      never replaced
 //
@@ -16,6 +17,7 @@
 
 #include "engine/kernel/Kernel.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
+#include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/client/Settings.hpp"
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Config.hpp"
@@ -42,6 +44,9 @@ enum class Screen : std::uint8_t {
     Lobby,      // multiplayer: the Gateway's rooms (create one, or join one)
     Room,       // multiplayer: a room's members get ready; its owner starts it
     MultiGame,  // a game connected to a Match
+    // A game the player may still be in, being joined again (disconnect-keep-seat declaration 4.7): "再接続中…"
+    // until an attempt (a MultiGame) takes the player over, the game is judged ended, or the player gives it up.
+    ResumeMatch,
 };
 
 // A multiplayer game's entry (save-loadout declaration 6.3 point 1): its request (drawn once, kept for the game), the
@@ -54,6 +59,28 @@ struct EntryCarried final {
     friend bool operator==(const EntryCarried&, const EntryCarried&) = default;
 };
 inline void HashValue(GYO::Kernel::Hasher&, const EntryCarried&) {}
+
+// A ResumeMatch under way (disconnect-keep-seat declaration 4.7), carried by its screens (the "再接続中…" screen and
+// each attempt, a MultiGame): the save's entry it joins again (the ResumeMatch screen reads it), how long it has run
+// (nanoseconds; each screen adds its own: its give-up is the entry's hold_seconds from the start), when its last attempt
+// began and how many were made, whether it began when the Client started (then an ended game goes on to
+// ClientStart::afterSplash; else to the lobby), and the connection the game had when it began in the game (its Match,
+// the entry's address; none at the start: the entry's address is read).
+struct ResumeState final {
+    SaveEntry entry;
+    std::int64_t spent = 0;
+    std::optional<std::int64_t> lastAttempt;
+    std::uint64_t attempts = 0;
+    bool atStart = false;
+    std::optional<GYO::Engine::Net::NetConnectTarget> connect;
+};
+
+// What an attempt's connection that ended says of the game (disconnect-keep-seat declaration 4.7's table): it is
+// over for this Client (refused by the Match -- it left, or the match is full --, or a Client that can never join it:
+// the net's protocol, fingerprint, step or ids differ; closed by the Match), or it may still be joined (the token,
+// the challenge, no answer yet).
+enum class ResumeVerdict : std::uint8_t { Ended, Retry };
+[[nodiscard]] ResumeVerdict JudgeAttemptEnd(GYO::Engine::Net::DisconnectReason reason, std::string_view detail) noexcept;
 
 // A screen to go to and what it needs.
 struct ScreenChange final {
@@ -72,9 +99,16 @@ struct ScreenChange final {
     std::string mode{};
     // SoloGame: what the player enters carrying (the save's carried list, read by the single player's room).
     std::vector<world::CarriedItem> carried{};
-    // MultiGame: its entry. Given only by a game built again for the same Match (another mode or arena: LeaveOnEnd);
-    // none: entering the screen reads the save for a new one (EnterGame).
+    // MultiGame: its entry. Given by a game built again for the same Match (another mode or arena: LeaveOnEnd) and
+    // by ResumeMatch (the entry it joins again); none: entering the screen reads the save for a new one (EnterGame).
+    // ResumeMatch: the game's entry when it came from the game (none: the save's, at the start).
     std::optional<EntryCarried> entry{};
+    // MultiGame, ResumeMatch: the deaths the game counted so far (a game joined again goes on counting), and the respawn
+    // tick of the last one counted (world::CountDeath: the same death is not counted again).
+    std::uint64_t deaths = 0;
+    std::uint64_t deathSeen = 0;
+    // ResumeMatch, and a MultiGame that is its attempt.
+    std::optional<ResumeState> resume{};
 };
 
 // The Frame World's request for the next screen (written by a screen's System; the runner reads it between frames).

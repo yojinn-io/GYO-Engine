@@ -489,6 +489,13 @@ TEST_CASE("world: keep seat: within the hold the user's new connection takes the
     CHECK(receipt.request == original.request);
     CHECK(receipt.refused == original.refused);
     CHECK_MESSAGE(PlayerOf(match, 1) == player, "[ks-vacant-not-taken-over] the same player");
+    // The takeover itself: the new connection is seated on the player, and its input goes there (net's PeerControls,
+    // what ApplyInput reads).
+    const std::map<K::EntityId, K::EntityId>& byPeer = Seated(match).byPeer;
+    REQUIRE_MESSAGE(byPeer.size() == 1, "[ks-vacant-not-taken-over] the new connection is seated");
+    CHECK_MESSAGE(byPeer.begin()->second == player, "[ks-vacant-not-taken-over] on the player");
+    const auto* controls = match.Get<N::PeerControls>(byPeer.begin()->first);
+    CHECK_MESSAGE((controls != nullptr && controls->entity == player), "[ks-vacant-not-taken-over] its input goes to the player");
     CHECK(PlayersOf(match, 1) == 1);
     CHECK_MESSAGE(Items(match) == items, "[ks-vacant-not-taken-over] its items, nothing more made");
     CHECK(OrphanItems(match).empty());
@@ -623,10 +630,19 @@ TEST_CASE("world: keep seat: every user away: their seats stay taken through the
     session.Frames(20);
     CHECK_MESSAGE(session.seats->Taken() == 2, "[ks-seat-released-on-disconnect] nobody connected, the seats held");
     session.Connect(0, 1);
-    REQUIRE(session.FramesUntil([&] { return session.Connected(0); }));
+    session.Connect(1, 2);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(0) && session.Connected(1); }));
     session.HandIn(0, 171);
-    REQUIRE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty(); }, 60));
+    session.HandIn(1, 172);
+    REQUIRE(session.FramesUntil([&] { return !session.Driver(0).receipts.empty() && !session.Driver(1).receipts.empty(); }, 60));
+    // User 1 goes away again (its seat held, then given up); user 2 leaves the match (LeaveMatch: the player departs,
+    // no seat held) and its connection ends: the hold its takeover gave back is not counted again.
     session.Close(0);
+    session.Driver(1).leave = 1;
+    REQUIRE(session.FramesUntil([&] { return session.Driver(1).left > 0; }, 60));
+    session.Close(1);
+    session.Frames(5);
+    CHECK(PlayerOf(match, 2) == 0);
     CHECK_MESSAGE(session.FramesUntil([&] { return session.seats->Taken() == 0; }, 64 * 5), "[ks-hold-not-released-on-takeover] every count back to 0");
     CHECK(OrphanItems(match).empty());
     CHECK(Items(match) == 0);

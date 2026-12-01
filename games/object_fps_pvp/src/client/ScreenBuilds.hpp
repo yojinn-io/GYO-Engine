@@ -68,6 +68,23 @@ struct GatewayContext final {
 void BuildLobby(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context);
 void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context);
 
+// ResumeMatch's screen (disconnect-keep-seat declaration 4.7; assets/object_fps_pvp/ui/pvp_resume.json): "再接続中…",
+// an attempt at once and every client.json's reconnect.retry_seconds (a Gateway's room: its session at the entry's
+// Gateway and a new connect from the room; a Match's address: that address), each a MultiGame as the entry's user with
+// the entry's request; the game judged ended (the room answers it is gone, its connect is not this user's), given up
+// (the entry's hold_seconds from the flow's start) or cancelled by the player (キャンセル, confirmed once): EndResume.
+void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory);
+
+// Where a ResumeMatch goes once its game is over for this Client: the screen the Client would have started in (the menu,
+// or --connect's game) when the flow began at the start (afterStart: ClientStart::afterSplash), else the lobby; status:
+// why.
+[[nodiscard]] ScreenChange AfterResume(bool atStart, const ScreenChange& afterStart, std::string status);
+// The game of a ResumeMatch is over (judged ended, given up or cancelled): before the screen is left, the save's entry is
+// cleared and the leaving counted in one write (AbandonEntry: request, the game's deaths); then AfterResume with why (and
+// the write's failure when it failed: the entry stays then, and the next start joins again).
+[[nodiscard]] ScreenChange EndResume(const std::string& savePath, std::uint64_t request, std::uint64_t deaths, bool atStart,
+                                     const ScreenChange& afterStart, std::string why);
+
 // The device id file in the player's directory.
 [[nodiscard]] std::string DeviceIdPath(const std::string& dataDirectory);
 // The Frame World's GatewayClient, when the World has none that can call (later screens get it carried): needed (a

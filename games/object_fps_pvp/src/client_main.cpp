@@ -376,6 +376,7 @@ std::string ScreenName(const PC::Screen screen) {
     case PC::Screen::Lobby: return "lobby";
     case PC::Screen::Room: return "room";
     case PC::Screen::MultiGame: return "multiplayer game";
+    case PC::Screen::ResumeMatch: return "resume match";
     }
     return "?";
 }

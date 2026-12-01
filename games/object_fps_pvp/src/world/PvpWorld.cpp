@@ -32,6 +32,7 @@
 #include "engine/rollback/Registrations.hpp"
 #include "engine/rollback/RollbackStrategy.hpp"
 #include "engine/rollback/StateRollbackStrategy.hpp"
+#include "engine/time/MonotonicClock.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/voxel_map/VoxelMapLoaders.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
@@ -800,6 +801,15 @@ void CloseConnection(N::NetWorldLink& link, const N::Peer& peer, const std::stri
     if (link.service != nullptr && link.service->Server() != nullptr) link.service->Server()->Close(peer.connectionId);
 }
 
+// The two lines the seat rules' hold is measured by (disconnect-keep-seat declaration 9.4): a seat vacated (its
+// connection ended, nobody took the player over) and a vacant seat taken over by a newer connection of its user -- the
+// user, the World's tick and the monotonic clock's seconds (the gap the hold must cover: the second's minus the first's).
+void LogSeat(const std::string_view what, const std::uint64_t user, const std::uint64_t tick) {
+    const double seconds = static_cast<double>(GYO::Engine::Time::NowNs()) / 1e9;
+    Base::Log(Base::LogLevel::Info, "object_fps_pvp",
+              "seat " + std::string(what) + ": user " + std::to_string(user) + ", tick " + std::to_string(tick) + ", monotonic " + std::to_string(seconds));
+}
+
 // What a plan refused, as a receipt says it.
 std::vector<RefusedEntry> ReceiptRefusals(const CarriedPlan& plan) {
     std::vector<RefusedEntry> refused;
@@ -858,6 +868,7 @@ struct HandInDesk final {
     K::Despawn& despawn;
     Commands& controls;
     K::MessageWriter<CarriedReceived>& receipts;
+    std::uint64_t tick = 0;
 
     // Another connection of the user that controls the player gives it up and is closed (a user's newer connection
     // replaces the older one: v8-arch-gyo2-direct-connect-and-kick-old).
@@ -885,6 +896,7 @@ struct HandInDesk final {
             if (const auto vacant = state.vacant.find(user); vacant != state.vacant.end() && vacant->second.player == player) {
                 state.vacant.erase(vacant);
                 if (seats.seats) seats.seats->Unhold(user);
+                LogSeat("taken over", user, tick);
             }
             TakeFromOther(peer, player, "a newer connection of the user took the player over");
             if (!state.byPeer.contains(peer)) {
@@ -957,7 +969,8 @@ K::SystemResult LeaveOnRequest(K::MessageReader<N::FromPeer<LeaveMatch>> leaves,
 // list not used (the receipt says so: not intact).
 K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns, K::Query<K::Read<Owner>> players,
                             K::Query<K::Read<N::Peer>> peers, K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats,
-                            K::ResMut<N::NetWorldLink> link, K::Res<O::WorldGeneration> generation, HeldQuery held, K::Despawn despawn,
+                            K::ResMut<N::NetWorldLink> link, K::Res<O::WorldGeneration> generation, K::Res<WT::Tick> tick, HeldQuery held,
+                            K::Despawn despawn,
                             K::CommandsFor<K::Inserts<N::PeerControls>, K::Removes<N::PeerControls>> controls,
                             K::MessageWriter<CarriedReceived> receipts, K::MessageWriter<CarriedOut> settlements) {
     // The hand-ins wait, unread, with the connections SeatPlayers holds while the World generates.
@@ -983,7 +996,7 @@ K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns
         }
         const auto entry = state.entries.find(user);
         if (entry != state.entries.end() && players.Get<Owner>(entry->second.player) != nullptr) {
-            HandInDesk<decltype(controls)> desk{state, *seats, link.Get(), peers, held, despawn, controls, receipts};
+            HandInDesk<decltype(controls)> desk{state, *seats, link.Get(), peers, held, despawn, controls, receipts, tick->value};
             desk.Answer(handIn->peer, *peer, user, request, entry->second);
             continue;
         }
@@ -1055,6 +1068,7 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
     // A player nobody controls: its vacant seat, held, from now (and nothing of its last input goes on).
     const auto vacate = [&](const std::uint64_t user, const K::EntityId player) {
         state.vacant[user] = VacantSeat{player, tick->value};
+        LogSeat("vacated", user, tick->value);
         if (seats->seats) seats->seats->Hold(user);
         if (auto input = inputs.GetMut<PlayerInput>(player); input && !(input.Read() == PlayerInput{})) input.Get() = PlayerInput{};
     };
@@ -1104,6 +1118,7 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
                 player = vacant->second.player;
                 state.vacant.erase(vacant);
                 if (seats->seats) seats->seats->Unhold(joined->userId);
+                LogSeat("taken over", joined->userId, tick->value);
             }
         }
         if (player) {
@@ -1180,7 +1195,7 @@ K::SystemResult SeatHandedIn(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Re
         // Another connection of the user was seated first (in this frame or before): answered by the table.
         if (const auto entry = state.entries.find(handIn.userId);
             entry != state.entries.end() && (seatedNow.contains(handIn.userId) || players.Get<Owner>(entry->second.player) != nullptr)) {
-            HandInDesk<decltype(controls)> desk{state, *seats, link.Get(), peers, held, despawn, controls, receipts};
+            HandInDesk<decltype(controls)> desk{state, *seats, link.Get(), peers, held, despawn, controls, receipts, tick->value};
             desk.Answer(peer, *connection, handIn.userId, handIn.request, entry->second);
             continue;
         }

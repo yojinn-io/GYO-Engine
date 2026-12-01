@@ -883,4 +883,13 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
   - 已離開的使用者還開著的連線再上繳 → 直接關；還在等接手的連線送 `LeaveMatch` → 取消等待、記「已離開」，`vacant` 的角色到保留逾時才離場；「回拒絕 left the match」＝關連線、log 寫理由（net 的 `Close` 帶不了理由，admission 的拒絕帶得到）。
   - 3a 的暫代案例 `a player gone with its connection is not made again from its list` 改寫成「保留 0.25 秒逾時後再連 → admission 拒絕」（3a 自己加的案例，不是 gyo2 既有判定）；`[sv-list-used-once]` 的性質照判。
   - 突變：`ks-` 17 件；8 件因程式移動跟上 find（性質不變）。另有 4 件的 find 不再剛好命中一次（`pvp-solo-game-number-fixed`、`pvp-seat-before-walls`、`pvp-mode-not-followed`、`sv-solo-deaths-not-added`），其中至少兩件是本批第 2 步造成，K4 修。
+- **第 3 步 3c（K2、K3）**（實作者：general-purpose、Opus／high）：`ResumeMatch`（畫面 `pvp_resume.json`，兩個入口、Gateway／直連、結果分類、放棄、取消）、`entry` 帶過重連與死亡數、主動離開（選單「この対戦を離れる」、先寫檔再送 `LeaveMatch`、等 `LeftMatch` 或上限）、`AbandonEntry`、座位的兩行 log；3b 在 Linux 存活的 2 件突變補強測試後被殺（Mac 上也存活，不是平台差異）。Mac：logic 83／83、world 162／162、client 117（2 件 network 在 ctest 跑）、`ctest -R object_fps_pvp` 19／19、警告 0。A/B：`report` 全部 23326 行相同。卡片自判（主卡審過）：
+  - 判已結束或主動離開時：`received` 真 → 這局已數的死亡數＋1；**假 → 戰績不動**（實作者原本照樣加這局已數的死亡數，主卡照 #406「假→不加死亡數」更正，`Save.cpp` 的 `AbandonEntry`）。
+  - 判已結束但寫檔失敗 → 照樣離開畫面、原因附在下一個畫面，`entry` 留著、下次啟動再接（「寫完才離開」讀成順序，不無限重試）。
+  - 入口 1 的直連嘗試用遊戲原本的 `NetConnectTarget`（就是記下的位址；`MemoryLink` 測試台認不得位址），入口 2 讀 `entry` 的位址。
+  - `Refused` 除了 token 開頭一律算已結束；嘗試時地圖載入失敗算再試；載入畫面的「中止」在 `entry` 已寫之後也走主動離開。
+  - 「taken over」的 log 寫兩處（出貨的 `waitForHandIn = true` 時接手發生在 `TakeHandIns` 的 `HandInDesk::Answer`）。
+  - 確認框的預設焦點：主動離開在「離れる」、取消重連在「待つ」。
+  - `ks-entry-after-hand-in` 沒加（要讓寫 `entry` 單獨失敗得改目錄權限，Windows 做不到；`sv-entry-not-written` 守著）。
+  - 測試步驟的改動：3a 自加的 `[sv-give-up]` 放棄後改成進 `ResumeMatch`；network 的 `[pvp-gw-e2e-*]` 撤離後多按一次確認框；期望值沒改。
 

@@ -24,6 +24,7 @@
 namespace object_fps_pvp::client {
 
 namespace A = GYO::Engine::Asset;
+namespace N = GYO::Engine::Net;
 namespace PW = object_fps_pvp::world;
 namespace Base = GYO::Engine::Base;
 namespace C = GYO::Engine::Camera;
@@ -271,7 +272,34 @@ std::string SavePath(const std::string& dataDirectory) {
     return dataDirectory.empty() ? std::string() : dataDirectory + "/save.json";
 }
 
+ResumeVerdict JudgeAttemptEnd(const N::DisconnectReason reason, const std::string_view detail) noexcept {
+    switch (reason) {
+    case N::DisconnectReason::Refused:
+        // The Match's admission: a token that is stale or not this user's is not the game's end (a Gateway that could
+        // not ask for a new one gave the old); "left the match", "the match is full" and the rest are.
+        return detail.starts_with("token") ? ResumeVerdict::Retry : ResumeVerdict::Ended;
+    case N::DisconnectReason::ProtocolMismatch:
+    case N::DisconnectReason::StepLengthMismatch:
+    case N::DisconnectReason::IdRangeOverlap:
+    case N::DisconnectReason::FingerprintMismatch:
+    case N::DisconnectReason::ClosedByRemote: return ResumeVerdict::Ended;
+    case N::DisconnectReason::Closed:
+    case N::DisconnectReason::Timeout:
+    case N::DisconnectReason::ChallengeFailed:
+    case N::DisconnectReason::HandshakeTimeout: return ResumeVerdict::Retry;
+    }
+    return ResumeVerdict::Retry;
+}
+
 ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string& dataDirectory) {
+    // The Client starts (the start screen goes on) with a game it may still be in: ResumeMatch first, before the menu
+    // and before --connect's game (disconnect-keep-seat declaration 4.7, entrance 2). A save that does not read is
+    // said where it is read next.
+    if (from == Screen::Splash) {
+        if (auto save = ReadSave(SavePath(dataDirectory)); save && save->entry) {
+            return ScreenChange{.screen = Screen::ResumeMatch, .resume = ResumeState{.entry = *save->entry, .atStart = true}};
+        }
+    }
     if (change.screen != Screen::MultiGame || change.entry) return change;
     auto save = ReadSave(SavePath(dataDirectory));
     if (!save) {

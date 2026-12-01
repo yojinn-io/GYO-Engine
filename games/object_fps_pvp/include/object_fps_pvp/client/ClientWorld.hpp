@@ -24,7 +24,9 @@
 //                                   the net Module's ApplyInput (not while resimulating); a press goes to one step
 //   Main/Update      NoteSessionEnd  the connection ended: why (ClientView::ended)
 //                    SendHandIn      a HandInCarried for each send the Frame World asked (through the exchange)
-//                    NoteCarriedReplies the Match's newest receipt and settlement (ClientView::receipt, outcome)
+//                    SendLeave       a LeaveMatch for each send the Frame World asked (through the exchange)
+//                    NoteCarriedReplies the Match's newest receipt and settlement, its LeftMatch (ClientView::receipt,
+//                                    outcome, left)
 // Frame:
 //   Main/PreUpdate   ReadControls   keys and mouse -> the controls (pointer taken or given back: window's cursor
 //                                   grab; the view; the held keys; the presses)
@@ -48,7 +50,9 @@
 //                                   2D layer where the world camera sees it (client::PlaceOverhead; none behind the
 //                                   camera, off the picture or behind what is drawn), the bar's alpha by present/Overhead
 //                    LeaveOnEnd     the connection ended, the Match's content differs, or a map did not load: back to
-//                                   the lobby (the Match plays another arena this Client has: the game again on it)
+//                                   the lobby (the Match plays another arena this Client has: the game again on it); a
+//                                   connection that timed out with the entry in the save: ResumeMatch; an attempt's end
+//                                   judged (JudgeAttemptEnd: over, or ResumeMatch again)
 //                    TrackReadiness the loading (game-flow declaration 3.5): the game's assets with their
 //                                   dependencies and both Worlds' maps (the progress), the warm-up (two frames shown with no draw skipped
 //                                   after them, DrawnFrames), the own player from the Match, then one more frame: ready
@@ -62,12 +66,18 @@
 //                                   from the save's carried list to its stash (client/Save.hpp)
 //                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
 //                                   player's items when the mode writes the result back) into the save and goes to the
-//                                   menu; multiplayer goes back to the lobby (the connection closes)
-//   Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7; the game's entry, EntryCarried, from its ScreenChange):
+//                                   menu; multiplayer, once the entry is in the save, asks the leave's confirmation
+//                                   (GamePage::Leaving), before it goes back to the lobby (the connection closes)
+//   Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7; the game's entry, EntryCarried, from its ScreenChange)
+//   and its leaving (disconnect-keep-seat declaration 4.7, 4.11):
+//                    LeaveByMenu    the confirmed leave: the save first (the entry cleared, the leaving counted), then
+//                                   LeaveMatch asked of the Sim World every reconnect.leave_resend_seconds until LeftMatch
+//                                   or reconnect.leave_wait_seconds; then the lobby (a room) or the menu
 //                    CountOwnDeaths the own player's deaths (world::CountDeath on its copy)
 //                    HandIn         once the content check passed: the save's entry written, then the hand-in asked of
 //                                   the Sim World, again every hand_in.resend_seconds until a receipt; none within
-//                                   hand_in.give_up_seconds: the game is left (the entry stays)
+//                                   hand_in.give_up_seconds: ResumeMatch (the entry stays)
+//                    GiveUpAttempt  an attempt of ResumeMatch not answered by the entry's hold_seconds: the game is over
 //                    WriteReceipt   the first receipt: the carried list to the Match, the refused entries to the stash,
 //                                   one more game, the entry received, in one write (a write that fails leaves)
 //                    WriteOutcome   the settlement (CarriedOut): written by the mode's result.write_back, the deaths
@@ -90,6 +100,7 @@
 #include "engine/model/Animation.hpp"
 #include "engine/model/ModelData.hpp"
 #include "engine/model/Retarget.hpp"
+#include "engine/net/Handshake.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
@@ -254,9 +265,12 @@ struct ClientView final {
     std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)
     std::optional<world::CarriedReceived> receipt;  // the newest receipt of the Match's on this connection
     std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection
+    bool left = false;                              // the Match let the player leave (world::LeftMatch)
     bool started = false;                           // the match has started (world::MatchInfo::phase)
     bool ended = false;                             // the connection ended (refused, timed out, closed by the Match)
     std::string endReason;                          // why, in the player's words
+    std::optional<GYO::Engine::Net::DisconnectReason> endCause;  // ... and net's reason (none: not ended)
+    std::string endDetail;                          // ... and its detail (a refusal's text)
 };
 void HashValue(GYO::Kernel::Hasher&, const ClientView&);
 

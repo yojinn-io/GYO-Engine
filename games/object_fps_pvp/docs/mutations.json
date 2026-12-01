@@ -7560,6 +7560,258 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: the entry keeps how long*",
    "expect": "ks-entry-hold"
+  },
+  {
+   "id": "ks-reconnect-on-closed-by-remote",
+   "what": "a connection the Match closed goes to ResumeMatch as a timed-out one does",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "EntryInSave(from, handIn.Read()) && sim->endCause == N::DisconnectReason::Timeout",
+   "replace": "EntryInSave(from, handIn.Read()) && sim->endCause != N::DisconnectReason::Refused",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a Match that closes the connection*",
+   "expect": "ks-closed-not-resumed"
+  },
+  {
+   "id": "ks-timeout-not-resumed",
+   "what": "a connection that timed out goes back to the lobby: no ResumeMatch",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "if (from.screen == Screen::MultiGame && EntryInSave(from, handIn.Read()) && sim->endCause",
+   "replace": "if (false && EntryInSave(from, handIn.Read()) && sim->endCause",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a connection that times out*",
+   "expect": "ks-timeout-resumes"
+  },
+  {
+   "id": "ks-give-up-leaves",
+   "what": "no receipt within hand_in.give_up_seconds leaves the game instead of ResumeMatch",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "request->next = ResumeChange(*origin, asked, *entry, *deaths, now, \"Match から受け取りの返事がありません\");",
+   "replace": "LeaveGame(request.Get(), \"Match から受け取りの返事がありません\");",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: no receipt within*",
+   "expect": "ks-give-up-resumes"
+  },
+  {
+   "id": "ks-resume-deaths-dropped",
+   "what": "a game going to ResumeMatch drops the deaths it counted",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": ".deaths = deaths.count, .deathSeen = deaths.respawnSeen, .resume = ResumeOf(origin, state, elapsed)};",
+   "replace": ".deaths = 0, .deathSeen = deaths.respawnSeen, .resume = ResumeOf(origin, state, elapsed)};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a connection that times out*",
+   "expect": "ks-resume-deaths-carried"
+  },
+  {
+   "id": "ks-match-id-unchecked",
+   "what": "an attempt hands in to a Match whose id is not the entry's",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "const bool sameMatch = save->entry->match == sim->matchId;",
+   "replace": "const bool sameMatch = true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a Match other than*",
+   "expect": "ks-match-id-checked"
+  },
+  {
+   "id": "ks-attempt-end-not-judged",
+   "what": "an attempt's connection the Match refused (left the match) is tried again until the hold runs out",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "if (JudgeAttemptEnd(*sim->endCause, sim->endDetail) == ResumeVerdict::Ended) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the Match's seat given up*",
+   "expect": "ks-resume-ended"
+  },
+  {
+   "id": "ks-attempt-hold-ignored",
+   "what": "an attempt that never connects is not given up at the entry's hold_seconds",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (origin->resume->spent + real->elapsed < SecondsOf(origin->resume->entry.holdSeconds)) return {};",
+   "replace": "    if (true) return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: at the start an entry joins*",
+   "expect": "ks-resume-gives-up"
+  },
+  {
+   "id": "ks-resume-hold-ignored",
+   "what": "the ResumeMatch screen does not give up at the entry's hold_seconds",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "    if (now >= Nanoseconds(flow.state.entry.holdSeconds)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: through the entry's Gateway*",
+   "expect": "ks-resume-hold-gives-up"
+  },
+  {
+   "id": "ks-entry-kept-on-410",
+   "what": "a room whose match ended (410) is tried again instead of ending the game",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "if (result.status == 410 || result.status == 404 || result.errorCode == \"not_member\")",
+   "replace": "if (result.status == 4100 || result.status == 404 || result.errorCode == \"not_member\")",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: through the entry's Gateway*",
+   "expect": "ks-entry-cleared-on-410"
+  },
+  {
+   "id": "ks-new-request-on-resume",
+   "what": "ResumeMatch at the start hands in another request than the entry's",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "EntryCarried{save->entry->request, save->entry->received",
+   "replace": "EntryCarried{save->entry->request + 1, save->entry->received",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: at the start an entry joins*",
+   "expect": "ks-resume-entry-request"
+  },
+  {
+   "id": "ks-resume-random-user",
+   "what": "an attempt connects as the Client's own user, not the entry's",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "    target.userId = flow.state.entry.user;\n",
+   "replace": "    target.userId = 1;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: at the start an entry joins*",
+   "expect": "ks-resume-entry-user"
+  },
+  {
+   "id": "ks-expired-token-ends",
+   "what": "a refusal for a stale token is judged the game's end",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "return detail.starts_with(\"token\") ? ResumeVerdict::Retry : ResumeVerdict::Ended;",
+   "replace": "return ResumeVerdict::Ended;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: what ends an attempt's*",
+   "expect": "ks-expired-token-retries"
+  },
+  {
+   "id": "ks-start-not-resumed",
+   "what": "a Client that starts with an entry goes to the menu, not ResumeMatch",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "if (auto save = ReadSave(SavePath(dataDirectory)); save && save->entry) {",
+   "replace": "if (auto save = ReadSave(SavePath(dataDirectory)); save && false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: at the start an entry joins*",
+   "expect": "ks-start-resumes"
+  },
+  {
+   "id": "ks-received-not-set",
+   "what": "the receipt's write does not mark the entry received",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "if (save.entry && save.entry->request == request) save.entry->received = true;",
+   "replace": "if (false) save.entry->received = true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the receipt empties*",
+   "expect": "sv-receipt-entry"
+  },
+  {
+   "id": "ks-leave-keeps-entry",
+   "what": "the leave (or a ResumeMatch over) does not clear the entry",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        save.entry.reset();\n    }\n    save.record.deaths += added;",
+   "replace": "    }\n    save.record.deaths += added;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the menu's leave*",
+   "expect": "ks-leave-entry-cleared"
+  },
+  {
+   "id": "ks-abandon-no-death",
+   "what": "leaving a game whose receipt was written counts no death",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        if (save.entry->received) ++added;",
+   "replace": "        if (false) ++added;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the menu's leave*",
+   "expect": "ks-leave-death"
+  },
+  {
+   "id": "ks-leave-sends-before-write",
+   "what": "the leave is sent though the save could not be written first",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set(\"leave_status\", leave.Read().problem);\n                continue;\n",
+   "replace": "                if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set(\"leave_status\", leave.Read().problem);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a leave whose save*",
+   "expect": "ks-leave-write-first"
+  },
+  {
+   "id": "ks-leave-not-waited",
+   "what": "the leave closes the connection at once instead of waiting for LeftMatch",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "if (sim->left || now - asked.firstSent >= SecondsOf(origin->reconnect.leaveWait)) {",
+   "replace": "if (true) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the leave waits*",
+   "expect": "ks-leave-waits"
   }
  ]
 }

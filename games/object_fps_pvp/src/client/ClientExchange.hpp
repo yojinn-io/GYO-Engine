@@ -167,6 +167,11 @@ public:
         return std::pair{handIn_, handInSends_};
     }
 
+    // The leave the Frame World asks the Sim World to send (disconnect-keep-seat declaration 4.11: the save is written
+    // first, the LeaveMatch the Sim World's): how many sends were asked so far, as the hand-in's.
+    void AskLeave(const std::uint64_t sends) noexcept { leaveSends_.store(sends, std::memory_order_relaxed); }
+    [[nodiscard]] std::uint64_t LeaveSends() const noexcept { return leaveSends_.load(std::memory_order_relaxed); }
+
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).
     void SetPaused(const bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
     [[nodiscard]] bool Paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
@@ -185,6 +190,7 @@ public:
             haveControls_ = false;
             paused_.store(false, std::memory_order_relaxed);
         }
+        leaveSends_.store(0, std::memory_order_relaxed);
         const std::lock_guard<std::mutex> lock(handInLock_);
         handIn_ = {};
         handInSends_ = 0;
@@ -202,6 +208,7 @@ private:
     std::mutex handInLock_;
     world::HandInCarried handIn_;
     std::uint64_t handInSends_ = 0;
+    std::atomic<std::uint64_t> leaveSends_{0};
 };
 
 } // namespace object_fps_pvp::client

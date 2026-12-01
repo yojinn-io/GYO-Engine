@@ -127,6 +127,13 @@ void TakeReceipt(PlayerSave& save, std::uint64_t request, std::span<const world:
 void SettleMultiGame(PlayerSave& save, bool receiptTaken, bool writeBack, std::span<const world::CarriedItem> entered,
                      std::span<const world::RefusedEntry> refused, std::span<const world::CarriedItem> carriedOut, std::uint64_t deaths);
 
+// A multiplayer game given up for good (the menu's leave, or ResumeMatch judging the game ended or the player cancelling
+// it; disconnect-keep-seat declaration 4.7, 4.11), in one write. When the save's entry is this request's it is cleared,
+// and the record changes only when its receipt was written (the game was counted and the carried list went to the
+// Match): the deaths the game counted and this leaving's one more. Not received: the record does not change. An entry
+// of another request stays as it is, and the game's deaths are added.
+void AbandonEntry(PlayerSave& save, std::uint64_t request, std::uint64_t deaths);
+
 // The player's words for a failure.
 [[nodiscard]] std::string SaveText(const SaveFailure& failure);
 
