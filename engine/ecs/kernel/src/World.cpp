@@ -26,10 +26,6 @@
 
 namespace GYO::Kernel {
 
-std::string Fingerprint::Text() const {
-    return std::to_string(version) + ":" + sha256;
-}
-
 namespace {
 
 bool SameError(const KernelError& a, const KernelError& b) {

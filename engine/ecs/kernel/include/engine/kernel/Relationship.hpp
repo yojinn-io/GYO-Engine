@@ -82,8 +82,8 @@ struct RelationshipStore;
 // attached (DI-KS 30, the user's Q1 (A')): a source attached later comes after; sources attached in one
 // application come in the order of the records that attached them, (planPos, recSeq).
 //
-// Its size is the same on every 64-bit platform and build type (the kernel tests' Registry fingerprint goldens hash it): a
-// pointer and two 32-bit counts, not a std::vector.
+// Its size is the same on every 64-bit platform and build type (a component's size is part of the
+// registry every reader sees): a pointer and two 32-bit counts, not a std::vector.
 class SourceList {
 public:
     using EntityId = Engine::EntityStore::EntityId;

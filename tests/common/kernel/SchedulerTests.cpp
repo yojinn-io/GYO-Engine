@@ -1,6 +1,5 @@
 // Spec J-20 to J-25, J-27 (D-E17 half), J-44, the
-// scheduler half of J-24, the Plan fingerprint goldens (declaration judgement 4)
-// and the Plan export with its dataflow ratio (judgement 7).
+// scheduler half of J-24 and the Plan fingerprint goldens (declaration judgement 4).
 // target/kernel DI-KS 3, 5, 7; spec D.1 to D.3, X-2, H-1.
 
 #include "KernelTestSupport.hpp"

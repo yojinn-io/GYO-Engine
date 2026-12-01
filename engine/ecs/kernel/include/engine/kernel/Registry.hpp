@@ -752,7 +752,6 @@ public:
     [[nodiscard]] std::optional<ResourceId> Allotter() const noexcept;
     [[nodiscard]] std::span<const RelationshipInfo> Relationships() const noexcept;
 
-
 private:
     friend class Registry;
     explicit FrozenRegistry(const Detail::RegistryData& data) : data_(&data) {}

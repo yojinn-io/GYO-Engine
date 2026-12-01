@@ -920,14 +920,10 @@ TEST_CASE("J-54: a declared limit's fingerprints are fixed values") {
                             r.AddSystem<&ZoneCReadsPos>(Put("ZoneCReadsPos", "Tick", "A"));
                         }}});
     };
-    const Built none = build({});
-    KERNEL_REQUIRE_OK(none);
     Limits tick5;
     tick5.tick = 5U;
-    Limits tick8;
-    tick8.tick = 8U;
     const Built t5 = build(tick5);
-    const Built t8 = build(tick8);
+    KERNEL_REQUIRE_OK(t5);
     CHECK_MESSAGE(PlanFingerprintOf(*t5.registry->Frozen().PlanOf("Tick")) == "2e0e7de111f7f53224f6baed1c15c8dea6b1bf641d783d452675bbc2825bd0ff",
                   "J-54: Plan fingerprint of a declared limit of 5: " << PlanFingerprintOf(*t5.registry->Frozen().PlanOf("Tick")));
     CHECK_MESSAGE(RegistryFingerprintOf(t5.registry->Frozen()) == "66bbdc8b528b80612b670d6d75c13f03794756c7f4afb2e1e48ef9030a5aba2d",

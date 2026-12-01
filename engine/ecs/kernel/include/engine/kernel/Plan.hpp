@@ -2,7 +2,6 @@
 
 #include "engine/kernel/Declarations.hpp"
 
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -26,7 +25,7 @@ struct Fingerprint {
     std::string sha256;
 
     // "<version>:<64 hex digits>".
-    [[nodiscard]] std::string Text() const;
+    [[nodiscard]] std::string Text() const { return std::to_string(version) + ":" + sha256; }
 
     friend bool operator==(const Fingerprint&, const Fingerprint&) = default;
 };
