@@ -78,6 +78,7 @@ std::pair<float, float> Aim(K::World& world, const PW::PlayerBody& body, const M
 
 // The top of an item's box on the ground, at its centre.
 Math::Vec3 TopOf(K::World& world, const K::EntityId item) {
+    REQUIRE(world.Get<PW::OnGround>(item) != nullptr);
     const PW::OnGround& lying = *world.Get<PW::OnGround>(item);
     const PW::Item& what = *world.Get<PW::Item>(item);
     return lying.position + Math::Vec3{0.0F, world.Resource<PW::GameRules>()->items[what.definition].ground.size.y, 0.0F};
@@ -308,7 +309,7 @@ TEST_CASE("world: pickups: PlanPickup puts a weapon in the first free slot of it
     const std::vector<PW::HeldEntry> some{{101, kPocket1 + 1, nails, 50}, {102, kPocket1, nails, 55}, {103, kPocket1 + 2, nails, 60}};
     plan = PW::PlanPickup(rules, some, nails, 12);
     CHECK(!plan.refused);
-    REQUIRE(plan.merges.size() == 2);
+    REQUIRE_MESSAGE(plan.merges.size() == 2, "[pu-plan-stack] into two held stacks: " << plan.merges.size());
     CHECK_MESSAGE((plan.merges[0] == std::pair<K::EntityId, std::uint32_t>{102, 5}), "[pu-plan-stack] by slot, up to the stack");
     CHECK((plan.merges[1] == std::pair<K::EntityId, std::uint32_t>{101, 7}));
     CHECK_MESSAGE(plan.slot == 0, "[pu-plan-stack] all added: the box itself goes nowhere");
@@ -375,6 +376,7 @@ TEST_CASE("world: pickups: two players at one gun in one step: the smaller id ha
 TEST_CASE("world: pickups: a point places again its respawn time after its item left; part of a box taken is not leaving; no respawn, once") {
     PickupMatch match;
     const K::EntityId first = PointItem(match.World(), kAmmoPointA);
+    REQUIRE_MESSAGE(first != 0, "[pu-respawn] the point holds its item while it lies there");
     const K::EntityId player = match.AddBare({7.0F, 0.0F, 4.0F});
     match.Run(2);
     match.PickAt(player, first);
@@ -398,6 +400,7 @@ TEST_CASE("world: pickups: a point places again its respawn time after its item 
     // A point without a respawn places once.
     match.World().GetMut<PW::PickupPoint>(kGunPoint)->respawn.reset();
     const K::EntityId gun = PointItem(match.World(), kGunPoint);
+    REQUIRE_MESSAGE(gun != 0, "[pu-respawn] the gun's point holds its item while it lies there");
     match.World().GetMut<PW::PlayerBody>(player)->feet = {6.5F, 0.0F, 4.5F};
     match.Run(1);
     match.PickAt(player, gun);
@@ -475,7 +478,7 @@ TEST_CASE("world: pickups: a Match and two Clients: the items on the ground and 
         K::World& client = session.Client(i);
         CAPTURE(i);
         CHECK_MESSAGE(client.Keys<PW::OnGround>().size() == 3, "[pu-visible-before-start] every item on the ground");
-        REQUIRE(client.Get<PW::Stack>(box) != nullptr);
+        REQUIRE_MESSAGE(client.Get<PW::Stack>(box) != nullptr, "[pu-visible-before-start] a box's count is no one's: seen");
         CHECK_MESSAGE(client.Get<PW::Stack>(box)->count == 60, "[pu-visible-before-start] a box's count is no one's: seen");
         CHECK_MESSAGE(client.Get<PW::Magazine>(PointItem(session.Match(), kGunPoint)) == nullptr,
                       "[pu-visible-before-start] a gun's magazine on the ground is not seen");
