@@ -111,13 +111,18 @@ void FramesUntil(O::Product& product, Done done, const std::string& what) {
     }
 }
 
+
+} // namespace
+
+#if GYO_TEST_FILE_WATCH
+
+namespace {
+
 void CheckWatchCounts(const WA::AssetWatchCounts& counts) {
     CHECK(counts.changes == counts.matched + counts.ignored);
 }
 
 } // namespace
-
-#if GYO_TEST_FILE_WATCH
 
 TEST_CASE("watch: an atomic replace of a catalog file reloads it, and the same Handle reads the new value") {
     for (const auto backend : {GYO::Engine::OS::FileWatchBackend::Native, GYO::Engine::OS::FileWatchBackend::Polling}) {
@@ -254,7 +259,9 @@ TEST_CASE("watch: without GYO_FILE_WATCH a Product asking for watching runs with
     Content content("watch-unbuilt");
     content.Add("a.one", "text", "a/one.txt", "one").Write();
     AssetTest::PoolExecutor executor(2);
-    auto product = WatchedProduct("watch-unbuilt", content, executor, {true});
+    WA::AssetWatchOptions watch;
+    watch.enabled = true;
+    auto product = WatchedProduct("watch-unbuilt", content, executor, watch);
     O::Product& p = *product;
     const WA::AssetWatchStatus status = WatchOf(p).Status();
     CHECK(status.requested);
