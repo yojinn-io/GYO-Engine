@@ -271,13 +271,14 @@ TEST_CASE("world: a select while the weapon in hand is put away changes nothing;
         match.Steer(a, Selecting(2));
         match.Run(1);
         const std::uint64_t began = match.Now();
-        // Putting the Nailer away: a select of slot 1 is not heard.
-        match.Steer(a, Selecting(1));
-        match.Run(3);
+        // Putting the Nailer away, the select of slot 2 still held every step: not heard (the change does not begin
+        // again), so the Nailer is put away at its own time.
+        match.RunTo(began + Ticks(RulesOf("nailer_v2").hideSeconds) - 1);
         CHECK_MESSAGE(match.Active(a).target == 2U, "[ws-busy] putting away: no other change");
+        CHECK_MESSAGE(match.Active(a).since == began, "[ws-busy] putting away: the change not begun again");
         match.Steer(a, Input());
-        match.RunTo(began + Ticks(RulesOf("nailer_v2").hideSeconds));
-        REQUIRE(match.Active(a).slot == 2U);
+        match.Run(1);
+        REQUIRE_MESSAGE(match.Active(a).slot == 2U, "[ws-busy] put away at its time");
         REQUIRE(match.Now() < match.Active(a).readyTick);
         // Taking the AK out: the select of slot 1 starts another change at once (the AK, half out, is put away).
         match.Steer(a, Selecting(1));
