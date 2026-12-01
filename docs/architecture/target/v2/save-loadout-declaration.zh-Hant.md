@@ -911,3 +911,12 @@ blocker 1、should 15、nit 8。處理（修正的實作者：general-purpose、
 
 沒有測試的：S6 的使用者過濾（單機 World 只有一個使用者，造不出別人的拒絕）；S8 單機「中止或 `LeaveOnEnd` 時附上 problem」那段。
 
+### 18.2 驗證彙整（K4 與審查修正之後）
+
+- Linux（`~/Workspace/save-loadout`，`ci-linux`，`cpu|shader`）：`558305d6` 279／279、`20317d7a` 279／279，建置警告 0（3c 曾出 4 個 GCC `-Wmissing-field-initializers`，`558305d6` 修掉）。
+- 突變（每段只跑新的與改了 find 的，D184）：`sv-` 第 2 步 24／24、第 4 步 5／5、3a 27／30→補強後 3 件被殺、3b 26／28→補強後 2 件被殺、3c 18／18、K4 修 find 的 6 件 6／6（Mac）、審查修正 18／18（Linux）。`nc-` 16／16。整批合併前的完整重跑照 D184 在背景另跑。
+- network 標籤的 `object_fps_pvp.match_process`、`gateway_client` 在 Mac 過；Linux 主機沒有 go，跑不了這兩個。
+- L1：`558305d6` run `46694372327` 三平台 success；`20317d7a` 之後另 dispatch。
+- A/B：各段的權威 digest 都逐位元組相同；`report` 行的變化只有第 8.4 節 J-3 列的種類。
+- 還沒做：K5（實測 `hold_seconds`）、整批突變的完整重跑、合併前核准。
+
