@@ -2,6 +2,8 @@
 
 任務卡「武器模型分檔的套用」接著做的第二批。2026-11-29 寫，同日照使用者的 U2 決定改寫，再照第 3 節六項的決定（F1、H1、I2、J 表、**L2**、K1）修訂。
 
+**2026-12-01 動工前對照 I1（#390 合併後的 gyo2 `2711c750`）**：新卡「任務卡」換槍 #384 接手。對照結果與兩題的決定寫在第 0.6 節；正文裡「待 I1 定案後照改」的地方，以第 0.6 節為準。
+
 這一階段只寫事前宣告、交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。
 
 屬上段：會改輸入、網路協議（`PlayerInput` 的 codec）、權威資料（新的 component）、資料格式（武器定義、模式配置）。L2 之後，**核心 PvP 的對戰行為也會變**（第 0.4 節）。
@@ -153,6 +155,40 @@ I1 統合宣告（#390，`c64dbfc6`）第 2.3 節列了這份要跟著改的地�
 | 6 | 第 6 節第一部分 | 「只拿 Nailer」照 I1 或存檔批留下的給法 | 用 S7 入口給每個玩家一把 Nailer（I1 第 6 節的同一個做法） | 不會：`-review-5` 已寫由 I1 重寫 |
 | 7 | 第 4.2 節規則 1（`-inventory-i1-d` 帶來的，不在第 2.3 節） | 換槍中止換彈，彈藥不補 | 子彈在 I1 做成物品、換彈從身上扣；「不補」＝中止的換彈不改彈匣、也不扣身上的子彈 | 看 I1 的扣法：換彈結束才扣→不會；換彈開始就扣→會，照第 8.2 節停下 |
 | 8 | 第 4.4 節 | 這批改 `:265` | I1 的 PR 改（`-inventory-i1-e`） | 已改（使用者定的，從核准清單拿掉，第 10 節） |
+
+### 0.6 I1 合併後的對照（2026-12-01）與動工前的兩個決定
+
+對照的是 I1 合併後的程式（`origin/gyo2` `2711c750`，I1 merge `6edddf26`），不是 #390 的宣告文字。下表 12 項都只是位置、名字、單位或「I1 已做」，照 I1 的形狀寫，規則的意思不變；第 0.5 節的 8 列都包含在內。
+
+| # | 這份原寫 | I1 合併後的程式 | 這批怎麼寫 |
+|---|---|---|---|
+| 1 | 模式 `rules` 的 `weapons`、`items`（第 2.2、4.1 節） | 遊戲內容的安裝清單 `weapons/weapons.json`、`items/items.json`，讀進 `GameRules::weapons`、`items`；模式不列 | AK 加進兩張清單，兩個模式 json 不動；`rulesDigest` 因清單多一把而變 |
+| 2 | `weapon.json` 的 `rules` 平鋪 `shotDamage`…`reloadSeconds`，加 `hideSeconds`、`drawSeconds`、`automatic`（第 3.1、3.4 節） | 兩層（`WeaponRules.cpp`）：`rules` 有 `shot_damage`、`maximum_shot_damage`、`shot_range`、`cooldown_seconds`、`body_action`；選填的 `rules.magazine{capacity, reload_seconds, caliber}`；鍵名 snake_case；傷害寫「點」，程式換成 milli | AK：`shot_damage` 20、`maximum_shot_damage` 40（J 表的 20,000、40,000 milli）；`magazine{30, 2.0, "rifle"}`；`body_action` `shoot`；`hide_seconds`、`draw_seconds`、`automatic` 放在 `rules` 那一層，三個都必填（程式不留預設，和 S1 同一個原則）；Nailer 照 J 表填 0.367、0.833、false |
+| 3 | `ActiveItem{slot, since}`，`slot` 是 `std::uint8_t`（第 0.4、4.2 節） | I1 引入 `ActiveItem{slot}`，`slot` 是 `std::uint32_t`；生成與重生＝`FirstWeaponSlot`；公開複製、回滾 | 這批只加 `since` 與目標 |
+| 4 | `select` 1～9＝第 n 個「武器欄」（第 4.2 節） | 裝備欄含口袋：`primary`、`secondary`、`pocket_1`～`pocket_4`（S5，`ItemIn.slot` 1 起算） | `select`＝S5 的格號（含口袋）；指到沒有武器的格（空格、口袋裡的子彈）不理 |
+| 5 | 測試 T1：I1 的入口或測試 helper（第 4.1 節） | S7：`CarriedAtEntry`、`PlanCarried`、`PutCarried`（`world/Carried.hpp`） | T1 用 `PutCarried`／`CarriedAtEntry` |
+| 6 | 規則 1「換槍中止換彈，彈藥不補」；第 0.5 節第 7 列 | 子彈是物品（`Stack`），**換彈結束那一步**才從同 `caliber` 的疊扣（`PvpWorld.cpp` `UseWeapons`） | 中止＝`reloadEndTick = 0`：彈匣不改、身上的子彈不扣。第 0.5 節第 7 列的「不會」那一支，不停 |
+| 7 | 第一人稱：`viewmodels` 從 `weapon.json` 讀、拿掉 `kViewmodelWeapon`、每把各一組、只畫目前那把（第 4.3 節） | I1 已做（`AddViewmodel` 每把一組，`PoseViewmodel` 只畫 `HeldView.weapon` 那組） | 這批只加收槍的 `Hide`、拔槍的 `Draw` 片段與拉伸 |
+| 8 | 第三人稱：每把各生成、只顯示目前那把（第 4.3 節） | I1 已做（`heldWeapons`，照 `HeldView` 換）；**握法仍在角色 `presentation.json` 的 `weapon`**（`CharacterRig::weaponMount` 一個） | H1（角色 `sockets`＋武器 `world/character.json` 的 `grip`）這批做 |
+| 9 | `mode-config-declaration.zh-Hant.md:265`（第 4.4 節） | 已是 `-review-3` 的句子（I1 的 PR 改，含「武器實體的 component 與 `ActiveItem` 固定登記」那一處） | 不改 |
+| 10 | `PlayerInput` codec 3 → 4、`holds` 加 `Fire`（第 4.2 節） | 仍是 3；`presses` 用 4 位（多了 `Interact`）、`holds` 用 2 位 | 照原寫。I2（#401）、揮拳（#397）、斷線保留座位（#406）都不改 `PlayerInput`，沒有要一起升的 |
+| 11 | 第 6 節「只拿 Nailer」場次的給法 | I1 第 6 節：S7 給每人一把 Nailer 與子彈 | 照 I1 |
+| 12 | 測試用 0、1、2、3 把（第 5 節） | 出貨的角色只有兩個武器格（`primary`、`secondary`） | 3 把的情況用測試自己的 `GameRules`（多一個武器格）；換槍規則不讀出貨的角色資料 |
+
+**兩題的決定**（HANDOFF `v8-arch-gyo2-weapon-switch-after-i1`；使用者原話「照建議」，主會話轉來）：
+
+1. **現在動工（A）**。第 8.2 節「動工時存檔批還沒合併（S1 用不了）就停」這一條，由使用者 12-01 的 `v8-arch-gyo2-i1-b-lifted`（「換槍 #384 只等 I1」）取代。換槍本身用測試驗（S7 的 `PutCarried`／`CarriedAtEntry`）。
+2. **AK 用新的口徑與新的子彈物品（B）**，不和 Nailer 共用 `nail`：`caliber` 為 `rifle`；子彈物品 `items/rifle_ammo/item.json`（`slots: ["pocket"]`、`stack: 60`、`ammo{caliber: "rifle"}`，照 `nail_ammo` 的形）。
+
+**遊戲裡拿到 AK 的來源**（同一個 HANDOFF 代號，主會話轉來）：訓練圖的擺放點擺一把 AK 與幾盒步槍子彈，這筆資料在 #384 加（AK 與子彈物品要等 #384 才有）。
+
+- I2（#401）先合：照它的擺放點（item.json version 2 的 `ground`）寫。
+- I2 後合：#384 先合；I2 合併後 merge gyo2 再補上（I2 宣告第 9.3 節：#384 先合時，I2 把 `item.json` 升 version 2 時連 AK 一起加 `ground`）。
+- 數量（卡片定）：AK 一把（`rounds` 30），步槍子彈兩盒（各 `count` 60）；重生秒數照 I2 訓練圖的寫法（武器 30 s、子彈 15 s）。
+
+**撿起與換槍**（卡片判，主會話同意）：空手撿到武器直接拿在手上（I2 第 4 節第 6 條），不經收槍、拔槍，`since` 與目標都不動。
+
+**I2、存檔批的對照**：規則不衝突。存檔批（#404）、#406 和這批是 `PvpWorld.cpp` 同檔不同段；#406 的空座位把 `PlayerInput` 寫成 `{}`，`select` 是 0，相容。
 
 ---
 
@@ -618,7 +654,7 @@ base＝這批開工時的 `origin/gyo2`（② 已合併；存檔批若已合併�
 
 - 開工時 ① 或 ② 還沒合併。
 - I1 的裝備欄、`ItemIn` 的形狀讓第 4.2 節規則的意思改變時（`-review-6`；只是名字或欄位位置不同時，照 I1 改，不停）。
-- 動工時 S1、S2、S4 都用不了（第 4.1 節）。**（待 I1 定案後照改）**：S2、S4 拿掉後＝動工時存檔批還沒合併（S1 用不了）。
+- 動工時 S1、S2、S4 都用不了（第 4.1 節）。**（待 I1 定案後照改）**：S2、S4 拿掉後＝動工時存檔批還沒合併（S1 用不了）。**（2026-12-01 取消）**：由 `v8-arch-gyo2-i1-b-lifted` 取代，見第 0.6 節第 1 題（`v8-arch-gyo2-weapon-switch-after-i1`）。
 - I1 的子彈扣法讓「換槍中止換彈、彈藥不補」的意思改變時（第 4.2 節規則 1）。
 - 第 6 節第一部分的投影有任何不同，或有實體編號對不到玩家。
 - 核心 PvP 的既有測試（含 network cross、Go `services`）要改判定才能過，而第 8.3 節沒有列。
