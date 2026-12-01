@@ -200,7 +200,7 @@ TEST_CASE("sdl_gpu shaders: the tests' material shaders and the unlit one use wh
         REQUIRE_MESSAGE(data.get() != nullptr, "[gm-abi-carried] " << e.name << ": " << why);
         const R::ShaderVariantData* variant = data->VariantFor(e.linear ? R::ColourSpace::Linear : R::ColourSpace::Encoded);
         REQUIRE_MESSAGE(variant != nullptr, "[gm-abi-carried] " << e.name << (e.linear ? " has a linear variant" : " has an encoded variant"));
-        check(e, variant->resources);
+        check(e, R::ResourcesOf(data->layout, *variant));
     }
     CHECK_MESSAGE((Abi::LinearColourSlotOf(false) == 0 && Abi::LinearColourSlotOf(true) == 1),
                   "[gm-abi-linear-slot] the linear colour after the parameters (slot 0 without, as the unlit one's)");
@@ -405,9 +405,9 @@ TEST_CASE("sdl_gpu game shader: what RenderShaders lets go of, the device lets g
     const Picture drawn = frame(commandsOf());
     CHECK_MESSAGE((drawn.Near(0, 0, 8, 8, kGreen) && Device().LoadedShaderCount() == 1), "[gg-loaded-made] the game shader drawn and kept by the device");
     table.EndFrame();  // asked this frame: kept
-    CHECK_MESSAGE(table.DataOf(material.encoded) != nullptr, "[gg-asked-kept] a shader asked for this frame stays");
+    CHECK_MESSAGE(table.DataOf(material.encoded).variant != nullptr, "[gg-asked-kept] a shader asked for this frame stays");
     table.EndFrame();  // not asked since: let go
-    CHECK_MESSAGE(table.DataOf(material.encoded) == nullptr, "[gg-unasked-released] a shader no one asked for is let go: its id stands for nothing");
+    CHECK_MESSAGE(table.DataOf(material.encoded).variant == nullptr, "[gg-unasked-released] a shader no one asked for is let go: its id stands for nothing");
     static_cast<void>(frame(R::RenderCommands{}));
     CHECK_MESSAGE(Device().LoadedShaderCount() == 0, "[gg-released-forgotten] the device let go of it at its next frame");
     const R::ShaderId first = material.encoded;

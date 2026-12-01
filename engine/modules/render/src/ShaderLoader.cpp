@@ -76,8 +76,9 @@ Base::Err<Failure> Truncated(const Asset::LoadContext& context, const std::strin
 // the cbuffer's lanes.
 const char* AbiBreach(const ShaderUse use, const ShaderLayout& layout, const ShaderVariantData& variant, const bool linear) {
     const std::size_t parameterBytes = ShaderAbi::ParameterLanes(layout.parameterBytes);
-    return use == ShaderUse::Material ? ShaderAbi::MaterialMisfit(variant.resources, layout.textures.size(), parameterBytes, linear)
-                                      : ShaderAbi::FullscreenMisfit(variant.resources, layout.textures.size(), parameterBytes);
+    const ShaderResourceCounts resources = ResourcesOf(layout, variant);
+    return use == ShaderUse::Material ? ShaderAbi::MaterialMisfit(resources, layout.textures.size(), parameterBytes, linear)
+                                      : ShaderAbi::FullscreenMisfit(resources, layout.textures.size(), parameterBytes);
 }
 
 // The shader's parameters and textures, every variant's.
@@ -114,11 +115,8 @@ Base::Result<ShaderVariantData, Failure> ReadVariant(Reader& in, const ShaderUse
                                                      const Asset::LoadContext& context) {
     const std::string name = linear ? "the linear variant" : "the encoded variant";
     ShaderVariantData variant;
-    ShaderResourceCounts& r = variant.resources;
-    // The file keeps no sampler count: one sampler for each of the shader's textures.
-    r.samplers = static_cast<std::uint32_t>(layout.textures.size());
     std::uint32_t count = 0;
-    if (!in.U32(r.storageTextures) || !in.U32(r.storageBuffers) || !in.U32(r.uniformBuffers) || !in.U32(count)) {
+    if (!in.U32(variant.storageTextures) || !in.U32(variant.storageBuffers) || !in.U32(variant.uniformBuffers) || !in.U32(count)) {
         return Truncated(context, name + "'s counts");
     }
     if (count == 0) return Fail(ShaderLoaderCode::BadValue, "a variant has no code", context, name);

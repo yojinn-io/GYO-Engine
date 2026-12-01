@@ -42,12 +42,13 @@ TEST_CASE("sdl_gpu shader data: a material's two variants come with their parame
     CHECK_MESSAGE((tint->layout.parameters == parameters && tint->layout.parameterBytes == 16), "[gs-parameters] the cbuffer's member, offset, type and size");
     CHECK_MESSAGE(tint->layout.textures == std::vector<std::string>{"meshTexture"}, "[gs-textures] the texture's name");
     for (const R::ShaderVariantData* variant : {&*tint->encoded, &*tint->linear}) CHECK_MESSAGE(HasCode(*variant), "[gs-code] code in this build's formats");
-    CHECK_MESSAGE((tint->encoded->resources == R::ShaderResourceCounts{1, 0, 0, 1} && tint->linear->resources == R::ShaderResourceCounts{1, 0, 0, 2}),
+    CHECK_MESSAGE((R::ResourcesOf(tint->layout, *tint->encoded) == R::ShaderResourceCounts{1, 0, 0, 1} &&
+                   R::ResourcesOf(tint->layout, *tint->linear) == R::ShaderResourceCounts{1, 0, 0, 2}),
                   "[gs-counts] the linear variant declares the linear colour uniform besides the parameters'");
     const std::shared_ptr<const R::ShaderData> two = G::TestShaderData("test_material_two", &why);
     REQUIRE_MESSAGE(two.get() != nullptr, why);
     CHECK_MESSAGE((two->layout.textures == std::vector<std::string>{"meshTexture", "secondTexture"} && two->layout.parameters.empty() && two->layout.parameterBytes == 0 &&
-                   two->encoded->resources.samplers == 2 && two->linear->resources.samplers == 2),
+                   R::ResourcesOf(two->layout, *two->encoded).samplers == 2 && R::ResourcesOf(two->layout, *two->linear).samplers == 2),
                   "[gs-textures] two textures in sampler order, no parameters");
 }
 
@@ -83,7 +84,7 @@ TEST_CASE("sdl_gpu shader data: a full-screen shader comes with the variant its 
     REQUIRE_MESSAGE(shift.get() != nullptr, why);
     CHECK_MESSAGE((shift->use == R::ShaderUse::Fullscreen && shift->encoded && !shift->linear), "[gs-variants] the encoded variant only");
     CHECK_MESSAGE((shift->layout.parameters == std::vector<R::ShaderParameter>{{"offset", 0, R::ShaderParameterType::Float4}} &&
-                   shift->layout.textures == std::vector<std::string>{"source"} && shift->encoded->resources == R::ShaderResourceCounts{1, 0, 0, 1}),
+                   shift->layout.textures == std::vector<std::string>{"source"} && R::ResourcesOf(shift->layout, *shift->encoded) == R::ShaderResourceCounts{1, 0, 0, 1}),
                   "[gs-parameters] its parameters, input and counts");
 }
 

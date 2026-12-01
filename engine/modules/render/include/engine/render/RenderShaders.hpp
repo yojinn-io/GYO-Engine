@@ -36,6 +36,13 @@ struct ShaderKey final {
     friend auto operator<=>(const ShaderKey&, const ShaderKey&) = default;
 };
 
+// What a loaded id stands for: the shader (its layout) and the variant of it the id is; both null for an id that
+// stands for no loaded shader.
+struct LoadedVariant final {
+    const ShaderData* shader = nullptr;
+    const ShaderVariantData* variant = nullptr;
+};
+
 class RenderShaders final {
 public:
     // The id of this name, given the first time it is asked for. An empty name is no shader: ShaderId{}.
@@ -49,8 +56,8 @@ public:
     ShaderId Loaded(std::shared_ptr<const ShaderData> data, ColourSpace space);
     // The name of an id Named gave; nullptr for any other id.
     [[nodiscard]] const std::string* NameOf(ShaderId id) const noexcept;
-    // The variant an id Loaded gave stands for, until it is let go; nullptr for any other id.
-    [[nodiscard]] const ShaderVariantData* DataOf(ShaderId id) const noexcept;
+    // The shader and variant an id Loaded gave stands for, until it is let go; both null for any other id.
+    [[nodiscard]] LoadedVariant DataOf(ShaderId id) const noexcept;
     // At a frame's end, once every Loaded of the frame was asked: lets go of the loaded variants no one asked for
     // since the last EndFrame (their ids then stand for nothing).
     void EndFrame();

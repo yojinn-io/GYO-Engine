@@ -65,10 +65,11 @@ const std::string* RenderShaders::NameOf(const ShaderId id) const noexcept {
     return &entries_[id.value - 1].name;
 }
 
-const ShaderVariantData* RenderShaders::DataOf(const ShaderId id) const noexcept {
-    if (id.value == 0 || id.value > entries_.size()) return nullptr;
+LoadedVariant RenderShaders::DataOf(const ShaderId id) const noexcept {
+    if (id.value == 0 || id.value > entries_.size()) return LoadedVariant{};
     const Entry& entry = entries_[id.value - 1];
-    return entry.data != nullptr ? entry.data->VariantFor(entry.space) : nullptr;
+    if (entry.data == nullptr) return LoadedVariant{};
+    return LoadedVariant{entry.data.get(), entry.data->VariantFor(entry.space)};
 }
 
 void RenderShaders::EndFrame() {

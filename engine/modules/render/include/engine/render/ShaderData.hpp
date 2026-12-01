@@ -114,10 +114,12 @@ struct ShaderLayout final {
     [[nodiscard]] friend bool operator==(const ShaderLayout&, const ShaderLayout&) = default;
 };
 
-// One variant: what it declares (its samplers as many as the shader's textures) and its code in each format this
-// platform's build compiled.
+// One variant: what it declares besides its samplers (those are the shader's textures', one each: ResourcesOf) and its
+// code in each format this platform's build compiled.
 struct ShaderVariantData final {
-    ShaderResourceCounts resources;
+    std::uint32_t storageTextures = 0;
+    std::uint32_t storageBuffers = 0;
+    std::uint32_t uniformBuffers = 0;
     std::vector<ShaderCode> code;
 
     [[nodiscard]] friend bool operator==(const ShaderVariantData&, const ShaderVariantData&) = default;
@@ -138,6 +140,13 @@ struct ShaderData final {
 
     [[nodiscard]] friend bool operator==(const ShaderData&, const ShaderData&) = default;
 };
+
+// What a variant of a shader of this layout declares, as SDL_GPU's shader creation and ShaderAbi.hpp's rules take it:
+// a sampler for each of the layout's textures.
+[[nodiscard]] inline ShaderResourceCounts ResourcesOf(const ShaderLayout& layout, const ShaderVariantData& variant) noexcept {
+    return ShaderResourceCounts{static_cast<std::uint32_t>(layout.textures.size()), variant.storageTextures, variant.storageBuffers,
+                                variant.uniformBuffers};
+}
 
 } // namespace GYO::Engine::Render
 

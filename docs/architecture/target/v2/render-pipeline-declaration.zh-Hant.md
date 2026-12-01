@@ -1412,7 +1412,7 @@ asset 處理的機制（catalog 指來源、組裝轉檔、處理器的登記、
 
 **算力**：Linux 主機 192.168.3.20 連不上（ssh refused、ping 不通），使用者決定這次改在 Mac 跑（原話「Linux 不行（我在外面）用Mac跑」，HANDOFF `v8-arch-gyo2-b2-mac-instead-of-linux`）：`cpu|shader` 全套與 D184 突變在這台 Mac（AppleClang）跑；**gcc-14 的建置與警告數、Lavapipe 的 GPU 測試只能在 Linux 驗，這兩項交給 L1 的 linux-x64 列**（L1 在 Linux 用 gcc-14 建置、跑 `render.*` 的 gpu）。
 
-和第 18.13.1～18.13.4 節不同或多出來的（交使用者在合併前核准時一起看）：
+和第 18.13.1～18.13.4 節不同或多出來的——**使用者 2026-12-01 同意**（原話「1）同意」，HANDOFF `v8-arch-gyo2-render-b2-mid-impl`）：
 
 1. **反射只看程式實際讀的變數**（SPIRV-Cross 的 active interface variables，`ShaderTool.cpp` 的 `Reflect`）。理由：shadercross 給的資源數本來就只算讀到的（`SDL_shadercross.c:1782-1790`），反射照全部宣告算會和它對不上——實測：`process_variants_differ` 的 encoded variant 沒讀 `Mesh3D.hlsli` 宣告的 `meshTexture`，反射得 1 個名字、shadercross 得 0 個 sampler。影響：只在一個 variant 讀的貼圖會在處理器以「兩個 variant 不同」失敗；沒讀的 cbuffer 不給參數（DXC 本來就把沒讀的 cbuffer 去掉，第 18.11 節第 8 點的 `test_bad_abi`）。
 2. **處理器檢查 sampler 數＝貼圖名字數**（不等就失敗）：檔裡不存 sampler 數、loader 以名字數填，這個性質只有處理器守得住（設計審查 S1）。測試 `sdl_gpu.shader_tool.process_samplers_differ`（只 `Load`、沒有 sampler 的貼圖）。
@@ -1437,9 +1437,17 @@ asset 處理的機制（catalog 指來源、組裝轉檔、處理器的登記、
 | 純粹第 7、8 項，設計 N1、N3 | 採用：第 5、7 點 |
 | 設計 N4：載入時 `MaterialMisfit` 的 sampler 比對恆為假 | 不改：同一條規則後端每個 draw 也用 |
 
-**要使用者決定的（合併前核准時一起交）——記憶體裡的 sampler 數**：
+**記憶體裡的 sampler 數——已定：B**（使用者 2026-12-01，原話「2）B」，HANDOFF `v8-arch-gyo2-render-b2-mid-impl`；卡片原建議 A。理由：S-5 選 B 就是要錯的狀態表示不出來，A 留下寫得錯的形狀、再靠執行時抓，正是 S-5 否掉的做法；規則對照：該抓到的是 `no-shit-mountain`）。改法見第 18.13.6 節；下面留比過的兩個選項：
 - **A（卡片建議）維持**：`ShaderVariantData::resources` 照舊是完整的 `ShaderResourceCounts`（含 samplers），loader 以名字數填；作者用 C++ 組 `ShaderData` 時兩份不一致，後端每個 draw 的 `MaterialMisfit` 抓到（內容來的是跳過、計數）。理由：第 18.13.1 節核准的就是這個形狀；B 要改 `RenderShaders::DataOf` 與後端建 shader 的介面。
 - **B 照檔案的形狀**：`ShaderVariantData` 只放 storage texture、storage buffer、uniform buffer 三個數，完整的數由函式從 `layout` 與 variant 算出；`RenderShaders::DataOf` 改回一個同時帶 layout 與 variant 的 view，後端照它建 shader。理由：和 S-5 同一原則（錯的狀態表示不出來）。代價：`RenderShaders`、後端 `GPUDevice.cpp` 的建 shader 與 4～5 個測試檔，約 1～2 小時，加上重跑驗證與突變。
+
+#### 18.13.6 記憶體的形狀照檔案（使用者 2026-12-01 選 B）
+
+- `ShaderVariantData{storageTextures, storageBuffers, uniformBuffers, code}`：variant 只放檔裡有的三個數與碼，沒有 samplers。
+- `ResourcesOf(const ShaderLayout&, const ShaderVariantData&) → ShaderResourceCounts`（`ShaderData.hpp`）：sampler 數＝`layout.textures` 的個數，其餘取 variant 的。loader 的 ABI 判斷、後端建 GPU shader、測試都用它；`ShaderResourceCounts` 照舊是內建 shader 與 ABI 規則用的完整數目。
+- `RenderShaders::DataOf(id) → LoadedVariant{shader, variant}`（改前回 `const ShaderVariantData*`）：後端要 layout 才算得出 sampler 數；id 不代表東西時兩個都是 null。
+- 後端 `GPUDevice.cpp` 的 `LoadedOf` 收 `LoadedVariant`、以 `ResourcesOf` 建 shader。
+- 測試：判定與期待值不動，只改取數的方式（`ResourcesOf(...)`、`DataOf(...).variant`）；`[rd-loaded-data-of]` 多查 `DataOf(...).shader` 是那份 shader。突變目錄不變（20 個）。
 
 ## 19. B4 小宣告：光與 PBR（`v8-arch-gyo2-render-b4`）
 

@@ -579,8 +579,9 @@ struct GPUDevice::State {
         return made;
     }
 
-    // The loaded shader of an id, made from the variant the first time the id is met; the same one afterwards.
-    const EmbeddedShader& LoadedOf(const std::uint32_t id, const R::ShaderVariantData& variant) {
+    // The loaded shader of an id, made from its variant the first time the id is met; the same one afterwards.
+    const EmbeddedShader& LoadedOf(const std::uint32_t id, const R::LoadedVariant& loadedVariant) {
+        const R::ShaderVariantData& variant = *loadedVariant.variant;
         std::unique_ptr<LoadedShader>& slot = loaded[id];
         if (slot == nullptr) {
             slot = std::make_unique<LoadedShader>();
@@ -592,7 +593,7 @@ struct GPUDevice::State {
             for (std::size_t i = 0; i < variant.code.size(); ++i) {
                 slot->compiled.push_back(CompiledShader{FormatOf(variant.code[i].format), slot->code[i], slot->entryPoints[i]});
             }
-            const R::ShaderResourceCounts& r = variant.resources;
+            const R::ShaderResourceCounts r = R::ResourcesOf(loadedVariant.shader->layout, variant);
             slot->view = EmbeddedShader{slot->name, ShaderStage::Fragment, {r.samplers, r.storageTextures, r.storageBuffers, r.uniformBuffers}, slot->compiled};
         }
         return slot->view;
@@ -1274,14 +1275,14 @@ struct GPUDevice::State {
         frameShaders.assign(frameNameTable.Count() + 1, nullptr);
         std::vector<std::uint32_t> unwanted;
         for (const auto& entry : loaded) {
-            if (frameNameTable.DataOf(R::ShaderId{entry.first}) == nullptr) unwanted.push_back(entry.first);
+            if (frameNameTable.DataOf(R::ShaderId{entry.first}).variant == nullptr) unwanted.push_back(entry.first);
         }
         for (const std::uint32_t id : unwanted) ReleaseLoaded(id);
         for (std::uint32_t id = 1; id < frameShaders.size(); ++id) {
             if (const std::string* name = frameNameTable.NameOf(R::ShaderId{id})) {
                 frameShaders[id] = FindEmbeddedShader(*name);
-            } else if (const R::ShaderVariantData* variant = frameNameTable.DataOf(R::ShaderId{id})) {
-                frameShaders[id] = &LoadedOf(id, *variant);
+            } else if (const R::LoadedVariant loadedVariant = frameNameTable.DataOf(R::ShaderId{id}); loadedVariant.variant != nullptr) {
+                frameShaders[id] = &LoadedOf(id, loadedVariant);
             }
         }
         Frame frame;
