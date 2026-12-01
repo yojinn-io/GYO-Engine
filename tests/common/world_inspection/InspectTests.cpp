@@ -331,7 +331,15 @@ TEST_CASE("contract: WI-6: a System is referred to by its registration sequence;
     std::set<std::uint64_t> readerSeqs;
     for (const L::StoredRecord* reader : readers) readerSeqs.insert(Uint(*reader, "system"));
     CHECK(readerSeqs.count(types.SystemNamed("ReadPing")->registrationSeq) == 1);
-    // An order edge names Systems by sequence too.
+    // An order edge names Systems by sequence too; the stage edges into stage B reach the live "Gone", never the
+    // tombstone.
+    std::set<std::uint64_t> ordered;
+    for (const L::StoredRecord* edge : s.Section("order_edge")) {
+        ordered.insert(Uint(*edge, "first"));
+        ordered.insert(Uint(*edge, "second"));
+    }
+    CHECK(ordered.count(live->registrationSeq) == 1);
+    CHECK(ordered.count(tombstone) == 0);
     bool declared = false;
     for (const L::StoredRecord* edge : s.Section("order_edge")) {
         if (Text(*edge, "source") == "declared" && Uint(*edge, "first") == types.SystemNamed("Bump")->registrationSeq &&
