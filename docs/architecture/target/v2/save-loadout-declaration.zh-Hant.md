@@ -916,7 +916,7 @@ blocker 1、should 15、nit 8。處理（修正的實作者：general-purpose、
 - Linux（`~/Workspace/save-loadout`，`ci-linux`，`cpu|shader`）：`558305d6` 279／279、`20317d7a` 279／279，建置警告 0（3c 曾出 4 個 GCC `-Wmissing-field-initializers`，`558305d6` 修掉）。
 - 突變（每段只跑新的與改了 find 的，D184）：`sv-` 第 2 步 24／24、第 4 步 5／5、3a 27／30→補強後 3 件被殺、3b 26／28→補強後 2 件被殺、3c 18／18、K4 修 find 的 6 件 6／6（Mac）、審查修正 18／18（Linux）。`nc-` 16／16。整批合併前的完整重跑照 D184 在背景另跑。
 - network 標籤的 `object_fps_pvp.match_process`、`gateway_client` 在 Mac 過；Linux 主機沒有 go，跑不了這兩個。
-- L1：`558305d6` run `46694372327` 三平台 success；`8dec477a`（含審查修正）run `46706128414` 三平台 success、CI gate success。
+- L1：`558305d6` run `46694372327` 三平台 success；`8dec477a`（含審查修正）run `46706128414` 三平台 success、CI gate success。 跟上 gyo2（merge `4424f725`，只帶進文件；`README.md` 索引兩行衝突、兩行都留）後 run `46717577155` 三平台 success，PR 是 MERGEABLE／CLEAN。
 - A/B：各段的權威 digest 都逐位元組相同；`report` 行的變化只有第 8.4 節 J-3 列的種類。
 - 還沒做：K5（實測 `hold_seconds`）、整批突變的完整重跑、合併前核准。
 
