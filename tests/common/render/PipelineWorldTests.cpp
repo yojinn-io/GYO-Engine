@@ -878,10 +878,10 @@ TEST_CASE("render_extract: a Mesh3d of a model the author holds is drawn without
 TEST_CASE("render_extract: a material file and a C++ material of one value are one material; its named parameters laid out by the game shader") {
     // render-pipeline declaration 18.3 points 4, 6 and 7.
     WorldAssetTest::Content content("render-material-file");
-    RenderTest::VariantBytes variant;  // no texture; one float4 parameter, tint
-    variant.samplers = 0;
-    variant.textures.clear();
-    const std::vector<std::byte> shaderFile = RenderTest::File(1, &variant, nullptr);
+    RenderTest::LayoutBytes layout;  // no texture; one float4 parameter, tint
+    layout.textures.clear();
+    const RenderTest::VariantBytes variant;
+    const std::vector<std::byte> shaderFile = RenderTest::File(1, layout, &variant, nullptr);
     content.Add("shader.panel", "shader", "shaders/panel.shader", std::string(reinterpret_cast<const char*>(shaderFile.data()), shaderFile.size()))
         .Add("material.panel", "material", "materials/panel.json", std::string(R"({"version": 1, "shader": "shader.panel", "parameters": {"tint": [0.5, 0.25, 1, 1]}})"))
         .Add("material.plain", "material", "materials/plain.json",

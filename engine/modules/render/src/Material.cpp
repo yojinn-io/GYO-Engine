@@ -169,17 +169,17 @@ std::optional<std::uint32_t> ElementBits(const double value, const ShaderParamet
 
 } // namespace
 
-std::vector<std::uint8_t> PackParameters(const std::vector<NamedParameter>& parameters, const ShaderVariantData& layout, MaterialReport& report) {
-    std::vector<std::uint8_t> bytes((static_cast<std::size_t>(layout.parameterBytes) + 15) / 16 * 16, 0);
+std::vector<std::uint8_t> PackParameters(const std::vector<NamedParameter>& parameters, const ShaderData& shader, MaterialReport& report) {
+    std::vector<std::uint8_t> bytes((static_cast<std::size_t>(shader.parameterBytes) + 15) / 16 * 16, 0);
     const auto notUsed = [&report](const std::string& name) {
         ++report.parametersNotUsed;
         report.lastParameterNotUsed = name;
     };
     for (const NamedParameter& given : parameters) {
-        const auto member = std::find_if(layout.parameters.begin(), layout.parameters.end(),
+        const auto member = std::find_if(shader.parameters.begin(), shader.parameters.end(),
                                          [&given](const ShaderParameter& p) { return p.name == given.name; });
         // A member past the buffer: a ShaderData the author made, not one the loader checked.
-        if (member == layout.parameters.end() || given.values.size() != ElementsOf(member->type) ||
+        if (member == shader.parameters.end() || given.values.size() != ElementsOf(member->type) ||
             std::size_t{member->offset} + 4u * given.values.size() > bytes.size()) {
             notUsed(given.name);
             continue;
@@ -218,11 +218,9 @@ std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, con
     };
     // A game shader: content, so its misfits with the material are the data's (the backend skips and counts them).
     const ResolvedShader game = ResolveShader(material.shader, view);
-    const ShaderVariantData* layout = nullptr;
     if (!std::holds_alternative<MaterialShader>(material.shader)) {
         if (game.data == nullptr) return std::nullopt;
         if (game.data->use != ShaderUse::Material) return refuse("a material's shader is a full-screen shader");
-        layout = game.data->encoded ? &*game.data->encoded : game.data->linear ? &*game.data->linear : nullptr;
         out.fromContent = true;
     }
     const std::optional<ShaderId> encoded = ShaderIdOf(material.shader, view, shaders, ColourSpace::Encoded);
@@ -232,10 +230,10 @@ std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, con
     out.linear = *linear;
     if (const auto* bytes = std::get_if<std::vector<std::uint8_t>>(&material.parameters)) {
         out.parameters = *bytes;
-    } else if (layout == nullptr) {
+    } else if (game.data == nullptr) {
         return refuse("named parameters for a shader without a reflection to lay them out by (a built-in one)");
     } else {
-        out.parameters = PackParameters(std::get<std::vector<NamedParameter>>(material.parameters), *layout, report);
+        out.parameters = PackParameters(std::get<std::vector<NamedParameter>>(material.parameters), *game.data, report);
     }
     return out;
 }

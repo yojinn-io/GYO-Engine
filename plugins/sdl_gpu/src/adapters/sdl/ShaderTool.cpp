@@ -523,10 +523,14 @@ Reflection Reflect(const Bytes& spirv, const std::string& where) {
     std::memcpy(words.data(), spirv.data(), spirv.size());
     spvc_parsed_ir ir = nullptr;
     spvc_compiler compiler = nullptr;
+    spvc_set active = nullptr;
     spvc_resources resources = nullptr;
+    // Only what the code reads: an include declares more (Mesh3D.hlsli's meshTexture) than a shader may sample, and
+    // the counts SDL_shadercross gives (the file's) are of what is read.
     if (spvc_context_parse_spirv(context, words.data(), words.size(), &ir) != SPVC_SUCCESS ||
         spvc_context_create_compiler(context, SPVC_BACKEND_NONE, ir, SPVC_CAPTURE_MODE_TAKE_OWNERSHIP, &compiler) != SPVC_SUCCESS ||
-        spvc_compiler_create_shader_resources(compiler, &resources) != SPVC_SUCCESS) {
+        spvc_compiler_get_active_interface_variables(compiler, &active) != SPVC_SUCCESS ||
+        spvc_compiler_create_shader_resources_for_active_variables(compiler, &resources, active) != SPVC_SUCCESS) {
         Fail(Spvc(context, where + ": cannot reflect"));
     }
     Reflection reflection;
@@ -635,7 +639,7 @@ std::string JsonString(const std::string& text) {
     return out + "\"";
 }
 
-// render's shader file, version 1: its layout and the values of its enums are render's Data Contract
+// render's shader file, version 2: its layout and the values of its enums are render's Data Contract
 // (engine/modules/render/include/engine/render/ShaderData.hpp); this host program cannot include render, so the values
 // are written out here and sdl_gpu.shader_data reads what it writes with render's ShaderLoader.
 class ShaderFile {
@@ -666,7 +670,7 @@ private:
 };
 
 constexpr std::string_view kShaderFileMagic = "GYOSHADR";
-constexpr std::uint32_t kShaderFileVersion = 1;
+constexpr std::uint32_t kShaderFileVersion = 2;
 
 std::uint8_t FormatCode(const std::string& format) {
     if (format == "spirv") return 1;
@@ -674,11 +678,8 @@ std::uint8_t FormatCode(const std::string& format) {
     return 3;
 }
 
-void WriteVariant(ShaderFile& file, const Result& result, const Reflection& reflection) {
-    file.U32(result.resources.num_samplers);
-    file.U32(result.resources.num_storage_textures);
-    file.U32(result.resources.num_storage_buffers);
-    file.U32(result.resources.num_uniform_buffers);
+// The shader's parameters and textures: one for both variants (Process checked they reflect alike).
+void WriteLayout(ShaderFile& file, const Reflection& reflection) {
     file.U32(reflection.parameterBytes);
     file.Size(reflection.parameters.size());
     for (const Parameter& parameter : reflection.parameters) {
@@ -688,6 +689,13 @@ void WriteVariant(ShaderFile& file, const Result& result, const Reflection& refl
     }
     file.Size(reflection.textures.size());
     for (const std::string& texture : reflection.textures) file.String(texture);
+}
+
+// A variant: what it declares besides its samplers (as many as the textures' names) and its code.
+void WriteVariant(ShaderFile& file, const Result& result) {
+    file.U32(result.resources.num_storage_textures);
+    file.U32(result.resources.num_storage_buffers);
+    file.U32(result.resources.num_uniform_buffers);
     file.Size(result.compiled.size());
     for (const Compiled& compiled : result.compiled) {
         file.U8(FormatCode(compiled.format));
@@ -714,8 +722,13 @@ int Process(const Options& options) {
     for (const Shader& variant : variants) {
         results.push_back(CompileShader(variant, options));
         reflections.push_back(Reflect(results.back().spirv, options.input + " (" + variant.name + ")"));
+        // The file keeps no sampler count: a reader takes the textures' names' (one name for each sampler).
+        if (results.back().resources.num_samplers != reflections.back().textures.size()) {
+            Fail(options.input + " (" + variant.name + "): " + std::to_string(results.back().resources.num_samplers) + " samplers but " +
+                 std::to_string(reflections.back().textures.size()) + " textures in space2");
+        }
     }
-    // One material's parameter bytes go to both variants (render-pipeline declaration 18.3 point 2).
+    // The file keeps one layout for both variants (render-pipeline declaration 18.13): which one would it be.
     if (reflections.size() == 2 && reflections[0] != reflections[1]) {
         Fail(options.input + ": the encoded and linear variants lay out their parameters or textures differently");
     }
@@ -725,7 +738,8 @@ int Process(const Options& options) {
     file.U8(static_cast<std::uint8_t>(settings.use));
     file.U8(static_cast<std::uint8_t>((settings.encoded ? 1U : 0U) | (settings.linear ? 2U : 0U)));
     file.U16(0);
-    for (std::size_t i = 0; i < results.size(); ++i) WriteVariant(file, results[i], reflections[i]);
+    WriteLayout(file, reflections.front());
+    for (const Result& result : results) WriteVariant(file, result);
 
     const Bytes source = Read(options.input);
     std::vector<std::string> includes;

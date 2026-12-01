@@ -20,8 +20,8 @@ namespace {
 
 // A shader's parameters: tint (float4 at 0), time (float at 16), mode (int at 20), count (uint at 24), extra (float4x4
 // at 32): 96 bytes, as HLSL packs such a cbuffer.
-R::ShaderVariantData Layout() {
-    R::ShaderVariantData layout;
+R::ShaderData Layout() {
+    R::ShaderData layout;
     layout.parameterBytes = 96;
     layout.parameters = {{"tint", 0, R::ShaderParameterType::Float4},
                          {"time", 16, R::ShaderParameterType::Float},
@@ -62,11 +62,11 @@ TEST_CASE("render material: named parameters go at their offsets as their types'
     CHECK_MESSAGE((FloatAt(bytes, 32) == 2.0F && FloatAt(bytes, 92) == 2.0F), "[mf-matrix] extra's sixteen floats from 32");
     CHECK_MESSAGE(FloatAt(bytes, 16) == 0.0F, "[mf-missing-zero] time, not given, is zero");
     CHECK_MESSAGE(report.parametersNotUsed == 0, "[mf-all-used] every one given used");
-    R::ShaderVariantData odd;
+    R::ShaderData odd;
     odd.parameterBytes = 20;
     odd.parameters = {{"a", 0, R::ShaderParameterType::Float4}, {"b", 16, R::ShaderParameterType::Float}};
     CHECK_MESSAGE(R::PackParameters({}, odd, report).size() == 32, "[mf-size-lanes] rounded up to float4 lanes");
-    R::ShaderVariantData made;  // a ShaderData the author made (no loader checked it): a member past its size
+    R::ShaderData made;  // a ShaderData the author made (no loader checked it): a member past its size
     made.parameterBytes = 16;
     made.parameters = {{"far", 32, R::ShaderParameterType::Float4}};
     R::MaterialReport past;

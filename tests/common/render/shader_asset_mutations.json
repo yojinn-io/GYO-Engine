@@ -54,7 +54,7 @@
   },
   {
    "id": "sa-loader-version",
-   "what": "RD-19: a file of another version is read as version 1",
+   "what": "RD-19: a file of another version (version 1: each variant with its own parameters) is read as version 2",
    "guards": [
     "render-pipeline-declaration 18.6 RD-19"
    ],
@@ -63,7 +63,7 @@
    "replace": "    if (false) return Fail(",
    "target": "gyo_render_tests",
    "cases": "render shader data:*",
-   "expect": "\\[sd\\-unknown\\-version\\]"
+   "expect": "\\[sd\\-(unknown\\-version|version\\-1\\-refused)\\]"
   },
   {
    "id": "sa-loader-abi",
@@ -72,24 +72,24 @@
     "render-pipeline-declaration 18.6 RD-19"
    ],
    "file": "engine/modules/render/src/ShaderLoader.cpp",
-   "find": "    if (const char* breach = AbiBreach(use, variant, linear); breach != nullptr) {",
-   "replace": "    if (const char* breach = AbiBreach(use, variant, linear); false && breach != nullptr) {",
+   "find": "    if (const char* breach = AbiBreach(data, variant, linear); breach != nullptr) {",
+   "replace": "    if (const char* breach = AbiBreach(data, variant, linear); false && breach != nullptr) {",
    "target": "gyo_render_tests",
    "cases": "render shader data:*",
    "expect": "\\[sd\\-abi\\-material\\-uniforms\\]"
   },
   {
-   "id": "sa-loader-variants-not-compared",
-   "what": "RD-19: a file whose two variants lay out their parameters differently loads (one material's bytes then fit only one variant)",
+   "id": "sa-loader-samplers-not-filled",
+   "what": "RD-19: the loader leaves a variant's sampler count 0 (the file keeps none; SDL would make the shader without its samplers)",
    "guards": [
-    "render-pipeline-declaration 18.6 RD-19"
+    "render-pipeline-declaration 18.13 RD-19"
    ],
    "file": "engine/modules/render/src/ShaderLoader.cpp",
-   "find": "    if (data.encoded && data.linear &&\n",
-   "replace": "    if (false && data.encoded && data.linear &&\n",
+   "find": "    r.samplers = static_cast<std::uint32_t>(data.textures.size());",
+   "replace": "    r.samplers = 0;",
    "target": "gyo_render_tests",
    "cases": "render shader data:*",
-   "expect": "\\[sd\\-variants\\-disagree\\]"
+   "expect": "does not follow its use's ABI|\\[sd\\-read\\-counts\\]"
   },
   {
    "id": "sa-shaders-loaded-new-id",
@@ -202,8 +202,8 @@
     "render-pipeline-declaration 18.6 RD-16"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    std::vector<std::uint8_t> bytes((static_cast<std::size_t>(layout.parameterBytes) + 15) / 16 * 16, 0);",
-   "replace": "    std::vector<std::uint8_t> bytes((static_cast<std::size_t>(layout.parameterBytes) + 15) / 16 * 16, 0xFF);",
+   "find": "    std::vector<std::uint8_t> bytes((static_cast<std::size_t>(shader.parameterBytes) + 15) / 16 * 16, 0);",
+   "replace": "    std::vector<std::uint8_t> bytes((static_cast<std::size_t>(shader.parameterBytes) + 15) / 16 * 16, 0xFF);",
    "target": "gyo_render_tests",
    "cases": "render material:*",
    "expect": "\\[mf\\-missing\\-zero\\]"

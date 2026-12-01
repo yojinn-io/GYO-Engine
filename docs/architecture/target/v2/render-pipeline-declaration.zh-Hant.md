@@ -1081,7 +1081,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 
 ## 18. B2 小宣告：遊戲 shader（`v8-arch-gyo2-render-b2`）
 
-2026-11-30。B1（#392）合併後，主會話交 B2（B4 由另一張卡同時寫宣告；B3 排在 B2 之後）。Opus／high（上段：資料形式＝處理過的 shader 檔、catalog 裡 shader 項的處理設定；公開介面＝`Material3d::shader`、`RenderShaders`、`GPUDevice::Create`；處理器的登記）。**動工前核准：2026-11-30（head `94acd5bf`；修訂 2 `b2ec3405` 也涵蓋，第 18.10 節末）；asset 處理卡合併前不實作（第 18.8 節）。** 修訂 1（2026-11-30）：照使用者的 Q-B2-1 A、Q-B2-2 C 改寫第 18.2 節起（第 18.10 節）。**修訂 3（2026-12-01，S-5 選 B，第 18.13 節）待重新核准。**
+2026-11-30。B1（#392）合併後，主會話交 B2（B4 由另一張卡同時寫宣告；B3 排在 B2 之後）。Opus／high（上段：資料形式＝處理過的 shader 檔、catalog 裡 shader 項的處理設定；公開介面＝`Material3d::shader`、`RenderShaders`、`GPUDevice::Create`；處理器的登記）。**動工前核准：2026-11-30（head `94acd5bf`；修訂 2 `b2ec3405` 也涵蓋，第 18.10 節末）；asset 處理卡合併前不實作（第 18.8 節）。** 修訂 1（2026-11-30）：照使用者的 Q-B2-1 A、Q-B2-2 C 改寫第 18.2 節起（第 18.10 節）。**修訂 3（2026-12-01，S-5 選 B，第 18.13 節）：2026-12-01 重新核准（head `99f99aa2`，HANDOFF `v8-arch-gyo2-render-b2-s5-approved`）。**
 
 讀的版本：gyo2 `be39f9d1`（B1 #392 已合併，42511353）；Bevy `6a911653f`；Godot `94fc09c`；SDL_shadercross `e55cf5e3`（建置抓下來的 `_deps/gyo_shadercross-src`）。
 
@@ -1148,6 +1148,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
    - **ABI 不在處理器判**：「`use: material` 的 shader 可以有幾個 uniform、storage buffer」的規則只有一份，是 `render` 的 `ShaderAbi.hpp`；處理器把反射寫進檔，**loader 照 `ShaderAbi.hpp` 判**（第 3 點）。理由：處理器是主機建置、拿不到 `render` 的 C++；同一條規則寫兩份就要再加一個對齊的檢查；B4 改 slot 時也只改一處。
    - 測試的 shader（`plugins/sdl_gpu/tests/shaders/`）也經這個處理模式編（測試的 CMake 直接以同一組命令列叫工具，`--settings` 用測試自己的 JSON，不經 catalog 與組裝），測試以 `ShaderLoader` 讀處理器的輸出檔（第 4 點的「拿掉 `more`」）；不依賴部署路徑（asset 處理宣告第 13 節）。
 3. **`ShaderData` 與處理過的檔**（`render`，新 RD-19）：
+   - **修訂 3 取代本點的型別與檔**（第 18.13 節）：參數、參數大小、貼圖名字提到 `ShaderData` 層；variant 只留 sampler 以外的資源數與碼；檔 version 2。下面兩條是 version 1 的原文。
    - `ShaderData{use, encoded, linear}`：`encoded`／`linear` 各是 `optional<ShaderVariantData>`；`ShaderVariantData{resources（sampler、storage texture、storage buffer、uniform buffer 的數目）, parameterBytes, parameters[{name, offset, type}], textures[名字], code[{format, entryPoint, bytes}]}`；`format` 是 `render` 的詞 `ShaderCodeFormat{Spirv, Dxil, Metallib}`（不是 SDL 的型別）。只含這個平台的格式（`GYO_SHADER_FORMATS`，同內建）。
    - 檔：一個二進位檔（magic、version 1、little endian；字串帶長度），每個平台的建置各一份（使用者已同意的卡片判；Godot 的烘好的檔也是每平台一個容器）。
    - loader：`ShaderLoader`（type `shader`、format `shader`＝處理器登記的 `TO`，部署的項由組裝改寫成這個 format），沒有 settings，在 `render`。照順序判：magic／version／截斷／欄位範圍 → `ShaderLoaderCode`；然後照 `use` 以 `ShaderAbi.hpp` 判每個 variant 的資源數（`material`：`MaterialUniformBuffersAccepted`、storage buffer 的函式（B4 的光，見下面的協調）、線性 variant 的貼圖 ≤ `kMaterialLinearTexturesAtMost`；`fullscreen`：uniform ≤ `kFullscreenFragmentUniformBuffersAtMost`）→ 不合是 `AbiMismatch`（asset 的載入失敗：E2，這一項沒載入；store 的診斷看得到）。
@@ -1160,7 +1161,7 @@ Unreal 的 SceneCapture（`bCaptureEveryFrame`、`bCaptureOnMovement`、`Capture
 6. **具名參數**（第 2 步；RC-B1-6 的解；使用者的 Q-B2-1 A）：
    - `Material3d::parameters` 從 bytes 改成 `MaterialParameters = variant<vector<uint8_t>, vector<NamedParameter>>`；`NamedParameter{name, vector<float>／vector<int32>}`。C++ 照舊可以給 bytes（B1 的測試、內建材質不改）。
    - 抽取時以 shader 的反射打包，**照 Godot**（`material_storage.cpp:747-776`、`:798-825`）：照 shader 的參數逐一走，材質給了就寫在它的位移、沒給就是零；給了 shader 沒有的名字、或元素數對不上型別的，不用。那個 draw **照畫**，`MeshRenderStatus` 計數、記最後一個名字（使用者已同意的卡片判）。具名參數配上沒有反射的 shader（內建、以名字指的）→ 資料錯誤，同第 4 點跳過、計數。
-   - 兩個 variant 的排法相同（處理器保證，第 2 點），一份 bytes 給兩邊（B1 的 `ExtractedMaterial` 不變）。顏色值照給的寫，不像 Godot 依目標轉線性（B1：線性 variant 自己解碼）。
+   - （修訂 3，第 18.13 節：version 2 只存一份參數與貼圖名字，「兩邊不同」表示不出來；處理器照舊在兩邊反射不同時失敗。）兩個 variant 的排法相同（處理器保證，第 2 點），一份 bytes 給兩邊（B1 的 `ExtractedMaterial` 不變）。顏色值照給的寫，不像 Godot 依目標轉線性（B1：線性 variant 自己解碼）。
 7. **材質檔**（第 2 步）：
    - `MaterialLoader`（type `material`、format `json`，在 `render`；`render` 的依賴加 `json`，`config/modules.csv` 那一列）。Output 就是 `Material3d`。材質檔不需要處理（JSON 原樣部署）。欄位：`shader`（`ShaderData` 的 id，或 `{"builtin": {"encoded": …, "linear": …}}` 指內建的名字）、`parameters`（物件：名字→數字的陣列）、`textures`（陣列，**照 shader 的取樣順序**：`{image, filter, format}`，`format` 可省、跟 B4 的 `MaterialTexture::format`；具名的貼圖是 RC-B2-2）、`blend`、`depth_test`、`depth_write`、`cull`。
    - loader 只能宣告參考：shader 與圖以 `AssetRef` 記下。所以 `Material3d::shader` 的型別從 `MaterialShader` 改成 **`ShaderRef = variant<MaterialShader（內建的兩個名字）, Asset::Handle<ShaderData>, Asset::AssetRef<ShaderData>, shared_ptr<const ShaderData>>`**（Bevy 的 `ShaderRef{Default, Handle, Path}`；`ImageRef` 的先例），`ImageRef` 加 `Asset::AssetRef<Image::ImageData>` 那一種（使用者已同意的卡片判）；`MeshMaterial3d` 加 `Asset::Handle<Material3d>` 那一種（`ModelRef` 的先例）。抽取時經 `AssetView` 解析；shader 或圖還沒載好就不畫（同圖，Bevy 的 `ShaderNotLoaded` 重試）。
@@ -1335,7 +1336,9 @@ asset 處理的機制（catalog 指來源、組裝轉檔、處理器的登記、
 
 **要使用者決定的（合併前核准時一起交）**：S-5 的資料形式——**已定：B**（使用者 2026-12-01，原話「選 B」，HANDOFF `v8-arch-gyo2-render-b2-s5`）。卡片原本建議 A（維持每個 variant 各帶參數與貼圖、loader 比對），比過的選項與理由留在 HANDOFF 那一列；改法見第 18.13 節。
 
-### 18.13 修訂 3：S-5 選 B——`ShaderData` 與檔案 version 2（2026-12-01，**待重新核准；核准前不改程式**）
+### 18.13 修訂 3：S-5 選 B——`ShaderData` 與檔案 version 2（2026-12-01）
+
+**重新核准**：2026-12-01，使用者原話「照建議」（side chat 的選項：A 核准、sampler 數不存（推薦）；B 核准、照字面保留 sampler 數由 loader 比對），經主會話轉；HANDOFF `v8-arch-gyo2-render-b2-s5-approved`；head `99f99aa2`。範圍：本節全部，含卡片多判的「sampler 數不存、loader 填 `textures.size()`」（和 S-5 的字面「variant 只留資源數」不一致，使用者知道、仍核准）。
 
 **決定**（HANDOFF `v8-arch-gyo2-render-b2-s5`）：參數表、參數大小、貼圖名字提到 `ShaderData` 層、只存一份；variant 只留資源數與碼；檔案格式升到 version 2，工具與 loader 一起改。理由（使用者）：B 讓「兩個 variant 不一致」這種錯誤狀態表示不出來，A 是先開出可能出錯的形狀、再加檢查去擋（`no-shit-mountain`）；B2 還沒合併、也沒有出貨資料用這個格式，現在改最便宜。
 
