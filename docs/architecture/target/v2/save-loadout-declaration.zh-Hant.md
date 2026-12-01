@@ -204,8 +204,8 @@ class NetEntry {
 };
 ```
 
-- **Client**：`CollectClientMessages:<名字>`（`Main`／`PostUpdate`，照 `CollectServerMessages` 的位置）用自己的游標讀 World 的 `Message<M>`，交給連線；`SendNet` 在可靠通道上送，種類 `ClientMessage = 7`（`Replication.cpp:69` 加一個）。沒連上時寫的訊息丟掉並計數（新計數，名字實作時照 `NetReplicaState` 的計數取）。標 `authority.OneEndOnly`（讀遊戲的訊息、只在一端）。
-- **Server**：收到的在 `ReceiveNet` 解出，`DeliverClientMessages:<名字>`（`Main`／`PreUpdate`）寫進 `Message<FromPeer<M>>`；讀不了的計 `PeerLedger` 的 `Malformed`（NT-8 現有的理由）。標 `authority.OneEndOnly`。
+- **Client**：`CollectClientMessages:<名字>`（`Main`／`PostUpdate`，照 `CollectServerMessages` 的位置）用自己的游標讀 World 的 `Message<M>`，交給連線；`SendNet` 在**專用的可靠通道**（`kClientMessageChannel = 2`，第 16 節的實作偏離）上送，種類 `ClientMessage = 7`（`Replication.cpp:69` 加一個）。沒連上時寫的訊息丟掉並計數（新計數，名字實作時照 `NetReplicaState` 的計數取）。標 `authority.OneEndOnly`（讀遊戲的訊息、只在一端）。
+- **Server**：`ReceiveClientMessages`（`Main`／`First`，在 `ReceiveNet` 之後，第 16 節）讀出放進 `NetInbox`，`DeliverClientMessages:<名字>`（`Main`／`PreUpdate`，同一幀）寫進 `Message<FromPeer<M>>`；讀不了的計 `PeerLedger` 的 `Malformed`（NT-8 現有的理由）。標 `authority.OneEndOnly`。
 - **登記**：`M` 由作者在兩端登記成 Message（照 `ServerMessage`）；`FromPeer<M>` 由 `NetEntry` 在伺服器登記（作者不必知道這個型別怎麼登記）。
 - **協議**：`kNetProtocolVersion` 5 → 6（可靠通道多一個種類，舊 Client 要被 `ProtocolMismatch` 擋下）；協議雜湊收 Client 訊息的名字、順序、codec 版本，和伺服器訊息分開算（方向不同，同名不會撞）。
 - **大小**：一則訊息走可靠通道的分片（`Connection.hpp:21-25` 的 pieces），上限照現有的 `maxMessageBytes`；不另設。
@@ -711,4 +711,36 @@ v8-arch-gyo2-save-loadout
 | N2 | nit | `CountDeath` 行號沒標是哪個版本 | **修**（第 6.7 節） |
 
 blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；修後沒有再跑第二輪檢查。
+
+---
+
+## 16. 實作紀錄：第 1 步 net（核准後，B2）
+
+- **commit**：`0a8822ca`（實作、`[nc-…]` 9 件、突變 `nc-` 14 件）→ `05eb11b2`（局部純粹 Code Review 的修正）。動到的檔只在核准的三處（`engine/modules/net/**`、`tests/common/net/**`、`net_mutations.json`），沒有碰到第 11 節的停止條件。
+- **本機**（Intel Mac，`test` preset）：`gyo_net_tests` 155／155（新的 9 件＋既有 146 件）；建置沒有警告。
+- **突變**：`nc-` 16／16 被殺（`05eb11b2` 上；`0a8822ca` 上 14／14）。證據：主 checkout `build/evidence/gyo2-save-loadout/step1-mutations-nc.log`、`step1-mutations-nc-r2.log`。**Linux 主機（192.168.3.20）的 SSH 拒絕連線（port 22 Connection refused）**，沒去動主機設定，突變改在本機跑。
+- **L1**：還沒跑（PR 是 draft，`pull_request` 的 L1 會 skip；要手動 dispatch，照主會話的安排）。
+- **和第 5.2 節字面的偏離**（都在 net 範圍內、都是審查後的修正）：
+  1. Client 訊息走**自己的** Ordered Reliable 通道（`kClientMessageChannel = 2`；`NetModule.cpp` 的通道清單多一條，優先度低於複製的可靠通道），不和 `Confirm`、`Resync` 共用佇列。理由見下表 S1。
+  2. 伺服器在 `Main`／`First`（`ReceiveNet` 之後）由 `ReceiveClientMessages` 讀，同一幀的 `PreUpdate` 交給 World（原本放在 `ReplicateOut`，要晚一幀）。
+  3. 封包裡不帶長度欄（一則可靠訊息只裝一則 Client 訊息，長度由剩下的位元組決定）。
+  4. `FromPeer<M>` 在兩端都登記（兩端的登記相同）；`M` 照舊由作者在兩端登記。
+- **局部純粹 Code Review**（`pure-code-reviewer`，Fable／high，prompt 只給 `0a8822ca` 的程式範圍）：blocker 0、should 7、nit 6。
+
+| # | 指出的 | 處理 |
+|---|---|---|
+| S1 | 產品訊息和 net 的 `Confirm`、`Resync` 共用一條可靠通道與佇列：產品一次塞滿時 `Resync` 會無聲遺失；大訊息擋住後面的確認 | **採用**：專用通道 `kClientMessageChannel` |
+| S2 | 同一個 `M` 同時登記成伺服器與 Client 訊息時，Client 會把伺服器送來的再送回去 | **不採用**：replicon 的形狀相同（Client 寫 `M`、伺服器收 `FromClient<M>`）；同一型別雙向不是支援的組態，照 AGENTS §3 不加防誤用的守衛 |
+| S3 | 讀 Client 訊息放在 `ReplicateOut`（Last），晚一幀、職責混在一起，Peer 可能在空窗裡消失 | **採用**：`ReceiveClientMessages`（First） |
+| S4 | 送不出去時產品只看得到總數 | **不採用**：送不出去的語意照宣告第 5.2 節（計數、產品自己重送）；存檔批的上繳本來就重送到收據為止（第 6.3 節） |
+| S5 | `ReadClient` 參數膨脹、三種訊息種類用旗標交織 | **採用**：`ReadClient` 還原，Client 訊息另寫一個讀取函式 |
+| S6 | 每種型別各掃一次共用的 vector、中間 erase；寫全部 `PeerLedger` 的權限只為一個計數 | **採用**：`NetInbox` 按 wire 分桶、整桶取出；解不開的本文記在 inbox，下一次接收時併進帳本 |
+| S7 | 測試沒有第二種訊息型別 | **採用**：`[nc-two-types]`、突變 `nc-types-mixed` |
+| N1 | 長度欄多餘 | **採用**：拿掉 |
+| N2 | 取連線與世代的寫法和 `SendInputs` 重複 | **採用**：`UplinkOf` 共用 |
+| N3 | `FromPeer<M>` 在 Client 也登記、`MarkOneEnd` 兩端都標和 `ServerMessage` 不一致 | **不改**：兩端登記相同是刻意的（登記不分角色）；`MarkOneEnd` 在沒有權威策略時什麼都不做，有策略時兩個 System 都只在一端跑，標記是對的 |
+| N4 | 計數散在三處、名稱有歧義 | **部分採用**：參數與流程隨 S3／S6 重寫後不再有那個 vector 參數；計數維持在帳本（收到、丟掉）與 inbox（交出），和 `ServerMessage` 的分法相同 |
+| N5 | 測試的重複與固定的等待幀數 | **部分採用**：改成「跑到連上為止（有上限）」；`HubLink`、`DropOf` 的共用化牽動其他五個既有測試檔，不在本批 |
+| N6 | `[nc-version]` 只是在比常數 | **採用**：拿掉測試與它的突變；版本不同由 `SessionTests.cpp:110` 判 |
+| 產品取捨 | Client 訊息綁定伺服器 World 的世代，World 換掉時會被丟 | **不改**：照第 5.2 節（舊世代的丟掉、產品重送） |
 
