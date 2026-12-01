@@ -851,6 +851,7 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
   3. 量測的 Client 機器是 Windows 與 macOS arm64（#406 第 9.4 節）；本卡在 Intel Mac 上，那兩台由使用者操作或另排。
   用現在的程式量「Client 啟動 → `--connect` 握手完成」只能當當掉重開那條路其中一段的參考，不是第 9.4 節的 `gap`（不含空座位接手、不含 `ResumeMatch`、沒有兩行 log 的時間點），不能拿來定 `hold_seconds`，所以沒有量。
 - **`hold_seconds` 在實測前怎麼填**：#406 第 4.3 節寫「實作與測試期間的測試用自己的值（測試的輸入資料），出貨的值在合併前那一步照第 9.4 節的實測寫進檔」。測試照這條給自己的值；**出貨的 `rules/seat_*.json` 在 K5 之前要放什麼值，宣告沒寫**——做到要建這個檔的那一步（K1）時停下來問，不自己編數字。
+- **已定（2026-12-01，HANDOFF `v8-arch-gyo2-save-loadout-hold-seconds-placeholder`；使用者原話「同意」，同意的是 A，主會話轉告）**：K1 建出貨的 `rules/seat_*.json` 時 `hold_seconds` 先填 **0**（宣告已定義的「不保留」），K5 實測完換成實測值；PR 等 K5 做完才合併，所以 0 不會進 gyo2；K5 量測時在本機另放一份保留時間夠長的模式檔。
 
 ### 17.11 測試與突變
 
