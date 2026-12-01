@@ -1992,6 +1992,9 @@ TEST_CASE("client: the AK's first-person parts hang from nodes its clips drive, 
     std::size_t count = 0;
     float nearest = 1e9F;
     float farthest = -1e9F;
+    // In the view: within its height and a 16:9 window's width (the window the Client opens).
+    const float tanHalf = std::tan(ak.verticalFov / 2);
+    std::size_t outside = 0;
     for (const auto& mesh : model.meshes) {
         for (const Math::Vec3& position : mesh.positions) {
             const Math::Vec3 p = Math::TransformPoint(toCamera, Math::TransformPoint(nodes[mesh.node], position));
@@ -1999,6 +2002,7 @@ TEST_CASE("client: the AK's first-person parts hang from nodes its clips drive, 
             ++count;
             nearest = std::min(nearest, p.z);
             farthest = std::max(farthest, p.z);
+            if (std::abs(p.y) > p.z * tanHalf || std::abs(p.x) > p.z * tanHalf * 16.0F / 9.0F) ++outside;
         }
     }
     REQUIRE(count > 0);
@@ -2007,6 +2011,7 @@ TEST_CASE("client: the AK's first-person parts hang from nodes its clips drive, 
     CHECK_MESSAGE(nearest > ak.nearClip, "[ws-ak-placement]");
     CHECK_MESSAGE(farthest < ak.farClip, "[ws-ak-placement]");
     CHECK_MESSAGE(centre.y < 0.0F, "[ws-ak-placement] below the view's middle");
+    CHECK_MESSAGE(outside < count / 4, "[ws-ak-placement] most of it in the view: " << outside << " of " << count << " outside");
 }
 
 // The third person's weapon hangs from the character's socket its grip names (H1): the Nailer's grip is the placement
