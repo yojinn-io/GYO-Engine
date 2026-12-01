@@ -856,3 +856,16 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
 
 照 #406 第 9.1、9.2 節（`world/` 與 `client/` 的 cpu 測試，L1 三平台；走真網路的只在本機），前綴 `ks-`。第 8.1、8.2 節裡被推翻的案例與突變照第 17.9 節換掉；守恆輔助 `OrphanItems` 在每一條刪持有者的路結束時判定為空。
 
+---
+
+## 18. 實作紀錄：第 2 步、第 4 步（I2 合併後）
+
+- **跟上 gyo2**：merge `origin/gyo2`（I2 #401、B2 #394、#402）→ `904e6552`。Linux 主機（`~/Workspace/save-loadout`，git checkout）的 `ci-linux` `cpu|shader`：277／277。
+- **第 2 步** `fe0012c0`（實作者：general-purpose、Opus／high）：`save.json`（`Save.hpp`／`Save.cpp`，含 `entry` 的格式）、單機讀寫、`CarriedRefusal::index`、`CarriedOf`、模式規則表 `result`。Mac：新測試 13 件全過。Linux：`ci-linux` 277／277、建置警告 0；突變 `sv-` 24／24 被殺。偏離與補充：
+  - `[pvp-seat-refused]` 的 `index` 實際是 5、6（宣告原寫 1、2，第 8.3 節已更正）；`[pvp-entry-refused]` 同一改法，第 8.3 節補列。
+  - `save.json` 不認得的鍵不擋（宣告沒寫；`result` 表照宣告嚴格讀）。
+  - `RulesDigest` 的標記從 `rules/4` 升為 `rules/5`（多收 `result` 表）。
+  - 沒有測試蓋到「被拒件那次寫檔失敗、由撤離補寫」的分支（要讓第一次寫失敗得改目錄權限，Windows 上做不到）。
+- **第 4 步** `0895d79a`（實作者：general-purpose、Opus／medium）：撤掉 D7（C++、Go、測試、突變 15 條刪、`sv-` 5 條加），大廳戰績改讀本機存檔。Mac：logic 81／81、world 129／129、client 89（2 件 network skipped）、`go test ./...` 全過、新增 ctest `match_saves_unknown` 過。第 8.3 節補列三處隨功能刪掉的判定；`[pvp-gw-e2e-saved]`（network）到第 3 步之前是紅的。
+- **第 3 步**：K1 要建出貨的 `rules/seat_*.json`，`hold_seconds` 的出貨值要先問使用者（第 17.10 節），問到之前不動 K1。
+
