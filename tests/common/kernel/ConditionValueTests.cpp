@@ -6,6 +6,7 @@
 // fingerprint). Each CHECK carries a tag in brackets ("[cv-...]"): the step's mutants expect it.
 
 #include "WorldTestSupport.hpp"
+#include "RegistryFingerprint.hpp"
 
 #include "engine/kernel/Conditions.hpp"
 
@@ -56,7 +57,7 @@ std::string FingerprintOf(ConditionRef condition) {
                               r.AddSystem<&Mark>(Under(condition));
                           }}});
     REQUIRE(static_cast<bool>(built.result));
-    return built.registry->Frozen().RegistryFingerprint().Text();
+    return RegistryFingerprintOf(built.registry->Frozen());
 }
 
 } // namespace

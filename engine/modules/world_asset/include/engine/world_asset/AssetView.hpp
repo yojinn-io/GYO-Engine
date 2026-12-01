@@ -119,6 +119,13 @@ public:
         const void* value = ValueOf(snapshot_.Find(reference.Id()), typeid(U));
         return static_cast<const U*>(value);
     }
+    // The life of the asset a reference names in this view (as a Handle's: a reloaded asset is a new life), so a
+    // reference and a Handle to one asset value key alike; 0 when the view has no record of it.
+    template <class U>
+    [[nodiscard]] std::uint64_t Life(const Asset::AssetRef<U>& reference) const {
+        const Asset::AssetRecord* record = snapshot_.Find(reference.Id());
+        return record != nullptr ? record->life : 0;
+    }
     // SHA-256 of the file's bytes as read (engine/base's Sha256 text), when the store computed it and the Handle's item is
     // in this view with a file read; null otherwise ("not computed", 5.5).
     template <class T>

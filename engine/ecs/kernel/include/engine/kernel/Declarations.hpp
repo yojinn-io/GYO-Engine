@@ -93,8 +93,8 @@ struct ScheduleOptions {
     std::vector<SyncPointOptions> syncPoints{};
     ExecutorKind executor = ExecutorKind::Serial;
     // The most hook rounds after the last sync point of a Run (spec F-12). Empty:
-    // the World's KernelSettings::hookRoundLimit. 0 is D-E20. In the Plan
-    // fingerprint.
+    // the World's KernelSettings::hookRoundLimit. 0 is D-E20. Carried into
+    // the Plan (Plan::hookRoundLimit).
     std::optional<std::uint32_t> hookRoundLimit{};
 };
 

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "object_fps_pvp/sim/Arena.hpp"
+#include "object_fps_pvp/sim/CharacterStats.hpp"
+#include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include "engine/math/linear/Vec3.hpp"
 
@@ -15,33 +17,22 @@ namespace object_fps_pvp::sim {
 // Where a shot hit a player. None: no player was hit.
 enum class HitPart : std::uint8_t { None = 0, Body = 1, Head = 2, Leg = 3 };
 
-// The weapon and life rules. HP and damage are in milli-points (100 HP is 100000); durations are seconds, turned
-// into steps of the World's fixed step by TicksFor (the Match's tick rate is the time Module's, not a number here).
-struct CombatRules final {
-    std::uint32_t maximumHp = 100'000;
-    std::uint32_t shotDamage = 25'000;
-    std::uint32_t maximumShotDamage = 50'000;
-    // Part multipliers in permille of shotDamage.
-    std::uint32_t headPermille = 2000;
-    std::uint32_t bodyPermille = 1000;
-    std::uint32_t legPermille = 750;
-    float shotRange = 100.0F;
-    std::uint32_t magazineCapacity = 12;
-    double cooldownSeconds = 1.0 / 6.0;
-    double reloadSeconds = 1.5;
-    double respawnSeconds = 3.0;
-};
-
 // Whole points a player sees for milli-points: rounded up, so a living player (hp >= 1) never reads 0.
 [[nodiscard]] constexpr std::uint32_t DisplayPoints(const std::uint32_t milliPoints) noexcept {
     return milliPoints / 1000 + (milliPoints % 1000 != 0 ? 1U : 0U);
 }
 
-// The damage of one hit on part: shotDamage x the part's permille / 1000, at most maximumShotDamage and at most
-// what the target has left. A shot that hit no part deals none.
-[[nodiscard]] std::uint32_t ShotDamage(const CombatRules& rules, HitPart part, std::uint32_t targetHp) noexcept;
+// The damage of one hit on part: the weapon's shotDamage x the target's permille of the part / 1000, at most the
+// weapon's maximumShotDamage and at most what the target has left (both final values: world/FinalStats.hpp). A shot
+// that hit no part deals none. HP and damage are in milli-points (100 HP is 100000).
+[[nodiscard]] std::uint32_t ShotDamage(const WeaponRules& weapon, const CharacterStats& target, HitPart part, std::uint32_t targetHp) noexcept;
 
-// Steps of stepNanoseconds that cover seconds: rounded up, at least 1.
+// The damage of one hit on what has no body parts (a target of the scene): the weapon's shotDamage, at most its
+// maximumShotDamage and at most what the target has left.
+[[nodiscard]] std::uint32_t ShotDamage(const WeaponRules& weapon, std::uint32_t targetHp) noexcept;
+
+// Steps of stepNanoseconds that cover seconds (durations are seconds; the Match's tick rate is the time Module's, not
+// a number here): rounded up, at least 1.
 [[nodiscard]] std::uint64_t TicksFor(double seconds, std::uint64_t stepNanoseconds) noexcept;
 
 // The unit direction a view looks at: yaw 0 looks at +Z and turns toward +X; a positive pitch looks down.

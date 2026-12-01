@@ -5,6 +5,7 @@
 // target/kernel DI-KS 3, 4, 13, 25, 26.
 
 #include "WorldTestSupport.hpp"
+#include "RegistryFingerprint.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -241,7 +242,7 @@ TEST_CASE("DI-KS 4: a failed BuildPlans drops its round; the World runs the old 
     FirstRound(registry);
     WorldExecutor executor(registry, "rounds");
     const std::size_t components = registry.Frozen().Components().size();
-    const std::string plan = registry.Frozen().PlanOf("Tick")->fingerprint.Text();
+    const std::string plan = PlanFingerprintOf(*registry.Frozen().PlanOf("Tick"));
     REQUIRE(Done(registry.Register(kCommand, [](Registrar& r) {
         r.Component<Later>({.name = "Later"});
         r.AddSystem<&UsesUnknown>(B("UsesUnknown", "A"));  // Other is not registered: R-E4
@@ -254,7 +255,7 @@ TEST_CASE("DI-KS 4: a failed BuildPlans drops its round; the World runs the old 
     CHECK(registry.Frozen().Components().size() == components);
     Log().clear();
     KERNEL_REQUIRE_RUN_OK(executor.Run("Tick"));
-    CHECK(registry.Frozen().PlanOf("Tick")->fingerprint.Text() == plan);
+    CHECK(PlanFingerprintOf(*registry.Frozen().PlanOf("Tick")) == plan);
     CHECK(registry.Frozen().SystemNamed("UsesUnknown") == nullptr);
     // The failed round's id for Later is void: the next round gives the next id from the old version.
     REQUIRE(Done(registry.Register(kCommand, [](Registrar& r) { r.Component<Other>({.name = "Other"}); })));
@@ -285,10 +286,10 @@ TEST_CASE("DI-KS 26: BuildPlans with nothing registered does nothing") {
     CHECK(Done(registry.BuildPlans()));
     CHECK_FALSE(registry.IsFrozen());
     FirstRound(registry);
-    const std::string fingerprint = registry.Frozen().RegistryFingerprint().Text();
+    const std::string fingerprint = RegistryFingerprintOf(registry.Frozen());
     CHECK(Done(registry.BuildPlans()));
     CHECK_MESSAGE(registry.Frozen().Version() == 1U, "an empty BuildPlans raised the version");
-    CHECK(registry.Frozen().RegistryFingerprint().Text() == fingerprint);
+    CHECK(RegistryFingerprintOf(registry.Frozen()) == fingerprint);
 }
 
 TEST_CASE("DI-KS 3: a second round that adds one unrelated System leaves ties, effects, order and other Plans as they were") {
@@ -320,7 +321,7 @@ TEST_CASE("DI-KS 3: a second round that adds one unrelated System leaves ties, e
     REQUIRE(effectsBefore.size() == 1);
     const std::vector<OrderEdge> orderBefore(view.OrderGraph("Tick").begin(), view.OrderGraph("Tick").end());
     REQUIRE_FALSE(orderBefore.empty());
-    const std::string tickPlan = view.PlanOf("Tick")->fingerprint.Text();
+    const std::string tickPlan = PlanFingerprintOf(*view.PlanOf("Tick"));
     REQUIRE(Done(registry.Register(kCommand, [](Registrar& r) {
         Mount m = At("Other", "Only");
         r.AddSystem<&Plain>(Sys("OtherPlain", {m}));
@@ -330,7 +331,7 @@ TEST_CASE("DI-KS 3: a second round that adds one unrelated System leaves ties, e
     CHECK_MESSAGE(view.SystemNamed("WritesFlag")->effects == effectsBefore, "effects added to again");
     const std::vector<OrderEdge> orderAfter(view.OrderGraph("Tick").begin(), view.OrderGraph("Tick").end());
     CHECK_MESSAGE(orderAfter == orderBefore, "the order graph of Tick changed: " << orderAfter.size() << " edges");
-    CHECK_MESSAGE(view.PlanOf("Tick")->fingerprint.Text() == tickPlan, "the Plan of an untouched schedule changed");
+    CHECK_MESSAGE(PlanFingerprintOf(*view.PlanOf("Tick")) == tickPlan, "the Plan of an untouched schedule changed");
     CHECK_MESSAGE(view.Plans().size() == 2, "plans listed once: " << view.Plans().size());
 }
 
@@ -956,4 +957,120 @@ TEST_CASE("DI-KS 25: the order graph lists System-to-System edges with their sou
     CHECK_FALSE(any("V", "U"));
     CHECK_FALSE(any("W", "Z"));
     CHECK(registry.Frozen().OrderGraph("NoSuchSchedule").empty());
+}
+
+// ---- The registry view's effects, named sets, allotter and relationships
+// (v8-arch-gyo2-registry-fingerprint step 0; DI-KS 25). Each CHECK carries a tag
+// ("[rf-...]"): the batch's mutants expect it.
+
+namespace {
+
+struct LaterSet {};
+
+// A seat holds one rider; the rider stays when the seat is despawned.
+struct RidesIn {
+    EntityId seat = 0;
+    static constexpr RelationshipKind kRelationship{.source = "RidesIn", .target = "Rider", .sources = SourcesPerTarget::One};
+    static EntityId TargetOf(const RidesIn& v) noexcept { return v.seat; }
+};
+inline void HashValue(Hasher& h, const RidesIn& v) { HashValue(h, v.seat); }
+
+// Registered in a later round: many sources, despawned with the target.
+struct PinnedTo {
+    EntityId anchor = 0;
+    static constexpr RelationshipKind kRelationship{
+        .source = "PinnedTo", .target = "Pins", .onTargetDespawn = OnTargetDespawn::Despawn};
+    static EntityId TargetOf(const PinnedTo& v) noexcept { return v.anchor; }
+};
+inline void HashValue(Hasher& h, const PinnedTo& v) { HashValue(h, v.anchor); }
+
+SystemResult ReadsReplicated(SetRead<ReplicatedSet>) { return Ok(); }
+SystemResult ReadsLaterSet(SetRead<LaterSet>) { return Ok(); }
+
+} // namespace
+
+TEST_CASE("DI-KS 25: the view lists effects by EffectId, the kernel's Diagnostics first") {
+    Registry registry;
+    FirstRound(registry, [](Registrar& r) {
+        Base(r);
+        r.Effect("IO:file");
+        SystemOptions writes = B("WritesFlag", "A");
+        writes.effects = {"IO:file"};
+        r.AddSystem<&WritesFlag>(writes);
+    });
+    REQUIRE(Done(registry.Register(kCommand, [](Registrar& r) {
+        r.Effect("IO:net");
+        SystemOptions reads = B("ReadsFlag", "B");
+        reads.effects = {"IO:net"};
+        r.AddSystem<&ReadsFlag>(reads);
+    })));
+    REQUIRE(Done(registry.BuildPlans()));
+    const FrozenRegistry& view = registry.Frozen();
+    const std::span<const EffectInfo> effects = view.Effects();
+    REQUIRE_MESSAGE(effects.size() == 3, "[rf-effects] count " << effects.size());
+    CHECK_MESSAGE((effects[0].name == "Diagnostics" && effects[0].owner == "kernel"), "[rf-effects] kernel's Diagnostics");
+    CHECK_MESSAGE((effects[1].name == "IO:file" && effects[1].owner == "base"), "[rf-effects] first round's effect");
+    CHECK_MESSAGE((effects[2].name == "IO:net" && effects[2].owner == "command"), "[rf-effects] later round's effect");
+    CHECK_MESSAGE(effects[view.SystemNamed("WritesFlag")->effects.at(0)].name == "IO:file", "[rf-effects] id of a System's effect");
+    CHECK_MESSAGE(effects[view.SystemNamed("ReadsFlag")->effects.at(0)].name == "IO:net", "[rf-effects] id of a later System's effect");
+}
+
+TEST_CASE("DI-KS 25: the view lists named sets by SetId") {
+    Registry registry;
+    FirstRound(registry, [](Registrar& r) {
+        Base(r);
+        r.NamedSet<ReplicatedSet>("Replicated");
+        r.AddToSet<ReplicatedSet, Tag>();
+        r.AddSystem<&ReadsReplicated>(B("ReadsReplicated", "A"));
+    });
+    REQUIRE(Done(registry.Register(kCommand, [](Registrar& r) {
+        r.NamedSet<LaterSet>("Later");
+        r.AddSystem<&ReadsLaterSet>(B("ReadsLaterSet", "B"));
+    })));
+    REQUIRE(Done(registry.BuildPlans()));
+    const FrozenRegistry& view = registry.Frozen();
+    const std::span<const NamedSetInfo> sets = view.NamedSets();
+    REQUIRE_MESSAGE(sets.size() == 2, "[rf-named-sets] count " << sets.size());
+    CHECK_MESSAGE((sets[0].name == "Replicated" && sets[0].owner == "base"), "[rf-named-sets] first round's set");
+    CHECK_MESSAGE((sets[1].name == "Later" && sets[1].owner == "command"), "[rf-named-sets] later round's set");
+    const std::vector<SetId>& read = view.SystemNamed("ReadsReplicated")->access.setReads;
+    REQUIRE(read.size() == 1);
+    CHECK_MESSAGE(sets[read[0]].name == "Replicated", "[rf-named-sets] id of a System's set read");
+    CHECK_MESSAGE(sets[view.SystemNamed("ReadsLaterSet")->access.setReads.at(0)].name == "Later",
+                  "[rf-named-sets] id of a later System's set read");
+    CHECK(view.SetMembers(read[0]) == std::vector<ComponentId>{*view.ComponentIdOf<Tag>()});
+}
+
+TEST_CASE("DI-KS 25: the view names the allotter's resource, none when no owner declared one") {
+    Registry none;
+    FirstRound(none);
+    CHECK_MESSAGE(!none.Frozen().Allotter().has_value(), "[rf-allotter] none declared");
+    Registry declared;
+    FirstRound(declared, [](Registrar& r) { Data(r, true); });
+    CHECK_MESSAGE(declared.Frozen().Allotter() == declared.Frozen().ResourceIdOf<TestRangeAllotter>(),
+                  "[rf-allotter] the declared resource");
+}
+
+TEST_CASE("DI-KS 25: the view lists relationships in table order, the kernel's ChildOf first") {
+    Registry registry;
+    FirstRound(registry, [](Registrar& r) {
+        Base(r);
+        r.Relationship<RidesIn>();
+    });
+    REQUIRE(Done(registry.Register(kCommand, [](Registrar& r) { r.Relationship<PinnedTo>(); })));
+    REQUIRE(Done(registry.BuildPlans()));
+    const FrozenRegistry& view = registry.Frozen();
+    const std::span<const RelationshipInfo> rows = view.Relationships();
+    REQUIRE_MESSAGE(rows.size() == 3, "[rf-relationships] count " << rows.size());
+    CHECK_MESSAGE((rows[0].source == *view.ComponentIdOf<ChildOf>() && rows[0].target == *view.ComponentIdOf<Children>() &&
+                   rows[0].onTargetDespawn == OnTargetDespawn::Despawn && rows[0].sources == SourcesPerTarget::Many),
+                  "[rf-relationships] the kernel's ChildOf");
+    CHECK_MESSAGE((rows[1].source == *view.ComponentIdOf<RidesIn>() &&
+                   rows[1].target == *view.ComponentIdOf<RelationshipTarget<RidesIn>>() &&
+                   rows[1].onTargetDespawn == OnTargetDespawn::Detach && rows[1].sources == SourcesPerTarget::One),
+                  "[rf-relationships] the first round's relationship");
+    CHECK_MESSAGE((rows[2].source == *view.ComponentIdOf<PinnedTo>() &&
+                   rows[2].target == *view.ComponentIdOf<RelationshipTarget<PinnedTo>>() &&
+                   rows[2].onTargetDespawn == OnTargetDespawn::Despawn && rows[2].sources == SourcesPerTarget::Many),
+                  "[rf-relationships] the later round's relationship");
 }

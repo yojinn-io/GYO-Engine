@@ -16,6 +16,7 @@
 // the kernel's Startup, moved to the orchestration layer).
 
 #include "WorldTestSupport.hpp"
+#include "RegistryFingerprint.hpp"
 
 #include <cstdint>
 #include <string>
@@ -846,7 +847,7 @@ TEST_CASE("J-18: an observer changes the Registry fingerprint") {
     auto with = make(true);
     KERNEL_REQUIRE_OK(none);
     KERNEL_REQUIRE_OK(with);
-    const auto fp = [](const Built& b) { return b.registry->Frozen().RegistryFingerprint().Text(); };
+    const auto fp = [](const Built& b) { return RegistryFingerprintOf(b.registry->Frozen()); };
     CHECK_MESSAGE(fp(none) != fp(with), "[obs-fingerprint] an observer changes the Registry fingerprint");
 }
 
@@ -951,7 +952,7 @@ TEST_CASE("J-18: the event types and an observer's access are in the Registry fi
         built.push_back(make(variant));
         KERNEL_REQUIRE_OK(built.back());
     }
-    const auto fp = [&](int v) { return built[v].registry->Frozen().RegistryFingerprint().Text(); };
+    const auto fp = [&](int v) { return RegistryFingerprintOf(built[v].registry->Frozen()); };
     CHECK_MESSAGE(fp(0) != fp(1), "[obs-fp-events] an event type is not in the Registry fingerprint");
     CHECK_MESSAGE(fp(3) != fp(5), "[obs-fp-observer-access] an observer's access is not in the Registry fingerprint");
 }

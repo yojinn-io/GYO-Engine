@@ -25,10 +25,11 @@ const RenderWorldOptions& OptionsOf(const RenderWorldOptions* given) {
     return given != nullptr ? *given : defaults;
 }
 
-// After the frame was drawn (kCleanupStage): this frame's passes and texture asks are gone; the textures stay.
+// After the frame was drawn (kCleanupStage): this frame's passes and texture asks are gone; the textures stay, and so
+// do the game shaders this frame asked for.
 SystemResult ClearRenderFrame(Kernel::ResMut<Render::RenderCommands> commands, Kernel::ResMut<Render::RenderTextures> textures,
                               Kernel::ResMut<Render::RenderMeshes> meshes, Kernel::ResMut<Render::RenderImages> images,
-                              Kernel::ResMut<Render::RenderFrameReceipt> receipt) {
+                              Kernel::ResMut<Render::RenderFrameReceipt> receipt, Kernel::ResMut<Render::RenderShaders> shaders) {
     // What this frame drew and what the backend got done (its receipt, written in the Submit stage of this frame;
     // render-pipeline declaration 14.13, SDL-5), then the next frame's asks; the receipt is read, then cleared.
     textures.Get().EndFrame(commands.Read(), receipt.Read());
@@ -39,6 +40,9 @@ SystemResult ClearRenderFrame(Kernel::ResMut<Render::RenderCommands> commands, K
     // After the asks were cleared: the textures of held images no drawable showed this frame go with the next frame's
     // asks (every pipeline's extract has run by now, whichever order they ran in).
     images.Get().EndFrame(textures.Get());
+    // The game shaders no pipeline asked for this frame are let go; the backend lets go of theirs in the next Submit
+    // (render-pipeline declaration 18.3 point 4).
+    shaders.Get().EndFrame();
     return {};
 }
 

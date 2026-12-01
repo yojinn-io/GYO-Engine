@@ -58,18 +58,50 @@ struct Extracted3dItems final {
     std::vector<ExtractedMaterial> materials;
 };
 
+// What a frame's materials got wrong in their data (render-pipeline declaration 18.3 points 6 and 7): told, never
+// prescribed (mesh_render's MeshRenderStatus shows it).
+struct MaterialReport final {
+    // Named parameters the shader has no member of that name and type for: not used, the mesh drawn.
+    std::uint64_t parametersNotUsed = 0;
+    std::string lastParameterNotUsed;
+    // Materials that cannot be drawn as they are (named parameters for a shader with no reflection): not drawn.
+    std::uint64_t materialsRefused = 0;
+    std::string lastRefusal;
+};
+
 // The material a Mesh3d is drawn with (Drawables.hpp, Mesh3d): its entity's MeshMaterial3d's (given: not null), else the
-// built-in unlit one of the Mesh3d's own image, filter, blend, depth and cull.
-[[nodiscard]] Material3d MaterialOf(const Mesh3d& mesh, const MeshMaterial3d* given);
+// built-in unlit one of the Mesh3d's own image, filter, blend, depth and cull. A material file's asset not loaded yet in
+// view: nullopt (the mesh is not drawn this frame). fromContent: whether it came from a material file.
+[[nodiscard]] std::optional<Material3d> MaterialOf(const Mesh3d& mesh, const MeshMaterial3d* given, const WorldAsset::AssetView* view,
+                                                   bool& fromContent);
+
+// A material's shader's id for a target of this colour space (the one way a ShaderRef becomes an id): a built-in one's
+// name through RenderShaders::Named; a game shader's variant through RenderShaders::Loaded, keyed by its asset's id and
+// life (AssetView::Life for a reference) or the address the author holds it at. nullopt: a game shader not loaded yet
+// in view; ShaderId{}: no shader of that kind. A full-screen pass whose author holds a ShaderRef takes its id here too.
+[[nodiscard]] std::optional<ShaderId> ShaderIdOf(const ShaderRef& shader, const WorldAsset::AssetView* view, RenderShaders& shaders, ColourSpace space);
 
 // A material as this frame draws it: each texture's picture through images (as a drawable's, ResolveImage; one not
-// ready yet: nullopt, the mesh is not drawn this frame), each shader's name through shaders. view: as ResolveImage's.
+// ready yet: nullopt, the mesh is not drawn this frame), its shader's ids through ShaderIdOf (a game shader not loaded
+// yet: nullopt; one not for materials: refused), its named parameters laid out as the game shader's reflection says
+// (PackParameters). A material of a game shader is from content (ExtractedMaterial::fromContent). view: as
+// ResolveImage's.
 [[nodiscard]] std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, const WorldAsset::AssetView* view,
-                                                               RenderImages& images, RenderTextures& textures, RenderShaders& shaders);
+                                                               RenderImages& images, RenderTextures& textures, RenderShaders& shaders,
+                                                               MaterialReport& report);
+
+// Named parameters as the bytes of a game shader's parameters (layout: its reflection, every variant's; Godot's
+// update_uniform_buffer, servers/rendering/renderer_rd/storage_rd/material_storage.cpp:747-825): each of the shader's
+// parameters at its offset, zero when not given; a named one the shader has no member of that name for, or whose
+// values do not fit its type (their count, an integer type's whole numbers in range), is not used and counted in report.
+// The size is the shader's, rounded up to float4 lanes.
+[[nodiscard]] std::vector<std::uint8_t> PackParameters(const std::vector<NamedParameter>& parameters, const ShaderLayout& layout,
+                                                       MaterialReport& report);
 
 // The index of material in materials, added at the end when no equal one is there: materials of the same value are one
-// (whatever they were made from), so their meshes may be instances of one draw (render-pipeline declaration 17.3
-// point 7; Bevy keys its batches by the material's bind group instead, bevy_core_pipeline/src/core_3d/mod.rs:207).
+// (whatever they were made from; from content when any of them is), so their meshes may be instances of one draw
+// (render-pipeline declaration 17.3 point 7; Bevy keys its batches by the material's bind group instead,
+// bevy_core_pipeline/src/core_3d/mod.rs:207).
 std::uint32_t AddMaterial(std::vector<ExtractedMaterial>& materials, ExtractedMaterial material);
 
 // The key of a model mesh's retained GPU mesh: the asset (id and life) or the model the author holds (the address of

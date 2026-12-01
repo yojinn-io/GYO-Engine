@@ -10,7 +10,7 @@
     "render-pipeline-declaration 17.6 RD-12"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    if (const auto found = ids_.find(name); found != ids_.end()) return ShaderId{found->second};\n",
+   "find": "    if (const auto found = named_.find(name); found != named_.end()) return ShaderId{found->second};\n",
    "replace": "",
    "target": "gyo_render_tests",
    "cases": "render: RenderShaders*",
@@ -23,8 +23,8 @@
     "render-pipeline-declaration 17.6 RD-16"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    const auto id = static_cast<std::uint32_t>(names_.size());",
-   "replace": "    const auto id = static_cast<std::uint32_t>(names_.size() > 2 ? names_.size() - 1 : names_.size());",
+   "find": "    entries_.push_back(Entry{std::string(name), nullptr, ColourSpace::Encoded, false});\n    const auto id = static_cast<std::uint32_t>(entries_.size());",
+   "replace": "    entries_.push_back(Entry{std::string(name), nullptr, ColourSpace::Encoded, false});\n    const auto id = static_cast<std::uint32_t>(entries_.size() > 2 ? entries_.size() - 1 : entries_.size());",
    "target": "gyo_render_tests",
    "cases": "render: RenderShaders*",
    "expect": "\\[rd\\-shaders\\-not\\-reused\\]"
@@ -36,8 +36,8 @@
     "render-pipeline-declaration 17.6 RD-16"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    const auto id = static_cast<std::uint32_t>(names_.size());",
-   "replace": "    const auto id = static_cast<std::uint32_t>(names_.size() - 1);",
+   "find": "    entries_.push_back(Entry{std::string(name), nullptr, ColourSpace::Encoded, false});\n    const auto id = static_cast<std::uint32_t>(entries_.size());",
+   "replace": "    entries_.push_back(Entry{std::string(name), nullptr, ColourSpace::Encoded, false});\n    const auto id = static_cast<std::uint32_t>(entries_.size() - 1);",
    "target": "gyo_render_tests",
    "cases": "render: RenderShaders*",
    "expect": "\\[rd\\-shaders\\-from\\-one\\]"
@@ -50,8 +50,8 @@
     "render-pipeline-declaration 17.6 RD-12"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    return &names_[id.value - 1];",
-   "replace": "    return &names_.front();",
+   "find": "    return &entries_[id.value - 1].name;",
+   "replace": "    return &entries_.front().name;",
    "target": "gyo_render_tests",
    "cases": "render: RenderShaders*",
    "expect": "\\[rd\\-shaders\\-name\\-of\\]"
@@ -63,8 +63,8 @@
     "render-pipeline-declaration 17.6 RD-16"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    material.shader.encoded = std::string(ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource));",
-   "replace": "    material.shader.encoded = std::string(ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource));",
+   "find": "    material.shader = MaterialShader{std::string(ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource)),",
+   "replace": "    material.shader = MaterialShader{std::string(ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource)),",
    "target": "gyo_render_tests",
    "cases": "render: the built-in unlit material*",
    "expect": "\\[rd\\-unlit\\-shaders\\]"

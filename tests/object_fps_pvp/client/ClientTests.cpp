@@ -1200,7 +1200,7 @@ TEST_CASE("client: the first-person weapon and arms are drawn from their own mod
     setup.Loaded();
     setup.Frames(60);
     REQUIRE(PC::StatusOf(setup.Client()).playing);
-    const PC::ViewmodelDefinition& viewmodel = setup.presentation->viewmodel;
+    const PC::ViewmodelDefinition& viewmodel = setup.presentation->viewmodels.front();
     REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
     std::vector<std::size_t> parts(viewmodel.models.size(), 0);
     std::set<std::string> images;
@@ -1234,7 +1234,7 @@ TEST_CASE("client: a shot kicks the first-person weapon up and it comes back") {
     setup.Loaded();
     setup.Frames(120);
     REQUIRE(PC::StatusOf(setup.Client()).playing);
-    const PC::ViewmodelDefinition& viewmodel = setup.presentation->viewmodel;
+    const PC::ViewmodelDefinition& viewmodel = setup.presentation->viewmodels.front();
     REQUIRE(viewmodel.recoilKickRadians > 0.0F);
     CHECK(PC::RecoilRadians(viewmodel, 0.0) == doctest::Approx(viewmodel.recoilKickRadians));
     CHECK(PC::RecoilRadians(viewmodel, 1.0) < viewmodel.recoilKickRadians * 0.01F);
@@ -1604,7 +1604,7 @@ TEST_CASE("client: the first-person weapon's idle pose sits before the viewmodel
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
-    const PC::ViewmodelDefinition& viewmodel = presentation->viewmodel;
+    const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels.front();
     const auto& source = *viewmodel.idle.source;
     std::vector<GYO::Engine::Model::LocalTransform> sampled(source.nodes.size());
     GYO::Engine::Model::SampleClip(source.nodes, source.clips[viewmodel.idle.clip], 0.0F, viewmodel.idle.wrap, sampled);
@@ -1666,7 +1666,7 @@ TEST_CASE("client: the first-person arms follow the weapon's clip files, bound b
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
-    const PC::ViewmodelDefinition& viewmodel = presentation->viewmodel;
+    const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels.front();
     REQUIRE(viewmodel.models.size() == 2);
     CHECK(viewmodel.models[0].asset == "object_fps_pvp.model.nailer_v2");
     CHECK(viewmodel.models[1].asset == "object_fps_pvp.model.player.arms");

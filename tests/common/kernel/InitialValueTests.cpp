@@ -3,6 +3,7 @@
 // The kernel fills it in at the sync point where the request appears.
 
 #include "WorldTestSupport.hpp"
+#include "RegistryFingerprint.hpp"
 
 #include <cstdint>
 #include <string>
@@ -15,6 +16,7 @@ using GYO::Test::Kernel::Built;
 using GYO::Test::Kernel::Describe;
 using GYO::Test::Kernel::HasRule;
 using GYO::Test::Kernel::Ok;
+using GYO::Test::Kernel::RegistryFingerprintOf;
 
 namespace {
 
@@ -602,12 +604,11 @@ TEST_CASE("initial value: a declaration changes the Registry fingerprint") {
     REQUIRE_MESSAGE(static_cast<bool>(otherRequest.result), Describe(otherRequest));
     REQUIRE_MESSAGE(static_cast<bool>(otherZoneCRequest.result), Describe(otherZoneCRequest));
     const FrozenRegistry& base = none.registry->Frozen();
-    CHECK(base.RegistryFingerprint() != zoneC.registry->Frozen().RegistryFingerprint());
-    CHECK(base.RegistryFingerprint() != zoneB.registry->Frozen().RegistryFingerprint());
-    CHECK(zoneC.registry->Frozen().RegistryFingerprint() != zoneB.registry->Frozen().RegistryFingerprint());
-    CHECK(zoneB.registry->Frozen().RegistryFingerprint() != otherRequest.registry->Frozen().RegistryFingerprint());
-    CHECK(zoneC.registry->Frozen().RegistryFingerprint() != otherZoneCRequest.registry->Frozen().RegistryFingerprint());
-    CHECK(base.RegistryFingerprint().version == 9U);
+    CHECK(RegistryFingerprintOf(base) != RegistryFingerprintOf(zoneC.registry->Frozen()));
+    CHECK(RegistryFingerprintOf(base) != RegistryFingerprintOf(zoneB.registry->Frozen()));
+    CHECK(RegistryFingerprintOf(zoneC.registry->Frozen()) != RegistryFingerprintOf(zoneB.registry->Frozen()));
+    CHECK(RegistryFingerprintOf(zoneB.registry->Frozen()) != RegistryFingerprintOf(otherRequest.registry->Frozen()));
+    CHECK(RegistryFingerprintOf(zoneC.registry->Frozen()) != RegistryFingerprintOf(otherZoneCRequest.registry->Frozen()));
 }
 
 namespace {
@@ -642,18 +643,18 @@ TEST_CASE("initial value: the fingerprints tell which component a declaration fi
     REQUIRE_MESSAGE(static_cast<bool>(seatFirst.result), Describe(seatFirst));
     REQUIRE_MESSAGE(static_cast<bool>(perchFirst.result), Describe(perchFirst));
     // Same request, another component: the fingerprint differs.
-    CHECK(seat.registry->Frozen().RegistryFingerprint() != perch.registry->Frozen().RegistryFingerprint());
+    CHECK(RegistryFingerprintOf(seat.registry->Frozen()) != RegistryFingerprintOf(perch.registry->Frozen()));
     // The same two declarations in either order: the same fingerprint.
-    CHECK(seatFirst.registry->Frozen().RegistryFingerprint() == perchFirst.registry->Frozen().RegistryFingerprint());
+    CHECK(RegistryFingerprintOf(seatFirst.registry->Frozen()) == RegistryFingerprintOf(perchFirst.registry->Frozen()));
 }
 
 TEST_CASE("initial value: golden fingerprints of a Registry with two declarations") {
     // The first golden that holds declarations; the same on every L1 platform.
     const Built both = PerchVariant(3);
     REQUIRE_MESSAGE(static_cast<bool>(both.result), Describe(both));
-    MESSAGE("two declarations: registry " << both.registry->Frozen().RegistryFingerprint().Text());
-    CHECK(both.registry->Frozen().RegistryFingerprint().Text() ==
-          std::string("9:d00200b23f0efd500e77f47a6d5ae4d67953f3d659af5055702f4406b2ca76ee"));
+    MESSAGE("two declarations: registry " << RegistryFingerprintOf(both.registry->Frozen()));
+    CHECK(RegistryFingerprintOf(both.registry->Frozen()) ==
+          std::string("ad28ccc57de7d3a12f37c5e76f74086fd112062ab758c6c042be19024f0bac4b"));
 }
 
 
