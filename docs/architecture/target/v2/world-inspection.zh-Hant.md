@@ -14,19 +14,21 @@ Owner：架構。來源：事前宣告 [world-inspection-declaration.zh-Hant.md]
 - World 建好時（prepare）送一份 `registry` 快照，接著一份 `world` 快照。
 - 之後每輪的「出」：`FrozenRegistry::Version()` 和上一次真的送出的版本不同時，再送一組。動態插入在呼叫當下建 Plan，新版本在下一次「出」送。
 - 沒有裝 Logger（`Logging::Installed()` 為 false）或沒有輸出端收 `world_inspection` 的那個等級時，不讀也不寫，版本也不算送過：輸出端之後才打開，下一次「出」就補送目前這一版。
-- `ReplaceWorld` 之後，新 World 的 build 再跑一次，送新的一組。
+- `ReplaceWorld` 之後，新 World 的 build 再跑一次，送新的一組（新的登記表，`version` 可能和舊的相同）。同一個 `world` 與 `kind`，以最後一份為準。
+- 已經有輸出端在收時，之後才開始收的另一個輸出端只拿得到下一份（版本算送過了）。
+- `world` 快照是那一刻的取樣（World 建好時、登記表換版時），不是即時值；計數的週期性送出不做（宣告第 12.2 節）。
 
 ## Data Contract（紀錄的形狀，`contract` = 1）
 
 每筆紀錄：category `world_inspection`，等級照 `InspectOptions::level`（預設 Debug），`world` 是 World 的名字，文字是 section 名。共同欄位：`contract`（本表的版本，改了就加一）、`version`（`FrozenRegistry::Version()`）、`n`（在這一份快照裡的序號，從 0 連續）。
 
 **參照**：
-- System 用 `seq`（登記序號）參照，不用名字：墓碑會把名字讓出來，名字可能同時對到墓碑和活著的 System。讀取面只給名字的地方（訊息的讀者與寫者、順序圖、平手），Module 換成活著的那個 System 的 `seq`。
-- hook 在 `access` 裡用它在 `Hooks()` 的位置（`hook`）參照；訊息的寫者清單只給 hook 的名字，那裡寫 `hook_name`（hook 的名字不保證唯一）。
+- System 用 `seq`（登記序號）參照，不用名字：墓碑會把名字讓出來，名字可能同時對到墓碑和活著的 System。讀取面只給名字的地方（訊息的讀者與寫者、順序圖、平手），Module 用 Kernel 的 `FrozenRegistry::SystemNamed`（活著的優先）換成 `seq`；規則以 Kernel 為準，Module 不另訂。
+- hook 用它在 `Hooks()` 的位置（`hook`）參照。hook 寫哪個訊息，看它的 `access`（`mode=write`、`kind=message`）；訊息的寫者清單只給 hook 的名字（不保證唯一），所以 `message_writer` 不列 hook。
 - set、同步點的名字只在一張 schedule 內唯一：`set`、`set_order`、`set_condition`、`sync_point` 都帶 `schedule`。
 - 元件、Resource、訊息、事件、effect、具名集合、observer 的名字在登記表裡唯一，照名字參照。定義 id 的那一筆另帶 `id`。
 
-**平台相關的欄位**：`source`（Kernel 給的 `file:line`，檔名是建置機器上的路徑，Windows 用反斜線）、`size` 與 `align`（含標準庫型別的元件隨平台變）。Module 照原樣送；比對的人自己正規化。
+**平台相關的欄位**：`registered_at`（Kernel 給的登記位置 `file:line`，檔名是建置機器上的路徑，Windows 用反斜線）、`size` 與 `align`（含標準庫型別的元件隨平台變）。Module 照原樣送；比對的人自己正規化。
 
 | section | 一筆是什麼 | 欄位 |
 |---|---|---|
@@ -35,7 +37,7 @@ Owner：架構。來源：事前宣告 [world-inspection-declaration.zh-Hant.md]
 | `resource` | `Resources()` 的一筆 | `id`、`name`、`size`、`align`、`thread_bound`、`owner` |
 | `message` | `Messages()` 的一筆 | `id`、`name`、`owner`、`capacity` |
 | `message_reader` | 訊息的一個讀者 | `message`；`system`（`seq`）與 `schedule`，或 `observer`；`condition`（讀的是跑的條件時） |
-| `message_writer` | 訊息的一個寫者 | `message`；`system`（`seq`）與 `schedule`，或 `hook_name`，或 `observer` |
+| `message_writer` | 訊息的一個寫者（hook 不列，見參照） | `message`；`system`（`seq`）與 `schedule`，或 `observer` |
 | `event` | `Events()` | `id`、`name`、`owner` |
 | `effect` | `Effects()`（0 號是 Kernel 的 `Diagnostics`） | `id`、`name`、`owner` |
 | `named_set` | `NamedSets()` | `id`、`name`、`owner` |
@@ -48,19 +50,19 @@ Owner：架構。來源：事前宣告 [world-inspection-declaration.zh-Hant.md]
 | `set` | `Sets()` | `schedule`、`name`、`owner` |
 | `set_order` | set 的 before／after | `schedule`、`set`、`relation`（`before`／`after`）、`name` |
 | `set_condition` | set 的跑的條件 | `schedule`、`set`、`identity` |
-| `system` | `Systems()`（含墓碑） | `seq`、`name`、`owner`、`source`、`removed`、存取集合的旗標（`change_filters`、`local`、`exclusive`、`diagnostics`、`despawn`、`spawn`、`untyped_commands`） |
+| `system` | `Systems()`（含墓碑） | `seq`、`name`、`owner`、`registered_at`、`removed`、存取集合的旗標（`change_filters`、`local`、`exclusive`、`diagnostics`、`despawn`、`spawn`、`untyped_commands`） |
 | `system_effect` | System 宣告的 effect | `system`、`effect` |
 | `mount` | 一個掛點 | `system`、`index`、`schedule`、`stage` |
 | `mount_order` | 掛點的 before／after | `system`、`mount`、`relation`、`name` |
 | `mount_set` | 掛點所屬的 set | `system`、`mount`、`set` |
 | `mount_condition` | 掛點的跑的條件 | `system`、`mount`、`identity` |
 | `access` | System、hook、observer 存取集合的一項 | `system`／`hook`／`observer`（其一）、`mode`（`read`、`write`、`membership`、`deferred_write`、`deferred_insert`、`set_read`、`extract_read`、`annotated_write`）、`kind`（`component`、`resource`、`message`、`named_set`）、`name`；`extract_read` 不帶 `name`，帶 `id` 與 `source_world`（抽取來源 World 的名字；id 屬於那個 World 的登記表，用它的快照查） |
-| `hook` | `Hooks()` | `index`、`name`、`trigger`（`on_add`／`on_remove`）、`component`、`owner`、`source`、存取集合的旗標 |
-| `observer` | `Observers()` | `name`、`trigger`（`event`／`add`／`remove`）、`target`、`owner`、`source`、存取集合的旗標 |
-| `initial_value` | `InitialValues()` | `target`、`request`、`owner`、`source` |
+| `hook` | `Hooks()` | `index`、`name`、`trigger`（`on_add`／`on_remove`）、`component`、`owner`、`registered_at`、存取集合的旗標 |
+| `observer` | `Observers()` | `name`、`trigger`（`event`／`add`／`remove`）、`target`、`owner`、`registered_at`、存取集合的旗標 |
+| `initial_value` | `InitialValues()` | `target`、`request`、`owner`、`registered_at` |
 | `plan` | `Plans()` | `schedule`、`steps`、`hook_round_limit`（有才寫） |
 | `plan_step` | Plan 的一步 | `schedule`、`index`、`kind`（`system`／`sync_point`）、`system`（System 的步）或 `name`（同步點的步） |
-| `order_edge` | `OrderGraph(schedule)` 的一條邊 | `schedule`、`first`、`second`、`source`（`stage`、`declared`、`sync_point`、`tie_break`） |
+| `order_edge` | `OrderGraph(schedule)` 的一條邊 | `schedule`、`first`、`second`、`order_source`（`stage`、`declared`、`sync_point`、`tie_break`） |
 | `tie_break` | `TieBreaks()` | `schedule`、`first`、`second` |
 | `world` | World 的計數（`world` 快照） | `state`、`has_run`、`dynamic_insert`、`entities`、`stamp`、`sync_epoch`、`dropped_missing_entity`、`rejected_spawns`、`rejected_relationships`、`kernel_settings`；`kernel_settings` 為 true 時再加 `access_verification`、`break_on_kernel_error`、`hook_round_limit` |
 | `end` | 一份快照的結尾 | `kind`、`records`（這份快照的筆數，含頭尾） |
@@ -74,26 +76,29 @@ Owner：架構。來源：事前宣告 [world-inspection-declaration.zh-Hant.md]
 突變清單 `tests/common/world_inspection/mutations.json`（前綴 `wi-`，`guards` 寫條號）。
 
 <a id="wi-1"></a>
-**WI-1 只讀公開面。** Module 只用 Kernel 與編排層的公開介面；讀取面缺的回 Kernel 補，不讀 private。守法：編譯器（`FrozenRegistry` 的資料是 private，Module 不是 friend）；連結只有 `GYO::Kernel`、`GYO::Orchestration`、`GYO::Logging`（`tests/common/world_inspection/CMakeLists.txt` 的 `gyo_expect_links`）；設計審查。不加掃描守衛。
+**WI-1 只讀公開面。** Module 只用 Kernel 與編排層的公開介面；讀取面缺的回 Kernel 補，不讀 private；讀取面已有的規則（例如名字對到哪個 System）用 Kernel 的，不另訂。守法：編譯器（`FrozenRegistry` 的資料是 private，Module 不是 friend）；連結只有 `GYO::Kernel`、`GYO::Orchestration`、`GYO::Logging`（`tests/common/world_inspection/CMakeLists.txt` 的 `gyo_expect_links`）；設計審查。不加掃描守衛。
 
 <a id="wi-2"></a>
-**WI-2 不改 World 與登記表。** 不登記任何東西，只在 Run 之外讀；用不用它，登記表的內容、Plan、`World::Summary` 都一樣。守法：`unchanged: WI-2: …`（同一組登記，用與不用，比讀取面與跑三幀後的 `Summary`）。
+**WI-2 不改 World 與登記表。** 不登記任何東西，只在 Run 之外讀；用不用它，登記表的內容、Plan、`World::Summary` 都一樣。守法：`unchanged: WI-2: …`（同一組登記，用與不用，比版本、各表的大小、每張 Plan 每一步的名字與 System，以及跑三幀後的 `Summary`）。
 
 <a id="wi-3"></a>
 **WI-3 出口只有 Logging ④。** 寫紀錄走 `Logging::Write`（logging LG-1 的入口 ④：World 外的程式直接寫一筆），不新增日誌入口；沒有裝 Logger、或沒有輸出端收時，不讀、不寫。守法：`quiet: WI-3: …` 兩案；`world_inspection.silent`（`SilentProbe.cmake`：沒有 Logger 時 stderr 是空的）；突變 `wi-installed-not-asked`。
 
 <a id="wi-4"></a>
-**WI-4 決定性。** 同一組登記，在三個平台得到同樣的紀錄序列；不算 Logger 加的時間與上面「平台相關」的欄位（`source` 只留檔名）。守法：`golden: WI-4: …`（測試把紀錄正規化後算 SHA-256，三平台同一個值）。
+**WI-4 決定性。** 同一組登記，在三個平台得到同樣的紀錄序列；不算 Logger 加的時間與上面「平台相關」的欄位（`registered_at` 只留檔名）。守法：`golden: WI-4: …`——測試把紀錄正規化成文字，和 `tests/common/world_inspection/golden_registry.txt` 比（差異直接可讀）；只比測試自己登記的東西：不含 Kernel 與編排層登記的紀錄，也不含會隨它們的數量變的 `id`、`n`、`records`，免得下層多登記一樣東西，這裡就跟著紅。
 
 <a id="wi-5"></a>
 **WI-5 完整性可判。** 每份快照從 `begin` 到 `end`，`n` 從 0 連續，`end` 的 `records` 等於筆數。守法：`contract: WI-5: …`；突變 `wi-records-undercount`。
 
 <a id="wi-6"></a>
-**WI-6 Data Contract。** 上表的 section、欄位與參照規則；改了就升 `contract`。守法：`contract: WI-6: …` 各案（每個 section 接到它的讀取、System 用 `seq` 參照而墓碑的名字不算、set 帶 schedule、extract 讀取帶來源、world 快照）；突變 `wi-section-dropped`、`wi-owner-wrong-field`、`wi-system-name-takes-tombstone`。
+**WI-6 Data Contract。** 上表的 section、欄位與參照規則；改了就升 `contract`。守法：`contract: WI-6: …` 各案（每個 section 接到它的讀取、System 用 `seq` 參照、set 帶 schedule、extract 讀取帶來源、world 快照）；突變 `wi-section-dropped`、`wi-owner-wrong-field`、`wi-system-referred-by-name`。
 
-送出的時機（宣告第 5.4 節）由 `version: …` 兩案與突變 `wi-version-not-resent`、`wi-sent-when-not-sent` 守。
+<a id="wi-7"></a>
+**WI-7 送出的時機。** World 建好時送一組；之後只在 `FrozenRegistry::Version()` 和上一次真的送出的版本不同時再送；沒有送出（沒有 Logger、沒有輸出端收）不算送過。守法：`version: …` 兩案；突變 `wi-version-not-resent`、`wi-sent-when-not-sent`。
 
 Module 只當通道：不排序、不判讀、不算 hash、沒有 UI。
+
+**和 Bevy 的膠水**（設計審查 S2 補記；宣告第 4 節原寫「膠水 0」）：Module 裡有一層約 40 行的參照轉換（`Names`：六種 id 換成名字、System 名字經 `SystemNamed` 換成 `seq`），角色和 Bevy `ScheduleData::from_schedule` 的 key→index 轉換相同（`bevy_dev_tools/src/schedule_data/serde.rs:358-410`），方向相反。
 
 ## Replacement Criteria
 

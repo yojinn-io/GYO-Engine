@@ -1,0 +1,92 @@
+begin contract=1 version=1 kind=registry
+component contract=1 version=1 name=Mass trivial_relocate=true owner=game
+component contract=1 version=1 name=Seed trivial_relocate=true owner=game
+component contract=1 version=1 name=DockedTo trivial_relocate=true owner=game
+component contract=1 version=1 name=Docked trivial_relocate=false owner=game
+resource contract=1 version=1 name=Counter thread_bound=false owner=game
+resource contract=1 version=1 name=SeqAllotter thread_bound=false owner=game
+message contract=1 version=1 name=Ping owner=game capacity=8
+message_reader contract=1 version=1 message=Ping system=2 schedule=Step
+message_writer contract=1 version=1 message=Ping system=1 schedule=Step
+event contract=1 version=1 name=Rang owner=game
+effect contract=1 version=1 name=IO:test owner=game
+named_set contract=1 version=1 name=Tracked owner=game
+named_set_member contract=1 version=1 set=Tracked component=Mass
+allotter contract=1 version=1 resource=SeqAllotter
+relationship contract=1 version=1 source=ChildOf target=Children on_target_despawn=despawn sources=many
+relationship contract=1 version=1 source=DockedTo target=Docked on_target_despawn=detach sources=many
+schedule contract=1 version=1 name=Step owner=game extract=false executor=serial
+schedule_stage contract=1 version=1 schedule=Step index=0 name=A
+schedule_stage contract=1 version=1 schedule=Step index=1 name=B
+sync_point contract=1 version=1 schedule=Step name=Mid stage=A
+schedule contract=1 version=1 name=Other owner=game extract=false executor=serial hook_round_limit=4
+schedule_stage contract=1 version=1 schedule=Other index=0 name=S
+set contract=1 version=1 schedule=Step name=Late owner=game
+set_order contract=1 version=1 schedule=Step set=Late relation=after name=Bump
+set_condition contract=1 version=1 schedule=Step set=Late identity=Always
+set contract=1 version=1 schedule=Other name=Late owner=game
+system contract=1 version=1 seq=0 name=Bump owner=game registered_at=InspectTests.cpp removed=false change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=false untyped_commands=false
+system contract=1 version=1 seq=1 name=SendPing owner=game registered_at=InspectTests.cpp removed=false change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=false untyped_commands=false
+system contract=1 version=1 seq=2 name=ReadPing owner=game registered_at=InspectTests.cpp removed=false change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=false untyped_commands=false
+system contract=1 version=1 seq=3 name=SpawnSeed owner=game registered_at=InspectTests.cpp removed=false change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=true untyped_commands=false
+system contract=1 version=1 seq=4 name=ReadTracked owner=game registered_at=InspectTests.cpp removed=false change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=false untyped_commands=false
+system contract=1 version=1 seq=5 name=Gone owner=game registered_at=InspectTests.cpp removed=true change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=false untyped_commands=false
+system contract=1 version=1 seq=6 name=Gone owner=game registered_at=InspectTests.cpp removed=false change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=false untyped_commands=false
+system contract=1 version=1 seq=7 name=Idle owner=game registered_at=InspectTests.cpp removed=false change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=false untyped_commands=false
+system_effect contract=1 version=1 system=0 effect=IO:test
+mount contract=1 version=1 system=0 index=0 schedule=Step stage=A
+access contract=1 version=1 system=0 mode=write kind=resource name=Counter
+mount contract=1 version=1 system=1 index=0 schedule=Step stage=A
+mount_order contract=1 version=1 system=1 mount=0 relation=before name=Mid
+mount_order contract=1 version=1 system=1 mount=0 relation=after name=Bump
+access contract=1 version=1 system=1 mode=read kind=resource name=Counter
+access contract=1 version=1 system=1 mode=write kind=message name=Ping
+mount contract=1 version=1 system=2 index=0 schedule=Step stage=B
+mount_set contract=1 version=1 system=2 mount=0 set=Late
+mount_condition contract=1 version=1 system=2 mount=0 identity=Always
+access contract=1 version=1 system=2 mode=read kind=message name=Ping
+mount contract=1 version=1 system=3 index=0 schedule=Step stage=B
+access contract=1 version=1 system=3 mode=read kind=resource name=Counter
+access contract=1 version=1 system=3 mode=write kind=resource name=SeqAllotter
+access contract=1 version=1 system=3 mode=deferred_write kind=component name=Seed
+access contract=1 version=1 system=3 mode=deferred_insert kind=component name=Seed
+mount contract=1 version=1 system=4 index=0 schedule=Step stage=B
+access contract=1 version=1 system=4 mode=read kind=component name=Mass
+access contract=1 version=1 system=4 mode=set_read kind=named_set name=Tracked
+mount contract=1 version=1 system=5 index=0 schedule=Step stage=B
+mount contract=1 version=1 system=6 index=0 schedule=Step stage=B
+access contract=1 version=1 system=6 mode=read kind=resource name=Counter
+mount contract=1 version=1 system=7 index=0 schedule=Other stage=S
+mount_set contract=1 version=1 system=7 mount=0 set=Late
+access contract=1 version=1 system=7 mode=read kind=resource name=Counter
+hook contract=1 version=1 index=0 name=OnMassAdded trigger=on_add component=Mass owner=game registered_at=InspectTests.cpp change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=false untyped_commands=false
+access contract=1 version=1 hook=0 mode=write kind=resource name=Counter
+observer contract=1 version=1 name=OnRang trigger=event target=Rang owner=game registered_at=InspectTests.cpp change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=false untyped_commands=false
+initial_value contract=1 version=1 target=Mass request=Seed owner=game registered_at=InspectTests.cpp
+plan contract=1 version=1 schedule=Step steps=9
+plan_step contract=1 version=1 schedule=Step index=0 kind=system system=0
+plan_step contract=1 version=1 schedule=Step index=1 kind=system system=1
+plan_step contract=1 version=1 schedule=Step index=2 kind=sync_point name=Mid
+plan_step contract=1 version=1 schedule=Step index=3 kind=sync_point name=A
+plan_step contract=1 version=1 schedule=Step index=4 kind=system system=2
+plan_step contract=1 version=1 schedule=Step index=5 kind=system system=3
+plan_step contract=1 version=1 schedule=Step index=6 kind=system system=4
+plan_step contract=1 version=1 schedule=Step index=7 kind=system system=6
+plan_step contract=1 version=1 schedule=Step index=8 kind=sync_point name=B
+plan contract=1 version=1 schedule=Other steps=2 hook_round_limit=4
+plan_step contract=1 version=1 schedule=Other index=0 kind=system system=7
+plan_step contract=1 version=1 schedule=Other index=1 kind=sync_point name=S
+order_edge contract=1 version=1 schedule=Step first=0 second=1 order_source=declared
+order_edge contract=1 version=1 schedule=Step first=0 second=2 order_source=stage
+order_edge contract=1 version=1 schedule=Step first=0 second=3 order_source=stage
+order_edge contract=1 version=1 schedule=Step first=0 second=4 order_source=stage
+order_edge contract=1 version=1 schedule=Step first=0 second=6 order_source=stage
+order_edge contract=1 version=1 schedule=Step first=1 second=2 order_source=stage
+order_edge contract=1 version=1 schedule=Step first=1 second=2 order_source=sync_point
+order_edge contract=1 version=1 schedule=Step first=1 second=3 order_source=stage
+order_edge contract=1 version=1 schedule=Step first=1 second=3 order_source=sync_point
+order_edge contract=1 version=1 schedule=Step first=1 second=4 order_source=stage
+order_edge contract=1 version=1 schedule=Step first=1 second=4 order_source=sync_point
+order_edge contract=1 version=1 schedule=Step first=1 second=6 order_source=stage
+order_edge contract=1 version=1 schedule=Step first=1 second=6 order_source=sync_point
+end contract=1 version=1 kind=registry

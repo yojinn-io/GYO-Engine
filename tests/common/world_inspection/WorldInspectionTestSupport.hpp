@@ -68,22 +68,24 @@ struct Snapshot {
     }
 };
 
-inline std::string Text(const L::StoredRecord& record, const std::string_view key) {
+// The field named key, which must be there and of that type.
+inline const L::StoredField& Field(const L::StoredRecord& record, const std::string_view key, const L::FieldValue::Type type) {
     const L::StoredField* field = record.Find(key);
     REQUIRE_MESSAGE(field != nullptr, "no field " << key << " in " << record.text);
-    return field->text;
+    REQUIRE_MESSAGE(field->type == type, "field " << key << " of " << record.text << " has another type");
+    return *field;
+}
+
+inline std::string Text(const L::StoredRecord& record, const std::string_view key) {
+    return Field(record, key, L::FieldValue::Type::String).text;
 }
 
 inline std::uint64_t Uint(const L::StoredRecord& record, const std::string_view key) {
-    const L::StoredField* field = record.Find(key);
-    REQUIRE_MESSAGE(field != nullptr, "no field " << key << " in " << record.text);
-    return field->uintValue;
+    return Field(record, key, L::FieldValue::Type::Uint).uintValue;
 }
 
 inline bool Bool(const L::StoredRecord& record, const std::string_view key) {
-    const L::StoredField* field = record.Find(key);
-    REQUIRE_MESSAGE(field != nullptr, "no field " << key << " in " << record.text);
-    return field->boolValue;
+    return Field(record, key, L::FieldValue::Type::Bool).boolValue;
 }
 
 // The Module's records cut at each "begin"; a run with no "end" stays open (its last record is not "end").

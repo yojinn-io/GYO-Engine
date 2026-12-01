@@ -17,11 +17,13 @@
 // A snapshot is a run of records from a "begin" record to an "end" record that carries how many records the
 // snapshot has; every record carries "contract" (kContract), "version" (FrozenRegistry::Version()) and "n" (its
 // place in the snapshot, from 0). A registry snapshot goes when the World is built and again after each change of
-// the registry's version; a world snapshot (the World's counters) follows each registry snapshot.
+// the registry's version; a world snapshot (the World's counters, as they are at that moment) follows each registry
+// snapshot.
 //
 // Nothing is read or written while no Logger is installed (with none, every record would go to standard error)
 // or while no sink takes kCategory at the options' level; the version then counts as not sent, so a sink opened
-// later gets the current snapshot at the next round. Nothing is registered in the Registry: using this changes no
+// later gets the current snapshot at the next round. While some sink already takes them, a sink opened later gets
+// the next snapshot only (the version was sent). Nothing is registered in the Registry: using this changes no
 // Plan, no registry content and no World summary.
 
 namespace GYO::Engine::WorldInspection {

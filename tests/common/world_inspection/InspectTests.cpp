@@ -8,10 +8,10 @@
 // MSVC needs <ostream> for doctest to print std::string_view in CHECK.
 #include <ostream>
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <map>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <span>
@@ -19,7 +19,6 @@
 #include <string_view>
 #include <vector>
 
-#include "engine/base/Sha256.hpp"
 #include "engine/logging/Write.hpp"
 
 #include "WorldInspectionTestSupport.hpp"
@@ -203,14 +202,22 @@ O::ProductDescription Scenario(const bool inspectSim, const bool inspectView = f
     return d;
 }
 
-// The records of a snapshot as text, without what is not the same on every platform and build machine: the
-// Logger's times (not in a StoredField), "source" down to its file's last path part, "size" and "align".
+// The records of a snapshot as text, one line each, kept to what this test registers and to what is the same on
+// every platform and build machine: no record the kernel or the orchestration layer registered, none of the
+// fields that count or number them ("id", "n", "records"), no "size" or "align", and "registered_at" down to its
+// file's last path part (the path is the build machine's, the line moves with every edit). The Logger's times are
+// not in a StoredField.
 std::string Normalized(const Snapshot& snapshot) {
     std::string out;
     for (const L::StoredRecord& record : snapshot.records) {
+        const L::StoredField* owner = record.Find("owner");
+        if (owner != nullptr && (owner->text == "kernel" || owner->text == "orchestration")) continue;
         out += record.text;
         for (const L::StoredField& field : record.fields) {
-            if (field.key == "size" || field.key == "align") continue;
+            if (field.key == "id" || field.key == "n" || field.key == "records" || field.key == "size" ||
+                field.key == "align") {
+                continue;
+            }
             out += ' ';
             out += field.key;
             out += '=';
@@ -220,8 +227,7 @@ std::string Normalized(const Snapshot& snapshot) {
             case L::FieldValue::Type::Double: out += std::to_string(field.doubleValue); break;
             case L::FieldValue::Type::Bool: out += field.boolValue ? "true" : "false"; break;
             case L::FieldValue::Type::String:
-                if (field.key == "source") {
-                    // The file's last path part: the path is the build machine's, the line moves with every edit.
+                if (field.key == "registered_at") {
                     const std::size_t slash = field.text.find_last_of("/\\");
                     const std::string file = slash == std::string::npos ? field.text : field.text.substr(slash + 1);
                     out += file.substr(0, file.find(':'));
@@ -236,8 +242,13 @@ std::string Normalized(const Snapshot& snapshot) {
     return out;
 }
 
-std::string Sha(const std::string& text) {
-    return GYO::Engine::Base::Sha256(std::as_bytes(std::span<const char>(text.data(), text.size())));
+// The golden text next to this file, without carriage returns (a checkout may add them).
+std::string Golden() {
+    std::ifstream in(GYO_WORLD_INSPECTION_GOLDEN, std::ios::binary);
+    REQUIRE_MESSAGE(in.good(), "cannot read " << GYO_WORLD_INSPECTION_GOLDEN);
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::erase(text, '\r');
+    return text;
 }
 
 } // namespace
@@ -342,7 +353,7 @@ TEST_CASE("contract: WI-6: a System is referred to by its registration sequence;
     CHECK(ordered.count(tombstone) == 0);
     bool declared = false;
     for (const L::StoredRecord* edge : s.Section("order_edge")) {
-        if (Text(*edge, "source") == "declared" && Uint(*edge, "first") == types.SystemNamed("Bump")->registrationSeq &&
+        if (Text(*edge, "order_source") == "declared" && Uint(*edge, "first") == types.SystemNamed("Bump")->registrationSeq &&
             Uint(*edge, "second") == types.SystemNamed("SendPing")->registrationSeq) {
             declared = true;
         }
@@ -418,7 +429,8 @@ TEST_CASE("version: a snapshot goes when the World is built, and again only when
     Frame(*product);
     const auto registry = OfKind(Snapshots(logged), "Sim", "registry");
     REQUIRE(registry.size() == 2);
-    CHECK(registry[1].version == first + 1);
+    CHECK(registry[1].version != first);
+    CHECK(registry[1].version == product->World("Sim").GetWorld().Types().Version());
     CHECK(OfKind(Snapshots(logged), "Sim", "world").size() == 2);
     Frame(*product);
     CHECK(OfKind(Snapshots(logged), "Sim", "registry").size() == 2);
@@ -478,7 +490,14 @@ TEST_CASE("unchanged: WI-2: with and without Inspect, the registry and the World
         CHECK(a.Types().Components().size() == b.Types().Components().size());
         REQUIRE(a.Types().Plans().size() == b.Types().Plans().size());
         for (std::size_t i = 0; i < a.Types().Plans().size(); ++i) {
-            CHECK(a.Types().Plans()[i].steps.size() == b.Types().Plans()[i].steps.size());
+            const K::Plan& pa = a.Types().Plans()[i];
+            const K::Plan& pb = b.Types().Plans()[i];
+            CHECK(pa.schedule == pb.schedule);
+            REQUIRE(pa.steps.size() == pb.steps.size());
+            for (std::size_t j = 0; j < pa.steps.size(); ++j) {
+                CHECK(pa.steps[j].name == pb.steps[j].name);
+                CHECK(pa.steps[j].system == pb.steps[j].system);
+            }
         }
         const auto sa = a.Summary();
         const auto sb = b.Summary();
@@ -494,7 +513,6 @@ TEST_CASE("golden: WI-4: the registry snapshot is the same on every platform, wi
     Logged logged;
     auto product = Make(Scenario(true));
     const Snapshot s = OfKind(Snapshots(logged), "Sim", "registry").at(0);
-    const std::string text = Normalized(s);
-    MESSAGE(text);
-    CHECK(Sha(text) == "60db2b74b427b51d2655a79c336ec689c4f7bc0c10e48cd1b43493aefaf9723c");
+    // On a difference doctest prints both texts: the golden file is tests/common/world_inspection/golden_registry.txt.
+    CHECK(Normalized(s) == Golden());
 }

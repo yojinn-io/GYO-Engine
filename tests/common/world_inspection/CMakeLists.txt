@@ -4,6 +4,8 @@ add_executable(gyo_world_inspection_tests
     InspectTests.cpp
 )
 target_link_libraries(gyo_world_inspection_tests PRIVATE GYO::WorldInspection gyo_test_support doctest::doctest)
+target_compile_definitions(gyo_world_inspection_tests PRIVATE
+    GYO_WORLD_INSPECTION_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden_registry.txt")
 if(MSVC)
     target_compile_options(gyo_world_inspection_tests PRIVATE /W4 /permissive- /bigobj)
     target_compile_definitions(gyo_world_inspection_tests PRIVATE NOMINMAX)
