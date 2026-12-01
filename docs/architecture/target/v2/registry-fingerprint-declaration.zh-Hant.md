@@ -1,6 +1,6 @@
 # 事前宣告：`RegistryFingerprint()` 移出 Engine（`v8-arch-gyo2-registry-fingerprint`）
 
-更新：2026-12-01（修訂 3）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：Q1 已定（A）；A'（#405）與 #407 的 Q5、Q6 併進本批（`-maintenance-channel-a-prime`、`-world-inspection-q1-q6`）；Q2、Q3 已涵蓋（第 13.1 節）。要使用者定的題目：無。等動工前核准，核准前不改程式。**
+更新：2026-12-01（修訂 3）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：動工前核准（使用者 2026-12-01，HANDOFF `v8-arch-gyo2-registry-fingerprint-approved`；修訂 5，head `682c3cc5`）。實作第 0～3 步完成（dev_log [2026_12_01_gyo2_registry_fingerprint.zh-Hant.md](../../../dev_logs/2026_12_01_gyo2_registry_fingerprint.zh-Hant.md)）；第 4 步（審查）與 L1 等主會話轉來「繼續」。**
 
 經過：
 - 修訂 0（bd527be3）：照卡片寫，Q1 列 A／B1／B2／C 四個選項。
@@ -427,7 +427,8 @@ v8-arch-gyo2-registry-fingerprint
 - 敵對式檢查：Opus／high，脈絡分離（只給修訂 4 與 HANDOFF `-registry-fingerprint-q1`、`-maintenance-channel-a-prime`、`-world-inspection-q1-q6` 三列；可讀程式碼查證）。blocker 0、should 5、nit 13。
 - 修訂 5：處理敵對式檢查（第 15 節）。
 - 規則對照（HANDOFF `-registry-fingerprint-q1` 已記）：修訂 0 把 11-29 已排除的 B1、C 重新列成選項。該抓到的＝`check-history-before-judging`（判斷前先翻 HANDOFF 決定表）；實際抓到的＝使用者。
-- 動工前核准：等使用者在主會話核准。核准前不改程式。
+- 動工前核准：使用者 2026-12-01 在主會話。原話：引用主會話的「#402 #404 核准」回「核准，但是Linux的任務推後。」核准修訂 5 全文（head `682c3cc5`），連同第 13.1 節請一併看的兩項（`ExportPlans()` 整個拿掉；`-hook-flush-not-in-plan-bump-versions` 的機制隨 Plan 指紋退場）。HANDOFF `v8-arch-gyo2-registry-fingerprint-approved`。
+- Linux 主機延後：使用者在外、主機用不了。建置、測試、突變都在 Mac 上跑（加逾時、確認程序結束）；gcc-14 只靠 L1 的 linux-x64 驗。第 10 節第 1 步「在本機與 Linux 主機各跑一次」改成只在 Mac 跑，Linux 由 L1 代替；第 8.2 節「重活放在 Linux 主機」改成 Mac。
 
 ## 15. 敵對式檢查怎麼處理（修訂 5）
 
