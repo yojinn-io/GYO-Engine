@@ -49,7 +49,7 @@ Owner：渲染管線線 B2 的卡片。分支 `claude/gyo2-render-b2`（從 `gyo
 - 突變（D184，Mac）：`a54d234a` 的範圍——`shader_asset` 20/20、`material` 4/4（`mt-shaders-*`，殺它們的 `render.data` 案改了）；審查修正 `f993eda0` 之後 `shader_asset` 再全跑 20/20。共 **44/44 killed**。
 - 審查（只看差分 `b9ec264a..a54d234a`）：設計審查 Opus 5.5／high：Blocker 1、Should 2、Nit 4；純粹 Code Review Fable 5.2／high：中 3、低 5、沒有 bug。處理見宣告第 18.13.5 節的表；記憶體裡的 sampler 數（A 維持／B 照檔案的形狀）交使用者。
 - 規則對照：S-5 本身——該抓到的是 `gyo2-mechanism-not-conservative`、`no-shit-mountain`，實際由審查抓到（HANDOFF 已記）。binding 缺口——反射改法是實作者加的、自己的檢證沒想到 binding 保留，由設計審查抓到。
-- L1：（推上去之後補）。
+- L1：`1b6a02b4` 的 run 46570516792（手動 dispatch）**linux-x64、macos-arm64、windows-x64 都 success**（CI gate success）。linux-x64 是 gcc-14：編譯器警告 0、`cpu|shader` 277/277、主機工具 8/8、GPU（Lavapipe）15/15——本機沒跑的 gcc-14 與 Lavapipe 兩項由這一列驗過。windows 警告 0；macos 4 個都是既有的 `ld: warning: ignoring duplicate libraries`。
 
 ## L1
 
