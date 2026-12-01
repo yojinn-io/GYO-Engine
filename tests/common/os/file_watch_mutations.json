@@ -10,7 +10,7 @@
     "render-pipeline-declaration 20 O1"
    ],
    "file": "engine/core/os/src/sys/linux/FileWatch.cpp",
-   "find": "            (void)WatchTree(relative.empty() ? *name : relative + \"/\" + *name);\n",
+   "find": "            if (auto watched = WatchTree(relative.empty() ? *name : relative + \"/\" + *name); !watched) return watched;\n",
    "replace": "",
    "target": "gyo_os_file_watch_tests",
    "cases": "file_watch: both backends*",
@@ -43,6 +43,20 @@
    "target": "gyo_os_file_watch_tests",
    "cases": "file_watch: a directory renamed in*",
    "expect": "\\[waited\\]\\ moved/a\\.txt\\ and\\ moved/inner/b\\.txt\\ Changed"
+  },
+  {
+   "id": "fw-moved-out-watches-kept",
+   "what": "DI 12: a directory moved out of the root keeps its watches, so its later changes come back under its old path",
+   "guards": [
+    "os DI 12",
+    "render-pipeline-declaration 20 O1"
+   ],
+   "file": "engine/core/os/src/sys/linux/FileWatch.cpp",
+   "find": "                ForgetTree(path);\n",
+   "replace": "",
+   "target": "gyo_os_file_watch_tests",
+   "cases": "file_watch: a directory moved out*",
+   "expect": "CHECK_FALSE\\(\\ after\\.changes\\.contains\\(\"leaving/x\\.txt\"\\)\\ \\)"
   },
   {
    "id": "fw-last-kind-not-kept",

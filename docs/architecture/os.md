@@ -332,17 +332,24 @@ pressure, a Feature that needs it, or the user's owner decision (Replacement Cri
   polls when the native path itself fails (`Unsupported`, `IOFailed`, `TooLarge`); `Native` and `Polling` choose one.
   `Backend()` says which. The backend's thread puts each change, relative to the root in '/' form, into the watch's
   own queue; nothing is called back. `Drain()` never blocks: one entry per path since the last drain (the last kind:
-  `Changed` for created, written and closed, renamed in; `Removed` for removed or renamed away), in path order;
+  `Changed` for created, written, renamed in; `Removed` for removed or renamed away), in path order;
   `rescan` when changes were lost (inotify `IN_Q_OVERFLOW`, a `ReadDirectoryChangesW` buffer the OS could not fill,
   FSEvents `MustScanSubDirs` or dropped events, or a change the backend could not record); `failure` once the watch
-  has stopped (the root went, the OS ended it), on every later drain, with no changes. Linux: one inotify watch per
-  directory, a directory created or renamed in is watched and walked once, files are reported on `IN_CLOSE_WRITE` and
-  `IN_MOVED_TO`, a directory renamed away is a rescan. macOS: an FSEvents stream with file events on a serial dispatch
+  has stopped (the root went, a directory could no longer be watched, the OS ended it), on every later drain, with no
+  changes. A directory that went is a rescan (polling: a `Removed` per file it held). When `Changed` comes differs:
+  Linux reports a file once written and closed or renamed in; macOS, Windows and polling may report it while a writer
+  is still writing, so a caller that needs whole files relies on atomic replace (as the content assembler does) or
+  waits for quiet itself. Linux: one inotify watch per directory, a directory created or renamed in is watched and
+  walked once (a directory that cannot be watched is an error at `Open`, so `Auto` polls, and the end of the watch
+  later), files are reported on `IN_CLOSE_WRITE` and `IN_MOVED_TO`, a directory renamed away is a rescan and its
+  watches go. macOS: an FSEvents stream with file events on a serial dispatch
   queue of the watch, on the root as `ResolvedPath` gives it (FSEvents reports resolved paths); the events flushed when
   the stream starts are dropped, so (as the polling backend's first walk) what it reports changed after `Open`
-  returned. Windows: `ReadDirectoryChangesW` on the whole subtree, overlapped, on the watch's thread; a directory's
-  own write time is not reported. Polling: a walk with `std::filesystem` every `pollInterval`, comparing each regular
-  file's modification time and size with the last walk. The destructor stops the OS watch and joins the thread.
+  returned; a directory gone is a rescan. Windows: `ReadDirectoryChangesW` on the whole subtree, overlapped, on the
+  watch's thread; a directory's own write time is not reported; what was removed cannot be asked, so every removal is
+  also a rescan. Polling: a walk with `std::filesystem` every `pollInterval` (at least 1 ms), comparing each regular
+  file's modification time and size with the last walk; a walk that could not see every entry is a rescan, a root
+  that went the end of the watch. The destructor stops the OS watch and joins the thread.
 
 ## Guard
 
@@ -543,8 +550,10 @@ Known blind spots, left to review:
     `os.file_watch` (both backends report a write, an atomic replace, a removal, a file in a directory made after
     `Open` and in one there before it, a directory renamed in; polling sees a change of time alone and of size alone;
     the queue's merging, rescan and failure; the file-system table; a missing root and a file refused; a removed root
-    ends the watch; a closed watch's thread ends (Linux); Windows reports a lost burst as a rescan; with the option
-    off, `Unsupported`); L1's macOS and Windows OFF builds; Apple's link check. Mutants
+    ends the watch; a directory moved out is a rescan or its files `Removed`, and nothing comes later under its old
+    path; a closed watch's thread ends (Linux); with the option off, `Unsupported`). An overflow is not made in any
+    test: Linux needs more than the default 16384 queued events or root, and a Windows burst did not overflow in L1
+    (render-pipeline declaration 20.13); the queue's rescan flag is tested directly; L1's macOS and Windows OFF builds; Apple's link check. Mutants
     `tests/common/os/file_watch_mutations.json`.
 
 ### Replacement Criteria

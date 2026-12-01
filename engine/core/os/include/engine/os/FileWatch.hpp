@@ -18,6 +18,14 @@
 // it sees into this watch's queue; nothing is called back. The caller takes the
 // queue with Drain, when it chooses, and never waits for it.
 //
+// What each backend reports, as far as one type can promise it: a file's
+// change, one entry per path between two drains; a directory that went is a
+// rescan (or, polling, a Removed per file it held). When Changed comes differs:
+// Linux reports a file once written and closed (IN_CLOSE_WRITE) or renamed in;
+// macOS, Windows and polling may report it while a writer is still writing. A
+// caller that needs whole files relies on writers replacing files atomically
+// (as the content assembler does) or waits for quiet itself.
+//
 // Built only with GYO_FILE_WATCH on. Without it this header stays and Open is
 // Unsupported, so a caller needs no #if (Design Invariant 10).
 
@@ -43,12 +51,12 @@ enum class FileWatchBackend : std::uint8_t {
 
 struct FileWatchOptions final {
     FileWatchBackend backend = FileWatchBackend::Auto;
-    // How often the polling backend walks the tree.
+    // How often the polling backend walks the tree (at least 1 ms).
     std::chrono::milliseconds pollInterval{500};
 };
 
 enum class FileChangeKind : std::uint8_t {
-    // Created, written and closed, or renamed in.
+    // Created, written (see above for when), or renamed in.
     Changed = 1,
     // Removed or renamed away.
     Removed,
@@ -89,7 +97,8 @@ public:
 
     // Never blocks on the backend. On a moved-from watch: an empty drain.
     [[nodiscard]] FileWatchDrain Drain();
-    // Native or Polling, as opened.
+    // Native or Polling, as opened (a moved-from watch watches nothing: it says
+    // Native, which means nothing then).
     [[nodiscard]] FileWatchBackend Backend() const noexcept;
 
     struct Impl;

@@ -1,5 +1,6 @@
 #include "../../common/FileSystemPolling.hpp"
 #include "../../common/FileWatchQueue.hpp"
+#include "../../common/Paths.hpp"
 
 #include "engine/os/Files.hpp"
 
@@ -43,8 +44,8 @@ void OnEvents(ConstFSEventStreamRef, void* info, const size_t count, void* paths
                 continue;
             }
             if ((flag & kFSEventStreamEventFlagRootChanged) != 0) {
-                context->queue->Fail(
-                    MakeOSError(OSErrorCode::NotFound, "the watched root was moved or removed", {NativeErrorDomain::Errno, ENOENT}));
+                context->queue->Fail(RefusedArgument(OSErrorCode::NotFound, "the watched root was moved or removed",
+                                                     context->root.size()));
                 continue;
             }
             const std::string_view name(names[i]);
@@ -56,6 +57,9 @@ void OnEvents(ConstFSEventStreamRef, void* info, const size_t count, void* paths
             if ((flag & kFSEventStreamEventFlagItemIsDir) != 0) {
                 if (exists && (flag & (kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed)) != 0) {
                     ReportFilesUnder(std::filesystem::path(context->root), *relative, *context->queue);
+                } else if (!exists) {
+                    // A directory gone: its files are not reported one by one.
+                    context->queue->Rescan();
                 }
                 continue;
             }
@@ -73,7 +77,7 @@ void OnEvents(ConstFSEventStreamRef, void* info, const size_t count, void* paths
     }
 }
 
-void Nothing(void*) noexcept {}
+void Drained(void*) noexcept {}
 
 class FSEventsRunner final : public FileWatchRunner {
 public:
@@ -85,7 +89,7 @@ public:
         FSEventStreamInvalidate(stream_);
         FSEventStreamRelease(stream_);
         // A callback already on the queue runs before this returns; none runs after.
-        dispatch_sync_f(dispatch_, nullptr, &Nothing);
+        dispatch_sync_f(dispatch_, nullptr, &Drained);
         dispatch_release(dispatch_);
     }
 
@@ -103,7 +107,7 @@ Base::Result<std::unique_ptr<FileWatchRunner>, OSError> OpenNativeWatch(const st
     CFStringRef path = CFStringCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(root.data()),
                                                static_cast<CFIndex>(root.size()), kCFStringEncodingUTF8, false);
     if (path == nullptr) {
-        return Base::Err(MakeOSError(OSErrorCode::InvalidEncoding, "the watched root has no CFString form", {NativeErrorDomain::Errno, EINVAL}));
+        return Base::Err(RefusedArgument(OSErrorCode::InvalidEncoding, "the watched root has no CFString form", root.size()));
     }
     const void* values[] = {path};
     CFArrayRef paths = CFArrayCreate(kCFAllocatorDefault, values, 1, &kCFTypeArrayCallBacks);
@@ -114,7 +118,7 @@ Base::Result<std::unique_ptr<FileWatchRunner>, OSError> OpenNativeWatch(const st
         kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot);
     CFRelease(paths);
     if (stream == nullptr) {
-        return Base::Err(MakeOSError(OSErrorCode::IOFailed, "cannot create an FSEvents stream", {NativeErrorDomain::Errno, EIO}));
+        return Base::Err(RefusedArgument(OSErrorCode::Unsupported, "FSEvents gave no stream for the watched root", root.size()));
     }
     dispatch_queue_t dispatch = dispatch_queue_create("gyo.os.file-watch", DISPATCH_QUEUE_SERIAL);
     FSEventStreamSetDispatchQueue(stream, dispatch);
@@ -122,7 +126,7 @@ Base::Result<std::unique_ptr<FileWatchRunner>, OSError> OpenNativeWatch(const st
         FSEventStreamInvalidate(stream);
         FSEventStreamRelease(stream);
         dispatch_release(dispatch);
-        return Base::Err(MakeOSError(OSErrorCode::IOFailed, "cannot start the FSEvents stream", {NativeErrorDomain::Errno, EIO}));
+        return Base::Err(RefusedArgument(OSErrorCode::Unsupported, "FSEvents did not start the stream", root.size()));
     }
     // FSEvents can deliver events of writes made just before the stream
     // started: flush them now and drop them, so (as the polling backend's

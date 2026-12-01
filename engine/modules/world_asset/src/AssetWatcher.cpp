@@ -9,24 +9,28 @@ AssetWatchStatus AssetWatchDiagnostics::Status() const { return watcher_->Status
 
 namespace Detail {
 
-AssetWatcher::AssetWatcher(const std::span<const Asset::CatalogEntry> entries, Asset::AssetExecutor* executor)
-    : executor_(executor), rescan_(std::make_shared<Rescan>()) {
+AssetWatcher::AssetWatcher(const std::span<const Asset::CatalogEntry> entries) {
     for (const Asset::CatalogEntry& entry : entries) byPath_[entry.path].push_back(entry.id);
 }
 
-AssetWatcher::~AssetWatcher() { Stop(); }
-
 void AssetWatcher::Open(const std::string& contentRoot, const AssetWatchOptions& options) {
-    const std::lock_guard guard(stateMutex_);
-    status_.requested = options.enabled;
+    const std::lock_guard apply(applyMutex_);
     if (!options.enabled) return;
-    auto opened = OS::FileWatch::Open(contentRoot, OS::FileWatchOptions{options.backend, options.pollInterval});
-    if (!opened) {
-        status_.failure = std::move(opened.error());
-        return;
+    std::optional<OS::FileWatch> opened;
+    std::optional<OS::OSError> failure;
+    if (!contentRoot.empty()) {
+        auto result = OS::FileWatch::Open(contentRoot, options.watch);
+        if (result) {
+            opened.emplace(std::move(*result));
+        } else {
+            failure = std::move(result.error());
+        }
     }
-    status_.backend = opened->Backend();
-    watch_.emplace(std::move(*opened));
+    const std::lock_guard guard(stateMutex_);
+    status_.requested = true;
+    status_.failure = std::move(failure);
+    if (opened) status_.backend = opened->Backend();
+    watch_ = std::move(opened);
 }
 
 void AssetWatcher::Apply(Asset::AssetStore& store) {
@@ -49,60 +53,44 @@ void AssetWatcher::ApplyLocked(Asset::AssetStore& store, OS::FileWatchDrain drai
             ++counts.ignored;
             continue;
         }
-        ++counts.reloads;
+        ++counts.matched;
         for (const Asset::AssetId& id : found->second) store.Reload(id);
     }
-    std::vector<Asset::AssetId> found;
-    {
-        const std::lock_guard guard(rescan_->results);
-        found.swap(rescan_->found);
+    if (std::optional<std::vector<Asset::AssetId>> found = store.TakeChangedScan()) {
+        for (const Asset::AssetId& id : *found) store.Reload(id);
+        counts.rescanReloads = found->size();
     }
-    for (const Asset::AssetId& id : found) store.Reload(id);
-    counts.rescanReloads = found.size();
     if (drain.rescan) {
         ++counts.rescans;
         rescanWanted_ = true;
     }
-    if (rescanWanted_) StartRescan(store);
+    if (rescanWanted_) {
+        switch (store.StartChangedScan()) {
+        case Asset::ChangedScan::Started:
+        case Asset::ChangedScan::Closed:
+            rescanWanted_ = false;
+            break;
+        case Asset::ChangedScan::NoExecutor:
+            rescanWanted_ = false;
+            ++counts.rescansNotRun;
+            break;
+        case Asset::ChangedScan::Running:
+            break; // the one running compares again at a later apply point
+        }
+    }
     const std::lock_guard guard(stateMutex_);
     counts_.changes += counts.changes;
-    counts_.reloads += counts.reloads;
+    counts_.matched += counts.matched;
     counts_.ignored += counts.ignored;
     counts_.rescans += counts.rescans;
     counts_.rescanReloads += counts.rescanReloads;
-    if (drain.failure && !status_.failure) {
-        status_.failure = std::move(drain.failure);
+    counts_.rescansNotRun += counts.rescansNotRun;
+    if (drain.failure) {
+        // The watch has stopped: closed now, the reason kept.
+        if (!status_.failure) status_.failure = std::move(drain.failure);
         status_.backend.reset();
+        watch_.reset();
     }
-}
-
-void AssetWatcher::StartRescan(Asset::AssetStore& store) {
-    if (executor_ == nullptr) return;
-    {
-        const std::lock_guard guard(rescan_->results);
-        if (rescan_->running) return; // the one in progress compares again later; the wish stays
-        rescan_->running = true;
-    }
-    rescanWanted_ = false;
-    executor_->Submit([rescan = rescan_, store = &store] {
-        std::vector<Asset::AssetId> changed;
-        {
-            const std::lock_guard use(rescan->use);
-            if (!rescan->stopped) changed = store->ChangedSinceRead();
-        }
-        const std::lock_guard guard(rescan->results);
-        rescan->found.insert(rescan->found.end(), changed.begin(), changed.end());
-        rescan->running = false;
-    });
-}
-
-void AssetWatcher::Stop() {
-    const std::lock_guard apply(applyMutex_);
-    {
-        const std::lock_guard use(rescan_->use);
-        rescan_->stopped = true;
-    }
-    watch_.reset();
 }
 
 AssetWatchCounts AssetWatcher::Counts() const {

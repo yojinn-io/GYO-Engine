@@ -144,18 +144,32 @@
    "expect": "edges\\[0\\]\\.status\\ ==\\ Asset::EdgeStatus::Held"
   },
   {
-   "id": "rl-dirty-dropped",
-   "what": "AS-15: a change seen while the first load is in flight is forgotten",
+   "id": "rl-in-flight-not-requeued",
+   "what": "AS-15: a reload while the first load is in flight queues nothing (the first job's old bytes are published)",
    "guards": [
     "asset AS-15",
     "render-pipeline-declaration 20 R1"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "                    if (std::exchange(info->dirty, false)) QueueReload(job.entry, entry, *info);\n",
-   "replace": "",
+   "find": "                QueueJob(index, entry, *info, JobKind::Load);\n                ++counts_.reloadsQueued;\n",
+   "replace": "                ++counts_.reloadsQueued;\n",
    "target": "gyo_asset_tests",
    "cases": "store: a reload while the first load*",
    "expect": "executor\\.Pending\\(\\)\\ ==\\ 1"
+  },
+  {
+   "id": "rl-unchanged-reread",
+   "what": "AS-15: a reload of a file whose stamp has not changed reads it and replaces the value again",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            outcome.unchanged = true;\n            return outcome;\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload whose file has not changed*",
+   "expect": "store\\.Counts\\(\\)\\.reloadsUnchanged\\ ==\\ 1"
   },
   {
    "id": "rl-failed-not-rejudged",
@@ -180,8 +194,8 @@
     "render-pipeline-declaration 20 R1"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "            case AssetState::Queued:\n            case AssetState::Loading:\n                info->dirty = true;",
-   "replace": "            case AssetState::Queued:\n            case AssetState::Loading:\n            case AssetState::WaitingForLoader:\n                info->dirty = true;",
+   "find": "            case AssetState::Queued:\n            case AssetState::Loading:\n                // The first load",
+   "replace": "            case AssetState::Queued:\n            case AssetState::Loading:\n            case AssetState::WaitingForLoader:\n                // The first load",
    "target": "gyo_asset_tests",
    "cases": "store: a reload of an id that is unknown*",
    "expect": "counts\\.reloadsIgnored\\ ==\\ 3"

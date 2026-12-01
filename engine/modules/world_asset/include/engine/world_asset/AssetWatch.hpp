@@ -1,6 +1,5 @@
 #pragma once
 
-#include <chrono>
 #include <cstdint>
 #include <optional>
 
@@ -20,20 +19,20 @@ namespace GYO::Engine::WorldAsset {
 
 struct AssetWatchOptions final {
     bool enabled = false;
-    OS::FileWatchBackend backend = OS::FileWatchBackend::Auto;
-    // The polling backend's period (Auto polls on network shares, 9P, FUSE, virtiofs).
-    std::chrono::milliseconds pollInterval{500};
+    // The OS layer's own options: which backend (Auto by default) and the polling period.
+    OS::FileWatchOptions watch;
 };
 
-// changes == reloads + ignored: each change taken either named catalog entries (each reloaded) or none.
-// rescans: drains that said changes were lost; rescanReloads: items a rescan found changed, reloaded at the next
-// apply point.
+// changes == matched + ignored: each change taken either matched a catalog path (each of its entries reloaded) or
+// none. rescans: drains that said changes were lost; rescanReloads: items the store's changed scan found changed,
+// reloaded at a later apply point; rescansNotRun: rescans the store had no executor for.
 struct AssetWatchCounts final {
     std::uint64_t changes = 0;
-    std::uint64_t reloads = 0;
+    std::uint64_t matched = 0;
     std::uint64_t ignored = 0;
     std::uint64_t rescans = 0;
     std::uint64_t rescanReloads = 0;
+    std::uint64_t rescansNotRun = 0;
 };
 
 struct AssetWatchStatus final {
@@ -41,7 +40,8 @@ struct AssetWatchStatus final {
     bool requested = false;
     // The backend watching, or none (not requested, or it could not be opened).
     std::optional<OS::FileWatchBackend> backend;
-    // Why it could not be opened, or why it stopped later.
+    // Why it could not be opened, or why it stopped later (it is closed then). Requested with no content root: no
+    // backend and no failure.
     std::optional<OS::OSError> failure;
 };
 

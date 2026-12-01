@@ -2129,3 +2129,33 @@ public:
 10. **突變**：42 個，和第 20.5 節的分組數目一樣，內容有換：殺不掉、改成靠審查的多了「執行緒沒停」（detach 之後從外面看不出來而不起競態）、「OFF 時 `Open` 成功」與「開不起來不記」（OFF 的建置不是突變的建置；由 L1 的 OFF 建置守）、「新的生命也列進 `Modified()`」（同一個 World 的兩份連續視圖之間不會跨過移除與再請求，life 的比較照留）、「先放舊邊再加新邊」（移除要等維護，先後從外面看不出來）、「`Drain` 會阻塞」「事件一到就重載」「準備函式也送」「每次重載一筆」（不是一行改動做得出的獨立錯誤）；新加的有「最後的 kind 沒留」「rescan 沒清」「停了之後還收改動」「failure 沒記」「輪詢只比大小」「根是檔案也收」「第一個值的 revision 是 0」「ChangedSinceRead 只看出現與不見」「改動沒計數」「重掃沒開工作」「`AssetRef` 的 revision 回 0」「`AssetModified` 沒送」「圖／模型的鍵沒讀 revision」「`RenderShaders` 的鍵略過 revision」。理由各寫在四個突變檔的 `description`。
 11. **既有測試輸入的改寫**（期待值不動）：`ShaderKey`、`ModelMeshKey` 多了 `revision` 欄位，以位置初始化、第三個值是 `nullptr` 的兩處改成指名初始化（`ShaderDataTests.cpp`、`Pipeline3dTests.cpp`）；`[rd-loaded-asset-life]` 的訊息「a reloaded asset」改成「requested again」（它守的是新的 life）；`os.header_hygiene` 要求每個公開標頭被 include，加上 `FileWatch.hpp`；`test_workflow_gates` 的 preset 案多守 `GYO_FILE_WATCH`（收緊）。
 12. **`ReloadTests` 的 `RecordOf` 回傳副本**：回傳指向參數裡物件的參考，GCC 14 的 `-Wdangling-reference` 誤報，L1 的警告計數會擋。
+
+### 20.13 設計審查、純粹 Code Review 與 L1 之後（2026-12-01）
+
+兩份審查的報告在主 checkout 的 `build/evidence/v8-arch-gyo2-render-b3/`：設計審查（Opus／high，`design-review.md`）Blocker 0、Should 4、Nit 6；純粹 Code Review（Fable 5.2／high，`pure-code-review.md`）高 2、中 6、低 15。範圍 `ce90506c..65cf088b`。逐項處理：
+
+| 指摘 | 處理 |
+|---|---|
+| 設計 S1、純淨 M4：重掃的工作搬到了 world_asset、自己重做一套工作的生命週期（兩把鎖、三個旗標、捕捉 store 的裸指標、`Stop()` 的先後） | 採用（照宣告搬回 store）：`AssetStore::StartChangedScan()`（store 自己的工作，一次一個、Shutdown 會等它）＋`TakeChangedScan()`；`AssetWatcher` 不再管工作，`Rescan`、`Stop()`、執行器的指標都拿掉 |
+| 設計 S2、純淨 M1：`Info::reloading` 沒人讀；「首次載入還是重載」從狀態反推；載入中改檔（`dirty`）與重載（嘗試序號）兩套取消機制 | 採用：拿掉 `reloading`、`dirty`；`Job` 帶 `JobKind{Load, Reload}`；載入中改檔也排一個新的工作、舊的結果以嘗試序號取消（一套機制）。R1 的那案照新行為改（第一個工作讀到舊位元組，它的結果取消、新工作的值是第一個值）；突變 `rl-dirty-dropped` 換成 `rl-in-flight-not-requeued`。`Branch::*Reloading` 的改名不在本批（既有的名字） |
+| 設計 S3、純淨 H1：各後端的 `Changed` 時機與「目錄消失」行為不同 | 採用：目錄消失三個原生後端一律報 rescan（inotify 另外拿掉那棵樹的 watch；macOS 對不存在的目錄事件報 rescan；Windows 分不出被刪的是不是目錄，每次刪除都另報 rescan），輪詢照舊逐檔 `Removed`；`Changed` 的時機在標頭與 os.md DI 12 照實寫（Linux 寫完關檔，其餘可能在寫到一半時），要整檔的呼叫端靠原子替換或自己等安靜。新判定「目錄移出 root 是 rescan 或檔各 `Removed`、之後不會以舊路徑回報」；突變 `fw-moved-out-watches-kept`。去抖動照卡片判不做（stage 原子替換） |
+| 純淨 H2：inotify 子目錄加不上 watch 時只報 rescan、靜默變成只看一部分 | 採用：`Open` 時任何目錄加不上（`ENOSPC`、`EACCES`）就回錯（`Auto` 因此退到輪詢）；執行中新目錄加不上是監看停止（`failure`） |
+| 純淨 M2：輪詢的暫時走訪錯誤變成終局；`Fail` 之後 runner 還在走；watcher 收到失敗不關 | 採用：輪詢只有根不見了才 `Fail` 並停下執行緒，走訪不完整報 rescan；`AssetWatcher` 收到 `failure` 就關掉監看 |
+| 純淨 L4：捏造的 native 錯誤碼 | 採用：沒有 OS 錯誤碼的失敗（FSEvents 拒絕、平台沒有）用不帶 native 的形式；`std::filesystem` 的錯誤在 Windows 標 Win32 |
+| 純淨 L5、L6、L7（一部分）、L2、L11、設計 N1、N3、N5、N6、純淨 L9（一部分）、L14 | 採用：`NativeBackendUnavailable` 改名並拿掉 `TooLarge`；`DRIVE_REMOTE` 給名字；`Nothing` 改名；`pollInterval` 至少 1 ms；`AssetWatchOptions` 改成 `{enabled, OS::FileWatchOptions watch}`（500 ms 只寫一處）；`AssetWatchCounts::reloads` 改名 `matched`（和 store 的 `reloads` 不同單位）並加 `rescansNotRun`（store 沒有執行器）；`StampOf` 不丟例外、`Execute` 只算一次路徑；搬走的 `FileWatch` 的 `Backend()` 寫明沒有意義；沒有內容根目錄時 `requested` 照實；inotify 目錄移出時拿掉它的 watch |
+| L1 第二輪（run 46643792678）：macOS 的 CI 上 FSEvents 把 `Open` 之前寫的檔送來，重載多了（`revision` 3、catalog 外的改動有重載、shader 的 id 變了）；本機的 render 圖片案一次改動重載兩次 | 採用（觀測到的壓力）：重載 `Loaded` 項目的工作先比戳記，和上次讀檔時相同就不讀、不換值（算取消，另計 `reloadsUnchanged`）——比較在執行器上做，同一個改動送來兩次、或 `Open` 之前寫的檔，都不多換一次值（Bevy 一律重載，`server/mod.rs:1997-1999`；這是卡片判的偏離）。新判定「檔沒變的重載不換值」；測試裡內容等長的改寫把修改時間往後推（檔案系統的時鐘粗時，等長的改寫看起來沒變）。render 圖片與模型案的「剛好放掉一次」改成「放掉至少一次、最後只剩一份」（守的性質是舊值的 GPU 物件都放掉） |
+| L1 第二輪：Windows 的「大量寫入觸發溢位」20 秒內沒有 rescan | 照停止條件：拿掉這案、不加只給測試的緩衝旋鈕；Windows 與 Linux 都沒有觸發溢位的判定（佇列的 rescan 旗標有直接的判定）。Windows 上其餘監看的案都過了 |
+| 設計 N2：宣告裡還寫「`AssetStoreDiagnostics::Watch()`」 | 第 20.12 節第 1 點已說明；這兩處以第 20.12 節為準 |
+| 純淨 M3：「檔變了沒」在 OS 層的輪詢與 store 的戳記各寫一份 | 不採：OS 層不能依賴 engine/io（os.md RC 3），asset 不連 OS 層；兩層各自的需要（整棵樹的監看 vs 已載入項目的比對） |
+| 純淨 M5：`Modified()` 與 `AssetModified` 是同一件事兩份、一個進雜湊一個不進 | 不採：使用者的 Q-B3-3 C（兩種都做、作者選用），asset 頁第 8 節使用者看過 |
+| 純淨 M6：（id、life、revision）散在三個鍵與六個賦值點 | 不在本批：抽成一個值型別、`AssetView` 一次給資料與身分，是 render 與 world_asset 之間的介面整理，交主會話排後續 |
+| 純淨 L1：`AssetRequests` 帶 watcher 指標 | 不採：同 store 的指標，經 `AssetAccess` 只給套用的 System；另開 Resource 是多一個作者看得到的東西 |
+| 純淨 L10、設計 N4：解循環掃全部 entry | 不採：只在重載成功時（開發用），範圍縮小是 RC（量到再做） |
+| 純淨 L12：內容沒變也換值 | 部分採用（上面的戳記比較）；touch 改了修改時間就照樣重載（同 Bevy） |
+| 純淨 L13、L15、L3、L9 其餘 | 不採：測試 helper 跨模組共用、大小寫不分的檔案系統、catalog 與 settings 的變更（RC-B3-5）、三種「沒有監看」各有用途（不編、平台沒有、執行期不開） |
+
+**要使用者決定的（合併前核准時一起交）**：
+
+- **Q-B3-5 改動的來源要不要可以注入**（設計 S4、純淨 L8）：現在 world_asset 一律對內容根目錄開 OS 層的 `FileWatch`；Bevy 的 watcher 是每個 asset source 注入的（`AssetSourceBuilder::with_watcher`，`io/source.rs:125,247`），作者可以換成編輯器的 IPC、遠端內容伺服器或測試。症狀：W1 的 rescan 案要 include world_asset 的私有標頭、直接叫 `ApplyDrain`。
+  - **A 照現在**：一個來源（OS 層的 `FileWatch`），記成 RC（要第二種來源時才開注入的口）。
+  - **B 照 Bevy**：`AssetWatchOptions` 可以給一個作者的來源（回 `FileWatchDrain`），沒給就是 OS 層的 `FileWatch`；測試改用這個口，不再 include 私有標頭。多一個公開介面（一個回 drain 的函式或介面）。

@@ -156,14 +156,19 @@ struct FileStamp {
     [[nodiscard]] friend bool operator==(const FileStamp&, const FileStamp&) = default;
 };
 
-// The file's stamp through engine/io, or nothing when it is not a regular file that can be read.
-std::optional<FileStamp> StampOf(const std::string& nativePath) {
-    auto uri = IO::FS::NativeFileUri(nativePath);
-    if (!uri) return std::nullopt;
-    IO::FS::NativeFileSystem files;
-    auto info = files.Stat(*uri);
-    if (!info || info->type != IO::FS::FileType::Regular) return std::nullopt;
-    return FileStamp{info->mtimeNs, info->sizeBytes};
+// The file's stamp through engine/io, or nothing when it is not a regular file that can be read (a throw while
+// asking, too: the next comparison sees it as changed, at worst one reload more).
+std::optional<FileStamp> StampOf(const std::string& nativePath) noexcept {
+    try {
+        auto uri = IO::FS::NativeFileUri(nativePath);
+        if (!uri) return std::nullopt;
+        IO::FS::NativeFileSystem files;
+        auto info = files.Stat(*uri);
+        if (!info || info->type != IO::FS::FileType::Regular) return std::nullopt;
+        return FileStamp{info->mtimeNs, info->sizeBytes};
+    } catch (...) {
+        return std::nullopt;
+    }
 }
 
 // Alive (5.5): an entry has an info only while the asset is alive.
@@ -171,12 +176,9 @@ struct Info {
     std::uint64_t life = kNoLife;
     // Which value of this life (AS-10 (b)): 1 once the first is published, one more per replacing reload.
     std::uint64_t revision = 0;
-    // The attempt number of the last job queued for this info: only its result is published.
+    // The attempt number of the last job queued for this info: only its result is published (a newer job, of a
+    // reload or of a change seen while the first load was in flight, cancels an older one's).
     std::uint64_t jobAttempt = 0;
-    // A reload job of a Loaded info is queued or running (the info stays Loaded meanwhile).
-    bool reloading = false;
-    // Reloaded while Queued or Loading: reload once the job in flight is published.
-    bool dirty = false;
     std::optional<AssetLoadFailure> reloadFailure;
     std::uint64_t reloadAttempt = 0;
     // What the last job that read the file saw before reading (none when it could not stat it).
@@ -206,10 +208,15 @@ struct Entry {
     std::unique_ptr<Info> info;
 };
 
+// A job reads an info's first value (Load: Queued, then Loading) or replaces a Loaded info's value (Reload: the info
+// stays Loaded).
+enum class JobKind : std::uint8_t { Load, Reload };
+
 struct Job {
     std::size_t entry;
     std::uint64_t life;
     std::uint64_t attempt = 0;
+    JobKind kind = JobKind::Load;
 };
 
 struct Judgment {
@@ -221,12 +228,16 @@ struct Judgment {
 struct Started {
     AssetId id;
     std::string path;
+    // A reload's: what the last read of the file saw (a reload of a file that has not changed reads nothing).
+    std::optional<std::optional<FileStamp>> lastRead;
     std::size_t maxBytes = 0;
     std::shared_ptr<const ErasedLoader> loader;
     std::shared_ptr<const void> settings;
 };
 
 struct Outcome {
+    // A reload whose file has the stamp its last read saw: nothing read, nothing to publish.
+    bool unchanged = false;
     std::optional<FileStamp> stamp;
     std::shared_ptr<const void> value;
     std::optional<std::type_index> valueType;
@@ -387,6 +398,20 @@ public:
 
     // ---- Jobs ----
 
+    // The changed scan's job (StartChangedScan): counted as running, so Shutdown waits for it (O-15).
+    void RunChangedScan() {
+        {
+            WriteGuard guard(lock_);
+            if (closed_) return;
+            running_.fetch_add(1);
+        }
+        const RunningJob counted(running_, runningMutex_, runningDone_);
+        std::vector<AssetId> changed = ChangedSinceRead();
+        WriteGuard guard(lock_);
+        scanRunning_ = false;
+        if (!closed_) scanResult_ = std::move(changed);
+    }
+
     void Run(const Job job) {
         Started started;
         std::vector<Job> jobs;
@@ -403,11 +428,12 @@ public:
                 BeginSubmit(jobs);
             } else {
                 // A reload of a Loaded info keeps it Loaded with its value until the job is published.
-                if (info->state != AssetState::Loaded) {
+                if (job.kind == JobKind::Load) {
                     info->state = AssetState::Loading;
                     ++version_;
                 }
                 started = Start(entry);
+                if (job.kind == JobKind::Reload && info->stamped) started.lastRead = info->stamp;
                 // Started: Shutdown waits for it to finish (O-15: when world_asset's OnDestroy returns, no job of
                 // the store is still running).
                 running_.fetch_add(1);
@@ -440,12 +466,13 @@ public:
             Entry& entry = entries_[index];
             switch (info->state) {
             case AssetState::Loaded:
-                QueueReload(index, entry, *info);
+                QueueJob(index, entry, *info, JobKind::Reload);
                 ++counts_.reloadsQueued;
                 break;
             case AssetState::Queued:
             case AssetState::Loading:
-                info->dirty = true;
+                // The first load may have read the old bytes: a new job, whose result alone is published.
+                QueueJob(index, entry, *info, JobKind::Load);
                 ++counts_.reloadsQueued;
                 break;
             case AssetState::Failed:
@@ -481,15 +508,35 @@ public:
         }
         std::vector<AssetId> changed;
         for (const Seen& seen : alive) {
-            std::optional<FileStamp> now;
-            try {
-                now = StampOf(JoinContentRoot(options_.contentRoot, seen.path));
-            } catch (...) {
-                now.reset();
-            }
+            const std::optional<FileStamp> now = StampOf(JoinContentRoot(options_.contentRoot, seen.path));
             if (now != seen.stamp) changed.push_back(seen.id);
         }
         return changed;
+    }
+
+    ChangedScan StartChangedScan() {
+        {
+            WriteGuard guard(lock_);
+            if (closed_) return ChangedScan::Closed;
+            if (executor_ == nullptr) return ChangedScan::NoExecutor;
+            if (scanRunning_) return ChangedScan::Running;
+            scanRunning_ = true;
+            submitting_.fetch_add(1);
+        }
+        executor_->Submit([state = shared_from_this()] { state->RunChangedScan(); });
+        {
+            const std::lock_guard guard(submitMutex_);
+            submitting_.fetch_sub(1);
+        }
+        submitDone_.notify_all();
+        return ChangedScan::Started;
+    }
+
+    std::optional<std::vector<AssetId>> TakeChangedScan() {
+        WriteGuard guard(lock_);
+        std::optional<std::vector<AssetId>> found = std::move(scanResult_);
+        scanResult_.reset();
+        return found;
     }
 
     // ---- Loaders (5.4, 5.3 (B)) ----
@@ -666,11 +713,16 @@ private:
         info.failure = std::move(judgment.failure);
         info.sourceDigest.reset();
         if (info.state != AssetState::Queued) return false;
+        QueueJob(index, entry, info, JobKind::Load);
+        return true;
+    }
+
+    // One more attempt and its job; an older job of the info is cancelled by it (its attempt is no longer the last).
+    void QueueJob(const std::size_t index, Entry& entry, Info& info, const JobKind kind) {
         ++entry.attempts;
         ++counts_.jobsQueued;
         info.jobAttempt = entry.attempts;
-        waiting_.push_back(Job{index, info.life, entry.attempts});
-        return true;
+        waiting_.push_back(Job{index, info.life, entry.attempts, kind});
     }
 
     // A Failed info is judged again on a request (5.5), as a new one would
@@ -784,19 +836,21 @@ private:
 
     Outcome Execute(const Started& started) {
         Outcome outcome;
-        fileReads_.fetch_add(1, std::memory_order_relaxed);
         // The stamp before the read: a change after it is always seen by the next comparison (at worst one reload
-        // more).
-        try {
-            outcome.stamp = StampOf(JoinContentRoot(options_.contentRoot, started.path));
-        } catch (...) {
-            outcome.stamp.reset();
+        // more). A reload of a file whose stamp is the one its last read saw reads nothing: one change seen twice, or
+        // a watch reporting a file written before it opened, replaces no value.
+        const std::string path = JoinContentRoot(options_.contentRoot, started.path);
+        outcome.stamp = StampOf(path);
+        if (started.lastRead && *started.lastRead == outcome.stamp) {
+            outcome.unchanged = true;
+            return outcome;
         }
+        fileReads_.fetch_add(1, std::memory_order_relaxed);
         std::vector<std::byte> bytes;
         // Reading and hashing can throw (std::bad_alloc for a large file): the job still fails with a code and
         // Complete gives its in-flight slot back.
         try {
-            auto read = ReadWholeFile(JoinContentRoot(options_.contentRoot, started.path), started.maxBytes);
+            auto read = ReadWholeFile(path, started.maxBytes);
             if (!read) {
                 outcome.failure = AssetLoadFailure::Make(FromFileRead(read.error().code), read.error().message,
                                                          Base::CauseDetail(read.error(), started.id.Text()));
@@ -857,10 +911,13 @@ private:
             if (!current) {
                 ++counts_.jobsCancelled;
                 garbage.values.push_back(std::move(outcome.value));
+            } else if (outcome.unchanged) {
+                ++counts_.jobsCancelled;
+                ++counts_.reloadsUnchanged;
             } else {
                 info->stamp = outcome.stamp;
                 info->stamped = true;
-                if (info->state == AssetState::Loaded) {
+                if (job.kind == JobKind::Reload) {
                     CompleteReload(job, *info, std::move(outcome), garbage);
                 } else if (outcome.failure) {
                     info->state = AssetState::Failed;
@@ -868,8 +925,6 @@ private:
                     info->sourceDigest = std::move(outcome.sourceDigest);
                     ++counts_.jobsFailed;
                     ++version_;
-                    // The file changed while it was read: judge it again now.
-                    if (std::exchange(info->dirty, false)) Rejudge(job.entry, entry, *info);
                 } else {
                     info->state = AssetState::Loaded;
                     info->value = std::move(outcome.value);
@@ -880,8 +935,6 @@ private:
                     AddEdges(job.entry, std::move(outcome.references));
                     MarkCycles(job.entry, garbage);
                     ++version_;
-                    // The file changed while it was read: the value published is already old.
-                    if (std::exchange(info->dirty, false)) QueueReload(job.entry, entry, *info);
                 }
             }
             Dispatch(jobs);
@@ -892,7 +945,6 @@ private:
     }
 
     void CompleteReload(const Job job, Info& info, Outcome outcome, Garbage& garbage) {
-        info.reloading = false;
         if (outcome.failure) {
             info.reloadFailure = std::move(outcome.failure);
             info.reloadAttempt = job.attempt;
@@ -920,15 +972,6 @@ private:
         MarkCycles(job.entry, garbage);
         ReleaseBrokenCycles();
         ++version_;
-    }
-
-    // A reload of a Loaded info: one more attempt, a job, the info stays Loaded.
-    void QueueReload(const std::size_t index, Entry& entry, Info& info) {
-        info.reloading = true;
-        ++entry.attempts;
-        ++counts_.jobsQueued;
-        info.jobAttempt = entry.attempts;
-        waiting_.push_back(Job{index, info.life, entry.attempts});
     }
 
     // 5.17's cycles after edges were replaced: a Cyclic edge whose target no longer reaches its parent is in no
@@ -1284,6 +1327,9 @@ private:
     bool closed_ = false;
     std::uint64_t version_ = 1;
     AssetStoreCounts counts_;
+    // The changed scan (StartChangedScan): one at a time; its result waits for TakeChangedScan.
+    bool scanRunning_ = false;
+    std::optional<std::vector<AssetId>> scanResult_;
 
     // Not guarded by lock_.
     std::atomic<std::uint64_t> requestFailures_{0};
@@ -1338,6 +1384,10 @@ void AssetStore::Pump() { state_->Pump(); }
 void AssetStore::Reload(const AssetId& id) { state_->Reload(id); }
 
 std::vector<AssetId> AssetStore::ChangedSinceRead() const { return state_->ChangedSinceRead(); }
+
+ChangedScan AssetStore::StartChangedScan() { return state_->StartChangedScan(); }
+
+std::optional<std::vector<AssetId>> AssetStore::TakeChangedScan() { return state_->TakeChangedScan(); }
 
 std::uint64_t AssetStore::Version() const { return state_->Version(); }
 

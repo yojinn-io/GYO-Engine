@@ -1465,8 +1465,11 @@ TEST_CASE("render_extract: a material's picture sampled decoded and as stored is
 
 namespace {
 
+// The assembler's way, its modification time moved on (the same bytes replaced are a change to the store's stamp).
 void ReplaceContentFile(const WorldAssetTest::Content& content, const std::string& path, const std::string& bytes) {
     content.WriteFile(path + ".tmp", bytes);
+    const std::filesystem::path temporary = std::filesystem::path(content.Root()) / (path + ".tmp");
+    std::filesystem::last_write_time(temporary, std::filesystem::last_write_time(temporary) + std::chrono::seconds{5});
     REQUIRE(GYO::Engine::OS::Files::RenameReplacing(content.Root() + "/" + path + ".tmp", content.Root() + "/" + path));
 }
 
@@ -1531,7 +1534,9 @@ TEST_CASE("render_extract: a reloaded image asset is drawn with a new texture an
     CHECK_MESSAGE(*drawn() != first, "[re-reload-image] the same Sprite draws the reloaded picture's new texture");
     Frames(*p);
     released += Count(seen.back().asks, 2);
-    CHECK_MESSAGE(released == 1, "[re-reload-image-released] the old picture's texture let go once");
+    // One change may arrive in two drains (two reloads): what holds is that every old picture's texture went.
+    CHECK_MESSAGE((released >= 1 && p->World("Render").GetWorld().Resource<R::RenderImages>()->Count() == 1),
+                  "[re-reload-image-released] the old pictures' textures let go; one kept");
 }
 
 // A model without a skin, as an asset: type "model", format "testmodel"; the file's text is the triangle's size.
@@ -1594,8 +1599,8 @@ TEST_CASE("render_extract: a reloaded model asset is drawn with a new mesh and t
     Frames(*p);
     released += MeshAsks(1);
     CHECK_MESSAGE(*drawnMesh() != first, "[re-reload-model] the same Mesh3d draws the reloaded model's new mesh");
-    CHECK_MESSAGE((released == 1 && render.Resource<R::RenderModelMeshes>()->Count() == 1),
-                  "[re-reload-model-released] the old value's mesh let go; one mesh kept");
+    CHECK_MESSAGE((released >= 1 && render.Resource<R::RenderModelMeshes>()->Count() == 1),
+                  "[re-reload-model-released] the old values' meshes let go; one mesh kept");
 }
 
 TEST_CASE("render_extract: a reloaded material file gives the same MeshMaterial3d new parameters; a reloaded shader a new id") {

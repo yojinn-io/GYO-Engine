@@ -622,6 +622,7 @@ inline void CheckEquations(const Asset::AssetStoreCounts& c) {
     // Reloads (render-pipeline declaration 20, AS-8 as AS-15 extends it).
     CHECK(c.reloads == c.reloadsQueued + c.reloadsIgnored);
     CHECK(c.reloadsReplaced <= c.jobsLoaded);
+    CHECK(c.reloadsUnchanged <= c.jobsCancelled);
     CHECK(c.reloadsFailed <= c.jobsFailed);
 }
 

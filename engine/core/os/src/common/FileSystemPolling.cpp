@@ -22,6 +22,9 @@ constexpr std::array<std::int64_t, 10> kPolledLinuxTypes{
 
 constexpr std::array<std::string_view, 4> kPolledMacTypePrefixes{"macfuse", "osxfuse", "fuse", "webdav"};
 
+// GetDriveTypeW's DRIVE_REMOTE (winbase.h).
+constexpr std::uint32_t kDriveRemote = 4;
+
 } // namespace
 
 bool LinuxFileSystemNeedsPolling(const std::int64_t fileSystemType) noexcept {
@@ -42,8 +45,7 @@ bool MacFileSystemNeedsPolling(const bool local, const std::string_view typeName
 }
 
 bool WindowsDriveNeedsPolling(const std::uint32_t driveType) noexcept {
-    // DRIVE_REMOTE.
-    return driveType == 4;
+    return driveType == kDriveRemote;
 }
 
 } // namespace GYO::Engine::OS::Detail

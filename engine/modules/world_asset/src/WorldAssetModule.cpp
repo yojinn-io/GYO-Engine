@@ -99,8 +99,8 @@ void WorldAssetModule::Configure(Orchestration::ProductSetup& setup) {
     store_ = std::make_unique<Asset::AssetStore>(std::span<const Asset::CatalogEntry>(entries), StoreOptionsOf(options),
                                                  options.executor);
     Asset::AssetStore& store = *store_;
-    watcher_ = std::make_unique<Detail::AssetWatcher>(std::span<const Asset::CatalogEntry>(entries), options.executor);
-    if (!options.contentRoot.empty()) watcher_->Open(options.contentRoot, options.watch);
+    watcher_ = std::make_unique<Detail::AssetWatcher>(std::span<const Asset::CatalogEntry>(entries));
+    watcher_->Open(options.contentRoot, options.watch);
     Detail::AssetWatcher& watcher = *watcher_;
     setup.Buffer().Create<Asset::AssetLoaderRegistry>(store.Loaders());
     setup.Buffer().Create<Asset::AssetStoreDiagnostics>(store.Diagnostics());
@@ -111,11 +111,7 @@ void WorldAssetModule::Configure(Orchestration::ProductSetup& setup) {
     }
     // The Product's end (O-A4): no job starts after this, and what did not finish counts as discarded in the
     // store's counts. No World is left to log to (5.8), so the count is the only record.
-    // The watch stops first: a rescan in progress reads through the store, and none starts after.
-    setup.OnDestroy([&store, &watcher] {
-        watcher.Stop();
-        store.Shutdown(Asset::AssetShutdown::Discard);
-    });
+    setup.OnDestroy([&store] { store.Shutdown(Asset::AssetShutdown::Discard); });
 }
 
 void WorldAssetModule::Build(Orchestration::WorldSetup& setup) {

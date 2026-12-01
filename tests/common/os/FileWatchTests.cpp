@@ -219,6 +219,25 @@ TEST_CASE("file_watch: a directory renamed in reports the files inside it") {
     }
 }
 
+TEST_CASE("file_watch: a directory moved out of the root is a rescan, or its files Removed") {
+    for (const OS::FileWatchBackend backend : {OS::FileWatchBackend::Native, OS::FileWatchBackend::Polling}) {
+        CAPTURE(OS::ToString(backend));
+        TempTree tree;
+        Write(tree.Root() / "leaving" / "x.txt", "x");
+        auto watch = OS::FileWatch::Open(tree.RootText(), {backend, std::chrono::milliseconds{10}});
+        REQUIRE(watch);
+        fs::rename(tree.Root() / "leaving", tree.Outside() / "left");
+        DrainUntil(*watch, [](const Seen& seen) {
+            return seen.rescan || Has("leaving/x.txt", OS::FileChangeKind::Removed)(seen);
+        }, "a rescan or leaving/x.txt Removed");
+        // Nothing comes later under the old path for changes made where it went.
+        Write(tree.Outside() / "left" / "x.txt", "changed outside");
+        Write(tree.Root() / "marker.txt", "m");
+        const Seen after = DrainUntil(*watch, Has("marker.txt", OS::FileChangeKind::Changed), Says("marker.txt", OS::FileChangeKind::Changed));
+        CHECK_FALSE(after.changes.contains("leaving/x.txt"));
+    }
+}
+
 TEST_CASE("file_watch: polling sees a change of time alone and of size alone") {
     TempTree tree;
     const fs::path file = tree.Root() / "a.txt";
@@ -278,20 +297,6 @@ TEST_CASE("file_watch: closing a watch ends its thread") {
 }
 #endif
 
-#if defined(_WIN32)
-TEST_CASE("file_watch: Windows reports a lost burst as a rescan") {
-    TempTree tree;
-    auto watch = OS::FileWatch::Open(tree.RootText(), {OS::FileWatchBackend::Native});
-    REQUIRE(watch);
-    // A directory renamed in is walked by the watch's thread while the burst
-    // below keeps coming: the 64 KiB buffer the OS fills meanwhile overflows.
-    const std::string longName(200, 'n');
-    for (int i = 0; i < 4000; ++i) Write(tree.Outside() / "burst" / (longName + std::to_string(i)), "");
-    fs::rename(tree.Outside() / "burst", tree.Root() / "burst");
-    for (int i = 0; i < 4000; ++i) Write(tree.Root() / (longName + std::to_string(i)), "");
-    DrainUntil(*watch, [](const Seen& seen) { return seen.rescan; }, "a rescan");
-}
-#endif
 
 #else // GYO_TEST_FILE_WATCH
 

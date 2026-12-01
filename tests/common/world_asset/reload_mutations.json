@@ -17,18 +17,18 @@
    "expect": "CHECK_FALSE\\(\\ WatchOf\\(p\\)\\.Status\\(\\)\\.requested\\ \\)"
   },
   {
-   "id": "wa-rescan-reloads-at-once",
-   "what": "AS-15, condition 2: the rescan job reloads what it found itself, before an apply point",
+   "id": "wa-scan-result-lost",
+   "what": "AS-15: the store's changed scan keeps no result, so what a rescan found is never reloaded",
    "guards": [
     "asset AS-15",
     "render-pipeline-declaration 20 W1"
    ],
-   "file": "engine/modules/world_asset/src/AssetWatcher.cpp",
-   "find": "        rescan->found.insert(rescan->found.end(), changed.begin(), changed.end());",
-   "replace": "        for (const Asset::AssetId& id : changed) store->Reload(id);",
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        if (!closed_) scanResult_ = std::move(changed);",
+   "replace": "        (void)changed;",
    "target": "gyo_world_asset_tests",
    "cases": "watch: a rescan compares*",
-   "expect": "CHECK\\(\\ store\\.Counts\\(\\)\\.reloads\\ ==\\ 0\\ \\)"
+   "expect": "CHECK\\(\\ store\\.Counts\\(\\)\\.reloads\\ ==\\ 1\\ \\)"
   },
   {
    "id": "wa-rescan-ignored",

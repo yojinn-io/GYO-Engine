@@ -52,16 +52,17 @@ public:
         ::close(stop_);
     }
 
-    // Adds a watch on root/relative and every directory under it. Fails only
-    // on the root itself; a subdirectory that cannot be watched is a rescan.
+    // Adds a watch on root/relative and every directory under it. A directory
+    // that cannot be watched (out of watches, no access) is an error: the tree
+    // would be watched in part. One that went meanwhile is not (its parent's
+    // events tell). A walk that could not see every entry is a rescan.
     Base::Result<void, OSError> WatchTree(const std::string& relative) {
         const std::string absolute = relative.empty() ? root_ : root_ + "/" + relative;
         const int descriptor = ::inotify_add_watch(inotify_, absolute.c_str(), kDirectoryMask);
         if (descriptor < 0) {
             const int error = errno;
-            if (relative.empty()) return Base::Err(FromErrno(error, "cannot watch the root with inotify"));
-            if (error != ENOENT && error != ENOTDIR) queue_->Rescan();
-            return {};
+            if (!relative.empty() && (error == ENOENT || error == ENOTDIR)) return {};
+            return Base::Err(FromErrno(error, "cannot watch a directory with inotify"));
         }
         directories_[descriptor] = relative;
         std::error_code walkError;
@@ -76,7 +77,7 @@ public:
             if (!it->is_directory(kindError) || kindError || it->is_symlink(kindError)) continue;
             auto name = Files::PathToUtf8(it->path().filename());
             if (!name) continue;
-            (void)WatchTree(relative.empty() ? *name : relative + "/" + *name);
+            if (auto watched = WatchTree(relative.empty() ? *name : relative + "/" + *name); !watched) return watched;
         }
         return {};
     }
@@ -144,12 +145,20 @@ private:
         const bool isDirectory = (event.mask & IN_ISDIR) != 0;
         if (isDirectory) {
             if ((event.mask & (IN_CREATE | IN_MOVED_TO)) != 0) {
-                (void)WatchTree(path);
+                if (auto watched = WatchTree(path); !watched) {
+                    // A part of the tree can no longer be watched: the watch stops.
+                    queue_->Fail(std::move(watched.error()));
+                    return false;
+                }
                 ReportFilesUnder(std::filesystem::path(root_), path, *queue_);
             }
-            // A directory deleted or moved away: its watches end with IN_IGNORED;
-            // its files were reported removed by their own events or are a rescan's.
-            if ((event.mask & IN_MOVED_FROM) != 0) queue_->Rescan();
+            // A directory moved away: its files are not reported one by one (a
+            // rescan), and its watches go, so none reports under its old path.
+            // A deleted one's watches end with IN_IGNORED.
+            if ((event.mask & IN_MOVED_FROM) != 0) {
+                ForgetTree(path);
+                queue_->Rescan();
+            }
             return true;
         }
         if ((event.mask & (IN_CLOSE_WRITE | IN_MOVED_TO)) != 0) {
@@ -158,6 +167,20 @@ private:
             queue_->Removed(path);
         }
         return true;
+    }
+
+    // Removes the watches of relative and every directory under it.
+    void ForgetTree(const std::string& relative) {
+        for (auto it = directories_.begin(); it != directories_.end();) {
+            const std::string& path = it->second;
+            if (path == relative || (path.size() > relative.size() && path.compare(0, relative.size(), relative) == 0 &&
+                                     path[relative.size()] == '/')) {
+                ::inotify_rm_watch(inotify_, it->first);
+                it = directories_.erase(it);
+            } else {
+                ++it;
+            }
+        }
     }
 
     int inotify_;

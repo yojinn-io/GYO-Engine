@@ -73,10 +73,14 @@ std::string TextOf(const WA::AssetView& view, const TextHandle& handle) {
     return text != nullptr ? text->Bytes() : std::string("<none>");
 }
 
-// The assembler's way (asset processing declaration 4.5): a sibling file, then one rename over the old one.
+// The assembler's way (asset processing declaration 4.5): a sibling file, then one rename over the old one. Its
+// modification time is moved a few seconds on, so the store's stamp sees a change even where the file system's clock
+// is coarse and the size is the same.
 void ReplaceFile(const Content& content, const std::string& path, const std::string& bytes) {
     content.WriteFile(path + ".tmp", bytes);
     const std::string root = content.Root();
+    const std::filesystem::path temporary = std::filesystem::path(root) / (path + ".tmp");
+    std::filesystem::last_write_time(temporary, std::filesystem::last_write_time(temporary) + std::chrono::seconds{5});
     REQUIRE(GYO::Engine::OS::Files::RenameReplacing(root + "/" + path + ".tmp", root + "/" + path));
 }
 
@@ -108,7 +112,7 @@ void FramesUntil(O::Product& product, Done done, const std::string& what) {
 }
 
 void CheckWatchCounts(const WA::AssetWatchCounts& counts) {
-    CHECK(counts.changes == counts.reloads + counts.ignored);
+    CHECK(counts.changes == counts.matched + counts.ignored);
 }
 
 } // namespace
@@ -122,7 +126,7 @@ TEST_CASE("watch: an atomic replace of a catalog file reloads it, and the same H
         Content content(std::string("watch-replace-") + GYO::Engine::OS::ToString(backend));
         content.Add("a.one", "text", "a/one.txt", "one").Write();
         AssetTest::PoolExecutor executor(2);
-        auto product = WatchedProduct("watch-replace", content, executor, {true, backend, std::chrono::milliseconds{10}});
+        auto product = WatchedProduct("watch-replace", content, executor, {true, {backend, std::chrono::milliseconds{10}}});
         O::Product& p = *product;
         CHECK(WatchOf(p).Status().backend == backend);
         const TextHandle handle = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
@@ -133,7 +137,7 @@ TEST_CASE("watch: an atomic replace of a catalog file reloads it, and the same H
         FramesUntil(p, [&] { return TextOf(ViewOf(p, "W"), handle) == "two, longer"; }, "the reloaded value");
         CHECK(ViewOf(p, "W").Revision(handle) == 2);
         CHECK(StoreOf(p).Counts().reloadsReplaced == 1);
-        CHECK(WatchOf(p).Counts().reloads >= 1);
+        CHECK(WatchOf(p).Counts().matched >= 1);
         CheckWatchCounts(WatchOf(p).Counts());
         AssetTest::CheckEquations(StoreOf(p).Counts());
     }
@@ -145,7 +149,7 @@ TEST_CASE("watch: a change to a file outside the catalog is ignored; a removed o
     content.Add("a.one", "text", "a/one.txt", "one").Write();
     AssetTest::PoolExecutor executor(2);
     auto product = WatchedProduct("watch-ignored", content, executor,
-                                  {true, GYO::Engine::OS::FileWatchBackend::Native, std::chrono::milliseconds{10}});
+                                  {true, {GYO::Engine::OS::FileWatchBackend::Native, std::chrono::milliseconds{10}}});
     O::Product& p = *product;
     const TextHandle handle = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
     HeldOf(p, "W").handles.push_back(handle);
@@ -169,7 +173,7 @@ TEST_CASE("watch: a change taken at the apply point starts its reload there, nev
     content.Add("a.one", "text", "a/one.txt", "one").Write();
     AssetTest::PoolExecutor executor(2);
     auto product = WatchedProduct("watch-apply-point", content, executor,
-                                  {true, GYO::Engine::OS::FileWatchBackend::Native, std::chrono::milliseconds{10}});
+                                  {true, {GYO::Engine::OS::FileWatchBackend::Native, std::chrono::milliseconds{10}}});
     O::Product& p = *product;
     const TextHandle handle = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
     HeldOf(p, "W").handles.push_back(handle);
@@ -205,12 +209,12 @@ TEST_CASE("watch: a rescan compares stamps on the executor and reloads at the ne
     const TextHandle b = store.Request<Text>(Asset::AssetId("b.two"));
     executor.RunAll();
 
-    WA::Detail::AssetWatcher watcher(entries, &executor);
+    WA::Detail::AssetWatcher watcher(entries);
     content.WriteFile("b/two.txt", "two, changed");
     GYO::Engine::OS::FileWatchDrain lost;
     lost.rescan = true;
     watcher.ApplyDrain(store, std::move(lost));
-    // The comparison is a job; nothing is reloaded until the next apply point.
+    // The comparison is the store's job; nothing is reloaded until a later apply point.
     CHECK(store.Counts().reloads == 0);
     REQUIRE(executor.RunNext());
     CHECK(store.Counts().reloads == 0);

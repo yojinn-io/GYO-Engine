@@ -2,6 +2,7 @@
 // AS-8). Executors are the controlled one: when a job reads and when it finishes is the test's.
 #include "StoreSupport.hpp"
 
+#include <chrono>
 #include <filesystem>
 
 using namespace AssetTest;
@@ -17,6 +18,16 @@ Asset::AssetRecord RecordOf(const Asset::AssetSnapshot& snapshot, const std::str
     const Asset::AssetRecord* record = snapshot.Find(AssetId(id));
     REQUIRE(record != nullptr);
     return *record;
+}
+
+// Writes a file of the content again with a modification time later than any before (a coarse file system clock
+// would otherwise leave a same-size rewrite looking unchanged to the store's stamp).
+void Rewrite(const TestContent& content, const std::string& path, const std::string& bytes) {
+    static int seconds = 10;
+    content.WriteFile(path, bytes);
+    const std::filesystem::path file = std::filesystem::path(content.Root()) / path;
+    std::filesystem::last_write_time(file, std::filesystem::last_write_time(file) + std::chrono::seconds{seconds});
+    seconds += 10;
 }
 
 std::string ProbeText(const Asset::AssetStore& store, const Asset::Handle<Probe>& handle) {
@@ -40,7 +51,7 @@ TEST_CASE("store: a reload keeps the life and gives the same Handle the new valu
     const std::uint64_t life = store.Probe(AssetId("x")).life;
     CHECK(RecordOf(store.Snapshot(), "x").revision == 1);
 
-    content.WriteFile("x.probe", "two");
+    Rewrite(content, "x.probe", "two");
     store.Reload(AssetId("x"));
     // Until the job is published the item stays Loaded with its value.
     CHECK(StateOf(store, "x") == AssetState::Loaded);
@@ -55,6 +66,34 @@ TEST_CASE("store: a reload keeps the life and gives the same Handle the new valu
     CHECK(counts.reloadsQueued == 1);
     CHECK(counts.reloadsReplaced == 1);
     CheckEquations(counts);
+}
+
+TEST_CASE("store: a reload whose file has not changed since it was read replaces nothing") {
+    // One change can come twice (two events, two drains), and a watch can report a file written before it opened:
+    // the reload job compares the file's stamp with the one its last read saw, and reads nothing when they agree.
+    Fresh fresh;
+    TestContent content("reload-unchanged");
+    content.Add("x", "probe", "x.probe", "one");
+    ControlledExecutor executor;
+    Asset::AssetStore store(content.Entries(), content.Options(), &executor);
+    RegisterTestLoaders(store);
+    const Asset::Handle<Probe> handle = store.Request<Probe>(AssetId("x"));
+    executor.RunAll();
+    const std::uint64_t reads = store.Counts().fileReads;
+    const std::uint64_t version = store.Version();
+
+    store.Reload(AssetId("x"));
+    executor.RunAll();
+    CHECK(RecordOf(store.Snapshot(), "x").revision == 1);
+    CHECK(store.Counts().reloadsUnchanged == 1);
+    CHECK(store.Counts().fileReads == reads);
+    CHECK(store.Version() == version);
+    Rewrite(content, "x.probe", "two");
+    store.Reload(AssetId("x"));
+    executor.RunAll();
+    CHECK(ProbeText(store, handle) == "two");
+    CHECK(RecordOf(store.Snapshot(), "x").revision == 2);
+    CheckEquations(store.Counts());
 }
 
 TEST_CASE("store: a reload of an id that is unknown, not alive or waiting for a loader is ignored") {
@@ -79,7 +118,7 @@ TEST_CASE("store: a reload of an id that is unknown, not alive or waiting for a 
     CheckEquations(counts);
 }
 
-TEST_CASE("store: a reload while the first load is queued reads again once that load is published") {
+TEST_CASE("store: a reload while the first load is in flight cancels its result and reads again") {
     Fresh fresh;
     TestContent content("reload-in-flight");
     content.Add("x", "probe", "x.probe", "old");
@@ -92,17 +131,18 @@ TEST_CASE("store: a reload while the first load is queued reads again once that 
     TheScript().Gate("x");
     std::thread first = executor.StartNext();
     REQUIRE(TheScript().WaitForCalls(1));
-    content.WriteFile("x.probe", "new");
+    Rewrite(content, "x.probe", "new");
     store.Reload(AssetId("x"));
     CHECK(StateOf(store, "x") == AssetState::Loading);
+    REQUIRE(executor.Pending() == 1);
     TheScript().Open("x");
     first.join();
-    // The first value went out (read before the change), and a reload was queued at once.
-    CHECK(ProbeText(store, handle) == "old");
-    REQUIRE(executor.Pending() == 1);
+    // The first job read the old bytes: its result is cancelled, the newer job's is the first value.
+    CHECK(ProbeText(store, handle) == "<none>");
+    CHECK(store.Counts().jobsCancelled == 1);
     executor.RunAll();
     CHECK(ProbeText(store, handle) == "new");
-    CHECK(RecordOf(store.Snapshot(), "x").revision == 2);
+    CHECK(RecordOf(store.Snapshot(), "x").revision == 1);
     CheckEquations(store.Counts());
 }
 
@@ -117,7 +157,7 @@ TEST_CASE("store: a Failed item is judged again by a reload, and loads once its 
     const Asset::Handle<Probe> handle = store.Request<Probe>(AssetId("x"));
     executor.RunAll();
     REQUIRE(FailureOf(store, "x") == AssetLoadFailureCode::NotFound);
-    content.WriteFile("x.probe", "here");
+    Rewrite(content, "x.probe", "here");
     store.Reload(AssetId("x"));
     executor.RunAll();
     CHECK(StateOf(store, "x") == AssetState::Loaded);
@@ -137,12 +177,12 @@ TEST_CASE("store: an older reload that finishes after a newer one was queued is 
     const Asset::Handle<Probe> handle = store.Request<Probe>(AssetId("x"));
     executor.RunAll();
 
-    content.WriteFile("x.probe", "two");
+    Rewrite(content, "x.probe", "two");
     store.Reload(AssetId("x"));
     TheScript().Gate("x");
     std::thread older = executor.StartNext();
     REQUIRE(TheScript().WaitForCalls(2));
-    content.WriteFile("x.probe", "three");
+    Rewrite(content, "x.probe", "three");
     store.Reload(AssetId("x"));
     TheScript().Open("x");
     older.join();
@@ -165,6 +205,7 @@ TEST_CASE("store: a reload that fails keeps the value and records the reload's f
     const Asset::Handle<Probe> handle = store.Request<Probe>(AssetId("x"));
     executor.RunAll();
 
+    Rewrite(content, "x.probe", "one, rewritten");
     TheScript().FailNext("x");
     store.Reload(AssetId("x"));
     executor.RunAll();
@@ -184,7 +225,7 @@ TEST_CASE("store: a reload that fails keeps the value and records the reload's f
     }
     CHECK(store.Counts().reloadsFailed == 1);
 
-    content.WriteFile("x.probe", "two");
+    Rewrite(content, "x.probe", "two");
     store.Reload(AssetId("x"));
     executor.RunAll();
     CHECK(ProbeText(store, handle) == "two");
@@ -207,7 +248,7 @@ TEST_CASE("store: a reload replaces the edges, new ones first, and lets go of wh
     REQUIRE(StateOf(store, "a") == AssetState::Loaded);
     const std::uint64_t cLife = store.Probe(AssetId("c")).life;
 
-    content.WriteFile("p.links", "probe:b\nprobe:c");
+    Rewrite(content, "p.links", "probe:b\nprobe:c");
     store.Reload(AssetId("p"));
     executor.RunAll();
     store.Pump();
@@ -237,7 +278,7 @@ TEST_CASE("store: a cycle a reload breaks holds its edge again") {
     }
     const std::uint64_t cyclic = store.Counts().referenceCyclic;
 
-    content.WriteFile("a.links", "nothing");
+    Rewrite(content, "a.links", "nothing");
     store.Reload(AssetId("a"));
     executor.RunAll();
     {
@@ -268,9 +309,9 @@ TEST_CASE("store: ChangedSinceRead names the items whose file changed, appeared 
     executor.RunAll();
     CHECK(store.ChangedSinceRead().empty());
 
-    content.WriteFile("edited.probe", "edited, longer");
+    Rewrite(content, "edited.probe", "edited, longer");
     std::filesystem::remove(std::filesystem::path(content.Root()) / "gone.probe");
-    content.WriteFile("late.probe", "here now");
+    Rewrite(content, "late.probe", "here now");
     std::vector<AssetId> changed = store.ChangedSinceRead();
     std::sort(changed.begin(), changed.end(), [](const AssetId& l, const AssetId& r) { return l.Text() < r.Text(); });
     REQUIRE(changed.size() == 3);
@@ -291,8 +332,8 @@ TEST_CASE("store: two completion orders of the same reloads end in the same cont
         const Asset::Handle<Linked> a = store.Request<Linked>(AssetId("a"));
         const Asset::Handle<Probe> x = store.Request<Probe>(AssetId("x"));
         executor.RunAll();
-        content.WriteFile("a.links", "probe:x");
-        content.WriteFile("x.probe", "x2");
+        Rewrite(content, "a.links", "probe:x");
+        Rewrite(content, "x.probe", "x2");
         store.Reload(AssetId("a"));
         store.Reload(AssetId("x"));
         if (order == 0) {

@@ -144,7 +144,10 @@ private:
             break;
         case FILE_ACTION_REMOVED:
         case FILE_ACTION_RENAMED_OLD_NAME:
+            // What went cannot be asked any more: if it was a directory, its files are not reported one by one, so
+            // every removal is also a rescan.
             queue_->Removed(std::move(path));
+            queue_->Rescan();
             break;
         default:
             break;

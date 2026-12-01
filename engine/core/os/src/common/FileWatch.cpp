@@ -95,11 +95,11 @@ struct FileWatch::Impl {
 
 namespace {
 
-// The failures of the native path itself, which Auto answers by polling. A
-// root that is missing, not a directory or not readable is the caller's.
-bool NativePathFailure(const OSError& error) noexcept {
-    return error.code == OSErrorCode::Unsupported || error.code == OSErrorCode::IOFailed ||
-           error.code == OSErrorCode::TooLarge;
+// The native backend cannot serve this root (none on the platform, out of
+// watches or handles, a stream refused), which Auto answers by polling. A root
+// that is missing, not a directory or not readable is the caller's.
+bool NativeBackendUnavailable(const OSError& error) noexcept {
+    return error.code == OSErrorCode::Unsupported || error.code == OSErrorCode::IOFailed;
 }
 
 } // namespace
@@ -148,7 +148,7 @@ Base::Result<FileWatch, OSError> FileWatch::Open(const std::string_view utf8Root
             opened = openPolling();
         } else {
             opened = openNative();
-            if (!opened && NativePathFailure(opened.error())) opened = openPolling();
+            if (!opened && NativeBackendUnavailable(opened.error())) opened = openPolling();
         }
         break;
     }
