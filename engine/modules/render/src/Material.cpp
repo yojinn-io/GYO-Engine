@@ -57,7 +57,7 @@ ShaderId RenderShaders::Loaded(const ShaderKey& key, const ShaderData* data, std
 
 ShaderId RenderShaders::Loaded(std::shared_ptr<const ShaderData> data, const ColourSpace space) {
     const ShaderData* raw = data.get();
-    return Loaded(ShaderKey{std::string(), 0, raw}, raw, std::move(data), space);
+    return Loaded(ShaderKey{.held = raw}, raw, std::move(data), space);
 }
 
 const std::string* RenderShaders::NameOf(const ShaderId id) const noexcept {
@@ -125,11 +125,15 @@ ResolvedShader ResolveShader(const ShaderRef& shader, const WorldAsset::AssetVie
     if (const auto* handle = std::get_if<Asset::Handle<ShaderData>>(&shader)) {
         out.key.asset = handle->Id().Text();
         out.key.life = Asset::Detail::HandleAccess::Life(*handle);
-        out.data = view != nullptr ? view->Get(*handle) : nullptr;
+        if (view != nullptr) {
+            out.data = view->Get(*handle);
+            out.key.revision = view->Revision(*handle);
+        }
     } else if (const auto* reference = std::get_if<Asset::AssetRef<ShaderData>>(&shader)) {
         out.key.asset = reference->Id().Text();
         if (view != nullptr) {
             out.key.life = view->Life(*reference);
+            out.key.revision = view->Revision(*reference);
             out.data = view->Get(*reference);
         }
     } else if (const auto* held = std::get_if<std::shared_ptr<const ShaderData>>(&shader); held != nullptr && *held != nullptr) {

@@ -87,7 +87,10 @@ ResolvedModel ResolveModel(const ModelRef& model, const WorldAsset::AssetView* v
     if (const auto* handle = std::get_if<Asset::Handle<Model::ModelData>>(&model)) {
         out.key.asset = handle->Id().Text();
         out.key.life = Asset::Detail::HandleAccess::Life(*handle);
-        if (view != nullptr && !out.key.asset.empty()) out.data = view->Get(*handle);
+        if (view != nullptr && !out.key.asset.empty()) {
+            out.data = view->Get(*handle);
+            out.key.revision = view->Revision(*handle);
+        }
     } else if (const auto* held = std::get_if<std::shared_ptr<const Model::ModelData>>(&model)) {
         out.current = *held;
         out.holder = out.current;
@@ -142,9 +145,10 @@ std::optional<MeshId> RenderModelMeshes::Use(const ModelMeshKey& key, const Mode
             ++waitingThisFrame_;
             return std::nullopt;
         }
-        // A new life of the asset: the old life's meshes can never be drawn again (as RenderImages).
+        // A new life or a reload of the asset: the old value's meshes can never be drawn again (as RenderImages).
         for (auto it = entries_.begin(); key.held == nullptr && it != entries_.end();) {
-            if (it->first.held == nullptr && it->first.asset == key.asset && it->first.life != key.life) {
+            if (it->first.held == nullptr && it->first.asset == key.asset &&
+                (it->first.life != key.life || it->first.revision != key.revision)) {
                 meshes.Release(it->second.mesh);
                 it = entries_.erase(it);
             } else {

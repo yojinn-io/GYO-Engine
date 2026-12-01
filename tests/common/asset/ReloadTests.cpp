@@ -11,7 +11,9 @@ using Asset::AssetState;
 
 namespace {
 
-const Asset::AssetRecord& RecordOf(const Asset::AssetSnapshot& snapshot, const std::string& id) {
+// A copy: a reference into the snapshot reads as dangling to GCC's -Wdangling-reference when the snapshot is a
+// temporary.
+Asset::AssetRecord RecordOf(const Asset::AssetSnapshot& snapshot, const std::string& id) {
     const Asset::AssetRecord* record = snapshot.Find(AssetId(id));
     REQUIRE(record != nullptr);
     return *record;
@@ -170,7 +172,7 @@ TEST_CASE("store: a reload that fails keeps the value and records the reload's f
     CHECK(ProbeText(store, handle) == "one");
     {
         const Asset::AssetSnapshot snapshot = store.Snapshot();
-        const Asset::AssetRecord& record = RecordOf(snapshot, "x");
+        const Asset::AssetRecord record = RecordOf(snapshot, "x");
         CHECK(record.revision == 1);
         REQUIRE(record.reloadFailure);
         CHECK(record.reloadFailure->code == AssetLoadFailureCode::LoaderFailed);

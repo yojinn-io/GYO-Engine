@@ -8,7 +8,8 @@ target_link_libraries(gyo_render_tests PRIVATE GYO::WorldAsset GYO::Image GYO::M
 target_include_directories(gyo_render_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tests/common/asset" "${GYO_REPOSITORY_ROOT}/tests/common/world_asset")
 target_compile_definitions(gyo_render_tests PRIVATE GYO_ASSET_TEST_BINARY_DIR="${CMAKE_CURRENT_BINARY_DIR}"
     GYO_RENDER_TEST_PNG="${GYO_REPOSITORY_ROOT}/tests/common/image/contract/gradient_rgba_16x8.png"
-    GYO_RENDER_TEST_FBX="${GYO_REPOSITORY_ROOT}/tests/common/model/contract/skinned_bar.fbx")
+    GYO_RENDER_TEST_FBX="${GYO_REPOSITORY_ROOT}/tests/common/model/contract/skinned_bar.fbx"
+    GYO_TEST_FILE_WATCH=$<BOOL:${GYO_FILE_WATCH}>)
 if(MSVC)
     target_compile_options(gyo_render_tests PRIVATE /W4 /permissive- /utf-8)
     target_compile_definitions(gyo_render_tests PRIVATE NOMINMAX)

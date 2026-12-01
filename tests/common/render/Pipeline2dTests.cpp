@@ -239,3 +239,24 @@ TEST_CASE("pipeline2d: an asset requested again (a new life) lets the old life's
     CHECK_MESSAGE((textures.Find(*first) == nullptr && textures.LiveCount() == 2 && images.Count() == 2),
                   "[p2-image-new-life] the old life's texture goes, the other asset's stays");
 }
+
+TEST_CASE("pipeline2d: a reloaded asset (same life, a new revision) lets the old picture's texture go") {
+    // render-pipeline declaration 20.3 point 6 (RD-6).
+    R::RenderTextures textures;
+    R::RenderImages images;
+    M::Vec2 size{};
+    const auto picture = Picture(2, 2);
+    R::ImageKey old;
+    old.asset = "node.heart";
+    old.life = 1;
+    old.revision = 1;
+    const std::optional<R::TextureId> first = images.Use(old, picture.get(), nullptr, textures, size);
+    REQUIRE(first.has_value());
+    CHECK(images.Use(old, picture.get(), nullptr, textures, size) == first);
+    R::ImageKey reloaded = old;
+    reloaded.revision = 2;
+    const std::optional<R::TextureId> second = images.Use(reloaded, picture.get(), nullptr, textures, size);
+    REQUIRE(second.has_value());
+    CHECK_MESSAGE((*second != *first && textures.Find(*first) == nullptr && textures.LiveCount() == 1 && images.Count() == 1),
+                  "[p2-image-new-revision] a new texture for the new value; the old one goes");
+}

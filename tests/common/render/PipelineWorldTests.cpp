@@ -47,6 +47,7 @@
 
 #include "Receipts.hpp"
 #include "ShaderFileBytes.hpp"
+#include "engine/os/Files.hpp"
 #include "StoreSupport.hpp"
 #include "WorldAssetSupport.hpp"
 
@@ -1453,3 +1454,195 @@ TEST_CASE("render_extract: a material's picture sampled decoded and as stored is
     REQUIRE(scene != nullptr);
     CHECK_MESSAGE((scene->draws.size() == 1 && scene->draws[0].instanceCount == 2), "[re-standard-batched] one material's two meshes: one draw");
 }
+
+// ---- Hot reload (render-pipeline declaration section 20, judgement R2): the content watched, a file replaced as the
+// assembler does it; the frames run until the reload is seen (no sleep: CTest's timeout bounds the loop). ----
+
+#if GYO_TEST_FILE_WATCH
+
+namespace {
+
+void ReplaceContentFile(const WorldAssetTest::Content& content, const std::string& path, const std::string& bytes) {
+    content.WriteFile(path + ".tmp", bytes);
+    REQUIRE(GYO::Engine::OS::Files::RenameReplacing(content.Root() + "/" + path + ".tmp", content.Root() + "/" + path));
+}
+
+GYO::Engine::WorldAsset::AssetOptions WatchedOptions(const WorldAssetTest::Content& content, GYO::Engine::Asset::AssetExecutor& executor) {
+    GYO::Engine::WorldAsset::AssetOptions options;
+    options.contentRoot = content.Root();
+    options.executor = &executor;
+    options.watch.enabled = true;
+    return options;
+}
+
+std::string FileBytes(const char* path) {
+    std::ifstream file(path, std::ios::binary);
+    REQUIRE(file.good());
+    return std::string{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+
+} // namespace
+
+TEST_CASE("render_extract: a reloaded image asset is drawn with a new texture and the old one is let go") {
+    WorldAssetTest::Content content("render-reload-image");
+    content.Add("pic.gradient", "image", "pic/gradient.png", FileBytes(GYO_RENDER_TEST_PNG)).Write();
+    AssetTest::ControlledExecutor executor(AssetTest::ControlledExecutor::Mode::RunNow);
+    const auto options = WatchedOptions(content, executor);
+    auto p = Make(Render(), &options);
+    const auto* registry = std::as_const(p->Buffer()).Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+    REQUIRE(static_cast<bool>(registry->Register<I::PngLoader>()));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{1280, 720}, 1.0F});
+    Camera2dAt(game, 1);
+    R::Sprite sprite;
+    sprite.image = game.ResourceMut<GYO::Engine::WorldAsset::AssetRequests>()->Load<I::ImageData>(GYO::Engine::Asset::AssetId("pic.gradient"));
+    game.Insert(2, sprite);
+    Place(game, 2, 0.0F, 0.0F, 0.0F);
+    const auto drawn = [&]() -> std::optional<R::TextureId> {
+        if (seen.empty() || seen.back().passes.size() != 1 || seen.back().passes[0].draws.size() != 1) return std::nullopt;
+        return seen.back().passes[0].draws[0].texture;
+    };
+    while (!drawn()) Frames(*p);
+    const R::TextureId first = *drawn();
+
+    ReplaceContentFile(content, "pic/gradient.png", FileBytes(GYO_RENDER_TEST_PNG));
+    std::size_t released = 0;
+    while (!drawn() || *drawn() == first) {
+        Frames(*p);
+        released += Count(seen.back().asks, 2);
+    }
+    CHECK_MESSAGE(*drawn() != first, "[re-reload-image] the same Sprite draws the reloaded picture's new texture");
+    Frames(*p);
+    released += Count(seen.back().asks, 2);
+    CHECK_MESSAGE(released == 1, "[re-reload-image-released] the old picture's texture let go once");
+}
+
+// A model without a skin, as an asset: type "model", format "testmodel"; the file's text is the triangle's size.
+// skinned_bar.fbx is skinned, and a skinned mesh is given its vertices each frame, not retained (RD-9).
+struct StaticModelLoader {
+    using Output = GYO::Engine::Model::ModelData;
+    using Settings = AssetTest::TestSettings;
+    using Code = AssetTest::TestLoaderCode;
+    static constexpr std::string_view kTypeName = "model";
+    static constexpr std::array<std::string_view, 1> kFormats{"testmodel"};
+    static constexpr std::size_t kDefaultMaxBytes = 64;
+
+    GYO::Engine::Base::Result<Settings, AssetTest::TestFailure> ParseSettings(std::optional<std::string_view> json) const {
+        return AssetTest::ParseTestSettings(json);
+    }
+    GYO::Engine::Base::Result<Output, AssetTest::TestFailure> Load(std::span<const std::byte> bytes, const Settings&,
+                                                                   GYO::Engine::Asset::LoadContext&) const {
+        return *HeldTriangle(std::stof(AssetTest::BytesText(bytes)));
+    }
+};
+
+TEST_CASE("render_extract: a reloaded model asset is drawn with a new mesh and the old one is let go") {
+    WorldAssetTest::Content content("render-reload-model");
+    content.Add("model.tri", "model", "model/tri.testmodel", std::string("1.0"), std::string("testmodel")).Write();
+    AssetTest::ControlledExecutor executor(AssetTest::ControlledExecutor::Mode::RunNow);
+    const auto options = WatchedOptions(content, executor);
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}), &options);
+    const auto* registry = std::as_const(p->Buffer()).Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+    REQUIRE(static_cast<bool>(registry->Register<StaticModelLoader>()));
+    K::World& game = GameOf(*p);
+    K::World& render = p->World("Render").GetWorld();
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{1280, 720}, 1.0F});
+    game.Insert(1, C::Camera{});
+    game.Insert(1, C::Camera3d{});
+    game.Insert(1, C::CameraTarget{});
+    game.Insert(1, C::Projection{C::PerspectiveProjection{}});
+    game.Insert(1, C::ComputedCamera{});
+    game.Insert(1, C::CameraView{});
+    Place(game, 1, 0.0F, 0.0F, -5.0F);
+    R::Mesh3d mesh;
+    mesh.model = game.ResourceMut<GYO::Engine::WorldAsset::AssetRequests>()->Load<GYO::Engine::Model::ModelData>(GYO::Engine::Asset::AssetId("model.tri"));
+    game.Insert(2, mesh);
+    Place(game, 2, 0.0F, 0.0F, 0.0F);
+    const auto drawnMesh = [&]() -> std::optional<R::MeshId> {
+        for (const R::RenderPass& pass : seen.back().all) {
+            if (const auto* p3 = std::get_if<R::Pass3D>(&pass); p3 != nullptr && p3->draws.size() == 1) return p3->draws[0].mesh;
+        }
+        return std::nullopt;
+    };
+    do {
+        Frames(*p);
+    } while (!drawnMesh());
+    const R::MeshId first = *drawnMesh();
+
+    ReplaceContentFile(content, "model/tri.testmodel", "2.0");
+    std::size_t released = 0;
+    do {
+        Frames(*p);
+        released += MeshAsks(1);
+    } while (!drawnMesh() || *drawnMesh() == first);
+    Frames(*p);
+    released += MeshAsks(1);
+    CHECK_MESSAGE(*drawnMesh() != first, "[re-reload-model] the same Mesh3d draws the reloaded model's new mesh");
+    CHECK_MESSAGE((released == 1 && render.Resource<R::RenderModelMeshes>()->Count() == 1),
+                  "[re-reload-model-released] the old value's mesh let go; one mesh kept");
+}
+
+TEST_CASE("render_extract: a reloaded material file gives the same MeshMaterial3d new parameters; a reloaded shader a new id") {
+    WorldAssetTest::Content content("render-reload-material");
+    RenderTest::LayoutBytes layout;  // no texture; one float4 parameter, tint
+    layout.textures.clear();
+    const RenderTest::VariantBytes variant;
+    const std::vector<std::byte> shaderFile = RenderTest::File(1, layout, &variant, nullptr);
+    const std::string shaderBytes(reinterpret_cast<const char*>(shaderFile.data()), shaderFile.size());
+    content.Add("shader.panel", "shader", "shaders/panel.shader", shaderBytes)
+        .Add("material.panel", "material", "materials/panel.json",
+             std::string(R"({"version": 1, "shader": "shader.panel", "parameters": {"tint": [0.5, 0.25, 1, 1]}})"))
+        .Write();
+    AssetTest::ControlledExecutor executor(AssetTest::ControlledExecutor::Mode::RunNow);
+    const auto options = WatchedOptions(content, executor);
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}), &options);
+    const auto* registry = std::as_const(p->Buffer()).Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+    REQUIRE(static_cast<bool>(registry->Register<R::ShaderLoader>()));
+    REQUIRE(static_cast<bool>(registry->Register<R::MaterialLoader>()));
+    K::World& game = GameOf(*p);
+    K::World& render = p->World("Render").GetWorld();
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{1280, 720}, 1.0F});
+    game.Insert(1, C::Camera{});
+    game.Insert(1, C::Camera3d{});
+    game.Insert(1, C::CameraTarget{});
+    game.Insert(1, C::Projection{C::PerspectiveProjection{}});
+    game.Insert(1, C::ComputedCamera{});
+    game.Insert(1, C::CameraView{});
+    Place(game, 1, 0.0F, 0.0F, -5.0F);
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(2, mesh);
+    Place(game, 2, 0.0F, 0.0F, 0.0F);
+    game.Insert(2, R::MeshMaterial3d{nullptr, game.ResourceMut<GYO::Engine::WorldAsset::AssetRequests>()->Load<R::Material3d>(
+                                                  GYO::Engine::Asset::AssetId("material.panel"))});
+    const auto material = [&]() -> const R::ExtractedMaterial* {
+        const R::Extracted3dItems& extracted = *render.Resource<R::Extracted3dItems>();
+        for (const R::Extracted3dItem& item : extracted.items) {
+            if (item.entity == K::EntityId{2}) return &extracted.materials[item.material];
+        }
+        return nullptr;
+    };
+    const auto tint0 = [&]() {
+        float tint[4]{};
+        std::memcpy(tint, material()->parameters.data(), sizeof tint);
+        return tint[0];
+    };
+    while (material() == nullptr) Frames(*p);
+    REQUIRE(material()->parameters.size() == 16);
+    CHECK(tint0() == 0.5F);
+    const R::ShaderId shader = material()->encoded;
+
+    ReplaceContentFile(content, "materials/panel.json",
+                       std::string(R"({"version": 1, "shader": "shader.panel", "parameters": {"tint": [0.75, 0.25, 1, 1]}})"));
+    while (material() == nullptr || tint0() != 0.75F) Frames(*p);
+    CHECK_MESSAGE(material()->encoded == shader, "[re-reload-material] new parameters; the shader it names did not change: the same id");
+
+    ReplaceContentFile(content, "shaders/panel.shader", shaderBytes);
+    while (material() == nullptr || material()->encoded == shader) Frames(*p);
+    const R::RenderShaders& shaders = *render.Resource<R::RenderShaders>();
+    CHECK_MESSAGE(shaders.DataOf(material()->encoded).has_value(), "[re-reload-shader] the reloaded shader: a new id that stands for it");
+    Frames(*p);
+    CHECK_MESSAGE(!shaders.DataOf(shader).has_value(), "[re-reload-shader-released] the old value's id stands for nothing after a frame");
+}
+
+#endif
