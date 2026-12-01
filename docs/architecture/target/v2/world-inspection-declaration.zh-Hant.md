@@ -1,6 +1,10 @@
 # 事前宣告：維修通道 Module `world_inspection`（`v8-arch-gyo2-maintenance-channel-module`）
 
-更新：2026-12-01（修訂 0）。Owner：Kernel 線（GYO2 主會話開出的任務卡）。**狀態：要使用者定 Q1～Q6（第 12.1 節），之後交動工前核准。核准前不改程式。實作要等 #402 合併（第 10 節）。**
+更新：2026-12-01（修訂 1）。Owner：Kernel 線（GYO2 主會話開出的任務卡）。**狀態：Q1～Q6 已定（全照推薦，HANDOFF `v8-arch-gyo2-world-inspection-q1-q6`）；Q5、Q6 的 Kernel 改動併進 #402（#402 宣告修訂 4），本批沒有第 0 步。等動工前核准；核准前不改程式。實作要等 #402 合併（第 10 節）。**
+
+經過：
+- 修訂 0（eb35b44d）：照卡片寫，Q1～Q6 列 A／B／C 與推薦。
+- **修訂 1（這一份）**：記下使用者的決定（六題照推薦；Q5、Q6 併進 #402）；拿掉第 0 步、估時改成 12.5～19 h；敵對式檢查（Opus／high，脈絡分離）的 blocker 修進來（第 14 節）。
 
 基準：`gyo2` 1895b548。GYO 的檔名與行號照這一版。#402 宣告照 `origin/claude/gyo2-registry-fingerprint` bdd3cb33（修訂 3），#405 研究照 `origin/claude/gyo2-maintenance-channel-research` 583db4ca（修訂 1）。參考實作在 `~/Code/GitHome`：Bevy 6a911653f、flecs 09790b5f7。別家的行號沿用 #405 第 10 節（那一卡的偵察 agent 逐一打開確認，並抽查過）；本卡另外打開確認的，標「本卡確認」。
 
@@ -10,6 +14,7 @@
 - HANDOFF `v8-arch-gyo2-kernel-relationship-q2`（使用者 2026-11-29）。原話：「我說說我的想法，這個東西是外部測試用的話，保存位置就應該和Engine 機制無關，如果什麼都要往Engine裡面塞，就會誕生一堆奇怪的只。如果是那種注入的測試點，其實加也可以，但是必須寫明，同時用Log帶出來，出口入口都是同樣的路徑，不要額外在Engine上開洞。」
 - 批次表 `rebuild-batch-plan.zh-Hant.md:97`（本批）、`:98`（`Plan::declaredEdges` 與 `NonDataflowEdges*` 一起判）。
 - #405 `maintenance-channel-research.zh-Hant.md` 第 7、8、8.1、10 節；#402 `registry-fingerprint-declaration.zh-Hant.md` 第 5.4 節（三個讀取的形狀）。
+- HANDOFF `v8-arch-gyo2-world-inspection-q1-q6`（使用者 2026-12-01，主會話；回主會話清單第 3 項）。原話：「3、5 照推薦」。決定：本宣告第 12.1 節六題照推薦——Q1 A、Q2 A、Q3 B、Q4 A、Q5 A、Q6 A；Q5、Q6 併進 #402（A' 原只定三個讀取，Q6 多一個經使用者點頭）。不是動工前核准。
 
 使用者的核心（動手前寫一句，每一項都拿來對照）：**Module 只當通道——讀 Kernel 對所有人一樣的公開讀取面、整理成資料、經 Log 送出；不在 Engine 開只給某個讀者的洞，不替外面做判讀、hash 與 UI。**
 
@@ -17,14 +22,16 @@
 
 ## 0. 結論先講
 
-| 題 | 推薦 | 一句理由 |
+六題都已定，全照下表的推薦（HANDOFF `v8-arch-gyo2-world-inspection-q1-q6`，原話「3、5 照推薦」）。Q5、Q6 由 #402 做。
+
+| 題 | 已定 | 一句理由 |
 |---|---|---|
 | Q1 出口 | **A 只用 Log** | 合 11-29 原話「用Log帶出來，出口入口同一路徑」；Logging 的輸出端已經給了檔案（JSON lines）、主控台、記憶體三種去處；行程內的讀者直接讀 `FrozenRegistry`。不碰 net |
 | Q2 哪種 build 有 | **A 連不連結就是編譯期的選擇，加執行期選項；不另設 CMake 開關** | 這個 Module 沒有第三方依賴、沒有執行緒；#403 選 CMake 開關的理由（發版會帶三份原生監看與執行緒）在這裡不成立 |
 | Q3 #402 的測試側指紋改經 Module 取資料？ | **B 不改，照 #402 直接讀 `FrozenRegistry`** | Kernel 的測試不依賴上層的 Module（使用者 12-01：機制分層，每層只測自己的） |
-| Q4 送什麼、什麼格式 | **A 一筆紀錄一件事（平的欄位），名字互相參照，`schema` 帶版本** | Logging 的紀錄只有平的欄位；不另發明字串編碼，也不讓 Module 依賴 JSON |
-| Q5 `Plan::declaredEdges`、`NonDataflowEdges*` | **A 是 Scheduler 的內部加上已退場計畫的量測，從 Kernel 拿掉；建議併進 #402** | 出處是 master 遷移計畫的 G1 謂詞（gyo2 已刪那份計畫）；R0 帶入清單當時就列「不帶：dataflow 量測欄位」；Bevy 只公開未展開的 `dependency()` |
-| Q6（本卡新發現）關係表沒有公開讀取 | **A 補 `FrozenRegistry::Relationships()`；建議併進 #402** | 和 #402 補的三樣同一型：兩個元件已公開，配對與 `RelationshipKind` 讀不到；Bevy 公開 `ComponentInfo::relationship_accessor()` |
+| Q4 送什麼、什麼格式 | **A 一筆紀錄一件事（平的欄位），名字互相參照，`schema` 帶版本**（欄位名改叫 `contract`，第 5.3 節） | Logging 的紀錄只有平的欄位；不另發明字串編碼，也不讓 Module 依賴 JSON |
+| Q5 `Plan::declaredEdges`、`NonDataflowEdges*` | **A 是 Scheduler 的內部加上已退場計畫的量測，從 Kernel 拿掉；併進 #402** | 出處是 master 遷移計畫的 G1 謂詞（gyo2 已刪那份計畫）；R0 帶入清單當時就列「不帶：dataflow 量測欄位」；Bevy 只公開未展開的 `dependency()` |
+| Q6（本卡新發現）關係表沒有公開讀取 | **A 補 `FrozenRegistry::Relationships()`；併進 #402** | 和 #402 補的三樣同一型：兩個元件已公開，配對與 `RelationshipKind` 讀不到；Bevy 公開 `ComponentInfo::relationship_accessor()` |
 
 11-29 原則的逐條對照在第 9 節。
 
@@ -32,7 +39,7 @@
 
 作者在開發版的 Object_FPS_PVP 裡想知道：這個 World 到底登記了哪些元件、哪些 System 掛在哪張 schedule 的哪個 stage、誰排在誰前面、為什麼某個 System 多寫了一個 `RangeAllotter`。今天要知道這些，只能在程式裡自己寫一段讀 `World::Types()` 的程式，印出來。
 
-本批做一個作者自己選用的 Module `world_inspection`：在 World 建好時，把整份登記表（之後每次登記表換版也再送一次）和 World 的幾個計數，一筆一筆寫成 Logging 的紀錄。作者接一個 JSON lines 的檔案輸出端，就得到一份機器讀得懂的登記表；工具（之後的編輯器、比對腳本、測試）讀這份資料，自己做排序、比對、hash、畫圖。Module 不判斷什麼是問題，也不算 hash。
+本批做一個作者自己選用的 Module `world_inspection`：在 World 建好時，把整份登記表（之後每次登記表換版也再送一次）和 World 的幾個計數，一筆一筆寫成 Logging 的紀錄。作者接一個 JSON lines 的檔案輸出端，並讓它收 `world_inspection` 的 Debug（輸出端預設最低是 Info，`Logger.hpp:31`、`:42`，所以要加一條 `world_inspection` 前綴的等級），就得到一份機器讀得懂的登記表；工具（之後的編輯器、比對腳本、測試）讀這份資料，自己做排序、比對、hash、畫圖。Module 不判斷什麼是問題，也不算 hash。
 
 不選用的產品不連結它、不呼叫它，什麼都不多。
 
@@ -65,7 +72,7 @@
 ### 3.2 寫 Log 的路
 
 - Logging 的紀錄是平的：文字＋欄位，欄位的值只有整數、浮點、布林、字串（`engine/modules/logging/include/engine/logging/Record.hpp`）；同一筆紀錄的鍵不能重複。
-- `Logging::Enabled(level, category)`（`Write.hpp:35`）：沒有輸出端收時回 false；沒有輸出端收的紀錄不組（LG-7）。
+- `Logging::Enabled(level, category)`（`Write.hpp:35`）：**裝了 Logger** 而沒有輸出端收時回 false，沒有輸出端收的紀錄不組（LG-7）。**沒有裝 Logger 時一律回 true**（`Write.hpp:33-34` 註解；`engine/modules/logging/src/Logger.cpp:327-330`），`Write` 把紀錄寫到 stderr、不看等級（`Logger.cpp:389-398` 的 `WriteWithoutLogger`）。有沒有裝 Logger 用 `Logging::Installed()` 問（`Logger.hpp:136`）。
 - 輸出端：`JsonLinesFileSink`（檔案，每行一筆 JSON）、`ConsoleSink`、`MemorySink`（測試用）。
 - 先例：`world_logging` 是 library_only 的 Module（`config/modules.csv:12`），作者在 World 的 build 裡呼叫 `ForwardKernelDiagnostics(setup)`，它登記一個交換函式「出」，在 World 外用 `Logging::Write` 寫（`engine/modules/world_logging/src/TakeKernelDiagnostics.cpp:53`、`:75`）。
 
@@ -83,9 +90,9 @@
 
 | 面向 | Bevy | flecs | 本批 | 和 Bevy 的衝突點／膠水 |
 |---|---|---|---|---|
-| 資料層 | `ScheduleData`／`AppData`、`WorldSummary`，公開的 serde struct（`bevy_dev_tools/src/schedule_data/serde.rs:21`、`:102`；`inspection/world_summary.rs:37-61`） | json addon 的公開函式（`src/addons/json/serialize_world.c:15-56`） | 沒有公開的 payload struct；Module 內部走讀取面、直接寫紀錄 | Bevy 需要中間 struct，是因為 schedule graph 的 `NodeId` 不穩定、要先換成名字；GYO 的讀取面本來就是穩定的名字與 id（DI-KS 3）。行程內的讀者直接讀 `FrozenRegistry`。膠水 0 |
+| 資料層 | `ScheduleData`／`AppData`、`WorldSummary`，公開的 serde struct（`bevy_dev_tools/src/schedule_data/serde.rs:21`、`:102`；`inspection/world_summary.rs:98`） | json addon 的公開函式（`src/addons/json/serialize_world.c:15-56`） | 沒有公開的 payload struct；Module 內部走讀取面、直接寫紀錄 | Bevy 需要中間 struct，是因為 schedule graph 的 `NodeId` 不穩定、要先換成名字；GYO 的讀取面本來就是穩定的名字與 id（DI-KS 3）。行程內的讀者直接讀 `FrozenRegistry`。膠水 0 |
 | 格式 | serde → RON（檔案）、JSON（BRP），巢狀 | JSON（部分手寫） | Logging 的平欄位紀錄，一筆一件事（Q4） | 巢狀變成多筆、用名字互相參照；要重建巢狀的工具在 Engine 外。Engine 內膠水 0 |
-| 出口 | 檔案（`SerializeSchedulesPlugin`，啟動跑一次，`plugin.rs:41-47`）、`info!` log（`world_summary.rs:229-239`）、BRP（行程內 channel＋選配 HTTP，pull） | HTTP pull（rest）、`ecs_trace`（stats） | 只有 Log（Q1）；檔案由 `JsonLinesFileSink` 給 | 沒有 pull，不能即時問。檔案、log 兩個出口對得上 Bevy 的 dev_tools；BRP 那一層沒有對應 |
+| 出口 | 檔案（`SerializeSchedulesPlugin`，啟動跑一次，`plugin.rs:59` 起的 `build`）、`info!` log（`world_summary.rs:229-239`）、BRP（行程內 channel＋選配 HTTP，pull） | HTTP pull（rest）、`ecs_trace`（stats） | 只有 Log（Q1）；檔案由 `JsonLinesFileSink` 給 | 沒有 pull，不能即時問。檔案、log 兩個出口對得上 Bevy 的 dev_tools；BRP 那一層沒有對應 |
 | 時機 | dev_tools：啟動一次；BRP：被問時；`ScheduleBuilt` observer 快取（`bevy_remote/src/lib.rs:2041-2057`） | 每幀（stats）、被問時（rest） | World 建好時一次；之後登記表換版才再送（Q4、第 5.4 節） | 和 BRP 的 `ScheduleBuilt` 快取同一個觸發點（建好就記） |
 | 哪個 build 有 | 另一個 crate＋feature，不在 `default`（`bevy/Cargo.toml:413`、`:139`） | 預設編入，`ECS_IMPORT` 才啟用；`FLECS_NO_REST` | library_only Module：連結才有，呼叫才啟用（Q2） | 同一個意思（「有」和「開」分開），不另設 CMake 開關。膠水 0 |
 | 讀公開還是 private | 只讀公開（BRP、dev_tools） | 大量讀 private（`rest.c:1614-1826` 等） | 只讀公開；缺的回 Kernel 補讀取（Q5、Q6），不讀 private | 和 Bevy 一致 |
@@ -109,27 +116,24 @@ inline constexpr std::string_view kCategory = "world_inspection";
 
 struct InspectOptions final {
     Logging::Level level = Logging::Level::Debug;
-    // 0: the World section goes only with each registry snapshot.
-    // N: it also goes after every N-th round of the World.
-    std::uint32_t worldEveryRounds = 0;
 };
 
 // In the World's build. Registers a prepare function (the first snapshot) and an
-// exchange function "out" (a new registry snapshot when FrozenRegistry::Version()
-// changed; the World section every worldEveryRounds rounds). Both always succeed.
+// exchange function "out" (a new snapshot when FrozenRegistry::Version() differs
+// from the version last sent). Both always succeed.
 // Nothing is registered in the Registry.
 void Inspect(Orchestration::WorldSetup& setup, InspectOptions options = {});
 
 } // namespace GYO::Engine::WorldInspection
 ```
 
-- 開關兩層：要不要編進去＝產品連不連結（Q2）；要不要送＝作者呼不呼叫 `Inspect`，以及輸出端收不收 `world_inspection` 這個 category。沒有輸出端收時，Module 只比對版本，不走讀取面、不組紀錄。
+- 開關兩層：要不要編進去＝產品連不連結（Q2）；要不要送＝作者呼不呼叫 `Inspect`，以及輸出端收不收 `world_inspection` 這個 category。沒有輸出端收、或沒有裝 Logger 時，Module 只比對版本，不走讀取面、不組紀錄（第 5.4 節）。
 
-### 5.2 出口（Q1 推薦 A）
+### 5.2 出口（Q1 已定 A）
 
 只有 Logging 的入口 ④（`Logging::Write`）：`Prepare` 與「出」都在任何 Run 之外，屬「World 外的程式」；不是 System 裡的警告，所以不走 ①（LG-1）。不新增入口（RC-L8 不觸發）。紀錄的 `world` 欄帶 World 的名字（`Entry::world`）。
 
-### 5.3 送什麼、什麼格式（Q4 推薦 A）
+### 5.3 送什麼、什麼格式（Q4 已定 A）
 
 **送什麼**：`FrozenRegistry` 的每一個公開讀取（含 #402 補的三樣、Q6 的 `Relationships()`），加上第 3.1 節列的 World 計數與 `KernelSettings`。不送：
 - 元件與 Resource 的值、訊息的內容：要型別，Module 不認得型別；要看值是作者的事（他知道型別）。
@@ -137,7 +141,13 @@ void Inspect(Orchestration::WorldSetup& setup, InspectOptions options = {});
 - Kernel 的診斷紀錄：一個 World 一個取走的人（LG-1），那是 `world_logging` 的；Module 只送計數。
 - owner 名單的順序：A' 定了不補；每筆紀錄照樣帶 `owner` 字串。
 
-**格式（Data Contract 草稿；最終文字合併前核准）**：一筆紀錄寫一件事，欄位都是平的。每筆的 category 是 `world_inspection`、文字是 section 名，共同欄位 `schema`（這份格式的版本，從 1 起）、`version`（`FrozenRegistry::Version()`）、`n`（這一份快照裡的序號，從 0 連續）。互相參照用名字；定義 id 的那一筆另帶 `id`，給要對 id 的工具用。
+**格式（Data Contract 草稿；最終文字合併前核准）**：一筆紀錄寫一件事，欄位都是平的。每筆的 category 是 `world_inspection`、文字是 section 名，共同欄位 `contract`（這份格式的版本，從 1 起；不叫 `schema`，避免和 JSON lines 外層的 `schema` 同名，`JsonLines.hpp:12-16`）、`version`（`FrozenRegistry::Version()`）、`n`（這一份快照裡的序號，從 0 連續）。定義 id 的那一筆另帶 `id`，給要對 id 的工具用。
+
+參照的規則（敵對式檢查 S1）：名字只在它唯一的範圍內拿來參照。
+- System 用 `seq`（`RegistrationSeq`）參照，不用名字：墓碑會把名字讓出來（`Registry.cpp:598-599`），名字可能同時對到墓碑和活著的 System。
+- hook 用它在 `Hooks()` 裡的序號參照（hook 的名字沒有重複檢查）。
+- set 與同步點的名字只在一張 schedule 內唯一（`Registry.cpp:582-585`）：`set`、`set_order`、`set_condition`、`sync_point` 都帶 `schedule`。
+- 元件、Resource、訊息、事件、effect、具名集合、observer 的名字在登記表裡唯一，照名字參照。
 
 | section | 一筆是什麼 | 欄位（草稿） |
 |---|---|---|
@@ -150,31 +160,33 @@ void Inspect(Orchestration::WorldSetup& setup, InspectOptions options = {});
 | `named_set`／`named_set_member` | `NamedSets()`（#402）與 `SetMembers()` | `id`、`name`、`owner`／`set`、`component` |
 | `allotter` | `Allotter()`（#402） | `resource`（沒有宣告時不寫這一筆） |
 | `relationship` | `Relationships()`（Q6） | `source`、`target`、`on_target_despawn`、`sources` |
-| `schedule`／`schedule_stage`／`sync_point` | `Schedules()` | `name`、`owner`、`extract`、`executor`、`hook_round_limit`（沒宣告不寫）／`schedule`、`index`、`name`／`SyncPointOptions` 的欄位 |
-| `set`／`set_order`／`set_condition` | `Sets()` | `name`、`owner`／`set`、`relation`（`before`／`after`）、`name`／`set`、`identity` |
+| `schedule`／`schedule_stage`／`sync_point` | `Schedules()` | `name`、`owner`、`extract`、`executor`、`hook_round_limit`（沒宣告不寫）／`schedule`、`index`、`name`／`schedule` 加 `SyncPointOptions` 的欄位 |
+| `set`／`set_order`／`set_condition` | `Sets()` | `schedule`、`name`、`owner`／`schedule`、`set`、`relation`（`before`／`after`）、`name`／`schedule`、`set`、`identity` |
 | `system`／`system_effect` | `Systems()`（含墓碑） | `seq`、`name`、`owner`、`source`、`removed`、`AccessSet` 的旗標／`system`、`effect` |
 | `access` | System、hook、observer 的 `AccessSet` 的每一項 | `holder_kind`（`system`／`hook`／`observer`）、`holder`、`mode`（`read`、`write`、`membership`、`deferred_write`、`deferred_insert`、`set_read`、`extract_read`、`annotated_write`）、`kind`、`name`；`extract_read` 帶 `id` 與 `source_world`（`ExtractFrom()`），名字由工具對那個 World 的快照查 |
 | `mount`／`mount_order`／`mount_set`／`mount_condition` | `SystemInfo::mounts` | `system`、`index`、`schedule`、`stage`／`system`、`mount`、`relation`、`name`／`system`、`mount`、`set`／`system`、`mount`、`identity` |
-| `hook`、`observer`、`initial_value` | `Hooks()`、`Observers()`、`InitialValues()` | 各自的名字、觸發、對象、`owner`、`source` |
+| `hook`、`observer`、`initial_value` | `Hooks()`、`Observers()`、`InitialValues()` | `hook`：`index`、`name`、`trigger`、`component`、`owner`、`source`；`observer`：`name`、`trigger`、對象、`owner`、`source`；`initial_value`：`target`、`request`、`owner`、`source`（`InitialValueInfo` 沒有名字，`Registry.hpp:621-626`） |
 | `plan`／`plan_step` | `Plans()` | `schedule`、`steps`、`hook_round_limit`／`schedule`、`index`、`kind`、`name` |
 | `order_edge` | `OrderGraph(schedule)` | `schedule`、`first`、`second`、`source` |
 | `tie_break` | `TieBreaks()` | `schedule`、`first`、`second` |
-| `world` | World 的計數 | `state`、`has_run`、`dynamic_insert`、`entities`、`stamp`、`sync_epoch`、`dropped_missing_entity`、`rejected_spawns`、`rejected_relationships`、`access_verification`、`break_on_kernel_error`、`hook_round_limit` |
+| `world` | World 的計數 | `state`、`has_run`、`dynamic_insert`、`entities`、`stamp`、`sync_epoch`、`dropped_missing_entity`、`rejected_spawns`、`rejected_relationships`、`access_verification`、`break_on_kernel_error`、`hook_round_limit`（這三個來自 `KernelSettings`；World 裡沒有這個 Resource 時寫 `kernel_settings=false`、三個欄位不寫） |
 | `end` | 一份快照的結尾 | `kind`、`records`（這份快照的筆數，含頭尾） |
 
 - 順序：section 照上表；同一 section 照讀取面給的順序（登記順序，DI-KS 3）。Module 不排序。
-- `begin`／`end` 與 `n`：Logger 的佇列滿時會照設計丟行（LG-6），讀者用 `n` 是否連續、`records` 對不對，就知道這一份完整不完整。
+- `begin`／`end` 與 `n`：`JsonLinesFileSink` 的佇列滿時會照設計丟行（`JsonLinesFileSink.hpp:17-19`；LG-6），讀者用 `n` 是否連續、`records` 對不對，就知道這一份完整不完整。
+- 會隨平台與建置機器變的欄位（敵對式檢查 B2）：`source` 是 Kernel 給的 `file:line`，檔名是建置機器上的路徑（`Registry.cpp:201-202`），Windows 用反斜線；`size`、`align` 對含標準庫型別的元件隨平台變。Module 照 Kernel 給的原樣送（不改寫、不判讀），比對時由讀者正規化。Data Contract 把這三個欄位標成「平台相關」。
 - 欄位名是小寫加底線（logging 宣告 5.12）。
 
 ### 5.4 時機
 
 - `Prepare`：送一份 `registry` 快照，接著一份 `world`。
-- 「出」：`Types().Version()` 和上一次送的不同時（動態插入的之後一輪成功 `BuildPlans`），再送一份 `registry`＋`world`；`worldEveryRounds > 0` 時，每 N 輪另送一份 `world`。
+- 「出」：`Types().Version()` 和「上一次真的送出的版本」不同時，再送一份 `registry`＋`world`。動態插入在呼叫當下就跑 `BuildPlans`（`engine/orchestration/src/Product.cpp:1139`），所以新版本在下一次「出」送出。
 - 每次都在同一個呼叫裡讀完、寫完，不留 span 或指標（P8）。
 - `ReplaceWorld` 之後，新 World 的 build 再跑一次，新的 `Prepare` 送新的一份。
-- 先問 `Logging::Enabled(level, kCategory)`；false 時不讀。
+- 送之前先問：`Logging::Installed()` 為 false（沒有裝 Logger）時不讀、不寫；`Logging::Enabled(level, kCategory)` 為 false 時不讀、不寫。理由：沒有 Logger 時 Logging 的規則是每筆寫 stderr、不看等級（第 3.2 節），整份登記表（上千筆 Debug）倒進 stderr 不是作者要的；要看就裝 Logger、接輸出端。
+- 「上一次送的版本」只在真的送出之後更新（敵對式檢查 S2）。輸出端在執行中才打開（`SetLevel`，`Logger.hpp:122-123`），下一次「出」就補送目前這一版，不必等登記表再換版。
 
-### 5.5 Q5：`Plan::declaredEdges` 與 `NonDataflowEdges*`（推薦 A，併進 #402）
+### 5.5 Q5：`Plan::declaredEdges` 與 `NonDataflowEdges*`（已定 A，併進 #402）
 
 它們是什麼：Scheduler 在解析順序時，把 before／after 展開成 System 對（含跨 stage 的），並依「遷移計畫的定義」判斷每條邊是不是資料流邊（`Plan.hpp:46-75` 的註解；`Scheduler.cpp:255-269`）。
 
@@ -186,16 +198,16 @@ void Inspect(Orchestration::WorldSetup& setup, InspectOptions options = {});
 和讀取面重疊的部分：
 - 宣告本身（未展開）已經公開：`SystemInfo::mounts` 的 `before`／`after`／`sets`、`SetInfo` 的 before／after。這對應 Bevy 公開的 `ScheduleGraph::dependency()`、`hierarchy()`（本卡確認：`bevy_ecs/src/schedule/schedule.rs:841`、`:849`）。
 - 解析後的順序已經公開：`OrderGraph(schedule)`，同 stage 的宣告邊標 `OrderSource::Declared`。
-- Bevy 的展開後依賴（flattened）只傳給建 schedule 的 pass，沒有公開的 getter（本卡確認：`schedule.rs:3030` 是 pass 的參數；`grep -n 'pub fn .*flatten' schedule.rs` 零命中，正例 `pub fn dependency` 命中 `:849`）。Bevy 沒有「資料流邊」的分類。
+- Bevy 的 `ScheduleGraph` 沒有交出展開後的依賴（`grep -n 'pub fn .*flatten' schedule.rs` 零命中，正例 `pub fn dependency` 命中 `:849`）；展開的工具是公開的（`DagGroups::flatten`，`bevy_ecs/src/schedule/graph/dag.rs:572`），由要的人自己展開。Bevy 沒有「資料流邊」的分類。
 
 選項：
-- **A. 不是讀取面：拿掉 `declaredEdges`、`DeclaredEdge`、`NonDataflowEdges()`、`NonDataflowEdgesExtended()`（推薦）。** 展開後的 System 對是 Scheduler 建 Plan 的中間結果；資料流的分類是一份已退場計畫的判準（判讀，屬工具）。要這個比例的工具，從 mounts、`SetInfo`、`OrderGraph`、`AccessSet`（都在 Module 的輸出裡）自己算。Scheduler 少掉 `edges_`、`declaredPairs_` 與分類那段（約 20 行），`Plan.hpp` 少一個 struct 與兩個函式；兩個測試的那幾行刪掉。和 Bevy 一致。代價：之後真的要「跨 stage 的宣告對」，工具要自己展開 set（重寫一份展開規則）。
+- **A. 不是讀取面：拿掉 `declaredEdges`、`DeclaredEdge`、`NonDataflowEdges()`、`NonDataflowEdgesExtended()`（推薦，已定）。** 展開後的 System 對是 Scheduler 建 Plan 的中間結果；資料流的分類是一份已退場計畫的判準（判讀，屬工具）。要這個比例的工具，從 mounts、`SetInfo`、`OrderGraph`、`AccessSet`（都在 Module 的輸出裡）自己算。Scheduler 少掉 `edges_`、`declaredPairs_` 與分類那段（約 20 行），`Plan.hpp` 少一個 struct 與兩個函式；兩個測試的那幾行刪掉。和 Bevy 一致。代價：之後真的要「跨 stage 的宣告對」，工具要自己照 mounts 與 set 展開（Bevy 也是讀者自己用 `flatten` 展開）。
 - B. 留邊、拿掉分類：`declaredEdges` 只留 `from`／`to`，當讀取面；`dataflow` 兩個旗標與兩個函式拿掉。代價：和 `OrderGraph` 的 `Declared` 邊大半重疊，同一件事兩個入口；跨 stage 的那幾對不影響 Plan，讀者不明。
 - C. 原樣留下，當讀取面，Module 照送。代價：Kernel 裡留著一份已退場計畫的判準（「是不是資料流邊」由 Kernel 定義），和 A'「判讀在 Engine 外」、R0 的「不帶」都不合。
 
-落點：推薦**併進 #402**（同一條功能線、同一批檔：`Plan.hpp`、`Registry.cpp`、kernel 的突變清單；#402 已經拿掉 `ExportPlans()`，就是它的另一個讀者）。#402 不收的話，放本批第 0 步。由主會話和 #402 卡協調。
+落點：**已定併進 #402**（HANDOFF `v8-arch-gyo2-world-inspection-q1-q6`；#402 宣告修訂 4 處理）。理由：同一條功能線、同一批檔（`Plan.hpp`、`Registry.cpp`、kernel 的突變清單）；#402 已經拿掉 `ExportPlans()`，就是它的另一個讀者。本批不動 Kernel。
 
-### 5.6 Q6（本卡新發現）：關係表沒有公開讀取（推薦 A，併進 #402）
+### 5.6 Q6（本卡新發現）：關係表沒有公開讀取（已定 A，併進 #402）
 
 照 #405 第 10.6 節第 2 點，逐項對了 Module 要讀的東西和 `RegistryData`（`detail/RegistryData.hpp:158-200`）：
 - 有讀取的：元件、Resource、訊息、事件、schedule、set、System、hook、observer、初始值、Plan、平手、順序圖、集合成員。
@@ -206,27 +218,27 @@ void Inspect(Orchestration::WorldSetup& setup, InspectOptions options = {});
 - **關係表 `relationships`（`RegistryData.hpp:190`，`RelationshipRecord{source, target, kind, ops}`，`:130-135`）：沒有公開讀取。** 它的兩個元件（`R` 與 `RelationshipTarget<R>`）在 `Components()` 裡看得到，但「哪兩個元件是一對」「目標被刪時做什麼（`OnTargetDespawn`）」「一個目標幾個來源（`SourcesPerTarget`）」讀不到（`Relationship.hpp:60-68`）。這三樣決定 despawn 與套用的行為（DI-KS 32、34），是登記表的內容。#402 和 #405 只對了指紋讀的欄位，指紋本來就不收關係表（使用者 11-29 #387 Q2 B），所以沒列到。
 
 選項：
-- **A. 補 `FrozenRegistry::Relationships()`（推薦）。** 形狀照 #402 第 5.4 節的寫法：`struct RelationshipInfo { ComponentId source; ComponentId target; OnTargetDespawn onTargetDespawn; SourcesPerTarget sources; }`，照關係表的順序（DI-KS 34 的套用順序），Kernel 的 `ChildOf` 是第一筆；`std::span<const RelationshipInfo> Relationships() const noexcept`；`BuildPlans` 成功時和其他 `*Info` 一起重建。owner 不另放（兩個元件的 `ColumnInfo::owner` 已有）。約 15 行＋一案（`DI-KS 25: …relationships…`）＋1～2 隻突變。別家：Bevy 公開 `ComponentInfo::relationship_accessor()`（本卡確認：`bevy_ecs/src/component/info.rs:147`）。對 11-29 原則：和 #402 補的三樣同一型，對所有讀者一樣，不是替測試開洞。
+- **A. 補 `FrozenRegistry::Relationships()`（推薦，已定）。** 形狀照 #402 第 5.4 節的寫法：`struct RelationshipInfo { ComponentId source; ComponentId target; OnTargetDespawn onTargetDespawn; SourcesPerTarget sources; }`，照關係表的順序（DI-KS 34 的套用順序），Kernel 的 `ChildOf` 是第一筆；`std::span<const RelationshipInfo> Relationships() const noexcept`；`BuildPlans` 成功時和其他 `*Info` 一起重建。owner 不另放（兩個元件的 `ColumnInfo::owner` 已有）。約 15 行＋一案（`DI-KS 25: …relationships…`）＋1～2 隻突變。別家：Bevy 公開 `ComponentInfo::relationship_accessor()`（本卡確認：`bevy_ecs/src/component/info.rs:147`）。對 11-29 原則：和 #402 補的三樣同一型，對所有讀者一樣，不是替測試開洞。
 - B. 不補；Module 只把兩個元件當一般元件送。代價：讀取面在這裡不完整，工具看不出哪些元件是關係、刪目標時會連帶刪什麼；這正是 #405 第 5 節講的技術債起點。
 - C. Module 從名字推（`RelationshipKind` 的 `source`／`target` 名字就是兩個元件的名字）。代價：推得出配對，推不出 `onTargetDespawn` 與 `sources`；靠命名的慣例去猜登記表的內容，等於讓 Module 依賴一個沒寫成契約的形。
 
-落點：同 Q5，推薦併進 #402 的第 0 步（同一個 `Registry.hpp` 的讀取面、同一批 `[rf-…]` 案例的寫法）；A' 定的是「三個讀取」，多一個要使用者點頭，所以列成題目。
+落點：同 Q5，**已定併進 #402**（同一個 `Registry.hpp` 的讀取面、同一批 `[rf-…]` 案例的寫法；形狀與名字由 #402 修訂 4 定，上面的形狀是本卡的建議）。A' 定的是「三個讀取」，多一個經使用者點頭（HANDOFF `v8-arch-gyo2-world-inspection-q1-q6`）。
 
-### 5.7 Q3：#402 的測試側指紋要不要經這個 Module（推薦 B）
+### 5.7 Q3：#402 的測試側指紋要不要經這個 Module（已定 B）
 
 - A. 經 Module：測試裝 `MemorySink`、呼叫 `Inspect`、從紀錄重建再算指紋。少寫一份走讀取面的程式。代價：Kernel 的測試（`tests/common/kernel`）依賴上層的 Module 與 Logging，方向反了；Module 的格式一改，Kernel 的 golden 跟著動；Module 的錯會變成 Kernel 測試的錯。
-- **B. 不經 Module，照 #402 第 5.1 節直接讀 `FrozenRegistry`（推薦）。** Kernel 的決定性（R-1、D-1）由 Kernel 層的測試守；Module 只測自己的（第 7 節）。符合使用者 12-01 的分層原則（P10）。Bevy 的對照：`bevy_ecs` 自己的測試不用 `bevy_dev_tools`。
+- **B. 不經 Module，照 #402 第 5.1 節直接讀 `FrozenRegistry`（推薦，已定）。** Kernel 的決定性（R-1、D-1）由 Kernel 層的測試守；Module 只測自己的（第 7 節）。符合使用者 12-01 的分層原則（P10）。Bevy 的對照：`bevy_ecs` 自己的測試不用 `bevy_dev_tools`。
 - C. 中間抽一層共用的資料層，指紋與 Module 都讀它。代價：多一個單位，Kernel 測試仍然依賴它；兩個讀者的需要不同（指紋要全部欄位的位元組，Module 要名字與平欄位）。
 
-### 5.8 Q1、Q2 的選項
+### 5.8 Q1、Q2 的選項（已定：Q1 A、Q2 A）
 
 **Q1 出口**
-- **A. 只用 Log（推薦）。** 去處由輸出端決定：檔案（`JsonLinesFileSink`，機器讀得懂，相當於 Bevy 的 `app_data.ron`）、主控台、`MemorySink`。行程內要結構化資料的讀者（作者自寫的除錯面板、測試）本來就能直接讀 `FrozenRegistry`，不必經 Module。不碰 net。代價：不能在遊戲跑著時從外面即時問；登記表只在換版時送。
+- **A. 只用 Log（推薦，已定）。** 去處由輸出端決定：檔案（`JsonLinesFileSink`，機器讀得懂，相當於 Bevy 的 `app_data.ron`）、主控台、`MemorySink`。行程內要結構化資料的讀者（作者自寫的除錯面板、測試）本來就能直接讀 `FrozenRegistry`，不必經 Module。不碰 net。代價：不能在遊戲跑著時從外面即時問；登記表只在換版時送。
 - B. Log＋公開的資料值（Bevy `ScheduleData::from_schedule` 的形）：Module 另外交出一個 struct。代價：多一個出口；它交出的東西和 `FrozenRegistry` 是同一份資料的第二個入口。
 - C. Log＋遠端查詢（BRP 的形）：開一個 socket 收請求、回資料。代價：碰 net 與 OS 的 socket；多一個從外面進到跑著的 World 的入口，要定執行緒與時機（Bevy 在 `RemoteLast` 拿 World 的獨佔存取，`bevy_remote/src/lib.rs:1984-2010`）、安全（Bevy 只綁 127.0.0.1、沒有認證；flecs 預設 0.0.0.0）；GYO 現在沒有會連進來的工具。Bevy 自己也把 HTTP 放在另一個 plugin（`RemoteHttpPlugin`，`bevy_remote/src/http.rs:240-241`），要做的話是另一個 Module、另一批。
 
 **Q2 哪種 build 有**
-- **A. 連結就是編譯期的選擇，加執行期選項；不另設 CMake 開關（推薦）。** `library_only` 的 Module 不連結就不在執行檔裡（第 3.4 節）；產品要只在開發組態用，在自己的 CMake 照組態連結、照命令列呼叫 `Inspect`。和 flecs「編入≠啟用」、Bevy「另一個 crate」同一個意思。和 #403 Q-B3-2 的差別：那裡選 CMake 開關，理由是「發版會帶三份原生監看程式與它們的執行緒」（HANDOFF `-render-b3-q2`）；本 Module 只有走讀取面、寫紀錄的程式，沒有依賴、沒有執行緒，不連結就是零。代價：沒有一個全域的「發版一定沒有它」的開關，靠產品自己的連結清單（審查看）。
+- **A. 連結就是編譯期的選擇，加執行期選項；不另設 CMake 開關（推薦，已定）。** `library_only` 的 Module 不連結就不在執行檔裡（第 3.4 節）；產品要只在開發組態用，在自己的 CMake 照組態連結、照命令列呼叫 `Inspect`。和 flecs「編入≠啟用」、Bevy「另一個 crate」同一個意思。和 #403 Q-B3-2 的差別：那裡選 CMake 開關，理由是「發版會帶三份原生監看程式與它們的執行緒」（HANDOFF `-render-b3-q2`）；本 Module 只有走讀取面、寫紀錄的程式，沒有依賴、沒有執行緒，不連結就是零。代價：沒有一個全域的「發版一定沒有它」的開關，靠產品自己的連結清單（審查看）；產品照組態決定連不連結時，呼叫 `Inspect` 的那段程式也要由產品自己隔開（自己的巨集或只在開發組態編的檔），否則不連結的組態會連結失敗——B 由 Engine 的替身承擔的這件事，在 A 移到產品端。
 - B. CMake 開關（例 `GYO_WORLD_INSPECTION`，同 `GYO_FILE_WATCH` 的形）＋執行期選項。代價：開關關著時 `Inspect` 要有回報做不到的替身；多一組關著的建置要測；換來的「全域關掉」在 A 用連結清單就做得到。
 - C. 只在 debug build 有（看 `NDEBUG` 或組態）。代價：替作者決定（AGENTS §1-10）；#403 Q-B3-2 同樣的 C 被排除。
 
@@ -235,11 +247,11 @@ void Inspect(Orchestration::WorldSetup& setup, InspectOptions options = {});
 | 條 | 內容 | 守法 |
 |---|---|---|
 | WI-1 只讀公開面 | Module 只用 Kernel 與編排層的公開介面；缺的回 Kernel 補讀取，不讀 private | 編譯器（`FrozenRegistry::data_` 是 private，Module 不是 friend）；設計審查。不加掃描守衛（P9） |
-| WI-2 不改 World 與登記表 | 不登記任何東西，只在 Run 之外讀；用不用它，登記表的內容、Plan、權威的 consistency fingerprint、`World::Summary` 都一樣 | 測試：同一組登記，用與不用，比 `Systems()`／`Plans()` 等的內容與跑 N 幀後的 `Summary` |
-| WI-3 出口只有 Logging ④ | 不新增日誌入口；沒有輸出端收時不讀登記表 | 測試（有收／不收的輸出端）；不收時不讀的部分由審查看（沒有不加測試用 API 的可觀察面） |
-| WI-4 決定性 | 同一組登記，在三個平台得到同樣的紀錄序列（不算 Logger 加的時間） | L1 三平台的 golden（測試把紀錄正規化後算 SHA-256，hash 在測試裡） |
+| WI-2 不改 World 與登記表 | 不登記任何東西，只在 Run 之外讀；用不用它，登記表的內容、Plan、`World::Summary` 都一樣 | 測試：同一組登記，用與不用，比 `Systems()`／`Plans()` 等的內容與跑 N 幀後的 `Summary`（只比 Kernel 的讀取面，不拉權威 Module 進來，P10） |
+| WI-3 出口只有 Logging ④ | 不新增日誌入口；沒有裝 Logger、或沒有輸出端收時，不讀登記表、不寫 | 測試：有收／不收的輸出端；沒有裝 Logger 時 stderr 沒有 `world_inspection` 的行（照 `SilentProbe` 的形抓 stderr）；不讀的部分由審查看 |
+| WI-4 決定性 | 同一組登記，在三個平台得到同樣的紀錄序列；不算 Logger 加的時間與第 5.3 節標成「平台相關」的欄位（`source` 只留檔名的最後一段與行號，`size`、`align` 不算） | L1 三平台的 golden（測試用固定寬度的型別登記，把紀錄正規化後算 SHA-256，hash 在測試裡） |
 | WI-5 完整性可判 | 每份快照有 `begin`／`end`，`n` 連續，`records` 等於筆數 | 測試 |
-| WI-6 Data Contract | 第 5.3 節的 section 與欄位；改了就升 `schema` | 測試逐 section 對讀取面；審查 |
+| WI-6 Data Contract | 第 5.3 節的 section、欄位與參照規則；改了就升 `contract` | 測試逐 section 對讀取面；審查 |
 
 Module 只當通道：不排序、不判讀、不算 hash、沒有 UI（P3、P4）。
 
@@ -248,24 +260,25 @@ Module 只當通道：不排序、不判讀、不算 hash、沒有 UI（P3、P4�
 - 目錄 `tests/common/world_inspection/`，ctest 標籤 `cpu`（L1 跑）。
 - 案例（名字以條號開頭）：
   - WI-6：一個登記了每種東西（含 effect、具名集合、配發器、關係、extract 讀取）的 World，每個 section 的筆數等於對應讀取的大小，名字與 owner 對得上。
-  - 版本：動態插入的之後一輪成功後，再送一份、`version` 加一；版本沒變的輪不送。
+  - 版本：動態插入之後的下一次「出」再送一份、`version` 加一；版本沒變的輪不送。
+  - 執行中才打開：輸出端先關（`SetLevel`）、期間版本變了，打開後的下一次「出」補送目前這一版（S2）。
+  - 參照：墓碑與同名的新 System、兩張 schedule 同名的 set，紀錄各自對得到（S1）。
   - WI-5：頭尾、`n`、`records`。
-  - `worldEveryRounds`：0 只跟快照；3 每三輪一份。
   - WI-2：用與不用的比較。
-  - WI-3：輸出端不收 `world_inspection` 時沒有紀錄；收別的 category 不受影響。
+  - WI-3：輸出端不收 `world_inspection` 時沒有紀錄；收別的 category 不受影響；沒有裝 Logger 時 stderr 沒有本 Module 的行。
   - WI-4：golden。
-- 突變（前綴 `wi-`，清單 `tests/common/world_inspection/mutations.json`）：拿掉一個 section、owner 寫錯欄、版本變了不再送、`records` 少算、`worldEveryRounds` 差一。實作時照程式定 `find`，每隻要被上面的案例殺。
-- Q5 A 與 Q6 A 如果放在本批第 0 步：照 #402 第 7、8 節的寫法做改判定的檢證（刪掉的兩段測試守的性質、是否另有判定守著）與 `rf-` 同型的突變。
+- 突變（前綴 `wi-`，清單 `tests/common/world_inspection/mutations.json`）：拿掉一個 section、owner 寫錯欄、版本變了不再送、`records` 少算、沒送出也更新「上次送的版本」、System 改用名字參照、不問 `Installed()`。實作時照程式定 `find`，每隻要被上面的案例殺。
+- Q5、Q6 的 Kernel 改動與它們的判定、突變、改判定的檢證都在 #402（修訂 4），本批不做。
 
 ## 8. DI／RC 與文件
 
 - 新增 Module 頁 `docs/architecture/target/v2/world-inspection.zh-Hant.md`（WI-1～WI-6、Data Contract 全表）。
-- kernel 頁 DI-KS 25：Q6 A 補「關係表（`Relationships()`）」；Q5 A 不必改（DI-KS 25 沒有列 `declaredEdges`）；`scheduler.zh-Hant.md:30`、`:33` 兩列是舊 target 頁，照慣例不改寫。這些跟著落點走（併進 #402 就由 #402 改）。
-- logging 頁 LG-1：不改條文。是否在 ④ 的使用者例子補一句「選用的 `world_inspection` 從交換函式寫」，合併前核准時看。
+- kernel 頁 DI-KS 25：Q6 A 補「關係表（`Relationships()`）」；Q5 A 不必改（DI-KS 25 沒有列 `declaredEdges`）；`scheduler.zh-Hant.md:30`、`:33` 兩列是舊 target 頁，照慣例不改寫。這些都由 #402 改（Q5、Q6 已定併進 #402）。
+- logging 頁 LG-1：**動工前核准的一項**（敵對式檢查 S3）——本卡判本 Module 走 ④、不是新入口：它不是 Message（①）、不取 Kernel 的診斷紀錄（②），是 World 外的程式（`Prepare`、「出」都在任何 Run 之外）直接寫一筆。可能的反讀法：它是「Engine 的 Module 讀健康的 World 再從交換函式寫」，和 ② 同型，可以讀成「World 健康時」的第三條路（RC-L8，`logging.zh-Hant.md:85`）。核准時請確認：照本卡判（④，LG-1 條文不改；合併前在 ④ 的例子補一句）；若判為新入口，就是 LG-1 的變更，本批先停。
 - `config/modules.csv` 一列；dev_log 和實作同一個變更；HANDOFF 由主會話記。
 - RC：不改。
 
-## 9. 對照使用者 11-29 的原則（以推薦的組合為準）
+## 9. 對照使用者 11-29 的原則（以已定的組合為準）
 
 | 原話 | 本批怎麼對 |
 |---|---|
@@ -277,20 +290,19 @@ Module 只當通道：不排序、不判讀、不算 hash、沒有 UI（P3、P4�
 
 ## 10. 依賴與協調
 
-- **實作要等 #402 合併**：Module 讀 `Effects()`、`NamedSets()`、`Allotter()`（#402 第 5.4 節），合併前它們不存在。Q5、Q6 若併進 #402，也一起等。
-- #402（local_0b2c512e，等動工前核准）：Q5、Q6 的落點。推薦併進 #402 第 0 步；要改 #402 的宣告（修訂 4），由主會話協調。不併的話，本批多一個第 0 步（第 11 節）。
+- **實作要等 #402 合併**：Module 讀 `Effects()`、`NamedSets()`、`Allotter()`（#402 第 5.4 節）與 `Relationships()`（Q6，#402 修訂 4），合併前它們不存在。
+- #402（local_0b2c512e）：Q5、Q6 已定併進 #402，由 #402 卡在宣告修訂 4 處理。本批讀 #402 補的四個讀取（`Effects()`、`NamedSets()`、`Allotter()`、`Relationships()`）；名字與形狀以 #402 合併的版本為準，Data Contract 的欄位照它調。
 - #403（B3）：只借 Q-B3-2 的比較，不碰同一批檔。
 - #394：動 `config/modules.csv`，本批也加一列；動工時先 `git fetch`＋`merge` 跟上 `gyo2`，再看一次。
 - `world_logging`、logging：不改程式。
-- net：Q1 A 不碰。Q1 選 C 時要另開一批（net 的接合、執行緒、安全），本宣告要改寫。
+- net：Q1 已定 A，不碰。
 
 ## 11. 子批、模型與檔位
 
-上段（新增 Module 的公開介面與 Data Contract；Q5、Q6 動 Kernel 的公開介面）。
+上段（新增 Module 的公開介面與 Data Contract）。Kernel 的改動（Q5、Q6）在 #402，本批不動 Kernel。
 
 ```
 v8-arch-gyo2-maintenance-channel-module
-├─ 0  high｜（Q5 A／Q6 A 沒併進 #402 時）Kernel 拿掉 declaredEdges、補 Relationships()
 ├─ 1  high｜Module 骨架、登記表各 section、Data Contract 草稿
 ├─ 2  high｜時機：Prepare／「出」、版本比對、world section、Enabled 先問
 ├─ 3  high｜測試與突變；L1 三平台 golden
@@ -300,26 +312,27 @@ v8-arch-gyo2-maintenance-channel-module
 
 | 步 | 內容 | 實作者 | 審查／驗證 | 估時 |
 |---|---|---|---|---|
-| 0 | 第 5.5、5.6 節的 A（只在沒併進 #402 時） | 本卡（Opus／high） | 改判定的檢證：驗證者 Opus／high | 2～3 h |
 | 1 | 第 5.1、5.3 節 | 本卡（Opus／high） | — | 5～8 h |
 | 2 | 第 5.4 節 | 本卡（Opus／high） | — | 2～3 h |
 | 3 | 第 7 節；突變實跑要 killed；重活放 Linux 主機 | 本卡（Opus／high） | — | 4～6 h |
 | 4 | 第 8 節 | 本卡（Opus／medium） | — | 1.5～2 h |
 | 5 | 審查 | — | 設計審查 Opus／high（照批次表〈每批的設計審查〉五項，含第 4 節的 Bevy 對照）；純粹 Code Review Fable／high（只給 git 範圍） | — |
 
-合計：12.5～19 h（不含第 0 步）；含第 0 步 14.5～22 h。
+合計：12.5～19 h。
 
 ## 12. 要使用者定的，與本卡自己判的
 
-### 12.1 要使用者定的
+### 12.1 使用者定的（已定）
 
-| 題 | 選項 | 推薦 | 證據 |
+全部照推薦（HANDOFF `v8-arch-gyo2-world-inspection-q1-q6`，使用者 2026-12-01，原話「3、5 照推薦」）。剩動工前核准。
+
+| 題 | 選項 | 已定 | 證據 |
 |---|---|---|---|
 | Q1 出口 | A 只用 Log／B 加公開資料值／C 加遠端查詢（碰 net） | **A** | 第 5.8 節；#405 第 10.1、10.6 節第 4 點 |
 | Q2 哪種 build 有 | A 連結即選擇＋執行期選項／B CMake 開關＋執行期選項／C 只在 debug | **A** | 第 3.4、5.8 節；HANDOFF `-render-b3-q2` |
 | Q3 #402 指紋經 Module | A 經 Module／B 直接讀 `FrozenRegistry`／C 抽共用資料層 | **B** | 第 5.7 節；HANDOFF `-i1-client-test-gaps` |
 | Q4 格式 | A 一筆一件事的平欄位＋名字參照＋`schema`／B 一筆一個項目、清單寫成分隔字串／C 一筆一個項目、欄位裡放 JSON 文件（Module 依賴 json，JSON lines 再轉義一次） | **A** | 第 3.2、5.3 節 |
-| Q5 `declaredEdges`、`NonDataflowEdges*` | A 拿掉／B 留邊拿掉分類／C 原樣留下當讀取面；落點 #402 或本批第 0 步 | **A，併進 #402** | 第 5.5 節；`rebuild-r0-carry-list.zh-Hant.md:133`；`scheduler.zh-Hant.md:30` |
+| Q5 `declaredEdges`、`NonDataflowEdges*` | A 拿掉／B 留邊拿掉分類／C 原樣留下當讀取面；落點 #402 或本批 | **A，併進 #402** | 第 5.5 節；`rebuild-r0-carry-list.zh-Hant.md:133`；`scheduler.zh-Hant.md:30` |
 | Q6 關係表的讀取（本卡新發現；A' 只定了三個讀取） | A 補 `Relationships()`／B 不補／C Module 從名字推 | **A，併進 #402** | 第 5.6 節；`RegistryData.hpp:190`；Bevy `component/info.rs:147` |
 
 ### 12.2 本卡自己判的（有異議再改）
@@ -328,6 +341,9 @@ v8-arch-gyo2-maintenance-channel-module
 - library_only、不登記任何東西（不是 in-World unit）：它不需要 System 或 Resource。
 - 沒有 `enabled` 旗標：不呼叫就是關；執行期的開關是輸出端的 category（同 `Forward` 沒有旗標）。
 - 預設等級 Debug；category 固定 `world_inspection`。
+- 沒有裝 Logger 時不讀、不寫（第 5.4 節；敵對式檢查 B1）。這和 Logging「沒有 Logger 就寫 stderr」的通則不同，是本 Module 對自己送不送的判斷。
+- World 的那一筆帶 `KernelSettings`（Kernel 自己的 Resource，屬 World 的公開讀取）；不做週期性送出（修訂 0 的 `worldEveryRounds` 拿掉）。
+- 共同的版本欄位叫 `contract`（Q4 的「`schema` 帶版本」，改名只為了不和 JSON lines 外層同名）。
 - 不送值、不送 `World::Summary`、不取 Kernel 的診斷紀錄（第 5.3 節）。
 - `extractSource` 不補讀取；用 `source_world` 讓工具對另一個 World 的快照。
 - 這一批不替任何產品接上它（要不要在 Object_FPS_PVP 的開發版接，是產品的事）。
@@ -336,15 +352,24 @@ v8-arch-gyo2-maintenance-channel-module
 ## 13. 停止條件
 
 - 實作時發現 Module 要讀的東西不在公開讀取面上（第 5.6 節以外的）→ 停，回報；不讀 private、不加 friend。
-- 紀錄序列在三個平台不同 → 停，回報（表示讀取面有不決定性，是 Kernel 的缺陷，另開）。
+- 去掉「平台相關」欄位（第 5.3 節）之後，紀錄序列在三個平台仍不同 → 停，回報（表示讀取面有不決定性，是 Kernel 的缺陷，另開）。
 - 要改 Logging 的入口、`Record` 的形，或在 Kernel 加 Log → 停（LG-1、P5）。
 - 要碰 net 或 socket → 停（Q1 A 的範圍外）。
 - `wi-` 突變實跑沒被殺 → 停。
-- 估時超過上限的 1.5 倍（不含第 0 步 28.5 h、含第 0 步 33 h）→ 停，回報。
+- 估時超過上限的 1.5 倍（28.5 h），或單一問題卡超過 2 小時 → 停，回報。
 
 ## 14. 檢查與核准
 
 - 修訂 0：照卡片寫。沒有跑敵對式檢查（卡片沒要求；要跑照 navigator：Opus／high，脈絡分離，只給本稿與原要求）。
 - 本卡沒有跑任何建置或測試，只讀原始碼與文件。Bevy 的 `dependency()`、flattened、`relationship_accessor()` 三處本卡打開確認；其餘別家行號沿用 #405 第 10 節。
 - 規則對照：Q6 是照 #405 第 10.6 節第 2 點「逐項列出 Module 要讀什麼」找到的；#402 與 #405 只對了指紋讀的欄位，指紋本來不收關係表，所以沒看到。該抓到的＝#405 第 10.6 節第 2 點本身（宣告時逐項對讀取面）；實際抓到的＝本卡照該點對 `RegistryData`。
-- 動工前核准：等使用者在主會話定 Q1～Q6 並核准。核准前不改程式；實作在 #402 合併後開始。
+- 修訂 1：Q1～Q6 已定（HANDOFF `v8-arch-gyo2-world-inspection-q1-q6`），拿掉第 0 步。敵對式檢查：Opus／high，脈絡分離（只給本稿與 HANDOFF `-maintenance-channel-a-prime`、`-world-inspection-q1-q6` 兩列；可讀程式碼核對引用）。結果 blocker 2／should 5／nit 8，引用抽查 30 處以上，只有 nit 列的幾處 Bevy 行號錯。處置：
+  - B1（沒有 Logger 時 `Enabled` 回 true、整份登記表會寫進 stderr）：修。第 3.2 節照實寫；第 5.4 節加 `Installed()` 先問，沒有 Logger 不讀不寫；WI-3 與測試跟著改。
+  - B2（`source` 是建置機器的路徑、`size`／`align` 隨平台變，三平台 golden 必失敗、停止條件會錯判）：修。第 5.3 節標「平台相關」欄位、Module 照原樣送；WI-4 的正規化與第 13 節排除它們。
+  - S1（名字參照的歧義）：修，第 5.3 節加參照規則。
+  - S2（執行中才打開的輸出端拿不到登記表）：修，只在真的送出後更新版本。
+  - S3（④ 的解讀）：改成動工前核准的一項（第 8 節）。
+  - S4（`worldEveryRounds` 是範圍外）：拿掉。`KernelSettings` 留著（World 的公開讀取），列進第 12.2 節。
+  - S5（Q2 A 的代價）：補在第 5.8 節。
+  - nit：輸出端預設等級（第 1 節）、佇列的主體、`initial_value` 沒有名字、`schema` 改名 `contract`、WI-2 不拉權威、Bevy 行號與 `flatten`、動態插入的時機、修訂 0 的舊句、2 小時的時間盒，都照改。
+- 動工前核准：等使用者在主會話核准（含第 8 節 LG-1 ④ 的判斷）。核准前不改程式；實作在 #402 合併後開始。
