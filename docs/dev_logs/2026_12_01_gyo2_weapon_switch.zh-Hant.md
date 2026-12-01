@@ -120,7 +120,7 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
 - **AK 第一人稱不在畫面裡**（使用者：「第一人稱的AK沒有出來」）。擺放初值原本對齊 `main_j`，但 AK 是剛體、沒掛在 `main_j` 上（AK 片段裡整副手臂比 Nailer 的低約 1.1 m，繞著槍的原點擺），AK 落在畫面下緣之外。改成對齊兩邊 Idle 第 0 幀的右手 `RightHand1`（`placement/HandProbe.cpp`、`hand-output.txt`）。`[ws-ak-placement]` 加「大部分在畫面內（上下與 16:9 的左右）」，舊值失敗、新值通過。我先前寫的測試只看「在相機前、中心偏下」，沒抓到。
 - 驗證（Linux，`ea80df36`）：`cpu|shader` 277／277（`linux/linux5.log`）、警告門檻 New 0、Lavapipe 15／15、network 4（go 的兩個手動帶 go）。突變（D184：新的兩條與被改的三個 client 測試的突變）8／8 killed（`mutant-selection5.txt`、`mutations-linux6.log`）。
 - 試玩包換成修好的執行檔，加逾時跑過：進到訓練圖、沒有錯誤、程序結束。
-- L1：（填）
+- L1：`5a4032c8`（run 46694373921）linux-x64、windows-x64 success；macos-arm64 兩次因 runner 容量不足沒被接走而取消（「not acquired by Runner … capacity constraints」），`gh run rerun --failed` 第二次後 success；CI gate success。
 
 ## 和宣告不同、或是規則的選擇（給使用者知道）
 
