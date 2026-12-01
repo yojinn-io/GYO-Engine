@@ -111,6 +111,17 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
 - 遊戲沒有直接進單機訓練圖的參數，單機房固定 core_pvp（沒有擺放點），存檔批也還沒合（進場空手）：所以 `play.command` 在本機開 Match（`--arena pvp_training_v1 --mode sandbox`），Client 用 `--connect` 連進去；`./play.command 2` 開兩個視窗看對方手上的槍。
 - 檢查：`GYO_PLAYTEST_CLIENT_ARGS="--frames 600 --verbose"` 加逾時跑一個與兩個 Client 的版本，都進到訓練圖（`playing`）、沒有錯誤、程序都結束（log 在 `build/evidence/gyo2-weapon-switch/playtest-kit-check/logs/`）。槍的縮放沒動。
 
+## 試玩後的兩個修正（2026-12-02）
+
+- **地上的物品與靶子在實際的 Client 上沒有畫出來**（使用者：「我沒看到槍，我只看到門」）。
+  - 查法：經真正的 UDP 連真的 Match 執行檔，Client 端有 6 件地上物品與 6 個擺放點（`build/evidence/gyo2-weapon-switch/udp-probe/probe.txt`）——Match 與複製沒問題；在 Mac 上把擺放點移到正前方截圖，地上仍是空的。
+  - 原因：`GroundView`／`TargetView` 在交換時直接 `world.Insert` 箱子的 `Transform` 與 `Mesh3d`；World 自己的 insert 不走 hook，`GlobalTransform` 沒有補上，`mesh_render` 只畫有 `GlobalTransform` 的 `Mesh3d`。門是 System 裡 `Spawn` 的（有 hook），地圖是 `Place` 兩個一起插，所以看得到。I2 與靶子那一批的缺陷；I2 的 client 測試只看 `Mesh3d` 在不在。
+  - 使用者選「併進 #384 修」。照 §2.5：client 測試加 `GlobalTransform` 的檢查（`[pu-drawn]`、`[pvp-target-drawn]`），修前兩個都失敗，再和 `Transform` 一起插 `GlobalTransform`。Mac 實機截圖：色塊與紅色靶子都畫出來了。突變加 `pvp-ground-box-not-placed`、`pvp-target-box-not-placed`。
+- **AK 第一人稱不在畫面裡**（使用者：「第一人稱的AK沒有出來」）。擺放初值原本對齊 `main_j`，但 AK 是剛體、沒掛在 `main_j` 上（AK 片段裡整副手臂比 Nailer 的低約 1.1 m，繞著槍的原點擺），AK 落在畫面下緣之外。改成對齊兩邊 Idle 第 0 幀的右手 `RightHand1`（`placement/HandProbe.cpp`、`hand-output.txt`）。`[ws-ak-placement]` 加「大部分在畫面內（上下與 16:9 的左右）」，舊值失敗、新值通過。我先前寫的測試只看「在相機前、中心偏下」，沒抓到。
+- 驗證（Linux，`ea80df36`）：`cpu|shader` 277／277（`linux/linux5.log`）、警告門檻 New 0、Lavapipe 15／15、network 4（go 的兩個手動帶 go）。突變（D184：新的兩條與被改的三個 client 測試的突變）8／8 killed（`mutant-selection5.txt`、`mutations-linux6.log`）。
+- 試玩包換成修好的執行檔，加逾時跑過：進到訓練圖、沒有錯誤、程序結束。
+- L1：（填）
+
 ## 和宣告不同、或是規則的選擇（給使用者知道）
 
 - 拔槍期間的 `select`：實作時原本不理（設計審查 #11），交使用者後定為 B「拔槍途中可以換」（HANDOFF `v8-arch-gyo2-weapon-switch-draw-interrupt`），見下一節。
