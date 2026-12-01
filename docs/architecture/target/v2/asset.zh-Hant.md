@@ -1,6 +1,6 @@
 # 資產（`engine/modules/asset`、`engine/modules/world_asset`）
 
-更新：2026-11-22（新頁，`v8-arch-gyo2-asset` 第 6 步，宣告 R10）；2026-11-23（合併前設計審查的處理，宣告 30.3）；2026-11-30（asset 處理：第 3 節的 `path` 與 `shader_bundles`、第 10 節、AS-12 補、AS-14、AP-B、RC-AP1～6、RC-AS6，[asset 處理宣告](asset-processing-declaration.zh-Hant.md)〔`v8-arch-gyo2-asset-processing`，使用者 2026-11-30 動工前核准〕）。由來：[事前宣告](asset-declaration.zh-Hant.md)（`v8-arch-gyo2-asset`，使用者 2026-11-22 動工前核准，核准的版本 55a14825）第 5 節、第 7 節；實作時的調整在宣告第 30 節。**Design Invariants 的最終文字：使用者 2026-11-23 合併前核准。**
+更新：2026-12-01（熱重載：第 4 節的重載、第 6 節的監看與視圖的讀法、第 7 節的件數、第 8 節的換值通知、AS-5／AS-8／AS-10 (b)／AS-13 補、新 AS-15、RC-AS4 的前一半，[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)第 20 節 `v8-arch-gyo2-render-b3`）；2026-11-22（新頁，`v8-arch-gyo2-asset` 第 6 步，宣告 R10）；2026-11-23（合併前設計審查的處理，宣告 30.3）；2026-11-30（asset 處理：第 3 節的 `path` 與 `shader_bundles`、第 10 節、AS-12 補、AS-14、AP-B、RC-AP1～6、RC-AS6，[asset 處理宣告](asset-processing-declaration.zh-Hant.md)〔`v8-arch-gyo2-asset-processing`，使用者 2026-11-30 動工前核准〕）。由來：[事前宣告](asset-declaration.zh-Hant.md)（`v8-arch-gyo2-asset`，使用者 2026-11-22 動工前核准，核准的版本 55a14825）第 5 節、第 7 節；實作時的調整在宣告第 30 節。**Design Invariants 的最終文字：使用者 2026-11-23 合併前核准。**
 
 Owner：架構。取代舊頁 [target/assets.zh-Hant.md](../assets.zh-Hant.md)（11-11 的方向與 11-13 的 DI 1～3）。
 
@@ -124,6 +124,8 @@ GYO::Base ◄── GYO::Asset ◄── GYO::WorldAsset ──► GYO::Kernel�
 
 **值**：不可變、共享唯讀（AS-10）。
 
+**重載** `Reload(id)`（AS-15；渲染管線宣告第 20.3 節第 1 點）：照 info 的狀態分——`Loaded` 的排一個工作（嘗試序號加一），**狀態留 `Loaded`、舊值照讀**，成功時在**同一段生命**裡換值（`revision` 加一）並換依賴邊（先加新邊、再放舊邊；新值不再構成的循環，那條 Cyclic 的邊改回持有，計數從 `referenceCyclic` 移回請求那一支），失敗時值、狀態、邊都不動、只記重載失敗（`AssetRecord::reloadFailure`）；`Queued`／`Loading` 的記下「讀了之後檔又變了」，那個工作發佈後當場再排一次；`Failed` 的照請求的規則重判；其餘（沒有這個 id、沒有 info、`WaitingForLoader`、重判仍是同一個失敗）不做、算 `reloadsIgnored`。工作只在（生命序號、嘗試序號）都是最新時發佈：更新的重載排了之後，舊的結果算取消。不連鎖重載父項（loader 只宣告引用、不在解碼中途讀別的值）。每個工作讀檔**之前**經 engine/io 的 `Stat` 記（修改時間、大小）；`ChangedSinceRead()` 讀鎖下抄出活著的項目與戳記、放鎖後逐一比，回傳檔變了、出現或不見的 id（給 world_asset 的重掃，在執行器上叫）。
+
 **原始位元組雜湊**：工作讀檔時對讀到的位元組算 SHA-256（`engine/base` 的 `Sha256`），每個 id 一個，只算自己的檔。預設開，`sourceDigest = false` 時不算（讀出來是「沒算」）。限界：只代表檔的位元組；catalog 項目的 `format`、`settings` 不同時要另比。
 
 **執行器** `AssetExecutor`（只有 `Submit`）：asset 用自己的話定，不依賴 threads。契約：工作跑一次（之後或當場、任何執行緒），停了之後 `Submit` 是安全的空操作；工作裡可以 `Submit`，當場跑完的執行器要排隊、不遞迴；store 呼叫 `Submit` 時不持自己的鎖。**沒有執行器時**，需要排工作的請求是 id 級 `Failed(NoExecutor)`，store 不在呼叫者的執行緒上代跑。今天 gyo2 上沒有正式的執行器（threads 的 `WorkerPool` 還沒合進來）：產品自己寫接 `AssetExecutor` 的 adapter；測試用控制執行器與測試自己的執行緒池（第 9 節）。
@@ -175,6 +177,7 @@ struct TextureLoader {
 
 **設定**：
 - `AssetOptions`（Product 一份，經 `ProductDescription::options`；沒給用預設）：`contentRoot`（空＝catalog 空、每個請求都是 `UnknownId`，不是啟動錯誤）、`sourceDigest`（預設開）、`maxInFlight`（預設 0＝不設限）、`byteLimits`、`executor`（不持有，要活得比 Product 久；空＝沒有執行器）。world_asset 不建執行緒：產品建 threads 的 `WorkerPool`（用哪個池、開幾條執行緒由產品選），用 world_asset 的 `WorkerPoolExecutor(WorkerPool&)` 接在 `AssetExecutor` 後面；也可以給別的執行器。`WorkerPoolExecutor` 只轉接，不開執行緒、不持有池。world_asset 因此連 `GYO::Threads`（core，手寫在它的 CMake，不走 O-6）；asset 函式庫照舊不依賴 threads。
+- `AssetOptions::watch`（`AssetWatchOptions`，`engine/world_asset/AssetWatch.hpp`；AS-15）：`enabled`（預設 `false`）、`backend`（OS 層的 `FileWatchBackend`，預設 `Auto`）、`pollInterval`（輪詢的間隔，預設 500 ms）。開著時 `Configure` 對 `contentRoot` 開一個 OS 層的 `FileWatch`，由 world_asset 持有（Product 一份；asset 不認得它）；開不起來（`GYO_FILE_WATCH` 關掉時的 `Unsupported`、原生與輪詢都失敗）照常執行、不監看，記在 Product 共用處的 `AssetWatchDiagnostics`（`Counts()`：`changes == reloads + ignored`、`rescans`、`rescanReloads`；`Status()`：有沒有要求、實際的後端、開不起來或之後停掉的 `OSError`），不寫日誌、不是啟動錯誤。world_asset 因此公開連 `GYO::OS`。
 - `WorldAssetOptions`（每個 World，經 `WorldDescription::options`）：`applySchedule`、`applyStage`，預設 `Main`/`First`。預設骨架關掉的 World 自己指定；沒指定時是 Kernel 的 D-E1，啟動報告寫「System 'ApplyAssets' is mounted in schedule 'Main', which this Product does not have」，看得出是 world_asset 的 System（和 world_time 的先例相同）。
 
 **生命週期**：
@@ -194,6 +197,10 @@ struct TextureLoader {
 - `Ready(一組 UntypedHandle)` → `AssetReadiness`：`allFinished`（每一筆 `Loaded` 或失敗；`WaitingForLoader`、`Queued` 不算結束）、`complete`（每一筆 `Loaded` 且連同依賴 `Complete`）、`dependenciesFinished`、`loaded`／`failed` 筆數、`failures`（`AssetReadyFailure`：屬於這組的哪個 Handle、父項、id、碼）、`skipped`、`waitingForLoader`、`ids`（整串）。`UntypedHandle` 從任何 `Handle<T>` 隱式轉來。
 - `Unfinished(一組 UntypedHandle)`：還沒結束的筆數。
 - `Failures()`：所有活著、狀態 `Failed` 的項目（id、嘗試序號、碼）。日誌記下看過的，比一比就知道哪些是新的失敗。
+- `Revision(handle)`、`Revision(AssetRef<U>)`：這段生命的第幾個值（第一個 1，每次重載換值加一；沒有記錄時 0）。（life、revision）認得出一個值：要以值為鍵保留東西的（render 的貼圖、網格、shader）兩個都放進鍵，不會漏掉換值（AS-15）。
+- `Modified()`：這次重拉時，和這個 World 上一份視圖相比，（id、life）相同、上一份已經有值、`revision` 變大的 id，照 id 的字串排序；準備函式的第一份、新的生命、這個套用點沒有重拉時都是空的。和同一個套用點送出的 `AssetModified` 是同一組（第 8 節）。
+- `ReloadFailures()`：活著、`Loaded`、最近一次重載失敗的項目（id、嘗試序號、碼），同 `Failures()` 的用法；不混進 `Failures()`。
+- `TypeOf(id)`：活著的項目的 catalog `type`（沒有記錄時空），給讀 `AssetModified` 的人分型別。
 
 讀取畫面、淡出、等哪些才開始 tick 是作者的事；單筆到了就看得到，「先看到地面才看到樹」要作者用就緒查詢擋住。
 
@@ -221,6 +228,7 @@ struct TextureLoader {
 - 引用：`references == referenceHits + referenceRevives + referenceNewLives + referenceSkipped + referenceFailures + referenceCyclic`；後來被標成循環的邊從原本那一類移到 `referenceCyclic`。
 - 工作：`jobsQueued == jobsLoaded + jobsFailed + jobsCancelled + jobsDiscarded + jobsWaiting + jobsInFlight`；沒有排隊與在飛時就是宣告 5.8 的等式。
 - 維護：`dropsTaken == dropsStale + dropsSkipped + removals`。
+- 重載：`reloads == reloadsQueued + reloadsIgnored`；重載的工作照舊在工作的等式裡，`reloadsReplaced`、`reloadsFailed` 是 `jobsLoaded`、`jobsFailed` 裡屬於重載 `Loaded` 項目的那一部分。循環被重載解開的邊，從 `referenceCyclic` 移回請求那一支（引用的等式照樣成立）。
 - 丟棄件數只留在 store 的計數裡：Product 結束時 World 已經沒了，E3 的記錄沒有可寫的地方。
 
 ## 8. 決定性與雜湊函式
@@ -259,7 +267,7 @@ asset 的三個是受約束的泛型：`Sink` 要能用自己的雜湊函式寫�
   - 守衛：測試執行檔 `gyo_asset_tests` 只連 `GYO::Asset`；`loader: the same input twice gives the same result`；`loader: two threads of 1000 calls each give what one thread gives`；`loader: a loader that declares references gives the same list twice`。突變 `ar-ref-id-recorded`。CMake 掃描延後。
 - **AS-4 IO 不碰 World；值只在 store 的鎖下、由完成的工作寫進表；World 只在套用點拉視圖。** 讀檔與解碼在 World 執行緒之外；`AssetView` 只在 `ApplyAssets` 與 world_asset 的準備函式換，一幀之內看到同一份。
   - 守衛：`view: a job that finishes in the middle of a frame is seen at the next apply point, not in that frame`；`view: an older view against a newer life is Queued, with no value (5.7)`；`view: an AssetView an author removed is built again by the apply System`；scenario test 的 `beforeSwap`（準備函式拉的視圖）；樣本 `GYO_ASSET_SAMPLE_VIEW_HAS_NO_MUTATION`。突變 `aw-apply-mid-frame`、`aw-view-life`、`aw-sample-view-mutation`、`as-store-in-flight-unlimited`、`aw-prepare-no-view`、`aw-view-rebuilt-empty`、`aw-unseen-dependencies-finished`。
-- **AS-5 身分在請求時給，而且就是 id。** Handle 在請求時同步給出、指向 id；全部結束之後，任何完成順序、任何發佈切分都得到相同的 store 內容（不比生命序號與嘗試序號）。
+- **AS-5 身分在請求時給，而且就是 id。** Handle 在請求時同步給出、指向 id；全部結束之後，任何完成順序、任何發佈切分都得到相同的 store 內容（不比生命序號、嘗試序號與 `revision`）。
   - 守衛：`equiv: every completion order ends in the same store contents`；`equiv: dropping and requesting while jobs run ends as when every job runs at once`；`equiv: a cycle and a self reference end the same in both completion orders`；`threads: threads requesting, dropping and taking maintenance at once end as the controlled run`；`depend: a cycle closed through an edge already marked is marked too`。突變 `as-store-cycle-skips-marked-edges`。
 - **AS-6 持久鍵是 id 字串；store 內部索引只在行程內。** id 可進內容、存檔、權威資料；`Handle<T>`、`AssetRef<T>`、`AssetId` 的雜湊只用 id 字串。
   - 守衛：`summary: two catalogs listing the entries in different orders give the same Summary for the same Handles`；`summary: a new game and a save loaded into the same level give the same Summary`；`store: a Handle of another store reads as null`（Handle 裡的索引只對它的 store 有意義）。突變 `aw-hash-index`、`as-store-read-other-store`。
@@ -271,7 +279,7 @@ asset 的三個是受約束的泛型：`Sink` 要能用自己的雜湊函式寫�
   - 守衛：`store: the same id moved to an engine format gives the same value`（同一 id 從 `.txt` 改指到 `gyotxt`）；`store: registration refuses a taken pair and a taken type name; the same loader again is idempotent`。突變 `al-type-name`、`as-store-same-loader-refused`。
 - **AS-10 載好的值不可變。**
   - **(a) 物件不改**：發佈之後不再改變；World 端只拿得到 `const` 存取。守衛：樣本 `GYO_ASSET_SAMPLE_VIEW_GET_IS_READ_ONLY`、`GYO_ASSET_SAMPLE_VIEW_HAS_NO_MUTATION`、`GYO_ASSET_SAMPLE_VIEW_IS_NOT_COPY_ASSIGNABLE`、`GYO_ASSET_SAMPLE_VIEW_IS_NOT_CONSTRUCTIBLE`（各有對照組）。突變 `aw-sample-view-get-writable`、`aw-sample-view-mutation`、`aw-sample-view-copy-assign`、`aw-sample-view-construct`。
-  - **(b) 綁定只有 store 換，本批不換**：一段生命只發佈一次 `Loaded` 的值；`Failed` 之後重載、成功時才發佈，不算第二次；熱重載回來時是「換一個值」，由 store 做（RC-AS4）。守衛：`store: the result of an old life arriving late is cancelled`。突變 `as-store-complete-ignores-life`。
+  - **(b) 綁定只有 store 換**（2026-12-01 改寫，渲染管線宣告第 20.6 節）：一段生命的第一個值在第一次完成時發佈；之後只有重載（`Reload`）能在**同一段生命**裡換值，每次 `revision` 加一；工作的結果只在（生命序號、嘗試序號）都是最新時發佈。值本身照 (a) 不可變。守衛另加 `store: an older reload that finishes after a newer one was queued is cancelled`、`store: a reload keeps the life and gives the same Handle the new value`；突變 `rl-new-life`、`rl-revision-not-incremented`、`rl-first-revision`、`rl-stale-attempt-published`（`tests/common/asset/reload_mutations.json`）。守衛：`store: the result of an old life arriving late is cancelled`。突變 `as-store-complete-ignores-life`。
   - **(c) loader 的 `T` 要 const 並行安全、解構不綁執行緒**：沒有 `mutable` 成員、沒有惰性快取、沒有非原子的內部計數；解構可以在任何執行緒發生。作者要改就複製一份；字型的 glyph 快取這類可變狀態放在擁有型別的 Module 自己的 Resource。守衛：`store: the last holder of a value on another thread destroys it, once`；其餘只靠審查（C++ 擋不住 `mutable`）。
 - **AS-11 World 的資料不上鎖；store 有自己的一把鎖。** World 的資料只經套用點與交換點批次進入，World 內不需要鎖。System 呼叫 store（`Load`、套用點、登記）時拿 store 自己的鎖；持鎖只做表的操作（查、改欄位、加依賴邊、重算受影響的強連通分量、建視圖內容），不讀檔、不解碼、不呼叫 loader 作者的函式、不交工作給執行器、不解構值。成立的條件：
   - Handle 與 `AssetRequests` 不提供讀 store 當下狀態的入口，`AssetRequests` 不給出 store；Handle 的核心與生命序號是私有的（`Detail::HandleAccess`）；store 不在 Product 的共用處（只有 world_asset 持有），共用處的 `AssetStoreDiagnostics` 只有件數與 `Probe`；
@@ -284,12 +292,16 @@ asset 的三個是受約束的泛型：`Sink` 要能用自己的雜湊函式寫�
 - **AS-13 依賴由 Engine 推出。** loader 經 `LoadContext` 宣告引用（id 或 catalog 裡的路徑），拿到不持有的 `AssetRef`；持有依賴的是 store 的依賴邊；就緒查詢的「好了」包含遞迴的全部依賴；父項自己的狀態不因依賴失敗而變；依賴的（`type`、`format`）在這個 Product 沒有 loader 也沒有預先登記就略過，略過是單調的，所以會晚登記的 loader 必須預先登記；同一個強連通分量裡的邊全部是 E2 `CyclicReference`、都不持有，結果和完成順序無關。
   - 守衛：`depend:` 群組 14 案（鏈、鏈頭放掉、菱形、循環兩種順序、自我引用、經已標循環的邊閉合、依賴失敗與父項、經路徑引用、邊級 `UnknownId` 與 `TypeMismatch`、略過與單調、祖先回復、邊級失敗不回復、父項解碼失敗、`AssetRef` 不持有）；`loader: ReferencePath refuses what cannot name a content file`；`loader: with a path index, ReferencePath maps a path to an id or names why not`；`view: readiness with dependencies, a loader still to come, a skipped and a failed reference`；`depend: a failed dependency is read again by each parent that finishes after it (5.5, as Bevy)`；`store: a Failed(NoLoader) asset waits once its loader is preregistered and it is requested again`。突變 `ar-ref-bad-recorded`、`as-store-cycle-not-marked`、`as-store-cycle-skips-marked-edges`、`as-store-skip-ignores-preregistration`、`as-store-edge-type-unchecked`、`as-snapshot-finished-early`、`as-store-edge-reloads-failed`、`as-store-noloader-then-waits`、`as-snapshot-root-failed`、`as-store-pump-one-round`、`as-store-edge-holds-nothing`。
 
+  - **重載之後**（2026-12-01，渲染管線宣告第 20.6 節）：換值時重算強連通分量，新值不再構成的循環，那條 Cyclic 的邊改回持有（對目標走一次請求的三支），計數從 `referenceCyclic` 移回請求那一支；換值之後同樣和完成順序無關。守衛 `store: a cycle a reload breaks holds its edge again`、`store: two completion orders of the same reloads end in the same contents`；突變 `rl-cycle-kept`。
 - **AS-14 資產處理**（2026-11-30，`v8-arch-gyo2-asset-processing`）。組裝以（`type`、來源 format）找這個產品帶的單位登記的處理器，經 version 1 的命令列契約處理（第 10 節）；指紋＝處理器（名、版本、命令、命令裡指到的檔的雜湊）＋項目（type、format、settings）＋來源位元組，命中另要每個 `--dependencies` 檔的雜湊不變；全部成功才寫 stage，stage 的每個檔原子替換；處理器失敗是建置失敗、訊息帶 id 與處理器原樣的輸出；同一個來源被兩個 id 指時 type、format、settings 要相同，處理過的來源不能同時被另一個 id 原樣部署。
   - 守衛：`tests/common/assembly/test_asset_processing.py` 全部（P-1～P-4）；`test_content_lifecycle.py` 的 `test_a_processed_entry_reaches_build_install_and_preview_and_only_its_change_runs_again`；`test_package_checks.py` 的 `test_declared_catalog_and_processed_inventory_is_accepted`。突變 `tests/common/assembly/mutations.json` 的 `ap-` 15 個（`ap-register-overwrites` 以外）。
 - **AP-B 處理器的登記**（建置層，2026-11-30）。擁有格式的單位以 `gyo_register_content_processor` 登記；只有被選、被設定的單位登記得到（SDL-2）；只有帶它的產品用它；同一（type、from）只能一個；內容目標在 Plugin 設定之後由 `gyo_finalize_content` 建、排在處理器的 `DEPENDS` 之後；擁有型別的 Module 以 `gyo_require_content_processor` 宣告「一定要處理」的格式，產品沒有它的處理器時組裝失敗（P5）。
   - 守衛：`cmake.ContentProcessor`（`tests/common/cmake/ContentProcessorTests.cmake`）；`test_asset_processing.py` 的 `test_a_required_format_without_a_processor_fails_assembly`。突變 `ap-register-overwrites`、`ap-p5-unchecked`。
 
 突變的 `guards` 欄沒有寫 DI、只守宣告第 5 節規則的 32 個（守的條文寫在各自的 `guards` 欄）：catalog 與 loader `as-extension-lowercase`、`al-formats`、`al-text-unchanged`；整檔讀取 `rw-too-large-code`、`rw-limit-edge`、`rw-not-found`；經路徑的引用 `ar-ref-above-root`、`ar-ref-absolute`、`ar-ref-parent-directory`、`ar-ref-dotdot`、`ar-path-unlisted`、`ar-path-ambiguous`；store 的演算法 `as-store-skip-ignored`、`as-store-skip-not-used-up`、`as-store-request-level-core`、`as-store-start-ignores-life`、`as-store-no-executor-code`、`as-store-orphan-waits`、`as-store-drain-does-not-wait`、`as-store-pull-always`、`as-store-removal-keeps-version`、`as-store-read-ignores-type`、`as-snapshot-failure-parent`；(B) 組 `as-store-bad-settings-not-first`、`as-store-register-ignores-preregistration`、`as-store-preregister-ignores-loader`、`as-store-preregister-ignores-preregistration`、`as-store-type-name-taken`；World 端（合併前設計審查加的）`aw-prepare-no-maintenance`、`aw-apply-no-maintenance`、`aw-waiting-finished`、`aw-world-options-ignored`。
+
+- **AS-15 熱重載**（2026-12-01，渲染管線宣告第 20 節 `v8-arch-gyo2-render-b3`；使用者 Q-B3-1 B、Q-B3-2 B、Q-B3-3 C）。store 的 `Reload` 照狀態分（第 4 節）：`Loaded` 的狀態留 `Loaded`、舊值照讀，成功時換值並換依賴邊（先加新邊、再放舊邊），失敗時只記重載失敗；`Queued`／`Loading` 的在完成後當場再排一次；`Failed` 的重判；不連鎖重載父項。每個工作讀檔前經 engine/io 記（修改時間、大小）。監看是 `AssetWatchOptions`（預設關、Product 一份），OS 層的 `FileWatch` 由 world_asset 持有；改動**只在套用點拉**，路徑照 catalog 對到 entry；`rescan` 時在執行器上比戳記，結果在下一個套用點才重載；`FileWatch` 開不起來或停掉照常執行、記在 `AssetWatchDiagnostics`。World 在套用點看到新值（AS-4）。換值的通知有兩種、作者選用（第 8 節）：`Revision`／`Modified()`（不會漏）與 Kernel 的 `Message` `AssetModified{id}`（只在套用點送、同一次重拉照 id 排序、一個 id 一筆、和 `Modified()` 同一組、有 `HashValue`）；`ReloadFailures()` 給重載失敗。監看是 Product 一份：帶權威或回滾 World 的產品開了＝接受判定內容可能中途換（AS-7）；在重演的 schedule 讀 `AssetModified` 是 RB-E8。
+  - 守衛：`asset.store` 的重載案（`ReloadTests.cpp`）、`world_asset.watch`、`world_asset.view` 與 `world_asset.summary` 的重載案（`WatchTests.cpp`）、`os.file_watch`。突變 `tests/common/asset/reload_mutations.json`、`tests/common/world_asset/reload_mutations.json`。
 
 ### Replacement Criteria
 
@@ -298,7 +310,7 @@ asset 的三個是受約束的泛型：`Sink` 要能用自己的雜湊函式寫�
 - **RC-AS1**：日後的地圖 Module 用 asset 的 id 與上限表達不了它的串流（例：region 要在對局中進碰撞，而 `rollback.Input<T>` 表達不了），而必須在 asset 核心加特例。
 - **RC-AS2**：每加一種格式都要改 asset 核心，或某個 loader 必須碰 World 才寫得出來。
 - **RC-AS3**：Product 一份的代價超出預算：回主選單另建 Product 的重載時間，或多個 Product 要共用同一份內容（今天沒有這種 Feature）。這時才看行程級。
-- **RC-AS4**：熱重載或子 asset 成為點名的 Feature（這時才做 `Modified`、`#label`）；或某個 loader 的依賴必須在解碼中途拿到依賴的值才解得下去（今天的引用只宣告、不等值）。
+- **RC-AS4**：子 asset 成為點名的 Feature（這時才做 `#label`）；或某個 loader 的依賴必須在解碼中途拿到依賴的值才解得下去（今天的引用只宣告、不等值；這時父項也要跟著依賴重載，渲染管線宣告 RC-B3-3）。熱重載那一半已在 2026-12-01 做（AS-15）。
 - **RC-AS5**：World 看到結果時，交換點或編排層需要知道 asset 的型別或語意（和 RC-O8 同類）。
 - **RC-AS6**：事先轉檔的路已由第 10 節做成（2026-11-30）：請求的 API、Handle、id 不改，處理過的檔部署在同一個路徑，經路徑的引用照舊解得到。這條改成：處理必須改請求的 API、Handle 或 id（違反 AS-9），或必須改變部署的路徑。
 - **RC-AS7**：某個 Feature 需要在最後一個 Handle 消失後保留值（寬限），或渲染那批要在上傳 GPU 之後丟掉 CPU 的副本（第二段釋放）。
@@ -327,6 +339,7 @@ RC-AS10（凍結後只准相同）隨凍結機制撤回（宣告第 22 節，使
 - 同型別名、只有一個有 loader：登記時查不到，`Load<T2>` 通過、`Get<T2>` 永遠回空。
 - 載入中的 World 的 `Summary`：視圖不寫進摘要，比摘要要在「全部完成」之後比，且兩次之間 catalog 沒換。
 - 資料競爭：CI 沒有 TSan；判定靠控制模式的案例。
+- 熱重載（AS-15）：catalog 本身不重讀（改 catalog 要重開產品，渲染管線宣告 RC-B3-5）；作者的 System 沒有手動重載的入口（RC-B3-4）；`world_ui` 的字型以字型 id 為鍵，字型檔重載後 UI 照舊用舊字型（交主會話排後續）；開發時的流程是「改 → 建置（內容目標）→ 遊戲自己換」，遊戲行程不重新處理來源。
 - 處理過的項目，原始位元組雜湊（AS-7）是處理**後**的位元組：依平台而異（例：shader 的 SPIR-V／DXIL／metallib），跨平台不相等。
 - 負向編譯樣本的判法：L1 三平台的 configure 都照判法通過（windows-x64 的 MSVC 也是）；linux-x64、macos-arm64 的 L1 全部通過；windows-x64 第一次跑時建置在 `LoaderTests.cpp` 少 `<ostream>` 失敗（合併前設計審查 B1，已修），修正後看 L1。
 

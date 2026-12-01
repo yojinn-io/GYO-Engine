@@ -57,7 +57,11 @@ ShaderId RenderShaders::Loaded(const ShaderKey& key, const ShaderData* data, std
 
 ShaderId RenderShaders::Loaded(std::shared_ptr<const ShaderData> data, const ColourSpace space) {
     const ShaderData* raw = data.get();
-    return Loaded(ShaderKey{.held = raw}, raw, std::move(data), space);
+    // Members set one by one: GCC's -Wmissing-field-initializers warns about a designated initializer that skips
+    // the members before the one it names.
+    ShaderKey key;
+    key.held = raw;
+    return Loaded(key, raw, std::move(data), space);
 }
 
 const std::string* RenderShaders::NameOf(const ShaderId id) const noexcept {

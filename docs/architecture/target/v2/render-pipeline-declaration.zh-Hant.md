@@ -2112,3 +2112,20 @@ public:
 | N Bevy 也有不會漏的 `AssetChanges` | 採用：第 20.1 節的表 |
 | N 突變的數目、每個目錄一個檔、W5 要兩個 Product、`src/sys/linux` 也給其他平台用、B2 的 head、`AssetModified` 的容量 | 採用：各處照改（第 20.5 節、W5、第 20.3 節第 2 點、讀的版本、RC-B3-8） |
 | 檢查者沒查的（Bevy `server/mod.rs:1895-1905`、`assets.rs:440-451,680-687,704-724`、`pipeline_cache.rs`；notify 的〔知〕；`MoveFileEx` 對開著 `FILE_SHARE_DELETE` 的檔） | 卡片寫宣告時讀過前兩組 Bevy 的行（第 20.1 節）；notify 照舊標〔知〕；`MoveFileEx` 的那一點實作時在 Windows 的 W1 驗（原子替換的案） |
+
+### 20.12 實作時補上或和上面不同的地方（2026-12-01，卡片判）
+
+照第 20.3 節實作；下面是宣告沒寫到、或實作時才定的。第 20.6 節的 DI 照舊（字面在 asset 頁、os.md、render 頁補齊），沒有放寬第 20.4 節的表以外的既有判定。
+
+1. **監看的計數與狀態放在 world_asset**：宣告寫「`AssetStoreDiagnostics::Watch()`」；asset 不連 OS 層、不認得 `FileWatch`，所以改成 world_asset 在 Product 共用處另建 `AssetWatchDiagnostics`（`Counts()`、`Status()`），計數 `AssetWatchCounts{changes, reloads, ignored, rescans, rescanReloads}`（`changes == reloads + ignored`）。宣告的 `rescanStats` 不做：`ChangedSinceRead` 不回報 `Stat` 的次數，也沒有人要讀它。
+2. **`AssetWatcher::Apply` 拆成 `Drain`＋`ApplyDrain`**：W1 的 rescan 案直接給 `ApplyDrain` 一個 `rescan = true` 的 drain（不加只給測試的旋鈕，是同一個流程的兩半）。`Apply` 與 `Stop` 各拿一把鎖：兩個 World 的套用點可能在兩條執行緒上。
+3. **`Modified()` 不含第一個值**：比較時要求上一份視圖的記錄已經有值（`revision > 0`）——第一次載好（0→1）不是「換值」。W3（監看關著卻收到 `AssetModified`）抓到的。
+4. **FSEvents 在 `Open` 時 flush 並丟掉事件**：FSEvents 會把 stream 開始前剛寫的檔的事件送來（W1 的「catalog 外的檔」案在 Mac 上多了 2 次重載），所以和輪詢的「第一輪是基準」一樣，報的是 `Open` 回來之後的改動。
+5. **inotify：目錄被移走是 rescan**：移走的目錄裡有哪些檔，事件不會一一給；照實報 `rescan`。
+6. **測試的等待有上限**：宣告寫「計時用 CTest 的逾時」；突變執行器把逾時算成沒殺掉（`tests/common/mutation/run_mutations.py:121-128`），所以等事件的迴圈改成 20 秒內沒等到就以「`[waited]` 什麼沒來」失敗（仍不 sleep），CTest 的逾時照舊是外層的上限。
+7. **R2 的模型案用測試自己的 loader**：`skinned_bar.fbx` 是蒙皮網格、每幀給頂點，不經保留的模型網格（RD-9），測不到換值；改用 type `model`、format `testmodel` 的測試 loader（一個不帶蒙皮的三角形），走同一條 asset 路。
+8. **G1**：加 `GPUDevice::PipelineCount()`（同 `TextureCount`、`LoadedShaderCount` 的診斷讀法）與測試 shader `test_material_swap`（`test_material_tint` 的 ABI、補色），在這台 Mac 的 Metal 上通過。
+9. **W5 的 RB-E8 案不另立**：`AssetModified` 的寫者是 `ApplyAssets`（`Main/First`，不在重演的 schedule），在重演的 schedule 讀它，正是 rollback 既有的通用判定 `[rb-msg-written-outside]`（`tests/common/rollback/CheckTests.cpp:129-134`）守的情況；為它讓 rollback 的測試連 world_asset 不加任何機制。
+10. **突變**：42 個，和第 20.5 節的分組數目一樣，內容有換：殺不掉、改成靠審查的多了「執行緒沒停」（detach 之後從外面看不出來而不起競態）、「OFF 時 `Open` 成功」與「開不起來不記」（OFF 的建置不是突變的建置；由 L1 的 OFF 建置守）、「新的生命也列進 `Modified()`」（同一個 World 的兩份連續視圖之間不會跨過移除與再請求，life 的比較照留）、「先放舊邊再加新邊」（移除要等維護，先後從外面看不出來）、「`Drain` 會阻塞」「事件一到就重載」「準備函式也送」「每次重載一筆」（不是一行改動做得出的獨立錯誤）；新加的有「最後的 kind 沒留」「rescan 沒清」「停了之後還收改動」「failure 沒記」「輪詢只比大小」「根是檔案也收」「第一個值的 revision 是 0」「ChangedSinceRead 只看出現與不見」「改動沒計數」「重掃沒開工作」「`AssetRef` 的 revision 回 0」「`AssetModified` 沒送」「圖／模型的鍵沒讀 revision」「`RenderShaders` 的鍵略過 revision」。理由各寫在四個突變檔的 `description`。
+11. **既有測試輸入的改寫**（期待值不動）：`ShaderKey`、`ModelMeshKey` 多了 `revision` 欄位，以位置初始化、第三個值是 `nullptr` 的兩處改成指名初始化（`ShaderDataTests.cpp`、`Pipeline3dTests.cpp`）；`[rd-loaded-asset-life]` 的訊息「a reloaded asset」改成「requested again」（它守的是新的 life）；`os.header_hygiene` 要求每個公開標頭被 include，加上 `FileWatch.hpp`；`test_workflow_gates` 的 preset 案多守 `GYO_FILE_WATCH`（收緊）。
+12. **`ReloadTests` 的 `RecordOf` 回傳副本**：回傳指向參數裡物件的參考，GCC 14 的 `-Wdangling-reference` 誤報，L1 的警告計數會擋。

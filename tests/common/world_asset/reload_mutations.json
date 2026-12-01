@@ -69,8 +69,8 @@
    "find": "            if (before != nullptr && before->life == record.life && before->revision > 0 &&",
    "replace": "            if (before != nullptr && before->life == record.life &&",
    "target": "gyo_world_asset_tests",
-   "cases": "view: after a reload*",
-   "expect": "CHECK\\(\\ ViewOf\\(p,\\ \"W\"\\)\\.Modified\\(\\)\\.empty\\(\\)\\ \\)"
+   "cases": "watch: with the default options*",
+   "expect": "CHECK\\(\\ ReceivedOf\\(p,\\ \"W\"\\)\\.empty\\(\\)\\ \\)"
   },
   {
    "id": "wa-modified-not-cleared",
