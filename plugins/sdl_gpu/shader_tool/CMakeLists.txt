@@ -20,12 +20,25 @@ foreach(config DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
 endforeach()
 include(cmake/Dependencies.cmake)
 
+# The processing mode reads the catalog entry's settings (JSON) with the repository's pinned yyjson
+# (third_party/yyjson): the main build hands over that copy's source, so the pin stays in one place.
+if(NOT GYO_YYJSON_SOURCE OR NOT EXISTS "${GYO_YYJSON_SOURCE}")
+    message(FATAL_ERROR "GYO_YYJSON_SOURCE must name third_party/yyjson's yyjson.c (given: '${GYO_YYJSON_SOURCE}')")
+endif()
+get_filename_component(gyo_yyjson_include "${GYO_YYJSON_SOURCE}" DIRECTORY)
+add_library(gyo_host_yyjson STATIC "${GYO_YYJSON_SOURCE}")
+target_include_directories(gyo_host_yyjson SYSTEM PUBLIC "${gyo_yyjson_include}")
+set_target_properties(gyo_host_yyjson PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED YES)
+target_compile_definitions(gyo_host_yyjson PUBLIC YYJSON_DISABLE_INCR_READER=1 YYJSON_DISABLE_UTILS=1 YYJSON_DISABLE_FILE=1
+                           YYJSON_DISABLE_NON_STANDARD=1 YYJSON_DISABLE_WRITER=1)
+target_compile_options(gyo_host_yyjson PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)
+
 add_executable(gyo_sdl_gpu_shader_tool ../src/adapters/sdl/ShaderTool.cpp)
 # Every Windows executable of the repository declares UTF-8 as its ANSI code page (docs/architecture/os.md Invariant
 # 11); this project is configured apart from the root, whose build layer applies it to the others.
 include("${CMAKE_CURRENT_LIST_DIR}/../../../engine/core/os/cmake/GyoProcessCodePage.cmake")
 gyo_os_process_code_page(gyo_sdl_gpu_shader_tool)
-target_link_libraries(gyo_sdl_gpu_shader_tool PRIVATE gyo_host_shadercross SDL3::SDL3-static)
+target_link_libraries(gyo_sdl_gpu_shader_tool PRIVATE gyo_host_shadercross gyo_host_yyjson SDL3::SDL3-static)
 target_compile_features(gyo_sdl_gpu_shader_tool PRIVATE cxx_std_20)
 if(MSVC)
     # /Zc:preprocessor matches the rest of GYO (build/cmake/GyoBuild.cmake), which this project does not inherit.
@@ -43,7 +56,8 @@ elseif(UNIX)
 endif()
 
 # The tool's own tests (label shader; L1 runs them on Linux from this host build): it compiles render's 2D pass for
-# this host's formats, and it refuses a shader that does not compile and an unknown format (exit 1, no output).
+# this host's formats, and it refuses a shader that does not compile and an unknown format (exit 1, no output); it
+# processes a game's shader, and refuses one whose variants disagree and settings it does not know.
 if(BUILD_TESTING AND GYO_RENDER_SHADER_DIR)
     enable_testing()
     if(WIN32)
@@ -64,8 +78,34 @@ if(BUILD_TESTING AND GYO_RENDER_SHADER_DIR)
     add_test(NAME sdl_gpu.shader_tool.unknown_format
         COMMAND gyo_sdl_gpu_shader_tool --output "${work}/unknown.cpp" --include "${GYO_RENDER_SHADER_DIR}" --formats glsl
                 --shader pass2d.vert vertex "${GYO_RENDER_SHADER_DIR}/pass2d.vert.hlsl")
+    # The processing mode (a game's shader, render-pipeline declaration 18.3 point 2 and 18.13): one source to both
+    # variants; two variants of different parameters, a texture read past a gap in the bindings, a texture read without
+    # its sampler, and settings it does not know, refused.
+    set(tests "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+    foreach(case material variants_differ texture_gap samplers_differ unknown_key)
+        set(source "${tests}/process_${case}.hlsl")
+        set(settings "${tests}/process_${case}.settings.json")
+        if(case MATCHES "^(variants_differ|texture_gap|samplers_differ)$")
+            set(settings "${tests}/process_material.settings.json")
+        elseif(case STREQUAL "unknown_key")
+            set(source "${tests}/process_material.hlsl")
+        endif()
+        add_test(NAME sdl_gpu.shader_tool.process_${case}
+            COMMAND gyo_sdl_gpu_shader_tool --process --include "${GYO_RENDER_SHADER_DIR}" --formats ${host_formats}
+                    --input "${source}" --settings "${settings}" --output "${work}/process/${case}.shader"
+                    --output-settings "${work}/process/${case}.output-settings.json" --dependencies "${work}/process/${case}.dependencies.json")
+    endforeach()
     set_tests_properties(sdl_gpu.shader_tool.compiles sdl_gpu.shader_tool.rejects sdl_gpu.shader_tool.unknown_format
+                         sdl_gpu.shader_tool.process_material sdl_gpu.shader_tool.process_variants_differ sdl_gpu.shader_tool.process_texture_gap
+                         sdl_gpu.shader_tool.process_samplers_differ sdl_gpu.shader_tool.process_unknown_key
         PROPERTIES LABELS "shader" TIMEOUT 300)
+    set_tests_properties(sdl_gpu.shader_tool.process_variants_differ PROPERTIES
+        PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: .*process_variants_differ\\.hlsl: the encoded and linear variants lay out their parameters")
+    set_tests_properties(sdl_gpu.shader_tool.process_texture_gap PROPERTIES
+        PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: .*process_texture_gap\\.hlsl.*: texture albedo at t1, space2 but sampler slot 0")
+    set_tests_properties(sdl_gpu.shader_tool.process_samplers_differ PROPERTIES
+        PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: .*process_samplers_differ\\.hlsl.*: 0 samplers but 1 textures in space2")
+    set_tests_properties(sdl_gpu.shader_tool.process_unknown_key PROPERTIES PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: unknown settings key \"defines\"")
     # The refusals are judged by the tool's own text (any other failure of the tool is not a refusal).
     set_tests_properties(sdl_gpu.shader_tool.rejects PROPERTIES PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: .*broken\\.frag\\.hlsl to SPIR-V")
     set_tests_properties(sdl_gpu.shader_tool.unknown_format PROPERTIES PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: unknown format glsl")

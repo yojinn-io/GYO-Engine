@@ -13,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::world {
@@ -52,6 +53,28 @@ struct PlannedItem final {
     std::optional<Magazine> magazine;
     std::optional<Stack> stack;
 };
+
+// One item as a list or a placement gives it (its definition and its state), checked against the rules: what an item
+// entity is made with, wherever it goes (a slot, the ground).
+struct ItemInstance final {
+    Item item;
+    bool weapon = false;
+    std::optional<Magazine> magazine;
+    std::optional<Stack> stack;
+};
+
+// The index of the item whose id this is (nullopt: none).
+[[nodiscard]] std::optional<std::uint32_t> FindItem(const ItemTables& tables, std::string_view id);
+[[nodiscard]] std::optional<std::uint32_t> FindItem(const GameRules& rules, std::string_view id);
+
+// The instance of the item `definition` (an index into the item table) with this state. nullopt with the reason: rounds
+// above the magazine's capacity or given to an item without a magazine; count 0 or above the stack for a stackable
+// item, or given to one that does not stack. The one check a list's entry (PlanCarried) and a placement on the ground
+// (the pickups set) pass.
+[[nodiscard]] std::optional<ItemInstance> PlanInstance(const ItemTables& tables, std::uint32_t definition, std::uint32_t rounds,
+                                                       std::uint32_t count, std::string& reason);
+[[nodiscard]] std::optional<ItemInstance> PlanInstance(const GameRules& rules, std::uint32_t definition, std::uint32_t rounds,
+                                                       std::uint32_t count, std::string& reason);
 
 // What a list makes: the items in the list's order, the entries refused, and the player's ActiveItem (the first slot,
 // in the character's order, that holds a weapon; 0: none).

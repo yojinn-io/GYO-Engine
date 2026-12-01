@@ -246,11 +246,11 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
         CHECK_MESSAGE(error.find(named) != std::string::npos, tag << " " << error << " names " << named);
         folder.Write(path, before);
     };
-    refused("items/nailer_v2/item.json", R"({"version": 1, "id": "nailer_v2", "slots": ["primary"], "weapon": "rifle/weapon.json"})",
+    refused("items/nailer_v2/item.json", R"({"version": 2, "id": "nailer_v2", "slots": ["primary"], "weapon": "rifle/weapon.json", "ground": {"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]}})",
             "items/nailer_v2/item.json: its weapon 'rifle/weapon.json' is not in weapons/weapons.json", "[pvp-content-item-weapon]");
-    refused("items/nail_ammo/item.json", R"({"version": 1, "id": "nail_ammo", "slots": ["backpack"], "stack": 60, "ammo": {"caliber": "nail"}})",
+    refused("items/nail_ammo/item.json", R"({"version": 2, "id": "nail_ammo", "slots": ["backpack"], "stack": 60, "ammo": {"caliber": "nail"}, "ground": {"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]}})",
             "items/nail_ammo/item.json: the character has no equipment slot of the kind 'backpack'", "[pvp-content-item-slot-kind]");
-    refused("items/nail_ammo/item.json", R"({"version": 1, "id": "nailer_v2", "slots": ["pocket"], "stack": 60})",
+    refused("items/nail_ammo/item.json", R"({"version": 2, "id": "nailer_v2", "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]}})",
             "items/nail_ammo/item.json: another item has the id 'nailer_v2'", "[pvp-content-item-id-twice]");
     // A character without slots: no item has a slot of its kind.
     CharacterTail(folder, R"("equipment_slots": [], )" + kShippedHealth);

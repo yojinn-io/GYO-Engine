@@ -109,7 +109,7 @@ TargetBar Bar(const Json::Value& value) {
 }
 
 // A target's data: at, yaw, size, health, reset_seconds, overhead, optional name, color.
-std::optional<SceneData> ReadTarget(const Json::ObjectView& data, std::string& error) {
+std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const ItemTables&, std::string& error) {
     TargetShape shape;
     try {
         data::OnlyMembers(data, {"at", "yaw", "size", "health", "reset_seconds", "overhead", "name", "color"}, "a target");

@@ -2,7 +2,8 @@
 
 // The Kernel's run conditions on a Resource, as Bevy's common conditions (bevy_ecs/src/schedule/condition.rs, bevy
 // 6a911653f): the same names and meanings. Each is named by the caller (a condition's identity is in the
-// fingerprints); the ones with a value carry it as Condition<&Fn>(name, value) does (copied once, never written).
+// authority Module's consistency fingerprint); the ones with a value carry it as Condition<&Fn>(name, value)
+// does (copied once, never written).
 //
 //   ResourceExists<R>(name)                   R is there                                      (resource_exists, :688)
 //   ResourceEquals<R>(name, value)            *R == value; R not there is an assertion         (resource_equals, :728;

@@ -1484,6 +1484,65 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
     CHECK_MESSAGE(prompt() == "[E] 開ける", "[pvp-door-prompt] " << prompt());
 }
 
+// The items on the ground (inventory-i2 declaration 4.10) in the shipped sandbox on pvp_arena: a box of 60 nails lies at
+// (7.0, 0, 5.0). The own player (entering with a Nailer and four full pockets) is put by the Match 1 m before it along
+// its spawn's yaw and looks down at it with the mouse: the box is drawn where it lies and prompted as not fitting; its
+// pockets emptied, as one to pick up; E picks it up and the prompt goes.
+TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting when it would not; E picks it up") {
+    const auto sandbox = ShippedContent()->FindMode("sandbox");
+    REQUIRE(sandbox.has_value());
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), *sandbox);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    setup.Shown();
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+        click.state = state;
+        setup.Next().buttons.push_back(click);
+        setup.Frame();
+    }
+    REQUIRE(PC::StatusOf(setup.Client()).captured);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::EntityId box = 0;
+    for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+        if (match.Get<PW::OnGround>(id)->position.x == 7.0F) box = id;
+    }
+    REQUIRE(box != 0);
+    const float facing = std::cos(match.Get<PW::PlayerBody>(own)->yaw);
+    REQUIRE(std::abs(facing) > 0.99F);
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F * facing};
+    // Down at the box's top (eye 1.6 m, top 0.12 m, 1 m ahead).
+    const float down = std::atan2(1.6F - 0.12F, 1.0F);
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
+    setup.Frame();
+    const auto prompt = [&] { return setup.Client().Resource<PC::InteractionPrompt>()->text; };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない nail_ammo ×60"; }), "[pu-prompt] four full pockets: " << prompt());
+    CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Render::Mesh3d>(box) != nullptr, "[pu-prompt] the box is drawn at the Frame World");
+    REQUIRE(setup.Client().Get<T::Transform>(box) != nullptr);
+    CHECK_MESSAGE(setup.Client().Get<T::Transform>(box)->translation.x == doctest::Approx(7.0F), "[pu-prompt] drawn where it lies");
+    CHECK(setup.Client().Get<T::Transform>(box)->translation.z == doctest::Approx(5.0F));
+    // The pockets emptied (at the Match): it fits.
+    std::vector<K::EntityId> pockets;
+    for (const K::EntityId id : *match.Get<PW::HeldItems>(own)) {
+        if (match.Get<PW::Stack>(id) != nullptr) pockets.push_back(id);
+    }
+    REQUIRE(pockets.size() == 4);
+    for (const K::EntityId id : pockets) REQUIRE(match.Despawn(id));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う nail_ammo ×60"; }), "[pu-prompt] room: " << prompt());
+    // E: the Match picks it up; nothing on the ground before the player: no prompt.
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(box) != nullptr; }), "the Match picked it up");
+    CHECK(match.Get<PW::ItemIn>(box)->holder == own);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Get<GYO::Engine::Render::Mesh3d>(box) == nullptr; }),
+                  "[pu-prompt] picked up: no longer drawn on the ground");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pu-prompt] nothing before the player: " << prompt());
+}
+
 TEST_CASE("client: the core PvP mode has no door to show and no prompt") {
     Setup setup;
     setup.Shown();

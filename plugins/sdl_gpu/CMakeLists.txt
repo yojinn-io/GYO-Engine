@@ -28,7 +28,11 @@ else()
         set(gyo_shader_tool "${GYO_SHADER_HOST_BUILD_DIR}/bin/gyo_sdl_gpu_shader_tool")
     endif()
     get_target_property(gyo_render_shader_dir GYO::Render GYO_RENDER_SHADER_DIR)
-    set(host_args -DCMAKE_BUILD_TYPE=Release "-DBUILD_TESTING=${BUILD_TESTING}" "-DGYO_RENDER_SHADER_DIR=${gyo_render_shader_dir}")
+    # The tool reads a catalog entry's settings with the repository's pinned yyjson (third_party/yyjson).
+    get_target_property(gyo_yyjson_sources gyo_yyjson SOURCES)
+    list(FILTER gyo_yyjson_sources INCLUDE REGEX "yyjson\\.c$")
+    set(host_args -DCMAKE_BUILD_TYPE=Release "-DBUILD_TESTING=${BUILD_TESTING}" "-DGYO_RENDER_SHADER_DIR=${gyo_render_shader_dir}"
+                  "-DGYO_YYJSON_SOURCE=${gyo_yyjson_sources}")
     # IDE profiles often pick compilers and Ninja by absolute path without exporting CC/CXX: ExternalProject inherits
     # the generator, not these cache values. Native host tools only (cross builds stop above): no target toolchain
     # file, sysroot or compile flags are forwarded.
@@ -121,6 +125,13 @@ add_custom_command(OUTPUT "${gyo_embedded_shaders}"
     DEPENDS ${gyo_render_shader_sources} ${gyo_shader_tool_dependency} "${gyo_shader_tool}"
     COMMENT "Compiling render's shaders for sdl_gpu (${gyo_shader_format_list})"
     VERBATIM)
+
+# A game's shaders: catalog entries of type "shader" (HLSL in the product's assets), processed by the same tool at
+# assembly into render's shader file, one fragment shader per variant (render-pipeline declaration 18.3; the command
+# line of asset.zh-Hant.md section 10). Only products carrying sdl_gpu use it (UNIT).
+gyo_register_content_processor(NAME sdl_gpu.shader VERSION 2 UNIT sdl_gpu TYPE shader FROM hlsl TO shader
+    COMMAND "${gyo_shader_tool}" --process --include "${gyo_render_shader_dir}" --formats "${gyo_shader_format_list}" ${gyo_metal_args}
+    DEPENDS ${gyo_shader_tool_dependency})
 
 add_library(gyo_sdl_gpu STATIC
     src/SDLGPUPlugin.cpp

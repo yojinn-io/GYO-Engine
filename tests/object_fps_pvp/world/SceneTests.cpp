@@ -34,7 +34,7 @@ PW::GameplaySet SizedSet(const std::string& name) {
     PW::GameplaySet set;
     set.name = name;
     set.build = [name](O::WorldSetup& setup) { setup.Registrar().Component<Thing>({.name = name}); };
-    set.readScene = [](const Json::ObjectView& data, std::string& error) -> std::optional<PW::SceneData> {
+    set.readScene = [](const Json::ObjectView& data, const PW::ItemTables&, std::string& error) -> std::optional<PW::SceneData> {
         std::uint64_t size = 0;
         if (const auto value = data.Find("size")) {
             if (const auto number = value->AsUint64()) size = *number;
@@ -75,14 +75,14 @@ std::string Room(const std::string& crate = "3", const std::string& shelf = "2")
 
 PW::SceneContent Parse(const std::string& text) {
     std::string error;
-    auto scene = PW::ParseScene(text, Sets(), error);
+    auto scene = PW::ParseScene(text, Sets(), PW::ItemTables{}, error);
     REQUIRE_MESSAGE(scene.has_value(), error);
     return std::move(*scene);
 }
 
 std::string Refused(const std::string& text) {
     std::string error;
-    CHECK_FALSE(PW::ParseScene(text, Sets(), error).has_value());
+    CHECK_FALSE(PW::ParseScene(text, Sets(), PW::ItemTables{}, error).has_value());
     return error;
 }
 
