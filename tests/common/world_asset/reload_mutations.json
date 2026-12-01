@@ -56,7 +56,7 @@
    "replace": "",
    "target": "gyo_world_asset_tests",
    "cases": "watch: an atomic replace*",
-   "expect": "counts\\.changes\\ ==\\ counts\\.reloads\\ \\+\\ counts\\.ignored"
+   "expect": "counts\\.changes\\ ==\\ counts\\.matched\\ \\+\\ counts\\.ignored"
   },
   {
    "id": "wa-first-value-modified",
