@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "rules": {
+    "shot_damage": 25,
+    "maximum_shot_damage": 50,
+    "shot_range": 100,
+    "cooldown_seconds": 0.16666666666666666,
+    "body_action": "shoot",
+    "magazine": { "capacity": 12, "reload_seconds": 1.5, "caliber": "nail" }
+  },
+  "viewmodel": "viewmodel/nailer_v2_viewmodel.json",
+  "world": "world/character.json"
+}

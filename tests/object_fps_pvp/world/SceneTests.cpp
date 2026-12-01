@@ -100,7 +100,7 @@ std::shared_ptr<const PW::GameContent> Furnished(const std::string& scene) {
     ModeFolder folder;
     folder.Modes({{"core.json", ModeText("core_pvp")}, {"crates.json", ModeText("crates", kShippedRules, R"({"crate": {}})")}});
     std::string error;
-    auto modes = PW::LoadModes(folder.root.string(), copy->arenas, copy->combat, copy->sets, error);
+    auto modes = PW::LoadModes(folder.root.string(), copy->arenas, copy->weapons, copy->items, copy->sets, error);
     REQUIRE_MESSAGE(modes.has_value(), error);
     copy->modes = std::move(*modes);
     copy->scenes.assign(copy->arenas.size(), PW::SceneContent{});

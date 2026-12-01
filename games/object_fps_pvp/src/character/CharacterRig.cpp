@@ -133,6 +133,47 @@ void RestBounds(const Model::ModelData& model, float& minimum, float& maximum) {
     }
 }
 
+// character.json's equipment_slots: { name, kind } each, the names distinct.
+std::vector<sim::EquipmentSlot> ReadEquipmentSlots(const Json::Value& value) {
+    const auto array = value.AsArray();
+    if (!array) throw std::runtime_error("character.json: equipment_slots is not an array");
+    std::vector<sim::EquipmentSlot> slots;
+    for (const auto item : array.value()) {
+        const auto slot = data::AsObject(item, "character.json: an equipment slot");
+        sim::EquipmentSlot read{data::String(data::Member(slot, "name"), "an equipment slot's name"),
+                                data::String(data::Member(slot, "kind"), "an equipment slot's kind")};
+        for (const std::string* text : {&read.name, &read.kind}) {
+            if (text->empty() || text->size() > sim::kMaxSlotBytes) throw std::runtime_error("character.json: an equipment slot's name or kind is not 1 to 32 bytes");
+        }
+        for (const sim::EquipmentSlot& other : slots) {
+            if (other.name == read.name) throw std::runtime_error("character.json: two equipment slots are named '" + read.name + "'");
+        }
+        slots.push_back(std::move(read));
+    }
+    return slots;
+}
+
+// A whole number from least to 2^32 - 1 (of milli-points: written in points, times scale).
+std::uint32_t WholeOf(const Json::Value& value, const double scale, const double least, const std::string_view what) {
+    const double number = data::Number(value, what) * scale;
+    if (!std::isfinite(number) || number < least || number > 4'294'967'295.0 || number != std::floor(number)) {
+        throw std::runtime_error("character.json: " + std::string(what) + " is not a whole number" +
+                                 (scale == 1.0 ? "" : " of milli-points") + " from " + std::to_string(static_cast<int>(least)) + " to 2^32 - 1");
+    }
+    return static_cast<std::uint32_t>(number);
+}
+
+// character.json's health: maximum_hp in points, read as milli-points, and part_permille's head, body and leg.
+sim::CharacterStats ReadHealth(const Json::ObjectView& health) {
+    sim::CharacterStats stats;
+    stats.maximumHp = WholeOf(data::Member(health, "maximum_hp"), 1000.0, 1.0, "health.maximum_hp");
+    const auto parts = data::AsObject(data::Member(health, "part_permille"), "character.json: health.part_permille");
+    stats.headPermille = WholeOf(data::Member(parts, "head"), 1.0, 0.0, "health.part_permille.head");
+    stats.bodyPermille = WholeOf(data::Member(parts, "body"), 1.0, 0.0, "health.part_permille.body");
+    stats.legPermille = WholeOf(data::Member(parts, "leg"), 1.0, 0.0, "health.part_permille.leg");
+    return stats;
+}
+
 } // namespace
 
 std::optional<CharacterRig> LoadCharacterRig(const std::string& root, std::string& error) {
@@ -146,10 +187,12 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, std::strin
         const std::string characterText = ReadText(fs, dir + "character.json");
         const auto characterDocument = data::ParseDocument(characterText);
         const auto character = data::AsObject(characterDocument.Root(), "character.json");
-        if (data::Integer(data::Member(character, "version"), "version") != 2) throw std::runtime_error("character.json: unsupported version");
+        if (data::Integer(data::Member(character, "version"), "version") != 3) throw std::runtime_error("character.json: unsupported version");
         auto bodySize = sim::ParseBodySize(characterText, error);
         if (!bodySize) throw std::runtime_error("character.json: " + error);
         rig.bodySize = *bodySize;
+        rig.equipmentSlots = ReadEquipmentSlots(data::Member(character, "equipment_slots"));
+        rig.stats = ReadHealth(data::AsObject(data::Member(character, "health"), "character.json: health"));
         rig.bodyAssetId = data::String(data::Member(character, "model_asset_id"), "model_asset_id");
         auto body = std::make_shared<Model::ModelData>(LoadFbx(fs, root, catalog, rig.bodyAssetId));
         const auto binding = data::AsObject(data::Member(character, "animation_binding"), "animation_binding");
