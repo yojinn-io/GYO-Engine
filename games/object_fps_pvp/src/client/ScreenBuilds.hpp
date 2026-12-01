@@ -6,7 +6,7 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
-#include "object_fps_pvp/client/SoloSave.hpp"
+#include "object_fps_pvp/client/Save.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"

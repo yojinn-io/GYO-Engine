@@ -342,7 +342,8 @@ struct ModeFolder {
         root = std::filesystem::temp_directory_path() / ("gyo_pvp_modes_" + std::to_string(random()));
         std::filesystem::create_directories(root / "modes");
         std::filesystem::create_directories(root / "rules");
-        for (const char* table : {"movement_rules.json", "damage_rules.json", "death_rules.json"}) {
+        for (const char* table : {"movement_rules.json", "damage_rules.json", "death_rules.json", "result_write_back.json",
+                                  "result_no_write_back.json"}) {
             std::filesystem::copy_file(std::filesystem::path(PVP_CONTENT_ROOT) / "rules" / table, root / "rules" / table);
         }
     }
@@ -369,7 +370,7 @@ struct ModeFolder {
 
 // The shipped core PvP's rule tables (modes/core_pvp.json's rules).
 inline const std::string kShippedRules =
-    R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json"})";
+    R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json", "result": "rules/result_write_back.json"})";
 
 // A mode file's text.
 inline std::string ModeText(const std::string& id, const std::string& rules = kShippedRules,

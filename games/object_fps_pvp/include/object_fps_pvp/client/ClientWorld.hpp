@@ -56,8 +56,11 @@
 //                    PauseOnRelease Playing -> Paused when the pointer is the player's; PlayOnCapture back (single
 //                                   player: the Solo World's time stops on the pause page, through the exchange)
 //                    Resume         pvp.resume: the game takes the pointer again (as a click does)
-//                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths) into the
-//                                   save and goes to the menu; multiplayer goes back to the lobby (the connection closes)
+//                    StashRefusedEntries single player: once its player is made, the entries the entry refused move
+//                                   from the save's carried list to its stash (client/Save.hpp)
+//                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
+//                                   player's items when the mode writes the result back) into the save and goes to the
+//                                   menu; multiplayer goes back to the lobby (the connection closes)
 //
 // The pictures are drawn by "Render" (render_world, camera_render, sprite_render, mesh_render and sdl_gpu). The
 // Frame World has no rollback: what it makes stays until it takes it away.
@@ -234,6 +237,8 @@ struct ClientView final {
     world::ContentMismatch mismatch;                // what differs from the Match's (kind None: nothing)
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
+    std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
+    std::vector<world::CarriedRefusal> refused;     // the entries the World's entry refused (world::CarriedAtEntry)
     bool started = false;                           // the match has started (world::MatchInfo::phase)
     bool ended = false;                             // the connection ended (refused, timed out, closed by the Match)
     std::string endReason;                          // why, in the player's words

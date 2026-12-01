@@ -566,7 +566,7 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 | 測試用的模式文字（`tests/object_fps_pvp/world/WorldTestSupport.hpp:330` 的 `kShippedRules` 與各測試自寫的模式 JSON）加 `"result"` 一項 | （不是判定，是測試的輸入資料）模式讀得起來 | — | — | 判定的期望值不改；`result` 變成必填後，沒加的輸入會讀取失敗，所以一起補 | 第 6.5 節 |
 | `ClientTests.cpp:2109`：單機撤離讀 `solo-save.json` v1 → 讀 `save.json` v1（新格式） | 撤離時寫了存檔 | 舊格式的欄（`matches`、`lastWrite`） | 多驗「身上」的內容 | 戰績照驗（E1，`-save-loadout-e`） | 第 6.1、6.2 節 |
 | I1 的 `SeatPlayers` 案例（含 `InventoryTests.cpp:448-472` 的 `[pvp-seat-empty-handed]`、gyo2 的 `ReplaceTests.cpp:82` 接手） | 連上就入座；沒有清單＝空手；同一使用者的新連線接手 | 不放鬆：等清單只在 `waitForHandIn = true` 時，預設 `false` 照 I1 | `waitForHandIn = true` 的新案例（第 8.1 節） | 預設照舊，既有案例不改期望；接手不看清單（第 6.3 節） | 第 6.3 節 |
-| `InventoryTests.cpp:458-460`（`[pvp-seat-refused]`，I1 `b1c9d8a7`）：期望的 `CarriedRefusal` 多填 `index`（1、2） | 被拒的件與原因照實記 | — | 多驗被拒的是清單裡的第幾件 | 原本比的四個欄照比 | 第 6.2 節第 2 點（`index`） |
+| `InventoryTests.cpp:458-460`（`[pvp-seat-refused]`，I1 `b1c9d8a7`）：期望的 `CarriedRefusal` 多填 `index`（實作時更正：5、6——`PlayerLoadout()` 有 5 件，被拒的是第 6、7 件，0 起算；宣告原寫的 1、2 是我寫錯）；同一個改法也套用在 `InventoryTests.cpp:387`（`[pvp-entry-refused]`，`index` 1），實作第 2 步時發現、原表漏列 | 被拒的件與原因照實記 | — | 多驗被拒的是清單裡的第幾件 | 原本比的四個欄照比 | 第 6.2 節第 2 點（`index`） |
 | `ClientTests.cpp:2125-2149`（`[pvp-screen-reconnects]`：`GameScreen()` 直接進第二局） | 離開後能再進一局 | — | — | 期望不改：第二局沒帶 `EntryCarried`，照第 6.3 節 Client 第 1 點重讀檔、新編號；測試的 Match 用預設 `waitForHandIn = false`，入座時點不變 | 第 6.3 節 |
 
 **實作第 1 步**把實際改到的測試行列出、交合併前核准；任何既有判定要改值、上表沒列的 → 停（第 11 節）。

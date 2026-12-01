@@ -1597,16 +1597,27 @@ K::SystemResult NoteSessionEnd(K::MessageReader<N::PeerDisconnected> ends, K::Re
 }
 
 // Which game the screen is and where it goes back to: the Gateway's room the lobby leaves (multiplayer), the single
-// player's save.
+// player's save and whether its mode writes the game's result back (sim::ResultRules).
 struct GameOrigin final {
     Screen screen = Screen::MultiGame;
     std::uint64_t room = 0;
     std::string savePath;
+    bool writeBack = false;
     std::string map;  // the screen's (ScreenChange::map): the single player's room comes back to it
     std::optional<N::NetConnectTarget> connect;  // the screen's (ScreenChange::connect): the game again on another arena
     std::shared_ptr<const PW::GameContent> game;  // the arenas and modes this Client has
 };
 void HashValue(K::Hasher&, const GameOrigin&) {}
+
+// The single player's entry (save-loadout declaration 6.2): the list it entered with (ScreenChange::carried, the save's
+// carried list as the room read it), whether the Solo World's player made from it has been seen, and whether the entries
+// it refused are in the save's stash.
+struct SoloEntry final {
+    std::vector<PW::CarriedItem> entered;
+    bool seen = false;
+    bool stashed = false;
+};
+void HashValue(K::Hasher&, const SoloEntry&) {}
 
 // The share of the bar each step reaches, and how many frames the warm-up waits at most for draws to stop being
 // skipped (a texture or a pipeline that cannot be made would hold it for ever).
@@ -1810,10 +1821,24 @@ K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientC
     return {};
 }
 
-// pvp.evacuate: the game ends here. Single player: the game is settled into the save (the Solo World counted the
-// deaths), back to the menu with what was written (or why not). Multiplayer: back to the lobby (the Sim World of the
-// lobby has no target: the connection closes, and the Match writes the save when it sees the player leave).
-K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim,
+// Single player: once the Solo World's player is made from the list it entered with, the entries the entry refused move
+// from the save's carried list to its stash, in one write (none refused: no write). A write that fails is not tried
+// again here: the settlement does it in its own write (Evacuate).
+K::SystemResult StashRefusedEntries(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<SoloEntry> entry) {
+    if (origin->screen != Screen::SoloGame || entry.Read().seen || sim->ownPlayer == 0) return {};
+    entry->seen = true;
+    const std::vector<PW::CarriedItem>& entered = entry.Read().entered;
+    entry->stashed = sim->refused.empty() ||
+                     RewriteSave(origin->savePath, [&](PlayerSave& save) { StashRefused(save, entered, sim->refused); }).has_value();
+    return {};
+}
+
+// pvp.evacuate: the game ends here. Single player: the game is settled into the save in one write (save-loadout
+// declaration 6.2, 6.7): one more game and the deaths the Solo World counted, the carried list what the player has now
+// when the mode writes the result back (else as it was), and the refused entries stashed when that was not written yet;
+// back to the menu with what was written (or why not). Multiplayer: back to the lobby (the Sim World of the lobby has no
+// target: the connection closes, and the Match writes the save when it sees the player leave).
+K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry,
                          K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request) {
     for (const Ui::UiAction* action : actions.Read()) {
         if (request.Read().next) continue;
@@ -1831,9 +1856,12 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
             request->next = ScreenChange{.screen = Screen::Lobby, .status = "撤退しました"};
             continue;
         }
-        const auto settled = SettleSolo(origin->savePath, sim->deaths);
+        const auto settled = RewriteSave(origin->savePath, [&](PlayerSave& save) {
+            if (!entry->stashed) StashRefused(save, entry->entered, sim->refused);
+            SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);
+        });
         const std::string status = settled ? "撤退しました（死亡 " + std::to_string(sim->deaths) + " 回）。記録しました"
-                                           : "撤退しました。記録できません: " + SoloSaveText(settled.error());
+                                           : "撤退しました。記録できません: " + SaveText(settled.error());
         request->next = ScreenChange{.screen = Screen::Menu, .status = status};
     }
     return {};
@@ -2000,6 +2028,8 @@ WorldSnapshot SnapshotOf(K::World& world) {
     }
     if (const auto* map = Find<PW::MapLoad>(world)) view.mapLoad = *map;
     if (const auto* deaths = Find<PW::LocalDeaths>(world)) view.deaths = deaths->count;
+    if (view.ownPlayer != 0) view.carried = PW::CarriedOf(world, view.ownPlayer);
+    if (const auto* entry = Find<PW::CarriedAtEntry>(world)) view.refused = entry->refused;
     if (const auto* info = Find<PW::MatchInfo>(world)) view.started = info->phase == PW::MatchPhase::Playing;
     if (const auto* session = Find<ClientSessionEnd>(world)) {
         view.ended = session->ended;
@@ -2268,6 +2298,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Component<CharacterPart>({.name = "object_fps_pvp.CharacterPart"});
     r.Component<ViewmodelPart>({.name = "object_fps_pvp.ViewmodelPart"});
     r.Resource<GameOrigin>({.name = "object_fps_pvp.GameOrigin"});
+    r.Resource<SoloEntry>({.name = "object_fps_pvp.SoloEntry"});
     r.Resource<GameReadiness>({.name = "object_fps_pvp.GameReadiness"});
     r.Resource<CoverState>({.name = "object_fps_pvp.CoverState"});
     r.Resource<DrawnFrames>({.name = "object_fps_pvp.DrawnFrames"});
@@ -2357,17 +2388,20 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&PauseOnRelease>(inPage("object_fps_pvp.PauseOnRelease", SM::InState<GamePage, GamePage::Playing>()));
     r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", SM::InState<GamePage, GamePage::Paused>()));
     r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", SM::InState<GamePage, GamePage::Paused>()));
-    r.AddSystem<&Evacuate>(InUpdate("object_fps_pvp.Evacuate"));
+    r.AddSystem<&StashRefusedEntries>(InUpdate("object_fps_pvp.StashRefusedEntries"));
+    r.AddSystem<&Evacuate>(InUpdate("object_fps_pvp.Evacuate", {"object_fps_pvp.StashRefusedEntries"}));
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     const std::size_t mode = ModeOf(change, options);
-    GameOrigin origin{change.screen, change.room, change.screen == Screen::SoloGame ? SoloSavePath(dataDirectory) : std::string(), change.map,
-                      change.connect, options.content->game};
+    GameOrigin origin{change.screen, change.room, change.screen == Screen::SoloGame ? SavePath(dataDirectory) : std::string(),
+                      options.content->game->modes[mode].result.writeBack, change.map, change.connect, options.content->game};
+    SoloEntry entry{change.carried};
     const std::uint64_t user = LocalUserOf(change, options);
     const std::size_t played = ArenaOf(change, options);
-    setup.Prepare([options, port, origin, user, played, mode](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([options, port, origin, entry, user, played, mode](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
+        world.SetResource(entry);
         world.SetResource(GameReadiness{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
@@ -2904,8 +2938,10 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
         const ScreenChange& screen = director->Current();
         if (!SoloPlays(screen.screen)) return;
         std::random_device device;
+        // Its player enters with the save's carried list (the room read it: ScreenChange::carried).
         PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
-                               .localUser = options.userId, .spawn = device(), .jobs = options.jobs},
+                               .localUser = options.userId, .spawn = device(), .jobs = options.jobs,
+                               .carried = {{options.userId, screen.carried}}},
                        PW::WorldEnd::Local);
         BuildSolo(setup);
     };

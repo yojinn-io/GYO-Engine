@@ -11,7 +11,7 @@
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/LocalFiles.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
-#include "object_fps_pvp/client/SoloSave.hpp"
+#include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
 #include "gyo_test/LoopbackListener.hpp"
@@ -2265,10 +2265,12 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
         REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-solo-evacuate] back to the menu: " << setup.Binding("status"));
         CHECK_MESSAGE(setup.Screen().status.find("記録しました") != std::string::npos, setup.Screen().status);
         CHECK_MESSAGE(!HasResource<PW::GameRules>(setup.Solo()), "the menu's Solo World plays nothing");
-        const auto save = PC::ReadSoloSave(PC::SoloSavePath(directory.Utf8()));
-        REQUIRE_MESSAGE((save && save->has_value()), "[pvp-solo-saved]");
-        CHECK_MESSAGE((*save)->matches == static_cast<std::uint64_t>(game), "[pvp-solo-games] " << (*save)->matches);
-        CHECK_MESSAGE((*save)->deaths == 1, "[pvp-solo-deaths] the first game's death: " << (*save)->deaths);
+        REQUIRE_MESSAGE(std::filesystem::exists(PC::SavePath(directory.Utf8())), "[pvp-solo-saved] the evacuation wrote the save");
+        const auto save = PC::ReadSave(PC::SavePath(directory.Utf8()));
+        REQUIRE_MESSAGE(save.has_value(), "[pvp-solo-saved]");
+        CHECK_MESSAGE(save->record.games == static_cast<std::uint64_t>(game), "[pvp-solo-games] " << save->record.games);
+        CHECK_MESSAGE(save->record.deaths == 1, "[pvp-solo-deaths] the first game's death: " << save->record.deaths);
+        CHECK_MESSAGE(save->carried.empty(), "[pvp-solo-saved] the player had nothing: core PvP writes that back");
         // The room reads it.
         setup.Load();
         setup.Press(I::KeyCode::Enter);
@@ -2279,6 +2281,176 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
     CHECK_MESSAGE(socketless, "[pvp-solo-no-socket] no UDP socket was opened throughout");
     CHECK_MESSAGE(!std::filesystem::exists(directory.path / "device-id"), "[pvp-solo-no-device-id] single player makes no Gateway device id");
     CHECK_MESSAGE(setup.Notes().failure.empty(), "[pvp-solo-documents] every screen's document was shown: " << setup.Notes().failure);
+}
+
+namespace {
+
+// The single player's game, played: until its player reached the Frame World and the game started (the loading page gone).
+void PlaySolo(Setup& setup) {
+    for (int i = 0; i < 2000 && !PC::StatusOf(setup.Client()).playing; ++i) {
+        setup.Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).playing, "the own player reached the Frame World");
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started; }));
+    setup.Frames(3);
+}
+
+// The pause page's 撤退する (its focused button), as the player evacuates.
+void EvacuateSolo(Setup& setup) {
+    setup.Press(I::KeyCode::Escape);
+    setup.Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->runtime) break;
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "evacuated: " << setup.Screen().status);
+}
+
+std::string FileText(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// A save whose carried list has the Nailer, a stack and an entry the entry refuses (no such item).
+PC::PlayerSave EnteringSave() {
+    PC::PlayerSave save;
+    save.carried = {{"nailer_v2", "primary", 7, 0}, {"nail_ammo", "pocket_2", 0, 30}, {"ghost", "secondary", 0, 0}};
+    save.stash = {{"nail_ammo", 0, 5}};
+    save.record = {1, 4};
+    return save;
+}
+
+} // namespace
+
+TEST_CASE("client: single player: the save's carried list is the player's; a refused entry goes to the stash; core PvP writes back what it has") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("record") == "出撃 1 回・死亡 4 回", "[sv-solo-record-shown] " << setup.Binding("record"));
+    setup.Press(I::KeyCode::Enter);  // 開始
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[sv-solo-entry] " << setup.Binding("status"));
+    CHECK_MESSAGE(setup.Screen().carried == EnteringSave().carried, "[sv-solo-entry] the save's carried list, as the room read it");
+    PlaySolo(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    const K::EntityId nailer = PW::ItemInSlot(solo, own, 1);
+    REQUIRE_MESSAGE(nailer != 0, "[sv-solo-entry] the Nailer in its slot");
+    CHECK_MESSAGE(solo.Get<PW::Magazine>(nailer)->rounds == 7U, "[sv-solo-entry]");
+    const K::EntityId stack = PW::ItemInSlot(solo, own, 4);
+    REQUIRE(stack != 0);
+    CHECK_MESSAGE(solo.Get<PW::Stack>(stack)->count == 30U, "[sv-solo-entry]");
+    // The refused entry is in the stash, the others stay carried, the record as it was: one write.
+    auto save = PC::ReadSave(path);
+    REQUIRE(save.has_value());
+    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{EnteringSave().carried[0], EnteringSave().carried[1]}), "[sv-solo-refused-moved]");
+    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-refused-moved]");
+    CHECK(save->record == (PC::PlayerRecord{1, 4}));
+    const std::string afterEntry = FileText(path);
+    setup.Frames(10);
+    CHECK_MESSAGE(FileText(path) == afterEntry, "[sv-solo-refused-once] not written again");
+    // Killed once (it respawns with its items), five rounds fired after (as the game would), then the evacuation: the
+    // carried list is what the player has now.
+    PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
+    dead.hp = 0;
+    dead.life = object_fps_pvp::sim::LifeState::Dead;
+    dead.respawnTick = TickOf(solo) + 10;
+    solo.Insert(own, dead);
+    setup.Frames(16);
+    REQUIRE(solo.Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Alive);
+    REQUIRE_MESSAGE(PW::ItemInSlot(solo, own, 1) == nailer, "the Nailer stays with the player through its death");
+    solo.GetMut<PW::Magazine>(nailer)->rounds = 2;
+    setup.Frames(2);
+    EvacuateSolo(setup);
+    save = PC::ReadSave(path);
+    REQUIRE(save.has_value());
+    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 2, 0}, {"nail_ammo", "pocket_2", 0, 30}}),
+                  "[sv-solo-write-back] " << FileText(path));
+    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-stash-kept] " << FileText(path));
+    CHECK_MESSAGE(save->record == (PC::PlayerRecord{2, 5}), "[sv-solo-record] " << save->record.games << " " << save->record.deaths);
+}
+
+TEST_CASE("client: single player: the sandbox does not write back: the carried list stays, the record counts the game and its death") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
+    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .map = "pvp_training_v1", .mode = "sandbox", .carried = EnteringSave().carried};
+    Setup setup(1, 4, 0, game, directory.Utf8());
+    PlaySolo(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    const K::EntityId nailer = PW::ItemInSlot(solo, own, 1);
+    REQUIRE(nailer != 0);
+    solo.GetMut<PW::Magazine>(nailer)->rounds = 2;
+    // Killed once: it respawns with its items (the deaths are counted whatever the mode writes back).
+    PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
+    dead.hp = 0;
+    dead.life = object_fps_pvp::sim::LifeState::Dead;
+    dead.respawnTick = TickOf(solo) + 10;
+    solo.Insert(own, dead);
+    setup.Frames(16);
+    REQUIRE(solo.Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Alive);
+    EvacuateSolo(setup);
+    const auto save = PC::ReadSave(path);
+    REQUIRE(save.has_value());
+    // The list it entered with, less the refused entry (in the stash once: not back in the carried list).
+    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{EnteringSave().carried[0], EnteringSave().carried[1]}), "[sv-solo-no-write-back] " << FileText(path));
+    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-no-write-back-stash] " << FileText(path));
+    CHECK_MESSAGE(save->record == (PC::PlayerRecord{2, 5}), "[sv-solo-record-no-write-back] " << save->record.games << " " << save->record.deaths);
+}
+
+TEST_CASE("client: single player: a save that does not read keeps the player in the room, unwritten; a game left midway writes nothing") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    std::filesystem::create_directories(directory.path);
+    const std::string broken = R"({"version": 7, "carried": []})";
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << broken;
+    }
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("record").find("記録の形式が違います") != std::string::npos, "[sv-solo-unreadable-shown] " << setup.Binding("record"));
+    setup.Press(I::KeyCode::Enter);  // 開始
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[sv-solo-unreadable-stays]");
+    CHECK_MESSAGE(setup.Binding("status").find("version is 7") != std::string::npos, "[sv-solo-unreadable-stays] " << setup.Binding("status"));
+    CHECK_MESSAGE(FileText(path) == broken, "[sv-solo-unreadable-kept]");
+    // A save that reads (nothing refused): played, the player killed, then the game left without the evacuation.
+    PC::PlayerSave readable = EnteringSave();
+    readable.carried.pop_back();
+    REQUIRE(PC::WriteSave(path, readable).has_value());
+    const std::string before = FileText(path);
+    setup.Press(I::KeyCode::Enter);  // 開始
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    PlaySolo(setup);
+    const K::EntityId own = PW::OwnPlayer(setup.Solo());
+    REQUIRE(own != 0);
+    PW::PlayerCombat dead = *setup.Solo().Get<PW::PlayerCombat>(own);
+    dead.hp = 0;
+    dead.life = object_fps_pvp::sim::LifeState::Dead;
+    dead.respawnTick = TickOf(setup.Solo()) + 10;
+    setup.Solo().Insert(own, dead);
+    setup.Frames(16);
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Menu};
+    setup.Frames(2);
+    REQUIRE(setup.Screen().screen == PC::Screen::Menu);
+    CHECK_MESSAGE(FileText(path) == before, "[sv-solo-midway-unwritten] " << FileText(path));
 }
 
 TEST_CASE("client: leaving the game closes the connection; a new game connects again and sees nothing of the last") {

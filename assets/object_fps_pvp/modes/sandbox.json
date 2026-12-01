@@ -5,7 +5,8 @@
   "rules": {
     "movement": "rules/movement_rules.json",
     "damage": "rules/damage_rules.json",
-    "death": "rules/death_rules.json"
+    "death": "rules/death_rules.json",
+    "result": "rules/result_no_write_back.json"
   },
   "sets": {
     "interaction": {},

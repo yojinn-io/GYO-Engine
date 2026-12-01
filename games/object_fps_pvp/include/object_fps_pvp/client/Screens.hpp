@@ -17,6 +17,7 @@
 #include "engine/kernel/Kernel.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/Settings.hpp"
+#include "object_fps_pvp/world/Carried.hpp"
 
 #include "engine/net/NetService.hpp"
 #include "engine/os/SocketAddress.hpp"
@@ -26,6 +27,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace object_fps_pvp::client {
 
@@ -56,6 +58,8 @@ struct ScreenChange final {
     // SoloGame, MultiGame: the mode played, by its id (the room's mode); empty, or one this Client does not have: the
     // Client's own (ClientOptions::mode; a Match then says which it plays).
     std::string mode{};
+    // SoloGame: what the player enters carrying (the save's carried list, read by the single player's room).
+    std::vector<world::CarriedItem> carried{};
 };
 
 // The Frame World's request for the next screen (written by a screen's System; the runner reads it between frames).
@@ -134,8 +138,8 @@ struct ModeChoice final {
 [[nodiscard]] bool SimPlays(Screen screen) noexcept;
 [[nodiscard]] bool SoloPlays(Screen screen) noexcept;
 
-// The single player's save in the player's directory (empty directory: none).
-[[nodiscard]] std::string SoloSavePath(const std::string& dataDirectory);
+// The player's save (Save.hpp) in the player's directory (empty directory: none).
+[[nodiscard]] std::string SavePath(const std::string& dataDirectory);
 
 // The runner's part: whether the Frame World asks for another screen.
 [[nodiscard]] bool ScreenChangeWanted(O::Product& product);

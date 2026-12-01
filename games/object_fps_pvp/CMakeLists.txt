@@ -54,6 +54,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/MovementRules.cpp
     src/sim/PlanarMovement.cpp
     src/sim/PlayerAnimation.cpp
+    src/sim/ResultRules.cpp
     src/sim/WeaponRules.cpp)
 target_include_directories(${object_fps_pvp_logic} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
@@ -109,6 +110,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/LocalFiles.cpp
     src/client/Overhead.cpp
     src/client/RoomScreen.cpp
+    src/client/Save.cpp
     src/client/Screens.cpp
     src/client/Settings.cpp
     src/client/SoloScreen.cpp)

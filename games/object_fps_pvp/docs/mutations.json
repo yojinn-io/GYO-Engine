@@ -1578,7 +1578,7 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            request->next = ScreenChange{.screen = Screen::SoloGame, .map = room.mode.maps[room.map],\n                                        .mode = room.mode.id};\n",
+   "find": "            request->next = ScreenChange{.screen = Screen::SoloGame, .map = room.mode.maps[room.map], .mode = room.mode.id,\n                                        .carried = std::move(save->carried)};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
@@ -1590,8 +1590,8 @@
    "guards": [
     "game-flow-declaration 4 (segment 2)"
    ],
-   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "    auto written = WriteLocalText(path, match::EncodePlayerSave(after));\n    if (!written) return Base::Err(SoloSaveFailure::Make(SoloSaveFailureCode::WriteFailed, path, Base::Describe(written.error())));\n",
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    auto written = WriteSave(path, save);\n    if (!written) return Base::Err(std::move(written).error());\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
@@ -1655,9 +1655,9 @@
    "guards": [
     "game-flow-declaration 4 (segment 2)"
    ],
-   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "    const std::uint64_t game = before.lastMatch + 1;",
-   "replace": "    const std::uint64_t game = 1;",
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    ++save.record.games;\n",
+   "replace": "    save.record.games = 1;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
    "expect": "pvp-solo-games"
@@ -3126,8 +3126,8 @@
     "mode-config-declaration 3.2"
    ],
    "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "            if (kind != \"movement\" && kind != \"damage\" && kind != \"death\") return fail(",
-   "replace": "            if (false) return fail(",
+   "find": "            if (kind != \"movement\" && kind != \"damage\" && kind != \"death\" && kind != \"result\") {\n                return fail(",
+   "replace": "            if (false) {\n                return fail(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a mode that names*",
    "expect": "rules/movement_rules\\.json: unsupported version"
@@ -3219,8 +3219,8 @@
     "game-flow-declaration revision 8"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "                                        .mode = room.mode.id};",
-   "replace": "                                        .mode = {}};",
+   "find": "            request->next = ScreenChange{.screen = Screen::SoloGame, .map = room.mode.maps[room.map], .mode = room.mode.id,",
+   "replace": "            request->next = ScreenChange{.screen = Screen::SoloGame, .map = room.mode.maps[room.map], .mode = {},",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
    "expect": "pvp-solo-mode-played"
@@ -6139,8 +6139,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "    HashValue(h, death);\n    return Digest64(h);",
-   "replace": "    return Digest64(h);",
+   "find": "    HashValue(h, death);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the rules digest follows*",
    "expect": "pvp\\-rules\\-digest\\-death"
@@ -6756,6 +6756,318 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
    "expect": "pu-prompt"
+  },
+  {
+   "id": "sv-save-version-unchecked",
+   "what": "the save is read whatever its version",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (version != kSaveVersion) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: no file is the empty save*",
+   "expect": "sv-bad-save"
+  },
+  {
+   "id": "sv-save-zero-written",
+   "what": "a carried or stashed item's 0 rounds are written",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (rounds != 0) {",
+   "replace": "    if (true) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: what is written reads back*",
+   "expect": "sv-zero-not-written"
+  },
+  {
+   "id": "sv-save-stash-slot",
+   "what": "a stashed item is written with a slot",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        writer.String(item.item);\n        WriteState(writer, item.rounds, item.count);",
+   "replace": "        writer.String(item.item);\n        writer.Key(\"slot\");\n        writer.String(\"\");\n        WriteState(writer, item.rounds, item.count);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: what is written reads back*",
+   "expect": "sv-stash-no-slot"
+  },
+  {
+   "id": "sv-save-unreadable-overwritten",
+   "what": "a save that does not read is replaced by the empty save when it is changed",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (!read) return Base::Err(std::move(read).error());\n    PlayerSave save = std::move(*read);",
+   "replace": "    PlayerSave save = read ? std::move(*read) : PlayerSave{};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a save that does not read is not written over*",
+   "expect": "sv-unreadable-kept"
+  },
+  {
+   "id": "sv-save-rewrite-drops-rest",
+   "what": "a change writes only the record, dropping the carried list and the stash",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    PlayerSave save = std::move(*read);\n    change(save);",
+   "replace": "    PlayerSave save;\n    save.record = read->record;\n    change(save);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a save that does not read is not written over*",
+   "expect": "sv-rewrite-keeps"
+  },
+  {
+   "id": "sv-save-entry-received-unchecked",
+   "what": "the entry's received is not read as true or false",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    entry.received = data::Boolean(data::Member(json, \"received\"), \"entry.received\");",
+   "replace": "    entry.received = data::HasMember(json, \"received\");",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the entry reads back*",
+   "expect": "sv-entry-bad"
+  },
+  {
+   "id": "sv-save-refused-not-stashed",
+   "what": "a refused entry leaves the carried list without going to the stash",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        if (out[i]) save.stash.push_back(StashedItem{item.item, item.rounds, item.count});\n        else save.carried.push_back(item);",
+   "replace": "        if (!out[i]) save.carried.push_back(item);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the single player's refused entries*",
+   "expect": "sv-refused-stashed"
+  },
+  {
+   "id": "sv-solo-settle-ignores-result",
+   "what": "the settlement writes the player's items back whatever the mode says",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (writeBack) save.carried.assign(now.begin(), now.end());",
+   "replace": "    save.carried.assign(now.begin(), now.end());",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the single player's refused entries*",
+   "expect": "sv-solo-no-write-back"
+  },
+  {
+   "id": "sv-solo-no-write-back-empties",
+   "what": "a game not written back leaves the carried list empty",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (writeBack) save.carried.assign(now.begin(), now.end());",
+   "replace": "    if (writeBack) save.carried.assign(now.begin(), now.end());\n    else save.carried.clear();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the single player's refused entries*",
+   "expect": "sv-solo-no-write-back"
+  },
+  {
+   "id": "sv-solo-record-only-written-back",
+   "what": "a game not written back does not count in the record",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n",
+   "replace": "    if (writeBack) {\n        ++save.record.games;\n        save.record.deaths += deaths;\n    }\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the single player's refused entries*",
+   "expect": "sv-solo-record-no-write-back"
+  },
+  {
+   "id": "sv-solo-deaths-not-added",
+   "what": "the settlement does not add the game's deaths",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    save.record.deaths += deaths;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the single player's refused entries*",
+   "expect": "sv-solo-record"
+  },
+  {
+   "id": "sv-solo-client-ignores-result",
+   "what": "the single player's evacuation writes back whatever its mode's result rules say",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);",
+   "replace": "            SettleSoloGame(save, true, sim->carried, sim->deaths);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the sandbox does not write back*",
+   "expect": "sv-solo-no-write-back"
+  },
+  {
+   "id": "sv-solo-no-write-back-restores-entry",
+   "what": "a game not written back puts the whole entered list back, the refused entry with it",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);",
+   "replace": "            SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);\n            if (!origin->writeBack) save.carried = entry->entered;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the sandbox does not write back*",
+   "expect": "sv-solo-no-write-back"
+  },
+  {
+   "id": "sv-solo-refused-not-written",
+   "what": "the entries the entry refused are not moved to the stash",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    entry->stashed = sim->refused.empty() ||",
+   "replace": "    entry->stashed = !sim->refused.empty() ||",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the save's carried list is the player's*",
+   "expect": "sv-solo-refused-moved"
+  },
+  {
+   "id": "sv-solo-carried-not-seen",
+   "what": "the Frame World is not told what the own player carries",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (view.ownPlayer != 0) view.carried = PW::CarriedOf(world, view.ownPlayer);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the save's carried list is the player's*",
+   "expect": "sv-solo-write-back"
+  },
+  {
+   "id": "sv-solo-unreadable-enters",
+   "what": "a save that does not read is played as the empty save",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "            auto save = ReadSave(room.savePath);\n",
+   "replace": "            auto save = ReadSave(room.savePath);\n            if (!save) save = PlayerSave{};\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: a save that does not read keeps the player in the room*",
+   "expect": "sv-solo-unreadable-stays"
+  },
+  {
+   "id": "sv-solo-entry-not-given",
+   "what": "the single player enters with nothing, not the save's carried list",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "                                        .carried = std::move(save->carried)};",
+   "replace": "                                        .carried = {}};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the save's carried list is the player's*",
+   "expect": "sv-solo-entry"
+  },
+  {
+   "id": "sv-carried-of-held-order",
+   "what": "CarriedOf gives the held items in HeldItems' order, not the slots'",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Carried.hpp",
+   "find": "    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a Local World's player enters with its list*",
+   "expect": "sv-carried-of"
+  },
+  {
+   "id": "sv-refusal-index",
+   "what": "a refusal does not say where its entry is in the list",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "std::move(reason), static_cast<std::uint32_t>(at)});",
+   "replace": "std::move(reason), 0});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a Local World's player enters with its list*",
+   "expect": "sv-local-refused"
+  },
+  {
+   "id": "sv-result-optional",
+   "what": "a mode without result rules loads, writing the result back",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Modes.cpp",
+   "find": "        if (!result) return fail(\"rules names no result rules\");",
+   "replace": "        if (!result) mode.result.writeBack = true;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: result: a mode without result rules*",
+   "expect": "sv-result-refused"
+  },
+  {
+   "id": "sv-result-not-in-digest",
+   "what": "write_back is not in the rules digest",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Modes.cpp",
+   "find": "    HashValue(h, result);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: result: write_back is in the rules digest*",
+   "expect": "sv-result-digest"
+  },
+  {
+   "id": "sv-result-type-unchecked",
+   "what": "write_back is not read as true or false (any value is true)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ResultRules.cpp",
+   "find": "        rules.writeBack = data::Boolean(data::Member(json, \"write_back\"), \"write_back\");",
+   "replace": "        rules.writeBack = data::HasMember(json, \"write_back\");",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: result: a mode without result rules*",
+   "expect": "sv-result-refused"
+  },
+  {
+   "id": "sv-result-unknown-key",
+   "what": "the result rules take members they do not have",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ResultRules.cpp",
+   "find": "        data::OnlyMembers(json, {\"version\", \"write_back\"}, \"the result rules\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: result: a mode without result rules*",
+   "expect": "sv-result-refused"
+  },
+  {
+   "id": "sv-result-version-unchecked",
+   "what": "the result rules are read whatever their version",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ResultRules.cpp",
+   "find": "        if (data::Integer(data::Member(json, \"version\"), \"version\") != 1) throw std::runtime_error(\"unsupported version\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: result: a mode without result rules*",
+   "expect": "sv-result-refused"
   }
  ]
 }

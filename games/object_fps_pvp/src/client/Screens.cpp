@@ -266,8 +266,8 @@ K::SystemOptions OnPage(std::string name, std::string schedule) {
 bool SimPlays(const Screen screen) noexcept { return screen == Screen::MultiGame; }
 bool SoloPlays(const Screen screen) noexcept { return screen == Screen::SoloGame; }
 
-std::string SoloSavePath(const std::string& dataDirectory) {
-    return dataDirectory.empty() ? std::string() : dataDirectory + "/solo-save.json";
+std::string SavePath(const std::string& dataDirectory) {
+    return dataDirectory.empty() ? std::string() : dataDirectory + "/save.json";
 }
 
 bool ScreenChangeWanted(O::Product& product) {
