@@ -64,8 +64,10 @@ SDL_GPUShaderFormat FormatsOf(const EmbeddedShader& shader) noexcept {
 
 // A shader's counts as render's ABI rules take them (ShaderAbi.hpp's MaterialMisfit, FullscreenMisfit).
 R::ShaderResourceCounts CountsOf(const EmbeddedShader& shader) noexcept {
-    return R::ShaderResourceCounts{shader.resources.samplers, shader.resources.storageTextures, shader.resources.storageBuffers,
-                                   shader.resources.uniformBuffers};
+    return R::ShaderResourceCounts{.samplers = shader.resources.samplers,
+                                   .storageTextures = shader.resources.storageTextures,
+                                   .storageBuffers = shader.resources.storageBuffers,
+                                   .uniformBuffers = shader.resources.uniformBuffers};
 }
 
 // render's ShaderCodeFormat and EmbeddedShaders.hpp's ShaderFormat name the same formats.
@@ -581,9 +583,9 @@ struct GPUDevice::State {
 
     // The loaded shader of an id, made from its variant the first time the id is met; the same one afterwards.
     const EmbeddedShader& LoadedOf(const std::uint32_t id, const R::LoadedVariant& loadedVariant) {
-        const R::ShaderVariantData& variant = *loadedVariant.variant;
         std::unique_ptr<LoadedShader>& slot = loaded[id];
         if (slot == nullptr) {
+            const R::ShaderVariantData& variant = loadedVariant.Variant();
             slot = std::make_unique<LoadedShader>();
             slot->name = "loaded shader " + std::to_string(id);
             for (const R::ShaderCode& code : variant.code) {
@@ -593,8 +595,12 @@ struct GPUDevice::State {
             for (std::size_t i = 0; i < variant.code.size(); ++i) {
                 slot->compiled.push_back(CompiledShader{FormatOf(variant.code[i].format), slot->code[i], slot->entryPoints[i]});
             }
-            const R::ShaderResourceCounts r = R::ResourcesOf(loadedVariant.shader->layout, variant);
-            slot->view = EmbeddedShader{slot->name, ShaderStage::Fragment, {r.samplers, r.storageTextures, r.storageBuffers, r.uniformBuffers}, slot->compiled};
+            const R::ShaderResourceCounts r = loadedVariant.Resources();
+            const ShaderResources resources{.samplers = r.samplers,
+                                            .storageTextures = r.storageTextures,
+                                            .storageBuffers = r.storageBuffers,
+                                            .uniformBuffers = r.uniformBuffers};
+            slot->view = EmbeddedShader{slot->name, ShaderStage::Fragment, resources, slot->compiled};
         }
         return slot->view;
     }
@@ -1275,14 +1281,14 @@ struct GPUDevice::State {
         frameShaders.assign(frameNameTable.Count() + 1, nullptr);
         std::vector<std::uint32_t> unwanted;
         for (const auto& entry : loaded) {
-            if (frameNameTable.DataOf(R::ShaderId{entry.first}).variant == nullptr) unwanted.push_back(entry.first);
+            if (!frameNameTable.DataOf(R::ShaderId{entry.first})) unwanted.push_back(entry.first);
         }
         for (const std::uint32_t id : unwanted) ReleaseLoaded(id);
         for (std::uint32_t id = 1; id < frameShaders.size(); ++id) {
             if (const std::string* name = frameNameTable.NameOf(R::ShaderId{id})) {
                 frameShaders[id] = FindEmbeddedShader(*name);
-            } else if (const R::LoadedVariant loadedVariant = frameNameTable.DataOf(R::ShaderId{id}); loadedVariant.variant != nullptr) {
-                frameShaders[id] = &LoadedOf(id, loadedVariant);
+            } else if (const std::optional<R::LoadedVariant> loadedVariant = frameNameTable.DataOf(R::ShaderId{id})) {
+                frameShaders[id] = &LoadedOf(id, *loadedVariant);
             }
         }
         Frame frame;

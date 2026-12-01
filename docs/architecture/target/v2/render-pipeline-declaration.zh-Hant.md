@@ -1445,9 +1445,23 @@ asset 處理的機制（catalog 指來源、組裝轉檔、處理器的登記、
 
 - `ShaderVariantData{storageTextures, storageBuffers, uniformBuffers, code}`：variant 只放檔裡有的三個數與碼，沒有 samplers。
 - `ResourcesOf(const ShaderLayout&, const ShaderVariantData&) → ShaderResourceCounts`（`ShaderData.hpp`）：sampler 數＝`layout.textures` 的個數，其餘取 variant 的。loader 的 ABI 判斷、後端建 GPU shader、測試都用它；`ShaderResourceCounts` 照舊是內建 shader 與 ABI 規則用的完整數目。
-- `RenderShaders::DataOf(id) → LoadedVariant{shader, variant}`（改前回 `const ShaderVariantData*`）：後端要 layout 才算得出 sampler 數；id 不代表東西時兩個都是 null。
-- 後端 `GPUDevice.cpp` 的 `LoadedOf` 收 `LoadedVariant`、以 `ResourcesOf` 建 shader。
-- 測試：判定與期待值不動，只改取數的方式（`ResourcesOf(...)`、`DataOf(...).variant`）；`[rd-loaded-data-of]` 多查 `DataOf(...).shader` 是那份 shader。突變目錄不變（20 個）。
+- `ShaderData::ResourcesFor(ColourSpace) → optional<ShaderResourceCounts>`：一份完整 shader 的某個 variant 的數（審查後加，純粹第 3 項）；`ResourcesOf` 留給 loader（shader 還沒組好時）。
+- `RenderShaders::DataOf(id) → optional<LoadedVariant>`（改前回 `const ShaderVariantData*`）：`LoadedVariant` 只存 shader 與顏色空間、建構子只有 `RenderShaders` 能呼叫，給 `Shader()`、`Variant()`、`Resources()`；id 不代表東西時是 `nullopt`。（實作第一版是兩個公開指標 `{shader, variant}`，兩份審查都指出「兩個指標要吻合」又是一個寫得錯的形狀——見下表。）
+- 後端 `GPUDevice.cpp` 的 `LoadedOf` 收 `LoadedVariant`、以 `Resources()` 建 shader；`ShaderResourceCounts` 與 sdl_gpu 的 `ShaderResources` 互轉改用 designated initializer。
+- 測試：判定與期待值不動，只改取數的方式（`ResourcesFor`、`DataOf(...)` 的有無與 `Variant()`）；`[rd-loaded-data-of]` 多查 `Shader()`；`[rd-loaded-one-copy]` 改成比兩個 id 的 `Shader()` 位址（不再靠 `optional` 成員的位址差）；新 `[sd-resources-for]`（C++ 組的 `ShaderData`：名字數＝sampler 數、沒有的 variant 是 nullopt）。突變目錄不變（20 個）。
+
+**兩份審查**（只看差分 `f993eda0..594d9bac`；報告在主 checkout `build/evidence/v8-arch-gyo2-render-b2/s5-v2/memory-b-review/`）：設計審查 Opus 5.5／high：Blocker 0、Should 0、Nit 4，和本節逐點相合；純粹 Code Review Fable 5.2／high：中 2、中低 2、低 3，沒有 bug。
+
+| 指摘 | 處理 |
+|---|---|
+| 純粹第 1 項、設計 N1：`LoadedVariant` 兩個可空指標、要吻合，`variant` 可由 shader 與顏色空間推出 | 採用：改成上面的封閉 view（只存 shader 與顏色空間；`nullopt` 是唯一的空狀態） |
+| 純粹第 2 項：同一組數四種形狀、位置式初始化 | 部分採用：轉換處改 designated initializer。四種形狀不合併——檔的三個數、render 的完整數、sdl_gpu 的 `ShaderResources`（內建 shader 用、Plugin 自己的）、測試的位元組各在自己的層 |
+| 純粹第 3 項：`ResourcesOf` 收任意一對 | 採用：加 `ShaderData::ResourcesFor`，測試與 `LoadedVariant` 走它 |
+| 純粹第 4 項、設計 N3：loader 的 sampler 規則恆真 | 不改：同一條規則後端每個 draw 用（`textures` 是材質的貼圖數，在那裡有意義）；拆規則會動 B1／B4 的 `ShaderAbi.hpp`，收益只是 loader 少呼叫一個恆真的比較。性質由處理器守（第 18.13.5 節第 2 點） |
+| 純粹第 5 項、設計 N4：測試繞路、重複、`[rd-loaded-*]` 沒查 shader | 採用：位址差改比 `Shader()`、拿掉 `[gs-textures]` 裡由定義必然成立的 sampler 數、加 `[sd-resources-for]`、放掉與不代表東西的 id 查 `nullopt` |
+| 純粹第 6 項：`LoadedOf` 的前提沒表達 | 隨第 1 項消失（收 `LoadedVariant`，`Variant()` 只在第一次建時取） |
+| 純粹第 7 項：數目的形狀跟著 SDL | 不改（範圍外、既有）：記著；換 backend 時再看 |
+| 設計 N2：同一個鍵不同值時 `Loaded` 的邊角 | 改好了：`DataOf` 在 variant 不在時回 `nullopt`（第一版會回 `{shader, nullptr}`） |
 
 ## 19. B4 小宣告：光與 PBR（`v8-arch-gyo2-render-b4`）
 

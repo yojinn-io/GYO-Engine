@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,11 +37,22 @@ struct ShaderKey final {
     friend auto operator<=>(const ShaderKey&, const ShaderKey&) = default;
 };
 
-// What a loaded id stands for: the shader (its layout) and the variant of it the id is; both null for an id that
-// stands for no loaded shader.
-struct LoadedVariant final {
-    const ShaderData* shader = nullptr;
-    const ShaderVariantData* variant = nullptr;
+class RenderShaders;
+
+// What a loaded id stands for: a shader and which of its variants (a colour space it has a variant of). Only
+// RenderShaders makes one, so its variant is always there.
+class LoadedVariant final {
+public:
+    [[nodiscard]] const ShaderData& Shader() const noexcept { return *shader_; }
+    [[nodiscard]] const ShaderVariantData& Variant() const noexcept { return *shader_->VariantFor(space_); }
+    [[nodiscard]] ShaderResourceCounts Resources() const noexcept { return ResourcesOf(shader_->layout, Variant()); }
+
+private:
+    friend class RenderShaders;
+    LoadedVariant(const ShaderData& shader, const ColourSpace space) noexcept : shader_(&shader), space_(space) {}
+
+    const ShaderData* shader_;
+    ColourSpace space_;
 };
 
 class RenderShaders final {
@@ -56,8 +68,8 @@ public:
     ShaderId Loaded(std::shared_ptr<const ShaderData> data, ColourSpace space);
     // The name of an id Named gave; nullptr for any other id.
     [[nodiscard]] const std::string* NameOf(ShaderId id) const noexcept;
-    // The shader and variant an id Loaded gave stands for, until it is let go; both null for any other id.
-    [[nodiscard]] LoadedVariant DataOf(ShaderId id) const noexcept;
+    // The shader variant an id Loaded gave stands for, until it is let go; nullopt for any other id.
+    [[nodiscard]] std::optional<LoadedVariant> DataOf(ShaderId id) const noexcept;
     // At a frame's end, once every Loaded of the frame was asked: lets go of the loaded variants no one asked for
     // since the last EndFrame (their ids then stand for nothing).
     void EndFrame();

@@ -953,7 +953,7 @@ TEST_CASE("render_extract: a material file and a C++ material of one value are o
     CHECK_MESSAGE(file->material == value->material, "[mt-file-one-material] one value, one material, whatever it came from");
     const R::ExtractedMaterial& material = extracted.materials[file->material];
     const R::RenderShaders& shaders = *render.Resource<R::RenderShaders>();
-    CHECK_MESSAGE((shaders.DataOf(material.encoded).variant != nullptr && shaders.NameOf(material.encoded) == nullptr && material.linear == R::ShaderId{}),
+    CHECK_MESSAGE((shaders.DataOf(material.encoded).has_value() && shaders.NameOf(material.encoded) == nullptr && material.linear == R::ShaderId{}),
                   "[mt-file-loaded-shader] the game shader's variant by RenderShaders::Loaded; no linear variant: none");
     float tint[4]{};
     REQUIRE(material.parameters.size() == 16);

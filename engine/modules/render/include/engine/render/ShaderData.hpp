@@ -138,14 +138,26 @@ struct ShaderData final {
         return variant ? &*variant : nullptr;
     }
 
+    // What the variant of this colour space declares (ResourcesOf); nullopt when the shader has none of that kind.
+    [[nodiscard]] std::optional<ShaderResourceCounts> ResourcesFor(ColourSpace space) const noexcept;
+
     [[nodiscard]] friend bool operator==(const ShaderData&, const ShaderData&) = default;
 };
 
 // What a variant of a shader of this layout declares, as SDL_GPU's shader creation and ShaderAbi.hpp's rules take it:
-// a sampler for each of the layout's textures.
+// a sampler for each of the layout's textures. ShaderData::ResourcesFor is this for a whole shader; the loader calls
+// it before the shader is whole.
 [[nodiscard]] inline ShaderResourceCounts ResourcesOf(const ShaderLayout& layout, const ShaderVariantData& variant) noexcept {
-    return ShaderResourceCounts{static_cast<std::uint32_t>(layout.textures.size()), variant.storageTextures, variant.storageBuffers,
-                                variant.uniformBuffers};
+    return ShaderResourceCounts{.samplers = static_cast<std::uint32_t>(layout.textures.size()),
+                                .storageTextures = variant.storageTextures,
+                                .storageBuffers = variant.storageBuffers,
+                                .uniformBuffers = variant.uniformBuffers};
+}
+
+inline std::optional<ShaderResourceCounts> ShaderData::ResourcesFor(const ColourSpace space) const noexcept {
+    const ShaderVariantData* variant = VariantFor(space);
+    if (variant == nullptr) return std::nullopt;
+    return ResourcesOf(layout, *variant);
 }
 
 } // namespace GYO::Engine::Render
