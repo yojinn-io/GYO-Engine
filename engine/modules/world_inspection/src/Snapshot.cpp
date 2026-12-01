@@ -471,7 +471,8 @@ void WriteSystems(SnapshotWriter& out, const K::FrozenRegistry& types, const Nam
                 out.Write();
             }
         }
-        WriteAccess(out, names, Holder{.key = "system", .index = info.registrationSeq}, info.access, sourceWorld);
+        WriteAccess(out, names, Holder{.key = "system", .index = info.registrationSeq, .name = {}}, info.access,
+                    sourceWorld);
     }
     const auto hooks = types.Hooks();
     for (std::size_t index = 0; index < hooks.size(); ++index) {
@@ -485,7 +486,7 @@ void WriteSystems(SnapshotWriter& out, const K::FrozenRegistry& types, const Nam
         record.Add("source", info.source);
         AddFlags(record, info.access);
         out.Write();
-        WriteAccess(out, names, Holder{.key = "hook", .index = index}, info.access, sourceWorld);
+        WriteAccess(out, names, Holder{.key = "hook", .index = index, .name = {}}, info.access, sourceWorld);
     }
     for (const K::ObserverInfo& info : types.Observers()) {
         Logging::RecordBuilder& record = out.Begin("observer");
@@ -496,7 +497,7 @@ void WriteSystems(SnapshotWriter& out, const K::FrozenRegistry& types, const Nam
         record.Add("source", info.source);
         AddFlags(record, info.access);
         out.Write();
-        WriteAccess(out, names, Holder{.key = "observer", .name = info.name}, info.access, sourceWorld);
+        WriteAccess(out, names, Holder{.key = "observer", .index = 0, .name = info.name}, info.access, sourceWorld);
     }
     for (const K::InitialValueInfo& info : types.InitialValues()) {
         Logging::RecordBuilder& record = out.Begin("initial_value");
