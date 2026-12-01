@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -157,9 +156,6 @@ func TestTwoPlayersCreateJoinReadyStartAndGetTheirTargets(t *testing.T) {
 		(spec.Players[0].UserID != host.user && spec.Players[1].UserID != host.user) ||
 		(spec.Players[0].UserID != guest.user && spec.Players[1].UserID != guest.user) {
 		t.Fatalf("the Match waits for %v, want the room's members %d and %d", spec.Players, host.user, guest.user)
-	}
-	if spec.Saves != strings.TrimPrefix(s.SavesURL, "http://") {
-		t.Fatalf("the Match is given the save service at %q, want %s", spec.Saves, s.SavesURL)
 	}
 	for _, p := range []*player{host, guest} {
 		view := p.must(http.MethodGet, roomPath(room, ""), "", nil)
@@ -328,23 +324,11 @@ func TestTheSameDeviceIsTheSameUser(t *testing.T) {
 	}
 }
 
-func TestAPlayerReadsTheirOwnSaveThroughTheGateway(t *testing.T) {
+// The save is the Client's own file (save-loadout declaration 6.7): the Gateway has no save route.
+func TestTheGatewayHasNoSaveRoute(t *testing.T) {
 	s := start(t, newFakeProvider())
 	p := signIn(t, s, "saver")
-	// The Match writes (the internal protocol, user 0 = the system).
-	write, _ := http.NewRequest(http.MethodPut, s.SavesURL+"/internal/v1/saves/"+strconv.FormatUint(p.user, 10),
-		bytes.NewReader([]byte(`{"version":0,"body":{"saveVersion":1,"kills":3}}`)))
-	write.Header.Set("X-GYO-User", "0")
-	response, err := http.DefaultClient.Do(write)
-	if err != nil || response.StatusCode != http.StatusOK {
-		t.Fatalf("the Match's write: %v %v", response, err)
-	}
-	response.Body.Close()
-	save := p.must(http.MethodGet, "/v1/saves/me", "", nil)
-	if save["version"].(float64) != 1 || save["body"].(map[string]any)["kills"].(float64) != 3 {
-		t.Fatalf("the player's save is %v", save)
-	}
-	// The external protocol has no write.
+	p.refused(http.MethodGet, "/v1/saves/me", nil, http.StatusNotFound, "unknown_route")
 	p.refused(http.MethodPut, "/v1/saves/me", map[string]any{"version": 1, "body": map[string]int{"kills": 99}}, http.StatusNotFound, "unknown_route")
 }
 

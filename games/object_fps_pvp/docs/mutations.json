@@ -999,162 +999,6 @@
    "expect": "no player for 1 s"
   },
   {
-   "id": "pvp-gw-save-version-unchecked",
-   "what": "a save of another version is read",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/PlayerSave.cpp",
-   "find": "        if (version != kPlayerSaveVersion) {",
-   "replace": "        if (false) {",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "player save:*",
-   "expect": "saveVersion is 2"
-  },
-  {
-   "id": "pvp-gw-save-match-counted-twice",
-   "what": "each leave of the same Match counts a match",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/PlayerSave.cpp",
-   "find": "    if (save.lastMatch != matchId) ++save.matches;",
-   "replace": "    ++save.matches;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "player save:*",
-   "expect": "counted a match"
-  },
-  {
-   "id": "pvp-gw-sync-reconnect-settled",
-   "what": "a leave and a join in one frame are settled as a leave",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "    ++player.connections;\n    player.leaving = false;",
-   "replace": "    ++player.connections;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "reconnect in one frame was settled"
-  },
-  {
-   "id": "pvp-gw-sync-conflict-gives-up",
-   "what": "a conflict is a failure, the leave is lost",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "        player.phase = Phase::Rereading;\n        player.retryAt = tick;\n        return;",
-   "replace": "        return Fail(user, player, \"409\");",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "expected one request|settled on the newer save"
-  },
-  {
-   "id": "pvp-gw-sync-own-write-twice",
-   "what": "a write the save already carries is written again",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "        if (read->save.lastWrite == player.leaveKey) {",
-   "replace": "        if (false) {",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "already in the save was written again"
-  },
-  {
-   "id": "pvp-gw-sync-no-backoff",
-   "what": "a request with no answer is sent again at once",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "    player.retryAt = tick + (kFirstBackoffTicks << (player.attempts - 1));",
-   "replace": "    player.retryAt = tick;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "sent again before its wait"
-  },
-  {
-   "id": "pvp-gw-sync-5xx-not-retried",
-   "what": "a 5xx answer is not sent again",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "bool Retryable(const int status) { return status == 0 || status >= 500; }",
-   "replace": "bool Retryable(const int status) { return status == 0; }",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "expected one request"
-  },
-  {
-   "id": "pvp-gw-sync-leave-settled-late",
-   "what": "a leave is settled with the deaths at its answer, not at its start",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "    player.save = player.leaveSave;\n    player.phase = Phase::Idle;\n    ++report_.writes;",
-   "replace": "    player.save = Settled(player.save, player.deaths, matchId_, player.leaveKey);\n    player.phase = Phase::Idle;\n    ++report_.writes;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "lost its death or counted"
-  },
-  {
-   "id": "pvp-gw-sync-key-repeats",
-   "what": "each leave has the same key",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "                ++player.leaves;\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "match-9-user-1-leave-1"
-  },
-  {
-   "id": "pvp-gw-sync-read-not-retried",
-   "what": "a refused read is not tried again when the player comes back",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "    if (!player.loaded && player.phase == Phase::Idle) player.gaveUp = false;\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "expected one request"
-  },
-  {
-   "id": "pvp-gw-saves-never-read",
-   "what": "the Match does not tell SaveSync who joined",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/world/MatchSaves.cpp",
-   "find": "    for (const N::PeerConnected* joined : connected.Read()) state.sync.Joined(joined->userId);\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the Match reads*",
-   "expect": "never read"
-  },
-  {
-   "id": "pvp-gw-saves-never-written",
-   "what": "the Match does not tell SaveSync who left",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/world/MatchSaves.cpp",
-   "find": "        if (gone->peer != 0) state.sync.Left(gone->userId);\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the Match reads*",
-   "expect": "never written"
-  },
-  {
    "id": "pvp-gw-kick-not-closed",
    "what": "a user's older connection is left open",
    "guards": [
@@ -1205,32 +1049,6 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a seat per user*,world: a keyed*,world: a Match without*",
    "expect": "newer connection was refused"
-  },
-  {
-   "id": "pvp-gw-sync-replaced-is-leave",
-   "what": "a replaced connection's end is settled as a leave",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "    if (--found->second.connections == 0) found->second.leaving = true;",
-   "replace": "    --found->second.connections;\n    found->second.leaving = true;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "replaced connection was settled"
-  },
-  {
-   "id": "pvp-gw-sync-no-timeout",
-   "what": "a request whose answer never comes waits for ever",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "        if (player.inFlight != 0 && tick - player.sentAt >= kAnswerTicks) late.push_back(player.inFlight);\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "never timed out"
   },
   {
    "id": "pvp-gw-kick-same-endpoint-respawns",
@@ -3993,25 +3811,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: name:*",
    "expect": "pvp-gw-member-name|pvp-room-member-name"
-  },
-  {
-   "id": "pvp-gw-saves-hear-the-name",
-   "what": "the save service is sent the user's name",
-   "guards": [
-    "display-name-declaration 9"
-   ],
-   "file": "games/object_fps_pvp/services/gateway/gateway.go",
-   "find": "strconv.FormatUint(caller.User, 10), api.As(caller.User))",
-   "replace": "strconv.FormatUint(caller.User, 10), caller)",
-   "command": [
-    "go",
-    "-C",
-    "games/object_fps_pvp",
-    "test",
-    "-count=1",
-    "./services/gateway/"
-   ],
-   "expect": "the save service gets the user only"
   },
   {
    "id": "pvp-name-host-asked-anyway",
@@ -7068,6 +6867,71 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: result: a mode without result rules*",
    "expect": "sv-result-refused"
+  },
+  {
+   "id": "sv-lobby-record-none-counted",
+   "what": "a save with no game shows its zeros instead of saying there is none",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (read->record.games == 0) return \"戦績：まだありません\";\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the lobby's record is the local save's*",
+   "expect": "sv-lobby-record-none"
+  },
+  {
+   "id": "sv-lobby-record-deaths-wrong",
+   "what": "the lobby shows the games as the deaths",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "\" 回・死亡 \" + std::to_string(read->record.deaths)",
+   "replace": "\" 回・死亡 \" + std::to_string(read->record.games)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the lobby's record is the local save's*",
+   "expect": "sv-lobby-record-shown"
+  },
+  {
+   "id": "sv-lobby-record-unreadable-hidden",
+   "what": "a save that does not read is shown as no record, without its reason",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (!read) return SaveText(read.error());\n",
+   "replace": "    if (!read) return \"戦績：まだありません\";\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the lobby's record is the local save's*",
+   "expect": "sv-lobby-record-unreadable"
+  },
+  {
+   "id": "sv-lobby-record-not-read",
+   "what": "the lobby does not read the player's save (it reads no file)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "bindings.Set(\"record\", RecordText(ReadSave(savePath)));",
+   "replace": "bindings.Set(\"record\", RecordText(ReadSave(std::string())));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the lobby's record is the local save's*",
+   "expect": "sv-lobby-record-shown"
+  },
+  {
+   "id": "sv-lobby-record-from-gateway",
+   "what": "the lobby still asks the Gateway for the record",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "        gateway->Ask(\"list\", ListRoomsRequest());\n",
+   "replace": "        gateway->Ask(\"list\", ListRoomsRequest());\n        gateway->Ask(\"record\", GatewayRequest{\"GET\", \"/v1/saves/me\", {}, {}});\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the lobby's record is the local save's*",
+   "expect": "sv-lobby-record-local"
   }
  ]
 }

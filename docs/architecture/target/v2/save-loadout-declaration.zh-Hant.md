@@ -560,14 +560,16 @@ I1 合併時介面和這張表不同 → 停（第 11 節）。
 
 | 改的判定 | 守過的性質 | 放鬆的面 | 收緊的面 | 放鬆的性質是否仍被別的判定守住 | 根據與證據 |
 |---|---|---|---|---|---|
-| 刪 `PlayerSaveTests`、`SaveSyncTests`、`world/SavesTests`、Go `saves_test.go` 與相關突變 | Match 讀寫存檔服務的格式、冪等、重試、離場寫回 | 這些行為整個不存在了（使用者撤掉 D7） | — | 不需要：性質所屬的功能被使用者拿掉；存檔的正確性改由第 8.1 節「存檔檔案」「單機」「聯機」守 | HANDOFF `-save-loadout-rules`（存檔服務選 A） |
+| 刪 `PlayerSaveTests`、`SaveSyncTests`、`world/SavesTests`、Go `saves_test.go` 與相關突變；實作第 4 步時一併刪的同類判定（測的是第 6.7 節要刪的程式，刪了就編不過或沒有對象）：`ClientTests.cpp` 直接測 `PC::ParseSave` 的 3 行、`stack_test.go` 的 `spec.Saves` 位址（`:161-162`）、同一測試裡 Match 寫存檔再讀回的部分（`:333-342`） | Match 讀寫存檔服務的格式、冪等、重試、離場寫回 | 這些行為整個不存在了（使用者撤掉 D7） | — | 不需要：性質所屬的功能被使用者拿掉；存檔的正確性改由第 8.1 節「存檔檔案」「單機」「聯機」守 | HANDOFF `-save-loadout-rules`（存檔服務選 A） |
 | `gateway_test.go:45-53`（`/v1/saves/me` 的轉發）整案拿掉；`stack_test.go:343-348`：`GET /v1/saves/me` 從 200 改成 404 | `gateway_test.go`：轉給存檔服務的請求帶 session 的使用者、不帶名字（轉發標頭）；`stack_test.go`：GET 200、PUT 404 | 轉發標頭的判定隨路由一起沒了；讀的路沒了 | 「沒有這條路」（GET 也 404）變成判定 | 轉發標頭這個性質，在其他還留著的轉發路由（房間）的 Gateway 測試裡照舊被判，本批不動那些案例；PUT 404 照舊 | 決策紀錄 `-save-loadout-rules`（存檔服務選 A） |
-| `ClientTests.cpp:2248`、`:2752-2778`（`[pvp-gw-calls-waited]`）：大廳讀戰績從 Gateway 改成本機存檔 | 大廳顯示戰績；**GatewayClient 的呼叫會排隊**（record 那一呼叫是排在後面的第二個） | 不再驗戰績的 Gateway 呼叫 | 驗本機存檔的值顯示正確 | `[pvp-gw-calls-waited]` 換一個還留著、排在後面的 Gateway 呼叫（例：房間列表的第二次輪詢）當第二個呼叫，排隊的判定照舊 | 同上、決策點 E |
+| `ClientTests.cpp:2248`、`:2752-2778`（實作時已偏移到 `:2808` 的 `[pvp-gw-record]`、`:3125-3152` 的 `[pvp-gw-calls-waited]`）：大廳讀戰績從 Gateway 改成本機存檔 | 大廳顯示戰績；**GatewayClient 的呼叫會排隊**（record 那一呼叫是排在後面的第二個） | 不再驗戰績的 Gateway 呼叫 | 驗本機存檔的值顯示正確 | `[pvp-gw-calls-waited]` 換一個還留著、排在後面的 Gateway 呼叫（例：房間列表的第二次輪詢）當第二個呼叫，排隊的判定照舊 | 同上、決策點 E |
 | 測試用的模式文字（`tests/object_fps_pvp/world/WorldTestSupport.hpp:330` 的 `kShippedRules` 與各測試自寫的模式 JSON）加 `"result"` 一項 | （不是判定，是測試的輸入資料）模式讀得起來 | — | — | 判定的期望值不改；`result` 變成必填後，沒加的輸入會讀取失敗，所以一起補 | 第 6.5 節 |
 | `ClientTests.cpp:2109`：單機撤離讀 `solo-save.json` v1 → 讀 `save.json` v1（新格式） | 撤離時寫了存檔 | 舊格式的欄（`matches`、`lastWrite`） | 多驗「身上」的內容 | 戰績照驗（E1，`-save-loadout-e`） | 第 6.1、6.2 節 |
 | I1 的 `SeatPlayers` 案例（含 `InventoryTests.cpp:448-472` 的 `[pvp-seat-empty-handed]`、gyo2 的 `ReplaceTests.cpp:82` 接手） | 連上就入座；沒有清單＝空手；同一使用者的新連線接手 | 不放鬆：等清單只在 `waitForHandIn = true` 時，預設 `false` 照 I1 | `waitForHandIn = true` 的新案例（第 8.1 節） | 預設照舊，既有案例不改期望；接手不看清單（第 6.3 節） | 第 6.3 節 |
 | `InventoryTests.cpp:458-460`（`[pvp-seat-refused]`，I1 `b1c9d8a7`）：期望的 `CarriedRefusal` 多填 `index`（實作時更正：5、6——`PlayerLoadout()` 有 5 件，被拒的是第 6、7 件，0 起算；宣告原寫的 1、2 是我寫錯）；同一個改法也套用在 `InventoryTests.cpp:387`（`[pvp-entry-refused]`，`index` 1），實作第 2 步時發現、原表漏列 | 被拒的件與原因照實記 | — | 多驗被拒的是清單裡的第幾件 | 原本比的四個欄照比 | 第 6.2 節第 2 點（`index`） |
 | `ClientTests.cpp:2125-2149`（`[pvp-screen-reconnects]`：`GameScreen()` 直接進第二局） | 離開後能再進一局 | — | — | 期望不改：第二局沒帶 `EntryCarried`，照第 6.3 節 Client 第 1 點重讀檔、新編號；測試的 Match 用預設 `waitForHandIn = false`，入座時點不變 | 第 6.3 節 |
+
+- `ClientTests.cpp:3978` 的 `[pvp-gw-e2e-saved]`（network 標籤，只在本機跑）：一局後的戰績原本由 Match 經 D7 寫；撤掉 D7 後要等第 3 步的「收據時局數 +1」才恢復，**期望值不改**；第 4 步到第 3 步之間它是紅的，合併前必須轉綠。
 
 **實作第 1 步**把實際改到的測試行列出、交合併前核准；任何既有判定要改值、上表沒列的 → 停（第 11 節）。
 

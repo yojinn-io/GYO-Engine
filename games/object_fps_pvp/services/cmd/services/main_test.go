@@ -31,3 +31,11 @@ func TestTheRoomsOfferTheShippedModesAndArenas(t *testing.T) {
 		t.Fatalf("no --modes and no --content gives %v, want none (any)", none)
 	}
 }
+
+// The save service is gone (save-loadout declaration 6.7): "saves" is no service.
+func TestThereIsNoSaveService(t *testing.T) {
+	err := run("saves", nil)
+	if err == nil || err.Error() != `unknown service "saves"` {
+		t.Fatalf("services saves gives %v, want unknown service", err)
+	}
+}

@@ -2576,9 +2576,6 @@ private:
             if (other_ != 0) rooms = "{\"id\":" + std::to_string(other_) + ",\"mode\":\"core_pvp\",\"map\":\"pvp_corners_v1\",\"players\":2,\"capacity\":4,\"state\":\"open\"}";
             return {200, "{\"rooms\":[" + rooms + "]}"};
         }
-        if (method == "GET" && target == "/v1/saves/me") {
-            return {200, "{\"userId\":7,\"version\":2,\"body\":{\"saveVersion\":1,\"matches\":3,\"deaths\":2,\"lastMatch\":9,\"lastWrite\":\"k\"}}"};
-        }
         if (method == "POST" && target == "/v1/rooms") {
             const auto field = [&body](const std::string& name) {
                 const std::size_t at = body.find("\"" + name + "\":\"");
@@ -2714,9 +2711,6 @@ TEST_CASE("client: gateway: the requests carry the session's token, an idempoten
     CHECK(room->connect->server == "1.2.3.4:5");
     CHECK(room->members.size() == 1);
     CHECK_FALSE(PC::ParseRoom("{\"id\":\"x\"}", error).has_value());
-    const auto save = PC::ParseSave("{\"userId\":7,\"version\":2,\"body\":null}", error);
-    REQUIRE(save.has_value());
-    CHECK(save->body == "null");
     CHECK(PC::ErrorCodeOf("{\"error\":\"room_full\"}") == "room_full");
     CHECK(PC::RandomHex(16).size() == 32);
 }
@@ -2804,11 +2798,15 @@ TEST_CASE("client: name: the lobby signs in with the start's name; the room show
 
 TEST_CASE("client: gateway: the lobby lists and records; a made room is readied and started; the game connects where the room says") {
     TempDirectory directory;
+    PC::PlayerSave save;
+    save.record = {3, 2};
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), save).has_value());
     FakeGateway gateway;
     Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address());
     setup.Load();
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("record") == "戦績：出撃 3 回・死亡 2 回"; }),
-                    "[pvp-gw-record] " << setup.Binding("record") << " / " << setup.Binding("notice"));
+    // The record is the local save's, read when the lobby is entered.
+    CHECK_MESSAGE(setup.Binding("record") == "戦績：出撃 3 回・死亡 2 回", "[pvp-gw-record] " << setup.Binding("record"));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Asked(gateway, "GET", "/v1/rooms"); }), "[pvp-gw-record] " << setup.Binding("notice"));
     const auto requests = gateway.Requests();
     REQUIRE_FALSE(requests.empty());
     CHECK_MESSAGE((requests.front().method == "POST" && requests.front().target == "/v1/session"), "[pvp-gw-session-first]");
@@ -2868,6 +2866,52 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Asked(gateway, "POST", "/v1/rooms/3/leave"); }), "[pvp-gw-leave-sent]");
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-gw-leave]");
+}
+
+TEST_CASE("client: gateway: the lobby's record is the local save's, read when the lobby is entered; the Gateway is not asked for it") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    // The menu's second button (multiplayer): the lobby.
+    const auto enterLobby = [&] {
+        setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE(setup.Screen().screen == PC::Screen::Lobby);
+        setup.Load();
+    };
+    // The lobby's Back (the last of its focus order: Shift+Tab from the first, Enter): the menu again.
+    const auto backToMenu = [&] {
+        I::KeyboardInput back = Key(I::KeyCode::Tab);
+        back.modifiers.Add(I::KeyModifier::Shift);
+        setup.Next().keys.push_back(back);
+        setup.Frames(1);
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE(setup.Screen().screen == PC::Screen::Menu);
+        setup.Load();
+    };
+    enterLobby();
+    CHECK_MESSAGE(setup.Binding("record") == "戦績：まだありません", "[sv-lobby-record-none] " << setup.Binding("record"));
+    // A save written while the lobby is shown is not read until the lobby is entered again.
+    PC::PlayerSave save;
+    save.record = {2, 5};
+    REQUIRE(PC::WriteSave(path, save).has_value());
+    REQUIRE(FramesUntil(setup, [&] { return Asked(gateway, "GET", "/v1/rooms"); }));
+    setup.Frames(5);
+    CHECK_MESSAGE(setup.Binding("record") == "戦績：まだありません", "[sv-lobby-record-once] " << setup.Binding("record"));
+    backToMenu();
+    enterLobby();
+    CHECK_MESSAGE(setup.Binding("record") == "戦績：出撃 2 回・死亡 5 回", "[sv-lobby-record-shown] " << setup.Binding("record"));
+    // A save that does not read: the lobby says why.
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << R"({"version": 7, "carried": []})";
+    }
+    backToMenu();
+    enterLobby();
+    CHECK_MESSAGE(setup.Binding("record").find("記録の形式が違います") != std::string::npos, "[sv-lobby-record-unreadable] " << setup.Binding("record"));
+    CHECK_MESSAGE(!Asked(gateway, "GET", "/v1/saves/me"), "[sv-lobby-record-local] the lobby asked the Gateway for the record");
 }
 
 TEST_CASE("client: gateway: a listed room is joined; a lost session is opened again; a Gateway nobody answers at is told") {
@@ -3080,7 +3124,7 @@ TEST_CASE("client: gateway: each exchange is kept for the log: what was asked, i
     FakeGateway gateway;
     PC::GatewayClient client(gateway.Address(), PC::GatewaySignIn{"device", {}});
     client.Ask("list", PC::ListRoomsRequest());
-    client.Ask("record", PC::SaveRequest());
+    client.Ask("room", PC::RoomRequest(3));
     // The client's time is what each Update is given: one step per Update. An exchange answered within the Update
     // that started it took no step, so the list is held for a known number of Updates: it took at least those.
     constexpr std::int64_t kUpdateStep = 1'000'000;
@@ -3099,11 +3143,11 @@ TEST_CASE("client: gateway: each exchange is kept for the log: what was asked, i
     REQUIRE(heldUpdates >= kHeldUpdates);
     REQUIRE(results.size() == 2);
     const std::vector<PC::GatewayCallRecord> calls = client.TakeCalls();
-    REQUIRE_MESSAGE(calls.size() == 3, "[pvp-gw-calls-kept] the session's, the list's and the record's: " << calls.size());
+    REQUIRE_MESSAGE(calls.size() == 3, "[pvp-gw-calls-kept] the session's, the list's and the room's: " << calls.size());
     CHECK((calls[0].session && calls[0].tag == "list" && calls[0].method == "POST" && calls[0].target == "/v1/session" && calls[0].status == 200));
     CHECK((!calls[1].session && calls[1].tag == "list" && calls[1].method == "GET" && calls[1].target == "/v1/rooms" && calls[1].status == 200));
-    CHECK((calls[2].tag == "record" && calls[2].target == "/v1/saves/me" && calls[2].status == 200));
-    // The list went at once (its session first: they share its wait); the record waited behind both.
+    CHECK((calls[2].tag == "room" && calls[2].target == "/v1/rooms/3" && calls[2].status == 200));
+    // The list went at once (its session first: they share its wait); the room's read waited behind both.
     CHECK((calls[0].waited == 0 && calls[1].waited == 0));
     CHECK_MESSAGE(calls[2].waited >= calls[0].took + calls[1].took, "[pvp-gw-calls-waited] " << calls[2].waited);
     CHECK_MESSAGE(calls[1].took >= kHeldUpdates * kUpdateStep, "[pvp-gw-calls-took] " << calls[1].took);

@@ -19,8 +19,6 @@ add_executable(gyo_object_fps_pvp_logic_tests
     LoadThreadsTests.cpp
     PlanarMovementTests.cpp
     PlayerRosterTests.cpp
-    PlayerSaveTests.cpp
-    SaveSyncTests.cpp
     RulesTests.cpp
     SoundCuesTests.cpp)
 target_link_libraries(gyo_object_fps_pvp_logic_tests PRIVATE ${object_fps_pvp_logic} ${object_fps_pvp_world} doctest::doctest)
@@ -44,12 +42,10 @@ set_tests_properties(object_fps_pvp.logic PROPERTIES LABELS "cpu" TIMEOUT 60)
 # the net Module's memory links (no socket), one fixed step a frame.
 gyo_get_game_target(object_fps_pvp world object_fps_pvp_world)
 add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTests.cpp world/AdmissionTests.cpp
-    world/ReplaceTests.cpp world/SavesTests.cpp world/LocalTests.cpp world/MapLoadTests.cpp world/ModeTests.cpp
+    world/ReplaceTests.cpp world/LocalTests.cpp world/MapLoadTests.cpp world/ModeTests.cpp
     world/GameplaySetTests.cpp world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp
     world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
-# SavesTests answers as the save service through the test library gyo_test_loopback_listener (tests/common/os).
-target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE gyo_test_loopback_listener)
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} doctest::doctest)
 gyo_product_units(gyo_object_fps_pvp_world_tests MODULES physics_3d)
 target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE
@@ -149,6 +145,11 @@ set_tests_properties(object_fps_pvp.match_load_threads PROPERTIES LABELS "networ
 add_test(NAME object_fps_pvp.match_mode_unknown COMMAND ${object_fps_pvp_match} --port 0 --ticks 1 --mode no_such_mode)
 set_tests_properties(object_fps_pvp.match_mode_unknown PROPERTIES LABELS "cpu" TIMEOUT 60
     PASS_REGULAR_EXPRESSION "no installed mode has the id 'no_such_mode'")
+
+# --saves is gone with the save service (save-loadout declaration 6.7): the Match refuses it as an unknown argument.
+add_test(NAME object_fps_pvp.match_saves_unknown COMMAND ${object_fps_pvp_match} --port 0 --ticks 1 --saves 127.0.0.1:40100)
+set_tests_properties(object_fps_pvp.match_saves_unknown PROPERTIES LABELS "cpu" TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "unknown argument '--saves'")
 
 # The Match executable as the matches service starts it (gateway declaration, segment 2): its key on the standard
 # input, listening on its port; a bad key refuses to start. Go on the host; label network (a real UDP port).
