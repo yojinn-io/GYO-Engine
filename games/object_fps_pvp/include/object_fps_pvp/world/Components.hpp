@@ -7,11 +7,15 @@
 
 #include "object_fps_pvp/sim/Arena.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
+#include "object_fps_pvp/sim/CharacterStats.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/DamageRules.hpp"
+#include "object_fps_pvp/sim/DeathRules.hpp"
+#include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/LifeState.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Vec3.hpp"
@@ -21,6 +25,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace object_fps_pvp::character {
 struct CharacterRig;
@@ -51,17 +56,15 @@ inline bool operator==(const PlayerBody& a, const PlayerBody& b) noexcept {
            a.grounded == b.grounded && a.crouched == b.crouched;
 }
 
-// A player's life and weapon. Ticks are the World's fixed steps; reloadEndTick 0: not reloading.
+// A player's life and its shots. Ticks are the World's fixed steps. The weapon's magazine and timing are on the weapon
+// it holds (Magazine, WeaponTiming: ActiveItem).
 struct PlayerCombat final {
     std::uint32_t hp = 0;
-    std::uint32_t ammo = 0;
     sim::LifeState life = sim::LifeState::Alive;
     // Lives begun so far (1 for the first): a respawn adds one.
     std::uint32_t lives = 1;
     // The tick this life (or this death) began.
     std::uint64_t lifeTick = 0;
-    std::uint64_t nextShotTick = 0;
-    std::uint64_t reloadEndTick = 0;
     std::uint64_t respawnTick = 0;
     // The tick of the last shot this player fired (0: none yet) and the shots fired in all.
     std::uint64_t lastShotTick = 0;
@@ -175,6 +178,60 @@ void HashValue(K::Hasher& h, const PlayerName& v);
 void HashValue(K::Hasher& h, const PlayerMotion& v);
 void HashValue(K::Hasher& h, const PlayerInput& v);
 
+// ---- Items (inventory-i1 declaration 3.3; integration declaration S3, S4, S6)
+
+// An item: its definition (an index into GameRules::items). Every item is an entity of its own.
+struct Item final {
+    std::uint32_t definition = 0;
+    friend bool operator==(const Item&, const Item&) = default;
+};
+
+// The rounds in a weapon's magazine (only a weapon with a magazine has it).
+struct Magazine final {
+    std::uint32_t rounds = 0;
+    friend bool operator==(const Magazine&, const Magazine&) = default;
+};
+
+// A weapon's timing: when it may fire again, and when the reload in progress ends (0: not reloading).
+struct WeaponTiming final {
+    std::uint64_t nextShotTick = 0;
+    std::uint64_t reloadEndTick = 0;
+    friend bool operator==(const WeaponTiming&, const WeaponTiming&) = default;
+};
+
+// How many a stackable item's stack holds (1 to its definition's stack; a reload takes rounds from it, and the Match
+// removes a stack that reaches 0: a Client's prediction may hold 0 until then).
+struct Stack final {
+    std::uint32_t count = 0;
+    friend bool operator==(const Stack&, const Stack&) = default;
+};
+
+// Where an item is: its holder and the holder's equipment slot (an index into the character's equipment slots, from 1).
+// A relationship (the kernel keeps HeldItems on the holder): moving an item inserts a new ItemIn. An item without it is
+// held by no one (on the ground, from the pickup batch on).
+struct ItemIn final {
+    K::EntityId holder = 0;
+    std::uint32_t slot = 0;
+    static constexpr K::RelationshipKind kRelationship{.source = "ItemIn", .target = "HeldItems"};
+    static K::EntityId TargetOf(const ItemIn& v) noexcept { return v.holder; }
+    friend bool operator==(const ItemIn&, const ItemIn&) = default;
+};
+// The items a holder holds, in no order the two ends share: which item is in which slot is ItemIn::slot's.
+using HeldItems = K::RelationshipTarget<ItemIn>;
+
+// The equipment slot whose item a player uses (0: none; PvpWorld.hpp HeldWeapon finds the weapon in it). Every player has it.
+struct ActiveItem final {
+    std::uint32_t slot = 0;
+    friend bool operator==(const ActiveItem&, const ActiveItem&) = default;
+};
+
+void HashValue(K::Hasher& h, const Item& v);
+void HashValue(K::Hasher& h, const Magazine& v);
+void HashValue(K::Hasher& h, const WeaponTiming& v);
+void HashValue(K::Hasher& h, const Stack& v);
+void HashValue(K::Hasher& h, const ItemIn& v);
+void HashValue(K::Hasher& h, const ActiveItem& v);
+
 // The match's arena, the rules of its mode and its character's body, the same at the Match and every Client (MatchInfo
 // tells the Client which mode and arena). The simulation reads the body here; the character carries the pose and the
 // hit shapes.
@@ -182,9 +239,15 @@ struct GameRules final {
     sim::ArenaContent arena;
     sim::MovementRules movement;
     sim::DamageRules damage;
-    sim::CombatRules combat;
-    // The character's body (character->bodySize: one source, copied with the rules).
+    sim::DeathRules death;
+    // The game's weapons and items (GameContent's: the same for every mode). An Item names an index into items.
+    std::vector<sim::WeaponDefinition> weapons;
+    std::vector<sim::ItemDefinition> items;
+    // The character's body, base values and equipment slots (character->bodySize, stats, equipmentSlots: one source,
+    // copied with the rules).
     sim::BodySize body;
+    sim::CharacterStats stats;
+    std::vector<sim::EquipmentSlot> slots;
     // The arena's walls (BoxSet::Digest): a Client compares it with the Match's (MatchInfo).
     std::uint64_t wallsDigest = 0;
     // The character's (world::CharacterDigest) and the arena's own values (GameContent::ArenaDigest): a Client compares

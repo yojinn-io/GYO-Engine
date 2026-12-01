@@ -18,4 +18,4 @@
 | `weapons/nailer_v2/viewmodel/animations/Nailer_FPS_{Idle,Shoot,Reload,Draw,Hide}.fbx` | 使用者 2026-11-28 交付（從舊 `Nailer1_FPS.fbx` 拆出；2026-11-29 `Armature` 縮放改成 1 重新匯出）；**骨架與動畫的來源未確認**（同上，使用者答「不確定」） | unrecorded |
 | `weapons/nailer_v2/world/models/Nailer_TPS.fbx` 與 `textures/Nailer2_D.png` | 使用者在 Blender 做的（2026-10-31；2026-11-28 重新匯出，貼圖路徑改成 `../textures/Nailer2_D.png`；2026-11-29 改成單位公尺、根物件縮放 1）；PNG 由 FBX 內嵌的 JPG 轉成 | 使用者本人製作 |
 | `characters/player/*.json`、`weapons/**/*.json` | 產品自己的資料 | 產品的資料 |
-| `rules/movement_rules.json`、`rules/damage_rules.json`、`modes/*.json`、`scenes/*.json`、`ui/hit_feedback.json`、`ui/doors.json`、`audio/sfx.json` | 產品自己的資料 | 產品的資料 |
+| `rules/movement_rules.json`、`rules/damage_rules.json`、`rules/death_rules.json`、`weapons/weapons.json`、`weapons/*/weapon.json`、`items/**`、`modes/*.json`、`scenes/*.json`、`ui/hit_feedback.json`、`ui/doors.json`、`audio/sfx.json` | 產品自己的資料 | 產品的資料 |

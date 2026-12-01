@@ -87,6 +87,33 @@ TEST_CASE("authority registrations: the rollback options: an input never, NoRoll
     CHECK_MESSAGE(rollback.Data(K::KeyOf<Health>())->source == R::Source::Author, "[au-author-wins] the on-behalf one counts");
 }
 
+TEST_CASE("authority registrations: a relationship's source goes into the kernel with its target, and the digest takes the source") {
+    auto built = Build([](O::WorldSetup& s) {
+        A::AuthorityEntry authority(s);
+        authority.Component<Health>("Health");
+        authority.Component<Holds>("Holds", {.rollback = A::RollbackChoice::NoRollback});
+    });
+    REQUIRE_MESSAGE(static_cast<bool>(built), "[au-relationship-in-kernel] " << Reported(built));
+    K::World& world = (*built)->World("Main").GetWorld();
+    CHECK_MESSAGE((world.Types().ComponentIdOf<Holds>() && world.Types().ComponentIdOf<K::RelationshipTarget<Holds>>()),
+                  "[au-relationship-in-kernel] the source and its target are registered as the kernel's relationship");
+    // The kernel keeps the target's list from the inserted sources: the relationship is the kernel's.
+    world.Insert(1, Health{10});
+    world.Insert(2, Holds{1, 3});
+    const auto* held = world.Get<K::RelationshipTarget<Holds>>(1);
+    REQUIRE_MESSAGE(held != nullptr, "[au-relationship-in-kernel] the holder lists no source");
+    CHECK_MESSAGE(std::find(held->begin(), held->end(), K::EntityId{2}) != held->end(), "[au-relationship-in-kernel]");
+    const auto digestOf = [&world] {
+        const auto digest = A::Digest(world);
+        REQUIRE(static_cast<bool>(digest));
+        return *digest;
+    };
+    const std::uint64_t before = digestOf();
+    world.Insert(2, Holds{1, 4});
+    CHECK_MESSAGE(digestOf() != before, "[au-relationship-digest] the source's value is decision data");
+    CHECK_MESSAGE(RollbackOf(**built).Data(K::KeyOf<Holds>()) == nullptr, "[au-norollback] NoRollback registered");
+}
+
 TEST_CASE("authority registrations: without a strategy the types still go into the kernel and AU-E2 is reported") {
     Setting none;
     none.authority = nullptr;
