@@ -12,6 +12,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "engine/asset/ContentPath.hpp"
 #include "engine/asset/ReadWholeFile.hpp"
@@ -147,9 +148,40 @@ struct Edge {
     std::shared_ptr<const HandleBody> hold;
 };
 
+// What a job saw of its file before reading it (render-pipeline declaration 20: what a rescan compares).
+struct FileStamp {
+    std::int64_t modifiedNs = 0;
+    std::uint64_t size = 0;
+
+    [[nodiscard]] friend bool operator==(const FileStamp&, const FileStamp&) = default;
+};
+
+// The file's stamp through engine/io, or nothing when it is not a regular file that can be read.
+std::optional<FileStamp> StampOf(const std::string& nativePath) {
+    auto uri = IO::FS::NativeFileUri(nativePath);
+    if (!uri) return std::nullopt;
+    IO::FS::NativeFileSystem files;
+    auto info = files.Stat(*uri);
+    if (!info || info->type != IO::FS::FileType::Regular) return std::nullopt;
+    return FileStamp{info->mtimeNs, info->sizeBytes};
+}
+
 // Alive (5.5): an entry has an info only while the asset is alive.
 struct Info {
     std::uint64_t life = kNoLife;
+    // Which value of this life (AS-10 (b)): 1 once the first is published, one more per replacing reload.
+    std::uint64_t revision = 0;
+    // The attempt number of the last job queued for this info: only its result is published.
+    std::uint64_t jobAttempt = 0;
+    // A reload job of a Loaded info is queued or running (the info stays Loaded meanwhile).
+    bool reloading = false;
+    // Reloaded while Queued or Loading: reload once the job in flight is published.
+    bool dirty = false;
+    std::optional<AssetLoadFailure> reloadFailure;
+    std::uint64_t reloadAttempt = 0;
+    // What the last job that read the file saw before reading (none when it could not stat it).
+    std::optional<FileStamp> stamp;
+    bool stamped = false;
     std::weak_ptr<const HandleBody> core;
     std::uint32_t dropsToSkip = 0;
     AssetState state = AssetState::Queued;
@@ -177,6 +209,7 @@ struct Entry {
 struct Job {
     std::size_t entry;
     std::uint64_t life;
+    std::uint64_t attempt = 0;
 };
 
 struct Judgment {
@@ -194,6 +227,7 @@ struct Started {
 };
 
 struct Outcome {
+    std::optional<FileStamp> stamp;
     std::shared_ptr<const void> value;
     std::optional<std::type_index> valueType;
     std::optional<AssetLoadFailure> failure;
@@ -361,15 +395,18 @@ public:
             if (closed_) return;
             Entry& entry = entries_[job.entry];
             Info* info = entry.info.get();
-            if (info == nullptr || info->life != job.life) {
-                // Removed before it started: nothing is read; the slot goes on.
+            if (info == nullptr || info->life != job.life || info->jobAttempt != job.attempt) {
+                // Removed, or a newer reload queued, before it started: nothing is read; the slot goes on.
                 ++counts_.jobsCancelled;
                 --inFlight_;
                 Dispatch(jobs);
                 BeginSubmit(jobs);
             } else {
-                info->state = AssetState::Loading;
-                ++version_;
+                // A reload of a Loaded info keeps it Loaded with its value until the job is published.
+                if (info->state != AssetState::Loaded) {
+                    info->state = AssetState::Loading;
+                    ++version_;
+                }
                 started = Start(entry);
                 // Started: Shutdown waits for it to finish (O-15: when world_asset's OnDestroy returns, no job of
                 // the store is still running).
@@ -384,6 +421,75 @@ public:
         const RunningJob counted(running_, runningMutex_, runningDone_);
         Outcome outcome = Execute(started);
         Complete(job, std::move(outcome));
+    }
+
+    // ---- Reloads (render-pipeline declaration 20, AS-15) ----
+
+    void Reload(const AssetId& id) {
+        std::vector<Job> jobs;
+        {
+            WriteGuard guard(lock_);
+            ++counts_.reloads;
+            const auto found = byId_.find(id);
+            Info* info = found == byId_.end() ? nullptr : entries_[found->second].info.get();
+            if (closed_ || info == nullptr) {
+                ++counts_.reloadsIgnored;
+                return;
+            }
+            const std::size_t index = found->second;
+            Entry& entry = entries_[index];
+            switch (info->state) {
+            case AssetState::Loaded:
+                QueueReload(index, entry, *info);
+                ++counts_.reloadsQueued;
+                break;
+            case AssetState::Queued:
+            case AssetState::Loading:
+                info->dirty = true;
+                ++counts_.reloadsQueued;
+                break;
+            case AssetState::Failed:
+                if (Rejudge(index, entry, *info)) {
+                    ++counts_.reloadsQueued;
+                } else {
+                    ++counts_.reloadsIgnored;
+                }
+                break;
+            default:
+                ++counts_.reloadsIgnored;
+                break;
+            }
+            Dispatch(jobs);
+            BeginSubmit(jobs);
+        }
+        SubmitJobs(jobs);
+    }
+
+    std::vector<AssetId> ChangedSinceRead() const {
+        struct Seen {
+            AssetId id;
+            std::string path;
+            std::optional<FileStamp> stamp;
+        };
+        std::vector<Seen> alive;
+        {
+            ReadGuard guard(lock_);
+            for (const Entry& entry : entries_) {
+                if (!entry.info || !entry.info->stamped) continue;
+                alive.push_back(Seen{entry.catalog.id, entry.catalog.path, entry.info->stamp});
+            }
+        }
+        std::vector<AssetId> changed;
+        for (const Seen& seen : alive) {
+            std::optional<FileStamp> now;
+            try {
+                now = StampOf(JoinContentRoot(options_.contentRoot, seen.path));
+            } catch (...) {
+                now.reset();
+            }
+            if (now != seen.stamp) changed.push_back(seen.id);
+        }
+        return changed;
     }
 
     // ---- Loaders (5.4, 5.3 (B)) ----
@@ -562,7 +668,8 @@ private:
         if (info.state != AssetState::Queued) return false;
         ++entry.attempts;
         ++counts_.jobsQueued;
-        waiting_.push_back(Job{index, info.life});
+        info.jobAttempt = entry.attempts;
+        waiting_.push_back(Job{index, info.life, entry.attempts});
         return true;
     }
 
@@ -678,6 +785,13 @@ private:
     Outcome Execute(const Started& started) {
         Outcome outcome;
         fileReads_.fetch_add(1, std::memory_order_relaxed);
+        // The stamp before the read: a change after it is always seen by the next comparison (at worst one reload
+        // more).
+        try {
+            outcome.stamp = StampOf(JoinContentRoot(options_.contentRoot, started.path));
+        } catch (...) {
+            outcome.stamp.reset();
+        }
         std::vector<std::byte> bytes;
         // Reading and hashing can throw (std::bad_alloc for a large file): the job still fails with a code and
         // Complete gives its in-flight slot back.
@@ -724,8 +838,9 @@ private:
         return outcome;
     }
 
-    // A job finished (5.5 "工作完成"): written under the lock when the life is
-    // still the job's, cancelled otherwise.
+    // A job finished (5.5 "工作完成"): written under the lock when the life and the attempt are still the job's,
+    // cancelled otherwise. A reload of a Loaded info replaces its value or records the failure and keeps it
+    // (render-pipeline declaration 20, AS-10 (b), AS-15).
     void Complete(const Job job, Outcome outcome) {
         Garbage garbage;
         std::vector<Job> jobs;
@@ -738,31 +853,124 @@ private:
             --inFlight_;
             Entry& entry = entries_[job.entry];
             Info* info = entry.info.get();
-            const bool current = info != nullptr && info->life == job.life;
+            const bool current = info != nullptr && info->life == job.life && info->jobAttempt == job.attempt;
             if (!current) {
                 ++counts_.jobsCancelled;
                 garbage.values.push_back(std::move(outcome.value));
-            } else if (outcome.failure) {
-                info->state = AssetState::Failed;
-                info->failure = std::move(outcome.failure);
-                info->sourceDigest = std::move(outcome.sourceDigest);
-                ++counts_.jobsFailed;
-                ++version_;
             } else {
-                info->state = AssetState::Loaded;
-                info->value = std::move(outcome.value);
-                info->valueType = outcome.valueType;
-                info->sourceDigest = std::move(outcome.sourceDigest);
-                ++counts_.jobsLoaded;
-                AddEdges(job.entry, std::move(outcome.references));
-                MarkCycles(job.entry, garbage);
-                ++version_;
+                info->stamp = outcome.stamp;
+                info->stamped = true;
+                if (info->state == AssetState::Loaded) {
+                    CompleteReload(job, *info, std::move(outcome), garbage);
+                } else if (outcome.failure) {
+                    info->state = AssetState::Failed;
+                    info->failure = std::move(outcome.failure);
+                    info->sourceDigest = std::move(outcome.sourceDigest);
+                    ++counts_.jobsFailed;
+                    ++version_;
+                    // The file changed while it was read: judge it again now.
+                    if (std::exchange(info->dirty, false)) Rejudge(job.entry, entry, *info);
+                } else {
+                    info->state = AssetState::Loaded;
+                    info->value = std::move(outcome.value);
+                    info->valueType = outcome.valueType;
+                    info->sourceDigest = std::move(outcome.sourceDigest);
+                    info->revision = 1;
+                    ++counts_.jobsLoaded;
+                    AddEdges(job.entry, std::move(outcome.references));
+                    MarkCycles(job.entry, garbage);
+                    ++version_;
+                    // The file changed while it was read: the value published is already old.
+                    if (std::exchange(info->dirty, false)) QueueReload(job.entry, entry, *info);
+                }
             }
             Dispatch(jobs);
             BeginSubmit(jobs);
         }
         SubmitJobs(jobs);
         NotifyProgress();
+    }
+
+    void CompleteReload(const Job job, Info& info, Outcome outcome, Garbage& garbage) {
+        info.reloading = false;
+        if (outcome.failure) {
+            info.reloadFailure = std::move(outcome.failure);
+            info.reloadAttempt = job.attempt;
+            ++counts_.jobsFailed;
+            ++counts_.reloadsFailed;
+            ++version_;
+            return;
+        }
+        garbage.values.push_back(std::move(info.value));
+        info.value = std::move(outcome.value);
+        info.valueType = outcome.valueType;
+        info.sourceDigest = std::move(outcome.sourceDigest);
+        info.reloadFailure.reset();
+        info.reloadAttempt = 0;
+        ++info.revision;
+        ++counts_.jobsLoaded;
+        ++counts_.reloadsReplaced;
+        // New edges first (a dependency both values reference is never let go in between), then the old ones.
+        std::vector<Edge> old = std::move(info.edges);
+        info.edges.clear();
+        AddEdges(job.entry, std::move(outcome.references));
+        for (Edge& edge : old) {
+            if (edge.hold) garbage.holds.push_back(std::move(edge.hold));
+        }
+        MarkCycles(job.entry, garbage);
+        ReleaseBrokenCycles();
+        ++version_;
+    }
+
+    // A reload of a Loaded info: one more attempt, a job, the info stays Loaded.
+    void QueueReload(const std::size_t index, Entry& entry, Info& info) {
+        info.reloading = true;
+        ++entry.attempts;
+        ++counts_.jobsQueued;
+        info.jobAttempt = entry.attempts;
+        waiting_.push_back(Job{index, info.life, entry.attempts});
+    }
+
+    // 5.17's cycles after edges were replaced: a Cyclic edge whose target no longer reaches its parent is in no
+    // cycle now. It holds its target again (a request's three branches) and its count moves back from
+    // referenceCyclic to the branch's (AS-8, AS-13).
+    void ReleaseBrokenCycles() {
+        const auto graphEdge = [](const Edge& edge) {
+            return edge.target != kNoEntry && (edge.view.status == EdgeStatus::Held ||
+                                               edge.view.status == EdgeStatus::Cyclic);
+        };
+        const auto reaches = [&](const std::size_t from, const std::size_t to) {
+            std::unordered_set<std::size_t> seen{from};
+            std::vector<std::size_t> stack{from};
+            while (!stack.empty()) {
+                const std::size_t node = stack.back();
+                stack.pop_back();
+                if (node == to) return true;
+                const Info* info = entries_[node].info.get();
+                if (info == nullptr) continue;
+                for (const Edge& edge : info->edges) {
+                    if (graphEdge(edge) && seen.insert(edge.target).second) stack.push_back(edge.target);
+                }
+            }
+            return false;
+        };
+        for (std::size_t index = 0; index < entries_.size(); ++index) {
+            Info* info = entries_[index].info.get();
+            if (info == nullptr) continue;
+            for (std::size_t e = 0; e < info->edges.size(); ++e) {
+                if (info->edges[e].view.status != EdgeStatus::Cyclic) continue;
+                if (reaches(info->edges[e].target, index)) continue;
+                const std::size_t target = info->edges[e].target;
+                auto [body, branch] = RequestLocked(target);
+                // RequestLocked may make an info and so move nothing here, but take the edge again by index.
+                Edge& edge = entries_[index].info->edges[e];
+                edge.view.status = EdgeStatus::Held;
+                edge.view.failure.reset();
+                edge.hold = std::move(body);
+                --counts_.referenceCyclic;
+                edge.kind = CountReference(branch);
+            }
+        }
     }
 
     // 5.17 "一條引用怎麼判": path, catalog, type name, loader or
@@ -1045,6 +1253,7 @@ private:
         record.type = entry.catalog.type;
         record.life = info.life;
         record.attempts = entry.attempts;
+        record.revision = info.revision;
         record.state = info.state;
         record.value = info.value;
         record.valueType = info.valueType;
@@ -1052,6 +1261,8 @@ private:
         record.sourceDigest = info.sourceDigest;
         record.edges.reserve(info.edges.size());
         for (const Edge& edge : info.edges) record.edges.push_back(edge.view);
+        record.reloadFailure = info.reloadFailure;
+        record.reloadAttempt = info.reloadAttempt;
         return record;
     }
 
@@ -1123,6 +1334,10 @@ AssetStore::AssetStore(const std::span<const CatalogEntry> entries, AssetStoreOp
 AssetStore::~AssetStore() { Shutdown(AssetShutdown::Discard); }
 
 void AssetStore::Pump() { state_->Pump(); }
+
+void AssetStore::Reload(const AssetId& id) { state_->Reload(id); }
+
+std::vector<AssetId> AssetStore::ChangedSinceRead() const { return state_->ChangedSinceRead(); }
 
 std::uint64_t AssetStore::Version() const { return state_->Version(); }
 

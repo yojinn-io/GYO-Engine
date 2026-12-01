@@ -116,6 +116,17 @@ struct AssetStoreCounts final {
     // Files a job started to read.
     std::uint64_t fileReads = 0;
 
+    // Reloads (render-pipeline declaration 20, AS-15): reloads == reloadsQueued + reloadsIgnored. Queued: a Loaded
+    // item got a job, a Queued or Loading one will get one when it is published, a Failed one was judged again into a
+    // job. Ignored: no such id, not alive, waiting for a loader, or a Failed one judged the same again. A reload job
+    // also counts in the job equation above; reloadsReplaced and reloadsFailed are the part of jobsLoaded and
+    // jobsFailed that were reloads of a Loaded item.
+    std::uint64_t reloads = 0;
+    std::uint64_t reloadsQueued = 0;
+    std::uint64_t reloadsIgnored = 0;
+    std::uint64_t reloadsReplaced = 0;
+    std::uint64_t reloadsFailed = 0;
+
     // Maintenance: dropsTaken == dropsStale + dropsSkipped + removals.
     std::uint64_t dropsTaken = 0;
     std::uint64_t dropsStale = 0;
@@ -335,6 +346,17 @@ public:
         return std::static_pointer_cast<const T>(
             Detail::Read(*state_, Detail::HandleAccess::Body(handle).get(), std::type_index(typeid(T))));
     }
+
+    // Reads the id's file again (render-pipeline declaration 20, AS-15), by the item's state: a Loaded one gets a
+    // job and stays Loaded with its value until the job replaces it (one more revision, its edges replaced: new ones
+    // first, then the old ones let go; a cycle the new edges break is held again) or fails (the value stays, the
+    // failure is recorded as the reload's); a Queued or Loading one gets a job once it is published; a Failed one is
+    // judged again as a request would. Anything else is ignored. A newer reload's job cancels an older one's result.
+    void Reload(const AssetId& id);
+    // The alive items whose file now differs (modification time or size, read through engine/io) from what their
+    // last job saw before reading it, or that has appeared or gone since. Reads files: call it off the World thread,
+    // never under the store's lock (it takes the read lock only to copy what to compare).
+    [[nodiscard]] std::vector<AssetId> ChangedSinceRead() const;
 
     // Changes whenever an info does (created, a state, a value, an edge,
     // removed).
