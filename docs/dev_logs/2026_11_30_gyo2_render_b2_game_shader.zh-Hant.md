@@ -55,6 +55,7 @@ Owner：渲染管線線 B2 的卡片。分支 `claude/gyo2-render-b2`（從 `gyo
   - 使用者 2026-12-01 指示「做完手上工作就先等等」，突變跑完後停下（head `c3bba760`）；同日「繼續」。
   - 兩份審查（只看差分 `f993eda0..594d9bac`）：設計審查 Opus 5.5／high：Blocker 0、Should 0、Nit 4；純粹 Code Review Fable 5.2／high：中 2、中低 2、低 3、沒有 bug。兩份都指出第一版的 `LoadedVariant{shader, variant}`（兩個公開指標要吻合）又是寫得錯的形狀——改成只存 shader 與顏色空間、只有 `RenderShaders` 能建的 view，`DataOf` 回 `optional`；加 `ShaderData::ResourcesFor`；轉換改 designated initializer；測試改比 `Shader()` 位址、加 `[sd-resources-for]`（`b3f405c7`）。逐項處理見宣告第 18.13.6 節的表。
   - 驗證（Mac）：建置編譯器警告 0；`cpu|shader` 277/277、Metal 11/11。突變（範圍 `594d9bac..b3f405c7`）：`shader_asset` 20/20、`material` 4/4，**24/24 killed**；報告與 log 在 `build/evidence/v8-arch-gyo2-render-b2/s5-v2/memory-b-review/`。
+  - L1：`ed862a5c`（已一般 merge 跟上 gyo2）的 run 46613695182（手動 dispatch）。第 1 次 windows-x64 在「Provision the pinned toolchain and compiler cache」下載 sccache 失敗（`Invoke-WebRequest`，基礎設施），照指示 `gh run rerun --failed`；第 2 次 **linux-x64、macos-arm64、windows-x64 都 success**（CI gate success）。linux-x64（gcc-14）編譯器警告 0、`cpu|shader` 277/277、主機工具 8/8、GPU（Lavapipe）15/15；windows 警告 0；macos 警告 0。
   - 規則對照：`LoadedVariant` 的第一版——該抓到的是 `no-shit-mountain`（使用者剛為同一原則選 B），實作者沒抓到，由兩份審查抓到。
 - L1：`1b6a02b4` 的 run 46570516792（手動 dispatch）**linux-x64、macos-arm64、windows-x64 都 success**（CI gate success）。linux-x64 是 gcc-14：編譯器警告 0、`cpu|shader` 277/277、主機工具 8/8、GPU（Lavapipe）15/15——本機沒跑的 gcc-14 與 Lavapipe 兩項由這一列驗過。windows 警告 0；macos 4 個都是既有的 `ld: warning: ignoring duplicate libraries`。
 
