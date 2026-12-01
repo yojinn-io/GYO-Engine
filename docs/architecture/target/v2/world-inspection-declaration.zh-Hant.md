@@ -391,7 +391,11 @@ v8-arch-gyo2-maintenance-channel-module
 | D6 | 送出的時機只在第 5.4 節 | Module 頁加 WI-7，兩條突變的 `guards` 指向它 | 宣告之後是歷史文件，規則要在頁面上（設計審查 N3） |
 | D7 | 第 4 節「膠水 0」 | Module 頁補記約 40 行的參照轉換，對應 Bevy 的 key→index | 設計審查 S2 |
 
-### 15.2 交使用者判的一題（合併前核准）
+### 15.2 使用者判的一題：Q7（已定 B）
+
+**已定：B**（使用者 2026-12-01，主會話轉來，原話「這個同意」，同意的是 B；HANDOFF `v8-arch-gyo2-world-inspection-q7`）。`world` 快照只留不會變的設定（`dynamic_insert`、`KernelSettings` 三項），計數與 `state`、`has_run` 拿掉；之後加「定期送」的觸發點時，計數連同觸發點一起加回。程式、測試（`contract: WI-6: the world snapshot carries the World's settings, not its counters`）、Module 頁已照改。規則對照（HANDOFF 同列）：本卡推薦的 A 該被 `no-shit-mountain`（「該不該存在」）抓到，實際是兩份審查抓到的。
+
+下面是當時交出的題目，留作紀錄。
 
 **Q7 `world` 快照留不留計數**（兩份審查都指出：設計審查 S5、純粹審查 S1）。`world` 快照只在 World 建好時與登記表換版時送，那兩個時刻 `stamp`、`sync_epoch`、`rejected_*`、`entities` 幾乎都是 0；最需要計數的時候（跑了一段、出現 rejected）不會送。第 12.2 節是本卡自己判的「帶計數、不做週期送出」。
 - **A. 照現狀，寫明是取樣（推薦）。** Module 頁已寫「那一刻的取樣，不是即時值」。資料仍是 World 的公開讀取，讀者知道時刻（`version`、Logger 的時間）。要即時的計數另開一批定觸發點。
@@ -409,7 +413,7 @@ v8-arch-gyo2-maintenance-channel-module
 | 設計 S2（膠水不是 0） | 採用（D7） |
 | 設計 S3、純粹 S6（golden 的耦合與不透明） | 採用（D3） |
 | 設計 S4、純粹 S4 一部分（`hook_name`） | 採用（D1）。純粹 S4 其餘：observer 用名字（observer 的名字唯一）、`extract_read` 用來源的 id（另一個 World 的快照給名字）照宣告；順序圖與平手只給名字是讀取面的形，Module 換成 `seq` 已解 |
-| 設計 S5、純粹 S1（`world` 快照的時機） | 交使用者（15.2 Q7） |
+| 設計 S5、純粹 S1（`world` 快照的時機） | 交使用者，Q7 選 B：只留設定，計數拿掉（15.2） |
 | 設計 S6（dev_log、LG-1 例句） | 採用：logging 頁 LG-1 加一句（草稿）；dev_log 隨本批 |
 | 純粹 S2（多個輸出端時只有一個「送過」旗標） | 不改程式；Module 頁與標頭寫明：已有輸出端在收時，之後才收的另一個只拿得到下一份。要做到逐輸出端補送，得由 Logging 交出「誰在收」的資訊，超出本批 |
 | 純粹 S3（快照身分；重建後同版本再出現） | 不改程式；Module 頁寫明「同一個 `world` 與 `kind` 以最後一份為準」 |

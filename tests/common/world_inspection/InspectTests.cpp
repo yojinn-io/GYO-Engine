@@ -396,18 +396,22 @@ TEST_CASE("contract: WI-6: an extract read carries the source World's name and t
     CHECK(Uint(*extracts[0], "id") == *source.ResourceIdOf<Counter>());
 }
 
-TEST_CASE("contract: WI-6: the world snapshot carries the World's counters") {
+TEST_CASE("contract: WI-6: the world snapshot carries the World's settings, not its counters") {
     Logged logged;
     auto product = Make(Scenario(true));
     const Snapshot s = OfKind(Snapshots(logged), "Sim", "world").at(0);
     const auto worlds = s.Section("world");
     REQUIRE(worlds.size() == 1);
     const K::World& world = product->World("Sim").GetWorld();
-    CHECK(Text(*worlds[0], "state") == "ready");
-    CHECK_FALSE(Bool(*worlds[0], "has_run"));
-    CHECK(Uint(*worlds[0], "entities") == world.Entities().size());
-    CHECK(Uint(*worlds[0], "sync_epoch") == world.SyncEpoch());
-    CHECK(Bool(*worlds[0], "kernel_settings") == (world.Resource<K::KernelSettings>() != nullptr));
+    CHECK(Bool(*worlds[0], "dynamic_insert") == world.Options().dynamicInsert);
+    const K::KernelSettings* settings = world.Resource<K::KernelSettings>();
+    CHECK(Bool(*worlds[0], "kernel_settings") == (settings != nullptr));
+    if (settings != nullptr) CHECK(Uint(*worlds[0], "hook_round_limit") == settings->hookRoundLimit);
+    // Counters are sampled only when a snapshot goes (the World is built, the registry changes): they are left out.
+    for (const char* counter : {"state", "has_run", "entities", "stamp", "sync_epoch", "dropped_missing_entity",
+                                "rejected_spawns", "rejected_relationships"}) {
+        CHECK_MESSAGE(worlds[0]->Find(counter) == nullptr, "counter " << counter);
+    }
 }
 
 // ---- When it sends

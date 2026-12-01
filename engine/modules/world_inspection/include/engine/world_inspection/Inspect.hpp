@@ -17,8 +17,8 @@
 // A snapshot is a run of records from a "begin" record to an "end" record that carries how many records the
 // snapshot has; every record carries "contract" (kContract), "version" (FrozenRegistry::Version()) and "n" (its
 // place in the snapshot, from 0). A registry snapshot goes when the World is built and again after each change of
-// the registry's version; a world snapshot (the World's counters, as they are at that moment) follows each registry
-// snapshot.
+// the registry's version; a world snapshot (the World's settings: its dynamic insert and KernelSettings) follows each
+// registry snapshot.
 //
 // Nothing is read or written while no Logger is installed (with none, every record would go to standard error)
 // or while no sink takes kCategory at the options' level; the version then counts as not sent, so a sink opened

@@ -30,3 +30,8 @@ Owner：Kernel 線（GYO2 主會話開的任務卡）。分支 `claude/gyo2-main
 - 宣告的敵對式檢查（修訂 1 前）：blocker 2／should 5／nit 8，處理在宣告第 14 節。
 - 設計審查：blocker 0／should 6／nit 5。純粹 Code Review：blocker 0／should 11／nit 10。處理對照在宣告第 15.3 節；採用的已改，`world` 快照留不留計數交使用者（宣告第 15.2 節 Q7）。
 - 轉主會話記的待辦：`ObserverInfo::id` 依 `trigger` 解讀（事件 id 或元件 id）是 Kernel 讀取面沒分類的地方；Logging 若交出「誰在收」，才能逐輸出端補送；給工具引用的 Data Contract 常數等第一個工具出現時定。
+
+## Q7 之後（使用者 2026-12-01「這個同意」→ B，`v8-arch-gyo2-world-inspection-q7`）
+
+- `world` 快照只留 `dynamic_insert` 與 `KernelSettings` 三項；拿掉 `state`、`has_run`、`entities`、`stamp`、`sync_epoch`、`dropped_missing_entity`、`rejected_spawns`、`rejected_relationships`，以及只給它用的 `ToText(WorldState)`。測試改成檢查設定在、計數不在。golden 只比 registry 快照，不受影響。
+- 規則對照：本卡推薦的 A（照現狀、寫明是取樣）該被 `no-shit-mountain` 抓到；實際是兩份審查抓到的。

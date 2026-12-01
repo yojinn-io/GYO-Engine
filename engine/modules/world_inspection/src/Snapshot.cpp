@@ -126,16 +126,6 @@ std::string_view ToText(const K::AccessKind kind) {
     GYO_UNREACHABLE();
 }
 
-std::string_view ToText(const K::WorldState state) {
-    switch (state) {
-    case K::WorldState::Ready: return "ready";
-    case K::WorldState::Running: return "running";
-    case K::WorldState::Applying: return "applying";
-    case K::WorldState::Interrupted: return "interrupted";
-    }
-    GYO_UNREACHABLE();
-}
-
 template <class Info>
 const std::string& NameAt(const std::span<const Info> infos, const std::uint32_t id) {
     GYO_ASSERT(id < infos.size());
@@ -529,15 +519,7 @@ void WriteRegistrySnapshot(const K::World& world, const Logging::Level level, co
 void WriteWorldSnapshot(const K::World& world, const Logging::Level level) {
     WriteSnapshot(world, level, "world", [&](SnapshotWriter& out) {
         out.Record("world", [&](Logging::RecordBuilder& r) {
-            r.Add("state", ToText(world.State()));
-            r.Add("has_run", world.HasRun());
             r.Add("dynamic_insert", world.Options().dynamicInsert);
-            r.Add("entities", world.Entities().size());
-            r.Add("stamp", world.Stamp());
-            r.Add("sync_epoch", world.SyncEpoch());
-            r.Add("dropped_missing_entity", world.DroppedMissingEntity());
-            r.Add("rejected_spawns", world.RejectedSpawns());
-            r.Add("rejected_relationships", world.RejectedRelationships());
             const K::KernelSettings* settings = world.Resource<K::KernelSettings>();
             r.Add("kernel_settings", settings != nullptr);
             if (settings != nullptr) {
