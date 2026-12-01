@@ -1965,14 +1965,15 @@ TEST_CASE("client: each weapon's third-person grip names a socket of the charact
     const auto hand = object_fps_pvp::character::SocketNode(*rig, "hand_r");
     REQUIRE(hand.has_value());
     CHECK_MESSAGE(rig->body->nodes[*hand].name == "hand_r", "[ws-grip-socket] the socket is its node");
-    sim::WeaponGrip old;
-    old.socket = "hand_r";
-    old.translation = {0.0F, 0.057145F, 0.048573F};
-    const float rotation[4] = {-0.00000102F, 0.7749934F, -0.63196932F, 0.00000081F};
-    std::copy(std::begin(rotation), std::end(rotation), std::begin(old.rotation));
-    old.scale = 0.107491F;
-    const Math::Matrix4 expected = object_fps_pvp::character::GripMatrix(old);
-    CHECK_MESSAGE(std::memcmp(&presentation->viewmodels[0].held->grip, &expected, sizeof(Math::Matrix4)) == 0, "[ws-grip-nailer-same]");
+    // The placement the character's file had (its node hand_r, translation, rotation, scale), composed here.
+    const Math::Matrix4 expected = Math::ComposeTRS(Math::Vec3{0.0F, 0.057145F, 0.048573F},
+                                                    Math::Quaternion{-0.00000102F, 0.7749934F, -0.63196932F, 0.00000081F},
+                                                    Math::Vec3{0.107491F, 0.107491F, 0.107491F});
+    float largest = 0.0F;
+    for (int i = 0; i < 16; ++i) {
+        largest = std::max(largest, std::abs(presentation->viewmodels[0].held->grip.values[i] - expected.values[i]));
+    }
+    CHECK_MESSAGE(largest < 1e-6F, "[ws-grip-nailer-same] " << largest);
 }
 
 TEST_CASE("client: a hit shows where it came from: the arc toward the attacker, the HP in red, the camera shaken") {
@@ -4164,4 +4165,64 @@ TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; 
     StandBefore(setup, big, 3.0F);
     RivalBeyond(setup, big, 2.0F);
     CHECK_MESSAGE(!NameShows(client, PartsOf(client, rival).name), "[pvp-overhead-target-hides] a target stands between");
+}
+
+// The number key 2 changes to the AK (weapon-switch declaration 4.3): the Match changes, and the first person follows
+// it -- the AK's parts shown and posed in its own model's nodes, the Nailer's off the camera's layers.
+TEST_CASE("client: the key 2 changes to the AK in slot 2: the Match changes, the first person shows the AK's parts posed and hides the Nailer's; the key is one change") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    // The AK in its secondary slot, put in at the Match (the entry's list gives the Nailer only).
+    K::World& match = GameWorld(*setup.match);
+    const PW::CarriedPlan plan = PW::PlanCarried(*match.Resource<PW::GameRules>(), match.Get<PW::Owner>(own)->userId,
+                                                 std::vector<PW::CarriedItem>{{"patchwood_ak", "secondary", 30, 0}});
+    REQUIRE(plan.refused.empty());
+    K::EntityId nextItem = 7'000'001;
+    const PW::ActiveItem before = *match.Get<PW::ActiveItem>(own);
+    PW::PutCarried(match, own, plan, nextItem);
+    *match.GetMut<PW::ActiveItem>(own) = before;  // the Nailer stays in hand
+    setup.Frames(30);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+        click.state = state;
+        setup.Next().buttons.push_back(click);
+        setup.Frame();
+    }
+    REQUIRE(PC::StatusOf(setup.Client()).captured);
+    setup.Press(I::KeyCode::Digit2);
+    setup.Next().keys.push_back(Key(I::KeyCode::Digit2, I::ButtonState::Released));
+    setup.Frames(120);
+    CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 2U, "[ws-client-key] the Match changed to slot 2");
+    std::size_t akShown = 0;
+    std::size_t nailerShown = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        const auto* pose = setup.Client().Get<R::SkinPose>(id);
+        const auto* layers = setup.Client().Get<R::RenderLayers>(id);
+        if (mesh == nullptr || pose == nullptr || layers == nullptr || setup.Client().Get<K::ChildOf>(id) == nullptr) continue;
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        if (model == nullptr) continue;
+        if (model->Id().Text() == "object_fps_pvp.model.patchwood_ak" && layers->mask != 0U) {
+            ++akShown;
+            CHECK_MESSAGE(pose->nodes.size() == setup.presentation->viewmodels[1].models[0].model->nodes.size(), "[ws-client-ak-posed]");
+        }
+        if (model->Id().Text() == "object_fps_pvp.model.nailer_v2" && layers->mask != 0U) ++nailerShown;
+    }
+    CHECK_MESSAGE(akShown == setup.presentation->viewmodels[1].models[0].model->meshes.size(), "[ws-client-ak-shown] " << akShown);
+    CHECK_MESSAGE(nailerShown == 0U, "[ws-client-nailer-hidden] " << nailerShown);
+    // Dead and respawned: the first weapon slot in hand, and it stays there (the key was one change, not a held one).
+    {
+        PW::PlayerCombat& combat = *match.GetMut<PW::PlayerCombat>(own);
+        combat.hp = 0;
+        combat.life = sim::LifeState::Dead;
+        combat.respawnTick = TickOf(match) + 4;
+    }
+    setup.Frames(10);
+    REQUIRE(match.Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive);
+    setup.Frames(120);
+    CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 1U, "[ws-client-select-once] after the respawn the Nailer stays in hand");
 }

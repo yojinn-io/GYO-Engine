@@ -16,8 +16,7 @@ void Controls::Face(const float yaw, const float pitch) noexcept {
 
 void Controls::Release() noexcept {
     captured_ = false;
-    pendingFire_ = pendingJump_ = pendingReload_ = pendingInteract_ = false;
-    pendingSelect_ = 0;
+    pending_.ClearPresses();
     fireArmed_ = false;
 }
 
@@ -36,11 +35,13 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
         // The click that takes the pointer is not a shot.
         captured_ = true;
     } else if (captured_) {
-        pendingFire_ = pendingFire_ || frame.click;
-        pendingJump_ = pendingJump_ || frame.jump;
-        pendingReload_ = pendingReload_ || frame.reload;
-        pendingInteract_ = pendingInteract_ || frame.interact;
-        if (frame.select != 0) pendingSelect_ = frame.select;
+        StepInput pressed;
+        pressed.fire = frame.click;
+        pressed.jump = frame.jump;
+        pressed.reload = frame.reload;
+        pressed.interact = frame.interact;
+        pressed.select = frame.select;
+        pending_.AddPresses(pressed);
         fireArmed_ = fireArmed_ || frame.click;
     }
     if (!frame.fireHeld) fireArmed_ = false;
@@ -61,15 +62,10 @@ StepInput Controls::Take() noexcept {
         input.right = (held_.right ? 1.0F : 0.0F) - (held_.left ? 1.0F : 0.0F);
         input.crouch = held_.crouch;
         input.jumpHeld = held_.jumpHeld;
-        input.fire = pendingFire_;
-        input.jump = pendingJump_;
-        input.reload = pendingReload_;
-        input.interact = pendingInteract_;
-        input.select = pendingSelect_;
-        input.fireHeld = fireArmed_ && held_.fireHeld;
+        input.AddPresses(pending_);
+        input.fireHeld = fireArmed_;
     }
-    pendingFire_ = pendingJump_ = pendingReload_ = pendingInteract_ = false;
-    pendingSelect_ = 0;
+    pending_.ClearPresses();
     return input;
 }
 

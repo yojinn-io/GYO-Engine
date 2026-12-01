@@ -4,7 +4,7 @@
 // the A/B of the mode configuration (mode-config declaration, section 5) compares the output of the build before a
 // change with the one after it, on one machine (the digest holds floats: it is not compared across machines).
 //
-//   gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak]
+//   gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak] [--mode <id>]
 //
 // Each frame also prints, per World, a "rest" line (the authority digest without PlayerInput's term) and an "input"
 // line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
@@ -16,6 +16,8 @@
 // (inventory-i1 declaration 6). A Client prints the held weapon of its own player only. Every player enters with a
 // Nailer in its primary slot (12 rounds) and four stacks of 60 nails in its pockets (Carried); a "reserve" line says
 // the rounds it carries (each stack's count, then the sum), which the A/B checks against the rounds loaded.
+//
+// --mode: every World plays that installed mode (default: the first, core_pvp).
 //
 // --carry-ak: every player also carries the AK in its secondary slot and never changes to it (weapon-switch declaration
 // section 6: the results are the same as without it).
@@ -69,6 +71,12 @@
 #include <vector>
 
 namespace {
+
+// --mode: the installed mode every World plays (an index into the shipped content's modes; 0: the first).
+std::size_t& ScriptMode() {
+    static std::size_t mode = 0;
+    return mode;
+}
 
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
@@ -408,7 +416,7 @@ struct Lone {
         net.admission = PW::SeatAdmission(seats);
         description.options.Set(net);
         ReadShippedMaps(description);
-        description.worlds.push_back(Stepped(PW::MatchWorld({.content = std::move(content), .arena = 0, .seats = seats})));
+        description.worlds.push_back(Stepped(PW::MatchWorld({.content = std::move(content), .arena = 0, .mode = ScriptMode(), .seats = seats})));
         product = Build(std::move(description));
         Run(1);
     }
@@ -604,7 +612,7 @@ struct Net {
             description.options.Set(net);
             ReadShippedMaps(description);
             description.worlds.push_back(Stepped(
-                PW::MatchWorld({.content = Shipped(), .arena = 0, .seats = seats, .expectUsers = {1, 2}, .carried = CarryLoadout({1, 2})})));
+                PW::MatchWorld({.content = Shipped(), .arena = 0, .mode = ScriptMode(), .seats = seats, .expectUsers = {1, 2}, .carried = CarryLoadout({1, 2})})));
             match = Build(std::move(description));
         }
         for (int i = 0; i < 2; ++i) {
@@ -617,7 +625,7 @@ struct Net {
             net.clock = reader;
             description.options.Set(net);
             ReadShippedMaps(description);
-            O::WorldDescription world = Stepped(PW::ClientWorld({.content = Shipped(), .arena = 0, .localUser = user}));
+            O::WorldDescription world = Stepped(PW::ClientWorld({.content = Shipped(), .arena = 0, .mode = ScriptMode(), .localUser = user}));
             world.prepare.push_back([target = N::NetConnectTarget{N::MemoryLink::EndpointA(), user, {}}](K::World& w)
                                         -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
                 w.SetResource(target);
@@ -721,7 +729,7 @@ void PlayLocal(Coverage& coverage, const bool report) {
     O::ProductDescription description;
     description.name = "pvp-solo";
     ReadShippedMaps(description);
-    description.worlds.push_back(Stepped(PW::LocalWorld({.content = Shipped(), .arena = 0, .localUser = 9, .spawn = 1, .carried = CarryLoadout({9})})));
+    description.worlds.push_back(Stepped(PW::LocalWorld({.content = Shipped(), .arena = 0, .mode = ScriptMode(), .localUser = 9, .spawn = 1, .carried = CarryLoadout({9})})));
     auto product = Build(std::move(description));
     K::World& world = GameWorld(*product);
     if (report) {
@@ -759,10 +767,17 @@ int main(const int argc, char** argv) {
             report = true;
         } else if (arg == "--check") {
             check = true;
+        } else if (arg == "--mode" && i + 1 < argc) {
+            const auto found = Shipped()->FindMode(argv[++i]);
+            if (!found) {
+                std::cerr << "no installed mode " << argv[i] << "\n";
+                return 2;
+            }
+            ScriptMode() = *found;
         } else if (arg == "--carry-ak") {
             CarryAk() = true;
         } else {
-            std::cerr << "usage: gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak]\n";
+            std::cerr << "usage: gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak] [--mode <id>]\n";
             return 2;
         }
     }

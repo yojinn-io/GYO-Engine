@@ -266,10 +266,7 @@ N::InputOptions<PlayerInput> InputOptions() {
                      4};
     // A held input is the last one with its presses and its change of weapons taken out: each acts once (C-IN3); its
     // holds are kept.
-    options.held = [](PlayerInput& v) {
-        v.presses = 0;
-        v.select = 0;
-    };
+    options.held = [](PlayerInput& v) { v.ClearPresses(); };
     return options;
 }
 // Text on the wire: its length as a Length, then its bytes; a reader refuses one longer than maxBytes.
@@ -461,6 +458,18 @@ HeldReload ReloadOf(const std::optional<Wielded>& wielded, const WeaponTiming* t
 
 // ---- The Systems of the fixed step
 
+// A weapon's reload in progress is dropped (its magazine and the carried rounds untouched).
+void StopReload(K::Query<K::Write<WeaponTiming>>& timings, const K::EntityId weapon) {
+    auto timing = timings.GetMut<WeaponTiming>(weapon);
+    if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;
+}
+
+// The tick a change of weapons that began at since puts the weapon in hand away: its hideSeconds later (none in hand:
+// at once). SwitchWeapons acts on it and the first person's clips are timed by it.
+std::uint64_t PutAwayTick(const std::uint64_t since, const std::optional<double> hideSeconds, const std::uint64_t stepNanos) {
+    return since + (hideSeconds ? sim::TicksFor(*hideSeconds, stepNanos) : 0);
+}
+
 // A living player dies at this tick: the respawn waits the death rules' time, and a reload in progress of the weapon it
 // holds (wielded) is dropped.
 void Die(PlayerCombat& combat, const std::optional<Wielded>& wielded, K::Query<K::Write<WeaponTiming>>& timings,
@@ -468,9 +477,7 @@ void Die(PlayerCombat& combat, const std::optional<Wielded>& wielded, K::Query<K
     combat.life = sim::LifeState::Dead;
     combat.lifeTick = now;
     combat.respawnTick = now + sim::TicksFor(death.respawnSeconds, stepNanos);
-    if (!wielded) return;
-    auto timing = timings.GetMut<WeaponTiming>(wielded->item);
-    if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;
+    if (wielded) StopReload(timings, wielded->item);
 }
 
 // Both ends (the Client predicts its own player): the body moves (StepBody); a living body that lands from higher than
@@ -527,19 +534,16 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
         if (combat.life != sim::LifeState::Alive) return;
         const PlayerInput& input = Playable(given, *info, now);
         ActiveItem active = cell.Read();
-        if (active.target == 0 && now >= active.readyTick && input.present != 0 && input.select != 0 && input.select != active.slot &&
+        const std::optional<Wielded> inHand = WeaponInSlot(*rules, held, items, id, active.slot);
+        if (active.Ready(now) && input.present != 0 && input.select != 0 && input.select != active.slot &&
             WeaponInSlot(*rules, held, items, id, input.select)) {
             active.target = input.select;
             active.since = now;
-            if (const std::optional<Wielded> inHand = WeaponInSlot(*rules, held, items, id, active.slot)) {
-                auto timing = timings.GetMut<WeaponTiming>(inHand->item);
-                if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;
-            }
+            if (inHand) StopReload(timings, inHand->item);
         }
         if (active.target != 0) {
-            const std::optional<Wielded> inHand = WeaponInSlot(*rules, held, items, id, active.slot);
-            const std::uint64_t putAway = active.since + (inHand ? sim::TicksFor(inHand->rules.hideSeconds, step) : 0);
-            if (now >= putAway) {
+            const auto hide = inHand ? std::optional<double>{inHand->rules.hideSeconds} : std::nullopt;
+            if (now >= PutAwayTick(active.since, hide, step)) {
                 // The slot it goes to no longer holds a weapon: the change ends where it began.
                 if (const std::optional<Wielded> next = WeaponInSlot(*rules, held, items, id, active.target)) {
                     active.slot = active.target;
@@ -574,8 +578,7 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
         WeaponTiming timing = timingCell.Read();
         PlayerCombat combat = cell.Read();
         const ActiveItem* hand = active.Get<ActiveItem>(id);
-        const bool ready = hand != nullptr && hand->target == 0 && now >= hand->readyTick;
-        const bool steering = input.present != 0 && ready;
+        const bool steering = input.present != 0 && hand != nullptr && hand->Ready(now);
         const bool trigger = input.Pressed(kPressFire) || (wielded->rules.automatic && input.Held(kHoldFire));
         if (!wielded->rules.magazine) {
             if (steering && trigger && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);
@@ -1718,7 +1721,7 @@ sim::AnimationInput AnimationInputOf(const PlayerBody& body, const PlayerCombat&
     const auto span = [&](const double seconds) { return static_cast<double>(sim::TicksFor(seconds, stepNanoseconds)) * stepSeconds; };
     if (change.target != 0) {
         input.hideStart = at(change.since);
-        input.hideEnd = *input.hideStart + span(change.hideSeconds);
+        input.hideEnd = at(PutAwayTick(change.since, change.hideSeconds, stepNanoseconds));
     }
     if (change.readyTick != 0) {
         input.drawEnd = at(change.readyTick);

@@ -169,6 +169,9 @@ struct ClientAssets final {
     // By weapon (PresentationContent::viewmodels' order): its third-person model (an empty handle: none), and its
     // first-person models (per model of its ViewmodelDefinition::models).
     std::vector<A::Handle<GYO::Engine::Model::ModelData>> heldWeapons;
+    // By weapon: the body node its third-person grip hangs from (the character's socket it names; none: no third-person
+    // model), found once with the requests.
+    std::vector<std::optional<std::uint32_t>> heldSockets;
     std::vector<std::vector<A::Handle<GYO::Engine::Model::ModelData>>> viewmodels;
     A::Handle<TX::FontData> font;
     std::map<std::string, A::Handle<AU::Clip>> clips;  // by asset id
@@ -558,6 +561,14 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
     for (const ViewmodelDefinition& viewmodel : screen->presentation->viewmodels) {
         a.heldWeapons.push_back(viewmodel.held ? requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.held->model))
                                                     : A::Handle<GYO::Engine::Model::ModelData>{});
+        // The socket its grip names, in the character the rules play (a grip on a socket the character lacks is the
+        // content's error: told here, once, not while a hand draws it).
+        std::optional<std::uint32_t> socket;
+        if (viewmodel.held && rules->character) {
+            socket = character::SocketNode(*rules->character, viewmodel.held->socket);
+            if (!socket) return Failed("a weapon's grip names a socket the character does not have: " + viewmodel.held->socket);
+        }
+        a.heldSockets.push_back(socket);
         auto& models = a.viewmodels.emplace_back();
         for (const ViewmodelModel& model : viewmodel.models) models.push_back(requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(model.asset)));
         if (!viewmodel.reloadSound.empty() && a.clips.count(viewmodel.reloadSound) == 0) {
@@ -642,13 +653,12 @@ K::SystemResult PrepareOwnInput(K::Res<N::NetWorldLink> link, K::Query<K::Read<N
 // crouch stay.
 PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules) {
     present::StepInput step = state.pending;
-    state.pending.jump = state.pending.fire = state.pending.reload = state.pending.interact = false;
-    state.pending.select = 0;
+    state.pending.ClearPresses();
     if (state.stale) {
         step.forward = step.right = 0.0F;
         step.present = false;
-        step.jump = step.jumpHeld = step.fire = step.fireHeld = step.reload = step.interact = false;
-        step.select = 0;
+        step.jumpHeld = step.fireHeld = false;
+        step.ClearPresses();
     }
     PW::PlayerInput input;
     input.forward = step.forward;
@@ -862,8 +872,8 @@ PW::HeldReload ReloadOf(const HeldView* held) {
 K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<RemoteView> remote,
                                K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> players,
                                K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts, K::Query<K::Write<T::Transform>> transforms,
-                               K::Query<K::Write<R::SkinPose>> poses, K::Res<ClientScreen> screen, K::ResMut<ClientCharacters> characters,
-                               K::Despawn despawn) {
+                               K::Query<K::Write<R::SkinPose>> poses, K::Res<ClientScreen> screen, K::Res<ClientAssets> assets,
+                               K::ResMut<ClientCharacters> characters, K::Despawn despawn) {
     if (!rules->character) return {};
     const character::CharacterRig& rig = *rules->character;
     const std::uint64_t step = sim->stepNanoseconds;
@@ -921,13 +931,12 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         const std::vector<Math::Matrix4>& nodes = modelSpace[which.player];
         T::Transform t = FromSimilarity(character::BodyToWorld(rig, body.feet, body.yaw));
         if (which.mesh == kHeld) {
-            // The weapon hangs from the character's socket its grip names (weapon-switch declaration 3.2 H1).
+            // The weapon hangs from the character's socket its grip names (weapon-switch declaration 3.2 H1; the socket
+            // found with the requests). A held part is made only for a weapon with a third-person model.
             const auto& definitions = screen->presentation->viewmodels;
-            if (which.weapon >= definitions.size() || !definitions[which.weapon].held) continue;
-            const ViewmodelDefinition::Held& grip = *definitions[which.weapon].held;
-            const std::optional<std::uint32_t> socket = character::SocketNode(rig, grip.socket);
-            if (!socket) return Failed("a weapon's grip names a socket the character does not have: " + grip.socket);
-            t = FromSimilarity(character::WeaponToWorld(rig, nodes, body.feet, body.yaw, *socket, grip.grip));
+            const std::optional<std::uint32_t> socket = which.weapon < assets->heldSockets.size() ? assets->heldSockets[which.weapon] : std::nullopt;
+            if (!socket || which.weapon >= definitions.size() || !definitions[which.weapon].held) continue;
+            t = FromSimilarity(character::WeaponToWorld(rig, nodes, body.feet, body.yaw, *socket, definitions[which.weapon].held->grip));
         }
         if (auto transform = transforms.GetMut<T::Transform>(part)) transform.Get() = t;
         if (which.mesh != kHeld) {
@@ -2709,10 +2718,7 @@ std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition
     };
     if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) return over(viewmodel.hide, *input.hideStart, *input.hideEnd);
     if (input.drawStart && input.drawEnd && input.seconds < *input.drawEnd) return over(viewmodel.draw, *input.drawStart, *input.drawEnd);
-    if (input.reloadStart && input.reloadEnd && input.seconds < *input.reloadEnd) {
-        const double progress = std::clamp((input.seconds - *input.reloadStart) / (*input.reloadEnd - *input.reloadStart), 0.0, 1.0);
-        return {&viewmodel.reload, static_cast<float>(progress * viewmodel.reload.Duration())};
-    }
+    if (input.reloadStart && input.reloadEnd && input.seconds < *input.reloadEnd) return over(viewmodel.reload, *input.reloadStart, *input.reloadEnd);
     if (input.shotSeconds && *input.shotSeconds >= input.lifeSeconds && input.seconds - *input.shotSeconds < viewmodel.shoot.Duration()) {
         return {&viewmodel.shoot, static_cast<float>(input.seconds - *input.shotSeconds)};
     }

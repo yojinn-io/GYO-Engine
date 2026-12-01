@@ -167,6 +167,11 @@ struct PlayerInput final {
     [[nodiscard]] bool Held(const HoldKey key) const { return (holds & static_cast<std::uint8_t>(key)) != 0; }
     void Press(const PressKey key, const bool down) { presses = Set(presses, static_cast<std::uint8_t>(key), down); }
     void Hold(const HoldKey key, const bool down) { holds = Set(holds, static_cast<std::uint8_t>(key), down); }
+    // What lasts one step (the presses and select) taken out: what a held input keeps.
+    void ClearPresses() {
+        presses = 0;
+        select = 0;
+    }
     friend bool operator==(const PlayerInput&, const PlayerInput&) = default;
 
 private:
@@ -234,6 +239,8 @@ struct ActiveItem final {
     std::uint32_t target = 0;      // the slot being changed to (0: no change under way)
     std::uint64_t since = 0;       // the tick the change began
     std::uint64_t readyTick = 0;   // the first tick the weapon in slot may be used (0: at once)
+    // Neither changing nor taking the weapon out at tick: it may fire, reload or be changed.
+    [[nodiscard]] bool Ready(const std::uint64_t tick) const { return target == 0 && tick >= readyTick; }
     friend bool operator==(const ActiveItem&, const ActiveItem&) = default;
 };
 

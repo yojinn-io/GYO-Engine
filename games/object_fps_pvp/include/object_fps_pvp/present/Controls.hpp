@@ -58,6 +58,21 @@ struct StepInput final {
     std::uint8_t select = 0;
     // Not the player's: the Frame World's readiness (the game loaded and drawn), carried with the controls.
     bool ready = false;
+
+    // The presses (jump, fire, reload, interact, select) each go to one step only; these are the one list of them.
+    // ClearPresses: none pressed. AddPresses: the presses of a newer input added to these (a press is not lost; the
+    // newer select wins, none keeps this one's).
+    void ClearPresses() noexcept {
+        jump = fire = reload = interact = false;
+        select = 0;
+    }
+    void AddPresses(const StepInput& newer) noexcept {
+        jump = jump || newer.jump;
+        fire = fire || newer.fire;
+        reload = reload || newer.reload;
+        interact = interact || newer.interact;
+        if (newer.select != 0) select = newer.select;
+    }
 };
 
 class Controls final {
@@ -85,11 +100,8 @@ private:
     float yaw_ = 0.0F;
     float pitch_ = 0.0F;
     ControlsFrame held_{};
-    bool pendingFire_ = false;
-    bool pendingJump_ = false;
-    bool pendingReload_ = false;
-    bool pendingInteract_ = false;
-    std::uint8_t pendingSelect_ = 0;
+    // The presses made since the last step took them (StepInput's presses only).
+    StepInput pending_{};
     // The trigger was pressed while captured and not let go since.
     bool fireArmed_ = false;
 };
