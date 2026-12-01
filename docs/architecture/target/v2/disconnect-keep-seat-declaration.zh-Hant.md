@@ -2,6 +2,8 @@
 
 上段（網路與權威、玩家資料）。**本卡只寫宣告；使用者動工前核准之前不動工。**
 
+修訂 4（2026-12-01）：秒數改放設定檔（HANDOFF `v8-arch-gyo2-keep-seat-seconds-in-config`）。原話：「#406 秒數應該是給作者設定的，並且不要寫在代碼裡。放在配置中。」列出另外三個寫在程式碼裡的秒數後：「照建議。」→ `hold_seconds` 照舊在模式規則表；Client 的三個運作參數搬到新的出貨設定檔 `client.json`（第 4.12 節）。敵對式檢查的處理在第 14 節。
+
 修訂 3（2026-12-01）：**決策點全部定完**。(1) 使用者更正主動退出（HANDOFF `v8-arch-gyo2-keep-seat-voluntary-leave-fix`），原話：「Alt+F4、按右上角 ×，這些都是無法控制的。全部考慮多了就多到爆了，kill 命令呢？ window 任務管理器呢？所以不考慮，我們只考慮自己的路徑。」→ 拿掉修訂 2 的「關視窗算主動、跳確認框」；只處理遊戲自己的選單離開，其他一切結束方式不判別、不攔截，`entry` 還在＝意外。(2) Q2、Q4、Q5、Q7 都選 A（HANDOFF `v8-arch-gyo2-keep-seat-q2-q4-q5-q7`），原話：「照建議」。(3) 照 I1 現況對齊：I1 照現狀合併、缺口 (1) 留給本題，缺口 (2)「清單用一次」I1 已做（`-i1-gap1-deferred`；I1 head `fe1b543a` 的 `TakeCarried`，`PvpWorld.cpp:846`）。(4) 新增第 6.1 節「併進 #404 的範圍」（對齊 #404 第 6.11 節）。(5) 收尾一致性檢查、敵對式檢查（第 14 節）。
 
 修訂 2（2026-12-01）：加「玩家主動退出」這條路（HANDOFF `v8-arch-gyo2-keep-seat-voluntary-leave`）。原話：「有一個路徑，如果玩家主動退出呢？」side chat 列出 A／B／C 後：「OK，照建議。主動和意外就只要抓標誌位就可以了，清掉的是主動，登錄看還有 的那就是意外。」決定：選單「離開這一局」與直接關視窗（Alt+F4、×）都算主動，確認後用遊戲自己的訊息（#404 A1 的通道）告訴 Match、Match 立刻讓他離場；存檔的 `entry` 是唯一的標誌位（主動退出時清掉；啟動時還在＝意外）。新增第 4.11 節；改第 0、2、5、6、8、9、10 節；第 9.1 節照記憶 `tests-protect-mechanism-by-layer` 重分類。修訂 1、0 的缺陷：只分 `Timeout`／`ClosedByRemote`／`Refused`，沒列「玩家意圖」，主動退出的人會被留在原地挨打到逾時、下次啟動還被自動送回去。
@@ -204,7 +206,7 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 - **入口 1：Client 還開著**：`MultiGame` 收到 `PeerDisconnected`、理由是 `Timeout` → 進 `ResumeMatch`。`ClosedByRemote`（被頂掉、Match 關閉）與 `Refused` 不進（Gateway 交接說明第 4 節的互頂），照現在回大廳。
 - **入口 2：Client 啟動**：讀存檔（#404 的 `ReadSave`），有 `entry` → 主選單之前先進 `ResumeMatch`。命令列的 `--connect` 在這之後才看（取消重連後照常進它）。
 
-**`ResumeMatch` 的每一次嘗試**（第一次立刻，之後每 2 秒）：
+**`ResumeMatch` 的每一次嘗試**（第一次立刻，之後每 `client.json` 的 `reconnect.retry_seconds` 秒；第 4.12 節）：
 
 | `entry.where` | 怎麼拿到連線目標 | 「這局已結束」的判法 |
 |---|---|---|
@@ -279,15 +281,15 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 **Client 的順序**（選單確認之後）：
 
 1. **清 `entry` 並寫檔**（同一次寫：`received` 為真 → 死亡數 +1；為假 → 「身上」不動、不加死亡數，和 `ResumeMatch` 判已結束時同一個寫法，第 4.7 節）。寫失敗 → 顯示原因、留在這一局（不送訊息；玩家可以再試或照常玩）。
-2. **送 `LeaveMatch`**，每 1 秒重送（照上繳的重送間隔，#404 第 6.3 節 Client 第 3 點），等 `LeftMatch`。
-3. **收到 `LeftMatch`**，或從第一次送起超過 3 秒（`ClientOptions::leaveWaitSeconds`）→ `NetService::Close`＋Flush → 回大廳（有 Gateway）或主選單（直連）。
+2. **送 `LeaveMatch`**，每 `reconnect.leave_resend_seconds` 秒重送（第 4.12 節），等 `LeftMatch`。
+3. **收到 `LeftMatch`**，或從第一次送起超過 `reconnect.leave_wait_seconds` 秒（第 4.12 節）→ `NetService::Close`＋Flush → 回大廳（有 Gateway）或主選單（直連）。
 
 **為什麼先寫檔、再送（照源碼判）**：
 
 - `Close` 之後 net 只送 Disconnect 封包，還在佇列裡、或送出還沒被確認的可靠訊息都不再送（`engine/modules/net/src/Connection.cpp:440-450`：`closing_` 時 `Collect` 只回 Disconnect；`Connection.hpp:163`「After Close, the Disconnect packets once, then nothing」）。所以「送了就關」不保證 Match 收到——第 2、3 步要等 Match 的回覆或等到上限，不能在同一幀送完就關。
 - 先寫檔、再送：兩步之間當掉 → `entry` 已清 → 下次啟動不重連；Match 那邊沒收到訊息 → 連線逾時（10 秒）→ 空座位 → `hold_seconds` 後離場。結果和主動退出相同（死亡），只是晚一點離場；物品照 Q4 處理一次，**沒有複製**。
 - 反過來（先送、再寫檔）：Match 已讓他離場、Client 在寫檔前當掉 → 下次啟動 `entry` 還在 → 被自動送去重連 → Match 拒絕「left the match」（Q2 A）→ 才清掉。結果相同，但玩家多看一次沒用的「再接続中…」；若 Q2 是 B，還會被塞進一個空手的新角色。所以照 side chat 補充的順序（先寫檔）；這個判斷不靠 Q2 的結果（Q2 已定 A）。
-- **訊息沒送到**（封包掉了、3 秒內沒回覆、Client 已關）：Match 只看到連線結束（Client 的 Disconnect 封包或逾時）→ 照一般斷線保留座位 → `hold_seconds` 後離場。`entry` 已清，Client 不會回來。結果同樣是死亡、物品處理一次。代價：角色在保留期間留在原地、可能被打（Q5 A）；死亡本來就定了，只是時間晚。
+- **訊息沒送到**（封包掉了、`leave_wait_seconds` 內沒回覆、Client 已關）：Match 只看到連線結束（Client 的 Disconnect 封包或逾時）→ 照一般斷線保留座位 → `hold_seconds` 後離場。`entry` 已清，Client 不會回來。結果同樣是死亡、物品處理一次。代價：角色在保留期間留在原地、可能被打（Q5 A）；死亡本來就定了，只是時間晚。
 
 **Match**：
 
@@ -304,6 +306,43 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 | 上繳之後、收據寫檔之前（`received` 假） | 清 `entry`，「身上」不動、不加死亡數 | `Depart`：物品照 Q4。#404 第 6.4 節的已知縫照舊（Q4 A 時不會複製） |
 | 收據之後（`received` 真） | 清 `entry`、死亡數 +1（「身上」本來就空） | `Depart` |
 | 和 `EndRound` 同一幀 | — | `LeaveOnRequest` 在 `SettleRounds` 之前跑，離開優先（玩家先表示要走）；之後 `SettleRounds` 找不到玩家，不送 `CarriedOut` |
+
+### 4.12 秒數放哪裡（`-keep-seat-seconds-in-config`）
+
+原則（AGENTS §1-10「既定值は便利にし、作者を縛らない」；使用者原話「秒數應該是給作者設定的，並且不要寫在代碼裡。放在配置中。」）：秒數與次數都放在作者改得到的資料裡，**程式碼不寫預設值**；兩端必須一致的（遊戲規則）放模式規則表、進 `rulesDigest`；只影響一端的（運作參數）放那一端的設定檔、不進 digest。
+
+**Client 的出貨設定檔**（新檔 `assets/object_fps_pvp/client/client.json`，和其他 content 一樣從 `--content` 的根讀；Client 啟動時讀一次）：
+
+```json
+{
+  "version": 1,
+  "reconnect": {
+    "retry_seconds": 2,
+    "leave_resend_seconds": 1,
+    "leave_wait_seconds": 3
+  }
+}
+```
+
+- **必填**：檔案、`version`、`reconnect` 與三個欄都必填；`version` 不是 1、欄不是正的有限數、多出不認得的鍵 → Client 啟動失敗、原因寫明檔名與鍵（照 `rules/*.json` 的讀法：`Modes.cpp` 的必填與未知鍵）。程式碼沒有後備值。
+- **欄名用 snake_case**：照 `assets/object_fps_pvp` 裡作者資料的寫法（`hold_seconds`、`write_back`、`after_death`）。玩家自己的 `settings.json`（`src/client/Settings.cpp`，`windowMode` 等 camelCase）是玩家偏好、由 Client 寫，和作者的出貨設定是兩回事，不放進去。
+- **不進 `rulesDigest`**：兩端不必一致（Match 不讀它）。
+- **頂層留 `version`、以區塊分類**：之後 Client 的其他運作參數（例：Gateway 請求的逾時）可以放在別的區塊，本題不搬。
+
+**本宣告裡所有秒數與次數的歸類**：
+
+| 數 | 類 | 放哪 |
+|---|---|---|
+| `hold_seconds` | 遊戲規則（Match 用、Client 用來決定放棄時間；兩端一致） | 模式規則表 `seat`，必填、進 `rulesDigest`（第 4.3 節）；值照第 9.4 節實測 |
+| 自動重連的嘗試間隔（2 秒） | Client 運作參數 | `client.json` `reconnect.retry_seconds` |
+| `LeaveMatch` 的重送間隔（1 秒） | Client 運作參數 | `client.json` `reconnect.leave_resend_seconds` |
+| 送出離開後等回覆的上限（3 秒） | Client 運作參數 | `client.json` `reconnect.leave_wait_seconds` |
+| `entry.hold_seconds` | 不是新的數：進場時從 `seat` 表抄下 | 存檔（第 4.10 節） |
+| net 的 `interruptAfter` 1 秒、`timeoutAfter` 10 秒、`handshakeTimeout` 15 秒 | Engine 的連線設定（`SessionSettings`，本題不碰） | 照 net 現狀；本題只引用 |
+| 死亡規則的重生秒數 | 遊戲規則（既有） | `rules/death_rules.json`（I1） |
+| #404 的 `handInResendSeconds` 1、`handInGiveUpSeconds` 10（Client）、`handInTimeoutSeconds` 15（Match） | 運作參數（#404 的條目，目前寫成 `ClientOptions`／`MatchWorldOptions` 的程式預設） | **交 #404 照同一原則對齊**：Client 的兩個併進 `client.json`（例：`hand_in` 區塊），Match 的放 Match 的啟動參數或設定檔；本宣告不替 #404 定（第 6 節第 19 項） |
+| `match_main` 的 `--idle-seconds`、`--start-deadline-seconds` | Match 運作參數（既有，Gateway 給值） | 照現狀；本題只引用 |
+| 第 9.4 節的「10 次」「冷 2 次」「×1.5」「進位到 10 秒」「斷網 15 秒」 | 量測方法，不在程式碼 | 宣告第 9.4 節 |
 
 ---
 
@@ -322,7 +361,7 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 | 直連的 Match 已結束、同一個位址又起了一局 | 新的一局 | `MatchInfo.matchId` 不同 → 關連線、清 `entry`，一件都沒交出去 | 同上 |
 | 直連的 Match 不在了 | — | 握手一直沒回應 → 超過 `entry.hold_seconds` 放棄、清 `entry` | 同上 |
 | 「再接続中…」時玩家取消 | 照保留逾時 | 確認後清 `entry` | 同上 |
-| 選單「この対戦を離れる」、確認 | 收到 `LeaveMatch` → 立刻 `Depart` → 回 `LeftMatch` | 先清 `entry` 寫檔、再送、等回覆或 3 秒 → 關連線 | `received` 真：死亡數 +1；假：不動 |
+| 選單「この対戦を離れる」、確認 | 收到 `LeaveMatch` → 立刻 `Depart` → 回 `LeftMatch` | 先清 `entry` 寫檔、再送、等回覆或 `leave_wait_seconds` → 關連線 | `received` 真：死亡數 +1；假：不動 |
 | 按 ×／Alt+F4／Cmd+Q、kill、工作管理員 | 一般斷線（保留） | 不問、不攔；`entry` 還在 → 下次啟動算意外、自動重連 | 不動 |
 | 選單離開、確認框按取消 | 照常 | 繼續玩 | — |
 | 離開訊息沒到（掉包、已關） | 看到連線結束 → 空座位 → 逾時 `Depart` | `entry` 已清，不回來 | 同上 |
@@ -355,6 +394,8 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 | 16 | #404 第 6.3 節的遊戲訊息表、A1 通道（第 5 節） | `HandInCarried`、`CarriedReceived`、`CarriedOut` | 加 `LeaveMatch`（Client→Match，`ClientMessage`）、`LeftMatch`（`ServerMessage`）；**net 不改**：A1 本來就是「遊戲登記、net 照收照送」 | #404 |
 | 17 | 聯機的「撤離」（`game-flow-declaration.zh-Hant.md` 第 3.4 節：`Close`＋Flush → 回大廳）、#404 第 6.5 節「中途離開」 | 直接關連線 | 換成第 4.11 節的離開（先清 `entry`、再送 `LeaveMatch`、等回覆）；名字改「この対戦を離れる」 | #404（文件同步＋實作） |
 | 18 | #404 第 6.7 節戰績 | 聯機死亡數在 `CarriedOut` 或正常離開時寫 | 「正常離開」＝第 4.11 節第 1 步的那一次寫 | #404 |
+| 19 | #404 第 6.3 節 Client 第 3 點、Match 的選項（`handInResendSeconds`、`handInGiveUpSeconds`、`handInTimeoutSeconds`）、第 12.1 節「三個時間值是選項、有預設」 | 程式預設 | 照 `-keep-seat-seconds-in-config` 的原則：Client 的進 `client.json`、Match 的進 Match 的參數；程式不留預設（第 4.12 節） | #404 |
+| 20 | 新檔 `assets/object_fps_pvp/client/client.json` 與它的讀取 | 沒有 | 第 4.12 節；`asset_catalog.json` 加一列 `{"id": "object_fps_pvp.client_config", "type": "text", "path": "client/client.json"}`（照 `rules/*.json` 的登記，`asset_catalog.json:56-57`）；`seat` 表同樣加一列 | #404 |
 | 13 | `mode-config-declaration.zh-Hant.md` 的規則表種類清單 | movement、damage、death（＋#404 的 result） | 加 `seat` | #404 |
 
 ### 6.1 併進 #404 的範圍（Q7 A；照 #404 第 6.11 節另交核准）
@@ -371,7 +412,7 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 | 已知縫：收據遺失時「沒有複製，因為物品刪掉」；入座到寫檔的窗口（第 6.4 節） | 縫變窄：收據沒寫進磁碟時當掉 → `entry.request` 讓重開拿回原收據；只剩「一直沒回來」時 Match 刪物品（Q4 A）、Client 的「身上」還在（保住，不複製）。入座到寫檔的窗口（I4 的交出物品）照舊交 I4 | 第 4.8、4.10 節 |
 | 測試與突變（第 8.1、8.2 節） | 換成本宣告第 9.1、9.2 節 | 第 9 節 |
 
-**新加的**（#404 第 6.11 節沒有的）：`vacant` 與輸入歸零、`Seats` 的保留與「已離開」、`ExpireVacantSeats`、模式規則表 `seat`（第 4.2、4.3 節）；`ResumeMatch` 兩個入口（第 4.7 節）；存檔 `entry`、`MatchInfo.matchId`、`match_main` 產生識別碼（第 4.10 節）；主動退出 `LeaveMatch`／`LeftMatch`、`LeaveOnRequest`（第 4.11 節）；守恆輔助 `OrphanItems`（第 4.9 節）；座位的兩行 log 與第 9.4 節的實測（K5）。
+**新加的**（#404 第 6.11 節沒有的）：`vacant` 與輸入歸零、`Seats` 的保留與「已離開」、`ExpireVacantSeats`、模式規則表 `seat`（第 4.2、4.3 節）；`ResumeMatch` 兩個入口（第 4.7 節）；存檔 `entry`、`MatchInfo.matchId`、`match_main` 產生識別碼（第 4.10 節）；主動退出 `LeaveMatch`／`LeftMatch`、`LeaveOnRequest`（第 4.11 節）；守恆輔助 `OrphanItems`（第 4.9 節）；出貨設定檔 `client.json`（第 4.12 節）；座位的兩行 log 與第 9.4 節的實測（K5）。
 
 **#404 不受影響的**：第 1 步 net（`ClientMessage`／`FromPeer`、協議版本 6，#404 head `0a8822ca` 已做）；#404 第 6.11 節「不受影響」那一段列的（存檔格式的既有三塊、單機讀寫、比對才上繳、重送、收據冪等、`result` 表、戰績、撤 D7）。
 
@@ -408,10 +449,10 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 - **「可不可以重連」不另開欄位**：`hold_seconds = 0` 就是。
 - **種類名 `seat`、欄名 `hold_seconds`、System 名 `ExpireVacantSeats`、欄 `vacant`、流程名 `ResumeMatch`、`MatchInfo.matchId`、存檔鍵 `entry`（`request`／`match`／`where`／`hold_seconds`／`received`）**。
 - **識別碼放 `MatchInfo`**（不放收據）：要在上繳之前比，收據是上繳之後才有。
-- **取消＝放棄這一局**（確認一次）；**每 2 秒試一次**（`ClientOptions`）。
+- **取消＝放棄這一局**（確認一次）。
 - **`entry.hold_seconds` 進場時抄下**：重開時 content 可能換了版本。
 - **啟動時先 `ResumeMatch`、再看 `--connect`**。
-- **主動退出：先清 `entry` 寫檔、再送 `LeaveMatch`**（源碼依據在第 4.11 節）；**等 `LeftMatch` 或 3 秒才 `Close`**（`Close` 會丟掉沒送完的可靠訊息）。
+- **主動退出：先清 `entry` 寫檔、再送 `LeaveMatch`**（源碼依據在第 4.11 節）；**等 `LeftMatch` 或 `leave_wait_seconds` 才 `Close`**（`Close` 會丟掉沒送完的可靠訊息）。
 - **`LeaveMatch` 不帶欄位**：是誰由 `FromPeer::userId` 決定。
 - **`LeaveOnRequest` 在 `SeatPlayers` 之前、在 `SettleRounds` 之前**。
 - **不攔任何外部結束方式**（`-voluntary-leave-fix`）：`closeWhenRequested` 維持預設，關窗照現在關。
@@ -435,10 +476,11 @@ Q2 的「已離開這一局」在 admission（`Seats::Take`）就拒絕：理由
 - 離場：超過 `hold_seconds` → 角色與物品照 Q4 處理、`Taken()` 減一、`OrphanItems` 空；逾時後再連 → 拒絕「left the match」（Q2 A）；結算時還在 `vacant` → 離場；全員斷線 → 保留期間 `Taken()` 不為 0；`hold_seconds = 0` → 連線一結束就離場。
 - 接手的三條路：同一幀結束與重連、舊連線還開著（`ReplaceTests.cpp` 照舊通過）、`vacant`。
 - 主動退出（Match）：收到 `LeaveMatch` → 同一幀 `Depart`（不經 `vacant`）、回 `LeftMatch`；離開訊息與連線結束同一幀 → 不進 `vacant`；第二則 `LeaveMatch` → 只回覆；已結算 → 不理；和 `EndRound` 同一幀 → 離開優先、不送 `CarriedOut`。測試直接寫 `Message<FromPeer<LeaveMatch>>`（不經網路）。
-- 主動退出（Client，只有選單）：確認後先寫檔（`entry` 清掉、`received` 真時死亡數 +1）才送；寫失敗 → 不送、留在這一局；收到 `LeftMatch` 或 3 秒 → `Close`；取消 → 什麼都不變。
+- 主動退出（Client，只有選單）：確認後先寫檔（`entry` 清掉、`received` 真時死亡數 +1）才送；寫失敗 → 不送、留在這一局；收到 `LeftMatch` 或 `leave_wait_seconds` → `Close`；取消 → 什麼都不變。
 - 標誌位：啟動時存檔有 `entry` → 先進 `ResumeMatch`；沒有 → 照常（主選單）。
 - `ResumeMatch`：`Timeout` → 進；`ClosedByRemote`、`Refused` → 不進、回大廳；Gateway 的假服務回 410／404／沒有 `connect` → 清 `entry`（`received` 真時死亡數 +1）；直連被拒「left the match」→ 清；`MatchInfo.matchId` 不同 → 一件都沒送就關連線、清；相同 → 用 `entry.request` 上繳、拿到原收據 `intact = true`、物品實體數不變；超過 `entry.hold_seconds` → 放棄、清；取消 → 清。
 - 存檔的 `entry`：第一次上繳之前寫、寫失敗就不送；收據那一次把 `received` 改真；結算、主動退出時清；壞了 → `BadSave`。
+- `client.json`：缺檔、缺欄、`version` 不是 1、值不是正的有限數、多出鍵 → Client 啟動失敗、原因寫明；三個值確實被 `ResumeMatch` 與主動退出用到（測試給自己的 `client.json`，例：重送間隔 0.1 秒時第二則在 0.1 秒後送出）。
 - 模式檔 `seat`：缺、`version` 不是 1、`hold_seconds` 負數／非數字／多出鍵 → 讀取失敗、原因寫明；進 `rulesDigest`。
 - `match_main` 沒有 `--match-id` 時產生非 0 的識別碼。
 
@@ -481,7 +523,7 @@ A/B 的場次沒有中途斷線：入座、生成不變，權威 digest 應逐�
 | 步 | 內容 | 實作者 模型／檔位 | 審查 |
 |---|---|---|---|
 | K1 | Match：`vacant`、輸入歸零、`Seats` 保留與「已離開」、`ExpireVacantSeats`、離場（Q4）、守恆輔助、`seat` 表 | Opus／high | 設計審查 Opus／high |
-| K2 | Client：`ResumeMatch`（兩個入口、Gateway／直連的判法、放棄與取消）、`EntryCarried` 帶過重連；存檔 `entry` 的讀寫；主動退出（選單的確認框、先寫檔再送、等回覆）；Match 的 `LeaveOnRequest` | Opus／high | 同上 |
+| K2 | Client：`ResumeMatch`（兩個入口、Gateway／直連的判法、放棄與取消）、`EntryCarried` 帶過重連；存檔 `entry` 的讀寫；主動退出（選單的確認框、先寫檔再送、等回覆）；`client.json` 的讀取；Match 的 `LeaveOnRequest` | Opus／high | 同上 |
 | K3 | `MatchInfo.matchId` 與 codec、`match_main` 產生識別碼；座位的兩行 log | Opus／high | 同上 |
 | K4 | 文件同步（第 6 節）、突變、dev_log | Opus／medium | — |
 | K5 | 第 9.4 節量測、算出 `hold_seconds`、寫進 `rules/seat_*.json` | Opus／medium（照腳本跑、記錄；量測腳本的撰寫算 K2 的一部分） | 使用者看數據 |
@@ -503,7 +545,7 @@ A/B 的場次沒有中途斷線：入座、生成不變，權威 digest 應逐�
 - Gateway（`rooms`、`matches`）把房間放在記憶體裡：Gateway 重開後 `GET /v1/rooms/{room}` 回 404，Client 判成這局已結束，即使 Match 還在跑（`rooms.go:4` 註解「a restart loses them; a started Match goes on」）。原型接受；部署時若要撐過 Gateway 重開，房間要存起來，不在本題。
 - 直連時「Match 不在」和「網路還沒好」分不出來，只能等到 `entry.hold_seconds`。
 - Gateway 的 Match 服務對「已離場的使用者」還會不會發票：`rooms.go` 只看成員資格；Match 端會拒，所以 Client 會看到「left the match」而不是 410。要不要讓 Gateway 也知道，等實作時看（不影響本題的判定）。
-- 自動重連的「2 秒一次」沒有別家的數字可對照（三家程式庫都沒有自動重連，第 3.2 節）；是本卡定的預設，放 `ClientOptions`。
+- `client.json` 的三個預設值（2、1、3 秒）沒有別家的數字可對照（三家程式庫都沒有自動重連，第 3.2 節）；是本卡定的出貨值，在設定檔裡改（第 4.12 節）。
 - renet、Unity Transport 的斷線 timeout 預設值（源碼不在本機）。GYO 的 10 秒照 lightyear netcode 的 `CLIENT_TIMEOUT_SECS`（`Handshake.hpp:126-127`），本題不改。
 
 ## 13. 檢查與核准
