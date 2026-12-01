@@ -1390,7 +1390,7 @@ asset 處理的機制（catalog 指來源、組裝轉檔、處理器的登記、
 | 判定 | 改法 | 守的性質現在由誰守 |
 |---|---|---|
 | `render.shader_data` `[sd-variants-disagree]`（兩個 variant 排法不同 → 拒絕） | **拿掉** | 「一份材質的參數 bytes 兩個 variant 都對」：型別只存一份（表示不出來）＋處理器的 `process_variants_differ`（S1）在源頭擋。放寬的面：loader 不再擋「手做的、兩份不同的檔」——version 2 寫不出這種檔 |
-| `render.shader_data` `[sd-textures-count]`（貼圖名字數≠sampler 數 → 拒絕） | **拿掉**（若使用者要留 sampler 數則保留） | sampler 數＝名字數由 loader 填（`[sd-read-counts]` 改成查填出的數） |
+| `render.shader_data` `[sd-textures-count]`（貼圖名字數≠sampler 數 → 拒絕） | **拿掉** | 「碼的 sampler 數＝貼圖名字數」：**處理器**在寫檔前比 shadercross 給的數與反射的名字數，不等就失敗（實作時加，第 18.13.5 節；`process_samplers_differ`）。loader 填數只讓兩者一致，不保證對（設計審查 S1 指正本表原寫法） |
 | `render.shader_data` `[sd-unknown-version]` | **收緊**：version 1 也拒絕（多一個案 `[sd-version-1-refused]`） | — |
 | `[sd-read-parameters]`、`[sd-read-variants]`、`[sd-read-counts]`、`[sd-past-size]`、`[sd-abi-*]` 等 | 輸入改用 version 2 的檔（`ShaderFileBytes.hpp` 的寫法跟著改）；期待值不動 | — |
 | `sdl_gpu.shader_data` `[gs-parameters]`、`[gs-textures]`、`[gs-layout-*]` | 讀 `data->parameters`／`data->textures`（改前讀 variant 的）；期待值不動 | — |
@@ -1407,6 +1407,39 @@ asset 處理的機制（catalog 指來源、組裝轉檔、處理器的登記、
 - 算力分工照舊（第 18.4 節後的「在哪台機器跑」）；gcc-14 的警告數照舊不增加。
 - 審查：資料形式改了，重做設計審查（Opus／high）與純粹 Code Review（Fable／high，範圍只給這次的 git 範圍）。
 - 停止條件：上面任何一項需要動 #399 的機制、catalog 或處理器表；或要改 B4 的程式 → 停下交主會話。估時超過 1.5 倍（12 小時）→ 停下回報。
+
+#### 18.13.5 實作、審查與和上面不同的地方（2026-12-01，卡片判）
+
+**算力**：Linux 主機 192.168.3.20 連不上（ssh refused、ping 不通），使用者決定這次改在 Mac 跑（原話「Linux 不行（我在外面）用Mac跑」，HANDOFF `v8-arch-gyo2-b2-mac-instead-of-linux`）：`cpu|shader` 全套與 D184 突變在這台 Mac（AppleClang）跑；**gcc-14 的建置與警告數、Lavapipe 的 GPU 測試只能在 Linux 驗，這兩項交給 L1 的 linux-x64 列**（L1 在 Linux 用 gcc-14 建置、跑 `render.*` 的 gpu）。
+
+和第 18.13.1～18.13.4 節不同或多出來的（交使用者在合併前核准時一起看）：
+
+1. **反射只看程式實際讀的變數**（SPIRV-Cross 的 active interface variables，`ShaderTool.cpp` 的 `Reflect`）。理由：shadercross 給的資源數本來就只算讀到的（`SDL_shadercross.c:1782-1790`），反射照全部宣告算會和它對不上——實測：`process_variants_differ` 的 encoded variant 沒讀 `Mesh3D.hlsli` 宣告的 `meshTexture`，反射得 1 個名字、shadercross 得 0 個 sampler。影響：只在一個 variant 讀的貼圖會在處理器以「兩個 variant 不同」失敗；沒讀的 cbuffer 不給參數（DXC 本來就把沒讀的 cbuffer 去掉，第 18.11 節第 8 點的 `test_bad_abi`）。
+2. **處理器檢查 sampler 數＝貼圖名字數**（不等就失敗）：檔裡不存 sampler 數、loader 以名字數填，這個性質只有處理器守得住（設計審查 S1）。測試 `sdl_gpu.shader_tool.process_samplers_differ`（只 `Load`、沒有 sampler 的貼圖）。
+3. **處理器檢查貼圖的 binding 從 t0 起連續**（設計審查 **Blocker B1**）：檔裡的名字照 sampler slot 排、SDL 把材質的貼圖綁在 slot 0、1、…；DXC 保留 binding（`-fspv-preserve-bindings`），一個 include 了 `Mesh3D.hlsli`、沒讀 `meshTexture`（t0）而讀自己 t1 貼圖的 shader，改成第 1 點之後會得到「1 個名字、1 個 sampler」通過所有檢查，但碼讀的是 binding 1——Vulkan 的描述子不合、Metal 讀到沒綁的 `texture(1)`，畫錯而不是回 `Result`。改成在處理器失敗並說「texture albedo at t1, space2 but sampler slot 0」。測試 `sdl_gpu.shader_tool.process_texture_gap`。
+4. **`ShaderLayout`**（純粹 Code Review 第 2 項）：`parameterBytes`、`parameters`、`textures` 收成 `ShaderData::layout` 一個型別；`ReadLayout` 回 `Result<ShaderLayout>`、`ReadVariant` 收 `use` 與 `layout`；`PackParameters(named, const ShaderLayout&, report)`。仍是「提到 `ShaderData` 層、只存一份」。
+5. **測試**：截斷改成每一個前綴長度都試（magic 內是 `NotShader`、之後是 `Truncated`；純粹第 8 項）；版本改用 `ShaderLoader::kVersion ± 1`（純粹第 3 項的一部分）。
+6. **突變**（仍 20 個、門檻 20）：`sa-loader-samplers-not-filled` 換成 `sa-tool-samplers-not-checked`（性質由處理器守，第 2 點；loader 不填時載入時的 ABI 判斷本來就拒絕）；`sa-pack-missing-not-zero` 換成 `sa-tool-texture-gap`（Blocker 的檢查；「沒給的參數是零」是 `std::vector` 的初值，`[mf-missing-zero]` 照舊守）。
+7. 小處：`ExtractMaterial` 判「內建 shader」改用 `holds_alternative<MaterialShader>`（設計 N1）；打包的大小用 `ShaderAbi::ParameterLanes`（純粹第 7 項）；`ShaderData.hpp` 的註解重排（設計 N3）。
+
+**兩份審查**（只看差分 `b9ec264a..a54d234a`；報告在主 checkout `build/evidence/v8-arch-gyo2-render-b2/s5-v2/`）：設計審查 Opus 5.5／high：Blocker 1、Should 2、Nit 4；純粹 Code Review Fable 5.2／high：中 3、低 5、沒有 bug。
+
+| 指摘 | 處理 |
+|---|---|
+| 設計 B1：反射改讀實際變數後，貼圖 binding 有缺口仍通過 | 採用：第 3 點 |
+| 設計 S1、純粹第 5 項：處理器的 sampler 數檢查沒有測試與突變；本節表格說錯誰守 | 採用：第 2、6 點，表格已改 |
+| 設計 S2：反射改法沒寫進宣告 | 採用：第 1 點，交使用者合併前核准時看 |
+| 純粹第 1 項、設計 N2：記憶體裡 sampler 數仍有兩份（`layout.textures.size()` 與每個 variant 的 `resources.samplers`），作者用 C++ 組的 `ShaderData` 可不一致 | **交使用者**（下面） |
+| 純粹第 2 項：layout 沒有型別 | 採用：第 4 點 |
+| 純粹第 3 項：格式常數三份 | 測試改用 `kVersion ± 1`（採用）；共用標頭不採——工具是主機建置、連不到 render（第 18.12 節 S-4 的同一理由） |
+| 純粹第 4 項：貼圖名字沒人讀 | 不採：名字是 sampler slot 的順序、處理器的檢查與訊息用它，RC-B2-2 的具名貼圖會用（第 18.12 節 M4 同） |
+| 純粹第 6 項：`Process` 兩個平行 vector、不一致時訊息不說差在哪 | 不採（低）：差異的細節可從兩個 variant 的反射看；量到不好用再改 |
+| 純粹第 7、8 項，設計 N1、N3 | 採用：第 5、7 點 |
+| 設計 N4：載入時 `MaterialMisfit` 的 sampler 比對恆為假 | 不改：同一條規則後端每個 draw 也用 |
+
+**要使用者決定的（合併前核准時一起交）——記憶體裡的 sampler 數**：
+- **A（卡片建議）維持**：`ShaderVariantData::resources` 照舊是完整的 `ShaderResourceCounts`（含 samplers），loader 以名字數填；作者用 C++ 組 `ShaderData` 時兩份不一致，後端每個 draw 的 `MaterialMisfit` 抓到（內容來的是跳過、計數）。理由：第 18.13.1 節核准的就是這個形狀；B 要改 `RenderShaders::DataOf` 與後端建 shader 的介面。
+- **B 照檔案的形狀**：`ShaderVariantData` 只放 storage texture、storage buffer、uniform buffer 三個數，完整的數由函式從 `layout` 與 variant 算出；`RenderShaders::DataOf` 改回一個同時帶 layout 與 variant 的 view，後端照它建 shader。理由：和 S-5 同一原則（錯的狀態表示不出來）。代價：`RenderShaders`、後端 `GPUDevice.cpp` 的建 shader 與 4～5 個測試檔，約 1～2 小時，加上重跑驗證與突變。
 
 ## 19. B4 小宣告：光與 PBR（`v8-arch-gyo2-render-b4`）
 

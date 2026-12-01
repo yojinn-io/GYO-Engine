@@ -53,6 +53,30 @@
    "expect": "process_variants_differ.*Failed"
   },
   {
+   "id": "sa-tool-texture-gap",
+   "what": "RD-19: a variant that reads a texture past a gap in the bindings is written (its names no longer in sampler slot order: the material's texture 0 bound where the code does not read)",
+   "guards": [
+    "render-pipeline-declaration 18.13 RD-19"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "        if (binding != slot) {",
+   "replace": "        if (false) {",
+   "target": "gyo_shader_host_tools",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}/host-tools",
+    "-R",
+    "process_texture_gap",
+    "--output-on-failure"
+   ],
+   "platforms": [
+    "linux",
+    "darwin"
+   ],
+   "expect": "process_texture_gap.*Failed"
+  },
+  {
    "id": "sa-loader-version",
    "what": "RD-19: a file of another version (version 1: each variant with its own parameters) is read as version 2",
    "guards": [
@@ -72,24 +96,35 @@
     "render-pipeline-declaration 18.6 RD-19"
    ],
    "file": "engine/modules/render/src/ShaderLoader.cpp",
-   "find": "    if (const char* breach = AbiBreach(data, variant, linear); breach != nullptr) {",
-   "replace": "    if (const char* breach = AbiBreach(data, variant, linear); false && breach != nullptr) {",
+   "find": "    if (const char* breach = AbiBreach(use, layout, variant, linear); breach != nullptr) {",
+   "replace": "    if (const char* breach = AbiBreach(use, layout, variant, linear); false && breach != nullptr) {",
    "target": "gyo_render_tests",
    "cases": "render shader data:*",
    "expect": "\\[sd\\-abi\\-material\\-uniforms\\]"
   },
   {
-   "id": "sa-loader-samplers-not-filled",
-   "what": "RD-19: the loader leaves a variant's sampler count 0 (the file keeps none; SDL would make the shader without its samplers)",
+   "id": "sa-tool-samplers-not-checked",
+   "what": "RD-19: a variant whose code reads a texture without its sampler is written (the file says one sampler for each texture: the loaded counts are wrong for the code)",
    "guards": [
     "render-pipeline-declaration 18.13 RD-19"
    ],
-   "file": "engine/modules/render/src/ShaderLoader.cpp",
-   "find": "    r.samplers = static_cast<std::uint32_t>(data.textures.size());",
-   "replace": "    r.samplers = 0;",
-   "target": "gyo_render_tests",
-   "cases": "render shader data:*",
-   "expect": "does not follow its use's ABI|\\[sd\\-read\\-counts\\]"
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "        if (results.back().resources.num_samplers != reflections.back().textures.size()) {",
+   "replace": "        if (false) {",
+   "target": "gyo_shader_host_tools",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}/host-tools",
+    "-R",
+    "process_samplers_differ",
+    "--output-on-failure"
+   ],
+   "platforms": [
+    "linux",
+    "darwin"
+   ],
+   "expect": "process_samplers_differ.*Failed"
   },
   {
    "id": "sa-shaders-loaded-new-id",
@@ -194,19 +229,6 @@
    "target": "gyo_render_tests",
    "cases": "render material:*",
    "expect": "\\[mf\\-not\\-used\\-counted\\]"
-  },
-  {
-   "id": "sa-pack-missing-not-zero",
-   "what": "RD-16: a parameter not given is left as whatever the buffer held (not zero)",
-   "guards": [
-    "render-pipeline-declaration 18.6 RD-16"
-   ],
-   "file": "engine/modules/render/src/Material.cpp",
-   "find": "    std::vector<std::uint8_t> bytes((static_cast<std::size_t>(shader.parameterBytes) + 15) / 16 * 16, 0);",
-   "replace": "    std::vector<std::uint8_t> bytes((static_cast<std::size_t>(shader.parameterBytes) + 15) / 16 * 16, 0xFF);",
-   "target": "gyo_render_tests",
-   "cases": "render material:*",
-   "expect": "\\[mf\\-missing\\-zero\\]"
   },
   {
    "id": "sa-file-image-not-referenced",

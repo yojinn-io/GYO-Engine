@@ -90,12 +90,12 @@ struct MaterialReport final {
                                                                RenderImages& images, RenderTextures& textures, RenderShaders& shaders,
                                                                MaterialReport& report);
 
-// Named parameters as the bytes of a game shader's parameters (its reflection, every variant's; Godot's
+// Named parameters as the bytes of a game shader's parameters (layout: its reflection, every variant's; Godot's
 // update_uniform_buffer, servers/rendering/renderer_rd/storage_rd/material_storage.cpp:747-825): each of the shader's
 // parameters at its offset, zero when not given; a named one the shader has no member of that name for, or whose
 // values do not fit its type (their count, an integer type's whole numbers in range), is not used and counted in report.
 // The size is the shader's, rounded up to float4 lanes.
-[[nodiscard]] std::vector<std::uint8_t> PackParameters(const std::vector<NamedParameter>& parameters, const ShaderData& shader,
+[[nodiscard]] std::vector<std::uint8_t> PackParameters(const std::vector<NamedParameter>& parameters, const ShaderLayout& layout,
                                                        MaterialReport& report);
 
 // The index of material in materials, added at the end when no equal one is there: materials of the same value are one

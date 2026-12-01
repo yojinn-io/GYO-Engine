@@ -582,7 +582,16 @@ Reflection Reflect(const Bytes& spirv, const std::string& where) {
         textures.emplace_back(spvc_compiler_get_decoration(compiler, list[i].id, SpvDecorationBinding), list[i].name != nullptr ? list[i].name : "");
     }
     std::sort(textures.begin(), textures.end());
-    for (auto& [binding, name] : textures) reflection.textures.push_back(std::move(name));
+    // The names are in sampler slot order, and SDL binds a material's textures to slots 0, 1, ...: a texture the code
+    // reads at another binding (one before it declared and not read, Mesh3D.hlsli's meshTexture) would read nothing.
+    for (std::size_t slot = 0; slot < textures.size(); ++slot) {
+        auto& [binding, name] = textures[slot];
+        if (binding != slot) {
+            Fail(where + ": texture " + name + " at t" + std::to_string(binding) + ", space" + std::to_string(kFragmentTextureSet) +
+                 " but sampler slot " + std::to_string(slot) + " (the textures read are t0, t1, ... with no gap)");
+        }
+        reflection.textures.push_back(std::move(name));
+    }
     return reflection;
 }
 
@@ -725,7 +734,8 @@ int Process(const Options& options) {
         // The file keeps no sampler count: a reader takes the textures' names' (one name for each sampler).
         if (results.back().resources.num_samplers != reflections.back().textures.size()) {
             Fail(options.input + " (" + variant.name + "): " + std::to_string(results.back().resources.num_samplers) + " samplers but " +
-                 std::to_string(reflections.back().textures.size()) + " textures in space2");
+                 std::to_string(reflections.back().textures.size()) + " textures in space" + std::to_string(kFragmentTextureSet) +
+                 " (one sampler for each texture read)");
         }
     }
     // The file keeps one layout for both variants (render-pipeline declaration 18.13): which one would it be.

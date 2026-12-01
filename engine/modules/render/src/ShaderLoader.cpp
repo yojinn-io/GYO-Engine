@@ -74,16 +74,17 @@ Base::Err<Failure> Truncated(const Asset::LoadContext& context, const std::strin
 // The ABI rule a variant breaks, or nullptr (ShaderAbi.hpp's MaterialMisfit and FullscreenMisfit, the rules a backend
 // checks each draw by): a material's textures and a full-screen pass's inputs are the shader's samplers, its parameters
 // the cbuffer's lanes.
-const char* AbiBreach(const ShaderData& data, const ShaderVariantData& variant, const bool linear) {
-    const std::size_t parameterBytes = ShaderAbi::ParameterLanes(data.parameterBytes);
-    return data.use == ShaderUse::Material ? ShaderAbi::MaterialMisfit(variant.resources, data.textures.size(), parameterBytes, linear)
-                                           : ShaderAbi::FullscreenMisfit(variant.resources, data.textures.size(), parameterBytes);
+const char* AbiBreach(const ShaderUse use, const ShaderLayout& layout, const ShaderVariantData& variant, const bool linear) {
+    const std::size_t parameterBytes = ShaderAbi::ParameterLanes(layout.parameterBytes);
+    return use == ShaderUse::Material ? ShaderAbi::MaterialMisfit(variant.resources, layout.textures.size(), parameterBytes, linear)
+                                      : ShaderAbi::FullscreenMisfit(variant.resources, layout.textures.size(), parameterBytes);
 }
 
 // The shader's parameters and textures, every variant's.
-Base::Result<void, Failure> ReadLayout(Reader& in, ShaderData& data, const Asset::LoadContext& context) {
+Base::Result<ShaderLayout, Failure> ReadLayout(Reader& in, const Asset::LoadContext& context) {
+    ShaderLayout layout;
     std::uint32_t count = 0;
-    if (!in.U32(data.parameterBytes) || !in.U32(count)) return Truncated(context, "the parameters");
+    if (!in.U32(layout.parameterBytes) || !in.U32(count)) return Truncated(context, "the parameters");
     for (std::uint32_t i = 0; i < count; ++i) {
         ShaderParameter parameter;
         std::uint8_t type = 0;
@@ -92,29 +93,30 @@ Base::Result<void, Failure> ReadLayout(Reader& in, ShaderData& data, const Asset
             return Fail(ShaderLoaderCode::BadValue, "a parameter's type is not one of ShaderParameterType", context, parameter.name);
         }
         parameter.type = static_cast<ShaderParameterType>(type);
-        if (std::uint64_t{parameter.offset} + 4u * ElementsOf(parameter.type) > data.parameterBytes) {
+        if (std::uint64_t{parameter.offset} + 4u * ElementsOf(parameter.type) > layout.parameterBytes) {
             return Fail(ShaderLoaderCode::BadValue, "a parameter lies past the parameters' size", context, parameter.name);
         }
-        data.parameters.push_back(std::move(parameter));
+        layout.parameters.push_back(std::move(parameter));
     }
-    if (data.parameters.empty() != (data.parameterBytes == 0)) {
+    if (layout.parameters.empty() != (layout.parameterBytes == 0)) {
         return Fail(ShaderLoaderCode::BadValue, "the parameters' size and members disagree", context, "the parameters");
     }
     if (!in.U32(count)) return Truncated(context, "the textures");
     for (std::uint32_t i = 0; i < count; ++i) {
         std::string texture;
         if (!in.String(texture)) return Truncated(context, "the textures");
-        data.textures.push_back(std::move(texture));
+        layout.textures.push_back(std::move(texture));
     }
-    return {};
+    return layout;
 }
 
-Base::Result<ShaderVariantData, Failure> ReadVariant(Reader& in, const ShaderData& data, const bool linear, const Asset::LoadContext& context) {
+Base::Result<ShaderVariantData, Failure> ReadVariant(Reader& in, const ShaderUse use, const ShaderLayout& layout, const bool linear,
+                                                     const Asset::LoadContext& context) {
     const std::string name = linear ? "the linear variant" : "the encoded variant";
     ShaderVariantData variant;
     ShaderResourceCounts& r = variant.resources;
     // The file keeps no sampler count: one sampler for each of the shader's textures.
-    r.samplers = static_cast<std::uint32_t>(data.textures.size());
+    r.samplers = static_cast<std::uint32_t>(layout.textures.size());
     std::uint32_t count = 0;
     if (!in.U32(r.storageTextures) || !in.U32(r.storageBuffers) || !in.U32(r.uniformBuffers) || !in.U32(count)) {
         return Truncated(context, name + "'s counts");
@@ -130,7 +132,7 @@ Base::Result<ShaderVariantData, Failure> ReadVariant(Reader& in, const ShaderDat
         code.format = static_cast<ShaderCodeFormat>(format);
         variant.code.push_back(std::move(code));
     }
-    if (const char* breach = AbiBreach(data, variant, linear); breach != nullptr) {
+    if (const char* breach = AbiBreach(use, layout, variant, linear); breach != nullptr) {
         return Fail(ShaderLoaderCode::AbiMismatch, "a variant does not follow its use's ABI (ShaderAbi.hpp)", context, name + ": " + breach);
     }
     return variant;
@@ -172,14 +174,16 @@ Base::Result<ShaderData, Asset::LoaderFailure<ShaderLoaderCode>> ShaderLoader::L
     }
     ShaderData data;
     data.use = static_cast<ShaderUse>(use);
-    if (auto layout = ReadLayout(in, data, context); !layout) return Base::Err(std::move(layout.error()));
+    auto layout = ReadLayout(in, context);
+    if (!layout) return Base::Err(std::move(layout.error()));
+    data.layout = std::move(*layout);
     if ((variants & kEncodedBit) != 0) {
-        auto variant = ReadVariant(in, data, false, context);
+        auto variant = ReadVariant(in, data.use, data.layout, false, context);
         if (!variant) return Base::Err(std::move(variant.error()));
         data.encoded = std::move(*variant);
     }
     if ((variants & kLinearBit) != 0) {
-        auto variant = ReadVariant(in, data, true, context);
+        auto variant = ReadVariant(in, data.use, data.layout, true, context);
         if (!variant) return Base::Err(std::move(variant.error()));
         data.linear = std::move(*variant);
     }

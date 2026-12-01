@@ -169,17 +169,17 @@ std::optional<std::uint32_t> ElementBits(const double value, const ShaderParamet
 
 } // namespace
 
-std::vector<std::uint8_t> PackParameters(const std::vector<NamedParameter>& parameters, const ShaderData& shader, MaterialReport& report) {
-    std::vector<std::uint8_t> bytes((static_cast<std::size_t>(shader.parameterBytes) + 15) / 16 * 16, 0);
+std::vector<std::uint8_t> PackParameters(const std::vector<NamedParameter>& parameters, const ShaderLayout& layout, MaterialReport& report) {
+    std::vector<std::uint8_t> bytes(ShaderAbi::ParameterLanes(layout.parameterBytes), 0);
     const auto notUsed = [&report](const std::string& name) {
         ++report.parametersNotUsed;
         report.lastParameterNotUsed = name;
     };
     for (const NamedParameter& given : parameters) {
-        const auto member = std::find_if(shader.parameters.begin(), shader.parameters.end(),
+        const auto member = std::find_if(layout.parameters.begin(), layout.parameters.end(),
                                          [&given](const ShaderParameter& p) { return p.name == given.name; });
         // A member past the buffer: a ShaderData the author made, not one the loader checked.
-        if (member == shader.parameters.end() || given.values.size() != ElementsOf(member->type) ||
+        if (member == layout.parameters.end() || given.values.size() != ElementsOf(member->type) ||
             std::size_t{member->offset} + 4u * given.values.size() > bytes.size()) {
             notUsed(given.name);
             continue;
@@ -230,10 +230,10 @@ std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, con
     out.linear = *linear;
     if (const auto* bytes = std::get_if<std::vector<std::uint8_t>>(&material.parameters)) {
         out.parameters = *bytes;
-    } else if (game.data == nullptr) {
+    } else if (std::holds_alternative<MaterialShader>(material.shader)) {
         return refuse("named parameters for a shader without a reflection to lay them out by (a built-in one)");
     } else {
-        out.parameters = PackParameters(std::get<std::vector<NamedParameter>>(material.parameters), *game.data, report);
+        out.parameters = PackParameters(std::get<std::vector<NamedParameter>>(material.parameters), game.data->layout, report);
     }
     return out;
 }

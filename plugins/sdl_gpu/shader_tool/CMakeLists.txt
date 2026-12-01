@@ -78,13 +78,14 @@ if(BUILD_TESTING AND GYO_RENDER_SHADER_DIR)
     add_test(NAME sdl_gpu.shader_tool.unknown_format
         COMMAND gyo_sdl_gpu_shader_tool --output "${work}/unknown.cpp" --include "${GYO_RENDER_SHADER_DIR}" --formats glsl
                 --shader pass2d.vert vertex "${GYO_RENDER_SHADER_DIR}/pass2d.vert.hlsl")
-    # The processing mode (a game's shader, render-pipeline declaration 18.3 point 2): one source to both variants; two
-    # variants of different parameters, and settings it does not know, refused.
+    # The processing mode (a game's shader, render-pipeline declaration 18.3 point 2 and 18.13): one source to both
+    # variants; two variants of different parameters, a texture read past a gap in the bindings, a texture read without
+    # its sampler, and settings it does not know, refused.
     set(tests "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-    foreach(case material variants_differ unknown_key)
+    foreach(case material variants_differ texture_gap samplers_differ unknown_key)
         set(source "${tests}/process_${case}.hlsl")
         set(settings "${tests}/process_${case}.settings.json")
-        if(case STREQUAL "variants_differ")
+        if(case MATCHES "^(variants_differ|texture_gap|samplers_differ)$")
             set(settings "${tests}/process_material.settings.json")
         elseif(case STREQUAL "unknown_key")
             set(source "${tests}/process_material.hlsl")
@@ -95,10 +96,15 @@ if(BUILD_TESTING AND GYO_RENDER_SHADER_DIR)
                     --output-settings "${work}/process/${case}.output-settings.json" --dependencies "${work}/process/${case}.dependencies.json")
     endforeach()
     set_tests_properties(sdl_gpu.shader_tool.compiles sdl_gpu.shader_tool.rejects sdl_gpu.shader_tool.unknown_format
-                         sdl_gpu.shader_tool.process_material sdl_gpu.shader_tool.process_variants_differ sdl_gpu.shader_tool.process_unknown_key
+                         sdl_gpu.shader_tool.process_material sdl_gpu.shader_tool.process_variants_differ sdl_gpu.shader_tool.process_texture_gap
+                         sdl_gpu.shader_tool.process_samplers_differ sdl_gpu.shader_tool.process_unknown_key
         PROPERTIES LABELS "shader" TIMEOUT 300)
     set_tests_properties(sdl_gpu.shader_tool.process_variants_differ PROPERTIES
         PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: .*process_variants_differ\\.hlsl: the encoded and linear variants lay out their parameters")
+    set_tests_properties(sdl_gpu.shader_tool.process_texture_gap PROPERTIES
+        PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: .*process_texture_gap\\.hlsl.*: texture albedo at t1, space2 but sampler slot 0")
+    set_tests_properties(sdl_gpu.shader_tool.process_samplers_differ PROPERTIES
+        PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: .*process_samplers_differ\\.hlsl.*: 0 samplers but 1 textures in space2")
     set_tests_properties(sdl_gpu.shader_tool.process_unknown_key PROPERTIES PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: unknown settings key \"defines\"")
     # The refusals are judged by the tool's own text (any other failure of the tool is not a refusal).
     set_tests_properties(sdl_gpu.shader_tool.rejects PROPERTIES PASS_REGULAR_EXPRESSION "gyo_sdl_gpu_shader_tool: .*broken\\.frag\\.hlsl to SPIR-V")

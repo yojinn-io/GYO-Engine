@@ -52,7 +52,7 @@ TEST_CASE("render shader data: a material's file loads with its parameters and t
     CHECK_MESSAGE((loaded->use == R::ShaderUse::Material && loaded->encoded && loaded->linear), "[sd-read-variants] the use and both variants");
     CHECK_MESSAGE((loaded->encoded->resources == R::ShaderResourceCounts{1, 0, 0, 1} && loaded->linear->resources == R::ShaderResourceCounts{1, 0, 0, 2}),
                   "[sd-read-counts] each variant's counts, its samplers one for each texture");
-    CHECK_MESSAGE((loaded->parameterBytes == 16 && loaded->parameters == layout.parameters && loaded->textures == layout.textures),
+    CHECK_MESSAGE((loaded->layout.parameterBytes == 16 && loaded->layout.parameters == layout.parameters && loaded->layout.textures == layout.textures),
                   "[sd-read-parameters] the parameters' size, members and the textures' names, once for both variants");
     CHECK_MESSAGE((loaded->encoded->code.size() == 1 && loaded->encoded->code[0].format == R::ShaderCodeFormat::Spirv &&
                    loaded->encoded->code[0].entryPoint == "main" && loaded->encoded->code[0].bytes == std::vector<std::uint8_t>{3, 2, 35, 7}),
@@ -72,13 +72,16 @@ TEST_CASE("render shader data: a file that is not one, of another version, or cu
     std::vector<std::byte> notShader = File(kMaterial, l, &v, nullptr);
     notShader[0] = std::byte{'X'};
     CHECK_MESSAGE(CodeOf(notShader) == R::ShaderLoaderCode::NotShader, "[sd-not-shader] no magic");
-    CHECK_MESSAGE(CodeOf(File(kMaterial, l, &v, nullptr, 3)) == R::ShaderLoaderCode::UnknownVersion, "[sd-unknown-version] version 3");
-    CHECK_MESSAGE(CodeOf(File(kMaterial, l, &v, nullptr, 1)) == R::ShaderLoaderCode::UnknownVersion,
+    CHECK_MESSAGE(CodeOf(File(kMaterial, l, &v, nullptr, R::ShaderLoader::kVersion + 1)) == R::ShaderLoaderCode::UnknownVersion,
+                  "[sd-unknown-version] the next version");
+    CHECK_MESSAGE(CodeOf(File(kMaterial, l, &v, nullptr, R::ShaderLoader::kVersion - 1)) == R::ShaderLoaderCode::UnknownVersion,
                   "[sd-version-1-refused] version 1 (each variant with its own parameters) is not read");
+    // Every cut a file can have: inside the magic it is not one; past it, a part is cut short.
     const std::vector<std::byte> whole = File(kMaterial, l, &v, nullptr);
-    for (const std::size_t cut : {std::size_t{10}, std::size_t{14}, std::size_t{20}, whole.size() - 1}) {
+    for (std::size_t cut = 0; cut < whole.size(); ++cut) {
         const std::vector<std::byte> part(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(cut));
-        CHECK_MESSAGE(CodeOf(part) == R::ShaderLoaderCode::Truncated, "[sd-truncated] cut at " << cut);
+        const R::ShaderLoaderCode expected = cut < 8 ? R::ShaderLoaderCode::NotShader : R::ShaderLoaderCode::Truncated;
+        CHECK_MESSAGE(CodeOf(part) == expected, "[sd-truncated] cut at " << cut);
     }
 }
 

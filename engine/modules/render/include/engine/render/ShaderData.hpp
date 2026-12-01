@@ -1,16 +1,17 @@
 #pragma once
 
-// A game's shader as the Engine draws with it (render-pipeline declaration 18.3 point 3, Design Invariant RD-19): a
-// catalog entry of type "shader" whose HLSL a backend's processor compiled at build time, one fragment shader for each
-// variant (the colour space of the target it draws on, ColourSpace), each with the code of this platform's formats and
-// what it uses; its reflected parameters and textures are the shader's, one for every variant. ShaderLoader reads the processed file; the asset system
-// holds the value (asset type "shader"). RenderShaders gives a frame's ids to it (Loaded), a backend makes its GPU
-// shaders from it.
+// A game's shader as the Engine draws with it (render-pipeline declaration 18.3 point 3 and 18.13, Design Invariant
+// RD-19): a catalog entry of type "shader" whose HLSL a backend's processor compiled at build time, one fragment shader
+// for each variant (the colour space of the target it draws on, ColourSpace), each with the code of this platform's
+// formats and what it uses; its reflected parameters and textures (ShaderLayout) are the shader's, one for every
+// variant. ShaderLoader reads the processed file; the asset system holds the value (asset type "shader"). RenderShaders
+// gives a frame's ids to it (Loaded), a backend makes its GPU shaders from it.
 //
 // The file, version 2 (render's Data Contract; a processor writes it, ShaderLoader reads it; render-pipeline
 // declaration 18.13). Integers little-endian; a string is its u32 byte length and its UTF-8 bytes:
 //   "GYOSHADR" | u32 version | u8 use (ShaderUse) | u8 variants (bit 0 encoded, bit 1 linear; not 0) | u16 0
-//   u32 parameter bytes (the cbuffer's size) | u32 parameter count, each: string name, u32 offset, u8 type (ShaderParameterType)
+//   u32 parameter bytes (the cbuffer's size)
+//   u32 parameter count, each: string name, u32 offset, u8 type (ShaderParameterType)
 //   u32 texture count, each: string name (sampler slot order)
 //   each variant present, encoded first:
 //     u32 storage textures, storage buffers, uniform buffers (its samplers: one for each texture name)
@@ -103,6 +104,16 @@ struct ShaderCode final {
     [[nodiscard]] friend bool operator==(const ShaderCode&, const ShaderCode&) = default;
 };
 
+// The shader's parameters (parameterBytes: the cbuffer's size; 0 and none: no parameters) and its textures' names in
+// sampler slot order: every variant's.
+struct ShaderLayout final {
+    std::uint32_t parameterBytes = 0;
+    std::vector<ShaderParameter> parameters;
+    std::vector<std::string> textures;
+
+    [[nodiscard]] friend bool operator==(const ShaderLayout&, const ShaderLayout&) = default;
+};
+
 // One variant: what it declares (its samplers as many as the shader's textures) and its code in each format this
 // platform's build compiled.
 struct ShaderVariantData final {
@@ -114,11 +125,7 @@ struct ShaderVariantData final {
 
 struct ShaderData final {
     ShaderUse use = ShaderUse::Material;
-    // Its parameters (parameterBytes: the cbuffer's size; 0 and none: no parameters) and its textures' names in sampler
-    // slot order: every variant's.
-    std::uint32_t parameterBytes = 0;
-    std::vector<ShaderParameter> parameters;
-    std::vector<std::string> textures;
+    ShaderLayout layout;
     // The variant drawn on a target of bytes, and the one drawn on a target of linear light; at least one is present.
     std::optional<ShaderVariantData> encoded;
     std::optional<ShaderVariantData> linear;
