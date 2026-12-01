@@ -118,6 +118,9 @@ void HashValue(K::Hasher& h, const ItemIn& v) {
     HashValue(h, v.slot);
 }
 void HashValue(K::Hasher& h, const ActiveItem& v) { HashValue(h, v.slot); }
+void HashValue(K::Hasher& h, const OnGround& v) {
+    for (const float value : {v.position.x, v.position.y, v.position.z, v.yaw}) HashValue(h, value);
+}
 void HashValue(K::Hasher&, const GameRules&) {}
 void HashValue(K::Hasher&, const MatchInfo&) {}
 void HashValue(K::Hasher&, const LocalUser&) {}
@@ -202,6 +205,16 @@ N::Codec<WeaponTiming> TimingCodec() {
             },
             [](N::NetReader& r, WeaponTiming& v) { return r.Value(v.nextShotTick) && r.Value(v.reloadEndTick); }, 1};
 }
+N::Codec<OnGround> OnGroundCodec() {
+    return {[](N::NetWriter& w, const OnGround& v) {
+                w.Value(v.position.x);
+                w.Value(v.position.y);
+                w.Value(v.position.z);
+                w.Value(v.yaw);
+            },
+            [](N::NetReader& r, OnGround& v) { return r.Value(v.position.x) && r.Value(v.position.y) && r.Value(v.position.z) && r.Value(v.yaw); }, 1};
+}
+
 N::Codec<Stack> StackCodec() {
     return {[](N::NetWriter& w, const Stack& v) { w.Value(v.count); }, [](N::NetReader& r, Stack& v) { return r.Value(v.count); }, 1};
 }
@@ -317,7 +330,7 @@ constexpr float kGroundNormalY = 0.5F;
 
 P::MoveAndSlideConfig MoveConfig() { return P::MoveAndSlideConfig{}; }
 
-Base::Result<bool, P::Physics3dError> OnGround(const Walls& walls, const sim::ArenaContent& arena, const Math::Vec3& feet,
+Base::Result<bool, P::Physics3dError> StandsOnGround(const Walls& walls, const sim::ArenaContent& arena, const Math::Vec3& feet,
                                                const float height, const float radius) {
     if (arena.floor && feet.y <= *arena.floor + kGroundProbe) return true;
     auto hit = P::CastMove(walls, BodyShape(height, radius), BodyPose(feet, height), Math::Vec3{0.0F, -kGroundProbe, 0.0F},
@@ -387,7 +400,7 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
                                                                             speed, static_cast<float>(seconds))
                                            : sim::GroundPoint{};
     if (body.grounded != 0) {
-        auto ground = OnGround(walls, arena, start, height, size.radius);
+        auto ground = StandsOnGround(walls, arena, start, height, size.radius);
         if (!ground) return Base::Err(std::move(ground).error());
         body.grounded = *ground ? 1 : 0;
     }
@@ -420,7 +433,7 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
     body.feet = end;
     if (std::abs(end.y - desiredY) > 0.0001F) body.verticalVelocity = 0.0F;
     if (body.verticalVelocity <= 0.0F) {
-        auto ground = OnGround(walls, arena, end, height, size.radius);
+        auto ground = StandsOnGround(walls, arena, end, height, size.radius);
         if (!ground) return Base::Err(std::move(ground).error());
         body.grounded = *ground ? 1 : 0;
     } else {
@@ -906,7 +919,8 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
 // with it. A connection sees the private data (Magazine, Stack) of the items its player holds, before the start and
 // after. Main/Update, after SeatPlayers.
 K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Query<K::Read<N::PeerVisibility>> visibility,
-                            K::Query<K::Read<N::Peer>> peers, K::Query<K::Read<N::Placed>> placed, HeldQuery held, K::Res<MatchInfo> info,
+                            K::Query<K::Read<N::Peer>> peers, K::Query<K::Read<N::Placed>> placed, HeldQuery held,
+                            K::Query<K::Read<OnGround>> ground, K::Res<MatchInfo> info,
                             K::CommandsFor<K::Inserts<N::PeerVisibility>, K::Removes<N::PeerVisibility>> commands) {
     const bool playing = info->phase == MatchPhase::Playing;
     peers.ForEach([&](const K::EntityId peer, const N::Peer&) {
@@ -917,7 +931,12 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
         if (!playing) {
             if (controls != nullptr) own.Show(controls->entity);
             for (const K::EntityId furnishing : placed.Entities()) own.Show(furnishing);
+            // What lies on the ground is not hidden either (inventory-i2 declaration 4.7).
+            for (const K::EntityId lying : ground.Entities()) own.Show(lying);
         }
+        // A stack on the ground is no one's: every connection sees how many it holds (a weapon's magazine on the ground
+        // stays unseen until it is picked up).
+        for (const K::EntityId lying : ground.Entities()) own.ShowPrivate<Stack>(lying);
         if (controls != nullptr) {
             if (const HeldItems* items = held.Get<HeldItems>(controls->entity)) {
                 std::vector<K::EntityId> mine(items->begin(), items->end());
@@ -1297,24 +1316,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
             error = maps + name + ": " + error;
             return std::nullopt;
         }
-        // Its scene, read with the sets' table (each object's set reads its data).
-        SceneContent scene;
-        if (arena->scene) {
-            const std::string path = root + "/" + *arena->scene;
-            auto sceneText = ReadText(fs, path, error);
-            if (!sceneText) {
-                error = maps + name + ": its scene: " + error;
-                return std::nullopt;
-            }
-            auto read = ParseScene(*sceneText, sets, error);
-            if (!read) {
-                error = maps + name + ": its scene " + path + ": " + error;
-                return std::nullopt;
-            }
-            scene = std::move(*read);
-        }
         content.arenas.push_back(std::move(*arena));
-        content.scenes.push_back(std::move(scene));
     }
     auto rig = character::LoadCharacterRig(root, error);
     if (!rig) return std::nullopt;
@@ -1332,6 +1334,27 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     content.character = std::make_shared<const character::CharacterRig>(std::move(*rig));
     content.characterDigest = CharacterDigest(*content.character);
     if (!LoadWeaponsAndItems(fs, root, *content.character, content, error)) return std::nullopt;
+    // Each arena's scene, read with the sets' table (each object's set reads its data) once the weapons and the items
+    // its objects may name are read.
+    const ItemTables tables{content.weapons, content.items};
+    for (std::size_t a = 0; a < content.arenas.size(); ++a) {
+        SceneContent scene;
+        if (const std::optional<std::string>& relative = content.arenas[a].scene) {
+            const std::string path = root + "/" + *relative;
+            auto sceneText = ReadText(fs, path, error);
+            if (!sceneText) {
+                error = maps + (*list)[a] + ": its scene: " + error;
+                return std::nullopt;
+            }
+            auto read = ParseScene(*sceneText, sets, tables, error);
+            if (!read) {
+                error = maps + (*list)[a] + ": its scene " + path + ": " + error;
+                return std::nullopt;
+            }
+            scene = std::move(*read);
+        }
+        content.scenes.push_back(std::move(scene));
+    }
     auto modes = LoadModes(root, content.arenas, content.weapons, content.items, content.sets, error);
     if (!modes) return std::nullopt;
     content.modes = std::move(*modes);
@@ -1415,9 +1438,13 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     authority.Component<WeaponTiming>("WeaponTiming");
     authority.Component<Stack>("Stack");
     authority.Component<ItemIn>("ItemIn", {.rollback = A::RollbackChoice::NoRollback});
+    // An item on the ground (inventory-i2 declaration 4.3): changed only by the authority, never rolled back. Registered
+    // after the core's other decision data, so their places in the digest do not move.
+    authority.Component<OnGround>("OnGround", {.rollback = A::RollbackChoice::NoRollback});
     r.Component<Owner>({.name = "Owner"});
     r.Component<PlayerMotion>({.name = "PlayerMotion"});
     r.Component<Shootable>({.name = "Shootable"});
+    r.Component<Sensor>({.name = "Sensor"});
     r.Resource<GameRules>({.name = "GameRules"});
     r.Resource<MatchInfo>({.name = "MatchInfo"});
     r.Resource<LocalUser>({.name = "LocalUser"});
@@ -1460,6 +1487,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         net.Replicate<WeaponTiming>("WeaponTiming", TimingCodec());
         net.Replicate<Magazine>("Magazine", MagazineCodec(), {.privateComponent = true});
         net.Replicate<Stack>("Stack", StackCodec(), {.privateComponent = true});
+        net.Replicate<OnGround>("OnGround", OnGroundCodec());
         N::NetEntry::ResourceOptions<MatchInfo> info;
         info.codec = MatchInfoCodec();
         net.ReplicateResource<MatchInfo>("MatchInfo", std::move(info));

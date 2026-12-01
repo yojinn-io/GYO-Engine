@@ -13,6 +13,18 @@
                 "reset_seconds": 3.0, "overhead": "engaged", "color": [0.8, 0.2, 0.2] } },
     { "id": 103, "set": "targets",
       "data": { "at": [15.0, 0.0, 16.0], "yaw": 0.0, "size": [1.2, 2.4, 0.4], "health": 600,
-                "reset_seconds": 5.0, "overhead": "always", "name": "大きな的", "color": [0.3, 0.3, 0.8] } }
+                "reset_seconds": 5.0, "overhead": "always", "name": "大きな的", "color": [0.3, 0.3, 0.8] } },
+    { "id": 201, "set": "pickups",
+      "data": { "at": [6.5, 0.0, 5.5], "yaw": 0.0,
+                "content": { "item": "nailer_v2", "rounds": 12 },
+                "respawn": { "seconds": 30.0 } } },
+    { "id": 202, "set": "pickups",
+      "data": { "at": [7.0, 0.0, 5.0], "yaw": 0.0,
+                "content": { "item": "nail_ammo", "count": 60 },
+                "respawn": { "seconds": 15.0 } } },
+    { "id": 203, "set": "pickups",
+      "data": { "at": [7.4, 0.0, 5.0], "yaw": 0.0,
+                "content": { "item": "nail_ammo", "count": 60 },
+                "respawn": { "seconds": 15.0 } } }
   ]
 }

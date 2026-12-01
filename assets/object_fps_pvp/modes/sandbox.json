@@ -10,7 +10,8 @@
   "sets": {
     "interaction": {},
     "doors": {},
-    "targets": {}
+    "targets": {},
+    "pickups": { "reach": 2.0 }
   },
   "arenas": ["pvp_training_v1"]
 }

@@ -74,15 +74,17 @@ std::string Text(const WeaponText& w) {
 
 // An item file, each member's text (empty: left out); by default a weapon item.
 struct ItemText {
-    std::string version = "1";
+    std::string version = "2";
     std::string id = R"("nailer_v2")";
     std::string slots = R"(["primary"])";
     std::string weapon = R"("nailer_v2/weapon.json")";
     std::string stack = "";
     std::string ammo = "";
+    std::string ground = R"({"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]})";
 };
 std::string Text(const ItemText& i) {
-    return Members({{"version", i.version}, {"id", i.id}, {"slots", i.slots}, {"weapon", i.weapon}, {"stack", i.stack}, {"ammo", i.ammo}});
+    return Members({{"version", i.version}, {"id", i.id}, {"slots", i.slots}, {"weapon", i.weapon}, {"stack", i.stack}, {"ammo", i.ammo},
+                    {"ground", i.ground}});
 }
 
 std::string Quoted(const std::string& text) { return "\"" + text + "\""; }
@@ -257,7 +259,8 @@ TEST_CASE("PvP items: an item table that is not version 1, not a list of paths, 
 TEST_CASE("PvP items: each thing an item file may not say is refused, naming it") {
     const std::string ammo = R"({"caliber": "nail"})";
     const std::vector<std::pair<ItemText, std::string>> refused = {
-        {ItemText{.version = "2"}, "unsupported version"},
+        {ItemText{.version = "1"}, "unsupported version"},
+        {ItemText{.version = "3"}, "unsupported version"},
         {ItemText{.id = ""}, "missing member id"},
         {ItemText{.id = R"("")"}, "id is 1 to 64 bytes"},
         {ItemText{.id = Quoted(std::string(65, 'i'))}, "id is 1 to 64 bytes"},
@@ -279,6 +282,13 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
         {ItemText{.weapon = "", .stack = "60", .ammo = R"({"caliber": )" + Quoted(std::string(33, 'c')) + "}"}, "ammo.caliber is 1 to 32 bytes"},
         {ItemText{.weapon = "", .ammo = ammo}, "ammo without stack"},
         {ItemText{.stack = "1"}, "weapon with stack"},
+        // How it lies on the ground (inventory-i2 declaration 4.2): required, a positive box, colour channels 0 to 1.
+        {ItemText{.ground = ""}, "missing member ground"},
+        {ItemText{.ground = R"({"size": [0.5, 0.1, 0.2]})"}, "missing member color"},
+        {ItemText{.ground = R"({"size": [0.5, 0, 0.2], "color": [0.5, 0.5, 0.5]})"}, "ground.size is not three positive numbers"},
+        {ItemText{.ground = R"({"size": [0.5, 0.1], "color": [0.5, 0.5, 0.5]})"}, "ground.size"},
+        {ItemText{.ground = R"({"size": [0.5, 0.1, 0.2], "color": [0.5, 1.5, 0.5]})"}, "a ground.color channel is not 0 to 1"},
+        {ItemText{.ground = R"({"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5], "mass": 1})"}, "mass"},
     };
     for (const auto& pair : refused) {
         const auto& item = pair.first;
