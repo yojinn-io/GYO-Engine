@@ -93,7 +93,8 @@ PW::PlayerInput Holding(const PW::HoldKey key, const float yaw = 0.0F) {
     return input;
 }
 
-const sim::WeaponRules& RulesOf(const std::string& item) {
+// A shipped weapon's rules, by its item's id (a copy).
+sim::WeaponRules RulesOf(const std::string& item) {
     const PW::GameContent& content = *ShippedContent();
     for (const sim::ItemDefinition& definition : content.items) {
         if (definition.id == item) return content.weapons.at(*definition.weapon).rules;
@@ -115,8 +116,8 @@ std::map<K::EntityId, PW::ItemIn> Places(K::World& world, const K::EntityId play
 } // namespace
 
 TEST_CASE("world: the shipped AK is an automatic weapon of its own rounds, with its put-away and take-out seconds") {
-    const sim::WeaponRules& nailer = RulesOf("nailer_v2");
-    const sim::WeaponRules& ak = RulesOf("patchwood_ak");
+    const sim::WeaponRules nailer = RulesOf("nailer_v2");
+    const sim::WeaponRules ak = RulesOf("patchwood_ak");
     CHECK_MESSAGE(nailer.hideSeconds == 0.367, "[ws-content]");
     CHECK_MESSAGE(nailer.drawSeconds == 0.833, "[ws-content]");
     CHECK_MESSAGE(!nailer.automatic, "[ws-content]");

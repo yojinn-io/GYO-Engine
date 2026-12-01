@@ -1,0 +1,95 @@
+# 2026-12-01 換槍與 Patchwood AK（`v8-arch-gyo2-weapon-switch`）
+
+Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器套用卡的 PR #384）。分支 `claude/gyo2-weapon-switch`（PR #384，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[weapon-switch-declaration.zh-Hant.md](../architecture/target/v2/weapon-switch-declaration.zh-Hant.md)（核准 head `b9dfeb4e`；動工前的對照與決定在第 0.6 節）。
+
+## 前提
+
+1. 宣告核准：`v8-arch-gyo2-weapon-switch-approved`（「#384 #389 核准，動工」）。
+2. I1（#390）合併後動工前先對照（`v8-arch-gyo2-weapon-switch-new-card`）。12 項都只是位置、名字、單位或「I1 已做」，寫在宣告第 0.6 節（commit `87af87a3`）。
+3. 動工前兩題（`v8-arch-gyo2-weapon-switch-after-i1`，使用者「照建議」）：A 現在動工（第 8.2 節「存檔批沒合併就停」由 `v8-arch-gyo2-i1-b-lifted` 取代）；B AK 用新口徑 `rifle`、新子彈物品 `rifle_ammo`。訓練圖擺 AK 與步槍子彈由 #384 加（I2 合併後）。空手撿到武器不經收槍、拔槍（卡片判、主會話同意）。
+4. 中途停過一次（使用者「做完手上工作就先等等」）：停在 WIP commit `198f424f`（訊息寫「未完成、未驗證」）；使用者「繼續」後從那裡接著做。這份 dev_log 的驗證結果涵蓋 `198f424f` 的內容，也就是那個 WIP 已補完、已驗證（見「驗證」）。
+
+## 做了什麼
+
+照宣告第 4 節的三步（宣告第 0.6 節的 12 項照 I1 的形狀寫）。
+
+- **第 1 步：AK 的素材與定義**
+  - `build/art-source/object_fps_pvp/weapons/patchwood_ak/version03/export/` 照原樣放到 `assets/object_fps_pvp/weapons/patchwood_ak/`（`viewmodel/{models,animations,textures}`、`world/{models,textures}`，貼圖兩份照交付，38 個檔）。
+  - 定義：`patchwood_ak_viewmodel.json`、`viewmodel.animset.json`（五個角色；`Charge` 不接，K1）、`viewmodel.anim_events.json`（`magazine_in` 1.727 s）、`viewmodel.event_sounds.json`（`gun_reload.wav`）、`world/character.json`（`grip`，H1）、`weapon.json`（J 表；兩層照 I1：`magazine{30, 2.0, "rifle"}`）。
+  - 物品：`items/patchwood_ak/item.json`（`slots: ["secondary"]`）、`items/rifle_ammo/item.json`（`pocket`、`stack: 60`、`ammo{caliber: "rifle"}`，第 0.6 節第 2 題 B）；兩張安裝清單各加一列，模式 json 不動。
+  - catalog 加 46 列（模型、六個片段含 `Charge`、30 張貼圖、定義）。
+  - Nailer 的 `weapon.json` 加 `hide_seconds` 0.367、`draw_seconds` 0.833、`automatic` false（J 表；片段原長）。
+- **第 2 步：權威、輸入、協議**
+  - `sim::WeaponRules` 加 `hideSeconds`、`drawSeconds`、`automatic`，三個都必填（程式不留預設）；`rulesDigest` 收它們。
+  - `PlayerInput` 加 `select`（`std::uint8_t`，S5 的格號，含口袋），`HoldKey` 加 `Fire`；codec 3 → 4；持有的輸入把 `select` 清成 0（和 press 一樣只算一步）。
+  - `ActiveItem` 由 I1 的 `{slot}` 加成 `{slot, target, since, readyTick}`（宣告第 4.2 節的放法 A：多一個目標欄；`readyTick` 是拔槍拿好的那一步）；codec 1 → 2，公開複製、回滾照 I1。
+  - 新 System `SwitchWeapons`（兩端，排在 `MovePlayers` 之後、`UseWeapons` 之前）：沒在換、拿好了、`select` 指到另一個有武器的格 → 開始換、中止舊武器的換彈；收完那一步改 `slot`、算 `readyTick`；死了不動，重生由 `RespawnPlayers` 回到第 1 個有武器的格（I1 的規則，`ActiveItem` 其他欄歸零）。
+  - `UseWeapons`：沒拿好（`target != 0` 或 `now < readyTick`）不開槍、不開始換彈；扳機＝press `Fire`，`automatic` 的另加 hold `Fire`（點一下也開一槍）。
+  - `Wielding.hpp` 拆出 `WeaponInSlot`（`WieldedBy` 用它；`SwitchWeapons` 用它看任一格）。
+- **第 3 步：呈現與擺放**
+  - 操作：數字鍵 1～9 → `select`（`present::Controls`：只在拿到指標時、等下一步取走、最後按的那個算）；滑鼠左鍵按住 → hold `Fire`（從拿到指標後的那次按下算起，拿指標的那一下不算）。`ClientExchange::Merge` 保留還沒送的 `select`。
+  - `HeldView` 帶 `PW::HeldChange`（`ActiveItem` 的換槍時刻＋目前武器的收槍、拔槍秒數）與物品 id；`AnimationInputOf` 多一個參數把它換成 `sim::AnimationInput` 的 `hideStart/End`、`drawStart/End`（身體動畫 `ResolveActions` 不讀，Match 的 hitbox 姿勢不變）。
+  - `ViewmodelClipAt`（移到公開介面給測試用）：收槍期間舊武器的 `Hide`、拔槍期間新武器的 `Draw`，都照 `progress × Duration()` 拉到規則的時間，排在換彈、開槍之前。第一人稱多把同時生成、只畫手上那把是 I1 已做的。
+  - H1：`presentation.json` 的 `weapon` 換成 `sockets`（掛點名 → 骨名）；`CharacterRig` 存掛點；武器的 `world/character.json` 帶 `grip{socket, translation, rotation_xyzw, scale}`（`sim::ParseHeldWeapon`）；`PoseCharacters` 照手上那把的 `grip` 掛到它指的掛點（掛點不存在時回報錯誤）。Nailer 的 `grip` 等於原本角色檔裡的值。
+  - HUD：彈藥前面顯示手上那把的物品 id（物品定義沒有顯示名；要顯示名得改 S2，這批不改）。
+  - 擺放初值（宣告第 4.3 節；算法在 `build/evidence/gyo2-weapon-switch/placement/`）：
+    - 第一人稱：錨點改成 AK 自己的根節點 `Patchwood AK`（AK 是剛體，槍的模型裡沒有 `main_j`，`LoadViewmodel` 要求錨點是槍模型裡被片段驅動的節點）；offset 讓手臂的 `main_j` 落在 Nailer 手臂的同一點：(0.040876, -0.517236, 0.614436)，旋轉同 Nailer。
+    - 第三人稱：Nailer 的旋轉 × 軸對應（AK 的長、高、寬 → Nailer 的長、高、寬），縮放 1，平移讓兩個模型的包圍盒中心重合。
+    - 使用者看畫面再調（宣告第 8.1 節第 6 步）。
+- **core script**：開槍的輸入同時 hold `Fire`（照 Client 實際送的）；加 `--carry-ak`（每人多帶一把不換的 AK）與 `--mode <id>`（第 6 節兩個模式各一場）。
+- **文件**：宣告第 0.6 節（動工前的對照與決定）；`LICENSES/SOURCES.zh-Hant.md` 加 AK 一列（片段裡的手臂骨架同 `Arms.fbx`，衍生自 Quaternius，CC0）；`docs/object_fps_pvp/assets.zh-Hant.md` 第 2 節的樹（sockets、grip、剛體的槍）。
+
+## 審查後的修正（commit `af95d169`）
+
+- **不具合（blocker）**：`ClientExchange::TakeControls` 沒有清 `select`，Client 把最後按的槍格每一步都送出去；重生回第 1 格後下一步又自動換回去（違反宣告第 4.2 節規則 6、第 5 節「持有的輸入不會重複換」）。設計審查 #1 與純粹 Code Review 1 各自指出。照 AGENTS §2.5：先寫走實際 Client 路徑的測試（`client: the key 2 changes to the AK ...`：按 `2` 換成 AK、在 Match 上死亡重生，之後要留在第 1 格），修前失敗（`slot 2 == 1`，`build/evidence/gyo2-weapon-switch/repro-select-before-fix.txt`），再修。
+  - 根因：「只算一步」的輸入欄位清單在 6 處各自手寫，這批加 `select` 漏了一處。改成 `present::StepInput::ClearPresses()`／`AddPresses()` 與 `PlayerInput::ClearPresses()` 各一處，`Controls`、`ClientExchange`、`StepInputOf`、持有的輸入都呼叫它們。
+- 收槍結束的 tick 由一個函式 `PutAwayTick` 算（`SwitchWeapons` 與 `AnimationInputOf` 共用；設計審查 #2、純粹審查 2 指出兩處各算）。`since` 是宣告第 0.2 節的前提（研究 #382 第 3.3 節），所以沒有改成存終點；`readyTick` 是實作時加的欄位（收完以後 `slot` 已換，拿不到舊武器的收槍秒數，拔槍改存終點），是宣告第 4.2 節「放法 A」之外多出的一欄。
+- grip 指到的掛點在 `RequestAssets` 解析一次，角色沒有就在那裡回報錯誤，`PoseCharacters` 只用解析好的節點（設計審查 #3、純粹審查 3）。
+- `ActiveItem::Ready`、`StopReload` 抽出（設計審查 #4、#5）；換彈片段也用 `over`（#9）；`SwitchMatch` 繼承 `PlayedMatch`（純粹審查 T1）。
+- 握法測試的期望值改成直接用 `Math::ComposeTRS` 組（原本也經過 `GripMatrix`，突變 `pvp-ws-grip-unscaled` 存活）。
+
+## 驗證（Mac，皆加逾時、確認程序結束）
+
+- 建置：`test` preset 的 `gyo_object_fps_pvp_{logic,world,client}_tests`、`core_script`、`-match`、`-client`（Apple clang）。gcc-14、MSVC 與 Lavapipe 交給 L1。
+- 測試（`af95d169` 之前的工作樹＝`af95d169` 的內容）：logic 95／95、world 122／122、client 82／82（另 2 個 skipped 是既有的）全過；ctest `-R object_fps_pvp -L 'cpu|shader'` 10／10；network 標籤 4／4（`match`、`match_load_threads`、`match_process`、`gateway_client`）；Go `services/...` 全過（`go-services.log`）。
+- 第 6 節第一部分（`build/evidence/gyo2-weapon-switch/ab/`）：base `2711c750` 對 new，core script 的投影（`res` 行、`coverage` 行、`input` 行去掉實體編號、`select`、hold `Fire`）逐行比較：core_pvp、core_pvp＋不換的 AK、sandbox、sandbox＋不換的 AK 四種都 SAME（各 19735 行）。sandbox 的 authority digest 從第 1 步起和 core_pvp 不同（模式有生效）。probe 的檢出力：Nailer 冷卻暫時改成 0.18 s（多一 tick）→ 982 行不同。
+- 突變（D184：新的、`find` 在改動範圍、殺它的測試被改；`build/evidence/gyo2-weapon-switch/mutant-selection2.txt`、`mutations-run2.log`）：`af95d169` 上 51／51 killed。其中這批新加 18 條（`pvp-ws-*`），`find` 因這批改動而更新的舊突變 15 條（意圖不變）。
+  - 第一輪（`e577a4c8`，46 條）的結果：43 killed；`pvp-ws-hide-fires`、`pvp-ws-busy-select` 是「失敗了但訊息不對」（前者先被 `[ws-hide-no-reload]` 抓到、後者失敗的那兩行 CHECK 沒帶標籤），`pvp-ws-grip-unscaled` 存活（期望值也經過被突變的函式）。三件都改了（expect、標籤、期望值改成獨立組出），第二輪全部 killed。
+  - PR 線合併前的完整重跑（目錄全部約 500 條）沒有跑。
+- L1：第一次（`af95d169`，run 46620618834）：macos-arm64、windows-x64 success；linux-x64 的測試全過（273／3／14／242），但警告門檻失敗——gcc-14 對 `SwitchTests.cpp:118-119` 報 `-Wdangling-reference`（`RulesOf` 收暫時字串、回傳參考）。改成回傳值後重跑：（填）
+
+## 改判定的檢證
+
+**(a) 第 8.3 節 (a)：驗收「核心 PvP 逐位元一致」的範圍變小**（已核准；檢證者 Opus／high、不是實作者，`build/evidence/gyo2-weapon-switch/reviews/verifier.md`）
+
+1. 守的性質：只用原本那把槍時，位置、命中、血量與生死不變。core_pvp 與 sandbox 各兩個變體都 SAME。
+2. 放寬面：換槍與 AK 的場次不和 base 比；整個 digest 不比、只比投影；實體編號不比、照 userId。檢證者確認 compare.py 涵蓋第 6 節要的欄位、遮掉的沒藏東西。「對不到玩家的編號算不同」：腳本把對不到玩家的編號照原數字印（`e<id>`）、照原數字比；兩邊編號不同就是不同，所以效果上成立，寫法和宣告不同（檢證者指出）。
+3. 收緊面：練習場的「只拿 Nailer」場次也逐位元一致。檢證者回報時資料只有 core_pvp（判「不成立：無資料」）；之後補了 core script 的 `--mode`（base 用同一個修補，只當 probe），sandbox 兩個變體都 SAME。
+4. 放寬的部分由誰守：換槍與 AK 的行為由 `SwitchTests`（兩個模式各跑）、client 測試與突變守。
+5. 證據：`build/evidence/gyo2-weapon-switch/ab/README.md`。
+
+**(b) 既有測試，判定跟著出貨內容或不變**
+
+- `InventoryRulesTests`：出貨的武器表、物品表多 AK 與 `rifle_ammo`（期望的清單跟著出貨內容）；`WeaponText` 加三個新必填欄位（輸入）。
+- `InventoryTests`：出貨內容的數目（2 把、4 件）；「角色的裝備欄讀得進來」那個案例自寫的角色多一個 `secondary` 格（出貨物品需要每種格，輸入的變更，判定不變）。
+- `WorldTests`：`PlayerInput` 的 codec 版本 3 → 4；持有的輸入也要清 `select`（收緊）。
+- `ModeTests`：`rulesDigest` 多看三個欄位（收緊）。
+- `ClientTests`「第一人稱的零件」：
+  1. 守的性質：每個網格一個零件、畫出來的零件用自己模型的節點擺姿勢。
+  2. 放寬面：沒拿在手上的槍（AK）的零件不檢查姿勢（I1 的設計：不拿的不擺）。
+  3. 收緊面：AK 的零件數也要對、而且要藏起來。
+  4. 放寬的部分由誰守：新的 client 測試「按 `2` 換成 AK」檢查拿著 AK 時 AK 的零件畫出來、姿勢用 AK 的節點、Nailer 的藏起來。
+  5. 證據：`client.log`。
+
+## 和宣告不同、或是規則的選擇（給使用者知道）
+
+- 拔槍期間也不理 `select`（宣告第 4.2 節規則 2 只寫收槍期間）：「拿好了」才能再換，測試 `[ws-busy]` 固定了這一點（設計審查 #11）。要不要讓拔槍途中可以再換，由使用者定。
+- 撿起：空手撿到武器直接拿在手上、不經收槍拔槍（主會話同意，I2 合併後由 I2 做）。
+- HUD 顯示物品 id（物品定義沒有顯示名；要顯示名得改 S2）。
+
+## 沒做的與未確認
+
+- 訓練圖擺 AK 與步槍子彈：等 I2（#401）合併（第 0.6 節）。
+- 擺放初值沒看過畫面；使用者看畫面再調。觀察：Nailer 第三人稱的 `scale` 0.107491 是 11-29 改公尺之前的值，乘上之後在手上約 3×11×10 cm；AK 照 1 m 的實際大小畫，兩者差很多，看畫面時一起確認（`build/evidence/gyo2-weapon-switch/placement/README.md`）。
+- 審查的其他意見沒處理、留著：純粹審查 4（換槍的拔槍和新生命的拔槍兩套時間）、5（表現層型別放在 sim／world）、6（數字鍵＝格號寫死、`KeyCode` 連續）、7（`weapon.json`、`presentation.json` 改形狀但 version 不動）、8～10、T3、T4；設計審查 #6～#8、#10、#12。
+- 換槍途中目標格的武器消失時（這批碰不到）：舊槍留在手上、不經拔槍（設計審查 #10），撿丟那一批定規則。
