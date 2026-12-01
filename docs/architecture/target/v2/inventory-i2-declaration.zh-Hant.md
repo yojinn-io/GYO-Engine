@@ -552,7 +552,7 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 | 權威的兩個 System | 沒寫 | `SpawnPickups`、`PickUpItems` 用回滾 Module 的 `SkipDuringResimulation` | 權威模組的啟動檢查 AU-E6：可回滾 schedule 上寫不回滾的判定資料（`Item`、`OnGround`、`ItemIn`、`PickupSlot`）要標「重跑時不跑」；兩者確實不會重跑（Match 不回滾、Client 不跑） |
 | `OnGround` 的權威登記 | 沒寫 | 放在核心登記的最後 | 放在 `ItemIn` 前面時核心 PvP 的權威 digest 變了（登記順序移動）；放最後之後核心 PvP 腳本的整份輸出逐位元組相同 |
 | `PickupRefused`（第 4.10 節） | 沒有讀者就拿掉 | 不做 | 同左 |
-| 提示的文字（第 4.10 節） | 「E 撿起 Nailer」、文字放 `ui/` | 「[E] 拾う nail_ammo ×60」「持ちきれない …」，寫在程式（和門的提示一樣） | 本份「照門的提示放 `ui/`」的前提不對：門的提示也寫在程式（`InteractionView.cpp`）；物品沒有顯示名稱。顯示名稱與提示文字的資料化留給 UI 的批（第 11.2 節的後續） |
+| 提示的文字（第 4.10 節） | 「E 撿起 Nailer」、文字放 `ui/` | 「[E] 拾う nail_ammo ×60」「持ちきれない …」，寫在程式（和門的提示一樣） | 本份「照門的提示放 `ui/`」的前提不對：門的提示也寫在程式（`InteractionView.cpp`）；物品沒有顯示名稱。**使用者決定（2026-12-01）：選 A，I2 維持現狀**，顯示名稱與提示文字的資料化排進 UI 的批（批次表待辦；原話「同意」，HANDOFF `v8-arch-gyo2-i2-prompt-text-later`） |
 | 擺放點 `content` 的顯式 0 | 「其他不能給」 | 有給就算錯（即使是 0） | 設計審查 N4 |
 | 改名 | 沒寫 | `PvpWorld.cpp` 匿名 namespace 的 `OnGround(...)` 改名 `StandsOnGround` | 和元件名撞名 |
 | 突變（第 7.3 節） | 約 17 條 | 18 條（第 11.1 節） | 「第一個碰到的對象超過自己距離時往後找」沒有單行寫法，不登記，由 `[pu-reach-own]` 的「螢幕在前」一案守；「`PickUpItems` 在 Client 也跑」是等價（Client 沒有 `Interacted`），改成 `SpawnPickups` 在 Client 跑；「拆成兩步」寫成「撿起時不拿掉 `OnGround`」 |
@@ -567,7 +567,7 @@ v8-arch-gyo2-inventory-i2（I1 合併後開工）
 
 - 設計審查（Opus／high，`build/evidence/gyo2-inventory-i2/review-design-opus.md`）：B1（重送的檢查不會失敗）改；S1 補 Local World、回滾前提、守恆 (d)；S2 本節第一列；S3 改成 `Sensor`；S4 改成 `ItemTables`；S5 本節「提示的文字」；N1 第 6 節改；N2、N3 不改（物品不需要牆；重生晚一個 tick，1/60 秒）；N4 改；N5 合成一個 `HeldEntries`；N6 註解寫出 AU-E6、拿掉多餘的條件；N7 client 測試加姿勢；N8 不改（`Walls` 的突變由開槍那一半殺）；N9 本節突變一列；N10 統合宣告 I2 那一列與修訂順序改；N11 註解改。
 - 純粹 Code Review（Fable／high，`review-pure-fable.md`）：高 1 改（`ItemTables`）；高 2 改（`Sensor`；`OnGround` 仍是核心的狀態，`PoseGroundItems` 仍在 `pickups` 組：撿起是這個組的功能）；中 3 改（姿勢每步對照、`Sensor` 當自己的標記）；中 4 部分（可堆疊卻沒有數量改成程式錯誤的斷言；結果的形狀不改成 variant，使用處兩個）；中 5 不改（設計審查確認順序與 `taken` 正確；計畫與套用分開是重寫）；中 6 部分（`HeldEntries` 合一；`PlannedItem`／`ItemInstance`、`Vec3` 的相等／雜湊在 Engine，不在本批）；低 7 改參數名 `defaultReach`；低 8 `fits` 只算焦點；低 9 不改（門的寫法是讓沒填 `reach` 的門雜湊不變）；低 10、11、命名、測試綁出貨內容：記錄、不改；測試的亂數改成只用引擎本身的輸出（distribution 各家不同）。
-- 留給後續（交主會話）：物品的顯示名稱與提示文字資料化；`PlannedItem` 與 `ItemInstance` 合併；Engine 的 `Vec3` 相等、雜湊、codec 輔助。
+- 留給後續（交主會話）：物品的顯示名稱與提示文字資料化（已定排進 UI 的批，`v8-arch-gyo2-i2-prompt-text-later`）；`PlannedItem` 與 `ItemInstance` 合併；Engine 的 `Vec3` 相等、雜湊、codec 輔助。
 
 ## 10. 沒查到、未確認的
 
