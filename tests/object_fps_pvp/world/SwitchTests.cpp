@@ -334,7 +334,7 @@ TEST_CASE("world: an automatic weapon fires on its cooldown while Fire is held; 
         match.Steer(a, Selecting(2));
         match.Run(1);
         match.Steer(a, Input());
-        match.RunTo(match.Active(a).readyTick);
+        match.RunTo(match.Active(a).since + Ticks(RulesOf("nailer_v2").hideSeconds) + Ticks(RulesOf("patchwood_ak").drawSeconds));
         REQUIRE(match.Active(a).slot == 2U);
         match.Steer(a, Holding(PW::kHoldFire));
         match.Run(1);

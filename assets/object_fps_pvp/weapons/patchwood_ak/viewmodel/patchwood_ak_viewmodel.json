@@ -5,12 +5,12 @@
   "animation_set_asset_id": "object_fps_pvp.animset.patchwood_ak.viewmodel",
   "animation_events_asset_id": "object_fps_pvp.anim_events.patchwood_ak.viewmodel",
   "event_sounds_asset_id": "object_fps_pvp.event_sounds.patchwood_ak.viewmodel",
-  "anchor_node": "main_j",
+  "anchor_node": "Patchwood AK",
   "muzzle": {
-    "node": "main_j",
-    "local_position_meters": [0.001603444, 13.567352295, -20.221311927]
+    "node": "Patchwood AK",
+    "local_position_meters": [0.006308, 0.0, -0.000994]
   },
-  "offset_meters": [0.173333, -0.226667, 0.733333],
+  "offset_meters": [0.040876, -0.517236, 0.614436],
   "rotation_degrees": [8.2115, 180.0, 0.0],
   "scale": 1.0,
   "vertical_fov_degrees": 55.0,

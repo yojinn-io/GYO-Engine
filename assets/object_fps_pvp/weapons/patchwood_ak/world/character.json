@@ -3,8 +3,8 @@
   "model_asset_id": "object_fps_pvp.model.weapon.patchwood_ak.world",
   "grip": {
     "socket": "hand_r",
-    "translation": [0, 0.057145, 0.048573],
-    "rotation_xyzw": [-0.00000102, 0.7749934, -0.63196932, 0.00000081],
+    "translation": [-0.000875, 0.031853, 0.121374],
+    "rotation_xyzw": [0.7034813, 0.071513, -0.7034815, -0.0715111],
     "scale": 1.0
   }
 }

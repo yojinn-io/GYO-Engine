@@ -294,14 +294,15 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
         CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-health-slots-refused] " << tail);
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-character-health-slots-refused] " << error << " names " << named);
     }
-    // Names of 32 bytes; other health values: read as given, and another character digest.
+    // Names of 32 bytes; other health values: read as given, and another character digest. (The shipped items need a
+    // slot of each of their kinds: the AK a secondary one.)
     const std::string longest(32, 'n');
-    CharacterTail(folder, R"("equipment_slots": [)" + slot("primary", "primary") + ", " + slot(longest, "pocket") + R"(], )" +
+    CharacterTail(folder, R"("equipment_slots": [)" + slot("primary", "primary") + ", " + slot("secondary", "secondary") + ", " + slot(longest, "pocket") + R"(], )" +
                               R"("health": {"maximum_hp": 80, "part_permille": {"head": 1500, "body": 900, "leg": 600}})");
     const auto other = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(other.has_value(), error);
     CHECK_MESSAGE(other->character->stats == (sim::CharacterStats{80'000, 1500, 900, 600}), "[pvp-character-health-read]");
-    CHECK_MESSAGE(other->character->equipmentSlots == (std::vector<sim::EquipmentSlot>{{"primary", "primary"}, {longest, "pocket"}}),
+    CHECK_MESSAGE(other->character->equipmentSlots == (std::vector<sim::EquipmentSlot>{{"primary", "primary"}, {"secondary", "secondary"}, {longest, "pocket"}}),
                   "[pvp-character-slots-read]");
     CHECK(other->characterDigest != ShippedContent()->characterDigest);
 }

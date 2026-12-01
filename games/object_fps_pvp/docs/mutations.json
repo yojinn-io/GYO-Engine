@@ -1252,8 +1252,8 @@
     "live-frame-sim-thread declaration 4.3, J6"
    ],
    "file": "games/object_fps_pvp/src/client/ClientExchange.hpp",
-   "find": "        into = newer;\n        into.jump = jump;\n        into.fire = fire;\n        into.reload = reload;\n",
-   "replace": "        into = newer;\n",
+   "find": "        into = newer;\n        into.select = select;\n        into.jump = jump;\n        into.fire = fire;\n        into.reload = reload;\n",
+   "replace": "        into = newer;\n        into.select = select;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a click in a frame that runs no step*",
    "expect": "every click reached the Match"
@@ -1864,8 +1864,8 @@
     "game-flow-declaration 4 (segment 4)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const PlayerInput& input = Playable(given, *info, now);",
-   "replace": "        const PlayerInput& input = given;\n        static_cast<void>(info);",
+   "find": "    players.ForEach([&](const K::EntityId id, const PlayerInput& given, K::Mut<PlayerCombat> cell) {\n        const PlayerInput& input = Playable(given, *info, now);",
+   "replace": "    players.ForEach([&](const K::EntityId id, const PlayerInput& given, K::Mut<PlayerCombat> cell) {\n        const PlayerInput& input = given;\n        static_cast<void>(info);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: before the start*",
    "expect": "pvp-start-no-shot"
@@ -2811,8 +2811,8 @@
    "id": "pvp-hold-kept-stale",
    "what": "stale controls keep jumping while the key was held",
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        step.jump = step.jumpHeld = step.fire = step.reload = step.interact = false;",
-   "replace": "        step.jump = step.fire = step.reload = step.interact = false;",
+   "find": "        step.jump = step.jumpHeld = step.fire = step.fireHeld = step.reload = step.interact = false;",
+   "replace": "        step.jump = step.fire = step.fireHeld = step.reload = step.interact = false;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: J5*",
    "expect": "pvp-hold-stale",
@@ -4215,8 +4215,8 @@
     "interact-door-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    options.held = [](PlayerInput& v) { v.presses = 0; };",
-   "replace": "    options.held = [](PlayerInput& v) {\n        v.presses = 0;\n        v.holds = 0;\n    };",
+   "find": "    options.held = [](PlayerInput& v) {\n        v.presses = 0;\n        v.select = 0;\n    };",
+   "replace": "    options.held = [](PlayerInput& v) {\n        v.presses = 0;\n        v.select = 0;\n        v.holds = 0;\n    };",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a held input*",
    "expect": "pvp-input-held\\] a held input keeps its holds"
@@ -4229,8 +4229,8 @@
     "C-IN3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    options.held = [](PlayerInput& v) { v.presses = 0; };",
-   "replace": "    options.held = [](PlayerInput& v) { (void)v; };",
+   "find": "    options.held = [](PlayerInput& v) {\n        v.presses = 0;\n        v.select = 0;\n    };",
+   "replace": "    options.held = [](PlayerInput& v) {\n        v.select = 0;\n    };",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a held input*",
    "expect": "pvp-input-held\\] a held input has no press"
@@ -6087,8 +6087,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (steering && input.Pressed(kPressFire) && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);",
-   "replace": "            static_cast<void>(steering);",
+   "find": "            if (steering && trigger && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);",
+   "replace": "            static_cast<void>(steering);\n            static_cast<void>(trigger);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a weapon without a magazine*",
    "expect": "pvp\\-no\\-magazine\\-fires"
@@ -6100,8 +6100,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;",
-   "replace": "    static_cast<void>(timing);",
+   "find": "    auto timing = timings.GetMut<WeaponTiming>(wielded->item);\n    if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;",
+   "replace": "    auto timing = timings.GetMut<WeaponTiming>(wielded->item);\n    static_cast<void>(timing);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a player who dies mid-reload*",
    "expect": "pvp\\-death\\-drops\\-reload"
@@ -6743,6 +6743,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: each weapon*",
    "expect": "ws-grip-nailer-same"
+  },
+  {
+   "id": "pvp-ws-held-select-kept",
+   "what": "a held input keeps its change of weapons",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        v.presses = 0;\n        v.select = 0;\n",
+   "replace": "        v.presses = 0;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a held input keeps the holds*",
+   "expect": "ws-input-held-select"
   }
  ]
 }

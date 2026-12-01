@@ -1201,9 +1201,18 @@ TEST_CASE("client: the first-person weapon and arms are drawn from their own mod
     setup.Loaded();
     setup.Frames(60);
     REQUIRE(PC::StatusOf(setup.Client()).playing);
-    const PC::ViewmodelDefinition& viewmodel = setup.presentation->viewmodels.front();
-    REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
-    std::vector<std::size_t> parts(viewmodel.models.size(), 0);
+    // Every weapon's parts are there (PoseViewmodel shows the one held): by model asset, the meshes each weapon's models
+    // have (the arms' model is every weapon's).
+    std::map<std::string, std::size_t> expected;
+    std::map<std::string, const GYO::Engine::Model::ModelData*> models;
+    for (const PC::ViewmodelDefinition& viewmodel : setup.presentation->viewmodels) {
+        REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
+        for (const PC::ViewmodelModel& m : viewmodel.models) {
+            expected[m.asset] += m.model->meshes.size();
+            models[m.asset] = m.model.get();
+        }
+    }
+    std::map<std::string, std::size_t> parts;
     std::set<std::string> images;
     for (const K::EntityId id : setup.Client().Entities()) {
         const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
@@ -1211,19 +1220,26 @@ TEST_CASE("client: the first-person weapon and arms are drawn from their own mod
         if (mesh == nullptr || pose == nullptr || setup.Client().Get<K::ChildOf>(id) == nullptr) continue;
         const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
         REQUIRE(model != nullptr);
-        const auto which = std::find_if(viewmodel.models.begin(), viewmodel.models.end(),
-                                        [&](const PC::ViewmodelModel& m) { return m.asset == model->Id().Text(); });
-        REQUIRE(which != viewmodel.models.end());
-        ++parts[static_cast<std::size_t>(which - viewmodel.models.begin())];
-        // Posed in its own model's nodes (the weapon's and the arms' differ in number).
-        CHECK_MESSAGE(pose->nodes.size() == which->model->nodes.size(),
-                      "[pvp-viewmodel-part-pose] a part posed in another model's nodes: " << pose->nodes.size());
+        const auto which = models.find(model->Id().Text());
+        REQUIRE(which != models.end());
+        ++parts[which->first];
+        // A shown part (the weapon held: the Nailer) is posed in its own model's nodes (the weapon's and the arms' differ
+        // in number); the AK's are off the camera's layers.
+        const auto* layers = setup.Client().Get<R::RenderLayers>(id);
+        REQUIRE(layers != nullptr);
+        if (which->first == "object_fps_pvp.model.patchwood_ak") CHECK_MESSAGE(layers->mask == 0U, "[ws-viewmodel-hidden] the AK not held");
+        if (layers->mask != 0U) {
+            CHECK_MESSAGE(pose->nodes.size() == which->second->nodes.size(),
+                          "[pvp-viewmodel-part-pose] a part posed in another model's nodes: " << pose->nodes.size());
+        }
         if (const auto* image = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData>>(&mesh->image)) {
             images.insert(image->Id().Text());
         }
     }
-    CHECK(parts[0] == viewmodel.models[0].model->meshes.size());
-    CHECK_MESSAGE(parts[1] == viewmodel.models[1].model->meshes.size(), "[pvp-viewmodel-arms-drawn] arms parts: " << parts[1]);
+    CHECK(parts["object_fps_pvp.model.nailer_v2"] == expected["object_fps_pvp.model.nailer_v2"]);
+    CHECK_MESSAGE(parts["object_fps_pvp.model.patchwood_ak"] == expected["object_fps_pvp.model.patchwood_ak"], "[ws-viewmodel-parts] the AK's parts");
+    CHECK_MESSAGE(parts["object_fps_pvp.model.player.arms"] == expected["object_fps_pvp.model.player.arms"],
+                  "[pvp-viewmodel-arms-drawn] arms parts: " << parts["object_fps_pvp.model.player.arms"]);
     CHECK_MESSAGE(images.count("object_fps_pvp.texture.nailer_v2.gun") == 1, "[pvp-model-texture-drawn] the gun's texture");
     CHECK(images.count("object_fps_pvp.texture.player.arms.skin") == 1);
     CHECK(images.count("object_fps_pvp.texture.player.arms.glove") == 1);
