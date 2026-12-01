@@ -1521,6 +1521,7 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     const auto prompt = [&] { return setup.Client().Resource<PC::InteractionPrompt>()->text; };
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない nail_ammo ×60"; }), "[pu-prompt] four full pockets: " << prompt());
     CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Render::Mesh3d>(box) != nullptr, "[pu-prompt] the box is drawn at the Frame World");
+    CHECK_MESSAGE(setup.Client().Get<T::GlobalTransform>(box) != nullptr, "[pu-drawn] the box has its GlobalTransform (mesh_render draws only those)");
     REQUIRE(setup.Client().Get<T::Transform>(box) != nullptr);
     CHECK_MESSAGE(setup.Client().Get<T::Transform>(box)->translation.x == doctest::Approx(7.0F), "[pu-prompt] drawn where it lies");
     CHECK(setup.Client().Get<T::Transform>(box)->translation.z == doctest::Approx(5.0F));
@@ -4073,6 +4074,9 @@ TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by 
     CHECK(label->bar == object_fps_pvp::present::OverheadPolicy::Engaged);
     const PW::TargetShape& shape = *client.Get<PW::TargetShape>(kSmallTarget);
     CHECK_MESSAGE(label->anchor.y > shape.at.y + shape.size.y, "over its top");
+    // Its box is drawn: mesh_render draws a Mesh3d that has a GlobalTransform.
+    CHECK(client.Get<R::Mesh3d>(kSmallTarget) != nullptr);
+    CHECK_MESSAGE(client.Get<T::GlobalTransform>(kSmallTarget) != nullptr, "[pvp-target-drawn] the target's box has its GlobalTransform");
     LabelParts parts = PartsOf(client, kSmallTarget);
     REQUIRE(parts.bar != 0);
     CHECK_MESSAGE(client.Get<R::Shape2d>(parts.bar)->vertices.empty(), "[pvp-overhead-target-engaged] not hit: no bar");

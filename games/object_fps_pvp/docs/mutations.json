@@ -7016,6 +7016,32 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a select while*",
    "expect": "ws-draw-interrupt"
+  },
+  {
+   "id": "pvp-ground-box-not-placed",
+   "what": "an item on the ground has no GlobalTransform at the Frame World (not drawn)",
+   "guards": [
+    "inventory-i2-declaration 4.10"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "            world.Insert(item.id, T::GlobalTransform{T::ToMatrix(at)});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an item on the ground*",
+   "expect": "pu-drawn"
+  },
+  {
+   "id": "pvp-target-box-not-placed",
+   "what": "a target has no GlobalTransform at the Frame World (not drawn)",
+   "guards": [
+    "overhead-ui-followup-declaration 3.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/TargetView.cpp",
+   "find": "            world.Insert(target.id, T::GlobalTransform{T::ToMatrix(at)});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a target's bar shows once*",
+   "expect": "pvp-target-drawn"
   }
  ]
 }
