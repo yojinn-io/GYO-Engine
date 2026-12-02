@@ -1979,12 +1979,12 @@ TEST_CASE("client: each weapon's third-person grip names a socket of the charact
         files.push_back(held->grip);
     }
     REQUIRE_MESSAGE(files.size() == presentation->viewmodels.size(), "[ws-grip] one world file for each weapon");
-    for (std::size_t i = 0; i < files.size(); ++i) {
-        const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels[i];
+    for (std::size_t weapon = 0; weapon < files.size(); ++weapon) {
+        const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels[weapon];
         CAPTURE(viewmodel.models.front().asset);
         REQUIRE_MESSAGE(viewmodel.held.has_value(), "[ws-grip]");
         CHECK_MESSAGE(object_fps_pvp::character::SocketNode(*rig, viewmodel.held->socket).has_value(), "[ws-grip-socket]");
-        const object_fps_pvp::sim::WeaponGrip& grip = files[i];
+        const object_fps_pvp::sim::WeaponGrip& grip = files[weapon];
         const Math::Matrix4 expected =
             Math::ComposeTRS(grip.translation, Math::Quaternion{grip.rotation[0], grip.rotation[1], grip.rotation[2], grip.rotation[3]},
                              Math::Vec3{grip.scale, grip.scale, grip.scale});
