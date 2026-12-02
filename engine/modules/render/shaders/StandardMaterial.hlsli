@@ -3,13 +3,14 @@
 // StandardMaterial's fragment stage (render-pipeline declaration 19.3 point 4; the C++ side is
 // include/engine/render/StandardMaterial.hpp and ShaderAbi.hpp's kStandard* and StandardMaterialParameters, Design
 // Invariant RD-4): its textures base (Mesh3D.hlsli's meshTexture, t0), emissive, ORM, normal map at t0 to t3, its
-// parameters at b0, the view's lights after them (t4, t5). Bevy's pbr_fragment.wesl and pbr_functions.wesl's
-// apply_pbr_lighting with StandardMaterial's parts.
-#define GYO_LIGHTING_VIEW_REGISTER t4
-#define GYO_LIGHTING_POINTS_REGISTER t5
+// parameters at b0, the view's textures after them (t4 to t8), then the view's lights (t9, t10). Bevy's
+// pbr_fragment.wesl and pbr_functions.wesl's apply_pbr_lighting with StandardMaterial's parts.
+#define GYO_MATERIAL_TEXTURES 4
 #include "Mesh3D.hlsli"
 #include "Color.hlsli"
+#include "ViewTextures.hlsli"
 #include "Lighting.hlsli"
+#include "Shadows.hlsli"
 #include "Pbr.hlsli"
 #include "StandardMaterialParameters.hlsli"
 
@@ -60,7 +61,11 @@ float4 StandardMaterialLight(Mesh3DVarying input, bool isFront)
     {
         N = -N;
     }
-    const PbrSurface s = PbrSurfaceOf(input.worldPosition, N, V, base.rgb, perceptualRoughness, metallic, surface.z);
+    PbrSurface s = PbrSurfaceOf(input.worldPosition, N, V, base.rgb, perceptualRoughness, metallic, surface.z);
+    // The shadows' offset goes along the mesh's normal (Bevy's world_normal), or the face's for a mesh without one.
+    s.shadowNormal = hasNormal ? normalize(input.worldNormal) : faceNormal;
+    s.receivesShadows = (input.instanceFlags & GYO_INSTANCE_NOT_SHADOW_RECEIVER) == 0u;
+    s.pixel = input.position.xy;
     // pbr_functions.wesl:822,832,850: the emissive light by the alpha, the exposure on it by its weight.
     const float3 emitted = emissive.rgb * emissiveTexture.Sample(emissiveSampler, input.uv).rgb * base.a * lerp(1.0f, exposure, emissive.w);
     return float4(PbrLight(s, occlusion) * exposure + emitted, base.a);

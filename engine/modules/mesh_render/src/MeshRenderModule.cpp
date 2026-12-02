@@ -20,6 +20,7 @@
 #include "engine/render/RenderMeshes.hpp"
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/RenderTextures.hpp"
+#include "engine/render/Shadows.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/world_asset/AssetView.hpp"
@@ -72,6 +73,9 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
                              Kernel::Extract<Kernel::Read<Transform::GlobalTransform>> globals,
                              Kernel::Extract<Kernel::Read<Render::SkinPose>> poses,
                              Kernel::Extract<Kernel::Read<Render::RenderLayers>> layers,
+                             Kernel::Extract<Kernel::Read<Render::NotShadowCaster>> notCasters,
+                             Kernel::Extract<Kernel::Read<Render::NotShadowReceiver>> notReceivers,
+                             Kernel::Extract<Kernel::Read<Render::Aabb>> bounds,
                              Kernel::ExtractRes<WorldAsset::AssetView> assets, Kernel::ResMut<Render::Extracted3dItems> out,
                              Kernel::ResMut<Render::RenderModelMeshes> modelMeshes, Kernel::ResMut<Render::RenderMeshes> renderMeshes,
                              Kernel::ResMut<Render::RenderImages> images, Kernel::ResMut<Render::RenderTextures> textures,
@@ -110,6 +114,9 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
         item.depthTest = material.depthTest;
         item.depthWrite = material.depthWrite.value_or(material.blend == Render::BlendMode::Opaque);
         item.cull = material.cull;
+        item.castsShadows = notCasters.Get(id) == nullptr;
+        item.receivesShadows = notReceivers.Get(id) == nullptr;
+        if (const Render::Aabb* box = bounds.Get(id)) item.worldBounds = Render::BoxThrough(g->matrix, box->local);
         const std::vector<Math::Matrix4> nodes = NodesOf(*model, poses.Get(id));
         item.world = Render::PlaceMesh(g->matrix, mesh, nodes);
         if (mesh.skin != Model::kNoSkin && mesh.skin < model->skins.size()) {
@@ -145,7 +152,9 @@ SystemResult ExtractLights(Kernel::Extract<Kernel::Read<Render::DirectionalLight
                            Kernel::Extract<Kernel::Read<Render::AmbientLight>> ambients,
                            Kernel::Extract<Kernel::Read<Transform::GlobalTransform>> globals,
                            Kernel::Extract<Kernel::Read<Render::RenderLayers>> layers, Kernel::ExtractRes<Render::GlobalAmbientLight> global,
-                           Kernel::ResMut<Render::ExtractedLights> out) {
+                           Kernel::Extract<Kernel::Read<Render::CascadeShadowConfig>> cascadeConfigs,
+                           Kernel::Extract<Kernel::Read<Render::ShadowFilteringMethod>> filtering,
+                           Kernel::ExtractRes<Render::DirectionalLightShadowMap> shadowMap, Kernel::ResMut<Render::ExtractedLights> out) {
     Render::ExtractedLights lights;
     const auto layersOf = [&](const Kernel::EntityId id) {
         const Render::RenderLayers* l = layers.Get(id);
@@ -154,7 +163,11 @@ SystemResult ExtractLights(Kernel::Extract<Kernel::Read<Render::DirectionalLight
     const auto add = [&](const Kernel::EntityId id, const auto& light) {
         if (const Transform::GlobalTransform* g = globals.Get(id)) lights.lights.push_back(Render::ExtractLight(id, g->matrix, light, layersOf(id)));
     };
-    directional.ForEach([&](const Kernel::EntityId id, const Render::DirectionalLight& light) { add(id, light); });
+    directional.ForEach([&](const Kernel::EntityId id, const Render::DirectionalLight& light) {
+        if (const Transform::GlobalTransform* g = globals.Get(id)) {
+            lights.lights.push_back(Render::ExtractLight(id, g->matrix, light, layersOf(id), cascadeConfigs.Get(id)));
+        }
+    });
     points.ForEach([&](const Kernel::EntityId id, const Render::PointLight& light) { add(id, light); });
     spots.ForEach([&](const Kernel::EntityId id, const Render::SpotLight& light) { add(id, light); });
     const Render::GlobalAmbientLight ambient = global.Present() ? *global : Render::GlobalAmbientLight{};
@@ -162,19 +175,49 @@ SystemResult ExtractLights(Kernel::Extract<Kernel::Read<Render::DirectionalLight
     ambients.ForEach([&](const Kernel::EntityId id, const Render::AmbientLight& light) {
         lights.cameras.push_back(Render::CameraAmbient{id, Render::AmbientOf(light.color, light.brightness)});
     });
+    lights.shadowMapSize = Render::ShadowMapSizeOf(shadowMap.Present() ? shadowMap->size : Render::DirectionalLightShadowMap{}.size);
+    filtering.ForEach([&](const Kernel::EntityId id, const Render::ShadowFilteringMethod& method) {
+        lights.filtering.push_back(Render::CameraShadowFiltering{id, method.method});
+    });
     out.Get() = std::move(lights);
     return {};
 }
 
+// The directional lights' shadows (C declaration 2.3 points 4 and 5; Shadows.hpp): each 3D camera's plan, the shadow
+// array it needs, and one depth-only pass per cascade in the camera's Prepass.
+SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel::Res<Render::Extracted3dItems> items,
+                               Kernel::Res<Render::ExtractedLights> lights, Kernel::ResMut<Render::ShadowMaps> maps,
+                               Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::CameraPasses> passes,
+                               Kernel::Res<MeshRenderStatusLink> link) {
+    Render::ShadowMaps& shadow = maps.Get();
+    Render::CameraPasses& slots = passes.Get();
+    std::uint64_t dropped = 0;
+    shadow.cameras.clear();
+    for (const Render::ExtractedCamera& camera : cameras->cameras) shadow.cameras.push_back(Render::PlanShadows(camera, *lights, dropped));
+    Render::EnsureShadowArray(shadow, textures.Get(), lights->shadowMapSize);
+    for (std::size_t i = 0; i < shadow.cameras.size() && i < slots.byCamera.size() && shadow.directional; ++i) {
+        const std::vector<const Render::ExtractedLight*> directional = Render::DirectionalLightsFor(cameras->cameras[i], *lights);
+        for (const Render::CameraShadows::Light& light : shadow.cameras[i].lights) {
+            for (std::uint32_t c = 0; c < light.layers; ++c) {
+                slots.byCamera[i][Render::CameraPhase::Prepass].push_back(Render::ShadowPassFor(
+                    items->items, directional[light.directional]->layers, light.cascades[c], *shadow.directional, light.firstLayer + c));
+            }
+        }
+    }
+    if (link->status != nullptr) link->status->SetShadowMapsDropped(dropped);
+    return {};
+}
+
 SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel::Res<Render::Extracted3dItems> items,
-                           Kernel::Res<Render::ExtractedLights> lights, Kernel::ResMut<Render::CameraPasses> passes,
-                           Kernel::Res<MeshRenderStatusLink> link) {
+                           Kernel::Res<Render::ExtractedLights> lights, Kernel::Res<Render::ShadowMaps> maps,
+                           Kernel::ResMut<Render::CameraPasses> passes, Kernel::Res<MeshRenderStatusLink> link) {
     Render::CameraPasses& slots = passes.Get();
     std::uint64_t dropped = 0;
     for (std::size_t i = 0; i < cameras->cameras.size() && i < slots.byCamera.size(); ++i) {
         std::optional<Render::Pass3D> pass = Render::Queue3d(cameras->cameras[i], items->items, items->materials);
         if (!pass) continue;
         pass->lighting = Render::LightsFor(cameras->cameras[i], *lights, dropped);
+        if (maps->directional && i < maps->cameras.size()) Render::ApplyShadows(pass->lighting, maps->cameras[i], *maps->directional);
         slots.byCamera[i][Render::CameraPhase::Opaque].push_back(std::move(*pass));
     }
     if (link->status != nullptr) link->status->SetLightsDropped(dropped);
@@ -195,6 +238,7 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Registrar& r = setup.Registrar();
     r.Resource<Render::Extracted3dItems>({.name = "Extracted3dItems"});
     r.Resource<Render::ExtractedLights>({.name = "ExtractedLights"});
+    r.Resource<Render::ShadowMaps>({.name = "ShadowMaps"});
     r.Resource<Render::RenderModelMeshes>({.name = "RenderModelMeshes"});
     r.Resource<MeshRenderStatusLink>({.name = "MeshRenderStatusLink"});
     MeshRenderStatus* status = setup.ProductBuffer().Find<MeshRenderStatus>();
@@ -215,6 +259,15 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     lightsExtract.mounts.push_back(std::move(lightsMount));
     r.AddSystem<&ExtractLights>(std::move(lightsExtract));
 
+    Kernel::SystemOptions shadows;
+    shadows.name = "QueueShadowPasses";
+    Kernel::Mount shadowsMount;
+    shadowsMount.schedule = options.schedule;
+    shadowsMount.stage = options.stage;
+    shadowsMount.before.push_back("Queue3dPasses");
+    shadows.mounts.push_back(std::move(shadowsMount));
+    r.AddSystem<&QueueShadowPasses>(std::move(shadows));
+
     Kernel::SystemOptions queue;
     queue.name = "Queue3dPasses";
     Kernel::Mount queueMount;
@@ -227,6 +280,7 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     setup.Prepare([bytes = options.meshBytesPerFrame, status](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         PutIfAbsent<Render::Extracted3dItems>(world);
         PutIfAbsent<Render::ExtractedLights>(world);
+        PutIfAbsent<Render::ShadowMaps>(world);
         world.SetResource(MeshRenderStatusLink{status});
         if (world.Resource<Render::RenderModelMeshes>() == nullptr) world.SetResource(Render::RenderModelMeshes{bytes});
         return {};
