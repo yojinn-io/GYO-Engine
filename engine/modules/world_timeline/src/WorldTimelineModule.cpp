@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -12,7 +13,6 @@
 #include "engine/camera/CameraModule.hpp"
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/World.hpp"
-#include "engine/math/scalar/Keyframes.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/transform/TransformModule.hpp"
 #include "engine/world_time/TimeTypes.hpp"
@@ -32,32 +32,26 @@ TimelineStatus StatusFromPlayer(const TimelinePlayer&) { return TimelineStatus{}
 
 float Seconds(const WorldTime::Nanoseconds nanoseconds) { return static_cast<float>(nanoseconds) * 1e-9F; }
 
-// The playhead's time held or wrapped into the timeline (after a reload that
-// shortened it), finished kept.
-float Placed(const Timeline::Timeline& timeline, const float time) {
-    if (timeline.WrapMode() == Timeline::Wrap::Clamp) return Math::Clamp(time, 0.0F, timeline.Duration());
-    return Math::WrapTime(time, timeline.Duration(), Timeline::Wrap::Loop);
-}
+using Playing = TimelineStatus::Playing;
 
-std::size_t SegmentCount(const Timeline::Timeline& timeline) {
-    std::size_t count = 0;
-    for (const Timeline::Track& track : timeline.Data().tracks) {
-        if (const auto* segments = std::get_if<Timeline::Segments>(&track.body)) count += segments->size();
-    }
-    return count;
-}
-
-// Calls fn(track, segment, flat index, the segment) for every segment, segment
-// tracks in order.
+// Calls fn(track, segment index, the segment) for every segment, segment tracks in order.
 template <class F>
 void ForEachSegment(const Timeline::Timeline& timeline, F&& fn) {
-    std::size_t flat = 0;
     const auto& tracks = timeline.Data().tracks;
     for (std::size_t t = 0; t < tracks.size(); ++t) {
         const auto* segments = std::get_if<Timeline::Segments>(&tracks[t].body);
         if (segments == nullptr) continue;
-        for (std::size_t s = 0; s < segments->size(); ++s) fn(t, s, flat++, (*segments)[s]);
+        for (std::size_t s = 0; s < segments->size(); ++s) {
+            fn(Playing{static_cast<std::uint32_t>(t), static_cast<std::uint32_t>(s)}, (*segments)[s]);
+        }
     }
+}
+
+bool IsPlaying(const TimelineStatus& status, const Playing& segment) {
+    for (const Playing& p : status.playing) {
+        if (p == segment) return true;
+    }
+    return false;
 }
 
 struct Writers final {
@@ -74,40 +68,59 @@ void SendMarkers(const Kernel::EntityId id, const Timeline::Timeline& timeline, 
     }
 }
 
-// Leaves every segment still marked playing (of the timeline the flags belong to).
-void LeaveAll(const Kernel::EntityId id, const Timeline::Timeline& timeline, TimelineStatus& status, Writers& out) {
-    ForEachSegment(timeline, [&](const std::size_t t, const std::size_t s, const std::size_t flat, const Timeline::Segment&) {
-        if (flat < status.playing.size() && status.playing[flat] != 0) {
-            out.segments.Send(TimelineSegment{id, static_cast<std::uint32_t>(t), static_cast<std::uint32_t>(s), false, 0.0F});
-            status.playing[flat] = 0;
+// Every segment playing leaves (by its indices: no timeline is read).
+void LeaveAll(const Kernel::EntityId id, TimelineStatus& status, const TimelineSegmentCause cause, Writers& out) {
+    for (const Playing& p : status.playing) {
+        out.segments.Send(TimelineSegment{id, p.track, p.segment, false, cause, 0.0F});
+    }
+    status.playing.clear();
+}
+
+// Brings the segments playing to the time: every one that stops playing leaves
+// first, then every one that starts enters, each in segment order. running
+// false: none plays.
+void UpdateSegments(const Kernel::EntityId id, const Timeline::Timeline& timeline, const float time, const bool running,
+                    const TimelineSegmentCause leaveCause, const TimelineSegmentCause enterCause,
+                    TimelineStatus& status, Writers& out) {
+    ForEachSegment(timeline, [&](const Playing& p, const Timeline::Segment& segment) {
+        if (IsPlaying(status, p) && !(running && Timeline::Plays(segment, time))) {
+            out.segments.Send(TimelineSegment{id, p.track, p.segment, false, leaveCause, 0.0F});
+            std::erase(status.playing, p);
+        }
+    });
+    ForEachSegment(timeline, [&](const Playing& p, const Timeline::Segment& segment) {
+        if (!IsPlaying(status, p) && running && Timeline::Plays(segment, time)) {
+            out.segments.Send(TimelineSegment{id, p.track, p.segment, true, enterCause, Timeline::ClipTime(segment, time)});
+            status.playing.push_back(p);
         }
     });
 }
 
-// Brings the playing flags to the time: every segment that stops playing
-// leaves first, then every one that starts enters, each in segment order.
-// running false: none plays.
-void UpdateSegments(const Kernel::EntityId id, const Timeline::Timeline& timeline, const float time, const bool running,
-                    TimelineStatus& status, Writers& out) {
-    status.playing.resize(SegmentCount(timeline), 0);
-    ForEachSegment(timeline, [&](const std::size_t t, const std::size_t s, const std::size_t flat,
-                                 const Timeline::Segment& segment) {
-        if (status.playing[flat] != 0 && !(running && Timeline::Plays(segment, time))) {
-            out.segments.Send(TimelineSegment{id, static_cast<std::uint32_t>(t), static_cast<std::uint32_t>(s), false, 0.0F});
-            status.playing[flat] = 0;
+// What the kinds' Systems cannot write, as issues: a curve whose kind is not
+// registered, whose value type is not its kind's, or whose binding is missing.
+// A kind's System skips those tracks and reports only NoTarget.
+void CheckCurves(const Timeline::Timeline& timeline, const TimelineKinds& kinds, const TimelineBindings* bindings,
+                 TimelineStatus& status) {
+    const auto& tracks = timeline.Data().tracks;
+    for (std::size_t i = 0; i < tracks.size(); ++i) {
+        const auto* curve = std::get_if<Timeline::CurveValues>(&tracks[i].body);
+        if (curve == nullptr) continue;
+        const auto issue = [&](const TimelineIssueCode code) {
+            status.issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), code});
+        };
+        const Timeline::ValueType* type = kinds.Find(tracks[i].kind);
+        if (type == nullptr) {
+            issue(TimelineIssueCode::UnknownKind);
+        } else if (*type != Timeline::ValueTypeOf(*curve)) {
+            issue(TimelineIssueCode::WrongType);
+        } else if (bindings == nullptr || !bindings->Find(tracks[i].binding)) {
+            issue(TimelineIssueCode::NoBinding);
         }
-    });
-    ForEachSegment(timeline, [&](const std::size_t t, const std::size_t s, const std::size_t flat,
-                                 const Timeline::Segment& segment) {
-        if (status.playing[flat] == 0 && running && Timeline::Plays(segment, time)) {
-            out.segments.Send(TimelineSegment{id, static_cast<std::uint32_t>(t), static_cast<std::uint32_t>(s), true,
-                                              Timeline::ClipTime(segment, time)});
-            status.playing[flat] = 1;
-        }
-    });
+    }
 }
 
 SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kernel::Write<TimelineStatus>> players,
+                              Kernel::Query<Kernel::Read<TimelineBindings>> bindings,
                               Kernel::Res<WorldAsset::AssetView> assets, Kernel::Res<WorldTime::ActiveTime> active,
                               Kernel::Res<WorldTime::RealTime> real, Kernel::Res<WorldTime::VirtualTime> virtualTime,
                               Kernel::Res<TimelineKinds> kinds, Kernel::MessageWriter<TimelineMarker> markers,
@@ -124,18 +137,21 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
         if (const auto* handle = std::get_if<Asset::Handle<Timeline::Timeline>>(&player.timeline)) {
             revision = assets->Revision(*handle);
         }
+        // What made the segments start over this frame, if anything.
+        std::optional<TimelineSegmentCause> restart;
         // Another timeline, or another value of it (a reload): the old one's
         // segments leave; the time stays, held within the new duration.
-        const bool replaced = timeline != status.seen || revision != status.seenRevision;
-        if (replaced) {
-            if (status.seen != nullptr && status.ready) LeaveAll(id, *status.seen, status, out);
-            status.playing.clear();
+        if (timeline != status.seen || revision != status.seenRevision) {
+            LeaveAll(id, status, TimelineSegmentCause::Replace, out);
             status.seen = timeline;
+            const auto* held = std::get_if<std::shared_ptr<const Timeline::Timeline>>(&player.timeline);
+            status.seenHeld = held != nullptr ? *held : nullptr;
             status.seenRevision = revision;
             if (timeline != nullptr) {
-                player.playhead.time = Placed(*timeline, player.playhead.time);
+                player.playhead.time = Timeline::Place(*timeline, player.playhead.time);
                 status.lastTime = player.playhead.time;
             }
+            restart = TimelineSegmentCause::Replace;
         }
         status.ready = timeline != nullptr;
         if (timeline == nullptr) return;
@@ -157,25 +173,34 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
                 SendMarkers(id, *timeline, crossed, count, out);
             }
         }
-        if (jumped) LeaveAll(id, *timeline, status, out);
+        if (jumped) {
+            LeaveAll(id, status, TimelineSegmentCause::Jump, out);
+            restart = TimelineSegmentCause::Jump;
+        }
 
         const bool clockRunning = player.clock == TimelineClock::Real || virtualTime->paused == 0;
         const float delta = Seconds(player.clock == TimelineClock::Real ? real->delta : active->delta);
+        // A loop that goes round this frame: the clip times jump back.
+        const float reach = player.playhead.time + delta * player.playhead.speed;
+        const bool turned = timeline->WrapMode() == Timeline::Wrap::Loop && !player.playhead.paused &&
+                            timeline->Duration() > 0.0F && (reach >= timeline->Duration() || reach < 0.0F);
         const Timeline::Step step = Timeline::Advance(player.playhead, *timeline, delta, crossed);
         SendMarkers(id, *timeline, crossed, step.crossed, out);
         if (step.finished) out.finished.Send(TimelineFinished{id});
+        if (turned) {
+            LeaveAll(id, status, TimelineSegmentCause::Loop, out);
+            restart = TimelineSegmentCause::Loop;
+        }
 
         const bool running = clockRunning && !player.playhead.paused;
-        UpdateSegments(id, *timeline, player.playhead.time, running, status, out);
+        const TimelineSegmentCause leave = running ? TimelineSegmentCause::Time : TimelineSegmentCause::Run;
+        const TimelineSegmentCause enter =
+            restart ? *restart : (status.wasRunning ? TimelineSegmentCause::Time : TimelineSegmentCause::Run);
+        UpdateSegments(id, *timeline, player.playhead.time, running, leave, enter, status, out);
         status.lastTime = player.playhead.time;
+        status.wasRunning = running;
 
-        // Curves whose kind no System writes.
-        const auto& tracks = timeline->Data().tracks;
-        for (std::size_t i = 0; i < tracks.size(); ++i) {
-            if (std::holds_alternative<Timeline::CurveValues>(tracks[i].body) && kinds->Find(tracks[i].kind) == nullptr) {
-                status.issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::UnknownKind});
-            }
-        }
+        CheckCurves(*timeline, *kinds, bindings.Get<TimelineBindings>(id), status);
     });
     return {};
 }

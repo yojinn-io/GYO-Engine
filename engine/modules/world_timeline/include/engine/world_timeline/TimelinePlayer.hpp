@@ -34,7 +34,9 @@ enum class TimelineClock : std::uint8_t { Active = 1, Real = 2 };
 
 // One timeline played on one entity (Bevy's AnimationPlayer). The author sets
 // the timeline, the playhead's speed and pause, and asks for seeks and skips;
-// the advance System moves the playhead and reports what it crosses.
+// the advance System moves the playhead and reports what it crosses. Writing
+// playhead.time directly is a jump too: the advance System treats it as
+// Seek(time, Crossing::Silent).
 struct TimelinePlayer final {
     TimelineRef timeline;
     Timeline::Playhead playhead;
@@ -117,14 +119,23 @@ struct TimelineStatus final {
     // This frame's issues, in track order within each System.
     std::vector<TimelineIssue> issues;
 
-    // The advance System's memory: which value of the timeline it last saw
-    // (the value, and for an asset AssetView::Revision), the time it left the
-    // playhead at, and which segments were playing (one flag per segment,
-    // segment tracks in order).
+    // The advance System's memory, not the author's to write. Which value of
+    // the timeline it last saw: its address, only compared, never read (an
+    // author's timeline is held as well, so a new one cannot take the old
+    // address), and for an asset AssetView::Revision. The time it left the
+    // playhead at, whether the playhead was running, and the segments playing,
+    // by (track, segment), so leaving them needs no timeline.
+    struct Playing final {
+        std::uint32_t track = 0;
+        std::uint32_t segment = 0;
+        friend bool operator==(const Playing&, const Playing&) = default;
+    };
     const Timeline::Timeline* seen = nullptr;
+    std::shared_ptr<const Timeline::Timeline> seenHeld;
     std::uint64_t seenRevision = 0;
     float lastTime = 0.0F;
-    std::vector<std::uint8_t> playing;
+    bool wasRunning = false;
+    std::vector<Playing> playing;
 };
 
 // A marker the playhead crossed (Advance, or a jump that reports).
@@ -140,17 +151,33 @@ struct TimelineFinished final {
     Kernel::EntityId player{};
 };
 
-// A segment started or stopped playing: entered when the time comes into it
-// while the playhead runs, the playhead starts running inside it, or a jump
-// or reload lands in it; left when the time leaves it, the playhead stops
-// running (paused, or its clock paused) or a jump or reload leaves it. Whoever
-// plays what the segment names (a sound, a skeletal clip) starts it from
-// clipTime on entering and stops it on leaving.
+// Why a segment entered or left (what happened; what to do about it is the
+// reader's: a sound stops on Run, a pose may hold).
+enum class TimelineSegmentCause : std::uint8_t {
+    // The time came into it or left it while the playhead ran.
+    Time = 1,
+    // The playhead started or stopped running inside it (its pause, or its
+    // clock's).
+    Run = 2,
+    // A jump: a seek or skip asked for, or the author wrote playhead.time.
+    Jump = 3,
+    // Another timeline, or another value of it (a reload).
+    Replace = 4,
+    // A loop went round from its end to its start (or back): the clip time
+    // jumped though the segment may play on both sides.
+    Loop = 5,
+};
+
+// A segment started or stopped playing. Every segment playing leaves before a
+// jump, a replacement or a loop's turn, and those playing after it enter again
+// from where they are. Whoever plays what the segment names (a sound, a
+// skeletal clip) starts it from clipTime on entering and stops it on leaving.
 struct TimelineSegment final {
     Kernel::EntityId player{};
     std::uint32_t track = 0;
     std::uint32_t segment = 0;
     bool entered = false;
+    TimelineSegmentCause cause = TimelineSegmentCause::Time;
     // Entering: where in its clip the segment is (Timeline::ClipTime).
     float clipTime = 0.0F;
 };

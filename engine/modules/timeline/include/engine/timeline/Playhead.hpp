@@ -38,6 +38,12 @@ struct Step final {
     bool finished = false;
 };
 
+// The time the timeline keeps for t: held within [0, duration] (Wrap::Clamp)
+// or wrapped into [0, duration) (Wrap::Loop). What a player puts its playhead's
+// time through when the timeline it plays is replaced (a reload), so the time
+// stays where it was as far as the new duration allows.
+[[nodiscard]] float Place(const Timeline& timeline, float t) noexcept;
+
 // Moves by delta seconds (finite, not negative) times the speed; a paused
 // playhead does not move and reports nothing. Wrap::Clamp stops at the ends;
 // Wrap::Loop goes round.
@@ -45,10 +51,11 @@ struct Step final {
 
 // What Seek reports of the markers between the old time and the new.
 enum class Crossing : std::uint8_t {
-    // As if it had played there (Bevy's set_seek_time, bevy_animation
-    // lib.rs:713): forward or backward by the shortest way the wrap allows.
+    // As if it had played there (Bevy's seek_to, bevy_animation
+    // lib.rs:724-728, whose next update triggers the events between): forward
+    // or backward by the shortest way the wrap allows.
     Report = 1,
-    // None (Bevy's seek_to, lib.rs:724).
+    // None (Bevy's set_seek_time, lib.rs:713-717).
     Silent = 2,
 };
 

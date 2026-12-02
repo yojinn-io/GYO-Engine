@@ -12,10 +12,12 @@
 //
 // - AdvanceTimelines: each player's jump, then its playhead by the frame's
 //   time of its clock; the markers crossed, finished and the segments entered
-//   and left as Messages; this frame's issues of unknown kinds.
+//   and left (with their cause) as Messages; this frame's issues of the curves
+//   no kind's System can write (an unknown kind, a wrong value type, a missing
+//   binding).
 // - One System per kind (RegisterTimelineKind), after AdvanceTimelines: each
 //   curve of the kind sampled at the playhead's time and written into the
-//   bound entity's component.
+//   bound entity's component; NoTarget when the entity cannot take it.
 //
 // The built-in kinds write transform's Transform and camera's Camera,
 // Projection and Letterbox: transform.translation, transform.rotation,
@@ -86,8 +88,10 @@ concept TimelineValue = std::is_same_v<T, float> || std::is_same_v<T, Math::Vec3
                         std::is_same_v<T, Math::Quaternion> || std::is_same_v<T, Timeline::Color> ||
                         std::is_same_v<T, bool> || std::is_same_v<T, std::string>;
 
-// A kind: what curves of one kind name write (Bevy's AnimatableProperty,
-// bevy_animation animation_curves.rs). The Kernel declares each System's
+// A kind: what curves of one kind name write (Bevy's BlendableProperty,
+// bevy_animation animation_curves.rs:190-203, whose fields are written by the
+// closures of AnimatedField, :215; a GYO System cannot carry a closure,
+// SystemTraits.hpp:16-19, so the name and the write are on the type). The Kernel declares each System's
 // writes, so each kind is a type and gets its own System:
 //
 //     struct RotorSpeed {
@@ -132,22 +136,13 @@ Base::Result<void, Kernel::KernelError> ApplyKind(
             const Timeline::Track& track = tracks[i];
             const auto* curve = std::get_if<Timeline::CurveValues>(&track.body);
             if (curve == nullptr || track.kind != K::kName) continue;
-            const auto issue = [&](const TimelineIssueCode code) {
-                status.Get().issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), code});
-            };
+            // A wrong type or a missing binding: AdvanceTimelines reported it.
             const auto* keys = std::get_if<Timeline::CurveKeys<Value>>(curve);
-            if (keys == nullptr) {
-                issue(TimelineIssueCode::WrongType);
-                continue;
-            }
             const std::optional<Kernel::EntityId> bound = table != nullptr ? table->Find(track.binding) : std::nullopt;
-            if (!bound) {
-                issue(TimelineIssueCode::NoBinding);
-                continue;
-            }
+            if (keys == nullptr || !bound) continue;
             Kernel::Mut<typename K::Target> target = targets.template GetMut<typename K::Target>(*bound);
             if (!target || !K::Write(target.Get(), Timeline::Sample(*keys, player.playhead.time))) {
-                issue(TimelineIssueCode::NoTarget);
+                status.Get().issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::NoTarget});
             }
         }
     });

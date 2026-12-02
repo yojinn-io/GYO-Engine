@@ -363,24 +363,52 @@ TEST_CASE("world_timeline: a segment enters with its clip time and leaves on pau
     CHECK(Log().segments[0].entered);
     CHECK(Log().segments[0].track == 0);
     CHECK_MESSAGE(Log().segments[0].clipTime == doctest::Approx(0.025F), "[wtl-segment-clip-time]");
+    CHECK(Log().segments[0].cause == WTL::TimelineSegmentCause::Time);
     w.GetMut<WTL::TimelinePlayer>(1)->playhead.paused = true;
     Frames(*p);
     REQUIRE(Log().segments.size() == 2);
     CHECK_MESSAGE(!Log().segments[1].entered, "[wtl-segment-leaves-on-pause]");
+    CHECK_MESSAGE(Log().segments[1].cause == WTL::TimelineSegmentCause::Run, "[wtl-segment-cause-run]");
     w.GetMut<WTL::TimelinePlayer>(1)->playhead.paused = false;
     Frames(*p); // 0.25: enters again, from where it is
     REQUIRE(Log().segments.size() == 3);
     CHECK(Log().segments[2].entered);
     CHECK(Log().segments[2].clipTime == doctest::Approx(0.15F));
+    CHECK(Log().segments[2].cause == WTL::TimelineSegmentCause::Run);
     w.GetMut<WTL::TimelinePlayer>(1)->Seek(0.3F, TL::Crossing::Silent);
     Frames(*p); // jump inside the segment: leaves and enters at 0.3625
     REQUIRE(Log().segments.size() == 5);
     CHECK_FALSE(Log().segments[3].entered);
     CHECK(Log().segments[4].entered);
+    CHECK_MESSAGE(Log().segments[3].cause == WTL::TimelineSegmentCause::Jump, "[wtl-segment-cause-jump]");
+    CHECK(Log().segments[4].cause == WTL::TimelineSegmentCause::Jump);
     CHECK_MESSAGE(Log().segments[4].clipTime == doctest::Approx(0.2625F), "[wtl-segment-jump]");
     Frames(*p); // 0.425: past the end
     REQUIRE(Log().segments.size() == 6);
     CHECK_FALSE(Log().segments[5].entered);
+    CHECK(Log().segments[5].cause == WTL::TimelineSegmentCause::Time);
+}
+
+TEST_CASE("world_timeline: a loop that goes round leaves and enters a segment again from its new clip time") {
+    // A segment over the whole loop plays on both sides of the turn, but its clip time jumps back.
+    TL::TimelineData data;
+    data.duration = 0.25F;
+    data.wrap = TL::Wrap::Loop;
+    data.tracks.push_back(TL::Track{"sound", "sfx", TL::Segments{TL::Segment{0.0F, 0.25F, "sounds.wind", {}, 0.0F, 1.0F}}});
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    WTL::TimelinePlayer player;
+    player.timeline = Make(std::move(data));
+    PutPlayer(w, 1, std::move(player));
+    Frames(*p, 3); // 0.0625, 0.125, 0.1875
+    REQUIRE(Log().segments.size() == 1);
+    Frames(*p);    // 0.25 wraps to 0
+    REQUIRE_MESSAGE(Log().segments.size() == 3, "[wtl-loop-restart] the turn was not reported");
+    CHECK_FALSE(Log().segments[1].entered);
+    CHECK(Log().segments[1].cause == WTL::TimelineSegmentCause::Loop);
+    CHECK(Log().segments[2].entered);
+    CHECK(Log().segments[2].cause == WTL::TimelineSegmentCause::Loop);
+    CHECK(Log().segments[2].clipTime == doctest::Approx(0.0F));
 }
 
 TEST_CASE("world_timeline: another value of the timeline keeps the time; its segments start over") {
@@ -393,6 +421,7 @@ TEST_CASE("world_timeline: another value of the timeline keeps the time; its seg
     data.duration = 1.0F;
     data.tracks.push_back(Curve<M::Vec3>("transform.translation", "target", {0.0F, 1.0F},
                                          {M::Vec3{0, 0, 0}, M::Vec3{40, 0, 0}}, TL::Interp::Linear));
+    // The old timeline is held by the player only: replacing it frees it, and the advance System must not read it.
     w.GetMut<WTL::TimelinePlayer>(1)->timeline = Make(std::move(data));
     Frames(*p);
     CHECK_MESSAGE(w.Get<WTL::TimelinePlayer>(1)->playhead.time == doctest::Approx(0.25F), "[wtl-reload-keeps-time]");

@@ -9,13 +9,6 @@
 namespace GYO::Engine::Timeline {
 namespace {
 
-// The time a timeline keeps for t: held within [0, duration] or wrapped into
-// [0, duration).
-float Place(const Timeline& timeline, const float t) noexcept {
-    if (timeline.WrapMode() == Wrap::Clamp) return Math::Clamp(t, 0.0F, timeline.Duration());
-    return Math::WrapTime(t, timeline.Duration(), Wrap::Loop);
-}
-
 // The end a playhead moving at speed goes toward.
 float EndToward(const Timeline& timeline, const float speed) noexcept {
     return speed < 0.0F ? 0.0F : timeline.Duration();
@@ -26,6 +19,11 @@ void CheckOut(const Timeline& timeline, const std::span<std::uint32_t> crossed) 
 }
 
 } // namespace
+
+float Place(const Timeline& timeline, const float t) noexcept {
+    if (timeline.WrapMode() == Wrap::Clamp) return Math::Clamp(t, 0.0F, timeline.Duration());
+    return Math::WrapTime(t, timeline.Duration(), Wrap::Loop);
+}
 
 Step Advance(Playhead& playhead, const Timeline& timeline, const float delta, const std::span<std::uint32_t> crossed) {
     CheckOut(timeline, crossed);
