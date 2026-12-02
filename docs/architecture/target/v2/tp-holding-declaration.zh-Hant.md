@@ -4,7 +4,7 @@
 
 ## 0. 狀態與根據
 
-- **狀態**：宣告，等使用者動工前核准。核准前不寫實作程式。作者 Opus 5.5／high（任務卡「第三人稱持握批」，GYO2 重建主會話開出，HANDOFF `v8-arch-gyo2-tp-holding-card`）。
+- **狀態**：**使用者 2026-12-02 動工前核准**（「#410 照建議」，P1～P4 都選 A；同時改判烘的腳本不進 repo，第 3.6 節）。實作等 #384 合併。作者 Opus 5.5／high（任務卡「第三人稱持握批」，GYO2 重建主會話開出，HANDOFF `v8-arch-gyo2-tp-holding-card`）。
 - **上段**：資料格式（`animations.animset.json` 升版、`weapon.json` 加 `third_person`）；姿勢進 Match 的命中形狀（決定性：Match 與 Client 要推出同一個姿勢）。
 - **動工條件**：#384 換槍合併進 `gyo2`，再把 `gyo2` merge 進本分支（不 rebase、不 force push）。
 - **順序**（Q4＝A，使用者定）：#384 換槍 → 本批 → #397 揮拳（修訂 7 已照本批的介面改寫）。
@@ -256,14 +256,20 @@ AK 現在借手槍的姿勢。等你在 Blender 做好 AK 的持槍姿勢交給�
 **工具**：本機的 Blender 4.5.8 LTS（`/Applications/Blender.app`，`--version` 2026-12-02 讀到），用 headless 跑：
 
 ```bash
-/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python games/object_fps_pvp/animations-src/boxing_guard.py -- <UAL1_Standard.fbx> <輸出.fbx> <輸出.blend>
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python <art-source>/boxing_guard.py -- <UAL1_Standard.fbx> <輸出.fbx> <輸出.blend>
 ```
 
-**腳本**放 `games/object_fps_pvp/animations-src/boxing_guard.py`，進 repo。前例是 `games/object_fps_pvp/sounds-src/door_sounds.py`（程式合成的音效，出處表記「程式合成」）。
+`<art-source>`＝主 checkout 的 `build/art-source/object_fps_pvp/characters/player/boxing_guard/version01/`。
 
-- 「架式＝`Punch_Jab` 第 0 幀＋`Idle_Loop` 的呼吸」這個配方，**只出現在這支腳本**。
+**腳本不進 repo**（使用者 2026-12-02 已定）：
+
+- 原話：對「怎麼烘只寫在腳本 `games/object_fps_pvp/animations-src/` 裡」，使用者回「不需要，直接給我修改好的fbx就可以。不要污染repo」。經主會話轉來。
+- 腳本放上面那個 art-source 資料夾（git 不追蹤），和 `.blend`、烘的紀錄放在一起。repo 不加 `animations-src/` 資料夾。
+- **卡片的理解**：「不要污染 repo」指的是烘的腳本，不是 FBX 本身。遊戲執行時要讀得到 FBX，所以 FBX 照下面的「放哪」進 repo、登記 catalog，和其他角色動畫一樣。理解不對時，使用者會再說。
+- 「架式＝`Punch_Jab` 第 0 幀＋`Idle_Loop` 的呼吸」這個配方，只在 art-source 的腳本與烘的紀錄裡。
 - 執行期（C++）與資料（animset、覆寫表）只看到「`idle` 是 `Armature|Boxing_Idle_Loop`」。這就是 Q2 的「不寫死在程式或組合規則」。
-- 腳本放進 repo 是卡片自判：讓配方能被審查、能重烘。
+
+**交付**：實作段烘好後，先用 SendUserFile 把 `boxing_guard.fbx` 直接交給使用者看。再照下面的「放哪」放進 `characters/player/animations/`、登記資產管理。
 
 **烘的內容**（全部在 UAL mannequin 的骨架上、UAL 的節點名）：
 
@@ -284,8 +290,8 @@ AK 現在借手槍的姿勢。等你在 Blender 做好 AK 的持槍姿勢交給�
 |---|---|---|
 | 烘好的 FBX | `assets/object_fps_pvp/characters/player/animations/boxing_guard.fbx` | 追蹤 |
 | catalog | `asset_catalog.json` 加 `{"id": "object_fps_pvp.model.player.boxing_guard", "type": "model", "path": "characters/player/animations/boxing_guard.fbx", "settings": {"meshes": false, "textures": false}}` | 追蹤 |
-| 出處 | `assets/object_fps_pvp/LICENSES/SOURCES.zh-Hant.md` 加一列（衍生自 UAL1，CC0；腳本路徑；Blender 版本；輸出 SHA-256）；`docs/object_fps_pvp/assets.zh-Hant.md` 照現有規則加一列 | 追蹤 |
-| `.blend` 與烘的紀錄（輸入與輸出的 SHA-256、Blender 版本、骨頭清單） | 主 checkout 的 `build/art-source/object_fps_pvp/characters/player/boxing_guard/version01/`。給使用者之後在 Blender 裡手調 | 不追蹤 |
+| 出處 | `assets/object_fps_pvp/LICENSES/SOURCES.zh-Hant.md` 加一列（衍生自 UAL1，CC0；在 Blender 烘出、原始檔與腳本在 art-source；Blender 版本；輸出 SHA-256）；`docs/object_fps_pvp/assets.zh-Hant.md` 照現有規則加一列 | 追蹤 |
+| 烘的腳本、`.blend` 與烘的紀錄（輸入與輸出的 SHA-256、Blender 版本、骨頭清單） | 主 checkout 的 `build/art-source/object_fps_pvp/characters/player/boxing_guard/version01/`。給使用者之後在 Blender 裡手調 | 不追蹤 |
 | 對齊的 probe 與輸出 | 主 checkout 的 `build/evidence/gyo2-tp-holding/bake/` | 不追蹤 |
 
 **進資產管理**：
@@ -436,7 +442,7 @@ AK 現在借手槍的姿勢。等你在 Blender 做好 AK 的持槍姿勢交給�
 
 1. 持握的組與垂手的權重，只從 `ActiveItem`、手上的武器、靜態資料與 tick 推出。不加複製或回滾狀態。
 2. Match 擺命中形狀與 Client 畫對手，用同一組輸入函式（`HeldChangeOf`、`HoldingOf`、`AnimationInputOf`）與同一個 `ComposeBody`。
-3. 執行期不分「烘的片段」與「原有的片段」。片段怎麼做出來的，只在 `animations-src/` 的腳本裡。
+3. 執行期不分「烘的片段」與「原有的片段」。片段怎麼做出來的，只在 art-source（repo 外）的腳本與烘的紀錄裡。
 4. 影響命中形狀的資料（片段、組、跨度）都進 `characterDigest`。
 
 **Revisit Conditions**：
@@ -456,7 +462,8 @@ AK 現在借手槍的姿勢。等你在 Blender 做好 AK 的持槍姿勢交給�
 ```text
 v8-arch-gyo2-tp-holding（一個 PR，開向 gyo2；#384 合併、gyo2 merge 進來後開工）
 ├─ 第 0 步｜Opus/medium｜下段｜merge origin/gyo2；對照 #384 合併後的名字；A/B 基準
-├─ 第 1 步｜Opus/high  ｜上段｜烘拳擊架式 FBX、catalog、出處；對齊 probe
+├─ 第 1 步｜Opus/high  ｜上段｜烘拳擊架式 FBX（腳本在 art-source）、對齊 probe；
+│                              FBX 用 SendUserFile 交使用者，再進 repo、catalog、出處
 ├─ 第 2 步｜Opus/high  ｜上段｜animset v2、third_person、片段池與多庫、組、characterDigest；讀檔與載入測試
 ├─ 第 3 步｜Opus/high  ｜上段｜AnimationInput／ResolveActions／ComposeBody；HeldChangeOf、HoldingOf；
 │                              Match 與 Client 接線；判命中與一致測試（兩個模式）
@@ -544,9 +551,11 @@ v8-arch-gyo2-tp-holding（一個 PR，開向 gyo2；#384 合併、gyo2 merge 進
 - 只跑這些，以及 find 落在改動範圍、或殺它的測試被改到的既有突變。
 - 完整重跑在合併前背景跑一次（實作段）。要用 Linux 主機時照 `-linux-hold-1202`，等使用者說可以。
 
-## 10. 要使用者決定的點（只列和研究、使用者決定不同的地方）
+## 10. 決策點（只列和研究、使用者決定不同的地方）：已定
 
-| # | 問題 | 選項 | 建議與理由 |
+**已定（使用者 2026-12-02，主會話轉來）**：P1～P4 都照建議選 A。原話：「#410 照建議」。
+
+| # | 問題 | 選項 | 建議與理由（已定：A） |
 |---|---|---|---|
 | **P1** | 研究 T1 列了「手寫的 additive 迴圈改用 `Model::ApplyAdditive`」，要在本批做嗎？ | **A** 本批不做。B 本批做，A/B 改成容許誤差比較 | **A**。兩者的數學不同（第 3.4 節）：射釘槍的命中形狀會微小改變，「只拿射釘槍時結果不變」就不能逐位元證明。它不是持握要的功能，留給需要逐骨遮罩的那一批 |
 | **P2** | `rules.body_action` 留不留？#397 修訂 7 寫「留不留是持握批的事」，研究寫「在 #397 修訂 7 一起定」，兩邊互相交給對方。它是使用者 11-30 定的（#397 A4、H1：「開槍時上半身播什麼寫在 `rules.body_action`」） | **A** 拿掉：上半身播什麼由覆寫表的 `shoot` 決定，`body_action` 沒有程式讀，只進 `rulesDigest`。B 留著（只有 `"shoot"`） | **A**。覆寫表已經取代它的用途，留著就是一個沒有作用、卻必填的欄。拿掉會改 `rulesDigest` 與 I1 的讀檔測試（第 9.4 節） |
@@ -556,7 +565,7 @@ v8-arch-gyo2-tp-holding（一個 PR，開向 gyo2；#384 合併、gyo2 merge 進
 **卡片自判**（照源碼與命名可答，不列決策點；核准時一起看）：
 
 - 覆寫表不能覆寫步態、跳、蹲、死亡（第 3.1 節）。
-- 烘的腳本放 `games/object_fps_pvp/animations-src/` 進 repo（第 3.6 節）。
+- ~~烘的腳本放 `games/object_fps_pvp/animations-src/` 進 repo~~：**使用者改判**（2026-12-02，原話「不需要，直接給我修改好的fbx就可以。不要污染repo」）。腳本放主 checkout 的 `build/art-source/`（git 不追蹤）；烘好的 FBX 先用 SendUserFile 交給使用者，再進 repo、登記 catalog。卡片的理解：「不要污染 repo」指腳本，不指 FBX（第 3.6 節）。
 - `weapon.json` 版本不升、animset 升 2。
 - 射釘槍的 `shot_seconds` 寫明。
 - 收拔重疊時照收槍。
@@ -572,6 +581,10 @@ v8-arch-gyo2-tp-holding（一個 PR，開向 gyo2；#384 合併、gyo2 merge 進
 - 付費拳擊動畫的授權能不能放公開 repo：使用者買的時候確認。
 
 ## 12. 動工前核准的清單
+
+**已核准**：使用者 2026-12-02 在主會話「#410 照建議」（P1～P4 都選 A），經主會話轉來。同時改判一件：烘的腳本不進 repo（「不需要，直接給我修改好的fbx就可以。不要污染repo」），第 3.6 節、第 10 節的卡片自判已照改。實作照舊等 #384 合併；Linux 照舊等使用者的話。
+
+核准時看的項目：
 
 1. 第 3.1 節：資料格式。animset version 2（17 個 role、基本組可省 `shoot`／`reload`）；`weapon.json` 的 `third_person`（能覆寫的 role、合起來的檢查）；出貨的三個檔。
 2. 第 3.3、3.4 節：垂手權重的算法、收槍優先；`lowered == 0` 不呼叫 `Blend`。
