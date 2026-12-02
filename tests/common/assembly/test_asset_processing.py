@@ -198,6 +198,13 @@ class AssetProcessingTests(unittest.TestCase):
         self.assertEqual(deployed["assets"][0], self.catalog["assets"][0], "format and settings stay as written")
         self.assertEqual((self.output / "catalog.json").read_text(), json.dumps(self.catalog),
                          "a catalog with only kept entries is copied as it is")
+        # Beside a processed entry the catalog is written again, and the kept entry still stays as written.
+        self.catalog["assets"][1]["format"] = "src"
+        deployed = self.run_assembly()
+        self.assertEqual(deployed["assets"][0], self.catalog["assets"][0])
+        self.assertEqual((self.output / "text/hello.src").read_bytes(), b"hello ")
+        self.assertEqual(deployed["assets"][1]["format"], "txt")
+        self.assertEqual((self.output / "text/plain.txt").read_text(), "PLAIN")
 
     def test_a_kept_result_is_cached_and_runs_again_when_its_source_changes(self):
         self.catalog["assets"][0]["settings"] = {"keep": True}
