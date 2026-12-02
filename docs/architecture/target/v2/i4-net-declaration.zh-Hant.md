@@ -1,6 +1,6 @@
 # 事前宣告：跟隨中的實體的藏起與新實體的上限（`v8-arch-gyo2-i4-net`）
 
-更新：2026-12-02（修訂 0）。Owner：net Module（GYO2 主會話開出的任務卡）。**狀態：動工前核准前（核准前不實作）**。作者 Opus 5.5／high（上段：net 的公開介面、複製協議的行為）。
+更新：2026-12-02（修訂 1：第 12 節 Q1–Q3 已定，三題都是 A）。Owner：net Module（GYO2 主會話開出的任務卡）。**狀態：動工前核准前（核准前不實作）**。作者 Opus 5.5／high（上段：net 的公開介面、複製協議的行為）。
 
 - 開卡：使用者 2026-12-02 在主會話：「先把能排的機制層排上去，這些都是要做了。」
 - 上層：背包 I4 統合（#413，`inventory-i4-integration-declaration.zh-Hant.md` 修訂 1，head `a703e440`）的 I4-net（統合裡的代號 `v8-arch-gyo2-inventory-i4-net`，本卡用 `v8-arch-gyo2-i4-net`，指同一批）。本份實作統合的契約 N1、N2，守 N3。I4 統合的動工前核准還沒給，但 Q1 已定（HANDOFF `v8-arch-gyo2-inventory-i4-q1-q3`）。
@@ -55,6 +55,7 @@
 | P9 | 一則結構更新＝一次 commit，每個編號一 tick 一個淨結果 | 使用者 Q-E（#393 修訂 7） | N2 延後＝這一 tick 沒有那個編號的 op |
 | P10 | 不改 `ItemIn` 的登記選項、不改協議版本以外的東西 | I4 統合 N3 | 第 6 節：兩項都不改 wire |
 | P11 | 不為誤用加守衛；測試保護機制，只測 net 這一層 | AGENTS §3、`-tests-protect-mechanism-by-layer` | 第 8 節 |
+| P12 | Q1–Q3 都是 A：`Hide` 三態、上限以位元組計、已在 Client 的實體改指的新實體不受上限 | 使用者「#415 照建議」（HANDOFF `v8-arch-gyo2-i4-net-q1-q3`） | 第 4.1、5.1、5.3 節；第 12 節 |
 
 ---
 
@@ -75,7 +76,7 @@
 
 ## 4. N1 設計：作者能藏跟隨中的實體
 
-### 4.1 `PeerVisibility` 的三態（Q1 建議 A）
+### 4.1 `PeerVisibility` 的三態（Q1 已定 A）
 
 每個實體對一個 Peer 有三種狀態：
 
@@ -115,7 +116,7 @@
 ### 5.1 開關
 
 - `NetEntry::SpawnBytesPerTick(bytes)`（預設 0＝不限），和 `ValueBytesPerTick` 同一張表、同一種寫法（`Replication.hpp:764`）。伺服器每個 Peer 每 tick 套用同一個數。
-- 單位：位元組（Q2 建議 A）。算的是那個實體的生成 op 的大小（編號、op、它全部的元件），和值的預算算法相同。
+- 單位：位元組（Q2 已定 A）。算的是那個實體的生成 op 的大小（編號、op、它全部的元件），和值的預算算法相同。
 
 ### 5.2 算哪些
 
@@ -129,7 +130,7 @@
 2. 候選的位元組合計不超過上限 → 全送（和現在相同，不做下面的事）。
 3. 超過 → 每個候選的分數＝累積的優先度（`PeerLedger::spawnWaiting`）＋權重（實體上的 `NetPriority::weight`，沒有時 1），由高到低、同分照編號，放進上限；**第一個一定放**（同值預算，保證每 tick 至少前進一個）。
 4. **先目標後來源**（P3）：一個候選若有跟隨的關係（或預設 `WithholdEntity` 的關係），它的每個目標要已在 Client 或這一 tick 已被選上，才算這一輪的候選；目標被選上後它才進來。這樣選上的位元組不會浪費在「選上了但因目標沒到而送不出」的實體。
-5. **例外（Q3 建議 A）**：已在 Client 的實體（在帳本裡）這一 tick 的關係指著一個新實體時，那個新實體不受上限、先算進用掉的位元組。否則已在的實體會因目標沒到被刪（跟隨或 `WithholdEntity`）、下一 tick 再生成。
+5. **例外（Q3 已定 A）**：已在 Client 的實體（在帳本裡）這一 tick 的關係指著一個新實體時，那個新實體不受上限、先算進用掉的位元組。否則已在的實體會因目標沒到被刪（跟隨或 `WithholdEntity`）、下一 tick 再生成。
 6. 沒選上的當成**這一 tick 看不到**，再算一次 `PeerView`（第二次只在超過上限時才算）。所以跟隨它的實體、指著它的關係來源都照原本的規則（不送、扣下），不會比它先到。
 7. 沒選上的分數存進 `spawnWaiting`（下一 tick 再加權重）；送出、或不再是候選（伺服器刪了、作者藏了、看不到了）就拿掉。
 
@@ -204,7 +205,7 @@
 | `[ns-first-always]` | 上限比一個實體小 | 每 tick 剛好生成一個 |
 | `[ns-priority]` | 權重 5 與 1 的兩群 | 權重大的先到；權重小的也在有限 tick 內到（累積） |
 | `[ns-holder-first]` | H 與 20 個跟隨 H 的件同一 tick 新出現，上限約 3 個；另一組用不跟隨、`WithholdEntity` 的關係 | 任何一幀 Client 上沒有「件在、H 不在」；上限用在送得出的實體上 |
-| `[ns-moved-into-new]` | 已在 Client 的 I 改跟隨這一 tick 新出現的 C，上限已滿 | C 同一 tick 到；Client 上 I 沒有被刪又生成（OnRemove／OnAdd 0）（Q3 選 A 時） |
+| `[ns-moved-into-new]` | 已在 Client 的 I 改跟隨這一 tick 新出現的 C，上限已滿 | C 同一 tick 到；Client 上 I 沒有被刪又生成（OnRemove／OnAdd 0） |
 | `[ns-unlimited-same]` | 同一個情境，上限 0 與改之前的程式 | 結構訊息位元組相同 |
 | `[ns-resync]` | Client 要求重送全部 | 重送照上限攤開，全部到齊 |
 | `[ns-gone-while-waiting]` | 等著的實體在送出前被伺服器刪掉、或被作者藏起 | 它從來沒到；`spawnWaiting` 沒有它；沒有對它送刪除 |
@@ -224,7 +225,7 @@
 - `ns-priority-not-accumulated`、`ns-weight-ignored` → `[ns-priority]` 殺。
 - `ns-target-order-ignored`：拿掉「先目標後來源」→ `[ns-holder-first]` 殺。
 - `ns-second-view-skipped`：不算第二次 `PeerView` → `[ns-holder-first]`（件比 H 先到）殺。
-- `ns-moved-into-new-capped`：拿掉第 5.3 節第 5 條的例外 → `[ns-moved-into-new]` 殺（Q3 選 A 時）。
+- `ns-moved-into-new-capped`：拿掉第 5.3 節第 5 條的例外 → `[ns-moved-into-new]` 殺。
 - `ns-waiting-not-cleared` → `[ns-gone-while-waiting]` 殺。
 
 重跑的既有突變：find 落在改動範圍的（`PeerView` 的建構、`ReplicateOut` 的結構迴圈與值預算）與殺它的測試被改的（`nr-follow-*`、`nt-vis-*`、`nt-budget-*`、`nt-priority-*`；實作時照 json 的 find 列出確切名單）。完整的 net 突變在 PR 合併前背景跑一次（D184），在 Linux 上跑時照第 10 節的 docker 規定。
@@ -275,33 +276,43 @@ I4-net（上段）
 
 ---
 
-## 12. 要使用者定的（A／B／C）
+## 12. 已定（Q1–Q3）
 
-**Q1 N1 的介面：作者怎麼說「藏」**（第 4.1 節）
+使用者 2026-12-02 在 side chat（「btw: 一件件來」）定，原話：「#415 照建議」。由主會話記錄（HANDOFF `v8-arch-gyo2-i4-net-q1-q3`，commit `5eda54a7`）。三題都是 A，理由照下面各表。這三題的決定不等於動工前核准；整份宣告由使用者在主會話核准後才動工。
+
+| 題 | 定的 | 比過、沒選的 |
+|---|---|---|
+| Q1 作者怎麼說「藏」 | A：`Hide` 改成三態（沒寫、給看、藏起）；兩種模式都有效，跟隨中的實體也能藏 | B 加新動詞、`Hide` 不動；C 照 replicon 用過濾元件 |
+| Q2 新實體上限的單位 | A：位元組，`SpawnBytesPerTick` | B 件數；C 位元組與件數兩個都給 |
+| Q3 已在 Client 的實體改指這一 tick 才出現的新實體 | A：那個新實體不受上限，同一 tick 送出 | B 硬守上限（多一對刪除與生成） |
+
+下面保留當時交使用者比的表（機制、取捨、證據）。
+
+**Q1 N1 的介面：作者怎麼說「藏」**（第 4.1 節）—— 已定 A
 
 | | 機制 | 取捨 |
 |---|---|---|
-| **A（建議）`Hide` 改成「藏起」，三態** | `PeerVisibility` 多 `hidden`；`Show`／`Hide` 後呼叫的贏；`Hide` 在兩種模式都有作用，跟隨中的實體也讀 `Hide` | 一個動詞補齊兩個不一致（第 1.1 節 (a)(b)）。改的是已核准的 `Hide` 的意思（白名單時多了「跟隨中的也藏」），但現在沒有任何呼叫者（第 4.3 節）。少的：沒有「回到沒寫」的動詞（遊戲每 tick 新建一份時用不到；要的話直接改欄位） |
+| **A（已定）`Hide` 改成「藏起」，三態** | `PeerVisibility` 多 `hidden`；`Show`／`Hide` 後呼叫的贏；`Hide` 在兩種模式都有作用，跟隨中的實體也讀 `Hide` | 一個動詞補齊兩個不一致（第 1.1 節 (a)(b)）。改的是已核准的 `Hide` 的意思（白名單時多了「跟隨中的也藏」），但現在沒有任何呼叫者（第 4.3 節）。少的：沒有「回到沒寫」的動詞（遊戲每 tick 新建一份時用不到；要的話直接改欄位） |
 | B 加一個新動詞（例：`Exclude`），`Hide` 不動 | `Hide` 照舊只改白名單（`everything` 時仍沒作用）；新的名單只負責「藏」 | 不改已核准的意思；但兩個「不要送」的動詞、`Hide` 在 `everything` 時沒作用的不一致留著 |
 | C 照 replicon 的過濾元件 | 被藏的實體自己帶一個元件（例：`HiddenFrom{peers}`），net 讀它 | 換掉 C-VIS1 的形（每個 Peer 一份 → 每個實體一份），作者的規則要寫在兩個地方；這一題用不到 |
 
 證據：`Replication.hpp:517-536`、`Replication.cpp:445`、`:505`；replicon `client_visibility.rs:15`、`:21`；lightyear `send.rs:197`。
 
-**Q2 N2 的單位**（第 5.1 節；統合把它交給本批，三家都沒有單獨的「新實體上限」，所以交使用者）
+**Q2 N2 的單位**（第 5.1 節；統合把它交給本批，三家都沒有單獨的「新實體上限」，所以交使用者）—— 已定 A
 
 | | 機制 | 取捨 |
 |---|---|---|
-| **A（建議）位元組** `SpawnBytesPerTick` | 生成 op 的大小合計 | 管的是流量（使用者原話「預算控制（流量）」）；和 `ValueBytesPerTick`、lightyear 的 token bucket、Unity 的包大小同一種單位；大的實體（玩家）和小的（子彈盒）照實際大小算。Client 上建實體的成本和件數成正比，件大小差不多時兩者接近 |
+| **A（已定）位元組** `SpawnBytesPerTick` | 生成 op 的大小合計 | 管的是流量（使用者原話「預算控制（流量）」）；和 `ValueBytesPerTick`、lightyear 的 token bucket、Unity 的包大小同一種單位；大的實體（玩家）和小的（子彈盒）照實際大小算。Client 上建實體的成本和件數成正比，件大小差不多時兩者接近 |
 | B 件數 `SpawnsPerTick` | 生成的實體個數 | 直接對應「每 tick 翻出 N 件」與 Client 建實體的成本；大小差很多的實體一樣算一個，流量不準 |
 | C 兩個都給 | 先碰到哪個就停 | 兩種成本都管（Unity 也有位元組與 `MaxSendChunks` 兩種）；多一個開關、多一組測試與突變 |
 
 證據：`Replication.cpp:781`、`:916-950`；Unity `GhostSendSystem.cs:200`、`:275`；lightyear `priority_manager.rs:21-22`；replicon `server.rs:1326-1327`。
 
-**Q3 已在 Client 的實體改指一個「這一 tick 新出現、但被上限擋下」的實體時**（第 5.3 節第 5 條）
+**Q3 已在 Client 的實體改指一個「這一 tick 新出現、但被上限擋下」的實體時**（第 5.3 節第 5 條）—— 已定 A
 
 | | 機制 | 取捨 |
 |---|---|---|
-| **A（建議）那個新實體不受上限** | 先算進用掉的位元組，同一 tick 送 | 上限不會讓已在 Client 的東西被刪又生成（OnRemove／OnAdd、K3 的 `Exited`／`Entered`）；那一 tick 可能超過上限（超出量＝已在的實體改指的新實體，第 5.6 節） |
+| **A（已定）那個新實體不受上限** | 先算進用掉的位元組，同一 tick 送 | 上限不會讓已在 Client 的東西被刪又生成（OnRemove／OnAdd、K3 的 `Exited`／`Entered`）；那一 tick 可能超過上限（超出量＝已在的實體改指的新實體，第 5.6 節） |
 | B 照上限 | 新實體等；已在的實體因目標不在被刪（跟隨或 `WithholdEntity`），下一 tick 再生成 | 上限是硬的；但多一對刪除與生成，例：把口袋裡的件放進剛出現的背包 |
 
 證據：`Replication.cpp:448-473`（目標不在時跟隨的實體不送）；#393 第 6.4 節、Q-A2 (a″)。
@@ -319,4 +330,7 @@ I4-net（上段）
 
 ## 13. 檢查與核准
 
-- 修訂 0（本稿）：照卡片寫。敵對式檢查還沒做；要不要做、在核准前還是實作第 1 步前做，由主會話與使用者定。
+- 修訂 0：照卡片寫。
+- 修訂 1（本稿）：第 12 節 Q1–Q3 移到「已定」（三題都是 A，使用者「#415 照建議」，HANDOFF `v8-arch-gyo2-i4-net-q1-q3`）；第 4.1、5.1、5.3、8.2、8.3 節的「建議」「選 A 時」改成已定。設計內容沒變。
+- 敵對式檢查還沒做；要不要做、在核准前還是實作第 1 步前做，由主會話與使用者定。
+- **動工前核准：還沒給**（整份由使用者在主會話核准）。
