@@ -77,8 +77,8 @@
     "asset AS-11"
    ],
    "file": "engine/modules/world_asset/include/engine/world_asset/AssetRequests.hpp",
-   "find": "\nprivate:\n    friend struct Detail::AssetAccess;\n    explicit AssetRequests(",
-   "replace": "\n    template <class T>\n    int State(const Asset::Handle<T>&) const { return 0; }\n\nprivate:\n    friend struct Detail::AssetAccess;\n    explicit AssetRequests(",
+   "find": "\nprivate:\n    friend struct Detail::AssetAccess;\n    AssetRequests(",
+   "replace": "\n    template <class T>\n    int State(const Asset::Handle<T>&) const { return 0; }\n\nprivate:\n    friend struct Detail::AssetAccess;\n    AssetRequests(",
    "target": "gyo_world_asset_tests",
    "expect": "variant\\ REQUESTS_STATE\\ compiled",
    "expect_build_failure": true
@@ -90,8 +90,8 @@
     "asset AS-11"
    ],
    "file": "engine/modules/world_asset/include/engine/world_asset/AssetRequests.hpp",
-   "find": "\nprivate:\n    friend struct Detail::AssetAccess;\n    explicit AssetRequests(",
-   "replace": "\n    Asset::AssetStore& Store() const { return *store_; }\n\nprivate:\n    friend struct Detail::AssetAccess;\n    explicit AssetRequests(",
+   "find": "\nprivate:\n    friend struct Detail::AssetAccess;\n    AssetRequests(",
+   "replace": "\n    Asset::AssetStore& Store() const { return *store_; }\n\nprivate:\n    friend struct Detail::AssetAccess;\n    AssetRequests(",
    "target": "gyo_world_asset_tests",
    "expect": "variant\\ REQUESTS_STORE\\ compiled",
    "expect_build_failure": true
@@ -143,8 +143,8 @@
     "asset AS-10 (a)"
    ],
    "file": "engine/modules/world_asset/include/engine/world_asset/AssetView.hpp",
-   "find": "private:\n    friend struct Detail::AssetAccess;\n    explicit AssetView(",
-   "replace": "    friend struct Detail::AssetAccess;\n    explicit AssetView(",
+   "find": "private:\n    friend struct Detail::AssetAccess;\n    AssetView(",
+   "replace": "    friend struct Detail::AssetAccess;\n    AssetView(",
    "target": "gyo_world_asset_tests",
    "expect": "variant\\ VIEW_CONSTRUCT\\ compiled",
    "expect_build_failure": true
@@ -156,8 +156,8 @@
     "asset AS-1"
    ],
    "file": "engine/modules/world_asset/src/WorldAssetModule.cpp",
-   "find": "    setup.OnDestroy([&store] { store.Shutdown(Asset::AssetShutdown::Discard); });\n}\n\nvoid WorldAssetModule::Build(Orchestration::WorldSetup& setup) {\n    const WorldAssetOptions& options = OptionsOf(setup.Options<WorldAssetOptions>());\n    Kernel::Registrar& r = setup.Registrar();\n    r.Resource<AssetRequests>({.name = \"AssetRequests\"});\n    r.Resource<AssetView>({.name = \"AssetView\"});\n    r.AddSystem<&ApplyAssets>(Mounted(\"ApplyAssets\", options.applySchedule, options.applyStage));\n\n    // A World's start (5.6): maintenance first, so a DropOldFirst replacement's old World's drops are taken\n    // before anything here requests, then the view. Requests made later in the prepare functions, beforeSwap or\n    // game initialization hit what is loaded; new ones enter the view at the next apply point (G-3).\n    Asset::AssetStore* store = store_.get();\n",
-   "replace": "    setup.OnDestroy([&store] { store.Shutdown(Asset::AssetShutdown::Discard); });\n    setup.Buffer().Create<std::vector<Asset::CatalogEntry>>(entries);\n    setup.Buffer().Create<AssetOptions>(options);\n}\n\nvoid WorldAssetModule::Build(Orchestration::WorldSetup& setup) {\n    const WorldAssetOptions& options = OptionsOf(setup.Options<WorldAssetOptions>());\n    Kernel::Registrar& r = setup.Registrar();\n    r.Resource<AssetRequests>({.name = \"AssetRequests\"});\n    r.Resource<AssetView>({.name = \"AssetView\"});\n    r.AddSystem<&ApplyAssets>(Mounted(\"ApplyAssets\", options.applySchedule, options.applyStage));\n\n    // A World's start (5.6): maintenance first, so a DropOldFirst replacement's old World's drops are taken\n    // before anything here requests, then the view. Requests made later in the prepare functions, beforeSwap or\n    // game initialization hit what is loaded; new ones enter the view at the next apply point (G-3).\n    const auto* keptEntries = std::as_const(setup.ProductBuffer()).Find<std::vector<Asset::CatalogEntry>>();\n    const auto* keptOptions = std::as_const(setup.ProductBuffer()).Find<AssetOptions>();\n    static std::vector<std::shared_ptr<Asset::AssetStore>> perWorld;\n    perWorld.push_back(std::make_shared<Asset::AssetStore>(std::span<const Asset::CatalogEntry>(*keptEntries),\n                                                           StoreOptionsOf(*keptOptions), keptOptions->executor));\n    (void)perWorld.back()->Loaders().Register<Asset::TextLoader>();\n    Asset::AssetStore* store = perWorld.back().get();\n",
+   "find": "    setup.OnDestroy([&store] { store.Shutdown(Asset::AssetShutdown::Discard); });\n}\n\nvoid WorldAssetModule::Build(Orchestration::WorldSetup& setup) {\n    const WorldAssetOptions& options = OptionsOf(setup.Options<WorldAssetOptions>());\n    Kernel::Registrar& r = setup.Registrar();\n    r.Resource<AssetRequests>({.name = \"AssetRequests\"});\n    r.Resource<AssetView>({.name = \"AssetView\"});\n    r.Message<AssetModified>({.name = \"AssetModified\"});\n    r.AddSystem<&ApplyAssets>(Mounted(\"ApplyAssets\", options.applySchedule, options.applyStage));\n\n    // A World's start (5.6): maintenance first, so a DropOldFirst replacement's old World's drops are taken\n    // before anything here requests, then the view. Requests made later in the prepare functions, beforeSwap or\n    // game initialization hit what is loaded; new ones enter the view at the next apply point (G-3).\n    Asset::AssetStore* store = store_.get();\n",
+   "replace": "    setup.OnDestroy([&store] { store.Shutdown(Asset::AssetShutdown::Discard); });\n    setup.Buffer().Create<std::vector<Asset::CatalogEntry>>(entries);\n    setup.Buffer().Create<AssetOptions>(options);\n}\n\nvoid WorldAssetModule::Build(Orchestration::WorldSetup& setup) {\n    const WorldAssetOptions& options = OptionsOf(setup.Options<WorldAssetOptions>());\n    Kernel::Registrar& r = setup.Registrar();\n    r.Resource<AssetRequests>({.name = \"AssetRequests\"});\n    r.Resource<AssetView>({.name = \"AssetView\"});\n    r.Message<AssetModified>({.name = \"AssetModified\"});\n    r.AddSystem<&ApplyAssets>(Mounted(\"ApplyAssets\", options.applySchedule, options.applyStage));\n\n    // A World's start (5.6): maintenance first, so a DropOldFirst replacement's old World's drops are taken\n    // before anything here requests, then the view. Requests made later in the prepare functions, beforeSwap or\n    // game initialization hit what is loaded; new ones enter the view at the next apply point (G-3).\n    const auto* keptEntries = std::as_const(setup.ProductBuffer()).Find<std::vector<Asset::CatalogEntry>>();\n    const auto* keptOptions = std::as_const(setup.ProductBuffer()).Find<AssetOptions>();\n    static std::vector<std::shared_ptr<Asset::AssetStore>> perWorld;\n    perWorld.push_back(std::make_shared<Asset::AssetStore>(std::span<const Asset::CatalogEntry>(*keptEntries),\n                                                           StoreOptionsOf(*keptOptions), keptOptions->executor));\n    (void)perWorld.back()->Loaders().Register<Asset::TextLoader>();\n    Asset::AssetStore* store = perWorld.back().get();\n",
    "target": "gyo_world_asset_tests",
    "cases": "scenario: two Worlds of a Product share one store*",
    "expect": "\\[aw\\-one\\-store\\-shared\\]"
@@ -169,8 +169,8 @@
     "asset-declaration 5.6"
    ],
    "file": "engine/modules/world_asset/src/WorldAssetModule.cpp",
-   "find": "        store->Pump();\n        world.SetResource(Detail::AssetAccess::MakeRequests(*store));",
-   "replace": "        world.SetResource(Detail::AssetAccess::MakeRequests(*store));",
+   "find": "        store->Pump();\n        world.SetResource(Detail::AssetAccess::MakeRequests(*store, watcher));",
+   "replace": "        world.SetResource(Detail::AssetAccess::MakeRequests(*store, watcher));",
    "target": "gyo_world_asset_tests",
    "cases": "scenario: generate*",
    "expect": "\\[aw\\-drop\\-old\\-reread\\]"
@@ -182,8 +182,8 @@
     "asset-declaration 5.6"
    ],
    "file": "engine/modules/world_asset/src/WorldAssetModule.cpp",
-   "find": "    Asset::AssetStore& store = Detail::AssetAccess::Store(*requests);\n    store.Pump();",
-   "replace": "    Asset::AssetStore& store = Detail::AssetAccess::Store(*requests);",
+   "find": "    if (Detail::AssetWatcher* watcher = Detail::AssetAccess::Watcher(*requests)) watcher->Apply(store);\n    store.Pump();",
+   "replace": "    if (Detail::AssetWatcher* watcher = Detail::AssetAccess::Watcher(*requests)) watcher->Apply(store);",
    "target": "gyo_world_asset_tests",
    "cases": "scenario: generate*",
    "expect": "\\[aw\\-unwanted\\-removed\\]"

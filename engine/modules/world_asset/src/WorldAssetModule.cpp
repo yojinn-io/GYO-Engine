@@ -12,6 +12,8 @@
 #include "engine/kernel/World.hpp"
 
 #include "AssetAccess.hpp"
+#include "AssetWatcher.hpp"
+#include "engine/world_asset/AssetModified.hpp"
 
 namespace GYO::Engine::WorldAsset {
 
@@ -24,19 +26,28 @@ const WorldAssetOptions& OptionsOf(const WorldAssetOptions* given) {
     return given != nullptr ? *given : defaults;
 }
 
-// The apply point (5.6): the store's maintenance, then the view, pulled again only when the store's version is
-// not the one the view was pulled at. A view that is gone (an author replaced or removed it) is built again; it
-// is in place from the next sync point of the frame on. With no AssetRequests there is no store to reach.
-SystemResult ApplyAssets(Kernel::Res<AssetRequests> requests, Kernel::ResMut<AssetView> view, Kernel::Commands commands) {
+// The apply point (5.6): the content watch's changes become reloads (render-pipeline declaration 20: only here,
+// so a reload starts at an apply point whenever the OS reported it), the store's maintenance, then the view, pulled
+// again only when the store's version is not the one the view was pulled at. A pulled view lists the ids a reload
+// replaced since the previous one, sent as AssetModified in the same (id) order; an apply point that pulls nothing
+// clears that list. A view that is gone (an author replaced or removed it) is built again; it is in place from the
+// next sync point of the frame on. With no AssetRequests there is no store to reach.
+SystemResult ApplyAssets(Kernel::Res<AssetRequests> requests, Kernel::ResMut<AssetView> view, Kernel::Commands commands,
+                         Kernel::MessageWriter<AssetModified> modified) {
     if (!requests.Present()) return {};
     Asset::AssetStore& store = Detail::AssetAccess::Store(*requests);
+    if (Detail::AssetWatcher* watcher = Detail::AssetAccess::Watcher(*requests)) watcher->Apply(store);
     store.Pump();
     if (!view.Present()) {
         commands.SetResource(Detail::AssetAccess::MakeView(store.Snapshot()));
         return {};
     }
     if (auto pulled = store.PullIfChanged(Detail::AssetAccess::Version(view.Read()))) {
-        view.Get() = Detail::AssetAccess::MakeView(std::move(*pulled));
+        AssetView next = Detail::AssetAccess::MakeView(std::move(*pulled), view.Read());
+        for (const Asset::AssetId& id : next.Modified()) modified.Send(AssetModified{id});
+        view.Get() = std::move(next);
+    } else if (!view.Read().Modified().empty()) {
+        Detail::AssetAccess::ClearModified(view.Get());
     }
     return {};
 }
@@ -62,6 +73,9 @@ Asset::AssetStoreOptions StoreOptionsOf(const AssetOptions& options) {
 
 } // namespace
 
+WorldAssetModule::WorldAssetModule() = default;
+WorldAssetModule::~WorldAssetModule() = default;
+
 void WorldAssetModule::Configure(Orchestration::ProductSetup& setup) {
     const AssetOptions* given = setup.Options<AssetOptions>();
     const AssetOptions options = given != nullptr ? *given : AssetOptions{};
@@ -85,8 +99,12 @@ void WorldAssetModule::Configure(Orchestration::ProductSetup& setup) {
     store_ = std::make_unique<Asset::AssetStore>(std::span<const Asset::CatalogEntry>(entries), StoreOptionsOf(options),
                                                  options.executor);
     Asset::AssetStore& store = *store_;
+    watcher_ = std::make_unique<Detail::AssetWatcher>(std::span<const Asset::CatalogEntry>(entries));
+    watcher_->Open(options.contentRoot, options.watch);
+    Detail::AssetWatcher& watcher = *watcher_;
     setup.Buffer().Create<Asset::AssetLoaderRegistry>(store.Loaders());
     setup.Buffer().Create<Asset::AssetStoreDiagnostics>(store.Diagnostics());
+    setup.Buffer().Create<AssetWatchDiagnostics>(watcher);
     if (auto registered = store.Loaders().Register<Asset::TextLoader>(); !registered) {
         setup.Report("WA-E2", "registering the text loader failed: " +
                                   std::string(Asset::ToString(registered.error().code)) + ": " + registered.error().message);
@@ -101,15 +119,17 @@ void WorldAssetModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Registrar& r = setup.Registrar();
     r.Resource<AssetRequests>({.name = "AssetRequests"});
     r.Resource<AssetView>({.name = "AssetView"});
+    r.Message<AssetModified>({.name = "AssetModified"});
     r.AddSystem<&ApplyAssets>(Mounted("ApplyAssets", options.applySchedule, options.applyStage));
 
     // A World's start (5.6): maintenance first, so a DropOldFirst replacement's old World's drops are taken
     // before anything here requests, then the view. Requests made later in the prepare functions, beforeSwap or
     // game initialization hit what is loaded; new ones enter the view at the next apply point (G-3).
     Asset::AssetStore* store = store_.get();
-    setup.Prepare([store](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
+    Detail::AssetWatcher* watcher = watcher_.get();
+    setup.Prepare([store, watcher](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         store->Pump();
-        world.SetResource(Detail::AssetAccess::MakeRequests(*store));
+        world.SetResource(Detail::AssetAccess::MakeRequests(*store, watcher));
         world.SetResource(Detail::AssetAccess::MakeView(store->Snapshot()));
         return {};
     });

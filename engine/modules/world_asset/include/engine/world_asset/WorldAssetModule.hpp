@@ -19,6 +19,7 @@
 // The kernel and the orchestration layer know nothing of asset (RC-AS5): the World sees results through its own
 // apply System, not through an exchange function.
 
+#include "engine/world_asset/AssetWatch.hpp"
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -34,6 +35,10 @@
 #include "engine/world_asset/AssetView.hpp"
 
 namespace GYO::Engine::WorldAsset {
+
+namespace Detail {
+class AssetWatcher;
+} // namespace Detail
 
 // The store's settings, given when it is made (decision 13; Bevy's AssetPlugin { file_path, ... }):
 // ProductDescription::options. None given: these defaults.
@@ -51,6 +56,9 @@ struct AssetOptions final {
     // threads' WorkerPool behind WorkerPoolExecutor (WorkerPoolExecutor.hpp), or gives any other AssetExecutor. Null: no executor, and every request that needs a job is
     // Failed(NoExecutor) (E2, not a startup error: world_asset is carried by default).
     Asset::AssetExecutor* executor = nullptr;
+    // Watching the content root for changed files and reloading them (render-pipeline declaration 20; off by
+    // default; nothing to watch without GYO_FILE_WATCH: AssetWatch.hpp).
+    AssetWatchOptions watch;
 };
 
 // Where ApplyAssets is mounted in one World (WorldDescription::options; none given: the default skeleton's
@@ -62,7 +70,8 @@ struct WorldAssetOptions final {
 
 class WorldAssetModule final : public Orchestration::Module {
 public:
-    WorldAssetModule() = default;
+    WorldAssetModule();
+    ~WorldAssetModule() override;
 
     void Configure(Orchestration::ProductSetup& setup) override;
     void Build(Orchestration::WorldSetup& setup) override;
@@ -71,6 +80,8 @@ private:
     // The Product's store, made in Configure. The unit outlives the Product's buffer (O-15: units go last), so
     // the registry and the diagnostics there never outlive it; OnDestroy has stopped it before then.
     std::unique_ptr<Asset::AssetStore> store_;
+    // The Product's content watch, made with the store; stopped before the store shuts down.
+    std::unique_ptr<Detail::AssetWatcher> watcher_;
 };
 
 } // namespace GYO::Engine::WorldAsset

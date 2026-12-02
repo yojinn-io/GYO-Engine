@@ -90,7 +90,8 @@ struct Extracted2dItems final {
     std::vector<Extracted2dItem> items;
 };
 
-// The key of an image's texture: an asset (its id and life: a reloaded asset is a new picture) or an image the author
+// The key of an image's texture: an asset (its id, life and revision: an asset requested again or reloaded is a new
+// picture, render-pipeline declaration 20, RD-6) or an image the author
 // holds (its address, the image kept alive by RenderImages while it has a texture), with the filter and the format it
 // is sampled with (a material's texture, MaterialTexture::format; Rgba8Unorm for the 2D pipelines): one picture sampled
 // both as stored and decoded is two textures (SDL_GPU 3.4 has no view of another format, render-pipeline declaration
@@ -98,6 +99,7 @@ struct Extracted2dItems final {
 struct ImageKey final {
     std::string asset;
     std::uint64_t life = 0;
+    std::uint64_t revision = 0;
     const Image::ImageData* held = nullptr;
     TextureFilter filter = TextureFilter::Linear;
     TextureFormat format = TextureFormat::Rgba8Unorm;

@@ -26,12 +26,14 @@
 
 namespace GYO::Engine::Render {
 
-// Which game shader a loaded id stands for (as RenderImages' ImageKey): an asset by its id and life (a Handle's and a
-// material file's reference to one asset value key alike, AssetView::Life; a reloaded asset is a new life: a new id),
-// or a shader the author holds by its address (asset empty).
+// Which game shader a loaded id stands for (as RenderImages' ImageKey): an asset by its id, life and revision (a
+// Handle's and a material file's reference to one asset value key alike, AssetView::Life and AssetView::Revision; an
+// asset requested again or reloaded is a new value: a new id, render-pipeline declaration 20, RD-19), or a shader the
+// author holds by its address (asset empty).
 struct ShaderKey final {
     std::string asset;
     std::uint64_t life = 0;
+    std::uint64_t revision = 0;
     const ShaderData* held = nullptr;
 
     friend auto operator<=>(const ShaderKey&, const ShaderKey&) = default;
