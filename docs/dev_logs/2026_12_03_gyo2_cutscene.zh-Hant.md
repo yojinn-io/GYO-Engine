@@ -40,4 +40,29 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - **測試**：`tests/common/world_timeline/WorldTimelineTests.cpp`（10 案；Product 用 world_time 的 ManualDelta 每幀 1/16 秒——預設固定步長 1/64 秒、每幀最多 5 步，每幀 0.25 秒會被截成 0.078 秒，第一次寫錯就是這樣）。`World::Insert` 不給 initial value，測試自己插 `TimelineStatus`、`GlobalTransform`。熱重載只用換 `shared_ptr` 驗（同一條路；asset 的 `Revision` 那一半沒有用真的重載驗）。
 - **突變**：`wtl-` 11 條，11／11 killed（`wtl-runs-while-paused` 第一次是 wrong_failure：前一行的 `REQUIRE` 先擋下，expect 改指那一行）。
 
-（驗證、審查的結果在下面補。）
+## 批 5：`model-node-track`（Q4 B）
+
+- **做了什麼**：膠水 Module `engine/modules/timeline_model`（`GYO::TimelineModel`，`default=no`，依賴 `world_timeline`、`model`、`world_asset`、`transform`）。種類 `model.node` 的片段軌：名字和 `binding` 相同的節點，用片段的 clip 在片段內的時刻擺好，取模型空間的姿勢寫進綁定實體的 `Transform`。System 掛在 `kTimelineSet`、`AdvanceTimelines` 之後。
+- **卡片自己判的**（交合併前核准）：
+  1. 節點用 `binding` 的名字找（宣告沒寫節點怎麼指定）。`Segment` 不加欄位、格式不動；代價是 Blender 裡相機物件的名字要等於綁定名。
+  2. 模型空間用 TRS 一層層組（均勻縮放精確），不從矩陣分解：Math 沒有分解函式，model 的公開介面不碰（宣告第 8 節）。
+  3. 測試用 model 既有的合約檔 `skinned_bar.fbx`（Blender 做的）的骨頭 `Upper`，不另做相機的 FBX；相機軸向的慣例（FBX 相機看哪個方向）留給產品批在實機看。
+- **測試**：`tests/common/world_timeline/TimelineModelTests.cpp`（經 world_asset 載入 FBX 與一份 timeline asset：timeline 的 Handle 在載入前不前進；節點的位置與三個軸和 `ComputeModelSpace` 相同；沒有的片段是那條軌的 issue）。
+
+## 設計審查與修正
+
+- 審查（Opus／high，唯讀，批 1～4）：blocker 1／should 3／nit 5。報告在主 checkout `build/evidence/v8-arch-gyo2-cutscene/design-review-batches-1-4.md`，處理對照在 [合併前核准頁](../architecture/target/v2/cutscene-merge-approval.zh-Hant.md) 第 4 節。
+- DR-1（blocker）：換掉 timeline 時 `LeaveAll` 解參照舊的 raw pointer——作者的 `shared_ptr` 被換掉就釋放，是 use-after-free（照程式邏輯判，沒用 ASan 重現）。我自己寫的測試「another value of the timeline keeps the time」就走這條路卻沒抓到。改成在播的片段記（軌、片段）索引、舊位址只比較、另握作者的 `shared_ptr`。
+- DR-2～DR-4、DR-5～DR-8 照改；DR-9 不改，搬家條件轉主會話記。
+- **規則對照**：DR-1、DR-2 沒有該抓到它們的既有規則（DR-1 是實作的錯，DR-2 是宣告第 5.6 節沒寫 Loop 的情形），實際由設計審查抓到。
+
+## 驗證
+
+- **本機**（macOS 26.7.1，x86_64，`test` preset）：
+  - `1bac9ecaa`（批 1～4）：完整建置無警告（`_deps` 以外），`ctest -L "cpu|shader"` 288／288 通過。
+  - 審查修正＋批 5（目前的工作樹，提交前）：完整建置，`ctest -L "cpu|shader"` 289／289 通過（多的一個是 `timeline_model.module`）。
+- **突變**（本機，D184：本線新加的、find 在改動範圍的、殺它的測試被改的）：audio 3／3（`au-offset-*` 2、`au-loop-flag-dropped`）；model 15／15（find 搬到 `Keyframes.hpp`）；timeline 19／19（`tl-` 14、`tc-` 5，審查修正後重跑一次）；world_timeline 15／15（`wtl-` 12、`tm-` 3，審查修正後重跑）。wrong_failure 三次（`wtl-runs-while-paused`、`tm-no-parent-chain`、`tm-clip-time-ignores-offset`）都是 expect 指到沒失敗的那一行；實際在前一行失敗，改指那一行後 killed。整條線合併前的完整重跑（改動檔案上的既有突變）還沒跑。
+- **Linux**：沒有跑（本線都是 `cpu` 測試，沒有 Linux 專屬的程式；宣告第 10 節的 docker 只在要先跑完整突變時用）。
+- **L1 三平台**：還沒跑（draft PR 不自動跑，要手動 dispatch）。
+- **沒驗的**：asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
+

@@ -22,3 +22,29 @@ function(gyo_expect_world_timeline_links)
         GYO::Transform GYO::WorldAsset GYO::WorldTime)
 endfunction()
 cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_world_timeline_links)
+
+# timeline_model through world_asset: the model Module's contract FBX and a gyo.timeline asset as content, loaded by
+# their loaders (gyo_timeline_model_tests).
+add_executable(gyo_timeline_model_tests TimelineModelTests.cpp)
+target_link_libraries(gyo_timeline_model_tests PRIVATE GYO::TimelineModel GYO::WorldTimeline GYO::Timeline GYO::Model
+    GYO::WorldTime GYO::WorldAsset GYO::Transform GYO::Camera GYO::EntityIds gyo_test_support doctest::doctest)
+target_include_directories(gyo_timeline_model_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tests/common/asset"
+    "${GYO_REPOSITORY_ROOT}/tests/common/world_asset")
+target_compile_definitions(gyo_timeline_model_tests PRIVATE GYO_ASSET_TEST_BINARY_DIR="${CMAKE_CURRENT_BINARY_DIR}"
+    GYO_MODEL_CONTRACT_DIR="${GYO_REPOSITORY_ROOT}/tests/common/model/contract")
+if(MSVC)
+    target_compile_options(gyo_timeline_model_tests PRIVATE /W4 /permissive-)
+    target_compile_definitions(gyo_timeline_model_tests PRIVATE NOMINMAX)
+else()
+    target_compile_options(gyo_timeline_model_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME timeline_model.module COMMAND gyo_timeline_model_tests "--test-case=timeline_model:*")
+set_tests_properties(timeline_model.module PROPERTIES LABELS "cpu" TIMEOUT 60
+    FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+
+# timeline_model links world_timeline, model, world_asset, transform and the layers below, nothing else.
+function(gyo_expect_timeline_model_links)
+    gyo_expect_links(gyo_timeline_model GYO::Base GYO::Kernel GYO::Math GYO::Model GYO::Orchestration GYO::Transform
+        GYO::WorldAsset GYO::WorldTimeline)
+endfunction()
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_timeline_model_links)

@@ -19,7 +19,7 @@
 - [text.zh-Hant.md](text.zh-Hant.md)：text Module（`engine/modules/text`）——字型的資料契約 `"font"`、FreeType／HarfBuzz／libunibreak 三個 adapter、Design Invariants TX-1～TX-10 與 Replacement Criteria、使用的一方要照做的四件（CCR-14～16）、授權告示的義務（`v8-arch-gyo2-sdl-t`，最終文字在合併前核准定稿）。
 - [logging.zh-Hant.md](logging.zh-Hant.md)：日誌（`engine/modules/logging`、`engine/modules/world_logging`）——入口 ①②③④⑥、E0 的致命路徑、JSON lines 資料契約、Design Invariants LG-1～LG-11（LG-9 退役）與 Replacement Criteria。trace 是另一個 Module（下一列）。
 - [trace.zh-Hant.md](trace.zh-Hant.md)：trace（Base 的門面 `Trace.hpp`、`engine/modules/trace`）——每執行緒的段堆疊、父子、計時、路徑，經日誌寫出；Kernel 與編排層發的段；Design Invariants TR-1～TR-7 與 Replacement Criteria（最終文字在 `v8-arch-gyo2-trace` 的合併前核准定稿）。
-- [timeline.zh-Hant.md](timeline.zh-Hant.md)：時間軸 Module（`engine/modules/timeline`）——曲線軌、片段軌與標記的純資料、`Validate`、取樣與播放頭（`Advance`、`Seek`、`Skip`）、Data Contract `gyo.timeline` v1 與 loader；World 端 `world_timeline`（播放器、綁定、種類的登記口與 6 個內建種類、標記／結束／片段的 Message）；key 搜尋與事件越過和 model 共用 `engine/math/scalar/Keyframes.hpp`；Design Invariants TL-1～TL-5（`v8-arch-gyo2-cutscene`，草稿，最終文字在合併前核准定稿）。
+- [timeline.zh-Hant.md](timeline.zh-Hant.md)：時間軸 Module（`engine/modules/timeline`）——曲線軌、片段軌與標記的純資料、`Validate`、取樣與播放頭（`Advance`、`Seek`、`Skip`）、Data Contract `gyo.timeline` v1 與 loader；World 端 `world_timeline`（播放器、綁定、種類的登記口與 6 個內建種類、標記／結束／片段的 Message）與膠水 `timeline_model`（片段軌跟著 model 的節點）；key 搜尋與事件越過和 model 共用 `engine/math/scalar/Keyframes.hpp`；Design Invariants TL-1～TL-5（`v8-arch-gyo2-cutscene`，草稿，最終文字在合併前核准定稿）。
 - [world-inspection.zh-Hant.md](world-inspection.zh-Hant.md)：維修通道（`engine/modules/world_inspection`）——作者選用，只讀 Kernel 的公開讀取面，把登記表與 World 的計數一筆一件事寫成日誌紀錄；Data Contract（`contract` 1）、Design Invariants WI-1～WI-6 與 Replacement Criteria（草稿，最終文字在 `v8-arch-gyo2-maintenance-channel-module` 的合併前核准定稿）。
 - [asset.zh-Hant.md](asset.zh-Hant.md)：資產（`engine/modules/asset`、`engine/modules/world_asset`）——id、catalog 的 Data Contract（格式、Version、Validation Rule (A)(B)）、World 外的 `AssetStore`（照 Bevy 的演算法）、每個 World 的 `AssetRequests` 與 `AssetView`、狀態與就緒查詢、錯誤與件數、雜湊函式；Design Invariants AS-1～AS-13 與 Replacement Criteria（`v8-arch-gyo2-asset`，取代 `target/assets.zh-Hant.md`；最終文字使用者 2026-11-23 合併前核准）。
 - [state-machine.zh-Hant.md](state-machine.zh-Hant.md)：狀態機 Module（`engine/modules/state_machine`）——名字表、封閉的型別、要求、套用的 System、子狀態、條件的 Design Invariants 與寫法。
@@ -72,6 +72,7 @@
 - [logging-declaration.zh-Hant.md](logging-declaration.zh-Hant.md)：`v8-arch-gyo2-logging` 的事前宣告（第 6 組：日誌機制；修訂 1，使用者 2026-11-20 動工前核准「照建議，全部核准」；修訂 2 記日誌後退出、不去重；修訂 3 異常分級之後的改寫、日誌和 trace 分成兩個 Module）。
 - [logging-merge-approval.zh-Hant.md](logging-merge-approval.zh-Hant.md)：`v8-arch-gyo2-logging` 的合併前核准頁。
 - [trace-declaration.zh-Hant.md](trace-declaration.zh-Hant.md)：`v8-arch-gyo2-trace` 的事前宣告（修訂 1，使用者 2026-11-21 動工前核准「照建議，全部核准」）。
+- [cutscene-merge-approval.zh-Hant.md](cutscene-merge-approval.zh-Hant.md)：`v8-arch-gyo2-cutscene` Engine 五批的合併前核准頁（和宣告的偏差、DI 的最終文字、設計審查與驗證；等使用者核准）。
 - [cutscene-declaration.zh-Hant.md](cutscene-declaration.zh-Hant.md)：`v8-arch-gyo2-cutscene` 的事前宣告（修訂 2，九題已定；使用者 2026-12-02 動工前核准「#415 #416 #417 #418 #419 #420 核准」）。
 - [world-inspection-declaration.zh-Hant.md](world-inspection-declaration.zh-Hant.md)：`v8-arch-gyo2-maintenance-channel-module` 的事前宣告（修訂 1，使用者 2026-12-01 動工前核准「#407 核准」）。
 - [trace-merge-approval.zh-Hant.md](trace-merge-approval.zh-Hant.md)：`v8-arch-gyo2-trace` 的合併前核准頁。

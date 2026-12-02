@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of world_timeline (docs/architecture/target/v2/timeline.zh-Hant.md section 4; ids wtl-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/world_timeline/mutations.json --build-dir <build dir>. Not added (with the reason): each built-in kind's Write (a plain assignment of one field, not a decision of the design; the camera and transform cases show them); the kind name added to TimelineKinds once (a second Prepare of one World shows nothing new); the reload's leave of the old segments (the same LeaveAll as wtl-jump-no-leave).",
+ "description": "Declared mutants of world_timeline (docs/architecture/target/v2/timeline.zh-Hant.md section 4; ids wtl- world_timeline, tm- timeline_model), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/world_timeline/mutations.json --build-dir <build dir>. Not added (with the reason): each built-in kind's Write (a plain assignment of one field, not a decision of the design; the camera and transform cases show them); the kind name added to TimelineKinds once (a second Prepare of one World shows nothing new); the reload's leave of the old segments (the same LeaveAll as wtl-jump-no-leave).",
  "mutants": [
   {
    "id": "wtl-after-propagate",
@@ -38,8 +38,8 @@
     "cutscene-declaration 判定 world-timeline"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "        if (step.finished) out.finished.Send(TimelineFinished{id});\n\n",
-   "replace": "        if (step.finished || player.playhead.finished) out.finished.Send(TimelineFinished{id});\n\n",
+   "find": "        if (step.finished) out.finished.Send(TimelineFinished{id});\n        if (turned) {",
+   "replace": "        if (step.finished || player.playhead.finished) out.finished.Send(TimelineFinished{id});\n        if (turned) {",
    "target": "gyo_world_timeline_tests",
    "cases": "*markers and finished are sent once*",
    "expect": "\\[wtl-finished-once\\]"
@@ -64,8 +64,8 @@
     "timeline 第 4 節"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "        if (jumped) LeaveAll(id, *timeline, status, out);\n",
-   "replace": "",
+   "find": "        if (jumped) {\n            LeaveAll(id, status, TimelineSegmentCause::Jump, out);\n",
+   "replace": "        if (jumped) {\n",
    "target": "gyo_world_timeline_tests",
    "cases": "*a segment enters*",
    "expect": "segments\\.size\\(\\) == 5"
@@ -91,7 +91,7 @@
     "timeline TL-4"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "                status.issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::UnknownKind});\n",
+   "find": "            issue(TimelineIssueCode::UnknownKind);\n",
    "replace": "",
    "target": "gyo_world_timeline_tests",
    "cases": "*skip that track only*",
@@ -104,8 +104,8 @@
     "timeline 第 4 節",
     "timeline TL-4"
    ],
-   "file": "engine/modules/world_timeline/include/engine/world_timeline/WorldTimelineModule.hpp",
-   "find": "                issue(TimelineIssueCode::NoBinding);\n",
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "            issue(TimelineIssueCode::NoBinding);\n",
    "replace": "",
    "target": "gyo_world_timeline_tests",
    "cases": "*skip that track only*",
@@ -119,7 +119,7 @@
     "cutscene-declaration 判定 world-timeline"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "                player.playhead.time = Placed(*timeline, player.playhead.time);",
+   "find": "                player.playhead.time = Timeline::Place(*timeline, player.playhead.time);",
    "replace": "                player.playhead.time = 0.0F;",
    "target": "gyo_world_timeline_tests",
    "cases": "*another value of the timeline keeps the time*",
@@ -139,18 +139,72 @@
    "expect": "markers\\.size\\(\\) == 1"
   },
   {
+   "id": "wtl-loop-no-restart",
+   "what": "A loop's turn is not reported, so a segment that plays across it keeps its old clip time",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "        if (turned) {\n            LeaveAll(id, status, TimelineSegmentCause::Loop, out);\n",
+   "replace": "        if (false && turned) {\n            LeaveAll(id, status, TimelineSegmentCause::Loop, out);\n",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a loop that goes round*",
+   "expect": "\\[wtl-loop-restart\\]"
+  },
+  {
    "id": "wtl-wrong-type-written",
    "what": "A curve of another value type than the kind's is not reported (it is skipped silently)",
    "guards": [
     "timeline 第 4 節",
     "timeline TL-4"
    ],
-   "file": "engine/modules/world_timeline/include/engine/world_timeline/WorldTimelineModule.hpp",
-   "find": "                issue(TimelineIssueCode::WrongType);\n",
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "            issue(TimelineIssueCode::WrongType);\n",
    "replace": "",
    "target": "gyo_world_timeline_tests",
    "cases": "*skip that track only*",
    "expect": "\\[wtl-wrong-type\\]"
+  },
+  {
+   "id": "tm-no-parent-chain",
+   "what": "The node's local pose is written instead of its pose in model space",
+   "guards": [
+    "timeline 第 4.1 節",
+    "cutscene-declaration 判定 model-node-track"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "    for (std::uint32_t parent = nodes[node].parent; parent != Model::kNoParent; parent = nodes[parent].parent) {",
+   "replace": "    for (std::uint32_t parent = Model::kNoParent; parent != Model::kNoParent; parent = nodes[parent].parent) {",
+   "target": "gyo_timeline_model_tests",
+   "cases": "timeline_model:*",
+   "expect": "written\\.translation\\.y == doctest::Approx"
+  },
+  {
+   "id": "tm-clip-time-ignores-offset",
+   "what": "The clip is sampled at the timeline's time, not the segment's clip time",
+   "guards": [
+    "timeline 第 4.1 節"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "Timeline::ClipTime(*playing, time), Model::Wrap::Clamp,",
+   "replace": "time, Model::Wrap::Clamp,",
+   "target": "gyo_timeline_model_tests",
+   "cases": "timeline_model:*",
+   "expect": "ours\\.y == doctest::Approx"
+  },
+  {
+   "id": "tm-missing-clip-silent",
+   "what": "A clip the model does not have leaves no issue",
+   "guards": [
+    "timeline 第 4.1 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "                issue(TimelineIssueCode::NoTarget);\n                continue;\n            }\n            state->pose",
+   "replace": "                continue;\n            }\n            state->pose",
+   "target": "gyo_timeline_model_tests",
+   "cases": "timeline_model:*",
+   "expect": "issues\\.size\\(\\) == 1"
   }
  ]
 }

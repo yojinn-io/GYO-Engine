@@ -61,7 +61,8 @@ const Math::Vec3 position = Sample(keys, playhead.time);
 | 函式 | 做什麼 | 參考 |
 |---|---|---|
 | `Advance(delta)` | 移動 delta×speed；暫停不動、不報。`Clamp` 停在兩端，到達前往的那一端時報一次 `finished`（移動之後才可能再報）；`Loop` 繞圈、不結束 | Bevy `ActiveAnimation`（`bevy_animation/src/lib.rs:576-598`） |
-| `Seek(t, Report／Silent)` | 跳到 t（夾住或繞進去）；`Report` 報路上的標記，`Silent` 不報；清掉 `finished` | Bevy `set_seek_time`（`lib.rs:713`）／`seek_to`（`lib.rs:724`） |
+| `Seek(t, Report／Silent)` | 跳到 t（夾住或繞進去）；`Report` 報路上的標記，`Silent` 不報；清掉 `finished` | Report＝Bevy `seek_to`（`lib.rs:724-728`，下一次更新觸發中間的事件）／Silent＝`set_seek_time`（`lib.rs:713-717`，不觸發） |
+| `Place(t)` | 把時刻夾進（`Clamp`）或繞進（`Loop`）這份 timeline；換了 timeline（熱重載）時用它留住時刻 | — |
 | `Skip()` | 跳到前往的那一端並暫停，曲線讀最後的值；只報路上標了 `onSkip` 的標記；沒報過就報 `finished`（`Loop` 也結束） | Unreal 的 Go to End and Stop＋Keep State |
 
 ## 3. Data Contract `gyo.timeline`（`TimelineCodec.hpp`、`TimelineLoader.hpp`）
@@ -96,17 +97,24 @@ JSON（經 JSON Module，嚴格 RFC 8259）；asset 型別 `timeline`、格式 `
 
 ## 4. World 端：`world_timeline`（`WorldTimelineModule.hpp`、`TimelinePlayer.hpp`）
 
-- **元件**：`TimelinePlayer`（`timeline`＝無／asset 的 `Handle`／作者自己做的 `shared_ptr`；`playhead`；`clock`＝`Active`〔遊戲暫停時停，預設〕或 `Real`；`Seek(t, crossing)`、`Skip()` 請推進的 System 下一次執行時跳）；`TimelineBindings`（綁定名 → 實體，由開始播的一方給）；`TimelineStatus`（`TimelinePlayer` 帶來：`ready`、這一幀的 `issues`，與推進的 System 自己的記憶）。
-- **Message**：`TimelineMarker`（越過的標記：播放器、索引、名字、payload）、`TimelineFinished`（`Clamp` 到達前往的那一端，或被 Skip）、`TimelineSegment`（片段開始播／停止播；開始時帶片段內的時刻）。
+- **元件**：`TimelinePlayer`（`timeline`＝無／asset 的 `Handle`／作者自己做的 `shared_ptr`；`playhead`；`clock`＝`Active`〔遊戲暫停時停，預設〕或 `Real`；`Seek(t, crossing)`、`Skip()` 請推進的 System 下一次執行時跳；作者直接寫 `playhead.time` 也是跳躍，等於 `Seek(t, Silent)`——這是正式的規則）；`TimelineBindings`（綁定名 → 實體，由開始播的一方給）；`TimelineStatus`（`TimelinePlayer` 帶來：`ready`、這一幀的 `issues`，與推進的 System 自己的記憶）。
+- **Message**：`TimelineMarker`（越過的標記：播放器、索引、名字、payload）、`TimelineFinished`（`Clamp` 到達前往的那一端，或被 Skip）、`TimelineSegment`（片段開始播／停止播；帶原因 `cause`：`Time`、`Run`、`Jump`、`Replace`、`Loop`；開始時帶片段內的時刻）。
 - **System**（公開的 set `kTimelineSet`，預設 `Main`／`PostUpdate`，排在 transform 的 `kPropagateSet` 與 camera 的 `kUpdateSet` 之前；照 Bevy `advance_animations`＋`animate_targets` 在 `TransformSystems::Propagate` 之前，`bevy_animation/src/lib.rs:1316-1335`）：
   - `AdvanceTimelines`：先做要求的跳躍，再用它時鐘的這一幀時間推進播放頭；發標記、`finished`、片段的進出；記下沒有 System 寫的種類（`UnknownKind`）。
   - 每個種類一個 System（`RegisterTimelineKind<K>`），排在 `AdvanceTimelines` 之後：在播放頭的時刻取樣該種類的每條曲線，寫進綁定實體的元件。
-- **種類**：一個型別（`kName`、`Value`、`Target`、`bool Write(Target&, const Value&)`；Bevy 的 `AnimatableProperty`）。GYO 的 Kernel 要每個 System 宣告寫入，所以每個種類是自己的 System（宣告第 5.5 節）。內建：`transform.translation`、`transform.rotation`、`transform.scale`、`camera.active`、`camera.fov`（弧度；只寫透視投影，正交的＝`NoTarget`）、`camera.letterbox`（寬高比 width／height，寫成 `Letterbox{比, 1}`）。作者的種類用同一個口登記。片段軌沒有種類的 System：播片段指的東西的一方讀 `TimelineSegment`。
-- **片段的進出**：片段「在播」＝播放頭的時刻在 [start, end)、播放頭沒暫停、它的時鐘在走（`Active` 時鐘看 `VirtualTime::paused`）。狀態變了才發：時間進出、暫停與繼續、跳躍（要求的 Seek／Skip，或作者直接改了 `playhead.time`）先全部離開再照新時刻進入、換了 timeline 或它的值（熱重載）時舊的全部離開。音效的使用者在進入時以 `clipTime` 換成 `PlayRequest::clipOffset` 播、離開時 `Stop`（audio DI 3：混音器不跟遊戲暫停）。
-- **熱重載**：換了 timeline 或它的值（asset 看 `AssetView::Revision`）時，播放頭的時刻留著、夾進新的長度；`finished` 不清。
-- **失敗只告知**：沒登記的種類（`UnknownKind`）、型別不合（`WrongType`）、綁定沒給（`NoBinding`）、綁到的實體沒有那個元件或寫不進去（`NoTarget`）——記在 `TimelineStatus::issues`，那一條軌不寫，其他照跑（AGENTS §1-9；同 `UiRootState`）。
+- **種類**：一個型別（`kName`、`Value`、`Target`、`bool Write(Target&, const Value&)`；Bevy 的 `BlendableProperty`，`bevy_animation/src/animation_curves.rs:190-203`，它的欄位由 `AnimatedField` 的閉包寫，`:215`）。GYO 的 System 不能帶捕獲（`SystemTraits.hpp:16-19`），名字與寫法放在型別上；Kernel 要每個 System 宣告寫入，所以每個種類是自己的 System（宣告第 5.5 節）。內建：`transform.translation`、`transform.rotation`、`transform.scale`、`camera.active`、`camera.fov`（弧度；只寫透視投影，正交的＝`NoTarget`）、`camera.letterbox`（寬高比 width／height，寫成 `Letterbox{比, 1}`）。作者的種類用同一個口登記。片段軌沒有種類的 System：播片段指的東西的一方讀 `TimelineSegment`。
+- **片段的進出**：片段「在播」＝播放頭的時刻在 [start, end)、播放頭沒暫停、它的時鐘在走（`Active` 時鐘看 `VirtualTime::paused`）。狀態變了才發，並帶原因（只告訴外面發生了什麼，怎麼處理是讀的一方的：音效在 `Run` 時停，骨骼的姿勢可以保持）：時間進出（`Time`）、暫停與繼續（`Run`）；跳躍（`Jump`：要求的 Seek／Skip，或作者直接改了 `playhead.time`）、換了 timeline 或它的值（`Replace`，第一次給 timeline 也是）、`Loop` 繞過結尾（`Loop`：片段可能在兩邊都在播，但片段內的時刻跳回去了）時，在播的全部先離開、再照新時刻進入。離開只用（軌、片段）的索引，不讀舊的 timeline。音效的使用者在進入時以 `clipTime` 換成 `PlayRequest::clipOffset` 播、離開時 `Stop`（audio DI 3：混音器不跟遊戲暫停）。
+- **熱重載**：換了 timeline 或它的值（asset 看 `AssetView::Revision`；作者的 `shared_ptr` 由 `TimelineStatus` 另外握著，舊位址不會被新的佔用）時，播放頭的時刻留著、以 `Timeline::Place` 夾進新的長度；`finished` 不清。舊的位址只拿來比，不解參照。
+- **失敗只告知**：沒登記的種類（`UnknownKind`）、型別不合（`WrongType`）、綁定沒給（`NoBinding`）由 `AdvanceTimelines` 一處判（`TimelineKinds` 存了每個種類的值型別）；綁到的實體沒有那個元件或寫不進去（`NoTarget`）由種類的 System 判。都記在 `TimelineStatus::issues`，那一條軌不寫，其他照跑（AGENTS §1-9；同 `UiRootState`）。沒有人讀 issues 時沒有任何可見的提示：產品要讀它。
 - **不做**：鎖輸入、藏 HUD、切場景、播完還原（Unreal 的 Restore State：原值是作者的）、despawn 播完的播放器、進一致性雜湊（TL-5）。
 - **以後接景深**（宣告 Q7 A，渲染 G）：G 加了元件之後，加 `float` 曲線的種類去寫它；格式不變。
+
+### 4.1 跟著 model 的節點：`timeline_model`（`TimelineModelModule.hpp`，宣告 Q4 B）
+
+- `world_timeline` 與 model 之間的膠水 Module（同 `window_camera` 在 window 與 camera 之間；`default=no`），依賴 `world_timeline`、`model`、`world_asset`、`transform`。`world_timeline` 本身不依賴 model（宣告第 5.1 節）。
+- 種類 `model.node` 的片段軌：片段在播時，片段的 `asset`＝model 的 asset id、`clip`＝片段名；**名字和軌的 `binding` 相同的節點**，在片段內的時刻（`ClipTime`）擺好、取模型空間的姿勢，寫進綁定實體的 `Transform`（translation、rotation、scale）。Blender 裡把相機物件取成綁定名，匯出 FBX，就能驅動遊戲的相機。
+- 模型空間的姿勢從祖先的 translation、rotation、scale 一層層組起來：均勻縮放時精確（同 model 的 IK）。片段之間、model 還沒載入時，`Transform` 保持原樣。model 沒有那個片段或節點、綁定沒給、綁到的實體沒有 `Transform`＝那一條軌的 issue。
+- fov 不從 FBX 讀（要改 `fbx` 格式）：用 `camera.fov` 曲線。產品要自己把 model 的 loader（`FbxLoader`）登記到 asset store。
 
 ## 5. 不在本 Module
 
