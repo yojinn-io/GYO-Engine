@@ -63,7 +63,7 @@ Engine 機制
 | 渲染 D 後處理 | `local_45d42bc5`／#420 | Q-D1-1、Q-D2-1、Q-D2-2、Q-D3-1 已定 A（`-render-d-q`），已核准（`-approve-415-420`） | 同上；D3 要 C4、D2 |
 | 渲染 E 效果 | `local_cd56e4e7`／#418 | Q-E1-1 B、Q-E1-2 A 已定（`-render-e-q`），新增 E0；已核准（`-approve-415-420`） | 同上；E3 要 B4、C4 |
 | 渲染 F 效能 | `local_d32cbafc`／#419 | Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A 已定（`-render-f-q`；VS-1 改寫），已核准（`-approve-415-420`） | 同上；F2 和大地圖 S7 的交界 |
-| I4-net（N1、N2） | `local_e64fe334`／#415 | Q1–Q3 已定 A（`-i4-net-q1-q3`），等動工前核准；實作等 #404 合併 | #413 I4 統合、`-inventory-i4-q1-q3`；`Replication.cpp:445`、`:654-800` |
+| I4-net（N1、N2） | `local_e64fe334`／#415 | Q1–Q3 已定 A（`-i4-net-q1-q3`），已核准（`-approve-415-420`）；實作等 #404 合併 | #413 I4 統合、`-inventory-i4-q1-q3`；`Replication.cpp:445`、`:654-800` |
 | 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場，等 S1），已核准（`-approve-415-420`） | 研究 #373、`-skill-cutscene-research-held` |
 | 渲染 G 景深＋動態模糊 | — | 未開卡；排在 D3 之後 | `-cutscene-q1-q6-q7`（#416 Q7 A，推翻渲染總宣告第 8 節「不做／留給別條線」的這兩項） |
 | 尋路 Module | — | 方向已定（U4 A），未開卡；排在正式地圖那一期 | `-monster-ai-download-u2-u6`、`-core-first-training-safehouse` |
