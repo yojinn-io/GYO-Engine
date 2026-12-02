@@ -149,6 +149,8 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
   - `pvp-item-weapon-not-in-table`（`wrong_failure`）：這批造成的。突變把每個物品的武器都設成第 0 把，只有一把武器時剛好等於「查不到時當第一把」；這批在訓練圖加了 AK 與步槍彈，突變下 AK 也變成 Nailer，正常內容先因「彈數超過彈匣」載入失敗，訊息不對。改成只改查不到的分支（查不到時當第 0 把），和突變的 `what` 一致；測試與 `expect` 不動。重跑 killed。
   - `pvp-solo-moves-ignored`（`build_failed`）：這批之前就壞了。`replace` 用的 `PlayerInput::ready` 在 merge base `5c921400` 已經不存在，與這批無關；沒改，回報主會話。
   - 合計：518／519 killed，1 條是既有的建置失敗。容器跑完已刪；volume `gyo-384-src` 留著，合併後刪不刪由使用者定。
+- **合併前跟上 gyo2**（主會話：`51281bda` 沒有 #406、#407、#408、#409、#403 之後的程式）：一般 merge `origin/gyo2`（`dfdf7600`）→ `2659bf0e`，沒有衝突；merge 帶進來的檔和這批改過的檔沒有交集，也沒碰 `object_fps_pvp` 的程式、測試與資源，突變的檔都沒被改、519 條的 `find` 仍唯一，照 D184 不重跑突變。Mac：test preset 全部建置、`cpu|shader` 285／285。
+- L1：`2659bf0e`（run 46933468339）第一次 linux-x64、windows-x64 success；macos-arm64 在 #403 帶進來的「file watching off」那步 configure 時 FetchContent 的 clone 沒有回應（`fast_float` 之後），跑滿 2 小時被取消（`build/evidence/gyo2-weapon-switch/l1-46933468339-macos-cancelled.log`；同一個 job 的建置與 `cpu|shader` 都 success）。`gh run rerun --failed` 第二次 macos-arm64 success，CI gate success。
 - 驗證（Linux，`ea80df36`）：`cpu|shader` 277／277（`linux/linux5.log`）、警告門檻 New 0、Lavapipe 15／15、network 4（go 的兩個手動帶 go）。突變（D184：新的兩條與被改的三個 client 測試的突變）8／8 killed（`mutant-selection5.txt`、`mutations-linux6.log`）。
 - 試玩包換成修好的執行檔，加逾時跑過：進到訓練圖、沒有錯誤、程序結束。
 - L1：`5a4032c8`（run 46694373921）linux-x64、windows-x64 success；macos-arm64 兩次因 runner 容量不足沒被接走而取消（「not acquired by Runner … capacity constraints」），`gh run rerun --failed` 第二次後 success；CI gate success。
