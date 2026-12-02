@@ -1,6 +1,6 @@
 # 第三人稱依「手上拿什麼」切換姿勢與動畫：研究（`v8-research-tp-holding`）
 
-更新：2026-12-02。Owner：研究卡（GYO2 重建主會話開出，HANDOFF `v8-arch-gyo2-tp-holding-research-pending`）。**狀態：研究，不實作。決策點在第 9 節，等使用者定。**
+更新：2026-12-02（同日記入使用者對 Q1～Q5 的決定，第 9 節；照 Q2 的條件改第 0、4、6、7、8 節）。Owner：研究卡（GYO2 重建主會話開出，HANDOFF `v8-arch-gyo2-tp-holding-research-pending`）。**狀態：研究，不實作。Q1～Q5 使用者已定（HANDOFF `v8-arch-gyo2-tp-holding-q1-q5`，`gyo2` 1dcc316f），決策點已收完。**
 
 查的版本：`gyo2` 68605503；換槍 #384 `claude/gyo2-weapon-switch` 1dc99ada（未合併）；揮拳 #397 `claude/gyo2-unarmed-punch` 299809da（修訂 6，未合併）。本地參考源碼：Bevy 6a911653f、Godot 94fc09c、Unity Netcode for Entities 7.2.0（`~/Code/GitHome/com.unity.netcode` c4cabf4）。本機沒有的，從 GitHub 公開 repo 抓原始檔來讀（只讀、不執行）：Source SDK 2013（`ValveSoftware/source-sdk-2013` 3e957b70）、Unity C# reference（`Unity-Technologies/UnityCsReference` 8e8c216c，Unity 7000.0.0a23）。Lyra 的源碼要 Epic 帳號，沒拿到，只引用官方文件頁（標「文件」）；只在社群頁看到的標「社群」，查不到的標「未確認」。
 
@@ -15,11 +15,11 @@
 ### 0.2 結論
 
 - **前提：作者能處理**。Engine 要的機制（取樣、逐骨權重混合、additive、IK）model 已經有（`engine/modules/model/include/engine/model/Animation.hpp:39-123`）。持握狀態、姿勢組、過渡都是遊戲的規則與資料，**Engine 不改**。
-- **基本組＝空手**：角色的 `animations.animset.json` 從「手槍組」改成「空手組」（拳擊架式）。每把武器在 `weapon.json` 寫一張覆寫表，只換它要換的 role（#363 D4 已定「基本組＋每把武器的覆寫表」，U1 已定覆寫表放 `weapon.json`）。
+- **基本組＝拳擊架式**（Q5，使用者定：沒有另外的「單純空手」）：角色的 `animations.animset.json` 從「手槍組」改成拳擊架式。每把武器在 `weapon.json` 寫一張覆寫表，只換它要換的 role（#363 D4 已定「基本組＋每把武器的覆寫表」，U1 已定覆寫表放 `weapon.json`）。
 - **持握狀態不加新的複製狀態**：由 #384 的 `ActiveItem{slot, target, since, readyTick}`（公開複製、回滾）＋手上的物品＋武器資料推出來。#384 已經把收槍、拔槍的時刻放進 `AnimationInput`（給第一人稱用），第三人稱用同一組時刻。
-- **換槍的過渡用一個「放下」的中間姿勢**：收槍期間從舊組混到「放下」，拔槍期間從「放下」混到新組。這樣拔槍期間不需要知道舊武器是哪一把（#384 換到新欄後就不記舊欄），所以不用加狀態。Match 用同一個混合中的姿勢擺命中形狀（#363 D6 已定）。
+- **換槍的過渡用一個「放下」的中間姿勢**（Q1，使用者定）：收槍期間從舊組混到「放下」，拔槍期間從「放下」混到新組。這樣拔槍期間不需要知道舊武器是哪一把（#384 換到新欄後就不記舊欄），所以不用加狀態。Match 用同一個混合中的姿勢擺命中形狀（#363 D6 已定）。
 - **和 #397 的介面**：架式是基本組（姿勢的底），出拳是拳頭這把武器的覆寫表裡 `shoot` 那一格的片段（疊在底上，現在的 additive 寫法不變）。「這一拳播 Jab 還是 Cross」由 #397 決定，用公開的值算一個片段序號交給動畫；本卡只定「一個 role 可以有多個片段，序號從 sim 來」。
-- **素材缺口**：UAL1、UAL2 沒有拳擊待機、沒有步槍的任何片段（第 7 節）。先用現有片段合成（架式＝`Punch_Jab` 第 0 幀＋`Idle_Loop` 的呼吸），步槍要使用者做或另找素材。
+- **素材缺口**：UAL1、UAL2 沒有拳擊待機、沒有步槍的任何片段（第 7 節）。拳擊架式先用現有片段（`Punch_Jab` 第 0 幀＋`Idle_Loop` 的呼吸）在 Blender 裡**烘成一個新的 FBX**，走統一的資產管理，程式與組合規則不知道它是怎麼做出來的；之後換成付費動畫只換檔（Q2，使用者定）。AK 先用手槍組，使用者做好 AK 的靜止持槍姿勢後只改動畫集的指向（Q3，使用者定）。
 
 ## 1. 前提表
 
@@ -124,9 +124,9 @@ Unity Netcode 的 `GhostPlayableBehaviour.PreparePredictedData(serverTick, delta
 
 組＝基本組套上那把武器的覆寫表。拳頭（#397）的覆寫表只換 `shoot`（出拳），所以拿拳頭時看起來就是基本組的架式。
 
-### 4.2 基本組＝空手
+### 4.2 基本組＝拳擊架式
 
-角色的 `animations.animset.json` 改成空手（拳擊架式）。現在的 `Pistol_*` 搬進射釘槍的覆寫表。理由：
+角色的 `animations.animset.json` 改成拳擊架式。**沒有另外的「單純空手」**：基本組就是拳擊架式（Q5，使用者定）。現在的 `Pistol_*` 搬進射釘槍的覆寫表。理由：
 
 - Source 的空手就是「不轉換」（第 2.2 節）：基本組本來就是沒拿東西的樣子。
 - 拳頭是預設武器，拿拳頭＝不拿東西；拳頭的表只放出拳，不用再寫一份架式。
@@ -140,18 +140,21 @@ Unity Netcode 的 `GhostPlayableBehaviour.PreparePredictedData(serverTick, delta
 {
   "version": 2,
   "clips": {
-    "idle":        { "model_asset_id": "…ual1_mannequin", "clip": "Armature|Idle_Loop" },
-    "aim_neutral": { "model_asset_id": "…ual1_mannequin", "clip": "Armature|Punch_Jab", "at_seconds": 0 },
-    "lowered":     { "model_asset_id": "…ual1_mannequin", "clip": "Armature|Idle_Loop", "at_seconds": 0 },
+    "idle":        { "model_asset_id": "object_fps_pvp.model.player.boxing_guard", "clip": "Armature|Boxing_Idle_Loop" },
+    "aim_up":      { "model_asset_id": "object_fps_pvp.model.player.boxing_guard", "clip": "Armature|Boxing_Aim_Up" },
+    "aim_neutral": { "model_asset_id": "object_fps_pvp.model.player.boxing_guard", "clip": "Armature|Boxing_Aim_Neutral" },
+    "aim_down":    { "model_asset_id": "object_fps_pvp.model.player.boxing_guard", "clip": "Armature|Boxing_Aim_Down" },
+    "lowered":     { "model_asset_id": "…ual1_mannequin", "clip": "Armature|Idle_Loop" },
     "walk": "…", "jog": "…", "jump_start": "…", "jump_loop": "…", "jump_land": "…", "death": "…",
     "hit": "…", "hit_head": "…", "crouch_idle": "…", "crouch_move": "…"
   }
 }
 ```
 
-- `aim_up`、`aim_down`、`shoot`、`reload` 在基本組裡**可以不寫**（空手不開槍、不換彈）。沒寫 `aim_up`、`aim_down` 時，俯仰用「瞄準偏移」：把基本組（或指定的參考組）`aim_up` 相對 `aim_neutral` 的動作量，用 `ApplyAdditive` 疊上去（Unreal 的 Aim Offset 就是 additive）。初版也可以不跟俯仰（第 9 節 Q2）。
-- `at_seconds`：靜止姿勢取片段的哪一刻（現在的 `aim_*` 是寫死取第 0 幀，`CharacterRig.cpp:330-333`）。
-- 新 role `lowered`：換槍過渡的中間姿勢（第 4.4 節）。
+- **拳擊架式是一個新的 FBX**（Q2，使用者定：「不要寫成硬編碼」「烘成新的 FBX」「統一的資產管理」）。它和 UAL 的片段一樣，是 catalog 裡的一個模型、動畫集用名字指過去；程式與組合規則只認「這個 role 是哪個片段」，不知道架式是從 `Punch_Jab` 第 0 幀＋`Idle_Loop` 的呼吸湊的。之後換成付費的拳擊動畫，只換檔或改指向。做法與位置見第 7.1 節。
+- 架式的俯仰也烘進同一個 FBX（`Boxing_Aim_Up`／`Boxing_Aim_Down`），所以**不加**「沒有 `aim_up` 時用別組的瞄準偏移」這種組合規則（初稿有，照 Q2 拿掉）。
+- `shoot`、`reload` 在基本組裡**可以不寫**：基本組不會開槍、換彈（拿拳頭時，出拳由拳頭的表給，第 6 節）。
+- 新 role `lowered`：換槍過渡的中間姿勢（第 4.4 節）。和 `aim_*` 一樣是靜止姿勢的 role（取片段的第 0 幀，`CharacterRig.cpp:330-333` 的現有寫法），不加「取哪一刻」的欄位；初值指向 `Idle_Loop`，要換只改指向。
 
 **武器的覆寫表**（`weapons/<w>/weapon.json`，`rules` 旁邊的新成員；位置照 U1）：
 
@@ -264,15 +267,15 @@ tick:    since ────── hideEnd ────── drawEnd(readyTick)
 ### 6.2 疊法
 
 ```text
-上半身 = 架式（基本組 aim_neutral = Punch_Jab 第 0 幀）
+上半身 = 架式（基本組的 aim_*，拳擊架式 FBX 的 Boxing_Aim_*）
        ＋ 出拳片段相對它第 0 幀的動作量（additive，只在 upperMask）
 ```
 
-這就是現在開槍的疊法（`CharacterRig.cpp:345-362`），不用改。架式取 `Punch_Jab` 的第 0 幀時，疊 `Punch_Jab` 的動作量剛好等於原片段；`Punch_Cross` 的第 0 幀若也是架式（**未確認**，要看畫面），疊上去也接近原片段。
+這就是現在開槍的疊法（`CharacterRig.cpp:345-362`），不用改。架式 FBX 若從 `Punch_Jab` 的第 0 幀烘出來，疊 `Punch_Jab` 的動作量就接近原片段；`Punch_Cross` 的第 0 幀是不是同一個架式（**未確認**，烘的時候看畫面）。
 
-### 6.3 #397 宣告要跟著改的地方（如果採 A）
+### 6.3 #397 宣告要跟著改的地方（Q4＝A，使用者已定）
 
-| #397 現在寫的 | 採 A 之後 | 理由 |
+| #397 現在寫的 | 修訂 7 之後 | 理由 |
 |---|---|---|
 | 角色 `animations.animset.json` 加 `punch_left`、`punch_right`；`kClipNames` 加兩個（第 4.6 節） | 改成拳頭 `weapon.json` 的 `third_person.shoot` 陣列 | 出拳是拳頭這把武器的，不是角色的；放角色會讓每個角色都多兩個 role |
 | `UpperClip` 加 `PunchLeft`、`PunchRight`；`AnimationInput` 加 `shotAction` | `UpperClip::Shoot` 不變；`AnimationInput` 加片段序號 | 開槍與出拳是同一格（「揮拳＝用預設武器開一槍」，#397 A4） |
@@ -280,13 +283,13 @@ tick:    since ────── hideEnd ────── drawEnd(readyTick)
 | `presentation.json` 加 `punch_seconds`（version 2） | 改成覆寫表裡的跨度，例 `"shoot": { "clips": […], "span_seconds": 0.5 }` | 每把武器自己的開槍動作長度；射釘槍的 `shot_seconds` 也可以搬過來 |
 | 拿拳頭時上半身仍是手槍的瞄準姿勢（第 4.6 節末、RC-3） | 是基本組的架式 | 使用者 12-02 的要求 |
 
-`body_action` 已經在 `gyo2`（`games/object_fps_pvp/include/object_fps_pvp/sim/WeaponRules.hpp:26,42`，只有 `Shoot`）。拿不拿掉，看第 9 節 Q4 的排法。
+`body_action` 已經在 `gyo2`（`games/object_fps_pvp/include/object_fps_pvp/sim/WeaponRules.hpp:26,42`，只有 `Shoot`）。Q4 已定 A（持握批先），拿不拿掉在 #397 修訂 7 一起定。
 
 ### 6.4 先後（Q4）
 
 兩張都等 #384 合併。三種排法：
 
-- **A（建議）**：持握批先做（基本組、覆寫表、過渡），#397 接著做，只寫拳頭的表與出拳規則。#397 的宣告照第 6.3 節改一次（修訂 7），不用先做再搬。
+- **A（使用者已定）**：持握批先做（基本組、覆寫表、過渡），#397 接著做，只寫拳頭的表與出拳規則。#397 的宣告照第 6.3 節改一次（修訂 7），不用先做再搬。
 - B：#397 照現在的宣告先做（角色多兩個 role、`body_action` 加 `punch`），持握批之後把它們搬進拳頭的表、拿掉 `PunchLeft`／`PunchRight`。兩批都改同一段；突變與測試要改兩次。
 - C：兩張合成一批。範圍變大，#397 已核准的部分要重新核准。
 
@@ -300,41 +303,55 @@ tick:    since ────── hideEnd ────── drawEnd(readyTick)
 
 | 持握 | 要的 role | 有 | 缺 | 替代做法 |
 |---|---|---|---|---|
-| 空手（基本組） | 架式 `aim_neutral`、俯仰、待機呼吸、`lowered` | `Punch_Jab`、`Punch_Cross`、`Idle_Loop` | 拳擊待機循環、架式的俯仰 | (A) 架式＝`Punch_Jab` 第 0 幀（靜止），呼吸＝`Idle_Loop` 的動作量疊上去（現有寫法），俯仰＝手槍組的瞄準偏移 additive 或先不跟；(B) 使用者在 Blender 從 `Punch_Jab` 第 0 幀做 1～2 秒的待機循環（＋上、下兩個靜止姿勢）；(C) 另找 CC0 素材（有沒有，未確認）。Mixamo 有拳擊待機，但能不能放進公開 repo **未確認**，不建議 |
+| 拳擊架式（基本組） | 架式 `aim_*`、待機呼吸 `idle`、`lowered` | `Punch_Jab`、`Punch_Cross`、`Idle_Loop` | 拳擊待機循環、架式的俯仰 | **已定（Q2）**：用現有片段烘成新的 FBX（第 7.1 節）；之後換成付費動畫只換檔。比過：使用者在 Blender 另做、另找素材 |
 | 拳頭（#397） | `shoot` ×2 | `Punch_Jab`、`Punch_Cross` | 無 | — |
 | 射釘槍 | idle、aim ×3、shoot、reload | `Pistol_*` 全有 | 無（第三人稱拔收不用片段，第 4.4 節） | — |
-| AK | idle、aim ×3、shoot、reload | 無 | 全部 | (A) 暫用手槍組＋左手 IK 握護木（#363 G3，未做）：槍托不在肩上，看起來像舉手槍拿步槍；(B) 使用者在 Blender 做步槍的**靜止**持槍姿勢（aim 上、中、下三幀，或一幀＋瞄準偏移），開槍、換彈先疊手槍的動作量；(C) 完整的步槍片段組（自製或另找） |
+| AK | idle、aim ×3、shoot、reload | 無 | 全部 | **已定（Q3）**：先 A，AK 的表指向手槍組（＋左手 IK 握護木，#363 G3）；使用者在 Blender 做好 B（AK 的**靜止**持槍姿勢，獨立的 FBX）後交給卡片，只改 AK 覆寫表的指向。開槍、換彈先疊手槍的動作量 |
 
 **為什麼最少只要靜止姿勢**：`ComposeBody` 的上半身是「靜止的持握姿勢＋動作量」（第 4.5 節），持握的樣子幾乎全由靜止姿勢決定；開槍、換彈的動作量可以先借手槍的。這是每把武器最便宜的起點。
 
-**未確認、要在實作時看畫面的**：`Punch_Jab`、`Punch_Cross` 的第 0 幀是不是架式；手槍的瞄準偏移疊在架式上好不好看；`Idle_Loop` 第 0 幀當 `lowered` 好不好看。
+**未確認、要在實作時看畫面的**：`Punch_Jab`、`Punch_Cross` 的第 0 幀是不是架式；烘出來的架式俯仰好不好看；`Idle_Loop` 第 0 幀當 `lowered` 好不好看。
+
+### 7.1 拳擊架式 FBX 怎麼做（Q2 的條件；卡片自判的細節標「自判」）
+
+- **在 Blender 烘**：在 UAL mannequin 的骨架上，用 `Punch_Jab` 第 0 幀當架式、把 `Idle_Loop` 的呼吸（相對它第 0 幀的動作量）疊上去，烘成一段循環 `Boxing_Idle_Loop`；俯仰的上、中、下三個靜止姿勢 `Boxing_Aim_Up`／`Boxing_Aim_Neutral`／`Boxing_Aim_Down` 也烘進同一個檔。由持握批（T1）的卡片做，使用者看畫面調。
+- **骨架與 UAL 相同**：烘在 UAL mannequin 上，載入時和 UAL 的片段走同一條 `BindByName`＋`Retarget`（`CharacterRig.cpp:218-233`），程式不分「烘的」與「原有的」。
+- **位置（自判）**：只給玩家角色用，照 U1「只給一個對象用的片段放對象資料夾裡」放 `assets/object_fps_pvp/characters/player/animations/boxing_guard.fbx`，catalog 登記一個模型 id（例 `object_fps_pvp.model.player.boxing_guard`）。第二個角色要用時再搬到 `animations/<library>/`。
+- **出處與授權**：由 UAL1（CC0）衍生，`LICENSES/SOURCES.zh-Hant.md` 與 `docs/object_fps_pvp/assets.zh-Hant.md` 照現有規則記一列。Blender 原始檔放主 checkout 的 `build/art-source/`（git 不追蹤）。
+- **之後換付費動畫**：新 FBX 換進來，改動畫集的指向或覆寫同一個檔；程式不改。
 
 ## 8. 如果採用建議：批次
 
 ```text
 持握線（#384 合併後）
-├─ T1 high｜持握狀態與姿勢組：基本組改空手、武器覆寫表、多片段庫、換槍過渡、Match 用同一姿勢
+├─ T1 high｜持握狀態與姿勢組：基本組＝拳擊架式（烘成 FBX）、武器覆寫表、多片段庫、換槍過渡、Match 用同一姿勢
 ├─ #397 high｜揮拳（照 T1 改宣告修訂 7：拳頭的表＋出拳規則）
-└─ T2 —｜素材：架式待機、AK 靜止姿勢（使用者在 Blender；不是程式批）
+└─ T2 —｜素材：AK 靜止持槍姿勢（使用者在 Blender，交卡片換指向；不是程式批）
 ```
 
 | 代號 | 內容 | 上段／下段 | 實作者／審查者／檢證者（模型／檔位） |
 |---|---|---|---|
-| T1 `v8-product-pvp-tp-holding` | `animations.animset.json` version 2（`at_seconds`、`lowered`、可省略的 role）；`weapon.json` 的 `third_person`；`CharacterRig` 多庫、每把武器一張片段表、進 `CharacterDigest`；`AnimationInput` 加「目前的組」；`ResolveActions` 算過渡權重；`ComposeBody` 依組合成、換組時混；`JudgeShots`、`AnimatePlayers` 傳真的 `HeldChange`；additive 改用 `ApplyAdditive`。測試：拿不同武器時 Match 的頭的形狀跟著組走、換槍途中兩端（同一函式）得到同一權重、覆寫表缺 role 時用基本組、片段不同時摘要不同 | 上段（資料格式；判定姿勢） | Opus／high；審查 Opus／high；檢證者 Opus／high；純粹的 Code Review Fable／high |
+| T1 `v8-product-pvp-tp-holding` | 烘拳擊架式 FBX 並登記 catalog（第 7.1 節）；`animations.animset.json` version 2（`lowered`、基本組可省略 `shoot`／`reload`）；`weapon.json` 的 `third_person`；`CharacterRig` 多庫、每把武器一張片段表、進 `CharacterDigest`；`AnimationInput` 加「目前的組」；`ResolveActions` 算過渡權重；`ComposeBody` 依組合成、換組時混；`JudgeShots`、`AnimatePlayers` 傳真的 `HeldChange`；additive 改用 `ApplyAdditive`。測試：拿不同武器時 Match 的頭的形狀跟著組走、換槍途中兩端（同一函式）得到同一權重、覆寫表缺 role 時用基本組、片段不同時摘要不同 | 上段（資料格式；判定姿勢） | Opus／high；審查 Opus／high；檢證者 Opus／high；純粹的 Code Review Fable／high |
 | #397 修訂 7 | 第 6.3 節的對照改宣告；使用者再核准 | 上段（已是） | 照 #397 原本的指派 |
-| T2 | 素材（第 7 節的 B） | — | 使用者 |
+| T2 | AK 的靜止持槍姿勢（Q3 的 B） | — | 使用者做，卡片只改 AK 覆寫表的指向 |
 
-順序：T1 等 #384 合併；#397 等 T1（Q4 選 A 時）。核心 PvP「只拿射釘槍」的場次：射釘槍的表＝現在的 `Pistol_*`，所以拿射釘槍時姿勢不變；**空手時姿勢會變**（現在空手也是手槍姿勢），A/B 比對要分這兩種。
+順序（Q4＝A，使用者定）：T1 等 #384 合併；#397 改宣告修訂 7 後等 T1。AK 的表在 T1 先指向手槍組；左手 IK 握護木是 #363 的 G3，和 T1 是不同批，誰先由主會話排。核心 PvP「只拿射釘槍」的場次：射釘槍的表＝現在的 `Pistol_*`，所以拿射釘槍時姿勢不變；**空手（拳頭）時姿勢會變**（現在空手也是手槍姿勢），A/B 比對要分這兩種。拳擊的第一人稱由使用者自己調（Q5 原話），不在 T1。
 
-## 9. 要使用者決定的點
+## 9. 使用者的決定（2026-12-02）
 
-| # | 問題 | 選項與取捨 | 建議 |
-|---|---|---|---|
-| Q1 | 第三人稱換槍怎麼過渡？ | **A** 經過「放下」的中間姿勢：收槍舊組 → 放下，拔槍放下 → 新組；槍在手垂下時換；不加狀態。B 舊組直接混到新組（整段收＋拔）：看起來更順，但拔槍期間要知道舊武器，`ActiveItem` 要多一個欄位（新的複製、回滾、codec 升版）。C 每把武器做第三人稱的拔收片段：素材全缺 | A |
-| Q2 | 空手的拳擊架式，素材從哪來？ | **A** 先用現有片段合成（`Punch_Jab` 第 0 幀＋`Idle_Loop` 呼吸；俯仰先用手槍組的瞄準偏移），看畫面不行再換 B。B 使用者在 Blender 做拳擊待機循環。C 另找素材（CC0 的有沒有，未確認） | A，之後 B |
-| Q3 | AK 在有步槍片段之前用什麼？ | A 手槍組（＋之後的左手 IK）。**B** 使用者做 AK 的靜止持槍姿勢（一到三幀），開槍、換彈先借手槍的動作量。C 等完整步槍片段 | B（A 當過渡；兩者不衝突） |
-| Q4 | 持握批和 #397 的先後？ | **A** 持握批先，#397 改宣告（修訂 7）後接著做。B #397 照現在的宣告先做，持握批再搬。C 合成一批 | A |
-| Q5 | 基本組改成空手，可以嗎？（影響「只拿射釘槍」以外的場次：空手時對手看到的姿勢、命中形狀會變） | **A** 可以（Source 的做法；第 4.2 節）。B 基本組維持手槍，空手另寫一張「空手覆寫表」：現有資料不動，但每個角色都要多一張 | A |
+出處：HANDOFF `v8-arch-gyo2-tp-holding-q1-q5`（`gyo2` 1dcc316f，`HANDOFF.md:677`），side chat 轉主會話、主會話轉本卡。
+
+**原話**：Q1「可以Q1照建議」；Q2「Q2 照建議，其實是有動畫的，但是要付錢，所以目前，先這麼作，但是，不要寫成硬編碼，直接在切成性的fbx。統一的資產管理。」複述後「對，烘成新的 FBX」；Q3「A 和 B 不衝突，可以先 A 當過渡，等你做好 B 再換。」問 B 誰做：「我自己。我做好B後給妳換。」；Q4「Q4 照建議」；Q5「Q5 換成拳擊姿勢，沒有單純的空手。（拳擊的第一人稱我自己調）」。
+
+| # | 問題 | 決定 | 比過的選項 | 和建議的關係 |
+|---|---|---|---|---|
+| Q1 | 第三人稱換槍怎麼過渡？ | **A**：經過垂手的中間姿勢（收槍舊組 → `lowered`，拔槍 `lowered` → 新組）；只用 `ActiveItem` 現有的時刻，不加同步狀態 | B 舊組直接混到新組（`ActiveItem` 要多舊武器欄位：新的複製、回滾、codec 升版）；C 每把武器做第三人稱拔收片段（素材全缺） | 照建議 |
+| Q2 | 拳擊架式的素材從哪來？ | **A 加條件**：用 `Punch_Jab` 第 0 幀＋`Idle_Loop` 呼吸湊出架式，但**不寫死在程式或組合規則**，烘成新的 FBX、走統一的資產管理；之後買付費動畫只換檔（第 4.3、7.1 節） | B 使用者在 Blender 另做；C 另找素材 | 照建議，加「烘成 FBX」的條件。初稿「在組合規則裡取第 0 幀、沒有 `aim_up` 時用瞄準偏移」的寫法已改掉 |
+| Q3 | AK 在有步槍片段之前用什麼？ | **先 A 再 B**：先用手槍組（＋左手 IK）過渡；B（AK 的靜止持槍姿勢）由使用者在 Blender 做、交給卡片換上；獨立的 FBX，只改動畫集的指向 | C 等完整步槍片段 | 建議是 B（A 當過渡），使用者定成先 A 再 B，B 由使用者做 |
+| Q4 | 持握批和 #397 的先後？ | **A**：持握批（T1）先，#397 改宣告（修訂 7）後接著做 | B #397 先、持握批再搬；C 合成一批 | 照建議 |
+| Q5 | 基本組改成空手，可以嗎？ | **A**：基本組就是拳擊架式，**沒有另外的「單純空手」**；拳擊的第一人稱使用者自己調 | B 基本組維持手槍、另寫空手覆寫表 | 照建議；補「沒有單純空手」 |
+
+**理由**：使用者沒有另外說；Q2 的條件理由是「其實是有動畫的，但是要付錢」——現在先湊，之後換付費動畫時只換檔，所以不能寫進程式。卡片的理由見第 4.4、4.2 節與第 9 節原本的取捨（上表「比過的選項」）。
 
 **不是本卡的決定**（記下以免混）：Jab／Cross 輪流還是隨機、隨機的種子（#397 第 4.6 節末、第 10.1 節 D）。本卡只要求：無論選哪個，序號都從兩端都有的公開值算，不用各自的亂數，因為出拳會動上半身、改 Match 的命中形狀。
 
@@ -348,6 +365,6 @@ tick:    since ────── hideEnd ────── drawEnd(readyTick)
 
 - Lyra 的源碼（要 Epic 帳號）、空手時用哪個 layer、`PickBestAnimLayer` 的實作。
 - Source 的第三人稱有沒有拔槍的 gesture（HL2MP 的 `SetAnimation` 沒看到，`hl2mp_player.cpp:739-880`；別的分支沒查）。
-- `Punch_Jab`／`Punch_Cross`／`Idle_Loop` 第 0 幀的實際樣子（沒有開畫面看）。
+- `Punch_Jab`／`Punch_Cross`／`Idle_Loop` 第 0 幀的實際樣子（沒有開畫面看；T1 烘架式時看）。
 - UAL 片段清單是用 `strings` 抽的名字，不是 loader 讀出來的（有幾個帶亂碼尾巴的重複名，例 `Pistol_Reloadtgj`，是 FBX 裡的其他字串，不當成片段）。
 - 有沒有能放進公開 repo 的 CC0 步槍或拳擊片段。
