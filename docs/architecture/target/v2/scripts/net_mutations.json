@@ -447,10 +447,11 @@
    "what": "a structure update leaves out the wire ids of the removed components but keeps their count, so the client misreads the rest of it. Only it catches a field left out of the structure encoding",
    "guards": [
     "net-module-declaration D-5",
-    "net-module-declaration 判定 G-5"
+    "net-module-declaration 判定 G-5",
+    "i4-net-declaration 8.3 (retargeted to WriteEntityOp)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                for (std::uint16_t wire = 0; wire < 64; ++wire) {\n                    if ((removed >> wire) & 1u) opWriter.Value(wire);\n                }\n",
+   "find": "    for (std::uint16_t wire = 0; wire < 64; ++wire) {\n        if ((removed >> wire) & 1u) ops.Value(wire);\n    }\n",
    "replace": "",
    "target": "gyo_net_tests",
    "cases": "replication: G-5*",
@@ -2170,8 +2171,8 @@
     "net 14"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "    if (total <= budget) {\n",
-   "replace": "    if (true) {\n",
+   "find": "    if (total <= budget) return selection;",
+   "replace": "    if (true) return selection;",
    "target": "gyo_net_tests",
    "cases": "spawn_budget: over the budget*",
    "expect": "\\[ns\\-cap\\]\\ a\\ tick's\\ spawns\\ fit\\ the\\ budget"
@@ -2184,7 +2185,7 @@
     "net 14"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (used == 0 || used + size <= budget) {",
+   "find": "        if (first || used + size <= budget) {",
    "replace": "        if (used + size <= budget) {",
    "target": "gyo_net_tests",
    "cases": "spawn_budget: a budget smaller than one entity*",
@@ -2198,7 +2199,7 @@
     "net 14"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        waiting[id] = spawn.score;\n",
+   "find": "        selection.waiting[id] = spawn.score;\n",
    "replace": "",
    "target": "gyo_net_tests",
    "cases": "spawn_budget: a heavier new entity*",
@@ -2220,28 +2221,28 @@
   },
   {
    "id": "ns-target-order-ignored",
-   "what": "a new entity is taken without the new entities its relationships point at: a holder last by id never goes and its items wait forever. Only it catches the targets taken with their source",
+   "what": "a new entity is taken without the new entities its relationships point at: its holder comes a tick later and, meanwhile, the items chosen are withheld (follow off) or not seen. Only it catches the targets taken with their source",
    "guards": [
     "i4-net-declaration 8.3",
     "net 14"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                if (Spawn* target = find(link.target); target != nullptr && !target->taking) stack.push_back(target);",
-   "replace": "                static_cast<void>(link);",
+   "find": "            newTargets(*one->taken, ~std::uint64_t{0}, [&](Spawn& target) { stack.push_back(&target); });",
+   "replace": "            static_cast<void>(0);",
    "target": "gyo_net_tests",
    "cases": "spawn_budget: a holder goes with*",
-   "expect": "\\[ns\\-holder\\-first\\]\\ the\\ budget\\ goes\\ to\\ what\\ can\\ be\\ sent"
+   "expect": "\\[ns\\-holder\\-first\\]\\ (the\\ budget\\ goes\\ to\\ what\\ can\\ be\\ sent|nothing\\ withheld)"
   },
   {
    "id": "ns-second-view-skipped",
-   "what": "the view is not taken again with the waiting spawns hidden, so they are spawned anyway. Only it catches the second view",
+   "what": "the second view still sees the spawns that wait, so they are spawned anyway. Only it catches the deferred entities taken out of the view",
    "guards": [
     "i4-net-declaration 8.3",
     "net 14"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                again.emplace(*registry, snapshot, placedNow, sources, cycles, budgeted, privateMask);",
-   "replace": "                static_cast<void>(0);",
+   "find": "            if (std::binary_search(deferred.begin(), deferred.end(), taken.id)) visible_[i] = false;\n",
+   "replace": "",
    "target": "gyo_net_tests",
    "cases": "spawn_budget: over the budget*",
    "expect": "\\[ns\\-cap\\]\\ a\\ tick's\\ spawns\\ fit\\ the\\ budget"
@@ -2254,25 +2255,53 @@
     "net 14"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (Spawn* target = find(link.target); target != nullptr) group(*target, members);",
-   "replace": "            static_cast<void>(link);",
+   "find": "    for (const Snapshot::Entity* taken : atClient) newTargets(*taken, holding, [&](Spawn& target) { group(target); });",
+   "replace": "    static_cast<void>(holding);",
    "target": "gyo_net_tests",
    "cases": "spawn_budget: a new entity an entity at the client*",
    "expect": "\\[ns\\-moved\\-into\\-new\\]"
   },
   {
    "id": "ns-waiting-not-cleared",
-   "what": "under the budget the accumulated priority of the spawns that waited is kept. Only it catches the clearing",
+   "what": "the ledger keeps the accumulated priority of spawns that no longer wait (merged, not replaced). Only it catches the clearing",
    "guards": [
     "i4-net-declaration 8.3",
     "net 14"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        ledger.spawnWaiting.clear();\n        ledger.spawnWaitedTicks.clear();\n        return deferred;",
-   "replace": "        return deferred;",
+   "find": "            ledger.spawnWaiting = std::move(spawnSelection->waiting);",
+   "replace": "            for (const auto& [id, score] : spawnSelection->waiting) ledger.spawnWaiting[id] = score;",
    "target": "gyo_net_tests",
    "cases": "spawn_budget: a new entity removed or hidden*",
    "expect": "\\[ns\\-gone\\-while\\-waiting\\]\\ nothing\\ waits"
+  },
+  {
+   "id": "ns-exception-roots-ledger-only",
+   "what": "only the entities in the ledger are roots of the exception: a Placed entity attached or replaced this tick that follows a new holder waits for it, and is hidden or removed at the client. Only it catches the Placed and replace roots (design review B1)",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    for (const Snapshot::Entity* taken : atClient) newTargets(*taken, holding, [&](Spawn& target) { group(target); });",
+   "replace": "    for (const Snapshot::Entity* taken : atClient) {\n        if (ledger.entities.find(taken->id) != ledger.entities.end()) newTargets(*taken, holding, [&](Spawn& target) { group(target); });\n    }",
+   "target": "gyo_net_tests",
+   "cases": "spawn_budget: a new holder a Placed entity follows*",
+   "expect": "\\[ns\\-placed\\-source\\]"
+  },
+  {
+   "id": "ns-exception-all-links",
+   "what": "the exception takes every link of an entity at the client, also those that withhold only their own component. Only it catches the exception kept to following and WithholdEntity",
+   "guards": [
+    "i4-net-declaration 8.3",
+    "net 14"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    std::uint64_t holding = sources.follow;",
+   "replace": "    std::uint64_t holding = ~std::uint64_t{0};",
+   "target": "gyo_net_tests",
+   "cases": "spawn_budget: a new target an entity at the client keeps*",
+   "expect": "\\[ns\\-exception\\-holding\\-only\\]"
   }
  ]
 }

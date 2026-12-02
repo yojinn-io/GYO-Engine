@@ -1472,13 +1472,24 @@ struct Conservation {
     // a confirmed point after it, net page 13).
     std::uint64_t hiddenAtClient = 0;
     std::uint64_t hiddenChecked = 0;
+    // The new entities the spawn budget deferred (I4-net N2: the budget did bind).
+    std::uint64_t spawnsDeferred = 0;
     // The first mismatch at the end, in words.
     std::string detail;
 };
 
-// hideItems: the author also hides and shows items at random (I4-net N1, 8.1); the other runs draw as before.
-Conservation RunConservation(const std::uint64_t seed, const bool follow, const bool k3, const bool hideItems = false,
-                             const std::uint32_t spawnBytes = 0) {
+// One conservation run. hideItems: the author also hides and shows items at random (I4-net N1, 8.1; the other runs
+// draw as before); spawnBytes: the server's spawn budget (I4-net N2).
+struct ConservationRun {
+    std::uint64_t seed = 0;
+    bool follow = false;
+    bool k3 = false;
+    bool hideItems = false;
+    std::uint32_t spawnBytes = 0;
+};
+
+Conservation RunConservation(const ConservationRun& run) {
+    const auto [seed, follow, k3, hideItems, spawnBytes] = run;
     Reset();
     constexpr std::uint64_t kQuietFrom = 300;
     std::mt19937_64 random(seed);
@@ -1610,6 +1621,7 @@ Conservation RunConservation(const std::uint64_t seed, const bool follow, const 
         }
     }
     result.rejected = rig.Dropped(N::ReplicaDrop::RelationshipRejected);
+    if (const N::PeerLedger* ledger = rig.Ledger()) result.spawnsDeferred = ledger->spawnsDeferred;
     Reset();
     return result;
 }
@@ -1619,7 +1631,7 @@ Conservation RunConservation(const std::uint64_t seed, const bool follow, const 
 TEST_CASE("relationship: items are never in two places nor where the server never had them, K1 [nr-conservation]") {
     for (const std::uint64_t seed : {11u, 23u, 47u}) {
         for (const bool follow : {false, true}) {
-            const Conservation result = RunConservation(seed, follow, false);
+            const Conservation result = RunConservation({.seed = seed, .follow = follow});
             INFO("seed " << seed << " follow " << follow);
             CHECK_MESSAGE(result.pairsNeverAtServer == 0, "[nr-conservation] an (item, holder) the server never had: " << result.pairsNeverAtServer);
             CHECK_MESSAGE(result.notAServerState == 0, "[nr-conservation] an item where the server had it at no applied tick: " << result.notAServerState);
@@ -1628,7 +1640,7 @@ TEST_CASE("relationship: items are never in two places nor where the server neve
         }
     }
     // The author hides and shows followed items at random (I4-net N1).
-    const Conservation result = RunConservation(31u, true, false, true);
+    const Conservation result = RunConservation({.seed = 31u, .follow = true, .hideItems = true});
     CHECK_MESSAGE(result.pairsNeverAtServer == 0, "[nr-conservation] hidden items: an (item, holder) the server never had: " << result.pairsNeverAtServer);
     CHECK_MESSAGE(result.notAServerState == 0, "[nr-conservation] hidden items: an item where the server had it at no applied tick: " << result.notAServerState);
     CHECK_MESSAGE(result.endMismatch == 0, "[nr-conservation] hidden items: at the end, a seen item's relationship is the server's: " << result.endMismatch);
@@ -1639,7 +1651,7 @@ TEST_CASE("relationship: items are never in two places nor where the server neve
 
 TEST_CASE("relationship: items are never in two places nor where the server never had them, K3 [nr-conservation]") {
     for (const std::uint64_t seed : {11u, 23u, 47u}) {
-        const Conservation result = RunConservation(seed, seed == 23u, true);
+        const Conservation result = RunConservation({.seed = seed, .follow = seed == 23u, .k3 = true});
         INFO("seed " << seed);
         CHECK_MESSAGE(result.pairsNeverAtServer == 0, "[nr-conservation] K3: an (item, holder) the server never had: " << result.pairsNeverAtServer);
         CHECK_MESSAGE(result.notAServerState == 0, "[nr-conservation] K3: an item where the server had it at no applied tick: " << result.notAServerState);
@@ -1648,7 +1660,7 @@ TEST_CASE("relationship: items are never in two places nor where the server neve
         CHECK_MESSAGE(result.rejected == 0, "[nr-conservation] K3: none rejected");
     }
     // The author hides and shows followed items at random (I4-net N1).
-    const Conservation result = RunConservation(31u, true, true, true);
+    const Conservation result = RunConservation({.seed = 31u, .follow = true, .k3 = true, .hideItems = true});
     CHECK_MESSAGE(result.pairsNeverAtServer == 0, "[nr-conservation] K3 hidden items: an (item, holder) the server never had: " << result.pairsNeverAtServer);
     CHECK_MESSAGE(result.notAServerState == 0, "[nr-conservation] K3 hidden items: an item where the server had it at no applied tick: " << result.notAServerState);
     CHECK_MESSAGE(result.endMismatch == 0, "[nr-conservation] K3 hidden items: at the end, a seen item's relationship is the server's: " << result.endMismatch
@@ -2035,6 +2047,68 @@ TEST_CASE("spawn_budget: attaching a Placed entity is not counted [ns-placed-not
     CHECK_MESSAGE(AliveIn(rig.Client(), kMany, 10) == 10, "the new entities come one a tick");
 }
 
+TEST_CASE("spawn_budget: a new holder a Placed entity follows goes with it, attached or replaced [ns-placed-source]") {
+    // way 0: the door, hidden before 20, follows a new holder from 20 (attached that tick); way 1: the door, hidden
+    // before 20, stops being Placed at 20 and follows a new holder (replaced that tick). Ten more new entities come at
+    // 20, the budget one a tick; the new holder's id is the highest (it would come last by id).
+    constexpr K::EntityId kNewHolder = 400'950;
+    for (const int way : {0, 1}) {
+        Reset();
+        Current().script = [way](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick != 20) return;
+            for (int i = 0; i < 10; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+            Spawn(world, kNewHolder);
+            if (way == 1) (void)world.Remove<N::Placed>(kDoor);
+            Put(world, kDoor, kNewHolder);
+        };
+        Current().sight = [](K::ExclusiveWorld<>&, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            N::PeerVisibility visibility;
+            if (tick < 20) visibility.Hide(kDoor);
+            return visibility;
+        };
+        Rig rig(Options{.item = FollowOnly(), .spawnBytes = 1});
+        for (K::World* world : {&rig.Server(), &rig.Client()}) {
+            world->Insert(kDoor, N::Placed{});
+            world->Insert(kDoor, Position{7, 7});
+        }
+        rig.RunTo(19);
+        bool doorLost = false, late = false;
+        rig.RunTo(40, [&] {
+            doorLost |= !rig.Client().Alive(kDoor);
+            if (rig.Replica().appliedStructureTick.value_or(0) >= 20) late |= !(ItemOf(rig.Client(), kDoor) == TestItemIn{kNewHolder, 0});
+        });
+        INFO("way " << way);
+        CHECK_MESSAGE(!doorLost, "[ns-placed-source] the door is never removed at the client");
+        CHECK_MESSAGE(!late, "[ns-placed-source] the door is in its new holder with the first structure of tick 20");
+        CHECK_MESSAGE(rig.Replica().replaces == (way == 1 ? 1u : 0u), "[ns-placed-source] replaced once (way 1), else never: " << rig.Replica().replaces);
+        CHECK_MESSAGE(AliveIn(rig.Client(), kMany, 10) == 10, "the others come one a tick");
+    }
+}
+
+TEST_CASE("spawn_budget: a new target an entity at the client keeps without it does not skip the budget [ns-exception-holding-only]") {
+    Reset();
+    // A, at the client, sits from 20 in a new vehicle (TestSeat withholds only its own component); thirty new
+    // entities come that tick, the budget one a tick, the vehicle's id the highest.
+    constexpr K::EntityId kNewVehicle = 400'960;
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) Spawn(world, kA);
+        if (tick == 20) {
+            for (int i = 0; i < 30; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+            Spawn(world, kNewVehicle);
+            (void)world.Insert(kA, TestSeat{kNewVehicle});
+        }
+    };
+    Rig rig(Options{.seat = WithholdComponent(), .spawnBytes = 1});
+    rig.RunTo(19);
+    REQUIRE(rig.Client().Alive(kA));
+    bool aLost = false;
+    rig.RunTo(70, [&] { aLost |= !rig.Client().Alive(kA); });
+    REQUIRE(rig.Ledger() != nullptr);
+    CHECK_MESSAGE(!aLost, "A stays at the client");
+    CHECK_MESSAGE(rig.Ledger()->componentsWithheld >= 1, "[ns-exception-holding-only] the seat waits for its vehicle: " << rig.Ledger()->componentsWithheld);
+    CHECK_MESSAGE((rig.Client().Get<TestSeat>(kA) != nullptr && rig.Client().Get<TestSeat>(kA)->vehicle == kNewVehicle), "in the vehicle at the end");
+}
+
 TEST_CASE("spawn_budget: K3, an entity that waited is entered when it comes, never NotSent [ns-k3]") {
     Reset();
     Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
@@ -2060,12 +2134,13 @@ TEST_CASE("spawn_budget: K3, an entity that waited is entered when it comes, nev
 
 TEST_CASE("spawn_budget: items are never in two places nor where the server never had them, under a budget [nr-conservation]") {
     for (const bool k3 : {false, true}) {
-        const Conservation result = RunConservation(41u, true, k3, false, 2 * kItemSpawn);
+        const Conservation result = RunConservation({.seed = 41u, .follow = true, .k3 = k3, .spawnBytes = 2 * kItemSpawn});
         INFO("k3 " << k3);
         CHECK_MESSAGE(result.pairsNeverAtServer == 0, "[nr-conservation] budget: an (item, holder) the server never had: " << result.pairsNeverAtServer);
         CHECK_MESSAGE(result.notAServerState == 0, "[nr-conservation] budget: an item where the server had it at no applied tick: " << result.notAServerState);
         CHECK_MESSAGE(result.endMismatch == 0, "[nr-conservation] budget: at the end, a seen item's relationship is the server's: " << result.endMismatch
                                                                                                                                   << " (" << result.detail << ")");
         CHECK_MESSAGE(result.rejected == 0, "[nr-conservation] budget: none rejected");
+        CHECK_MESSAGE(result.spawnsDeferred > 0, "the budget bound: " << result.spawnsDeferred);
     }
 }

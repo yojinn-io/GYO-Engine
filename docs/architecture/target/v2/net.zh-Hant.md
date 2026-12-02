@@ -412,11 +412,12 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 - **新實體的上限（I4-net N2，[宣告](i4-net-declaration.zh-Hant.md)第 5 節）**：`NetEntry::SpawnBytesPerTick(bytes)`（預設 0＝不限）給每個 Peer 每 tick「新開始送」的位元組上限，和值的預算分開（通道與意思不同）。
   - 算的是結構更新裡的生成（`StructureOp::Spawn`，實體整份）。附上（`Placed`）、替換、改結構、刪除、藏起不算；Resync 與剛連上時全部是生成，照上限攤開。
   - 選法照值的預算：分數＝累積的優先度（`PeerLedger::spawnWaiting`）＋`NetPriority::weight`，由高到低、同分照編號，第一個一定放。選一個實體時，連它的關係指著的新實體一起選、一起算位元組（目標不落在來源後面，#393 第 6.4 節）。
-  - 已在 Client 的實體這一 tick 的關係指著的新實體（和它們指著的新實體）不受上限、先算進用掉的位元組（Q3 A：否則已在的實體會被刪又生成）。所以那一 tick 可能超過上限。
-  - 沒選上的當成這一 tick 看不到（`PeerVisibility` 的藏起），再算一次有效可見性；跟隨它的、指著它的照原本的規則等它。和 Peer、實體的先後無關。
+  - 已在 Client 的實體（帳本裡的、`Placed`、替換 `Placed` 那份的）這一 tick 用跟隨或 `WithholdEntity` 的關係指著的新實體（和它們指著的新實體）不受上限、先算進用掉的位元組（Q3 A：否則已在的實體會被刪又生成，或 `Placed` 被藏起）。只扣那一格的關係（`WithholdComponent`）不例外：那一格等目標到了再補。所以那一 tick 可能超過上限；「第一個一定放」只看不受上限以外的。
+  - 沒選上的當成這一 tick 看不到（交給有效可見性的延後清單，不經 `PeerVisibility`），再算一次有效可見性；跟隨它的、指著它的照原本的規則等它。和 Peer、實體的先後無關。
+  - 帳本的累積優先度與計數在這一 tick 的結構更新送出之後才寫回（可靠通道拒絕時照舊，S3 的同一條紀律）。
   - 不加 wire、協議版本與雜湊不變。計數：`PeerLedger::spawnsDeferred`（每個實體每 tick 一次）、`longestSpawnWait`、`spawnWaitedTicks`；送出、或不再是候選（伺服器刪了、作者藏了、看不到了）就從 `spawnWaiting` 拿掉。
   - 和別家：replicon 的優先度只管改值（`server.rs:1326-1327`）、lightyear 在傳輸層用位元組的 token bucket 管全部（`priority_manager.rs:21-22`）、Unity 的新物件與更新共用一份每包的位元組預算（`GhostSendSystem.cs:200`）；三家都沒有單獨的「新實體上限」，這裡照值的預算的做法另立一份（使用者 Q2 A：位元組）。
-  - 範圍的限界：沒有每個 Peer 各自的上限（值的預算也沒有）；可靠通道被拒（S3）時，這一 tick 的選擇照樣更新累積的優先度。
+  - 範圍的限界：沒有每個 Peer 各自的上限（值的預算也沒有）。超過上限時每個候選每 tick 都編碼一次來算大小（只在上限 > 0 時；值的預算同樣）。每 tick 都有不受上限的實體時，比剩下的上限大的一組會等到分數最高、成為「第一個」為止。
 - **延後的實體告訴 Client**：值訊息的第 0 則在 Resource 之後多一段（`u16` 個數＋實體編號），其他則的個數是 0（每則多 2 bytes）。K3 對它們寫 `RollbackInbox::NotSent(entity, tick)`：在這個 C 不比對、不推成「沒變」（回滾 R-8 的第三態）；K1、K2 只是晚點收到。
 - **計數**：`PeerLedger::valuesDeferred`、`waitedTicks`、`longestWait`；`NetReplicaState::inboxNotSent`。新實體的上限延後的實體不在 Client 上，K3 不對它寫 `NotSent`；到的那一刻寫 `Entered`。
 - **範圍的限界**：
