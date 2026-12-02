@@ -143,6 +143,12 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
 - **AK 第三人稱往後 12 cm（過渡值）**（使用者看了 `1dc99ada` 的畫面：「握槍姿勢完全不對」）。右手原本握在槍托與機匣的交界，往後移 12 cm 後握在握把上：`translation` [-0.017619, 0.028597, -0.000748]。身體仍是手槍姿勢（使用者：「我要的不是手槍的握持姿勢」）——角色只有 `Pistol_*` 片段，握法的數值改不了身體；步槍姿勢等研究卡（PR #409）的 Q1～Q5 由使用者在主會話決定後另開卡。使用者：「照你的建議，先 commit 握法當過渡值」。
 - **L1 windows-x64 的警告門檻失敗**（`b08b77cd`，run 46804101934；主會話轉來）：新加的 MSVC `C4456`——`ClientTests.cpp` 握法測試的外層迴圈 `i` 被內層的 `i` 遮住（`34950afe` 改成逐把武器時加的）。外層改名 `weapon`。Mac 的 clang 沒報（沒開 `-Wshadow`）；`34950afe` 的 L1 被之後的推送取消，所以那時沒抓到。
 - L1：`46cac61d`（run 46814620707）linux-x64、windows-x64、macos-arm64 success，CI gate success。Linux 主機的重跑與完整突變：主機離線，使用者在外面，等使用者的話再跑。
+- 驗證（Linux 主機，gcc-14，`ce3dbecb`，2026-12-02 使用者「到家了，Linux is OK」後）：`cpu|shader` 277／277（`linux/linux6.log`）、警告門檻 New 0、Lavapipe `gpu` 15／15、network 2（`match`、`match_load_threads`）、Go 的 network 三個與 `services/...` 全過（`go-network7.log`、`go-services7.log`）。之後使用者改規則：主機上只能用 docker、不碰實機（「以後你只能用linux的docker」「別碰我的實機」），在主機目錄裡開的完整突變交使用者處理，結果沒有取回。
+- **完整突變（PR 線合併前，D184）改在主機的 docker 跑**：`docker --context gyo-linux`、映像 `gyo-linux-toolchain:l1-20261112`、原始碼用 `git archive ce3dbecb` 送進 named volume `gyo-384-src`，容器 `gyo-384-mut`（log 在 `linux/docker-384/`）。容器內 configure／build 成功、警告門檻 New 0；`ctest --preset ci-linux` 276／277，失敗的 `build.ci` 是環境造成——`git archive` 沒有 `.git`，呼叫 `git rev-parse` 的測試都報 `not a git repository`（主機 checkout 的 linux6 是 277／277）。映像的 Go 是 1.23，go.mod 要 1.24，`GOTOOLCHAIN=auto` 在容器內從 proxy.golang.org 取 1.24。
+  - 目錄 519 條：517 killed，2 條沒殺掉。
+  - `pvp-item-weapon-not-in-table`（`wrong_failure`）：這批造成的。突變把每個物品的武器都設成第 0 把，只有一把武器時剛好等於「查不到時當第一把」；這批在訓練圖加了 AK 與步槍彈，突變下 AK 也變成 Nailer，正常內容先因「彈數超過彈匣」載入失敗，訊息不對。改成只改查不到的分支（查不到時當第 0 把），和突變的 `what` 一致；測試與 `expect` 不動。重跑 killed。
+  - `pvp-solo-moves-ignored`（`build_failed`）：這批之前就壞了。`replace` 用的 `PlayerInput::ready` 在 merge base `5c921400` 已經不存在，與這批無關；沒改，回報主會話。
+  - 合計：518／519 killed，1 條是既有的建置失敗。容器跑完已刪；volume `gyo-384-src` 留著，合併後刪不刪由使用者定。
 - 驗證（Linux，`ea80df36`）：`cpu|shader` 277／277（`linux/linux5.log`）、警告門檻 New 0、Lavapipe 15／15、network 4（go 的兩個手動帶 go）。突變（D184：新的兩條與被改的三個 client 測試的突變）8／8 killed（`mutant-selection5.txt`、`mutations-linux6.log`）。
 - 試玩包換成修好的執行檔，加逾時跑過：進到訓練圖、沒有錯誤、程序結束。
 - L1：`5a4032c8`（run 46694373921）linux-x64、windows-x64 success；macos-arm64 兩次因 runner 容量不足沒被接走而取消（「not acquired by Runner … capacity constraints」），`gh run rerun --failed` 第二次後 success；CI gate success。

@@ -5828,7 +5828,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
    "find": "            if (found == content.weapons.end()) return fail(\"its weapon '\" + *item->weaponPath + \"' is not in weapons/weapons.json\");\n            item->weapon = static_cast<std::uint32_t>(found - content.weapons.begin());",
-   "replace": "            item->weapon = 0;",
+   "replace": "            item->weapon = found == content.weapons.end() ? 0u : static_cast<std::uint32_t>(found - content.weapons.begin());",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: content whose item names*",
    "expect": "pvp\\-content\\-item\\-weapon"
