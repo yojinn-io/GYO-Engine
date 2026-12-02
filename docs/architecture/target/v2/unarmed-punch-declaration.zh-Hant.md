@@ -22,6 +22,8 @@
 
 修訂 5（2026-11-30）：**使用者動工前核准修訂 4**（HANDOFF `v8-arch-gyo2-unarmed-punch-approved`）。原話：「#397 核准」（head `17602407`）。核准的內容：A4、主動收槍、B1、C1、D1、E1、F1、G 長按 F、H1、I1、J1；卡片自判（長按 F 在 Client 的輸入層判、門檻寫成資料 `controls.json`、短按 F 沒有意思，以及第 10 節列的其他自判）一併核准。**開工條件**：照 F1，換槍 #384 合併進 `gyo2` 之後（#384 排在 I1 之後，I1 等 net 批 #393），由主會話通知。手臂片段由使用者做好直接交給本卡：開工前收到時只照第 4.7.1 節檢查格式（骨架、幀率、長度、單位），結果回報主會話、不提交；開工後照第 4.7.1 節放進 repo、登記 catalog。
 
+修訂 6（2026-12-02）：記下使用者在換槍卡 #384 的新原話「1）沒有武器，使用拳擊姿勢，攻擊就是揮拳，動畫是Punch_Jab + Punch_Cross 隨機放。」——和 D1「輪流」不同、也碰到第 7 節「不做」的拳擊姿勢；**決定先不改**，寫在第 4.6 節末與第 10.1 節，等使用者定與第三人稱持握狀態的研究卡結論。
+
 **使用者原話**（最初）：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 
 **依據**：HANDOFF `v8-arch-gyo2-inventory-i1-a`～`-f`、`-inventory-i1-approved`、`-inventory-settlement`、`-authority-hash-not-fixed-needs`、`-weapon-switch-*`、`-weapon-model-draw-hide-emptyhand`、`-render-b2-b4-punch-approved`；#390 分支（`claude/infallible-mayer-554ad2`，head `04816cb7`）的 `inventory-integration-declaration.zh-Hant.md`、`inventory-i1-declaration.zh-Hant.md`；#384 分支（`claude/gyo2-weapon-switch`，head `2132e237`）的 `weapon-switch-declaration.zh-Hant.md`；`origin/gyo2` `3eac99d5` 的程式。
@@ -243,6 +245,14 @@ UAL1 `Punch_Jab`、`Punch_Cross` 輪流，照拳頭的 `body_action: "punch"`。
 - 空手時第三人稱的上半身姿勢仍是拿手槍的瞄準姿勢（第 7 節「不做」、RC-3）。
 
 被比過、沒選的：D2 只用 `Punch_Jab`；D3 UAL2 `Melee_Hook`（要等 #395、改成可以多個片段庫）。
+
+**待定：使用者 2026-12-02 的新原話（主會話轉來；決定先不改）**
+
+- 原話（在換槍卡 #384）：「1）沒有武器，使用拳擊姿勢，攻擊就是揮拳，動畫是Punch_Jab + Punch_Cross 隨機放。」
+- 和已核准的 D1 的差異：D1 寫的是**左右輪流**（`shots` 的奇偶）；這次說的是**隨機放**。另外「拳擊姿勢」是拿拳頭時的第三人稱持握姿勢，本份原本列在「不做」（第 7 節、RC-3）。
+- 隨機要做的話，要寫出的事：上半身片段會改 Match 算 hitbox 的姿勢（第 4.6 節），所以 Match 與 Client 選到的必須是同一段，不能用各自的亂數。可以不加狀態的做法是用兩端都有的公開值當種子，例：`hash(Owner.userId, PlayerCombat.shots)` 決定這一拳是 Jab 還是 Cross（同一個玩家同一拳兩端一定一樣，回滾重播也一樣）；第一人稱照同一個值選左右。這只是候選，**種子從哪來、要不要隨機，等使用者決定**。
+- 主會話另開「研究卡」研究第三人稱的持握狀態（空手的拳擊架式、每把武器各一組姿勢）；和本份第 4.6 節、第 7 節重疊的部分，等研究的結論再改宣告。
+- 本份目前仍照 D1（輪流）。
 
 ### 4.7 第一人稱的動畫（決策點 E：已定 E1）
 
@@ -481,7 +491,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 合併後開工）
 | A | ~~A1 角色資料 `unarmed`~~ → **A4**（本卡，見 10.2） | 改判 |
 | B | **B1** 視線射線 | 不變；射程改讀拳頭的 `shot_range` |
 | C | **C1** 按下那一步就判 | 不變 |
-| D | **D1** UAL1 `Punch_Jab`＋`Punch_Cross` 輪流 | 不變；改由拳頭的 `body_action` 選 |
+| D | **D1** UAL1 `Punch_Jab`＋`Punch_Cross` 輪流 | 不變；改由拳頭的 `body_action` 選。**2026-12-02 使用者說「隨機放」**，和輪流不同，待定（第 4.6 節末） |
 | E | **E1** 使用者在 Blender retarget 到 `Arms`、匯出手臂片段 | 不變；片段掛在拳頭的 `viewmodel` 定義下（放哪見 I） |
 | F | **F1** 排在 #384 之後 | 不變 |
 
