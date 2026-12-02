@@ -233,6 +233,7 @@ v8-arch-gyo2-render-pipeline
 - **並行**：A3 與 A4 可並行；B2、B3 與 B4 在 B1 之後可並行（碰同檔時協調）；F1 在 A1 之後任何時候；C 與 D、E 在各自的前置之後可並行。照 `split-large-task-integrator-first`：改基盤介面（`RenderCommands`、`CameraPasses`）的 A1、A2、B1 不和別批並寫。
 - **PR**：照 `fewer-prs`，建議一段一條線（A、B、C、D、E、F 各一個 PR，段內各批各自 commit）；由主會話定。
 - **每批的小宣告**：開工前寫判定、測試、突變（D184：每批只跑相關突變）；合併前照批次表〈每批的設計審查〉審查。
+  - D 段（D1～D3）的小宣告在分頁 [render-pipeline-d-declaration.zh-Hant.md](render-pipeline-d-declaration.zh-Hant.md)（2026-12-02；C、E、F 段同時寫宣告，分頁不占本文件的節號）。
 - **開工時交使用者的待問**：
   - **B4**：`StandardMaterial` 要不要也帶 unlit 旗標（Bevy 的 `unlit`、Godot 的 `SHADING_MODE_UNSHADED`、glTF 的 `KHR_materials_unlit`），還是照 B1 維持獨立的內建 unlit 材質（使用者 2026-11-30 定 B1 先獨立、B4 再問，HANDOFF `v8-arch-gyo2-render-b1-self-judged`，第 17.10 節）。同批另有 RC-A4-7（加打光後 tonemapping 的預設曲線，第 16.9 節）。
 - **Object_PvP 的接法**（路線 (A)）：每批做完，由 PvP 卡在 Object_PvP 的模式配置接上（例：「核心 PvP」模式先不開光照，畫面照舊）；這條線不改 PvP 的遊戲程式，除了驗收要的最小場景。
