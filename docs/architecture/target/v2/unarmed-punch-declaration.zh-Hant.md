@@ -34,6 +34,8 @@
 
 修訂 8（2026-12-02）：**使用者核准修訂 7，Jab／Cross 改成隨機**。原話（主會話）：「#397 修訂 7 核准，Jab／Cross 隨機」。第 4.6 節的「待定」改成定案：序號＝`hash(Owner.userId, PlayerCombat.shots)`，兩端各自算出同一值，不加狀態；第一人稱照同一個值選左右。D1（輪流）改成 D4（隨機）。實作仍等 #384 與持握批 T1 合併。
 
+修訂 9（2026-12-02）：使用者補充（主會話）：「注意，這個隨機，是動畫而已。傷害和出拳頻率（攻擊間隔）還是一樣的。」寫明：序號**只選動畫**（`Punch_Jab` 或 `Punch_Cross` 的片段）；傷害、攻擊間隔（冷卻）、射程、判定時機都不看序號，兩段一樣。兩段片段長度不同（0.867 s、1.000 s）：第三人稱一律拉伸到同一個跨度（0.5 s＝冷卻），第一人稱照原速播、不影響間隔。**唯一會因序號不同的是上半身姿勢，也就是 Match 擺命中形狀用的姿勢**——這是姿勢，不是數值（第 4.6 節）。檢查過全文，沒有讓兩段數值不同的寫法。
+
 **使用者原話**（最初）：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 
 **依據**：HANDOFF `v8-arch-gyo2-inventory-i1-a`～`-f`、`-inventory-i1-approved`、`-inventory-settlement`、`-authority-hash-not-fixed-needs`、`-weapon-switch-*`、`-weapon-model-draw-hide-emptyhand`、`-render-b2-b4-punch-approved`；#390 分支（`claude/infallible-mayer-554ad2`，head `04816cb7`）的 `inventory-integration-declaration.zh-Hant.md`、`inventory-i1-declaration.zh-Hant.md`；#384 分支（`claude/gyo2-weapon-switch`，head `2132e237`）的 `weapon-switch-declaration.zh-Hant.md`；`origin/gyo2` `3eac99d5` 的程式。
@@ -60,7 +62,7 @@
 - **武器表分兩層，I1 已做**（J1；#390 已合併）：所有武器都有的欄放 `rules`，彈匣、換彈、口徑放選填的 `rules.magazine`；`world` 選填。拳頭沒有 `magazine`＝不用彈藥、不能換彈。
 - **`PlayerInput` 的欄位與 codec 都不改**；#384 的 `select` 多一個保留值「換到預設武器」。長按 F 在 Client 判，到門檻的那一步送一次這個值（第 4.9 節）。
 - **命中判定**：視線射線，長度＝拳頭的 `shot_range`（B1，已定）；**時間點**：按下那一步就判（C1，已定）。
-- **第三人稱**（修訂 7）：拿拳頭時的上半身是角色基本組的**拳擊架式**（持握批做）；出拳是拳頭 `weapon.json` 覆寫表的 `shoot`：`[Punch_Jab, Punch_Cross]`，本批定「這一拳播第幾段」的規則：**隨機**，序號＝`hash(Owner.userId, PlayerCombat.shots)`（D4，已定）。Match 的 hitbox 姿勢照同一套。
+- **第三人稱**（修訂 7）：拿拳頭時的上半身是角色基本組的**拳擊架式**（持握批做）；出拳是拳頭 `weapon.json` 覆寫表的 `shoot`：`[Punch_Jab, Punch_Cross]`，本批定「這一拳播第幾段」的規則：**隨機**，序號＝`hash(Owner.userId, PlayerCombat.shots)`（D4，已定）。**隨機只選動畫**：傷害、攻擊間隔、射程、判定時機兩段一樣。Match 的 hitbox 姿勢照同一套。
 - **第一人稱**：使用者在 Blender 做手臂片段（E1，已定）；掛在拳頭的 `viewmodel` 定義底下，和 Nailer、AK 同一條路（第 4.7 節）。
 - **只拿 Nailer 的場次結果逐步相同**；權威 digest 的組成會變（玩家身上多了預設武器的 `WeaponTiming`）。
 
@@ -276,6 +278,12 @@ I1 第 3.5 節定了「讀玩家的那一件只有一個函式」。本批把它
 - **序號＝`hash(Owner.userId, PlayerCombat.shots)`**，取 `% 段數`。兩個值都是公開複製的，Match 與 Client 各自算出同一值；同一個玩家同一拳兩端一樣，回滾重播時 `shots` 還原，序號也一樣。**不加狀態**、不用任何一端自己的亂數（上半身片段會改 Match 算 hitbox 的姿勢，兩端必須選到同一段）。
 - 雜湊用遊戲已有的決定性雜湊（實作時照 `K::Hasher` 這類兩端相同的寫法），不用平台的 `std::hash`（各平台結果不同）。
 - 第一人稱照**同一個序號**選左右（第 4.7 節）。
+- **隨機只選動畫，不選數值**（使用者 12-02：「注意，這個隨機，是動畫而已。傷害和出拳頻率（攻擊間隔）還是一樣的。」）：序號只決定播 `Punch_Jab` 還是 `Punch_Cross` 的片段。**傷害、最大傷害、攻擊間隔（冷卻）、射程（`shot_range`）、判定時機（按下那一步，C1）都不看序號**：它們只讀拳頭 `weapon.json` 的 `rules`（經 `FinalWeaponRules`），兩段一樣。`UseWeapons`、`JudgeShots` 不讀序號；序號只在動畫那一側（`AnimationInput` → `ComposeBody`、第一人稱的片段選擇）。
+- **兩段片段長度不同時**（UAL1 `Punch_Jab` 0.867 s、`Punch_Cross` 1.000 s，第 2.4 節）：
+  - **第三人稱：拉伸**。兩段都拉到覆寫表的同一個跨度（0.5 s＝冷卻），用 `progress × 片段長度` 取樣（現在開槍片段的做法，`ResolveActions` 的 `upperProgress`）。跨度是一個值，不分段。
+  - **第一人稱：照原速播**（現在開槍片段的做法，`ViewmodelClipAt`，`ClientWorld.cpp:920-933`）。交付規格要求兩段都在 0.5 s 以內（第 4.7.1 節）；超過時下一拳把它切掉，不會拖慢下一拳。
+  - 兩邊都是**動畫跟著間隔走，不會反過來改間隔**：冷卻只讀 `rules.cooldown_seconds`。
+- **唯一因序號不同的：上半身姿勢，也就是 Match 擺命中形狀用的姿勢**。Jab 與 Cross 出拳時的轉身不同，所以那 0.5 s 裡，打拳的人自己的軀幹與頭的 hitbox 位置會不一樣（hitbox 掛在 `spine_01`、`spine_03`、`Head` 上，手臂沒有）。這是**姿勢**，不是數值：被別人打中的機率可能略有不同，但打出去的傷害、間隔、距離完全相同。兩端用同一個序號，所以 Match 與 Client 看到的是同一個姿勢。
 - **停止條件**：實作時若發現這個種子不夠（例：同一個 step 連打、回滾重播的邊界讓兩端算出不同值），**停下回報，不自己換種子**（第 9.3 節第 10 條）。
 - 被比過、沒選的：D1 輪流（`shots` 的奇偶，修訂 2 核准，修訂 8 改掉）。
 
@@ -312,7 +320,7 @@ A4 之後的接法：
 | **檔裡放什麼** | 只放骨架和一個動作（不帶網格、材質、貼圖）。動作名：`Idle`、`Punch_L`、`Punch_R`（匯出後 FBX 裡是 `Armature|Idle` 等，和 Nailer 同一種） |
 | **幀率** | 30 fps |
 | **待機的長度** | 約 1 秒（30 幀，和 Nailer 的 `Idle` 一樣），**循環**：最後一幀等於第 0 幀 |
-| **揮拳的長度** | **0.4～0.5 秒（12～15 幀），不要超過 0.5 秒**：冷卻 0.5 秒（第 9.4 節初值），第一人稱照原速播，比冷卻長下一拳會切掉它。拳頭打到最遠的那一幀放在 **第 3～5 幀（0.1～0.15 秒）**：命中在按下那一步就判（C1） |
+| **揮拳的長度** | **0.4～0.5 秒（12～15 幀），不要超過 0.5 秒**：冷卻 0.5 秒（第 9.4 節初值），第一人稱照原速播，比冷卻長下一拳會切掉它。左右兩段長度可以不同；**片段長度不會改變攻擊間隔或傷害**（每一拳隨機選一段只換動畫）。拳頭打到最遠的那一幀放在 **第 3～5 幀（0.1～0.15 秒）**：命中在按下那一步就判（C1） |
 | **第 0 幀的姿勢** | **待機和兩段揮拳的第 0 幀都是同一個「舉拳護臉」的拳擊架式**（使用者 #409 Q5：「拳擊的第一人稱我自己調」）；揮拳的最後一幀回到這個姿勢，互換時不會跳。從相機看：兩個拳頭在畫面下半部左右兩側，不擋準星 |
 | **從哪裡改** | 可以用 UAL1 的 `Punch_Jab`、`Punch_Cross` 在 Blender retarget 到 `Arms` 的骨架當底，再從相機的角度調；也可以直接在手臂骨架上做。UAL 是 T-pose、手臂是持握姿勢（第 2.4 節），retarget 時先對好參考姿勢；社群碰過上臂轉錯（第 3 節，原文未確認） |
 | **看畫面** | 相機照 `nailer_v2_viewmodel.json`（`vertical_fov_degrees` 55、`near_clip` 0.01）。擺放初值由卡片照第 0 幀算，使用者看畫面調 |
@@ -469,7 +477,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 | `cooldown_seconds` | 0.5 s | Nailer 1/6 s |
 | `hide_seconds`、`draw_seconds` | 0.1 s | H1（已定，沒有片段）：很短的空檔；Nailer 的 `Hide` 片段 0.367 s、`Draw` 0.833 s |
 | `controls.json` 的 `holster_hold_seconds` | 0.4 s | Unity Input System 的 Hold 預設 0.4 s、Unreal Enhanced Input 的 Hold 預設 1.0 s（都憑記憶） |
-| 拳頭覆寫表 `shoot` 的跨度 | 0.5 s | 等於冷卻；`Punch_Jab` 0.867 s 播成 0.5 s（欄名照持握批） |
+| 拳頭覆寫表 `shoot` 的跨度 | 0.5 s | 等於冷卻；`Punch_Jab` 0.867 s、`Punch_Cross` 1.000 s 都拉成 0.5 s（一個值，不分段；欄名照持握批） |
 
 ### 9.5 核心 PvP 結果不變的證明（A/B）
 
@@ -503,6 +511,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 - **收槍**：有槍時 `select 255` → 收的期間不能開槍 → 收完 `ActiveItem` 是 0 → 拔的期間不能開槍 → 之後揮拳；`ActiveItem{0}` 時 `select 255` 不理；換彈中收槍，換彈中止、彈匣與子彈不變；收槍後死亡，重生回到第 1 把槍；從拳頭 `select 1` 換回槍，收的時間是拳頭的 `hide_seconds`。裝備欄 0、1、2 把各跑一次（P5）。
 - **長按 F**（`Controls` 的單元測試，不用 World）：按住不到門檻放開＝不送；按住到門檻＝那一個 step 的 `select` 是 255、之後的 step 不是；一直按著＝只送一次；放開再按＝再送一次；兩個 frame 之間跨過門檻、但這段時間沒有 step＝下一個 step 取走；門檻讀自資料（臨時 `controls.json` 改成 1.0 s 時，0.5 s 不送）；短按 F 不送任何東西、也不觸發互動。
 - **最終值**：臨時 content 改拳頭的 `weapon.json`，傷害、距離、冷卻跟著變；改 `default_weapon` 指到另一把沒有彈匣那一層的武器，用那一把。
+- **隨機只選動畫**：同一個玩家、同一組數值，讓序號分別選到第 1 段與第 2 段的兩拳，`ShotRecord.damage`、下一拳可以出的 tick（`WeaponTiming.nextShotTick`）、射程內外的判定、命中的那一步都相同；兩段片段長度不同（0.867 s、1.000 s）時第三人稱的跨度都是 0.5 s。
 - **第三人稱**：片段序號＝`hash(Owner.userId, shots) % 2`；同一拳 Match 與 Client 的序號相同；回滾重播後序號不變；兩個玩家同一個 `shots` 可以選到不同段；長時間下兩段都會出現；第一人稱與第三人稱選同一段；拿槍開槍仍播槍的 `shoot`；揮拳中 Match 的軀幹與頭的 hitbox 照出拳片段的姿勢放。
 - **聲音**：拿拳頭開一槍不播射釘槍的槍聲；別人揮拳也不播。
 - **複製與回滾**（`network` 標籤，只在本機）：對手看不到你身上的 `WeaponTiming`、看得到 `ActiveItem` 與 `lastShotTick`；Client 預測揮拳後被修正時 `WeaponTiming` 回到 Match 的值；收槍的 `select 255` 在 Client 預測、被修正時 `ActiveItem` 回到 Match 的值。
@@ -510,7 +519,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 
 ### 9.8 突變（D184：新的、find 在改動範圍、殺它的測試被改）
 
-新增約 22 個：`ActiveItem{0}` 不用預設武器（不開槍）；預設武器讀成第 1 件物品；`FinalWeaponRules(0)` 回傳錯的武器；沒有彈匣那一層也換彈；沒有彈匣那一層也扣彈；`default_weapon` 指到有彈匣那一層的不報錯；玩家身上的 `WeaponTiming` 不回滾、不進 `HashValue`、公開複製；片段序號固定成同一段；序號不用 `userId`（兩個玩家一樣）；序號用一端自己的亂數；拳頭播槍聲；`select 255` 不理；`select 255` 在 `ActiveItem{0}` 時也換；收的期間可以開槍；收完不變成 0；重生保留收槍；長按不到門檻也送；一次按住送兩次；門檻寫死不讀資料；短按 F 也收槍。只跑這些與殺它們的測試被改到的；完整重跑不在這一批。
+新增約 22 個：`ActiveItem{0}` 不用預設武器（不開槍）；預設武器讀成第 1 件物品；`FinalWeaponRules(0)` 回傳錯的武器；沒有彈匣那一層也換彈；沒有彈匣那一層也扣彈；`default_weapon` 指到有彈匣那一層的不報錯；玩家身上的 `WeaponTiming` 不回滾、不進 `HashValue`、公開複製；片段序號固定成同一段；序號影響傷害（例：第 2 段加倍）；序號影響冷卻（例：第 2 段冷卻改用片段長度）；第三人稱的跨度改用片段自己的長度；序號不用 `userId`（兩個玩家一樣）；序號用一端自己的亂數；拳頭播槍聲；`select 255` 不理；`select 255` 在 `ActiveItem{0}` 時也換；收的期間可以開槍；收完不變成 0；重生保留收槍；長按不到門檻也送；一次按住送兩次；門檻寫死不讀資料；短按 F 也收槍。只跑這些與殺它們的測試被改到的；完整重跑不在這一批。
 
 ---
 
@@ -523,7 +532,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 | A | ~~A1 角色資料 `unarmed`~~ → **A4**（本卡，見 10.2） | 改判 |
 | B | **B1** 視線射線 | 不變；射程改讀拳頭的 `shot_range` |
 | C | **C1** 按下那一步就判 | 不變 |
-| D | ~~D1 輪流~~ → **D4** UAL1 `Punch_Jab`＋`Punch_Cross` **隨機**，序號＝`hash(Owner.userId, PlayerCombat.shots)`（修訂 8，原話「#397 修訂 7 核准，Jab／Cross 隨機」） | 片段放拳頭的覆寫表（持握批的格式），本批只定序號的規則（第 4.6 節） |
+| D | ~~D1 輪流~~ → **D4** UAL1 `Punch_Jab`＋`Punch_Cross` **隨機**，序號＝`hash(Owner.userId, PlayerCombat.shots)`（修訂 8，原話「#397 修訂 7 核准，Jab／Cross 隨機」）。**只選動畫**（修訂 9，原話「注意，這個隨機，是動畫而已。傷害和出拳頻率（攻擊間隔）還是一樣的。」）：傷害、間隔、射程、判定時機兩段一樣；唯一不同的是上半身姿勢（Match 的命中形狀） | 片段放拳頭的覆寫表（持握批的格式），本批只定序號的規則（第 4.6 節） |
 | E | **E1** 使用者在 Blender retarget 到 `Arms`、匯出手臂片段 | 不變；片段掛在拳頭的 `viewmodel` 定義下（I1）；#409 Q5「拳擊的第一人稱我自己調」和它一致 |
 | F | **F1** 排在 #384 之後 | 修訂 7（#409 Q4）：也排在持握批 T1 之後 |
 
