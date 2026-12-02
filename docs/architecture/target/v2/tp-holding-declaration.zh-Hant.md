@@ -474,8 +474,10 @@ v8-arch-gyo2-tp-holding（一個 PR，開向 gyo2；#384 合併、gyo2 merge 進
 
 - 除了純粹的 Code Review 用 Fable，模型都不超過主會話（Opus）。
 - 第 3 步的時間點（收拔區間的邊界、重疊）屬「決定性、容易錯」。照 `xhigh-only-for-investigation` 仍用 high，改用測試與突變守住。
-- 建置、測試、突變在本機 Mac（CPU）。Linux 主機（192.168.3.20，CI 的參考）照 `v8-arch-gyo2-linux-hold-1202` 等使用者說可以才用。2026-12-02 寫宣告時試連，`Connection refused`。
+- 建置、測試、突變在本機 Mac（CPU）。
 - 驗收以 L1 三平台（linux-x64、windows-x64、macos-arm64）為主。看畫面要使用者在場，先問。
+- **Linux 主機的驗收（實作段才做）**：在 Linux 主機（192.168.3.20，CI 的參考；SSH 只用 `~/.ssh/id_ed25519_karasu_yomi`＋`IdentitiesOnly`）重跑本批的 CPU 測試，並在合併前背景完整跑一次突變。照 `v8-arch-gyo2-linux-hold-1202`，要等使用者說可以才開始；主機開了也不自己開始。連不上就回報，不卡住。
+- 宣告段不連 Linux 主機。寫宣告時，在讀到 `-linux-hold-1202` 之前試連過一次（只連線、沒有執行任何東西），結果是 `Connection refused`。
 
 ### 9.2 估計
 
@@ -540,7 +542,7 @@ v8-arch-gyo2-tp-holding（一個 PR，開向 gyo2；#384 合併、gyo2 merge 進
 另外照 D184：
 
 - 只跑這些，以及 find 落在改動範圍、或殺它的測試被改到的既有突變。
-- 完整重跑在合併前背景跑一次，用哪台機器照 `-linux-hold-1202` 先問。
+- 完整重跑在合併前背景跑一次（實作段）。要用 Linux 主機時照 `-linux-hold-1202`，等使用者說可以。
 
 ## 10. 要使用者決定的點（只列和研究、使用者決定不同的地方）
 
