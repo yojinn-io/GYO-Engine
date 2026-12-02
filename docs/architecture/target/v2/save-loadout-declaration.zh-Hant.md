@@ -923,7 +923,12 @@ blocker 1、should 15、nit 8。處理（修正的實作者：general-purpose、
     - `nt-input-generation-unchecked` stale：本批的 `ReceiveClientMessages` 照抄了 input 那段的 generation 檢查，find 對到兩處。改 find 多帶上一段的上下文，只對到 input 那一處（本批新加的那處由 `nc-stale-generation-taken` 守著）。
     - `nr-k3-older-waiting-kept` survived：本批沒改那段程式，也沒改原本抓它的 `[nr-conservation]` K3 測試（靠 seed 11、23、47 的網路模擬碰到情境）。補確定性測試 `[nr-k3-older-waiting-dropped]`：holder 在第 30 tick 生成、item 同 tick 放進去（holder 的生成還沒決定，等待），第 31 tick item 改放進已在的 A（直接寫入）；套上突變時 item 最後落在 holder，不是伺服器的 A。目錄的 `cases`／`expect` 改指這個測試（`cases` 不能含逗號，doctest 的 `-tc` 把逗號當分隔）。Mac：`gyo_net_tests` 156／156，兩件 2／2 被殺。
     - 原本的 K3 測試為什麼不再碰到情境：Linux 對比（2026-12-02，用舊目錄的那一件）——本分支 `caa0b827` survived；net Module 與 net 測試換回 merge-base `6d6d5ce3`（gyo2）的版本也 survived。**不是本批造成的**，「多一條通道」的假設不成立；在 gyo2 上就已經抓不到。只把通道改回兩條的那組做不成（`ReceiveClientMessages` 讀第 3 條通道，`GYO_ASSERT channelIndex < channels_.size()`）。確定性測試照主會話的決定補上。
-  - game 目錄 585 件一件沒跑：基準命令要 `go`，非互動 SSH 沒帶 `~/.bashrc` 的 Go 環境（`~/Workspace/Runtime/go`）。主機輪到本批時帶上 Go 的環境變數重跑。
+  - game 目錄 585 件一件沒跑：基準命令要 `go`，非互動 SSH 沒帶 `~/.bashrc` 的 Go 環境（`~/Workspace/Runtime/go`）。改在 Linux 主機的 docker 重跑（下一項）。
+- game 目錄完整重跑（Linux docker，`5cf6a114`，2026-12-02 10:10–15:17 UTC）：映像 `gyo-linux-toolchain:l1-20261112`（go1.23.12），原始碼用 bundle 送進 named volume，不掛主機路徑。建置的編譯器警告 0（另有 4 行是 SDL 產生 wayland 協議時 wayland-scanner 印的 XML DTD 警告，不是編譯警告）、ctest 279／279。585 件 582 被殺（帶 `go` 命令的 44 件全殺），另外三件在本批修：
+  - `pvp-gw-seat-newer-refused` build_failed：本批把 `Seats::Take` 改成回 `AdmissionRefusal`，replace 還是回字串。改成回 `MatchFull`。
+  - `pvp-death-rules-optional` wrong_failure：本批加了 result／seat 的必填檢查，「沒有 death」那筆輸入拿掉 death 檢查後停在「no result rules」。輸入補上 result 與 seat，讓它走到 death 檢查。
+  - `pvp-solo-moves-ignored` build_failed：不是本批造成的，gyo2 的 `0cd2b4387`（interact-door）拿掉 `PlayerInput::ready` 後就編不過。readiness 現在是 `HoldKey::Ready`，replace 改成只帶 `present` 與 Ready 這個 hold、不帶移動；只帶 `present` 時遊戲不會開始，停在 `[pvp-solo-started]`，所以也要帶 Ready。
+  - `ed2c0512`：Mac 三件 3／3 被殺；Linux docker 編譯警告 0、ctest 279／279、三件 3／3 被殺。
 - Linux `caa0b827`：建置警告 0、ctest 279／279；上面兩件 2／2 被殺。
-- 還沒做：K5（實測 `hold_seconds`）、game 目錄的完整重跑（帶 Go 環境，背景跑中）、合併前核准。
+- 還沒做：K5（實測 `hold_seconds`）、合併前核准。
 

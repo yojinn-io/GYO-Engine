@@ -76,6 +76,17 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 - 原本的 K3 模擬為什麼不再碰到情境：Linux 上用舊目錄的那一件對比，本分支 `caa0b827` 與換回 merge-base `6d6d5ce3` 的 net Module＋net 測試**都 survived**，所以不是本批造成的，「多一條通道」的假設不成立。只改回兩條通道的那組因 `ReceiveClientMessages` 讀第 3 條通道而 assert，做不成。gyo2 上從哪一個 commit 起抓不到，不追（主會話 2026-12-02 定）：源頭是那條測試靠 seed 去碰情境，確定性測試 `[nr-k3-older-waiting-dropped]` 已從源頭補上，查出是哪個 commit 不會改變做法。
 - Linux `caa0b827`：建置警告 0、ctest 279／279，兩件 2／2 被殺。
 
+### game 目錄的完整重跑（2026-12-02～03，Linux docker）
+
+- 只用 `docker --context gyo-linux`，不 SSH。映像用現有的 `gyo-linux-toolchain:l1-20261112`，原始碼用 bundle 送進 volume `gyo-404-work`，不掛主機路徑；log 用 `docker cp` 拿回主 checkout 的 `build/evidence/gyo-404-game-mutations-20261203/`。
+- `5cf6a114`：編譯警告 0、ctest 279／279、585 件 582 被殺。帶 `go` 命令的 44 件全殺（映像是 go1.23.12，`go.mod` 寫 1.24，沒有擋住）。
+- 沒殺掉的三件：
+  - `pvp-gw-seat-newer-refused`（build_failed）：本批改了 `Seats::Take` 的回傳型別，replace 沒跟上。
+  - `pvp-death-rules-optional`（wrong_failure）：本批加了 result／seat 必填檢查，測試輸入沒跟上。
+  - `pvp-solo-moves-ignored`（build_failed）：gyo2 的 `0cd2b4387` 拿掉 `ready` 後就壞了。
+  - 三件都在 `ed2c0512` 修。solo 那件第一次只帶 `present`，在 Mac 上 wrong_failure（停在 `[pvp-solo-started]`），因為 readiness 現在是 `HoldKey::Ready`；改成連 Ready 一起帶後被殺。Linux docker 上 `ed2c0512`：編譯警告 0、ctest 279／279、三件 3／3 被殺。
+- 每批只跑相關突變（D184），所以前兩件要到完整重跑才露出來：改了程式的形狀或檢查，卻沒跑那些 find 不在改動範圍的突變。
+
 ## 和宣告的偏離
 
 - 第 1 步 net：專用通道、First 段收件、沒有長度欄、`FromPeer<M>` 兩端登記（宣告第 16 節）。
@@ -89,7 +100,6 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 
 ## 後續
 
-- game 目錄的完整重跑（帶 Go 環境）跑完後補結果。
 - K5：Linux 主機可用後，照 #406 第 9.4 節實測重開時間，把 `rules/seat_rules.json` 的 `hold_seconds` 換成實測值；之後才合併。
 - 補 `net.client_message`（或同名）ctest，讓 L1 跑 `[nc-…]`。
 - 沒有測試蓋到「被拒件那次寫檔失敗、由撤離補寫」與「寫 `entry` 單獨失敗」（要改目錄權限，Windows 做不到；`sv-entry-not-written` 守著後者）。
