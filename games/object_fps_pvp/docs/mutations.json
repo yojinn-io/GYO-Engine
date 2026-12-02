@@ -1045,7 +1045,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
    "find": "    ++connections_[userId];\n    return std::nullopt;",
-   "replace": "    if (seated) return \"the user is already in the match\";\n    ++connections_[userId];\n    return std::nullopt;",
+   "replace": "    if (seated) return match::AdmissionRefusal::MatchFull;\n    ++connections_[userId];\n    return std::nullopt;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a seat per user*,world: a keyed*,world: a Match without*",
    "expect": "newer connection was refused"
@@ -2068,13 +2068,13 @@
   },
   {
    "id": "pvp-solo-moves-ignored",
-   "what": "the Solo World takes the step's readiness but not its moves",
+   "what": "the Solo World takes the step's readiness but not its moves (replace updated to present and the Ready hold once PlayerInput lost ready, v8-arch-gyo2-save-loadout; the property is the same)",
    "guards": [
     "game-flow-declaration 3.3, 3.5, 3.6 (revision 6: the design review)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "*players.GetMut<PW::PlayerInput>(id) = input;",
-   "replace": "players.GetMut<PW::PlayerInput>(id)->ready = input.ready;",
+   "replace": "{ auto& taken = *players.GetMut<PW::PlayerInput>(id); taken.present = input.present; taken.Hold(PW::kHoldReady, input.Held(PW::kHoldReady)); }",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room? a game without a server*",
    "expect": "pvp-solo-walks"
