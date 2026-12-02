@@ -922,7 +922,8 @@ blocker 1、should 15、nit 8。處理（修正的實作者：general-purpose、
   - net 目錄 170 件跑完：168 被殺，另外兩件，兩件都由主會話定在本批修（2026-12-02）。
     - `nt-input-generation-unchecked` stale：本批的 `ReceiveClientMessages` 照抄了 input 那段的 generation 檢查，find 對到兩處。改 find 多帶上一段的上下文，只對到 input 那一處（本批新加的那處由 `nc-stale-generation-taken` 守著）。
     - `nr-k3-older-waiting-kept` survived：本批沒改那段程式，也沒改原本抓它的 `[nr-conservation]` K3 測試（靠 seed 11、23、47 的網路模擬碰到情境）。補確定性測試 `[nr-k3-older-waiting-dropped]`：holder 在第 30 tick 生成、item 同 tick 放進去（holder 的生成還沒決定，等待），第 31 tick item 改放進已在的 A（直接寫入）；套上突變時 item 最後落在 holder，不是伺服器的 A。目錄的 `cases`／`expect` 改指這個測試（`cases` 不能含逗號，doctest 的 `-tc` 把逗號當分隔）。Mac：`gyo_net_tests` 156／156，兩件 2／2 被殺。
-    - 為什麼原本的 K3 測試不再碰到情境，**未確認**；假設是本批多一條通道（`kClientMessageChannel`）讓模擬的封包排程變了。主機排到時在 gyo2 與本分支各跑這一件比對，結果記進 dev_log。
+    - 原本的 K3 測試為什麼不再碰到情境：Linux 對比（2026-12-02，用舊目錄的那一件）——本分支 `caa0b827` survived；net Module 與 net 測試換回 merge-base `6d6d5ce3`（gyo2）的版本也 survived。**不是本批造成的**，「多一條通道」的假設不成立；在 gyo2 上就已經抓不到。只把通道改回兩條的那組做不成（`ReceiveClientMessages` 讀第 3 條通道，`GYO_ASSERT channelIndex < channels_.size()`）。確定性測試照主會話的決定補上。
   - game 目錄 585 件一件沒跑：基準命令要 `go`，非互動 SSH 沒帶 `~/.bashrc` 的 Go 環境（`~/Workspace/Runtime/go`）。主機輪到本批時帶上 Go 的環境變數重跑。
-- 還沒做：K5（實測 `hold_seconds`）、game 目錄的完整重跑、上面兩件在 Linux 的重跑與 K3 的比對、合併前核准。
+- Linux `caa0b827`：建置警告 0、ctest 279／279；上面兩件 2／2 被殺。
+- 還沒做：K5（實測 `hold_seconds`）、game 目錄的完整重跑（帶 Go 環境，背景跑中）、合併前核准。
 

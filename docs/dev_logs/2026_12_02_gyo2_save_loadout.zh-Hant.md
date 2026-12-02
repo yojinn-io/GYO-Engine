@@ -73,7 +73,8 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 - `nt-input-generation-unchecked`（stale）：本批照抄了 input 的 generation 檢查，find 不再唯一；改 find 多帶上下文。
 - `nr-k3-older-waiting-kept`（survived）：原本只有靠 seed 的 `[nr-conservation]` K3 模擬抓它。補確定性測試 `[nr-k3-older-waiting-dropped]`，目錄改指它；Mac 上套突變確認新測試會失敗（item 落在較舊的 holder）。
 - 寫目錄時踩到：doctest 的 `-tc` 把逗號當分隔，`cases` 寫成含逗號的測試名稱時一件都不跑，突變變成 survived。
-- 原本的 K3 模擬為什麼不再碰到情境：未確認（假設：多一條通道讓封包排程變了），等主機做 gyo2／本分支對比後補在這裡。
+- 原本的 K3 模擬為什麼不再碰到情境：Linux 上用舊目錄的那一件對比，本分支 `caa0b827` 與換回 merge-base `6d6d5ce3` 的 net Module＋net 測試**都 survived**，所以不是本批造成的，「多一條通道」的假設不成立。只改回兩條通道的那組因 `ReceiveClientMessages` 讀第 3 條通道而 assert，做不成。gyo2 上從哪一個 commit 起抓不到，沒有追（`nr-k3-older-waiting-kept` 是 `cbd7236c` 加的，之後 net-relationship 線還有 `32e50d64`、`f079b996` 改過程式）。
+- Linux `caa0b827`：建置警告 0、ctest 279／279，兩件 2／2 被殺。
 
 ## 和宣告的偏離
 
@@ -88,7 +89,7 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 
 ## 後續
 
-- 主機輪到本批時：帶 Go 環境重跑 game 目錄；Linux 重跑上面兩件；`nr-k3-older-waiting-kept` 在 gyo2 與本分支對比，原因補進上一節。
+- game 目錄的完整重跑（帶 Go 環境）跑完後補結果。
 - K5：Linux 主機可用後，照 #406 第 9.4 節實測重開時間，把 `rules/seat_rules.json` 的 `hold_seconds` 換成實測值；之後才合併。
 - 補 `net.client_message`（或同名）ctest，讓 L1 跑 `[nc-…]`。
 - 沒有測試蓋到「被拒件那次寫檔失敗、由撤離補寫」與「寫 `entry` 單獨失敗」（要改目錄權限，Windows 做不到；`sv-entry-not-written` 守著後者）。
