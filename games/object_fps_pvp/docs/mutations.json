@@ -246,8 +246,21 @@
    "find": "    t.rotation = recoilRadians == 0.0F ? viewmodel.rotation\n                                       : Math::Multiply(Math::MakeQuaternionFromAxisAngle({1, 0, 0}, -recoilRadians), viewmodel.rotation);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the first-person*",
-   "expect": "low on the right"
+   "cases": "client: every weapon's first-person*",
+   "expect": "every weapon's first-person placement"
+  },
+  {
+   "id": "pvp-viewmodel-anchor-ignored",
+   "what": "the first-person weapon's anchor is not put at the offset (its model's origin is)",
+   "guards": [
+    "port-declaration 4 (segment 3)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    t.translation = viewmodel.offset - Math::Rotate(t.rotation, viewmodel.anchor);\n",
+   "replace": "    t.translation = viewmodel.offset;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: every weapon's first-person*",
+   "expect": "every weapon's first-person placement"
   },
   {
    "id": "pvp-upper-action-replaces-aim",
@@ -6976,7 +6989,7 @@
    "replace": "Math::Vec3{1.0F, 1.0F, 1.0F});",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: each weapon*",
-   "expect": "ws-grip-nailer-same"
+   "expect": "ws-grip-composed"
   },
   {
    "id": "pvp-ws-held-select-kept",
@@ -7016,19 +7029,6 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a select while*",
    "expect": "ws-draw-interrupt"
-  },
-  {
-   "id": "pvp-ws-ak-viewmodel-sideways",
-   "what": "the AK's first-person turn is the Nailer's (its barrel runs across the view, not along it)",
-   "guards": [
-    "weapon-switch-declaration 0.6"
-   ],
-   "file": "assets/object_fps_pvp/weapons/patchwood_ak/viewmodel/patchwood_ak_viewmodel.json",
-   "find": "  \"rotation_degrees\": [0.0, -90.0, 0.0],\n",
-   "replace": "  \"rotation_degrees\": [8.2115, 180.0, 0.0],\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the AK*first-person parts*",
-   "expect": "ws-ak-aim"
   },
   {
    "id": "pvp-ground-box-not-placed",

@@ -397,9 +397,6 @@ TEST_CASE("PvP grips: the character names its sockets; each weapon's world file 
     const auto nailer = object_fps_pvp::sim::ParseHeldWeapon(ReadShipped("weapons/nailer_v2/world/character.json"), error);
     REQUIRE(nailer.has_value());
     CHECK(nailer->model == "object_fps_pvp.model.weapon.nailer_v2.world");
-    CHECK(nailer->grip.translation.y == 0.057145F);
-    CHECK(nailer->grip.rotation[1] == 0.7749934F);
-    CHECK(nailer->grip.scale == 0.107491F);
     // The socket list: twice one name, a node that is not a name.
     const std::string shipped = ReadShipped("characters/player/presentation.json");
     const auto withSockets = [&](const std::string& sockets) {

@@ -123,6 +123,22 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
   - 照 §2.5：`[ws-ak-aim]` 加「槍管沿視線（z 方向的長度大於 x、y）、在整把槍的前面」，舊值失敗（槍管 x 0.209、z 0.031），改 `rotation_degrees` `[0, -90, 0]`、`offset_meters` (0.146573, -0.168916, 0.737641)（右手仍對到 Nailer 的右手位置）後通過（槍管 z 0.209，整把槍 z 0.36～1.37 m）。沒照搬 Nailer 的 8.2° 傾角（AK 會槍口上翹 8°）。
   - Mac：client 85／85、world 137／137。突變加 `pvp-ws-ak-viewmodel-sideways`（轉回 Nailer 的角度），killed。試玩包換上新設定，加逾時跑過：進到訓練圖、沒有錯誤、程序結束。實際拿 AK 的畫面還沒看過（我撿不了槍）。
 - **AK 往後拉**（使用者看了 `f7971c3f` 的畫面：「槍的位置方向對了。但是你得往後移動」）。右手對齊 Nailer 時，槍推在手臂伸直的距離（右手離鏡頭約 0.6 m、槍托末端 0.36 m）。整組往鏡頭拉近 0.3 m：`offset_meters` z 0.737641 → 0.437641，整把槍 z 0.06～1.07 m，`[ws-ak-placement]`、`[ws-ak-aim]` 通過。拉近的量是我定的。試玩包換上、加逾時跑過。
+- **照參考圖再往後**（使用者：「位置還得往後一些」，附 CS2 的 AK 參考圖）。參考圖看不到槍托，機匣尾端出畫面右下；準星量到 NDC (0.215, -0.17)。深度再往後 0.15 m（z 0.437641 → 0.287641，槍托退到鏡頭後面），再在測試裡暫時印出槍口（槍管最前端）的 NDC（0.171, -0.177），x 往右 0.0377 m、y 微調後為 (0.215, -0.170)：`offset_meters` (0.184273, -0.165416, 0.287641)。
+  - **改判定的檢證**（`[ws-ak-placement]`）：
+    1. 守的性質：第一人稱的 AK 看得到、在畫面內，不會像第一個初值那樣掉到畫面下緣外。
+    2. 放寬：拿掉「整把槍都在近裁切面前」，「3/4 在畫面內」放寬成「至少一半在畫面內」。步槍的槍托本來就退到鏡頭後面（參考圖），這兩條是我定初值時加的前提，不是需求。
+    3. 收緊：新加「槍管整段在近裁切面前，而且全部在畫面內」（瞄準的那一端要看得到）。
+    4. 放寬的性質由別的判定守住：第一個初值（AK 在畫面下緣外）由新的槍管條件抓到——突變 `pvp-ws-ak-viewmodel-below`（offset 換回那個值）killed；朝向由 `[ws-ak-aim]` 守（`pvp-ws-ak-viewmodel-sideways` killed）。
+    5. 證據：`tests/object_fps_pvp/client/ClientTests.cpp` 的 AK 第一人稱測試；新值下整把槍有 1312／4864 個點在畫面外（槍托），槍管 0／120。
+- **放低、延長線對準準心**（使用者：「占的視野太多了，還是說是分辨率的問題？」）。不是解析度（畫面比例只看視角與寬高比）。我改用暫存區的臨時 Client（空手時顯示 AK，用 `--content` 換設定，只截它自己的視窗；不 commit）截圖給使用者挑：三種遠近（使用者選現在的距離），再三種放低（使用者選「抬 7°、整把往下 3 cm」），再要「槍口的延長線對準準心」。截圖與腳本在 `build/evidence/gyo2-weapon-switch/ak-fps-distance/`。
+  - 定值：槍管前端在相機 (0.1827, -0.1113, 0.9185) m，指向視線中軸上 1.825 m 的點（上抬 6.86°、往內 11.40°）：`rotation_degrees` [-149.336, -76.7208, 148.6504]、`offset_meters` (0.304093, -0.285369, 0.316210)。
+  - 測試 `[ws-ak-aim]` 加「槍管延長線在畫面上通過準心（離準心 < 半高的 2%）」：只抬不轉的值失敗（0.159），新值通過（0.003）。
+  - 使用者：「這個不用突變，我後續會做一個工具來調整，你用突變，我修改直接炸了」「射釘槍也是這樣」。拿掉綁數值的突變 `pvp-ws-ak-viewmodel-sideways`、`pvp-ws-ak-viewmodel-below`；Nailer 第三人稱握法寫死數值的兩處測試（ClientTests 的整個 grip 矩陣、InventoryRulesTests 的 translation.y／rotation[1]／scale）改成讀各武器的 `world/character.json` 再組矩陣比對（`[ws-grip-composed]`），守的是「握法照檔案的平移、旋轉、縮放組出」這個機制；突變 `pvp-ws-grip-unscaled` 的 expect 改指它。
+- **測試守機制、對每把武器都跑**（使用者：「機制應該只有一個吧」「這個機制，應該適應未來不斷增加的武器，而不是單獨適配這2個」；外觀檢查選「拿掉，交給工具」）。
+  - 拿掉看數值的檢查：Nailer 的「idle 在相機前、右下」測試、AK 的槍管朝前／在畫面內／延長線過準心（`[ws-ak-placement]`、`[ws-ak-aim]`）。「延長線通過準心」記在宣告 0.6 節，當作工具要支援的要求。
+  - 改成對武器表（`weapons.json`）每一把都跑、不寫武器名：第一人稱擺放（照 rotation 轉、錨點落在 offset；新測試）、第三人稱握法（照各自 `world/character.json` 組矩陣，`[ws-grip-composed]`）、手臂跟著片段（原本只看 Nailer、要求蒙皮）、沒蒙皮模型的零件掛在片段驅動的節點上（原本只看 AK，`[ws-rigid-*]`）、零件數與「只有手上那把顯示」（原本寫死 AK）。材質的「每個模型幾張」改成「讀材質的模型至少有一張」。
+  - 情境測試照舊拿具體的武器當道具（開槍的後座力、按 2 換 AK）。
+  - 突變：`pvp-viewmodel-unturned` 改指新的擺放測試，新增 `pvp-viewmodel-anchor-ignored`（錨點沒扣掉）；都是針對程式機制、不綁數值。
 - 驗證（Linux，`ea80df36`）：`cpu|shader` 277／277（`linux/linux5.log`）、警告門檻 New 0、Lavapipe 15／15、network 4（go 的兩個手動帶 go）。突變（D184：新的兩條與被改的三個 client 測試的突變）8／8 killed（`mutant-selection5.txt`、`mutations-linux6.log`）。
 - 試玩包換成修好的執行檔，加逾時跑過：進到訓練圖、沒有錯誤、程序結束。
 - L1：`5a4032c8`（run 46694373921）linux-x64、windows-x64 success；macos-arm64 兩次因 runner 容量不足沒被接走而取消（「not acquired by Runner … capacity constraints」），`gh run rerun --failed` 第二次後 success；CI gate success。
