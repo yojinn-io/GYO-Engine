@@ -226,7 +226,7 @@ v8-arch-gyo2-render-pipeline
 | E2 render-trails | 下段（用 E1 與 `Pass3D` 自己的頂點；只加一個元件）＊加新的 pass 種類時改上段 | Opus／high、Opus／high、Opus | E1 | cpu：點列 → 面向相機的帶（寬度、朝向）。gpu：線段沿途的像素 | 8～12 h |
 | E3 render-decals | 上段（公開介面） | Opus／high、Opus／high、Opus | B4、C4 | gpu：牆上的 decal 只改盒子內、表面上的像素；邊緣照深度淡出 | 12～18 h |
 | F1 render-texture-compress（小宣告：[F 段分頁](render-pipeline-f-declaration.zh-Hant.md)第 1 節） | 上段（資料形式：壓縮貼圖的契約；工具的輸出） | Opus／high、Opus／high、Opus | A1 | 工具：PNG → KTX2 的 mip 數、格式、尺寸不是 4 的倍數時失敗。cpu：loader 讀出 mip 與格式。gpu：取樣值和參考解碼的差在容許內；縮小時取到對的 mip；不支援的格式走明確的退路（Lavapipe 不支援 BC 時，這條要另寫怎麼在 CI 驗） | 16～24 h |
-| F2 render-lod-fade（小宣告：[F 段分頁](render-pipeline-f-declaration.zh-Hant.md)第 2 節） | 上段（`VisibilityRange` 的語意：margin 裡從「兩個都畫」變成漸變） | Opus／high、Opus／high、Opus | B1 | gpu：margin 中間兩個 LOD 各占的像素比例接近漸變係數 | 8～12 h |
+| F2 render-lod-fade（小宣告：[F 段分頁](render-pipeline-f-declaration.zh-Hant.md)第 2 節） | 上段（`VisibilityRange` 的語意：margin 裡從「兩個都畫」變成漸變；Q-F2-1 B：等級在 vertex shader 算、VS-1 改寫） | Opus／high、Opus／high、Opus | B1、E0、C4 | gpu：等級的式子與相鄰兩級的 dither 互補（逐像素精確，分頁第 2.4 節） | 8～12 h（分頁估 14～22 h） |
 
 合計粗估 290～430 h（未量）。
 

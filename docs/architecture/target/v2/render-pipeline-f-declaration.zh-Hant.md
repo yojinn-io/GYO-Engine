@@ -1,6 +1,6 @@
 # 渲染管線 F 段「效能」小宣告（`v8-arch-gyo2-render-f`）
 
-2026-12-02。Owner：渲染管線 F 段的任務卡（GYO2 主會話開）。**狀態：小宣告；交使用者的四題在第 4 節，動工前核准前不實作。**
+2026-12-02。Owner：渲染管線 F 段的任務卡（GYO2 主會話開）。**狀態：小宣告修訂 1（2026-12-03）。第 4 節的四題已定（HANDOFF `v8-arch-gyo2-render-f-q`）：Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A。F2 照 Q-F2-1 B 改寫，建在 E0 之上。題目的答案不等於動工前核准，核准前不實作。**
 
 總宣告是 [render-pipeline-declaration.zh-Hant.md](render-pipeline-declaration.zh-Hant.md)（下稱「總宣告」）；本頁是它第 5 節 F1、F2 兩批的小宣告。C、D、E 三段同時另有卡在寫，為了不和它們搶總宣告的節號，F 段開分頁（總宣告第 5 節的 F1、F2 兩行指到這裡）。用詞、前提標記（〔Engine〕〔作者〕）、查證等級（〔源〕〔文〕〔知〕）、「卡片判」照總宣告開頭。
 
@@ -35,6 +35,7 @@
 - **〔源〕Metal**：SDL 對 BC 格式回 `[device supportsBCTextureCompression]`（`src/gpu/metal/SDL_gpu_metal.m:4215-4227`）；Apple Silicon 的 Mac 支援〔知〕，本機 Metal 實跑時確認。D3D12 規定 BC1～BC7 都要支援〔知〕。
 - **〔源〕SDL_GPU 的 mip**：`SDL_GPUTextureCreateInfo::num_levels`（`SDL_gpu.h:1777`）；上傳以 `SDL_GPUTextureRegion::mip_level` 逐層（`:1489`）、`SDL_GPUTextureTransferInfo::pixels_per_row`（`:1412-1418`）；sampler 的 `min_lod`／`max_lod`（`:1615-1616`）；`SDL_GenerateMipmapsForGPUTexture`（`:3998-4009`）。
 - **〔源〕SDL_GPU 沒有 specialization constant**：`SDL_GPUShaderCreateInfo` 只有 code、entrypoint、format、stage 與資源數（`GPUDevice.cpp:268-277` 填的就是全部），所以「同一個 shader 開一個開關」只能是另一個編好的 shader（第 2 節 Q-F2-2）。
+- **〔源〕SDL_GPU 的 vertex storage buffer**：vertex shader 的 `(t[n], space0)` 依序是取樣貼圖、storage 貼圖、storage buffer（`SDL_gpu.h:2688-2689`），以 `SDL_BindGPUVertexStorageBuffers` 綁（`:3415`）。三個後端都有，F2 的 range 表放這裡（第 2.3 節第 3 點）。
 
 ### 0.3 驗證環境
 
@@ -72,7 +73,7 @@
 | 每張圖要不要壓縮、是不是法線圖、要不要 mip | **〔作者〕**（catalog 項目的 `settings`） | 遊戲的資料；登記日後由工具接手（#399 的使用者原話） |
 | 法線圖從 xy 重建 z | **〔Engine〕**（內建的 `StandardMaterial`）；遊戲 shader 自己決定 | RP-1：內建材質是預設規則 |
 
-### 1.3 設計（卡片判；第 4 節的 Q-F1-1、Q-F1-2 照建議 A 寫）
+### 1.3 設計（第 4 節已定：Q-F1-1 A、Q-F1-2 A；其他是卡片判）
 
 **例子**：PvP 的牆貼圖 `textures/wall_D.png`（1024×1024）、`wall_N.png`、`wall_ORM.png`。catalog 三項：
 
@@ -191,112 +192,216 @@ cube／array 與浮點、BC6H（C3）；zstd、BasisLZ（RC-F1-2）；ASTC／ETC
 
 ## 2. F2 小宣告：LOD 漸變（`v8-arch-gyo2-render-f2`）
 
-上段（`VisibilityRange` 的語意：margin 裡從「兩個都畫」變成漸變；資料形式：`Instance3D`、`Mesh3DVarying`；Q-F2-2 A 時另加材質 shader 的 variant）。實作者／審查者／驗證者 Opus／high、Opus／high、Opus。前置 B1（已合併）。
+上段：
+- `VisibilityRange` 的語意：margin 裡從「兩個都畫」變成漸變。
+- VS-1 改寫（Q-F2-1 B）。
+- 資料形式：`Instance3D`、`Mesh3DVarying`、3D 的 vertex 資源 ABI（range 表）、view uniform 的 LOD 位置。
+- 材質 shader 的 dither variant 軸（Q-F2-2 A）。
+
+實作者／審查者／驗證者：Opus／high、Opus／high、Opus。
+
+前置：B1（已合併）、**E0「材質 shader 基盤」**（渲染 E 卡，第 2 波開頭；`v8-arch-gyo2-render-e-q`、`-render-f-q`），以及 C4（variant 表的 prepass 軸）。F2 排在第 3 波，建在 E0 之上，只加軸、加資源，不重做 variant 表、不重定 view uniform 的形狀。需要 E0 提供的介面列在第 2.3 節第 6 點。
 
 ### 2.1 別家（原始碼）
 
 - **〔源〕Bevy**：
-  - 元件與語意：`VisibilityRange{start_margin, end_margin, use_aabb}`（`bevy_camera/src/visibility/range.rs:80`），文件的例子是高模 `[0,0)`／`[20,25)`、低模 `[20,25)`／`[70,75)`：前一級的 `end_margin` 就是下一級的 `start_margin`，「margin 裡從看不到漸漸變成看得到，用 dithering」（`:40-79`）；`abrupt`（`:137`）、`is_abrupt`（`:148`）、`is_visible_at_all`（`:159`）。
-  - CPU：`check_visibility_ranges` 只判「看得到一點也算」（剔除）；渲染側 `RenderVisibilityRanges` 把每種不同的 range 存成一格 `vec4(start.start, start.end, end.start, end.end)` 的表（`bevy_render/src/view/visibility/range.rs:63-180`），實體帶表的索引；`entity_has_crossfading_visibility_ranges`（`:188`）＝不是 abrupt。
-  - pipeline：不是 abrupt 的實體才加 `MeshPipelineKey::VISIBILITY_RANGE_DITHER`（`bevy_pbr/src/material.rs:1135-1140`；鍵位 `render/mesh.rs:3126`、shader def `:3721-3722`），其他實體的 shader 沒有這段碼。
-  - shader：vertex 以實例的原點（`mesh_world_from_local[3]`）和 `view.lod_view_world_position` 的距離算一個等級（`render/mesh.wesl:93-95`、`mesh_functions.wesl:125-148`）：`[x, y)` 是 −16→0（漸入）、`[y, z)` 是 0、`[z, w)` 是 0→16（漸出），`round(…×16)`；fragment 以 4×4 的 ordered dither 表 discard（`pbr_functions.wesl:57-62,78-95`）。漸入的實體用負值、漸出的用正值，所以同一個距離上兩級的 discard 圖案互補。
-  - prepass 也做（`prepass/mod.rs:586-587`、`prepass.wesl:168-170`、`pbr_prepass.wesl:51-52`）；陰影的 view 用相機的位置算 LOD（`bevy_render/src/view/mod.rs:1247-1262`、`ShadowLodOrigin`，`bevy_camera/src/camera.rs:840-854`）。
-  - 表放 storage buffer，沒有時是 64 格的 uniform（`mesh_view_bindings.wesl:40-44`）。
-- **〔知〕Godot**：`GeometryInstance3D` 的 `visibility_range_begin`／`end`＋`_margin`＋`fade_mode`（`self`／`dependencies`／`disabled`），漸變也是 dither 或 alpha。沒有讀原始碼，只當對照。
+  - **元件與語意**：`VisibilityRange{start_margin, end_margin, use_aabb}`（`bevy_camera/src/visibility/range.rs:80`）。文件的例子是高模 `[0,0)`／`[20,25)`、低模 `[20,25)`／`[70,75)`：前一級的 `end_margin` 就是下一級的 `start_margin`，「margin 裡從看不到漸漸變成看得到，用 dithering」（`:40-79`）。另有 `abrupt`（`:137`）、`is_abrupt`（`:148`）、`is_visible_at_all`（`:159`）。
+  - **CPU**：`check_visibility_ranges` 只判「看得到一點也算」，也就是只做剔除。
+    - 渲染側的 `RenderVisibilityRanges`（`bevy_render/src/view/visibility/range.rs:63-180`）把每種不同的 range 存成一格 `vec4(start.start, start.end, end.start, end.end)`，每次有變就整張重建（`extract_visibility_ranges`，`:202-215`）。
+    - 實體的表索引是 `lod_index_for_entity`（`:181-183`），放進 mesh uniform `flags` 的低 16 位（`bevy_pbr/src/render/mesh.rs:1864,2180`）。
+    - `entity_has_crossfading_visibility_ranges`（`:188-192`）＝不是 abrupt。
+  - **pipeline**：只有不是 abrupt 的實體才加 `MeshPipelineKey::VISIBILITY_RANGE_DITHER`（`bevy_pbr/src/material.rs:1135-1140`；鍵位 `render/mesh.rs:3126`、shader def `:3721-3722`），其他實體的 shader 沒有這段碼。這個鍵**跟距離無關**：實體有會漸變的 range 就一直用 dither 的 pipeline。
+  - **shader**：vertex 以實例的原點（`mesh_world_from_local[3]`）和 `view.lod_view_world_position` 的距離算等級（`render/mesh.wesl:93-95`、`mesh_functions.wesl:126-150`）。
+    - `[x, y)` 是 −16→0（漸入），`[y, z)` 是 0，`[z, w)` 是 0→16（漸出），`round(…×16)` 後夾在範圍內。
+    - 索引超出表長時回 −16（`:135`；寫成 `>`，差一格）。
+    - fragment 以 4×4 的 ordered dither 表 discard（`pbr_functions.wesl:57-62,78-95`）：等級 ±n 時每 4×4 丟 n 個像素。漸入的實體用負值、漸出的用正值，所以同一個距離上兩級的 discard 圖案互補。
+    - `use_aabb` 只進 mesh flags（`mesh.rs:754,785`），給 GPU 剔除用；等級的距離一律用原點。
+  - **prepass 也做**（`prepass/mod.rs:586-587`、`prepass.wesl:168-170`、`pbr_prepass.wesl:51-52`）。陰影的 view 用相機的位置算 LOD（`bevy_render/src/view/mod.rs:1247-1262`、`ShadowLodOrigin`，`bevy_camera/src/camera.rs:840-854`）。
+  - **表的存放**：放在 storage buffer；平台的 storage binding 不夠時改用 64 格的 uniform，多的截掉（`mesh_view_bindings.wesl:40-44`、`range.rs:39,235-246`）。
+- **〔知〕Godot**：`GeometryInstance3D` 有 `visibility_range_begin`／`end`＋`_margin`＋`fade_mode`（`self`／`dependencies`／`disabled`），漸變也是 dither 或 alpha。沒有讀原始碼，只當對照。
+- **〔源〕SDL_GPU 的 vertex 資源**：HLSL 的 vertex shader 是 `(t[n], space0)`＝取樣貼圖、storage 貼圖、storage buffer 依序，`(b[n], space1)`＝uniform（`SDL_gpu.h:2688-2692`）；綁定用 `SDL_BindGPUVertexStorageBuffers`（`:3415`）。沒有 bind group，資源以 slot 對應。
 
 ### 2.2 前提：誰要解決
 
 | 項 | 前提 | 理由 |
 |---|---|---|
-| margin 裡每台相機每個實體的漸變程度 | **〔Engine〕** | 距離與相機只有 Engine 有；VS-1：看不看得到只由 `CheckVisibility` 決定 |
-| 漸變程度進 GPU、內建材質與深度 pass 照它 discard | **〔Engine〕** | ABI（RD-4）與 pipeline 在 Engine 與後端 |
-| 遊戲 shader 要不要做漸變 | **〔作者〕** | 遊戲 shader 呼叫 Engine 給的函式就有（Bevy 的自訂 shader 也要自己呼叫 `visibility_range_dither`） |
+| 看不看得到（剔除） | **〔Engine〕** | VS-1；照舊 |
+| margin 裡每台相機、每個實例的漸變等級 | **〔Engine〕**（vertex 階段） | 使用者 12-03 選 Q-F2-1 B（照 Bevy） |
+| range 表、相機的 LOD 位置進 GPU，內建材質與深度 pass 照等級 discard | **〔Engine〕** | ABI（RD-4）與 pipeline 在 Engine 與後端 |
+| 遊戲 shader 要不要做漸變 | **〔作者〕** | 遊戲 shader 呼叫 Engine 給的函式就有（Bevy 的自訂 shader 也要自己呼叫 `get_visibility_range_dither_level`、`visibility_range_dither`） |
 | 各級的網格（代理網格） | **〔作者〕**（工具；大地圖 S7） | 不在本批（第 2.9 節） |
 
-### 2.3 設計（卡片判；第 4 節的 Q-F2-1、Q-F2-2 照建議 A 寫）
+### 2.3 設計（第 4 節已定：Q-F2-1 B、Q-F2-2 A；其他是卡片判）
 
-**例子**：大地圖 S7 之後，一個 region 有高模（`VisibilityRange{[0,0), [60,70)}`）與代理（`{[60,70), [400,420)}`），兩個實體在同一個位置。相機退到 65 m：`CheckVisibility` 算出高模漸出 8、代理漸入 −8，寫進相機的 `FadingEntities`；`Queue3d` 把等級放進兩個實例的 `Instance3D::fade`，兩個網格用材質的 dither variant 畫；畫面上每 4×4 個像素各占一半，沒有缺洞也沒有重疊。退到 75 m：高模被剔除、代理不在清單裡（等級 0），代理用一般的 variant 畫。
+**例子**：大地圖 S7 之後，一個 region 有高模（`VisibilityRange{[0,0), [60,70)}`）和代理（`{[60,70), [400,420)}`），兩個實體在同一個位置。
+- 抽取時，兩種 range 各占 range 表的一格（0、1），兩個實例的 `Instance3D::visibilityRange` 分別是 0、1。兩個實體都有會漸變的 range，所以兩個 draw 都用材質的 dither variant，不管相機在哪裡（Bevy 也是這樣）。
+- 相機退到 65 m：`CheckVisibility` 兩個都不剔除。vertex 階段用 view uniform 的相機 LOD 位置和實例原點算距離，查表算出高模漸出 8、代理漸入 −8；fragment 照等級 discard。畫面上每 4×4 個像素兩者各占一半，沒有缺洞也沒有重疊。
+- 退到 75 m：高模被剔除；代理的等級是 0，fragment 不 discard。
 
-1. **等級由 `CheckVisibility` 算**（Q-F2-1 A；VS-1 照舊是「一處決定」）：
-   - 純函式 `FadeLevel(const VisibilityRange&, float distance) -> std::int8_t`：照 Bevy 的式子（`mesh_functions.wesl:142-147`）——距離 ≥ `endMargin.start` 時 `16 × (d − endMargin.start) / (endMargin.end − endMargin.start)`，否則 `−16 + 16 × (d − startMargin.start) / (startMargin.end − startMargin.start)` 的那一段，`round` 後夾在範圍內；零寬的 margin 那一側沒有漸變（不除以 0：Bevy 是因為 abrupt 的實體不走這段 shader 才不會除）。
-   - 距離照現在的剔除（`Visibility.cpp:34-43`：實體位置，`useAabb` 時盒心）——**和剔除同一個距離**（偏離 Bevy：Bevy 的 shader 一律用原點，`use_aabb` 只影響剔除）。
-   - 新的相機推導元件 **`FadingEntities{std::vector<FadingEntity{entity, level}>}`**（EntityId 升冪；Bevy 沒有對應物，名字卡片判）：看得到、而且等級不是 0 的實體。`CheckVisibility` 和 `CulledEntities` 一起寫，**只在變了才寫**（VS-3；在 margin 裡相機一動就變，所以移動中幾乎每幀寫）。第一份同 `CulledEntities` 用延遲指令插入。`world_render` 登記、`camera_render` 抽成 `ExtractedCamera::fading`（同 `CulledEntities` 的路）。
-2. **實例帶等級**（RD-4 改）：`Instance3D{world, color, fade}`，`fade` 是 `std::int32_t`（−16～16，0＝完整；72 bytes），vertex input 新的 location 放最後（`Mesh3D.hlsli` 的「新的值放最後」）。`Queue3d` 照相機的 `fading` 填每個實例的 `fade`（不在清單的 0）。同一個 draw 裡等級不同沒關係（等級是實例的）。
-3. **shader**：
-   - `Mesh3DVarying` 最後加 `nointerpolation int fade`；`mesh3d.vert`、`depth.vert` 照抄實例的值。
-   - `Mesh3D.hlsli` 給 `VisibilityRangeDither(float4 position, int fade)`：Bevy 的 4×4 表與判斷原樣（`pbr_functions.wesl:57-62,78-95`）。
-   - **variant**（Q-F2-2 A，照 Bevy 的 specialization；RC-B1-1 觸發）：材質的 fragment shader 多一個軸「dither」。巨集 `GYO_VISIBILITY_RANGE_DITHER(input)` 在 dither variant 裡呼叫上面的函式、在一般 variant 裡是空的；內建的 unlit、`StandardMaterial`、`StandardUnlit`、深度 pass 的 fragment 都在開頭寫它；遊戲 shader 照 ABI 寫它（不寫的話，dither variant 沒有 discard，margin 裡兩級都畫——就是現在的行為，不報錯、不加守衛）。
-   - `MaterialShader` 從 `{encoded, linear}` 改成以 variant 鍵查的表（鍵＝顏色空間 × dither；RC-B1-1 的原文）；`ShaderData`（B2）的 variant 同樣多 dither 軸、檔案 version 加一；shader 處理器對 `use: material` 的每個 `variants` 項多編一份定義了 `GYO_VISIBILITY_RANGE_DITHER_ON` 的。全畫面 shader 不受影響。
-   - 後端：draw 的實例裡有任何一個 `fade != 0` 就選 dither variant（`Queue3d` 在 draw 上記一個旗標，IN-1 的鍵加「有沒有漸變」，所以漸變中與不漸變的實例分成兩個 draw——Bevy 也是不同的 pipeline、不同的 batch）。只寫深度的 pass 同樣（`depth.frag` 與 `depth_dither.frag`）。
-4. **`VisibilityRange` 的語意**（render 頁第 8.6 節、`Drawables.hpp:361-364` 的註解改）：「margin 裡兩個都畫」改成「margin 裡照等級 dither；同一個距離上相鄰兩級的圖案互補（前一級的 `endMargin` 等於下一級的 `startMargin` 時）；零寬的 margin 是硬切換」。`CulledEntities` 的判斷（`[start, end)`）不變。
-5. **陰影與 prepass 的接點**（給 C1、C4）：等級是（相機、實體）的值，放在相機上。C1 的陰影 view 用哪台相機的 `fading`（Bevy：預設是相機自己，`ShadowLodOrigin` 可指定）由 C1 定；F2 只保證只寫深度的 pass 照實例的 `fade` discard。
+1. **剔除照舊，等級在 vertex 階段算**（Q-F2-1 B；VS-1 改寫，第 2.6 節）：
+   - `CheckVisibility`、`CulledEntities`、`ExtractedCamera::culled` 都不動。CPU 側不算等級，也不新增相機元件。
+   - shader 函式 **`VisibilityRangeDitherLevel(uint rangeIndex, float3 instanceOrigin) -> int`**（`Mesh3D.hlsli`）：照 Bevy 的式子（`mesh_functions.wesl:142-150`）。距離＝view uniform 的 `lodViewPosition` 到實例原點（`world` 的第 4 欄）。
+     - 距離 ≥ `z` 時是 `clamp(round(16 × (d − z) / (w − z)), 0, 16)`；否則是 `−16 + clamp(round(16 × (d − x) / (y − x)), 0, 16)`。
+     - **零寬的 margin**：那一側直接回 0（d < x 時回 −16），不做除法。偏離 Bevy：WGSL 的 float→int 會飽和，所以 Bevy 除以 0 碰巧得到對的值；HLSL 的 `int(inf)` 沒有定義。
+     - 索引不檢查表長（偏離 Bevy 的 `:135`）。表和索引都由 Engine 在同一處產生（第 2 點），而且沒有 64 格截斷（第 3 點）。
+   - **距離照 Bevy 用原點**：`useAabb` 的實體剔除用盒心，等級用原點；兩者相差「盒心到原點」的距離（RC-F2-4）。12-02 稿的「等級和剔除用同一個距離」需要 CPU 算或實例多帶盒心，Q-F2-1 B 之後撤回。
+2. **range 表與實例的索引**（抽取與 `Queue3d`；RD-4 改）：
+   - `mesh_render` 的抽取讀實體的 `VisibilityRange`（`world_render` 已登記）。**不是 abrupt** 的 range 照值去重、進 `Extracted3dItems::visibilityRanges`（`std::vector<std::array<float, 4>>`，`(startMargin.start, startMargin.end, endMargin.start, endMargin.end)`；core 的 math 沒有四維向量，不為它加型別；照 `materials` 的「每個值一次」，`AddMaterial` 的先例）。`Extracted3dItem` 記索引 `visibilityRange` 與旗標 `crossfade`。
+     - abrupt 或沒有 range 的實體：`crossfade = false`，索引不用。
+     - 偏離 Bevy：Bevy 另有一個 render resource，以實體為鍵、有變才重建。gyo2 跟著每幀的抽取走，和材質同一條路。量到成本時見 RC-F2-2。
+   - `MeshGeometry`（3D pass 與只寫深度的 pass 共用）加 **`visibilityRanges`**（這一幀的表，pass 是資料，RD-1）與 **`lodViewPosition`**（`Math::Vec3`；3D pass 是相機的世界位置，陰影 pass 由 C1 填，第 7 點）。
+   - **`Instance3D{world, color, visibilityRange}`**：`visibilityRange` 是 `std::uint32_t`，72 bytes。vertex input 的新 location 放最後（`Mesh3D.hlsli` 的「新的值放最後」）。`Queue3d` 照 item 填，不漸變的實例填 0（不會被讀）。
+   - **IN-1 的鍵加 `crossfade`**：同一個網格與材質，有漸變和沒漸變的實例分成兩個 draw。`Draw3D`（`MeshDraw`）記 `crossfade`，後端照它選 variant。Bevy 也是不同的 pipeline、不同的 batch。
+3. **shader 資源 ABI**（RD-4 補；SDL_GPU 沒有 bind group，第 2.1 節）：
+   - **range 表＝vertex storage buffer**：`StructuredBuffer<float4>`，register 由 E0 的 vertex 資源排法給一個固定 slot（`ShaderAbi.hpp` 的 `kMesh3DVisibilityRangesSlot`；只有 dither variant 的 vertex shader 宣告它）。
+     - 不做 Bevy 的 64 格 uniform 後備：SDL_GPU 的三個後端都有 vertex storage buffer（`SDL_gpu.h:2688-2689`），Lavapipe 也有（Vulkan 1.0 的基本能力〔知〕）。偏離的理由是少一條路、沒有截斷。
+     - 表空時，後端不上傳也不綁定：沒有 dither 的 draw 就沒有 shader 會讀它。
+   - **相機的 LOD 位置＝3D 的 vertex view uniform**（slot 0 的 `Mesh3DView`，E0 定形狀；E1-1 B 的相機軸也在同一處）裡的一格 `float3 lodViewPosition`。F2 只填值。
+   - `Mesh3DVarying` 最後加 `nointerpolation int fade`。dither variant 的 vertex 寫它，一般 variant 不寫（巨集是空的）。
+4. **dither variant**（Q-F2-2 A；表的形狀是 E0 的）：
+   - E0 的 variant 表加「dither」軸，vertex、fragment 兩個階段都有：
+     - **vertex**：巨集 `GYO_VISIBILITY_RANGE_DITHER_LEVEL(output, input)`，在 dither variant 裡以 `input` 的索引與原點呼叫 `VisibilityRangeDitherLevel` 並寫 `output.fade`。
+     - **fragment**：巨集 `GYO_VISIBILITY_RANGE_DITHER(input)` 呼叫 `VisibilityRangeDither(input.position, input.fade)`，也就是 Bevy 的 4×4 表與判斷原樣搬過來（`pbr_functions.wesl:57-62,78-95`）。
+     - 兩個巨集在一般 variant 裡都是空的。
+   - 要寫這兩個巨集的地方：內建的 `mesh3d.vert`／`depth.vert`（以及 E0 之後的材質 vertex shader）、unlit、`StandardMaterial`、`StandardUnlit`、`depth.frag` 的開頭。遊戲 shader 照 ABI 寫；不寫的話 dither variant 不 discard，margin 裡兩級都畫，也就是現在的行為。不報錯，也不加守衛。
+   - shader 處理器對 `use: material` 的每個 variant 多編一份定義了 `GYO_VISIBILITY_RANGE_DITHER_ON` 的。`ShaderData` 的 version 照 E0 的規則走（E0 若已預留軸位就不加 version）。全畫面 shader 不受影響。
+   - 只寫深度的 pass 同樣有 `depth.vert`／`depth.frag` 的 dither variant。
+5. **`VisibilityRange` 的語意**（render 頁第 8.6 節、`Drawables.hpp:361-364` 的註解改）：
+   - 「margin 裡兩個都畫」改成：「margin 裡照等級 dither；前一級的 `endMargin` 等於下一級的 `startMargin` 時，同一個距離上相鄰兩級的圖案互補；零寬的 margin 是硬切換」。
+   - `CulledEntities` 的判斷（`[start, end)`）不變。剔除範圍的兩端正好是等級 ∓16（全部 discard）的地方，所以兩處的邊界一致（第 2.6 節 VS-1）。
+6. **需要 E0 提供的介面**（主會話已轉 E 卡；E0 的宣告若給的形狀不同，F2 照 E0 改寫，對不上就停下，第 2.8 節）：
+
+   | 介面 | F2 要的 | F2 自己加的 |
+   |---|---|---|
+   | variant 表（`MaterialShader`／`ShaderData`／shader 處理器） | 能再加一個「dither」軸，vertex 與 fragment 都有 variant；選法是 draw 上的旗標（`Draw3D::crossfade`） | 軸的內容、巨集、內建 shader 的 dither variant |
+   | 材質的 vertex 階段 | 材質可以帶自己的 vertex shader，而且照同一張 variant 表選 | 內建 vertex shader 呼叫 `GYO_VISIBILITY_RANGE_DITHER_LEVEL` |
+   | 3D 的 vertex 資源排法 | 一個固定的 vertex storage buffer slot 給 range 表，只有宣告它的 shader 才綁 | `kMesh3DVisibilityRangesSlot` 的值、上傳與綁定 |
+   | 3D 的 vertex view uniform（`Mesh3DView`、`Mesh3DViewUniform`） | 一格 `float3 lodViewPosition`（和相機軸同一個 uniform） | 填值（3D pass＝相機位置；陰影 pass 交 C1） |
+   | `Instance3D` 的 location 排法 | E1 若也加實例欄位，location 順序由 E0／E1 先排，F2 的 `visibilityRange` 接在最後 | `visibilityRange` 欄位 |
+7. **陰影與 prepass 的接點**（給 C1、C4）：
+   - 等級是（view、實例）的值，由 view uniform 的 `lodViewPosition` 決定。
+   - C1 的陰影 view 填哪個位置由 C1 定。Bevy 預設是相機自己，`ShadowLodOrigin` 可指定；填光源位置的話，陰影和畫面的 LOD 會不一致。
+   - F2 只保證只寫深度的 pass 照同一個函式 discard。
 
 **偏離 Bevy 的地方、理由與膠水**：
 
 | Bevy | gyo2 | 理由 | 膠水 |
 |---|---|---|---|
-| CPU 判剔除、GPU（vertex）算等級：range 表＋view 的 LOD 位置 | CPU 的 `CheckVisibility` 一起算等級，寫在相機上；GPU 只拿實例的等級 | VS-1（一處決定）；pass 是資料（RD-1），CPU 可測；SDL_GPU 沒有 bind group，range 表要另一個 uniform／storage 的 ABI | 一個推導元件＋實例多 4 bytes（Q-F2-1） |
-| 等級的距離用原點，剔除用 `use_aabb` 的盒心 | 等級和剔除同一個距離 | 一個距離的定義；Bevy 的寫法會讓 `use_aabb` 的實體在漸變中途就被剔除 | 無 |
-| variant 是執行時加 shader def | 離線編好的另一份（巨集），以 variant 表選 | 第 4.6 節的離線編（使用者沒有推翻的卡片判）；SDL_GPU 沒有 specialization constant（第 0.2 節） | variant 表（Q-F2-2） |
+| 表是另一個 render resource，以實體為鍵、有變才重建 | 表跟著 `Extracted3dItems` 每幀抽，照材質的「每個值一次」 | 和材質同一條抽取的路；pass 是資料（RD-1） | 每幀去重一次（RC-F2-2） |
+| storage buffer，不夠時 64 格 uniform 後備 | 只有 vertex storage buffer | SDL_GPU 三個後端都有；少一條路、不截斷 | 無 |
+| 索引放在 mesh flags 的低 16 位、超出表長回 −16 | `Instance3D` 的一個 `uint32`、不檢查 | 實例沒有 flags 欄位；表和索引同一處產生 | 實例多 4 bytes |
+| 零寬的一側靠 WGSL 的飽和轉換 | 那一側明寫回 0 | HLSL 的 `int(inf)` 沒有定義 | 一個分支 |
+| variant 是執行時加 shader def | 離線編好的另一份（巨集），以 E0 的 variant 表選 | 第 4.6 節的離線編；SDL_GPU 沒有 specialization constant（第 0.2 節） | 由 E0 承擔 |
 | 等級是 `i32` 的 flat varying | 同 | — | 無 |
+| 等級的距離用原點、剔除用 `use_aabb` 的盒心 | 同（照 Bevy） | 使用者選 B「照 Bevy」；要一致就得在實例多帶盒心 | 無（RC-F2-4） |
 
 ### 2.4 判定（合併前）
 
-- **F2-T1**（cpu，`render.visibility`）：`FadeLevel` 的表——margin 的兩端、中點、四分點對照 Bevy 的式子與 `round`；零寬的一側不除以 0；`useAabb` 的距離。
-- **F2-T2**（cpu，`render.visibility`）：`FadingEntities` 只列看得到、等級非 0 的實體；兩台相機各算各的；被剔除的不列；沒變不寫（VS-3）；第一份延遲插入。
-- **F2-T3**（cpu，`render.extract`、`render.pipeline3d`）：抽到 `ExtractedCamera::fading`；`Queue3d` 把等級填進實例；漸變中的與不漸變的同一個網格與材質分成兩個 draw，dither 旗標只在前者。
-- **F2-T4**（cpu，`sdl_gpu.shaders`）：內建材質的 dither variant 資源數與 ABI 一致；處理器對 `use: material` 編出 dither variant、讀回的 `ShaderData` 有那一格。
-- **F2-T5**（gpu，`sdl_gpu.lod_fade`，Lavapipe）：同一個位置兩個 quad（紅＝漸出、藍＝漸入），8×8 target：等級 ±8 時每個 4×4 區塊紅藍各 8 個、沒有背景色、沒有重疊（逐像素：互補）；±4／∓12 時 4 與 12；等級 0 的實例全畫。只寫深度的 pass 照等級留下深度（之後取樣深度，被 discard 的像素是清除值）。**精確比較**（4×4 的 dither 讓比例是整數；總宣告第 5.1 節寫的是「接近」）。
+等級的式子只在 GPU 上跑，所以式子與互補都用 GPU 的像素測試判（Lavapipe，`ctest -L gpu`，只在 Linux 的 L1 跑；第 0.3 節）。CPU 測試只判 CPU 側的資料：表、索引、旗標、draw 的分法。
+
+- **F2-T1**（gpu，`sdl_gpu.lod_fade`）：**等級的式子**。
+  - 正交相機、一個鋪滿 8×8 target 的 quad。改變 `lodViewPosition` 到實例原點的距離：margin 的兩端、中點、四分點，以及 round 和 floor 結果不同的距離。
+  - 每個 4×4 區塊畫出的像素數＝`16 − |等級|`，和測試裡照 Bevy 式子寫的期待等級**精確**相等。
+  - 零寬的一側不產生 NaN 的等級（全畫或全不畫，照式子）。
+  - 期待值由測試自己照 Bevy 的式子算，不呼叫 Engine 的函式。
+- **F2-T2**（gpu，`sdl_gpu.lod_fade`）：**互補與深度**。
+  - 同一個位置兩個 quad（紅＝漸出、藍＝漸入，range 相接），8×8 target。等級 ±8 時每個 4×4 區塊紅藍各 8 個、沒有背景色、沒有重疊（逐像素互補）；±4／∓12 時是 4 與 12。
+  - 沒有漸變的實例（同一個 pass、另一個 draw）全畫。
+  - 只寫深度的 pass 照等級留下深度：之後取樣深度，被 discard 的像素是清除值。
+- **F2-T3**（cpu，`render.extract`、`render.pipeline3d`）：**CPU 側只放資料**（VS-1 的「CPU 不算等級」）。
+  - 抽取：不是 abrupt 的 range 照值去重進表，abrupt 的、沒有 range 的不進；兩個實體同一個 range 共用一格；item 的索引對到表裡的值。
+  - `Queue3d`：表與 `lodViewPosition` 進 pass（3D pass 與只寫深度的 pass）；實例的 `visibilityRange` 照 item；有漸變和沒漸變的同一個網格與材質分成兩個 draw，`crossfade` 只在前者。
+  - 同一個實體在不同相機距離下，pass 的表、實例、`crossfade` 都不變：CPU 側沒有距離。
+- **F2-T4**（cpu，`sdl_gpu.shaders`）：內建 shader 的 dither variant（vertex、fragment、深度）資源數與 ABI 一致，dither vertex 宣告 1 個 storage buffer、一般 vertex 宣告 0 個；處理器對 `use: material` 編出 dither variant，讀回的 `ShaderData` 有那一格。
+- **F2-T5**（gpu，`sdl_gpu.lod_fade`）：**剔除與等級的邊界一致**（VS-1 的兩處）。
+  - 距離在 `startMargin.start` 之後一點、`endMargin.end` 之前一點時，實體沒有被剔除，等級接近 ∓16（幾乎全部 discard）。
+  - 越過兩端時被剔除。CPU 判剔除（`CulledEntities`）、GPU 數像素，兩邊同一組距離。
 - **F2-T6**：既有測試照過（`render.*`、`sdl_gpu.*`、`object_fps_pvp.*`）；沒有 `VisibilityRange` 的畫面像素不變；第 2.5 節的突變全部 killed。
 
 **既有判定的改動**（§14.4 式）：
 
 | 判定 | 守的性質 | 放寬面 | 收緊面 | 另有判定守著 | 證據 |
 |---|---|---|---|---|---|
-| 大地圖 S2 的 `VisibilityRange` 案（`VisibilityTests.cpp:176`） | margin 裡不被剔除 | 無：這一案只判剔除（`CulledEntities`），期待值不動；「margin 裡兩個都畫」原本沒有像素判定 | 互補（不缺不重，新的判定） | F2-T5 | 期待值不動 |
+| 大地圖 S2 的 `VisibilityRange` 案（`VisibilityTests.cpp:176`） | margin 裡不被剔除 | 無：這一案只判剔除（`CulledEntities`），期待值不動；「margin 裡兩個都畫」原本沒有像素判定 | 互補（不缺不重，新的判定） | F2-T2、F2-T5 | 期待值不動 |
 | 組 `Instance3D{world, color}` 的案（`Pipeline3dTests.cpp`、`sdl_gpu.pass3d` 等） | 實例的 world 與顏色 | 無：多一個欄位、值 0 | 無 | F2-T3 | 期待值不動，只改輸入 |
-| B1／B2 組 `MaterialShader{encoded, linear}`、`ShaderData` variant 的案 | 照顏色空間選 variant | 無：表多一個軸，舊的兩格照舊 | 無 | F2-T4 | 期待值不動，只改輸入 |
+| E0 之後組 variant 表、view uniform 的案 | 照顏色空間（與 E0 的軸）選 variant；view uniform 的值 | 無：多一個軸、多一格，舊的照舊 | 無 | F2-T3、F2-T4 | 期待值不動，只改輸入 |
 
 ### 2.5 測試與突變
 
-- **測試**：`tests/common/render/VisibilityTests.cpp`（`render.visibility`）、`PipelineWorldTests.cpp`（`render.extract`）、`Pipeline3dTests.cpp`（`render.pipeline3d`）、`plugins/sdl_gpu/tests/SDLGPUTests.cpp`（`sdl_gpu.shaders`）、新 `plugins/sdl_gpu/tests/LodFadeTests.cpp`（ctest `sdl_gpu.lod_fade`，標籤 `gpu`）。
-- **突變**：新 `tests/common/render/lod_fade_mutations.json`。改的條文：VS-1、新 VS-4、RD-4、RD-16、IN-1，共 5 條，**門檻 25**。預定的：等級的式子用 floor／漸入漸出的符號對調／零寬時除以 0（NaN 進等級）／用原點不用盒心；`FadingEntities` 列了等級 0 的／列了被剔除的／每幀都寫；`Queue3d` 不填 `fade`／填錯相機的；IN-1 的鍵不含漸變（兩種實例併成一個 draw）；後端不選 dither variant；4×4 表錯一格（互補破掉）；`depth_dither` 不 discard；variant 表的 dither 軸和顏色空間軸對調。約 14 個。
-- **既有突變**（D184）：find 落在 `CheckVisibility`、`Sees`、`Queue3d` 的鍵與實例、`Instance3D`、variant 的選法、shader 處理器的 variant 迴圈的全部重跑。
+- **測試**：
+  - `tests/common/render/PipelineWorldTests.cpp`（`render.extract`）
+  - `Pipeline3dTests.cpp`（`render.pipeline3d`）
+  - `plugins/sdl_gpu/tests/SDLGPUTests.cpp`（`sdl_gpu.shaders`）
+  - 新 `plugins/sdl_gpu/tests/LodFadeTests.cpp`（ctest `sdl_gpu.lod_fade`，標籤 `gpu`）
+  - `VisibilityTests.cpp`（`render.visibility`）不改。
+- **突變**：新 `tests/common/render/lod_fade_mutations.json`。改的條文：VS-1（改寫）、新 VS-4、RD-4、RD-16、IN-1，共 5 條，**門檻 25**。預定的約 14 個：
+  - **shader**：式子用 floor；漸入、漸出的符號對調；零寬的一側照常除；距離用 `clipFromWorld` 的原點而不是 `lodViewPosition`；查表的索引差一格；4×4 表錯一格（互補破掉）；`depth_dither` 不 discard。
+  - **CPU 側**：abrupt 的 range 也進表、也標 `crossfade`；同一個 range 不去重（索引錯位）；`Queue3d` 不填 `visibilityRange`；`lodViewPosition` 填錯相機的；IN-1 的鍵不含 `crossfade`（兩種實例併成一個 draw）。
+  - **後端**：不選 dither variant；表沒有綁到 slot。
+  - 只在 Linux 的 gpu 測試殺得到的，在 `mutations.json` 的 expect 寫明標籤，本機以 `docker --context gyo-linux` 跑（第 0.3 節）。
+- **既有突變**（D184）：find 落在 `Queue3d` 的鍵與實例、`Instance3D`、variant 的選法、shader 處理器的 variant 迴圈、`MeshGeometry` 的，全部重跑。`CheckVisibility` 不改，大地圖 S2 的突變不必重跑。
 
-### 2.6 DI 定稿（候選）
+### 2.6 DI 定稿（候選；render 頁第 8.6 節的條文在 F2 實作的 commit 裡改，同一個 PR）
 
-- **VS-1**（改寫）：哪些實體受剔除管、看不看得到、**漸變到哪一級**，只由 `visibility` 的 `CheckVisibility` 決定；renderer 只問「在不在清單裡、等級是多少」。
-- **VS-4 漸變**（新）：margin 裡的等級照 Bevy 的式子（−16～16、和剔除同一個距離）；`FadingEntities` 只列看得到、等級非 0 的實體、只在變了才寫；相鄰兩級的 4×4 dither 互補。
-- **RD-4**（補）：`Instance3D::fade`、`Mesh3DVarying::fade`、`VisibilityRangeDither` 與巨集。
-- **RD-16**（補）：材質的 variant 表（顏色空間 × dither）。
-- **IN-1**（補）：鍵加「有沒有漸變」。
+- **VS-1 一處決定**（改寫）：
+  - 改前：哪些實體受剔除管、看不看得到，只由 `visibility` 的 `CheckVisibility` 決定；renderer 只問「在不在相機的清單裡」。
+  - **改後**：
+    - 哪些實體受剔除管、看不看得到，只由 `visibility` 的 `CheckVisibility` 決定。
+    - 看得到的實體在 margin 裡漸變到哪一級，只由 3D 的 vertex 階段以 `VisibilityRangeDitherLevel`（`Mesh3D.hlsli`）決定。
+    - renderer 的 CPU 側只問「在不在相機的清單裡」，並把實體的 range 放進表、索引放進實例；不算距離，也不算等級。
+    - 兩處讀同一個 `VisibilityRange`，剔除範圍的兩端就是等級 ∓16 的地方。
+  - **守它的判定**：
+    - 剔除一處：既有的 `VisibilityTests`（`render.visibility`）與突變 `vs-queue-filter-off`、`vs-camera-list-not-extracted`（照舊）。
+    - 等級一處：F2-T1（式子）。
+    - CPU 不算等級：F2-T3（不同距離下 CPU 側的資料不變）。
+    - 兩處的邊界一致：F2-T5。
+    - 突變：第 2.5 節的「距離用錯位置」「索引差一格」「`lodViewPosition` 填錯相機的」。
+- **VS-4 漸變**（新）：
+  - margin 裡的等級照 Bevy 的式子（−16～16，距離＝view 的 LOD 位置到實例原點；零寬的一側是硬切換）。
+  - 只有不是 abrupt 的 range 進表、用 dither variant。
+  - 相鄰兩級的 4×4 dither 互補。
+  - 守衛：F2-T1、F2-T2；突變 floor、符號、表錯一格。
+- **RD-4**（補）：`Instance3D::visibilityRange`；`Mesh3DVarying::fade`；range 表的 vertex storage buffer slot；view uniform 的 `lodViewPosition`；`VisibilityRangeDitherLevel`、`VisibilityRangeDither` 與兩個巨集。
+- **RD-16**（補）：E0 的 variant 表多一個 dither 軸（vertex、fragment）。
+- **IN-1**（補）：鍵加 `crossfade`。
 
 ### 2.7 RC
 
 - **RC-F2-1**：dither 的顆粒在低解析度或靜止畫面上看得出來 → 配 TAA（D3）讓圖案逐幀轉（Bevy 的 dither 本來就預期和 TAA 一起用〔知〕），或加 alpha 漸變的選項（Godot 的 fade mode〔知〕）。
-- **RC-F2-2**：`FadingEntities` 的寫入或抽取在大量 LOD 實體時成為主要成本 → 照 Bevy 把等級移到 GPU（range 表＋相機位置）。
+- **RC-F2-2**：表的每幀抽取與去重，在大量 LOD 實體時成為主要成本 → 照 Bevy 改成以實體為鍵、有變才重建的 render resource。
 - **RC-F2-3**：陰影要和相機不同的 LOD 原點 → `ShadowLodOrigin`（Bevy），C1 時看。
+- **RC-F2-4**：`useAabb` 的實體盒心離原點遠，剔除和等級的距離差太多（漸變還沒到 ±16 就被剔除，看得出跳動）→ 實例多帶盒心（`Instance3D` 多 12 bytes），或剔除也改用原點。
+- **RC-F2-5**：dither variant 一直開著（跟距離無關，照 Bevy），使得帶漸變 range 的大量實體付了 early-Z 的代價 → 改成 CPU 粗判「這一幀在不在 margin 裡」再選 variant（等於部分回到 Q-F2-1 A，要先問使用者）。
 
 ### 2.8 停止條件
 
-- 實作要改 Kernel 或 camera 的推導元件以外的 camera 程式 → 停下回報。
+- 實作要改 `visibility` Module 或 camera 的程式 → 停下回報（Q-F2-1 B 之後，F2 不該碰它們）。
+- E0 合併後的 variant 表、vertex 資源排法、view uniform 給不出第 2.3 節第 6 點的介面（例如沒有 vertex storage buffer 的 slot、view uniform 不能再加一格）→ 停下，交主會話和 E 卡統合，不在 F2 改 E0 的形狀。
+- C4 的 prepass 軸和 dither 軸在 variant 表上衝突 → 停下，交主會話統合（第 3 節）。
 - 沒有 `VisibilityRange` 的畫面的期待值必須改才能過 → 停下，不改期待值。
 - 第 2.4 節的表以外，有既有判定要放寬或刪掉 → 停下，照 §14.4 式寫五點交使用者。
-- Q-F2-2 的 variant 表和 C4（prepass）或其他段同時要改 `MaterialShader`／`ShaderData` 而形狀對不上 → 停下，交主會話統合（第 3 節）。
+- Lavapipe 上 vertex storage buffer 綁不起來，或 F2-T1 的像素數在 Lavapipe 與本機 Metal 不同（round 的實作差）→ 停下回報，不放寬成「接近」。
 - 突變超過 25 → 停下報數量與理由。
 - 時間超過估計的 1.5 倍，或單一問題超過 2 小時 → 停下回報。
 
 ### 2.9 不做
 
-LOD 代理網格的烘焙與它的資產形式（大地圖 S7；本批的測試用兩個手做的 quad）；遮擋剔除、GPU 剔除（總宣告第 8 節）；alpha 式的漸變（RC-F2-1）；陰影的 LOD 原點（C1，RC-F2-3）；2D（`VisibilityRange` 只管 3D 相機，現況）。
+- LOD 代理網格的烘焙與它的資產形式（大地圖 S7；本批的測試用手做的 quad）。
+- 遮擋剔除、GPU 剔除（總宣告第 8 節）。
+- alpha 式的漸變（RC-F2-1）。
+- 陰影的 LOD 原點（C1，RC-F2-3）。
+- 2D（`VisibilityRange` 只管 3D 相機，現況）。
+- variant 表與 view uniform 的形狀（E0）。
 
 ### 2.10 估時
 
-Q-F2-2 選 A：**16～24 h**（總宣告粗估 8～12 h；多出來的是 variant 表、`ShaderData` 的 version、shader 處理器）。選 B：10～14 h。
+**14～22 h**（總宣告粗估 8～12 h；12-02 稿的 A／A 是 16～24 h）。
+- 少掉的：variant 表與 `ShaderData` 的形狀改由 E0 做（約 −6～8 h）；CPU 的 `FadingEntities` 不做。
+- 多出來的：range 表的抽取與去重、vertex storage buffer 的綁定、vertex 階段的 dither variant（+6～8 h）；式子改用 GPU 的像素測試、Linux 的 gpu 突變要經 docker 跑（+2～4 h）。
 
 ## 3. 段內的先後、和其他段會碰到的地方
 
-**F1 與 F2 互不依賴**，可以並行；同一個 PR、各自 commit（開卡指示）。F1 碰 image、asset 處理、新 Plugin、render 的貼圖與後端的上傳；F2 碰 visibility、`Queue3d`、ABI 與 variant。共同的檔只有 `GPUDevice.cpp`（不同函式）與 `StandardMaterial.hlsli`（F1 改法線、F2 加巨集，不同行）。
+**F1 與 F2 互不依賴**：同一個 PR、各自 commit（開卡指示）。照主會話排的先後，F1 在第 1 波，F2 在第 3 波（要 E0 與 C4）。F1 碰 image、asset 處理、新 Plugin、render 的貼圖與後端的上傳；F2 碰抽取、`Queue3d`、ABI 與 variant 的 dither 軸，不碰 visibility。共同的檔只有 `GPUDevice.cpp`（不同函式）與 `StandardMaterial.hlsli`（F1 改法線、F2 加巨集，不同行）。
 
 **改基盤介面的部分（★，交主會話在核准時排先後）**：
 
@@ -304,13 +409,14 @@ Q-F2-2 選 A：**16～24 h**（總宣告粗估 8～12 h；多出來的是 varian
 |---|---|---|---|
 | ★ `ImageData`（`engine/modules/image/include/engine/image/ImageData.hpp`）、`image`／`ktx2` 的契約 | F1 | **C3**（skybox、IBL 的 cubemap 與浮點、BC6H） | F1 定格式與層；C3 在上面加 face／layer 與浮點格式。建議 F1 先，C3 照 F1 的形狀放寬 |
 | ★ `TextureFormat`／`TextureDesc`／`TextureCreate`（`RenderTextures.hpp`） | F1 | **C3**（cube）、可能 **C1**（陰影的深度 target，`RenderTargetFormat`）、**D**（target 的格式） | F1 只動貼圖那半（`TextureFormat`、`TextureDesc`），不動 `RenderTargetFormat`／`RenderTargetDesc` |
-| ★ `MaterialShader`／`ShaderData` 的 variant（`Drawables.hpp:246-254`、`ShaderData.hpp`、`ShaderLoader.cpp`、`ShaderTool.cpp` 的 `--process`） | F2（Q-F2-2 A） | **C4**（prepass：材質要不要另一個 prepass variant）、可能 **D2**（MSAA 不改 shader，〔未確認〕） | RC-B1-1 的「variant 表」只該有一個形狀。建議由先動的那一段定表的形狀、另一段加軸；或主會話先排一個只做表的小批 |
-| ★ `Instance3D`、`Mesh3DVarying`、`Mesh3DVertex`（`RenderCommands.hpp:162-169`、`ShaderAbi.hpp:78-89`、`Mesh3D.hlsli`） | F2 | **E1**（粒子的實例化）、**E2**、**D3**（motion vector 要上一幀的 world） | 新的值放最後的規則照舊；同時改時 location 的順序要排 |
-| `depth.vert.hlsl`、`depth.frag.hlsl` | F2（dither variant） | **C1**、**C2**（陰影）、**C4**（prepass） | C 段若改深度 pass 的 shader，要包含 F2 的巨集 |
+| ★ `MaterialShader`／`ShaderData` 的 variant（`Drawables.hpp:246-254`、`ShaderData.hpp`、`ShaderLoader.cpp`、`ShaderTool.cpp` 的 `--process`） | **E0 定形狀**；F2 只加 dither 軸（vertex、fragment） | **E0**（形狀）、**C4**（prepass 軸） | 主會話已排：形狀只由 E0 落一次（`-render-e-q`），C4、F2 在上面加軸 |
+| ★ 3D 的 vertex 資源排法與 view uniform（`Mesh3D.hlsli` 的 `Mesh3DView`、`ShaderAbi.hpp` 的 `Mesh3DViewUniform`） | **E0 定形狀**；F2 用一個 vertex storage buffer slot（range 表）、填 `lodViewPosition` | **E0**、**E1**（相機軸在同一個 uniform）、**C1**（陰影 view 的 LOD 位置） | 第 2.3 節第 6 點；主會話已轉 E 卡 |
+| ★ `Instance3D`、`Mesh3DVarying`、`Mesh3DVertex`（`RenderCommands.hpp:162-169`、`ShaderAbi.hpp:78-89`、`Mesh3D.hlsli`） | F2（`Instance3D::visibilityRange`、`Mesh3DVarying::fade`） | **E0**／**E1**（粒子的實例欄位）、**E2**、**D3**（motion vector 要上一幀的 world） | 新的值放最後的規則照舊；F2 在第 3 波，接在 E 段之後 |
+| `depth.vert.hlsl`、`depth.frag.hlsl` | F2（dither variant：vertex 算等級、fragment discard） | **C1**、**C2**（陰影）、**C4**（prepass） | F2 在 C 段之後，照 C 段改過的深度 shader 加巨集 |
 | `StandardMaterial.hlsli` | F1（法線 z）、F2（巨集） | **C1**（陰影取樣）、**C3**（IBL）、**C4**（AO） | 不同的行；合併時對一次 |
-| `GPUDevice.cpp` | F1（貼圖、sampler）、F2（variant 的選法） | C、D、E 全部 | 不同函式 |
-| `Pipeline3d.cpp` 的 `Queue3d`、`BatchKey` | F2 | **E1**（粒子的鍵）、**D3** | IN-1 的鍵 |
-| `VisibilityModule.cpp`、`Visibility.cpp`、`Drawables.hpp` 的可見性元件 | F2 | 無（大地圖線 S7 之後只用） | — |
+| `GPUDevice.cpp` | F1（貼圖、sampler）、F2（dither variant 的選法、range 表的上傳與 vertex storage buffer 的綁定） | C、D、E 全部 | 不同函式 |
+| `Pipeline3d.cpp` 的 `Queue3d`、`BatchKey`；`Pipeline3d.hpp` 的 `Extracted3dItem(s)`；`RenderCommands.hpp` 的 `MeshGeometry`、`MeshDraw` | F2（表、索引、`crossfade`、`lodViewPosition`） | **E1**（粒子的鍵）、**D3**、**C1**（陰影 pass 的 `MeshGeometry`） | IN-1 的鍵 |
+| `Drawables.hpp` 的 `VisibilityRange`（只改註解） | F2 | 無（大地圖線 S7 之後只用） | Q-F2-1 B 之後 F2 不改 `VisibilityModule.cpp`、`Visibility.cpp` |
 | asset 處理的命令列契約（`build/asset_processing.py`、asset 頁第 10 節） | F1（Q-F1-2 A） | **C3**（IBL 的預先濾波工具也是處理器） | C3 的處理器照 v2 寫 |
 | 新 `plugins/cvtt` | F1 | **C3**（BC6H 也在 cvtt） | C3 可以用同一個 Plugin 加處理器或擴充 `cvtt.texture` |
 
@@ -320,25 +426,28 @@ Q-F2-2 選 A：**16～24 h**（總宣告粗估 8～12 h；多出來的是 varian
 - cvtt（`elasota/ConvectionKernels`，MIT；Godot 釘 `350416daa4e98f1c17ffc273b134d0120a2ef230`）——F1 要。本機只有 Godot `thirdparty/cvtt/` 的拷貝（Godot 加過 `patches/`）。
 - 不需要：libktx（KTX2 自己讀寫）、bcdec（RC-F1-3 才要）、zstd（RC-F1-2 才要）、etcpak（cvtt 已涵蓋 BC5）。
 
-## 4. 交使用者的選項
+## 4. 已定的選項（2026-12-03）
 
-只列和 Bevy（主參考）不同、或會推翻之前決定的四題；第 1.3、2.3 節的偏離表其他各項是卡片判，可推翻。
+使用者在 side chat 決定，轉主會話記錄（HANDOFF `v8-arch-gyo2-render-f-q`，commit c3e0f989）。原話：「Q-F2-1 LOD 選 B。其他照建議」。題目的答案不等於動工前核准。
 
-1. **Q-F1-1 `ImageData` 要不要帶格式與 mip 層**（image 頁 RC-IM2：「點名的 Feature 需要 RGBA8 以外的排法……交使用者決定修還是重建」）：
-   - **A（建議）**：`ImageData` 帶格式（`Rgba8`、`Bc7`、`Bc5`）與層（Bevy 的 `Image` 帶 `format`、`mip_level_count`，資料一份）。理由：#399 規定處理不改 `type`（asset 頁第 10 節），loader 的輸出型別跟著 `type`（AS-9）——處理過的 KTX2 還是 `image`，所以只能是 `ImageData`。代價：IM-2 改寫，3 個只吃 RGBA8 的讀者各加一行判斷（第 1.3 節第 1 點）。
-   - **B**：另一個型別（例 `TextureData`，catalog 的 `type` 另一個）：IM-2 不動；但壓縮的圖要作者寫另一個 `type`，沒有處理器的產品就讀不到（PNG 的 loader 屬 `image`），材質的貼圖要同時收兩種型別。
-   - **C**：載入時把 BC 解回 RGBA8：`ImageData` 不動，但 GPU 上還是 RGBA8，壓縮的目的（顯存、頻寬）沒了，只剩檔案小。
-2. **Q-F1-2 帶了處理器的產品裡、不要壓縮的圖（UI、2D）怎麼部署**（改 #399 的命令列契約，使用者 11-30 核准的那一份）：
-   - **A（建議）**：契約 version 2 加「原樣部署」的回答（`--keep`）；處理器照項目的 `settings`（沒有 `compress`、`mipmaps`）回它，PNG 照舊部署。對照 Godot 的 importer `keep`、Bevy 的 `AssetAction::Load`（每個 asset 自己選要不要處理）。代價：處理器的契約多一種回答、P4 的規則延伸。
-   - **B**：契約不變：所有 PNG 都轉成 KTX2，不壓縮的寫成 RGBA8（沒有 zlib，檔案比 PNG 大好幾倍；例：1024² 的 UI 圖約 4 MB）。
-   - **C**：catalog 項目加一個欄位（例 `"process": false`）由組裝判斷（最像 Bevy 的 meta）：改的是 catalog 的 Data Contract（AS-12，C++ 與 Python 兩邊），範圍比 A 大。
-3. **Q-F2-1 漸變的等級在哪裡算**（VS-1：「看不看得到只由 `CheckVisibility` 決定」）：
-   - **A（建議）**：`CheckVisibility` 一起算，寫在相機的 `FadingEntities`，GPU 只拿實例的等級。VS-1 照舊一處決定、CPU 可測。和 Bevy 的衝突點：Bevy 在 vertex shader 裡以 range 表算；膠水：一個推導元件、實例多 4 bytes。
-   - **B**：照 Bevy：渲染側一張 range 表（uniform 或 storage）＋相機的 LOD 位置，vertex shader 算。等級的計算分到 GPU（VS-1 改成「剔除一處、等級另一處」），要新的 shader 資源 ABI，CPU 測不到式子。
-   - **C**：`Queue3d` 以抽出的 `VisibilityRange` 與相機位置算（CPU、但在渲染 World）：不用新元件，但距離有兩個地方算（VS-1 拆開）。
-4. **Q-F2-2 dither 的程式放在哪個 shader**：
-   - **A（建議）**：照 Bevy，只有漸變中的實例用帶 dither 的 variant（RC-B1-1 觸發：`MaterialShader`／`ShaderData` 改成 variant 表，顏色空間 × dither；`ShaderData` version 加一）。理由：shader 裡只要有 `discard`，有的 GPU 就對整個 draw 關掉 early-Z（Apple 的 TBDR 是 hidden surface removal）〔知〕——放進所有材質，就是讓每一個不透明的 draw 為少數漸變中的實體付代價，和 F 段「效能」的目的相反。代價：B1／B2 的介面改形、估時多 6～10 h；**C4 的 prepass 可能也要 variant 軸，表的形狀要主會話統合**（第 3 節）。
-   - **B**：所有材質的 fragment 都帶 dither（等級 0 直接 return）：不改 variant、改動最少；代價是上面說的 early-Z〔知；沒有量〕。
-   - 不列的：「之後量到再改」——這一輪是建機制，保守的選項會被上層蓋住（`gyo2-mechanism-not-conservative`）。
+| 題 | 定的 | 落在 |
+|---|---|---|
+| **Q-F1-1** `ImageData` 要不要帶格式與 mip 層（image 頁 RC-IM2） | **A**：帶格式（`Rgba8`、`Bc7`、`Bc5`）與層；IM-2 改寫 | 第 1.3 節第 1 點 |
+| **Q-F1-2** 帶了處理器的產品裡、不要壓縮的圖怎麼部署（改 #399 的命令列契約） | **A**：契約 version 2 加「原樣部署」（`--keep`） | 第 1.3 節第 6 點 |
+| **Q-F2-1** 漸變的等級在哪裡算 | **B（和卡片建議的 A 不同，使用者自己的選擇）**：照 Bevy，range 表＋view 的 LOD 位置，vertex shader 算；VS-1 改成「剔除一處、等級另一處」 | 第 2.3 節第 1～3 點、第 2.6 節 VS-1 |
+| **Q-F2-2** dither 的程式放在哪個 shader | **A**：照 Bevy，只有帶漸變 range 的實例用 dither variant；variant 表的形狀由 E0 定，F2 加軸 | 第 2.3 節第 4、6 點 |
 
-**卡片判、和別家不同的（供知悉，可推翻）**：KTX2 不做 supercompression（Bevy 預設 zstd，RC-F1-2）；輸出 straight alpha（Bevy 預設 premultiplied，RC-F1-5）；`PngLoader` 在 CPU 產 mip（Bevy 用 GPU，RC-F1-6）；法線圖一律重建 z（Godot；Bevy 用旗標）；裝置不支援 BC 時不畫、計數、不在 CPU 解（Godot 用 bcdec，RC-F1-3）；編碼器用 cvtt、放在新 Plugin `plugins/cvtt`（Godot 的 BC7 編碼器）；漸變的距離和剔除同一個（Bevy 的 shader 用原點）。
+**比過、沒選的**（12-02 稿的內容，留作紀錄）：
+- Q-F1-1 B 另一個型別、C 載入時解回 RGBA8。
+- Q-F1-2 B 全部轉成 KTX2、C catalog 加欄位。
+- Q-F2-1 A `CheckVisibility` 一起算、寫在相機的 `FadingEntities`（維持 VS-1、CPU 可測）；C 在 `Queue3d` 算。
+- Q-F2-2 B 所有材質都帶 dither（early-Z 的代價〔知；沒有量〕）。
+
+**Q-F2-1 B 帶出來的、修訂 1 照它改的**：
+- VS-1 改寫，加上守它的判定（第 2.6 節）。
+- range 表的 vertex storage buffer slot 與 view uniform 的 `lodViewPosition`（第 2.3 節第 3 點），形狀由 E0 預留（第 6 點）。
+- 等級的式子改用 GPU 的像素測試判（F2-T1、F2-T2、F2-T5）。
+- dither variant 跟距離無關，只看「實體有沒有會漸變的 range」（照 Bevy；12-02 稿是「這一幀在漸變中」）。代價見 RC-F2-5。
+- 撤回「等級和剔除同一個距離」：等級照 Bevy 用原點（RC-F2-4）。
+
+**卡片判、和別家不同的（供知悉，可推翻）**：KTX2 不做 supercompression（Bevy 預設 zstd，RC-F1-2）；輸出 straight alpha（Bevy 預設 premultiplied，RC-F1-5）；`PngLoader` 在 CPU 產 mip（Bevy 用 GPU，RC-F1-6）；法線圖一律重建 z（Godot；Bevy 用旗標）；裝置不支援 BC 時不畫、計數、不在 CPU 解（Godot 用 bcdec，RC-F1-3）；編碼器用 cvtt、放在新 Plugin `plugins/cvtt`（Godot 的 BC7 編碼器）；range 表照材質的路每幀抽、只用 vertex storage buffer、零寬的一側明寫回 0（第 2.3 節的偏離表）。
