@@ -41,4 +41,4 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
 - Fable／high，blocker 0、should 7、nit 6；處理表在宣告第 1.6 節。採用 S1、S2、S4、S7、N2、N4 與 N6 的測試名；S3、S5、S6 不採用（理由在表裡）。
 - 修正後：CTest `-R object_fps_pvp`（含 network）18/18；`world: expeditions*` 6 案、`client: expeditions*` 3 案全過。
 - 突變重跑：`pvp-exp-*` 21 個＋既有 12 個（多了 `pvp-arena-not-again`：它的 find 隨 `ScreenChange::arena` 改名而變）**33/33 killed**。`pvp-exp-mode-skipped` 變異後是單人房／大廳索引空清單而崩潰（SIGSEGV），expect 也收「test case CRASHED」。
-- L1：修正後的 head 在 PR 上手動 dispatch（審查修正前那一次已取消）。
+- L1：`d321de24d`（workflow_dispatch，run 46932316427）`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success（審查修正前 `d3c28b408` 那一次已取消、不算）。

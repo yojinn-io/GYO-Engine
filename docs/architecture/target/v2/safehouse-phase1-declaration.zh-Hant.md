@@ -14,8 +14,8 @@
 
 | 批 | 狀態 | 備註 |
 |---|---|---|
-| **E1** `v8-product-expedition` | 實作完成，等 L1 | 本機測試全過、相關突變 31/31；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
-| **T** `v8-product-training-no-save` | 等 #404 合併 | #404 卡在 K5 實機量測 |
+| **E1** `v8-product-expedition` | **完成** | 純粹 Code Review 已處理（第 1.6 節）；相關突變 33/33；L1 三平台 success（`d321de24d`，run 46932316427）；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
+| **T** `v8-product-training-no-save` | 等 #404 合併（停在這裡） | #404 仍是 draft（2026-12-03 查，head `2d1fcc619`）；S1 要用 T 的 `entry` 規則，所以 S1、S4 也等 |
 | **S1** `-safehouse-base` | 等 E1、T | Goxel 圖未到，先用初稿 |
 | **S4** `-stash-ui` | 等 S1 | — |
 
