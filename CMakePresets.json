@@ -16,6 +16,7 @@
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "BUILD_TESTING": "OFF",
         "GYO_ENABLE_PACKAGING": "OFF",
+        "GYO_FILE_WATCH": "OFF",
         "GYO_GAMES": "AUTO"
       }
     },
@@ -24,7 +25,8 @@
       "displayName": "CSV-selected game products",
       "inherits": "base",
       "cacheVariables": {
-        "GYO_TOOLS": ""
+        "GYO_TOOLS": "",
+        "GYO_FILE_WATCH": "ON"
       }
     },
     {

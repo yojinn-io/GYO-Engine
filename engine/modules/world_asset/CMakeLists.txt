@@ -4,6 +4,7 @@
 # library that knows nothing of ECS (tools use it without a World), as engine/time and engine/world_time are split.
 add_library(gyo_world_asset STATIC
     src/AssetView.cpp
+    src/AssetWatcher.cpp
     src/WorkerPoolExecutor.cpp
     src/WorldAssetModule.cpp
 )
@@ -17,7 +18,9 @@ target_include_directories(gyo_world_asset PUBLIC
 # come from config/modules.csv (O-6). GYO::Threads (core) is for WorkerPoolExecutor
 # only, the adapter a product may put behind AssetOptions::executor; world_asset
 # starts no thread, and the asset library itself does not link threads.
-target_link_libraries(gyo_world_asset PUBLIC GYO::Base GYO::Kernel GYO::Orchestration GYO::Threads)
+# GYO::OS: the content watch (render-pipeline declaration 20); AssetOptions carries OS::FileWatchBackend, so the
+# link is public.
+target_link_libraries(gyo_world_asset PUBLIC GYO::Base GYO::Kernel GYO::Orchestration GYO::Threads GYO::OS)
 gyo_link_registered_dependencies(world_asset)
 target_compile_features(gyo_world_asset PUBLIC cxx_std_20)
 if(MSVC)

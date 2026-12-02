@@ -104,11 +104,13 @@ struct MaterialReport final {
 // bevy_core_pipeline/src/core_3d/mod.rs:207).
 std::uint32_t AddMaterial(std::vector<ExtractedMaterial>& materials, ExtractedMaterial material);
 
-// The key of a model mesh's retained GPU mesh: the asset (id and life) or the model the author holds (the address of
+// The key of a model mesh's retained GPU mesh: the asset (id, life and revision: render-pipeline declaration 20, RD-9)
+// or the model the author holds (the address of
 // its ModelData, or of its HandedModel: kept alive by RenderModelMeshes while it has a mesh), and the mesh's index.
 struct ModelMeshKey final {
     std::string asset;
     std::uint64_t life = 0;
+    std::uint64_t revision = 0;
     const void* held = nullptr;
     std::uint32_t mesh = 0;
 
