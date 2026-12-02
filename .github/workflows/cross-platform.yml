@@ -116,10 +116,21 @@ jobs:
       - name: Configure registered products, default tools and engine tests
         id: configure
         run: |
-          cmake --preset $env:PRESET "-DGYO_SHADER_HOST_BUILD_DIR=$($env:GITHUB_WORKSPACE.Replace('\', '/'))/$env:GYO_HOST_TOOLS" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/configure.log"
+          python build/ci/common/download_retry.py cmake --preset $env:PRESET "-DGYO_SHADER_HOST_BUILD_DIR=$($env:GITHUB_WORKSPACE.Replace('\', '/'))/$env:GYO_HOST_TOOLS" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/configure.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $build = Get-Content "build/target/_build/$env:PRESET/gyo-build.json" -Raw | ConvertFrom-Json
           "has_shader_tools=$($build.shader_host_tools.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+      # The configure has fetched every archive of the row's pins. L1 is the
+      # only writer of the pinned downloads entry (native-setup): it configures
+      # every registered product, and the acceptance rows of the same preset
+      # restore what it saved. A configure that failed saves nothing.
+      - name: Save the pinned downloads
+        if: steps.setup.outputs.downloads-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.setup.outputs.downloads-path }}
+          key: ${{ steps.setup.outputs.downloads-key }}
 
       - name: Cache pinned native shader tools
         if: steps.configure.outputs.has_shader_tools == 'true'
@@ -202,7 +213,7 @@ jobs:
         run: |
           python build/ci/common/plugin_removal.py remove --repository . --family sdl 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-removal.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --preset core -B "build/target/_build/$env:PRESET-core" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DGYO_PLUGINS=ALL 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-configure.log"
+          python build/ci/common/download_retry.py cmake --preset core -B "build/target/_build/$env:PRESET-core" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DGYO_PLUGINS=ALL 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-configure.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build "build/target/_build/$env:PRESET-core" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-build.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -222,7 +233,7 @@ jobs:
         id: os_off
         if: ${{ !cancelled() && runner.os != 'Linux' && steps.setup.outcome == 'success' }}
         run: |
-          cmake --preset core -B "build/target/_build/$env:PRESET-os-off" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DGYO_FILE_WATCH=OFF 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/os-off-configure.log"
+          python build/ci/common/download_retry.py cmake --preset core -B "build/target/_build/$env:PRESET-os-off" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DGYO_FILE_WATCH=OFF 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/os-off-configure.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build "build/target/_build/$env:PRESET-os-off" --target gyo_os_file_watch_tests 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/os-off-build.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

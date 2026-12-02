@@ -17,8 +17,17 @@
 
 namespace object_fps_pvp::world {
 
-// The colliders a body and a ray meet: every collider not under a parent (the map's walls, a scene's doors).
-using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;
+// A collider that is reached and seen but stops no body and no shot (an item on the ground): avian's Sensor, which its
+// queries see and its move_and_slide filters out. Put and taken off with the collider it marks.
+struct Sensor final {};
+void HashValue(K::Hasher&, const Sensor&);
+
+// The colliders a body and a shot meet: every collider not under a parent (the map's walls, a scene's doors and
+// targets), save a Sensor.
+using Walls = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>,
+                       K::Without<Sensor>>;
+// Every collider not under a parent, the Sensors too: what a view reaching for something meets first (FindInteraction).
+using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GYO::Engine::Transform::Transform>, K::Without<K::ChildOf>>;
 
 // The ray from a body's eye along its view.
 [[nodiscard]] Math::Ray ViewRay(const GameRules& rules, const PlayerBody& body);

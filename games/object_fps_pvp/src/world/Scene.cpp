@@ -11,7 +11,8 @@
 
 namespace object_fps_pvp::world {
 
-std::optional<SceneContent> ParseScene(const std::string_view text, const std::vector<GameplaySet>& sets, std::string& error) {
+std::optional<SceneContent> ParseScene(const std::string_view text, const std::vector<GameplaySet>& sets, const ItemTables& tables,
+                                       std::string& error) {
     error.clear();
     std::string where;
     try {
@@ -44,7 +45,7 @@ std::optional<SceneContent> ParseScene(const std::string_view text, const std::v
             read.id = static_cast<std::uint32_t>(id);
             read.slot = static_cast<std::size_t>(found - sets.begin());
             std::string why;
-            auto data = found->readScene(fields, why);
+            auto data = found->readScene(fields, tables, why);
             if (!data) throw std::runtime_error("set '" + name + "': " + why);
             read.data = std::move(*data);
             scene.objects.push_back(std::move(read));

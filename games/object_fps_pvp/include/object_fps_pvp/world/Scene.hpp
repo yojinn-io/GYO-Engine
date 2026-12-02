@@ -40,11 +40,12 @@ struct SceneContent final {
     std::vector<SceneObject> objects;
 };
 
-// Reads a scene file with the sets' table. nullopt with error naming the object (its index and id) and what was wrong:
-// a member missing or of the wrong kind, the version is not 1, the id is not 1 to 64 characters, an object's id is not
-// 1 to kMaxSceneObjectId or is another object's, its set is not in the table or takes no scene objects, or what the
-// set's reader says.
-[[nodiscard]] std::optional<SceneContent> ParseScene(std::string_view text, const std::vector<GameplaySet>& sets, std::string& error);
+// Reads a scene file with the sets' table, against the weapon and item tables its objects may name (GameplaySets.hpp's
+// SceneReader). nullopt with error naming the object (its index and id) and what was wrong: a member missing or of the
+// wrong kind, the version is not 1, the id is not 1 to 64 characters, an object's id is not 1 to kMaxSceneObjectId or
+// is another object's, its set is not in the table or takes no scene objects, or what the set's reader says.
+[[nodiscard]] std::optional<SceneContent> ParseScene(std::string_view text, const std::vector<GameplaySet>& sets, const ItemTables& tables,
+                                                     std::string& error);
 
 // The scene's digest for a mode (MatchInfo::sceneDigest): the objects of the sets the mode turns on, each by its id,
 // its set's name and the digest of what its reader read. The objects of a set the mode leaves off do not count (they are

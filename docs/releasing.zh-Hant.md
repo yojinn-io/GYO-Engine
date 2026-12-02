@@ -109,6 +109,8 @@ feature branch ──PR──> L1 ──CI gate──> 合併 ──> master 完
 
 - **編譯快取（sccache v0.18.0）**：`native-setup` 讓所有原生 job 的編譯經過 sccache。快取 key 依平台、toolchain、編譯器版本與 preset 區分，因此 `macos-x64` 的目標物件不會與 arm64 混用。儲存的 key 也包含 runner 映像版本（`ImageVersion`）：託管映像是逐步替換的，同一個編譯器版本字串下可能同時存在 SDK 或系統標頭不同的映像，用另一個映像的種子幾乎全部未命中（2026-10-30 的 macOS 命中率 2.8%）。讀取時先找同一映像的最新種子，沒有才退回不分映像的最新種子。**只有 master 上的 L1 會儲存**（推送 master，或在 master 手動執行）；PR 的 L1、Quick、trial 與 Prepare Release 只讀取最新的種子。
 - **Host 工具**：Shader 編譯器等 host 工具依 runner 平台（host）以 `actions/cache` 儲存。目標架構不會帶進 host 工具建置。
+- **釘選的下載**：`native-setup` 把 sccache 的 release 壓縮檔和該列 preset 由 FetchContent 下載的壓縮檔（`_deps/<名稱>-tmp`）存成一筆 `actions/cache`。Key 含平台、preset、sccache 的版本與 SHA-256，以及所有宣告 FetchContent 的 CMake 檔的 git blob，任一個釘選改了就換新的一筆（沒有 restore-keys）。還原的壓縮檔照樣驗雜湊：sccache 由 `native-setup` 驗，FetchContent 由 CMake 依 `URL_HASH` 驗，不符就重新下載。**只有 L1 會儲存**（不分分支，只在沒有命中時、configure 成功後）；Quick、trial 與 Prepare Release 只讀取。不含 core baseline 自己的建置目錄：那次建置要檢查 `_deps` 裡沒有 SDL。
+- **下載重試**：sccache 用 curl 的 `--retry 4 --retry-delay 10 --retry-all-errors`（含 HTTP 錯誤，每次重試會印出原因）。CMake 的 FetchContent 只重試連線錯誤（`ExternalProject/download.cmake.in` 的 curl 代碼 6、7、8、15、28、35），HTTP 錯誤（例如 GitHub release 的 618 `jwt:expired`）會直接讓 configure 失敗，所以 configure 經過 `build/ci/common/download_retry.py`：輸出含 CMake 的下載失敗訊息時最多跑 3 次、間隔 15 秒，每次重試以 `::warning::` 印出 CMake 給的原因；其他失敗立刻回傳。Host 工具在 build 時才下載（只在 host 工具快取沒命中、且釘選改了時），沒有經過這個重試。
 - **測試並行**：L1 與封裝 job 的 ctest 以該列的建置並行數（`CMAKE_BUILD_PARALLEL_LEVEL`，Windows／Linux 為 4、macOS 為 2）同時執行。導入時的壓力測試是每個測試最多 5 次、3 列都沒有失敗（run 41162780271）。會互相干擾的測試要用 `RESOURCE_LOCK` 或 `RUN_SERIAL` 標出，不要讓 CI 改回串行。
 - **Go**：`actions/setup-go` 以各 module 的 `go.mod`／`go.sum` 為 key 快取 module。
 

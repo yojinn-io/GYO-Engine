@@ -75,11 +75,24 @@ struct TargetSnapshot final {
     PW::TargetShape shape;
     std::optional<PW::TargetState> state;
 };
+// An item on the ground as the Sim World has it (inventory-i2 declaration 4.10): where it lies, its box and colour, its
+// name and count (a stack's: how many it holds), and whether the own player could pick it up now (PlanPickup: the
+// Match's rule) -- what the prompt says.
+struct GroundItemSnapshot final {
+    K::EntityId id = 0;
+    PW::OnGround lying;
+    GYO::Engine::Math::Vec3 size{};
+    GYO::Engine::Math::Vec3 color{};
+    std::string name;
+    std::optional<std::uint32_t> count;
+    bool fits = false;
+};
 struct WorldSnapshot final {
     std::uint64_t version = 0;
     std::vector<PlayerSnapshot> players;  // every entity with an Owner
     std::vector<DoorSnapshot> doors;      // every entity with a DoorShape
     std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
+    std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;

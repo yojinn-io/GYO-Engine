@@ -2,12 +2,14 @@
 
 namespace object_fps_pvp::world {
 
-const sim::WeaponRules* BaseWeaponRules(const GameRules& rules, const Item& item) {
-    if (item.definition >= rules.items.size()) return nullptr;
-    const std::optional<std::uint32_t>& weapon = rules.items[item.definition].weapon;
-    if (!weapon || *weapon >= rules.weapons.size()) return nullptr;
-    return &rules.weapons[*weapon].rules;
+const sim::WeaponRules* BaseWeaponRules(const ItemTables& tables, const Item& item) {
+    if (item.definition >= tables.items.size()) return nullptr;
+    const std::optional<std::uint32_t>& weapon = tables.items[item.definition].weapon;
+    if (!weapon || *weapon >= tables.weapons.size()) return nullptr;
+    return &tables.weapons[*weapon].rules;
 }
+
+const sim::WeaponRules* BaseWeaponRules(const GameRules& rules, const Item& item) { return BaseWeaponRules(TablesOf(rules), item); }
 
 std::optional<sim::WeaponRules> FinalWeaponRules(const StatView& view, const K::EntityId weapon, K::EntityId) {
     const Item* item = view.item(weapon);
