@@ -1,0 +1,431 @@
+# C 段小宣告：陰影與環境（`v8-arch-gyo2-render-c`）
+
+2026-12-02。Owner：渲染 C 段的任務卡（GYO2 主會話開，HANDOFF `v8-arch-gyo2-mechanism-cards-1202`）。模型／檔位 Opus／high（上段：公開介面＝光的陰影欄位、`Skybox`、`EnvironmentMapLight`、prepass 與 SSAO 的元件；資料形式＝render target 的層與形狀、`PassDepth` 的層、`Instance3D` 的旗標、view 的貼圖 ABI、立方體貼圖與工具的輸出）。
+
+**狀態：宣告階段。寫完停下，等使用者在主會話核准後才實作。** 四批（C1 render-shadow-csm、C2 render-shadow-point-spot、C3 render-sky-ibl、C4 render-ssao）同一條線、一個 PR、段內各批各自 commit（總宣告第 5.1 節）。
+
+**為什麼開分頁**：D（後處理）、E（效果）、F（效能）三張卡同時在寫宣告，若都接在總宣告檔尾，節號（第 21 節）和同一段文字會互撞。C 段放這一頁，總宣告第 5 節的樹在 C 那一列加一個指向這頁的連結。寫法照總宣告第 17～20 節（B 段）。
+
+**用詞**：同總宣告開頭（卡片判、〔Engine〕〔作者〕、〔源〕〔文〕〔知〕〔未確認〕）。**基盤**＝改到 A1、A2、B1、B4 定下的公開介面（`RenderTextures`、`RenderCommands` 的 pass 種類、`ShaderAbi.hpp` 的材質／光的 ABI、`Instance3D`），D、E、F 可能也要改；實作的先後由主會話在核准時排（`split-large-task-integrator-first`）。
+
+## 0. 根據、讀的版本、已定的事
+
+- 讀的版本：gyo2 `984037b8a`（A1–A4、B1–B4 已合併；B3 是 #403，12-02 合併）；Bevy `6a911653f`（本機 `~/Code/GitHome/bevy`，0.20.0-dev）；Godot `94fc09c`（本機）；SDL 3.4.0 的 `SDL_gpu.h`（主 checkout 建置目錄的 `_deps/sdl3-src`）。
+- 總宣告：第 2 節（清單：陰影＝cascaded shadow map、點光 cube shadow；環境＝skybox、IBL、AO（SSAO））、第 3 節「陰影」「環境」兩列、第 4.1 節（陰影貼圖以光的來源實體為鍵、在渲染 World）、第 4.2 節（IBL 的預先濾波由工具烘）、第 5.1 節 C1–C4 列（根據、前置、驗收、估時）。
+- **使用者已定、這一段要對進去的**：清單照原樣全做（`-render-pipeline-scope`）；Q2 照現在的 Bevy（沒有 graph 物件、不自動重排與 aliasing）；RP-3（讀的 target 這一幀寫過或明示沿用）；Q3 PBR 是預設（`StandardMaterial`）；RC-RP2 的卡片判（不分 cluster、每個 view 點光＋聚光 256、方向光 10）；光的單位與 `Exposure` 照 Bevy；Q-B4-4 A（slot 0＝`GpuView`）；U1（unlit 不 tonemap）；Linux 只經 docker（使用者 12-02）。
+- **Bevy 為主參考**：偏離的地方在各批的表裡寫衝突點與膠水。Godot 當對照。
+
+**機器學到的事的出處**：Bevy 與 Godot 的源碼由兩個子 Agent（Explore、Opus／high）讀、附行號；本卡抽查了其中十幾處（`cascade.rs:41-56,136-158`、`directional_light.rs:150-168`、`light.rs:236-244,1524-1540`、`shadows.wesl:186-192`、`lib.rs:291-306`、`ssao/mod.rs:84-88,111-116`、`generate.rs:49-60`、`probe.rs:263-270`、`main_opaque_pass_3d_node.rs:99-110`、`pbr_fragment.wesl:540-549`、`prepass/mod.rs:59`、`environment_map.rs:22-31`），都對得上。沒抽查的仍標〔源〕（子 Agent 讀過），實作時照行號重讀。
+
+## 1. C 段共通
+
+### 1.1 現況（程式，C 段前）
+
+- **深度只寫的 pass 有、層沒有**：`PassDepth{target, clearDepth, draws}`（`engine/modules/render/include/engine/render/RenderCommands.hpp:325-331`）只寫一張 2D 的 Depth target；`MeshGeometry` 有 `viewport`、`clipFromWorld`（`:227-238`）。A2 的註解已預留「點光與聚光的陰影是不屬於相機的 view，放 `CameraPasses::beforeCameras`」（`Compose.hpp:4-17`、`:72-78`）。
+- **render target 只有 2D、一層、沒有 mip**：`RenderTargetDesc{size, format, filter}`（`RenderTextures.hpp:128-137`），格式 `Rgba8Unorm`／`Depth`／`Rgba16Float`（`:58-80`）；後端一律 `SDL_GPU_TEXTURETYPE_2D`、`layer_count_or_depth = 1`（`plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp:687-692,730-740`）。從像素建的貼圖（`TextureDesc`）只有 RGBA8 兩種格式、沒有層與 mip（`RenderTextures.hpp:47-56,97-106`）；`Image::ImageData` 只有 RGBA8（`engine/modules/image/include/engine/image/ImageData.hpp:51-57`）。
+- **取樣器只有兩個**：linear、nearest，都不比較（`GPUDevice.cpp:286-295`）。
+- **光的 ABI**（B4）：材質的貼圖在 `t[0..n)`、光的兩個 storage buffer 在 `t[n]`、`t[n+1]`（space2）（`ShaderAbi.hpp:134-150`、`shaders/Lighting.hlsli`）；接受規則 `MaterialMisfit`（`ShaderAbi.hpp:158-172`）。`GpuDirectionalLight` 32 bytes、`GpuPointLight` 64 bytes（`:174-198`）。
+- **實例**：`Instance3D{world, color}` 68 bytes，location 2–6（`RenderCommands.hpp:162-169`、`ShaderAbi.hpp:83-90`）；沒有每實例的旗標。
+- **prepass**：`CameraPhase::Prepass` 有、沒有人放 pass（`Compose.hpp:35-47`；`MeshRenderModule.cpp` 的 `Queue3dPasses` 只放 `Opaque`）。`Pass3D::depth` 可以指一張 Depth target、`clearDepth = false` 沿用（`RenderCommands.hpp:279-290`）；Hdr 相機已有每個 target 一張的 depth（`RenderTargets.hpp:103-140`，`HdrTargets::Depth`）。
+- **沒有 compute pass**：`RenderPass = variant<Pass2D, Pass3D, PassFullscreen, PassDepth>`（`RenderCommands.hpp:333`）。
+- **〔源〕SDL_GPU 3.4.0**：深度目標可指定層（`SDL_GPUDepthStencilTargetInfo::layer`，`SDL_gpu.h:2091`）；貼圖種類有 `2D_ARRAY`、`CUBE`、`CUBE_ARRAY`（`:923-927`）；取樣器可比較（`compare_op`、`enable_compare`，`:1614-1618`）；光柵化有 `enable_depth_clip`（false＝depth clamp）與 depth bias（`:1835-1847`）；fragment 的 `t[n]` 是「取樣的貼圖→storage 貼圖→storage buffer」（`:2694-2697`）；每個 stage 最多 16 個取樣器、8 個 storage buffer（`src/gpu/SDL_sysgpu.h:29,31`）。
+
+### 1.2 共通設計（卡片判；C1 先做，C2–C4 填自己的那一格）
+
+1. **view 的貼圖（基盤，RD-4 補）**：打光的材質要讀的、屬於 view 而不屬於材質的貼圖。Bevy 把它們放在 view 的 bind group（陰影 binding 2–4、SSAO binding 14，`bevy_pbr/src/render/mesh_view_bindings.wesl:14-21,53`）〔源〕；SDL_GPU 只有一條照順序的暫存器（取樣的貼圖之後才是 storage buffer），所以它們只能放在**材質的貼圖之後、光的 storage buffer 之前**。
+   - 固定五格，順序：`0` 方向光＋聚光的陰影（Depth 的 2D array，比較取樣）、`1` 點光的陰影（Depth 的 cube array，比較取樣）、`2` 環境的 diffuse（cube）、`3` 環境的 specular（cube，有 mip）、`4` SSAO（逐像素讀）。暫存器 `t[n]`～`t[n+4]`；光的兩個 buffer 移到 `t[n+5]`、`t[n+6]`。
+   - **宣告全部或不宣告**：後端照反射的取樣器數判——`材質的貼圖數`（不讀 view 的貼圖，B4 的排法原樣：既有的遊戲 shader 不用改）或 `材質的貼圖數 + 5`（全部）；後者只在 storage buffer ≥ 1 時接受（view 的貼圖要配 view 的資料）。其他是 Programmer Error（斷言）；來自內容的照 RC-B1-7 跳過、計數。接受規則只在 `ShaderAbi.hpp` 一份（`MaterialMisfit` 多一條），B2 的 `ShaderLoader` 照用。
+   - **沒有的照補**：view 沒有某一格時（光沒開陰影、相機沒有環境貼圖或 SSAO），後端綁自己的備用貼圖（同白貼圖 `TextureId{}` 的做法）：1 層 Depth array 清成 1（全亮）、1 個 Depth cube 清成 1、1×1 黑的 cube 兩張、1×1 白的 AO。shader 不分支取不取樣，看 view 的資料（陰影的層號 −1＝沒有）決定用不用。
+   - **一次定好五格**：C1 就把五格與備用貼圖全部放進 ABI，C2–C4 只填值。理由：ABI 改一次，遊戲 shader 不會在 C 段裡被改四次（`rename-early-with-rules`）。
+   - **取樣器**：格 0、1 用比較的取樣器（`LESS_OR_EQUAL`、linear、clamp；GYO 的深度 0 近 1 遠，Bevy 是 reverse-Z 的 `GreaterEqual`，`light.rs:253-271`〔源〕）；格 2、3 linear＋linear mip；格 4 nearest（Bevy 用 `textureLoad`）。資料側不知道取樣器，後端照格號選。
+   - **DXC 剝掉沒讀的資源**（B4 第 19.12 節第 5 點）：Engine 的 `standard*.frag` 五格都讀；遊戲 shader 宣告了就要讀到，否則數目對不上、照上面的規則判錯。暫存器的寫法只用 HLSL 前處理器做得到的（B4 第 19.12 節第 4 點：巨集不能算 `t[n+1]`），名字與寫法實作時定。
+   - `ReadsOf(Pass3D)` 把 view 的貼圖算進去（RP-3：陰影貼圖必須這一幀前面的 pass 寫過）。
+2. **render target 的形狀與層（基盤，RD-2 補）**：`RenderTargetDesc` 多 `layers`（預設 1）與形狀（2D、2D array、cube array；cube array 的層數是 6 的倍數）。C1 用 Depth 的 2D array、C2 用 Depth 的 cube array。後端照它建 `SDL_GPU_TEXTURETYPE_2D_ARRAY`／`CUBE_ARRAY`。層數變了＝大小變了（重建、沒有畫面，第 14.11 節的規則照舊）。
+3. **`PassDepth` 的層與 depth clamp（基盤）**：`PassDepth` 多 `layer`（預設 0，寫 target 的哪一層）與 `depthClamp`（預設 false；方向光的 cascade 用 true，Bevy 的 `UNCLIPPED_DEPTH_ORTHO`，`bevy_pbr/src/render/mesh.rs:3118`、`light.rs:2377-2381`〔源〕）。`WritesOf` 照舊以 target 為單位（寫了任何一層＝這一幀寫過這張 target，RP-3）。
+4. **每實例的旗標（基盤，資料形式）**：`Instance3D` 多 `std::uint32_t flags`（offset 68，72 bytes），location 9（接在 tangent 的 8 後面，不重排）；bit 0＝不受陰影（`NotShadowReceiver`）。`Mesh3DVarying` 在後面多 `instanceFlags`（`nointerpolation`）。Bevy 是每實例的 `MeshUniform::flags`（`bevy_pbr/src/render/mesh.rs:532`〔源，總宣告第 3 節〕），所以只差在旗標不同的兩個實體仍是同一個 draw 的兩個實例（IN-1 的鍵不變）。順手讓 RC-B4-14（鏡射的行列式正負號）以後有地方放。
+5. **立方體與浮點的貼圖（基盤；C3 用，和 F1 重疊）**：`TextureDesc` 多層數、cube、mip 數、`Rgba16Float`；`TextureCreate` 的像素依序是每層每個 mip。`Image::ImageData` 要能帶格式、層與 mip，loader 要讀 KTX2——**這是 F1（KTX2、mip、BC）的地盤**，見第 1.4 節。
+6. **compute pass（基盤；C4 用，看 Q-C4-1）**：選 A 時 `RenderPass` 多 `PassCompute{shader, inputs（取樣）, outputs（storage 貼圖：target、mip）, parameters, groups}`；render target 多 mip 數與「可當 storage 寫」。選 B 時不加 pass 種類，改成 render target 的 mip 可當顏色目標寫（D1 bloom 也要）。
+
+### 1.3 本段要改的公開介面與檔案（給主會話排先後）
+
+| 檔 | 批 | 改什麼 | 基盤 | D／E／F 可能也碰 |
+|---|---|---|---|---|
+| `render/.../RenderTextures.hpp` | C1、C2、C3、C4 | `RenderTargetDesc` 的層、形狀（C1、C2）、mip 與 storage（C4）；`TextureDesc` 的層、cube、mip、`Rgba16Float`（C3）；target 格式 `Rgb10a2Unorm`、`R16Float`（C4） | ✔ | F1（`TextureDesc` 的 mip、BC 格式）、D1（bloom 的 mip 鏈）、D2（sample 數） |
+| `render/.../RenderCommands.hpp` | C1–C4 | `PassDepth::layer`、`depthClamp`、`normals`（C4）；`Instance3D::flags`；`ViewLighting` 的陰影、環境與 view 的貼圖；`Pass3D::skybox`（C3）；`PassCompute`（C4，Q-C4-1 A） | ✔ | D1（霧在 view 的資料）、D2（MSAA）、D3（motion vector prepass、jitter）、E1／E3（新的 draw 或 pass） |
+| `render/.../ShaderAbi.hpp`、`LightingLimits.h` | C1–C4 | view 的貼圖五格與接受規則；`GpuDirectionalLight`／`GpuPointLight`／`GpuView` 的陰影與環境欄位；`Instance3D` 的 location 9；上限 | ✔ | D1（霧的 view 資料）、B2 的遊戲 shader（照新 ABI） |
+| `render/shaders/Lighting.hlsli`、`Mesh3D.hlsli`、`mesh3d.vert.hlsl`、`depth.vert.hlsl`、`Pbr.hlsli`、`StandardMaterial.hlsli` | C1–C4 | 陰影取樣、環境光、SSAO、實例旗標、prepass 的深度一致 | ✔（ABI 標頭） | D1（霧在材質 shader 裡算，Bevy `fog.rs:56`）、E3（decal 讀深度） |
+| `render/.../Lights.hpp`、`src/Lights.cpp` | C1、C2 | 光的陰影欄位、`CascadeShadowConfig`、陰影貼圖的 Resource、`NotShadowCaster`／`NotShadowReceiver`、`ShadowFilteringMethod`、cascade 的純函式 | — | — |
+| `render/.../Drawables.hpp` | C3、C4 | `Skybox`、`EnvironmentMapLight`、`DepthPrepass`、`NormalPrepass`、`ScreenSpaceAmbientOcclusion` | — | D2（`Msaa`）、D3（`TemporalAntiAliasing`、`MotionVectorPrepass`） |
+| `render/.../Pipeline3d.hpp`、`src/Pipeline3d.cpp` | C1、C2、C4 | `Extracted3dItem` 的陰影旗標與世界的包圍盒；陰影 pass 與 prepass 的 queue | — | E1、E3、F2（`Queue3d` 周邊） |
+| `render/.../RenderTargets.hpp` | C4 | 每個 target 一張的 depth 擴到「有 prepass 的相機」 | — | D3（TAA 的歷史 target） |
+| `mesh_render/src/MeshRenderModule.cpp`、`.hpp` | C1–C4 | 新 System（陰影、prepass、SSAO、skybox 的 queue）；`MeshRenderStatus` 的新計數 | — | E1、E3、F2 |
+| `camera_render/src/CameraRenderModule.cpp` | C3、C4 | `ExtractCameraSettings` 抽相機上的 `Skybox`、`EnvironmentMapLight`、prepass／SSAO、`ShadowFilteringMethod` | — | D1–D3（相機上的後處理設定） |
+| `world_render/src/*.cpp` | C1–C4 | 新元件與 Resource 的登記 | — | D、E 的元件登記（同一段登記列，加在各自的行） |
+| `plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp`、`CMakeLists.txt` | C1–C4 | 陣列／cube 的 target、層、depth clamp、比較取樣器、備用貼圖、view 的貼圖的綁定、skybox、prepass 的法線、compute | ✔（後端的綁定順序） | D、E、F 全部 |
+| `image/`（`ImageData`、loader） | C3 | 浮點、cube、mip | ✔ | **F1 的地盤**（第 1.4 節） |
+| `tools/`（IBL 的烘焙） | C3（Q-C3-1 A） | 新處理器 | — | F1 的 PNG→KTX2 工具 |
+| `docs/architecture/target/v2/render.zh-Hant.md`、`render-pipeline-declaration.zh-Hant.md` | 全部 | 新 DI、總宣告樹的連結 | — | D／E／F 各自的段 |
+
+### 1.4 和 D、E、F 的協調點（交主會話排）
+
+1. **F1 與 C3 的貼圖格式**：C3 要浮點（`Rgba16Float`）的 cube（6 層）帶 mip 的貼圖，來源檔照 Bevy 是 KTX2（Bevy 的 `EnvironmentMapLight` 要 glTF-IBL-Sampler 產的 KTX2，`bevy_pbr/src/light_probe/environment_map.rs:22-31`〔源〕；KTX2 的 6 面自動是 cube，`bevy_image/src/ktx2.rs:288-291`〔源〕）。F1 也要 KTX2 reader、`ImageData` 的格式與 mip。**建議**：KTX2 的讀、`ImageData` 的格式／層／mip 由 F1 定（一份）；C3 只加 `Rgba16Float` 與 cube（F1 若一起收就不必）。C3 的前置因此多 F1（或 F1 的那一半）；F1 比 C3 晚時，C3 先合併這一半、F1 照它寫。
+2. **C4 的 prepass 是 D3、E3 的前置**：D3（TAA）要 motion vector prepass（Bevy `MotionVectorPrepass`）、E3（`ForwardDecal`）要 `DepthPrepass`（總宣告第 3 節）。prepass 的元件、target、pass 的形狀由 C4 定；D3 在同一個 prepass 上加 motion vector 的輸出。
+3. **compute pass**（Q-C4-1 A）：C4 加的 `PassCompute` 也是 RC-RP3（GPU 粒子，E1）與 Q-C3-1 B 的基礎；D1 的 bloom 照 Bevy 是 fragment pass 寫 mip（`bevy_post_process/src/bloom/`〔知〕），所以「render target 的 mip」D1 與 C4 都要，形狀一起定。
+4. **D2 的 MSAA**：Bevy 的 SSAO 要 `Msaa::Off`，否則報錯、不畫（`ssao/mod.rs:510-516`〔源〕）；陰影貼圖與 prepass 的 sample 數也要和 D2 對。C4 照 Bevy：開了 MSAA 的相機不做 SSAO、計數。
+5. **D1 的霧**：Bevy 的 `DistanceFog` 在材質 shader 裡算（總宣告第 3 節），會改 `StandardMaterial.hlsli` 與 `GpuView`；和 C 段改同一份，後合併的 fetch＋merge。
+6. **Design Invariant 的編號**：C 段暫用 RD-21（陰影）、RD-22（環境）、RD-23（prepass 與 SSAO）。D、E、F 若也用到這幾號，照 B2 的先例（第 18.11 節第 14 點）由後合併的那一段改號。
+
+## 2. C1 小宣告：方向光的 cascaded shadow map（`render-shadow-csm`）
+
+### 2.1 查到的事
+
+**〔源〕Bevy**：
+- **元件**：`DirectionalLight::shadow_maps_enabled`（預設 false）、`shadow_depth_bias` 0.02（世界單位、沿著朝光的方向）、`shadow_normal_bias` 1.8（cascade 的 texel 大小的倍數）（`bevy_light/src/directional_light.rs:141-144,150-168`）。`CascadeShadowConfig{bounds, overlap_proportion, minimum_distance}`（`cascade.rs:26-33`），由 builder 產生：`num_cascades` 4、`minimum_distance` 0.1、`maximum_distance` 150、`first_cascade_far_bound` 10、`overlap_proportion` 0.2（`:136-158`；註解說是照 Unity、UE、Godot 選的）；`build()` 斷言 `n > 0`、`min < first`、`max > min`、overlap 在 [0, 1)（`:99-123`）。`DirectionalLightShadowMap{size}` 預設 2048，也決定聚光的陰影大小（`directional_light.rs:183,193-214`）。`NotShadowCaster`、`NotShadowReceiver`（`lib.rs:264,272`）。`ShadowFilteringMethod`：`Hardware2x2`、`Gaussian`（預設）、`Temporal`，相機上的元件（`lib.rs:291-318`）。
+- **cascade 的切法**：遠界 `bound[i] = first × (max/first)^(i/(n−1))`（`cascade.rs:41-56`）；近界：第 0 層是 `minimum_distance`，第 i 層是 `(1 − overlap) × bound[i−1]`（`:235-239`）。
+- **cascade 的投影**（`calculate_cascade`，`:264-336`）：相機視錐在兩個界之間的 8 個角換到光的空間（光只有旋轉、沒有位移，`:229-231`），取 AABB；`diameter = ceil(max(|c0−c6|, |c4−c6|))`（對角線與遠面對角線取大，`:285-287`）；`texel = diameter / size`（`:292`）；中心的 x、y **對齊 texel**（`floor(center / texel) × texel`），z 取 AABB 的近光面（`:295-300`）；正交投影（reverse-Z）。近面外的投射物靠 unclipped depth（同上）、剔除時拿掉近面（`light.rs:1982-1987`）。
+- **上限與貼圖**：`MAX_CASCADES_PER_LIGHT` 4、`MAX_DIRECTIONAL_LIGHTS` 10（`light.rs:236-244`）；有陰影的方向光最多 `max_texture_array_layers / 4`（`:1229-1234`）；方向光的所有 cascade 與聚光**共用一張 Depth32Float 的 2D array**，cascade 在前、聚光接在後（`:1428-1458,1524-1567,2272`）；格式 `CORE_3D_SHADOW_MAP_FORMAT = Depth32Float`（`render/mod.rs:19-20`）。
+- **渲染側**：`prepare_lights` 每台相機、每層 cascade 一個 shadow view（`light.rs:1880-2063`）；`per_view_shadow_pass`（方向光，跟著相機）與 `shared_shadow_pass`（點光、聚光，各相機共用）在 `Core3d` schedule 裡（`lib.rs:411-430`、`light.rs:2924,2946`）；陰影的 pipeline 是 depth prepass，**硬體 depth bias 是 0**（`prepass/mod.rs:683-696`），bias 全在 shader；每層 cascade 各自剔除（`light.rs:3083-3130`）。
+- **shader**（`shadows.wesl`）：`get_cascade_index` 取第一個 `−view_z < far_bound` 的層（`:134-143`）；overlap 區內和下一層混合（`:245-258`）；偏移 `pos += normal_bias × texel × N + depth_bias × 朝光方向`（`:186-192`），CPU 端 normal bias 已乘 √2（`light.rs:867`）；光的 NDC 盒外當作沒有陰影（`:157-166`）。過濾（`shadow_sampling.wesl`）：`Hardware2x2` 一次比較取樣（`:9-25`）；`Gaussian` 是 Castaño 的 9 次雙線性比較＝5×5（`:101-143`）；`Temporal` 用 `frame_count` 的雜訊旋轉 8 個點（`:152-205`），要 TAA 才不閃。
+
+**〔源〕Godot**：方向光預設 `SHADOW_PARALLEL_4_SPLITS`、最遠 100、split 是**線性比例** 0.1／0.2／0.5（`scene/3d/light_3d.cpp:518-529,633-644`；`servers/rendering/renderer_scene_cull.cpp:2187-2219`）；cascade 用 8 個角的外接球、對齊 `radius × 4 / size`、z 往光那邊延伸 `pancake_size`（`:2307-2374`）；陰影大小 4096、16-bit（`rendering_server.cpp:3695-3699`）；過濾預設 Soft Low（`:3697-3698`）。
+
+### 2.2 前提：誰要解決
+
+| 項 | 前提 | 理由 |
+|---|---|---|
+| cascade 怎麼切、怎麼投影、陰影貼圖怎麼排、怎麼取樣 | **〔Engine〕** | 作者伸不進渲染 World 與後端（RD-1）；同 B4 的光 |
+| 預設的切法、bias、過濾 | **〔Engine〕給預設、〔作者〕可調** | 欄位照 Bevy 公開；作者換 shader（B2）可以自己取樣陰影（view 的貼圖格 0 是 ABI） |
+| 哪盞光開陰影、cascade 的距離、陰影貼圖大小、誰不投影 | **〔作者〕** | 遊戲的資料；PvP 卡照模式配置接 |
+
+### 2.3 設計（卡片判）
+
+**例子**：PvP 的室外，太陽 `DirectionalLight{illuminance: 10 000, shadowMapsEnabled: true}`、沒放 `CascadeShadowConfig`（＝預設 4 層到 150 m）；第一人稱的手與槍帶 `NotShadowCaster`。每幀：`ExtractLights` 抽出太陽的陰影設定、`ExtractMeshes3d` 抽出每個網格的世界包圍盒與兩個旗標→`QueueShadowPasses` 為世界相機算 4 層 cascade、每層一個 `PassDepth`（寫陰影 array 的第 0～3 層、depth clamp、只畫在該層 cascade 盒內的投影物），放進相機的 `Prepass`→`Queue3dPasses` 把 4 層的矩陣與 texel 大小放進 `GpuDirectionalLight`、陰影 array 放進 view 的貼圖格 0→牆的 `standard.frag` 選層、偏移、比較取樣、乘到太陽的光上。
+
+1. **元件與 Resource**（`render` 的 `Lights.hpp`；`world_render` 登記；雜湊不寫）——照 Bevy 的名字、單位、預設：
+   - `DirectionalLight` 多 `shadowMapsEnabled`（false）、`shadowDepthBias`（0.02）、`shadowNormalBias`（1.8）。預設 false：今天的畫面不變。
+   - `CascadeShadowConfig{bounds, overlapProportion, minimumDistance}`：方向光實體上的元件；**沒有元件＝預設**（GYO 的慣例，同 `Exposure`；Bevy 是 required component）。產生它的函式照 Bevy 的 builder（參數與預設同上，名字實作時照 `StandardMaterialOf` 的寫法定）；參數不合（Bevy `build()` 的斷言）是 Programmer Error。
+   - `DirectionalLightShadowMap{size}`（來源 World 的 Resource，預設 2048；不是 2 的冪次時取下一個 2 的冪次，同 Bevy `:208-214`）。
+   - `NotShadowCaster`、`NotShadowReceiver`（網格實體上的標記元件）。
+   - `ShadowFilteringMethod`（相機上，`Hardware2x2`、`Gaussian`（預設））。**`Temporal` 不在 C1**：它靠 TAA 收斂，沒有 TAA 時會閃；D3 做 TAA 時一起加（RC-C1-1）。「空殼刪掉」：不放還不能用的值。
+2. **抽取**（`mesh_render`）：`ExtractLights` 多抽三個陰影欄位與 cascade 的設定（沒有元件＝預設）、`DirectionalLightShadowMap`；`ExtractMeshes3d` 多抽 `NotShadowCaster`、`NotShadowReceiver` 與**世界的包圍盒**（`Aabb` 乘 `world` 的 8 角取 AABB；沒有 `Aabb` 的＝無界、每層都畫，同 `NoFrustumCulling` 的意思）。
+   - **陰影不看相機的剔除**：相機背後的物體也會把影子投進畫面，所以 `CulledEntities`（相機的剔除）不用在投影物上；每層 cascade 自己剔除（Bevy 也是分開的，`check_dir_light_mesh_visibility`，`bevy_light/src/lib.rs:342`〔源〕）。
+3. **cascade 的純函式**（`render`）：`CascadesFor(camera, light, config, mapSize)` 回每層的 `clipFromWorld`、`texelSize`、`farBound`。照 Bevy 的 `calculate_cascade`，差兩處：
+   - **視錐的角從 `ComputedCamera::clipFromView` 的反矩陣求**：先把 view 的 z（界的距離）經 `clipFromView` 換成 clip 的深度，再反投影 4 個角。透視與正交都適用，不必知道投影的種類（Bevy 是每種投影各一個 `get_frustum_corners`）。不改 camera Module。
+   - **GYO 的座標與深度**：光照著實體的 +Z（math.md，左手），投影的深度 0 近 1 遠（不是 reverse-Z）。所以近光面是 AABB 的 min.z（Bevy 右手、-Z 前方，取 max.z）。
+4. **陰影貼圖**（渲染 World 的 Resource，以「光的來源實體」為鍵，總宣告第 4.1 節）：一張 Depth 的 2D array（第 1.2 節第 2 點），邊長 `DirectionalLightShadowMap::size`，層＝各相機中最多的「有陰影的方向光 × cascade 數」＋C2 的聚光（Bevy 的排法）。多台相機共用同一組層：每台相機在自己的 `Prepass` 重畫一次（RP-3 的順序保證「畫完、讀完、下一台再畫」，同 Bevy 的 `per_view_shadow_pass`）。
+   - **上限**：層數最多 **256**（SDL_GPU 的 Vulkan 後端保證的最少值；Bevy 照裝置的上限，`light.rs:1229-1234`）。放不下的光照樣打光、沒有陰影、計數 `MeshRenderStatus::ShadowMapsDropped()`（`errors-inform-not-prescribe`）。有陰影的方向光照 B4 的順序（實體）取。
+5. **陰影的 pass**（`mesh_render` 的新 System `QueueShadowPasses`，排在 `Queue3dPasses` 前）：每台 3D 相機、每盞有陰影的方向光、每層 cascade 一個 `PassDepth{target: 陰影 array, layer, clipFromWorld: cascade 的, depthClamp: true, clearDepth: true}`，放進相機的 `CameraPhase::Prepass`（Bevy 的方向光陰影也跟著相機）。draw：沒有 `NotShadowCaster`、包圍盒和該層的盒子（拿掉近面）相交的網格，照 IN-1 的鍵合成實例（只看網格與 cull，不看材質：深度只寫的 pass 不用材質）。混合的 draw（`blend != Opaque`）不投影（Bevy 只讓寫深度的 pipeline 投影，`light.rs:2552`〔源〕）。
+6. **到 shader 的資料**（`ShaderAbi.hpp`、`Lighting.hlsli`；RD-4 補）：
+   - `GpuDirectionalLight` 多：最多 4 層的 `{clipFromWorld, texelSize, farBound}`、`depthBias`、`normalBias`（已乘 √2，同 Bevy）、層數、`overlapProportion`、陰影在 array 的第一層（−1＝沒有）。`GpuView` 多過濾方法（相機的 `ShadowFilteringMethod`）。`ViewLighting`（`RenderCommands.hpp`）照著多這些欄位。
+   - `kMaxCascadesPerLight = 4` 放進 `LightingLimits.h`（C++ 與 HLSL 共用）。
+7. **shader**（`Lighting.hlsli` 新函式、`StandardMaterial.hlsli` 呼叫）：照 Bevy 的 `get_cascade_index`、overlap 區的混合、偏移的式子、NDC 盒外＝沒有陰影、`Hardware2x2` 與 Castaño 的 9 次取樣；**只乘直接光**（環境光不受陰影，Bevy 同）。`instanceFlags` 的 bit 0（`NotShadowReceiver`）＝不取樣。比較的方向照 GYO 的深度（`LESS_OR_EQUAL`）。
+8. **後端**（`sdl_gpu`）：2D array 的 Depth target；`PassDepth` 的層（`SDL_GPUDepthStencilTargetInfo::layer`）；`depthClamp` → `enable_depth_clip = false`（pipeline 的鍵多一項）；比較取樣器；view 的貼圖五格與備用貼圖（第 1.2 節第 1 點）；`Instance3D` 的 location 9。
+
+**偏離 Bevy 的地方、理由與膠水**：
+
+| Bevy | GYO | 理由 | 膠水 |
+|---|---|---|---|
+| reverse-Z、`GreaterEqual` | 深度 0 近 1 遠、`LESS_OR_EQUAL` | math.md 的慣例（CM-4），全 Engine 一致 | 近光面取 min.z；比較方向反過來 |
+| `Cascades` 在主 World 算（`PostUpdate`），存在光的元件上 | 在渲染 World 以純函式算 | K.3-6：渲染側只讀來源；cascade 只有渲染用 | 無；作者要看 cascade 時呼叫同一個純函式 |
+| `CascadeShadowConfig` 是 required component | 沒有元件＝預設 | GYO 的慣例（`Exposure`、`Camera3dDepth`） | 無 |
+| 視錐角由各投影的 `get_frustum_corners` | 由 `clipFromView` 反投影 | 不改 camera Module、透視正交一套 | 無 |
+| 陰影 bind group 和材質分開 | view 的貼圖接在材質的貼圖之後（第 1.2 節第 1 點） | SDL_GPU 的暫存器順序 | 接受規則多一條；備用貼圖 |
+| `ShadowFilteringMethod::Temporal` | C1 不做 | 要 TAA（D3） | RC-C1-1 |
+| 層數上限照裝置 | 固定 256 | CPU 測試要可重現；256 是 Vulkan 的保證值 | 超過時計數 |
+
+### 2.4 判定（合併前）
+
+- **L1**（cpu，`render.data`）：三個陰影欄位與 `DirectionalLightShadowMap`、`ShadowFilteringMethod` 的預設（Bevy 的值）；cascade 設定的產生——預設的四個遠界＝`10, 10·15^(1/3), 10·15^(2/3), 150`（≈ 10、24.66、60.82、150）、近界＝`0.1, 8, 19.73, 48.66`；一層時＝`[max]`；不合的參數斷言（死亡測試照既有的做法）；`size` 取 2 的冪次；`Instance3D` 的 offset 與 stride（`[rd-abi-*]`）。
+- **L2**（cpu，`render.pipeline3d`）：`CascadesFor`——每層的盒子把該層視錐的 8 角都包在裡面（透視、正交各一案）；**texel 對齊**：相機平移不到一個 texel 時 `clipFromWorld` 的位移部分不變、平移一個 texel 時剛好移一格；`texelSize = diameter / size`；光的方向換了，盒子跟著轉。`QueueShadowPasses`——每層一個 `PassDepth`、層號連續、放在 `Prepass`；`NotShadowCaster` 不在；混合的不在；包圍盒在該層盒外的不在、在相機背後但在盒內的在（不看 `CulledEntities`）；沒有 `Aabb` 的每層都在；兩台相機各畫一次；層數超過 256 時多的光沒有陰影、計數。`Queue3dPasses`——`ViewLighting` 帶 cascade 的矩陣、bias（normal bias 乘 √2）、第一層號（沒有陰影的是 −1）、過濾方法；`NotShadowReceiver` 的實例 flags bit 0。
+- **L3**（cpu，`render.extract`）：抽陰影欄位（沒有 `CascadeShadowConfig`＝預設）、`DirectionalLightShadowMap`（沒有＝2048）、兩個標記、世界的包圍盒。
+- **L4**（shader，`sdl_gpu.shaders`）：`standard.frag`、`standard_linear.frag` 的取樣器數＝4＋5、storage buffer 2；unlit 照舊 1 與 0；`mesh3d.vert` 多 location 9；`depth.vert` 不讀 flags。`MaterialMisfit` 對 `n`、`n+5` 接受、`n+1`～`n+4` 拒絕（cpu 也一案）。
+- **L5**（gpu，`sdl_gpu.shadow`，Lavapipe——照 B4 第 19.5 節明確指定 `lvp_icd`）：16×16 的地面、太陽斜照、箱子擋住：**影子裡的像素＝只有環境光的參考值（±2）、亮處＝B4 的直接光參考值（±2）**；`NotShadowCaster` 的箱子沒有影子；`NotShadowReceiver` 的地面全亮；**cascade 交界連續**：一片全在影子裡（或全在亮處）的平面跨兩層，交界兩側的像素差 ≤ 2；overlap 區內兩層都畫得到；`Hardware2x2` 與 `Gaussian` 在影子邊緣：Gaussian 的過渡帶比較寬（中間值的像素比較多）、兩者在影子深處與亮處一樣；depth clamp：投影物在 cascade 盒的近面外（光和盒子之間）仍投影。
+- **L6**（gpu）：C1 前的畫面不變——`sdl_gpu.lighting`、`sdl_gpu.pass3d`、`sdl_gpu.hdr`、`sdl_gpu.material`、`sdl_gpu.phase` 原樣通過（`shadowMapsEnabled` 預設 false、`Instance3D` 變 72 bytes、view 的貼圖綁備用的）。
+- **L7**（Metal，本機 Mac）：`sdl_gpu.shadow`、`sdl_gpu.lighting` 在 Metal 上跑一次（小 target，不是重 GPU 量測），記 dev_log，不是 CI 的判定。
+- **L8**：既有測試照過（`render.*`、`camera.module`、`sdl_gpu.*`、`ui.*`、`object_fps_pvp.*`）；第 2.5 節的突變全部 killed。
+
+**容許差**：±2（同 B4：比較取樣是雙線性、PCF 的權重是近似）；影子邊緣只判「比亮處暗、比影子深處亮」與「Gaussian 的中間值像素比 Hardware2x2 多」，不逐像素比。Lavapipe 上做不到時停下報實測（第 2.7 節），不放寬。
+
+**既有判定的改動**（改判定的檢證五點）：
+
+| 判定 | 守的性質 | 放寬面 | 收緊面 | 另有判定守著 | 證據 |
+|---|---|---|---|---|---|
+| `Instance3D` 的大小（`static_assert(sizeof(Instance3D) == 68)`，`RenderCommands.hpp:168`；`ShaderAbi.hpp:90` 的 `kMesh3DInstanceStride == 68`）與用 `sizeof` 算位元組的測試 | 實例的排法兩邊一致 | 無：既有欄位的 offset 不變，68 → 72 是加欄位 | flags 的 offset 進 `static_assert` | L1；`sdl_gpu.pass3d` 的像素 | 期待值跟著型別 |
+| `[gl-abi-resources]`（B4，`plugins/sdl_gpu/tests/LightingTests.cpp:232`）：打光的 shader 取樣器 4、storage buffer 2 | 內建 shader 的資源數和 ABI 一致 | 無：期待值 4 → 9 是 ABI 改的（第 1.2 節第 1 點） | 新 ABI 的五格寫進判定 | L4 | 只改期待值與訊息 |
+
+沒有任何既有判定被放寬或刪掉。
+
+### 2.5 測試與突變
+
+- **測試**：新 `tests/common/render/ShadowTests.cpp`（`render.data`、`render.pipeline3d`：L1、L2）；`PipelineWorldTests.cpp`（`render.extract`）三案；`SDLGPUTests.cpp`（`sdl_gpu.shaders`）一案；新 `plugins/sdl_gpu/tests/ShadowTests.cpp`（ctest `sdl_gpu.shadow`，標籤 `gpu`）約 8 案。
+- **突變**：新 `tests/common/render/shadow_mutations.json`。改的條文：新 RD-21（暫定號）、補 RD-4、RD-2，共 3 條，**門檻 15**。預定 15 個：切法的指數換成線性；近界不乘 `(1 − overlap)`；texel 不對齊；diameter 不取 ceil；近光面取錯邊（深度反了）；depth clamp 不開；`NotShadowCaster` 不看；陰影 pass 用了相機的剔除；混合的 draw 也投影；normal bias 不乘 √2；cascade 選層用 `≤` 換成 `<` 的另一邊（交界錯一層）；overlap 區不混合；`NotShadowReceiver` 的 flag 不看；比較方向反了；view 的貼圖接受 `n+1`。超過門檻時先停下報數量與理由。
+- **既有突變**（D184）：find 落在本批改過的程式裡的（`Queue3d`、`ExtractMeshes3d`、`ExtractLights`、`Instance3D` 的 vertex input、`RecordMeshes` 的綁定、`MaterialMisfit`、`ToGpu`）全部重跑，改了 find 的照 B 段的做法列在 dev_log。
+- **在哪裡跑**：建置、cpu、shader、突變、gpu 的判定在 Linux，**只經 `docker --context gyo-linux`**，映像 `gyo-linux-toolchain:l1-20261112`，資料只放 named volume `gyo-render-c-*`；不 bind mount、不 `--privileged`、不用 host network／pid、不掛 docker.sock（使用者 12-02）。容器裡有沒有 Lavapipe 與 Xvfb、磁碟夠不夠，開工時在容器裡當場查〔未確認〕；沒有時停下回報，不改映像（那是別人的）。Mac 只跑 L7。逾時一律由 Python 包、殺整個行程群組。
+
+### 2.6 DI 與 RC
+
+- **RD-21 陰影**（新，暫定號；C2 補點光與聚光）：光的陰影欄位、`CascadeShadowConfig`、陰影貼圖的 Resource、`NotShadowCaster`／`NotShadowReceiver`、`ShadowFilteringMethod` 是來源 World 的資料，渲染側只經 Extract 讀；單位與預設照 Bevy；cascade 在渲染 World 以純函式算（Bevy 的切法、外接直徑、texel 對齊；GYO 的座標與深度）；方向光的 cascade 與聚光共用一張 Depth 的 2D array，層數最多 256、放不下的沒有陰影、計數；陰影 pass 每台相機在自己的 `Prepass` 畫、不看相機的剔除、混合的不投影；shader 照 Bevy 的偏移與過濾、只乘直接光。守衛：`render.data`、`render.pipeline3d`、`render.extract`、`sdl_gpu.shadow`；突變 `shadow_mutations.json`。
+- **RD-4**（補）：view 的貼圖五格（第 1.2 節第 1 點，宣告全部或不宣告）、光的 buffer 移到 `t[n+5]`、`t[n+6]`；`Instance3D` 72 bytes、flags 在 location 9；`GpuDirectionalLight` 的陰影欄位。
+- **RD-2**（補）：render target 的層與形狀；`PassDepth` 的層與 depth clamp。
+- **RC-C1-1**：D3 做了 TAA → `ShadowFilteringMethod::Temporal`（Bevy 的 Jimenez 14 次取樣，`shadow_sampling.wesl:173-205`）。
+- **RC-C1-2**：要 PCSS（軟陰影的大小隨距離變，Bevy 的 `soft_shadow_size`，feature `experimental_pbr_pcss`）→ 加欄位與 `shadow_sampling.wesl:285-312` 的做法。
+- **RC-C1-3**：陰影貼圖的記憶體或畫陰影的時間成為問題 → 照 RC-RP1（aliasing），或只在畫面裡有投影物時畫、cascade 的快取（Godot 的 shadow atlas 分區）。
+- **RC-C1-4**：要 contact shadows（Bevy 的 `contact_shadows_enabled`）→ 要 C4 的深度 prepass，另加一批。
+
+### 2.7 停止條件
+
+- 實作需要改 Kernel、`camera`、net，或 object_fps_pvp 的程式 → 停下回報。
+- `sdl_gpu.lighting`、`sdl_gpu.pass3d`、`sdl_gpu.hdr`、`sdl_gpu.material` 的期待值必須改才能過 → 停下，不改期待值。
+- 第 2.4 節的表以外，有既有判定要放寬或刪掉 → 停下，照改判定的檢證寫五點交使用者。
+- Lavapipe 或 Metal 上做不到 2D array 的深度目標、depth clamp（`enable_depth_clip = false`）、比較取樣，或 L5 的 ±2 達不到 → 停下報實測與出處（depth clamp 做不到時的退路是 Godot 的 pancake：把近面往光那邊延伸，`renderer_scene_cull.cpp:2374`；要改設計，交使用者）。
+- view 的貼圖五格在 SDL_shadercross 的 SPIR-V／MSL 轉譯後暫存器對不上 → 停下報實測。
+- docker 容器裡沒有 Lavapipe／Xvfb，或資源不夠 → 停下回報（不改映像、不碰別人的容器與 volume）。
+- 突變超過 15 個 → 停下報數量與理由。
+- 時間超過估計的 1.5 倍（48 h），或單一問題超過 2 小時 → 停下回報（`time-box-and-decision-gate`）。
+
+估時：24～32 h（未量；總宣告第 5.1 節是 18～26 h，多 view 的貼圖 ABI、`Instance3D` 的旗標、render target 的層）。
+
+### 2.8 不做
+
+`Temporal` 過濾（RC-C1-1）；PCSS（RC-C1-2）；contact shadows（RC-C1-4）；透射的陰影（Bevy 的 `TransmittedShadowReceiver`，沒有 transmission）；聚光與點光（C2）；陰影的快取與 atlas（RC-C1-3）；PvP 開陰影（PvP 卡照模式配置接）。
+
+## 3. C2 小宣告：點光的 cube shadow、聚光的陰影（`render-shadow-point-spot`）
+
+### 3.1 查到的事
+
+**〔源〕Bevy**：
+- **元件**：`PointLight` 的 `shadow_maps_enabled`（false）、`shadow_depth_bias` 0.08、`shadow_normal_bias` 0.6、`shadow_map_near_z` 0.1（`bevy_light/src/point_light.rs:150-154`）；`SpotLight` 的 0.02、1.8、0.1（`spot_light.rs:140-144`）。`PointLightShadowMap{size}` 預設 1024（每一面，`point_light.rs:180-191`）；聚光的大小跟 `DirectionalLightShadowMap`。
+- **貼圖**：點光是一張 `count × 6` 層的 Depth，當 `CubeArray` 取樣（WebGL2、iOS 模擬器退成 `Cube`），面的層號 `light × 6 + face`（`render/light.rs:1476-1522,2170`）；點光最多 `max_texture_array_layers / 6`（`:1157,1215-1219`）。聚光接在方向光的 cascade 後面（`:2272`），最多 `layers − 方向光的層`（`:1248-1254`）。
+- **面的順序**：+X、−X、+Y、−Y、+Z、−Z；Bevy 的世界是右手，cubemap 空間是左手，所以 ±Z 兩面的 target 對調（`bevy_camera/src/primitives.rs:338-376`）；面的旋轉 `looking_at(target, up)`，忽略光自己的旋轉（`light.rs:1126-1129,2154-2156`）。
+- **投影**：點光 `perspective_infinite_reverse(π/2, 1, near_z)`（無限遠的 reverse-Z，`light.rs:2158-2162`），剔除的遠面放在 `range`（`point_light.rs:259-264`）；聚光 `perspective_infinite_reverse(2 × outer_angle, 1, near_z)`（`spot_light.rs:202-205`）。
+- **渲染側**：點光 6 面、聚光 1 面的 view **各相機共用**（`create_point_shadow_maps`、`create_spot_shadow_map`，`light.rs:2130-2340`）；每面以球再以視錐剔除（`bevy_light/src/lib.rs:517,589-640,680-728`）。
+- **shader**（`shadows.wesl`）：點光 `fetch_point_shadow` 以 Chebyshev 距離（三軸的最大值）重建深度、偏移 `normal_bias × dist × N + depth_bias × 朝光`（`:17-67`），CPU 端 normal bias 乘 `2 / size × √2`（`light.rs:453,569-571`）；聚光 `fetch_spot_shadow` 以光的前方重建基底、`depth = near_z / −z`、讀 array 的 `light + offset` 層（`:69-132`），normal bias 乘 `2 tan(outer) / size × √2`（`light.rs:689,708-710`）。cube 的 Gaussian 是 8 個點（D3D 的 MSAA 位置）乘高斯權重、半徑 `0.003 × dist`（`shadow_sampling.wesl:75-99,415-453`）。
+
+**〔源〕Godot**：點光預設 `SHADOW_CUBE`，但畫完再轉成 shadow atlas 裡的兩個雙拋物面（`render_forward_clustered.cpp:2817-2887`）；atlas 4096、四個象限分 4／4／16／64 格（`scene/main/scene_tree.cpp:2191-2197`）。
+
+### 3.2 前提
+
+同 C1（第 2.2 節）：投影、排法、取樣是〔Engine〕；開不開、bias、大小是〔作者〕。
+
+### 3.3 設計（卡片判）
+
+**例子**：PvP 的走廊，三盞 `PointLight{intensity: 800, range: 6, shadowMapsEnabled: true}`、一盞手電筒 `SpotLight{shadowMapsEnabled: true}`。每幀：`QueueShadowPasses` 給每盞點光 6 個 `PassDepth`（寫點光 cube array 的 `light × 6 + face` 層）、給聚光 1 個（寫方向光那張 array、接在 cascade 後面的層），都放 `CameraPasses::beforeCameras`（各相機共用）→`standard.frag` 對點光以 Chebyshev 距離比較、對聚光以它的 `clipFromWorld` 比較。
+
+1. **元件與 Resource**（照 Bevy）：`PointLight` 多 `shadowMapsEnabled`（false）、`shadowDepthBias`（0.08）、`shadowNormalBias`（0.6）、`shadowMapNearZ`（0.1）；`SpotLight` 多同名四個（false、0.02、1.8、0.1）；`PointLightShadowMap{size}`（來源 World 的 Resource，預設 1024，2 的冪次）。
+2. **哪幾盞有陰影**：照 Bevy 不看相機——所有 `shadowMapsEnabled` 的點光照實體排、最多 **42**（256 層 ÷ 6）；聚光照實體排、最多「256 − 方向光的 cascade 層」。放不下的照樣打光、沒有陰影、計數（`ShadowMapsDropped`，C1）。
+3. **點光**：Depth 的 cube array（第 1.2 節第 2 點），每面 `size × size`；6 面的 view：面的順序 +X、−X、+Y、−Y、+Z、−Z，**GYO 的世界是左手（math.md），和 cubemap 空間同手，±Z 不對調**（Bevy 對調是因為它的世界是右手）——以 L4 的「六個方向各擋一個箱子」定，不照抄 Bevy 的對調；投影 90°、近 `shadowMapNearZ`、**遠＝`range`**（GYO 不是 reverse-Z，無限遠在標準 Z 下精度不好；光在 `range` 外本來就是 0）。
+4. **聚光**：寫方向光那張 2D array，層接在各相機最多的 cascade 層之後（Bevy 的排法）；投影 `2 × outerAngle`、近 `shadowMapNearZ`、遠 `range`，朝光的前方（+Z）。
+5. **pass**：點光 6 個、聚光 1 個 `PassDepth`，放 `beforeCameras`（A2 預留的位置）；每面以投影物的包圍盒和「光的範圍球、該面的視錐」剔除；`NotShadowCaster`、混合的不投影（同 C1）。depth clamp 不開（透視的陰影不需要）。
+6. **到 shader 的資料**：`GpuPointLight` 多：陰影的層號（−1＝沒有；點光是 cube 的序號、聚光是 array 的層）、`depthBias`、`normalBias`（照 Bevy 預先乘好）、近與遠（重建深度用）；**聚光多 `clipFromWorld`**（64 bytes）。`GpuPointLight` 64 → 144 bytes，256 盞是 36 KB（storage buffer，SDL 沒有這個大小的限制〔文〕）。
+7. **shader**：點光照 Bevy 的 Chebyshev 距離與偏移、比較取樣 view 的貼圖格 1；聚光把偏移後的世界位置乘 `clipFromWorld`、取格 0 的那一層（同方向光的 2D 路徑，過濾用同一套）。過濾照相機的 `ShadowFilteringMethod`：`Hardware2x2` 一次；`Gaussian` 點光是 Bevy 的 8 點、聚光是 Castaño 9 次。
+
+**偏離 Bevy 的地方**：
+
+| Bevy | GYO | 理由 | 膠水 |
+|---|---|---|---|
+| ±Z 面對調 | 不對調（測試定） | GYO 的世界是左手、和 cubemap 同手 | 無 |
+| 點光、聚光的投影無限遠、reverse-Z | 遠＝`range`、標準 Z | math.md；無限遠在標準 Z 下精度差 | 重建深度的式子用近與遠 |
+| 聚光在 shader 裡從前方重建基底 | 存聚光的 `clipFromWorld` | 少一套重建的式子、和方向光走同一條 2D 路徑；每盞多 64 bytes | 無 |
+| 上限照裝置 | 點光 42、array 256 層 | 同 C1 | 計數 |
+
+### 3.4 判定（合併前）
+
+- **L1**（cpu，`render.data`）：點光、聚光的陰影欄位與 `PointLightShadowMap` 的預設（Bevy 的值）。
+- **L2**（cpu，`render.pipeline3d`）：每盞有陰影的點光 6 個 `PassDepth`、層號 `light × 6 + face`、在 `beforeCameras`；6 面的 `clipFromWorld` 把 +X 方向的點投到 +X 面的中心（6 個方向各一）；聚光 1 個、層號接在 cascade 之後；超過 42／256 時多的沒有陰影、計數；範圍球外的投影物不在；`ViewLighting` 的點光帶層號、bias（預先乘好）、近與遠、聚光的矩陣。
+- **L3**（cpu，`render.extract`）：抽四個陰影欄位與 `PointLightShadowMap`（沒有＝1024）。
+- **L4**（gpu，`sdl_gpu.shadow`，Lavapipe）：**點光在中間、六個方向各放一個箱子、各在一面牆上投影：六面牆上影子的位置各在箱子後面**（±Z 不對調由這一案定）；影子裡的像素＝只有環境光（±2）；聚光一張：錐內箱子的影子；`range` 外沒有陰影也沒有光；`NotShadowCaster`。
+- **L5**（gpu）：C1 的 `sdl_gpu.shadow` 與 B4 的 `sdl_gpu.lighting` 原樣通過。
+- **L6**（Metal）：`sdl_gpu.shadow` 在 Metal 上跑一次，記 dev_log。
+- **L7**：既有測試照過；第 3.5 節的突變全部 killed。
+
+既有判定的改動：無（C1 的 `[gl-abi-resources]` 已改；`GpuPointLight` 的大小由新判定守）。
+
+### 3.5 測試與突變
+
+- **測試**：`tests/common/render/ShadowTests.cpp` 加點光與聚光的案；`plugins/sdl_gpu/tests/ShadowTests.cpp` 加約 5 案。
+- **突變**：加進 `shadow_mutations.json`。改的條文：補 RD-21（點光與聚光）、補 RD-4，共 2 條，**門檻 10**。預定 10 個：面的順序換錯兩面；±Z 照 Bevy 對調；遠面不是 `range`；層號不乘 6；聚光的層不接在 cascade 後（和方向光撞）；Chebyshev 換成歐氏距離；點光的 normal bias 不乘 `2 / size`；範圍球的剔除拿掉近的一邊；點光的上限不計數；聚光的矩陣用錯角度（`outerAngle` 不乘 2）。
+- 既有突變與在哪裡跑：同 C1（第 2.5 節）。
+
+### 3.6 DI、RC、停止條件、不做
+
+- **RD-21**（補）：點光的陰影是 Depth 的 cube array（`light × 6 + face`，左手、±Z 不對調，近 `shadowMapNearZ`、遠 `range`）、各相機共用、在 `beforeCameras` 畫；聚光接在方向光那張 array 的 cascade 之後；上限點光 42、array 256 層，放不下的計數。
+- **RD-4**（補）：`GpuPointLight` 的陰影欄位與聚光的矩陣。
+- **RC-C2-1**：只想給畫面附近的點光畫陰影（很多盞有陰影的燈、大多不在畫面裡）→ 照相機的視錐與距離選（Godot 的 atlas 依螢幕大小分格）。
+- **RC-C2-2**：cube array 在某平台不支援 → Bevy 的退路（只有一個 `Cube`、只有一盞點光有陰影）。
+- 停止條件：同 C1（第 2.7 節），另加：cube array 的深度目標或取樣在 Lavapipe／Metal 做不到 → 停下報實測；L4 的六個方向對不上、修兩輪還對不上 → 停下（先查別家）。時間 1.5 倍＝30 h。突變超過 10 個 → 停下。
+- 估時：14～20 h（總宣告第 5.1 節是 12～18 h）。
+- 不做：雙拋物面與 shadow atlas（Godot，RC-C1-3）；軟陰影（Bevy 的 `soft_shadows_enabled`，RC-C1-2）；PvP 開陰影。
+
+## 4. C3 小宣告：skybox、IBL（`render-sky-ibl`）
+
+### 4.1 查到的事
+
+**〔源〕Bevy**：
+- **`Skybox{image, brightness, rotation}`**：相機上的元件，`image` 是 cube 的 `Image`、`brightness` 是 cd/m²、預設 `None`／0／單位旋轉（`bevy_light/src/probe.rs:242-271`；預設 0 會畫成黑的）；不影響打光，要打光得用 `EnvironmentMapLight`（`:238-239`）。抽取時亮度乘相機的 `Exposure`（`bevy_core_pipeline/src/skybox/mod.rs:79`）。
+- **怎麼畫**：沒有頂點 buffer 的全畫面三角形，clip z 放在遠面、深度測試 `GreaterEqual`、不寫深度、不混合（`skybox/mod.rs:146-191`、`skybox.wesl:64-73`）；**在 `main_opaque_pass_3d` 裡、不透明與 alpha mask 之後、同一個 render pass**（`main_opaque_pass_3d_node.rs:83-110`），所以只在深度還是清除值的地方畫、在透明物之前。方向由 `view_from_clip`、`world_from_view` 反推（`skybox.wesl:29-44`）；取樣時 z 反號（「Cube maps are left-handed」，`:79-80`）。
+- **cube 的來源**：KTX2／DDS 的 6 面自動是 cube（`bevy_image/src/ktx2.rs:288-291`）；PNG 要 `reinterpret_stacked_2d_as_array(6)` 再手動給 cube 的 view（`image.rs:1442-1470`、`examples/3d/skybox.rs:158-167`）；面的順序 +X、−X、+Y、−Y、+Z、−Z。CPU 的 `equirectangular_to_cubemap` 產 `Rgba16Float`、1 個 mip（`equirectangular.rs:44-86`）。範例的亮度 1000（`examples/3d/skybox.rs:83`）。
+- **`EnvironmentMapLight{diffuse_map, specular_map, intensity, rotation, affects_lightmapped_mesh_diffuse}`**：預設強度 0（`probe.rs:116-148,224-233`）。要**預先濾好的一對**（Lambert 的 diffuse、GGX 的 specular），文件指向 Khronos 的 glTF-IBL-Sampler（`bevy_pbr/src/light_probe/environment_map.rs:22-31,39-43`）；specular 的 mip 數照檔案（`:235`）。
+- **shader**（`environment_map.wesl`）：specular 的 mip＝`perceptual_roughness × (mip 數 − 1)`（`:161-162,242`）；diffuse 取 mip 0（`:182-186`）；specular 方向用 Frostbite 的主方向 `mix(N, R, f(roughness))`（`:189,403-407`）；z 反號、乘旋轉（`:87-93`）；組合用 Fdez-Agüera 的 multiscatter（`:321-333,373-388`），`F_ab` 預設是 Karis 的多項式（`pbr_lighting.wesl:526-539`；LUT 要 feature `dfg_lut`，預設不開）。**不取代 `AmbientLight`**：環境貼圖的光加上去之後環境光照樣加（`pbr_functions.wesl:735-756`、`probe.rs:52-54`）。
+- **執行時濾波也有**：`GeneratedEnvironmentMapLight`（`probe.rs:276-303`）用 compute 從一張 cube 產 diffuse（32×32）與 specular（每個 mip 一次 GGX），輸出 `Rgba16Float`（`light_probe/generate.rs:49-60,400-403,950-1000`）；**每幀都重算、沒有變更偵測**（`:746-920`）；沒有 compute 或 storage 貼圖少於 6 時整個關掉（`:112-125`）。
+
+**〔源〕Godot**：`Sky` 在執行時濾波，`radiance_size` 預設 256（`scene/resources/sky.h:61`），`process_mode` 自動選即時／分幀／高品質（`servers/rendering/renderer_rd/environment/sky.cpp:1013-1022`）；現在存成 octahedral map 的 2D array（`:1527-1557`）。
+
+### 4.2 前提
+
+| 項 | 前提 | 理由 |
+|---|---|---|
+| skybox 怎麼畫、環境貼圖怎麼進 shader（取樣、mip、組合） | **〔Engine〕** | 同 C1 |
+| cube 貼圖的資料形式、讀檔 | **〔Engine〕**（image、render 的資料） | 公開的資料形式；和 F1 一份 |
+| 預先濾波（從一張天空產 diffuse 與 specular 的 mip） | **〔作者〕或工具**（Q-C3-1） | 總宣告第 4.2 節：工具（AGENTS §1.7，只經資料形式交接）；Bevy 兩條都有 |
+| 用哪張天空、亮度、旋轉 | **〔作者〕** | 遊戲的資料 |
+
+### 4.3 設計（卡片判；濾波照 Q-C3-1 的建議 A 寫）
+
+**例子**：PvP 的室外地圖，世界相機帶 `Skybox{image: sky_cube, brightness: 1000}`、`EnvironmentMapLight{diffuse: sky_diffuse, specular: sky_specular, intensity: 1000}`；三張圖是建置時由處理器從美術交的一張 `sky.hdr`（等距長方投影）烘出來的 KTX2。每幀：`ExtractCameraSettings` 抽兩個元件→`Queue3dPasses` 把環境貼圖放進 view 的貼圖格 2、3、強度與旋轉放進 `GpuView`、`Pass3D::skybox` 放天空→後端畫完不透明的 draw 後畫天空、再畫透明的；牆的 `standard.frag` 加上環境的 diffuse 與 specular（AO 與 SSAO 照 C4 遮）。
+
+1. **元件**（`render` 的 `Drawables.hpp`；相機上；`world_render` 登記）：
+   - `Skybox{image（ImageRef，要是 cube）, brightness, rotation（四元數）}`；`EnvironmentMapLight{diffuseMap, specularMap, intensity, rotation}`。
+   - **預設亮度 1000**（Bevy 是 0）：§1.10「預設方便」——加了天空卻看不到是陷阱；1000 是 Bevy 範例用的值，在預設曝光（ev100 9.7，倍率約 0.001）下等於 1。沒有 `affects_lightmapped_mesh_diffuse`（沒有 lightmap，「空殼刪掉」）。
+2. **cube 貼圖**（第 1.2 節第 5 點）：`TextureDesc` 能表示 6 層、cube、mip、`Rgba16Float`；`RenderImages` 照圖建（`ImageKey` 帶「當 cube 用」）；不是 cube 的圖給了 `Skybox`／`EnvironmentMapLight`：不畫、計數（Bevy 是 `warn_once` 後跳過，`skybox/mod.rs:261-281`）。圖的來源：KTX2（F1 的 reader，第 1.4 節第 1 點）；PNG 上下疊 6 面的也接受（Bevy 的 `reinterpret_stacked_2d_as_array`，LDR 的天空用；sRGB）。
+3. **skybox 的畫法**（`Pass3D::skybox`，基盤）：`{texture, brightness × exposure, rotation, viewFromClip, worldFromView}`；後端在同一個 render pass 裡、**畫完「不混合且測深度」的 draw 之後、其餘的 draw 之前**畫一個全畫面三角形（z＝遠面、`LESS_OR_EQUAL`、不寫深度、不混合）。和 Bevy 一樣「只在沒被不透明物蓋住的地方、在透明物之前」。shader 兩個 variant：bytes 的目標照相機的曲線 tonemap 再編碼（同 `standard.frag` 的 `TONEMAP_IN_SHADER`）、線性目標寫線性（由 tonemapping pass 做）。
+   - **為什麼不是另一個全畫面 pass**：透明物在同一個 `Pass3D` 裡、不寫深度，天空若在 `Pass3D` 之後畫就會蓋掉天空前的透明物；在 `Pass3D` 之前畫則每個像素都算一次天空（Bevy、Godot 都選在不透明之後）。
+4. **環境光**（`StandardMaterial.hlsli`、`Pbr.hlsli`）：照 Bevy——diffuse 取 mip 0、specular 的 mip＝`roughness × (mip 數 − 1)`（mip 數放 `GpuView`）、Frostbite 的主方向、Fdez-Agüera 的 multiscatter 與 Karis 的 `F_ab`；乘 `intensity × exposure`、旋轉；**`AmbientLight` 照樣加**（Bevy 同）；遮蔽照 B4 的 ORM 的 AO（C4 再加 SSAO）。`GpuView` 多環境的強度、旋轉、specular 的 mip 數、有沒有環境貼圖。
+5. **cube 的方向**：GYO 的世界是左手、和 cube 空間同手，取樣時 **z 不反號**（Bevy 反號是因為右手世界）；以 L4 的「六個方向各一色」定。
+6. **預先濾波的工具**（Q-C3-1 A）：`tools/` 的新處理器，登記在 asset 處理的機制（`gyo_register_content_processor`，`build/cmake/GyoContent.cmake:14`；#399）：輸入等距長方投影的 `.hdr`（stb_image 已在 `third_party/stb_image/`，現在以 `STBI_NO_HDR` 關掉 HDR，`CMakeLists.txt:24-26`——只在工具那一份打開，不新下載）或 6 面的 cube；輸出三個 KTX2（`Rgba16Float` 的 cube）：天空本身、Lambert 的 diffuse（32×32，同 Bevy 的 `GeneratedEnvironmentMapLight`）、GGX 的 specular（`log2(size) + 1` 個 mip，第 i 個 mip 的 roughness＝`i / (n − 1)`，同 Bevy `generate.rs:400-403,616-617`）。濾波的式子照 Bevy 的 `environment_filter.wesl`（重要性取樣、Lambert 1024 次）移到 CPU。glTF-IBL-Sampler 產的 KTX2 同樣能讀（同格式）。處理器歸誰登記（render 或 image）實作時照 #399 的規則定。
+7. **熱重載**：天空與環境貼圖是 asset，B3 的機制照樣換（不另做）。
+
+**偏離 Bevy 的地方**：
+
+| Bevy | GYO | 理由 | 膠水 |
+|---|---|---|---|
+| `brightness`、`intensity` 預設 0 | 1000 | §1.10；1000 是 Bevy 範例的值 | 無 |
+| cube 取樣 z 反號 | 不反號（測試定） | GYO 的世界是左手 | 無 |
+| 執行時濾波（`GeneratedEnvironmentMapLight`）＋外部工具 | 建置時的處理器（Q-C3-1 A）＋外部工具的檔照讀 | 總宣告第 4.2 節；Match 與執行時不做；Bevy 每幀重算 | 處理器一支；執行時濾波是 RC-C3-1 |
+| skybox 是 render pass 裡的一個 draw | `Pass3D::skybox` 一個欄位 | GYO 的 pass 是資料（RD-1） | 後端找「不混合且測深度」的 draw 結束處 |
+| 非 Hdr 的相機也跑 tonemapping pass | bytes 目標在 shader 裡 tonemap | B4 的 variant 規則（只看目標的 `ColourSpace`） | 兩個 variant |
+
+### 4.4 判定（合併前）
+
+- **L1**（cpu，`render.data`）：`Skybox`、`EnvironmentMapLight` 的預設；cube 的 `TextureDesc`（6 層、mip 的像素長度）；不是 cube 的圖不畫、計數。
+- **L2**（cpu，`render.pipeline3d`）：`Pass3D::skybox` 的亮度＝`brightness × exposure`、旋轉、矩陣；沒有 `Skybox` 時是空的；`GpuView` 的環境欄位與 view 的貼圖格 2、3；沒有 `EnvironmentMapLight` 時是備用的。
+- **L3**（cpu，`render.extract`）：抽兩個元件；PNG 疊 6 面的圖當 cube。
+- **L4**（gpu，`sdl_gpu.environment`，Lavapipe）：**skybox 六個方向各一色**：相機朝 +X、−X、+Y、−Y、+Z、−Z 時畫面中心的像素是那一面的顏色（cube 的面順序與 z 不反號由這一案定）；天空只在沒有物體的地方、透明物蓋在天空上（透明的 draw 在天空之後）；**均勻白色的環境下，粗糙、非金屬、白色的面的 diffuse＝albedo × intensity × exposure（解析解，±2）**（總宣告第 5.1 節）；roughness 0 的金屬球反射出 specular 的 mip 0、roughness 1 取最後一個 mip；`AmbientLight` 照樣加；Hdr 與 bytes 目標各一案。
+- **L5**（工具，`ibl_bake.*`，Linux 主機建置）：輸出的 mip 數＝`log2(size) + 1`（總宣告第 5.1 節）；均勻顏色的輸入→diffuse 與每個 mip 的 specular 都是同一個顏色（解析解）；只有一個亮點的輸入→roughness 0 的 mip 保留亮點、越粗越散；不是 2 的冪次或不是 cube 的輸入失敗（清楚的錯誤）；同樣的輸入產同樣的 bytes。
+- **L6**（gpu）：B4、C1、C2 的 GPU 判定原樣通過（沒有 `Skybox`／`EnvironmentMapLight` 時畫面不變）。
+- **L7**（Metal）：`sdl_gpu.environment` 在 Metal 上跑一次，記 dev_log。
+- **L8**：既有測試照過；第 4.5 節的突變全部 killed。
+
+既有判定的改動：無。
+
+### 4.5 測試與突變
+
+- **測試**：新 `tests/common/render/EnvironmentTests.cpp`（L1、L2）；`PipelineWorldTests.cpp` 兩案（L3）；新 `plugins/sdl_gpu/tests/EnvironmentTests.cpp`（ctest `sdl_gpu.environment`，約 7 案）；工具的測試（ctest `ibl_bake.*`，約 5 案）。測試用的 cube 在記憶體裡做。
+- **突變**：新 `tests/common/render/environment_mutations.json`。改的條文：新 RD-22（暫定號）、補 RD-4、補 RD-2（cube 貼圖），共 3 條，**門檻 15**。預定 15 個：天空亮度不乘曝光；天空在透明物之後畫；天空寫深度；cube 的兩面對調；取樣照 Bevy 反 z；specular 的 mip 不乘 roughness；diffuse 取了最後一個 mip；主方向用 R（不混 N）；環境光取代 `AmbientLight`；強度不乘曝光；旋轉不套用；不是 cube 的圖照畫；工具的 mip 數少一；工具的 roughness 用 `i / n`；工具的 Lambert 換成平均（不乘 cos）。
+- 既有突變與在哪裡跑：同 C1（第 2.5 節）。
+
+### 4.6 DI、RC、停止條件、不做
+
+- **RD-22 環境**（新，暫定號）：`Skybox`、`EnvironmentMapLight` 是相機上的資料；天空畫在同一個 `Pass3D` 裡、不混合且測深度的 draw 之後、其餘之前，只在深度是遠面的地方；環境貼圖是預先濾好的一對 cube（KTX2 或 PNG 疊 6 面），照 Bevy 的式子加到打光的材質上、不取代環境光；GYO 的 cube 空間和世界同手；預先濾波由建置時的處理器做（Q-C3-1 A）。守衛：`render.data`、`render.pipeline3d`、`render.extract`、`sdl_gpu.environment`、`ibl_bake.*`；突變 `environment_mutations.json`。
+- **RD-4**（補）：`GpuView` 的環境欄位；view 的貼圖格 2、3。**RD-2**（補）：cube、mip、`Rgba16Float` 的貼圖。
+- **RC-C3-1**：天空會變（日夜、天氣）→ 執行時濾波（Bevy 的 `GeneratedEnvironmentMapLight`、Godot 的 `Sky`）；要 compute（Q-C4-1 A 的 `PassCompute`）。
+- **RC-C3-2**：要局部的反射（室內外不同）→ `LightProbe`＋反射探針（Bevy 最多 8 個、要 binding array，SDL_GPU 沒有，總宣告第 4.7 節）。
+- **RC-C3-3**：Karis 的多項式不夠準（粗糙金屬偏暗）→ DFG LUT（Bevy 的 `dfg_lut`）。
+- **RC-C3-4**：大氣散射的天空（Bevy 的 `Atmosphere`）→ 另一批。
+- 停止條件：同 C1，另加：F1 的 KTX2 reader 與 `ImageData` 的格式還沒定、或和 C3 要的形狀對不上 → 停下回報主會話（不自己寫第二份 reader）；cube 的取樣或 `Rgba16Float` 的貼圖在 Lavapipe／Metal 做不到 → 停下報實測；工具在 Linux 主機上烘一張 1024 的天空超過 10 分鐘 → 停下報實測（換 GPU 濾波是 RC-C3-1）。時間 1.5 倍＝54 h。突變超過 15 個 → 停下。
+- 估時：26～36 h（總宣告第 5.1 節是 16～24 h；多處理器與 cube／浮點的貼圖；Q-C3-1 選 C 時約 18～26 h，選 B 時約 30～40 h 且要 Q-C4-1 A 先做）。
+- 不做：反射探針（RC-C3-2）、DFG LUT（RC-C3-3）、大氣（RC-C3-4）、lightmap、PvP 開天空。
+
+## 5. C4 小宣告：depth＋normal prepass、SSAO（`render-ssao`）
+
+### 5.1 查到的事
+
+**〔源〕Bevy**：
+- **prepass**：`DepthPrepass`、`NormalPrepass`（相機上，`bevy_core_pipeline/src/prepass/mod.rs:65,71`）；法線是**世界空間、套過法線圖**、`n × 0.5 + 0.5`、格式 `Rgb10a2Unorm`（`:59,67-68`；`bevy_pbr/src/render/pbr_prepass.wesl:140-142`）。prepass 先畫不透明、再 alpha mask，寫進 view 的深度，再複製一份可取樣的 `prepass_depth_texture`（`prepass/node.rs:188-251`）；主 pass 沿用深度（load），深度比較仍是 `GreaterEqual`、照樣寫（不是 `Equal`，`render/mesh.rs:3580,3784-3785`）。
+- **`ScreenSpaceAmbientOcclusion{quality_level, radius, constant_object_thickness}`**：`#[require(DepthPrepass, NormalPrepass)]`（`ssao/mod.rs:111-133`）；預設 `High`、`radius` 0.7285、`thickness` 0.25（`:135-158`）；品質的 (slices, samples)：Low (1,2)、Medium (2,2)、High (3,3)、Ultra (9,3)、`Custom`（`:172-175`）。只遮間接光的 diffuse（「does not apply to direct lighting」，`:96-97`）。要 `Msaa::Off`（`:510-516`）、至少 5 個 storage 貼圖（`:61-69`）。
+- **演算法與 pass**：Visibility Bitmask AO，以 XeGTAO v1.30 為底（`ssao.wesl:1-11`）；三個 compute：`ssao_preprocess_depth`（5 層的深度 mip 鏈）、`ssao`（帶 Hilbert LUT 的雜訊，輸出有雜訊的 AO 與邊緣）、`ssao_spatial_denoise`（3×3 雙邊），排在 `Prepass` 之後、`MainPass` 之前（`mod.rs:84-88,221-276`）；全解析度、`R16Float`（`:306-315,553-555`）。
+- **怎麼用**（`pbr_fragment.wesl:540-549`）：`textureLoad` 取 AO；`diffuse_occlusion = min(材質的 AO, ssao_multibounce(ssao, base_color))`（Jimenez，`ssao/utils.wesl:5-11`）；specular occlusion 用 Lagarde 的式子；只乘間接光（環境貼圖、環境光，`pbr_functions.wesl:710-755`）；只有寫深度的 pipeline 用（`mesh.rs:3591-3594`）。
+
+**〔源〕Godot**：SSAO 以 Intel ASSAO 為底（`servers/rendering/renderer_rd/shaders/effects/ssao.glsl:2`），預設半解析度、Medium（`rendering_server.cpp:3749-3754`）；`ssao_light_affect` 預設 0（直接光不受影響，`scene/resources/environment.h:132-140`）。
+
+### 5.2 前提
+
+| 項 | 前提 | 理由 |
+|---|---|---|
+| prepass 的形狀（pass、target、深度的一致）、SSAO 的 pass、AO 怎麼進材質 | **〔Engine〕** | 同 C1；prepass 也是 D3、E3 的前置（第 1.4 節第 2 點） |
+| 品質、半徑 | **〔Engine〕給預設、〔作者〕可調** | 欄位照 Bevy |
+| 哪台相機開 SSAO | **〔作者〕** | 遊戲的資料 |
+
+### 5.3 設計（卡片判；pass 的種類照 Q-C4-1 的建議 A 寫）
+
+**例子**：PvP 的世界相機帶 `ScreenSpaceAmbientOcclusion{}`（＝High）。每幀：相機自動有深度與法線的 prepass→`QueuePrepass` 在相機的 `Prepass` 放一個 `PassDepth{target: 相機的 depth, normals: 相機的法線 target}`、畫不透明的 draw→`QueueSsao` 接著放三個 `PassCompute`（深度 mip 鏈、AO、降噪）寫相機的 AO target→`Queue3dPasses` 的 `Pass3D` 沿用 prepass 的深度（`clearDepth = false`），AO target 放進 view 的貼圖格 4→牆的 `standard.frag` 把 AO 乘到環境光與環境貼圖上。
+
+1. **元件**（`render` 的 `Drawables.hpp`；相機上）：`DepthPrepass`、`NormalPrepass`（標記）、`ScreenSpaceAmbientOcclusion{qualityLevel（Low／Medium／High（預設）／Ultra／Custom{slices, samples}）, radius（0.7285）, constantObjectThickness（0.25）}`——照 Bevy。有 SSAO 的相機當作兩個 prepass 都有（Bevy 的 required components；GYO 沒有 required component，由抽取時補）。
+2. **prepass 的 target**（`RenderTargets.hpp`）：有 prepass 的相機用「每個相機 target 一張的 depth」（現在 Hdr 相機的 `HdrTargets::Depth`，Bevy 的 `ViewDepthTexture` 以 target 為鍵）——擴到有 prepass 的相機（名字實作時定，不另開第二份）；有 `NormalPrepass` 的再一張法線 target（新格式 `Rgb10a2Unorm`，跟著相機 target 的大小）。
+3. **prepass 的 pass**（`mesh_render` 的新 System `QueuePrepass`；`PassDepth` 多 `normals`）：`PassDepth{target: depth, normals: 法線 target 或沒有, clearDepth: true}`，放相機的 `Prepass`；draw 是相機看得到的**不混合且寫深度**的 draw（同 `Queue3d` 的選法與剔除，照 IN-1 合成實例）。有 `normals` 時後端用內建的 `prepass_normal.frag` 寫**幾何法線**（世界空間、`n × 0.5 + 0.5`）。
+   - **和 Bevy 不同**：Bevy 的法線 prepass 套了材質的法線圖（每個材質有自己的 prepass shader）；GYO 的材質不能換 prepass 的 shader（同 RC-B1-2 的 vertex shader），先用幾何法線（RC-C4-2）。SSAO 用的是大尺度的形狀，法線圖的細節影響小〔知〕。
+   - **主 pass 沿用深度**：`Pass3D::depth` 指同一張、`clearDepth = false`，比較照舊 `LESS_OR_EQUAL`、照樣寫（Bevy 同）。**兩個 vertex shader 算出同一個深度**：`depth.vert` 與 `mesh3d.vert` 的位置用同一個式子、HLSL 標 `precise`（不讓編譯器重排浮點），由 L4 的「prepass 的深度等於主 pass 的深度」判（總宣告第 5.1 節）。
+4. **SSAO 的 pass**（新 System `QueueSsao`，排在 `QueuePrepass` 後；Q-C4-1 A）：三個 `PassCompute`，照 Bevy 的三個 compute 移植成 HLSL（Bevy 是 MIT／Apache-2.0 雙授權〔知〕，移植的 shader 註明出處；XeGTAO 是 MIT〔知〕）：深度 mip 鏈（5 層，寫一張有 mip 的 `R16Float` target）、AO（Hilbert LUT 的雜訊、R2 序列，沒有 TAA 時雜訊固定）、3×3 雙邊降噪；輸出相機的 AO target（`R16Float`、全解析度）。都在 `Prepass`、在 prepass 的 `PassDepth` 之後（RP-3：讀的深度與法線這一幀已寫過）。
+5. **AO 怎麼用**（`StandardMaterial.hlsli`）：照 Bevy——view 的貼圖格 4 逐像素讀；`diffuseOcclusion = min(ORM 的 AO, multibounce(ssao, baseColor))`、specular occlusion 用 Lagarde 的式子；**只乘間接光**（`AmbientLight` 與 C3 的環境貼圖），直接光不乘（Bevy 同；Godot 的 `ssao_light_affect` 預設也是 0）。**混合的 draw 不用 SSAO**：後端對不寫深度的 draw 在格 4 綁白色（Bevy 只給寫深度的 pipeline）。
+6. **限制**：D2 的 MSAA 開著的相機不做 SSAO、計數（Bevy 報錯後跳過）；2D 相機不做。`MeshRenderStatus` 多 `SsaoSkipped()`。
+
+**偏離 Bevy 的地方**：
+
+| Bevy | GYO | 理由 | 膠水 |
+|---|---|---|---|
+| 法線 prepass 套法線圖（材質的 prepass shader） | 幾何法線 | 材質不能換 prepass 的 shader（RC-B1-2 的同類） | 無；RC-C4-2 |
+| `#[require(DepthPrepass, NormalPrepass)]` | 抽取時補 | GYO 沒有 required component | 無 |
+| prepass 寫 view 的深度後複製一份給取樣 | 直接取樣同一張 Depth target | GYO 的 Depth target 本來就可取樣（A2） | 無 |
+| 三個 compute（Q-C4-1 A 照做） | 同 | — | WGSL → HLSL 的移植 |
+| 每幀雜訊跟 `frame_count`（`TEMPORAL_JITTER`） | 沒有 TAA 時雜訊固定 | D3 之前沒有 jitter | D3 時接上 |
+
+### 5.4 判定（合併前）
+
+- **L1**（cpu，`render.data`）：三個元件的預設與品質的 (slices, samples) 對照 Bevy；新 target 格式。
+- **L2**（cpu，`render.pipeline3d`）：有 prepass 的相機：`Prepass` 有一個 `PassDepth`（`normals` 照 `NormalPrepass`）、draw 只有不混合且寫深度的、和 `Queue3d` 同樣的剔除；`Pass3D::depth` 是同一張、`clearDepth = false`；有 SSAO 時三個 `PassCompute` 在 `PassDepth` 之後、讀寫的 target 對；SSAO 自動帶出兩個 prepass；MSAA 的相機不做、計數；`ReadsOf` 含 AO target（RP-3）。
+- **L3**（cpu，`render.extract`）：抽三個元件。
+- **L4**（gpu，`sdl_gpu.ssao`，Lavapipe）：**prepass 的深度逐像素等於沒有 prepass 時主 pass 的深度**（取樣兩張 Depth target 比，完全相等；第 5.1 節）；開了 prepass 的畫面和沒開的逐像素相同（`clearDepth = false` 沒有 z-fighting）；法線 target 在朝 +Y 的地面是 (0.5, 1, 0.5)；**牆角的 AO 比空地暗**（總宣告第 5.1 節）、空地接近 1；AO 只改環境光的部分（關掉環境光時開不開 SSAO 一樣）；混合的 draw 不受 SSAO；同樣的場景兩次的 AO 逐位元相同（雜訊固定）。
+- **L5**（gpu）：B4、C1–C3 的 GPU 判定原樣通過。
+- **L6**（Metal）：`sdl_gpu.ssao` 在 Metal 上跑一次，記 dev_log。
+- **L7**：既有測試照過；第 5.5 節的突變全部 killed。
+
+既有判定的改動：無（`Pass3D::depth`、`clearDepth` 是 A2 已有的欄位）。
+
+### 5.5 測試與突變
+
+- **測試**：新 `tests/common/render/PrepassTests.cpp`（L1、L2）；`PipelineWorldTests.cpp` 一案；新 `plugins/sdl_gpu/tests/SsaoTests.cpp`（ctest `sdl_gpu.ssao`，約 7 案）；compute 的後端另有 `sdl_gpu.compute` 一案（寫一張 storage 貼圖、讀回）。
+- **突變**：新 `tests/common/render/ssao_mutations.json`。改的條文：新 RD-23（暫定號）、補 RD-2（`PassCompute`、target 的 mip 與格式）、補 RD-4（格 4），共 3 條，**門檻 15**。預定 15 個：prepass 畫了混合的 draw；prepass 不看相機的剔除；主 pass 照樣清深度；`depth.vert` 拿掉 `precise`（或換式子的順序）；法線沒有 `× 0.5 + 0.5`；法線用 view 空間；SSAO 在 prepass 之前；SSAO 不自動帶 prepass；AO 乘到直接光；AO 不取 `min`；multibounce 拿掉；混合的 draw 也乘 AO；MSAA 的相機照做；深度 mip 鏈少一層；compute 的 group 數少一（右下角沒算）。
+- 既有突變與在哪裡跑：同 C1（第 2.5 節）。
+
+### 5.6 DI、RC、停止條件、不做
+
+- **RD-23 prepass 與 SSAO**（新，暫定號）：`DepthPrepass`、`NormalPrepass`、`ScreenSpaceAmbientOcclusion` 是相機上的資料（SSAO 帶出兩個 prepass）；prepass 是相機 `Prepass` 裡的一個 `PassDepth`，畫不混合且寫深度的 draw、寫每個 target 一張的 depth 與幾何法線，主 pass 沿用深度（兩個 vertex shader 的深度相同）；SSAO 是 Bevy 的三個 pass、只遮間接光、只給寫深度的 draw、MSAA 的相機不做並計數。守衛：`render.data`、`render.pipeline3d`、`render.extract`、`sdl_gpu.ssao`、`sdl_gpu.compute`；突變 `ssao_mutations.json`。
+- **RD-2**（補）：`PassCompute`、target 的 mip 與 storage、格式 `Rgb10a2Unorm`、`R16Float`；`PassDepth::normals`。**RD-4**（補）：格 4。
+- **RC-C4-1**：SSAO 的成本成為問題 → 半解析度（Godot 的預設）或降品質的預設。
+- **RC-C4-2**：法線 prepass 要套法線圖（細節的 AO、D3 以外的用途）→ 材質的 prepass shader（Bevy 的 `prepass_fragment_shader`），和 RC-B1-2 一起解。
+- **RC-C4-3**：alpha mask（RC-B4-5）做了 → prepass 也要 `discard`（Bevy 的 `MAY_DISCARD`）。
+- **RC-C4-4**：要直接光也受 AO（風格化）→ Godot 的 `ssao_light_affect`。
+- 停止條件：同 C1，另加：compute pipeline、storage 貼圖、`Rgb10a2Unorm`／`R16Float` 的 target 在 Lavapipe／Metal 做不到 → 停下報實測；L4 的深度做不到逐像素相等（`precise` 也不夠） → 停下報實測（Bevy 沒有用 `Equal`、所以主 pass 只要「不清深度、`LESS_OR_EQUAL`」，但畫面要和沒有 prepass 時一樣）；Bevy 的 compute 有 workgroup 共享記憶體以外 SDL_GPU 做不到的東西 → 停下。時間 1.5 倍＝57 h。突變超過 15 個 → 停下。
+- 估時：28～38 h（總宣告第 5.1 節是 16～24 h；多 compute pass 的機制、prepass 的 target；Q-C4-1 選 B 約 26～36 h、選 C 約 18～26 h）。
+- 不做：motion vector prepass（D3）、deferred（Bevy 有，清單沒點名）、SSR、contact shadows（RC-C1-4）、PvP 開 SSAO。
+
+## 6. 交使用者的選項
+
+只列和 Bevy（主參考）或之前的決定不同、要你定的兩題；其他寫在各批的表裡，是卡片判、可推翻。
+
+1. **Q-C3-1 IBL 的預先濾波誰做**（總宣告第 4.2 節寫「由工具烘」，是那張卡的卡片判；Bevy 兩條都有）：
+   - **A（建議）建置時的處理器烘、Engine 讀濾好的一對**：`tools/` 的處理器接在 asset 處理的機制上（#399），美術交一張 `.hdr`、建置時產天空、diffuse、specular 三個 KTX2；glTF-IBL-Sampler（Bevy 文件指的工具）產的同格式檔也直接能讀。執行時與 Match 都不濾波；B3 的熱重載照樣換。代價：自己寫一支濾波器（Bevy `environment_filter.wesl` 的式子移到 CPU）、stb_image 在工具那份打開 HDR（不新下載）；天空不能在執行時變。證據：Bevy `environment_map.rs:22-31`、`generate.rs:49-60`；機制 `GyoContent.cmake:14`。
+   - **B 執行時用 GPU 濾波**（Bevy 的 `GeneratedEnvironmentMapLight`、Godot 的 `Sky`）：天空可以變（日夜、天氣）。代價：要 compute（Q-C4-1 A 先做）、mip 的 storage 貼圖；Bevy 每幀都重算（`generate.rs:746-920`）。
+   - **C 只讀外部工具濾好的檔**（Bevy 文件的主路）：最少；作者要另外裝程式（glTF-IBL-Sampler），「工具烘」變成外部工具。
+2. **Q-C4-1 SSAO 的 pass 用 compute 還是 fragment**：
+   - **A（建議）加 compute pass**：`RenderPass` 多 `PassCompute`（基盤），照 Bevy 的三個 compute 移植。演算法、畫質與 Bevy 一樣；compute 也是 RC-RP3（GPU 粒子）、Q-C3-1 B 的基礎。代價：新的 pass 種類（D、E、F 也會看到）、storage 貼圖與 mip 的 target。證據：Bevy `ssao/mod.rs:221-276`；SDL `SDL_CreateGPUComputePipeline`（總宣告第 4.7 節）。
+   - **B 全畫面的 fragment pass**：不加 pass 種類，深度 mip 鏈改成 5 個寫 mip 的全畫面 pass、AO 與降噪改成 fragment shader。代價：Bevy 的 compute 要改寫成 fragment（膠水）；render target 的 mip 要能當顏色目標寫（D1 的 bloom 也要）。
+   - **C 簡單的 SSAO**（半球取樣＋模糊，一兩個全畫面 pass）：最少；偏離 Bevy 的演算法（畫質、參數都不同）。
+
+**卡片判、和別家不同**（供知悉，可推翻）：view 的貼圖接在材質的貼圖之後、五格一次定好（SDL 的暫存器順序，第 1.2 節第 1 點；既有的遊戲 shader 不用改）；`Instance3D` 加每實例的旗標（72 bytes，同 Bevy 的 `MeshUniform::flags`）；cascade 在渲染 World 以純函式算；GYO 的深度不是 reverse-Z（比較方向、點光與聚光的遠面＝`range`）；陰影的層數上限固定 256、點光 42；`ShadowFilteringMethod::Temporal` 留到 D3；GYO 的世界是左手、cube 的 ±Z 不對調、取樣不反 z；`Skybox`／`EnvironmentMapLight` 的預設亮度 1000（Bevy 是 0）；天空是 `Pass3D` 的一個欄位；聚光存自己的矩陣；法線 prepass 用幾何法線；C3 要 F1 的 KTX2 reader（第 1.4 節第 1 點）。
+
+## 7. 估時、順序與 PR
+
+- 估時合計 92～126 h（未量；總宣告第 5.1 節是 62～92 h）。差在：view 的貼圖 ABI 與 `Instance3D` 的旗標（C1）、IBL 的處理器與 cube／浮點的貼圖（C3）、compute pass（C4）。
+- 順序：C1 → C2（C1 的陰影 array 與取樣）；C3、C4 在 C1 之後可並行（都用 C1 定好的 view 的貼圖五格）；C3 另等 F1 的 KTX2 那一半（第 1.4 節第 1 點）。
+- PR：C 段一條線、一個 PR（`claude/gyo2-render-c-f1beec` → `gyo2`），段內各批各自 commit；每批完成時 dev_log 同一變更提交（`dev-log-per-batch`）；合併前照批次表〈每批的設計審查〉審查（Opus／high）、純粹 Code Review（Fable／high）由主會話排。
+- 實作前先 fetch＋merge gyo2（不 rebase、不 force push），再照主會話排的先後動基盤的檔。
