@@ -63,11 +63,11 @@
 |---|---|---|
 | E1-a 遠征清單與遠征檔照格式讀；每種錯一案，錯誤寫出檔名與哪一欄 | `world: expeditions: a list and its files read…`、`…a file that says … does not load`：清單版本不是 1、不是純檔名、空清單；檔：缺欄、版本、id 長度、`legs` 空、段缺 `arena`／`mode`、`after_last` 不認得 | `pvp-exp-empty-legs`（拿掉空 `legs` 的檢查）、`pvp-exp-after-last-any`（不認得的 `after_last` 也收） |
 | E1-b 讀取檢查段的 arena 已安裝、模式已安裝或是 `room`、固定模式 `Plays` 那張 arena、兩個遠征同 id | 同上：`no installed arena`、`no installed mode`、`does not play`、`another installed expedition` | `pvp-exp-arena-unchecked`、`pvp-exp-mode-unchecked`、`pvp-exp-fixed-plays-unchecked`、`pvp-exp-same-id` |
-| E1-b′ 每個已安裝的模式至少有一個遠征可選（`Offers`）；沒有的話讀取失敗（否則房間與單人房的地圖清單是空的）。實作時補的判定（以前「arena 清單空＝全部」所以不會空） | `…content with two expeditions of one id…` 的一案：模式只玩訓練、唯一的遠征在 corners | `pvp-exp-mode-unoffered` |
+| E1-b′ 至少有一個模式的房間有遠征可選，否則讀取失敗；沒有遠征可選的模式不列成房間的模式（只在自帶模式的段裡玩）。實作時補的判定，審查 S2 後改成現在的形（第 1.6 節） | `…or none a room can choose, does not load`：只給段用的模式照常讀進、全部模式都沒有遠征時失敗；`client: expeditions: a mode no expedition is offered to…` | `pvp-exp-mode-unoffered`、`pvp-exp-mode-skipped` |
 | E1-c 出貨的遠征：六個，順序與 id 和 `maps/arenas.json` 相同，每個一段 `mode: room`、`after_last: leave` | `world: expeditions: the shipped ones are the arenas, one leg each, in their order` | （資料；讀取的突變已涵蓋） |
-| E1-d 第一段：`room` 段用房間的模式，固定段用自己的模式；房間的模式不玩那張 arena → 沒有第一段；`Offers` 同一個問法 | `world: expeditions: the first leg plays the room's mode…`（用自己寫的遠征：id 和 arena 不同、一個固定模式段） | `pvp-exp-room-leg-own-mode`（`room` 段不用房間的模式）、`pvp-exp-offers-ignores-plays` |
+| E1-d 一段：`room` 段用房間的模式，固定段用自己的模式（`Leg`）；房間能不能選這個遠征只問 `Offers`（Client 的清單與 Match 的啟動同一個問法） | `world: expeditions: a leg plays its own mode or the room's…`（用自己寫的遠征：id 和 arena 不同、一個固定模式段） | `pvp-exp-room-leg-own-mode`（`room` 段不用房間的模式）、`pvp-exp-offers-ignores-plays` |
 | E1-e 大廳與單人房：一個模式的地圖清單＝它 `Offers` 的遠征，顯示遠征的 `name`；開始時遊戲畫面收第一段的 arena 與模式、`expedition`＝選的遠征；單人中止回來選回同一個遠征 | `client: expeditions: the single player's room lists the expeditions …`（自己的內容：遠征 id／name 與 arena 不同，第一段是固定模式） ；`client: expeditions: a started room plays its expedition's first leg` | `pvp-exp-solo-map-is-expedition`（單人開始把遠征 id 當 arena）、`pvp-exp-solo-leg-mode-ignored`（固定模式段用了房間的模式）、`pvp-exp-room-map-is-expedition`（多人同上）、`pvp-exp-lobby-made-by-arena`（建房送第一段的 arena）、`pvp-exp-solo-back-by-arena`（中止回來照 arena 找）、`pvp-exp-solo-name-not-shown`／`-lobby-name-not-shown`／`-room-name-not-shown`（顯示 id 不顯示名字） |
-| E1-f Match：`--expedition` 玩第一段；沒裝的遠征退出碼 2；`--arena` 不再收 | Go `process_test`（CTest `object_fps_pvp.match_process`，label network，只在本機）：`TestTheRealMatchPlaysTheExpeditionsFirstLeg`、`TestTheRealMatchRefusesAnExpeditionItCannotPlay`（沒裝的遠征；房間的模式不玩第一段） | `pvp-exp-match-arena-first`（Match 不照遠征、玩第一張 arena） |
+| E1-f Match：`--expedition` 玩第一段；沒裝的遠征、或房間的模式沒有被提供這個遠征（`Offers`），退出碼 2；`--arena` 不再收 | Go `process_test`（CTest `object_fps_pvp.match_process`，label network，只在本機）：`TestTheRealMatchPlaysTheExpeditionsFirstLeg`、`TestTheRealMatchRefusesAnExpeditionItCannotPlay`（沒裝的遠征；房間的模式不玩第一段） | `pvp-exp-match-arena-first`（Match 不照遠征、玩第一張 arena） |
 | E1-g 服務：rooms 的地圖清單是遠征 id；matches 帶 `--expedition` | Go：`TestTheRoomsOfferTheContentsExpeditions`（自己的內容：遠征 id 和 arena 不同）；`main_test` 讀出貨的清單；`local_test` 的命令列 `--expedition pvp_corners_v1` | `pvp-exp-gw-maps-from-arenas`（清單讀 arena）、`pvp-exp-gw-match-arena-flag`（帶 `--arena`）、既有 `pvp-gw-match-no-mode` 重跑 |
 | E1-h **行為不變**：既有的核心 PvP、訓練、大廳、房間、單人房測試原樣通過（不改判定） | 既有測試（`[pvp-solo-map]`、`[pvp-gw-map]`、`[pvp-room-map]` 等以 `arenas[i].id` 寫的判定） | 既有突變中 find 落在改動範圍的重跑：`pvp-solo-start-ignored`、`pvp-solo-map-ignored`、`pvp-solo-map-not-cycled`、`pvp-solo-mode-not-first`、`pvp-solo-map-not-kept`、`pvp-map-not-carried`、`pvp-room-map-not-shown`、`pvp-room-mode-not-played`（改到 `GatewayScreen.cpp` 的 `GameOf`）、`pvp-mode-not-followed`、`pvp-gw-start-ignored`、`pvp-gw-match-no-mode`。其中 8 個的 find 因改寫而變，跟著更新 find（id、what、cases、expect 不變） |
 
@@ -77,3 +77,23 @@
 - 核心 PvP 的權威 digest 或 `rulesDigest` 變了 → 停（遠征不進任何 digest）。
 - 要動外部協議形狀或 #404 的檔 → 停。
 - 估時 6～9 h（#414）；超過 1.5 倍（13.5 h）停下回報。
+
+### 1.6 純粹 Code Review 的處理
+
+Fable／high（`pure-code-reviewer`，只給 git 範圍 `05ec2ede5..2c0480953`）。blocker 0、should 7、nit 6。
+
+| # | 指出 | 處理 |
+|---|---|---|
+| S1 | 「這個模式的房間能不能選這個遠征」Client 用 `Offers`、Match 只看第一段，兩條規則；`FirstLeg` 的 optional 在 Client 靠斷言 | **採用**：Match 也問 `Offers`；`FirstLeg` 換成不回 optional 的 `Leg(expedition, leg, roomMode)`；斷言拿掉 |
+| S2 | 「每個模式都要有遠征可選」把大廳的需求釘進讀檔，讓「只給某一段用的模式」做不出來 | **採用**：拿掉；Client 建模式清單時略過沒有遠征的模式；讀檔只要求至少一個模式有遠征可選（Match 與 Client 都需要至少一組能玩） |
+| S3 | `after_last` 與第二段以後只讀不用、卻是必填 | **不採用**：格式由已核准的 #414 第 6.4.4 節定（多段也照格式檢查）；`after_last: leave` 在 S1 的「全員開門」接上，`first` 與換段在第二期 E2 |
+| S4 | fallback 把遠征 id 當 arena；「map」指三樣東西 | **採用**：fallback 的 arena 留空（Client 自己的，由 Match 說）；`ScreenChange::map`→`arena`，`MapChoice`→`ExpeditionChoice`，`ModeChoice::maps`→`expeditions`，`MapText`→`ExpeditionName`。「map」只留在畫面文字與 Gateway 的欄位 |
+| S5 | 段自帶模式時，房間畫面顯示的仍是房間的模式 | **不採用（交 S1）**：出貨的內容裡沒有這種遠征；第一個是 S1 的安全屋遠征，房間畫面怎麼顯示由 S1 一起定 |
+| S6 | Go 的 `installedMaps` 是第二個解析器，id 規則比 C++ 鬆 | **不採用**：arena、模式也是同一個形狀（舊有），要收斂是跨範圍的事；記為後續 |
+| S7 | 第三份清單解析、載入迴圈直接寫在 `LoadGameContent` | **採用**：`data::ParseFileList`（arena、模式、遠征三份共用，錯誤字串不變）；`LoadExpeditions` 和 `LoadModes` 同形；讀檔的 `ReadText` 兩份收成 `world/ContentText` |
+| N1 | `room` 和模式 id 同一個命名空間 | 不採用（#414 的格式；記為後續） |
+| N2 | `GameOf` 回半成品的 `ScreenChange` | **採用**：`ChoiceOf` 回 `ExpeditionChoice`，呼叫端組 `ScreenChange` |
+| N3 | `FirstLeg` 的名字、`64` 寫死 | 前者隨 S1 解決；後者是舊寫法照舊 |
+| N4 | 兩個 `MapText` | **採用**：單人房的改名 `MapLine` |
+| N5 | `ResolveExpedition` 自己找 arena 與模式 | 不採用（標頭層次） |
+| N6 | 測試名過時；ContentFolder 的副作用；log 分不出 arena 與遠征；寫死的 port | 測試名改了；其餘照舊（出貨的遠征與 arena 同 id 是 E1-J1 的選擇） |

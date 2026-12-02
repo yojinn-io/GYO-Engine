@@ -1860,7 +1860,7 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
             const auto arena = from.game->FindArena(mismatch.matchArena);
             const auto mode = from.game->FindMode(mismatch.matchMode);
             if (arena && mode && from.game->Plays(*mode, *arena)) {
-                request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .map = mismatch.matchArena,
+                request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = mismatch.matchArena,
                                             .mode = mismatch.matchMode, .expedition = from.expedition};
                 return {};
             }
@@ -2276,7 +2276,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
 // The arena a game screen plays: the one its change names when this Client has it, else the Client's own.
 std::size_t ArenaOf(const ScreenChange& change, const ClientOptions& options) {
     GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
-    return options.content->game->FindArena(change.map).value_or(options.arena);
+    return options.content->game->FindArena(change.arena).value_or(options.arena);
 }
 
 // The mode a game screen plays: the one its change names when this Client has it, else the Client's own.
@@ -2941,12 +2941,12 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
                 ModeChoice choice{game.modes[mode].id, game.modes[mode].name, {}};
                 for (std::size_t expedition = 0; expedition < game.expeditions.size(); ++expedition) {
                     if (!game.Offers(mode, expedition)) continue;
-                    const auto first = game.FirstLeg(expedition, mode);
-                    GYO_ASSERT(first.has_value() && "a mode that offers an expedition plays its first leg");
-                    choice.maps.push_back(MapChoice{game.expeditions[expedition].id, game.expeditions[expedition].name,
-                                                    game.arenas[first->arena].id, game.modes[first->mode].id});
+                    const PW::GameContent::LegPlay first = game.Leg(expedition, 0, mode);
+                    choice.expeditions.push_back(ExpeditionChoice{game.expeditions[expedition].id, game.expeditions[expedition].name,
+                                                                  game.arenas[first.arena].id, game.modes[first.mode].id});
                 }
-                list.push_back(std::move(choice));
+                // A mode no expedition is offered to is played only in a leg of its own: a room is not made of it.
+                if (!choice.expeditions.empty()) list.push_back(std::move(choice));
             }
             return list;
         };

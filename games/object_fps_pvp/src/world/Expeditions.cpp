@@ -1,6 +1,7 @@
 #include "object_fps_pvp/world/Expeditions.hpp"
 
 #include "data/JsonFields.hpp"
+#include "world/ContentText.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -21,15 +22,7 @@ AfterLast ReadAfterLast(const GYO::Engine::Json::Value& value) {
 std::optional<std::vector<std::string>> ParseExpeditionList(const std::string_view text, std::string& error) {
     error.clear();
     try {
-        const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the expedition list");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
-        const auto files = data::Member(json, "expeditions").AsArray();
-        if (!files) throw std::runtime_error("expeditions is not an array");
-        std::vector<std::string> names;
-        for (const auto item : files.value()) names.push_back(data::PlainFileName(item, "an expedition file"));
-        if (names.empty()) throw std::runtime_error("the list names no expedition");
-        return names;
+        return data::ParseFileList(text, "expeditions", "expedition", "an expedition file");
     } catch (const std::exception& exception) {
         error = exception.what();
         return std::nullopt;
@@ -92,6 +85,39 @@ std::optional<ExpeditionContent> ResolveExpedition(const ExpeditionFile& file, c
         expedition.legs.push_back(resolved);
     }
     return expedition;
+}
+
+std::optional<std::vector<ExpeditionContent>> LoadExpeditions(const std::string& root, const std::vector<sim::ArenaContent>& arenas,
+                                                              const std::vector<ModeContent>& modes, std::string& error) {
+    error.clear();
+    GYO::Engine::IO::FS::NativeFileSystem fs;
+    const std::string folder = root + "/expeditions/";
+    auto listText = ReadContentText(fs, folder + "expeditions.json", error);
+    if (!listText) return std::nullopt;
+    auto list = ParseExpeditionList(*listText, error);
+    if (!list) {
+        error = folder + "expeditions.json: " + error;
+        return std::nullopt;
+    }
+    std::vector<ExpeditionContent> expeditions;
+    for (const std::string& name : *list) {
+        const std::string path = folder + name;
+        const auto fail = [&](const std::string& why) {
+            error = path + ": " + why;
+            return std::nullopt;
+        };
+        auto text = ReadContentText(fs, path, error);
+        if (!text) return std::nullopt;
+        auto file = ParseExpedition(*text, error);
+        if (!file) return fail(error);
+        auto expedition = ResolveExpedition(*file, arenas, modes, error);
+        if (!expedition) return fail(error);
+        if (std::any_of(expeditions.begin(), expeditions.end(), [&](const ExpeditionContent& e) { return e.id == expedition->id; })) {
+            return fail("another installed expedition has the id '" + expedition->id + "'");
+        }
+        expeditions.push_back(std::move(*expedition));
+    }
+    return expeditions;
 }
 
 } // namespace object_fps_pvp::world

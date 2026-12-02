@@ -106,7 +106,7 @@ TEST_CASE("world: expeditions: a leg names an installed arena, and an installed 
     refused(R"([{"arena": "pvp_corners_v1", "mode": "sandbox"}])", "leg 0: mode 'sandbox' does not play arena 'pvp_corners_v1'");
 }
 
-TEST_CASE("world: expeditions: content with two expeditions of one id, or an expedition that does not resolve, does not load") {
+TEST_CASE("world: expeditions: content with two expeditions of one id, an expedition that does not resolve, or none a room can choose, does not load") {
     const auto refused = [](const ContentFolder& folder, const std::string& expected) {
         std::string error;
         CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "refused: " << expected);
@@ -131,7 +131,8 @@ TEST_CASE("world: expeditions: content with two expeditions of one id, or an exp
         refused(folder, "missing.json");
     }
     {
-        // Mode b plays only the training; the one expedition is the room's mode on the corners: a room of b has no map.
+        // Mode b plays only the training, the one expedition is the room's mode on the corners: a room of b has no
+        // map, a room of a has (b is played only in a leg of its own: content that loads).
         ContentFolder folder;
         folder.Arenas({{"pvp_arena.json", ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "maps" / "pvp_arena.json")},
                        {"pvp_corners.json", ContentFolder::ReadText(std::filesystem::path(PVP_CONTENT_ROOT) / "maps" / "pvp_corners.json")}});
@@ -139,7 +140,13 @@ TEST_CASE("world: expeditions: content with two expeditions of one id, or an exp
         folder.Write("modes/b.json", ModeText("b", kShippedRules, "{}", R"(["pvp_training_v1"])"));
         folder.Write("expeditions/expeditions.json", R"({"version": 1, "expeditions": ["c.json"]})");
         folder.Write("expeditions/c.json", ExpeditionText("c", R"([{"arena": "pvp_corners_v1", "mode": "room"}])"));
-        refused(folder, "no expedition is offered to a room of mode 'b'");
+        std::string error;
+        const auto loaded = PW::LoadGameContent(folder.root.string(), error);
+        REQUIRE_MESSAGE(loaded.has_value(), "[pvp-exp-leg-only-mode] " << error);
+        CHECK_FALSE(loaded->Offers(1, 0));
+        // No mode at all: a only plays the training too.
+        folder.Write("modes/a.json", ModeText("a", kShippedRules, "{}", R"(["pvp_training_v1"])"));
+        refused(folder, "no expedition is offered to a room of any installed mode");
     }
     {
         ContentFolder folder;
@@ -165,7 +172,7 @@ TEST_CASE("world: expeditions: the shipped ones are the arenas, one leg each in 
     CHECK_FALSE(content.FindExpedition("no_such_trip").has_value());
 }
 
-TEST_CASE("world: expeditions: the first leg plays the room's mode or its own; a room offers what its mode plays") {
+TEST_CASE("world: expeditions: a leg plays its own mode or the room's; a room is offered what its mode plays") {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     const auto core = content->FindMode("core_pvp");
     const auto sandbox = content->FindMode("sandbox");
@@ -175,15 +182,16 @@ TEST_CASE("world: expeditions: the first leg plays the room's mode or its own; a
     // The room's mode on the corners; the sandbox's own training, then the room's mode on the corners.
     content->expeditions = {PW::ExpeditionContent{"trip", "旅", {{*corners, std::nullopt}}, PW::AfterLast::Leave},
                             PW::ExpeditionContent{"fixed", "固定", {{*training, *sandbox}, {*corners, std::nullopt}}, PW::AfterLast::First}};
-    const auto first = content->FirstLeg(0, *core);
-    REQUIRE_MESSAGE(first.has_value(), "[pvp-exp-first-leg]");
-    CHECK(first->arena == *corners);
-    CHECK_MESSAGE(first->mode == *core, "[pvp-exp-first-leg] the room's leg plays the room's mode");
-    CHECK_FALSE_MESSAGE(content->FirstLeg(0, *sandbox).has_value(), "[pvp-exp-first-leg] the sandbox does not play the corners");
-    const auto own = content->FirstLeg(1, *core);
-    REQUIRE(own.has_value());
-    CHECK(own->arena == *training);
-    CHECK_MESSAGE(own->mode == *sandbox, "[pvp-exp-first-leg] a leg of its own mode plays it, whatever the room's");
+    const auto first = content->Leg(0, 0, *core);
+    CHECK(first.arena == *corners);
+    CHECK_MESSAGE(first.mode == *core, "[pvp-exp-leg] the room's leg plays the room's mode");
+    CHECK_MESSAGE(content->Leg(0, 0, *sandbox).mode == *sandbox, "[pvp-exp-leg] the room's leg plays the room's mode");
+    const auto own = content->Leg(1, 0, *core);
+    CHECK(own.arena == *training);
+    CHECK_MESSAGE(own.mode == *sandbox, "[pvp-exp-leg] a leg of its own mode plays it, whatever the room's");
+    const auto second = content->Leg(1, 1, *sandbox);
+    CHECK(second.arena == *corners);
+    CHECK_MESSAGE(second.mode == *sandbox, "[pvp-exp-leg]");
     CHECK_MESSAGE(content->Offers(*core, 0), "[pvp-exp-offers]");
     CHECK_FALSE_MESSAGE(content->Offers(*sandbox, 0), "[pvp-exp-offers] the sandbox does not play the corners");
     CHECK_MESSAGE(content->Offers(*core, 1), "[pvp-exp-offers]");

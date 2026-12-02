@@ -1,6 +1,7 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
+#include "world/ContentText.hpp"
 #include "world/Wielding.hpp"
 
 #include "object_fps_pvp/match/AdmissionToken.hpp"
@@ -1163,26 +1164,13 @@ K::SystemOptions Frame(std::string name, std::string stage, K::ConditionRef cond
     return options;
 }
 
-std::optional<std::string> ReadText(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& path, std::string& error) {
-    auto uri = GYO::Engine::IO::FS::NativeFileUri(path);
-    if (!uri) {
-        error = path + ": " + Base::Describe(uri.error());
-        return std::nullopt;
-    }
-    auto text = GYO::Engine::IO::Helpers::ReadAllTextUtf8(fs, *uri);
-    if (!text) {
-        error = path + ": " + Base::Describe(text.error());
-        return std::nullopt;
-    }
-    return std::move(*text);
-}
 
 // The weapon table and the item table (weapons/weapons.json, items/items.json) and every file they list; each item's
 // weapon resolved to its index in the weapon table. False with error naming the file and what was wrong.
 bool LoadWeaponsAndItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, const character::CharacterRig& character,
                          GameContent& content, std::string& error) {
     const std::string weapons = root + "/weapons/";
-    auto weaponList = ReadText(fs, weapons + "weapons.json", error);
+    auto weaponList = ReadContentText(fs, weapons + "weapons.json", error);
     if (!weaponList) return false;
     auto weaponPaths = sim::ParseWeaponList(*weaponList, error);
     if (!weaponPaths) {
@@ -1190,7 +1178,7 @@ bool LoadWeaponsAndItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::s
         return false;
     }
     for (const std::string& path : *weaponPaths) {
-        auto text = ReadText(fs, weapons + path, error);
+        auto text = ReadContentText(fs, weapons + path, error);
         if (!text) return false;
         auto weapon = sim::ParseWeapon(*text, error);
         if (!weapon) {
@@ -1201,7 +1189,7 @@ bool LoadWeaponsAndItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::s
         content.weapons.push_back(std::move(*weapon));
     }
     const std::string items = root + "/items/";
-    auto itemList = ReadText(fs, items + "items.json", error);
+    auto itemList = ReadContentText(fs, items + "items.json", error);
     if (!itemList) return false;
     auto itemPaths = sim::ParseItemList(*itemList, error);
     if (!itemPaths) {
@@ -1213,7 +1201,7 @@ bool LoadWeaponsAndItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::s
             error = items + path + ": " + why;
             return false;
         };
-        auto text = ReadText(fs, items + path, error);
+        auto text = ReadContentText(fs, items + path, error);
         if (!text) return false;
         auto item = sim::ParseItem(*text, error);
         if (!item) return fail(error);
@@ -1273,11 +1261,9 @@ std::optional<std::size_t> GameContent::FindExpedition(const std::string_view id
     return std::nullopt;
 }
 
-std::optional<GameContent::LegPlay> GameContent::FirstLeg(const std::size_t expedition, const std::size_t roomMode) const {
-    const ExpeditionContent::Leg& leg = expeditions[expedition].legs.front();
-    const LegPlay play{leg.arena, leg.mode.value_or(roomMode)};
-    if (!Plays(play.mode, play.arena)) return std::nullopt;
-    return play;
+GameContent::LegPlay GameContent::Leg(const std::size_t expedition, const std::size_t leg, const std::size_t roomMode) const {
+    const ExpeditionContent::Leg& played = expeditions[expedition].legs[leg];
+    return LegPlay{played.arena, played.mode.value_or(roomMode)};
 }
 
 bool GameContent::Offers(const std::size_t roomMode, const std::size_t expedition) const {
@@ -1320,7 +1306,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     const std::string maps = root + "/maps/";
     GameContent content;
     content.sets = sets;
-    auto listText = ReadText(fs, maps + "arenas.json", error);
+    auto listText = ReadContentText(fs, maps + "arenas.json", error);
     if (!listText) return std::nullopt;
     auto list = sim::ParseArenaList(*listText, error);
     if (!list) {
@@ -1328,7 +1314,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
         return std::nullopt;
     }
     for (const std::string& name : *list) {
-        auto arenaText = ReadText(fs, maps + name, error);
+        auto arenaText = ReadContentText(fs, maps + name, error);
         if (!arenaText) return std::nullopt;
         auto arena = sim::ParseArena(*arenaText, error);
         if (!arena) {
@@ -1360,7 +1346,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
         SceneContent scene;
         if (const std::optional<std::string>& relative = content.arenas[a].scene) {
             const std::string path = root + "/" + *relative;
-            auto sceneText = ReadText(fs, path, error);
+            auto sceneText = ReadContentText(fs, path, error);
             if (!sceneText) {
                 error = maps + (*list)[a] + ": its scene: " + error;
                 return std::nullopt;
@@ -1377,37 +1363,18 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     auto modes = LoadModes(root, content.arenas, content.weapons, content.items, content.sets, error);
     if (!modes) return std::nullopt;
     content.modes = std::move(*modes);
-    const std::string expeditions = root + "/expeditions/";
-    auto expeditionList = ReadText(fs, expeditions + "expeditions.json", error);
-    if (!expeditionList) return std::nullopt;
-    auto files = ParseExpeditionList(*expeditionList, error);
-    if (!files) {
-        error = expeditions + "expeditions.json: " + error;
-        return std::nullopt;
-    }
-    for (const std::string& name : *files) {
-        const std::string path = expeditions + name;
-        auto text = ReadText(fs, path, error);
-        if (!text) return std::nullopt;
-        const auto fail = [&](const std::string& why) {
-            error = path + ": " + why;
-            return std::nullopt;
-        };
-        auto file = ParseExpedition(*text, error);
-        if (!file) return fail(error);
-        auto expedition = ResolveExpedition(*file, content.arenas, content.modes, error);
-        if (!expedition) return fail(error);
-        if (content.FindExpedition(expedition->id)) return fail("another installed expedition has the id '" + expedition->id + "'");
-        content.expeditions.push_back(std::move(*expedition));
-    }
-    // A room of every installed mode has a map to choose.
-    for (std::size_t mode = 0; mode < content.modes.size(); ++mode) {
-        bool offered = false;
+    auto expeditions = LoadExpeditions(root, content.arenas, content.modes, error);
+    if (!expeditions) return std::nullopt;
+    content.expeditions = std::move(*expeditions);
+    // A room of some installed mode has a map to choose (a mode no expedition is offered to is played only in a leg
+    // of its own).
+    bool offered = false;
+    for (std::size_t mode = 0; mode < content.modes.size() && !offered; ++mode) {
         for (std::size_t expedition = 0; expedition < content.expeditions.size() && !offered; ++expedition) offered = content.Offers(mode, expedition);
-        if (!offered) {
-            error = expeditions + "expeditions.json: no expedition is offered to a room of mode '" + content.modes[mode].id + "'";
-            return std::nullopt;
-        }
+    }
+    if (!offered) {
+        error = root + "/expeditions/expeditions.json: no expedition is offered to a room of any installed mode";
+        return std::nullopt;
     }
     return content;
 }

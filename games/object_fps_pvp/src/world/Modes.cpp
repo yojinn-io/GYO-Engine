@@ -1,9 +1,9 @@
 #include "object_fps_pvp/world/Modes.hpp"
 
 #include "data/JsonFields.hpp"
+#include "world/ContentText.hpp"
 
 #include "engine/io/fs/NativeFileSystem.hpp"
-#include "engine/io/helpers/ReadAllText.hpp"
 #include "engine/kernel/Hash.hpp"
 
 #include <algorithm>
@@ -34,15 +34,7 @@ std::vector<std::string> Names(const Json::Value& value, const std::string_view 
 std::optional<std::vector<std::string>> ParseModeList(const std::string_view text, std::string& error) {
     error.clear();
     try {
-        const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the mode list");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
-        const auto modes = data::Member(json, "modes").AsArray();
-        if (!modes) throw std::runtime_error("modes is not an array");
-        std::vector<std::string> names;
-        for (const auto item : modes.value()) names.push_back(data::PlainFileName(item, "a mode file"));
-        if (names.empty()) throw std::runtime_error("the list names no mode");
-        return names;
+        return data::ParseFileList(text, "modes", "mode", "a mode file");
     } catch (const std::exception& exception) {
         error = exception.what();
         return std::nullopt;
@@ -82,24 +74,6 @@ bool ModeContent::Plays(const std::string_view arenaId) const {
     return arenas.empty() || std::find(arenas.begin(), arenas.end(), arenaId) != arenas.end();
 }
 
-namespace {
-
-std::optional<std::string> ReadText(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& path, std::string& error) {
-    auto uri = GYO::Engine::IO::FS::NativeFileUri(path);
-    if (!uri) {
-        error = path + ": " + GYO::Engine::Base::Describe(uri.error());
-        return std::nullopt;
-    }
-    auto text = GYO::Engine::IO::Helpers::ReadAllTextUtf8(fs, *uri);
-    if (!text) {
-        error = path + ": " + GYO::Engine::Base::Describe(text.error());
-        return std::nullopt;
-    }
-    return std::move(*text);
-}
-
-} // namespace
-
 std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const std::vector<sim::ArenaContent>& arenas,
                                                   const std::vector<sim::WeaponDefinition>& weapons,
                                                   const std::vector<sim::ItemDefinition>& items, const std::vector<GameplaySet>& sets,
@@ -107,7 +81,7 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
     error.clear();
     GYO::Engine::IO::FS::NativeFileSystem fs;
     const std::string folder = root + "/modes/";
-    auto listText = ReadText(fs, folder + "modes.json", error);
+    auto listText = ReadContentText(fs, folder + "modes.json", error);
     if (!listText) return std::nullopt;
     auto list = ParseModeList(*listText, error);
     if (!list) {
@@ -121,7 +95,7 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
             error = path + ": " + std::move(why);
             return std::nullopt;
         };
-        auto text = ReadText(fs, path, error);
+        auto text = ReadContentText(fs, path, error);
         if (!text) return std::nullopt;
         auto file = ParseMode(*text, sets, error);
         if (!file) return fail(error);
@@ -136,7 +110,7 @@ std::optional<std::vector<ModeContent>> LoadModes(const std::string& root, const
         bool death = false;
         for (const auto& [kind, rulePath] : file->rules) {
             if (kind != "movement" && kind != "damage" && kind != "death") return fail("the game knows no rule kind '" + kind + "'");
-            auto ruleText = ReadText(fs, root + "/" + rulePath, error);
+            auto ruleText = ReadContentText(fs, root + "/" + rulePath, error);
             if (!ruleText) return std::nullopt;
             bool read = false;
             if (kind == "movement") {

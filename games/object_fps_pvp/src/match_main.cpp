@@ -306,15 +306,15 @@ int main(int argc, char** argv) {
         }
         roomMode = *found;
     }
-    // The expedition's first leg (the next legs: the safehouse research's second phase).
-    const auto leg = shared->FirstLeg(expedition, roomMode);
-    if (!leg) {
-        Log(GYO::Engine::Base::LogLevel::Error, "mode '" + shared->modes[roomMode].id + "' does not play the first leg of expedition '" +
+    if (!shared->Offers(roomMode, expedition)) {
+        Log(GYO::Engine::Base::LogLevel::Error, "a room of mode '" + shared->modes[roomMode].id + "' is not offered expedition '" +
                                                     shared->expeditions[expedition].id + "'");
         return 2;
     }
-    const std::size_t arena = leg->arena;
-    const std::size_t mode = leg->mode;
+    // The expedition's first leg (the next legs: the safehouse research's second phase).
+    const PW::GameContent::LegPlay first = shared->Leg(expedition, 0, roomMode);
+    const std::size_t arena = first.arena;
+    const std::size_t mode = first.mode;
 
     // The map is read while the World generates: the asset store reads its files on one thread, the walls are built on
     // another (Bevy keeps IoTaskPool and AsyncComputeTaskPool apart: bevy_tasks/src/usages.rs).

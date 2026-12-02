@@ -64,13 +64,13 @@ Ui::UiList RoomRows(const LobbyState& state) {
         const Room& room = state.rooms[i];
         Ui::UiListItem item;
         item.fields["line"] = std::string(room.id == state.picked ? "▶ " : "　 ") + "#" + std::to_string(room.id) + "  " + ModeText(state.modes, room.mode) +
-                              "  " + MapText(state.modes, room.map) + "  " + std::to_string(room.players) + "/" + std::to_string(room.capacity);
+                              "  " + ExpeditionName(state.modes, room.map) + "  " + std::to_string(room.players) + "/" + std::to_string(room.capacity);
         list.items.push_back(std::move(item));
     }
     return list;
 }
 
-const std::vector<MapChoice>& MapsOf(const LobbyState& state) { return state.modes[state.mode].maps; }
+const std::vector<ExpeditionChoice>& MapsOf(const LobbyState& state) { return state.modes[state.mode].expeditions; }
 
 void ShowState(const LobbyState& state, Ui::UiBindings& bindings) {
     bindings.Set("rooms", RoomRows(state));

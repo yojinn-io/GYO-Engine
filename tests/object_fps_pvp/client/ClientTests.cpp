@@ -1330,7 +1330,7 @@ TEST_CASE("client: the loading screen waits for the Sim World's walls, not only 
 TEST_CASE("client: a game whose Match plays another arena is built again on it") {
     Setup setup(1, 4, 1);
     const object_fps_pvp::sim::ArenaContent& played = ShippedContent()->arenas[1];
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().map == played.id; }),
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().arena == played.id; }),
                     "[pvp-arena-again] the game is built again on the Match's arena");
     setup.Loaded();
     setup.Frames(240);
@@ -1540,7 +1540,7 @@ TEST_CASE("client: the core PvP mode has no door to show and no prompt") {
 TEST_CASE("client: the arena is drawn as one Mesh3d per region of its map, each with its box, culled per camera") {
     Setup setup(1, 4, 1);
     const object_fps_pvp::sim::ArenaContent& played = ShippedContent()->arenas[1];
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().map == played.id; }));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().arena == played.id; }));
     setup.Loaded();
     setup.Frames(240);
     REQUIRE(PC::StatusOf(setup.Client()).playing);
@@ -1613,7 +1613,7 @@ TEST_CASE("client: a map's regions made on several threads are all drawn, in reg
     const std::size_t index = static_cast<std::size_t>(town - ShippedContent()->arenas.data());
     {
         Setup setup(1, 4, index, std::nullopt, {}, std::nullopt, {}, 0, {}, &jobs);
-        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().map == town->id; }), "[pvp-arena-again]");
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().arena == town->id; }), "[pvp-arena-again]");
         setup.Loaded();
         const auto pictures = object_fps_pvp::data::RegionPictures(ShippedMapOf(*town));
         REQUIRE(pictures.size() == 4);
@@ -2688,7 +2688,7 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     CHECK_MESSAGE(HasResource<N::NetConnectTarget>(setup.Sim()), "[pvp-screen-sim-target] the game's Sim World has the target");
     CHECK_MESSAGE(setup.Sim().Resource<PW::LocalUser>()->userId == 7, "[pvp-gw-user] the player is the Gateway's user");
     // The room's map is the arena the game starts with (the Sim World's and the Frame World's), before any Match says.
-    CHECK_MESSAGE(setup.Screen().map == picked.id, "[pvp-gw-map] " << setup.Screen().map);
+    CHECK_MESSAGE(setup.Screen().arena == picked.id, "[pvp-gw-map] " << setup.Screen().arena);
     CHECK_MESSAGE(setup.Screen().mode == "core_pvp", "[pvp-gw-mode] " << setup.Screen().mode);
     CHECK_MESSAGE(setup.Sim().Resource<PW::GameRules>()->arena.id == picked.id, "[pvp-gw-map-sim]");
     CHECK_MESSAGE(setup.Client().Resource<PW::GameRules>()->arena.id == picked.id, "[pvp-gw-map-frame]");
@@ -2709,6 +2709,22 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Asked(gateway, "POST", "/v1/rooms/3/leave"); }), "[pvp-gw-leave-sent]");
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-gw-leave]");
+}
+
+TEST_CASE("client: expeditions: a mode no expedition is offered to is not a room's mode in the lobby") {
+    // Only "trip" (the room's mode on the corners): the sandbox plays only the training, so it is offered nothing.
+    auto content = std::make_shared<PW::GameContent>(*TwoExpeditions());
+    content->expeditions.pop_back();
+    TempDirectory directory;
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, content);
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("mode") == "モード: 核心 PvP"; }));
+    // The mode button (the fourth of the focus order): the next mode is core PvP again.
+    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("mode") == "モード: 核心 PvP", "[pvp-exp-mode-skipped] " << setup.Binding("mode"));
+    CHECK(setup.Binding("map") == "マップ: 旅");
 }
 
 TEST_CASE("client: expeditions: a room's map is an expedition: made and shown by it; the started game plays its first leg") {
@@ -2737,7 +2753,7 @@ TEST_CASE("client: expeditions: a room's map is an expedition: made and shown by
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), setup.Binding("status"));
-    CHECK_MESSAGE(setup.Screen().map == "pvp_training_v1", "[pvp-exp-room-leg] " << setup.Screen().map);
+    CHECK_MESSAGE(setup.Screen().arena == "pvp_training_v1", "[pvp-exp-room-leg] " << setup.Screen().arena);
     CHECK_MESSAGE(setup.Screen().mode == "sandbox", "[pvp-exp-room-leg] " << setup.Screen().mode);
     CHECK_MESSAGE(setup.Screen().expedition == "fixed", "[pvp-exp-room-leg] " << setup.Screen().expedition);
     CHECK_MESSAGE(setup.Sim().Resource<PW::GameRules>()->arena.id == "pvp_training_v1", "[pvp-exp-room-leg]");
@@ -3099,7 +3115,7 @@ TEST_CASE("client: the loading screen waits for the Match's start; it is judged 
     setup.holdMatch = true;
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).progress >= 0.8; }));
     setup.holdMatch = false;
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().map == ShippedContent()->arenas[1].id; }));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().arena == ShippedContent()->arenas[1].id; }));
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).ready; }));
     const object_fps_pvp::data::ArenaMap shownMap = ShippedMapOf(ShippedContent()->arenas[1]);
     const object_fps_pvp::data::ArenaMap otherMap = ShippedMapOf(ShippedContent()->arenas[0]);
@@ -3334,7 +3350,7 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-solo-start] " << setup.Binding("status"));
-    CHECK_MESSAGE(setup.Screen().map == arenas[1].id, "[pvp-solo-map] " << setup.Screen().map);
+    CHECK_MESSAGE(setup.Screen().arena == arenas[1].id, "[pvp-solo-map] " << setup.Screen().arena);
     CHECK_MESSAGE(setup.Screen().mode == "core_pvp", "[pvp-solo-mode-played] " << setup.Screen().mode);
     CHECK_MESSAGE(setup.Solo().Resource<PW::GameRules>()->arena.id == arenas[1].id, "[pvp-solo-map-played]");
     // 中止 on the loading screen (its focused button): back to the room, on the same map.
@@ -3366,7 +3382,7 @@ TEST_CASE("client: expeditions: the single player's room lists the expeditions b
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, setup.Binding("status"));
     // The first leg: the sandbox's own training, whatever the room's mode (the first installed, core PvP).
-    CHECK_MESSAGE(setup.Screen().map == "pvp_training_v1", "[pvp-exp-solo-leg] " << setup.Screen().map);
+    CHECK_MESSAGE(setup.Screen().arena == "pvp_training_v1", "[pvp-exp-solo-leg] " << setup.Screen().arena);
     CHECK_MESSAGE(setup.Screen().mode == "sandbox", "[pvp-exp-solo-leg] " << setup.Screen().mode);
     CHECK_MESSAGE(setup.Screen().expedition == "fixed", "[pvp-exp-solo-leg] " << setup.Screen().expedition);
     CHECK_MESSAGE(setup.Solo().Resource<PW::GameRules>()->arena.id == "pvp_training_v1", "[pvp-exp-solo-leg]");

@@ -80,15 +80,7 @@ bool SpawnInBounds(const ArenaContent& arena, const SpawnPoint& spawn, const flo
 std::optional<std::vector<std::string>> ParseArenaList(const std::string_view text, std::string& error) {
     error.clear();
     try {
-        const auto document = data::ParseDocument(text);
-        const auto json = data::AsObject(document.Root(), "the arena list");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
-        const auto arenas = data::Member(json, "arenas").AsArray();
-        if (!arenas) throw std::runtime_error("arenas is not an array");
-        std::vector<std::string> names;
-        for (const auto item : arenas.value()) names.push_back(data::PlainFileName(item, "an arena file"));
-        if (names.empty()) throw std::runtime_error("the list names no arena");
-        return names;
+        return data::ParseFileList(text, "arenas", "arena", "an arena file");
     } catch (const std::exception& exception) {
         error = exception.what();
         return std::nullopt;

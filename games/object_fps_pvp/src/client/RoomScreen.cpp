@@ -65,7 +65,7 @@ void ShowRoom(const RoomState& state, const std::uint64_t self, Ui::UiBindings& 
     Ui::UiList members;
     if (state.room) {
         bindings.Set("mode", "モード: " + ModeText(state.modes, state.room->mode));
-        bindings.Set("map", "マップ: " + MapText(state.modes, state.room->map));
+        bindings.Set("map", "マップ: " + ExpeditionName(state.modes, state.room->map));
         for (const RoomMember& member : state.room->members) {
             Ui::UiListItem item;
             item.fields["line"] = PlayerLabel(member.userId, member.name) + (member.userId == state.room->owner ? "（部屋主）" : "") +
@@ -161,11 +161,13 @@ K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::ResMut<RoomState> stat
         const auto token = data::DecodeHex(connect.token);
         if (server && token) {
             // The room's map is an expedition: the game starts on its first leg (the Match says what it plays).
-            ScreenChange game = GameOf(room.modes, room.room->mode, room.room->map);
-            game.screen = Screen::MultiGame;
-            game.connect = N::NetConnectTarget{*server, connect.userId, *token};
-            game.room = room.id;
-            request->next = std::move(game);
+            const ExpeditionChoice chosen = ChoiceOf(room.modes, room.room->mode, room.room->map);
+            request->next = ScreenChange{.screen = Screen::MultiGame,
+                                        .connect = N::NetConnectTarget{*server, connect.userId, *token},
+                                        .room = room.id,
+                                        .arena = chosen.arena,
+                                        .mode = chosen.mode,
+                                        .expedition = chosen.id};
             return {};
         }
         room.problem = "Gateway の接続先を読めません: " + connect.server;

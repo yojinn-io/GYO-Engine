@@ -98,16 +98,17 @@ struct GameContent final {
     [[nodiscard]] bool Plays(std::size_t mode, std::size_t arena) const;
     // The index of the installed expedition with this id.
     [[nodiscard]] std::optional<std::size_t> FindExpedition(std::string_view id) const;
+    // Whether a room of this mode can choose the expedition: the mode plays the arena of each of its legs that is the
+    // room's (a leg of its own mode was checked when the content was read). The one question every choice of a room's
+    // map asks, as Plays is for an arena.
+    [[nodiscard]] bool Offers(std::size_t roomMode, std::size_t expedition) const;
     // A leg of an expedition played in a room of a mode: its arena, and its own mode or else the room's (indices).
     struct LegPlay final {
         std::size_t arena = 0;
         std::size_t mode = 0;
     };
-    // The expedition's first leg in a room of this mode; none when the mode does not play it (Plays).
-    [[nodiscard]] std::optional<LegPlay> FirstLeg(std::size_t expedition, std::size_t roomMode) const;
-    // Whether a room of this mode can choose the expedition: the mode plays the arena of each of its legs that is the
-    // room's (a leg of its own mode was checked when the content was read).
-    [[nodiscard]] bool Offers(std::size_t roomMode, std::size_t expedition) const;
+    // The leg (an index into the expedition's legs) in a room of this mode; the mode plays it when Offers says so.
+    [[nodiscard]] LegPlay Leg(std::size_t expedition, std::size_t leg, std::size_t roomMode) const;
     // The digest of the arena's scene as the mode plays it (world::SceneDigest with the sets the mode turns on).
     [[nodiscard]] std::uint64_t SceneDigest(std::size_t mode, std::size_t arena) const;
 };
@@ -145,7 +146,8 @@ void HashValue(K::Hasher&, const ContentMismatch&);
 // table, the weapon table or a weapon, the item table or an item, the character), an item whose weapon is not in the
 // weapon table, an item of a slot kind the character has no slot of, two items of one id, an arena spawn that leaves
 // no room for the character's radius to the bounds, an expedition that does not read or resolve
-// (world/Expeditions.hpp) or of another's id, an installed mode no expedition is offered to (GameContent::Offers). Whether its map
+// (world/Expeditions.hpp) or of another's id, or no installed mode a room of which is offered an expedition
+// (GameContent::Offers: a room would have nothing to play). Whether its map
 // reads, and its spawns are free of its walls, is known when a World reads the map (MapLoad). An arena's scene that
 // does not read or parse (world::ParseScene) is that arena's failure.
 [[nodiscard]] std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error,

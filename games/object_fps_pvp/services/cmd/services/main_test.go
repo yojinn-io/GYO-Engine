@@ -8,7 +8,7 @@ import (
 )
 
 // The shipped content: the rooms offer its modes (modes/modes.json, in order) and its expeditions.
-func TestTheRoomsOfferTheShippedModesAndArenas(t *testing.T) {
+func TestTheRoomsOfferTheShippedModesAndExpeditions(t *testing.T) {
 	content := filepath.Join("..", "..", "..", "..", "..", "assets", "object_fps_pvp")
 	modes, err := modesOf("", content)
 	if err != nil {

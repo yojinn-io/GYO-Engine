@@ -1578,7 +1578,7 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            const MapChoice& chosen = room.mode.maps[room.map];\n            request->next = ScreenChange{.screen = Screen::SoloGame, .map = chosen.arena, .mode = chosen.mode, .expedition = chosen.id};\n",
+   "find": "            const ExpeditionChoice& chosen = room.mode.expeditions[room.map];\n            request->next = ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, .mode = chosen.mode, .expedition = chosen.id};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
@@ -2020,8 +2020,8 @@
     "game-flow-declaration 3.4 (the room's map)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "            ScreenChange game = GameOf(room.modes, room.room->mode, room.room->map);",
-   "replace": "            ScreenChange game;",
+   "find": "                                        .arena = chosen.arena,\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
    "expect": "pvp-gw-map"
@@ -2059,7 +2059,7 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "ScreenChange{.screen = Screen::SoloGame, .map = chosen.arena, ",
+   "find": "ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, ",
    "replace": "ScreenChange{.screen = Screen::SoloGame, ",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
@@ -2072,7 +2072,7 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            room.map = (room.map + 1) % room.mode.maps.size();\n",
+   "find": "            room.map = (room.map + 1) % room.mode.expeditions.size();\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
@@ -2098,7 +2098,7 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "        bindings.Set(\"map\", \"マップ: \" + MapText(state.modes, state.room->map));\n",
+   "find": "        bindings.Set(\"map\", \"マップ: \" + ExpeditionName(state.modes, state.room->map));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
@@ -2437,7 +2437,7 @@
     "big-map declaration 15.3, 15.6"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".room = from.room, .map = mismatch.matchArena,",
+   "find": ".room = from.room, .arena = mismatch.matchArena,",
    "replace": ".room = from.room,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another arena*",
@@ -3204,9 +3204,9 @@
    "guards": [
     "mode-config-declaration M1"
    ],
-   "file": "games/object_fps_pvp/src/client/GatewayScreen.cpp",
-   "find": ".mode = offered->mode, .expedition = offered->id};",
-   "replace": ".mode = {}, .expedition = offered->id};",
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "                                        .mode = chosen.mode,\n",
+   "replace": "                                        .mode = {},\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
    "expect": "pvp-gw-mode"
@@ -6828,9 +6828,9 @@
    "guards": [
     "safehouse-phase1-declaration 1.4"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (content.FindExpedition(expedition->id)) return fail(",
-   "replace": "        if (false) return fail(",
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "        if (std::any_of(expeditions.begin(), expeditions.end(), [&](const ExpeditionContent& e) { return e.id == expedition->id; })) {",
+   "replace": "        if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: expeditions: content with two*",
    "expect": "another installed expedition"
@@ -6842,11 +6842,11 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    const LegPlay play{leg.arena, leg.mode.value_or(roomMode)};",
-   "replace": "    const LegPlay play{leg.arena, leg.mode.value_or(0)};",
+   "find": "    return LegPlay{played.arena, played.mode.value_or(roomMode)};",
+   "replace": "    return LegPlay{played.arena, played.mode.value_or(0)};",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: expeditions: the first leg*",
-   "expect": "pvp-exp-first-leg"
+   "cases": "world: expeditions: a leg plays*",
+   "expect": "pvp-exp-leg"
   },
   {
    "id": "pvp-exp-offers-ignores-plays",
@@ -6858,7 +6858,7 @@
    "find": "return leg.mode || Plays(roomMode, leg.arena);",
    "replace": "return leg.mode || true;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: expeditions: the first leg*",
+   "cases": "world: expeditions: a leg plays*",
    "expect": "pvp-exp-offers"
   },
   {
@@ -6868,8 +6868,8 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": ".map = chosen.arena,",
-   "replace": ".map = chosen.id,",
+   "find": ".arena = chosen.arena,",
+   "replace": ".arena = chosen.id,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: expeditions: the single player's*",
    "expect": "pvp-exp-solo-leg"
@@ -6894,8 +6894,8 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "if (state.mode.maps[i].id == change.expedition) state.map = i;",
-   "replace": "if (state.mode.maps[i].arena == change.map) state.map = i;",
+   "find": "if (state.mode.expeditions[i].id == change.expedition) state.map = i;",
+   "replace": "if (state.mode.expeditions[i].arena == change.arena) state.map = i;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: expeditions: the single player's*",
    "expect": "pvp-exp-solo-back"
@@ -6907,8 +6907,8 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "return \"マップ: \" + state.mode.maps[state.map].name;",
-   "replace": "return \"マップ: \" + state.mode.maps[state.map].id;",
+   "find": "return \"マップ: \" + state.mode.expeditions[state.map].name;",
+   "replace": "return \"マップ: \" + state.mode.expeditions[state.map].id;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: expeditions: the single player's*",
    "expect": "pvp-exp-name"
@@ -6933,8 +6933,8 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/client/GatewayScreen.cpp",
-   "find": "            if (offered.id == map) return offered.name;",
-   "replace": "            if (offered.id == map) return offered.id;",
+   "find": "            if (offered.id == expedition) return offered.name;",
+   "replace": "            if (offered.id == expedition) return offered.id;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: expeditions: a room's map*",
    "expect": "pvp-exp-name"
@@ -6958,9 +6958,9 @@
    "guards": [
     "safehouse-phase1-declaration 1.4"
    ],
-   "file": "games/object_fps_pvp/src/client/GatewayScreen.cpp",
-   "find": "return ScreenChange{.map = offered->arena,",
-   "replace": "return ScreenChange{.map = offered->id,",
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "                                        .arena = chosen.arena,",
+   "replace": "                                        .arena = chosen.id,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: expeditions: a room's map*",
    "expect": "pvp-exp-room-leg"
@@ -6972,7 +6972,7 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/match_main.cpp",
-   "find": "    const std::size_t arena = leg->arena;",
+   "find": "    const std::size_t arena = first.arena;",
    "replace": "    const std::size_t arena = 0;",
    "target": "gyo_object_fps_pvp-match",
    "command": [
@@ -7034,11 +7034,24 @@
     "safehouse-phase1-declaration 1.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (!offered) {\n            error = expeditions + \"expeditions.json: no expedition is offered",
-   "replace": "        if (false) {\n            error = expeditions + \"expeditions.json: no expedition is offered",
+   "find": "    if (!offered) {\n        error = root + \"/expeditions/expeditions.json: no expedition is offered",
+   "replace": "    if (false) {\n        error = root + \"/expeditions/expeditions.json: no expedition is offered",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: expeditions: content with two*",
    "expect": "no expedition is offered"
+  },
+  {
+   "id": "pvp-exp-mode-skipped",
+   "what": "a mode no expedition is offered to is a room's mode (with no map to choose)",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                if (!choice.expeditions.empty()) list.push_back(std::move(choice));",
+   "replace": "                list.push_back(std::move(choice));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: expeditions: a mode no expedition*",
+   "expect": "pvp-exp-mode-skipped|test case CRASHED"
   }
  ]
 }

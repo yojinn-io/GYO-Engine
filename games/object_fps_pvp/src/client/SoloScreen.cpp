@@ -36,18 +36,18 @@ struct SoloRoomState final {
 };
 void HashValue(K::Hasher&, const SoloRoomState&) {}
 
-std::string MapText(const SoloRoomState& state) { return "マップ: " + state.mode.maps[state.map].name; }
+std::string MapLine(const SoloRoomState& state) { return "マップ: " + state.mode.expeditions[state.map].name; }
 
 K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<SoloRoomState> state, K::ResMut<ScreenRequest> request,
                                 K::Query<K::Write<Ui::UiBindings>> bindings) {
     for (const Ui::UiAction* action : actions.Read()) {
         SoloRoomState& room = *state;
         if (action->action == "pvp.map") {
-            room.map = (room.map + 1) % room.mode.maps.size();
-            if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) root->Set("map", MapText(room));
+            room.map = (room.map + 1) % room.mode.expeditions.size();
+            if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) root->Set("map", MapLine(room));
         } else if (action->action == "pvp.start") {
-            const MapChoice& chosen = room.mode.maps[room.map];
-            request->next = ScreenChange{.screen = Screen::SoloGame, .map = chosen.arena, .mode = chosen.mode, .expedition = chosen.id};
+            const ExpeditionChoice& chosen = room.mode.expeditions[room.map];
+            request->next = ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, .mode = chosen.mode, .expedition = chosen.id};
         } else if (action->action == "pvp.back") {
             request->next = ScreenChange{.screen = Screen::Menu};
         }
@@ -117,8 +117,8 @@ void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::
     r.AddSystem<&SoloRoomActions>(InScreenUpdate("object_fps_pvp.SoloRoomActions"));
     SoloRoomState state{modes.front(), 0};
     // Back from a game: the expedition it played.
-    for (std::size_t i = 0; i < state.mode.maps.size(); ++i) {
-        if (state.mode.maps[i].id == change.expedition) state.map = i;
+    for (std::size_t i = 0; i < state.mode.expeditions.size(); ++i) {
+        if (state.mode.expeditions[i].id == change.expedition) state.map = i;
     }
     setup.Prepare([status = change.status, path = SoloSavePath(dataDirectory), state](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         Ui::UiBindings bindings;
@@ -129,7 +129,7 @@ void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::
         members.items.push_back(std::move(self));
         bindings.Set("members", std::move(members));
         bindings.Set("mode", "モード: " + state.mode.name + "（固定）");
-        bindings.Set("map", MapText(state));
+        bindings.Set("map", MapLine(state));
         bindings.Set("record", RecordText(ReadSoloSave(path)));
         bindings.Set("status", status.empty() ? std::string(kRoomInvitation) : status);
         w.SetResource(state);

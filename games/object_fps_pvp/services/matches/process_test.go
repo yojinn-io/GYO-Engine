@@ -130,7 +130,7 @@ func TestTheRealMatchRefusesAnExpeditionItCannotPlay(t *testing.T) {
 		says      string
 	}{
 		{[]string{"--expedition", "no_such_trip"}, "no installed expedition has the id 'no_such_trip'"},
-		{[]string{"--expedition", "pvp_corners_v1", "--mode", "sandbox"}, "does not play the first leg of expedition 'pvp_corners_v1'"},
+		{[]string{"--expedition", "pvp_corners_v1", "--mode", "sandbox"}, "a room of mode 'sandbox' is not offered expedition 'pvp_corners_v1'"},
 	} {
 		command := exec.Command(executable, append([]string{"--content", content, "--port", "47815"}, c.arguments...)...)
 		output, err := command.CombinedOutput()

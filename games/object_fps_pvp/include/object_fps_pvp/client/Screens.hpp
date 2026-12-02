@@ -52,7 +52,7 @@ struct ScreenChange final {
     std::uint64_t room = 0;
     // SoloGame, MultiGame: the arena played, by its id (the leg of the room's expedition); empty, or one this Client
     // does not have: the Client's own (ClientOptions::arena; a Match then says which it plays).
-    std::string map{};
+    std::string arena{};
     // SoloGame, MultiGame: the mode played, by its id (the leg's, or else the room's mode); empty, or one this Client
     // does not have: the Client's own (ClientOptions::mode; a Match then says which it plays).
     std::string mode{};
@@ -117,9 +117,9 @@ struct ClientStart final {
 // The settings in force (a Resource of every Frame World, carried from screen to screen; ClientStart's first).
 inline void HashValue(GYO::Kernel::Hasher&, const ClientSettings&) {}
 
-// A map a room can choose: an installed expedition (world::ExpeditionContent), its id and the name the player reads;
-// its first leg, played in a room of the mode that offers it (world::GameContent::FirstLeg), by id.
-struct MapChoice final {
+// What a room can choose as its map: an installed expedition (world::ExpeditionContent), its id and the name the
+// player reads; its first leg played in a room of the mode that offers it (world::GameContent::Leg), by id.
+struct ExpeditionChoice final {
     std::string id;
     std::string name;
     std::string arena;
@@ -127,11 +127,11 @@ struct MapChoice final {
 };
 
 // A mode a room can be made with: an installed mode (world::ModeContent), its id, the name the player reads and the
-// installed expeditions a room of it can choose (world::GameContent::Offers).
+// installed expeditions a room of it can choose (world::GameContent::Offers), never none.
 struct ModeChoice final {
     std::string id;
     std::string name;
-    std::vector<MapChoice> maps;
+    std::vector<ExpeditionChoice> expeditions;
 };
 
 // The Gateway's screens' words (GatewayScreen.cpp): what the player reads for a call that went wrong (gateway: its
@@ -139,10 +139,10 @@ struct ModeChoice final {
 [[nodiscard]] std::string GatewayErrorText(const GatewayResult& result, const std::string& gateway);
 [[nodiscard]] std::string ModeText(const std::vector<ModeChoice>& modes, std::string_view mode);
 // A room's map (an expedition's id): the installed expedition's name; one this Client does not have, its id.
-[[nodiscard]] std::string MapText(const std::vector<ModeChoice>& modes, std::string_view map);
-// A room's map played in a room of a mode: the game screen's arena, mode and expedition (an expedition this Client does
-// not have: its id as the arena, the room's mode: the Match says which it plays).
-[[nodiscard]] ScreenChange GameOf(const std::vector<ModeChoice>& modes, std::string_view mode, std::string_view map);
+[[nodiscard]] std::string ExpeditionName(const std::vector<ModeChoice>& modes, std::string_view expedition);
+// A room's map in a room of its mode: the choice offered (an expedition this Client does not offer to that mode: its
+// id for its name, no arena and the room's mode: the Match says what it plays).
+[[nodiscard]] ExpeditionChoice ChoiceOf(const std::vector<ModeChoice>& modes, std::string_view mode, std::string_view expedition);
 // What the player reads for a player (display-name declaration 5.3): the name they signed in with, or "Player <userId>"
 // when they have none. The room and the game's overhead labels show the same words.
 [[nodiscard]] std::string PlayerLabel(std::uint64_t userId, std::string_view name);

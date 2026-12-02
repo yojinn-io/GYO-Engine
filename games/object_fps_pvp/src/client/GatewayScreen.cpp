@@ -48,11 +48,11 @@ std::string ModeText(const std::vector<ModeChoice>& modes, const std::string_vie
 
 namespace {
 
-const MapChoice* FindMap(const std::vector<ModeChoice>& modes, const std::string_view mode, const std::string_view map) {
+const ExpeditionChoice* FindChoice(const std::vector<ModeChoice>& modes, const std::string_view mode, const std::string_view expedition) {
     for (const ModeChoice& choice : modes) {
         if (choice.id != mode) continue;
-        for (const MapChoice& offered : choice.maps) {
-            if (offered.id == map) return &offered;
+        for (const ExpeditionChoice& offered : choice.expeditions) {
+            if (offered.id == expedition) return &offered;
         }
     }
     return nullptr;
@@ -60,18 +60,18 @@ const MapChoice* FindMap(const std::vector<ModeChoice>& modes, const std::string
 
 } // namespace
 
-std::string MapText(const std::vector<ModeChoice>& modes, const std::string_view map) {
+std::string ExpeditionName(const std::vector<ModeChoice>& modes, const std::string_view expedition) {
     for (const ModeChoice& choice : modes) {
-        for (const MapChoice& offered : choice.maps) {
-            if (offered.id == map) return offered.name;
+        for (const ExpeditionChoice& offered : choice.expeditions) {
+            if (offered.id == expedition) return offered.name;
         }
     }
-    return std::string(map);
+    return std::string(expedition);
 }
 
-ScreenChange GameOf(const std::vector<ModeChoice>& modes, const std::string_view mode, const std::string_view map) {
-    if (const MapChoice* offered = FindMap(modes, mode, map)) return ScreenChange{.map = offered->arena, .mode = offered->mode, .expedition = offered->id};
-    return ScreenChange{.map = std::string(map), .mode = std::string(mode), .expedition = std::string(map)};
+ExpeditionChoice ChoiceOf(const std::vector<ModeChoice>& modes, const std::string_view mode, const std::string_view expedition) {
+    if (const ExpeditionChoice* offered = FindChoice(modes, mode, expedition)) return *offered;
+    return ExpeditionChoice{std::string(expedition), std::string(expedition), {}, std::string(mode)};
 }
 
 std::string PlayerLabel(const std::uint64_t userId, const std::string_view name) {
