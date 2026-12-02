@@ -1,0 +1,258 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the timeline Module (docs/architecture/target/v2/timeline.zh-Hant.md; ids tl- the library, tc- the gyo.timeline Data Contract), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/timeline/mutations.json --build-dir <build dir>. The crossing rule's mutants are the model Module's ma-events-* (their find is in engine/math/scalar/Keyframes.hpp, shared). Not added (with the reason): the checks of finite values and of empty kinds, bindings and assets (each a line of the same rule as a mutant here, rule 1); the Bool and String branches of Linear and Smooth (Validate refuses them, unreachable); the quaternion's shortest path (Math::Slerp's, guarded by the math tests).",
+ "mutants": [
+  {
+   "id": "tl-keys-not-increasing",
+   "what": "BadKeys: equal or decreasing key times are accepted",
+   "guards": [
+    "timeline 第 2.2 節",
+    "cutscene-declaration 判定 timeline-core"
+   ],
+   "file": "engine/modules/timeline/src/Timeline.cpp",
+   "find": " || (i > 0 && !(keys.times[i - 1] < t))",
+   "replace": "",
+   "target": "gyo_timeline_tests",
+   "cases": "*refuses keys that are empty*",
+   "expect": "BadKeys"
+  },
+  {
+   "id": "tl-interp-last-key",
+   "what": "BadInterp: the last key's interpolation, never used, is not checked",
+   "guards": [
+    "timeline 第 2.2 節"
+   ],
+   "file": "engine/modules/timeline/src/Timeline.cpp",
+   "find": "for (std::size_t i = 0; i < keys.interps.size(); ++i) {",
+   "replace": "for (std::size_t i = 0; i + 1 < keys.interps.size(); ++i) {",
+   "target": "gyo_timeline_tests",
+   "cases": "*refuses an interpolation the value type does not take*",
+   "expect": "CodeOf\\(Data\\(1\\.0F, \\{CurveTrack\\(last\\)\\}\\)\\)"
+  },
+  {
+   "id": "tl-segment-reversed",
+   "what": "BadSegment: a segment that ends before it starts is accepted",
+   "guards": [
+    "timeline 第 2.2 節"
+   ],
+   "file": "engine/modules/timeline/src/Timeline.cpp",
+   "find": "s.end < s.start || ",
+   "replace": "",
+   "target": "gyo_timeline_tests",
+   "cases": "*refuses a segment that is not finite*",
+   "expect": "BadSegment"
+  },
+  {
+   "id": "tl-marker-order",
+   "what": "BadMarker: markers out of order are accepted",
+   "guards": [
+    "timeline 第 2.2 節"
+   ],
+   "file": "engine/modules/timeline/src/Timeline.cpp",
+   "find": " || (i > 0 && t < data.markers[i - 1].time)",
+   "replace": "",
+   "target": "gyo_timeline_tests",
+   "cases": "*refuses markers outside the duration*",
+   "expect": "MarkersAt\\(\\{0\\.5F, 0\\.4F\\}\\)"
+  },
+  {
+   "id": "tl-step-as-linear",
+   "what": "Interp::Step moves linearly to the next key instead of holding",
+   "guards": [
+    "timeline 第 2.3 節",
+    "cutscene-declaration 判定 timeline-core"
+   ],
+   "file": "engine/modules/timeline/src/Sample.cpp",
+   "find": "    case Interp::Step: return from;\n",
+   "replace": "    case Interp::Step:\n",
+   "target": "gyo_timeline_tests",
+   "cases": "*Sample steps*",
+   "expect": "1\\.5F\\) == 10\\.0F"
+  },
+  {
+   "id": "tl-smooth-neighbour",
+   "what": "Smooth takes the earlier key itself as its neighbour before, not the key before it",
+   "guards": [
+    "timeline 第 2.3 節"
+   ],
+   "file": "engine/modules/timeline/src/Sample.cpp",
+   "find": "const std::size_t before = span.low == 0 ? span.low : span.low - 1;",
+   "replace": "const std::size_t before = span.low;",
+   "target": "gyo_timeline_tests",
+   "cases": "*Catmull-Rom on even keys*",
+   "expect": "1\\.453125F"
+  },
+  {
+   "id": "tl-segment-end-inclusive",
+   "what": "A segment still plays at its end",
+   "guards": [
+    "timeline 第 2.3 節"
+   ],
+   "file": "engine/modules/timeline/include/engine/timeline/Sample.hpp",
+   "find": "segment.start <= t && t < segment.end;",
+   "replace": "segment.start <= t && t <= segment.end;",
+   "target": "gyo_timeline_tests",
+   "cases": "*segments play from their start*",
+   "expect": "Plays\\(segment, 3\\.0F\\)"
+  },
+  {
+   "id": "tl-finished-twice",
+   "what": "Advance reports finished again on every call that stays at the end",
+   "guards": [
+    "timeline 第 2.4 節"
+   ],
+   "file": "engine/modules/timeline/src/Playhead.cpp",
+   "find": "playhead.speed != 0.0F && !playhead.finished &&",
+   "replace": "playhead.speed != 0.0F &&",
+   "target": "gyo_timeline_tests",
+   "cases": "*reports the end once*",
+   "expect": "CHECK_FALSE\\( step\\.finished \\)"
+  },
+  {
+   "id": "tl-paused-moves",
+   "what": "A paused playhead moves",
+   "guards": [
+    "timeline 第 2.4 節"
+   ],
+   "file": "engine/modules/timeline/src/Playhead.cpp",
+   "find": "    if (playhead.paused) return step;\n",
+   "replace": "",
+   "target": "gyo_timeline_tests",
+   "cases": "*does not move a paused playhead*",
+   "expect": "playhead\\.time == 0\\.0F"
+  },
+  {
+   "id": "tl-loop-clamped",
+   "what": "A looping timeline's time is held at its ends instead of going round",
+   "guards": [
+    "timeline 第 2.4 節"
+   ],
+   "file": "engine/modules/timeline/src/Playhead.cpp",
+   "find": "    if (timeline.WrapMode() == Wrap::Clamp) return Math::Clamp(t, 0.0F, timeline.Duration());\n",
+   "replace": "    return Math::Clamp(t, 0.0F, timeline.Duration());\n",
+   "target": "gyo_timeline_tests",
+   "cases": "*on a loop goes round*",
+   "expect": "playhead\\.time == 0\\.25F"
+  },
+  {
+   "id": "tl-seek-silent-reports",
+   "what": "Seek reports the markers on the way when asked to be silent",
+   "guards": [
+    "timeline 第 2.4 節",
+    "cutscene-declaration 判定 timeline-core"
+   ],
+   "file": "engine/modules/timeline/src/Playhead.cpp",
+   "find": "    if (crossing == Crossing::Report) {",
+   "replace": "    if (crossing != Crossing::Silent || true) {",
+   "target": "gyo_timeline_tests",
+   "cases": "*Seek reports the markers on the way*",
+   "expect": "count == 0"
+  },
+  {
+   "id": "tl-seek-keeps-finished",
+   "what": "Seek keeps finished, so arriving at the end after a seek is not reported",
+   "guards": [
+    "timeline 第 2.4 節"
+   ],
+   "file": "engine/modules/timeline/src/Playhead.cpp",
+   "find": "    playhead.time = Place(timeline, t);\n    playhead.finished = false;\n",
+   "replace": "    playhead.time = Place(timeline, t);\n",
+   "target": "gyo_timeline_tests",
+   "cases": "*Seek reports the markers on the way*",
+   "expect": "CHECK_FALSE\\( playhead\\.finished \\)"
+  },
+  {
+   "id": "tl-skip-all-markers",
+   "what": "Skip reports every marker it passes, not only the onSkip ones",
+   "guards": [
+    "timeline 第 2.4 節",
+    "cutscene-declaration 判定 timeline-core"
+   ],
+   "file": "engine/modules/timeline/src/Playhead.cpp",
+   "find": "if (markers[crossed[i]].onSkip) crossed[kept++] = crossed[i];",
+   "replace": "crossed[kept++] = crossed[i];",
+   "target": "gyo_timeline_tests",
+   "cases": "*Skip goes to the end*",
+   "expect": "std::vector<std::uint32_t>\\{2, 4\\}"
+  },
+  {
+   "id": "tl-skip-backward-end",
+   "what": "Skip goes to the duration even when the playhead moves backward",
+   "guards": [
+    "timeline 第 2.4 節"
+   ],
+   "file": "engine/modules/timeline/src/Playhead.cpp",
+   "find": "    return speed < 0.0F ? 0.0F : timeline.Duration();",
+   "replace": "    return timeline.Duration();",
+   "target": "gyo_timeline_tests",
+   "cases": "*Skip backward goes to 0*",
+   "expect": "playhead\\.time == 0\\.0F"
+  },
+  {
+   "id": "tc-unknown-field-accepted",
+   "what": "A field the contract does not have is read past",
+   "guards": [
+    "timeline 第 3 節",
+    "timeline TL-2"
+   ],
+   "file": "engine/modules/timeline/src/TimelineCodec.cpp",
+   "find": "        if (!known) return Broken(\"a field the contract does not have\", Field(path, member.key));\n",
+   "replace": "",
+   "target": "gyo_timeline_contract_tests",
+   "cases": "*refuses a missing*",
+   "expect": "PointerOf\\(Document\\(\\\"\\[\\]\\\", \\\"\\[\\]\\\", R\\\"\\(,\\\"extra\\\":1\\)\\\"\\)\\)"
+  },
+  {
+   "id": "tc-version-unchecked",
+   "what": "A document of another version is read as version 1",
+   "guards": [
+    "timeline 第 3 節"
+   ],
+   "file": "engine/modules/timeline/src/TimelineCodec.cpp",
+   "find": " || !version || *version != kVersion",
+   "replace": "",
+   "target": "gyo_timeline_contract_tests",
+   "cases": "*another schema or version*",
+   "expect": "version\\\":2"
+  },
+  {
+   "id": "tc-default-interp-linear",
+   "what": "A key without interp is Linear for every type (a Bool or String key then breaks Validate)",
+   "guards": [
+    "timeline 第 3 節"
+   ],
+   "file": "engine/modules/timeline/src/TimelineCodec.cpp",
+   "find": "return std::is_same_v<T, bool> || std::is_same_v<T, std::string> ? Interp::Step : Interp::Linear;",
+   "replace": "return Interp::Linear;",
+   "target": "gyo_timeline_contract_tests",
+   "cases": "*reads the example*",
+   "expect": "REQUIRE\\( parsed \\)"
+  },
+  {
+   "id": "tc-curve-and-segments",
+   "what": "A curve track that also has segments is read (the segments ignored)",
+   "guards": [
+    "timeline 第 3 節"
+   ],
+   "file": "engine/modules/timeline/src/TimelineCodec.cpp",
+   "find": "{\"kind\", \"binding\", \"type\", \"keys\"}, {})",
+   "replace": "{\"kind\", \"binding\", \"type\", \"keys\"}, {\"segments\"})",
+   "target": "gyo_timeline_contract_tests",
+   "cases": "*refuses a missing*",
+   "expect": "/tracks/0/segments\\\""
+  },
+  {
+   "id": "tc-serialize-on-skip",
+   "what": "Serialize writes every marker's on_skip as false",
+   "guards": [
+    "timeline 第 3 節"
+   ],
+   "file": "engine/modules/timeline/src/TimelineCodec.cpp",
+   "find": "        writer.Bool(marker.onSkip);",
+   "replace": "        writer.Bool(false);",
+   "target": "gyo_timeline_contract_tests",
+   "cases": "*writes a document that reads back*",
+   "expect": "b\\.markers\\[1\\]\\.onSkip"
+  }
+ ]
+}
