@@ -1,6 +1,6 @@
 # 網路 Module（`engine/modules/net`）
 
-更新：2026-11-22（新頁，`v8-arch-gyo2-net-module` 第 1 步前半 1a：傳輸層）；2026-11-23（第 3 步後半 3b：對時、W-8；新增第 10 節，第 9 節拿掉 3a 的暫時做法，NT-1、NT-4 補 3b）；2026-11-23（第 3 步前半 3a：輸入、重連、CCR-8；新增第 9 節，第 3、7、8 節補，NT-1、NT-3、NT-10 補 3a）；2026-11-23（第 2 步：元件的複製、伺服器訊息、`OnServer()`／`OnClient()`、World 世代；新增第 8 節，第 7 節補登記的東西，NT-1、NT-3、NT-8、NT-9、NT-10 補第 2 步）；2026-11-22（第 1 步後半 1b：握手、存活、登記單位、Peer 實體、套用點；第 1、2 節改寫，第 3 節補握手的種類與 payload，新增第 6、7 節，NT-1、NT-6、NT-7、NT-8、NT-10 補 1b）。由來：[事前宣告](net-module-declaration.zh-Hant.md)（修訂 2，2026-11-22 動工前核准「照建議，全部核准」）D-2、D-3、D-12、第 8 節 G-2、第 12 節。**Design Invariants 與 Replacement Criteria 是草稿，最終文字在合併前核准定稿。**本頁照 1a、1b、第 2 步、3a、3b 的實作寫。；2026-11-23（PR-1 合併前設計審查的修正：B1、B2、S1～S4、小事 1～7，dev_log review_fixes）；2026-11-30（`v8-arch-gyo2-net-relationship`：關係的複製與一則＝一次 commit，新增第 15 節，NT-1、NT-8、NT-9 補句、NT-11 新增，RC-NT10～13；[事前宣告](net-relationship-declaration.zh-Hant.md)修訂 8，使用者 2026-11-30 動工前核准；**實作，最終文字在合併前核准定稿**）
+更新：2026-11-22（新頁，`v8-arch-gyo2-net-module` 第 1 步前半 1a：傳輸層）；2026-11-23（第 3 步後半 3b：對時、W-8；新增第 10 節，第 9 節拿掉 3a 的暫時做法，NT-1、NT-4 補 3b）；2026-11-23（第 3 步前半 3a：輸入、重連、CCR-8；新增第 9 節，第 3、7、8 節補，NT-1、NT-3、NT-10 補 3a）；2026-11-23（第 2 步：元件的複製、伺服器訊息、`OnServer()`／`OnClient()`、World 世代；新增第 8 節，第 7 節補登記的東西，NT-1、NT-3、NT-8、NT-9、NT-10 補第 2 步）；2026-11-22（第 1 步後半 1b：握手、存活、登記單位、Peer 實體、套用點；第 1、2 節改寫，第 3 節補握手的種類與 payload，新增第 6、7 節，NT-1、NT-6、NT-7、NT-8、NT-10 補 1b）。由來：[事前宣告](net-module-declaration.zh-Hant.md)（修訂 2，2026-11-22 動工前核准「照建議，全部核准」）D-2、D-3、D-12、第 8 節 G-2、第 12 節。**Design Invariants 與 Replacement Criteria 是草稿，最終文字在合併前核准定稿。**本頁照 1a、1b、第 2 步、3a、3b 的實作寫。；2026-11-23（PR-1 合併前設計審查的修正：B1、B2、S1～S4、小事 1～7，dev_log review_fixes）；2026-11-30（`v8-arch-gyo2-net-relationship`：關係的複製與一則＝一次 commit，新增第 15 節，NT-1、NT-8、NT-9 補句、NT-11 新增，RC-NT10～13；[事前宣告](net-relationship-declaration.zh-Hant.md)修訂 8，使用者 2026-11-30 動工前核准；**實作，最終文字在合併前核准定稿**）；2026-12-03（`v8-arch-gyo2-i4-net` 第 1 步：`PeerVisibility` 三態、跟隨中的實體也能藏，第 14、15 節、NT-1、NT-11 (2) 補；第 2 步：新實體的上限 `SpawnBytesPerTick`，第 14 節、NT-1 補；[事前宣告](i4-net-declaration.zh-Hant.md)修訂 1，使用者 2026-12-02 動工前核准；**實作，最終文字在合併前核准定稿**）
 
 Owner：架構。程式：`engine/modules/net/`（`GYO::Engine::Net`，target `GYO::Net`，登記單位 `NetModule`）。行為測試：`tests/common/net/`（ctest `net.header`、`net.connection`、`net.transport`、`net.link`、`net.handshake`、`net.liveness`、`net.module`、`net.replication`、`net.scenario`、`net.input`、`net.reconnect`、`net.clock`、`net.relationship`，標籤 `cpu`；負向編譯樣本 `net.relationship_compile_fail`，configure 時）；突變清單 [`scripts/net_mutations.json`](scripts/net_mutations.json)（`nt-`、`nr-`）。
 
@@ -388,7 +388,10 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 
 - **相關性不是視線**：`PeerVisibility` 是「伺服器要不要把一個實體送給這個 Client」，規則由作者定（距離、隊伍、開打前）；Engine 不做視線剔除（bevy_replicon、lightyear、Unity Netcode 都沒有）。關係來源的「跟隨」見第 15 節。
 - **每個 Peer 一份可見性**：Peer 實體上的 `PeerVisibility`（伺服器）。規則由作者給：作者的 System 每 tick 照自己的規則填它，形狀照 replicon 的 `ClientVisibility`（伺服器每個 client 一份、由產品填）。
-  - `everything`（預設 true＝看得到全部）、`entities`（看得到的實體，遞增）、`Show`／`Hide`、`Sees`。
+  - 每個實體對一個 Peer 有三態（I4-net N1，[宣告](i4-net-declaration.zh-Hant.md)第 4 節）：**給看**（`Show(e)`，在 `entities`）、**沒寫**（兩個都沒呼叫）、**藏起**（`Hide(e)`，在 `hidden`）。後呼叫的贏；`entities` 與 `hidden` 各自遞增、不會同時有同一個實體。
+  - `everything`（預設 true）：真＝沒寫的也看得到；假＝只看得到給看的。藏起的在兩種模式都看不到。
+  - `Sees(e)`＝不藏起，而且（`everything` 或給看）；`Hides(e)`＝藏起。沒有「回到沒寫」的動詞（作者每 tick 新建一份時用不到；要的話直接改欄位）。
+  - 跟隨中的實體只讀藏起（第 15 節）：給看不讓它比持有者先到，藏起讓它和跟隨它的實體都不送。
   - 沒有 `PeerVisibility` 的 Peer 看得到全部（第 4 步以前的行為）。
 - **元件範圍（私人資料，C-VIS2）**：`Replicate<T>(名字, codec, {.privateComponent = true})` 的元件只送給 `PeerVisibility::ShowPrivate<T>(entity)` 的 Peer（replicon 的可見性範圍到元件）。其他 Peer 看得到實體也收不到這個元件。
 - **失去可見＝對那個 Peer 刪除**（只用 `WhileVisible`，replicon 的 `ScopeLifetime::WhileVisible`）：結構更新送刪除；再看到時是生成，用同一個編號整份送。Client 端：K1、K2 生成、刪除；K3 寫 `Entered`／`Exited`（第 13 節）。放好的實體（`Placed`）例外，見下一條。
@@ -406,14 +409,22 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
   - 放不下的累積起來（`PeerLedger::waiting`），送出後歸零；實體對這個 Peer 刪除、整份隨結構送出、或 Client 要求重送全部（Resync）時也歸零（PR-2 設計審查 M1）。
   - 值訊息照舊分則（一則約 1100 bytes）。
   - 退掉的：replicon 的 `priority × (tick − 上次確認的 tick) ≥ 1`。它限的是送的頻率，不是「一個 tick 放不下時分到後面」。
+- **新實體的上限（I4-net N2，[宣告](i4-net-declaration.zh-Hant.md)第 5 節）**：`NetEntry::SpawnBytesPerTick(bytes)`（預設 0＝不限）給每個 Peer 每 tick「新開始送」的位元組上限，和值的預算分開（通道與意思不同）。
+  - 算的是結構更新裡的生成（`StructureOp::Spawn`，實體整份）。附上（`Placed`）、替換、改結構、刪除、藏起不算；Resync 與剛連上時全部是生成，照上限攤開。
+  - 選法照值的預算：分數＝累積的優先度（`PeerLedger::spawnWaiting`）＋`NetPriority::weight`，由高到低、同分照編號，第一個一定放。選一個實體時，連它的關係指著的新實體一起選、一起算位元組（目標不落在來源後面，#393 第 6.4 節）。
+  - 已在 Client 的實體這一 tick 的關係指著的新實體（和它們指著的新實體）不受上限、先算進用掉的位元組（Q3 A：否則已在的實體會被刪又生成）。所以那一 tick 可能超過上限。
+  - 沒選上的當成這一 tick 看不到（`PeerVisibility` 的藏起），再算一次有效可見性；跟隨它的、指著它的照原本的規則等它。和 Peer、實體的先後無關。
+  - 不加 wire、協議版本與雜湊不變。計數：`PeerLedger::spawnsDeferred`（每個實體每 tick 一次）、`longestSpawnWait`、`spawnWaitedTicks`；送出、或不再是候選（伺服器刪了、作者藏了、看不到了）就從 `spawnWaiting` 拿掉。
+  - 和別家：replicon 的優先度只管改值（`server.rs:1326-1327`）、lightyear 在傳輸層用位元組的 token bucket 管全部（`priority_manager.rs:21-22`）、Unity 的新物件與更新共用一份每包的位元組預算（`GhostSendSystem.cs:200`）；三家都沒有單獨的「新實體上限」，這裡照值的預算的做法另立一份（使用者 Q2 A：位元組）。
+  - 範圍的限界：沒有每個 Peer 各自的上限（值的預算也沒有）；可靠通道被拒（S3）時，這一 tick 的選擇照樣更新累積的優先度。
 - **延後的實體告訴 Client**：值訊息的第 0 則在 Resource 之後多一段（`u16` 個數＋實體編號），其他則的個數是 0（每則多 2 bytes）。K3 對它們寫 `RollbackInbox::NotSent(entity, tick)`：在這個 C 不比對、不推成「沒變」（回滾 R-8 的第三態）；K1、K2 只是晚點收到。
-- **計數**：`PeerLedger::valuesDeferred`、`waitedTicks`、`longestWait`；`NetReplicaState::inboxNotSent`。
+- **計數**：`PeerLedger::valuesDeferred`、`waitedTicks`、`longestWait`；`NetReplicaState::inboxNotSent`。新實體的上限延後的實體不在 Client 上，K3 不對它寫 `NotSent`；到的那一刻寫 `Entered`。
 - **範圍的限界**：
   - 〔PR-2 設計審查 M6〕有了可見性之後，伺服器訊息（事件）可能指向這個 Peer 看不到、Client 上不存在的實體；G-5 (3)「事件交出時實體已存在」只在看得到全部時成立。事件的收件者與內容由作者決定（`ServerMessage` 的 recipient）。
   - 〔PR-2 設計審查 M8〕延後清單（每筆 8 bytes）只放在第 0 則，不算進預算。大量延後時第 0 則變大、可能分片，整則遺失的機會變高，確認點較常停。有點名的情境延後超過約 100 個實體時再看（例如改成「這個 tick 全部沒帶」）。
   - 頻寬判定的情境是合成的（見 dev_log）。
 - **頻寬判定**（閘口 2 的 2.3，事前宣告；使用者選 (b) ≤ 512 kbps）：`net.bandwidth`（ctest 的 `cpu` 標籤，算位元組、不計時）。數字見 dev_log 2026-11-23 step5。
-- **守衛**：`net.placed`（附上、`MissingTarget`、`Detach`、`Retain`、附上時對齊、看得到與藏起時的刪除）、`net.k3` 的「a Placed entity is attached without an entry…」（兩種規則都過 G-10）；G-11（`net.visibility`，PR-2 設計審查加「整份重送」的不變元件；`net.visibility` 的私人元件不再顯示一案；`net.k3` 的 NotSent 一案）、頻寬判定；突變 `nt-vis-*`、`nt-private-*`、`nt-budget-ignored`、`nt-budget-first-not-sent`、`nt-priority-not-accumulated`、`nt-priority-weight-ignored`、`nt-deferred-not-notsent`。G-11 另有：私人元件以實體為單位（E2 帶不給人看的 `Secret`）、沒有 `PeerVisibility` 的 Peer（第三個 Client）收不到私人元件；`net.k3` 另有：預算比一個實體小時每 tick 仍送一個、權重大的等得少。
+- **守衛**：`net.placed`（附上、`MissingTarget`、`Detach`、`Retain`、附上時對齊、看得到與藏起時的刪除）、`net.k3` 的「a Placed entity is attached without an entry…」（兩種規則都過 G-10）；G-11（`net.visibility`，PR-2 設計審查加「整份重送」的不變元件；`net.visibility` 的私人元件不再顯示一案；`net.k3` 的 NotSent 一案）、頻寬判定；新實體的上限：`net.spawn_budget`（`[ns-*]`，含有上限的守恆）；突變 `ns-*`。突變 `nt-vis-*`、`nr-hide-everything-ignored`、`nr-hide-keeps-shown`、`nt-private-*`、`nt-budget-ignored`、`nt-budget-first-not-sent`、`nt-priority-not-accumulated`、`nt-priority-weight-ignored`、`nt-deferred-not-notsent`。G-11 另有：私人元件以實體為單位（E2 帶不給人看的 `Secret`）、沒有 `PeerVisibility` 的 Peer（第三個 Client）收不到私人元件；`net.k3` 另有：預算比一個實體小時每 tick 仍送一個、權重大的等得少。
 
 ## 15. 關係的複製（`v8-arch-gyo2-net-relationship`）
 
@@ -424,7 +435,7 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
   - 關係來源只走結構更新；值的訊息裡出現關係來源＝`Malformed`。
 - **伺服器**：
   - 來源的改值走結構更新（帳本 `LedgerEntity::relationshipStamp`；來源格的變更戳記比它新就重送那個實體的結構），不走值的訊息。
-  - **有效可見性**（所有讀可見性的地方，含帳本迴圈的 `Placed` 分支）：沒有跟隨的關係 → 自己的 `PeerVisibility`；有 → 沿跟隨的關係往上走到根，每個根都要看得到、而且在那個 Client 存在（Q-A1 (i)：自己在 `entities` 裡不算）。跟隨的關係成環時，環上與掛在環上的實體照自己的可見性（`PeerLedger::followCycles`：一個環第一次被看到的那一 tick 加一）。私人元件照自己的 `ShowPrivate`；私人的關係沒對這個 Peer 顯示時不算跟隨（照自己的可見性）。
+  - **有效可見性**（所有讀可見性的地方，含帳本迴圈的 `Placed` 分支）：沒有跟隨的關係 → 自己的 `PeerVisibility`；有 → 沿跟隨的關係往上走到根，每個根都要看得到、而且在那個 Client 存在（Q-A1 (i)：自己在 `entities` 裡不算），而且自己沒被 `PeerVisibility` 藏起（I4-net N1：兩種模式都算；只往收緊的方向，給看照舊不覆蓋跟隨）。藏起的跟隨實體照失去可見處理：一般實體刪除，`Placed` 藏起（`WhenHidden`）；跟隨它的實體因為根不在 Client 也不送，指著它的不跟隨的來源照 `whenTargetAbsent` 扣下。跟隨的關係成環時，環上與掛在環上的實體照自己的可見性（`PeerLedger::followCycles`：一個環第一次被看到的那一 tick 加一）。私人元件照自己的 `ShowPrivate`；私人的關係沒對這個 Peer 顯示時不算跟隨（照自己的可見性）。
   - **目標在那個 Client 存在**＝伺服器上活著的 `Placed`，或目標的有效可見性為真、而且這個 Peer 會收到它一個不是關係來源的複製元件（私人元件已濾掉、扣下已算進去）。不遞迴到只有關係來源的實體（RC-NT10）。不存在時照 `whenTargetAbsent` 扣下（`PeerLedger::relationshipsWithheld`／`componentsWithheld`：上一 tick 沒扣、這一 tick 扣的那一刻加一，含這一 tick 才出現就扣下的）。結果是最大不動點：先當每個實體整份都送，規則拿掉的拿掉到不再變為止，和實體的先後無關（關係可以互指）。
   - **每個編號一個 tick 只送一個淨結果**：生成（`Placed` 是附上）、刪除（`Placed` 看不到時是藏起）、改了、**替換**（5：Client 的 `Placed` 那份刪掉，同號的一般實體整份生成）。先生再刪不送；刪生刪只送刪除；`Placed` 實體失去 `Placed`、或刪掉後同號再生成一般實體，而這一 tick 看得到 → 一條替換（`kNetProtocolVersion` 5）。同號再放成 `Placed`（拿掉又放回）是延續：照 `Placed` 附上或改了，Client 留著自己那份（`Placed` 的編號就是身分）。
   - 協議雜湊：複製的關係來源那一段寫成 `c:名字:版本:rel=<目標側名字>,<detach|despawn>,<many|one>;`；跟隨與扣下不收；沒有關係的登記照舊（前綴 `/3`）。
@@ -451,7 +462,7 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 **草稿**（宣告第 12 節）。最終文字在合併前核准定稿。守衛欄寫 1a 已有的；綁實作方式的守衛（`gyo_expect_links` 等）在 scenario「伺服器＋兩個 Client」通過之後立（AGENTS §3「ガードを立てる時期」；宣告第 8 節）。
 
 <a id="nt-1"></a>
-**NT-1 職責。** 網路 Module 的職責是：(1) 連線（握手、存活、斷線理由）；(2) 傳輸（標頭、ack、通道、分片）；(3) 複製（登記、結構與值、確認、帳本、可見性與跟隨、關係）；(4) 輸入的收送與緩衝、入口；(5) 伺服器訊息的收送；(6) 對時的量測與給時間 Module 的輸入；(7) 丟棄的計數。不存判定資料的副本、不回滾、不認得 Player、不認得特定產品。1a 有 (2)、(7)；1b 有 (1)（握手、存活、斷線理由，第 6 節）；第 2 步有 (3) 的登記、結構與值、確認、帳本（可見性在第 5 步）與 (5)（第 8 節）；3a 有 (4) 的輸入的收送、緩衝、入口與 (1) 的重連（第 9 節）；3b 有 (6) 對時的量測與給時間 Module 的輸入（第 10 節）；Q8 (b) 在 (3) 加 Resource 的複製（第 12 節；實作，合併前核准定稿）；第 4 步在 (3) 加 K3 的寫法（第 13 節；實作，合併前核准定稿）；第 5 步在 (3) 加可見性、元件範圍、優先度（第 14 節；實作，合併前核准定稿）。守衛（第 5 步）：`net.visibility`、`net.bandwidth`、`net.k3` 的 NotSent 一案。守衛（第 4 步）：`net.k3` 三案；突變 `nt-k3-*`。守衛（Q8）：`net.resource`、`net.statesync`；突變 `nt-resource-*`。守衛（3b）：`net.clock` 兩案；突變 `nt-clock-*`。守衛：G-6（`net.input`）、G-9（`net.reconnect`）；突變 `nt-input-*`、`nt-held-fires-again`、`nt-reconnect-reuses-connection`、`nt-reconnect-ends-before-check`、`nt-reconnect-old-kept`。第 2 步的守衛：守衛：G-5（`net.replication`）、scenario（`net.scenario`）；突變 `nt-value-before-structure`、`nt-ledger-at-send`、`nt-empty-tick-not-sent`、`nt-ledger-not-advanced`、`nt-generation-unchecked`、`nt-removed-not-encoded`、`nt-resync-ignored`（`nt-k3-as-k2` 隨 NT-E5 拿掉在第 4 步退役，由 `nt-k3-as-k1` 接手）。1b 的守衛：G-3（`net.handshake`）、G-4（`net.liveness`）；突變 `nt-compare-*`、`nt-k1-compared`、`nt-challenge-unchecked`、`nt-admission-ignored`、`nt-request-min-size`、`nt-liveness-not-refreshed`、`nt-keepalive-with-data`、`nt-interrupt-at-threshold`、`nt-timeout-at-threshold`。
+**NT-1 職責。** 網路 Module 的職責是：(1) 連線（握手、存活、斷線理由）；(2) 傳輸（標頭、ack、通道、分片）；(3) 複製（登記、結構與值、確認、帳本、可見性與跟隨、關係）；(4) 輸入的收送與緩衝、入口；(5) 伺服器訊息的收送；(6) 對時的量測與給時間 Module 的輸入；(7) 丟棄的計數。不存判定資料的副本、不回滾、不認得 Player、不認得特定產品。1a 有 (2)、(7)；1b 有 (1)（握手、存活、斷線理由，第 6 節）；第 2 步有 (3) 的登記、結構與值、確認、帳本（可見性在第 5 步）與 (5)（第 8 節）；3a 有 (4) 的輸入的收送、緩衝、入口與 (1) 的重連（第 9 節）；3b 有 (6) 對時的量測與給時間 Module 的輸入（第 10 節）；Q8 (b) 在 (3) 加 Resource 的複製（第 12 節；實作，合併前核准定稿）；第 4 步在 (3) 加 K3 的寫法（第 13 節；實作，合併前核准定稿）；第 5 步在 (3) 加可見性、元件範圍、優先度（第 14 節；實作，合併前核准定稿）；I4-net 在 (3) 加可見性的藏起（三態，跟隨中的實體也讀；第 14、15 節；實作，合併前核准定稿），與新實體的上限（`SpawnBytesPerTick`；第 14 節），守衛 `net.relationship` 的 `[nr-hide-*]`、`net.visibility` 的 `[nt-vis-hide-everything]`、`[nt-vis-last-call-wins]`、`net.spawn_budget`，突變 `nr-hide-*`、`nr-show-keeps-hidden`、`ns-*`。守衛（第 5 步）：`net.visibility`、`net.bandwidth`、`net.k3` 的 NotSent 一案。守衛（第 4 步）：`net.k3` 三案；突變 `nt-k3-*`。守衛（Q8）：`net.resource`、`net.statesync`；突變 `nt-resource-*`。守衛（3b）：`net.clock` 兩案；突變 `nt-clock-*`。守衛：G-6（`net.input`）、G-9（`net.reconnect`）；突變 `nt-input-*`、`nt-held-fires-again`、`nt-reconnect-reuses-connection`、`nt-reconnect-ends-before-check`、`nt-reconnect-old-kept`。第 2 步的守衛：守衛：G-5（`net.replication`）、scenario（`net.scenario`）；突變 `nt-value-before-structure`、`nt-ledger-at-send`、`nt-empty-tick-not-sent`、`nt-ledger-not-advanced`、`nt-generation-unchecked`、`nt-removed-not-encoded`、`nt-resync-ignored`（`nt-k3-as-k2` 隨 NT-E5 拿掉在第 4 步退役，由 `nt-k3-as-k1` 接手）。1b 的守衛：G-3（`net.handshake`）、G-4（`net.liveness`）；突變 `nt-compare-*`、`nt-k1-compared`、`nt-challenge-unchecked`、`nt-admission-ignored`、`nt-request-min-size`、`nt-liveness-not-refreshed`、`nt-keepalive-with-data`、`nt-interrupt-at-threshold`、`nt-timeout-at-threshold`。
 
 <a id="nt-2"></a>
 **NT-2 一套內部協議。** Link 之上只有一種協議；Link 只有 bytes 與連線狀態。1a：`Link` 只有 `Send`、`Receive`；`UdpLink`、`MemoryLink` 換了上層不改（`net.transport` 用 `MemoryLink`、`net.link` 用 `UdpLink`，`Connection` 同一份）。
@@ -480,7 +491,7 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 <a id="nt-10"></a>
 **NT-10 每收件者的狀態在 Peer 實體。** 帳本、可見性、輸入緩衝；不進判定、可重建。第 5 步加 `PeerVisibility`（作者填的可見性）與帳本的優先度累積。1b：每條連線一個 `Peer` 實體（伺服器每個 Client 一個、Client 一個），連上時 spawn、斷了 despawn，帶連線識別、使用者 id、丟棄計數；第 2 步加帳本 `PeerLedger`（Client 有的實體與元件遮罩、確認過的戳記、未確認的值訊息；Q8 加每個複製的 Resource 確認過的戳記）；3a 加輸入緩衝 `PeerInput<T>` 與控制的實體 `PeerControls`；可見性在第 5 步加。守衛：`net.module`「a client connects, both Worlds get a Peer, and closing ends the server's with ClosedByRemote」；突變 `nt-peer-not-despawned`。
 
-**NT-11 關係的複製。**〔實作，合併前核准定稿〕(1) 收到的來源一律插入，不就地寫；來源的改值走結構更新；(2) 作者選了跟隨的關係，來源的有效可見性＝往上走到每個根的可見性，而且根在那個 Client 存在（所有讀可見性的地方）；(3) 目標不在那個 Client 時照作者的選擇扣下整個來源實體或那一格；Client 插入前先查目標；(4) 一則結構更新＝一次 commit：伺服器每個編號一個淨結果（生成、刪除、改了、替換），Client 先完整解析成結果，再套進 World，Kernel 的連帶處理只碰到結果裡也不在的；(5) K3 不回滾的來源等來源與目標都在 World 裡、而且目標的生成已決定過才寫；(6) 協議雜湊收複製的關係來源的宣告（不收跟隨）。目標側的順序不跨端保證。守衛：`net.relationship`、`net.relationship_compile_fail`；突變 `nr-*`。
+**NT-11 關係的複製。**〔實作，合併前核准定稿〕(1) 收到的來源一律插入，不就地寫；來源的改值走結構更新；(2) 作者選了跟隨的關係，來源的有效可見性＝往上走到每個根的可見性，而且根在那個 Client 存在，而且來源自己沒被藏起（所有讀可見性的地方；給看不覆蓋跟隨，藏起在兩種模式都有效，I4-net N1）；(3) 目標不在那個 Client 時照作者的選擇扣下整個來源實體或那一格；Client 插入前先查目標；(4) 一則結構更新＝一次 commit：伺服器每個編號一個淨結果（生成、刪除、改了、替換），Client 先完整解析成結果，再套進 World，Kernel 的連帶處理只碰到結果裡也不在的；(5) K3 不回滾的來源等來源與目標都在 World 裡、而且目標的生成已決定過才寫；(6) 協議雜湊收複製的關係來源的宣告（不收跟隨）。目標側的順序不跨端保證。守衛：`net.relationship`、`net.relationship_compile_fail`；突變 `nr-*`（I4-net N1：`[nr-hide-*]`、`[nt-vis-hide-everything]`、`[nt-vis-last-call-wins]`，突變 `nr-hide-*`、`nr-show-keeps-hidden`）。
 
 ### Replacement Criteria
 

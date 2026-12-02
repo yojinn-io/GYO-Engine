@@ -240,6 +240,8 @@ void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t 
             // What waited is sent with the structure again: no accumulated priority carries over (M1 of PR-2's review).
             ledger.waiting.clear();
             ledger.waitedTicks.clear();
+            ledger.spawnWaiting.clear();
+            ledger.spawnWaitedTicks.clear();
             ledger.epoch = epoch;
             server.SetEpoch(connectionId, epoch); // a later server World's ledger starts with it (R2)
             continue;
@@ -419,8 +421,9 @@ FollowCycles FindFollowCycles(const Snapshot& snapshot, const std::uint64_t foll
 
 // What one Peer is sent of the snapshot this tick (C-VIS1, C-VIS2; net-relationship declaration 6.4): an entity it
 // does not see has no components for it, a private component only when its PeerVisibility shows it. An entity that
-// follows its relationship targets is seen when every target it follows is seen and at that client, up to the roots
-// (Q-A1 (i): its own entry in the PeerVisibility is not read). A relationship's source whose target is not at that
+// follows its relationship targets is seen when every target it follows is seen and at that client, up to the roots,
+// and the PeerVisibility does not hide it (Q-A1 (i): being shown does not make it seen; I4-net N1: being hidden keeps
+// it away, and what follows it with it). A relationship's source whose target is not at that
 // client is withheld (Q-A2 (a'')): the whole entity, or that component. A target is at the client when it is a live
 // Placed entity, or seen with a replicated component other than a relationship's source left in what it is sent.
 // The relationships may form cycles (the kernel does not refuse them), so the answer is the greatest fixed point:
@@ -442,7 +445,7 @@ public:
             const std::uint64_t filtered = Filtered(registry, taken, privateMask);
             follows_[i] = (filtered & sources.follow) != 0 &&
                           !std::binary_search(cycles.entities.begin(), cycles.entities.end(), taken.id);
-            visible_[i] = follows_[i] || Sees(taken.id);
+            visible_[i] = follows_[i] ? !Hides(taken.id) : Sees(taken.id);
             mask_[i] = visible_[i] ? filtered : 0;
         }
         for (bool changed = true; changed;) {
@@ -503,6 +506,7 @@ public:
 
 private:
     [[nodiscard]] bool Sees(const Kernel::EntityId id) const { return !visibility_ || visibility_->Sees(id); }
+    [[nodiscard]] bool Hides(const Kernel::EntityId id) const { return visibility_ && visibility_->Hides(id); }
     // Whether the target is at this Peer's client.
     [[nodiscard]] bool AtClient(const Kernel::EntityId target) const {
         if (RuleOf(placed_, target)) return true;
@@ -539,18 +543,134 @@ std::size_t NewIn(const std::vector<T>& before, const std::vector<T>& now) {
     return count;
 }
 
+// The spawn budget (I4-net N2, i4-net declaration 5): of the entities this Peer would be spawned this tick (seen, not
+// at its client, not Placed, not a replace), the ones that wait for a later tick, ascending. Under the budget none
+// waits. Over it, the highest accumulated priority goes first (the value budget's way: score = what it waited +
+// NetPriority::weight, ties by id; the first always goes), each taken with the new entities its relationships point
+// at, so a target is never left behind its source (P3). A new entity that an entity already at the client points at
+// now goes whatever the budget (Q3 A: else that one would be removed and spawned again). The ledger keeps the
+// accumulated priority of the ones that wait and drops it for the others.
+std::vector<Kernel::EntityId> DeferSpawns(ReplicaWorld& world, const NetRegistry& registry, Snapshot& snapshot, const PeerView& view,
+                                          const PlacedRules& placed, std::span<const Kernel::EntityId> placedGoneUnsent, PeerLedger& ledger,
+                                          const std::uint32_t budget) {
+    struct Spawn {
+        const Snapshot::Entity* taken;
+        std::size_t size;
+        std::uint64_t score;
+        bool taking;
+    };
+    std::vector<Spawn> spawns;  // by id (the snapshot's order)
+    std::vector<std::byte> op;
+    std::size_t total = 0;
+    for (const Snapshot::Entity& taken : snapshot.entities) {
+        const std::uint64_t mask = view.Mask(taken);
+        if (mask == 0 || ledger.entities.find(taken.id) != ledger.entities.end() || RuleOf(placed, taken.id)) continue;
+        // A Placed entity the client still has (hidden, or removed and not yet told): this one replaces it.
+        if (std::binary_search(ledger.hidden.begin(), ledger.hidden.end(), taken.id) ||
+            std::find(placedGoneUnsent.begin(), placedGoneUnsent.end(), taken.id) != placedGoneUnsent.end()) {
+            continue;
+        }
+        op.clear();
+        NetWriter writer(op);
+        writer.Value(taken.id);
+        writer.Value(static_cast<std::uint8_t>(StructureOp::Spawn));
+        writer.Value(std::uint8_t{0});
+        Components(world, registry, snapshot, taken, mask, writer);
+        spawns.push_back(Spawn{&taken, op.size(), 0, false});
+        total += op.size();
+    }
+    std::vector<Kernel::EntityId> deferred;
+    if (total <= budget) {
+        ledger.spawnWaiting.clear();
+        ledger.spawnWaitedTicks.clear();
+        return deferred;
+    }
+    const auto find = [&](const Kernel::EntityId id) -> Spawn* {
+        const auto at = std::lower_bound(spawns.begin(), spawns.end(), id, [](const Spawn& one, const Kernel::EntityId key) { return one.taken->id < key; });
+        return at != spawns.end() && at->taken->id == id ? &*at : nullptr;
+    };
+    // One spawn and the new entities its relationships point at, up to the end (marked taking; their size).
+    std::vector<Spawn*> stack;
+    const auto group = [&](Spawn& from, std::vector<Spawn*>& members) {
+        stack.assign(1, &from);
+        while (!stack.empty()) {
+            Spawn* one = stack.back();
+            stack.pop_back();
+            if (one->taking) continue;
+            one->taking = true;
+            members.push_back(one);
+            const std::uint64_t mask = view.Mask(*one->taken);
+            for (const Snapshot::Link& link : snapshot.LinksOf(one->taken->id)) {
+                if (((mask >> link.wire) & 1u) == 0) continue;
+                if (Spawn* target = find(link.target); target != nullptr && !target->taking) stack.push_back(target);
+            }
+        }
+    };
+    std::size_t used = 0;
+    std::vector<Spawn*> members;
+    // The new entities an entity at the client points at, and theirs.
+    for (const auto& [id, known] : ledger.entities) {
+        const Snapshot::Entity* taken = snapshot.Find(id);
+        if (taken == nullptr) continue;
+        const std::uint64_t mask = view.Mask(*taken);
+        for (const Snapshot::Link& link : snapshot.LinksOf(id)) {
+            if (((mask >> link.wire) & 1u) == 0) continue;
+            if (Spawn* target = find(link.target); target != nullptr) group(*target, members);
+        }
+    }
+    for (const Spawn* member : members) used += member->size;
+    for (Spawn& spawn : spawns) {
+        std::uint32_t weight = 1;
+        (void)world.Read<NetPriority>(spawn.taken->id, [&](const NetPriority& p) { weight = p.weight; });
+        const auto waited = ledger.spawnWaiting.find(spawn.taken->id);
+        spawn.score = (waited != ledger.spawnWaiting.end() ? waited->second : 0) + weight;
+    }
+    std::vector<Spawn*> order;
+    for (Spawn& spawn : spawns) order.push_back(&spawn);
+    std::stable_sort(order.begin(), order.end(), [](const Spawn* a, const Spawn* b) { return a->score > b->score; });
+    for (Spawn* spawn : order) {
+        if (spawn->taking) continue;
+        members.clear();
+        group(*spawn, members);
+        std::size_t size = 0;
+        for (const Spawn* member : members) size += member->size;
+        if (used == 0 || used + size <= budget) {
+            used += size;
+            continue;
+        }
+        for (Spawn* member : members) member->taking = false;
+    }
+    FlatMap<Kernel::EntityId, std::uint64_t> waiting;
+    FlatMap<Kernel::EntityId, std::uint32_t> waitedTicks;
+    for (const Spawn& spawn : spawns) {
+        if (spawn.taking) continue;
+        const Kernel::EntityId id = spawn.taken->id;
+        deferred.push_back(id);
+        waiting[id] = spawn.score;
+        const auto before = ledger.spawnWaitedTicks.find(id);
+        const std::uint32_t ticks = (before != ledger.spawnWaitedTicks.end() ? before->second : 0) + 1;
+        waitedTicks[id] = ticks;
+        ledger.longestSpawnWait = std::max(ledger.longestSpawnWait, ticks);
+        ++ledger.spawnsDeferred;
+    }
+    ledger.spawnWaiting = std::move(waiting);
+    ledger.spawnWaitedTicks = std::move(waitedTicks);
+    return deferred;
+}
+
 } // namespace
 
 SystemResult ReplicateOut(ReplicaWorld world) {
     NetService* service = nullptr;
     std::shared_ptr<const NetRegistry> registry;
     std::map<std::uint32_t, Kernel::EntityId> peers;
-    std::uint32_t valueBudget = 0;
+    std::uint32_t valueBudget = 0, spawnBudget = 0;
     (void)world.Read<NetWorldLink>([&](const NetWorldLink& link) {
         service = link.service;
         registry = link.registry;
         peers = link.peers;
         valueBudget = link.valueBytesPerTick;
+        spawnBudget = link.spawnBytesPerTick;
     });
     ServerHost* server = service != nullptr ? service->Server() : nullptr;
     if (server == nullptr || !registry) return {};
@@ -639,7 +759,21 @@ SystemResult ReplicateOut(ReplicaWorld world) {
         // component only when its PeerVisibility shows it.
         std::optional<PeerVisibility> visibility;
         (void)world.Read<PeerVisibility>(peerEntity, [&](const PeerVisibility& kept) { visibility = kept; });
-        PeerView view(*registry, snapshot, placedNow, sources, cycles, visibility, privateMask);
+        PeerView seen(*registry, snapshot, placedNow, sources, cycles, visibility, privateMask);
+        // Over the spawn budget (I4-net N2), the spawns that wait are not seen this tick: the view is taken again with
+        // them hidden, so what follows them or is withheld for them waits with them.
+        std::optional<PeerVisibility> budgeted;
+        std::optional<PeerView> again;
+        if (spawnBudget > 0 && ledger.lastSentTick != tick) {
+            const auto unsent = std::span<const Kernel::EntityId>(placedGone).subspan(std::min(ledger.placedGoneSent, placedGone.size()));
+            const std::vector<Kernel::EntityId> waits = DeferSpawns(world, *registry, snapshot, seen, placedNow, unsent, ledger, spawnBudget);
+            if (!waits.empty()) {
+                budgeted = visibility.value_or(PeerVisibility{});
+                for (const Kernel::EntityId entity : waits) budgeted->Hide(entity);
+                again.emplace(*registry, snapshot, placedNow, sources, cycles, budgeted, privateMask);
+            }
+        }
+        PeerView& view = again ? *again : seen;
         // A relationship's source changed since it last went reliably: its entity's structure goes again.
         const auto sourceChanged = [&](const Snapshot::Entity& taken, const std::uint64_t mask, const LedgerEntity& known) {
             if ((mask & sources.all) == 0) return false;
