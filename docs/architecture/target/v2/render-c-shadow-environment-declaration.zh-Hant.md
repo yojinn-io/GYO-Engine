@@ -2,7 +2,7 @@
 
 2026-12-02。Owner：渲染 C 段的任務卡（GYO2 主會話開，HANDOFF `v8-arch-gyo2-mechanism-cards-1202`）。模型／檔位 Opus／high（上段：公開介面＝光的陰影欄位、`Skybox`、`EnvironmentMapLight`、prepass 與 SSAO 的元件；資料形式＝render target 的層與形狀、`PassDepth` 的層、`Instance3D` 的旗標、view 的貼圖 ABI、立方體貼圖與工具的輸出）。
 
-**狀態：宣告階段。寫完停下，等使用者在主會話核准後才實作。** 第 6 節的兩題已定（2026-12-02，都選 A）；題目的答案不等於動工前核准，C～F 改基盤介面的先後由主會話在核准時排。 四批（C1 render-shadow-csm、C2 render-shadow-point-spot、C3 render-sky-ibl、C4 render-ssao）同一條線、一個 PR、段內各批各自 commit（總宣告第 5.1 節）。
+**狀態：宣告階段。寫完停下，等使用者在主會話核准後才實作。** 第 6 節的兩題已定（2026-12-02，都選 A）。**2026-12-03 使用者核准**（「#415 #416 #417 #418 #419 #420 核准」，以 head `6e6a5bf07` 為準；HANDOFF `v8-arch-gyo2-approve-415-420`），動工先後照第 7 節（主會話排）。 四批（C1 render-shadow-csm、C2 render-shadow-point-spot、C3 render-sky-ibl、C4 render-ssao）同一條線、一個 PR、段內各批各自 commit（總宣告第 5.1 節）。
 
 **為什麼開分頁**：D（後處理）、E（效果）、F（效能）三張卡同時在寫宣告，若都接在總宣告檔尾，節號（第 21 節）和同一段文字會互撞。C 段放這一頁，總宣告第 5 節的樹在 C 那一列加一個指向這頁的連結。寫法照總宣告第 17～20 節（B 段）。
 
@@ -73,7 +73,8 @@
 3. **compute pass**（Q-C4-1 A）：C4 加的 `PassCompute` 也是 RC-RP3（GPU 粒子，E1）與 Q-C3-1 B 的基礎；D1 的 bloom 照 Bevy 是 fragment pass 寫 mip（`bevy_post_process/src/bloom/`〔知〕），所以「render target 的 mip」D1 與 C4 都要，形狀一起定。
 4. **D2 的 MSAA**：Bevy 的 SSAO 要 `Msaa::Off`，否則報錯、不畫（`ssao/mod.rs:510-516`〔源〕）；陰影貼圖與 prepass 的 sample 數也要和 D2 對。C4 照 Bevy：開了 MSAA 的相機不做 SSAO、計數。
 5. **D1 的霧**：Bevy 的 `DistanceFog` 在材質 shader 裡算（總宣告第 3 節），會改 `StandardMaterial.hlsli` 與 `GpuView`；和 C 段改同一份，後合併的 fetch＋merge。
-6. **Design Invariant 的編號**：C 段暫用 RD-21（陰影）、RD-22（環境）、RD-23（prepass 與 SSAO）。D、E、F 若也用到這幾號，照 B2 的先例（第 18.11 節第 14 點）由後合併的那一段改號。
+6. **E0 與 C4 的材質 shader**（主會話排，HANDOFF `v8-arch-gyo2-render-e-q`、`-approve-415-420`）：#418 Q-E1-1 定 B（粒子在 vertex shader 面向相機），材質 shader 的基盤（材質的 vertex shader 階段、`MaterialShader`／`ShaderData` 的形狀）只由 E 卡新增的 **E0** 落一次，排在第 2 波開頭、C1 之後。E0 的形狀留 C4 prepass variant 的軸；C4 若要材質的 prepass variant（RC-C4-2、RC-C4-3），就在 E0 之上加軸，不另改 variant 的形狀。**C4 排在 E0 合併之後。**
+7. **Design Invariant 的編號**：C 段暫用 RD-21（陰影）、RD-22（環境）、RD-23（prepass 與 SSAO）。D、E、F 若也用到這幾號，照 B2 的先例（第 18.11 節第 14 點）由後合併的那一段改號。
 
 ## 2. C1 小宣告：方向光的 cascaded shadow map（`render-shadow-csm`）
 
@@ -347,6 +348,8 @@
 
 **〔源〕Godot**：SSAO 以 Intel ASSAO 為底（`servers/rendering/renderer_rd/shaders/effects/ssao.glsl:2`），預設半解析度、Medium（`rendering_server.cpp:3749-3754`）；`ssao_light_affect` 預設 0（直接光不受影響，`scene/resources/environment.h:132-140`）。
 
+**前置**：C1（view 的貼圖五格、`PassDepth` 的擴充）與 **E0**（材質的 vertex shader 階段、`MaterialShader`／`ShaderData` 的形狀；第 1.4 節第 6 點）都合併之後才動工。材質的 prepass variant 在 E0 留的軸上加，不另改 variant 的形狀。
+
 ### 5.2 前提
 
 | 項 | 前提 | 理由 |
@@ -426,6 +429,6 @@
 ## 7. 估時、順序與 PR
 
 - 估時合計 92～126 h（未量；總宣告第 5.1 節是 62～92 h）。差在：view 的貼圖 ABI 與 `Instance3D` 的旗標（C1）、IBL 的處理器與 cube／浮點的貼圖（C3）、compute pass（C4）。
-- 順序：C1 → C2（C1 的陰影 array 與取樣）；C3、C4 在 C1 之後可並行（都用 C1 定好的 view 的貼圖五格）；C3 另等 F1 的 KTX2 那一半（第 1.4 節第 1 點）。
+- 順序（主會話排，HANDOFF `v8-arch-gyo2-approve-415-420`）：**第 1 波** C1（和 F1 同時；`RenderTextures`、`RenderCommands` 的基盤改動由 C1 先落，C1 合併後第 2 波才開始）→ **第 2 波** C2（C1 的陰影 array 與取樣）、C4（**另等 E0 合併**，第 1.4 節第 6 點）→ **第 3 波** C3（等 F1 的 KTX2 reader，第 1.4 節第 1 點）。
 - PR：C 段一條線、一個 PR（`claude/gyo2-render-c-f1beec` → `gyo2`），段內各批各自 commit；每批完成時 dev_log 同一變更提交（`dev-log-per-batch`）；合併前照批次表〈每批的設計審查〉審查（Opus／high）、純粹 Code Review（Fable／high）由主會話排。
 - 實作前先 fetch＋merge gyo2（不 rebase、不 force push），再照主會話排的先後動基盤的檔。
