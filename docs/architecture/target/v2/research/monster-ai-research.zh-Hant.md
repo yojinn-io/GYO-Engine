@@ -2,6 +2,8 @@
 
 2026-12-02 新建。Owner：研究卡（GYO2 重建主會話開出；使用者原話「對了，開一個研究卡，處理怪物和AI，還有怪物的掉落」）。作者 Opus 5.5／high。**只研究、不實作**；之後怎麼排實作批由使用者決定。
 
+**修訂 1（2026-12-02）**：使用者打回第一版的 U1（「怪物形狀，弱點都不一樣，你怎麼可能同一套。有寫怪物都沒腳」，side chat 轉主會話）。改寫第 2.2 節（共用的只到判定流程與網路，部位、弱點、骨架、片段集、移動方式是每個種類的資料；寫出現在寫死的地方與對 #365 L1 的牽動）、U1 改問並加 U1′、撤回 lightyear fps bot 當 U1 的證據、第 11.2.1 節列要取得的源碼。**第 2.2 節與 U1、U1′ 的建議待證據**；其他各節不變（只改了引用第一版 U1 的句子）。
+
 查證等級：**源碼**（本機 `~/Code/GitHome`，附檔名與行號；參考庫的路徑從各 repo 的根算起）、**GYO 源碼**（本 worktree，head `d100cdfff`）、**未確認**（憑記憶，第 11 節列要下載才能確認的源碼）。源碼偵察由三個子代理（Explore，Opus／high）做，主要行號由本卡逐一抽查。
 
 ---
@@ -13,7 +15,7 @@
 1. 玩家 A 在隔壁開了一槍。爬行者**聽到**，記下槍聲的位置，轉過去查看。
 2. 走到門口時**看到**玩家 A，改成追擊。路上要繞過貨架、穿過一扇開著的門（**尋路**）；門被 B 關上了，就改走另一條路。
 3. 追到 1.5 m 內就撲咬：攻擊資料寫「咬腿」，扣 A 的腿部血量（部位傷害 (1c) 的「(部位, 數值)」）。
-4. A 回頭朝它的頭開槍。Match 用爬行者**這一刻的姿勢**擺好它的 hitbox（和玩家的 `ComposeBody` 同一條路），打中頭，倍率照爬行者自己的 `hitbox.json` 與模式的部位表算。頭上的血條照 Overwatch 的規則顯示（`v8-arch-gyo2-overhead-ui-o1`）。
+4. A 回頭朝它的頭開槍。Match 用爬行者**這一刻的姿勢**擺好它**自己的** hitbox（判定流程和玩家同一條，形狀、部位是爬行者自己的資料），打中頭，倍率照爬行者自己的 `hitbox.json` 與模式的部位表算。頭上的血條照 Overwatch 的規則顯示（`v8-arch-gyo2-overhead-ui-o1`）。
 5. 爬行者倒下，**變成可以搜的屍體**。B 走過去按 E，裡面的東西一件一件「翻出來」（I4 的翻找）：一塊爪子素材、一盒子彈。裡面有什麼，是 Match 在它死的那一刻照**掉落表**擲骰決定的，Client 事先不知道。
 6. 在 A 的 Client 上，爬行者一直是 Match 送來的位置與動作，**內插**著畫，Client 不跑它的 AI、不預測它。
 
@@ -60,25 +62,78 @@
 | 部位倍率 | `character.json` 的 `health.part_permille` 只讀三個固定欄 | `CharacterRig.cpp:171-173` |
 | 移動 | `MovePlayers` 走有 `PlayerInput` 的實體；Client 上只有自己的玩家有輸入，所以 Client 只預測自己 | `PvpWorld.cpp:471-500` |
 | 角色的資料 | `characters/player/`：`character.json`（身體、裝備欄、血量）、`hitbox.json`、`animations.animset.json`、`models/` | `assets/object_fps_pvp/characters/player/` |
+| 動畫片段 | 角色的片段集是固定的 16 個（`idle`、`walk`、`jog`、`shoot`、`reload`、跳三段、`death`、瞄準三段、受擊兩段、蹲兩段），讀檔時每個都必填 | `games/object_fps_pvp/include/object_fps_pvp/character/CharacterRig.hpp:36-39`；`CharacterRig.cpp:29-31`、`:212-213` |
 
-所以「加怪物」在遊戲層要先解兩件：**角色要能有很多種**（角色表），**判定迴圈要能走非玩家的角色**。這兩件都是 Object_PvP 的事，不是 Engine 的缺口。
+所以「加怪物」在遊戲層要先解的不只是「角色要能有很多種」（角色表）與「判定迴圈要能走非玩家」：**部位、弱點、骨架、片段集、移動方式現在都是照「人形玩家」寫死的**（見第 2.2 節的缺口表）。這些都是 Object_PvP 的事，不是 Engine 的缺口；但其中「部位」牽動已定的 #365 決定（第 2.2.3 節）。
 
-### 2.2 和玩家共用哪些
+### 2.2 哪些共用、哪些是每個種類自己的（2026-12-02 改寫；**建議待證據**）
 
-| 能力 | 共用？ | 理由 |
+**修訂說明**：第一版把 U1 寫成「共用角色（身體、hitbox、部位、動畫、武器）」。使用者指出：「怪物形狀，弱點都不一樣，你怎麼可能同一套。有寫怪物都沒腳」（2026-12-02，side chat 轉主會話）。第一版的原意是「共用處理流程、各種類有自己的資料」，但沒有把現在寫死的地方列出來，只用「要等 (1c) 的讀檔」帶過；移動寫成「共用 `StepBody`」對沒有腳的怪物不成立；拿 lightyear 的 fps bot（和玩家同形）當證據，證明不了異形怪物。這一節照使用者的指正重寫問題與缺口；**怎麼選，等第 11.2 節的源碼取得後再定**。
+
+#### 2.2.1 問題的新表述
+
+**共用的只有「流程」與「網路同步」**：
+
+```text
+打中了哪個碰撞體（形狀）── 屬於這個種類的哪個部位 ── 照這個部位的規則算傷害（(H3) 的欄位語意）── 同步結果
+```
+
+**每個種類自己的資料**（程式不預設人形）：
+
+| 每個種類自己的 | 例子 | 現在寫死在哪 |
 |---|---|---|
-| 身體與移動（`StepBody`、move and slide） | 共用 | 同一套物理；怪物的身體尺寸在它自己的 `character.json` |
-| hitbox（`ComposeBody`→`ModelSpace`→`PlaceHitShapes`） | 共用 | 判定精度與 G6、PV3 一致；照 P9，怪物**不**當 `Shootable` 的 collider（那條只給靶子、箱子這種不需要姿勢的東西） |
-| 生命與部位 | 共用 (H3) 的欄位語意 | 部位、倍率、血池全由資料（P7）；非人形的部位要等 (1c) 的讀檔 |
-| 動畫 | 共用 model 的取樣與 `Locomotion` | 片段集是每個角色自己的（`animations.animset.json`） |
-| 武器 | 共用（拿槍的怪物） | 武器是物品實體、`ItemIn` 掛在怪物身上（統合宣告 S4、S5）；`UseWeapons`、`JudgeShots` 不分誰拿 |
-| 「想做什麼」的來源 | **不同** | 玩家來自 `PlayerInput`（網路輸入、預測）；怪物來自大腦（只在 Match） |
+| 骨架與模型 | 爬行者四足、蛇沒有腳、飛蟲有翅膀 | 骨架本來就是每個模型的；但讀角色時片段名固定（上表） |
+| 形狀（hitbox）與形狀標籤 | 背上一顆弱點球、尾巴三節膠囊、甲殼 | `hitbox.json` 只認 `head`／`body`／`leg`（`CharacterRig.cpp:266-267`），別的名字報錯 |
+| 部位與規則（倍率、血池、會不會致死、擋不擋） | 弱點 3 倍、甲殼 0.2 倍、尾巴打斷但不致死 | 倍率只讀三欄（`CharacterRig.cpp:171-173`）；`HitPart` 是固定 enum（`sim/CombatRules.hpp:18`、`PartRank` `:42`） |
+| 片段集與動畫圖 | 蛇只有「蜿蜒」「撲咬」，沒有「瞄準」「蹲」 | 16 個固定片段、都必填（`CharacterRig.hpp:36-39`）；`ComposeBody` 吃玩家的 `Locomotion`、瞄準、蹲（`CharacterRig.hpp:92`） |
+| 移動方式 | 走（重力＋move and slide）、飛（沒有重力、三維）、爬牆、鑽地、游 | 只有一種：`MovePlayers` 的 `StepBody`（`PvpWorld.cpp:471-500`），帶重力與墜落傷害 |
+| 行為 | 大腦（第 3 節） | — |
 
-成熟方案怎麼切：
+所以 **U1 改問**：部位、弱點、骨架、片段集、移動方式都改成每個種類自己的資料時，「規則部位」的定義放在哪裡、移動方式怎麼選（第 10.2 節 U1、U1′）。
 
-- **Unreal Mass**：實體由 trait 組成 fragment、tag、shared fragment（`MassSample/Plugins/MassCommunitySample/Source/MassCommunitySample/ProjectileSim/Traits/MSProjectileSimTrait.cpp:13-44`）；StateTree 的 task 只寫目標（`FMassTargetLocation`），移動交給移動 processor（`…/Experimental/Navigation/MSNavMeshMoveTask.h:11-39`、`.cpp:22-38`）。**決策寫意圖、執行共用**。
-- **lightyear 的 fps 範例**：伺服器生成 `InterpolatedBot` 與 `PredictedBot`，和玩家共用碰撞與命中（`lightyear/examples/fps/src/server.rs:86-114`、`:180-235`）。
-- Unreal 的 AIController 佔有 Pawn、和玩家共用 Character 的移動元件：**未確認**（本機沒有 Unreal 源碼）。
+#### 2.2.2 缺口：現在的三部位要怎麼拿掉
+
+| 地方 | 現在 | 要變成 | 誰做 |
+|---|---|---|---|
+| `hitbox.json` 的 `part` | 只認三個名字 | 任意字串（形狀標籤），由種類自己宣告 | G6 的 (1c) 讀檔 |
+| `HitPart` enum、`PartRank` | 固定四值、頭＞軀幹＞腿 | 部位的索引；同距的優先順序也是資料 | G6 |
+| `character.json` 的 `health.part_permille` | 三個固定欄 | 部位清單（每個部位：名字、倍率、血池、致死、擋不擋） | G6（看 U1 定在哪） |
+| `ShotRecord`／`HitRecord` 的 `part` | enum 的 u8 | 部位表的索引（Codec 升版）；**哪一張表**看 U1 | G6 |
+| Client 的受擊片段、命中標記 | 只分頭與其他（`PlayerAnimation.cpp:171`、`ClientWorld.cpp:972`） | 看部位表的表現標籤 | G6 |
+| 片段集 | 16 個固定 | 每個種類宣告自己的片段與動畫圖；玩家的 16 個是「人形玩家」這一種的資料 | 怪物 M1 |
+| 移動 | 只有 `StepBody` | 移動方式是種類的資料，每種一個 System（只處理選了它的實體） | 怪物 M1／M2 |
+
+核心 PvP 不受影響的條件：人形玩家這一種的資料＝現在的三部位、16 個片段、走路，結果逐位元相同（S5 基準）。
+
+#### 2.2.3 會不會牽動部位傷害 #365 的決定
+
+會，牽動 L1 的兩個子點（L3、L2 不受影響）：
+
+| #365 的決定 | 內容 | 和「每個種類自己的部位」的關係 |
+|---|---|---|
+| L1 (1c) 前半 | 每個角色的 `hitbox.json` 宣告自己的形狀標籤 | **一致**，正是這次要的 |
+| L1 (1c) 後半 | **模式**的規則表用標籤名對到規則部位；交換內容傳「規則部位在模式表裡的索引」（`limb-damage-research.zh-Hant.md` 1.3、1.5） | **衝突**：每加一種怪物，每個開怪物的模式表都要列它的標籤；弱點倍率是種類的性質，放在模式不自然。而且 I1 的 F 已經把部位倍率改到角色資料（`v8-arch-gyo2-inventory-i1-f`、`-inventory-i1-approved`；`mode-config-declaration.zh-Hant.md:267`），(1c) 的「規則部位屬於模式」只剩一半成立 |
+| L3 (H3) | 程式只實作「部位→血池→死亡條件」的語意，各家規則都是表 | 不衝突；只是表放在哪（種類或模式）由 U1 定 |
+| L5 (d) | 每個規則部位標擋／不擋 | 跟著規則部位走；U1 定在種類，它就在種類 |
+| L2、L2′ | PV3 的時機與回溯上限 | 不衝突 |
+
+所以 U1 的某些選項等於**改 #365 L1 後半的決定**，要使用者明確同意（AGENTS §2.6）。
+
+#### 2.2.4 移動方式
+
+- Mass：重力只套用在帶 `FMSGravityTag` 的實體（`MassSample/Plugins/MassCommunitySample/Source/MassCommunitySample/Common/Processors/MSMovementProcessors.cpp:33-34`），移動由不同的 processor 組成、實體用 tag 選（`:15-39`、`:74`）。**移動方式是組合出來的，不是一個萬用的控制器**。
+- GYO 照這個形：種類資料寫移動方式（`walk`／`fly`／…），每種一個 System；走路的那一個就是現在的 `StepBody`（玩家也用它）。
+- **連帶影響尋路（U4）**：Recast 烘的是「可以站的表面」（Godot 的流程從 heightfield 開始，`godot/modules/navigation_3d/3d/nav_mesh_generator_3d.cpp:427-526`），飛行的怪物用不上 navmesh，要三維的格子或直接轉向；voxel 地圖本身就是三維格子，對飛行反而方便（推論）。第 4.5 節的 U4 只涵蓋地面怪物。
+
+#### 2.2.5 本機的源碼證據（不夠，見第 11.2 節）
+
+本機 34 個 repo 裡**沒有處理異形或多弱點怪物的遊戲源碼**（`rg` 搜 hitgroup、weakpoint、hitbox、hurtbox、damage multiplier、bodypart，命中的都不相關）。本機有的只到**引擎層的機制**：
+
+- **Jolt**：ragdoll 的設定＝一副骨架＋**每個關節一個部件**，部件數跟著骨架（`settings->mParts.resize(skeleton->GetJointCount())`，`JoltPhysics/Samples/Utils/RagdollLoader.cpp:272-276`；型別 `JoltPhysics/Jolt/Physics/Ragdoll/Ragdoll.h:89-99`、`:119-122`），也可以從資料檔讀（`RagdollLoader.cpp:24-32`）；打中後用子形狀的 user data 或 physics material 知道打到哪一塊（`JoltPhysics/Jolt/Physics/Collision/Shape/Shape.h:203-204`、`:249`、`:267-268`）。範例只有人形（`JoltPhysics/Assets/Human.tof`）。
+- **Godot**：`PhysicalBone3D` 每一塊綁一根骨頭的名字（`godot/scene/3d/physics/physical_bone_3d.h:38`、`:178`、`:238`、`:262-263`），骨頭清單是骨架自己的，沒有固定的部位列舉。
+- 第一版引的 lightyear fps bot（`examples/fps/src/server.rs:86-114`）和玩家同形，**只證明「NPC 和玩家走同一條命中與網路流程」，不證明異形怪物能共用資料**——撤回當作 U1 的證據。
+
+這兩家說明「形狀集合跟著骨架、打中後回到部位」在引擎層是通用的，但沒有任何一家示範**遊戲怎麼定義部位規則、弱點倍率放在哪**。side chat 憑記憶的方向（**未確認**）：Source 每個模型的 `.qc` 定義自己的 hitbox 集合與 hitgroup、NPC 類別可以覆寫受傷函式；Unreal 每個骨架有自己的 Physics Asset，弱點用 physical material 或部位名標；魔物獵人每隻魔物有自己的肉質表、部位數量不固定。要確認，得取得第 11.2 節列的源碼。
 
 ### 2.3 資料放哪
 
@@ -86,7 +141,7 @@
 
 ```text
 assets/object_fps_pvp/
-├── characters/crawler/      角色（身體、hitbox、部位基礎值、動畫、裝備欄）——和玩家同一種格式
+├── characters/crawler/      角色（骨架、hitbox、部位、片段集、移動方式、裝備欄）——每個種類自己的資料（第 2.2 節）
 ├── brains/crawler/brain.json   行為（狀態、轉移條件、感知距離、攻擊資料）——新
 ├── loot/…                   掉落表——形狀歸 I4／I7（P14），本卡不定
 └── scenes/<arena>.json      生成點（玩法組 monsters，位置＋生成的是什麼）
@@ -156,7 +211,7 @@ Unreal 的 StateTree 是「階層狀態機＋每個狀態的選擇條件」的�
 
 - 狀態、轉移條件、每個狀態的參數都寫在 `brain.json`；程式只實作「條件」與「動作」的種類（看到目標、聽到聲音、血量低於、距離小於…；巡邏、查看、追擊、近戰、射擊、逃跑…）。
 - 同一層有多個可進的狀態時，用分數選（效用 AI 的那一半），不寫死先後。
-- 思考（評估轉移）低頻、錯開；執行（移動、轉向、攻擊）每 tick。思考寫意圖（目標點、看向、攻擊鍵），執行用和玩家共用的 System（第 2.2 節）。
+- 思考（評估轉移）低頻、錯開；執行（移動、轉向、攻擊）每 tick。思考寫意圖（目標點、看向、攻擊鍵），執行交給種類選的移動方式與攻擊的 System（第 2.2.4 節）。
 - 理由：大量怪物時便宜（一個欄位＋分支）；資料可讀；Boss 的招式也能用子狀態表達；和 Mass「StateTree task 寫目標、移動 processor 執行」同形。
 
 替代：
@@ -210,7 +265,7 @@ lightyear、Unity Netcode、replicon 都**沒有**內建的感知；三家的相
        │ 資料契約 gyo.nav_*（新，Engine 定、工具對齊）
 Engine：navigation Module    ── 讀、驗證、查詢（路徑、最近可走點、射線是否可走）；我們的介面，沒有外部庫
        │
-遊戲：怪物組                  ── 什麼時候問、門怎麼影響、跟著路徑走（共用移動）
+遊戲：怪物組                  ── 什麼時候問、門怎麼影響、跟著路徑走（種類選的移動方式）
 ```
 
 - **navigation 是 Module，不是 Plugin**：執行期的查詢介面是我們的（用「路徑、可走點」這種使用者的話），不出現 Recast 的型別。Recast（若採用）只在工具裡，是 Plugin，照 adapter 規則包起來。
@@ -252,7 +307,7 @@ GYO 一樣：大腦、感知、尋路的 System 都掛 `OnServer`（`Replication
 | 給誰 | 內容 | 公開／私人 | 回滾 |
 |---|---|---|---|
 | 畫位置 | 身體（腳的位置、yaw；和 `PlayerBody` 同形或共用） | 公開 | 不回滾（見 5.3） |
-| 畫動作 | 動作的選擇：步態輸入、目前的攻擊或動作編號＋開始的 tick（Client 用同一套 `ComposeBody` 算姿勢，和揮拳「片段序號由已複製的值算」同理，P15） | 公開 | 不回滾 |
+| 畫動作 | 動作的選擇：步態輸入、目前的攻擊或動作編號＋開始的 tick（Client 用同一份種類資料算姿勢，和揮拳「片段序號由已複製的值算」同理，P15） | 公開 | 不回滾 |
 | 血條、死亡 | 生命、部位血池（G6 的 `LimbHealth` 同一個 component）、死亡狀態 | 公開 | 不回滾 |
 | **不送** | 大腦狀態、記憶、目標、路徑、感知 | — | — |
 
@@ -266,7 +321,7 @@ GYO 一樣：大腦、感知、尋路的 System 都掛 `OnServer`（`Replication
 
 ### 5.4 命中判定怎麼擺怪物的姿勢
 
-- Match 端：和玩家同一條路——`AnimateMonsters` 每 tick 推進怪物的 `Locomotion`（像 `AnimatePlayers`，`PvpWorld.cpp:664-677`），`JudgeShots` 對怪物 `ComposeBody`→`PlaceHitShapes`→打膠囊。改動：判定迴圈的目標從「`players` 查詢」改成「有角色與 hitbox 的實體」，角色從角色表取（第 2.1 節）。
+- Match 端：判定**流程**和玩家同一條——`AnimateMonsters` 每 tick 推進怪物的動畫狀態（像 `AnimatePlayers`，`PvpWorld.cpp:664-677`），`JudgeShots` 照怪物種類的骨架與形狀擺好、打形狀、從形狀回到那個種類的部位。改動：判定迴圈的目標從「`players` 查詢」改成「有種類與形狀的實體」；`ComposeBody` 現在吃玩家的步態、瞄準、蹲（`CharacterRig.hpp:92`），怪物要用自己的動畫圖（第 2.2.2 節）。
 - **延遲補償**：Client 看到的怪物是內插的過去，Match 判的是現在，所以怪物和遠端玩家一樣需要 PV3（P7，已排在 G6 之後、由模式資料開關）。Unity 建議回溯 250～500 ms（`Documentation~/server-rewind.md:27`）；lightyear 只對掛了 `LagCompensationHistory` 的實體記歷史，fps 範例的內插 bot 就有掛（`examples/fps/src/server.rs:86-114`；歷史預設約 500 ms，`crates/integration/avian/src/lag_compensation/history.rs:31-46`）。GYO 照 lightyear：怪物有沒有歷史由模式資料決定，記錄只在 Match。
 - **成本**：limb 研究第 5.1 節：每發對每個目標都擺整副姿勢、沒有 broadphase、同 tick 多射手會重算。怪物多時這是第一個會爆的地方。lightyear 先打「歷史 AABB 的包絡」再做精確測試（`lag_compensation/history.rs:121-146`、`query.rs:23-65`），limb 研究 5.4 也建議先打包圍膠囊；怪物線要在 M1 就做這一步（遊戲層），不等 PV3。
 
@@ -345,6 +400,7 @@ GYO 的 net 已經有三樣機制（**不是缺口**）：
 | 怪物實體、大腦、狀態、記憶 | 作者能處理（ECS 本來就給） | Object_PvP | Kernel 有 component、Message、Observer、Hook（`Registry.hpp:245-280,350`） |
 | 角色表（多種角色）、判定迴圈走非玩家 | 作者能處理 | Object_PvP | `Components.hpp:274-275`、`PvpWorld.cpp:606-636` |
 | 非人形部位名 | 作者能處理（G6 的 (1c)） | Object_PvP（G6） | `CharacterRig.cpp:266-267` |
+| 每個種類的片段集、動畫圖、移動方式 | 作者能處理（遊戲層的資料與 System；model 的取樣是現有的純函式） | Object_PvP | `CharacterRig.hpp:36-39`、`:92`；`PvpWorld.cpp:471-500` |
 | 思考降頻、錯開 | 作者能處理（帶值條件＋Tick） | Object_PvP | `engine/ecs/kernel/include/engine/kernel/Conditions.hpp:1-13` |
 | 視線 | Engine 已有 | physics_3d | `SpatialQuery.hpp:105-121` |
 | 聽覺、記憶 | 作者能處理 | Object_PvP | Kernel Message |
@@ -383,8 +439,8 @@ Engine 這一側新出現的詞只有「尋路（路徑、可走點、連接）�
 
 | 批 | 內容 | 上段／下段（根據） | 模型／檔位（實作、審查、檢證；純淨 Code Review） | 前置 |
 |---|---|---|---|---|
-| M1 `v8-product-pvp-monster-body`（代號開卡時定） | 角色安裝清單（`characters/characters.json`），`GameRules` 從一個角色改成角色表；玩法組 `monsters`；scene 的生成點（301 起）；Match 生成、複製（身體、動作、生命，`NoRollback`）；`AnimateMonsters`；`JudgeShots` 走所有有 hitbox 的角色，先打包圍膠囊；怪物的部位與倍率走 (H3)；`TagMonsterOverheads`；死亡；Client 內插推廣到怪物；核心 PvP 逐位元相同 | **上段**：資料格式（角色表、scene 組）、交換內容（新 component 的 Codec）、核心 PvP 的 digest | Opus／high；Opus／high；Opus／high；Fable／high | G6 的 (1c) 讀檔（否則怪物只能有 head／body／leg）；模式配置（已合併） |
-| M2 `v8-product-pvp-monster-brain` | `brain.json` 的格式；狀態、轉移條件、效用選擇；思考低頻與錯開；意圖 → 共用的移動與攻擊；感知三種；近戰傷害走「(部位, 數值)」；隨機用局種子；守恆或決定性的測試（同一局種子同結果） | **上段**：新資料格式 | 同上 | M1 |
+| M1 `v8-product-pvp-monster-body`（代號開卡時定） | 角色安裝清單（`characters/characters.json`），`GameRules` 從一個角色改成角色表；玩法組 `monsters`；scene 的生成點（301 起）；Match 生成、複製（身體、動作、生命，`NoRollback`）；`AnimateMonsters`；`JudgeShots` 走所有有形狀的種類、照種類的部位算，先打包圍膠囊；種類自己的片段集與移動方式（至少「走」以外再一種，驗證不是人形專用）；`TagMonsterOverheads`；死亡；Client 內插推廣到怪物；核心 PvP 逐位元相同 | **上段**：資料格式（角色表、scene 組）、交換內容（新 component 的 Codec）、核心 PvP 的 digest | Opus／high；Opus／high；Opus／high；Fable／high | U1 定案；G6 的部位讀檔（否則怪物只能有 head／body／leg）；模式配置（已合併） |
+| M2 `v8-product-pvp-monster-brain` | `brain.json` 的格式；狀態、轉移條件、效用選擇；思考低頻與錯開；意圖 → 種類選的移動方式與攻擊；感知三種；近戰傷害走「(部位, 數值)」；隨機用局種子；守恆或決定性的測試（同一局種子同結果） | **上段**：新資料格式 | 同上 | M1 |
 | N1 `v8-arch-gyo2-navigation`（代號開卡時定） | `gyo.nav_*` 資料契約；工具的烘焙（Recast 的 adapter、授權檔）；navigation Module（讀、驗證、A\*＋funnel、最近可走點、連接的開關）；分塊；對齊測試（工具的產出通過 Module 的驗證） | **上段**：資料契約、Engine 的公開介面、新 Plugin | Opus／high；Opus／high；Opus／high；Fable／high | 無（可並行）；U4 的選擇 |
 | M3 `v8-product-pvp-monster-nav` | 怪物跟著路徑走；門＝可開關的連接；睡著（離所有玩家遠）；相關性規則；Linux 上量 N＝10／50／200 隻的思考、尋路、判定與流量 | **上段**：效能門檻、相關性規則 | 同上 | M2、N1；Linux 恢復 |
 | M4 `v8-product-pvp-monster-loot` | 生成表或怪物定義指向掉落表；死亡時擲骰；(A)／(B)／(C) 照 U5；屍體存在多久；防複製與守恆測試延伸到怪物 | **上段**：和 I4 的介面、決定性 | 同上 | M1、I4（搜屍）、I7（掉落表） |
@@ -414,12 +470,13 @@ Engine 這一側新出現的詞只有「尋路（路徑、可走點、連接）�
 
 | 編號 | 問題 | 選項 | 推薦 | 機制與取捨 |
 |---|---|---|---|---|
-| **U1** | 怪物和玩家共用到哪 | (A) 共用角色（身體、hitbox、部位、動畫、武器），大腦寫意圖、執行 System 共用；(B) 怪物全部獨立的 component 與 System；(C) 怪物直接用 `PlayerInput` | **(A)** | (A) 判定、G6、PV3 只做一次，代價是把「玩家」的名字與查詢推廣成「角色」（遊戲層改名）；(B) 兩份判定與傷害會分歧；(C) `PlayerInput` 帶網路輸入的語意（預測、`Playable` 的開局閘門，`Sight.hpp` 末段），怪物不需要 |
+| **U1**（2026-12-02 改問；**建議待證據**） | 每個種類自己有部位、弱點時，「規則部位」（倍率、血池、致死、擋不擋）定義在哪 | (A) **跟種類走**：種類資料宣告形狀標籤→部位與規則；模式只帶整體的規則（用不用部位血池、有沒有總血量）；交換內容傳「被打的那個種類的部位表索引」（種類的 digest 已在內容比對，`characterDigest`）。**改 #365 L1 後半**；(B) **維持 #365 L1**：種類宣告標籤與倍率（I1 F），模式表把每個種類的標籤對到規則部位；每加一種怪物，每個開怪物的模式表都要改；(C) **種類定、模式可覆寫**：預設跟種類走，模式表可以按部位名改寫或合併（例：CS 型模式把人形合回三部位）。也改 #365 L1 後半 | 待證據（第 11.2 節） | 第 2.2.3 節。(A)／(C) 改已核准的決定，要使用者明確同意；(B) 不改決定，但部位規則分在種類（倍率）與模式（其餘）兩處。共用的部分不變：「打中形狀→部位→(H3) 算傷害→同步」的流程、網路、大腦只寫意圖（這部分第一版的 (B) 全部獨立、(C) 用 `PlayerInput` 仍不推薦，理由同第一版） |
+| **U1′**（2026-12-02 新增；**建議待證據**） | 移動方式怎麼由種類選 | (A) 種類資料寫移動方式，每種一個 System、只處理選了它的實體（Mass 的形，`MSMovementProcessors.cpp:15-39`）；走路那一種就是現在的 `StepBody`；(B) 一個萬用的控制器帶參數（重力開關、能不能爬牆） | 待證據 | 第 2.2.4 節；飛行的怪物另外影響 U4（navmesh 只管地面） |
 | **U2** | 「生成的是什麼」寫在哪 | (A) 生成表組合角色＋大腦＋掉落表；(B) 一個怪物定義檔綁三樣 | **(A)** | (A) 同一模型換行為（友軍、寵物）不用多檔、合 P6「是不是敵人由模式定」；(B) 檔少、好讀。第 2.3 節 |
 | **U3** | AI 決策架構 | (A) 資料化階層狀態機＋效用選擇；(B) 行為樹；(C) 純效用 | **(A)** | 第 3.4 節；(B) 之後可當 (A) 的一種動作 |
 | **U4** | 尋路 | (A) 工具烘 navmesh（Recast Plugin）＋navigation Module；(B) 工具烘可走格子＋格子 A\*／HPA\*；(C) Engine 執行期烘 | **(A)** | 第 4.5 節；(A) 多一個第三方 Plugin（zlib，只在工具）；(B) 不用外部庫但斜坡、半徑、規模要自己做 |
 | **U5** | 怪物死後東西在哪 | (A) 屍體容器；(B) 掉在地上；(C) 由資料選、預設 (A) | **(C)** | 第 6.2 節；I4 若另定則照 I4 |
-| **U6** | 批次先後 | M1 等 G6 的 (1c) 讀檔再開（推薦），或 M1 先用 head／body／leg；N1 何時開（推薦和 M1 並行） | 見左 | 先開 M1 而不等 G6，會讓第一種怪物被釘成人形部位，之後再改 |
+| **U6** | 批次先後 | M1 等 G6 的 (1c) 讀檔再開（推薦），或 M1 先用 head／body／leg（不推薦）；N1 何時開（推薦和 M1 並行） | 見左 | M1 要等 U1 定案與 G6 的部位讀檔；先開會讓第一種怪物被釘成人形部位（使用者 12-02 指出的問題），之後再改 |
 
 ### 10.3 卡片自判（不問，寫明理由，使用者可推翻）
 
@@ -444,8 +501,26 @@ Engine 這一側新出現的詞只有「尋路（路徑、可走點、連接）�
 - flecs 作者的文章「Why storing state machines in ECS is a bad idea」的內容（只有連結）。
 - DayZ 的 lifetime、塔科夫的 Scav AI 與掉落：只當參考點，沒有源碼。
 - 規模推論（格子 A\* 的節點數、navmesh 的壓縮比、Recast 從格子建 heightfield 的優點）：沒有量。
+- side chat 對 U1 的方向（2026-12-02）：Source 每個模型的 `.qc` 定義自己的 hitbox 集合與 hitgroup、NPC 類別可以覆寫受傷函式；Unreal 每個骨架有自己的 Physics Asset、弱點用 physical material 或部位名標；魔物獵人每隻魔物有自己的肉質表、部位數量不固定。
+- 第 11.2.1 節各檔的路徑、授權、大小：全部憑記憶，取得前不能當證據。
 
 ### 11.2 要下載才能確認的源碼（交主會話問使用者；本卡沒有下載）
+
+本卡沒有下載、沒有 clone，也沒有用 WebFetch 或 `gh api` 抓任何檔案（照主會話 2026-12-02 的要求：只抓幾個檔也算取得外部檔案，先問使用者）。
+
+#### 11.2.1 U1 的證據（優先；處理異形或多弱點怪物的實際源碼）
+
+每一列給兩種取法：整個 clone，或只抓幾個檔。路徑、大小都是**記憶，未確認**；取得後若路徑不同，照實際的改。
+
+| 名稱 | 來源、授權 | 整個 clone（估計） | 只抓幾個檔（估計各數十～數百 KB） | 確認什麼 |
+|---|---|---|---|---|
+| Source SDK 2013 | GitHub `ValveSoftware/source-sdk-2013`；Source 1 SDK License | 約 1～2 GB（含預編譯的庫） | `src/public/studio.h`（每個模型的 hitbox 集合與 group：`mstudiohitboxset_t`、`mstudiobbox_t`）；`src/game/shared/shareddefs.h`（`HITGROUP_*`）；`src/game/server/ai_basenpc.cpp`（NPC 依 hitgroup 調傷害）；`src/game/server/hl2/npc_antlionguard.cpp`、`npc_strider.cpp`、`npc_headcrab.cpp`（異形 NPC 覆寫受傷）。共 6 檔。舊版目錄可能是 `sp/src/…`、`mp/src/…` | 「形狀集合是模型的資料、部位是固定列舉、NPC 用程式覆寫」——是 U1 (B) 那一端的成熟例子；模型的 `.qc` 原始檔大概不在 SDK 裡 |
+| DOOM 3（GPL 版） | GitHub `id-Software/DOOM-3`；GPL-3.0 | 約 50～150 MB | `neo/game/Actor.h`、`neo/game/Actor.cpp`（依關節群組的傷害倍率）；`neo/game/AFEntity.cpp`（每隻怪物自己的 articulated figure）；`neo/game/ai/AI.h`、`neo/game/ai/AI.cpp`（走、飛等移動方式）。共 5 檔；怪物的 `.def` 資料是遊戲資產、大概不在 repo | 多種非人形怪物（蜘蛛型、飛行）的部位倍率放在哪（怪物定義 vs 遊戲規則）、移動方式怎麼選——同時對應 U1 與 U1′ |
+| Veloren | GitLab `veloren/veloren`；GPL-3.0；Rust、ECS（specs）、伺服器權威 | 數 GB（含 LFS 資產）；不抓 LFS 約數百 MB | `common/src/comp/body.rs`、`common/src/comp/body/` 目錄（各種族的身體）、`common/src/comp/agent.rs`、`common/src/combat.rs`、`server/agent/src/` 目錄。目錄要整個抓，檔數不定 | ECS 裡很多種族的身體、移動能力（飛、游）、命中與 AI 怎麼切；是否有部位或弱點未確認 |
+| Unreal Lyra Starter Game | Epic（要 Epic 帳號連 GitHub 或從 Fab 下載） | 數 GB（含資產） | `LyraDamageExecution.cpp`、`LyraPhysicalMaterialWithTags.h`（弱點用 physical material 的 tag 調倍率） | Unreal 系「骨架自己的 Physics Asset＋材質標弱點」；可能拿不到（`reference-engines-local`） |
+| 魔物獵人 | 閉源，沒有源碼 | — | — | 只有社群整理的肉質表（wiki），不是源碼；只能當「部位數量不固定、每隻自己一張表」的參考點 |
+
+#### 11.2.2 其他（AI、尋路、網路）
 
 | 名稱 | 來源 | 大小（未確認，估計） | 確認什麼 |
 |---|---|---|---|
@@ -460,4 +535,4 @@ Engine 這一側新出現的詞只有「尋路（路徑、可走點、連接）�
 
 ## 12. 結論（一段話）
 
-怪物＝和玩家共用身體、hitbox、部位、動畫、武器的**角色**，加上只在 Match 跑的**大腦**；大腦用資料化的階層狀態機（選擇處用效用分數），思考低頻、錯開，執行交給和玩家共用的 System。感知用現有的射線與 Kernel Message。尋路資料由工具從 voxel 格子烘（推薦 Recast 當工具的 Plugin），Engine 新增選用的 navigation Module 做查詢——這是本研究唯一確定的 Engine 機制缺口；broadphase 是候選、要先量。網路上怪物照三家的預設：Client 內插、不預測、`NoRollback`，命中與遠端玩家一樣靠 PV3；頻寬用現有的相關性、優先度與預算。掉落走 I4 的屍體容器或 I2 的地上物品（由資料選），擲骰只在 Match、用局種子。實作建議拆成 M1～M5 與 N1，N1 可和 M1、M2 並行。
+怪物和玩家共用的只有**流程**——「打中形狀→屬於哪個部位→照部位規則算傷害」與網路同步；骨架、形狀、部位與弱點、片段集、移動方式都是**每個種類自己的資料**（現在照人形玩家寫死的地方列在第 2.2.2 節）。部位規則放在種類還是模式（U1）會牽動 #365 L1 後半，**建議等源碼證據**（第 11.2 節）。大腦只在 Match 跑，用資料化的階層狀態機（選擇處用效用分數），思考低頻、錯開，執行交給種類選的移動方式。感知用現有的射線與 Kernel Message。地面怪物的尋路資料由工具從 voxel 格子烘（推薦 Recast 當工具的 Plugin），Engine 新增選用的 navigation Module 做查詢——這是本研究唯一確定的 Engine 機制缺口；飛行怪物另議；broadphase 是候選、要先量。網路上怪物照三家的預設：Client 內插、不預測、`NoRollback`，命中與遠端玩家一樣靠 PV3；頻寬用現有的相關性、優先度與預算。掉落走 I4 的屍體容器或 I2 的地上物品（由資料選），擲骰只在 Match、用局種子。實作建議拆成 M1～M5 與 N1，N1 可和 M2 並行；M1 等 U1。
