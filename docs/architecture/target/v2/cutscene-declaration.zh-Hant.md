@@ -1,10 +1,10 @@
 # 事前宣告：過場動畫（即時渲染）的機制——`timeline` 與 `world_timeline`（`v8-arch-gyo2-cutscene`）
 
-任務卡（過場）2026-12-02（GYO2 重建主會話開；使用者原話「先把能排的機制層排上去，這些都是要做了。」，主會話列機制缺口時漏了過場，使用者補「機制還有一個你沒說，就是過場。」）。修訂 1（2026-12-02）：照使用者定的 Q1 A、Q6 A、Q7 A 改寫（HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`），第一個用例改成安全屋出發的過場、產品批改名 `product-deploy-shot`；Q2–Q5、Q8、Q9 未動。題目的答案不等於動工前核准。修訂 0：初稿。這一階段只寫事前宣告，交使用者核准；**核准前不寫實作程式**。作者 Opus 5.5／high。
+任務卡（過場）2026-12-02（GYO2 重建主會話開；使用者原話「先把能排的機制層排上去，這些都是要做了。」，主會話列機制缺口時漏了過場，使用者補「機制還有一個你沒說，就是過場。」）。修訂 2（2026-12-02）：照使用者定的其餘六題改寫（「#416 其他照建議、」，HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`、主會話 `1dc10f00`）——Q2 A、Q3 A、Q4 B、Q5 A、Q8 A、Q9 C；九題都有答案，整份宣告的動工前核准仍等使用者本人在主會話說。修訂 1（2026-12-02）：照使用者定的 Q1 A、Q6 A、Q7 A 改寫（HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`），第一個用例改成安全屋出發的過場、產品批改名 `product-deploy-shot`；Q2–Q5、Q8、Q9 未動。題目的答案不等於動工前核准。修訂 0：初稿。這一階段只寫事前宣告，交使用者核准；**核准前不寫實作程式**。作者 Opus 5.5／high。
 
 **讀過的程式**：`gyo2` `d522b479`（本卡的分支點）。研究 [cutscene-research.zh-Hant.md](cutscene-research.zh-Hant.md)（#373，以 `gyo2` 3d4da660 為準）引用的 GYO 行號，本份重新對到 `d522b479`；Bevy（`6a911653f`）與 Godot（`94fc09c`）和研究當時是同一個 commit，研究裡的 Bevy、Godot 行號本卡抽查過（`bevy_animation/src/lib.rs:105-111`、`:713`、`:724`、`:1316-1335`，`godot/scene/resources/animation.h:223-229`），仍然對。
 
-**出處**：HANDOFF `v8-arch-gyo2-four-cards-2026-11-27`（開研究卡）、`-skill-cutscene-research-held`（11-28「先研究，很多東西都沒定下來。」Q1–Q8 擱著）、`-research-373-374-merge`（研究併入 gyo2，推薦未經核准）、`-396-373-374-merged`、`-anim-layers-decisions`（D1 第 2 層播放器不進 Engine、D3 `CrossedEvents` 放進 model）、`-model-pose-ik-u1-u2`（U1 A：一次呼叫每個事件最多報一次）、`-mode-config-u2`（Kernel 的帶值 run condition）、`-render-b3-q5-b`／`-403-merged`（熱重載）、`-master-merge-back-timing`（三個工具先不動）、`-render-pipeline-scope`（渲染清單照原樣全做）、`-linux-scope-remote` 與 12-02 的 docker 限制（主會話交代）、`-cutscene-q1-q6-q7`（修訂 1：Q1 A、Q6 A、Q7 A）。安全屋的門與兩期分法以研究 `research/safehouse-prep-phase-research.zh-Hant.md` 修訂 5（PR #414 head `ce824fe24`，本修訂時還沒併入 `gyo2`）為準。批次表 [rebuild-batch-plan.zh-Hant.md](rebuild-batch-plan.zh-Hant.md)〈每批的設計審查〉。
+**出處**：HANDOFF `v8-arch-gyo2-four-cards-2026-11-27`（開研究卡）、`-skill-cutscene-research-held`（11-28「先研究，很多東西都沒定下來。」Q1–Q8 擱著）、`-research-373-374-merge`（研究併入 gyo2，推薦未經核准）、`-396-373-374-merged`、`-anim-layers-decisions`（D1 第 2 層播放器不進 Engine、D3 `CrossedEvents` 放進 model）、`-model-pose-ik-u1-u2`（U1 A：一次呼叫每個事件最多報一次）、`-mode-config-u2`（Kernel 的帶值 run condition）、`-render-b3-q5-b`／`-403-merged`（熱重載）、`-master-merge-back-timing`（三個工具先不動）、`-render-pipeline-scope`（渲染清單照原樣全做）、`-linux-scope-remote` 與 12-02 的 docker 限制（主會話交代）、`-cutscene-q1-q6-q7`（修訂 1：Q1 A、Q6 A、Q7 A；修訂 2：其餘六題照建議）。安全屋的門與兩期分法以研究 `research/safehouse-prep-phase-research.zh-Hant.md` 修訂 5（PR #414 head `ce824fe24`，本修訂時還沒併入 `gyo2`）為準。批次表 [rebuild-batch-plan.zh-Hant.md](rebuild-batch-plan.zh-Hant.md)〈每批的設計審查〉。
 
 ---
 
@@ -16,8 +16,8 @@
 2. 「過場」「撤離」「直升機」「安全屋」「出發」不進 Engine（AGENTS §1-6）；名字用 `timeline`（中性）。編輯工具與 Game 只經 `gyo.timeline` 交接（§1-7），**這一條線不做工具**（Q5）。
 3. **鎖輸入、相機接管不是 timeline 的職責**：鎖輸入用 Kernel 已有的帶值 run condition（`ResourceEquals`，`engine/ecs/kernel/include/engine/kernel/Conditions.hpp:46`）或 `state_machine` 的 `InState`（`engine/modules/state_machine/include/engine/state_machine/Conditions.hpp:27`）；接管＝另一台相機，timeline 寫它的 `Camera::active`（`engine/modules/camera/include/engine/camera/Camera.hpp:45-48`）。研究的這兩個前提在研究之後都有了答案（第 4 節）。
 4. **聯機**：表演性的 timeline 只在 Client 的 Frame World 播、不進模擬、不進一致性雜湊；要「大家同時看」的作者用遊戲自己的訊息帶開始時刻、`Seek` 到對的位置——Engine 不加複製（Q3）。
-5. Q1–Q8 重看後，要使用者定的有 8 點、新增 1 點（Q9 淡入淡出），見第 7 節。**已定**（修訂 1）：Q1 A（兩個都是 Engine 的 Module）、Q6 A（第一個用例＝安全屋出發的過場）、Q7 A（景深、動態模糊另開渲染 G，排在 D3 之後）。**待回**，推薦：Q2 A、Q3 A、Q4 B、Q5 A、Q8 A、Q9 C。
-6. 拆成 6 批（照推薦），都是 Opus／high；Engine 四批（`audio-offset`、`timeline-core`、`timeline-contract`、`world-timeline`）＋Blender 相機一批＋產品第一個用例一批（`product-deploy-shot`），粗估合計 52～80 小時（未量，只用來排序）。產品那一批等安全屋 S1（`deploy` 門）合併後才動工，開工時再查 `ClientWorld.cpp` 有沒有別的寫者（同一批遊戲檔案不兩個寫者）。
+5. Q1–Q8 重看後，要使用者定的有 8 點、新增 1 點（Q9 淡入淡出），見第 7 節。**九題都已定**：Q1 A（兩個都是 Engine 的 Module）、Q6 A（第一個用例＝安全屋出發的過場）、Q7 A（景深、動態模糊另開渲染 G，排在 D3 之後）（修訂 1）；Q2 A、Q3 A、Q4 B、Q5 A、Q8 A、Q9 C（修訂 2，照建議）。題目的答案不等於動工前核准。
+6. 拆成 6 批（照決定），都是 Opus／high；Engine 四批（`audio-offset`、`timeline-core`、`timeline-contract`、`world-timeline`）＋Blender 相機一批＋產品第一個用例一批（`product-deploy-shot`），粗估合計 52～80 小時（未量，只用來排序）。產品那一批等安全屋 S1（`deploy` 門）合併後才動工，開工時再查 `ClientWorld.cpp` 有沒有別的寫者（同一批遊戲檔案不兩個寫者）。
 
 ---
 
@@ -61,7 +61,7 @@
 | D1 骨骼第 2 層不進 Engine | `-anim-layers-decisions` | Q1 要說明為什麼 timeline 的播放器和 D1 不衝突（第 7 節 Q1） |
 | D3 `CrossedEvents` 在 model；U1 A | `-anim-layers-decisions`、`-model-pose-ik-u1-u2` | timeline 的事件越過照同一條規則，共用一份實作（第 5.2 節） |
 | 暫停不作用在混音器上（audio DI 3） | audio 重審 | 過場暫停時配音要 `Stop`，續播靠起始偏移（Q8） |
-| 工具線先不動，等基礎功能穩定 | `-master-merge-back-timing` | Q5 推薦 A |
+| 工具線先不動，等基礎功能穩定 | `-master-merge-back-timing` | Q5 A（已定） |
 | 渲染清單照原樣全做；景深、動態模糊另加渲染 G（排在 D3 之後） | `-render-pipeline-scope`；`-cutscene-q1-q6-q7`（Q7 A，推翻渲染總宣告第 8 節的這兩項） | 本線不做 G；相機軌道留接景深參數的口（第 6.1 節） |
 | 第一個用例＝安全屋出發的過場；播完之後接門原本的行為 | `-cutscene-q1-q6-q7`（Q6 A；「播完之後」是主會話判，照 #414 修訂 5） | 過場只負責在門的觸發與後續之間播完，不定義後續（第 6.9 節） |
 
@@ -87,16 +87,16 @@
 | # | 研究的問題 | 研究之後有沒有答案 | 本份的處理 |
 |---|---|---|---|
 | Q1 | 播放器放哪 | 研究之後多了 D1（骨骼第 2 層不進 Engine），要說明兩者的差別 | **已定 A**（修訂 1） |
-| Q2 | 和動畫片段共用格式 | **部分**：D3 把 `CrossedEvents` 放進 model，所以「共用插值」的那一份已經有了落點；合不合一仍沒定 | 決策點 |
-| Q3 | 時鐘 | **部分**：`ActiveTime`／`RealTime` 都有了（`TimeTypes.hpp:65`、`:93`）；Frame World 與 Sim World 分開（`ClientWorld.cpp` 的 Frame／Sim）；DET-0（跨平台浮點）仍未解 | 決策點（併入聯機的問題） |
-| Q4 | 鏡頭路徑的來源 | **部分**：使用者 12-02 在持握線說「烘成新的 FBX、統一資產管理」、自己做 Blender（`-tp-holding-q1-q5`）——Blender 已是使用者的動畫工具 | 決策點 |
-| Q5 | 編輯工具什麼時候做 | **部分**：熱重載已有（#403），手寫 JSON 能即時看；使用者 11-28「三個工具先不動，等基礎功能穩定」 | 決策點（推薦理由更強） |
+| Q2 | 和動畫片段共用格式 | **部分**：D3 把 `CrossedEvents` 放進 model，所以「共用插值」的那一份已經有了落點；合不合一仍沒定 | **已定 A**（修訂 2） |
+| Q3 | 時鐘 | **部分**：`ActiveTime`／`RealTime` 都有了（`TimeTypes.hpp:65`、`:93`）；Frame World 與 Sim World 分開（`ClientWorld.cpp` 的 Frame／Sim）；DET-0（跨平台浮點）仍未解 | **已定 A**（修訂 2；併入聯機的問題） |
+| Q4 | 鏡頭路徑的來源 | **部分**：使用者 12-02 在持握線說「烘成新的 FBX、統一資產管理」、自己做 Blender（`-tp-holding-q1-q5`）——Blender 已是使用者的動畫工具 | **已定 B**（修訂 2） |
+| Q5 | 編輯工具什麼時候做 | **部分**：熱重載已有（#403），手寫 JSON 能即時看；使用者 11-28「三個工具先不動，等基礎功能穩定」 | **已定 A**（修訂 2） |
 | Q6 | 第一個用例 | **前提變了**：開場已改成 Engine 的 `boot_logo`、不能跳過，研究推薦的 (a)「開場換成 timeline」不成立 | **已定 A**（修訂 1；side chat 重寫的選項：安全屋出發的過場） |
 | Q7 | 景深、動態模糊 | **沒有**：渲染總宣告第 8 節仍把 DOF、motion blur 列在「不做／留給別條線」（`render-pipeline-declaration.zh-Hant.md:259`，「Bevy 有，清單沒點名」），修訂 0 時沒有決定改它 | **已定 A**（修訂 1；另開渲染 G） |
-| Q8 | 音效從中段播 | **沒有**：`PlayRequest` 仍無起始偏移（`Mixer.hpp:37-55`） | 決策點 |
+| Q8 | 音效從中段播 | **沒有**：`PlayRequest` 仍無起始偏移（`Mixer.hpp:37-55`） | **已定 A**（修訂 2） |
 | （研究 3.1） | 鎖輸入要不要進 timeline | **有**：帶值 run condition 已實作（`Conditions.hpp:46`） | 不列決策點；卡片判「不進 timeline」（第 7.1 節） |
 | （研究 3.1） | 相機接管 | **有**：`Camera::active`、`order` 照 Bevy（`bevy_camera/src/camera.rs:392`、`:395`） | 不列決策點；卡片判「另一台相機＋activation 軌道」 |
-| （新） | 淡入淡出 | 研究 3.4 的 UI alpha 缺口仍在，且研究的 (甲)(乙) 只為「開場」用例而問 | 新決策點 Q9 |
+| （新） | 淡入淡出 | 研究 3.4 的 UI alpha 缺口仍在，且研究的 (甲)(乙) 只為「開場」用例而問 | 新題 Q9：**已定 C**（修訂 2） |
 
 ## 5. 設計
 
@@ -237,7 +237,9 @@ timeline 機制不依賴渲染批；unlit 下也能完整驗收。寫渲染參�
 - **鎖輸入**：過場中玩家的操作 System 掛 run condition（第 6.2 節）；門已開、段要結束，不必還原。
 - **依賴**：S1 合併（`deploy` 組與「全員開門」）；第二期的換段（E2）不是前置——過場只接「後續」這個點，第一期和第二期接法相同。
 
-## 7. 要使用者定的
+## 7. 要使用者定的（九題都已定：修訂 1、修訂 2）
+
+修訂 2 的使用者原話：「#416 其他照建議、」。各題保留修訂 0 的選項與理由當紀錄；比過、沒選的選項與理由就是各題寫的那些。
 
 ### Q1 播放器放哪（**已定 A**，修訂 1）
 
@@ -249,34 +251,34 @@ timeline 機制不依賴渲染批；unlit 下也能完整驗收。寫渲染參�
 
 **修訂 0 推薦 A**。D1 讓骨骼的播放器不進 Engine，理由是「Match 要從 tick 推姿勢、rollback 只有一份狀態」——命中判定要用姿勢；timeline 是表演，只在 Frame World（Q3 A），沒有這個理由。綁定與「種類 → 寫法」的語意要和之後的工具預覽一致，作者各寫一份會分歧；Bevy 的 `AnimationPlayer` 也在 `bevy_animation` 裡（`lib.rs:1316-1335`）。B 便宜約 14～20 小時，但第二個產品要重寫播放器、種類的登記沒有共同的口。C 讓格式沒有持有者（§1-7）。證據：研究第 2.1 節、本份第 5.4、5.5 節。
 
-### Q2 和骨骼片段共用格式
+### Q2 和骨骼片段共用格式（**已定 A**，修訂 2）
 
 - **A**：分開。`gyo.timeline` 的片段軌引用 model 的片段（asset id＋片段名）；共用的只有 key 搜尋與事件越過（提到 core）。
 - **B**：合一。把 `AnimationClip` 擴成任意欄位的軌道（Bevy、Godot 的形）。
 - **C**：什麼都不共用，連事件越過也各寫一份。
 
-**推薦 A**。偏離 Bevy：Bevy 能合一，是因為它的 curve 帶閉包、任意欄位的 clip 不進檔案；GYO 的 timeline 必須進檔案（§1-7），骨骼片段來自 FBX。B 要改已核准的 `AnimationClip`（只有 TRS，`ModelData.hpp:146-155`）並讓 model 依賴 World 端的寫法（違反 MD-3 的「沒有 World」）。C 讓 U1 A 的規則寫兩份、之後分歧。膠水：把兩個內部函式提到 core。證據：研究第 5 節；本份第 5.2 節。
+**修訂 0 推薦 A**（已採）。偏離 Bevy：Bevy 能合一，是因為它的 curve 帶閉包、任意欄位的 clip 不進檔案；GYO 的 timeline 必須進檔案（§1-7），骨骼片段來自 FBX。B 要改已核准的 `AnimationClip`（只有 TRS，`ModelData.hpp:146-155`）並讓 model 依賴 World 端的寫法（違反 MD-3 的「沒有 World」）。C 讓 U1 A 的規則寫兩份、之後分歧。膠水：把兩個內部函式提到 core。證據：研究第 5 節；本份第 5.2 節。
 
-### Q3 時鐘與聯機
+### Q3 時鐘與聯機（**已定 A**，修訂 2）
 
 - **A**：只在 Client 的 Frame World；預設 `ActiveTime`（遊戲暫停時停）、可換 `RealTime`；聯機時各 Client 本地播，要同時看的由遊戲帶開始時刻＋`Seek`。
 - **B**：現在就承諾也能在 Sim World 照 tick 跑、各平台結果一致（要先解 DET-0 類的浮點一致性）。
 
-**推薦 A**，取樣保持純函式、不擋 B。B 沒有點名的需求（「直升機要在起飛前上去」是遊戲狀態，不是過場），而 model 第 1 層已寫明「各平台最後幾位可能不同」（`Animation.hpp:21-24`）。證據：研究第 4 節；本份第 6.6 節。
+**修訂 0 推薦 A**（已採），取樣保持純函式、不擋 B。B 沒有點名的需求（「直升機要在起飛前上去」是遊戲狀態，不是過場），而 model 第 1 層已寫明「各平台最後幾位可能不同」（`Animation.hpp:21-24`）。證據：研究第 4 節；本份第 6.6 節。
 
-### Q4 鏡頭路徑從哪來
+### Q4 鏡頭路徑從哪來（**已定 B**，修訂 2）
 
 - **A**：只有 timeline 的 key（手寫 JSON＋熱重載）；Blender 相機之後再說。
 - **B**：key＋Blender 的 FBX 相機動畫（多一批 `model-node-track`）。
 
-**推薦 B**。使用者 12-02 已在持握線用 Blender 做動畫、要「烘成新的 FBX、統一資產管理」（`-tp-holding-q1-q5`）；沒有編輯工具時（Q5 A），複雜的鏡頭在 Blender 調比手寫 JSON 實際。代價：多 6～10 小時；座標要在 Blender 裡放地圖的參考；fov 不從 FBX 讀。A 省這一批，但第一個用例的鏡頭只能是幾個 key 的簡單移動。證據：研究第 6 節；本份第 6.4 節。
+**修訂 0 推薦 B**（已採，多一批 `model-node-track`）。使用者 12-02 已在持握線用 Blender 做動畫、要「烘成新的 FBX、統一資產管理」（`-tp-holding-q1-q5`）；沒有編輯工具時（Q5 A），複雜的鏡頭在 Blender 調比手寫 JSON 實際。代價：多 6～10 小時；座標要在 Blender 裡放地圖的參考；fov 不從 FBX 讀。A 省這一批，但第一個用例的鏡頭只能是幾個 key 的簡單移動。證據：研究第 6 節；本份第 6.4 節。
 
-### Q5 編輯工具什麼時候做
+### Q5 編輯工具什麼時候做（**已定 A**，修訂 2）
 
 - **A**：這條線不做。手寫 JSON＋Blender（Q4 B）＋熱重載。
 - **B**：和 Engine 的四批同時做 `tools/` 的 timeline 編輯器。
 
-**推薦 A**。使用者 11-28 定「三個工具先不動，等基礎功能穩定」（`-master-merge-back-timing`），timeline 編輯器也是工具線；熱重載（#403）已讓「改 JSON → 看畫面」成迴圈；預覽要的光照、陰影（C 段）還在做。成熟方案（Unity、Unreal、Godot）都有編輯器，所以工具遲早要做，不是「先手動」——是排在基礎穩定之後。
+**修訂 0 推薦 A**（已採）。使用者 11-28 定「三個工具先不動，等基礎功能穩定」（`-master-merge-back-timing`），timeline 編輯器也是工具線；熱重載（#403）已讓「改 JSON → 看畫面」成迴圈；預覽要的光照、陰影（C 段）還在做。成熟方案（Unity、Unreal、Godot）都有編輯器，所以工具遲早要做，不是「先手動」——是排在基礎穩定之後。
 
 ### Q6 第一個用例（**已定 A**，修訂 1；選項由 side chat 重寫）
 
@@ -296,20 +298,20 @@ timeline 機制不依賴渲染批；unlit 下也能完整驗收。寫渲染參�
 
 **本線怎麼接**：不替 G 寫設計、不改格式；相機軌道那邊寫明以後可以接景深參數（第 6.1 節）。G 做出來之後加 `float` 曲線軌的種類即可。
 
-### Q8 音效從中段播
+### Q8 音效從中段播（**已定 A**，修訂 2）
 
 - **A**：`PlayRequest` 加起始偏移（以 frame 計；loop 的第一圈從偏移、之後從頭），一批 `audio-offset`。
 - **B**：先不做：暫停、跳轉時配音只停、不續播。
 
-**推薦 A**，在產品批之前。暫停後續播、跳轉、熱重載後的預覽都要；三個參考實作都有：kira `StaticSoundSettings::start_position`（`kira/crates/kira/src/sound/static_sound/settings.rs:12`）、Godot `AudioKey::start_offset`（`animation.h:225`）、miniaudio `ma_sound_seek_to_pcm_frame`（`miniaudio.h:384`）。改 audio 的公開介面（上段）。可以和 `timeline-core` 同時做（不碰同一批檔案）。
+**修訂 0 推薦 A**（已採：一批 `audio-offset`，排在產品批之前）。暫停後續播、跳轉、熱重載後的預覽都要；三個參考實作都有：kira `StaticSoundSettings::start_position`（`kira/crates/kira/src/sound/static_sound/settings.rs:12`）、Godot `AudioKey::start_offset`（`animation.h:225`）、miniaudio `ma_sound_seek_to_pcm_frame`（`miniaudio.h:384`）。改 audio 的公開介面（上段）。可以和 `timeline-core` 同時做（不碰同一批檔案）。
 
-### Q9 淡入淡出（新）
+### Q9 淡入淡出（新；**已定 C**，修訂 2）
 
 - **A**：`gyo.ui` 加「binding 給的不透明度」（契約 v3），另開 UI 的一批。
 - **B**：全畫面的淡入淡出做成渲染或 camera 的功能（`boot_logo` 自己有一個淡出的 pass，`BootLogoModule.hpp:49-50`，可當參考）。
 - **C**：這條線不做淡入淡出；第一個用例用切（cut）＋黑邊。
 
-**推薦 C**。淡入淡出是 UI 或渲染的機制，不是 timeline 的：timeline 只要有 `float` 軌就能驅動它，等 A 或 B 做出來，加一個種類即可、格式不變。A 對 HUD、選單也有用，建議主會話另排進 UI 線（本卡不開）。
+**修訂 0 推薦 C**（已採）。淡入淡出是 UI 或渲染的機制，不是 timeline 的：timeline 只要有 `float` 軌就能驅動它，等 A 或 B 做出來，加一個種類即可、格式不變。A 對 HUD、選單也有用，建議主會話另排進 UI 線（本卡不開；要不要排由主會話與使用者定）。
 
 ### 7.1 卡片照源碼、命名規範自己判的（隨動工前核准一併核准）
 
@@ -325,11 +327,11 @@ timeline 機制不依賴渲染批；unlit 下也能完整驗收。寫渲染參�
 
 ## 8. 範圍與不碰
 
-**做**：第 9 節的批（照推薦）。
+**做**：第 9 節的批（照決定）。
 
 **不碰**：Kernel、編排層；`net`、`authority`、`rollback`；Match 的流程與 Engine 側（產品批只在門的後續之前加「等過場的長度」，第 6.9 節）；`ui`、`world_ui` 的契約（Q9 C）；渲染的批（C–F）；`boot_logo`；工具（Q5 A）；`fbx` 格式（fov 不從 FBX 讀）；Ink；撤離（正式地圖，往後排）；渲染 G（景深、動態模糊，Q7 A 另開）；安全屋的門的觸發、計數與後續（S1、E2 的）；`model` 的公開介面與行為。
 
-## 9. 拆批（照推薦）
+## 9. 拆批（照決定）
 
 ```text
 v8-arch-gyo2-cutscene
@@ -348,11 +350,11 @@ v8-arch-gyo2-cutscene
 | `timeline-contract` | 第 5.3 節；codec、loader（型別 `timeline`）、驗證、範例檔、新頁 `timeline.zh-Hant.md` | 上段（資料形式） | 同上 | core | 8～12 h |
 | `world-timeline` | 第 5.4 節 | 上段（公開介面；相機的接管） | 同上 | contract | 14～20 h |
 | `model-node-track` | 「model 節點」種類；Blender 匯出的測試 FBX（`tests/common/fixtures/`） | 上段（公開介面） | 同上 | world | 6～10 h |
-| `product-deploy-shot` | 過場相機的標記與 `PlaceCamera` 的 query；全員開門 → 播 → 接門原本的後續（第 6.9 節；多人由 Match 照長度延後後續）；門打開的軌；鎖輸入；跳過鍵；音效的種類（Q8 待回）；安全屋的 timeline 檔 | 下段（產品內；不改 Engine 介面） | 同上 | world、S1 合併；開工時查 `ClientWorld.cpp` 的其他寫者（#410、#397） | 8～12 h |
+| `product-deploy-shot` | 過場相機的標記與 `PlaceCamera` 的 query；全員開門 → 播 → 接門原本的後續（第 6.9 節；多人由 Match 照長度延後後續）；門打開的軌；鎖輸入；跳過鍵；音效的種類（Q8 A：用 `audio-offset` 的起始偏移續播）；安全屋的 timeline 檔 | 下段（產品內；不改 Engine 介面） | 同上 | world、S1 合併；開工時查 `ClientWorld.cpp` 的其他寫者（#410、#397） | 8～12 h |
 
 - 每批的流程：實作 → 測試 → 相關突變 → **設計審查**（Opus／high，唯讀，報告放主 checkout `build/evidence/v8-arch-gyo2-cutscene-<批>/`）→ 交合併前核准。純淨 Code Review（Fable／high）由主會話照 navigator 排，範圍是這條線的 `engine/` 與 `games/` diff。
 - PR：照 `fewer-prs`，本宣告的 draft PR 核准後，Engine 的五批在同一條分支、同一個 PR 各自 commit；產品批若要等的卡很晚才合併，由主會話判要不要另開 PR。
-- 合計約 52～80 小時（Q4 A 時少 6～10，Q8 B 時少 6～10）。
+- 合計約 52～80 小時（含 Q4 B 的 `model-node-track` 與 Q8 A 的 `audio-offset`，各 6～10 小時）。
 
 ### 9.1 停止條件（每批）
 
@@ -360,7 +362,7 @@ v8-arch-gyo2-cutscene
 2. `tests/common/model/` 有任何一條要改才能過（＝model 的行為變了）→ 停。
 3. 要改 Kernel、編排層、`camera`／`transform` 的公開介面，或 `world_timeline` 要第 5.1 節以外的依賴 → 停。
 4. 既有測試的判定要變（含 audio 的既有測試）→ 停，照「改判定的檢證」五點寫好交核准。
-5. 決策點的前提被推翻（例：做 `audio-offset` 時發現 `PlayheadBoard` 的契約要改到別的使用者）→ 停。
+5. 已定的九題的前提被推翻（例：做 `audio-offset` 時發現 `PlayheadBoard` 的契約要改到別的使用者）→ 停。
 6. 產品批：S1 未合併 → 不動工；開工時 `ClientWorld.cpp` 還有進行中的寫者（#410、#397 或其他）→ 等它合併。多人的跳過、斷線的人算不算「看完」若要改 S1 的「全員開門」計數或 Match 的換段流程 → 停，交主會話。
 
 ### 9.2 和其他卡碰不碰同一批檔案
@@ -397,7 +399,7 @@ v8-arch-gyo2-cutscene
 - **TL-2**：`gyo.timeline` 的欄位名只有中性的詞；種類名、綁定名、標記名是值。
 - **TL-3**：連續值在任何時刻可取樣、和歷史無關；標記只在越過時報，規則和 `Model::CrossedEvents` 是同一份實作。
 - **TL-4**：`world_timeline` 只經登記的種類寫綁定的實體；不改輸入、場景、遊戲狀態。
-- **TL-5**：timeline 的狀態不進一致性雜湊（Q3 A；選 B 時改寫）。
+- **TL-5**：timeline 的狀態不進一致性雜湊（Q3 A；之後要改成 B 時改寫）。
 
 ## 12. 沒查到、本機沒有的（交主會話）
 
@@ -411,6 +413,6 @@ v8-arch-gyo2-cutscene
 
 ## 13. 檢查與核准
 
-- 本宣告修訂 0、修訂 1 都沒有送別的 Agent 檢查（宣告段；設計審查在各批實作之後）。主會話要先送檢查的話，照 navigator 用 Opus／high、只給本檔與研究檔。
-- 已定：Q1 A、Q6 A、Q7 A（`-cutscene-q1-q6-q7`）。還要使用者回的：Q2–Q5、Q8、Q9。動工前核准另外要：第 7.1 節卡片自判的九條、第 6.9 節的產品做法、第 9 節的拆批與估時。
+- 本宣告修訂 0～2 都沒有送別的 Agent 檢查（宣告段；設計審查在各批實作之後）。主會話要先送檢查的話，照 navigator 用 Opus／high、只給本檔與研究檔。
+- 已定（`-cutscene-q1-q6-q7`）：Q1 A、Q6 A、Q7 A（修訂 1）；Q2 A、Q3 A、Q4 B、Q5 A、Q8 A、Q9 C（修訂 2）。**整份宣告的動工前核准等使用者本人在主會話說**，範圍含：第 7.1 節卡片自判的九條、第 6.9 節的產品做法、第 9 節的拆批與估時。
 - 核准後的順序：`audio-offset` 與 `timeline-core` 可同時開始 → `timeline-contract` → `world-timeline` →（Q4 B）`model-node-track` → 等 S1 合併後 `product-deploy-shot`。
