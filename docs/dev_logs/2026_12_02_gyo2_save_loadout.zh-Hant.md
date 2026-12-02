@@ -73,7 +73,7 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 - `nt-input-generation-unchecked`（stale）：本批照抄了 input 的 generation 檢查，find 不再唯一；改 find 多帶上下文。
 - `nr-k3-older-waiting-kept`（survived）：原本只有靠 seed 的 `[nr-conservation]` K3 模擬抓它。補確定性測試 `[nr-k3-older-waiting-dropped]`，目錄改指它；Mac 上套突變確認新測試會失敗（item 落在較舊的 holder）。
 - 寫目錄時踩到：doctest 的 `-tc` 把逗號當分隔，`cases` 寫成含逗號的測試名稱時一件都不跑，突變變成 survived。
-- 原本的 K3 模擬為什麼不再碰到情境：Linux 上用舊目錄的那一件對比，本分支 `caa0b827` 與換回 merge-base `6d6d5ce3` 的 net Module＋net 測試**都 survived**，所以不是本批造成的，「多一條通道」的假設不成立。只改回兩條通道的那組因 `ReceiveClientMessages` 讀第 3 條通道而 assert，做不成。gyo2 上從哪一個 commit 起抓不到，沒有追（`nr-k3-older-waiting-kept` 是 `cbd7236c` 加的，之後 net-relationship 線還有 `32e50d64`、`f079b996` 改過程式）。
+- 原本的 K3 模擬為什麼不再碰到情境：Linux 上用舊目錄的那一件對比，本分支 `caa0b827` 與換回 merge-base `6d6d5ce3` 的 net Module＋net 測試**都 survived**，所以不是本批造成的，「多一條通道」的假設不成立。只改回兩條通道的那組因 `ReceiveClientMessages` 讀第 3 條通道而 assert，做不成。gyo2 上從哪一個 commit 起抓不到，不追（主會話 2026-12-02 定）：源頭是那條測試靠 seed 去碰情境，確定性測試 `[nr-k3-older-waiting-dropped]` 已從源頭補上，查出是哪個 commit 不會改變做法。
 - Linux `caa0b827`：建置警告 0、ctest 279／279，兩件 2／2 被殺。
 
 ## 和宣告的偏離
