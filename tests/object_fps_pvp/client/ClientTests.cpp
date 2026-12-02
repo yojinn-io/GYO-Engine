@@ -1995,9 +1995,21 @@ TEST_CASE("client: the AK's first-person parts hang from nodes its clips drive, 
     // In the view: within its height and a 16:9 window's width (the window the Client opens).
     const float tanHalf = std::tan(ak.verticalFov / 2);
     std::size_t outside = 0;
+    // The barrel's points (the parts on a node named for it).
+    Math::Vec3 barrelLow{1e9F, 1e9F, 1e9F};
+    Math::Vec3 barrelHigh{-1e9F, -1e9F, -1e9F};
+    Math::Vec3 barrelSum{};
+    std::size_t barrelCount = 0;
     for (const auto& mesh : model.meshes) {
+        const bool barrel = model.nodes[mesh.node].name.find("Barrel") != std::string::npos;
         for (const Math::Vec3& position : mesh.positions) {
             const Math::Vec3 p = Math::TransformPoint(toCamera, Math::TransformPoint(nodes[mesh.node], position));
+            if (barrel) {
+                barrelLow = {std::min(barrelLow.x, p.x), std::min(barrelLow.y, p.y), std::min(barrelLow.z, p.z)};
+                barrelHigh = {std::max(barrelHigh.x, p.x), std::max(barrelHigh.y, p.y), std::max(barrelHigh.z, p.z)};
+                barrelSum = barrelSum + p;
+                ++barrelCount;
+            }
             sum = sum + p;
             ++count;
             nearest = std::min(nearest, p.z);
@@ -2012,6 +2024,14 @@ TEST_CASE("client: the AK's first-person parts hang from nodes its clips drive, 
     CHECK_MESSAGE(farthest < ak.farClip, "[ws-ak-placement]");
     CHECK_MESSAGE(centre.y < 0.0F, "[ws-ak-placement] below the view's middle");
     CHECK_MESSAGE(outside < count / 4, "[ws-ak-placement] most of it in the view: " << outside << " of " << count << " outside");
+    // It points where the camera looks: its barrel runs along the view (longer ahead than across) and is ahead of the rest.
+    REQUIRE_MESSAGE(barrelCount > 0, "[ws-ak-aim] the AK has a barrel");
+    const Math::Vec3 barrelCentre = barrelSum * (1.0F / static_cast<float>(barrelCount));
+    const Math::Vec3 barrelSize = barrelHigh - barrelLow;
+    INFO("barrel size " << barrelSize.x << " " << barrelSize.y << " " << barrelSize.z << ", centre z " << barrelCentre.z);
+    CHECK_MESSAGE(barrelSize.z > barrelSize.x, "[ws-ak-aim] the barrel runs along the view");
+    CHECK_MESSAGE(barrelSize.z > barrelSize.y, "[ws-ak-aim] the barrel runs along the view");
+    CHECK_MESSAGE(barrelCentre.z > centre.z, "[ws-ak-aim] the barrel is ahead of the rest");
 }
 
 // The third person's weapon hangs from the character's socket its grip names (H1): the Nailer's grip is the placement

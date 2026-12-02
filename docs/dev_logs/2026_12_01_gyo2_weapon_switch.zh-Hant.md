@@ -118,6 +118,10 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
   - 原因：`GroundView`／`TargetView` 在交換時直接 `world.Insert` 箱子的 `Transform` 與 `Mesh3d`；World 自己的 insert 不走 hook，`GlobalTransform` 沒有補上，`mesh_render` 只畫有 `GlobalTransform` 的 `Mesh3d`。門是 System 裡 `Spawn` 的（有 hook），地圖是 `Place` 兩個一起插，所以看得到。I2 與靶子那一批的缺陷；I2 的 client 測試只看 `Mesh3d` 在不在。
   - 使用者選「併進 #384 修」。照 §2.5：client 測試加 `GlobalTransform` 的檢查（`[pu-drawn]`、`[pvp-target-drawn]`），修前兩個都失敗，再和 `Transform` 一起插 `GlobalTransform`。Mac 實機截圖：色塊與紅色靶子都畫出來了。突變加 `pvp-ground-box-not-placed`、`pvp-target-box-not-placed`。
 - **AK 第一人稱不在畫面裡**（使用者：「第一人稱的AK沒有出來」）。擺放初值原本對齊 `main_j`，但 AK 是剛體、沒掛在 `main_j` 上（AK 片段裡整副手臂比 Nailer 的低約 1.1 m，繞著槍的原點擺），AK 落在畫面下緣之外。改成對齊兩邊 Idle 第 0 幀的右手 `RightHand1`（`placement/HandProbe.cpp`、`hand-output.txt`）。`[ws-ak-placement]` 加「大部分在畫面內（上下與 16:9 的左右）」，舊值失敗、新值通過。我先前寫的測試只看「在相機前、中心偏下」，沒抓到。
+- **AK 第一人稱的槍口朝左**（2026-12-02 第二次試玩，使用者：「你槍口完全不對位置呀」，附截圖：槍和雙手整組橫著，槍管朝左、槍托朝右）。
+  - 原因：上一條只對齊了位置，旋轉沿用 Nailer 的 `[8.2115, 180, 0]`。AK 的錨點是模型根節點，槍管沿 +X（槍管零件 x 0.42～0.63）；Nailer 的 `main_j` 軸向不同。第三人稱的 grip 我做過軸對應，第一人稱漏了。
+  - 照 §2.5：`[ws-ak-aim]` 加「槍管沿視線（z 方向的長度大於 x、y）、在整把槍的前面」，舊值失敗（槍管 x 0.209、z 0.031），改 `rotation_degrees` `[0, -90, 0]`、`offset_meters` (0.146573, -0.168916, 0.737641)（右手仍對到 Nailer 的右手位置）後通過（槍管 z 0.209，整把槍 z 0.36～1.37 m）。沒照搬 Nailer 的 8.2° 傾角（AK 會槍口上翹 8°）。
+  - Mac：client 85／85、world 137／137。突變加 `pvp-ws-ak-viewmodel-sideways`（轉回 Nailer 的角度），killed。試玩包換上新設定，加逾時跑過：進到訓練圖、沒有錯誤、程序結束。實際拿 AK 的畫面還沒看過（我撿不了槍）。
 - 驗證（Linux，`ea80df36`）：`cpu|shader` 277／277（`linux/linux5.log`）、警告門檻 New 0、Lavapipe 15／15、network 4（go 的兩個手動帶 go）。突變（D184：新的兩條與被改的三個 client 測試的突變）8／8 killed（`mutant-selection5.txt`、`mutations-linux6.log`）。
 - 試玩包換成修好的執行檔，加逾時跑過：進到訓練圖、沒有錯誤、程序結束。
 - L1：`5a4032c8`（run 46694373921）linux-x64、windows-x64 success；macos-arm64 兩次因 runner 容量不足沒被接走而取消（「not acquired by Runner … capacity constraints」），`gh run rerun --failed` 第二次後 success；CI gate success。

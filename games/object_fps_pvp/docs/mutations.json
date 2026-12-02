@@ -7018,6 +7018,19 @@
    "expect": "ws-draw-interrupt"
   },
   {
+   "id": "pvp-ws-ak-viewmodel-sideways",
+   "what": "the AK's first-person turn is the Nailer's (its barrel runs across the view, not along it)",
+   "guards": [
+    "weapon-switch-declaration 0.6"
+   ],
+   "file": "assets/object_fps_pvp/weapons/patchwood_ak/viewmodel/patchwood_ak_viewmodel.json",
+   "find": "  \"rotation_degrees\": [0.0, -90.0, 0.0],\n",
+   "replace": "  \"rotation_degrees\": [8.2115, 180.0, 0.0],\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the AK*first-person parts*",
+   "expect": "ws-ak-aim"
+  },
+  {
    "id": "pvp-ground-box-not-placed",
    "what": "an item on the ground has no GlobalTransform at the Frame World (not drawn)",
    "guards": [
