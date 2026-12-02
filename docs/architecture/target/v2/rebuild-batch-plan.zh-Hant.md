@@ -42,14 +42,14 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 ```text
 Engine 機制
 ├─ 渲染管線（A 地基、B 材質與光照已合併，B3 是 #403）
-│  ├─ high｜C 陰影與環境（C1 CSM、C2 點光／聚光陰影、C3 天空盒＋IBL、C4 SSAO）··· 兩題已定 A、等動工前核准
-│  ├─ high｜D 後處理（D1 bloom／霧／調色、D2 MSAA／FXAA、D3 TAA〔等 C4〕）········· 四題已定 A、等動工前核准
-│  ├─ high｜E 效果（E0 材質 shader 基盤、E1 粒子〔vertex shader 面向相機〕、E2 拖尾、E3 貼花〔等 C4〕）··· 兩題已定、等動工前核准
-│  ├─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變〔GPU 算等級、建在 E0 上〕）········ 四題已定、等動工前核准
+│  ├─ high｜C 陰影與環境（C1 CSM、C2 點光／聚光陰影、C3 天空盒＋IBL、C4 SSAO）··· 已核准（第 1 波 C1）
+│  ├─ high｜D 後處理（D1 bloom／霧／調色、D2 MSAA／FXAA、D3 TAA〔等 C4〕）········· 已核准（第 2 波，等 C1）
+│  ├─ high｜E 效果（E0 材質 shader 基盤、E1 粒子〔vertex shader 面向相機〕、E2 拖尾、E3 貼花〔等 C4〕）··· 已核准（第 2 波開頭 E0，等 C1）
+│  ├─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變〔GPU 算等級、建在 E0 上〕）········ 已核准（第 1 波 F1）
 │  └─ high｜G 景深＋動態模糊（排在 D3 之後；#416 Q7 A）··························· 未開卡
 ├─ net
-│  └─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· Q1–Q3 已定 A、等動工前核准；實作等 #404
-├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ 等動工前核准
+│  └─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· 已核准；實作照宣告第 10 節（等 #404 的部分等 #404）
+├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ 已核准（Engine 批先做，產品批等 S1）
 ├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 未開卡：正式地圖那一期
 ├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 未定
 ├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
@@ -59,12 +59,12 @@ Engine 機制
 
 | 項目 | 卡／PR | 狀態 | 依據 |
 |---|---|---|---|
-| 渲染 C 陰影與環境 | `local_fb4dbf57`／#417 | Q-C3-1、Q-C4-1 已定 A（`-render-c-q`），等動工前核准 | `render-pipeline-declaration.zh-Hant.md` 第 5 節 |
-| 渲染 D 後處理 | `local_45d42bc5`／#420 | Q-D1-1、Q-D2-1、Q-D2-2、Q-D3-1 已定 A（`-render-d-q`），等動工前核准 | 同上；D3 要 C4、D2 |
-| 渲染 E 效果 | `local_cd56e4e7`／#418 | Q-E1-1 B、Q-E1-2 A 已定（`-render-e-q`），新增 E0；等動工前核准 | 同上；E3 要 B4、C4 |
-| 渲染 F 效能 | `local_d32cbafc`／#419 | Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A 已定（`-render-f-q`；VS-1 改寫），等動工前核准 | 同上；F2 和大地圖 S7 的交界 |
+| 渲染 C 陰影與環境 | `local_fb4dbf57`／#417 | Q-C3-1、Q-C4-1 已定 A（`-render-c-q`），已核准（`-approve-415-420`） | `render-pipeline-declaration.zh-Hant.md` 第 5 節 |
+| 渲染 D 後處理 | `local_45d42bc5`／#420 | Q-D1-1、Q-D2-1、Q-D2-2、Q-D3-1 已定 A（`-render-d-q`），已核准（`-approve-415-420`） | 同上；D3 要 C4、D2 |
+| 渲染 E 效果 | `local_cd56e4e7`／#418 | Q-E1-1 B、Q-E1-2 A 已定（`-render-e-q`），新增 E0；已核准（`-approve-415-420`） | 同上；E3 要 B4、C4 |
+| 渲染 F 效能 | `local_d32cbafc`／#419 | Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A 已定（`-render-f-q`；VS-1 改寫），已核准（`-approve-415-420`） | 同上；F2 和大地圖 S7 的交界 |
 | I4-net（N1、N2） | `local_e64fe334`／#415 | Q1–Q3 已定 A（`-i4-net-q1-q3`），等動工前核准；實作等 #404 合併 | #413 I4 統合、`-inventory-i4-q1-q3`；`Replication.cpp:445`、`:654-800` |
-| 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場，等 S1），等動工前核准 | 研究 #373、`-skill-cutscene-research-held` |
+| 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場，等 S1），已核准（`-approve-415-420`） | 研究 #373、`-skill-cutscene-research-held` |
 | 渲染 G 景深＋動態模糊 | — | 未開卡；排在 D3 之後 | `-cutscene-q1-q6-q7`（#416 Q7 A，推翻渲染總宣告第 8 節「不做／留給別條線」的這兩項） |
 | 尋路 Module | — | 方向已定（U4 A），未開卡；排在正式地圖那一期 | `-monster-ai-download-u2-u6`、`-core-first-training-safehouse` |
 | Match 換 World 驗證 | — | 未排 | #414 安全屋研究 D2、S0 |
