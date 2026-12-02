@@ -2,7 +2,7 @@
 
 2026-12-02。Owner：渲染 C 段的任務卡（GYO2 主會話開，HANDOFF `v8-arch-gyo2-mechanism-cards-1202`）。模型／檔位 Opus／high（上段：公開介面＝光的陰影欄位、`Skybox`、`EnvironmentMapLight`、prepass 與 SSAO 的元件；資料形式＝render target 的層與形狀、`PassDepth` 的層、`Instance3D` 的旗標、view 的貼圖 ABI、立方體貼圖與工具的輸出）。
 
-**狀態：宣告階段。寫完停下，等使用者在主會話核准後才實作。** 四批（C1 render-shadow-csm、C2 render-shadow-point-spot、C3 render-sky-ibl、C4 render-ssao）同一條線、一個 PR、段內各批各自 commit（總宣告第 5.1 節）。
+**狀態：宣告階段。寫完停下，等使用者在主會話核准後才實作。** 第 6 節的兩題已定（2026-12-02，都選 A）；題目的答案不等於動工前核准，C～F 改基盤介面的先後由主會話在核准時排。 四批（C1 render-shadow-csm、C2 render-shadow-point-spot、C3 render-sky-ibl、C4 render-ssao）同一條線、一個 PR、段內各批各自 commit（總宣告第 5.1 節）。
 
 **為什麼開分頁**：D（後處理）、E（效果）、F（效能）三張卡同時在寫宣告，若都接在總宣告檔尾，節號（第 21 節）和同一段文字會互撞。C 段放這一頁，總宣告第 5 節的樹在 C 那一列加一個指向這頁的連結。寫法照總宣告第 17～20 節（B 段）。
 
@@ -12,7 +12,7 @@
 
 - 讀的版本：gyo2 `984037b8a`（A1–A4、B1–B4 已合併；B3 是 #403，12-02 合併）；Bevy `6a911653f`（本機 `~/Code/GitHome/bevy`，0.20.0-dev）；Godot `94fc09c`（本機）；SDL 3.4.0 的 `SDL_gpu.h`（主 checkout 建置目錄的 `_deps/sdl3-src`）。
 - 總宣告：第 2 節（清單：陰影＝cascaded shadow map、點光 cube shadow；環境＝skybox、IBL、AO（SSAO））、第 3 節「陰影」「環境」兩列、第 4.1 節（陰影貼圖以光的來源實體為鍵、在渲染 World）、第 4.2 節（IBL 的預先濾波由工具烘）、第 5.1 節 C1–C4 列（根據、前置、驗收、估時）。
-- **使用者已定、這一段要對進去的**：清單照原樣全做（`-render-pipeline-scope`）；Q2 照現在的 Bevy（沒有 graph 物件、不自動重排與 aliasing）；RP-3（讀的 target 這一幀寫過或明示沿用）；Q3 PBR 是預設（`StandardMaterial`）；RC-RP2 的卡片判（不分 cluster、每個 view 點光＋聚光 256、方向光 10）；光的單位與 `Exposure` 照 Bevy；Q-B4-4 A（slot 0＝`GpuView`）；U1（unlit 不 tonemap）；Linux 只經 docker（使用者 12-02）。
+- **使用者已定、這一段要對進去的**：清單照原樣全做（`-render-pipeline-scope`）；Q2 照現在的 Bevy（沒有 graph 物件、不自動重排與 aliasing）；RP-3（讀的 target 這一幀寫過或明示沿用）；Q3 PBR 是預設（`StandardMaterial`）；RC-RP2 的卡片判（不分 cluster、每個 view 點光＋聚光 256、方向光 10）；光的單位與 `Exposure` 照 Bevy；Q-B4-4 A（slot 0＝`GpuView`）；U1（unlit 不 tonemap）；Linux 只經 docker（使用者 12-02）；**Q-C3-1 A、Q-C4-1 A**（本頁第 6 節，使用者 12-02「#417 照建議」）。
 - **Bevy 為主參考**：偏離的地方在各批的表裡寫衝突點與膠水。Godot 當對照。
 
 **機器學到的事的出處**：Bevy 與 Godot 的源碼由兩個子 Agent（Explore、Opus／high）讀、附行號；本卡抽查了其中十幾處（`cascade.rs:41-56,136-158`、`directional_light.rs:150-168`、`light.rs:236-244,1524-1540`、`shadows.wesl:186-192`、`lib.rs:291-306`、`ssao/mod.rs:84-88,111-116`、`generate.rs:49-60`、`probe.rs:263-270`、`main_opaque_pass_3d_node.rs:99-110`、`pbr_fragment.wesl:540-549`、`prepass/mod.rs:59`、`environment_map.rs:22-31`），都對得上。沒抽查的仍標〔源〕（子 Agent 讀過），實作時照行號重讀。
@@ -44,7 +44,7 @@
 3. **`PassDepth` 的層與 depth clamp（基盤）**：`PassDepth` 多 `layer`（預設 0，寫 target 的哪一層）與 `depthClamp`（預設 false；方向光的 cascade 用 true，Bevy 的 `UNCLIPPED_DEPTH_ORTHO`，`bevy_pbr/src/render/mesh.rs:3118`、`light.rs:2377-2381`〔源〕）。`WritesOf` 照舊以 target 為單位（寫了任何一層＝這一幀寫過這張 target，RP-3）。
 4. **每實例的旗標（基盤，資料形式）**：`Instance3D` 多 `std::uint32_t flags`（offset 68，72 bytes），location 9（接在 tangent 的 8 後面，不重排）；bit 0＝不受陰影（`NotShadowReceiver`）。`Mesh3DVarying` 在後面多 `instanceFlags`（`nointerpolation`）。Bevy 是每實例的 `MeshUniform::flags`（`bevy_pbr/src/render/mesh.rs:532`〔源，總宣告第 3 節〕），所以只差在旗標不同的兩個實體仍是同一個 draw 的兩個實例（IN-1 的鍵不變）。順手讓 RC-B4-14（鏡射的行列式正負號）以後有地方放。
 5. **立方體與浮點的貼圖（基盤；C3 用，和 F1 重疊）**：`TextureDesc` 多層數、cube、mip 數、`Rgba16Float`；`TextureCreate` 的像素依序是每層每個 mip。`Image::ImageData` 要能帶格式、層與 mip，loader 要讀 KTX2——**這是 F1（KTX2、mip、BC）的地盤**，見第 1.4 節。
-6. **compute pass（基盤；C4 用，看 Q-C4-1）**：選 A 時 `RenderPass` 多 `PassCompute{shader, inputs（取樣）, outputs（storage 貼圖：target、mip）, parameters, groups}`；render target 多 mip 數與「可當 storage 寫」。選 B 時不加 pass 種類，改成 render target 的 mip 可當顏色目標寫（D1 bloom 也要）。
+6. **compute pass（基盤；C4 用，Q-C4-1 已定 A）**：`RenderPass` 多 `PassCompute{shader, inputs（取樣）, outputs（storage 貼圖：target、mip）, parameters, groups}`；render target 多 mip 數與「可當 storage 寫」。render target 的 mip 當顏色目標寫是 D1 bloom 的事，形狀和 C4 一起定（第 1.4 節第 3 點）。
 
 ### 1.3 本段要改的公開介面與檔案（給主會話排先後）
 
@@ -276,10 +276,10 @@
 |---|---|---|
 | skybox 怎麼畫、環境貼圖怎麼進 shader（取樣、mip、組合） | **〔Engine〕** | 同 C1 |
 | cube 貼圖的資料形式、讀檔 | **〔Engine〕**（image、render 的資料） | 公開的資料形式；和 F1 一份 |
-| 預先濾波（從一張天空產 diffuse 與 specular 的 mip） | **〔作者〕或工具**（Q-C3-1） | 總宣告第 4.2 節：工具（AGENTS §1.7，只經資料形式交接）；Bevy 兩條都有 |
+| 預先濾波（從一張天空產 diffuse 與 specular 的 mip） | **工具**（建置時的處理器；Q-C3-1 已定 A） | 總宣告第 4.2 節：工具（AGENTS §1.7，只經資料形式交接）；Bevy 兩條都有 |
 | 用哪張天空、亮度、旋轉 | **〔作者〕** | 遊戲的資料 |
 
-### 4.3 設計（卡片判；濾波照 Q-C3-1 的建議 A 寫）
+### 4.3 設計（卡片判；濾波照已定的 Q-C3-1 A）
 
 **例子**：PvP 的室外地圖，世界相機帶 `Skybox{image: sky_cube, brightness: 1000}`、`EnvironmentMapLight{diffuse: sky_diffuse, specular: sky_specular, intensity: 1000}`；三張圖是建置時由處理器從美術交的一張 `sky.hdr`（等距長方投影）烘出來的 KTX2。每幀：`ExtractCameraSettings` 抽兩個元件→`Queue3dPasses` 把環境貼圖放進 view 的貼圖格 2、3、強度與旋轉放進 `GpuView`、`Pass3D::skybox` 放天空→後端畫完不透明的 draw 後畫天空、再畫透明的；牆的 `standard.frag` 加上環境的 diffuse 與 specular（AO 與 SSAO 照 C4 遮）。
 
@@ -332,7 +332,7 @@
 - **RC-C3-3**：Karis 的多項式不夠準（粗糙金屬偏暗）→ DFG LUT（Bevy 的 `dfg_lut`）。
 - **RC-C3-4**：大氣散射的天空（Bevy 的 `Atmosphere`）→ 另一批。
 - 停止條件：同 C1，另加：F1 的 KTX2 reader 與 `ImageData` 的格式還沒定、或和 C3 要的形狀對不上 → 停下回報主會話（不自己寫第二份 reader）；cube 的取樣或 `Rgba16Float` 的貼圖在 Lavapipe／Metal 做不到 → 停下報實測；工具在 Linux 主機上烘一張 1024 的天空超過 10 分鐘 → 停下報實測（換 GPU 濾波是 RC-C3-1）。時間 1.5 倍＝54 h。突變超過 15 個 → 停下。
-- 估時：26～36 h（總宣告第 5.1 節是 16～24 h；多處理器與 cube／浮點的貼圖；Q-C3-1 選 C 時約 18～26 h，選 B 時約 30～40 h 且要 Q-C4-1 A 先做）。
+- 估時：26～36 h（總宣告第 5.1 節是 16～24 h；多處理器與 cube／浮點的貼圖）。
 - 不做：反射探針（RC-C3-2）、DFG LUT（RC-C3-3）、大氣（RC-C3-4）、lightmap、PvP 開天空。
 
 ## 5. C4 小宣告：depth＋normal prepass、SSAO（`render-ssao`）
@@ -355,7 +355,7 @@
 | 品質、半徑 | **〔Engine〕給預設、〔作者〕可調** | 欄位照 Bevy |
 | 哪台相機開 SSAO | **〔作者〕** | 遊戲的資料 |
 
-### 5.3 設計（卡片判；pass 的種類照 Q-C4-1 的建議 A 寫）
+### 5.3 設計（卡片判；pass 的種類照已定的 Q-C4-1 A）
 
 **例子**：PvP 的世界相機帶 `ScreenSpaceAmbientOcclusion{}`（＝High）。每幀：相機自動有深度與法線的 prepass→`QueuePrepass` 在相機的 `Prepass` 放一個 `PassDepth{target: 相機的 depth, normals: 相機的法線 target}`、畫不透明的 draw→`QueueSsao` 接著放三個 `PassCompute`（深度 mip 鏈、AO、降噪）寫相機的 AO target→`Queue3dPasses` 的 `Pass3D` 沿用 prepass 的深度（`clearDepth = false`），AO target 放進 view 的貼圖格 4→牆的 `standard.frag` 把 AO 乘到環境光與環境貼圖上。
 
@@ -405,21 +405,21 @@
 - **RC-C4-3**：alpha mask（RC-B4-5）做了 → prepass 也要 `discard`（Bevy 的 `MAY_DISCARD`）。
 - **RC-C4-4**：要直接光也受 AO（風格化）→ Godot 的 `ssao_light_affect`。
 - 停止條件：同 C1，另加：compute pipeline、storage 貼圖、`Rgb10a2Unorm`／`R16Float` 的 target 在 Lavapipe／Metal 做不到 → 停下報實測；L4 的深度做不到逐像素相等（`precise` 也不夠） → 停下報實測（Bevy 沒有用 `Equal`、所以主 pass 只要「不清深度、`LESS_OR_EQUAL`」，但畫面要和沒有 prepass 時一樣）；Bevy 的 compute 有 workgroup 共享記憶體以外 SDL_GPU 做不到的東西 → 停下。時間 1.5 倍＝57 h。突變超過 15 個 → 停下。
-- 估時：28～38 h（總宣告第 5.1 節是 16～24 h；多 compute pass 的機制、prepass 的 target；Q-C4-1 選 B 約 26～36 h、選 C 約 18～26 h）。
+- 估時：28～38 h（總宣告第 5.1 節是 16～24 h；多 compute pass 的機制、prepass 的 target）。
 - 不做：motion vector prepass（D3）、deferred（Bevy 有，清單沒點名）、SSR、contact shadows（RC-C1-4）、PvP 開 SSAO。
 
-## 6. 交使用者的選項
+## 6. 使用者已定的兩題
 
-只列和 Bevy（主參考）或之前的決定不同、要你定的兩題；其他寫在各批的表裡，是卡片判、可推翻。
+2026-12-02 使用者在 side chat 定、轉主會話記錄（HANDOFF `v8-arch-gyo2-render-c-q`，commit `d76e49b8`）。原話：「#417 照建議」。兩題都選 A。下面保留比過、沒選的選項與理由。
 
-1. **Q-C3-1 IBL 的預先濾波誰做**（總宣告第 4.2 節寫「由工具烘」，是那張卡的卡片判；Bevy 兩條都有）：
-   - **A（建議）建置時的處理器烘、Engine 讀濾好的一對**：`tools/` 的處理器接在 asset 處理的機制上（#399），美術交一張 `.hdr`、建置時產天空、diffuse、specular 三個 KTX2；glTF-IBL-Sampler（Bevy 文件指的工具）產的同格式檔也直接能讀。執行時與 Match 都不濾波；B3 的熱重載照樣換。代價：自己寫一支濾波器（Bevy `environment_filter.wesl` 的式子移到 CPU）、stb_image 在工具那份打開 HDR（不新下載）；天空不能在執行時變。證據：Bevy `environment_map.rs:22-31`、`generate.rs:49-60`；機制 `GyoContent.cmake:14`。
-   - **B 執行時用 GPU 濾波**（Bevy 的 `GeneratedEnvironmentMapLight`、Godot 的 `Sky`）：天空可以變（日夜、天氣）。代價：要 compute（Q-C4-1 A 先做）、mip 的 storage 貼圖；Bevy 每幀都重算（`generate.rs:746-920`）。
-   - **C 只讀外部工具濾好的檔**（Bevy 文件的主路）：最少；作者要另外裝程式（glTF-IBL-Sampler），「工具烘」變成外部工具。
-2. **Q-C4-1 SSAO 的 pass 用 compute 還是 fragment**：
-   - **A（建議）加 compute pass**：`RenderPass` 多 `PassCompute`（基盤），照 Bevy 的三個 compute 移植。演算法、畫質與 Bevy 一樣；compute 也是 RC-RP3（GPU 粒子）、Q-C3-1 B 的基礎。代價：新的 pass 種類（D、E、F 也會看到）、storage 貼圖與 mip 的 target。證據：Bevy `ssao/mod.rs:221-276`；SDL `SDL_CreateGPUComputePipeline`（總宣告第 4.7 節）。
-   - **B 全畫面的 fragment pass**：不加 pass 種類，深度 mip 鏈改成 5 個寫 mip 的全畫面 pass、AO 與降噪改成 fragment shader。代價：Bevy 的 compute 要改寫成 fragment（膠水）；render target 的 mip 要能當顏色目標寫（D1 的 bloom 也要）。
-   - **C 簡單的 SSAO**（半球取樣＋模糊，一兩個全畫面 pass）：最少；偏離 Bevy 的演算法（畫質、參數都不同）。
+1. **Q-C3-1 IBL 的預先濾波誰做**（總宣告第 4.2 節寫「由工具烘」，是那張卡的卡片判；Bevy 兩條都有）——**已定 A**。
+   - **A（已選）建置時的處理器烘、Engine 讀濾好的一對**：`tools/` 的處理器接在 asset 處理的機制上（#399），美術交一張 `.hdr`、建置時產天空、diffuse、specular 三個 KTX2；glTF-IBL-Sampler（Bevy 文件指的工具）產的同格式檔也直接能讀。執行時與 Match 都不濾波；B3 的熱重載照樣換。代價：自己寫一支濾波器（Bevy `environment_filter.wesl` 的式子移到 CPU）、stb_image 在工具那份打開 HDR（不新下載）；天空在執行時固定。證據：Bevy `environment_map.rs:22-31`、`generate.rs:49-60`；機制 `GyoContent.cmake:14`。
+   - B（沒選）執行時用 GPU 濾波（Bevy 的 `GeneratedEnvironmentMapLight`、Godot 的 `Sky`）：天空可以變（日夜、天氣）。代價：要 compute（Q-C4-1 A 先做）、mip 的 storage 貼圖；Bevy 每幀都重算（`generate.rs:746-920`）。之後要做日夜循環時照 RC-C3-1 改成 B，屆時 C4 的 `PassCompute` 已經有了。
+   - C（沒選）只讀外部工具濾好的檔（Bevy 文件的主路）：最少；作者要另外裝程式（glTF-IBL-Sampler），「工具烘」變成外部工具。
+2. **Q-C4-1 SSAO 的 pass 用 compute 還是 fragment**——**已定 A**。
+   - **A（已選）加 compute pass**：`RenderPass` 多 `PassCompute`（基盤），照 Bevy 的三個 compute 移植。演算法、畫質與 Bevy 一樣；compute 也是 RC-RP3（GPU 粒子）、Q-C3-1 B 的基礎。代價：新的 pass 種類（D、E、F 也會看到）、storage 貼圖與 mip 的 target。證據：Bevy `ssao/mod.rs:221-276`；SDL `SDL_CreateGPUComputePipeline`（總宣告第 4.7 節）。
+   - B（沒選）全畫面的 fragment pass：不加 pass 種類，深度 mip 鏈改成 5 個寫 mip 的全畫面 pass、AO 與降噪改成 fragment shader。代價：Bevy 的 compute 要改寫成 fragment（膠水）；render target 的 mip 要能當顏色目標寫（D1 的 bloom 也要）。
+   - C（沒選）簡單的 SSAO（半球取樣＋模糊，一兩個全畫面 pass）：最少；偏離 Bevy 的演算法（畫質、參數都不同）。
 
 **卡片判、和別家不同**（供知悉，可推翻）：view 的貼圖接在材質的貼圖之後、五格一次定好（SDL 的暫存器順序，第 1.2 節第 1 點；既有的遊戲 shader 不用改）；`Instance3D` 加每實例的旗標（72 bytes，同 Bevy 的 `MeshUniform::flags`）；cascade 在渲染 World 以純函式算；GYO 的深度不是 reverse-Z（比較方向、點光與聚光的遠面＝`range`）；陰影的層數上限固定 256、點光 42；`ShadowFilteringMethod::Temporal` 留到 D3；GYO 的世界是左手、cube 的 ±Z 不對調、取樣不反 z；`Skybox`／`EnvironmentMapLight` 的預設亮度 1000（Bevy 是 0）；天空是 `Pass3D` 的一個欄位；聚光存自己的矩陣；法線 prepass 用幾何法線；C3 要 F1 的 KTX2 reader（第 1.4 節第 1 點）。
 
