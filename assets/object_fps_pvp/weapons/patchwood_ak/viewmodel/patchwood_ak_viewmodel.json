@@ -10,7 +10,7 @@
     "node": "Patchwood AK",
     "local_position_meters": [0.006308, 0.0, -0.000994]
   },
-  "offset_meters": [0.146573, -0.168916, 0.737641],
+  "offset_meters": [0.146573, -0.168916, 0.437641],
   "rotation_degrees": [0.0, -90.0, 0.0],
   "scale": 1.0,
   "vertical_fov_degrees": 55.0,
