@@ -42,13 +42,13 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 ```text
 Engine 機制
 ├─ 渲染管線（A 地基、B 材質與光照已合併，B3 是 #403）
-│  ├─ high｜C 陰影與環境（C1 CSM、C2 點光／聚光陰影、C3 天空盒＋IBL、C4 SSAO）··· 寫宣告中
-│  ├─ high｜D 後處理（D1 bloom／霧／調色、D2 MSAA／FXAA、D3 TAA〔等 C4〕）········· 寫宣告中
-│  ├─ high｜E 效果（E1 粒子、E2 拖尾、E3 貼花〔等 C4〕）························· 寫宣告中
-│  └─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變）······························· 寫宣告中
+│  ├─ high｜C 陰影與環境（C1 CSM、C2 點光／聚光陰影、C3 天空盒＋IBL、C4 SSAO）··· 寫好、等核准
+│  ├─ high｜D 後處理（D1 bloom／霧／調色、D2 MSAA／FXAA、D3 TAA〔等 C4〕）········· 寫好、等核准
+│  ├─ high｜E 效果（E1 粒子、E2 拖尾、E3 貼花〔等 C4〕）························· 寫好、等核准
+│  └─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變）······························· 寫好、等核准
 ├─ net
 │  └─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· 寫宣告中；實作等 #404
-├─ high｜過場動畫（以研究 #373 為底；Q1–Q8 重看）······························ 寫宣告中
+├─ high｜過場動畫（以研究 #373 為底；Q1–Q8 重看）······························ 寫好、等核准
 ├─ 尋路（navigation Module；broadphase 候選要先量）······························ 未排：#412 U4 未定、等源碼證據
 ├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 未定
 ├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
@@ -57,18 +57,18 @@ Engine 機制
 
 | 項目 | 卡／PR | 狀態 | 依據 |
 |---|---|---|---|
-| 渲染 C 陰影與環境 | `local_fb4dbf57` | 寫小宣告（2026-12-02 開） | `render-pipeline-declaration.zh-Hant.md` 第 5 節 |
-| 渲染 D 後處理 | `local_45d42bc5` | 寫小宣告（同上） | 同上；D3 要 C4、D2 |
-| 渲染 E 效果 | `local_cd56e4e7` | 寫小宣告（同上） | 同上；E3 要 B4、C4 |
-| 渲染 F 效能 | `local_d32cbafc` | 寫小宣告（同上） | 同上；F2 和大地圖 S7 的交界 |
-| I4-net（N1、N2） | `local_e64fe334` | 寫宣告（同上）；實作等 #404 合併 | #413 I4 統合、`-inventory-i4-q1-q3`；`Replication.cpp:445`、`:654-800` |
-| 過場動畫 | `local_0dfdc6ae` | 寫宣告（同上） | 研究 #373、`-skill-cutscene-research-held` |
+| 渲染 C 陰影與環境 | `local_fb4dbf57`／#417 | 小宣告寫好，等核准（Q-C3-1、Q-C4-1） | `render-pipeline-declaration.zh-Hant.md` 第 5 節 |
+| 渲染 D 後處理 | `local_45d42bc5`／#420 | 小宣告寫好，等核准（Q-D1-1、Q-D2-1、Q-D2-2、Q-D3-1） | 同上；D3 要 C4、D2 |
+| 渲染 E 效果 | `local_cd56e4e7`／#418 | 小宣告寫好，等核准（Q-E1-1、Q-E1-2） | 同上；E3 要 B4、C4 |
+| 渲染 F 效能 | `local_d32cbafc`／#419 | 小宣告寫好，等核准（Q-F1-1、Q-F1-2、Q-F2-1、Q-F2-2） | 同上；F2 和大地圖 S7 的交界 |
+| I4-net（N1、N2） | `local_e64fe334`／#415 | 宣告寫好，等核准（Q1–Q3）；實作等 #404 合併 | #413 I4 統合、`-inventory-i4-q1-q3`；`Replication.cpp:445`、`:654-800` |
+| 過場動畫 | `local_0dfdc6ae`／#416 | 宣告寫好，等核准（Q1–Q9＋卡片自判 9 件） | 研究 #373、`-skill-cutscene-research-held` |
 | 尋路 Module | — | 未排 | #412 怪物研究 U4；先等使用者定要不要取得源碼（`-monster-u1-rejected`） |
 | Match 換 World 驗證 | — | 未排 | #414 安全屋研究 D2、S0 |
 | 延遲補償 | — | 未排；歸 Engine 還是遊戲層未判 | 本頁「PV3 延遲補償」那一列 |
 | 大地圖 S5／S7 | — | S5 擱著；S7 未確認 | `-s5-on-hold`、`-big-map-*` |
 
-渲染 C～F 四段可能碰同一批檔（`engine/modules/render`、`plugins/sdl_gpu`、`RenderCommands`）：各卡在宣告裡列要改的公開介面，改基盤介面的先後由主會話在核准時排（`split-large-task-integrator-first`）。技能與冷卻（研究 #374，使用者 11-28 擱著）大多判在遊戲層，不在這一節；使用者若認定其中有機制，再加列。
+**渲染 C～F 的實作先後（主會話判，2026-12-02）**：第 1 波 C1（`RenderTextures`、`RenderCommands` 的基盤改動由 C 段先落）與 F1（`ImageData` 帶格式與 mip）；第 2 波 C2、C4、D1、D2、E1、E2；第 3 波 C3（要 F1 的 KTX2 reader）、D3（要 C4、D2）、E3（要 C4）、F2（要和 C4 的 variant 表統合）。每張卡動工前先 fetch＋merge gyo2。渲染 C～F 四段可能碰同一批檔（`engine/modules/render`、`plugins/sdl_gpu`、`RenderCommands`）：各卡在宣告裡列要改的公開介面，改基盤介面的先後由主會話在核准時排（`split-large-task-integrator-first`）。技能與冷卻（研究 #374，使用者 11-28 擱著）大多判在遊戲層，不在這一節；使用者若認定其中有機制，再加列。
 
 ## 實作段（統合核准之後；現在）
 
