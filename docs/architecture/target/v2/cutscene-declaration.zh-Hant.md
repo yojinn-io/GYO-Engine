@@ -1,10 +1,10 @@
 # 事前宣告：過場動畫（即時渲染）的機制——`timeline` 與 `world_timeline`（`v8-arch-gyo2-cutscene`）
 
-任務卡（過場）2026-12-02（GYO2 重建主會話開；使用者原話「先把能排的機制層排上去，這些都是要做了。」，主會話列機制缺口時漏了過場，使用者補「機制還有一個你沒說，就是過場。」）。修訂 0。這一階段只寫事前宣告，交使用者核准；**核准前不寫實作程式**。作者 Opus 5.5／high。
+任務卡（過場）2026-12-02（GYO2 重建主會話開；使用者原話「先把能排的機制層排上去，這些都是要做了。」，主會話列機制缺口時漏了過場，使用者補「機制還有一個你沒說，就是過場。」）。修訂 1（2026-12-02）：照使用者定的 Q1 A、Q6 A、Q7 A 改寫（HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`），第一個用例改成安全屋出發的過場、產品批改名 `product-deploy-shot`；Q2–Q5、Q8、Q9 未動。題目的答案不等於動工前核准。修訂 0：初稿。這一階段只寫事前宣告，交使用者核准；**核准前不寫實作程式**。作者 Opus 5.5／high。
 
 **讀過的程式**：`gyo2` `d522b479`（本卡的分支點）。研究 [cutscene-research.zh-Hant.md](cutscene-research.zh-Hant.md)（#373，以 `gyo2` 3d4da660 為準）引用的 GYO 行號，本份重新對到 `d522b479`；Bevy（`6a911653f`）與 Godot（`94fc09c`）和研究當時是同一個 commit，研究裡的 Bevy、Godot 行號本卡抽查過（`bevy_animation/src/lib.rs:105-111`、`:713`、`:724`、`:1316-1335`，`godot/scene/resources/animation.h:223-229`），仍然對。
 
-**出處**：HANDOFF `v8-arch-gyo2-four-cards-2026-11-27`（開研究卡）、`-skill-cutscene-research-held`（11-28「先研究，很多東西都沒定下來。」Q1–Q8 擱著）、`-research-373-374-merge`（研究併入 gyo2，推薦未經核准）、`-396-373-374-merged`、`-anim-layers-decisions`（D1 第 2 層播放器不進 Engine、D3 `CrossedEvents` 放進 model）、`-model-pose-ik-u1-u2`（U1 A：一次呼叫每個事件最多報一次）、`-mode-config-u2`（Kernel 的帶值 run condition）、`-render-b3-q5-b`／`-403-merged`（熱重載）、`-master-merge-back-timing`（三個工具先不動）、`-render-pipeline-scope`（渲染清單照原樣全做）、`-linux-scope-remote` 與 12-02 的 docker 限制（主會話交代）。批次表 [rebuild-batch-plan.zh-Hant.md](rebuild-batch-plan.zh-Hant.md)〈每批的設計審查〉。
+**出處**：HANDOFF `v8-arch-gyo2-four-cards-2026-11-27`（開研究卡）、`-skill-cutscene-research-held`（11-28「先研究，很多東西都沒定下來。」Q1–Q8 擱著）、`-research-373-374-merge`（研究併入 gyo2，推薦未經核准）、`-396-373-374-merged`、`-anim-layers-decisions`（D1 第 2 層播放器不進 Engine、D3 `CrossedEvents` 放進 model）、`-model-pose-ik-u1-u2`（U1 A：一次呼叫每個事件最多報一次）、`-mode-config-u2`（Kernel 的帶值 run condition）、`-render-b3-q5-b`／`-403-merged`（熱重載）、`-master-merge-back-timing`（三個工具先不動）、`-render-pipeline-scope`（渲染清單照原樣全做）、`-linux-scope-remote` 與 12-02 的 docker 限制（主會話交代）、`-cutscene-q1-q6-q7`（修訂 1：Q1 A、Q6 A、Q7 A）。安全屋的門與兩期分法以研究 `research/safehouse-prep-phase-research.zh-Hant.md` 修訂 5（PR #414 head `ce824fe24`，本修訂時還沒併入 `gyo2`）為準。批次表 [rebuild-batch-plan.zh-Hant.md](rebuild-batch-plan.zh-Hant.md)〈每批的設計審查〉。
 
 ---
 
@@ -13,11 +13,11 @@
 1. **Engine 要提供的是「照時間排的多條軌道」這個機制，不是過場的規則。** 新增兩個 Module，照 `ui`／`world_ui` 的分法：
    - `timeline`（函式庫，`library_only`）：軌道與 key 的型別、插值、`Sample(t)`、事件越過、播放頭（速度、wrap、seek、跳過）、驗證、資料契約 `gyo.timeline` v1 的 codec 與 asset loader。不連 World、不讀時鐘。
    - `world_timeline`（World 端）：播放器元件、綁定表、每幀推進的 System、**軌道種類的登記**（種類名 → 一個有自己存取宣告的 System）、內建種類（`Transform` 三個欄位、`Camera::active`、`PerspectiveProjection::verticalFov`、`Letterbox`）、事件與結束的 `Message`。
-2. 「過場」「撤離」「直升機」不進 Engine（AGENTS §1-6）；名字用 `timeline`（中性）。編輯工具與 Game 只經 `gyo.timeline` 交接（§1-7），**這一條線不做工具**（Q5）。
+2. 「過場」「撤離」「直升機」「安全屋」「出發」不進 Engine（AGENTS §1-6）；名字用 `timeline`（中性）。編輯工具與 Game 只經 `gyo.timeline` 交接（§1-7），**這一條線不做工具**（Q5）。
 3. **鎖輸入、相機接管不是 timeline 的職責**：鎖輸入用 Kernel 已有的帶值 run condition（`ResourceEquals`，`engine/ecs/kernel/include/engine/kernel/Conditions.hpp:46`）或 `state_machine` 的 `InState`（`engine/modules/state_machine/include/engine/state_machine/Conditions.hpp:27`）；接管＝另一台相機，timeline 寫它的 `Camera::active`（`engine/modules/camera/include/engine/camera/Camera.hpp:45-48`）。研究的這兩個前提在研究之後都有了答案（第 4 節）。
 4. **聯機**：表演性的 timeline 只在 Client 的 Frame World 播、不進模擬、不進一致性雜湊；要「大家同時看」的作者用遊戲自己的訊息帶開始時刻、`Seek` 到對的位置——Engine 不加複製（Q3）。
-5. Q1–Q8 重看後，**仍要使用者定的有 8 點、新增 1 點（Q9 淡入淡出）**，見第 7 節。推薦：Q1 A、Q2 A、Q3 A、Q4 B、Q5 A、Q6 A、Q7 B、Q8 A、Q9 C。
-6. 拆成 6 批（照推薦），都是 Opus／high；Engine 四批（`audio-offset`、`timeline-core`、`timeline-contract`、`world-timeline`）＋Blender 相機一批＋產品第一個用例一批，粗估合計 52～80 小時（未量，只用來排序）。產品那一批等 #410、#397、I4-net 合併後才動工（同一批遊戲檔案不兩個寫者）。
+5. Q1–Q8 重看後，要使用者定的有 8 點、新增 1 點（Q9 淡入淡出），見第 7 節。**已定**（修訂 1）：Q1 A（兩個都是 Engine 的 Module）、Q6 A（第一個用例＝安全屋出發的過場）、Q7 A（景深、動態模糊另開渲染 G，排在 D3 之後）。**待回**，推薦：Q2 A、Q3 A、Q4 B、Q5 A、Q8 A、Q9 C。
+6. 拆成 6 批（照推薦），都是 Opus／high；Engine 四批（`audio-offset`、`timeline-core`、`timeline-contract`、`world-timeline`）＋Blender 相機一批＋產品第一個用例一批（`product-deploy-shot`），粗估合計 52～80 小時（未量，只用來排序）。產品那一批等安全屋 S1（`deploy` 門）合併後才動工，開工時再查 `ClientWorld.cpp` 有沒有別的寫者（同一批遊戲檔案不兩個寫者）。
 
 ---
 
@@ -41,7 +41,8 @@
 | 音效在 World 裡 | **沒有** World 端的 audio Module：遊戲自己把 `Submitter` 包成 Resource | `ClientWorld.cpp:376`、`:416-417`；`config/modules.csv` 沒有 `world_audio` |
 | UI 的連續不透明度 | **仍缺**：顏色來源只有 `Color`、`Select` | `engine/modules/ui/include/engine/ui/UiDocument.hpp:112-122` |
 | 開場 | 改成 Engine 的 `boot_logo`（不能跳過、淡出由它做）；`Screen::Splash` 在它底下讀資料 | `engine/modules/boot_logo/include/engine/boot_logo/BootLogoModule.hpp:34-50`；`games/object_fps_pvp/include/object_fps_pvp/client/Screens.hpp:36` |
-| 撤離 | 仍是暫停選單的一個按鈕：`SceneRequest{Menu}`＋本機結算；沒有直升機、沒有撤離點 | `games/object_fps_pvp/docs/game-flow-declaration.zh-Hant.md:104` |
+| 撤離 | 仍是暫停選單的一個按鈕：`SceneRequest{Menu}`＋本機結算；沒有直升機、沒有撤離點。撤離點屬正式地圖、排在第二期（`-core-first-training-safehouse`）；單人撤離後回本機安全屋跳結算彈框（#414 D18） | `games/object_fps_pvp/docs/game-flow-declaration.zh-Hant.md:104`；`safehouse-prep-phase-research.zh-Hant.md`（`ce824fe24`）第 7 節、D18 |
+| 安全屋的門 | **還沒有**：S1 才加 scene 組 `deploy`；「所有在玩的人都開了門」＝這一段結束，第一期回大廳、第二期（E2）換下一段 | `safehouse-prep-phase-research.zh-Hant.md`（`ce824fe24`）`:296`、`:372`、`:501`、`:510` |
 | 熱重載 | **已有**（B3 #403）：asset 改了發 `Modified`，改動來源可注入 | HANDOFF `-render-b3-q5-b`、`-403-merged` |
 | 渲染 | A 段、B 段已合併（含 `Exposure`、光照與 PBR）；C–F 進行中 | HANDOFF `-396-373-374-merged`；`render-pipeline-declaration.zh-Hant.md:210-229` |
 | timeline 的程式 | **沒有**：`git grep -il "timeline\|cutscene" -- engine plugins games` 只命中無關的插值與 net 註解 | 本卡 2026-12-02 查 |
@@ -61,7 +62,8 @@
 | D3 `CrossedEvents` 在 model；U1 A | `-anim-layers-decisions`、`-model-pose-ik-u1-u2` | timeline 的事件越過照同一條規則，共用一份實作（第 5.2 節） |
 | 暫停不作用在混音器上（audio DI 3） | audio 重審 | 過場暫停時配音要 `Stop`，續播靠起始偏移（Q8） |
 | 工具線先不動，等基礎功能穩定 | `-master-merge-back-timing` | Q5 推薦 A |
-| 渲染清單照原樣全做 | `-render-pipeline-scope` | Q7 是「擴大清單」的問題，不是 timeline 的 |
+| 渲染清單照原樣全做；景深、動態模糊另加渲染 G（排在 D3 之後） | `-render-pipeline-scope`；`-cutscene-q1-q6-q7`（Q7 A，推翻渲染總宣告第 8 節的這兩項） | 本線不做 G；相機軌道留接景深參數的口（第 6.1 節） |
+| 第一個用例＝安全屋出發的過場；播完之後接門原本的行為 | `-cutscene-q1-q6-q7`（Q6 A；「播完之後」是主會話判，照 #414 修訂 5） | 過場只負責在門的觸發與後續之間播完，不定義後續（第 6.9 節） |
 
 ### 3.2 Engine 還是作者（逐項）
 
@@ -71,7 +73,7 @@
 |---|---|---|
 | 軌道、key、插值、事件越過、播放頭 | **Engine**（`timeline`） | 純計算作者寫得出來，但資料格式要讓 Tool 與 Game 交接，格式的持有者必須是大家都依賴的地方；四家裡三家放引擎或官方套件 |
 | `gyo.timeline` 格式 | **Engine**（`timeline` 持有） | 同 `gyo.ui` 由 `ui` 持有、資料在產品 |
-| 播放器元件、推進、綁定、種類的登記 | **Engine**（`world_timeline`），Q1 | 綁定與「種類 → 寫法」的語意要和工具的預覽一致；作者各寫一份會分歧 |
+| 播放器元件、推進、綁定、種類的登記 | **Engine**（`world_timeline`），Q1 A 已定 | 綁定與「種類 → 寫法」的語意要和工具的預覽一致；作者各寫一份會分歧 |
 | 內建種類（`Transform`、`Camera`、`Letterbox`） | **Engine**（便利，§1-10） | 寫的是 Engine 的元件 |
 | 產品元件的種類（旋翼轉速、`UiBindings` 字幕、音效） | **作者**（用 Engine 的登記口） | 寫的是產品的資料或產品包的 `Submitter`；UI 與音效的理由見第 6.4、6.3 節 |
 | 何時播、播的時候遊戲怎麼樣（鎖輸入、藏 HUD、切場景） | **作者** | 遊戲規則；用現有的 run condition、`state_machine` |
@@ -84,13 +86,13 @@
 
 | # | 研究的問題 | 研究之後有沒有答案 | 本份的處理 |
 |---|---|---|---|
-| Q1 | 播放器放哪 | **沒有**。研究之後多了 D1（骨骼第 2 層不進 Engine），要說明兩者的差別 | 決策點（第 7 節） |
+| Q1 | 播放器放哪 | 研究之後多了 D1（骨骼第 2 層不進 Engine），要說明兩者的差別 | **已定 A**（修訂 1） |
 | Q2 | 和動畫片段共用格式 | **部分**：D3 把 `CrossedEvents` 放進 model，所以「共用插值」的那一份已經有了落點；合不合一仍沒定 | 決策點 |
 | Q3 | 時鐘 | **部分**：`ActiveTime`／`RealTime` 都有了（`TimeTypes.hpp:65`、`:93`）；Frame World 與 Sim World 分開（`ClientWorld.cpp` 的 Frame／Sim）；DET-0（跨平台浮點）仍未解 | 決策點（併入聯機的問題） |
 | Q4 | 鏡頭路徑的來源 | **部分**：使用者 12-02 在持握線說「烘成新的 FBX、統一資產管理」、自己做 Blender（`-tp-holding-q1-q5`）——Blender 已是使用者的動畫工具 | 決策點 |
 | Q5 | 編輯工具什麼時候做 | **部分**：熱重載已有（#403），手寫 JSON 能即時看；使用者 11-28「三個工具先不動，等基礎功能穩定」 | 決策點（推薦理由更強） |
-| Q6 | 第一個用例 | **前提變了**：開場已改成 Engine 的 `boot_logo`、不能跳過，研究推薦的 (a)「開場換成 timeline」不成立 | 決策點（選項重寫） |
-| Q7 | 景深、動態模糊 | **沒有**：渲染總宣告第 8 節仍把 DOF、motion blur 列在「不做／留給別條線」（`render-pipeline-declaration.zh-Hant.md:259`，「Bevy 有，清單沒點名」），之後沒有決定改它 | 決策點 |
+| Q6 | 第一個用例 | **前提變了**：開場已改成 Engine 的 `boot_logo`、不能跳過，研究推薦的 (a)「開場換成 timeline」不成立 | **已定 A**（修訂 1；side chat 重寫的選項：安全屋出發的過場） |
+| Q7 | 景深、動態模糊 | **沒有**：渲染總宣告第 8 節仍把 DOF、motion blur 列在「不做／留給別條線」（`render-pipeline-declaration.zh-Hant.md:259`，「Bevy 有，清單沒點名」），修訂 0 時沒有決定改它 | **已定 A**（修訂 1；另開渲染 G） |
 | Q8 | 音效從中段播 | **沒有**：`PlayRequest` 仍無起始偏移（`Mixer.hpp:37-55`） | 決策點 |
 | （研究 3.1） | 鎖輸入要不要進 timeline | **有**：帶值 run condition 已實作（`Conditions.hpp:46`） | 不列決策點；卡片判「不進 timeline」（第 7.1 節） |
 | （研究 3.1） | 相機接管 | **有**：`Camera::active`、`order` 照 Bevy（`bevy_camera/src/camera.rs:392`、`:395`） | 不列決策點；卡片判「另一台相機＋activation 軌道」 |
@@ -143,7 +145,7 @@ tools/（之後，Q5）：timeline 編輯器，只認 gyo.timeline 與 timeline 
     { "kind": "camera.active", "binding": "shot_camera", "type": "bool",
       "keys": [ { "t": 0.0, "value": true } ] },
     { "kind": "subtitle", "binding": "hud", "type": "string",
-      "keys": [ { "t": 1.0, "value": "line.extract_ok" } ] },
+      "keys": [ { "t": 1.0, "value": "line.depart" } ] },
     { "kind": "sound", "binding": "sfx", "segments": [ { "start": 0.5, "end": 4.0, "asset": "sounds/wind.wav", "offset": 0.0 } ] }
   ],
   "markers": [ { "t": 6.0, "name": "done", "on_skip": true } ]
@@ -186,6 +188,8 @@ tools/（之後，Q5）：timeline 編輯器，只認 gyo.timeline 與 timeline 
 
 另一台相機實體（綁定名由產品取），timeline 寫它的 `Transform`、`verticalFov`、`active`；遊戲相機不改。**產品要改一處**：`PlaceCamera` 現在寫所有 `Camera3d` 的 `Transform`（`ClientWorld.cpp:767`），會蓋掉過場相機；產品批給玩家相機加一個標記並改 query（產品的程式，不改 Engine）。遊戲相機與過場相機之間的混合（Unreal Can Blend、Cinemachine Ease）第一版不做；要做時是一種種類（兩個 `Transform` 依權重），不改 camera。
 
+**以後接景深**（Q7 A，渲染 G 排在 D3 之後）：G 加了景深的元件（例：焦距、光圈；名字與放在哪由 G 定）之後，`world_timeline` 這一側或 G 的膠水加 `float` 曲線軌的種類去寫它，**`gyo.timeline` 格式不變**、`version` 不升——同內建的 `camera.fov`。Bevy 也是這個形：`DepthOfField` 是掛在相機實體上的普通元件（`bevy/crates/bevy_post_process/src/dof/mod.rs:76-79`，欄位 `focal_distance` `:88`、`aperture_f_stops` `:115`），`MotionBlur` 同樣（`motion_blur/mod.rs:73-76`，`shutter_angle` `:98`）；動畫寫它們和寫 `Projection` 一樣是寫元件的欄位。本線不替 G 寫設計，`world-timeline` 那一批也不先放空的種類。
+
 ### 6.2 輸入（`input`）
 
 Engine 沒有 action map（`engine/modules/input/include/engine/input/Input.hpp` 只有鍵、滑鼠、文字）。鎖輸入＝遊戲把自己的操作 System 掛 `ResourceEquals` 或 `InState` 的 run condition；跳過＝遊戲讀按鍵、呼叫 `Skip`。timeline 不加「鎖輸入」旗標（Unreal 能內建是因為 PlayerController 有移動輸入的概念）。
@@ -210,29 +214,40 @@ Engine 沒有 action map（`engine/modules/input/include/engine/input/Input.hpp`
 ### 6.6 網路
 
 - timeline 只在 Client 的 Frame World；Sim World、Match 不知道它；不進一致性雜湊、不複製。
-- 觸發來自遊戲狀態：「撤離成功」這種事要在 Match 的模擬裡定（tick、權威），Client 收到後各自播。
+- 觸發來自遊戲狀態：「全員開了門」「撤離成功」這種事要在 Match 的模擬裡定（tick、權威），Client 收到後各自播。
 - 「大家同時看」：Match 用遊戲自己的訊息帶開始的 tick，Client 換成時間、`Seek` 到對的位置——Engine 不必加東西（Q3 B 才要 Engine 承擔 Sim World 的決定性）。
-- 和 I4-net（`local_e64fe334`，進行中）：不碰同一批檔案；I4 的撤離規則（`-inventory-i2-q4`）定了之後，多人撤離的過場由那條線決定怎麼觸發。
+- 和 I4-net（`local_e64fe334`，進行中）：不碰同一批檔案。撤離的過場不在本線（Q6 A 改成安全屋出發），之後要做時由撤離那條線（#414 S2）決定怎麼觸發。
 
 ### 6.7 渲染（C–F 進行中）
 
-timeline 機制不依賴渲染批；unlit 下也能完整驗收。寫渲染參數的種類（`Exposure`〔B4 已有〕、光的強度、D1 的 grading）是之後由 `world_render` 這一側或膠水加的種類，**不改 `gyo.timeline` 格式**。和 C–F 四張卡不碰同一批檔案。
+timeline 機制不依賴渲染批；unlit 下也能完整驗收。寫渲染參數的種類（`Exposure`〔B4 已有〕、光的強度、D1 的 grading）是之後由 `world_render` 這一側或膠水加的種類，**不改 `gyo.timeline` 格式**。和 C–F 四張卡不碰同一批檔案。景深、動態模糊是渲染 G（Q7 A），本線不做；接法見第 6.1 節。
 
 ### 6.8 其他
 
 - 模式配置（`v8-arch-gyo2-mode-config`）：這個模式掛不掛過場的 System 與哪些 timeline asset，由模式決定。
 - Ink（對話）：Ink 的指令讓產品開一段 timeline、timeline 的標記讓產品推 Ink；都是產品的膠水，本線不做。
-- 持握線 #410、出拳 #397：改 `ClientWorld.cpp` 的動畫部分；產品批等它們合併（第 9.2 節）。
+- 持握線 #410、出拳 #397：改 `ClientWorld.cpp` 的動畫部分；產品批開工時再查它們合併了沒有（第 9.2 節）。
+
+### 6.9 安全屋的門（第一個用例，Q6 A）
+
+- **觸發與後續都是門的**：「所有在玩的人都開了門」由 S1 判（多人在 Match、單人在 `Solo` 槽）；後續照 #414 修訂 5——第一期照 `after_last: leave` 回大廳（單人回單人房），第二期（E2）換到下一段。過場只插在兩者之間、播完才接後續；**過場不定義後續**（主會話判）。
+- **過場**：全員開門後播一段（相機拉遠、門打開）。門打開＝門的實體的 `Transform` 曲線軌（內建種類），或門的 model 片段（片段軌，遊戲擺）；產品批照 S1 放的門選。
+- **多人時「播完才接後續」由誰等**：後續是 Match 的動作（第一期回大廳、第二期換 World），Client 各自播（Q3 A 的路）。產品批的做法是 Match 照 timeline 的長度延後後續、Client 收到開始的 tick 後 `Seek` 到對的位置；長度從同一份 `gyo.timeline` 讀（`timeline` 是不連 World 的函式庫，TL-1，Match 也能讀）。這是遊戲的程式，不改 Engine。
+- **跳過**：多人時後續由 Match 決定時間，本機跳過只能提早看到最後一格、不能提早換段；單人可以真的提早接後續。這一點由產品批動工前列出、照 S1 的「全員開門」計數一起定（第 9.1 節第 6 條）。
+- **鎖輸入**：過場中玩家的操作 System 掛 run condition（第 6.2 節）；門已開、段要結束，不必還原。
+- **依賴**：S1 合併（`deploy` 組與「全員開門」）；第二期的換段（E2）不是前置——過場只接「後續」這個點，第一期和第二期接法相同。
 
 ## 7. 要使用者定的
 
-### Q1 播放器放哪
+### Q1 播放器放哪（**已定 A**，修訂 1）
+
+使用者原話（依序）：「Q1：播放器能不能放在Module」、「Q1 選 A，Q6 選 A，Q7 選 A」。A 就是兩個都做成 Engine 的 Module、作者自選登記（形同 `ui`／`world_ui`）。以下保留修訂 0 的選項與理由當紀錄。
 
 - **A**：`timeline`（函式庫）＋`world_timeline`（World 端播放器、推進、種類登記）都在 Engine。
 - **B**：Engine 只放 `timeline`（函式庫＋格式）；播放器、推進、綁定由遊戲寫（和 D1 骨骼的分法一樣）。
 - **C**：全在遊戲。
 
-**推薦 A**。D1 讓骨骼的播放器不進 Engine，理由是「Match 要從 tick 推姿勢、rollback 只有一份狀態」——命中判定要用姿勢；timeline 是表演，只在 Frame World（Q3 A），沒有這個理由。綁定與「種類 → 寫法」的語意要和之後的工具預覽一致，作者各寫一份會分歧；Bevy 的 `AnimationPlayer` 也在 `bevy_animation` 裡（`lib.rs:1316-1335`）。B 便宜約 14～20 小時，但第二個產品要重寫播放器、種類的登記沒有共同的口。C 讓格式沒有持有者（§1-7）。證據：研究第 2.1 節、本份第 5.4、5.5 節。
+**修訂 0 推薦 A**。D1 讓骨骼的播放器不進 Engine，理由是「Match 要從 tick 推姿勢、rollback 只有一份狀態」——命中判定要用姿勢；timeline 是表演，只在 Frame World（Q3 A），沒有這個理由。綁定與「種類 → 寫法」的語意要和之後的工具預覽一致，作者各寫一份會分歧；Bevy 的 `AnimationPlayer` 也在 `bevy_animation` 裡（`lib.rs:1316-1335`）。B 便宜約 14～20 小時，但第二個產品要重寫播放器、種類的登記沒有共同的口。C 讓格式沒有持有者（§1-7）。證據：研究第 2.1 節、本份第 5.4、5.5 節。
 
 ### Q2 和骨骼片段共用格式
 
@@ -263,20 +278,23 @@ timeline 機制不依賴渲染批；unlit 下也能完整驗收。寫渲染參�
 
 **推薦 A**。使用者 11-28 定「三個工具先不動，等基礎功能穩定」（`-master-merge-back-timing`），timeline 編輯器也是工具線；熱重載（#403）已讓「改 JSON → 看畫面」成迴圈；預覽要的光照、陰影（C 段）還在做。成熟方案（Unity、Unreal、Godot）都有編輯器，所以工具遲早要做，不是「先手動」——是排在基礎穩定之後。
 
-### Q6 第一個用例
+### Q6 第一個用例（**已定 A**，修訂 1；選項由 side chat 重寫）
 
-- **A**：單人撤離的過場：暫停選單按「撤離」後，播一段約 5 秒的 timeline（過場相機在競技場的固定路徑上拉高繞行、黑邊、字幕「撤離成功」、可跳過），播完照現在的流程寫本機結算、回主選單。只做 `SoloGame`。
-- **B**：產品不接；只在 Engine 的測試與一個測試用的場景驗收。
-- **C**：主選單背景的循環鏡頭（Menu 後面放競技場）。
+- **A（已選）**：安全屋出發的過場——全員開門後播一段（相機拉遠、門打開），播完接門原本的後續（第一期回大廳、第二期換下一段）。等安全屋 S1 的 `deploy` 門。設計見第 6.9 節。
+- B：進訓練圖時的短過場。
+- C：產品先不接，只在測試場景驗收。
+- D：整條過場線延後。
 
-**推薦 A**。撤離按鈕已存在（`game-flow-declaration.zh-Hant.md:104`），能驗相機接管、鎖輸入、字幕、跳過、切場景、暫停中的時鐘（單人暫停＝virtual time 停，過場要先解除暫停或用 `RealTime`，產品批定）。只做單人：多人的撤離是 Match 的規則（I4 那條線定），在多人裡多播 5 秒會讓身體留在 Match 裡被打。B 讓機制沒有真正的使用者。C 要先有 Menu 的 3D 場景（現在沒有）。
+修訂 0 推薦的「單人撤離過場、播完回主選單」不成立，有兩個原因：撤離屬正式地圖、已往後排（`-core-first-training-safehouse`）；單人撤離後不回主選單，而是回本機安全屋跳結算彈框（#414 D18）。「播完之後」不由過場定義，接 #414 那扇門原本的行為（主會話判，PR #414 head `ce824fe24` 修訂 5）。A 照樣驗得到相機接管、鎖輸入、跳過，且多了多人的情況（Match 觸發、Client 各自播），正好走 Q3 A「遊戲帶開始時刻＋`Seek`」那條路。
 
-### Q7 景深、動態模糊
+### Q7 景深、動態模糊（**已定 A**，修訂 1；和修訂 0 的推薦 B 不同）
 
-- **A**：加進渲染管線的清單（新的批，排在 D3 之後）。
-- **B**：先不加。
+- **A（已選）**：加進渲染管線的清單，另開一批（渲染 G），排在 D3 之後。
+- B：先不加（修訂 0 的推薦）。
 
-**推薦 B**，但這是擴大渲染線範圍的事，交使用者。timeline 不需要它們；以後要加時，是渲染的新批加新元件、timeline 加一個種類，不改格式。渲染總宣告第 8 節把它們列在「不做／留給別條線」（`render-pipeline-declaration.zh-Hant.md:259`）。
+**決定**：推翻渲染總宣告第 8 節把 DOF、motion blur 列為「不做／留給別條線」那一點（`render-pipeline-declaration.zh-Hant.md:259`）；批次表〈機制層總覽〉已加「G 景深＋動態模糊」（主會話 `8f843ffd`）。理由（使用者）：過場的鏡頭通常需要景深，事後再加就得回頭改渲染線。
+
+**本線怎麼接**：不替 G 寫設計、不改格式；相機軌道那邊寫明以後可以接景深參數（第 6.1 節）。G 做出來之後加 `float` 曲線軌的種類即可。
 
 ### Q8 音效從中段播
 
@@ -309,7 +327,7 @@ timeline 機制不依賴渲染批；unlit 下也能完整驗收。寫渲染參�
 
 **做**：第 9 節的批（照推薦）。
 
-**不碰**：Kernel、編排層；`net`、`authority`、`rollback`、Match；`ui`、`world_ui` 的契約（Q9 C）；渲染的批（C–F）；`boot_logo`；工具（Q5 A）；`fbx` 格式（fov 不從 FBX 讀）；Ink；多人的撤離；`model` 的公開介面與行為。
+**不碰**：Kernel、編排層；`net`、`authority`、`rollback`；Match 的流程與 Engine 側（產品批只在門的後續之前加「等過場的長度」，第 6.9 節）；`ui`、`world_ui` 的契約（Q9 C）；渲染的批（C–F）；`boot_logo`；工具（Q5 A）；`fbx` 格式（fov 不從 FBX 讀）；Ink；撤離（正式地圖，往後排）；渲染 G（景深、動態模糊，Q7 A 另開）；安全屋的門的觸發、計數與後續（S1、E2 的）；`model` 的公開介面與行為。
 
 ## 9. 拆批（照推薦）
 
@@ -320,7 +338,7 @@ v8-arch-gyo2-cutscene
 ├─ timeline-contract    high｜gyo.timeline v1 的 codec、loader、範例檔
 ├─ world-timeline       high｜播放器、推進、種類的登記口、6 個內建種類、Message、熱重載
 ├─ model-node-track     high｜Blender 相機動畫：引用 model 片段的節點（Q4 B）
-└─ product-extract-shot high｜單人撤離的過場（Q6 A；等 #410、#397、I4-net 合併）
+└─ product-deploy-shot  high｜安全屋出發的過場（Q6 A；等 S1 合併）
 ```
 
 | 批 | 內容 | 段別（根據） | 實作者／審查者／驗證者（模型／檔位） | 前置 | 估 |
@@ -330,7 +348,7 @@ v8-arch-gyo2-cutscene
 | `timeline-contract` | 第 5.3 節；codec、loader（型別 `timeline`）、驗證、範例檔、新頁 `timeline.zh-Hant.md` | 上段（資料形式） | 同上 | core | 8～12 h |
 | `world-timeline` | 第 5.4 節 | 上段（公開介面；相機的接管） | 同上 | contract | 14～20 h |
 | `model-node-track` | 「model 節點」種類；Blender 匯出的測試 FBX（`tests/common/fixtures/`） | 上段（公開介面） | 同上 | world | 6～10 h |
-| `product-extract-shot` | 過場相機的標記與 `PlaceCamera` 的 query；撤離 → 播 → 結算；鎖輸入；跳過鍵；字幕與音效的種類；競技場的 timeline 檔 | 下段（產品內；不改 Engine 介面） | 同上 | world、audio-offset、#410、#397、I4-net 合併 | 8～12 h |
+| `product-deploy-shot` | 過場相機的標記與 `PlaceCamera` 的 query；全員開門 → 播 → 接門原本的後續（第 6.9 節；多人由 Match 照長度延後後續）；門打開的軌；鎖輸入；跳過鍵；音效的種類（Q8 待回）；安全屋的 timeline 檔 | 下段（產品內；不改 Engine 介面） | 同上 | world、S1 合併；開工時查 `ClientWorld.cpp` 的其他寫者（#410、#397） | 8～12 h |
 
 - 每批的流程：實作 → 測試 → 相關突變 → **設計審查**（Opus／high，唯讀，報告放主 checkout `build/evidence/v8-arch-gyo2-cutscene-<批>/`）→ 交合併前核准。純淨 Code Review（Fable／high）由主會話照 navigator 排，範圍是這條線的 `engine/` 與 `games/` diff。
 - PR：照 `fewer-prs`，本宣告的 draft PR 核准後，Engine 的五批在同一條分支、同一個 PR 各自 commit；產品批若要等的卡很晚才合併，由主會話判要不要另開 PR。
@@ -343,15 +361,16 @@ v8-arch-gyo2-cutscene
 3. 要改 Kernel、編排層、`camera`／`transform` 的公開介面，或 `world_timeline` 要第 5.1 節以外的依賴 → 停。
 4. 既有測試的判定要變（含 audio 的既有測試）→ 停，照「改判定的檢證」五點寫好交核准。
 5. 決策點的前提被推翻（例：做 `audio-offset` 時發現 `PlayheadBoard` 的契約要改到別的使用者）→ 停。
-6. 產品批：#410、#397、I4-net 未合併就要動 `ClientWorld.cpp` → 不動工。
+6. 產品批：S1 未合併 → 不動工；開工時 `ClientWorld.cpp` 還有進行中的寫者（#410、#397 或其他）→ 等它合併。多人的跳過、斷線的人算不算「看完」若要改 S1 的「全員開門」計數或 Match 的換段流程 → 停，交主會話。
 
 ### 9.2 和其他卡碰不碰同一批檔案
 
 | 卡 | 碰到的檔 | 處理 |
 |---|---|---|
 | 渲染 C–F（四張，進行中） | `engine/modules/render*`、`world_render`、`sdl_gpu` | 不碰 |
-| I4-net（進行中） | `net`、Match、遊戲的物品／網路 | Engine 批不碰；產品批等它合併 |
-| 持握 #410、出拳 #397 | `ClientWorld.cpp`、角色動畫 | 產品批等它們合併 |
+| I4-net（進行中） | `net`、Match、遊戲的物品／網路 | 不碰（撤離的過場已不在本線） |
+| 安全屋 S1（`-safehouse-base`）、E2（`-expedition-legs`） | scene 組 `deploy`、「全員開門」、Match 的換段 | 產品批等 S1 合併；只在門的觸發與後續之間插入，不改它們的計數與流程 |
+| 持握 #410、出拳 #397 | `ClientWorld.cpp`、角色動畫 | 產品批開工時還沒合併就等 |
 | model 相關（無進行中的卡） | `engine/modules/model/src/Animation.cpp` | `timeline-core` 開工時再查一次有沒有新卡 |
 | audio（無進行中的卡） | `engine/modules/audio` | `audio-offset` 開工時再查一次 |
 
@@ -366,11 +385,11 @@ v8-arch-gyo2-cutscene
 | `timeline-contract` | 讀→寫→讀相同；`schema`／`version` 錯、型別與插值不合、時刻不遞增都回錯誤碼；範例檔經 `AssetStore` 載入 | 同上目錄，加 `fixtures/` | 不檢查遞增 → 失敗；忘了讀 `on_skip` → 失敗 |
 | `world-timeline` | 綁定實體的 `Transform` 在同一幀的 `GlobalTransform` 就反映（排在 `TransformPropagate` 前）；`ActiveTime` 暫停時不前進、`RealTime` 前進；缺綁定／沒登記的種類只跳過那一條、其他照寫、有診斷；標記與 `TimelineFinished` 各一次；`camera.active` 切換；熱重載後時刻不變 | `tests/common/world_timeline/`（新；用 Kernel 的 World，不開視窗） | 拿掉 `before(TransformPropagate)` → 失敗；暫停時仍前進 → 失敗；`Finished` 發兩次 → 失敗 |
 | `model-node-track` | 測試 FBX 的相機節點在 t 的位置＝`ComputeModelSpace` 的那個節點 | 同上＋fixture | 用 local 代替模型空間 → 失敗 |
-| `product-extract-shot` | 撤離後的結算與回主選單和現在相同（既有測試不改）；過場中操作的 System 不跑；跳過後到同一個終點；`PlaceCamera` 不寫過場相機 | `tests/object_fps_pvp/client/` | 拿掉 run condition → 失敗；`PlaceCamera` 的標記拿掉 → 失敗 |
+| `product-deploy-shot` | 全員開門後先播、播完才接後續，後續和 S1 的相同（S1 的既有測試不改）；多人時後續延後的長度＝timeline 的長度；過場中操作的 System 不跑；單人跳過後到同一個後續；`PlaceCamera` 不寫過場相機 | `tests/object_fps_pvp/client/`、Match 側照 S1 的測試位置 | 拿掉 run condition → 失敗；`PlaceCamera` 的標記拿掉 → 失敗；後續不等過場 → 失敗 |
 
 - **判定的變更**：本線預計**沒有**既有測試的判定要變；有的話照第 9.1 節第 4 條停。
 - **驗證環境**：本機（macOS）建置與 ctest；Linux 只經 `docker --context gyo-linux`，映像 `gyo-linux-toolchain:l1-20261112`；不 bind mount 主機路徑、不 `--privileged`、不 host network／pid、不掛 docker.sock；資料只放 named volume（`gyo-cutscene-` 開頭，例 `gyo-cutscene-src`、`gyo-cutscene-build`）；不直接 SSH 到主機。本線都是 `cpu` 測試，Linux 主要用來在 L1 之前先跑一次完整突變。重的本機量測先講影響並取得同意。宣告段沒有跑任何東西。
-- **實機**：產品批交出後請使用者在 Windows 看一次過場（CI 看不到畫面）；不是合併的條件。
+- **實機**：產品批交出後請使用者在 Windows 看一次過場（CI 看不到畫面），多人時兩台各看一次；不是合併的條件。
 
 ## 11. Design Invariants（草稿；最終文字在各批的合併前核准時定）
 
@@ -392,6 +411,6 @@ v8-arch-gyo2-cutscene
 
 ## 13. 檢查與核准
 
-- 本宣告修訂 0 沒有送別的 Agent 檢查（宣告段；設計審查在各批實作之後）。主會話要先送檢查的話，照 navigator 用 Opus／high、只給本檔與研究檔。
-- 要使用者核准的：第 7 節 Q1–Q9、第 7.1 節卡片自判的九條、第 9 節的拆批與估時。
-- 核准後的順序：`audio-offset` 與 `timeline-core` 可同時開始 → `timeline-contract` → `world-timeline` →（Q4 B）`model-node-track` → 等 #410、#397、I4-net 合併後 `product-extract-shot`。
+- 本宣告修訂 0、修訂 1 都沒有送別的 Agent 檢查（宣告段；設計審查在各批實作之後）。主會話要先送檢查的話，照 navigator 用 Opus／high、只給本檔與研究檔。
+- 已定：Q1 A、Q6 A、Q7 A（`-cutscene-q1-q6-q7`）。還要使用者回的：Q2–Q5、Q8、Q9。動工前核准另外要：第 7.1 節卡片自判的九條、第 6.9 節的產品做法、第 9 節的拆批與估時。
+- 核准後的順序：`audio-offset` 與 `timeline-core` 可同時開始 → `timeline-contract` → `world-timeline` →（Q4 B）`model-node-track` → 等 S1 合併後 `product-deploy-shot`。
