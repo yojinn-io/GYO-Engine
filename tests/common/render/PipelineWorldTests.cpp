@@ -1427,7 +1427,7 @@ TEST_CASE("render_extract: a 3D camera's pass holds the source's lights of its l
     CHECK_MESSAGE(status->LightsDropped() == 2, "[re-lights-dropped] the two left out are counted for the program");
 }
 
-TEST_CASE("render_extract: a shadowed sun draws its cascades in the camera's Prepass before its scene; casters, receivers and bounds extracted") {
+TEST_CASE("render_extract: a shadowed sun draws its cascades in the camera's Prepass before its scene; its casters; receivers and bounds extracted") {
     auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
     K::World& game = GameOf(*p);
     Camera3dAt(game, 2);

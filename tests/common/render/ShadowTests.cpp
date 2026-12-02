@@ -215,14 +215,24 @@ TEST_CASE("pipeline3d: each cascade's box holds its slice of the camera's frustu
         CHECK_MESSAGE(whole, "[sh-cascade-diameter] a whole-number diameter; the texel its 2048th");
         CHECK_MESSAGE(nearFace, "[sh-cascade-near-face] depth 0 at the corner nearest the light");
     }
+    // A sun shining along the camera's view: a box's near face is where its slice starts (0.1, then (1 - 0.2) times
+    // the bound before: 8, 19.73, 48.66), the camera standing at z -3.
+    R::DirectionalLight ahead;
+    ahead.shadowMapsEnabled = true;
+    const std::vector<R::ShadowCascade> along = R::CascadesFor(Camera3d({0.0F, 0.0F, -3.0F}), R::ExtractLight(6, M::Matrix4{}, ahead, 1), 2048);
+    REQUIRE(along.size() == 4);
+    CHECK_MESSAGE((Near(along[0].box.minimum.z, -2.9F) && Near(along[1].box.minimum.z, 5.0F) && Near(along[2].box.minimum.z, 16.73F) &&
+                   Near(along[3].box.minimum.z, 45.66F)),
+                  "[sh-cascade-near-bound] each cascade starts (1 - overlap) of the bound before it");
 }
 
 TEST_CASE("pipeline3d: a cascade's box stands on whole texels: moved by one texel with the camera; its clip depth 0 at the near face") {
     const R::ExtractedLight sun = Sun();
-    const R::ShadowCascade a = R::CascadesFor(Camera3d({0.0F, 0.0F, 0.0F}), sun, 2048).front();
+    // Off the origin by a part of a texel, so the frustum's own centre is not on a whole texel.
+    const R::ShadowCascade a = R::CascadesFor(Camera3d({0.37F, 0.0F, 0.0F}), sun, 2048).front();
     const float texel = a.view.texelSize;
     CHECK_MESSAGE(Near(a.box.minimum.x / texel, std::round(a.box.minimum.x / texel), 1e-4F), "[sh-texel-snap] its corner a whole number of texels");
-    const R::ShadowCascade b = R::CascadesFor(Camera3d({texel * 3.0F, 0.0F, 0.0F}), sun, 2048).front();
+    const R::ShadowCascade b = R::CascadesFor(Camera3d({0.37F + texel * 3.0F, 0.0F, 0.0F}), sun, 2048).front();
     CHECK_MESSAGE(Near(b.box.minimum.x - a.box.minimum.x, texel * 3.0F, 1e-3F), "[sh-texel-step] three texels with the camera, no less, no more");
     // The near face's centre in the world: depth 0, the box's middle at clip 0.
     const M::Vec3 lightCentre{(a.box.minimum.x + a.box.maximum.x) * 0.5F, (a.box.minimum.y + a.box.maximum.y) * 0.5F, a.box.minimum.z};
@@ -238,7 +248,7 @@ TEST_CASE("pipeline3d: a cascade's box stands on whole texels: moved by one texe
     CHECK_MESSAGE(!Near(c.lightFromWorld.values[2], a.lightFromWorld.values[2]), "[sh-light-turns] the box turns with the light");
 }
 
-TEST_CASE("pipeline3d: what casts into a cascade: casters of the light's layers, opaque, meeting the box without its near face") {
+TEST_CASE("pipeline3d: what casts into a cascade: casters of the light's layers; opaque; meeting the box without its near face") {
     const R::ExtractedCamera camera = Camera3d({0.0F, 0.0F, 0.0F});
     const R::ShadowCascade cascade = R::CascadesFor(camera, Sun(), 2048).front();
     // In light space the light looks down world -Y: light z is -world y. The first cascade covers the camera's first
@@ -259,7 +269,7 @@ TEST_CASE("pipeline3d: what casts into a cascade: casters of the light's layers,
     CHECK_MESSAGE(R::CastsInto(unbounded, 1, cascade), "[sh-casts-unbounded] no Aabb: every cascade");
 }
 
-TEST_CASE("pipeline3d: a cascade's pass: its layer, cleared, the cascade's view; casters of one mesh one draw") {
+TEST_CASE("pipeline3d: a cascade's pass: its layer; cleared; the cascade's view; casters of one mesh one draw") {
     const R::ShadowCascade cascade = R::CascadesFor(Camera3d({0.0F, 0.0F, 0.0F}), Sun(), 2048).front();
     R::Extracted3dItem notCaster = Item(3, {0.0F, -1.0F, 2.0F});
     notCaster.castsShadows = false;

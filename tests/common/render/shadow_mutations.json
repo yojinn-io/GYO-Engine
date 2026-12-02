@@ -1,0 +1,231 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the directional lights' shadows (C declaration section 2, v8-arch-gyo2-render-c1; 判定 L1 to L5; render RD-21 (暫定), RD-4, RD-2). One per independently wrong decision (tests/common/mutation/README.md). The gs- ones need a GPU (label gpu, Lavapipe: run under the L1 environment, VK_DRIVER_FILES and xvfb-run); the shader ones rebuild the embedded shaders. Not added, with the reason: the shadow pass using the camera's culling (the declaration's; the shadow pass's function takes no camera, so there is nothing to put it in: [sh-casts-above] and [re-shadow-casters] check what casts); the depth clamp as a pass's switch (PassDepth::depthClamp is gone: every mesh pipeline clamps, sh-depth-clip mutates that); the cycle of the copy into an array (whether SDL cycles inside one command buffer is not something this test can tell apart).",
+ "mutants": [
+  {
+   "id": "sh-bounds-linear",
+   "what": "RD-21: the cascades' far bounds grow linearly, not exponentially (Bevy's calc_cascade_bounds)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L1"
+   ],
+   "file": "engine/modules/render/src/Lights.cpp",
+   "find": "std::pow(base, static_cast<float>(i) / last)",
+   "replace": "(1.0F + (base - 1.0F) * static_cast<float>(i) / last)",
+   "target": "gyo_render_tests",
+   "cases": "render: CascadeShadowConfigOf cuts Bevy's exponential bounds; its builder's errors are Programmer Errors",
+   "expect": "\\[sh\\-config\\-bounds\\]"
+  },
+  {
+   "id": "sh-near-overlap",
+   "what": "RD-21: a cascade starts at the bound before it, not (1 - overlap) of it: no overlap to blend in",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "overlapFactor * config.bounds[i - 1]",
+   "replace": "config.bounds[i - 1]",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: each cascade's box holds its slice of the camera's frustum; its texel a whole diameter's part",
+   "expect": "\\[sh\\-cascade\\-(contains|near\\-bound)\\]"
+  },
+  {
+   "id": "sh-texel-snap",
+   "what": "RD-21: the box's centre not on whole texels across the light (the shadow swims as the camera moves)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "std::floor(0.5F * (lo.x + hi.x) / texel) * texel",
+   "replace": "0.5F * (lo.x + hi.x)",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a cascade's box stands on whole texels: moved by one texel with the camera; its clip depth 0 at the near face",
+   "expect": "\\[sh\\-texel\\-(snap|step)\\]"
+  },
+  {
+   "id": "sh-diameter-ceil",
+   "what": "RD-21: the cascade's diameter not rounded up to a whole number (its texel changes as the camera turns)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "std::ceil(std::max(Math::Length(corners[0] - corners[6]), Math::Length(corners[4] - corners[6])))",
+   "replace": "std::max(Math::Length(corners[0] - corners[6]), Math::Length(corners[4] - corners[6]))",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: each cascade's box holds its slice of the camera's frustum; its texel a whole diameter's part",
+   "expect": "\\[sh\\-cascade\\-diameter\\]"
+  },
+  {
+   "id": "sh-near-face",
+   "what": "RD-21: the box's near face at the corner farthest from the light (Bevy's right-handed max z taken over: GYO's depth turned round)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "std::floor(0.5F * (lo.y + hi.y) / texel) * texel, lo.z};",
+   "replace": "std::floor(0.5F * (lo.y + hi.y) / texel) * texel, hi.z};",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a cascade's box stands on whole texels: moved by one texel with the camera; its clip depth 0 at the near face",
+   "expect": "\\[sh\\-clip\\-(near|far)\\]"
+  },
+  {
+   "id": "sh-depth-clip",
+   "what": "RD-21: the mesh pipelines clip depth past near instead of clamping: a caster between the light and the box casts nothing",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L5"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "        info.rasterizer_state.enable_depth_clip = false;",
+   "replace": "        info.rasterizer_state.enable_depth_clip = true;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; lit beside it; the layer of the cascade the depth falls in",
+   "expect": "\\[gs\\-clamp\\]"
+  },
+  {
+   "id": "sh-not-caster",
+   "what": "RD-21: NotShadowCaster not looked at",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "if (!item.castsShadows || item.blend != BlendMode::Opaque",
+   "replace": "if (item.blend != BlendMode::Opaque",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: what casts into a cascade: casters of the light's layers; opaque; meeting the box without its near face",
+   "expect": "\\[sh\\-casts\\-not\\-caster\\]"
+  },
+  {
+   "id": "sh-blended-casts",
+   "what": "RD-21: a blended mesh casts a shadow (Bevy lets only depth-writing pipelines cast)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "if (!item.castsShadows || item.blend != BlendMode::Opaque ||",
+   "replace": "if (!item.castsShadows ||",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: what casts into a cascade: casters of the light's layers; opaque; meeting the box without its near face",
+   "expect": "\\[sh\\-casts\\-blended\\]"
+  },
+  {
+   "id": "sh-normal-bias-sqrt2",
+   "what": "RD-21: the normal bias not times sqrt 2 (Bevy's light.rs:867)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "light.shadowNormalBias * std::numbers::sqrt2_v<float>",
+   "replace": "light.shadowNormalBias",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a camera's shadowed lights take layers in turn; the view gets them; the array follows the need",
+   "expect": "\\[sh\\-apply\\-bias\\]"
+  },
+  {
+   "id": "sh-cascade-pick",
+   "what": "RD-21: the shader picks the cascade the view depth is past, not short of (a layer off at every bound)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L5"
+   ],
+   "file": "engine/modules/render/shaders/Shadows.hlsli",
+   "find": "viewZ >= view.directional[i].cascades[c].texelSizeFarBound.y",
+   "replace": "viewZ < view.directional[i].cascades[c].texelSizeFarBound.y",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; lit beside it; the layer of the cascade the depth falls in",
+   "expect": "\\[gs\\-(layer|cascade|past)"
+  },
+  {
+   "id": "sh-overlap-unblended",
+   "what": "RD-21: the overlap not blended with the next cascade (a seam at every bound)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L5"
+   ],
+   "file": "engine/modules/render/shaders/Shadows.hlsli",
+   "find": "    if (c + 1 < cascades)\n",
+   "replace": "    if (false)\n",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: the overlap blends a cascade into the next; one shadow over both is the same shadow",
+   "expect": "\\[gs\\-overlap\\]"
+  },
+  {
+   "id": "sh-receiver-ignored",
+   "what": "RD-21: the instance's NotShadowReceiver flag not read: shadows fall on it",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L5"
+   ],
+   "file": "engine/modules/render/shaders/StandardMaterial.hlsli",
+   "find": "s.receivesShadows = (input.instanceFlags & GYO_INSTANCE_NOT_SHADOW_RECEIVER) == 0u;",
+   "replace": "s.receivesShadows = true;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; lit beside it; the layer of the cascade the depth falls in",
+   "expect": "\\[gs\\-not\\-receiver\\]"
+  },
+  {
+   "id": "sh-compare-turned",
+   "what": "RD-21: the comparison sampler compares GREATER_OR_EQUAL (Bevy's reverse-Z) on GYO's depth: lit and shadow swapped",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L5"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "    info.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;\n    info.enable_compare = true;",
+   "replace": "    info.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;\n    info.enable_compare = true;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; lit beside it; the layer of the cascade the depth falls in",
+   "expect": "\\[gs\\-layer"
+  },
+  {
+   "id": "sh-view-textures-partial",
+   "what": "RD-4: a shader sampling some of the view's textures but not all is accepted (the lights' registers then off)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
+   "find": "    const bool viewTextures = shader.samplers == MaterialSamplers(textures, true);",
+   "replace": "    const bool viewTextures = shader.samplers > MaterialSamplers(textures, false);",
+   "target": "gyo_render_tests",
+   "cases": "render: the shadows' ABI: the instance's flags; a light's cascades; the view's five textures",
+   "expect": "\\[rd\\-abi\\-view\\-partial\\]"
+  },
+  {
+   "id": "sh-copy-layer",
+   "what": "RD-21 (adapter glue): a cascade drawn on the scratch depth copied into layer 0 whatever its layer",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.6 RD-21",
+    "判定 L5"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "copyLayer(t.depth.texture, 0, on.texture, pass.layer, clear && pass.layer == 0);",
+   "replace": "copyLayer(t.depth.texture, 0, on.texture, 0, clear && pass.layer == 0);",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; lit beside it; the layer of the cascade the depth falls in",
+   "expect": "\\[gs\\-(layer|cascade)"
+  }
+ ]
+}
