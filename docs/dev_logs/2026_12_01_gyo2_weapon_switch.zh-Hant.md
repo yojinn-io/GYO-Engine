@@ -139,6 +139,7 @@ Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器�
   - 改成對武器表（`weapons.json`）每一把都跑、不寫武器名：第一人稱擺放（照 rotation 轉、錨點落在 offset；新測試）、第三人稱握法（照各自 `world/character.json` 組矩陣，`[ws-grip-composed]`）、手臂跟著片段（原本只看 Nailer、要求蒙皮）、沒蒙皮模型的零件掛在片段驅動的節點上（原本只看 AK，`[ws-rigid-*]`）、零件數與「只有手上那把顯示」（原本寫死 AK）。材質的「每個模型幾張」改成「讀材質的模型至少有一張」。
   - 情境測試照舊拿具體的武器當道具（開槍的後座力、按 2 換 AK）。
   - 突變：`pvp-viewmodel-unturned` 改指新的擺放測試，新增 `pvp-viewmodel-anchor-ignored`（錨點沒扣掉）；都是針對程式機制、不綁數值。
+- **AK 第三人稱握法重算**（使用者試玩截圖：AK 槍管朝上、比人還大）。原因：(1) 我把 AK 的長軸對到 Nailer 包圍盒的長軸，那是 Nailer 的握把方向（直的），不是槍管；(2) 握法的縮放乘上手骨的世界縮放（站姿量到 3.245），`scale` 1 等於 3.2 m。改法：在測試裡暫時量站姿（持槍瞄準、仰角 0）下 `hand_r` 的世界矩陣（不 commit），讓 AK 的 +X（槍管）對角色前方 +Z、+Y 對上方，握把（一人稱片段裡右手的點）放在手腕前 7 cm、下 3 cm，世界大小 1：`translation` [-0.01651, 0.064925, 0.006073]、`rotation_xyzw` [-0.4465559, -0.5265101, 0.4558387, 0.5617706]、`scale` 0.308163（＝1／3.245）。槍口約在角色前方 1.14 m、高 1.45 m。臨時 Client 兩個視窗互看沒對上視角，畫面沒看過，交使用者看。初值；姿勢會依武器改（使用者：第三人稱依持握狀態切換姿勢與動畫，已轉主會話開研究卡；空手揮拳另有任務卡）。
 - 驗證（Linux，`ea80df36`）：`cpu|shader` 277／277（`linux/linux5.log`）、警告門檻 New 0、Lavapipe 15／15、network 4（go 的兩個手動帶 go）。突變（D184：新的兩條與被改的三個 client 測試的突變）8／8 killed（`mutant-selection5.txt`、`mutations-linux6.log`）。
 - 試玩包換成修好的執行檔，加逾時跑過：進到訓練圖、沒有錯誤、程序結束。
 - L1：`5a4032c8`（run 46694373921）linux-x64、windows-x64 success；macos-arm64 兩次因 runner 容量不足沒被接走而取消（「not acquired by Runner … capacity constraints」），`gh run rerun --failed` 第二次後 success；CI gate success。
