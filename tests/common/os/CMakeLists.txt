@@ -22,6 +22,23 @@ set_tests_properties(gyo_os_tests PROPERTIES LABELS "cpu" TIMEOUT 60)
 set(gyo_os_case_timing_dir "${CMAKE_CURRENT_BINARY_DIR}/case-timing")
 target_compile_definitions(gyo_os_tests PRIVATE GYO_OS_CASE_TIMING_DIR="${gyo_os_case_timing_dir}")
 
+# FileWatch (Design Invariant 12; render-pipeline declaration 20, O1 and W4): its
+# own executable, so the OFF build (GYO_FILE_WATCH off, L1's core step and the
+# macOS and Windows OFF builds) builds and runs it alone. With the option on it
+# also reaches engine/os's internal queue and file-system table (pure parts).
+add_executable(gyo_os_file_watch_tests FileWatchTests.cpp)
+target_link_libraries(gyo_os_file_watch_tests PRIVATE GYO::OS doctest::doctest)
+target_compile_definitions(gyo_os_file_watch_tests PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+    GYO_TEST_FILE_WATCH=$<BOOL:${GYO_FILE_WATCH}>)
+if(GYO_FILE_WATCH)
+    target_include_directories(gyo_os_file_watch_tests PRIVATE "${GYO_REPOSITORY_ROOT}/engine/core/os/src")
+endif()
+if(MSVC)
+    target_compile_definitions(gyo_os_file_watch_tests PRIVATE NOMINMAX)
+endif()
+add_test(NAME os.file_watch COMMAND gyo_os_file_watch_tests)
+set_tests_properties(os.file_watch PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+
 # The wait fallback (src/sys/linux/WakeSignal.cpp) uses the standard library only,
 # so it also builds on macOS: the same WakeSignalTests run against it here, and
 # its mutants are killed on a developer's Mac too. It does not link gyo_os, so
@@ -91,6 +108,9 @@ include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")
 function(gyo_expect_os_links)
     if(WIN32)
         gyo_expect_links(gyo_os GYO::Base shell32 ws2_32)
+    elseif(APPLE AND GYO_FILE_WATCH)
+        # FSEvents for FileWatch (Design Invariant 3, render-pipeline declaration 20).
+        gyo_expect_links(gyo_os GYO::Base Threads::Threads "-framework CoreServices")
     else()
         gyo_expect_links(gyo_os GYO::Base Threads::Threads)
     endif()

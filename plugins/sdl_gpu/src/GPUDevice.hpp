@@ -147,6 +147,8 @@ public:
     [[nodiscard]] std::size_t MeshCount() const noexcept;
     // The game shaders the device keeps now (loaded ones a frame met and RenderShaders has not let go of).
     [[nodiscard]] std::size_t LoadedShaderCount() const noexcept;
+    // The graphics pipelines the device keeps now (2D, 3D and full-screen; a loaded shader's go with it).
+    [[nodiscard]] std::size_t PipelineCount() const noexcept;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const noexcept;
     // The last frame Submit or Capture recorded: each pass in a debug group named PassLabel, its CPU time

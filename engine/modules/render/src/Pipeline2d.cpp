@@ -16,14 +16,18 @@ ResolvedImage ResolveImage(const ImageRef& image, const TextureFilter filter, co
     out.key.filter = filter;
     if (const auto* handle = std::get_if<Asset::Handle<Image::ImageData>>(&image)) {
         out.key.asset = handle->Id().Text();
-        // The life tells a reloaded asset (a new picture under the same id) from the one already made: the same
-        // reading AssetView makes (asset's Detail::HandleAccess, the accessor for the World end of asset).
+        // The life and the revision tell a new picture under the same id (requested again, or reloaded) from the one
+        // already made: the life as AssetView reads it (asset's Detail::HandleAccess, the accessor for the World end
+        // of asset), the revision from the view.
         out.key.life = Asset::Detail::HandleAccess::Life(*handle);
         if (out.key.asset.empty()) {
             out.key.asset = "?";  // a Handle that names nothing: never loaded, so the drawable is skipped
             return out;
         }
-        if (view != nullptr) out.data = view->Get(*handle);
+        if (view != nullptr) {
+            out.data = view->Get(*handle);
+            out.key.revision = view->Revision(*handle);
+        }
     } else if (const auto* held = std::get_if<std::shared_ptr<const Image::ImageData>>(&image)) {
         if (*held == nullptr) {
             out.key.asset = "?";
@@ -34,10 +38,12 @@ ResolvedImage ResolveImage(const ImageRef& image, const TextureFilter filter, co
         out.holder = *held;
     } else if (const auto* reference = std::get_if<Asset::AssetRef<Image::ImageData>>(&image)) {
         // A material file's texture: the store keeps it while the material lives (render-pipeline declaration 18.3
-        // point 7). Keyed as a Handle to the same asset value is (its id and life), so the two share one texture.
+        // point 7). Keyed as a Handle to the same asset value is (its id, life and revision), so the two share one
+        // texture.
         out.key.asset = reference->Id().Text().empty() ? std::string("?") : reference->Id().Text();
         if (view != nullptr && !reference->Id().Empty()) {
             out.key.life = view->Life(*reference);
+            out.key.revision = view->Revision(*reference);
             out.data = view->Get(*reference);
         }
     }
@@ -54,11 +60,12 @@ std::optional<TextureId> RenderImages::Use(const ImageKey& key, const Image::Ima
     auto found = entries_.find(key);
     if (found == entries_.end()) {
         if (data == nullptr || data->Width() == 0 || data->Height() == 0) return std::nullopt;
-        // An asset requested again after all its Handles went has a new life: the old life's picture can never be
-        // shown again, so its texture goes now (Bevy lets an image's GPU texture go when the asset is removed).
+        // An asset requested again after all its Handles went has a new life, and a reloaded one a new revision: the
+        // old picture can never be shown again, so its texture goes now (Bevy lets an image's GPU texture go when the
+        // asset is removed, and prepares it again when it is modified, render_asset.rs:327-330).
         if (!key.asset.empty()) {
             for (auto it = entries_.begin(); it != entries_.end();) {
-                if (it->first.asset == key.asset && it->first.life != key.life) {
+                if (it->first.asset == key.asset && (it->first.life != key.life || it->first.revision != key.revision)) {
                     textures.Release(it->second.texture);
                     it = entries_.erase(it);
                 } else {
