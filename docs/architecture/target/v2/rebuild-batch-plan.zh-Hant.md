@@ -42,7 +42,7 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 ```text
 Engine 機制
 ├─ 渲染管線（A 地基、B 材質與光照已合併，B3 是 #403）
-│  ├─ high｜C 陰影與環境（C1 CSM、C2 點光／聚光陰影、C3 天空盒＋IBL、C4 SSAO）··· 寫好、等核准
+│  ├─ high｜C 陰影與環境（C1 CSM、C2 點光／聚光陰影、C3 天空盒＋IBL、C4 SSAO）··· 兩題已定 A、等動工前核准
 │  ├─ high｜D 後處理（D1 bloom／霧／調色、D2 MSAA／FXAA、D3 TAA〔等 C4〕）········· 寫好、等核准
 │  ├─ high｜E 效果（E1 粒子、E2 拖尾、E3 貼花〔等 C4〕）························· 寫好、等核准
 │  ├─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變）······························· 寫好、等核准
@@ -59,7 +59,7 @@ Engine 機制
 
 | 項目 | 卡／PR | 狀態 | 依據 |
 |---|---|---|---|
-| 渲染 C 陰影與環境 | `local_fb4dbf57`／#417 | 小宣告寫好，等核准（Q-C3-1、Q-C4-1） | `render-pipeline-declaration.zh-Hant.md` 第 5 節 |
+| 渲染 C 陰影與環境 | `local_fb4dbf57`／#417 | Q-C3-1、Q-C4-1 已定 A（`-render-c-q`），等動工前核准 | `render-pipeline-declaration.zh-Hant.md` 第 5 節 |
 | 渲染 D 後處理 | `local_45d42bc5`／#420 | 小宣告寫好，等核准（Q-D1-1、Q-D2-1、Q-D2-2、Q-D3-1） | 同上；D3 要 C4、D2 |
 | 渲染 E 效果 | `local_cd56e4e7`／#418 | 小宣告寫好，等核准（Q-E1-1、Q-E1-2） | 同上；E3 要 B4、C4 |
 | 渲染 F 效能 | `local_d32cbafc`／#419 | 小宣告寫好，等核准（Q-F1-1、Q-F1-2、Q-F2-1、Q-F2-2） | 同上；F2 和大地圖 S7 的交界 |
