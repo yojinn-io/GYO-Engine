@@ -131,12 +131,15 @@ def env_block(block: str, indent: int) -> dict[str, str]:
 
 
 PROPAGATE = "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+# Configure commands run through the retry of failed dependency downloads.
+DOWNLOAD_RETRY = "python build/ci/common/download_retry.py "
 
 
 def assert_native_commands_propagate(case: unittest.TestCase, script: str):
     """Every cmake/ctest line in a pwsh step must be followed by exit propagation."""
     lines = script.splitlines()
-    commands = [index for index, line in enumerate(lines) if re.match(r"(cmake|ctest) ", line)]
+    commands = [index for index, line in enumerate(lines)
+                if re.match(rf"(?:{re.escape(DOWNLOAD_RETRY)})?(cmake|ctest) ", line)]
     case.assertTrue(commands, script)
     for index in commands:
         case.assertLess(index + 1, len(lines), script)
@@ -730,7 +733,7 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         # list may be injected by the merge gate. Only the host-keyed shader
         # tool directory, shared with packaging, is placed by the workflow.
         configure = configure.replace(HOST_TOOLS_DEFINE + " ", "", 1)
-        self.assertTrue(configure.startswith("cmake --preset $env:PRESET 2>&1 | Tee-Object"), configure)
+        self.assertTrue(configure.startswith(DOWNLOAD_RETRY + "cmake --preset $env:PRESET 2>&1 | Tee-Object"), configure)
         self.assertNotRegex(configure, r"-D")
         for forbidden in ("cmake --install", "run_package_checks", "validate_package", "archive_package",
                           "game_copy_integration", "gyo-package-", "matrix.product", "matrix.kind"):
@@ -783,7 +786,7 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         self.assertTrue(commands[0].startswith("python build/ci/common/plugin_removal.py remove --repository . "
                                                "--family sdl "), commands[0])
         configure = commands[1]
-        self.assertTrue(configure.startswith("cmake --preset core "), configure)
+        self.assertTrue(configure.startswith(DOWNLOAD_RETRY + "cmake --preset core "), configure)
         self.assertIn(" -DGYO_PLUGINS=ALL ", configure)
         self.assertTrue(commands[-2].startswith("python build/ci/common/plugin_removal.py check "
                                                 "--build \"build/target/_build/$env:PRESET-core\" --family sdl "),
@@ -830,13 +833,22 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         self.assertNotIn("steps.tools.", native)
         # Only default-branch L1 integration runs may write the compiler cache.
         self.assertNotIn("actions/cache/save@", self.shared + self.release + self.setup)
-        save = step_using(l1, "actions/cache/save")
-        self.assertEqual(self.quick.count("actions/cache/save@"), 1)
+        save = step_with(l1, "key: ${{ steps.setup.outputs.cache-key }}")
+        self.assertIn("uses: actions/cache/save@", save)
+        self.assertEqual(self.quick.count("actions/cache/save@"), 2)
         self.assertIn("github.event_name != 'pull_request'", save)
         self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", save)
         self.assertIn("path: ${{ steps.setup.outputs.cache-path }}", save)
         self.assertIn("key: ${{ steps.setup.outputs.cache-key }}", save)
-        self.assertLess(l1.index("sccache --stop-server"), l1.index("actions/cache/save@"))
+        self.assertLess(l1.index("sccache --stop-server"), l1.index(save))
+        # L1 also writes the pinned downloads entry native-setup restores, once
+        # its configure has fetched them and only when the entry was missing.
+        downloads = step_with(l1, "key: ${{ steps.setup.outputs.downloads-key }}")
+        self.assertIn("uses: actions/cache/save@", downloads)
+        self.assertIn("if: steps.setup.outputs.downloads-hit != 'true'", downloads)
+        self.assertIn("path: ${{ steps.setup.outputs.downloads-path }}", downloads)
+        l1_steps = steps_of(l1)
+        self.assertEqual(l1_steps.index(downloads), l1_steps.index(step_with(l1, "id: configure")) + 1)
         shader_keys = {re.search(r"(?m)^          key: (shader-tools-.+)$", step_using(job, "actions/cache")).group(1)
                        for job in (native, l1)}
         self.assertEqual(len(shader_keys), 1, "L1 and packaging must share one host-tools cache identity")
@@ -878,8 +890,8 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         self.assertIn("CACHE_FAMILY: sccache-v1-${{ inputs.platform }}-${{ inputs.toolchain }}", toolchain)
         self.assertIn('$prefix = "$env:CACHE_FAMILY-$compiler-$env:PRESET-"', toolchain)
         self.assertIn("PRESET: ${{ inputs.preset }}", toolchain)
-        restore = step_with(self.setup, "uses: actions/cache/restore@", 4)
-        self.assertIn("path: ${{ steps.toolchain.outputs.cache-path }}", restore)
+        restore = step_with(self.setup, "path: ${{ steps.toolchain.outputs.cache-path }}", 4)
+        self.assertIn("uses: actions/cache/restore@", restore)
         # A seed of the same runner image comes first; the family prefix, which
         # also matches seeds saved before the image joined the key, is the fallback.
         self.assertIn("restore-keys: |\n"
@@ -895,22 +907,31 @@ python() { printf '%s\\n' "$@" > python-arguments; }
             with self.subTest(output=name):
                 self.assertRegex(outputs, rf"(?m)^  {name}:\n    description: .+\n"
                                           rf"    value: \$\{{\{{ steps\.toolchain\.outputs\.{name} \}}\}}$")
-        self.assertEqual(len(re.findall(r"(?m)^    value: ", outputs)), 3)
+        self.assertEqual(re.findall(r"(?m)^  ([a-z-]+):$", outputs),
+                         ["compiler", "cache-path", "cache-key", "downloads-key", "downloads-path", "downloads-hit"])
 
     def test_native_setup_installs_a_checksum_pinned_compiler_cache_without_runtime_tokens(self):
         steps = steps_of(self.setup, 4)
         install = step_with(self.setup, "name: Install the pinned compiler cache", 4)
+        names = step_with(self.setup, "id: downloads", 4)
+        restore = step_with(self.setup, "id: restore-downloads", 4)
+        self.assertLess(steps.index(names), steps.index(restore))
+        self.assertLess(steps.index(restore), steps.index(install))
         self.assertLess(steps.index(install), steps.index(step_with(self.setup, "id: toolchain", 4)))
         # A setup action exported ACTIONS_RUNTIME_TOKEN to every later build step.
         self.assertNotIn("uses:", install)
         self.assertNotRegex(self.setup, r"mozilla-actions/|ACTIONS_RUNTIME_TOKEN|ACTIONS_RESULTS_URL")
         self.assertIn("shell: pwsh", install)
-        self.assertRegex(install, r"SCCACHE_VERSION: v\d+\.\d+\.\d+\n")
-        pinned = dict(re.findall(r"'((?:Linux|Windows|macOS)-(?:X64|ARM64))' = '[a-z0-9_-]+', '([0-9a-f]{64})'", install))
+        self.assertRegex(names, r"SCCACHE_VERSION: v\d+\.\d+\.\d+\n")
+        pinned = dict(re.findall(r"'((?:Linux|Windows|macOS)-(?:X64|ARM64))' = '[a-z0-9_-]+', '([0-9a-f]{64})'", names))
         self.assertEqual(set(pinned), {"Linux-X64", "Windows-X64", "macOS-ARM64"})
+        # The pinned version and checksum name the downloads entry, so a new pin starts a new one.
+        self.assertIn('"key=downloads-v1-$env:TARGET_PLATFORM-$env:PRESET-$name-$($sha256.Substring(0, 16))-', names)
+        # A restored archive is checked like a downloaded one.
         self.assertIn("(Get-FileHash ", install)
-        self.assertIn("if ($actual -ne $sha256) { throw ", install)
-        self.assertIn('tar -xzf "$name.tar.gz"', install)
+        self.assertIn("if ($actual -ne $env:SCCACHE_SHA256) { throw ", install)
+        self.assertLess(install.index("--retry-all-errors"), install.index("if ($actual -ne $env:SCCACHE_SHA256)"))
+        self.assertIn('tar -xzf "$env:SCCACHE_NAME.tar.gz"', install)
         self.assertIn("if ($status -ne 0) { exit $status }", install)
         self.assertIn(">> $env:GITHUB_PATH", install)
         self.assertNotIn(">> $env:GITHUB_ENV", install)
