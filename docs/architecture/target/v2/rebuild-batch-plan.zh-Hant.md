@@ -45,7 +45,7 @@ Engine 機制
 │  ├─ high｜C 陰影與環境（C1 CSM、C2 點光／聚光陰影、C3 天空盒＋IBL、C4 SSAO）··· 兩題已定 A、等動工前核准
 │  ├─ high｜D 後處理（D1 bloom／霧／調色、D2 MSAA／FXAA、D3 TAA〔等 C4〕）········· 四題已定 A、等動工前核准
 │  ├─ high｜E 效果（E0 材質 shader 基盤、E1 粒子〔vertex shader 面向相機〕、E2 拖尾、E3 貼花〔等 C4〕）··· 兩題已定、等動工前核准
-│  ├─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變）······························· 寫好、等核准
+│  ├─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變〔GPU 算等級、建在 E0 上〕）········ 四題已定、等動工前核准
 │  └─ high｜G 景深＋動態模糊（排在 D3 之後；#416 Q7 A）··························· 未開卡
 ├─ net
 │  └─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· Q1–Q3 已定 A、等動工前核准；實作等 #404
@@ -62,7 +62,7 @@ Engine 機制
 | 渲染 C 陰影與環境 | `local_fb4dbf57`／#417 | Q-C3-1、Q-C4-1 已定 A（`-render-c-q`），等動工前核准 | `render-pipeline-declaration.zh-Hant.md` 第 5 節 |
 | 渲染 D 後處理 | `local_45d42bc5`／#420 | Q-D1-1、Q-D2-1、Q-D2-2、Q-D3-1 已定 A（`-render-d-q`），等動工前核准 | 同上；D3 要 C4、D2 |
 | 渲染 E 效果 | `local_cd56e4e7`／#418 | Q-E1-1 B、Q-E1-2 A 已定（`-render-e-q`），新增 E0；等動工前核准 | 同上；E3 要 B4、C4 |
-| 渲染 F 效能 | `local_d32cbafc`／#419 | 小宣告寫好，等核准（Q-F1-1、Q-F1-2、Q-F2-1、Q-F2-2） | 同上；F2 和大地圖 S7 的交界 |
+| 渲染 F 效能 | `local_d32cbafc`／#419 | Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A 已定（`-render-f-q`；VS-1 改寫），等動工前核准 | 同上；F2 和大地圖 S7 的交界 |
 | I4-net（N1、N2） | `local_e64fe334`／#415 | Q1–Q3 已定 A（`-i4-net-q1-q3`），等動工前核准；實作等 #404 合併 | #413 I4 統合、`-inventory-i4-q1-q3`；`Replication.cpp:445`、`:654-800` |
 | 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場，等 S1），等動工前核准 | 研究 #373、`-skill-cutscene-research-held` |
 | 渲染 G 景深＋動態模糊 | — | 未開卡；排在 D3 之後 | `-cutscene-q1-q6-q7`（#416 Q7 A，推翻渲染總宣告第 8 節「不做／留給別條線」的這兩項） |
@@ -72,7 +72,7 @@ Engine 機制
 | 大地圖 S5／S7 | — | S5 擱著；S7 未確認 | `-s5-on-hold`、`-big-map-*` |
 | 地圖 mesh 轉化 | — | 未排；歸屬未判（Engine 的 mesher、地圖工具、還是遊戲） | `-game-flow-spec-1202`（「無人深空式的把地圖轉成mesh地麵」） |
 
-**渲染 C～F 的實作先後（主會話判，2026-12-02）**：第 1 波 C1（`RenderTextures`、`RenderCommands` 的基盤改動由 C 段先落）與 F1（`ImageData` 帶格式與 mip）；第 2 波開頭 E0（材質的 vertex shader 與 `MaterialShader`／`ShaderData` 的形狀，容得下 C4 prepass 與 F2 dither 的 variant 軸；`-render-e-q`），之後 C2、C4、D1、D2、E1、E2（D 卡內 D2 的 A4 基盤改動〔相機畫面一般化，Q-D2-1 A〕先於 D1）；第 3 波 C3（要 F1 的 KTX2 reader）、D3（要 C4、D2）、E3（要 C4）、F2（要和 C4 的 variant 表統合）。每張卡動工前先 fetch＋merge gyo2。渲染 C～F 四段可能碰同一批檔（`engine/modules/render`、`plugins/sdl_gpu`、`RenderCommands`）：各卡在宣告裡列要改的公開介面，改基盤介面的先後由主會話在核准時排（`split-large-task-integrator-first`）。技能與冷卻（研究 #374，使用者 11-28 擱著）大多判在遊戲層，不在這一節；使用者若認定其中有機制，再加列。
+**渲染 C～F 的實作先後（主會話判，2026-12-02）**：第 1 波 C1（`RenderTextures`、`RenderCommands` 的基盤改動由 C 段先落）與 F1（`ImageData` 帶格式與 mip）；第 2 波開頭 E0（材質的 vertex shader 與 `MaterialShader`／`ShaderData` 的形狀，容得下 C4 prepass 與 F2 dither 的 variant 軸，vertex 階段預留相機軸與 LOD 的 range 表、相機位置；`-render-e-q`、`-render-f-q`），之後 C2、C4、D1、D2、E1、E2（D 卡內 D2 的 A4 基盤改動〔相機畫面一般化，Q-D2-1 A〕先於 D1）；第 3 波 C3（要 F1 的 KTX2 reader）、D3（要 C4、D2）、E3（要 C4）、F2（要和 C4 的 variant 表統合）。每張卡動工前先 fetch＋merge gyo2。渲染 C～F 四段可能碰同一批檔（`engine/modules/render`、`plugins/sdl_gpu`、`RenderCommands`）：各卡在宣告裡列要改的公開介面，改基盤介面的先後由主會話在核准時排（`split-large-task-integrator-first`）。技能與冷卻（研究 #374，使用者 11-28 擱著）大多判在遊戲層，不在這一節；使用者若認定其中有機制，再加列。
 
 ## 實作段（統合核准之後；現在）
 
