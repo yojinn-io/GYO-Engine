@@ -47,7 +47,7 @@ class AssetProcessingTests(unittest.TestCase):
         (self.assets / "content.json").write_text(json.dumps(self.content))
         (self.assets / "catalog.json").write_text(json.dumps(self.catalog))
         table = self.root / "processors.json"
-        table.write_text(json.dumps({"version": 1, "processors": [self.processor], "required": self.required}))
+        table.write_text(json.dumps({"version": 2, "processors": [self.processor], "required": self.required}))
         assemble("sample", self.stage, self.assets, processors=table, cache=self.cache)
         return json.loads((self.output / "catalog.json").read_text())
 
@@ -157,7 +157,7 @@ class AssetProcessingTests(unittest.TestCase):
         (self.assets / "content.json").write_text(json.dumps(self.content))
         (self.assets / "catalog.json").write_text(json.dumps(self.catalog))
         table = self.root / "processors.json"
-        table.write_text(json.dumps({"version": 1, "processors": [self.processor]}))
+        table.write_text(json.dumps({"version": 2, "processors": [self.processor]}))
         assemble("sample", self.stage, self.assets, processors=table)
         self.assertEqual((self.output / "text/hello.src").read_bytes(), b"HELLO tail")
 
@@ -190,6 +190,38 @@ class AssetProcessingTests(unittest.TestCase):
                 self.catalog["assets"][0]["settings"] = {setting: True}
                 self.assert_fails_and_keeps_stage(pattern)
 
+    # P-5 (command line contract version 2): a processor may keep the source as it is.
+    def test_a_kept_entry_is_deployed_as_its_source_with_its_entry_as_written(self):
+        self.catalog["assets"][0]["settings"] = {"keep": True}
+        deployed = self.run_assembly()
+        self.assertEqual((self.output / "text/hello.src").read_bytes(), b"hello ")
+        self.assertEqual(deployed["assets"][0], self.catalog["assets"][0], "format and settings stay as written")
+        self.assertEqual((self.output / "catalog.json").read_text(), json.dumps(self.catalog),
+                         "a catalog with only kept entries is copied as it is")
+
+    def test_a_kept_result_is_cached_and_runs_again_when_its_source_changes(self):
+        self.catalog["assets"][0]["settings"] = {"keep": True}
+        self.run_assembly()
+        self.run_assembly()
+        self.assertEqual(self.run_count(), 1)
+        (self.assets / "text/hello.src").write_text("hellO ")
+        self.run_assembly()
+        self.assertEqual(self.run_count(), 2)
+        self.assertEqual((self.output / "text/hello.src").read_bytes(), b"hellO ")
+        # Processing it after all replaces the kept result.
+        self.catalog["assets"][0]["settings"] = {"include": "tail.inc"}
+        self.run_assembly()
+        self.assertEqual((self.output / "text/hello.src").read_bytes(), b"HELLO tail")
+
+    def test_keep_is_one_answer_of_two(self):
+        self.run_assembly()
+        for setting, pattern in (("keep_and_output", "both writing --output and creating --keep"),
+                                 ("no_output", "without writing --output or creating --keep"),
+                                 ("keep_and_output_settings", "created --keep and wrote --output-settings")):
+            with self.subTest(setting=setting):
+                self.catalog["assets"][0]["settings"] = {setting: True}
+                self.assert_fails_and_keeps_stage(pattern)
+
     def test_a_required_format_without_a_processor_fails_assembly(self):
         self.required = [{"type": "text", "from": "src"}]
         self.run_assembly()
@@ -197,17 +229,17 @@ class AssetProcessingTests(unittest.TestCase):
         self.assert_fails_and_keeps_stage("Product sample: id sample.hello is text/src, which must be processed")
 
     def test_a_processor_table_has_one_processor_per_type_and_format(self):
-        rows = {"version": 1, "processors": [self.processor, dict(self.processor, name="test.second")]}
+        rows = {"version": 2, "processors": [self.processor, dict(self.processor, name="test.second")]}
         with self.assertRaisesRegex(ValueError, "already has processor test.upper"):
             load_processor_table(rows)
 
     def test_a_processor_table_names_the_field_it_refuses(self):
-        for change, pattern in (({"version": 2}, "version is not 1"), ({"processors": {}}, "processors is not an array"),
+        for change, pattern in (({"version": 1}, "version is not 2"), ({"processors": {}}, "processors is not an array"),
                                 ({"required": [{"type": "text", "from": "Bad"}]}, r"required\[0\]\.from"),
                                 ({"processors": [dict(self.processor, to="TXT")]}, r"processors\[0\]\.to"),
                                 ({"processors": [dict(self.processor, command=[])]}, r"processors\[0\]\.command")):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, pattern):
-                load_processor_table({"version": 1, "processors": [], **change})
+                load_processor_table({"version": 2, "processors": [], **change})
 
     def test_a_processor_that_is_not_there_fails_assembly(self):
         self.processor["command"] = [str(self.root / "absent-program")]

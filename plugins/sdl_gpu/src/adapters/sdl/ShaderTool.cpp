@@ -12,7 +12,7 @@
 //                           --shader <name> <vertex|fragment> <file.hlsl> [--shader ...]
 //
 // Processing (a game's shader, a catalog entry of type "shader"; the processor command line of
-// docs/architecture/target/v2/asset.zh-Hant.md section 10, version 1): compiles one fragment shader once for each
+// docs/architecture/target/v2/asset.zh-Hant.md section 10, version 2): compiles one fragment shader once for each
 // variant its settings ask for ("linear" with GYO_TARGET_LINEAR defined as 1), reflects its parameters and textures,
 // and writes render's shader file (ShaderData, render-pipeline declaration 18.3 point 3; its layout is in render's
 // ShaderData.hpp, and render's ShaderLoader reads it). The define and the Engine's uniform block are render's names
@@ -20,10 +20,11 @@
 //
 //   gyo_sdl_gpu_shader_tool --process --include <dir> --formats ... [--xcrun <path>] [--deployment-target <version>]
 //                           --input <file.hlsl> --settings <file.json> --output <file> --output-settings <file.json>
-//                           --dependencies <file.json>
+//                           --dependencies <file.json> --keep <file>
 //
 // The settings: {"use": "material" | "fullscreen", "variants": [a non-empty subset of "encoded", "linear"]}.
-// --dependencies lists the include files the shader reads besides --input; --output-settings is not written.
+// --dependencies lists the include files the shader reads besides --input; --output-settings is not written; --keep is
+// never created (a shader is always compiled).
 //
 // It exits 0 and writes the output, or prints what failed and exits 1 (the output is left as it was).
 
@@ -157,6 +158,8 @@ struct Options {
     std::string settings;
     std::string outputSettings;
     std::string dependencies;
+    // The contract's --keep (version 2): taken, never created.
+    std::string keep;
 };
 
 std::vector<std::string> Split(const std::string& text, const char separator) {
@@ -201,6 +204,8 @@ Options Parse(const int argc, char** argv) {
             options.outputSettings = value(i);
         } else if (argument == "--dependencies") {
             options.dependencies = value(i);
+        } else if (argument == "--keep") {
+            options.keep = value(i);
         } else if (argument == "--shader") {
             Shader shader;
             shader.name = value(i);
@@ -232,8 +237,9 @@ Options Parse(const int argc, char** argv) {
         options.work = DirectoryOf(options.output);
     } else {
         if (options.shaders.empty()) Fail("at least one --shader is needed");
-        if (!options.input.empty() || !options.settings.empty() || !options.outputSettings.empty() || !options.dependencies.empty()) {
-            Fail("--input, --settings, --output-settings and --dependencies belong to --process");
+        if (!options.input.empty() || !options.settings.empty() || !options.outputSettings.empty() || !options.dependencies.empty() ||
+            !options.keep.empty()) {
+            Fail("--input, --settings, --output-settings, --dependencies and --keep belong to --process");
         }
         for (const std::string& format : options.formats) {
             if (format == "metallib" && options.work.empty()) Fail("metallib needs --work");
