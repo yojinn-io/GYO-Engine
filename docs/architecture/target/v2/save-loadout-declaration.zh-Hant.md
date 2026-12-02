@@ -918,5 +918,11 @@ blocker 1、should 15、nit 8。處理（修正的實作者：general-purpose、
 - network 標籤的 `object_fps_pvp.match_process`、`gateway_client` 在 Mac 過；Linux 主機沒有 go，跑不了這兩個。
 - L1：`558305d6` run `46694372327` 三平台 success；`8dec477a`（含審查修正）run `46706128414` 三平台 success、CI gate success。 跟上 gyo2（merge `4424f725`，只帶進文件；`README.md` 索引兩行衝突、兩行都留）後 run `46717577155` 三平台 success，PR 是 MERGEABLE／CLEAN。
 - A/B：各段的權威 digest 都逐位元組相同；`report` 行的變化只有第 8.4 節 J-3 列的種類。
-- 還沒做：K5（實測 `hold_seconds`）、整批突變的完整重跑、合併前核准。
+- 整批完整重跑（Linux，`8dec477a`）：
+  - net 目錄 170 件跑完：168 被殺，另外兩件，兩件都由主會話定在本批修（2026-12-02）。
+    - `nt-input-generation-unchecked` stale：本批的 `ReceiveClientMessages` 照抄了 input 那段的 generation 檢查，find 對到兩處。改 find 多帶上一段的上下文，只對到 input 那一處（本批新加的那處由 `nc-stale-generation-taken` 守著）。
+    - `nr-k3-older-waiting-kept` survived：本批沒改那段程式，也沒改原本抓它的 `[nr-conservation]` K3 測試（靠 seed 11、23、47 的網路模擬碰到情境）。補確定性測試 `[nr-k3-older-waiting-dropped]`：holder 在第 30 tick 生成、item 同 tick 放進去（holder 的生成還沒決定，等待），第 31 tick item 改放進已在的 A（直接寫入）；套上突變時 item 最後落在 holder，不是伺服器的 A。目錄的 `cases`／`expect` 改指這個測試（`cases` 不能含逗號，doctest 的 `-tc` 把逗號當分隔）。Mac：`gyo_net_tests` 156／156，兩件 2／2 被殺。
+    - 為什麼原本的 K3 測試不再碰到情境，**未確認**；假設是本批多一條通道（`kClientMessageChannel`）讓模擬的封包排程變了。主機排到時在 gyo2 與本分支各跑這一件比對，結果記進 dev_log。
+  - game 目錄 585 件一件沒跑：基準命令要 `go`，非互動 SSH 沒帶 `~/.bashrc` 的 Go 環境（`~/Workspace/Runtime/go`）。主機輪到本批時帶上 Go 的環境變數重跑。
+- 還沒做：K5（實測 `hold_seconds`）、game 目錄的完整重跑、上面兩件在 Linux 的重跑與 K3 的比對、合併前核准。
 

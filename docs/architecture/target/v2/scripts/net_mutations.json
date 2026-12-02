@@ -909,8 +909,8 @@
     "net 9"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (generation != service->Generation()) {\n",
-   "replace": "            if (false) {\n",
+   "find": "!reader.Value(epoch)) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n                continue;\n            }\n            if (generation != service->Generation()) {\n",
+   "replace": "!reader.Value(epoch)) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n                continue;\n            }\n            if (false) {\n",
    "target": "gyo_net_tests",
    "cases": "replication:*",
    "expect": "small\\ thing\\ 2:\\ an\\ input\\ message\\ of\\ another\\ generation\\ is\\ dropped\\ and\\ counted"
@@ -2098,8 +2098,8 @@
    "find": "        state.waitingRelationships.erase({entity, wire});\n    }\n    return WriteSource",
    "replace": "    }\n    return WriteSource",
    "target": "gyo_net_tests",
-   "cases": "relationship: items are never*K3*",
-   "expect": "\\[nr\\-conservation\\] K3"
+   "cases": "*older value that waits for a holder coming in*",
+   "expect": "\\[nr\\-k3\\-older\\-waiting\\-dropped\\]"
   },
   {
    "id": "nc-collect-not-sent",
