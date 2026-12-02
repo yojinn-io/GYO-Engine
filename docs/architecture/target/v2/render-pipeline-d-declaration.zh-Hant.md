@@ -1,6 +1,6 @@
 # 渲染管線 D 段「後處理」的小宣告（`v8-arch-gyo2-render-d`）
 
-更新：2026-12-02。Owner：D 段任務卡（GYO2 主會話開）。**狀態：宣告階段。寫完停下，等使用者在主會話核准後才實作；核准前不實作。**
+更新：2026-12-03。Owner：D 段任務卡（GYO2 主會話開）。**狀態：宣告階段。第 4 節的四題已定（全部 A，2026-12-03）；動工前核准仍待，核准前不實作。** 實作先後由主會話排定為 **D2 → D1 → D3**（第 5 節）。
 總宣告：[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)（第 5 節的樹與第 5.1 節的批次表；A 段第 13～16 節、B 段第 17～20 節）。C、E、F 三段同時在另一張卡寫宣告，所以 D 段寫成分頁、不在總宣告裡占節號；總宣告第 5.1 節末只加一行指到這裡。
 
 **核心一句**（照總宣告）：清單照原樣全做。Engine 只給「只有 Engine 做得到」的機制；bloom、霧、color grading、MSAA、FXAA、TAA 是 Engine 給的預設規則，作者可以換掉；哪台相機開哪個效果、參數多少，是遊戲的資料。
@@ -39,11 +39,11 @@
 ### 0.4 和 A4 文件寫的不同處（卡片判，供知悉）
 
 - **RC-A4-2（兩張互換）不是 D1 的前置**：Bevy 的 bloom 最後一步是「取樣 bloom 的第 0 層、以混合寫回主圖」（`crates/bevy_post_process/src/bloom/mod.rs:137,242-270`；混合在 `upsampling_pipeline.rs:75-102`），不讀改主圖，所以不需要互換。真正要「讀了主圖再寫一張新的」的是 TAA（D3，Bevy 經 `post_process_write`，`bevy_render/src/view/mod.rs:1043`）。A4 的那一句是設計審查 S4 的卡片判、不是使用者的決定；這裡把它移到 D3（第 3.3 節第 6 點），D1 不做。
-- **中間圖的過濾從 `Nearest` 改成 `Linear`**（D1）：bloom 的第一次縮小用 bilinear 的 13 點取樣讀中間圖（`bloom.wesl:48-82`），`Nearest` 會讀錯。tonemapping 在自己的像素中心取樣（A4 第 16.3 節第 9 點），`Linear` 在像素中心的值和 `Nearest` 一樣，所以 tonemapping 的像素不變（`sdl_gpu.hdr` 原樣通過，D1 的判定裡守）。
+- **中間圖的過濾從 `Nearest` 改成 `Linear`**（D2 一般化「相機的畫面」時一起改；理由在 D1 的 bloom，D2 先落地，第 5 節）：bloom 的第一次縮小用 bilinear 的 13 點取樣讀中間圖（`bloom.wesl:48-82`），`Nearest` 會讀錯。tonemapping 在自己的像素中心取樣（A4 第 16.3 節第 9 點），`Linear` 在像素中心的值和 `Nearest` 一樣，所以 tonemapping 的像素不變（`sdl_gpu.hdr` 原樣通過，D2 的判定裡守）。
 
 ### 0.5 和其他段的協調（詳表在第 5 節）
 
-- 本段改的**基盤介面**（`split-large-task-integrator-first`：不和別批並寫，由主會話排先後）：D2 的 `RenderPass` 加一種（`PassResolve`）、`RenderTargetDesc` 加 sample 數、相機的畫面一般化（`HdrTargets`、`ExtractedCamera`、`PhaseTarget`、合成）；D3 的 prepass 多一個輸出（和 C4 的 MRT 同一處）。
+- 本段改的**基盤介面**（`split-large-task-integrator-first`：不和別批並寫；主會話已排 D2 先於 D1，第 5 節）：D2 的 `RenderPass` 加一種（`PassResolve`）、`RenderTargetDesc` 加 sample 數、相機的畫面一般化（`HdrTargets`、`ExtractedCamera`、`PhaseTarget`、合成）；D3 的 prepass 多一個輸出（和 C4 的 MRT 同一處）。
 - **和 C 段同一處**：`GpuView`（slot 0）——D1 加霧與 grading，C1／C2 加陰影、C3 加 IBL、C4 加 AO 的讀法，多半也要碰 `Lighting.hlsli` 與 `standard*.frag`。D3 的 motion vector 接在 C4 的 prepass 上。
 - **和 E 段同一處**：`BlendMode`——D1 加 `Premultiplied`（第 1.3 節第 2 點），E1 加 `Add`（批次表）。Bevy 的 `AlphaMode::Add` 就是 premultiplied 的混合、shader 輸出 alpha 0（`crates/bevy_pbr/src/material.rs:696`），建議兩邊共用一個值，名字由先合併的那張定。
 - **和 F 段同一處**：F1 的 mip 與貼圖格式（`RenderTextures.hpp` 的格式、後端的 sampler）。TAA 在有 mip 之後要 mip bias（Bevy 的 `MipBias`，D3 的 RC）。
@@ -51,7 +51,7 @@
 
 ## 1. D1 小宣告：bloom、霧、color grading（`v8-arch-gyo2-render-d1`）
 
-Opus／high（上段：公開介面＝相機的元件 `Bloom`、`DistanceFog`、`ColorGrading`、`StandardMaterial::fogEnabled`；ABI＝`GpuView` 與 tonemapping pass 的參數）。前置：A4（已合併）；霧接在 B4 的 `StandardMaterial` 與 `GpuView` 上（已合併）。
+Opus／high（上段：公開介面＝相機的元件 `Bloom`、`DistanceFog`、`ColorGrading`、`StandardMaterial::fogEnabled`；ABI＝`GpuView` 與 tonemapping pass 的參數）。前置：A4（已合併）、**D2**（卡內先落地，主會話排）；霧接在 B4 的 `StandardMaterial` 與 `GpuView` 上（已合併）。本節的「中間圖」＝D2 之後帶 `Hdr` 的相機的「場景的畫面」（第 2.3 節第 2 點；有 MSAA 時是 resolve 後的那張）。
 
 ### 1.1 查到的事
 
@@ -76,7 +76,7 @@ Opus／high（上段：公開介面＝相機的元件 `Bloom`、`DistanceFog`、
 | bloom、霧、grading 的式子 | **〔Engine〕**給預設、**〔作者〕**可換 | RP-1：作者用全畫面 pass／遊戲 shader（include `Fog.hlsli`）換 |
 | 哪台相機開、參數多少、PvP 的「exposure／gamma」 | **〔作者〕** | 遊戲的資料（PvP 卡照模式配置接）；PvP 盤點的 exposure／gamma 在 Bevy 是 `ColorGrading`（總宣告第 16.3 節第 4 點） |
 
-### 1.3 設計（卡片判；第 4 節 Q-D1-1 照建議寫）
+### 1.3 設計（卡片判；Q-D1-1 A，已定）
 
 **例子**：PvP 的走廊，世界相機帶 `Hdr`、`Bloom{}`、`DistanceFog{color: 灰, falloff: Exponential{0.05}}`、`ColorGrading{global: {exposure: 0.5}}`。牆是 `StandardMaterial`，槍口的閃光是 emissive 很高的面。每幀：`Queue3d` 把霧與 grading 的值放進 `Pass3D::lighting`（`GpuView`）→ 牆的 shader 打光後混霧（遠的牆變灰）→ `PostProcess` 裡 bloom 的 16 個全畫面 pass（8 層縮小、8 層放大）把閃光的亮處擴散、疊回中間圖 → tonemapping pass 先 grading 再套曲線、編碼到目標。
 
@@ -89,7 +89,7 @@ Opus／high（上段：公開介面＝相機的元件 `Bloom`、`DistanceFog`、
    - **target**：每台帶 `Bloom` 的 Hdr 相機一組 `BloomTargets`（渲染 World 的 Resource，以相機實體為鍵；同 `HdrTargets` 的生命週期：這一幀畫就留、不畫就放掉）。**每層一張 render target**（Bevy 的 WebGL2 路，`mod.rs:355-374`；SDL_GPU 沒有 view，第 0.3 節），固定大小照 Bevy 的式子由相機的 viewport 算；viewport 或 `maxMipDimension` 變了就放掉重建（render target 的描述不可變，A1）。格式 `Rgba16Float`、`Linear`（Bevy 的 `Rg11b10Ufloat` 不加：SDL 有，但要多一個格式與支援查詢；記憶體成問題時 RC-D1-1）。每層每幀先被縮小的 pass 整張寫過，RP-3 成立、不沿用。
    - **pass**：`BloomPasses(camera, bloom, targets)` 回 `PassFullscreen` 的列表——縮小 `mipCount` 個（第一個讀中間圖的 viewport 那一塊、帶門檻與 Karis 平均）、放大 `mipCount − 1` 個疊到上一層、最後一個疊回中間圖的 viewport。兩個內建 shader：`bloom_downsample.frag`、`bloom_upsample.frag`（「第一次」「門檻」「scale」以參數分支，同 A4 的 tonemapping；Bevy 是 shader def）。放在相機的 `PostProcess`，排在作者的 `PostProcess` System 之前（Bevy 的 bloom 也在 `PostProcess`、tonemapping 之前）。
    - **疊回的混合**：`BlendMode` 加 **`Premultiplied`**（`colour = src + dst·(1 − src.a)`；Bevy 的 `BLEND_PREMULTIPLIED_ALPHA`，`bevy_pbr/src/render/mesh.rs:3149`）。shader 輸出 `(c·bloom, c)` 是 `EnergyConserving`、`(c·bloom, 0)` 是 `Additive`——一個混合模式就涵蓋兩種（同 Bevy 用 premultiplied 做 `AlphaMode::Add`，`material.rs:696`）。`c` 由 CPU 照 `compute_blend_factor` 算好放參數。**偏離 Bevy**：Bevy 用混合常數並保留 alpha；GYO 的 premultiplied 讓中間圖的 alpha 變成 `c + a·(1−c)`。中間圖不透明（有清除色）時 alpha 照舊是 1；沒有清除色、疊在前一台相機上的 Hdr 相機，透明處的 alpha 會被 bloom 抬高（光暈蓋到前一台相機的畫面上）。不用混合常數的理由：混合常數是 pass 的狀態、要再多一個欄位與 pipeline 的鍵，`Premultiplied` 是 E1 也要的通用模式。膠水：無（shader 多乘一次）。
-   - 中間圖的過濾改成 `Linear`（第 0.4 節）。
+   - 中間圖的過濾是 `Linear`（D2 已改，第 0.4 節）；有 MSAA 時 bloom 讀的是 `PassResolve` 之後的場景的畫面，bloom 的 pass 一律在 resolve 之後（D2 的合成順序）。
 3. **霧**（`GpuView` 與材質 shader；Bevy 的形狀）：
    - `camera_render` 的 `ExtractCameraSettings` 抽 `DistanceFog` 進 `ExtractedCamera`；`ViewLightingOf(camera)`（B4，`Queue3d` 填相機的那一半）把它放進 `ViewLighting::fog`（模式、線性顏色、方向光的散射色與指數、falloff 的參數）。HLSL 在 `GpuView` 的**後面**加欄位（既有欄位的 offset 不變），新 `Fog.hlsli` 提供 `ApplyFog(view, colour, worldPosition)`（式子照 Bevy 的 `fog.wesl`，距離用 `length`）。
    - **哪些 shader 套**：`standard.frag`、`standard_linear.frag`、`standard_unlit*.frag`（`fogEnabled` 時），在打光之後、tonemap 之前、線性空間（同 Bevy）；B1 的 `UnlitMaterial` 與沒有材質的 `Mesh3d` 不套（Q-D1-1 A）。方向光的散射照 Bevy 對每盞方向光加一項；**陰影衰減散射等 C1**（RC-D1-2）。作者的遊戲 shader include `Fog.hlsli` 就拿到同一份（RP-1）。
@@ -115,25 +115,25 @@ Opus／high（上段：公開介面＝相機的元件 `Bloom`、`DistanceFog`、
 ### 1.4 判定（合併前）
 
 - **D1-1**（cpu，`render.data`）：三個元件的預設＝Bevy 的值；`fogEnabled` 預設 true、進 flags；bloom 的 mip 數（512 → 8；`maxMipDimension` 4 → 至少 1 層〔Bevy 的 `.max(2) - 1`〕）、每層大小（照 viewport 比例、四捨五入、至少 1）；`compute_blend_factor` 對照 Bevy 的式子（倍精度另算，容許 1e-6）；門檻的預先計算；四種 falloff 與散射的 CPU 參考（`FogReference.hpp`）；grading 的 CPU 參考（`ColorGradingReference.hpp`，倍精度、照 `tonemapping.wesl`）；白平衡的 3×3；`None` 不 grading、`Linear` grading。
-- **D1-2**（cpu，`render.pipeline3d`／`render.extract`）：只有帶 `Hdr` 的 3D 相機有 bloom 的 pass；pass 的數目、順序、目標、輸入（第一個讀中間圖、之後讀上一層）、viewport、混合（`Premultiplied`）；bloom 的 pass 在 `PostProcess` 的作者 pass 之前、tonemapping 之前；`FirstUnwrittenRead` 為空；`BloomTargets` 同一台相機下一幀同一組、viewport 變了重建、相機不畫了放掉；`DistanceFog`、`ColorGrading` 抽進 `ExtractedCamera` 與 `Pass3D::lighting`（沒有元件＝沒有霧、恆等的 grading）。
+- **D1-2**（cpu，`render.pipeline3d`／`render.extract`）：只有帶 `Hdr` 的 3D 相機有 bloom 的 pass；pass 的數目、順序、目標、輸入（第一個讀中間圖、之後讀上一層）、viewport、混合（`Premultiplied`）；bloom 的 pass 在 `PostProcess` 的作者 pass 之前、tonemapping 之前；`FirstUnwrittenRead` 為空；`BloomTargets` 同一台相機下一幀同一組、viewport 變了重建、相機不畫了放掉；`DistanceFog`、`ColorGrading` 抽進 `ExtractedCamera` 與 `Pass3D::lighting`（沒有元件＝沒有霧、恆等的 grading）；帶 `Msaa` 的 Hdr 相機上，bloom 的第一個 pass 讀的是 resolve 後的場景的畫面、排在 `PassResolve` 之後。
 - **D1-3**（shader，`sdl_gpu.shaders`）：`bloom_downsample.frag`、`bloom_upsample.frag` 嵌進去、資源數和 `ShaderAbi.hpp` 一致；`standard*.frag` 的 storage buffer 數不變。
 - **D1-4**（gpu，`sdl_gpu.bloom`，Lavapipe，第 5.1 節的驗收）：16×16 的中間圖中間一個亮度 8 的像素、其他 0 → bloom 後鄰近的像素 > 0、離越遠越暗、中心比原值暗（`EnergyConserving`）；`Additive` 時中心不變暗；和 CPU 參考（同樣的縮放與 tent 在 CPU 跑一次）差 ≤ 2 byte（tonemapping `None`）。
 - **D1-5**（gpu，`sdl_gpu.fog`）：同一個受光面放在相機前 1 m 與 50 m，四種 falloff 各一案，像素和 `FogReference` 差 ≤ 2；`fogEnabled = false` 的材質不變；沒有 `DistanceFog` 的相機像素和 B4 一樣。
 - **D1-6**（gpu，`sdl_gpu.hdr` 延伸）：grading（exposure、白平衡、分段 gamma、`postSaturation`）在 tonemapping pass 與 `TONEMAP_IN_SHADER` 兩處的像素都和 CPU 參考差 ≤ 2；`Linear` 只 grading。
-- **D1-7**：既有測試照過——`sdl_gpu.hdr`（中間圖改 `Linear` 後像素不變）、`sdl_gpu.lighting`、`sdl_gpu.pass3d`、`sdl_gpu.material`、`render.*`、`camera.module`；第 1.5 節的突變全部 killed。
-- **既有判定的改動**：無預定。`render.extract` 裡看中間圖描述的案（`[re-hdr-*]`，期待 `Nearest`）要改成 `Linear`——守的性質（中間圖是 `Rgba16Float`、跟著目標）不變，放寬面無，收緊面無；實作時照「改判定的檢證」五點寫進 dev_log。
+- **D1-7**：既有測試照過——`sdl_gpu.hdr`、`sdl_gpu.msaa`、`sdl_gpu.fxaa`（D2）、`sdl_gpu.lighting`、`sdl_gpu.pass3d`、`sdl_gpu.material`、`render.*`、`camera.module`；第 1.5 節的突變全部 killed。
+- **既有判定的改動**：無預定（中間圖 `Nearest` → `Linear` 的判定改動移到 D2，第 2.4 節）。
 
 ### 1.5 測試與突變
 
 - 測試：新 `tests/common/render/BloomTests.cpp`、`FogTests.cpp`、`ColorGradingTests.cpp`（`render.data`）；`PipelineWorldTests.cpp`（`render.extract`）約三案；`SDLGPUTests.cpp`（`sdl_gpu.shaders`）一案；新 `plugins/sdl_gpu/tests/PostProcessTests.cpp`：`sdl_gpu bloom:`、`sdl_gpu fog:` 各約 3～5 案（ctest `sdl_gpu.bloom`、`sdl_gpu.fog`，標籤 `gpu`）；`HdrTests.cpp` 加 grading。
-- 突變：新 `tests/common/render/postprocess_mutations.json`。改的條文：新 RD〔bloom〕、新 RD〔霧〕、RD-13 補（中間圖 `Linear`）、RD-14 補（grading、`Linear`、`None` 不 grading）、RD-4 補（`GpuView` 的霧與 grading、bloom 與 tonemapping 的參數）、RD-18 補（`fogEnabled`），共 6 條，**門檻 30**。候選（每個寫出別的抓不到的錯）：mip 數少一層；第 0 層不照 viewport 比例；`c` 的 lf boost 項拿掉；`EnergyConserving` 也輸出 alpha 0；第一次縮小不做 Karis；門檻不看 softness；最後一步疊到 bloom 的第 0 層而不是中間圖；沒有 `Hdr` 也抽 bloom；bloom 排在 tonemapping 之後；`BloomTargets` 每幀重建；距離用 view z；`Exponential` 少平方（和 `ExponentialSquared` 混）；`Atmospheric` 的 extinction／inscattering 對調；霧色不解碼；`fogEnabled` 不看；霧在 tonemap 之後混；方向光的散射不乘 exposure；`None` 也 grading；`Linear` 也套曲線；`postSaturation` 在曲線之前；白平衡的矩陣轉置；分段的 midtones 範圍不看；中間圖照舊 `Nearest`。超過 30 個時先停下報數量與理由。
+- 突變：新 `tests/common/render/postprocess_mutations.json`。改的條文：新 RD〔bloom〕、新 RD〔霧〕、RD-14 補（grading、`Linear`、`None` 不 grading）、RD-4 補（`GpuView` 的霧與 grading、bloom 與 tonemapping 的參數）、RD-18 補（`fogEnabled`），共 5 條，**門檻 30**（候選數照舊，門檻不動）。候選（每個寫出別的抓不到的錯）：mip 數少一層；第 0 層不照 viewport 比例；`c` 的 lf boost 項拿掉；`EnergyConserving` 也輸出 alpha 0；第一次縮小不做 Karis；門檻不看 softness；最後一步疊到 bloom 的第 0 層而不是中間圖；沒有 `Hdr` 也抽 bloom；bloom 排在 tonemapping 之後；`BloomTargets` 每幀重建；距離用 view z；`Exponential` 少平方（和 `ExponentialSquared` 混）；`Atmospheric` 的 extinction／inscattering 對調；霧色不解碼；`fogEnabled` 不看；霧在 tonemap 之後混；方向光的散射不乘 exposure；`None` 也 grading；`Linear` 也套曲線；`postSaturation` 在曲線之前；白平衡的矩陣轉置；分段的 midtones 範圍不看；MSAA 時 bloom 排在 resolve 之前。超過 30 個時先停下報數量與理由。
 - 既有突變（D184）：find 落在本批改過的程式裡的（`ComposePasses`、`TonemappingPass`、`ViewLightingOf`、`ExtractCameraSettings`、`SyncHdrTargets`、`StandardMaterialOf`、後端的全畫面 pipeline 與 blend）全部重跑。
 
 ### 1.6 DI（定稿於實作後；編號合併時由主會話排，C、E、F 段同時在加）
 
 - **新 RD〔bloom〕**：`Bloom` 只對帶 `Hdr` 的 `Camera3d` 有作用；每台一組以相機實體為鍵的 mip 鏈 target（每層一張、大小照 Bevy 由 viewport 算），pass 照 Bevy 的順序與式子、放在 `PostProcess` 的作者 pass 之前，最後以 `Premultiplied` 疊回中間圖。
 - **新 RD〔霧〕**：`DistanceFog` 在相機上；值經 `GpuView` 給材質 shader；`StandardMaterial` 系列在打光之後、tonemap 之前於線性空間混霧（`fogEnabled`）；B1 的 unlit 不套。
-- **RD-13 補**：中間圖 `Linear`。**RD-14 補**：tonemapping pass 先 grading 再曲線；`None` 不 grading、`Linear` 只 grading。**RD-4 補**：`GpuView` 後面加霧與 grading；bloom、tonemapping 的參數。**RD-18 補**：`fogEnabled`。
+- **RD-14 補**：tonemapping pass 先 grading 再曲線；`None` 不 grading、`Linear` 只 grading。**RD-4 補**：`GpuView` 後面加霧與 grading；bloom、tonemapping 的參數。**RD-18 補**：`fogEnabled`。
 
 ### 1.7 RC
 
@@ -163,7 +163,7 @@ Opus／high（上段：公開介面＝相機的元件 `Bloom`、`DistanceFog`、
 
 ## 2. D2 小宣告：MSAA 與 FXAA（`v8-arch-gyo2-render-d2`）
 
-Opus／high（上段：公開介面＝相機的元件 `Msaa`、`Fxaa`；**基盤介面**＝`RenderTargetDesc` 的 sample 數、`RenderPass` 加 `PassResolve`、相機的畫面一般化）。前置：A4（已合併）。第 4 節 Q-D2-1、Q-D2-2 照建議寫。
+Opus／high（上段：公開介面＝相機的元件 `Msaa`、`Fxaa`；**基盤介面**＝`RenderTargetDesc` 的 sample 數、`RenderPass` 加 `PassResolve`、相機的畫面一般化）。前置：A4（已合併）、C1 的基盤改動（主會話排的第 1 波）。Q-D2-1 A、Q-D2-2 A（已定）。**D 卡內最先落地**（D1 的 bloom 讀相機的畫面，D1 先做會被 D2 再改一次；主會話排）。
 
 ### 2.1 查到的事
 
@@ -184,7 +184,7 @@ Opus／high（上段：公開介面＝相機的元件 `Msaa`、`Fxaa`；**基盤
 | MSAA 和取樣深度的效果（SSAO、TAA）同時開時怎麼辦 | **〔Engine〕**機制、**〔作者〕**選 | 照 Bevy：效果不跑、計數，作者自己選一個 |
 | 開幾倍、開不開 FXAA、門檻 | **〔作者〕** | 遊戲的資料（玩家的畫質設定） |
 
-### 2.3 設計（卡片判；Q-D2-1 A、Q-D2-2 A）
+### 2.3 設計（卡片判；Q-D2-1 A、Q-D2-2 A，已定）
 
 **例子**：PvP 的世界相機不帶 `Hdr`，玩家在設定選「MSAA 4×」：遊戲在相機上放 `Msaa::Sample4`。這一幀：相機有自己的 4× 畫面（`Rgba8Unorm`）與 4× 深度 → `Prepass`～`Transparent` 畫在 4× 畫面上 → `PassResolve` 解到單一取樣的畫面 → `PostProcess` → 複製 pass 把畫面放到目標的 viewport → `Overlay`（HUD）照 bytes 畫在目標。選「FXAA」時沒有 4× 的那一張，最後一步由複製 pass 換成 FXAA pass。
 
@@ -230,18 +230,18 @@ Opus／high（上段：公開介面＝相機的元件 `Msaa`、`Fxaa`；**基盤
 - **D2-5**（gpu，`sdl_gpu.msaa`，Lavapipe）：斜邊的三角形在 4× 下邊緣像素是中間值（不是 0／255）、內部不變；resolve 後的畫面可以被取樣（2D pass 取樣它，逐像素比）；`Sample8` 在 Lavapipe 支援時同樣成立，不支援時降級並計數〔Lavapipe 支援的 sample 數實作時查 `vulkan-info.log`〕。
 - **D2-6**（gpu，`sdl_gpu.fxaa`）：斜邊經 FXAA 後邊緣像素是中間值、平坦區不變；和 CPU 參考（同一份式子在 CPU 跑）差 ≤ 2。
 - **D2-7**：既有測試照過（`sdl_gpu.pass3d`、`sdl_gpu.hdr`、`sdl_gpu.lighting`、`sdl_gpu.material`、`sdl_gpu.phases`、`render.*`、`ui.*`）；第 2.5 節的突變全部 killed。
-- **既有判定的改動**：`render.extract` 與 `TonemappingTests.cpp` 裡直接讀 `HdrTargets`（名字與形狀改了）的案，改成新的「相機的畫面」的讀法；守的性質（Hdr 相機每台一張中間圖、跟著目標、深度每個目標共用）不變；**深度共用的鍵從「目標」變成「目標、sample 數」是收緊**（sample 數都是 1 時和原本一樣）。實作時照「改判定的檢證」五點寫進 dev_log。
+- **既有判定的改動**：`render.extract` 與 `TonemappingTests.cpp` 裡直接讀 `HdrTargets`（名字與形狀改了）的案，改成新的「相機的畫面」的讀法；守的性質（Hdr 相機每台一張中間圖、跟著目標、深度每個目標共用）不變；**深度共用的鍵從「目標」變成「目標、sample 數」是收緊**（sample 數都是 1 時和原本一樣）。`[re-hdr-*]` 裡期待中間圖 `Nearest` 的案改成 `Linear`（第 0.4 節）——守的性質（中間圖是 `Rgba16Float`、跟著目標）不變，放寬面無，收緊面無；tonemapping 的像素不變由 `sdl_gpu.hdr` 守。實作時照「改判定的檢證」五點寫進 dev_log。
 
 ### 2.5 測試與突變
 
 - 測試：`RenderTests.cpp`（`render.data`）約四案；`Pipeline3dTests.cpp`（`render.pipeline3d`）約四案；`PipelineWorldTests.cpp`（`render.extract`）約二案；`SDLGPUTests.cpp` 一案；新 `plugins/sdl_gpu/tests/AntiAliasTests.cpp`：`sdl_gpu msaa:`、`sdl_gpu fxaa:`（ctest `sdl_gpu.msaa`、`sdl_gpu.fxaa`，標籤 `gpu`）。
-- 突變：新 `tests/common/render/antialias_mutations.json`。改的條文：新 RD〔MSAA〕、新 RD〔相機的畫面〕（取代 RD-13 的「Hdr 相機的 target」那一半）、RD-14 改（輸出 pass 四種）、RD-12 補（`PassResolve`）、RP-3 補（resolve 是讀）、RD-4 補（`fxaa`、`copy` 的 ABI），共 6 條，**門檻 30**。候選：沒有元件當 `Sample4`；2D 相機也看 `Msaa`；多重取樣畫面也能被取樣（不斷言）；resolve 放在 `PostProcess` 之後；`PassResolve` 不算讀；深度共用不看 sample 數；pipeline 的鍵不含 sample 數；只有 MSAA 的相機沒有複製 pass（畫面沒放到目標）；`Hdr`＋`Fxaa` 時 tonemapping 直接寫目標；FXAA 的門檻兩個對調；之後的相機的輸出 pass 也取代；不帶這些元件的相機也有畫面（今天的畫面變了）；MSAA 的相機上 TAA 照跑。超過 30 時先停下報數量。
+- 突變：新 `tests/common/render/antialias_mutations.json`。改的條文：新 RD〔MSAA〕、新 RD〔相機的畫面〕（取代 RD-13 的「Hdr 相機的 target」那一半）、RD-14 改（輸出 pass 四種）、RD-12 補（`PassResolve`）、RP-3 補（resolve 是讀）、RD-4 補（`fxaa`、`copy` 的 ABI），共 6 條，**門檻 30**。候選：沒有元件當 `Sample4`；2D 相機也看 `Msaa`；多重取樣畫面也能被取樣（不斷言）；resolve 放在 `PostProcess` 之後；`PassResolve` 不算讀；深度共用不看 sample 數；pipeline 的鍵不含 sample 數；只有 MSAA 的相機沒有複製 pass（畫面沒放到目標）；`Hdr`＋`Fxaa` 時 tonemapping 直接寫目標；FXAA 的門檻兩個對調；之後的相機的輸出 pass 也取代；不帶這些元件的相機也有畫面（今天的畫面變了）；MSAA 的相機上 TAA 照跑；場景的畫面照舊 `Nearest`。超過 30 時先停下報數量。
 - 既有突變（D184）：`hdr_mutations.json`、`phase_mutations.json`、`target_mutations.json` 裡 find 落在 `ComposePasses`、`PhaseTarget`、`SyncHdrTargets`、`ExtractCameraSettings`、`WritesOf`、`ReadsOf`、後端的 pipeline 鍵與貼圖建立的，全部重跑；失效的改寫、守同一個性質。
 
 ### 2.6 DI（定稿於實作後；編號由主會話排）
 
 - **新 RD〔MSAA〕**：render target 帶 sample 數；多重取樣的 target 只能畫與被 resolve、取樣它是 Programmer Error；`PassResolve` 是明示的 resolve（寫 target、讀 source）；pipeline 以 sample 數為鍵；深度以（目標、sample 數）共用；MSAA 的相機上取樣深度的效果不跑、計數；沒有元件＝`Off`、只看 `Camera3d`。
-- **新 RD〔相機的畫面〕**：`Camera3d` 帶 `Hdr`、MSAA、`Fxaa`（D3 起 TAA）時有自己的畫面（格式照 `Hdr`），phase 畫在哪由 `PhaseTarget` 一處決定，輸出 pass 照（Hdr、FXAA）四種；其他相機照舊。（RD-13 的對應部分以這條為準。）
+- **新 RD〔相機的畫面〕**：`Camera3d` 帶 `Hdr`、MSAA、`Fxaa`（D3 起 TAA）時有自己的畫面（格式照 `Hdr`、`Linear`），phase 畫在哪由 `PhaseTarget` 一處決定，輸出 pass 照（Hdr、FXAA）四種；其他相機照舊。（RD-13 的對應部分以這條為準。）
 - **RD-14 改**、**RD-12 補**、**RP-3 補**、**RD-4 補**：如上。
 
 ### 2.7 RC
@@ -270,7 +270,7 @@ SMAA、CAS、DLSS（RC-D2-3；清單只點名 MSAA、FXAA、TAA）；2D 的 MSAA
 
 ## 3. D3 小宣告：TAA（`v8-arch-gyo2-render-d3`）
 
-Opus／high（上段：RC-RD 5——相機在渲染 World 的跨幀狀態；Extract 的對應；公開介面＝`TemporalAntiAliasing`、前一幀的 transform）。前置：**C4**（depth＋normal prepass；C 段另一張卡在寫）、**D2**（相機的畫面）。**D3 有幾點要等 C4 的宣告定形才寫得死，標〔待 C4〕**。
+Opus／high（上段：RC-RD 5——相機在渲染 World 的跨幀狀態；Extract 的對應；公開介面＝`TemporalAntiAliasing`、前一幀的 transform）。四個衝突點的設計維持 high、不升 xhigh（Q-D3-1 A，已定）。前置：**C4**（depth＋normal prepass；C 段另一張卡在寫）、**D2**（相機的畫面）。**D3 有幾點要等 C4 的宣告定形才寫得死，標〔待 C4〕**。
 
 ### 3.1 查到的事
 
@@ -371,26 +371,28 @@ Opus／high（上段：RC-RD 5——相機在渲染 World 的跨幀狀態；Extr
 
 DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵測鏡頭切換（RC-D3-4）；粒子的 motion vector（RC-D3-2）。
 
-## 4. 交使用者的選項
+## 4. 已定：交使用者的四題（2026-12-03，全部 A）
+
+**決定**：使用者 2026-12-03 在 side chat「btw: 一件件來」決定、轉主會話記錄（HANDOFF `v8-arch-gyo2-render-d-q`，gyo2 `c2a6ee8d`）。**原話**：「#420 照建議」。四題都選 A；比過、沒選的選項與理由照下面原樣留著。題目的答案不等於動工前核准。
 
 只列和 Bevy（主參考）不同、或批次表寫明要使用者定的；其他是第 1～3 節的卡片判、可推翻。
 
 1. **Q-D1-1 霧要不要也套到 B1 的 unlit（`UnlitMaterial`、沒有材質的 `Mesh3d`）**。Bevy 沒有對應的東西（Bevy 的每個網格都有材質，霧跟著 `StandardMaterial` 的 `fog_enabled`，unlit 也套，`pbr.wesl:89`）；GYO 多了 B1 的 unlit（為了「今天的畫面不變」照 bytes 算的那條路）。PvP 現在的場景（`BoxModel`、`ArenaMap`）都是沒有材質的 `Mesh3d`。
-   - **A（建議）只在 `StandardMaterial` 系列（含 `unlit` 旗標）與作者的遊戲 shader**：B1 的 unlit 完全不動（shader、ABI、像素）。要霧的場景換成 `StandardMaterial{unlit: true}` 或打光的材質。代價：PvP 要霧就要換材質（PvP 卡照模式配置接）。
-   - **B 也套到 B1 的 unlit**：`mesh3d.frag`／`mesh3d_linear.frag` 讀 `GpuView`（宣告 1 個 storage buffer），沒有 `DistanceFog` 時像素不變。代價：bytes 目標上的 unlit 照 bytes 乘，霧要先解碼、混、再編碼（和線性目標上的結果略不同）；B1 的「unlit 不讀 view」那一條要改。
+   - **A（已選）只在 `StandardMaterial` 系列（含 `unlit` 旗標）與作者的遊戲 shader**：B1 的 unlit 完全不動（shader、ABI、像素）。要霧的場景換成 `StandardMaterial{unlit: true}` 或打光的材質。代價：PvP 要霧就要換材質（PvP 卡照模式配置接）。
+   - **B（沒選）也套到 B1 的 unlit**：`mesh3d.frag`／`mesh3d_linear.frag` 讀 `GpuView`（宣告 1 個 storage buffer），沒有 `DistanceFog` 時像素不變。代價：bytes 目標上的 unlit 照 bytes 乘，霧要先解碼、混、再編碼（和線性目標上的結果略不同）；B1 的「unlit 不讀 view」那一條要改。
    - 證據：第 1.1 節的霧；B1 的分法在總宣告第 17 節、B4 第 19.3 節第 4 點。
 2. **Q-D2-1 不帶 `Hdr` 的相機能不能開 MSAA、FXAA**（決定「相機的畫面」要不要一般化；動 A4 的形狀）。
-   - **A（建議）能：一般化**（第 2.3 節第 2 點）：要畫面的相機（Hdr、MSAA、FXAA、之後的 TAA）都有自己的畫面，格式照 `Hdr`；不帶 `Hdr` 的最後由複製或 FXAA pass 放到目標。和 Bevy 一樣「不帶 Hdr 也能 MSAA／FXAA」。代價：改 A4 的 `HdrTargets`、`PhaseTarget`、合成（基盤介面，要主會話排先後）；不帶 Hdr 的 MSAA 相機多一個全畫面複製。
-   - **B 只給帶 `Hdr` 的相機**（Bevy 的 bloom 用 `require(Hdr)` 的那種做法）：A4 的中間圖直接加 sample 數與 FXAA，形狀小改。代價：作者要 AA 就得開 `Hdr`，而開 `Hdr` 會讓 unlit 經過預設曲線 `SomewhatBoringDisplayTransform`（Q-B4-2）、畫面變暗，除非同時設 `Tonemapping::None`；「要 AA」和「要 HDR」綁在一起。
+   - **A（已選）能：一般化**（第 2.3 節第 2 點）：要畫面的相機（Hdr、MSAA、FXAA、之後的 TAA）都有自己的畫面，格式照 `Hdr`；不帶 `Hdr` 的最後由複製或 FXAA pass 放到目標。和 Bevy 一樣「不帶 Hdr 也能 MSAA／FXAA」。代價：改 A4 的 `HdrTargets`、`PhaseTarget`、合成（基盤介面，要主會話排先後）；不帶 Hdr 的 MSAA 相機多一個全畫面複製。
+   - **B（沒選）只給帶 `Hdr` 的相機**（Bevy 的 bloom 用 `require(Hdr)` 的那種做法）：A4 的中間圖直接加 sample 數與 FXAA，形狀小改。代價：作者要 AA 就得開 `Hdr`，而開 `Hdr` 會讓 unlit 經過預設曲線 `SomewhatBoringDisplayTransform`（Q-B4-2）、畫面變暗，除非同時設 `Tonemapping::None`；「要 AA」和「要 HDR」綁在一起。
    - 比過、沒列的：不帶 Hdr 的 MSAA 直接 resolve 到目標——resolve 寫整張，會蓋掉前一台相機與 viewport 外的東西，要 Bevy 的 `msaa_writeback` 把目標抄回多重取樣畫面，膠水更多。
 3. **Q-D2-2 MSAA 的預設值**（總宣告第 3 節：「MSAA 的預設值在 D2 定」）。
-   - **A（建議）沒有元件＝`Off`**：今天的畫面與所有像素測試不變；同 Godot（`msaa_3d` 預設 0，`rendering_server.cpp:3767`）。作者（玩家的畫質設定）自己放 `Msaa`。
-   - **B 預設 `Sample4`**（Bevy，`view/mod.rs:258-259`）：每台 3D 相機預設 4× 平滑。代價：每台 3D 相機都多一張 4× 畫面、4× 深度與一個複製 pass；今天的畫面在邊緣改變，`sdl_gpu.pass3d` 等的期待值要改；SSAO、TAA 在預設下不跑（要作者先關 MSAA，同 Bevy 的使用說明）。
+   - **A（已選）沒有元件＝`Off`**：今天的畫面與所有像素測試不變；同 Godot（`msaa_3d` 預設 0，`rendering_server.cpp:3767`）。作者（玩家的畫質設定）自己放 `Msaa`。
+   - **B（沒選）預設 `Sample4`**（Bevy，`view/mod.rs:258-259`）：每台 3D 相機預設 4× 平滑。代價：每台 3D 相機都多一張 4× 畫面、4× 深度與一個複製 pass；今天的畫面在邊緣改變，`sdl_gpu.pass3d` 等的期待值要改；SSAO、TAA 在預設下不跑（要作者先關 MSAA，同 Bevy 的使用說明）。
 4. **Q-D3-1 D3 的四個衝突點，設計要不要升 xhigh**（批次表：「四個衝突點的設計可提 xhigh，要同意」）。
-   - **A（建議）維持 high**：四點裡 (1)(2)(4) 照 `HdrTargets` 的先例（以相機實體為鍵、每幀同步、抽不到就放掉），(3) 照 `TargetUpdate::Once` 的先例，換表照 `TargetTextures`（第 3.3 節第 2、3 點）——都是已經合併、審查過的機制；新的只有「目前的畫面」與 jitter。合併前照常做設計審查（Opus／high）與純粹 Code Review（Fable／high）。
-   - **B 升 xhigh**：D3 的設計在動工前另做一次敵對式檢查（`xhigh-reviewer`，Opus／xhigh），對象是第 3.3 節第 2、3、6 點（寫回的時序、歷史的重設與 RP-3、目前的畫面）。代價：多一次 xhigh 的檢查；記憶裡的原則是 xhigh 只在需要調查時用。
+   - **A（已選）維持 high**：四點裡 (1)(2)(4) 照 `HdrTargets` 的先例（以相機實體為鍵、每幀同步、抽不到就放掉），(3) 照 `TargetUpdate::Once` 的先例，換表照 `TargetTextures`（第 3.3 節第 2、3 點）——都是已經合併、審查過的機制；新的只有「目前的畫面」與 jitter。合併前照常做設計審查（Opus／high）與純粹 Code Review（Fable／high）。
+   - **B（沒選）升 xhigh**：D3 的設計在動工前另做一次敵對式檢查（`xhigh-reviewer`，Opus／xhigh），對象是第 3.3 節第 2、3、6 點（寫回的時序、歷史的重設與 RP-3、目前的畫面）。代價：多一次 xhigh 的檢查；記憶裡的原則是 xhigh 只在需要調查時用。
 
-**卡片判、和 Bevy 不同的地方（供知悉，可推翻）**：bloom 每層一張 target、`Rgba16Float`、以 `Premultiplied` 疊回（第 1.3 節第 2 點）；中間圖改 `Linear`（第 0.4 節）；RC-A4-2 從 D1 移到 D3、改成「目前的畫面」（第 0.4 節、第 3.3 節第 6 點）；`DebandDither` 不做；`Fxaa` 沒有 `enabled`；`PassResolve` 是明示的一種 pass（第 2.3 節第 3 點）；MSAA 的相機上 SSAO、TAA 不跑、計數；TAA 的 `reset` 照 Once 寫回、jitter 用每台的計數、只在有 TAA 時抄前一幀；蒙皮的前一幀用 `PreviousSkinPose` 在 CPU 再蒙一次；後處理不另開 Module。
+**卡片判、和 Bevy 不同的地方（供知悉，可推翻）**：bloom 每層一張 target、`Rgba16Float`、以 `Premultiplied` 疊回（第 1.3 節第 2 點）；中間圖改 `Linear`（D2，第 0.4 節）；RC-A4-2 從 D1 移到 D3、改成「目前的畫面」（第 0.4 節、第 3.3 節第 6 點）；`DebandDither` 不做；`Fxaa` 沒有 `enabled`；`PassResolve` 是明示的一種 pass（第 2.3 節第 3 點）；MSAA 的相機上 SSAO、TAA 不跑、計數；TAA 的 `reset` 照 Once 寫回、jitter 用每台的計數、只在有 TAA 時抄前一幀；蒙皮的前一幀用 `PreviousSkinPose` 在 CPU 再蒙一次；後處理不另開 Module。
 
 ## 5. 本段要改的公開介面與檔案（給主會話排先後）
 
@@ -402,7 +404,7 @@ DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵�
 | `RenderCommands.hpp`：`RenderPass`、`WritesOf`／`ReadsOf`／`TargetOf`／`PassKindName` | — | ＊加 `PassResolve` | — | C4（prepass 的 MRT）、A3 的 pass 名字 |
 | `RenderCommands.hpp`：`ViewLighting`、`Pass3D`、`PassDepth` | `ViewLighting` 加霧、grading | — | ＊`PassDepth`（prepass）加 motion 輸出與前一幀的 instance〔待 C4〕 | C1／C2（陰影）、C3（IBL）、C4（prepass） |
 | `RenderTextures.hpp`：`RenderTargetDesc`、`RenderTargetFormat` | — | ＊加 `samples` | 加 `Rg16Float` | C4（法線的格式）、F1（壓縮格式、mip） |
-| `RenderTargets.hpp/.cpp`：`HdrTargets`、`SyncHdrTargets` | 中間圖 `Linear`；`BloomTargets` | ＊改成「相機的畫面」（深度以（目標、sample 數）為鍵） | `TaaHistories` | C4（prepass 的深度／法線 target） |
+| `RenderTargets.hpp/.cpp`：`HdrTargets`、`SyncHdrTargets` | `BloomTargets` | ＊改成「相機的畫面」（`Linear`；深度以（目標、sample 數）為鍵） | `TaaHistories` | C4（prepass 的深度／法線 target） |
 | `Compose.hpp/.cpp`：`ComposePasses`、`PhaseTarget`、`TonemappingPass`、`CameraPasses` | tonemapping 參數加 grading | ＊輸出 pass 四種、resolve | ＊「目前的畫面」 | C4（prepass 放哪）、E1（粒子放 `Transparent`） |
 | `Pipeline2d.hpp`：`ExtractedCamera` | 加霧、grading、bloom | ＊畫面、sample 數 | jitter、歷史 | C 段（陰影的 view） |
 | `Drawables.hpp`（元件） | `Bloom`、`DistanceFog`、`ColorGrading` | `Msaa`、`Fxaa` | `TemporalAntiAliasing`、`PreviousGlobalTransform`、`PreviousSkinPose` | C、E 段的元件 |
@@ -416,4 +418,9 @@ DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵�
 | `world_render` | 登記元件 | 登記元件 | 登記元件；`reset` 寫回、前一幀的抄寫（First／Last 的 System） | C、E 段登記 |
 | `plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp`、CMake 的 shader 表 | `Premultiplied` 的 pipeline、`GpuView` 的排法 | ＊sample 數（貼圖、pipeline 鍵）、resolve | MRT〔待 C4〕、`Rg16Float` | 全部 |
 
-**建議的先後**（主會話定）：D1 只改加法的介面（`BlendMode` 一個值、`GpuView` 後面的欄位），可以在 C1 之前或之後，`GpuView` 的欄位順序和 C 段先講好（各自加在後面，後合併的接在前一個後面）；D2 改三處基盤（`RenderPass`、`RenderTargetDesc`、相機的畫面），照 `split-large-task-integrator-first` 不和 C4（prepass 也動 `PhaseTarget` 與深度）同時寫；D3 在 C4、D2 都合併之後。
+**先後（主會話排定，2026-12-03）**：D 整段在第 2 波，排在 C1 的基盤改動（`RenderTextures`、`RenderCommands`）之後；D 卡內 **D2 → D1 → D3**。
+
+- **D2 先**：D2 改三處基盤（`RenderPass`、`RenderTargetDesc`、相機的畫面）。D1 的 bloom 讀相機的畫面，D1 先做的話，D2 一般化時要再改一次（主會話的理由）。卡片同意，另有兩個理由：bloom 和 MSAA 同時開時，要讀 resolve 後的畫面，這個順序是 D2 的合成定的；中間圖改 `Linear` 也併進 D2（D2 本來就寫了相機的畫面是 `Linear`），D1 不再碰 `HdrTargets`。照 `split-large-task-integrator-first`，D2 不和 C4（prepass 也動 `PhaseTarget` 與深度）同時寫。
+- **D1 其次**：只改加法的介面（`BlendMode` 一個值、`GpuView` 後面的欄位）。`GpuView` 的欄位順序和 C 段先講好：各自加在後面，後合併的接在前一個後面。
+- **D3 最後**：等 C4、D2 都合併；D1 也先合併，因為 D3 的「目前的畫面」要把 bloom 的輸入換掉（第 3.3 節第 6 點）。
+- 每批動工前先 fetch＋merge `gyo2`（不 rebase、不強推）。卡片沒有理由要排成別的順序。
