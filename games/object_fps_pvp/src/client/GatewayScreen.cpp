@@ -46,6 +46,34 @@ std::string ModeText(const std::vector<ModeChoice>& modes, const std::string_vie
     return std::string(mode);
 }
 
+namespace {
+
+const MapChoice* FindMap(const std::vector<ModeChoice>& modes, const std::string_view mode, const std::string_view map) {
+    for (const ModeChoice& choice : modes) {
+        if (choice.id != mode) continue;
+        for (const MapChoice& offered : choice.maps) {
+            if (offered.id == map) return &offered;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+std::string MapText(const std::vector<ModeChoice>& modes, const std::string_view map) {
+    for (const ModeChoice& choice : modes) {
+        for (const MapChoice& offered : choice.maps) {
+            if (offered.id == map) return offered.name;
+        }
+    }
+    return std::string(map);
+}
+
+ScreenChange GameOf(const std::vector<ModeChoice>& modes, const std::string_view mode, const std::string_view map) {
+    if (const MapChoice* offered = FindMap(modes, mode, map)) return ScreenChange{.map = offered->arena, .mode = offered->mode, .expedition = offered->id};
+    return ScreenChange{.map = std::string(map), .mode = std::string(mode), .expedition = std::string(map)};
+}
+
 std::string PlayerLabel(const std::uint64_t userId, const std::string_view name) {
     return name.empty() ? "Player " + std::to_string(userId) : std::string(name);
 }

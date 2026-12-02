@@ -38,5 +38,7 @@ void OnlyMembers(const GYO::Engine::Json::ObjectView& object, std::initializer_l
 // A file under the content root: a relative path of plain names separated by '/' (none empty, "." or "..", none with
 // a backslash or ':').
 [[nodiscard]] std::string ContentPath(const GYO::Engine::Json::Value& value, std::string_view what);
+// A plain file name next to the file that names it (not empty, "." or "..", without '/', '\\' or ':').
+[[nodiscard]] std::string PlainFileName(const GYO::Engine::Json::Value& value, std::string_view what);
 
 } // namespace object_fps_pvp::data

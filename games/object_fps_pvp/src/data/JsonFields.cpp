@@ -124,4 +124,12 @@ std::string ContentPath(const Json::Value& value, const std::string_view what) {
     return path;
 }
 
+std::string PlainFileName(const Json::Value& value, const std::string_view what) {
+    std::string name = String(value, what);
+    if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\:") != std::string::npos) {
+        throw std::runtime_error(std::string{what} + " is not a plain file name: " + name);
+    }
+    return name;
+}
+
 } // namespace object_fps_pvp::data

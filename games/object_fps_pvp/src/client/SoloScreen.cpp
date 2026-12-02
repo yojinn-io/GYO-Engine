@@ -3,7 +3,8 @@
 // game starts at once: no one else to be ready), the map chosen here, the first installed mode; the record read before a game,
 // written when the player evacuates.
 //
-//   Main/Update  SoloRoomActions  pvp.map (the next installed arena), pvp.start -> the game (SoloGame, on that map);
+//   Main/Update  SoloRoomActions  pvp.map (the next installed expedition), pvp.start -> the game (SoloGame, its first
+//                                 leg);
 //                                 pvp.back -> the menu
 
 #include "client/ScreenBuilds.hpp"
@@ -28,14 +29,14 @@ namespace {
 
 constexpr std::string_view kRoomInvitation = "マップを選んで「開始」を押してください";
 // The room's own state: the mode it plays (the first installed mode: the single player does not choose it; its maps are
-// the arenas it plays, by id, never none) and the map chosen among them.
+// the expeditions it offers, never none) and the map chosen among them.
 struct SoloRoomState final {
     ModeChoice mode;
     std::size_t map = 0;
 };
 void HashValue(K::Hasher&, const SoloRoomState&) {}
 
-std::string MapText(const SoloRoomState& state) { return "マップ: " + state.mode.maps[state.map]; }
+std::string MapText(const SoloRoomState& state) { return "マップ: " + state.mode.maps[state.map].name; }
 
 K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<SoloRoomState> state, K::ResMut<ScreenRequest> request,
                                 K::Query<K::Write<Ui::UiBindings>> bindings) {
@@ -45,8 +46,8 @@ K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
             room.map = (room.map + 1) % room.mode.maps.size();
             if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) root->Set("map", MapText(room));
         } else if (action->action == "pvp.start") {
-            request->next = ScreenChange{.screen = Screen::SoloGame, .map = room.mode.maps[room.map],
-                                        .mode = room.mode.id};
+            const MapChoice& chosen = room.mode.maps[room.map];
+            request->next = ScreenChange{.screen = Screen::SoloGame, .map = chosen.arena, .mode = chosen.mode, .expedition = chosen.id};
         } else if (action->action == "pvp.back") {
             request->next = ScreenChange{.screen = Screen::Menu};
         }
@@ -115,9 +116,9 @@ void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::
     r.Resource<SoloRoomState>({.name = "object_fps_pvp.SoloRoomState"});
     r.AddSystem<&SoloRoomActions>(InScreenUpdate("object_fps_pvp.SoloRoomActions"));
     SoloRoomState state{modes.front(), 0};
-    // Back from a game: the map it was played on.
+    // Back from a game: the expedition it played.
     for (std::size_t i = 0; i < state.mode.maps.size(); ++i) {
-        if (state.mode.maps[i] == change.map) state.map = i;
+        if (state.mode.maps[i].id == change.expedition) state.map = i;
     }
     setup.Prepare([status = change.status, path = SoloSavePath(dataDirectory), state](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         Ui::UiBindings bindings;

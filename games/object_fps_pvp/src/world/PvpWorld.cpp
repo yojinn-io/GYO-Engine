@@ -1266,6 +1266,25 @@ std::optional<std::size_t> GameContent::FindArena(const std::string_view id) con
 
 bool GameContent::Plays(const std::size_t mode, const std::size_t arena) const { return modes[mode].Plays(arenas[arena].id); }
 
+std::optional<std::size_t> GameContent::FindExpedition(const std::string_view id) const {
+    for (std::size_t i = 0; i < expeditions.size(); ++i) {
+        if (expeditions[i].id == id) return i;
+    }
+    return std::nullopt;
+}
+
+std::optional<GameContent::LegPlay> GameContent::FirstLeg(const std::size_t expedition, const std::size_t roomMode) const {
+    const ExpeditionContent::Leg& leg = expeditions[expedition].legs.front();
+    const LegPlay play{leg.arena, leg.mode.value_or(roomMode)};
+    if (!Plays(play.mode, play.arena)) return std::nullopt;
+    return play;
+}
+
+bool GameContent::Offers(const std::size_t roomMode, const std::size_t expedition) const {
+    const auto& legs = expeditions[expedition].legs;
+    return std::all_of(legs.begin(), legs.end(), [&](const ExpeditionContent::Leg& leg) { return leg.mode || Plays(roomMode, leg.arena); });
+}
+
 std::uint64_t GameContent::SceneDigest(const std::size_t mode, const std::size_t arena) const {
     return world::SceneDigest(scenes[arena], modes[mode].on, sets);
 }
@@ -1358,6 +1377,38 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     auto modes = LoadModes(root, content.arenas, content.weapons, content.items, content.sets, error);
     if (!modes) return std::nullopt;
     content.modes = std::move(*modes);
+    const std::string expeditions = root + "/expeditions/";
+    auto expeditionList = ReadText(fs, expeditions + "expeditions.json", error);
+    if (!expeditionList) return std::nullopt;
+    auto files = ParseExpeditionList(*expeditionList, error);
+    if (!files) {
+        error = expeditions + "expeditions.json: " + error;
+        return std::nullopt;
+    }
+    for (const std::string& name : *files) {
+        const std::string path = expeditions + name;
+        auto text = ReadText(fs, path, error);
+        if (!text) return std::nullopt;
+        const auto fail = [&](const std::string& why) {
+            error = path + ": " + why;
+            return std::nullopt;
+        };
+        auto file = ParseExpedition(*text, error);
+        if (!file) return fail(error);
+        auto expedition = ResolveExpedition(*file, content.arenas, content.modes, error);
+        if (!expedition) return fail(error);
+        if (content.FindExpedition(expedition->id)) return fail("another installed expedition has the id '" + expedition->id + "'");
+        content.expeditions.push_back(std::move(*expedition));
+    }
+    // A room of every installed mode has a map to choose.
+    for (std::size_t mode = 0; mode < content.modes.size(); ++mode) {
+        bool offered = false;
+        for (std::size_t expedition = 0; expedition < content.expeditions.size() && !offered; ++expedition) offered = content.Offers(mode, expedition);
+        if (!offered) {
+            error = expeditions + "expeditions.json: no expedition is offered to a room of mode '" + content.modes[mode].id + "'";
+            return std::nullopt;
+        }
+    }
     return content;
 }
 

@@ -1,12 +1,13 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 )
 
-// The shipped content: the rooms offer its modes (modes/modes.json, in order) and its arenas.
+// The shipped content: the rooms offer its modes (modes/modes.json, in order) and its expeditions.
 func TestTheRoomsOfferTheShippedModesAndArenas(t *testing.T) {
 	content := filepath.Join("..", "..", "..", "..", "..", "assets", "object_fps_pvp")
 	modes, err := modesOf("", content)
@@ -21,7 +22,7 @@ func TestTheRoomsOfferTheShippedModesAndArenas(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(maps) == 0 || maps[0] != "pvp_training_v1" {
-		t.Fatalf("the shipped arenas are %v", maps)
+		t.Fatalf("the shipped expeditions are %v", maps)
 	}
 	// --modes wins over the content; without either, any mode.
 	if given, _ := modesOf("a,b", content); !slices.Equal(given, []string{"a", "b"}) {
@@ -29,5 +30,35 @@ func TestTheRoomsOfferTheShippedModesAndArenas(t *testing.T) {
 	}
 	if none, _ := modesOf("", ""); none != nil {
 		t.Fatalf("no --modes and no --content gives %v, want none (any)", none)
+	}
+}
+
+// A room's map is an expedition (safehouse research #414, D17 A): the rooms
+// offer the content's expedition ids, in order, not its arenas'.
+func TestTheRoomsOfferTheContentsExpeditions(t *testing.T) {
+	content := t.TempDir()
+	write := func(path, text string) {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(content, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(content, path), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("maps/arenas.json", `{"version": 1, "arenas": ["a.json"]}`)
+	write("maps/a.json", `{"version": 5, "id": "some_arena"}`)
+	write("expeditions/expeditions.json", `{"version": 1, "expeditions": ["trip.json", "home.json"]}`)
+	write("expeditions/trip.json", `{"version": 1, "id": "trip", "legs": [{"arena": "some_arena", "mode": "room"}]}`)
+	write("expeditions/home.json", `{"version": 1, "id": "home", "legs": [{"arena": "some_arena", "mode": "room"}]}`)
+	maps, err := mapsOf("", content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(maps, []string{"trip", "home"}) {
+		t.Fatalf("[pvp-exp-gw-maps] the rooms offer %v, want the expeditions [trip home]", maps)
+	}
+	write("expeditions/home.json", `{"version": 1, "legs": []}`)
+	if _, err := mapsOf("", content); err == nil {
+		t.Fatal("an expedition without an id was taken")
 	}
 }

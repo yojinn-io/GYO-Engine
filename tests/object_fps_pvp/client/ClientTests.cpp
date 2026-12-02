@@ -1976,6 +1976,19 @@ namespace {
 // The Client starting in the lobby (the Match and the other Client run beside it, unused).
 PC::ScreenChange LobbyFirst(std::string status = {}) { return PC::ScreenChange{.screen = PC::Screen::Lobby, .status = std::move(status)}; }
 
+// The shipped content with two expeditions of its own, whose ids and names are no arena's (safehouse phase 1
+// declaration, E1): "trip" plays the room's mode on the corners; "fixed" plays the sandbox's own training.
+std::shared_ptr<const PW::GameContent> TwoExpeditions() {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    const auto sandbox = content->FindMode("sandbox");
+    const auto training = content->FindArena("pvp_training_v1");
+    const auto corners = content->FindArena("pvp_corners_v1");
+    REQUIRE((sandbox && training && corners));
+    content->expeditions = {PW::ExpeditionContent{"trip", "旅", {{*corners, std::nullopt}}, PW::AfterLast::Leave},
+                            PW::ExpeditionContent{"fixed", "固定", {{*training, *sandbox}}, PW::AfterLast::Leave}};
+    return content;
+}
+
 } // namespace
 
 // Portable mode (the user's decision of 2026-11-26, after Godot's self-contained mode): a file named "portable" beside
@@ -2698,6 +2711,38 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-gw-leave]");
 }
 
+TEST_CASE("client: expeditions: a room's map is an expedition: made and shown by it; the started game plays its first leg") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoExpeditions());
+    setup.Load();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: 旅"; }), "[pvp-exp-name] " << setup.Binding("map"));
+    // The map (the fifth of the focus order), then create.
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-name] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
+    bool made = false;
+    for (const FakeGateway::Seen& seen : gateway.Requests()) {
+        if (seen.method == "POST" && seen.target == "/v1/rooms") made = seen.body.find("\"map\":\"fixed\"") != std::string::npos;
+    }
+    CHECK_MESSAGE(made, "[pvp-exp-room-map-id] the room is made with the expedition's id");
+    setup.Load();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: 固定"; }), "[pvp-exp-name] " << setup.Binding("map"));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する"; }));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備をやめる"; }));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), setup.Binding("status"));
+    CHECK_MESSAGE(setup.Screen().map == "pvp_training_v1", "[pvp-exp-room-leg] " << setup.Screen().map);
+    CHECK_MESSAGE(setup.Screen().mode == "sandbox", "[pvp-exp-room-leg] " << setup.Screen().mode);
+    CHECK_MESSAGE(setup.Screen().expedition == "fixed", "[pvp-exp-room-leg] " << setup.Screen().expedition);
+    CHECK_MESSAGE(setup.Sim().Resource<PW::GameRules>()->arena.id == "pvp_training_v1", "[pvp-exp-room-leg]");
+}
+
 TEST_CASE("client: gateway: a listed room is joined; a lost session is opened again; a Gateway nobody answers at is told") {
     {
         TempDirectory directory;
@@ -3303,6 +3348,39 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }), "[pvp-solo-abort]");
     setup.Load();
     CHECK_MESSAGE(setup.Binding("map") == "マップ: " + arenas[1].id, "[pvp-solo-map-kept] " << setup.Binding("map"));
+}
+
+TEST_CASE("client: expeditions: the single player's room lists the expeditions by name; the start plays the first leg; back on the same one") {
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, TwoExpeditions());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: 旅", "[pvp-exp-name] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-name] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, setup.Binding("status"));
+    // The first leg: the sandbox's own training, whatever the room's mode (the first installed, core PvP).
+    CHECK_MESSAGE(setup.Screen().map == "pvp_training_v1", "[pvp-exp-solo-leg] " << setup.Screen().map);
+    CHECK_MESSAGE(setup.Screen().mode == "sandbox", "[pvp-exp-solo-leg] " << setup.Screen().mode);
+    CHECK_MESSAGE(setup.Screen().expedition == "fixed", "[pvp-exp-solo-leg] " << setup.Screen().expedition);
+    CHECK_MESSAGE(setup.Solo().Resource<PW::GameRules>()->arena.id == "pvp_training_v1", "[pvp-exp-solo-leg]");
+    // 中止 on the loading screen: back to the room, on the same expedition.
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->runtime) break;
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "loading");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }));
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-solo-back] " << setup.Binding("map"));
 }
 
 namespace {

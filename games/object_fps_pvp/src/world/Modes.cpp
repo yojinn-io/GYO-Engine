@@ -16,14 +16,6 @@ namespace K = GYO::Kernel;
 
 namespace {
 
-std::string PlainName(const Json::Value& value, const std::string_view what) {
-    std::string name = data::String(value, what);
-    if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\:") != std::string::npos) {
-        throw std::runtime_error(std::string{what} + " is not a plain file name: " + name);
-    }
-    return name;
-}
-
 std::vector<std::string> Names(const Json::Value& value, const std::string_view what) {
     const auto array = value.AsArray();
     if (!array) throw std::runtime_error(std::string{what} + " is not an array");
@@ -48,7 +40,7 @@ std::optional<std::vector<std::string>> ParseModeList(const std::string_view tex
         const auto modes = data::Member(json, "modes").AsArray();
         if (!modes) throw std::runtime_error("modes is not an array");
         std::vector<std::string> names;
-        for (const auto item : modes.value()) names.push_back(PlainName(item, "a mode file"));
+        for (const auto item : modes.value()) names.push_back(data::PlainFileName(item, "a mode file"));
         if (names.empty()) throw std::runtime_error("the list names no mode");
         return names;
     } catch (const std::exception& exception) {

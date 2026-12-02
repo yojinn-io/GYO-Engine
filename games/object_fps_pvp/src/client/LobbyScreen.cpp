@@ -38,7 +38,7 @@ struct LobbyState final {
     std::vector<Room> rooms;
     std::uint64_t picked = 0;  // the room picked, by id (0: none); found again in each new list
     // The new room's mode (an index into modes: the installed ones, never none) and map (an index into that mode's
-    // maps: the arenas it plays).
+    // maps: the expeditions it offers).
     std::size_t mode = 0;
     std::size_t map = 0;
     std::vector<ModeChoice> modes;
@@ -64,18 +64,18 @@ Ui::UiList RoomRows(const LobbyState& state) {
         const Room& room = state.rooms[i];
         Ui::UiListItem item;
         item.fields["line"] = std::string(room.id == state.picked ? "▶ " : "　 ") + "#" + std::to_string(room.id) + "  " + ModeText(state.modes, room.mode) +
-                              "  " + room.map + "  " + std::to_string(room.players) + "/" + std::to_string(room.capacity);
+                              "  " + MapText(state.modes, room.map) + "  " + std::to_string(room.players) + "/" + std::to_string(room.capacity);
         list.items.push_back(std::move(item));
     }
     return list;
 }
 
-const std::vector<std::string>& MapsOf(const LobbyState& state) { return state.modes[state.mode].maps; }
+const std::vector<MapChoice>& MapsOf(const LobbyState& state) { return state.modes[state.mode].maps; }
 
 void ShowState(const LobbyState& state, Ui::UiBindings& bindings) {
     bindings.Set("rooms", RoomRows(state));
     bindings.Set("mode", "モード: " + state.modes[state.mode].name);
-    bindings.Set("map", "マップ: " + MapsOf(state)[state.map]);
+    bindings.Set("map", "マップ: " + MapsOf(state)[state.map].name);
     bindings.Set("empty", std::string(state.rooms.empty() ? "開いている部屋はありません" : ""));
 }
 
@@ -102,7 +102,7 @@ K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<L
                 lobby.picked = lobby.rooms[(at + (id == "pvp.next" ? 1 : count - 1)) % count].id;
             }
         } else if (id == "pvp.mode") {
-            // Another mode: its first map (the one before may not be among its arenas).
+            // Another mode: its first map (the one before may not be among its expeditions).
             lobby.mode = (lobby.mode + 1) % lobby.modes.size();
             lobby.map = 0;
         } else if (id == "pvp.map") {
@@ -112,7 +112,7 @@ K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<L
                 if (!PickedRow(lobby)) continue;
                 gateway->Ask("enter", JoinRequest(lobby.picked, RandomHex(16)));
             } else {
-                gateway->Ask("enter", CreateRoomRequest(lobby.modes[lobby.mode].id, MapsOf(lobby)[lobby.map], RandomHex(16)));
+                gateway->Ask("enter", CreateRoomRequest(lobby.modes[lobby.mode].id, MapsOf(lobby)[lobby.map].id, RandomHex(16)));
             }
             lobby.asking = true;
             if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) root->Set("status", std::string("Gateway に問い合わせています…"));
