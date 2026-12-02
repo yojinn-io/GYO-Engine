@@ -1,0 +1,156 @@
+{
+ "version": 1,
+ "description": "Declared mutants of world_timeline (docs/architecture/target/v2/timeline.zh-Hant.md section 4; ids wtl-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/world_timeline/mutations.json --build-dir <build dir>. Not added (with the reason): each built-in kind's Write (a plain assignment of one field, not a decision of the design; the camera and transform cases show them); the kind name added to TimelineKinds once (a second Prepare of one World shows nothing new); the reload's leave of the old segments (the same LeaveAll as wtl-jump-no-leave).",
+ "mutants": [
+  {
+   "id": "wtl-after-propagate",
+   "what": "The timeline's set is not ordered before the transform propagation (it runs after it by registration)",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-declaration 判定 world-timeline"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": ".before = {std::string(Transform::kPropagateSet), std::string(Camera::kUpdateSet)}});",
+   "replace": ".before = {std::string(Camera::kUpdateSet)}});",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*before this frame's propagation*",
+   "expect": "\\[wtl-before-propagate\\]"
+  },
+  {
+   "id": "wtl-active-reads-real",
+   "what": "The active clock reads real time, so a paused game does not stop the timeline",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-declaration 判定 world-timeline"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "player.clock == TimelineClock::Real ? real->delta : active->delta",
+   "replace": "real->delta",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*the active clock stops*",
+   "expect": "\\[wtl-active-pauses\\]"
+  },
+  {
+   "id": "wtl-finished-every-frame",
+   "what": "TimelineFinished is sent on every frame the playhead stays finished",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-declaration 判定 world-timeline"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "        if (step.finished) out.finished.Send(TimelineFinished{id});\n\n",
+   "replace": "        if (step.finished || player.playhead.finished) out.finished.Send(TimelineFinished{id});\n\n",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*markers and finished are sent once*",
+   "expect": "\\[wtl-finished-once\\]"
+  },
+  {
+   "id": "wtl-runs-while-paused",
+   "what": "Segments keep playing while the playhead is paused",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "const bool running = clockRunning && !player.playhead.paused;",
+   "replace": "const bool running = clockRunning;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a segment enters*",
+   "expect": "segments\\.size\\(\\) == 2"
+  },
+  {
+   "id": "wtl-jump-no-leave",
+   "what": "A jump does not make the playing segments leave, so one jumped within is not entered again from its new place",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "        if (jumped) LeaveAll(id, *timeline, status, out);\n",
+   "replace": "",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a segment enters*",
+   "expect": "segments\\.size\\(\\) == 5"
+  },
+  {
+   "id": "wtl-enter-clip-time",
+   "what": "A segment entered reports clip time 0 instead of where it is",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "Timeline::ClipTime(segment, time)});",
+   "replace": "0.0F});",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a segment enters*",
+   "expect": "\\[wtl-segment-clip-time\\]"
+  },
+  {
+   "id": "wtl-unknown-kind-silent",
+   "what": "A curve whose kind no System writes leaves no issue",
+   "guards": [
+    "timeline 第 4 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "                status.issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::UnknownKind});\n",
+   "replace": "",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*skip that track only*",
+   "expect": "\\[wtl-unknown-kind\\]"
+  },
+  {
+   "id": "wtl-no-binding-silent",
+   "what": "A track whose binding is missing leaves no issue",
+   "guards": [
+    "timeline 第 4 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/world_timeline/include/engine/world_timeline/WorldTimelineModule.hpp",
+   "find": "                issue(TimelineIssueCode::NoBinding);\n",
+   "replace": "",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*skip that track only*",
+   "expect": "\\[wtl-no-binding\\]"
+  },
+  {
+   "id": "wtl-reload-resets-time",
+   "what": "Another value of the timeline starts it from 0",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-declaration 判定 world-timeline"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "                player.playhead.time = Placed(*timeline, player.playhead.time);",
+   "replace": "                player.playhead.time = 0.0F;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*another value of the timeline keeps the time*",
+   "expect": "\\[wtl-reload-keeps-time\\]"
+  },
+  {
+   "id": "wtl-jump-ignored",
+   "what": "A requested seek or skip is never made",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "        if (player.jump) {",
+   "replace": "        if (false && player.jump) {",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a seek and a skip*",
+   "expect": "markers\\.size\\(\\) == 1"
+  },
+  {
+   "id": "wtl-wrong-type-written",
+   "what": "A curve of another value type than the kind's is not reported (it is skipped silently)",
+   "guards": [
+    "timeline 第 4 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/world_timeline/include/engine/world_timeline/WorldTimelineModule.hpp",
+   "find": "                issue(TimelineIssueCode::WrongType);\n",
+   "replace": "",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*skip that track only*",
+   "expect": "\\[wtl-wrong-type\\]"
+  }
+ ]
+}

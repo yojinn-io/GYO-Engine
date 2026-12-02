@@ -1,0 +1,410 @@
+// world_timeline (docs/architecture/target/v2/timeline.zh-Hant.md section 4; Design Invariants TL-4, TL-5): a Product
+// with world_time, world_asset, transform, camera and world_timeline, a manual time step, players with timelines made
+// in the test (no asset content). Each case shows what the advance System and the kinds' Systems write and send.
+#include <doctest/doctest.h>
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "engine/camera/Camera.hpp"
+#include "engine/camera/CameraModule.hpp"
+#include "engine/entity_ids/EntityIdsModule.hpp"
+#include "engine/kernel/Kernel.hpp"
+#include "engine/orchestration/Orchestration.hpp"
+#include "engine/timeline/Timeline.hpp"
+#include "engine/transform/Transform.hpp"
+#include "engine/transform/TransformModule.hpp"
+#include "engine/world_asset/WorldAssetModule.hpp"
+#include "engine/world_time/TimeTypes.hpp"
+#include "engine/world_time/WorldTimeModule.hpp"
+#include "engine/world_timeline/WorldTimelineModule.hpp"
+
+namespace C = GYO::Engine::Camera;
+namespace K = GYO::Kernel;
+namespace M = GYO::Engine::Math;
+namespace O = GYO::Engine::Orchestration;
+namespace T = GYO::Engine::Transform;
+namespace TL = GYO::Engine::Timeline;
+namespace WT = GYO::Engine::WorldTime;
+namespace WTL = GYO::Engine::WorldTimeline;
+
+namespace {
+
+// One frame: 1/16 s, four fixed steps (the default step is 1/64 s and a frame takes at most five).
+constexpr WT::Nanoseconds kFrame = 62'500'000;
+
+// ---- What the Messages said, frame by frame (read in Last, after the timeline's Systems).
+struct Seen final {
+    std::vector<WTL::TimelineMarker> markers;
+    std::vector<WTL::TimelineFinished> finished;
+    std::vector<WTL::TimelineSegment> segments;
+    std::vector<M::Vec3> globalAfterTimeline; // the bound entity's GlobalTransform translation, read in PostUpdate
+};
+Seen& Log() {
+    static Seen seen;
+    return seen;
+}
+
+K::SystemResult Record(K::MessageReader<WTL::TimelineMarker> markers, K::MessageReader<WTL::TimelineFinished> finished,
+                       K::MessageReader<WTL::TimelineSegment> segments) {
+    for (const auto* m : markers.Read()) Log().markers.push_back(*m);
+    for (const auto* f : finished.Read()) Log().finished.push_back(*f);
+    for (const auto* s : segments.Read()) Log().segments.push_back(*s);
+    return {};
+}
+
+K::SystemResult ReadGlobal(K::Query<K::Read<T::GlobalTransform>> globals) {
+    if (const T::GlobalTransform* global = globals.Get<T::GlobalTransform>(2)) {
+        Log().globalAfterTimeline.push_back(M::Vec3{global->matrix.values[12], global->matrix.values[13],
+                                                    global->matrix.values[14]});
+    }
+    return {};
+}
+
+// An author's kind: writes a float into the author's component.
+struct Rotor final {
+    float speed = 0.0F;
+};
+inline void HashValue(K::Hasher&, const Rotor&) {}
+struct RotorSpeed final {
+    static constexpr std::string_view kName = "rotor.speed";
+    using Value = float;
+    using Target = Rotor;
+    static bool Write(Rotor& rotor, const float& speed) {
+        rotor.speed = speed;
+        return true;
+    }
+};
+
+K::SystemOptions In(std::string name, std::string schedule, std::string stage) {
+    K::SystemOptions o;
+    o.name = std::move(name);
+    K::Mount m;
+    m.schedule = std::move(schedule);
+    m.stage = std::move(stage);
+    o.mounts.push_back(std::move(m));
+    return o;
+}
+
+O::RegisterRow Row(std::string name, const bool libraryOnly, std::vector<std::string> depends = {}) {
+    O::RegisterRow row;
+    row.name = std::move(name);
+    row.kind = O::UnitKind::Module;
+    row.libraryOnly = libraryOnly;
+    row.defaultOn = !libraryOnly;
+    row.depends = std::move(depends);
+    return row;
+}
+
+class AuthorModule final : public O::Module {
+public:
+    void Build(O::WorldSetup& setup) override {
+        K::Registrar& r = setup.Registrar();
+        r.Component<Rotor>({.name = "Rotor"});
+        WTL::RegisterTimelineKind<RotorSpeed>(setup);
+        r.AddSystem<&Record>(In("Record", "Main", "Last"));
+        K::SystemOptions read = In("ReadGlobal", "Main", "PostUpdate");
+        read.mounts[0].after = {std::string(T::kPropagateSet)};
+        r.AddSystem<&ReadGlobal>(read);
+    }
+};
+
+O::RegisteredUnits Units() {
+    O::RegisteredUnits units;
+    units.rows.push_back(Row("entity_ids", false));
+    units.modules.push_back({"entity_ids", std::make_unique<GYO::Engine::EntityIds::EntityIdsModule>()});
+    units.rows.push_back(Row("world_time", false));
+    units.modules.push_back({"world_time", std::make_unique<WT::WorldTimeModule>()});
+    units.rows.push_back(Row("asset", true));
+    units.rows.push_back(Row("world_asset", false, {"asset"}));
+    units.modules.push_back({"world_asset", std::make_unique<GYO::Engine::WorldAsset::WorldAssetModule>()});
+    units.rows.push_back(Row("transform", false));
+    units.modules.push_back({"transform", std::make_unique<T::TransformModule>()});
+    units.rows.push_back(Row("camera", false, {"transform"}));
+    units.modules.push_back({"camera", std::make_unique<C::CameraModule>()});
+    units.rows.push_back(Row("world_timeline", false, {"world_time", "world_asset", "transform", "camera"}));
+    units.modules.push_back({"world_timeline", std::make_unique<WTL::WorldTimelineModule>()});
+    units.rows.push_back(Row("author", false, {"world_timeline"}));
+    units.modules.push_back({"author", std::make_unique<AuthorModule>()});
+    return units;
+}
+
+std::unique_ptr<O::Product> Make() {
+    Log() = Seen{};
+    O::ProductDescription d;
+    d.name = "game";
+    O::WorldDescription w;
+    w.name = "Main";
+    w.prepare.push_back([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+        world.SetResource(WT::TimeSampling{kFrame, WT::SamplingMode::ManualDelta});
+        return {};
+    });
+    d.worlds.push_back(std::move(w));
+    auto built = O::Product::Build(std::move(d), Units());
+    REQUIRE_MESSAGE(static_cast<bool>(built), (built ? std::string() : built.error().detail));
+    return std::move(*built);
+}
+
+K::World& WorldOf(O::Product& p) { return p.World("Main").GetWorld(); }
+
+void Frames(O::Product& p, const int count = 1) {
+    for (int i = 0; i < count; ++i) {
+        auto ran = p.RunFrame();
+        REQUIRE_MESSAGE(static_cast<bool>(ran), (ran ? std::string() : ran.error().message + "\n" + ran.error().detail));
+    }
+}
+
+template <class V>
+TL::Track Curve(std::string kind, std::string binding, std::vector<float> times, std::vector<V> values,
+                const TL::Interp interp) {
+    TL::CurveKeys<V> keys;
+    keys.interps.assign(times.size(), interp);
+    keys.times = std::move(times);
+    keys.values = std::move(values);
+    return TL::Track{std::move(kind), std::move(binding), TL::CurveValues{std::move(keys)}};
+}
+
+std::shared_ptr<const TL::Timeline> Make(TL::TimelineData data) {
+    auto made = TL::Timeline::Make(std::move(data));
+    REQUIRE(made);
+    return std::make_shared<const TL::Timeline>(std::move(made).value());
+}
+
+// From x = 0 to x = 2 over half a second (eight frames); markers at 0.125 and 0.5 (the latter onSkip).
+std::shared_ptr<const TL::Timeline> Slide(const TL::Wrap wrap = TL::Wrap::Clamp) {
+    TL::TimelineData data;
+    data.duration = 0.5F;
+    data.wrap = wrap;
+    data.tracks.push_back(Curve<M::Vec3>("transform.translation", "target", {0.0F, 0.5F},
+                                         {M::Vec3{0, 0, 0}, M::Vec3{2, 0, 0}}, TL::Interp::Linear));
+    data.markers.push_back(TL::Marker{0.125F, "half", "p", false});
+    data.markers.push_back(TL::Marker{0.5F, "end", {}, true});
+    return Make(std::move(data));
+}
+
+// World::Insert does not give initial values (a System's Spawn does): the test puts what they would give.
+void PutPlayer(K::World& w, const K::EntityId id, WTL::TimelinePlayer player) {
+    w.Insert(id, std::move(player));
+    w.Insert(id, WTL::TimelineStatus{});
+}
+void PutTransform(K::World& w, const K::EntityId id) {
+    w.Insert(id, T::Transform{});
+    w.Insert(id, T::GlobalTransform{});
+}
+
+// Entity 1 plays timeline with "target" bound to entity 2 (a Transform).
+void Play(K::World& w, std::shared_ptr<const TL::Timeline> timeline, const WTL::TimelineClock clock = WTL::TimelineClock::Active) {
+    if (w.Get<T::Transform>(2) == nullptr) PutTransform(w, 2);
+    WTL::TimelinePlayer player;
+    player.timeline = std::move(timeline);
+    player.clock = clock;
+    PutPlayer(w, 1, std::move(player));
+    WTL::TimelineBindings bindings;
+    bindings.Set("target", 2);
+    w.Insert(1, std::move(bindings));
+}
+
+float X(K::World& w) { return w.Get<T::Transform>(2)->translation.x; }
+
+} // namespace
+
+TEST_CASE("world_timeline: a curve writes the bound entity's Transform before this frame's propagation") {
+    auto p = Make();
+    Play(WorldOf(*p), Slide());
+    Frames(*p, 2); // the first frame's delta is kFrame too (ManualDelta)
+    K::World& w = WorldOf(*p);
+    CHECK_MESSAGE(X(w) == doctest::Approx(0.5F), "[wtl-write] translation after two frames");
+    REQUIRE(Log().globalAfterTimeline.size() == 2);
+    CHECK_MESSAGE(Log().globalAfterTimeline.back().x == doctest::Approx(0.5F), "[wtl-before-propagate] GlobalTransform lags");
+    CHECK(w.Get<WTL::TimelineStatus>(1) != nullptr);
+    CHECK(w.Get<WTL::TimelineStatus>(1)->ready);
+    CHECK(w.Get<WTL::TimelineStatus>(1)->issues.empty());
+}
+
+TEST_CASE("world_timeline: markers and finished are sent once each, as the playhead crosses them") {
+    auto p = Make();
+    Play(WorldOf(*p), Slide());
+    Frames(*p, 2); // to 0.125: the interval [0.0625, 0.125) does not hold the marker on 0.125 yet
+    CHECK(Log().markers.empty());
+    Frames(*p);
+    REQUIRE(Log().markers.size() == 1);
+    CHECK(Log().markers[0].player == 1);
+    CHECK(Log().markers[0].name == "half");
+    CHECK(Log().markers[0].payload == "p");
+    CHECK(Log().finished.empty());
+    Frames(*p, 10);
+    REQUIRE(Log().markers.size() == 2);
+    CHECK(Log().markers[1].name == "end");
+    CHECK_MESSAGE(Log().finished.size() == 1, "[wtl-finished-once] finished sent more than once");
+    CHECK(X(WorldOf(*p)) == 2.0F);
+}
+
+TEST_CASE("world_timeline: the active clock stops while the game is paused; the real clock does not") {
+    for (const auto clock : {WTL::TimelineClock::Active, WTL::TimelineClock::Real}) {
+        CAPTURE(static_cast<int>(clock));
+        auto p = Make();
+        Play(WorldOf(*p), Slide(), clock);
+        Frames(*p);
+        WorldOf(*p).ResourceMut<WT::TimeControl>()->paused = 1;
+        Frames(*p, 2);
+        const float x = X(WorldOf(*p));
+        if (clock == WTL::TimelineClock::Active) {
+            CHECK_MESSAGE(x == doctest::Approx(0.25F), "[wtl-active-pauses] moved while paused");
+        } else {
+            CHECK_MESSAGE(x == doctest::Approx(0.75F), "[wtl-real-runs] stopped while paused");
+        }
+    }
+}
+
+TEST_CASE("world_timeline: a missing binding, an unknown kind and a wrong type skip that track only, as issues") {
+    TL::TimelineData data;
+    data.duration = 1.0F;
+    data.tracks.push_back(Curve<M::Vec3>("transform.translation", "nobody", {0.0F}, {M::Vec3{9, 9, 9}}, TL::Interp::Step));
+    data.tracks.push_back(Curve<float>("no.such.kind", "target", {0.0F}, {1.0F}, TL::Interp::Step));
+    data.tracks.push_back(Curve<float>("transform.scale", "target", {0.0F}, {3.0F}, TL::Interp::Step));
+    data.tracks.push_back(Curve<M::Vec3>("transform.scale", "target", {0.0F}, {M::Vec3{4, 4, 4}}, TL::Interp::Step));
+    data.tracks.push_back(Curve<float>("camera.fov", "target", {0.0F}, {1.0F}, TL::Interp::Step));
+    auto p = Make();
+    Play(WorldOf(*p), Make(std::move(data)));
+    Frames(*p);
+    K::World& w = WorldOf(*p);
+    CHECK_MESSAGE(w.Get<T::Transform>(2)->scale.x == 4.0F, "[wtl-other-tracks] the good track was not written");
+    CHECK(w.Get<T::Transform>(2)->translation.x == 0.0F);
+    const auto& issues = w.Get<WTL::TimelineStatus>(1)->issues;
+    const auto has = [&](const std::uint32_t track, const WTL::TimelineIssueCode code) {
+        for (const auto& issue : issues) {
+            if (issue.track == track && issue.code == code) return true;
+        }
+        return false;
+    };
+    CHECK_MESSAGE(has(0, WTL::TimelineIssueCode::NoBinding), "[wtl-no-binding]");
+    CHECK_MESSAGE(has(1, WTL::TimelineIssueCode::UnknownKind), "[wtl-unknown-kind]");
+    CHECK_MESSAGE(has(2, WTL::TimelineIssueCode::WrongType), "[wtl-wrong-type]");
+    CHECK_MESSAGE(has(4, WTL::TimelineIssueCode::NoTarget), "[wtl-no-target] the entity has no Projection");
+    CHECK(issues.size() == 4);
+}
+
+TEST_CASE("world_timeline: the camera kinds switch a camera, set its fov and its letterbox") {
+    TL::TimelineData data;
+    data.duration = 0.25F;
+    data.tracks.push_back(Curve<bool>("camera.active", "shot", {0.0F, 0.125F}, {false, true}, TL::Interp::Step));
+    data.tracks.push_back(Curve<float>("camera.fov", "shot", {0.0F, 0.25F}, {1.0F, 0.5F}, TL::Interp::Linear));
+    data.tracks.push_back(Curve<float>("camera.letterbox", "shot", {0.0F}, {2.39F}, TL::Interp::Step));
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    w.Insert(3, C::Camera{});
+    w.Insert(3, C::Projection{C::PerspectiveProjection{}});
+    w.Insert(3, C::Letterbox{});
+    WTL::TimelinePlayer player;
+    player.timeline = Make(std::move(data));
+    PutPlayer(w, 1, std::move(player));
+    WTL::TimelineBindings bindings;
+    bindings.Set("shot", 3);
+    w.Insert(1, std::move(bindings));
+    Frames(*p);
+    CHECK_FALSE(w.Get<C::Camera>(3)->active);
+    Frames(*p);
+    CHECK_MESSAGE(w.Get<C::Camera>(3)->active, "[wtl-camera-active]");
+    const auto* perspective = std::get_if<C::PerspectiveProjection>(w.Get<C::Projection>(3));
+    REQUIRE(perspective != nullptr);
+    CHECK(perspective->verticalFov == doctest::Approx(0.75F));
+    CHECK(w.Get<C::Letterbox>(3)->width == doctest::Approx(2.39F));
+    CHECK(w.Get<C::Letterbox>(3)->height == 1.0F);
+}
+
+TEST_CASE("world_timeline: an author's kind writes the author's component") {
+    TL::TimelineData data;
+    data.duration = 0.25F;
+    data.tracks.push_back(Curve<float>("rotor.speed", "target", {0.0F, 0.25F}, {0.0F, 100.0F}, TL::Interp::Linear));
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    w.Insert(2, Rotor{});
+    Play(w, Make(std::move(data)));
+    Frames(*p, 2);
+    CHECK_MESSAGE(w.Get<Rotor>(2)->speed == doctest::Approx(50.0F), "[wtl-author-kind]");
+    CHECK(w.Get<WTL::TimelineStatus>(1)->issues.empty());
+}
+
+TEST_CASE("world_timeline: a seek and a skip jump on the next frame and report as asked") {
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    Play(w, Slide());
+    Frames(*p);
+    w.GetMut<WTL::TimelinePlayer>(1)->Seek(0.25F, TL::Crossing::Report);
+    Frames(*p);
+    REQUIRE(Log().markers.size() == 1); // "half", on the way from 0.0625 to 0.25
+    CHECK(X(w) == doctest::Approx(1.25F)); // the jump, then this frame's 0.0625
+    w.GetMut<WTL::TimelinePlayer>(1)->Skip();
+    Frames(*p);
+    REQUIRE(Log().markers.size() == 2);
+    CHECK_MESSAGE(Log().markers[1].name == "end", "[wtl-skip-on-skip-marker]");
+    CHECK_MESSAGE(Log().finished.size() == 1, "[wtl-skip-finished]");
+    CHECK(X(w) == 2.0F);
+    CHECK(w.Get<WTL::TimelinePlayer>(1)->playhead.paused);
+    Frames(*p, 2);
+    CHECK(Log().finished.size() == 1);
+}
+
+TEST_CASE("world_timeline: a segment enters with its clip time and leaves on pause, jump and end") {
+    TL::TimelineData data;
+    data.duration = 0.5F;
+    data.tracks.push_back(TL::Track{"sound", "sfx", TL::Segments{TL::Segment{0.125F, 0.375F, "sounds.wind", {}, 0.025F, 1.0F}}});
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    WTL::TimelinePlayer player;
+    player.timeline = Make(std::move(data));
+    PutPlayer(w, 1, std::move(player));
+    Frames(*p, 3); // 0.0625, 0.125, 0.1875: enters at 0.125
+    REQUIRE(Log().segments.size() == 1);
+    CHECK(Log().segments[0].entered);
+    CHECK(Log().segments[0].track == 0);
+    CHECK_MESSAGE(Log().segments[0].clipTime == doctest::Approx(0.025F), "[wtl-segment-clip-time]");
+    w.GetMut<WTL::TimelinePlayer>(1)->playhead.paused = true;
+    Frames(*p);
+    REQUIRE(Log().segments.size() == 2);
+    CHECK_MESSAGE(!Log().segments[1].entered, "[wtl-segment-leaves-on-pause]");
+    w.GetMut<WTL::TimelinePlayer>(1)->playhead.paused = false;
+    Frames(*p); // 0.25: enters again, from where it is
+    REQUIRE(Log().segments.size() == 3);
+    CHECK(Log().segments[2].entered);
+    CHECK(Log().segments[2].clipTime == doctest::Approx(0.15F));
+    w.GetMut<WTL::TimelinePlayer>(1)->Seek(0.3F, TL::Crossing::Silent);
+    Frames(*p); // jump inside the segment: leaves and enters at 0.3625
+    REQUIRE(Log().segments.size() == 5);
+    CHECK_FALSE(Log().segments[3].entered);
+    CHECK(Log().segments[4].entered);
+    CHECK_MESSAGE(Log().segments[4].clipTime == doctest::Approx(0.2625F), "[wtl-segment-jump]");
+    Frames(*p); // 0.425: past the end
+    REQUIRE(Log().segments.size() == 6);
+    CHECK_FALSE(Log().segments[5].entered);
+}
+
+TEST_CASE("world_timeline: another value of the timeline keeps the time; its segments start over") {
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    Play(w, Slide());
+    Frames(*p, 3); // 0.1875
+    // A longer version, as a reload gives: the time stays and the new curve is read from there.
+    TL::TimelineData data;
+    data.duration = 1.0F;
+    data.tracks.push_back(Curve<M::Vec3>("transform.translation", "target", {0.0F, 1.0F},
+                                         {M::Vec3{0, 0, 0}, M::Vec3{40, 0, 0}}, TL::Interp::Linear));
+    w.GetMut<WTL::TimelinePlayer>(1)->timeline = Make(std::move(data));
+    Frames(*p);
+    CHECK_MESSAGE(w.Get<WTL::TimelinePlayer>(1)->playhead.time == doctest::Approx(0.25F), "[wtl-reload-keeps-time]");
+    CHECK(X(w) == doctest::Approx(10.0F));
+}
+
+TEST_CASE("world_timeline: a player without a timeline, or with an asset not loaded, writes nothing and does not move") {
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    PutTransform(w, 2);
+    PutPlayer(w, 1, WTL::TimelinePlayer{});
+    Frames(*p, 2);
+    CHECK_FALSE(w.Get<WTL::TimelineStatus>(1)->ready);
+    CHECK(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 0.0F);
+}
