@@ -169,7 +169,7 @@ PassDepth ShadowPassFor(const std::span<const Extracted3dItem> items, const std:
     return pass;
 }
 
-CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped) {
+CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& lights) {
     CameraShadows out;
     if (!camera.is3d || !camera.computed.valid || !camera.view.valid) return out;
     const std::vector<const ExtractedLight*> directional = DirectionalLightsFor(camera, lights);
@@ -179,10 +179,6 @@ CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& 
         std::vector<ShadowCascade> cascades = CascadesFor(camera, light, lights.shadowMapSize);
         if (cascades.empty()) continue;
         const auto layers = static_cast<std::uint32_t>(cascades.size());
-        if (out.layers + layers > kMaxTargetLayers) {
-            ++dropped;
-            continue;
-        }
         CameraShadows::Light planned;
         planned.directional = i;
         planned.layers = layers;

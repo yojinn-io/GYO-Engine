@@ -71,16 +71,10 @@ public:
     // drawn, the picture is darker than the scene says.
     [[nodiscard]] std::uint64_t LightsDropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
     void SetLightsDropped(const std::uint64_t dropped) noexcept { dropped_.store(dropped, std::memory_order_relaxed); }
-    // The directional lights whose shadow the last frame's 3D cameras left out, past the shadow array's layers
-    // (render's kMaxTargetLayers; C declaration 2.3 point 4), summed over the cameras: such a light lights, casting no
-    // shadow.
-    [[nodiscard]] std::uint64_t ShadowMapsDropped() const noexcept { return shadowsDropped_.load(std::memory_order_relaxed); }
-    void SetShadowMapsDropped(const std::uint64_t dropped) noexcept { shadowsDropped_.store(dropped, std::memory_order_relaxed); }
 
 private:
     std::atomic<std::uint64_t> waiting_{0};
     std::atomic<std::uint64_t> dropped_{0};
-    std::atomic<std::uint64_t> shadowsDropped_{0};
     mutable std::mutex mutex_;
     Render::MaterialReport materials_;
 };

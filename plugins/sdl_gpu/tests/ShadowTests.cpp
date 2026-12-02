@@ -1,0 +1,308 @@
+// The directional lights' shadows on a GPU (C declaration 2.4 L5; Design Invariant RD-21; label gpu, ctest
+// sdl_gpu.shadow). sdl_gpu's adapter draws an 8 by 8 picture and reads it back (GPUDevice::Capture): depth-only passes
+// draw occluders on the layers of a Depth array (two cascades: the adapter draws each layer on a scratch depth and
+// copies it in, SDL_GPU 3.4 making no 2D array a depth target), then a 3D pass draws a lit ground of StandardMaterial
+// that samples them. The world is Pass3DTests.cpp's: x 0..8 and y 0..8 are the picture, one unit a pixel, y 0 at the
+// bottom row; the ground faces -Z at z 0.5. The sun shines along +Z, the cascades' clip from world is the picture's
+// own (depth: z), so a texel of the 8 x 8 array is a pixel. Each picture is compared with the same scene drawn without
+// the shadow (lit) and without the sun (in shadow: the ambient light alone). Tags "[gs-...]" are the mutants'
+// expectations.
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <memory>
+#include <optional>
+#include <ostream>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/scalar/ColorSpace.hpp"
+#include "engine/render/RenderCommands.hpp"
+#include "engine/render/RenderTextures.hpp"
+#include "engine/render/ShaderAbi.hpp"
+#include "engine/render/StandardMaterial.hpp"
+
+#include "GPUDevice.hpp"
+#include "TestMaterials.hpp"
+
+// The whole file is in the Plugin's namespace (naming N17: a unit opens only its own root, aliases included).
+namespace GYO::Plugins::SDLGPU {
+
+namespace G = GYO::Plugins::SDLGPU;
+namespace M = GYO::Engine::Math;
+namespace R = GYO::Engine::Render;
+
+namespace {
+
+constexpr R::TargetSize kSize{8, 8};
+constexpr R::Color8 kBlack{0, 0, 0, 255};
+constexpr R::Color8 kWhite{255, 255, 255, 255};
+constexpr int kTolerance = 2;
+
+G::GPUDevice& Device() {
+    static std::unique_ptr<G::GPUDevice> device = [] {
+        auto made = G::GPUDevice::Create(nullptr, true);  // SDL's validation on
+        REQUIRE_MESSAGE(static_cast<bool>(made), (made ? std::string() : std::string(G::ToString(made.error().code)) + ": " + made.error().message));
+        return std::move(*made);
+    }();
+    return *device;
+}
+
+struct Picture {
+    G::CapturedImage image;
+    G::FrameTally tally;
+
+    [[nodiscard]] R::Color8 At(const std::uint32_t x, const std::uint32_t row) const {
+        const std::size_t i = (static_cast<std::size_t>(row) * image.size.width + x) * 4;
+        return R::Color8{image.pixels[i], image.pixels[i + 1], image.pixels[i + 2], image.pixels[i + 3]};
+    }
+};
+
+int Off(const R::Color8 a, const R::Color8 b) {
+    return std::max({std::abs(a.r - b.r), std::abs(a.g - b.g), std::abs(a.b - b.b), std::abs(a.a - b.a)});
+}
+
+// Every pixel of columns [x0, x1) within the tolerance of the same pixel of want(x, row).
+template <class Want>
+bool Matches(const Picture& p, const std::uint32_t x0, const std::uint32_t x1, Want want) {
+    for (std::uint32_t row = 0; row < kSize.height; ++row) {
+        for (std::uint32_t x = x0; x < x1; ++x) {
+            const R::Color8 got = p.At(x, row);
+            const R::Color8 w = want(x, row);
+            if (Off(got, w) > kTolerance) {
+                MESSAGE("pixel (" << x << ", " << row << ") is " << int(got.r) << "," << int(got.g) << "," << int(got.b) << ", not " << int(w.r) << ","
+                                  << int(w.g) << "," << int(w.b));
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// The ground: StandardMaterial (white, Bevy's defaults) facing -Z at z 0.5 over the whole picture.
+R::ExtractedMaterial Ground() {
+    const R::Material3d made = R::StandardMaterialOf(R::StandardMaterial{});
+    R::ExtractedMaterial out;
+    const auto& names = std::get<R::MaterialShader>(made.shader);
+    out.encoded = TestShaderNames().Named(names.encoded);
+    out.linear = TestShaderNames().Named(names.linear);
+    out.parameters = std::get<std::vector<std::uint8_t>>(made.parameters);
+    out.textures.assign(made.textures.size(), R::TextureId{});
+    return out;
+}
+
+// A quad x0..x1, y0..y1 at depth z facing -Z: its vertices and indices appended to g, its draw's range returned.
+template <class Draw>
+Draw QuadOf(R::MeshGeometry& g, const float x0, const float y0, const float x1, const float y1, const float z, const std::uint32_t flags = 0) {
+    const auto base = static_cast<std::uint32_t>(g.vertices.size());
+    for (const auto [x, y] : {std::pair{x0, y0}, std::pair{x1, y0}, std::pair{x1, y1}, std::pair{x0, y1}}) {
+        g.vertices.push_back({{x, y, z}, {0, 0, -1}, {0, 0}, {}});
+    }
+    Draw draw;
+    draw.indexOffset = static_cast<std::uint32_t>(g.indices.size());
+    for (const std::uint32_t i : {0U, 1U, 2U, 0U, 2U, 3U}) g.indices.push_back(base + i);
+    draw.indexCount = 6;
+    draw.instanceOffset = static_cast<std::uint32_t>(g.instances.size());
+    draw.instanceCount = 1;
+    g.instances.push_back(R::Instance3D{M::Matrix4{}, kWhite, flags});
+    return draw;
+}
+
+// The picture's clip from world: x, y 0..8 to -1..1, depth z.
+M::Matrix4 PictureClip() { return M::Multiply(M::MakeTranslation({-1.0F, -1.0F, 0.0F}), M::MakeScale({0.25F, 0.25F, 1.0F})); }
+
+// What a scene is: the sun's cascades (their far bounds, the overlap) with each layer's occluders (x0, x1 on y 0..8
+// at depth z), the filtering method, whether the ground receives shadows, whether the sun shines at all.
+struct Occluder {
+    float x0 = 0.0F;
+    float x1 = 4.0F;
+    float z = 0.2F;
+};
+struct Scene {
+    std::vector<float> farBounds{100.0F};
+    float overlap = 0.0F;
+    std::vector<std::vector<Occluder>> layers{{Occluder{}}};
+    std::uint8_t filtering = GYO_SHADOW_FILTER_HARDWARE_2X2;
+    bool receives = true;
+    bool sun = true;
+    bool shadowed = true;
+};
+
+struct ShadowCase {
+    R::RenderTextures textures;
+    std::optional<R::TextureId> array;
+
+    Picture Draw(const Scene& scene) {
+        if (!array) {
+            R::RenderTargetDesc desc;
+            desc.size = kSize;
+            desc.format = R::RenderTargetFormat::Depth;
+            desc.filter = R::TextureFilter::Nearest;
+            desc.shape = R::TargetShape::Array;
+            desc.layers = 2;
+            array = textures.CreateTarget(desc);
+        }
+        R::RenderCommands commands;
+        R::Pass2D clear;
+        clear.clear = kBlack;
+        commands.passes.emplace_back(clear);
+        if (scene.shadowed) {
+            for (std::uint32_t layer = 0; layer < scene.layers.size(); ++layer) {
+                R::PassDepth depth;
+                depth.target = *array;
+                depth.layer = layer;
+                depth.clipFromWorld = PictureClip();
+                for (const Occluder& o : scene.layers[layer]) depth.draws.push_back(QuadOf<R::MeshDraw>(depth, o.x0, 0.0F, o.x1, 8.0F, o.z));
+                commands.passes.emplace_back(std::move(depth));
+            }
+        }
+        R::Pass3D pass;
+        pass.clipFromWorld = PictureClip();
+        pass.lighting.cameraPosition = {4.0F, 4.0F, -100.0F};
+        pass.lighting.tonemapping = GYO_TONEMAP_NONE;
+        pass.lighting.ambient = {0.1F, 0.1F, 0.1F};
+        pass.lighting.shadowFiltering = scene.filtering;
+        pass.lighting.viewDepth = {0.0F, 0.0F, 1.0F, 0.0F};
+        if (scene.sun) {
+            R::ViewDirectionalLight sun;
+            sun.towardLight = {0.0F, 0.0F, -1.0F};
+            sun.colour = {1.5F, 1.5F, 1.5F};
+            if (scene.shadowed) {
+                for (const float bound : scene.farBounds) sun.cascades.push_back(R::ViewCascade{PictureClip(), 1.0F, bound});
+                sun.firstLayer = 0;
+                sun.overlapProportion = scene.overlap;
+                pass.lighting.shadows = *array;
+            }
+            pass.lighting.directional.push_back(sun);
+        }
+        pass.materials.push_back(Ground());
+        pass.draws.push_back(QuadOf<R::Draw3D>(pass, 0.0F, 0.0F, 8.0F, 8.0F, 0.5F, scene.receives ? 0U : R::kInstanceNotShadowReceiver));
+        commands.passes.emplace_back(std::move(pass));
+        Picture picture;
+        R::RenderFrameReceipt receipt;
+        auto captured = Device().Capture(textures.Pending(), {}, commands, TestShaderNames(), kSize, picture.tally, receipt);
+        REQUIRE_MESSAGE(static_cast<bool>(captured), (captured ? std::string() : captured.error().message));
+        picture.image = std::move(*captured);
+        textures.EndFrame(commands, receipt);
+        return picture;
+    }
+
+    ~ShadowCase() {
+        if (array) textures.Release(*array);
+        G::FrameTally tally;
+        R::RenderFrameReceipt receipt;
+        static_cast<void>(Device().Capture(textures.Pending(), {}, R::RenderCommands{}, TestShaderNames(), kSize, tally, receipt));
+    }
+};
+
+// The colour between two of linear light: lerp in light, encoded again.
+R::Color8 Between(const R::Color8 a, const R::Color8 b, const float t) {
+    const auto lane = [&](const std::uint8_t x, const std::uint8_t y) {
+        const float l = M::DecodeSrgb(x / 255.0F) * (1.0F - t) + M::DecodeSrgb(y / 255.0F) * t;
+        return static_cast<std::uint8_t>(std::lround(M::EncodeSrgb(l) * 255.0F));
+    };
+    return R::Color8{lane(a.r, b.r), lane(a.g, b.g), lane(a.b, b.b), 255};
+}
+
+} // namespace
+
+TEST_CASE("sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; lit beside it; the layer of the cascade the depth falls in") {
+    ShadowCase c;
+    Scene plain;
+    plain.shadowed = false;
+    const Picture lit = c.Draw(plain);
+    Scene dark = plain;
+    dark.sun = false;
+    const Picture ambient = c.Draw(dark);
+    REQUIRE_MESSAGE(Off(lit.At(6, 4), ambient.At(6, 4)) > 20, "the sun lights the ground well past the tolerance");
+
+    // Two cascades, each layer its own occluder: the ground (view depth 0.5) is past the first's far bound, so it
+    // samples layer 1, whose occluder covers the left half (layer 0's the right). Drawn through the adapter's scratch
+    // depth and copy (SDL_GPU makes no 2D array a depth target).
+    Scene two;
+    two.farBounds = {0.3F, 100.0F};
+    two.layers = {{Occluder{4.0F, 8.0F}}, {Occluder{0.0F, 4.0F}}};
+    const Picture shadow = c.Draw(two);
+    CHECK_MESSAGE(shadow.tally.skippedDraws == 0, "[gs-drawn] nothing skipped");
+    CHECK_MESSAGE(Matches(shadow, 0, 3, [&](auto x, auto row) { return ambient.At(x, row); }), "[gs-layer-shadow] layer 1's occluder: the ambient light alone");
+    CHECK_MESSAGE(Matches(shadow, 5, 8, [&](auto x, auto row) { return lit.At(x, row); }), "[gs-layer-lit] lit beside it: layer 0 is not read");
+
+    // The first cascade reaches the ground: layer 0's occluder (the right half) shadows it.
+    Scene first = two;
+    first.farBounds = {0.6F, 100.0F};
+    const Picture near = c.Draw(first);
+    CHECK_MESSAGE((Matches(near, 5, 8, [&](auto x, auto row) { return ambient.At(x, row); }) && Matches(near, 0, 3, [&](auto x, auto row) { return lit.At(x, row); })),
+                  "[gs-cascade-pick] the first cascade whose far bound the depth is short of");
+
+    // Past the last cascade: no shadow.
+    Scene past = two;
+    past.farBounds = {0.2F, 0.3F};
+    CHECK_MESSAGE(Matches(c.Draw(past), 0, 8, [&](auto x, auto row) { return lit.At(x, row); }), "[gs-past-last] lit past the last cascade");
+
+    // NotShadowReceiver: lit everywhere.
+    Scene receives = two;
+    receives.receives = false;
+    CHECK_MESSAGE(Matches(c.Draw(receives), 0, 8, [&](auto x, auto row) { return lit.At(x, row); }), "[gs-not-receiver] no shadow falls on it");
+
+    // An occluder before the cascade's near face (depth -0.5): clamped, not clipped, it still casts.
+    Scene clamped;
+    clamped.layers = {{Occluder{0.0F, 4.0F, -0.5F}}};
+    CHECK_MESSAGE(Matches(c.Draw(clamped), 0, 3, [&](auto x, auto row) { return ambient.At(x, row); }), "[gs-clamp] a caster between the light and the box");
+}
+
+TEST_CASE("sdl_gpu shadow: the overlap blends a cascade into the next; one shadow over both is the same shadow") {
+    ShadowCase c;
+    Scene plain;
+    plain.shadowed = false;
+    const Picture lit = c.Draw(plain);
+    Scene dark = plain;
+    dark.sun = false;
+    const Picture ambient = c.Draw(dark);
+    // Cascade 0 ends at 0.6, cascade 1 starts at (1 - 0.5) * 0.6 = 0.3: the ground (0.5) is 2/3 of the way into the
+    // next one.
+    Scene blend;
+    blend.farBounds = {0.6F, 100.0F};
+    blend.overlap = 0.5F;
+    blend.layers = {{Occluder{0.0F, 4.0F}}, {}};
+    const Picture mixed = c.Draw(blend);
+    CHECK_MESSAGE(Matches(mixed, 0, 3, [&](auto x, auto row) { return Between(ambient.At(x, row), lit.At(x, row), 2.0F / 3.0F); }),
+                  "[gs-overlap] shadowed in cascade 0, lit in cascade 1: blended by the depth's place in the overlap");
+    Scene both = blend;
+    both.layers = {{Occluder{0.0F, 4.0F}}, {Occluder{0.0F, 4.0F}}};
+    CHECK_MESSAGE(Matches(c.Draw(both), 0, 3, [&](auto x, auto row) { return ambient.At(x, row); }), "[gs-overlap-continuous] one shadow in both: no seam");
+}
+
+TEST_CASE("sdl_gpu shadow: Gaussian softens a shadow's edge over more pixels than Hardware2x2; the same deep in and out of it") {
+    ShadowCase c;
+    Scene plain;
+    plain.shadowed = false;
+    const Picture lit = c.Draw(plain);
+    Scene dark = plain;
+    dark.sun = false;
+    const Picture ambient = c.Draw(dark);
+    Scene hard;
+    const Picture h = c.Draw(hard);
+    Scene soft;
+    soft.filtering = GYO_SHADOW_FILTER_GAUSSIAN;
+    const Picture g = c.Draw(soft);
+    const auto between = [&](const Picture& p) {
+        int count = 0;
+        for (std::uint32_t row = 0; row < kSize.height; ++row) {
+            for (std::uint32_t x = 0; x < kSize.width; ++x) {
+                if (Off(p.At(x, row), ambient.At(x, row)) > kTolerance && Off(p.At(x, row), lit.At(x, row)) > kTolerance) ++count;
+            }
+        }
+        return count;
+    };
+    CHECK_MESSAGE(between(g) > between(h), "[gs-gaussian-edge] more pixels between shadow and light");
+    CHECK_MESSAGE((Matches(g, 0, 1, [&](auto x, auto row) { return ambient.At(x, row); }) && Matches(g, 7, 8, [&](auto x, auto row) { return lit.At(x, row); }) &&
+                   Matches(h, 0, 1, [&](auto x, auto row) { return ambient.At(x, row); }) && Matches(h, 7, 8, [&](auto x, auto row) { return lit.At(x, row); })),
+                  "[gs-filter-deep] both: in shadow deep in it, lit far from it");
+}
+
+} // namespace GYO::Plugins::SDLGPU

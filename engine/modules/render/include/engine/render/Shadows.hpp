@@ -26,6 +26,7 @@
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTextures.hpp"
+#include "engine/render/ShaderAbi.hpp"
 
 namespace GYO::Engine::Render {
 
@@ -86,9 +87,10 @@ struct CameraShadows final {
 // The layers of a camera's shadowed directional lights (C declaration 2.3 point 4): each light whose shadow maps are
 // enabled, in DirectionalLightsFor's order, takes its cascades' layers after the light before it, from layer 0 (every
 // camera starts at 0: each draws its cascades in its own Prepass, after the camera before it read them, as Bevy's
-// per_view_shadow_pass). A light whose layers would pass kMaxTargetLayers has no shadow (its light still lights) and
-// is added to dropped. A camera that is not a valid 3D one has none.
-[[nodiscard]] CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped);
+// per_view_shadow_pass). A camera that is not a valid 3D one has none. A view's directional lights' cascades always
+// fit the array (below); the spot lights that will share it (C2) are the ones that can be left out.
+[[nodiscard]] CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& lights);
+static_assert(ShaderAbi::kMaxDirectionalLights * ShaderAbi::kMaxCascadesPerLight <= kMaxTargetLayers);
 
 // A camera's lighting (LightsFor's) with its shadows: each planned light's cascades, first layer and biases (the normal
 // bias times sqrt 2, as Bevy's, light.rs:867) and the shadow array; no shadows when none is planned.

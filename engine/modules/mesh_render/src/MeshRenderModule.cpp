@@ -187,13 +187,11 @@ SystemResult ExtractLights(Kernel::Extract<Kernel::Read<Render::DirectionalLight
 // array it needs, and one depth-only pass per cascade in the camera's Prepass.
 SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel::Res<Render::Extracted3dItems> items,
                                Kernel::Res<Render::ExtractedLights> lights, Kernel::ResMut<Render::ShadowMaps> maps,
-                               Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::CameraPasses> passes,
-                               Kernel::Res<MeshRenderStatusLink> link) {
+                               Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::CameraPasses> passes) {
     Render::ShadowMaps& shadow = maps.Get();
     Render::CameraPasses& slots = passes.Get();
-    std::uint64_t dropped = 0;
     shadow.cameras.clear();
-    for (const Render::ExtractedCamera& camera : cameras->cameras) shadow.cameras.push_back(Render::PlanShadows(camera, *lights, dropped));
+    for (const Render::ExtractedCamera& camera : cameras->cameras) shadow.cameras.push_back(Render::PlanShadows(camera, *lights));
     Render::EnsureShadowArray(shadow, textures.Get(), lights->shadowMapSize);
     for (std::size_t i = 0; i < shadow.cameras.size() && i < slots.byCamera.size() && shadow.directional; ++i) {
         const std::vector<const Render::ExtractedLight*> directional = Render::DirectionalLightsFor(cameras->cameras[i], *lights);
@@ -204,7 +202,6 @@ SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Ke
             }
         }
     }
-    if (link->status != nullptr) link->status->SetShadowMapsDropped(dropped);
     return {};
 }
 

@@ -1,0 +1,331 @@
+// The directional lights' shadows as data (C declaration section 2; Design Invariants RD-21, RD-4, RD-2): the
+// components' defaults, CascadeShadowConfigOf, the shadow ABI and the view's textures, the array targets, the cascades
+// (CascadesFor), what casts into a cascade, the shadow passes and the layers of a camera's lights. No World, no
+// backend. Tags "[sh-...]", "[rd-abi-...]" and "[rt-array-...]" are the mutants' expectations.
+#include <doctest/doctest.h>
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <numbers>
+#include <optional>
+#include <vector>
+
+#include "AssertTestSupport.hpp"
+#include "engine/camera/Camera.hpp"
+#include "engine/math/linear/Quaternion.hpp"
+#include "engine/render/Lights.hpp"
+#include "engine/render/Pipeline3d.hpp"
+#include "engine/render/ShaderAbi.hpp"
+#include "engine/render/Shadows.hpp"
+#include "engine/transform/Transform.hpp"
+
+namespace C = GYO::Engine::Camera;
+namespace M = GYO::Engine::Math;
+namespace R = GYO::Engine::Render;
+namespace T = GYO::Engine::Transform;
+namespace Abi = GYO::Engine::Render::ShaderAbi;
+
+namespace {
+
+bool Near(const float a, const float b, const float epsilon = 1e-3F) { return std::fabs(a - b) <= epsilon * std::fmax(1.0F, std::fabs(b)); }
+
+// A 3D camera at position looking along +Z on a 100 x 100 target; perspective, or orthographic.
+R::ExtractedCamera Camera3d(const M::Vec3 position, const bool orthographic = false, const std::uint64_t entity = 9) {
+    const C::TargetSize size{{100, 100}, 1.0F};
+    R::ExtractedCamera camera;
+    camera.entity = entity;
+    C::Projection projection{C::PerspectiveProjection{}};
+    if (orthographic) {
+        C::OrthographicProjection ortho;
+        ortho.nearClip = 0.0F;
+        ortho.farClip = 200.0F;
+        projection = C::Projection{ortho};
+    }
+    camera.computed = C::Compute(C::Camera{}, projection, &size);
+    camera.view = C::ViewOf(camera.computed, T::GlobalTransform{M::MakeTranslation(position)});
+    camera.is3d = true;
+    return camera;
+}
+
+// A directional light shining straight down (its +Z along world -Y, its right world +X), its shadow on.
+R::ExtractedLight Sun(const std::uint64_t entity = 4, const bool shadows = true) {
+    R::DirectionalLight light;
+    light.shadowMapsEnabled = shadows;
+    return R::ExtractLight(entity, M::MakeRotationX(std::numbers::pi_v<float> / 2.0F), light, 1);
+}
+
+// The view-space corners of a camera's frustum slice from near to far (as CascadesFor takes them), in world space.
+std::array<M::Vec3, 8> SliceCorners(const R::ExtractedCamera& camera, const float nearBound, const float farBound) {
+    const M::Matrix4 viewFromClip = *M::Inverse(camera.computed.clipFromView);
+    const M::Matrix4 worldFromView = *M::Inverse(camera.view.viewFromWorld);
+    std::array<M::Vec3, 8> out{};
+    std::size_t k = 0;
+    for (const float z : {nearBound, farBound}) {
+        const M::Vec4 clip = M::Multiply(camera.computed.clipFromView, M::Vec4{0.0F, 0.0F, z, 1.0F});
+        for (const auto [x, y] : std::array<std::array<float, 2>, 4>{{{1, -1}, {1, 1}, {-1, 1}, {-1, -1}}}) {
+            const M::Vec4 p = M::Multiply(viewFromClip, M::Vec4{x, y, clip.z / clip.w, 1.0F});
+            out[k++] = M::TransformPoint(worldFromView, M::Vec3{p.x / p.w, p.y / p.w, p.z / p.w});
+        }
+    }
+    return out;
+}
+
+bool Inside(const M::Aabb& box, const M::Vec3 p, const float slack = 1e-2F) {
+    return p.x >= box.minimum.x - slack && p.x <= box.maximum.x + slack && p.y >= box.minimum.y - slack && p.y <= box.maximum.y + slack &&
+           p.z >= box.minimum.z - slack && p.z <= box.maximum.z + slack;
+}
+
+R::Extracted3dItem Item(const std::uint64_t entity, const M::Vec3 at, const std::uint32_t mesh = 7) {
+    R::Extracted3dItem item;
+    item.entity = entity;
+    item.world = M::MakeTranslation(at);
+    item.mesh = R::MeshId{mesh};
+    item.indexCount = 3;
+    item.worldBounds = M::Aabb{at - M::Vec3{0.5F, 0.5F, 0.5F}, at + M::Vec3{0.5F, 0.5F, 0.5F}};
+    return item;
+}
+
+} // namespace
+
+TEST_CASE("render: the shadows' defaults are Bevy's") {
+    const R::DirectionalLight light;
+    CHECK_MESSAGE((!light.shadowMapsEnabled && light.shadowDepthBias == 0.02F && light.shadowNormalBias == 1.8F),
+                  "[sh-defaults] no shadow; depth bias 0.02, normal bias 1.8 (directional_light.rs:150-168)");
+    CHECK_MESSAGE(R::DirectionalLightShadowMap{}.size == 2048, "[sh-defaults-map] 2048 texels");
+    CHECK_MESSAGE(R::ShadowFilteringMethod{}.method == R::ShadowFilteringMethod::Method::Gaussian, "[sh-defaults-filter] Gaussian");
+    CHECK_MESSAGE((R::ShadowMapSizeOf(2048) == 2048 && R::ShadowMapSizeOf(1000) == 1024 && R::ShadowMapSizeOf(0) == 1),
+                  "[sh-map-size] up to the next power of two");
+}
+
+TEST_CASE("render: CascadeShadowConfigOf cuts Bevy's exponential bounds; its builder's errors are Programmer Errors") {
+    const R::CascadeShadowConfig config = R::CascadeShadowConfigOf();
+    REQUIRE_MESSAGE(config.bounds.size() == 4, "[sh-config-count] four cascades by default");
+    CHECK_MESSAGE((Near(config.bounds[0], 10.0F) && Near(config.bounds[1], 24.66F) && Near(config.bounds[2], 60.82F) && Near(config.bounds[3], 150.0F)),
+                  "[sh-config-bounds] 10 * 15^(i / 3)");
+    CHECK_MESSAGE((config.overlapProportion == 0.2F && config.minimumDistance == 0.1F), "[sh-config-overlap] overlap 0.2 from 0.1");
+    R::CascadeShadowConfigBuilder one;
+    one.numCascades = 1;
+    const R::CascadeShadowConfig single = R::CascadeShadowConfigOf(one);
+    CHECK_MESSAGE((single.bounds.size() == 1 && single.bounds[0] == 150.0F), "[sh-config-one] one cascade ends at the maximum distance");
+    R::CascadeShadowConfigBuilder bad;
+    bad.numCascades = 0;
+    GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfigOf(bad)));
+    bad = {};
+    bad.firstCascadeFarBound = 0.05F;
+    GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfigOf(bad)));
+    bad = {};
+    bad.maximumDistance = 0.1F;
+    GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfigOf(bad)));
+    bad = {};
+    bad.overlapProportion = 1.0F;
+    GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfigOf(bad)));
+}
+
+TEST_CASE("render: the shadows' ABI: the instance's flags; a light's cascades; the view's five textures") {
+    CHECK_MESSAGE((sizeof(R::Instance3D) == 72 && Abi::kMesh3DFlagsOffset == 68 && Abi::kMesh3DFlagsLocation == 9 && Abi::kMesh3DColorOffset == 64),
+                  "[rd-abi-instance] world, colour, flags: 72 bytes, the earlier offsets kept, flags at location 9");
+    R::ViewLighting view;
+    view.shadowFiltering = GYO_SHADOW_FILTER_HARDWARE_2X2;
+    view.viewDepth = {0.0F, 0.0F, 1.0F, 5.0F};
+    R::ViewDirectionalLight d;
+    d.towardLight = {0.0F, 1.0F, 0.0F};
+    d.cascades = {R::ViewCascade{M::MakeTranslation({1.0F, 2.0F, 3.0F}), 0.5F, 10.0F}, R::ViewCascade{M::Matrix4{}, 1.0F, 20.0F}};
+    d.firstLayer = 4;
+    d.depthBias = 0.02F;
+    d.normalBias = 2.0F;
+    d.overlapProportion = 0.2F;
+    view.directional.push_back(d);
+    view.directional.push_back(R::ViewDirectionalLight{{0.0F, 0.0F, 1.0F}, {1.0F, 1.0F, 1.0F}});
+    const Abi::GpuView g = Abi::ToGpu(view);
+    CHECK_MESSAGE((g.counts[3] == GYO_SHADOW_FILTER_HARDWARE_2X2 && g.viewDepth[2] == 1.0F && g.viewDepth[3] == 5.0F),
+                  "[rd-abi-shadow-view] the filtering method and the view depth row");
+    CHECK_MESSAGE((g.directional[0].shadow[0] == 4 && g.directional[0].shadow[1] == 2 && g.directional[0].shadowBiases[0] == 0.02F &&
+                   g.directional[0].shadowBiases[1] == 2.0F && g.directional[0].shadowBiases[2] == 0.2F),
+                  "[rd-abi-shadow-light] first layer, cascades, biases");
+    CHECK_MESSAGE((g.directional[0].cascades[0].clipFromWorld[13] == 2.0F && g.directional[0].cascades[0].texelSizeFarBound[0] == 0.5F &&
+                   g.directional[0].cascades[1].texelSizeFarBound[1] == 20.0F),
+                  "[rd-abi-shadow-cascade] each cascade's matrix (its columns), texel and far bound");
+    CHECK_MESSAGE((g.directional[1].shadow[0] == -1 && g.directional[1].shadow[1] == 0), "[rd-abi-shadow-none] no cascades: no shadow");
+
+    R::ShaderResourceCounts lit{};
+    lit.uniformBuffers = 1;
+    lit.storageBuffers = 2;
+    lit.samplers = 4;
+    CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) == nullptr, "[rd-abi-view-none] its textures alone");
+    lit.samplers = 9;
+    CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) == nullptr, "[rd-abi-view-all] its textures and the view's five");
+    bool partial = true;
+    for (std::uint32_t s = 5; s <= 8; ++s) {
+        lit.samplers = s;
+        partial = partial && Abi::MaterialMisfit(lit, 4, 64, false) != nullptr;
+    }
+    CHECK_MESSAGE(partial, "[rd-abi-view-partial] some of the view's textures but not all: a misfit");
+    lit.samplers = 9;
+    lit.storageBuffers = 0;
+    CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) != nullptr, "[rd-abi-view-without-view] the view's textures without its buffer");
+}
+
+TEST_CASE("render: an array target is a Depth target of 1 to kMaxTargetLayers layers") {
+    R::RenderTextures textures;
+    R::RenderTargetDesc desc;
+    desc.size = R::TargetSize{8, 8};
+    desc.format = R::RenderTargetFormat::Depth;
+    desc.shape = R::TargetShape::Array;
+    desc.layers = R::kMaxTargetLayers;
+    const R::TextureId made = textures.CreateTarget(desc);
+    CHECK_MESSAGE((textures.FindTarget(made) != nullptr && textures.FindTarget(made)->layers == R::kMaxTargetLayers), "[rt-array-made] an array of 256 layers");
+    desc.layers = 0;
+    GYO_CHECK_ASSERTS(static_cast<void>(textures.CreateTarget(desc)));
+    desc.layers = R::kMaxTargetLayers + 1;
+    GYO_CHECK_ASSERTS(static_cast<void>(textures.CreateTarget(desc)));
+    desc.layers = 2;
+    desc.format = R::RenderTargetFormat::Rgba8Unorm;
+    GYO_CHECK_ASSERTS(static_cast<void>(textures.CreateTarget(desc)));
+    desc.shape = R::TargetShape::Plane;
+    GYO_CHECK_ASSERTS(static_cast<void>(textures.CreateTarget(desc)));
+}
+
+TEST_CASE("pipeline3d: each cascade's box holds its slice of the camera's frustum; its texel a whole diameter's part") {
+    for (const bool orthographic : {false, true}) {
+        const R::ExtractedCamera camera = Camera3d({1.0F, 2.0F, -3.0F}, orthographic);
+        const R::ExtractedLight sun = Sun();
+        const std::vector<R::ShadowCascade> cascades = R::CascadesFor(camera, sun, 2048);
+        REQUIRE_MESSAGE(cascades.size() == 4, "[sh-cascade-count] one cascade per bound");
+        const R::CascadeShadowConfig& config = sun.cascades;
+        bool contains = true;
+        bool bounds = true;
+        bool whole = true;
+        bool nearFace = true;
+        for (std::size_t i = 0; i < cascades.size(); ++i) {
+            const float nearBound = i == 0 ? config.minimumDistance : (1.0F - config.overlapProportion) * config.bounds[i - 1];
+            float nearest = 1e9F;
+            for (const M::Vec3 corner : SliceCorners(camera, nearBound, config.bounds[i])) {
+                const M::Vec3 light = M::TransformPoint(cascades[i].lightFromWorld, corner);
+                contains = contains && Inside(cascades[i].box, light);
+                nearest = std::fmin(nearest, light.z);
+            }
+            nearFace = nearFace && Near(cascades[i].box.minimum.z, nearest);
+            bounds = bounds && cascades[i].view.farBound == config.bounds[i];
+            const float diameter = cascades[i].view.texelSize * 2048.0F;
+            whole = whole && Near(diameter, std::round(diameter), 1e-5F) && Near(cascades[i].box.maximum.x - cascades[i].box.minimum.x, diameter);
+        }
+        CHECK_MESSAGE(contains, "[sh-cascade-contains] the slice from its near bound ((1 - overlap) of the bound before) to its far bound");
+        CHECK_MESSAGE(bounds, "[sh-cascade-far] its far bound is its config's");
+        CHECK_MESSAGE(whole, "[sh-cascade-diameter] a whole-number diameter; the texel its 2048th");
+        CHECK_MESSAGE(nearFace, "[sh-cascade-near-face] depth 0 at the corner nearest the light");
+    }
+}
+
+TEST_CASE("pipeline3d: a cascade's box stands on whole texels: moved by one texel with the camera; its clip depth 0 at the near face") {
+    const R::ExtractedLight sun = Sun();
+    const R::ShadowCascade a = R::CascadesFor(Camera3d({0.0F, 0.0F, 0.0F}), sun, 2048).front();
+    const float texel = a.view.texelSize;
+    CHECK_MESSAGE(Near(a.box.minimum.x / texel, std::round(a.box.minimum.x / texel), 1e-4F), "[sh-texel-snap] its corner a whole number of texels");
+    const R::ShadowCascade b = R::CascadesFor(Camera3d({texel * 3.0F, 0.0F, 0.0F}), sun, 2048).front();
+    CHECK_MESSAGE(Near(b.box.minimum.x - a.box.minimum.x, texel * 3.0F, 1e-3F), "[sh-texel-step] three texels with the camera, no less, no more");
+    // The near face's centre in the world: depth 0, the box's middle at clip 0.
+    const M::Vec3 lightCentre{(a.box.minimum.x + a.box.maximum.x) * 0.5F, (a.box.minimum.y + a.box.maximum.y) * 0.5F, a.box.minimum.z};
+    const M::Vec3 world = M::TransformPoint(*M::Inverse(a.lightFromWorld), lightCentre);
+    const M::Vec4 clip = M::Multiply(a.view.clipFromWorld, M::Vec4{world.x, world.y, world.z, 1.0F});
+    CHECK_MESSAGE((Near(clip.x, 0.0F) && Near(clip.y, 0.0F) && std::fabs(clip.z) < 1e-4F && clip.w == 1.0F), "[sh-clip-near] depth 0 near the light");
+    const M::Vec3 farWorld = M::TransformPoint(*M::Inverse(a.lightFromWorld), M::Vec3{lightCentre.x, lightCentre.y, a.box.maximum.z});
+    CHECK_MESSAGE(Near(M::Multiply(a.view.clipFromWorld, M::Vec4{farWorld.x, farWorld.y, farWorld.z, 1.0F}).z, 1.0F), "[sh-clip-far] 1 at the far face");
+    R::DirectionalLight slanted;
+    slanted.shadowMapsEnabled = true;
+    const R::ExtractedLight other = R::ExtractLight(5, M::MakeRotationY(0.5F), slanted, 1);
+    const R::ShadowCascade c = R::CascadesFor(Camera3d({0.0F, 0.0F, 0.0F}), other, 2048).front();
+    CHECK_MESSAGE(!Near(c.lightFromWorld.values[2], a.lightFromWorld.values[2]), "[sh-light-turns] the box turns with the light");
+}
+
+TEST_CASE("pipeline3d: what casts into a cascade: casters of the light's layers, opaque, meeting the box without its near face") {
+    const R::ExtractedCamera camera = Camera3d({0.0F, 0.0F, 0.0F});
+    const R::ShadowCascade cascade = R::CascadesFor(camera, Sun(), 2048).front();
+    // In light space the light looks down world -Y: light z is -world y. The first cascade covers the camera's first
+    // ten metres along +Z.
+    const R::Extracted3dItem ground = Item(1, {0.0F, -1.0F, 5.0F});
+    CHECK_MESSAGE(R::CastsInto(ground, 1, cascade), "[sh-casts] a mesh in the box");
+    R::Extracted3dItem notCaster = ground;
+    notCaster.castsShadows = false;
+    CHECK_MESSAGE(!R::CastsInto(notCaster, 1, cascade), "[sh-casts-not-caster] NotShadowCaster");
+    R::Extracted3dItem blended = ground;
+    blended.blend = R::BlendMode::Alpha;
+    CHECK_MESSAGE(!R::CastsInto(blended, 1, cascade), "[sh-casts-blended] a blended mesh casts nothing");
+    CHECK_MESSAGE(!R::CastsInto(ground, 2, cascade), "[sh-casts-layers] a light of another layer");
+    CHECK_MESSAGE(!R::CastsInto(Item(2, {500.0F, -1.0F, 5.0F}), 1, cascade), "[sh-casts-outside] beside the box");
+    CHECK_MESSAGE(R::CastsInto(Item(3, {0.0F, 400.0F, 5.0F}), 1, cascade), "[sh-casts-above] between the light and the box");
+    R::Extracted3dItem unbounded = Item(4, {500.0F, -1.0F, 5.0F});
+    unbounded.worldBounds.reset();
+    CHECK_MESSAGE(R::CastsInto(unbounded, 1, cascade), "[sh-casts-unbounded] no Aabb: every cascade");
+}
+
+TEST_CASE("pipeline3d: a cascade's pass: its layer, cleared, the cascade's view; casters of one mesh one draw") {
+    const R::ShadowCascade cascade = R::CascadesFor(Camera3d({0.0F, 0.0F, 0.0F}), Sun(), 2048).front();
+    R::Extracted3dItem notCaster = Item(3, {0.0F, -1.0F, 2.0F});
+    notCaster.castsShadows = false;
+    const std::vector<R::Extracted3dItem> items{Item(1, {0.0F, -1.0F, 5.0F}), Item(2, {1.0F, -1.0F, 5.0F}), notCaster, Item(4, {0.0F, -1.0F, 3.0F}, 8)};
+    const R::PassDepth pass = R::ShadowPassFor(items, 1, cascade, R::TextureId{42}, 3);
+    CHECK_MESSAGE((pass.target == R::TextureId{42} && pass.layer == 3 && pass.clearDepth && pass.clipFromWorld.values[0] == cascade.view.clipFromWorld.values[0]),
+                  "[sh-pass] on its layer, cleared, the cascade's clip from world");
+    REQUIRE_MESSAGE(pass.draws.size() == 2, "[sh-pass-draws] one draw per mesh");
+    CHECK_MESSAGE((pass.draws[0].instanceCount == 2 && pass.draws[1].instanceCount == 1 && pass.instances.size() == 3),
+                  "[sh-pass-instances] the two of mesh 7 instances of one draw; the not caster left out");
+}
+
+TEST_CASE("pipeline3d: a camera's shadowed lights take layers in turn; the view gets them; the array follows the need") {
+    R::ExtractedLights lights;
+    lights.lights = {Sun(4), Sun(5, false), Sun(6)};
+    const R::ExtractedCamera camera = Camera3d({0.0F, 0.0F, 0.0F});
+    const R::CameraShadows plan = R::PlanShadows(camera, lights);
+    REQUIRE_MESSAGE(plan.lights.size() == 2, "[sh-plan-lights] the two lights with shadows");
+    CHECK_MESSAGE((plan.lights[0].directional == 0 && plan.lights[0].firstLayer == 0 && plan.lights[1].directional == 2 && plan.lights[1].firstLayer == 4 &&
+                   plan.layers == 8),
+                  "[sh-plan-layers] by the view's directional order, four layers each, from 0");
+    R::ExtractedCamera flat = camera;
+    flat.is3d = false;
+    CHECK_MESSAGE(R::PlanShadows(flat, lights).lights.empty(), "[sh-plan-3d] a camera that is not 3D has none");
+
+    std::uint64_t dropped = 0;
+    R::ViewLighting lighting = R::LightsFor(camera, lights, dropped);
+    R::ApplyShadows(lighting, plan, R::TextureId{42});
+    REQUIRE(lighting.directional.size() == 3);
+    CHECK_MESSAGE((lighting.shadows == R::TextureId{42} && lighting.directional[2].firstLayer == 4 && lighting.directional[2].cascades.size() == 4 &&
+                   lighting.directional[1].cascades.empty() && lighting.directional[1].firstLayer == -1),
+                  "[sh-apply] the array; each light its layers and cascades, the one without none");
+    CHECK_MESSAGE((Near(lighting.directional[0].normalBias, 1.8F * std::numbers::sqrt2_v<float>) && lighting.directional[0].depthBias == 0.02F),
+                  "[sh-apply-bias] the normal bias times sqrt 2 (light.rs:867)");
+
+    R::RenderTextures textures;
+    R::ShadowMaps maps;
+    maps.cameras = {plan};
+    R::EnsureShadowArray(maps, textures, 1024);
+    REQUIRE(maps.directional.has_value());
+    const R::TextureId first = *maps.directional;
+    const R::RenderTargetDesc* desc = textures.FindTarget(first);
+    CHECK_MESSAGE((desc != nullptr && desc->shape == R::TargetShape::Array && desc->layers == 8 && desc->format == R::RenderTargetFormat::Depth &&
+                   std::get<R::TargetSize>(desc->size) == R::TargetSize{1024, 1024}),
+                  "[sh-array-made] a Depth array of the layers needed, the map's size");
+    R::EnsureShadowArray(maps, textures, 1024);
+    CHECK_MESSAGE(maps.directional == first, "[sh-array-kept] kept while the need is the same");
+    maps.cameras = {R::CameraShadows{{}, 4}};
+    R::EnsureShadowArray(maps, textures, 1024);
+    CHECK_MESSAGE((maps.directional && *maps.directional != first && textures.FindTarget(first) == nullptr), "[sh-array-again] made again for other layers");
+    maps.cameras.clear();
+    R::EnsureShadowArray(maps, textures, 1024);
+    CHECK_MESSAGE(!maps.directional.has_value(), "[sh-array-gone] let go when nothing needs it");
+}
+
+TEST_CASE("pipeline3d: a mesh that receives no shadow is flagged on its instance; a pass reads its shadow array") {
+    R::Extracted3dItem item = Item(1, {0.0F, 0.0F, 5.0F});
+    item.receivesShadows = false;
+    const std::vector<R::Extracted3dItem> items{item, Item(2, {1.0F, 0.0F, 5.0F})};
+    const std::vector<R::ExtractedMaterial> materials{R::ExtractedMaterial{}};
+    std::optional<R::Pass3D> pass = R::Queue3d(Camera3d({0.0F, 0.0F, 0.0F}), items, materials);
+    REQUIRE(pass.has_value());
+    REQUIRE(pass->instances.size() == 2);
+    CHECK_MESSAGE((pass->instances[0].flags == R::kInstanceNotShadowReceiver && pass->instances[1].flags == 0),
+                  "[sh-flags] NotShadowReceiver's instance flagged, the other not");
+    pass->lighting.shadows = R::TextureId{42};
+    const std::vector<R::TextureId> reads = R::ReadsOf(R::RenderPass{*pass});
+    CHECK_MESSAGE((!reads.empty() && reads.back() == R::TextureId{42}), "[sh-reads] the shadow array is read (RP-3)");
+}

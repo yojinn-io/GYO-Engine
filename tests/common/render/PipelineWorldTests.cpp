@@ -1427,6 +1427,60 @@ TEST_CASE("render_extract: a 3D camera's pass holds the source's lights of its l
     CHECK_MESSAGE(status->LightsDropped() == 2, "[re-lights-dropped] the two left out are counted for the program");
 }
 
+TEST_CASE("render_extract: a shadowed sun draws its cascades in the camera's Prepass before its scene; casters, receivers and bounds extracted") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 2);
+    game.Insert(2, R::ShadowFilteringMethod{R::ShadowFilteringMethod::Method::Hardware2x2});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    game.Insert(3, R::NotShadowReceiver{});
+    game.Insert(3, R::Aabb{GYO::Engine::Math::Aabb{{0.0F, 0.0F, 0.0F}, {1.0F, 1.0F, 0.0F}}});
+    game.Insert(5, mesh);
+    Place(game, 5, 0.5F, 0.0F, 0.0F);
+    game.Insert(5, R::NotShadowCaster{});
+    R::DirectionalLight sun;
+    sun.shadowMapsEnabled = true;
+    game.Insert(4, sun);
+    R::CascadeShadowConfigBuilder two;
+    two.numCascades = 2;
+    game.Insert(4, R::CascadeShadowConfigOf(two));
+    Place(game, 4, 0.0F, 10.0F, 0.0F);
+    game.SetResource(R::DirectionalLightShadowMap{1000});
+    Frames(*p);
+    std::vector<const R::PassDepth*> shadows;
+    std::size_t sceneAt = 0;
+    const std::vector<R::RenderPass>& all = seen.back().all;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        if (const auto* depth = std::get_if<R::PassDepth>(&all[i])) shadows.push_back(depth);
+        if (std::holds_alternative<R::Pass3D>(all[i])) sceneAt = i;
+    }
+    REQUIRE_MESSAGE(shadows.size() == 2, "[re-shadow-passes] one depth-only pass per cascade of its CascadeShadowConfig");
+    CHECK_MESSAGE((shadows[0]->layer == 0 && shadows[1]->layer == 1 && shadows[0]->target == shadows[1]->target && sceneAt > 1),
+                  "[re-shadow-prepass] layers 0 and 1 of one array, before the scene");
+    CHECK_MESSAGE((shadows[0]->draws.size() == 1 && shadows[0]->instances.size() == 1), "[re-shadow-casters] the caster drawn, the NotShadowCaster not");
+    const R::Pass3D* scene = ScenePass();
+    REQUIRE(scene != nullptr);
+    REQUIRE(scene->lighting.directional.size() == 1);
+    CHECK_MESSAGE((scene->lighting.shadows == shadows[0]->target && scene->lighting.directional[0].cascades.size() == 2 &&
+                   scene->lighting.directional[0].firstLayer == 0),
+                  "[re-shadow-view] the scene's view has the array and the sun's two cascades");
+    CHECK_MESSAGE(scene->lighting.shadowFiltering == GYO_SHADOW_FILTER_HARDWARE_2X2, "[re-shadow-filter] its camera's ShadowFilteringMethod");
+    bool flagged = false;
+    for (const R::Instance3D& instance : scene->instances) flagged = flagged || instance.flags == R::kInstanceNotShadowReceiver;
+    CHECK_MESSAGE(flagged, "[re-shadow-receiver] the NotShadowReceiver's instance flagged");
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderTargetDesc* array = textures.FindTarget(shadows[0]->target);
+    CHECK_MESSAGE((array != nullptr && std::get<R::TargetSize>(array->size) == R::TargetSize{1024, 1024} && array->layers == 2),
+                  "[re-shadow-map-size] the DirectionalLightShadowMap's size, up to a power of two");
+    const auto& items = p->World("Render").GetWorld().Resource<R::Extracted3dItems>()->items;
+    REQUIRE(items.size() == 2);
+    CHECK_MESSAGE((items[0].worldBounds.has_value() && items[0].worldBounds->maximum.x == 1.0F && !items[1].worldBounds.has_value()),
+                  "[re-shadow-bounds] its Aabb through its GlobalTransform; none without one");
+}
+
 TEST_CASE("render_extract: a material's picture sampled decoded and as stored is two textures; each format once") {
     auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
     K::World& game = GameOf(*p);
