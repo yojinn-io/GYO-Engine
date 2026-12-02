@@ -16,6 +16,12 @@ AssetWatcher::AssetWatcher(const std::span<const Asset::CatalogEntry> entries) {
 void AssetWatcher::Open(const std::string& contentRoot, const AssetWatchOptions& options) {
     const std::lock_guard apply(applyMutex_);
     if (!options.enabled) return;
+    if (options.source) {
+        source_ = options.source;
+        const std::lock_guard guard(stateMutex_);
+        status_.requested = true;
+        return;
+    }
     std::optional<OS::FileWatch> opened;
     std::optional<OS::OSError> failure;
     if (!contentRoot.empty()) {
@@ -35,13 +41,11 @@ void AssetWatcher::Open(const std::string& contentRoot, const AssetWatchOptions&
 
 void AssetWatcher::Apply(Asset::AssetStore& store) {
     const std::lock_guard apply(applyMutex_);
-    if (!watch_) return;
-    ApplyLocked(store, watch_->Drain());
-}
-
-void AssetWatcher::ApplyDrain(Asset::AssetStore& store, OS::FileWatchDrain drain) {
-    const std::lock_guard apply(applyMutex_);
-    ApplyLocked(store, std::move(drain));
+    if (source_) {
+        ApplyLocked(store, source_());
+    } else if (watch_) {
+        ApplyLocked(store, watch_->Drain());
+    }
 }
 
 void AssetWatcher::ApplyLocked(Asset::AssetStore& store, OS::FileWatchDrain drain) {
@@ -86,9 +90,10 @@ void AssetWatcher::ApplyLocked(Asset::AssetStore& store, OS::FileWatchDrain drai
     counts_.rescanReloads += counts.rescanReloads;
     counts_.rescansNotRun += counts.rescansNotRun;
     if (drain.failure) {
-        // The watch has stopped: closed now, the reason kept.
+        // The source has stopped: closed now (not called again), the reason kept.
         if (!status_.failure) status_.failure = std::move(drain.failure);
         status_.backend.reset();
+        source_ = nullptr;
         watch_.reset();
     }
 }

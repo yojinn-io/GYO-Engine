@@ -12,9 +12,7 @@ add_executable(gyo_world_asset_tests
 )
 find_package(Threads REQUIRED)
 target_link_libraries(gyo_world_asset_tests PRIVATE GYO::WorldAsset gyo_test_support doctest::doctest Threads::Threads)
-# world_asset's own src: the watcher and the access the reload tests drive directly (render-pipeline declaration 20).
-target_include_directories(gyo_world_asset_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tests/common/asset"
-    "${GYO_REPOSITORY_ROOT}/engine/modules/world_asset/src")
+target_include_directories(gyo_world_asset_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tests/common/asset")
 target_compile_definitions(gyo_world_asset_tests PRIVATE GYO_ASSET_TEST_BINARY_DIR="${CMAKE_CURRENT_BINARY_DIR}"
     GYO_TEST_FILE_WATCH=$<BOOL:${GYO_FILE_WATCH}>)
 if(MSVC)

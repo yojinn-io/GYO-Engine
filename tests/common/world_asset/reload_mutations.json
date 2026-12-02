@@ -28,7 +28,7 @@
    "replace": "        (void)changed;",
    "target": "gyo_world_asset_tests",
    "cases": "watch: a rescan compares*",
-   "expect": "CHECK\\(\\ store\\.Counts\\(\\)\\.reloads\\ ==\\ 1\\ \\)"
+   "expect": "CHECK\\(\\ StoreOf\\(p\\)\\.Counts\\(\\)\\.reloads\\ ==\\ 1\\ \\)"
   },
   {
    "id": "wa-rescan-ignored",
@@ -144,6 +144,34 @@
    "target": "gyo_world_asset_tests",
    "cases": "summary: AssetModified's records are hashed*",
    "expect": "CHECK_FALSE\\(\\ \\*summaryAbc\\ ==\\ \\*summaryAbd\\ \\)"
+  },
+  {
+   "id": "wa-source-ignored",
+   "what": "AS-15, Q-B3-5: an author's source is ignored and the OS layer's FileWatch opened instead",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 W1"
+   ],
+   "file": "engine/modules/world_asset/src/AssetWatcher.cpp",
+   "find": "    if (options.source) {\n        source_ = options.source;",
+   "replace": "    if (false) {\n        source_ = options.source;",
+   "target": "gyo_world_asset_tests",
+   "cases": "watch: an author's source replaces*",
+   "expect": "CHECK_FALSE\\(\\ status\\.backend\\ \\)"
+  },
+  {
+   "id": "wa-source-failure-kept",
+   "what": "AS-15, Q-B3-5: a source that reported a failure is called again",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 W1"
+   ],
+   "file": "engine/modules/world_asset/src/AssetWatcher.cpp",
+   "find": "        source_ = nullptr;\n",
+   "replace": "",
+   "target": "gyo_world_asset_tests",
+   "cases": "watch: a failure from the author's source*",
+   "expect": "source\\.Calls\\(\\)\\ ==\\ calls"
   }
  ]
 }

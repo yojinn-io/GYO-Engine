@@ -1,16 +1,18 @@
 // Watching the content and the World side of reloads (render-pipeline declaration section 20, judgements W1 to W5;
 // AS-15, asset.zh-Hant.md section 8). Waiting for a file system event is a loop over frames until it has come, with
-// no sleep, given up after 20 s with a "[waited]" failure naming what did not come.
+// no sleep, given up after 20 s with a "[waited]" failure naming what did not come. Where the test decides what
+// changed, the change comes from an author's source (AssetWatchOptions::source, Q-B3-5), the public way in.
 #include "WorldAssetSupport.hpp"
 
-#include "AssetAccess.hpp"
-#include "AssetWatcher.hpp"
 #include "engine/os/FileWatch.hpp"
 #include "engine/os/Files.hpp"
 #include "engine/world_asset/AssetModified.hpp"
 #include "engine/world_asset/AssetWatch.hpp"
 
 #include <chrono>
+#include <deque>
+#include <memory>
+#include <mutex>
 #include <thread>
 
 using namespace WorldAssetTest;
@@ -58,9 +60,44 @@ std::vector<std::string>& ReceivedOf(O::Product& product, std::string_view world
     return received->ids;
 }
 
-Asset::AssetStore& StoreFor(O::Product& product, std::string_view world) {
-    return WA::Detail::AssetAccess::Store(RequestsOf(product, world));
-}
+// An author's source of changes: what the test queues, one drain per call (nothing queued: an empty drain).
+class TestSource final {
+public:
+    void Queue(GYO::Engine::OS::FileWatchDrain drain) {
+        const std::lock_guard guard(state_->mutex);
+        state_->queued.push_back(std::move(drain));
+    }
+    void Changed(std::vector<std::string> paths) {
+        GYO::Engine::OS::FileWatchDrain drain;
+        for (std::string& path : paths) drain.changes.push_back({std::move(path), GYO::Engine::OS::FileChangeKind::Changed});
+        Queue(std::move(drain));
+    }
+    [[nodiscard]] int Calls() const {
+        const std::lock_guard guard(state_->mutex);
+        return state_->calls;
+    }
+    [[nodiscard]] WA::AssetWatchOptions Options() const {
+        WA::AssetWatchOptions options;
+        options.enabled = true;
+        options.source = [state = state_] {
+            const std::lock_guard guard(state->mutex);
+            ++state->calls;
+            if (state->queued.empty()) return GYO::Engine::OS::FileWatchDrain{};
+            GYO::Engine::OS::FileWatchDrain drain = std::move(state->queued.front());
+            state->queued.pop_front();
+            return drain;
+        };
+        return options;
+    }
+
+private:
+    struct State {
+        mutable std::mutex mutex;
+        std::deque<GYO::Engine::OS::FileWatchDrain> queued;
+        int calls = 0;
+    };
+    std::shared_ptr<State> state_ = std::make_shared<State>();
+};
 
 const WA::AssetWatchDiagnostics& WatchOf(O::Product& product) {
     const auto* diagnostics = std::as_const(product.Buffer()).Find<WA::AssetWatchDiagnostics>();
@@ -114,12 +151,122 @@ void FramesUntil(O::Product& product, Done done, const std::string& what) {
 
 } // namespace
 
+// ---- W1 through an author's source (Q-B3-5): no OS watch, so these run in a build without GYO_FILE_WATCH too ----
+
+TEST_CASE("watch: an author's source replaces the OS watch; its changes reload at the apply point") {
+    Fresh fresh;
+    Content content("watch-source");
+    content.Add("a.one", "text", "a/one.txt", "one").Add("b.two", "text", "b/two.txt", "two").Write();
+    AssetTest::ControlledExecutor executor;
+    TestSource source;
+    auto product = WatchedProduct("watch-source", content, executor, source.Options());
+    O::Product& p = *product;
+    const WA::AssetWatchStatus status = WatchOf(p).Status();
+    CHECK(status.requested);
+    CHECK_FALSE(status.backend); // the OS layer watches nothing
+    CHECK_FALSE(status.failure);
+    const TextHandle a = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
+    const TextHandle b = RequestsOf(p, "W").Load<Text>(Asset::AssetId("b.two"));
+    HeldOf(p, "W").handles = {a, b};
+    executor.RunAll();
+    Frame(p);
+    REQUIRE(TextOf(ViewOf(p, "W"), b) == "two");
+    const int calls = source.Calls();
+    CHECK(calls >= 1);
+
+    ReplaceFile(content, "b/two.txt", "two, changed");
+    source.Changed({"b/two.txt", "notes/unlisted.txt"});
+    CHECK(StoreOf(p).Counts().reloads == 0); // queued in the source, not taken yet
+    Frame(p);
+    CHECK(source.Calls() == calls + 1);
+    CHECK(StoreOf(p).Counts().reloads == 1);
+    executor.RunAll();
+    Frame(p);
+    CHECK(TextOf(ViewOf(p, "W"), b) == "two, changed");
+    CHECK(TextOf(ViewOf(p, "W"), a) == "one");
+    CHECK(WatchOf(p).Counts().matched == 1);
+    CHECK(WatchOf(p).Counts().ignored == 1);
+    CHECK(WatchOf(p).Counts().changes == 2);
+}
+
+TEST_CASE("watch: a rescan compares stamps on the executor and reloads at the next apply point") {
+    Fresh fresh;
+    Content content("watch-rescan");
+    content.Add("a.one", "text", "a/one.txt", "one").Add("b.two", "text", "b/two.txt", "two").Write();
+    AssetTest::ControlledExecutor executor;
+    TestSource source;
+    auto product = WatchedProduct("watch-rescan", content, executor, source.Options());
+    O::Product& p = *product;
+    const TextHandle a = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
+    const TextHandle b = RequestsOf(p, "W").Load<Text>(Asset::AssetId("b.two"));
+    HeldOf(p, "W").handles = {a, b};
+    executor.RunAll();
+    Frame(p);
+    REQUIRE(TextOf(ViewOf(p, "W"), a) == "one");
+    REQUIRE(executor.Pending() == 0);
+
+    ReplaceFile(content, "b/two.txt", "two, changed");
+    GYO::Engine::OS::FileWatchDrain lost;
+    lost.rescan = true;
+    source.Queue(std::move(lost));
+    Frame(p);
+    // The comparison is the store's job; nothing is reloaded until a later apply point.
+    CHECK(StoreOf(p).Counts().reloads == 0);
+    REQUIRE(executor.RunNext());
+    CHECK(StoreOf(p).Counts().reloads == 0);
+    Frame(p);
+    CHECK(StoreOf(p).Counts().reloads == 1);
+    executor.RunAll();
+    Frame(p);
+    CHECK(TextOf(ViewOf(p, "W"), b) == "two, changed");
+    CHECK(TextOf(ViewOf(p, "W"), a) == "one");
+    CHECK(WatchOf(p).Counts().rescans == 1);
+    CHECK(WatchOf(p).Counts().rescanReloads == 1);
+}
+
+TEST_CASE("watch: a failure from the author's source stops it; what it brought with the failure is applied") {
+    Fresh fresh;
+    Content content("watch-source-failure");
+    content.Add("a.one", "text", "a/one.txt", "one").Write();
+    AssetTest::ControlledExecutor executor(AssetTest::ControlledExecutor::Mode::RunNow);
+    TestSource source;
+    auto product = WatchedProduct("watch-source-failure", content, executor, source.Options());
+    O::Product& p = *product;
+    const TextHandle a = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
+    HeldOf(p, "W").handles = {a};
+    Frame(p);
+    REQUIRE(TextOf(ViewOf(p, "W"), a) == "one");
+
+    ReplaceFile(content, "a/one.txt", "two");
+    GYO::Engine::OS::FileWatchDrain last;
+    last.changes.push_back({"a/one.txt", GYO::Engine::OS::FileChangeKind::Changed});
+    last.failure = GYO::Engine::OS::OSError::Make(GYO::Engine::OS::OSErrorCode::IOFailed, "the editor went away");
+    source.Queue(std::move(last));
+    Frame(p);
+    const int calls = source.Calls();
+    for (int frame = 0; frame < 5; ++frame) Frame(p);
+    CHECK(source.Calls() == calls);
+    CHECK(TextOf(ViewOf(p, "W"), a) == "two");
+    const WA::AssetWatchStatus status = WatchOf(p).Status();
+    CHECK(status.requested);
+    REQUIRE(status.failure);
+    CHECK(status.failure->code == GYO::Engine::OS::OSErrorCode::IOFailed);
+}
+
 #if GYO_TEST_FILE_WATCH
 
 namespace {
 
 void CheckWatchCounts(const WA::AssetWatchCounts& counts) {
     CHECK(counts.changes == counts.matched + counts.ignored);
+}
+
+// The OS layer's FileWatch on the content root, with this backend and a short polling period.
+WA::AssetWatchOptions Watching(const GYO::Engine::OS::FileWatchBackend backend) {
+    WA::AssetWatchOptions options;
+    options.enabled = true;
+    options.watch = {backend, std::chrono::milliseconds{10}};
+    return options;
 }
 
 } // namespace
@@ -131,7 +278,7 @@ TEST_CASE("watch: an atomic replace of a catalog file reloads it, and the same H
         Content content(std::string("watch-replace-") + GYO::Engine::OS::ToString(backend));
         content.Add("a.one", "text", "a/one.txt", "one").Write();
         AssetTest::PoolExecutor executor(2);
-        auto product = WatchedProduct("watch-replace", content, executor, {true, {backend, std::chrono::milliseconds{10}}});
+        auto product = WatchedProduct("watch-replace", content, executor, Watching(backend));
         O::Product& p = *product;
         CHECK(WatchOf(p).Status().backend == backend);
         const TextHandle handle = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
@@ -154,7 +301,7 @@ TEST_CASE("watch: a change to a file outside the catalog is ignored; a removed o
     content.Add("a.one", "text", "a/one.txt", "one").Write();
     AssetTest::PoolExecutor executor(2);
     auto product = WatchedProduct("watch-ignored", content, executor,
-                                  {true, {GYO::Engine::OS::FileWatchBackend::Native, std::chrono::milliseconds{10}}});
+                                  Watching(GYO::Engine::OS::FileWatchBackend::Native));
     O::Product& p = *product;
     const TextHandle handle = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
     HeldOf(p, "W").handles.push_back(handle);
@@ -181,7 +328,7 @@ TEST_CASE("watch: a change taken at the apply point starts its reload there, nev
     content.Add("a.one", "text", "a/one.txt", "one").Write();
     AssetTest::PoolExecutor executor(2);
     auto product = WatchedProduct("watch-apply-point", content, executor,
-                                  {true, {GYO::Engine::OS::FileWatchBackend::Native, std::chrono::milliseconds{10}}});
+                                  Watching(GYO::Engine::OS::FileWatchBackend::Native));
     O::Product& p = *product;
     const TextHandle handle = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
     HeldOf(p, "W").handles.push_back(handle);
@@ -196,45 +343,6 @@ TEST_CASE("watch: a change taken at the apply point starts its reload there, nev
     CHECK(TextOf(ViewOf(p, "W"), handle) == "one");
     FramesUntil(p, [&] { return TextOf(ViewOf(p, "W"), handle) == "two"; }, "the reload at an apply point");
     CHECK(StoreOf(p).Counts().reloadsReplaced == before + 1);
-}
-
-TEST_CASE("watch: a rescan compares stamps on the executor and reloads at the next apply point") {
-    Fresh fresh;
-    Content content("watch-rescan");
-    content.Add("a.one", "text", "a/one.txt", "one").Add("b.two", "text", "b/two.txt", "two").Write();
-    AssetTest::ControlledExecutor executor;
-    std::vector<Asset::CatalogEntry> entries;
-    for (const char* id : {"a.one", "b.two"}) {
-        Asset::CatalogEntry entry;
-        entry.id = Asset::AssetId(id);
-        entry.type = "text";
-        entry.path = std::string(id) == "a.one" ? "a/one.txt" : "b/two.txt";
-        entries.push_back(entry);
-    }
-    Asset::AssetStoreOptions options;
-    options.contentRoot = content.Root();
-    Asset::AssetStore store(entries, options, &executor);
-    REQUIRE(store.Loaders().Register<Asset::TextLoader>());
-    const TextHandle a = store.Request<Text>(Asset::AssetId("a.one"));
-    const TextHandle b = store.Request<Text>(Asset::AssetId("b.two"));
-    executor.RunAll();
-
-    WA::Detail::AssetWatcher watcher(entries);
-    content.WriteFile("b/two.txt", "two, changed");
-    GYO::Engine::OS::FileWatchDrain lost;
-    lost.rescan = true;
-    watcher.ApplyDrain(store, std::move(lost));
-    // The comparison is the store's job; nothing is reloaded until a later apply point.
-    CHECK(store.Counts().reloads == 0);
-    REQUIRE(executor.RunNext());
-    CHECK(store.Counts().reloads == 0);
-    watcher.ApplyDrain(store, {});
-    CHECK(store.Counts().reloads == 1);
-    executor.RunAll();
-    CHECK(store.Read(b)->Bytes() == "two, changed");
-    CHECK(store.Read(a)->Bytes() == "one");
-    CHECK(watcher.Counts().rescans == 1);
-    CHECK(watcher.Counts().rescanReloads == 1);
 }
 
 TEST_CASE("watch: with the default options nothing is watched and a changed file is not reloaded") {
@@ -290,7 +398,8 @@ TEST_CASE("view: after a reload the same Handle reads the new value, Modified li
     Content content("view-reload");
     content.Add("a.one", "text", "a/one.txt", "one").Add("b.two", "text", "b/two.txt", "two").Write();
     AssetTest::ControlledExecutor executor(AssetTest::ControlledExecutor::Mode::RunNow);
-    auto product = WatchedProduct("view-reload", content, executor, {}, {"W", "V"});
+    TestSource source;
+    auto product = WatchedProduct("view-reload", content, executor, source.Options(), {"W", "V"});
     O::Product& p = *product;
     const TextHandle a = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
     const TextHandle b = RequestsOf(p, "W").Load<Text>(Asset::AssetId("b.two"));
@@ -303,25 +412,38 @@ TEST_CASE("view: after a reload the same Handle reads the new value, Modified li
     CHECK(*ViewOf(p, "W").TypeOf(Asset::AssetId("a.one")) == "text");
     CHECK(ViewOf(p, "W").TypeOf(Asset::AssetId("nobody")) == nullptr);
 
-    content.WriteFile("a/one.txt", "one again");
-    StoreFor(p, "W").Reload(Asset::AssetId("a.one"));
-    content.WriteFile("a/one.txt", "one, a third time");
-    StoreFor(p, "W").Reload(Asset::AssetId("a.one"));
+    // An author's source may name a path twice: two reloads at one apply point, the second finding the file as
+    // the first read it (no second value).
+    ReplaceFile(content, "a/one.txt", "one again");
+    source.Changed({"a/one.txt", "a/one.txt"});
     Frame(p);
+    CHECK(StoreOf(p).Counts().reloads == 2);
     for (const char* world : {"W", "V"}) {
         CAPTURE(world);
         const WA::AssetView& view = ViewOf(p, world);
         REQUIRE(view.Modified().size() == 1);
         CHECK(view.Modified()[0].Text() == "a.one");
-        CHECK(view.Revision(a) == 3);
-        CHECK(view.Revision(Asset::AssetRef<Text>(Asset::AssetId("a.one"))) == 3);
+        CHECK(view.Revision(a) == 2);
         CHECK(view.Revision(b) == 1);
         CHECK(ReceivedOf(p, world) == std::vector<std::string>{"a.one"});
+    }
+    CHECK(TextOf(ViewOf(p, "W"), a) == "one again");
+    // A second value at the next apply point: the same Handle and an AssetRef read the third revision.
+    ReplaceFile(content, "a/one.txt", "one, a third time");
+    source.Changed({"a/one.txt"});
+    Frame(p);
+    for (const char* world : {"W", "V"}) {
+        CAPTURE(world);
+        const WA::AssetView& view = ViewOf(p, world);
+        REQUIRE(view.Modified().size() == 1);
+        CHECK(view.Revision(a) == 3);
+        CHECK(view.Revision(Asset::AssetRef<Text>(Asset::AssetId("a.one"))) == 3);
+        CHECK(ReceivedOf(p, world) == std::vector<std::string>{"a.one", "a.one"});
     }
     CHECK(TextOf(ViewOf(p, "W"), a) == "one, a third time");
     Frame(p);
     CHECK(ViewOf(p, "W").Modified().empty());
-    CHECK(ReceivedOf(p, "W") == std::vector<std::string>{"a.one"});
+    CHECK(ReceivedOf(p, "W") == std::vector<std::string>{"a.one", "a.one"});
 }
 
 TEST_CASE("view: a new life is not Modified; a failed reload is in ReloadFailures, not Failures") {
@@ -329,7 +451,8 @@ TEST_CASE("view: a new life is not Modified; a failed reload is in ReloadFailure
     Content content("view-new-life");
     content.Add("a.one", "text", "a/one.txt", "one").Write();
     AssetTest::ControlledExecutor executor(AssetTest::ControlledExecutor::Mode::RunNow);
-    auto product = WatchedProduct("view-new-life", content, executor, {});
+    TestSource source;
+    auto product = WatchedProduct("view-new-life", content, executor, source.Options());
     O::Product& p = *product;
     {
         const TextHandle first = RequestsOf(p, "W").Load<Text>(Asset::AssetId("a.one"));
@@ -344,7 +467,7 @@ TEST_CASE("view: a new life is not Modified; a failed reload is in ReloadFailure
     CHECK(ReceivedOf(p, "W").empty());
 
     std::filesystem::remove(std::filesystem::path(content.Root()) / "a/one.txt");
-    StoreFor(p, "W").Reload(Asset::AssetId("a.one"));
+    source.Changed({"a/one.txt"});
     Frame(p);
     REQUIRE(ViewOf(p, "W").ReloadFailures().size() == 1);
     CHECK(ViewOf(p, "W").ReloadFailures()[0].code == Asset::AssetLoadFailureCode::NotFound);
@@ -357,8 +480,8 @@ TEST_CASE("view: a new life is not Modified; a failed reload is in ReloadFailure
 
 namespace {
 
-// A Product holding a, b, c and d whose reloads of the ids given (in that order) complete in the order given, all
-// at one apply point.
+// A Product holding a, b, c and d whose reloads of the ids given (in that order, from an author's source) complete in
+// the order given, all published at one apply point.
 std::unique_ptr<O::Product> ReloadedInOrder(const std::string& name, AssetTest::ControlledExecutor& executor,
                                             const std::vector<std::string>& reloaded, const std::vector<std::size_t>& order,
                                             std::vector<TextHandle>& held) {
@@ -366,17 +489,23 @@ std::unique_ptr<O::Product> ReloadedInOrder(const std::string& name, AssetTest::
     // Catalog order is not id order: the messages' order is the apply point's sort, not the catalog's.
     for (const char* id : {"c", "a", "d", "b"}) content.Add(id, "text", std::string(id) + ".txt", std::string(id));
     content.Write();
-    auto product = WatchedProduct(name, content, executor, {}, {"W"}, true);
+    TestSource source;
+    auto product = WatchedProduct(name, content, executor, source.Options(), {"W"}, true);
     O::Product& p = *product;
     for (const char* id : {"a", "b", "c", "d"}) held.push_back(RequestsOf(p, "W").Load<Text>(Asset::AssetId(id)));
     HeldOf(p, "W").handles = held;
     executor.RunAll();
     Frame(p);
     Schedule(p, "W", "Keep");
+    std::vector<std::string> paths;
     for (const std::string& id : reloaded) {
         content.WriteFile(id + ".txt", id + "2");
-        StoreFor(p, "W").Reload(Asset::AssetId(id));
+        paths.push_back(id + ".txt");
     }
+    // Reloads queued at this apply point in the order given; they complete in the order given, before the next.
+    source.Changed(paths);
+    Frame(p);
+    REQUIRE(executor.Pending() == reloaded.size());
     for (const std::size_t place : order) REQUIRE(executor.RunAt(place));
     Frame(p);
     return product;

@@ -2118,7 +2118,7 @@ public:
 照第 20.3 節實作；下面是宣告沒寫到、或實作時才定的。第 20.6 節的 DI 照舊（字面在 asset 頁、os.md、render 頁補齊），沒有放寬第 20.4 節的表以外的既有判定。
 
 1. **監看的計數與狀態放在 world_asset**：宣告寫「`AssetStoreDiagnostics::Watch()`」；asset 不連 OS 層、不認得 `FileWatch`，所以改成 world_asset 在 Product 共用處另建 `AssetWatchDiagnostics`（`Counts()`、`Status()`），計數 `AssetWatchCounts{changes, reloads, ignored, rescans, rescanReloads}`（`changes == reloads + ignored`）。宣告的 `rescanStats` 不做：`ChangedSinceRead` 不回報 `Stat` 的次數，也沒有人要讀它。
-2. **`AssetWatcher::Apply` 拆成 `Drain`＋`ApplyDrain`**：W1 的 rescan 案直接給 `ApplyDrain` 一個 `rescan = true` 的 drain（不加只給測試的旋鈕，是同一個流程的兩半）。`Apply` 與 `Stop` 各拿一把鎖：兩個 World 的套用點可能在兩條執行緒上。
+2. **`AssetWatcher::Apply` 拆成 `Drain`＋`ApplyDrain`**：W1 的 rescan 案直接給 `ApplyDrain` 一個 `rescan = true` 的 drain（不加只給測試的旋鈕，是同一個流程的兩半）。（2026-12-02 Q-B3-5 定 B 之後拿掉 `ApplyDrain`：測試改從作者的來源給 drain，第 20.13 節末。）`Apply` 與 `Stop` 各拿一把鎖：兩個 World 的套用點可能在兩條執行緒上。
 3. **`Modified()` 不含第一個值**：比較時要求上一份視圖的記錄已經有值（`revision > 0`）——第一次載好（0→1）不是「換值」。W3（監看關著卻收到 `AssetModified`）抓到的。
 4. **FSEvents 在 `Open` 時 flush 並丟掉事件**：FSEvents 會把 stream 開始前剛寫的檔的事件送來（W1 的「catalog 外的檔」案在 Mac 上多了 2 次重載），所以和輪詢的「第一輪是基準」一樣，報的是 `Open` 回來之後的改動。
 5. **inotify：目錄被移走是 rescan**：移走的目錄裡有哪些檔，事件不會一一給；照實報 `rescan`。
@@ -2156,6 +2156,20 @@ public:
 
 **要使用者決定的（合併前核准時一起交）**：
 
-- **Q-B3-5 改動的來源要不要可以注入**（設計 S4、純淨 L8）：現在 world_asset 一律對內容根目錄開 OS 層的 `FileWatch`；Bevy 的 watcher 是每個 asset source 注入的（`AssetSourceBuilder::with_watcher`，`io/source.rs:125,247`），作者可以換成編輯器的 IPC、遠端內容伺服器或測試。症狀：W1 的 rescan 案要 include world_asset 的私有標頭、直接叫 `ApplyDrain`。
+- **Q-B3-5 改動的來源要不要可以注入**（**2026-12-02 使用者定 B**，見下面「Q-B3-5 的決定與實作」）（設計 S4、純淨 L8）：現在 world_asset 一律對內容根目錄開 OS 層的 `FileWatch`；Bevy 的 watcher 是每個 asset source 注入的（`AssetSourceBuilder::with_watcher`，`io/source.rs:125,247`），作者可以換成編輯器的 IPC、遠端內容伺服器或測試。症狀：W1 的 rescan 案要 include world_asset 的私有標頭、直接叫 `ApplyDrain`。
   - **A 照現在**：一個來源（OS 層的 `FileWatch`），記成 RC（要第二種來源時才開注入的口）。
   - **B 照 Bevy**：`AssetWatchOptions` 可以給一個作者的來源（回 `FileWatchDrain`），沒給就是 OS 層的 `FileWatch`；測試改用這個口，不再 include 私有標頭。多一個公開介面（一個回 drain 的函式或介面）。
+
+**Q-B3-5 的決定與實作**（2026-12-02）：使用者定 **B**（主會話轉達，原話「Q-B3-5 選 B」）。
+
+- **形狀**：`AssetWatchOptions` 多一個 `source`（`std::function<OS::FileWatchDrain()>`），公開介面只多這一個。`enabled` 開著且給了 `source` 時用它、不開 OS 層的 `FileWatch`（`Status().backend` 為空）；沒給就是 OS 層的 `FileWatch`（照舊）。在套用點呼叫，一次一個（兩個 World 的套用點可能在兩條執行緒上，同 `Apply` 的鎖）；回來的 drain 照 OS 的那份處理：路徑照 catalog 對到 entry、`rescan` 開 store 的戳記比較、`failure` 記在 `AssetWatchDiagnostics` 並關掉來源（之後不再呼叫）。和 `GYO_FILE_WATCH` 無關：關掉的建置沒有 OS 層的監看，作者的來源照樣能用。
+- **和 Bevy 不同的地方與理由**（Bevy：`AssetSourceBuilder::watcher`／`with_watcher`，`crates/bevy_asset/src/io/source.rs:125,247`；事件在 `handle_internal_asset_events` 收，`server/mod.rs:1890,1991-2006`）：
+  1. **拉，不是推**：Bevy 的 watcher 拿到 `Sender<AssetSourceEvent>` 自己推、引擎每幀把 channel 收空。這裡是套用點呼叫來源拿一份 drain——第 20.3 節第 3 點「改動只在套用點拉」的形狀；推的話 world_asset 要另做一個佇列，等於把 OS 層 `FileWatch` 的佇列再做一份。來源和 `FileWatch::Drain` 同形，緩衝由作者自己決定。
+  2. **給函式本身，不是工廠**：Bevy 給的是「拿 channel、回 watcher 物件」的工廠，因為要把 channel 交出去；這裡沒有 channel 要交，`std::function` 本身就持有來源的狀態，world_asset 持有它到 Product 結束。
+  3. **一個 Product 一個來源**：Bevy 每個 asset source 一個 watcher（另有 processed 的）；這裡 Product 只有一個內容根目錄、沒有多個 asset source 的機制。
+  4. **沿用 `FileWatchDrain`，不另立事件型別**：Bevy 有 `AssetSourceEvent`（新增、修改、刪除、改名，asset 與 meta 分開，資料夾另有事件）；這裡沿用 OS 層的 drain（路徑＋`Changed`／`Removed`、`rescan`、`failure`）——world_asset 本來就只認這一種，另立型別就多一個公開介面。作者的來源不受 OS 那份「同一路徑只留一筆、照路徑排序」的約束：同一路徑出現兩次就重載兩次（第二次檔沒變、不換值）。
+- **測試**（先補測試、確認修改前失敗再改：只加欄位不接線時 `world_asset.watch`／`view`／`summary` 26 案裡 7 案失敗——新三案、W2 兩案、W5 兩案）：W1 的 rescan 案改用來源，不再 include world_asset 的私有標頭（`AssetAccess.hpp`、`AssetWatcher.hpp`），測試的 CMake 拿掉 `engine/modules/world_asset/src` 的 include 路徑；`ApplyDrain` 拿掉（它只給測試用）。新兩案：「作者的來源取代 OS 的監看、改動在套用點重載」與「來源的失敗讓它停下、和失敗一起送來的改動照樣套用」。這幾案不在 `GYO_TEST_FILE_WATCH` 裡，關掉的建置也跑。
+- **改判定的檢證**：W2、W5 原本經私有的 `AssetAccess::Store` 直接叫 `Reload`，改成從來源送改動（作者走得到的路）。
+  - W2「同一個 Handle 讀到新值、`Modified()` 只列一次、之後清空」：原本在兩個套用點之間直接叫兩次 `Reload`（作者走不到的路），一次重拉看到 `revision == 3`。改成兩個套用點：第一個的 drain 把同一路徑列兩次（第二次檔沒變、不換值，第 20.13 節 L1 第二輪那列的戳記比較；store 的 `reloads == 2` 守「兩次都叫了」），`revision == 2`、`Modified()` 一次；第二個再換一次值，Handle 與 `AssetRef` 都讀到 `revision == 3`、`AssetModified` 累計兩筆；之後清空。緩的面：不再判「兩次換值落在同一次重拉裡」——作者走公開的路造不出這個狀態（重載只在套用點開始、同一個套用點的第二次不換值），`Modified()` 的去重本來就以前後兩份的 `revision` 比，不靠呼叫次數。緊的面：多判了一個「重載兩次只換一次值」與連續兩次換值。突變 `wa-ref-revision-zero`、`wa-modified-not-sent`、`wa-modified-not-cleared` 照新的判定重跑。
+  - W5「完成順序不影響 `AssetModified` 的順序與摘要」：重載在來源送改動的那個套用點排進執行器，照指定的順序完成，下一個套用點發佈——比原本多一個套用點，兩個 Product 走一樣的幀，判定（id 排序、摘要相同或不同）不變。
+- **D184 的補漏**：檢查突變的 find 時發現，B3 改過的行讓 10 個既有突變的 find 對不上（asset `mutations.json` 4 個、world_asset `mutations.json` 6 個；`origin/gyo2` 上全部對得上，是本批造成的）。照新程式更新 find，替換的意思不變（`as-store-cycle-skips-marked-edges` 的 find 在 B3 之後出現兩次，加上 `MarkCycles` 的開頭認定原本那一處）。重跑時 `as-store-complete-ignores-life`、`as-store-start-ignores-life` 存活：它們拿掉「生命序號相同」，可是嘗試序號是 entry 的計數、換生命也不歸零，舊生命的工作的嘗試序號不可能等於新生命的——B3 加了嘗試序號之後，生命序號的比較是多餘的（等價突變）。照「先問該不該存在」拿掉它（`Job` 不再帶 `life`，`AssetStore.cpp` 的兩處比較只比嘗試序號），兩個突變改成拿掉嘗試序號的比較（仍由原本那兩案抓：舊生命的結果寫進新生命、被移除的生命讀了檔）；`rl-stale-attempt-published` 的 find 跟著改。合約樣本的 `VIEW_CONSTRUCT` 原本只判「能以一個 `AssetSnapshot` 建構」，B3 把 `AssetView` 的建構子改成兩個參數之後就判不到了——補上兩個參數的形式（收緊；不然 `aw-sample-view-construct` 改了也抓不到）。

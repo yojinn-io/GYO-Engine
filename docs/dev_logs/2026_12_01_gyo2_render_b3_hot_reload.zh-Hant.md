@@ -47,13 +47,23 @@ Owner：渲染管線線 B3 的卡片。分支 `claude/gyo2-render-b3`（從 `gyo
 
 - Linux（head `4f523205`）：OS 12/12、asset 16/16、render 6/6、world_asset 9/10——`wa-changes-uncounted` 是「失敗但訊息不符」（計數改名 `matched` 後 expect 還是舊字面），改 expect 後在 Mac 上殺掉（1/1）。全部 44 個殺掉。
 - 靠審查、不做成突變的（理由在各檔的 `description`）：溢位不設 rescan、執行緒沒停、OFF 時 `Open` 成功或仍編原生後端、開不起來不記、新的生命列進 `Modified()`、戳記在讀檔之後才記、先放舊邊再加新邊。
-- 既有突變（D184）：find 落在本批改過的行的照新程式（四個新檔之外，B2 的 `shader_asset_mutations.json` 等沒有 find 落在本批改的行；Linux 的 `cpu|shader` 全過）。
+- 既有突變（D184）：find 落在本批改過的行的照新程式（四個新檔之外，B2 的 `shader_asset_mutations.json` 等沒有 find 落在本批改的行；Linux 的 `cpu|shader` 全過）。**（2026-12-02 更正：這句不對。asset 與 world_asset 的 `mutations.json` 有 10 個 find 落在本批改的行、對不上；當時沒有逐一比對 find。見下面「Q-B3-5」一節。）**
 
 ## 設計審查與純粹 Code Review
 
 - 設計審查（Opus／high）Blocker 0、Should 4、Nit 6；純粹 Code Review（Fable 5.2／high）高 2、中 6、低 15。報告在主 checkout `build/evidence/v8-arch-gyo2-render-b3/`。
 - 採用的（宣告 20.13）：重掃改成 store 自己的工作、`Job` 帶種類並統一取消機制、拿掉沒人讀的狀態、各後端「目錄消失」一律 rescan、`Changed` 時機照實寫、inotify 子目錄的錯誤往上傳、輪詢的暫時錯誤報 rescan、不捏造 native 錯誤碼、選項包 `FileWatchOptions`、計數改名、`StampOf` 不丟例外等。
 - 不採的與理由：同 20.13 的表。交使用者：**Q-B3-5 改動的來源要不要可以注入**（A 照現在＋RC；B 照 Bevy 的注入）。
+
+## Q-B3-5：改動的來源可以注入（2026-12-02）
+
+使用者定 **B**（主會話轉達，原話「Q-B3-5 選 B」）：照 Bevy 的 `AssetSourceBuilder::with_watcher`，`AssetWatchOptions` 多一個 `source`（`std::function<OS::FileWatchDrain()>`），沒給就用 OS 層的 `FileWatch`。形狀、和 Bevy 不同的四點（拉不是推、給函式不是工廠、一個 Product 一個來源、沿用 `FileWatchDrain`）與改判定的檢證寫在宣告第 20.13 節末。
+
+- **先補測試**：只加欄位、不接線時，`world_asset` 的 watch／view／summary 26 案裡 7 案失敗（新三案、W2 兩案、W5 兩案）；接線之後 26/26 通過。
+- **改的程式**：`AssetWatcher` 持有來源或 OS 的監看其中一個；拿掉只給測試的 `ApplyDrain`；測試不再 include world_asset 的私有標頭（`AssetAccess.hpp`、`AssetWatcher.hpp`），測試的 CMake 拿掉那個 include 路徑。來源的三案不在 `GYO_TEST_FILE_WATCH` 裡，OFF 的建置也跑。
+- **D184 的補漏**：檢查突變時發現 B3 讓 10 個既有突變的 find 對不上（asset 4、world_asset 6；`origin/gyo2` 上全部對得上）。照新程式改 find；合約樣本的 `VIEW_CONSTRUCT` 補兩個參數的形式（B3 改了 `AssetView` 的建構子，原本的判定看不到了）。
+- **等價突變→拿掉多餘的比較**：`as-store-complete-ignores-life`、`as-store-start-ignores-life` 存活——嘗試序號是 entry 的計數、換生命不歸零，B3 之後生命序號的比較是多餘的。`Job` 不再帶 `life`，兩處只比嘗試序號；兩個突變改成拿掉嘗試序號的比較。
+- **突變（Mac；Linux 未經使用者放行，沒有連）**：只跑相關的（D184），**23 個全部殺掉**——world_asset `reload_mutations.json` 全部 12 個（新加 `wa-source-ignored`、`wa-source-failure-kept`；W1、W2、W5 改了，所以整檔重跑）、修好 find 的 world_asset 6 個與 asset 4 個、`rl-stale-attempt-published` 1 個。本批的突變共 46 個（門檻 65 不變，44＋2）。
 
 ## 規則對照
 
@@ -64,6 +74,8 @@ Owner：渲染管線線 B3 的卡片。分支 `claude/gyo2-render-b3`（從 `gyo
 | 重掃的工作被搬到 world_asset、自製同步機制 | 宣告 20.3 第 3 點寫的是 store 的工作 | 設計審查 S1、純粹 Code Review M4 |
 | GCC 的 `-Wmissing-field-initializers`（指名初始化跳過前面的欄位）、`-Wdangling-reference` | L1 的警告計數 | Linux 主機的建置 |
 | 新公開標頭沒登記 | os.md DI 4 的 hygiene 守衛 | L1 的 `os.header_hygiene` |
+| 既有突變的 find 落在本批改的行、10 個對不上 | D184（find 在改動範圍要照新程式） | 本卡做 Q-B3-5 時逐一比對 find（第一次只看了 B2 的檔，漏掉） |
+| B3 加嘗試序號之後生命序號的比較變多餘 | 等價突變（突變執行器） | 重跑上面那 10 個時的兩個存活 |
 
 ## 已知缺口、沒跑的
 

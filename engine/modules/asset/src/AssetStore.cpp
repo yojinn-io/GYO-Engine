@@ -212,9 +212,10 @@ struct Entry {
 // stays Loaded).
 enum class JobKind : std::uint8_t { Load, Reload };
 
+// attempt is the entry's count of jobs queued, never reset (not even by a new life): only the info's last job matches
+// it, so an older job of this life and any job of an earlier life are both told apart by it alone.
 struct Job {
     std::size_t entry;
-    std::uint64_t life;
     std::uint64_t attempt = 0;
     JobKind kind = JobKind::Load;
 };
@@ -420,7 +421,7 @@ public:
             if (closed_) return;
             Entry& entry = entries_[job.entry];
             Info* info = entry.info.get();
-            if (info == nullptr || info->life != job.life || info->jobAttempt != job.attempt) {
+            if (info == nullptr || info->jobAttempt != job.attempt) {
                 // Removed, or a newer reload queued, before it started: nothing is read; the slot goes on.
                 ++counts_.jobsCancelled;
                 --inFlight_;
@@ -722,7 +723,7 @@ private:
         ++entry.attempts;
         ++counts_.jobsQueued;
         info.jobAttempt = entry.attempts;
-        waiting_.push_back(Job{index, info.life, entry.attempts, kind});
+        waiting_.push_back(Job{index, entry.attempts, kind});
     }
 
     // A Failed info is judged again on a request (5.5), as a new one would
@@ -907,7 +908,7 @@ private:
             --inFlight_;
             Entry& entry = entries_[job.entry];
             Info* info = entry.info.get();
-            const bool current = info != nullptr && info->life == job.life && info->jobAttempt == job.attempt;
+            const bool current = info != nullptr && info->jobAttempt == job.attempt;
             if (!current) {
                 ++counts_.jobsCancelled;
                 garbage.values.push_back(std::move(outcome.value));

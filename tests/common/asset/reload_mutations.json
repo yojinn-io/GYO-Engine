@@ -52,8 +52,8 @@
     "render-pipeline-declaration 20 R1"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "            const bool current = info != nullptr && info->life == job.life && info->jobAttempt == job.attempt;",
-   "replace": "            const bool current = info != nullptr && info->life == job.life;",
+   "find": "            const bool current = info != nullptr && info->jobAttempt == job.attempt;",
+   "replace": "            const bool current = info != nullptr;",
    "target": "gyo_asset_tests",
    "cases": "store: an older reload*",
    "expect": "store\\.Counts\\(\\)\\.jobsCancelled\\ ==\\ 1"
