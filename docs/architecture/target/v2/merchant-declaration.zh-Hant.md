@@ -1,6 +1,8 @@
-# 事前宣告：商人批——安全屋的商人 NPC、按 E 打開商店頁、免費可重複的射釘槍組、給的東西寫進 Client 存檔（`v8-arch-gyo2-merchant`）
+# 事前宣告：商人批——安全屋的商人 NPC、按 E 交流再打開交易頁、免費可重複的射釘槍組、給的東西寫進 Client 存檔（`v8-arch-gyo2-merchant`）
 
-任務卡（商人批）2026-12-02 開卡（主會話開，使用者原話「開商人批」，HANDOFF `v8-arch-gyo2-merchant-card`）。**修訂 1**（2026-12-03）。這一階段只寫事前宣告，交使用者核准；核准前不寫實作程式。**實作等安全屋第一期的 S1（`-safehouse-base`）合併進 `gyo2` 後才動工**（S1 依賴 #404 存檔批、T、E1，所以這些也都已合併）。作者 Opus 5.5／high。
+任務卡（商人批）2026-12-02 開卡（主會話開，使用者原話「開商人批」，HANDOFF `v8-arch-gyo2-merchant-card`）。**修訂 2**（2026-12-03）。這一階段只寫事前宣告，交使用者核准；核准前不寫實作程式。**實作等安全屋第一期的 S1（`-safehouse-base`）合併進 `gyo2` 後才動工**（S1 依賴 #404 存檔批、T、E1，所以這些也都已合併）。作者 Opus 5.5／high。
+
+**修訂 2 改了什麼**：使用者對骨骼動畫盤點 #423 的 Q4（商人）說：「B，但是可以交流，然後打開交易頁」（HANDOFF `v8-research-anim-inventory-q1-q5`，主會話轉來）。意思：外觀維持盒子，不做佔位模型與動畫；功能上按 E 先和商人**交流**，再從交流**打開交易頁**。修訂 1 是按 E 直接進商店，沒有交流這一步。修訂 2 加上**交流頁**（`GamePage::Talk`）：按 E → 交流頁（商人的名字、一句招呼、「取引する」「さようなら」）→「取引する」→ 交易頁（`GamePage::Shop`，就是修訂 1 的商店頁）。交流頁的內容怎麼來是新的決策點 **E**（第 7 節；推薦 E1：本批用商人資料檔裡的一句招呼，不接 Ink）。和交互骨架（門的 E 鍵）、對話研究（#375 `interaction-dialogue-research.zh-Hant.md`）、ink Plugin 的關係寫在第 4.4 節。商人的圖維持盒子（第 4.1 節，原本就是）。
 
 **修訂 1 改了什麼**：修訂 0 暫停過（主會話 2026-12-02：使用者說「商人要重新設計（不光是商人，準備階段都需要重新設計）」，宣告不核准）。安全屋研究 #414 第一期核准後（使用者原話「#414 第一期核准」，HANDOFF `v8-arch-gyo2-approve-414-phase1`），本批成為 #414 第 7.3 節的 **S3**，照它重寫：
 
@@ -22,15 +24,15 @@
 
 **前提：這是作者能處理的**（遊戲層的 scene 組的 Client 端、Client 的畫面與存檔、資料檔；Engine、Match、net 都不改）。理由見第 2.2 節。
 
-1. **商人站在安全屋裡**（#414 第 5.2 節，已定）：S1 在安全屋的 scene 放 `merchants` 組的物件（兩端都放，同一個 `EntityId`），物件帶 `Interactable` 與碰撞體。Client 的 `Sim`／`Solo` World 本來就用 `FindInteraction` 算「現在看著什麼」（`FocusInteraction`）；**焦點是商人時，HUD 顯示「[E] 話しかける」，按 E 就打開商店頁**。打開頁面不是權威的狀態變化，所以不經 Match（#414 第 11.4 節）。單人（Local 端）與多人（`Sim`）是同一段程式。
-2. **商店頁是遊戲畫面的一頁**：`GamePage` 加 `Shop`（Engine 的 `state_machine`，和 `Paused` 同一種掛法；遊戲流程宣告 3.7）。商店頁列出這個商人的交易，點一列＝拿這個交易；`戻る`、Esc、再按 E 都回 `Playing`。打開時放開滑鼠，世界照常跑（安全屋不會受傷，單人也不停）。
+1. **商人站在安全屋裡**（#414 第 5.2 節，已定）：S1 在安全屋的 scene 放 `merchants` 組的物件（兩端都放，同一個 `EntityId`），物件帶 `Interactable` 與碰撞體。Client 的 `Sim`／`Solo` World 本來就用 `FindInteraction` 算「現在看著什麼」（`FocusInteraction`）；**焦點是商人時，HUD 顯示「[E] 話しかける」，按 E 先打開交流頁，從交流頁再打開交易頁**（使用者 #423 Q4）。打開頁面不是權威的狀態變化，所以不經 Match（#414 第 11.4 節）。單人（Local 端）與多人（`Sim`）是同一段程式。
+2. **交流頁與交易頁都是遊戲畫面的頁**：`GamePage` 加 `Talk` 與 `Shop`（Engine 的 `state_machine`，和 `Paused` 同一種掛法；遊戲流程宣告 3.7）。交流頁顯示商人的名字與一句招呼，按鈕「取引する」（→ 交易頁）、「さようなら」（→ 回遊戲）。交易頁列出這個商人的交易，點一列＝拿這個交易；`戻る` 回交流頁。兩頁的 Esc 都直接回 `Playing`。打開時放開滑鼠，世界照常跑（安全屋不會受傷，單人也不停）。
 3. **給的東西寫進「身上」，放不下的進「倉庫」（B1，照原樣）**：放法和 I2 的撿起同一條規則（`PlanPickup`）；一次拿＝一次 `RewriteSave`（#404 的讀、改、整份寫）。不生成物品實體、不插 `ItemIn`、不經 Match（D5 A、D6 A）。
-4. **對話與商店分開（C1，照原樣）**：本批只做商店。「打開商店」是 `GamePageRequest(Shop)`；之後商人 NPC 的對話台本發同一個請求（`-dialogue-not-shop`）。
-5. **資料檔（照原樣）**：`assets/object_fps_pvp/merchants/merchants.json` 列 `merchants/outfitter/merchant.json`；交易 `nailer_kit`＝Nailer（彈匣 12 發）＋`nail_ammo` 60 發 × 2 盒。**價錢（D1）**：不放價錢欄；沒有代價＝免費；可重複＝不記次數。scene 只說「這裡站著商人 `outfitter`」；商品在商人的資料檔，和 scene 分開（#414 第 5.2 節）。
+4. **對話與商店分開（C1 照原樣；交流頁的內容是決策點 E，推薦 E1）**：本批不接 Ink。交流頁是固定的一頁：一句招呼來自商人資料檔（帶 line ID，照 ink 頁的約定），兩個按鈕。「取引する」發 `GamePageRequest(Shop)`；之後接 Ink 時，台本換掉交流頁的內容，台本的「打開商店」發**同一個**請求（`-dialogue-not-shop`）。交易頁不知道是誰打開它的。
+5. **資料檔（照原樣，加一欄）**：`assets/object_fps_pvp/merchants/merchants.json` 列 `merchants/outfitter/merchant.json`；交易 `nailer_kit`＝Nailer（彈匣 12 發）＋`nail_ammo` 60 發 × 2 盒。修訂 2 加 `greeting`（交流頁的那一句，`{line, text}`）。**價錢（D1）**：不放價錢欄；沒有代價＝免費；可重複＝不記次數。scene 只說「這裡站著商人 `outfitter`」；商品在商人的資料檔，和 scene 分開（#414 第 5.2 節）。
 6. **digest（照原樣）**：商人資料**不進** `rulesDigest`、不進權威 digest，只有 Client 讀。scene 的 `merchants` 物件照 scene 格式進 `sceneDigest`（那是 S1 的組，兩端比對 scene 本來就這樣做）。
-7. **範圍**：Engine、Match、net 不碰；`merchants` 組的讀檔與放置屬 S1，本批做它的 Client 端（圖、提示、按 E）、商店頁、商人資料、給法；拿掉房間畫面的商人面板。估時約 10～13 小時（第 9 節）。Linux 主機本批不用（第 10 節）。
+7. **範圍**：Engine、Match、net 不碰；`merchants` 組的讀檔與放置屬 S1，本批做它的 Client 端（圖＝盒子、提示、按 E）、交流頁、交易頁、商人資料、給法；拿掉房間畫面的商人面板。估時約 11.5～14.5 小時（第 9 節）。Linux 主機本批不用（第 10 節）。
 
-**本份沒有要使用者新定的點**：入口、B、C、D 都已由 #414 第一期的核准帶定（第 7 節列出出處）。卡片自己判的列在第 7.1 節，隨動工前核准一併核准。
+**要使用者定的只有 E**（交流頁的內容從哪來，第 7 節）：入口、B、C、D 已由 #414 第一期的核准帶定；「交流 → 交易頁」這一步由 #423 Q4 定。卡片自己判的列在第 7.1 節，隨動工前核准一併核准。
 
 ---
 
@@ -53,7 +55,7 @@
 - `include/object_fps_pvp/client/Save.hpp`：`PlayerSave{carried, stash, record, entry}`（`:88`）；`carried` 的每件是 `world::CarriedItem{item, slot, rounds, count}`（S7），`stash` 的每件是 `StashedItem{item, rounds, count}`（`:50`，沒有格）；`RewriteSave(path, change)`＝讀、改、整份寫，讀不了就不寫（`:102`）；`SaveText(failure)`（`:139`）；`SavePath(dataDirectory)`（`Screens.hpp:194`，單人多人同一份）。
 - 存檔層不檢查物品 `id` 認不認得、格放不放得下（存檔批 6.1）；進場時由 `PlanCarried` 判（I1）。
 - 「身上」↔「倉庫」的搬動不在存檔批（存檔批 6.9），由 #414 的 S4 倉庫頁接手。
-- gyo2 現在的 `GameOrigin`（`ClientWorld.cpp:2365`）只在 `SoloGame` 帶存檔路徑（`SoloSavePath`）；#404 合併後改成 `SavePath`。商店頁用哪一個，動工前對（第 9.1 節第 2 點）。
+- gyo2 現在的 `GameOrigin`（`ClientWorld.cpp:2365`）只在 `SoloGame` 帶存檔路徑（`SoloSavePath`）；#404 合併後改成 `SavePath`。交易頁用哪一個，動工前對（第 9.1 節第 2 點）。
 
 ### 1.4 物品與裝備欄（gyo2 `05ec2ede5`）
 
@@ -94,6 +96,7 @@ H3 是本卡和 S1 卡（[任務卡 安全屋第一期](#local_afe8f7de)）之�
 | P3 | 商店 NPC 的對話和商品是兩個系統；台本最多發「打開商店」 | 使用者 `-dialogue-not-shop` | 第 4.4 節 |
 | P4 | 安全屋：不會受傷，有商人、倉庫、任務白板、地圖進入點；生存與合作在同一個安全屋 | 使用者 `-game-flow-spec-1202`、`-game-flow-spec-shared-and-composable` | 第 4.1 節 |
 | P5 | 商人是安全屋 scene 的 NPC，按 E 打開商店頁，和門、撿起同一套 `Interactable` | #414 第 5.2 節；使用者「#414 第一期核准」 | 第 4.1 節 |
+| P5′ | 按 E 先和商人交流，再從交流打開交易頁；商人外觀維持盒子，不做佔位模型與動畫 | 使用者 #423 Q4「B，但是可以交流，然後打開交易頁」（`v8-research-anim-inventory-q1-q5`） | 第 4.1、4.4 節；決策點 E |
 | P6 | D5 A：跟商人買賣不經 Match 權威，直接改 Client 存檔 | 使用者 `-safehouse-d5-a` | 第 4.3 節 |
 | P7 | D6 A：安全屋裡手上空的、沒有物品實體；裝備在倉庫頁與商店頁看 | 使用者 `-safehouse-414-rev4-answers` | 第 4.3 節（不生成實體） |
 | P8 | 120 發＝I1 的子彈物品 `nail_ammo`，疊數照 S2 的 `stack` | 使用者 `-inventory-i1-d` | 第 4.2 節 |
@@ -143,22 +146,43 @@ C2（本批就接 Ink）才要動建置機制（產品選 library_only Plugin）
 
 **Frame World（遊戲畫面）**
 
-- **圖**（H3）：`ShowMerchants` 把每個商人畫成一個盒子（`BoxModel`，照靶子、地上物品的畫法），之後換模型由那一批定。
+- **圖**（H3）：`ShowMerchants` 把每個商人畫成一個盒子（`BoxModel`，照靶子、地上物品的畫法）。**維持盒子，不做佔位模型、不做動畫**（使用者 #423 Q4「B」，HANDOFF `v8-research-anim-inventory-q1-q5`）；換成正式模型由之後拿到素材的那一批定。
 - **提示**：`PromptMerchants`（Main/Update，排在 `ShowHud` 前面，和 `PromptDoors`、`PromptPickups` 並列）：焦點是商人時寫「[E] 話しかける」。
-- **按 E**：`OpenShop`（`InState<GamePage::Playing>`）：這一幀按了 E、焦點是商人 → 記下商人 id（Frame 的 Resource `ShopVisit{merchant}`）、`GamePageRequest(Shop)`。E 照舊也進 `StepInput`、送到 Match：Match 的 `JudgeInteractions` 寫一筆 `Interacted`，沒有任何種類讀它，沒有效果。不另做過濾（一條規則兩端用，P11）。
+- **按 E**：`OpenTalk`（`InState<GamePage::Playing>`）：這一幀按了 E、焦點是商人 → 記下商人 id（Frame 的 Resource `MerchantVisit{merchant}`）、`GamePageRequest(Talk)`。E 照舊也進 `StepInput`、送到 Match：Match 的 `JudgeInteractions` 寫一筆 `Interacted`，沒有任何種類讀它，沒有效果。不另做過濾（一條規則兩端用，P11）。
 - **焦點和頁面的時間差**：焦點是 `Sim` 上一個快照的值，Frame 按 E 的那一幀用的是它。差一兩幀時打開的是剛看過的那個商人，或剛好轉開而沒打開；兩者都不改任何權威狀態，不另處理。
 
-**商店頁**（`GamePage::Shop`）
+**頁面的流程**
 
-- `Pages.hpp`：`GamePage { Loading, Playing, Paused, Shop }`；Traits 加一列。
+```text
+Playing ──E（焦點是商人）──▶ Talk ──「取引する」──▶ Shop
+   ▲                         │  ▲                     │
+   └──「さようなら」／Esc ──┘  └────「戻る」────────┘
+   ▲                                                   │
+   └────────────────────── Esc ────────────────────────┘
+```
+
+- `Pages.hpp`：`GamePage { Loading, Playing, Paused, Talk, Shop }`；Traits 加兩列。
+
+**交流頁**（`GamePage::Talk`）
+
+- 進頁 `EnterTalk`：放 `pvp_game.json` 的新 canvas `talk`（照 `pause` 的寫法）：說話者＝商人的 `name`、一句招呼＝商人資料的 `greeting.text`（第 4.2 節）、按鈕「取引する」（action `pvp.trade`）、「さようなら」（`pvp.talk_end`），放開滑鼠。出頁 `TakeOverlay`。
+- 頁內（`InState<GamePage::Talk>`）：`TalkActions`：`pvp.trade` → `GamePageRequest(Shop)`；`pvp.talk_end`、Esc → `GamePageRequest(Playing)`，遊戲把滑鼠拿回（照 `Resume`）。
+- 交流頁**不寫存檔、不改任何東西**：它只是「交流」這一步與「打開交易頁」這個請求的發出處。內容的來源是決策點 E（推薦 E1：本批是固定的一頁；之後接 Ink 時換成台本，見第 4.4 節）。
+
+**交易頁**（`GamePage::Shop`，修訂 1 的商店頁）
+
 - 進頁 `EnterShop`：放 `pvp_game.json` 的新 canvas `shop`（照 `pause` 的寫法：標題＝商人的 `name`、交易列表 `fixed_step_list`（一列一個交易，點一列＝拿；照大廳房間列表「點一列＝加入」）、結果行、`戻る`），放開滑鼠。出頁 `TakeOverlay`。
-- 頁內（`InState<GamePage::Shop>`）：`ShopActions` 讀 `pvp.offer`（帶交易的位置）→ 照第 4.3 節寫一次存檔，結果寫在結果行；`pvp.shop_back`、Esc、E → `GamePageRequest(Playing)`，遊戲把滑鼠拿回（照 `Resume`）。
-- **世界照常跑**：單人也不停（只有 `Paused` 讓 `Solo` 停，`ClientWorld.cpp:2484` 不改）。安全屋不會受傷（S1），多人時 Match 本來就不等任何人。玩家在商店頁時角色站著不動：滑鼠放開時的輸入照現在的規則（沒有捕捉就不動）。
-- **商人 id 對不到資料**（scene 寫了資料檔裡沒有的商人）：商店頁照開，交易列表空、結果行寫原因（例「商人 `xxx` の品揃えがありません」）。scene 由兩端讀、商人資料只有 Client 讀，scene 的讀檔看不到商人資料，所以讀檔時擋不下來；出貨資料的一致由測試 `[mc-scene-merchants]` 對齊（第 10.1 節，照「工具與資料經契約交接、自己持有對齊測試」）。
+- 頁內（`InState<GamePage::Shop>`）：`ShopActions` 讀 `pvp.offer`（帶交易的位置）→ 照第 4.3 節寫一次存檔，結果寫在結果行；`pvp.shop_back` → `GamePageRequest(Talk)`（回到交流）；Esc → `GamePageRequest(Playing)`。
+- 交易頁只讀 `MerchantVisit` 與商人資料、只寫存檔；它不知道是誰打開它的（交流頁的按鈕，或之後台本的事件）。
+
+**兩頁共通**
+
+- **世界照常跑**：單人也不停（只有 `Paused` 讓 `Solo` 停，`ClientWorld.cpp:2484` 不改）。安全屋不會受傷（S1），多人時 Match 本來就不等任何人。玩家在交流頁、交易頁時角色站著不動：滑鼠放開時的輸入照現在的規則（沒有捕捉就不動）。
+- **商人 id 對不到資料**（scene 寫了資料檔裡沒有的商人）：交流頁照開，說話者寫商人 id、招呼寫原因（例「商人 `xxx` の資料がありません」），「取引する」打開的交易頁列表空。scene 由兩端讀、商人資料只有 Client 讀，scene 的讀檔看不到商人資料，所以讀檔時擋不下來；出貨資料的一致由測試 `[mc-scene-merchants]` 對齊（第 10.1 節，照「工具與資料經契約交接、自己持有對齊測試」）。
 
 **離開安全屋時**：換場景是換 World（`ScreenRequest`），不管在哪一頁都照常離開。第一期的「全員開門 → 回大廳」、中途「離開」都走 S1 的路。
 
-### 4.2 商人的資料檔（照原樣）
+### 4.2 商人的資料檔（照原樣，加 `greeting`）
 
 - **安裝清單**：`assets/object_fps_pvp/merchants/merchants.json`
 
@@ -173,6 +197,7 @@ C2（本批就接 Ink）才要動建置機制（產品選 library_only Plugin）
   "version": 1,
   "id": "outfitter",
   "name": "商人",
+  "greeting": { "line": "outfitter.greeting", "text": "手ぶらか。ネイラーなら持っていけ。" },
   "offers": [
     {
       "id": "nailer_kit",
@@ -187,8 +212,8 @@ C2（本批就接 Ink）才要動建置機制（產品選 library_only Plugin）
 }
 ```
 
-- **欄位**：`id`（scene 的 `merchants` 物件用它指這個商人）、`name`（商店頁的標題）、`offers`（至少一個）。每個交易：`id`（同一個商人裡不重複）、`name`（那一列的字）、`items`（至少一件）。每件＝物品 `id`、`rounds`（有彈匣的武器）、`count`（可堆疊的），0 的欄不寫。**和存檔「倉庫」的一件（`StashedItem`）、scene 擺放點的 `content` 同一個形**；一件＝一個實例，120 發寫成兩盒 60。
-- **讀**（`LoadMerchants(root, const GameContent&)`，Client 的程式庫）：清單或商人檔讀不了、JSON 壞了；`version` 不是 1；缺鍵、型別不對、多出不認得的鍵；`offers`、`items` 是空的；交易 `id` 重複；兩個商人同 `id`；**物品 `id` 不在物品表**；**實例不合規**（照 `PlanInstance`）→ 讀取失敗，原因寫明檔名與哪一件。在 `LoadGameContent` 之後讀。
+- **欄位**：`id`（scene 的 `merchants` 物件用它指這個商人）、`name`（交流頁的說話者、交易頁的標題）、`greeting`（交流頁的那一句：`line`＝line ID，`text`＝字；修訂 2 加，E1 之下才有）、`offers`（至少一個）。`greeting.line` 照 ink 頁第 5 節的 line ID 約定（研究 #375 Q4：「每行都有 ID」從第一行起），之後換成 Ink 台本或加字串表時同一個 ID 沿用；line ID 的格式本批只要求非空、同一份商人資料裡不重複，`<商人 id>.<名>` 是寫法的例子。每個交易：`id`（同一個商人裡不重複）、`name`（那一列的字）、`items`（至少一件）。每件＝物品 `id`、`rounds`（有彈匣的武器）、`count`（可堆疊的），0 的欄不寫。**和存檔「倉庫」的一件（`StashedItem`）、scene 擺放點的 `content` 同一個形**；一件＝一個實例，120 發寫成兩盒 60。
+- **讀**（`LoadMerchants(root, const GameContent&)`，Client 的程式庫）：清單或商人檔讀不了、JSON 壞了；`version` 不是 1；缺鍵、型別不對、多出不認得的鍵；`greeting` 的 `line` 或 `text` 是空的；`offers`、`items` 是空的；交易 `id` 重複；兩個商人同 `id`；**物品 `id` 不在物品表**；**實例不合規**（照 `PlanInstance`）→ 讀取失敗，原因寫明檔名與哪一件。在 `LoadGameContent` 之後讀。
 - **放哪**：只有 Client 讀。`ClientContent::Loaded` 加 `merchants`（`std::shared_ptr<const MerchantContent>`）；`client_main` 的內容載入在 `LoadGameContent`、`LoadPresentation` 之後讀；讀不了＝內容載入失敗（關窗、顯示原因）。遊戲畫面的 Frame World 從 `ClientContent` 拿（照 `GameOrigin` 拿 `content->game` 的傳法）。Match 不讀。
 - **digest**：不進 `rulesDigest`、`characterDigest`、權威 digest。商人資料只決定「Client 的存檔裡多了什麼」，從不進任何 World；給的東西要進遊戲，一律經進場清單，由 Match 對自己的表做 `PlanCarried`（I1）。兩端商人資料不同，結果只是各自的存檔不同，和「存檔可以手改」同一級（P10）。`asset_catalog.json` 登記兩個檔（`type: text`）。
 - **scene 和商品分開**：scene 只說「這裡站著商人 `outfitter`」，`sceneDigest` 收的是這個名字與位置（S1）；改商品不改 scene、不影響兩端比對。
@@ -205,16 +230,33 @@ C2（本批就接 Ink）才要動建置機制（產品選 library_only Plugin）
 - **結果**（`GiveResult`）：每件去了哪（格名，或倉庫）。結果行例「ネイラー → 主武器、釘 60 → ポケット1、釘 60 → ポケット2」「ネイラー → 倉庫（主武器が埋まっています）」。
 - **重複拿的樣子**（空存檔起算）：第 1 次 Nailer → `primary`、兩盒 → `pocket_1`、`pocket_2`；第 2 次 Nailer → 倉庫、兩盒 → `pocket_3`、`pocket_4`；第 3 次起全部進倉庫。身上已有 30 發的一盒時，60 發先補到 60、剩 30 放下一個空口袋。
 - **可重複**：不記拿過幾次（P2）。
-- **不碰 World**：不生成物品實體、不插 `ItemIn`、不經 Match（P6、P7）。安全屋裡手上照舊是空的；拿到的東西在商店頁的結果行、S4 的倉庫頁看得到。
+- **不碰 World**：不生成物品實體、不插 `ItemIn`、不經 Match（P6、P7）。安全屋裡手上照舊是空的；拿到的東西在交易頁的結果行、S4 的倉庫頁看得到。
 - **`entry`**：安全屋段沒有上繳，存檔沒有 `entry`（H5）。同一個資料目錄同時開兩個 Client 是存檔批已列的不支援（12.1「沒有檔案鎖」）；不加檢查（P11）。
 - **和 S4 倉庫頁同時改存檔**：兩頁都在 Frame World、同一個執行緒、每次搬動都是一次完整的 `RewriteSave`，不會交錯。
 - **I4-data 先合時**（統合 S9′，#414 第 8 節 #413 列）：存檔的一件可能帶 `contents`。`GiveOffer` 只在最外層新增或併疊，已有件的 `contents` 原樣保留；動工時照合進來的形寫（第 9.2 節）。
 
-### 4.4 對話與商店的分界（C1，照原樣）
+### 4.4 交流與交易的分界；和交互骨架、對話研究、ink Plugin 的關係
 
-- 本批只做商店。按 E → `GamePageRequest(Shop)`。商店頁只讀商人資料、只寫存檔；它不知道是誰打開它的。
-- **之後接對話時**（另一批）：按 E 改成打開對話；台本的 EXTERNAL（例 `open_shop()`）由作者的 System 變成同一個 `GamePageRequest(Shop)`（inkcpp `RegisterExternalEvent` 的形）。商店頁、資料檔、`GiveOffer` 都不改；台本裡不寫商品、不扣錢、不直接給東西。
-- **取捨**：使用者原話「可以和商人對話，對方會給一把射釘槍和 120 發彈藥」（`-save-loadout-rules` (2)）；本批的「對話」只有提示字「話しかける」，按下直接進商店。
+**本批（E1）**：交流頁是固定的一頁（第 4.1 節），內容來自商人資料的 `greeting`；不接 Ink（C1 照原樣：「本批不接對話台本」）。交易頁只讀商人資料、只寫存檔；它不知道是誰打開它的。
+
+**和交互骨架（門的 E 鍵，`interact-door-declaration`、I2）的關係**：對話研究 #375 第 1.1 節把交互拆成四步。商人和門共用前兩步，後兩步不同：
+
+| 步驟（#375 1.1） | 門 | 商人（本批） |
+|---|---|---|
+| A. 找目標 | `FindInteraction`（Match 的 `JudgeInteractions` 與 Client 的 `FocusInteraction` 同一條規則） | **同一個**：商人實體帶 `Interactable`（S1），焦點照舊算 |
+| B. 顯示提示 | `PromptDoors` 寫「[E] 開ける／閉める」 | `PromptMerchants` 寫「[E] 話しかける」；同一個 `InteractionPrompt`、同一個 HUD |
+| C. 按鍵 → 動作 | E 進 `PlayerInput::kPressInteract`；Match 寫 `Interacted`，`OperateDoors`（`authority = true`）改 `DoorState` | E **也照舊**送到 Match（`Interacted` 沒有任何種類讀，無效果）；**動作在 Client 的 Frame**：`OpenTalk` 讀焦點，打開交流頁 |
+| D. 多人判定 | Match 權威、`DoorState` 經網路複製（#375 Q1 (a)） | **不經 Match**：打開頁面與交易都不是權威的狀態變化（#414 第 11.4 節、D5 A）；每個玩家各自的頁、各自的存檔 |
+
+所以「交流」不是門那種權威的交互，而是 Client 的頁面流程；骨架（`Interactable`、焦點、提示、E 鍵）不改，也不為商人加種類 System 到 Match。
+
+**和對話研究 #375、ink Plugin 的關係**：
+
+- #375 的決定（2026-11-26）：台本用 Ink＋inkcpp（Q3）、當 Plugin 接（Q5）、line ID 從第一行起（Q4）；第 4.2 節與第 2.6 節第 4 點推薦「台本只在權威端跑（Match，單機在本地 World），Client 只拿台詞與選項」。ink Plugin（`plugins/ink`，`ink.zh-Hant.md`）已做好，但**產品現在不能選 library_only 的 Plugin**（同頁第 1 節「未解決」），台本的正式管線也還沒有（第 4 節）。
+- **E1 和它不衝突**：本批沒有台本；`greeting.line` 照 Q4 的約定先帶 line ID。
+- **之後接 Ink 時**（另一批，RC-MC3）：交流頁的內容換成台本（台詞、選項）；台本的 EXTERNAL `open_shop()` 由作者的 System 變成同一個 `GamePageRequest(Shop)`（inkcpp `RegisterExternalEvent` 的形）；「さようなら」換成台本的結束。交易頁、資料檔的 `offers`、`GiveOffer` 都不改；台本裡不寫商品、不扣錢、不直接給東西（`-dialogue-not-shop`）。
+- **到時要定的一件事**（不是本批的決策點，先寫明）：#375 推薦「台本在權威端跑」，理由是台本的效果會改 World、要在多人時一致。商人的台本若只做「打開交易頁」，它的效果只在自己的 Client（頁面與存檔，D5 A），在 Client 跑也不會讓兩端不一致；但這是偏離 #375 第 4.2 節的寫法，接 Ink 的那一批要寫明理由、交使用者。台本若之後要改 World（任務旗標、給東西進 World），就照 #375 在權威端跑，「打開交易頁」改成 Match → Client 的通知。
+- **取捨**：使用者原話「可以和商人對話，對方會給一把射釘槍和 120 發彈藥」（`-save-loadout-rules` (2)）、「可以交流，然後打開交易頁」（#423 Q4）。E1 的「交流」只有一句固定的招呼與兩個按鈕，沒有選項分支；有分支的對話等 Ink。
 
 ### 4.5 價錢（D1，照原樣）
 
@@ -224,9 +266,9 @@ C2（本批就接 Ink）才要動建置機制（產品選 library_only Plugin）
 
 - `merchants` 組的讀檔、放置、`sceneDigest`（S1）。
 - 倉庫頁、「身上」↔「倉庫」的搬動（S4）。
-- 對話、Ink；價錢、買、賣、錢。
+- Ink 台本、有選項分支的對話（E1 之下交流頁是固定的一頁）；價錢、買、賣、錢。
 - 安全屋裡顯示裝備（D6 A：第一版不顯示）。
-- 商人的模型、動作（現在畫成盒子）。
+- 商人的模型、動畫（維持盒子，#423 Q4 B）。
 - 任務白板（#414 第 12 節）。
 - 把第一期拿到的東西帶進地圖：第一期沒有這條路（訓練圖不讀存檔、正式地圖在第二期；P13）。
 
@@ -236,16 +278,18 @@ C2（本批就接 Ink）才要動建置機制（產品選 library_only Plugin）
 
 | 場景 | 結果 | 存檔 |
 |---|---|---|
-| 新玩家（沒有存檔檔案）單人進安全屋，看著商人按 E，點「ネイラー一式」 | 提示「[E] 話しかける」→ 商店頁 → 結果行：三件都進身上 | 新建 `save.json`：`carried` 三件 |
-| 同上，多人（三個人在 Match 的共用安全屋） | 每個人各自打開自己的商店頁，各自寫自己的存檔；其他人看不到誰打開了頁（不經 Match） | 各自一次 |
+| 新玩家（沒有存檔檔案）單人進安全屋，看著商人按 E，點「取引する」，再點「ネイラー一式」 | 提示「[E] 話しかける」→ 交流頁（「商人」「手ぶらか。…」）→ 交易頁 → 結果行：三件都進身上 | 新建 `save.json`：`carried` 三件 |
+| 同上，多人（三個人在 Match 的共用安全屋） | 每個人各自打開自己的交流頁、交易頁，各自寫自己的存檔；其他人看不到誰打開了頁（不經 Match） | 各自一次 |
 | 連拿三次 | 第 2 次 Nailer 進倉庫、子彈進口袋 3、4；第 3 次全部進倉庫 | 每次寫一次 |
 | 身上有不認得的物品佔著 `primary` | Nailer 進倉庫；不認得的那件原樣留著 | 寫一次 |
 | 存檔壞了 | 結果行顯示原因 | 不寫 |
 | 存檔寫失敗（磁碟滿、沒有資料目錄） | 結果行顯示原因 | 檔案還是舊的 |
 | 商人資料檔壞了、或交易列了物品表裡沒有的物品 | 啟動時內容載入失敗，關窗、顯示原因 | — |
-| scene 的商人 id 在商人資料裡沒有 | 商店頁照開、列表空、結果行寫原因 | — |
-| 在商店頁時，所有人都開了門（第一期：回大廳） | 照常換場景 | 已拿的已在存檔裡 |
-| 在商店頁時按 Esc 或 E | 回遊戲，滑鼠拿回 | — |
+| scene 的商人 id 在商人資料裡沒有 | 交流頁照開、招呼寫原因；交易頁列表空 | — |
+| 在交流頁或交易頁時，所有人都開了門（第一期：回大廳） | 照常換場景 | 已拿的已在存檔裡 |
+| 在交流頁按「さようなら」或 Esc；在交易頁按 Esc | 回遊戲，滑鼠拿回 | — |
+| 在交易頁按「戻る」 | 回交流頁 | — |
+| 只打開交流頁就離開 | 什麼都沒改 | 不寫 |
 | 從商人拿了東西，再進訓練圖 | 訓練圖不讀存檔（D13 B），空手；存檔不變 | 不變 |
 | 合作或生存的正式地圖（第二期） | 安全屋拿的東西在出發時照上繳帶進去（#404、S2）；本批不碰 | — |
 
@@ -259,33 +303,44 @@ C2（本批就接 Ink）才要動建置機制（產品選 library_only Plugin）
 | `Interactable`、`FindInteraction`、`FocusInteraction`、`PlanPickup`、`PlanInstance` | 遊戲（I2、I1，不改行為） | 只呼叫 |
 | `merchants` 組的讀檔與放置、`sceneDigest` | 遊戲（S1） | 只用 |
 | `PlayerSave`、`RewriteSave`、`SaveText`、`SavePath` | 遊戲（存檔批，不改） | 只呼叫 |
-| 商人資料的形狀、`LoadMerchants`、`GiveOffer`、`GamePage::Shop`、商人的圖與提示、按 E 打開 | 遊戲（本批新增） | 規則都在這裡 |
+| 商人資料的形狀、`LoadMerchants`、`GiveOffer`、`GamePage::Talk`／`Shop`、商人的圖與提示、按 E 打開交流頁 | 遊戲（本批新增） | 規則都在這裡 |
 | 出貨的商人與交易（給什麼、幾發） | 遊戲內容（資料） | 程式不留內容的值（P12） |
 
 ---
 
-## 7. 決策點（都已定，列出出處）
+## 7. 決策點
+
+### 7.0 要使用者定的（修訂 2 新增）
+
+| # | 問題 | 選項 | 推薦與理由 |
+|---|---|---|---|
+| **E** | 交流頁的內容從哪來（使用者 #423 Q4：「可以交流，然後打開交易頁」） | **(E1)** 固定的一頁：說話者＋商人資料裡的一句招呼（`greeting`，帶 line ID）＋「取引する」「さようなら」；不接 Ink<br>(E2) 本批就接 Ink：交流頁顯示台本的台詞與選項，台本的 `open_shop()` 打開交易頁 | **(E1)**。機制：交流頁與交易頁的接點是 `GamePageRequest(Shop)` 一個請求（第 4.4 節）；E1 先立好接點與頁面流程，之後 Ink 換掉交流頁的內容時交易頁不改，和 C1（已核准：本批不接 Ink）一致。E2 要先解「產品不能選 library_only 的 Plugin」（`ink.zh-Hant.md` 第 1 節「未解決」，建置機制、Engine 側，要另寫前提與核准）、台本的正式管線（同頁第 4 節）、台本在哪一端跑（#375 推薦權威端；商人的台本在 Client 跑是偏離，第 4.4 節），約多 2～3 天，並推翻 C1。取捨：E1 的「交流」只有一句固定的招呼、沒有選項分支；Q4 說外觀不在這一輪花工夫，E1 在功能上也取最小。證據：#423 Q4（`v8-research-anim-inventory-q1-q5`）；`ink.zh-Hant.md` 第 1、4、5 節；#375 第 2.6 節第 4 點、第 4.2 節、第 6 節 |
+
+### 7.1 已定的（列出出處）
 
 | # | 問題 | 定的內容 | 出處 |
 |---|---|---|---|
-| 入口（原 A） | 商人放在哪裡 | 安全屋 scene 的 NPC（`merchants` 組），按 E 打開商店頁；和門、撿起同一套 `Interactable`；單人與多人的安全屋都能用 | #414 第 5.2 節、第 7.3 節 S3 列；使用者「#414 第一期核准」（`-approve-414-phase1`） |
+| 入口（原 A） | 商人放在哪裡 | 安全屋 scene 的 NPC（`merchants` 組），按 E 打開交流頁，再打開交易頁（#423 Q4）；和門、撿起同一套 `Interactable`；單人與多人的安全屋都能用 | #414 第 5.2 節、第 7.3 節 S3 列；使用者「#414 第一期核准」（`-approve-414-phase1`）；交流這一步：#423 Q4「B，但是可以交流，然後打開交易頁」（`v8-research-anim-inventory-q1-q5`） |
+| 商人的外觀 | 佔位模型、動畫 | 維持盒子，不做佔位模型與動畫 | #423 Q4「B」 |
 | B | 給的東西放「身上」還是「倉庫」 | **B1**：照撿起的放法放進「身上」，放不下的進倉庫 | #414 第 7.3 節 S3 列「B1 照原樣」；同上核准 |
-| C | 要不要接 Ink | **C1**：本批只做商店；「打開商店」是頁面請求 | 同上 |
+| C | 要不要接 Ink | **C1**：本批不接 Ink；「打開商店」是頁面請求（修訂 2：交流頁的內容是 E） | 同上 |
 | D | 價錢放不放進資料檔 | **D1**：不放；之後 `cost`＝物品清單 | 同上 |
 | D5 | 聯機的交易要不要經 Match 權威 | **A**：不經，直接改 Client 存檔 | 使用者 `-safehouse-d5-a` |
 
 **B1 在第一期還成立嗎**：修訂 0 選 B1 的理由是「沒有整備畫面，進倉庫就帶不進場」。第一期有 S4 倉庫頁，B2（一律進倉庫）的代價變小了；但第一期本來就沒有地方帶進去用（P13），兩者的差別只在「倉庫頁打開時東西在哪一欄」。#414 寫明照原樣，本份不重開；第二期正式地圖接上時若要改，改的只是 `GiveOffer` 的一段（RC-MC4）。
 
-### 7.1 本卡照原始碼、命名規範自己判的（隨動工前核准一併核准）
+### 7.2 本卡照原始碼、命名規範自己判的（隨動工前核准一併核准）
 
-- **商店頁是遊戲畫面的一頁**（`GamePage::Shop`），不是新的場景、也不是房間畫面的頁：安全屋是遊戲畫面（H4）；換場景是換 World，安全屋的 World 要留著。
+- **交流頁與交易頁是遊戲畫面的頁**（`GamePage::Talk`、`GamePage::Shop`），不是新的場景、也不是房間畫面的頁：安全屋是遊戲畫面（H4）；換場景是換 World，安全屋的 World 要留著。
 - **打開頁面走 Client 的焦點**（`InteractionFocus`），不走 Match 的 `Interacted`：打開頁面不是權威的狀態變化（#414 第 11.4 節）。E 照舊送到 Match，不另過濾。
-- **商店頁不停單人的 `Solo` World**：安全屋不會受傷；和多人同一個行為。
-- **商人的圖由本批畫**（H3），先用盒子。
-- **scene 的商人 id 對不到資料時不擋載入**：商店頁照開、寫原因；出貨資料由測試對齊（第 4.1 節）。
+- **交流頁、交易頁不停單人的 `Solo` World**：安全屋不會受傷；和多人同一個行為。
+- **商人的圖由本批畫**（H3），盒子（#423 Q4）。
+- **交易頁的「戻る」回交流頁**，Esc 從兩頁都直接回遊戲：照「先交流、再交易」的順序退回一步；Esc 是現有的「離開疊層」鍵（`ReadControls` 的 `escape`）。
+- **交流頁不寫存檔**：只有交易頁的 `pvp.offer` 寫。
+- **scene 的商人 id 對不到資料時不擋載入**：交流頁照開、寫原因；出貨資料由測試對齊（第 4.1 節）。
 - **資料檔的位置與形、一件＝一個實例、出貨的 Nailer 12 發、只有 Client 讀、讀不了＝內容載入失敗、不認得的件佔格但不併疊、放不下進倉庫**：照修訂 0 第 7.1 節，不變。
 - **拿掉房間畫面的商人面板**（`pvp_room.json` 的 `merchant`、`merchant_title`、`merchant_body`，`room` 的 `:306`／`:335`／`:368`、`solo_room` 的 `:925`／`:954`／`:987`）：#414 第 3.4、8 節。任務面板不動。
-- **名字**：`MerchantContent`、`MerchantOffer`、`OfferedItem`、`LoadMerchants`、`GiveOffer`、`GiveResult`、`MerchantSnapshot`、`ShowMerchants`、`PromptMerchants`、`OpenShop`、`ShopVisit`、`EnterShop`、`ShopActions`、`GamePage::Shop`、action `pvp.offer`／`pvp.shop_back`、canvas `shop`、商人 `outfitter`、交易 `nailer_kit`。照 `PromptDoors`、`ShowDoors`、`EnterPaused`、`pvp.*` 的寫法。商人元件的名字照 S1 定的。
+- **名字**：`MerchantContent`、`MerchantOffer`、`OfferedItem`、`LoadMerchants`、`GiveOffer`、`GiveResult`、`MerchantSnapshot`、`ShowMerchants`、`PromptMerchants`、`OpenTalk`、`MerchantVisit`、`EnterTalk`、`TalkActions`、`EnterShop`、`ShopActions`、`GamePage::Talk`／`Shop`、action `pvp.trade`／`pvp.talk_end`／`pvp.offer`／`pvp.shop_back`、canvas `talk`／`shop`、資料欄 `greeting{line, text}`、商人 `outfitter`、交易 `nailer_kit`。照 `PromptDoors`、`ShowDoors`、`EnterPaused`、`pvp.*` 的寫法。商人元件的名字照 S1 定的。
 
 ---
 
@@ -296,10 +351,10 @@ C2（本批就接 Ink）才要動建置機制（產品選 library_only Plugin）
 - **DI-MC1 商人只改 Client 的存檔**：不生成實體、不經 Match、不經網路；給的東西進遊戲只走進場清單（S7）。守衛：測試 `[mc-give-*]`（只看存檔）、設計審查。
 - **DI-MC2 收一件物品只有一條規則**：商人與撿起共用 `PlanPickup`。守衛：`[mc-give-merge]`、`[mc-give-slot-kind]`；突變。
 - **DI-MC3 給的東西不消失**：放不下的進倉庫。守衛：`[mc-give-overflow]`、突變。
-- **DI-MC4 打開商店只有一個請求**：E（之後的台本）都發 `GamePageRequest(Shop)`；交易內容只在商人資料檔，scene 只指商人 id。守衛：設計審查。
+- **DI-MC4 打開交易頁只有一個請求**：交流頁的「取引する」（之後的台本）都發 `GamePageRequest(Shop)`；交易頁不知道是誰打開的；交易內容只在商人資料檔，scene 只指商人 id。守衛：設計審查。
 - **RC-MC1**：要防作弊、或錢有真實價值（玩家之間交易）→ 交易搬到 Gateway 後面的服務（伺服器權威），存檔的寫入改由服務回覆。
 - **RC-MC2**：要在正式地圖裡交易（撤離圖的交易點）→ 那時物品在 Match 的記憶體裡（#414 P9），交易要經 Match：NPC 的交互由 Match 判、生成物品，經撤離時的寫回進存檔。
-- **RC-MC3**：要對話 → 接 Ink，台本發同一個頁面請求（第 4.4 節）。
+- **RC-MC3**：要有選項分支的對話 → 接 Ink，台本換掉交流頁的內容、發同一個頁面請求（第 4.4 節）；那一批要定台本在哪一端跑（#375 推薦權威端）。
 - **RC-MC4**：第二期正式地圖接上、玩家要從安全屋帶東西出發時 → 重看 B（給的東西進身上還是倉庫）。
 
 ### 8.2 統合宣告的改寫（核准後本批的 PR 改）
@@ -309,21 +364,21 @@ C2（本批就接 Ink）才要動建置機制（產品選 library_only Plugin）
 **S9 那一列**（第 91 行）：
 
 - 改前：「商人的資料檔（給什麼、價錢）；和對話台本分開（`-dialogue-not-shop`）：對話最多發「打開商店」事件，交易由商店系統做；給的東西照 S7 的一件生成物品實體、插入 `ItemIn`；120 發＝I1 定的同一種子彈物品（`nail_ammo`），疊數照 S2 的 `stack`」｜讀的：「交互、商店 UI、存檔（這局結果寫回時才寫進「身上」）」｜之後擴充：「倉庫、買賣」
-- 改後：「商人的資料檔（`merchants/merchants.json` 列 `merchants/<m>/merchant.json`；每個交易列給的物品，每件＝物品 `id`＋實例狀態，和 S7 的一件去掉格名同形；不放價錢）；商人是**安全屋 scene 的 NPC**（`merchants` 組），按 E 打開商店頁；給的東西**直接寫 Client 存檔**（不經 Match）：照撿起的放法（`PlanPickup`）放進「身上」，放不下的進「倉庫」；不生成物品實體，進遊戲一律經 S7 的進場清單；和對話台本分開（`-dialogue-not-shop`）：「打開商店」是遊戲畫面的頁面請求，台本之後發同一個請求；120 發＝`nail_ammo` 兩盒 60（S2 的 `stack`）」｜讀的：「交互（焦點）、商店頁、存檔（讀改寫）」｜之後擴充：「代價（物品清單）、賣、對話、正式地圖裡的交易（RC-MC2）」
+- 改後：「商人的資料檔（`merchants/merchants.json` 列 `merchants/<m>/merchant.json`；每個交易列給的物品，每件＝物品 `id`＋實例狀態，和 S7 的一件去掉格名同形；不放價錢）；商人是**安全屋 scene 的 NPC**（`merchants` 組），按 E 先交流、再打開交易頁；給的東西**直接寫 Client 存檔**（不經 Match）：照撿起的放法（`PlanPickup`）放進「身上」，放不下的進「倉庫」；不生成物品實體，進遊戲一律經 S7 的進場清單；和對話台本分開（`-dialogue-not-shop`）：「打開交易頁」是遊戲畫面的頁面請求，交流頁的按鈕發它，台本之後發同一個請求；120 發＝`nail_ammo` 兩盒 60（S2 的 `stack`）」｜讀的：「交互（焦點）、交流頁與交易頁、存檔（讀改寫）」｜之後擴充：「代價（物品清單）、賣、對話、正式地圖裡的交易（RC-MC2）」
 - #413 I4 的 S9′（「只把東西放進存檔的最外層或倉庫，保留已有件的 `contents`」）由 I4 卡改；本批後合的話照 S9′ 的字併進來（merge，不 rebase）。
 
 **第 2.2 節商人那一列**（第 132 行）：依賴「I1 的 S2、S3、S7；存檔批（這局結果寫回才進存檔）；交互」→「I1 的 S2、S5、`PlanInstance`；I2 的 `PlanPickup` 與交互的焦點；存檔批的 Client 存檔（`RewriteSave`）；安全屋 S1 的 `merchants` 組」；提供「S9；照 I1 的子彈物品給 120 發」不變；不做「對話台本的內容」→「對話台本、倉庫頁、`merchants` 組的讀檔與放置」；開工「存檔批之後」→「安全屋 S1 之後」。代號「（代號開卡時定）」→ `v8-arch-gyo2-merchant`。
 
 **第 4 節最後一列**（第 189 行）：「商人可重複給、給的東西在這局結果寫回後進存檔」→「商人可重複給、給的東西寫進存檔（身上，放不下進倉庫）、進場時照進場清單生成」。
 
-**第 6 節**（第 230 行）：「商人放在哪張圖、怎麼觸發（NPC 實體、交互、商店 UI）：使用者只定了給什麼，商人批開卡時定」→ 標「已定（#414 第 5.2 節、`-approve-414-phase1`）：安全屋 scene 的 NPC，按 E 打開商店頁」並指向本份。
+**第 6 節**（第 230 行）：「商人放在哪張圖、怎麼觸發（NPC 實體、交互、商店 UI）：使用者只定了給什麼，商人批開卡時定」→ 標「已定（#414 第 5.2 節、`-approve-414-phase1`）：安全屋 scene 的 NPC，按 E 交流、再打開交易頁」並指向本份。
 
 **第 0.1 節**（第 37 行末句）、第 2.1 節末與第 6 節第 234 行的空窗期：空窗期由 #414 的分期與 D13 B 改寫，屬於 T（`-training-no-save`）或主會話的整理；本批不改那幾句。
 
 ### 8.3 其他文件
 
 - 遊戲流程宣告 `games/object_fps_pvp/docs/game-flow-declaration.zh-Hant.md`：3.3 的「商人與任務的『準備中』」拿掉商人（加註「商人在安全屋：`v8-arch-gyo2-merchant`」）；3.7 的頁面表加 `GamePage::Shop`。3.4 的遠征、多人換段由 E1、E2、S2 改，本批不碰。
-- scene 格式 `scene-format.zh-Hant.md`：`merchants` 組的說明由 S1 寫；本批只在它的 `data` 說明加「商人 id 對到 `merchants/merchants.json` 的 `id`；對不到時商店頁寫原因」一句（若 S1 已寫則不加）。
+- scene 格式 `scene-format.zh-Hant.md`：`merchants` 組的說明由 S1 寫；本批只在它的 `data` 說明加「商人 id 對到 `merchants/merchants.json` 的 `id`；對不到時交流頁寫原因」一句（若 S1 已寫則不加）。
 - dev_log：本批完成時同一變更寫。
 
 ---
@@ -335,7 +390,7 @@ v8-arch-gyo2-merchant（S1 合併後開工；一條線、一個 PR：#411 接著
 ├─ 第 0 步 low｜fetch＋merge origin/gyo2（含 #404、T、E1、S1）；逐條對第 1.6 節的 H1～H5、第 1.3 節標「待 #404 合併後確認」的介面
 ├─ 第 1 步 high｜商人資料檔、LoadMerchants、ClientContent 接上；讀檔測試（每種錯誤一案）
 ├─ 第 2 步 high｜GiveOffer（PlanPickup 的轉接、放不下進倉庫）；純函式測試
-├─ 第 3 步 high｜快照的 merchants、ShowMerchants、PromptMerchants、OpenShop；GamePage::Shop、shop canvas、ShopActions、結果行；ClientTests（headless，單人與多人）
+├─ 第 3 步 high｜快照的 merchants、ShowMerchants、PromptMerchants、OpenTalk；GamePage::Talk／Shop、talk／shop canvas、TalkActions、ShopActions、結果行；ClientTests（headless，單人與多人）
 ├─ 第 4 步 medium｜出貨資料、asset_catalog、拿掉房間的商人面板、統合 S9 的改寫（第 8.2 節）、遊戲流程宣告與 scene 格式的註、dev_log；突變（D184）
 └─ 第 5 步 high｜設計審查（Opus／high）；純粹 Code Review（Fable／high）；L1 三平台
 ```
@@ -343,7 +398,7 @@ v8-arch-gyo2-merchant（S1 合併後開工；一條線、一個 PR：#411 接著
 - **上段**（根據）：新的資料格式（商人資料檔）、改 Client 存檔、改已核准的共用形狀（S9）。
 - **模型／檔位**：實作者 Opus／high；審查者（設計審查）Opus／high；純粹 Code Review Fable／high（`pure-code-reviewer`，prompt 只給程式範圍）；檢證者（若有改判定，第 10.3 節）Opus／high。第 0 步的定型工作檔位 low，模型仍是 Opus（上段批次）。和 #414 第 7.3 節 S3 列的「Opus／high；Opus／high；Opus／high；Fable／high」相同。
 - **跑在哪**：建置、測試、突變在本機 Mac（本工作樹）；Linux 主機不用（第 10 節）。
-- **估時**：約 10～13 小時（第 1 步 2～3 h、第 2 步 2～3 h、第 3 步 3～4 h、第 4 步 1.5 h、第 5 步 2 h）。和 #414 的粗估 10～13 h 相同。H3 不成立（S1 已畫商人）時減約 0.5 h。超過 1.5 倍停下回報。
+- **估時**：約 11.5～14.5 小時（第 1 步 2～3 h、第 2 步 2～3 h、第 3 步 4～5 h、第 4 步 1.5 h、第 5 步 2 h）。#414 的粗估 10～13 h 加交流頁（頁、canvas、`greeting` 的讀檔與測試）約 1.5 h。E2 時另多 2～3 天。H3 不成立（S1 已畫商人）時減約 0.5 h。超過 1.5 倍停下回報。
 
 ### 9.1 停止條件
 
@@ -385,9 +440,10 @@ v8-arch-gyo2-merchant（S1 合併後開工；一條線、一個 PR：#411 接著
 | `[mc-give-unknown]` | 存檔裡不認得的件：認得格名的佔格、不併疊；格名不認得的不佔格；兩者原樣留著 |
 | `[mc-save-unreadable]` | 存檔讀不了：不寫（檔案位元組不變）、結果行有原因 |
 | `[mc-focus-prompt]`（ClientTests，headless） | 安全屋裡看著商人：提示「[E] 話しかける」；轉開：提示消失；看著門、地上物品時照舊是它們的提示 |
-| `[mc-shop-solo]`（ClientTests，headless） | 單人安全屋：看著商人按 E → `GamePage::Shop`、`shop` canvas；點交易 → 存檔寫入、結果行；Esc 回 `Playing`；`Solo` World 在商店頁時照常走步 |
+| `[mc-talk-solo]`（ClientTests，headless） | 單人安全屋：看著商人按 E → `GamePage::Talk`、`talk` canvas 有說話者與招呼；「さようなら」、Esc 回 `Playing`；只開交流頁時存檔位元組不變 |
+| `[mc-shop-solo]`（ClientTests，headless） | 單人安全屋：交流頁「取引する」→ `GamePage::Shop`、`shop` canvas；點交易 → 存檔寫入、結果行；「戻る」回 `Talk`；Esc 回 `Playing`；`Solo` World 在兩頁時照常走步 |
 | `[mc-shop-multi]`（ClientTests，headless，本機的 Match 與 Client） | 多人安全屋：同上；Match 收到的 E 沒有改任何權威狀態（`Interacted` 之外沒有變化）；另一個 Client 的存檔不變 |
-| `[mc-shop-unknown-merchant]`（ClientTests） | scene 指的商人不在資料裡：商店頁照開、列表空、結果行有原因 |
+| `[mc-shop-unknown-merchant]`（ClientTests） | scene 指的商人不在資料裡：交流頁照開、招呼有原因；交易頁列表空 |
 
 `[mc-shop-multi]` 若要 network 標籤（本機才跑），照 CI 的規則只在本機跑；L1 由 `[mc-shop-solo]` 與純函式測試擋（第 10.4 節）。
 
@@ -406,11 +462,14 @@ v8-arch-gyo2-merchant（S1 合併後開工；一條線、一個 PR：#411 接著
 | 讀檔收不認得的鍵 | `[mc-load-errors]` |
 | 交易 `id` 重複也收 | `[mc-load-errors]` |
 | 給東西時改了 `record` 或清掉 `entry` | `[mc-give-empty]` |
-| 焦點不是商人也打開商店（`OpenShop` 不看焦點） | `[mc-shop-solo]`、`[mc-focus-prompt]` |
+| 焦點不是商人也打開交流頁（`OpenTalk` 不看焦點） | `[mc-talk-solo]`、`[mc-focus-prompt]` |
+| 按 E 直接進交易頁、跳過交流頁 | `[mc-talk-solo]`、`[mc-shop-solo]` |
+| 交易頁的「戻る」回 `Playing`（不回交流頁） | `[mc-shop-solo]` |
+| 讀檔收空的 `greeting.line` | `[mc-load-errors]` |
 | 提示不看焦點（一直顯示「話しかける」） | `[mc-focus-prompt]` |
-| 商店頁的 Esc 不回 `Playing` | `[mc-shop-solo]` |
+| 交易頁的 Esc 不回 `Playing` | `[mc-shop-solo]` |
 
-約 14 條。`PlanPickup`、`PlanInstance`、`FindInteraction` 本身不改，它們的既有突變不重跑（find 不在改動範圍）。整批的完整重跑照 D184 在 PR 線合併前背景跑一次（本機）。
+約 17 條。`PlanPickup`、`PlanInstance`、`FindInteraction` 本身不改，它們的既有突變不重跑（find 不在改動範圍）。整批的完整重跑照 D184 在 PR 線合併前背景跑一次（本機）。
 
 ### 10.3 判定的變更
 
@@ -421,7 +480,7 @@ v8-arch-gyo2-merchant（S1 合併後開工；一條線、一個 PR：#411 接著
 - **L1 三平台**（linux-x64、windows-x64、macos-arm64）：`cpu|shader` 標籤全過、建置沒有警告。
 - **本機（Mac）**：上面的新測試（含只在本機跑的多人）、突變、`acceptance_macos.sh` 的流程能在單人安全屋拿到東西、存檔重開後還在（headless）。
 - **Linux 主機**：本批不用（商人不進權威的 World，核心 PvP 的結果不變）。若實作中發現需要，照 `-linux-hold-1202` 停下、等使用者說可以。
-- **使用者實機**（可選）：單人與多人的安全屋各拿一次，看提示、商店頁、結果行；重開遊戲後在 S4 的倉庫頁（若已合併）看到東西。
+- **使用者實機**（可選）：單人與多人的安全屋各拿一次，看提示、交流頁、交易頁、結果行；重開遊戲後在 S4 的倉庫頁（若已合併）看到東西。
 
 ---
 
@@ -440,11 +499,12 @@ v8-arch-gyo2-merchant（S1 合併後開工；一條線、一個 PR：#411 接著
 ## 12. 檢查與核准
 
 - 敵對式檢查：主會話安排（Opus／high，脈絡分離：只給本稿與使用者的原始要求）。
-- 動工前核准：使用者本人；核准的範圍＝第 7.1 節的卡片自判、第 8.2 節統合宣告 S9 的改寫、第 1.6 節的 S1 邊界（尤其 H3：商人的圖歸本批）。
+- 動工前核准：使用者本人；核准的範圍＝第 7.0 節的 E、第 7.2 節的卡片自判、第 8.2 節統合宣告 S9 的改寫、第 1.6 節的 S1 邊界（尤其 H3：商人的圖歸本批）。
 
 ---
 
 ## 修訂紀錄
 
+- **修訂 2**（2026-12-03）：照使用者 #423 Q4「B，但是可以交流，然後打開交易頁」加交流頁：按 E → `GamePage::Talk`（說話者、`greeting`、「取引する」「さようなら」）→ `GamePage::Shop`；商人資料加 `greeting{line, text}`；新決策點 E（推薦 E1：不接 Ink）；第 4.4 節寫明和交互骨架（#375 的四步）、對話研究、ink Plugin 的關係（含之後接 Ink 時「台本在哪一端跑」要定）；商人外觀維持盒子；測試加 `[mc-talk-solo]`、突變 14 → 17；估時 10～13 h → 11.5～14.5 h。
 - **修訂 1**（2026-12-03）：照 #414 第一期（S3）重寫。入口從房間畫面改成安全屋 scene 的 NPC＋按 E 打開 `GamePage::Shop`；原決策點 A 撤掉（由 #414 定）；B1、C1、D1、資料檔、digest 照原樣、改標「已定」；加 D5 A、D6 A；依賴改成 S1；加第 1.6 節 S1 的假設；第 9、10 節照新入口重寫（測試加焦點、商店頁單人與多人、scene 對齊；突變 12 → 14）；估時 11～14 h → 10～13 h；拿掉房間畫面的商人面板。
 - **修訂 0**（2026-12-02）：初稿（入口推薦 A1 房間畫面）。2026-12-02 暫停、不核准（準備階段要重新設計）。全文在 commit `47d599ca`。
