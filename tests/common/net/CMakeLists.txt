@@ -11,7 +11,8 @@ add_executable(gyo_net_tests TestMain.cpp HeaderTests.cpp ConnectionTests.cpp Tr
 # Module depends on the other).
 target_link_libraries(gyo_net_tests PRIVATE GYO::Net GYO::StateMachine doctest::doctest)
 if(MSVC)
-    target_compile_options(gyo_net_tests PRIVATE /W4 /permissive-)
+    # /bigobj: RelationshipReplicationTests.cpp exceeds MSVC's default section limit (C1128).
+    target_compile_options(gyo_net_tests PRIVATE /W4 /permissive- /bigobj)
     target_compile_definitions(gyo_net_tests PRIVATE NOMINMAX)
 else()
     target_compile_options(gyo_net_tests PRIVATE -Wall -Wextra -Wpedantic)
