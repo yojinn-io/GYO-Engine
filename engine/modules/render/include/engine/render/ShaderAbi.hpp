@@ -156,6 +156,11 @@ inline constexpr std::uint32_t kViewAmbientOcclusionTexture = 4;
 [[nodiscard]] constexpr std::uint32_t MaterialSamplers(const std::size_t textures, const bool viewTextures) noexcept {
     return static_cast<std::uint32_t>(textures) + (viewTextures ? kViewTextures : 0);
 }
+// Whether a material's shader declaring this many samplers samples the view's textures (the one reading of the count
+// MaterialMisfit judges by and a backend binds by).
+[[nodiscard]] constexpr bool SamplesViewTextures(const std::uint32_t samplers, const std::size_t textures) noexcept {
+    return samplers == MaterialSamplers(textures, true);
+}
 
 // ---- The lights a lit material reads (render-pipeline declaration 19.3 point 6; Design Invariant RD-17; the C++ side
 // of shaders/Lighting.hlsli). Two fragment storage buffers after the material's sampled textures (SDL_GPU puts storage
@@ -187,7 +192,7 @@ inline constexpr std::uint32_t kMaxCascadesPerLight = GYO_MAX_CASCADES_PER_LIGHT
                                                    const bool linear) noexcept {
     if (shader.storageTextures != 0) return "the shader declares storage textures (a material has none)";
     if (!LightingStorageBuffersAccepted(shader.storageBuffers)) return "the shader declares storage buffers other than the lights' (none, the view's, or it and the point lights)";
-    const bool viewTextures = shader.samplers == MaterialSamplers(textures, true);
+    const bool viewTextures = SamplesViewTextures(shader.samplers, textures);
     if (shader.samplers != MaterialSamplers(textures, false) && !viewTextures) {
         return "the shader samples another number of textures than the material has (with the view's five or not)";
     }
@@ -272,16 +277,19 @@ static_assert(sizeof(GpuPointLight) == 64);
         g.colour[0] = d.colour.x;
         g.colour[1] = d.colour.y;
         g.colour[2] = d.colour.z;
-        g.shadowBiases[0] = d.depthBias;
-        g.shadowBiases[1] = d.normalBias;
-        g.shadowBiases[2] = d.overlapProportion;
-        const std::size_t cascades = d.cascades.size() < kMaxCascadesPerLight ? d.cascades.size() : kMaxCascadesPerLight;
-        g.shadow[0] = cascades > 0 ? d.firstLayer : -1;
+        g.shadow[0] = -1;
+        if (!d.shadow) continue;
+        const ViewDirectionalShadow& shadow = *d.shadow;
+        g.shadowBiases[0] = shadow.depthBias;
+        g.shadowBiases[1] = shadow.normalBias;
+        g.shadowBiases[2] = shadow.overlapProportion;
+        const std::size_t cascades = shadow.cascades.size() < kMaxCascadesPerLight ? shadow.cascades.size() : kMaxCascadesPerLight;
+        g.shadow[0] = cascades > 0 ? static_cast<std::int32_t>(shadow.firstLayer) : -1;
         g.shadow[1] = static_cast<std::int32_t>(cascades);
         for (std::size_t c = 0; c < cascades; ++c) {
-            for (std::size_t v = 0; v < 16; ++v) g.cascades[c].clipFromWorld[v] = d.cascades[c].clipFromWorld.values[v];
-            g.cascades[c].texelSizeFarBound[0] = d.cascades[c].texelSize;
-            g.cascades[c].texelSizeFarBound[1] = d.cascades[c].farBound;
+            for (std::size_t v = 0; v < 16; ++v) g.cascades[c].clipFromWorld[v] = shadow.cascades[c].clipFromWorld.values[v];
+            g.cascades[c].texelSizeFarBound[0] = shadow.cascades[c].texelSize;
+            g.cascades[c].texelSizeFarBound[1] = shadow.cascades[c].farBound;
         }
     }
     return out;

@@ -47,3 +47,10 @@ Owner：渲染 C 段的任務卡。分支 `claude/gyo2-render-c-f1beec`（從 `g
 
 - 同步時 tar 保留 Mac 的 mtime：建置中途改的標頭，同步後可能比舊的目標檔早，ninja 不重編（第一次因此出現 ODR 不一致的假失敗）。同步後 touch 這次改過的檔。
 - macOS 的 tar 會夾帶 `._*` 與 xattr：用 `COPYFILE_DISABLE=1`、`--no-mac-metadata`、`--no-xattrs`。
+
+## 審查後（2026-12-03）
+
+- 純粹 Code Review（Fable／high，1 blocker、11 should、10 nit）與設計審查（Opus／high，0 blocker、6 should、9 nit、9 處不一致）都由主會話開，範圍 `89e2480a4..998a2b40b`。逐條的處理寫在宣告第 2.10 節。
+- 修完後：容器的警告檢查 New 0；`cpu|shader` 只剩 `build.ci`（容器沒有 `.git`）；`gpu` 16/16。
+- D184 的完整突變（head `998a2b40b`）：render 的 11 個目錄 284/284 killed（`shader_asset` 第一次因容器的 shader 工具位置不同在基準檢查停下，補連結後 20/20）。
+- 審查修正後重跑的突變（改動行上的與殺它的測試被改的）：`shadow_mutations.json` 15/15、`vs-world-box-local` 1/1（find 跟著 `WorldBox` 改呼叫 `Math::Transformed` 改字）、`lighting_mutations.json` 31/31，全 killed；`sh-view-textures-partial`、`sh-copy-layer` 的 find 跟著程式改字，意思不變。

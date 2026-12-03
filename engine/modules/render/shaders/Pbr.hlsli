@@ -122,7 +122,7 @@ PbrSurface PbrSurfaceOf(float3 position, float3 N, float3 V, float3 baseColor, f
     s.F0 = lerp(dielectric, baseColor, metallic);
     s.Fab = PbrFAb(perceptualRoughness, s.NdotV);
     s.shadowNormal = N;
-    s.receivesShadows = false;
+    s.receivesShadows = true;
     s.pixel = float2(0.0f, 0.0f);
     return s;
 }
@@ -164,7 +164,7 @@ float3 PbrLight(PbrSurface s, float occlusion)
     for (uint i = 0; i < view.counts.x; ++i)
     {
         float shadow = 1.0f;
-#ifdef GYO_RENDER_SHADOWS_INCLUDED
+#ifdef GYO_SAMPLES_VIEW_TEXTURES
         // Only the direct light is shadowed (Bevy's, pbr_functions.wesl's apply_pbr_lighting).
         if (s.receivesShadows)
         {
@@ -173,6 +173,7 @@ float3 PbrLight(PbrSurface s, float occlusion)
 #endif
         light += PbrFromDirection(s, view.directional[i].towardLight.xyz) * view.directional[i].colour.rgb * shadow;
     }
+    float3 pointLight = float3(0.0f, 0.0f, 0.0f);
     for (uint j = 0; j < view.counts.y; ++j)
     {
         const GpuPointLight p = pointLights[j];
@@ -187,13 +188,14 @@ float3 PbrLight(PbrSurface s, float occlusion)
         const float attenuation = PbrDistanceAttenuation(distanceSquare, p.positionInverseSquareRange.w);
         // pbr_lighting.wesl:816-820: the cone (a point light's scale 0, offset 1: 1).
         const float cone = saturate(dot(-p.spotDirectionScale.xyz, L) * p.spotDirectionScale.w + p.spotOffset.x);
-        float shadow = 1.0f;
-#ifdef GYO_RENDER_SHADOWS_INCLUDED
-        shadow = PointShadow(-L);
-#endif
-        light += PbrFromDirection(s, L) * p.colour.rgb * (attenuation * cone * cone * shadow);
+        pointLight += PbrFromDirection(s, L) * p.colour.rgb * (attenuation * cone * cone);
     }
-#ifdef GYO_RENDER_SHADOWS_INCLUDED
+#ifdef GYO_SAMPLES_VIEW_TEXTURES
+    // The point lights' shadows (C2 shadows each light apart; until then one fallback read for them all).
+    pointLight *= PointShadow();
+#endif
+    light += pointLight;
+#ifdef GYO_SAMPLES_VIEW_TEXTURES
     const float3 environment = ViewEnvironmentDiffuse(s.N) * s.diffuseColor + ViewEnvironmentSpecular(reflect(-s.V, s.N)) * PbrEnvBrdfApprox(s.F0, s.Fab);
     return light + PbrAmbient(s, view.ambient.rgb, occlusion * ViewAmbientOcclusion(s.pixel)) + environment;
 #else

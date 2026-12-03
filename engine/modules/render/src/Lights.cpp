@@ -53,24 +53,27 @@ ExtractedLight Punctual(const std::uint64_t entity, const Math::Matrix4& world, 
 
 float Exposure::Scale() const noexcept { return std::exp2(-ev100) / 1.2F; }
 
-CascadeShadowConfig CascadeShadowConfigOf(const CascadeShadowConfigBuilder& builder) {
+std::vector<float> CascadeBoundsOf(const CascadeShadowConfigBuilder& builder) {
     GYO_ASSERT(builder.numCascades > 0 && "a cascade shadow config of no cascades");
     GYO_ASSERT(builder.minimumDistance < builder.firstCascadeFarBound && "a first cascade bound not past the minimum distance");
     GYO_ASSERT(builder.maximumDistance > builder.minimumDistance && "a maximum distance not past the minimum distance");
-    GYO_ASSERT(builder.overlapProportion >= 0.0F && builder.overlapProportion < 1.0F && "an overlap proportion outside [0, 1)");
-    CascadeShadowConfig out;
-    out.overlapProportion = builder.overlapProportion;
-    out.minimumDistance = builder.minimumDistance;
-    if (builder.numCascades == 1) {
-        out.bounds.push_back(builder.maximumDistance);
-        return out;
-    }
+    if (builder.numCascades == 1) return {builder.maximumDistance};
     // calc_cascade_bounds (cascade.rs:41-56): first * (maximum / first)^(i / (n - 1)).
     const float base = builder.maximumDistance / builder.firstCascadeFarBound;
     const float last = static_cast<float>(builder.numCascades - 1);
+    std::vector<float> bounds;
     for (std::uint32_t i = 0; i < builder.numCascades; ++i) {
-        out.bounds.push_back(builder.firstCascadeFarBound * std::pow(base, static_cast<float>(i) / last));
+        bounds.push_back(builder.firstCascadeFarBound * std::pow(base, static_cast<float>(i) / last));
     }
+    return bounds;
+}
+
+CascadeShadowConfig CascadeShadowConfigOf(const CascadeShadowConfigBuilder& builder) {
+    GYO_ASSERT(builder.overlapProportion >= 0.0F && builder.overlapProportion < 1.0F && "an overlap proportion outside [0, 1)");
+    CascadeShadowConfig out;
+    out.bounds = CascadeBoundsOf(builder);
+    out.overlapProportion = builder.overlapProportion;
+    out.minimumDistance = builder.minimumDistance;
     return out;
 }
 
@@ -101,7 +104,7 @@ ExtractedLight ExtractLight(const std::uint64_t entity, const Math::Matrix4& wor
     out.shadowMapsEnabled = light.shadowMapsEnabled;
     out.shadowDepthBias = light.shadowDepthBias;
     out.shadowNormalBias = light.shadowNormalBias;
-    out.cascades = config != nullptr ? *config : CascadeShadowConfigOf();
+    out.cascades = config != nullptr ? *config : CascadeShadowConfig{};
     return out;
 }
 

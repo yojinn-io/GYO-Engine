@@ -30,49 +30,57 @@
 
 namespace GYO::Engine::Render {
 
-// The box around a box's eight corners put through a matrix (an item's world bounds: its Aabb through its
-// GlobalTransform, as visibility's frustum test takes it).
-[[nodiscard]] Math::Aabb BoxThrough(const Math::Matrix4& m, const Math::Aabb& box) noexcept;
-
 // One cascade of one light for one camera (Bevy's Cascade, cascade.rs:182-193): what its layer is drawn with and what
-// a shader takes (view), the light's rotation (world to light space, no translation) and the cascade's box in light
-// space: x and y the projection's square (its centre on whole texels), z from the frustum slice's corner nearest the
-// light to the farthest.
+// a shader takes (view), and the cascade's box in the light's space (CameraShadows::Light::lightFromWorld): x and y the
+// projection's square (its centre on whole texels), z from the frustum slice's corner nearest the light to the
+// farthest.
 struct ShadowCascade final {
     ViewCascade view;
-    Math::Matrix4 lightFromWorld{};
     Math::Aabb box{};
 };
 
+// World to a directional light's space: its right, up and direction as rows (an orthonormal basis, no translation;
+// Bevy takes the light's rotation alone, cascade.rs:221-231).
+[[nodiscard]] Math::Matrix4 LightFromWorld(const ExtractedLight& light) noexcept;
+
 // The cascades of a directional light for a 3D camera: one per bound of the light's config, the first
-// kMaxCascadesPerLight (ShaderAbi.hpp; Bevy's MAX_CASCADES_PER_LIGHT). Cascade i covers the camera's view-space
-// distances from its near bound (the config's minimum distance for the first, (1 - overlap) times the bound before for
-// the others) to its far bound; its frustum slice's corners are the camera's clipFromView taken back at those depths
-// (any projection). Its diameter is the greater of the slice's body and far-face diagonals, rounded up to a whole
-// number; a texel is diameter / mapSize; the projection is orthographic along the light, depth 0 at the box's near
-// face. Empty when the camera is not valid or its projection has no inverse.
+// kMaxCascadesPerLight (ShaderAbi.hpp; Bevy's MAX_CASCADES_PER_LIGHT, which takes the first ones as well). Cascade i
+// covers the camera's view-space distances from its near bound (the config's minimum distance for the first,
+// (1 - overlap) times the bound before for the others) to its far bound; its frustum slice's corners are the camera's
+// clipFromView taken back at those depths (any projection). Its diameter is the greater of the slice's body and
+// far-face diagonals, rounded up to a whole number; a texel is diameter / mapSize; the projection is orthographic
+// along the light, depth 0 at the box's near face. Empty when the camera is not valid or its projection has no
+// inverse.
 [[nodiscard]] std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const ExtractedLight& light, std::uint32_t mapSize);
 
-// Whether an item casts into a cascade: it casts shadows, its blend is Opaque (Bevy lets only depth-writing pipelines
-// cast, bevy_pbr/src/render/light.rs:2552) and it has something to draw; it shares a layer bit with the light; and
-// its world bounds meet the cascade's box with the near face taken away (what stands between the light and the box
-// casts into it too, as Bevy's culling, light.rs:1982-1987; depth clamp draws it at the near face). An item without
-// bounds meets every box. The camera's culling (CulledEntities) is not looked at: what the camera does not see still
-// casts into what it sees.
-[[nodiscard]] bool CastsInto(const Extracted3dItem& item, std::uint32_t lightLayers, const ShadowCascade& cascade) noexcept;
+// Each item's world bounds in a light's space (Math::Transformed through lightFromWorld), in item order; nullopt for an
+// item without bounds. Worked out once per light, for all its cascades.
+[[nodiscard]] std::vector<std::optional<Math::Aabb>> LightSpaceBounds(std::span<const Extracted3dItem> items, const Math::Matrix4& lightFromWorld);
 
-// The depth-only pass drawing one cascade on one layer of target: cleared (its depths clamped, PassDepth), its clipFromWorld the
-// cascade's, its draws the items that cast into it, instanced as Queue3d instances (items with the same retained mesh
-// and cull are one draw; one with geometry of its own a draw of its own), in item order.
-[[nodiscard]] PassDepth ShadowPassFor(std::span<const Extracted3dItem> items, std::uint32_t lightLayers, const ShadowCascade& cascade,
-                                      TextureId target, std::uint32_t layer);
+// Whether an item casts into a cascade: it casts shadows, its blend is Opaque (C declaration 2.3 point 5: the
+// depth-only pass has no fragment stage to drop the clear parts of a blended material, so one would cast a solid
+// shadow) and it has something to draw; it shares a render layer bit with the light; and its bounds in the light's
+// space (lightBounds; nullopt: unbounded, every cascade) meet the cascade's box with the near face taken away (what
+// stands between the light and the box casts into it too, as Bevy's culling, light.rs:1982-1987; it is drawn at the
+// near face, PassDepth's depths being clamped). The camera's culling (CulledEntities) is not looked at: what the
+// camera does not see still casts into what it sees.
+[[nodiscard]] bool CastsInto(const Extracted3dItem& item, std::uint32_t renderLayers, const std::optional<Math::Aabb>& lightBounds,
+                             const ShadowCascade& cascade) noexcept;
+
+// The depth-only pass drawing one cascade on one layer of target: cleared, its clipFromWorld the cascade's, its draws
+// the items that cast into it (lightBounds: LightSpaceBounds of items for the cascade's light), items with the same
+// retained mesh and cull instances of one draw, one with geometry of its own a draw of its own, in item order.
+[[nodiscard]] PassDepth ShadowPassFor(std::span<const Extracted3dItem> items, std::span<const std::optional<Math::Aabb>> lightBounds,
+                                      std::uint32_t renderLayers, const ShadowCascade& cascade, TextureId target, std::uint32_t layer);
 
 // One camera's shadowed directional lights this frame: for each, its index in the camera's ViewLighting::directional
-// (DirectionalLightsFor's order), its layers' cascades, the first of its layers and the values its shader takes.
+// (DirectionalLightsFor's order), its render layers, its space, its cascades (one array layer each, from firstLayer)
+// and the values its shader takes.
 struct CameraShadows final {
     struct Light final {
         std::size_t directional = 0;
-        std::uint32_t layers = 0;
+        std::uint32_t renderLayers = 1;
+        Math::Matrix4 lightFromWorld{};
         std::vector<ShadowCascade> cascades;
         std::uint32_t firstLayer = 0;
         float depthBias = 0.0F;
@@ -80,8 +88,8 @@ struct CameraShadows final {
         float overlapProportion = 0.0F;
     };
     std::vector<Light> lights;
-    // The layers its lights take, from 0.
-    std::uint32_t layers = 0;
+    // The array layers its lights take, from 0.
+    std::uint32_t arrayLayers = 0;
 };
 
 // The layers of a camera's shadowed directional lights (C declaration 2.3 point 4): each light whose shadow maps are
@@ -92,14 +100,14 @@ struct CameraShadows final {
 [[nodiscard]] CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& lights);
 static_assert(ShaderAbi::kMaxDirectionalLights * ShaderAbi::kMaxCascadesPerLight <= kMaxTargetLayers);
 
-// A camera's lighting (LightsFor's) with its shadows: each planned light's cascades, first layer and biases (the normal
-// bias times sqrt 2, as Bevy's, light.rs:867) and the shadow array; no shadows when none is planned.
+// A camera's lighting (LightsFor's) with its shadows: each planned light's shadow (its cascades, first layer and
+// biases, the normal bias times sqrt 2 as Bevy's, light.rs:867) and the shadow array; nothing when none is planned. A
+// planned light past the lighting's directional lights is a Programmer Error (the two come from DirectionalLightsFor).
 void ApplyShadows(ViewLighting& lighting, const CameraShadows& shadows, TextureId shadowArray);
 
 // render's Resource in the render World (mesh_render): the directional lights' shadow array (a Depth Array target,
-// keyed by nothing but the frame's need: as many layers as the camera that needs most, each mapSize texels square; made
-// again when either changes, let go when no camera needs it), and this frame's plan of every camera (ExtractedCameras'
-// order).
+// keyed by nothing but the frame's need, as Bevy's: no light keeps a layer from frame to frame), and this frame's plan
+// of every camera (ExtractedCameras' order).
 struct ShadowMaps final {
     std::optional<TextureId> directional;
     std::uint32_t size = 0;
@@ -108,8 +116,9 @@ struct ShadowMaps final {
 };
 inline void HashValue(Kernel::Hasher&, const ShadowMaps&) {}
 
-// The shadow array for this frame's plan (maps.cameras): a target of the layers the plan needs most and size texels
-// square, made (the old one let go) when there is none of that shape; let go when no layer is needed.
+// The shadow array for this frame's plan (maps.cameras): made again (the old one let go) when the plan needs more
+// layers than it has or another size (fewer layers keep it: a camera or a light that comes and goes does not make it
+// again each time); let go when no layer is needed.
 void EnsureShadowArray(ShadowMaps& maps, RenderTextures& textures, std::uint32_t size);
 
 } // namespace GYO::Engine::Render

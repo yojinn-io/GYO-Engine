@@ -173,9 +173,10 @@ struct ShadowCase {
             sun.towardLight = {0.0F, 0.0F, -1.0F};
             sun.colour = {1.5F, 1.5F, 1.5F};
             if (scene.shadowed) {
-                for (const float bound : scene.farBounds) sun.cascades.push_back(R::ViewCascade{PictureClip(), 1.0F, bound});
-                sun.firstLayer = 0;
-                sun.overlapProportion = scene.overlap;
+                R::ViewDirectionalShadow shadow;
+                for (const float bound : scene.farBounds) shadow.cascades.push_back(R::ViewCascade{PictureClip(), 1.0F, bound});
+                shadow.overlapProportion = scene.overlap;
+                sun.shadow = std::move(shadow);
                 pass.lighting.shadows = *array;
             }
             pass.lighting.directional.push_back(sun);
@@ -235,8 +236,8 @@ TEST_CASE("sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; 
     // The first cascade reaches the ground: layer 0's occluder (the right half) shadows it.
     Scene first = two;
     first.farBounds = {0.6F, 100.0F};
-    const Picture near = c.Draw(first);
-    CHECK_MESSAGE((Matches(near, 5, 8, [&](auto x, auto row) { return ambient.At(x, row); }) && Matches(near, 0, 3, [&](auto x, auto row) { return lit.At(x, row); })),
+    const Picture firstPick = c.Draw(first);
+    CHECK_MESSAGE((Matches(firstPick, 5, 8, [&](auto x, auto row) { return ambient.At(x, row); }) && Matches(firstPick, 0, 3, [&](auto x, auto row) { return lit.At(x, row); })),
                   "[gs-cascade-pick] the first cascade whose far bound the depth is short of");
 
     // Past the last cascade: no shadow.

@@ -253,24 +253,25 @@ struct ViewCascade final {
     float farBound = 0.0F;
 };
 
-// A directional light as a view's lighting holds it (Bevy's GpuDirectionalLight, bevy_pbr/src/render/light.rs:210):
-// the unit direction towards the light, and its colour (linear) times its illuminance (lux); and its shadow, when it has
-// one in this view (C declaration 2.3 point 6): its cascades (at most kMaxCascadesPerLight, ShaderAbi.hpp), the layer of
-// the view's shadow array the first one is drawn on (the next ones on the layers after it), its biases (the depth bias
-// in world units towards the light, the normal bias in texels of the cascade, already times sqrt 2 as Bevy's,
-// light.rs:867) and the part of a cascade blended with the next one. No cascades: no shadow (firstLayer -1). Made from
-// its direction and colour alone, a light has no shadow.
-struct ViewDirectionalLight final {
-    ViewDirectionalLight() = default;
-    ViewDirectionalLight(const Math::Vec3 toward, const Math::Vec3 lightColour) : towardLight(toward), colour(lightColour) {}
-
-    Math::Vec3 towardLight{};
-    Math::Vec3 colour{};
+// A directional light's shadow in one view (C declaration 2.3 point 6): its cascades (at most kMaxCascadesPerLight,
+// ShaderAbi.hpp), the layer of the view's shadow array the first one is drawn on (the next ones on the layers after
+// it), its biases (the depth bias in world units towards the light, the normal bias in texels of the cascade, already
+// times sqrt 2 as Bevy's, light.rs:867) and the part of a cascade blended with the next one.
+struct ViewDirectionalShadow final {
     std::vector<ViewCascade> cascades;
-    std::int32_t firstLayer = -1;
+    std::uint32_t firstLayer = 0;
     float depthBias = 0.0F;
     float normalBias = 0.0F;
     float overlapProportion = 0.0F;
+};
+
+// A directional light as a view's lighting holds it (Bevy's GpuDirectionalLight, bevy_pbr/src/render/light.rs:210):
+// the unit direction towards the light, its colour (linear) times its illuminance (lux), and its shadow in this view
+// (nullopt: none).
+struct ViewDirectionalLight final {
+    Math::Vec3 towardLight{};
+    Math::Vec3 colour{};
+    std::optional<ViewDirectionalShadow> shadow;
 };
 
 // A point or spot light as a view's lighting holds it (Bevy's GpuClusteredLight): where it is, its colour (linear)

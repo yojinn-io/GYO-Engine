@@ -170,8 +170,10 @@ struct GPUTarget {
     // What its colours stand for (render's ColourSpaceOf) and whether it samples as linear light (SampledAsLinear).
     R::ColourSpace space = R::ColourSpace::Encoded;
     bool linear = false;
-    // A colour target's own depth for its 3D passes; an Array target's scratch depth (none for another Depth target).
+    // A colour target's own depth for its 3D passes (none for a Depth target).
     Depth depth;
+    // An Array target's scratch depth: what its depth-only passes draw on before the copy into a layer.
+    Depth scratch;
 };
 
 // A sampled texture: a texture's, a target's or the white one.
@@ -381,6 +383,8 @@ struct GPUDevice::State {
     SDL_GPUTexture* noShadows = nullptr;
     SDL_GPUTexture* noPointShadows = nullptr;
     SDL_GPUTexture* noEnvironment = nullptr;
+    // Why the device has no view fallbacks (empty: it has them).
+    std::string viewFallbacksRefused;
     std::unordered_map<std::uint32_t, GPUTexture> textures;
     std::unordered_map<std::uint32_t, GPUTarget> targets;
     // The targets the frame being recorded drew on (until it is handed to the GPU).
@@ -465,6 +469,8 @@ struct GPUDevice::State {
     void ReleaseTarget(GPUTarget& t) {
         if (t.texture != nullptr) SDL_ReleaseGPUTexture(device, t.texture);
         if (t.depth.texture != nullptr) SDL_ReleaseGPUTexture(device, t.depth.texture);
+        if (t.scratch.texture != nullptr) SDL_ReleaseGPUTexture(device, t.scratch.texture);
+        t.scratch = Depth{};
         t.texture = nullptr;
         t.depth = Depth{};
     }
@@ -886,6 +892,7 @@ struct GPUDevice::State {
                 } else if (const auto at = targets.find(release->id.value); at != targets.end()) {
                     if (at->second.texture != nullptr) frame.released.push_back(at->second.texture);
                     if (at->second.depth.texture != nullptr) frame.released.push_back(at->second.depth.texture);
+                    if (at->second.scratch.texture != nullptr) frame.released.push_back(at->second.scratch.texture);
                     targets.erase(at);
                 }
             } else if (const auto* sized = std::get_if<R::TextureTargetSize>(&ask)) {
@@ -1452,10 +1459,85 @@ struct GPUDevice::State {
     // keeps it (or a Depth target has no picture yet), its colour kept as the target is (colour: cleared to
     // transparent black when it is the target's first pass of the frame, as a Pass2D without a clear). vertexBase,
     // indexBase, instanceBase: where the pass's own vertices and indices and its instances are in the frame's buffers.
+    // The view's fallbacks (noShadows, noPointShadows, noEnvironment), each one texel: the shadows' an array of one
+    // layer at far (filled from a cleared 1x1 depth: no 2D array is a depth target, GPUTarget::array), the point
+    // shadows' a cube array of one cube cleared to far, the environment's a black cube. When the device makes any of
+    // them not, none is kept and viewFallbacksRefused says why.
+    void MakeViewFallbacks() {
+        constexpr std::uint32_t kCubeFaces = 6;
+        constexpr std::uint32_t kTexelBytes = 4;
+        std::string error;
+        Depth farDepth;
+        SDL_GPUCommandBuffer* cmd = nullptr;
+        const auto fail = [&](std::string why) {
+            if (cmd != nullptr) SDL_CancelGPUCommandBuffer(cmd);
+            for (SDL_GPUTexture** made : {&noShadows, &noPointShadows, &noEnvironment, &farDepth.texture}) {
+                if (*made != nullptr) SDL_ReleaseGPUTexture(device, *made);
+                *made = nullptr;
+            }
+            viewFallbacksRefused = std::move(why);
+        };
+        noShadows = MakeLayeredTexture(SDL_GPU_TEXTURETYPE_2D_ARRAY, 1, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER, depthFormat, error);
+        noPointShadows = noShadows != nullptr
+                             ? MakeLayeredTexture(SDL_GPU_TEXTURETYPE_CUBE_ARRAY, 1, 1, kCubeFaces, kDepthTargetUsage, depthFormat, error)
+                             : nullptr;
+        noEnvironment = noPointShadows != nullptr ? MakeLayeredTexture(SDL_GPU_TEXTURETYPE_CUBE, 1, 1, kCubeFaces, SDL_GPU_TEXTUREUSAGE_SAMPLER,
+                                                                       SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, error)
+                                                    : nullptr;
+        if (noEnvironment == nullptr || !EnsureDepth(farDepth, R::TargetSize{1, 1}, error)) return fail("the view's fallback textures: " + error);
+        cmd = SDL_AcquireGPUCommandBuffer(device);
+        if (cmd == nullptr) return fail(SDLError("SDL_AcquireGPUCommandBuffer"));
+        for (const auto& [texture, layers] : {std::pair{farDepth.texture, 1U}, std::pair{noPointShadows, kCubeFaces}}) {
+            for (std::uint32_t layer = 0; layer < layers; ++layer) {
+                SDL_GPUDepthStencilTargetInfo clear{};
+                clear.texture = texture;
+                clear.clear_depth = 1.0F;
+                clear.load_op = SDL_GPU_LOADOP_CLEAR;
+                clear.store_op = SDL_GPU_STOREOP_STORE;
+                clear.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+                clear.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+                clear.layer = static_cast<Uint8>(layer);
+                SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, nullptr, 0, &clear));
+            }
+        }
+        if (!EnsureTransfer(kCubeFaces * kTexelBytes, error)) return fail(std::move(error));
+        auto* mapped = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(device, transfer, false));
+        if (mapped == nullptr) return fail(SDLError("SDL_MapGPUTransferBuffer"));
+        std::memset(mapped, 0, kCubeFaces * kTexelBytes);
+        SDL_UnmapGPUTransferBuffer(device, transfer);
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTextureLocation farSource{};
+        farSource.texture = farDepth.texture;
+        SDL_GPUTextureLocation farDestination{};
+        farDestination.texture = noShadows;
+        SDL_CopyGPUTextureToTexture(copy, &farSource, &farDestination, 1, 1, 1, false);
+        for (std::uint32_t face = 0; face < kCubeFaces; ++face) {
+            SDL_GPUTextureTransferInfo faceSource{};
+            faceSource.transfer_buffer = transfer;
+            faceSource.offset = face * kTexelBytes;
+            SDL_GPUTextureRegion faceDestination{};
+            faceDestination.texture = noEnvironment;
+            faceDestination.layer = face;
+            faceDestination.w = 1;
+            faceDestination.h = 1;
+            faceDestination.d = 1;
+            SDL_UploadToGPUTexture(copy, &faceSource, &faceDestination, false);
+        }
+        SDL_EndGPUCopyPass(copy);
+        const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
+        cmd = nullptr;
+        // Released at once: SDL keeps it until the copy that names it is done.
+        SDL_ReleaseGPUTexture(device, farDepth.texture);
+        farDepth.texture = nullptr;
+        if (!submitted) fail(SDLError("SDL_SubmitGPUCommandBuffer"));
+    }
+
     // The view's textures in their order (render's ShaderAbi.hpp, kViewTextures): the pass's shadow array with the
     // comparison sampler, else the fallbacks (no shadow, no point shadow, no environment light, no occlusion). false:
-    // the pass names a shadow array with no GPU texture here, or its own target.
+    // the device has no fallbacks (viewFallbacksRefused), or the pass names a shadow array with no GPU texture here,
+    // or its own target.
     bool AppendViewTextures(const R::ViewLighting& lighting, const R::PassWrites& writes, std::vector<SDL_GPUTextureSamplerBinding>& out) const {
+        if (noShadows == nullptr) return false;
         SDL_GPUTexture* shadows = noShadows;
         if (lighting.shadows) {
             const std::optional<Sampled> array = SampledOf(*lighting.shadows);
@@ -1520,12 +1602,16 @@ struct GPUDevice::State {
                          indexBase, instanceBase, tally);
             return;
         }
+        // SDL_GPU 3.4 makes no 2D array a depth target (SDL_gpu.c:1346-1348): drawn on the scratch depth, copied into
+        // the layer (and, for a pass that keeps the layer's depth, copied out of it first).
         GPUTarget& t = *on.target;
-        if (!EnsureDepth(t.depth, t.size, tally.lastRefusal)) {
+        if (!EnsureDepth(t.scratch, t.size, tally.lastRefusal)) {
             tally.skippedDraws += pass.draws.size();
             return;
         }
-        const auto copyLayer = [&](SDL_GPUTexture* from, const std::uint32_t fromLayer, SDL_GPUTexture* to, const std::uint32_t toLayer, const bool cycle) {
+        // Never cycled: the copies are ordered after the passes before them that read the array (one queue), and a
+        // cycled array would lose the layers not drawn since.
+        const auto copyLayer = [&](SDL_GPUTexture* from, const std::uint32_t fromLayer, SDL_GPUTexture* to, const std::uint32_t toLayer) {
             SDL_GPUTextureLocation source{};
             source.texture = from;
             source.layer = fromLayer;
@@ -1533,14 +1619,13 @@ struct GPUDevice::State {
             destination.texture = to;
             destination.layer = toLayer;
             SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-            SDL_CopyGPUTextureToTexture(copy, &source, &destination, t.size.width, t.size.height, 1, cycle);
+            SDL_CopyGPUTextureToTexture(copy, &source, &destination, t.size.width, t.size.height, 1, false);
             SDL_EndGPUCopyPass(copy);
         };
-        if (!clear) copyLayer(on.texture, pass.layer, t.depth.texture, 0, false);
-        RecordMeshes(cmd, on, writes, nullptr, t.depth.texture, clear, pass, std::span<const R::MeshDraw>(pass.draws), {}, nullptr, nullptr, vertexBase,
-                     indexBase, instanceBase, tally);
-        // Cycled only by its first layer's copy: the frame's later layers go into the texture that copy cycled to.
-        copyLayer(t.depth.texture, 0, on.texture, pass.layer, clear && pass.layer == 0);
+        if (!clear) copyLayer(on.texture, pass.layer, t.scratch.texture, 0);
+        RecordMeshes(cmd, on, writes, nullptr, t.scratch.texture, clear, pass, std::span<const R::MeshDraw>(pass.draws), {}, nullptr, nullptr,
+                     vertexBase, indexBase, instanceBase, tally);
+        copyLayer(t.scratch.texture, 0, on.texture, pass.layer);
     }
 
     // Records the draws of a pass that draws meshes, geometry its viewport, view, own geometry and instances: a 3D
@@ -1663,7 +1748,7 @@ struct GPUDevice::State {
                 bool sampled = true;
                 // The view's textures, when the shader samples them (render's ShaderAbi.hpp, kViewTextures): after the
                 // material's.
-                const bool viewTextures = shader->resources.samplers == Abi::MaterialSamplers(material->textures.size(), true);
+                const bool viewTextures = Abi::SamplesViewTextures(shader->resources.samplers, material->textures.size());
                 for (std::size_t t = 0; t < material->textures.size() && sampled; ++t) {
                     const R::TextureId texture = material->textures[t];
                     const std::optional<Sampled> tex = SampledOf(texture);
@@ -1675,7 +1760,9 @@ struct GPUDevice::State {
                 if (sampled && viewTextures) sampled = AppendViewTextures(*lighting, writes, bindings);
                 if (!sampled) {
                     ++tally.skippedDraws;
-                    tally.lastRefusal = "a material's texture or its view's has no GPU texture, or is its pass's target";
+                    tally.lastRefusal = !viewFallbacksRefused.empty() && viewTextures
+                                            ? viewFallbacksRefused
+                                            : "a material's texture or its view's has no GPU texture, or is its pass's target";
                     continue;
                 }
                 output = MeshColour{shader, on.format, draw.blend};
@@ -1843,35 +1930,9 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     state->white.width = 1;
     state->white.height = 1;
     if (state->white.texture == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::SetupFailed, std::move(error)));
-    // The view's fallbacks (State::noShadows): made here, cleared or filled by the setup's command buffer.
-    // No 2D array is a depth target (GPUTarget::array): the shadows' fallback is filled from a cleared 1x1 depth.
-    state->noShadows = state->MakeLayeredTexture(SDL_GPU_TEXTURETYPE_2D_ARRAY, 1, 1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER, state->depthFormat, error);
-    if (state->noShadows == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::SetupFailed, std::move(error)));
-    Depth farDepth;
-    if (!state->EnsureDepth(farDepth, R::TargetSize{1, 1}, error)) return Err(DeviceFailure::Make(DeviceFailureCode::SetupFailed, std::move(error)));
-    state->noPointShadows = state->MakeLayeredTexture(SDL_GPU_TEXTURETYPE_CUBE_ARRAY, 1, 1, 6, State::kDepthTargetUsage, state->depthFormat, error);
-    if (state->noPointShadows == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::SetupFailed, std::move(error)));
-    state->noEnvironment =
-        state->MakeLayeredTexture(SDL_GPU_TEXTURETYPE_CUBE, 1, 1, 6, SDL_GPU_TEXTUREUSAGE_SAMPLER, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, error);
-    if (state->noEnvironment == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::SetupFailed, std::move(error)));
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(state->device);
     if (cmd == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::SetupFailed, SDLError("SDL_AcquireGPUCommandBuffer")));
-    // The depth fallbacks cleared to far, layer by layer (the shadows' through the 1x1 depth, copied in below).
-    for (const auto& [texture, layers] : {std::pair{farDepth.texture, 1U}, std::pair{state->noPointShadows, 6U}}) {
-        for (std::uint32_t layer = 0; layer < layers; ++layer) {
-            SDL_GPUDepthStencilTargetInfo clear{};
-            clear.texture = texture;
-            clear.clear_depth = 1.0F;
-            clear.load_op = SDL_GPU_LOADOP_CLEAR;
-            clear.store_op = SDL_GPU_STOREOP_STORE;
-            clear.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
-            clear.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-            clear.layer = static_cast<Uint8>(layer);
-            SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, nullptr, 0, &clear));
-        }
-    }
-    // White's 4 bytes, then the black cube's six faces of 4 bytes each.
-    if (!state->EnsureTransfer(4 + 6 * 4, error)) {
+    if (!state->EnsureTransfer(4, error)) {
         SDL_CancelGPUCommandBuffer(cmd);
         return Err(DeviceFailure::Make(DeviceFailureCode::SetupFailed, std::move(error)));
     }
@@ -1881,14 +1942,8 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
         return Err(DeviceFailure::Make(DeviceFailureCode::SetupFailed, SDLError("SDL_MapGPUTransferBuffer")));
     }
     std::memset(mapped, 255, 4);
-    std::memset(mapped + 4, 0, 6 * 4);
     SDL_UnmapGPUTransferBuffer(state->device, state->transfer);
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    SDL_GPUTextureLocation farSource{};
-    farSource.texture = farDepth.texture;
-    SDL_GPUTextureLocation farDestination{};
-    farDestination.texture = state->noShadows;
-    SDL_CopyGPUTextureToTexture(copy, &farSource, &farDestination, 1, 1, 1, false);
     SDL_GPUTextureTransferInfo source{};
     source.transfer_buffer = state->transfer;
     SDL_GPUTextureRegion destination{};
@@ -1897,25 +1952,13 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     destination.h = 1;
     destination.d = 1;
     SDL_UploadToGPUTexture(copy, &source, &destination, false);
-    for (std::uint32_t face = 0; face < 6; ++face) {
-        SDL_GPUTextureTransferInfo faceSource{};
-        faceSource.transfer_buffer = state->transfer;
-        faceSource.offset = 4 + face * 4;
-        SDL_GPUTextureRegion faceDestination{};
-        faceDestination.texture = state->noEnvironment;
-        faceDestination.layer = face;
-        faceDestination.w = 1;
-        faceDestination.h = 1;
-        faceDestination.d = 1;
-        SDL_UploadToGPUTexture(copy, &faceSource, &faceDestination, false);
-    }
     SDL_EndGPUCopyPass(copy);
-    const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
-    // Released at once: SDL keeps it until the copy that names it is done.
-    SDL_ReleaseGPUTexture(state->device, farDepth.texture);
-    if (!submitted) {
+    if (!SDL_SubmitGPUCommandBuffer(cmd)) {
         return Err(DeviceFailure::Make(DeviceFailureCode::SetupFailed, SDLError("SDL_SubmitGPUCommandBuffer")));
     }
+    // The view's fallbacks: a device that cannot make them still draws everything else (a lit draw that samples the
+    // view's textures is then skipped and counted, AppendViewTextures).
+    state->MakeViewFallbacks();
     return std::unique_ptr<GPUDevice>(new GPUDevice(std::move(state)));
 }
 

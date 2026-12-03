@@ -206,8 +206,8 @@
     "判定 L4"
    ],
    "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
-   "find": "    const bool viewTextures = shader.samplers == MaterialSamplers(textures, true);",
-   "replace": "    const bool viewTextures = shader.samplers > MaterialSamplers(textures, false);",
+   "find": "    return samplers == MaterialSamplers(textures, true);",
+   "replace": "    return samplers > MaterialSamplers(textures, false);",
    "target": "gyo_render_tests",
    "cases": "render: the shadows' ABI: the instance's flags; a light's cascades; the view's five textures",
    "expect": "\\[rd\\-abi\\-view\\-partial\\]"
@@ -221,8 +221,8 @@
     "判定 L5"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "copyLayer(t.depth.texture, 0, on.texture, pass.layer, clear && pass.layer == 0);",
-   "replace": "copyLayer(t.depth.texture, 0, on.texture, 0, clear && pass.layer == 0);",
+   "find": "        copyLayer(t.scratch.texture, 0, on.texture, pass.layer);",
+   "replace": "        copyLayer(t.scratch.texture, 0, on.texture, 0);",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; lit beside it; the layer of the cascade the depth falls in",
    "expect": "\\[gs\\-(layer|cascade)"

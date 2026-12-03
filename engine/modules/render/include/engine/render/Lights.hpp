@@ -38,17 +38,6 @@ struct DirectionalLight final {
     float shadowNormalBias = 1.8F;
 };
 
-// On a directional light: how its shadow is cut into cascades along the camera's view (Bevy's CascadeShadowConfig,
-// bevy_light/src/cascade.rs:26-33): each cascade's far bound (view-space distances, nearest first), the part of a
-// cascade's far bound the next cascade starts before (so the two are blended there), and where the first cascade
-// starts. A light without it takes CascadeShadowConfigOf() (Bevy requires the component; here none is the default, as
-// Exposure).
-struct CascadeShadowConfig final {
-    std::vector<float> bounds;
-    float overlapProportion = 0.2F;
-    float minimumDistance = 0.1F;
-};
-
 // What CascadeShadowConfigOf cuts from (Bevy's CascadeShadowConfigBuilder, cascade.rs:61-97, its defaults :136-158,
 // chosen after Unity's, Unreal's and Godot's): numCascades cascades from minimumDistance to maximumDistance, the first
 // ending at firstCascadeFarBound.
@@ -60,15 +49,32 @@ struct CascadeShadowConfigBuilder final {
     float overlapProportion = 0.2F;
 };
 
-// The config a builder cuts (Bevy's build, cascade.rs:99-123): the far bounds grow exponentially from the first to the
-// maximum distance, bound i = first * (maximum / first)^(i / (n - 1)) (calc_cascade_bounds, :41-56); one cascade ends
-// at the maximum distance. No cascades, a first bound not past the minimum distance, a maximum distance not past the
-// minimum or an overlap outside [0, 1) is a Programmer Error (Bevy's assertions).
+// A builder's far bounds: they grow exponentially from the first to the maximum distance, bound i = first * (maximum /
+// first)^(i / (n - 1)) (calc_cascade_bounds, cascade.rs:41-56); one cascade ends at the maximum distance. No cascades,
+// a first bound not past the minimum distance or a maximum distance not past the minimum is a Programmer Error
+// (Bevy's assertions, :99-123).
+[[nodiscard]] std::vector<float> CascadeBoundsOf(const CascadeShadowConfigBuilder& builder);
+
+// On a directional light: how its shadow is cut into cascades along the camera's view (Bevy's CascadeShadowConfig,
+// bevy_light/src/cascade.rs:26-33): each cascade's far bound (view-space distances, nearest first), the part of a
+// cascade's far bound the next cascade starts before (so the two are blended there), and where the first cascade
+// starts. Its default is the default builder's (Bevy's Default, :35-39), and a light without it takes that default
+// (Bevy requires the component; here none is the default, as Exposure). The first kMaxCascadesPerLight bounds are cut
+// (ShaderAbi.hpp; Bevy takes the first MAX_CASCADES_PER_LIGHT as well).
+struct CascadeShadowConfig final {
+    std::vector<float> bounds = CascadeBoundsOf(CascadeShadowConfigBuilder{});
+    float overlapProportion = CascadeShadowConfigBuilder{}.overlapProportion;
+    float minimumDistance = CascadeShadowConfigBuilder{}.minimumDistance;
+};
+
+// The config a builder cuts (Bevy's build): CascadeBoundsOf's bounds, its overlap and minimum distance. An overlap
+// outside [0, 1) is a Programmer Error (Bevy's assertion), as CascadeBoundsOf's are.
 [[nodiscard]] CascadeShadowConfig CascadeShadowConfigOf(const CascadeShadowConfigBuilder& builder = {});
 
 // The source World's Resource: the size in texels of each layer of the directional lights' shadow array (Bevy's
 // DirectionalLightShadowMap, directional_light.rs:193-214, default 2048). A size that is not a power of two is taken
-// up to the next one (as Bevy's, :208-214); none: 2048.
+// up to the next one (as Bevy's, :208-214: a whole cascade diameter over it is a texel a float holds exactly); none:
+// the default.
 struct DirectionalLightShadowMap final {
     std::uint32_t size = 2048;
 };
@@ -196,7 +202,7 @@ struct ExtractedLights final {
 inline void HashValue(Kernel::Hasher&, const ExtractedLights&) {}
 
 // A light of an entity whose GlobalTransform is world, as the render World extracts it; a directional light's cascades
-// are config's (null: CascadeShadowConfigOf()).
+// are config's (null: the default CascadeShadowConfig).
 [[nodiscard]] ExtractedLight ExtractLight(std::uint64_t entity, const Math::Matrix4& world, const DirectionalLight& light, std::uint32_t layers,
                                           const CascadeShadowConfig* config = nullptr);
 [[nodiscard]] ExtractedLight ExtractLight(std::uint64_t entity, const Math::Matrix4& world, const PointLight& light, std::uint32_t layers);

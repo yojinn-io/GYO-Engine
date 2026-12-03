@@ -35,8 +35,8 @@
     "big-map-declaration K1"
    ],
    "file": "engine/modules/visibility/src/Visibility.cpp",
-   "find": "    return {low, high};",
-   "replace": "    return local;",
+   "find": "{ return Math::Transformed(local, world); }",
+   "replace": "{ static_cast<void>(world); return local; }",
    "target": "gyo_render_tests",
    "cases": "visibility: the box is placed*",
    "expect": "\\[vs-world-box\\]"

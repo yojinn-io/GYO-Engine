@@ -116,11 +116,12 @@ float DirectionalShadow(GpuView view, uint i, float3 position, float3 normal)
     return shadow;
 }
 
-// A point light's shadow towards fromLight (C2 gives each point light its layer and depth; until then the reference is
-// the near plane, which no stored depth is nearer than: lit).
-float PointShadow(float3 fromLight)
+// The point lights' shadow while none is drawn (C2 replaces it with each light's own, from its layer and depth): the
+// reference is the near plane, which no stored depth is nearer than, so it is lit. One read keeps slot 1 declared
+// (the ABI's five, ViewTextures.hlsli).
+float PointShadow()
 {
-    return viewPointShadows.SampleCmpLevelZero(viewPointShadowsSampler, float4(fromLight, 0.0f), 0.0f);
+    return viewPointShadows.SampleCmpLevelZero(viewPointShadowsSampler, float4(0.0f, 0.0f, 1.0f, 0.0f), 0.0f);
 }
 
 // The ambient occlusion at a pixel of the view's target (C4; the fallback, one white texel, occludes nothing).

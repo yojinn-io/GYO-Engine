@@ -1,5 +1,8 @@
 #ifndef GYO_RENDER_VIEW_TEXTURES_INCLUDED
 #define GYO_RENDER_VIEW_TEXTURES_INCLUDED
+// The shader samples the view's textures: Pbr.hlsli's PbrLight then shadows and occludes with them (Shadows.hlsli's
+// functions, which such a shader includes before Pbr.hlsli).
+#define GYO_SAMPLES_VIEW_TEXTURES 1
 // The view's textures a lit material samples after its own (C declaration 1.2 point 1; the C++ side is
 // include/engine/render/ShaderAbi.hpp's kViewTextures, Design Invariant RD-4): five textures and samplers at the slots
 // after the material's, then the lights' two buffers. A shader that samples them defines GYO_MATERIAL_TEXTURES (its own

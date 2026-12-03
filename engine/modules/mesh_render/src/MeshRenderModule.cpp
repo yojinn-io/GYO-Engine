@@ -1,8 +1,10 @@
 #include "engine/mesh_render/MeshRenderModule.hpp"
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -28,6 +30,8 @@
 namespace GYO::Engine::MeshRender {
 
 namespace {
+
+constexpr std::string_view kQueue3dPasses = "Queue3dPasses";
 
 using SystemResult = Base::Result<void, Kernel::KernelError>;
 
@@ -116,7 +120,7 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
         item.cull = material.cull;
         item.castsShadows = notCasters.Get(id) == nullptr;
         item.receivesShadows = notReceivers.Get(id) == nullptr;
-        if (const Render::Aabb* box = bounds.Get(id)) item.worldBounds = Render::BoxThrough(g->matrix, box->local);
+        if (const Render::Aabb* box = bounds.Get(id)) item.worldBounds = Math::Transformed(box->local, g->matrix);
         const std::vector<Math::Matrix4> nodes = NodesOf(*model, poses.Get(id));
         item.world = Render::PlaceMesh(g->matrix, mesh, nodes);
         if (mesh.skin != Model::kNoSkin && mesh.skin < model->skins.size()) {
@@ -194,11 +198,11 @@ SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Ke
     for (const Render::ExtractedCamera& camera : cameras->cameras) shadow.cameras.push_back(Render::PlanShadows(camera, *lights));
     Render::EnsureShadowArray(shadow, textures.Get(), lights->shadowMapSize);
     for (std::size_t i = 0; i < shadow.cameras.size() && i < slots.byCamera.size() && shadow.directional; ++i) {
-        const std::vector<const Render::ExtractedLight*> directional = Render::DirectionalLightsFor(cameras->cameras[i], *lights);
         for (const Render::CameraShadows::Light& light : shadow.cameras[i].lights) {
-            for (std::uint32_t c = 0; c < light.layers; ++c) {
-                slots.byCamera[i][Render::CameraPhase::Prepass].push_back(Render::ShadowPassFor(
-                    items->items, directional[light.directional]->layers, light.cascades[c], *shadow.directional, light.firstLayer + c));
+            const std::vector<std::optional<Math::Aabb>> bounds = Render::LightSpaceBounds(items->items, light.lightFromWorld);
+            for (std::uint32_t c = 0; c < light.cascades.size(); ++c) {
+                slots.byCamera[i][Render::CameraPhase::Prepass].push_back(
+                    Render::ShadowPassFor(items->items, bounds, light.renderLayers, light.cascades[c], *shadow.directional, light.firstLayer + c));
             }
         }
     }
@@ -261,12 +265,12 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount shadowsMount;
     shadowsMount.schedule = options.schedule;
     shadowsMount.stage = options.stage;
-    shadowsMount.before.push_back("Queue3dPasses");
+    shadowsMount.before.push_back(std::string(kQueue3dPasses));
     shadows.mounts.push_back(std::move(shadowsMount));
     r.AddSystem<&QueueShadowPasses>(std::move(shadows));
 
     Kernel::SystemOptions queue;
-    queue.name = "Queue3dPasses";
+    queue.name = std::string(kQueue3dPasses);
     Kernel::Mount queueMount;
     queueMount.schedule = options.schedule;
     queueMount.stage = options.stage;

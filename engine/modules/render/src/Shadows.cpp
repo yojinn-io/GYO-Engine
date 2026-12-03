@@ -4,12 +4,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <limits>
 #include <map>
 #include <numbers>
 #include <optional>
 #include <utility>
 
+#include "engine/base/Assert.hpp"
+#include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/linear/Vec4.hpp"
 #include "engine/render/ShaderAbi.hpp"
 
@@ -34,8 +35,8 @@ std::optional<std::array<Math::Vec3, 4>> CornersAt(const Math::Matrix4& clipFrom
     return out;
 }
 
-// World to light space: the rows are the light's right, up and direction (an orthonormal basis, so its inverse is its
-// transpose; Bevy's light_from_world, cascade.rs:229-231).
+} // namespace
+
 Math::Matrix4 LightFromWorld(const ExtractedLight& light) noexcept {
     Math::Matrix4 m{};
     const std::array<Math::Vec3, 3> rows{light.right, light.up, light.direction};
@@ -47,20 +48,6 @@ Math::Matrix4 LightFromWorld(const ExtractedLight& light) noexcept {
     return m;
 }
 
-} // namespace
-
-Math::Aabb BoxThrough(const Math::Matrix4& m, const Math::Aabb& box) noexcept {
-    Math::Vec3 lo{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
-    Math::Vec3 hi{-lo.x, -lo.y, -lo.z};
-    for (int i = 0; i < 8; ++i) {
-        const Math::Vec3 corner{(i & 1) != 0 ? box.maximum.x : box.minimum.x, (i & 2) != 0 ? box.maximum.y : box.minimum.y,
-                                (i & 4) != 0 ? box.maximum.z : box.minimum.z};
-        const Math::Vec3 p = Math::TransformPoint(m, corner);
-        lo = Math::Vec3{std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
-        hi = Math::Vec3{std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
-    }
-    return Math::Aabb{lo, hi};
-}
 
 std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const ExtractedLight& light, const std::uint32_t mapSize) {
     std::vector<ShadowCascade> out;
@@ -84,13 +71,11 @@ std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Extr
         std::copy(farCorners->begin(), farCorners->end(), corners.begin() + 4);
 
         // calculate_cascade (cascade.rs:264-336).
-        Math::Vec3 lo{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
-        Math::Vec3 hi{-lo.x, -lo.y, -lo.z};
-        for (const Math::Vec3 corner : corners) {
-            const Math::Vec3 p = Math::TransformPoint(lightFromView, corner);
-            lo = Math::Vec3{std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
-            hi = Math::Vec3{std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
-        }
+        const Math::Vec3 firstCorner = Math::TransformPoint(lightFromView, corners[0]);
+        Math::Aabb slice{firstCorner, firstCorner};
+        for (const Math::Vec3 corner : corners) slice = Math::Expand(slice, Math::TransformPoint(lightFromView, corner));
+        const Math::Vec3 lo = slice.minimum;
+        const Math::Vec3 hi = slice.maximum;
         // The greater of the body and far-face diagonals, from the view-space corners, rounded up to a whole number:
         // the same for every view of the slice, so the texel does not change as the camera turns.
         const float diameter = std::ceil(std::max(Math::Length(corners[0] - corners[6]), Math::Length(corners[4] - corners[6])));
@@ -107,7 +92,6 @@ std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Extr
         cascade.view.clipFromWorld = Math::Multiply(clipFromCascade, cascadeFromWorld);
         cascade.view.texelSize = texel;
         cascade.view.farBound = farBound;
-        cascade.lightFromWorld = lightFromWorld;
         const float half = 0.5F * diameter;
         cascade.box = Math::Aabb{Math::Vec3{centre.x - half, centre.y - half, lo.z}, Math::Vec3{centre.x + half, centre.y + half, hi.z}};
         out.push_back(cascade);
@@ -115,18 +99,29 @@ std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Extr
     return out;
 }
 
-bool CastsInto(const Extracted3dItem& item, const std::uint32_t lightLayers, const ShadowCascade& cascade) noexcept {
-    if (!item.castsShadows || item.blend != BlendMode::Opaque || (item.layers & lightLayers) == 0) return false;
+std::vector<std::optional<Math::Aabb>> LightSpaceBounds(const std::span<const Extracted3dItem> items, const Math::Matrix4& lightFromWorld) {
+    std::vector<std::optional<Math::Aabb>> out;
+    out.reserve(items.size());
+    for (const Extracted3dItem& item : items) {
+        out.push_back(item.worldBounds ? std::optional<Math::Aabb>{Math::Transformed(*item.worldBounds, lightFromWorld)} : std::nullopt);
+    }
+    return out;
+}
+
+bool CastsInto(const Extracted3dItem& item, const std::uint32_t renderLayers, const std::optional<Math::Aabb>& lightBounds,
+               const ShadowCascade& cascade) noexcept {
+    if (!item.castsShadows || item.blend != BlendMode::Opaque || (item.layers & renderLayers) == 0) return false;
     if (item.mesh == MeshId{} && item.indices.empty()) return false;
-    if (!item.worldBounds) return true;
-    const Math::Aabb b = BoxThrough(cascade.lightFromWorld, *item.worldBounds);
+    if (!lightBounds) return true;
+    const Math::Aabb& b = *lightBounds;
     const Math::Aabb& c = cascade.box;
     return b.maximum.x >= c.minimum.x && b.minimum.x <= c.maximum.x && b.maximum.y >= c.minimum.y && b.minimum.y <= c.maximum.y &&
            b.minimum.z <= c.maximum.z;
 }
 
-PassDepth ShadowPassFor(const std::span<const Extracted3dItem> items, const std::uint32_t lightLayers, const ShadowCascade& cascade, const TextureId target,
-                        const std::uint32_t layer) {
+PassDepth ShadowPassFor(const std::span<const Extracted3dItem> items, const std::span<const std::optional<Math::Aabb>> lightBounds,
+                        const std::uint32_t renderLayers, const ShadowCascade& cascade, const TextureId target, const std::uint32_t layer) {
+    GYO_ASSERT(lightBounds.size() == items.size() && "an item's light-space bounds for each item");
     PassDepth pass;
     pass.target = target;
     pass.layer = layer;
@@ -138,7 +133,7 @@ PassDepth ShadowPassFor(const std::span<const Extracted3dItem> items, const std:
     std::vector<std::vector<std::size_t>> batches;
     for (std::size_t i = 0; i < items.size(); ++i) {
         const Extracted3dItem& item = items[i];
-        if (!CastsInto(item, lightLayers, cascade)) continue;
+        if (!CastsInto(item, renderLayers, lightBounds[i], cascade)) continue;
         if (item.mesh == MeshId{}) {
             batches.push_back({i});
             continue;
@@ -181,13 +176,14 @@ CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& 
         const auto layers = static_cast<std::uint32_t>(cascades.size());
         CameraShadows::Light planned;
         planned.directional = i;
-        planned.layers = layers;
+        planned.renderLayers = light.layers;
+        planned.lightFromWorld = LightFromWorld(light);
         planned.cascades = std::move(cascades);
-        planned.firstLayer = out.layers;
+        planned.firstLayer = out.arrayLayers;
         planned.depthBias = light.shadowDepthBias;
         planned.normalBias = light.shadowNormalBias * std::numbers::sqrt2_v<float>;
         planned.overlapProportion = light.cascades.overlapProportion;
-        out.layers += layers;
+        out.arrayLayers += layers;
         out.lights.push_back(std::move(planned));
     }
     return out;
@@ -196,24 +192,26 @@ CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& 
 void ApplyShadows(ViewLighting& lighting, const CameraShadows& shadows, const TextureId shadowArray) {
     if (shadows.lights.empty()) return;
     for (const CameraShadows::Light& light : shadows.lights) {
-        if (light.directional >= lighting.directional.size()) continue;
-        ViewDirectionalLight& d = lighting.directional[light.directional];
-        d.cascades.clear();
-        for (const ShadowCascade& cascade : light.cascades) d.cascades.push_back(cascade.view);
-        d.firstLayer = static_cast<std::int32_t>(light.firstLayer);
-        d.depthBias = light.depthBias;
-        d.normalBias = light.normalBias;
-        d.overlapProportion = light.overlapProportion;
+        GYO_ASSERT(light.directional < lighting.directional.size() && "a planned light is one of the view's directional lights");
+        ViewDirectionalShadow shadow;
+        for (const ShadowCascade& cascade : light.cascades) shadow.cascades.push_back(cascade.view);
+        shadow.firstLayer = light.firstLayer;
+        shadow.depthBias = light.depthBias;
+        shadow.normalBias = light.normalBias;
+        shadow.overlapProportion = light.overlapProportion;
+        lighting.directional[light.directional].shadow = std::move(shadow);
     }
     lighting.shadows = shadowArray;
 }
 
 void EnsureShadowArray(ShadowMaps& maps, RenderTextures& textures, const std::uint32_t size) {
     std::uint32_t layers = 0;
-    for (const CameraShadows& camera : maps.cameras) layers = std::max(layers, camera.layers);
-    if (maps.directional && (layers == 0 || layers != maps.layers || size != maps.size)) {
+    for (const CameraShadows& camera : maps.cameras) layers = std::max(layers, camera.arrayLayers);
+    if (maps.directional && (layers == 0 || layers > maps.layers || size != maps.size)) {
         textures.Release(*maps.directional);
         maps.directional.reset();
+        maps.layers = 0;
+        maps.size = 0;
     }
     if (layers > 0 && !maps.directional) {
         RenderTargetDesc desc;
@@ -223,9 +221,9 @@ void EnsureShadowArray(ShadowMaps& maps, RenderTextures& textures, const std::ui
         desc.shape = TargetShape::Array;
         desc.layers = layers;
         maps.directional = textures.CreateTarget(desc);
+        maps.layers = layers;
+        maps.size = size;
     }
-    maps.layers = maps.directional ? layers : 0;
-    maps.size = maps.directional ? size : 0;
 }
 
 } // namespace GYO::Engine::Render

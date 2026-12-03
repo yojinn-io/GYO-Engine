@@ -2,6 +2,7 @@
 
 #include <type_traits>
 
+#include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/math/linear/Vec3d.hpp"
 
@@ -65,5 +66,18 @@ static_assert(std::is_aggregate_v<Aabbd>);
 }
 
 [[nodiscard]] inline bool IsFinite(const Aabb& box) noexcept { return IsFinite(box.minimum) && IsFinite(box.maximum); }
+
+// The box around a box's eight corners put through a matrix (with its translation): a box in an entity's own space
+// seen in the world, or a world box seen from a light.
+[[nodiscard]] inline Aabb Transformed(const Aabb& box, const Matrix4& matrix) noexcept {
+    const Vec3 first = TransformPoint(matrix, box.minimum);
+    Aabb out{first, first};
+    for (int i = 1; i < 8; ++i) {
+        const Vec3 corner{(i & 1) != 0 ? box.maximum.x : box.minimum.x, (i & 2) != 0 ? box.maximum.y : box.minimum.y,
+                          (i & 4) != 0 ? box.maximum.z : box.minimum.z};
+        out = Expand(out, TransformPoint(matrix, corner));
+    }
+    return out;
+}
 
 } // namespace GYO::Engine::Math
