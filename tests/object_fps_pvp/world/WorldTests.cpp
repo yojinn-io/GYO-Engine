@@ -126,12 +126,14 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     REQUIRE(options != nullptr);
     PW::PlayerInput every = Input(0.5F, -0.25F, 1.0F, 0.125F);
     for (const PW::PressKey key : {PW::kPressJump, PW::kPressFire, PW::kPressReload, PW::kPressInteract}) every.Press(key, true);
-    for (const PW::HoldKey key : {PW::kHoldCrouch, PW::kHoldReady}) every.Hold(key, true);
+    for (const PW::HoldKey key : {PW::kHoldCrouch, PW::kHoldReady, PW::kHoldFire}) every.Hold(key, true);
+    every.select = 2;
     PW::PlayerInput held = every;
     REQUIRE(options->held);
     options->held(held);
     CHECK_MESSAGE(held.presses == 0, "[pvp-input-held] a held input has no press (interact too): " << int{held.presses});
     CHECK_MESSAGE(held.holds == every.holds, "[pvp-input-held] a held input keeps its holds: " << int{held.holds});
+    CHECK_MESSAGE(held.select == 0, "[ws-input-held-select] a held input asks for no change of weapons");
     CHECK(held.present == every.present);
     CHECK(held.forward == every.forward);
     std::vector<std::byte> bytes;
@@ -141,7 +143,7 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     PW::PlayerInput read;
     REQUIRE(options->codec.decode(reader, read));
     CHECK_MESSAGE(read == every, "[pvp-input-codec] the codec reads back every key");
-    CHECK(options->codec.version == 3);
+    CHECK(options->codec.version == 4);
 }
 
 TEST_CASE("world: a player without input neither moves nor turns") {

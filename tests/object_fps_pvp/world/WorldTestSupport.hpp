@@ -458,7 +458,9 @@ struct PlayedMatch {
         Run(1);
     }
     K::World& World() { return GameWorld(*product); }
-    K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw = 0.0F) {
+    K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw = 0.0F) { return AddPlayer(feet, yaw, PlayerLoadout()); }
+    // ... entering with the list given (the entry's list: world/Carried.hpp).
+    K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw, const std::vector<PW::CarriedItem>& list) {
         const K::EntityId id = next++;
         PW::PlayerBody body;
         body.feet = feet;
@@ -472,7 +474,7 @@ struct PlayedMatch {
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
-        Equip(World(), id, nextItem);
+        Equip(World(), id, nextItem, list);
         return id;
     }
     void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }
