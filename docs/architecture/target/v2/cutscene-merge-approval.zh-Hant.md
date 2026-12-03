@@ -147,6 +147,53 @@
 | N7 測試手寫逐欄比較、新欄位不會察覺 | 改 | `Segment`、`Marker` 的 defaulted `==` 放回，測試用它；curve 仍逐位元比（math 型別沒有 `==`） |
 | N8 測試 | 改（一部分） | 加：重建播放器後 Skip、速度 0、靜止不標 changed、播完後 seek 再寫。不改：helper 抽取、`SUBCASE` |
 
+### 4.4 寫入閘門：修還是重建（交使用者；第四輪純淨審查後停手）
+
+第四輪（Fable 5.2／high，`9bfe9483f..2ebb4d579 -- engine tests`，報告 `build/evidence/v8-arch-gyo2-cutscene/pure-code-review-2ebb4d579.md`）：blocker 1／should 6／nit 6。B1 又落在「播放器靜止時寫不寫軌」的閘門：連續第四輪。照主會話的停止條件，`world_timeline`、`timeline_model` 的程式停在 `2ebb4d579`，不修，交使用者決定。
+
+**(a) 每一輪 blocker 的根因**
+
+| 輪 | 當時的做法 | 根因 |
+|---|---|---|
+| 1（純淨第一輪 S4，should） | 每幀無條件寫 | 「播完、暫停後要不要放手」被釘死成「永遠持有」，作者不能選 |
+| 2（再審 B1） | `moved`：只在時刻變、跳、換 timeline 的幀寫 | 失效的來源只列了時間；晚到的輸入（model 載完、綁定、元件）永遠寫不進去 |
+| 3（第三輪 B1） | 逐軌備忘 `TimelineWrites`（`Local`，鍵＝實體 id＋軌） | 狀態放在 World 外、鍵會撞、不淘汰（重放同一實體再 Skip，終點不寫） |
+| 4（第四輪 B1） | 播放器的 `settled`：停下後有一幀「沒有 issue」才放手 | 把給作者看的 `issues` 當成重試訊號；任何一條永久的 issue（沒綁定、`UnknownKind`）讓整個播放器永遠在寫，Release 失效 |
+
+共同的根因：每一輪都在逼近同一個前提——**「Release，但重試到全部寫進去才放手」**——卻每次只做了它的一部分（第 2 輪少了重試，第 3 輪狀態放錯地方，第 4 輪粒度與訊號混在一起）。
+
+**(b) 這個前提在兩家都沒有（確認主會話的看法）**
+
+- **Bevy**：只要動畫還在 `active_animations`，`animate_targets` 每幀都寫（`bevy_animation/src/lib.rs:1096-1120`、`:1262-1297`），暫停、播完都一樣，要停只有 `stop()`（`:888-891`）。實體缺元件時回報 `ComponentNotPresent`（`:501`）、下一幀照寫——它的「重試」只是「一直寫」的副作用。＝**全部 Hold**。
+- **Godot**：處理中每個 tick 套用（`scene/animation/animation_mixer.cpp:1026-1033`），暫停或播完就關掉處理（`animation_player.cpp:651-653`、`:363-364`、`:306-310`）；解析不到的軌只發警告、跳過（`animation_mixer.cpp:736`），要等 cache 在結構變化時失效才重解析（`:2404`、`:170`、`:586-599`）。停了之後不會為了晚到的東西再寫。＝**Release、不重試**。
+- 兩家都沒有「停下之後、為了晚到的輸入繼續重試，等全部成功再放手」。這是本線第二輪審查（晚到的 model）之後我自己加上的前提。
+
+**(c) 拿掉這個前提（Hold＝每幀寫；Release＝停下那一幀寫完就不再寫，晚到的輸入不補）會丟掉什麼**
+
+| 測試／行為 | 拿掉之後 |
+|---|---|
+| `TimelineModelTests`「a model that loads after the timeline was skipped to its end is still written at the end」 | 預設 `afterEnd = Release` 時不成立：Skip 時 model 還沒載完，相機停在原地。要嘛作者選 `Hold`，要嘛播放前確保 asset 已載入（見下） |
+| `WorldTimelineTests`「a binding given after the end is written…」 | 不成立（播完才給的綁定不寫）；`NoBinding` 只在寫的幀出現 |
+| `WorldTimelineTests`「a target that gets its component after the end is written; NoTarget lasts until then」 | 不成立 |
+| `WorldTimelineTests`「a binding moved to another entity after the end writes the new entity」 | 可以保留：把「綁定改了」當成結構變化、重寫一次（同 Godot cache 失效），不需要重試 |
+| `WorldTimelineTests`「a player put again on the same entity and skipped writes the end」 | 保留（Skip 那一幀是「動了」，會寫） |
+| issue 碼 `Waiting` | 不再是控制訊號；可以留作診斷或拿掉 |
+| 「靜止而放手的播放器不標 changed」 | 保留，而且不再被別條軌的 issue 破壞（第四輪 B1 消失） |
+
+**預設值要不要改**：
+
+- 拿掉前提後，`afterEnd = Release` 的風險是「asset 還沒載完就播完或被 Skip」。對策有兩種，都不在寫入閘門裡：
+  1. **產品在播放前等 asset 載完**（`TimelineStatus::ready` 之外也看 model 的狀態），或
+  2. **第 7 節第 5 件（S2）選 A**：讓 `TimelineLoader` 宣告片段的 asset 引用，timeline 的 asset 就會等它的依賴都載完才算好（asset 的 `WithDependencies`），播放器在那之前不前進——晚到的 model 這個情況在源頭消失。
+- 若不做上面兩者，預設改成 `afterEnd = Hold`（照 Bevy）可以避開，但過場結束後控制權不會自動交回遊戲，作者要自己移除播放器或改成 `Release`。
+- `whilePaused = Hold` 不受影響（Hold 本來就每幀寫）。
+
+**選項**（交使用者）：
+
+- **A：修**（保留前提，照第四輪審查的建議）：`Memory` 放逐軌的 pending 索引；writer 回傳明確的三態（寫了／不屬於我／之後再試）加上可選的 issue；非動、非持有的幀只對 pending 的軌呼叫；`UnknownKind`、`WrongType` 不進 pending；寫入的決策收成一個狀態 enum 加一個可單測的轉移函式（第四輪 S1）。估 4～6 小時（未量）；寫入閘門會比兩家都複雜。
+- **B：重建成兩家的形**（拿掉前提）：Hold＝每幀寫（Bevy），Release＝停下那一幀寫完就不再寫、晚到的輸入不補（Godot），綁定改了算結構變化、重寫一次。丟掉上表三個測試（改寫成「Release 不補、Hold 會補」），`settled`／`stopped`／`Waiting` 的控制用途拿掉。晚到的 asset 交給 asset 那一層（上面的對策 1 或 2）。估 2～3 小時（未量）。
+- **卡片推薦 B**：兩家成熟實作都是這兩種之一；重試是 asset 載入的問題，該在 asset 那一層解決（S2 A），不該讓寫入閘門承擔。
+
 純淨審查要重審的範圍見第 5 節。
 
 ## 5. 驗證
