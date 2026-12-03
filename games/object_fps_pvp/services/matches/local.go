@@ -19,7 +19,7 @@ import (
 // of [FirstPort, LastPort]; the port is free again when the process ends.
 type Local struct {
 	// Command is the Match executable; Arguments come before the ones Local
-	// adds (--port, --match-id, --capacity, --arena, --saves,
+	// adds (--port, --match-id, --capacity, --expedition, --mode, --saves,
 	// --admission-key-stdin, --idle-seconds, --expect-users,
 	// --player-names-stdin). The key goes to the Match's standard input, in
 	// neither its command line nor its environment; so does the roster of the
@@ -63,7 +63,7 @@ func (l *Local) Start(ctx context.Context, spec Spec) (Running, error) {
 		"--capacity", strconv.Itoa(spec.Capacity),
 		"--admission-key-stdin", "--idle-seconds", strconv.Itoa(idle))
 	if spec.Map != "" {
-		arguments = append(arguments, "--arena", spec.Map)
+		arguments = append(arguments, "--expedition", spec.Map)
 	}
 	if spec.Mode != "" {
 		arguments = append(arguments, "--mode", spec.Mode)

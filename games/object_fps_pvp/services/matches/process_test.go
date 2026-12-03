@@ -23,14 +23,15 @@ func realMatch(t *testing.T) (string, string) {
 	return executable, content
 }
 
-// startWatched starts a Match whose output the test reads line by line.
-func startWatched(t *testing.T, idleSeconds, port int) (Running, <-chan string) {
+// startWatched starts a Match of a room's map and mode whose output the test
+// reads line by line.
+func startWatched(t *testing.T, idleSeconds, port int, mapID, mode string) (Running, <-chan string) {
 	t.Helper()
 	executable, content := realMatch(t)
 	reader, writer := io.Pipe()
 	local := &Local{Command: executable, Arguments: []string{"--content", content}, Advertise: "127.0.0.1",
 		FirstPort: port, LastPort: port, IdleSeconds: idleSeconds, Output: writer}
-	running, err := local.Start(context.Background(), Spec{MatchID: 5, Key: make([]byte, 32), Capacity: 2, Map: "pvp_training_v1"})
+	running, err := local.Start(context.Background(), Spec{MatchID: 5, Key: make([]byte, 32), Capacity: 2, Map: mapID, Mode: mode})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func waitFor(t *testing.T, lines <-chan string, text string, within time.Duratio
 // connect target is handed out before it (declaration D6).
 func TestTheRealMatchListensWithItsKey(t *testing.T) {
 	started := time.Now()
-	running, lines := startWatched(t, 60, 47811)
+	running, lines := startWatched(t, 60, 47811, "pvp_training_v1", "")
 	defer func() {
 		running.Stop()
 		<-running.Ended
@@ -84,7 +85,7 @@ func TestTheRealMatchListensWithItsKey(t *testing.T) {
 }
 
 func TestTheRealMatchEndsWhenNobodyCame(t *testing.T) {
-	running, lines := startWatched(t, 1, 47813)
+	running, lines := startWatched(t, 1, 47813, "pvp_training_v1", "")
 	// Whatever the outcome, no Match is left holding the port.
 	defer func() {
 		running.Stop()
@@ -106,5 +107,36 @@ func TestTheRealMatchRefusesABadKey(t *testing.T) {
 	exit, ok := err.(*exec.ExitError)
 	if !ok || exit.ExitCode() != 2 || !strings.Contains(string(output), "not a hexadecimal key") {
 		t.Fatalf("a bad key: %v\n%s", err, output)
+	}
+}
+
+// The room's map is an expedition (safehouse research #414, E1): the Match
+// plays its first leg, the room's mode on the leg's arena.
+func TestTheRealMatchPlaysTheExpeditionsFirstLeg(t *testing.T) {
+	running, lines := startWatched(t, 60, 47814, "pvp_corners_v1", "core_pvp")
+	defer func() {
+		running.Stop()
+		<-running.Ended
+	}()
+	waitFor(t, lines, "the match plays pvp_corners_v1 (core_pvp, the first leg of pvp_corners_v1)", 20*time.Second)
+}
+
+// An expedition the content does not have, or a room's mode that does not
+// play its first leg: the Match does not start.
+func TestTheRealMatchRefusesAnExpeditionItCannotPlay(t *testing.T) {
+	executable, content := realMatch(t)
+	for _, c := range []struct {
+		arguments []string
+		says      string
+	}{
+		{[]string{"--expedition", "no_such_trip"}, "no installed expedition has the id 'no_such_trip'"},
+		{[]string{"--expedition", "pvp_corners_v1", "--mode", "sandbox"}, "a room of mode 'sandbox' is not offered expedition 'pvp_corners_v1'"},
+	} {
+		command := exec.Command(executable, append([]string{"--content", content, "--port", "47815"}, c.arguments...)...)
+		output, err := command.CombinedOutput()
+		exit, ok := err.(*exec.ExitError)
+		if !ok || exit.ExitCode() != 2 || !strings.Contains(string(output), c.says) {
+			t.Fatalf("[pvp-exp-match-refused] %v: %v\n%s", c.arguments, err, output)
+		}
 	}
 }

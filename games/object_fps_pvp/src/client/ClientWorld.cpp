@@ -1615,7 +1615,7 @@ struct GameOrigin final {
     Screen screen = Screen::MultiGame;
     std::uint64_t room = 0;
     std::string savePath;
-    std::string map;  // the screen's (ScreenChange::map): the single player's room comes back to it
+    std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
     std::optional<N::NetConnectTarget> connect;  // the screen's (ScreenChange::connect): the game again on another arena
     std::shared_ptr<const PW::GameContent> game;  // the arenas and modes this Client has
 };
@@ -1833,7 +1833,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
         // pvp.abort (the loading screen's 中止): no game was played. Single player: back to its room, nothing settled;
         // multiplayer: as an evacuation (the room is left).
         if (action->action == "pvp.abort" && origin->screen == Screen::SoloGame) {
-            request->next = ScreenChange{.screen = Screen::SoloRoom, .status = "中止しました", .map = origin->map};
+            request->next = ScreenChange{.screen = Screen::SoloRoom, .status = "中止しました", .expedition = origin->expedition};
             continue;
         }
         if (action->action != "pvp.evacuate" && action->action != "pvp.abort") continue;
@@ -1873,8 +1873,8 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
             const auto arena = from.game->FindArena(mismatch.matchArena);
             const auto mode = from.game->FindMode(mismatch.matchMode);
             if (arena && mode && from.game->Plays(*mode, *arena)) {
-                request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .map = mismatch.matchArena,
-                                            .mode = mismatch.matchMode};
+                request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = mismatch.matchArena,
+                                            .mode = mismatch.matchMode, .expedition = from.expedition};
                 return {};
             }
         }
@@ -1887,7 +1887,7 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
         return {};
     }
     if (from.screen == Screen::SoloGame) {
-        request->next = ScreenChange{.screen = Screen::SoloRoom, .status = std::move(reason), .map = from.map};
+        request->next = ScreenChange{.screen = Screen::SoloRoom, .status = std::move(reason), .expedition = from.expedition};
         return {};
     }
     // The room is not left: the player is still its member, and may come back to the Match (the room gives a new
@@ -2293,7 +2293,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
 // The arena a game screen plays: the one its change names when this Client has it, else the Client's own.
 std::size_t ArenaOf(const ScreenChange& change, const ClientOptions& options) {
     GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
-    return options.content->game->FindArena(change.map).value_or(options.arena);
+    return options.content->game->FindArena(change.arena).value_or(options.arena);
 }
 
 // The mode a game screen plays: the one its change names when this Client has it, else the Client's own.
@@ -2379,8 +2379,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     const std::size_t mode = ModeOf(change, options);
-    GameOrigin origin{change.screen, change.room, change.screen == Screen::SoloGame ? SoloSavePath(dataDirectory) : std::string(), change.map,
-                      change.connect, options.content->game};
+    GameOrigin origin{change.screen, change.room, change.screen == Screen::SoloGame ? SoloSavePath(dataDirectory) : std::string(),
+                      change.expedition, change.connect, options.content->game};
     const std::uint64_t user = LocalUserOf(change, options);
     const std::size_t played = ArenaOf(change, options);
     setup.Prepare([options, port, origin, user, played, mode](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -2968,17 +2968,21 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         const auto* start = setup.ProductBuffer().Find<ClientStart>();
         GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
         const std::string& directory = start->dataDirectory;
-        // The modes a room offers (the installed modes), each with the installed arenas it plays, by id. Not in the
-        // start screen: the content is loaded there.
+        // The modes a room offers (the installed modes), each with the installed expeditions a room of it can choose
+        // and their first legs. Not in the start screen: the content is loaded there.
         const auto modes = [&options] {
             const world::GameContent& game = *options.content->game;
             std::vector<ModeChoice> list;
             for (std::size_t mode = 0; mode < game.modes.size(); ++mode) {
                 ModeChoice choice{game.modes[mode].id, game.modes[mode].name, {}};
-                for (std::size_t arena = 0; arena < game.arenas.size(); ++arena) {
-                    if (game.Plays(mode, arena)) choice.maps.push_back(game.arenas[arena].id);
+                for (std::size_t expedition = 0; expedition < game.expeditions.size(); ++expedition) {
+                    if (!game.Offers(mode, expedition)) continue;
+                    const PW::GameContent::LegPlay first = game.Leg(expedition, 0, mode);
+                    choice.expeditions.push_back(ExpeditionChoice{game.expeditions[expedition].id, game.expeditions[expedition].name,
+                                                                  game.arenas[first.arena].id, game.modes[first.mode].id});
                 }
-                list.push_back(std::move(choice));
+                // A mode no expedition is offered to is played only in a leg of its own: a room is not made of it.
+                if (!choice.expeditions.empty()) list.push_back(std::move(choice));
             }
             return list;
         };

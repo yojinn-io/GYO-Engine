@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "id": "biome_trial",
+  "name": "biome_trial",
+  "legs": [ { "arena": "biome_trial", "mode": "room" } ],
+  "after_last": "leave"
+}
