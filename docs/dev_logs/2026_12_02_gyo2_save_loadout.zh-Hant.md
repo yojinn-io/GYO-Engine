@@ -26,6 +26,7 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 | 第 3 步 3b（K1） | 9216aff8 | `seat` 表、空座位與保留、`ExpireVacantSeats`、`Depart`、接手等上繳確認、`LeaveMatch`／`LeftMatch` |
 | 第 3 步 3c（K2、K3） | 8f447ab9 | `ResumeMatch`、`entry` 帶過重連與死亡數、主動離開「この対戦を離れる」、`AbandonEntry`、座位的兩行 log |
 | K4 | 本變更（未提交） | 文件同步、四件（實際六件）突變的 find、本紀錄 |
+| 跟上 gyo2（二） | 52bbb907 | merge `origin/gyo2` `49de83e5`（#421 安全屋第一期 E1 遠征、#384 換武器） |
 
 ## 做了什麼
 
@@ -86,6 +87,13 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
   - `pvp-solo-moves-ignored`（build_failed）：gyo2 的 `0cd2b4387` 拿掉 `ready` 後就壞了。
   - 三件都在 `ed2c0512` 修。solo 那件第一次只帶 `present`，在 Mac 上 wrong_failure（停在 `[pvp-solo-started]`），因為 readiness 現在是 `HoldKey::Ready`；改成連 Ready 一起帶後被殺。Linux docker 上 `ed2c0512`：編譯警告 0、ctest 279／279、三件 3／3 被殺。
 - 每批只跑相關突變（D184），所以前兩件要到完整重跑才露出來：改了程式的形狀或檢查，卻沒跑那些 find 不在改動範圍的突變。
+
+### merge gyo2 `49de83e5` 之後（2026-12-03，Mac）
+
+- 衝突 12 檔。存檔服務照本批撤掉（gyo2 的 `--saves`、`MatchSaves`、`SavesTests` 不帶回）；`ScreenChange` 同時有 gyo2 的 `arena`／`expedition` 與本批的 `carried`／`entry`／`deaths`／`resume`，單人房間是「讀檔 → 帶身上的物品進遠征的第一段」；game-flow 宣告的遠征是修訂 10，本批改號為修訂 11；突變的 find 跟著合起來的行改 5 件；`ClientTests` 兩處 `.map` 改 `.arena`。
+- 建置警告 0、ctest（cpu|shader）287／287、`go test ./services/...` 全過。
+- 相關突變 75 件（merge 時改了 find 的、gyo2 新加的、find 落在 gyo2 帶進來的改動裡的）75／75 被殺。log 在主 checkout 的 `build/evidence/gyo-404-merge-gyo2-49de83e5/`。
+- K5 的牽動：Match 改用 `--expedition`（取代 `--arena`），實測的命令照新的寫。
 
 ## 和宣告的偏離
 
