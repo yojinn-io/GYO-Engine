@@ -203,7 +203,7 @@ SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Ke
             const std::vector<Render::ShadowCaster> casters = Render::CastersFor(items->items, light.renderLayers, light.lightFromWorld);
             for (std::uint32_t c = 0; c < light.cascades.size(); ++c) {
                 slots.byCamera[i][Render::CameraPhase::Prepass].push_back(
-                    Render::ShadowPassFor(items->items, casters, light.cascades[c], *shadow.directional, light.firstLayer + c));
+                    Render::ShadowPassFor(casters, light.cascades[c], *shadow.directional, light.firstLayer + c));
             }
         }
     }

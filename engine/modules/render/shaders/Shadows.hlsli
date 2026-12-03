@@ -87,10 +87,6 @@ float DirectionalCascadeShadow(GpuView view, uint i, uint c, float3 position, fl
 // view depth is short of, blended in the overlap with the next; past the last cascade, or no shadow, lit.
 float DirectionalShadow(GpuView view, uint i, float3 position, float3 normal)
 {
-    if (view.directional[i].shadow.x == GYO_NO_SHADOW_LAYER)
-    {
-        return 1.0f;
-    }
     const uint cascades = (uint)view.directional[i].shadow.y;
     const float viewZ = dot(view.viewDepth, float4(position, 1.0f));
     uint c = 0;

@@ -34,7 +34,7 @@ struct GpuDirectionalLight
     // x the depth bias (world units towards the light), y the normal bias (texels, times sqrt 2), z the part of a
     // cascade blended with the next.
     float4 shadowBiases;
-    // x the shadow array's layer of its first cascade (-1: no shadow), y its cascades.
+    // x the shadow array's layer of its first cascade, y its cascades (0: no shadow).
     int4 shadow;
     GpuCascade cascades[GYO_MAX_CASCADES_PER_LIGHT];
 };

@@ -56,7 +56,9 @@ R::ExtractedLight Sun(const std::uint64_t entity = 4, const bool shadows = true)
 }
 
 // A directional light's cascades for a camera (its space and its shadow's config).
-std::vector<R::ShadowCascade> CascadesOf(const R::ExtractedCamera& camera, const R::ExtractedLight& light, const std::uint32_t mapSize = 2048) {
+std::vector<R::ShadowCascade> CascadesOf(const R::ExtractedCamera& camera, const R::ExtractedLight& light,
+                                         const std::uint32_t mapSize = R::DirectionalLightShadowMap{}.size) {
+    REQUIRE(light.shadow.has_value());
     return R::CascadesFor(camera, R::LightFromWorld(light), light.shadow->cascades, mapSize);
 }
 
@@ -104,11 +106,15 @@ TEST_CASE("render: the shadows' defaults are Bevy's") {
 }
 
 TEST_CASE("render: CascadeShadowConfigOf cuts Bevy's exponential bounds; its builder's errors are Programmer Errors") {
-    const R::CascadeShadowConfig config;
+    const R::CascadeShadowConfig config = R::CascadeShadowConfigOf(R::CascadeShadowConfigBuilder{});
     REQUIRE_MESSAGE(config.bounds.size() == 4, "[sh-config-count] four cascades by default");
     CHECK_MESSAGE((Near(config.bounds[0], 10.0F) && Near(config.bounds[1], 24.66F) && Near(config.bounds[2], 60.82F) && Near(config.bounds[3], 150.0F)),
                   "[sh-config-bounds] 10 * 15^(i / 3)");
     CHECK_MESSAGE((config.overlapProportion == 0.2F && config.minimumDistance == 0.1F), "[sh-config-overlap] overlap 0.2 from 0.1");
+    const R::CascadeShadowConfig byDefault;
+    CHECK_MESSAGE((byDefault.bounds == config.bounds && byDefault.overlapProportion == config.overlapProportion &&
+                   byDefault.minimumDistance == config.minimumDistance),
+                  "[sh-config-default] CascadeShadowConfig{} is the default builder's (Bevy's Default)");
     R::CascadeShadowConfigBuilder one;
     one.numCascades = 1;
     const R::CascadeShadowConfig single = R::CascadeShadowConfigOf(one);
@@ -153,7 +159,7 @@ TEST_CASE("render: the shadows' ABI: the instance's flags; a light's cascades; t
     CHECK_MESSAGE((g.directional[0].cascades[0].clipFromWorld[13] == 2.0F && g.directional[0].cascades[0].texelSizeFarBound[0] == 0.5F &&
                    g.directional[0].cascades[1].texelSizeFarBound[1] == 20.0F),
                   "[rd-abi-shadow-cascade] each cascade's matrix (its columns), texel and far bound");
-    CHECK_MESSAGE((g.directional[1].shadow[0] == -1 && g.directional[1].shadow[1] == 0), "[rd-abi-shadow-none] no cascades: no shadow");
+    CHECK_MESSAGE(g.directional[1].shadow[1] == 0, "[rd-abi-shadow-none] no shadow: no cascades");
 
     R::ShaderResourceCounts lit{};
     lit.uniformBuffers = 1;
@@ -292,7 +298,7 @@ TEST_CASE("pipeline3d: a cascade's pass: its layer; cleared; the cascade's view;
     R::Extracted3dItem notCaster = Item(3, {0.0F, -1.0F, 2.0F});
     notCaster.castsShadows = false;
     const std::vector<R::Extracted3dItem> items{Item(1, {0.0F, -1.0F, 5.0F}), Item(2, {1.0F, -1.0F, 5.0F}), notCaster, Item(4, {0.0F, -1.0F, 3.0F}, 8)};
-    const R::PassDepth pass = R::ShadowPassFor(items, R::CastersFor(items, 1, R::LightFromWorld(Sun())), cascade, R::TextureId{42}, 3);
+    const R::PassDepth pass = R::ShadowPassFor(R::CastersFor(items, 1, R::LightFromWorld(Sun())), cascade, R::TextureId{42}, 3);
     CHECK_MESSAGE((pass.target == R::TextureId{42} && pass.layer == 3 && pass.clearDepth && pass.clipFromWorld.values[0] == cascade.view.clipFromWorld.values[0]),
                   "[sh-pass] on its layer, cleared, the cascade's clip from world");
     REQUIRE_MESSAGE(pass.draws.size() == 2, "[sh-pass-draws] one draw per mesh");
@@ -307,7 +313,7 @@ TEST_CASE("pipeline3d: a camera's shadowed lights take layers in turn; the view 
     const R::CameraShadows plan = R::PlanShadows(camera, lights);
     REQUIRE_MESSAGE(plan.lights.size() == 2, "[sh-plan-lights] the two lights with shadows");
     CHECK_MESSAGE((plan.lights[0].directional == 0 && plan.lights[0].firstLayer == 0 && plan.lights[1].directional == 2 && plan.lights[1].firstLayer == 4 &&
-                   plan.arrayLayers == 8),
+                   plan.layersNeeded == 8),
                   "[sh-plan-layers] by the view's directional order, four layers each, from 0");
     R::ExtractedCamera flat = camera;
     flat.is3d = false;
@@ -338,10 +344,10 @@ TEST_CASE("pipeline3d: a camera's shadowed lights take layers in turn; the view 
     CHECK_MESSAGE(maps.directional == first, "[sh-array-kept] kept while the need is the same");
     maps.cameras = {R::CameraShadows{{}, 4}};
     R::EnsureShadowArray(maps, textures, 1024);
-    CHECK_MESSAGE((maps.directional == first && maps.arrayLayers == 8), "[sh-array-fewer] fewer layers keep it");
+    CHECK_MESSAGE((maps.directional == first && maps.allocatedLayers == 8), "[sh-array-fewer] fewer layers keep it");
     maps.cameras = {R::CameraShadows{{}, 12}};
     R::EnsureShadowArray(maps, textures, 1024);
-    CHECK_MESSAGE((maps.directional && *maps.directional != first && textures.FindTarget(first) == nullptr && maps.arrayLayers == 12),
+    CHECK_MESSAGE((maps.directional && *maps.directional != first && textures.FindTarget(first) == nullptr && maps.allocatedLayers == 12),
                   "[sh-array-again] made again for more layers");
     const R::TextureId twelve = *maps.directional;
     R::EnsureShadowArray(maps, textures, 512);

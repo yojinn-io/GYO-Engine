@@ -100,11 +100,10 @@ std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Math
 
 std::vector<ShadowCaster> CastersFor(const std::span<const Extracted3dItem> items, const std::uint32_t renderLayers, const Math::Matrix4& lightFromWorld) {
     std::vector<ShadowCaster> out;
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        const Extracted3dItem& item = items[i];
+    for (const Extracted3dItem& item : items) {
         if (!item.castsShadows || item.blend != BlendMode::Opaque || (item.layers & renderLayers) == 0) continue;
         if (item.mesh == MeshId{} && item.indices.empty()) continue;
-        out.push_back(ShadowCaster{i, item.worldBounds ? std::optional<Math::Aabb>{Math::TransformBox(lightFromWorld, *item.worldBounds)} : std::nullopt});
+        out.push_back(ShadowCaster{&item, item.worldBounds ? std::optional<Math::Aabb>{Math::TransformBox(lightFromWorld, *item.worldBounds)} : std::nullopt});
     }
     return out;
 }
@@ -118,8 +117,7 @@ bool Reaches(const ShadowCaster& caster, const ShadowCascade& cascade) noexcept 
            b.minimum.z <= c.maximum.z;
 }
 
-PassDepth ShadowPassFor(const std::span<const Extracted3dItem> items, const std::span<const ShadowCaster> casters, const ShadowCascade& cascade,
-                        const TextureId target, const std::uint32_t layer) {
+PassDepth ShadowPassFor(const std::span<const ShadowCaster> casters, const ShadowCascade& cascade, const TextureId target, const std::uint32_t layer) {
     PassDepth pass;
     pass.target = target;
     pass.layer = layer;
@@ -128,26 +126,26 @@ PassDepth ShadowPassFor(const std::span<const Extracted3dItem> items, const std:
     // Each draw's items: a bin per retained mesh and cull (the depth-only pass has no material), in the order its first
     // item comes; an item with geometry of its own alone.
     std::map<std::pair<std::uint32_t, CullMode>, std::size_t> bins;
-    std::vector<std::vector<std::size_t>> batches;
+    std::vector<std::vector<const Extracted3dItem*>> batches;
     for (const ShadowCaster& caster : casters) {
+        GYO_ASSERT(caster.item != nullptr && "a caster names its item");
         if (!Reaches(caster, cascade)) continue;
-        const std::size_t i = caster.item;
-        const Extracted3dItem& item = items[i];
+        const Extracted3dItem& item = *caster.item;
         if (item.mesh == MeshId{}) {
-            batches.push_back({i});
+            batches.push_back({&item});
             continue;
         }
         const auto [bin, made] = bins.try_emplace(std::pair{item.mesh.value, item.cull}, batches.size());
         if (made) batches.emplace_back();
-        batches[bin->second].push_back(i);
+        batches[bin->second].push_back(&item);
     }
-    for (const std::vector<std::size_t>& batch : batches) {
-        const Extracted3dItem& first = items[batch.front()];
+    for (const std::vector<const Extracted3dItem*>& batch : batches) {
+        const Extracted3dItem& first = *batch.front();
         MeshDraw draw;
         draw.instanceOffset = static_cast<std::uint32_t>(pass.instances.size());
         draw.instanceCount = static_cast<std::uint32_t>(batch.size());
         draw.cull = first.cull;
-        for (const std::size_t i : batch) pass.instances.push_back(Instance3D{items[i].world, items[i].color, 0});
+        for (const Extracted3dItem* item : batch) pass.instances.push_back(Instance3D{item->world, item->color, 0});
         if (first.mesh != MeshId{}) {
             draw.mesh = first.mesh;
             draw.indexCount = first.indexCount;
@@ -179,11 +177,11 @@ CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& 
         planned.renderLayers = light.layers;
         planned.lightFromWorld = lightFromWorld;
         planned.cascades = std::move(cascades);
-        planned.firstLayer = out.arrayLayers;
+        planned.firstLayer = out.layersNeeded;
         planned.depthBias = light.shadow->depthBias;
         planned.normalBias = light.shadow->normalBias * std::numbers::sqrt2_v<float>;
         planned.overlapProportion = light.shadow->cascades.overlapProportion;
-        out.arrayLayers += cascadeLayers;
+        out.layersNeeded += cascadeLayers;
         out.lights.push_back(std::move(planned));
     }
     return out;
@@ -206,11 +204,11 @@ void ApplyShadows(ViewLighting& lighting, const CameraShadows& shadows, const Te
 
 void EnsureShadowArray(ShadowMaps& maps, RenderTextures& textures, const std::uint32_t size) {
     std::uint32_t needed = 0;
-    for (const CameraShadows& camera : maps.cameras) needed = std::max(needed, camera.arrayLayers);
-    if (maps.directional && (needed == 0 || needed > maps.arrayLayers || size != maps.size)) {
+    for (const CameraShadows& camera : maps.cameras) needed = std::max(needed, camera.layersNeeded);
+    if (maps.directional && (needed == 0 || needed > maps.allocatedLayers || size != maps.size)) {
         textures.Release(*maps.directional);
         maps.directional.reset();
-        maps.arrayLayers = 0;
+        maps.allocatedLayers = 0;
         maps.size = 0;
     }
     if (needed > 0 && !maps.directional) {
@@ -221,7 +219,7 @@ void EnsureShadowArray(ShadowMaps& maps, RenderTextures& textures, const std::ui
         desc.shape = TargetShape::Array;
         desc.layers = needed;
         maps.directional = textures.CreateTarget(desc);
-        maps.arrayLayers = needed;
+        maps.allocatedLayers = needed;
         maps.size = size;
     }
 }

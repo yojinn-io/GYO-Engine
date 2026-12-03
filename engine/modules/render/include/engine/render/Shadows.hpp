@@ -55,9 +55,10 @@ struct ShadowCascade final {
 [[nodiscard]] std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Math::Matrix4& lightFromWorld, const CascadeShadowConfig& config,
                                                    std::uint32_t mapSize);
 
-// An item that casts a light's shadow, and its world bounds in the light's space (nullopt: no bounds, unbounded).
+// An item that casts a light's shadow (one of this frame's items, which outlive it), and its world bounds in the
+// light's space (nullopt: no bounds, unbounded).
 struct ShadowCaster final {
-    std::size_t item = 0;
+    const Extracted3dItem* item = nullptr;
     std::optional<Math::Aabb> lightBounds;
 };
 
@@ -74,10 +75,9 @@ struct ShadowCaster final {
 [[nodiscard]] bool Reaches(const ShadowCaster& caster, const ShadowCascade& cascade) noexcept;
 
 // The depth-only pass drawing one cascade on one layer of target: cleared, its clipFromWorld the cascade's, its draws
-// the casters (CastersFor of items) that reach it, items with the same retained mesh and cull instances of one draw,
-// one with geometry of its own a draw of its own, in item order.
-[[nodiscard]] PassDepth ShadowPassFor(std::span<const Extracted3dItem> items, std::span<const ShadowCaster> casters, const ShadowCascade& cascade,
-                                      TextureId target, std::uint32_t layer);
+// the casters (CastersFor's) that reach it, items with the same retained mesh and cull instances of one draw, one with
+// geometry of its own a draw of its own, in the casters' order.
+[[nodiscard]] PassDepth ShadowPassFor(std::span<const ShadowCaster> casters, const ShadowCascade& cascade, TextureId target, std::uint32_t layer);
 
 // One camera's shadowed directional lights this frame: for each, its index in the camera's ViewLighting::directional
 // (DirectionalLightsFor's order), its render layers, its space, its cascades (one array layer each, from firstLayer)
@@ -95,7 +95,7 @@ struct CameraShadows final {
     };
     std::vector<Light> lights;
     // The array layers its lights take, from 0.
-    std::uint32_t arrayLayers = 0;
+    std::uint32_t layersNeeded = 0;
 };
 
 // The layers of a camera's shadowed directional lights (C declaration 2.3 point 4): each light whose shadow maps are
@@ -117,7 +117,7 @@ void ApplyShadows(ViewLighting& lighting, const CameraShadows& shadows, TextureI
 struct ShadowMaps final {
     std::optional<TextureId> directional;
     std::uint32_t size = 0;
-    std::uint32_t arrayLayers = 0;
+    std::uint32_t allocatedLayers = 0;
     std::vector<CameraShadows> cameras;
 };
 inline void HashValue(Kernel::Hasher&, const ShadowMaps&) {}

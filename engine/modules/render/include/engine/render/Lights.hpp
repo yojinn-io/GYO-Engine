@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <numbers>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "engine/kernel/Hash.hpp"
@@ -63,14 +64,18 @@ struct CascadeShadowConfigBuilder final {
 // (Bevy requires the component; here none is the default, as Exposure). The first kMaxCascadesPerLight bounds are cut
 // (ShaderAbi.hpp; Bevy takes the first MAX_CASCADES_PER_LIGHT as well).
 struct CascadeShadowConfig final {
-    std::vector<float> bounds = CascadeBoundsOf(CascadeShadowConfigBuilder{});
-    float overlapProportion = CascadeShadowConfigBuilder{}.overlapProportion;
-    float minimumDistance = CascadeShadowConfigBuilder{}.minimumDistance;
+    // The default builder's (CascadeShadowConfigOf, the one way a builder becomes a config).
+    CascadeShadowConfig();
+    CascadeShadowConfig(std::vector<float> cascadeBounds, float overlap, float minimum)
+        : bounds(std::move(cascadeBounds)), overlapProportion(overlap), minimumDistance(minimum) {}
+
+    std::vector<float> bounds;
+    float overlapProportion = 0.0F;
+    float minimumDistance = 0.0F;
 };
 
 // The config a builder cuts (Bevy's build): CascadeBoundsOf's bounds, its overlap and minimum distance. An overlap
-// outside [0, 1) is a Programmer Error (Bevy's assertion), as CascadeBoundsOf's are. The default builder's is
-// CascadeShadowConfig{}.
+// outside [0, 1) is a Programmer Error (Bevy's assertion), as CascadeBoundsOf's are.
 [[nodiscard]] CascadeShadowConfig CascadeShadowConfigOf(const CascadeShadowConfigBuilder& builder);
 
 // The source World's Resource: the size in texels of each layer of the directional lights' shadow array (Bevy's

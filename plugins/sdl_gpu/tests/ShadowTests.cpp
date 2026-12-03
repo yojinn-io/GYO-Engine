@@ -220,8 +220,8 @@ TEST_CASE("sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; 
     Scene dark = plain;
     dark.sun = false;
     const Picture ambient = c.Draw(dark);
+    CHECK_MESSAGE(!Device().ViewFallbacksRefused().has_value(), "[gs-fallbacks] the device made the view's fallback textures");
     REQUIRE_MESSAGE(Off(lit.At(6, 4), ambient.At(6, 4)) > 20, "the sun lights the ground well past the tolerance");
-    CHECK_MESSAGE(Device().ViewTexturesRefused().empty(), "[gs-fallbacks] the device made the view's fallback textures");
 
     // Two cascades, each layer its own occluder: the ground (view depth 0.5) is past the first's far bound, so it
     // samples layer 1, whose occluder covers the left half (layer 0's the right). Drawn through the adapter's scratch

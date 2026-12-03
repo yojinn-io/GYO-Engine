@@ -2,7 +2,6 @@
 
 #include <array>
 #include <cstddef>
-#include <span>
 #include <type_traits>
 
 #include "engine/math/linear/Matrix4.hpp"
@@ -70,11 +69,12 @@ static_assert(std::is_aggregate_v<Aabbd>);
 
 [[nodiscard]] inline bool IsFinite(const Aabb& box) noexcept { return IsFinite(box.minimum) && IsFinite(box.maximum); }
 
-// The box around points (none: a box at the origin of no size).
-[[nodiscard]] inline Aabb BoundsOf(const std::span<const Vec3> points) noexcept {
-    if (points.empty()) return {};
-    Aabb out{points.front(), points.front()};
-    for (const Vec3 point : points.subspan(1)) out = Expand(out, point);
+// The box around points (at least one: no box stands for none).
+template <std::size_t N>
+[[nodiscard]] Aabb BoundsOf(const std::array<Vec3, N>& points) noexcept {
+    static_assert(N > 0, "the box around no points");
+    Aabb out{points[0], points[0]};
+    for (std::size_t i = 1; i < N; ++i) out = Expand(out, points[i]);
     return out;
 }
 

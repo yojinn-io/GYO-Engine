@@ -37,7 +37,7 @@ struct Extracted3dItem final {
     // Local to world: the entity's GlobalTransform times the mesh's node (no skin), or the GlobalTransform alone (a
     // skinned mesh's vertices are in model space already).
     Math::Matrix4 world{};
-    std::uint32_t layers = 1;
+    std::uint32_t layers = RenderLayers{}.mask;
     // An index of Extracted3dItems::materials.
     std::uint32_t material = 0;
     Color8 color{255, 255, 255, 255};
