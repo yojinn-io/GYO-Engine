@@ -145,7 +145,7 @@ bool Meets(const Math::Ray& ray, const object_fps_pvp::character::HitShape& shap
 std::optional<PW::PlayerInput> AimBetween(K::World& world, const K::EntityId shooter,
                                           const std::vector<std::vector<object_fps_pvp::character::HitShape>>& hit,
                                           const std::vector<std::vector<object_fps_pvp::character::HitShape>>& clear,
-                                          const float kMargin = 0.01F, const int steps = 8) {
+                                          const float margin = 0.01F, const int steps = 8) {
     const PW::GameRules& rules = *world.Resource<PW::GameRules>();
     PW::PlayerBody body = *world.Get<PW::PlayerBody>(shooter);
     const Math::Vec3 eye = PW::ViewRay(rules, body).origin;
@@ -164,11 +164,11 @@ std::optional<PW::PlayerInput> AimBetween(K::World& world, const K::EntityId sho
             const Math::Ray ray = PW::ViewRay(rules, body);
             bool good = true;
             for (const auto& shapes : hit) {
-                good = good && shapes.front().part == sim::HitPart::Head && Meets(ray, shapes.front(), shapes.front().radius - kMargin);
-                for (std::size_t s = 1; s < shapes.size(); ++s) good = good && !Meets(ray, shapes[s], shapes[s].radius + kMargin);
+                good = good && shapes.front().part == sim::HitPart::Head && Meets(ray, shapes.front(), shapes.front().radius - margin);
+                for (std::size_t s = 1; s < shapes.size(); ++s) good = good && !Meets(ray, shapes[s], shapes[s].radius + margin);
             }
             for (const auto& shapes : clear) {
-                for (const auto& shape : shapes) good = good && !Meets(ray, shape, shape.radius + kMargin);
+                for (const auto& shape : shapes) good = good && !Meets(ray, shape, shape.radius + margin);
             }
             if (good) return input;
         }
@@ -567,63 +567,5 @@ TEST_CASE("world: a Client predicts its own change of weapons and the AK's shots
         CHECK_MESSAGE(other.Get<PW::ActiveItem>(one)->slot == 2U, "[ws-public-active]");
         CHECK_MESSAGE(PW::HeldWeapon(other, one) == ak, "[ws-public-active] the other Client sees the AK in hand");
         CHECK_MESSAGE(other.Get<PW::Magazine>(ak) == nullptr, "[ws-private-magazine]");
-    }
-}
-
-TEST_CASE("world: the other Client poses a player changing weapons on the Match's inputs: its set and its change, each phase") {
-    // What the body's pose reads of the weapon in hand (sim::AnimationInput's holding and the change's four moments, both
-    // ends through HeldChangeOf and HoldingOf), as a World knows it.
-    struct Held {
-        PW::HeldChange change;
-        std::uint32_t holding = 0;
-        bool operator==(const Held&) const = default;
-    };
-    const auto heldIn = [](K::World& world, const K::EntityId player) {
-        Held held;
-        const PW::GameRules& rules = *world.Resource<PW::GameRules>();
-        const K::EntityId item = PW::HeldWeapon(world, player);
-        if (item != 0) held.holding = PW::HoldingOf(rules.items[world.Get<PW::Item>(item)->definition].weapon);
-        if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) held.change = PW::HeldChangeOf(*active, InHand(world, player));
-        return held;
-    };
-    for (const std::string& mode : kModes) {
-        CAPTURE(mode);
-        std::map<std::uint64_t, List> carried;
-        for (std::uint64_t user = 1; user <= 2; ++user) carried[user] = Both();
-        Session session(2, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, ModeOf(mode), {}, carried);
-        session.Frames(90);
-        K::World& match = session.Match();
-        K::World& other = session.Client(1);
-        const K::EntityId one = PlayerOf(match, 1);
-        REQUIRE(one != 0);
-        const float yaw = match.Get<PW::PlayerBody>(one)->yaw;
-        const std::uint64_t hide = Ticks(RulesOf("nailer_v2").hideSeconds);
-        const std::uint64_t draw = Ticks(RulesOf("patchwood_ak").drawSeconds);
-        const auto same = [&](const char* phase) {
-            CAPTURE(phase);
-            const Held atMatch = heldIn(match, one);
-            CHECK_MESSAGE(heldIn(other, one) == atMatch, "[tp-ends-same] the other Client's inputs are the Match's");
-            return atMatch;
-        };
-        const Held before = same("before");
-        CHECK(before.holding == 1U);
-        CHECK(before.change.target == 0U);
-        session.Frame({Selecting(2, yaw)});
-        // The Match takes the select a few steps later (the input's way there): the change begins on its tick.
-        for (int frame = 0; frame < 30 && match.Get<PW::ActiveItem>(one)->target == 0; ++frame) session.Frame({Input(yaw)});
-        REQUIRE(match.Get<PW::ActiveItem>(one)->target == 2U);
-        const std::uint64_t began = match.Get<PW::ActiveItem>(one)->since;
-        // Halfway through putting the Nailer away, halfway through taking the AK out, and once it is out.
-        session.Frames(static_cast<int>(began + hide / 2 - TickOf(match)), {Input(yaw)});
-        const Held hiding = same("putting away");
-        CHECK_MESSAGE(hiding.holding == 1U, "[tp-ends-same] the Nailer's set while it is put away");
-        CHECK(hiding.change.target == 2U);
-        session.Frames(static_cast<int>(began + hide + draw / 2 - TickOf(match)), {Input(yaw)});
-        const Held drawing = same("taking out");
-        CHECK_MESSAGE(drawing.holding == 2U, "[tp-ends-same] the AK's set while it is taken out");
-        CHECK(drawing.change.readyTick == began + hide + draw);
-        session.Frames(static_cast<int>(draw), {Input(yaw)});
-        const Held after = same("after");
-        CHECK(after.holding == 2U);
     }
 }

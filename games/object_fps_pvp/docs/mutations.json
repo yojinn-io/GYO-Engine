@@ -7079,8 +7079,21 @@
    "find": "held != nullptr ? held->change : PW::HeldChange{},",
    "replace": "PW::HeldChange{},",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the other player's head lowers*",
+   "cases": "client: the other player's body is posed as the Match poses it*",
    "expect": "tp-client-lowered"
+  },
+  {
+   "id": "pvp-tp-client-pose-own-set",
+   "what": "a Client poses the other players with the character's own set, not their weapon's",
+   "guards": [
+    "tp-holding-declaration 3.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "PW::HoldingOf(held != nullptr ? std::optional<std::uint32_t>(held->weapon) : std::nullopt));",
+   "replace": "PW::HoldingOf(std::nullopt));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the other player's body is posed as the Match poses it*",
+   "expect": "tp-client-set"
   },
   {
    "id": "pvp-tp-holding-off-by-one",
@@ -7094,6 +7107,19 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match judges a shot on the pose of the set*",
    "expect": "tp-judge-set"
+  },
+  {
+   "id": "pvp-tp-set-shot-seconds-ignored",
+   "what": "a shot plays for the presentation's span, not its set's",
+   "guards": [
+    "tp-holding-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "rules.setShotSeconds.empty() ? rules.shotSeconds : rules.setShotSeconds[input.holding];",
+   "replace": "rules.shotSeconds;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP animation: a shot plays for its set's span*",
+   "expect": "pvp-set-shot-seconds"
   },
   {
    "id": "pvp-tp-lowered-swapped",
@@ -7154,8 +7180,8 @@
     "tp-holding-declaration 3.2"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "    if (clips == nullptr || clips->empty()) clips = &rig.sets.front().roles[At(role)];\n    if (clips->empty()) return nullptr;",
-   "replace": "    if (clips == nullptr) clips = &rig.sets.front().roles[At(role)];\n    if (clips->empty()) return &rig.clips.front();",
+   "find": "    if (clips->empty()) clips = &rig.sets.front().roles[At(role)];\n    if (clips->empty()) return nullptr;",
+   "replace": "    if (clips->empty()) return &rig.clips.front();",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot plays the set's shot clip*",
    "expect": "tp-role-fallback"

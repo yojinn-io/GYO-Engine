@@ -106,11 +106,11 @@ struct CharacterRig final {
 // clip in its set or the character's, one with a magazine without a reload clip; a library the catalog does not name,
 // a clip or node the files name that the models do not have, a retarget refused).
 [[nodiscard]] std::optional<CharacterRig> LoadCharacterRig(const std::string& root, std::string& error,
-                                                           const std::vector<sim::WeaponDefinition>& weapons = {});
+                                                           const std::vector<sim::WeaponDefinition>& weapons);
 
-// The clip a set plays for a role: the set's (sets[holding], a holding past the end the character's), else the
-// character's; pick chooses among several (modulo their count). nullptr: neither has the role (shoot or reload of a
-// set that is the character's own).
+// The clip a set plays for a role: the set's (sets[holding]; holding is a set's index), else the character's; pick
+// chooses among several (modulo their count). nullptr: neither has the role (shoot or reload of a set that is the
+// character's own).
 [[nodiscard]] const Model::AnimationClip* RoleClip(const CharacterRig& rig, std::uint32_t holding, Clip role, std::uint32_t pick = 0);
 
 // The body's local pose for the moment, with the set actions.holding names (RoleClip): the lower body from the

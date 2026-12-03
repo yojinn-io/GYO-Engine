@@ -86,7 +86,7 @@ Owner：「任務卡」第三人稱持握批（GYO2 重建主會話開出，HAND
   - 垂手與穩定姿勢的頭只差約 1.9 cm（頭的半徑 18.4 cm；手槍瞄準和 `Idle_Loop` 的頭位置相近），所以這條用 65×65 的網格、3 mm 的邊距找射線。
 - **Match 與 Client 一致**：
   - 收槍前、收槍中、拔槍中、拔完：Match 與另一個 Client 交給姿勢的輸入（`HeldChangeOf`、`HoldingOf`）逐欄相同（`[tp-ends-same]`）。
-  - 空手 → 撿起射釘槍（`PickupTests`）：兩端都從角色自己的組換成射釘槍的組；另一個 Client 只會看到這兩組其中之一，換了就不會回頭（`[tp-pickup-set]`）。
+  - 空手 → 撿起射釘槍（`PickupTests`）：兩端都從角色自己的組換成射釘槍的組；另一個 Client 只會看到這兩組其中之一，換了就不會回頭（`[tp-pickup-set]`）。宣告寫的「兩端在同一個 tick 換組」沒有直接測（偏離）：Client 顯示的是內插的較早時刻，複製來的 `ActiveItem` 和顯示的 tick 不對齊，這條只斷言不混、不回頭、最後兩端相同。
   - Client 實際的姿勢：對手拔槍時，名字的錨點（取自 Client 合成的頭）降下 > 3 mm，拔完回到原位（< 1 mm）（`[tp-client-lowered]`）。站著不動時 idle 會呼吸，頭本身也會動，所以在 idle 週期的整數倍（整數個 step）同相位比較。
 - **偏離宣告的地方**：
   - 宣告要比 Client 的 `ClientCharacters.shapes` 和 Match 的形狀。`ClientCharacters` 是 `ClientWorld.cpp` 內部的型別，測試拿不到，所以換成上面兩條：輸入相同（宣告的退路），以及錨點跟著垂手動（Client 實際的姿勢）。
@@ -119,12 +119,74 @@ Owner：「任務卡」第三人稱持握批（GYO2 重建主會話開出，HAND
 
 ## 改判定的檢證（第 9.4 節）
 
-（檢證者的結論見下。）
+檢證者 Opus／high（不是實作者，`build/evidence/gyo2-tp-holding/reviews/verifier.md`）：第 9.4 節的每一列、A/B、probe、測試與突變的數字都「成立」；沒有漏報被改的既有斷言。指出的措辭問題已改（角色載入那一列、撿起那條的偏離）。另外提醒：`base-client.log` 是 base 的程式讀到新資料的無效執行，不當證據。
 
 | 項目 | 改了什麼 | 守的性質與誰接著守 |
 |---|---|---|
-| `WorldTests` 角色載入 | 標題「sixteen clips」改成「its clips」；數片段改數池與組 | 角色讀得進來、形狀 7 個、頭的高度、蹲下頭變低：不變 |
+| `WorldTests` 角色載入 | 只改標題（「sixteen clips」→「its clips」；原本就沒有斷言段數）；段數、組數由 `HoldingTests` 的 `[tp-sets-count]`、`[tp-own-set]`、`[tp-pool-shared]` 守 | 角色讀得進來、形狀 7 個、頭的高度、蹲下頭變低：不變 |
 | `WorldTests` 上半身跟著瞄準 | 開槍的那一段加 `holding = 1`（射釘槍的組） | 角色自己的組沒有 `shoot`（宣告第 3.1 節），開槍片段只在武器的組裡。改的是輸入，期望（開槍時上半身動、瞄準留著）不變 |
 | `ModeTests` 摘要 | 片段的對象換成片段池；多三條（組、組的數目、開槍跨度） | 「片段變，摘要就變」仍守住，範圍更大 |
 | #384 的「換槍不影響 Match 的姿勢」 | 改成「影響」 | 使用者的 Q1。由「換槍途中 Match 判命中」守。沒有既有測試直接斷言舊的說法 |
 | `InventoryRulesTests` 的 `body_action` | 欄位拿掉，相關檢查刪除 | 欄位不存在了；選哪段片段由 `third_person` 的讀檔測試守 |
+
+## 審查後的處置
+
+三份報告在 `build/evidence/gyo2-tp-holding/reviews/`：
+- `verifier.md`：改判定的檢證，Opus／high。
+- `pure-review.md`：純粹 Code Review，Fable 5.2／high，只給 git 範圍。
+- `design-review.md`：設計審查，Opus／high。
+
+設計審查沒有 blocker。
+
+### 改了（都是拿掉東西，在宣告範圍內）
+
+- `LoadCharacterRig` 的 `weapons = {}` 預設值拿掉。
+  - 預設值讓「忘了傳武器表」也能編譯，結果是每把武器都沒有自己的組。
+  - 呼叫的地方只有 `PvpWorld` 與測試，都改成明寫。
+- `RoleClip` 的越界退路（`holding` 超過組數就退回角色自己的組）拿掉，守它的 `[tp-compose-fallback]` 也拿掉。
+  - `holding` 只會由 `HoldingOf` 產生，組由同一張武器表建，不會越界。
+  - 留著退路，等於替寫錯的呼叫者遮掩錯誤（AGENTS §3「誤用不加守衛」）。
+  - 「表裡沒給的 role 用角色自己的」這條退路照留，它是宣告第 3.2 節的規則。
+- `setShotSeconds` 改成和 `sets` 在同一個迴圈裡建，兩個表的長度一定相同。
+  - `ResolveActions` 只留一種情況：規則沒有組（`setShotSeconds` 空）時用 `shotSeconds`。
+  - `AnimationTests` 的「越界用 presentation 的」改成「沒有組用 presentation 的」。
+- `ComposeBody` 的 `own`／`held` 兩個 lambda 合成一個：武器的組沒給的 role，`RoleClip` 本來就會退回角色自己的。
+- Client 的接線改成直接比 Client 和 Match 的頭。
+  - 原本的 `[tp-client-lowered]` 只量名字有沒有往下，沒有比「和 Match 的姿勢相同」。
+  - SwitchTests 原本的 `[tp-ends-same]` 在測試裡另外組了一次 `holding`／`change`，等於拿測試的組裝去比測試的組裝；這條拿掉。
+  - 新的 Client 測試拿 Client 的頭（名字減去 clearance）和 Match 同一段時間的頭比，差距在 1 mm 內：
+    - 拿著武器站著：是武器的組（`[tp-client-set]`），離角色自己的組 5 mm 以上。
+    - 取出武器的每一幀：是 Match 帶著換槍的姿勢，途中頭往下超過 3 mm（`[tp-client-lowered]`）。
+    - 取出之後：回到原來的姿勢。
+  - 新加突變 `pvp-tp-client-pose-own-set`：Client 用角色自己的組。
+- 新加突變 `pvp-tp-set-shot-seconds-ignored`：開槍跨度不看組，只用 presentation 的。
+- nit：
+  - `ComposeBody` 的 lambda 叫 `clipFor`（不和 `sample` 的參數 `clip` 同名）。
+  - `RoleClipsJson.hpp` 改 include `ClipTable.hpp`。
+  - `kWeaponRoles` 用 CTAD。
+  - SwitchTests 的參數 `kMargin` 改叫 `margin`。
+
+### 照宣告留著（審查提了，但宣告已核准）
+
+- `holding` 用「武器序號 + 1」的位置索引：宣告第 3.2 節。越界退路拿掉之後，不會再靜默退回。
+- `shotClip` 與多片段陣列現在沒有出貨資料寫進去：宣告留給 #397（怪物與多段片段）。
+- 武器的組是稀疏的（只給手上的 role），以及 `setShotSeconds` 放在 `AnimationRules`：宣告第 3.1、3.2 節。
+
+### 交使用者決定
+
+1. 設計審查第 1 點：`lowered` 能被武器的表覆蓋，和 Q1「所有武器共用同一個中間姿勢」衝突。
+   - 這是已核准宣告（第 3.1 節的 role 清單含 `lowered`）的內容，所以沒有自己改。
+   - 選項 A：照現狀（武器可以給自己的放下姿勢，出貨資料都沒給）。
+   - 選項 B：從武器能給的 role 拿掉 `lowered`（讀檔時拒絕）。
+2. 純粹 Code Review 的結構建議：具名的持握類型（hold type）取代「每把武器一張表」、把組攤平成 role 描述表。這會改宣告第 3.1、3.2 節的資料形狀，要開新的批次才能做。
+3. 純粹 Code Review 指出：AK 的射擊間隔 0.1 s，但第三人稱開槍片段的跨度是 0.1666667 s，連射時片段會被下一發重新開始。這是資料的取捨，不是程式的錯。
+
+### 處置後的驗證（Mac）
+
+- 測試：logic 98／98、world 146／146（拿掉 `[tp-ends-same]`，少一條）、client 86／86。log 在 `build/evidence/gyo2-tp-holding/review-fix-{logic,world,client}.log`。
+- 突變（`mutations-run3.log`）：9／9 killed。
+  - 新加的兩條：`pvp-tp-client-pose-own-set`、`pvp-tp-set-shot-seconds-ignored`。
+  - `find` 改了的：`pvp-tp-role-no-fallback`。
+  - 殺它的測試被改到的：`pvp-tp-client-pose-no-change`、`pvp-tp-lowered-unweighted`、`pvp-tp-lowered-legs`。
+  - `find` 在改動附近的：`pvp-tp-shot-first-clip`、`pvp-tp-walk-allowed`、`pvp-tp-digest-no-set-shot-seconds`。
+- `pvp-tp-*` 共 20 條。PR 線合併前的完整重跑仍等 Linux。

@@ -168,9 +168,6 @@ TEST_CASE("world: the set in hand poses the upper body; the lowered pose and a s
     // The head of the guard and of the pistol aim: more than 1 cm apart (the set is used).
     INFO("head apart " << Math::Length(own.shapes[0].a - nailer.shapes[0].a));
     CHECK_MESSAGE(Math::Length(own.shapes[0].a - nailer.shapes[0].a) > 0.01F, "[tp-compose-set] the set in hand poses the head");
-    // A set past the table's end: the character's own.
-    const Pose past = Compose(rig, Holding(static_cast<std::uint32_t>(rig.sets.size())));
-    for (std::size_t i = 0; i < own.local.size(); ++i) CHECK_MESSAGE(SameTransform(past.local[i], own.local[i]), "[tp-compose-fallback]");
     // Lowered all the way: each upper node is the lowered pose's first frame plus the idle's motion (none at 0 s); the
     // lower body as when not lowered.
     sim::ActionPose lowered = Holding(1);
@@ -267,7 +264,7 @@ TEST_CASE("world: a weapon's table gives only the hands' roles; every weapon has
 TEST_CASE("world: the character's animation set names every role but shoot and reload, of version 2, only roles it knows") {
     const auto load = [](const std::string& set, std::string& error) {
         CharacterFolder folder(set);
-        return C::LoadCharacterRig(folder.root.string(), error);
+        return C::LoadCharacterRig(folder.root.string(), error, {});
     };
     std::string error;
     const auto plain = load(SetText({}), error);
@@ -292,7 +289,7 @@ TEST_CASE("world: the character's animation set names every role but shoot and r
 TEST_CASE("world: the character digest does not follow a model in the catalog that no set names") {
     std::string error;
     CharacterFolder plain(SetText({}));
-    const auto before = C::LoadCharacterRig(plain.root.string(), error);
+    const auto before = C::LoadCharacterRig(plain.root.string(), error, {});
     REQUIRE_MESSAGE(before.has_value(), error);
     CharacterFolder more(SetText({}));
     const std::filesystem::path catalog = more.root / "asset_catalog.json";
@@ -306,7 +303,7 @@ TEST_CASE("world: the character digest does not follow a model in the catalog th
     REQUIRE(at != std::string::npos);
     text.insert(at + list.size(), R"({"id": "test.unused", "type": "model", "path": "characters/player/animations/boxing_guard.fbx", "settings": {"meshes": false, "textures": false}},)");
     std::ofstream(catalog, std::ios::binary | std::ios::trunc) << text;
-    const auto after = C::LoadCharacterRig(more.root.string(), error);
+    const auto after = C::LoadCharacterRig(more.root.string(), error, {});
     REQUIRE_MESSAGE(after.has_value(), error);
     CHECK_MESSAGE(PW::CharacterDigest(*after) == PW::CharacterDigest(*before), "[tp-digest-unused] a model no set names");
 }

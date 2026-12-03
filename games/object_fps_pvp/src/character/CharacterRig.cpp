@@ -32,8 +32,8 @@ constexpr std::array<std::string_view, kClipCount> kClipNames{
 
 // The roles a weapon's table may give: what the hands do. The gait, the jumps, the crouch and the death stay the
 // character's (the gait's clips set the cycle distances every player's Locomotion carries; the death owns the body).
-constexpr std::array<Clip, 9> kWeaponRoles{Clip::Idle, Clip::AimUp, Clip::AimNeutral, Clip::AimDown, Clip::Lowered,
-                                           Clip::Shoot, Clip::Reload, Clip::Hit, Clip::HitHead};
+constexpr std::array kWeaponRoles{Clip::Idle, Clip::AimUp, Clip::AimNeutral, Clip::AimDown, Clip::Lowered,
+                                  Clip::Shoot, Clip::Reload, Clip::Hit, Clip::HitHead};
 
 std::size_t At(const Clip role) { return static_cast<std::size_t>(role); }
 
@@ -317,18 +317,20 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, std::strin
                 throw std::runtime_error("animations.animset.json: the role '" + std::string(kClipNames[i]) + "' is missing");
             }
         }
-        rig.sets.reserve(weapons.size() + 1);
-        rig.sets.push_back(std::move(own));
-        for (const sim::WeaponDefinition& weapon : weapons) rig.sets.push_back(WeaponSet(pool, rig.sets.front(), weapon));
         // presentation.json: the rules and the upper body.
         auto presentation = sim::ParsePresentation(ReadText(fs, dir + "presentation.json"), error);
         if (!presentation) throw std::runtime_error("presentation.json: " + error);
         rig.presentation = *presentation;
-        rig.rules = sim::MakeAnimationRules(*presentation, rig.clips[rig.sets.front().roles[At(Clip::Walk)].front()].duration,
-                                            rig.clips[rig.sets.front().roles[At(Clip::Jog)].front()].duration);
-        // The shot's span of each set: the weapon's own, else the presentation's.
+        rig.rules = sim::MakeAnimationRules(*presentation, rig.clips[own.roles[At(Clip::Walk)].front()].duration,
+                                            rig.clips[own.roles[At(Clip::Jog)].front()].duration);
+        // The sets, each with its shot's span: the character's (the presentation's span), then each weapon's (its
+        // table's span, else the presentation's).
+        rig.sets.reserve(weapons.size() + 1);
+        rig.rules.setShotSeconds.reserve(weapons.size() + 1);
+        rig.sets.push_back(std::move(own));
         rig.rules.setShotSeconds.push_back(rig.rules.shotSeconds);
         for (const sim::WeaponDefinition& weapon : weapons) {
+            rig.sets.push_back(WeaponSet(pool, rig.sets.front(), weapon));
             rig.rules.setShotSeconds.push_back(weapon.thirdPerson && weapon.thirdPerson->shotSeconds ? *weapon.thirdPerson->shotSeconds
                                                                                                      : rig.rules.shotSeconds);
         }
@@ -383,8 +385,8 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, std::strin
 }
 
 const Model::AnimationClip* RoleClip(const CharacterRig& rig, const std::uint32_t holding, const Clip role, const std::uint32_t pick) {
-    const std::vector<std::uint32_t>* clips = holding < rig.sets.size() ? &rig.sets[holding].roles[At(role)] : nullptr;
-    if (clips == nullptr || clips->empty()) clips = &rig.sets.front().roles[At(role)];
+    const std::vector<std::uint32_t>* clips = &rig.sets[holding].roles[At(role)];
+    if (clips->empty()) clips = &rig.sets.front().roles[At(role)];
     if (clips->empty()) return nullptr;
     return &rig.clips[(*clips)[pick % clips->size()]];
 }
@@ -394,9 +396,8 @@ void ComposeBody(const CharacterRig& rig, const sim::Locomotion& locomotion, con
     const auto& nodes = rig.body->nodes;
     const std::size_t count = nodes.size();
     out.resize(count);
-    // The character's clips (the roles a weapon does not give) and the set's.
-    const auto own = [&rig](const Clip c) -> const Model::AnimationClip& { return *RoleClip(rig, 0, c); };
-    const auto held = [&rig, &actions](const Clip c) -> const Model::AnimationClip& { return *RoleClip(rig, actions.holding, c); };
+    // The set's clip for each role (a weapon's set gives only the hands' roles: the rest are the character's).
+    const auto clipFor = [&rig, &actions](const Clip c) -> const Model::AnimationClip& { return *RoleClip(rig, actions.holding, c); };
     const auto sample = [&](const Model::AnimationClip& clip, const double seconds, const Model::Wrap wrap, std::vector<Model::LocalTransform>& pose) {
         pose.resize(count);
         Model::SampleClip(nodes, clip, static_cast<float>(seconds), wrap, pose);
@@ -405,23 +406,23 @@ void ComposeBody(const CharacterRig& rig, const sim::Locomotion& locomotion, con
     std::vector<Model::LocalTransform> lower(count), upper(count), scratch(count), other(count);
     if (actions.lower == sim::LowerClip::Death) {
         // The death owns the whole body.
-        sample(own(Clip::Death), actions.lowerSeconds, Model::Wrap::Clamp, out);
+        sample(clipFor(Clip::Death), actions.lowerSeconds, Model::Wrap::Clamp, out);
         return;
     }
     // The lower body: the gait (its phase is the cycles walked), eased in from standing; or a jump phase.
     const double phase = locomotion.cycles - std::floor(locomotion.cycles);
     switch (actions.lower) {
-    case sim::LowerClip::JumpStart: sample(own(Clip::JumpStart), progress(own(Clip::JumpStart), actions.lowerSeconds), Model::Wrap::Clamp, lower); break;
-    case sim::LowerClip::JumpLoop: sample(own(Clip::JumpLoop), actions.lowerSeconds, Model::Wrap::Loop, lower); break;
-    case sim::LowerClip::JumpLand: sample(own(Clip::JumpLand), progress(own(Clip::JumpLand), actions.lowerSeconds), Model::Wrap::Clamp, lower); break;
+    case sim::LowerClip::JumpStart: sample(clipFor(Clip::JumpStart), progress(clipFor(Clip::JumpStart), actions.lowerSeconds), Model::Wrap::Clamp, lower); break;
+    case sim::LowerClip::JumpLoop: sample(clipFor(Clip::JumpLoop), actions.lowerSeconds, Model::Wrap::Loop, lower); break;
+    case sim::LowerClip::JumpLand: sample(clipFor(Clip::JumpLand), progress(clipFor(Clip::JumpLand), actions.lowerSeconds), Model::Wrap::Clamp, lower); break;
     default:
         if (crouched) {
-            sample(own(Clip::CrouchIdle), idleSeconds, Model::Wrap::Loop, lower);
-            sample(own(Clip::CrouchMove), phase * own(Clip::CrouchMove).duration, Model::Wrap::Loop, other);
+            sample(clipFor(Clip::CrouchIdle), idleSeconds, Model::Wrap::Loop, lower);
+            sample(clipFor(Clip::CrouchMove), phase * clipFor(Clip::CrouchMove).duration, Model::Wrap::Loop, other);
         } else {
-            sample(held(Clip::Idle), idleSeconds, Model::Wrap::Loop, lower);
-            sample(own(Clip::Walk), phase * own(Clip::Walk).duration, Model::Wrap::Loop, scratch);
-            sample(own(Clip::Jog), phase * own(Clip::Jog).duration, Model::Wrap::Loop, other);
+            sample(clipFor(Clip::Idle), idleSeconds, Model::Wrap::Loop, lower);
+            sample(clipFor(Clip::Walk), phase * clipFor(Clip::Walk).duration, Model::Wrap::Loop, scratch);
+            sample(clipFor(Clip::Jog), phase * clipFor(Clip::Jog).duration, Model::Wrap::Loop, other);
             Model::Blend(scratch, other, static_cast<float>(locomotion.jogWeight), other);
         }
         Model::Blend(lower, other, static_cast<float>(locomotion.moveWeight), lower);
@@ -431,13 +432,13 @@ void ComposeBody(const CharacterRig& rig, const sim::Locomotion& locomotion, con
     // taken out, plus the motion of the action (or of the idle) since its first frame, in each node's own space
     // (master's AddMotion, PlayerPose.cpp:44-52, 570-588: the aim stays while the action plays, so the head keeps
     // following the pitch during a shot).
-    sample(held(Clip::AimNeutral), 0.0, Model::Wrap::Clamp, upper);
+    sample(clipFor(Clip::AimNeutral), 0.0, Model::Wrap::Clamp, upper);
     if (actions.aim != 0.0F) {
-        sample(held(actions.aim < 0 ? Clip::AimUp : Clip::AimDown), 0.0, Model::Wrap::Clamp, scratch);
+        sample(clipFor(actions.aim < 0 ? Clip::AimUp : Clip::AimDown), 0.0, Model::Wrap::Clamp, scratch);
         Model::Blend(upper, scratch, std::abs(actions.aim), upper);
     }
     if (actions.lowered > 0.0F) {
-        sample(held(Clip::Lowered), 0.0, Model::Wrap::Clamp, scratch);
+        sample(clipFor(Clip::Lowered), 0.0, Model::Wrap::Clamp, scratch);
         Model::Blend(upper, scratch, actions.lowered, upper);
     }
     // The action's clip (a shot or a reload the set has no clip for plays the idle's motion).
@@ -445,8 +446,8 @@ void ComposeBody(const CharacterRig& rig, const sim::Locomotion& locomotion, con
     switch (actions.upper) {
     case sim::UpperClip::Shoot: motion = RoleClip(rig, actions.holding, Clip::Shoot, actions.shotClip); break;
     case sim::UpperClip::Reload: motion = RoleClip(rig, actions.holding, Clip::Reload); break;
-    case sim::UpperClip::Hit: motion = &held(Clip::Hit); break;
-    case sim::UpperClip::HitHead: motion = &held(Clip::HitHead); break;
+    case sim::UpperClip::Hit: motion = &clipFor(Clip::Hit); break;
+    case sim::UpperClip::HitHead: motion = &clipFor(Clip::HitHead); break;
     case sim::UpperClip::Aim: break;
     }
     double motionSeconds = idleSeconds;
@@ -455,7 +456,7 @@ void ComposeBody(const CharacterRig& rig, const sim::Locomotion& locomotion, con
         motionSeconds = progress(*motion, actions.upperProgress);
         motionWrap = Model::Wrap::Clamp;
     } else {
-        motion = &held(Clip::Idle);
+        motion = &clipFor(Clip::Idle);
     }
     sample(*motion, motionSeconds, motionWrap, other);
     sample(*motion, 0.0, Model::Wrap::Clamp, scratch);

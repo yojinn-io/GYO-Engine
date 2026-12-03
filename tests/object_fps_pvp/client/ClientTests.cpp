@@ -48,6 +48,7 @@
 #include "engine/world_asset/WorldAssetModule.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <atomic>
 #include <cmath>
 #include <functional>
@@ -3529,12 +3530,14 @@ TEST_CASE("client: overhead: the other player's name stands over its head where 
     CHECK(std::abs(now[12] - before) > 5.0F);
 }
 
-// The other player's body takes its weapon out from the lowered pose (tp-holding declaration 3.3, 3.5): the Client poses
-// it on the change the Match makes (ActiveItem's readyTick), the same as the Match places its hit shapes; its name
-// stands over its head, so it goes down with the head and comes back up. A player standing still repeats its idle, so
-// the head is measured whole idles later, in the same phase of the breath.
-TEST_CASE("client: the other player's head lowers while its weapon is taken out, and its name with it; once out, back where it was") {
+// The other player's body as the Match poses it (tp-holding declaration 3.2, 3.3, 3.5): the set of the weapon in its
+// hand, and the lowered pose while it takes that weapon out (on the change the Match makes: ActiveItem's readyTick). Its
+// name stands over its head (the head's middle plus the clearance), so the Client's head is the name less the
+// clearance; the Client shows the other players some steps behind the Match, so it is compared with the Match's heads
+// over the last second.
+TEST_CASE("client: the other player's body is posed as the Match poses it: its weapon's set, and lowered while it takes the weapon out") {
     namespace C = object_fps_pvp::character;
+    namespace Math = GYO::Engine::Math;
     Setup setup;
     setup.Shown();
     Capture(setup);
@@ -3542,28 +3545,60 @@ TEST_CASE("client: the other player's head lowers while its weapon is taken out,
     K::World& client = setup.Client();
     K::World& match = GameWorld(*setup.match);
     const PW::GameContent& content = *ShippedContent();
+    const C::CharacterRig& rig = *content.character;
     const K::EntityId item = PW::HeldWeapon(match, rival);
     REQUIRE(item != 0);
     const std::uint32_t weapon = *content.items[match.Get<PW::Item>(item)->definition].weapon;
-    const double idleSeconds = C::RoleClip(*content.character, PW::HoldingOf(weapon), C::Clip::Idle)->duration;
-    const double perSecond = 1e9 / static_cast<double>(kStep);
-    // The fewest idles that are a whole number of steps.
-    int idle = 0;
-    for (int times = 1; times <= 6 && idle == 0; ++times) {
-        const double steps = idleSeconds * perSecond * times;
-        if (std::abs(steps - std::round(steps)) < 1e-3) idle = static_cast<int>(std::lround(steps));
+    const sim::WeaponRules& rules = content.weapons[weapon].rules;
+    const std::uint32_t holding = PW::HoldingOf(weapon);
+    // The head's middle the Match places at tick t (the pose JudgeShots judges on), with the change and the set given.
+    const auto headAt = [&](const std::uint64_t t, const PW::HeldChange& change, const std::uint32_t set) {
+        const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(rival);
+        const sim::AnimationInput input = PW::AnimationInputOf(body, *match.Get<PW::PlayerCombat>(rival), *match.Get<PW::HitRecord>(rival),
+                                                               PW::HeldReload{}, t, static_cast<std::uint64_t>(kStep), change, set);
+        const sim::Locomotion& locomotion = match.Get<PW::PlayerMotion>(rival)->locomotion;
+        std::vector<GYO::Engine::Model::LocalTransform> local;
+        C::ComposeBody(rig, locomotion, sim::ResolveActions(locomotion, input, rig.rules), input.crouched, input.seconds - input.lifeSeconds,
+                       local);
+        std::vector<Math::Matrix4> nodes;
+        C::ModelSpace(rig, local, nodes);
+        for (const C::HitShape& shape : C::PlaceHitShapes(rig, nodes, body.feet, body.yaw)) {
+            if (shape.part == sim::HitPart::Head) return (shape.a + shape.b) * 0.5F;
+        }
+        return Math::Vec3{};
+    };
+    // How far the Client's head is from the nearest of the Match's over the last second.
+    const auto apart = [&](const PW::HeldChange& change, const std::uint32_t set) {
+        const Math::Vec3 shown =
+            client.Get<PC::Overhead>(rival)->anchor - Math::Vec3{0.0F, setup.presentation->overhead.headClearanceMetres, 0.0F};
+        const std::uint64_t now = TickOf(match);
+        float nearest = std::numeric_limits<float>::max();
+        for (std::uint64_t t = now - std::min<std::uint64_t>(now, 64); t <= now + 2; ++t) {
+            nearest = std::min(nearest, Math::Length(headAt(t, change, set) - shown));
+        }
+        return nearest;
+    };
+    const PW::HeldChange steady = PW::HeldChangeOf(*match.Get<PW::ActiveItem>(rival), rules);
+    INFO("from the weapon's set " << apart(steady, holding) << ", from the character's own " << apart(steady, 0));
+    CHECK_MESSAGE(apart(steady, holding) < 1e-3F, "[tp-client-set] the weapon's set, as the Match");
+    CHECK_MESSAGE(apart(steady, 0) > 0.005F, "[tp-client-set] not the character's own");
+    // It takes its weapon out from now: each frame of the draw and after, as the Match poses it; lowered on the way.
+    const std::uint64_t draw = sim::TicksFor(rules.drawSeconds, static_cast<std::uint64_t>(kStep));
+    match.GetMut<PW::ActiveItem>(rival)->readyTick = TickOf(match) + draw;
+    const PW::HeldChange drawing = PW::HeldChangeOf(*match.Get<PW::ActiveItem>(rival), rules);
+    float lowest = 0.0F;
+    float worst = 0.0F;
+    for (std::uint64_t frame = 0; frame < draw * 2; ++frame) {
+        setup.Frame();
+        worst = std::max(worst, apart(drawing, holding));
+        lowest = std::max(lowest, apart(steady, holding));
     }
-    REQUIRE_MESSAGE(idle != 0, "the idle " << idleSeconds << " s repeats on a whole step");
-    const auto anchor = [&] { return client.Get<PC::Overhead>(rival)->anchor; };
-    const GYO::Engine::Math::Vec3 standing = anchor();
-    // Halfway through taking it out that many steps from now: lowered by about half.
-    const std::uint64_t draw = sim::TicksFor(content.weapons[weapon].rules.drawSeconds, static_cast<std::uint64_t>(kStep));
-    match.GetMut<PW::ActiveItem>(rival)->readyTick = TickOf(match) + static_cast<std::uint64_t>(idle) + draw / 2;
-    setup.Frames(idle);
-    INFO("lowered by " << GYO::Engine::Math::Length(anchor() - standing));
-    CHECK_MESSAGE(GYO::Engine::Math::Length(anchor() - standing) > 0.003F, "[tp-client-lowered] the name goes down with the head");
-    setup.Frames(idle);
-    CHECK_MESSAGE(GYO::Engine::Math::Length(anchor() - standing) < 1e-3F, "[tp-client-lowered] back once out");
+    INFO("worst " << worst << ", lowered by " << lowest);
+    CHECK_MESSAGE(worst < 1e-3F, "[tp-client-lowered] each frame the Match's pose");
+    CHECK_MESSAGE(lowest > 0.003F, "[tp-client-lowered] the head goes down while the weapon is taken out");
+    // Out: back to the steady pose.
+    setup.Frames(64);
+    CHECK_MESSAGE(apart(steady, holding) < 1e-3F, "[tp-client-lowered] back once out");
 }
 
 TEST_CASE("client: overhead: the other player hit many times still has no health bar") {

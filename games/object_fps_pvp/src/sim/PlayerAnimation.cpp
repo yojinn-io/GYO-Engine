@@ -242,7 +242,7 @@ ActionPose ResolveActions(const Locomotion& state, const AnimationInput& input, 
                within(input.reloadStart, *input.reloadEnd - *input.reloadStart)) {
         pose.upper = UpperClip::Reload;
         pose.upperProgress = (now - *input.reloadStart) / (*input.reloadEnd - *input.reloadStart);
-    } else if (const double shot = input.holding < rules.setShotSeconds.size() ? rules.setShotSeconds[input.holding] : rules.shotSeconds;
+    } else if (const double shot = rules.setShotSeconds.empty() ? rules.shotSeconds : rules.setShotSeconds[input.holding];
                within(input.shotSeconds, shot)) {
         pose.upper = UpperClip::Shoot;
         pose.upperProgress = (now - *input.shotSeconds) / shot;

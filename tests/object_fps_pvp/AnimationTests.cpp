@@ -150,7 +150,7 @@ TEST_CASE("PvP animation: a change of weapons lowers the upper body while the on
     CHECK_MESSAGE(ResolveActions(state, input, rules).lowered == 0.0F, "[pvp-lowered-dead]");
 }
 
-TEST_CASE("PvP animation: a shot plays for its set's span; a set past the table's end plays the presentation's") {
+TEST_CASE("PvP animation: a shot plays for its set's span; rules without sets play the presentation's") {
     AnimationRules rules = Rules();
     rules.shotSeconds = 0.2;
     rules.setShotSeconds = {0.2, 0.5};
@@ -164,8 +164,10 @@ TEST_CASE("PvP animation: a shot plays for its set's span; a set past the table'
     const ActionPose shooting = ResolveActions(state, input, rules);
     CHECK_MESSAGE(shooting.upper == UpperClip::Shoot, "[pvp-set-shot-seconds] the set's span");
     CHECK_MESSAGE(shooting.upperProgress == doctest::Approx(0.6), "[pvp-set-shot-seconds] progress over the set's span");
-    input.holding = 2;
-    CHECK_MESSAGE(ResolveActions(state, input, rules).upper == UpperClip::Aim, "[pvp-set-shot-seconds] past the end: shotSeconds");
+    rules.setShotSeconds.clear();
+    rules.shotSeconds = 0.5;
+    input.holding = 0;
+    CHECK_MESSAGE(ResolveActions(state, input, rules).upper == UpperClip::Shoot, "[pvp-set-shot-seconds] no sets: shotSeconds");
 }
 
 TEST_CASE("PvP animation: the animation set reads each role as a clip or an array of clips, in order; what it may not say is refused") {

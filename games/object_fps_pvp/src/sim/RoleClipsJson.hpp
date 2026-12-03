@@ -3,7 +3,7 @@
 // Reading a set's roles from JSON, shared by the character's base set (ParseAnimationSet) and a weapon's third-person
 // table (ParseWeapon).
 
-#include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/ClipTable.hpp"
 
 #include "engine/json/Document.hpp"
 
