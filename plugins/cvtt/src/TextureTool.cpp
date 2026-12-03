@@ -27,10 +27,8 @@
 #include "engine/io/helpers/ReadAllBytes.hpp"
 #include "engine/io/helpers/WriteFileAtomically.hpp"
 
+namespace GYO::Plugins::Cvtt {
 namespace {
-
-namespace Engine = GYO::Engine;
-namespace Cvtt = GYO::Plugins::Cvtt;
 
 struct Options final {
     bool process = false;
@@ -107,9 +105,7 @@ bool Write(Engine::IO::FS::NativeFileSystem& fs, const std::string& path, const 
     return true;
 }
 
-} // namespace
-
-int main(int argc, char** argv) {
+int Run(int argc, char** argv) {
     std::string error;
     const std::optional<Options> options = Parse(argc, argv, error);
     if (!options) return Fail(error);
@@ -120,9 +116,9 @@ int main(int argc, char** argv) {
     if (!settingsBytes) return Fail(error);
     const std::string settings(reinterpret_cast<const char*>(settingsBytes->data()), settingsBytes->size());
 
-    auto result = Cvtt::ProcessTexture(*png, settings, options->input);
+    auto result = ProcessTexture(*png, settings, options->input);
     if (!result) return Fail(Engine::Base::Describe(result.error()));
-    if (std::holds_alternative<Cvtt::Kept>(*result)) {
+    if (std::holds_alternative<Kept>(*result)) {
         return Write(fs, options->keep, {}, error) ? 0 : Fail(error);
     }
     const Engine::Image::ImageData& image = std::get<Engine::Image::ImageData>(*result);
@@ -136,3 +132,8 @@ int main(int argc, char** argv) {
     }
     return Write(fs, options->output, ktx2, error) ? 0 : Fail(error);
 }
+
+} // namespace
+} // namespace GYO::Plugins::Cvtt
+
+int main(int argc, char** argv) { return GYO::Plugins::Cvtt::Run(argc, argv); }

@@ -51,9 +51,9 @@ struct Ktx2 final {
     std::uint32_t levels = 1;
     std::uint32_t supercompression = 0;
     // Each level's length; empty: as the format gives.
-    std::vector<std::uint64_t> lengths;
+    std::vector<std::uint64_t> lengths{};
     // Added to level `shifted`'s offset.
-    std::optional<std::uint32_t> shifted;
+    std::optional<std::uint32_t> shifted{};
     std::uint64_t shift = 0;
 
     [[nodiscard]] std::uint64_t Length(const std::uint32_t level) const {

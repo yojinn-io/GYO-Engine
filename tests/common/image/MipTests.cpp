@@ -42,7 +42,7 @@ std::uint8_t Channel(const ImageData& image, const std::uint32_t level, const st
 } // namespace
 
 TEST_CASE("GenerateMips: a full chain, each level half the last, level 0 as given") {
-    for (const auto [width, height] : {std::pair{16u, 8u}, std::pair{1u, 5u}, std::pair{7u, 3u}, std::pair{1u, 1u}}) {
+    for (const auto& [width, height] : {std::pair{16u, 8u}, std::pair{1u, 5u}, std::pair{7u, 3u}, std::pair{1u, 1u}}) {
         CAPTURE(width);
         CAPTURE(height);
         const Pixels base = Solid(width, height, 10, 20, 30, 40);
