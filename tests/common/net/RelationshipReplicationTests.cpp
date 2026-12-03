@@ -1539,8 +1539,8 @@ Conservation RunConservation(const ConservationRun& run) {
                 }
                 }
                 if (hideItems && random() % 3 == 0) {
-                    const K::EntityId item = pick(items);
-                    if (!hiddenItems.erase(item)) hiddenItems.insert(item);
+                    const K::EntityId toggled = pick(items);
+                    if (!hiddenItems.erase(toggled)) hiddenItems.insert(toggled);
                 }
             }
         }
