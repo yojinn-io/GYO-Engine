@@ -376,7 +376,7 @@
 
 ---
 
-## 7. 要使用者決定的問題
+## 7. 要使用者決定的問題（**五題都已定**，見第 10 節；以下保留原本的選項當紀錄）
 
 ### Q1 沒有宣告、但一般 FPS 都有的聲音，要不要排？
 
@@ -439,3 +439,16 @@
 - 文件：HANDOFF `v8-arch-gyo2-core-first-training-safehouse`、`v8-research-anim-inventory-q1-q5`、`-render-c-q`、`-render-e-q`、`-render-f-q`、`-render-c1-copy-f1-cvtt`、`-cutscene-q1-q6-q7`、`-map-is-map-q1-q6`、`-list-tail-1203`；`rebuild-batch-plan.zh-Hant.md`〈機制層總覽〉；`audio.zh-Hant.md`；`render-pipeline-declaration.zh-Hant.md`；`model.zh-Hant.md`；`weapon-model-research.zh-Hant.md`（#380）。
 - 開著的 PR（分支上的檔）：#397 `unarmed-punch-declaration.zh-Hant.md`；#410 `tp-holding-declaration.zh-Hant.md`；#411 `merchant-declaration.zh-Hant.md`；#412 `research/monster-ai-research.zh-Hant.md`；#414 `safehouse-prep-phase-research.zh-Hant.md`；#416 `cutscene-declaration.zh-Hant.md`；#417 `render-c-shadow-environment-declaration.zh-Hant.md`；#418 `render-effects-declaration.zh-Hant.md`；#419 `render-pipeline-f-declaration.zh-Hant.md`；#421 `safehouse-phase1-declaration.zh-Hant.md`；#422 `map-is-map-declaration.zh-Hant.md`；#423 `anim-inventory-research.zh-Hant.md`。#404 存檔批與 #420 渲染 D 讀過，沒有素材需求。
 - 參考源碼（`~/Code/GitHome`）：`doom3-files/neo/game/{Actor.cpp,ai/AI.cpp}`；`source-sdk-2013-files/src/game/server/hl2/npc_headcrab.cpp`；`bevy/crates/bevy_audio/`、`bevy/examples/camera/first_person_view_model.rs`；`godot/servers/audio/audio_server.cpp`、`godot/scene/3d/audio_stream_player_3d.h`；`kira/crates/kira/src/`；`miniaudio/miniaudio.h`。
+
+## 10. 使用者的決定（2026-12-03）
+
+**原話**：「Q1 選 A，其他照建議」（本卡會話，使用者本人）。
+
+| 題 | 定下的 | 比過、沒選的 | 牽動 |
+|---|---|---|---|
+| Q1 | **A**：排一批「音效補齊」。P1 的拔收槍（S5）、空扣（S6）、玩家死亡（S15）、撿起（S19）先由卡片程序合成佔位（照 `door_sounds.py`，固定 seed），使用者之後換檔；P2 的商人、交易、UI、倉庫（S21～S25）跟安全屋那一期 | B 只排使用者交素材的；C 先不排 | 新的一批（代號開卡時定）；S6 空扣要先有「彈匣空時扣扳機」的行為（第 5.2 節，遊戲層）；開槍聲掛在武器上仍由 #397 第 4.8 節做 |
+| Q2 | **A**：物品、武器維持文字，到正式地圖再看圖示 | B P2 加圖示、使用者畫；C 工具離線渲染 | X13、X14 維持「—」 |
+| Q3 | **A**：音量分組放遊戲層（每個 cue 帶群組名、送出前乘係數；正在播的用 `SetGain`），不改 Engine | B 混音器加 bus（audio RC 2）；C 先不做 | 要 ducking、濾波時再回到 B |
+| Q4 | **C**：地圖材質貼圖等「地圖 mesh 轉化」（機制層總覽，歸屬未判）定了一起決定 | A 維持每面一色；B 調色盤加貼圖（E-T4） | X9、E-T4 維持未排 |
+| Q5 | **A**：背景音樂先用 WAV＋整段 loop，不改 Engine；真的有音樂時再看檔案大小 | B 串流與壓縮格式（audio RC 1）；C 不做 | S29～S31 仍「—」（沒有宣告要音樂） |
+
