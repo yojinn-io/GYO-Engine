@@ -40,6 +40,7 @@ Owner：渲染 C 段的任務卡。分支 `claude/gyo2-render-c-f1beec`（從 `g
 - 容器 `cpu|shader`：285 個中 283 個過。`build.ci` 失敗是容器的原始碼沒有 `.git`（`fatal: not a git repository`）；`sdl.build` 失敗是我給容器設的 `SDL_VIDEODRIVER=x11` 讓 `SDL_SetHint` 回 false，拿掉環境變數重跑即過。兩個都和本批無關。
 - 容器 `gpu`（Lavapipe＋Xvfb）：16 個全過（既有 15＋`sdl_gpu.shadow`）。
 - 突變（D184）：新 `shadow_mutations.json` 15/15 killed。第一輪 11/15：`sh-not-caster`、`sh-blended-casts` 是測試名稱含逗號，doctest 的 `--test-case` 以逗號分隔、篩選失效（改名）；`sh-texel-snap` 是相機在原點時中心本來就在 texel 上（相機移到 x 0.37）；`sh-near-overlap` 是光從上照時近界的改動被遠面蓋住（加光沿視線的一案 `[sh-cascade-near-bound]`，近界 0.1、8、19.73、48.66）。補完重跑 4/4。既有突變中 find 落在改動行的：`in-bin-far-first`、`in-instance-world-lost`、`in-instance-colour-lost`（3/3）、`lt-direction-sign`（1/1）、`gd-depth-pass-picture-not-given`、`gd-depth-target-colour-usage`（2/2），全 killed；find 跟著改的是前兩個 instancing 與 `lt-direction-sign`（只改 find／replace 的字，突變的意思不變）。
+- L1：第一次（run 46927564251，head `f879180b6`）三平台都在「新編譯器警告」那一步失敗（`build/ci/common/warning_gate.py`）：`ViewDirectionalLight` 多了陰影欄位後，既有測試的 `{方向, 顏色}` 觸發 `-Wmissing-field-initializers`；`GPUDevice.cpp` 的迴圈複製 pair（`-Wrange-loop-construct`）；層號縮成 `Uint8`（MSVC C4244）。在容器裡以同一支檢查再現後修（`ViewDirectionalLight` 加「方向＋顏色」的建構子＝沒有陰影的光；迴圈改參考；明確轉型），容器的檢查 New 0。第二次（run 47051881030，head `00b521864`）linux-x64、windows-x64、macos-arm64 全過。
 - L7（Metal）：未跑。這台 Mac 的工作樹沒有建置，要從頭建 shader 工具（DXC 等），屬重的本機建置，先問使用者。
 
 ## 容器的陷阱
