@@ -242,6 +242,9 @@ L1：run 47112114167（head `79d3c87b`，第 2～3 步＋merge gyo2）三平台 
 - 宣告 6.3 `[pvp-rules-layers]` 的「缺共通的種類」改成程式的判定（刪除線）；開頭加「實作」一段，指向合併核准頁。
 - 合併核准頁：[map-is-map-merge-approval.zh-Hant.md](../architecture/target/v2/map-is-map-merge-approval.zh-Hant.md)。
 
+- L1 run 47150817180（`d6d4fa06`）三平台 success（主會話看的結果）；之後只改文件。
+- PR 線合併前的完整突變重跑（D184）：539／539 killed（扣掉 `pvp-solo-moves-ignored`；`mutations/full-before-merge.log`）。
+
 後續（本卡之前就有的問題，不在本卡）：
 
 - `pvp-solo-moves-ignored` 建置失敗。

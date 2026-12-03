@@ -12,9 +12,9 @@
 | 2 | A/B（宣告 6.2）：(a) 改前 `core_pvp`＠`pvp_corners_v1` ＝ 改後 `--team-rules survival --arena pvp_corners_v1`；(b′) 改前 `sandbox`＠`pvp_training_v1` ＝ 改後 `--team-rules survival --arena pvp_training_v1`；一般與 `--report` 兩份都**逐位元相同**。第 1 步、merge E1、第 2～3 步、審查修正後各比一次 | 主 checkout `build/evidence/gyo2-map-is-map/ab/`（`before/`、`step1/`、`review-fix/`、`merge-e1/`、`step23/`、`review-step23/`） |
 | 3 | 相關突變（D184）。第 1 步 57 條，56 killed，1 條補測試後 killed。第 1 步審查修正 34 條，33 killed，1 條移判定後 killed。merge E1 31／31。第 2～3 步審查修正後 294／294。catalog 共 540 條，每條 `find` 唯一。等價、沒加的：「依端必填」（#404 的 `seat` 進來時加）、`PlayingEndOf` | 主 checkout `build/evidence/gyo2-map-is-map/mutations/` |
 | 4 | 審查：第 1 步設計審查（Opus／high）0 blocker；純淨 Code Review（Fable／high）0 blocker 8 should 6 nit；第 2～3 步純淨 Code Review（Fable／high）0 blocker 6 should 11 nit、設計審查（Opus／high）0 blocker 4 should 5 nit。處置的範圍由主會話判（HANDOFF `v8-arch-gyo2-map-is-map-review-step23`），修完不再審 | 主 checkout `build/evidence/v8-arch-gyo2-map-is-map/` |
-| 5 | L1 三平台：第 2～3 步＋merge gyo2 的 run 47112114167（`79d3c87b`）success；審查修正後的 run 47150817180（`d6d4fa06`）：（結果出來填） | PR #422 |
+| 5 | L1 三平台：第 2～3 步＋merge gyo2 的 run 47112114167（`79d3c87b`）success；審查修正後的 run 47150817180（`d6d4fa06`）三平台 success（linux-x64、windows-x64、macos-arm64）；之後的 commit 只改文件 | PR #422 |
 
-PR 線合併前的完整突變重跑：（跑了填結果；沒跑寫沒跑）。
+PR 線合併前的完整突變重跑（D184，`d6d4fa06`）：539／539 killed（catalog 540 條，扣掉本卡之前就建置失敗的 `pvp-solo-moves-ignored`；主 checkout `build/evidence/gyo2-map-is-map/mutations/full-before-merge.log`）。
 
 ## 2. 和宣告不同的地方
 
