@@ -21,7 +21,7 @@ namespace {
 
 std::optional<std::vector<PW::ModeContent>> Load(const ModeFolder& folder, std::string& error) {
     const auto& content = *ShippedContent();
-    return PW::LoadModes(folder.root.string(), content.arenas, content.weapons, content.items, PW::GameSets(), error);
+    return PW::LoadModes(folder.root.string(), content.arenas, content.weapons, content.items, error);
 }
 
 
@@ -45,9 +45,9 @@ TEST_CASE("world: a mode file reads; a second mode with other rules has another 
                                      R"( "sprint_speed_scale": 1.0, "hold_jump": true})");
     // The same values as core_pvp written otherwise (CRLF, other spaces): the digest does not see the bytes.
     folder.Modes({{"a.json", ModeText("core_pvp")},
-                  {"b.json", "{\r\n  \"arenas\": [],\r\n \"sets\": {},  \"rules\": {\"death\": \"rules/death_rules.json\", \"damage\": \"rules/damage_rules.json\", \"movement\": \"rules/movement_rules.json\"},\r\n"
+                  {"b.json", "{\r\n  \"arenas\": [],\r\n   \"rules\": {\"interaction\": \"rules/interaction_rules.json\", \"death\": \"rules/death_rules.json\", \"damage\": \"rules/damage_rules.json\", \"movement\": \"rules/movement_rules.json\"},\r\n"
                              "\"version\": 1, \"id\": \"copy\", \"name\": \"N\"}\r\n"},
-                  {"c.json", ModeText("slow", R"({"movement": "rules/slow.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json"})", "{}", R"(["pvp_training_v1"])")}});
+                  {"c.json", ModeText("slow", R"({"movement": "rules/slow.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json", "interaction": "rules/interaction_rules.json"})", R"(["pvp_training_v1"])")}});
     std::string error;
     const auto modes = Load(folder, error);
     REQUIRE_MESSAGE(modes.has_value(), error);
@@ -63,31 +63,34 @@ TEST_CASE("world: a mode file reads; a second mode with other rules has another 
     CHECK(modes->at(2).rulesDigest != modes->at(0).rulesDigest);
 }
 
-TEST_CASE("world: the rules digest follows each rule value: the movement, damage and death rules, the weapons and the items") {
+TEST_CASE("world: the rules digest follows each rule value: the movement, damage, death and interaction rules, the weapons and the items") {
     // One mode id, read with one rule value changed at a time: each gives another digest.
     const auto& content = *ShippedContent();
     const std::string shippedMovement = R"({"version": 3, "movement_speed": 3, "jump_height": 0.6, "gravity": 18, "crouch_speed_scale": 0.5,)"
                                         R"( "sprint_speed_scale": 1.0, "hold_jump": true})";
     const std::string shippedDamage = R"({"version": 1, "fall_damage": {"safe_height": 4.0, "points_per_metre": 15}})";
     const std::string shippedDeath = R"({"version": 1, "after_death": {"respawn": {"seconds": 3}}})";
+    const std::string shippedInteraction = R"({"version": 1, "reach": 1.5, "ground_item_reach": 2.0})";
     struct Tables {
         std::vector<sim::WeaponDefinition> weapons;
         std::vector<sim::ItemDefinition> items;
         std::string death;
+        std::string interaction;
     };
-    const Tables shipped{content.weapons, content.items, shippedDeath};
+    const Tables shipped{content.weapons, content.items, shippedDeath, shippedInteraction};
     const auto digestOf = [&](const std::string& movement, const std::optional<std::string>& damage, const Tables& tables) {
         ModeFolder folder;
         folder.Write("rules/movement.json", movement);
         folder.Write("rules/death.json", tables.death);
-        std::string rules = R"({"movement": "rules/movement.json", "death": "rules/death.json")";
+        folder.Write("rules/interaction.json", tables.interaction);
+        std::string rules = R"({"movement": "rules/movement.json", "death": "rules/death.json", "interaction": "rules/interaction.json")";
         if (damage) {
             folder.Write("rules/damage.json", *damage);
             rules += R"(, "damage": "rules/damage.json")";
         }
         folder.Modes({{"a.json", ModeText("same", rules + "}")}});
         std::string error;
-        const auto modes = PW::LoadModes(folder.root.string(), content.arenas, tables.weapons, tables.items, PW::GameSets(), error);
+        const auto modes = PW::LoadModes(folder.root.string(), content.arenas, tables.weapons, tables.items, error);
         REQUIRE_MESSAGE(modes.has_value(), error);
         return modes->front().rulesDigest;
     };
@@ -110,8 +113,12 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(digestOf(shippedMovement, with(shippedDamage, "15}", "16}"), shipped) != base,
                   "[pvp-rules-digest-fall] rulesDigest: the fall damage's points");
     CHECK_MESSAGE(digestOf(shippedMovement, std::nullopt, shipped) != base, "[pvp-rules-digest-fall] rulesDigest: no damage rules");
-    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "3}", "4}")}) != base,
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "3}", "4}"), shippedInteraction}) != base,
                   "[pvp-rules-digest-death] rulesDigest: the death rules' respawn seconds");
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, with(shippedInteraction, "1.5", "1.6")}) != base,
+                  "[pvp-rules-digest-interaction] rulesDigest: the reach");
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, with(shippedInteraction, "2.0", "2.5")}) != base,
+                  "[pvp-rules-digest-interaction] rulesDigest: the ground item reach");
     // Each weapon value, the magazine's presence, the weapons' count; each item value.
     const auto weapon = [&](const auto& change) {
         Tables tables = shipped;
@@ -154,8 +161,8 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
 TEST_CASE("world: a mode without damage rules plays with none; a mode's damage rules are read from their file") {
     ModeFolder folder;
     folder.Write("rules/soft.json", R"({"version": 1, "fall_damage": {"safe_height": 2.5, "points_per_metre": 40}})");
-    folder.Modes({{"a.json", ModeText("none", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})")},
-                  {"b.json", ModeText("soft", R"({"movement": "rules/movement_rules.json", "damage": "rules/soft.json", "death": "rules/death_rules.json"})")}});
+    folder.Modes({{"a.json", ModeText("none", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "interaction": "rules/interaction_rules.json"})")},
+                  {"b.json", ModeText("soft", R"({"movement": "rules/movement_rules.json", "damage": "rules/soft.json", "death": "rules/death_rules.json", "interaction": "rules/interaction_rules.json"})")}});
     std::string error;
     const auto modes = Load(folder, error);
     REQUIRE_MESSAGE(modes.has_value(), error);
@@ -206,7 +213,7 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
     CHECK_MESSAGE(changed([](auto& rig) { rig.hitShapes.back().radius += 0.01F; }) != base, "characterDigest: the hit shapes");
 }
 
-TEST_CASE("world: a mode that names an unknown rule kind, set or arena, no movement rules, or another mode's id does not load") {
+TEST_CASE("world: a mode that names an unknown rule kind or arena, no movement, death or interaction rules, or another mode's id does not load") {
     const auto refused = [](const std::vector<std::pair<std::string, std::string>>& files, const std::string& expected) {
         ModeFolder folder;
         folder.Modes(files);
@@ -218,9 +225,9 @@ TEST_CASE("world: a mode that names an unknown rule kind, set or arena, no movem
     refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "weapons": "rules/movement_rules.json"})")}},
             "no rule kind 'weapons'");
     refused({{"a.json", ModeText("a", "{}")}}, "no movement rules");
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json"})")}}, "no death rules");
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})", R"({"lockers": {}})")}}, "no gameplay set 'lockers'");
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})", "{}", R"(["no_such_arena"])")}},
+    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "interaction": "rules/interaction_rules.json"})")}}, "no death rules");
+    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})")}}, "no interaction rules");
+    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "interaction": "rules/interaction_rules.json"})", R"(["no_such_arena"])")}},
             "no installed arena has the id 'no_such_arena'");
     refused({{"a.json", ModeText("same")}, {"b.json", ModeText("same")}}, "another installed mode has the id 'same'");
     refused({{"a.json", ModeText(std::string(65, 'a'))}}, "id is 1 to 64 characters");
@@ -232,7 +239,7 @@ TEST_CASE("world: a mode that names an unknown rule kind, set or arena, no movem
 
 TEST_CASE("world: which arenas a mode plays is one question to the content: every choice asks GameContent::Plays") {
     ModeFolder folder;
-    folder.Modes({{"a.json", ModeText("all")}, {"b.json", ModeText("one", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})", "{}", R"(["pvp_corners_v1"])")}});
+    folder.Modes({{"a.json", ModeText("all")}, {"b.json", ModeText("one", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "interaction": "rules/interaction_rules.json"})", R"(["pvp_corners_v1"])")}});
     std::string error;
     auto modes = Load(folder, error);
     REQUIRE_MESSAGE(modes.has_value(), error);

@@ -44,7 +44,7 @@ std::size_t CorePvp() {
 }
 
 struct DoorMatch : PlayedMatch {
-    explicit DoorMatch(const std::size_t mode = Sandbox()) : PlayedMatch(ShippedContent(), mode) {}
+    explicit DoorMatch(const std::size_t mode = Sandbox(), const std::size_t arena = 0) : PlayedMatch(ShippedContent(), mode, arena) {}
     bool Open() {
         const PW::DoorState* state = World().Get<PW::DoorState>(kDoor);
         REQUIRE(state != nullptr);
@@ -162,28 +162,28 @@ TEST_CASE("world: doors: a door whose turn would meet a living body does not tur
     CHECK_MESSAGE(match.Open(), "[pvp-door-body-in-way] a dead body is not in the way");
 }
 
-TEST_CASE("world: doors: the core PvP mode leaves them off: pvp_arena's scene puts no door") {
-    DoorMatch match(CorePvp());
-    CHECK_MESSAGE(match.World().Get<PW::DoorState>(kDoor) == nullptr, "[pvp-interact-off] no door in core PvP");
-    CHECK(match.World().Get<PW::DoorShape>(kDoor) == nullptr);
-    CHECK(match.World().Get<P::Collider>(kDoor) == nullptr);
+TEST_CASE("world: doors: the door is the arena's: the core PvP mode on pvp_arena has it too, an arena without it has none") {
+    // The user's decision (map-is-map declaration 0.1): a scene object is the map's, whatever rules the match plays.
+    DoorMatch core(CorePvp());
+    REQUIRE_MESSAGE(core.World().Get<PW::DoorState>(kDoor) != nullptr, "[pvp-map-is-map] core PvP on pvp_arena puts its door");
+    CHECK(core.World().Get<PW::DoorShape>(kDoor) != nullptr);
+    CHECK(core.World().Get<P::Collider>(kDoor) != nullptr);
+    CHECK_FALSE(core.Open());
+    const auto corners = ShippedContent()->FindArena("pvp_corners_v1");
+    REQUIRE(corners.has_value());
+    DoorMatch bare(CorePvp(), *corners);
+    CHECK_MESSAGE(bare.World().Get<PW::DoorState>(kDoor) == nullptr, "[pvp-map-is-map] an arena whose scene places no door has none");
 }
 
-TEST_CASE("world: doors: a mode that turns doors on without interaction does not load; a door's data is checked") {
-    ModeFolder folder;
-    folder.Modes({{"doors.json", ModeText("doors_only", kShippedRules, R"({"doors": {}})")}});
+TEST_CASE("world: doors: a door's data is checked") {
     std::string error;
-    const auto& content = *ShippedContent();
-    CHECK_FALSE_MESSAGE(PW::LoadModes(folder.root.string(), content.arenas, content.weapons, content.items, PW::GameSets(), error).has_value(),
-                        "[pvp-door-needs-interaction]");
-    CHECK_MESSAGE(error.find("the set 'doors' needs the set 'interaction'") != std::string::npos, error);
     const auto door = [](const std::string& fields) {
         return R"({"version": 1, "id": "s", "objects": [{"id": 1, "set": "doors", "data": {"hinge": [1, 0, 1], "yaw": 0, )" + fields +
                R"(, "open": false, "color": [0.5, 0.5, 0.5]}}]})";
     };
-    CHECK(PW::ParseScene(door(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5)"), PW::GameSets(), PW::ItemTables{}, error).has_value());
+    CHECK(PW::ParseScene(door(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5)"), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
     const auto refused = [&](const std::string& fields, const std::string& what) {
-        CHECK_FALSE(PW::ParseScene(door(fields), PW::GameSets(), PW::ItemTables{}, error).has_value());
+        CHECK_FALSE(PW::ParseScene(door(fields), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
         CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-door-read] expected '" << what << "', read: " << error);
     };
     refused(R"("width": 0, "height": 2, "thickness": 0.1, "swing": 1.5)", "width");
@@ -192,9 +192,9 @@ TEST_CASE("world: doors: a mode that turns doors on without interaction does not
     refused(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5, "lock": 1)", "a door takes no 'lock'");
     // The color is the picture's: two ends whose doors differ only in it are furnished alike; the geometry is not.
     const auto digest = [&](const std::string& text) {
-        const auto scene = PW::ParseScene(text, PW::GameSets(), PW::ItemTables{}, error);
+        const auto scene = PW::ParseScene(text, PW::SceneKinds(), PW::ItemTables{}, error);
         REQUIRE_MESSAGE(scene.has_value(), error);
-        return PW::SceneDigest(*scene, ShippedContent()->modes[Sandbox()].on, PW::GameSets());
+        return PW::SceneDigest(*scene);
     };
     const std::string plain = door(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5)");
     std::string red = plain;

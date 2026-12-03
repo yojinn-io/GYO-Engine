@@ -1,0 +1,56 @@
+#pragma once
+
+// The kinds of object a scene file places (map-is-map declaration 3.2): doors, targets, pickup points. A scene object is
+// the map's content, as its walls are: an arena whose scene places it has it, whatever rules the match plays with, and
+// an arena whose scene places none has none. Every kind is registered in every World (its components, Replicate,
+// authority and Systems: the net protocol hash and the consistency fingerprint do not depend on the arena); its
+// Systems carry no condition of their own (world/GameSystems.hpp).
+//
+// A kind's registration is Bevy's Fn(&mut App) plugin (bevy_app/src/plugin.rs:96-99); its objects are what a scene
+// spawns (Bevy's DynamicScene, bevy_scene/src/dynamic_scene.rs; Godot's PackedScene::instantiate). The kinds are
+// registered after the core's registrations, in the table's order, so the core's authority registration numbers and
+// wire ids do not move.
+
+#include "object_fps_pvp/world/ItemTables.hpp"
+
+#include "engine/json/Document.hpp"
+#include "engine/kernel/Kernel.hpp"
+#include "engine/orchestration/Orchestration.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace object_fps_pvp::world {
+
+namespace K = GYO::Kernel;
+namespace O = GYO::Engine::Orchestration;
+
+// What a kind read from one object of a scene file: the digest of the values it read (into the scene digest) and what
+// it puts on the object's entity (its components, before the first frame; the scene's glue decides the entity:
+// world/Scene.hpp SceneEntity).
+struct SceneData final {
+    std::uint64_t digest = 0;
+    std::function<void(K::World&, K::EntityId)> put;
+};
+
+// Reads one object of a scene file of the kind (its data, an object), against the weapon and item tables it may name.
+// nullopt with error naming what was wrong.
+using SceneReader = std::function<std::optional<SceneData>(const GYO::Engine::Json::ObjectView& data, const ItemTables& tables,
+                                                          std::string& error)>;
+
+struct SceneKind final {
+    // Its name (ASCII, as the game's names): an object's "set" in a scene file.
+    std::string name;
+    // Its registration: components, net, authority, Systems.
+    std::function<void(O::WorldSetup&)> build;
+    // Its objects in a scene file.
+    SceneReader readScene;
+};
+
+// The game's own kinds, in registration order. A test may give its own table to LoadGameContent.
+[[nodiscard]] const std::vector<SceneKind>& SceneKinds();
+
+} // namespace object_fps_pvp::world

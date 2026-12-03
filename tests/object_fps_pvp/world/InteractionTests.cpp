@@ -1,13 +1,13 @@
-// The interaction set (interact-door declaration section 2), from outside: a lone Match plays a mode that turns on the
-// interaction set and the test's own kind ("tap": its System reads Interacted, as a kind of target does). A player
-// looks along +Z at a test target (Interactable, a box collider) and presses E (kPressInteract). The core PvP mode
-// (as shipped) leaves both off.
+// The interaction (interact-door declaration section 2), from outside: a lone Match registers the test's own scene kind
+// ("tap": its System reads Interacted, as a kind of target does) in place of the shipped kinds, on arenas without a
+// scene. A player looks along +Z at a test target (Interactable, a box collider) and presses E (kPressInteract). The
+// mode tap_on reaches 2 m, core_pvp the shipped 1.5 m.
 #include <doctest/doctest.h>
 
 #include "WorldTestSupport.hpp"
 
-#include "object_fps_pvp/world/GameplaySets.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include "engine/authority/Consistency.hpp"
 #include "engine/authority/Registrations.hpp"
@@ -26,7 +26,7 @@ namespace A = GYO::Engine::Authority;
 namespace P = GYO::Engine::Physics3d;
 namespace T = GYO::Engine::Transform;
 
-// What the test's kind saw (the test's own bookkeeping, put whatever the mode).
+// What the test's kind saw (the test's own bookkeeping).
 struct Taps final {
     std::vector<PW::Interacted> seen;
 };
@@ -37,11 +37,10 @@ K::SystemResult CountTaps(K::MessageReader<PW::Interacted> interacted, K::ResMut
     return {};
 }
 
-PW::GameplaySet TapSet() {
-    PW::GameplaySet set;
-    set.name = "tap";
-    set.needs = {PW::kInteractionSet};
-    set.build = [](O::WorldSetup& setup) {
+PW::SceneKind TapKind() {
+    PW::SceneKind kind;
+    kind.name = "tap";
+    kind.build = [](O::WorldSetup& setup) {
         setup.Registrar().Resource<Taps>({.name = "Taps"});
         K::SystemOptions count;
         count.name = "CountTaps";
@@ -49,7 +48,6 @@ PW::GameplaySet TapSet() {
         mount.schedule = std::string(O::DefaultSchedules::fixed);
         mount.stage = std::string(O::DefaultSchedules::postUpdate);
         mount.after = {PW::kJudgeInteractions};
-        mount.sets = {PW::GameplaySetFixed("tap")};
         count.mounts.push_back(std::move(mount));
         setup.Registrar().AddSystem<&CountTaps>(std::move(count));
         setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
@@ -57,21 +55,24 @@ PW::GameplaySet TapSet() {
             return {};
         });
     };
-    return set;
+    // A test kind places nothing of its own.
+    kind.readScene = [](const GYO::Engine::Json::ObjectView&, const PW::ItemTables&, std::string&) { return std::optional<PW::SceneData>{PW::SceneData{}}; };
+    return kind;
 }
 
-std::string Mode(const std::string& id, const std::string& sets) { return ModeText(id, R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})", sets); }
-
-// The shipped content with the interaction set and the tap kind; modes core_pvp (no set) and tap_on (reach 2 m).
+// The shipped content with the tap kind in place of the shipped kinds and no scene; modes core_pvp (the shipped rules)
+// and tap_on (reach 2 m).
 std::shared_ptr<const PW::GameContent> WithTap() {
     static const std::shared_ptr<const PW::GameContent> content = [] {
         auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
-        copy->sets = {PW::InteractionSet(), TapSet()};
+        copy->kinds = {TapKind()};
         copy->scenes.assign(copy->arenas.size(), PW::SceneContent{});
         ModeFolder folder;
-        folder.Modes({{"core.json", Mode("core_pvp", "{}")}, {"tap.json", Mode("tap_on", R"({"interaction": {"reach": 2.0}, "tap": {}})")}});
+        folder.Write("rules/reach_2.json", R"({"version": 1, "reach": 2.0, "ground_item_reach": 2.0})");
+        folder.Modes({{"core.json", ModeText("core_pvp")},
+                      {"tap.json", ModeText("tap_on", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "interaction": "rules/reach_2.json"})")}});
         std::string error;
-        auto modes = PW::LoadModes(folder.root.string(), copy->arenas, copy->weapons, copy->items, copy->sets, error);
+        auto modes = PW::LoadModes(folder.root.string(), copy->arenas, copy->weapons, copy->items, error);
         REQUIRE_MESSAGE(modes.has_value(), error);
         copy->modes = std::move(*modes);
         return copy;
@@ -112,7 +113,7 @@ TEST_CASE("world: interaction: E at a target within reach is one Interacted for 
     CHECK_MESSAGE(lone.Seen().front().target == kTarget, "[pvp-interact-hit] the target is the one looked at");
     CHECK(lone.Seen().front().tick > 0);
     REQUIRE(lone.World().Resource<PW::InteractionRules>() != nullptr);
-    CHECK_MESSAGE(lone.World().Resource<PW::InteractionRules>()->reach == doctest::Approx(2.0F), "the mode's reach is put");
+    CHECK_MESSAGE(lone.World().Resource<PW::InteractionRules>()->reach == doctest::Approx(2.0F), "the mode's interaction rules are put");
 }
 
 TEST_CASE("world: interaction: a target beyond reach, behind a collider that is not Interactable, or not pressed, is not used") {
@@ -121,7 +122,7 @@ TEST_CASE("world: interaction: a target beyond reach, behind a collider that is 
         const K::EntityId player = lone.AddPlayer(kFeet);
         lone.Box(kTarget, kFeet, 2.6F, true);
         lone.Tap(player);
-        CHECK_MESSAGE(lone.Seen().empty(), "[pvp-interact-reach] a target beyond the mode's reach is not used");
+        CHECK_MESSAGE(lone.Seen().empty(), "[pvp-interact-reach] a target beyond the rules' reach is not used");
     }
     SUBCASE("behind another collider") {
         Lone lone(1);
@@ -183,15 +184,14 @@ TEST_CASE("world: interaction: before the start E does nothing") {
     CHECK_MESSAGE(world.Resource<Taps>()->seen.empty(), "[pvp-interact-before-start] before the start E does nothing");
 }
 
-TEST_CASE("world: interaction: the core PvP mode leaves it off: E does nothing, and the step is the same as without E") {
-    // The same steps with E pressed and without, in core_pvp: every decision datum but the input is the same.
+TEST_CASE("world: interaction: on an arena without an Interactable, E does nothing: the step is the same as without E") {
+    // The same steps with E pressed and without, in core_pvp on an arena without a scene: every decision datum but the
+    // input is the same (the interaction runs in every World; with nothing to meet it writes nothing).
     Lone pressed(0);
     Lone plain(0);
     const K::EntityId a = pressed.AddPlayer(kFeet);
     const K::EntityId b = plain.AddPlayer(kFeet);
     REQUIRE(a == b);
-    pressed.Box(kTarget, kFeet, 1.0F, true);
-    plain.Box(kTarget, kFeet, 1.0F, true);
     const auto rest = [](K::World& world) {
         const auto digest = A::Digest(world);
         REQUIRE(static_cast<bool>(digest));
@@ -209,24 +209,7 @@ TEST_CASE("world: interaction: the core PvP mode leaves it off: E does nothing, 
         CAPTURE(i);
         REQUIRE_MESSAGE(rest(pressed.World()) == rest(plain.World()), "[pvp-interact-off] E changes no decision datum but the input");
     }
-    CHECK_MESSAGE(pressed.Seen().empty(), "[pvp-interact-off] no Interacted in core PvP");
-    CHECK_MESSAGE(pressed.World().Resource<PW::InteractionRules>() == nullptr, "[pvp-interact-off] the set's rules are not put");
-}
-
-TEST_CASE("world: interaction: a mode that turns on a kind without the interaction set does not load") {
-    ModeFolder folder;
-    folder.Modes({{"a.json", Mode("a", R"({"tap": {}})")}});
-    const auto& shipped = *ShippedContent();
-    const std::vector<PW::GameplaySet> sets{PW::InteractionSet(), TapSet()};
-    std::string error;
-    CHECK_FALSE(PW::LoadModes(folder.root.string(), shipped.arenas, shipped.weapons, shipped.items, sets, error).has_value());
-    CHECK_MESSAGE(error.find("needs the set 'interaction'") != std::string::npos, "[pvp-door-needs-interaction] " << error);
-    // Its reach: positive metres, and nothing else.
-    for (const std::string& bad : {std::string(R"({"interaction": {"reach": 0}})"), std::string(R"({"interaction": {"reach": "far"}})"),
-                                   std::string(R"({"interaction": {"range": 1}})")}) {
-        CAPTURE(bad);
-        ModeFolder other;
-        other.Modes({{"a.json", Mode("a", bad)}});
-        CHECK_FALSE(PW::LoadModes(other.root.string(), shipped.arenas, shipped.weapons, shipped.items, sets, error).has_value());
-    }
+    CHECK_MESSAGE(pressed.Seen().empty(), "[pvp-interact-off] nothing to meet: no Interacted");
+    REQUIRE(pressed.World().Resource<PW::InteractionRules>() != nullptr);
+    CHECK_MESSAGE(pressed.World().Resource<PW::InteractionRules>()->reach == doctest::Approx(1.5F), "the shipped interaction rules are put");
 }

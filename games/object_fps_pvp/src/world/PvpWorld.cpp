@@ -1,5 +1,7 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/Wielding.hpp"
 
@@ -1333,10 +1335,6 @@ std::optional<std::size_t> GameContent::FindArena(const std::string_view id) con
 
 bool GameContent::Plays(const std::size_t mode, const std::size_t arena) const { return modes[mode].Plays(arenas[arena].id); }
 
-std::uint64_t GameContent::SceneDigest(const std::size_t mode, const std::size_t arena) const {
-    return world::SceneDigest(scenes[arena], modes[mode].on, sets);
-}
-
 GameRules GameRulesOf(const GameContent& content, const std::size_t mode, const std::size_t arena) {
     GameRules rules;
     rules.arena = content.arenas[arena];
@@ -1351,7 +1349,7 @@ GameRules GameRulesOf(const GameContent& content, const std::size_t mode, const 
     rules.stats = content.character->stats;
     rules.slots = content.character->equipmentSlots;
     rules.arenaDigest = ArenaDigest(content.arenas[arena]);
-    rules.sceneDigest = content.SceneDigest(mode, arena);
+    rules.sceneDigest = SceneDigest(content.scenes[arena]);
     return rules;
 }
 
@@ -1362,12 +1360,12 @@ std::optional<std::size_t> GameContent::FindMode(const std::string_view id) cons
     return std::nullopt;
 }
 
-std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<GameplaySet>& sets) {
+std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<SceneKind>& kinds) {
     error.clear();
     GYO::Engine::IO::FS::NativeFileSystem fs;
     const std::string maps = root + "/maps/";
     GameContent content;
-    content.sets = sets;
+    content.kinds = kinds;
     auto listText = ReadText(fs, maps + "arenas.json", error);
     if (!listText) return std::nullopt;
     auto list = sim::ParseArenaList(*listText, error);
@@ -1401,7 +1399,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     content.character = std::make_shared<const character::CharacterRig>(std::move(*rig));
     content.characterDigest = CharacterDigest(*content.character);
     if (!LoadWeaponsAndItems(fs, root, *content.character, content, error)) return std::nullopt;
-    // Each arena's scene, read with the sets' table (each object's set reads its data) once the weapons and the items
+    // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the weapons and the items
     // its objects may name are read.
     const ItemTables tables{content.weapons, content.items};
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
@@ -1413,7 +1411,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
                 error = maps + (*list)[a] + ": its scene: " + error;
                 return std::nullopt;
             }
-            auto read = ParseScene(*sceneText, sets, tables, error);
+            auto read = ParseScene(*sceneText, kinds, tables, error);
             if (!read) {
                 error = maps + (*list)[a] + ": its scene " + path + ": " + error;
                 return std::nullopt;
@@ -1422,7 +1420,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
         }
         content.scenes.push_back(std::move(scene));
     }
-    auto modes = LoadModes(root, content.arenas, content.weapons, content.items, content.sets, error);
+    auto modes = LoadModes(root, content.arenas, content.weapons, content.items, error);
     if (!modes) return std::nullopt;
     content.modes = std::move(*modes);
     return content;
@@ -1598,18 +1596,14 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         r.AddSystem<&CountLocalDeaths>(std::move(deaths));
     }
 
-    // The gameplay sets, after every registration of the core (the core's authority numbers and wire ids stay), all of
-    // them whatever the mode: each one's two Kernel sets run only when the mode turns it on.
-    const std::vector<GameplaySet>& sets = options.content->sets;
-    for (std::size_t slot = 0; slot < sets.size(); ++slot) {
-        const GameplaySet& set = sets[slot];
-        r.Set({.name = GameplaySetFixed(set.name), .schedule = std::string(O::DefaultSchedules::fixed)}, {GameplaySetOn(slot, set.name)});
-        r.Set({.name = GameplaySetFrame(set.name), .schedule = std::string(O::DefaultSchedules::frame)}, {GameplaySetOn(slot, set.name)});
-        set.build(setup);
-    }
+    // The interaction, the items on the ground and the scene kinds, after every registration of the core (the core's
+    // authority numbers and wire ids stay), in every World with no condition (map-is-map declaration 3.3).
+    RegisterInteraction(setup);
+    RegisterGroundItems(setup);
+    for (const SceneKind& kind : options.content->kinds) kind.build(setup);
 
-    // The players' names, after the gameplay sets too: every wire id before them stays (display-name declaration 5.2;
-    // the order rule of the gameplay sets, mode-config declaration section 3). The Match alone gives them.
+    // The players' names, after the scene kinds too: every wire id before them stays (display-name declaration 5.2).
+    // The Match alone gives them.
     if (networked) {
         r.Component<PlayerName>({.name = "PlayerName"});
         N::NetEntry(setup).Replicate<PlayerName>("PlayerName", PlayerNameCodec());
@@ -1638,14 +1632,12 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(LocalDeaths{});
         world.SetResource(CarriedAtEntry{options.carried, {}});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
-        world.SetResource(ActiveMode{mode.id, mode.rulesDigest, mode.on});
-        // What the sets the mode turns on read, at every end (the rules digest says both ends read the same).
-        for (const auto& [slot, read] : mode.sets) {
-            if (read.put) read.put(world);
-        }
-        // The arena's furnishing: the objects of the sets the mode turns on, at every end with the same ids -- with a
-        // net, placed at both ends (net's Placed: the Match attaches them, it never spawns them).
-        for (const K::EntityId placed : PutScene(options.content->scenes[options.arena], mode.on, world)) {
+        world.SetResource(ActiveMode{mode.id, mode.rulesDigest});
+        // The mode's interaction rules, at every end (the rules digest says both ends read the same).
+        world.SetResource(mode.interaction);
+        // The arena's furnishing: every object of its scene, at every end with the same ids -- with a net, placed at
+        // both ends (net's Placed: the Match attaches them, it never spawns them).
+        for (const K::EntityId placed : PutScene(options.content->scenes[options.arena], world)) {
             if (end != WorldEnd::Local) world.Insert(placed, N::Placed{});
         }
         // Who the start waits for: the Match's expected users (none: it is played from the first step, a Match

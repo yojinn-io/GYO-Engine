@@ -1557,11 +1557,20 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pu-prompt] nothing before the player: " << prompt());
 }
 
-TEST_CASE("client: the core PvP mode has no door to show and no prompt") {
-    Setup setup;
+TEST_CASE("client: the door is the arena's: core PvP on pvp_arena shows it; an arena without one has no door to show and no prompt") {
+    // The user's decision (map-is-map declaration 0.1): a scene object is the map's, whatever rules the match plays.
+    {
+        Setup core;
+        core.Shown();
+        CHECK_MESSAGE(FramesUntil(core, [&] { return !core.Client().Resource<PC::ClientDoors>()->doors.empty(); }),
+                      "[pvp-map-is-map] core PvP on pvp_arena shows its door");
+    }
+    const auto corners = ShippedContent()->FindArena("pvp_corners_v1");
+    REQUIRE(corners.has_value());
+    Setup setup(1, 4, *corners);
     setup.Shown();
     setup.Frames(30);
-    CHECK_MESSAGE(setup.Client().Resource<PC::ClientDoors>()->doors.empty(), "[pvp-door-prompt] no door in core PvP");
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientDoors>()->doors.empty(), "[pvp-door-prompt] no door on an arena without one");
     CHECK(setup.Client().Resource<PC::InteractionPrompt>()->text.empty());
 }
 

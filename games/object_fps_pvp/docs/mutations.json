@@ -3139,11 +3139,24 @@
     "mode-config-declaration 3.2"
    ],
    "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "            if (kind != \"movement\" && kind != \"damage\" && kind != \"death\") return fail(",
-   "replace": "            if (false) return fail(",
+   "find": "            if (kind != \"movement\" && kind != \"damage\" && kind != \"death\" && kind != \"interaction\") {",
+   "replace": "            if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a mode that names*",
-   "expect": "rules/movement_rules\\.json: unsupported version"
+   "expect": "rules/movement_rules\\.json: the interaction rules takes no"
+  },
+  {
+   "id": "pvp-mode-no-interaction-accepted",
+   "what": "a mode without interaction rules loads",
+   "guards": [
+    "map-is-map-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Modes.cpp",
+   "find": "        if (!interaction) return fail(\"rules names no interaction rules\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a mode that names*",
+   "expect": "refused: no interaction rules"
   },
   {
    "id": "pvp-mode-unknown-arena",
@@ -3306,71 +3319,6 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character digest follows*",
    "expect": "characterDigest: the hit shapes"
-  },
-  {
-   "id": "pvp-set-always-on",
-   "what": "a gameplay set runs whatever the mode",
-   "guards": [
-    "mode-config-declaration 2.4, 4"
-   ],
-   "file": "games/object_fps_pvp/src/world/GameplaySets.cpp",
-   "find": "bool SetOn(const std::size_t& slot, K::Res<ActiveMode> mode) { return mode->on.Has(slot); }",
-   "replace": "bool SetOn(const std::size_t&, K::Res<ActiveMode>) { return true; }",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a gameplay set the mode leaves off*",
-   "expect": "pvp-set-off"
-  },
-  {
-   "id": "pvp-set-never-on",
-   "what": "a gameplay set the mode turns on does not run",
-   "guards": [
-    "mode-config-declaration 2.4, 4"
-   ],
-   "file": "games/object_fps_pvp/src/world/GameplaySets.cpp",
-   "find": "bool SetOn(const std::size_t& slot, K::Res<ActiveMode> mode) { return mode->on.Has(slot); }",
-   "replace": "bool SetOn(const std::size_t&, K::Res<ActiveMode>) { return false; }",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a gameplay set the mode turns on*",
-   "expect": "pvp-set-on"
-  },
-  {
-   "id": "pvp-set-unknown-accepted",
-   "what": "a set the game does not have is taken",
-   "guards": [
-    "mode-config-declaration 2.4, 4"
-   ],
-   "file": "games/object_fps_pvp/src/world/GameplaySets.cpp",
-   "find": "            error = \"the game has no gameplay set '\" + name + \"'\";\n            return std::nullopt;",
-   "replace": "            continue;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a mode's gameplay sets read*",
-   "expect": "no gameplay set 'doors'"
-  },
-  {
-   "id": "pvp-set-settings-undigested",
-   "what": "the rules digest leaves a set's settings out",
-   "guards": [
-    "mode-config-declaration 3.3"
-   ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "    for (const auto& [slot, read] : mode.sets) sets.emplace_back(table[slot].name, read.digest);",
-   "replace": "    for (const auto& [slot, read] : mode.sets) sets.emplace_back(table[slot].name, 0);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a mode's gameplay sets read*",
-   "expect": "the set's settings are in the rules digest"
-  },
-  {
-   "id": "pvp-set-mode-settings-not-put",
-   "what": "the mode's settings of a set it turns on are not put into the World",
-   "guards": [
-    "mode-config-declaration 2.4, 4"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (read.put) read.put(world);",
-   "replace": "            (void)read;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a gameplay set the mode turns on*",
-   "expect": "ProbeState"
   },
   {
    "id": "pvp-mode-plays-any",
@@ -4340,19 +4288,6 @@
    "expect": "pvp-interact-key"
   },
   {
-   "id": "pvp-set-needs-unchecked",
-   "what": "a mode turns on a kind without the interaction set",
-   "guards": [
-    "interact-door-declaration 2.5"
-   ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "                if (!mode.on.Has(static_cast<std::size_t>(found - sets.begin()))) {",
-   "replace": "                if (false) {",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: interaction*",
-   "expect": "pvp-door-needs-interaction"
-  },
-  {
    "id": "pvp-interact-key-not-read",
    "what": "the Client does not read E",
    "guards": [
@@ -4888,19 +4823,6 @@
    "expect": "rest scale"
   },
   {
-   "id": "pvp-scene-digest-off-counted",
-   "what": "the scene digest counts the objects of a set the mode leaves off",
-   "guards": [
-    "interact-door-declaration 5, 9.5"
-   ],
-   "file": "games/object_fps_pvp/src/world/Scene.cpp",
-   "find": "        if (on.Has(object.slot)) played.push_back(&object);",
-   "replace": "        played.push_back(&object);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: *scene*",
-   "expect": "pvp-scene-digest-off"
-  },
-  {
    "id": "pvp-scene-digest-value-ignored",
    "what": "the scene digest leaves out what an object's set read",
    "guards": [
@@ -4911,7 +4833,20 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the scene digest*",
-   "expect": "pvp-scene-digest\\] an object of a set that is on"
+   "expect": "pvp-scene-digest\\] a crate's value"
+  },
+  {
+   "id": "pvp-scene-digest-filtered",
+   "what": "the scene digest counts only some of the scene's objects (those of the first object's kind)",
+   "guards": [
+    "map-is-map-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Scene.cpp",
+   "find": "    for (const SceneObject& object : scene.objects) objects.push_back(&object);",
+   "replace": "    for (const SceneObject& object : scene.objects) {\n        if (object.kind == scene.objects.front().kind) objects.push_back(&object);\n    }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the scene digest*",
+   "expect": "pvp-scene-digest\\] a shelf's value"
   },
   {
    "id": "pvp-scene-digest-id-ignored",
@@ -4925,19 +4860,6 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the scene digest*",
    "expect": "an object's id"
-  },
-  {
-   "id": "pvp-scene-put-ignores-mode",
-   "what": "the objects of a set the mode leaves off are put too",
-   "guards": [
-    "interact-door-declaration 5, 9.5"
-   ],
-   "file": "games/object_fps_pvp/src/world/Scene.cpp",
-   "find": "        if (!on.Has(object.slot) || !object.data.put) continue;",
-   "replace": "        if (!object.data.put) continue;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: *scene*",
-   "expect": "pvp-scene-put-off"
   },
   {
    "id": "pvp-scene-id-reused",
@@ -5011,11 +4933,24 @@
     "interact-door-declaration 5, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        for (const K::EntityId placed : PutScene(options.content->scenes[options.arena], mode.on, world)) {",
+   "find": "        for (const K::EntityId placed : PutScene(options.content->scenes[options.arena], world)) {",
    "replace": "        for (const K::EntityId placed : std::vector<K::EntityId>{}) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a scene's objects are at every end*",
    "expect": "pvp-scene-put\\]"
+  },
+  {
+   "id": "pvp-scene-put-filtered",
+   "what": "only some of a scene's objects are put (those of the first object's kind)",
+   "guards": [
+    "map-is-map-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Scene.cpp",
+   "find": "        if (!object.data.put) continue;",
+   "replace": "        if (!object.data.put || object.kind != scene.objects.front().kind) continue;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a scene's objects are at every end*",
+   "expect": "pvp-scene-put\\] the shelf at every end"
   },
   {
    "id": "pvp-door-pose-not-followed",
@@ -5107,19 +5042,6 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: doors*",
    "expect": "pvp-door-match-client"
-  },
-  {
-   "id": "pvp-door-needs-missing",
-   "what": "the doors set does not need the interaction set",
-   "guards": [
-    "interact-door-declaration 3, 9.5"
-   ],
-   "file": "games/object_fps_pvp/src/world/Doors.cpp",
-   "find": "    set.needs = {kInteractionSet};\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: doors*",
-   "expect": "pvp-door-needs-interaction"
   },
   {
    "id": "pvp-scene-not-placed",
@@ -5258,7 +5180,7 @@
     "interact-door-declaration 13.2"
    ],
    "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
-   "find": "            found = *target;\n",
+   "find": "        found = *target;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
@@ -6152,11 +6074,37 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "    HashValue(h, death);\n    return Digest64(h);",
-   "replace": "    return Digest64(h);",
+   "find": "    HashValue(h, death);\n    HashValue(h, interaction);",
+   "replace": "    HashValue(h, interaction);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the rules digest follows*",
    "expect": "pvp\\-rules\\-digest\\-death"
+  },
+  {
+   "id": "pvp-rules-digest-no-interaction",
+   "what": "the rules digest does not take the interaction rules",
+   "guards": [
+    "map-is-map-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Modes.cpp",
+   "find": "    HashValue(h, interaction);\n    return Digest64(h);",
+   "replace": "    return Digest64(h);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows*",
+   "expect": "pvp\\-rules\\-digest\\-interaction"
+  },
+  {
+   "id": "pvp-interaction-ground-reach-unhashed",
+   "what": "the interaction rules hash without the ground item reach",
+   "guards": [
+    "map-is-map-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Interaction.cpp",
+   "find": "    HashValue(h, v.groundItemReach);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows*",
+   "expect": "the ground item reach"
   },
   {
    "id": "pvp-character-digest-no-health",
@@ -6621,11 +6569,24 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/Pickups.cpp",
-   "find": "            setup, kPickupsSet, \"SpawnPickups\", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = true});",
-   "replace": "            setup, kPickupsSet, \"SpawnPickups\", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = false});",
+   "find": "            setup, \"SpawnPickups\", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = true});",
+   "replace": "            setup, \"SpawnPickups\", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = false});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a Match and two Clients: a pickup*",
    "expect": "pu-client-never-spawns"
+  },
+  {
+   "id": "pu-ground-reach-not-rules",
+   "what": "an item on the ground carries the target reach, not the ground item reach",
+   "guards": [
+    "map-is-map-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "        commands.Insert(id, InteractionReach{reach->groundItemReach});",
+   "replace": "        commands.Insert(id, InteractionReach{reach->reach});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: each point places*",
+   "expect": "pu-reach-ground"
   },
   {
    "id": "pu-walls-include-ground",

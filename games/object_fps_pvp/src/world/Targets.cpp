@@ -6,6 +6,7 @@
 #include "world/Wielding.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
+#include "object_fps_pvp/world/GameSystems.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/math/linear/Quaternion.hpp"
@@ -148,27 +149,27 @@ std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const ItemTabl
 
 } // namespace
 
-GameplaySet TargetsSet() {
-    GameplaySet set;
-    set.name = kTargetsSet;
-    set.build = [](O::WorldSetup& setup) {
+SceneKind TargetsKind() {
+    SceneKind kind;
+    kind.name = kTargetsKind;
+    kind.build = [](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Component<TargetShape>({.name = "TargetShape"});
         A::AuthorityEntry(setup).Component<TargetState>("TargetState");
         if (setup.Options<N::NetWorldOptions>() != nullptr) N::NetEntry(setup).Replicate<TargetState>("TargetState", TargetStateCodec());
-        r.AddSystem<&DamageTargets>(GameplaySetSystem(setup, kTargetsSet, "DamageTargets",
-                                                      {.schedule = O::DefaultSchedules::fixed,
-                                                       .stage = O::DefaultSchedules::postUpdate,
-                                                       .after = {kJudgeShots},
-                                                       .authority = true}));
-        r.AddSystem<&ResetTargets>(GameplaySetSystem(setup, kTargetsSet, "ResetTargets",
-                                                     {.schedule = O::DefaultSchedules::fixed,
-                                                      .stage = O::DefaultSchedules::postUpdate,
-                                                      .after = {"DamageTargets"},
-                                                      .authority = true}));
+        r.AddSystem<&DamageTargets>(GameSystem(setup, "DamageTargets",
+                                               {.schedule = O::DefaultSchedules::fixed,
+                                                .stage = O::DefaultSchedules::postUpdate,
+                                                .after = {kJudgeShots},
+                                                .authority = true}));
+        r.AddSystem<&ResetTargets>(GameSystem(setup, "ResetTargets",
+                                              {.schedule = O::DefaultSchedules::fixed,
+                                               .stage = O::DefaultSchedules::postUpdate,
+                                               .after = {"DamageTargets"},
+                                               .authority = true}));
     };
-    set.readScene = &ReadTarget;
-    return set;
+    kind.readScene = &ReadTarget;
+    return kind;
 }
 
 } // namespace object_fps_pvp::world

@@ -3,6 +3,7 @@
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 
 #include "object_fps_pvp/world/Sight.hpp"
@@ -42,11 +43,6 @@ void HashValue(K::Hasher& h, const PickupPoint& v) {
 void HashValue(K::Hasher& h, const PickupSlot& v) {
     HashValue(h, v.item);
     HashValue(h, v.readyTick);
-}
-
-void HashValue(K::Hasher& h, const PickupRules& v) {
-    HashValue(h, static_cast<std::uint8_t>(v.reach ? 1 : 0));
-    if (v.reach) HashValue(h, *v.reach);
 }
 
 std::optional<ItemInstance> ResolvePickupContent(const GameRules& rules, const PickupContent& content, std::string& reason) {
@@ -114,7 +110,7 @@ PickupPlan PlanPickup(const GameRules& rules, const std::span<const HeldEntry> h
 namespace {
 
 // What an item on the ground carries besides OnGround, derived from it at both ends: its pose, its box as a Sensor
-// collider, Interactable and the set's reach.
+// collider, Interactable and the rules' ground item reach.
 using GroundDerived = K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, InteractionReach>,
                                      K::Removes<T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
 
@@ -128,12 +124,12 @@ void TakeGroundDerived(Commands& commands, const K::EntityId id) {
 }
 
 // Both ends, FixedUpdate/First: each item on the ground stands where its OnGround says (its pose made again when it
-// differs), and the first time it is a reachable Sensor box (collider, Sensor, Interactable, the set's reach); an item
+// differs), and the first time it is a reachable Sensor box (collider, Sensor, Interactable, the ground item reach); an item
 // that carries them and is no longer on the ground (a Client told of a pickup) loses them. (The authority takes them
 // off in the pickup's own batch: PickUpItems.)
 K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>> lying, K::Query<K::Read<T::Transform>> poses,
                                 K::Query<K::Read<Sensor>> sensors, K::Query<K::Read<Item>, K::Read<Sensor>, K::Without<OnGround>> lifted,
-                                K::Res<GameRules> rules, K::Res<PickupRules> settings, GroundDerived commands) {
+                                K::Res<GameRules> rules, K::Res<InteractionRules> reach, GroundDerived commands) {
     lying.ForEach([&](const K::EntityId id, const Item& item, const OnGround& ground) {
         const T::Transform pose = GroundPose(*rules, item, ground);
         if (const T::Transform* now = poses.Get<T::Transform>(id); now == nullptr || !(*now == pose)) commands.Insert(id, pose);
@@ -141,7 +137,7 @@ K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>> lying
         commands.Insert(id, P::Collider{P::Shape{GroundBox(*rules, item)}});
         commands.Insert(id, Sensor{});
         commands.Insert(id, Interactable{});
-        if (settings->reach) commands.Insert(id, InteractionReach{*settings->reach});
+        commands.Insert(id, InteractionReach{reach->groundItemReach});
     });
     lifted.ForEach([&](const K::EntityId id, const Item&, const Sensor&) { TakeGroundDerived(commands, id); });
     return {};
@@ -224,22 +220,6 @@ K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K:
     return {};
 }
 
-// The mode's block: {} or {"reach": metres}.
-std::optional<SetData> ReadPickupRules(const Json::ObjectView& block, std::string& error) {
-    PickupRules rules;
-    try {
-        data::OnlyMembers(block, {"reach"}, "the pickups set");
-        if (data::HasMember(block, "reach")) rules.reach = data::Positive(data::Member(block, "reach"), "reach");
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
-        return std::nullopt;
-    }
-    K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.pickups/1"));
-    HashValue(h, rules);
-    return SetData{Digest64(h), [rules](K::World& world) { world.SetResource(rules); }};
-}
-
 // A point's data: at, yaw, content {item, rounds (a weapon with a magazine), count (an item that stacks)}, and an
 // optional respawn {seconds}.
 std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const ItemTables& tables, std::string& error) {
@@ -295,35 +275,36 @@ std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const Ite
 
 } // namespace
 
-GameplaySet PickupsSet() {
-    GameplaySet set;
-    set.name = kPickupsSet;
-    set.needs = {kInteractionSet};
-    set.build = [](O::WorldSetup& setup) {
+void RegisterGroundItems(O::WorldSetup& setup) {
+    K::Registrar& r = setup.Registrar();
+    r.AddSystem<&PoseGroundItems>(
+        GameSystem(setup, "PoseGroundItems", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::first}));
+    // The authority's pickup writes decision data that does not roll back (Item, OnGround, ItemIn: only the authority
+    // says where an item is). The authority's start check AU-E6 refuses such a writer in a resimulated schedule unless
+    // it is skipped while resimulating; it is truly never resimulated (the Match does not roll back, a Client does not
+    // run it), so it says so.
+    K::SystemOptions pick = GameSystem(
+        setup, "PickUpItems",
+        {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::postUpdate, .after = {kJudgeInteractions}, .authority = true});
+    RB::RollbackEntry(setup).SkipDuringResimulation(pick);
+    r.AddSystem<&PickUpItems>(std::move(pick));
+}
+
+SceneKind PickupsKind() {
+    SceneKind kind;
+    kind.name = kPickupsKind;
+    kind.build = [](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Component<PickupPoint>({.name = "PickupPoint"});
-        r.Resource<PickupRules>({.name = "PickupRules"});
         A::AuthorityEntry(setup).Component<PickupSlot>("PickupSlot", {.rollback = A::RollbackChoice::NoRollback});
-        r.AddSystem<&PoseGroundItems>(
-            GameplaySetSystem(setup, kPickupsSet, "PoseGroundItems", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::first}));
-        // The authority's two write decision data that does not roll back (Item, OnGround, ItemIn, PickupSlot: only the
-        // authority says where an item is). The authority's start check AU-E6 refuses such a writer in a resimulated
-        // schedule unless it is skipped while resimulating; it is truly never resimulated (the Match does not roll back,
-        // a Client does not run it), so it says so.
-        K::SystemOptions spawn = GameplaySetSystem(
-            setup, kPickupsSet, "SpawnPickups", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = true});
-        K::SystemOptions pick = GameplaySetSystem(
-            setup, kPickupsSet, "PickUpItems",
-            {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::postUpdate, .after = {kJudgeInteractions}, .authority = true});
-        RB::RollbackEntry rollback(setup);
-        rollback.SkipDuringResimulation(spawn);
-        rollback.SkipDuringResimulation(pick);
+        // As PickUpItems (RegisterGroundItems): a writer of decision data that does not roll back, never resimulated.
+        K::SystemOptions spawn = GameSystem(
+            setup, "SpawnPickups", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = true});
+        RB::RollbackEntry(setup).SkipDuringResimulation(spawn);
         r.AddSystem<&SpawnPickups>(std::move(spawn));
-        r.AddSystem<&PickUpItems>(std::move(pick));
     };
-    set.readMode = &ReadPickupRules;
-    set.readScene = &ReadPickupPoint;
-    return set;
+    kind.readScene = &ReadPickupPoint;
+    return kind;
 }
 
 } // namespace object_fps_pvp::world

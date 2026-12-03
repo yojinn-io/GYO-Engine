@@ -309,7 +309,7 @@ v8-arch-gyo2-map-is-map（一個 PR，開向 gyo2）
 | **#413 背包 I4 統合**（draft，Q1～Q3 已定） | Q3：「sandbox 模式死亡留屍體、core_pvp 死亡照舊」（`death` 表）；例子「（sandbox 模式）A 撿到背包」 | **衝突**：Q3 的兩個對象（sandbox、core_pvp 模式）都不存在了；`death` 是共通規則或場地規則（2.2）。Q3 原意「這規則之後會改」，要照新分層重問：死亡留屍體是「每個地方都一樣」還是「看地方」 | 本卡先合；I4 開工前照新分層重問 Q3（交使用者） |
 | **#411 商人**（draft，宣告） | H1：「scene 有 `merchants` 組…安全屋模式開它」 | **文字衝突**：`merchants` 是 scene 的種類，有就放 | 本卡先合；商人卡開工時照 3.2 |
 | **#412 怪物研究**（draft） | 2.4「開關：模式沒列 `monsters` 就不生成」；刷新、波次在模式的 `sets.monsters` | **衝突**：`sets` 刪除；生成點是不是地圖的內容（Q5） | 怪物線開卡（M1）時照 Q5 |
-| **#384 換槍**（draft，等合併前核准） | 測試對兩個出貨模式各跑一次（`FindMode("sandbox")` 等） | **測試要改**：改成對「單人＋生存」「多人＋生存」各跑一次；換槍本身不設組、不受影響 | 誰先合都可以；後合的 merge 時改測試 |
+| **#384 換槍**（2026-12-03 已合進 gyo2，`cdd3402e`） | `tests/object_fps_pvp/world/SwitchTests.cpp:31-38` 的 `ModeOf`、`kModes = {"core_pvp", "sandbox"}`，`:137-233` 的四個案對兩個模式各跑一次；`:343` 的 `SwitchMatch match(ModeOf("core_pvp"), content)`；core script 的 `--mode`、`--carry-ak` | **測試要改**（第 2 步）：`SwitchMatch` 是 Match 的 World（多人端），`kModes` 的兩個模式收成一種組合「多人＋生存」，`:343` 同；換槍本身不設組、不受影響。兩個模式原本的差別是 scene 開不開（core_pvp＠訓練圖沒有擺放點），第 1 步之後兩者在訓練圖上已相同（6.2 的 (b′)） | #384 先合（已合）；本卡第 2 步刪模式時照改 |
 | **#415 I4-net**、**#397 素手** | 沒提模式、玩法組、scene（`grep` 確認） | 不衝突 | — |
 | **#416 過場**、**#417～#420 描畫** | 不碰 | 不衝突 | — |
 

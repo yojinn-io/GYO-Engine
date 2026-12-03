@@ -1,5 +1,6 @@
-// The pickups set (world/Pickups.hpp; inventory-i2 declaration section 4), from outside, with the shipped content: the
-// sandbox mode turns on the interaction, doors and pickups sets (pickups' reach 2 m), and pvp_arena's scene has six
+// The items on the ground and the pickup points (world/Pickups.hpp; inventory-i2 declaration section 4), from outside,
+// with the shipped content: the shipped interaction rules give an item on the ground a reach of 2 m, and pvp_arena's
+// scene has six
 // pickup points: a Nailer with a full magazine at (6.5, 0, 5.5) coming back after 30 s (id 201), and two boxes of 60
 // nails at (7.0, 0, 5.0) and (7.4, 0, 5.0) coming back after 15 s (ids 202, 203); the AK with a full magazine at
 // (6.5, 0, 6.5), 30 s (id 204), and two boxes of 60 rifle rounds at (7.3, 0, 6.3) and (7.7, 0, 6.3), 15 s (ids 205,
@@ -96,7 +97,7 @@ std::uint32_t CountOf(K::World& world, const K::EntityId item) {
 }
 
 struct PickupMatch : PlayedMatch {
-    explicit PickupMatch(const std::size_t mode = Sandbox()) : PlayedMatch(ShippedContent(), mode) { Run(3); }
+    explicit PickupMatch(const std::size_t mode = Sandbox(), const std::size_t arena = 0) : PlayedMatch(ShippedContent(), mode, arena) { Run(3); }
     // A player with what the list gives (none: empty-handed).
     K::EntityId AddBare(const Math::Vec3 feet, const std::vector<PW::CarriedItem>& list = {}) {
         const K::EntityId id = next++;
@@ -147,7 +148,7 @@ struct PickupMatch : PlayedMatch {
 
 } // namespace
 
-TEST_CASE("world: pickups: the sandbox places each point's item on the ground; the core PvP places none") {
+TEST_CASE("world: pickups: each point places its item on the ground, whatever the mode; an arena without points has none") {
     PickupMatch match;
     const K::EntityId gun = PointItem(match.World(), kGunPoint);
     REQUIRE_MESSAGE(gun != 0, "[pu-spawn] the gun's point placed its item");
@@ -161,17 +162,22 @@ TEST_CASE("world: pickups: the sandbox places each point's item on the ground; t
         REQUIRE(box != 0);
         CHECK_MESSAGE(CountOf(match.World(), box) == 60, "[pu-spawn] the content's count");
     }
-    // Reachable: its box, pose and Interactable, and the set's reach, follow from OnGround.
+    // Reachable: its box, pose and Interactable, and the rules' ground item reach, follow from OnGround.
     CHECK(match.World().Get<PW::Interactable>(gun) != nullptr);
     CHECK(match.World().Get<P::Collider>(gun) != nullptr);
     REQUIRE(match.World().Get<PW::InteractionReach>(gun) != nullptr);
-    CHECK_MESSAGE(match.World().Get<PW::InteractionReach>(gun)->metres == doctest::Approx(2.0F), "[pu-reach-ground] the set's reach");
+    CHECK_MESSAGE(match.World().Get<PW::InteractionReach>(gun)->metres == doctest::Approx(2.0F), "[pu-reach-ground] the rules' ground item reach");
     CHECK(*match.World().Get<T::Transform>(gun) ==
           PW::GroundPose(*match.World().Resource<PW::GameRules>(), *match.World().Get<PW::Item>(gun), *match.World().Get<PW::OnGround>(gun)));
 
+    // The user's decision (map-is-map declaration 0.1): a scene object is the map's, whatever rules the match plays.
     PickupMatch core(CorePvp());
-    CHECK_MESSAGE(core.World().Keys<PW::OnGround>().empty(), "[pu-spawn] the core PvP mode leaves the pickups set off");
-    CHECK(core.World().Keys<PW::PickupPoint>().empty());
+    CHECK_MESSAGE(PointItem(core.World(), kGunPoint) != 0, "[pvp-map-is-map] core PvP on pvp_arena places the points' items too");
+    const auto corners = ShippedContent()->FindArena("pvp_corners_v1");
+    REQUIRE(corners.has_value());
+    PickupMatch bare(CorePvp(), *corners);
+    CHECK_MESSAGE(bare.World().Keys<PW::OnGround>().empty(), "[pvp-map-is-map] an arena whose scene places no point has no item on the ground");
+    CHECK(bare.World().Keys<PW::PickupPoint>().empty());
 }
 
 TEST_CASE("world: pickups: E at a gun on the ground picks it up into the first free slot and holds it; E at a box puts it in a pocket; a reload takes from it") {
@@ -208,7 +214,7 @@ TEST_CASE("world: pickups: E at a gun on the ground picks it up into the first f
 }
 
 TEST_CASE("world: pickups: an item beyond its reach, or behind a collider, is not picked up") {
-    SUBCASE("beyond the set's reach") {
+    SUBCASE("beyond the ground item reach") {
         PickupMatch match;
         const K::EntityId gun = PointItem(match.World(), kGunPoint);
         const K::EntityId player = match.AddBare({6.5F, 0.0F, 3.9F});
@@ -228,31 +234,31 @@ TEST_CASE("world: pickups: an item beyond its reach, or behind a collider, is no
     }
 }
 
-TEST_CASE("world: interaction: a target's own reach decides; without one the mode's; the first collider met decides") {
+TEST_CASE("world: interaction: a target's own reach decides; without one the rules'; the first collider met decides") {
     constexpr K::EntityId door = PW::SceneEntity(1);
     const auto open = [](PickupMatch& match) { return match.World().Get<PW::DoorState>(door)->open != 0; };
-    SUBCASE("a door with a reach beyond the mode's turns from farther") {
+    SUBCASE("a door with a reach beyond the rules' turns from farther") {
         PickupMatch match;
         match.World().Insert(door, PW::InteractionReach{2.0F});
         const K::EntityId player = match.AddBare({14.5F, 0.0F, 2.3F});
         match.Run(2);
         match.Tap(player);
-        CHECK_MESSAGE(open(match), "[pu-reach-own] 1.65 m away: within its own 2 m (the mode's 1.5 m would not)");
+        CHECK_MESSAGE(open(match), "[pu-reach-own] 1.65 m away: within its own 2 m (the rules' 1.5 m would not)");
     }
-    SUBCASE("a door with a reach short of the mode's does not turn within the mode's") {
+    SUBCASE("a door with a reach short of the rules' does not turn within the rules'") {
         PickupMatch match;
         match.World().Insert(door, PW::InteractionReach{0.3F});
         const K::EntityId player = match.AddBare({14.5F, 0.0F, 3.5F});
         match.Run(2);
         match.Tap(player);
-        CHECK_MESSAGE(!open(match), "[pu-reach-own] 0.45 m away: beyond its own 0.3 m, within the mode's 1.5 m");
+        CHECK_MESSAGE(!open(match), "[pu-reach-own] 0.45 m away: beyond its own 0.3 m, within the rules' 1.5 m");
     }
-    SUBCASE("a door without one keeps the mode's") {
+    SUBCASE("a door without one keeps the rules'") {
         PickupMatch match;
         const K::EntityId player = match.AddBare({14.5F, 0.0F, 2.3F});
         match.Run(2);
         match.Tap(player);
-        CHECK_MESSAGE(!open(match), "[pu-reach-own] 1.65 m away, beyond the mode's 1.5 m");
+        CHECK_MESSAGE(!open(match), "[pu-reach-own] 1.65 m away, beyond the rules' 1.5 m");
     }
     SUBCASE("a target met first beyond its own reach stops the view: the one behind is not used") {
         PickupMatch match;
@@ -414,7 +420,7 @@ TEST_CASE("world: pickups: a point places again its respawn time after its item 
     CHECK_MESSAGE(PointItem(match.World(), kGunPoint) == 0, "[pu-respawn] without a respawn: once a match");
 }
 
-TEST_CASE("world: pickups: a pickup point's data and the set's settings are checked") {
+TEST_CASE("world: pickups: a pickup point's data and the interaction rules are checked") {
     const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), Sandbox(), Training());
     const PW::ItemTables content = PW::TablesOf(rules);
     const auto scene = [](const std::string& data) {
@@ -422,8 +428,8 @@ TEST_CASE("world: pickups: a pickup point's data and the set's settings are chec
     };
     const std::string good = R"({"at": [1, 0, 1], "yaw": 0, "content": {"item": "nail_ammo", "count": 60}, "respawn": {"seconds": 15}})";
     std::string error;
-    REQUIRE_MESSAGE(PW::ParseScene(scene(good), PW::GameSets(), content, error).has_value(), error);
-    CHECK(PW::ParseScene(scene(R"({"at": [1, 0, 1], "yaw": 0, "content": {"item": "nailer_v2", "rounds": 0}})"), PW::GameSets(), content, error)
+    REQUIRE_MESSAGE(PW::ParseScene(scene(good), PW::SceneKinds(), content, error).has_value(), error);
+    CHECK(PW::ParseScene(scene(R"({"at": [1, 0, 1], "yaw": 0, "content": {"item": "nailer_v2", "rounds": 0}})"), PW::SceneKinds(), content, error)
               .has_value());
     const std::vector<std::pair<std::string, std::string>> refused{
         {R"({"at": [1, 0, 1], "yaw": 0})", "missing member content"},
@@ -445,35 +451,29 @@ TEST_CASE("world: pickups: a pickup point's data and the set's settings are chec
     };
     for (const auto& [data, named] : refused) {
         CAPTURE(data);
-        CHECK_FALSE_MESSAGE(PW::ParseScene(scene(data), PW::GameSets(), content, error).has_value(), "[pu-read-point] " << data);
+        CHECK_FALSE_MESSAGE(PW::ParseScene(scene(data), PW::SceneKinds(), content, error).has_value(), "[pu-read-point] " << data);
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pu-read-point] " << error << " names " << named);
     }
-    // The set's settings and a door's reach: positive metres.
-    const auto& shipped = *ShippedContent();
-    const auto mode = [](const std::string& sets) {
-        return ModeText("p", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})", sets, R"(["pvp_training_v1"])");
-    };
-    {
-        ModeFolder fine;
-        fine.Modes({{"p.json", mode(R"({"interaction": {}, "pickups": {"reach": 2.5}})")}});
-        CHECK_MESSAGE(PW::LoadModes(fine.root.string(), shipped.arenas, shipped.weapons, shipped.items, PW::GameSets(), error).has_value(), error);
-    }
-    for (const std::string& bad : {std::string(R"({"interaction": {}, "pickups": {"reach": 0}})"), std::string(R"({"interaction": {}, "pickups": {"reach": -1}})"),
-                                   std::string(R"({"interaction": {}, "pickups": {"reach": "far"}})"), std::string(R"({"interaction": {}, "pickups": {"range": 2}})"),
-                                   std::string(R"({"pickups": {}})")}) {
+    // The interaction rules' reaches and a door's reach: positive metres.
+    const auto reaches = PW::ParseInteractionRules(R"({"version": 1, "reach": 1.2, "ground_item_reach": 2.5})", error);
+    REQUIRE_MESSAGE(reaches.has_value(), error);
+    CHECK(reaches->reach == 1.2F);
+    CHECK(reaches->groundItemReach == 2.5F);
+    for (const std::string& bad : {std::string(R"({"version": 1, "reach": 1.5, "ground_item_reach": 0})"),
+                                   std::string(R"({"version": 1, "reach": -1, "ground_item_reach": 2})"),
+                                   std::string(R"({"version": 1, "reach": "far", "ground_item_reach": 2})"),
+                                   std::string(R"({"version": 1, "reach": 1.5, "ground_item_reach": 2, "range": 2})"),
+                                   std::string(R"({"version": 1, "reach": 1.5})"), std::string(R"({"version": 2, "reach": 1.5, "ground_item_reach": 2})")}) {
         CAPTURE(bad);
-        ModeFolder other;
-        other.Modes({{"p.json", mode(bad)}});
-        CHECK_FALSE_MESSAGE(PW::LoadModes(other.root.string(), shipped.arenas, shipped.weapons, shipped.items, PW::GameSets(), error).has_value(),
-                            "[pu-read-reach] " << bad);
+        CHECK_FALSE_MESSAGE(PW::ParseInteractionRules(bad, error).has_value(), "[pu-read-reach] " << bad);
     }
     const auto door = [](const std::string& reach) {
         return R"({"version": 1, "id": "s", "objects": [{"id": 1, "set": "doors", "data": {"hinge": [1, 0, 1], "yaw": 0, "width": 1, )"
                R"("height": 2, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0, 0, 0])" +
                reach + "}}]}";
     };
-    CHECK(PW::ParseScene(door(R"(, "reach": 2)"), PW::GameSets(), content, error).has_value());
-    CHECK_FALSE_MESSAGE(PW::ParseScene(door(R"(, "reach": 0)"), PW::GameSets(), content, error).has_value(), "[pu-read-reach] a door's");
+    CHECK(PW::ParseScene(door(R"(, "reach": 2)"), PW::SceneKinds(), content, error).has_value());
+    CHECK_FALSE_MESSAGE(PW::ParseScene(door(R"(, "reach": 0)"), PW::SceneKinds(), content, error).has_value(), "[pu-read-reach] a door's");
 }
 
 TEST_CASE("world: pickups: a Match and two Clients: the items on the ground and their counts are seen before the start") {

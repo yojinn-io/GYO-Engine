@@ -1,15 +1,17 @@
 #pragma once
 
-// The pickups set (inventory-i2 declaration section 4): items lying on the ground and a player picking them up.
+// Items lying on the ground, a player picking them up, and the pickup points that place them (inventory-i2 declaration
+// section 4).
 //
-// A scene places pickup points (scene objects: where, what, whether it comes back); the authority makes each point's
-// item an entity of its own (Item and OnGround, its state as the point gives it), as it makes any item (only the
-// authority makes or removes items: the Client is sent them). A player picks an item up through the interaction set
-// (E, the view, the item's reach): the authority takes OnGround off and inserts its ItemIn in one batch, or adds a
-// stack's rounds to the stacks the player has, leaving what does not fit on the ground.
+// An item on the ground and picking it up are a player's ability, whatever placed the item (RegisterGroundItems: in
+// every World, with no condition). A scene places pickup points (a scene kind: where, what, whether it comes back);
+// the authority makes each point's item an entity of its own (Item and OnGround, its state as the point gives it), as
+// it makes any item (only the authority makes or removes items: the Client is sent them). A player picks an item up
+// through the interaction (E, the view, the item's reach): the authority takes OnGround off and inserts its ItemIn in
+// one batch, or adds a stack's rounds to the stacks the player has, leaving what does not fit on the ground.
 //
-//   FixedUpdate/First      PoseGroundItems  both ends: an item on the ground gets its box, pose and Interactable (and
-//                                           the set's reach); one picked up loses them
+//   FixedUpdate/First      PoseGroundItems  both ends: an item on the ground gets its box, pose, Interactable and the
+//                                           rules' ground item reach; one picked up loses them
 //   FixedUpdate/Update     SpawnPickups     the authority: a point whose item is gone makes its next one when due
 //   FixedUpdate/PostUpdate PickUpItems      the authority, after JudgeInteractions: each Interacted at an item on the
 //                                           ground, by the actor's ascending id; an item one actor took is not there
@@ -17,7 +19,7 @@
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
-#include "object_fps_pvp/world/GameplaySets.hpp"
+#include "object_fps_pvp/world/SceneKinds.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -67,13 +69,6 @@ struct PickupSlot final {
     friend bool operator==(const PickupSlot&, const PickupSlot&) = default;
 };
 void HashValue(K::Hasher&, const PickupSlot&);
-
-// The set's settings in a mode file: {} or {"reach": metres}, the reach an item on the ground carries (InteractionReach;
-// none: the mode's interaction reach).
-struct PickupRules final {
-    std::optional<float> reach;
-};
-void HashValue(K::Hasher&, const PickupRules&);
 
 // The item a point's content makes, checked against the rules (PlanInstance). nullopt with the reason: the content
 // names no item, or its state does not fit the item.
@@ -133,7 +128,11 @@ template <class Held, class Items, class Stacks>
     return entries;
 }
 
-inline constexpr const char* kPickupsSet = "pickups";
-[[nodiscard]] GameplaySet PickupsSet();
+// The items on the ground and picking them up: PoseGroundItems and PickUpItems.
+void RegisterGroundItems(O::WorldSetup& setup);
+
+// The pickup points: PickupPoint, PickupSlot and SpawnPickups.
+inline constexpr const char* kPickupsKind = "pickups";
+[[nodiscard]] SceneKind PickupsKind();
 
 } // namespace object_fps_pvp::world

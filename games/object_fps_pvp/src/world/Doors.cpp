@@ -4,6 +4,7 @@
 
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
+#include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 
 #include "engine/authority/Registrations.hpp"
@@ -143,23 +144,22 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const ItemTables
 
 } // namespace
 
-GameplaySet DoorsSet() {
-    GameplaySet set;
-    set.name = kDoorsSet;
-    set.needs = {kInteractionSet};
-    set.build = [](O::WorldSetup& setup) {
+SceneKind DoorsKind() {
+    SceneKind kind;
+    kind.name = kDoorsKind;
+    kind.build = [](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Component<DoorShape>({.name = "DoorShape"});
         A::AuthorityEntry(setup).Component<DoorState>("DoorState");
         if (setup.Options<N::NetWorldOptions>() != nullptr) N::NetEntry(setup).Replicate<DoorState>("DoorState", DoorStateCodec());
         r.AddSystem<&PoseDoors>(
-            GameplaySetSystem(setup, kDoorsSet, "PoseDoors", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::first}));
-        r.AddSystem<&OperateDoors>(GameplaySetSystem(
-            setup, kDoorsSet, "OperateDoors",
+            GameSystem(setup, "PoseDoors", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::first}));
+        r.AddSystem<&OperateDoors>(GameSystem(
+            setup, "OperateDoors",
             {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::postUpdate, .after = {kJudgeInteractions}, .authority = true}));
     };
-    set.readScene = &ReadDoor;
-    return set;
+    kind.readScene = &ReadDoor;
+    return kind;
 }
 
 } // namespace object_fps_pvp::world

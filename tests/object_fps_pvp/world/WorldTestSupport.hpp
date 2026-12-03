@@ -342,7 +342,7 @@ struct ModeFolder {
         root = std::filesystem::temp_directory_path() / ("gyo_pvp_modes_" + std::to_string(random()));
         std::filesystem::create_directories(root / "modes");
         std::filesystem::create_directories(root / "rules");
-        for (const char* table : {"movement_rules.json", "damage_rules.json", "death_rules.json"}) {
+        for (const char* table : {"movement_rules.json", "damage_rules.json", "death_rules.json", "interaction_rules.json"}) {
             std::filesystem::copy_file(std::filesystem::path(PVP_CONTENT_ROOT) / "rules" / table, root / "rules" / table);
         }
     }
@@ -369,12 +369,12 @@ struct ModeFolder {
 
 // The shipped core PvP's rule tables (modes/core_pvp.json's rules).
 inline const std::string kShippedRules =
-    R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json"})";
+    R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json",)"
+    R"( "interaction": "rules/interaction_rules.json"})";
 
 // A mode file's text.
-inline std::string ModeText(const std::string& id, const std::string& rules = kShippedRules,
-                            const std::string& sets = "{}", const std::string& arenas = "[]") {
-    return R"({"version": 1, "id": ")" + id + R"(", "name": "M", "rules": )" + rules + R"(, "sets": )" + sets + R"(, "arenas": )" + arenas + "}";
+inline std::string ModeText(const std::string& id, const std::string& rules = kShippedRules, const std::string& arenas = "[]") {
+    return R"({"version": 1, "id": ")" + id + R"(", "name": "M", "rules": )" + rules + R"(, "arenas": )" + arenas + "}";
 }
 
 // A content root of a test's own: the shipped character (its files and models), the shipped rules, one mode of its own
@@ -439,9 +439,9 @@ struct PlayedMatch {
     K::EntityId next = 5'000'001;
     K::EntityId nextItem = 6'000'001;
 
-    PlayedMatch(std::shared_ptr<const PW::GameContent> content, const std::size_t mode) {
+    PlayedMatch(std::shared_ptr<const PW::GameContent> content, const std::size_t mode, const std::size_t arena = 0) {
         product = BuildMatch(std::move(content), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                             [c = clock] { return *c; }, 0, {}, 60, mode);
+                             [c = clock] { return *c; }, arena, {}, 60, mode);
         Run(1);
     }
     K::World& World() { return GameWorld(*product); }

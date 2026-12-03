@@ -25,13 +25,33 @@ namespace P = GYO::Engine::Physics3d;
 namespace WT = GYO::Engine::WorldTime;
 
 void HashValue(K::Hasher&, const Interactable&) {}
-void HashValue(K::Hasher& h, const InteractionRules& v) { HashValue(h, v.reach); }
+void HashValue(K::Hasher& h, const InteractionRules& v) {
+    HashValue(h, v.reach);
+    HashValue(h, v.groundItemReach);
+}
+
+std::optional<InteractionRules> ParseInteractionRules(const std::string_view text, std::string& error) {
+    error.clear();
+    try {
+        const auto document = data::ParseDocument(text);
+        const auto json = data::AsObject(document.Root(), "the interaction rules");
+        data::OnlyMembers(json, {"version", "reach", "ground_item_reach"}, "the interaction rules");
+        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        InteractionRules rules;
+        rules.reach = data::Positive(data::Member(json, "reach"), "reach");
+        rules.groundItemReach = data::Positive(data::Member(json, "ground_item_reach"), "ground_item_reach");
+        return rules;
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return std::nullopt;
+    }
+}
 void HashValue(K::Hasher& h, const InteractionReach& v) { HashValue(h, v.metres); }
 
 Base::Result<std::optional<K::EntityId>, P::Physics3dError> FindInteraction(const Colliders& colliders, const K::Query<K::Read<Interactable>>& targets,
                                                                           const Reaches& reaches, const GameRules& rules, const PlayerBody& body,
                                                                           const float defaultReach) {
-    // As far as the farthest reach (only the mode's when no target carries its own).
+    // As far as the farthest reach (only the rules' when no target carries its own).
     float farthest = defaultReach;
     for (const K::EntityId id : reaches.Entities()) farthest = std::max(farthest, reaches.Get<InteractionReach>(id)->metres);
     const Math::Ray ray = ViewRay(rules, body);
@@ -68,44 +88,17 @@ K::SystemResult JudgeInteractions(K::Query<K::Read<PlayerBody>, K::Read<PlayerCo
     return {};
 }
 
-// The mode's block: {} or {"reach": metres}. Put at every end of a World that plays it (a set that is off has no
-// InteractionRules anywhere).
-std::optional<SetData> ReadInteraction(const GYO::Engine::Json::ObjectView& block, std::string& error) {
-    InteractionRules rules;
-    try {
-        data::OnlyMembers(block, {"reach"}, "the interaction set");
-        if (data::HasMember(block, "reach")) rules.reach = static_cast<float>(data::Number(data::Member(block, "reach"), "reach"));
-    } catch (const std::runtime_error& failure) {
-        error = failure.what();
-        return std::nullopt;
-    }
-    if (!std::isfinite(rules.reach) || rules.reach <= 0.0F) {
-        error = "reach is not a positive number of metres";
-        return std::nullopt;
-    }
-    K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.interaction/1"));
-    HashValue(h, rules);
-    return SetData{Digest64(h), [rules](K::World& world) { world.SetResource(rules); }};
-}
-
 } // namespace
 
-GameplaySet InteractionSet() {
-    GameplaySet set;
-    set.name = kInteractionSet;
-    set.build = [](O::WorldSetup& setup) {
-        K::Registrar& r = setup.Registrar();
-        r.Component<Interactable>({.name = "Interactable"});
-        r.Component<InteractionReach>({.name = "InteractionReach"});
-        r.Resource<InteractionRules>({.name = "InteractionRules"});
-        A::AuthorityEntry(setup).Message<Interacted>("Interacted");
-        r.AddSystem<&JudgeInteractions>(GameplaySetSystem(
-            setup, kInteractionSet, kJudgeInteractions,
-            {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::postUpdate, .after = {kRespawnPlayers}, .authority = true}));
-    };
-    set.readMode = &ReadInteraction;
-    return set;
+void RegisterInteraction(O::WorldSetup& setup) {
+    K::Registrar& r = setup.Registrar();
+    r.Component<Interactable>({.name = "Interactable"});
+    r.Component<InteractionReach>({.name = "InteractionReach"});
+    r.Resource<InteractionRules>({.name = "InteractionRules"});
+    A::AuthorityEntry(setup).Message<Interacted>("Interacted");
+    r.AddSystem<&JudgeInteractions>(GameSystem(
+        setup, kJudgeInteractions,
+        {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::postUpdate, .after = {kRespawnPlayers}, .authority = true}));
 }
 
 } // namespace object_fps_pvp::world

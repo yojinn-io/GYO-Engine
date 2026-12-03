@@ -39,7 +39,7 @@ std::size_t Mode(const char* id) {
 }
 
 struct TargetMatch : PlayedMatch {
-    explicit TargetMatch(const std::size_t mode = Mode("sandbox")) : PlayedMatch(ShippedContent(), mode) {}
+    explicit TargetMatch(const std::size_t mode = Mode("sandbox"), const std::size_t arena = 0) : PlayedMatch(ShippedContent(), mode, arena) {}
     const PW::TargetState& State(const K::EntityId target = kTarget) {
         const PW::TargetState* state = World().Get<PW::TargetState>(target);
         REQUIRE(state != nullptr);
@@ -199,15 +199,20 @@ TEST_CASE("world: targets: two shots at one target in one step take twice, in th
     CHECK_MESSAGE(match.State().hp == whole - first - match.BodyHit(whole - first), "[pvp-target-damage-each] each shot counts");
 }
 
-TEST_CASE("world: targets: the core PvP mode leaves them off: no target, and every World hit names nothing") {
-    TargetMatch match(Mode("core_pvp"));
-    CHECK_MESSAGE(match.World().Get<PW::TargetState>(kTarget) == nullptr, "[pvp-target-off] no target in core PvP");
-    CHECK(match.World().Get<PW::TargetShape>(kTarget) == nullptr);
-    CHECK(match.World().Get<PW::Shootable>(kTarget) == nullptr);
-    const K::EntityId shooter = match.AddPlayer(kBefore);
-    match.Tap(shooter, PW::kPressFire);
-    CHECK(match.Shot(shooter).kind == sim::ShotHitKind::World);
-    CHECK_MESSAGE(match.Shot(shooter).target == 0, "[pvp-target-off] the far wall, not a target");
+TEST_CASE("world: targets: the target is the arena's: the core PvP mode on pvp_arena has it and it takes a hit; an arena without it has none") {
+    // The user's decision (map-is-map declaration 0.1): a scene object is the map's, whatever rules the match plays.
+    TargetMatch core(Mode("core_pvp"));
+    CHECK(core.World().Get<PW::Shootable>(kTarget) != nullptr);
+    const K::EntityId shooter = core.AddPlayer(kBefore);
+    core.Run(2);
+    const std::uint32_t whole = core.State().hp;
+    core.Tap(shooter, PW::kPressFire);
+    CHECK(core.Shot(shooter).target == kTarget);
+    CHECK_MESSAGE(core.State().hp == whole - core.BodyHit(whole), "[pvp-map-is-map] core PvP's target takes a body hit");
+    const auto corners = ShippedContent()->FindArena("pvp_corners_v1");
+    REQUIRE(corners.has_value());
+    TargetMatch bare(Mode("core_pvp"), *corners);
+    CHECK_MESSAGE(bare.World().Get<PW::TargetState>(kTarget) == nullptr, "[pvp-map-is-map] an arena whose scene places no target has none");
 }
 
 TEST_CASE("world: targets: a target's data is checked; its picture is not compared") {
@@ -217,10 +222,10 @@ TEST_CASE("world: targets: a target's data is checked; its picture is not compar
                R"(, "color": [0.5, 0.5, 0.5]}}]})";
     };
     const std::string plain = R"("size": [0.6, 1.8, 0.3], "health": 150, "reset_seconds": 3, "overhead": "engaged")";
-    REQUIRE_MESSAGE(PW::ParseScene(target(plain), PW::GameSets(), PW::ItemTables{}, error).has_value(), error);
-    CHECK(PW::ParseScene(target(plain + R"(, "name": "的")"), PW::GameSets(), PW::ItemTables{}, error).has_value());
+    REQUIRE_MESSAGE(PW::ParseScene(target(plain), PW::SceneKinds(), PW::ItemTables{}, error).has_value(), error);
+    CHECK(PW::ParseScene(target(plain + R"(, "name": "的")"), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
     const auto refused = [&](const std::string& fields, const std::string& what) {
-        CHECK_FALSE(PW::ParseScene(target(fields), PW::GameSets(), PW::ItemTables{}, error).has_value());
+        CHECK_FALSE(PW::ParseScene(target(fields), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
         CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-target-read] expected '" << what << "', read: " << error);
         CHECK_MESSAGE(error.find("id 101") != std::string::npos, error);
     };
@@ -236,9 +241,9 @@ TEST_CASE("world: targets: a target's data is checked; its picture is not compar
     // The picture (name, when the bar shows, color) is the picture's: two ends whose targets differ only in it are
     // furnished alike; the box, the health and the reset time are not.
     const auto digest = [&](const std::string& text) {
-        const auto scene = PW::ParseScene(text, PW::GameSets(), PW::ItemTables{}, error);
+        const auto scene = PW::ParseScene(text, PW::SceneKinds(), PW::ItemTables{}, error);
         REQUIRE_MESSAGE(scene.has_value(), error);
-        return PW::SceneDigest(*scene, ShippedContent()->modes[Mode("sandbox")].on, PW::GameSets());
+        return PW::SceneDigest(*scene);
     };
     std::string pictured = target(R"("size": [0.6, 1.8, 0.3], "health": 150, "reset_seconds": 3, "overhead": "always", "name": "的")");
     pictured.replace(pictured.find("[0.5, 0.5, 0.5]"), 15, "[0.9, 0.1, 0.1]");
