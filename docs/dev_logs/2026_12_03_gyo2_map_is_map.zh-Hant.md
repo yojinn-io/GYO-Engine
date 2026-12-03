@@ -80,3 +80,10 @@ Owner：「任務卡」地圖與模式分開（主會話 2026-12-03 開）。分
   - 新加 6 條：`pvp-scene-digest-filtered`、`pvp-scene-put-filtered`（「又篩」的代替：只算／只放第一個物件那一種）、`pvp-rules-digest-no-interaction`、`pvp-interaction-ground-reach-unhashed`、`pvp-mode-no-interaction-accepted`、`pu-ground-reach-not-rules`。`find` 因改動而更新的 6 條（意圖不變）：`pvp-mode-unknown-rule-kind`、`pvp-scene-digest-value-ignored`（只改 expect）、`pvp-scene-not-put`、`pvp-focus-not-found`、`pvp-rules-digest-no-death`、`pu-spawn-on-client`。
   - 第一輪 57 條：56 killed；`pvp-death-rules-optional` 失敗但訊息不對——「缺 death」那一案也缺新的必填 `interaction`，突變後被 interaction 的檢查先擋。那一案補上 `interaction`（每一案只缺一樣，原本的意圖），重跑該條與 `pvp-mode-no-interaction-accepted`：2／2 killed。
   - PR 線合併前的完整重跑沒有跑。
+
+### merge origin/gyo2（#421 E1，`49de83e5`）
+
+- 一般 merge（不 rebase）。衝突 4 檔：`PvpWorld.hpp`（`GameContent` 留 `kinds`＋E1 的 `expeditions`，刪 `sets` 與 `SceneDigest(mode, arena)`）、`PvpWorld.cpp`（E1 刪 `ReadText`、本卡刪 `Fixed`／`Frame`：兩邊都不留；`Offers`／`Leg` 照 E1；讀檔改用 E1 的 `ReadContentText`）、`Modes.cpp`（本卡的四種規則種類＋E1 的 `ReadContentText`）、`tests/object_fps_pvp/CMakeLists.txt`（加 `ExpeditionTests.cpp`、不留 `GameplaySetTests.cpp`）。
+- `ExpeditionTests.cpp` 的兩處 `ModeText(id, rules, "{}", arenas)` 拿掉 `sets` 參數（模式檔沒有 `sets` 了）。
+- 遠征的段 `{arena, mode}` → `{arena, stage}` 與 `Offers`、`room` 的刪除在第 2 步（宣告第 7 節 #421 列）。
+- 驗證：`ctest -R 'object_fps_pvp\.|asset\.catalog|build\.assembly'` 20／20；A/B (a)(b) 仍和改前逐位元相同（`ab/merge-e1/`）；E1 帶進來或改過的突變 31 條：31／31 killed（`mutations/merge-e1.log`）；全部 538 條突變的 `find` 在目前的檔案裡都唯一。

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "id": "kiriyu_extraction_250m",
+  "name": "kiriyu_extraction_250m",
+  "legs": [ { "arena": "kiriyu_extraction_250m", "mode": "room" } ],
+  "after_last": "leave"
+}

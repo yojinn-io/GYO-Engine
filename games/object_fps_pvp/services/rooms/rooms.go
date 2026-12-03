@@ -39,7 +39,9 @@ type Config struct {
 	Matches *api.Client
 	// Capacity: the players a room (and its Match) holds.
 	Capacity int
-	// Maps the rooms may choose; empty: any id of [a-z0-9_]{1,64}.
+	// Maps the rooms may choose (the Match's installed expeditions,
+	// expeditions/expeditions.json; the Match plays one with --expedition);
+	// empty: any id of [a-z0-9_]{1,64}.
 	Maps []string
 	// Modes the rooms may choose (the Match's installed modes, modes/modes.json);
 	// empty: any id of [a-z0-9_]{1,64}. The service only carries the choice: the
