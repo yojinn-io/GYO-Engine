@@ -243,10 +243,9 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, std::strin
             const std::uint32_t parent = body->nodes[i].parent;
             rig.upperMask[i] = i == upperRoot || (parent != Model::kNoParent && rig.upperMask[parent] != 0) ? 1 : 0;
         }
-        rig.weaponNode = NodeOf(*body, presentation->weaponNode, "weapon node");
-        const float* r = presentation->weaponRotation;
-        rig.weaponMount = Math::ComposeTRS(presentation->weaponTranslation, Math::Quaternion{r[0], r[1], r[2], r[3]},
-                                           Math::Vec3{presentation->weaponScale, presentation->weaponScale, presentation->weaponScale});
+        for (const auto& [socket, node] : presentation->sockets) {
+            rig.sockets.emplace_back(socket, NodeOf(*body, node, "socket '" + socket + "' node"));
+        }
         // The body's height over the model's.
         float minimum = 0, maximum = 0;
         RestBounds(*body, minimum, maximum);
@@ -393,8 +392,21 @@ std::vector<HitShape> PlaceHitShapes(const CharacterRig& rig, const std::vector<
     return placed;
 }
 
-Math::Matrix4 WeaponToWorld(const CharacterRig& rig, const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet, const float yaw) {
-    return Math::Multiply(Math::Multiply(BodyToWorld(rig, feet, yaw), modelSpace[rig.weaponNode]), rig.weaponMount);
+std::optional<std::uint32_t> SocketNode(const CharacterRig& rig, const std::string_view socket) {
+    for (const auto& [name, node] : rig.sockets) {
+        if (name == socket) return node;
+    }
+    return std::nullopt;
+}
+
+Math::Matrix4 GripMatrix(const sim::WeaponGrip& grip) {
+    const float* r = grip.rotation;
+    return Math::ComposeTRS(grip.translation, Math::Quaternion{r[0], r[1], r[2], r[3]}, Math::Vec3{grip.scale, grip.scale, grip.scale});
+}
+
+Math::Matrix4 WeaponToWorld(const CharacterRig& rig, const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet, const float yaw,
+                            const std::uint32_t socketNode, const Math::Matrix4& grip) {
+    return Math::Multiply(Math::Multiply(BodyToWorld(rig, feet, yaw), modelSpace[socketNode]), grip);
 }
 
 } // namespace object_fps_pvp::character

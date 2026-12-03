@@ -125,3 +125,52 @@ TEST_CASE("PvP controls: a press waits for a step and goes to that one step only
     controls.Apply(Focused());
     CHECK_FALSE(controls.Take().reload);
 }
+
+TEST_CASE("PvP controls: a number key asks for its slot in the next step only; the latest one before a step counts") {
+    Controls controls;
+    ControlsFrame tab = Focused();
+    tab.tab = true;
+    controls.Apply(tab);
+    ControlsFrame two = Focused();
+    two.select = 2;
+    controls.Apply(two);
+    controls.Apply(Focused());
+    CHECK_MESSAGE(controls.Take().select == 2U, "[ws-controls-select] it waits for the step");
+    CHECK_MESSAGE(controls.Take().select == 0U, "[ws-controls-select] one step only");
+    ControlsFrame three = Focused();
+    three.select = 3;
+    controls.Apply(two);
+    controls.Apply(three);
+    CHECK_MESSAGE(controls.Take().select == 3U, "[ws-controls-select] the latest");
+    // Not while the pointer is given back.
+    controls.Apply(tab);
+    controls.Apply(two);
+    CHECK(controls.Take().select == 0U);
+}
+
+TEST_CASE("PvP controls: the trigger held counts from a press made while captured, until it is let go; the click that takes the pointer does not") {
+    Controls controls;
+    ControlsFrame click = Focused();
+    click.click = true;
+    click.fireHeld = true;
+    ControlsFrame held = Focused();
+    held.fireHeld = true;
+    // The click that takes the pointer, still held: no shot, not held.
+    controls.Apply(click);
+    controls.Apply(held);
+    StepInput step = controls.Take();
+    CHECK_FALSE(step.fire);
+    CHECK_MESSAGE(!step.fireHeld, "[ws-controls-held] the capturing click");
+    // Let go, then a press while captured, held over several steps.
+    controls.Apply(Focused());
+    controls.Apply(click);
+    step = controls.Take();
+    CHECK(step.fire);
+    CHECK_MESSAGE(step.fireHeld, "[ws-controls-held]");
+    controls.Apply(held);
+    step = controls.Take();
+    CHECK_FALSE(step.fire);
+    CHECK_MESSAGE(step.fireHeld, "[ws-controls-held] held on");
+    controls.Apply(Focused());
+    CHECK_MESSAGE(!controls.Take().fireHeld, "[ws-controls-held] let go");
+}
