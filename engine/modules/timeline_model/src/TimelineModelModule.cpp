@@ -10,6 +10,7 @@
 
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/Registry.hpp"
+#include "engine/asset/AssetLoadFailure.hpp"
 #include "engine/model/Animation.hpp"
 #include "engine/model/ModelData.hpp"
 #include "engine/timeline/Sample.hpp"
@@ -57,6 +58,23 @@ Model::LocalTransform ModelSpaceOf(const std::vector<Model::Node>& nodes, const 
     return out;
 }
 
+// The segment that decides the pose at time t: the one playing, else the last one that has ended (held at its end, as
+// a curve holds its last key); none before the first.
+struct Choice final {
+    const Timeline::Segment* segment = nullptr;
+    float at = 0.0F; // the timeline time it is sampled at
+};
+Choice ChooseSegment(const Timeline::Segments& segments, const float t) {
+    Choice ended;
+    for (const Timeline::Segment& segment : segments) {
+        if (Timeline::Plays(segment, t)) return Choice{&segment, t};
+        if (segment.end <= t && (ended.segment == nullptr || ended.segment->end <= segment.end)) {
+            ended = Choice{&segment, segment.end};
+        }
+    }
+    return ended;
+}
+
 SystemResult FollowModelNodes(
     Kernel::Query<Kernel::Read<WorldTimeline::TimelinePlayer>, Kernel::Write<WorldTimeline::TimelineStatus>> players,
     Kernel::Query<Kernel::Read<WorldTimeline::TimelineBindings>> bindings,
@@ -65,22 +83,16 @@ SystemResult FollowModelNodes(
     players.ForEach([&](const Kernel::EntityId id, const WorldTimeline::TimelinePlayer& player,
                         Kernel::Mut<WorldTimeline::TimelineStatus> status) {
         if (!status.Read().ready) return;
-        const Timeline::Timeline* timeline = WorldTimeline::Detail::TimelineOf(player, *assets);
+        const Timeline::Timeline* timeline = WorldTimeline::TimelineOf(player, *assets);
         if (timeline == nullptr) return;
-        const float time = player.playhead.time;
         const auto& tracks = timeline->Data().tracks;
         for (std::size_t i = 0; i < tracks.size(); ++i) {
             const Timeline::Track& track = tracks[i];
             const auto* segments = std::get_if<Timeline::Segments>(&track.body);
             if (segments == nullptr || track.kind != kModelNodeKind) continue;
-            const Timeline::Segment* playing = nullptr;
-            for (const Timeline::Segment& segment : *segments) {
-                if (Timeline::Plays(segment, time)) {
-                    playing = &segment;
-                    break;
-                }
-            }
-            if (playing == nullptr) continue;
+            const Choice choice = ChooseSegment(*segments, player.playhead.time);
+            if (choice.segment == nullptr) continue;
+            const Timeline::Segment& segment = *choice.segment;
             const auto issue = [&](const TimelineIssueCode code) {
                 status.Get().issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), code});
             };
@@ -90,17 +102,26 @@ SystemResult FollowModelNodes(
                 issue(TimelineIssueCode::NoBinding);
                 continue;
             }
-            const Model::ModelData* model = assets->Get(state->HandleOf(playing->asset, *requests));
-            if (model == nullptr) continue; // not loaded yet: the Transform keeps what it had
-            const std::optional<std::uint32_t> clip = model->FindClip(playing->clip);
-            const std::optional<std::uint32_t> node = model->FindNode(track.binding);
+            const Asset::Handle<Model::ModelData>& handle = state->HandleOf(segment.asset, *requests);
+            const Model::ModelData* model = assets->Get(handle);
+            if (model == nullptr) {
+                // Not loaded yet: the Transform keeps what it had. Failed: what the segment reads is not there.
+                if (assets->State(handle) == Asset::AssetState::Failed) issue(TimelineIssueCode::NoSource);
+                continue;
+            }
+            const std::optional<std::uint32_t> clip = model->FindClip(segment.clip);
+            const std::optional<std::uint32_t> node = model->FindNode(segment.node.empty() ? track.binding : segment.node);
+            if (!clip || !node) {
+                issue(TimelineIssueCode::NoSource);
+                continue;
+            }
             Kernel::Mut<Transform::Transform> target = targets.GetMut<Transform::Transform>(*bound);
-            if (!clip || !node || !target) {
+            if (!target) {
                 issue(TimelineIssueCode::NoTarget);
                 continue;
             }
             state->pose.resize(model->nodes.size());
-            Model::SampleClip(model->nodes, model->clips[*clip], Timeline::ClipTime(*playing, time), Model::Wrap::Clamp,
+            Model::SampleClip(model->nodes, model->clips[*clip], Timeline::ClipTime(segment, choice.at), Model::Wrap::Clamp,
                               state->pose);
             const Model::LocalTransform placed = ModelSpaceOf(model->nodes, state->pose, *node);
             Transform::Transform& written = target.Get();
@@ -115,7 +136,7 @@ SystemResult FollowModelNodes(
 } // namespace
 
 void TimelineModelModule::Build(Orchestration::WorldSetup& setup) {
-    Kernel::SystemOptions system = WorldTimeline::Detail::KindSystemOptions(setup, kModelNodeKind);
+    Kernel::SystemOptions system = WorldTimeline::TimelineSystemOptions(setup, kModelNodeKind);
     setup.Registrar().AddSystem<&FollowModelNodes>(std::move(system));
 }
 

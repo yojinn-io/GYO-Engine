@@ -253,6 +253,19 @@
    "target": "gyo_timeline_contract_tests",
    "cases": "*writes a document that reads back*",
    "expect": "b\\.markers\\[1\\]\\.onSkip"
+  },
+  {
+   "id": "tc-node-not-written",
+   "what": "Serialize leaves out a segment's node",
+   "guards": [
+    "timeline 第 3 節"
+   ],
+   "file": "engine/modules/timeline/src/TimelineCodec.cpp",
+   "find": "                writer.String(segment.node);",
+   "replace": "                writer.String(\"\");",
+   "target": "gyo_timeline_contract_tests",
+   "cases": "*writes a document that reads back*",
+   "expect": "node == \\\"Hip\\\""
   }
  ]
 }

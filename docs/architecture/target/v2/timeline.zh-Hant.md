@@ -88,7 +88,7 @@ JSON（經 JSON Module，嚴格 RFC 8259）；asset 型別 `timeline`、格式 `
 | `wrap` | 否（`"clamp"`） | `"clamp"`、`"loop"` |
 | `tracks[]` | 是 | 曲線軌：`kind`、`binding`、`type`（`float`／`vec3`／`quat`／`color`／`bool`／`string`）、`keys[]`；片段軌：`kind`、`binding`、`segments[]`。兩種不能混在一條軌 |
 | `keys[]` | — | `t`、`value`（`float`＝數字、`vec3`＝3 個數字、`quat`＝`[x, y, z, w]`、`color`＝線性 `[r, g, b, a]`、`bool`、`string`）、`interp`（否；`bool`、`string` 預設 `step`，其他預設 `linear`） |
-| `segments[]` | — | `start`、`end`、`asset`（asset id）；`clip`（否，`""`）、`offset`（否，0）、`speed`（否，1） |
+| `segments[]` | — | `start`、`end`、`asset`（asset id）；`clip`（否，`""`）、`node`（否，`""`：asset 裡的一個有名字的部分，例如 model 的節點；空＝讀片段的一方用軌的 `binding`）、`offset`（否，0）、`speed`（否，1） |
 | `markers[]` | 否（`[]`） | `t`、`name`；`payload`（否，`""`）、`on_skip`（否，`false`） |
 
 - 欄位名只有中性的詞；種類名、綁定名、標記名、asset id 是值（TL-2）。合約沒有的欄位、少了必填欄位、型別或字不對＝`BadField`，detail 是 JSON pointer。欄位都讀得懂但違反第 2.2 節＝`BadTimeline`，detail 以 `Validate` 的碼開頭。
@@ -105,15 +105,17 @@ JSON（經 JSON Module，嚴格 RFC 8259）；asset 型別 `timeline`、格式 `
 - **種類**：一個型別（`kName`、`Value`、`Target`、`bool Write(Target&, const Value&)`；Bevy 的 `BlendableProperty`，`bevy_animation/src/animation_curves.rs:190-203`，它的欄位由 `AnimatedField` 的閉包寫，`:215`）。GYO 的 System 不能帶捕獲（`SystemTraits.hpp:16-19`），名字與寫法放在型別上；Kernel 要每個 System 宣告寫入，所以每個種類是自己的 System（宣告第 5.5 節）。內建：`transform.translation`、`transform.rotation`、`transform.scale`、`camera.active`、`camera.fov`（弧度；只寫透視投影，正交的＝`NoTarget`）、`camera.letterbox`（寬高比 width／height，寫成 `Letterbox{比, 1}`）。作者的種類用同一個口登記。片段軌沒有種類的 System：播片段指的東西的一方讀 `TimelineSegment`。
 - **片段的進出**：片段「在播」＝播放頭的時刻在 [start, end)、播放頭沒暫停、它的時鐘在走（`Active` 時鐘看 `VirtualTime::paused`）。狀態變了才發，並帶原因（只告訴外面發生了什麼，怎麼處理是讀的一方的：音效在 `Run` 時停，骨骼的姿勢可以保持）：時間進出（`Time`）、暫停與繼續（`Run`）；跳躍（`Jump`：要求的 Seek／Skip，或作者直接改了 `playhead.time`）、換了 timeline 或它的值（`Replace`，第一次給 timeline 也是）、`Loop` 繞過結尾（`Loop`：片段可能在兩邊都在播，但片段內的時刻跳回去了）時，在播的全部先離開、再照新時刻進入。離開只用（軌、片段）的索引，不讀舊的 timeline。音效的使用者在進入時以 `clipTime` 換成 `PlayRequest::clipOffset` 播、離開時 `Stop`（audio DI 3：混音器不跟遊戲暫停）。
 - **熱重載**：換了 timeline 或它的值（asset 看 `AssetView::Revision`；作者的 `shared_ptr` 由 `TimelineStatus` 另外握著，舊位址不會被新的佔用）時，播放頭的時刻留著、以 `Timeline::Place` 夾進新的長度；`finished` 不清。舊的位址只拿來比，不解參照。
-- **失敗只告知**：沒登記的種類（`UnknownKind`）、型別不合（`WrongType`）、綁定沒給（`NoBinding`）由 `AdvanceTimelines` 一處判（`TimelineKinds` 存了每個種類的值型別）；綁到的實體沒有那個元件或寫不進去（`NoTarget`）由種類的 System 判。都記在 `TimelineStatus::issues`，那一條軌不寫，其他照跑（AGENTS §1-9；同 `UiRootState`）。沒有人讀 issues 時沒有任何可見的提示：產品要讀它。
+- **失敗只告知**：沒登記的種類（`UnknownKind`）、型別不合（`WrongType`）、綁定沒給（`NoBinding`）由 `AdvanceTimelines` 一處判（`TimelineKinds` 存了每個種類的值型別）；綁到的實體沒有那個元件或寫不進去（`NoTarget`）由種類的 System 判；片段指的 asset 載入失敗或裡面沒有那個名字（`NoSource`）由取樣片段的 System 判。都記在 `TimelineStatus::issues`，那一條軌不寫，其他照跑（AGENTS §1-9；同 `UiRootState`）。沒有人讀 issues 時沒有任何可見的提示：產品要讀它。
 - **不做**：鎖輸入、藏 HUD、切場景、播完還原（Unreal 的 Restore State：原值是作者的）、despawn 播完的播放器、進一致性雜湊（TL-5）。
 - **以後接景深**（宣告 Q7 A，渲染 G）：G 加了元件之後，加 `float` 曲線的種類去寫它；格式不變。
 
 ### 4.1 跟著 model 的節點：`timeline_model`（`TimelineModelModule.hpp`，宣告 Q4 B）
 
-- `world_timeline` 與 model 之間的膠水 Module（同 `window_camera` 在 window 與 camera 之間；`default=no`），依賴 `world_timeline`、`model`、`world_asset`、`transform`。`world_timeline` 本身不依賴 model（宣告第 5.1 節）。
-- 種類 `model.node` 的片段軌：片段在播時，片段的 `asset`＝model 的 asset id、`clip`＝片段名；**名字和軌的 `binding` 相同的節點**，在片段內的時刻（`ClipTime`）擺好、取模型空間的姿勢，寫進綁定實體的 `Transform`（translation、rotation、scale）。Blender 裡把相機物件取成綁定名，匯出 FBX，就能驅動遊戲的相機。
-- 模型空間的姿勢從祖先的 translation、rotation、scale 一層層組起來：均勻縮放時精確（同 model 的 IK）。片段之間、model 還沒載入時，`Transform` 保持原樣。model 沒有那個片段或節點、綁定沒給、綁到的實體沒有 `Transform`＝那一條軌的 issue。
+- `world_timeline` 與 model 之間的膠水 Module（同 `window_camera` 在 window 與 camera 之間；`default=no`），依賴 `world_timeline`、`model`、`world_asset`、`transform`。`world_timeline` 本身不依賴 model（宣告第 5.1 節）。它的 System 用 `world_timeline` 公開的 `TimelineOf` 與 `TimelineSystemOptions` 掛進 `kTimelineSet`：**片段軌也可以由自己取樣的 System 寫**（不只讀 `TimelineSegment`），這是 `world_timeline` 的第二個擴充口。
+- 種類 `model.node` 的片段軌：片段的 `asset`＝model 的 asset id、`clip`＝片段名、`node`＝節點名（空＝軌的 `binding`）。那個節點在片段內的時刻擺好、取模型空間的姿勢，寫進綁定實體的 `Transform`（translation、rotation、scale）。「寫給誰」（binding）與「讀哪個節點」（node）分開，同一條路徑可以驅動任何綁定名的實體。
+- 哪一個片段決定姿勢：在播的那一個；沒有片段在播時，**已經結束的最後一個片段停在它的 end**（同曲線在最後一個 key 之後保持；播完或 Skip 之後相機停在路徑的終點）；第一個片段之前不寫。和歷史無關（TL-3）。
+- 模型空間的姿勢從祖先的 translation、rotation、scale 一層層組起來：均勻縮放時精確（同 model 的 IK）。model 還沒載入時 `Transform` 保持原樣。issue：綁定沒給（`NoBinding`）、model 載入失敗或沒有那個片段、節點（`NoSource`）、綁到的實體沒有 `Transform`（`NoTarget`）。
+- System 一直握著它要過的每個 model 的 `Handle`，直到 World 結束（播完之後仍要取樣終點的姿勢）。
 - fov 不從 FBX 讀（要改 `fbx` 格式）：用 `camera.fov` 曲線。產品要自己把 model 的 loader（`FbxLoader`）登記到 asset store。
 
 ## 5. 不在本 Module

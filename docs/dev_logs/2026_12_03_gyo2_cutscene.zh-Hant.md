@@ -56,13 +56,23 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - DR-2～DR-4、DR-5～DR-8 照改；DR-9 不改，搬家條件轉主會話記。
 - **規則對照**：DR-1、DR-2 沒有該抓到它們的既有規則（DR-1 是實作的錯，DR-2 是宣告第 5.6 節沒寫 Loop 的情形），實際由設計審查抓到。
 
+## 批 5 的設計審查與修正
+
+- 審查（Opus／high，唯讀）：blocker 0／should 5／nit 1。報告在主 checkout `build/evidence/v8-arch-gyo2-cutscene/design-review-batch-5.md`，處理對照在合併前核准頁第 4 節。
+- 改的：DM-1（`TimelineOf`、`TimelineSystemOptions` 公開，片段軌也可以由取樣的 System 寫）、DM-3（最後一個片段結束後停在它的 end）、DM-4（片段的選填欄位 `node`，格式還沒發佈）、DM-5（`NoSource`）、DM-6（頁面寫明一直握著 Handle）。`Segment::node` 放在欄位的最後，既有的 aggregate 初始化不受影響。
+- 交使用者：DM-2（在 model 加公開函式統一「節點的模型空間姿勢」，碰到宣告第 8 節「不碰 model 的公開介面」）。
+- **規則對照**：DM-3、DM-4 沒有該抓到它們的既有規則；DM-1 該被〈每批的設計審查〉第 2 項（契約以外的 API）在實作時就擋下，實際由審查抓到。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
   - `1bac9ecaa`（批 1～4）：完整建置無警告（`_deps` 以外），`ctest -L "cpu|shader"` 288／288 通過。
-  - 審查修正＋批 5（目前的工作樹，提交前）：完整建置，`ctest -L "cpu|shader"` 289／289 通過（多的一個是 `timeline_model.module`）。
-- **突變**（本機，D184：本線新加的、find 在改動範圍的、殺它的測試被改的）：audio 3／3（`au-offset-*` 2、`au-loop-flag-dropped`）；model 15／15（find 搬到 `Keyframes.hpp`）；timeline 19／19（`tl-` 14、`tc-` 5，審查修正後重跑一次）；world_timeline 15／15（`wtl-` 12、`tm-` 3，審查修正後重跑）。wrong_failure 三次（`wtl-runs-while-paused`、`tm-no-parent-chain`、`tm-clip-time-ignores-offset`）都是 expect 指到沒失敗的那一行；實際在前一行失敗，改指那一行後 killed。整條線合併前的完整重跑（改動檔案上的既有突變）還沒跑。
-- **Linux**：沒有跑（本線都是 `cpu` 測試，沒有 Linux 專屬的程式；宣告第 10 節的 docker 只在要先跑完整突變時用）。
-- **L1 三平台**：還沒跑（draft PR 不自動跑，要手動 dispatch）。
+  - `c6c5ef867`（審查修正＋批 5）：完整建置，`ctest -L "cpu|shader"` 289／289 通過（多的一個是 `timeline_model.module`）。
+  - 批 5 審查修正之後（本次提交）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過。
+- **突變**：
+  - 各批相關的（新加的、find 在改動範圍的、殺它的測試被改的）：audio 3／3、model 15／15、timeline 20／20、world_timeline 18／18（`wtl-` 12、`tm-` 6，批 5 審查修正後重跑）。wrong_failure 三次（`wtl-runs-while-paused`、`tm-no-parent-chain`、`tm-clip-time-ignores-offset`）都是 expect 指到沒失敗的那一行；實際在前一行失敗，改指那一行後 killed。
+  - **合併前的完整重跑**（D184，`c6c5ef867`，改動檔案上的全部既有突變）：model 36／36、audio 85／85、timeline 19／19、world_timeline 15／15；`config/modules.csv` 上的 6 條（authority、camera、entity_ids、orchestration、rollback、transform 各 1）5／6。沒殺的 `ei-not-default` 是 build_failed：`gyo2` 的 `net` 列預設帶上、又依賴 `entity_ids`，把 `entity_ids` 改成預設不帶時 configure 就失敗（`GyoUnitRegistry.cmake:192`）。本線沒動這兩列，這條突變在 `gyo2` 上已經過時，轉主會話。audio 的 `mutations-asan.json`、`mutations-tsan.json` 各 1 條要 sanitizer 建置，沒跑。
+- **Linux**：沒有跑（本線都是 `cpu` 測試，沒有 Linux 專屬的程式）。
+- **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success。批 5 審查修正之後的 head 要再跑一次。
 - **沒驗的**：asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
 

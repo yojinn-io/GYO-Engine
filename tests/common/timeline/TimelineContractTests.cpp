@@ -94,6 +94,7 @@ TEST_CASE("Timeline contract reads the example with every field and default") {
     REQUIRE(segments.size() == 1);
     CHECK(segments[0].asset == "sounds.wind");
     CHECK(segments[0].clip.empty());
+    CHECK(segments[0].node.empty());
     CHECK(segments[0].offset == 0.0F);
     CHECK(segments[0].speed == 1.0F);
     REQUIRE(data.markers.size() == 2);
@@ -133,7 +134,7 @@ TEST_CASE("Timeline contract writes a document that reads back to the same timel
         R"({"kind":"q","binding":"b","type":"quat","keys":[{"t":0,"value":[0,0.70710677,0,0.70710677]}]},)"
         R"({"kind":"c","binding":"b","type":"color","keys":[{"t":0,"value":[1,0.5,0.25,1]}]},)"
         R"({"kind":"s","binding":"b","type":"string","keys":[{"t":0,"value":"line.one"}]},)"
-        R"({"kind":"g","binding":"b","segments":[{"start":0,"end":1,"asset":"a","clip":"walk","offset":0.25,"speed":-1}]}])",
+        R"({"kind":"g","binding":"b","segments":[{"start":0,"end":1,"asset":"a","clip":"walk","node":"Hip","offset":0.25,"speed":-1}]}])",
         "[]", R"(,"wrap":"loop")");
     const auto parsed = Timeline::ParseTimeline(every);
     REQUIRE(parsed);
@@ -145,6 +146,7 @@ TEST_CASE("Timeline contract writes a document that reads back to the same timel
     CHECK(std::get<Timeline::CurveKeys<float>>(std::get<Timeline::CurveValues>(back->Data().tracks[0].body)).values[0] ==
           std::get<Timeline::CurveKeys<float>>(std::get<Timeline::CurveValues>(parsed->Data().tracks[0].body)).values[0]);
     CHECK(std::get<Timeline::Segments>(back->Data().tracks[4].body)[0].speed == -1.0F);
+    CHECK(std::get<Timeline::Segments>(back->Data().tracks[4].body)[0].node == "Hip");
 }
 
 TEST_CASE("Timeline contract refuses text that is not JSON, and another schema or version") {

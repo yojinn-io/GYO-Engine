@@ -92,6 +92,9 @@ enum class TimelineIssueCode : std::uint8_t {
     // The bound entity does not have the component the kind writes, or the
     // kind cannot write it (a field of fov on an orthographic projection).
     NoTarget = 4,
+    // What a segment reads is not there: its asset failed to load, or has no
+    // clip or part of the segment's names (a System that samples segments).
+    NoSource = 5,
 };
 
 [[nodiscard]] constexpr const char* ToString(const TimelineIssueCode code) noexcept {
@@ -100,6 +103,7 @@ enum class TimelineIssueCode : std::uint8_t {
     case TimelineIssueCode::WrongType: return "WrongType";
     case TimelineIssueCode::NoBinding: return "NoBinding";
     case TimelineIssueCode::NoTarget: return "NoTarget";
+    case TimelineIssueCode::NoSource: return "NoSource";
     }
     return "Unknown";
 }

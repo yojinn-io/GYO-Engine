@@ -186,25 +186,65 @@
     "timeline 第 4.1 節"
    ],
    "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
-   "find": "Timeline::ClipTime(*playing, time), Model::Wrap::Clamp,",
-   "replace": "time, Model::Wrap::Clamp,",
+   "find": "Timeline::ClipTime(segment, choice.at), Model::Wrap::Clamp,",
+   "replace": "choice.at, Model::Wrap::Clamp,",
    "target": "gyo_timeline_model_tests",
    "cases": "timeline_model:*",
    "expect": "ours\\.y == doctest::Approx"
   },
   {
    "id": "tm-missing-clip-silent",
-   "what": "A clip the model does not have leaves no issue",
+   "what": "A clip or node the model does not have leaves no issue",
    "guards": [
     "timeline 第 4.1 節",
     "timeline TL-4"
    ],
    "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
-   "find": "                issue(TimelineIssueCode::NoTarget);\n                continue;\n            }\n            state->pose",
-   "replace": "                continue;\n            }\n            state->pose",
+   "find": "            if (!clip || !node) {\n                issue(TimelineIssueCode::NoSource);\n",
+   "replace": "            if (!clip || !node) {\n",
    "target": "gyo_timeline_model_tests",
    "cases": "timeline_model:*",
-   "expect": "issues\\.size\\(\\) == 1"
+   "expect": "issues\\.size\\(\\) == 2"
+  },
+  {
+   "id": "tm-end-not-held",
+   "what": "After the last segment has ended the Transform is left where the last frame inside it put it (not held at the segment's end)",
+   "guards": [
+    "timeline 第 4.1 節"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "        if (segment.end <= t && (ended.segment == nullptr || ended.segment->end <= segment.end)) {",
+   "replace": "        if (false) {",
+   "target": "gyo_timeline_model_tests",
+   "cases": "timeline_model:*",
+   "expect": "\\[tm-end-held\\]"
+  },
+  {
+   "id": "tm-node-ignored",
+   "what": "The segment's node is ignored and the binding's name is looked up instead",
+   "guards": [
+    "timeline 第 4.1 節"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "model->FindNode(segment.node.empty() ? track.binding : segment.node)",
+   "replace": "model->FindNode(track.binding)",
+   "target": "gyo_timeline_model_tests",
+   "cases": "timeline_model:*",
+   "expect": "issues\\.size\\(\\) == 2"
+  },
+  {
+   "id": "tm-failed-model-silent",
+   "what": "A model that failed to load leaves no issue (it waits as if loading)",
+   "guards": [
+    "timeline 第 4.1 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "                if (assets->State(handle) == Asset::AssetState::Failed) issue(TimelineIssueCode::NoSource);\n",
+   "replace": "",
+   "target": "gyo_timeline_model_tests",
+   "cases": "timeline_model:*",
+   "expect": "issues\\.size\\(\\) == 2"
   }
  ]
 }

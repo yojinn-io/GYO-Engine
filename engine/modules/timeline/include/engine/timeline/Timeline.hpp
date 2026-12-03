@@ -79,6 +79,9 @@ struct Segment final {
     std::string clip;  // a clip inside the asset, or empty
     float offset = 0.0F;
     float speed = 1.0F;
+    // A named part inside the asset the segment reads (a model's node), or
+    // empty: whoever reads the segment then takes the track's binding name.
+    std::string node;
 };
 
 using Segments = std::vector<Segment>;

@@ -352,7 +352,7 @@ TEST_CASE("world_timeline: a seek and a skip jump on the next frame and report a
 TEST_CASE("world_timeline: a segment enters with its clip time and leaves on pause, jump and end") {
     TL::TimelineData data;
     data.duration = 0.5F;
-    data.tracks.push_back(TL::Track{"sound", "sfx", TL::Segments{TL::Segment{0.125F, 0.375F, "sounds.wind", {}, 0.025F, 1.0F}}});
+    data.tracks.push_back(TL::Track{"sound", "sfx", TL::Segments{TL::Segment{0.125F, 0.375F, "sounds.wind", {}, 0.025F, 1.0F, {}}}});
     auto p = Make();
     K::World& w = WorldOf(*p);
     WTL::TimelinePlayer player;
@@ -394,7 +394,7 @@ TEST_CASE("world_timeline: a loop that goes round leaves and enters a segment ag
     TL::TimelineData data;
     data.duration = 0.25F;
     data.wrap = TL::Wrap::Loop;
-    data.tracks.push_back(TL::Track{"sound", "sfx", TL::Segments{TL::Segment{0.0F, 0.25F, "sounds.wind", {}, 0.0F, 1.0F}}});
+    data.tracks.push_back(TL::Track{"sound", "sfx", TL::Segments{TL::Segment{0.0F, 0.25F, "sounds.wind", {}, 0.0F, 1.0F, {}}}});
     auto p = Make();
     K::World& w = WorldOf(*p);
     WTL::TimelinePlayer player;

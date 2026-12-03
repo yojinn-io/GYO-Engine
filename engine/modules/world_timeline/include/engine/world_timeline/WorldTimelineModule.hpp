@@ -109,13 +109,19 @@ concept TimelineKind = TimelineValue<typename K::Value> && requires(typename K::
     { K::Write(target, value) } -> std::same_as<bool>;
 };
 
-namespace Detail {
-
 // The timeline the player holds as this World's view has it, or nullptr.
 [[nodiscard]] const Timeline::Timeline* TimelineOf(const TimelinePlayer& player, const WorldAsset::AssetView& assets);
 
-// A kind System's mount: in kTimelineSet, after kAdvanceSystem.
-[[nodiscard]] Kernel::SystemOptions KindSystemOptions(const Orchestration::WorldSetup& setup, std::string_view name);
+// The mount of a System that writes what a timeline's tracks drive: named
+// "Timeline:" + name, in kTimelineSet after kAdvanceSystem, in
+// TimelineOptions' schedule and stage. A kind's System (RegisterTimelineKind)
+// takes it; so does a System of the author's that samples segment tracks
+// itself (timeline_model's "model.node"): read the players with TimelineOf,
+// sample at playhead.time, write the bound entities and add issues to
+// TimelineStatus.
+[[nodiscard]] Kernel::SystemOptions TimelineSystemOptions(const Orchestration::WorldSetup& setup, std::string_view name);
+
+namespace Detail {
 
 // Adds the kind's name to TimelineKinds when the World is prepared.
 void AddKindName(Orchestration::WorldSetup& setup, std::string name, Timeline::ValueType type);
@@ -128,7 +134,7 @@ Base::Result<void, Kernel::KernelError> ApplyKind(
     using Value = typename K::Value;
     players.ForEach([&](const Kernel::EntityId id, const TimelinePlayer& player, Kernel::Mut<TimelineStatus> status) {
         if (!status.Read().ready) return;
-        const Timeline::Timeline* timeline = TimelineOf(player, *assets);
+        const Timeline::Timeline* timeline = WorldTimeline::TimelineOf(player, *assets);
         if (timeline == nullptr) return;
         const TimelineBindings* table = bindings.Get<TimelineBindings>(id);
         const auto& tracks = timeline->Data().tracks;
@@ -156,7 +162,7 @@ Base::Result<void, Kernel::KernelError> ApplyKind(
 // world_timeline; two kinds of one name are the author's error (both write).
 template <TimelineKind K>
 void RegisterTimelineKind(Orchestration::WorldSetup& setup) {
-    setup.Registrar().AddSystem<&Detail::ApplyKind<K>>(Detail::KindSystemOptions(setup, K::kName));
+    setup.Registrar().AddSystem<&Detail::ApplyKind<K>>(TimelineSystemOptions(setup, K::kName));
     Detail::AddKindName(setup, std::string(K::kName), kValueTypeOf<typename K::Value>);
 }
 

@@ -132,7 +132,7 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
         TimelinePlayer& player = playerMut.Get();
         TimelineStatus& status = statusMut.Get();
         status.issues.clear();
-        const Timeline::Timeline* timeline = Detail::TimelineOf(player, *assets);
+        const Timeline::Timeline* timeline = TimelineOf(player, *assets);
         std::uint64_t revision = 0;
         if (const auto* handle = std::get_if<Asset::Handle<Timeline::Timeline>>(&player.timeline)) {
             revision = assets->Revision(*handle);
@@ -277,18 +277,16 @@ void PutIfAbsent(Kernel::World& world, T value) {
 
 } // namespace
 
-namespace Detail {
-
 const Timeline::Timeline* TimelineOf(const TimelinePlayer& player, const WorldAsset::AssetView& assets) {
     if (const auto* held = std::get_if<std::shared_ptr<const Timeline::Timeline>>(&player.timeline)) return held->get();
     if (const auto* handle = std::get_if<Asset::Handle<Timeline::Timeline>>(&player.timeline)) return assets.Get(*handle);
     return nullptr;
 }
 
-Kernel::SystemOptions KindSystemOptions(const Orchestration::WorldSetup& setup, const std::string_view name) {
+Kernel::SystemOptions TimelineSystemOptions(const Orchestration::WorldSetup& setup, const std::string_view name) {
     const TimelineOptions& options = OptionsOf(setup.Options<TimelineOptions>());
     Kernel::SystemOptions system;
-    system.name = "TimelineKind:" + std::string(name);
+    system.name = "Timeline:" + std::string(name);
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
@@ -297,6 +295,8 @@ Kernel::SystemOptions KindSystemOptions(const Orchestration::WorldSetup& setup, 
     system.mounts.push_back(std::move(mount));
     return system;
 }
+
+namespace Detail {
 
 void AddKindName(Orchestration::WorldSetup& setup, std::string name, const Timeline::ValueType type) {
     setup.Prepare([name = std::move(name), type](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {

@@ -86,17 +86,50 @@ O::RegisteredUnits Units() {
     return units;
 }
 
-// A one-second timeline: the bone "Upper" follows the clip "Rig|Bend" (Blender names a clip after its armature) from
-// 0.25 s on, from 0.1 s into the clip.
+// A one-second timeline. Track 0: the entity bound as "cam" follows the bone "Upper" through the clip "Rig|Bend"
+// (Blender names a clip after its armature) from 0.25 s to the end, from 0.1 s into the clip. Track 1: a clip the
+// model does not have. Track 2: a model that fails to load.
 constexpr const char* kTimeline = R"({
   "schema": "gyo.timeline", "version": 1, "duration": 1.0,
   "tracks": [
-    { "kind": "model.node", "binding": "Upper",
-      "segments": [ { "start": 0.25, "end": 1.0, "asset": "test.rig", "clip": "Rig|Bend", "offset": 0.1 } ] },
-    { "kind": "model.node", "binding": "Upper",
-      "segments": [ { "start": 0.0, "end": 1.0, "asset": "test.rig", "clip": "NoSuchClip" } ] }
+    { "kind": "model.node", "binding": "cam",
+      "segments": [ { "start": 0.25, "end": 1.0, "asset": "test.rig", "clip": "Rig|Bend", "node": "Upper", "offset": 0.1 } ] },
+    { "kind": "model.node", "binding": "cam2",
+      "segments": [ { "start": 0.0, "end": 1.0, "asset": "test.rig", "clip": "NoSuchClip", "node": "Upper" } ] },
+    { "kind": "model.node", "binding": "cam3",
+      "segments": [ { "start": 0.0, "end": 1.0, "asset": "test.broken", "clip": "Rig|Bend", "node": "Upper" } ] }
   ]
 })";
+
+// The node's pose ComputeModelSpace gives at the clip time.
+M::Matrix4 Expected(const Md::ModelData& model, const float clipTime) {
+    const auto upper = model.FindNode("Upper");
+    const auto bend = model.FindClip("Rig|Bend");
+    REQUIRE(upper.has_value());
+    REQUIRE(bend.has_value());
+    std::vector<Md::LocalTransform> pose(model.nodes.size());
+    Md::SampleClip(model.nodes, model.clips[*bend], clipTime, Md::Wrap::Clamp, pose);
+    std::vector<M::Matrix4> space(model.nodes.size());
+    Md::ComputeModelSpace(model.nodes, pose, space);
+    return space[*upper];
+}
+
+// The written Transform is the matrix's pose: its translation, and rotation and scale take each axis where the
+// matrix does (the FBX's ancestors carry a uniform scale, the centimetres Blender writes).
+void CheckPose(const T::Transform& written, const M::Matrix4& expected) {
+    CHECK_MESSAGE(written.translation.x == doctest::Approx(expected.values[12]).epsilon(1e-4), "[tm-node-translation]");
+    CHECK(written.translation.y == doctest::Approx(expected.values[13]).epsilon(1e-4));
+    CHECK(written.translation.z == doctest::Approx(expected.values[14]).epsilon(1e-4));
+    CHECK(written.scale.x == doctest::Approx(written.scale.y).epsilon(1e-5));
+    CHECK(written.scale.x == doctest::Approx(written.scale.z).epsilon(1e-5));
+    for (const M::Vec3 axis : {M::Vec3{1, 0, 0}, M::Vec3{0, 1, 0}, M::Vec3{0, 0, 1}}) {
+        const M::Vec3 ours = M::Rotate(written.rotation, axis) * written.scale.x;
+        const M::Vec3 theirs = M::TransformVector(expected, axis);
+        CHECK_MESSAGE(ours.x == doctest::Approx(theirs.x).epsilon(1e-4), "[tm-node-rotation]");
+        CHECK(ours.y == doctest::Approx(theirs.y).epsilon(1e-4));
+        CHECK(ours.z == doctest::Approx(theirs.z).epsilon(1e-4));
+    }
+}
 
 struct Rig final {
     WorldAssetTest::Content content{"timeline-model"};
@@ -106,6 +139,7 @@ struct Rig final {
     Rig() {
         content.Add("test.rig", "model", "models/skinned_bar.fbx",
                     ReadFile(std::string(GYO_MODEL_CONTRACT_DIR) + "/skinned_bar.fbx"))
+            .Add("test.broken", "model", "models/broken.fbx", std::string("not a model"))
             .Add("test.shot", "timeline", "timelines/shot.json", std::string(kTimeline))
             .Write();
         WA::AssetOptions options;
@@ -143,14 +177,18 @@ struct Rig final {
 TEST_CASE("timeline_model: a model.node track writes the node's model-space pose from the clip into the bound Transform") {
     Rig rig;
     K::World& w = rig.World();
-    w.Insert(2, T::Transform{});
-    w.Insert(2, T::GlobalTransform{});
+    for (const K::EntityId id : {2u, 3u, 4u}) {
+        w.Insert(id, T::Transform{});
+        w.Insert(id, T::GlobalTransform{});
+    }
     WTL::TimelinePlayer player;
     player.timeline = w.ResourceMut<WA::AssetRequests>()->Load<TL::Timeline>(GYO::Engine::Asset::AssetId("test.shot"));
     w.Insert(1, std::move(player));
     w.Insert(1, WTL::TimelineStatus{});
     WTL::TimelineBindings bindings;
-    bindings.Set("Upper", 2);
+    bindings.Set("cam", 2);
+    bindings.Set("cam2", 3);
+    bindings.Set("cam3", 4);
     w.Insert(1, std::move(bindings));
 
     // Until the timeline is loaded the playhead stays at 0 (world_timeline's asset path).
@@ -169,34 +207,20 @@ TEST_CASE("timeline_model: a model.node track writes the node's model-space pose
     const Md::ModelData* model = view->Get(w.ResourceMut<WA::AssetRequests>()->Load<Md::ModelData>(
         GYO::Engine::Asset::AssetId("test.rig")));
     REQUIRE(model != nullptr);
-    const auto upper = model->FindNode("Upper");
-    const auto bend = model->FindClip("Rig|Bend");
-    REQUIRE(upper.has_value());
-    REQUIRE(bend.has_value());
-    std::vector<Md::LocalTransform> pose(model->nodes.size());
-    Md::SampleClip(model->nodes, model->clips[*bend], 0.1F + (time - 0.25F), Md::Wrap::Clamp, pose);
-    std::vector<M::Matrix4> space(model->nodes.size());
-    Md::ComputeModelSpace(model->nodes, pose, space);
-    const M::Matrix4& expected = space[*upper];
+    // The segment's node, not the binding's name ("cam"), is the node followed.
+    CheckPose(*w.Get<T::Transform>(2), Expected(*model, 0.1F + (time - 0.25F)));
 
-    const T::Transform& written = *w.Get<T::Transform>(2);
-    CHECK_MESSAGE(written.translation.x == doctest::Approx(expected.values[12]).epsilon(1e-4), "[tm-node-translation]");
-    CHECK(written.translation.y == doctest::Approx(expected.values[13]).epsilon(1e-4));
-    CHECK(written.translation.z == doctest::Approx(expected.values[14]).epsilon(1e-4));
-    // Rotation and scale take each axis where the matrix does (the FBX's ancestors carry a uniform scale, the
-    // centimetres Blender writes).
-    CHECK(written.scale.x == doctest::Approx(written.scale.y).epsilon(1e-5));
-    CHECK(written.scale.x == doctest::Approx(written.scale.z).epsilon(1e-5));
-    for (const M::Vec3 axis : {M::Vec3{1, 0, 0}, M::Vec3{0, 1, 0}, M::Vec3{0, 0, 1}}) {
-        const M::Vec3 ours = M::Rotate(written.rotation, axis) * written.scale.x;
-        const M::Vec3 theirs = M::TransformVector(expected, axis);
-        CHECK_MESSAGE(ours.x == doctest::Approx(theirs.x).epsilon(1e-4), "[tm-node-rotation]");
-        CHECK(ours.y == doctest::Approx(theirs.y).epsilon(1e-4));
-        CHECK(ours.z == doctest::Approx(theirs.z).epsilon(1e-4));
-    }
-    // The clip the model does not have is that track's issue; the other track was written.
+    // A clip the model does not have and a model that failed to load: NoSource, on those tracks only.
     const auto& issues = w.Get<WTL::TimelineStatus>(1)->issues;
-    REQUIRE(issues.size() == 1);
+    REQUIRE(issues.size() == 2);
     CHECK_MESSAGE(issues[0].track == 1, "[tm-no-clip-issue]");
-    CHECK(issues[0].code == WTL::TimelineIssueCode::NoTarget);
+    CHECK(issues[0].code == WTL::TimelineIssueCode::NoSource);
+    CHECK_MESSAGE(issues[1].track == 2, "[tm-failed-model-issue]");
+    CHECK(issues[1].code == WTL::TimelineIssueCode::NoSource);
+
+    // Played to its end (the segment ends with the timeline): held at the segment's end, as a curve holds its last key.
+    for (int i = 0; i < 16; ++i) rig.Frame();
+    REQUIRE(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 1.0F);
+    INFO("[tm-end-held] the pose at the segment's end");
+    CheckPose(*w.Get<T::Transform>(2), Expected(*model, 0.1F + 0.75F));
 }

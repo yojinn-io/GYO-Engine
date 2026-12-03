@@ -167,7 +167,7 @@ Read<Segments> ReadSegments(const Json::ArrayView segments, const std::string& p
     std::size_t i = 0;
     for (const Json::Value item : segments) {
         const std::string at = Index(path, i++);
-        auto object = Object(item, at, {"start", "end", "asset"}, {"clip", "offset", "speed"});
+        auto object = Object(item, at, {"start", "end", "asset"}, {"clip", "node", "offset", "speed"});
         if (!object) return Base::Err(std::move(object).error());
         Segment segment;
         auto start = Number(*object->Find("start"), Field(at, "start"));
@@ -183,6 +183,11 @@ Read<Segments> ReadSegments(const Json::ArrayView segments, const std::string& p
             auto text = Text(*clip, Field(at, "clip"));
             if (!text) return Base::Err(std::move(text).error());
             segment.clip = std::move(text).value();
+        }
+        if (const auto node = object->Find("node")) {
+            auto text = Text(*node, Field(at, "node"));
+            if (!text) return Base::Err(std::move(text).error());
+            segment.node = std::move(text).value();
         }
         if (const auto offset = object->Find("offset")) {
             auto number = Number(*offset, Field(at, "offset"));
@@ -375,6 +380,8 @@ Base::Result<std::string, TimelineFileFailure> SerializeTimeline(const Timeline&
                 writer.String(segment.asset);
                 writer.Key("clip");
                 writer.String(segment.clip);
+                writer.Key("node");
+                writer.String(segment.node);
                 writer.Key("offset");
                 writer.Double(segment.offset);
                 writer.Key("speed");

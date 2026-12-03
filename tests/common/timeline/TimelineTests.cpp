@@ -98,7 +98,7 @@ TEST_CASE("Timeline Validate accepts a timeline of every track shape") {
                              {CurveTrack(Keys<float>({0.0F, 4.0F}, {0.0F, 1.0F}, Interp::Smooth)),
                               CurveTrack(Keys<Quaternion>({1.0F}, {Quaternion{}}, Interp::Linear)),
                               CurveTrack(Keys<std::string>({0.0F, 2.0F}, {"a", "b"}, Interp::Step)),
-                              SegmentTrack({Segment{0.5F, 4.0F, "sounds/wind.wav", {}, 0.0F, 1.0F}})},
+                              SegmentTrack({Segment{0.5F, 4.0F, "sounds/wind.wav", {}, 0.0F, 1.0F, {}}})},
                              MarkersAt({0.0F, 2.0F, 2.0F, 4.0F}));
     CHECK(Timeline::Validate(data));
 }
@@ -155,13 +155,13 @@ TEST_CASE("Timeline Validate refuses an interpolation the value type does not ta
 
 TEST_CASE("Timeline Validate refuses a segment that is not finite, outside the duration, reversed or without an asset") {
     const auto code = [](const Segment& segment) { return CodeOf(Data(2.0F, {SegmentTrack({segment})})); };
-    CHECK(code(Segment{1.0F, 0.5F, "a", {}, 0.0F, 1.0F}) == TimelineCode::BadSegment);
-    CHECK(code(Segment{-0.5F, 0.5F, "a", {}, 0.0F, 1.0F}) == TimelineCode::BadSegment);
-    CHECK(code(Segment{0.0F, 2.5F, "a", {}, 0.0F, 1.0F}) == TimelineCode::BadSegment);
-    CHECK(code(Segment{0.0F, 1.0F, "", {}, 0.0F, 1.0F}) == TimelineCode::BadSegment);
-    CHECK(code(Segment{0.0F, 1.0F, "a", {}, kNaN, 1.0F}) == TimelineCode::BadSegment);
-    CHECK(code(Segment{0.0F, 1.0F, "a", {}, 0.0F, kNaN}) == TimelineCode::BadSegment);
-    CHECK(Timeline::Validate(Data(2.0F, {SegmentTrack({Segment{1.0F, 1.0F, "a", {}, 0.0F, -2.0F}})})));
+    CHECK(code(Segment{1.0F, 0.5F, "a", {}, 0.0F, 1.0F, {}}) == TimelineCode::BadSegment);
+    CHECK(code(Segment{-0.5F, 0.5F, "a", {}, 0.0F, 1.0F, {}}) == TimelineCode::BadSegment);
+    CHECK(code(Segment{0.0F, 2.5F, "a", {}, 0.0F, 1.0F, {}}) == TimelineCode::BadSegment);
+    CHECK(code(Segment{0.0F, 1.0F, "", {}, 0.0F, 1.0F, {}}) == TimelineCode::BadSegment);
+    CHECK(code(Segment{0.0F, 1.0F, "a", {}, kNaN, 1.0F, {}}) == TimelineCode::BadSegment);
+    CHECK(code(Segment{0.0F, 1.0F, "a", {}, 0.0F, kNaN, {}}) == TimelineCode::BadSegment);
+    CHECK(Timeline::Validate(Data(2.0F, {SegmentTrack({Segment{1.0F, 1.0F, "a", {}, 0.0F, -2.0F, {}}})})));
 }
 
 TEST_CASE("Timeline Validate refuses markers outside the duration, not finite or out of order") {
@@ -261,7 +261,7 @@ TEST_CASE("Timeline Sample's Smooth uses the keys themselves as the neighbours a
 }
 
 TEST_CASE("Timeline segments play from their start, before their end, at offset plus time in times speed") {
-    const Segment segment{1.0F, 3.0F, "a", "walk", 0.5F, 2.0F};
+    const Segment segment{1.0F, 3.0F, "a", "walk", 0.5F, 2.0F, {}};
     CHECK_FALSE(Timeline::Plays(segment, 0.999F));
     CHECK(Timeline::Plays(segment, 1.0F));
     CHECK(Timeline::Plays(segment, 2.999F));
