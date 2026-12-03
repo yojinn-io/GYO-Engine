@@ -83,6 +83,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -117,7 +118,7 @@ struct ViewmodelDefinition final {
     // The models the clips drive: the weapon's, then the arms' when the definition names them (arms_model_asset_id;
     // else the weapon's model has them).
     std::vector<ViewmodelModel> models;
-    // Hide is read and bound (its file is checked) though nothing plays it yet: changing weapons plays it.
+    // Draw is taken out after a change of weapons (and at a new life), Hide put away before it.
     ViewmodelClip idle, shoot, reload, draw, hide;
     GYO::Engine::Math::Vec3 anchor{};                          // the anchor node at the Idle clip's start
     GYO::Engine::Math::Vec3 offset{};                          // before the camera, in its space
@@ -133,8 +134,14 @@ struct ViewmodelDefinition final {
     std::string reloadSound;                                   // its sound's asset id
     float reloadSoundSync = 0.0F;                              // the sound's sync point (it starts this much earlier)
     float reloadSoundGain = 1.0F;
-    // The third-person weapon's model: its weapon.json's world definition's model (none: nothing in the hand).
-    std::optional<std::string> heldModel;
+    // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id, the
+    // character's socket it hangs from and its grip there (character::GripMatrix).
+    struct Held final {
+        std::string model;
+        std::string socket;
+        GYO::Engine::Math::Matrix4 grip{};
+    };
+    std::optional<Held> held;
 };
 
 // The nodes of a clip file bound to a model's by name (Model::BindByName) for the first-person weapon: every node a
@@ -153,6 +160,12 @@ void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, std::span<co
 // pose's start at the offset, turned by the rotation, and by recoilRadians up about the camera's X axis (the anchor
 // stays where it is).
 [[nodiscard]] GYO::Engine::Transform::Transform ViewmodelPlacement(const ViewmodelDefinition& viewmodel, float recoilRadians = 0.0F);
+
+// The first-person weapon's clip and time for the own player: while it changes weapons, the weapon in hand's Hide and
+// then the new one's Draw, each over the change's span (as the reload, the clip stretched to the rules' time); else the
+// reload over its span, a shot, the draw of a new life, else the idle.
+[[nodiscard]] std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition& viewmodel,
+                                                                     const sim::AnimationInput& input);
 
 // The recoil seconds after a shot (ViewmodelDefinition's recoil), in radians.
 [[nodiscard]] float RecoilRadians(const ViewmodelDefinition& viewmodel, double seconds);

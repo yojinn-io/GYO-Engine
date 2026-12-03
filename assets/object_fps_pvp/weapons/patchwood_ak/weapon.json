@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "rules": {
+    "shot_damage": 20,
+    "maximum_shot_damage": 40,
+    "shot_range": 100,
+    "cooldown_seconds": 0.1,
+    "body_action": "shoot",
+    "hide_seconds": 0.4,
+    "draw_seconds": 0.6,
+    "automatic": true,
+    "magazine": { "capacity": 30, "reload_seconds": 2.0, "caliber": "rifle" }
+  },
+  "viewmodel": "viewmodel/patchwood_ak_viewmodel.json",
+  "world": "world/character.json"
+}

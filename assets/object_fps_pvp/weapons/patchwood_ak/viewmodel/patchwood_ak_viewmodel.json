@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "model_asset_id": "object_fps_pvp.model.patchwood_ak",
+  "arms_model_asset_id": "object_fps_pvp.model.player.arms",
+  "animation_set_asset_id": "object_fps_pvp.animset.patchwood_ak.viewmodel",
+  "animation_events_asset_id": "object_fps_pvp.anim_events.patchwood_ak.viewmodel",
+  "event_sounds_asset_id": "object_fps_pvp.event_sounds.patchwood_ak.viewmodel",
+  "anchor_node": "Patchwood AK",
+  "muzzle": {
+    "node": "Patchwood AK",
+    "local_position_meters": [0.006308, 0.0, -0.000994]
+  },
+  "offset_meters": [0.304093, -0.285369, 0.316210],
+  "rotation_degrees": [-149.336, -76.7208, 148.6504],
+  "scale": 1.0,
+  "vertical_fov_degrees": 55.0,
+  "near_clip": 0.01,
+  "far_clip": 5.0,
+  "recoil": {
+    "kick_degrees": 2.0,
+    "recovery_per_second": 18.0
+  }
+}
