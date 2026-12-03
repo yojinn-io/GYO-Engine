@@ -4,6 +4,8 @@
 
 查的版本：`gyo2` db68bb5c（#384 換槍已合併）。開著的 PR 讀的是各自分支的最新 head（2026-12-03 fetch）：#397 `claude/gyo2-unarmed-punch`、#404 `claude/gyo2-save-loadout`、#410 `claude/gyo2-tp-holding-22749a`、#411 `claude/gyo2-merchant`（修訂 2）、#412 `claude/gyo2-monster-ai-research-010289`（修訂 4）、#414 `claude/gyo2-safehouse-research-3e0811`、#416 `claude/gyo2-cutscene-ca25f2`、#417～#420（渲染 C～F）、#421 `claude/gyo2-safehouse-phase1-e785a1`、#422 `claude/gyo2-map-is-map`、#423 `claude/gyo2-anim-inventory`。已合併的研究 #380（`weapon-model-research.zh-Hant.md`）、#409（`tp-holding-research`，經 #423 引用）。
 
+逐項確認用的清單：[`asset-inventory-checklist.zh-Hant.csv`](asset-inventory-checklist.zh-Hant.csv)（UTF-8 帶 BOM；欄位：確認、對象、片段、現況、類型、優先；一列一個素材，動畫照 #423 的列展開；使用者 2026-12-03 要的格式）。
+
 動畫這一類**不重做**：直接引用 #423（`anim-inventory-research.zh-Hant.md`）第 2 節的列號（F／T／W／N／M／C），本份只補 #423 沒涵蓋的兩列（第 2.4 節）。
 
 ---
