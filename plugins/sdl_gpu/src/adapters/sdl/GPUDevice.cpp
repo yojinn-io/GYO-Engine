@@ -1857,7 +1857,7 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(state->device);
     if (cmd == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::SetupFailed, SDLError("SDL_AcquireGPUCommandBuffer")));
     // The depth fallbacks cleared to far, layer by layer (the shadows' through the 1x1 depth, copied in below).
-    for (const auto [texture, layers] : {std::pair{farDepth.texture, 1U}, std::pair{state->noPointShadows, 6U}}) {
+    for (const auto& [texture, layers] : {std::pair{farDepth.texture, 1U}, std::pair{state->noPointShadows, 6U}}) {
         for (std::uint32_t layer = 0; layer < layers; ++layer) {
             SDL_GPUDepthStencilTargetInfo clear{};
             clear.texture = texture;
@@ -1866,7 +1866,7 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
             clear.store_op = SDL_GPU_STOREOP_STORE;
             clear.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
             clear.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
-            clear.layer = layer;
+            clear.layer = static_cast<Uint8>(layer);
             SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, nullptr, 0, &clear));
         }
     }

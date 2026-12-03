@@ -258,8 +258,12 @@ struct ViewCascade final {
 // one in this view (C declaration 2.3 point 6): its cascades (at most kMaxCascadesPerLight, ShaderAbi.hpp), the layer of
 // the view's shadow array the first one is drawn on (the next ones on the layers after it), its biases (the depth bias
 // in world units towards the light, the normal bias in texels of the cascade, already times sqrt 2 as Bevy's,
-// light.rs:867) and the part of a cascade blended with the next one. No cascades: no shadow (firstLayer -1).
+// light.rs:867) and the part of a cascade blended with the next one. No cascades: no shadow (firstLayer -1). Made from
+// its direction and colour alone, a light has no shadow.
 struct ViewDirectionalLight final {
+    ViewDirectionalLight() = default;
+    ViewDirectionalLight(const Math::Vec3 toward, const Math::Vec3 lightColour) : towardLight(toward), colour(lightColour) {}
+
     Math::Vec3 towardLight{};
     Math::Vec3 colour{};
     std::vector<ViewCascade> cascades;

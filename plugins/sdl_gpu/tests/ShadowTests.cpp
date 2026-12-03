@@ -100,7 +100,7 @@ R::ExtractedMaterial Ground() {
 template <class Draw>
 Draw QuadOf(R::MeshGeometry& g, const float x0, const float y0, const float x1, const float y1, const float z, const std::uint32_t flags = 0) {
     const auto base = static_cast<std::uint32_t>(g.vertices.size());
-    for (const auto [x, y] : {std::pair{x0, y0}, std::pair{x1, y0}, std::pair{x1, y1}, std::pair{x0, y1}}) {
+    for (const auto& [x, y] : {std::pair{x0, y0}, std::pair{x1, y0}, std::pair{x1, y1}, std::pair{x0, y1}}) {
         g.vertices.push_back({{x, y, z}, {0, 0, -1}, {0, 0}, {}});
     }
     Draw draw;

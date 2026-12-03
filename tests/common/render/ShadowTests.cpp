@@ -63,7 +63,7 @@ std::array<M::Vec3, 8> SliceCorners(const R::ExtractedCamera& camera, const floa
     std::size_t k = 0;
     for (const float z : {nearBound, farBound}) {
         const M::Vec4 clip = M::Multiply(camera.computed.clipFromView, M::Vec4{0.0F, 0.0F, z, 1.0F});
-        for (const auto [x, y] : std::array<std::array<float, 2>, 4>{{{1, -1}, {1, 1}, {-1, 1}, {-1, -1}}}) {
+        for (const auto& [x, y] : std::array<std::array<float, 2>, 4>{{{1, -1}, {1, 1}, {-1, 1}, {-1, -1}}}) {
             const M::Vec4 p = M::Multiply(viewFromClip, M::Vec4{x, y, clip.z / clip.w, 1.0F});
             out[k++] = M::TransformPoint(worldFromView, M::Vec3{p.x / p.w, p.y / p.w, p.z / p.w});
         }
