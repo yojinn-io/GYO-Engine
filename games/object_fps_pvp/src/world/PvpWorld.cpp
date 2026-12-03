@@ -469,6 +469,18 @@ HeldReload ReloadOf(const std::optional<Wielded>& wielded, const WeaponTiming* t
     return HeldReload{timing->reloadEndTick, wielded->rules.magazine->reloadSeconds};
 }
 
+// The change of weapons a player is making (HeldChangeOf), with the weapon in its hand (none: no ActiveItem, no change).
+HeldChange ChangeOf(ActiveQuery& active, const K::EntityId player, const std::optional<Wielded>& wielded) {
+    const ActiveItem* item = active.Get<ActiveItem>(player);
+    if (item == nullptr) return {};
+    return HeldChangeOf(*item, wielded ? std::optional<sim::WeaponRules>(wielded->rules) : std::nullopt);
+}
+
+// The weapon table's index of the weapon in a player's hand (none: it holds none).
+std::optional<std::uint32_t> WeaponIndexOf(const std::optional<Wielded>& wielded) {
+    return wielded ? std::optional<std::uint32_t>(wielded->weapon) : std::nullopt;
+}
+
 // ---- The Systems of the fixed step
 
 // A weapon's reload in progress is dropped (its magazine and the carried rounds untouched).
@@ -684,7 +696,7 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
             const sim::AnimationInput input =
                 AnimationInputOf(targetBody, targetCombat, *players.Get<HitRecord>(target),
                                  ReloadOf(targetWeapon, targetWeapon ? timings.Get<WeaponTiming>(targetWeapon->item) : nullptr), now,
-                                 StepNanos(*time));
+                                 StepNanos(*time), ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));
             std::vector<GYO::Engine::Model::LocalTransform> local;
             character::ComposeBody(rig, motion->locomotion, sim::ResolveActions(motion->locomotion, input, rig.rules), input.crouched,
                                    input.seconds - input.lifeSeconds, local);
@@ -738,7 +750,9 @@ K::SystemResult AnimatePlayers(K::Query<K::Read<PlayerBody>, K::Read<PlayerComba
                         K::Mut<PlayerMotion> motion) {
         const std::optional<Wielded> weapon = WieldedBy(*rules, active, held, items, id);
         const HeldReload reload = ReloadOf(weapon, weapon ? timings.Get<WeaponTiming>(weapon->item) : nullptr);
-        sim::Advance(motion->locomotion, AnimationInputOf(body, combat, hits, reload, tick->value, step), rules->character->rules);
+        sim::Advance(motion->locomotion,
+                     AnimationInputOf(body, combat, hits, reload, tick->value, step, ChangeOf(active, id, weapon), HoldingOf(WeaponIndexOf(weapon))),
+                     rules->character->rules);
     });
     return {};
 }
@@ -1244,10 +1258,8 @@ std::optional<std::string> ReadText(GYO::Engine::IO::FS::NativeFileSystem& fs, c
     return std::move(*text);
 }
 
-// The weapon table and the item table (weapons/weapons.json, items/items.json) and every file they list; each item's
-// weapon resolved to its index in the weapon table. False with error naming the file and what was wrong.
-bool LoadWeaponsAndItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, const character::CharacterRig& character,
-                         GameContent& content, std::string& error) {
+// The weapon table (weapons/weapons.json) and every file it lists. False with error naming the file and what was wrong.
+bool LoadWeapons(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, GameContent& content, std::string& error) {
     const std::string weapons = root + "/weapons/";
     auto weaponList = ReadText(fs, weapons + "weapons.json", error);
     if (!weaponList) return false;
@@ -1267,6 +1279,13 @@ bool LoadWeaponsAndItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::s
         weapon->path = path;
         content.weapons.push_back(std::move(*weapon));
     }
+    return true;
+}
+
+// The item table (items/items.json) and every file it lists; each item's weapon resolved to its index in the weapon
+// table, its slots checked against the character's. False with error naming the file and what was wrong.
+bool LoadItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, const character::CharacterRig& character,
+               GameContent& content, std::string& error) {
     const std::string items = root + "/items/";
     auto itemList = ReadText(fs, items + "items.json", error);
     if (!itemList) return false;
@@ -1385,7 +1404,9 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
         }
         content.arenas.push_back(std::move(*arena));
     }
-    auto rig = character::LoadCharacterRig(root, error);
+    // The weapons before the character: each weapon's third-person table is a clip set of the character's.
+    if (!LoadWeapons(fs, root, content, error)) return std::nullopt;
+    auto rig = character::LoadCharacterRig(root, error, content.weapons);
     if (!rig) return std::nullopt;
     // Every spawn leaves room for the character's body to the arena's bounds.
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
@@ -1400,7 +1421,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     }
     content.character = std::make_shared<const character::CharacterRig>(std::move(*rig));
     content.characterDigest = CharacterDigest(*content.character);
-    if (!LoadWeaponsAndItems(fs, root, *content.character, content, error)) return std::nullopt;
+    if (!LoadItems(fs, root, *content.character, content, error)) return std::nullopt;
     // Each arena's scene, read with the sets' table (each object's set reads its data) once the weapons and the items
     // its objects may name are read.
     const ItemTables tables{content.weapons, content.items};
@@ -1723,8 +1744,15 @@ O::WorldDescription LocalWorld(WorldOptions options) {
     return world;
 }
 
+HeldChange HeldChangeOf(const ActiveItem& active, const std::optional<sim::WeaponRules>& inHand) {
+    return HeldChange{active.target, active.since, inHand ? inHand->hideSeconds : 0.0, active.readyTick, inHand ? inHand->drawSeconds : 0.0};
+}
+
+std::uint32_t HoldingOf(const std::optional<std::uint32_t> weapon) { return weapon ? *weapon + 1 : 0; }
+
 sim::AnimationInput AnimationInputOf(const PlayerBody& body, const PlayerCombat& combat, const HitRecord& hits, const HeldReload& reload,
-                                     const std::uint64_t tick, const std::uint64_t stepNanoseconds, const HeldChange& change) {
+                                     const std::uint64_t tick, const std::uint64_t stepNanoseconds, const HeldChange& change,
+                                     const std::uint32_t holding) {
     const double stepSeconds = static_cast<double>(stepNanoseconds) / 1e9;
     sim::AnimationInput input;
     const auto at = [stepSeconds](const std::uint64_t t) { return static_cast<double>(t) * stepSeconds; };
@@ -1755,6 +1783,7 @@ sim::AnimationInput AnimationInputOf(const PlayerBody& body, const PlayerCombat&
         input.drawEnd = at(change.readyTick);
         input.drawStart = *input.drawEnd - span(change.drawSeconds);
     }
+    input.holding = holding;
     return input;
 }
 

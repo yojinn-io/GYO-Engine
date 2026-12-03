@@ -6,6 +6,7 @@
 
 #include "../world/WorldTestSupport.hpp"
 
+#include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
@@ -3526,6 +3527,43 @@ TEST_CASE("client: overhead: the other player's name stands over its head where 
     const auto& now = client.Get<T::GlobalTransform>(parts.name)->matrix.values;
     CHECK_MESSAGE(std::abs(now[12] - turned->x) <= 1.0F, "[pvp-overhead-same-frame] " << now[12] << " vs " << turned->x);
     CHECK(std::abs(now[12] - before) > 5.0F);
+}
+
+// The other player's body takes its weapon out from the lowered pose (tp-holding declaration 3.3, 3.5): the Client poses
+// it on the change the Match makes (ActiveItem's readyTick), the same as the Match places its hit shapes; its name
+// stands over its head, so it goes down with the head and comes back up. A player standing still repeats its idle, so
+// the head is measured whole idles later, in the same phase of the breath.
+TEST_CASE("client: the other player's head lowers while its weapon is taken out, and its name with it; once out, back where it was") {
+    namespace C = object_fps_pvp::character;
+    Setup setup;
+    setup.Shown();
+    Capture(setup);
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& client = setup.Client();
+    K::World& match = GameWorld(*setup.match);
+    const PW::GameContent& content = *ShippedContent();
+    const K::EntityId item = PW::HeldWeapon(match, rival);
+    REQUIRE(item != 0);
+    const std::uint32_t weapon = *content.items[match.Get<PW::Item>(item)->definition].weapon;
+    const double idleSeconds = C::RoleClip(*content.character, PW::HoldingOf(weapon), C::Clip::Idle)->duration;
+    const double perSecond = 1e9 / static_cast<double>(kStep);
+    // The fewest idles that are a whole number of steps.
+    int idle = 0;
+    for (int times = 1; times <= 6 && idle == 0; ++times) {
+        const double steps = idleSeconds * perSecond * times;
+        if (std::abs(steps - std::round(steps)) < 1e-3) idle = static_cast<int>(std::lround(steps));
+    }
+    REQUIRE_MESSAGE(idle != 0, "the idle " << idleSeconds << " s repeats on a whole step");
+    const auto anchor = [&] { return client.Get<PC::Overhead>(rival)->anchor; };
+    const GYO::Engine::Math::Vec3 standing = anchor();
+    // Halfway through taking it out that many steps from now: lowered by about half.
+    const std::uint64_t draw = sim::TicksFor(content.weapons[weapon].rules.drawSeconds, static_cast<std::uint64_t>(kStep));
+    match.GetMut<PW::ActiveItem>(rival)->readyTick = TickOf(match) + static_cast<std::uint64_t>(idle) + draw / 2;
+    setup.Frames(idle);
+    INFO("lowered by " << GYO::Engine::Math::Length(anchor() - standing));
+    CHECK_MESSAGE(GYO::Engine::Math::Length(anchor() - standing) > 0.003F, "[tp-client-lowered] the name goes down with the head");
+    setup.Frames(idle);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(anchor() - standing) < 1e-3F, "[tp-client-lowered] back once out");
 }
 
 TEST_CASE("client: overhead: the other player hit many times still has no health bar") {

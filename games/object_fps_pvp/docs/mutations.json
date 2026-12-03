@@ -230,7 +230,7 @@
     "port-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        sim::Advance(motion->locomotion, AnimationInputOf(body, combat, hits, reload, tick->value, step), rules->character->rules);",
+   "find": "        sim::Advance(motion->locomotion,\n                     AnimationInputOf(body, combat, hits, reload, tick->value, step, ChangeOf(active, id, weapon), HoldingOf(WeaponIndexOf(weapon))),\n                     rules->character->rules);",
    "replace": "        static_cast<void>(motion);\n        static_cast<void>(reload);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot a stride*",
@@ -5756,19 +5756,6 @@
    "expect": "pvp\\-weapon\\-refused"
   },
   {
-   "id": "pvp-body-action-unchecked",
-   "what": "a body_action the game does not know reads",
-   "guards": [
-    "inventory-i1-declaration 7.2"
-   ],
-   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "if (action != \"shoot\") throw",
-   "replace": "if (false) throw",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP weapons: each thing*",
-   "expect": "pvp\\-weapon\\-refused"
-  },
-  {
    "id": "pvp-weapon-world-required",
    "what": "a weapon without a third-person definition does not read",
    "guards": [
@@ -7055,6 +7042,240 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: overhead: a target's bar shows once*",
    "expect": "pvp-target-drawn"
+  },
+  {
+   "id": "pvp-tp-judge-own-set",
+   "what": "the Match judges every shot on the character's own set, whatever the target holds",
+   "guards": [
+    "tp-holding-declaration 3.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));",
+   "replace": "ChangeOf(active, target, targetWeapon), HoldingOf(std::nullopt));",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the Match judges a shot on the pose of the set*",
+   "expect": "tp-judge-set"
+  },
+  {
+   "id": "pvp-tp-judge-no-change",
+   "what": "the Match judges a shot on a target changing weapons as if it held its weapon steady",
+   "guards": [
+    "tp-holding-declaration 3.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));",
+   "replace": "HeldChange{}, HoldingOf(WeaponIndexOf(targetWeapon)));",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the Match judges a shot on the lowered pose*",
+   "expect": "tp-judge-change"
+  },
+  {
+   "id": "pvp-tp-client-pose-no-change",
+   "what": "a Client poses the other players without their change of weapons",
+   "guards": [
+    "tp-holding-declaration 3.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "held != nullptr ? held->change : PW::HeldChange{},",
+   "replace": "PW::HeldChange{},",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the other player's head lowers*",
+   "expect": "tp-client-lowered"
+  },
+  {
+   "id": "pvp-tp-holding-off-by-one",
+   "what": "HoldingOf gives a weapon's index, not its set (index + 1)",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "return weapon ? *weapon + 1 : 0;",
+   "replace": "return weapon ? *weapon : 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the Match judges a shot on the pose of the set*",
+   "expect": "tp-judge-set"
+  },
+  {
+   "id": "pvp-tp-lowered-swapped",
+   "what": "putting away raises and taking out lowers (the two weights swapped)",
+   "guards": [
+    "tp-holding-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "        pose.lowered = static_cast<float>((now - *input.hideStart) / (*input.hideEnd - *input.hideStart));\n    } else if (during(input.drawStart, input.drawEnd)) {\n        pose.lowered = static_cast<float>(1.0 - (now - *input.drawStart) / (*input.drawEnd - *input.drawStart));",
+   "replace": "        pose.lowered = static_cast<float>(1.0 - (now - *input.hideStart) / (*input.hideEnd - *input.hideStart));\n    } else if (during(input.drawStart, input.drawEnd)) {\n        pose.lowered = static_cast<float>((now - *input.drawStart) / (*input.drawEnd - *input.drawStart));",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP animation: a change of weapons*",
+   "expect": "pvp-lowered-hide"
+  },
+  {
+   "id": "pvp-tp-lowered-draw-first",
+   "what": "taking out outranks putting away when the two overlap",
+   "guards": [
+    "tp-holding-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "    if (during(input.hideStart, input.hideEnd)) {",
+   "replace": "    if (during(input.hideStart, input.hideEnd) && !during(input.drawStart, input.drawEnd)) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP animation: a change of weapons*",
+   "expect": "pvp-lowered-hide-first"
+  },
+  {
+   "id": "pvp-tp-lowered-unweighted",
+   "what": "the lowered pose replaces the upper body whenever it has any weight",
+   "guards": [
+    "tp-holding-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        Model::Blend(upper, scratch, actions.lowered, upper);",
+   "replace": "        Model::Blend(upper, scratch, 1.0F, upper);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the set in hand poses*",
+   "expect": "tp-compose-lowered-half"
+  },
+  {
+   "id": "pvp-tp-lowered-legs",
+   "what": "the lowered pose bends the legs too",
+   "guards": [
+    "tp-holding-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        Model::Blend(upper, scratch, actions.lowered, upper);",
+   "replace": "        Model::Blend(upper, scratch, actions.lowered, upper);\n        Model::Blend(lower, scratch, actions.lowered, lower);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the set in hand poses*",
+   "expect": "tp-compose-lowered-legs"
+  },
+  {
+   "id": "pvp-tp-role-no-fallback",
+   "what": "a role a table does not give plays the pool's first clip, not the character's",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    if (clips == nullptr || clips->empty()) clips = &rig.sets.front().roles[At(role)];\n    if (clips->empty()) return nullptr;",
+   "replace": "    if (clips == nullptr) clips = &rig.sets.front().roles[At(role)];\n    if (clips->empty()) return &rig.clips.front();",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a shot plays the set's shot clip*",
+   "expect": "tp-role-fallback"
+  },
+  {
+   "id": "pvp-tp-shot-first-clip",
+   "what": "a shot always plays its set's first shot clip",
+   "guards": [
+    "tp-holding-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "motion = RoleClip(rig, actions.holding, Clip::Shoot, actions.shotClip); break;",
+   "replace": "motion = RoleClip(rig, actions.holding, Clip::Shoot, 0); break;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a shot plays the set's shot clip*",
+   "expect": "tp-shot-clip"
+  },
+  {
+   "id": "pvp-tp-shot-seconds-unread",
+   "what": "a weapon's third_person shot_seconds is not read",
+   "guards": [
+    "tp-holding-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "if (data::HasMember(table, \"shot_seconds\")) read.shotSeconds",
+   "replace": "if (data::HasMember(table, \"shot_seconds_unread\")) read.shotSeconds",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: the shipped weapon table*",
+   "expect": "pvp-weapon-third-person-shot-seconds"
+  },
+  {
+   "id": "pvp-tp-walk-allowed",
+   "what": "a weapon's table may give the character's roles (walk, death, ...)",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "            if (std::find(kWeaponRoles.begin(), kWeaponRoles.end(), *found) == kWeaponRoles.end()) {",
+   "replace": "            if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's table gives only*",
+   "expect": "is the character's"
+  },
+  {
+   "id": "pvp-tp-shoot-not-required",
+   "what": "a weapon with no shoot clip in its table or the character's set loads",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    if (!plays(Clip::Shoot)) throw",
+   "replace": "    if (false) throw",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's table gives only*",
+   "expect": "no shoot clip"
+  },
+  {
+   "id": "pvp-tp-reload-not-required",
+   "what": "a weapon with a magazine and no reload clip loads",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    if (weapon.rules.magazine && !plays(Clip::Reload)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's table gives only*",
+   "expect": "no reload clip"
+  },
+  {
+   "id": "pvp-tp-pool-key-clip-only",
+   "what": "the pool keys a clip by its name alone (another library's clip of that name is the first's)",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        const auto key = std::make_pair(ref.model, ref.clip);",
+   "replace": "        const auto key = std::make_pair(std::string{}, ref.clip);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's table gives only*",
+   "expect": "no.such.model"
+  },
+  {
+   "id": "pvp-tp-digest-no-sets",
+   "what": "the character digest leaves the sets out",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "        for (const std::vector<std::uint32_t>& role : set.roles) HashValue(h, role);",
+   "replace": "        static_cast<void>(set);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows*",
+   "expect": "tp-digest-sets"
+  },
+  {
+   "id": "pvp-tp-digest-no-set-shot-seconds",
+   "what": "the character digest leaves each set's shot span out",
+   "guards": [
+    "tp-holding-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.setShotSeconds);",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows*",
+   "expect": "tp-digest-shot-seconds"
+  },
+  {
+   "id": "pvp-tp-animset-role-optional",
+   "what": "the character's animation set may leave out any role",
+   "guards": [
+    "tp-holding-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "            if (role != Clip::Shoot && role != Clip::Reload && own.roles[i].empty()) {",
+   "replace": "            if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's animation set names*",
+   "expect": "tp-animset-missing"
   }
  ]
 }

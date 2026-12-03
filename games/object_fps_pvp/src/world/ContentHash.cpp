@@ -52,7 +52,6 @@ void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v) {
     HashValue(h, v.maximumShotDamage);
     HashValue(h, v.shotRange);
     HashValue(h, v.cooldownSeconds);
-    HashValue(h, static_cast<std::uint8_t>(v.bodyAction));
     HashValue(h, v.hideSeconds);
     HashValue(h, v.drawSeconds);
     HashValue(h, static_cast<std::uint8_t>(v.automatic ? 1 : 0));
@@ -100,6 +99,7 @@ void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v) {
     HashValue(h, v.transitionSeconds);
     HashValue(h, v.maxFrameDeltaSeconds);
     HashValue(h, v.shotSeconds);
+    HashValue(h, v.setShotSeconds);
     HashValue(h, v.jumpStartSeconds);
     HashValue(h, v.jumpLandSeconds);
     HashValue(h, v.hitSeconds);
@@ -191,13 +191,18 @@ void HashClip(K::Hasher& h, const Model::AnimationClip& clip) {
 
 std::uint64_t CharacterDigest(const character::CharacterRig& character) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.character/3"));
+    HashValue(h, std::string("gyo.object_fps_pvp.character/4"));
     HashValue(h, character.bodyAssetId);
     HashValue(h, character.bodySize);
     HashValue(h, static_cast<std::uint64_t>(character.body->nodes.size()));
     for (const Model::Node& node : character.body->nodes) HashNode(h, node);
     HashValue(h, static_cast<std::uint64_t>(character.clips.size()));
     for (const Model::AnimationClip& clip : character.clips) HashClip(h, clip);
+    // The sets: each role's clips (indices into the pool).
+    HashValue(h, static_cast<std::uint64_t>(character.sets.size()));
+    for (const character::ClipSet& set : character.sets) {
+        for (const std::vector<std::uint32_t>& role : set.roles) HashValue(h, role);
+    }
     HashValue(h, character.upperMask);
     HashValue(h, character.rules);
     HashValue(h, character.scale);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "object_fps_pvp/sim/ClipTable.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 
 #include "engine/math/linear/Vec3.hpp"
@@ -30,6 +31,9 @@ struct AnimationRules final {
     double transitionSeconds = 0.1;
     double maxFrameDeltaSeconds = 0.1;
     double shotSeconds = 1.0 / 6.0;
+    // The shot's span of each clip set (CharacterRig::sets, by ActionPose::holding): a weapon's own (its table's
+    // shot_seconds) or shotSeconds. A holding past the end plays shotSeconds.
+    std::vector<double> setShotSeconds;
     double jumpStartSeconds = 0.1;
     double jumpLandSeconds = 0.1;
     double hitSeconds = 1.0 / 3.0;
@@ -76,6 +80,13 @@ struct HeldWeaponFile final {
 // nullopt with error: not version 1, a member missing or of the wrong kind, the translation not three finite numbers,
 // the rotation not four, the scale not a finite positive number.
 [[nodiscard]] std::optional<HeldWeaponFile> ParseHeldWeapon(std::string_view text, std::string& error);
+// Reads the character's base set (characters/player/animations.animset.json, version 2:
+// { "version": 2, "clips": { "<role>": <clip> or [<clip>, ...] } }, a clip { "model_asset_id": ..., "clip": ... }),
+// the roles in the file's order. Which roles there are is the character's (character/CharacterRig.hpp). nullopt with
+// error: not version 2, clips not an object, a role neither a clip nor a non-empty array of clips, a clip's member
+// missing or not a string.
+[[nodiscard]] std::optional<std::vector<RoleClips>> ParseAnimationSet(std::string_view text, std::string& error);
+
 [[nodiscard]] AnimationRules MakeAnimationRules(const PresentationFile& file, double walkClipSeconds, double jogClipSeconds);
 
 enum class JumpPhase : std::uint8_t { Grounded = 0, Start = 1, Airborne = 2, Land = 3 };
@@ -93,13 +104,18 @@ struct AnimationInput final {
     std::optional<double> shotSeconds;
     std::optional<double> reloadStart;
     std::optional<double> reloadEnd;
-    // A change of weapons (only the first person's clips read them): the weapon in hand put away, the next taken out.
+    // A change of weapons: the weapon in hand put away, the next taken out (the first person's clips and the body's
+    // lowered pose read them).
     std::optional<double> hideStart;
     std::optional<double> hideEnd;
     std::optional<double> drawStart;
     std::optional<double> drawEnd;
     std::optional<double> hitSeconds;
     HitPart hitPart = HitPart::None;
+    // The clip set the body plays (CharacterRig::sets): 0 the character's own, w + 1 the table of weapon w.
+    std::uint32_t holding = 0;
+    // Which of the set's shot clips a shot plays (taken modulo their count).
+    std::uint32_t shotClip = 0;
 };
 
 // The locomotion one player carries from moment to moment.
@@ -133,6 +149,11 @@ struct ActionPose final {
     double upperProgress = 0;
     // The aim: -1 fully up, 0 neutral, 1 fully down.
     float aim = 0;
+    // The clip set (AnimationInput::holding), how far the upper body has gone to the lowered pose of a change of
+    // weapons (0 not at all, 1 fully), and the shot clip (AnimationInput::shotClip).
+    std::uint32_t holding = 0;
+    float lowered = 0;
+    std::uint32_t shotClip = 0;
 };
 [[nodiscard]] ActionPose ResolveActions(const Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept;
 

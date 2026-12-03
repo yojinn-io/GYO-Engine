@@ -1,5 +1,6 @@
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
+#include "RoleClipsJson.hpp"
 #include "data/JsonFields.hpp"
 
 #include <algorithm>
@@ -74,13 +75,17 @@ std::optional<WeaponDefinition> ParseWeapon(const std::string_view text, std::st
         weapon.rules.maximumShotDamage = MilliPoints(data::Member(rules, "maximum_shot_damage"), "maximum_shot_damage");
         weapon.rules.shotRange = data::Positive(data::Member(rules, "shot_range"), "shot_range");
         weapon.rules.cooldownSeconds = PositiveSeconds(data::Member(rules, "cooldown_seconds"), "cooldown_seconds");
-        const std::string action = data::String(data::Member(rules, "body_action"), "body_action");
-        if (action != "shoot") throw std::runtime_error("body_action is not one the game knows: '" + action + "'");
-        weapon.rules.bodyAction = BodyAction::Shoot;
         weapon.rules.hideSeconds = PositiveSeconds(data::Member(rules, "hide_seconds"), "hide_seconds");
         weapon.rules.drawSeconds = PositiveSeconds(data::Member(rules, "draw_seconds"), "draw_seconds");
         weapon.rules.automatic = data::Boolean(data::Member(rules, "automatic"), "automatic");
         if (data::HasMember(rules, "magazine")) weapon.rules.magazine = ReadMagazine(data::AsObject(data::Member(rules, "magazine"), "magazine"));
+        if (data::HasMember(json, "third_person")) {
+            const auto table = data::AsObject(data::Member(json, "third_person"), "third_person");
+            ThirdPersonTable read;
+            read.roles = ReadRoleClips(data::AsObject(data::Member(table, "clips"), "third_person clips"));
+            if (data::HasMember(table, "shot_seconds")) read.shotSeconds = PositiveSeconds(data::Member(table, "shot_seconds"), "third_person shot_seconds");
+            weapon.thirdPerson = std::move(read);
+        }
         weapon.viewmodel = data::ContentPath(data::Member(json, "viewmodel"), "viewmodel");
         if (data::HasMember(json, "world")) weapon.world = data::ContentPath(data::Member(json, "world"), "world");
         return weapon;

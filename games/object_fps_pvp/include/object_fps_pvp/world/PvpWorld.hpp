@@ -270,7 +270,7 @@ struct HeldReload final {
     double reloadSeconds = 0.0;
 };
 
-// The change of weapons a player is making, for the first person's clips (ActiveItem): the weapon in hand put away
+// The change of weapons a player is making, for its clips (ActiveItem): the weapon in hand put away
 // from since over hideSeconds (its final hide seconds) while target is not 0; the weapon in hand taken out until
 // readyTick over drawSeconds (its final draw seconds; readyTick 0: not taken out).
 struct HeldChange final {
@@ -282,11 +282,20 @@ struct HeldChange final {
     friend bool operator==(const HeldChange&, const HeldChange&) = default;
 };
 
+// The change of weapons of a player's ActiveItem, with the final rules of the weapon in its hand (none: it holds none;
+// putting away and taking out then take no time). The Match and a Client both make it this way.
+[[nodiscard]] HeldChange HeldChangeOf(const ActiveItem& active, const std::optional<sim::WeaponRules>& inHand);
+
+// The clip set of the weapon in hand (sim::AnimationInput::holding): 0 none (the character's own), else the weapon
+// table's index + 1.
+[[nodiscard]] std::uint32_t HoldingOf(std::optional<std::uint32_t> weapon);
+
 // What one player is doing for its animation, from its state at tick (seconds are the World's steps of
-// stepNanoseconds). change: its change of weapons (the first person's clips read it; the body's do not).
+// stepNanoseconds). change: its change of weapons (HeldChangeOf; the first person's clips and the body's lowered pose
+// read it); holding: the clip set of the weapon in its hand (HoldingOf).
 [[nodiscard]] sim::AnimationInput AnimationInputOf(const PlayerBody& body, const PlayerCombat& combat, const HitRecord& hits,
                                                    const HeldReload& reload, std::uint64_t tick, std::uint64_t stepNanoseconds,
-                                                   const HeldChange& change = {});
+                                                   const HeldChange& change, std::uint32_t holding);
 
 // The item in a holder's slot (0: none): the held item whose ItemIn names the slot (never HeldItems' order, which the
 // two ends do not share).

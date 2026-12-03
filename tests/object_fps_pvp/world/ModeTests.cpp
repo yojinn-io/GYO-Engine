@@ -168,7 +168,7 @@ TEST_CASE("world: a mode without damage rules plays with none; a mode's damage r
     CHECK(ShippedContent()->modes.front().damage.fall->safeHeight == 4.0F);
 }
 
-TEST_CASE("world: the character digest follows the body model's id, the body, the skeleton, the clips, the animation rules and the hit shapes") {
+TEST_CASE("world: the character digest follows the body model's id, the body, the skeleton, the clips, the sets, the animation rules and the hit shapes") {
     // The user's decision U1 (mode-config declaration 11.7). One value changed at a time: each gives another digest.
     const auto& shipped = *ShippedContent()->character;
     const std::uint64_t base = PW::CharacterDigest(shipped);
@@ -202,6 +202,10 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
                       }
                   }) != base,
                   "characterDigest: the clips");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.sets[1].roles[0] = rig.sets[0].roles[0]; }) != base,
+                  "[tp-digest-sets] characterDigest: a set's clips (another weapon table)");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.sets.pop_back(); }) != base, "[tp-digest-sets] characterDigest: the sets' count");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.setShotSeconds[1] += 0.1; }) != base, "[tp-digest-shot-seconds] characterDigest: a set's shot span");
     CHECK_MESSAGE(changed([](auto& rig) { rig.rules.walkCycleDistance += 0.1; }) != base, "characterDigest: the animation rules");
     CHECK_MESSAGE(changed([](auto& rig) { rig.hitShapes.back().radius += 0.01F; }) != base, "characterDigest: the hit shapes");
 }

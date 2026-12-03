@@ -1,0 +1,130 @@
+# 2026-12-03 第三人稱持握（`v8-arch-gyo2-tp-holding`）
+
+Owner：「任務卡」第三人稱持握批（GYO2 重建主會話開出，HANDOFF `v8-arch-gyo2-tp-holding-card`）。分支 `claude/gyo2-tp-holding-22749a`（PR #410，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[tp-holding-declaration.zh-Hant.md](../architecture/target/v2/tp-holding-declaration.zh-Hant.md)。
+
+## 前提
+
+1. 宣告核准：使用者 2026-12-02「#410 照建議」（P1～P4 都選 A），烘的腳本不進 repo（「不需要，直接給我修改好的fbx就可以。不要污染repo」）。
+2. #384 換槍合併進 `gyo2`（`cdd3402e`）後，一般 merge 進本分支（`7ee818e1`，不 rebase、不 force push）。對照第 9.3 節第 2 條：`ActiveItem`、`HeldChange`、`AnimationInput` 的四個時刻和第 3.3 節的意思相同，不停。
+3. Linux 主機照 `v8-arch-gyo2-linux-hold-1202` 沒有用（使用者「我在外面，通知需要使用Linux的任務卡，先等等。」）。
+
+## 做了什麼
+
+照宣告第 3 節。
+
+- **資料（第 3.1 節）**
+  - `characters/player/animations.animset.json` 升 version 2：`{"version": 2, "clips": {"<role>": <片段> 或 [<片段>, ...]}}`，片段是 `{model_asset_id, clip}`。`idle`、`aim_up`、`aim_neutral`、`aim_down` 指到拳擊架式 FBX；`shoot`、`reload` 拿掉（角色自己的組不開槍）；加 `lowered`（UAL1 `Idle_Loop`）。
+  - 兩把槍的 `weapon.json`：拿掉 `body_action`（P2＝A），加 `third_person`（UAL1 的六段 `Pistol_*`，`shot_seconds` 0.1666667）。
+  - `sim/ClipTable.hpp`（新檔）放 `ClipRef`、`RoleClips`、`ThirdPersonTable`。原本想放在 `PlayerAnimation.hpp`，但 `CombatRules → WeaponRules → PlayerAnimation` 會互相 include，所以拆成獨立的標頭。片段表的 JSON 讀法 `ReadRoleClips`（`src/sim/RoleClipsJson.hpp`）由 animset 與 `third_person` 共用。
+- **載入（第 3.2 節）**：`CharacterRig` 的 `clips` 改成片段池，加 `sets`。`sets[0]` 是角色自己的組，`sets[w + 1]` 是武器 w 的表，表沒寫的 role 回到 `sets[0]`。
+  - `ClipPool` 以（模型 id、片段名）為鍵：每個片段庫只讀一次，每段片段只 retarget 一次。
+  - 武器表只能給「手的 role」：`idle`、三個 aim、`lowered`、`shoot`、`reload`、`hit`、`hit_head`。
+  - 每把武器合起來要有 `shoot`；有彈匣的要有 `reload`。錯誤訊息前面加 `weapons/<檔>: `。
+  - `RoleClip(rig, holding, role, pick)` 取片段。`AnimationRules::setShotSeconds` 是每一組的開槍跨度。
+  - `characterDigest` 升 `character/4`，收片段池與組。
+- **過渡（第 3.3 節）**：`AnimationInput` 與 `ActionPose` 加 `holding`、`shotClip`；`ActionPose` 另加 `lowered`。
+  - `lowered`：收槍時 0 → 1，拔槍時 1 → 0。兩者重疊時看收槍，死亡時是 0。
+  - 開槍的跨度照組（`setShotSeconds`），沒有的組用 `shotSeconds`。
+- **合成（第 3.4 節）**：`ComposeBody` 的分工：
+  - 死亡、跳、蹲、走、跑用角色自己的組。
+  - `idle`、aim、`lowered`、受擊用手上那一組。
+  - `lowered` 只混上半身。動作量照原本的疊法。
+  - 開槍或換彈時，若手上的組沒有對應的片段，就用 idle 的動作量。
+- **Match 與 Client 同一組輸入（第 3.5 節）**：`HeldChangeOf(ActiveItem, 手上武器的最終規則)` 與 `HoldingOf(武器序號)` 放在 `PvpWorld`，兩端都用它們。
+  - `JudgeShots`、`AnimatePlayers` 改用它們；`Wielded` 加 `weapon` 序號。
+  - Client 的 `PoseCharacters` 用 `HeldView` 的 `change` 與 `weapon`。第一人稱照舊。
+- **讀內容的順序**：`LoadGameContent` 改成先讀武器，再讀角色（`LoadCharacterRig(root, error, weapons)`），最後讀物品。宣告的順序是角色在前；但組要用到武器表，所以改了順序（實作偏離）。
+- **文件**：`docs/object_fps_pvp/assets.zh-Hant.md` 的樹；`LICENSES/SOURCES.zh-Hant.md` 加拳擊架式一列；程式頭的契約註解。
+
+## 拳擊架式 FBX（第 3.6 節）
+
+- 腳本、`.blend` 與紀錄放在主 checkout 的 `build/art-source/object_fps_pvp/characters/player/boxing_guard/version01/`（不進 repo）。Blender 4.5.8 LTS headless。輸入是 UAL1 `21b32d91…`，輸出是 `a3b4d15f030e7a95534bec0d0f1b0a420301043218dd371818e28a3dd4bd14e3`。
+- 烘了三次，前兩次都被 probe 抓到（`build/evidence/gyo2-tp-holding/bake/`）：
+  1. 全部是 T-pose。原因：Blender 4.4 起，指定 action 後還要指定 `action_slot`，否則取樣得到 rest。修法是指定 slot，並加 assert：取樣的姿勢一定要和 rest 不同。
+  2. 引擎讀到的骨架 rest 不對，結果是手臂水平。原因有兩個：
+     - Blender 的 FBX 匯出把「匯出當下的姿勢」寫成節點的 Lcl 值。引擎把 Lcl 當 rest，也就是 retarget 的參考。
+     - 單位：UAL1 的 `UnitScaleFactor` 是 100。用 `FBX_SCALE_NONE` 匯出時寫成 1，Armature 的縮放變成 100。
+
+     修法：匯出前清掉 action、把姿勢歸零（rest），並改用 `FBX_SCALE_UNITS`。修好後，兩個檔前 8 個節點的 rest 逐一相同。
+- probe（照宣告第 3.6 節，用遊戲的載入路徑 `FbxLoader → BindByName → Retarget` 到 `Player_V20`）：
+  1. `Boxing_Aim_Neutral` 與 `Punch_Jab` 第 0 幀，上半身最大差 0.000001 m（≤ 1 mm）。
+  2. `Boxing_Idle_Loop` 與 `Idle_Loop` 長度都是 2.5 s；在 0、¼、½、¾ 處，下半身最大差 0.000002 m。
+  3. `Head` 的上下位移，和手槍組同向：上 13.40°、下 17.42°（內積 > 0）。Blender 端量到 14～17°。
+- probe 的程式 `BakeProbe.cpp` 和輸出放 `bake/`，不進 repo（宣告：這三條只確認這一次烘得對不對）。
+- 第一版 FBX（`fa189a8b…`，T-pose）沒有交給使用者。現在這一份 `a3b4d15f…` 用 SendUserFile 交付。
+
+## 測試
+
+照宣告第 5 節。
+
+- **讀檔**（`object_fps_pvp.logic`）：
+  - `third_person` 讀得進來：一個片段、片段陣列、`shot_seconds`。
+  - 錯誤 12 種：不認得的 role、空陣列、型別、`shot_seconds` 是 0／負數／非數字、`clips` 不是物件，等等。
+  - `ParseAnimationSet` 的讀檔與拒絕。
+  - 過渡權重：
+    - 收槍：中段、結束前一刻 > 0.99、開始前 0。
+    - 拔槍：開始 1、中段 0.5、結束後 0。
+    - 收拔重疊時看收槍；死亡時 0。
+    - `hideStart == hideEnd` 時看拔槍。
+  - 開槍跨度照組。
+- **載入、合成**（`world/HoldingTests.cpp`，新檔，出貨內容＋臨時資料夾）：
+  - 出貨的組：射釘槍與 AK 共用同一批池序號；池有 21 段（角色 15 段＋手槍 6 段），每段都屬於某一組；Nailer 的 `shot_seconds`。
+  - 合成：
+    - 組有被用到：頭的位置差 > 1 cm。
+    - 超出表的組用角色自己的。
+    - `lowered = 1`：上半身等於垂手第 0 幀，下半身不變；`lowered = 0.5` 介於兩者之間。
+    - 垂手時受擊照樣疊上。
+    - 沒有 `shoot` 的組用 idle。
+  - `shotClip` 取模、表沒寫的 role 回到角色的組。
+  - 拒絕：不能覆寫的 role 8 個、不認得的 role、沒有 `shoot`、沒有 `reload`、片段不存在、模型不存在。錯誤都要寫出武器檔名。
+  - animset：少 role、不認得的 role、version 1 都是錯誤。
+  - 摘要：catalog 多一個沒有任何組用到的模型時，摘要不變。
+- **摘要**（`ModeTests` 的摘要案例）：改一組的片段、組的數目、一組的開槍跨度，`characterDigest` 都會變。
+- **Match 判命中跟著組走**（`SwitchTests`，兩個模式）：
+  - 射線由測試從 Match 的形狀算出來：穿過「拿射釘槍時的頭」，不碰「空手時任何形狀」。拿槍的 Match 記成 `Head`，空手的 Match 沒打中玩家。
+  - 換槍途中（收槍快結束、垂手約 0.9）：射線穿過垂手時的頭、不碰穩定姿勢的任何形狀，Match 記成 `Head`。
+  - 垂手與穩定姿勢的頭只差約 1.9 cm（頭的半徑 18.4 cm；手槍瞄準和 `Idle_Loop` 的頭位置相近），所以這條用 65×65 的網格、3 mm 的邊距找射線。
+- **Match 與 Client 一致**：
+  - 收槍前、收槍中、拔槍中、拔完：Match 與另一個 Client 交給姿勢的輸入（`HeldChangeOf`、`HoldingOf`）逐欄相同（`[tp-ends-same]`）。
+  - 空手 → 撿起射釘槍（`PickupTests`）：兩端都從角色自己的組換成射釘槍的組；另一個 Client 只會看到這兩組其中之一，換了就不會回頭（`[tp-pickup-set]`）。
+  - Client 實際的姿勢：對手拔槍時，名字的錨點（取自 Client 合成的頭）降下 > 3 mm，拔完回到原位（< 1 mm）（`[tp-client-lowered]`）。站著不動時 idle 會呼吸，頭本身也會動，所以在 idle 週期的整數倍（整數個 step）同相位比較。
+- **偏離宣告的地方**：
+  - 宣告要比 Client 的 `ClientCharacters.shapes` 和 Match 的形狀。`ClientCharacters` 是 `ClientWorld.cpp` 內部的型別，測試拿不到，所以換成上面兩條：輸入相同（宣告的退路），以及錨點跟著垂手動（Client 實際的姿勢）。
+  - 動工前量到：`lowered` 0 與 1 的頭差約 2 cm，大於容許差 1 mm 的 10 倍。
+  - 「兩個片段庫有同名片段、各被一組用」：出貨的兩個庫沒有同名片段，所以改成拒絕的案例。指到不存在的模型、片段名卻和已經讀過的相同（`Idle_Loop`），還是要報錯。這只有在池的鍵包含模型 id 時才成立，突變 `pvp-tp-pool-key-clip-only` 由它殺掉。
+  - 合成測試放在新的 `HoldingTests.cpp`，不放 `WorldTests.cpp:568` 附近。
+- **結果**（Mac，Apple clang，`test` preset，`build/evidence/gyo2-tp-holding/head-*.log`）：logic 98／98、world 147／147、client 86／86。gcc-14、MSVC 交給 L1。
+
+## A/B（第 6 節，`build/evidence/gyo2-tp-holding/ab/`）
+
+- base：`7ee818e1`（`gyo2` `cdd3402e` 已 merge，本批動工前），在主 checkout `build/evidence/gyo2-tp-holding/ab/trees/` 的 detached 工作樹建置。head：本批的工作樹。
+- 比法：`compare.py`。`report` 以外的每一行都要逐位元相同，包括 `res`、`rest`（authority digest）、`input` 等；`report` 行另外列差異。
+- 結果：core_pvp、sandbox 都 SAME（各 23173 行），`report` 行沒有差異。
+  - 宣告列的「允許不同」（`characterDigest`、拿掉 `body_action` 的 `rulesDigest`、protocol hash、`DatasetReport`）實際上都沒有出現在 core script 的輸出裡。
+  - `characterDigest` 只在 Client 與 Match 交換 `MatchInfo` 時比對，不在輸出裡。
+- 檢出力：把射釘槍表的 `aim_neutral` 暫時指到 `Pistol_Aim_Down` → 報 DIFFERENT（從 `t=109` 起 6344 行，`compare-detect.txt`），之後資料已還原。
+
+## 突變（D184）
+
+- 新加 18 條 `pvp-tp-*`：宣告第 9.5 節的 16 條，加上兩條：
+  - `pvp-tp-digest-no-set-shot-seconds`：摘要不收開槍跨度。
+  - `pvp-tp-animset-role-optional`：animset 可以少 role。
+- 既有的：
+  - `find` 在改動範圍：`pvp-gait-not-judged`。
+  - 殺它的測試被改到：角色載入、上半身、角色摘要、武器讀檔、`pvp-ws-active-not-sent`。
+- 第一輪 34 條：33 killed（`mutations.log`）。`pvp-tp-shot-seconds-unread` 存活：條目指到 world 的出貨測試，出貨的 Nailer 的 `shot_seconds` 和 presentation 的相同，分不出來。真正檢查讀檔的是 logic 的 `[pvp-weapon-third-person-shot-seconds]`，所以把條目改指 logic。
+- `lowered` 的判斷原本有一條 `*end > *start`。後面的 `now >= start && now < end` 已經排除這種情況，所以拿掉。
+- 第二輪（`mutations-run2.log`）：改過的這條，以及殺它的測試被改到的兩條（`pvp-tp-lowered-swapped`、`pvp-tp-lowered-draw-first`）：3／3 killed。合計 34／34。
+- PR 線合併前的完整重跑沒有跑（要用 Linux 主機，等使用者說可以）。
+
+## 改判定的檢證（第 9.4 節）
+
+（檢證者的結論見下。）
+
+| 項目 | 改了什麼 | 守的性質與誰接著守 |
+|---|---|---|
+| `WorldTests` 角色載入 | 標題「sixteen clips」改成「its clips」；數片段改數池與組 | 角色讀得進來、形狀 7 個、頭的高度、蹲下頭變低：不變 |
+| `WorldTests` 上半身跟著瞄準 | 開槍的那一段加 `holding = 1`（射釘槍的組） | 角色自己的組沒有 `shoot`（宣告第 3.1 節），開槍片段只在武器的組裡。改的是輸入，期望（開槍時上半身動、瞄準留著）不變 |
+| `ModeTests` 摘要 | 片段的對象換成片段池；多三條（組、組的數目、開槍跨度） | 「片段變，摘要就變」仍守住，範圍更大 |
+| #384 的「換槍不影響 Match 的姿勢」 | 改成「影響」 | 使用者的 Q1。由「換槍途中 Match 判命中」守。沒有既有測試直接斷言舊的說法 |
+| `InventoryRulesTests` 的 `body_action` | 欄位拿掉，相關檢查刪除 | 欄位不存在了；選哪段片段由 `third_person` 的讀檔測試守 |
