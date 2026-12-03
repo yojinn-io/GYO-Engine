@@ -141,6 +141,8 @@ enum class HoldKey : std::uint8_t {
     // The Client has loaded the game and drawn it (every input after says so); the Match starts when every expected
     // player is ready (game-flow declaration 3.5).
     Ready = 1U << 1U,
+    // The trigger held down: an automatic weapon keeps firing on its cooldown (weapon-switch declaration 3.3).
+    Fire = 1U << 2U,
 };
 inline constexpr PressKey kPressJump = PressKey::Jump;
 inline constexpr PressKey kPressFire = PressKey::Fire;
@@ -148,6 +150,7 @@ inline constexpr PressKey kPressReload = PressKey::Reload;
 inline constexpr PressKey kPressInteract = PressKey::Interact;
 inline constexpr HoldKey kHoldCrouch = HoldKey::Crouch;
 inline constexpr HoldKey kHoldReady = HoldKey::Ready;
+inline constexpr HoldKey kHoldFire = HoldKey::Fire;
 
 // One step of a player's input. present 0: no input this step (a player the Client does not control, or before
 // the first input reached the Match): the player neither moves nor turns.
@@ -159,10 +162,18 @@ struct PlayerInput final {
     std::uint8_t present = 0;
     std::uint8_t presses = 0;  // PressKey bits
     std::uint8_t holds = 0;    // HoldKey bits
+    // The equipment slot (from 1, ActiveItem's numbering) the player asks to change to this step; 0: none. Like a press
+    // it lasts one step (the held input clears it).
+    std::uint8_t select = 0;
     [[nodiscard]] bool Pressed(const PressKey key) const { return (presses & static_cast<std::uint8_t>(key)) != 0; }
     [[nodiscard]] bool Held(const HoldKey key) const { return (holds & static_cast<std::uint8_t>(key)) != 0; }
     void Press(const PressKey key, const bool down) { presses = Set(presses, static_cast<std::uint8_t>(key), down); }
     void Hold(const HoldKey key, const bool down) { holds = Set(holds, static_cast<std::uint8_t>(key), down); }
+    // What lasts one step (the presses and select) taken out: what a held input keeps.
+    void ClearPresses() {
+        presses = 0;
+        select = 0;
+    }
     friend bool operator==(const PlayerInput&, const PlayerInput&) = default;
 
 private:
@@ -222,8 +233,16 @@ struct ItemIn final {
 using HeldItems = K::RelationshipTarget<ItemIn>;
 
 // The equipment slot whose item a player uses (0: none; PvpWorld.hpp HeldWeapon finds the weapon in it). Every player has it.
+// A change of weapons (weapon-switch declaration 4.2): from since, the weapon in slot is put away (its hideSeconds);
+// then slot becomes target, target 0, and the new weapon is taken out until readyTick. While target is not 0 or the
+// tick is before readyTick, the player neither fires nor reloads.
 struct ActiveItem final {
     std::uint32_t slot = 0;
+    std::uint32_t target = 0;      // the slot being changed to (0: no change under way)
+    std::uint64_t since = 0;       // the tick the change began
+    std::uint64_t readyTick = 0;   // the first tick the weapon in slot may be used (0: at once)
+    // Neither changing nor taking the weapon out at tick: it may fire, reload or be changed.
+    [[nodiscard]] bool Ready(const std::uint64_t tick) const { return target == 0 && tick >= readyTick; }
     friend bool operator==(const ActiveItem&, const ActiveItem&) = default;
 };
 

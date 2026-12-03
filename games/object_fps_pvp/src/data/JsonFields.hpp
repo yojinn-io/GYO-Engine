@@ -7,6 +7,7 @@
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace object_fps_pvp::data {
 
@@ -38,5 +39,11 @@ void OnlyMembers(const GYO::Engine::Json::ObjectView& object, std::initializer_l
 // A file under the content root: a relative path of plain names separated by '/' (none empty, "." or "..", none with
 // a backslash or ':').
 [[nodiscard]] std::string ContentPath(const GYO::Engine::Json::Value& value, std::string_view what);
+// A plain file name next to the file that names it (not empty, "." or "..", without '/', '\\' or ':').
+[[nodiscard]] std::string PlainFileName(const GYO::Engine::Json::Value& value, std::string_view what);
+// A list of content files (version 1: { member: [plain file name...] }, at least one), its errors in the words given:
+// e.g. ParseFileList(text, "modes", "mode", "a mode file"). Throws as the readers above.
+[[nodiscard]] std::vector<std::string> ParseFileList(std::string_view text, std::string_view member, std::string_view noun,
+                                                     std::string_view entry);
 
 } // namespace object_fps_pvp::data

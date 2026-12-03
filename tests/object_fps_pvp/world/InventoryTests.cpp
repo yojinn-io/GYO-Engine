@@ -190,7 +190,9 @@ void CharacterTail(const ContentFolder& folder, const std::string& tail) {
 
 TEST_CASE("world: the shipped content: the Nailer's rules are the old combat values; the character's health and six slots; death after 3 s") {
     const PW::GameContent& content = *ShippedContent();
-    REQUIRE(content.weapons.size() == 1);
+    // The Nailer, then the AK (weapon-switch declaration 0.6: the weapons the shipped table lists).
+    REQUIRE(content.weapons.size() == 2);
+    CHECK(content.weapons[1].path == "patchwood_ak/weapon.json");
     const sim::WeaponDefinition& nailer = content.weapons.front();
     CHECK(nailer.path == "nailer_v2/weapon.json");
     CHECK_MESSAGE(nailer.rules.shotDamage == 25'000U, "[pvp-shipped-weapon] shot damage");
@@ -203,12 +205,15 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     CHECK_MESSAGE(nailer.rules.magazine->reloadSeconds == 1.5, "[pvp-shipped-magazine] reload");
     CHECK_MESSAGE(nailer.rules.magazine->caliber == "nail", "[pvp-shipped-magazine] caliber");
     CHECK_MESSAGE(nailer.world == std::optional<std::string>{"world/character.json"}, "[pvp-shipped-weapon-world]");
-    REQUIRE(content.items.size() == 2);
+    REQUIRE(content.items.size() == 4);
     CHECK(content.items[0].id == "nailer_v2");
     CHECK_MESSAGE(content.items[0].weapon == std::optional<std::uint32_t>{0}, "[pvp-shipped-item-weapon] resolved to the table's index");
     CHECK(content.items[1].id == "nail_ammo");
     CHECK(content.items[1].stack == std::optional<std::uint32_t>{60});
     CHECK(content.items[1].ammoCaliber == std::optional<std::string>{"nail"});
+    CHECK(content.items[2].id == "patchwood_ak");
+    CHECK(content.items[2].weapon == std::optional<std::uint32_t>{1});
+    CHECK(content.items[3].id == "rifle_ammo");
     CHECK_MESSAGE(content.character->stats == (sim::CharacterStats{100'000, 2000, 1000, 750}), "[pvp-shipped-health]");
     const std::vector<sim::EquipmentSlot> slots = {{"primary", "primary"},   {"secondary", "secondary"}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"}};
@@ -289,14 +294,15 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
         CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-health-slots-refused] " << tail);
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-character-health-slots-refused] " << error << " names " << named);
     }
-    // Names of 32 bytes; other health values: read as given, and another character digest.
+    // Names of 32 bytes; other health values: read as given, and another character digest. (The shipped items need a
+    // slot of each of their kinds: the AK a secondary one.)
     const std::string longest(32, 'n');
-    CharacterTail(folder, R"("equipment_slots": [)" + slot("primary", "primary") + ", " + slot(longest, "pocket") + R"(], )" +
+    CharacterTail(folder, R"("equipment_slots": [)" + slot("primary", "primary") + ", " + slot("secondary", "secondary") + ", " + slot(longest, "pocket") + R"(], )" +
                               R"("health": {"maximum_hp": 80, "part_permille": {"head": 1500, "body": 900, "leg": 600}})");
     const auto other = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(other.has_value(), error);
     CHECK_MESSAGE(other->character->stats == (sim::CharacterStats{80'000, 1500, 900, 600}), "[pvp-character-health-read]");
-    CHECK_MESSAGE(other->character->equipmentSlots == (std::vector<sim::EquipmentSlot>{{"primary", "primary"}, {longest, "pocket"}}),
+    CHECK_MESSAGE(other->character->equipmentSlots == (std::vector<sim::EquipmentSlot>{{"primary", "primary"}, {"secondary", "secondary"}, {longest, "pocket"}}),
                   "[pvp-character-slots-read]");
     CHECK(other->characterDigest != ShippedContent()->characterDigest);
 }

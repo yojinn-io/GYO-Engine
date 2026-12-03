@@ -77,6 +77,9 @@ std::optional<WeaponDefinition> ParseWeapon(const std::string_view text, std::st
         const std::string action = data::String(data::Member(rules, "body_action"), "body_action");
         if (action != "shoot") throw std::runtime_error("body_action is not one the game knows: '" + action + "'");
         weapon.rules.bodyAction = BodyAction::Shoot;
+        weapon.rules.hideSeconds = PositiveSeconds(data::Member(rules, "hide_seconds"), "hide_seconds");
+        weapon.rules.drawSeconds = PositiveSeconds(data::Member(rules, "draw_seconds"), "draw_seconds");
+        weapon.rules.automatic = data::Boolean(data::Member(rules, "automatic"), "automatic");
         if (data::HasMember(rules, "magazine")) weapon.rules.magazine = ReadMagazine(data::AsObject(data::Member(rules, "magazine"), "magazine"));
         weapon.viewmodel = data::ContentPath(data::Member(json, "viewmodel"), "viewmodel");
         if (data::HasMember(json, "world")) weapon.world = data::ContentPath(data::Member(json, "world"), "world");

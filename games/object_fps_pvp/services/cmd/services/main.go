@@ -81,7 +81,7 @@ func run(name string, arguments []string) error {
 	listen := set.String("listen", "127.0.0.1:0", "the address to listen on")
 	data := set.String("data", "", "the data directory (identity.json)")
 	capacity := set.Int("capacity", 4, "the players a room and its Match hold")
-	maps := set.String("maps", "", "the maps rooms may choose, comma-separated (empty: the content's arenas, or any without --content)")
+	maps := set.String("maps", "", "the maps rooms may choose, comma-separated (empty: the content's expeditions, or any without --content)")
 	modes := set.String("modes", "", "the modes rooms may choose, comma-separated (empty: the content's modes, or any without --content)")
 	var match matchFlags
 	switch name {
@@ -173,13 +173,14 @@ func serve(address string, handler http.Handler) error {
 	return server.ListenAndServe()
 }
 
-// installedMaps reads the arena ids the Match can play from its content
-// (maps/arenas.json lists the arena files; each has its id).
+// installedMaps reads the maps rooms may choose from the Match's content: the
+// expedition ids (expeditions/expeditions.json lists the expedition files;
+// each has its id), in order.
 func installedMaps(content string) ([]string, error) {
 	var index struct {
-		Arenas []string `json:"arenas"`
+		Expeditions []string `json:"expeditions"`
 	}
-	body, err := os.ReadFile(filepath.Join(content, "maps", "arenas.json"))
+	body, err := os.ReadFile(filepath.Join(content, "expeditions", "expeditions.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -187,21 +188,21 @@ func installedMaps(content string) ([]string, error) {
 		return nil, err
 	}
 	var ids []string
-	for _, file := range index.Arenas {
-		var arena struct {
+	for _, file := range index.Expeditions {
+		var expedition struct {
 			ID string `json:"id"`
 		}
-		body, err := os.ReadFile(filepath.Join(content, "maps", file))
+		body, err := os.ReadFile(filepath.Join(content, "expeditions", file))
 		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(body, &arena); err != nil {
+		if err := json.Unmarshal(body, &expedition); err != nil {
 			return nil, err
 		}
-		if arena.ID == "" {
-			return nil, fmt.Errorf("the arena %s has no id", file)
+		if expedition.ID == "" {
+			return nil, fmt.Errorf("the expedition %s has no id", file)
 		}
-		ids = append(ids, arena.ID)
+		ids = append(ids, expedition.ID)
 	}
 	return ids, nil
 }
@@ -247,7 +248,7 @@ func modesOf(list, content string) ([]string, error) {
 	return installedModes(content)
 }
 
-// mapsOf is --maps, or with none the content's arenas when --content is given.
+// mapsOf is --maps, or with none the content's expeditions when --content is given.
 func mapsOf(list, content string) ([]string, error) {
 	if list != "" || content == "" {
 		return split(list), nil

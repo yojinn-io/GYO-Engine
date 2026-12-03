@@ -94,6 +94,16 @@ std::vector<FailureRecord> AssetSnapshot::Failures() const {
     return failures;
 }
 
+std::vector<FailureRecord> AssetSnapshot::ReloadFailures() const {
+    std::vector<FailureRecord> failures;
+    for (const AssetRecord& record : records_) {
+        if (record.state == AssetState::Loaded && record.reloadFailure) {
+            failures.push_back(FailureRecord{record.id, record.reloadAttempt, record.reloadFailure->code});
+        }
+    }
+    return failures;
+}
+
 std::vector<AssetId> AssetSnapshot::WaitingForLoader() const {
     std::vector<AssetId> waiting;
     for (const AssetRecord& record : records_) {

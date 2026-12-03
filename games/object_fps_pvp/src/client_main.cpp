@@ -488,8 +488,9 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
             });
             const bool multi = screen.screen == PC::Screen::MultiGame;
             if (!multi && screen.screen != PC::Screen::SoloGame) return;
-            Log(GYO::Engine::Base::LogLevel::Info, std::string(multi ? "multiplayer" : "single player") + " game: map '" + screen.map +
-                                                       "' chosen" + (multi ? " in room " + std::to_string(screen.room) : std::string()));
+            Log(GYO::Engine::Base::LogLevel::Info, std::string(multi ? "multiplayer" : "single player") + " game: map '" + screen.expedition +
+                                                       "' chosen" + (multi ? " in room " + std::to_string(screen.room) : std::string()) +
+                                                       ", its first leg '" + screen.arena + "'");
             setup.Registrar().Resource<VerboseWatch>({.name = "VerboseWatch"});
             setup.Registrar().AddSystem<&WatchArena>(last("WatchArena"));
             if (multi) setup.Registrar().AddSystem<&WatchConnection>(last("WatchConnection"));

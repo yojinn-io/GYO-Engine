@@ -2,7 +2,7 @@
 
 > **改名（2026-11-28，`v8-arch-gyo2-interact-door` 第 0 步）**：本文的遊戲流程畫面 `Scene`（`Scenes.hpp`、`SceneChange`、`SceneDirector` 等）已改名為 `Screen`（`Screens.hpp`、`ScreenChange`、`ScreenDirector` 等；對照表見 `docs/architecture/target/v2/interact-door-declaration.zh-Hant.md` 第 7.1 節）。「Scene」改指裝修資料。正文保留當時的寫法，不改寫。
 
-更新：2026-12-02（修訂 10：存檔批 `v8-arch-gyo2-save-loadout`（含併入的 #406 `v8-arch-gyo2-disconnect-keep-seat`）的實作狀態：P7、3.3 的存檔、3.4 的戰績、自動重連與「この対戦を離れる」，新增第 8 節 RC-SAVE1～3；**最終文字在存檔批合併前核准定**）；2026-11-26（修訂 7：啟動畫面（`v8-product-pvp-playtest-fixes`）；修訂 6：使用者的兩個決定（`v8-arch-gyo2-decisions-2026-11-26-night`）：3.3 單人房間和多人同一個房間畫面、3.6 解析度改實體像素；修訂 5：新增 3.7「畫面跳轉的兩層」（主會話轉達使用者的關切）；3.6 照第 5 段實作與審查改寫；修訂 4：第 4 段的設計審查之後，3.5 的就緒與開始照實作改寫；修訂 3：第 3 段的設計審查之後，3.4 的 session 與離開房間、列表與選房照實作改寫；修訂 2：第 2 段的設計審查之後，3.1 的 Solo 單位、3.3 的生玩家與暫停照實作改寫；修訂 1：第 1 段實作與設計審查之後，3.2 的 `run` 型別、3.4 的連線目標的給法、第 1 段的槽數照實作改寫，見文末「修訂紀錄」）。Owner：PvP 的遊戲流程框架任務卡（GYO2 主會話開）。**狀態：寫完就動工**（新 AGENTS：只有推翻使用者的決定或動 AGENTS §1 才先問）。
+更新：2026-12-02（修訂 11：存檔批 `v8-arch-gyo2-save-loadout`（含併入的 #406 `v8-arch-gyo2-disconnect-keep-seat`）的實作狀態：P7、3.3 的存檔、3.4 的戰績、自動重連與「この対戦を離れる」，新增第 8 節 RC-SAVE1～3；**最終文字在存檔批合併前核准定**）；2026-11-26（修訂 7：啟動畫面（`v8-product-pvp-playtest-fixes`）；修訂 6：使用者的兩個決定（`v8-arch-gyo2-decisions-2026-11-26-night`）：3.3 單人房間和多人同一個房間畫面、3.6 解析度改實體像素；修訂 5：新增 3.7「畫面跳轉的兩層」（主會話轉達使用者的關切）；3.6 照第 5 段實作與審查改寫；修訂 4：第 4 段的設計審查之後，3.5 的就緒與開始照實作改寫；修訂 3：第 3 段的設計審查之後，3.4 的 session 與離開房間、列表與選房照實作改寫；修訂 2：第 2 段的設計審查之後，3.1 的 Solo 單位、3.3 的生玩家與暫停照實作改寫；修訂 1：第 1 段實作與設計審查之後，3.2 的 `run` 型別、3.4 的連線目標的給法、第 1 段的槽數照實作改寫，見文末「修訂紀錄」）。Owner：PvP 的遊戲流程框架任務卡（GYO2 主會話開）。**狀態：寫完就動工**（新 AGENTS：只有推翻使用者的決定或動 AGENTS §1 才先問）。
 
 根據（使用者的決定，HANDOFF 全文）：
 - `v8-arch-gyo2-game-flow-and-gateway`：主菜單（單人、多人、設置、退出）；單人與多人的流程。
@@ -27,15 +27,15 @@
 | P4 | Sim 在自己的執行緒（#338，`ownThreadWorlds`）；借出的 World 不能替換（O-13：`WorldLent`） | 使用者（O-13）、#338 | 3.2 的 runner 掛鉤要先收回再換 |
 | P5 | 單人不連任何伺服器 | 使用者（net-connect-target-user） | 3.3：單人不是「本機 Match」 |
 | P6 | 多人「開始」後第一幀就連 Match，邊連邊載入 | 使用者回「沒錯」（game-flow-and-gateway 的卡的對應） | 3.5：Match 等「全員載完」靠輸入裡的就緒位元，不靠延後連線 |
-| P7 | ~~Client 只讀存檔，Match 寫（多人）；單人存在本機~~（修訂 10）存檔在 Client，單機與聯機共用一份（`<資料目錄>/save.json`）；聯機進場把「身上」交給 Match、結算由 Match 回傳、Client 寫 | ~~Gateway 宣告 D9、交接說明第 4 節~~ 使用者（HANDOFF `v8-arch-gyo2-save-loadout-rules`；Gateway 宣告 D7 撤回） | 3.3、3.4、第 8 節 |
+| P7 | ~~Client 只讀存檔，Match 寫（多人）；單人存在本機~~（修訂 11）存檔在 Client，單機與聯機共用一份（`<資料目錄>/save.json`）；聯機進場把「身上」交給 Match、結算由 Match 回傳、Client 寫 | ~~Gateway 宣告 D9、交接說明第 4 節~~ 使用者（HANDOFF `v8-arch-gyo2-save-loadout-rules`；Gateway 宣告 D7 撤回） | 3.3、3.4、第 8 節 |
 
 ---
 
 ## 1. 範圍
 
-**做**：主菜單；單人房間（商人、任務只留位置）→ 遊戲（隨機出生點）→ 撤離 → 結算存檔（本機）→ 回主菜單；多人：Gateway 的 session、大廳（房間列表、建房：模式與地圖、加入）、房間（成員、準備、房主開始）→ 遊戲 → 撤離（離開 Match，~~Match 寫存檔~~（修訂 10）聯機的離開是選單「この対戦を離れる」，見 3.4）→ 回大廳；loading 畫面與就緒；Match 開始前的相關性；設置（解析度、窗口／無邊框全屏、VSync、存檔與啟動時套用）。
+**做**：主菜單；單人房間（商人、任務只留位置）→ 遊戲（隨機出生點）→ 撤離 → 結算存檔（本機）→ 回主菜單；多人：Gateway 的 session、大廳（房間列表、建房：模式與地圖、加入）、房間（成員、準備、房主開始）→ 遊戲 → 撤離（離開 Match，~~Match 寫存檔~~（修訂 11）聯機的離開是選單「この対戦を離れる」，見 3.4）→ 回大廳；loading 畫面與就緒；Match 開始前的相關性；設置（解析度、窗口／無邊框全屏、VSync、存檔與啟動時套用）。
 
-**不做**（只留位置與資料流）：商人、任務、合作／生存的規則與結算（撤離後的「結算」只做到存檔現有的 `matches`、`deaths`；修訂 10：戰績改成 `save.json` 的 `record{games, deaths}`）、快速配對、推送（照交接說明用輪詢）。
+**不做**（只留位置與資料流）：商人、任務、合作／生存的規則與結算（撤離後的「結算」只做到存檔現有的 `matches`、`deaths`；修訂 11：戰績改成 `save.json` 的 `record{games, deaths}`）、快速配對、推送（照交接說明用輪詢）。
 
 ---
 
@@ -102,18 +102,18 @@ struct SDLWindowBetweenFrames final {
 - `BuildWorld`：`Local` 不經 `NetEntry`、不登記 `SeatPlayers`／`ControlOwnPlayer`／`FollowMatchArena`；「Match only」的 Fixed System（`JudgeShots`、`RespawnPlayers`）在 Local 不加 `OnServer` 條件（本來就是權威）。新的 `SpawnLocalPlayer`（準備函式）：本機玩家在**隨機**出生點（`std::random_device` 選 index；單人的亂數不是判定資料，不需要決定性）；`LocalInput`（`FixedUpdate/First`）：交換來的操作寫進玩家的 `PlayerInput`。
 - 交換：`Solo` 用和 `Sim` 一樣的 `ClientExchange`（畫面的那一半不分單人多人）。
 - ~~撤離：遊戲中 Esc 開暫停的 canvas（繼續、撤離）。撤離＝`SceneRequest{Menu}`＋這一局的結算（離開過的局數＋1、這局的死亡數）寫本機存檔 `<使用者資料目錄>/<profile>/solo-save.json`，格式照 `match/PlayerSave.hpp`（同一份存檔格式，同一個 parse／serialize）。單人房間顯示讀到的存檔（「讀檔」）。~~
-- 撤離（修訂 10，存檔批第 2 步 `fe0012c0`；[存檔批宣告](../../../docs/architecture/target/v2/save-loadout-declaration.zh-Hant.md)第 6.1、6.2、6.7 節）：存檔是 `<資料目錄>/save.json`（`Screens.cpp:271` `SavePath`；單機與聯機同一份；格式 `client/Save.hpp`：`carried` 身上、`stash` 倉庫、`record{games, deaths}` 戰績，聯機另有 `entry`）。舊的 `solo-save.json` 不讀、不搬，戰績從 0 開始（使用者知情接受，`-save-loadout-e`）。進場（單人房間按開始）先讀檔，讀不了就留在單人房間並顯示原因；讀到的「身上」交給 Local World 生成，進場被拒的件寫一次移到倉庫。暫停畫面的「撤退する」（`pvp.evacuate`，`ClientWorld.cpp` 的 `Evacuate`）＝這一局結束：一次寫入——局數 +1、死亡數加上這局的、模式的 `result.write_back` 為真時「身上」換成現在身上的物品，為假（`sandbox`）時不動——然後回主菜單並顯示寫了沒有。中途關掉、當機不寫。單人房間顯示讀到的戰績。
-- 單人房間：~~商人、任務只放兩塊「準備中」的面板；按「開始」進 `SoloGame`，地圖用 content 的第一個（之後由任務決定）。~~（修訂 6）和多人的房間同一個畫面（`pvp_room.json`，canvas `solo_room`：同樣的面板、成員、商人與任務的「準備中」、模式與地圖兩列），差別只在按鈕：多人是「準備」「開始」「退出」，單人是「開始」「マップ」「戻る」。~~模式固定「生存」（只顯示）~~（修訂 8）模式用已安裝模式清單（`modes/modes.json`）的第一個（只顯示它的名字）；地圖在已安裝的 arena 之間切換，「開始」→ `SceneChange{SoloGame, map, mode}`（大廳建房時選的地圖同樣經 `SceneChange::map` 進遊戲，3.4）；loading 的「中止」回單人房間時帶回那張圖。
+- 撤離（修訂 11，存檔批第 2 步 `fe0012c0`；[存檔批宣告](../../../docs/architecture/target/v2/save-loadout-declaration.zh-Hant.md)第 6.1、6.2、6.7 節）：存檔是 `<資料目錄>/save.json`（`Screens.cpp:271` `SavePath`；單機與聯機同一份；格式 `client/Save.hpp`：`carried` 身上、`stash` 倉庫、`record{games, deaths}` 戰績，聯機另有 `entry`）。舊的 `solo-save.json` 不讀、不搬，戰績從 0 開始（使用者知情接受，`-save-loadout-e`）。進場（單人房間按開始）先讀檔，讀不了就留在單人房間並顯示原因；讀到的「身上」交給 Local World 生成，進場被拒的件寫一次移到倉庫。暫停畫面的「撤退する」（`pvp.evacuate`，`ClientWorld.cpp` 的 `Evacuate`）＝這一局結束：一次寫入——局數 +1、死亡數加上這局的、模式的 `result.write_back` 為真時「身上」換成現在身上的物品，為假（`sandbox`）時不動——然後回主菜單並顯示寫了沒有。中途關掉、當機不寫。單人房間顯示讀到的戰績。
+- 單人房間：~~商人、任務只放兩塊「準備中」的面板；按「開始」進 `SoloGame`，地圖用 content 的第一個（之後由任務決定）。~~（修訂 6）和多人的房間同一個畫面（`pvp_room.json`，canvas `solo_room`：同樣的面板、成員、商人與任務的「準備中」、模式與地圖兩列），差別只在按鈕：多人是「準備」「開始」「退出」，單人是「開始」「マップ」「戻る」。~~模式固定「生存」（只顯示）~~（修訂 8）模式用已安裝模式清單（`modes/modes.json`）的第一個（只顯示它的名字）；地圖在已安裝的 arena 之間切換，「開始」→ `SceneChange{SoloGame, map, mode}`（大廳建房時選的地圖同樣經 `SceneChange::map` 進遊戲，3.4）；loading 的「中止」回單人房間時帶回那張圖。（修訂 10）「地圖」是**遠征**（`expeditions/`，[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 1 節 E1）：清單列模式能玩的遠征（`GameContent::Offers`）、顯示遠征的名字；「開始」→ `ScreenChange{SoloGame, map＝第一段的 arena, mode＝第一段的模式（`room` 段是房間的模式）, expedition}`；「中止」回單人房間時照 `expedition` 選回。
 
 ### 3.4 多人：Client 接 Gateway
 
 - `client::GatewayClient`（純函式＋小狀態，邏輯庫）：每個請求的 `HttpRequest`（路徑、Bearer、`Idempotency-Key`、JSON body）與回應的解析（`Room`、`RoomSummary`、`Connect`、`Session`、錯誤碼），照交接說明第 2 節。冪等鍵：每個操作一把（亂數 hex），重試同一把。
 - 呼叫：Frame World 的 Resource 持有進行中的 `Http::HttpCall`，System 每幀 `Poll`（交接說明第 3 節）。逾時由 Client 決定：5 秒丟掉、顯示錯誤（Gateway 的錯誤碼原樣顯示成玩家的話，不替使用者做處理）。
 - session：第一次用的時候 `POST /v1/session`；token 與到期放 `SceneDirector`（跨場景）；401 的三種碼重拿一次。裝置 id：`<使用者資料目錄>/<profile>/device-id`，第一次用高熵亂數（32 bytes hex）產生（交接說明 L7）；`--profile NAME` 讓同一台 Mac 開兩個 Client。
-- 大廳（`Lobby`）：每秒 `GET /v1/rooms`；列表（`fixed_step_list`，最多 8 列，點一列＝加入）；建房（~~模式 coop／survival 切換~~（修訂 8）模式在 content 已安裝的模式之間切換、顯示模式檔的名字，地圖在 content 的 arena 之間切換）；顯示戰績（~~`GET /v1/saves/me`：局數、死亡~~（修訂 10）進大廳時讀一次本機的 `save.json`：「戦績：出撃 n 回・死亡 n 回」，`LobbyScreen.cpp` 的 `BuildLobby`）；回主菜單。
-- 房間（`Room`）：每 0.75 秒 `GET /v1/rooms/{id}`；成員與準備；準備切換；房主的「開始」；離開（`POST leave`，回大廳）。`state == "started"` 且有自己的 `connect` → `SceneRequest{MultiGame, connect}`（同一份 GET 的 connect，2 分鐘內）。409／503 的錯誤碼顯示在狀態列。
+- 大廳（`Lobby`）：每秒 `GET /v1/rooms`；列表（`fixed_step_list`，最多 8 列，點一列＝加入）；建房（~~模式 coop／survival 切換~~（修訂 8）模式在 content 已安裝的模式之間切換、顯示模式檔的名字，地圖在 content 的 arena 之間切換；（修訂 10）地圖是 content 的遠征，顯示名字，`map` 送遠征 id）；顯示戰績（~~`GET /v1/saves/me`：局數、死亡~~（修訂 11）進大廳時讀一次本機的 `save.json`：「戦績：出撃 n 回・死亡 n 回」，`LobbyScreen.cpp` 的 `BuildLobby`）；回主菜單。
+- 房間（`Room`）：每 0.75 秒 `GET /v1/rooms/{id}`；成員與準備；準備切換；房主的「開始」；離開（`POST leave`，回大廳）。`state == "started"` 且有自己的 `connect` → `SceneRequest{MultiGame, connect}`（同一份 GET 的 connect，2 分鐘內；修訂 10：arena 與模式照房間的遠征算第一段，`expedition` 帶遠征 id；Match 說的才算，`FollowMatchContent` 照舊）。409／503 的錯誤碼顯示在狀態列。
 - 遊戲（`MultiGame`）：`SceneChange::connect` 放 `NetConnectTarget{server, userId, DecodeHex(token)}`，`Sim` 的 `build` 讀 `SceneDirector` 的它、在準備函式放入。~~斷線（Refused、逾時、`ClosedByRemote`）→ 回大廳並顯示理由，**不自動重連**（交接說明第 4 節）。撤離＝`NetService::Close`＋Flush（現在 `RunClient` 關窗時做的）→ 回大廳，大廳過幾秒再讀一次存檔（Match 收到離開才寫）。~~
-  - 修訂 10（存檔批第 3 步 3a～3c；存檔批宣告第 6.3～6.5、17 節，#406 宣告第 4.7、4.11 節）：**上繳**：內容比對通過後，先把 `entry`（這次進場的 `request`、`MatchInfo.matchId`、userId、房間或位址、`hold_seconds`）寫進 `save.json`，再把「身上」送給 Match（`HandInCarried`），拿到收據（`CarriedReceived`）時一次寫入：「身上」清空、被拒的件移到倉庫、局數 +1。**這局結束**時 Match 回傳 `CarriedOut`，Client 照模式的 `result.write_back` 寫回並清 `entry`。
+  - 修訂 11（存檔批第 3 步 3a～3c；存檔批宣告第 6.3～6.5、17 節，#406 宣告第 4.7、4.11 節）：**上繳**：內容比對通過後，先把 `entry`（這次進場的 `request`、`MatchInfo.matchId`、userId、房間或位址、`hold_seconds`）寫進 `save.json`，再把「身上」送給 Match（`HandInCarried`），拿到收據（`CarriedReceived`）時一次寫入：「身上」清空、被拒的件移到倉庫、局數 +1。**這局結束**時 Match 回傳 `CarriedOut`，Client 照模式的 `result.write_back` 寫回並清 `entry`。
   - **自動重連**（`ResumeMatch`，畫面 `pvp_resume.json`「再接続中…」）只有兩個入口：遊戲中收到 `PeerDisconnected{Timeout}`（或上繳的放棄時間到）而且存檔有這一局的 `entry`；程式啟動時存檔有 `entry`（主菜單與 `--connect` 之前，`Screens.cpp` 的 `EnterGame`）。`ClosedByRemote`（被同一 userId 頂掉、Match 關閉）與 `Refused` **仍不自動重連**：回大廳並顯示理由，`entry` 不清（下次啟動由 `ResumeMatch` 判已結束再清）。重連一律用 `entry.user` 握手，有 Gateway 時用 `entry` 記的 Gateway 重拿票；每 `client.json` 的 `reconnect.retry_seconds` 秒試一次，超過 `entry.hold_seconds` 或玩家按「キャンセル」（確認「対戦を放棄します。持ち物は戻りません」）＝這局已結束。接上了就用同一個 `request` 再上繳、接回原本的角色。斷線時的房間不離開（玩家還是成員）。
   - **離開**：暫停畫面的「この対戦を離れる」（取代聯機的「撤離」；已寫 `entry` 之後）開確認頁「この対戦を離れます。持ち物は全部失います」；確定後先寫檔（清 `entry`、收據已到時死亡數 +1；寫不了就說明、留在這一局，什麼都不送），再送 `LeaveMatch`（每 `reconnect.leave_resend_seconds` 秒重送），收到 `LeftMatch` 或超過 `reconnect.leave_wait_seconds` → 離開房間、回大廳（`--connect` 時回主菜單）。還沒寫 `entry`（什麼都沒交出去）時照舊立刻回大廳。視窗的 ×、kill 不攔，算意外（`entry` 留著，下次啟動重連）。
 - `--connect A.B.C.D:P` 留著（測試與手動）：直接進 `MultiGame`，沒有 token（沒有金鑰的 Match 收）。直接輸入位址的舊大廳（#330，`LobbyWorld`、`lobby/AddressText`）由 Gateway 大廳取代、刪掉（第 3 段）；第 1 段先把它當成一個場景接上，保持每段都能玩。
@@ -197,7 +197,7 @@ struct SDLWindowBetweenFrames final {
 - 開始前凍結移動：沒有它「開始」沒有意義（先載完的人可以先跑位）。這是 PvP 這款遊戲的規則，放在遊戲裡、不在 Engine。
 - 進度不做位元組級；設定不分 profile；單人地圖用第一個。
 
-## 8. Replacement Criteria（存檔批，修訂 10）
+## 8. Replacement Criteria（存檔批，修訂 11）
 
 〔存檔批宣告第 7 節；**最終文字在存檔批合併前核准定**〕存檔放 Client（P7）在下面任一成立時要重看：
 
@@ -249,7 +249,10 @@ struct SDLWindowBetweenFrames final {
   - 3.1：`Splash` 不再放 `ui/pvp_splash.json`（刪掉，`splashSeconds` 也拿掉），改成「Engine 的啟動 Logo 下面讀遊戲資料」：程式不再在開窗前讀 `GameContent` 與 `PresentationContent`，而是先建 Product、開窗，`Splash` 在 compute 執行緒跑 `ClientContent::load`，讀的期間 `BootLogoStatus::Hold()`；讀好填進各 World 共用的 `ClientContent`、`Release()`，Logo 淡完才換到 `ClientStart::afterSplash`（主菜單，或 `--connect` 的遊戲；`--connect` 也先經 `Splash`）。讀不到：`FrameNotes::content` 記原因、關窗，程式記錯誤後結束。`Splash` 不讀輸入，Logo 期間的按鍵不會點到菜單（原本按任何鍵跳過，現在不能跳過）。
   - Render World 加 `world_time`（每幀時間，`fixedStep=false`）與 `boot_logo`。
   - 宣告修訂 2（使用者「就選 A，開始」）：`Splash` 的讀檔改成掛 `WhileGenerating` 的 System（`WorkerTask`），讀的期間 `Hold()` Frame World 的生成，不再呼叫 Logo 的 `Hold`／`Release`；換場景的 System 掛 `AfterGenerating`（Logo 持有 Product 的生成閘門，淡完生成才結束）。`--frames` 在 `Splash` 只在生成結束後才數。
-- 修訂 10（存檔批 `v8-arch-gyo2-save-loadout`，含併入的 #406 `v8-arch-gyo2-disconnect-keep-seat`；實作狀態，最終文字在存檔批合併前核准定）：
+- 修訂 10（安全屋第一期 E1 `v8-product-expedition`，HANDOFF `v8-arch-gyo2-approve-414-phase1`；#414 D14 A、D17 A）：
+  - 3.3／3.4：房間與單人房的「地圖」改成遠征（`assets/object_fps_pvp/expeditions/`：照順序的段，每段 arena＋模式或 `room`）。現有六張 arena 各是一段的遠征（id、名字與 arena 相同，順序照 `maps/arenas.json`），畫面與房間的 `map` 值和以前相同。`ScreenChange` 加 `expedition`；遊戲畫面照舊收這一段的 arena 與模式。
+  - Match：`--expedition ID` 取代 `--arena`（matches 服務帶它），玩第一段；換段是 #414 第二期（E2）。
+- 修訂 11（存檔批 `v8-arch-gyo2-save-loadout`，含併入的 #406 `v8-arch-gyo2-disconnect-keep-seat`；實作狀態，最終文字在存檔批合併前核准定）：
   - P7：存檔在 Client、單機聯機共用（`-save-loadout-rules`）；Gateway 宣告 D7 撤回。
   - 3.3：存檔檔名 `save.json`、格式換成 `client/Save.hpp`（身上、倉庫、戰績）；撤離照模式的 `result.write_back` 寫回。
   - 3.4：大廳的戰績讀本機存檔；聯機的上繳與結算回傳；自動重連 `ResumeMatch`（`Timeout` 與啟動時有 `entry` 才重連，`ClosedByRemote` 仍不重連）；聯機的撤離換成「この対戦を離れる」（`LeaveMatch`）。

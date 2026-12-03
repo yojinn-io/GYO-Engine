@@ -470,8 +470,9 @@ inline std::string ModeText(const std::string& id, const std::string& rules = kS
     return R"({"version": 1, "id": ")" + id + R"(", "name": "M", "rules": )" + rules + R"(, "sets": )" + sets + R"(, "arenas": )" + arenas + "}";
 }
 
-// A content root of a test's own: the shipped character (its files and models), the shipped rules, one mode of its own
-// and the arenas it writes (none of their maps: LoadGameContent does not read them).
+// A content root of a test's own: the shipped character (its files and models), the shipped rules, one mode of its own,
+// the arenas it writes (none of their maps: LoadGameContent does not read them) and an expedition of one leg for each,
+// as the shipped ones (the room's mode on that arena; each arena that reads, by its id).
 struct ContentFolder {
     std::filesystem::path root;
     ContentFolder() {
@@ -480,6 +481,7 @@ struct ContentFolder {
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
         std::filesystem::create_directories(root / "modes");
+        std::filesystem::create_directories(root / "expeditions");
         for (const char* folder : {"characters", "animations", "rules", "scenes", "weapons", "items"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
@@ -504,14 +506,25 @@ struct ContentFolder {
         std::ofstream out(root / path, std::ios::binary);
         out << text;
     }
-    // maps/arenas.json listing the files, each written as given.
+    // maps/arenas.json listing the files, each written as given; expeditions/expeditions.json with one expedition of
+    // one leg for each arena that reads (an arena that does not read stops LoadGameContent before the expeditions).
     void Arenas(const std::vector<std::pair<std::string, std::string>>& files) const {
         std::string list = R"({"version": 1, "arenas": [)";
+        std::string expeditions = R"({"version": 1, "expeditions": [)";
+        bool first = true;
         for (std::size_t i = 0; i < files.size(); ++i) {
             list += (i == 0 ? "\"" : ", \"") + files[i].first + "\"";
             Write("maps/" + files[i].first, files[i].second);
+            std::string error;
+            const auto arena = object_fps_pvp::sim::ParseArena(files[i].second, error);
+            if (!arena) continue;
+            expeditions += (first ? "\"" : ", \"") + arena->id + ".json\"";
+            first = false;
+            Write("expeditions/" + arena->id + ".json", R"({"version": 1, "id": ")" + arena->id + R"(", "name": ")" + arena->id +
+                                                            R"(", "legs": [{"arena": ")" + arena->id + R"(", "mode": "room"}], "after_last": "leave"})");
         }
         Write("maps/arenas.json", list + "]}");
+        Write("expeditions/expeditions.json", expeditions + "]}");
     }
     // characters/player/character.json with its body (and version) replaced.
     void Character(const std::string& version, const std::string& body) const {
@@ -538,7 +551,9 @@ struct PlayedMatch {
         Run(1);
     }
     K::World& World() { return GameWorld(*product); }
-    K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw = 0.0F) {
+    K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw = 0.0F) { return AddPlayer(feet, yaw, PlayerLoadout()); }
+    // ... entering with the list given (the entry's list: world/Carried.hpp).
+    K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw, const std::vector<PW::CarriedItem>& list) {
         const K::EntityId id = next++;
         PW::PlayerBody body;
         body.feet = feet;
@@ -552,7 +567,7 @@ struct PlayedMatch {
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
-        Equip(World(), id, nextItem);
+        Equip(World(), id, nextItem, list);
         return id;
     }
     void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }

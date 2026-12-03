@@ -30,6 +30,15 @@ outputs:
   cache-key:
     description: Unique key under which the caller may save the compiler cache
     value: ${{ steps.toolchain.outputs.cache-key }}
+  downloads-key:
+    description: Key of the pinned downloads entry; the caller saves it after configuring when it was not restored
+    value: ${{ steps.downloads.outputs.key }}
+  downloads-path:
+    description: Paths of the pinned downloads entry, the sccache archive and the configure preset's FetchContent archives
+    value: ${{ steps.downloads.outputs.path }}
+  downloads-hit:
+    description: Whether the pinned downloads entry was restored under its exact key
+    value: ${{ steps.restore-downloads.outputs.cache-hit }}
 
 runs:
   using: composite
@@ -82,15 +91,23 @@ runs:
         sudo xcode-select -s "$xcode_developer"
         xcodebuild -version
 
-    # Install the release archive directly against a pinned SHA-256. The
-    # setup action exported the Actions runtime token to every later build
-    # and test step; only the local-disk cache backend is used here.
-    - name: Install the pinned compiler cache
+    # The pinned downloads of the row, kept between runs in one cache entry:
+    # the sccache release archive and the archives FetchContent downloads into
+    # <build>/_deps/<name>-tmp, where CMake checks an archive present against
+    # its URL_HASH and fetches it only when it is missing or differs. The key
+    # holds the sccache pin and the git blobs of every CMake file declaring
+    # FetchContent content, so changing a pin starts a new entry; there are no
+    # restore-keys, so an entry holds only one set of pins. The core baseline's
+    # own build directory is left out: that build checks that its _deps holds
+    # no SDL entry, which a restored directory must never decide.
+    - name: Name the pinned downloads
+      id: downloads
       shell: pwsh
       env:
+        PRESET: ${{ inputs.preset }}
+        TARGET_PLATFORM: ${{ inputs.platform }}
         SCCACHE_VERSION: v0.18.0
       run: |
-        $ProgressPreference = 'SilentlyContinue'
         $pinned = @{
           'Linux-X64' = 'x86_64-unknown-linux-musl', '45f1447fbe231e3037bde351ef70677dd212216c8d62ae7ca409fecc4d6acc89'
           'Windows-X64' = 'x86_64-pc-windows-msvc', '1a63c1be2beab3f04d27e4cc145443e092e02d3dd83a51030989829d7023091b'
@@ -102,16 +119,66 @@ runs:
         }
         $triple, $sha256 = $pinned[$runner]
         $name = "sccache-$env:SCCACHE_VERSION-$triple"
-        Invoke-WebRequest "https://github.com/mozilla/sccache/releases/download/$env:SCCACHE_VERSION/$name.tar.gz" -OutFile (Join-Path $env:RUNNER_TEMP "$name.tar.gz") -MaximumRetryCount 3 -RetryIntervalSec 5
-        $actual = (Get-FileHash (Join-Path $env:RUNNER_TEMP "$name.tar.gz") -Algorithm SHA256).Hash
-        if ($actual -ne $sha256) { throw "Checksum mismatch for ${name}.tar.gz: expected $sha256, got $actual." }
+        $declarations = @(git grep -l --fixed-strings 'FetchContent_Declare' -- '*CMakeLists.txt' '*.cmake')
+        if ($LASTEXITCODE -ne 0 -or $declarations.Count -eq 0) { throw 'No CMake file declares FetchContent content; review the download cache key.' }
+        $blobs = (git ls-files --stage -- $declarations) -join "`n"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $digest = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($blobs))
+        $declared = [System.Convert]::ToHexString($digest).Substring(0, 16).ToLowerInvariant()
+        "FetchContent is declared in $($declarations.Count) files (blob digest $declared)." | Write-Output
+        "sccache-name=$name" >> $env:GITHUB_OUTPUT
+        "sccache-sha256=$sha256" >> $env:GITHUB_OUTPUT
+        "sccache-url=https://github.com/mozilla/sccache/releases/download/$env:SCCACHE_VERSION/$name.tar.gz" >> $env:GITHUB_OUTPUT
+        "sccache-archive=build/target/_build/_downloads/$name.tar.gz" >> $env:GITHUB_OUTPUT
+        "key=downloads-v1-$env:TARGET_PLATFORM-$env:PRESET-$name-$($sha256.Substring(0, 16))-fetchcontent-$declared" >> $env:GITHUB_OUTPUT
+        "path<<GYO_DOWNLOAD_PATHS" >> $env:GITHUB_OUTPUT
+        "build/target/_build/_downloads" >> $env:GITHUB_OUTPUT
+        "build/target/_build/$env:PRESET/_deps/*-tmp" >> $env:GITHUB_OUTPUT
+        "GYO_DOWNLOAD_PATHS" >> $env:GITHUB_OUTPUT
+
+    - name: Restore the pinned downloads
+      id: restore-downloads
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.downloads.outputs.path }}
+        key: ${{ steps.downloads.outputs.key }}
+
+    # Install the release archive directly against a pinned SHA-256. The
+    # setup action exported the Actions runtime token to every later build
+    # and test step; only the local-disk cache backend is used here.
+    # A restored archive is checked like a downloaded one. curl repeats the
+    # whole transfer, redirect included, on any error (an HTTP error such as
+    # GitHub's 618 for an expired release-asset token included) and prints
+    # each failure and retry. Invoke-WebRequest -MaximumRetryCount resends
+    # its spent request instead ("The request message was already sent").
+    - name: Install the pinned compiler cache
+      shell: pwsh
+      env:
+        SCCACHE_NAME: ${{ steps.downloads.outputs.sccache-name }}
+        SCCACHE_SHA256: ${{ steps.downloads.outputs.sccache-sha256 }}
+        SCCACHE_URL: ${{ steps.downloads.outputs.sccache-url }}
+        SCCACHE_ARCHIVE: ${{ steps.downloads.outputs.sccache-archive }}
+      run: |
+        $archive = Join-Path $env:GITHUB_WORKSPACE $env:SCCACHE_ARCHIVE
+        if ((Test-Path $archive) -and (Get-FileHash $archive -Algorithm SHA256).Hash -eq $env:SCCACHE_SHA256) {
+          "Using the restored $env:SCCACHE_NAME.tar.gz." | Write-Output
+        } else {
+          New-Item -ItemType Directory -Force (Split-Path $archive) | Out-Null
+          $curl = (Get-Command curl -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          & $curl --version | Select-Object -First 1
+          & $curl --fail --location --no-progress-meter --connect-timeout 30 --retry 4 --retry-delay 10 --retry-all-errors --output $archive $env:SCCACHE_URL
+          if ($LASTEXITCODE -ne 0) { throw "Downloading $env:SCCACHE_URL failed after 5 attempts (curl exit code $LASTEXITCODE)." }
+        }
+        $actual = (Get-FileHash $archive -Algorithm SHA256).Hash
+        if ($actual -ne $env:SCCACHE_SHA256) { throw "Checksum mismatch for $env:SCCACHE_NAME.tar.gz: expected $env:SCCACHE_SHA256, got $actual." }
+        Copy-Item $archive (Join-Path $env:RUNNER_TEMP "$env:SCCACHE_NAME.tar.gz")
         # A relative archive path keeps GNU tar from reading a drive letter as a host.
         Push-Location $env:RUNNER_TEMP
-        tar -xzf "$name.tar.gz"
+        tar -xzf "$env:SCCACHE_NAME.tar.gz"
         $status = $LASTEXITCODE
         Pop-Location
         if ($status -ne 0) { exit $status }
-        Join-Path $env:RUNNER_TEMP $name >> $env:GITHUB_PATH
+        Join-Path $env:RUNNER_TEMP $env:SCCACHE_NAME >> $env:GITHUB_PATH
 
     - name: Record toolchain and route compilers through sccache
       id: toolchain

@@ -1,0 +1,232 @@
+{
+ "version": 1,
+ "description": "Declared mutants of reloading in the store (render-pipeline declaration section 20, v8-arch-gyo2-render-b3; AS-10 (b), AS-15, AS-13, AS-8 as 20.6 writes them). One per independently wrong decision (tests/common/mutation/README.md). Not added, kept to review: the stamp taken after the read (the order is not seen from outside), and old edges let go before new ones (removal waits for maintenance, so the order is not seen either).",
+ "mutants": [
+  {
+   "id": "rl-new-life",
+   "what": "AS-10 (b): a reload gives a new life, so a Handle from before reads nothing",
+   "guards": [
+    "asset AS-10",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        ++info.revision;\n",
+   "replace": "        ++info.revision;\n        info.life = ++entries_[job.entry].life;\n",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload keeps the life*",
+   "expect": "ProbeText\\(store,\\ handle\\)\\ ==\\ \"two\""
+  },
+  {
+   "id": "rl-revision-not-incremented",
+   "what": "AS-10 (b): a replacing reload keeps the revision",
+   "guards": [
+    "asset AS-10",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        ++info.revision;\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload keeps the life*",
+   "expect": "RecordOf\\(store\\.Snapshot\\(\\),\\ \"x\"\\)\\.revision\\ ==\\ 2"
+  },
+  {
+   "id": "rl-first-revision",
+   "what": "AS-10 (b): the first value published has revision 0, not 1",
+   "guards": [
+    "asset AS-10",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "                    info->revision = 1;\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload keeps the life*",
+   "expect": "RecordOf\\(store\\.Snapshot\\(\\),\\ \"x\"\\)\\.revision\\ ==\\ 1"
+  },
+  {
+   "id": "rl-stale-attempt-published",
+   "what": "AS-10 (b): an older reload's result is published after a newer one was queued",
+   "guards": [
+    "asset AS-10",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            const bool current = info != nullptr && info->jobAttempt == job.attempt;",
+   "replace": "            const bool current = info != nullptr;",
+   "target": "gyo_asset_tests",
+   "cases": "store: an older reload*",
+   "expect": "store\\.Counts\\(\\)\\.jobsCancelled\\ ==\\ 1"
+  },
+  {
+   "id": "rl-failure-drops-value",
+   "what": "AS-15: a failed reload lets the value go",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            info.reloadFailure = std::move(outcome.failure);\n",
+   "replace": "            info.value.reset();\n            info.reloadFailure = std::move(outcome.failure);\n",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload that fails*",
+   "expect": "ProbeText\\(store,\\ handle\\)\\ ==\\ \"one\""
+  },
+  {
+   "id": "rl-failure-becomes-failed",
+   "what": "AS-15: a failed reload turns the item Failed",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            info.reloadAttempt = job.attempt;\n",
+   "replace": "            info.reloadAttempt = job.attempt;\n            info.state = AssetState::Failed;\n",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload that fails*",
+   "expect": "StateOf\\(store,\\ \"x\"\\)\\ ==\\ AssetState::Loaded"
+  },
+  {
+   "id": "rl-failure-not-recorded",
+   "what": "AS-15: a failed reload records nothing",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            info.reloadFailure = std::move(outcome.failure);\n            info.reloadAttempt = job.attempt;\n",
+   "replace": "            info.reloadAttempt = job.attempt;\n",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload that fails*",
+   "expect": "REQUIRE\\(\\ record\\.reloadFailure\\ \\)"
+  },
+  {
+   "id": "rl-success-keeps-failure",
+   "what": "AS-15: a replacing reload keeps the last reload's failure",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        info.reloadFailure.reset();\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload that fails*",
+   "expect": "CHECK_FALSE\\(\\ RecordOf\\(store\\.Snapshot\\(\\),\\ \"x\"\\)\\.reloadFailure\\ \\)"
+  },
+  {
+   "id": "rl-old-edges-kept",
+   "what": "AS-15: a reload keeps the old value's edges (what only it referenced stays held)",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        info.edges.clear();\n        AddEdges(job.entry, std::move(outcome.references));",
+   "replace": "        info.edges = std::move(old);\n        AddEdges(job.entry, std::move(outcome.references));",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload replaces the edges*",
+   "expect": "StateOf\\(store,\\ \"a\"\\)\\ ==\\ AssetState::NotRequested"
+  },
+  {
+   "id": "rl-cycle-kept",
+   "what": "AS-13, AS-15: a cycle a reload broke stays Cyclic (the edge holds nothing)",
+   "guards": [
+    "asset AS-13",
+    "asset AS-15",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        ReleaseBrokenCycles();\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "store: a cycle a reload breaks*",
+   "expect": "edges\\[0\\]\\.status\\ ==\\ Asset::EdgeStatus::Held"
+  },
+  {
+   "id": "rl-in-flight-not-requeued",
+   "what": "AS-15: a reload while the first load is in flight queues nothing (the first job's old bytes are published)",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "                QueueJob(index, entry, *info, JobKind::Load);\n                ++counts_.reloadsQueued;\n",
+   "replace": "                ++counts_.reloadsQueued;\n",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload while the first load*",
+   "expect": "executor\\.Pending\\(\\)\\ ==\\ 1"
+  },
+  {
+   "id": "rl-unchanged-reread",
+   "what": "AS-15: a reload of a file whose stamp has not changed reads it and replaces the value again",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            outcome.unchanged = true;\n            return outcome;\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload whose file has not changed*",
+   "expect": "store\\.Counts\\(\\)\\.reloadsUnchanged\\ ==\\ 1"
+  },
+  {
+   "id": "rl-failed-not-rejudged",
+   "what": "AS-15: a reload of a Failed item does not judge it again",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "                if (Rejudge(index, entry, *info)) {",
+   "replace": "                if (false) {",
+   "target": "gyo_asset_tests",
+   "cases": "store: a Failed item is judged again*",
+   "expect": "StateOf\\(store,\\ \"x\"\\)\\ ==\\ AssetState::Loaded"
+  },
+  {
+   "id": "rl-waiting-not-ignored",
+   "what": "AS-15, AS-8: an item waiting for a loader counts as a queued reload",
+   "guards": [
+    "asset AS-15",
+    "asset AS-8",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            case AssetState::Queued:\n            case AssetState::Loading:\n                // The first load",
+   "replace": "            case AssetState::Queued:\n            case AssetState::Loading:\n            case AssetState::WaitingForLoader:\n                // The first load",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload of an id that is unknown*",
+   "expect": "counts\\.reloadsIgnored\\ ==\\ 3"
+  },
+  {
+   "id": "rl-ignored-uncounted",
+   "what": "AS-8: a reload of an id not alive is not counted",
+   "guards": [
+    "asset AS-8",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            if (closed_ || info == nullptr) {\n                ++counts_.reloadsIgnored;\n                return;",
+   "replace": "            if (closed_ || info == nullptr) {\n                return;",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reload of an id that is unknown*",
+   "expect": "counts\\.reloadsIgnored\\ ==\\ 3"
+  },
+  {
+   "id": "rl-changed-ignores-content",
+   "what": "AS-15: ChangedSinceRead names only files that appeared or went",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 R1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            if (now != seen.stamp) changed.push_back(seen.id);",
+   "replace": "            if (now.has_value() != seen.stamp.has_value()) changed.push_back(seen.id);",
+   "target": "gyo_asset_tests",
+   "cases": "store: ChangedSinceRead*",
+   "expect": "changed\\.size\\(\\)\\ ==\\ 3"
+  }
+ ]
+}

@@ -1,0 +1,118 @@
+{
+ "version": 1,
+ "description": "Mutants of the maintenance channel Module world_inspection (docs/architecture/target/v2/world-inspection-declaration.zh-Hant.md section 7; Design Invariants in target/v2/world-inspection.zh-Hant.md). Each mutant replaces one exact text; killed only when the run fails and its output matches expect. Run with tests/common/mutation/run_mutations.py --catalog tests/common/world_inspection/mutations.json.",
+ "mutants": [
+  {
+   "id": "wi-section-dropped",
+   "what": "a section of the registry snapshot is left out (no relationship record is written)",
+   "guards": [
+    "world-inspection WI-6"
+   ],
+   "file": "engine/modules/world_inspection/src/Snapshot.cpp",
+   "find": "    for (const K::RelationshipInfo& info : types.Relationships()) {\n",
+   "replace": "    for (const K::RelationshipInfo& info : std::span<const K::RelationshipInfo>{}) {\n",
+   "target": "gyo_world_inspection_tests",
+   "cases": "contract: WI-6: each section of the registry snapshot*",
+   "expect": "CHECK\\( s\\.Section\\(\"relationship\"\\)\\.size\\(\\) == types\\.Relationships\\(\\)\\.size\\(\\) \\)"
+  },
+  {
+   "id": "wi-owner-wrong-field",
+   "what": "a record's owner field carries another field's value (the message's name)",
+   "guards": [
+    "world-inspection WI-6"
+   ],
+   "file": "engine/modules/world_inspection/src/Snapshot.cpp",
+   "find": "            r.Add(\"name\", info.name);\n            r.Add(\"owner\", info.owner);\n            r.Add(\"capacity\", info.capacity);\n",
+   "replace": "            r.Add(\"name\", info.name);\n            r.Add(\"owner\", info.name);\n            r.Add(\"capacity\", info.capacity);\n",
+   "target": "gyo_world_inspection_tests",
+   "cases": "contract: WI-6: each section of the registry snapshot*",
+   "expect": "CHECK\\( Text\\(\\*messages\\[0\\], \"owner\"\\) == types\\.Messages\\(\\)\\[0\\]\\.owner \\)"
+  },
+  {
+   "id": "wi-world-option-constant",
+   "what": "the World's options record carries a constant instead of the World's own dynamicInsert (the golden World uses the default, so only the case with dynamicInsert = false tells)",
+   "guards": [
+    "world-inspection WI-6"
+   ],
+   "file": "engine/modules/world_inspection/src/Snapshot.cpp",
+   "find": "    out.Record(\"world_options\", [&](Logging::RecordBuilder& r) { r.Add(\"dynamic_insert\", dynamicInsert); });\n",
+   "replace": "    out.Record(\"world_options\", [&](Logging::RecordBuilder& r) { r.Add(\"dynamic_insert\", true || dynamicInsert); });\n",
+   "target": "gyo_world_inspection_tests",
+   "cases": "contract: WI-6: the World's options are one record*",
+   "expect": "CHECK_FALSE\\( Bool\\(\\*options\\[0\\], \"dynamic_insert\"\\) \\)"
+  },
+  {
+   "id": "wi-version-not-resent",
+   "what": "after the first snapshot, a change of the registry's version sends nothing",
+   "guards": [
+    "world-inspection WI-7"
+   ],
+   "file": "engine/modules/world_inspection/src/Inspect.cpp",
+   "find": "        if (sent == version) return;\n",
+   "replace": "        if (sent.has_value()) return;\n",
+   "target": "gyo_world_inspection_tests",
+   "cases": "version: a snapshot goes when the World is built*",
+   "expect": "REQUIRE\\( registry\\.size\\(\\) == 2 \\)"
+  },
+  {
+   "id": "wi-records-undercount",
+   "what": "the end record's count leaves out the end record itself",
+   "guards": [
+    "world-inspection WI-5"
+   ],
+   "file": "engine/modules/world_inspection/src/Snapshot.cpp",
+   "find": "    const std::uint64_t records = out.Written() + 1;\n",
+   "replace": "    const std::uint64_t records = out.Written();\n",
+   "target": "gyo_world_inspection_tests",
+   "cases": "contract: WI-5:*",
+   "expect": "CHECK\\( Uint\\(snapshot\\.records\\.back\\(\\), \"records\"\\) == snapshot\\.records\\.size\\(\\) \\)"
+  },
+  {
+   "id": "wi-sent-when-not-sent",
+   "what": "the version counts as sent while no sink takes the records, so a sink opened later waits for the next change",
+   "guards": [
+    "world-inspection WI-7"
+   ],
+   "file": "engine/modules/world_inspection/src/Inspect.cpp",
+   "find": "        if (!Logging::Installed() || !Logging::Enabled(options.level, kCategory)) return;\n",
+   "replace": "        const bool taken = Logging::Installed() && Logging::Enabled(options.level, kCategory);\n        sent = version;\n        if (!taken) return;\n",
+   "target": "gyo_world_inspection_tests",
+   "cases": "version: a sink that starts to take the category later*",
+   "expect": "REQUIRE\\( registry\\.size\\(\\) == 1 \\)"
+  },
+  {
+   "id": "wi-system-referred-by-name",
+   "what": "a reference to a System carries the name the read surface gives, not the System's registration sequence (the name a tombstone gave back may mean two Systems)",
+   "guards": [
+    "world-inspection WI-6"
+   ],
+   "file": "engine/modules/world_inspection/src/Snapshot.cpp",
+   "find": "                    r.Add(\"system\", names.System(reader.system));\n",
+   "replace": "                    r.Add(\"system\", reader.system);\n",
+   "target": "gyo_world_inspection_tests",
+   "cases": "contract: WI-6: a System is referred to by its registration sequence*",
+   "expect": "field system of message_reader has another type"
+  },
+  {
+   "id": "wi-installed-not-asked",
+   "what": "with no Logger installed the snapshot is written (every record goes to standard error)",
+   "guards": [
+    "world-inspection WI-3"
+   ],
+   "file": "engine/modules/world_inspection/src/Inspect.cpp",
+   "find": "        if (!Logging::Installed() || !Logging::Enabled(options.level, kCategory)) return;\n",
+   "replace": "        if (!Logging::Enabled(options.level, kCategory)) return;\n",
+   "target": "gyo_world_inspection_tests",
+   "command": [
+    "{cmake}",
+    "-DCASES=tests/common/world_inspection/silent_cases.txt",
+    "-DNAME=world_inspection.silent",
+    "-P",
+    "tests/common/support/SilentProbe.cmake",
+    "{exe:gyo_world_inspection_tests}",
+    "{exe:gyo_silent_probe_positive}"
+   ],
+   "expect": "world_inspection\\.silent: \\[quiet: WI-3"
+  }
+ ]
+}

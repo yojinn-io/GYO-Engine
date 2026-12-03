@@ -55,6 +55,7 @@
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/Expeditions.hpp"
 #include "object_fps_pvp/world/Modes.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
@@ -87,13 +88,16 @@ namespace N = GYO::Engine::Net;
 // installed mode (modes/modes.json, in its order; world/Modes.hpp: its rule tables and gameplay sets), the gameplay
 // sets' table (world/GameplaySets.hpp; every World registers all of them), the weapons (weapons/weapons.json, in its
 // order; sim/WeaponRules.hpp) and the items (items/items.json, in its order; sim/ItemDefinition.hpp), the character (its
-// body, base values, equipment slots, skeleton, clips and hit shapes), and each arena's scene (world/Scene.hpp). An arena's map is
+// body, base values, equipment slots, skeleton, clips and hit shapes), each arena's scene (world/Scene.hpp), and every
+// installed expedition (expeditions/expeditions.json, in its order; world/Expeditions.hpp). An arena's map is
 // not here: the World that plays the arena reads it (LoadArena, big-map declaration 15.6).
 struct GameContent final {
     std::vector<sim::ArenaContent> arenas;
     // The scene of each arena, in the arenas' order (an arena without a scene: none, an empty id).
     std::vector<SceneContent> scenes;
     std::vector<ModeContent> modes;
+    // What a room chooses as its map.
+    std::vector<ExpeditionContent> expeditions;
     std::vector<GameplaySet> sets;
     // CharacterDigest of the character, read once (MatchInfo::characterDigest).
     std::uint64_t characterDigest = 0;
@@ -108,6 +112,19 @@ struct GameContent final {
     [[nodiscard]] std::optional<std::size_t> FindMode(std::string_view id) const;
     // Whether the mode (an index into modes) plays the arena (an index into arenas): the one place every choice asks.
     [[nodiscard]] bool Plays(std::size_t mode, std::size_t arena) const;
+    // The index of the installed expedition with this id.
+    [[nodiscard]] std::optional<std::size_t> FindExpedition(std::string_view id) const;
+    // Whether a room of this mode can choose the expedition: the mode plays the arena of each of its legs that is the
+    // room's (a leg of its own mode was checked when the content was read). The one question every choice of a room's
+    // map asks, as Plays is for an arena.
+    [[nodiscard]] bool Offers(std::size_t roomMode, std::size_t expedition) const;
+    // A leg of an expedition played in a room of a mode: its arena, and its own mode or else the room's (indices).
+    struct LegPlay final {
+        std::size_t arena = 0;
+        std::size_t mode = 0;
+    };
+    // The leg (an index into the expedition's legs) in a room of this mode; the mode plays it when Offers says so.
+    [[nodiscard]] LegPlay Leg(std::size_t expedition, std::size_t leg, std::size_t roomMode) const;
     // The digest of the arena's scene as the mode plays it (world::SceneDigest with the sets the mode turns on).
     [[nodiscard]] std::uint64_t SceneDigest(std::size_t mode, std::size_t arena) const;
 };
@@ -147,7 +164,9 @@ void HashValue(K::Hasher&, const ContentMismatch&);
 // nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a mode, a rule
 // table, the weapon table or a weapon, the item table or an item, the character), an item whose weapon is not in the
 // weapon table, an item of a slot kind the character has no slot of, two items of one id, an arena spawn that leaves
-// no room for the character's radius to the bounds. Whether its map
+// no room for the character's radius to the bounds, an expedition that does not read or resolve
+// (world/Expeditions.hpp) or of another's id, or no installed mode a room of which is offered an expedition
+// (GameContent::Offers: a room would have nothing to play). Whether its map
 // reads, and its spawns are free of its walls, is known when a World reads the map (MapLoad). An arena's scene that
 // does not read or parse (world::ParseScene) is that arena's failure.
 [[nodiscard]] std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error,
@@ -349,10 +368,23 @@ struct HeldReload final {
     double reloadSeconds = 0.0;
 };
 
+// The change of weapons a player is making, for the first person's clips (ActiveItem): the weapon in hand put away
+// from since over hideSeconds (its final hide seconds) while target is not 0; the weapon in hand taken out until
+// readyTick over drawSeconds (its final draw seconds; readyTick 0: not taken out).
+struct HeldChange final {
+    std::uint32_t target = 0;
+    std::uint64_t since = 0;
+    double hideSeconds = 0.0;
+    std::uint64_t readyTick = 0;
+    double drawSeconds = 0.0;
+    friend bool operator==(const HeldChange&, const HeldChange&) = default;
+};
+
 // What one player is doing for its animation, from its state at tick (seconds are the World's steps of
-// stepNanoseconds).
+// stepNanoseconds). change: its change of weapons (the first person's clips read it; the body's do not).
 [[nodiscard]] sim::AnimationInput AnimationInputOf(const PlayerBody& body, const PlayerCombat& combat, const HitRecord& hits,
-                                                   const HeldReload& reload, std::uint64_t tick, std::uint64_t stepNanoseconds);
+                                                   const HeldReload& reload, std::uint64_t tick, std::uint64_t stepNanoseconds,
+                                                   const HeldChange& change = {});
 
 // The item in a holder's slot (0: none): the held item whose ItemIn names the slot (never HeldItems' order, which the
 // two ends do not share).

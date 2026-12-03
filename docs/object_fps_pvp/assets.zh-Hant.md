@@ -24,8 +24,8 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 3：身體、裝備欄、health）、presentation.json、hitbox.json、
-│   │                                       animations.animset.json
+│   ├── player/                             character.json（version 3：身體、裝備欄、health）、presentation.json（含掛點
+│   │                                       sockets：掛點名→骨名）、hitbox.json、animations.animset.json
 │   │   ├── models/                         Player_V20.fbx
 │   │   ├── animations/                     只有這個角色用的片段（有才建）
 │   │   ├── textures/
@@ -36,13 +36,14 @@ assets/object_fps_pvp/
 │   └── hairstyles/<name>/                  配件
 ├── weapons/
 │   └── weapons.json                        武器規則表：列出每把的 weapon.json（路徑相對 weapons/，依路徑載入）
-├── weapons/<weapon>/
-│   ├── weapon.json                         這把的規則（rules；有彈匣的另有 rules.magazine）與兩個視角的定義檔路徑
+├── weapons/<weapon>/                       現有 nailer_v2、patchwood_ak
+│   ├── weapon.json                         這把的規則（rules，含收槍、拔槍秒數與 automatic；有彈匣的另有 rules.magazine）
+│   │                                       與兩個視角的定義檔路徑
 │   ├── viewmodel/                          <weapon>_viewmodel.json、viewmodel.animset.json／anim_events／event_sounds
-│   │   ├── models/                         完整骨架＋槍的網格
+│   │   ├── models/                         完整骨架＋槍的網格；剛體的槍沒有骨架與 skin，零件掛在節點上（patchwood_ak）
 │   │   ├── animations/                     完整骨架＋這把槍的片段（含拔槍、收槍），無網格；一個片段一個檔
 │   │   └── textures/
-│   └── world/                              character.json
+│   └── world/                              character.json（version 1：model_asset_id、握法 grip：掛在角色的哪個掛點、平移、旋轉、縮放）
 │       ├── models/, textures/
 │       └── animations/                     這把槍專屬的第三人稱持槍片段（有才建）
 ├── animations/<library>/                   好幾個對象共用的片段（clip 來源模型）
