@@ -8,6 +8,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace object_fps_pvp::sim {
 
@@ -49,13 +51,31 @@ struct PresentationFile final {
     float aimUpRadians = 0;
     float aimDownRadians = 0;
     std::string upperBodyRoot;
-    // The third-person weapon: the node it hangs from and its fixed placement there.
-    std::string weaponNode;
-    GYO::Engine::Math::Vec3 weaponTranslation{};
-    float weaponRotation[4]{0, 0, 0, 1};  // x y z w
-    float weaponScale = 1.0F;
+    // The character's sockets (weapon-switch declaration 3.2 H1): the places an item in its hand hangs from, each a
+    // name and the body node it is, in the file's order ("sockets": { "<socket>": "<node>", ... }). A weapon's grip
+    // names the socket; the character does not know its weapons.
+    std::vector<std::pair<std::string, std::string>> sockets;
 };
+// nullopt with error: a member missing or of the wrong kind, a number not finite or not positive where it must be, a
+// socket's node not a string, or a socket named twice.
 [[nodiscard]] std::optional<PresentationFile> ParsePresentation(std::string_view text, std::string& error);
+
+// How the third person holds a weapon (its world definition, weapons/<w>/world/character.json version 1:
+// { "model_asset_id": ..., "grip": { "socket": "hand_r", "translation": [x, y, z], "rotation_xyzw": [x, y, z, w],
+// "scale": s } }): the character's socket it hangs from and its fixed placement there.
+struct WeaponGrip final {
+    std::string socket;
+    GYO::Engine::Math::Vec3 translation{};
+    float rotation[4]{0, 0, 0, 1};  // x y z w
+    float scale = 1.0F;
+};
+struct HeldWeaponFile final {
+    std::string model;  // the model's asset id
+    WeaponGrip grip;
+};
+// nullopt with error: not version 1, a member missing or of the wrong kind, the translation not three finite numbers,
+// the rotation not four, the scale not a finite positive number.
+[[nodiscard]] std::optional<HeldWeaponFile> ParseHeldWeapon(std::string_view text, std::string& error);
 [[nodiscard]] AnimationRules MakeAnimationRules(const PresentationFile& file, double walkClipSeconds, double jogClipSeconds);
 
 enum class JumpPhase : std::uint8_t { Grounded = 0, Start = 1, Airborne = 2, Land = 3 };
@@ -73,6 +93,11 @@ struct AnimationInput final {
     std::optional<double> shotSeconds;
     std::optional<double> reloadStart;
     std::optional<double> reloadEnd;
+    // A change of weapons (only the first person's clips read them): the weapon in hand put away, the next taken out.
+    std::optional<double> hideStart;
+    std::optional<double> hideEnd;
+    std::optional<double> drawStart;
+    std::optional<double> drawEnd;
     std::optional<double> hitSeconds;
     HitPart hitPart = HitPart::None;
 };
