@@ -202,3 +202,7 @@ Owner：「任務卡」第三人稱持握批（GYO2 重建主會話開出，HAND
   - 取出武器的途中，頭一步大約走 2 mm，光是半步的差就接近 1 mm。合併只是讓它剛好越線。
   - 改成量「到相鄰兩步之間的線段」的距離，Match 的頭當作在兩步之間直線移動。改後 worst 0.59 mm，頭往下 19.3 mm。
 - 測試（Mac）：logic 98／98、world 152／152、client 89／89。log 在 `build/evidence/gyo2-tp-holding/merge421-{logic,world,client}.log`。
+- 重疊範圍的突變（`mutations-merge421.log`）：17／17 killed。
+  - 本線在兩邊都改的檔案（`PvpWorld.cpp`、`ClientWorld.cpp`）裡的 5 條：`pvp-tp-judge-own-set`、`pvp-tp-judge-no-change`、`pvp-tp-client-pose-no-change`、`pvp-tp-client-pose-own-set`、`pvp-tp-holding-off-by-one`。
+  - #421 在同樣兩個檔案裡的 4 條：`pvp-exp-room-leg-own-mode`、`pvp-exp-offers-ignores-plays`、`pvp-exp-mode-unoffered`、`pvp-exp-mode-skipped`。
+  - #421 由 `ClientTests.cpp`（兩邊都改）殺的 8 條：`pvp-exp-solo-*` 4 條、`pvp-exp-lobby-*` 2 條、`pvp-exp-room-name-not-shown`、`pvp-exp-room-map-is-expedition`。
