@@ -2,9 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <type_traits>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -99,7 +99,6 @@ struct Segment final {
     // What the kind that reads the segment makes of it (timeline_model: the
     // model node followed); the core never reads it, as Marker::payload.
     std::string payload;
-    friend bool operator==(const Segment&, const Segment&) = default;
 };
 
 using Segments = std::vector<Segment>;
@@ -118,7 +117,6 @@ struct Marker final {
     std::string payload;
     // Reported by Skip too when Skip passes it.
     bool onSkip = false;
-    friend bool operator==(const Marker&, const Marker&) = default;
 };
 
 struct TimelineData final {

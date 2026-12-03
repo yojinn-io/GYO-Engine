@@ -119,21 +119,37 @@ void CheckCurves(const Timeline::Timeline& timeline, const TimelineKinds& kinds,
     }
 }
 
+template <class... F>
+struct Overloaded : F... {
+    using F::operator()...;
+};
+template <class... F>
+Overloaded(F...) -> Overloaded<F...>;
+
+// The markers a move crossed and, if it reached its end, finished.
+void Report(const Kernel::EntityId id, const Timeline::Timeline& timeline, const std::vector<std::uint32_t>& crossed,
+            const Timeline::Step& step, Writers& out) {
+    SendMarkers(id, timeline, crossed, step.crossed, out);
+    if (step.finished) out.finished.Send(TimelineFinished{id});
+}
+
 // Applies the player's requested jump, reporting what it crosses. True when there was one.
 bool ApplyJump(const Kernel::EntityId id, TimelinePlayer& player, const Timeline::Timeline& timeline,
                std::vector<std::uint32_t>& crossed, Writers& out) {
     if (!player.jump) return false;
     const TimelinePlayer::Jump jump = *player.jump;
     player.jump.reset();
-    if (std::holds_alternative<TimelinePlayer::SkipToEnd>(jump)) {
-        const Timeline::Step step = Timeline::Skip(player.playhead, timeline, crossed);
-        SendMarkers(id, timeline, crossed, step.crossed, out);
-        if (step.finished) out.finished.Send(TimelineFinished{id});
-    } else {
-        const auto& seek = std::get<TimelinePlayer::SeekTo>(jump);
-        const std::size_t count = Timeline::Seek(player.playhead, timeline, seek.time, seek.crossing, crossed);
-        SendMarkers(id, timeline, crossed, count, out);
-    }
+    std::visit(Overloaded{
+                   [&](const TimelinePlayer::SkipToEnd&) {
+                       Report(id, timeline, crossed, Timeline::Skip(player.playhead, timeline, crossed), out);
+                   },
+                   [&](const TimelinePlayer::SeekTo& seek) {
+                       const std::size_t count =
+                           Timeline::Seek(player.playhead, timeline, seek.time, seek.crossing, crossed);
+                       SendMarkers(id, timeline, crossed, count, out);
+                   },
+               },
+               jump);
     return true;
 }
 
@@ -152,11 +168,9 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
     Writers out{markers, finished, segments};
     std::vector<std::uint32_t>& crossed = scratch->crossed;
     players.ForEach([&](const Kernel::EntityId id, Kernel::Mut<TimelinePlayer> playerMut, Kernel::Mut<TimelineStatus> statusMut) {
-        // Worked on copies, written back only when they changed (a still player marks nothing changed).
-        TimelinePlayer player = playerMut.Read();
-        TimelineStatus status = statusMut.Read();
+        TimelinePlayer& player = playerMut.Get();
+        TimelineStatus& status = statusMut.Get();
         status.issues.clear();
-        status.moved = false;
         const Timeline::Timeline* timeline = TimelineOf(player, *assets);
         std::uint64_t revision = 0;
         if (const auto* handle = std::get_if<Asset::Handle<Timeline::Timeline>>(&player.timeline)) {
@@ -165,11 +179,11 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
         // What makes the segments start over this frame, by priority: another timeline or another value of it (a
         // reload), a jump, a loop's turn. Every segment playing leaves once, with that cause.
         std::optional<TimelineSegmentCause> restart;
-        const bool replaced = !(player.timeline == status.seen) || revision != status.seenRevision ||
-                              (timeline != nullptr) != status.ready;
-        if (replaced) {
+        if (player.timeline != status.seen || revision != status.seenRevision ||
+            (timeline != nullptr) != status.hadTimeline) {
             status.seen = player.timeline;
             status.seenRevision = revision;
+            status.hadTimeline = timeline != nullptr;
             if (timeline != nullptr) {
                 // The time stays, held within the new duration.
                 player.playhead.time = Timeline::Place(*timeline, player.playhead.time);
@@ -180,18 +194,19 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
         status.ready = timeline != nullptr;
         if (timeline != nullptr) {
             crossed.resize(timeline->Data().markers.size());
-            const float before = status.lastTime;
-            // A change of the time the System did not make (the author wrote the playhead) is a jump, as a
-            // requested one is.
-            const bool wrote = player.playhead.time != before;
-            const bool jumped = ApplyJump(id, player, *timeline, crossed, out) || wrote;
-            if (!restart && jumped) restart = TimelineSegmentCause::Jump;
+            // A time the author wrote is a silent seek there (placed into the timeline, finished cleared), as
+            // TimelinePlayer::Seek(time, Silent) is.
+            if (player.playhead.time != status.lastTime) {
+                static_cast<void>(Timeline::Seek(player.playhead, *timeline, player.playhead.time,
+                                                 Timeline::Crossing::Silent, crossed));
+                if (!restart) restart = TimelineSegmentCause::Jump;
+            }
+            if (ApplyJump(id, player, *timeline, crossed, out) && !restart) restart = TimelineSegmentCause::Jump;
 
             const bool clockRunning = player.clock == TimelineClock::Real || virtualTime->paused == 0;
             const float delta = Seconds(player.clock == TimelineClock::Real ? real->delta : active->delta);
             const Timeline::Step step = Timeline::Advance(player.playhead, *timeline, delta, crossed);
-            SendMarkers(id, *timeline, crossed, step.crossed, out);
-            if (step.finished) out.finished.Send(TimelineFinished{id});
+            Report(id, *timeline, crossed, step, out);
             if (!restart && step.wrapped) restart = TimelineSegmentCause::Loop;
 
             if (restart) LeaveAll(id, status, *restart, out);
@@ -200,15 +215,13 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
             const TimelineSegmentCause enter =
                 restart ? *restart : (status.wasRunning ? TimelineSegmentCause::Time : TimelineSegmentCause::Run);
             UpdateSegments(id, *timeline, player.playhead.time, running, leave, enter, status, out);
-            status.moved = restart.has_value() || player.playhead.time != before;
             status.lastTime = player.playhead.time;
             status.wasRunning = running;
             CheckCurves(*timeline, *kinds, bindings.Get<TimelineBindings>(id), status);
         } else if (restart) {
             LeaveAll(id, status, *restart, out);
         }
-        if (!(player.playhead == playerMut.Read().playhead) || playerMut.Read().jump) playerMut.Get() = std::move(player);
-        if (!(status == statusMut.Read())) statusMut.Get() = std::move(status);
+        if (restart) ++status.generation;
     });
     return {};
 }
@@ -302,6 +315,27 @@ Kernel::SystemOptions TimelineSystemOptions(const Orchestration::WorldSetup& set
     mount.after.push_back(std::string(kAdvanceSystem));
     system.mounts.push_back(std::move(mount));
     return system;
+}
+
+bool TimelineWrites::Needs(const Kernel::EntityId player, const std::uint32_t track, const TimelineStatus& status,
+                           const float time, const Kernel::EntityId target) const {
+    for (const Entry& entry : entries_) {
+        if (entry.player == player && entry.track == track) {
+            return entry.generation != status.generation || entry.time != time || entry.target != target;
+        }
+    }
+    return true;
+}
+
+void TimelineWrites::Written(const Kernel::EntityId player, const std::uint32_t track, const TimelineStatus& status,
+                             const float time, const Kernel::EntityId target) {
+    for (Entry& entry : entries_) {
+        if (entry.player == player && entry.track == track) {
+            entry = Entry{player, track, status.generation, time, target};
+            return;
+        }
+    }
+    entries_.push_back(Entry{player, track, status.generation, time, target});
 }
 
 namespace Detail {

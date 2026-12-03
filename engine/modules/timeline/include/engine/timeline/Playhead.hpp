@@ -27,7 +27,6 @@ struct Playhead final {
     // It has reported reaching the end it moves toward; cleared when it moves
     // again or seeks.
     bool finished = false;
-    friend bool operator==(const Playhead&, const Playhead&) = default;
 };
 
 // What one move did.

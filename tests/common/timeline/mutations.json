@@ -274,8 +274,8 @@
     "timeline 第 2.2 節"
    ],
    "file": "engine/modules/timeline/src/Timeline.cpp",
-   "find": "        if (!(duration > 0.0F) || !Finite(t)",
-   "replace": "        if (!Finite(t)",
+   "find": "    if (!data.markers.empty() && !(duration > 0.0F)) {",
+   "replace": "    if (false) {",
    "target": "gyo_timeline_tests",
    "cases": "*refuses markers outside the duration*",
    "expect": "Data\\(0\\.0F, \\{\\}, MarkersAt"

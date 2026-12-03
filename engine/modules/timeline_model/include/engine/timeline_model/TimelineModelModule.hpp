@@ -7,8 +7,8 @@
 // time, in the model's space, is written into the bound entity's Transform. So a camera path animated in Blender and
 // exported as FBX drives a camera (cutscene declaration Q4 B).
 //
-// It writes only on the frames world_timeline marks moved (TimelineStatus::moved). Which segment decides: the first
-// one playing; else the last one that has ended, held at its end (as a curve holds its
+// It writes a track only when its value may have changed, and tries one it could not write every frame
+// (world_timeline's TimelineWrites). Which segment decides: the first one playing; else the last one that has ended, held at its end (as a curve holds its
 // last key, so a timeline played to its end or skipped leaves the camera at the path's end); none before the first.
 // The node's pose in model space is composed from its ancestors' local translations, rotations and scales: exact
 // for uniform scales, as the model Module's IK takes them. Before the model is loaded the Transform keeps what it

@@ -116,27 +116,25 @@ struct TimelineIssue final {
 };
 
 // What the Systems found this frame, and what the advance System keeps
-// between frames. Comes with TimelinePlayer (its initial value). The advance
-// System writes it only when something in it changed, so a paused or finished
-// player leaves it, and the entities it drives, unchanged.
+// between frames. Comes with TimelinePlayer (its initial value).
 struct TimelineStatus final {
     // The timeline is there (loaded, or the author's); no track is written
     // while it is not.
     bool ready = false;
-    // The playhead's time changed this frame, or it jumped, or the timeline
-    // was replaced: the tracks are written only then. A paused or finished
-    // player writes nothing, so after the end the entities are the author's
-    // again (they keep the last values written).
-    bool moved = false;
-    // This frame's issues, in track order within each System (the Systems
-    // that write tracks add theirs only on the frames they write).
+    // This frame's issues. A track that cannot be written is tried again
+    // every frame, and its issue is there every frame, until it is written.
     std::vector<TimelineIssue> issues;
+    // Counts the times the segments started over (another timeline or another
+    // value of it, a jump, a loop's turn): with the playhead's time, it tells
+    // a System that writes tracks whether a value it wrote may have changed
+    // (TimelineWrites).
+    std::uint64_t generation = 0;
 
     // The advance System's memory, not the author's to write: the timeline it
     // last saw (the reference itself, so a replaced one is told apart without
-    // reading it) and for an asset AssetView::Revision; the time it left the
-    // playhead at; whether the playhead was running; the segments playing, by
-    // (track, segment), so leaving them needs no timeline.
+    // reading it), for an asset AssetView::Revision, and whether it was there;
+    // the time it left the playhead at; whether the playhead was running; the
+    // segments playing, by (track, segment), so leaving them needs no timeline.
     struct Playing final {
         std::uint32_t track = 0;
         std::uint32_t segment = 0;
@@ -144,11 +142,10 @@ struct TimelineStatus final {
     };
     TimelineRef seen;
     std::uint64_t seenRevision = 0;
+    bool hadTimeline = false;
     float lastTime = 0.0F;
     bool wasRunning = false;
     std::vector<Playing> playing;
-
-    friend bool operator==(const TimelineStatus&, const TimelineStatus&) = default;
 };
 
 // A marker the playhead crossed (Advance, or a jump that reports).

@@ -444,14 +444,18 @@ TEST_CASE("world_timeline: a finished or paused player writes nothing, so the en
     Play(w, Slide());
     Frames(*p, 12); // past the end (0.5 s): finished at x = 2
     REQUIRE(X(w) == 2.0F);
-    REQUIRE_FALSE(w.Get<WTL::TimelineStatus>(1)->moved);
     w.GetMut<T::Transform>(2)->translation.x = 99.0F; // the author moves it after the end
     Frames(*p, 2);
     CHECK_MESSAGE(X(w) == 99.0F, "[wtl-idle-no-write] the finished timeline wrote the entity again");
-    // Moving again writes again.
+    // Moving again writes again; pausing hands the entity back as well.
     w.GetMut<WTL::TimelinePlayer>(1)->Seek(0.25F, TL::Crossing::Silent);
     Frames(*p);
     CHECK(X(w) == doctest::Approx(1.25F));
+    w.GetMut<WTL::TimelinePlayer>(1)->playhead.paused = true;
+    Frames(*p);
+    w.GetMut<T::Transform>(2)->translation.x = -5.0F;
+    Frames(*p, 2);
+    CHECK_MESSAGE(X(w) == -5.0F, "[wtl-paused-no-write] the paused timeline wrote the entity again");
 }
 
 TEST_CASE("world_timeline: writing playhead.time directly is a silent jump: segments start over, no markers") {
@@ -473,4 +477,52 @@ TEST_CASE("world_timeline: writing playhead.time directly is a silent jump: segm
     CHECK(Log().segments[1].cause == WTL::TimelineSegmentCause::Jump);
     CHECK(Log().segments[2].entered);
     CHECK(Log().segments[2].clipTime == doctest::Approx(0.4375F));
+}
+
+TEST_CASE("world_timeline: a binding given after the end is written, and its missing-binding issue lasts until then") {
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    PutTransform(w, 2);
+    WTL::TimelinePlayer player;
+    player.timeline = Slide();
+    PutPlayer(w, 1, std::move(player));
+    w.Insert(1, WTL::TimelineBindings{}); // "target" not bound yet
+    Frames(*p, 12);                       // played to its end
+    REQUIRE(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 0.5F);
+    CHECK(w.Get<WTL::TimelineStatus>(1)->issues.size() == 1);
+    CHECK(X(w) == 0.0F);
+    w.GetMut<WTL::TimelineBindings>(1)->Set("target", 2);
+    Frames(*p);
+    CHECK_MESSAGE(X(w) == 2.0F, "[wtl-late-binding] a binding given after the end was never written");
+    CHECK(w.Get<WTL::TimelineStatus>(1)->issues.empty());
+}
+
+TEST_CASE("world_timeline: a target that gets its component after the end is written; NoTarget lasts until then") {
+    TL::TimelineData data;
+    data.duration = 0.125F;
+    data.tracks.push_back(Curve<float>("rotor.speed", "target", {0.0F, 0.125F}, {0.0F, 100.0F}, TL::Interp::Linear));
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    Play(w, Make(std::move(data))); // entity 2 has a Transform but no Rotor yet
+    Frames(*p, 4);
+    REQUIRE(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 0.125F);
+    const auto& issues = w.Get<WTL::TimelineStatus>(1)->issues;
+    REQUIRE(issues.size() == 1);
+    CHECK_MESSAGE(issues[0].code == WTL::TimelineIssueCode::NoTarget, "[wtl-no-target-lasts]");
+    w.Insert(2, Rotor{});
+    Frames(*p);
+    CHECK_MESSAGE(w.Get<Rotor>(2)->speed == 100.0F, "[wtl-late-target]");
+    CHECK(w.Get<WTL::TimelineStatus>(1)->issues.empty());
+}
+
+TEST_CASE("world_timeline: a binding moved to another entity after the end writes the new entity") {
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    Play(w, Slide());
+    Frames(*p, 12); // finished: entity 2 at x = 2
+    REQUIRE(X(w) == 2.0F);
+    PutTransform(w, 3);
+    w.GetMut<WTL::TimelineBindings>(1)->Set("target", 3);
+    Frames(*p);
+    CHECK_MESSAGE(w.Get<T::Transform>(3)->translation.x == 2.0F, "[wtl-rebound] the newly bound entity was not written");
 }

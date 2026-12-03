@@ -224,3 +224,32 @@ TEST_CASE("timeline_model: a model.node track writes the node's model-space pose
     INFO("[tm-end-held] the pose at the segment's end");
     CheckPose(*w.Get<T::Transform>(2), Expected(*model, 0.1F + 0.75F));
 }
+
+TEST_CASE("timeline_model: a model that loads after the timeline was skipped to its end is still written at the end") {
+    // A short cutscene skipped early: the playhead is still at its end when the model arrives. The track is
+    // written once the model is there, though the playhead does not move any more.
+    Rig rig;
+    K::World& w = rig.World();
+    w.Insert(2, T::Transform{});
+    w.Insert(2, T::GlobalTransform{});
+    WTL::TimelinePlayer player;
+    player.timeline = w.ResourceMut<WA::AssetRequests>()->Load<TL::Timeline>(GYO::Engine::Asset::AssetId("test.shot"));
+    w.Insert(1, std::move(player));
+    w.Insert(1, WTL::TimelineStatus{});
+    WTL::TimelineBindings bindings;
+    bindings.Set("cam", 2);
+    w.Insert(1, std::move(bindings));
+    for (int i = 0; i < 8 && !w.Get<WTL::TimelineStatus>(1)->ready; ++i) rig.Frame();
+    REQUIRE(w.Get<WTL::TimelineStatus>(1)->ready);
+    // The model's load is asked for but not run yet; the player is skipped to its end meanwhile.
+    w.GetMut<WTL::TimelinePlayer>(1)->Skip();
+    for (int i = 0; i < 3; ++i) rig.Frame(false);
+    REQUIRE(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 1.0F);
+    for (int i = 0; i < 4; ++i) rig.Frame(); // the model loads; the playhead stays at the end
+    const auto* view = std::as_const(w).Resource<WA::AssetView>();
+    const Md::ModelData* model = view->Get(w.ResourceMut<WA::AssetRequests>()->Load<Md::ModelData>(
+        GYO::Engine::Asset::AssetId("test.rig")));
+    REQUIRE(model != nullptr);
+    INFO("[tm-late-model] the pose at the segment's end, written after the model arrived");
+    CheckPose(*w.Get<T::Transform>(2), Expected(*model, 0.1F + 0.75F));
+}

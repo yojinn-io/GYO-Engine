@@ -103,10 +103,14 @@ Base::Result<void, TimelineFailure> Validate(const TimelineData& data) {
             t.body);
         if (!checked) return checked;
     }
+    if (!data.markers.empty() && !(duration > 0.0F)) {
+        return Fail(TimelineCode::BadMarker, "a timeline of duration 0 has markers (no time passes, so none is crossed)",
+                    "markers");
+    }
     for (std::size_t i = 0; i < data.markers.size(); ++i) {
         const float t = data.markers[i].time;
-        if (!(duration > 0.0F) || !Finite(t) || t < 0.0F || duration < t || (i > 0 && t < data.markers[i - 1].time)) {
-            return Fail(TimelineCode::BadMarker, "a marker's time is not finite, outside [0, duration] or out of order, or the duration is 0",
+        if (!Finite(t) || t < 0.0F || duration < t || (i > 0 && t < data.markers[i - 1].time)) {
+            return Fail(TimelineCode::BadMarker, "a marker's time is not finite, outside [0, duration] or out of order",
                         "marker " + std::to_string(i));
         }
     }

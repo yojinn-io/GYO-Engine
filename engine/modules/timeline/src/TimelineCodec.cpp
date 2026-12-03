@@ -302,11 +302,12 @@ Base::Result<Timeline, TimelineFileFailure> ParseTimeline(const std::string_view
     const auto schema = object->Find("schema")->AsString();
     const Json::Value versionValue = *object->Find("version");
     const auto version = versionValue.AsInt64();
-    if (!schema || *schema != kSchema || !versionValue.IsIntegerLiteral() || !version || *version != kVersion) {
+    const bool otherSchema = !schema || *schema != kSchema;
+    if (otherSchema || !versionValue.IsIntegerLiteral() || !version || *version != kVersion) {
         return Base::Err(Failure::Make(TimelineFileCode::BadVersion,
                                        "not a " + std::string(kSchema) + " document of version " +
                                            std::to_string(kVersion),
-                                       !schema || *schema != kSchema ? "/schema" : "/version"));
+                                       otherSchema ? "/schema" : "/version"));
     }
     TimelineData data;
     auto duration = Number(*object->Find("duration"), "/duration");

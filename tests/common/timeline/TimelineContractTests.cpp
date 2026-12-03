@@ -54,8 +54,7 @@ std::string PointerOf(const std::string& text) {
 }
 
 // Field by field (the math types have no ==): every value bit for bit, every key, segment and marker.
-bool SameBits(const float a, const float b) { return std::memcmp(&a, &b, sizeof a) == 0; }
-bool Same(const float a, const float b) { return SameBits(a, b); }
+bool Same(const float a, const float b) { return std::memcmp(&a, &b, sizeof a) == 0; }
 bool Same(const Math::Vec3 a, const Math::Vec3 b) { return Same(a.x, b.x) && Same(a.y, b.y) && Same(a.z, b.z); }
 bool Same(const Math::Quaternion a, const Math::Quaternion b) {
     return Same(a.x, b.x) && Same(a.y, b.y) && Same(a.z, b.z) && Same(a.w, b.w);
@@ -65,6 +64,21 @@ bool Same(const Timeline::Color a, const Timeline::Color b) {
 }
 bool Same(const bool a, const bool b) { return a == b; }
 bool Same(const std::string& a, const std::string& b) { return a == b; }
+bool Same(const Timeline::Segment& a, const Timeline::Segment& b) {
+    return Same(a.start, b.start) && Same(a.end, b.end) && a.asset == b.asset && a.clip == b.clip &&
+           Same(a.offset, b.offset) && Same(a.speed, b.speed) && a.payload == b.payload;
+}
+bool Same(const Timeline::Marker& a, const Timeline::Marker& b) {
+    return Same(a.time, b.time) && a.name == b.name && a.payload == b.payload && a.onSkip == b.onSkip;
+}
+template <class T>
+bool SameList(const std::vector<T>& a, const std::vector<T>& b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (!Same(a[i], b[i])) return false;
+    }
+    return true;
+}
 template <class T>
 bool SameKeys(const Timeline::CurveKeys<T>& a, const Timeline::CurveKeys<T>& b) {
     if (a.times.size() != b.times.size() || a.interps != b.interps) return false;
@@ -74,7 +88,7 @@ bool SameKeys(const Timeline::CurveKeys<T>& a, const Timeline::CurveKeys<T>& b) 
     return true;
 }
 bool SameData(const Timeline::TimelineData& a, const Timeline::TimelineData& b) {
-    if (!Same(a.duration, b.duration) || a.wrap != b.wrap || a.markers != b.markers || a.tracks.size() != b.tracks.size()) {
+    if (!Same(a.duration, b.duration) || a.wrap != b.wrap || !SameList(a.markers, b.markers) || a.tracks.size() != b.tracks.size()) {
         return false;
     }
     for (std::size_t i = 0; i < a.tracks.size(); ++i) {
@@ -82,7 +96,7 @@ bool SameData(const Timeline::TimelineData& a, const Timeline::TimelineData& b) 
         const Timeline::Track& y = b.tracks[i];
         if (x.kind != y.kind || x.binding != y.binding || x.body.index() != y.body.index()) return false;
         if (const auto* segments = std::get_if<Timeline::Segments>(&x.body)) {
-            if (*segments != std::get<Timeline::Segments>(y.body)) return false;
+            if (!SameList(*segments, std::get<Timeline::Segments>(y.body))) return false;
             continue;
         }
         const auto& cx = std::get<Timeline::CurveValues>(x.body);

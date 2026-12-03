@@ -38,8 +38,8 @@
     "cutscene-declaration 判定 world-timeline"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "            if (step.finished) out.finished.Send(TimelineFinished{id});\n            if (!restart && step.wrapped)",
-   "replace": "            if (step.finished || player.playhead.finished) out.finished.Send(TimelineFinished{id});\n            if (!restart && step.wrapped)",
+   "find": "    if (step.finished) out.finished.Send(TimelineFinished{id});\n}",
+   "replace": "    if (step.finished || true) out.finished.Send(TimelineFinished{id});\n}",
    "target": "gyo_world_timeline_tests",
    "cases": "*markers and finished are sent once*",
    "expect": "\\[wtl-finished-once\\]"
@@ -64,8 +64,8 @@
     "timeline 第 4 節"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "            if (!restart && jumped) restart = TimelineSegmentCause::Jump;\n",
-   "replace": "",
+   "find": "            if (ApplyJump(id, player, *timeline, crossed, out) && !restart) restart = TimelineSegmentCause::Jump;",
+   "replace": "            static_cast<void>(ApplyJump(id, player, *timeline, crossed, out));",
    "target": "gyo_world_timeline_tests",
    "cases": "*a segment enters*",
    "expect": "segments\\.size\\(\\) == 5"
@@ -248,16 +248,16 @@
   },
   {
    "id": "wtl-writes-while-still",
-   "what": "The kinds write on every frame, so a finished timeline keeps writing its last values over the author's",
+   "what": "A track is written on every frame although nothing changed, so a finished or paused timeline keeps writing over the author's",
    "guards": [
     "timeline 第 4 節"
    ],
-   "file": "engine/modules/world_timeline/include/engine/world_timeline/WorldTimelineModule.hpp",
-   "find": "        if (!status.Read().ready || !status.Read().moved) return;",
-   "replace": "        if (!status.Read().ready) return;",
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "            return entry.generation != status.generation || entry.time != time || entry.target != target;",
+   "replace": "            return true;",
    "target": "gyo_world_timeline_tests",
    "cases": "*a finished or paused player writes nothing*",
-   "expect": "\\[wtl-idle-no-write\\]"
+   "expect": "\\[wtl-idle-no-write\\]|\\[wtl-paused-no-write\\]"
   },
   {
    "id": "wtl-direct-write-not-jump",
@@ -266,11 +266,50 @@
     "timeline 第 4 節"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "            const bool jumped = ApplyJump(id, player, *timeline, crossed, out) || wrote;",
-   "replace": "            const bool jumped = ApplyJump(id, player, *timeline, crossed, out) || (wrote && false);",
+   "find": "                if (!restart) restart = TimelineSegmentCause::Jump;\n            }\n            if (ApplyJump",
+   "replace": "            }\n            if (ApplyJump",
    "target": "gyo_world_timeline_tests",
    "cases": "*writing playhead.time directly*",
    "expect": "segments\\.size\\(\\) == 3"
+  },
+  {
+   "id": "wtl-failed-write-remembered",
+   "what": "A track the kind could not write is remembered as written, so a component added later is never written and its issue stops",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/include/engine/world_timeline/WorldTimelineModule.hpp",
+   "find": "            if (target && K::Write(target.Get(), Timeline::Sample(*keys, time))) {\n                writes->Written(id, index, status.Read(), time, *bound);\n            } else {",
+   "replace": "            writes->Written(id, index, status.Read(), time, *bound);\n            if (target && K::Write(target.Get(), Timeline::Sample(*keys, time))) {\n            } else {",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*gets its component after the end*",
+   "expect": "issues\\.size\\(\\) == 1|\\[wtl-late-target\\]"
+  },
+  {
+   "id": "wtl-target-not-in-memo",
+   "what": "The memory of a write ignores the bound entity, so a binding moved to another entity while still is not written",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "            return entry.generation != status.generation || entry.time != time || entry.target != target;",
+   "replace": "            return entry.generation != status.generation || entry.time != time;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a binding moved to another entity*",
+   "expect": "\\[wtl-rebound\\]"
+  },
+  {
+   "id": "tm-model-not-loaded-remembered",
+   "what": "A model.node track whose model is not loaded yet is remembered as written, so a model that loads later is never written",
+   "guards": [
+    "timeline 第 4.1 節"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "            if (!writes->Needs(id, index, status.Read(), player.playhead.time, *bound)) continue;",
+   "replace": "            if (!writes->Needs(id, index, status.Read(), player.playhead.time, *bound)) continue;\n            writes->Written(id, index, status.Read(), player.playhead.time, *bound);",
+   "target": "gyo_timeline_model_tests",
+   "cases": "*loads after the timeline was skipped*",
+   "expect": "\\[tm-late-model\\]"
   }
  ]
 }

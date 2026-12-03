@@ -79,10 +79,10 @@ SystemResult FollowModelNodes(
     Kernel::Query<Kernel::Read<WorldTimeline::TimelinePlayer>, Kernel::Write<WorldTimeline::TimelineStatus>> players,
     Kernel::Query<Kernel::Read<WorldTimeline::TimelineBindings>> bindings,
     Kernel::Query<Kernel::Write<Transform::Transform>> targets, Kernel::Res<WorldAsset::AssetView> assets,
-    Kernel::Res<WorldAsset::AssetRequests> requests, Kernel::Local<FollowState> state) {
+    Kernel::Res<WorldAsset::AssetRequests> requests, Kernel::Local<FollowState> state,
+    Kernel::Local<WorldTimeline::TimelineWrites> writes) {
     players.ForEach([&](const Kernel::EntityId id, const WorldTimeline::TimelinePlayer& player,
                         Kernel::Mut<WorldTimeline::TimelineStatus> status) {
-        if (!status.Read().ready || !status.Read().moved) return;
         const Timeline::Timeline* timeline = WorldTimeline::TimelineOf(player, *assets);
         if (timeline == nullptr) return;
         const auto& tracks = timeline->Data().tracks;
@@ -102,6 +102,8 @@ SystemResult FollowModelNodes(
                 issue(TimelineIssueCode::NoBinding);
                 continue;
             }
+            const auto index = static_cast<std::uint32_t>(i);
+            if (!writes->Needs(id, index, status.Read(), player.playhead.time, *bound)) continue;
             const Asset::Handle<Model::ModelData>& handle = state->HandleOf(segment.asset, *requests);
             const Model::ModelData* model = assets->Get(handle);
             if (model == nullptr) {
@@ -128,6 +130,7 @@ SystemResult FollowModelNodes(
             written.translation = placed.translation;
             written.rotation = placed.rotation;
             written.scale = placed.scale;
+            writes->Written(id, index, status.Read(), player.playhead.time, *bound);
         }
     });
     return {};
