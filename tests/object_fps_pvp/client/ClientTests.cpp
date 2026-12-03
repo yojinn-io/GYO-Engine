@@ -1097,7 +1097,7 @@ TEST_CASE("client: holding Space jumps again on every landing; letting go stops"
     Setup setup;
     setup.Loaded();
     setup.Frames(60);
-    REQUIRE(ShippedContent()->teams.front().multi.movement.holdJump);
+    REQUIRE(MatchTables(*ShippedContent()).movement.holdJump);
     // The loading screen gone: a click before it is the screen's, not the game's.
     setup.Shown();
     I::MouseButtonInput click;
@@ -1385,13 +1385,9 @@ TEST_CASE("client: a game whose Match plays another arena is built again on it")
 // cannot be played.
 TEST_CASE("client: a game whose Match plays another team rule is built again on it; the same one with other rules, or another character, is left") {
     {
-        auto two = std::make_shared<PW::GameContent>(*ShippedContent());
-        PW::TeamContent second = two->teams.front();
-        second.id = "second";
-        second.solo.reset();
-        second.multi.rulesDigest ^= 0x5a5a;
-        two->teams.push_back(second);
-        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, two, two->teams.size() - 1);
+        // Two team rules of other interaction rules: survival and second.
+        auto two = WithReachTeams("survival", "second");
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, two, *two->FindTeam("second"));
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().team == "second"; }),
                         "[pvp-team-again] the game is built again on the Match's team rule");
         setup.Loaded();
@@ -1403,7 +1399,7 @@ TEST_CASE("client: a game whose Match plays another team rule is built again on 
     {
         // The Client's survival has other rules than the Match's: it cannot play it, and goes back with the reason.
         auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->teams.front().multi.rulesDigest ^= 0x5a5a;
+        other->rules.common.tables.death.respawnSeconds += 1.0;
         Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, other, 0, ShippedContent());
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
                         "[pvp-team-rules-left] a team rule with other rules is not played");
@@ -2096,16 +2092,23 @@ std::shared_ptr<const PW::GameContent> TwoExpeditions() {
     return content;
 }
 
-// TwoExpeditions with a second team rule, "coop" (合作), not the single player's (map-is-map declaration 2.3).
-std::shared_ptr<const PW::GameContent> TwoTeams() {
-    auto content = std::make_shared<PW::GameContent>(*TwoExpeditions());
-    PW::TeamContent coop = content->teams.front();
-    coop.id = "coop";
-    coop.name = "合作";
-    coop.solo.reset();
-    content->teams.push_back(coop);
+// A content with a second team rule, "coop" (合作), not the single player's (map-is-map declaration 2.3), listed before
+// survival or after it.
+std::shared_ptr<const PW::GameContent> WithCoop(const PW::GameContent& base, const bool first) {
+    RulesFolder folder;
+    folder.Write("teams/coop.json", R"({"version": 1, "id": "coop", "name": "合作", "solo": false, "rules": {}})");
+    folder.Write("teams/teams.json", first ? R"({"version": 1, "teams": ["coop.json", "survival.json"]})"
+                                           : R"({"version": 1, "teams": ["survival.json", "coop.json"]})");
+    std::string error;
+    auto rules = PW::LoadRules(folder.root.string(), error);
+    REQUIRE_MESSAGE(rules.has_value(), error);
+    auto content = std::make_shared<PW::GameContent>(base);
+    content->rules = std::move(*rules);
     return content;
 }
+
+// TwoExpeditions with coop after survival.
+std::shared_ptr<const PW::GameContent> TwoTeams() { return WithCoop(*TwoExpeditions(), false); }
 
 } // namespace
 
@@ -3500,13 +3503,8 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
 
 TEST_CASE("client: single player: the rules are the solo team rule, wherever teams.json lists it") {
     // A team rule before survival that is not the single player's (map-is-map declaration 2.3: solo, not the first).
-    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    PW::TeamContent coop = content->teams.front();
-    coop.id = "coop";
-    coop.name = "合作";
-    coop.solo.reset();
-    content->teams.insert(content->teams.begin(), coop);
-    content->soloTeam = 1;
+    const auto content = WithCoop(*ShippedContent(), true);
+    REQUIRE(content->rules.solo == 1);
     TempDirectory directory;
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, content);
     setup.Load();

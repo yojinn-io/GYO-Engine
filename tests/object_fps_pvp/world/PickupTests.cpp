@@ -50,7 +50,7 @@ std::size_t Training() {
 }
 
 std::uint32_t Definition(const std::string& id) {
-    const auto found = PW::FindItem(PW::GameRulesOf(*ShippedContent(), ShippedContent()->Round(PW::PlayEnd::Multi, Survival()), Training()), id);
+    const auto found = PW::FindItem(PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training()), id);
     REQUIRE(found.has_value());
     return *found;
 }
@@ -284,7 +284,7 @@ TEST_CASE("world: pickups: an item on the ground stops neither a body nor a shot
 }
 
 TEST_CASE("world: pickups: PlanPickup puts a weapon in the first free slot of its kinds, adds a stack to stacks of the same item, and leaves the rest") {
-    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), ShippedContent()->Round(PW::PlayEnd::Multi, Survival()), Training());
+    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training());
     const PW::Item gun{Definition("nailer_v2")};
     const PW::Item nails{Definition("nail_ammo")};
     // Empty-handed: the gun into the primary slot.
@@ -404,7 +404,7 @@ TEST_CASE("world: pickups: a point places again its respawn time after its item 
 }
 
 TEST_CASE("world: pickups: a pickup point's data is checked") {
-    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), ShippedContent()->Round(PW::PlayEnd::Multi, Survival()), Training());
+    const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training());
     const PW::ItemTables content = PW::TablesOf(rules);
     const auto scene = [](const std::string& data) {
         return R"({"version": 1, "id": "s", "objects": [{"id": 201, "set": "pickups", "data": )" + data + "}]}";
@@ -514,7 +514,7 @@ TEST_CASE("world: pickups: a Local World (the single player's survival) places t
     O::ProductDescription description;
     description.name = "pvp-solo";
     ReadShippedMaps(description);
-    description.worlds.push_back(Stepped(PW::LocalWorld({.content = ShippedContent(), .arena = Training(), .team = ShippedContent()->soloTeam, .localUser = 9, .spawn = 0})));
+    description.worlds.push_back(Stepped(PW::LocalWorld({.content = ShippedContent(), .arena = Training(), .localUser = 9, .spawn = 0})));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
     auto product = std::move(built).value();

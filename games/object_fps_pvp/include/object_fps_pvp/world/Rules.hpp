@@ -28,6 +28,7 @@
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -42,7 +43,7 @@ using RuleFiles = std::vector<std::pair<std::string, std::string>>;
 
 // Reads a layer file of the common rules or an end (rules/rules.json, plays/*.json). nullopt with error: not version 1,
 // a member missing, of the wrong kind or another member, a rule kind twice, or a rule file that is not a relative path
-// inside the content root. Whether the kinds are known is LoadTeams' to say.
+// inside the content root. Whether the kinds are known is LoadRules' to say.
 [[nodiscard]] std::optional<RuleFiles> ParseRuleLayer(std::string_view text, std::string& error);
 
 // What a team rule file says.
@@ -61,28 +62,46 @@ struct TeamFile final {
 // Reads a team rule file. nullopt with error: as ParseRuleLayer, or an id not of 1 to 64 characters (as an arena's).
 [[nodiscard]] std::optional<TeamFile> ParseTeam(std::string_view text, std::string& error);
 
-// The rule tables a match plays with: one of each kind, from the layer that names it.
-struct RoundRules final {
+// The rule tables a match plays with: one of each kind (RuleKinds in Rules.cpp). A new kind is a member here and a row
+// in that table, nothing else.
+struct RuleTables final {
     sim::MovementRules movement;
     sim::DamageRules damage;
     sim::DeathRules death;
     sim::InteractionRules interaction;
     sim::GroundItemRules groundItems;
-    // What a Client compares with the Match's (MatchInfo::rulesDigest): RulesDigest. The character is compared on its
-    // own (GameContent::characterDigest).
-    std::uint64_t rulesDigest = 0;
 };
 
 // Which end's rules a World plays: the solo end (a Local World) or the multiplayer end (the Match, a Client).
 enum class PlayEnd : std::uint8_t { Solo, Multi };
 
-// One installed team rule, its rules with each end it is played with.
+// A layer as read: the file that says it (for the errors), the kinds it names and their tables. Each rule file is read
+// once, here; the layers are composed when a World is built (ComposeRules).
+struct RuleLayer final {
+    std::string path;
+    // Bit i: RuleKinds' i-th kind.
+    std::uint32_t kinds = 0;
+    // The kinds it names, read; the others as constructed (never played: another layer names them).
+    RuleTables tables;
+};
+
+// One installed team rule: what the lobby and the rooms show, and its layer.
 struct TeamContent final {
     std::string id;
     std::string name;
-    RoundRules multi;
-    // The single player's team rule (solo: true) alone has the solo end's.
-    std::optional<RoundRules> solo;
+    RuleLayer layer;
+};
+
+// The installed rules, each layer read on its own (map-is-map declaration 1.3: the composition is worked out apart).
+struct InstalledRules final {
+    RuleLayer common;
+    // By PlayEnd.
+    std::array<RuleLayer, 2> ends;
+    // In teams/teams.json's order.
+    std::vector<TeamContent> teams;
+    // The single player's team rule (an index into teams): the one whose file says solo, the only one the solo end is
+    // played with.
+    std::size_t solo = 0;
 };
 
 // The team rule this World plays (WorldOptions::team) and the digest of its rules: put before the first frame, never
@@ -95,18 +114,22 @@ struct ActiveRules final {
 void HashValue(GYO::Kernel::Hasher&, const ActiveRules&);
 
 // Reads the installed rules under root (the game's asset directory): the common rules, both ends, teams/teams.json and
-// the team rule files it lists, each team composed with each end it is played with. nullopt with error naming the file
+// the team rule files it lists. Every composition a World can play (each team rule with the multiplayer end, the solo
+// team rule with the solo end) is checked here, so that ComposeRules cannot fail. nullopt with error naming the file
 // and what was wrong: a file that does not read or parse, a rule kind the game does not know, one kind in two layers
-// (naming both), no layer naming a required kind, two team rules of one id, or not exactly one solo team rule. The
-// weapons and the items (read before: GameContent) go into each rules digest.
-[[nodiscard]] std::optional<std::vector<TeamContent>> LoadTeams(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
-                                                                const std::vector<sim::ItemDefinition>& items, std::string& error);
+// of a composition (naming both), a composition without a kind its end requires, two team rules of one id, or not
+// exactly one solo team rule.
+[[nodiscard]] std::optional<InstalledRules> LoadRules(const std::string& root, std::string& error);
 
-// The rules digest (RoundRules::rulesDigest): each kind's parsed values through the Kernel's Hasher, never the files'
-// bytes (a line ending, a space or the order of an object's members does not change it), in RuleKinds' order; then the
-// weapons (each one's rules) and the items (each one's definition) in the tables' order, each table with its count
-// first. Which layer named a kind does not change it.
-[[nodiscard]] std::uint64_t RulesDigest(const RoundRules& rules, const std::vector<sim::WeaponDefinition>& weapons,
+// The rule tables of the common rules, the end's and the team rule's (an index into rules.teams): each kind from the
+// one layer that names it. At the solo end, the team rule is the solo one (rules.solo); another is the program's error.
+[[nodiscard]] RuleTables ComposeRules(const InstalledRules& rules, PlayEnd end, std::size_t team);
+
+// The rules digest (MatchInfo::rulesDigest): each kind's values through the Kernel's Hasher, never the files' bytes (a
+// line ending, a space or the order of an object's members does not change it), in RuleKinds' order; then the weapons
+// (each one's rules) and the items (each one's definition) in the tables' order, each table with its count first.
+// Which layer named a kind does not change it.
+[[nodiscard]] std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::WeaponDefinition>& weapons,
                                         const std::vector<sim::ItemDefinition>& items);
 
 } // namespace object_fps_pvp::world

@@ -3,11 +3,12 @@
 #include "data/JsonFields.hpp"
 #include "world/ContentText.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
 #include "engine/kernel/Hash.hpp"
 
 #include <algorithm>
-#include <map>
+#include <array>
 #include <stdexcept>
 
 namespace object_fps_pvp::world {
@@ -17,17 +18,27 @@ namespace K = GYO::Kernel;
 
 namespace {
 
-// A rule kind the game knows: its name in a layer's rules, whether a match must have it, how its file is read into
-// the round's rules and how its values go into the rules digest. A new kind is a member of RoundRules and a row here.
+// The ends a kind is required at (bit: PlayEnd).
+inline constexpr std::uint8_t kSoloEnd = 1U << static_cast<unsigned>(PlayEnd::Solo);
+inline constexpr std::uint8_t kMultiEnd = 1U << static_cast<unsigned>(PlayEnd::Multi);
+inline constexpr std::uint8_t kBothEnds = kSoloEnd | kMultiEnd;
+
+// What the rules digest says first: its format (a change to what it takes is a new tag).
+inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/6";
+
+// A rule kind the game knows: its name in a layer's rules, the ends a match must have it at (none: it may be left out,
+// RuleTables' value is played), how its file is read into the tables, how a composition takes it from the layer that
+// names it, and how its values go into the rules digest.
 struct RuleKind final {
     std::string_view name;
-    bool required = false;
-    bool (*read)(std::string_view text, RoundRules& into, std::string& error) = nullptr;
-    void (*hash)(K::Hasher& h, const RoundRules& rules) = nullptr;
+    std::uint8_t requiredAt = 0;
+    bool (*read)(std::string_view text, RuleTables& into, std::string& error) = nullptr;
+    void (*take)(RuleTables& into, const RuleTables& from) = nullptr;
+    void (*hash)(K::Hasher& h, const RuleTables& tables) = nullptr;
 };
 
 template <auto Member, auto Parse>
-bool ReadInto(const std::string_view text, RoundRules& into, std::string& error) {
+bool ReadInto(const std::string_view text, RuleTables& into, std::string& error) {
     auto table = Parse(text, error);
     if (!table) return false;
     into.*Member = std::move(*table);
@@ -35,17 +46,31 @@ bool ReadInto(const std::string_view text, RoundRules& into, std::string& error)
 }
 
 template <auto Member>
-void HashOf(K::Hasher& h, const RoundRules& rules) {
-    HashValue(h, rules.*Member);
+void Take(RuleTables& into, const RuleTables& from) {
+    into.*Member = from.*Member;
+}
+
+template <auto Member>
+void HashOf(K::Hasher& h, const RuleTables& tables) {
+    HashValue(h, tables.*Member);
+}
+
+template <auto Member, auto Parse>
+constexpr RuleKind Kind(const std::string_view name, const std::uint8_t requiredAt) {
+    return {name, requiredAt, &ReadInto<Member, Parse>, &Take<Member>, &HashOf<Member>};
 }
 
 constexpr RuleKind kRuleKinds[] = {
-    {"movement", true, &ReadInto<&RoundRules::movement, &sim::ParseMovementRules>, &HashOf<&RoundRules::movement>},
-    {"damage", false, &ReadInto<&RoundRules::damage, &sim::ParseDamageRules>, &HashOf<&RoundRules::damage>},
-    {"death", true, &ReadInto<&RoundRules::death, &sim::ParseDeathRules>, &HashOf<&RoundRules::death>},
-    {"interaction", true, &ReadInto<&RoundRules::interaction, &sim::ParseInteractionRules>, &HashOf<&RoundRules::interaction>},
-    {"ground_items", true, &ReadInto<&RoundRules::groundItems, &sim::ParseGroundItemRules>, &HashOf<&RoundRules::groundItems>},
+    Kind<&RuleTables::movement, &sim::ParseMovementRules>("movement", kBothEnds),
+    Kind<&RuleTables::damage, &sim::ParseDamageRules>("damage", 0),
+    Kind<&RuleTables::death, &sim::ParseDeathRules>("death", kBothEnds),
+    Kind<&RuleTables::interaction, &sim::ParseInteractionRules>("interaction", kBothEnds),
+    Kind<&RuleTables::groundItems, &sim::ParseGroundItemRules>("ground_items", kBothEnds),
 };
+inline constexpr std::size_t kKindCount = std::size(kRuleKinds);
+static_assert(kKindCount <= 32, "RuleLayer::kinds has a bit per kind");
+
+constexpr std::uint32_t Bit(const std::size_t kind) { return std::uint32_t{1} << kind; }
 
 RuleFiles ReadRuleFiles(const Json::ObjectView& json) {
     RuleFiles files;
@@ -56,48 +81,59 @@ RuleFiles ReadRuleFiles(const Json::ObjectView& json) {
     return files;
 }
 
-// A layer of a match's rules: the file that says it (for the errors) and its rule files.
-struct Layer final {
-    std::string path;
-    const RuleFiles* files = nullptr;
-};
-
-// The rules of the layers together: each kind from the one layer that names it, read into the round's rules.
-std::optional<RoundRules> Compose(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, const std::vector<Layer>& layers,
-                                  const std::vector<sim::WeaponDefinition>& weapons, const std::vector<sim::ItemDefinition>& items,
-                                  std::string& error) {
-    RoundRules rules;
-    std::map<std::string, const std::string*> owner;
-    for (const Layer& layer : layers) {
-        for (const auto& [kind, rulePath] : *layer.files) {
-            const auto known = std::find_if(std::begin(kRuleKinds), std::end(kRuleKinds), [&](const RuleKind& k) { return k.name == kind; });
-            if (known == std::end(kRuleKinds)) {
-                error = layer.path + ": the game knows no rule kind '" + kind + "'";
-                return std::nullopt;
-            }
-            if (const auto other = owner.find(kind); other != owner.end()) {
-                error = layer.path + ": the rule kind '" + kind + "' is also " + *other->second + "'s (a kind is in one layer only)";
-                return std::nullopt;
-            }
-            owner.emplace(kind, &layer.path);
-            auto text = ReadContentText(fs, root + "/" + rulePath, error);
-            if (!text) return std::nullopt;
-            if (!known->read(*text, rules, error)) {
-                error = root + "/" + rulePath + ": " + error;
-                return std::nullopt;
-            }
-        }
-    }
-    for (const RuleKind& kind : kRuleKinds) {
-        if (kind.required && owner.find(std::string(kind.name)) == owner.end()) {
-            std::string names;
-            for (const Layer& layer : layers) names += (names.empty() ? "" : ", ") + layer.path;
-            error = "no layer names " + std::string(kind.name) + " rules (" + names + ")";
+// A layer's rule files read into its tables. nullopt with error: a kind the game does not know, or a file that does
+// not read or parse.
+std::optional<RuleLayer> ReadLayer(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, std::string path, const RuleFiles& files,
+                                   std::string& error) {
+    RuleLayer layer{std::move(path), 0, {}};
+    for (const auto& [kind, rulePath] : files) {
+        const auto known = std::find_if(std::begin(kRuleKinds), std::end(kRuleKinds), [&](const RuleKind& k) { return k.name == kind; });
+        if (known == std::end(kRuleKinds)) {
+            error = layer.path + ": the game knows no rule kind '" + kind + "'";
             return std::nullopt;
         }
+        auto text = ReadContentText(fs, root + "/" + rulePath, error);
+        if (!text) return std::nullopt;
+        if (!known->read(*text, layer.tables, error)) {
+            error = root + "/" + rulePath + ": " + error;
+            return std::nullopt;
+        }
+        layer.kinds |= Bit(static_cast<std::size_t>(known - std::begin(kRuleKinds)));
     }
-    rules.rulesDigest = RulesDigest(rules, weapons, items);
-    return rules;
+    return layer;
+}
+
+// The layers of a composition together, at this end: each kind taken from the one layer that names it. false with
+// error: a kind two layers name (naming both), or a kind the end requires that none names.
+bool Compose(const std::vector<const RuleLayer*>& layers, const PlayEnd end, RuleTables& into, std::string& error) {
+    std::array<const RuleLayer*, kKindCount> owner{};
+    for (const RuleLayer* layer : layers) {
+        for (std::size_t kind = 0; kind < kKindCount; ++kind) {
+            if ((layer->kinds & Bit(kind)) == 0) continue;
+            if (owner[kind] != nullptr) {
+                error = layer->path + ": the rule kind '" + std::string(kRuleKinds[kind].name) + "' is also " + owner[kind]->path +
+                        "'s (a kind is in one layer only)";
+                return false;
+            }
+            owner[kind] = layer;
+            kRuleKinds[kind].take(into, layer->tables);
+        }
+    }
+    for (std::size_t kind = 0; kind < kKindCount; ++kind) {
+        const RuleKind& rule = kRuleKinds[kind];
+        if (owner[kind] == nullptr && (rule.requiredAt & (1U << static_cast<unsigned>(end))) != 0) {
+            std::string names;
+            for (const RuleLayer* layer : layers) names += (names.empty() ? "" : ", ") + layer->path;
+            error = "no layer names " + std::string(rule.name) + " rules (" + names + ")";
+            return false;
+        }
+    }
+    return true;
+}
+
+// The layers a World of this end plays with this team rule, in order.
+std::vector<const RuleLayer*> LayersOf(const InstalledRules& rules, const PlayEnd end, const std::size_t team) {
+    return {&rules.common, &rules.ends[static_cast<std::size_t>(end)], &rules.teams[team].layer};
 }
 
 std::optional<RuleFiles> ReadLayerFile(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& path, std::string& error) {
@@ -106,6 +142,13 @@ std::optional<RuleFiles> ReadLayerFile(GYO::Engine::IO::FS::NativeFileSystem& fs
     auto files = ParseRuleLayer(*text, error);
     if (!files) error = path + ": " + error;
     return files;
+}
+
+// A layer file of the common rules or an end, read.
+std::optional<RuleLayer> LoadLayer(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& root, const std::string& path, std::string& error) {
+    const auto files = ReadLayerFile(fs, path, error);
+    if (!files) return std::nullopt;
+    return ReadLayer(fs, root, path, *files, error);
 }
 
 } // namespace
@@ -143,7 +186,9 @@ std::optional<TeamFile> ParseTeam(const std::string_view text, std::string& erro
         if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
         TeamFile team;
         team.id = data::String(data::Member(json, "id"), "id");
-        if (team.id.empty() || team.id.size() > sim::kMaxContentIdBytes) throw std::runtime_error("id is 1 to 64 characters");
+        if (team.id.empty() || team.id.size() > sim::kMaxContentIdBytes) {
+            throw std::runtime_error("id is 1 to " + std::to_string(sim::kMaxContentIdBytes) + " characters");
+        }
         team.name = data::String(data::Member(json, "name"), "name");
         team.solo = data::Boolean(data::Member(json, "solo"), "solo");
         team.rules = ReadRuleFiles(json);
@@ -156,19 +201,18 @@ std::optional<TeamFile> ParseTeam(const std::string_view text, std::string& erro
 
 void HashValue(K::Hasher&, const ActiveRules&) {}
 
-std::optional<std::vector<TeamContent>> LoadTeams(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
-                                                  const std::vector<sim::ItemDefinition>& items, std::string& error) {
+std::optional<InstalledRules> LoadRules(const std::string& root, std::string& error) {
     error.clear();
     GYO::Engine::IO::FS::NativeFileSystem fs;
-    const std::string commonPath = root + "/rules/rules.json";
-    const std::string soloPath = root + "/plays/solo.json";
-    const std::string multiPath = root + "/plays/multi.json";
-    const auto common = ReadLayerFile(fs, commonPath, error);
+    InstalledRules rules;
+    auto common = LoadLayer(fs, root, root + "/rules/rules.json", error);
     if (!common) return std::nullopt;
-    const auto soloEnd = ReadLayerFile(fs, soloPath, error);
-    if (!soloEnd) return std::nullopt;
-    const auto multiEnd = ReadLayerFile(fs, multiPath, error);
-    if (!multiEnd) return std::nullopt;
+    rules.common = std::move(*common);
+    for (const PlayEnd end : {PlayEnd::Solo, PlayEnd::Multi}) {
+        auto layer = LoadLayer(fs, root, root + (end == PlayEnd::Solo ? "/plays/solo.json" : "/plays/multi.json"), error);
+        if (!layer) return std::nullopt;
+        rules.ends[static_cast<std::size_t>(end)] = std::move(*layer);
+    }
     const std::string folder = root + "/teams/";
     auto listText = ReadContentText(fs, folder + "teams.json", error);
     if (!listText) return std::nullopt;
@@ -177,8 +221,7 @@ std::optional<std::vector<TeamContent>> LoadTeams(const std::string& root, const
         error = folder + "teams.json: " + error;
         return std::nullopt;
     }
-    std::vector<TeamContent> teams;
-    std::size_t solos = 0;
+    std::vector<std::size_t> solos;
     for (const std::string& name : *list) {
         const std::string path = folder + name;
         auto text = ReadContentText(fs, path, error);
@@ -188,32 +231,42 @@ std::optional<std::vector<TeamContent>> LoadTeams(const std::string& root, const
             error = path + ": " + error;
             return std::nullopt;
         }
-        if (std::any_of(teams.begin(), teams.end(), [&](const TeamContent& team) { return team.id == file->id; })) {
+        if (std::any_of(rules.teams.begin(), rules.teams.end(), [&](const TeamContent& team) { return team.id == file->id; })) {
             error = path + ": another installed team rule has the id '" + file->id + "'";
             return std::nullopt;
         }
-        TeamContent team{file->id, file->name, {}, std::nullopt};
-        auto multi = Compose(fs, root, {{commonPath, &*common}, {multiPath, &*multiEnd}, {path, &file->rules}}, weapons, items, error);
-        if (!multi) return std::nullopt;
-        team.multi = std::move(*multi);
-        if (file->solo) {
-            ++solos;
-            team.solo = Compose(fs, root, {{commonPath, &*common}, {soloPath, &*soloEnd}, {path, &file->rules}}, weapons, items, error);
-            if (!team.solo) return std::nullopt;
-        }
-        teams.push_back(std::move(team));
+        auto layer = ReadLayer(fs, root, path, file->rules, error);
+        if (!layer) return std::nullopt;
+        if (file->solo) solos.push_back(rules.teams.size());
+        rules.teams.push_back(TeamContent{file->id, file->name, std::move(*layer)});
     }
-    if (solos != 1) {
-        error = folder + "teams.json: " + std::to_string(solos) + " team rules are solo, not one (the single player plays one)";
+    if (solos.size() != 1) {
+        error = folder + "teams.json: " + std::to_string(solos.size()) + " team rules are solo, not one (the single player plays one)";
         return std::nullopt;
     }
-    return teams;
+    rules.solo = solos.front();
+    // Every composition a World can play, checked once.
+    RuleTables composed;
+    for (std::size_t team = 0; team < rules.teams.size(); ++team) {
+        if (!Compose(LayersOf(rules, PlayEnd::Multi, team), PlayEnd::Multi, composed, error)) return std::nullopt;
+    }
+    if (!Compose(LayersOf(rules, PlayEnd::Solo, rules.solo), PlayEnd::Solo, composed, error)) return std::nullopt;
+    return rules;
 }
 
-std::uint64_t RulesDigest(const RoundRules& rules, const std::vector<sim::WeaponDefinition>& weapons, const std::vector<sim::ItemDefinition>& items) {
+RuleTables ComposeRules(const InstalledRules& rules, const PlayEnd end, const std::size_t team) {
+    GYO_ASSERT(team < rules.teams.size() && (end == PlayEnd::Multi || team == rules.solo));
+    RuleTables tables;
+    std::string error;
+    const bool composed = Compose(LayersOf(rules, end, team), end, tables, error);
+    GYO_ASSERT(composed && "LoadRules checked every composition a World can play");
+    return tables;
+}
+
+std::uint64_t RulesDigest(const RuleTables& tables, const std::vector<sim::WeaponDefinition>& weapons, const std::vector<sim::ItemDefinition>& items) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.rules/6"));
-    for (const RuleKind& kind : kRuleKinds) kind.hash(h, rules);
+    HashValue(h, std::string(kRulesDigestTag));
+    for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);
     HashValue(h, static_cast<std::uint64_t>(weapons.size()));
     for (const sim::WeaponDefinition& weapon : weapons) HashValue(h, weapon.rules);
     HashValue(h, static_cast<std::uint64_t>(items.size()));

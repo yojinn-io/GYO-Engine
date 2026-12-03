@@ -15,9 +15,9 @@
 #include "object_fps_pvp/sim/LifeState.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
-#include "object_fps_pvp/sim/ReachRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
+#include "object_fps_pvp/world/Rules.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Vec3.hpp"
@@ -272,11 +272,8 @@ void HashValue(K::Hasher& h, const OnGround& v);
 // simulation reads the body here; the character carries the pose and the hit shapes.
 struct GameRules final {
     sim::ArenaContent arena;
-    sim::MovementRules movement;
-    sim::DamageRules damage;
-    sim::DeathRules death;
-    sim::InteractionRules interaction;
-    sim::GroundItemRules groundItems;
+    // The composed rule tables (GameContent::RulesOf): a new rule kind is RuleTables', not a member here.
+    RuleTables tables;
     // The game's weapons and items (GameContent's: the same for every team). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;

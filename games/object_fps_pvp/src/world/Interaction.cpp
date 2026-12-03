@@ -25,7 +25,7 @@ void HashValue(K::Hasher& h, const InteractionReach& v) { HashValue(h, v.metres)
 
 Base::Result<std::optional<K::EntityId>, P::Physics3dError> FindInteraction(const Colliders& colliders, const K::Query<K::Read<Interactable>>& targets,
                                                                           const Reaches& reaches, const GameRules& rules, const PlayerBody& body) {
-    const float defaultReach = rules.interaction.reach;
+    const float defaultReach = rules.tables.interaction.reach;
     // As far as the farthest reach (only the rules' when no target carries its own).
     float farthest = defaultReach;
     for (const K::EntityId id : reaches.Entities()) farthest = std::max(farthest, reaches.Get<InteractionReach>(id)->metres);

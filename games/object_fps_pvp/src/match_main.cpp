@@ -370,7 +370,7 @@ int main(int argc, char** argv) {
         Log(GYO::Engine::Base::LogLevel::Error, "no timer to pace the frames: " + GYO::Engine::Base::Describe(waiter.error()));
         return 1;
     }
-    Log(GYO::Engine::Base::LogLevel::Info, "the match plays " + shared->arenas[arena].id + " (" + shared->teams[team].id + ", the first leg of " +
+    Log(GYO::Engine::Base::LogLevel::Info, "the match plays " + shared->arenas[arena].id + " (" + shared->rules.teams[team].id + ", the first leg of " +
                                                shared->expeditions[expedition].id + ") on UDP port " + std::to_string(port));
     const auto started = GYO::Engine::Time::MonotonicClock::now();
     bool mapReady = false;

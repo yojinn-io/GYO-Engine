@@ -412,7 +412,7 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
     }
     body.crouched = crouched ? 1 : 0;
     const float height = sim::BodyHeight(size, crouched);
-    const float speed = sim::MoveSpeed(rules.movement, crouched);
+    const float speed = sim::MoveSpeed(rules.tables.movement, crouched);
     const sim::GroundPoint step = steering ? sim::ComputePlanarDisplacement(std::clamp(input.forward, -1.0F, 1.0F),
                                                                             std::clamp(input.right, -1.0F, 1.0F), body.yaw,
                                                                             speed, static_cast<float>(seconds))
@@ -423,7 +423,7 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
         body.grounded = *ground ? 1 : 0;
     }
     if (steering && input.Pressed(kPressJump) && body.grounded != 0 && !crouched) {
-        body.verticalVelocity = sim::JumpSpeed(rules.movement);
+        body.verticalVelocity = sim::JumpSpeed(rules.tables.movement);
         body.grounded = 0;
     }
     float desiredY = start.y;
@@ -431,7 +431,7 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
     float descent = 0.0F;
     const bool airborne = body.grounded == 0;
     if (airborne) {
-        const sim::VerticalStep fall = sim::Fall(start.y, body.verticalVelocity, rules.movement.gravity, seconds, arena.floor);
+        const sim::VerticalStep fall = sim::Fall(start.y, body.verticalVelocity, rules.tables.movement.gravity, seconds, arena.floor);
         desiredY = fall.y;
         body.verticalVelocity = fall.velocity;
         descent = std::max(fall.impact, -fall.velocity);
@@ -516,12 +516,12 @@ K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat
         }
         if (!(next == body.Read())) body.Get() = next;
         if (!alive) return;
-        const std::uint32_t damage = sim::LandingDamage(rules->movement.gravity, rules->damage, *stepped);
+        const std::uint32_t damage = sim::LandingDamage(rules->tables.movement.gravity, rules->tables.damage, *stepped);
         const bool fellOut = sim::BelowKillHeight(rules->arena, next.feet.y);
         if (damage == 0 && !fellOut) return;
         PlayerCombat after = combat.Read();
         after.hp = fellOut ? 0 : after.hp - std::min(damage, after.hp);
-        if (after.hp == 0) Die(after, WieldedBy(*rules, active, held, items, id), timings, rules->death, now, StepNanos(*time));
+        if (after.hp == 0) Die(after, WieldedBy(*rules, active, held, items, id), timings, rules->tables.death, now, StepNanos(*time));
         combat.Get() = after;
     });
     if (failure) return PhysicsFailed(*failure);
@@ -723,7 +723,7 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
             hits->attacker = shooter;
             hits->part = outcome.part;
             if (targetCombat.Read().hp == 0) {
-                Die(targetCombat.Get(), WieldedBy(*rules, active, held, items, target), timings, rules->death, now, StepNanos(*time));
+                Die(targetCombat.Get(), WieldedBy(*rules, active, held, items, target), timings, rules->tables.death, now, StepNanos(*time));
             }
         }
         *players.GetMut<ShotRecord>(shooter) = record;
@@ -1289,36 +1289,45 @@ const sim::ArenaContent* GameContent::Find(const std::string& id) const {
     return nullptr;
 }
 
-std::optional<std::size_t> GameContent::FindArena(const std::string_view id) const {
-    for (std::size_t i = 0; i < arenas.size(); ++i) {
-        if (arenas[i].id == id) return i;
-    }
-    return std::nullopt;
+namespace {
+
+// The index of the one with this id.
+template <class T>
+std::optional<std::size_t> IndexOf(const std::vector<T>& all, const std::string_view id) {
+    const auto found = std::find_if(all.begin(), all.end(), [&](const T& one) { return one.id == id; });
+    if (found == all.end()) return std::nullopt;
+    return static_cast<std::size_t>(found - all.begin());
 }
 
-std::optional<std::size_t> GameContent::FindExpedition(const std::string_view id) const {
-    for (std::size_t i = 0; i < expeditions.size(); ++i) {
-        if (expeditions[i].id == id) return i;
-    }
-    return std::nullopt;
-}
+} // namespace
 
-const RoundRules& GameContent::Round(const PlayEnd end, const std::size_t team) const {
-    // Only the solo team rule has the solo end's rules: another team at the solo end is the program's error.
-    GYO_ASSERT(team < teams.size() && (end == PlayEnd::Multi || teams[team].solo.has_value()));
-    return end == PlayEnd::Solo ? *teams[team].solo : teams[team].multi;
-}
+std::optional<std::size_t> GameContent::FindArena(const std::string_view id) const { return IndexOf(arenas, id); }
 
+std::optional<std::size_t> GameContent::FindExpedition(const std::string_view id) const { return IndexOf(expeditions, id); }
+
+std::optional<std::size_t> GameContent::FindTeam(const std::string_view id) const { return IndexOf(rules.teams, id); }
+
+namespace {
+
+// The end whose rules a World of this end plays: a Local World the solo end's, the Match and a Client the multiplayer
+// end's.
 PlayEnd PlayOf(const WorldEnd end) noexcept { return end == WorldEnd::Local ? PlayEnd::Solo : PlayEnd::Multi; }
 
-GameRules GameRulesOf(const GameContent& content, const RoundRules& round, const std::size_t arena) {
+} // namespace
+
+PlayedRules GameContent::RulesOf(const WorldEnd end, const std::size_t roomTeam) const {
+    const PlayEnd play = PlayOf(end);
+    PlayedRules played;
+    played.team = play == PlayEnd::Solo ? rules.solo : roomTeam;
+    played.tables = ComposeRules(rules, play, played.team);
+    played.digest = RulesDigest(played.tables, weapons, items);
+    return played;
+}
+
+GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, const std::size_t arena) {
     GameRules rules;
     rules.arena = content.arenas[arena];
-    rules.movement = round.movement;
-    rules.damage = round.damage;
-    rules.death = round.death;
-    rules.interaction = round.interaction;
-    rules.groundItems = round.groundItems;
+    rules.tables = tables;
     rules.weapons = content.weapons;
     rules.items = content.items;
     rules.character = content.character;
@@ -1329,13 +1338,6 @@ GameRules GameRulesOf(const GameContent& content, const RoundRules& round, const
     rules.arenaDigest = ArenaDigest(content.arenas[arena]);
     rules.sceneDigest = SceneDigest(content.scenes[arena]);
     return rules;
-}
-
-std::optional<std::size_t> GameContent::FindTeam(const std::string_view id) const {
-    for (std::size_t i = 0; i < teams.size(); ++i) {
-        if (teams[i].id == id) return i;
-    }
-    return std::nullopt;
 }
 
 std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error, const std::vector<SceneKind>& kinds) {
@@ -1398,11 +1400,9 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
         }
         content.scenes.push_back(std::move(scene));
     }
-    auto teams = LoadTeams(root, content.weapons, content.items, error);
-    if (!teams) return std::nullopt;
-    content.teams = std::move(*teams);
-    content.soloTeam = static_cast<std::size_t>(
-        std::find_if(content.teams.begin(), content.teams.end(), [](const TeamContent& team) { return team.solo.has_value(); }) - content.teams.begin());
+    auto rules = LoadRules(root, error);
+    if (!rules) return std::nullopt;
+    content.rules = std::move(*rules);
     auto expeditions = LoadExpeditions(root, content.arenas, error);
     if (!expeditions) return std::nullopt;
     content.expeditions = std::move(*expeditions);
@@ -1469,7 +1469,8 @@ N::ServerHost::Admission MatchAdmission(std::shared_ptr<Seats> seats, AdmissionC
 }
 
 void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEnd end) {
-    GYO_ASSERT(options.content && options.arena < options.content->arenas.size() && options.team < options.content->teams.size());
+    GYO_ASSERT(options.content && options.arena < options.content->arenas.size() &&
+               (end == WorldEnd::Local || options.team < options.content->rules.teams.size()));
     K::Registrar& r = setup.Registrar();
     A::AuthorityEntry authority(setup);
     authority.Component<PlayerBody>("PlayerBody");
@@ -1600,9 +1601,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
-        const TeamContent& team = options.content->teams[options.team];
-        const RoundRules& round = options.content->Round(PlayOf(end), options.team);
-        GameRules rules = GameRulesOf(*options.content, round, options.arena);
+        const PlayedRules played = options.content->RulesOf(end, options.team);
+        GameRules rules = GameRulesOf(*options.content, played.tables, options.arena);
         const std::uint64_t arenaDigest = rules.arenaDigest;
         const std::uint64_t sceneDigest = rules.sceneDigest;
         world.SetResource(std::move(rules));
@@ -1616,7 +1616,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(LocalDeaths{});
         world.SetResource(CarriedAtEntry{options.carried, {}});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
-        world.SetResource(ActiveRules{team.id, round.rulesDigest});
+        world.SetResource(ActiveRules{options.content->rules.teams[played.team].id, played.digest});
         // The arena's furnishing: every object of its scene, at every end with the same ids -- with a net, placed at
         // both ends (net's Placed: the Match attaches them, it never spawns them).
         for (const K::EntityId placed : PutScene(options.content->scenes[options.arena], world)) {
@@ -1634,8 +1634,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         // MatchInfo comes from the Match.
         MatchInfo info;
         if (end != WorldEnd::Client) {
-            info.teamId = team.id;
-            info.rulesDigest = round.rulesDigest;
+            info.teamId = options.content->rules.teams[played.team].id;
+            info.rulesDigest = played.digest;
             info.arenaDigest = arenaDigest;
             info.sceneDigest = sceneDigest;
             info.characterDigest = options.content->characterDigest;

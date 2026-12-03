@@ -68,8 +68,19 @@ namespace object_fps_pvp::world {
 namespace O = GYO::Engine::Orchestration;
 namespace N = GYO::Engine::Net;
 
+// Which end a World is.
+enum class WorldEnd : std::uint8_t { Match, Client, Local };
+
+// The rules a World plays (GameContent::RulesOf): the team rule (an index into InstalledRules::teams), the rule tables
+// composed for the World's end with it, and their digest (RulesDigest).
+struct PlayedRules final {
+    std::size_t team = 0;
+    RuleTables tables;
+    std::uint64_t digest = 0;
+};
+
 // What the game reads before a World is built: every installed arena's file (maps/arenas.json, in its order), every
-// installed team rule (teams/teams.json, in its order; world/Rules.hpp: its rule tables with each end), the scene kinds' table
+// installed rule layer and team rule (world/Rules.hpp: teams/teams.json, in its order), the scene kinds' table
 // (world/SceneKinds.hpp; every World registers all of them), the weapons (weapons/weapons.json, in its
 // order; sim/WeaponRules.hpp) and the items (items/items.json, in its order; sim/ItemDefinition.hpp), the character (its
 // body, base values, equipment slots, skeleton, clips and hit shapes), each arena's scene (world/Scene.hpp), and every
@@ -79,9 +90,8 @@ struct GameContent final {
     std::vector<sim::ArenaContent> arenas;
     // The scene of each arena, in the arenas' order (an arena without a scene: none, an empty id).
     std::vector<SceneContent> scenes;
-    std::vector<TeamContent> teams;
-    // The single player's team rule (an index into teams: the one whose solo rules there are).
-    std::size_t soloTeam = 0;
+    // The installed rules, each layer on its own (RulesOf composes a World's).
+    InstalledRules rules;
     // What a room chooses as its map.
     std::vector<ExpeditionContent> expeditions;
     std::vector<SceneKind> kinds;
@@ -98,9 +108,10 @@ struct GameContent final {
     [[nodiscard]] std::optional<std::size_t> FindTeam(std::string_view id) const;
     // The index of the installed expedition with this id.
     [[nodiscard]] std::optional<std::size_t> FindExpedition(std::string_view id) const;
-    // The rules a World of this end plays with the team rule (an index into teams; the solo end: the solo team's, the
-    // only one it has).
-    [[nodiscard]] const RoundRules& Round(PlayEnd end, std::size_t team) const;
+    // The rules a World of this end plays. The Match and a Client: the room's team rule (an index into rules.teams), with
+    // the multiplayer end's; a Local World: the solo team rule (rules.solo), with the solo end's -- the room's is not
+    // read (the single player does not choose).
+    [[nodiscard]] PlayedRules RulesOf(WorldEnd end, std::size_t roomTeam) const;
 };
 
 // Whether the walls stand between two points: they cut the straight segment from a to b. A sound's occlusion asks it
@@ -127,14 +138,14 @@ struct ContentMismatch final {
 };
 void HashValue(K::Hasher&, const ContentMismatch&);
 
-// What a World plays on this arena with these rules (GameContent::Round; both networked ends: GameRules is the same at
-// the Match and every Client); its walls digest is put once its map is built (LoadArena).
-[[nodiscard]] GameRules GameRulesOf(const GameContent& content, const RoundRules& round, std::size_t arena);
+// What a World plays on this arena with these rule tables (GameContent::RulesOf; both networked ends: GameRules is the
+// same at the Match and every Client); its walls digest is put once its map is built (LoadArena).
+[[nodiscard]] GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, std::size_t arena);
 
 // Reads the content under root (the game's asset directory), with the scene kinds' table (by default the game's).
 // nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer, a
 // team rule, a rule table, the weapon table or a weapon, the item table or an item, the character), rules that do not
-// compose (world::LoadTeams), an item whose weapon is not in the weapon table, an item of a slot kind the character
+// compose (world::LoadRules), an item whose weapon is not in the weapon table, an item of a slot kind the character
 // has no slot of, two items of one id, an arena spawn that leaves no room for the character's radius to the bounds, or
 // an expedition that does not read or resolve (world/Expeditions.hpp) or of another's id. Whether its map
 // reads, and its spawns are free of its walls, is known when a World reads the map (MapLoad). An arena's scene that
@@ -211,8 +222,8 @@ struct WorldOptions final {
     std::shared_ptr<const GameContent> content{};
     // The arena the World plays (an index into content->arenas): its map is read while the World generates.
     std::size_t arena = 0;
-    // The team rule it plays (an index into content->teams; a Local World: content->soloTeam), with its end's rules
-    // (GameContent::Round).
+    // The Match and a Client: the team rule the room chose (an index into content->rules.teams). A Local World plays the
+    // solo team rule and does not read it (GameContent::RulesOf).
     std::size_t team = 0;
     // A Client: its user id (NetProductOptions::userId). The Match: 0.
     std::uint64_t localUser = 0;
@@ -234,12 +245,6 @@ struct WorldOptions final {
     std::map<std::uint64_t, std::vector<CarriedItem>> carried{};
 };
 
-// Which end a World is.
-enum class WorldEnd : std::uint8_t { Match, Client, Local };
-
-// The end whose rules a World of this end plays: a Local World the solo end's, the Match and a Client the multiplayer
-// end's.
-[[nodiscard]] PlayEnd PlayOf(WorldEnd end) noexcept;
 
 // Local: where its player first stands (WorldOptions::spawn).
 struct LocalSpawn final {

@@ -86,7 +86,7 @@ constexpr Math::Vec3 kFeet{5.0F, 0.0F, 5.0F};
 
 TEST_CASE("world: interaction: E at a target within reach is one Interacted for that player and target") {
     Lone lone(1);
-    REQUIRE_MESSAGE(lone.World().Resource<PW::GameRules>()->interaction.reach == doctest::Approx(2.0F),
+    REQUIRE_MESSAGE(lone.World().Resource<PW::GameRules>()->tables.interaction.reach == doctest::Approx(2.0F),
                     "[pvp-interact-rules-put] the team rule's interaction rules are the World's");
     const K::EntityId player = lone.AddPlayer(kFeet);
     lone.Box(kTarget, kFeet, 1.0F, true);
@@ -193,7 +193,7 @@ TEST_CASE("world: interaction: on an arena without an Interactable, E does nothi
         REQUIRE_MESSAGE(rest(pressed.World()) == rest(plain.World()), "[pvp-interact-nothing-met] E changes no decision datum but the input");
     }
     CHECK_MESSAGE(pressed.Seen().empty(), "[pvp-interact-nothing-met] nothing to meet: no Interacted");
-    CHECK_MESSAGE(pressed.World().Resource<PW::GameRules>()->interaction.reach == doctest::Approx(1.5F), "the shipped interaction rules are the World's");
+    CHECK_MESSAGE(pressed.World().Resource<PW::GameRules>()->tables.interaction.reach == doctest::Approx(1.5F), "the shipped interaction rules are the World's");
 }
 
 TEST_CASE("world: interaction: the interaction and ground item rules' reaches and a door's own reach are positive metres") {

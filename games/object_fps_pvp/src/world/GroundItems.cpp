@@ -109,7 +109,7 @@ K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>> lying
         commands.Insert(id, P::Collider{P::Shape{GroundBox(*rules, item)}});
         commands.Insert(id, Sensor{});
         commands.Insert(id, Interactable{});
-        commands.Insert(id, InteractionReach{rules->groundItems.reach});
+        commands.Insert(id, InteractionReach{rules->tables.groundItems.reach});
     });
     lifted.ForEach([&](const K::EntityId id, const Item&, const Sensor&) { TakeGroundDerived(commands, id); });
     return {};

@@ -740,7 +740,7 @@ void PlayLocal(Coverage& coverage, const bool report) {
     O::ProductDescription description;
     description.name = "pvp-solo";
     ReadShippedMaps(description);
-    description.worlds.push_back(Stepped(PW::LocalWorld({.content = Shipped(), .arena = ScriptArena(), .team = Shipped()->soloTeam, .localUser = 9, .spawn = 1, .carried = CarryLoadout({9})})));
+    description.worlds.push_back(Stepped(PW::LocalWorld({.content = Shipped(), .arena = ScriptArena(), .localUser = 9, .spawn = 1, .carried = CarryLoadout({9})})));
     auto product = Build(std::move(description));
     K::World& world = GameWorld(*product);
     if (report) {

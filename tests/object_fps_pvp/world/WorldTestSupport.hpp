@@ -344,9 +344,14 @@ struct Session {
     }
 };
 
-// What a Match plays on an arena of a content with its first team rule (GameRulesOf at the multiplayer end).
+// The rule tables a Match plays with a team rule of a content (GameContent::RulesOf at the multiplayer end).
+inline PW::RuleTables MatchTables(const PW::GameContent& content, const std::size_t team = 0) {
+    return content.RulesOf(PW::WorldEnd::Match, team).tables;
+}
+
+// What a Match plays on an arena of a content with its first team rule.
 inline PW::GameRules MatchRules(const PW::GameContent& content, const std::size_t arena = 0) {
-    return PW::GameRulesOf(content, content.Round(PW::PlayEnd::Multi, 0), arena);
+    return PW::GameRulesOf(content, MatchTables(content), arena);
 }
 
 // The shipped survival team rule (an index into the shipped content's teams).
@@ -356,7 +361,7 @@ inline std::size_t Survival() {
     return *team;
 }
 
-// A content root of a test's own for the rule layers (world::LoadTeams): the shipped rule tables and layers (rules/,
+// A content root of a test's own for the rule layers (world::LoadRules): the shipped rule tables and layers (rules/,
 // plays/, teams/), each of which the test may write again.
 struct RulesFolder {
     std::filesystem::path root;
@@ -389,10 +394,31 @@ struct RulesFolder {
     }
 };
 
+// A layer's rule files (kind, file), in order.
+using RuleFileList = std::vector<std::pair<std::string, std::string>>;
+
 // The shipped common layer's rule files (rules/rules.json's rules).
-inline const std::string kShippedRules =
-    R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json",)"
-    R"( "interaction": "rules/interaction_rules.json", "ground_items": "rules/ground_item_rules.json"})";
+inline const RuleFileList kShippedRuleFiles = {{"movement", "rules/movement_rules.json"},
+                                               {"damage", "rules/damage_rules.json"},
+                                               {"death", "rules/death_rules.json"},
+                                               {"interaction", "rules/interaction_rules.json"},
+                                               {"ground_items", "rules/ground_item_rules.json"}};
+
+// Rule files as a layer's "rules" object.
+inline std::string RuleFilesJson(const RuleFileList& files) {
+    std::string json = "{";
+    for (std::size_t i = 0; i < files.size(); ++i) json += (i == 0 ? "\"" : ", \"") + files[i].first + "\": \"" + files[i].second + "\"";
+    return json + "}";
+}
+
+// The shipped common layer's rules object without one kind.
+inline std::string CommonWithout(const std::string& kind) {
+    RuleFileList files;
+    for (const auto& file : kShippedRuleFiles) {
+        if (file.first != kind) files.push_back(file);
+    }
+    return RuleFilesJson(files);
+}
 
 // A rule layer's text (rules/rules.json, plays/solo.json, plays/multi.json): its rule files.
 inline std::string LayerText(const std::string& rules) { return R"({"version": 1, "rules": )" + rules + "}"; }
@@ -402,30 +428,29 @@ inline std::string TeamRuleText(const std::string& id, const std::string& rules 
     return R"({"version": 1, "id": ")" + id + R"(", "name": "T", "solo": )" + (solo ? "true" : "false") + R"(, "rules": )" + rules + "}";
 }
 
-// The shipped content with two team rules of its own (world::LoadTeams), the interaction rules from each team rule (not
-// the common rules): first (the single player's) with the shipped interaction rules, second (`other`) with a reach of
-// 2 m.
-inline std::shared_ptr<PW::GameContent> WithReachTeams(const std::string& first, const std::string& other);
-
-// The shipped content with its team rules read again from a rules folder (world::LoadTeams; the single player's team
-// rule found again).
-inline std::shared_ptr<PW::GameContent> WithTeams(const RulesFolder& folder) {
+// The shipped content with its rules read again from a rules folder (world::LoadRules). nullptr with error: they do
+// not load.
+inline std::shared_ptr<PW::GameContent> TryWithTeams(const RulesFolder& folder, std::string& error) {
+    auto rules = PW::LoadRules(folder.root.string(), error);
+    if (!rules) return nullptr;
     auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
-    std::string error;
-    auto teams = PW::LoadTeams(folder.root.string(), copy->weapons, copy->items, error);
-    REQUIRE_MESSAGE(teams.has_value(), error);
-    copy->teams = std::move(*teams);
-    for (std::size_t i = 0; i < copy->teams.size(); ++i) {
-        if (copy->teams[i].solo) copy->soloTeam = i;
-    }
+    copy->rules = std::move(*rules);
     return copy;
 }
 
+inline std::shared_ptr<PW::GameContent> WithTeams(const RulesFolder& folder) {
+    std::string error;
+    auto copy = TryWithTeams(folder, error);
+    REQUIRE_MESSAGE(copy != nullptr, error);
+    return copy;
+}
+
+// The shipped content with two team rules of its own, the interaction rules from each team rule (not the common
+// rules): first (the single player's) with the shipped interaction rules, second (`other`) with a reach of 2 m.
 inline std::shared_ptr<PW::GameContent> WithReachTeams(const std::string& first, const std::string& other) {
     RulesFolder folder;
     folder.Write("rules/reach_2.json", R"({"version": 1, "reach": 2.0})");
-    folder.Write("rules/rules.json", LayerText(R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json",)"
-                                               R"( "death": "rules/death_rules.json", "ground_items": "rules/ground_item_rules.json"})"));
+    folder.Write("rules/rules.json", LayerText(CommonWithout("interaction")));
     folder.Teams({{"first.json", TeamRuleText(first, R"({"interaction": "rules/interaction_rules.json"})")},
                   {"other.json", TeamRuleText(other, R"({"interaction": "rules/reach_2.json"})", false)}});
     return WithTeams(folder);

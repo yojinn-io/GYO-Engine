@@ -465,13 +465,13 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of ano
         session.Frames(90);
         const PW::MatchInfo& info = *session.Match().Resource<PW::MatchInfo>();
         CHECK(info.teamId == "survival");
-        CHECK(info.rulesDigest == ShippedContent()->teams.front().multi.rulesDigest);
+        CHECK(info.rulesDigest == ShippedContent()->RulesOf(PW::WorldEnd::Match, 0).digest);
         CHECK(session.Client(0).Resource<PW::MatchInfo>()->teamId == "survival");
         CHECK(session.Client(0).Resource<PW::ContentMismatch>()->reason.empty());
     }
     {
         auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->teams.front().id = "other";
+        other->rules.teams.front().id = "other";
         Session session(1, 4, 0, other);
         session.Frames(90);
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
@@ -481,7 +481,7 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of ano
     }
     {
         auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->teams.front().multi.rulesDigest ^= 1;
+        other->rules.common.tables.death.respawnSeconds += 1.0;
         Session session(1, 4, 0, other);
         session.Frames(90);
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
@@ -723,11 +723,11 @@ std::vector<GYO::Engine::Math::Aabb> OpenWalls(const bool ground = false) {
 } // namespace
 
 TEST_CASE("world: a World plays its team rule's movement and damage rules and its character's body, whatever the arena") {
-    // The shipped content with other values in the multiplayer rule tables and the character's body (the arena unchanged).
+    // The shipped content with other values in the common rule tables and the character's body (the arena unchanged).
     const auto played = [](const auto& change) {
         auto content = std::make_shared<PW::GameContent>(*ShippedContent());
         auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
-        change(content->teams.front().multi.movement, content->teams.front().multi.damage, rig->bodySize);
+        change(content->rules.common.tables.movement, content->rules.common.tables.damage, rig->bodySize);
         content->character = rig;
         return content;
     };
@@ -817,7 +817,7 @@ TEST_CASE("world: a body that falls below the kill height dies, and respawns aft
 }
 
 TEST_CASE("world: a landing from above the safe height costs HP by the metres beyond it; a high enough fall kills") {
-    const sim::DamageRules& damage = ShippedContent()->teams.front().multi.damage;
+    const sim::DamageRules damage = MatchTables(*ShippedContent()).damage;
     REQUIRE(damage.fall.has_value());
     const std::uint32_t maximumHp = MaximumHp();
   // On the floor plane, and on the map's own ground (no floor plane: the kiriyu maps).

@@ -218,19 +218,19 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     const std::vector<sim::EquipmentSlot> slots = {{"primary", "primary"},   {"secondary", "secondary"}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"}};
     CHECK_MESSAGE(content.character->equipmentSlots == slots, "[pvp-shipped-slots] six slots in order");
-    REQUIRE_FALSE(content.teams.empty());
-    for (const PW::TeamContent& team : content.teams) {
-        CAPTURE(team.id);
-        CHECK_MESSAGE(team.multi.death.respawnSeconds == 3.0, "[pvp-shipped-death]");
-        if (team.solo) CHECK_MESSAGE(team.solo->death.respawnSeconds == 3.0, "[pvp-shipped-death]");
+    REQUIRE_FALSE(content.rules.teams.empty());
+    for (std::size_t team = 0; team < content.rules.teams.size(); ++team) {
+        CAPTURE(content.rules.teams[team].id);
+        CHECK_MESSAGE(MatchTables(content, team).death.respawnSeconds == 3.0, "[pvp-shipped-death]");
     }
+    CHECK_MESSAGE(content.RulesOf(PW::WorldEnd::Local, 0).tables.death.respawnSeconds == 3.0, "[pvp-shipped-death]");
     // A World's rules carry them.
     const PW::GameRules rules = MatchRules(content);
     CHECK_MESSAGE(rules.weapons == content.weapons, "[pvp-rules-weapons]");
     CHECK_MESSAGE(rules.items == content.items, "[pvp-rules-items]");
     CHECK_MESSAGE(rules.stats == content.character->stats, "[pvp-rules-stats]");
     CHECK_MESSAGE(rules.slots == slots, "[pvp-rules-slots]");
-    CHECK_MESSAGE(rules.death == content.teams.front().multi.death, "[pvp-rules-death]");
+    CHECK_MESSAGE(rules.tables.death == MatchTables(content).death, "[pvp-rules-death]");
 }
 
 TEST_CASE("world: content whose item names a weapon not in the table, a slot kind the character lacks, or another item's id does not load") {
@@ -695,7 +695,7 @@ TEST_CASE("world: a shot deals the target's share of its character's health; the
     rig->stats.bodyPermille = 500;
     rig->stats.maximumHp = 80'000;
     content->character = rig;
-    content->teams.front().multi.death.respawnSeconds = 2.0;
+    content->rules.common.tables.death.respawnSeconds = 2.0;
     ItemMatch match(content);
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
     const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>);
