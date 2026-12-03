@@ -2,7 +2,9 @@
 
 任務卡「地圖與模式分開」，2026-12-03。這一階段只寫事前宣告，交使用者「動工前核准」；核准前不寫實作程式。作者 Opus 5.5／high。
 
-出處：HANDOFF `v8-arch-gyo2-map-is-map`（決定全文）、`v8-arch-gyo2-mode-config-u3`（「遊戲規則也不應該綁定地圖」）、`v8-arch-gyo2-map-scene-split`（Map／Scene 分層）、`v8-arch-gyo2-inventory-settlement`、`v8-arch-gyo2-save-loadout-c`／`-d`；`mode-config-declaration.zh-Hant.md`（#367）、`interact-door-declaration.zh-Hant.md`（#375）、`arena-rules-split-declaration.zh-Hant.md`（#379）、`games/object_fps_pvp/docs/game-flow-declaration.zh-Hant.md` 3.3、`rebuild-batch-plan.zh-Hant.md`〈遊戲流程規格帶出的功能〉。基底 gyo2 `a9b51a3b6`。
+**修訂 1（2026-12-03）**：照使用者同日的三個更正改寫（HANDOFF `v8-arch-gyo2-map-is-map` 第 (3)(4)(6) 點，gyo2 `43943029`、`a71f6a42`；主會話轉交）：(3) 單人只有生存、不可選，地圖不限；(4) 訓練圖「不存檔、無限重生」由誰帶未定，列成問題；(6) 一局的規則＝「單人／多人」×「生存／合作」兩軸的組合；另加使用者的要求「不要用臨時方案，得從底層開始處理」。修訂 0（`d8a654791`）的「單人房間加模式按鈕」「訓練寫成模式」「`sets` 留給規則那一側的組」都撤回。
+
+出處：HANDOFF `v8-arch-gyo2-map-is-map`（決定全文）、`-mode-config-u3`、`-map-scene-split`、`-inventory-settlement`、`-save-loadout-c`／`-d`、`-keep-seat-seconds-in-config`、`-safehouse-414-rev4-answers`、`-game-flow-spec-1202`；`mode-config-declaration.zh-Hant.md`（#367）、`interact-door-declaration.zh-Hant.md`（#375）、`arena-rules-split-declaration.zh-Hant.md`（#379）、`games/object_fps_pvp/docs/game-flow-declaration.zh-Hant.md` 3.3、`rebuild-batch-plan.zh-Hant.md`〈遊戲流程規格帶出的功能〉。基底 gyo2 `a71f6a42d`。
 
 ---
 
@@ -10,320 +12,339 @@
 
 ### 0.1 遊戲的例子（這張卡要的結果）
 
-小林開單人房間，選地圖 `pvp_training_v1`。
-
-- **改前**：模式固定是「核心 PvP」（已安裝清單第一個），進去後門、靶子、地上的槍都沒有；要看到它們，只能去多人大廳選「サンドボックス」。
-- **改後**：不管選哪個模式，進 `pvp_training_v1` 都有門、靶子、地上的槍——那是這張地圖本身。模式只改這一局的規則：選「訓練」，死了照樣重生、撤離時存檔不動；選「核心 PvP」，撤離時照核心 PvP 的規則寫回。單人房間和大廳一樣，可以切換模式。
-- 反過來，小林在「訓練」模式下進 `pvp_corners_v1`：那張圖沒有門和靶子，所以就沒有；「訓練」不會替它變出來。
+- **改前**：小林單人進 `pvp_training_v1`，模式是已安裝清單的第一個（`core_pvp`），門、靶子、地上的槍都沒有；要看到它們，得用 Match `--mode sandbox` 再 Client `--connect`，或從多人大廳選「サンドボックス」。
+- **改後**：小林單人進 `pvp_training_v1`——單人只有「生存」——門、靶子、地上的槍都在，因為那是這張地圖本身。多人大廳選「生存」進同一張圖，也一樣都在；之後有了「合作」，也一樣。小林進 `pvp_corners_v1`，那張圖沒有門和靶子，就沒有；任何規則都不會替它變出來或拿掉。
+- **一局的規則**＝兩個軸各給一份：「單人」（本機跑、存檔在本機、暫停時世界停）或「多人」（連 Match、斷線保留座位、暫停時世界不停），配上「生存」（能打傷任何人、各自出生）或「合作」（不能打傷隊友、同一個安全屋出生）。單人只有生存，所以有三種組合：單人＋生存、多人＋生存、多人＋合作。
 
 ### 0.2 已定的前提（這份宣告不推翻）
 
 | 前提 | 出處 |
 |---|---|
-| **地圖就是地圖；遊戲模式只改規則，不改地圖現狀。**地圖（場景檔）放的東西永遠照地圖生成，不看模式開不開組；模式檔只放規則（`movement`、`damage`、`death`、結算寫不寫回、重生等）。單人房間和大廳一樣可選模式。訓練「不存檔」寫成模式的規則 | `v8-arch-gyo2-map-is-map`（使用者，2026-12-03） |
-| 遊戲規則不綁定地圖；地圖適應規則，不由地圖決定規則 | `v8-arch-gyo2-mode-config-u3`（使用者，11-27） |
-| Map＝毛坯房；Scene＝裝修（門、箱子、NPC、可撿的東西），另一個配置檔；arena＝一個 map＋一個 scene | `v8-arch-gyo2-map-scene-split` |
-| 玩法組固定登記（R1）：component、`Replicate`、authority、System 在每個模式、每一端都登記；protocol hash 不隨模式變 | `mode-config-declaration.zh-Hant.md` 2.3（核准） |
-| 這局結果寫不寫回放在模式的規則表 `result`（C1）；訓練不寫回（D2，之後由 #414 T 的 `entry.carried:false` 改成「不讀不寫」，D13 B） | `-save-loadout-c`、`-save-loadout-d`、`-safehouse-414-rev4-answers` |
-| Engine 只給機制；Kernel 的職責是 ECS；ECS 相關以 Bevy 為主參考 | AGENTS §1、批次表〈每批的設計審查〉第 5 項 |
+| **地圖就是地圖；規則不改地圖現狀**：地圖（場景檔）放的東西永遠照地圖生成；規則（移動、傷害、死亡、結算寫不寫回、重生等）不讓地圖上的東西出現或消失 | `v8-arch-gyo2-map-is-map` (1)(2) |
+| **單人只有生存一種，不可選；地圖不限** | 同上 (3)（使用者原話「單人模式只有生存，但是不管你是什麼圖。」） |
+| **一局的規則＝「單人／多人」×「生存／合作（聯機）」兩軸的組合**，兩軸各自是一份規則 | 同上 (6)（原話「單人和多人規則不同，生存和聯機也是另一種規則，這個是一個組合。」「對，聯機就是合作」） |
+| 訓練圖「不存檔、無限重生」由誰帶未定，在本份列成問題 | 同上 (4) |
+| **從底層修，不用臨時方案**：不接受只改內容檔或排序（把 `sandbox` 排第一、`arenas` 改空、讓單人走 sandbox）；結構本身要改，該拿掉的拿掉，不在上面疊一層去繞 | 使用者 2026-12-03（原話「不要用臨時方案，得從底層開始處理。」，主會話轉交） |
+| 遊戲規則不綁定地圖；地圖適應規則，不由地圖決定規則；（模式，地圖）的組合「在策劃階段就應該決定，而不是在執行期判斷」 | `-mode-config-u3` |
+| Map＝毛坯房；Scene＝裝修；arena＝一個 map＋一個 scene | `-map-scene-split` |
+| 斷線保留座位的秒數 `hold_seconds` 是規則表的值、進 `rulesDigest`、程式碼沒有預設 | `-keep-seat-seconds-in-config`（A） |
+| 遠征（`expedition`）＝房間選的「完整地圖」：一條照順序的段，每段＝arena＋規則；規格的訓練圖是一段的遠征、不經安全屋 | #414 P2、`-map-chain-is-mission`；#421 E1（未合併） |
+| Engine 只給機制；ECS 相關以 Bevy 為主參考 | AGENTS §1、批次表〈每批的設計審查〉第 5 項 |
 
-### 0.3 推翻的已核准內容（使用者 12-03 已決定，本份只落實）
+### 0.3 推翻、刪除的既有東西
 
-| 位置 | 原文 | 改成 |
+| 位置 | 原本 | 改後 |
 |---|---|---|
-| `mode-config-declaration.zh-Hant.md:185` | 「模式沒開那個組時，資料照樣解析、不用」 | scene 的物件一律放（arena 的 `sets` 區塊本身已由 #379 拿掉） |
-| `mode-config-declaration.zh-Hant.md:266`（6「門」那一列） | 「不開：沒有門的實體、沒有 `DoorState` 的格子」 | 地圖有門就有門，和模式無關 |
-| `mode-config-declaration.zh-Hant.md:27`、`:229`（R1 的「component 只在開啟時放到實體上」） | 對 scene 物件的種類不再成立 | 只對「規則那一側的組」（第 2.3 節）成立 |
-| `interact-door-declaration.zh-Hant.md:190`（3.1「這一場有沒有門」＝規則）、`:200`、`:348`（5.4 `sceneDigest` 只算開著的組） | 模式決定門放不放；digest 只算開著的組 | 門照 scene 放；`sceneDigest` 收 scene 的全部物件 |
-| `games/object_fps_pvp/docs/scene-format.zh-Hant.md:33,51-52,58`（資料契約頁） | `set` 是「模式配置檔 `sets` 的組名」；只放、只比開著的組 | `set` 是物件的種類；全部放、全部比 |
-| 門卡第 6 步自定的 `"arenas": ["pvp_training_v1"]`（`assets/object_fps_pvp/modes/sandbox.json:15`） | sandbox 只玩一張圖（卡片自定、未經使用者） | 見決策點 Q2 |
-| `game-flow-declaration.zh-Hant.md` 3.3（修訂 8） | 單人房間的模式＝已安裝清單第一個，只顯示 | 單人房間可切換模式（第 4 節） |
+| `mode-config-declaration.zh-Hant.md:185`、`:266`；`:27`、`:229`（R1 的「component 只在組開著時放」） | 模式開組決定地圖物件放不放 | 地圖物件一律照 scene 放（使用者已推翻，本份落實） |
+| #367 的**玩法組機制整個**（`mode-config-declaration.zh-Hant.md` 2.3 R1 的「帶模式條件的 set」、2.4、6 的 `lag_compensation`／`limb_consequences` 掛法）：模式檔 `sets`、`GameplaySet::readMode`、`ActiveMode::on`／`SetsOn`、`GameplaySetOn`（`pvp.mode.<組>` 條件）、`pvp.<組>.fixed`／`.frame` 兩個 Kernel set、`needs` | 模式開關一組 System 與它在地圖上的物件 | **刪除**（第 3.4 節）。理由：出貨的使用者全是地圖物件；剩下的預定使用者（PV3、G6 的後果）到時候用規則表的值當條件（Kernel 已有的帶值條件），不需要一張開關表 |
+| `interact-door-declaration.zh-Hant.md:190`、`:200`、`:348`；`games/object_fps_pvp/docs/scene-format.zh-Hant.md:33,51-52,58` | 門放不放、`sceneDigest` 收哪些物件看模式 | 一律放、全部收 |
+| **一張模式清單**（`modes/modes.json`：`core_pvp`、`sandbox`；單人取第一個、多人在清單裡選） | 兩軸壓成一張清單 | 改成兩軸各自的資料（第 2 節）；`sandbox` 模式**刪除**（Q3） |
+| 模式檔的 `arenas`、`ModeContent::Plays`、`GameContent::Plays`、Match 的「模式不玩這張圖 → exit 2」 | 模式列能玩的地圖 | **刪除**（Q4 推薦） |
+| game-flow 3.3（修訂 8）「模式用已安裝模式清單的第一個」 | 單人模式＝清單第一個 | 單人＝生存（資料說哪個隊伍規則能單人玩，第 2.4 節） |
+| 修訂 0 本份的 Q1～Q4 與「單人房間加模式按鈕」 | — | 撤回 |
 
 ### 0.4 結論
 
-**前提：這是作者能處理的。**哪些東西屬於地圖、哪些屬於規則，是遊戲的資料契約與遊戲層的膠水；Engine 已經有要用的機制（Kernel 的 System、Query、帶值的 run condition；net 的 `Placed`），不新增機制。
+**前提：這是作者能處理的。**哪些東西屬於地圖、規則怎麼分軸、怎麼組合，是遊戲的資料契約與遊戲層的膠水；Engine 已經有要用的機制（Kernel 的 Query、帶值 run condition；net 的 `Placed`），不新增機制。
 
-1. **scene 物件的種類**（門、靶子、擺放點；之後的商人、倉庫、撤離點、怪物生成點）**和模式脫鉤**：每一端在 `Prepare` 照 scene 放全部物件；它們的 System 不帶模式條件，照 Query 有沒有東西做事（地圖沒有門，`OperateDoors` 就沒有門可轉）。
-2. **玩家的功能**（按 E 交互、撿地上的東西）也和模式脫鉤：它們作用在「世界裡有的東西」上，不只 scene 的物件（I4 的屍體、掉落物也是）。
-3. **模式檔只放規則**：`rules` 的規則表（`movement`、`damage`、`death`；#404 加 `result`、`seat`；#414 T 加 `entry`）；這次把「伸手多遠」從 `sets` 搬進新的規則表 `interaction`。出貨的兩個模式的 `sets` 都變空。`sets` 的機制留給「規則那一側的組」（例：PV3 的延遲補償）。
-4. **單人房間可切換模式**，和大廳同一個模式清單。
-5. **比對值**：`MatchInfo` 的欄位與 Codec 版本不變；`sceneDigest` 改成收 scene 的全部物件（不看模式），`rulesDigest` 的值因 `sets`／`interaction` 表而變。protocol hash 不變；consistency fingerprint 因拿掉模式條件而變（兩端同一個 build，照樣相同）。
+1. **地圖物件與規則脫鉤**：每一端在 `Prepare` 照 scene 放全部物件；它們的 System 不帶任何模式條件，照 Query 有沒有東西做事。玩家的功能（按 E、撿地上的東西）一律在。#367 的玩法組機制整個拿掉。
+2. **規則分三層、各一份資料**：共通規則（兩軸都不屬於：移動、墜落傷害、交互距離…）、**端軸**（單人／多人：`plays/solo.json`、`plays/multi.json`，多人那份放 `seat`）、**隊伍軸**（生存／合作：`teams/*.json`，現在只有 `survival`）。一局＝共通＋端＋隊伍，照固定順序組成；同一個規則種類只能出現在一層（第 2 節，Q1）。
+3. **訓練圖的「不存檔、無限重生」**：推薦由遠征的段帶（「場地規則」，Q2）；它不是第三個玩家可選的軸，是策劃期寫在遠征裡的組合。本卡只定格式與歸屬，實作落在 #421 T（它本來就要做訓練不存檔）。
+4. **畫面**：大廳選隊伍規則（現在只有「生存」）＋地圖；單人房間不選規則，固定顯示「生存」，地圖不限。
+5. **格式**：模式檔換成隊伍規則檔（新目錄、新欄位）；`MatchInfo` 的 `modeId` 改名 `teamId`、Codec 版本加一；`rulesDigest` 改成三層組成後的值；`sceneDigest` 收 scene 的全部物件；Go 房間服務的模式清單改讀隊伍規則清單（第 5 節）。
 
 ---
 
-## 1. 成熟方案：場景物件 vs 遊戲模式
+## 1. 成熟方案
 
 查證等級：**源碼**（本機 `~/Code/GitHome`，附檔名與行號）、**未確認**（憑記憶、本機沒有源碼）。
 
-### 1.1 Bevy（主參考，`bevy` 6a911653f）
+### 1.1 場景物件 vs 規則
 
-| 什麼 | 位置 | 看到的 |
+| 家 | 位置 | 看到的 |
 |---|---|---|
-| 把一份 scene 寫進 World | `crates/bevy_world_serialization/src/dynamic_world.rs:92-111` | `write_to_world_with` 對檔裡的**每一個**實體都生成、寫入它的 component；沒有「依某個模式或狀態挑幾個」的參數 |
-| 遊戲範例：關卡與狀態 | `examples/showcase/alien_cake_addict.rs:30`（`OnEnter(GameState::Playing)` 跑 `setup`）、`:40`（遊戲的 System 帶 `run_if(in_state(Playing))`）、`:124` 起（`setup` 生成整張棋盤，掛 `DespawnOnExit(Playing)`） | 狀態決定**什麼時候**生成、什麼時候清掉；關卡裡有什麼由 `setup`（關卡本身）決定，狀態不挑物件 |
-| 「有這種東西才跑」的條件 | `crates/bevy_ecs/src/schedule/condition.rs:1199-1201` `any_with_component<T>`：`!query.is_empty()` | 選用的條件；System 預設每次都跑，沒有東西時 Query 是空的 |
-| state 的條件 | `crates/bevy_state/src/condition.rs:103` `in_state` | 依狀態決定 System 跑不跑（規則／流程那一側） |
+| **Bevy**（主參考，`bevy` 6a911653f） | `crates/bevy_world_serialization/src/dynamic_world.rs:92-111` | scene 寫進 World：檔裡**每一個**實體都生成，沒有「依模式挑」的參數 |
+| | `examples/showcase/alien_cake_addict.rs:30,40,124` | `OnEnter(Playing)` 跑 `setup` 生成整張棋盤；狀態決定**什麼時候**生成與哪些 System 跑（`run_if(in_state(...))`），不挑關卡裡的物件 |
+| | `crates/bevy_ecs/src/schedule/condition.rs:1199-1201` `any_with_component` | 「有這種東西才跑」是選用的條件；System 預設每次都跑，空 Query 沒有工作 |
+| **Unity Entities**（`com.unity.entities` 4630ff5） | `Unity.Entities/SystemState.cs:666-700` `ShouldRunSystem` | `RequireForUpdate`／`[RequireMatchingQueriesForUpdate]`（`RequireMatchingQueriesForUpdateAttribute.cs:26`）時看 Query 有沒有東西；都沒有時一律跑（`:699`） |
+| | `Unity.Scenes/SceneSystem.cs:381`；`LoadParameters`（`:36-53`） | 載入 subscene＝它的全部實體；參數只有 `AutoLoad`、`Flags`、`Priority`，沒有模式 |
+| **Godot**（`godot` 94fc09c） | `scene/resources/packed_scene.cpp:222` `SceneState::instantiate` | 實例化場景＝建出全部節點；`scene/`、`core/` 沒有遊戲模式的型別 |
 
-Bevy 沒有「遊戲模式」的型別；模式是遊戲用 Resource 或 State 寫的規則。關卡（scene）照檔生成全部物件。
+共同點：**關卡照檔生成全部物件；規則管行為與流程**。GYO 照做。
 
-### 1.2 Unity Entities（`com.unity.entities` 4630ff5）
+### 1.2 「端」與「規則」是兩個軸
 
-| 什麼 | 位置 | 看到的 |
+| 家 | 位置 | 看到的 |
 |---|---|---|
-| System 跑不跑 | `Unity.Entities/SystemState.cs:666-700` `ShouldRunSystem` | 有 `RequireForUpdate` 時：要的 Query 都不空才跑；有 `[RequireMatchingQueriesForUpdate]`（`Unity.Entities/RequireMatchingQueriesForUpdateAttribute.cs:26`）時：至少一個 Query 有東西才跑；**都沒有時一律跑**（`:699`） |
-| 載入 subscene | `Unity.Scenes/SceneSystem.cs:381` `LoadSceneAsync(world, sceneReference, LoadParameters)`；`LoadParameters`（`:36-53`）只有 `AutoLoad`、`Flags`、`Priority` | 載入一個 subscene＝它烘焙出的全部實體；參數裡沒有「模式」 |
+| **lightyear**（`736e1695`） | `examples/common/src/cli.rs:309-365` `enum Mode { Client, P2P, Server, Separate, HostClient }`；`examples/fps/src/main.rs:43-57` 依 `cli.mode` 掛 client／server 的 plugin | 「這個程序是哪一端」由啟動方式決定，和遊戲規則（共用的 plugin）分開；同一套遊戲規則在每一種端都用 |
+| **Bevy** | `crates/bevy_state/src/state/computed_states.rs:68` `ComputedStates`；`examples/state/computed_states.rs:145-174`（`Tutorial` 由 `(TutorialState, InGame, Option<IsPaused>)` 算出） | 兩個獨立的狀態各自存在，需要「組合後的結果」時另算一個；組合不寫成一張攤平的列舉 |
+| **GYO 現況** | `games/object_fps_pvp/include/object_fps_pvp/world/PvpWorld.hpp:31` 三種端（Match、Client、Local）；`src/client/ClientWorld.cpp:2482-2484` 單人的暫停讓 `Solo` World 停（「a Match does not wait」） | 端軸的**行為**已經在程式裡（Local 沒有 net、暫停會停）；缺的是它的**規則值**（例：`seat`）沒有自己的家 |
+| **Unreal**（**未確認**，本機沒有源碼） | `ENetMode`（`NM_Standalone`、`NM_DedicatedServer`、`NM_ListenServer`、`NM_Client`）由啟動方式決定；`AGameModeBase` 是規則，只存在於伺服器（或單機），同一個 GameMode 類別在單機與伺服器都能用，需要時用 `GetNetMode()` 分支 | 端（NetMode）與規則（GameMode）是兩個軸 |
+| **Unreal／Lyra、TF2**（**未確認**） | `AWorldSettings` 可替這張地圖指定預設 GameMode；Lyra 的 `DefaultGameplayExperience`；TF2 用放在地圖裡的邏輯實體決定玩法 | **地圖決定規則**——和使用者的原則相反，不採用 |
+| **L4D**（**未確認**） | mission 檔列一條地圖鏈；同一張圖在戰役、對抗等「模式」下玩，模式是玩家在大廳選的 | 地圖鏈（≈ GYO 的遠征）與模式分開 |
 
-Unity 的做法：場景（subscene）裡有什麼就生成什麼；System 依「世界裡有沒有它要的東西」決定跑不跑（`RequireMatchingQueriesForUpdate`），或者乾脆一律跑。玩法的開關是另一回事（#367 1.2 記過的 `RequireForUpdate<某個 singleton>`）。
+共同點：**端（單機、伺服器、Client）由程式怎麼啟動決定，規則是另一份資料**；兩者需要組合時另算，不攤平成一張清單。GYO 的現行「一張模式清單」正是把兩軸攤平了。
 
-### 1.3 Godot（`godot` 94fc09c）
+### 1.3 和 Bevy 的接合點
 
-- `scene/resources/packed_scene.cpp:222` `SceneState::instantiate`：實例化一個 `.tscn` 就是建出它的全部節點。
-- `scene/`、`core/` 裡沒有遊戲模式的型別（`git grep -i "gamemode\|game_mode"` 沒有結果）：模式是遊戲腳本的事，場景照檔建。
-
-### 1.4 本機沒有源碼的（**未確認**，憑記憶）
-
-- **Unreal**：關卡的 Actor（門、拾取物）照關卡載入；`AGameModeBase` 管規則（出生、重生、計分）。但 `AWorldSettings` 可以替這張地圖指定預設 GameMode（`DefaultGameMode`），URL 的 `?game=` 可以覆寫——**地圖可以決定模式**，和使用者的原則相反。Lyra 的 `ALyraWorldSettings::DefaultGameplayExperience` 也是地圖指定 Experience。
-- **Source（TF2）**：模式由放在地圖裡的邏輯實體決定（例 `tf_logic_arena`）——同樣是地圖決定規則。
-- **DOOM 3**：實體的 spawnArgs 可以寫 `not_multiplayer` 之類，讓這個物件在某種遊戲類型下不生成——是**地圖上的物件自己**說何時出現，不是模式替地圖挑。
-- 這三家的取捨不採用：它們讓地圖與模式互相綁住；使用者的兩條原則（U3、12-03）都要求兩邊分開。
-
-### 1.5 共同點與 GYO 的取捨
-
-1. **關卡／場景照檔生成全部物件**（Bevy、Unity、Godot 源碼一致）；模式或狀態管的是規則與流程。GYO 照做：scene 的物件不看模式。
-2. **System 預設一律跑，空的 Query 就沒有工作**（Bevy、Unity 的預設）；「有這種東西才跑」是選用的條件（Bevy `any_with_component`、Unity `RequireMatchingQueriesForUpdate`）。GYO 照預設：scene 種類的 System 拿掉模式條件，不另加條件（第 2.4 節）。
-3. **和 Bevy 的接合點**：scene 的種類＝把 component 放上實體的資料（Bevy 的 scene／`DynamicWorld`，GYO 沒有 reflection，所以每個種類一個 reader，#375 1.4 已定）；模式＝Resource（`ActiveMode`）＋規則表，條件只留給規則那一側的組。沒有新的偏離。
+- scene 的種類＝把 component 放上實體的資料（Bevy 的 scene；GYO 沒有 reflection，每個種類一個 reader，#375 1.4 已定）。
+- 端軸＝程式的端種類（lightyear 的 `Mode`）加上它的規則值；隊伍軸＝一個 Resource；組合後的規則＝各規則表的 Resource（照 `ComputedStates` 的「組合另算」）。
+- 不再有「帶模式條件的 System set」。沒有新的偏離。
 
 ---
 
-## 2. 每個玩法組的分類
+## 2. 規則的兩軸與共通規則
 
-判準（使用者的原則）：**換一個模式，這東西還在不在地圖上？**在 → 地圖的內容（scene 的種類）。**換一張地圖，這條規則還是同一條嗎？**是 → 模式的規則。另一類是**玩家的功能**：作用在「世界裡有的東西」上，不屬於地圖、也不是一條可調的規則。
+### 2.1 判準
 
-### 2.1 現有的四個組（`games/object_fps_pvp/src/world/GameSets.cpp:12`）
+| 問 | 是 → |
+|---|---|
+| 換一個模式（任何軸），這東西還在不在地圖上？ | 在 → **地圖的內容**（scene 物件），不是規則 |
+| 單人與多人時這條規則不同嗎？ | 不同 → **端軸** |
+| 生存與合作時這條規則不同嗎？ | 不同 → **隊伍軸** |
+| 兩個都不是 | **共通規則**（遊戲本身的規則） |
+| 換一個「地方」（訓練場、安全屋、正式地圖）就不同 | **場地規則**（Q2；推薦由遠征的段帶） |
 
-| 組 | 現在有什麼 | 分類 | 理由 | 改成 |
-|---|---|---|---|---|
-| `doors` | scene 物件（`DoorShape`、`DoorState`）；`PoseDoors`、`OperateDoors`（`src/world/Doors.cpp:146-162`）；`needs: [interaction]` | **地圖的內容** | 門是裝修（`-map-scene-split`），換模式門還在 | 照 scene 放；System 拿掉模式條件 |
-| `targets` | scene 物件（`TargetShape`、`TargetState`）；`DamageTargets`、`ResetTargets`（`src/world/Targets.cpp:151-171`） | **地圖的內容** | 靶子是場上的物件（#372 O7：「靶子在 `pvp_arena` 的 scene」） | 同上 |
-| `pickups` | scene 的擺放點（`PickupPoint`、`PickupSlot`）＋`SpawnPickups`；地上的物品（`PoseGroundItems`）；撿起（`PickUpItems`）；模式設定 `reach`（`src/world/Pickups.cpp:228-241,298-327`） | **兩半**：擺放點＝**地圖的內容**；撿起與地上物品的姿勢＝**玩家的功能**；`reach`＝**規則** | 擺放點是地圖上的東西；但「撿地上的東西」對 I4 的屍體、掉落物（不是 scene 物件）也要能用；伸手多遠換地圖還是同一條 | 擺放點照 scene 放；`PoseGroundItems`、`PickUpItems` 拿掉模式條件（作用在全部 `OnGround` 的物品）；`reach` 搬進規則表 `interaction`（2.2） |
-| `interaction` | `Interactable`、`InteractionReach`、`InteractionRules`；`JudgeInteractions`；模式設定 `reach`（`src/world/Interaction.cpp:73-109`） | **玩家的功能**；`reach`＝**規則** | 按 E 是玩家的能力，對門、地上的物品、之後的商人與屍體都一樣；地圖沒有可交互的東西時它就沒有工作 | `JudgeInteractions` 拿掉模式條件；`reach` 搬進規則表 `interaction` |
+### 2.2 現有規則逐項歸屬
 
-`needs`（`include/object_fps_pvp/world/GameplaySets.hpp:71-73`，讀模式時檢查 `src/world/Modes.cpp:175-185`）：原本防「開了門卻沒開交互」。交互一律在，這個檢查沒有對象了——**拿掉**（「該不該存在」：不該）。
-
-### 2.2 `reach` 去哪：新的規則表 `interaction`
-
-- `rules/interaction_rules.json`：`{ "version": 1, "reach": 1.5, "ground_item_reach": 2.0 }`。`reach`＝`InteractionRules::reach` 的現值（1.5，`include/object_fps_pvp/world/Interaction.hpp:29-31`）；`ground_item_reach`＝sandbox 的 `pickups.reach`（2.0，`assets/object_fps_pvp/modes/sandbox.json:12`），沒有就是 `reach`（照 `PickupRules` 現在的語意，`include/object_fps_pvp/world/Pickups.hpp:71-75`）。
-- 兩個出貨模式的 `rules` 都列 `"interaction": "rules/interaction_rules.json"`（同值共用一個檔，照 `movement_rules.json` 的共用法）；進 `rulesDigest`（照其他規則表）。
-- 理由：和 #379 B（移動速度放模式的 `movement` 表，「這一場跑多快是模式的玩法」）同一個判準。別家把伸手距離放角色上（記憶、未確認），和 #379 B 的取捨相同，不另開決策點。
-- 門的 scene 資料可以帶自己的 `reach`（`InteractionReach`，#375）：那是「這扇門多遠能按」，地圖的內容，不動。
-
-### 2.3 規則那一側的組：`sets` 的機制留著
-
-模式檔的 `sets` 與 #367 的 R1（固定登記、帶模式條件的 Kernel set、`ActiveMode::on`）**留著**，給「一套規則要多跑幾個 System」的情況：已預定的使用者是 PV3 的 `lag_compensation`（`mode-config-declaration.zh-Hant.md:268`）與 G6 的 `limb_consequences`（`:267`）。改後出貨的兩個模式 `sets` 都是 `{}`。
-
-一個組**不能同時**有 scene 物件又受模式開關：`GameplaySet` 拆成兩張表（實作細節，第 6 節第 1 步）：
-
-| 表 | 每一列 | 跟不跟模式 |
+| 規則（現在在哪） | 歸屬 | 理由 |
 |---|---|---|
-| scene 的種類（`SceneKind`） | 名字（scene 檔 `objects[].set` 的值）、登記函式、`readScene` | 不跟：物件照 scene 放、System 不帶模式條件 |
-| 規則的組（`GameplaySet`） | 名字（模式檔 `sets` 的鍵）、登記函式、`readMode` | 跟：照 R1 |
+| `movement`（`rules/movement_rules.json`，模式的 `rules`） | **共通** | 走多快、跳多高，單人多人、生存合作都一樣 |
+| `damage` 的墜落傷害（`rules/damage_rules.json`） | **共通** | 同上 |
+| 友傷（還沒有，#414 S1 預定加在 `damage`） | **隊伍軸** | 規格：生存與合作的差別之一是能不能打傷隊友 |
+| 安全屋「不受傷」（還沒有，#414 S1） | **場地規則**（Q2） | 是「這個地方」的規則，不分軸 |
+| `death`（`rules/death_rules.json`：3 秒後重生） | **共通**；訓練的「無限重生」與正式地圖的「死了就結算」是**場地規則**（Q2） | 單人多人、生存合作的死亡處理相同；不同的是地方 |
+| 伸手距離（模式 `sets.interaction.reach`、`sets.pickups.reach`） | **共通**（新表 `interaction`） | 按 E 能伸多遠，各軸都一樣（照 #379 B 的判準放規則表） |
+| `seat`（斷線保留座位，#404 加在模式的 `rules`） | **端軸：多人** | 單人沒有連線、沒有座位 |
+| 結算：**寫在哪**（單人寫本機存檔；多人上繳給 Match、Match 回 `CarriedOut`，#404） | **端軸**（程式的行為，不是值） | 單人與多人的存檔流程不同 |
+| 結算：**寫不寫回**（`result.write_back`，#404 C1 放模式） | **場地規則**（Q2） | 訓練場不寫、正式地圖寫；和單人多人、生存合作無關 |
+| 結算：**撤離後去哪**（`result.after_extract`，#414 S2：合作等、生存走） | **隊伍軸** | 規格的生存／合作差別 |
+| 進場收不收「身上」（`entry.carried`，#414 T） | **場地規則**（Q2） | 安全屋與訓練場不收、正式地圖收 |
+| 從同一個安全屋出生（規格） | **隊伍軸** | 規格的生存／合作差別 |
+| 暫停時世界停不停（`ClientWorld.cpp:2484`） | **端軸**（程式的行為） | 已在程式裡，不需要資料 |
+| 自動重連、上繳重送、net 秒數（`client.json`、`match.json`） | 不是規則（端的運作參數，`-keep-seat-seconds-in-config`） | 照舊 |
 
-scene 檔的欄位名 `set` 不改（資料格式不變、檔不用重寫）；資料契約頁把它的意思寫成「物件的種類」。
+### 2.3 資料放哪、怎麼組合（Q1 推薦 A）
 
-### 2.4 System 跟著「地圖上有沒有這種物件」跑：不加條件
+```
+assets/object_fps_pvp/
+├── rules/rules.json          共通規則：{ version, rules: { movement, damage, death, interaction } }
+├── plays/solo.json           端軸「單人」：{ version, rules: {} }
+├── plays/multi.json          端軸「多人」：{ version, rules: { seat } }（seat 由 #404 帶進來）
+├── teams/teams.json          隊伍軸的安裝清單（照 maps/arenas.json；第一個是大廳的預設）
+├── teams/survival.json       { version, id: "survival", name: "生存", solo: true, rules: {} }
+└── （之後）teams/coop.json   { …, id: "coop", name: "合作", solo: false, rules: { 友傷、after_extract… } }
+```
+
+- **組合**：一局的規則表＝共通 ∪ 端（單人或多人，由這個 World 的端決定，不是選的）∪ 隊伍（房間選的；單人＝`solo: true` 的那一個）∪ 場地（Q2）。**同一個種類只能出現在一層**：讀檔時兩層都列同一個種類就是讀取失敗（說哪兩層）。不做「後面的蓋前面」：哪一層擁有哪個種類一眼就看得出來，也不會有「這局的移動速度到底是哪一份」的問題。
+- **為什麼端軸也是資料檔、不只是程式**：它的行為（暫停、存檔流程）在程式裡，但它有自己的規則值（`seat.hold_seconds`，使用者定的「給作者設定、進 `rulesDigest`」）；放在隊伍軸會讓「生存」帶一個單人用不到的值。
+- **單人只有生存怎麼寫成資料**：隊伍規則檔的 `solo`（單人能不能玩這個隊伍規則）。單人房間用 `solo: true` 的那一個；出貨只有 `survival` 是。讀取時：`solo: true` 的不是剛好一個 → 讀取失敗（使用者定「單人只有生存」：一個，不是選）。合作 `solo: false`。
+- **程式的型別**：`ModeContent` 拆成 `TeamRules`（隊伍軸）與 `PlayRules`（端軸）；`CommonRules`；組合後的 `RoundRules`（每種規則表一個欄位，`GameRulesOf` 由它組 `GameRules`）。
+
+### 2.4 現行程式裡的「模式」要改的地方（全列）
+
+| 現在 | 改後 |
+|---|---|
+| `include/object_fps_pvp/world/Modes.hpp`、`src/world/Modes.cpp`（`ModeFile`、`ModeContent`、`LoadModes`、`RulesDigest`、`Plays`） | 拆成 `Rules`（共通）、`Plays`（端）、`Teams`（隊伍）三個讀檔；`Plays()` 刪除 |
+| `world::WorldOptions::mode`（模式的 index） | `team`（隊伍規則的 index）；端由 `WorldOptions` 既有的端種類決定 |
+| `ActiveMode`（`id`、`rulesDigest`、`on`） | 刪除 `on`；改名 `ActiveRules`（`teamId`、`rulesDigest`），不是決策資料 |
+| `GameContent::modes`、`FindMode`、`Plays`、`SceneDigest(mode, arena)`、`GameRulesOf(content, mode, arena)` | `teams`、`FindTeam`；`Plays` 刪除；`SceneDigest(arena)`；`GameRulesOf(content, end, team, arena)` |
+| `ModeChoice`（`id`、`name`、`maps`）、`ModeText` | `TeamChoice`（`id`、`name`）；地圖清單不再依模式（全部） |
+| Match `--mode ID`（`src/match_main.cpp`） | `--team ID`；沒有就用 `teams.json` 的第一個；「這個模式不玩這張圖」的 exit 2 刪除 |
+| `ScreenChange::mode` | `team` |
+| `SoloScreen.cpp:113-130`（`modes.front()`、「モード: …（固定）」） | `solo: true` 的隊伍規則；顯示「ルール: 生存」 |
+
+---
+
+## 3. 地圖物件與模式脫鉤
+
+### 3.1 現有四個玩法組的分類（`src/world/GameSets.cpp:12`）
+
+| 組 | 現在有什麼 | 分類 | 改成 |
+|---|---|---|---|
+| `doors` | scene 物件（`DoorShape`、`DoorState`）；`PoseDoors`、`OperateDoors`（`src/world/Doors.cpp:146-162`） | **地圖的內容** | scene 的種類；System 不帶條件 |
+| `targets` | scene 物件（`TargetShape`、`TargetState`）；`DamageTargets`、`ResetTargets`（`src/world/Targets.cpp:151-171`） | **地圖的內容** | 同上 |
+| `pickups` | 擺放點（`PickupPoint`、`PickupSlot`、`SpawnPickups`）；地上物品的姿勢（`PoseGroundItems`）；撿起（`PickUpItems`）；`reach`（`src/world/Pickups.cpp:228-241,298-327`） | 擺放點＝**地圖的內容**；撿起與地上物品＝**玩家的功能**（I4 的屍體、掉落物也要能撿）；`reach`＝**共通規則** | 擺放點是 scene 的種類；`PoseGroundItems`、`PickUpItems` 一律登記、不帶條件；`reach` 進 `interaction` 表 |
+| `interaction` | `Interactable`、`InteractionReach`、`InteractionRules`；`JudgeInteractions`（`src/world/Interaction.cpp:73-109`） | **玩家的功能**；`reach`＝**共通規則** | 一律登記、不帶條件；`reach` 進 `interaction` 表 |
+
+新的規則表 `rules/interaction_rules.json`：`{ "version": 1, "reach": 1.5, "ground_item_reach": 2.0 }`（現值：`InteractionRules::reach` 1.5，`include/object_fps_pvp/world/Interaction.hpp:29-31`；sandbox 的 `pickups.reach` 2.0，`assets/object_fps_pvp/modes/sandbox.json:12`）。門自己的 `reach`（scene 資料、`InteractionReach`）是地圖的內容，不動。
+
+### 3.2 scene 的種類
+
+- `GameplaySet` 換成 `SceneKind`：名字（scene 檔 `objects[].set` 的值）、登記函式、`readScene`。表是遊戲程式的一張固定表（`GameSets()` 改名 `SceneKinds()`），登記一律做（和現在一樣固定登記，protocol hash 不變）。
+- `PutScene(scene, world)`、`SceneDigest(scene, kinds)`：不收 `SetsOn`（`src/world/Scene.cpp:60-66,78-81` 的 `on.Has` 篩選刪除）。
+- scene 檔的欄位名 `set` 不改（檔不用重寫）；資料契約頁把意思寫成「物件的種類」。這是名字的取捨：改成 `kind` 要改三份出貨 scene 與所有測試的 scene，換來的是名字更準；**卡片判不改**，要改就說。
+
+### 3.3 System 跟著「地圖上有沒有這種物件」跑：不加條件
 
 | | 做法 | 判定 |
 |---|---|---|
-| (S1) | **拿掉模式條件，不加別的條件**：System 每步都跑，Query 空就沒有工作 | **採用**。Bevy、Unity 的預設（1.5 第 2 點）；「跟著有沒有物件」由 Query 本身表達，不必再說一次 |
-| (S2) | Kernel 加 `AnyWith<T>` 條件（Bevy `any_with_component`、Unity `RequireMatchingQueriesForUpdate`） | 不採：Engine 的新公開介面，現在沒有量到空 Query 的代價；GYO 的條件能不能收唯讀 Query **未確認** |
-| (S3) | 遊戲層放一個「這一場放了哪些種類」的 Resource，條件讀它 | 不採：同一件事記兩次（Query 已經知道） |
+| (S1) | **不帶任何條件**：每步都跑，Query 空就沒有工作 | **採用**：Bevy、Unity 的預設（1.1）；「跟著有沒有物件」由 Query 本身表達 |
+| (S2) | Kernel 加 `AnyWith<T>`（Bevy `any_with_component`） | 不採：Engine 的新公開介面，沒有量到空 Query 的代價；GYO 的條件能不能收唯讀 Query **未確認** |
+| (S3) | 遊戲層記「這一場放了哪些種類」的 Resource，條件讀它 | 不採：同一件事記兩次 |
 
-代價：沒有門的地圖上，`PoseDoors` 等每步多跑一次空的 Query（約 8 個 System）。核心 PvP 的權威 digest 不受影響（沒有物件就沒有格子）；S5 不重量（讀圖與建牆的程式不改）。
+代價：沒有門的地圖上每步多跑約 8 個空 Query 的 System（門 2、靶子 2、撿起 3、交互 1）。
 
-### 2.5 之後的種類（照同一個判準，先寫下來，各批照做）
+### 3.4 #367 玩法組機制的刪除
 
-| 種類 | 出處 | 分類 | 對那一批的影響 |
-|---|---|---|---|
-| `merchants`（商人） | #411、#414 5.2 | 地圖的內容（安全屋 scene 的 NPC） | #411 H1「安全屋模式開它」改成「安全屋的 scene 有它就有」 |
-| `stash`、`deploy`（倉庫箱、出發的門） | #414 6.1、6.2 | 地圖的內容 | #414 例 `modes/safehouse.json` 的 `sets`（`research/safehouse-prep-phase-research.zh-Hant.md:313`）拿掉；安全屋模式只留規則（不受傷、`entry`） |
-| `extracts`（撤離點） | #414 6.4（`:366`） | 地圖的內容；走到之後怎麼辦（`result.after_extract`）是規則 | #414 第 366 行「模式開了那個玩法組，scene 裡那一組的物件才放」改掉 |
-| `monsters` 的生成點 | #412 2.4 | **決策點 Q4** | #412 2.4「開關」那一列 |
-| 戰利品點 | #412 P13、統合宣告 S8 | 地圖的內容（和擺放點同一路） | — |
-| `lag_compensation`、`limb_consequences` | #367 6 | 規則的組（2.3） | 不變 |
+刪除：模式檔的 `sets`；`GameplaySet::readMode`、`SetReader`、`SetData`、`SetBlocks`、`ReadSetBlocks`（`include/object_fps_pvp/world/GameplaySets.hpp:37-47,115-122`）；`SetsOn`、`ActiveMode::on`（`:99-112`）；`GameplaySetOn`、`GameplaySetFixed`／`GameplaySetFrame` 與兩個 Kernel set（`:80-82,124-125`）；`needs`（`:71-73`）與它的讀檔檢查（`src/world/Modes.cpp:175-185`）；`GameplaySetSystem` 換成不帶 set 的 `SceneKindSystem`（只留 schedule、stage、after、authority）。
 
----
+**保留**：Kernel 的帶值 run condition（`Condition<&Fn>(name, value)`、`ResourceEquals` 等，#367 第 12 節，Engine 的機制，有 Kernel 自己的測試）。
 
-## 3. 模式檔：只放規則
+**之後要「這套規則多跑幾個 System」的批怎麼做**（PV3 延遲補償、G6 的部位後果）：規則表帶它的設定（例：`lag_compensation: { max_rewind_ms }`），System 用 Kernel 的帶值條件讀那張表的 Resource（`ResourceExists<LagCompensationRules>`）。這是 Bevy 的 `run_if(resource_exists::<T>)` 的寫法；不需要模式層的開關表。各批照自己的宣告做。
 
-### 3.1 改後的兩個出貨模式
-
-`modes/core_pvp.json`：`rules` 加 `interaction`；`sets` `{}`；`arenas` 照 Q2。
-
-訓練模式（現 `modes/sandbox.json`，名字照 Q1）：
-
-```json
-{
-  "version": 1,
-  "id": "training",
-  "name": "訓練",
-  "rules": {
-    "movement": "rules/movement_rules.json",
-    "damage": "rules/damage_rules.json",
-    "death": "rules/death_rules.json",
-    "interaction": "rules/interaction_rules.json"
-  },
-  "sets": {}
-}
-```
-
-- 「不存檔」：#404 合併時在這裡加 `"result": "rules/result_no_write_back.json"`（D2）；#414 T 再換成 `entry`（`carried: false`，D13 B）。**本卡不做**：`result` 的種類還不在 gyo2（#404 未合併），本卡不搶 #404 的範圍（第 5 節）。
-- 「無限重生」：現在兩個模式的 `death` 都是 3 秒後重生（`rules/death_rules.json`），已經是無限重生；不改。
-- 「靶子、地上槍彈」：是 `pvp_training_v1` 這張**地圖**的內容，不寫在模式裡。
-- 「不經安全屋」：是遠征（#414／#421 E1）的形狀，不寫在模式裡。
-
-### 3.2 `arenas` 欄位：決策點 Q2
-
-現在：`ModeContent::Plays`（`src/world/Modes.cpp:89-90`）＝`arenas` 空或包含那張圖；大廳、單人房的地圖清單照它（#367 11.2「`ModeChoice::maps`」）；Match 選錯以 exit 2 拒絕（U3 (a)）；#421 E1 的 `Offers`（模式能選哪些遠征）也照它。三個選項與推薦見第 7 節 Q2。
+**測試**：`tests/object_fps_pvp/world/GameplaySetTests.cpp` 的 probe 組與 `[pvp-set-off-*]`、`[pvp-set-on-*]` 驗的是被刪除的機制，**整檔刪除**；「關著的東西不跑、不同步」改由規則表的條件在各批自己測。突變 `mode-config` 那一組裡 find 落在刪除範圍的，一併刪除並在 dev_log 列出（改判定的檢證，6.2）。
 
 ---
 
-## 4. 單人房間可選模式（game-flow 3.3 修訂 9）
+## 4. 訓練圖的「不存檔、無限重生」由誰帶（Q2）
 
-- **現在**：`SoloScreen.cpp:113-130`：`SoloRoomState state{modes.front(), 0}`，模式那一行顯示「モード: …（固定）」；按鈕是「開始」「マップ」「戻る」（game-flow 3.3 修訂 6）。
-- **改後**：單人房間多一個「モード」按鈕（`pvp.mode`，和大廳同一個動作 id，`LobbyScreen.cpp:104-106`）：在已安裝的模式之間切換；切換後地圖清單換成那個模式能玩的（照 Q2），選中的地圖若還在就留著，不在就回第一個。「開始」→ `ScreenChange{SoloGame, map, mode}`（欄位已有）。loading 的「中止」回單人房間時帶回模式與地圖（現在只帶地圖）。
-- **game-flow 宣告 3.3 的文字**（修訂 9）：「~~模式用已安裝模式清單的第一個（只顯示它的名字）~~（修訂 9）模式和大廳一樣可切換（已安裝的模式清單）」；按鈕列加「モード」。
-- 預設：清單第一個（`core_pvp`），和現在相同；所以沒有切換時的行為不變。
-- **和 #421 E1 的關係**：E1 把單人房的地圖清單改成遠征（`ExpeditionChoice`）、模式那一行照「段自帶模式時怎麼顯示」交 S1 定。本卡若先合，E1 合併時把「模式」按鈕接到它的遠征清單上（`Offers(mode, expedition)`）；E1 若先合，本卡照 E1 的形狀加按鈕。第 5 節。
+規格的訓練圖（批次表〈遊戲流程規格帶出的功能〉）：不存檔、靶子、地上槍彈、無限重生、不經安全屋。其中**靶子、地上槍彈**是 `pvp_training_v1` 這張地圖的內容（第 3 節）；**不經安全屋**是遠征的形狀（一段，#414）；剩下**不存檔、無限重生**要有一個家。選項與推薦見第 7 節 Q2。這裡寫推薦的 (B) 長什麼樣：
+
+- 遠征的段：`{ "arena": "pvp_training_v1", "stage": "training" }`——#421 E1 的段是 `{arena, mode}`，`mode` 是模式 id 或 `room`；改成 **`stage`（場地規則）**，房間選的隊伍規則一律套用（不再有 `room` 這個值，也不再有「段固定模式」：段固定的是場地，不是隊伍）。
+- 場地規則檔 `stages/<id>.json`：`{ version, id, rules: { … } }`，種類是「換一個地方就不同」的那幾種：`result`（寫不寫回）、`entry`（收不收「身上」）、`death`（訓練＝重生、正式地圖＝結算）、安全屋的不受傷。共通規則裡的同種類就要拿掉（同一種類只能在一層，2.3）。
+- 出貨：`stages/training.json`（`entry.carried: false`、`death` 重生）給 `pvp_training_v1` 那個遠征；其他五張圖的一段遠征用 `stages/field.json`（現在的行為：寫回、重生）；安全屋（#421 S1）用 `stages/safehouse.json`。
+- **實作不在本卡**：#421 T（`v8-product-training-no-save`）本來就要加 `entry` 並讓訓練圖不讀不寫；Q2 選 (B) 時，T 把它寫在 `stages/training.json`，不寫在模式。本卡只在第 2.2 節把歸屬定下、在 #421 的牽動裡寫明。
+- 為什麼不是第三個「軸」：玩家不選它，房間選的是遠征（「完整地圖」），場地規則是策劃期寫在遠征裡的（U3「在策劃階段就應該決定」）。
 
 ---
 
-## 5. 牽動清單：進行中的 PR／卡
+## 5. 會刪除、會改格式的東西（全列）
 
-查的時間：2026-12-03，`gh pr list --base gyo2`。
-
-| PR／卡 | 狀態 | 碰到的地方 | 衝突？ | 誰先合、怎麼接 |
-|---|---|---|---|---|
-| **#404 存檔批**（`claude/gyo2-save-loadout`，head `2d1fcc619`） | draft；等 Linux 的 K5 | `result` 規則表（`core_pvp` 寫回、`sandbox` 不寫回，宣告 6.5）；`seat` 表；兩個模式檔的 `rules`；宣告 C1 的已知取捨 (2)「`core_pvp` 包含訓練圖」；`match_main.cpp` | **檔重疊**：`modes/*.json` 的 `rules`（各加一行，不同鍵）；若 Q1 改名，#404 的 `sandbox` 要跟著改成新 id（模式檔名、測試裡的 `FindMode("sandbox")`、宣告文字）。**設計不衝突**：C1／D2 已經把「不寫回」放在模式，正是本卡的原則。C1 的取捨 (2) 在本卡變得更明顯（Q3） | **本卡先合**（批次表把本卡排在訓練圖的最前面）。#404 合併時 merge gyo2、照 Q1 的 id 改名；本卡不動 `result`／`seat` |
-| **#421 安全屋第一期**（`claude/gyo2-safehouse-phase1-e785a1`） | draft；E1 完成，T 等 #404 | E1：`Plays`→`Offers`、`ModeChoice::maps`→`expeditions`、`SoloScreen.cpp`、`LobbyScreen.cpp`、`match_main.cpp`；T：訓練的 `entry`；S1：安全屋模式與 scene 組（`merchants`、`stash`、`deploy`） | **檔重疊**：`SoloScreen.cpp`（本卡加模式按鈕、E1 改地圖清單）、`Modes.cpp`（`Plays`）、`GameplaySets`／`GameSets.cpp`（S1 要加種類）。**設計**：S1 的 scene 組照本卡的「scene 的種類」表加，不進模式的 `sets`；安全屋模式只放規則；T 的「訓練圖的模式填 `carried:false`」改成「訓練模式填」——意思相同，訓練＝模式。Q2 選 B 時 `Offers` 簡化（`room` 段一律可選，只剩固定段要檢查遠征本身） | **本卡先合**；#421 E1 已完成、在等 #404，合併時 merge gyo2 處理重疊（按鈕接到遠征清單；種類放 `SceneKind` 表）。本卡不改 E1 的檔以外的部分 |
-| **#414 安全屋研究**（`claude/gyo2-safehouse-research-3e0811`） | draft（研究，第一期已核准） | `:313` 安全屋模式的 `sets`；`:366` 撤離點「模式開組才放」；`:17`「小林在房間選『訓練圖』」（遠征的名字） | **文字衝突**：`:313`、`:366` 照本卡改；`:17` 的「訓練圖」是遠征，不衝突（訓練模式＋任一遠征也成立） | 研究不再改版；改寫的地方由 #421 S1 開工時照本卡做，記在 #421 的宣告 |
-| **#413 背包 I4 統合**（`claude/gyo2-inventory-i4-545dab`） | draft（宣告，Q1～Q3 已定，動工前核准未給） | Q3：`sandbox` 模式死亡留屍體（`death` 表）；例子「（sandbox 模式）A 撿到一個背包」 | **不衝突**：Q3 是規則、本來就放模式的 `death` 表；例子裡的背包是地上的物品，改後在任何模式的那張圖都撿得到。**改名**：Q1 選 A 時 `sandbox`→`training` | 本卡先合；I4 開工時照新 id |
-| **#415 I4-net**（`claude/gyo2-i4-net-c875df`） | draft（宣告） | 追隨實體的隱藏、新實體的上限（net） | **不衝突**（宣告沒提模式、玩法組、scene） | 無先後 |
-| **#411 商人**（`claude/gyo2-merchant`） | draft（宣告） | H1：「scene 有 `merchants` 組…安全屋模式開它」；H2 | **文字衝突**：H1 的「安全屋模式開它」改成「scene 有它就放」；`merchants` 是 scene 的種類，不進模式的 `sets`。程式還沒寫 | 本卡先合；商人卡開工時照 2.3 的表 |
-| **#412 怪物研究**（`claude/gyo2-monster-ai-research-010289`） | draft（研究，U1～U6 已定） | 2.4「開關：模式沒列 `monsters` 就不生成」；「刷新、波次在模式的 `sets.monsters`」；P4；U1 (A)「模式只帶整體規則」 | **2.4「開關」那一列和原則衝突**（模式讓地圖上的怪物出現或消失）——決策點 Q4。U1 (A) 不衝突（部位規則跟種類、模式只帶整體規則，正是「模式只放規則」）。刷新、波次是規則，留在模式（Q4 選 A 時寫成規則表 `monsters`，不是 `sets`） | 怪物線排在正式地圖那一期；M1 開卡時照 Q4 |
-| **#384 換槍**（`claude/gyo2-weapon-switch`） | draft（實作，L1 待合併前核准） | 不設玩法組（`-review-2b`）；AK 擺放點在 `scenes/pvp_arena.json`；測試對兩個出貨模式各跑一次 | **不衝突**：換槍本來就不跟模式。測試用 `FindMode("sandbox")` 的地方照 Q1 改名；改後 `core_pvp` 也撿得到 AK，換槍的測試照樣成立（它不依賴裝備從哪裡來） | 誰先合都可以；後合的 merge 時改 id |
-| **#397 素手**（`claude/gyo2-unarmed-punch`） | draft（宣告） | 沒提模式、玩法組（`grep` 沒有 `sandbox`／`sets`） | 不衝突 | — |
-
-### 5.1 比對值與 `MatchInfo`
-
-| 值 | 改不改格式 | 值的變化 |
+| 東西 | 刪除／改格式 | 內容 |
 |---|---|---|
-| `MatchInfo` 的欄位、`MatchInfoCodec` 的版本 | **不改** | — |
-| `sceneDigest` | 不改格式（u64）；**語意改**：`GameContent::SceneDigest(mode, arena)` → `SceneDigest(arena)`，收 scene 的全部物件（`src/world/Scene.cpp:60-66` 拿掉 `on.Has` 的篩選） | `core_pvp` 在 `pvp_training_v1`：從空集合的值變成含門、靶子、擺放點；其他沒有 scene 的圖不變 |
-| `rulesDigest` | 不改 | 兩個模式都變：`rules` 多 `interaction` 表；sandbox 的 `sets` 變空、`arenas` 照 Q2 |
-| `arenaDigest`、`wallsDigest`、`characterDigest` | 不改 | 不變 |
-| protocol hash | 不改 | 不變（登記固定，R1；種類表與規則組表的順序照現在的組表順序） |
-| consistency fingerprint | — | 變：scene 種類與玩家功能的 System 拿掉 `pvp.mode.<組>` 條件與所屬的帶條件 set（兩端同一個 build，照樣相同） |
-| `MismatchKind`、比對順序 | 不改 | `Scene` 不一致現在對所有模式都會發生（同一張圖兩端 scene 不同時） |
-
-### 5.2 依賴舊行為的測試（改判定，第 6.2 節列檢證）
-
-| 測試 | 舊判定 | 為什麼要改 |
-|---|---|---|
-| `tests/object_fps_pvp/world/DoorTests.cpp:167` `[pvp-interact-off]` | 核心 PvP 沒有門的實體 | 被推翻的行為本身（0.3） |
-| `tests/object_fps_pvp/world/InteractionTests.cpp:187-213` `[pvp-interact-off]` | 核心 PvP 按 E 不產生 `Interacted`、沒有 `InteractionRules` | 同上：交互改成玩家的功能 |
-| `SceneTests.cpp:95-101` 一帶、`[pvp-scene-digest]` | 沒開的組的物件不進 `sceneDigest` | 0.3：`sceneDigest` 收全部物件 |
-| `ModeTests.cpp`、`GameplaySetTests.cpp` 中用 `needs` 或「scene 組受模式開關」的案 | `needs` 的錯誤；組關著時 scene 物件不放 | 2.1 拿掉 `needs`；2.3 拆表 |
-| 核心 PvP 腳本 `tests/object_fps_pvp/script/CorePvpScript.cpp:395,591,604,708`（`arena = 0`＝`pvp_training_v1`、模式＝預設 `core_pvp`） | A/B 的基準：這張圖在核心 PvP 下沒有門、靶子、擺放點 | 改後這張圖在核心 PvP 下有它們——權威 digest **照設計會變**（6.2） |
+| `assets/object_fps_pvp/modes/`（`modes.json`、`core_pvp.json`、`sandbox.json`） | **刪除** | 換成 `rules/rules.json`、`plays/solo.json`、`plays/multi.json`、`teams/teams.json`、`teams/survival.json`（2.3） |
+| `rules/interaction_rules.json` | **新增** | 3.1 |
+| 模式檔的 `sets`、`arenas` 欄位 | **刪除** | 隊伍規則檔沒有這兩欄 |
+| `asset_catalog.json` 的 `mode.core_pvp`、`mode.sandbox` | 改 | `team.survival`、`play.solo`、`play.multi`、`rules.common`（照現有命名） |
+| scene 檔（`scenes/*.json`） | **格式不變**；語意改（`set`＝物件的種類、全部放） | 資料契約頁 `scene-format.zh-Hant.md` 改寫第 33、51-52、58 行 |
+| `MatchInfo` | **改格式**：`modeId` → `teamId`；`MatchInfoCodec` 版本加一 | 欄位的意思變了（隊伍規則，不是一張攤平清單的項目），改名讓舊 Client 不會把它讀成模式。端軸不進 `MatchInfo`：Match 與 Client 都是多人，單人（Local）沒有 `MatchInfo` |
+| `rulesDigest` | 值的組成改 | 共通＋端（多人）＋隊伍（＋場地，Q2 (B) 由 #421 T 加）組成後的每張規則表；不再含 `sets`、`arenas`。Client 與 Match 都用「多人」端算，兩端相同 |
+| `sceneDigest` | 值的組成改 | scene 的全部物件（不看模式） |
+| `arenaDigest`、`wallsDigest`、`characterDigest` | 不變 | — |
+| `MismatchKind::Mode` | 改名 `Team` | 原因字串照改 |
+| protocol hash | 變（`MatchInfoCodec` 版本） | — |
+| consistency fingerprint | 變（拿掉 `pvp.mode.*` 條件與帶條件的 set） | 兩端同一個 build，照樣相同 |
+| Go 房間服務（`games/object_fps_pvp/services/rooms/rooms.go:44-47,73,109,242-264`、`cmd/services/main.go` 讀 `modes/modes.json`） | **改格式**：房間的 `mode` → `team`，清單改讀 `teams/teams.json`；`unknown_mode` → `unknown_team` | Gateway 外部協議的房間欄位名變 |
+| Go matches 服務（`services/matches/local.go`） | 改：帶 `--team` | — |
+| 大廳（`LobbyScreen.cpp`：`pvp.mode` 動作、「モード: …」） | 改 | 「ルール」切換隊伍規則（出貨只有「生存」）；地圖清單不再依模式 |
+| 單人房間（`SoloScreen.cpp`） | 改 | 固定 `solo: true` 的隊伍規則、顯示「ルール: 生存」；地圖照全部（現在 `core_pvp` 的 `arenas` 空，所以單人本來就是全部地圖，這點不變） |
+| 房間畫面（`GatewayScreen.cpp` 的 `ModeText`、`GameOf`） | 改 | `TeamText` |
+| game-flow 宣告 3.3、3.4 | 改（修訂 9） | 單人＝生存、地圖不限；大廳選隊伍規則 |
 
 ---
 
 ## 6. 批次
 
-**一條線、一個 PR**（這份宣告的 draft PR 接著放實作）。上段：資料格式（模式檔、scene 的語意、`sceneDigest`／`rulesDigest` 的內容）＋推翻已核准決定。
+**一條線、一個 PR**（這份宣告的 draft PR #422 接著放實作）。全程上段：資料格式（規則檔的結構、`MatchInfo`）、交換（`MatchInfoCodec`、Gateway 房間欄位）、推翻已核准的 #367／#375 決定。
 
 ```
 v8-arch-gyo2-map-is-map（一個 PR，開向 gyo2）
-├─ 第 0 步｜Opus/high  ｜下段｜核心 PvP 腳本加模式參數；改前的輸出先存（三組，6.2）
-├─ 第 1 步｜Opus/high  ｜上段｜scene 種類與模式脫鉤：SceneKind 表、PutScene／SceneDigest 不看模式、System 拿掉模式條件、needs 拿掉、interaction 規則表
-├─ 第 2 步｜Opus/high  ｜上段｜模式檔：sandbox 照 Q1、arenas 照 Q2、Plays 與大廳／Match 的檢查、Go 服務（照 Q2）
-├─ 第 3 步｜Opus/high  ｜下段｜單人房間的模式按鈕（game-flow 3.3 修訂 9）、中止帶回模式
-└─ 第 4 步｜Opus/medium｜下段｜A/B、相關突變、文件同步、dev_log；審查 Opus/high、純淨 Code Review Fable/high
+├─ 第 0 步｜Opus/high  ｜下段｜核心 PvP 腳本可指定 arena；改前輸出先存（6.2 的兩組）
+├─ 第 1 步｜Opus/high  ｜上段｜地圖物件脫鉤：SceneKind、PutScene／SceneDigest 不看模式、#367 玩法組機制刪除、interaction 規則表
+├─ 第 2 步｜Opus/high  ｜上段｜規則分層：rules.json／plays／teams、組合與「一個種類一層」、刪 modes/、MatchInfo teamId、rulesDigest、Match --team
+├─ 第 3 步｜Opus/high  ｜上段｜服務與畫面：Go 房間 team、matches --team、大廳「ルール」、單人房間固定 solo 隊伍、房間畫面
+└─ 第 4 步｜Opus/medium｜下段｜A/B、相關突變、文件同步、dev_log；設計審查 Opus/high、純淨 Code Review Fable/high
 ```
 
 | 步 | 內容 | 上段／下段（根據） | 實作者 | 審查者 | 檢證者 |
 |---|---|---|---|---|---|
-| 0 | `CorePvpScript` 加 `--mode ID`（預設照舊）；用改前的 gyo2 跑三組存下：(a) `core_pvp`＠`pvp_corners_v1`、(b) `sandbox`＠`pvp_training_v1`、(c) `core_pvp`＠`pvp_training_v1`。證據放主 checkout `build/evidence/gyo2-map-is-map/` | 下段（測試工具，不動行為與資料契約） | Opus／high（要懂權威與網路的測試支援） | 併入第 4 步 | Opus／high（navigator：上段計畫的輸入不用小模型） |
-| 1 | 2.1～2.4：`GameplaySet` 拆成 `SceneKind` 與規則的組；`PutScene`、`SceneDigest` 不收 `SetsOn`；`doors`、`targets`、`pickups` 的擺放點與 `interaction`、撿起的 System 不帶模式條件；`needs` 與它的讀檔檢查拿掉；`rules/interaction_rules.json` 與讀取；`InteractionRules`、`PickupRules` 改由規則表放；資料契約頁 `scene-format.zh-Hant.md` 改；5.2 的測試照新判定改 | **上段**：資料格式（模式檔的規則種類、scene 的語意）、比對值的內容、推翻 #367／#375 已核准的部分 | Opus／high | Opus／high | Opus／high |
-| 2 | 3.1、3.2：照 Q1 改模式的 id／名字（`modes.json`、`asset_catalog.json` 的 `mode.*`、測試、Go `main_test.go` 的清單）；照 Q2 改 `arenas`、`Plays`、`ModeChoice::maps`、Match 的檢查與 exit 2 的測試 | **上段**：資料格式（模式檔的欄位）、Match 的命令列契約 | Opus／high | Opus／high | Opus／high |
-| 3 | 第 4 節：單人房間的「モード」按鈕、清單、中止帶回模式；`pvp_room.json` 的按鈕；client 測試 | 下段（UI；`ScreenChange::mode` 已有，不改交換的形狀） | Opus／high（Client 多檔） | Opus／high | Opus／high |
-| 4 | A/B（6.2）在 macOS；相關突變（D184：新的、find 在改動範圍、殺它的測試被改）；文件：`mode-config-declaration` 第 185、266 行等（0.3 表）加刪除線與指向本份、`interact-door-declaration` 3.1／5.4、`scene-format`、game-flow 3.3 修訂 9、批次表那一列；dev_log；每批的設計審查（Opus／high，唯讀）；純淨 Code Review（Fable／high，只給 git 範圍） | 下段（執行與紀錄）；但檢驗的是上段的成果，檢證者不用小模型 | Opus／medium | — | Opus／high |
+| 0 | `CorePvpScript` 能指定 arena 與那一局的規則（預設照舊）；用改前的 gyo2 存兩組：(a) `core_pvp`＠`pvp_corners_v1`、(b) `sandbox`＠`pvp_training_v1`。證據：主 checkout `build/evidence/gyo2-map-is-map/` | 下段（測試工具，不動行為與資料契約） | Opus／high | 併入第 4 步 | Opus／high（navigator：上段的輸入不用小模型） |
+| 1 | 第 3 節全部；依賴舊行為的測試照 6.3 的新判定改（`DoorTests.cpp:167`、`InteractionTests.cpp:187-213` 的 `[pvp-interact-off]`，`SceneTests.cpp` 的 `[pvp-scene-digest]`，`ModeTests.cpp` 的 `needs` 與組的案） | **上段**：scene 的語意與 `sceneDigest`、推翻 #367／#375 | Opus／high | Opus／high | Opus／high |
+| 2 | 第 2 節、第 5 節的資料與 `MatchInfo` 那幾列 | **上段**：資料格式、wire（`MatchInfoCodec`） | Opus／high | Opus／high | Opus／high |
+| 3 | 第 5 節的 Go 與畫面那幾列 | **上段**：Gateway 房間欄位（外部協議的欄位名） | Opus／high（Go＋C++ 多檔） | Opus／high | Opus／high |
+| 4 | A/B（6.2，macOS）；相關突變（D184）；文件（0.3 表的每一處加刪除線與指向本份、`scene-format`、game-flow 3.3／3.4 修訂 9、`docs/object_fps_pvp/assets.zh-Hant.md` 的目錄樹）；dev_log；設計審查（Opus／high，唯讀）；純淨 Code Review（Fable／high，只給 git 範圍） | 下段（執行與紀錄）；檢驗的是上段的成果，檢證者不用小模型 | Opus／medium | — | Opus／high |
 
 - 模型都不超過主會話（Opus）；Fable 只在純淨 Code Review（navigator 規則，不另問）。
-- 預計時間（推定）：第 0 步 1～2 h；第 1 步 4～6 h；第 2 步 2～4 h（Q2 選 B 時多 Go 與 Match 檢查的拆除）；第 3 步 2～3 h；第 4 步 3～4 h。合計約 12～19 h。超過 1.5 倍就停下回報。
-- Linux 主機：不用（S5 不重量：讀圖、建牆的程式不改；A/B 在 macOS）。Windows 只跑 L1。L1 在 draft PR 上手動 dispatch。
+- 預計時間（推定）：第 0 步 1～2 h；第 1 步 5～7 h；第 2 步 6～9 h；第 3 步 4～6 h；第 4 步 4～5 h。合計約 20～29 h。超過 1.5 倍就停下回報。
+- Linux 主機不用（S5 不重量：讀圖、建牆不改）。Windows 只跑 L1。L1 在 draft PR 上手動 dispatch。
 
 ### 6.1 停止條件
 
-- 第 1 步做完，(a) 組的 A/B 不是逐位元相同 → 停，回報（表示「沒有 scene 的地圖」也被改到了）。
-- 第 1 步做完，(b) 與 (c) 比對出 6.2 預期以外的差異 → 停，回報。
-- 和 #404、#421 的檔重疊在動工時已經合進 gyo2（它們先合了）→ 照它們的形狀做，宣告裡的說法有出入就停下補宣告。
+- **要用臨時方案才做得下去時停**（使用者「從底層開始處理」）：例如為了少改而保留 `modes/`、`sets` 或 `arenas` 當相容層、用「排序」或「預設值」讓單人走到某個規則、在舊結構上加一層轉換。碰到時停下回報，不自己選。
+- 第 1 步做完，(a) 的 A/B 不是逐位元相同 → 停（沒有 scene 的地圖也被改到了）。
+- 第 2 步做完，(b)→(b′) 出現 6.2 預期以外的差異 → 停。
+- 動工時 #404 或 #421 已經先合進 gyo2：照它們的形狀把 `seat`、`result`、遠征的段接到本份的分層上；接不上（要另立一層或保留它們的模式欄）就停下補宣告。
+- 要改 `engine/**` 才做得到 → 停（本份前提是 Engine 不改）。
 
 ### 6.2 核心 PvP 的證明（改判定的檢證）
 
-改後 `core_pvp`＠`pvp_training_v1` 的權威 digest **照設計會變**（地圖上的門、靶子、擺放點、地上的物品進來了）；這是使用者要的行為改變，不是回歸。所以基準改成下面三個比法：
-
 | 組 | 改前 | 改後 | 判定 | 守的性質 |
 |---|---|---|---|---|
-| (a) | `core_pvp`＠`pvp_corners_v1`（沒有 scene） | 同左 | 權威 digest 逐位元相同 | 沒有 scene 的地圖上，核心 PvP 的規則沒動（只拿掉條件、搬 `reach`） |
-| (b)→(c′) | `sandbox`＠`pvp_training_v1`（門、靶子、擺放點都開） | `core_pvp`＠`pvp_training_v1` | 權威 digest 逐位元相同 | 「核心 PvP 進訓練圖」＝改前「sandbox 進訓練圖」看到的地圖內容；兩個模式的 `movement`、`damage`、`death` 是同一個檔，`reach` 的值不變 |
-| (c) | `core_pvp`＠`pvp_training_v1` | （只存證，不比） | 記下差異：門、靶子、擺放點、地上物品的格子 | 改判定前後的差異就是被推翻的那一條 |
+| (a) | `core_pvp`＠`pvp_corners_v1` | 多人＋`survival`＠`pvp_corners_v1` | 權威 digest 逐位元相同 | 沒有 scene 的地圖上，規則的值沒動（共通＋多人＋生存＝改前的 `core_pvp`） |
+| (b)→(b′) | `sandbox`＠`pvp_training_v1` | 多人＋`survival`＠`pvp_training_v1` | 權威 digest 逐位元相同 | 「生存進訓練圖」看到的地圖內容＝改前 sandbox 看到的；兩者的規則表是同幾個檔，伸手距離的值不變 |
 
-- **緩的面**：`core_pvp`＠`pvp_training_v1` 不再和改前逐位元相同。**緊的面**：(b)→(c′) 是新的逐位元判定；`[pvp-interact-off]` 改成「沒有 scene 的地圖上，按 E 不產生 `Interacted`」（同一個性質換到沒有可交互物件的地圖）、加「任何模式進有 scene 的地圖，scene 的物件都在」。**緩掉的性質由誰守**：「核心 PvP 的規則沒變」由 (a) 與 (b)→(c′) 一起守。**證據**：主 checkout `build/evidence/gyo2-map-is-map/ab/`。
-- 之後的批（I4、換槍、#404）用 (a) 與 (b)→(c′) 的同一支腳本當驗收的回歸基準。
+- **緩的面**：`core_pvp`＠`pvp_training_v1` 的舊基準（沒有門、靶子、擺放點）不再成立，這是使用者推翻的行為本身。**緊的面**：(b)→(b′) 是新的逐位元判定；新測試「每一種規則組合進有 scene 的圖，scene 的物件都在」。**緩掉的性質由誰守**：「核心 PvP 的規則沒變」由 (a) 與 (b)→(b′) 一起守。
+- `[pvp-set-off-*]`、`[pvp-set-on-*]` 與它們的突變隨機制刪除（3.4）：守的性質「關著的組不跑、不同步」不再存在（沒有組可關）；之後的規則表條件由各批自己測。
+- 之後的批（I4、換槍、#404）用 (a)、(b′) 的腳本當回歸基準。
 
-### 6.3 新的測試（本機＋L1 三平台）
+### 6.3 新的、改的測試（本機＋L1 三平台）
 
 | 測試 | 判定 |
 |---|---|
-| world `[pvp-map-is-map]` | 每個出貨模式進 `pvp_training_v1`：門、靶子、擺放點的實體都在、狀態照 scene 的初值；進 `pvp_corners_v1`：一個都沒有 |
-| world `[pvp-scene-digest]`（改） | scene 任一物件改一個值 → `sceneDigest` 變，和模式無關；同一張圖、兩個模式 → `sceneDigest` 相同 |
-| world `[pvp-interaction-rules]` | 兩個模式的 `InteractionRules`／地上物品的伸手距離照 `rules/interaction_rules.json`；規則表的錯誤（缺欄、非正數、版本）各一案 |
-| world `[pvp-interact-off]`（改） | 沒有可交互物件的地圖上按 E：除了 `PlayerInput` 之外的決策資料都和沒按時相同 |
-| world `[pvp-set-off-*]`、`[pvp-set-on-*]`（留） | 規則的組照舊：關著不跑、不同步（測試自己的 probe 組） |
-| client `[pvp-solo-mode]` | 單人房間按「モード」切換模式；地圖清單跟著換（照 Q2）；「開始」帶出選的模式；中止回來模式與地圖都留著 |
-| Go `./services/...` | 出貨模式清單照 Q1 的 id；照 Q2 的 Match 檢查 |
+| world `[pvp-map-is-map]` | 單人＋生存、多人＋生存進 `pvp_training_v1`：門、靶子、擺放點的實體都在、狀態照 scene 初值；進 `pvp_corners_v1`：一個都沒有 |
+| world `[pvp-scene-digest]`（改） | scene 任一物件改一個值 → `sceneDigest` 變；同一張圖、不同的隊伍規則 → 相同 |
+| world `[pvp-rules-layers]` | 三層各讀；同一種類列在兩層 → 讀取失敗、說哪兩層；缺共通的種類 → 讀取失敗；`solo: true` 不是剛好一個 → 讀取失敗；多人的組合含 `seat`（#404 合併後）、單人不含 |
+| world `[pvp-team-mismatch]`（原 `[pvp-mode-*]`） | Match 與 Client 隊伍規則不同 → `ContentMismatch{Team}`；同 id 不同內容 → `Rules` |
+| world `[pvp-interact-off]`（改） | 沒有可交互物件的地圖上按 E：除 `PlayerInput` 外的決策資料都和沒按相同 |
+| client `[pvp-solo-team]` | 單人房間顯示「ルール: 生存」、不能切換；地圖清單是全部已安裝的；「開始」帶出 `survival` |
+| client `[pvp-lobby-team]` | 大廳的「ルール」切換 `teams.json` 的清單；地圖清單不隨它變 |
+| Go `./services/...` | 房間的 `team` 欄、`unknown_team`；清單讀 `teams/teams.json`；matches 帶 `--team` |
 
-相關突變（預定方向，實際在各步定）：`PutScene` 又看模式、`SceneDigest` 又篩組、scene 種類的 System 又帶模式條件、`interaction` 規則表的值沒放進 World、`ground_item_reach` 沒有時不退回 `reach`、單人房的模式按鈕不切換、中止不帶回模式。
+相關突變（預定方向）：`PutScene` 又篩、`SceneDigest` 又篩、同種類兩層不報錯、`solo` 的檢查拿掉、單人用了清單第一個而不是 `solo: true` 的、`teamId` 沒比、多人組合漏 `plays/multi.json`。
 
 ---
 
-## 7. 要使用者決定的點
+## 7. 牽動清單：進行中的 PR／卡
+
+查的時間：2026-12-03，`gh pr list --base gyo2`。
+
+| PR／卡 | 碰到的地方 | 衝突？ | 誰先合、怎麼接 |
+|---|---|---|---|
+| **#404 存檔批**（draft，等 Linux K5） | `result` 加在模式 `rules`（C1）；`seat` 加在模式 `rules`；兩個模式檔；宣告的「sandbox 不寫回（D2）」；`match_main.cpp` | **結構衝突**：本份刪掉模式檔。`seat` → `plays/multi.json`（端軸，值與「進 `rulesDigest`、程式無預設」不變）；`result.write_back` → Q2：(B) 時是場地規則（由 #421 T 放進 `stages/`），在那之前放共通規則（出貨值 `true`，和現在單人撤離寫回一致）；D2「sandbox 不寫回」的對象（sandbox 模式）不存在了，由 T 的「訓練不讀不寫」（D13 B，已推翻 D2 的一部分）承接 | **本卡先合**（使用者要從底層修；#404 還在等 Linux）。#404 合併時 merge gyo2，把兩張表放進新的層；這是放的位置變、值與語意不變。**C1 的位置（「放模式」）要改**：C1 的理由是「不綁地圖」，Q2 (B) 也不綁地圖（綁遠征的段），但字面上是改已核准的放法——列在 Q2 一起問 |
+| **#421 安全屋第一期**（draft；E1 完成，T 等 #404） | E1：遠征的段 `{arena, mode}`、`mode: room`、`Offers`、`ModeChoice::maps`→`expeditions`、`SoloScreen.cpp`、`LobbyScreen.cpp`、`match_main.cpp`；T：訓練的 `entry`；S1：安全屋模式、scene 組（`merchants`、`stash`、`deploy`） | **結構衝突**：段的 `mode` 改成 `stage`（Q2 (B)），`room` 值拿掉；`Offers` 拿掉（沒有模式能不能玩遠征的問題）；安全屋「模式」改成場地規則 `stages/safehouse.json`；S1 的 scene 組是 scene 的種類（`SceneKind`），不進任何規則檔；Match 的 `--expedition` 與本份的 `--team` 並存 | **本卡先合**；#421 合併時 merge gyo2 改 E1（段的欄位、`Offers` 刪除、畫面接上「ルール」）。E1 的遠征格式改了一欄，#421 要補它的宣告第 1 節 |
+| **#414 安全屋研究**（draft，第一期已核准） | `:227`（`result.after_extract`）、`:307-319`（`modes/safehouse.json` 的 `sets`、`entry`）、`:366`（撤離點「模式開組才放」）、`:404,411`（段的 `mode: room`） | **文字衝突**：照本份改寫（`after_extract`＝隊伍軸；安全屋＝場地規則；撤離點＝scene 的種類；段帶 `stage`） | 研究不再改版；#421 的宣告記下改寫 |
+| **#413 背包 I4 統合**（draft，Q1～Q3 已定） | Q3：「sandbox 模式死亡留屍體、core_pvp 死亡照舊」（`death` 表）；例子「（sandbox 模式）A 撿到背包」 | **衝突**：Q3 的兩個對象（sandbox、core_pvp 模式）都不存在了；`death` 是共通規則或場地規則（2.2）。Q3 原意「這規則之後會改」，要照新分層重問：死亡留屍體是「每個地方都一樣」還是「看地方」 | 本卡先合；I4 開工前照新分層重問 Q3（交使用者） |
+| **#411 商人**（draft，宣告） | H1：「scene 有 `merchants` 組…安全屋模式開它」 | **文字衝突**：`merchants` 是 scene 的種類，有就放 | 本卡先合；商人卡開工時照 3.2 |
+| **#412 怪物研究**（draft） | 2.4「開關：模式沒列 `monsters` 就不生成」；刷新、波次在模式的 `sets.monsters` | **衝突**：`sets` 刪除；生成點是不是地圖的內容（Q5） | 怪物線開卡（M1）時照 Q5 |
+| **#384 換槍**（draft，等合併前核准） | 測試對兩個出貨模式各跑一次（`FindMode("sandbox")` 等） | **測試要改**：改成對「單人＋生存」「多人＋生存」各跑一次；換槍本身不設組、不受影響 | 誰先合都可以；後合的 merge 時改測試 |
+| **#415 I4-net**、**#397 素手** | 沒提模式、玩法組、scene（`grep` 確認） | 不衝突 | — |
+| **#416 過場**、**#417～#420 描畫** | 不碰 | 不衝突 | — |
+
+---
+
+## 8. 要使用者決定的點
 
 只列推翻已定、和別家不同、或原則套上去拿不準的。
 
 | # | 問題（遊戲的例子） | 選項 | 推薦 |
 |---|---|---|---|
-| **Q1** | `sandbox` 要不要改名成訓練模式？例：大廳的模式列現在寫「サンドボックス」，使用者自己說的是「訓練」（「訓練＝任何地圖＋訓練模式」，批次表）；#413 Q3 時也指出過「把訓練圖和 pvp 地圖混在一起了」 | **(A) id 改 `training`、名字「訓練」**；地圖 id `pvp_training_v1` 不動（那是地圖的名字，「訓練場」這張圖）<br>(B) id 留 `sandbox`，只改顯示名「訓練」<br>(C) 都不改 | **(A)**。機制：模式是一套規則，名字要說規則是什麼；改名越晚越貴（#404、#413、#384、#421 都已寫 `sandbox`，現在只有 35 處在程式與資料、都在進行中的卡裡）。取捨：#404、#384、#421 合併時要跟著改 id（第 5 節）；地圖 `pvp_training_v1` 與模式 `training` 同字，大廳上「訓練」＋「pvp_training_v1」看起來像重複——那是地圖的名字，之後要改地圖名另議 |
-| **Q2** | 模式的 `arenas`（能玩哪些圖）留不留？例：改後的「訓練」要不要能進 `kiriyu_town_graybox`（沒有靶子的圖，進去就是不存檔的自由走動）？ | **(A) 留欄位，訓練改成 `[]`（全部）**：模式仍可以列能玩的圖<br>**(B) 拿掉 `arenas`**：每個模式都能玩每張圖；「這段該用哪個模式」這種策劃期的組合由遠征（#421 E1 的固定模式段）表達；`Plays` 拿掉，`Offers` 只剩遠征自己的檢查<br>(C) 換成「模式要求的物件種類」：模式寫 `needs_kinds: ["extracts"]`，scene 有那種物件的圖才算能玩（「地圖適應規則」的字面） | **(B)**。機制：使用者 U3 原話「遊戲規則也不應該綁定地圖」——模式列地圖 id 就是規則綁地圖；U3 同時說「這東西在策劃階段就應該決定」，而策劃期的組合現在有專門的資料：遠征（#414 P2、#421 E1，段可以固定模式）。(A) 改動最小，但留著一條綁定的路，sandbox 那行 `"arenas": ["pvp_training_v1"]` 就是這條路造成的。(C) 現在沒有模式真的需要（核心 PvP、訓練在哪張圖都能玩），有了撤離模式再看；屆時遠征也能先擋。取捨：(B) 要改 #421 E1 已完成的 `Offers` 與它的測試、Go 服務與 Match 的 exit 2 檢查，第 2 步多約 1～2 h；大廳上每個模式都列全部六張圖 |
-| **Q3** | 「核心 PvP」進 `pvp_training_v1` 現在有地上的槍了——要不要擋「進訓練場撿槍、撤離帶回存檔」？例：小林單人選「核心 PvP」＋`pvp_training_v1`，撿 AK，Esc 撤離 → 單人撤離照核心 PvP 寫回（#404 C1）→ 存檔多一把 AK。`-inventory-settlement` 的理由正是「訓練圖不會變成反覆撿槍帶去 PvP 的地方」；#404 C1 也記過這個取捨（「`core_pvp` 包含訓練圖、排除要另改清單」） | **(A) 接受**：地上的槍是地圖的內容，帶不帶得走是模式的規則；想練習就選「訓練」（不寫回）。核心 PvP 進訓練場＝一張有戰利品的 PvP 圖<br>(B) 用遠征擋：出貨的遠征裡，`pvp_training_v1` 那一段固定「訓練」模式（#421 E1 的固定模式段），房間選這個遠征時模式由段決定<br>(C) 核心 PvP 的 `arenas` 排除 `pvp_training_v1`（Q2 選 A 才有） | **(A)**。機制：使用者的原則把「地圖上有什麼」和「結果留不留」分到兩邊；擋撿槍若靠「哪個模式能進哪張圖」，又回到規則綁地圖。商人給的射釘槍套組是免費、可重複領（#411 D1），撿 AK 帶回去的獲益有限；之後數值重設計（`-stat-layout-redesign-after-inventory`）再看。取捨：「訓練場撿槍帶走」這條路在核心 PvP 下會出現；(B) 不違反原則（遠征是策劃期的組合），想擋時是比 (C) 好的路，但會讓單人選了「核心 PvP」卻在玩「訓練」 |
-| **Q4** | 怪物的生成點算地圖的內容還是規則？例：之後撤離圖的 scene 放了 6 個怪物生成點；一個「純 PvP」的模式進這張圖，怪物要不要出來？#412 2.4 寫「模式沒列 `monsters` 就不生成」，和原則衝突 | **(A) 生成點是地圖的內容**：有生成點就生怪；模式只帶刷新、波次、上限等規則（寫成規則表 `monsters`，不是 `sets`），且不設「上限 0＝不生」這種開關；想要沒有怪物的 PvP，就用沒有生成點的圖（或遠征）<br>(B) 生成點是地圖的內容，但「這一場有沒有怪物」算規則（像 PvE 開關）：模式可以整個關掉 | **(A)**。機制：「模式不讓地圖上的東西出現或消失」，生成點生出來的怪物就是地圖上的東西；(B) 等於把 #367 第 185 行的做法留給怪物。別家：L4D 的導演（記憶、未確認）依難度調刷怪的量，但生成區域屬於地圖。取捨：(A) 下同一張撤離圖不能直接拿來做純 PvP，要另一份 scene（另一個 arena＝同一個 map＋另一個 scene，#375 的分層本來就允許）。這條只寫進本份與 #412 的牽動，怪物線開卡（M1）時照做 |
+| **Q1** | 兩軸的資料怎麼放、怎麼組合？例：多人＋生存這一局的移動速度、斷線保留秒數、友傷，各從哪個檔來？ | **(A) 三層各一份資料**（2.3）：共通 `rules/rules.json`、端軸 `plays/solo.json`／`plays/multi.json`、隊伍軸 `teams/*.json`；一個種類只在一層，組合＝聯集<br>(B) 兩軸各一份，共通規則放進每個隊伍規則檔（現在 `core_pvp`、`sandbox` 那樣各自列一遍 `movement` 等）<br>(C) 三種組合各一個檔（單人生存、多人生存、多人合作） | **(A)**。機制：使用者說「兩軸各自是一份規則」——(C) 又是一張攤平的清單；(B) 讓「移動」這種不屬於任何軸的規則看起來像隊伍規則，每加一個隊伍規則就複製一份。別家：lightyear 的端由啟動方式決定、規則是共用的 plugin（1.2）；Bevy 的狀態各自存在、組合另算。取捨：(A) 多三種小檔；「一個種類只在一層」不允許隊伍規則覆寫移動速度（#379 B 想像過「快節奏的模式」）——真的出現時，把 `movement` 從共通移到隊伍軸，每個隊伍規則各給一份，仍是一層 |
+| **Q2** | 訓練圖的「不存檔、無限重生」由誰帶？例：小林單人（＝生存）進 `pvp_training_v1` 撿了 AK、撤離——存檔要不要多一把？同樣是「生存」，進正式地圖撤離就要寫回 | (A) **地圖帶**：arena 檔加 `rules`（例 `write_back: false`）。符合 `-inventory-settlement` 原話「存檔要不要放在地圖裡」的字面；Unreal 的 `AWorldSettings`、TF2 的地圖邏輯實體也是地圖帶（未確認）。但和 U3「地圖不決定規則」、#379 把 arena 拆成只放地形相反<br>**(B) 遠征的段帶「場地規則」**（第 4 節）：段＝`{arena, stage}`，`stages/training.json` 帶不存檔與重生；地圖還是地圖，同一張 `pvp_training_v1` 也可以被另一個遠征當正式地圖用。L4D 的 mission 檔（未確認）是同一類「策劃期的組合」<br>(C) scene 裡放一個「規則區」物件（像 Godot 的 `Area3D` 改重力，`scene/3d/physics/area_3d.cpp:39-45`）：地圖上的東西決定規則<br>(D) 主選單另開「訓練」入口：等於又一個模式，和「單人只有生存」衝突 | **(B)**。機制：「這一局結果留不留」換一個地方就不同、換軸不變，所以不屬於兩軸；U3 說組合「在策劃階段就應該決定」，遠征正是策劃期的資料（#414 已定：房間選的就是遠征）。(A)、(C) 讓地圖決定規則。取捨：(B) 改 #421 E1 已做完的段欄位（`mode` → `stage`），並把 #404 C1「寫不寫回放模式」的位置改成場地規則（C1 的理由「不綁地圖」不變，位置變）；安全屋的「模式」（#414）也變成場地規則。實作在 #421 T，不在本卡 |
+| **Q3** | `sandbox` 模式留還是拿掉？ | **(A) 拿掉**：它開的四個組改由地圖帶（第 3 節），它的規則表和 `core_pvp` 是同幾個檔，`arenas` 只是卡片自定的綁定；Q2 (B) 時它想表達的「訓練」由 `stages/training.json` 表達<br>(B) 留著改成場地規則 `stages/training.json` 的前身（同一個檔改位置）<br>(C) 留成隊伍軸的一個值 | **(A)**。機制：使用者已指出它不屬於任何一軸（HANDOFF 第 (6) 點）；(C) 讓單人選得到它就違反「單人只有生存」，不給單人又是一個沒有軸的選項。(B) 和 (A) 結果相近，但會留下「訓練＝sandbox」的名字聯想；`training` 由 #421 T 新寫。取捨：拿掉後到 #421 T 之前，訓練圖沒有「不存檔」——這和現況相同（gyo2 現在還沒有 `result`，單人撤離照樣寫回），不是退步 |
+| **Q4** | 隊伍規則要不要列「能玩哪些地圖」（現在模式的 `arenas`）？例：之後的「合作」要不要限定只能進有撤離點的圖？ | **(A) 拿掉**：每個隊伍規則都能配每張地圖；組合的限制由遠征（策劃期）表達<br>(B) 留著 | **(A)**。機制：U3「遊戲規則也不應該綁定地圖」——列地圖 id 就是綁；sandbox 那行 `"arenas": ["pvp_training_v1"]` 就是這條路造成的。取捨：#421 E1 的 `Offers` 跟著刪；Match 的 exit 2 檢查刪掉（「規則×地圖」沒有不合法的組合了） |
+| **Q5** | 怪物的生成點算地圖的內容還是規則？例：之後撤離圖放了 6 個生成點，「生存」與「合作」進去都會有怪；那如果有一個「純 PvP」的隊伍規則呢？#412 寫「模式沒列 `monsters` 就不生成」 | **(A) 生成點是地圖的內容**：有就生；刷新、波次、上限是規則（場地規則或共通，不是開關），不設「上限 0＝不生」；要沒有怪物，就用沒有生成點的 scene（或遠征）<br>(B) 有沒有怪物算規則，可以整個關掉 | **(A)**。機制：「規則不讓地圖上的東西出現或消失」；(B) 等於把被推翻的 #367 第 185 行留給怪物。取捨：同一張撤離圖要做純 PvP 得另一份 scene（另一個 arena＝同一個 map＋另一個 scene，#375 的分層本來就允許）。怪物線開卡時照做 |
+| **Q6** | `core_pvp` 要不要改名？例：大廳現在寫「核心 PvP」，規格的詞是「生存」 | **(A) 改成 `survival`、「生存」**（本份 2.3 的寫法）；「核心 PvP」只留作回歸基準腳本的名字<br>(B) 隊伍規則叫 `survival`，但顯示名留「核心 PvP」 | **(A)**。機制：拆軸之後它就是隊伍軸的「生存」；名字越晚改越貴。取捨：`core_pvp` 在文件裡出現很多次（歷史紀錄不改寫，只改現行的程式、資料與宣告） |
 
 卡片自己判的（不是決策點，列出來讓你知道；要改就說）：
 
-- 2.1 的分類（門、靶子、擺放點＝地圖；交互、撿起＝玩家的功能；伸手距離＝規則）；`needs` 拿掉。
-- 2.2：伸手距離進新的規則表 `interaction`（照 #379 B 的判準，不另開決策點）。
-- 2.3：`sets` 的機制留給規則那一側的組；`GameplaySet` 拆成兩張表；scene 檔的欄位名 `set` 不改。
-- 2.4 (S1)：System 拿掉模式條件、不加新條件（Bevy、Unity 的預設）。
-- 擺放點的 `respawn`（多久補一件）留在 scene 的資料（I2 Q5 使用者已定，本份不重開）：它是「這個點會補貨」，屬於地圖的設計；之後若要「某模式補得比較快」，加成規則表的倍率，不把點拿掉。
-- 3.1：「不存檔」的 `result`／`entry` 不在本卡加（#404、#414 T 的範圍）；本卡只把訓練模式的規則表準備好。
-- 5、6.2：本卡排在 #404、#421 之前合；A/B 改成 6.2 的三組。
+- 第 3.1 節的分類（門、靶子、擺放點＝地圖；交互、撿起＝玩家的功能；伸手距離＝共通規則，進新表 `interaction`）。
+- 第 3.3 節 (S1)：System 不帶條件。
+- 第 3.4 節：#367 玩法組機制整個刪除，Kernel 的帶值條件保留；之後的批用規則表的 Resource 當條件。
+- scene 檔的欄位名 `set` 不改（3.2）。
+- 擺放點的 `respawn`（多久補一件）留在 scene（I2 Q5 使用者已定）：「這個點會補貨」是地圖的設計。
+- `MatchInfo` 的 `modeId` 改名 `teamId`、升 Codec（第 5 節）：意思變了就改名，不沿用舊欄位。
+- 端軸不進 `MatchInfo`（Match 與 Client 都是多人）。
+- 本卡排在 #404、#421 之前合（第 7 節）。
 
-## 8. 沒查到、未確認的
+## 9. 沒查到、未確認的
 
-- Unreal（`AWorldSettings`、Lyra 的 `DefaultGameplayExperience`）、Source（TF2 的 `tf_logic_*`）、DOOM 3（`not_multiplayer`）、L4D 的導演：本機沒有源碼（`source-sdk-2013-files`、`doom3-files` 只有怪物研究抓的幾個檔），憑記憶。
-- GYO Kernel 的 run condition 能不能收唯讀 Query（2.4 (S2) 需要）：沒查，(S1) 用不到。
-- 拿掉模式條件後，沒有門的地圖每步多跑約 8 個空 Query 的 System：沒有量；預期是微秒級，第 4 步若 A/B 的計時有明顯差異再量。
+- Unreal（`ENetMode`、`AGameModeBase`、`AWorldSettings`、Lyra）、TF2、L4D：本機沒有源碼，憑記憶。
+- GYO Kernel 的 run condition 能不能收唯讀 Query（3.3 (S2) 才需要）：沒查。
+- 沒有門的地圖每步多跑約 8 個空 Query 的 System：沒量；預期微秒級。
+- 第 0 步的腳本要在 Match＋Client 與 Local 各跑：Local 的 (a)、(b) 也照 6.2 比，若 Local 的路徑有 6.2 以外的差異，照停止條件處理。
 
 ## 修訂紀錄
 
-- 修訂 0（2026-12-03）：初版，交動工前核准。
+- 修訂 0（2026-12-03，`d8a654791`）：初版。
+- 修訂 1（2026-12-03）：照使用者同日的更正改寫：單人只有生存、地圖不限；兩軸組合；訓練的「不存檔、無限重生」列成 Q2；「從底層修」寫進範圍與停止條件；`sets` 機制整個刪除；列出刪除與改格式的全部項目。撤回修訂 0 的單人模式按鈕、訓練模式、留 `sets` 給規則組、Q1～Q4。
