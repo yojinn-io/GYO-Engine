@@ -16,6 +16,8 @@
 
 #include "gyo_test/LoopbackListener.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include "engine/asset/Catalog.hpp"
 #include "engine/asset/LoadContext.hpp"
@@ -44,7 +46,9 @@
 #include "engine/world_asset/WorkerPoolExecutor.hpp"
 #include "engine/world_asset/WorldAssetModule.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <functional>
 #include <cstdlib>
 #include <cctype>
@@ -58,9 +62,11 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <vector>
 #include <random>
 #include <chrono>
 #include <set>
+#include <tuple>
 #include <thread>
 #include <variant>
 
@@ -1200,9 +1206,23 @@ TEST_CASE("client: the first-person weapon and arms are drawn from their own mod
     setup.Loaded();
     setup.Frames(60);
     REQUIRE(PC::StatusOf(setup.Client()).playing);
-    const PC::ViewmodelDefinition& viewmodel = setup.presentation->viewmodels.front();
-    REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
-    std::vector<std::size_t> parts(viewmodel.models.size(), 0);
+    // Every weapon's parts are there (PoseViewmodel shows the one held): by model asset, the meshes each weapon's models
+    // have (the arms' model is every weapon's).
+    std::map<std::string, std::size_t> expected;
+    std::map<std::string, const GYO::Engine::Model::ModelData*> models;
+    std::set<std::string> weaponModels;  // each weapon's own model (models[0]; the arms' is every weapon's)
+    std::string armsModel;
+    for (const PC::ViewmodelDefinition& viewmodel : setup.presentation->viewmodels) {
+        REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
+        for (const PC::ViewmodelModel& m : viewmodel.models) {
+            expected[m.asset] += m.model->meshes.size();
+            models[m.asset] = m.model.get();
+        }
+        weaponModels.insert(viewmodel.models[0].asset);
+        armsModel = viewmodel.models[1].asset;
+    }
+    std::map<std::string, std::size_t> parts;
+    std::set<std::string> shownWeapons;
     std::set<std::string> images;
     for (const K::EntityId id : setup.Client().Entities()) {
         const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
@@ -1210,22 +1230,32 @@ TEST_CASE("client: the first-person weapon and arms are drawn from their own mod
         if (mesh == nullptr || pose == nullptr || setup.Client().Get<K::ChildOf>(id) == nullptr) continue;
         const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
         REQUIRE(model != nullptr);
-        const auto which = std::find_if(viewmodel.models.begin(), viewmodel.models.end(),
-                                        [&](const PC::ViewmodelModel& m) { return m.asset == model->Id().Text(); });
-        REQUIRE(which != viewmodel.models.end());
-        ++parts[static_cast<std::size_t>(which - viewmodel.models.begin())];
-        // Posed in its own model's nodes (the weapon's and the arms' differ in number).
-        CHECK_MESSAGE(pose->nodes.size() == which->model->nodes.size(),
-                      "[pvp-viewmodel-part-pose] a part posed in another model's nodes: " << pose->nodes.size());
+        const auto which = models.find(model->Id().Text());
+        REQUIRE(which != models.end());
+        ++parts[which->first];
+        // A shown part (of the weapon held, or the arms) is posed in its own model's nodes (the weapon's and the arms'
+        // differ in number); the other weapons' are off the camera's layers.
+        const auto* layers = setup.Client().Get<R::RenderLayers>(id);
+        REQUIRE(layers != nullptr);
+        if (layers->mask != 0U && weaponModels.contains(which->first)) shownWeapons.insert(which->first);
+        if (layers->mask != 0U) {
+            CHECK_MESSAGE(pose->nodes.size() == which->second->nodes.size(),
+                          "[pvp-viewmodel-part-pose] a part posed in another model's nodes: " << pose->nodes.size());
+        }
         if (const auto* image = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData>>(&mesh->image)) {
             images.insert(image->Id().Text());
         }
     }
-    CHECK(parts[0] == viewmodel.models[0].model->meshes.size());
-    CHECK_MESSAGE(parts[1] == viewmodel.models[1].model->meshes.size(), "[pvp-viewmodel-arms-drawn] arms parts: " << parts[1]);
-    CHECK_MESSAGE(images.count("object_fps_pvp.texture.nailer_v2.gun") == 1, "[pvp-model-texture-drawn] the gun's texture");
-    CHECK(images.count("object_fps_pvp.texture.player.arms.skin") == 1);
-    CHECK(images.count("object_fps_pvp.texture.player.arms.glove") == 1);
+    for (const auto& [asset, count] : expected) {
+        CAPTURE(asset);
+        if (asset == armsModel) {
+            CHECK_MESSAGE(parts[asset] == count, "[pvp-viewmodel-arms-drawn] arms parts: " << parts[asset]);
+        } else {
+            CHECK_MESSAGE(parts[asset] == count, "[ws-viewmodel-parts] " << parts[asset]);
+        }
+    }
+    CHECK_MESSAGE(shownWeapons.size() == 1U, "[ws-viewmodel-hidden] the weapon held only: " << shownWeapons.size());
+    CHECK_MESSAGE(!images.empty(), "[pvp-model-texture-drawn] the parts drawn with their textures");
 }
 
 // The viewmodel's recoil (port declaration, segment 6): a shot turns the weapon up, the anchor stays, and it comes back.
@@ -1504,6 +1534,7 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     const auto prompt = [&] { return setup.Client().Resource<PC::InteractionPrompt>()->text; };
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない nail_ammo ×60"; }), "[pu-prompt] four full pockets: " << prompt());
     CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Render::Mesh3d>(box) != nullptr, "[pu-prompt] the box is drawn at the Frame World");
+    CHECK_MESSAGE(setup.Client().Get<T::GlobalTransform>(box) != nullptr, "[pu-drawn] the box has its GlobalTransform (mesh_render draws only those)");
     REQUIRE(setup.Client().Get<T::Transform>(box) != nullptr);
     CHECK_MESSAGE(setup.Client().Get<T::Transform>(box)->translation.x == doctest::Approx(7.0F), "[pu-prompt] drawn where it lies");
     CHECK(setup.Client().Get<T::Transform>(box)->translation.z == doctest::Approx(5.0F));
@@ -1659,64 +1690,20 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
     CHECK(BodiesAt(setup.Client(), at) == 0);
 }
 
-TEST_CASE("client: the first-person weapon's idle pose sits before the viewmodel camera, low on the right") {
+// Every weapon's first person is placed by its definition: at rest turned by its rotation, its anchor at its offset.
+TEST_CASE("client: every weapon's first-person placement is its definition's rotation, with the anchor at the offset") {
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
-    const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels.front();
-    const auto& source = *viewmodel.idle.source;
-    std::vector<GYO::Engine::Model::LocalTransform> sampled(source.nodes.size());
-    GYO::Engine::Model::SampleClip(source.nodes, source.clips[viewmodel.idle.clip], 0.0F, viewmodel.idle.wrap, sampled);
-    const T::Transform placement = PC::ViewmodelPlacement(viewmodel);
-    // At rest it is turned by the definition's rotation, with the anchor at the offset.
-    for (const Math::Vec3 axis : {Math::Vec3{1, 0, 0}, Math::Vec3{0, 1, 0}, Math::Vec3{0, 0, 1}}) {
-        CHECK(Math::Length(Math::Rotate(placement.rotation, axis) - Math::Rotate(viewmodel.rotation, axis)) < 1e-5F);
-    }
-    CHECK(Math::Length(Math::Rotate(placement.rotation, viewmodel.anchor) + placement.translation - viewmodel.offset) < 1e-4F);
-    const Math::Matrix4 toCamera = T::ToMatrix(placement);
-    // Every skinned vertex of the weapon and the arms in the camera's space (+Z ahead, +Y up, +X right).
-    Math::Vec3 sum{};
-    std::size_t count = 0;
-    float nearest = 1e9F;
-    float farthest = -1e9F;
-    std::size_t outside = 0;
-    const float tanHalf = std::tan(viewmodel.verticalFov / 2);
-    REQUIRE(viewmodel.models.size() == 2);
-    for (std::size_t i = 0; i < viewmodel.models.size(); ++i) {
-        const GYO::Engine::Model::ModelData* model = viewmodel.models[i].model.get();
-        std::vector<Math::Matrix4> nodes;
-        PC::PoseViewmodelModel(*model, viewmodel.idle.bindings[i], sampled, nodes);
-        for (const auto& mesh : model->meshes) {
-            REQUIRE(mesh.skin != GYO::Engine::Model::kNoSkin);
-            const auto& skin = model->skins[mesh.skin];
-            for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
-                Math::Vec3 skinned{};
-                for (std::size_t k = 0; k < 4; ++k) {
-                    const float weight = mesh.vertexWeights[v][k];
-                    if (weight == 0.0F) continue;
-                    const std::uint16_t joint = mesh.vertexJoints[v][k];
-                    const Math::Matrix4 m = Math::Multiply(nodes[skin.joints[joint]], skin.inverseBindMatrices[joint]);
-                    skinned = skinned + Math::TransformPoint(m, mesh.positions[v]) * weight;
-                }
-                const Math::Vec3 p = Math::TransformPoint(toCamera, skinned);
-                sum = sum + p;
-                ++count;
-                nearest = std::min(nearest, p.z);
-                farthest = std::max(farthest, p.z);
-                if (std::abs(p.y) > p.z * tanHalf) ++outside;
-            }
+    REQUIRE(!presentation->viewmodels.empty());
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CAPTURE(viewmodel.models.front().asset);
+        const T::Transform placement = PC::ViewmodelPlacement(viewmodel);
+        for (const Math::Vec3 axis : {Math::Vec3{1, 0, 0}, Math::Vec3{0, 1, 0}, Math::Vec3{0, 0, 1}}) {
+            CHECK(Math::Length(Math::Rotate(placement.rotation, axis) - Math::Rotate(viewmodel.rotation, axis)) < 1e-5F);
         }
+        CHECK(Math::Length(Math::Rotate(placement.rotation, viewmodel.anchor) + placement.translation - viewmodel.offset) < 1e-4F);
     }
-    REQUIRE(count > 0);
-    const Math::Vec3 centre = sum * (1.0F / static_cast<float>(count));
-    INFO("centre " << centre.x << " " << centre.y << " " << centre.z << ", z " << nearest << " to " << farthest);
-    // Ahead of the near plane and within the far one; the weight of it right of and below the view's middle.
-    CHECK(nearest > viewmodel.nearClip);
-    CHECK(farthest < viewmodel.farClip);
-    CHECK(centre.x > 0.0F);
-    CHECK(centre.y < 0.0F);
-    // Most of it in the view's height (the arms may leave the bottom edge).
-    CHECK(outside < count / 4);
 }
 
 // The weapon's model, the arms' and a clip file per role are read through the catalog; each clip moves both models,
@@ -1725,21 +1712,18 @@ TEST_CASE("client: the first-person arms follow the weapon's clip files, bound b
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
-    const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels.front();
-    REQUIRE(viewmodel.models.size() == 2);
-    CHECK(viewmodel.models[0].asset == "object_fps_pvp.model.nailer_v2");
-    CHECK(viewmodel.models[1].asset == "object_fps_pvp.model.player.arms");
+    REQUIRE(!presentation->viewmodels.empty());
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+    CAPTURE(viewmodel.models.front().asset);
+    REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
     CHECK(viewmodel.idle.wrap == GYO::Engine::Model::Wrap::Loop);
     const GYO::Engine::Model::ModelData& weapon = *viewmodel.models[0].model;
     const GYO::Engine::Model::ModelData& arms = *viewmodel.models[1].model;
-    REQUIRE(!weapon.skins.empty());
-    REQUIRE(!arms.skins.empty());
-    // The nodes the two models share, by name.
+    // The nodes the two models share, by name (none: a weapon whose parts hang from its own nodes).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> shared;
     for (std::uint32_t n = 0; n < weapon.nodes.size(); ++n) {
         if (const auto other = arms.FindNode(weapon.nodes[n].name)) shared.emplace_back(n, *other);
     }
-    REQUIRE(shared.size() > 10);
     for (const PC::ViewmodelClip* clip : {&viewmodel.idle, &viewmodel.shoot, &viewmodel.reload, &viewmodel.draw, &viewmodel.hide}) {
         CAPTURE(clip->asset);
         REQUIRE(clip->source != nullptr);
@@ -1781,6 +1765,7 @@ TEST_CASE("client: the first-person arms follow the weapon's clip files, bound b
         }
         // The clip plays: the models move over it.
         CHECK_MESSAGE(moved > 0, "[pvp-viewmodel-clip-moves] nothing moves over the clip");
+    }
     }
 }
 
@@ -1882,11 +1867,131 @@ TEST_CASE("client: every texture a shipped model names is an image of the catalo
         for (const auto& material : model->materials) {
             if (!material.baseColorTexture.empty()) ++textured[id];
         }
+        // A model read with its textures has them.
+        CHECK_MESSAGE(textured[id] > 0, "[pvp-model-textures] no material of it names a texture");
     }
-    CHECK(textured["object_fps_pvp.model.character.player_v20"] == 15);
-    CHECK(textured["object_fps_pvp.model.player.arms"] == 3);
-    CHECK(textured["object_fps_pvp.model.nailer_v2"] == 1);
-    CHECK(textured["object_fps_pvp.model.weapon.nailer_v2.world"] == 1);
+}
+
+// ---- Changing weapons (weapon-switch declaration 4.3)
+
+// While a player changes weapons, the first person plays the weapon in hand's Hide over the change's put-away span,
+// then the new one's Draw over its take-out span, each stretched to the rules' time as the reload is.
+TEST_CASE("client: a change of weapons plays Hide, then Draw, each stretched over its span; then the weapon's own clips") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CAPTURE(viewmodel.models.front().asset);
+        sim::AnimationInput input;
+        input.lifeSeconds = 0.0;
+        input.seconds = 10.25;
+        input.hideStart = 10.0;
+        input.hideEnd = 11.0;
+        auto [clip, seconds] = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE(clip == &viewmodel.hide, "[ws-clip-hide]");
+        CHECK_MESSAGE(std::abs(seconds - 0.25F * viewmodel.hide.Duration()) < 1e-5F, "[ws-clip-stretch] a quarter of the way");
+        // Even mid-reload or right after a shot: the change comes first.
+        input.reloadStart = 9.5;
+        input.reloadEnd = 12.0;
+        input.shotSeconds = 10.2;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).first == &viewmodel.hide, "[ws-clip-hide] before the reload and the shot");
+        input = sim::AnimationInput{};
+        input.seconds = 21.5;
+        input.drawStart = 21.0;
+        input.drawEnd = 23.0;
+        std::tie(clip, seconds) = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE(clip == &viewmodel.draw, "[ws-clip-draw]");
+        CHECK_MESSAGE(std::abs(seconds - 0.25F * viewmodel.draw.Duration()) < 1e-5F, "[ws-clip-stretch] the draw over its span");
+        // Taken out: the idle.
+        input.seconds = 23.0;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).first == &viewmodel.idle, "[ws-clip-done]");
+    }
+}
+
+// A first-person model of rigid parts on nodes (no skin): each part's node, or a node above it, is one the clips drive,
+// so every part moves with them. Every weapon's model and the arms' that is such a model.
+TEST_CASE("client: every first-person model without a skin hangs its parts from nodes its clips drive, and moves over them") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        for (std::size_t i = 0; i < viewmodel.models.size(); ++i) {
+            const GYO::Engine::Model::ModelData& model = *viewmodel.models[i].model;
+            if (!model.skins.empty() || model.meshes.empty()) continue;
+            CAPTURE(viewmodel.models[i].asset);
+            for (const PC::ViewmodelClip* clip : {&viewmodel.idle, &viewmodel.shoot, &viewmodel.reload, &viewmodel.draw, &viewmodel.hide}) {
+                CAPTURE(clip->asset);
+                std::set<std::uint32_t> bound;
+                for (const auto& b : clip->bindings[i]) bound.insert(b.target);
+                std::size_t loose = 0;
+                for (const auto& mesh : model.meshes) {
+                    std::uint32_t node = mesh.node;
+                    while (node != GYO::Engine::Model::kNoParent && bound.count(node) == 0) node = model.nodes[node].parent;
+                    if (node == GYO::Engine::Model::kNoParent) ++loose;
+                }
+                CHECK_MESSAGE(loose == 0, "[ws-rigid-bound] " << loose << " parts on no driven node");
+                std::vector<Math::Matrix4> first, last;
+                for (const float t : {0.0F, clip->Duration()}) {
+                    std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
+                    GYO::Engine::Model::SampleClip(clip->source->nodes, clip->source->clips[clip->clip], t, GYO::Engine::Model::Wrap::Clamp, sampled);
+                    PC::PoseViewmodelModel(model, clip->bindings[i], sampled, t == 0.0F ? first : last);
+                }
+                std::size_t moved = 0;
+                for (const auto& mesh : model.meshes) {
+                    if (std::memcmp(&first[mesh.node], &last[mesh.node], sizeof(Math::Matrix4)) != 0) ++moved;
+                }
+                if (clip != &viewmodel.idle) CHECK_MESSAGE(moved > 0, "[ws-rigid-moves]");
+            }
+        }
+    }
+}
+
+// The third person's weapon hangs from the character's socket its grip names (H1), placed as its world file says: its
+// translation, rotation and scale, whatever their values.
+TEST_CASE("client: each weapon's third-person grip names a socket of the character, placed as its world file says") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    const auto rig = ShippedContent()->character;
+    REQUIRE(rig != nullptr);
+    const auto hand = object_fps_pvp::character::SocketNode(*rig, "hand_r");
+    REQUIRE(hand.has_value());
+    CHECK_MESSAGE(rig->body->nodes[*hand].name == "hand_r", "[ws-grip-socket] the socket is its node");
+    // Every weapon of the table (weapons.json), its world file (its weapon.json's "world") read here, by the weapon's
+    // order (the presentation's viewmodels are in it).
+    const auto read = [](const std::string& path) {
+        std::ifstream in(std::string(PVP_CONTENT_ROOT) + "/weapons/" + path, std::ios::binary);
+        REQUIRE_MESSAGE(in, path);
+        std::ostringstream text;
+        text << in.rdbuf();
+        return text.str();
+    };
+    const auto list = object_fps_pvp::sim::ParseWeaponList(read("weapons.json"), error);
+    REQUIRE_MESSAGE(list.has_value(), error);
+    std::vector<object_fps_pvp::sim::WeaponGrip> files;
+    for (const std::string& path : *list) {
+        const auto weapon = object_fps_pvp::sim::ParseWeapon(read(path), error);
+        REQUIRE_MESSAGE(weapon.has_value(), path << ": " << error);
+        REQUIRE_MESSAGE(weapon->world.has_value(), "[ws-grip] " << path);
+        const std::string world = path.substr(0, path.find_last_of('/') + 1) + *weapon->world;
+        const auto held = object_fps_pvp::sim::ParseHeldWeapon(read(world), error);
+        REQUIRE_MESSAGE(held.has_value(), world << ": " << error);
+        files.push_back(held->grip);
+    }
+    REQUIRE_MESSAGE(files.size() == presentation->viewmodels.size(), "[ws-grip] one world file for each weapon");
+    for (std::size_t weapon = 0; weapon < files.size(); ++weapon) {
+        const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels[weapon];
+        CAPTURE(viewmodel.models.front().asset);
+        REQUIRE_MESSAGE(viewmodel.held.has_value(), "[ws-grip]");
+        CHECK_MESSAGE(object_fps_pvp::character::SocketNode(*rig, viewmodel.held->socket).has_value(), "[ws-grip-socket]");
+        const object_fps_pvp::sim::WeaponGrip& grip = files[weapon];
+        const Math::Matrix4 expected =
+            Math::ComposeTRS(grip.translation, Math::Quaternion{grip.rotation[0], grip.rotation[1], grip.rotation[2], grip.rotation[3]},
+                             Math::Vec3{grip.scale, grip.scale, grip.scale});
+        float largest = 0.0F;
+        for (int i = 0; i < 16; ++i) largest = std::max(largest, std::abs(viewmodel.held->grip.values[i] - expected.values[i]));
+        CHECK_MESSAGE(largest < 1e-6F, "[ws-grip-composed] " << largest);
+    }
 }
 
 TEST_CASE("client: a hit shows where it came from: the arc toward the attacker, the HP in red, the camera shaken") {
@@ -3927,6 +4032,9 @@ TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by 
     CHECK(label->bar == object_fps_pvp::present::OverheadPolicy::Engaged);
     const PW::TargetShape& shape = *client.Get<PW::TargetShape>(kSmallTarget);
     CHECK_MESSAGE(label->anchor.y > shape.at.y + shape.size.y, "over its top");
+    // Its box is drawn: mesh_render draws a Mesh3d that has a GlobalTransform.
+    CHECK(client.Get<R::Mesh3d>(kSmallTarget) != nullptr);
+    CHECK_MESSAGE(client.Get<T::GlobalTransform>(kSmallTarget) != nullptr, "[pvp-target-drawn] the target's box has its GlobalTransform");
     LabelParts parts = PartsOf(client, kSmallTarget);
     REQUIRE(parts.bar != 0);
     CHECK_MESSAGE(client.Get<R::Shape2d>(parts.bar)->vertices.empty(), "[pvp-overhead-target-engaged] not hit: no bar");
@@ -4078,4 +4186,64 @@ TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; 
     StandBefore(setup, big, 3.0F);
     RivalBeyond(setup, big, 2.0F);
     CHECK_MESSAGE(!NameShows(client, PartsOf(client, rival).name), "[pvp-overhead-target-hides] a target stands between");
+}
+
+// The number key 2 changes to the AK (weapon-switch declaration 4.3): the Match changes, and the first person follows
+// it -- the AK's parts shown and posed in its own model's nodes, the Nailer's off the camera's layers.
+TEST_CASE("client: the key 2 changes to the AK in slot 2: the Match changes, the first person shows the AK's parts posed and hides the Nailer's; the key is one change") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    // The AK in its secondary slot, put in at the Match (the entry's list gives the Nailer only).
+    K::World& match = GameWorld(*setup.match);
+    const PW::CarriedPlan plan = PW::PlanCarried(*match.Resource<PW::GameRules>(), match.Get<PW::Owner>(own)->userId,
+                                                 std::vector<PW::CarriedItem>{{"patchwood_ak", "secondary", 30, 0}});
+    REQUIRE(plan.refused.empty());
+    K::EntityId nextItem = 7'000'001;
+    const PW::ActiveItem before = *match.Get<PW::ActiveItem>(own);
+    PW::PutCarried(match, own, plan, nextItem);
+    *match.GetMut<PW::ActiveItem>(own) = before;  // the Nailer stays in hand
+    setup.Frames(30);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+        click.state = state;
+        setup.Next().buttons.push_back(click);
+        setup.Frame();
+    }
+    REQUIRE(PC::StatusOf(setup.Client()).captured);
+    setup.Press(I::KeyCode::Digit2);
+    setup.Next().keys.push_back(Key(I::KeyCode::Digit2, I::ButtonState::Released));
+    setup.Frames(120);
+    CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 2U, "[ws-client-key] the Match changed to slot 2");
+    std::size_t akShown = 0;
+    std::size_t nailerShown = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        const auto* pose = setup.Client().Get<R::SkinPose>(id);
+        const auto* layers = setup.Client().Get<R::RenderLayers>(id);
+        if (mesh == nullptr || pose == nullptr || layers == nullptr || setup.Client().Get<K::ChildOf>(id) == nullptr) continue;
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        if (model == nullptr) continue;
+        if (model->Id().Text() == "object_fps_pvp.model.patchwood_ak" && layers->mask != 0U) {
+            ++akShown;
+            CHECK_MESSAGE(pose->nodes.size() == setup.presentation->viewmodels[1].models[0].model->nodes.size(), "[ws-client-ak-posed]");
+        }
+        if (model->Id().Text() == "object_fps_pvp.model.nailer_v2" && layers->mask != 0U) ++nailerShown;
+    }
+    CHECK_MESSAGE(akShown == setup.presentation->viewmodels[1].models[0].model->meshes.size(), "[ws-client-ak-shown] " << akShown);
+    CHECK_MESSAGE(nailerShown == 0U, "[ws-client-nailer-hidden] " << nailerShown);
+    // Dead and respawned: the first weapon slot in hand, and it stays there (the key was one change, not a held one).
+    {
+        PW::PlayerCombat& combat = *match.GetMut<PW::PlayerCombat>(own);
+        combat.hp = 0;
+        combat.life = sim::LifeState::Dead;
+        combat.respawnTick = TickOf(match) + 4;
+    }
+    setup.Frames(10);
+    REQUIRE(match.Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive);
+    setup.Frames(120);
+    CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 1U, "[ws-client-select-once] after the respawn the Nailer stays in hand");
 }

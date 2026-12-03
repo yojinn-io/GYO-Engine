@@ -26,6 +26,7 @@
 #include <concepts>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -95,7 +96,9 @@ static_assert(HasMutation<WA::AssetView>, "GYO_ASSET_SAMPLE_VIEW_HAS_NO_MUTATION
 #elif defined(GYO_ASSET_SAMPLE_VIEW_COPY_ASSIGN)
 static_assert(std::is_copy_assignable_v<WA::AssetView>, "GYO_ASSET_SAMPLE_VIEW_IS_NOT_COPY_ASSIGNABLE: a view is not copied over another");
 #elif defined(GYO_ASSET_SAMPLE_VIEW_CONSTRUCT)
-static_assert(std::is_constructible_v<WA::AssetView, Asset::AssetSnapshot> || std::is_default_constructible_v<WA::AssetView>,
+static_assert(std::is_constructible_v<WA::AssetView, Asset::AssetSnapshot> ||
+                  std::is_constructible_v<WA::AssetView, Asset::AssetSnapshot, std::vector<Asset::AssetId>> ||
+                  std::is_default_constructible_v<WA::AssetView>,
               "GYO_ASSET_SAMPLE_VIEW_IS_NOT_CONSTRUCTIBLE: only world_asset makes a view");
 #elif defined(GYO_ASSET_SAMPLE_ACCEPTED)
 // The same forms on members that exist.

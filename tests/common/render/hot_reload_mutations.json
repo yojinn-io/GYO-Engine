@@ -1,0 +1,90 @@
+{
+ "version": 1,
+ "description": "Declared mutants of render's retained keys after a reload (render-pipeline declaration section 20, v8-arch-gyo2-render-b3; RD-6, RD-9, RD-19 as 20.6 writes them).",
+ "mutants": [
+  {
+   "id": "hr-image-old-kept",
+   "what": "RD-6: a new revision makes a new texture but the old one stays",
+   "guards": [
+    "render RD-6",
+    "render-pipeline-declaration 20 R2"
+   ],
+   "file": "engine/modules/render/src/Pipeline2d.cpp",
+   "find": "if (it->first.asset == key.asset && (it->first.life != key.life || it->first.revision != key.revision)) {",
+   "replace": "if (it->first.asset == key.asset && it->first.life != key.life) {",
+   "target": "gyo_render_tests",
+   "cases": "pipeline2d: a reloaded asset*",
+   "expect": "\\[p2\\-image\\-new\\-revision\\]"
+  },
+  {
+   "id": "hr-image-revision-not-read",
+   "what": "RD-6: an image's key leaves the revision out (a reloaded picture keeps its old texture)",
+   "guards": [
+    "render RD-6",
+    "render-pipeline-declaration 20 R2"
+   ],
+   "file": "engine/modules/render/src/Pipeline2d.cpp",
+   "find": "            out.data = view->Get(*handle);\n            out.key.revision = view->Revision(*handle);\n",
+   "replace": "            out.data = view->Get(*handle);\n",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a reloaded image asset*",
+   "expect": "\\[waited\\]\\ \\[re\\-reload\\-image\\]"
+  },
+  {
+   "id": "hr-mesh-old-kept",
+   "what": "RD-9: a new revision makes a new mesh but the old one stays",
+   "guards": [
+    "render RD-9",
+    "render-pipeline-declaration 20 R2"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "                (it->first.life != key.life || it->first.revision != key.revision)) {",
+   "replace": "                it->first.life != key.life) {",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a reloaded model*",
+   "expect": "\\[p3\\-mesh\\-new\\-revision\\]"
+  },
+  {
+   "id": "hr-mesh-revision-not-read",
+   "what": "RD-9: a model's key leaves the revision out (a reloaded model keeps its old mesh)",
+   "guards": [
+    "render RD-9",
+    "render-pipeline-declaration 20 R2"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "            out.data = view->Get(*handle);\n            out.key.revision = view->Revision(*handle);\n",
+   "replace": "            out.data = view->Get(*handle);\n",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a reloaded model asset*",
+   "expect": "\\[waited\\]\\ \\[re\\-reload\\-model\\]"
+  },
+  {
+   "id": "hr-shader-revision-not-read",
+   "what": "RD-19: a material file's shader key leaves the revision out (a reloaded shader keeps its old id)",
+   "guards": [
+    "render RD-19",
+    "render-pipeline-declaration 20 R2"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "            out.key.revision = view->Revision(*reference);\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: a reloaded material file*",
+   "expect": "\\[waited\\]\\ \\[re\\-reload\\-shader\\]"
+  },
+  {
+   "id": "hr-shader-key-no-revision",
+   "what": "RD-19: RenderShaders keys a loaded shader without its revision (a reload keeps the id)",
+   "guards": [
+    "render RD-19",
+    "render-pipeline-declaration 20 R2"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "    auto slot = std::make_pair(key, space);\n",
+   "replace": "    ShaderKey unrevised = key;\n    unrevised.revision = 0;\n    auto slot = std::make_pair(unrevised, space);\n",
+   "target": "gyo_render_tests",
+   "cases": "render: RenderShaders keys an asset's shader*",
+   "expect": "\\[rd\\-loaded\\-asset\\-revision\\]"
+  }
+ ]
+}

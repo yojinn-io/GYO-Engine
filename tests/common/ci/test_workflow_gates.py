@@ -524,6 +524,12 @@ xvfb-run() {
             with self.subTest(preset=name):
                 values = cache(name)
                 self.assertEqual((values["BUILD_TESTING"], values["GYO_ENABLE_PACKAGING"]), expected)
+        # File watching (render-pipeline declaration 20, Q-B3-2): built for development (dev and what inherits it),
+        # not in the core preset, which L1's OFF build uses.
+        for name, expected in (("dev", "ON"), ("test", "ON"), ("ci-windows", "ON"), ("ci-linux", "ON"),
+                               ("ci-macos", "ON"), ("ci-macos-x64", "ON"), ("core", "OFF")):
+            with self.subTest(preset=name, variable="GYO_FILE_WATCH"):
+                self.assertEqual(cache(name)["GYO_FILE_WATCH"], expected)
         tests = {preset["name"]: preset for preset in document["testPresets"]}
         self.assertNotIn("dev", tests)
         self.assertEqual(tests["test"]["configurePreset"], "test")

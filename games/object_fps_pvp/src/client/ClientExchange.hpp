@@ -7,6 +7,7 @@
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -42,10 +43,13 @@ struct HeldView final {
         friend bool operator==(const MagazineView&, const MagazineView&) = default;
     };
     std::uint32_t weapon = 0;
+    std::string item;  // its item definition's id (the HUD names the weapon by it)
     std::optional<MagazineView> magazine;
     std::optional<std::uint32_t> rounds;
     std::optional<std::uint32_t> carried;
     std::uint64_t reloadEndTick = 0;
+    // The change of weapons under way (everyone's is seen: ActiveItem is public).
+    PW::HeldChange change;
     friend bool operator==(const HeldView&, const HeldView&) = default;
 };
 
@@ -133,21 +137,17 @@ public:
         const std::lock_guard<std::mutex> lock(controlsLock_);
         if (!haveControls_) return std::nullopt;
         Sent taken{controls_, viewTick_};
-        controls_.jump = controls_.fire = controls_.reload = controls_.interact = false;
+        controls_.ClearPresses();
         haveControls_ = false;
         return taken;
     }
     // The newest held keys and view; the presses of either add up.
     static void Merge(present::StepInput& into, const present::StepInput& newer) {
-        const bool jump = into.jump || newer.jump;
-        const bool fire = into.fire || newer.fire;
-        const bool reload = into.reload || newer.reload;
-        const bool interact = into.interact || newer.interact;
-        into = newer;
-        into.jump = jump;
-        into.fire = fire;
-        into.reload = reload;
-        into.interact = interact;
+        present::StepInput merged = newer;
+        merged.ClearPresses();
+        merged.AddPresses(into);
+        merged.AddPresses(newer);
+        into = merged;
     }
 
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).

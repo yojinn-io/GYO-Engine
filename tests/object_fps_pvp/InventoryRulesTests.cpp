@@ -5,6 +5,7 @@
 
 #include "object_fps_pvp/sim/DeathRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include <bit>
@@ -58,6 +59,9 @@ struct WeaponText {
     std::string shotRange = "100";
     std::string cooldownSeconds = "0.16666666666666666";
     std::string bodyAction = R"("shoot")";
+    std::string hideSeconds = "0.367";
+    std::string drawSeconds = "0.833";
+    std::string automatic = "false";
     std::string magazine = Text(MagazineText{});
     std::string viewmodel = R"("viewmodel/nailer_v2_viewmodel.json")";
     std::string world = R"("world/character.json")";
@@ -68,6 +72,9 @@ std::string Text(const WeaponText& w) {
                                        {"shot_range", w.shotRange},
                                        {"cooldown_seconds", w.cooldownSeconds},
                                        {"body_action", w.bodyAction},
+                                       {"hide_seconds", w.hideSeconds},
+                                       {"draw_seconds", w.drawSeconds},
+                                       {"automatic", w.automatic},
                                        {"magazine", w.magazine}});
     return Members({{"version", w.version}, {"rules", rules}, {"viewmodel", w.viewmodel}, {"world", w.world}});
 }
@@ -95,7 +102,7 @@ TEST_CASE("PvP weapons: the shipped weapon table and the Nailer's file read, wit
     std::string error;
     const auto table = ParseWeaponList(ReadShipped("weapons/weapons.json"), error);
     REQUIRE_MESSAGE(table.has_value(), error);
-    CHECK_MESSAGE(*table == std::vector<std::string>{"nailer_v2/weapon.json"}, "[pvp-weapon-table-read]");
+    CHECK_MESSAGE(*table == (std::vector<std::string>{"nailer_v2/weapon.json", "patchwood_ak/weapon.json"}), "[pvp-weapon-table-read]");
     const auto nailer = ParseWeapon(ReadShipped("weapons/nailer_v2/weapon.json"), error);
     REQUIRE_MESSAGE(nailer.has_value(), error);
     CHECK_MESSAGE(nailer->path.empty(), "[pvp-weapon-read] the path is the table's, not the file's");
@@ -105,6 +112,9 @@ TEST_CASE("PvP weapons: the shipped weapon table and the Nailer's file read, wit
     CHECK_MESSAGE(std::bit_cast<std::uint64_t>(nailer->rules.cooldownSeconds) == std::bit_cast<std::uint64_t>(1.0 / 6.0),
                   "[pvp-weapon-cooldown-bits] the cooldown is 1/6 to the bit");
     CHECK(nailer->rules.bodyAction == BodyAction::Shoot);
+    CHECK_MESSAGE(nailer->rules.hideSeconds == 0.367, "[pvp-weapon-switch-read] the Hide clip's own length");
+    CHECK_MESSAGE(nailer->rules.drawSeconds == 0.833, "[pvp-weapon-switch-read] the Draw clip's own length");
+    CHECK_MESSAGE(!nailer->rules.automatic, "[pvp-weapon-switch-read]");
     REQUIRE_MESSAGE(nailer->rules.magazine.has_value(), "[pvp-weapon-magazine-read]");
     CHECK_MESSAGE(nailer->rules.magazine->capacity == 12U, "[pvp-weapon-magazine-read]");
     CHECK_MESSAGE(nailer->rules.magazine->reloadSeconds == 1.5, "[pvp-weapon-magazine-read]");
@@ -173,6 +183,15 @@ TEST_CASE("PvP weapons: each thing a weapon file may not say is refused, naming 
         {WeaponText{.shotRange = ""}, "missing member shot_range"},
         {WeaponText{.cooldownSeconds = ""}, "missing member cooldown_seconds"},
         {WeaponText{.bodyAction = ""}, "missing member body_action"},
+        {WeaponText{.hideSeconds = ""}, "missing member hide_seconds"},
+        {WeaponText{.drawSeconds = ""}, "missing member draw_seconds"},
+        {WeaponText{.automatic = ""}, "missing member automatic"},
+        {WeaponText{.hideSeconds = "0"}, "hide_seconds is not a finite positive number"},
+        {WeaponText{.hideSeconds = "-0.1"}, "hide_seconds is not a finite positive number"},
+        {WeaponText{.drawSeconds = "0"}, "draw_seconds is not a finite positive number"},
+        {WeaponText{.drawSeconds = R"("slow")"}, "draw_seconds"},
+        {WeaponText{.automatic = "1"}, "automatic"},
+        {WeaponText{.automatic = R"("true")"}, "automatic"},
         {WeaponText{.shotDamage = R"("25")"}, "shot_damage"},
         {WeaponText{.shotDamage = "25.0005"}, "shot_damage is not a whole number of milli-points"},
         {WeaponText{.shotDamage = "-1"}, "shot_damage is not a whole number of milli-points"},
@@ -219,7 +238,8 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     std::string error;
     const auto table = ParseItemList(ReadShipped("items/items.json"), error);
     REQUIRE_MESSAGE(table.has_value(), error);
-    CHECK_MESSAGE(*table == (std::vector<std::string>{"nailer_v2/item.json", "nail_ammo/item.json"}), "[pvp-item-table-read]");
+    CHECK_MESSAGE(*table == (std::vector<std::string>{"nailer_v2/item.json", "nail_ammo/item.json", "patchwood_ak/item.json", "rifle_ammo/item.json"}),
+                  "[pvp-item-table-read]");
     const auto nailer = ParseItem(ReadShipped("items/nailer_v2/item.json"), error);
     REQUIRE_MESSAGE(nailer.has_value(), error);
     CHECK(nailer->id == "nailer_v2");
@@ -235,6 +255,16 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     CHECK(!ammo->weaponPath.has_value());
     CHECK_MESSAGE(ammo->stack == std::optional<std::uint32_t>{60}, "[pvp-item-stack-read]");
     CHECK_MESSAGE(ammo->ammoCaliber == std::optional<std::string>{"nail"}, "[pvp-item-ammo-read]");
+    // The AK (weapon-switch declaration 0.6): the secondary slot, its own rounds.
+    const auto ak = ParseItem(ReadShipped("items/patchwood_ak/item.json"), error);
+    REQUIRE_MESSAGE(ak.has_value(), error);
+    CHECK(ak->slots == std::vector<std::string>{"secondary"});
+    CHECK(ak->weaponPath == std::optional<std::string>{"patchwood_ak/weapon.json"});
+    const auto rifle = ParseItem(ReadShipped("items/rifle_ammo/item.json"), error);
+    REQUIRE_MESSAGE(rifle.has_value(), error);
+    CHECK(rifle->slots == std::vector<std::string>{"pocket"});
+    CHECK(rifle->stack == std::optional<std::uint32_t>{60});
+    CHECK(rifle->ammoCaliber == std::optional<std::string>{"rifle"});
 }
 
 TEST_CASE("PvP items: an item table that is not version 1, not a list of paths, names one twice or none is refused") {
@@ -347,5 +377,55 @@ TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each 
         CAPTURE(text);
         CHECK_FALSE_MESSAGE(ParseDeathRules(text, error).has_value(), "[pvp-death-refused] " << text);
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-death-refused] " << error << " names " << named);
+    }
+}
+
+// ---- Where the third person's weapon hangs (weapon-switch declaration 3.2 H1)
+
+TEST_CASE("PvP grips: the character names its sockets; each weapon's world file its grip on one; what they may not say is refused") {
+    std::string error;
+    const auto presentation = object_fps_pvp::sim::ParsePresentation(ReadShipped("characters/player/presentation.json"), error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    CHECK_MESSAGE(presentation->sockets == (std::vector<std::pair<std::string, std::string>>{{"hand_r", "hand_r"}}), "[ws-sockets-read]");
+    for (const char* path : {"weapons/nailer_v2/world/character.json", "weapons/patchwood_ak/world/character.json"}) {
+        CAPTURE(path);
+        const auto held = object_fps_pvp::sim::ParseHeldWeapon(ReadShipped(path), error);
+        REQUIRE_MESSAGE(held.has_value(), error);
+        CHECK_MESSAGE(held->grip.socket == "hand_r", "[ws-grip-read]");
+        CHECK(held->grip.scale > 0.0F);
+    }
+    const auto nailer = object_fps_pvp::sim::ParseHeldWeapon(ReadShipped("weapons/nailer_v2/world/character.json"), error);
+    REQUIRE(nailer.has_value());
+    CHECK(nailer->model == "object_fps_pvp.model.weapon.nailer_v2.world");
+    // The socket list: twice one name, a node that is not a name.
+    const std::string shipped = ReadShipped("characters/player/presentation.json");
+    const auto withSockets = [&](const std::string& sockets) {
+        const std::size_t at = shipped.find("\"sockets\"");
+        REQUIRE(at != std::string::npos);
+        const std::size_t end = shipped.find('}', at);
+        return shipped.substr(0, at) + "\"sockets\": " + sockets + shipped.substr(end + 1);
+    };
+    CHECK_FALSE_MESSAGE(object_fps_pvp::sim::ParsePresentation(withSockets(R"({"hand_r": "hand_r", "hand_r": "hand_l"})"), error).has_value(),
+                        "[ws-sockets-refused] twice");
+    CHECK_FALSE_MESSAGE(object_fps_pvp::sim::ParsePresentation(withSockets(R"({"hand_r": 3})"), error).has_value(), "[ws-sockets-refused] a number");
+    CHECK_MESSAGE(error.find("hand_r") != std::string::npos, error);
+    const auto two = object_fps_pvp::sim::ParsePresentation(withSockets(R"({"hand_r": "hand_r", "back": "spine_03"})"), error);
+    REQUIRE_MESSAGE(two.has_value(), error);
+    CHECK_MESSAGE(two->sockets.size() == 2U, "[ws-sockets-read] in the file's order");
+    CHECK(two->sockets[1].first == "back");
+    // The grip.
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {R"({"version": 2, "model_asset_id": "m", "grip": {"socket": "hand_r", "translation": [0,0,0], "rotation_xyzw": [0,0,0,1], "scale": 1}})", "unsupported version"},
+        {R"({"version": 1, "model_asset_id": "m"})", "missing member grip"},
+        {R"({"version": 1, "model_asset_id": "m", "grip": {"translation": [0,0,0], "rotation_xyzw": [0,0,0,1], "scale": 1}})", "missing member socket"},
+        {R"({"version": 1, "model_asset_id": "m", "grip": {"socket": "hand_r", "translation": [0,0], "rotation_xyzw": [0,0,0,1], "scale": 1}})", "the grip translation is three numbers"},
+        {R"({"version": 1, "model_asset_id": "m", "grip": {"socket": "hand_r", "translation": [0,0,0], "rotation_xyzw": [0,0,1], "scale": 1}})", "the grip rotation is four numbers"},
+        {R"({"version": 1, "model_asset_id": "m", "grip": {"socket": "hand_r", "translation": [0,0,0], "rotation_xyzw": [0,0,0,1], "scale": 0}})", "scale is not a finite positive number"},
+        {R"({"version": 1, "grip": {"socket": "hand_r", "translation": [0,0,0], "rotation_xyzw": [0,0,0,1], "scale": 1}})", "missing member model_asset_id"},
+    };
+    for (const auto& [text, named] : refused) {
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(object_fps_pvp::sim::ParseHeldWeapon(text, error).has_value(), "[ws-grip-refused]");
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[ws-grip-refused] " << error << " names " << named);
     }
 }

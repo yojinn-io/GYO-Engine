@@ -1,7 +1,9 @@
 // The pickups set (world/Pickups.hpp; inventory-i2 declaration section 4), from outside, with the shipped content: the
-// sandbox mode turns on the interaction, doors and pickups sets (pickups' reach 2 m), and pvp_arena's scene has three
+// sandbox mode turns on the interaction, doors and pickups sets (pickups' reach 2 m), and pvp_arena's scene has six
 // pickup points: a Nailer with a full magazine at (6.5, 0, 5.5) coming back after 30 s (id 201), and two boxes of 60
-// nails at (7.0, 0, 5.0) and (7.4, 0, 5.0) coming back after 15 s (ids 202, 203).
+// nails at (7.0, 0, 5.0) and (7.4, 0, 5.0) coming back after 15 s (ids 202, 203); the AK with a full magazine at
+// (6.5, 0, 6.5), 30 s (id 204), and two boxes of 60 rifle rounds at (7.3, 0, 6.3) and (7.7, 0, 6.3), 15 s (ids 205,
+// 206; weapon-switch declaration 0.6).
 #include <doctest/doctest.h>
 
 #include "WorldTestSupport.hpp"
@@ -35,6 +37,8 @@ namespace T = GYO::Engine::Transform;
 constexpr K::EntityId kGunPoint = PW::SceneEntity(201);
 constexpr K::EntityId kAmmoPointA = PW::SceneEntity(202);
 constexpr K::EntityId kAmmoPointB = PW::SceneEntity(203);
+constexpr K::EntityId kRiflePoint = PW::SceneEntity(204);
+constexpr K::EntityId kRifleAmmoPoint = PW::SceneEntity(205);
 constexpr K::EntityId kScreen = 6'900'001;
 constexpr std::uint32_t kPrimary = 1;
 constexpr std::uint32_t kPocket1 = 3;
@@ -481,7 +485,8 @@ TEST_CASE("world: pickups: a Match and two Clients: the items on the ground and 
     for (std::size_t i = 0; i < 2; ++i) {
         K::World& client = session.Client(i);
         CAPTURE(i);
-        CHECK_MESSAGE(client.Keys<PW::OnGround>().size() == 3, "[pu-visible-before-start] every item on the ground");
+        CHECK_MESSAGE(client.Keys<PW::OnGround>().size() == session.Match().Keys<PW::PickupPoint>().size(),
+                      "[pu-visible-before-start] every point's item on the ground");
         REQUIRE_MESSAGE(client.Get<PW::Stack>(box) != nullptr, "[pu-visible-before-start] a box's count is no one's: seen");
         CHECK_MESSAGE(client.Get<PW::Stack>(box)->count == 60, "[pu-visible-before-start] a box's count is no one's: seen");
         CHECK_MESSAGE(client.Get<PW::Magazine>(PointItem(session.Match(), kGunPoint)) == nullptr,
@@ -601,13 +606,16 @@ TEST_CASE("world: pickups: a Match and a Client: one E over the net acts once, t
 
 // Conservation (inventory-i2 declaration 7.1, [pu-conservation]): a Match and two Clients play a seeded random sequence
 // -- walking, looking, E, firing, reloading -- with the points coming back fast, and every step the Match's items are
-// where they may be and the nails add up. (A Client leaving is not played: what its player held is the disconnect
+// where they may be and the rounds (nails and rifle rounds) add up. (A Client leaving is not played: what its player held is the disconnect
 // batch's, #406, v8-arch-gyo2-i1-gap1-deferred.)
 TEST_CASE("world: pickups: conservation over a random play: each item in one place, slots its kinds, stacks in range, nails adding up") {
     Session session(2, 4, Training(), ShippedContent(), {}, 60, std::nullopt, nullptr, Sandbox(), {}, {});
     session.Frames(60);
     K::World& match = session.Match();
-    for (const K::EntityId point : {kGunPoint, kAmmoPointA, kAmmoPointB}) match.GetMut<PW::PickupPoint>(point)->respawn = PW::PickupRespawn{0.5};
+    // Every point of the scene (the Nailer and nails, the AK and rifle rounds): what the points place is all there is.
+    const std::vector<K::EntityId> points = match.Keys<PW::PickupPoint>();
+    REQUIRE(points.size() >= 3);
+    for (const K::EntityId point : points) match.GetMut<PW::PickupPoint>(point)->respawn = PW::PickupRespawn{0.5};
     const PW::GameRules& rules = *match.Resource<PW::GameRules>();
     // Nails the points have placed (a gun's magazine counts), by the item each placed.
     std::set<K::EntityId> placed;
@@ -620,7 +628,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
         return n;
     };
     const auto note = [&] {
-        for (const K::EntityId point : {kGunPoint, kAmmoPointA, kAmmoPointB}) {
+        for (const K::EntityId point : points) {
             const K::EntityId item = match.Get<PW::PickupSlot>(point)->item;
             if (item != 0 && placed.insert(item).second) placedRounds += rounds(item);
         }
@@ -727,7 +735,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
         REQUIRE_MESSAGE(now + shots == placedRounds, "[pu-conservation] (c) frame " << frame << ": " << now << " + " << shots << " vs " << placedRounds);
     }
     // Something happened: items were picked up and points placed again.
-    CHECK_MESSAGE(placed.size() > 3, "[pu-conservation] the points placed again: " << placed.size());
+    CHECK_MESSAGE(placed.size() > points.size(), "[pu-conservation] the points placed again: " << placed.size());
     // (f) Both Clients have what the Match has, each item where the Match has it.
     session.Frames(60);
     for (std::size_t i = 0; i < 2; ++i) {
@@ -741,4 +749,31 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
             if (!lying) CHECK(client.Get<PW::ItemIn>(id)->holder == match.Get<PW::ItemIn>(id)->holder);
         }
     }
+}
+
+// The training map's AK (weapon-switch declaration 0.6): picked up empty-handed it is held (no put-away or take-out:
+// ActiveItem's change stays as it was); it fires, and reloads from the rifle rounds picked up next to it.
+TEST_CASE("world: pickups: the training map's AK, picked up empty-handed, is held, fires and reloads from the rifle rounds beside it") {
+    PickupMatch match;
+    const K::EntityId player = match.AddBare({6.9F, 0.0F, 7.0F});
+    const K::EntityId ak = PointItem(match.World(), kRiflePoint);
+    REQUIRE_MESSAGE(ak != 0, "[ws-pickup-ak] the AK's point placed it");
+    CHECK(match.World().Get<PW::Item>(ak)->definition == Definition("patchwood_ak"));
+    CHECK(match.World().Get<PW::Magazine>(ak)->rounds == 30);
+    match.PickAt(player, ak);
+    REQUIRE_MESSAGE(match.InSlot(player, 2) == ak, "[ws-pickup-ak] into the secondary slot");
+    CHECK_MESSAGE(*match.World().Get<PW::ActiveItem>(player) == (PW::ActiveItem{2, 0, 0, 0}), "[ws-pickup-ak] held at once");
+    const K::EntityId box = PointItem(match.World(), kRifleAmmoPoint);
+    REQUIRE(box != 0);
+    match.PickAt(player, box);
+    const K::EntityId rounds = match.InSlot(player, 3);
+    REQUIRE_MESSAGE(rounds != 0, "[ws-pickup-ak] the rifle rounds into the first pocket");
+    CHECK(CountOf(match.World(), rounds) == 60);
+    // A shot down at the floor ahead, then a reload: the rifle rounds, not nails.
+    match.Step({{player, Math::Vec3{8.0F, 0.0F, 6.5F}}}, PW::kPressFire);
+    CHECK_MESSAGE(match.World().Get<PW::Magazine>(ak)->rounds == 29, "[ws-pickup-ak] it fires");
+    match.Step({{player, Math::Vec3{8.0F, 0.0F, 6.5F}}}, PW::kPressReload);
+    match.Run(static_cast<int>(sim::TicksFor(2.0, static_cast<std::uint64_t>(kStep))) + 4);
+    CHECK_MESSAGE(match.World().Get<PW::Magazine>(ak)->rounds == 30, "[ws-pickup-ak] reloaded");
+    CHECK_MESSAGE(CountOf(match.World(), rounds) == 59, "[ws-pickup-ak] from the rifle rounds");
 }

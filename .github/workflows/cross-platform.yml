@@ -224,6 +224,22 @@ jobs:
           python build/ci/common/plugin_removal.py restore --repository . 2>&1 | Tee-Object -Append "build/target/_build/$env:PRESET/logs/core-removal.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # File watching off on macOS and Windows (render-pipeline declaration 20,
+      # Q-B3-4 C): Linux's core build above already builds everything with it
+      # off; elsewhere only the OS layer differs (no native backend, no
+      # CoreServices on Apple; configure runs the OS link check), so only its
+      # file-watch test is built and run.
+      - name: Build and test the OS layer with file watching off
+        id: os_off
+        if: ${{ !cancelled() && runner.os != 'Linux' && steps.setup.outcome == 'success' }}
+        run: |
+          python build/ci/common/download_retry.py cmake --preset core -B "build/target/_build/$env:PRESET-os-off" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DGYO_FILE_WATCH=OFF 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/os-off-configure.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "build/target/_build/$env:PRESET-os-off" --target gyo_os_file_watch_tests 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/os-off-build.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir "build/target/_build/$env:PRESET-os-off" -R '^os\.file_watch$' --output-on-failure --no-tests=error --output-junit "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/os-off-tests.xml" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/os-off-tests.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # Compiler warnings of this row's builds against the reviewed baseline
       # (build/ci/common/warning_baseline.json): a file and kind above its
       # count fails the row, the rest stay visible as warning annotations.
@@ -234,6 +250,7 @@ jobs:
         run: |
           $logs = @("--log", "build/target/_build/$env:PRESET/logs/build.log")
           if (Test-Path "build/target/_build/$env:PRESET/logs/core-build.log") { $logs += @("--log", "build/target/_build/$env:PRESET/logs/core-build.log") }
+          if (Test-Path "build/target/_build/$env:PRESET/logs/os-off-build.log") { $logs += @("--log", "build/target/_build/$env:PRESET/logs/os-off-build.log") }
           python build/ci/common/warning_gate.py check --baseline build/ci/common/warning_baseline.json --platform "${{ matrix.platform }}" @logs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

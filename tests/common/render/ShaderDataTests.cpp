@@ -211,12 +211,21 @@ TEST_CASE("render: RenderShaders keys an asset's shader by its id and life, and 
     asset.encoded = R::ShaderVariantData{};
     asset.linear = R::ShaderVariantData{};
     R::RenderShaders shaders;
-    const R::ShaderId encoded = shaders.Loaded(R::ShaderKey{"shader.panel", 1, nullptr}, &asset, nullptr, R::ColourSpace::Encoded);
-    const R::ShaderId linear = shaders.Loaded(R::ShaderKey{"shader.panel", 1, nullptr}, &asset, nullptr, R::ColourSpace::Linear);
+    const R::ShaderId encoded = shaders.Loaded(R::ShaderKey{.asset = "shader.panel", .life = 1}, &asset, nullptr, R::ColourSpace::Encoded);
+    const R::ShaderId linear = shaders.Loaded(R::ShaderKey{.asset = "shader.panel", .life = 1}, &asset, nullptr, R::ColourSpace::Linear);
     CHECK_MESSAGE((shaders.DataOf(encoded) && &shaders.DataOf(encoded)->Shader() != &asset), "[rd-loaded-asset-copied] the table holds its own copy");
     CHECK_MESSAGE(&shaders.DataOf(encoded)->Shader() == &shaders.DataOf(linear)->Shader(), "[rd-loaded-one-copy] both variants from one copy (one per key)");
-    CHECK_MESSAGE(shaders.Loaded(R::ShaderKey{"shader.panel", 1, nullptr}, &asset, nullptr, R::ColourSpace::Encoded) == encoded,
+    CHECK_MESSAGE(shaders.Loaded(R::ShaderKey{.asset = "shader.panel", .life = 1}, &asset, nullptr, R::ColourSpace::Encoded) == encoded,
                   "[rd-loaded-asset-same] the same id and life: the same id");
-    CHECK_MESSAGE(shaders.Loaded(R::ShaderKey{"shader.panel", 2, nullptr}, &asset, nullptr, R::ColourSpace::Encoded) != encoded,
-                  "[rd-loaded-asset-life] a new life (a reloaded asset): a new id, at the same address all the same");
+    CHECK_MESSAGE(shaders.Loaded(R::ShaderKey{.asset = "shader.panel", .life = 2}, &asset, nullptr, R::ColourSpace::Encoded) != encoded,
+                  "[rd-loaded-asset-life] a new life (requested again): a new id, at the same address all the same");
+    const R::ShaderId reloaded = shaders.Loaded(R::ShaderKey{.asset = "shader.panel", .life = 1, .revision = 2}, &asset, nullptr,
+                                                R::ColourSpace::Encoded);
+    CHECK_MESSAGE((reloaded != encoded && shaders.DataOf(reloaded).has_value()),
+                  "[rd-loaded-asset-revision] a reload (same life, a new revision): a new id (render-pipeline declaration 20)");
+    shaders.EndFrame();
+    shaders.Loaded(R::ShaderKey{.asset = "shader.panel", .life = 1, .revision = 2}, &asset, nullptr, R::ColourSpace::Encoded);
+    shaders.EndFrame();
+    CHECK_MESSAGE((!shaders.DataOf(encoded).has_value() && shaders.DataOf(reloaded).has_value()),
+                  "[rd-loaded-asset-revision-released] the old value's id stands for nothing once a frame did not ask for it");
 }

@@ -64,6 +64,9 @@ struct AssetRecord final {
     // all its lives (the last one's number).
     std::uint64_t life = 0;
     std::uint64_t attempts = 0;
+    // Which value of this life (render-pipeline declaration 20, AS-10 (b)): 1 for the first one published, one more
+    // for each reload that replaced it; 0 before the first. (life, revision) names one value.
+    std::uint64_t revision = 0;
     AssetState state = AssetState::NotRequested;
     // With Loaded: the value and its C++ type.
     std::shared_ptr<const void> value;
@@ -75,6 +78,9 @@ struct AssetRecord final {
     std::optional<std::string> sourceDigest;
     // With Loaded.
     std::vector<AssetEdge> edges;
+    // With Loaded: the last reload failed (the value above is the one before it), with that job's attempt number.
+    std::optional<AssetLoadFailure> reloadFailure;
+    std::uint64_t reloadAttempt = 0;
 
     // The value as a T, or null when not loaded or of another C++ type.
     template <class T>
@@ -140,6 +146,8 @@ public:
     // The status of the asset with all its recursive dependencies (5.17).
     [[nodiscard]] DependencyStatus WithDependencies(const AssetId& id) const;
     [[nodiscard]] std::vector<FailureRecord> Failures() const;
+    // Loaded items whose last reload failed (they keep the value they had), as Failures gives Failed ones.
+    [[nodiscard]] std::vector<FailureRecord> ReloadFailures() const;
     [[nodiscard]] std::vector<AssetId> WaitingForLoader() const;
 
 private:
