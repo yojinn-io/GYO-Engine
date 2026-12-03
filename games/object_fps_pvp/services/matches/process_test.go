@@ -23,15 +23,15 @@ func realMatch(t *testing.T) (string, string) {
 	return executable, content
 }
 
-// startWatched starts a Match of a room's map and mode whose output the test
-// reads line by line.
-func startWatched(t *testing.T, idleSeconds, port int, mapID, mode string) (Running, <-chan string) {
+// startWatched starts a Match of a room's map and team rule whose output the
+// test reads line by line.
+func startWatched(t *testing.T, idleSeconds, port int, mapID, team string) (Running, <-chan string) {
 	t.Helper()
 	executable, content := realMatch(t)
 	reader, writer := io.Pipe()
 	local := &Local{Command: executable, Arguments: []string{"--content", content}, Advertise: "127.0.0.1",
 		FirstPort: port, LastPort: port, IdleSeconds: idleSeconds, Output: writer}
-	running, err := local.Start(context.Background(), Spec{MatchID: 5, Key: make([]byte, 32), Capacity: 2, Map: mapID, Mode: mode})
+	running, err := local.Start(context.Background(), Spec{MatchID: 5, Key: make([]byte, 32), Capacity: 2, Map: mapID, Team: team})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,18 +111,18 @@ func TestTheRealMatchRefusesABadKey(t *testing.T) {
 }
 
 // The room's map is an expedition (safehouse research #414, E1): the Match
-// plays its first leg, the room's mode on the leg's arena.
+// plays its first leg, with the room's team rule, on the leg's arena.
 func TestTheRealMatchPlaysTheExpeditionsFirstLeg(t *testing.T) {
-	running, lines := startWatched(t, 60, 47814, "pvp_corners_v1", "core_pvp")
+	running, lines := startWatched(t, 60, 47814, "pvp_corners_v1", "survival")
 	defer func() {
 		running.Stop()
 		<-running.Ended
 	}()
-	waitFor(t, lines, "the match plays pvp_corners_v1 (core_pvp, the first leg of pvp_corners_v1)", 20*time.Second)
+	waitFor(t, lines, "the match plays pvp_corners_v1 (survival, the first leg of pvp_corners_v1)", 20*time.Second)
 }
 
-// An expedition the content does not have, or a room's mode that does not
-// play its first leg: the Match does not start.
+// An expedition or a team rule the content does not have: the Match does not
+// start. (Any team rule plays any expedition: there is no pair it refuses.)
 func TestTheRealMatchRefusesAnExpeditionItCannotPlay(t *testing.T) {
 	executable, content := realMatch(t)
 	for _, c := range []struct {
@@ -130,7 +130,7 @@ func TestTheRealMatchRefusesAnExpeditionItCannotPlay(t *testing.T) {
 		says      string
 	}{
 		{[]string{"--expedition", "no_such_trip"}, "no installed expedition has the id 'no_such_trip'"},
-		{[]string{"--expedition", "pvp_corners_v1", "--mode", "sandbox"}, "a room of mode 'sandbox' is not offered expedition 'pvp_corners_v1'"},
+		{[]string{"--expedition", "pvp_corners_v1", "--team", "no_such_team"}, "no installed team rule has the id 'no_such_team'"},
 	} {
 		command := exec.Command(executable, append([]string{"--content", content, "--port", "47815"}, c.arguments...)...)
 		output, err := command.CombinedOutput()

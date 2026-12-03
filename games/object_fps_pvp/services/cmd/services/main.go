@@ -85,7 +85,7 @@ func run(name string, arguments []string) error {
 	data := set.String("data", "", "the data directory (identity.json, saves/)")
 	capacity := set.Int("capacity", 4, "the players a room and its Match hold")
 	maps := set.String("maps", "", "the maps rooms may choose, comma-separated (empty: the content's expeditions, or any without --content)")
-	modes := set.String("modes", "", "the modes rooms may choose, comma-separated (empty: the content's modes, or any without --content)")
+	teams := set.String("teams", "", "the team rules rooms may choose, comma-separated (empty: the content's team rules, or any without --content)")
 	var match matchFlags
 	switch name {
 	case "all":
@@ -100,12 +100,12 @@ func run(name string, arguments []string) error {
 		if err != nil {
 			return err
 		}
-		allowedModes, err := modesOf(*modes, match.content)
+		allowedTeams, err := teamsOf(*teams, match.content)
 		if err != nil {
 			return err
 		}
 		running, err := stack.Start(stack.Config{Gateway: *gatewayAddress, Data: *data, Provider: provider,
-			Capacity: *capacity, Maps: allowed, Modes: allowedModes})
+			Capacity: *capacity, Maps: allowed, Teams: allowedTeams})
 		if err != nil {
 			return err
 		}
@@ -140,17 +140,17 @@ func run(name string, arguments []string) error {
 		return serve(*listen, service.Handler())
 	case "rooms":
 		matchesURL := set.String("matches", "", "the matches service's URL")
-		content := set.String("content", "", "the Match's content directory, for the maps and modes rooms may choose")
+		content := set.String("content", "", "the Match's content directory, for the maps and team rules rooms may choose")
 		_ = set.Parse(arguments)
 		allowed, err := mapsOf(*maps, *content)
 		if err != nil {
 			return err
 		}
-		allowedModes, err := modesOf(*modes, *content)
+		allowedTeams, err := teamsOf(*teams, *content)
 		if err != nil {
 			return err
 		}
-		service, err := rooms.New(rooms.Config{Matches: api.NewClient(*matchesURL), Capacity: *capacity, Maps: allowed, Modes: allowedModes})
+		service, err := rooms.New(rooms.Config{Matches: api.NewClient(*matchesURL), Capacity: *capacity, Maps: allowed, Teams: allowedTeams})
 		if err != nil {
 			return err
 		}
@@ -221,13 +221,13 @@ func installedMaps(content string) ([]string, error) {
 	return ids, nil
 }
 
-// installedModes reads the mode ids the Match can play from its content
-// (modes/modes.json lists the mode files; each has its id), in order.
-func installedModes(content string) ([]string, error) {
+// installedTeams reads the team rule ids the Match can play from its content
+// (teams/teams.json lists the team rule files; each has its id), in order.
+func installedTeams(content string) ([]string, error) {
 	var index struct {
-		Modes []string `json:"modes"`
+		Teams []string `json:"teams"`
 	}
-	body, err := os.ReadFile(filepath.Join(content, "modes", "modes.json"))
+	body, err := os.ReadFile(filepath.Join(content, "teams", "teams.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -235,31 +235,31 @@ func installedModes(content string) ([]string, error) {
 		return nil, err
 	}
 	var ids []string
-	for _, file := range index.Modes {
-		var mode struct {
+	for _, file := range index.Teams {
+		var team struct {
 			ID string `json:"id"`
 		}
-		body, err := os.ReadFile(filepath.Join(content, "modes", file))
+		body, err := os.ReadFile(filepath.Join(content, "teams", file))
 		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(body, &mode); err != nil {
+		if err := json.Unmarshal(body, &team); err != nil {
 			return nil, err
 		}
-		if mode.ID == "" {
-			return nil, fmt.Errorf("the mode %s has no id", file)
+		if team.ID == "" {
+			return nil, fmt.Errorf("the team rule %s has no id", file)
 		}
-		ids = append(ids, mode.ID)
+		ids = append(ids, team.ID)
 	}
 	return ids, nil
 }
 
-// modesOf is --modes, or with none the content's modes when --content is given.
-func modesOf(list, content string) ([]string, error) {
+// teamsOf is --teams, or with none the content's team rules when --content is given.
+func teamsOf(list, content string) ([]string, error) {
 	if list != "" || content == "" {
 		return split(list), nil
 	}
-	return installedModes(content)
+	return installedTeams(content)
 }
 
 // mapsOf is --maps, or with none the content's expeditions when --content is given.

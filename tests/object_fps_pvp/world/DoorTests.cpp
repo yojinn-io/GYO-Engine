@@ -1,5 +1,5 @@
-// The doors set (world/Doors.hpp; interact-door declaration section 3), from outside, with the shipped content: the
-// sandbox mode turns on the interaction and doors sets, and pvp_arena's scene has one door (id 1): its hinge at
+// The doors set (world/Doors.hpp; interact-door declaration section 3), from outside, with the shipped content and its
+// survival team rule: pvp_arena's scene has one door (id 1): its hinge at
 // (14, 0, 4), facing +Z, its leaf 1 m along +X, 2.1 m high, 0.1 m thick; open, turned a quarter about the hinge, it runs
 // from the hinge along -Z. A player stands in front of it at z = 3.5 looking along +Z (0.45 m from the shut leaf; it
 // looks along -X at the open one).
@@ -31,20 +31,8 @@ constexpr K::EntityId kScreen = 6'000'002;
 constexpr Math::Vec3 kFront{14.5F, 0.0F, 3.5F};
 constexpr float kAtOpenLeaf = -std::numbers::pi_v<float> / 2;
 
-std::size_t Sandbox() {
-    const auto mode = ShippedContent()->FindMode("sandbox");
-    REQUIRE(mode.has_value());
-    return *mode;
-}
-
-std::size_t CorePvp() {
-    const auto mode = ShippedContent()->FindMode("core_pvp");
-    REQUIRE(mode.has_value());
-    return *mode;
-}
-
 struct DoorMatch : PlayedMatch {
-    explicit DoorMatch(const std::size_t mode = Sandbox(), const std::size_t arena = 0) : PlayedMatch(ShippedContent(), mode, arena) {}
+    explicit DoorMatch(const std::size_t arena = 0) : PlayedMatch(ShippedContent(), Survival(), arena) {}
     bool Open() {
         const PW::DoorState* state = World().Get<PW::DoorState>(kDoor);
         REQUIRE(state != nullptr);
@@ -61,7 +49,7 @@ PW::PlayerInput Walk(const float forward) {
 
 } // namespace
 
-TEST_CASE("world: doors: the shipped sandbox plays pvp_arena with its door, shut, standing as its shape says") {
+TEST_CASE("world: doors: the shipped survival plays pvp_arena with its door, shut, standing as its shape says") {
     DoorMatch match;
     REQUIRE_MESSAGE(match.World().Get<PW::DoorShape>(kDoor) != nullptr, "[pvp-door-put] the scene's door is at its id's entity");
     CHECK_FALSE(match.Open());
@@ -162,18 +150,9 @@ TEST_CASE("world: doors: a door whose turn would meet a living body does not tur
     CHECK_MESSAGE(match.Open(), "[pvp-door-body-in-way] a dead body is not in the way");
 }
 
-TEST_CASE("world: doors: the door is the arena's: the core PvP mode on pvp_arena has it too, an arena without it has none") {
+TEST_CASE("world: doors: the door is the arena's: an arena whose scene places none has none") {
     // The user's decision (map-is-map declaration 0.1): a scene object is the map's, whatever rules the match plays.
-    DoorMatch core(CorePvp());
-    REQUIRE_MESSAGE(core.World().Get<PW::DoorState>(kDoor) != nullptr, "[pvp-map-is-map] core PvP on pvp_arena puts its door");
-    CHECK(core.World().Get<PW::DoorShape>(kDoor) != nullptr);
-    CHECK(core.World().Get<P::Collider>(kDoor) != nullptr);
-    CHECK_FALSE(core.Open());
-    const K::EntityId player = core.AddPlayer(kFront);
-    core.Run(2);
-    core.Tap(player);
-    CHECK_MESSAGE(core.Open(), "[pvp-map-is-map] core PvP's door opens to E");
-    DoorMatch bare(CorePvp(), BareArena());
+    DoorMatch bare(BareArena());
     CHECK_MESSAGE(bare.World().Get<PW::DoorState>(kDoor) == nullptr, "[pvp-map-is-map] an arena whose scene places no door has none");
 }
 
@@ -207,7 +186,7 @@ TEST_CASE("world: doors: a door's data is checked") {
 
 TEST_CASE("world: doors: a Match and two Clients: the door is attached before the start, its state reaches both and stands there") {
     // The Match waits for users 1 and 2 (not ready): before the start, each Client sees its player and the door.
-    Session session(2, 4, 0, ShippedContent(), {1, 2}, 60, std::nullopt, nullptr, Sandbox());
+    Session session(2, 4, 0, ShippedContent(), {1, 2}, 60, std::nullopt, nullptr, Survival());
     session.Frames(90);
     REQUIRE(session.Match().Resource<PW::MatchInfo>()->phase == PW::MatchPhase::Waiting);
     for (std::size_t i = 0; i < 2; ++i) {

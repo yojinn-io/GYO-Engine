@@ -87,3 +87,50 @@ Owner：「任務卡」地圖與模式分開（主會話 2026-12-03 開）。分
 - `ExpeditionTests.cpp` 的兩處 `ModeText(id, rules, "{}", arenas)` 拿掉 `sets` 參數（模式檔沒有 `sets` 了）。
 - 遠征的段 `{arena, mode}` → `{arena, stage}` 與 `Offers`、`room` 的刪除在第 2 步（宣告第 7 節 #421 列）。
 - 驗證：`ctest -R 'object_fps_pvp\.|asset\.catalog|build\.assembly'` 20／20；A/B (a)(b) 仍和改前逐位元相同（`ab/merge-e1/`）；E1 帶進來或改過的突變 31 條：31／31 killed（`mutations/merge-e1.log`）；全部 538 條突變的 `find` 在目前的檔案裡都唯一。
+
+### 第 2～3 步：規則分三層、服務與畫面（宣告第 2、5 節）
+
+兩步一起做：規則分層改了 `WorldOptions`、`MatchInfo` 與畫面拿到的選項，Go 的房間欄位和大廳、房間畫面跟著它，分開提交中間會有一個沒有大廳可用的狀態。
+
+規則分層（第 2 步）：
+
+- `modes/` 整個刪除（`modes.json`、`core_pvp.json`、`sandbox.json`）；`Modes.hpp`／`.cpp` 改名 `Rules.hpp`／`.cpp`（git mv），內容重寫。
+- 新資料：`rules/rules.json`（共通：`movement`、`damage`、`death`、`interaction`、`ground_items`）、`plays/solo.json`、`plays/multi.json`（都是空的 `rules`；`seat` 由 #404 帶進多人那份）、`teams/teams.json`（`["survival.json"]`）、`teams/survival.json`（`id: survival`、`name: 生存`、`solo: true`、`rules: {}`）。catalog 加 `rules.common`、`play.solo`、`play.multi`、`teams`、`team.survival`、`ground_item_rules`，拿掉兩個模式。
+- 規則種類表格驅動（審查 S3）：`Rules.cpp` 的 `kRuleKinds`，每一列＝名字、必填與否、讀進 `RoundRules` 的哪個欄位、怎麼進 digest。新種類＝`RoundRules` 加一欄＋表加一列。
+- 組合：`LoadTeams` 讀三層，每個隊伍規則和「多人」端各組一份，`solo: true` 的再和「單人」端組一份（`TeamContent{id, name, multi, solo}`）。同一種類在兩層 → 讀取失敗、說兩層的檔名；缺必填種類 → 讀取失敗；`solo: true` 不是剛好一個 → 讀取失敗。同一層列兩次同一種類由 JSON 讀取器擋（repeated key），原本另寫的檢查是死碼，刪除。
+- 哪一端不是選的：`PlayOf(WorldEnd)`（Local＝單人，Match、Client＝多人）；`GameContent::Round(end, team)` 取那一份，單人端只給 `solo` 的隊伍規則（assert：程式的錯）。`GameRulesOf(content, round, arena)`。
+- 審查 S1：`InteractionRules` 與新的 `GroundItemRules` 移到 `sim/ReachRules.hpp`，`HashValue` 進 `ContentHash`，經 `RoundRules` → `GameRules` 進 World（不再是各自的 Resource）。S4（B）：`ground_item_reach` 拆成共通規則自己的種類 `ground_items`（`rules/ground_item_rules.json`，`{reach}`）。S7：新讀檔都用 `OnlyMembers`。
+- `ActiveMode` → `ActiveRules{teamId, rulesDigest}`；`MismatchKind::Mode` → `Team`；`MatchInfo` 的 `modeId` → `teamId`，`MatchInfoCodec` 版本 7。`rulesDigest` tag `rules/6`：照種類表的順序收各種類的值，不再收模式 id（隊伍 id 另外比，`Team`）。
+- 遠征的段收成 `{arena}`（`v8-arch-gyo2-map-is-map-segment-arena-only`，和宣告第 7 節不同，見下）：`kRoomMode`、段的模式、`Offers`、`ResolveExpedition` 的模式檢查刪除。
+- Match：`--mode` → `--team`（沒有就用 `teams.json` 第一個）；「模式不玩這張圖」的 exit 2 刪除（Q4）；CTest `match_mode_unknown` → `match_team_unknown`。
+
+服務與畫面（第 3 步）：
+
+- Go：`cmd/services` 的 `--teams`、讀 `teams/teams.json`；房間 `team` 欄、`unknown_team`；matches 的 `Spec.Team`、`--team`。
+- 畫面：`ModeChoice` 換成 `TeamChoice`、`ExpeditionChoice`、`RoomChoices{teams, expeditions, soloTeam}`；大廳「ルール」按鈕在 `teams.json` 的清單裡轉，地圖清單不隨它變；房間顯示「ルール: …」；單人房間固定 `solo: true` 的隊伍規則、顯示「ルール: 生存」、不能切換。單人「開始」不帶隊伍：Local World 一律玩 `soloTeam`（`ScreenChange::team` 只給多人用），所以「單人＝清單第一個」這條路不存在。
+- Client 的 `LeaveOnEnd`：Match 換了隊伍規則或地圖（`Team`／`Arena`）而本機兩個都有 → 照 Match 的重建。
+
+測試：
+
+- `ModeTests.cpp` → `RuleLayerTests.cpp`（git mv）：出貨的三層與隊伍規則、`solo` 不論在清單第幾個都被單人用（`[pvp-rules-solo-team]`）、一個種類一層（`[pvp-rules-layers]`）、digest 對各種類的值敏感（含 `[pvp-rules-digest-ground-items]`）、`damage` 可缺、讀取失敗的各案（未知種類、缺必填、solo 0／2 個、重複 id、id 長度、`arenas` 欄、路徑出界、缺檔、同層重複的 key、版本）。
+- 測試台：`MatchRules(content, arena)`、`Survival()`、`RulesFolder`（複製 `rules/`、`plays/`、`teams/` 再改）、`TeamRuleText`、`WithReachTeams` 等；Door、Target、Pickup、Switch、Scene、Interaction、Inventory 各案改走隊伍規則。
+- `ExpeditionTests.cpp` 重寫（段 `{arena}`；「段不收 `mode`」是讀取失敗）。
+- Client：`[pvp-lobby-team]`、`[pvp-room-team]`、`[pvp-gw-team]`、`[pvp-solo-team]`、「`teams.json` 把 solo 那個排第二，單人照樣玩它」、`[pvp-team-again]`／`[pvp-team-rules-left]`。
+- Go `./services/...` 跟著改（`--team no_such_team` 的訊息）。
+
+和宣告不同（合併核准頁列入）：
+
+1. **S4（B）**：`ground_items` 是共通規則自己的種類（宣告 3.1 是 `interaction` 表裡兩個值）。`v8-arch-gyo2-map-is-map-review-s4`。
+2. **遠征的段 `{arena}`**（宣告第 7 節 #421 列寫 `{arena, stage}`）：`stages/` 的讀檔由 #421 T 建立，本卡期間 `stage` 沒有東西可解析；T 加上。`v8-arch-gyo2-map-is-map-segment-arena-only`。
+3. 實作層的型別名（宣告 2.3／2.4）：沒有分 `CommonRules`、`PlayRules`、`TeamRules` 三個型別與三個讀檔，而是一個 `Rules.hpp`（`ParseRuleLayer` 讀共通與兩端、`ParseTeam` 讀隊伍、`LoadTeams` 組合成 `TeamContent`）；`GameRulesOf(content, end, team, arena)` 寫成 `GameRulesOf(content, content.Round(end, team), arena)`。三層的資料、「一種一層」、端不是選的，都照宣告。理由：三層的檔格式只差隊伍多 `id`／`name`／`solo`，讀法同一個；組合後的結果才是 World 要的，拆三個型別只是多一層轉手。
+4. 宣告 6.3 `[pvp-solo-team]` 寫「開始帶出 `survival`」：單人「開始」不帶隊伍，Local World 自己取 `soloTeam`（畫面不能把別的隊伍規則送進單人）。判定改成「單人 World 玩的是 `solo: true` 那個」。
+
+驗證（Mac，皆加逾時）：
+
+- 建置：`test` preset 的 world、client、logic tests、core script、`-match`、`gyo_object_fps_pvp`、asset tests（Apple clang）。gcc-14、MSVC 交給 L1。
+- `ctest -R 'object_fps_pvp\.|asset\.catalog|build\.assembly'`：20／20（含 Go `go.vet`、`go.test`、`match_process`、`match_team_unknown`）。
+- A/B（宣告 6.2；`build/evidence/gyo2-map-is-map/ab/step2/`）：(a) `--team survival --arena pvp_corners_v1` 和改前的 `core_pvp`＠`pvp_corners_v1` **逐位元相同**；(b′) 多人＋`survival`＠`pvp_training_v1` 和改前的 `sandbox`＠`pvp_training_v1` **逐位元相同**。停止條件沒有發生。
+- 突變（D184；選法：新的、改過的、`file` 在改動範圍裡的，319 條；`build/evidence/gyo2-map-is-map/mutations/step2.log`）：
+  - 目錄：刪除 11 條（守的是被刪的東西，內容存在 `step2-dropped.json`）：`pvp-mode-unknown-arena`、`pvp-rules-digest-no-id`、`pvp-mode-plays-any`、`pvp-interaction-ground-reach-unhashed`、`pvp-exp-mode-unchecked`、`pvp-exp-fixed-plays-unchecked`、`pvp-exp-room-leg-own-mode`、`pvp-exp-offers-ignores-plays`、`pvp-exp-solo-leg-mode-ignored`、`pvp-exp-mode-unoffered`、`pvp-exp-mode-skipped`。改名 14 條（模式 → 隊伍規則，意圖不變）。新加 12 條：`pvp-rules-layer-conflict-unseen`、`pvp-rules-multi-end-left-out`、`pvp-rules-solo-end-is-multi`、`pvp-rules-two-solo-accepted`、`pvp-rules-solo-team-first`、`pvp-rules-movement-optional`、`pvp-rules-ground-items-optional`、`pvp-rules-digest-no-ground-items`、`pvp-ground-item-rules-not-given`、`pvp-lobby-team-not-cycled`、`pvp-lobby-team-not-sent`、`pvp-solo-room-first-team`。538 → 539 條；每條的 `find` 在目前的檔案裡都唯一，`cases` 都對得到測試名。
+  - 結果：318 killed。`pvp-solo-moves-ignored` build_failed：它的 `replace` 寫 `PlayerInput::ready`，這個欄位在 #375 門卡第 2 步（`0cd2b438`）就換成 `holds` 的位元欄位了，gyo2 上同一條也編不過。本卡沒有碰到它，不在本卡改（後續）。
+  - PR 線合併前的完整重跑還沒跑。

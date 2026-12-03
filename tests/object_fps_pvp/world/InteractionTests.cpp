@@ -1,7 +1,7 @@
 // The interaction (interact-door declaration section 2), from outside: a lone Match with the test's own System around
 // its World (CountTaps reads Interacted, as a kind of target does), on arenas without a scene. A player looks along +Z
-// at a test target (Interactable, a box collider) and presses E (kPressInteract). The mode tap_on reaches 2 m,
-// core_pvp the shipped 1.5 m.
+// at a test target (Interactable, a box collider) and presses E (kPressInteract). The team rule tap_on reaches 2 m,
+// survival the shipped 1.5 m.
 #include <doctest/doctest.h>
 
 #include "WorldTestSupport.hpp"
@@ -52,20 +52,12 @@ O::WorldDescription WithTaps(O::WorldDescription world) {
     return world;
 }
 
-// The shipped content with no scene; modes core_pvp (the shipped rules) and tap_on (reach 2 m).
+// The shipped content with no scene; team rules survival (the shipped rules) and tap_on (reach 2 m).
 std::shared_ptr<const PW::GameContent> WithTap() {
     static const std::shared_ptr<const PW::GameContent> content = [] {
-        auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+        auto copy = WithReachTeams("survival", "tap_on");
         copy->scenes.assign(copy->arenas.size(), PW::SceneContent{});
-        ModeFolder folder;
-        folder.Write("rules/reach_2.json", R"({"version": 1, "reach": 2.0, "ground_item_reach": 2.0})");
-        folder.Modes({{"core.json", ModeText("core_pvp")},
-                      {"tap.json", ModeText("tap_on", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "interaction": "rules/reach_2.json"})")}});
-        std::string error;
-        auto modes = PW::LoadModes(folder.root.string(), copy->arenas, copy->weapons, copy->items, error);
-        REQUIRE_MESSAGE(modes.has_value(), error);
-        copy->modes = std::move(*modes);
-        return copy;
+        return std::shared_ptr<const PW::GameContent>(std::move(copy));
     }();
     return content;
 }
@@ -73,10 +65,10 @@ std::shared_ptr<const PW::GameContent> WithTap() {
 constexpr K::EntityId kTarget = 6'000'001;
 constexpr K::EntityId kScreen = 6'000'002;
 
-// A lone Match in a mode of WithTap(), with test targets.
+// A lone Match with a team rule of WithTap(), with test targets.
 struct Lone : PlayedMatch {
-    explicit Lone(const std::size_t mode, std::shared_ptr<const PW::GameContent> content = WithTap())
-        : PlayedMatch(std::move(content), mode, 0, &WithTaps) {}
+    explicit Lone(const std::size_t team, std::shared_ptr<const PW::GameContent> content = WithTap())
+        : PlayedMatch(std::move(content), team, 0, &WithTaps) {}
     // A box at the eye's height of a player standing at feet, `ahead` metres along +Z.
     void Box(const K::EntityId id, const Math::Vec3 feet, const float ahead, const bool interactable) {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
@@ -94,8 +86,8 @@ constexpr Math::Vec3 kFeet{5.0F, 0.0F, 5.0F};
 
 TEST_CASE("world: interaction: E at a target within reach is one Interacted for that player and target") {
     Lone lone(1);
-    REQUIRE_MESSAGE(lone.World().Resource<PW::InteractionRules>() != nullptr, "[pvp-interact-rules-put] the mode's interaction rules are put");
-    REQUIRE_MESSAGE(lone.World().Resource<PW::InteractionRules>()->reach == doctest::Approx(2.0F), "[pvp-interact-rules-put] the mode's interaction rules are put");
+    REQUIRE_MESSAGE(lone.World().Resource<PW::GameRules>()->interaction.reach == doctest::Approx(2.0F),
+                    "[pvp-interact-rules-put] the team rule's interaction rules are the World's");
     const K::EntityId player = lone.AddPlayer(kFeet);
     lone.Box(kTarget, kFeet, 1.0F, true);
     lone.Run(2);
@@ -176,7 +168,7 @@ TEST_CASE("world: interaction: before the start E does nothing") {
 }
 
 TEST_CASE("world: interaction: on an arena without an Interactable, E does nothing: the step is the same as without E") {
-    // The same steps with E pressed and without, in core_pvp on an arena without a scene: every decision datum but the
+    // The same steps with E pressed and without, in survival on an arena without a scene: every decision datum but the
     // input is the same (the interaction runs in every World; with nothing to meet it writes nothing).
     Lone pressed(0);
     Lone plain(0);
@@ -201,23 +193,24 @@ TEST_CASE("world: interaction: on an arena without an Interactable, E does nothi
         REQUIRE_MESSAGE(rest(pressed.World()) == rest(plain.World()), "[pvp-interact-nothing-met] E changes no decision datum but the input");
     }
     CHECK_MESSAGE(pressed.Seen().empty(), "[pvp-interact-nothing-met] nothing to meet: no Interacted");
-    REQUIRE(pressed.World().Resource<PW::InteractionRules>() != nullptr);
-    CHECK_MESSAGE(pressed.World().Resource<PW::InteractionRules>()->reach == doctest::Approx(1.5F), "the shipped interaction rules are put");
+    CHECK_MESSAGE(pressed.World().Resource<PW::GameRules>()->interaction.reach == doctest::Approx(1.5F), "the shipped interaction rules are the World's");
 }
 
-TEST_CASE("world: interaction: the interaction rules' reaches and a door's own reach are positive metres") {
+TEST_CASE("world: interaction: the interaction and ground item rules' reaches and a door's own reach are positive metres") {
     std::string error;
-    const auto reaches = PW::ParseInteractionRules(R"({"version": 1, "reach": 1.2, "ground_item_reach": 2.5})", error);
-    REQUIRE_MESSAGE(reaches.has_value(), error);
-    CHECK(reaches->reach == 1.2F);
-    CHECK(reaches->groundItemReach == 2.5F);
-    for (const std::string& bad : {std::string(R"({"version": 1, "reach": 1.5, "ground_item_reach": 0})"),
-                                   std::string(R"({"version": 1, "reach": -1, "ground_item_reach": 2})"),
-                                   std::string(R"({"version": 1, "reach": "far", "ground_item_reach": 2})"),
-                                   std::string(R"({"version": 1, "reach": 1.5, "ground_item_reach": 2, "range": 2})"),
-                                   std::string(R"({"version": 1, "reach": 1.5})"), std::string(R"({"version": 2, "reach": 1.5, "ground_item_reach": 2})")}) {
+    const auto reach = sim::ParseInteractionRules(R"({"version": 1, "reach": 1.2})", error);
+    REQUIRE_MESSAGE(reach.has_value(), error);
+    CHECK(reach->reach == 1.2F);
+    const auto ground = sim::ParseGroundItemRules(R"({"version": 1, "reach": 2.5})", error);
+    REQUIRE_MESSAGE(ground.has_value(), error);
+    CHECK(ground->reach == 2.5F);
+    for (const std::string& bad : {std::string(R"({"version": 1, "reach": 0})"), std::string(R"({"version": 1, "reach": -1})"),
+                                   std::string(R"({"version": 1, "reach": "far"})"), std::string(R"({"version": 1, "reach": 1.5, "range": 2})"),
+                                   std::string(R"({"version": 1, "reach": 1.5, "ground_item_reach": 2})"), std::string(R"({"version": 1})"),
+                                   std::string(R"({"version": 2, "reach": 1.5})")}) {
         CAPTURE(bad);
-        CHECK_FALSE_MESSAGE(PW::ParseInteractionRules(bad, error).has_value(), "[pvp-interact-read-reach] " << bad);
+        CHECK_FALSE_MESSAGE(sim::ParseInteractionRules(bad, error).has_value(), "[pvp-interact-read-reach] " << bad);
+        CHECK_FALSE_MESSAGE(sim::ParseGroundItemRules(bad, error).has_value(), "[pvp-ground-items-read-reach] " << bad);
     }
     const auto door = [](const std::string& reach) {
         return R"({"version": 1, "id": "s", "objects": [{"id": 1, "set": "doors", "data": {"hinge": [1, 0, 1], "yaw": 0, "width": 1, )"

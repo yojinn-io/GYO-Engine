@@ -31,7 +31,7 @@ const (
 	Started  = "started"
 )
 
-// idPattern is a map's and a mode's id.
+// idPattern is a map's and a team rule's id.
 var idPattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
 
 type Config struct {
@@ -43,10 +43,10 @@ type Config struct {
 	// expeditions/expeditions.json; the Match plays one with --expedition);
 	// empty: any id of [a-z0-9_]{1,64}.
 	Maps []string
-	// Modes the rooms may choose (the Match's installed modes, modes/modes.json);
-	// empty: any id of [a-z0-9_]{1,64}. The service only carries the choice: the
-	// Match plays it (--mode).
-	Modes []string
+	// Teams the rooms may choose (the Match's installed team rules,
+	// teams/teams.json); empty: any id of [a-z0-9_]{1,64}. The service only
+	// carries the choice: the Match plays it (--team).
+	Teams []string
 	// StartedTTL: how long a started room stays at most. It goes as soon as a
 	// member asks for it after its Match has ended (the matches service says
 	// match_ended); this bounds the rooms nobody asks for again.
@@ -72,7 +72,7 @@ type member struct {
 
 type room struct {
 	id      uint64
-	mode    string
+	team    string
 	mapID   string
 	owner   uint64
 	members []*member
@@ -108,7 +108,7 @@ func New(config Config) (*Service, error) {
 // Summary is a room in the list.
 type Summary struct {
 	ID       uint64 `json:"id"`
-	Mode     string `json:"mode"`
+	Team     string `json:"team"`
 	Map      string `json:"map"`
 	Players  int    `json:"players"`
 	Capacity int    `json:"capacity"`
@@ -241,15 +241,15 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 	}
 	caller := who.User
 	var request struct {
-		Mode string `json:"mode"`
+		Team string `json:"team"`
 		Map  string `json:"map"`
 	}
 	if api.Decode(w, r, api.MaxBody, &request) != nil {
 		api.WriteError(w, http.StatusBadRequest, "invalid_room")
 		return
 	}
-	if !idPattern.MatchString(request.Mode) || (len(s.config.Modes) > 0 && !slices.Contains(s.config.Modes, request.Mode)) {
-		api.WriteError(w, http.StatusBadRequest, "unknown_mode")
+	if !idPattern.MatchString(request.Team) || (len(s.config.Teams) > 0 && !slices.Contains(s.config.Teams, request.Team)) {
+		api.WriteError(w, http.StatusBadRequest, "unknown_team")
 		return
 	}
 	if !idPattern.MatchString(request.Map) || (len(s.config.Maps) > 0 && !slices.Contains(s.config.Maps, request.Map)) {
@@ -263,7 +263,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.next++
-	created := &room{id: s.next, mode: request.Mode, mapID: request.Map, owner: caller,
+	created := &room{id: s.next, team: request.Team, mapID: request.Map, owner: caller,
 		members: []*member{{user: caller, name: who.Name}}, state: Open}
 	s.rooms[created.id] = created
 	api.WriteJSON(w, http.StatusOK, s.view(created, caller))
@@ -384,7 +384,7 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		return
 	}
-	request := matches.Request{RoomID: found.id, Mode: found.mode, Map: found.mapID, Capacity: s.config.Capacity}
+	request := matches.Request{RoomID: found.id, Team: found.team, Map: found.mapID, Capacity: s.config.Capacity}
 	for _, m := range found.members {
 		if !m.ready {
 			api.WriteError(w, http.StatusConflict, "not_all_ready")
@@ -513,7 +513,7 @@ func (r *room) memberOf(user uint64) *member {
 }
 
 func (s *Service) summary(r *room) Summary {
-	return Summary{ID: r.id, Mode: r.mode, Map: r.mapID, Players: len(r.members), Capacity: s.config.Capacity, State: r.state}
+	return Summary{ID: r.id, Team: r.team, Map: r.mapID, Players: len(r.members), Capacity: s.config.Capacity, State: r.state}
 }
 
 func (s *Service) view(r *room, caller uint64) Room {

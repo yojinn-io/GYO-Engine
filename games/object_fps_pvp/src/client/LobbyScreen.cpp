@@ -1,9 +1,9 @@
 // The lobby (Screen::Lobby; assets/object_fps_pvp/ui/pvp_lobby.json, canvas "lobby"; game-flow declaration 3.4): the
-// Gateway's open rooms, polled every second; a room is made (mode and map) or joined, and the room's screen follows. The
+// Gateway's open rooms, polled every second; a room is made (team rule and map) or joined, and the room's screen follows. The
 // player's record (GET /v1/saves/me) is read again every five seconds (the Match writes it when the player leaves, a
 // little after the lobby comes back).
 //
-//   Main/Update  LobbyActions  pvp.prev / pvp.next (the room picked, kept by its id), pvp.mode / pvp.map (what a new
+//   Main/Update  LobbyActions  pvp.prev / pvp.next (the room picked, kept by its id), pvp.team / pvp.map (what a new
 //                              room is), pvp.join, pvp.create (asked of the Gateway), pvp.back (the menu)
 //                LobbyGateway  the calls: the list, the record, the join or the creation (-> the room's screen)
 
@@ -37,11 +37,11 @@ constexpr std::size_t kRows = 6;
 struct LobbyState final {
     std::vector<Room> rooms;
     std::uint64_t picked = 0;  // the room picked, by id (0: none); found again in each new list
-    // The new room's mode (an index into modes: the installed ones, never none) and map (an index into that mode's
-    // maps: the expeditions it offers).
-    std::size_t mode = 0;
+    // The new room's team rule (an index into choices.teams) and map (an index into choices.expeditions: any team rule
+    // plays any of them).
+    std::size_t team = 0;
     std::size_t map = 0;
-    std::vector<ModeChoice> modes;
+    RoomChoices choices;
     std::optional<std::int64_t> listed;    // when the list was last asked for
     std::optional<std::int64_t> recorded;  // when the record was last asked for
     bool asking = false;                   // a join or a creation is going
@@ -63,19 +63,17 @@ Ui::UiList RoomRows(const LobbyState& state) {
     for (std::size_t i = 0; i < Shown(state); ++i) {
         const Room& room = state.rooms[i];
         Ui::UiListItem item;
-        item.fields["line"] = std::string(room.id == state.picked ? "▶ " : "　 ") + "#" + std::to_string(room.id) + "  " + ModeText(state.modes, room.mode) +
-                              "  " + ExpeditionName(state.modes, room.map) + "  " + std::to_string(room.players) + "/" + std::to_string(room.capacity);
+        item.fields["line"] = std::string(room.id == state.picked ? "▶ " : "　 ") + "#" + std::to_string(room.id) + "  " + TeamText(state.choices.teams, room.team) +
+                              "  " + ExpeditionName(state.choices.expeditions, room.map) + "  " + std::to_string(room.players) + "/" + std::to_string(room.capacity);
         list.items.push_back(std::move(item));
     }
     return list;
 }
 
-const std::vector<ExpeditionChoice>& MapsOf(const LobbyState& state) { return state.modes[state.mode].expeditions; }
-
 void ShowState(const LobbyState& state, Ui::UiBindings& bindings) {
     bindings.Set("rooms", RoomRows(state));
-    bindings.Set("mode", "モード: " + state.modes[state.mode].name);
-    bindings.Set("map", "マップ: " + MapsOf(state)[state.map].name);
+    bindings.Set("team", "ルール: " + state.choices.teams[state.team].name);
+    bindings.Set("map", "マップ: " + state.choices.expeditions[state.map].name);
     bindings.Set("empty", std::string(state.rooms.empty() ? "開いている部屋はありません" : ""));
 }
 
@@ -101,18 +99,16 @@ K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<L
                 const std::size_t at = PickedRow(lobby).value_or(id == "pvp.next" ? count - 1 : 0);
                 lobby.picked = lobby.rooms[(at + (id == "pvp.next" ? 1 : count - 1)) % count].id;
             }
-        } else if (id == "pvp.mode") {
-            // Another mode: its first map (the one before may not be among its expeditions).
-            lobby.mode = (lobby.mode + 1) % lobby.modes.size();
-            lobby.map = 0;
+        } else if (id == "pvp.team") {
+            lobby.team = (lobby.team + 1) % lobby.choices.teams.size();
         } else if (id == "pvp.map") {
-            lobby.map = (lobby.map + 1) % MapsOf(lobby).size();
+            lobby.map = (lobby.map + 1) % lobby.choices.expeditions.size();
         } else if ((id == "pvp.join" || id == "pvp.create") && !lobby.asking) {
             if (id == "pvp.join") {
                 if (!PickedRow(lobby)) continue;
                 gateway->Ask("enter", JoinRequest(lobby.picked, RandomHex(16)));
             } else {
-                gateway->Ask("enter", CreateRoomRequest(lobby.modes[lobby.mode].id, MapsOf(lobby)[lobby.map].id, RandomHex(16)));
+                gateway->Ask("enter", CreateRoomRequest(lobby.choices.teams[lobby.team].id, lobby.choices.expeditions[lobby.map].id, RandomHex(16)));
             }
             lobby.asking = true;
             if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) root->Set("status", std::string("Gateway に問い合わせています…"));
@@ -189,7 +185,7 @@ void BuildLobby(O::WorldSetup& setup, const ScreenChange& change, const GatewayC
     r.AddSystem<&LobbyGateway>(InScreenUpdate("object_fps_pvp.LobbyGateway", {"object_fps_pvp.LobbyActions"}));
     setup.Prepare([change, context](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         LobbyState state;
-        state.modes = context.modes;
+        state.choices = context.choices;
         state.gateway = context.gateway.ToString();
         Ui::UiBindings bindings;
         ShowState(state, bindings);

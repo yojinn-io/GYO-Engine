@@ -2,6 +2,6 @@
   "version": 1,
   "id": "pvp_training_v1",
   "name": "pvp_training_v1",
-  "legs": [ { "arena": "pvp_training_v1", "mode": "room" } ],
+  "legs": [ { "arena": "pvp_training_v1" } ],
   "after_last": "leave"
 }

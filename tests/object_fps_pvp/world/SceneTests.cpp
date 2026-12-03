@@ -1,7 +1,7 @@
 // Scene files (world/Scene.hpp; interact-door declaration section 5; the data contract
 // games/object_fps_pvp/docs/scene-format.zh-Hant.md), from outside, with two scene kinds of the test's own ("crate"
 // and "shelf"): what a scene file may not say, the entity an object becomes, the scene digest (every object, whatever
-// the mode: map-is-map declaration 3.2), an arena whose scene does not read, and a Client furnished otherwise than the
+// the team rule: map-is-map declaration 3.2), an arena whose scene does not read, and a Client furnished otherwise than the
 // Match.
 #include <doctest/doctest.h>
 
@@ -81,19 +81,11 @@ std::string Refused(const std::string& text) {
     return error;
 }
 
-// The shipped content with the test's kinds, two modes (core_pvp and other, of other rules: a longer reach) and arena 0
-// furnished by the scene given.
+// The shipped content with the test's kinds, two team rules (survival and other, of other rules: a longer reach) and
+// arena 0 furnished by the scene given.
 std::shared_ptr<const PW::GameContent> Furnished(const std::string& scene) {
-    auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+    auto copy = WithReachTeams("survival", "other");
     copy->kinds = Kinds();
-    ModeFolder folder;
-    folder.Write("rules/reach_2.json", R"({"version": 1, "reach": 2.0, "ground_item_reach": 2.0})");
-    folder.Modes({{"core.json", ModeText("core_pvp")},
-                  {"other.json", ModeText("other", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "interaction": "rules/reach_2.json"})")}});
-    std::string error;
-    auto modes = PW::LoadModes(folder.root.string(), copy->arenas, copy->weapons, copy->items, error);
-    REQUIRE_MESSAGE(modes.has_value(), error);
-    copy->modes = std::move(*modes);
     copy->scenes.assign(copy->arenas.size(), PW::SceneContent{});
     copy->scenes[0] = Parse(scene);
     return copy;
@@ -184,11 +176,11 @@ TEST_CASE("world: an arena whose scene does not read or parse does not load; its
     CHECK(bare->scenes[0].objects.empty());
 }
 
-TEST_CASE("world: a scene's objects are at every end with the same ids, before the first step, whatever the mode") {
+TEST_CASE("world: a scene's objects are at every end with the same ids, before the first step, whatever the team rule") {
     const auto content = Furnished(Room());
-    for (const std::size_t mode : {std::size_t{0}, std::size_t{1}}) {
-        CAPTURE(mode);
-        Session session(1, 4, 0, content, {}, 60, std::nullopt, content, mode);
+    for (const std::size_t team : {std::size_t{0}, std::size_t{1}}) {
+        CAPTURE(team);
+        Session session(1, 4, 0, content, {}, 60, std::nullopt, content, team);
         session.Frames(60);
         for (K::World* world : {&session.Match(), &session.Client(0)}) {
             REQUIRE_MESSAGE(world->Get<Crate>(PW::SceneEntity(1)) != nullptr, "[pvp-scene-put] the crate at every end");
@@ -197,7 +189,7 @@ TEST_CASE("world: a scene's objects are at every end with the same ids, before t
             CHECK(world->Get<Shelf>(PW::SceneEntity(2))->size == 2);
         }
         CHECK_MESSAGE(session.Match().Resource<PW::MatchInfo>()->sceneDigest == PW::SceneDigest(content->scenes[0]),
-                      "[pvp-scene-info] the Match says its scene's digest, the same in every mode");
+                      "[pvp-scene-info] the Match says its scene's digest, the same with every team rule");
         CHECK(session.Client(0).Resource<PW::ContentMismatch>()->kind == PW::MismatchKind::None);
     }
 }

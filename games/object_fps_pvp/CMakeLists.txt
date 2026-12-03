@@ -54,6 +54,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/MovementRules.cpp
     src/sim/PlanarMovement.cpp
     src/sim/PlayerAnimation.cpp
+    src/sim/ReachRules.cpp
     src/sim/WeaponRules.cpp)
 target_include_directories(${object_fps_pvp_logic} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
@@ -82,7 +83,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/SceneKinds.cpp
     src/world/MatchSaves.cpp
     src/world/Expeditions.cpp
-    src/world/Modes.cpp
+    src/world/Rules.cpp
     src/world/Interaction.cpp
     src/world/Pickups.cpp
     src/world/PvpWorld.cpp

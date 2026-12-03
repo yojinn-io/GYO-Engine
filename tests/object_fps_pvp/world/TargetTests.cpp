@@ -1,6 +1,6 @@
 // The targets set (world/Targets.hpp; overhead-ui declaration 3.5) and what the core says of a shot that meets one
-// (JudgeShots, O8 (a')), from outside, with the shipped content: the sandbox mode turns the set on, and pvp_arena's
-// scene has three targets: 101 at (2.5, 0, 16) and 102 at (8, 0, 16) (0.6 x 1.8 x 0.3 m, 150 points, whole again 3 s
+// (JudgeShots, O8 (a')), from outside, with the shipped content and its survival team rule: pvp_arena's scene has three
+// targets: 101 at (2.5, 0, 16) and 102 at (8, 0, 16) (0.6 x 1.8 x 0.3 m, 150 points, whole again 3 s
 // after they break) and 103 at (15, 0, 16) (1.2 x 2.4 x 0.4 m, 600 points, 5 s). A shooter at (2.5, 0, 13) looking
 // along +Z meets 101's near face (z 15.85) 2.85 m away.
 #include <doctest/doctest.h>
@@ -32,14 +32,8 @@ constexpr K::EntityId kTarget = PW::SceneEntity(101);
 constexpr K::EntityId kBig = PW::SceneEntity(103);
 constexpr Math::Vec3 kBefore{2.5F, 0.0F, 13.0F};
 
-std::size_t Mode(const char* id) {
-    const auto mode = ShippedContent()->FindMode(id);
-    REQUIRE(mode.has_value());
-    return *mode;
-}
-
 struct TargetMatch : PlayedMatch {
-    explicit TargetMatch(const std::size_t mode = Mode("sandbox"), const std::size_t arena = 0) : PlayedMatch(ShippedContent(), mode, arena) {}
+    explicit TargetMatch(const std::size_t arena = 0) : PlayedMatch(ShippedContent(), Survival(), arena) {}
     const PW::TargetState& State(const K::EntityId target = kTarget) {
         const PW::TargetState* state = World().Get<PW::TargetState>(target);
         REQUIRE(state != nullptr);
@@ -52,7 +46,7 @@ struct TargetMatch : PlayedMatch {
 
 } // namespace
 
-TEST_CASE("world: targets: the shipped sandbox puts pvp_arena's targets, whole, standing on their bottoms") {
+TEST_CASE("world: targets: the shipped survival puts pvp_arena's targets, whole, standing on their bottoms") {
     TargetMatch match;
     for (const std::uint32_t id : {101U, 102U, 103U}) {
         CAPTURE(id);
@@ -199,18 +193,9 @@ TEST_CASE("world: targets: two shots at one target in one step take twice, in th
     CHECK_MESSAGE(match.State().hp == whole - first - match.BodyHit(whole - first), "[pvp-target-damage-each] each shot counts");
 }
 
-TEST_CASE("world: targets: the target is the arena's: the core PvP mode on pvp_arena has it and it takes a hit; an arena without it has none") {
+TEST_CASE("world: targets: the target is the arena's: an arena whose scene places none has none") {
     // The user's decision (map-is-map declaration 0.1): a scene object is the map's, whatever rules the match plays.
-    TargetMatch core(Mode("core_pvp"));
-    CHECK(core.World().Get<PW::Shootable>(kTarget) != nullptr);
-    const K::EntityId shooter = core.AddPlayer(kBefore);
-    core.Run(2);
-    const std::uint32_t whole = core.State().hp;
-    CHECK_MESSAGE(whole == core.World().Get<PW::TargetShape>(kTarget)->health, "[pvp-map-is-map] core PvP's target is whole, as its scene says");
-    core.Tap(shooter, PW::kPressFire);
-    CHECK(core.Shot(shooter).target == kTarget);
-    CHECK_MESSAGE(core.State().hp == whole - core.BodyHit(whole), "[pvp-map-is-map] core PvP's target takes a body hit");
-    TargetMatch bare(Mode("core_pvp"), BareArena());
+    TargetMatch bare(BareArena());
     CHECK_MESSAGE(bare.World().Get<PW::TargetState>(kTarget) == nullptr, "[pvp-map-is-map] an arena whose scene places no target has none");
 }
 
@@ -256,7 +241,7 @@ TEST_CASE("world: targets: a target's data is checked; its picture is not compar
 }
 
 TEST_CASE("world: targets: a Match and a Client: the target is attached before the start and its state reaches the Client") {
-    Session session(1, 4, 0, ShippedContent(), {1}, 60, std::nullopt, nullptr, Mode("sandbox"));
+    Session session(1, 4, 0, ShippedContent(), {1}, 60, std::nullopt, nullptr, Survival());
     session.Frames(90);
     K::World& client = session.Client(0);
     REQUIRE(client.Resource<PW::ContentMismatch>()->kind == PW::MismatchKind::None);

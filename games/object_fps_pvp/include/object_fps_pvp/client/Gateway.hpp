@@ -56,7 +56,7 @@ struct RoomConnect final {
 // A room as GET /v1/rooms lists it, and as GET /v1/rooms/{id} gives it (owner, members, connect: only there).
 struct Room final {
     std::uint64_t id = 0;
-    std::string mode;
+    std::string team;
     std::string map;
     std::uint32_t players = 0;
     std::uint32_t capacity = 0;
@@ -82,7 +82,7 @@ struct GatewayRequest final {
 
 [[nodiscard]] GatewayRequest SessionRequest(const GatewaySignIn& signIn);
 [[nodiscard]] GatewayRequest ListRoomsRequest();
-[[nodiscard]] GatewayRequest CreateRoomRequest(const std::string& mode, const std::string& map, std::string key);
+[[nodiscard]] GatewayRequest CreateRoomRequest(const std::string& team, const std::string& map, std::string key);
 [[nodiscard]] GatewayRequest RoomRequest(std::uint64_t room);
 [[nodiscard]] GatewayRequest JoinRequest(std::uint64_t room, std::string key);
 [[nodiscard]] GatewayRequest ReadyRequest(std::uint64_t room, bool ready, std::string key);

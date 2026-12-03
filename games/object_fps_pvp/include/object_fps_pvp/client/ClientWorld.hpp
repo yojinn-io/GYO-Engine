@@ -46,7 +46,7 @@
 //                                   2D layer where the world camera sees it (client::PlaceOverhead; none behind the
 //                                   camera, off the picture or behind what is drawn), the bar's alpha by present/Overhead
 //                    LeaveOnEnd     the connection ended, the Match's content differs, or a map did not load: back to
-//                                   the lobby (the Match plays another arena this Client has: the game again on it)
+//                                   the lobby (the Match plays another arena or team rule this Client has: the game again on it)
 //                    TrackReadiness the loading (game-flow declaration 3.5): the game's assets with their
 //                                   dependencies and both Worlds' maps (the progress), the warm-up (two frames shown with no draw skipped
 //                                   after them, DrawnFrames), the own player from the Match, then one more frame: ready
@@ -209,8 +209,8 @@ struct ClientOptions final {
     // Where the map's walls and pictures are made (the Product's worker; it outlives the Product). None: in the
     // System, on the World's thread.
     GYO::Engine::Asset::AssetExecutor* jobs = nullptr;
-    // The mode a game screen plays when its change names none this Client has (an index into game->modes).
-    std::size_t mode = 0;
+    // The team rule a game screen plays when its change names none this Client has (an index into game->teams).
+    std::size_t team = 0;
 };
 
 // The Product's part (its configure): the ClientExchange and the ScreenDirector (from the product option ClientStart;
@@ -270,8 +270,7 @@ struct ClientDoors final {
 };
 void HashValue(GYO::Kernel::Hasher&, const ClientDoors&);
 
-// What the own player's view would use now (world::FindInteraction at the Sim World; none: nothing, or the mode has no
-// interaction). A Resource of the Sim (or Solo) World, and of the Frame World as of its last picture.
+// What the own player's view would use now (world::FindInteraction at the Sim World; none: nothing to use). A Resource of the Sim (or Solo) World, and of the Frame World as of its last picture.
 struct InteractionFocus final {
     std::optional<GYO::Kernel::EntityId> target;
 };

@@ -314,7 +314,7 @@ N::Codec<MatchInfo> MatchInfoCodec() {
     return {[](N::NetWriter& w, const MatchInfo& v) {
                 WriteId(w, v.arenaId);
                 w.Value(v.wallsDigest);
-                WriteId(w, v.modeId);
+                WriteId(w, v.teamId);
                 w.Value(v.rulesDigest);
                 w.Value(v.characterDigest);
                 w.Value(v.arenaDigest);
@@ -324,14 +324,14 @@ N::Codec<MatchInfo> MatchInfoCodec() {
             },
             [](N::NetReader& r, MatchInfo& v) {
                 std::uint8_t phase = 0;
-                if (!ReadId(r, v.arenaId) || !r.Value(v.wallsDigest) || !ReadId(r, v.modeId) || !r.Value(v.rulesDigest) ||
+                if (!ReadId(r, v.arenaId) || !r.Value(v.wallsDigest) || !ReadId(r, v.teamId) || !r.Value(v.rulesDigest) ||
                     !r.Value(v.characterDigest) || !r.Value(v.arenaDigest) || !r.Value(v.sceneDigest) || !r.Value(phase) || phase > 1 || !r.Value(v.startTick)) {
                     return false;
                 }
                 v.phase = static_cast<MatchPhase>(phase);
                 return true;
             },
-            6};
+            7};
 }
 
 // ---- The body's shape and the queries against the walls
@@ -1072,24 +1072,24 @@ K::SystemResult ControlOwnPlayer(K::Query<K::Read<N::Peer>, K::Without<N::PeerCo
     return {};
 }
 
-// Client: whether it plays the Match's mode and arena with the same content (MatchInfo), once the Match has said its
-// walls. Another mode or arena, or the same one with other rules or walls, is a content mismatch (ContentMismatch): a
-// World plays one mode and one arena, so the program builds another World or leaves (big-map declaration 15.3;
-// mode-config declaration 3.3). The mode, the rules and another arena are known at once (this World need not read
-// its own map first); the same arena's walls are compared once this World has built its own.
-K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rules, K::Res<ActiveMode> mode, K::Res<MapLoad> load,
+// Client: whether it plays the Match's team rule and arena with the same content (MatchInfo), once the Match has said
+// its walls. Another team rule or arena, or the same one with other rules or walls, is a content mismatch
+// (ContentMismatch): a World plays one team rule and one arena, so the program builds another World or leaves
+// (big-map declaration 15.3; map-is-map declaration 2.3). The team rule, the rules and another arena are known at once
+// (this World need not read its own map first); the same arena's walls are compared once this World has built its own.
+K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rules, K::Res<ActiveRules> active, K::Res<MapLoad> load,
                                    K::ResMut<ContentMismatch> mismatch) {
     const MatchInfo& match = *info;
     if (match.arenaId.empty() || match.wallsDigest == 0 || mismatch.Read().kind != MismatchKind::None) return {};
     const GameRules& own = *rules;
     MismatchKind kind = MismatchKind::None;
     std::string reason;
-    if (match.modeId != mode->id) {
-        kind = MismatchKind::Mode;
-        reason = "the Match plays mode '" + match.modeId + "', this game '" + mode->id + "'";
-    } else if (match.rulesDigest != mode->rulesDigest) {
+    if (match.teamId != active->teamId) {
+        kind = MismatchKind::Team;
+        reason = "the Match plays team rule '" + match.teamId + "', this game '" + active->teamId + "'";
+    } else if (match.rulesDigest != active->rulesDigest) {
         kind = MismatchKind::Rules;
-        reason = "mode '" + match.modeId + "' differs from the Match's (rules digest)";
+        reason = "team rule '" + match.teamId + "' differs from the Match's (rules digest)";
     } else if (match.characterDigest != own.characterDigest) {
         kind = MismatchKind::Character;
         reason = "the character differs from the Match's (character digest: skeleton, clips, hit shapes)";
@@ -1110,7 +1110,7 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
     ContentMismatch& found = mismatch.Get();
     found.kind = kind;
     found.matchArena = match.arenaId;
-    found.matchMode = match.modeId;
+    found.matchTeam = match.teamId;
     found.reason = std::move(reason);
     return {};
 }
@@ -1296,8 +1296,6 @@ std::optional<std::size_t> GameContent::FindArena(const std::string_view id) con
     return std::nullopt;
 }
 
-bool GameContent::Plays(const std::size_t mode, const std::size_t arena) const { return modes[mode].Plays(arenas[arena].id); }
-
 std::optional<std::size_t> GameContent::FindExpedition(const std::string_view id) const {
     for (std::size_t i = 0; i < expeditions.size(); ++i) {
         if (expeditions[i].id == id) return i;
@@ -1305,22 +1303,22 @@ std::optional<std::size_t> GameContent::FindExpedition(const std::string_view id
     return std::nullopt;
 }
 
-GameContent::LegPlay GameContent::Leg(const std::size_t expedition, const std::size_t leg, const std::size_t roomMode) const {
-    const ExpeditionContent::Leg& played = expeditions[expedition].legs[leg];
-    return LegPlay{played.arena, played.mode.value_or(roomMode)};
+const RoundRules& GameContent::Round(const PlayEnd end, const std::size_t team) const {
+    // Only the solo team rule has the solo end's rules: another team at the solo end is the program's error.
+    GYO_ASSERT(team < teams.size() && (end == PlayEnd::Multi || teams[team].solo.has_value()));
+    return end == PlayEnd::Solo ? *teams[team].solo : teams[team].multi;
 }
 
-bool GameContent::Offers(const std::size_t roomMode, const std::size_t expedition) const {
-    const auto& legs = expeditions[expedition].legs;
-    return std::all_of(legs.begin(), legs.end(), [&](const ExpeditionContent::Leg& leg) { return leg.mode || Plays(roomMode, leg.arena); });
-}
+PlayEnd PlayOf(const WorldEnd end) noexcept { return end == WorldEnd::Local ? PlayEnd::Solo : PlayEnd::Multi; }
 
-GameRules GameRulesOf(const GameContent& content, const std::size_t mode, const std::size_t arena) {
+GameRules GameRulesOf(const GameContent& content, const RoundRules& round, const std::size_t arena) {
     GameRules rules;
     rules.arena = content.arenas[arena];
-    rules.movement = content.modes[mode].movement;
-    rules.damage = content.modes[mode].damage;
-    rules.death = content.modes[mode].death;
+    rules.movement = round.movement;
+    rules.damage = round.damage;
+    rules.death = round.death;
+    rules.interaction = round.interaction;
+    rules.groundItems = round.groundItems;
     rules.weapons = content.weapons;
     rules.items = content.items;
     rules.character = content.character;
@@ -1333,9 +1331,9 @@ GameRules GameRulesOf(const GameContent& content, const std::size_t mode, const 
     return rules;
 }
 
-std::optional<std::size_t> GameContent::FindMode(const std::string_view id) const {
-    for (std::size_t i = 0; i < modes.size(); ++i) {
-        if (modes[i].id == id) return i;
+std::optional<std::size_t> GameContent::FindTeam(const std::string_view id) const {
+    for (std::size_t i = 0; i < teams.size(); ++i) {
+        if (teams[i].id == id) return i;
     }
     return std::nullopt;
 }
@@ -1400,22 +1398,14 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
         }
         content.scenes.push_back(std::move(scene));
     }
-    auto modes = LoadModes(root, content.arenas, content.weapons, content.items, error);
-    if (!modes) return std::nullopt;
-    content.modes = std::move(*modes);
-    auto expeditions = LoadExpeditions(root, content.arenas, content.modes, error);
+    auto teams = LoadTeams(root, content.weapons, content.items, error);
+    if (!teams) return std::nullopt;
+    content.teams = std::move(*teams);
+    content.soloTeam = static_cast<std::size_t>(
+        std::find_if(content.teams.begin(), content.teams.end(), [](const TeamContent& team) { return team.solo.has_value(); }) - content.teams.begin());
+    auto expeditions = LoadExpeditions(root, content.arenas, error);
     if (!expeditions) return std::nullopt;
     content.expeditions = std::move(*expeditions);
-    // A room of some installed mode has a map to choose (a mode no expedition is offered to is played only in a leg
-    // of its own).
-    bool offered = false;
-    for (std::size_t mode = 0; mode < content.modes.size() && !offered; ++mode) {
-        for (std::size_t expedition = 0; expedition < content.expeditions.size() && !offered; ++expedition) offered = content.Offers(mode, expedition);
-    }
-    if (!offered) {
-        error = root + "/expeditions/expeditions.json: no expedition is offered to a room of any installed mode";
-        return std::nullopt;
-    }
     return content;
 }
 
@@ -1479,7 +1469,7 @@ N::ServerHost::Admission MatchAdmission(std::shared_ptr<Seats> seats, AdmissionC
 }
 
 void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEnd end) {
-    GYO_ASSERT(options.content && options.arena < options.content->arenas.size() && options.mode < options.content->modes.size());
+    GYO_ASSERT(options.content && options.arena < options.content->arenas.size() && options.team < options.content->teams.size());
     K::Registrar& r = setup.Registrar();
     A::AuthorityEntry authority(setup);
     authority.Component<PlayerBody>("PlayerBody");
@@ -1514,7 +1504,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Resource<LocalSpawn>({.name = "LocalSpawn"});
     r.Resource<LocalDeaths>({.name = "LocalDeaths"});
     r.Resource<MatchStart>({.name = "MatchStart"});
-    r.Resource<ActiveMode>({.name = "ActiveMode"});
+    r.Resource<ActiveRules>({.name = "ActiveRules"});
     r.Resource<CarriedAtEntry>({.name = "CarriedAtEntry"});
     const bool networked = Networked(setup);
     {
@@ -1610,8 +1600,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
-        const ModeContent& mode = options.content->modes[options.mode];
-        GameRules rules = GameRulesOf(*options.content, options.mode, options.arena);
+        const TeamContent& team = options.content->teams[options.team];
+        const RoundRules& round = options.content->Round(PlayOf(end), options.team);
+        GameRules rules = GameRulesOf(*options.content, round, options.arena);
         const std::uint64_t arenaDigest = rules.arenaDigest;
         const std::uint64_t sceneDigest = rules.sceneDigest;
         world.SetResource(std::move(rules));
@@ -1625,9 +1616,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(LocalDeaths{});
         world.SetResource(CarriedAtEntry{options.carried, {}});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
-        world.SetResource(ActiveMode{mode.id, mode.rulesDigest});
-        // The mode's interaction rules, at every end (the rules digest says both ends read the same).
-        world.SetResource(mode.interaction);
+        world.SetResource(ActiveRules{team.id, round.rulesDigest});
         // The arena's furnishing: every object of its scene, at every end with the same ids -- with a net, placed at
         // both ends (net's Placed: the Match attaches them, it never spawns them).
         for (const K::EntityId placed : PutScene(options.content->scenes[options.arena], world)) {
@@ -1645,8 +1634,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         // MatchInfo comes from the Match.
         MatchInfo info;
         if (end != WorldEnd::Client) {
-            info.modeId = mode.id;
-            info.rulesDigest = mode.rulesDigest;
+            info.teamId = team.id;
+            info.rulesDigest = round.rulesDigest;
             info.arenaDigest = arenaDigest;
             info.sceneDigest = sceneDigest;
             info.characterDigest = options.content->characterDigest;

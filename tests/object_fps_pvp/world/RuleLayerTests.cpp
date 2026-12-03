@@ -1,12 +1,14 @@
-// The game's modes (world/Modes.hpp; mode-config declaration, section 3): the shipped core PvP mode, what a mode file
-// may not say, and the rules digest; the character's and the arena's digests, and the arena spawns' room for the
-// character (arena-rules-split declaration 3.6, 5). A Client whose mode is not the Match's: WorldTests.cpp (its Session).
+// The game's rules in layers (world/Rules.hpp; map-is-map declaration 2.3): the common rules (rules/rules.json), the
+// end's (plays/solo.json, plays/multi.json) and the team rule's (teams/), composed with each kind in one layer; the
+// shipped survival, what the layers may not say, and the rules digest; the character's and the arena's digests, and the
+// arena spawns' room for the character (arena-rules-split declaration 3.6, 5). A Client whose team rule is not the
+// Match's: WorldTests.cpp (its Session).
 #include <doctest/doctest.h>
 
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
-#include "object_fps_pvp/world/Modes.hpp"
+#include "object_fps_pvp/world/Rules.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -19,80 +21,161 @@ namespace sim = object_fps_pvp::sim;
 
 namespace {
 
-std::optional<std::vector<PW::ModeContent>> Load(const ModeFolder& folder, std::string& error) {
+std::optional<std::vector<PW::TeamContent>> Load(const RulesFolder& folder, std::string& error) {
     const auto& content = *ShippedContent();
-    return PW::LoadModes(folder.root.string(), content.arenas, content.weapons, content.items, error);
+    return PW::LoadTeams(folder.root.string(), content.weapons, content.items, error);
 }
 
+// The shipped common layer without one kind (its file names: kShippedRules less that member).
+std::string CommonWithout(const std::string& kind) {
+    std::string rules = kShippedRules;
+    const std::size_t at = rules.find("\"" + kind + "\"");
+    std::size_t end = rules.find('"', rules.find(':', at) + 3) + 1;
+    std::size_t begin = at;
+    if (rules[end] == ',') {
+        ++end;
+        while (rules[end] == ' ') ++end;
+    } else {
+        while (rules[begin - 1] == ' ') --begin;
+        --begin;  // the comma before
+    }
+    return rules.erase(begin, end - begin);
+}
 
 } // namespace
 
-TEST_CASE("world: the shipped modes: core PvP comes first, plays every arena with the shipped movement rules") {
+TEST_CASE("world: the shipped team rules: survival only, the single player's, with the shipped tables at both ends") {
     const PW::GameContent& content = *ShippedContent();
-    REQUIRE_FALSE(content.modes.empty());
-    const PW::ModeContent& core = content.modes.front();
-    CHECK(core.id == "core_pvp");
-    CHECK(core.name == "核心 PvP");
-    for (const auto& arena : content.arenas) CHECK(core.Plays(arena.id));
-    CHECK(core.rulesDigest != 0);
-    CHECK(content.FindMode("core_pvp") == std::optional<std::size_t>{0});
-    CHECK_FALSE(content.FindMode("no_such_mode").has_value());
+    REQUIRE(content.teams.size() == 1);
+    const PW::TeamContent& survival = content.teams.front();
+    CHECK(survival.id == "survival");
+    CHECK(survival.name == "生存");
+    REQUIRE_MESSAGE(survival.solo.has_value(), "[pvp-rules-layers] survival is the single player's team rule");
+    CHECK(content.soloTeam == 0);
+    CHECK(survival.multi.rulesDigest != 0);
+    // Both ends' layers are empty so far: the same tables at both.
+    CHECK(survival.solo->rulesDigest == survival.multi.rulesDigest);
+    CHECK(survival.multi.interaction.reach == doctest::Approx(1.5F));
+    CHECK(survival.multi.groundItems.reach == doctest::Approx(2.0F));
+    CHECK(content.FindTeam("survival") == std::optional<std::size_t>{0});
+    CHECK_FALSE(content.FindTeam("no_such_team").has_value());
+    CHECK(&content.Round(PW::PlayEnd::Multi, 0) == &survival.multi);
+    CHECK(&content.Round(PW::PlayEnd::Solo, 0) == &*survival.solo);
 }
 
-TEST_CASE("world: a mode file reads; a second mode with other rules has another digest, the same values the same one") {
-    ModeFolder folder;
+TEST_CASE("world: the single player's team rule is the solo one, wherever teams.json lists it") {
+    ContentFolder folder;
+    folder.Write("teams/coop.json", TeamRuleText("coop", "{}", false));
+    folder.Write("teams/teams.json", R"({"version": 1, "teams": ["coop.json", "survival.json"]})");
+    std::string error;
+    const auto content = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(content.has_value(), error);
+    REQUIRE(content->teams.size() == 2);
+    CHECK(content->teams[0].id == "coop");
+    CHECK_FALSE(content->teams[0].solo.has_value());
+    CHECK_MESSAGE(content->soloTeam == 1, "[pvp-rules-solo-team] the solo team rule, not the first: " << content->soloTeam);
+    CHECK(content->teams[content->soloTeam].id == "survival");
+}
+
+TEST_CASE("world: team rules read; one with other rules has another digest, the same values the same one") {
+    RulesFolder folder;
     folder.Write("rules/slow.json", R"({"version": 3, "movement_speed": 3, "jump_height": 0.6, "gravity": 18, "crouch_speed_scale": 0.25,)"
                                      R"( "sprint_speed_scale": 1.0, "hold_jump": true})");
-    // The same values as core_pvp written otherwise (CRLF, other spaces): the digest does not see the bytes.
-    folder.Modes({{"a.json", ModeText("core_pvp")},
-                  {"b.json", "{\r\n  \"arenas\": [],\r\n   \"rules\": {\"interaction\": \"rules/interaction_rules.json\", \"death\": \"rules/death_rules.json\", \"damage\": \"rules/damage_rules.json\", \"movement\": \"rules/movement_rules.json\"},\r\n"
+    // The movement rules from the team rules, not the common layer: each team rule gives its own.
+    folder.Write("rules/rules.json", LayerText(CommonWithout("movement")));
+    // The same values as the shipped written otherwise (CRLF, other spaces): the digest does not see the bytes.
+    folder.Teams({{"a.json", TeamRuleText("a", R"({"movement": "rules/movement_rules.json"})")},
+                  {"b.json", "{\r\n  \"solo\": false,\r\n   \"rules\": {\"movement\": \"rules/movement_rules.json\"},\r\n"
                              "\"version\": 1, \"id\": \"copy\", \"name\": \"N\"}\r\n"},
-                  {"c.json", ModeText("slow", R"({"movement": "rules/slow.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json", "interaction": "rules/interaction_rules.json"})", R"(["pvp_training_v1"])")}});
+                  {"c.json", TeamRuleText("slow", R"({"movement": "rules/slow.json"})", false)}});
     std::string error;
-    const auto modes = Load(folder, error);
-    REQUIRE_MESSAGE(modes.has_value(), error);
-    REQUIRE(modes->size() == 3);
-    CHECK(modes->at(0).rulesDigest == ShippedContent()->modes.front().rulesDigest);
-    // Another id is another mode: its digest differs (the id is in it), the rule values are the same.
-    CHECK(modes->at(1).movement == modes->at(0).movement);
-    CHECK(modes->at(1).damage == modes->at(0).damage);
-    CHECK(modes->at(1).rulesDigest != modes->at(0).rulesDigest);
-    CHECK(modes->at(2).movement.crouchSpeedScale == 0.25F);
-    CHECK(modes->at(2).Plays("pvp_training_v1"));
-    CHECK_FALSE(modes->at(2).Plays("pvp_corners_v1"));
-    CHECK(modes->at(2).rulesDigest != modes->at(0).rulesDigest);
+    const auto teams = Load(folder, error);
+    REQUIRE_MESSAGE(teams.has_value(), error);
+    REQUIRE(teams->size() == 3);
+    CHECK(teams->at(0).multi.rulesDigest == ShippedContent()->teams.front().multi.rulesDigest);
+    // Another id with the same values: the same rules (the id is compared on its own: MismatchKind::Team).
+    CHECK(teams->at(1).multi.rulesDigest == teams->at(0).multi.rulesDigest);
+    CHECK_FALSE(teams->at(1).solo.has_value());
+    CHECK(teams->at(2).multi.movement.crouchSpeedScale == 0.25F);
+    CHECK(teams->at(2).multi.rulesDigest != teams->at(0).multi.rulesDigest);
 }
 
-TEST_CASE("world: the rules digest follows each rule value: the movement, damage, death and interaction rules, the weapons and the items") {
-    // One mode id, read with one rule value changed at a time: each gives another digest.
+TEST_CASE("world: a rule kind is in one layer only: the common rules, an end's or a team rule's; each end composes its own") {
+    const auto refused = [](const RulesFolder& folder, const std::string& expected) {
+        std::string error;
+        const auto teams = Load(folder, error);
+        CHECK_FALSE_MESSAGE(teams.has_value(), "[pvp-rules-layers] refused: " << expected);
+        CHECK_MESSAGE(error.find(expected) != std::string::npos, "[pvp-rules-layers] " << error);
+    };
+    {
+        // The common layer and a team rule both name movement: which one plays is not a question.
+        RulesFolder folder;
+        folder.Teams({{"a.json", TeamRuleText("a", R"({"movement": "rules/movement_rules.json"})")}});
+        refused(folder, "teams/a.json: the rule kind 'movement' is also " + folder.root.string() + "/rules/rules.json's (a kind is in one layer only)");
+    }
+    {
+        // The common layer and the multiplayer end.
+        RulesFolder folder;
+        folder.Write("plays/multi.json", LayerText(R"({"death": "rules/death_rules.json"})"));
+        refused(folder, "plays/multi.json: the rule kind 'death' is also ");
+    }
+    {
+        // The single player's end and a team rule (the multiplayer end composes without the solo end's file).
+        RulesFolder folder;
+        folder.Write("rules/rules.json", LayerText(CommonWithout("damage")));
+        folder.Write("plays/solo.json", LayerText(R"({"damage": "rules/damage_rules.json"})"));
+        folder.Teams({{"a.json", TeamRuleText("a", R"({"damage": "rules/damage_rules.json"})")}});
+        refused(folder, "teams/a.json: the rule kind 'damage' is also ");
+    }
+    {
+        // A kind of one end only: the multiplayer end's damage rules are not the single player's.
+        RulesFolder folder;
+        folder.Write("rules/rules.json", LayerText(CommonWithout("damage")));
+        folder.Write("plays/multi.json", LayerText(R"({"damage": "rules/damage_rules.json"})"));
+        std::string error;
+        const auto teams = Load(folder, error);
+        REQUIRE_MESSAGE(teams.has_value(), error);
+        CHECK_MESSAGE(teams->front().multi.damage.fall.has_value(), "[pvp-rules-layers] the multiplayer end composes plays/multi.json");
+        REQUIRE(teams->front().solo.has_value());
+        CHECK_FALSE_MESSAGE(teams->front().solo->damage.fall.has_value(), "[pvp-rules-layers] the single player's end composes without plays/multi.json");
+        CHECK(teams->front().solo->rulesDigest != teams->front().multi.rulesDigest);
+    }
+}
+
+TEST_CASE("world: the rules digest follows each rule value: the movement, damage, death, interaction and ground item rules, the weapons and the items") {
+    // The common layer read with one rule value changed at a time: each gives another digest.
     const auto& content = *ShippedContent();
     const std::string shippedMovement = R"({"version": 3, "movement_speed": 3, "jump_height": 0.6, "gravity": 18, "crouch_speed_scale": 0.5,)"
                                         R"( "sprint_speed_scale": 1.0, "hold_jump": true})";
     const std::string shippedDamage = R"({"version": 1, "fall_damage": {"safe_height": 4.0, "points_per_metre": 15}})";
     const std::string shippedDeath = R"({"version": 1, "after_death": {"respawn": {"seconds": 3}}})";
-    const std::string shippedInteraction = R"({"version": 1, "reach": 1.5, "ground_item_reach": 2.0})";
+    const std::string shippedInteraction = R"({"version": 1, "reach": 1.5})";
+    const std::string shippedGroundItems = R"({"version": 1, "reach": 2.0})";
     struct Tables {
         std::vector<sim::WeaponDefinition> weapons;
         std::vector<sim::ItemDefinition> items;
         std::string death;
         std::string interaction;
+        std::string groundItems;
     };
-    const Tables shipped{content.weapons, content.items, shippedDeath, shippedInteraction};
+    const Tables shipped{content.weapons, content.items, shippedDeath, shippedInteraction, shippedGroundItems};
     const auto digestOf = [&](const std::string& movement, const std::optional<std::string>& damage, const Tables& tables) {
-        ModeFolder folder;
+        RulesFolder folder;
         folder.Write("rules/movement.json", movement);
         folder.Write("rules/death.json", tables.death);
         folder.Write("rules/interaction.json", tables.interaction);
-        std::string rules = R"({"movement": "rules/movement.json", "death": "rules/death.json", "interaction": "rules/interaction.json")";
+        folder.Write("rules/ground_items.json", tables.groundItems);
+        std::string rules = R"({"movement": "rules/movement.json", "death": "rules/death.json", "interaction": "rules/interaction.json",)"
+                            R"( "ground_items": "rules/ground_items.json")";
         if (damage) {
             folder.Write("rules/damage.json", *damage);
             rules += R"(, "damage": "rules/damage.json")";
         }
-        folder.Modes({{"a.json", ModeText("same", rules + "}")}});
+        folder.Write("rules/rules.json", LayerText(rules + "}"));
         std::string error;
-        const auto modes = PW::LoadModes(folder.root.string(), content.arenas, tables.weapons, tables.items, error);
-        REQUIRE_MESSAGE(modes.has_value(), error);
-        return modes->front().rulesDigest;
+        const auto teams = PW::LoadTeams(folder.root.string(), tables.weapons, tables.items, error);
+        REQUIRE_MESSAGE(teams.has_value(), error);
+        return teams->front().multi.rulesDigest;
     };
     const auto with = [](std::string text, const std::string& from, const std::string& to) {
         text.replace(text.find(from), from.size(), to);
@@ -113,12 +196,12 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(digestOf(shippedMovement, with(shippedDamage, "15}", "16}"), shipped) != base,
                   "[pvp-rules-digest-fall] rulesDigest: the fall damage's points");
     CHECK_MESSAGE(digestOf(shippedMovement, std::nullopt, shipped) != base, "[pvp-rules-digest-fall] rulesDigest: no damage rules");
-    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "3}", "4}"), shippedInteraction}) != base,
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "3}", "4}"), shippedInteraction, shippedGroundItems}) != base,
                   "[pvp-rules-digest-death] rulesDigest: the death rules' respawn seconds");
-    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, with(shippedInteraction, "1.5", "1.6")}) != base,
-                  "[pvp-rules-digest-interaction] rulesDigest: the reach");
-    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, with(shippedInteraction, "2.0", "2.5")}) != base,
-                  "[pvp-rules-digest-interaction] rulesDigest: the ground item reach");
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, with(shippedInteraction, "1.5", "1.6"), shippedGroundItems}) != base,
+                  "[pvp-rules-digest-interaction] rulesDigest: the interaction reach");
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, shippedInteraction, with(shippedGroundItems, "2.0", "2.5")}) != base,
+                  "[pvp-rules-digest-ground-items] rulesDigest: the ground item reach");
     // Each weapon value, the magazine's presence, the weapons' count; each item value.
     const auto weapon = [&](const auto& change) {
         Tables tables = shipped;
@@ -151,28 +234,29 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.stack = 30; }) != base, "[pvp-rules-digest-item] stack");
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.ammoCaliber = "rivet"; }) != base, "[pvp-rules-digest-item] ammo caliber");
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.weapon.reset(); }) != base, "[pvp-rules-digest-item] weapon");
-    // The shipped core PvP is these tables.
+    // The shipped survival is these tables.
     std::string error;
     const auto movement = sim::ParseMovementRules(shippedMovement, error);
     REQUIRE_MESSAGE(movement.has_value(), error);
-    CHECK(content.modes.front().movement == *movement);
+    CHECK(content.teams.front().multi.movement == *movement);
+    CHECK(content.teams.front().multi.rulesDigest == base);
 }
 
-TEST_CASE("world: a mode without damage rules plays with none; a mode's damage rules are read from their file") {
-    ModeFolder folder;
+TEST_CASE("world: rules without damage rules play with none; damage rules are read from their file") {
+    RulesFolder folder;
     folder.Write("rules/soft.json", R"({"version": 1, "fall_damage": {"safe_height": 2.5, "points_per_metre": 40}})");
-    folder.Modes({{"a.json", ModeText("none", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "interaction": "rules/interaction_rules.json"})")},
-                  {"b.json", ModeText("soft", R"({"movement": "rules/movement_rules.json", "damage": "rules/soft.json", "death": "rules/death_rules.json", "interaction": "rules/interaction_rules.json"})")}});
+    folder.Write("rules/rules.json", LayerText(CommonWithout("damage")));
+    folder.Teams({{"a.json", TeamRuleText("none")}, {"b.json", TeamRuleText("soft", R"({"damage": "rules/soft.json"})", false)}});
     std::string error;
-    const auto modes = Load(folder, error);
-    REQUIRE_MESSAGE(modes.has_value(), error);
-    CHECK_MESSAGE(!modes->at(0).damage.fall.has_value(), "[pvp-mode-no-damage] no damage rules: a landing never hurts");
-    REQUIRE_MESSAGE(modes->at(1).damage.fall.has_value(), "[pvp-mode-damage-read]");
-    CHECK(modes->at(1).damage.fall->safeHeight == 2.5F);
-    CHECK(modes->at(1).damage.fall->milliPointsPerMetre == 40'000U);
-    // The shipped core PvP's: as every arena of version 4 carried.
-    REQUIRE(ShippedContent()->modes.front().damage.fall.has_value());
-    CHECK(ShippedContent()->modes.front().damage.fall->safeHeight == 4.0F);
+    const auto teams = Load(folder, error);
+    REQUIRE_MESSAGE(teams.has_value(), error);
+    CHECK_MESSAGE(!teams->at(0).multi.damage.fall.has_value(), "[pvp-rules-no-damage] no damage rules: a landing never hurts");
+    REQUIRE_MESSAGE(teams->at(1).multi.damage.fall.has_value(), "[pvp-rules-damage-read]");
+    CHECK(teams->at(1).multi.damage.fall->safeHeight == 2.5F);
+    CHECK(teams->at(1).multi.damage.fall->milliPointsPerMetre == 40'000U);
+    // The shipped survival's: as every arena of version 4 carried.
+    REQUIRE(ShippedContent()->teams.front().multi.damage.fall.has_value());
+    CHECK(ShippedContent()->teams.front().multi.damage.fall->safeHeight == 4.0F);
 }
 
 TEST_CASE("world: the character digest follows the body model's id, the body, the skeleton, the clips, the animation rules and the hit shapes") {
@@ -213,46 +297,35 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
     CHECK_MESSAGE(changed([](auto& rig) { rig.hitShapes.back().radius += 0.01F; }) != base, "characterDigest: the hit shapes");
 }
 
-TEST_CASE("world: a mode that names an unknown rule kind or arena, no movement, death or interaction rules, or another mode's id does not load") {
-    const auto refused = [](const std::vector<std::pair<std::string, std::string>>& files, const std::string& expected) {
-        ModeFolder folder;
-        folder.Modes(files);
+TEST_CASE("world: rule layers that name an unknown rule kind, leave out a required one, or team rules not one of them solo do not load") {
+    const auto refused = [](const auto& write, const std::string& expected) {
+        RulesFolder folder;
+        write(folder);
         std::string error;
-        const auto modes = Load(folder, error);
-        CHECK_FALSE_MESSAGE(modes.has_value(), "refused: " << expected);
+        const auto teams = Load(folder, error);
+        CHECK_FALSE_MESSAGE(teams.has_value(), "refused: " << expected);
         CHECK_MESSAGE(error.find(expected) != std::string::npos, error);
     };
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "weapons": "rules/movement_rules.json"})")}},
-            "no rule kind 'weapons'");
-    refused({{"a.json", ModeText("a", "{}")}}, "no movement rules");
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "interaction": "rules/interaction_rules.json"})")}}, "no death rules");
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json"})")}}, "no interaction rules");
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "interaction": "rules/interaction_rules.json"})", R"(["no_such_arena"])")}},
-            "no installed arena has the id 'no_such_arena'");
-    refused({{"a.json", ModeText("same")}, {"b.json", ModeText("same")}}, "another installed mode has the id 'same'");
-    refused({{"a.json", ModeText(std::string(65, 'a'))}}, "id is 1 to 64 characters");
-    refused({{"a.json", ModeText("a", R"({"movement": "../rules/movement_rules.json"})")}}, "not a path inside the content");
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/missing.json"})")}}, "missing.json");
-    refused({{"a.json", ModeText("a", R"({"movement": "rules/movement_rules.json", "damage": "rules/movement_rules.json"})")}},
+    using F = const RulesFolder&;
+    refused([](F f) { f.Teams({{"a.json", TeamRuleText("a", R"({"weapons": "rules/movement_rules.json"})")}}); }, "teams/a.json: the game knows no rule kind 'weapons'");
+    refused([](F f) { f.Write("plays/solo.json", LayerText(R"({"seat": "rules/movement_rules.json"})")); }, "plays/solo.json: the game knows no rule kind 'seat'");
+    for (const char* kind : {"movement", "death", "interaction", "ground_items"}) {
+        refused([&](F f) { f.Write("rules/rules.json", LayerText(CommonWithout(kind))); },
+                std::string("no layer names ") + kind + " rules");
+    }
+    refused([](F f) { f.Teams({{"a.json", TeamRuleText("a", "{}", false)}}); }, "0 team rules are solo, not one");
+    refused([](F f) { f.Teams({{"a.json", TeamRuleText("a")}, {"b.json", TeamRuleText("b")}}); }, "2 team rules are solo, not one");
+    refused([](F f) { f.Teams({{"a.json", TeamRuleText("same")}, {"b.json", TeamRuleText("same", "{}", false)}}); }, "another installed team rule has the id 'same'");
+    refused([](F f) { f.Teams({{"a.json", TeamRuleText(std::string(65, 'a'))}}); }, "id is 1 to 64 characters");
+    // A team rule says no arenas (any team rule plays any map: map-is-map Q4).
+    refused([](F f) { f.Teams({{"a.json", R"({"version": 1, "id": "a", "name": "N", "solo": true, "rules": {}, "arenas": []})"}}); }, "arenas");
+    refused([](F f) { f.Teams({{"a.json", TeamRuleText("a", R"({"damage": "../rules/damage_rules.json"})")}}); }, "not a path inside the content");
+    refused([](F f) { f.Write("rules/rules.json", LayerText(R"({"movement": "rules/missing.json"})")); }, "missing.json");
+    refused([](F f) { f.Write("rules/rules.json", LayerText(R"({"movement": "rules/movement_rules.json", "movement": "rules/movement_rules.json"})")); },
+            "repeated key 'movement'");
+    refused([](F f) { f.Write("rules/rules.json", LayerText(CommonWithout("damage").replace(1, 0, R"("damage": "rules/movement_rules.json", )"))); },
             "rules/movement_rules.json: unsupported version");
-}
-
-TEST_CASE("world: which arenas a mode plays is one question to the content: every choice asks GameContent::Plays") {
-    ModeFolder folder;
-    folder.Modes({{"a.json", ModeText("all")}, {"b.json", ModeText("one", R"({"movement": "rules/movement_rules.json", "death": "rules/death_rules.json", "interaction": "rules/interaction_rules.json"})", R"(["pvp_corners_v1"])")}});
-    std::string error;
-    auto modes = Load(folder, error);
-    REQUIRE_MESSAGE(modes.has_value(), error);
-    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
-    content->modes = std::move(*modes);
-    const auto training = content->FindArena("pvp_training_v1");
-    const auto corners = content->FindArena("pvp_corners_v1");
-    REQUIRE((training && corners));
-    CHECK(content->Plays(0, *training));
-    CHECK(content->Plays(0, *corners));
-    CHECK_FALSE_MESSAGE(content->Plays(1, *training), "[pvp-mode-plays] a mode that lists its arenas plays only them");
-    CHECK(content->Plays(1, *corners));
-    CHECK_FALSE(content->FindArena("no_such_arena").has_value());
+    refused([](F f) { f.Write("plays/multi.json", R"({"version": 2, "rules": {}})"); }, "plays/multi.json: unsupported version");
 }
 
 TEST_CASE("world: the arena digest follows the arena's own values -- map, bounds, floor, kill height, spawns -- not its id or scene") {

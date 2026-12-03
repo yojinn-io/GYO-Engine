@@ -77,9 +77,9 @@
       "preview": "全員が準備したら、部屋主が開始します"
     },
     {
-      "id": "mode",
+      "id": "team",
       "type": "string",
-      "preview": "モード: 協力"
+      "preview": "ルール: 生存"
     },
     {
       "id": "map",
@@ -526,7 +526,7 @@
         },
         {
           "type": "text",
-          "id": "mode",
+          "id": "team",
           "rect": {
             "anchor_min": [
               0,
@@ -550,7 +550,7 @@
             ]
           },
           "text": {
-            "binding": "mode"
+            "binding": "team"
           },
           "point_size": 19,
           "text_color": {
@@ -1145,7 +1145,7 @@
         },
         {
           "type": "text",
-          "id": "mode",
+          "id": "team",
           "rect": {
             "anchor_min": [
               0,
@@ -1169,7 +1169,7 @@
             ]
           },
           "text": {
-            "binding": "mode"
+            "binding": "team"
           },
           "point_size": 19,
           "text_color": {

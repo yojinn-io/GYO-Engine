@@ -220,7 +220,7 @@ inline const PW::WeaponTiming& HeldTiming(K::World& world, const K::EntityId pla
 inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameContent> content, std::shared_ptr<N::Link> link,
                                               std::shared_ptr<PW::Seats> seats, std::function<N::NetTime()> clock,
                                               const std::size_t arena = 0, std::vector<std::uint64_t> expectUsers = {},
-                                              const std::uint32_t startDeadlineSeconds = 60, const std::size_t mode = 0,
+                                              const std::uint32_t startDeadlineSeconds = 60, const std::size_t team = 0,
                                               std::map<std::uint64_t, std::string> playerNames = {},
                                               std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers(),
                                               const std::function<O::WorldDescription(O::WorldDescription)>& wrap = {}) {
@@ -234,7 +234,7 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     net.admission = PW::SeatAdmission(seats);
     description.options.Set(net);
     ReadShippedMaps(description);
-    O::WorldDescription world = PW::MatchWorld({.content = std::move(content), .arena = arena, .mode = mode, .seats = seats,
+    O::WorldDescription world = PW::MatchWorld({.content = std::move(content), .arena = arena, .team = team, .seats = seats,
                                                 .expectUsers = std::move(expectUsers), .startDeadlineSeconds = startDeadlineSeconds,
                                                 .playerNames = std::move(playerNames), .carried = std::move(carried)});
     if (wrap) world = wrap(std::move(world));
@@ -248,7 +248,7 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
 
 inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameContent> content, std::shared_ptr<N::Link> link,
                                                const std::uint64_t userId, std::function<N::NetTime()> clock,
-                                               const std::size_t arena = 0, const std::size_t mode = 0) {
+                                               const std::size_t arena = 0, const std::size_t team = 0) {
     O::ProductDescription description;
     description.name = "pvp-client";
     N::NetProductOptions net;
@@ -257,7 +257,7 @@ inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameCon
     net.clock = std::move(clock);
     description.options.Set(net);
     ReadShippedMaps(description);
-    O::WorldDescription world = Stepped(PW::ClientWorld({.content = std::move(content), .arena = arena, .mode = mode, .localUser = userId}));
+    O::WorldDescription world = Stepped(PW::ClientWorld({.content = std::move(content), .arena = arena, .team = team, .localUser = userId}));
     // Whom it connects to (net-connect-target: a client World's NetConnectTarget, put by its prepare function).
     world.prepare.push_back([target = N::NetConnectTarget{N::MemoryLink::EndpointA(), userId, {}}](K::World& w) -> ::GYO::Engine::Base::Result<void, O::OrchestrationError> {
         w.SetResource(target);
@@ -296,12 +296,12 @@ struct Session {
     std::vector<std::unique_ptr<O::Product>> clients;
 
     // expectUsers, startDeadlineSeconds: the Match's start (none: played from the first step). clientArena: the arena
-    // the Clients play (none: the Match's). matchContent: the Match's (none: the shipped content). mode: the mode every
-    // end plays (an index into the content's modes). carried: what each user enters with.
+    // the Clients play (none: the Match's). matchContent: the Match's (none: the shipped content). team: the team rule
+    // every end plays (an index into the content's teams). carried: what each user enters with.
     Session(const int clientCount, const std::uint32_t capacity, const std::size_t matchArena = 0,
             std::shared_ptr<const PW::GameContent> clientContent = ShippedContent(), std::vector<std::uint64_t> expectUsers = {},
             const std::uint32_t startDeadlineSeconds = 60, const std::optional<std::size_t> clientArena = std::nullopt,
-            std::shared_ptr<const PW::GameContent> matchContent = nullptr, const std::size_t mode = 0,
+            std::shared_ptr<const PW::GameContent> matchContent = nullptr, const std::size_t team = 0,
             std::map<std::uint64_t, std::string> playerNames = {},
             std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers()) {
         seats = std::make_shared<PW::Seats>(capacity);
@@ -316,10 +316,10 @@ struct Session {
         }
         auto reader = [c = clock] { return *c; };
         match = BuildMatch(matchContent ? matchContent : ShippedContent(), std::make_shared<HubLink>(serverEnds), seats, reader, matchArena,
-                           std::move(expectUsers), startDeadlineSeconds, mode, std::move(playerNames), std::move(carried));
+                           std::move(expectUsers), startDeadlineSeconds, team, std::move(playerNames), std::move(carried));
         for (int i = 0; i < clientCount; ++i) {
             clients.push_back(BuildClient(clientContent, std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second),
-                                          static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), mode));
+                                          static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), team));
         }
     }
     K::World& Match() { return GameWorld(*match); }
@@ -344,52 +344,96 @@ struct Session {
     }
 };
 
-// A content root of a test's own: the shipped rule tables and the mode files the test writes (modes/, rules/).
-struct ModeFolder {
+// What a Match plays on an arena of a content with its first team rule (GameRulesOf at the multiplayer end).
+inline PW::GameRules MatchRules(const PW::GameContent& content, const std::size_t arena = 0) {
+    return PW::GameRulesOf(content, content.Round(PW::PlayEnd::Multi, 0), arena);
+}
+
+// The shipped survival team rule (an index into the shipped content's teams).
+inline std::size_t Survival() {
+    const auto team = ShippedContent()->FindTeam("survival");
+    REQUIRE(team.has_value());
+    return *team;
+}
+
+// A content root of a test's own for the rule layers (world::LoadTeams): the shipped rule tables and layers (rules/,
+// plays/, teams/), each of which the test may write again.
+struct RulesFolder {
     std::filesystem::path root;
-    ModeFolder() {
+    RulesFolder() {
         std::random_device random;
-        root = std::filesystem::temp_directory_path() / ("gyo_pvp_modes_" + std::to_string(random()));
-        std::filesystem::create_directories(root / "modes");
-        std::filesystem::create_directories(root / "rules");
-        for (const char* table : {"movement_rules.json", "damage_rules.json", "death_rules.json", "interaction_rules.json"}) {
-            std::filesystem::copy_file(std::filesystem::path(PVP_CONTENT_ROOT) / "rules" / table, root / "rules" / table);
+        root = std::filesystem::temp_directory_path() / ("gyo_pvp_rules_" + std::to_string(random()));
+        std::filesystem::create_directories(root);
+        for (const char* folder : {"rules", "plays", "teams"}) {
+            std::filesystem::copy(std::filesystem::path(PVP_CONTENT_ROOT) / folder, root / folder, std::filesystem::copy_options::recursive);
         }
     }
-    ~ModeFolder() {
+    ~RulesFolder() {
         std::error_code ignored;
         std::filesystem::remove_all(root, ignored);
     }
-    ModeFolder(const ModeFolder&) = delete;
-    ModeFolder& operator=(const ModeFolder&) = delete;
+    RulesFolder(const RulesFolder&) = delete;
+    RulesFolder& operator=(const RulesFolder&) = delete;
     void Write(const std::string& path, const std::string& text) const {
         std::ofstream out(root / path, std::ios::binary);
         out << text;
     }
-    // A list of the files, each a mode written as given.
-    void Modes(const std::vector<std::pair<std::string, std::string>>& files) const {
-        std::string list = R"({"version": 1, "modes": [)";
+    // teams/teams.json listing the files, each a team rule written as given.
+    void Teams(const std::vector<std::pair<std::string, std::string>>& files) const {
+        std::string list = R"({"version": 1, "teams": [)";
         for (std::size_t i = 0; i < files.size(); ++i) {
             list += (i == 0 ? "\"" : ", \"") + files[i].first + "\"";
-            Write("modes/" + files[i].first, files[i].second);
+            Write("teams/" + files[i].first, files[i].second);
         }
-        Write("modes/modes.json", list + "]}");
+        Write("teams/teams.json", list + "]}");
     }
 };
 
-// The shipped core PvP's rule tables (modes/core_pvp.json's rules).
+// The shipped common layer's rule files (rules/rules.json's rules).
 inline const std::string kShippedRules =
     R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json", "death": "rules/death_rules.json",)"
-    R"( "interaction": "rules/interaction_rules.json"})";
+    R"( "interaction": "rules/interaction_rules.json", "ground_items": "rules/ground_item_rules.json"})";
 
-// A mode file's text.
-inline std::string ModeText(const std::string& id, const std::string& rules = kShippedRules, const std::string& arenas = "[]") {
-    return R"({"version": 1, "id": ")" + id + R"(", "name": "M", "rules": )" + rules + R"(, "arenas": )" + arenas + "}";
+// A rule layer's text (rules/rules.json, plays/solo.json, plays/multi.json): its rule files.
+inline std::string LayerText(const std::string& rules) { return R"({"version": 1, "rules": )" + rules + "}"; }
+
+// A team rule file's text.
+inline std::string TeamRuleText(const std::string& id, const std::string& rules = "{}", const bool solo = true) {
+    return R"({"version": 1, "id": ")" + id + R"(", "name": "T", "solo": )" + (solo ? "true" : "false") + R"(, "rules": )" + rules + "}";
 }
 
-// A content root of a test's own: the shipped character (its files and models), the shipped rules, one mode of its own,
-// the arenas it writes (none of their maps: LoadGameContent does not read them) and an expedition of one leg for each,
-// as the shipped ones (the room's mode on that arena; each arena that reads, by its id).
+// The shipped content with two team rules of its own (world::LoadTeams), the interaction rules from each team rule (not
+// the common rules): first (the single player's) with the shipped interaction rules, second (`other`) with a reach of
+// 2 m.
+inline std::shared_ptr<PW::GameContent> WithReachTeams(const std::string& first, const std::string& other);
+
+// The shipped content with its team rules read again from a rules folder (world::LoadTeams; the single player's team
+// rule found again).
+inline std::shared_ptr<PW::GameContent> WithTeams(const RulesFolder& folder) {
+    auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+    std::string error;
+    auto teams = PW::LoadTeams(folder.root.string(), copy->weapons, copy->items, error);
+    REQUIRE_MESSAGE(teams.has_value(), error);
+    copy->teams = std::move(*teams);
+    for (std::size_t i = 0; i < copy->teams.size(); ++i) {
+        if (copy->teams[i].solo) copy->soloTeam = i;
+    }
+    return copy;
+}
+
+inline std::shared_ptr<PW::GameContent> WithReachTeams(const std::string& first, const std::string& other) {
+    RulesFolder folder;
+    folder.Write("rules/reach_2.json", R"({"version": 1, "reach": 2.0})");
+    folder.Write("rules/rules.json", LayerText(R"({"movement": "rules/movement_rules.json", "damage": "rules/damage_rules.json",)"
+                                               R"( "death": "rules/death_rules.json", "ground_items": "rules/ground_item_rules.json"})"));
+    folder.Teams({{"first.json", TeamRuleText(first, R"({"interaction": "rules/interaction_rules.json"})")},
+                  {"other.json", TeamRuleText(other, R"({"interaction": "rules/reach_2.json"})", false)}});
+    return WithTeams(folder);
+}
+
+// A content root of a test's own: the shipped character (its files and models), the shipped rules and team rules, the
+// arenas it writes (none of their maps: LoadGameContent does not read them) and an expedition of one leg for each, as the
+// shipped ones (each arena that reads, by its id).
 struct ContentFolder {
     std::filesystem::path root;
     ContentFolder() {
@@ -397,14 +441,11 @@ struct ContentFolder {
         root = std::filesystem::temp_directory_path() / ("gyo_pvp_content_" + std::to_string(random()));
         const std::filesystem::path shipped(PVP_CONTENT_ROOT);
         std::filesystem::create_directories(root / "maps");
-        std::filesystem::create_directories(root / "modes");
         std::filesystem::create_directories(root / "expeditions");
-        for (const char* folder : {"characters", "animations", "rules", "scenes", "weapons", "items"}) {
+        for (const char* folder : {"characters", "animations", "rules", "plays", "teams", "scenes", "weapons", "items"}) {
             std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
         }
         std::filesystem::copy_file(shipped / "asset_catalog.json", root / "asset_catalog.json");
-        Write("modes/modes.json", R"({"version": 1, "modes": ["a.json"]})");
-        Write("modes/a.json", ModeText("a"));
         Arenas({{"pvp_arena.json", ReadText(shipped / "maps" / "pvp_arena.json")}});
     }
     ~ContentFolder() {
@@ -438,7 +479,7 @@ struct ContentFolder {
             expeditions += (first ? "\"" : ", \"") + arena->id + ".json\"";
             first = false;
             Write("expeditions/" + arena->id + ".json", R"({"version": 1, "id": ")" + arena->id + R"(", "name": ")" + arena->id +
-                                                            R"(", "legs": [{"arena": ")" + arena->id + R"(", "mode": "room"}], "after_last": "leave"})");
+                                                            R"(", "legs": [{"arena": ")" + arena->id + R"("}], "after_last": "leave"})");
         }
         Write("maps/arenas.json", list + "]}");
         Write("expeditions/expeditions.json", expeditions + "]}");
@@ -453,7 +494,7 @@ struct ContentFolder {
     }
 };
 
-// A lone Match playing a mode of a content (an index into its modes): players are put in by the test outside every
+// A lone Match playing a team rule of a content (an index into its teams): players are put in by the test outside every
 // allotter range, their input written directly, one fixed step a frame.
 struct PlayedMatch {
     std::pair<N::MemoryLink, N::MemoryLink> links = N::MemoryLink::Pair({});
@@ -463,10 +504,10 @@ struct PlayedMatch {
     K::EntityId nextItem = 6'000'001;
 
     // wrap: the test's own registrations around the Match's World (as world/MatchSaves.hpp's WithMatchSaves).
-    PlayedMatch(std::shared_ptr<const PW::GameContent> content, const std::size_t mode, const std::size_t arena = 0,
+    PlayedMatch(std::shared_ptr<const PW::GameContent> content, const std::size_t team, const std::size_t arena = 0,
                 const std::function<O::WorldDescription(O::WorldDescription)>& wrap = {}) {
         product = BuildMatch(std::move(content), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                             [c = clock] { return *c; }, arena, {}, 60, mode, {}, LoadoutForUsers(), wrap);
+                             [c = clock] { return *c; }, arena, {}, 60, team, {}, LoadoutForUsers(), wrap);
         Run(1);
     }
     K::World& World() { return GameWorld(*product); }

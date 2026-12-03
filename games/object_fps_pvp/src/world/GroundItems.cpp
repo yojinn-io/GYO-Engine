@@ -101,7 +101,7 @@ void TakeGroundDerived(Commands& commands, const K::EntityId id) {
 // off in the pickup's own batch: PickUpItems.)
 K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>> lying, K::Query<K::Read<T::Transform>> poses,
                                 K::Query<K::Read<Sensor>> sensors, K::Query<K::Read<Item>, K::Read<Sensor>, K::Without<OnGround>> lifted,
-                                K::Res<GameRules> rules, K::Res<InteractionRules> interaction, GroundDerived commands) {
+                                K::Res<GameRules> rules, GroundDerived commands) {
     lying.ForEach([&](const K::EntityId id, const Item& item, const OnGround& ground) {
         const T::Transform pose = GroundPose(*rules, item, ground);
         if (const T::Transform* now = poses.Get<T::Transform>(id); now == nullptr || !(*now == pose)) commands.Insert(id, pose);
@@ -109,7 +109,7 @@ K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>> lying
         commands.Insert(id, P::Collider{P::Shape{GroundBox(*rules, item)}});
         commands.Insert(id, Sensor{});
         commands.Insert(id, Interactable{});
-        commands.Insert(id, InteractionReach{interaction->groundItemReach});
+        commands.Insert(id, InteractionReach{rules->groundItems.reach});
     });
     lifted.ForEach([&](const K::EntityId id, const Item&, const Sensor&) { TakeGroundDerived(commands, id); });
     return {};

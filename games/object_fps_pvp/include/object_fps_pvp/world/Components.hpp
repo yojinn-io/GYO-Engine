@@ -15,6 +15,7 @@
 #include "object_fps_pvp/sim/LifeState.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/ReachRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 
@@ -266,15 +267,17 @@ struct OnGround final {
 };
 void HashValue(K::Hasher& h, const OnGround& v);
 
-// The match's arena, the rules of its mode and its character's body, the same at the Match and every Client (MatchInfo
-// tells the Client which mode and arena). The simulation reads the body here; the character carries the pose and the
-// hit shapes.
+// The match's arena, the rule tables it plays with (world/Rules.hpp: the common rules, the end's and the team's) and
+// its character's body, the same at the Match and every Client (MatchInfo tells the Client which team and arena). The
+// simulation reads the body here; the character carries the pose and the hit shapes.
 struct GameRules final {
     sim::ArenaContent arena;
     sim::MovementRules movement;
     sim::DamageRules damage;
     sim::DeathRules death;
-    // The game's weapons and items (GameContent's: the same for every mode). An Item names an index into items.
+    sim::InteractionRules interaction;
+    sim::GroundItemRules groundItems;
+    // The game's weapons and items (GameContent's: the same for every team). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
     // The character's body, base values and equipment slots (character->bodySize, stats, equipmentSlots: one source,
@@ -288,7 +291,7 @@ struct GameRules final {
     // them with the Match's (MatchInfo).
     std::uint64_t characterDigest = 0;
     std::uint64_t arenaDigest = 0;
-    // The arena's scene as the mode plays it (GameContent::SceneDigest): a Client compares it with the Match's.
+    // The arena's scene (world::SceneDigest: every object it places): a Client compares it with the Match's.
     std::uint64_t sceneDigest = 0;
     // The character whose bones carry the hit shapes (LoadGameContent always gives one).
     std::shared_ptr<const character::CharacterRig> character;
@@ -303,12 +306,12 @@ void HashValue(K::Hasher&, const GameRules&);
 enum class MatchPhase : std::uint8_t { Waiting = 0, Playing = 1 };
 
 // The Match tells every Client which arena it plays and the digest of its walls (replicated; port declaration PV14),
-// which mode and the digest of its rules (mode-config declaration 3.3), the digest of its character (11.7), its arena's
+// which team rules and the digest of the rules it plays with (map-is-map declaration 2.3), the digest of its character (11.7), its arena's
 // own values and its scene (interact-door declaration 5.4), and whether the match has started.
 struct MatchInfo final {
     std::string arenaId;
     std::uint64_t wallsDigest = 0;
-    std::string modeId;
+    std::string teamId;
     std::uint64_t rulesDigest = 0;
     std::uint64_t characterDigest = 0;
     std::uint64_t arenaDigest = 0;
