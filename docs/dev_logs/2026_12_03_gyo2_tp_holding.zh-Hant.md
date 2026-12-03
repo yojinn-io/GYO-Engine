@@ -190,3 +190,15 @@ Owner：「任務卡」第三人稱持握批（GYO2 重建主會話開出，HAND
   - 殺它的測試被改到的：`pvp-tp-client-pose-no-change`、`pvp-tp-lowered-unweighted`、`pvp-tp-lowered-legs`。
   - `find` 在改動附近的：`pvp-tp-shot-first-clip`、`pvp-tp-walk-allowed`、`pvp-tp-digest-no-set-shot-seconds`。
 - `pvp-tp-*` 共 20 條。PR 線合併前的完整重跑仍等 Linux。
+
+### 合併 #421（gyo2 `49de83e5`）
+
+- 衝突只有 `mutations.json`：兩邊都在尾端加條目。逐條三方合併：
+  - 沒有同一條兩邊都改的。
+  - 本線拿掉的 `pvp-body-action-unchecked` 維持拿掉。
+  - 合併後 559 條，每條的 `find` 在檔案裡剛好一處。
+- 合併後 client 的 `[tp-client-lowered]` 以 1.006 mm 超過 1 mm。原因在測試的設計：
+  - Client 顯示的是兩步之間的時刻（內插時間線），Match 的頭只在整數步取樣。
+  - 取出武器的途中，頭一步大約走 2 mm，光是半步的差就接近 1 mm。合併只是讓它剛好越線。
+  - 改成量「到相鄰兩步之間的線段」的距離，Match 的頭當作在兩步之間直線移動。改後 worst 0.59 mm，頭往下 19.3 mm。
+- 測試（Mac）：logic 98／98、world 152／152、client 89／89。log 在 `build/evidence/gyo2-tp-holding/merge421-{logic,world,client}.log`。

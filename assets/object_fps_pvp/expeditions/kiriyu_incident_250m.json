@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "id": "kiriyu_incident_250m",
+  "name": "kiriyu_incident_250m",
+  "legs": [ { "arena": "kiriyu_incident_250m", "mode": "room" } ],
+  "after_last": "leave"
+}
