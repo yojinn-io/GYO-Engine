@@ -226,3 +226,23 @@ L1：run 47112114167（head `79d3c87b`，第 2～3 步＋merge gyo2）三平台 
 6. **`asset_catalog.json`** 比宣告第 5 節多兩項：`object_fps_pvp.team_rules`（清單檔）和 `object_fps_pvp.ground_item_rules`（S4）。
 7. **`rulesDigest` 不再收任何 id**，tag 升 `rules/6`。隊伍規則的 id 另外比（`MismatchKind::TeamRules`）。
 8. 宣告 6.3 `[pvp-rules-layers]` 的「缺共通的種類 → 讀取失敗」，程式的判定是「這個組合的每一層都沒有必填種類」，第 4 步把措辭改成和程式一致。
+
+### 審查修正的提交（`d6d4fa06`）
+
+改名與其餘（上一節）。推送後 dispatch L1 run 47150817180。
+
+### 第 4 步：文件同步與合併核准頁
+
+- 宣告 0.3 表的每一處，加刪除線並指向本份：
+  - `mode-config-declaration`：開頭加推翻註記；0.2 第 2 點、2.3 判定、2.4 整節、3.2 的 `arenas`、R1 第 2 點、第 6 節的門、`limb_consequences`、`lag_compensation`，以及 11.1 的 `Plays`。
+  - `interact-door-declaration`：`:190`、`:200`、`:348`。
+  - `scene-format`：第 1 步已改。
+- game-flow：修訂 11。宣告寫的是修訂 9，但 9、10 已被啟動 Logo 與 E1 用掉。改了 3.3、3.4 的單人房、大廳兩行（刪除線＋修訂 11）。
+- `docs/object_fps_pvp/assets.zh-Hant.md`：第 2 節的樹加 `rules/`（共通）、`plays/`、`team_rules/`；第 3 節的「模式」改掉。
+- 宣告 6.3 `[pvp-rules-layers]` 的「缺共通的種類」改成程式的判定（刪除線）；開頭加「實作」一段，指向合併核准頁。
+- 合併核准頁：[map-is-map-merge-approval.zh-Hant.md](../architecture/target/v2/map-is-map-merge-approval.zh-Hant.md)。
+
+後續（本卡之前就有的問題，不在本卡）：
+
+- `pvp-solo-moves-ignored` 建置失敗。
+- `assets.zh-Hant.md` 第 6 節指向的 `tests/object_fps_pvp/test_asset_catalog.py` 已不存在。

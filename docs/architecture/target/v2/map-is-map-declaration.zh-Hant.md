@@ -6,6 +6,8 @@
 
 **修訂 2（2026-12-03）**：第 8 節 Q1～Q6 使用者全部照推薦（Q1 A、Q2 B、Q3 A、Q4 A、Q5 A、Q6 A；HANDOFF `v8-arch-gyo2-map-is-map-q1-q6`，side chat 轉主會話），記在第 8.1 節；#421 E1 先於本卡合併（`v8-arch-gyo2-421-e1-before-422`），第 7 節 #404、#421 兩列跟著改。**動工前核准還沒給**（要使用者在主會話說），核准前不實作。
 
+**實作（2026-12-03）**：動工前核准 `v8-arch-gyo2-map-is-map-start-impl`。實作和本份不同的地方列在[合併前核准](map-is-map-merge-approval.zh-Hant.md)第 2 節；正文只改 6.3 `[pvp-rules-layers]` 的一句（加刪除線），其餘保留核准時的寫法。
+
 出處：HANDOFF `v8-arch-gyo2-map-is-map`（決定全文）、`-mode-config-u3`、`-map-scene-split`、`-inventory-settlement`、`-save-loadout-c`／`-d`、`-keep-seat-seconds-in-config`、`-safehouse-414-rev4-answers`、`-game-flow-spec-1202`；`mode-config-declaration.zh-Hant.md`（#367）、`interact-door-declaration.zh-Hant.md`（#375）、`arena-rules-split-declaration.zh-Hant.md`（#379）、`games/object_fps_pvp/docs/game-flow-declaration.zh-Hant.md` 3.3、`rebuild-batch-plan.zh-Hant.md`〈遊戲流程規格帶出的功能〉。基底 gyo2 `a71f6a42d`。
 
 ---
@@ -286,7 +288,7 @@ v8-arch-gyo2-map-is-map（一個 PR，開向 gyo2）
 |---|---|
 | world `[pvp-map-is-map]` | 單人＋生存、多人＋生存進 `pvp_training_v1`：門、靶子、擺放點的實體都在、狀態照 scene 初值；進 `pvp_corners_v1`：一個都沒有 |
 | world `[pvp-scene-digest]`（改） | scene 任一物件改一個值 → `sceneDigest` 變；同一張圖、不同的隊伍規則 → 相同 |
-| world `[pvp-rules-layers]` | 三層各讀；同一種類列在兩層 → 讀取失敗、說哪兩層；缺共通的種類 → 讀取失敗；`solo: true` 不是剛好一個 → 讀取失敗；多人的組合含 `seat`（#404 合併後）、單人不含 |
+| world `[pvp-rules-layers]` | 三層各讀；同一種類列在兩層 → 讀取失敗、說哪兩層；~~缺共通的種類 → 讀取失敗~~（實作後改，合併核准頁第 2 節第 8 項）一個組合（每個隊伍規則×多人端、`solo` 那個×單人端）的每一層都沒有那一端必填的種類 → 讀取失敗、說是哪個組合；`solo: true` 不是剛好一個 → 讀取失敗；多人的組合含 `seat`（#404 合併後）、單人不含 |
 | world `[pvp-team-mismatch]`（原 `[pvp-mode-*]`） | Match 與 Client 隊伍規則不同 → `ContentMismatch{Team}`；同 id 不同內容 → `Rules` |
 | world `[pvp-interact-off]`（改） | 沒有可交互物件的地圖上按 E：除 `PlayerInput` 外的決策資料都和沒按相同 |
 | client `[pvp-solo-team]` | 單人房間顯示「ルール: 生存」、不能切換；地圖清單是全部已安裝的；「開始」帶出 `survival` |
