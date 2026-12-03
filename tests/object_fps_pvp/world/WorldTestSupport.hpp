@@ -19,6 +19,7 @@
 #include <chrono>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <random>
 #include <mutex>
@@ -123,6 +124,13 @@ inline std::shared_ptr<const PW::GameContent> ShippedContent() {
     return content;
 }
 
+// The shipped arena whose scene places nothing (pvp_corners_v1), by index.
+inline std::size_t BareArena() {
+    const auto arena = ShippedContent()->FindArena("pvp_corners_v1");
+    REQUIRE(arena.has_value());
+    return *arena;
+}
+
 // The server's end of several memory links: client i is reached at Endpoint{100 + i}.
 class HubLink final : public N::Link {
 public:
@@ -214,7 +222,8 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
                                               const std::size_t arena = 0, std::vector<std::uint64_t> expectUsers = {},
                                               const std::uint32_t startDeadlineSeconds = 60, const std::size_t mode = 0,
                                               std::map<std::uint64_t, std::string> playerNames = {},
-                                              std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers()) {
+                                              std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried = LoadoutForUsers(),
+                                              const std::function<O::WorldDescription(O::WorldDescription)>& wrap = {}) {
     O::ProductDescription description;
     description.name = "pvp-match";
     N::NetProductOptions net;
@@ -225,10 +234,11 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     net.admission = PW::SeatAdmission(seats);
     description.options.Set(net);
     ReadShippedMaps(description);
-    description.worlds.push_back(Stepped(PW::MatchWorld({.content = std::move(content), .arena = arena, .mode = mode, .seats = seats,
-                                                         .expectUsers = std::move(expectUsers),
-                                                         .startDeadlineSeconds = startDeadlineSeconds,
-                                                         .playerNames = std::move(playerNames), .carried = std::move(carried)})));
+    O::WorldDescription world = PW::MatchWorld({.content = std::move(content), .arena = arena, .mode = mode, .seats = seats,
+                                                .expectUsers = std::move(expectUsers), .startDeadlineSeconds = startDeadlineSeconds,
+                                                .playerNames = std::move(playerNames), .carried = std::move(carried)});
+    if (wrap) world = wrap(std::move(world));
+    description.worlds.push_back(Stepped(std::move(world)));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
     auto product = std::move(built).value();
@@ -439,9 +449,11 @@ struct PlayedMatch {
     K::EntityId next = 5'000'001;
     K::EntityId nextItem = 6'000'001;
 
-    PlayedMatch(std::shared_ptr<const PW::GameContent> content, const std::size_t mode, const std::size_t arena = 0) {
+    // wrap: the test's own registrations around the Match's World (as world/MatchSaves.hpp's WithMatchSaves).
+    PlayedMatch(std::shared_ptr<const PW::GameContent> content, const std::size_t mode, const std::size_t arena = 0,
+                const std::function<O::WorldDescription(O::WorldDescription)>& wrap = {}) {
         product = BuildMatch(std::move(content), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                             [c = clock] { return *c; }, arena, {}, 60, mode);
+                             [c = clock] { return *c; }, arena, {}, 60, mode, {}, LoadoutForUsers(), wrap);
         Run(1);
     }
     K::World& World() { return GameWorld(*product); }

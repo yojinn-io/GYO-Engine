@@ -169,9 +169,11 @@ TEST_CASE("world: doors: the door is the arena's: the core PvP mode on pvp_arena
     CHECK(core.World().Get<PW::DoorShape>(kDoor) != nullptr);
     CHECK(core.World().Get<P::Collider>(kDoor) != nullptr);
     CHECK_FALSE(core.Open());
-    const auto corners = ShippedContent()->FindArena("pvp_corners_v1");
-    REQUIRE(corners.has_value());
-    DoorMatch bare(CorePvp(), *corners);
+    const K::EntityId player = core.AddPlayer(kFront);
+    core.Run(2);
+    core.Tap(player);
+    CHECK_MESSAGE(core.Open(), "[pvp-map-is-map] core PvP's door opens to E");
+    DoorMatch bare(CorePvp(), BareArena());
     CHECK_MESSAGE(bare.World().Get<PW::DoorState>(kDoor) == nullptr, "[pvp-map-is-map] an arena whose scene places no door has none");
 }
 

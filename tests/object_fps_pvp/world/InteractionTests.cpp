@@ -1,12 +1,13 @@
-// The interaction (interact-door declaration section 2), from outside: a lone Match registers the test's own scene kind
-// ("tap": its System reads Interacted, as a kind of target does) in place of the shipped kinds, on arenas without a
-// scene. A player looks along +Z at a test target (Interactable, a box collider) and presses E (kPressInteract). The
-// mode tap_on reaches 2 m, core_pvp the shipped 1.5 m.
+// The interaction (interact-door declaration section 2), from outside: a lone Match with the test's own System around
+// its World (CountTaps reads Interacted, as a kind of target does), on arenas without a scene. A player looks along +Z
+// at a test target (Interactable, a box collider) and presses E (kPressInteract). The mode tap_on reaches 2 m,
+// core_pvp the shipped 1.5 m.
 #include <doctest/doctest.h>
 
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include "engine/authority/Consistency.hpp"
@@ -37,35 +38,24 @@ K::SystemResult CountTaps(K::MessageReader<PW::Interacted> interacted, K::ResMut
     return {};
 }
 
-PW::SceneKind TapKind() {
-    PW::SceneKind kind;
-    kind.name = "tap";
-    kind.build = [](O::WorldSetup& setup) {
+// The World with CountTaps after the interaction, and its Taps.
+O::WorldDescription WithTaps(O::WorldDescription world) {
+    world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+        inner(setup);
         setup.Registrar().Resource<Taps>({.name = "Taps"});
-        K::SystemOptions count;
-        count.name = "CountTaps";
-        K::Mount mount;
-        mount.schedule = std::string(O::DefaultSchedules::fixed);
-        mount.stage = std::string(O::DefaultSchedules::postUpdate);
-        mount.after = {PW::kJudgeInteractions};
-        count.mounts.push_back(std::move(mount));
-        setup.Registrar().AddSystem<&CountTaps>(std::move(count));
+        setup.Registrar().AddSystem<&CountTaps>(PW::FixedSystem("CountTaps", std::string(O::DefaultSchedules::postUpdate), {PW::kJudgeInteractions}));
         setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             world.SetResource(Taps{});
             return {};
         });
     };
-    // A test kind places nothing of its own.
-    kind.readScene = [](const GYO::Engine::Json::ObjectView&, const PW::ItemTables&, std::string&) { return std::optional<PW::SceneData>{PW::SceneData{}}; };
-    return kind;
+    return world;
 }
 
-// The shipped content with the tap kind in place of the shipped kinds and no scene; modes core_pvp (the shipped rules)
-// and tap_on (reach 2 m).
+// The shipped content with no scene; modes core_pvp (the shipped rules) and tap_on (reach 2 m).
 std::shared_ptr<const PW::GameContent> WithTap() {
     static const std::shared_ptr<const PW::GameContent> content = [] {
         auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
-        copy->kinds = {TapKind()};
         copy->scenes.assign(copy->arenas.size(), PW::SceneContent{});
         ModeFolder folder;
         folder.Write("rules/reach_2.json", R"({"version": 1, "reach": 2.0, "ground_item_reach": 2.0})");
@@ -85,7 +75,8 @@ constexpr K::EntityId kScreen = 6'000'002;
 
 // A lone Match in a mode of WithTap(), with test targets.
 struct Lone : PlayedMatch {
-    explicit Lone(const std::size_t mode, std::shared_ptr<const PW::GameContent> content = WithTap()) : PlayedMatch(std::move(content), mode) {}
+    explicit Lone(const std::size_t mode, std::shared_ptr<const PW::GameContent> content = WithTap())
+        : PlayedMatch(std::move(content), mode, 0, &WithTaps) {}
     // A box at the eye's height of a player standing at feet, `ahead` metres along +Z.
     void Box(const K::EntityId id, const Math::Vec3 feet, const float ahead, const bool interactable) {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
@@ -112,8 +103,8 @@ TEST_CASE("world: interaction: E at a target within reach is one Interacted for 
     CHECK_MESSAGE(lone.Seen().front().actor == player, "[pvp-interact-hit] the actor is the player");
     CHECK_MESSAGE(lone.Seen().front().target == kTarget, "[pvp-interact-hit] the target is the one looked at");
     CHECK(lone.Seen().front().tick > 0);
-    REQUIRE(lone.World().Resource<PW::InteractionRules>() != nullptr);
-    CHECK_MESSAGE(lone.World().Resource<PW::InteractionRules>()->reach == doctest::Approx(2.0F), "the mode's interaction rules are put");
+    REQUIRE_MESSAGE(lone.World().Resource<PW::InteractionRules>() != nullptr, "[pvp-interact-rules-put] the mode's interaction rules are put");
+    CHECK_MESSAGE(lone.World().Resource<PW::InteractionRules>()->reach == doctest::Approx(2.0F), "[pvp-interact-rules-put] the mode's interaction rules are put");
 }
 
 TEST_CASE("world: interaction: a target beyond reach, behind a collider that is not Interactable, or not pressed, is not used") {
@@ -159,7 +150,7 @@ TEST_CASE("world: interaction: before the start E does nothing") {
     std::pair<N::MemoryLink, N::MemoryLink> links = N::MemoryLink::Pair({});
     auto clock = std::make_shared<N::NetTime>(0);
     auto product = BuildMatch(content, std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                              [c = clock] { return *c; }, 0, {1}, 60, 1);
+                              [c = clock] { return *c; }, 0, {1}, 60, 1, {}, LoadoutForUsers(), &WithTaps);
     K::World& world = GameWorld(*product);
     REQUIRE(world.Resource<PW::MatchInfo>()->phase != PW::MatchPhase::Playing);
     const K::EntityId player = 5'000'001;
@@ -207,9 +198,32 @@ TEST_CASE("world: interaction: on an arena without an Interactable, E does nothi
         pressed.Run(1);
         plain.Run(1);
         CAPTURE(i);
-        REQUIRE_MESSAGE(rest(pressed.World()) == rest(plain.World()), "[pvp-interact-off] E changes no decision datum but the input");
+        REQUIRE_MESSAGE(rest(pressed.World()) == rest(plain.World()), "[pvp-interact-nothing-met] E changes no decision datum but the input");
     }
-    CHECK_MESSAGE(pressed.Seen().empty(), "[pvp-interact-off] nothing to meet: no Interacted");
+    CHECK_MESSAGE(pressed.Seen().empty(), "[pvp-interact-nothing-met] nothing to meet: no Interacted");
     REQUIRE(pressed.World().Resource<PW::InteractionRules>() != nullptr);
     CHECK_MESSAGE(pressed.World().Resource<PW::InteractionRules>()->reach == doctest::Approx(1.5F), "the shipped interaction rules are put");
+}
+
+TEST_CASE("world: interaction: the interaction rules' reaches and a door's own reach are positive metres") {
+    std::string error;
+    const auto reaches = PW::ParseInteractionRules(R"({"version": 1, "reach": 1.2, "ground_item_reach": 2.5})", error);
+    REQUIRE_MESSAGE(reaches.has_value(), error);
+    CHECK(reaches->reach == 1.2F);
+    CHECK(reaches->groundItemReach == 2.5F);
+    for (const std::string& bad : {std::string(R"({"version": 1, "reach": 1.5, "ground_item_reach": 0})"),
+                                   std::string(R"({"version": 1, "reach": -1, "ground_item_reach": 2})"),
+                                   std::string(R"({"version": 1, "reach": "far", "ground_item_reach": 2})"),
+                                   std::string(R"({"version": 1, "reach": 1.5, "ground_item_reach": 2, "range": 2})"),
+                                   std::string(R"({"version": 1, "reach": 1.5})"), std::string(R"({"version": 2, "reach": 1.5, "ground_item_reach": 2})")}) {
+        CAPTURE(bad);
+        CHECK_FALSE_MESSAGE(PW::ParseInteractionRules(bad, error).has_value(), "[pvp-interact-read-reach] " << bad);
+    }
+    const auto door = [](const std::string& reach) {
+        return R"({"version": 1, "id": "s", "objects": [{"id": 1, "set": "doors", "data": {"hinge": [1, 0, 1], "yaw": 0, "width": 1, )"
+               R"("height": 2, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0, 0, 0])" +
+               reach + "}}]}";
+    };
+    CHECK(PW::ParseScene(door(R"(, "reach": 2)"), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
+    CHECK_FALSE_MESSAGE(PW::ParseScene(door(R"(, "reach": 0)"), PW::SceneKinds(), PW::ItemTables{}, error).has_value(), "[pvp-interact-read-reach] a door's");
 }

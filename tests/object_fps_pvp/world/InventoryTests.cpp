@@ -868,9 +868,7 @@ std::size_t ItemCount(K::World& world) { return world.Keys<PW::Item>().size(); }
 // it, it is gone, so nothing makes that user's items a second time.
 TEST_CASE("world: the entry's list is used once: once a player is made from it, it is gone and its items are made once") {
     // On an arena whose scene places no pickup point, every item at the Match is one an entry's list made.
-    const auto bare = ShippedContent()->FindArena("pvp_corners_v1");
-    REQUIRE(bare.has_value());
-    Session session(2, 2, *bare);
+    Session session(2, 2, BareArena());
     session.Frames(90);
     REQUIRE(PlayerOf(session.Match(), 1) != 0);
     REQUIRE(PlayerOf(session.Match(), 2) != 0);

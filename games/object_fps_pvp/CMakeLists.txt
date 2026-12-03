@@ -77,6 +77,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/FinalStats.cpp
     src/world/Targets.cpp
     src/world/GameSystems.cpp
+    src/world/GroundItems.cpp
     src/world/SceneKinds.cpp
     src/world/MatchSaves.cpp
     src/world/Modes.cpp

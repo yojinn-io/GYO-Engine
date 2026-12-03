@@ -99,7 +99,7 @@ K::SystemResult OperateDoors(K::MessageReader<Interacted> interacted, K::Query<K
 }
 
 // A door's data: hinge, yaw, width, height, thickness, swing, open, color, and an optional reach (metres from the eye;
-// none: the mode's).
+// none: the interaction rules').
 std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const ItemTables&, std::string& error) {
     DoorShape shape;
     DoorState state;
@@ -151,12 +151,10 @@ SceneKind DoorsKind() {
         K::Registrar& r = setup.Registrar();
         r.Component<DoorShape>({.name = "DoorShape"});
         A::AuthorityEntry(setup).Component<DoorState>("DoorState");
-        if (setup.Options<N::NetWorldOptions>() != nullptr) N::NetEntry(setup).Replicate<DoorState>("DoorState", DoorStateCodec());
+        if (Networked(setup)) N::NetEntry(setup).Replicate<DoorState>("DoorState", DoorStateCodec());
         r.AddSystem<&PoseDoors>(
-            GameSystem(setup, "PoseDoors", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::first}));
-        r.AddSystem<&OperateDoors>(GameSystem(
-            setup, "OperateDoors",
-            {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::postUpdate, .after = {kJudgeInteractions}, .authority = true}));
+            FixedSystem("PoseDoors", std::string(O::DefaultSchedules::first)));
+        r.AddSystem<&OperateDoors>(FixedSystem("OperateDoors", std::string(O::DefaultSchedules::postUpdate), {kJudgeInteractions}, Networked(setup)));
     };
     kind.readScene = &ReadDoor;
     return kind;

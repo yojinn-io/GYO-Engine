@@ -1,10 +1,9 @@
 // The items on the ground and the pickup points (world/Pickups.hpp; inventory-i2 declaration section 4), from outside,
 // with the shipped content: the shipped interaction rules give an item on the ground a reach of 2 m, and pvp_arena's
-// scene has six
-// pickup points: a Nailer with a full magazine at (6.5, 0, 5.5) coming back after 30 s (id 201), and two boxes of 60
-// nails at (7.0, 0, 5.0) and (7.4, 0, 5.0) coming back after 15 s (ids 202, 203); the AK with a full magazine at
-// (6.5, 0, 6.5), 30 s (id 204), and two boxes of 60 rifle rounds at (7.3, 0, 6.3) and (7.7, 0, 6.3), 15 s (ids 205,
-// 206; weapon-switch declaration 0.6).
+// scene has six pickup points: a Nailer with a full magazine at (6.5, 0, 5.5) coming back after 30 s (id 201), and two
+// boxes of 60 nails at (7.0, 0, 5.0) and (7.4, 0, 5.0) coming back after 15 s (ids 202, 203); the AK with a full
+// magazine at (6.5, 0, 6.5), 30 s (id 204), and two boxes of 60 rifle rounds at (7.3, 0, 6.3) and (7.7, 0, 6.3), 15 s
+// (ids 205, 206; weapon-switch declaration 0.6).
 #include <doctest/doctest.h>
 
 #include "WorldTestSupport.hpp"
@@ -173,9 +172,7 @@ TEST_CASE("world: pickups: each point places its item on the ground, whatever th
     // The user's decision (map-is-map declaration 0.1): a scene object is the map's, whatever rules the match plays.
     PickupMatch core(CorePvp());
     CHECK_MESSAGE(PointItem(core.World(), kGunPoint) != 0, "[pvp-map-is-map] core PvP on pvp_arena places the points' items too");
-    const auto corners = ShippedContent()->FindArena("pvp_corners_v1");
-    REQUIRE(corners.has_value());
-    PickupMatch bare(CorePvp(), *corners);
+    PickupMatch bare(CorePvp(), BareArena());
     CHECK_MESSAGE(bare.World().Keys<PW::OnGround>().empty(), "[pvp-map-is-map] an arena whose scene places no point has no item on the ground");
     CHECK(bare.World().Keys<PW::PickupPoint>().empty());
 }
@@ -420,7 +417,7 @@ TEST_CASE("world: pickups: a point places again its respawn time after its item 
     CHECK_MESSAGE(PointItem(match.World(), kGunPoint) == 0, "[pu-respawn] without a respawn: once a match");
 }
 
-TEST_CASE("world: pickups: a pickup point's data and the interaction rules are checked") {
+TEST_CASE("world: pickups: a pickup point's data is checked") {
     const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), Sandbox(), Training());
     const PW::ItemTables content = PW::TablesOf(rules);
     const auto scene = [](const std::string& data) {
@@ -454,26 +451,6 @@ TEST_CASE("world: pickups: a pickup point's data and the interaction rules are c
         CHECK_FALSE_MESSAGE(PW::ParseScene(scene(data), PW::SceneKinds(), content, error).has_value(), "[pu-read-point] " << data);
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pu-read-point] " << error << " names " << named);
     }
-    // The interaction rules' reaches and a door's reach: positive metres.
-    const auto reaches = PW::ParseInteractionRules(R"({"version": 1, "reach": 1.2, "ground_item_reach": 2.5})", error);
-    REQUIRE_MESSAGE(reaches.has_value(), error);
-    CHECK(reaches->reach == 1.2F);
-    CHECK(reaches->groundItemReach == 2.5F);
-    for (const std::string& bad : {std::string(R"({"version": 1, "reach": 1.5, "ground_item_reach": 0})"),
-                                   std::string(R"({"version": 1, "reach": -1, "ground_item_reach": 2})"),
-                                   std::string(R"({"version": 1, "reach": "far", "ground_item_reach": 2})"),
-                                   std::string(R"({"version": 1, "reach": 1.5, "ground_item_reach": 2, "range": 2})"),
-                                   std::string(R"({"version": 1, "reach": 1.5})"), std::string(R"({"version": 2, "reach": 1.5, "ground_item_reach": 2})")}) {
-        CAPTURE(bad);
-        CHECK_FALSE_MESSAGE(PW::ParseInteractionRules(bad, error).has_value(), "[pu-read-reach] " << bad);
-    }
-    const auto door = [](const std::string& reach) {
-        return R"({"version": 1, "id": "s", "objects": [{"id": 1, "set": "doors", "data": {"hinge": [1, 0, 1], "yaw": 0, "width": 1, )"
-               R"("height": 2, "thickness": 0.1, "swing": 1.5, "open": false, "color": [0, 0, 0])" +
-               reach + "}}]}";
-    };
-    CHECK(PW::ParseScene(door(R"(, "reach": 2)"), PW::SceneKinds(), content, error).has_value());
-    CHECK_FALSE_MESSAGE(PW::ParseScene(door(R"(, "reach": 0)"), PW::SceneKinds(), content, error).has_value(), "[pu-read-reach] a door's");
 }
 
 TEST_CASE("world: pickups: a Match and two Clients: the items on the ground and their counts are seen before the start") {
@@ -547,11 +524,11 @@ TEST_CASE("world: pickups: a Match and two Clients: a pickup reaches both as one
                   "[pu-rollback-across-pickup] the own Client's ActiveItem comes to the Match's");
 }
 
-TEST_CASE("world: pickups: a Local World places the points' items and its own player picks one up") {
+TEST_CASE("world: pickups: a Local World places the points' items, whatever the mode, and its own player picks one up") {
     O::ProductDescription description;
     description.name = "pvp-solo";
     ReadShippedMaps(description);
-    description.worlds.push_back(Stepped(PW::LocalWorld({.content = ShippedContent(), .arena = Training(), .mode = Sandbox(), .localUser = 9, .spawn = 0})));
+    description.worlds.push_back(Stepped(PW::LocalWorld({.content = ShippedContent(), .arena = Training(), .mode = CorePvp(), .localUser = 9, .spawn = 0})));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
     auto product = std::move(built).value();
@@ -559,7 +536,7 @@ TEST_CASE("world: pickups: a Local World places the points' items and its own pl
     K::World& world = GameWorld(*product);
     for (int i = 0; i < 4; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
     const K::EntityId gun = PointItem(world, kGunPoint);
-    REQUIRE_MESSAGE(gun != 0, "[pu-local-pickup] a Local World places the points' items");
+    REQUIRE_MESSAGE(gun != 0, "[pvp-map-is-map] a Local World with the core PvP mode places the points' items too");
     const K::EntityId player = PlayerOf(world, 9);
     REQUIRE(player != 0);
     world.GetMut<PW::PlayerBody>(player)->feet = {6.5F, 0.0F, 4.5F};

@@ -1629,7 +1629,7 @@
    "guards": [
     "game-flow-declaration 4 (segment 2)"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "file": "games/object_fps_pvp/src/world/GameSystems.cpp",
    "find": "    if (onServer) mount.conditions.push_back(N::OnServer());",
    "replace": "    if (onServer || true) mount.conditions.push_back(N::OnServer());",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -4216,8 +4216,8 @@
     "interact-door-declaration 2.3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Interaction.cpp",
-   "find": "        auto found = FindInteraction(colliders, targets, reaches, *rules, *players.Get<PlayerBody>(actor), reach->reach);",
-   "replace": "        auto found = FindInteraction(colliders, targets, reaches, *rules, *players.Get<PlayerBody>(actor), reach->reach * 10.0F);",
+   "find": "        auto found = FindInteraction(colliders, targets, reaches, *rules, *players.Get<PlayerBody>(actor), interaction->reach);",
+   "replace": "        auto found = FindInteraction(colliders, targets, reaches, *rules, *players.Get<PlayerBody>(actor), interaction->reach * 10.0F);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction*",
    "expect": "pvp-interact-reach"
@@ -4946,8 +4946,8 @@
     "map-is-map-declaration 6.3"
    ],
    "file": "games/object_fps_pvp/src/world/Scene.cpp",
-   "find": "        if (!object.data.put) continue;",
-   "replace": "        if (!object.data.put || object.kind != scene.objects.front().kind) continue;",
+   "find": "        object.data.put(world, SceneEntity(object.id));\n        put.push_back(SceneEntity(object.id));",
+   "replace": "        if (object.kind != scene.objects.front().kind) continue;\n        object.data.put(world, SceneEntity(object.id));\n        put.push_back(SceneEntity(object.id));",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a scene's objects are at every end*",
    "expect": "pvp-scene-put\\] the shelf at every end"
@@ -5037,7 +5037,7 @@
     "interact-door-declaration 3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Doors.cpp",
-   "find": "        if (setup.Options<N::NetWorldOptions>() != nullptr) N::NetEntry(setup).Replicate<DoorState>(\"DoorState\", DoorStateCodec());\n",
+   "find": "        if (Networked(setup)) N::NetEntry(setup).Replicate<DoorState>(\"DoorState\", DoorStateCodec());\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: doors*",
@@ -6094,6 +6094,19 @@
    "expect": "pvp\\-rules\\-digest\\-interaction"
   },
   {
+   "id": "pvp-interaction-rules-default",
+   "what": "a World is given default interaction rules, not the mode's",
+   "guards": [
+    "map-is-map-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        world.SetResource(mode.interaction);",
+   "replace": "        world.SetResource(InteractionRules{});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: interaction: E at a target within reach*",
+   "expect": "pvp\\-interact\\-rules\\-put"
+  },
+  {
    "id": "pvp-interaction-ground-reach-unhashed",
    "what": "the interaction rules hash without the ground item reach",
    "guards": [
@@ -6166,8 +6179,8 @@
     "v8-arch-gyo2-i1-client-test-gaps"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "r.AddSystem<&RemoveEmptyStacks>(Fixed(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, networked));",
-   "replace": "r.AddSystem<&RemoveEmptyStacks>(Fixed(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, false));",
+   "find": "r.AddSystem<&RemoveEmptyStacks>(FixedSystem(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, networked));",
+   "replace": "r.AddSystem<&RemoveEmptyStacks>(FixedSystem(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, false));",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a Client keeps the stack*",
    "expect": "pvp\\-client\\-keeps\\-empty\\-stack"
@@ -6490,7 +6503,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "        if (!ground.Contains(target) || taken.contains(target)) continue;",
    "replace": "        if (!ground.Contains(target)) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6503,7 +6516,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "            commands.Remove<OnGround>(target);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6516,7 +6529,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "        if (merged != 0) stacks.GetMut<Stack>(target)->count -= merged;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6529,7 +6542,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "        const std::uint32_t added = std::min(rest, *definition.stack - *entry->count);",
    "replace": "        const std::uint32_t added = rest;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6542,7 +6555,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "            if (std::find(definition.slots.begin(), definition.slots.end(), rules.slots[i].kind) == definition.slots.end()) continue;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6555,7 +6568,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "        if (entry.item.definition == item.definition && entry.count && entry.slot != 0) same.push_back(&entry);",
    "replace": "        if (rules.items[entry.item.definition].ammoCaliber == definition.ammoCaliber && entry.count && entry.slot != 0) same.push_back(&entry);",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6569,8 +6582,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/Pickups.cpp",
-   "find": "            setup, \"SpawnPickups\", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = true});",
-   "replace": "            setup, \"SpawnPickups\", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = false});",
+   "find": "FixedSystem(\"SpawnPickups\", std::string(O::DefaultSchedules::update), {}, Networked(setup));",
+   "replace": "FixedSystem(\"SpawnPickups\", std::string(O::DefaultSchedules::update), {}, false);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a Match and two Clients: a pickup*",
    "expect": "pu-client-never-spawns"
@@ -6581,9 +6594,9 @@
    "guards": [
     "map-is-map-declaration 6.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
-   "find": "        commands.Insert(id, InteractionReach{reach->groundItemReach});",
-   "replace": "        commands.Insert(id, InteractionReach{reach->reach});",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        commands.Insert(id, InteractionReach{interaction->groundItemReach});",
+   "replace": "        commands.Insert(id, InteractionReach{interaction->reach});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: each point places*",
    "expect": "pu-reach-ground"
@@ -6620,7 +6633,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "holding && holding.Read().slot == 0) holding->slot = plan.slot;",
    "replace": "holding && holding.Read().slot == 0) holding->slot = 0;",
    "target": "gyo_object_fps_pvp_world_tests",

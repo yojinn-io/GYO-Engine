@@ -33,8 +33,8 @@ void HashValue(K::Hasher&, const Interactable&);
 // rules digest): how far a player reaches a target without its own reach, and the reach an item on the ground carries
 // (InteractionReach), metres from the eye.
 struct InteractionRules final {
-    float reach = 1.5F;
-    float groundItemReach = 2.0F;
+    float reach = 0.0F;
+    float groundItemReach = 0.0F;
     friend bool operator==(const InteractionRules&, const InteractionRules&) = default;
 };
 void HashValue(K::Hasher&, const InteractionRules&);

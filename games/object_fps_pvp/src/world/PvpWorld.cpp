@@ -1207,31 +1207,6 @@ K::SystemResult LoadArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
     return {};
 }
 
-// onServer: mounted with the net Module's net.OnServer (a System of the authority alone, on a networked end; a Local
-// World is the authority itself and mounts it without).
-K::SystemOptions Fixed(std::string name, std::string stage, std::vector<std::string> after, const bool onServer) {
-    K::SystemOptions options;
-    options.name = std::move(name);
-    K::Mount mount;
-    mount.schedule = std::string(O::DefaultSchedules::fixed);
-    mount.stage = std::move(stage);
-    mount.after = std::move(after);
-    if (onServer) mount.conditions.push_back(N::OnServer());
-    options.mounts.push_back(std::move(mount));
-    return options;
-}
-
-K::SystemOptions Frame(std::string name, std::string stage, K::ConditionRef condition) {
-    K::SystemOptions options;
-    options.name = std::move(name);
-    K::Mount mount;
-    mount.schedule = std::string(O::DefaultSchedules::frame);
-    mount.stage = std::move(stage);
-    mount.conditions.push_back(std::move(condition));
-    options.mounts.push_back(std::move(mount));
-    return options;
-}
-
 std::optional<std::string> ReadText(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& path, std::string& error) {
     auto uri = GYO::Engine::IO::FS::NativeFileUri(path);
     if (!uri) {
@@ -1523,7 +1498,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Resource<MatchStart>({.name = "MatchStart"});
     r.Resource<ActiveMode>({.name = "ActiveMode"});
     r.Resource<CarriedAtEntry>({.name = "CarriedAtEntry"});
-    const bool networked = end != WorldEnd::Local;
+    const bool networked = Networked(setup);
     {
         K::SystemOptions load;
         load.name = "LoadArena";
@@ -1563,21 +1538,21 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     const std::string update = std::string(O::DefaultSchedules::update);
     const std::string postUpdate = std::string(O::DefaultSchedules::postUpdate);
     // The Client takes the phase from the Match; the authority decides it.
-    if (end != WorldEnd::Client) r.AddSystem<&StartMatch>(Fixed("StartMatch", update, {}, false));
-    r.AddSystem<&MovePlayers>(Fixed("MovePlayers", update, end != WorldEnd::Client ? std::vector<std::string>{"StartMatch"} : std::vector<std::string>{}, false));
-    r.AddSystem<&SwitchWeapons>(Fixed("SwitchWeapons", update, {"MovePlayers"}, false));
-    r.AddSystem<&UseWeapons>(Fixed("UseWeapons", update, {"SwitchWeapons"}, false));
-    r.AddSystem<&RemoveEmptyStacks>(Fixed("RemoveEmptyStacks", update, {"UseWeapons"}, networked));
-    r.AddSystem<&AnimatePlayers>(Fixed("AnimatePlayers", postUpdate, {}, networked));
-    r.AddSystem<&JudgeShots>(Fixed(kJudgeShots, postUpdate, {"AnimatePlayers"}, networked));
-    r.AddSystem<&RespawnPlayers>(Fixed(kRespawnPlayers, postUpdate, {kJudgeShots}, networked));
+    if (end != WorldEnd::Client) r.AddSystem<&StartMatch>(FixedSystem("StartMatch", update, {}, false));
+    r.AddSystem<&MovePlayers>(FixedSystem("MovePlayers", update, end != WorldEnd::Client ? std::vector<std::string>{"StartMatch"} : std::vector<std::string>{}, false));
+    r.AddSystem<&SwitchWeapons>(FixedSystem("SwitchWeapons", update, {"MovePlayers"}, false));
+    r.AddSystem<&UseWeapons>(FixedSystem("UseWeapons", update, {"SwitchWeapons"}, false));
+    r.AddSystem<&RemoveEmptyStacks>(FixedSystem("RemoveEmptyStacks", update, {"UseWeapons"}, networked));
+    r.AddSystem<&AnimatePlayers>(FixedSystem("AnimatePlayers", postUpdate, {}, networked));
+    r.AddSystem<&JudgeShots>(FixedSystem(kJudgeShots, postUpdate, {"AnimatePlayers"}, networked));
+    r.AddSystem<&RespawnPlayers>(FixedSystem(kRespawnPlayers, postUpdate, {kJudgeShots}, networked));
     if (networked) {
-        r.AddSystem<&SeatPlayers>(Frame("SeatPlayers", update, N::OnServer()));
-        K::SystemOptions show = Frame("ShowPlayers", update, N::OnServer());
+        r.AddSystem<&SeatPlayers>(FrameSystem("SeatPlayers", update, N::OnServer()));
+        K::SystemOptions show = FrameSystem("ShowPlayers", update, N::OnServer());
         show.mounts.front().after = {"SeatPlayers"};
         r.AddSystem<&ShowPlayers>(std::move(show));
-        r.AddSystem<&ControlOwnPlayer>(Frame("ControlOwnPlayer", update, N::OnClient()));
-        r.AddSystem<&FollowMatchContent>(Frame("FollowMatchContent", std::string(O::DefaultSchedules::preUpdate), N::OnClient()));
+        r.AddSystem<&ControlOwnPlayer>(FrameSystem("ControlOwnPlayer", update, N::OnClient()));
+        r.AddSystem<&FollowMatchContent>(FrameSystem("FollowMatchContent", std::string(O::DefaultSchedules::preUpdate), N::OnClient()));
     } else {
         K::SystemOptions local;
         local.name = "SpawnLocalPlayer";
@@ -1610,7 +1585,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     }
     if (end == WorldEnd::Match) {
         r.Resource<PlayerNames>({.name = "PlayerNames"});
-        K::SystemOptions name = Frame("NamePlayers", update, N::OnServer());
+        K::SystemOptions name = FrameSystem("NamePlayers", update, N::OnServer());
         name.mounts.front().after = {"SeatPlayers"};
         r.AddSystem<&NamePlayers>(std::move(name));
     }

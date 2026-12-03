@@ -7,7 +7,8 @@
 // Systems carry no condition of their own (world/GameSystems.hpp).
 //
 // A kind's registration is Bevy's Fn(&mut App) plugin (bevy_app/src/plugin.rs:96-99); its objects are what a scene
-// spawns (Bevy's DynamicScene, bevy_scene/src/dynamic_scene.rs; Godot's PackedScene::instantiate). The kinds are
+// spawns (Bevy's scene spawning, bevy_scene/src/spawn.rs:181 WorldSceneExt for World and :690 spawn_queued; Godot's
+// PackedScene::instantiate). The kinds are
 // registered after the core's registrations, in the table's order, so the core's authority registration numbers and
 // wire ids do not move.
 

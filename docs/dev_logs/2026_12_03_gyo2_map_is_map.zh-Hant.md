@@ -20,7 +20,7 @@ Owner：「任務卡」地圖與模式分開（主會話 2026-12-03 開）。分
 
 - `GameplaySet` → `SceneKind`（`world/SceneKinds.hpp`）：只有名字、登記、`readScene`；表 `SceneKinds()` = 門、靶子、擺放點。`readMode`、`SetReader`、`SetData`、`SetBlocks`、`ReadSetBlocks`、`SetsOn`、`ActiveMode::on`、`GameplaySetOn`、`GameplaySetFixed／Frame` 與兩個 Kernel set、`needs` 與它的讀檔檢查，全部刪除。
 - System 不帶條件（3.3 的 S1）：掛載輔助 `GameSystem`（`world/GameSystems.hpp`，只剩 schedule、stage、after、authority）。
-- 交互是玩家的功能：`RegisterInteraction`，每個 World 都登記。地上物品與撿起也是：`RegisterGroundItems`（`PoseGroundItems`、`PickUpItems`）；擺放點（`PickupPoint`、`PickupSlot`、`SpawnPickups`）是 `PickupsKind`。登記順序照舊（核心 → 交互 → 地上物品 → 門 → 靶子 → 擺放點）：authority 的登記號碼不動。
+- 交互是玩家的功能：`RegisterInteraction`，每個 World 都登記。地上物品與撿起也是：`RegisterGroundItems`（`PoseGroundItems`、`PickUpItems`）；擺放點（`PickupPoint`、`PickupSlot`、`SpawnPickups`）是 `PickupsKind`。登記順序：核心 → 交互 → 地上物品 → 門 → 靶子 → 擺放點。authority 的登記號碼與 wire id 不動（`Interacted`、`DoorState`、`TargetState`、`PickupSlot` 的先後照舊）；System 的登記序號有變——地上物品的 System 現在排在門、靶子的 System 前面，它們處理的是不同的 entity，A/B 逐位元相同也印證了這點。
 - 新規則表 `rules/interaction_rules.json`（`reach` 1.5、`ground_item_reach` 2.0）。這一步還在模式的 `rules` 裡當一個規則種類 `interaction`（必填）；第 2 步移到共通規則。`PickupRules` 刪除；地上物品一律帶 `ground_item_reach`。`rulesDigest` 收 `interaction`，不再收 `sets`（tag `rules/5`）。
 - `SceneObject` 帶種類名（不再是表的 slot）；`SceneDigest(scene)`、`PutScene(scene, world)` 不收模式。`GameContent::SceneDigest(mode, arena)` 刪除（呼叫處直接用 `SceneDigest(scenes[arena])`）。
 - `ActiveMode{id, rulesDigest}` 移到 `Modes.hpp`。
@@ -35,6 +35,36 @@ Owner：「任務卡」地圖與模式分開（主會話 2026-12-03 開）。分
 - `[pvp-scene-digest]`：每個物件都算（值、id、種類）；同一張圖兩個模式的 scene digest 相同；`[pvp-scene-digest-off]`、`[pvp-scene-put-off]` 隨機制刪除，`[pvp-scene-mismatch]` 加「shelf 不同也是另一種擺設」。
 - 模式：`needs`、未知的組刪除；加「沒有 interaction 規則不讀」「`rulesDigest` 收兩個 reach」。交互規則表的讀取檢查在 `PickupTests`（`[pu-read-reach]`）。
 - `InventoryTests` 的 `[pvp-entry-list-used]`（數 Match 上全部物品）改在 `pvp_corners_v1` 跑：判定不變（全部物品＝入場清單做的），只是換到沒有擺放點的圖。這是改判定的檢證：守的性質「入場清單只用一次」不變；緩的面沒有（判定式相同）；為什麼要換圖：第 1 步後 core PvP＠訓練圖有 6 個擺放點的物品。
+
+### 設計審查後的修正
+
+設計審查（Opus 5.5／high）沒有 blocker。照建議改了：
+
+- Local World 也驗「物件是地圖的」：`PickupTests` 的 Local World 案改用 `core_pvp`（`[pvp-map-is-map]`），原本只在 Match 端驗。
+- 門的案在 `core_pvp` 下也按一次 E、門會開；靶子的案先確認血量等於 scene 寫的值再打。
+- 新突變 `pvp-interaction-rules-default`（放進預設的 `InteractionRules{}` 而不是模式的），測試標記 `[pvp-interact-rules-put]`。原本寫成「拿掉那一行」：Kernel 的 `Res` 缺資源是 assert（程式錯誤，`Params.hpp:420`），測試不會先失敗，判 wrong_failure；改成放預設值（純淨審查 S8 之後預設是 0）才是這個判定該抓的錯。
+- 註解：`SceneKinds.hpp` 的 Bevy 出處改成本機有的 `bevy_scene/src/spawn.rs:181`、`:690`；`Doors.cpp` 的「none: the mode's」改成交互規則；`PickupTests` 開頭註解重新折行。`Interaction.cpp` 拿掉沒用到的 `<cmath>`。
+- `assets.zh-Hant.md` 的樹在第 4 步一起補。（第 2 點 `GameSystem`／`Fixed` 本來留後續，純淨審查也點名，這一輪就收掉，見下一節 S2。）
+
+### 純淨 Code Review（Fable／high，`67cae72cb..3a8b8d438`）後的修正
+
+0 blocker、8 should、6 nit（報告在主 checkout `build/evidence/v8-arch-gyo2-map-is-map/pure-code-review-3a8b8d438.md`）。逐條判斷（主會話 2026-12-03 同意）：
+
+- 這一輪改：
+  - S2：`GameSystem`／`SystemMount`、`PvpWorld.cpp` 的 `Fixed`／`Frame`、`MatchSaves.cpp` 手寫的掛載，收成 `world/GameSystems.hpp` 的 `FixedSystem`、`FrameSystem`＋`Networked(setup)`（「是不是網路的一端」只剩一個判斷；`BuildWorld` 的 `networked` 也用它）。
+  - S5：`InteractionTests` 不再偽裝成 `SceneKind`（假的 `readScene`），改成包 `WorldDescription.build` 的 decorator（照 `WithMatchSaves`）；測試台 `BuildMatch`／`PlayedMatch` 加 `wrap` 參數。`PutScene` 的 `if (!put) continue` 刪除（每個 reader 都給 `put`）。不加空值守衛（AGENTS §3）。
+  - S8：`InteractionRules` 的預設改 0（正式路徑一定由規則表給值）。
+  - N1：scene 物件的 key 照舊叫 `set`（宣告 3.2），字串收成具名常數。
+  - N2：scene digest 的 tag 升 `scene/2`（組成改了：全部物件）。
+  - N3：被 `after` 引用的 `DamageTargets` 改成常數。
+  - N4：`Pickups.*` 拆成 `GroundItems.*`（地上物品與撿起，每個 World 都有）和 `Pickups.*`（擺放點這個 scene 種類）。7 條突變的 `file` 改指 `GroundItems.cpp`（`find` 不變）。
+  - N5：`BareArena()` 收進 `WorldTestSupport.hpp`（5 處重複）；交互規則與門的 reach 的讀檔測試從 `PickupTests` 移到 `InteractionTests`，標記 `[pu-read-reach]` → `[pvp-interact-read-reach]`；宣告 6.3 的 `[pvp-interact-off]` 改名 `[pvp-interact-nothing-met]`（「off」是被刪的概念）。
+  - N6：`K::Res<InteractionRules> reach` 改名 `interaction`（不再 `reach->reach`）。
+- 併入第 2 步（第 2 步照宣告 2.3／2.4 重寫的正是這些程式）：S1（`InteractionRules` 移到 `sim/`、`HashValue` 進 `ContentHash`、經 `RoundRules`／`GameRulesOf` 進 World）、S3（規則種類表格驅動，同時做「同一種類只在一層」）、S6（kinds 的歸屬）、S7（新讀檔全用 `OnlyMembers`；新檔 version 1，不碰既有契約）。
+- 和宣告不同（S4，主會話同意 B，`v8-arch-gyo2-map-is-map-review-s4`）：第 2 步把 `ground_item_reach` 從交互規則拆成共通規則裡自己的種類 `ground_items`（`{reach}`），`InteractionRules` 只留 `reach`。宣告 3.1 寫的是一張表兩個值；理由：交互機制不點名目標種類，地上物品是動態生成、沒有 scene 資料，需要自己的表。合併核准頁列入「和宣告不同」。
+- 不改：N6 後半（`ParseScene` 取第一個同名 kind）：kind 表是程式的固定表，不加守衛。
+
+驗證：world、client、logic、core script 與 `ctest -R object_fps_pvp\.` 18／18 通過；A/B (a)(b) 重跑仍和改前逐位元相同（`build/evidence/gyo2-map-is-map/ab/review-fix/`）。
 
 ## 驗證（Mac，皆加逾時）
 

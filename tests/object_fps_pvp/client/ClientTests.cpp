@@ -1565,9 +1565,7 @@ TEST_CASE("client: the door is the arena's: core PvP on pvp_arena shows it; an a
         CHECK_MESSAGE(FramesUntil(core, [&] { return !core.Client().Resource<PC::ClientDoors>()->doors.empty(); }),
                       "[pvp-map-is-map] core PvP on pvp_arena shows its door");
     }
-    const auto corners = ShippedContent()->FindArena("pvp_corners_v1");
-    REQUIRE(corners.has_value());
-    Setup setup(1, 4, *corners);
+    Setup setup(1, 4, BareArena());
     setup.Shown();
     setup.Frames(30);
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientDoors>()->doors.empty(), "[pvp-door-prompt] no door on an arena without one");

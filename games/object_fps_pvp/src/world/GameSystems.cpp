@@ -6,15 +6,30 @@
 
 namespace object_fps_pvp::world {
 
-K::SystemOptions GameSystem(const O::WorldSetup& setup, std::string name, SystemMount mount) {
+namespace N = GYO::Engine::Net;
+
+bool Networked(const O::WorldSetup& setup) { return setup.Options<N::NetWorldOptions>() != nullptr; }
+
+K::SystemOptions FixedSystem(std::string name, std::string stage, std::vector<std::string> after, const bool onServer) {
     K::SystemOptions options;
     options.name = std::move(name);
-    K::Mount m;
-    m.schedule = std::string(mount.schedule);
-    m.stage = std::string(mount.stage);
-    m.after = std::move(mount.after);
-    if (mount.authority && setup.Options<GYO::Engine::Net::NetWorldOptions>() != nullptr) m.conditions.push_back(GYO::Engine::Net::OnServer());
-    options.mounts.push_back(std::move(m));
+    K::Mount mount;
+    mount.schedule = std::string(O::DefaultSchedules::fixed);
+    mount.stage = std::move(stage);
+    mount.after = std::move(after);
+    if (onServer) mount.conditions.push_back(N::OnServer());
+    options.mounts.push_back(std::move(mount));
+    return options;
+}
+
+K::SystemOptions FrameSystem(std::string name, std::string stage, K::ConditionRef condition) {
+    K::SystemOptions options;
+    options.name = std::move(name);
+    K::Mount mount;
+    mount.schedule = std::string(O::DefaultSchedules::frame);
+    mount.stage = std::move(stage);
+    mount.conditions.push_back(std::move(condition));
+    options.mounts.push_back(std::move(mount));
     return options;
 }
 

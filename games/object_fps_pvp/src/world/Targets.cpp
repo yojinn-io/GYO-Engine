@@ -53,6 +53,8 @@ T::Transform TargetPose(const TargetShape& shape) {
 
 namespace {
 
+constexpr const char* kDamageTargets = "DamageTargets";
+
 N::Codec<TargetState> TargetStateCodec() {
     return {[](N::NetWriter& w, const TargetState& v) {
                 w.Value(v.hp);
@@ -156,17 +158,9 @@ SceneKind TargetsKind() {
         K::Registrar& r = setup.Registrar();
         r.Component<TargetShape>({.name = "TargetShape"});
         A::AuthorityEntry(setup).Component<TargetState>("TargetState");
-        if (setup.Options<N::NetWorldOptions>() != nullptr) N::NetEntry(setup).Replicate<TargetState>("TargetState", TargetStateCodec());
-        r.AddSystem<&DamageTargets>(GameSystem(setup, "DamageTargets",
-                                               {.schedule = O::DefaultSchedules::fixed,
-                                                .stage = O::DefaultSchedules::postUpdate,
-                                                .after = {kJudgeShots},
-                                                .authority = true}));
-        r.AddSystem<&ResetTargets>(GameSystem(setup, "ResetTargets",
-                                              {.schedule = O::DefaultSchedules::fixed,
-                                               .stage = O::DefaultSchedules::postUpdate,
-                                               .after = {"DamageTargets"},
-                                               .authority = true}));
+        if (Networked(setup)) N::NetEntry(setup).Replicate<TargetState>("TargetState", TargetStateCodec());
+        r.AddSystem<&DamageTargets>(FixedSystem(kDamageTargets, std::string(O::DefaultSchedules::postUpdate), {kJudgeShots}, Networked(setup)));
+        r.AddSystem<&ResetTargets>(FixedSystem("ResetTargets", std::string(O::DefaultSchedules::postUpdate), {kDamageTargets}, Networked(setup)));
     };
     kind.readScene = &ReadTarget;
     return kind;

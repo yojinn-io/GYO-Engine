@@ -206,12 +206,11 @@ TEST_CASE("world: targets: the target is the arena's: the core PvP mode on pvp_a
     const K::EntityId shooter = core.AddPlayer(kBefore);
     core.Run(2);
     const std::uint32_t whole = core.State().hp;
+    CHECK_MESSAGE(whole == core.World().Get<PW::TargetShape>(kTarget)->health, "[pvp-map-is-map] core PvP's target is whole, as its scene says");
     core.Tap(shooter, PW::kPressFire);
     CHECK(core.Shot(shooter).target == kTarget);
     CHECK_MESSAGE(core.State().hp == whole - core.BodyHit(whole), "[pvp-map-is-map] core PvP's target takes a body hit");
-    const auto corners = ShippedContent()->FindArena("pvp_corners_v1");
-    REQUIRE(corners.has_value());
-    TargetMatch bare(Mode("core_pvp"), *corners);
+    TargetMatch bare(Mode("core_pvp"), BareArena());
     CHECK_MESSAGE(bare.World().Get<PW::TargetState>(kTarget) == nullptr, "[pvp-map-is-map] an arena whose scene places no target has none");
 }
 

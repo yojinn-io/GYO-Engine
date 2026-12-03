@@ -36,7 +36,7 @@ namespace {
 
 // Sim (or Solo) World, Main/Update: what the own living player's view would use, by the Match's rule.
 K::SystemResult FocusInteraction(PW::Colliders colliders, K::Query<K::Read<PW::Interactable>> targets, PW::Reaches reaches, K::Res<PW::GameRules> rules,
-                                 K::Res<PW::InteractionRules> reach, K::Res<PW::LocalUser> user,
+                                 K::Res<PW::InteractionRules> interaction, K::Res<PW::LocalUser> user,
                                  K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
                                  K::ResMut<InteractionFocus> focus) {
     std::optional<K::EntityId> found;
@@ -45,7 +45,7 @@ K::SystemResult FocusInteraction(PW::Colliders colliders, K::Query<K::Read<PW::I
         if (owner.userId == user->userId && combat.life == sim::LifeState::Alive) own = body;
     });
     if (own) {
-        auto target = PW::FindInteraction(colliders, targets, reaches, *rules, *own, reach->reach);
+        auto target = PW::FindInteraction(colliders, targets, reaches, *rules, *own, interaction->reach);
         if (!target) {
             return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: the focus's ray failed: " + target.error().message));
         }

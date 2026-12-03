@@ -12,7 +12,6 @@
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -74,12 +73,12 @@ namespace {
 K::SystemResult JudgeInteractions(K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<PlayerInput>> players,
                                   K::Query<K::Read<Interactable>> targets, Reaches reaches, Colliders colliders, K::Res<GameRules> rules,
                                   K::Res<MatchInfo> info,
-                                  K::Res<InteractionRules> reach, K::Res<WT::Tick> tick, K::MessageWriter<Interacted> interacted) {
+                                  K::Res<InteractionRules> interaction, K::Res<WT::Tick> tick, K::MessageWriter<Interacted> interacted) {
     const std::uint64_t now = tick->value;
     for (const K::EntityId actor : players.Entities()) {
         if (!Playable(*players.Get<PlayerInput>(actor), *info, now).Pressed(kPressInteract)) continue;
         if (players.Get<PlayerCombat>(actor)->life != sim::LifeState::Alive) continue;
-        auto found = FindInteraction(colliders, targets, reaches, *rules, *players.Get<PlayerBody>(actor), reach->reach);
+        auto found = FindInteraction(colliders, targets, reaches, *rules, *players.Get<PlayerBody>(actor), interaction->reach);
         if (!found) {
             return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: an interaction's ray failed: " + found.error().message));
         }
@@ -96,9 +95,7 @@ void RegisterInteraction(O::WorldSetup& setup) {
     r.Component<InteractionReach>({.name = "InteractionReach"});
     r.Resource<InteractionRules>({.name = "InteractionRules"});
     A::AuthorityEntry(setup).Message<Interacted>("Interacted");
-    r.AddSystem<&JudgeInteractions>(GameSystem(
-        setup, kJudgeInteractions,
-        {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::postUpdate, .after = {kRespawnPlayers}, .authority = true}));
+    r.AddSystem<&JudgeInteractions>(FixedSystem(kJudgeInteractions, std::string(O::DefaultSchedules::postUpdate), {kRespawnPlayers}, Networked(setup)));
 }
 
 } // namespace object_fps_pvp::world
