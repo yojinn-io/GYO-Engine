@@ -4,6 +4,8 @@
 
 **修訂 1（2026-12-03）**：照使用者同日的三個更正改寫（HANDOFF `v8-arch-gyo2-map-is-map` 第 (3)(4)(6) 點，gyo2 `43943029`、`a71f6a42`；主會話轉交）：(3) 單人只有生存、不可選，地圖不限；(4) 訓練圖「不存檔、無限重生」由誰帶未定，列成問題；(6) 一局的規則＝「單人／多人」×「生存／合作」兩軸的組合；另加使用者的要求「不要用臨時方案，得從底層開始處理」。修訂 0（`d8a654791`）的「單人房間加模式按鈕」「訓練寫成模式」「`sets` 留給規則那一側的組」都撤回。
 
+**修訂 2（2026-12-03）**：第 8 節 Q1～Q6 使用者全部照推薦（Q1 A、Q2 B、Q3 A、Q4 A、Q5 A、Q6 A；HANDOFF `v8-arch-gyo2-map-is-map-q1-q6`，side chat 轉主會話），記在第 8.1 節；#421 E1 先於本卡合併（`v8-arch-gyo2-421-e1-before-422`），第 7 節 #404、#421 兩列跟著改。**動工前核准還沒給**（要使用者在主會話說），核准前不實作。
+
 出處：HANDOFF `v8-arch-gyo2-map-is-map`（決定全文）、`-mode-config-u3`、`-map-scene-split`、`-inventory-settlement`、`-save-loadout-c`／`-d`、`-keep-seat-seconds-in-config`、`-safehouse-414-rev4-answers`、`-game-flow-spec-1202`；`mode-config-declaration.zh-Hant.md`（#367）、`interact-door-declaration.zh-Hant.md`（#375）、`arena-rules-split-declaration.zh-Hant.md`（#379）、`games/object_fps_pvp/docs/game-flow-declaration.zh-Hant.md` 3.3、`rebuild-batch-plan.zh-Hant.md`〈遊戲流程規格帶出的功能〉。基底 gyo2 `a71f6a42d`。
 
 ---
@@ -103,7 +105,7 @@
 | 單人與多人時這條規則不同嗎？ | 不同 → **端軸** |
 | 生存與合作時這條規則不同嗎？ | 不同 → **隊伍軸** |
 | 兩個都不是 | **共通規則**（遊戲本身的規則） |
-| 換一個「地方」（訓練場、安全屋、正式地圖）就不同 | **場地規則**（Q2；推薦由遠征的段帶） |
+| 換一個「地方」（訓練場、安全屋、正式地圖）就不同 | **場地規則**（Q2 已定 B：由遠征的段帶） |
 
 ### 2.2 現有規則逐項歸屬
 
@@ -124,7 +126,7 @@
 | 暫停時世界停不停（`ClientWorld.cpp:2484`） | **端軸**（程式的行為） | 已在程式裡，不需要資料 |
 | 自動重連、上繳重送、net 秒數（`client.json`、`match.json`） | 不是規則（端的運作參數，`-keep-seat-seconds-in-config`） | 照舊 |
 
-### 2.3 資料放哪、怎麼組合（Q1 推薦 A）
+### 2.3 資料放哪、怎麼組合（Q1 已定 A）
 
 ```
 assets/object_fps_pvp/
@@ -301,8 +303,8 @@ v8-arch-gyo2-map-is-map（一個 PR，開向 gyo2）
 
 | PR／卡 | 碰到的地方 | 衝突？ | 誰先合、怎麼接 |
 |---|---|---|---|
-| **#404 存檔批**（draft，等 Linux K5） | `result` 加在模式 `rules`（C1）；`seat` 加在模式 `rules`；兩個模式檔；宣告的「sandbox 不寫回（D2）」；`match_main.cpp` | **結構衝突**：本份刪掉模式檔。`seat` → `plays/multi.json`（端軸，值與「進 `rulesDigest`、程式無預設」不變）；`result.write_back` → Q2：(B) 時是場地規則（由 #421 T 放進 `stages/`），在那之前放共通規則（出貨值 `true`，和現在單人撤離寫回一致）；D2「sandbox 不寫回」的對象（sandbox 模式）不存在了，由 T 的「訓練不讀不寫」（D13 B，已推翻 D2 的一部分）承接 | **本卡先合**（使用者要從底層修；#404 還在等 Linux）。#404 合併時 merge gyo2，把兩張表放進新的層；這是放的位置變、值與語意不變。**C1 的位置（「放模式」）要改**：C1 的理由是「不綁地圖」，Q2 (B) 也不綁地圖（綁遠征的段），但字面上是改已核准的放法——列在 Q2 一起問 |
-| **#421 安全屋第一期**（draft；E1 完成，T 等 #404） | E1：遠征的段 `{arena, mode}`、`mode: room`、`Offers`、`ModeChoice::maps`→`expeditions`、`SoloScreen.cpp`、`LobbyScreen.cpp`、`match_main.cpp`；T：訓練的 `entry`；S1：安全屋模式、scene 組（`merchants`、`stash`、`deploy`） | **結構衝突**：段的 `mode` 改成 `stage`（Q2 (B)），`room` 值拿掉；`Offers` 拿掉（沒有模式能不能玩遠征的問題）；安全屋「模式」改成場地規則 `stages/safehouse.json`；S1 的 scene 組是 scene 的種類（`SceneKind`），不進任何規則檔；Match 的 `--expedition` 與本份的 `--team` 並存 | **本卡先合**；#421 合併時 merge gyo2 改 E1（段的欄位、`Offers` 刪除、畫面接上「ルール」）。E1 的遠征格式改了一欄，#421 要補它的宣告第 1 節 |
+| **#404 存檔批**（draft，等 Linux K5） | `result` 加在模式 `rules`（C1）；`seat` 加在模式 `rules`；兩個模式檔；宣告的「sandbox 不寫回（D2）」；`match_main.cpp` | **結構衝突**：本份刪掉模式檔。(1) **`seat` 換位置**：從模式的 `rules` 移到端軸 `plays/multi.json`（值、必填、進 `rulesDigest`、程式無預設都不變，`-keep-seat-seconds-in-config` 照舊）。(2) **「寫不寫回」改由場地規則決定**（Q2 B，`-map-is-map-q1-q6`；改 #404 C1「放模式的規則表」的位置，C1 的理由「不綁地圖」不變）：`result` 是場地規則的種類，寫在 `stages/<id>.json`；`stages/` 由 #421 T 建立，在那之前 `result`（出貨值 `true`，和現在單人撤離寫回一致）暫放共通規則 `rules/rules.json`，T 把它移到 `stages/field.json`、`stages/training.json`（訓練不讀不寫，D13 B）。(3) D2「sandbox 不寫回」的對象不存在了（Q3 A 拿掉 sandbox），由 T 的「訓練不讀不寫」承接 | **本卡先合**。#404 合併時 merge gyo2：`seat` 表放進 `plays/multi.json`、`result` 表放進當時 `result` 所在的那一層（本卡之後、T 之前＝共通；T 之後＝場地規則）；宣告第 6.5、17.2 節照改。這是放的位置變，值與語意不變 |
+| **#421 安全屋第一期**（draft；E1 完成，T 等 #404） | E1：遠征的段 `{arena, mode}`、`mode: room`、`Offers`、`ModeChoice::maps`→`expeditions`、`SoloScreen.cpp`、`LobbyScreen.cpp`、`match_main.cpp`；T：訓練的 `entry`；S1：安全屋模式、scene 組（`merchants`、`stash`、`deploy`） | **結構衝突**：(1) **E1 先合，比本卡早**（`v8-arch-gyo2-421-e1-before-422`，使用者「A，下一個」）：本卡實作時，把已經合進 gyo2 的 E1 遠征段欄位從 `{arena, mode}` 改成 `{arena, stage}`，`room` 值與 `Offers` 拿掉。要改的檔案與測試等 E1 合併後照合進來的程式列在這裡（主會話通知後先 merge gyo2 再寫）。(2) **T**：訓練圖的「不存檔、無限重生」寫在 **`stages/training.json`**（Q2 B），不寫在模式；`entry`（收不收「身上」）、`result`（寫不寫回）、`death`（重生或結算）是場地規則的種類；其他五張圖的一段遠征用 `stages/field.json`（現在的行為）。T 建立 `stages/` 的讀檔與「一個種類只在一層」的檢查（照本份 2.3）。(3) **S1**：安全屋的「模式」改成場地規則 `stages/safehouse.json`（不受傷、不收「身上」）；S1 的 scene 組是 scene 的種類（`SceneKind`），不進任何規則檔。(4) Match 的 `--expedition` 與本份的 `--team` 並存 | E1 先合（使用者定）；本卡在 E1 之後、T 之前合；T 與 S1 在本卡之後照本份的分層做，#421 的宣告第 1 節與 T、S1 的範圍照改 |
 | **#414 安全屋研究**（draft，第一期已核准） | `:227`（`result.after_extract`）、`:307-319`（`modes/safehouse.json` 的 `sets`、`entry`）、`:366`（撤離點「模式開組才放」）、`:404,411`（段的 `mode: room`） | **文字衝突**：照本份改寫（`after_extract`＝隊伍軸；安全屋＝場地規則；撤離點＝scene 的種類；段帶 `stage`） | 研究不再改版；#421 的宣告記下改寫 |
 | **#413 背包 I4 統合**（draft，Q1～Q3 已定） | Q3：「sandbox 模式死亡留屍體、core_pvp 死亡照舊」（`death` 表）；例子「（sandbox 模式）A 撿到背包」 | **衝突**：Q3 的兩個對象（sandbox、core_pvp 模式）都不存在了；`death` 是共通規則或場地規則（2.2）。Q3 原意「這規則之後會改」，要照新分層重問：死亡留屍體是「每個地方都一樣」還是「看地方」 | 本卡先合；I4 開工前照新分層重問 Q3（交使用者） |
 | **#411 商人**（draft，宣告） | H1：「scene 有 `merchants` 組…安全屋模式開它」 | **文字衝突**：`merchants` 是 scene 的種類，有就放 | 本卡先合；商人卡開工時照 3.2 |
@@ -337,6 +339,21 @@ v8-arch-gyo2-map-is-map（一個 PR，開向 gyo2）
 - 端軸不進 `MatchInfo`（Match 與 Client 都是多人）。
 - 本卡排在 #404、#421 之前合（第 7 節）。
 
+### 8.1 使用者的決定（2026-12-03）
+
+主會話轉交，出處 HANDOFF `v8-arch-gyo2-map-is-map-q1-q6`（side chat 決定、轉主會話）。**這不是動工前核准**：核准要使用者在主會話說，核准前不實作。
+
+| # | 決定 | 原話 | 比過的選項 |
+|---|---|---|---|
+| Q1 | **(A)** 三層規則（共通 `rules/rules.json`、端軸 `plays/*.json`、隊伍軸 `teams/*.json`）各一份檔，每種規則只放一層，組合＝聯集 | 「A，下一個」 | (B) 共通規則放進每個隊伍規則檔；(C) 每種組合一份完整檔 |
+| Q2 | **(B)** 訓練圖的「不存檔、無限重生」由遠征段的場地規則帶（`stages/training.json`）；段欄位 `{arena, stage}`；實作在 #421 T；#404「寫不寫回由模式決定」改成由場地規則決定 | 先問「遠征段 是什麼意思？」，side chat 用「安全屋 → 正式地圖 → 回安全屋」的例子說明後：「好名字，選B，下一個」（「好名字」指「遠征段／場地規則」這組詞） | (A) 地圖帶；(C) scene 放規則區；(D) 主選單另開訓練入口 |
+| Q3 | **(A)** 拿掉 `sandbox` | 「A，下一個」 | (B) 留成場地規則的前身；(C) 留成隊伍軸的一個值 |
+| Q4 | **(A)** 規則不列能玩的地圖：`arenas`、`Plays` 拿掉 | 「A，下一個」 | (B) 留著 |
+| Q5 | **(A)** 怪物生成點算地圖的內容；刷新、波次、上限是規則，不設開關 | 「A，下一個」 | (B) 規則可以整個關掉 |
+| Q6 | **(A)** `core_pvp` 改名 `survival`／「生存」；「核心 PvP」只留作回歸基準腳本的名字 | 「A，下一個」 | (B) id 改、顯示名留「核心 PvP」 |
+
+卡片自己判的項目（第 8 節末），使用者沒有推翻，照本文進行。
+
 ## 9. 沒查到、未確認的
 
 - Unreal（`ENetMode`、`AGameModeBase`、`AWorldSettings`、Lyra）、TF2、L4D：本機沒有源碼，憑記憶。
@@ -347,4 +364,5 @@ v8-arch-gyo2-map-is-map（一個 PR，開向 gyo2）
 ## 修訂紀錄
 
 - 修訂 0（2026-12-03，`d8a654791`）：初版。
+- 修訂 2（2026-12-03）：記下 Q1～Q6 的決定（8.1）；第 7 節 #404（`seat` 換到 `plays/multi.json`、「寫不寫回」由場地規則決定）與 #421（E1 先合、T 的 `stages/training.json`）兩列照改。
 - 修訂 1（2026-12-03）：照使用者同日的更正改寫：單人只有生存、地圖不限；兩軸組合；訓練的「不存檔、無限重生」列成 Q2；「從底層修」寫進範圍與停止條件；`sets` 機制整個刪除；列出刪除與改格式的全部項目。撤回修訂 0 的單人模式按鈕、訓練模式、留 `sets` 給規則組、Q1～Q4。
