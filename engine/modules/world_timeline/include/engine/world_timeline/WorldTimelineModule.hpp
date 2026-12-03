@@ -136,18 +136,18 @@ concept TimelineKind = TimelineValue<typename K::Value> && requires(typename K::
 [[nodiscard]] Kernel::SystemOptions TimelineSystemOptions(const Orchestration::WorldSetup& setup, std::string_view name);
 
 // What a System that writes tracks remembers of its last successful writes,
-// kept in a Local: a track is written again only when its value may differ
-// (another time, TimelineStatus::generation, another bound entity), and a
-// track that could not be written (not loaded, no binding, no target) is
-// tried again every frame. So a paused or finished player writes nothing once
-// everything is written, and the entities are the author's again; an input
-// that arrives late (a model loaded, a binding given, a component added) is
-// still written.
+// kept in a Local. A track is written again when its value may differ
+// (another time, TimelineStatus::generation, another bound entity), when the
+// player holds its entities (TimelinePlayer::whilePaused, afterEnd), and when
+// it could not be written (not loaded, no binding, no target: tried again
+// every frame). So a player that releases writes nothing once everything is
+// written, and an input that arrives late (a model loaded, a binding given, a
+// component added) is still written.
 class TimelineWrites final {
 public:
-    [[nodiscard]] bool Needs(Kernel::EntityId player, std::uint32_t track, const TimelineStatus& status, float time,
-                             Kernel::EntityId target) const;
-    void Written(Kernel::EntityId player, std::uint32_t track, const TimelineStatus& status, float time,
+    [[nodiscard]] bool Needs(Kernel::EntityId id, const TimelinePlayer& player, const TimelineStatus& status,
+                             std::uint32_t track, Kernel::EntityId target) const;
+    void Written(Kernel::EntityId id, const TimelinePlayer& player, const TimelineStatus& status, std::uint32_t track,
                  Kernel::EntityId target);
 
 private:
@@ -160,6 +160,11 @@ private:
     };
     std::vector<Entry> entries_;
 };
+
+// Whether the player keeps writing this frame although it does not move:
+// finished, by afterEnd; else not running (paused, or its clock paused), by
+// whilePaused; running, no (it moves).
+[[nodiscard]] bool Holds(const TimelinePlayer& player, const TimelineStatus& status) noexcept;
 
 namespace Detail {
 
@@ -187,10 +192,10 @@ Base::Result<void, Kernel::KernelError> ApplyKind(
             const std::optional<Kernel::EntityId> bound = table != nullptr ? table->Find(track.binding) : std::nullopt;
             if (keys == nullptr || !bound) continue;
             const auto index = static_cast<std::uint32_t>(i);
-            if (!writes->Needs(id, index, status.Read(), time, *bound)) continue;
+            if (!writes->Needs(id, player, status.Read(), index, *bound)) continue;
             Kernel::Mut<typename K::Target> target = targets.template GetMut<typename K::Target>(*bound);
             if (target && K::Write(target.Get(), Timeline::Sample(*keys, time))) {
-                writes->Written(id, index, status.Read(), time, *bound);
+                writes->Written(id, player, status.Read(), index, *bound);
             } else {
                 status.Get().issues.push_back(TimelineIssue{index, TimelineIssueCode::NoTarget});
             }

@@ -317,25 +317,34 @@ Kernel::SystemOptions TimelineSystemOptions(const Orchestration::WorldSetup& set
     return system;
 }
 
-bool TimelineWrites::Needs(const Kernel::EntityId player, const std::uint32_t track, const TimelineStatus& status,
-                           const float time, const Kernel::EntityId target) const {
+bool Holds(const TimelinePlayer& player, const TimelineStatus& status) noexcept {
+    if (player.playhead.finished) return player.afterEnd == TimelineHolding::Hold;
+    if (!status.wasRunning) return player.whilePaused == TimelineHolding::Hold;
+    return false;
+}
+
+bool TimelineWrites::Needs(const Kernel::EntityId id, const TimelinePlayer& player, const TimelineStatus& status,
+                           const std::uint32_t track, const Kernel::EntityId target) const {
+    if (Holds(player, status)) return true;
     for (const Entry& entry : entries_) {
-        if (entry.player == player && entry.track == track) {
-            return entry.generation != status.generation || entry.time != time || entry.target != target;
+        if (entry.player == id && entry.track == track) {
+            return entry.generation != status.generation || entry.time != player.playhead.time ||
+                   entry.target != target;
         }
     }
     return true;
 }
 
-void TimelineWrites::Written(const Kernel::EntityId player, const std::uint32_t track, const TimelineStatus& status,
-                             const float time, const Kernel::EntityId target) {
+void TimelineWrites::Written(const Kernel::EntityId id, const TimelinePlayer& player, const TimelineStatus& status,
+                             const std::uint32_t track, const Kernel::EntityId target) {
+    const Entry written{id, track, status.generation, player.playhead.time, target};
     for (Entry& entry : entries_) {
-        if (entry.player == player && entry.track == track) {
-            entry = Entry{player, track, status.generation, time, target};
+        if (entry.player == id && entry.track == track) {
+            entry = written;
             return;
         }
     }
-    entries_.push_back(Entry{player, track, status.generation, time, target});
+    entries_.push_back(written);
 }
 
 namespace Detail {

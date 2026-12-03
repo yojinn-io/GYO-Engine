@@ -32,6 +32,15 @@ using TimelineRef =
 // game is paused) or real time (it does not).
 enum class TimelineClock : std::uint8_t { Active = 1, Real = 2 };
 
+// Whether a player keeps writing what its tracks drive while it does not
+// move. Hold: every frame, so nothing else can change those values (Bevy
+// keeps applying a paused or finished animation until it is stopped,
+// bevy_animation lib.rs:1235-1290, :580-582, :888-891). Release: once
+// everything is written it writes nothing, and the entities are the author's
+// (Godot stops processing on pause and at the end, animation_player.cpp:651-653,
+// :363-364, :835).
+enum class TimelineHolding : std::uint8_t { Hold = 1, Release = 2 };
+
 // One timeline played on one entity (Bevy's AnimationPlayer). The author sets
 // the timeline, the playhead's speed and pause, and asks for seeks and skips;
 // the advance System moves the playhead and reports what it crosses. Writing
@@ -41,6 +50,12 @@ struct TimelinePlayer final {
     TimelineRef timeline;
     Timeline::Playhead playhead;
     TimelineClock clock = TimelineClock::Active;
+    // While paused (the playhead's pause, or its clock's): by default the
+    // timeline keeps the entities, since a pause is expected to resume.
+    TimelineHolding whilePaused = TimelineHolding::Hold;
+    // After the end (finished, a skip included): by default it lets them go,
+    // so the game takes them back when a cutscene ends.
+    TimelineHolding afterEnd = TimelineHolding::Release;
 
     // A jump the advance System makes on its next run, before it advances,
     // reporting what Timeline::Seek or Timeline::Skip reports. A later call

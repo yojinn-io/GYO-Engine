@@ -103,7 +103,7 @@ SystemResult FollowModelNodes(
                 continue;
             }
             const auto index = static_cast<std::uint32_t>(i);
-            if (!writes->Needs(id, index, status.Read(), player.playhead.time, *bound)) continue;
+            if (!writes->Needs(id, player, status.Read(), index, *bound)) continue;
             const Asset::Handle<Model::ModelData>& handle = state->HandleOf(segment.asset, *requests);
             const Model::ModelData* model = assets->Get(handle);
             if (model == nullptr) {
@@ -130,7 +130,7 @@ SystemResult FollowModelNodes(
             written.translation = placed.translation;
             written.rotation = placed.rotation;
             written.scale = placed.scale;
-            writes->Written(id, index, status.Read(), player.playhead.time, *bound);
+            writes->Written(id, player, status.Read(), index, *bound);
         }
     });
     return {};
