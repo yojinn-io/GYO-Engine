@@ -94,6 +94,8 @@ constexpr Math::Vec3 kFeet{5.0F, 0.0F, 5.0F};
 
 TEST_CASE("world: interaction: E at a target within reach is one Interacted for that player and target") {
     Lone lone(1);
+    REQUIRE_MESSAGE(lone.World().Resource<PW::InteractionRules>() != nullptr, "[pvp-interact-rules-put] the mode's interaction rules are put");
+    REQUIRE_MESSAGE(lone.World().Resource<PW::InteractionRules>()->reach == doctest::Approx(2.0F), "[pvp-interact-rules-put] the mode's interaction rules are put");
     const K::EntityId player = lone.AddPlayer(kFeet);
     lone.Box(kTarget, kFeet, 1.0F, true);
     lone.Run(2);
@@ -103,8 +105,6 @@ TEST_CASE("world: interaction: E at a target within reach is one Interacted for 
     CHECK_MESSAGE(lone.Seen().front().actor == player, "[pvp-interact-hit] the actor is the player");
     CHECK_MESSAGE(lone.Seen().front().target == kTarget, "[pvp-interact-hit] the target is the one looked at");
     CHECK(lone.Seen().front().tick > 0);
-    REQUIRE_MESSAGE(lone.World().Resource<PW::InteractionRules>() != nullptr, "[pvp-interact-rules-put] the mode's interaction rules are put");
-    CHECK_MESSAGE(lone.World().Resource<PW::InteractionRules>()->reach == doctest::Approx(2.0F), "[pvp-interact-rules-put] the mode's interaction rules are put");
 }
 
 TEST_CASE("world: interaction: a target beyond reach, behind a collider that is not Interactable, or not pressed, is not used") {

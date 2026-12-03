@@ -65,6 +65,7 @@ Owner：「任務卡」地圖與模式分開（主會話 2026-12-03 開）。分
 - 不改：N6 後半（`ParseScene` 取第一個同名 kind）：kind 表是程式的固定表，不加守衛。
 
 驗證：world、client、logic、core script 與 `ctest -R object_fps_pvp\.` 18／18 通過；A/B (a)(b) 重跑仍和改前逐位元相同（`build/evidence/gyo2-map-is-map/ab/review-fix/`）。
+突變（兩次審查的修正相關：新的、`find`／`file` 改了的、殺它的測試被改的，34 條；`build/evidence/gyo2-map-is-map/mutations/step1-review-fix.log`）：33 killed；`pvp-interaction-rules-default` 失敗但訊息不對——預設 reach 0 讓同一案先在 `[pvp-interact-hit]` 失敗。把 `[pvp-interact-rules-put]` 的判定移到按 E 之前（它是後面判定的前提），重跑該條與 `pvp-interact-not-sent`：2／2 killed。
 
 ## 驗證（Mac，皆加逾時）
 
