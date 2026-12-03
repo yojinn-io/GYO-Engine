@@ -46,6 +46,34 @@ std::string ModeText(const std::vector<ModeChoice>& modes, const std::string_vie
     return std::string(mode);
 }
 
+namespace {
+
+const ExpeditionChoice* FindChoice(const std::vector<ModeChoice>& modes, const std::string_view mode, const std::string_view expedition) {
+    for (const ModeChoice& choice : modes) {
+        if (choice.id != mode) continue;
+        for (const ExpeditionChoice& offered : choice.expeditions) {
+            if (offered.id == expedition) return &offered;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+std::string ExpeditionName(const std::vector<ModeChoice>& modes, const std::string_view expedition) {
+    for (const ModeChoice& choice : modes) {
+        for (const ExpeditionChoice& offered : choice.expeditions) {
+            if (offered.id == expedition) return offered.name;
+        }
+    }
+    return std::string(expedition);
+}
+
+ExpeditionChoice ChoiceOf(const std::vector<ModeChoice>& modes, const std::string_view mode, const std::string_view expedition) {
+    if (const ExpeditionChoice* offered = FindChoice(modes, mode, expedition)) return *offered;
+    return ExpeditionChoice{std::string(expedition), std::string(expedition), {}, std::string(mode)};
+}
+
 std::string PlayerLabel(const std::uint64_t userId, const std::string_view name) {
     return name.empty() ? "Player " + std::to_string(userId) : std::string(name);
 }

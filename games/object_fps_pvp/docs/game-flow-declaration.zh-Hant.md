@@ -102,15 +102,15 @@ struct SDLWindowBetweenFrames final {
 - `BuildWorld`：`Local` 不經 `NetEntry`、不登記 `SeatPlayers`／`ControlOwnPlayer`／`FollowMatchArena`；「Match only」的 Fixed System（`JudgeShots`、`RespawnPlayers`）在 Local 不加 `OnServer` 條件（本來就是權威）。新的 `SpawnLocalPlayer`（準備函式）：本機玩家在**隨機**出生點（`std::random_device` 選 index；單人的亂數不是判定資料，不需要決定性）；`LocalInput`（`FixedUpdate/First`）：交換來的操作寫進玩家的 `PlayerInput`。
 - 交換：`Solo` 用和 `Sim` 一樣的 `ClientExchange`（畫面的那一半不分單人多人）。
 - 撤離：遊戲中 Esc 開暫停的 canvas（繼續、撤離）。撤離＝`SceneRequest{Menu}`＋這一局的結算（離開過的局數＋1、這局的死亡數）寫本機存檔 `<使用者資料目錄>/<profile>/solo-save.json`，格式照 `match/PlayerSave.hpp`（同一份存檔格式，同一個 parse／serialize）。單人房間顯示讀到的存檔（「讀檔」）。
-- 單人房間：~~商人、任務只放兩塊「準備中」的面板；按「開始」進 `SoloGame`，地圖用 content 的第一個（之後由任務決定）。~~（修訂 6）和多人的房間同一個畫面（`pvp_room.json`，canvas `solo_room`：同樣的面板、成員、商人與任務的「準備中」、模式與地圖兩列），差別只在按鈕：多人是「準備」「開始」「退出」，單人是「開始」「マップ」「戻る」。~~模式固定「生存」（只顯示）~~（修訂 8）模式用已安裝模式清單（`modes/modes.json`）的第一個（只顯示它的名字）；地圖在已安裝的 arena 之間切換，「開始」→ `SceneChange{SoloGame, map, mode}`（大廳建房時選的地圖同樣經 `SceneChange::map` 進遊戲，3.4）；loading 的「中止」回單人房間時帶回那張圖。
+- 單人房間：~~商人、任務只放兩塊「準備中」的面板；按「開始」進 `SoloGame`，地圖用 content 的第一個（之後由任務決定）。~~（修訂 6）和多人的房間同一個畫面（`pvp_room.json`，canvas `solo_room`：同樣的面板、成員、商人與任務的「準備中」、模式與地圖兩列），差別只在按鈕：多人是「準備」「開始」「退出」，單人是「開始」「マップ」「戻る」。~~模式固定「生存」（只顯示）~~（修訂 8）模式用已安裝模式清單（`modes/modes.json`）的第一個（只顯示它的名字）；地圖在已安裝的 arena 之間切換，「開始」→ `SceneChange{SoloGame, map, mode}`（大廳建房時選的地圖同樣經 `SceneChange::map` 進遊戲，3.4）；loading 的「中止」回單人房間時帶回那張圖。（修訂 10）「地圖」是**遠征**（`expeditions/`，[安全屋第一期宣告](../../../docs/architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)第 1 節 E1）：清單列模式能玩的遠征（`GameContent::Offers`）、顯示遠征的名字；「開始」→ `ScreenChange{SoloGame, map＝第一段的 arena, mode＝第一段的模式（`room` 段是房間的模式）, expedition}`；「中止」回單人房間時照 `expedition` 選回。
 
 ### 3.4 多人：Client 接 Gateway
 
 - `client::GatewayClient`（純函式＋小狀態，邏輯庫）：每個請求的 `HttpRequest`（路徑、Bearer、`Idempotency-Key`、JSON body）與回應的解析（`Room`、`RoomSummary`、`Connect`、`Session`、錯誤碼），照交接說明第 2 節。冪等鍵：每個操作一把（亂數 hex），重試同一把。
 - 呼叫：Frame World 的 Resource 持有進行中的 `Http::HttpCall`，System 每幀 `Poll`（交接說明第 3 節）。逾時由 Client 決定：5 秒丟掉、顯示錯誤（Gateway 的錯誤碼原樣顯示成玩家的話，不替使用者做處理）。
 - session：第一次用的時候 `POST /v1/session`；token 與到期放 `SceneDirector`（跨場景）；401 的三種碼重拿一次。裝置 id：`<使用者資料目錄>/<profile>/device-id`，第一次用高熵亂數（32 bytes hex）產生（交接說明 L7）；`--profile NAME` 讓同一台 Mac 開兩個 Client。
-- 大廳（`Lobby`）：每秒 `GET /v1/rooms`；列表（`fixed_step_list`，最多 8 列，點一列＝加入）；建房（~~模式 coop／survival 切換~~（修訂 8）模式在 content 已安裝的模式之間切換、顯示模式檔的名字，地圖在 content 的 arena 之間切換）；顯示戰績（`GET /v1/saves/me`：局數、死亡）；回主菜單。
-- 房間（`Room`）：每 0.75 秒 `GET /v1/rooms/{id}`；成員與準備；準備切換；房主的「開始」；離開（`POST leave`，回大廳）。`state == "started"` 且有自己的 `connect` → `SceneRequest{MultiGame, connect}`（同一份 GET 的 connect，2 分鐘內）。409／503 的錯誤碼顯示在狀態列。
+- 大廳（`Lobby`）：每秒 `GET /v1/rooms`；列表（`fixed_step_list`，最多 8 列，點一列＝加入）；建房（~~模式 coop／survival 切換~~（修訂 8）模式在 content 已安裝的模式之間切換、顯示模式檔的名字，地圖在 content 的 arena 之間切換；（修訂 10）地圖是 content 的遠征，顯示名字，`map` 送遠征 id）；顯示戰績（`GET /v1/saves/me`：局數、死亡）；回主菜單。
+- 房間（`Room`）：每 0.75 秒 `GET /v1/rooms/{id}`；成員與準備；準備切換；房主的「開始」；離開（`POST leave`，回大廳）。`state == "started"` 且有自己的 `connect` → `SceneRequest{MultiGame, connect}`（同一份 GET 的 connect，2 分鐘內；修訂 10：arena 與模式照房間的遠征算第一段，`expedition` 帶遠征 id；Match 說的才算，`FollowMatchContent` 照舊）。409／503 的錯誤碼顯示在狀態列。
 - 遊戲（`MultiGame`）：`SceneChange::connect` 放 `NetConnectTarget{server, userId, DecodeHex(token)}`，`Sim` 的 `build` 讀 `SceneDirector` 的它、在準備函式放入。斷線（Refused、逾時、`ClosedByRemote`）→ 回大廳並顯示理由，**不自動重連**（交接說明第 4 節）。撤離＝`NetService::Close`＋Flush（現在 `RunClient` 關窗時做的）→ 回大廳，大廳過幾秒再讀一次存檔（Match 收到離開才寫）。
 - `--connect A.B.C.D:P` 留著（測試與手動）：直接進 `MultiGame`，沒有 token（沒有金鑰的 Match 收）。直接輸入位址的舊大廳（#330，`LobbyWorld`、`lobby/AddressText`）由 Gateway 大廳取代、刪掉（第 3 段）；第 1 段先把它當成一個場景接上，保持每段都能玩。
 - `--gateway A.B.C.D:P`（預設 `127.0.0.1:7700`）。
@@ -237,3 +237,6 @@ struct SDLWindowBetweenFrames final {
   - 3.1：`Splash` 不再放 `ui/pvp_splash.json`（刪掉，`splashSeconds` 也拿掉），改成「Engine 的啟動 Logo 下面讀遊戲資料」：程式不再在開窗前讀 `GameContent` 與 `PresentationContent`，而是先建 Product、開窗，`Splash` 在 compute 執行緒跑 `ClientContent::load`，讀的期間 `BootLogoStatus::Hold()`；讀好填進各 World 共用的 `ClientContent`、`Release()`，Logo 淡完才換到 `ClientStart::afterSplash`（主菜單，或 `--connect` 的遊戲；`--connect` 也先經 `Splash`）。讀不到：`FrameNotes::content` 記原因、關窗，程式記錯誤後結束。`Splash` 不讀輸入，Logo 期間的按鍵不會點到菜單（原本按任何鍵跳過，現在不能跳過）。
   - Render World 加 `world_time`（每幀時間，`fixedStep=false`）與 `boot_logo`。
   - 宣告修訂 2（使用者「就選 A，開始」）：`Splash` 的讀檔改成掛 `WhileGenerating` 的 System（`WorkerTask`），讀的期間 `Hold()` Frame World 的生成，不再呼叫 Logo 的 `Hold`／`Release`；換場景的 System 掛 `AfterGenerating`（Logo 持有 Product 的生成閘門，淡完生成才結束）。`--frames` 在 `Splash` 只在生成結束後才數。
+- 修訂 10（安全屋第一期 E1 `v8-product-expedition`，HANDOFF `v8-arch-gyo2-approve-414-phase1`；#414 D14 A、D17 A）：
+  - 3.3／3.4：房間與單人房的「地圖」改成遠征（`assets/object_fps_pvp/expeditions/`：照順序的段，每段 arena＋模式或 `room`）。現有六張 arena 各是一段的遠征（id、名字與 arena 相同，順序照 `maps/arenas.json`），畫面與房間的 `map` 值和以前相同。`ScreenChange` 加 `expedition`；遊戲畫面照舊收這一段的 arena 與模式。
+  - Match：`--expedition ID` 取代 `--arena`（matches 服務帶它），玩第一段；換段是 #414 第二期（E2）。
