@@ -5,8 +5,8 @@
 ,AK,換彈,佔位,聲音,P1
 ,每把槍,拔槍、收槍,缺,聲音,—
 ,每把槍,空扣扳機,缺,聲音,—
-,拳頭,揮空,缺,聲音,P1
-,拳頭,打中,佔位,聲音,P1
+,拳擊（空手）,揮空,缺,聲音,P1
+,拳擊（空手）,打中,佔位,聲音,P1
 ,玩家,腳步,已有,聲音,P1
 ,玩家,落地,佔位,聲音,—
 ,玩家,依地面種類的腳步（混凝土、金屬、木、草、水）,缺,聲音,—（P3 時考慮）
@@ -69,7 +69,7 @@
 ,AK,Patchwood_AK_FPS.fbx,已有,模型,P1
 ,AK,Patchwood_AK_TPS.fbx,已有,模型,P1
 ,第三人稱的每把槍,Empty grip_l（左手握點）、muzzle（槍口）,缺,模型,P1 後段
-,拳頭,模型,不要,模型,—
+,拳擊（空手）,模型,不要,模型,—
 ,地上的槍,模型,佔位,模型,—
 ,彈藥（釘子、步槍彈）,模型,佔位,模型,—
 ,靶子,模型,佔位,模型,—
@@ -91,10 +91,10 @@
 ,第一人稱手臂・AK,Draw,已有,動畫,P1
 ,第一人稱手臂・AK,Hide,已有,動畫,P1
 ,第一人稱手臂・AK,Charge,素材有、沒接,動畫,—
-,第一人稱手臂・拳頭,Fists_FPS_Idle（Armature|Idle）,缺,動畫,P1
-,第一人稱手臂・拳頭,Fists_FPS_Punch_L,缺,動畫,P1
-,第一人稱手臂・拳頭,Fists_FPS_Punch_R,缺,動畫,P1
-,第一人稱手臂・拳頭,拔出、收起,不要,動畫,—
+,拳擊・第一人稱手臂,Fists_FPS_Idle（Armature|Idle）,缺,動畫,P1
+,拳擊・第一人稱手臂,Fists_FPS_Punch_L,缺,動畫,P1
+,拳擊・第一人稱手臂,Fists_FPS_Punch_R,缺,動畫,P1
+,拳擊・第一人稱手臂,拔出、收起,不要,動畫,—
 ,第一人稱手臂・每把槍,空彈匣換彈（reload empty）,缺,動畫,—
 ,第一人稱手臂・每把槍,空扣扳機（dry fire）,缺,動畫,—
 ,第一人稱手臂・每把槍,衝刺、走路的晃動,缺,動畫,—
@@ -115,12 +115,12 @@
 ,第三人稱玩家身體,衝刺 → Sprint_Loop,素材有、沒接,動畫,—
 ,第三人稱玩家身體,依部位受擊（手、腿）,缺,動畫,P1 後段
 ,第三人稱玩家身體,多段死亡,缺,動畫,未排
-,第三人稱・持握基本組＝拳擊架式,idle → Boxing_Idle_Loop（characters/player/animations/boxing_guard.fbx）,佔位,動畫,P1
-,第三人稱・持握基本組,aim_neutral → Boxing_Aim_Neutral,佔位,動畫,P1
-,第三人稱・持握基本組,aim_up → Boxing_Aim_Up,佔位,動畫,P1
-,第三人稱・持握基本組,aim_down → Boxing_Aim_Down,佔位,動畫,P1
-,第三人稱・持握基本組,lowered → Idle_Loop 第 0 幀,已有,動畫,P1
-,第三人稱・持握拳頭,"shoot → [Punch_Jab, Punch_Cross]",已有,動畫,P1
+,拳擊・第三人稱架式,idle → Boxing_Idle_Loop（characters/player/animations/boxing_guard.fbx）,佔位,動畫,P1
+,拳擊・第三人稱架式,aim_neutral → Boxing_Aim_Neutral,佔位,動畫,P1
+,拳擊・第三人稱架式,aim_up → Boxing_Aim_Up,佔位,動畫,P1
+,拳擊・第三人稱架式,aim_down → Boxing_Aim_Down,佔位,動畫,P1
+,第三人稱・持握基本組（換槍的中間姿勢）,lowered → Idle_Loop 第 0 幀,已有,動畫,P1
+,拳擊・第三人稱出拳,"shoot → [Punch_Jab, Punch_Cross]",已有,動畫,P1
 ,第三人稱・持握射釘槍,idle → Pistol_Idle_Loop,已有,動畫,P1
 ,第三人稱・持握射釘槍,aim_up／aim_neutral／aim_down → Pistol_Aim_*,已有,動畫,P1
 ,第三人稱・持握射釘槍,shoot → Pistol_Shoot,已有,動畫,P1
