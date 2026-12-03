@@ -274,7 +274,7 @@
     "timeline 第 2.2 節"
    ],
    "file": "engine/modules/timeline/src/Timeline.cpp",
-   "find": "    if (!data.markers.empty() && !(duration > 0.0F)) {",
+   "find": "    if (!data.markers.empty() && duration == 0.0F) {",
    "replace": "    if (false) {",
    "target": "gyo_timeline_tests",
    "cases": "*refuses markers outside the duration*",
@@ -287,8 +287,8 @@
     "timeline 第 2.4 節"
    ],
    "file": "engine/modules/timeline/src/Playhead.cpp",
-   "find": "                   (to >= timeline.Duration() || to < 0.0F);",
-   "replace": "                   false;",
+   "find": "    step.wrapped = timeline.WrapMode() == Wrap::Loop && timeline.Duration() > 0.0F && playhead.time != to;",
+   "replace": "    step.wrapped = false;",
    "target": "gyo_timeline_tests",
    "cases": "*on a loop goes round*",
    "expect": "step\\.wrapped"

@@ -34,9 +34,9 @@ Step Advance(Playhead& playhead, const Timeline& timeline, const float delta, co
     const float to = from + delta * playhead.speed;
     step.crossed =
         Math::CrossedInstants(timeline.MarkerTimes(), from, to, timeline.Duration(), timeline.WrapMode(), crossed);
-    step.wrapped = timeline.WrapMode() == Wrap::Loop && timeline.Duration() > 0.0F && to != from &&
-                   (to >= timeline.Duration() || to < 0.0F);
     playhead.time = Place(timeline, to);
+    // By the result: the time was put back into [0, duration) from outside it.
+    step.wrapped = timeline.WrapMode() == Wrap::Loop && timeline.Duration() > 0.0F && playhead.time != to;
     if (playhead.time != from) playhead.finished = false;
     if (timeline.WrapMode() == Wrap::Clamp && playhead.speed != 0.0F && !playhead.finished &&
         playhead.time == EndToward(timeline, playhead.speed)) {

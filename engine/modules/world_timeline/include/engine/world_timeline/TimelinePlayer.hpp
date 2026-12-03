@@ -63,8 +63,11 @@ struct TimelinePlayer final {
     struct SeekTo final {
         float time = 0.0F;
         Timeline::Crossing crossing = Timeline::Crossing::Silent;
+        friend bool operator==(const SeekTo&, const SeekTo&) = default;
     };
-    struct SkipToEnd final {};
+    struct SkipToEnd final {
+        friend bool operator==(const SkipToEnd&, const SkipToEnd&) = default;
+    };
     using Jump = std::variant<SeekTo, SkipToEnd>;
     std::optional<Jump> jump;
 
@@ -111,6 +114,8 @@ enum class TimelineIssueCode : std::uint8_t {
     // What a segment reads is not there: its asset failed to load, or has no
     // clip or part of the segment's names (a System that samples segments).
     NoSource = 5,
+    // What a track reads is still loading.
+    Waiting = 6,
 };
 
 [[nodiscard]] constexpr const char* ToString(const TimelineIssueCode code) noexcept {
@@ -120,6 +125,7 @@ enum class TimelineIssueCode : std::uint8_t {
     case TimelineIssueCode::NoBinding: return "NoBinding";
     case TimelineIssueCode::NoTarget: return "NoTarget";
     case TimelineIssueCode::NoSource: return "NoSource";
+    case TimelineIssueCode::Waiting: return "Waiting";
     }
     return "Unknown";
 }
@@ -131,36 +137,55 @@ struct TimelineIssue final {
 };
 
 // What the Systems found this frame, and what the advance System keeps
-// between frames. Comes with TimelinePlayer (its initial value).
+// between frames. Comes with TimelinePlayer (its initial value). The advance
+// System writes it, and the player, only when a value changes.
 struct TimelineStatus final {
     // The timeline is there (loaded, or the author's); no track is written
     // while it is not.
     bool ready = false;
-    // This frame's issues. A track that cannot be written is tried again
-    // every frame, and its issue is there every frame, until it is written.
+    // The tracks are written this frame: the playhead moved (its time, a
+    // jump, another timeline); or it is still and holds its entities
+    // (TimelinePlayer::afterEnd once finished, whilePaused otherwise: paused,
+    // its clock paused, or at speed 0); or it is still and not everything has
+    // been written since it stopped. A releasing player writes every track
+    // until a frame in which it is stopped passes with no issue (a model
+    // loading, a binding missing, a component missing are issues), then
+    // nothing until it moves or its bindings change (as Godot stops processing a player that stopped,
+    // animation_player.cpp:306-310; Bevy writes every frame while an animation
+    // is there, bevy_animation lib.rs:1262-1297). A System that writes tracks
+    // writes only when this is set.
+    bool writing = false;
+    // This frame's issues: the advance System's (the timeline's data), then
+    // those of the Systems that write tracks (only on frames they write; an
+    // issue keeps a releasing player writing, so it is there every frame
+    // until it is solved).
     std::vector<TimelineIssue> issues;
-    // Counts the times the segments started over (another timeline or another
-    // value of it, a jump, a loop's turn): with the playhead's time, it tells
-    // a System that writes tracks whether a value it wrote may have changed
-    // (TimelineWrites).
-    std::uint64_t generation = 0;
 
-    // The advance System's memory, not the author's to write: the timeline it
-    // last saw (the reference itself, so a replaced one is told apart without
-    // reading it), for an asset AssetView::Revision, and whether it was there;
-    // the time it left the playhead at; whether the playhead was running; the
-    // segments playing, by (track, segment), so leaving them needs no timeline.
+    // A segment playing, by (track, segment), so leaving it needs no timeline.
     struct Playing final {
         std::uint32_t track = 0;
         std::uint32_t segment = 0;
         friend bool operator==(const Playing&, const Playing&) = default;
     };
-    TimelineRef seen;
-    std::uint64_t seenRevision = 0;
-    bool hadTimeline = false;
-    float lastTime = 0.0F;
-    bool wasRunning = false;
-    std::vector<Playing> playing;
+    // The advance System's memory, not the author's to write: the timeline it
+    // last saw (the reference itself) and for an asset AssetView::Revision;
+    // the time it left the playhead at; whether the playhead ran last frame and
+    // whether it was stopped after it (finished, paused, its clock paused, at
+    // speed 0); whether everything was written since it stopped; the segments
+    // playing.
+    struct Memory final {
+        TimelineRef seen;
+        std::uint64_t seenRevision = 0;
+        float lastTime = 0.0F;
+        bool ran = false;
+        bool stopped = false;
+        bool settled = false;
+        std::vector<Playing> playing;
+        friend bool operator==(const Memory&, const Memory&) = default;
+    };
+    Memory memory;
+
+    friend bool operator==(const TimelineStatus&, const TimelineStatus&) = default;
 };
 
 // A marker the playhead crossed (Advance, or a jump that reports).

@@ -7,13 +7,14 @@
 // time, in the model's space, is written into the bound entity's Transform. So a camera path animated in Blender and
 // exported as FBX drives a camera (cutscene declaration Q4 B).
 //
-// It writes a track only when its value may have changed, and tries one it could not write every frame
-// (world_timeline's TimelineWrites). Which segment decides: the first one playing; else the last one that has ended, held at its end (as a curve holds its
+// It writes on the frames world_timeline's TimelineStatus::writing says (world_timeline's WriteTracks). Which segment
+// decides: the first one playing; else the last one that has ended, held at its end (as a curve holds its
 // last key, so a timeline played to its end or skipped leaves the camera at the path's end); none before the first.
 // The node's pose in model space is composed from its ancestors' local translations, rotations and scales: exact
 // for uniform scales, as the model Module's IK takes them. Before the model is loaded the Transform keeps what it
-// had. Issues of the track (TimelineStatus::issues): a missing binding (NoBinding), a model that failed to load or
-// has no clip or node of those names (NoSource), a bound entity without a Transform (NoTarget).
+// had. Issues of the track (TimelineStatus::issues): a missing binding (NoBinding), a model still loading (Waiting), a
+// model that failed to load or has no clip or node of those names (NoSource), a bound entity without a Transform
+// (NoTarget).
 //
 // The System keeps a Handle of each model it was asked for until the World ends (the end pose is sampled for as
 // long as the player plays). It is mounted with world_timeline's TimelineSystemOptions. The World needs

@@ -103,7 +103,7 @@ Base::Result<void, TimelineFailure> Validate(const TimelineData& data) {
             t.body);
         if (!checked) return checked;
     }
-    if (!data.markers.empty() && !(duration > 0.0F)) {
+    if (!data.markers.empty() && duration == 0.0F) {
         return Fail(TimelineCode::BadMarker, "a timeline of duration 0 has markers (no time passes, so none is crossed)",
                     "markers");
     }

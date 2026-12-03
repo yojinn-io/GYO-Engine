@@ -51,8 +51,8 @@
     "timeline 第 4 節"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "const bool running = clockRunning && !player.playhead.paused;",
-   "replace": "const bool running = clockRunning;",
+   "find": "            const bool running = clockRunning && !player.playhead.paused && player.playhead.speed != 0.0F;",
+   "replace": "            const bool running = clockRunning && player.playhead.speed != 0.0F;",
    "target": "gyo_world_timeline_tests",
    "cases": "*a segment enters*",
    "expect": "segments\\.size\\(\\) == 2"
@@ -91,7 +91,7 @@
     "timeline TL-4"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "            issue(TimelineIssueCode::UnknownKind);\n",
+   "find": "            status.issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::UnknownKind});\n",
    "replace": "",
    "target": "gyo_world_timeline_tests",
    "cases": "*skip that track only*",
@@ -104,9 +104,9 @@
     "timeline 第 4 節",
     "timeline TL-4"
    ],
-   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "            issue(TimelineIssueCode::NoBinding);\n",
-   "replace": "",
+   "file": "engine/modules/world_timeline/include/engine/world_timeline/WorldTimelineModule.hpp",
+   "find": "bound ? write(player, track, *bound) : std::optional<TimelineIssueCode>(TimelineIssueCode::NoBinding);",
+   "replace": "bound ? write(player, track, *bound) : std::optional<TimelineIssueCode>();",
    "target": "gyo_world_timeline_tests",
    "cases": "*skip that track only*",
    "expect": "\\[wtl-no-binding\\]"
@@ -159,7 +159,7 @@
     "timeline TL-4"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "            issue(TimelineIssueCode::WrongType);\n",
+   "find": "            status.issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::WrongType});\n",
    "replace": "",
    "target": "gyo_world_timeline_tests",
    "cases": "*skip that track only*",
@@ -186,8 +186,8 @@
     "timeline 第 4.1 節"
    ],
    "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
-   "find": "Timeline::ClipTime(segment, choice.at), Model::Wrap::Clamp,",
-   "replace": "choice.at, Model::Wrap::Clamp,",
+   "find": "Timeline::ClipTime(segment, choice.at),",
+   "replace": "choice.at,",
    "target": "gyo_timeline_model_tests",
    "cases": "timeline_model:*",
    "expect": "ours\\.y == doctest::Approx"
@@ -200,8 +200,8 @@
     "timeline TL-4"
    ],
    "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
-   "find": "            if (!clip || !node) {\n                issue(TimelineIssueCode::NoSource);\n",
-   "replace": "            if (!clip || !node) {\n",
+   "find": "            if (!clip || !node) return TimelineIssueCode::NoSource;",
+   "replace": "            if (!clip || !node) return std::nullopt;",
    "target": "gyo_timeline_model_tests",
    "cases": "timeline_model:*",
    "expect": "issues\\.size\\(\\) == 2"
@@ -234,30 +234,17 @@
   },
   {
    "id": "tm-failed-model-silent",
-   "what": "A model that failed to load leaves no issue (it waits as if loading)",
+   "what": "A model that failed to load is reported as still loading (Waiting), not NoSource",
    "guards": [
     "timeline 第 4.1 節",
     "timeline TL-4"
    ],
    "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
-   "find": "                if (assets->State(handle) == Asset::AssetState::Failed) issue(TimelineIssueCode::NoSource);\n",
-   "replace": "",
+   "find": "                return assets->State(handle) == Asset::AssetState::Failed ? TimelineIssueCode::NoSource\n                                                                           : TimelineIssueCode::Waiting;",
+   "replace": "                return TimelineIssueCode::Waiting;",
    "target": "gyo_timeline_model_tests",
    "cases": "timeline_model:*",
-   "expect": "issues\\.size\\(\\) == 2"
-  },
-  {
-   "id": "wtl-writes-while-still",
-   "what": "A releasing player writes on every frame although nothing changed, so a finished timeline keeps writing over the author's",
-   "guards": [
-    "timeline 第 4 節"
-   ],
-   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "            return entry.generation != status.generation || entry.time != player.playhead.time ||\n                   entry.target != target;",
-   "replace": "            return true;",
-   "target": "gyo_world_timeline_tests",
-   "cases": "*after the end the player lets the entity go*",
-   "expect": "\\[wtl-end-release\\]"
+   "expect": "\\[tm-failed-model-issue\\]|issues\\[1\\]\\.code"
   },
   {
    "id": "wtl-direct-write-not-jump",
@@ -273,85 +260,126 @@
    "expect": "segments\\.size\\(\\) == 3"
   },
   {
-   "id": "wtl-failed-write-remembered",
-   "what": "A track the kind could not write is remembered as written, so a component added later is never written and its issue stops",
+   "id": "wtl-release-never-settles",
+   "what": "A releasing player keeps writing after it stopped, so a finished timeline writes over the author's",
    "guards": [
-    "timeline 第 4 節"
+    "timeline 第 4 節",
+    "cutscene-merge-approval 第 2 節第 14 條"
    ],
-   "file": "engine/modules/world_timeline/include/engine/world_timeline/WorldTimelineModule.hpp",
-   "find": "            if (target && K::Write(target.Get(), Timeline::Sample(*keys, time))) {\n                writes->Written(id, player, status.Read(), index, *bound);\n            } else {",
-   "replace": "            writes->Written(id, player, status.Read(), index, *bound);\n            if (target && K::Write(target.Get(), Timeline::Sample(*keys, time))) {\n            } else {",
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "        if (status.writing && memory.stopped && status.issues.empty()) memory.settled = true;\n",
+   "replace": "",
    "target": "gyo_world_timeline_tests",
-   "cases": "*gets its component after the end*",
-   "expect": "issues\\.size\\(\\) == 1|\\[wtl-late-target\\]"
+   "cases": "*after the end the player lets the entity go*",
+   "expect": "\\[wtl-end-release\\]"
   },
   {
-   "id": "wtl-target-not-in-memo",
-   "what": "The memory of a write ignores the bound entity, so a binding moved to another entity while still is not written",
+   "id": "wtl-settles-with-issues",
+   "what": "A releasing player stops writing although a track was not written (an issue), so an input that arrives late is never written",
    "guards": [
     "timeline 第 4 節"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "            return entry.generation != status.generation || entry.time != player.playhead.time ||\n                   entry.target != target;",
-   "replace": "            return entry.generation != status.generation || entry.time != player.playhead.time;",
+   "find": "        if (status.writing && memory.stopped && status.issues.empty()) memory.settled = true;",
+   "replace": "        if (status.writing && memory.stopped) memory.settled = true;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a binding given after the end*",
+   "expect": "issues\\.size\\(\\) == 1|\\[wtl-late-binding\\]"
+  },
+  {
+   "id": "wtl-rebind-not-seen",
+   "what": "A binding changed while the player is still is not written",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "        if (moved || rebound.Contains(id)) memory.settled = false;",
+   "replace": "        if (moved) memory.settled = false;",
    "target": "gyo_world_timeline_tests",
    "cases": "*a binding moved to another entity*",
    "expect": "\\[wtl-rebound\\]"
   },
   {
-   "id": "tm-model-not-loaded-remembered",
-   "what": "A model.node track whose model is not loaded yet is remembered as written, so a model that loads later is never written",
+   "id": "wtl-speed-zero-runs",
+   "what": "A playhead at speed 0 counts as running, so whilePaused does not apply to it",
    "guards": [
-    "timeline 第 4.1 節"
+    "timeline 第 4 節",
+    "cutscene-merge-approval 第 2 節第 14 條"
    ],
-   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
-   "find": "            if (!writes->Needs(id, player, status.Read(), index, *bound)) continue;",
-   "replace": "            if (!writes->Needs(id, player, status.Read(), index, *bound)) continue;\n            writes->Written(id, player, status.Read(), index, *bound);",
-   "target": "gyo_timeline_model_tests",
-   "cases": "*loads after the timeline was skipped*",
-   "expect": "\\[tm-late-model\\]"
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "            const bool running = clockRunning && !player.playhead.paused && player.playhead.speed != 0.0F;",
+   "replace": "            const bool running = clockRunning && !player.playhead.paused;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*at speed 0 follows whilePaused*",
+   "expect": "\\[wtl-speed-zero\\]"
   },
   {
    "id": "wtl-pause-not-held",
    "what": "A paused player never holds its entities (whilePaused ignored)",
    "guards": [
     "timeline 第 4 節",
-    "cutscene-merge-approval 第 4.2 節 S1"
+    "cutscene-merge-approval 第 2 節第 14 條"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "    if (!status.wasRunning) return player.whilePaused == TimelineHolding::Hold;",
-   "replace": "    if (!status.wasRunning) return false;",
+   "find": "(player.playhead.finished ? player.afterEnd : player.whilePaused) == TimelineHolding::Hold;",
+   "replace": "(player.playhead.finished && player.afterEnd == TimelineHolding::Hold);",
    "target": "gyo_world_timeline_tests",
    "cases": "*while paused the player keeps the entity*",
    "expect": "\\[wtl-pause-hold\\]"
+  },
+  {
+   "id": "wtl-end-as-paused",
+   "what": "A finished player follows whilePaused (Hold by default) instead of afterEnd",
+   "guards": [
+    "timeline 第 4 節",
+    "cutscene-merge-approval 第 2 節第 14 條"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "(player.playhead.finished ? player.afterEnd : player.whilePaused) == TimelineHolding::Hold;",
+   "replace": "player.whilePaused == TimelineHolding::Hold;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*after the end the player lets the entity go*",
+   "expect": "\\[wtl-end-release\\]|\\[wtl-skip-release\\]"
   },
   {
    "id": "wtl-end-not-held",
    "what": "A finished player never holds its entities (afterEnd ignored)",
    "guards": [
     "timeline 第 4 節",
-    "cutscene-merge-approval 第 4.2 節 S1"
+    "cutscene-merge-approval 第 2 節第 14 條"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "    if (player.playhead.finished) return player.afterEnd == TimelineHolding::Hold;",
-   "replace": "    if (player.playhead.finished) return false;",
+   "find": "(player.playhead.finished ? player.afterEnd : player.whilePaused) == TimelineHolding::Hold;",
+   "replace": "(!player.playhead.finished && player.whilePaused == TimelineHolding::Hold);",
    "target": "gyo_world_timeline_tests",
    "cases": "*after the end the player lets the entity go*",
    "expect": "\\[wtl-end-hold\\]"
   },
   {
-   "id": "wtl-end-as-paused",
-   "what": "A finished player follows whilePaused (Hold by default) instead of afterEnd, so a cutscene keeps its entities after the end",
+   "id": "wtl-still-marked-changed",
+   "what": "The player and its status are written back every frame, so a still player is marked changed",
    "guards": [
-    "timeline 第 4 節",
-    "cutscene-merge-approval 第 4.2 節 S1"
+    "timeline 第 4 節"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "    if (player.playhead.finished) return player.afterEnd == TimelineHolding::Hold;\n",
-   "replace": "",
+   "find": "        if (status != statusMut.Read()) statusMut.Get() = std::move(status);",
+   "replace": "        statusMut.Get() = std::move(status);",
    "target": "gyo_world_timeline_tests",
-   "cases": "*after the end the player lets the entity go*",
-   "expect": "\\[wtl-end-release\\]|\\[wtl-skip-release\\]"
+   "cases": "*a still player that let go marks nothing changed*",
+   "expect": "\\[wtl-still-unchanged\\]"
+  },
+  {
+   "id": "tm-waiting-counted-written",
+   "what": "A model still loading counts as written, so a model that arrives after the player stopped is never written",
+   "guards": [
+    "timeline 第 4.1 節"
+   ],
+   "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
+   "find": "                                                                           : TimelineIssueCode::Waiting;",
+   "replace": "                                                                           : std::optional<TimelineIssueCode>();",
+   "target": "gyo_timeline_model_tests",
+   "cases": "*loads after the timeline was skipped*",
+   "expect": "\\[tm-waiting-issue\\]|\\[tm-late-model\\]"
   }
  ]
 }

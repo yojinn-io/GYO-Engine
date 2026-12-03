@@ -37,11 +37,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <variant>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "engine/kernel/Params.hpp"
@@ -78,29 +78,11 @@ struct TimelineKinds final {
 };
 inline void HashValue(Kernel::Hasher&, const TimelineKinds&) {}
 
-namespace Detail {
-template <class T, class Variant>
-struct AlternativeIndex;
-template <class T, class... Alternatives>
-struct AlternativeIndex<T, std::variant<Alternatives...>> {
-    static constexpr std::size_t kCount = (std::size_t{std::is_same_v<T, Alternatives>} + ...);
-    static constexpr std::size_t value = [] {
-        std::size_t index = 0;
-        std::size_t found = sizeof...(Alternatives);
-        ((std::is_same_v<T, Alternatives> ? (found = index, ++index) : ++index), ...);
-        return found;
-    }();
-};
-} // namespace Detail
-
-// A curve's value type: one whose CurveKeys is an alternative of CurveValues.
+// A curve's value type, and its ValueType (timeline's, from CurveValues).
 template <class T>
-concept TimelineValue = Detail::AlternativeIndex<Timeline::CurveKeys<T>, Timeline::CurveValues>::kCount == 1;
-
-// The ValueType of a curve value type, from its place in CurveValues.
+concept TimelineValue = Timeline::CurveValue<T>;
 template <TimelineValue T>
-inline constexpr Timeline::ValueType kValueTypeOf = static_cast<Timeline::ValueType>(
-    Detail::AlternativeIndex<Timeline::CurveKeys<T>, Timeline::CurveValues>::value + 1);
+inline constexpr Timeline::ValueType kValueTypeOf = Timeline::kValueTypeFor<T>;
 
 // A kind: what curves of one kind name write (Bevy's BlendableProperty,
 // bevy_animation animation_curves.rs:190-203, whose fields are written by the
@@ -135,36 +117,31 @@ concept TimelineKind = TimelineValue<typename K::Value> && requires(typename K::
 // TimelineStatus.
 [[nodiscard]] Kernel::SystemOptions TimelineSystemOptions(const Orchestration::WorldSetup& setup, std::string_view name);
 
-// What a System that writes tracks remembers of its last successful writes,
-// kept in a Local. A track is written again when its value may differ
-// (another time, TimelineStatus::generation, another bound entity), when the
-// player holds its entities (TimelinePlayer::whilePaused, afterEnd), and when
-// it could not be written (not loaded, no binding, no target: tried again
-// every frame). So a player that releases writes nothing once everything is
-// written, and an input that arrives late (a model loaded, a binding given, a
-// component added) is still written.
-class TimelineWrites final {
-public:
-    [[nodiscard]] bool Needs(Kernel::EntityId id, const TimelinePlayer& player, const TimelineStatus& status,
-                             std::uint32_t track, Kernel::EntityId target) const;
-    void Written(Kernel::EntityId id, const TimelinePlayer& player, const TimelineStatus& status, std::uint32_t track,
-                 Kernel::EntityId target);
-
-private:
-    struct Entry final {
-        Kernel::EntityId player{};
-        std::uint32_t track = 0;
-        std::uint64_t generation = 0;
-        float time = 0.0F;
-        Kernel::EntityId target{};
-    };
-    std::vector<Entry> entries_;
-};
-
-// Whether the player keeps writing this frame although it does not move:
-// finished, by afterEnd; else not running (paused, or its clock paused), by
-// whilePaused; running, no (it moves).
-[[nodiscard]] bool Holds(const TimelinePlayer& player, const TimelineStatus& status) noexcept;
+// The loop of a System that writes tracks (each kind's, timeline_model's, an
+// author's): for every player whose status is writing this frame, every track
+// of the kind name, write(player, track, bound entity) is called; it returns
+// nothing when it wrote, or the issue. A track whose binding is missing is the
+// issue NoBinding without a call. The issues go into the player's status.
+template <class F>
+void WriteTracks(Kernel::Query<Kernel::Read<TimelinePlayer>, Kernel::Write<TimelineStatus>>& players,
+                 const Kernel::Query<Kernel::Read<TimelineBindings>>& bindings, const WorldAsset::AssetView& assets,
+                 const std::string_view kind, F&& write) {
+    players.ForEach([&](const Kernel::EntityId id, const TimelinePlayer& player, Kernel::Mut<TimelineStatus> status) {
+        if (!status.Read().writing) return;
+        const Timeline::Timeline* timeline = TimelineOf(player, assets);
+        if (timeline == nullptr) return;
+        const TimelineBindings* table = bindings.Get<TimelineBindings>(id);
+        const auto& tracks = timeline->Data().tracks;
+        for (std::size_t i = 0; i < tracks.size(); ++i) {
+            const Timeline::Track& track = tracks[i];
+            if (track.kind != kind) continue;
+            const std::optional<Kernel::EntityId> bound = table != nullptr ? table->Find(track.binding) : std::nullopt;
+            const std::optional<TimelineIssueCode> issue =
+                bound ? write(player, track, *bound) : std::optional<TimelineIssueCode>(TimelineIssueCode::NoBinding);
+            if (issue) status.Get().issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), *issue});
+        }
+    });
+}
 
 namespace Detail {
 
@@ -175,32 +152,19 @@ template <TimelineKind K>
 Base::Result<void, Kernel::KernelError> ApplyKind(
     Kernel::Query<Kernel::Read<TimelinePlayer>, Kernel::Write<TimelineStatus>> players,
     Kernel::Query<Kernel::Read<TimelineBindings>> bindings, Kernel::Query<Kernel::Write<typename K::Target>> targets,
-    Kernel::Res<WorldAsset::AssetView> assets, Kernel::Local<TimelineWrites> writes) {
-    using Value = typename K::Value;
-    players.ForEach([&](const Kernel::EntityId id, const TimelinePlayer& player, Kernel::Mut<TimelineStatus> status) {
-        const Timeline::Timeline* timeline = WorldTimeline::TimelineOf(player, *assets);
-        if (timeline == nullptr) return;
-        const TimelineBindings* table = bindings.Get<TimelineBindings>(id);
-        const float time = player.playhead.time;
-        const auto& tracks = timeline->Data().tracks;
-        for (std::size_t i = 0; i < tracks.size(); ++i) {
-            const Timeline::Track& track = tracks[i];
-            const auto* curve = std::get_if<Timeline::CurveValues>(&track.body);
-            if (curve == nullptr || track.kind != K::kName) continue;
-            // A wrong type or a missing binding: AdvanceTimelines reports it.
-            const auto* keys = std::get_if<Timeline::CurveKeys<Value>>(curve);
-            const std::optional<Kernel::EntityId> bound = table != nullptr ? table->Find(track.binding) : std::nullopt;
-            if (keys == nullptr || !bound) continue;
-            const auto index = static_cast<std::uint32_t>(i);
-            if (!writes->Needs(id, player, status.Read(), index, *bound)) continue;
-            Kernel::Mut<typename K::Target> target = targets.template GetMut<typename K::Target>(*bound);
-            if (target && K::Write(target.Get(), Timeline::Sample(*keys, time))) {
-                writes->Written(id, player, status.Read(), index, *bound);
-            } else {
-                status.Get().issues.push_back(TimelineIssue{index, TimelineIssueCode::NoTarget});
-            }
-        }
-    });
+    Kernel::Res<WorldAsset::AssetView> assets) {
+    WriteTracks(players, bindings, *assets, K::kName,
+                [&](const TimelinePlayer& player, const Timeline::Track& track,
+                    const Kernel::EntityId bound) -> std::optional<TimelineIssueCode> {
+                    // Not a curve of the kind's value type: AdvanceTimelines reports it.
+                    const auto* curve = std::get_if<Timeline::CurveValues>(&track.body);
+                    const auto* keys =
+                        curve != nullptr ? std::get_if<Timeline::CurveKeys<typename K::Value>>(curve) : nullptr;
+                    if (keys == nullptr) return std::nullopt;
+                    Kernel::Mut<typename K::Target> target = targets.template GetMut<typename K::Target>(bound);
+                    if (target && K::Write(target.Get(), Timeline::Sample(*keys, player.playhead.time))) return std::nullopt;
+                    return TimelineIssueCode::NoTarget;
+                });
     return {};
 }
 

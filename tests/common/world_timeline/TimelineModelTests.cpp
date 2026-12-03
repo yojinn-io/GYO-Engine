@@ -101,6 +101,15 @@ constexpr const char* kTimeline = R"({
   ]
 })";
 
+// Only track 0 of kTimeline: no other track leaves an issue that would keep the player writing.
+constexpr const char* kSoloTimeline = R"({
+  "schema": "gyo.timeline", "version": 1, "duration": 1.0,
+  "tracks": [
+    { "kind": "model.node", "binding": "cam",
+      "segments": [ { "start": 0.25, "end": 1.0, "asset": "test.rig", "clip": "Rig|Bend", "payload": "Upper", "offset": 0.1 } ] }
+  ]
+})";
+
 // The node's pose ComputeModelSpace gives at the clip time.
 M::Matrix4 Expected(const Md::ModelData& model, const float clipTime) {
     const auto upper = model.FindNode("Upper");
@@ -141,6 +150,7 @@ struct Rig final {
                     ReadFile(std::string(GYO_MODEL_CONTRACT_DIR) + "/skinned_bar.fbx"))
             .Add("test.broken", "model", "models/broken.fbx", std::string("not a model"))
             .Add("test.shot", "timeline", "timelines/shot.json", std::string(kTimeline))
+            .Add("test.solo", "timeline", "timelines/solo.json", std::string(kSoloTimeline))
             .Write();
         WA::AssetOptions options;
         options.contentRoot = content.Root();
@@ -233,7 +243,7 @@ TEST_CASE("timeline_model: a model that loads after the timeline was skipped to 
     w.Insert(2, T::Transform{});
     w.Insert(2, T::GlobalTransform{});
     WTL::TimelinePlayer player;
-    player.timeline = w.ResourceMut<WA::AssetRequests>()->Load<TL::Timeline>(GYO::Engine::Asset::AssetId("test.shot"));
+    player.timeline = w.ResourceMut<WA::AssetRequests>()->Load<TL::Timeline>(GYO::Engine::Asset::AssetId("test.solo"));
     w.Insert(1, std::move(player));
     w.Insert(1, WTL::TimelineStatus{});
     WTL::TimelineBindings bindings;
@@ -245,6 +255,8 @@ TEST_CASE("timeline_model: a model that loads after the timeline was skipped to 
     w.GetMut<WTL::TimelinePlayer>(1)->Skip();
     for (int i = 0; i < 3; ++i) rig.Frame(false);
     REQUIRE(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 1.0F);
+    // The model's load is reported as Waiting, which keeps the stopped player writing.
+    CHECK_MESSAGE(w.Get<WTL::TimelineStatus>(1)->issues.size() == 1, "[tm-waiting-issue]");
     for (int i = 0; i < 4; ++i) rig.Frame(); // the model loads; the playhead stays at the end
     const auto* view = std::as_const(w).Resource<WA::AssetView>();
     const Md::ModelData* model = view->Get(w.ResourceMut<WA::AssetRequests>()->Load<Md::ModelData>(

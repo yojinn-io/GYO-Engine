@@ -78,19 +78,27 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - 其餘照對照表。S1（暫停、播完時持不持有實體）回報主會話，主會話判 B（交作者選，HANDOFF `v8-arch-gyo2-cutscene-hold-policy`）：讀了 Bevy 與 Godot 的源碼，兩家預設不同（Bevy 都持有、Godot 都放手），暫停預設 `Hold`、播完預設 `Release`，理由在核准頁第 2 節第 14 條。
 - **規則對照**：B1 該被「先問失效的來源列全了沒」擋下——沒有對應的規則，是再審抓到的。S2（沒有消費者的寫回機制）該被 `no-shit-mountain`（先問該不該存在）擋下，我上一輪自己加的。
 
+## 純淨第三輪與修正
+
+- 第三輪（Fable 5.2／high，`fe05e6cc9..9bfe9483f -- engine tests`）：blocker 1／should 6／nit 8。報告在主 checkout `build/evidence/v8-arch-gyo2-cutscene/pure-code-review-9bfe9483f.md`，對照在核准頁第 4.3 節。
+- 寫入的閘門連三輪出 blocker：第一輪 S4（每幀寫）→ 我加 `moved` → 第二輪 B1（晚到的輸入寫不進）→ 我加逐軌備忘 `TimelineWrites` → 第三輪 B1（備忘在 World 外、不淘汰、鍵會撞）。這次先讀 Bevy（`bevy_animation/src/lib.rs:1096-1120`、`:1262-1297`）與 Godot（`animation_mixer.cpp:1026-1033`、`animation_player.cpp:306-310`、cache 失效 `:2404`、`:586-599`）：兩家都在播放器那一層、看播放器的狀態決定寫不寫，沒有逐軌的寫入備忘。照這個拿掉備忘，改成 `TimelineStatus::writing`（動了、持有、或停下後還沒有一幀乾淨地寫完），記憶隨播放器生滅。
+- 先寫兩個失敗的測試：重建播放器並 Skip（B1）、速度 0（S6）。
+- **規則對照**：該被 `copy-mature-solutions-first`（連修多輪仍有洞時先查別家）在第二輪就擋下；實際在主會話第三輪的提醒後才做。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
   - `1bac9ecaa`（批 1～4）：完整建置無警告（`_deps` 以外），`ctest -L "cpu|shader"` 288／288 通過。
   - `c6c5ef867`（審查修正＋批 5）：完整建置，`ctest -L "cpu|shader"` 289／289 通過（多的一個是 `timeline_model.module`）。
   - `580cb8814`（批 5 審查修正）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過。
-  - 再審 S1（持有的選項）之後（本次提交）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 world_timeline 26／26（`wtl-` 19、`tm-` 7）；timeline 的檔案這一輪沒改。
+  - 第三輪修正之後（本次提交）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 timeline 22／22、world_timeline 28／28（`wtl-` 21、`tm-` 7）。B1 與 S6 先寫成失敗的測試再修；`tm-waiting-counted-written` 第一次存活，查出 late-model 那一案靠別的軌的 `NoBinding` 才通過，改用只有一條軌的 timeline 後 killed。
+  - `9bfe9483f`（再審 S1）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 world_timeline 26／26（`wtl-` 19、`tm-` 7）；timeline 的檔案這一輪沒改。
   - `46f1ee92a`（純淨再審修正）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 timeline 22／22、world_timeline 23／23（`wtl-` 16、`tm-` 7）。B1 先寫成三個失敗的測試再修。
   - `fe05e6cc9`（純淨審查修正）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 timeline 22／22、world_timeline 20／20（`wtl-` 14、`tm-` 6）。model、audio 的檔案這一輪沒有改。
 - **突變**：
   - 各批相關的（新加的、find 在改動範圍的、殺它的測試被改的）：audio 3／3、model 15／15、timeline 20／20、world_timeline 18／18（`wtl-` 12、`tm-` 6，批 5 審查修正後重跑）。wrong_failure 三次（`wtl-runs-while-paused`、`tm-no-parent-chain`、`tm-clip-time-ignores-offset`）都是 expect 指到沒失敗的那一行；實際在前一行失敗，改指那一行後 killed。
   - **合併前的完整重跑**（D184，`c6c5ef867`，改動檔案上的全部既有突變）：model 36／36、audio 85／85、timeline 19／19、world_timeline 15／15；`config/modules.csv` 上的 6 條（authority、camera、entity_ids、orchestration、rollback、transform 各 1）5／6。沒殺的 `ei-not-default` 是 build_failed：`gyo2` 的 `net` 列預設帶上、又依賴 `entity_ids`，把 `entity_ids` 改成預設不帶時 configure 就失敗（`GyoUnitRegistry.cmake:192`）。本線沒動這兩列，這條突變在 `gyo2` 上已經過時，轉主會話。audio 的 `mutations-asan.json`、`mutations-tsan.json` 各 1 條要 sanitizer 建置，沒跑。
 - **Linux**：沒有跑（本線都是 `cpu` 測試，沒有 Linux 專屬的程式）。
-- **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success；`580cb8814` 是 run 47058372991；`fe05e6cc9` 是 run 47062091653；`46f1ee92a` 是 run 47066089853；本次的 head 另外 dispatch。
+- **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success；`580cb8814` 是 run 47058372991；`fe05e6cc9` 是 run 47062091653；`46f1ee92a` 是 run 47066089853；`9bfe9483f` 是 run 47067319660；本次的 head 另外 dispatch。
 - **沒驗的**：asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
 

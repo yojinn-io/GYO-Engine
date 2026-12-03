@@ -43,6 +43,8 @@ struct Seen final {
     std::vector<WTL::TimelineFinished> finished;
     std::vector<WTL::TimelineSegment> segments;
     std::vector<M::Vec3> globalAfterTimeline; // the bound entity's GlobalTransform translation, read in PostUpdate
+    // Per frame: whether the player, its status and the bound entity's Transform were marked changed.
+    std::vector<int> changed;
 };
 Seen& Log() {
     static Seen seen;
@@ -54,6 +56,13 @@ K::SystemResult Record(K::MessageReader<WTL::TimelineMarker> markers, K::Message
     for (const auto* m : markers.Read()) Log().markers.push_back(*m);
     for (const auto* f : finished.Read()) Log().finished.push_back(*f);
     for (const auto* s : segments.Read()) Log().segments.push_back(*s);
+    return {};
+}
+
+K::SystemResult CountChanged(K::Query<K::Read<WTL::TimelinePlayer>, K::Changed<WTL::TimelinePlayer>> players,
+                             K::Query<K::Read<WTL::TimelineStatus>, K::Changed<WTL::TimelineStatus>> statuses,
+                             K::Query<K::Read<T::Transform>, K::Changed<T::Transform>> transforms) {
+    Log().changed.push_back(static_cast<int>(players.Count() + statuses.Count() + transforms.Count()));
     return {};
 }
 
@@ -107,6 +116,7 @@ public:
         r.Component<Rotor>({.name = "Rotor"});
         WTL::RegisterTimelineKind<RotorSpeed>(setup);
         r.AddSystem<&Record>(In("Record", "Main", "Last"));
+        r.AddSystem<&CountChanged>(In("CountChanged", "Main", "Last"));
         K::SystemOptions read = In("ReadGlobal", "Main", "PostUpdate");
         read.mounts[0].after = {std::string(T::kPropagateSet)};
         r.AddSystem<&ReadGlobal>(read);
@@ -562,4 +572,51 @@ TEST_CASE("world_timeline: a binding moved to another entity after the end write
     w.GetMut<WTL::TimelineBindings>(1)->Set("target", 3);
     Frames(*p);
     CHECK_MESSAGE(w.Get<T::Transform>(3)->translation.x == 2.0F, "[wtl-rebound] the newly bound entity was not written");
+}
+
+TEST_CASE("world_timeline: a player put again on the same entity and skipped writes the end") {
+    // A replay: the same entity gets a fresh player and status, and is skipped at once.
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    Play(w, Slide());
+    Frames(*p, 12); // played to its end: x = 2
+    REQUIRE(X(w) == 2.0F);
+    w.GetMut<T::Transform>(2)->translation.x = 0.0F; // the author moves it back
+    WTL::TimelinePlayer again;
+    again.timeline = Slide();
+    PutPlayer(w, 1, std::move(again));
+    w.GetMut<WTL::TimelinePlayer>(1)->Skip();
+    Frames(*p, 2);
+    CHECK_MESSAGE(X(w) == 2.0F, "[wtl-replayed-skip] the replayed and skipped timeline did not write its end");
+}
+
+TEST_CASE("world_timeline: a player at speed 0 follows whilePaused") {
+    for (const auto holding : {WTL::TimelineHolding::Hold, WTL::TimelineHolding::Release}) {
+        CAPTURE(static_cast<int>(holding));
+        auto p = Make();
+        K::World& w = WorldOf(*p);
+        Play(w, Slide());
+        w.GetMut<WTL::TimelinePlayer>(1)->whilePaused = holding;
+        Frames(*p, 2);
+        w.GetMut<WTL::TimelinePlayer>(1)->playhead.speed = 0.0F;
+        Frames(*p, 2);
+        const float held = X(w);
+        w.GetMut<T::Transform>(2)->translation.x = -5.0F;
+        Frames(*p, 2);
+        CHECK_MESSAGE(X(w) == (holding == WTL::TimelineHolding::Hold ? held : -5.0F), "[wtl-speed-zero]");
+    }
+}
+
+TEST_CASE("world_timeline: a still player that let go marks nothing changed; seeking again writes again") {
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    Play(w, Slide());
+    Frames(*p, 12); // finished and let go
+    Log().changed.clear();
+    Frames(*p, 3);
+    REQUIRE(Log().changed.size() == 3);
+    CHECK_MESSAGE(Log().changed.back() == 0, "[wtl-still-unchanged] a still player marked its components changed");
+    w.GetMut<WTL::TimelinePlayer>(1)->Seek(0.25F, TL::Crossing::Silent);
+    Frames(*p);
+    CHECK(X(w) == doctest::Approx(1.25F));
 }

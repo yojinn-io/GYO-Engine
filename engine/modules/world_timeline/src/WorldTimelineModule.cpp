@@ -48,7 +48,7 @@ void ForEachSegment(const Timeline::Timeline& timeline, F&& fn) {
 }
 
 bool IsPlaying(const TimelineStatus& status, const Playing& segment) {
-    for (const Playing& p : status.playing) {
+    for (const Playing& p : status.memory.playing) {
         if (p == segment) return true;
     }
     return false;
@@ -70,10 +70,10 @@ void SendMarkers(const Kernel::EntityId id, const Timeline::Timeline& timeline, 
 
 // Every segment playing leaves (by its indices: no timeline is read).
 void LeaveAll(const Kernel::EntityId id, TimelineStatus& status, const TimelineSegmentCause cause, Writers& out) {
-    for (const Playing& p : status.playing) {
+    for (const Playing& p : status.memory.playing) {
         out.segments.Send(TimelineSegment{id, p.track, p.segment, false, cause, 0.0F});
     }
-    status.playing.clear();
+    status.memory.playing.clear();
 }
 
 // Brings the segments playing to the time: every one that stops playing leaves
@@ -85,36 +85,30 @@ void UpdateSegments(const Kernel::EntityId id, const Timeline::Timeline& timelin
     ForEachSegment(timeline, [&](const Playing& p, const Timeline::Segment& segment) {
         if (IsPlaying(status, p) && !(running && Timeline::Plays(segment, time))) {
             out.segments.Send(TimelineSegment{id, p.track, p.segment, false, leaveCause, 0.0F});
-            std::erase(status.playing, p);
+            std::erase(status.memory.playing, p);
         }
     });
     ForEachSegment(timeline, [&](const Playing& p, const Timeline::Segment& segment) {
         if (!IsPlaying(status, p) && running && Timeline::Plays(segment, time)) {
             out.segments.Send(TimelineSegment{id, p.track, p.segment, true, enterCause, Timeline::ClipTime(segment, time)});
-            status.playing.push_back(p);
+            status.memory.playing.push_back(p);
         }
     });
 }
 
-// What the kinds' Systems cannot write, as issues: a curve whose kind is not
-// registered, whose value type is not its kind's, or whose binding is missing.
-// A kind's System skips those tracks and reports only NoTarget.
-void CheckCurves(const Timeline::Timeline& timeline, const TimelineKinds& kinds, const TimelineBindings* bindings,
-                 TimelineStatus& status) {
+// The curves no kind's System can write, from the timeline's data: an unknown
+// kind or a value type the kind does not take. (A missing binding and what
+// the bound entity lacks are found by the Systems that write, WriteTracks.)
+void CheckCurves(const Timeline::Timeline& timeline, const TimelineKinds& kinds, TimelineStatus& status) {
     const auto& tracks = timeline.Data().tracks;
     for (std::size_t i = 0; i < tracks.size(); ++i) {
         const auto* curve = std::get_if<Timeline::CurveValues>(&tracks[i].body);
         if (curve == nullptr) continue;
-        const auto issue = [&](const TimelineIssueCode code) {
-            status.issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), code});
-        };
         const Timeline::ValueType* type = kinds.Find(tracks[i].kind);
         if (type == nullptr) {
-            issue(TimelineIssueCode::UnknownKind);
+            status.issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::UnknownKind});
         } else if (*type != Timeline::ValueTypeOf(*curve)) {
-            issue(TimelineIssueCode::WrongType);
-        } else if (bindings == nullptr || !bindings->Find(tracks[i].binding)) {
-            issue(TimelineIssueCode::NoBinding);
+            status.issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::WrongType});
         }
     }
 }
@@ -123,11 +117,9 @@ template <class... F>
 struct Overloaded : F... {
     using F::operator()...;
 };
-template <class... F>
-Overloaded(F...) -> Overloaded<F...>;
 
 // The markers a move crossed and, if it reached its end, finished.
-void Report(const Kernel::EntityId id, const Timeline::Timeline& timeline, const std::vector<std::uint32_t>& crossed,
+void SendStep(const Kernel::EntityId id, const Timeline::Timeline& timeline, const std::vector<std::uint32_t>& crossed,
             const Timeline::Step& step, Writers& out) {
     SendMarkers(id, timeline, crossed, step.crossed, out);
     if (step.finished) out.finished.Send(TimelineFinished{id});
@@ -141,7 +133,7 @@ bool ApplyJump(const Kernel::EntityId id, TimelinePlayer& player, const Timeline
     player.jump.reset();
     std::visit(Overloaded{
                    [&](const TimelinePlayer::SkipToEnd&) {
-                       Report(id, timeline, crossed, Timeline::Skip(player.playhead, timeline, crossed), out);
+                       SendStep(id, timeline, crossed, Timeline::Skip(player.playhead, timeline, crossed), out);
                    },
                    [&](const TimelinePlayer::SeekTo& seek) {
                        const std::size_t count =
@@ -159,7 +151,7 @@ struct Scratch final {
 };
 
 SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kernel::Write<TimelineStatus>> players,
-                              Kernel::Query<Kernel::Read<TimelineBindings>> bindings,
+                              Kernel::Query<Kernel::Read<TimelineBindings>, Kernel::Changed<TimelineBindings>> rebound,
                               Kernel::Res<WorldAsset::AssetView> assets, Kernel::Res<WorldTime::ActiveTime> active,
                               Kernel::Res<WorldTime::RealTime> real, Kernel::Res<WorldTime::VirtualTime> virtualTime,
                               Kernel::Res<TimelineKinds> kinds, Kernel::MessageWriter<TimelineMarker> markers,
@@ -168,8 +160,13 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
     Writers out{markers, finished, segments};
     std::vector<std::uint32_t>& crossed = scratch->crossed;
     players.ForEach([&](const Kernel::EntityId id, Kernel::Mut<TimelinePlayer> playerMut, Kernel::Mut<TimelineStatus> statusMut) {
-        TimelinePlayer& player = playerMut.Get();
-        TimelineStatus& status = statusMut.Get();
+        // Worked on copies and written back only when a value changed (Mut::Get marks a component changed).
+        TimelinePlayer player = playerMut.Read();
+        TimelineStatus status = statusMut.Read();
+        TimelineStatus::Memory& memory = status.memory;
+        // Everything is written since the playhead stopped: last frame wrote, the playhead stopped there (finished,
+        // paused, its clock paused or at speed 0), and no issue came.
+        if (status.writing && memory.stopped && status.issues.empty()) memory.settled = true;
         status.issues.clear();
         const Timeline::Timeline* timeline = TimelineOf(player, *assets);
         std::uint64_t revision = 0;
@@ -179,24 +176,24 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
         // What makes the segments start over this frame, by priority: another timeline or another value of it (a
         // reload), a jump, a loop's turn. Every segment playing leaves once, with that cause.
         std::optional<TimelineSegmentCause> restart;
-        if (player.timeline != status.seen || revision != status.seenRevision ||
-            (timeline != nullptr) != status.hadTimeline) {
-            status.seen = player.timeline;
-            status.seenRevision = revision;
-            status.hadTimeline = timeline != nullptr;
+        if (player.timeline != memory.seen || revision != memory.seenRevision || (timeline != nullptr) != status.ready) {
+            memory.seen = player.timeline;
+            memory.seenRevision = revision;
             if (timeline != nullptr) {
                 // The time stays, held within the new duration.
                 player.playhead.time = Timeline::Place(*timeline, player.playhead.time);
-                status.lastTime = player.playhead.time;
+                memory.lastTime = player.playhead.time;
             }
             restart = TimelineSegmentCause::Replace;
         }
         status.ready = timeline != nullptr;
+        bool moved = restart.has_value();
         if (timeline != nullptr) {
             crossed.resize(timeline->Data().markers.size());
+            const float before = memory.lastTime;
             // A time the author wrote is a silent seek there (placed into the timeline, finished cleared), as
             // TimelinePlayer::Seek(time, Silent) is.
-            if (player.playhead.time != status.lastTime) {
+            if (player.playhead.time != before) {
                 static_cast<void>(Timeline::Seek(player.playhead, *timeline, player.playhead.time,
                                                  Timeline::Crossing::Silent, crossed));
                 if (!restart) restart = TimelineSegmentCause::Jump;
@@ -206,22 +203,34 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
             const bool clockRunning = player.clock == TimelineClock::Real || virtualTime->paused == 0;
             const float delta = Seconds(player.clock == TimelineClock::Real ? real->delta : active->delta);
             const Timeline::Step step = Timeline::Advance(player.playhead, *timeline, delta, crossed);
-            Report(id, *timeline, crossed, step, out);
+            SendStep(id, *timeline, crossed, step, out);
             if (!restart && step.wrapped) restart = TimelineSegmentCause::Loop;
 
             if (restart) LeaveAll(id, status, *restart, out);
-            const bool running = clockRunning && !player.playhead.paused;
+            // Running: the clock and the playhead go, at a speed that moves it.
+            const bool running = clockRunning && !player.playhead.paused && player.playhead.speed != 0.0F;
             const TimelineSegmentCause leave = running ? TimelineSegmentCause::Time : TimelineSegmentCause::Run;
             const TimelineSegmentCause enter =
-                restart ? *restart : (status.wasRunning ? TimelineSegmentCause::Time : TimelineSegmentCause::Run);
+                restart ? *restart : (memory.ran ? TimelineSegmentCause::Time : TimelineSegmentCause::Run);
             UpdateSegments(id, *timeline, player.playhead.time, running, leave, enter, status, out);
-            status.lastTime = player.playhead.time;
-            status.wasRunning = running;
-            CheckCurves(*timeline, *kinds, bindings.Get<TimelineBindings>(id), status);
-        } else if (restart) {
-            LeaveAll(id, status, *restart, out);
+            moved = restart.has_value() || player.playhead.time != before;
+            memory.lastTime = player.playhead.time;
+            memory.ran = running;
+            memory.stopped = !running || player.playhead.finished;
+            CheckCurves(*timeline, *kinds, status);
+        } else {
+            if (restart) LeaveAll(id, status, *restart, out);
+            memory.stopped = false;
         }
-        if (restart) ++status.generation;
+        // What to write: moved, held, or not everything written since it stopped (bindings changed: again).
+        if (moved || rebound.Contains(id)) memory.settled = false;
+        const bool holds = !moved && status.ready &&
+                           (player.playhead.finished ? player.afterEnd : player.whilePaused) == TimelineHolding::Hold;
+        status.writing = status.ready && (moved || holds || !memory.settled);
+        if (player.playhead != playerMut.Read().playhead || player.jump != playerMut.Read().jump) {
+            playerMut.Get() = std::move(player);
+        }
+        if (status != statusMut.Read()) statusMut.Get() = std::move(status);
     });
     return {};
 }
@@ -315,36 +324,6 @@ Kernel::SystemOptions TimelineSystemOptions(const Orchestration::WorldSetup& set
     mount.after.push_back(std::string(kAdvanceSystem));
     system.mounts.push_back(std::move(mount));
     return system;
-}
-
-bool Holds(const TimelinePlayer& player, const TimelineStatus& status) noexcept {
-    if (player.playhead.finished) return player.afterEnd == TimelineHolding::Hold;
-    if (!status.wasRunning) return player.whilePaused == TimelineHolding::Hold;
-    return false;
-}
-
-bool TimelineWrites::Needs(const Kernel::EntityId id, const TimelinePlayer& player, const TimelineStatus& status,
-                           const std::uint32_t track, const Kernel::EntityId target) const {
-    if (Holds(player, status)) return true;
-    for (const Entry& entry : entries_) {
-        if (entry.player == id && entry.track == track) {
-            return entry.generation != status.generation || entry.time != player.playhead.time ||
-                   entry.target != target;
-        }
-    }
-    return true;
-}
-
-void TimelineWrites::Written(const Kernel::EntityId id, const TimelinePlayer& player, const TimelineStatus& status,
-                             const std::uint32_t track, const Kernel::EntityId target) {
-    const Entry written{id, track, status.generation, player.playhead.time, target};
-    for (Entry& entry : entries_) {
-        if (entry.player == id && entry.track == track) {
-            entry = written;
-            return;
-        }
-    }
-    entries_.push_back(written);
 }
 
 namespace Detail {

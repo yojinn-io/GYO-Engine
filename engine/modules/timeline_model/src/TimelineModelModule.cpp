@@ -24,7 +24,6 @@ namespace GYO::Engine::TimelineModel {
 namespace {
 
 using SystemResult = Base::Result<void, Kernel::KernelError>;
-using WorldTimeline::TimelineIssue;
 using WorldTimeline::TimelineIssueCode;
 
 // FollowModelNodes's memory (a Local): a Handle per model asset id, so each model is requested once, and the pose
@@ -79,60 +78,38 @@ SystemResult FollowModelNodes(
     Kernel::Query<Kernel::Read<WorldTimeline::TimelinePlayer>, Kernel::Write<WorldTimeline::TimelineStatus>> players,
     Kernel::Query<Kernel::Read<WorldTimeline::TimelineBindings>> bindings,
     Kernel::Query<Kernel::Write<Transform::Transform>> targets, Kernel::Res<WorldAsset::AssetView> assets,
-    Kernel::Res<WorldAsset::AssetRequests> requests, Kernel::Local<FollowState> state,
-    Kernel::Local<WorldTimeline::TimelineWrites> writes) {
-    players.ForEach([&](const Kernel::EntityId id, const WorldTimeline::TimelinePlayer& player,
-                        Kernel::Mut<WorldTimeline::TimelineStatus> status) {
-        const Timeline::Timeline* timeline = WorldTimeline::TimelineOf(player, *assets);
-        if (timeline == nullptr) return;
-        const auto& tracks = timeline->Data().tracks;
-        for (std::size_t i = 0; i < tracks.size(); ++i) {
-            const Timeline::Track& track = tracks[i];
+    Kernel::Res<WorldAsset::AssetRequests> requests, Kernel::Local<FollowState> state) {
+    WorldTimeline::WriteTracks(
+        players, bindings, *assets, kModelNodeKind,
+        [&](const WorldTimeline::TimelinePlayer& player, const Timeline::Track& track,
+            const Kernel::EntityId bound) -> std::optional<TimelineIssueCode> {
             const auto* segments = std::get_if<Timeline::Segments>(&track.body);
-            if (segments == nullptr || track.kind != kModelNodeKind) continue;
+            if (segments == nullptr) return std::nullopt;
             const Choice choice = ChooseSegment(*segments, player.playhead.time);
-            if (choice.segment == nullptr) continue;
+            if (choice.segment == nullptr) return std::nullopt; // before the first segment: nothing to write
             const Timeline::Segment& segment = *choice.segment;
-            const auto issue = [&](const TimelineIssueCode code) {
-                status.Get().issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), code});
-            };
-            const WorldTimeline::TimelineBindings* table = bindings.Get<WorldTimeline::TimelineBindings>(id);
-            const std::optional<Kernel::EntityId> bound = table != nullptr ? table->Find(track.binding) : std::nullopt;
-            if (!bound) {
-                issue(TimelineIssueCode::NoBinding);
-                continue;
-            }
-            const auto index = static_cast<std::uint32_t>(i);
-            if (!writes->Needs(id, player, status.Read(), index, *bound)) continue;
             const Asset::Handle<Model::ModelData>& handle = state->HandleOf(segment.asset, *requests);
             const Model::ModelData* model = assets->Get(handle);
             if (model == nullptr) {
-                // Not loaded yet: the Transform keeps what it had. Failed: what the segment reads is not there.
-                if (assets->State(handle) == Asset::AssetState::Failed) issue(TimelineIssueCode::NoSource);
-                continue;
+                return assets->State(handle) == Asset::AssetState::Failed ? TimelineIssueCode::NoSource
+                                                                           : TimelineIssueCode::Waiting;
             }
             const std::optional<std::uint32_t> clip = model->FindClip(segment.clip);
-            const std::optional<std::uint32_t> node = model->FindNode(segment.payload.empty() ? track.binding : segment.payload);
-            if (!clip || !node) {
-                issue(TimelineIssueCode::NoSource);
-                continue;
-            }
-            Kernel::Mut<Transform::Transform> target = targets.GetMut<Transform::Transform>(*bound);
-            if (!target) {
-                issue(TimelineIssueCode::NoTarget);
-                continue;
-            }
+            const std::optional<std::uint32_t> node =
+                model->FindNode(segment.payload.empty() ? track.binding : segment.payload);
+            if (!clip || !node) return TimelineIssueCode::NoSource;
+            Kernel::Mut<Transform::Transform> target = targets.GetMut<Transform::Transform>(bound);
+            if (!target) return TimelineIssueCode::NoTarget;
             state->pose.resize(model->nodes.size());
-            Model::SampleClip(model->nodes, model->clips[*clip], Timeline::ClipTime(segment, choice.at), Model::Wrap::Clamp,
-                              state->pose);
+            Model::SampleClip(model->nodes, model->clips[*clip], Timeline::ClipTime(segment, choice.at),
+                              Model::Wrap::Clamp, state->pose);
             const Model::LocalTransform placed = ModelSpaceOf(model->nodes, state->pose, *node);
             Transform::Transform& written = target.Get();
             written.translation = placed.translation;
             written.rotation = placed.rotation;
             written.scale = placed.scale;
-            writes->Written(id, player, status.Read(), index, *bound);
-        }
-    });
+            return std::nullopt;
+        });
     return {};
 }
 
