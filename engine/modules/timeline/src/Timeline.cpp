@@ -105,8 +105,8 @@ Base::Result<void, TimelineFailure> Validate(const TimelineData& data) {
     }
     for (std::size_t i = 0; i < data.markers.size(); ++i) {
         const float t = data.markers[i].time;
-        if (!Finite(t) || t < 0.0F || duration < t || (i > 0 && t < data.markers[i - 1].time)) {
-            return Fail(TimelineCode::BadMarker, "a marker's time is not finite, outside [0, duration] or out of order",
+        if (!(duration > 0.0F) || !Finite(t) || t < 0.0F || duration < t || (i > 0 && t < data.markers[i - 1].time)) {
+            return Fail(TimelineCode::BadMarker, "a marker's time is not finite, outside [0, duration] or out of order, or the duration is 0",
                         "marker " + std::to_string(i));
         }
     }

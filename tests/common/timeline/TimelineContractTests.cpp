@@ -1,6 +1,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest/doctest.h"
 
+#include <cstring>
 #include <deque>
 #include <fstream>
 #include <sstream>
@@ -52,6 +53,48 @@ std::string PointerOf(const std::string& text) {
     return parsed.error().detail;
 }
 
+// Field by field (the math types have no ==): every value bit for bit, every key, segment and marker.
+bool SameBits(const float a, const float b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+bool Same(const float a, const float b) { return SameBits(a, b); }
+bool Same(const Math::Vec3 a, const Math::Vec3 b) { return Same(a.x, b.x) && Same(a.y, b.y) && Same(a.z, b.z); }
+bool Same(const Math::Quaternion a, const Math::Quaternion b) {
+    return Same(a.x, b.x) && Same(a.y, b.y) && Same(a.z, b.z) && Same(a.w, b.w);
+}
+bool Same(const Timeline::Color a, const Timeline::Color b) {
+    return Same(a.x, b.x) && Same(a.y, b.y) && Same(a.z, b.z) && Same(a.w, b.w);
+}
+bool Same(const bool a, const bool b) { return a == b; }
+bool Same(const std::string& a, const std::string& b) { return a == b; }
+template <class T>
+bool SameKeys(const Timeline::CurveKeys<T>& a, const Timeline::CurveKeys<T>& b) {
+    if (a.times.size() != b.times.size() || a.interps != b.interps) return false;
+    for (std::size_t i = 0; i < a.times.size(); ++i) {
+        if (!Same(a.times[i], b.times[i]) || !Same(a.values[i], b.values[i])) return false;
+    }
+    return true;
+}
+bool SameData(const Timeline::TimelineData& a, const Timeline::TimelineData& b) {
+    if (!Same(a.duration, b.duration) || a.wrap != b.wrap || a.markers != b.markers || a.tracks.size() != b.tracks.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.tracks.size(); ++i) {
+        const Timeline::Track& x = a.tracks[i];
+        const Timeline::Track& y = b.tracks[i];
+        if (x.kind != y.kind || x.binding != y.binding || x.body.index() != y.body.index()) return false;
+        if (const auto* segments = std::get_if<Timeline::Segments>(&x.body)) {
+            if (*segments != std::get<Timeline::Segments>(y.body)) return false;
+            continue;
+        }
+        const auto& cx = std::get<Timeline::CurveValues>(x.body);
+        const auto& cy = std::get<Timeline::CurveValues>(y.body);
+        if (cx.index() != cy.index()) return false;
+        const bool same = std::visit(
+            [&](const auto& keys) { return SameKeys(keys, std::get<std::decay_t<decltype(keys)>>(cy)); }, cx);
+        if (!same) return false;
+    }
+    return true;
+}
+
 class InlineExecutor final : public Asset::AssetExecutor {
 public:
     void Submit(Job job) override {
@@ -94,7 +137,7 @@ TEST_CASE("Timeline contract reads the example with every field and default") {
     REQUIRE(segments.size() == 1);
     CHECK(segments[0].asset == "sounds.wind");
     CHECK(segments[0].clip.empty());
-    CHECK(segments[0].node.empty());
+    CHECK(segments[0].payload.empty());
     CHECK(segments[0].offset == 0.0F);
     CHECK(segments[0].speed == 1.0F);
     REQUIRE(data.markers.size() == 2);
@@ -115,6 +158,7 @@ TEST_CASE("Timeline contract writes a document that reads back to the same timel
     const auto again = Timeline::SerializeTimeline(*second);
     REQUIRE(again);
     CHECK(*again == *written);
+    CHECK_MESSAGE(SameData(first->Data(), second->Data()), "[tc-round-trip] the read-back timeline differs");
     CHECK(written->back() == '\n');
     const auto& a = first->Data();
     const auto& b = second->Data();
@@ -134,7 +178,7 @@ TEST_CASE("Timeline contract writes a document that reads back to the same timel
         R"({"kind":"q","binding":"b","type":"quat","keys":[{"t":0,"value":[0,0.70710677,0,0.70710677]}]},)"
         R"({"kind":"c","binding":"b","type":"color","keys":[{"t":0,"value":[1,0.5,0.25,1]}]},)"
         R"({"kind":"s","binding":"b","type":"string","keys":[{"t":0,"value":"line.one"}]},)"
-        R"({"kind":"g","binding":"b","segments":[{"start":0,"end":1,"asset":"a","clip":"walk","node":"Hip","offset":0.25,"speed":-1}]}])",
+        R"({"kind":"g","binding":"b","segments":[{"start":0,"end":1,"asset":"a","clip":"walk","payload":"Hip","offset":0.25,"speed":-1}]}])",
         "[]", R"(,"wrap":"loop")");
     const auto parsed = Timeline::ParseTimeline(every);
     REQUIRE(parsed);
@@ -146,7 +190,8 @@ TEST_CASE("Timeline contract writes a document that reads back to the same timel
     CHECK(std::get<Timeline::CurveKeys<float>>(std::get<Timeline::CurveValues>(back->Data().tracks[0].body)).values[0] ==
           std::get<Timeline::CurveKeys<float>>(std::get<Timeline::CurveValues>(parsed->Data().tracks[0].body)).values[0]);
     CHECK(std::get<Timeline::Segments>(back->Data().tracks[4].body)[0].speed == -1.0F);
-    CHECK(std::get<Timeline::Segments>(back->Data().tracks[4].body)[0].node == "Hip");
+    CHECK_MESSAGE(SameData(parsed->Data(), back->Data()), "[tc-round-trip] every type");
+    CHECK(std::get<Timeline::Segments>(back->Data().tracks[4].body)[0].payload == "Hip");
 }
 
 TEST_CASE("Timeline contract refuses text that is not JSON, and another schema or version") {

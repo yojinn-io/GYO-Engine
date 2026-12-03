@@ -167,7 +167,7 @@ Read<Segments> ReadSegments(const Json::ArrayView segments, const std::string& p
     std::size_t i = 0;
     for (const Json::Value item : segments) {
         const std::string at = Index(path, i++);
-        auto object = Object(item, at, {"start", "end", "asset"}, {"clip", "node", "offset", "speed"});
+        auto object = Object(item, at, {"start", "end", "asset"}, {"clip", "offset", "speed", "payload"});
         if (!object) return Base::Err(std::move(object).error());
         Segment segment;
         auto start = Number(*object->Find("start"), Field(at, "start"));
@@ -184,11 +184,6 @@ Read<Segments> ReadSegments(const Json::ArrayView segments, const std::string& p
             if (!text) return Base::Err(std::move(text).error());
             segment.clip = std::move(text).value();
         }
-        if (const auto node = object->Find("node")) {
-            auto text = Text(*node, Field(at, "node"));
-            if (!text) return Base::Err(std::move(text).error());
-            segment.node = std::move(text).value();
-        }
         if (const auto offset = object->Find("offset")) {
             auto number = Number(*offset, Field(at, "offset"));
             if (!number) return Base::Err(std::move(number).error());
@@ -198,6 +193,11 @@ Read<Segments> ReadSegments(const Json::ArrayView segments, const std::string& p
             auto number = Number(*speed, Field(at, "speed"));
             if (!number) return Base::Err(std::move(number).error());
             segment.speed = *number;
+        }
+        if (const auto payload = object->Find("payload")) {
+            auto text = Text(*payload, Field(at, "payload"));
+            if (!text) return Base::Err(std::move(text).error());
+            segment.payload = std::move(text).value();
         }
         out.push_back(std::move(segment));
     }
@@ -303,8 +303,10 @@ Base::Result<Timeline, TimelineFileFailure> ParseTimeline(const std::string_view
     const Json::Value versionValue = *object->Find("version");
     const auto version = versionValue.AsInt64();
     if (!schema || *schema != kSchema || !versionValue.IsIntegerLiteral() || !version || *version != kVersion) {
-        return Base::Err(Failure::Make(TimelineFileCode::BadVersion, "not a gyo.timeline document of version 1",
-                                       "/schema, /version"));
+        return Base::Err(Failure::Make(TimelineFileCode::BadVersion,
+                                       "not a " + std::string(kSchema) + " document of version " +
+                                           std::to_string(kVersion),
+                                       !schema || *schema != kSchema ? "/schema" : "/version"));
     }
     TimelineData data;
     auto duration = Number(*object->Find("duration"), "/duration");
@@ -380,12 +382,12 @@ Base::Result<std::string, TimelineFileFailure> SerializeTimeline(const Timeline&
                 writer.String(segment.asset);
                 writer.Key("clip");
                 writer.String(segment.clip);
-                writer.Key("node");
-                writer.String(segment.node);
                 writer.Key("offset");
                 writer.Double(segment.offset);
                 writer.Key("speed");
                 writer.Double(segment.speed);
+                writer.Key("payload");
+                writer.String(segment.payload);
                 writer.EndObject();
             }
             writer.EndArray();

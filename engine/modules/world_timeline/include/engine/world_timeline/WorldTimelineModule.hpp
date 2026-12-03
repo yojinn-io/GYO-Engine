@@ -133,7 +133,7 @@ Base::Result<void, Kernel::KernelError> ApplyKind(
     Kernel::Res<WorldAsset::AssetView> assets) {
     using Value = typename K::Value;
     players.ForEach([&](const Kernel::EntityId id, const TimelinePlayer& player, Kernel::Mut<TimelineStatus> status) {
-        if (!status.Read().ready) return;
+        if (!status.Read().ready || !status.Read().moved) return;
         const Timeline::Timeline* timeline = WorldTimeline::TimelineOf(player, *assets);
         if (timeline == nullptr) return;
         const TimelineBindings* table = bindings.Get<TimelineBindings>(id);

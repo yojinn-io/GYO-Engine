@@ -27,15 +27,19 @@ struct Playhead final {
     // It has reported reaching the end it moves toward; cleared when it moves
     // again or seeks.
     bool finished = false;
+    friend bool operator==(const Playhead&, const Playhead&) = default;
 };
 
 // What one move did.
 struct Step final {
     std::size_t crossed = 0; // marker indices written
-    // Wrap::Clamp only: the time reached the end it moves toward (the
-    // duration, or 0 playing backward) and had not reported it yet; once per
-    // arrival.
+    // Advance: Wrap::Clamp only, the time reached the end it moves toward
+    // (the duration, or 0 playing backward) and had not reported it yet; once
+    // per arrival. A loop never finishes by playing. Skip: either wrap, since
+    // skipping is the author's "end it now" (a loop's only end).
     bool finished = false;
+    // Advance, Wrap::Loop only: the time went round from one end to the other.
+    bool wrapped = false;
 };
 
 // The time the timeline keeps for t: held within [0, duration] (Wrap::Clamp)

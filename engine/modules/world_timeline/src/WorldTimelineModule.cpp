@@ -119,88 +119,96 @@ void CheckCurves(const Timeline::Timeline& timeline, const TimelineKinds& kinds,
     }
 }
 
+// Applies the player's requested jump, reporting what it crosses. True when there was one.
+bool ApplyJump(const Kernel::EntityId id, TimelinePlayer& player, const Timeline::Timeline& timeline,
+               std::vector<std::uint32_t>& crossed, Writers& out) {
+    if (!player.jump) return false;
+    const TimelinePlayer::Jump jump = *player.jump;
+    player.jump.reset();
+    if (std::holds_alternative<TimelinePlayer::SkipToEnd>(jump)) {
+        const Timeline::Step step = Timeline::Skip(player.playhead, timeline, crossed);
+        SendMarkers(id, timeline, crossed, step.crossed, out);
+        if (step.finished) out.finished.Send(TimelineFinished{id});
+    } else {
+        const auto& seek = std::get<TimelinePlayer::SeekTo>(jump);
+        const std::size_t count = Timeline::Seek(player.playhead, timeline, seek.time, seek.crossing, crossed);
+        SendMarkers(id, timeline, crossed, count, out);
+    }
+    return true;
+}
+
+// Scratch for the crossed markers, kept between runs (a Local).
+struct Scratch final {
+    std::vector<std::uint32_t> crossed;
+};
+
 SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kernel::Write<TimelineStatus>> players,
                               Kernel::Query<Kernel::Read<TimelineBindings>> bindings,
                               Kernel::Res<WorldAsset::AssetView> assets, Kernel::Res<WorldTime::ActiveTime> active,
                               Kernel::Res<WorldTime::RealTime> real, Kernel::Res<WorldTime::VirtualTime> virtualTime,
                               Kernel::Res<TimelineKinds> kinds, Kernel::MessageWriter<TimelineMarker> markers,
                               Kernel::MessageWriter<TimelineFinished> finished,
-                              Kernel::MessageWriter<TimelineSegment> segments) {
+                              Kernel::MessageWriter<TimelineSegment> segments, Kernel::Local<Scratch> scratch) {
     Writers out{markers, finished, segments};
-    std::vector<std::uint32_t> crossed;
+    std::vector<std::uint32_t>& crossed = scratch->crossed;
     players.ForEach([&](const Kernel::EntityId id, Kernel::Mut<TimelinePlayer> playerMut, Kernel::Mut<TimelineStatus> statusMut) {
-        TimelinePlayer& player = playerMut.Get();
-        TimelineStatus& status = statusMut.Get();
+        // Worked on copies, written back only when they changed (a still player marks nothing changed).
+        TimelinePlayer player = playerMut.Read();
+        TimelineStatus status = statusMut.Read();
         status.issues.clear();
+        status.moved = false;
         const Timeline::Timeline* timeline = TimelineOf(player, *assets);
         std::uint64_t revision = 0;
         if (const auto* handle = std::get_if<Asset::Handle<Timeline::Timeline>>(&player.timeline)) {
             revision = assets->Revision(*handle);
         }
-        // What made the segments start over this frame, if anything.
+        // What makes the segments start over this frame, by priority: another timeline or another value of it (a
+        // reload), a jump, a loop's turn. Every segment playing leaves once, with that cause.
         std::optional<TimelineSegmentCause> restart;
-        // Another timeline, or another value of it (a reload): the old one's
-        // segments leave; the time stays, held within the new duration.
-        if (timeline != status.seen || revision != status.seenRevision) {
-            LeaveAll(id, status, TimelineSegmentCause::Replace, out);
-            status.seen = timeline;
-            const auto* held = std::get_if<std::shared_ptr<const Timeline::Timeline>>(&player.timeline);
-            status.seenHeld = held != nullptr ? *held : nullptr;
+        const bool replaced = !(player.timeline == status.seen) || revision != status.seenRevision ||
+                              (timeline != nullptr) != status.ready;
+        if (replaced) {
+            status.seen = player.timeline;
             status.seenRevision = revision;
             if (timeline != nullptr) {
+                // The time stays, held within the new duration.
                 player.playhead.time = Timeline::Place(*timeline, player.playhead.time);
                 status.lastTime = player.playhead.time;
             }
             restart = TimelineSegmentCause::Replace;
         }
         status.ready = timeline != nullptr;
-        if (timeline == nullptr) return;
-        crossed.resize(timeline->Data().markers.size());
+        if (timeline != nullptr) {
+            crossed.resize(timeline->Data().markers.size());
+            const float before = status.lastTime;
+            // A change of the time the System did not make (the author wrote the playhead) is a jump, as a
+            // requested one is.
+            const bool wrote = player.playhead.time != before;
+            const bool jumped = ApplyJump(id, player, *timeline, crossed, out) || wrote;
+            if (!restart && jumped) restart = TimelineSegmentCause::Jump;
 
-        // A change of the time the System did not make (the author wrote the
-        // playhead) is a jump, as a requested one is.
-        bool jumped = player.playhead.time != status.lastTime;
-        if (player.jump) {
-            const TimelinePlayer::Jump jump = *player.jump;
-            player.jump.reset();
-            jumped = true;
-            if (jump.skip) {
-                const Timeline::Step step = Timeline::Skip(player.playhead, *timeline, crossed);
-                SendMarkers(id, *timeline, crossed, step.crossed, out);
-                if (step.finished) out.finished.Send(TimelineFinished{id});
-            } else {
-                const std::size_t count = Timeline::Seek(player.playhead, *timeline, jump.time, jump.crossing, crossed);
-                SendMarkers(id, *timeline, crossed, count, out);
-            }
+            const bool clockRunning = player.clock == TimelineClock::Real || virtualTime->paused == 0;
+            const float delta = Seconds(player.clock == TimelineClock::Real ? real->delta : active->delta);
+            const Timeline::Step step = Timeline::Advance(player.playhead, *timeline, delta, crossed);
+            SendMarkers(id, *timeline, crossed, step.crossed, out);
+            if (step.finished) out.finished.Send(TimelineFinished{id});
+            if (!restart && step.wrapped) restart = TimelineSegmentCause::Loop;
+
+            if (restart) LeaveAll(id, status, *restart, out);
+            const bool running = clockRunning && !player.playhead.paused;
+            const TimelineSegmentCause leave = running ? TimelineSegmentCause::Time : TimelineSegmentCause::Run;
+            const TimelineSegmentCause enter =
+                restart ? *restart : (status.wasRunning ? TimelineSegmentCause::Time : TimelineSegmentCause::Run);
+            UpdateSegments(id, *timeline, player.playhead.time, running, leave, enter, status, out);
+            status.moved = restart.has_value() || player.playhead.time != before;
+            status.lastTime = player.playhead.time;
+            status.wasRunning = running;
+            CheckCurves(*timeline, *kinds, bindings.Get<TimelineBindings>(id), status);
+        } else if (restart) {
+            LeaveAll(id, status, *restart, out);
         }
-        if (jumped) {
-            LeaveAll(id, status, TimelineSegmentCause::Jump, out);
-            restart = TimelineSegmentCause::Jump;
-        }
-
-        const bool clockRunning = player.clock == TimelineClock::Real || virtualTime->paused == 0;
-        const float delta = Seconds(player.clock == TimelineClock::Real ? real->delta : active->delta);
-        // A loop that goes round this frame: the clip times jump back.
-        const float reach = player.playhead.time + delta * player.playhead.speed;
-        const bool turned = timeline->WrapMode() == Timeline::Wrap::Loop && !player.playhead.paused &&
-                            timeline->Duration() > 0.0F && (reach >= timeline->Duration() || reach < 0.0F);
-        const Timeline::Step step = Timeline::Advance(player.playhead, *timeline, delta, crossed);
-        SendMarkers(id, *timeline, crossed, step.crossed, out);
-        if (step.finished) out.finished.Send(TimelineFinished{id});
-        if (turned) {
-            LeaveAll(id, status, TimelineSegmentCause::Loop, out);
-            restart = TimelineSegmentCause::Loop;
-        }
-
-        const bool running = clockRunning && !player.playhead.paused;
-        const TimelineSegmentCause leave = running ? TimelineSegmentCause::Time : TimelineSegmentCause::Run;
-        const TimelineSegmentCause enter =
-            restart ? *restart : (status.wasRunning ? TimelineSegmentCause::Time : TimelineSegmentCause::Run);
-        UpdateSegments(id, *timeline, player.playhead.time, running, leave, enter, status, out);
-        status.lastTime = player.playhead.time;
-        status.wasRunning = running;
-
-        CheckCurves(*timeline, *kinds, bindings.Get<TimelineBindings>(id), status);
+        if (!(player.playhead == playerMut.Read().playhead) || playerMut.Read().jump) playerMut.Get() = std::move(player);
+        if (!(status == statusMut.Read())) statusMut.Get() = std::move(status);
     });
     return {};
 }

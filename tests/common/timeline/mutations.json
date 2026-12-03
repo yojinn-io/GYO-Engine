@@ -255,17 +255,43 @@
    "expect": "b\\.markers\\[1\\]\\.onSkip"
   },
   {
-   "id": "tc-node-not-written",
-   "what": "Serialize leaves out a segment's node",
+   "id": "tc-payload-not-written",
+   "what": "Serialize leaves out a segment's payload",
    "guards": [
     "timeline 第 3 節"
    ],
    "file": "engine/modules/timeline/src/TimelineCodec.cpp",
-   "find": "                writer.String(segment.node);",
+   "find": "                writer.String(segment.payload);",
    "replace": "                writer.String(\"\");",
    "target": "gyo_timeline_contract_tests",
    "cases": "*writes a document that reads back*",
-   "expect": "node == \\\"Hip\\\""
+   "expect": "payload == \\\"Hip\\\"|\\[tc-round-trip\\]"
+  },
+  {
+   "id": "tl-duration-zero-markers",
+   "what": "A timeline of duration 0 with markers is accepted (its markers would never be crossed)",
+   "guards": [
+    "timeline 第 2.2 節"
+   ],
+   "file": "engine/modules/timeline/src/Timeline.cpp",
+   "find": "        if (!(duration > 0.0F) || !Finite(t)",
+   "replace": "        if (!Finite(t)",
+   "target": "gyo_timeline_tests",
+   "cases": "*refuses markers outside the duration*",
+   "expect": "Data\\(0\\.0F, \\{\\}, MarkersAt"
+  },
+  {
+   "id": "tl-wrapped-not-reported",
+   "what": "Advance does not report a loop's turn",
+   "guards": [
+    "timeline 第 2.4 節"
+   ],
+   "file": "engine/modules/timeline/src/Playhead.cpp",
+   "find": "                   (to >= timeline.Duration() || to < 0.0F);",
+   "replace": "                   false;",
+   "target": "gyo_timeline_tests",
+   "cases": "*on a loop goes round*",
+   "expect": "step\\.wrapped"
   }
  ]
 }

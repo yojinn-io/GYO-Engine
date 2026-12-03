@@ -1,10 +1,8 @@
 # The timeline Module's tests (docs/architecture/target/v2/timeline.zh-Hant.md):
 # Validate, sampling and the playhead on timelines written in the test
-# (gyo_timeline_tests). The model Module is linked to compare the markers'
-# crossing with its clip events (one rule, Math::CrossedInstants). Offline: no
-# World, no device.
+# (gyo_timeline_tests). Offline: no World, no device.
 add_executable(gyo_timeline_tests TimelineTests.cpp)
-target_link_libraries(gyo_timeline_tests PRIVATE GYO::Timeline GYO::Model gyo_test_support doctest::doctest)
+target_link_libraries(gyo_timeline_tests PRIVATE GYO::Timeline gyo_test_support doctest::doctest)
 if(MSVC)
     target_compile_options(gyo_timeline_tests PRIVATE /W4 /permissive-)
     target_compile_definitions(gyo_timeline_tests PRIVATE NOMINMAX)

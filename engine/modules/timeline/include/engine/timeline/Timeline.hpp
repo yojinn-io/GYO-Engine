@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <span>
 #include <string>
 #include <variant>
@@ -69,6 +71,21 @@ using CurveValues = std::variant<CurveKeys<float>, CurveKeys<Math::Vec3>, CurveK
     return static_cast<ValueType>(curve.index() + 1);
 }
 
+// The alternatives' order is ValueType's: one place ties them.
+static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(ValueType::Float) - 1, CurveValues>,
+                             CurveKeys<float>>);
+static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(ValueType::Vec3) - 1, CurveValues>,
+                             CurveKeys<Math::Vec3>>);
+static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(ValueType::Quat) - 1, CurveValues>,
+                             CurveKeys<Math::Quaternion>>);
+static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(ValueType::Color) - 1, CurveValues>,
+                             CurveKeys<Color>>);
+static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(ValueType::Bool) - 1, CurveValues>,
+                             CurveKeys<bool>>);
+static_assert(std::is_same_v<std::variant_alternative_t<static_cast<std::size_t>(ValueType::String) - 1, CurveValues>,
+                             CurveKeys<std::string>>);
+static_assert(std::variant_size_v<CurveValues> == static_cast<std::size_t>(ValueType::String));
+
 // "Clip asset plays from start to end": a sound, a skeletal clip, a camera
 // path. Where in the clip it is at a time t in [start, end) is offset +
 // (t - start) * speed.
@@ -79,9 +96,10 @@ struct Segment final {
     std::string clip;  // a clip inside the asset, or empty
     float offset = 0.0F;
     float speed = 1.0F;
-    // A named part inside the asset the segment reads (a model's node), or
-    // empty: whoever reads the segment then takes the track's binding name.
-    std::string node;
+    // What the kind that reads the segment makes of it (timeline_model: the
+    // model node followed); the core never reads it, as Marker::payload.
+    std::string payload;
+    friend bool operator==(const Segment&, const Segment&) = default;
 };
 
 using Segments = std::vector<Segment>;
@@ -100,6 +118,7 @@ struct Marker final {
     std::string payload;
     // Reported by Skip too when Skip passes it.
     bool onSkip = false;
+    friend bool operator==(const Marker&, const Marker&) = default;
 };
 
 struct TimelineData final {
@@ -129,8 +148,9 @@ enum class TimelineCode : std::uint8_t {
     // after its end or before 0, or its end after the duration; or its asset
     // is empty.
     BadSegment = 5,
-    // A marker's time is not finite or is outside [0, duration]; or the
-    // markers are not ascending.
+    // A marker's time is not finite or is outside [0, duration]; the markers
+    // are not ascending; or the duration is 0 (no time passes, so no marker
+    // would ever be crossed).
     BadMarker = 6,
 };
 

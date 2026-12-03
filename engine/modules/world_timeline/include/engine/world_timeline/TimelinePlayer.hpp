@@ -45,15 +45,16 @@ struct TimelinePlayer final {
     // A jump the advance System makes on its next run, before it advances,
     // reporting what Timeline::Seek or Timeline::Skip reports. A later call
     // replaces an earlier one not yet made.
-    struct Jump final {
-        bool skip = false;
+    struct SeekTo final {
         float time = 0.0F;
         Timeline::Crossing crossing = Timeline::Crossing::Silent;
     };
+    struct SkipToEnd final {};
+    using Jump = std::variant<SeekTo, SkipToEnd>;
     std::optional<Jump> jump;
 
-    void Seek(const float time, const Timeline::Crossing crossing) { jump = Jump{false, time, crossing}; }
-    void Skip() { jump = Jump{true, 0.0F, Timeline::Crossing::Silent}; }
+    void Seek(const float time, const Timeline::Crossing crossing) { jump = Jump{SeekTo{time, crossing}}; }
+    void Skip() { jump = Jump{SkipToEnd{}}; }
 };
 
 // Whom a timeline's bindings name (Unity's SetGenericBinding, Unreal's
@@ -115,31 +116,39 @@ struct TimelineIssue final {
 };
 
 // What the Systems found this frame, and what the advance System keeps
-// between frames. Comes with TimelinePlayer (its initial value).
+// between frames. Comes with TimelinePlayer (its initial value). The advance
+// System writes it only when something in it changed, so a paused or finished
+// player leaves it, and the entities it drives, unchanged.
 struct TimelineStatus final {
     // The timeline is there (loaded, or the author's); no track is written
     // while it is not.
     bool ready = false;
-    // This frame's issues, in track order within each System.
+    // The playhead's time changed this frame, or it jumped, or the timeline
+    // was replaced: the tracks are written only then. A paused or finished
+    // player writes nothing, so after the end the entities are the author's
+    // again (they keep the last values written).
+    bool moved = false;
+    // This frame's issues, in track order within each System (the Systems
+    // that write tracks add theirs only on the frames they write).
     std::vector<TimelineIssue> issues;
 
-    // The advance System's memory, not the author's to write. Which value of
-    // the timeline it last saw: its address, only compared, never read (an
-    // author's timeline is held as well, so a new one cannot take the old
-    // address), and for an asset AssetView::Revision. The time it left the
-    // playhead at, whether the playhead was running, and the segments playing,
-    // by (track, segment), so leaving them needs no timeline.
+    // The advance System's memory, not the author's to write: the timeline it
+    // last saw (the reference itself, so a replaced one is told apart without
+    // reading it) and for an asset AssetView::Revision; the time it left the
+    // playhead at; whether the playhead was running; the segments playing, by
+    // (track, segment), so leaving them needs no timeline.
     struct Playing final {
         std::uint32_t track = 0;
         std::uint32_t segment = 0;
         friend bool operator==(const Playing&, const Playing&) = default;
     };
-    const Timeline::Timeline* seen = nullptr;
-    std::shared_ptr<const Timeline::Timeline> seenHeld;
+    TimelineRef seen;
     std::uint64_t seenRevision = 0;
     float lastTime = 0.0F;
     bool wasRunning = false;
     std::vector<Playing> playing;
+
+    friend bool operator==(const TimelineStatus&, const TimelineStatus&) = default;
 };
 
 // A marker the playhead crossed (Advance, or a jump that reports).

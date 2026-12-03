@@ -428,7 +428,7 @@ TEST_CASE("world_timeline: another value of the timeline keeps the time; its seg
     CHECK(X(w) == doctest::Approx(10.0F));
 }
 
-TEST_CASE("world_timeline: a player without a timeline, or with an asset not loaded, writes nothing and does not move") {
+TEST_CASE("world_timeline: a player without a timeline writes nothing and does not move") {
     auto p = Make();
     K::World& w = WorldOf(*p);
     PutTransform(w, 2);
@@ -436,4 +436,41 @@ TEST_CASE("world_timeline: a player without a timeline, or with an asset not loa
     Frames(*p, 2);
     CHECK_FALSE(w.Get<WTL::TimelineStatus>(1)->ready);
     CHECK(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 0.0F);
+}
+
+TEST_CASE("world_timeline: a finished or paused player writes nothing, so the entity is the author's again") {
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    Play(w, Slide());
+    Frames(*p, 12); // past the end (0.5 s): finished at x = 2
+    REQUIRE(X(w) == 2.0F);
+    REQUIRE_FALSE(w.Get<WTL::TimelineStatus>(1)->moved);
+    w.GetMut<T::Transform>(2)->translation.x = 99.0F; // the author moves it after the end
+    Frames(*p, 2);
+    CHECK_MESSAGE(X(w) == 99.0F, "[wtl-idle-no-write] the finished timeline wrote the entity again");
+    // Moving again writes again.
+    w.GetMut<WTL::TimelinePlayer>(1)->Seek(0.25F, TL::Crossing::Silent);
+    Frames(*p);
+    CHECK(X(w) == doctest::Approx(1.25F));
+}
+
+TEST_CASE("world_timeline: writing playhead.time directly is a silent jump: segments start over, no markers") {
+    TL::TimelineData data;
+    data.duration = 0.5F;
+    data.tracks.push_back(TL::Track{"sound", "sfx", TL::Segments{TL::Segment{0.0F, 0.5F, "sounds.wind", {}, 0.0F, 1.0F, {}}}});
+    data.markers.push_back(TL::Marker{0.25F, "mid", {}, false});
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    WTL::TimelinePlayer player;
+    player.timeline = Make(std::move(data));
+    PutPlayer(w, 1, std::move(player));
+    Frames(*p); // 0.0625: entered
+    REQUIRE(Log().segments.size() == 1);
+    w.GetMut<WTL::TimelinePlayer>(1)->playhead.time = 0.375F; // over the marker, by hand
+    Frames(*p); // jump, then 0.0625 more
+    CHECK_MESSAGE(Log().markers.empty(), "[wtl-direct-write-silent] a hand-written time reported markers");
+    REQUIRE(Log().segments.size() == 3);
+    CHECK(Log().segments[1].cause == WTL::TimelineSegmentCause::Jump);
+    CHECK(Log().segments[2].entered);
+    CHECK(Log().segments[2].clipTime == doctest::Approx(0.4375F));
 }

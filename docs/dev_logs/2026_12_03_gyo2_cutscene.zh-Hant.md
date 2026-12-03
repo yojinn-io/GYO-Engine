@@ -63,16 +63,25 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - 交使用者：DM-2（在 model 加公開函式統一「節點的模型空間姿勢」，碰到宣告第 8 節「不碰 model 的公開介面」）。
 - **規則對照**：DM-3、DM-4 沒有該抓到它們的既有規則；DM-1 該被〈每批的設計審查〉第 2 項（契約以外的 API）在實作時就擋下，實際由審查抓到。
 
+## 純淨 Code Review 與修正
+
+- 純淨審查（Fable 5.2／high，主會話開，`cc53dabb6..580cb8814 -- engine tests`）：blocker 0／should 15／nit 14。報告在主 checkout `build/evidence/v8-arch-gyo2-cutscene/pure-code-review-580cb881.md`，29 條的處理對照在合併前核准頁第 4.1 節。
+- 改的：S1（`node` → 核心不讀的 `payload`）、S4（`moved`：只在動了的幀寫，播完後實體回到作者手上）、S6（`static_assert`）、S7（身分比 `TimelineRef`）、S8（`Jump` variant、直接寫時刻的測試）、S9（只改註解）、S10（`Step::wrapped`、原因一次定）、S14（手寫期望、逐欄 round-trip）、S15（duration 0 不能有標記）、N5、N7。
+- 交使用者：S2（loader 宣告片段的 asset 引用，要動 asset 的契約）、S5（內建種類拆到膠水 Module，會推翻宣告第 5.1 節）。
+- 不改並寫理由：S3、S11、S12、S13 與其餘 nit（核准頁第 4.1 節）。
+- **規則對照**：S4（Engine 裡寫死作者不能選的規則）該被 AGENTS §1-10「既定值方便、不綁作者」在設計時擋下，實際由純淨審查抓到。S1 該被 §1-6（產品／特定 Module 的詞不進通用格式）擋下，DM-4 時我自己加的，也是純淨審查抓到。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
   - `1bac9ecaa`（批 1～4）：完整建置無警告（`_deps` 以外），`ctest -L "cpu|shader"` 288／288 通過。
   - `c6c5ef867`（審查修正＋批 5）：完整建置，`ctest -L "cpu|shader"` 289／289 通過（多的一個是 `timeline_model.module`）。
-  - 批 5 審查修正之後（本次提交）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過。
+  - `580cb8814`（批 5 審查修正）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過。
+  - 純淨審查修正之後（本次提交）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 timeline 22／22、world_timeline 20／20（`wtl-` 14、`tm-` 6）。model、audio 的檔案這一輪沒有改。
 - **突變**：
   - 各批相關的（新加的、find 在改動範圍的、殺它的測試被改的）：audio 3／3、model 15／15、timeline 20／20、world_timeline 18／18（`wtl-` 12、`tm-` 6，批 5 審查修正後重跑）。wrong_failure 三次（`wtl-runs-while-paused`、`tm-no-parent-chain`、`tm-clip-time-ignores-offset`）都是 expect 指到沒失敗的那一行；實際在前一行失敗，改指那一行後 killed。
   - **合併前的完整重跑**（D184，`c6c5ef867`，改動檔案上的全部既有突變）：model 36／36、audio 85／85、timeline 19／19、world_timeline 15／15；`config/modules.csv` 上的 6 條（authority、camera、entity_ids、orchestration、rollback、transform 各 1）5／6。沒殺的 `ei-not-default` 是 build_failed：`gyo2` 的 `net` 列預設帶上、又依賴 `entity_ids`，把 `entity_ids` 改成預設不帶時 configure 就失敗（`GyoUnitRegistry.cmake:192`）。本線沒動這兩列，這條突變在 `gyo2` 上已經過時，轉主會話。audio 的 `mutations-asan.json`、`mutations-tsan.json` 各 1 條要 sanitizer 建置，沒跑。
 - **Linux**：沒有跑（本線都是 `cpu` 測試，沒有 Linux 專屬的程式）。
-- **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success。批 5 審查修正之後的 head 要再跑一次。
+- **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success；`580cb8814` 是 run 47058372991；純淨審查修正之後的 head 另外 dispatch。
 - **沒驗的**：asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
 

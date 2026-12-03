@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "engine/math/scalar/Constants.hpp"
-#include "engine/model/Animation.hpp"
 #include "engine/timeline/Playhead.hpp"
 #include "engine/timeline/Sample.hpp"
 #include "engine/timeline/Timeline.hpp"
@@ -169,6 +168,8 @@ TEST_CASE("Timeline Validate refuses markers outside the duration, not finite or
     CHECK(CodeOf(Data(1.0F, {}, MarkersAt({1.5F}))) == TimelineCode::BadMarker);
     CHECK(CodeOf(Data(1.0F, {}, MarkersAt({-0.5F}))) == TimelineCode::BadMarker);
     CHECK(CodeOf(Data(1.0F, {}, MarkersAt({kNaN}))) == TimelineCode::BadMarker);
+    // No time passes in a timeline of duration 0: a marker would never be crossed.
+    CHECK(CodeOf(Data(0.0F, {}, MarkersAt({0.0F}))) == TimelineCode::BadMarker);
 }
 
 TEST_CASE("Timeline Validate reports the first broken rule, with the track and key in the detail") {
@@ -331,33 +332,36 @@ TEST_CASE("Timeline Advance on a loop goes round, crosses the end into the start
     const auto step = Timeline::Advance(playhead, timeline, 0.5F, out); // 0.75 to 1.25
     CHECK(First(out, step.crossed) == std::vector<std::uint32_t>{2, 0});
     CHECK_FALSE(step.finished);
+    CHECK(step.wrapped);
     CHECK(playhead.time == 0.25F);
+    const auto inside = Timeline::Advance(playhead, timeline, 0.25F, out);
+    CHECK_FALSE(inside.wrapped);
 }
 
-TEST_CASE("Timeline Advance crosses markers as the model Module's CrossedEvents does") {
-    // One rule for both (Math::CrossedInstants): the same instants, moves and wraps give the same answer.
+TEST_CASE("Timeline Advance crosses equal instants together and a whole loop once each, from where it starts") {
+    // Written out by hand (the rule is Math::CrossedInstants's, shared with the model Module's clip events).
     const std::vector<float> times{0.0F, 0.25F, 0.5F, 0.5F, 1.0F};
-    for (const Wrap wrap : {Wrap::Clamp, Wrap::Loop}) {
-        const auto timeline = Make(Data(1.0F, {}, MarkersAt(times), wrap));
-        for (const float start : {0.0F, 0.25F, 0.4F, 0.99F}) {
-            for (const float delta : {0.0F, 0.1F, 0.25F, 0.6F, 1.0F, 2.5F}) {
-                for (const float speed : {1.0F, -1.0F}) {
-                    CAPTURE(static_cast<int>(wrap));
-                    CAPTURE(start);
-                    CAPTURE(delta);
-                    CAPTURE(speed);
-                    Playhead playhead;
-                    playhead.time = start;
-                    playhead.speed = speed;
-                    std::vector<std::uint32_t> ours(times.size());
-                    std::vector<std::uint32_t> theirs(times.size());
-                    const auto step = Timeline::Advance(playhead, timeline, delta, ours);
-                    const std::size_t count =
-                        Model::CrossedEvents(times, start, start + delta * speed, 1.0F, wrap, theirs);
-                    CHECK(First(ours, step.crossed) == First(theirs, count));
-                }
-            }
-        }
+    std::vector<std::uint32_t> out(times.size());
+    {
+        const auto timeline = Make(Data(1.0F, {}, MarkersAt(times)));
+        Playhead playhead;
+        playhead.time = 0.25F;
+        auto step = Timeline::Advance(playhead, timeline, 0.25F, out); // [0.25, 0.5): the two on 0.5 wait
+        CHECK(First(out, step.crossed) == std::vector<std::uint32_t>{1});
+        step = Timeline::Advance(playhead, timeline, 0.1F, out);
+        CHECK(First(out, step.crossed) == std::vector<std::uint32_t>{2, 3});
+        playhead.speed = -1.0F;
+        step = Timeline::Advance(playhead, timeline, 0.6F, out); // (0, 0.6] reaching 0: back down to 0
+        CHECK(First(out, step.crossed) == std::vector<std::uint32_t>{3, 2, 1, 0});
+    }
+    {
+        const auto timeline = Make(Data(1.0F, {}, MarkersAt(times), Wrap::Loop));
+        Playhead playhead;
+        playhead.time = 0.4F;
+        const auto step = Timeline::Advance(playhead, timeline, 2.5F, out); // more than a whole loop
+        CHECK(First(out, step.crossed) == std::vector<std::uint32_t>{2, 3, 4, 0, 1});
+        CHECK(step.wrapped);
+        CHECK(playhead.time == doctest::Approx(0.9F));
     }
 }
 

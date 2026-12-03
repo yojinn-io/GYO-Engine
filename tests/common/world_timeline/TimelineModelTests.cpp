@@ -93,11 +93,11 @@ constexpr const char* kTimeline = R"({
   "schema": "gyo.timeline", "version": 1, "duration": 1.0,
   "tracks": [
     { "kind": "model.node", "binding": "cam",
-      "segments": [ { "start": 0.25, "end": 1.0, "asset": "test.rig", "clip": "Rig|Bend", "node": "Upper", "offset": 0.1 } ] },
+      "segments": [ { "start": 0.25, "end": 1.0, "asset": "test.rig", "clip": "Rig|Bend", "payload": "Upper", "offset": 0.1 } ] },
     { "kind": "model.node", "binding": "cam2",
-      "segments": [ { "start": 0.0, "end": 1.0, "asset": "test.rig", "clip": "NoSuchClip", "node": "Upper" } ] },
+      "segments": [ { "start": 0.0, "end": 1.0, "asset": "test.rig", "clip": "NoSuchClip", "payload": "Upper" } ] },
     { "kind": "model.node", "binding": "cam3",
-      "segments": [ { "start": 0.0, "end": 1.0, "asset": "test.broken", "clip": "Rig|Bend", "node": "Upper" } ] }
+      "segments": [ { "start": 0.0, "end": 1.0, "asset": "test.broken", "clip": "Rig|Bend", "payload": "Upper" } ] }
   ]
 })";
 
@@ -207,7 +207,7 @@ TEST_CASE("timeline_model: a model.node track writes the node's model-space pose
     const Md::ModelData* model = view->Get(w.ResourceMut<WA::AssetRequests>()->Load<Md::ModelData>(
         GYO::Engine::Asset::AssetId("test.rig")));
     REQUIRE(model != nullptr);
-    // The segment's node, not the binding's name ("cam"), is the node followed.
+    // The segment's payload names the node followed, not the binding's name ("cam").
     CheckPose(*w.Get<T::Transform>(2), Expected(*model, 0.1F + (time - 0.25F)));
 
     // A clip the model does not have and a model that failed to load: NoSource, on those tracks only.

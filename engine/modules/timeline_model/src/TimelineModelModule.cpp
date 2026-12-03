@@ -82,7 +82,7 @@ SystemResult FollowModelNodes(
     Kernel::Res<WorldAsset::AssetRequests> requests, Kernel::Local<FollowState> state) {
     players.ForEach([&](const Kernel::EntityId id, const WorldTimeline::TimelinePlayer& player,
                         Kernel::Mut<WorldTimeline::TimelineStatus> status) {
-        if (!status.Read().ready) return;
+        if (!status.Read().ready || !status.Read().moved) return;
         const Timeline::Timeline* timeline = WorldTimeline::TimelineOf(player, *assets);
         if (timeline == nullptr) return;
         const auto& tracks = timeline->Data().tracks;
@@ -110,7 +110,7 @@ SystemResult FollowModelNodes(
                 continue;
             }
             const std::optional<std::uint32_t> clip = model->FindClip(segment.clip);
-            const std::optional<std::uint32_t> node = model->FindNode(segment.node.empty() ? track.binding : segment.node);
+            const std::optional<std::uint32_t> node = model->FindNode(segment.payload.empty() ? track.binding : segment.payload);
             if (!clip || !node) {
                 issue(TimelineIssueCode::NoSource);
                 continue;

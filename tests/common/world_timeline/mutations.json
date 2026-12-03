@@ -38,8 +38,8 @@
     "cutscene-declaration 判定 world-timeline"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "        if (step.finished) out.finished.Send(TimelineFinished{id});\n        if (turned) {",
-   "replace": "        if (step.finished || player.playhead.finished) out.finished.Send(TimelineFinished{id});\n        if (turned) {",
+   "find": "            if (step.finished) out.finished.Send(TimelineFinished{id});\n            if (!restart && step.wrapped)",
+   "replace": "            if (step.finished || player.playhead.finished) out.finished.Send(TimelineFinished{id});\n            if (!restart && step.wrapped)",
    "target": "gyo_world_timeline_tests",
    "cases": "*markers and finished are sent once*",
    "expect": "\\[wtl-finished-once\\]"
@@ -64,8 +64,8 @@
     "timeline 第 4 節"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "        if (jumped) {\n            LeaveAll(id, status, TimelineSegmentCause::Jump, out);\n",
-   "replace": "        if (jumped) {\n",
+   "find": "            if (!restart && jumped) restart = TimelineSegmentCause::Jump;\n",
+   "replace": "",
    "target": "gyo_world_timeline_tests",
    "cases": "*a segment enters*",
    "expect": "segments\\.size\\(\\) == 5"
@@ -132,8 +132,8 @@
     "timeline 第 4 節"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "        if (player.jump) {",
-   "replace": "        if (false && player.jump) {",
+   "find": "    if (!player.jump) return false;",
+   "replace": "    if (true) return false;",
    "target": "gyo_world_timeline_tests",
    "cases": "*a seek and a skip*",
    "expect": "markers\\.size\\(\\) == 1"
@@ -145,8 +145,8 @@
     "timeline 第 4 節"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "        if (turned) {\n            LeaveAll(id, status, TimelineSegmentCause::Loop, out);\n",
-   "replace": "        if (false && turned) {\n            LeaveAll(id, status, TimelineSegmentCause::Loop, out);\n",
+   "find": "            if (!restart && step.wrapped) restart = TimelineSegmentCause::Loop;\n",
+   "replace": "",
    "target": "gyo_world_timeline_tests",
    "cases": "*a loop that goes round*",
    "expect": "\\[wtl-loop-restart\\]"
@@ -221,12 +221,12 @@
   },
   {
    "id": "tm-node-ignored",
-   "what": "The segment's node is ignored and the binding's name is looked up instead",
+   "what": "The segment's payload is ignored and the binding's name is looked up as the node",
    "guards": [
     "timeline 第 4.1 節"
    ],
    "file": "engine/modules/timeline_model/src/TimelineModelModule.cpp",
-   "find": "model->FindNode(segment.node.empty() ? track.binding : segment.node)",
+   "find": "model->FindNode(segment.payload.empty() ? track.binding : segment.payload)",
    "replace": "model->FindNode(track.binding)",
    "target": "gyo_timeline_model_tests",
    "cases": "timeline_model:*",
@@ -245,6 +245,32 @@
    "target": "gyo_timeline_model_tests",
    "cases": "timeline_model:*",
    "expect": "issues\\.size\\(\\) == 2"
+  },
+  {
+   "id": "wtl-writes-while-still",
+   "what": "The kinds write on every frame, so a finished timeline keeps writing its last values over the author's",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/include/engine/world_timeline/WorldTimelineModule.hpp",
+   "find": "        if (!status.Read().ready || !status.Read().moved) return;",
+   "replace": "        if (!status.Read().ready) return;",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*a finished or paused player writes nothing*",
+   "expect": "\\[wtl-idle-no-write\\]"
+  },
+  {
+   "id": "wtl-direct-write-not-jump",
+   "what": "A time the author wrote is not treated as a jump: the segments playing do not start over from the new clip time",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "            const bool jumped = ApplyJump(id, player, *timeline, crossed, out) || wrote;",
+   "replace": "            const bool jumped = ApplyJump(id, player, *timeline, crossed, out) || (wrote && false);",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*writing playhead.time directly*",
+   "expect": "segments\\.size\\(\\) == 3"
   }
  ]
 }
