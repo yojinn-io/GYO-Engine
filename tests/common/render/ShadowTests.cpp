@@ -55,6 +55,11 @@ R::ExtractedLight Sun(const std::uint64_t entity = 4, const bool shadows = true)
     return R::ExtractLight(entity, M::MakeRotationX(std::numbers::pi_v<float> / 2.0F), light, 1);
 }
 
+// A directional light's cascades for a camera (its space and its shadow's config).
+std::vector<R::ShadowCascade> CascadesOf(const R::ExtractedCamera& camera, const R::ExtractedLight& light, const std::uint32_t mapSize = 2048) {
+    return R::CascadesFor(camera, R::LightFromWorld(light), light.shadow->cascades, mapSize);
+}
+
 // The view-space corners of a camera's frustum slice from near to far (as CascadesFor takes them), in world space.
 std::array<M::Vec3, 8> SliceCorners(const R::ExtractedCamera& camera, const float nearBound, const float farBound) {
     const M::Matrix4 viewFromClip = *M::Inverse(camera.computed.clipFromView);
@@ -99,7 +104,7 @@ TEST_CASE("render: the shadows' defaults are Bevy's") {
 }
 
 TEST_CASE("render: CascadeShadowConfigOf cuts Bevy's exponential bounds; its builder's errors are Programmer Errors") {
-    const R::CascadeShadowConfig config = R::CascadeShadowConfigOf();
+    const R::CascadeShadowConfig config;
     REQUIRE_MESSAGE(config.bounds.size() == 4, "[sh-config-count] four cascades by default");
     CHECK_MESSAGE((Near(config.bounds[0], 10.0F) && Near(config.bounds[1], 24.66F) && Near(config.bounds[2], 60.82F) && Near(config.bounds[3], 150.0F)),
                   "[sh-config-bounds] 10 * 15^(i / 3)");
@@ -192,10 +197,10 @@ TEST_CASE("pipeline3d: each cascade's box holds its slice of the camera's frustu
     for (const bool orthographic : {false, true}) {
         const R::ExtractedCamera camera = Camera3d({1.0F, 2.0F, -3.0F}, orthographic);
         const R::ExtractedLight sun = Sun();
-        const std::vector<R::ShadowCascade> cascades = R::CascadesFor(camera, sun, 2048);
+        const std::vector<R::ShadowCascade> cascades = CascadesOf(camera, sun);
         const M::Matrix4 lightFromWorld = R::LightFromWorld(sun);
         REQUIRE_MESSAGE(cascades.size() == 4, "[sh-cascade-count] one cascade per bound");
-        const R::CascadeShadowConfig& config = sun.cascades;
+        const R::CascadeShadowConfig& config = sun.shadow->cascades;
         bool contains = true;
         bool bounds = true;
         bool whole = true;
@@ -222,7 +227,7 @@ TEST_CASE("pipeline3d: each cascade's box holds its slice of the camera's frustu
     // the bound before: 8, 19.73, 48.66), the camera standing at z -3.
     R::DirectionalLight ahead;
     ahead.shadowMapsEnabled = true;
-    const std::vector<R::ShadowCascade> along = R::CascadesFor(Camera3d({0.0F, 0.0F, -3.0F}), R::ExtractLight(6, M::Matrix4{}, ahead, 1), 2048);
+    const std::vector<R::ShadowCascade> along = CascadesOf(Camera3d({0.0F, 0.0F, -3.0F}), R::ExtractLight(6, M::Matrix4{}, ahead, 1));
     REQUIRE(along.size() == 4);
     CHECK_MESSAGE((Near(along[0].box.minimum.z, -2.9F) && Near(along[1].box.minimum.z, 5.0F) && Near(along[2].box.minimum.z, 16.73F) &&
                    Near(along[3].box.minimum.z, 45.66F)),
@@ -232,10 +237,10 @@ TEST_CASE("pipeline3d: each cascade's box holds its slice of the camera's frustu
 TEST_CASE("pipeline3d: a cascade's box stands on whole texels: moved by one texel with the camera; its clip depth 0 at the near face") {
     const R::ExtractedLight sun = Sun();
     // Off the origin by a part of a texel, so the frustum's own centre is not on a whole texel.
-    const R::ShadowCascade a = R::CascadesFor(Camera3d({0.37F, 0.0F, 0.0F}), sun, 2048).front();
+    const R::ShadowCascade a = CascadesOf(Camera3d({0.37F, 0.0F, 0.0F}), sun).front();
     const float texel = a.view.texelSize;
     CHECK_MESSAGE(Near(a.box.minimum.x / texel, std::round(a.box.minimum.x / texel), 1e-4F), "[sh-texel-snap] its corner a whole number of texels");
-    const R::ShadowCascade b = R::CascadesFor(Camera3d({0.37F + texel * 3.0F, 0.0F, 0.0F}), sun, 2048).front();
+    const R::ShadowCascade b = CascadesOf(Camera3d({0.37F + texel * 3.0F, 0.0F, 0.0F}), sun).front();
     CHECK_MESSAGE(Near(b.box.minimum.x - a.box.minimum.x, texel * 3.0F, 1e-3F), "[sh-texel-step] three texels with the camera, no less, no more");
     // The near face's centre in the world: depth 0, the box's middle at clip 0.
     const M::Vec3 lightCentre{(a.box.minimum.x + a.box.maximum.x) * 0.5F, (a.box.minimum.y + a.box.maximum.y) * 0.5F, a.box.minimum.z};
@@ -248,18 +253,20 @@ TEST_CASE("pipeline3d: a cascade's box stands on whole texels: moved by one texe
     R::DirectionalLight slanted;
     slanted.shadowMapsEnabled = true;
     const R::ExtractedLight other = R::ExtractLight(5, M::MakeRotationY(0.5F), slanted, 1);
-    const R::ShadowCascade c = R::CascadesFor(Camera3d({0.0F, 0.0F, 0.0F}), other, 2048).front();
+    const R::ShadowCascade c = CascadesOf(Camera3d({0.0F, 0.0F, 0.0F}), other).front();
     CHECK_MESSAGE((!Near(R::LightFromWorld(other).values[2], R::LightFromWorld(sun).values[2]) && !Near(c.box.minimum.x, a.box.minimum.x)),
                   "[sh-light-turns] the light's space and the box turn with the light");
 }
 
 TEST_CASE("pipeline3d: what casts into a cascade: casters of the light's layers; opaque; meeting the box without its near face") {
     const R::ExtractedCamera camera = Camera3d({0.0F, 0.0F, 0.0F});
-    const R::ShadowCascade cascade = R::CascadesFor(camera, Sun(), 2048).front();
+    const R::ShadowCascade cascade = CascadesOf(camera, Sun()).front();
     const M::Matrix4 lightFromWorld = R::LightFromWorld(Sun());
+    // Whether the item casts into the first cascade: a caster of the light (CastersFor) that reaches it.
     const auto casts = [&](const R::Extracted3dItem& item, const std::uint32_t layers) {
         const R::Extracted3dItem one[] = {item};
-        return R::CastsInto(item, layers, R::LightSpaceBounds(one, lightFromWorld)[0], cascade);
+        const std::vector<R::ShadowCaster> casters = R::CastersFor(one, layers, lightFromWorld);
+        return !casters.empty() && R::Reaches(casters.front(), cascade);
     };
     // In light space the light looks down world -Y: light z is -world y. The first cascade covers the camera's first
     // ten metres along +Z.
@@ -281,11 +288,11 @@ TEST_CASE("pipeline3d: what casts into a cascade: casters of the light's layers;
 }
 
 TEST_CASE("pipeline3d: a cascade's pass: its layer; cleared; the cascade's view; casters of one mesh one draw") {
-    const R::ShadowCascade cascade = R::CascadesFor(Camera3d({0.0F, 0.0F, 0.0F}), Sun(), 2048).front();
+    const R::ShadowCascade cascade = CascadesOf(Camera3d({0.0F, 0.0F, 0.0F}), Sun()).front();
     R::Extracted3dItem notCaster = Item(3, {0.0F, -1.0F, 2.0F});
     notCaster.castsShadows = false;
     const std::vector<R::Extracted3dItem> items{Item(1, {0.0F, -1.0F, 5.0F}), Item(2, {1.0F, -1.0F, 5.0F}), notCaster, Item(4, {0.0F, -1.0F, 3.0F}, 8)};
-    const R::PassDepth pass = R::ShadowPassFor(items, R::LightSpaceBounds(items, R::LightFromWorld(Sun())), 1, cascade, R::TextureId{42}, 3);
+    const R::PassDepth pass = R::ShadowPassFor(items, R::CastersFor(items, 1, R::LightFromWorld(Sun())), cascade, R::TextureId{42}, 3);
     CHECK_MESSAGE((pass.target == R::TextureId{42} && pass.layer == 3 && pass.clearDepth && pass.clipFromWorld.values[0] == cascade.view.clipFromWorld.values[0]),
                   "[sh-pass] on its layer, cleared, the cascade's clip from world");
     REQUIRE_MESSAGE(pass.draws.size() == 2, "[sh-pass-draws] one draw per mesh");
@@ -331,10 +338,10 @@ TEST_CASE("pipeline3d: a camera's shadowed lights take layers in turn; the view 
     CHECK_MESSAGE(maps.directional == first, "[sh-array-kept] kept while the need is the same");
     maps.cameras = {R::CameraShadows{{}, 4}};
     R::EnsureShadowArray(maps, textures, 1024);
-    CHECK_MESSAGE((maps.directional == first && maps.layers == 8), "[sh-array-fewer] fewer layers keep it");
+    CHECK_MESSAGE((maps.directional == first && maps.arrayLayers == 8), "[sh-array-fewer] fewer layers keep it");
     maps.cameras = {R::CameraShadows{{}, 12}};
     R::EnsureShadowArray(maps, textures, 1024);
-    CHECK_MESSAGE((maps.directional && *maps.directional != first && textures.FindTarget(first) == nullptr && maps.layers == 12),
+    CHECK_MESSAGE((maps.directional && *maps.directional != first && textures.FindTarget(first) == nullptr && maps.arrayLayers == 12),
                   "[sh-array-again] made again for more layers");
     const R::TextureId twelve = *maps.directional;
     R::EnsureShadowArray(maps, textures, 512);

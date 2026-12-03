@@ -1663,6 +1663,19 @@ TEST_CASE("Aabb queries") {
     CHECK_FALSE(IsFinite(Aabb{{}, {0.0F, kNaN, 0.0F}}));
 }
 
+TEST_CASE("aabb BoundsOf and TransformBox") {
+    const std::array<Vec3, 3> points{Vec3{1.0F, -2.0F, 3.0F}, Vec3{-1.0F, 4.0F, 0.0F}, Vec3{0.0F, 0.0F, 5.0F}};
+    const Aabb bounds = BoundsOf(points);
+    CHECK((bounds.minimum.x == -1.0F && bounds.minimum.y == -2.0F && bounds.minimum.z == 0.0F && bounds.maximum.x == 1.0F &&
+           bounds.maximum.y == 4.0F && bounds.maximum.z == 5.0F));
+    const Aabb unit{Vec3{0.0F, 0.0F, 0.0F}, Vec3{2.0F, 1.0F, 1.0F}};
+    // A quarter turn about Y (-pi/2: +X to +Z, +Z to -X): the box 2 long along X becomes 2 long along Z, its 1 along Z
+    // 1 along -X; then moved by (10, 0, 0).
+    const Aabb turned = TransformBox(Multiply(MakeTranslation(Vec3{10.0F, 0.0F, 0.0F}), MakeRotationY(-1.5707963F)), unit);
+    CHECK((std::fabs(turned.minimum.x - 9.0F) < 1e-5F && std::fabs(turned.maximum.x - 10.0F) < 1e-5F && std::fabs(turned.maximum.z - 2.0F) < 1e-5F &&
+           std::fabs(turned.minimum.z) < 1e-5F && std::fabs(turned.maximum.y - 1.0F) < 1e-5F));
+}
+
 TEST_CASE("Aabbd and ToAabbd") {
     const Aabb box{{-1.5F, 0.1F, 2.0F}, {3.0F, 4.0F, 1.0e19F}};
     const Aabbd wide = ToAabbd(box);

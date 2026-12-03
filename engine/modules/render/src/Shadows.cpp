@@ -49,15 +49,14 @@ Math::Matrix4 LightFromWorld(const ExtractedLight& light) noexcept {
 }
 
 
-std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const ExtractedLight& light, const std::uint32_t mapSize) {
+std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Math::Matrix4& lightFromWorld, const CascadeShadowConfig& config,
+                                       const std::uint32_t mapSize) {
     std::vector<ShadowCascade> out;
     if (!camera.computed.valid || !camera.view.valid || mapSize == 0) return out;
     const std::optional<Math::Matrix4> viewFromClip = Math::Inverse(camera.computed.clipFromView);
     const std::optional<Math::Matrix4> worldFromView = Math::Inverse(camera.view.viewFromWorld);
     if (!viewFromClip || !worldFromView) return out;
-    const Math::Matrix4 lightFromWorld = LightFromWorld(light);
     const Math::Matrix4 lightFromView = Math::Multiply(lightFromWorld, *worldFromView);
-    const CascadeShadowConfig& config = light.cascades;
     const std::size_t count = std::min<std::size_t>(config.bounds.size(), ShaderAbi::kMaxCascadesPerLight);
     const float overlapFactor = 1.0F - config.overlapProportion;
     for (std::size_t i = 0; i < count; ++i) {
@@ -71,9 +70,9 @@ std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Extr
         std::copy(farCorners->begin(), farCorners->end(), corners.begin() + 4);
 
         // calculate_cascade (cascade.rs:264-336).
-        const Math::Vec3 firstCorner = Math::TransformPoint(lightFromView, corners[0]);
-        Math::Aabb slice{firstCorner, firstCorner};
-        for (const Math::Vec3 corner : corners) slice = Math::Expand(slice, Math::TransformPoint(lightFromView, corner));
+        std::array<Math::Vec3, 8> lightCorners{};
+        for (std::size_t k = 0; k < corners.size(); ++k) lightCorners[k] = Math::TransformPoint(lightFromView, corners[k]);
+        const Math::Aabb slice = Math::BoundsOf(lightCorners);
         const Math::Vec3 lo = slice.minimum;
         const Math::Vec3 hi = slice.maximum;
         // The greater of the body and far-face diagonals, from the view-space corners, rounded up to a whole number:
@@ -99,29 +98,28 @@ std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Extr
     return out;
 }
 
-std::vector<std::optional<Math::Aabb>> LightSpaceBounds(const std::span<const Extracted3dItem> items, const Math::Matrix4& lightFromWorld) {
-    std::vector<std::optional<Math::Aabb>> out;
-    out.reserve(items.size());
-    for (const Extracted3dItem& item : items) {
-        out.push_back(item.worldBounds ? std::optional<Math::Aabb>{Math::Transformed(*item.worldBounds, lightFromWorld)} : std::nullopt);
+std::vector<ShadowCaster> CastersFor(const std::span<const Extracted3dItem> items, const std::uint32_t renderLayers, const Math::Matrix4& lightFromWorld) {
+    std::vector<ShadowCaster> out;
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        const Extracted3dItem& item = items[i];
+        if (!item.castsShadows || item.blend != BlendMode::Opaque || (item.layers & renderLayers) == 0) continue;
+        if (item.mesh == MeshId{} && item.indices.empty()) continue;
+        out.push_back(ShadowCaster{i, item.worldBounds ? std::optional<Math::Aabb>{Math::TransformBox(lightFromWorld, *item.worldBounds)} : std::nullopt});
     }
     return out;
 }
 
-bool CastsInto(const Extracted3dItem& item, const std::uint32_t renderLayers, const std::optional<Math::Aabb>& lightBounds,
-               const ShadowCascade& cascade) noexcept {
-    if (!item.castsShadows || item.blend != BlendMode::Opaque || (item.layers & renderLayers) == 0) return false;
-    if (item.mesh == MeshId{} && item.indices.empty()) return false;
-    if (!lightBounds) return true;
-    const Math::Aabb& b = *lightBounds;
+bool Reaches(const ShadowCaster& caster, const ShadowCascade& cascade) noexcept {
+    if (!caster.lightBounds) return true;
+    const Math::Aabb& b = *caster.lightBounds;
     const Math::Aabb& c = cascade.box;
+    // Every face of the box but the near one (z minimum): what is nearer the light still casts.
     return b.maximum.x >= c.minimum.x && b.minimum.x <= c.maximum.x && b.maximum.y >= c.minimum.y && b.minimum.y <= c.maximum.y &&
            b.minimum.z <= c.maximum.z;
 }
 
-PassDepth ShadowPassFor(const std::span<const Extracted3dItem> items, const std::span<const std::optional<Math::Aabb>> lightBounds,
-                        const std::uint32_t renderLayers, const ShadowCascade& cascade, const TextureId target, const std::uint32_t layer) {
-    GYO_ASSERT(lightBounds.size() == items.size() && "an item's light-space bounds for each item");
+PassDepth ShadowPassFor(const std::span<const Extracted3dItem> items, const std::span<const ShadowCaster> casters, const ShadowCascade& cascade,
+                        const TextureId target, const std::uint32_t layer) {
     PassDepth pass;
     pass.target = target;
     pass.layer = layer;
@@ -131,9 +129,10 @@ PassDepth ShadowPassFor(const std::span<const Extracted3dItem> items, const std:
     // item comes; an item with geometry of its own alone.
     std::map<std::pair<std::uint32_t, CullMode>, std::size_t> bins;
     std::vector<std::vector<std::size_t>> batches;
-    for (std::size_t i = 0; i < items.size(); ++i) {
+    for (const ShadowCaster& caster : casters) {
+        if (!Reaches(caster, cascade)) continue;
+        const std::size_t i = caster.item;
         const Extracted3dItem& item = items[i];
-        if (!CastsInto(item, renderLayers, lightBounds[i], cascade)) continue;
         if (item.mesh == MeshId{}) {
             batches.push_back({i});
             continue;
@@ -170,20 +169,21 @@ CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& 
     const std::vector<const ExtractedLight*> directional = DirectionalLightsFor(camera, lights);
     for (std::size_t i = 0; i < directional.size(); ++i) {
         const ExtractedLight& light = *directional[i];
-        if (!light.shadowMapsEnabled) continue;
-        std::vector<ShadowCascade> cascades = CascadesFor(camera, light, lights.shadowMapSize);
+        if (!light.shadow) continue;
+        const Math::Matrix4 lightFromWorld = LightFromWorld(light);
+        std::vector<ShadowCascade> cascades = CascadesFor(camera, lightFromWorld, light.shadow->cascades, lights.shadowMapSize);
         if (cascades.empty()) continue;
-        const auto layers = static_cast<std::uint32_t>(cascades.size());
+        const auto cascadeLayers = static_cast<std::uint32_t>(cascades.size());
         CameraShadows::Light planned;
         planned.directional = i;
         planned.renderLayers = light.layers;
-        planned.lightFromWorld = LightFromWorld(light);
+        planned.lightFromWorld = lightFromWorld;
         planned.cascades = std::move(cascades);
         planned.firstLayer = out.arrayLayers;
-        planned.depthBias = light.shadowDepthBias;
-        planned.normalBias = light.shadowNormalBias * std::numbers::sqrt2_v<float>;
-        planned.overlapProportion = light.cascades.overlapProportion;
-        out.arrayLayers += layers;
+        planned.depthBias = light.shadow->depthBias;
+        planned.normalBias = light.shadow->normalBias * std::numbers::sqrt2_v<float>;
+        planned.overlapProportion = light.shadow->cascades.overlapProportion;
+        out.arrayLayers += cascadeLayers;
         out.lights.push_back(std::move(planned));
     }
     return out;
@@ -205,23 +205,23 @@ void ApplyShadows(ViewLighting& lighting, const CameraShadows& shadows, const Te
 }
 
 void EnsureShadowArray(ShadowMaps& maps, RenderTextures& textures, const std::uint32_t size) {
-    std::uint32_t layers = 0;
-    for (const CameraShadows& camera : maps.cameras) layers = std::max(layers, camera.arrayLayers);
-    if (maps.directional && (layers == 0 || layers > maps.layers || size != maps.size)) {
+    std::uint32_t needed = 0;
+    for (const CameraShadows& camera : maps.cameras) needed = std::max(needed, camera.arrayLayers);
+    if (maps.directional && (needed == 0 || needed > maps.arrayLayers || size != maps.size)) {
         textures.Release(*maps.directional);
         maps.directional.reset();
-        maps.layers = 0;
+        maps.arrayLayers = 0;
         maps.size = 0;
     }
-    if (layers > 0 && !maps.directional) {
+    if (needed > 0 && !maps.directional) {
         RenderTargetDesc desc;
         desc.size = TargetSize{size, size};
         desc.format = RenderTargetFormat::Depth;
         desc.filter = TextureFilter::Nearest;
         desc.shape = TargetShape::Array;
-        desc.layers = layers;
+        desc.layers = needed;
         maps.directional = textures.CreateTarget(desc);
-        maps.layers = layers;
+        maps.arrayLayers = needed;
         maps.size = size;
     }
 }

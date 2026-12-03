@@ -8,6 +8,11 @@
 // (ViewTextures.hlsli, then Shadows.hlsli, before this) has its lights shadowed and its ambient light occluded by
 // them (C declaration 2.3 point 7): it sets the surface's shadow inputs (PbrSurface) after PbrSurfaceOf.
 
+#ifdef GYO_SAMPLES_VIEW_TEXTURES
+// The view's textures' lighting (ViewTextures.hlsli and Lighting.hlsli come first).
+#include "Shadows.hlsli"
+#endif
+
 static const float kPbrPi = 3.14159265358979323846f;
 // No real material reflects less than 2% at normal incidence: F0 below it fades the Fresnel term (and the ambient
 // specular) out, Filament's pre-baked specular occlusion (pbr_lighting.wesl:318-323, pbr_ambient.wesl:21-24).
@@ -192,13 +197,11 @@ float3 PbrLight(PbrSurface s, float occlusion)
     }
 #ifdef GYO_SAMPLES_VIEW_TEXTURES
     // The point lights' shadows (C2 shadows each light apart; until then one fallback read for them all).
-    pointLight *= PointShadow();
-#endif
-    light += pointLight;
-#ifdef GYO_SAMPLES_VIEW_TEXTURES
+    light += pointLight * PointShadow();
     const float3 environment = ViewEnvironmentDiffuse(s.N) * s.diffuseColor + ViewEnvironmentSpecular(reflect(-s.V, s.N)) * PbrEnvBrdfApprox(s.F0, s.Fab);
     return light + PbrAmbient(s, view.ambient.rgb, occlusion * ViewAmbientOcclusion(s.pixel)) + environment;
 #else
+    light += pointLight;
     return light + PbrAmbient(s, view.ambient.rgb, occlusion);
 #endif
 }

@@ -149,6 +149,9 @@ public:
     [[nodiscard]] std::size_t LoadedShaderCount() const noexcept;
     // The graphics pipelines the device keeps now (2D, 3D and full-screen; a loaded shader's go with it).
     [[nodiscard]] std::size_t PipelineCount() const noexcept;
+    // Why the device has no fallbacks for the view's textures (render's ShaderAbi.hpp, kViewTextures); empty when it
+    // has them. Without them a lit draw that samples the view's textures is skipped and counted.
+    [[nodiscard]] const std::string& ViewTexturesRefused() const noexcept;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const noexcept;
     // The last frame Submit or Capture recorded: each pass in a debug group named PassLabel, its CPU time

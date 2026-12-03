@@ -120,7 +120,7 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
         item.cull = material.cull;
         item.castsShadows = notCasters.Get(id) == nullptr;
         item.receivesShadows = notReceivers.Get(id) == nullptr;
-        if (const Render::Aabb* box = bounds.Get(id)) item.worldBounds = Math::Transformed(box->local, g->matrix);
+        if (const Render::Aabb* box = bounds.Get(id)) item.worldBounds = Math::TransformBox(g->matrix, box->local);
         const std::vector<Math::Matrix4> nodes = NodesOf(*model, poses.Get(id));
         item.world = Render::PlaceMesh(g->matrix, mesh, nodes);
         if (mesh.skin != Model::kNoSkin && mesh.skin < model->skins.size()) {
@@ -197,12 +197,13 @@ SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Ke
     shadow.cameras.clear();
     for (const Render::ExtractedCamera& camera : cameras->cameras) shadow.cameras.push_back(Render::PlanShadows(camera, *lights));
     Render::EnsureShadowArray(shadow, textures.Get(), lights->shadowMapSize);
-    for (std::size_t i = 0; i < shadow.cameras.size() && i < slots.byCamera.size() && shadow.directional; ++i) {
+    if (!shadow.directional) return {};
+    for (std::size_t i = 0; i < shadow.cameras.size() && i < slots.byCamera.size(); ++i) {
         for (const Render::CameraShadows::Light& light : shadow.cameras[i].lights) {
-            const std::vector<std::optional<Math::Aabb>> bounds = Render::LightSpaceBounds(items->items, light.lightFromWorld);
+            const std::vector<Render::ShadowCaster> casters = Render::CastersFor(items->items, light.renderLayers, light.lightFromWorld);
             for (std::uint32_t c = 0; c < light.cascades.size(); ++c) {
                 slots.byCamera[i][Render::CameraPhase::Prepass].push_back(
-                    Render::ShadowPassFor(items->items, bounds, light.renderLayers, light.cascades[c], *shadow.directional, light.firstLayer + c));
+                    Render::ShadowPassFor(items->items, casters, light.cascades[c], *shadow.directional, light.firstLayer + c));
             }
         }
     }
@@ -276,7 +277,6 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     queueMount.stage = options.stage;
     queue.mounts.push_back(std::move(queueMount));
     r.AddSystem<&Queue3dPasses>(std::move(queue));
-
 
     setup.Prepare([bytes = options.meshBytesPerFrame, status](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         PutIfAbsent<Render::Extracted3dItems>(world);

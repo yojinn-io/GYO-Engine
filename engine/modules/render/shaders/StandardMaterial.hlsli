@@ -10,7 +10,6 @@
 #include "Color.hlsli"
 #include "ViewTextures.hlsli"
 #include "Lighting.hlsli"
-#include "Shadows.hlsli"
 #include "Pbr.hlsli"
 #include "StandardMaterialParameters.hlsli"
 

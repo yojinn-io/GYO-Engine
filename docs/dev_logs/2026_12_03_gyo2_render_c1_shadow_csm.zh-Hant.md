@@ -54,3 +54,5 @@ Owner：渲染 C 段的任務卡。分支 `claude/gyo2-render-c-f1beec`（從 `g
 - 修完後：容器的警告檢查 New 0；`cpu|shader` 只剩 `build.ci`（容器沒有 `.git`）；`gpu` 16/16。
 - D184 的完整突變（head `998a2b40b`）：render 的 11 個目錄 284/284 killed（`shader_asset` 第一次因容器的 shader 工具位置不同在基準檢查停下，補連結後 20/20）。
 - 審查修正後重跑的突變（改動行上的與殺它的測試被改的）：`shadow_mutations.json` 15/15、`vs-world-box-local` 1/1（find 跟著 `WorldBox` 改呼叫 `Math::Transformed` 改字）、`lighting_mutations.json` 31/31，全 killed；`sh-view-textures-partial`、`sh-copy-layer` 的 find 跟著程式改字，意思不變。
+- 純粹再審（Fable／high，範圍 `998a2b40b..b24aa4113`，1 blocker、9 should、14 nit）：處理寫在宣告第 2.11 節。B1（setup 拆成兩個 command buffer 後，transfer buffer 以 `cycle=false` 重寫可能讓白貼圖讀到 0）以 SDL 原始碼確認成立，改成 cycle；時序競態，沒有寫成測試。修完後容器的警告檢查 New 0、`cpu|shader` 只剩 `build.ci`、`gpu` 16/16。
+- 再審修正後重跑的突變：`shadow_mutations.json` 15/15、`vs-world-box-local` 1/1，全 killed（`sh-normal-bias-sqrt2`、`vs-world-box-local` 的 find 跟著程式改字）。

@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <numbers>
+#include <optional>
 #include <vector>
 
 #include "engine/kernel/Hash.hpp"
@@ -68,8 +69,9 @@ struct CascadeShadowConfig final {
 };
 
 // The config a builder cuts (Bevy's build): CascadeBoundsOf's bounds, its overlap and minimum distance. An overlap
-// outside [0, 1) is a Programmer Error (Bevy's assertion), as CascadeBoundsOf's are.
-[[nodiscard]] CascadeShadowConfig CascadeShadowConfigOf(const CascadeShadowConfigBuilder& builder = {});
+// outside [0, 1) is a Programmer Error (Bevy's assertion), as CascadeBoundsOf's are. The default builder's is
+// CascadeShadowConfig{}.
+[[nodiscard]] CascadeShadowConfig CascadeShadowConfigOf(const CascadeShadowConfigBuilder& builder);
 
 // The source World's Resource: the size in texels of each layer of the directional lights' shadow array (Bevy's
 // DirectionalLightShadowMap, directional_light.rs:193-214, default 2048). A size that is not a power of two is taken
@@ -144,6 +146,14 @@ inline void HashValue(Kernel::Hasher&, const SpotLight&) {}
 inline void HashValue(Kernel::Hasher&, const GlobalAmbientLight&) {}
 inline void HashValue(Kernel::Hasher&, const AmbientLight&) {}
 
+// A directional light's shadow as the render World extracts it: its biases (DirectionalLight's) and its cascades'
+// config (its entity's CascadeShadowConfig, or the default).
+struct ExtractedShadow final {
+    float depthBias = 0.0F;
+    float normalBias = 0.0F;
+    CascadeShadowConfig cascades;
+};
+
 enum class LightKind : std::uint8_t {
     Directional = 1,
     Point,
@@ -169,11 +179,8 @@ struct ExtractedLight final {
     // direction (Bevy takes the light's rotation alone, cascade.rs:221-231).
     Math::Vec3 right{1.0F, 0.0F, 0.0F};
     Math::Vec3 up{0.0F, 1.0F, 0.0F};
-    // A directional light's shadow: whether it casts one, its biases and its cascades' config.
-    bool shadowMapsEnabled = false;
-    float shadowDepthBias = 0.0F;
-    float shadowNormalBias = 0.0F;
-    CascadeShadowConfig cascades;
+    // A directional light's shadow when its shadow maps are enabled (nullopt: none; every other light).
+    std::optional<ExtractedShadow> shadow;
 };
 
 // A 3D camera's own ambient light (AmbientLight), linear, times its brightness.

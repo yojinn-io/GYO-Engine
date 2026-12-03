@@ -1,13 +1,10 @@
 #include "engine/visibility/Visibility.hpp"
 
-#include <algorithm>
-#include <array>
-
 #include "engine/math/geometry/Frustum.hpp"
 
 namespace GYO::Engine::Visibility {
 
-Math::Aabb WorldBox(const Math::Aabb& local, const Math::Matrix4& world) noexcept { return Math::Transformed(local, world); }
+Math::Aabb WorldBox(const Math::Aabb& local, const Math::Matrix4& world) noexcept { return Math::TransformBox(world, local); }
 
 bool InRange(const Render::VisibilityRange& range, const float distance) noexcept {
     return distance >= range.startMargin.start && distance < range.endMargin.end;

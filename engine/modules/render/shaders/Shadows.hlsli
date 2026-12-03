@@ -87,7 +87,7 @@ float DirectionalCascadeShadow(GpuView view, uint i, uint c, float3 position, fl
 // view depth is short of, blended in the overlap with the next; past the last cascade, or no shadow, lit.
 float DirectionalShadow(GpuView view, uint i, float3 position, float3 normal)
 {
-    if (view.directional[i].shadow.x < 0)
+    if (view.directional[i].shadow.x == GYO_NO_SHADOW_LAYER)
     {
         return 1.0f;
     }
@@ -119,9 +119,12 @@ float DirectionalShadow(GpuView view, uint i, float3 position, float3 normal)
 // The point lights' shadow while none is drawn (C2 replaces it with each light's own, from its layer and depth): the
 // reference is the near plane, which no stored depth is nearer than, so it is lit. One read keeps slot 1 declared
 // (the ABI's five, ViewTextures.hlsli).
+static const float3 kNoPointShadowDirection = float3(0.0f, 0.0f, 1.0f);
+static const float kNoPointShadowCube = 0.0f;
+static const float kNearPlaneDepth = 0.0f;
 float PointShadow()
 {
-    return viewPointShadows.SampleCmpLevelZero(viewPointShadowsSampler, float4(0.0f, 0.0f, 1.0f, 0.0f), 0.0f);
+    return viewPointShadows.SampleCmpLevelZero(viewPointShadowsSampler, float4(kNoPointShadowDirection, kNoPointShadowCube), kNearPlaneDepth);
 }
 
 // The ambient occlusion at a pixel of the view's target (C4; the fallback, one white texel, occludes nothing).

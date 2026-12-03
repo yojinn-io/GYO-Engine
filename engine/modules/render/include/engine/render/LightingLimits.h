@@ -12,6 +12,8 @@
 /* ShadowFilteringMethod's values (Lights.hpp; Bevy's bevy_light/src/lib.rs:291-318, Temporal not yet: RC-C1-1). */
 #define GYO_SHADOW_FILTER_HARDWARE_2X2 1
 #define GYO_SHADOW_FILTER_GAUSSIAN 2
+/* GpuDirectionalLight::shadow.x of a light with no shadow (ShaderAbi.hpp, Lighting.hlsli). */
+#define GYO_NO_SHADOW_LAYER (-1)
 /* Instance3D::flags (RenderCommands.hpp): bit 0, the mesh receives no shadow (NotShadowReceiver). */
 #define GYO_INSTANCE_NOT_SHADOW_RECEIVER 1u
 /* The view's textures a lit material samples after its own (ShaderAbi.hpp's kViewTextures): the directional and spot

@@ -131,8 +131,8 @@
     "判定 L2"
    ],
    "file": "engine/modules/render/src/Shadows.cpp",
-   "find": "light.shadowNormalBias * std::numbers::sqrt2_v<float>",
-   "replace": "light.shadowNormalBias",
+   "find": "light.shadow->normalBias * std::numbers::sqrt2_v<float>",
+   "replace": "light.shadow->normalBias",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a camera's shadowed lights take layers in turn; the view gets them; the array follows the need",
    "expect": "\\[sh\\-apply\\-bias\\]"

@@ -101,10 +101,9 @@ ExtractedLight ExtractLight(const std::uint64_t entity, const Math::Matrix4& wor
     }
     out.right = r;
     out.up = Math::Cross(out.direction, r);
-    out.shadowMapsEnabled = light.shadowMapsEnabled;
-    out.shadowDepthBias = light.shadowDepthBias;
-    out.shadowNormalBias = light.shadowNormalBias;
-    out.cascades = config != nullptr ? *config : CascadeShadowConfig{};
+    if (light.shadowMapsEnabled) {
+        out.shadow = ExtractedShadow{light.shadowDepthBias, light.shadowNormalBias, config != nullptr ? *config : CascadeShadowConfig{}};
+    }
     return out;
 }
 

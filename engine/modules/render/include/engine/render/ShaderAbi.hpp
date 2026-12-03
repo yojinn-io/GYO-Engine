@@ -221,7 +221,7 @@ struct GpuDirectionalLight final {
     float colour[4];
     // x the depth bias, y the normal bias (times sqrt 2), z the overlap proportion; w 0.
     float shadowBiases[4];
-    // x the first layer (-1: no shadow), y the cascades; z, w 0.
+    // x the first layer (GYO_NO_SHADOW_LAYER: no shadow), y the cascades; z, w 0.
     std::int32_t shadow[4];
     GpuCascade cascades[kMaxCascadesPerLight];
 };
@@ -277,14 +277,14 @@ static_assert(sizeof(GpuPointLight) == 64);
         g.colour[0] = d.colour.x;
         g.colour[1] = d.colour.y;
         g.colour[2] = d.colour.z;
-        g.shadow[0] = -1;
+        g.shadow[0] = GYO_NO_SHADOW_LAYER;
         if (!d.shadow) continue;
         const ViewDirectionalShadow& shadow = *d.shadow;
         g.shadowBiases[0] = shadow.depthBias;
         g.shadowBiases[1] = shadow.normalBias;
         g.shadowBiases[2] = shadow.overlapProportion;
         const std::size_t cascades = shadow.cascades.size() < kMaxCascadesPerLight ? shadow.cascades.size() : kMaxCascadesPerLight;
-        g.shadow[0] = cascades > 0 ? static_cast<std::int32_t>(shadow.firstLayer) : -1;
+        g.shadow[0] = cascades > 0 ? static_cast<std::int32_t>(shadow.firstLayer) : GYO_NO_SHADOW_LAYER;
         g.shadow[1] = static_cast<std::int32_t>(cascades);
         for (std::size_t c = 0; c < cascades; ++c) {
             for (std::size_t v = 0; v < 16; ++v) g.cascades[c].clipFromWorld[v] = shadow.cascades[c].clipFromWorld.values[v];

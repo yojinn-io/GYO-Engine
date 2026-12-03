@@ -229,6 +229,20 @@
 - **L4 的 location 9 反射**（不一致第 5 點）：`EmbeddedShader` 只帶資源數、不帶 vertex input，沒有可讀的反射；由 `[gs-not-receiver]` 的像素守。
 - **設計 S5**（D3D12、Metal 上的複製膠水）：交主會話放進合併核准。
 
+### 2.11 再審後的處理（2026-12-03，純粹 Code Review `pure-code-review-b24aa4113.md`，範圍 `998a2b40b..b24aa4113`）
+
+- **B1 成立，已修**：`Create` 上傳白貼圖後不等 GPU，`MakeViewFallbacks` 以 `cycle=false` map 同一個 transfer buffer 並清零；SDL 的 Vulkan 後端在 `cycle=false` 時直接回同一塊常駐映射的記憶體（`SDL_gpu_vulkan.c:8701-8711`），上傳尚未執行時白貼圖可能讀到 0（`SDL_gpu.h:331-335`：不想覆寫還沒上傳的資料就要 cycle）。改成 cycle（同每幀的路徑，`GPUDevice.cpp` 的 `ApplyAsks`）。**沒有寫成會失敗的測試**：這是 CPU 寫入與 GPU 執行的時序競態，取決於驅動何時執行第一個 command buffer，Lavapipe 上沒有可控的重現方式；證據是上面的 SDL 原始碼行號。
+- **S1，已修**：備用貼圖是一個值（`ViewFallbacks`，`std::optional`），建立途中以 RAII 持有、成功才交出；`AppendViewTextures` 自己回拒絕理由。錯誤的寫法跟同檔其他 helper 一樣用 `bool` 加 `std::string&`（`Base::Result` 要 CodedError）。
+- **S2，部分**：裝置加 `GPUDevice::ViewTexturesRefused()`，可一次查到「沒有備用貼圖」與原因；GPU 測試 `[gs-fallbacks]` 確認 Lavapipe 上建得出來。**沒做**各格獨立：shader 宣告全部五格，一個 draw 要五格都綁才能畫，各自獨立沒有好處（五格 ABI 由使用者定）。注入失敗的測試要加測試用的鉤子，不加。
+- **S3，已修**：`Pbr.hlsli` 在 `GYO_SAMPLES_VIEW_TEXTURES` 下自己 include `Shadows.hlsli`。
+- **S4**：交使用者（五格 ABI）；暫時的寫死值已命名（`kNoPointShadowDirection` 等）。
+- **S5，已修**：每盞光一次的 `CastersFor`（`ShadowCaster{item, lightBounds}`，連同投影的條件一起只判一次）；`ShadowPassFor` 只判盒子（`Reaches`），兩條平行 span 與斷言拿掉。
+- **S6，已修**：`ExtractedLight` 的陰影改成 `std::optional<ExtractedShadow>`，只有開陰影的方向光才有；拿到預設值只剩 `CascadeShadowConfig{}` 一條路（`CascadeShadowConfigOf` 不再有預設引數）。
+- **S7，已修**：`CascadesFor` 收光的空間當參數，`PlanShadows` 算一次、存一份。
+- **S8**：交主會話（記憶體策略是否給作者選）；預設維持只增不減。
+- **S9，不改**：計畫裡的光索引來自同一個函式，對不上是程式錯誤（斷言）；相機的 `i < size` 是 `Queue3dPasses` 既有的寫法（`CameraPasses` 由 camera_render 建、可能沒有），兩者語意不同。
+- **nit**：`TransformBox(matrix, box)` 改名、補 math 的測試、加 `BoundsOf`（N1、N3）；visibility 拿掉沒用的 include（N2，`WorldBox` 是 visibility 已測的公開函式，保留為轉呼叫）；`ShadowMaps::arrayLayers` 與區域變數改名（N5）；`RenderLayers{}.mask`（N6）；`GYO_NO_SHADOW_LAYER`（N7）；target 擁有的貼圖只列一處 `TexturesOf`（N11）；`QueueShadowPasses` 提前 return（N12）；兩個相鄰的 `#ifdef` 合併（N13）。不改：N4（五面的比較寫明近面不比，比改寫成 `Overlaps` 清楚）、N8（兩個 optional 的關係要重排資料，收益小）、N9（`std::nullopt` 明寫、沒有警告）、N10（計畫多帶盒子，轉成 view 只有一處）、N14（Engine 的陰影 pass 永遠清，碰不到）、附帶的 local box 合成矩陣（`Extracted3dItem` 只帶世界外框，改要動抽取）。
+
 ## 3. C2 小宣告：點光的 cube shadow、聚光的陰影（`render-shadow-point-spot`）
 
 ### 3.1 查到的事
