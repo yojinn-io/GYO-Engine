@@ -267,14 +267,14 @@ struct OnGround final {
 };
 void HashValue(K::Hasher& h, const OnGround& v);
 
-// The match's arena, the rule tables it plays with (world/Rules.hpp: the common rules, the end's and the team's) and
-// its character's body, the same at the Match and every Client (MatchInfo tells the Client which team and arena). The
+// The match's arena, the rule tables it plays with (world/Rules.hpp: the common rules, the end's and the team rule's) and
+// its character's body, the same at the Match and every Client (MatchInfo tells the Client which team rule and arena). The
 // simulation reads the body here; the character carries the pose and the hit shapes.
 struct GameRules final {
     sim::ArenaContent arena;
     // The composed rule tables (GameContent::RulesOf): a new rule kind is RuleTables', not a member here.
     RuleTables tables;
-    // The game's weapons and items (GameContent's: the same for every team). An Item names an index into items.
+    // The game's weapons and items (GameContent's: the same for every team rule). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
     // The character's body, base values and equipment slots (character->bodySize, stats, equipmentSlots: one source,
@@ -308,7 +308,7 @@ enum class MatchPhase : std::uint8_t { Waiting = 0, Playing = 1 };
 struct MatchInfo final {
     std::string arenaId;
     std::uint64_t wallsDigest = 0;
-    std::string teamId;
+    std::string teamRulesId;
     std::uint64_t rulesDigest = 0;
     std::uint64_t characterDigest = 0;
     std::uint64_t arenaDigest = 0;

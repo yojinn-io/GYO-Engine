@@ -31,7 +31,7 @@ constexpr std::string_view kRoomInvitation = "マップを選んで「開始」�
 // The room's own state: the team rule it plays (the solo one), the installed expeditions (never none) and the map chosen
 // among them.
 struct SoloRoomState final {
-    TeamChoice team;
+    TeamRulesChoice teamRules;
     std::vector<ExpeditionChoice> expeditions;
     std::size_t map = 0;
 };
@@ -116,7 +116,7 @@ void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::
     K::Registrar& r = setup.Registrar();
     r.Resource<SoloRoomState>({.name = "object_fps_pvp.SoloRoomState"});
     r.AddSystem<&SoloRoomActions>(InScreenUpdate("object_fps_pvp.SoloRoomActions"));
-    SoloRoomState state{choices.teams[choices.soloTeam], choices.expeditions, 0};
+    SoloRoomState state{choices.teamRules[choices.soloTeamRules], choices.expeditions, 0};
     // Back from a game: the expedition it played.
     for (std::size_t i = 0; i < state.expeditions.size(); ++i) {
         if (state.expeditions[i].id == change.expedition) state.map = i;
@@ -129,7 +129,7 @@ void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::
         self.fields["line"] = std::string("自分");
         members.items.push_back(std::move(self));
         bindings.Set("members", std::move(members));
-        bindings.Set("team", "ルール: " + state.team.name);
+        bindings.Set("team_rules", "ルール: " + state.teamRules.name);
         bindings.Set("map", MapLine(state));
         bindings.Set("record", RecordText(ReadSoloSave(path)));
         bindings.Set("status", status.empty() ? std::string(kRoomInvitation) : status);

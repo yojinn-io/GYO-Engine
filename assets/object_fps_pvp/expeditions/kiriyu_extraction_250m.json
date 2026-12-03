@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "kiriyu_extraction_250m",
   "name": "kiriyu_extraction_250m",
   "legs": [ { "arena": "kiriyu_extraction_250m" } ],

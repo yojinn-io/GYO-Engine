@@ -64,7 +64,7 @@ bool OwnerOf(const RoomState& state, const std::uint64_t self) { return !state.r
 void ShowRoom(const RoomState& state, const std::uint64_t self, Ui::UiBindings& bindings) {
     Ui::UiList members;
     if (state.room) {
-        bindings.Set("team", "ルール: " + TeamText(state.choices.teams, state.room->team));
+        bindings.Set("team_rules", "ルール: " + TeamRulesText(state.choices.teamRules, state.room->teamRules));
         bindings.Set("map", "マップ: " + ExpeditionName(state.choices.expeditions, state.room->map));
         for (const RoomMember& member : state.room->members) {
             Ui::UiListItem item;
@@ -167,7 +167,7 @@ K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::ResMut<RoomState> stat
                                         .connect = N::NetConnectTarget{*server, connect.userId, *token},
                                         .room = room.id,
                                         .arena = chosen.arena,
-                                        .team = room.room->team,
+                                        .teamRules = room.room->teamRules,
                                         .expedition = chosen.id};
             return {};
         }
@@ -193,7 +193,7 @@ void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayCo
         if (!change.status.empty()) state.said = change.status;
         Ui::UiBindings bindings;
         // (the team rule and the map come with the first read of the room)
-        bindings.Set("team", std::string("ルール: —"));
+        bindings.Set("team_rules", std::string("ルール: —"));
         bindings.Set("map", std::string("マップ: —"));
         const auto* gateway = w.Resource<GatewayClient>();
         ShowRoom(state, gateway != nullptr ? SelfOf(*gateway) : 0, bindings);

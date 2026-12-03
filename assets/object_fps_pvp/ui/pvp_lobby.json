@@ -37,7 +37,7 @@
       "payload": "none"
     },
     {
-      "id": "pvp.team",
+      "id": "pvp.team_rules",
       "payload": "none"
     },
     {
@@ -80,7 +80,7 @@
       "preview": "戦績：出撃 3 回・死亡 5 回"
     },
     {
-      "id": "team",
+      "id": "team_rules",
       "type": "string",
       "preview": "ルール: 生存"
     },
@@ -109,7 +109,7 @@
         "join",
         "prev",
         "next",
-        "team",
+        "team_rules",
         "map",
         "create",
         "back"
@@ -563,7 +563,7 @@
         },
         {
           "type": "button",
-          "id": "team",
+          "id": "team_rules",
           "rect": {
             "anchor_min": [
               0,
@@ -587,7 +587,7 @@
             ]
           },
           "text": {
-            "binding": "team"
+            "binding": "team_rules"
           },
           "point_size": 18,
           "text_color": {
@@ -595,7 +595,7 @@
           },
           "horizontal_align": "center",
           "vertical_align": "center",
-          "action": "pvp.team",
+          "action": "pvp.team_rules",
           "background": {
             "normal": "button",
             "focused": "focused",

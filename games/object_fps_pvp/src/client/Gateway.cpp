@@ -27,7 +27,7 @@ std::string RoomTarget(const std::uint64_t room, const std::string_view action =
 Room RoomOf(const J::ObjectView& object) {
     Room room;
     room.id = data::Unsigned(data::Member(object, "id"), "id");
-    room.team = data::String(data::Member(object, "team"), "team");
+    room.teamRules = data::String(data::Member(object, "team_rules"), "team_rules");
     room.map = data::String(data::Member(object, "map"), "map");
     room.players = static_cast<std::uint32_t>(data::Unsigned(data::Member(object, "players"), "players"));
     room.capacity = static_cast<std::uint32_t>(data::Unsigned(data::Member(object, "capacity"), "capacity"));
@@ -83,12 +83,12 @@ GatewayRequest SessionRequest(const GatewaySignIn& signIn) {
 
 GatewayRequest ListRoomsRequest() { return {"GET", "/v1/rooms", {}, {}}; }
 
-GatewayRequest CreateRoomRequest(const std::string& team, const std::string& map, std::string key) {
+GatewayRequest CreateRoomRequest(const std::string& teamRules, const std::string& map, std::string key) {
     std::string body;
     J::Writer writer(body);
     writer.BeginObject();
-    writer.Key("team");
-    writer.String(team);
+    writer.Key("team_rules");
+    writer.String(teamRules);
     writer.Key("map");
     writer.String(map);
     writer.EndObject();

@@ -464,19 +464,19 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of ano
         Session session(1, 4);
         session.Frames(90);
         const PW::MatchInfo& info = *session.Match().Resource<PW::MatchInfo>();
-        CHECK(info.teamId == "survival");
+        CHECK(info.teamRulesId == "survival");
         CHECK(info.rulesDigest == ShippedContent()->RulesOf(PW::WorldEnd::Match, 0).digest);
-        CHECK(session.Client(0).Resource<PW::MatchInfo>()->teamId == "survival");
+        CHECK(session.Client(0).Resource<PW::MatchInfo>()->teamRulesId == "survival");
         CHECK(session.Client(0).Resource<PW::ContentMismatch>()->reason.empty());
     }
     {
         auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->rules.teams.front().id = "other";
+        other->rules.teamRules.front().id = "other";
         Session session(1, 4, 0, other);
         session.Frames(90);
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
-        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Team, "[pvp-team-mismatch] team rule 'survival': " << mismatch.reason);
-        CHECK(mismatch.matchTeam == "survival");
+        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::TeamRules, "[pvp-team-rules-mismatch] team rule 'survival': " << mismatch.reason);
+        CHECK(mismatch.matchTeamRules == "survival");
         CHECK(mismatch.matchArena == "pvp_training_v1");
     }
     {
@@ -485,8 +485,8 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of ano
         Session session(1, 4, 0, other);
         session.Frames(90);
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
-        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "[pvp-team-mismatch] rules digest: " << mismatch.reason);
-        CHECK(mismatch.matchTeam == "survival");
+        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "[pvp-team-rules-mismatch] rules digest: " << mismatch.reason);
+        CHECK(mismatch.matchTeamRules == "survival");
     }
     {
         // The user's decision U1 (mode-config declaration 11.7): another character (skeleton, clips, hit shapes).

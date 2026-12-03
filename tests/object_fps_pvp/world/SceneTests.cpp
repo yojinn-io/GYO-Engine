@@ -84,7 +84,7 @@ std::string Refused(const std::string& text) {
 // The shipped content with the test's kinds, two team rules (survival and other, of other rules: a longer reach) and
 // arena 0 furnished by the scene given.
 std::shared_ptr<const PW::GameContent> Furnished(const std::string& scene) {
-    auto copy = WithReachTeams("survival", "other");
+    auto copy = WithReachTeamRules("survival", "other");
     copy->kinds = Kinds();
     copy->scenes.assign(copy->arenas.size(), PW::SceneContent{});
     copy->scenes[0] = Parse(scene);
@@ -178,9 +178,9 @@ TEST_CASE("world: an arena whose scene does not read or parse does not load; its
 
 TEST_CASE("world: a scene's objects are at every end with the same ids, before the first step, whatever the team rule") {
     const auto content = Furnished(Room());
-    for (const std::size_t team : {std::size_t{0}, std::size_t{1}}) {
-        CAPTURE(team);
-        Session session(1, 4, 0, content, {}, 60, std::nullopt, content, team);
+    for (const std::size_t teamRules : {std::size_t{0}, std::size_t{1}}) {
+        CAPTURE(teamRules);
+        Session session(1, 4, 0, content, {}, 60, std::nullopt, content, teamRules);
         session.Frames(60);
         for (K::World* world : {&session.Match(), &session.Client(0)}) {
             REQUIRE_MESSAGE(world->Get<Crate>(PW::SceneEntity(1)) != nullptr, "[pvp-scene-put] the crate at every end");

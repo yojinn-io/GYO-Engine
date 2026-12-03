@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "teams": [
+  "team_rules": [
     "survival.json"
   ]
 }

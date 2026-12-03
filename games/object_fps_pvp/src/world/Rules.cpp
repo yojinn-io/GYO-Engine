@@ -132,8 +132,8 @@ bool Compose(const std::vector<const RuleLayer*>& layers, const PlayEnd end, Rul
 }
 
 // The layers a World of this end plays with this team rule, in order.
-std::vector<const RuleLayer*> LayersOf(const InstalledRules& rules, const PlayEnd end, const std::size_t team) {
-    return {&rules.common, &rules.ends[static_cast<std::size_t>(end)], &rules.teams[team].layer};
+std::vector<const RuleLayer*> LayersOf(const InstalledRules& rules, const PlayEnd end, const std::size_t teamRules) {
+    return {&rules.common, &rules.ends[static_cast<std::size_t>(end)], &rules.teamRules[teamRules].layer};
 }
 
 std::optional<RuleFiles> ReadLayerFile(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& path, std::string& error) {
@@ -167,32 +167,32 @@ std::optional<RuleFiles> ParseRuleLayer(const std::string_view text, std::string
     }
 }
 
-std::optional<std::vector<std::string>> ParseTeamList(const std::string_view text, std::string& error) {
+std::optional<std::vector<std::string>> ParseTeamRulesList(const std::string_view text, std::string& error) {
     error.clear();
     try {
-        return data::ParseFileList(text, "teams", "team rule", "a team rule file");
+        return data::ParseFileList(text, "team_rules", "team rule", "a team rule file");
     } catch (const std::exception& exception) {
         error = exception.what();
         return std::nullopt;
     }
 }
 
-std::optional<TeamFile> ParseTeam(const std::string_view text, std::string& error) {
+std::optional<TeamRulesFile> ParseTeamRules(const std::string_view text, std::string& error) {
     error.clear();
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the team rule");
         data::OnlyMembers(json, {"version", "id", "name", "solo", "rules"}, "the team rule");
         if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
-        TeamFile team;
-        team.id = data::String(data::Member(json, "id"), "id");
-        if (team.id.empty() || team.id.size() > sim::kMaxContentIdBytes) {
+        TeamRulesFile teamRules;
+        teamRules.id = data::String(data::Member(json, "id"), "id");
+        if (teamRules.id.empty() || teamRules.id.size() > sim::kMaxContentIdBytes) {
             throw std::runtime_error("id is 1 to " + std::to_string(sim::kMaxContentIdBytes) + " characters");
         }
-        team.name = data::String(data::Member(json, "name"), "name");
-        team.solo = data::Boolean(data::Member(json, "solo"), "solo");
-        team.rules = ReadRuleFiles(json);
-        return team;
+        teamRules.name = data::String(data::Member(json, "name"), "name");
+        teamRules.solo = data::Boolean(data::Member(json, "solo"), "solo");
+        teamRules.rules = ReadRuleFiles(json);
+        return teamRules;
     } catch (const std::exception& exception) {
         error = exception.what();
         return std::nullopt;
@@ -213,12 +213,12 @@ std::optional<InstalledRules> LoadRules(const std::string& root, std::string& er
         if (!layer) return std::nullopt;
         rules.ends[static_cast<std::size_t>(end)] = std::move(*layer);
     }
-    const std::string folder = root + "/teams/";
-    auto listText = ReadContentText(fs, folder + "teams.json", error);
+    const std::string folder = root + "/team_rules/";
+    auto listText = ReadContentText(fs, folder + "team_rules.json", error);
     if (!listText) return std::nullopt;
-    auto list = ParseTeamList(*listText, error);
+    auto list = ParseTeamRulesList(*listText, error);
     if (!list) {
-        error = folder + "teams.json: " + error;
+        error = folder + "team_rules.json: " + error;
         return std::nullopt;
     }
     std::vector<std::size_t> solos;
@@ -226,39 +226,39 @@ std::optional<InstalledRules> LoadRules(const std::string& root, std::string& er
         const std::string path = folder + name;
         auto text = ReadContentText(fs, path, error);
         if (!text) return std::nullopt;
-        auto file = ParseTeam(*text, error);
+        auto file = ParseTeamRules(*text, error);
         if (!file) {
             error = path + ": " + error;
             return std::nullopt;
         }
-        if (std::any_of(rules.teams.begin(), rules.teams.end(), [&](const TeamContent& team) { return team.id == file->id; })) {
+        if (std::any_of(rules.teamRules.begin(), rules.teamRules.end(), [&](const TeamRulesContent& other) { return other.id == file->id; })) {
             error = path + ": another installed team rule has the id '" + file->id + "'";
             return std::nullopt;
         }
         auto layer = ReadLayer(fs, root, path, file->rules, error);
         if (!layer) return std::nullopt;
-        if (file->solo) solos.push_back(rules.teams.size());
-        rules.teams.push_back(TeamContent{file->id, file->name, std::move(*layer)});
+        if (file->solo) solos.push_back(rules.teamRules.size());
+        rules.teamRules.push_back(TeamRulesContent{file->id, file->name, std::move(*layer)});
     }
     if (solos.size() != 1) {
-        error = folder + "teams.json: " + std::to_string(solos.size()) + " team rules are solo, not one (the single player plays one)";
+        error = folder + "team_rules.json: " + std::to_string(solos.size()) + " team rules are solo, not one (the single player plays one)";
         return std::nullopt;
     }
     rules.solo = solos.front();
     // Every composition a World can play, checked once.
     RuleTables composed;
-    for (std::size_t team = 0; team < rules.teams.size(); ++team) {
-        if (!Compose(LayersOf(rules, PlayEnd::Multi, team), PlayEnd::Multi, composed, error)) return std::nullopt;
+    for (std::size_t index = 0; index < rules.teamRules.size(); ++index) {
+        if (!Compose(LayersOf(rules, PlayEnd::Multi, index), PlayEnd::Multi, composed, error)) return std::nullopt;
     }
     if (!Compose(LayersOf(rules, PlayEnd::Solo, rules.solo), PlayEnd::Solo, composed, error)) return std::nullopt;
     return rules;
 }
 
-RuleTables ComposeRules(const InstalledRules& rules, const PlayEnd end, const std::size_t team) {
-    GYO_ASSERT(team < rules.teams.size() && (end == PlayEnd::Multi || team == rules.solo));
+RuleTables ComposeRules(const InstalledRules& rules, const PlayEnd end, const std::size_t teamRules) {
+    GYO_ASSERT(teamRules < rules.teamRules.size() && (end == PlayEnd::Multi || teamRules == rules.solo));
     RuleTables tables;
     std::string error;
-    const bool composed = Compose(LayersOf(rules, end, team), end, tables, error);
+    const bool composed = Compose(LayersOf(rules, end, teamRules), end, tables, error);
     GYO_ASSERT(composed && "LoadRules checked every composition a World can play");
     return tables;
 }

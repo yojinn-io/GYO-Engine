@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "kiriyu_town_graybox",
   "name": "kiriyu_town_graybox",
   "legs": [ { "arena": "kiriyu_town_graybox" } ],

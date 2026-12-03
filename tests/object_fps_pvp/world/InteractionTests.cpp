@@ -55,7 +55,7 @@ O::WorldDescription WithTaps(O::WorldDescription world) {
 // The shipped content with no scene; team rules survival (the shipped rules) and tap_on (reach 2 m).
 std::shared_ptr<const PW::GameContent> WithTap() {
     static const std::shared_ptr<const PW::GameContent> content = [] {
-        auto copy = WithReachTeams("survival", "tap_on");
+        auto copy = WithReachTeamRules("survival", "tap_on");
         copy->scenes.assign(copy->arenas.size(), PW::SceneContent{});
         return std::shared_ptr<const PW::GameContent>(std::move(copy));
     }();
@@ -67,8 +67,8 @@ constexpr K::EntityId kScreen = 6'000'002;
 
 // A lone Match with a team rule of WithTap(), with test targets.
 struct Lone : PlayedMatch {
-    explicit Lone(const std::size_t team, std::shared_ptr<const PW::GameContent> content = WithTap())
-        : PlayedMatch(std::move(content), team, 0, &WithTaps) {}
+    explicit Lone(const std::size_t teamRules, std::shared_ptr<const PW::GameContent> content = WithTap())
+        : PlayedMatch(std::move(content), teamRules, 0, &WithTaps) {}
     // A box at the eye's height of a player standing at feet, `ahead` metres along +Z.
     void Box(const K::EntityId id, const Math::Vec3 feet, const float ahead, const bool interactable) {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();

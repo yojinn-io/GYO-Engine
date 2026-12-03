@@ -3,21 +3,23 @@
 // The game's rules, in three layers (map-is-map declaration section 2): one executable, and the data decides which rule
 // tables a match plays with. What an arena's scene places is the arena's, not the rules' (section 3).
 //
-//   rules/rules.json   version 1: { rules: { kind: file } }   the common rules: the same wherever a match is played
-//   plays/solo.json    version 1: { rules: { kind: file } }   the solo end's (a Local World: the single player)
-//   plays/multi.json   version 1: { rules: { kind: file } }   the multiplayer end's (the Match and its Clients)
-//   teams/teams.json   version 1: the team rule files, plain names next to it, in order; the first is the lobby's
-//                      default
-//   teams/<id>.json    version 1: { id, name, solo, rules: { kind: file } }   what a room chooses (how the players
-//                      stand to each other); solo: the single player's (exactly one is)
+//   rules/rules.json             version 1: { rules: { kind: file } }   the common rules: the same wherever a match
+//                                is played
+//   plays/solo.json              version 1: { rules: { kind: file } }   the solo end's (a Local World: the single player)
+//   plays/multi.json             version 1: { rules: { kind: file } }   the multiplayer end's (the Match and its Clients)
+//   team_rules/team_rules.json   version 1: the team rule files, plain names next to it, in order; the first is the
+//                                lobby's default
+//   team_rules/<id>.json         version 1: { id, name, solo, rules: { kind: file } }   what a room chooses (how the
+//                                players stand to each other); solo: the single player's (exactly one is)
 //
-// A match plays the common rules, its end's (which end a World is: not chosen) and its team's. A rule kind is in one
-// layer only: two layers naming one kind is content that does not load (nothing overrides anything: which layer owns
-// a kind is seen at a glance). The kinds the game knows (RuleKinds in Rules.cpp), each a file under the content root:
-// movement (sim/MovementRules.hpp, required), damage (sim/DamageRules.hpp; none: a landing never hurts), death
-// (sim/DeathRules.hpp, required), interaction and ground_items (sim/ReachRules.hpp, required). The weapons and the
-// items are the game's content (sim/WeaponRules.hpp, sim/ItemDefinition.hpp), the same in every match, and go into
-// every rules digest. The arena a match plays adapts to the rules: it decides none of them (arena-rules-split
+// A match plays the common rules, its end's (which end a World is: not chosen) and its team rule's. A rule kind is in
+// one layer only: two layers naming one kind is content that does not load (nothing overrides anything: which layer
+// owns a kind is seen at a glance). Each layer is read on its own and the layers are composed when a World is built
+// (ComposeRules). The kinds the game knows (RuleKinds in Rules.cpp), each a file under the content root, and the ends
+// that require them: movement (sim/MovementRules.hpp, both), damage (sim/DamageRules.hpp, neither; none: a landing
+// never hurts), death (sim/DeathRules.hpp, both), interaction and ground_items (sim/ReachRules.hpp, both). The weapons
+// and the items are the game's content (sim/WeaponRules.hpp, sim/ItemDefinition.hpp), the same in every match, and go
+// into every rules digest. The arena a match plays adapts to the rules: it decides none of them (arena-rules-split
 // declaration).
 
 #include "object_fps_pvp/sim/DamageRules.hpp"
@@ -47,7 +49,7 @@ using RuleFiles = std::vector<std::pair<std::string, std::string>>;
 [[nodiscard]] std::optional<RuleFiles> ParseRuleLayer(std::string_view text, std::string& error);
 
 // What a team rule file says.
-struct TeamFile final {
+struct TeamRulesFile final {
     std::string id;
     // What the lobby and the rooms show.
     std::string name;
@@ -56,11 +58,11 @@ struct TeamFile final {
     RuleFiles rules;
 };
 
-// Reads teams/teams.json. nullopt with error: not version 1, not a list of plain file names, or empty.
-[[nodiscard]] std::optional<std::vector<std::string>> ParseTeamList(std::string_view text, std::string& error);
+// Reads team_rules/team_rules.json. nullopt with error: not version 1, not a list of plain file names, or empty.
+[[nodiscard]] std::optional<std::vector<std::string>> ParseTeamRulesList(std::string_view text, std::string& error);
 
 // Reads a team rule file. nullopt with error: as ParseRuleLayer, or an id not of 1 to 64 characters (as an arena's).
-[[nodiscard]] std::optional<TeamFile> ParseTeam(std::string_view text, std::string& error);
+[[nodiscard]] std::optional<TeamRulesFile> ParseTeamRules(std::string_view text, std::string& error);
 
 // The rule tables a match plays with: one of each kind (RuleKinds in Rules.cpp). A new kind is a member here and a row
 // in that table, nothing else.
@@ -86,7 +88,7 @@ struct RuleLayer final {
 };
 
 // One installed team rule: what the lobby and the rooms show, and its layer.
-struct TeamContent final {
+struct TeamRulesContent final {
     std::string id;
     std::string name;
     RuleLayer layer;
@@ -97,23 +99,23 @@ struct InstalledRules final {
     RuleLayer common;
     // By PlayEnd.
     std::array<RuleLayer, 2> ends;
-    // In teams/teams.json's order.
-    std::vector<TeamContent> teams;
-    // The single player's team rule (an index into teams): the one whose file says solo, the only one the solo end is
+    // In team_rules/team_rules.json's order.
+    std::vector<TeamRulesContent> teamRules;
+    // The single player's team rule (an index into teamRules): the one whose file says solo, the only one the solo end is
     // played with.
     std::size_t solo = 0;
 };
 
-// The team rule this World plays (WorldOptions::team) and the digest of its rules: put before the first frame, never
+// The team rule this World plays (WorldOptions::teamRules) and the digest of its rules: put before the first frame, never
 // written after. Not decision data, and not GameRules (LoadArena writes that while the World generates). A Client
 // compares it with the Match's (FollowMatchContent).
 struct ActiveRules final {
-    std::string teamId;
+    std::string teamRulesId;
     std::uint64_t rulesDigest = 0;
 };
 void HashValue(GYO::Kernel::Hasher&, const ActiveRules&);
 
-// Reads the installed rules under root (the game's asset directory): the common rules, both ends, teams/teams.json and
+// Reads the installed rules under root (the game's asset directory): the common rules, both ends, team_rules/team_rules.json and
 // the team rule files it lists. Every composition a World can play (each team rule with the multiplayer end, the solo
 // team rule with the solo end) is checked here, so that ComposeRules cannot fail. nullopt with error naming the file
 // and what was wrong: a file that does not read or parse, a rule kind the game does not know, one kind in two layers
@@ -121,9 +123,9 @@ void HashValue(GYO::Kernel::Hasher&, const ActiveRules&);
 // exactly one solo team rule.
 [[nodiscard]] std::optional<InstalledRules> LoadRules(const std::string& root, std::string& error);
 
-// The rule tables of the common rules, the end's and the team rule's (an index into rules.teams): each kind from the
+// The rule tables of the common rules, the end's and the team rule's (an index into rules.teamRules): each kind from the
 // one layer that names it. At the solo end, the team rule is the solo one (rules.solo); another is the program's error.
-[[nodiscard]] RuleTables ComposeRules(const InstalledRules& rules, PlayEnd end, std::size_t team);
+[[nodiscard]] RuleTables ComposeRules(const InstalledRules& rules, PlayEnd end, std::size_t teamRules);
 
 // The rules digest (MatchInfo::rulesDigest): each kind's values through the Kernel's Hasher, never the files' bytes (a
 // line ending, a space or the order of an object's members does not change it), in RuleKinds' order; then the weapons

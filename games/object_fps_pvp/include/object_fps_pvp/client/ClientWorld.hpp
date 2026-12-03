@@ -209,8 +209,8 @@ struct ClientOptions final {
     // Where the map's walls and pictures are made (the Product's worker; it outlives the Product). None: in the
     // System, on the World's thread.
     GYO::Engine::Asset::AssetExecutor* jobs = nullptr;
-    // The team rule a game screen plays when its change names none this Client has (an index into game->teams).
-    std::size_t team = 0;
+    // The team rule a game screen plays when its change names none this Client has (an index into game->teamRules).
+    std::size_t teamRules = 0;
 };
 
 // The Product's part (its configure): the ClientExchange and the ScreenDirector (from the product option ClientStart;

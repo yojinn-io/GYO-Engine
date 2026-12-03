@@ -3,7 +3,7 @@
 // player's record (GET /v1/saves/me) is read again every five seconds (the Match writes it when the player leaves, a
 // little after the lobby comes back).
 //
-//   Main/Update  LobbyActions  pvp.prev / pvp.next (the room picked, kept by its id), pvp.team / pvp.map (what a new
+//   Main/Update  LobbyActions  pvp.prev / pvp.next (the room picked, kept by its id), pvp.team_rules / pvp.map (what a new
 //                              room is), pvp.join, pvp.create (asked of the Gateway), pvp.back (the menu)
 //                LobbyGateway  the calls: the list, the record, the join or the creation (-> the room's screen)
 
@@ -37,9 +37,9 @@ constexpr std::size_t kRows = 6;
 struct LobbyState final {
     std::vector<Room> rooms;
     std::uint64_t picked = 0;  // the room picked, by id (0: none); found again in each new list
-    // The new room's team rule (an index into choices.teams) and map (an index into choices.expeditions: any team rule
+    // The new room's team rule (an index into choices.teamRules) and map (an index into choices.expeditions: any team rule
     // plays any of them).
-    std::size_t team = 0;
+    std::size_t teamRules = 0;
     std::size_t map = 0;
     RoomChoices choices;
     std::optional<std::int64_t> listed;    // when the list was last asked for
@@ -63,7 +63,7 @@ Ui::UiList RoomRows(const LobbyState& state) {
     for (std::size_t i = 0; i < Shown(state); ++i) {
         const Room& room = state.rooms[i];
         Ui::UiListItem item;
-        item.fields["line"] = std::string(room.id == state.picked ? "▶ " : "　 ") + "#" + std::to_string(room.id) + "  " + TeamText(state.choices.teams, room.team) +
+        item.fields["line"] = std::string(room.id == state.picked ? "▶ " : "　 ") + "#" + std::to_string(room.id) + "  " + TeamRulesText(state.choices.teamRules, room.teamRules) +
                               "  " + ExpeditionName(state.choices.expeditions, room.map) + "  " + std::to_string(room.players) + "/" + std::to_string(room.capacity);
         list.items.push_back(std::move(item));
     }
@@ -72,7 +72,7 @@ Ui::UiList RoomRows(const LobbyState& state) {
 
 void ShowState(const LobbyState& state, Ui::UiBindings& bindings) {
     bindings.Set("rooms", RoomRows(state));
-    bindings.Set("team", "ルール: " + state.choices.teams[state.team].name);
+    bindings.Set("team_rules", "ルール: " + state.choices.teamRules[state.teamRules].name);
     bindings.Set("map", "マップ: " + state.choices.expeditions[state.map].name);
     bindings.Set("empty", std::string(state.rooms.empty() ? "開いている部屋はありません" : ""));
 }
@@ -99,8 +99,8 @@ K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<L
                 const std::size_t at = PickedRow(lobby).value_or(id == "pvp.next" ? count - 1 : 0);
                 lobby.picked = lobby.rooms[(at + (id == "pvp.next" ? 1 : count - 1)) % count].id;
             }
-        } else if (id == "pvp.team") {
-            lobby.team = (lobby.team + 1) % lobby.choices.teams.size();
+        } else if (id == "pvp.team_rules") {
+            lobby.teamRules = (lobby.teamRules + 1) % lobby.choices.teamRules.size();
         } else if (id == "pvp.map") {
             lobby.map = (lobby.map + 1) % lobby.choices.expeditions.size();
         } else if ((id == "pvp.join" || id == "pvp.create") && !lobby.asking) {
@@ -108,7 +108,7 @@ K::SystemResult LobbyActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<L
                 if (!PickedRow(lobby)) continue;
                 gateway->Ask("enter", JoinRequest(lobby.picked, RandomHex(16)));
             } else {
-                gateway->Ask("enter", CreateRoomRequest(lobby.choices.teams[lobby.team].id, lobby.choices.expeditions[lobby.map].id, RandomHex(16)));
+                gateway->Ask("enter", CreateRoomRequest(lobby.choices.teamRules[lobby.teamRules].id, lobby.choices.expeditions[lobby.map].id, RandomHex(16)));
             }
             lobby.asking = true;
             if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) root->Set("status", std::string("Gateway に問い合わせています…"));

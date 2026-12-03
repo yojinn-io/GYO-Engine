@@ -2046,8 +2046,8 @@
     "game-flow-declaration 3.4 (the room's map)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".arena = ArenaOf(screen, options), .team = TeamOf(screen, options),\n                               .localUser = LocalUserOf(screen, options),",
-   "replace": ".arena = options.arena, .team = TeamOf(screen, options),\n                               .localUser = LocalUserOf(screen, options),",
+   "find": ".arena = ArenaOf(screen, options), .teamRules = RoomTeamRulesOf(screen, options),",
+   "replace": ".arena = options.arena, .teamRules = RoomTeamRulesOf(screen, options),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
    "expect": "pvp-gw-map-sim"
@@ -2733,7 +2733,7 @@
    "id": "pvp-landing-unhurt",
    "what": "a landing never hurts",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(rules->movement.gravity, rules->damage, *stepped);",
+   "find": "        const std::uint32_t damage = sim::LandingDamage(rules->tables.movement.gravity, rules->tables.damage, *stepped);",
    "replace": "        const std::uint32_t damage = 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a landing from above*",
@@ -2759,7 +2759,7 @@
    "id": "pvp-fall-no-death",
    "what": "a fall that takes the last HP leaves the body alive",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (after.hp == 0) Die(after, WieldedBy(*rules, active, held, items, id), timings, rules->death, now, StepNanos(*time));",
+   "find": "        if (after.hp == 0) Die(after, WieldedBy(*rules, active, held, items, id), timings, rules->tables.death, now, StepNanos(*time));",
    "replace": "        static_cast<void>(now);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a landing from above*",
@@ -3094,17 +3094,17 @@
    "expect": "not a whole number"
   },
   {
-   "id": "pvp-team-mismatch-unseen",
+   "id": "pvp-team-rules-mismatch-unseen",
    "what": "a Client of another team rule than the Match's is not told",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (match.teamId != active->teamId) {",
+   "find": "    if (match.teamRulesId != active->teamRulesId) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match says its team rule*",
-   "expect": "pvp-team-mismatch\\] team rule 'survival'"
+   "expect": "pvp-team-rules-mismatch\\] team rule 'survival'"
   },
   {
    "id": "pvp-rules-digest-unseen",
@@ -3118,20 +3118,20 @@
    "replace": "    } else if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match says its team rule*",
-   "expect": "pvp-team-mismatch\\] rules digest"
+   "expect": "pvp-team-rules-mismatch\\] rules digest"
   },
   {
-   "id": "pvp-team-info-not-sent",
+   "id": "pvp-team-rules-info-not-sent",
    "what": "the Match does not say its team rule in MatchInfo",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            info.teamId = team.id;",
-   "replace": "            (void)team.id;",
+   "find": "            info.teamRulesId = options.content->rules.teamRules[played.teamRules].id;",
+   "replace": "            static_cast<void>(played.teamRules);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match says its team rule*",
-   "expect": "teamId"
+   "expect": "teamRulesId"
   },
   {
    "id": "pvp-rules-unknown-kind",
@@ -3140,34 +3140,34 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "            if (known == std::end(kRuleKinds)) {\n                error = layer.path + \": the game knows no rule kind '\" + kind + \"'\";\n                return std::nullopt;\n            }",
-   "replace": "            if (known == std::end(kRuleKinds)) continue;",
+   "find": "        if (known == std::end(kRuleKinds)) {\n            error = layer.path + \": the game knows no rule kind '\" + kind + \"'\";\n            return std::nullopt;\n        }",
+   "replace": "        if (known == std::end(kRuleKinds)) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: rule layers that name*",
    "expect": "refused: .*knows no rule kind"
   },
   {
    "id": "pvp-rules-layer-conflict-unseen",
-   "what": "a kind named in two layers reads (the later layer's file wins)",
+   "what": "a kind named in two layers composes (the later layer's table wins)",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "            if (const auto other = owner.find(kind); other != owner.end()) {",
-   "replace": "            if (const auto other = owner.find(kind); false && other != owner.end()) {",
+   "find": "            if (owner[kind] != nullptr) {",
+   "replace": "            if (false && owner[kind] != nullptr) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a rule kind is in one layer only*",
    "expect": "pvp-rules-layers"
   },
   {
    "id": "pvp-rules-multi-end-left-out",
-   "what": "the multiplayer rules compose without plays/multi.json",
+   "what": "the multiplayer rules compose with plays/solo.json, not plays/multi.json",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "{multiPath, &*multiEnd}, ",
-   "replace": "",
+   "find": "    return {&rules.common, &rules.ends[static_cast<std::size_t>(end)], &rules.teamRules[teamRules].layer};",
+   "replace": "    return {&rules.common, &rules.ends[static_cast<std::size_t>(PlayEnd::Solo)], &rules.teamRules[teamRules].layer};",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a rule kind is in one layer only*",
    "expect": "pvp-rules-layers"
@@ -3179,8 +3179,8 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "{soloPath, &*soloEnd}",
-   "replace": "{multiPath, &*multiEnd}",
+   "find": "    return {&rules.common, &rules.ends[static_cast<std::size_t>(end)], &rules.teamRules[teamRules].layer};",
+   "replace": "    return {&rules.common, &rules.ends[static_cast<std::size_t>(PlayEnd::Multi)], &rules.teamRules[teamRules].layer};",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a rule kind is in one layer only*",
    "expect": "pvp-rules-layers"
@@ -3192,24 +3192,37 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "    if (solos != 1) {",
-   "replace": "    if (solos == 0) {",
+   "find": "    if (solos.size() != 1) {",
+   "replace": "    if (solos.empty()) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: rule layers that name*",
    "expect": "refused: 2 team rules are solo"
   },
   {
-   "id": "pvp-rules-solo-team-first",
+   "id": "pvp-rules-solo-composition-unchecked",
+   "what": "the single player's composition is not checked when the rules load (only the multiplayer ones)",
+   "guards": [
+    "map-is-map declaration 2.3 (review of steps 2-3: every composition a World can play is checked once, when the rules load)"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    if (!Compose(LayersOf(rules, PlayEnd::Solo, rules.solo), PlayEnd::Solo, composed, error)) return std::nullopt;",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: rule layers that name*",
+   "expect": "refused: /plays/solo.json"
+  },
+  {
+   "id": "pvp-rules-solo-team-rules-first",
    "what": "the single player's team rule is the first installed, not the solo one",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    content.soloTeam = static_cast<std::size_t>(",
-   "replace": "    content.soloTeam = 0;\n    (void)static_cast<std::size_t>(",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    rules.solo = solos.front();",
+   "replace": "    rules.solo = 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the single player's team rule is the solo one*",
-   "expect": "pvp-rules-solo-team"
+   "expect": "pvp-rules-solo-team-rules"
   },
   {
    "id": "pvp-rules-movement-optional",
@@ -3218,8 +3231,8 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "    {\"movement\", true,",
-   "replace": "    {\"movement\", false,",
+   "find": "    Kind<&RuleTables::movement, &sim::ParseMovementRules>(\"movement\", kBothEnds),",
+   "replace": "    Kind<&RuleTables::movement, &sim::ParseMovementRules>(\"movement\", 0),",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: rule layers that name*",
    "expect": "refused: no layer names movement rules"
@@ -3231,8 +3244,8 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "    {\"ground_items\", true,",
-   "replace": "    {\"ground_items\", false,",
+   "find": "    Kind<&RuleTables::groundItems, &sim::ParseGroundItemRules>(\"ground_items\", kBothEnds),",
+   "replace": "    Kind<&RuleTables::groundItems, &sim::ParseGroundItemRules>(\"ground_items\", 0),",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: rule layers that name*",
    "expect": "refused: no layer names ground_items rules"
@@ -3245,8 +3258,8 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "    {\"interaction\", true,",
-   "replace": "    {\"interaction\", false,",
+   "find": "    Kind<&RuleTables::interaction, &sim::ParseInteractionRules>(\"interaction\", kBothEnds),",
+   "replace": "    Kind<&RuleTables::interaction, &sim::ParseInteractionRules>(\"interaction\", 0),",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: rule layers that name*",
    "expect": "refused: no layer names interaction rules"
@@ -3265,104 +3278,104 @@
    "expect": "the movement rules"
   },
   {
-   "id": "pvp-team-not-followed",
+   "id": "pvp-team-rules-not-followed",
    "what": "a Client whose Match plays another installed team rule is not built again on it",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                                            .team = mismatch.matchTeam, .expedition = from.expedition};",
-   "replace": "                                            .team = {}, .expedition = from.expedition};",
+   "find": "                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition};",
+   "replace": "                                            .teamRules = {}, .expedition = from.expedition};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another team rule*",
-   "expect": "pvp-team-again"
+   "expect": "pvp-team-rules-again"
   },
   {
-   "id": "pvp-lobby-team-not-cycled",
+   "id": "pvp-lobby-team-rules-not-cycled",
    "what": "the lobby's rules button does nothing",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "            lobby.team = (lobby.team + 1) % lobby.choices.teams.size();\n",
+   "find": "            lobby.teamRules = (lobby.teamRules + 1) % lobby.choices.teamRules.size();\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the lobby's rules button*",
-   "expect": "pvp-lobby-team"
+   "expect": "pvp-lobby-team-rules"
   },
   {
-   "id": "pvp-lobby-team-not-sent",
+   "id": "pvp-lobby-team-rules-not-sent",
    "what": "a room is made with the first team rule, not the one the lobby shows",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
-   "find": "CreateRoomRequest(lobby.choices.teams[lobby.team].id,",
-   "replace": "CreateRoomRequest(lobby.choices.teams.front().id,",
+   "find": "CreateRoomRequest(lobby.choices.teamRules[lobby.teamRules].id,",
+   "replace": "CreateRoomRequest(lobby.choices.teamRules.front().id,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the lobby's rules button*",
-   "expect": "pvp-lobby-team"
+   "expect": "pvp-lobby-team-rules"
   },
   {
-   "id": "pvp-room-team-by-id",
+   "id": "pvp-room-team-rules-by-id",
    "what": "a room's team rule is shown by its id, not the installed team rule's name",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/GatewayScreen.cpp",
-   "find": "        if (choice.id == team) return choice.name;",
-   "replace": "        if (choice.id == team) return choice.id;",
+   "find": "        if (choice.id == id) return choice.name;",
+   "replace": "        if (choice.id == id) return choice.id;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
-   "expect": "pvp-room-team"
+   "expect": "pvp-room-team-rules"
   },
   {
-   "id": "pvp-room-team-not-played",
+   "id": "pvp-room-team-rules-not-played",
    "what": "a started room's game does not play the room's team rule",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "                                        .team = room.room->team,\n",
-   "replace": "                                        .team = {},\n",
+   "find": "                                        .teamRules = room.room->teamRules,\n",
+   "replace": "                                        .teamRules = {},\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
-   "expect": "pvp-gw-team"
+   "expect": "pvp-gw-team-rules"
   },
   {
-   "id": "pvp-solo-team-not-solo",
-   "what": "the single player's game plays the Client's own team rule, not the solo one",
+   "id": "pvp-solo-team-rules-not-solo",
+   "what": "the single player's World plays the room's team rule, not the solo one",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (change.screen == Screen::SoloGame) return game.soloTeam;",
-   "replace": "    if (change.screen == Screen::SoloGame) return options.team;",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    played.teamRules = play == PlayEnd::Solo ? rules.solo : roomTeamRules;",
+   "replace": "    played.teamRules = roomTeamRules;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the rules are the solo team rule*",
-   "expect": "pvp-solo-team|test case CRASHED"
+   "expect": "pvp-solo-team-rules|test case CRASHED"
   },
   {
-   "id": "pvp-solo-room-first-team",
+   "id": "pvp-solo-room-first-team-rules",
    "what": "the single player's room shows the first team rule, not the solo one",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "SoloRoomState state{choices.teams[choices.soloTeam],",
-   "replace": "SoloRoomState state{choices.teams.front(),",
+   "find": "SoloRoomState state{choices.teamRules[choices.soloTeamRules],",
+   "replace": "SoloRoomState state{choices.teamRules.front(),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the rules are the solo team rule*",
-   "expect": "pvp-solo-team"
+   "expect": "pvp-solo-team-rules"
   },
   {
-   "id": "pvp-gw-rooms-any-team",
+   "id": "pvp-gw-rooms-any-team-rules",
    "what": "the room service takes a team rule the Match does not have",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/services/rooms/rooms.go",
-   "find": "(len(s.config.Teams) > 0 && !slices.Contains(s.config.Teams, request.Team))",
+   "find": "(len(s.config.TeamRules) > 0 && !slices.Contains(s.config.TeamRules, request.TeamRules))",
    "replace": "false",
    "command": [
     "go",
@@ -3374,17 +3387,17 @@
     "TestTheGatewayRefusesWithoutAValidSession",
     "./services/stack/"
    ],
-   "expect": "unknown_team"
+   "expect": "unknown_team_rules"
   },
   {
-   "id": "pvp-gw-match-no-team",
+   "id": "pvp-gw-match-no-team-rules",
    "what": "the matches service starts a Match without the room's team rule",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/services/matches/local.go",
-   "find": "\t\targuments = append(arguments, \"--team\", spec.Team)",
-   "replace": "\t\t_ = spec.Team",
+   "find": "\t\targuments = append(arguments, \"--team-rules\", spec.TeamRules)",
+   "replace": "\t\t_ = spec.TeamRules",
    "command": [
     "go",
     "-C",
@@ -3425,15 +3438,15 @@
    "expect": "characterDigest: the hit shapes"
   },
   {
-   "id": "pvp-team-id-unbounded",
+   "id": "pvp-team-rules-id-unbounded",
    "what": "a team rule id longer than MatchInfo carries reads",
    "guards": [
     "mode-config-declaration 3.2 (pure code review 2)",
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "        if (team.id.empty() || team.id.size() > sim::kMaxContentIdBytes) throw",
-   "replace": "        if (team.id.empty()) throw",
+   "find": "        if (teamRules.id.empty() || teamRules.id.size() > sim::kMaxContentIdBytes) {",
+   "replace": "        if (teamRules.id.empty()) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: rule layers that name*",
    "expect": "refused: id is 1 to 64"
@@ -3446,7 +3459,7 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        const bool another = mismatch.kind == PW::MismatchKind::Team || mismatch.kind == PW::MismatchKind::Arena;",
+   "find": "        const bool another = mismatch.kind == PW::MismatchKind::TeamRules || mismatch.kind == PW::MismatchKind::Arena;",
    "replace": "        const bool another = mismatch.kind != PW::MismatchKind::None;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another team rule*",
@@ -4309,8 +4322,8 @@
     "interact-door-declaration 2.3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Interaction.cpp",
-   "find": "    const float defaultReach = rules.interaction.reach;",
-   "replace": "    const float defaultReach = rules.interaction.reach * 10.0F;",
+   "find": "    const float defaultReach = rules.tables.interaction.reach;",
+   "replace": "    const float defaultReach = rules.tables.interaction.reach * 10.0F;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction*",
    "expect": "pvp-interact-reach"
@@ -4514,12 +4527,12 @@
   },
   {
    "id": "pvp-world-speed-default",
-   "what": "a World moves at the default speed, not its mode's",
+   "what": "a World moves at the default speed, not its rules'",
    "guards": [
     "arena-rules-split-declaration 6.3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    const float speed = sim::MoveSpeed(rules.movement, crouched);",
+   "find": "    const float speed = sim::MoveSpeed(rules.tables.movement, crouched);",
    "replace": "    const float speed = sim::MoveSpeed(sim::MovementRules{}, crouched);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
@@ -4527,12 +4540,12 @@
   },
   {
    "id": "pvp-world-gravity-default",
-   "what": "a World falls under the default gravity, not its mode's",
+   "what": "a World falls under the default gravity, not its rules'",
    "guards": [
     "arena-rules-split-declaration 6.3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "sim::Fall(start.y, body.verticalVelocity, rules.movement.gravity, seconds, arena.floor);",
+   "find": "sim::Fall(start.y, body.verticalVelocity, rules.tables.movement.gravity, seconds, arena.floor);",
    "replace": "sim::Fall(start.y, body.verticalVelocity, sim::MovementRules{}.gravity, seconds, arena.floor);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
@@ -4540,13 +4553,13 @@
   },
   {
    "id": "pvp-world-damage-ignored",
-   "what": "a World's landings hurt by the shipped fall damage, not its mode's",
+   "what": "a World's landings hurt by the shipped fall damage, not its rules'",
    "guards": [
     "arena-rules-split-declaration 6.3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(rules->movement.gravity, rules->damage, *stepped);",
-   "replace": "        const std::uint32_t damage = sim::LandingDamage(rules->movement.gravity, sim::DamageRules{sim::FallDamage{4.0F, 15'000U}}, *stepped);",
+   "find": "        const std::uint32_t damage = sim::LandingDamage(rules->tables.movement.gravity, rules->tables.damage, *stepped);",
+   "replace": "        const std::uint32_t damage = sim::LandingDamage(rules->tables.movement.gravity, sim::DamageRules{sim::FallDamage{4.0F, 15'000U}}, *stepped);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
    "expect": "pvp-world-damage"
@@ -4658,13 +4671,13 @@
   },
   {
    "id": "pvp-rules-digest-no-damage",
-   "what": "the rules digest takes the movement rules in the damage rules' place",
+   "what": "the rules digest leaves the damage rules out",
    "guards": [
     "arena-rules-split-declaration 6.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "&HashOf<&RoundRules::damage>}",
-   "replace": "&HashOf<&RoundRules::movement>}",
+   "find": "    for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);",
+   "replace": "    for (const RuleKind& kind : kRuleKinds) if (kind.name != \"damage\") kind.hash(h, tables);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the rules digest follows*",
    "expect": "pvp-rules-digest-fall"
@@ -5870,8 +5883,8 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "    {\"death\", true,",
-   "replace": "    {\"death\", false,",
+   "find": "    Kind<&RuleTables::death, &sim::ParseDeathRules>(\"death\", kBothEnds),",
+   "replace": "    Kind<&RuleTables::death, &sim::ParseDeathRules>(\"death\", 0),",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: rule layers that name*",
    "expect": "refused: no layer names death rules"
@@ -6164,65 +6177,65 @@
   },
   {
    "id": "pvp-rules-digest-no-death",
-   "what": "the rules digest takes the movement rules in the death rules' place",
+   "what": "the rules digest leaves the death rules out",
    "guards": [
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "&HashOf<&RoundRules::death>}",
-   "replace": "&HashOf<&RoundRules::movement>}",
+   "find": "    for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);",
+   "replace": "    for (const RuleKind& kind : kRuleKinds) if (kind.name != \"death\") kind.hash(h, tables);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the rules digest follows*",
    "expect": "pvp\\-rules\\-digest\\-death"
   },
   {
    "id": "pvp-rules-digest-no-interaction",
-   "what": "the rules digest takes the movement rules in the interaction rules' place",
+   "what": "the rules digest leaves the interaction rules out",
    "guards": [
     "map-is-map-declaration 6.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "&HashOf<&RoundRules::interaction>}",
-   "replace": "&HashOf<&RoundRules::movement>}",
+   "find": "    for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);",
+   "replace": "    for (const RuleKind& kind : kRuleKinds) if (kind.name != \"interaction\") kind.hash(h, tables);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the rules digest follows*",
    "expect": "pvp\\-rules\\-digest\\-interaction"
   },
   {
    "id": "pvp-rules-digest-no-ground-items",
-   "what": "the rules digest takes the movement rules in the ground item rules' place",
+   "what": "the rules digest leaves the ground item rules out",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "&HashOf<&RoundRules::groundItems>}",
-   "replace": "&HashOf<&RoundRules::movement>}",
+   "find": "    for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);",
+   "replace": "    for (const RuleKind& kind : kRuleKinds) if (kind.name != \"ground_items\") kind.hash(h, tables);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the rules digest follows*",
    "expect": "pvp\\-rules\\-digest\\-ground\\-items"
   },
   {
    "id": "pvp-interaction-rules-not-given",
-   "what": "a World's rules leave the team rule's interaction rules out (no reach)",
+   "what": "a composition leaves the interaction rules out (no reach)",
    "guards": [
     "map-is-map-declaration 6.3"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    rules.interaction = round.interaction;\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "            kRuleKinds[kind].take(into, layer->tables);",
+   "replace": "            if (kRuleKinds[kind].name != \"interaction\") kRuleKinds[kind].take(into, layer->tables);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction: E at a target within reach*",
    "expect": "pvp\\-interact\\-rules\\-put"
   },
   {
    "id": "pvp-ground-item-rules-not-given",
-   "what": "a World's rules leave the ground item rules out (no reach)",
+   "what": "a composition leaves the ground item rules out (no reach)",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    rules.groundItems = round.groundItems;\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "            kRuleKinds[kind].take(into, layer->tables);",
+   "replace": "            if (kRuleKinds[kind].name != \"ground_items\") kRuleKinds[kind].take(into, layer->tables);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: each point places*",
    "expect": "pu-reach-ground"
@@ -6703,8 +6716,8 @@
     "map-is-map-declaration 6.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "InteractionReach{rules->groundItems.reach}",
-   "replace": "InteractionReach{rules->interaction.reach}",
+   "find": "InteractionReach{rules->tables.groundItems.reach}",
+   "replace": "InteractionReach{rules->tables.interaction.reach}",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: each point places*",
    "expect": "pu-reach-ground"
@@ -6776,7 +6789,7 @@
   },
   {
    "id": "pu-reach-own-ignored",
-   "what": "a target's own reach is not used: the mode's for all",
+   "what": "a target's own reach is not used: the interaction rules' for all",
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
@@ -6789,7 +6802,7 @@
   },
   {
    "id": "pu-cast-default-only",
-   "what": "the view is cast only as far as the mode's reach",
+   "what": "the view is cast only as far as the interaction rules' reach",
    "guards": [
     "inventory-i2-declaration 7.3"
    ],

@@ -25,7 +25,7 @@ type Spec struct {
 	MatchID  uint64
 	Key      []byte
 	Capacity int
-	Team     string
+	TeamRules     string
 	Map      string
 	// Saves is the save service's address (host:port) the Match reads and
 	// writes its players' saves at; empty: the Match keeps no saves.
@@ -96,7 +96,7 @@ func New(config Config) (*Service, error) {
 // Request is a room's allocation request.
 type Request struct {
 	RoomID   uint64   `json:"roomId"`
-	Team     string   `json:"team"`
+	TeamRules     string   `json:"team_rules"`
 	Map      string   `json:"map"`
 	Capacity int      `json:"capacity"`
 	Players  []Player `json:"players"`
@@ -147,7 +147,7 @@ func (s *Service) allocate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	running, err := s.config.Provider.Start(r.Context(), Spec{MatchID: matchID, Key: key,
-		Capacity: request.Capacity, Team: request.Team, Map: request.Map, Saves: s.config.Saves, Players: request.Players})
+		Capacity: request.Capacity, TeamRules: request.TeamRules, Map: request.Map, Saves: s.config.Saves, Players: request.Players})
 	if err != nil {
 		api.WriteError(w, http.StatusServiceUnavailable, "no_match_available")
 		return

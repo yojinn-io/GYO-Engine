@@ -35,7 +35,7 @@ std::optional<ExpeditionFile> ParseExpedition(const std::string_view text, std::
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the expedition");
         data::OnlyMembers(json, {"version", "id", "name", "legs", "after_last"}, "the expedition");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported expedition version");
+        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported expedition version");
         ExpeditionFile expedition;
         expedition.id = data::String(data::Member(json, "id"), "id");
         if (expedition.id.empty() || expedition.id.size() > sim::kMaxContentIdBytes) throw std::runtime_error("id is 1 to 64 characters");

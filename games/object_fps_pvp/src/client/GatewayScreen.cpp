@@ -34,16 +34,16 @@ std::string GatewayErrorText(const GatewayResult& result, const std::string& gat
     if (code == "not_owner") return "開始できるのは部屋主だけです";
     if (code == "not_all_ready") return "全員の準備がまだです";
     if (code == "no_match_available" || code == "allocation_failed") return "対戦を始められませんでした。もう一度開始してください";
-    if (code == "unknown_map" || code == "unknown_team") return "Gateway がこのマップかルールを知りません";
+    if (code == "unknown_map" || code == "unknown_team_rules") return "Gateway がこのマップかルールを知りません";
     if (code.empty()) return "Gateway が答えられませんでした（HTTP " + std::to_string(result.status) + "）" + (result.detail.empty() ? "" : ": " + result.detail);
     return "Gateway: " + code + (result.detail.empty() ? "" : "（" + result.detail + "）");
 }
 
-std::string TeamText(const std::vector<TeamChoice>& teams, const std::string_view team) {
-    for (const TeamChoice& choice : teams) {
-        if (choice.id == team) return choice.name;
+std::string TeamRulesText(const std::vector<TeamRulesChoice>& choices, const std::string_view id) {
+    for (const TeamRulesChoice& choice : choices) {
+        if (choice.id == id) return choice.name;
     }
-    return std::string(team);
+    return std::string(id);
 }
 
 std::string ExpeditionName(const std::vector<ExpeditionChoice>& expeditions, const std::string_view expedition) {

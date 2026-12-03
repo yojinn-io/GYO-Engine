@@ -71,16 +71,16 @@ namespace N = GYO::Engine::Net;
 // Which end a World is.
 enum class WorldEnd : std::uint8_t { Match, Client, Local };
 
-// The rules a World plays (GameContent::RulesOf): the team rule (an index into InstalledRules::teams), the rule tables
+// The rules a World plays (GameContent::RulesOf): the team rule (an index into InstalledRules::teamRules), the rule tables
 // composed for the World's end with it, and their digest (RulesDigest).
 struct PlayedRules final {
-    std::size_t team = 0;
+    std::size_t teamRules = 0;
     RuleTables tables;
     std::uint64_t digest = 0;
 };
 
 // What the game reads before a World is built: every installed arena's file (maps/arenas.json, in its order), every
-// installed rule layer and team rule (world/Rules.hpp: teams/teams.json, in its order), the scene kinds' table
+// installed rule layer and team rule (world/Rules.hpp: team_rules/team_rules.json, in its order), the scene kinds' table
 // (world/SceneKinds.hpp; every World registers all of them), the weapons (weapons/weapons.json, in its
 // order; sim/WeaponRules.hpp) and the items (items/items.json, in its order; sim/ItemDefinition.hpp), the character (its
 // body, base values, equipment slots, skeleton, clips and hit shapes), each arena's scene (world/Scene.hpp), and every
@@ -105,13 +105,13 @@ struct GameContent final {
     // The index of the installed arena with this id.
     [[nodiscard]] std::optional<std::size_t> FindArena(std::string_view id) const;
     // The index of the installed team rule with this id.
-    [[nodiscard]] std::optional<std::size_t> FindTeam(std::string_view id) const;
+    [[nodiscard]] std::optional<std::size_t> FindTeamRules(std::string_view id) const;
     // The index of the installed expedition with this id.
     [[nodiscard]] std::optional<std::size_t> FindExpedition(std::string_view id) const;
-    // The rules a World of this end plays. The Match and a Client: the room's team rule (an index into rules.teams), with
+    // The rules a World of this end plays. The Match and a Client: the room's team rule (an index into rules.teamRules), with
     // the multiplayer end's; a Local World: the solo team rule (rules.solo), with the solo end's -- the room's is not
     // read (the single player does not choose).
-    [[nodiscard]] PlayedRules RulesOf(WorldEnd end, std::size_t roomTeam) const;
+    [[nodiscard]] PlayedRules RulesOf(WorldEnd end, std::size_t roomTeamRules) const;
 };
 
 // Whether the walls stand between two points: they cut the straight segment from a to b. A sound's occlusion asks it
@@ -121,12 +121,12 @@ struct GameContent final {
 // What differs from the Match's (FollowMatchContent compares in this order): another team rule, the same team rule
 // with other rules (the rules digest), another character (the character digest), another arena, the same arena with
 // other bounds, floor, kill height or spawns (the arena digest), the same arena furnished otherwise (the scene digest:
-// its scene's objects), the same arena with other walls (the walls digest). Team and Arena are another match this
+// its scene's objects), the same arena with other walls (the walls digest). TeamRules and Arena are another match this
 // Client may have; the others are other content.
-enum class MismatchKind : std::uint8_t { None = 0, Team, Rules, Character, Arena, ArenaData, Scene, Walls };
+enum class MismatchKind : std::uint8_t { None = 0, TeamRules, Rules, Character, Arena, ArenaData, Scene, Walls };
 
 // Why this Client cannot play the Match's match (kind None: it can). Set by FollowMatchContent; it only says what
-// differs, the program decides (it may build its game again on matchTeam and matchArena when it has them -- kind Team
+// differs, the program decides (it may build its game again on matchTeamRules and matchArena when it has them -- kind TeamRules
 // or Arena -- or leave).
 struct ContentMismatch final {
     MismatchKind kind = MismatchKind::None;
@@ -134,7 +134,7 @@ struct ContentMismatch final {
     std::string reason;
     // The arena and the team rule the Match plays.
     std::string matchArena;
-    std::string matchTeam;
+    std::string matchTeamRules;
 };
 void HashValue(K::Hasher&, const ContentMismatch&);
 
@@ -222,9 +222,9 @@ struct WorldOptions final {
     std::shared_ptr<const GameContent> content{};
     // The arena the World plays (an index into content->arenas): its map is read while the World generates.
     std::size_t arena = 0;
-    // The Match and a Client: the team rule the room chose (an index into content->rules.teams). A Local World plays the
+    // The Match and a Client: the team rule the room chose (an index into content->rules.teamRules). A Local World plays the
     // solo team rule and does not read it (GameContent::RulesOf).
-    std::size_t team = 0;
+    std::size_t teamRules = 0;
     // A Client: its user id (NetProductOptions::userId). The Match: 0.
     std::uint64_t localUser = 0;
     // The Match: its seats (Seats); a Client: none.

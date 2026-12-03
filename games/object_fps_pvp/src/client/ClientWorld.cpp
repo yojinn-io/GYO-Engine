@@ -117,8 +117,8 @@ namespace {
 // What the player reads for a content mismatch (world::ContentMismatch says what differs; the words are the Client's).
 std::string MismatchText(const PW::ContentMismatch& mismatch) {
     switch (mismatch.kind) {
-    case PW::MismatchKind::Team: return "Match は別のルール（" + mismatch.matchTeam + "）を遊んでいます";
-    case PW::MismatchKind::Rules: return "ルール「" + mismatch.matchTeam + "」の規則が Match と違います";
+    case PW::MismatchKind::TeamRules: return "Match は別のルール（" + mismatch.matchTeamRules + "）を遊んでいます";
+    case PW::MismatchKind::Rules: return "ルール「" + mismatch.matchTeamRules + "」の規則が Match と違います";
     case PW::MismatchKind::Character: return "キャラクター（骨格・アニメーション・当たり判定）が Match と違います";
     case PW::MismatchKind::Arena: return "Match は別のマップ（" + mismatch.matchArena + "）を遊んでいます";
     case PW::MismatchKind::ArenaData: return "マップ「" + mismatch.matchArena + "」のデータ（地図・範囲・床・落下死の高さ・出生点）が Match と違います";
@@ -1868,11 +1868,11 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
         reason = "地図を読み込めません: " + mapFailure;
     } else if (const PW::ContentMismatch& mismatch = sim->mismatch; mismatch.kind != PW::MismatchKind::None) {
         // Another team rule or arena (not the same one with other content): played again when this Client has both.
-        const bool another = mismatch.kind == PW::MismatchKind::Team || mismatch.kind == PW::MismatchKind::Arena;
+        const bool another = mismatch.kind == PW::MismatchKind::TeamRules || mismatch.kind == PW::MismatchKind::Arena;
         if (from.screen == Screen::MultiGame && from.connect && another && from.game) {
-            if (from.game->FindArena(mismatch.matchArena) && from.game->FindTeam(mismatch.matchTeam)) {
+            if (from.game->FindArena(mismatch.matchArena) && from.game->FindTeamRules(mismatch.matchTeamRules)) {
                 request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = mismatch.matchArena,
-                                            .team = mismatch.matchTeam, .expedition = from.expedition};
+                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition};
                 return {};
             }
         }
@@ -2296,9 +2296,9 @@ std::size_t ArenaOf(const ScreenChange& change, const ClientOptions& options) {
 
 // The team rule the room chose: the one its change names when this Client has it, else the Client's own. Only a World
 // of the multiplayer end reads it (GameContent::RulesOf: the single player's plays the solo team rule).
-std::size_t RoomTeamOf(const ScreenChange& change, const ClientOptions& options) {
+std::size_t RoomTeamRulesOf(const ScreenChange& change, const ClientOptions& options) {
     GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
-    return options.content->game->FindTeam(change.team).value_or(options.team);
+    return options.content->game->FindTeamRules(change.teamRules).value_or(options.teamRules);
 }
 
 // The end of the World that plays a game screen: the Solo World where it plays (SoloPlays), else the Sim World.
@@ -2382,7 +2382,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
-    const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamOf(change, options)).tables;
+    const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options)).tables;
     GameOrigin origin{change.screen, change.room, change.screen == Screen::SoloGame ? SoloSavePath(dataDirectory) : std::string(),
                       change.expedition, change.connect, options.content->game};
     const std::uint64_t user = LocalUserOf(change, options);
@@ -2919,7 +2919,7 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
             RB::RollbackEntry(setup).StepSchedule();
             return;
         }
-        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .team = RoomTeamOf(screen, options),
+        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .teamRules = RoomTeamRulesOf(screen, options),
                                .localUser = LocalUserOf(screen, options), .jobs = options.jobs},
                        PW::WorldEnd::Client);
         BuildSim(setup);
@@ -2977,11 +2977,11 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         const auto choices = [&options] {
             const world::GameContent& game = *options.content->game;
             RoomChoices made;
-            for (const world::TeamContent& team : game.rules.teams) made.teams.push_back(TeamChoice{team.id, team.name});
+            for (const world::TeamRulesContent& installed : game.rules.teamRules) made.teamRules.push_back(TeamRulesChoice{installed.id, installed.name});
             for (const world::ExpeditionContent& expedition : game.expeditions) {
                 made.expeditions.push_back(ExpeditionChoice{expedition.id, expedition.name, game.arenas[expedition.legs.front().arena].id});
             }
-            made.soloTeam = game.rules.solo;
+            made.soloTeamRules = game.rules.solo;
             return made;
         };
         switch (screen.screen) {

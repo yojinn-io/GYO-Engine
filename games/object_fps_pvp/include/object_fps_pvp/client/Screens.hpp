@@ -54,8 +54,8 @@ struct ScreenChange final {
     // does not have: the Client's own (ClientOptions::arena; a Match then says which it plays).
     std::string arena{};
     // MultiGame: the team rule played, by its id (the room's); empty, or one this Client does not have: the Client's own
-    // (ClientOptions::team; a Match then says which it plays). The single player's game plays the solo team rule.
-    std::string team{};
+    // (ClientOptions::teamRules; a Match then says which it plays). The single player's game plays the solo team rule.
+    std::string teamRules{};
     // SoloRoom, SoloGame, MultiGame: the expedition the room chose (its map), by id; the single player's room comes
     // back to it.
     std::string expedition{};
@@ -125,25 +125,25 @@ struct ExpeditionChoice final {
     std::string arena;
 };
 
-// A team rule a room can be made with: an installed team rule (world::TeamContent), its id and the name the player reads.
-struct TeamChoice final {
+// A team rule a room can be made with: an installed team rule (world::TeamRulesContent), its id and the name the player reads.
+struct TeamRulesChoice final {
     std::string id;
     std::string name;
 };
 
 // What a room can be made with: the installed team rules (never none), the installed expeditions (never none; any team
-// rule plays any of them) and the single player's team rule (an index into teams).
+// rule plays any of them) and the single player's team rule (an index into teamRules).
 struct RoomChoices final {
-    std::vector<TeamChoice> teams;
+    std::vector<TeamRulesChoice> teamRules;
     std::vector<ExpeditionChoice> expeditions;
-    std::size_t soloTeam = 0;
+    std::size_t soloTeamRules = 0;
 };
 
 // The Gateway's screens' words (GatewayScreen.cpp): what the player reads for a call that went wrong (gateway: its
 // address), for a room's team rule (the installed team rule's name; one this Client does not have, its id), and for its
 // map.
 [[nodiscard]] std::string GatewayErrorText(const GatewayResult& result, const std::string& gateway);
-[[nodiscard]] std::string TeamText(const std::vector<TeamChoice>& teams, std::string_view team);
+[[nodiscard]] std::string TeamRulesText(const std::vector<TeamRulesChoice>& choices, std::string_view id);
 // A room's map (an expedition's id): the installed expedition's name; one this Client does not have, its id.
 [[nodiscard]] std::string ExpeditionName(const std::vector<ExpeditionChoice>& expeditions, std::string_view expedition);
 // A room's map: the installed expedition (one this Client does not have: its id for its name and no arena -- the Match

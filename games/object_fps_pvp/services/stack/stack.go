@@ -28,7 +28,7 @@ type Config struct {
 	Provider matches.Provider
 	Capacity int
 	Maps     []string
-	Teams    []string
+	TeamRules    []string
 	Now      func() time.Time
 }
 
@@ -80,7 +80,7 @@ func Start(config Config) (*Stack, error) {
 		return fail(err)
 	}
 	roomService, err := rooms.New(rooms.Config{Matches: api.NewClient(s.MatchesURL), Capacity: config.Capacity,
-		Maps: config.Maps, Teams: config.Teams, Now: config.Now})
+		Maps: config.Maps, TeamRules: config.TeamRules, Now: config.Now})
 	if err != nil {
 		return fail(err)
 	}

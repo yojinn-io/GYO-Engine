@@ -25,13 +25,13 @@ func realMatch(t *testing.T) (string, string) {
 
 // startWatched starts a Match of a room's map and team rule whose output the
 // test reads line by line.
-func startWatched(t *testing.T, idleSeconds, port int, mapID, team string) (Running, <-chan string) {
+func startWatched(t *testing.T, idleSeconds, port int, mapID, teamRules string) (Running, <-chan string) {
 	t.Helper()
 	executable, content := realMatch(t)
 	reader, writer := io.Pipe()
 	local := &Local{Command: executable, Arguments: []string{"--content", content}, Advertise: "127.0.0.1",
 		FirstPort: port, LastPort: port, IdleSeconds: idleSeconds, Output: writer}
-	running, err := local.Start(context.Background(), Spec{MatchID: 5, Key: make([]byte, 32), Capacity: 2, Map: mapID, Team: team})
+	running, err := local.Start(context.Background(), Spec{MatchID: 5, Key: make([]byte, 32), Capacity: 2, Map: mapID, TeamRules: teamRules})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestTheRealMatchRefusesAnExpeditionItCannotPlay(t *testing.T) {
 		says      string
 	}{
 		{[]string{"--expedition", "no_such_trip"}, "no installed expedition has the id 'no_such_trip'"},
-		{[]string{"--expedition", "pvp_corners_v1", "--team", "no_such_team"}, "no installed team rule has the id 'no_such_team'"},
+		{[]string{"--expedition", "pvp_corners_v1", "--team-rules", "no_such_team_rules"}, "no installed team rule has the id 'no_such_team_rules'"},
 	} {
 		command := exec.Command(executable, append([]string{"--content", content, "--port", "47815"}, c.arguments...)...)
 		output, err := command.CombinedOutput()

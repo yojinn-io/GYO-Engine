@@ -314,7 +314,7 @@ N::Codec<MatchInfo> MatchInfoCodec() {
     return {[](N::NetWriter& w, const MatchInfo& v) {
                 WriteId(w, v.arenaId);
                 w.Value(v.wallsDigest);
-                WriteId(w, v.teamId);
+                WriteId(w, v.teamRulesId);
                 w.Value(v.rulesDigest);
                 w.Value(v.characterDigest);
                 w.Value(v.arenaDigest);
@@ -324,7 +324,7 @@ N::Codec<MatchInfo> MatchInfoCodec() {
             },
             [](N::NetReader& r, MatchInfo& v) {
                 std::uint8_t phase = 0;
-                if (!ReadId(r, v.arenaId) || !r.Value(v.wallsDigest) || !ReadId(r, v.teamId) || !r.Value(v.rulesDigest) ||
+                if (!ReadId(r, v.arenaId) || !r.Value(v.wallsDigest) || !ReadId(r, v.teamRulesId) || !r.Value(v.rulesDigest) ||
                     !r.Value(v.characterDigest) || !r.Value(v.arenaDigest) || !r.Value(v.sceneDigest) || !r.Value(phase) || phase > 1 || !r.Value(v.startTick)) {
                     return false;
                 }
@@ -1084,12 +1084,12 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
     const GameRules& own = *rules;
     MismatchKind kind = MismatchKind::None;
     std::string reason;
-    if (match.teamId != active->teamId) {
-        kind = MismatchKind::Team;
-        reason = "the Match plays team rule '" + match.teamId + "', this game '" + active->teamId + "'";
+    if (match.teamRulesId != active->teamRulesId) {
+        kind = MismatchKind::TeamRules;
+        reason = "the Match plays team rule '" + match.teamRulesId + "', this game '" + active->teamRulesId + "'";
     } else if (match.rulesDigest != active->rulesDigest) {
         kind = MismatchKind::Rules;
-        reason = "team rule '" + match.teamId + "' differs from the Match's (rules digest)";
+        reason = "team rule '" + match.teamRulesId + "' differs from the Match's (rules digest)";
     } else if (match.characterDigest != own.characterDigest) {
         kind = MismatchKind::Character;
         reason = "the character differs from the Match's (character digest: skeleton, clips, hit shapes)";
@@ -1110,7 +1110,7 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
     ContentMismatch& found = mismatch.Get();
     found.kind = kind;
     found.matchArena = match.arenaId;
-    found.matchTeam = match.teamId;
+    found.matchTeamRules = match.teamRulesId;
     found.reason = std::move(reason);
     return {};
 }
@@ -1305,7 +1305,7 @@ std::optional<std::size_t> GameContent::FindArena(const std::string_view id) con
 
 std::optional<std::size_t> GameContent::FindExpedition(const std::string_view id) const { return IndexOf(expeditions, id); }
 
-std::optional<std::size_t> GameContent::FindTeam(const std::string_view id) const { return IndexOf(rules.teams, id); }
+std::optional<std::size_t> GameContent::FindTeamRules(const std::string_view id) const { return IndexOf(rules.teamRules, id); }
 
 namespace {
 
@@ -1315,11 +1315,11 @@ PlayEnd PlayOf(const WorldEnd end) noexcept { return end == WorldEnd::Local ? Pl
 
 } // namespace
 
-PlayedRules GameContent::RulesOf(const WorldEnd end, const std::size_t roomTeam) const {
+PlayedRules GameContent::RulesOf(const WorldEnd end, const std::size_t roomTeamRules) const {
     const PlayEnd play = PlayOf(end);
     PlayedRules played;
-    played.team = play == PlayEnd::Solo ? rules.solo : roomTeam;
-    played.tables = ComposeRules(rules, play, played.team);
+    played.teamRules = play == PlayEnd::Solo ? rules.solo : roomTeamRules;
+    played.tables = ComposeRules(rules, play, played.teamRules);
     played.digest = RulesDigest(played.tables, weapons, items);
     return played;
 }
@@ -1470,7 +1470,7 @@ N::ServerHost::Admission MatchAdmission(std::shared_ptr<Seats> seats, AdmissionC
 
 void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEnd end) {
     GYO_ASSERT(options.content && options.arena < options.content->arenas.size() &&
-               (end == WorldEnd::Local || options.team < options.content->rules.teams.size()));
+               (end == WorldEnd::Local || options.teamRules < options.content->rules.teamRules.size()));
     K::Registrar& r = setup.Registrar();
     A::AuthorityEntry authority(setup);
     authority.Component<PlayerBody>("PlayerBody");
@@ -1601,7 +1601,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
-        const PlayedRules played = options.content->RulesOf(end, options.team);
+        const PlayedRules played = options.content->RulesOf(end, options.teamRules);
         GameRules rules = GameRulesOf(*options.content, played.tables, options.arena);
         const std::uint64_t arenaDigest = rules.arenaDigest;
         const std::uint64_t sceneDigest = rules.sceneDigest;
@@ -1616,7 +1616,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(LocalDeaths{});
         world.SetResource(CarriedAtEntry{options.carried, {}});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
-        world.SetResource(ActiveRules{options.content->rules.teams[played.team].id, played.digest});
+        world.SetResource(ActiveRules{options.content->rules.teamRules[played.teamRules].id, played.digest});
         // The arena's furnishing: every object of its scene, at every end with the same ids -- with a net, placed at
         // both ends (net's Placed: the Match attaches them, it never spawns them).
         for (const K::EntityId placed : PutScene(options.content->scenes[options.arena], world)) {
@@ -1634,7 +1634,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         // MatchInfo comes from the Match.
         MatchInfo info;
         if (end != WorldEnd::Client) {
-            info.teamId = options.content->rules.teams[played.team].id;
+            info.teamRulesId = options.content->rules.teamRules[played.teamRules].id;
             info.rulesDigest = played.digest;
             info.arenaDigest = arenaDigest;
             info.sceneDigest = sceneDigest;

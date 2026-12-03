@@ -7,15 +7,15 @@ import (
 	"testing"
 )
 
-// The shipped content: the rooms offer its team rules (teams/teams.json, in order) and its expeditions.
-func TestTheRoomsOfferTheShippedTeamsAndExpeditions(t *testing.T) {
+// The shipped content: the rooms offer its team rules (team_rules/team_rules.json, in order) and its expeditions.
+func TestTheRoomsOfferTheShippedTeamRulesAndExpeditions(t *testing.T) {
 	content := filepath.Join("..", "..", "..", "..", "..", "assets", "object_fps_pvp")
-	teams, err := teamsOf("", content)
+	teamRules, err := teamRulesOf("", content)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(teams, []string{"survival"}) {
-		t.Fatalf("the shipped team rules are %v, want [survival]", teams)
+	if !slices.Equal(teamRules, []string{"survival"}) {
+		t.Fatalf("the shipped team rules are %v, want [survival]", teamRules)
 	}
 	maps, err := mapsOf("", content)
 	if err != nil {
@@ -24,12 +24,12 @@ func TestTheRoomsOfferTheShippedTeamsAndExpeditions(t *testing.T) {
 	if len(maps) == 0 || maps[0] != "pvp_training_v1" {
 		t.Fatalf("the shipped expeditions are %v", maps)
 	}
-	// --teams wins over the content; without either, any team rule.
-	if given, _ := teamsOf("a,b", content); !slices.Equal(given, []string{"a", "b"}) {
-		t.Fatalf("--teams a,b gives %v", given)
+	// --team-rules wins over the content; without either, any team rule.
+	if given, _ := teamRulesOf("a,b", content); !slices.Equal(given, []string{"a", "b"}) {
+		t.Fatalf("--team-rules a,b gives %v", given)
 	}
-	if none, _ := teamsOf("", ""); none != nil {
-		t.Fatalf("no --teams and no --content gives %v, want none (any)", none)
+	if none, _ := teamRulesOf("", ""); none != nil {
+		t.Fatalf("no --team-rules and no --content gives %v, want none (any)", none)
 	}
 }
 

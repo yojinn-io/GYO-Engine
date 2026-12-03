@@ -5,8 +5,8 @@
 //   gyo_object_fps_pvp --port P              listens on port P
 //   gyo_object_fps_pvp --expedition ID       plays the installed expedition whose id is ID (the room's map): its
 //                                            first leg's arena
-//   gyo_object_fps_pvp --team ID             the room's team rule: the installed team rule whose id is ID (default:
-//                                            the first in teams/teams.json)
+//   gyo_object_fps_pvp --team-rules ID             the room's team rule: the installed team rule whose id is ID (default:
+//                                            the first in team_rules/team_rules.json)
 //   gyo_object_fps_pvp --ticks N             stops after N fixed steps (the tests)
 //   gyo_object_fps_pvp --content DIR         reads the content from DIR (default: next to the executable)
 //   gyo_object_fps_pvp --verbose             logs who joins and leaves and every kill
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
     std::uint16_t port = 40000;
     std::int64_t ticks = -1;
     std::string expeditionId;
-    std::string teamId;
+    std::string teamRulesId;
     std::optional<std::string> contentRoot;
     bool verbose = false;
     std::uint32_t capacity = 4;
@@ -167,8 +167,8 @@ int main(int argc, char** argv) {
             }
         } else if (argument == "--expedition" && hasValue) {
             expeditionId = argv[++index];
-        } else if (argument == "--team" && hasValue) {
-            teamId = argv[++index];
+        } else if (argument == "--team-rules" && hasValue) {
+            teamRulesId = argv[++index];
         } else if (argument == "--content" && hasValue) {
             contentRoot = argv[++index];
         } else if (argument == "--verbose") {
@@ -224,7 +224,7 @@ int main(int argc, char** argv) {
         } else {
             Log(GYO::Engine::Base::LogLevel::Error,
                 "unknown argument '" + std::string(argument) +
-                    "' (--port P, --expedition ID, --team ID, --ticks N, --content DIR, --verbose, --capacity N, --load-threads N, --match-id ID, "
+                    "' (--port P, --expedition ID, --team-rules ID, --ticks N, --content DIR, --verbose, --capacity N, --load-threads N, --match-id ID, "
                     "--admission-key-stdin, --player-names-stdin, --saves A.B.C.D:P, --idle-seconds N, --expect-users ID,..., "
                     "--start-deadline-seconds N)");
             return 2;
@@ -297,14 +297,14 @@ int main(int argc, char** argv) {
         }
         expedition = *found;
     }
-    std::size_t team = 0;
-    if (!teamId.empty()) {
-        const auto found = shared->FindTeam(teamId);
+    std::size_t teamRules = 0;
+    if (!teamRulesId.empty()) {
+        const auto found = shared->FindTeamRules(teamRulesId);
         if (!found) {
-            Log(GYO::Engine::Base::LogLevel::Error, "no installed team rule has the id '" + teamId + "'");
+            Log(GYO::Engine::Base::LogLevel::Error, "no installed team rule has the id '" + teamRulesId + "'");
             return 2;
         }
-        team = *found;
+        teamRules = *found;
     }
     // The expedition's first leg (the next legs: the safehouse research's second phase).
     const std::size_t arena = shared->expeditions[expedition].legs.front().arena;
@@ -333,7 +333,7 @@ int main(int argc, char** argv) {
     net.bind = GYO::Engine::OS::SocketAddress::Any(port);
     net.admission = admission ? PW::MatchAdmission(seats, std::move(*admission)) : PW::SeatAdmission(seats);
     description.options.Set(net);
-    O::WorldDescription world = PW::MatchWorld({.content = shared, .arena = arena, .team = team, .seats = seats, .expectUsers = expectUsers,
+    O::WorldDescription world = PW::MatchWorld({.content = shared, .arena = arena, .teamRules = teamRules, .seats = seats, .expectUsers = expectUsers,
                                                 .startDeadlineSeconds = startDeadline, .playerNames = std::move(playerNames),
                                                 .jobs = &compute});
     if (saves) world = PW::WithMatchSaves(std::move(world), {*saves, *matchId});
@@ -370,7 +370,7 @@ int main(int argc, char** argv) {
         Log(GYO::Engine::Base::LogLevel::Error, "no timer to pace the frames: " + GYO::Engine::Base::Describe(waiter.error()));
         return 1;
     }
-    Log(GYO::Engine::Base::LogLevel::Info, "the match plays " + shared->arenas[arena].id + " (" + shared->rules.teams[team].id + ", the first leg of " +
+    Log(GYO::Engine::Base::LogLevel::Info, "the match plays " + shared->arenas[arena].id + " (" + shared->rules.teamRules[teamRules].id + ", the first leg of " +
                                                shared->expeditions[expedition].id + ") on UDP port " + std::to_string(port));
     const auto started = GYO::Engine::Time::MonotonicClock::now();
     bool mapReady = false;

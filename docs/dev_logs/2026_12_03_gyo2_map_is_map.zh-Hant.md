@@ -94,6 +94,9 @@ Owner：「任務卡」地圖與模式分開（主會話 2026-12-03 開）。分
 
 規則分層（第 2 步）：
 
+（這一節和下面「服務與畫面」「測試」記的是 `3bcf29bb` 當時的名字與結構。審查後改成 teamRules 系列、各層分開存、`RulesOf` 決定單人的隊伍規則，見「第 2～3 步審查後的修正」。）
+
+
 - `modes/` 整個刪除（`modes.json`、`core_pvp.json`、`sandbox.json`）；`Modes.hpp`／`.cpp` 改名 `Rules.hpp`／`.cpp`（git mv），內容重寫。
 - 新資料：`rules/rules.json`（共通：`movement`、`damage`、`death`、`interaction`、`ground_items`）、`plays/solo.json`、`plays/multi.json`（都是空的 `rules`；`seat` 由 #404 帶進多人那份）、`teams/teams.json`（`["survival.json"]`）、`teams/survival.json`（`id: survival`、`name: 生存`、`solo: true`、`rules: {}`）。catalog 加 `rules.common`、`play.solo`、`play.multi`、`teams`、`team.survival`、`ground_item_rules`，拿掉兩個模式。
 - 規則種類表格驅動（審查 S3）：`Rules.cpp` 的 `kRuleKinds`，每一列＝名字、必填與否、讀進 `RoundRules` 的哪個欄位、怎麼進 digest。新種類＝`RoundRules` 加一欄＋表加一列。
@@ -118,7 +121,7 @@ Owner：「任務卡」地圖與模式分開（主會話 2026-12-03 開）。分
 - Client：`[pvp-lobby-team]`、`[pvp-room-team]`、`[pvp-gw-team]`、`[pvp-solo-team]`、「`teams.json` 把 solo 那個排第二，單人照樣玩它」、`[pvp-team-again]`／`[pvp-team-rules-left]`。
 - Go `./services/...` 跟著改（`--team no_such_team` 的訊息）。
 
-和宣告不同（合併核准頁列入）：
+和宣告不同（`3bcf29bb` 當時；最終清單在「第 2～3 步審查後的修正」）：
 
 1. **S4（B）**：`ground_items` 是共通規則自己的種類（宣告 3.1 是 `interaction` 表裡兩個值）。`v8-arch-gyo2-map-is-map-review-s4`。
 2. **遠征的段 `{arena}`**（宣告第 7 節 #421 列寫 `{arena, stage}`）：`stages/` 的讀檔由 #421 T 建立，本卡期間 `stage` 沒有東西可解析；T 加上。`v8-arch-gyo2-map-is-map-segment-arena-only`。
@@ -134,3 +137,92 @@ Owner：「任務卡」地圖與模式分開（主會話 2026-12-03 開）。分
   - 目錄：刪除 11 條（守的是被刪的東西，內容存在 `step2-dropped.json`）：`pvp-mode-unknown-arena`、`pvp-rules-digest-no-id`、`pvp-mode-plays-any`、`pvp-interaction-ground-reach-unhashed`、`pvp-exp-mode-unchecked`、`pvp-exp-fixed-plays-unchecked`、`pvp-exp-room-leg-own-mode`、`pvp-exp-offers-ignores-plays`、`pvp-exp-solo-leg-mode-ignored`、`pvp-exp-mode-unoffered`、`pvp-exp-mode-skipped`。改名 14 條（模式 → 隊伍規則，意圖不變）。新加 12 條：`pvp-rules-layer-conflict-unseen`、`pvp-rules-multi-end-left-out`、`pvp-rules-solo-end-is-multi`、`pvp-rules-two-solo-accepted`、`pvp-rules-solo-team-first`、`pvp-rules-movement-optional`、`pvp-rules-ground-items-optional`、`pvp-rules-digest-no-ground-items`、`pvp-ground-item-rules-not-given`、`pvp-lobby-team-not-cycled`、`pvp-lobby-team-not-sent`、`pvp-solo-room-first-team`。538 → 539 條；每條的 `find` 在目前的檔案裡都唯一，`cases` 都對得到測試名。
   - 結果：318 killed。`pvp-solo-moves-ignored` build_failed：它的 `replace` 寫 `PlayerInput::ready`，這個欄位在 #375 門卡第 2 步（`0cd2b438`）就換成 `holds` 的位元欄位了，gyo2 上同一條也編不過。本卡沒有碰到它，不在本卡改（後續）。
   - PR 線合併前的完整重跑還沒跑。
+
+L1：run 47112114167（head `79d3c87b`，第 2～3 步＋merge gyo2）三平台 success（主會話看的結果）。
+
+### 第 2～3 步審查後的修正（`v8-arch-gyo2-map-is-map-review-step23`）
+
+兩份審查都是 0 blocker：
+- 純淨 Code Review（Fable／high）：6 should、11 nit，`build/evidence/v8-arch-gyo2-map-is-map/pure-code-review-3bcf29bba.md`。
+- 設計審查（Opus／high）：4 should、5 nit，`design-review-3bcf29bba.md`。
+
+要修的範圍由主會話判定（HANDOFF `v8-arch-gyo2-map-is-map-review-step23`）。修完不再開再審。分兩個 commit：結構（`ef9a3666`）、改名與其餘。
+
+結構（純淨 S1／S2／S3／N3／N9，設計 S1／S2／N1）：
+
+- **單人玩哪個隊伍規則，只在一處決定**：`GameContent::RulesOf(WorldEnd, roomTeamRules)` 回傳 `PlayedRules{teamRules, tables, digest}`。Local World 一律取 `rules.solo`，不讀 `WorldOptions::teamRules`。Match 和 Client 用房間選的那個。
+  - `BuildWorld` 和 Client 的 Frame World 都呼叫它。
+  - Frame World 的「哪一端在玩」用 Solo World 決定要不要建時的同一個判斷式 `SoloPlays`（`PlayingEndOf`）。
+  - `TeamOf` 的 SoloGame 特例、`ClientWorld.cpp` 裡依畫面推導端的那一行、呼叫端與測試的 `.team = soloTeam` 都刪除。`PlayOf` 收進 `PvpWorld.cpp` 內部。
+- **「哪個能單人玩」只有一個擁有者**：`InstalledRules::solo`（讀檔時數 `solo: true`，剛好一個）。
+  - `GameContent::soloTeam`、`TeamContent::solo` 刪除；測試不再手寫或重算。
+  - `RoomChoices::soloTeamRules` 是畫面拿到的副本，由 `rules.solo` 填。
+  - 資料檔的 `solo: true` 照宣告留。
+- **各層讀好分開存，建 World 時才組**（宣告 1.3「組合另算」）：
+  - `RuleLayer{path, kinds, tables}`：每個規則檔只讀一次（純淨 N3）。
+  - `InstalledRules{common, ends[2], teamRules, solo}`；`ComposeRules(rules, end, teamRules)` 在建 World 時組。
+  - 「一種一層」和「必填」在 `LoadRules` 裡對每個 World 能玩的組合各驗一次（每個隊伍規則×多人端、solo 那個×單人端），所以 `ComposeRules` 不會失敗（assert）。
+  - `RuleKind::requiredAt` 依端標記（`kBothEnds`／`0`）。現有種類都是兩端必填或可缺；#404 的 `seat` 標 `kMultiEnd`。
+  - #421 T 的場地層：`LayersOf` 多一層，`LoadRules` 的組合清單多一個維度。
+- **`GameRules` 持有組好的 `RuleTables`**（純淨 S3）：`GameRulesOf` 一次賦值。新種類只改 `RuleTables` 和種類表。`RoundRules` 改名 `RuleTables`（純淨 N1：程式裡沒有 round）。
+- `FindArena`／`FindExpedition`／`FindTeamRules` 收成一個 template（純淨 N9）。
+- `RulesDigest` 的 tag、id 長度的訊息不再寫死字面值（純淨 N4 前兩點）。
+
+改名（純淨 S4、設計 S3，主會話判）：
+
+- 房間選的那一軸，識別字一律用 teamRules：
+  - C++：`TeamRulesContent`、`TeamRulesFile`、`TeamRulesChoice`、`FindTeamRules`、`teamRulesId`、`WorldOptions::teamRules`、`MismatchKind::TeamRules`、`matchTeamRules`。
+  - wire：`MatchInfo::teamRulesId`（Codec 照舊 v7，本卡未合併，不再加版）。
+  - Gateway 與 Go：`team_rules`、`unknown_team_rules`。
+  - 旗標：Match、core script、Go matches 的 `--team-rules`；Go services 的 `--team-rules`（原 `--teams`）。
+  - 資料：目錄 `team_rules/`、清單 `team_rules/team_rules.json`（key `team_rules`）；catalog `object_fps_pvp.team_rules`、`.team_rules.survival`。
+  - UI：動作 `pvp.team_rules`、binding `team_rules`。
+  - 測試標記、突變 id：`team` → `team-rules`。
+  - 散文照舊寫 "team rule"（不會被讀成「玩家在哪一隊」）。`team` 留給之後的「玩家在哪一隊」。
+
+其餘：
+
+- 設計 N4：清掉剩下的 mode／core_pvp 字樣。
+  - `CMakeLists.txt`、`ArenaTests.cpp`（含一個測試名）、`ClientTests.cpp` 的焦點順序註解、`stack_test.go` 的訊息。
+  - `ParseRoom` 拒收案的 key 從 `mode` 改成 `team_rules`：原本那一案要驗的是 `name: 1`，key 寫 `mode` 時會先因為缺欄位被拒，等於在錯的理由上通過。
+- 設計 N3：查了 repo 慣例，格式不相容時會升版（arena 到 5、character 到 3、movement 到 3）。遠征檔升到 version 2（段只剩 `{arena}`），version 1 讀取失敗並加了測試。#421 T 加 `stage` 時照同一慣例再升。
+- 純淨 N8：
+  - 和規則層無關的五個測試從 `RuleLayerTests.cpp` 移到新檔 `ContentTests.cpp`：character digest、arena digest、arena data mismatch、character body、spawn radius。
+  - `CommonWithout` 改從種類清單組，不再對 JSON 動字串。
+  - coop 的建法收成一個 `WithCoop`（從規則資料夾讀）。
+  - 多餘的前置宣告刪除。
+  - 測試直接改 `rulesDigest` 的地方，改成改共通層的值。
+- nit 不改：
+  - 純淨 N4 的 codec 版本號：其他 codec 都在同一個位置寫字面值，只改這一個反而不一致。
+  - 純淨 N4 的 Go `{1,64}`：另一種語言的第二份上限，留在 Go。
+  - 純淨 N6 的 fallback：`value_or(options.teamRules)` 和 `ChoiceOf` 是沿用的形狀；`--team-rules` 沒給時用清單第一個是宣告 2.4 寫的。
+  - 純淨 N7：Go 只讀 id；嚴格的讀者是 C++ 的 Match，Match 讀不了就不會開。
+  - 純淨 N10、N11：T 會給段加 `stage`；`map` 裝遠征 id 是既有的問題。
+  - 純淨 N2、N5：設計 N5 已接受；兩個端是程式的端種類，不是清單。
+  - 純淨 S5、S6：使用者 Q1 A，照宣告。
+
+驗證：
+
+- 建置與 `ctest -R 'object_fps_pvp\.|asset\.catalog|build\.assembly'` 20／20（含 Go）。
+- A/B (a)(b′) 和改前逐位元相同（`build/evidence/gyo2-map-is-map/ab/review-step23/`）。
+- 突變（D184）：
+  - 選法：新的、`find`／`file` 改了的、id 改名的、殺它的測試被改的，294 條（catalog 共 540 條）。
+  - 結果：294／294 killed（`build/evidence/gyo2-map-is-map/mutations/review-step23.log`）。
+  - 新加 `pvp-rules-solo-composition-unchecked`（拿掉單人組合的驗證）。
+  - 改名後的 `find`／`expect`：每條 `find` 在檔裡唯一、每個 `cases` 都對得到 TEST_CASE。
+  - 沒加的等價突變：「依端必填」（現在沒有只在一端必填的種類，#404 的 `seat` 進來時加）；`PlayingEndOf`（Frame World 換端不改它讀的表，沒有測試分得出來）。
+  - `pvp-solo-moves-ignored` 不在選法內，它建置失敗：`PlayerInput::ready` 在 `0cd2b438` 拿掉，本卡之前就壞。列為後續。
+
+和宣告不同（最終，取代上一節的清單；合併核准頁照這裡列）：
+
+1. **第 2、3 步合成一個 commit**（`3bcf29bb`）。理由見上一節開頭。
+2. **S4（B）**：`ground_items` 是共通規則自己的種類（宣告 3.1 寫的是 `interaction` 表裡的兩個值）。`v8-arch-gyo2-map-is-map-review-s4`。
+3. **遠征的段 `{arena}`**（宣告第 7 節 #421 列寫的是 `{arena, stage}`），依據 `v8-arch-gyo2-map-is-map-segment-arena-only`。另外遠征檔和段改成拒收未知欄位，遠征檔升到 version 2。
+4. **型別的形狀**（宣告 2.3／2.4 寫的是 `CommonRules`、`PlayRules`、`TeamRules` 三個型別，以及 `GameRulesOf(content, end, team, arena)`）：
+   - 實際是一個 `Rules.hpp`：`RuleLayer`、`InstalledRules`、`ComposeRules`，加上 `GameContent::RulesOf(WorldEnd, roomTeamRules)` → `GameRulesOf(content, tables, arena)`。
+   - 三層的格式只差隊伍規則多 `id`／`name`／`solo`，讀法是同一個。
+   - 單人用哪個隊伍規則由 `RulesOf` 決定：Local World 不讀房間的；單人「開始」也不帶隊伍規則。
+5. **命名**（宣告用 `team`／`teamId`／`teams/`／`--team`）：一律改成 teamRules 系列（見上）。Go services 的旗標 `--modes` → `--team-rules`。
+6. **`asset_catalog.json`** 比宣告第 5 節多兩項：`object_fps_pvp.team_rules`（清單檔）和 `object_fps_pvp.ground_item_rules`（S4）。
+7. **`rulesDigest` 不再收任何 id**，tag 升 `rules/6`。隊伍規則的 id 另外比（`MismatchKind::TeamRules`）。
+8. 宣告 6.3 `[pvp-rules-layers]` 的「缺共通的種類 → 讀取失敗」，程式的判定是「這個組合的每一層都沒有必填種類」，第 4 步把措辭改成和程式一致。

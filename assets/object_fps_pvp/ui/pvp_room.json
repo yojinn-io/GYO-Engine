@@ -77,7 +77,7 @@
       "preview": "全員が準備したら、部屋主が開始します"
     },
     {
-      "id": "team",
+      "id": "team_rules",
       "type": "string",
       "preview": "ルール: 生存"
     },
@@ -526,7 +526,7 @@
         },
         {
           "type": "text",
-          "id": "team",
+          "id": "team_rules",
           "rect": {
             "anchor_min": [
               0,
@@ -550,7 +550,7 @@
             ]
           },
           "text": {
-            "binding": "team"
+            "binding": "team_rules"
           },
           "point_size": 19,
           "text_color": {
@@ -1145,7 +1145,7 @@
         },
         {
           "type": "text",
-          "id": "team",
+          "id": "team_rules",
           "rect": {
             "anchor_min": [
               0,
@@ -1169,7 +1169,7 @@
             ]
           },
           "text": {
-            "binding": "team"
+            "binding": "team_rules"
           },
           "point_size": 19,
           "text_color": {

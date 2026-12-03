@@ -215,7 +215,7 @@ struct Setup final {
                    std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt, std::vector<std::uint64_t> expectUsers = {},
                    const std::uint32_t delayAdvances = 0, const std::function<void(PC::ClientStart&)>& adjust = {},
                    GYO::Engine::Asset::AssetExecutor* jobs = nullptr, std::shared_ptr<const PW::GameContent> content = ShippedContent(),
-                   const std::size_t matchTeam = 0, std::shared_ptr<const PW::GameContent> matchContent = nullptr)
+                   const std::size_t matchTeamRules = 0, std::shared_ptr<const PW::GameContent> matchContent = nullptr)
         : framesPerStep(perStep) {
         if (delayAdvances != 0) {
             N::MemoryLinkSettings link;
@@ -231,8 +231,8 @@ struct Setup final {
         // The Match's content (none: the Client's) and the other Client's, which plays the Match's arena and team rule.
         if (!matchContent) matchContent = content;
         match = BuildMatch(matchContent, std::make_shared<HubLink>(std::vector<N::MemoryLink>{first.first, second.first}), SeatsOf(seats),
-                           reader, matchArena, std::move(expectUsers), 60, matchTeam);
-        other = BuildClient(matchContent, std::make_shared<N::MemoryLink>(second.second), 2, reader, matchArena, matchTeam);
+                           reader, matchArena, std::move(expectUsers), 60, matchTeamRules);
+        other = BuildClient(matchContent, std::make_shared<N::MemoryLink>(second.second), 2, reader, matchArena, matchTeamRules);
 
         std::string error;
         auto loaded = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
@@ -1386,14 +1386,14 @@ TEST_CASE("client: a game whose Match plays another arena is built again on it")
 TEST_CASE("client: a game whose Match plays another team rule is built again on it; the same one with other rules, or another character, is left") {
     {
         // Two team rules of other interaction rules: survival and second.
-        auto two = WithReachTeams("survival", "second");
-        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, two, *two->FindTeam("second"));
-        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().team == "second"; }),
-                        "[pvp-team-again] the game is built again on the Match's team rule");
+        auto two = WithReachTeamRules("survival", "second");
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, two, *two->FindTeamRules("second"));
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().teamRules == "second"; }),
+                        "[pvp-team-rules-again] the game is built again on the Match's team rule");
         setup.Loaded();
         setup.Frames(120);
         CHECK(PC::StatusOf(setup.Client()).playing);
-        CHECK(setup.Sim().Resource<PW::ActiveRules>()->teamId == "second");
+        CHECK(setup.Sim().Resource<PW::ActiveRules>()->teamRulesId == "second");
         CHECK(setup.Sim().Resource<PW::ContentMismatch>()->reason.empty());
     }
     {
@@ -2096,9 +2096,9 @@ std::shared_ptr<const PW::GameContent> TwoExpeditions() {
 // survival or after it.
 std::shared_ptr<const PW::GameContent> WithCoop(const PW::GameContent& base, const bool first) {
     RulesFolder folder;
-    folder.Write("teams/coop.json", R"({"version": 1, "id": "coop", "name": "合作", "solo": false, "rules": {}})");
-    folder.Write("teams/teams.json", first ? R"({"version": 1, "teams": ["coop.json", "survival.json"]})"
-                                           : R"({"version": 1, "teams": ["survival.json", "coop.json"]})");
+    folder.Write("team_rules/coop.json", R"({"version": 1, "id": "coop", "name": "合作", "solo": false, "rules": {}})");
+    folder.Write("team_rules/team_rules.json", first ? R"({"version": 1, "team_rules": ["coop.json", "survival.json"]})"
+                                           : R"({"version": 1, "team_rules": ["survival.json", "coop.json"]})");
     std::string error;
     auto rules = PW::LoadRules(folder.root.string(), error);
     REQUIRE_MESSAGE(rules.has_value(), error);
@@ -2108,7 +2108,7 @@ std::shared_ptr<const PW::GameContent> WithCoop(const PW::GameContent& base, con
 }
 
 // TwoExpeditions with coop after survival.
-std::shared_ptr<const PW::GameContent> TwoTeams() { return WithCoop(*TwoExpeditions(), false); }
+std::shared_ptr<const PW::GameContent> TwoTeamRules() { return WithCoop(*TwoExpeditions(), false); }
 
 } // namespace
 
@@ -2521,7 +2521,7 @@ private:
                "\r\n\r\n" + body;
     }
     std::string RoomJson(const bool withConnect) const {
-        std::string json = "{\"id\":3,\"team\":\"" + team_ + "\",\"map\":\"" + map_ + "\",\"players\":1,\"capacity\":4,\"state\":\"" +
+        std::string json = "{\"id\":3,\"team_rules\":\"" + teamRules_ + "\",\"map\":\"" + map_ + "\",\"players\":1,\"capacity\":4,\"state\":\"" +
                            (started_ ? "started" : "open") + "\",\"owner\":7,\"members\":[{\"userId\":7," +
                            (memberName_.empty() ? std::string() : "\"name\":\"" + memberName_ + "\",") + "\"ready\":" + (ready_ ? "true" : "false") + "}]";
         if (withConnect && started_) {
@@ -2535,7 +2535,7 @@ private:
         if (method == "GET" && target == "/v1/rooms") {
             if (std::exchange(expire_, false)) return {401, "{\"error\":\"session_expired\"}"};
             std::string rooms;
-            if (other_ != 0) rooms = "{\"id\":" + std::to_string(other_) + ",\"team\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":2,\"capacity\":4,\"state\":\"open\"}";
+            if (other_ != 0) rooms = "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":2,\"capacity\":4,\"state\":\"open\"}";
             return {200, "{\"rooms\":[" + rooms + "]}"};
         }
         if (method == "GET" && target == "/v1/saves/me") {
@@ -2548,15 +2548,15 @@ private:
                 const std::size_t start = at + name.size() + 4;
                 return body.substr(start, body.find('"', start) - start);
             };
-            team_ = field("team");
+            teamRules_ = field("team_rules");
             map_ = field("map");
             return {200, RoomJson(false)};
         }
         if (method == "POST" && target == "/v1/rooms/" + std::to_string(other_) + "/join" && other_ != 0) {
-            return {200, "{\"id\":" + std::to_string(other_) + ",\"team\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[]}"};
+            return {200, "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[]}"};
         }
         if (target == "/v1/rooms/" + std::to_string(other_) && other_ != 0 && method == "GET") {
-            return {200, "{\"id\":" + std::to_string(other_) + ",\"team\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[{\"userId\":9,\"ready\":true},{\"userId\":7,\"ready\":false}]}"};
+            return {200, "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[{\"userId\":9,\"ready\":true},{\"userId\":7,\"ready\":false}]}"};
         }
         if (method == "GET" && target == "/v1/rooms/3") {
             if (failRoomReads_) return {503, "{\"error\":\"busy\"}"};
@@ -2620,7 +2620,7 @@ private:
     bool expire_ = false;
     bool ended_ = false;
     int sessions_ = 0;
-    std::string team_ = "survival";
+    std::string teamRules_ = "survival";
     std::string memberName_;
     std::string map_;
     bool ready_ = false;
@@ -2653,7 +2653,7 @@ TEST_CASE("client: gateway: the requests carry the session's token, an idempoten
     CHECK(create.method == "POST");
     CHECK(create.target == "/v1/rooms");
     CHECK(create.host == "127.0.0.1:7700");
-    CHECK(create.body == "{\"team\":\"survival\",\"map\":\"pvp_training_v1\"}");
+    CHECK(create.body == "{\"team_rules\":\"survival\",\"map\":\"pvp_training_v1\"}");
     bool bearer = false, key = false;
     for (const auto& header : create.headers) {
         bearer = bearer || (header.name == "Authorization" && header.value == "Bearer tok");
@@ -2667,7 +2667,7 @@ TEST_CASE("client: gateway: the requests carry the session's token, an idempoten
     CHECK(PC::ReadyRequest(3, true, "k").target == "/v1/rooms/3/ready");
 
     std::string error;
-    const auto room = PC::ParseRoom("{\"id\":3,\"team\":\"survival\",\"map\":\"m\",\"players\":1,\"capacity\":4,\"state\":\"started\",\"owner\":7,"
+    const auto room = PC::ParseRoom("{\"id\":3,\"team_rules\":\"survival\",\"map\":\"m\",\"players\":1,\"capacity\":4,\"state\":\"started\",\"owner\":7,"
                                     "\"members\":[{\"userId\":7,\"ready\":true}],\"connect\":{\"server\":\"1.2.3.4:5\",\"userId\":7,\"token\":\"ab\"}}",
                                     error);
     REQUIRE_MESSAGE(room.has_value(), error);
@@ -2730,14 +2730,14 @@ TEST_CASE("client: name: the session is opened with the name; the room's names a
     std::string error;
     // The identity service's answer has the name too; the Client does not need it (the room and the Match give it).
     CHECK(PC::ParseSession("{\"userId\":7,\"name\":\"甲\",\"sessionToken\":\"t\",\"expiresAt\":9}", error).has_value());
-    const auto room = PC::ParseRoom("{\"id\":3,\"team\":\"survival\",\"map\":\"m\",\"players\":2,\"capacity\":4,\"state\":\"open\",\"owner\":7,"
+    const auto room = PC::ParseRoom("{\"id\":3,\"team_rules\":\"survival\",\"map\":\"m\",\"players\":2,\"capacity\":4,\"state\":\"open\",\"owner\":7,"
                                     "\"members\":[{\"userId\":7,\"name\":\"甲\",\"ready\":true},{\"userId\":9,\"ready\":false}]}",
                                     error);
     REQUIRE_MESSAGE(room.has_value(), error);
     REQUIRE(room->members.size() == 2);
     CHECK_MESSAGE(room->members[0].name == "甲", "[pvp-gw-member-name]");
     CHECK(room->members[1].name.empty());
-    CHECK_FALSE(PC::ParseRoom("{\"id\":3,\"mode\":\"c\",\"map\":\"m\",\"players\":1,\"capacity\":4,\"state\":\"open\",\"owner\":7,"
+    CHECK_FALSE(PC::ParseRoom("{\"id\":3,\"team_rules\":\"c\",\"map\":\"m\",\"players\":1,\"capacity\":4,\"state\":\"open\",\"owner\":7,"
                               "\"members\":[{\"userId\":7,\"name\":1,\"ready\":true}]}",
                               error)
                      .has_value());
@@ -2755,7 +2755,7 @@ TEST_CASE("client: name: the lobby signs in with the start's name; the room show
     const FakeGateway::Seen first = gateway.Requests().front();
     REQUIRE(first.target == "/v1/session");
     CHECK_MESSAGE(first.body.find("\"name\":\"テスト 名前\"") != std::string::npos, "[pvp-gw-session-name] " << first.body);
-    // Make a room (the sixth of the focus order: join, prev, next, mode, map, create).
+    // Make a room (the sixth of the focus order: join, prev, next, team_rules, map, create).
     for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
@@ -2778,7 +2778,7 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     const auto device = PC::ReadLocalText(directory.Utf8() + "/device-id");
     REQUIRE((device && device->has_value()));
     CHECK((*device)->size() == 64);
-    // Make a room on the second map: the map is the fifth of the focus order (join, prev, next, team, map, create).
+    // Make a room on the second map: the map is the fifth of the focus order (join, prev, next, team_rules, map, create).
     for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     const object_fps_pvp::sim::ArenaContent& picked = ShippedContent()->arenas[1];
@@ -2791,7 +2791,7 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     setup.Load();
     CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: " + picked.id; }), "[pvp-room-map] " << setup.Binding("map"));
     // The room's team rule by its name: the installed survival, the lobby's first (map-is-map declaration 2.3).
-    CHECK_MESSAGE(setup.Binding("team") == "ルール: 生存", "[pvp-room-team] " << setup.Binding("team"));
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-room-team-rules] " << setup.Binding("team_rules"));
     // Ready (the first button), then start (the second): the game, connected where the started room says.
     REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する"; }));
     setup.Press(I::KeyCode::Enter);
@@ -2810,7 +2810,7 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     CHECK_MESSAGE(setup.Sim().Resource<PW::LocalUser>()->userId == 7, "[pvp-gw-user] the player is the Gateway's user");
     // The room's map is the arena the game starts with (the Sim World's and the Frame World's), before any Match says.
     CHECK_MESSAGE(setup.Screen().arena == picked.id, "[pvp-gw-map] " << setup.Screen().arena);
-    CHECK_MESSAGE(setup.Screen().team == "survival", "[pvp-gw-team] " << setup.Screen().team);
+    CHECK_MESSAGE(setup.Screen().teamRules == "survival", "[pvp-gw-team-rules] " << setup.Screen().teamRules);
     CHECK_MESSAGE(setup.Sim().Resource<PW::GameRules>()->arena.id == picked.id, "[pvp-gw-map-sim]");
     CHECK_MESSAGE(setup.Client().Resource<PW::GameRules>()->arena.id == picked.id, "[pvp-gw-map-frame]");
     CHECK(setup.Client().Resource<PW::LocalUser>()->userId == 7);
@@ -2835,17 +2835,17 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
 TEST_CASE("client: the lobby's rules button goes round the installed team rules; the maps do not follow it; the room is made with the one shown") {
     TempDirectory directory;
     FakeGateway gateway;
-    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoTeams());
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoTeamRules());
     setup.Load();
-    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("team") == "ルール: 生存"; }));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("team_rules") == "ルール: 生存"; }));
     CHECK(setup.Binding("map") == "マップ: 旅");
-    // The rules button (the fourth of the focus order): the next team rule (teams.json's order), then the first again.
+    // The rules button (the fourth of the focus order): the next team rule (team_rules.json's order), then the first again.
     for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("team") == "ルール: 合作", "[pvp-lobby-team] " << setup.Binding("team"));
-    CHECK_MESSAGE(setup.Binding("map") == "マップ: 旅", "[pvp-lobby-team] the maps are every team rule's: " << setup.Binding("map"));
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 合作", "[pvp-lobby-team-rules] " << setup.Binding("team_rules"));
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: 旅", "[pvp-lobby-team-rules] the maps are every team rule's: " << setup.Binding("map"));
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("team") == "ルール: 生存", "[pvp-lobby-team] " << setup.Binding("team"));
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-lobby-team-rules] " << setup.Binding("team_rules"));
     setup.Press(I::KeyCode::Enter);
     // The map (fifth), then create (sixth): the room is made with the team rule shown.
     setup.Press(I::KeyCode::Tab);
@@ -2854,11 +2854,11 @@ TEST_CASE("client: the lobby's rules button goes round the installed team rules;
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
     bool made = false;
     for (const FakeGateway::Seen& seen : gateway.Requests()) {
-        if (seen.method == "POST" && seen.target == "/v1/rooms") made = seen.body.find("\"team\":\"coop\"") != std::string::npos;
+        if (seen.method == "POST" && seen.target == "/v1/rooms") made = seen.body.find("\"team_rules\":\"coop\"") != std::string::npos;
     }
-    CHECK_MESSAGE(made, "[pvp-lobby-team] the room is made with the team rule's id");
+    CHECK_MESSAGE(made, "[pvp-lobby-team-rules] the room is made with the team rule's id");
     setup.Load();
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("team") == "ルール: 合作"; }), "[pvp-room-team] " << setup.Binding("team"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("team_rules") == "ルール: 合作"; }), "[pvp-room-team-rules] " << setup.Binding("team_rules"));
 }
 
 TEST_CASE("client: expeditions: a room's map is an expedition: made and shown by it; the started game plays its first leg") {
@@ -2888,7 +2888,7 @@ TEST_CASE("client: expeditions: a room's map is an expedition: made and shown by
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), setup.Binding("status"));
     CHECK_MESSAGE(setup.Screen().arena == "pvp_training_v1", "[pvp-exp-room-leg] " << setup.Screen().arena);
-    CHECK_MESSAGE(setup.Screen().team == "survival", "[pvp-exp-room-leg] the room's team rule: " << setup.Screen().team);
+    CHECK_MESSAGE(setup.Screen().teamRules == "survival", "[pvp-exp-room-leg] the room's team rule: " << setup.Screen().teamRules);
     CHECK_MESSAGE(setup.Screen().expedition == "fixed", "[pvp-exp-room-leg] " << setup.Screen().expedition);
     CHECK_MESSAGE(setup.Sim().Resource<PW::GameRules>()->arena.id == "pvp_training_v1", "[pvp-exp-room-leg]");
 }
@@ -3199,7 +3199,7 @@ TEST_CASE("client: gateway: the error codes in the player's words; a call withou
     CHECK(text("not_all_ready") == "全員の準備がまだです");
     CHECK(text("no_match_available", 503) == "対戦を始められませんでした。もう一度開始してください");
     CHECK(text("unknown_map", 400) == "Gateway がこのマップかルールを知りません");
-    CHECK(text("unknown_team", 400) == "Gateway がこのマップかルールを知りません");
+    CHECK(text("unknown_team_rules", 400) == "Gateway がこのマップかルールを知りません");
     CHECK(text("", 500).find("HTTP 500") != std::string::npos);
     CHECK(text("key_failed", 500) == "Gateway: key_failed");
     CHECK(text("no_device", 0).find("この端末の ID") == 0);
@@ -3472,8 +3472,8 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
     CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "solo_room", "[pvp-solo-room-shared]");
-    // The solo team rule (teams/: the one the single player plays), by its name; no button changes it.
-    CHECK_MESSAGE(setup.Binding("team") == "ルール: 生存", "[pvp-solo-team] " << setup.Binding("team"));
+    // The solo team rule (team_rules/: the one the single player plays), by its name; no button changes it.
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-solo-team-rules] " << setup.Binding("team_rules"));
     const auto& arenas = ShippedContent()->arenas;
     REQUIRE(arenas.size() >= 2);
     CHECK(setup.Binding("map") == "マップ: " + arenas[0].id);
@@ -3486,7 +3486,7 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-solo-start] " << setup.Binding("status"));
     CHECK_MESSAGE(setup.Screen().arena == arenas[1].id, "[pvp-solo-map] " << setup.Screen().arena);
-    CHECK_MESSAGE(setup.Solo().Resource<PW::ActiveRules>()->teamId == "survival", "[pvp-solo-team] the survival is played");
+    CHECK_MESSAGE(setup.Solo().Resource<PW::ActiveRules>()->teamRulesId == "survival", "[pvp-solo-team-rules] the survival is played");
     CHECK_MESSAGE(setup.Solo().Resource<PW::GameRules>()->arena.id == arenas[1].id, "[pvp-solo-map-played]");
     // 中止 on the loading screen (its focused button): back to the room, on the same map.
     for (int i = 0; i < 400; ++i) {
@@ -3501,7 +3501,7 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     CHECK_MESSAGE(setup.Binding("map") == "マップ: " + arenas[1].id, "[pvp-solo-map-kept] " << setup.Binding("map"));
 }
 
-TEST_CASE("client: single player: the rules are the solo team rule, wherever teams.json lists it") {
+TEST_CASE("client: single player: the rules are the solo team rule, wherever team_rules.json lists it") {
     // A team rule before survival that is not the single player's (map-is-map declaration 2.3: solo, not the first).
     const auto content = WithCoop(*ShippedContent(), true);
     REQUIRE(content->rules.solo == 1);
@@ -3511,10 +3511,10 @@ TEST_CASE("client: single player: the rules are the solo team rule, wherever tea
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
-    CHECK_MESSAGE(setup.Binding("team") == "ルール: 生存", "[pvp-solo-team] " << setup.Binding("team"));
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-solo-team-rules] " << setup.Binding("team_rules"));
     setup.Press(I::KeyCode::Enter);  // 開始 (the focused button)
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, setup.Binding("status"));
-    CHECK_MESSAGE(setup.Solo().Resource<PW::ActiveRules>()->teamId == "survival", "[pvp-solo-team] the solo team rule is played");
+    CHECK_MESSAGE(setup.Solo().Resource<PW::ActiveRules>()->teamRulesId == "survival", "[pvp-solo-team-rules] the solo team rule is played");
 }
 
 TEST_CASE("client: expeditions: the single player's room lists the expeditions by name; the start plays the first leg; back on the same one") {
@@ -4044,7 +4044,7 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
     press(a, I::KeyCode::Enter);
     REQUIRE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Lobby && a.Loaded() && b.Loaded() && a.Binding("notice").empty(); }, 20)
                 .has_value());
-    // A makes a room (the sixth button: join, prev, next, mode, map, create).
+    // A makes a room (the sixth button: join, prev, next, team_rules, map, create).
     for (int i = 0; i < 5; ++i) press(a, I::KeyCode::Tab);
     press(a, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Room && a.Loaded(); }, 20).has_value(), a.Binding("status"));

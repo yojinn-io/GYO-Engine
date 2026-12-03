@@ -7,7 +7,8 @@
 //
 //   expeditions/expeditions.json   version 1: the expedition files, plain names next to it, in order; the first is the
 //                                  default
-//   expeditions/<id>.json          version 1: { id, name, legs: [{ arena }...], after_last: "first" | "leave" }
+//   expeditions/<id>.json          version 2: { id, name, legs: [{ arena }...], after_last: "first" | "leave" } (version
+//                                  1: a leg had a mode)
 //
 // after_last says what follows the last leg: "first", the first leg again (safehouse -> map -> safehouse, and out once
 // more); "leave", the players leave (to the lobby, or the single player's room).
@@ -40,7 +41,7 @@ struct ExpeditionFile final {
 // Reads expeditions/expeditions.json. nullopt with error: not version 1, not a list of plain file names, or empty.
 [[nodiscard]] std::optional<std::vector<std::string>> ParseExpeditionList(std::string_view text, std::string& error);
 
-// Reads an expedition file. nullopt with error: a member missing or of the wrong kind, not version 1, an id not of 1 to
+// Reads an expedition file. nullopt with error: a member missing or of the wrong kind, not version 2, an id not of 1 to
 // 64 characters (as an arena's), another member (of the file or a leg), no legs, a leg's arena empty, or an after_last
 // it does not know. Whether the arenas are installed is ResolveExpedition's to say.
 [[nodiscard]] std::optional<ExpeditionFile> ParseExpedition(std::string_view text, std::string& error);

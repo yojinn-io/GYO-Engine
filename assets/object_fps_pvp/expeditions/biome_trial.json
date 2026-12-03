@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "biome_trial",
   "name": "biome_trial",
   "legs": [ { "arena": "biome_trial" } ],
