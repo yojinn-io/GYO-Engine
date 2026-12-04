@@ -12,7 +12,7 @@
 | 2 | A/B（宣告第 6 節，base `7ee818e1`，只拿射釘槍）：動工後 core_pvp、sandbox 兩份結果行都逐位元相同（各 23173 行），`report` 行沒有差異；檢出力：把射釘槍表的 `aim_neutral` 指到 `Pistol_Aim_Down`，報不同。merge #422 之後重做：base 的 sandbox（訓練圖）＝ 現在的 `--team-rules survival --arena pvp_training_v1`，逐位元相同；base 的 core_pvp 也在訓練圖，#422 讓訓練圖有了門與擺放點（`[pvp-map-is-map]`），之後沒有對應的設定，不比 | 主 checkout `build/evidence/gyo2-tp-holding/ab/`、`ab/rereview-1204/` |
 | 3 | 相關突變（D184）：第一輪 34／34（一條改指 logic 後 killed）；審查修正後 9／9；merge #421 後 17／17；純粹再審＋merge #422 後 75／75 killed。catalog 共 559 條，每條 `find` 在檔案裡剛好一處 | 主 checkout `build/evidence/gyo2-tp-holding/mutations*.log` |
 | 4 | 審查：改判定的檢證（Opus／high）全部「成立」；設計審查（Opus／high）0 blocker；純粹 Code Review（Fable／high）；純粹再審 `a5db9c14a`（Fable／high）0 blocker 5 should 5 nit。處置寫在 dev_log | 主 checkout `build/evidence/gyo2-tp-holding/reviews/`、`build/evidence/v8-arch-gyo2-tp-holding/pure-code-review-a5db9c14a.md` |
-| 5 | L1 三平台：審查修正＋merge #421 的 run 47072151976（`11608cdd`）三平台 success（linux-x64、windows-x64、macos-arm64）；純粹再審＋merge #422 的 run {L1}（見 PR）| PR #410 |
+| 5 | L1 三平台：審查修正＋merge #421 的 run 47072151976（`11608cdd`）三平台 success（linux-x64、windows-x64、macos-arm64）；純粹再審＋merge #422 的 run 47253249824（`c849653d`，結果見 PR）；之後的 merge gyo2（#426、#423、#414）只有文件| PR #410 |
 
 PR 線合併前的完整突變重跑（D184）：沒有跑。Linux 主機照 `v8-arch-gyo2-linux-hold-1202` 等使用者說可以。
 
