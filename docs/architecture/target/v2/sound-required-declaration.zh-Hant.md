@@ -13,7 +13,8 @@
 | 步 | 狀態 | 備註 |
 |---|---|---|
 | 宣告 | 寫好；和 #433、#397 都已對齊，版本經主會話裁定（第 6 節）；動工前已核准（`v8-arch-gyo2-approve-435`，head `f5f645d85`） | draft PR #435 |
-| 第 1、2 步 | 實作與新測試完成；`SoundCuesTests.cpp` 的 `{"version":6}` 那一列是第 5 節漏算的改判定，照第 8 節停下交主會話，等回覆 | dev_log |
+| 第 1、2 步 | 完成；`{"version":6}` 那一列是第 5 節漏算的改判定，主會話 12-05 核准（`v8-arch-gyo2-sound-required-only-version-row`），五點檢證見 dev_log | dev_log |
+| 第 3 步 | 相關突變 pvp 25/25、sdl 9/9；審查進行中 | 證據在主 checkout `build/evidence/v8-arch-gyo2-sound-required/` |
 
 ---
 

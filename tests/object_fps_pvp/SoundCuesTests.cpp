@@ -82,7 +82,15 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
     REQUIRE(settings.footsteps);
     CHECK(settings.footsteps->strideDistance > 0);
     std::string error;
-    CHECK_FALSE(ParseSoundSettings("{\"version\":6}", error));
+    // A file that writes only its version writes nothing else: every cue and both sections are left out and named
+    // (sound-required declaration section 3); without a version it is refused.
+    const auto onlyVersion = ParseSoundSettings("{\"version\":6}", error);
+    REQUIRE_MESSAGE(onlyVersion, "[sound-only-version] " << error);
+    for (const std::optional<SoundSettings::Cue>& cue : onlyVersion->settings.cues) CHECK_FALSE(cue);
+    CHECK_FALSE(onlyVersion->settings.spatial);
+    CHECK_FALSE(onlyVersion->settings.footsteps);
+    CHECK(onlyVersion->unwritten.size() == SoundCueCount + 2);
+    CHECK_FALSE(ParseSoundSettings("{}", error));
     CHECK_FALSE(error.empty());
     for (const auto& [what, text] : std::vector<std::pair<std::string, std::string>>{
              {"version 5", Changed("\"version\": 6", "\"version\": 5")},
@@ -154,12 +162,17 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
         REQUIRE_MESSAGE(parsed, error);
         CHECK_FALSE(parsed->settings.footsteps);
         CHECK_MESSAGE(parsed->unwritten == std::vector<std::string>{"footsteps"}, "[sound-unwritten-footsteps] footsteps is named");
-        // A walk, a fall and a landing: no step.
+        // A walk, a fall forward, a jump straight up and its landing in place: no step or landing.
         FootstepTracker steps;
         bool stepped = false;
-        for (int i = 0; i <= 20; ++i) stepped |= steps.Observe({0.5F * static_cast<float>(i), 0, 0}, true, false, 1, parsed->settings) != FootstepTracker::Step::None;
-        stepped |= steps.Observe({11, 1, 0}, false, false, 1, parsed->settings) != FootstepTracker::Step::None;
-        stepped |= steps.Observe({11.5F, 0, 0}, true, false, 1, parsed->settings) != FootstepTracker::Step::None;
+        const auto observe = [&](const Vec3 at, const bool grounded) {
+            stepped |= steps.Observe(at, grounded, false, 1, parsed->settings) != FootstepTracker::Step::None;
+        };
+        for (int i = 0; i <= 20; ++i) observe({0.5F * static_cast<float>(i), 0, 0}, true);
+        observe({11, 1, 0}, false);
+        observe({11.5F, 0, 0}, true);
+        observe({11.5F, 1, 0}, false);
+        observe({11.5F, 0, 0}, true);
         CHECK_MESSAGE(!stepped, "[sound-unwritten-footsteps] no step or landing");
     }
 }

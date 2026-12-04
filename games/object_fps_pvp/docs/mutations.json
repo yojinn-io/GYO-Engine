@@ -9589,6 +9589,20 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the presentation reads without*",
    "expect": "abandoned.size\\(\\) == 1"
+  },
+  {
+   "id": "pvp-sound-only-version-refused",
+   "what": "a file that writes only its version is refused (everything left out is taken as an error)",
+   "guards": [
+    "sound-required-declaration 5",
+    "v8-arch-gyo2-sound-required-only-version-row"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "        // Version 2's section, moved to the weapon's event sounds: a file",
+   "replace": "        if (parsed.unwritten.size() == SoundCueCount + 2) throw std::runtime_error(\"nothing is written\");\n        // Version 2's section, moved to the weapon's event sounds: a file",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings parse*",
+   "expect": "sound-only-version"
   }
 ]
 }
