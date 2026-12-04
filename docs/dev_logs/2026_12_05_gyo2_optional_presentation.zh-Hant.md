@@ -63,4 +63,5 @@ Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825
 
 - 宣告第 7 節「本機實際開一次 Client、拿掉一個檔」：**沒跑**。自動測試涵蓋載入路徑（複製內容、刪檔、`LoadPresentation` 成功、清單有一筆）；`client_main` 的 log 那一行沒有在實際視窗裡看過。
 - `network*` 兩案：0 個 assertion，沒有驗到。本批沒有改網路路徑（`LoadPresentation` 與 `RequestAssets` 在兩種模式共用，已由非網路案例走過）。
+- `sfx.json` 不在＋有武器：本批的測試**沒有**這個情況（缺檔案例只拿掉 `doors.json` 與 `hit_feedback.json`）。#435 的審查發現：預設建構的 `SoundSettings` 沒有群組，武器的換彈聲、開槍聲帶群組，`ParseEventSound` 會 throw，所以在有武器的產品裡「`sfx.json` 不在」要等兩邊接上才成立。主會話裁定 A（HANDOFF `v8-arch-gyo2-sound-groups-absent`）：`groups` 整段沒寫時帶群組的聲音都不出、記一次；cue 側由 #435、武器側由 #397 在呼叫端處理。G5 的做法不改；#435、#397 合併之前，G5 對 `sfx.json` 只在沒有武器的情況下成立。
 - L1 三平台：推送後看。
