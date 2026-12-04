@@ -18,6 +18,8 @@ AnimationRules Rules() {
     AnimationRules rules;
     rules.walkCycleDistance = 1.0;
     rules.jogCycleDistance = 4.0;
+    // Three sets (the character's and two weapons'), each with the presentation's shot span.
+    rules.setShotSeconds.assign(3, rules.shotSeconds);
     return rules;
 }
 AnimationInput At(const double seconds, const float z, const bool grounded = true) {
@@ -150,7 +152,7 @@ TEST_CASE("PvP animation: a change of weapons lowers the upper body while the on
     CHECK_MESSAGE(ResolveActions(state, input, rules).lowered == 0.0F, "[pvp-lowered-dead]");
 }
 
-TEST_CASE("PvP animation: a shot plays for its set's span; rules without sets play the presentation's") {
+TEST_CASE("PvP animation: a shot plays for its set's span") {
     AnimationRules rules = Rules();
     rules.shotSeconds = 0.2;
     rules.setShotSeconds = {0.2, 0.5};
@@ -164,10 +166,6 @@ TEST_CASE("PvP animation: a shot plays for its set's span; rules without sets pl
     const ActionPose shooting = ResolveActions(state, input, rules);
     CHECK_MESSAGE(shooting.upper == UpperClip::Shoot, "[pvp-set-shot-seconds] the set's span");
     CHECK_MESSAGE(shooting.upperProgress == doctest::Approx(0.6), "[pvp-set-shot-seconds] progress over the set's span");
-    rules.setShotSeconds.clear();
-    rules.shotSeconds = 0.5;
-    input.holding = 0;
-    CHECK_MESSAGE(ResolveActions(state, input, rules).upper == UpperClip::Shoot, "[pvp-set-shot-seconds] no sets: shotSeconds");
 }
 
 TEST_CASE("PvP animation: the animation set reads each role as a clip or an array of clips, in order; what it may not say is refused") {

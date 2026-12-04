@@ -232,7 +232,7 @@ TEST_CASE("world: a weapon's table gives only the hands' roles; every weapon has
     const std::string root(PVP_CONTENT_ROOT);
     const auto refused = [&](const sim::WeaponDefinition& weapon, const std::string& named) {
         std::string error;
-        CHECK_FALSE_MESSAGE(C::LoadCharacterRig(root, error, {weapon}).has_value(), "[tp-table-refused] " << named);
+        CHECK_FALSE_MESSAGE(C::LoadCharacterRig(root, {weapon}, error).has_value(), "[tp-table-refused] " << named);
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[tp-table-refused] " << error << " names " << named);
         CHECK_MESSAGE(error.find("weapons/test/weapon.json") != std::string::npos, "[tp-table-refused] names the weapon: " << error);
     };
@@ -250,10 +250,11 @@ TEST_CASE("world: a weapon's table gives only the hands' roles; every weapon has
     // Every role of the hands may be given; a weapon without a magazine needs no reload clip.
     std::string error;
     const auto hands = C::LoadCharacterRig(
-        root, error,
+        root,
         {Weapon(Table({Role("idle", "Idle_Loop"), Role("aim_up", "Idle_Loop"), Role("aim_neutral", "Idle_Loop"), Role("aim_down", "Idle_Loop"),
                        Role("lowered", "Idle_Loop"), shoot, reload, Role("hit", "Hit_Head"), Role("hit_head", "Hit_Chest")}, 0.5)),
-         Weapon(Table({shoot}), false)});
+         Weapon(Table({shoot}), false)},
+        error);
     REQUIRE_MESSAGE(hands.has_value(), "[tp-table-hands] " << error);
     CHECK(hands->sets.size() == 3U);
     CHECK_MESSAGE(hands->rules.setShotSeconds == (std::vector<double>{hands->rules.shotSeconds, 0.5, hands->rules.shotSeconds}),
@@ -264,7 +265,7 @@ TEST_CASE("world: a weapon's table gives only the hands' roles; every weapon has
 TEST_CASE("world: the character's animation set names every role but shoot and reload, of version 2, only roles it knows") {
     const auto load = [](const std::string& set, std::string& error) {
         CharacterFolder folder(set);
-        return C::LoadCharacterRig(folder.root.string(), error, {});
+        return C::LoadCharacterRig(folder.root.string(), {}, error);
     };
     std::string error;
     const auto plain = load(SetText({}), error);
@@ -281,7 +282,7 @@ TEST_CASE("world: the character's animation set names every role but shoot and r
     // Its own shoot and reload: a weapon without a table plays them.
     std::string own;
     CharacterFolder folder(SetText({}, {{"shoot", ClipText("Pistol_Shoot")}, {"reload", ClipText("Pistol_Reload")}}));
-    const auto armed = C::LoadCharacterRig(folder.root.string(), own, {Weapon(std::nullopt)});
+    const auto armed = C::LoadCharacterRig(folder.root.string(), {Weapon(std::nullopt)}, own);
     REQUIRE_MESSAGE(armed.has_value(), "[tp-animset-own-shot] " << own);
     CHECK(C::RoleClip(*armed, 1, C::Clip::Shoot) == C::RoleClip(*armed, 0, C::Clip::Shoot));
 }
@@ -289,7 +290,7 @@ TEST_CASE("world: the character's animation set names every role but shoot and r
 TEST_CASE("world: the character digest does not follow a model in the catalog that no set names") {
     std::string error;
     CharacterFolder plain(SetText({}));
-    const auto before = C::LoadCharacterRig(plain.root.string(), error, {});
+    const auto before = C::LoadCharacterRig(plain.root.string(), {}, error);
     REQUIRE_MESSAGE(before.has_value(), error);
     CharacterFolder more(SetText({}));
     const std::filesystem::path catalog = more.root / "asset_catalog.json";
@@ -303,7 +304,7 @@ TEST_CASE("world: the character digest does not follow a model in the catalog th
     REQUIRE(at != std::string::npos);
     text.insert(at + list.size(), R"({"id": "test.unused", "type": "model", "path": "characters/player/animations/boxing_guard.fbx", "settings": {"meshes": false, "textures": false}},)");
     std::ofstream(catalog, std::ios::binary | std::ios::trunc) << text;
-    const auto after = C::LoadCharacterRig(more.root.string(), error, {});
+    const auto after = C::LoadCharacterRig(more.root.string(), {}, error);
     REQUIRE_MESSAGE(after.has_value(), error);
     CHECK_MESSAGE(PW::CharacterDigest(*after) == PW::CharacterDigest(*before), "[tp-digest-unused] a model no set names");
 }

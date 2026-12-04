@@ -3,6 +3,8 @@
 #include "RoleClipsJson.hpp"
 #include "data/JsonFields.hpp"
 
+#include "engine/base/Assert.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -192,6 +194,16 @@ void Advance(Locomotion& state, const AnimationInput& input, const AnimationRule
     state.feet = input.feet;
 }
 
+namespace {
+
+// The shot's span of the set a player holds (holding is a set's index: AnimationRules::setShotSeconds).
+double SetShotSeconds(const AnimationRules& rules, const std::uint32_t holding) {
+    GYO_ASSERT(holding < rules.setShotSeconds.size());
+    return rules.setShotSeconds[holding];
+}
+
+} // namespace
+
 ActionPose ResolveActions(const Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept {
     ActionPose pose;
     const double now = input.seconds;
@@ -242,8 +254,7 @@ ActionPose ResolveActions(const Locomotion& state, const AnimationInput& input, 
                within(input.reloadStart, *input.reloadEnd - *input.reloadStart)) {
         pose.upper = UpperClip::Reload;
         pose.upperProgress = (now - *input.reloadStart) / (*input.reloadEnd - *input.reloadStart);
-    } else if (const double shot = rules.setShotSeconds.empty() ? rules.shotSeconds : rules.setShotSeconds[input.holding];
-               within(input.shotSeconds, shot)) {
+    } else if (const double shot = SetShotSeconds(rules, input.holding); within(input.shotSeconds, shot)) {
         pose.upper = UpperClip::Shoot;
         pose.upperProgress = (now - *input.shotSeconds) / shot;
     }

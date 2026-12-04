@@ -48,7 +48,6 @@
 #include "engine/world_asset/WorldAssetModule.hpp"
 
 #include <algorithm>
-#include <limits>
 #include <atomic>
 #include <cmath>
 #include <functional>
@@ -58,6 +57,7 @@
 #include <map>
 #include <span>
 #include <iterator>
+#include <limits>
 #include <mutex>
 #include <numbers>
 #include <optional>
@@ -3625,81 +3625,99 @@ TEST_CASE("client: overhead: the other player's name stands over its head where 
 }
 
 // The other player's body as the Match poses it (tp-holding declaration 3.2, 3.3, 3.5): the set of the weapon in its
-// hand, and the lowered pose while it takes that weapon out (on the change the Match makes: ActiveItem's readyTick). Its
-// name stands over its head (the head's middle plus the clearance), so the Client's head is the name less the
-// clearance; the Client shows the other players some steps behind the Match, so it is compared with the Match's heads
-// over the last second.
+// hand, and the lowered pose while it takes that weapon out. Its name stands over its head (the head's middle plus the
+// clearance), so the Client's head is the name less the clearance. The Client shows the other players on its
+// interpolation timeline, a fixed number of steps behind the Match and between two steps: each frame's head is compared
+// with the Match's moving straight between the steps around one lag, the lag that fits every frame.
+//
+// The draw is made the way SwitchWeapons leaves it once the weapon in hand is put away (no target, readyTick ahead),
+// here for the weapon already in hand; a change driven by input, phase by phase on both ends, is SwitchTests'
+// [tp-ends-same].
 TEST_CASE("client: the other player's body is posed as the Match poses it: its weapon's set, and lowered while it takes the weapon out") {
-    namespace C = object_fps_pvp::character;
     namespace Math = GYO::Engine::Math;
+    // Steps a second; how close the Client's head is to the Match's (the same pose), how far from another set's (the set
+    // moves the head over 1 cm: HoldingTests' [tp-compose-set]), how far the lowered pose takes it at least (about 2 cm
+    // all the way down).
+    constexpr std::uint64_t kPerSecond = 1'000'000'000 / static_cast<std::uint64_t>(kStep);
+    constexpr float kSame = 1e-3F;
+    constexpr float kOtherSet = 0.005F;
+    constexpr float kLowered = 0.003F;
     Setup setup;
     setup.Shown();
     Capture(setup);
     const K::EntityId rival = RivalBefore(setup, 4.0F);
     K::World& client = setup.Client();
     K::World& match = GameWorld(*setup.match);
-    const PW::GameContent& content = *ShippedContent();
-    const C::CharacterRig& rig = *content.character;
-    const K::EntityId item = PW::HeldWeapon(match, rival);
-    REQUIRE(item != 0);
-    const std::uint32_t weapon = *content.items[match.Get<PW::Item>(item)->definition].weapon;
-    const sim::WeaponRules& rules = content.weapons[weapon].rules;
-    const std::uint32_t holding = PW::HoldingOf(weapon);
-    // The head's middle the Match places at tick t (the pose JudgeShots judges on), with the change and the set given.
-    const auto headAt = [&](const std::uint64_t t, const PW::HeldChange& change, const std::uint32_t set) {
-        const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(rival);
-        const sim::AnimationInput input = PW::AnimationInputOf(body, *match.Get<PW::PlayerCombat>(rival), *match.Get<PW::HitRecord>(rival),
-                                                               PW::HeldReload{}, t, static_cast<std::uint64_t>(kStep), change, set);
-        const sim::Locomotion& locomotion = match.Get<PW::PlayerMotion>(rival)->locomotion;
-        std::vector<GYO::Engine::Model::LocalTransform> local;
-        C::ComposeBody(rig, locomotion, sim::ResolveActions(locomotion, input, rig.rules), input.crouched, input.seconds - input.lifeSeconds,
-                       local);
-        std::vector<Math::Matrix4> nodes;
-        C::ModelSpace(rig, local, nodes);
-        for (const C::HitShape& shape : C::PlaceHitShapes(rig, nodes, body.feet, body.yaw)) {
-            if (shape.part == sim::HitPart::Head) return (shape.a + shape.b) * 0.5F;
-        }
-        return Math::Vec3{};
+    const HeldPose steady = HeldPoseOf(match, rival);
+    REQUIRE(steady.holding != 0U);
+    // The Match's head at tick t, with a set and a change (cached: each is asked for many times).
+    std::map<std::tuple<std::uint64_t, std::uint32_t, bool>, Math::Vec3> heads;
+    const auto headAt = [&](const std::uint64_t t, const HeldPose& held, const bool changing) {
+        const auto key = std::make_tuple(t, held.holding, changing);
+        const auto found = heads.find(key);
+        if (found != heads.end()) return found->second;
+        return heads[key] = HeadOf(ShapesOf(match, rival, t, held.holding, held.change));
     };
-    // How far the Client's head is from the Match's over the last second. The Client shows a time between two steps
-    // (its interpolation timeline), so the Match's head is taken as moving straight from each step to the next.
-    const auto apart = [&](const PW::HeldChange& change, const std::uint32_t set) {
-        const Math::Vec3 shown =
-            client.Get<PC::Overhead>(rival)->anchor - Math::Vec3{0.0F, setup.presentation->overhead.headClearanceMetres, 0.0F};
-        const std::uint64_t now = TickOf(match);
+    // How far a head is from the Match's between the steps one either side of t - lag.
+    const auto apart = [&](const Math::Vec3 shown, const std::uint64_t t, const std::uint64_t lag, const HeldPose& held, const bool changing) {
         float nearest = std::numeric_limits<float>::max();
-        Math::Vec3 from = headAt(now - std::min<std::uint64_t>(now, 64), change, set);
-        for (std::uint64_t t = now - std::min<std::uint64_t>(now, 64) + 1; t <= now + 2; ++t) {
-            const Math::Vec3 to = headAt(t, change, set);
-            const Math::Vec3 along = to - from;
+        for (std::uint64_t at = t - lag - 1; at < t - lag + 1; ++at) {
+            const Math::Vec3 from = headAt(at, held, changing);
+            const Math::Vec3 along = headAt(at + 1, held, changing) - from;
             const float length = Math::Dot(along, along);
             const float k = length > 0.0F ? std::clamp(Math::Dot(shown - from, along) / length, 0.0F, 1.0F) : 0.0F;
             nearest = std::min(nearest, Math::Length(from + along * k - shown));
-            from = to;
         }
         return nearest;
     };
-    const PW::HeldChange steady = PW::HeldChangeOf(*match.Get<PW::ActiveItem>(rival), rules);
-    INFO("from the weapon's set " << apart(steady, holding) << ", from the character's own " << apart(steady, 0));
-    CHECK_MESSAGE(apart(steady, holding) < 1e-3F, "[tp-client-set] the weapon's set, as the Match");
-    CHECK_MESSAGE(apart(steady, 0) > 0.005F, "[tp-client-set] not the character's own");
-    // It takes its weapon out from now: each frame of the draw and after, as the Match poses it; lowered on the way.
-    const std::uint64_t draw = sim::TicksFor(rules.drawSeconds, static_cast<std::uint64_t>(kStep));
+    // The Client's head each frame and the Match's tick then: a second standing, the draw, a second once it is out.
+    struct Seen {
+        std::uint64_t tick = 0;
+        Math::Vec3 head{};
+    };
+    std::vector<Seen> seen;
+    const auto watch = [&](const std::uint64_t until) {
+        while (TickOf(match) < until) {
+            setup.Frame();
+            seen.push_back({TickOf(match), client.Get<PC::Overhead>(rival)->anchor -
+                                               Math::Vec3{0.0F, setup.presentation->overhead.headClearanceMetres, 0.0F}});
+        }
+    };
+    // Far enough in that a lag of up to a second still has a step either side.
+    while (TickOf(match) <= kPerSecond + 1) setup.Frame();
+    watch(TickOf(match) + kPerSecond);
+    const std::size_t standing = seen.size();
+    const std::uint64_t draw = sim::TicksFor(InHand(match, rival)->drawSeconds, static_cast<std::uint64_t>(kStep));
     match.GetMut<PW::ActiveItem>(rival)->readyTick = TickOf(match) + draw;
-    const PW::HeldChange drawing = PW::HeldChangeOf(*match.Get<PW::ActiveItem>(rival), rules);
-    float lowest = 0.0F;
-    float worst = 0.0F;
-    for (std::uint64_t frame = 0; frame < draw * 2; ++frame) {
-        setup.Frame();
-        worst = std::max(worst, apart(drawing, holding));
-        lowest = std::max(lowest, apart(steady, holding));
+    const HeldPose drawing = HeldPoseOf(match, rival);
+    watch(TickOf(match) + draw + 2 * kPerSecond);
+    // The lag that fits every frame (none past a second).
+    std::uint64_t lag = 0;
+    float worst = std::numeric_limits<float>::max();
+    for (std::uint64_t candidate = 0; candidate <= kPerSecond; ++candidate) {
+        float fit = 0.0F;
+        for (const Seen& frame : seen) fit = std::max(fit, apart(frame.head, frame.tick, candidate, drawing, true));
+        if (fit < worst) {
+            worst = fit;
+            lag = candidate;
+        }
     }
-    INFO("worst " << worst << ", lowered by " << lowest);
-    CHECK_MESSAGE(worst < 1e-3F, "[tp-client-lowered] each frame the Match's pose");
-    CHECK_MESSAGE(lowest > 0.003F, "[tp-client-lowered] the head goes down while the weapon is taken out");
-    // Out: back to the steady pose.
-    setup.Frames(64);
-    CHECK_MESSAGE(apart(steady, holding) < 1e-3F, "[tp-client-lowered] back once out");
+    INFO("lag " << lag << " steps, worst " << worst);
+    // Standing: the weapon's set, not the character's own.
+    const HeldPose own{0, steady.change};
+    const Seen& first = seen.front();
+    const float fromSet = apart(first.head, first.tick, lag, steady, false);
+    const float fromOwn = apart(first.head, first.tick, lag, own, false);
+    INFO("from the weapon's set " << fromSet << ", from the character's own " << fromOwn);
+    CHECK_MESSAGE(fromSet < kSame, "[tp-client-set] the weapon's set, as the Match");
+    CHECK_MESSAGE(fromOwn > kOtherSet, "[tp-client-set] not the character's own");
+    // Every frame on the Match's pose at that one lag; lowered on the way; back once out.
+    CHECK_MESSAGE(worst < kSame, "[tp-client-lowered] each frame the Match's pose");
+    float lowered = 0.0F;
+    for (std::size_t i = standing; i < seen.size(); ++i) lowered = std::max(lowered, apart(seen[i].head, seen[i].tick, lag, steady, false));
+    INFO("lowered by " << lowered);
+    CHECK_MESSAGE(lowered > kLowered, "[tp-client-lowered] the head goes down while the weapon is taken out");
+    CHECK_MESSAGE(apart(seen.back().head, seen.back().tick, lag, steady, false) < kSame, "[tp-client-lowered] back once out");
 }
 
 TEST_CASE("client: overhead: the other player hit many times still has no health bar") {

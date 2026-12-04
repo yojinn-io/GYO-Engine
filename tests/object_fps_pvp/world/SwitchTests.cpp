@@ -117,23 +117,6 @@ std::map<K::EntityId, PW::ItemIn> Places(K::World& world, const K::EntityId play
     return places;
 }
 
-// The hit shapes the Match places on a player at a tick, with a clip set and a change of weapons: the functions
-// JudgeShots poses its target with (AnimationInputOf, ResolveActions, ComposeBody), on the player's state in world.
-std::vector<object_fps_pvp::character::HitShape> ShapesOf(K::World& world, const K::EntityId id, const std::uint64_t tick, const std::uint32_t holding,
-                                                         const PW::HeldChange& change = {}) {
-    namespace C = object_fps_pvp::character;
-    const C::CharacterRig& rig = *ShippedContent()->character;
-    const PW::PlayerBody& body = *world.Get<PW::PlayerBody>(id);
-    const sim::AnimationInput input = PW::AnimationInputOf(body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
-                                                           static_cast<std::uint64_t>(kStep), change, holding);
-    const sim::Locomotion& locomotion = world.Get<PW::PlayerMotion>(id)->locomotion;
-    std::vector<GYO::Engine::Model::LocalTransform> local;
-    C::ComposeBody(rig, locomotion, sim::ResolveActions(locomotion, input, rig.rules), input.crouched, input.seconds - input.lifeSeconds, local);
-    std::vector<Math::Matrix4> modelSpace;
-    C::ModelSpace(rig, local, modelSpace);
-    return C::PlaceHitShapes(rig, modelSpace, body.feet, body.yaw);
-}
-
 bool Meets(const Math::Ray& ray, const object_fps_pvp::character::HitShape& shape, const float radius) {
     namespace P = GYO::Engine::Physics3d;
     return P::CastRay(P::Shape{P::Capsule{shape.a, shape.b, radius}}, P::Pose{}, ray, 100.0F).has_value();
@@ -174,15 +157,6 @@ std::optional<PW::PlayerInput> AimBetween(K::World& world, const K::EntityId sho
         }
     }
     return std::nullopt;
-}
-
-// The final rules of the weapon in a player's hand (none: it holds none), as the Match and a Client make them.
-std::optional<sim::WeaponRules> InHand(K::World& world, const K::EntityId player) {
-    const K::EntityId item = PW::HeldWeapon(world, player);
-    if (item == 0) return std::nullopt;
-    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
-    const PW::StatView view{rules, [&world](const K::EntityId id) { return world.Get<PW::Item>(id); }};
-    return PW::FinalWeaponRules(view, item, player);
 }
 
 } // namespace
@@ -567,5 +541,52 @@ TEST_CASE("world: a Client predicts its own change of weapons and the AK's shots
         CHECK_MESSAGE(other.Get<PW::ActiveItem>(one)->slot == 2U, "[ws-public-active]");
         CHECK_MESSAGE(PW::HeldWeapon(other, one) == ak, "[ws-public-active] the other Client sees the AK in hand");
         CHECK_MESSAGE(other.Get<PW::Magazine>(ak) == nullptr, "[ws-private-magazine]");
+    }
+}
+
+TEST_CASE("world: the other Client poses a player changing weapons on the Match's inputs: its set and its change, each phase") {
+    for (const std::string& mode : kModes) {
+        CAPTURE(mode);
+        std::map<std::uint64_t, List> carried;
+        for (std::uint64_t user = 1; user <= 2; ++user) carried[user] = Both();
+        Session session(2, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, ModeOf(mode), {}, carried);
+        session.Frames(90);
+        K::World& match = session.Match();
+        K::World& other = session.Client(1);
+        const K::EntityId one = PlayerOf(match, 1);
+        REQUIRE(one != 0);
+        const float yaw = match.Get<PW::PlayerBody>(one)->yaw;
+        const std::uint64_t hide = Ticks(RulesOf("nailer_v2").hideSeconds);
+        const std::uint64_t draw = Ticks(RulesOf("patchwood_ak").drawSeconds);
+        // What the body's pose reads of the weapon in hand (its set and the change's moments), each end from its own
+        // state: the same. The pose the other Client shows from them: ClientTests' [tp-client-lowered].
+        const auto same = [&](const std::string& phase) {
+            CAPTURE(phase);
+            const HeldPose atMatch = HeldPoseOf(match, one);
+            const HeldPose atOther = HeldPoseOf(other, one);
+            CHECK_MESSAGE(atOther.holding == atMatch.holding, "[tp-ends-same] the set");
+            CHECK_MESSAGE(atOther.change == atMatch.change, "[tp-ends-same] the change of weapons");
+            return atMatch;
+        };
+        const HeldPose before = same("before");
+        CHECK(before.holding == 1U);
+        CHECK(before.change.target == 0U);
+        session.Frame({Selecting(2, yaw)});
+        // The Match takes the select a few steps later (the input's way there): the change begins on its tick.
+        for (int frame = 0; frame < 30 && match.Get<PW::ActiveItem>(one)->target == 0; ++frame) session.Frame({Input(yaw)});
+        REQUIRE(match.Get<PW::ActiveItem>(one)->target == 2U);
+        const std::uint64_t began = match.Get<PW::ActiveItem>(one)->since;
+        // Halfway through putting the Nailer away, halfway through taking the AK out, and once it is out.
+        session.Frames(static_cast<int>(began + hide / 2 - TickOf(match)), {Input(yaw)});
+        const HeldPose hiding = same("putting away");
+        CHECK_MESSAGE(hiding.holding == 1U, "[tp-ends-same] the Nailer's set while it is put away");
+        CHECK(hiding.change.target == 2U);
+        session.Frames(static_cast<int>(began + hide + draw / 2 - TickOf(match)), {Input(yaw)});
+        const HeldPose drawing = same("taking out");
+        CHECK_MESSAGE(drawing.holding == 2U, "[tp-ends-same] the AK's set while it is taken out");
+        CHECK(drawing.change.readyTick == began + hide + draw);
+        session.Frames(static_cast<int>(draw), {Input(yaw)});
+        const HeldPose after = same("after");
+        CHECK(after.holding == 2U);
     }
 }

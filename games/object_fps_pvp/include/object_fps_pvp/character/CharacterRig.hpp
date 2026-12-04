@@ -105,8 +105,8 @@ struct CharacterRig final {
 // role it does not know or one the character keeps (walk, jog, the jumps, death, the crouch), a weapon without a shoot
 // clip in its set or the character's, one with a magazine without a reload clip; a library the catalog does not name,
 // a clip or node the files name that the models do not have, a retarget refused).
-[[nodiscard]] std::optional<CharacterRig> LoadCharacterRig(const std::string& root, std::string& error,
-                                                           const std::vector<sim::WeaponDefinition>& weapons);
+[[nodiscard]] std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons,
+                                                           std::string& error);
 
 // The clip a set plays for a role: the set's (sets[holding]; holding is a set's index), else the character's; pick
 // chooses among several (modulo their count). nullptr: neither has the role (shoot or reload of a set that is the
@@ -119,6 +119,11 @@ struct CharacterRig final {
 // node.
 void ComposeBody(const CharacterRig& rig, const sim::Locomotion& locomotion, const sim::ActionPose& actions, bool crouched,
                  double idleSeconds, std::vector<Model::LocalTransform>& out);
+
+// A player's body in model space for its animation input, as both ends pose it: the actions its locomotion and input
+// make (sim::ResolveActions), composed (ComposeBody, the idle timed from the start of its life), each node's matrix
+// (ModelSpace).
+void PoseBody(const CharacterRig& rig, const sim::Locomotion& locomotion, const sim::AnimationInput& input, std::vector<Math::Matrix4>& modelSpace);
 
 // Every node's model-space matrix of a local pose.
 void ModelSpace(const CharacterRig& rig, const std::vector<Model::LocalTransform>& local, std::vector<Math::Matrix4>& out);

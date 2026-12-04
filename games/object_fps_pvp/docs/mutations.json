@@ -7115,8 +7115,8 @@
     "tp-holding-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
-   "find": "rules.setShotSeconds.empty() ? rules.shotSeconds : rules.setShotSeconds[input.holding];",
-   "replace": "rules.shotSeconds;",
+   "find": "    return rules.setShotSeconds[holding];",
+   "replace": "    return rules.shotSeconds;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP animation: a shot plays for its set's span*",
    "expect": "pvp-set-shot-seconds"
@@ -7193,8 +7193,8 @@
     "tp-holding-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "motion = RoleClip(rig, actions.holding, Clip::Shoot, actions.shotClip); break;",
-   "replace": "motion = RoleClip(rig, actions.holding, Clip::Shoot, 0); break;",
+   "find": "motion = clipIfAny(Clip::Shoot, actions.shotClip); break;",
+   "replace": "motion = clipIfAny(Clip::Shoot, 0); break;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot plays the set's shot clip*",
    "expect": "tp-shot-clip"

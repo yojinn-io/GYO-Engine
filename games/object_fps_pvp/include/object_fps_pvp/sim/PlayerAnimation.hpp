@@ -32,7 +32,7 @@ struct AnimationRules final {
     double maxFrameDeltaSeconds = 0.1;
     double shotSeconds = 1.0 / 6.0;
     // The shot's span of each clip set (CharacterRig::sets, by AnimationInput::holding): a weapon's own (its table's
-    // shot_seconds) or shotSeconds. Rules without sets (none given) play shotSeconds.
+    // shot_seconds) or shotSeconds. AnimationInput::holding is an index into it.
     std::vector<double> setShotSeconds;
     double jumpStartSeconds = 0.1;
     double jumpLandSeconds = 0.1;

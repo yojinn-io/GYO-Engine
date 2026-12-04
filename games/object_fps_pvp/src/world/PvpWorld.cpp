@@ -698,11 +698,8 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
                 AnimationInputOf(targetBody, targetCombat, *players.Get<HitRecord>(target),
                                  ReloadOf(targetWeapon, targetWeapon ? timings.Get<WeaponTiming>(targetWeapon->item) : nullptr), now,
                                  StepNanos(*time), ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));
-            std::vector<GYO::Engine::Model::LocalTransform> local;
-            character::ComposeBody(rig, motion->locomotion, sim::ResolveActions(motion->locomotion, input, rig.rules), input.crouched,
-                                   input.seconds - input.lifeSeconds, local);
             std::vector<Math::Matrix4> modelSpace;
-            character::ModelSpace(rig, local, modelSpace);
+            character::PoseBody(rig, motion->locomotion, input, modelSpace);
             std::optional<sim::PlayerHitCandidate> nearest;
             for (const character::HitShape& shape : character::PlaceHitShapes(rig, modelSpace, targetBody.feet, targetBody.yaw)) {
                 const auto hit = P::CastRay(P::Shape{P::Capsule{shape.a, shape.b, shape.radius}}, P::Pose{}, ray, range);
@@ -1411,7 +1408,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     }
     // The weapons before the character: each weapon's third-person table is a clip set of the character's.
     if (!LoadWeapons(fs, root, content, error)) return std::nullopt;
-    auto rig = character::LoadCharacterRig(root, error, content.weapons);
+    auto rig = character::LoadCharacterRig(root, content.weapons, error);
     if (!rig) return std::nullopt;
     // Every spawn leaves room for the character's body to the arena's bounds.
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {

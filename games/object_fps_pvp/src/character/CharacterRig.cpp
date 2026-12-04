@@ -3,6 +3,7 @@
 #include "data/JsonFields.hpp"
 
 #include "engine/asset/LoadContext.hpp"
+#include "engine/base/Assert.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
 #include "engine/io/helpers/ReadAllBytes.hpp"
 #include "engine/math/linear/Quaternion.hpp"
@@ -275,7 +276,7 @@ sim::CharacterStats ReadHealth(const Json::ObjectView& health) {
 
 } // namespace
 
-std::optional<CharacterRig> LoadCharacterRig(const std::string& root, std::string& error, const std::vector<sim::WeaponDefinition>& weapons) {
+std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons, std::string& error) {
     error.clear();
     try {
         IO::FS::NativeFileSystem fs;
@@ -385,6 +386,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, std::strin
 }
 
 const Model::AnimationClip* RoleClip(const CharacterRig& rig, const std::uint32_t holding, const Clip role, const std::uint32_t pick) {
+    GYO_ASSERT(holding < rig.sets.size());
     const std::vector<std::uint32_t>* clips = &rig.sets[holding].roles[At(role)];
     if (clips->empty()) clips = &rig.sets.front().roles[At(role)];
     if (clips->empty()) return nullptr;
@@ -396,8 +398,10 @@ void ComposeBody(const CharacterRig& rig, const sim::Locomotion& locomotion, con
     const auto& nodes = rig.body->nodes;
     const std::size_t count = nodes.size();
     out.resize(count);
-    // The set's clip for each role (a weapon's set gives only the hands' roles: the rest are the character's).
+    // The set's clip for each role (a weapon's set gives only the hands' roles: the rest are the character's): one every
+    // set has, and one a set may lack (shoot, reload).
     const auto clipFor = [&rig, &actions](const Clip c) -> const Model::AnimationClip& { return *RoleClip(rig, actions.holding, c); };
+    const auto clipIfAny = [&rig, &actions](const Clip c, const std::uint32_t pick = 0) { return RoleClip(rig, actions.holding, c, pick); };
     const auto sample = [&](const Model::AnimationClip& clip, const double seconds, const Model::Wrap wrap, std::vector<Model::LocalTransform>& pose) {
         pose.resize(count);
         Model::SampleClip(nodes, clip, static_cast<float>(seconds), wrap, pose);
@@ -444,8 +448,8 @@ void ComposeBody(const CharacterRig& rig, const sim::Locomotion& locomotion, con
     // The action's clip (a shot or a reload the set has no clip for plays the idle's motion).
     const Model::AnimationClip* motion = nullptr;
     switch (actions.upper) {
-    case sim::UpperClip::Shoot: motion = RoleClip(rig, actions.holding, Clip::Shoot, actions.shotClip); break;
-    case sim::UpperClip::Reload: motion = RoleClip(rig, actions.holding, Clip::Reload); break;
+    case sim::UpperClip::Shoot: motion = clipIfAny(Clip::Shoot, actions.shotClip); break;
+    case sim::UpperClip::Reload: motion = clipIfAny(Clip::Reload); break;
     case sim::UpperClip::Hit: motion = &clipFor(Clip::Hit); break;
     case sim::UpperClip::HitHead: motion = &clipFor(Clip::HitHead); break;
     case sim::UpperClip::Aim: break;
@@ -472,6 +476,12 @@ void ComposeBody(const CharacterRig& rig, const sim::Locomotion& locomotion, con
         out[i].rotation = Math::NormalizeOrIdentity(Math::Multiply(Math::NormalizeOrIdentity(base.rotation), delta));
         out[i].scale = base.scale;
     }
+}
+
+void PoseBody(const CharacterRig& rig, const sim::Locomotion& locomotion, const sim::AnimationInput& input, std::vector<Math::Matrix4>& modelSpace) {
+    std::vector<Model::LocalTransform> local;
+    ComposeBody(rig, locomotion, sim::ResolveActions(locomotion, input, rig.rules), input.crouched, input.seconds - input.lifeSeconds, local);
+    ModelSpace(rig, local, modelSpace);
 }
 
 void ModelSpace(const CharacterRig& rig, const std::vector<Model::LocalTransform>& local, std::vector<Math::Matrix4>& out) {
