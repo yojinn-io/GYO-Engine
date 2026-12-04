@@ -5,6 +5,8 @@
 
 修訂 0（2026-12-04）：初稿。
 
+修訂 1（2026-12-04）：照安全屋 T 的 Q-T1～Q-T3（都選 A，主會話轉告）改第 8.2 節和 T 的交界：T 也碰 `ContentHash.cpp`、`InventoryTests.cpp` 與存檔的讀寫時機（`entry{carried}`、第一次上繳時讀）；本批不改讀寫時機，碰到同一處以 T 為準。本份沒有引用 `result`。
+
 ---
 
 ## 0. 結論先講
@@ -269,7 +271,7 @@ I2 起的守恆測試加一段：帶容器進場、重生、離場、結算之�
 
 - I4-net（#415）：碰 `engine/modules/net/**`，不重疊。
 - 商人 #411、安全屋 #421 S4：都會碰 `Save.cpp` 或「身上」，誰後合誰 merge gyo2 照樹寫（I4 統合第 3.3 節）。
-- #421 T：碰 `stages/` 與規則分層，和本批的物品、角色資料、存檔不同檔。
+- #421 T（PR #431；Q-T1～Q-T3 使用者都選 A，HANDOFF `v8-arch-gyo2-safehouse-t-q1-q3`）：主要碰 `stages/` 與規則分層；和本批重疊的有 `ContentHash.cpp`（T 加 `entry` 的 hash，本批加 `container`）、`InventoryTests.cpp`，以及存檔的讀寫時機——寫不寫回由場地規則 `entry{carried}` 決定（收了才寫回、不收就不讀不寫，`result` 拿掉），多人時存檔的「身上」在第一次上繳時讀（Q-T3）。本批只改「身上」的形狀（樹）與存檔版本，不改何時讀寫；碰到同一處以 T 為準，後合的一方 merge gyo2（不 rebase）。
 
 ---
 
