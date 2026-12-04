@@ -1,6 +1,6 @@
 # 渲染管線 D 段「後處理」的小宣告（`v8-arch-gyo2-render-d`）
 
-更新：2026-12-05（D2 審查後使用者定 Q-D2R-1 A、Q-D2R-2 B，HANDOFF `v8-arch-gyo2-render-d2-review-q`：第 2.3 節第 2 點與偏離表的 premultiplied、第 3.10 節 **D3 修訂 1**、第 5 節；同日使用者核准方向「B，下一個」，HANDOFF `v8-arch-gyo2-render-d3-rev1-direction`，比較後照 Bevy 型改寫第 3.10 節，**最終形狀待使用者核准**）；2026-12-03。Owner：D 段任務卡（GYO2 主會話開）。**狀態：宣告階段。第 4 節的四題已定（全部 A，2026-12-03）；動工前核准仍待，核准前不實作。** 實作先後由主會話排定為 **D2 → D1 → D3**（第 5 節）。
+更新：2026-12-05（D2 審查後使用者定 Q-D2R-1 A、Q-D2R-2 B，HANDOFF `v8-arch-gyo2-render-d2-review-q`：第 2.3 節第 2 點與偏離表的 premultiplied、第 3.10 節 **D3 修訂 1**、第 5 節；同日使用者核准方向「B，下一個」，HANDOFF `v8-arch-gyo2-render-d3-rev1-direction`，比較後照 Bevy 型改寫第 3.10 節，同日使用者動工前核准「#420 D3 核准」，HANDOFF `v8-arch-gyo2-approve-433-rev2-420-d3`）；2026-12-03。Owner：D 段任務卡（GYO2 主會話開）。**狀態：宣告階段。第 4 節的四題已定（全部 A，2026-12-03）；動工前核准仍待，核准前不實作。** 實作先後由主會話排定為 **D2 → D1 → D3**（第 5 節）。
 總宣告：[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)（第 5 節的樹與第 5.1 節的批次表；A 段第 13～16 節、B 段第 17～20 節）。C、E、F 三段同時在另一張卡寫宣告，所以 D 段寫成分頁、不在總宣告裡占節號；總宣告第 5.1 節末只加一行指到這裡。
 
 **核心一句**（照總宣告）：清單照原樣全做。Engine 只給「只有 Engine 做得到」的機制；bloom、霧、color grading、MSAA、FXAA、TAA 是 Engine 給的預設規則，作者可以換掉；哪台相機開哪個效果、參數多少，是遊戲的資料。
@@ -373,7 +373,7 @@ Opus／high（上段：RC-RD 5——相機在渲染 World 的跨幀狀態；Extr
 
 DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵測鏡頭切換（RC-D3-4）；粒子的 motion vector（RC-D3-2）。
 
-### 3.10 修訂 1：「目前的畫面」延伸到 tonemapping 之後（2026-12-05，Q-D2R-2 B；方向已核准，**最終形狀待使用者在主會話核准，核准前 D3 不動工**）
+### 3.10 修訂 1：「目前的畫面」延伸到 tonemapping 之後（2026-12-05，Q-D2R-2 B；**使用者 2026-12-05 動工前核准**：「#420 D3 核准」，對象是本節的 Bevy 型 `bd8544372`，HANDOFF `v8-arch-gyo2-approve-433-rev2-420-d3`；D3 照第 5 節的先後，在 D1 之後動工）
 
 **來源**：D2 的設計審查第 3 項（Opus／high，報告在主 checkout 的 `build/evidence/v8-arch-gyo2-render-d2/`）。使用者 2026-12-05 原話「Q-D2R-1 選 A，Q-D2R-2 選 B」（經主會話轉，HANDOFF `v8-arch-gyo2-render-d2-review-q`）。修訂 1 第一稿之後，使用者在 side chat 對本節說「B，下一個」（經主會話轉，HANDOFF `v8-arch-gyo2-render-d3-rev1-direction`）：方向核准；動工前先比第一稿的做法與 Bevy 型，「比的結果是 Bevy 型就照它改宣告」。比較在下面，結果是 Bevy 型，本節照它改寫。
 
