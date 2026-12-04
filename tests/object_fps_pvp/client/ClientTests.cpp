@@ -1948,6 +1948,16 @@ PC::ViewmodelClip TimedClip(const float duration) {
     timed.source = std::move(source);
     return timed;
 }
+// Whether a pick passed over event for want of a row; the events it passed over, for a message.
+bool Abandons(const PC::ViewmodelPick& pick, const std::string_view event) {
+    return std::find(pick.abandoned.begin(), pick.abandoned.end(), event) != pick.abandoned.end();
+}
+std::string Joined(const PC::ViewmodelPick& pick) {
+    std::string text;
+    for (const std::string_view event : pick.abandoned) text += std::string{event} + " ";
+    return text;
+}
+
 } // namespace
 
 TEST_CASE("client: the first person plays an event's clip; an event without one is abandoned and the next is played") {
@@ -1962,24 +1972,44 @@ TEST_CASE("client: the first person plays an event's clip; an event without one 
     PC::ViewmodelPick pick = PC::ViewmodelClipAt(fists, input);
     CHECK_MESSAGE(pick.clip == &idle, "[pvp-viewmodel-event-idle]");
     CHECK(pick.seconds == 10.0F);
-    CHECK_MESSAGE(pick.abandoned == PC::kViewmodelDraw, "[pvp-viewmodel-abandoned] " << pick.abandoned);
+    CHECK_MESSAGE(Abandons(pick, PC::kViewmodelDraw), "[pvp-viewmodel-abandoned] " << Joined(pick));
     // Putting away, taking out, reloading: no rows; the idle plays on (the timing is the rules', not the clip's).
     input.hideStart = 9.95;
     input.hideEnd = 10.05;
     pick = PC::ViewmodelClipAt(fists, input);
     CHECK_MESSAGE(pick.clip == &idle, "[pvp-viewmodel-abandoned-next] the hide abandoned: the idle");
-    CHECK_MESSAGE(pick.abandoned == PC::kViewmodelHide, "[pvp-viewmodel-abandoned] " << pick.abandoned);
+    CHECK_MESSAGE(Abandons(pick, PC::kViewmodelHide), "[pvp-viewmodel-abandoned] " << Joined(pick));
+    {
+        // A weapon with a Draw but no Hide, changed: while it is put away the coming Draw (its span still ahead) is not
+        // played; the idle is. Once the Draw's span begins, the Draw.
+        PC::ViewmodelDefinition drawOnly;
+        drawOnly.clips["Idle"] = {TimedClip(2.0F)};
+        drawOnly.clips["Draw"] = {TimedClip(0.5F)};
+        sim::AnimationInput change;
+        change.seconds = 10.0;
+        change.hideStart = 9.95;
+        change.hideEnd = 10.05;
+        change.drawStart = 10.05;
+        change.drawEnd = 10.15;
+        pick = PC::ViewmodelClipAt(drawOnly, change);
+        CHECK_MESSAGE(pick.clip == &drawOnly.clips["Idle"][0], "[pvp-viewmodel-span-ahead] a Draw whose span is ahead is not played");
+        CHECK_MESSAGE(Abandons(pick, PC::kViewmodelHide), "[pvp-viewmodel-span-ahead] " << Joined(pick));
+        change.seconds = 10.1;
+        pick = PC::ViewmodelClipAt(drawOnly, change);
+        CHECK_MESSAGE(pick.clip == &drawOnly.clips["Draw"][0], "[pvp-viewmodel-span-ahead] the Draw in its span");
+        CHECK(std::abs(pick.seconds - 0.25F) < 1e-4F);
+    }
     input = sim::AnimationInput{};
     input.seconds = 10.0;
     input.drawStart = 9.95;
     input.drawEnd = 10.05;
-    CHECK_MESSAGE(PC::ViewmodelClipAt(fists, input).abandoned == PC::kViewmodelDraw, "[pvp-viewmodel-abandoned]");
+    CHECK_MESSAGE(Abandons(PC::ViewmodelClipAt(fists, input), PC::kViewmodelDraw), "[pvp-viewmodel-abandoned]");
     CHECK(PC::ViewmodelClipAt(fists, input).clip == &idle);
     input = sim::AnimationInput{};
     input.seconds = 10.0;
     input.reloadStart = 9.0;
     input.reloadEnd = 11.0;
-    CHECK_MESSAGE(PC::ViewmodelClipAt(fists, input).abandoned == PC::kViewmodelReload, "[pvp-viewmodel-abandoned]");
+    CHECK_MESSAGE(Abandons(PC::ViewmodelClipAt(fists, input), PC::kViewmodelReload), "[pvp-viewmodel-abandoned]");
     CHECK(PC::ViewmodelClipAt(fists, input).clip == &idle);
     // A shot: the clip its shotClip picks (the third person's pick: shotClip modulo the clips), from its start.
     input = sim::AnimationInput{};
@@ -2003,12 +2033,15 @@ TEST_CASE("client: the first person plays an event's clip; an event without one 
     input.seconds = 10.1;
     pick = PC::ViewmodelClipAt(still, input);
     CHECK_MESSAGE(pick.clip == &still.clips["Idle"][0], "[pvp-viewmodel-abandoned-next]");
-    CHECK_MESSAGE(pick.abandoned == PC::kViewmodelShoot, "[pvp-viewmodel-abandoned] " << pick.abandoned);
+    CHECK_MESSAGE(Abandons(pick, PC::kViewmodelShoot), "[pvp-viewmodel-abandoned] " << Joined(pick));
     // No rows at all: nothing to sample.
     const PC::ViewmodelDefinition none;
     pick = PC::ViewmodelClipAt(none, input);
     CHECK_MESSAGE(pick.clip == nullptr, "[pvp-viewmodel-event-none]");
-    CHECK_FALSE(pick.abandoned.empty());
+    // Every event passed over is in the pick, not the first alone: the shot, the new life's Draw and the idle.
+    for (const std::string_view event : {PC::kViewmodelShoot, PC::kViewmodelDraw, PC::kViewmodelIdle}) {
+        CHECK_MESSAGE(Abandons(pick, event), "[pvp-viewmodel-abandoned-every] " << event << " in " << Joined(pick));
+    }
 }
 
 TEST_CASE("client: an abandoned event is told once for each weapon and event") {
@@ -2093,6 +2126,9 @@ TEST_CASE("client: the fists have no first-person clip yet: their events are dro
     // The punches' Shoot: told once for both.
     CHECK_MESSAGE(std::count_if(told.begin(), told.end(), [](const std::string& line) { return line.find(" Shoot:") != std::string::npos; }) == 1,
                   "[pvp-viewmodel-abandoned-once] the fists' Shoot");
+    // The idle (no row either), passed over behind the Draw every frame: told once too.
+    CHECK_MESSAGE(std::count_if(told.begin(), told.end(), [](const std::string& line) { return line.find(" Idle:") != std::string::npos; }) == 1,
+                  "[pvp-viewmodel-abandoned-every] the fists' Idle");
     CHECK_MESSAGE(told.size() == std::set<std::string>(told.begin(), told.end()).size(), "[pvp-viewmodel-abandoned-once] no line twice");
     // No part of a first-person model is on a camera's layer.
     std::set<std::string> viewmodelAssets;

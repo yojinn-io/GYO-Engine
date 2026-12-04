@@ -178,12 +178,12 @@ void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, std::span<co
 // stays where it is).
 [[nodiscard]] GYO::Engine::Transform::Transform ViewmodelPlacement(const ViewmodelDefinition& viewmodel, float recoilRadians = 0.0F);
 
-// The clip the first person samples, at seconds into it (none: nothing is sampled, the pose stays), and the first
-// event whose row the weapon lacks (empty: none).
+// The clip the first person samples, at seconds into it (none: nothing is sampled, the pose stays), and the events
+// passed over for want of a row, in the order they were looked at (empty: none).
 struct ViewmodelPick final {
     const ViewmodelClip* clip = nullptr;
     float seconds = 0.0F;
-    std::string_view abandoned;
+    std::vector<std::string_view> abandoned;
 };
 
 // The first-person weapon's event and its clip for the own player: while it changes weapons, the weapon in hand's

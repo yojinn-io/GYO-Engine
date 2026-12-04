@@ -7997,7 +7997,7 @@
     "unarmed-punch-declaration 14.6"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "            if (pick.abandoned.empty()) pick.abandoned = event;",
+   "find": "            pick.abandoned.push_back(event);",
    "replace": "            static_cast<void>(event);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the first person plays an event's clip*",
@@ -8106,6 +8106,32 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match judges a shot on the pose of a player punching*",
    "expect": "pvp\\-punch\\-pose\\-judged"
+  },
+  {
+   "id": "pvp-vm-span-start-unread",
+   "what": "a span of the rules' timing counts as under way before its start (a coming Draw played while the weapon is put away)",
+   "guards": [
+    "unarmed-punch-declaration 14.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        return start && end && input.seconds >= *start && input.seconds < *end;\n    };\n    if (during(input.hideStart, input.hideEnd)) {",
+   "replace": "        return start && end && input.seconds < *end;\n    };\n    if (during(input.hideStart, input.hideEnd)) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the first person plays an event's clip*",
+   "expect": "pvp\\-viewmodel\\-span\\-ahead"
+  },
+  {
+   "id": "pvp-vm-abandoned-first-only",
+   "what": "only the first event passed over is noted (an idle without a row behind a Draw without one is never told)",
+   "guards": [
+    "unarmed-punch-declaration 14.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            pick.abandoned.push_back(event);",
+   "replace": "            if (pick.abandoned.empty()) pick.abandoned.push_back(event);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the first person plays an event's clip*",
+   "expect": "pvp\\-viewmodel\\-abandoned\\-every"
   }
  ]
 }

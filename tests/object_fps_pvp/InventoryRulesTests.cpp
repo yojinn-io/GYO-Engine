@@ -470,7 +470,7 @@ TEST_CASE("PvP grips: the character names its sockets; each weapon's world file 
     }
 }
 
-TEST_CASE("PvP weapons: the shipped fists read: a melee weapon without a magazine, its shot alternating two punches") {
+TEST_CASE("PvP weapons: the shipped fists read: a melee weapon without a magazine, its shot one of two punches") {
     std::string error;
     const auto fists = ParseWeapon(ReadShipped("weapons/fists/weapon.json"), error);
     REQUIRE_MESSAGE(fists.has_value(), error);

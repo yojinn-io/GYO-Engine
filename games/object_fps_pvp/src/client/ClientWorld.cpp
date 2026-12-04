@@ -1018,9 +1018,10 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
             PW::AnimationInputOf(owner, body, combat, hits, ReloadOf(held), sim->tick, step, held->change, PW::HoldingOf(held->weapon));
         // The event's clip; one the weapon has no clip for is dropped, told once (also for a weapon not drawn).
         const ViewmodelPick pick = ViewmodelClipAt(viewmodel, input);
-        if (!pick.abandoned.empty() && characters->abandoned.Note(held->weapon, pick.abandoned)) {
+        for (const std::string_view event : pick.abandoned) {
+            if (!characters->abandoned.Note(held->weapon, event)) continue;
             GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Warning, "object_fps_pvp",
-                                   "first person: " + viewmodel.weapon + " has no clip for " + std::string{pick.abandoned} + ": the event is dropped");
+                                   "first person: " + viewmodel.weapon + " has no clip for " + std::string{event} + ": the event is dropped");
         }
         if (viewmodel.models.empty()) {
             hideAll();
@@ -2765,11 +2766,12 @@ const std::vector<ViewmodelClip>* ViewmodelDefinition::ClipsOf(const std::string
 
 ViewmodelPick ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::AnimationInput& input) {
     ViewmodelPick pick;
-    // The event's first clip; none: the event is abandoned (the first so is told) and the next is looked for.
+    // The event's first clip; none: the event is abandoned (noted in the pick) and the next is looked for -- what the
+    // screen would show had the event not been sent.
     const auto clipOf = [&](const std::string_view event) -> const ViewmodelClip* {
         const std::vector<ViewmodelClip>* clips = viewmodel.ClipsOf(event);
         if (clips == nullptr) {
-            if (pick.abandoned.empty()) pick.abandoned = event;
+            pick.abandoned.push_back(event);
             return nullptr;
         }
         return &clips->front();
@@ -2783,13 +2785,17 @@ ViewmodelPick ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::A
         const double progress = end > start ? std::clamp((input.seconds - start) / (end - start), 0.0, 1.0) : 1.0;
         return at(clip, progress * clip.Duration());
     };
-    if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) {
+    // A span of the rules' timing (a change of weapons, a reload) is under way from its start to its end.
+    const auto during = [&input](const std::optional<double>& start, const std::optional<double>& end) {
+        return start && end && input.seconds >= *start && input.seconds < *end;
+    };
+    if (during(input.hideStart, input.hideEnd)) {
         if (const ViewmodelClip* hide = clipOf(kViewmodelHide)) return over(*hide, *input.hideStart, *input.hideEnd);
     }
-    if (input.drawStart && input.drawEnd && input.seconds < *input.drawEnd) {
+    if (during(input.drawStart, input.drawEnd)) {
         if (const ViewmodelClip* draw = clipOf(kViewmodelDraw)) return over(*draw, *input.drawStart, *input.drawEnd);
     }
-    if (input.reloadStart && input.reloadEnd && input.seconds < *input.reloadEnd) {
+    if (during(input.reloadStart, input.reloadEnd)) {
         if (const ViewmodelClip* reload = clipOf(kViewmodelReload)) return over(*reload, *input.reloadStart, *input.reloadEnd);
     }
     if (input.shotSeconds && *input.shotSeconds >= input.lifeSeconds) {

@@ -46,6 +46,8 @@
 
 修訂 14（2026-12-04）：**玩家身上的 `WeaponTiming` 公開複製**（主會話判，HANDOFF `v8-arch-gyo2-unarmed-weapon-timing-public`；原本第 4.2、4.5 節寫私人）。起因：實作時發現 Engine 的 `privateComponent` 是「整個型別」的開關（`engine/net/Replication.hpp` `ComponentEntry::privateComponent`；誰看得到由 `PeerVisibility::ShowPrivate<T>(entity)` 逐實體開），而物品上的 `WeaponTiming` 本來就公開（第三人稱的換彈動畫、Match 擺 hitbox 讀 `ReloadOf`）。查證：沒有呈現或判定要讀別人預設武器的時序（`ReloadOf` 對沒有彈匣的武器回空，第三人稱出拳讀 `ShotRecord`／`lastShotTick`）；公開也不多洩漏：預設武器一定沒有彈匣（`reloadEndTick` 恆 0），`nextShotTick`＝公開的 `lastShotTick`＋規則的冷卻；頻寬每一拳每個 Peer 多一筆 16 B 差分；rollback digest 不受影響（`authority.Component<WeaponTiming>` 本來就在）。比過的：B 型別改私人、`ShowPlayers` 對每個 Peer 開全部物品的時序（約 10 行，O(Peer×物品)，物品那份變成「私人但人人看得到」、動到 I1 已合併的物品複製）；C 另立玩家專用的私人型別（`Wielded.state` 一條路拆兩條，`UseWeapons`／`Die`／重生／`AnimatePlayers`／`JudgeShots` 都要分）。選 A（保持公開）：私人藏不住任何東西，B、C 只是為了對應宣告字面加結構。第 4.2、4.5、9.1、9.7、9.8 節跟著改。
 
+修訂 15（2026-12-04）：第 6 步審查後的修正（卡片自判，報告給主會話）。設計審查指出兩件，第 14.3 節跟著改：(1) 換槍、換彈的時間段只檢查「現在 ＜ 結束」，換槍收起時（拔出的時間段還沒開始）若沒有 `Hide` 列，會掉進 `Draw` 的第 0 幀——改成「開始 ≤ 現在 ＜ 結束」；(2) 一幀只記第一個被跳過的事件，排在後面的 `Idle` 缺列永遠不記——改成全部記下。審查建議的「缺列一律回 `Idle`」沒有採用：新一條命的 `Draw` 進行中開了一槍、`Shoot` 沒有列時，回 `Idle` 會讓畫面跳掉，和「畫面就沒有變化」不合；往下找（沒送這個事件時會顯示的）才合。
+
 **使用者原話**（最初）：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 
 **依據**：HANDOFF `v8-arch-gyo2-inventory-i1-a`～`-f`、`-inventory-i1-approved`、`-inventory-settlement`、`-authority-hash-not-fixed-needs`、`-weapon-switch-*`、`-weapon-model-draw-hide-emptyhand`、`-render-b2-b4-punch-approved`；#390 分支（`claude/infallible-mayer-554ad2`，head `04816cb7`）的 `inventory-integration-declaration.zh-Hant.md`、`inventory-i1-declaration.zh-Hant.md`；#384 分支（`claude/gyo2-weapon-switch`，head `2132e237`）的 `weapon-switch-declaration.zh-Hant.md`；`origin/gyo2` `3eac99d5` 的程式。
@@ -787,8 +789,8 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 ### 14.3 設計（照 Bevy）
 
 - **資料**：`viewmodel.animset.json` 的 `clips` 是「事件名 → 片段」的表，**每一列都選填**。值是一個片段 `{model_asset_id, clip}`，或片段的陣列（`Shoot` 照第 4.6 節的序號選：`shotClip % 個數`；第一人稱與第三人稱選同一段）。不認得的事件名照收（Bevy 的 graph 可以有遊戲碼沒播的 node；之後刀的 `Slash` 只是多一列，Client 開始送這個事件時才會播）。版本 1 → 2（多了陣列；舊檔 Nailer、AK 改成 2，內容不變）。
-- **Client**：每幀照規則算出現在的事件（優先序不變：`Hide` → `Draw`（換槍）→ `Reload` → `Shoot` → `Draw`（新的一條命）→ `Idle`），**查表**；這一列沒有＝**遺棄事件**：跳過它，往下一個事件找（畫面維持原本在做的事，通常是 `Idle`）。全都沒有＝不取樣、不寫姿勢（Bevy 的「不推進、不取樣」）。時序全部照規則：冷卻、換彈時間、H1 的 0.1 s 都不看有沒有片段。
-- **遺棄事件 B**：每把武器、每個事件第一次被遺棄時記一行 log（`warn`，寫武器、事件名），之後同一對不再記。記過的集合放在 Client 畫第一人稱的系統自己的狀態裡。
+- **Client**：每幀照規則算出現在的事件（優先序不變：`Hide` → `Draw`（換槍）→ `Reload` → `Shoot` → `Draw`（新的一條命）→ `Idle`），**查表**；這一列沒有＝**遺棄事件**：跳過它，往下一個事件找（畫面是「沒送這個事件時會顯示的」，通常是 `Idle`）。換槍與換彈的事件只在規則的時間段內（開始 ≤ 現在 ＜ 結束）才算進行中，還沒開始的時間段不算（修訂 15）。全都沒有＝不取樣、不寫姿勢（Bevy 的「不推進、不取樣」）。時序全部照規則：冷卻、換彈時間、H1 的 0.1 s 都不看有沒有片段。
+- **遺棄事件 B**：每把武器、每個事件第一次被遺棄時記一行 log（`warn`，寫武器、事件名），之後同一對不再記。一幀裡被跳過的事件全部記下（不只第一個），所以排在後面的 `Idle` 沒有列也會記（修訂 15）。`Shoot` 與新一條命的 `Draw` 沒有片段就沒有長度，送出後（開過槍、生成過）就算遺棄。記過的集合放在 Client 畫第一人稱的系統自己的狀態裡。
 - **換彈的聲音**：`magazine_in` 是換彈片段上的事件。沒有 `Reload` 列、沒有 `animation_events_asset_id`、片段上沒有 `magazine_in`、沒有 `event_sounds_asset_id`，都是「沒有對應實現」：不播換彈聲（換彈本身照規則）。原本這幾項缺了是錯誤。
 - **模型**：`model_asset_id`、`arms_model_asset_id` 都選填；一個都沒有＝不畫第一人稱（繪製端本來就是「`models` 空就不畫」）。有模型時 `anchor_node` 必填；錨點取 `Idle` 第一幀的姿勢，沒有 `Idle` 列時取第一個模型的 rest pose。
 - **不變**：`weapon.json` 的 `viewmodel` 仍必填（I1 的 `[pvp-weapon-viewmodel-required]` 不改）；鏡頭欄（`offset_meters`、`rotation_degrees`、`vertical_fov_degrees`、`near_clip`、`far_clip`、`recoil`）仍必填；片段檔、模型、事件檔**有寫**卻讀不到、綁不上，仍是錯誤（資料寫了就要對）。
