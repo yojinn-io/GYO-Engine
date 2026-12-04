@@ -27,6 +27,7 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 | 第 3 步 3c（K2、K3） | 8f447ab9 | `ResumeMatch`、`entry` 帶過重連與死亡數、主動離開「この対戦を離れる」、`AbandonEntry`、座位的兩行 log |
 | K4 | 本變更（未提交） | 文件同步、四件（實際六件）突變的 find、本紀錄 |
 | 跟上 gyo2（二） | 52bbb907 | merge `origin/gyo2` `49de83e5`（#421 安全屋第一期 E1 遠征、#384 換武器） |
+| 跟上 gyo2（三） | 87644fae | merge `origin/gyo2` `6f95a527`（#422 地圖就是地圖：模式拆成共通規則／兩端／隊伍規則），`result`、`seat` 搬進新的規則分層 |
 
 ## 做了什麼
 
@@ -94,6 +95,18 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 - 建置警告 0、ctest（cpu|shader）287／287、`go test ./services/...` 全過。
 - 相關突變 75 件（merge 時改了 find 的、gyo2 新加的、find 落在 gyo2 帶進來的改動裡的）75／75 被殺。log 在主 checkout 的 `build/evidence/gyo-404-merge-gyo2-49de83e5/`。
 - K5 的牽動：Match 改用 `--expedition`（取代 `--arena`），實測的命令照新的寫。
+
+### merge gyo2 `6f95a527`（#422）之後（2026-12-04，Mac）
+
+- 照 map-is-map 宣告第 7 節 #404 那一列與合併前核准頁第 3、4 節：`result` 放共通規則 `rules/rules.json`（兩端必填）、`seat` 放 `plays/multi.json`（種類表標 `kMultiEnd`，只有多人端必填）；`modes/` 已刪，D2 的 `sandbox` 跟著消失，`rules/result_no_write_back.json` 沒有使用者，刪掉。寫不寫回之後由場地規則決定（#421 T 建立時搬）。
+- 程式：`world/Rules.cpp` 的種類表加兩列、`RuleTables::result`／`seat`；Client 從組好的 `tables` 讀 `write_back` 與 `hold_seconds`，Match 讀 `GameRules::tables.seat`；`RulesDigest` 標記 `rules/7`。
+- `MatchInfo`：#422 把 codec 6 → 7 加 `teamRulesId`，本批也 6 → 7 加 `matchId`；兩個欄位都要，所以合起來是 **v8**（主會話的交代寫 v7）。
+- 測試：舊 `ModeTests` 裡 result／seat 的案例搬進 `RuleLayerTests`；靠 `sandbox` 的「不寫回」案例改成把共通規則的 `write_back` 改成假的內容；用模式重建的案例改用 `coop` 隊伍規則。`HandInTests` 的 `Items` 只數手上的物品（#422 起場景把地上的物品全放出來）。重連的案例兩端內容相同、建好後再把 Match 的 `hold_seconds` 改成 0.25（兩端的 `HoldContent` 不同會變成內容不符）。
+- 突變：result／seat 的 4 件改指種類表，新加 3 件（`ks-seat-required-solo`、`ks-seat-rules-not-given`、`sv-result-rules-not-given`）。目錄 632 件，find 全部唯一。
+- game-flow 宣告：#422 的地圖就是地圖是修訂 11，本批改號為修訂 12。存檔批宣告修訂 11、#406 宣告修訂 7。
+- 建置警告 0、ctest（cpu|shader）287／287、`go test ./services/...` 全過。
+- 相關突變（D184）162 件 159 被殺。存活的 3 件（`sv-solo-client-ignores-result`、`sv-solo-no-write-back-restores-entry`、`sv-outcome-ignores-result`）是 merge 時改了測試名稱、目錄的 `cases` 沒跟上，`-tc` 一個案例都沒跑。全目錄檢查 `cases` 對不到任何測試的共 6 件（另 3 件 `sv-result-*-unchecked`／`unknown-key` 不在這次選的範圍），改 `cases` 後 6／6 被殺。選法：目錄裡新加或改過的、find 落在兩邊都改過的檔裡 merge 改動的行、殺它的測試案例裡有 merge 時自己寫的行（兩個 parent 都沒有的行）。log 在主 checkout 的 `build/evidence/gyo-404-merge-gyo2-6f95a527/`。
+- L1：run `47244364492`（head `87644fae`，workflow_dispatch）。
 
 ## 和宣告的偏離
 

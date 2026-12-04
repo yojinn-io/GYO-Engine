@@ -6817,7 +6817,7 @@
    "find": "            SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);",
    "replace": "            SettleSoloGame(save, true, sim->carried, sim->deaths);",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: single player: the sandbox does not write back*",
+   "cases": "client: single player: rules that do not write back*",
    "expect": "sv-solo-no-write-back"
   },
   {
@@ -6830,7 +6830,7 @@
    "find": "            SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);",
    "replace": "            SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);\n            if (!origin->writeBack) save.carried = entry->entered;",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: single player: the sandbox does not write back*",
+   "cases": "client: single player: rules that do not write back*",
    "expect": "sv-solo-no-write-back"
   },
   {
@@ -6949,7 +6949,7 @@
    "find": "        rules.writeBack = data::Boolean(data::Member(json, \"write_back\"), \"write_back\");",
    "replace": "        rules.writeBack = data::HasMember(json, \"write_back\");",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: result: a mode without result rules*",
+   "cases": "world: result: rules without result rules*",
    "expect": "sv-result-refused"
   },
   {
@@ -6962,7 +6962,7 @@
    "find": "        data::OnlyMembers(json, {\"version\", \"write_back\"}, \"the result rules\");\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: result: a mode without result rules*",
+   "cases": "world: result: rules without result rules*",
    "expect": "sv-result-refused"
   },
   {
@@ -6975,7 +6975,7 @@
    "find": "        if (data::Integer(data::Member(json, \"version\"), \"version\") != 1) throw std::runtime_error(\"unsupported version\");\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: result: a mode without result rules*",
+   "cases": "world: result: rules without result rules*",
    "expect": "sv-result-refused"
   },
   {
@@ -7248,7 +7248,7 @@
    "find": "        SettleMultiGame(save, entry->receipt, origin->writeBack, entry->items, out.refused, out.items, deaths->count);",
    "replace": "        SettleMultiGame(save, entry->receipt, true, entry->items, out.refused, out.items, deaths->count);",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: multiplayer: built again on the Match's mode*",
+   "cases": "client: multiplayer: built again on the Match's team rule*",
    "expect": "sv-outcome-no-write-back"
   },
   {
