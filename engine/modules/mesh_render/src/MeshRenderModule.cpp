@@ -218,19 +218,19 @@ SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel
                            Kernel::ResMut<Render::Queued3dDraws> queued, Kernel::ResMut<Render::CameraPasses> passes,
                            Kernel::Res<MeshRenderStatusLink> link) {
     Render::CameraPasses& slots = passes.Get();
-    Render::Queued3dDraws& others = queued.Get();
+    Render::Queued3dDraws& handed = queued.Get();
     std::uint64_t dropped = 0;
     for (std::size_t i = 0; i < cameras->cameras.size() && i < slots.byCamera.size(); ++i) {
-        const std::span<const Render::Queued3dDraw> mine =
-            i < others.byCamera.size() ? std::span<const Render::Queued3dDraw>(others.byCamera[i]) : std::span<const Render::Queued3dDraw>{};
-        std::optional<Render::Pass3D> pass = Render::Queue3d(cameras->cameras[i], items->items, items->materials, mine);
+        const std::span<const Render::Queued3dDraw> forCamera =
+            i < handed.byCamera.size() ? std::span<const Render::Queued3dDraw>(handed.byCamera[i]) : std::span<const Render::Queued3dDraw>{};
+        std::optional<Render::Pass3D> pass = Render::Queue3d(cameras->cameras[i], items->items, items->materials, forCamera);
         if (!pass) continue;
         pass->lighting = Render::LightsFor(cameras->cameras[i], *lights, dropped);
         if (maps->directional && i < maps->cameras.size()) Render::ApplyShadows(pass->lighting, maps->cameras[i], *maps->directional);
         slots.byCamera[i][Render::CameraPhase::Opaque].push_back(std::move(*pass));
     }
     // Handed over: the next frame's producers start from empty slots.
-    for (std::vector<Render::Queued3dDraw>& slot : others.byCamera) slot.clear();
+    for (std::vector<Render::Queued3dDraw>& slot : handed.byCamera) slot.clear();
     std::uint64_t cascadesDropped = 0;
     for (const Render::CameraShadows& camera : maps->cameras) cascadesDropped += camera.cascadesDropped;
     if (link->status != nullptr) {

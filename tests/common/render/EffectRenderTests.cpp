@@ -453,3 +453,30 @@ TEST_CASE("effect_render: a camera of other layers, or one whose frustum the par
     CHECK_MESSAGE(draws.size() == 1, "[er-layers-frustum] only the emitter in the camera's layers and frustum: " << draws.size());
     CHECK(AliveOf(*p) == 9);
 }
+
+TEST_CASE("effect_render: a material that cannot be drawn leaves the particles going, undrawn, and is told; the render World sums") {
+    auto p = Make();
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 1, 0, {0.0F, 0.0F, -10.0F});
+    // The built-in unlit shader with parameters by name: refused (render's ExtractMaterial), counted.
+    R::Material3d refused = R::UnlitMaterial({}, R::TextureFilter::Linear, R::BlendMode::Alpha);
+    refused.parameters = std::vector<R::NamedParameter>{{"glow", {1.0}}};
+    R::MeshMaterial3d given;
+    given.material = Held(refused);
+    game.Insert(2, Burst(3));
+    game.Insert(2, given);
+    Place(game, 2, {});
+    game.Insert(3, Burst(2));
+    Place(game, 3, {});
+    Frames(*p, 2);
+    CHECK_MESSAGE((Store(*p).byEntity.count(2) == 1 && AliveOf(*p) == 5),
+                  "[er-undrawn-simulated] an emitter whose material is refused still lives: " << AliveOf(*p));
+    CHECK_MESSAGE(ParticleDraws(0).size() == 1, "[er-undrawn-simulated] only the drawable emitter is drawn");
+    const auto* status = std::as_const(p->Buffer()).Find<ER::EffectRenderStatus>();
+    REQUIRE(status != nullptr);
+    CHECK_MESSAGE((status->Materials().materialsRefused == 1 && !status->Materials().lastRefusal.empty()),
+                  "[er-material-told] the refused material is told in EffectRenderStatus::Materials");
+    const auto summed = RenderOf(*p).Summary();
+    CHECK_MESSAGE(static_cast<bool>(summed), "[er-render-world-sums] every Resource of the render World hashes (as nothing): "
+                                                 << (summed ? std::string() : summed.error().detail));
+}

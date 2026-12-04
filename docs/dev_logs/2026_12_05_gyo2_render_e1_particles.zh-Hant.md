@@ -59,3 +59,46 @@ Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e-f678de`（從 `g
 - 突變（D184）：新 `effects_mutations.json` 15/15 killed（門檻 15）。第一輪 15 個都是 `wrong_failure`：我產生 JSON 時 `expect` 的 `-` 跳脫了兩次（`\\-`），比對不到標籤；測試其實都失敗了。改字後 15/15。
 - 既有突變（D184）：`instancing_mutations.json` 15/15、`material_mutations.json` 20/20（整份：find 在 `Queue3d` 的材質表與 `mesh_render`），舊目錄 `render_mutations.json` 中 find 在 `Queue3d`、`ColorTarget` 的混合、`mesh_render` 的 13 個 13/13，`visibility` 的 `vs-queue-filter-off`、`phase` 的 `re-phase-mesh-post`、`hdr` 的 `p3-hdr-depth-ignored`、`lighting` 的 `lt-queue-no-camera`／`vx-skin-tangent`、`material_shader` 的 `ms-world-from-view-inverted` 各 killed。
 - 時間：E1 的實作到驗證約 1 個工作日以內（牆鐘，跨 12-04 晚到 12-05 凌晨），估 30 h、停止條件 45 h 都沒碰到；沒有單一問題超過 2 小時。突變 15 個，沒超過門檻。
+
+## L1（第一次 dispatch：run 47383513024，head `64c9b4e4a`）
+
+linux-x64、windows-x64、macos-arm64 全 success，CI gate success。
+
+## 審查（設計審查 Opus／high、純粹 Code Review Fable／high；範圍 `06aff6542..64c9b4e4a`）
+
+主會話 2026-12-05：使用者說「合併 #418」時 head 已是 E1、E1 還沒審查，使用者選了「等 E1 審查完再問」（HANDOFF `v8-arch-gyo2-418-merge-after-e1-review`）。報告原文在主 checkout `build/evidence/v8-arch-gyo2-render-e1/`（`design-review-opus.md`、`pure-code-review-fable.md`）。設計審查記 F*，純粹審查記 H*／M*；重疊的合成一列。
+
+**要修（本批修完）**：
+
+| 項 | 問題 | 修法與判定 |
+|---|---|---|
+| H1 | `Queued3dDraws`、`ExtractedEmitters`、`ParticleStore` 沒有 `HashValue`；`World::Summary` 對「有值但沒有 hash」的 Resource 回 `HashMissing`（`World.cpp:1616`），有 `mesh_render` 的渲染 World 就不能 Summary。同層既有 Resource 都有空的 `HashValue` | 補三個空的 `HashValue`；`[er-render-world-sums]`（渲染 World 的 `Summary` 成功） |
+| F1＝H2 | `ExtractEffects` 的 `MaterialReport` 建了就丟：材質被拒時粒子看不見、程式端不知道（AGENTS §1.9） | `EffectRenderStatus::Materials()`（同 `MeshRenderStatus` 的形狀）；`[er-material-told]` |
+| F2＝H3 | 材質這一幀畫不了（還沒載入、被拒）時發射器整個不抽取，`SimulateParticles` 當成實體不見、清掉狀態：放完的 one-shot 會再放、循環的會重來 | `ExtractedEmitter::material` 改成 `optional`；有 `GlobalTransform` 就抽取並模擬，材質不成立只在 `QueueEffects` 跳過；`[er-undrawn-simulated]` |
+| F3 | 新生粒子從出生那一刻起走（`end − at`）、一步大於壽命，都沒有判定 | `[fx-born-substep]`（一步 0.5 s 對四步 0.125 s）、`[fx-born-long-step]`（2.5 s 對二十步 0.125 s），步長取二進位精確的值 |
+| F4 | 卡片判第 4 點（`Velocity` 的 X 的正負號）沒被鎖住：cull `None` 時鏡像的像素相同 | `[ge-velocity-front]`、`[ge-billboard-front]`：cull `Back` 的 draw 畫得一樣（quad 的正面朝相機） |
+| F7 | `OneShotDuration` 的說明把上界寫成確切時刻 | 註解改「at most」（最後一顆在 lifetime × (1 − explosiveness) 之前生，`lifetimeRandomness` 讓壽命更短） |
+| F5 | 角度方向和 Godot 相反（Godot `material.cpp:1297-1300` 是 (cos, −sin)、(sin, cos)：順時針） | **不改方向、寫進文件**：宣告「名字與預設照 Godot、座標照 gyo2」，角度的正向是座標慣例，照 `Math::MakeRotationZ` 繞相機前方的方向（畫面上逆時針）；`ParticleEmitter::angle` 的註解寫明「從 Godot 搬來的值會反轉」 |
+| M4（一部分）、F8（一部分） | `QueueEffects` 的相機判斷少了 `camera.computed.valid`（`Queue3d`、`Shadows` 都有）；`MakeFrustum` 在發射器 × 相機的內層重算 | 每台相機先算一次能不能畫 3D、它的 frustum |
+| 低（名字） | `Queue3dPasses` 把 Resource 叫 `others`、把它的格叫 `mine`，方向相反 | 改成 `handed`／`forCamera` |
+
+**不修（理由）**：
+
+| 項 | 理由 |
+|---|---|
+| F6＝M2（`itemMaterial` 兩條路、queued draw 以整份值當身分） | 沒有 queued draw 的 pass（既有的全部）走直接 push，免掉材質數平方的值比較；兩條路各有判定（`[p3-pass-materials-*]`、`[q3-material-*]`）。每個 draw 複製材質與 `AddMaterial` 的成本歸 RC-E1-8 |
+| F8 其餘（quad 每個 draw 抄一份） | 4 個頂點、6 個索引；RC-E1-8 一起看 |
+| F9＝M3 的一部分（`Queued3dDraw::mesh` 沒有產生者） | 宣告第 E.2 節第 3 點要的形狀（retained 網格的 draw），RC-E1-3（網格粒子）時補判定 |
+| M3 其餘（`Queued3dDraws` 的交接是隱性的） | 同 `CameraPasses::byCamera` 的慣例（照相機順序的格、資料 Resource）；不另加 API |
+| M1（`Queue3d` 用 `bool queued` 分兩種輸入） | 重構；兩種輸入的差別正是「可合批的一個實例」對「已組好的 draw」。出現第三種來源時再正規化成一種 phase item（後續候選） |
+| M4 其餘（blend／深度／cull 的 data clump、`MaterialOf` 的 fallback） | 重構，跨 `render`／`mesh_render`／`effect_render`；後續候選 |
+| M5（步長假設 source 一幀對 render 的 Update 一次） | `render_world` 每個渲染幀先 extract 一次再跑 Main：抽到的 `VirtualTime::delta` 正是這一幀的步長；`[er-one-shot]` 等以每幀的出生數驗了這個對應。`1e-9` 的換算留在原處（一處） |
+| M6（facing 的對映寫三處、`Instance3D::world` 的編碼沒有型別） | 編碼是 `ShaderAbi.hpp` 的粒子一段寫的 ABI（作者自帶 vertex 時照它）；enum 值 0 是誤用，不加守衛 |
+| M7（one-shot 的重放；`emitting` 關掉超過一個 lifetime 再開不會發射） | 宣告第 E.4.9 節「不做重放」（RC-E1-7）；這個死角記進 RC-E1-7 的觸發條件，交主會話 |
+| 低的其餘（`Intersects(Frustum, Aabb)`、`operator==` 半套、`std::visit`、`seed == 0` 的記號、沒名字的數字、quad 的 vector、正交相機的 `Velocity`、排序旋鈕、`BlendMode` 的字串表、輸入範圍、測試的 helper 份數、Module 樣板） | 整潔與既有慣例；正交相機時 `Velocity` 用相機位置算方向是否偏（未確認，宣告只寫透視的例子），記成後續候選；排序旋鈕是 RC-E1-5 |
+
+**修完後的驗證**（本機 macOS arm64，Metal）：
+
+- 測試：標籤 cpu／shader／gpu（network 以外）310/310 過；新案 `effect_render.module` 8 案、`render.data` 的 `[fx-born-*]`、`sdl_gpu.effects` 的 `[ge-*-front]` 都過。既有的期待值沒改。
+- 審查後加的 6 個判定，各注入一次它守的錯誤確認會失敗（scratchpad 的臨時目錄，不進 repo：`effects_mutations.json` 已到門檻 15，第 E.4.8 節「突變超過 15 個 → 停下」，所以不加進目錄）：拿掉 `Queued3dDraws` 的 `HashValue`、丟掉材質報告、畫不了就不抽取、新生粒子走整步、`Velocity` 的 cross 反過來、billboard 的右軸反過來，6/6 失敗在對應的標籤上。
+- 突變：`effects_mutations.json` 15/15（`EffectRenderModule.cpp` 改了，整份重跑）；find 在 `mesh_render` 的 `re-alpha-writes-depth`、`mh-*` 4 個、`mt-material-state-ignored`、`re-phase-mesh-post` 全 killed。

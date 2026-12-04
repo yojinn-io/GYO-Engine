@@ -185,6 +185,37 @@ TEST_CASE("render: a one-shot emitter runs its first round alone; not emitting, 
     CHECK(Alive(living) == 0);
 }
 
+TEST_CASE("render: one long step and many short ones give the same particles: each born at its time, stepped from then") {
+    // Steps exact in binary (1/8 s), births at 0, 0.25, 0.5, 0.75 of each second; gravity and speed, no damping.
+    R::ParticleEmitter e;
+    e.amount = 4;
+    e.lifetime = 1.0F;
+    e.speed = {2.0F, 2.0F};
+    const auto near = [](const M::Vec3 a, const M::Vec3 b) {
+        return std::fabs(a.x - b.x) <= 1e-4F && std::fabs(a.y - b.y) <= 1e-4F && std::fabs(a.z - b.z) <= 1e-4F;
+    };
+    const auto same = [&](const R::EmitterParticles& a, const R::EmitterParticles& b) {
+        if (a.slots.size() != b.slots.size() || a.round != b.round) return false;
+        for (std::size_t i = 0; i < a.slots.size(); ++i) {
+            if (a.slots[i].alive != b.slots[i].alive || !near(a.slots[i].position, b.slots[i].position) ||
+                std::fabs(a.slots[i].age - b.slots[i].age) > 1e-5F)
+                return false;
+        }
+        return true;
+    };
+    R::EmitterParticles once;
+    R::EmitterParticles eighths;
+    Run(once, e, 1, 0.5F);
+    Run(eighths, e, 4, 0.125F);
+    CHECK_MESSAGE(same(once, eighths), "[fx-born-substep] a particle born within a step is stepped from its birth");
+    // A step longer than a lifetime: each slot's last birth in it alone, aged from then.
+    R::EmitterParticles long1;
+    R::EmitterParticles long8;
+    Run(long1, e, 1, 2.5F);
+    Run(long8, e, 20, 0.125F);
+    CHECK_MESSAGE(same(long1, long8), "[fx-born-long-step] a step past a lifetime leaves each slot's last birth, aged from then");
+}
+
 TEST_CASE("render: a step of 0 changes nothing; another amount starts the emitter again") {
     R::ParticleEmitter e;
     e.amount = 4;

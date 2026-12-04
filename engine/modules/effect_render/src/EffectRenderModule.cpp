@@ -68,7 +68,7 @@ SystemResult ExtractEffects(Kernel::Extract<Kernel::Read<Render::ParticleEmitter
                             Kernel::Extract<Kernel::Read<Render::RenderLayers>> layers, Kernel::ExtractRes<WorldAsset::AssetView> assets,
                             Kernel::ExtractRes<WorldTime::VirtualTime> time, Kernel::ResMut<ExtractedEmitters> out,
                             Kernel::ResMut<Render::RenderImages> images, Kernel::ResMut<Render::RenderTextures> textures,
-                            Kernel::ResMut<Render::RenderShaders> shaders) {
+                            Kernel::ResMut<Render::RenderShaders> shaders, Kernel::Res<EffectRenderStatusLink> link) {
     const WorldAsset::AssetView* view = assets.Present() ? &*assets : nullptr;
     ExtractedEmitters extracted;
     extracted.delta = time.Present() ? static_cast<float>(static_cast<double>(time->delta) * 1e-9) : 0.0F;
@@ -76,30 +76,34 @@ SystemResult ExtractEffects(Kernel::Extract<Kernel::Read<Render::ParticleEmitter
     emitters.ForEach([&](const Kernel::EntityId id, const Render::ParticleEmitter& emitter) {
         const Transform::GlobalTransform* g = globals.Get(id);
         if (g == nullptr) return;
+        ExtractedEmitter e;
+        // Whether it can be drawn this frame does not decide whether it lives: a material not loaded yet or refused
+        // leaves its particles going, undrawn.
         bool fromContent = false;
         const std::optional<Render::Material3d> material = EmitterMaterial(meshMaterials.Get(id), view, fromContent);
-        if (!material) return;
-        std::optional<Render::ExtractedMaterial> drawn = Render::ExtractMaterial(*material, view, images.Get(), textures.Get(), shaders.Get(), report);
-        if (!drawn) return;
-        drawn->fromContent = drawn->fromContent || fromContent;
-        // The author's vertex stage stays (their own billboard, or particles that face no camera); none: the Engine's.
-        const bool hasVertex = std::any_of(drawn->shaders.begin(), drawn->shaders.end(),
-                                           [](const Render::ExtractedShaderVariant& v) { return v.key.stage == Render::ShaderStage::Vertex; });
-        if (!hasVertex) Render::SetShader(*drawn, Render::VertexKey(), shaders.Get().Named(FacingVertexShader(emitter.facing)));
-        ExtractedEmitter e;
+        if (material) {
+            e.material = Render::ExtractMaterial(*material, view, images.Get(), textures.Get(), shaders.Get(), report);
+            e.blend = material->blend;
+            e.depthTest = material->depthTest;
+            e.depthWrite = material->depthWrite.value_or(material->blend == Render::BlendMode::Opaque);
+            e.cull = material->cull;
+        }
+        if (e.material) {
+            e.material->fromContent = e.material->fromContent || fromContent;
+            // The author's vertex stage stays (their own billboard, or particles that face no camera); none: the Engine's.
+            const bool hasVertex = std::any_of(e.material->shaders.begin(), e.material->shaders.end(),
+                                               [](const Render::ExtractedShaderVariant& v) { return v.key.stage == Render::ShaderStage::Vertex; });
+            if (!hasVertex) Render::SetShader(*e.material, Render::VertexKey(), shaders.Get().Named(FacingVertexShader(emitter.facing)));
+        }
         e.entity = id;
         e.emitter = emitter;
         e.world = g->matrix;
         const Render::RenderLayers* l = layers.Get(id);
         e.layers = l != nullptr ? l->mask : Render::RenderLayers{}.mask;
-        e.material = std::move(*drawn);
-        e.blend = material->blend;
-        e.depthTest = material->depthTest;
-        e.depthWrite = material->depthWrite.value_or(material->blend == Render::BlendMode::Opaque);
-        e.cull = material->cull;
         extracted.emitters.push_back(std::move(e));
     });
     out.Get() = std::move(extracted);
+    if (link->status != nullptr) link->status->SetMaterials(std::move(report));
     return {};
 }
 
@@ -133,6 +137,12 @@ SystemResult QueueEffects(Kernel::Res<Render::ExtractedCameras> cameras, Kernel:
     if (slots.byCamera.size() < cameras->cameras.size()) slots.byCamera.resize(cameras->cameras.size());
     const std::vector<Render::Vertex3D> quad = Render::ParticleQuadVertices();
     const std::vector<std::uint32_t> quadIndices = Render::ParticleQuadIndices();
+    // The cameras that draw a 3D pass (as Queue3d's), each one's frustum once.
+    std::vector<std::optional<Math::Frustum>> frustums(cameras->cameras.size());
+    for (std::size_t i = 0; i < cameras->cameras.size(); ++i) {
+        const Render::ExtractedCamera& camera = cameras->cameras[i];
+        if (camera.is3d && camera.computed.valid && camera.view.valid) frustums[i] = Math::MakeFrustum(camera.view.clipFromWorld);
+    }
     std::uint64_t alive = 0;
     for (const ExtractedEmitter& e : emitters->emitters) {
         const auto found = store->byEntity.find(e.entity);
@@ -140,15 +150,15 @@ SystemResult QueueEffects(Kernel::Res<Render::ExtractedCameras> cameras, Kernel:
         // The instances are the same for every camera (each pass's vertex stage turns them to its camera).
         const Render::EmitterInstances instances = Render::ParticleInstances(found->second, e.emitter);
         alive += instances.instances.size();
-        if (instances.instances.empty()) continue;
+        if (instances.instances.empty() || !e.material) continue;
         for (std::size_t i = 0; i < cameras->cameras.size(); ++i) {
             const Render::ExtractedCamera& camera = cameras->cameras[i];
-            if (!camera.is3d || !camera.view.valid || (e.layers & camera.layers) == 0) continue;
-            if (!SphereInFrustum(Math::MakeFrustum(camera.view.clipFromWorld), instances.centre, instances.radius)) continue;
+            if (!frustums[i] || (e.layers & camera.layers) == 0) continue;
+            if (!SphereInFrustum(*frustums[i], instances.centre, instances.radius)) continue;
             Render::Queued3dDraw draw;
             draw.entity = e.entity;
             draw.origin = instances.centre;
-            draw.material = e.material;
+            draw.material = *e.material;
             draw.blend = e.blend;
             draw.depthTest = e.depthTest;
             draw.depthWrite = e.depthWrite;

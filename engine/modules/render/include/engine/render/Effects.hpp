@@ -81,7 +81,9 @@ struct ParticleEmitter final {
     Math::Vec3 gravity{0.0F, -9.8F, 0.0F};
     // Metres a second its speed loses each second (not below 0).
     FloatRange damping;
-    // Radians its quad is turned by round the facing axis, and radians a second it turns.
+    // Radians its quad is turned by round the facing axis, and radians a second it turns. Positive turns as
+    // Math::MakeRotationZ does round the camera's forward axis: counter-clockwise on the picture (x right, y up). Godot's
+    // positive angle turns the other way (scene/resources/material.cpp:1297-1300): a value taken from Godot turns back.
     FloatRange angle;
     FloatRange angularVelocity;
     // Metres across its quad, and the factor it ends its life at (linearly between).
@@ -120,9 +122,9 @@ struct EmitterParticles final {
     std::vector<Particle> slots;
 };
 
-// Seconds from a one-shot emitter's start until its last particle is gone: the last is born at
-// lifetime x (1 - explosiveness) and lives lifetime at most. A game removes its entity then (the render World writes
-// nothing back, so there is no "finished" signal as Godot's).
+// Seconds from a one-shot emitter's start by which its last particle is gone, at most: the last is born before
+// lifetime x (1 - explosiveness) and lives lifetime at most (less with lifetimeRandomness). A game removes its entity
+// then (the render World writes nothing back, so there is no "finished" signal as Godot's).
 [[nodiscard]] float OneShotDuration(const ParticleEmitter& emitter) noexcept;
 
 // The fraction of a lifetime into a round at which slot i of amount is born: i / amount x (1 - explosiveness).

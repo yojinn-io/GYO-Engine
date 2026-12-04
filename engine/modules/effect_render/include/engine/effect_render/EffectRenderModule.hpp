@@ -9,7 +9,9 @@
 //   ParticleEmitters that have a GlobalTransform: each one's values, world, layers and material (its entity's
 //   MeshMaterial3d, else the built-in unlit one with straight alpha), as this frame draws it; a material without a
 //   vertex stage of its own takes the Engine's particle one for its facing (ShaderAbi.hpp's particle vertex shaders).
-//   The source's VirtualTime::delta is the frame's step (the game's pause and slow motion hold the effects too).
+//   A material that cannot be drawn this frame (not loaded yet, refused) leaves the emitter extracted and simulated,
+//   not drawn; what the materials got wrong goes to EffectRenderStatus::Materials. The source's VirtualTime::delta is
+//   the frame's step (the game's pause and slow motion hold the effects too).
 // - SimulateParticles, in EffectRenderOptions::schedule / stage (Main / Update): each extracted emitter's particles
 //   (ParticleStore) that step on (render's AdvanceParticles); an entity not extracted this frame loses its particles,
 //   and a replaced source (ExtractSourceSwaps) all of them. An author's System after it may change ParticleStore.
@@ -24,14 +26,19 @@
 #include <atomic>
 #include <cstdint>
 #include <map>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
 #include "engine/render/Effects.hpp"
+#include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderCommands.hpp"
 
 namespace GYO::Engine::EffectRender {
@@ -53,8 +60,8 @@ struct ExtractedEmitter final {
     // Its GlobalTransform.
     Math::Matrix4 world{};
     std::uint32_t layers = 1;
-    // Its material, with the vertex stage it is drawn with, and its state.
-    Render::ExtractedMaterial material;
+    // Its material, with the vertex stage it is drawn with (nullopt: not drawable this frame), and its state.
+    std::optional<Render::ExtractedMaterial> material;
     Render::BlendMode blend = Render::BlendMode::Alpha;
     bool depthTest = true;
     bool depthWrite = false;
@@ -75,6 +82,10 @@ struct ParticleStore final {
     std::uint64_t swaps = 0;
 };
 
+// Render World Resources: never hashed (no authority reads them; RD-25), as render's own.
+inline void HashValue(Kernel::Hasher&, const ExtractedEmitters&) {}
+inline void HashValue(Kernel::Hasher&, const ParticleStore&) {}
+
 // What the render World's effects are doing, for the program (in the Product's buffer, as MeshRenderStatus): told,
 // never prescribed. Written by the last frame's QueueEffects.
 class EffectRenderStatus final {
@@ -82,9 +93,20 @@ public:
     // The particles alive after the last frame's step, over every emitter.
     [[nodiscard]] std::uint64_t ParticlesAlive() const noexcept { return alive_.load(std::memory_order_relaxed); }
     void SetParticlesAlive(const std::uint64_t alive) noexcept { alive_.store(alive, std::memory_order_relaxed); }
+    // What the last extract's emitter materials got wrong in their data (as MeshRenderStatus::Materials).
+    [[nodiscard]] Render::MaterialReport Materials() const {
+        const std::lock_guard lock(mutex_);
+        return materials_;
+    }
+    void SetMaterials(Render::MaterialReport report) {
+        const std::lock_guard lock(mutex_);
+        materials_ = std::move(report);
+    }
 
 private:
     std::atomic<std::uint64_t> alive_{0};
+    mutable std::mutex mutex_;
+    Render::MaterialReport materials_;
 };
 
 class EffectRenderModule final : public Orchestration::Module {

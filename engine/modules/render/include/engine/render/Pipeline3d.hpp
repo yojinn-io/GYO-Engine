@@ -222,6 +222,7 @@ private:
 
 inline void HashValue(Kernel::Hasher&, const Extracted3dItems&) {}
 inline void HashValue(Kernel::Hasher&, const RenderModelMeshes&) {}
+inline void HashValue(Kernel::Hasher&, const Queued3dDraws&) {}
 
 // A model mesh's vertices as Vertex3D: positions, normals (zero when the mesh has none), uvs (zero when none) and
 // tangents (zero when none).

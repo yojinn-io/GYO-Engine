@@ -282,6 +282,11 @@ TEST_CASE("sdl_gpu effects: a particle facing the camera is a square on each cam
     CHECK_MESSAGE((pa.Near(3, 3, 5, 5, kWhite) && pa.Count(kWhite) == 4), "[ge-billboard-square] camera A: the 2 x 2 square at the centre");
     CHECK_MESSAGE((pb.Near(3, 3, 5, 5, kWhite) && pb.Count(kWhite) == 4),
                   "[ge-billboard-view] camera B, turned: the same square (the quad turns to the pass's camera axes)");
+    // Its front faces the camera: a material that culls back faces draws it the same.
+    R::Pass3D culled = Particles(R::ParticleFacing::Camera, one, b, M::Multiply(Ortho(), *viewFromWorldB));
+    culled.draws[0].cull = R::CullMode::Back;
+    const Picture pc = c.Frame(Over(std::move(culled)));
+    CHECK_MESSAGE((pc.Near(3, 3, 5, 5, kWhite) && pc.Count(kWhite) == 4), "[ge-billboard-front] with cull Back: its front faces the camera");
 }
 
 TEST_CASE("sdl_gpu effects: a particle's angle turns it on the picture; particles of one draw stand each at its own place") {
@@ -312,6 +317,11 @@ TEST_CASE("sdl_gpu effects: a particle along its velocity is long along it and t
     const Picture p = c.Frame(Over(Particles(R::ParticleFacing::Velocity, along, camera)));
     REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
     CHECK_MESSAGE((p.Near(1, 3, 7, 5, kWhite) && p.Count(kWhite) == 12), "[ge-velocity-long] 6 along x, 2 across: columns 1..7, rows 3..5");
+    // Its front faces the camera too (x across, y along: the Camera facing's turn, not its mirror).
+    R::Pass3D culled = Particles(R::ParticleFacing::Velocity, along, camera);
+    culled.draws[0].cull = R::CullMode::Back;
+    const Picture pc = c.Frame(Over(std::move(culled)));
+    CHECK_MESSAGE(pc.Count(kWhite) == 12, "[ge-velocity-front] with cull Back: its front faces the camera");
 
     // Its velocity along the line of sight: no axis across it; drawn as a square of its width facing the camera.
     const std::vector<R::Instance3D> towards{Particle({2, 0, 0}, {0, 0, 6}, {0, 0, 0}, {4.0F, 4.0F, 0.5F})};
