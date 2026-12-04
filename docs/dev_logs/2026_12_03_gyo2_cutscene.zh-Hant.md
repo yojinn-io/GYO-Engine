@@ -161,6 +161,16 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - **只改文件**，程式沒動，沒有重跑建置、測試、L1。(四) 的案數與突變估計沒有重估。
 - **規則對照**：該抓到的規則＝交設計前先列前提表。實際由誰抓到＝使用者。卡片的漏處：上一次更正只照字面把「開始播之前已載好」當成一個要有人回答的確認點，沒有往回問「它是什麼時候、跟著誰載的」，所以多列了一個待確認的問題。
 
+## 合併準備（2026-12-04）
+
+- **核准**：合併核准頁由使用者在主會話核准（原話「#428 核准，#416 核准」，head `470ffa3cf`；HANDOFF `v8-arch-gyo2-1204-approve-428-416`）。核准不是合併指示。
+- **merge**：`gyo2` `be7bb4e2e` 用一般 merge 併入（`0be5d4f23`）。衝突只有 `docs/architecture/target/v2/README.md` 的 dev_log 清單一處——兩邊各加一行，兩行都留；沒有同一欄位不同決定的情況。`gyo2` 那一側從上次 merge（`c498bc3d4`）之後沒有改本線的 Module（timeline、world_timeline、timeline_model、asset、world_asset、model、audio）與 `config`；改到的是 render、net、mesh_render、render_world、visibility、world_render，和 math 的 `Aabb.hpp`（只有新增）。
+- **本機**（`0be5d4f23`，`test` preset）：建置完成，本線的程式沒有編譯警告（log 裡的 3 個 warning 是 DXC host tool 的 CMake 警告）；`ctest -L "cpu|shader"` 291／291 通過。
+- **突變**（D184）：本線的兩份清單整份跑——timeline 22／22、world_timeline 35／35（`wtl-` 28、`tm-` 7），全部 killed。model、audio、`config/modules.csv` 從上次完整重跑（`c6c5ef867`）之後兩邊都沒有改，沒有重跑。
+- **L1 三平台**：`0be5d4f23` 手動 dispatch（run 47344054373），linux-x64、windows-x64、macos-arm64 都 success。這一節是之後加的純文件 commit，沒有另外 dispatch。
+- **沒驗的**：同下面「驗證」一節的「沒驗的」；這一次沒有新增。Linux 實機沒有跑。
+- 輸出在主 checkout `build/evidence/v8-arch-gyo2-cutscene/`，檔名以 `merge-prep-0be5d4f23-` 開頭。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
