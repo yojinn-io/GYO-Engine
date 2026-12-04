@@ -230,6 +230,46 @@ TEST_CASE("render shader data: a variant declares a sampler for each of its shad
     CHECK_MESSAGE(shader.ResourcesFor(kEncoded)->samplers == 0, "[sd-resources-for] no texture: no sampler");
 }
 
+TEST_CASE("render shader data: a vertexShader of parameters lays them out as the material's shader, else the material is refused") {
+    // Both stages read the material's one set of parameter bytes (the shader's reflection lays them out).
+    R::ShaderLayout offset;
+    offset.parameterBytes = 16;
+    offset.parameters = {R::ShaderParameter{"offset", 0, R::ShaderParameterType::Float4}};
+    auto fragment = std::make_shared<R::ShaderData>();
+    fragment->layout = offset;
+    AddVariant(*fragment, kEncoded).uniformBuffers = 1;
+    const auto vertexOf = [](const R::ShaderLayout& layout) {
+        auto data = std::make_shared<R::ShaderData>();
+        data->layout = layout;
+        AddVariant(*data, R::VertexKey()).uniformBuffers = layout.parameterBytes != 0 ? 2 : 1;
+        return std::shared_ptr<const R::ShaderData>(data);
+    };
+    R::RenderTextures textures;
+    R::RenderImages images;
+    R::RenderShaders shaders;
+    R::MaterialReport report;
+    R::Material3d material;
+    material.shader = std::shared_ptr<const R::ShaderData>(fragment);
+    material.parameters = std::vector<R::NamedParameter>{{"offset", {1.0, 2.0, 3.0, 1.0}}};
+    material.vertexShader = vertexOf(offset);
+    CHECK_MESSAGE(R::ExtractMaterial(material, nullptr, images, textures, shaders, report).has_value(),
+                  "[e0-vertex-layout-same] the same parameters at the same offsets: drawn");
+    material.vertexShader = vertexOf(R::ShaderLayout{});
+    CHECK_MESSAGE(R::ExtractMaterial(material, nullptr, images, textures, shaders, report).has_value(),
+                  "[e0-vertex-layout-none] a vertex stage that declares no parameters: drawn");
+    R::ShaderLayout moved = offset;
+    moved.parameterBytes = 32;
+    moved.parameters = {R::ShaderParameter{"weights", 0, R::ShaderParameterType::Float4}, R::ShaderParameter{"offset", 16, R::ShaderParameterType::Float4}};
+    material.vertexShader = vertexOf(moved);
+    CHECK_MESSAGE((!R::ExtractMaterial(material, nullptr, images, textures, shaders, report).has_value() && report.materialsRefused == 1),
+                  "[e0-vertex-layout-differs] parameters laid out otherwise: refused, told");
+    material.shader = R::MaterialShaderOf("a.frag", "");
+    material.parameters = std::vector<std::uint8_t>(16, 0);
+    material.vertexShader = vertexOf(offset);
+    CHECK_MESSAGE((!R::ExtractMaterial(material, nullptr, images, textures, shaders, report).has_value() && report.materialsRefused == 2),
+                  "[e0-vertex-layout-builtin] parameters for a built-in shader of no reflection to match: refused, told");
+}
+
 TEST_CASE("render: RenderShaders gives a game shader's variant one id while it is asked for, and lets it go at a frame it was not") {
     auto data = std::make_shared<R::ShaderData>();
     AddVariant(*data, kEncoded);
@@ -240,7 +280,8 @@ TEST_CASE("render: RenderShaders gives a game shader's variant one id while it i
     const R::ShaderId named = shaders.Named("a.frag");
     const R::ShaderId encoded = shaders.Loaded(data, kEncoded);
     const R::ShaderId linear = shaders.Loaded(data, kLinear);
-    CHECK_MESSAGE((named == R::ShaderId{1} && encoded == R::ShaderId{2} && linear == R::ShaderId{3}), "[rd-loaded-one-space] one numbering with the names");
+    // Required: the checks below read each id's entry, and a wrong numbering makes them read a named one's (no data).
+    REQUIRE_MESSAGE((named == R::ShaderId{1} && encoded == R::ShaderId{2} && linear == R::ShaderId{3}), "[rd-loaded-one-space] one numbering with the names");
     CHECK_MESSAGE(shaders.Loaded(data, kEncoded) == encoded, "[rd-loaded-same] the same data and variant, the same id");
     CHECK_MESSAGE((&shaders.DataOf(encoded)->Variant() == data->VariantFor(kEncoded) && &shaders.DataOf(linear)->Variant() == data->VariantFor(kLinear) &&
                    &shaders.DataOf(encoded)->Shader() == data.get() && &shaders.DataOf(linear)->Shader() == data.get()),

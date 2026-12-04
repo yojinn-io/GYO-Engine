@@ -11,7 +11,6 @@
 #include <string_view>
 
 #include "engine/render/LightingLimits.h"
-#include "engine/render/ShaderVariantDefines.h"
 #include "engine/render/ViewTextures.h"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/ShaderData.hpp"
@@ -416,29 +415,11 @@ inline constexpr std::uint32_t kFullscreenFragmentUniformBuffersAtMost = 1;
 }
 
 // ---- A game's shader (render-pipeline declaration 18; ShaderData.hpp has its file's layout). One source compiled once
-// for each variant, with the defines of its key (ShaderVariantDefines.h's table: the linear one with kLinearVariantDefine
-// defined as 1, a vertex one with kVertexStageDefine); a fragment variant's entry point is "main", a vertex variant's
-// kVertexEntryPoint. Its parameters are the one cbuffer at b0, space3 (b1, space1 in its vertex stage) other than the
-// Engine's linear colour uniform (LinearColour.hlsli's cbuffer kLinearColourBlock).
-// ShaderVariantDefines.h's table: a variant whose key's field (its name in ShaderVariantKey) has the value is compiled
-// with the define.
-struct VariantDefine final {
-    std::string_view field;
-    unsigned value = 0;
-    std::string_view name;
-    std::string_view defined;
-};
-#define GYO_SHADER_VARIANT_DEFINE_ROW(field, value, name, defined) VariantDefine{#field, value, #name, #defined},
-inline constexpr std::array kVariantDefines{GYO_SHADER_VARIANT_DEFINE_LIST(GYO_SHADER_VARIANT_DEFINE_ROW)};
-#undef GYO_SHADER_VARIANT_DEFINE_ROW
-inline constexpr std::string_view kLinearVariantDefine = "GYO_TARGET_LINEAR";
-inline constexpr std::string_view kVertexStageDefine = "GYO_STAGE_VERTEX";
+// for each variant, with the defines of its key (ShaderVariantDefines.h's table, the one list the shader tool compiles
+// them by: GYO_TARGET_LINEAR defined as 1 in a linear one, GYO_STAGE_VERTEX in a vertex one); a fragment variant's entry
+// point is "main", a vertex variant's kVertexEntryPoint. Its parameters are the one cbuffer at b0, space3 (b1, space1 in
+// its vertex stage) other than the Engine's linear colour uniform (LinearColour.hlsli's cbuffer kLinearColourBlock).
 inline constexpr std::string_view kVertexEntryPoint = "VertexMain";
-static_assert(kVariantDefines.size() == 2 && kVariantDefines[0].field == "stage" &&
-                  kVariantDefines[0].value == static_cast<unsigned>(ShaderStage::Vertex) && kVariantDefines[0].name == kVertexStageDefine &&
-                  kVariantDefines[1].field == "colourSpace" && kVariantDefines[1].value == static_cast<unsigned>(ColourSpace::Linear) &&
-                  kVariantDefines[1].name == kLinearVariantDefine,
-              "the names here are ShaderVariantDefines.h's rows");
 inline constexpr std::string_view kLinearColourBlock = "LinearColour";
 
 // ---- The 2D and 3D passes on a linear target (ColourSpace::Linear, RenderTextures.hpp; render-pipeline declaration

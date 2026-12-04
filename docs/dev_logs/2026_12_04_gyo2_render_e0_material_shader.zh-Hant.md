@@ -80,3 +80,36 @@ macos-arm64 綠；windows-x64、linux-x64 紅。三件事（主會話讀 log 後
 - 驗證：本機（Metal）`render.*`、`sdl_gpu.*` 30/30 過；GCC 14（Docker）單獨編 `RenderWorldTests.cpp` 警告 0 條。突變（D184）：find 改字的 3 個、靠 `RenderWorldTests` 殺的 `rw-*` 8 個（`render_mutations.json` 5、`phase_mutations.json` 3），11/11 killed。Windows 的 C4458 本機編不到，交 L1。
 - L1 第二次 dispatch：run 47358215184（head `370e518a1`），linux-x64、windows-x64、macos-arm64 全綠、CI gate 綠。警告：windows 新 0；linux 新 0，基準的 `shared_ptr_base.h` 1、`stl_vector.h` 2、`RenderCommands.hpp` 2 實際都是 0（只出 notice；基準調不調低交主會話）。`os.file_watch` 兩次建置（core、全量）都過，第一次的失敗沒有再現。
 - **warning 基準（留給之後整理基準時用）**：基準裡 linux-x64 的 5 條（`shared_ptr_base.h` 1、`stl_vector.h` 2、`RenderCommands.hpp` 2）在 run 47358215184 實際為 0。主會話 2026-12-04 指示這批不調低（屬於 warning gate 的範圍、不屬於 E0）。
+
+## 審查（設計審查 Opus／high、純粹 Code Review Fable／high；範圍 `8cb5c29a0..370e518a1`）
+
+報告原文在主 checkout `build/evidence/v8-arch-gyo2-render-e0/`（`design-review-opus.md`、`pure-code-review-fable.md`）。兩份重疊的合成一列（設計審查記 F*、純粹審查記 A*／B*／C*）。
+
+**要修（本批修完）**：
+
+| 項 | 問題 | 修法 |
+|---|---|---|
+| F1＝A1 | 分開指的 `vertexShader` 宣告參數時，排法沒和 `shader` 比；vertex 讀到錯位的 bytes、不報不數（兩份審查都指出） | `ExtractMaterial`：`vertexShader` 有參數時 `parameterBytes`、`parameters` 要和 `shader` 的相同，不同或 `shader` 是內建的（沒有反射可比）→ 拒絕、計數。宣告第 E.3.3 節第 3 點「任意配都相容，不必另外驗」更正（只對 varying 成立），RD-16 補。新案 `render.shader_data` `[e0-vertex-layout-*]`；突變 `ms-vertex-layout-not-compared` |
+| A3 | 處理器只在 `parameterBytes != 0` 時比排法：為了讓 vertex 可以不宣告，把 encoded、linear 之間「一邊有 cbuffer、一邊沒有」也放過了——E0 無意間放寬了 B2 的既有規則 | 分成兩個比較：fragment 的各 variant 排法完全相同（含「都沒有」，回到 E0 前的規則）；vertex 不宣告或和 fragment 相同。新 `process_parameters_one_variant`、`process_vertex_parameters_alone`；突變 `ms-tool-empty-variant-allowed`、`ms-tool-vertex-layout-not-compared`；`sa-tool-variants-not-compared` 的 find 改字。vertex 單獨宣告參數從「loader／後端照 `MaterialMisfit` 拒」提早到「建置時處理器拒」（RC-E0-4 不變） |
+| F3＝B5（一部分） | `ShaderAbi.hpp` 的 `VariantDefine`／`kVariantDefines` 與 `static_assert`、`kLinearVariantDefine`、`kVertexStageDefine` 只被 assert 自己用 | 拿掉；單一來源是 `ShaderVariantDefines.h`（處理器展開它）。`kVertexEntryPoint` 留（`sdl_gpu.shader_data` 拿它比處理器的入口） |
+
+**不修（理由）**：
+
+| 項 | 理由 |
+|---|---|
+| A2＝設計審查第 7 點（深度 pass 不用材質的 vertex） | 宣告第 E.3.9 節、RC-E0-3 交給 C4（`Prepass` 值與退回），dev_log 卡片判第 5 點已寫；轉給 C4：在那之前換了 vertex 的材質，影子和主 pass 對不上 |
+| F4（處理器寫檔順序靠 add 的順序） | 現在三個 variant 的順序對、loader 擋亂序（M2）；先加排序是測不到的程式碼。C4 加 `Prepass` 時處理 |
+| B1（三份「鍵＋值」的小表） | 重構；重複鍵是作者的誤用（`no-guards-against-misuse`），不加守衛 |
+| B2（`ShaderPass`、`dither`、`ResolveVariantBy` 是預留） | 使用者核准的宣告（E0 一次定好容得下 C4、F2 的表，Q-F2-2 A）；退回規則的唯一位置是宣告的設計 |
+| B3（`visibilityRanges` 沒有生產者） | Q-F2-1 B（使用者）要 E0 預留，F2 填；`GYO_ASSERT`＋跳過沿用光的既有寫法 |
+| B4＝F6、F7（`ShaderIdOf` 只剩測試用、兩段解析重複） | 公開 API（作者給全畫面 pass 取 id）；重複無行為問題 |
+| B6＝F2（`MeshGeometry` 累積 view 狀態、`worldFromView` 反兩次） | `CameraView` 帶 `worldFromView` 要改 camera（本批不碰）；`lodPosition` 對陰影 pass 會和 `worldFromView` 不同（C1／F2），不是重複。記後續小事 |
+| F5＝C3（`RenderCommands.hpp` include `ShaderData.hpp`） | 同一 Module 內、方向沒反；鍵放 `ShaderData.hpp` 是宣告第 E.3.3 節第 1 點 |
+| C1、C2、C4、C6、C7 | 整潔與效能的小處，沿用既有寫法；C4 未量 |
+| C5（材質檔表達不了 `vertexShader`） | 材質檔格式是資料契約，宣告第 E.3.3 節第 3 點寫「材質檔的格式不變」；要時另提 |
+
+**修完後的驗證**（本機 macOS arm64，Metal）：
+
+- 測試：`render.*` 8/8；`sdl_gpu.*`（cpu＋gpu，含 `sdl_gpu.material`、`sdl_gpu.shader_data`）照過；`host-tools` 12/12（含新的兩個 `sdl_gpu.shader_tool.process_*`）；`ui.*`、`object_fps_pvp.*`、`camera.module` 26/26。新案 `[e0-vertex-layout-*]` 4 個 assertion 都過。
+- 突變：`material_shader_mutations.json` 17/17（14＋新 3）、`material_mutations.json` 20/20、`shader_asset_mutations.json` 20/20，全 killed。
+- `sa-shaders-own-numbering` 第一次是 `wrong_failure`：突變讓第一個 loaded id 和 named id 撞號，同一案下一行的 `DataOf(encoded)->Variant()` 讀到 named 的項（沒有 data）、解參考空指標當掉（macOS 退出碼 138，SIGBUS），doctest 緩衝的輸出跟著遺失，runner 看不到 `[rd-loaded-one-space]`。E0 第一輪是 killed：當不當掉看未定義行為，不是這次的修正造成的（`RenderShaders::Loaded` 與這一案都沒改）。修法：`ShaderDataTests.cpp` 的 `[rd-loaded-one-space]` 由 `CHECK_MESSAGE` 改成 `REQUIRE_MESSAGE`（編號錯了就停，不往下讀各 id 的項）；判定的內容與期待值不變，只讓失敗看得到。改後單獨重跑 1/1 killed，`render.*` 照過。

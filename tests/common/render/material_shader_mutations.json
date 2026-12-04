@@ -186,6 +186,67 @@
    "target": "gyo_render_tests",
    "cases": "render: a material's vertex stage takes*",
    "expect": "\\[e0\\-vertex\\-sampler\\]"
+  },
+  {
+   "id": "ms-vertex-layout-not-compared",
+   "what": "RD-16: a vertexShader that lays out its parameters otherwise than the material's shader is drawn (its stage reads the bytes at the wrong offsets, untold)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-16"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "            if (vertexLayout.parameterBytes != 0 &&\n                (game.data == nullptr || vertexLayout.parameterBytes != game.data->layout.parameterBytes ||\n                 vertexLayout.parameters != game.data->layout.parameters)) {",
+   "replace": "            if (vertexLayout.parameterBytes != 0 && game.data == nullptr) {",
+   "target": "gyo_render_tests",
+   "cases": "render shader data: a vertexShader of parameters*",
+   "expect": "\\[e0\\-vertex\\-layout\\-differs\\]"
+  },
+  {
+   "id": "ms-tool-vertex-layout-not-compared",
+   "what": "RD-19: the processor writes a file whose vertex stage declares parameters its fragment stage does not (the file keeps one layout)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-19"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "    if (vertexParameters && vertexParameters->parameterBytes != 0 && fragmentParameters && *vertexParameters != *fragmentParameters) {",
+   "replace": "    if (false) {",
+   "target": "gyo_shader_host_tools",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}/host-tools",
+    "-R",
+    "process_vertex_parameters_alone",
+    "--output-on-failure"
+   ],
+   "platforms": [
+    "linux",
+    "darwin"
+   ],
+   "expect": "process_vertex_parameters_alone.*Failed"
+  },
+  {
+   "id": "ms-tool-empty-variant-allowed",
+   "what": "RD-19: the processor takes a fragment variant that declares no parameters beside one that does (one material's bytes would go to one variant alone)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-19"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "        if ((fragmentParameters && *fragmentParameters != reflection) || (sampled && *sampled != result.sampled)) {",
+   "replace": "        if ((fragmentParameters && fragmentParameters->parameterBytes != 0 && reflection.parameterBytes != 0 && *fragmentParameters != reflection) ||\n            (sampled && *sampled != result.sampled)) {",
+   "target": "gyo_shader_host_tools",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}/host-tools",
+    "-R",
+    "process_parameters_one_variant",
+    "--output-on-failure"
+   ],
+   "platforms": [
+    "linux",
+    "darwin"
+   ],
+   "expect": "process_parameters_one_variant.*Failed"
   }
  ]
 }

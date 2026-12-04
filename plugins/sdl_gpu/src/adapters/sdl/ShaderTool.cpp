@@ -960,10 +960,10 @@ int Process(const Options& options) {
     if (settings.fragment && settings.encoded) add(VariantKey{kFragmentStage, 1, kEncodedSpace, 0}, "_encoded", SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT, "main");
     if (settings.fragment && settings.linear) add(VariantKey{kFragmentStage, 1, kLinearSpace, 0}, "_linear", SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT, "main");
     std::vector<Result> results;
-    // The parameters of the variants that declare some (and whether the vertex stage's came first), and the textures of
-    // the fragment ones.
-    std::optional<Reflection> parameters;
-    bool vertexParameters = false;
+    // The file keeps one layout for every variant (render-pipeline declaration 18.13): the fragment variants' parameters
+    // and textures, the same in each of them; the vertex stage reads the same parameters, or declares none.
+    std::optional<Reflection> fragmentParameters;
+    std::optional<Reflection> vertexParameters;
     std::optional<Sampled> sampled;
     for (const auto& [key, variant] : variants) {
         // The file keeps no sampler count: a reader takes one for each texture's name and view texture of a fragment
@@ -973,27 +973,27 @@ int Process(const Options& options) {
         const bool vertex = key.stage == kVertexStage;
         if (vertex) CheckVertex(result);
         const Reflection reflection = Reflect(*result.reflection, vertex ? kVertexParameters : kFragmentParameters);
-        // The file keeps one layout for every variant (render-pipeline declaration 18.13): which one would it be.
-        if (reflection.parameterBytes != 0) {
-            if (parameters && *parameters != reflection) {
-                Fail(options.input + (vertexParameters ? ": the vertex and fragment stages lay out their parameters differently"
-                                                       : ": the encoded and linear variants lay out their parameters or textures differently"));
-            }
-            if (!parameters) vertexParameters = vertex;
-            parameters = reflection;
+        if (vertex) {
+            vertexParameters = reflection;
+            continue;
         }
-        if (!vertex) {
-            if (sampled && *sampled != result.sampled) Fail(options.input + ": the encoded and linear variants lay out their parameters or textures differently");
-            sampled = result.sampled;
+        if ((fragmentParameters && *fragmentParameters != reflection) || (sampled && *sampled != result.sampled)) {
+            Fail(options.input + ": the encoded and linear variants lay out their parameters or textures differently");
         }
+        fragmentParameters = reflection;
+        sampled = result.sampled;
     }
+    if (vertexParameters && vertexParameters->parameterBytes != 0 && fragmentParameters && *vertexParameters != *fragmentParameters) {
+        Fail(options.input + ": the vertex and fragment stages lay out their parameters differently");
+    }
+    const Reflection parameters = fragmentParameters ? *fragmentParameters : vertexParameters.value_or(Reflection{});
     ShaderFile file;
     for (const char c : kShaderFileMagic) file.U8(static_cast<std::uint8_t>(c));
     file.U32(kShaderFileVersion);
     file.U8(static_cast<std::uint8_t>(settings.use));
     file.U8(0);
     file.U16(static_cast<std::uint16_t>(variants.size()));
-    WriteLayout(file, parameters.value_or(Reflection{}), sampled.value_or(Sampled{}));
+    WriteLayout(file, parameters, sampled.value_or(Sampled{}));
     for (std::size_t i = 0; i < variants.size(); ++i) WriteVariant(file, variants[i].first, results[i]);
 
     const Bytes source = Read(options.input);

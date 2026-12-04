@@ -264,6 +264,14 @@ std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, con
         if (!std::holds_alternative<MaterialShader>(*material.vertexShader)) {
             if (vertexGame.data == nullptr) return std::nullopt;
             if (vertexGame.data->use != ShaderUse::Material) return refuse("a material's vertex shader is a full-screen shader");
+            // Both stages read the material's one set of parameter bytes, laid out by its shader's reflection (the shader
+            // tool's rule for one file's stages): a vertex shader that declares parameters lays them out the same way.
+            const ShaderLayout& vertexLayout = vertexGame.data->layout;
+            if (vertexLayout.parameterBytes != 0 &&
+                (game.data == nullptr || vertexLayout.parameterBytes != game.data->layout.parameterBytes ||
+                 vertexLayout.parameters != game.data->layout.parameters)) {
+                return refuse("a material's vertex shader lays out its parameters otherwise than its shader");
+            }
             out.fromContent = true;
         }
         const std::optional<std::vector<ExtractedShaderVariant>> vertexIds = ShaderIdsOf(*material.vertexShader, view, shaders);

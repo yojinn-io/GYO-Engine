@@ -35,8 +35,8 @@
     "render-pipeline-declaration 18.6 RD-19"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
-   "find": "            if (parameters && *parameters != reflection) {",
-   "replace": "            if (false) {",
+   "find": "        if ((fragmentParameters && *fragmentParameters != reflection) || (sampled && *sampled != result.sampled)) {",
+   "replace": "        if (sampled && *sampled != result.sampled) {",
    "target": "gyo_shader_host_tools",
    "command": [
     "ctest",
