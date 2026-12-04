@@ -1,0 +1,321 @@
+#include "object_fps_pvp/client/Save.hpp"
+
+#include "object_fps_pvp/client/LocalFiles.hpp"
+
+#include "data/JsonFields.hpp"
+
+#include "engine/json/Writer.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+
+namespace object_fps_pvp::client {
+
+namespace Base = GYO::Engine::Base;
+namespace J = GYO::Engine::Json;
+
+const char* ToString(const SaveFailureCode code) noexcept {
+    switch (code) {
+    case SaveFailureCode::NoDirectory: return "NoDirectory";
+    case SaveFailureCode::ReadFailed: return "ReadFailed";
+    case SaveFailureCode::BadSave: return "BadSave";
+    case SaveFailureCode::WriteFailed: return "WriteFailed";
+    }
+    return "Unknown";
+}
+
+namespace {
+
+std::string Hex(const std::uint64_t value) {
+    constexpr char kDigits[] = "0123456789abcdef";
+    std::string text(16, '0');
+    for (std::size_t i = 0; i < 16; ++i) text[15 - i] = kDigits[(value >> (4 * i)) & 0xF];
+    return text;
+}
+
+std::uint64_t FromHex(const J::Value& value, const std::string_view what) {
+    const std::string text = data::String(value, what);
+    if (text.empty() || text.size() > 16) throw std::runtime_error(std::string(what) + " is not 1 to 16 hexadecimal digits");
+    std::uint64_t number = 0;
+    for (const char c : text) {
+        std::uint64_t digit = 0;
+        if (c >= '0' && c <= '9') digit = static_cast<std::uint64_t>(c - '0');
+        else if (c >= 'a' && c <= 'f') digit = static_cast<std::uint64_t>(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') digit = static_cast<std::uint64_t>(c - 'A' + 10);
+        else throw std::runtime_error(std::string(what) + " is not 1 to 16 hexadecimal digits");
+        number = (number << 4) | digit;
+    }
+    return number;
+}
+
+std::uint32_t Count(const J::ObjectView& object, const std::string_view key) {
+    if (!data::HasMember(object, key)) return 0;
+    const std::uint64_t value = data::Unsigned(data::Member(object, key), key);
+    if (value > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(std::string(key) + " is above 2^32 - 1");
+    return static_cast<std::uint32_t>(value);
+}
+
+J::ArrayView List(const J::ObjectView& object, const std::string_view key) {
+    const auto array = data::Member(object, key).AsArray();
+    if (!array) throw std::runtime_error(std::string(key) + " is not an array");
+    return array.value();
+}
+
+SaveEntry ReadEntry(const J::ObjectView& json) {
+    SaveEntry entry;
+    entry.request = FromHex(data::Member(json, "request"), "entry.request");
+    entry.match = FromHex(data::Member(json, "match"), "entry.match");
+    entry.user = FromHex(data::Member(json, "user"), "entry.user");
+    const J::ObjectView where = data::AsObject(data::Member(json, "where"), "entry.where");
+    if (data::HasMember(where, "address")) {
+        data::OnlyMembers(where, {"address"}, "entry.where");
+        entry.where = EntryAddress{data::String(data::Member(where, "address"), "entry.where.address")};
+    } else {
+        data::OnlyMembers(where, {"room", "gateway"}, "entry.where");
+        entry.where = EntryRoom{data::Unsigned(data::Member(where, "room"), "entry.where.room"),
+                                data::String(data::Member(where, "gateway"), "entry.where.gateway")};
+    }
+    if (data::HasMember(json, "hold_seconds")) {
+        const double seconds = data::Number(data::Member(json, "hold_seconds"), "entry.hold_seconds");
+        if (!std::isfinite(seconds) || seconds < 0) throw std::runtime_error("entry.hold_seconds is not a finite number of 0 or more");
+        entry.holdSeconds = seconds;
+    }
+    entry.received = data::Boolean(data::Member(json, "received"), "entry.received");
+    return entry;
+}
+
+PlayerSave DecodeSave(const std::string_view text) {
+    const J::Document document = data::ParseDocument(text);
+    const J::ObjectView root = data::AsObject(document.Root(), "the save");
+    const std::uint64_t version = data::Unsigned(data::Member(root, "version"), "version");
+    if (version != kSaveVersion) {
+        throw std::runtime_error("the save's version is " + std::to_string(version) + ", this Client reads " + std::to_string(kSaveVersion));
+    }
+    PlayerSave save;
+    for (const auto value : List(root, "carried")) {
+        const J::ObjectView item = data::AsObject(value, "an item of carried");
+        save.carried.push_back(world::CarriedItem{data::String(data::Member(item, "item"), "carried's item"),
+                                                  data::String(data::Member(item, "slot"), "carried's slot"), Count(item, "rounds"),
+                                                  Count(item, "count")});
+    }
+    for (const auto value : List(root, "stash")) {
+        const J::ObjectView item = data::AsObject(value, "an item of stash");
+        save.stash.push_back(StashedItem{data::String(data::Member(item, "item"), "stash's item"), Count(item, "rounds"), Count(item, "count")});
+    }
+    const J::ObjectView record = data::AsObject(data::Member(root, "record"), "record");
+    save.record.games = data::Unsigned(data::Member(record, "games"), "record.games");
+    save.record.deaths = data::Unsigned(data::Member(record, "deaths"), "record.deaths");
+    if (data::HasMember(root, "entry")) save.entry = ReadEntry(data::AsObject(data::Member(root, "entry"), "entry"));
+    return save;
+}
+
+void WriteState(J::Writer& writer, const std::uint32_t rounds, const std::uint32_t count) {
+    if (rounds != 0) {
+        writer.Key("rounds");
+        writer.Uint(rounds);
+    }
+    if (count != 0) {
+        writer.Key("count");
+        writer.Uint(count);
+    }
+}
+
+std::string EncodeSave(const PlayerSave& save) {
+    std::string out;
+    J::Writer writer(out);
+    writer.BeginObject();
+    writer.Key("version");
+    writer.Uint(kSaveVersion);
+    writer.Key("carried");
+    writer.BeginArray();
+    for (const world::CarriedItem& item : save.carried) {
+        writer.BeginObject();
+        writer.Key("item");
+        writer.String(item.item);
+        writer.Key("slot");
+        writer.String(item.slot);
+        WriteState(writer, item.rounds, item.count);
+        writer.EndObject();
+    }
+    writer.EndArray();
+    writer.Key("stash");
+    writer.BeginArray();
+    for (const StashedItem& item : save.stash) {
+        writer.BeginObject();
+        writer.Key("item");
+        writer.String(item.item);
+        WriteState(writer, item.rounds, item.count);
+        writer.EndObject();
+    }
+    writer.EndArray();
+    writer.Key("record");
+    writer.BeginObject();
+    writer.Key("games");
+    writer.Uint(save.record.games);
+    writer.Key("deaths");
+    writer.Uint(save.record.deaths);
+    writer.EndObject();
+    if (save.entry) {
+        const SaveEntry& entry = *save.entry;
+        writer.Key("entry");
+        writer.BeginObject();
+        writer.Key("request");
+        writer.String(Hex(entry.request));
+        writer.Key("match");
+        writer.String(Hex(entry.match));
+        writer.Key("user");
+        writer.String(Hex(entry.user));
+        writer.Key("where");
+        writer.BeginObject();
+        if (const auto* room = std::get_if<EntryRoom>(&entry.where)) {
+            writer.Key("room");
+            writer.Uint(room->room);
+            writer.Key("gateway");
+            writer.String(room->gateway);
+        } else {
+            writer.Key("address");
+            writer.String(std::get<EntryAddress>(entry.where).address);
+        }
+        writer.EndObject();
+        if (entry.holdSeconds) {
+            writer.Key("hold_seconds");
+            writer.Double(*entry.holdSeconds);
+        }
+        writer.Key("received");
+        writer.Bool(entry.received);
+        writer.EndObject();
+    }
+    writer.EndObject();
+    (void)writer.Finish();
+    return out;
+}
+
+} // namespace
+
+Base::Result<PlayerSave, SaveFailure> ReadSave(const std::string& path) {
+    if (path.empty()) return Base::Err(SaveFailure::Make(SaveFailureCode::NoDirectory, "no directory for the save"));
+    auto text = ReadLocalText(path);
+    if (!text) return Base::Err(SaveFailure::Make(SaveFailureCode::ReadFailed, path, Base::Describe(text.error())));
+    if (!*text) return PlayerSave{};
+    try {
+        return DecodeSave(**text);
+    } catch (const std::runtime_error& failure) {
+        return Base::Err(SaveFailure::Make(SaveFailureCode::BadSave, path, failure.what()));
+    }
+}
+
+Base::Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& save) {
+    if (path.empty()) return Base::Err(SaveFailure::Make(SaveFailureCode::NoDirectory, "no directory for the save"));
+    auto written = WriteLocalText(path, EncodeSave(save));
+    if (!written) return Base::Err(SaveFailure::Make(SaveFailureCode::WriteFailed, path, Base::Describe(written.error())));
+    return {};
+}
+
+Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path, const std::function<void(PlayerSave&)>& change) {
+    auto read = ReadSave(path);
+    if (!read) return Base::Err(std::move(read).error());
+    PlayerSave save = std::move(*read);
+    change(save);
+    auto written = WriteSave(path, save);
+    if (!written) return Base::Err(std::move(written).error());
+    return save;
+}
+
+namespace {
+
+// Which entries of entered were refused, by the refusals' index (an index outside entered names none): the one reading
+// of a refusal for the World's refusals (world::CarriedRefusal, single player) and the wire's (world::RefusedEntry).
+template <class Refusal>
+std::vector<bool> RefusedOf(const std::span<const world::CarriedItem> entered, const std::span<const Refusal> refused) {
+    std::vector<bool> out(entered.size(), false);
+    for (const Refusal& refusal : refused) {
+        if (refusal.index < entered.size()) out[refusal.index] = true;
+    }
+    return out;
+}
+
+void StashOf(PlayerSave& save, const world::CarriedItem& item) { save.stash.push_back(StashedItem{item.item, item.rounds, item.count}); }
+
+void StashRefusedEntries(PlayerSave& save, const std::span<const world::CarriedItem> entered, const std::vector<bool>& out) {
+    for (std::size_t i = 0; i < entered.size(); ++i) {
+        if (out[i]) StashOf(save, entered[i]);
+    }
+}
+
+// The entries of entered that were not refused.
+std::vector<world::CarriedItem> UnrefusedOf(const std::span<const world::CarriedItem> entered, const std::vector<bool>& out) {
+    std::vector<world::CarriedItem> kept;
+    for (std::size_t i = 0; i < entered.size(); ++i) {
+        if (!out[i]) kept.push_back(entered[i]);
+    }
+    return kept;
+}
+
+} // namespace
+
+void StashRefused(PlayerSave& save, const std::span<const world::CarriedItem> entered, const std::span<const world::CarriedRefusal> refused) {
+    const std::vector<bool> out = RefusedOf(entered, refused);
+    if (std::find(out.begin(), out.end(), true) == out.end()) return;
+    StashRefusedEntries(save, entered, out);
+    save.carried = UnrefusedOf(entered, out);
+}
+
+void SettleSoloGame(PlayerSave& save, const bool writeBack, const std::span<const world::CarriedItem> now, const std::uint64_t deaths) {
+    ++save.record.games;
+    save.record.deaths += deaths;
+    if (writeBack) save.carried.assign(now.begin(), now.end());
+}
+
+void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
+                 const std::span<const world::RefusedEntry> refused) {
+    StashRefusedEntries(save, entered, RefusedOf(entered, refused));
+    save.carried.clear();
+    ++save.record.games;
+    if (save.entry && save.entry->request == request) save.entry->received = true;
+}
+
+void SettleMultiGame(PlayerSave& save, const bool receiptTaken, const bool writeBack, const std::span<const world::CarriedItem> entered,
+                     const std::span<const world::RefusedEntry> refused, const std::span<const world::CarriedItem> carriedOut,
+                     const std::uint64_t deaths) {
+    const std::vector<bool> out = RefusedOf(entered, refused);
+    if (!receiptTaken) {
+        StashRefusedEntries(save, entered, out);
+        ++save.record.games;
+    } else {
+        for (const world::CarriedItem& item : save.carried) StashOf(save, item);
+    }
+    save.carried.clear();
+    if (writeBack) {
+        save.carried.assign(carriedOut.begin(), carriedOut.end());
+    } else {
+        save.carried = UnrefusedOf(entered, out);
+    }
+    save.record.deaths += deaths;
+    save.entry.reset();
+}
+
+void AbandonEntry(PlayerSave& save, const std::uint64_t request, const std::uint64_t deaths) {
+    if (!save.entry || save.entry->request != request) {
+        save.record.deaths += deaths;
+        return;
+    }
+    // Received: the game was counted at its receipt, so its deaths and this leaving's are too. Not received: the
+    // game was never counted and the carried items never left the save, so the record does not change.
+    if (save.entry->received) save.record.deaths += deaths + 1;
+    save.entry.reset();
+}
+
+std::string SaveText(const SaveFailure& failure) {
+    switch (failure.code) {
+    case SaveFailureCode::NoDirectory: return "保存先がありません";
+    case SaveFailureCode::ReadFailed: return "記録を読めません（" + failure.detail + "）";
+    case SaveFailureCode::BadSave: return "記録の形式が違います（" + failure.detail + "）";
+    case SaveFailureCode::WriteFailed: return "記録を書けません（" + failure.detail + "）";
+    }
+    return failure.message;
+}
+
+} // namespace object_fps_pvp::client

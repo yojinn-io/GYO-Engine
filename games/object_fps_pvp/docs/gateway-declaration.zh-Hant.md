@@ -3,11 +3,13 @@
 日期：2026-11-25。GYO2 主會話開的任務卡（PvP Gateway 移植）。作者 Opus 5.5／high；每段的設計審查也是 Opus／high（Fable 暫停，作者與審查者同模型，報告寫明）。
 基準 `gyo2` `eed6e2ed`。這份宣告屬於產品；刪掉 Object_FPS_PVP 時跟著刪（AGENTS §1-8）。新 AGENTS 不等核准，寫完就動手；要推翻使用者決定或動 AGENTS §1 時停下問主會話。
 
+> **D7 撤回（2026-12-02，存檔批 `v8-arch-gyo2-save-loadout`；實作狀態，最終文字在存檔批合併前核准定）**：使用者定「存檔放 Client，單機與聯機共用」（HANDOFF `v8-arch-gyo2-save-loadout-rules`），D7 的 saves 服務與 Match 的存檔讀寫整個拿掉（存檔批第 4 步 `0895d79a`）：Go 的 `services/saves/`、gateway 的 `GET /v1/saves/me`、matches 與 stack 的 `--saves`、子命令 `saves`；Match 的 `--saves`、`match/PlayerSave`、`match/SaveSync`、`world/MatchSaves`（`--saves` 現在是未知的參數，ctest `object_fps_pvp.match_saves_unknown`）。存檔現在是 Client 的 `<資料目錄>/save.json`（身上、倉庫、戰績、`entry`），聯機的「身上」經 net 的 Client 訊息交給 Match、結算由 Match 回傳；設計在 [存檔批宣告](../../../docs/architecture/target/v2/save-loadout-declaration.zh-Hant.md)第 6 節。下面標〔存檔批撤回 D7，`v8-arch-gyo2-save-loadout-rules`〕的地方是當時的寫法，保留不改寫。
+
 ## 0. 前提
 
 | # | 前提 | 誰定的 | 掛在上面的決定 |
 |---|---|---|---|
-| G1 | Gateway 是 Match 以外所有事情的入口：大廳房間列表、建房與加入、準備與鎖房、配對與分配 Match、存檔讀寫、身分與連線憑證；有狀態的放在它後面的服務（微服務） | 使用者 2026-11-25（`v8-arch-gyo2-game-flow-and-gateway`） | D1、D2 |
+| G1 | Gateway 是 Match 以外所有事情的入口：大廳房間列表、建房與加入、準備與鎖房、配對與分配 Match、存檔讀寫〔存檔批撤回 D7，`v8-arch-gyo2-save-loadout-rules`：存檔移到 Client，Gateway 不再經手〕、身分與連線憑證；有狀態的放在它後面的服務（微服務） | 使用者 2026-11-25（`v8-arch-gyo2-game-flow-and-gateway`） | D1、D2 |
 | G2 | Gateway 原意：外部可接多種 Client、內部一套抽象協議、Gateway 本身無狀態，內部協議保留身分與冪等 | 使用者 2026-10-15 | D2、D3、D4 |
 | G3 | Client 直接連 Match（行程內 Link、帳本在 Match 的 Peer）；Gateway 只交連線目標與 token，token 由 Match 的 `NetProductOptions::admission` 驗 | 網路宣告 Q2（使用者 2026-11-22 核准） | D5 |
 | G4 | World＝場景；房間 World 與遊戲 World 分開；多人的遊戲 World 在「開始遊戲」時才帶 `NetConnectTarget{server, userId, token}`，單人不帶 | 使用者 2026-11-25（`v8-arch-gyo2-net-connect-target-user`） | D9 |
@@ -22,10 +24,10 @@
 
 ```text
 v8-product-pvp-gateway
-├─ 第 1 段 services   high｜Go：gateway、identity、rooms、matches、saves；token 簽發；建房→加入→準備→開始→拿到連線目標
+├─ 第 1 段 services   high｜Go：gateway、identity、rooms、matches、saves〔存檔批撤回 D7，`v8-arch-gyo2-save-loadout-rules`〕；token 簽發；建房→加入→準備→開始→拿到連線目標
 ├─ 第 2 段 admission  high｜Match：驗 token（HMAC）、照 matches 給的參數起來、人走光就結束；matches 真的起 Match 行程
 ├─ 第 3 段 http       high｜Engine：core/os 的 TCP（StreamSocket）＋ library-only Module `http`（非阻塞的 HTTP/1.1 client）
-├─ 第 4 段 saves      high｜Match 進場讀檔、離場（撤離）寫檔，經 saves 服務
+├─ 第 4 段 saves      high｜Match 進場讀檔、離場（撤離）寫檔，經 saves 服務〔存檔批撤回 D7，`v8-arch-gyo2-save-loadout-rules`〕
 └─ 第 5 段 client     high｜PvP 的大廳換成走 Gateway：房間列表、建房、房間（準備、開始）→ 帶 NetConnectTarget 的遊戲 World〔主會話 2026-11-25：移交遊戲流程框架卡；本卡交 Client 介面的交接說明 gateway-client-handoff.zh-Hant.md〕
 ```
 
@@ -34,7 +36,7 @@ v8-product-pvp-gateway
 | 1 services | `games/object_fps_pvp/services/`（Go module，`gyo_game_add_go_service`）：五個服務的套件、一個執行檔帶子命令（`gateway`、`identity`、`rooms`、`matches`、`saves`、`all`）；外部 HTTP 協議 v1（D3）、內部協議（D4）、token（D5）；matches 的 provider 介面與「本機行程」實作（第 2 段才真的起 Match） | Client、Match 的 C++；快速配對 | `go test`：各服務單元；`all` 在行程內起五個服務（各自 listener），兩個使用者經 Gateway 建房→加入→準備→開始→各拿到自己的連線目標；token 驗得過、換 user／換 Match／過期都驗不過；冪等鍵重送回同一結果 |
 | 2 admission | Match：`--match-id`、`--capacity`、`--admission-key-stdin`（金鑰是標準輸入的第一行 hex）；admission 驗 token（D5）並拒絕同一 userId 從別的 endpoint 來的第二條連線；`--idle-seconds N`（沒人在 Match 裡 N 秒就結束，〔審查 S2〕取代原本的 `--exit-when-empty`）；matches 的本機 provider 起 Match、看行程結束、回收 port | 存檔 | C++：token 驗證的外部測試（Go 產生的向量檔，兩邊對同一份）、admission 與座位的單元；network 標籤：本機 provider 起真的 Match（金鑰經 stdin）、它在 port 上 listen；壞的金鑰拒絕啟動。〔動工後改〕Client 帶 token 連上真的 Match 的測試移到第 5 段（Client 的連線參數等 #332 改成 `NetConnectTarget`，現在寫會在合併後重寫） |
 | 3 http | `engine/core/os` 加 `StreamSocket`（非阻塞 IPv4 TCP client：Open/Connect、State、Send、Receive、Close；錯誤是中性碼）；新 library-only Module `http`：純的 HTTP/1.1 請求組裝與回應解析（Content-Length、chunked），加上用 `StreamSocket` 的 `HttpRequest`（呼叫者每幀 `Poll`） | DNS（只收 IPv4 字面值，和現在的大廳一樣）、TLS、keep-alive、HTTP/2 | os：本機 loopback 的連線、送收、對方關閉、連不上（network 標籤）；http：解析的單元（分段到達、chunked、錯的格式）＋對本機 Go 測試伺服器的請求（network） |
-| 4 saves | Match：玩家連上後向 saves 讀檔（非阻塞），離場時寫回（冪等鍵＝matchId＋userId＋離場序號）；存檔格式 v1（D7，版本由遊戲自己比）；狀態機是純類別 `match/SaveSync`，World 裡由 `SyncSaves` 驅動 | 合作／生存的結算規則 | `SaveSync` 的單元（同幀重連、409、退避重試、在途寫入時又離開、讀失敗後重連）；Match 對 loopback 假 save 服務的讀寫。〔動工後改〕「再連讀到新值」的跨行程測試隨 Client 移交框架卡 |
+| 4 saves〔存檔批撤回 D7，`v8-arch-gyo2-save-loadout-rules`〕 | Match：玩家連上後向 saves 讀檔（非阻塞），離場時寫回（冪等鍵＝matchId＋userId＋離場序號）；存檔格式 v1（D7，版本由遊戲自己比）；狀態機是純類別 `match/SaveSync`，World 裡由 `SyncSaves` 驅動 | 合作／生存的結算規則 | `SaveSync` 的單元（同幀重連、409、退避重試、在途寫入時又離開、讀失敗後重連）；Match 對 loopback 假 save 服務的讀寫。〔動工後改〕「再連讀到新值」的跨行程測試隨 Client 移交框架卡 |
 | 5 client | 大廳 World（房間列表、建房：模式、地圖）→ 房間 World（成員、準備、開始）→ 遊戲 World 帶 `NetConnectTarget`；回到大廳；用 U（`ui`、`world_ui`、`ui_render`，ui 頁第 9 節）；裝置 id 存在使用者資料夾 | 商人、任務、合作／生存 | client：大廳與房間的流程經本行程的 Go stack（network）；`--connect` 照舊；最後在這台 Mac 兩個 Client 經 Gateway 對戰、撤離後存檔寫回再讀到（實機試玩交使用者） |
 
 先後：1 → 2 → 3 → 4 → 5。第 5 段要等 #332 合併；碰到 PvP 卡正在改的 Client 檔案時 SendMessage 協調。第 3 段改 Engine，單獨 commit，PR 本文寫明。
@@ -57,7 +59,7 @@ PR 標題 `type(scope): 說明（v8-product-pvp-gateway）`；draft、base 前�
 | identity（憑證） | 裝置 id → userId 的表（檔案） | 裝置登入：給 userId 與 session token | gateway |
 | rooms（房間） | 記憶體裡的房間（短命，重啟就沒了） | 列表、建房（模式、地圖、容量）、加入、離開、準備、開始（鎖房）；開始時向 matches 要 Match；保存每位成員的連線目標，成員來問時給自己那一份 | gateway |
 | matches（配對與分配） | 執行中的 Match 與它的位址、金鑰、玩家 | 分配：用 provider 起（或取）一個 Match，給每位玩家簽 admission token；Match 還在時給玩家重簽（token 短命，D5）；Match 結束就忘掉 | rooms |
-| saves（存檔） | 每位使用者一份存檔（檔案）與版本號 | 讀、寫（樂觀鎖＋冪等鍵）；內容是產品的格式，服務不解讀 | Match（讀寫）、gateway（使用者讀自己的） |
+| saves（存檔）〔存檔批撤回 D7，`v8-arch-gyo2-save-loadout-rules`：服務已刪〕 | 每位使用者一份存檔（檔案）與版本號 | 讀、寫（樂觀鎖＋冪等鍵）；內容是產品的格式，服務不解讀 | Match（讀寫）、gateway（使用者讀自己的） |
 
 - 「配對」本卡只做房間制的分配；自動配對（快速加入）之後放在 matches 或 rooms 前面，協議不用改。
 - 本機部署：一個執行檔 `gyo_object_fps_pvp_services`，子命令起一個服務；`all` 在同一個行程裡起全部，但每個服務各有自己的 loopback listener、彼此照樣走 HTTP，所以邊界和分開部署時一樣（測試與本機試玩用）。
@@ -73,7 +75,7 @@ PR 標題 `type(scope): 說明（v8-product-pvp-gateway）`；draft、base 前�
 | `GET /v1/rooms/{id}` | — | 房間：成員與準備、狀態；`started` 後多一個 `connect`：**呼叫者自己的** `{"server","userId","token"}`（token 是 admission token 的 hex） |
 | `POST /v1/rooms/{id}/join`、`/ready`（`{"ready"}`）、`/start` | — | 房間 |
 | `POST /v1/rooms/{id}/leave` | — | `{"left":true}` |
-| `GET /v1/saves/me` | — | 自己的存檔（唯讀） |
+| ~~`GET /v1/saves/me`~~ | — | 自己的存檔（唯讀）〔存檔批撤回 D7，`v8-arch-gyo2-save-loadout-rules`：路由已刪，現在回 404 `unknown_route`（`stack_test.go:331-332`）〕 |
 
 - 身分：`Authorization: Bearer <sessionToken>`（`/v1/session` 以外都要）。改變狀態的請求帶 `Idempotency-Key`（Client 產生）；同一使用者同一個鍵重送，回第一次的結果（master `request_id` 的推廣，`server.go:330-332`）。
 - 錯誤：`{"error":"<code>"}` 加 HTTP 狀態；碼是說「發生了什麼」（`room_full`、`room_started`、`not_owner`、`not_all_ready`、`invalid_session`…），怎麼處理由 Client 決定（AGENTS §1-9）。
@@ -118,7 +120,10 @@ version u8 (=1) | matchId u64 | userId u64 | expiresAt u64 (Unix 秒) | mac [32]
 - 地址：provider 回 `advertise IP:port`（本機預設 127.0.0.1；跨機時設定 advertise）。
 - Match 起來前就交出連線目標：Client 的網路握手會重送，Match 晚一點 listen 不影響（網路的握手逾時內）。〔第 2 段量了〕本機（Intel Mac）從起行程到 listen 約 0.39 秒（`object_fps_pvp.match_process` 的紀錄），遠小於握手逾時，維持先交出。
 
-### D7 存檔放哪裡、誰寫
+### D7 存檔放哪裡、誰寫（撤回）
+
+**撤回**（`v8-arch-gyo2-save-loadout-rules`；存檔批第 4 步 `0895d79a` 刪掉實作）：存檔放 Client、單機與聯機共用；Match 不讀寫存檔、不經任何服務，只在記憶體裡經過「身上」（收到上繳 → 生成 → 結算時回傳）；戰績（局數、死亡數）放 Client 存檔的 `record`。取代本節的設計：[存檔批宣告](../../../docs/architecture/target/v2/save-loadout-declaration.zh-Hant.md)第 6.1～6.7 節。以下是當時的設計，保留不改寫。
+
 
 - 存在 saves 服務的資料夾 `<data>/saves/<userId>.json`（`--data` 指定；本機 stack 的腳本放在建置輸出下，不放 home）；檔內 `{"version": <樂觀鎖的號碼>, "body": <產品的 JSON>}`，寫入先寫暫存檔再改名。
 - **只有 Match 寫**（權威在 Match）；Client 經 gateway 只能讀自己的。
@@ -130,7 +135,7 @@ version u8 (=1) | matchId u64 | userId u64 | expiresAt u64 (Unix 秒) | mac [32]
 ### D8 C++ 端怎麼講 HTTP → core/os 的 `StreamSocket`＋Engine 的 `http` Module
 
 - 前提：只有 Engine 做得到（OS 的 socket 只能在 core/os，G7、`os.md` DI 1）；HTTP/1.1 的組裝與解析是作者能做的，但每個要接後端的遊戲都會要，屬於機制。
-- 壓力：本卡的 Feature（Client 要講 Gateway、Match 要講 saves）。和 D78 一致：有 Feature 要才長。
+- 壓力：本卡的 Feature（Client 要講 Gateway、Match 要講 saves〔存檔批撤回 D7，`v8-arch-gyo2-save-loadout-rules`：現在只有 Client 講 Gateway〕）。和 D78 一致：有 Feature 要才長。
 - 形狀照 core/os 現有的 `DatagramSocket`（非阻塞、中性錯誤碼、不判斷哪些可重試）；`http` 是 library-only Module（像 `save_version`），請求物件放在 Resource，System 每幀 `Poll`。
 - 別家：Godot 的 `HTTPClient` 是輪詢式的非阻塞 client（`~/Code/GitHome/godot/core/io/http_client.h:37`、`:192` `poll()`），Unity 的 `UnityWebRequest`、Unreal 的 `FHttpModule` 也是 Engine 內建；Bevy 核心沒有 HTTP（生態裡的 `bevy_http_client` 包 ehttp）。偏離 Bevy 的理由：GYO 的 OS socket 只能在 core/os，產品自己包第三方 HTTP 庫要開 Plugin，比一個小 Module 的膠水多。
 - 不用 cpp-httplib＋asio（master 的作法）：要下載第三方、阻塞式、要包成 Plugin。
@@ -157,13 +162,13 @@ version u8 (=1) | matchId u64 | userId u64 | expiresAt u64 (Unix 秒) | mac [32]
 | Epic Online Services | Connect（裝置 id 登入） | Lobbies | 自己的伺服器註冊到 Sessions | 遊戲自己的 | Player Data Storage |
 | PlayFab | 自訂 id 登入 | Lobby、Matchmaking | Multiplayer Servers 的 RequestMultiplayerServer 回 IP:port | 遊戲自己的 | Player Data／Entity Files |
 | netcode.io（lightyear） | — | — | — | 後端簽的 connect token，伺服器不問後端就驗 | — |
-| **GYO（本卡）** | identity：裝置 id → userId、session token（HMAC） | rooms：輪詢 | matches：provider（本機行程） | admission token（每個 Match 一把金鑰，HMAC） | saves：版本號樂觀鎖，只有 Match 寫 |
+| **GYO（本卡）** | identity：裝置 id → userId、session token（HMAC） | rooms：輪詢 | matches：provider（本機行程） | admission token（每個 Match 一把金鑰，HMAC） | saves：版本號樂觀鎖，只有 Match 寫〔存檔批撤回 D7，`v8-arch-gyo2-save-loadout-rules`：改成 Client 本機的 `save.json`〕 |
 
 （Nakama、UGS、EOS、PlayFab 本機沒有原始碼，依公開文件，未對照源碼；netcode 對照了本機 lightyear。）
 
 - 共通的分法：身分、大廳、分配、存檔是分開的責任；遊戲伺服器只做遊戲，進場憑證由後端簽、伺服器自己驗。GYO 照這個分法，對應使用者的微服務（G1）。
 - 和 Nakama 不同：Nakama 把權威 match 放在後端行程裡；GYO 的 Match 是獨立的 C++ 行程（網路 Q2、權威在 Match），後端只交連線目標，所以分配要經 provider 起行程（像 UGS／PlayFab）。
-- 存檔只讓 Match 寫：Nakama 預設 Client 可寫自己的物件（權限可關）；PvP 的結算在權威端，Client 寫會被竄改，所以只開讀。
+- 存檔只讓 Match 寫：Nakama 預設 Client 可寫自己的物件（權限可關）；PvP 的結算在權威端，Client 寫會被竄改，所以只開讀。〔存檔批撤回 D7，`v8-arch-gyo2-save-loadout-rules`：使用者接受存檔在玩家電腦上、可以手改；要防作弊或跨裝置共用時存檔回伺服器端，見 game-flow 宣告 RC-SAVE1〕
 
 ## 4. 限制（本卡結束時仍在）
 

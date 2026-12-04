@@ -72,9 +72,13 @@ inline void HashValue(Kernel::Hasher& h, const PeerDisconnected& v) {
 }
 
 
-// The transport channels of the net Module (both ends): replication's reliable messages and its values.
+// The transport channels of the net Module (both ends): replication's reliable messages, its values, and the
+// product's client messages.
 inline constexpr std::size_t kReliableChannel = 0;
 inline constexpr std::size_t kValuesChannel = 1;
+// The product's client messages (NetEntry::ClientMessage; save-loadout declaration 5.2): their own reliable channel, so
+// they neither fill the queue the confirmations and resyncs go through nor hold them up behind a large message.
+inline constexpr std::size_t kClientMessageChannel = 2;
 
 class NetModule final : public Orchestration::Module {
 public:
