@@ -6,6 +6,8 @@
 
 #include <doctest/doctest.h>
 
+#include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/net/Link.hpp"
@@ -24,6 +26,7 @@
 #include <random>
 #include <mutex>
 #include <memory>
+#include <optional>
 #include <map>
 #include <sstream>
 #include <string>
@@ -214,6 +217,56 @@ inline const PW::WeaponTiming& HeldTiming(K::World& world, const K::EntityId pla
     REQUIRE(item != 0);
     REQUIRE(world.Get<PW::WeaponTiming>(item) != nullptr);
     return *world.Get<PW::WeaponTiming>(item);
+}
+
+// The final rules of the weapon in a player's hand (none: it holds none), as both ends make them.
+inline std::optional<object_fps_pvp::sim::WeaponRules> InHand(K::World& world, const K::EntityId player) {
+    const K::EntityId item = PW::HeldWeapon(world, player);
+    if (item == 0) return std::nullopt;
+    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+    const PW::StatView view{rules, [&world](const K::EntityId id) { return world.Get<PW::Item>(id); }};
+    return PW::FinalWeaponRules(view, item, player);
+}
+
+// What the body's pose reads of the weapon in a player's hand, from what world has of it: its clip set (HoldingOf) and
+// its change of weapons (HeldChangeOf).
+struct HeldPose final {
+    std::uint32_t holding = 0;
+    PW::HeldChange change;
+};
+inline HeldPose HeldPoseOf(K::World& world, const K::EntityId player) {
+    HeldPose held;
+    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+    const K::EntityId item = PW::HeldWeapon(world, player);
+    if (item != 0) held.holding = PW::HoldingOf(rules.items[world.Get<PW::Item>(item)->definition].weapon);
+    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) held.change = PW::HeldChangeOf(*active, InHand(world, player));
+    return held;
+}
+
+// The hit shapes on a player at a tick, posed as both ends pose it (character::PoseBody) on its state in world, with a
+// clip set and a change of weapons.
+inline std::vector<object_fps_pvp::character::HitShape> ShapesOf(K::World& world, const K::EntityId id, const std::uint64_t tick,
+                                                                const std::uint32_t holding, const PW::HeldChange& change = {}) {
+    namespace C = object_fps_pvp::character;
+    const C::CharacterRig& rig = *ShippedContent()->character;
+    const PW::PlayerBody& body = *world.Get<PW::PlayerBody>(id);
+    const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
+    REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
+    const object_fps_pvp::sim::AnimationInput input =
+        PW::AnimationInputOf(body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick, static_cast<std::uint64_t>(kStep),
+                             change, holding);
+    std::vector<Math::Matrix4> modelSpace;
+    C::PoseBody(rig, motion->locomotion, input, modelSpace);
+    return C::PlaceHitShapes(rig, modelSpace, body.feet, body.yaw);
+}
+
+// The middle of the head among a pose's hit shapes.
+inline Math::Vec3 HeadOf(const std::vector<object_fps_pvp::character::HitShape>& shapes) {
+    for (const auto& shape : shapes) {
+        if (shape.part == object_fps_pvp::sim::HitPart::Head) return (shape.a + shape.b) * 0.5F;
+    }
+    FAIL("the pose has no head");
+    return {};
 }
 
 // The users whose game a test ends (a Resource of a test's Match): EndRounds writes an EndRound for each, once.

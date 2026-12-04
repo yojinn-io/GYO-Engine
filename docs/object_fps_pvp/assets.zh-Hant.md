@@ -25,9 +25,10 @@ assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
 │   ├── player/                             character.json（version 3：身體、裝備欄、health）、presentation.json（含掛點
-│   │                                       sockets：掛點名→骨名）、hitbox.json、animations.animset.json
+│   │                                       sockets：掛點名→骨名）、hitbox.json、animations.animset.json（version 2：
+│   │                                       角色自己的組，role → 片段或片段陣列；不寫 shoot、reload）
 │   │   ├── models/                         Player_V20.fbx
-│   │   ├── animations/                     只有這個角色用的片段（有才建）
+│   │   ├── animations/                     只有這個角色用的片段：boxing_guard.fbx（空手的拳擊架式，衍生自 UAL1）
 │   │   ├── textures/
 │   │   └── arms/                           第一人稱的手臂
 │   │       ├── models/                     完整骨架＋手臂網格，無片段
@@ -37,7 +38,8 @@ assets/object_fps_pvp/
 ├── weapons/
 │   └── weapons.json                        武器規則表：列出每把的 weapon.json（路徑相對 weapons/，依路徑載入）
 ├── weapons/<weapon>/                       現有 nailer_v2、patchwood_ak
-│   ├── weapon.json                         這把的規則（rules，含收槍、拔槍秒數與 automatic；有彈匣的另有 rules.magazine）
+│   ├── weapon.json                         這把的規則（rules，含收槍、拔槍秒數與 automatic；有彈匣的另有 rules.magazine）；
+│   │                                       選填的 third_person：拿這把時第三人稱換掉的 role 與開槍的跨度
 │   │                                       與兩個視角的定義檔路徑
 │   ├── viewmodel/                          <weapon>_viewmodel.json、viewmodel.animset.json／anim_events／event_sounds
 │   │   ├── models/                         完整骨架＋槍的網格；剛體的槍沒有骨架與 skin，零件掛在節點上（patchwood_ak）

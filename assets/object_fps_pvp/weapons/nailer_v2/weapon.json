@@ -5,11 +5,21 @@
     "maximum_shot_damage": 50,
     "shot_range": 100,
     "cooldown_seconds": 0.16666666666666666,
-    "body_action": "shoot",
     "hide_seconds": 0.367,
     "draw_seconds": 0.833,
     "automatic": false,
     "magazine": { "capacity": 12, "reload_seconds": 1.5, "caliber": "nail" }
+  },
+  "third_person": {
+    "clips": {
+      "idle": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Idle_Loop" },
+      "aim_up": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Aim_Up" },
+      "aim_neutral": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Aim_Neutral" },
+      "aim_down": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Aim_Down" },
+      "shoot": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Shoot" },
+      "reload": { "model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|Pistol_Reload" }
+    },
+    "shot_seconds": 0.1666667
   },
   "viewmodel": "viewmodel/nailer_v2_viewmodel.json",
   "world": "world/character.json"
