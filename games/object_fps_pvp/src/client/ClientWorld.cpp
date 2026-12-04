@@ -1678,7 +1678,11 @@ struct GameOrigin final {
     std::uint64_t room = 0;
     std::string savePath;
     bool writeBack = false;
+    // Whether the game takes the carried items from the save (the stage's entry rules): not, it neither hands in, nor
+    // writes the save in any way.
+    bool takesCarried = false;
     std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
+    std::string stage;       // the screen's (ScreenChange::stage): the game again on another arena or team rule
     std::optional<N::NetConnectTarget> connect;  // the screen's (ScreenChange::connect): the game again on another arena
     std::shared_ptr<const PW::GameContent> game;  // the arenas and team rules this Client has
     PW::HandInSeconds handIn;
@@ -2057,6 +2061,11 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
             request->next = ScreenChange{.screen = Screen::Lobby, .status = "撤退しました"};
             continue;
         }
+        // A game that took nothing from the save writes nothing into it.
+        if (!origin->takesCarried) {
+            request->next = ScreenChange{.screen = Screen::Menu, .status = "撤退しました（死亡 " + std::to_string(sim->deaths) + " 回）。記録しません"};
+            continue;
+        }
         const auto settled = RewriteSave(origin->savePath, [&](PlayerSave& save) {
             if (!entry->stashed) StashRefused(save, entry->entered, sim->refused);
             SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);
@@ -2137,9 +2146,12 @@ K::SystemResult CountOwnDeaths(K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerCo
 // connection's receipt it is asked again every hand_in.resend_seconds, the same request and list; none within
 // hand_in.give_up_seconds of the first: ResumeMatch (the entry stays: a failure of the network, not the player's
 // leaving). Nothing more is sent once the player leaves.
-K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<EntryCarried> entry, K::Res<WT::RealTime> real,
+K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<EntryCarried> entry, K::Res<WT::RealTime> real,
                        K::Res<MultiDeaths> deaths, K::Res<LeaveState> leave, K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
-    if (origin->screen != Screen::MultiGame || request.Read().next || state.Read().settled || state.Read().answered || leave->started) return {};
+    if (origin->screen != Screen::MultiGame || !origin->takesCarried || request.Read().next || state.Read().settled || state.Read().answered ||
+        leave->started) {
+        return {};
+    }
     const WT::Nanoseconds now = real->elapsed;
     if (!state.Read().sent) {
         if (!sim->connected || !sim->mismatch.same) return {};
@@ -2148,10 +2160,10 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
             LeaveGame(request.Get(), "対戦に入れません: " + SaveText(save.error()));
             return {};
         }
-        if (save->entry && save->entry->request == entry->request) {
+        if (save->entry && save->entry->request == entry.Read().request) {
             const bool sameMatch = save->entry->match == sim->matchId;
             if (!sameMatch && origin->resume) {
-                EndAttempt(*origin, *entry, *deaths, state.Get(), request.Get(), "別の対戦になっていました（記録の対戦は終わっています）");
+                EndAttempt(*origin, entry.Read(), *deaths, state.Get(), request.Get(), "別の対戦になっていました（記録の対戦は終わっています）");
                 return {};
             }
             if (!sameMatch) {
@@ -2163,7 +2175,9 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
             request->next = AfterResume(origin->resume->atStart, origin->afterStart, "対戦は終わっています");
             return {};
         } else {
-            SaveEntry written{entry->request, sim->matchId, origin->user, EntryAddress{}, origin->holdSeconds, false};
+            // A new entry: what is handed in is what the save carries now.
+            entry->items = save->carried;
+            SaveEntry written{entry.Read().request, sim->matchId, origin->user, EntryAddress{}, origin->holdSeconds, false};
             if (origin->room != 0) {
                 written.where = EntryRoom{origin->room, origin->gateway};
             } else if (origin->connect) {
@@ -2186,7 +2200,7 @@ K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res
     }
     const HandInState& asked = state.Read();
     if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp)) {
-        request->next = ResumeChange(*origin, asked, *entry, *deaths, now, "Match から受け取りの返事がありません");
+        request->next = ResumeChange(*origin, asked, entry.Read(), *deaths, now, "Match から受け取りの返事がありません");
         return {};
     }
     if (now - asked.lastSent >= SecondsOf(origin->handIn.resend)) {
@@ -2224,8 +2238,8 @@ K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
 // cleared), then back to the lobby.
 K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<EntryCarried> entry, K::Res<MultiDeaths> deaths,
                             K::Res<LeaveState> leave, K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
-    if (origin->screen != Screen::MultiGame || request.Read().next || leave->started || state.Read().settled || !sim->outcome ||
-        sim->outcome->request != entry->request) {
+    if (origin->screen != Screen::MultiGame || !origin->takesCarried || request.Read().next || leave->started || state.Read().settled ||
+        !sim->outcome || sim->outcome->request != entry->request) {
         return {};
     }
     const PW::CarriedOut& out = *sim->outcome;
@@ -2257,7 +2271,8 @@ K::SystemResult GiveUpAttempt(K::Res<GameOrigin> origin, K::Res<EntryCarried> en
 K::SystemResult WriteDeathsOnLeave(K::Res<GameOrigin> origin, K::ResMut<ScreenRequest> request, K::Res<MultiDeaths> deaths,
                                    K::ResMut<HandInState> state) {
     const std::optional<ScreenChange>& next = request.Read().next;
-    if (origin->screen != Screen::MultiGame || !next || next->screen == Screen::MultiGame || next->screen == Screen::ResumeMatch) {
+    if (origin->screen != Screen::MultiGame || !origin->takesCarried || !next || next->screen == Screen::MultiGame ||
+        next->screen == Screen::ResumeMatch) {
         return {};
     }
     if (state.Read().settled || state.Read().deathsWritten || deaths->count == 0) return {};
@@ -2304,7 +2319,7 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
         if (from.screen == Screen::MultiGame && from.connect && another && from.game) {
             if (from.game->FindArena(mismatch.matchArena) && from.game->FindTeamRules(mismatch.matchTeamRules)) {
                 request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = mismatch.matchArena,
-                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition, .entry = *entry};
+                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition, .stage = from.stage, .entry = *entry};
                 request->next->deaths = deaths->count;
                 request->next->deathSeen = deaths->respawnSeen;
                 if (attempt) request->next->resume = ResumeOf(from, handIn.Read(), real->elapsed);
@@ -2779,6 +2794,12 @@ std::size_t ArenaOf(const ScreenChange& change, const ClientOptions& options) {
 
 // The team rule the room chose: the one its change names when this Client has it, else the Client's own. Only a World
 // of the multiplayer end reads it (GameContent::RulesOf: the single player's plays the solo team rule).
+// The stage a game screen plays: the one its change names when this Client has it, else the Client's own.
+std::size_t StageOf(const ScreenChange& change, const ClientOptions& options) {
+    GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
+    return options.content->game->FindStage(change.stage).value_or(options.stage);
+}
+
 std::size_t RoomTeamRulesOf(const ScreenChange& change, const ClientOptions& options) {
     GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
     return options.content->game->FindTeamRules(change.teamRules).value_or(options.teamRules);
@@ -2884,11 +2905,11 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
-    const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options)).tables;
+    const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options), StageOf(change, options)).tables;
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
-    GameOrigin origin{change.screen, change.room, SavePath(dataDirectory), tables.result.writeBack, change.expedition,
+    GameOrigin origin{change.screen, change.room, SavePath(dataDirectory), tables.result.writeBack, tables.entry.carried, change.expedition, change.stage,
                       change.connect, options.content->game, start->config.handIn, user, start->gateway.ToString(),
                       tables.seat.holdSeconds, start->config.reconnect, change.resume, start->afterSplash};
     SoloEntry entry{change.carried};
@@ -3440,7 +3461,7 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
             return;
         }
         PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .teamRules = RoomTeamRulesOf(screen, options),
-                               .localUser = LocalUserOf(screen, options), .jobs = options.jobs},
+                               .stage = StageOf(screen, options), .localUser = LocalUserOf(screen, options), .jobs = options.jobs},
                        PW::WorldEnd::Client);
         BuildSim(setup);
         if (screen.connect) {
@@ -3465,8 +3486,8 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
         if (!SoloPlays(screen.screen)) return;
         std::random_device device;
         // Its player enters with the save's carried list (the room read it: ScreenChange::carried).
-        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .localUser = options.userId,
-                               .spawn = device(), .jobs = options.jobs, .carried = {{options.userId, screen.carried}}},
+        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .stage = StageOf(screen, options),
+                               .localUser = options.userId, .spawn = device(), .jobs = options.jobs, .carried = {{options.userId, screen.carried}}},
                        PW::WorldEnd::Local);
         BuildSolo(setup);
     };
@@ -3500,7 +3521,10 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
             RoomChoices made;
             for (const world::TeamRulesContent& installed : game.rules.teamRules) made.teamRules.push_back(TeamRulesChoice{installed.id, installed.name});
             for (const world::ExpeditionContent& expedition : game.expeditions) {
-                made.expeditions.push_back(ExpeditionChoice{expedition.id, expedition.name, game.arenas[expedition.legs.front().arena].id});
+                const world::ExpeditionContent::Leg& first = expedition.legs.front();
+                const bool soloTakesCarried = game.RulesOf(world::WorldEnd::Local, game.rules.solo, first.stage).tables.entry.carried;
+                made.expeditions.push_back(ExpeditionChoice{expedition.id, expedition.name, game.arenas[first.arena].id,
+                                                            game.rules.stages[first.stage].id, soloTakesCarried});
             }
             made.soloTeamRules = game.rules.solo;
             return made;

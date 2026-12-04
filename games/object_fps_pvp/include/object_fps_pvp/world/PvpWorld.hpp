@@ -87,10 +87,12 @@ namespace N = GYO::Engine::Net;
 // Which end a World is.
 enum class WorldEnd : std::uint8_t { Match, Client, Local };
 
-// The rules a World plays (GameContent::RulesOf): the team rule (an index into InstalledRules::teamRules), the rule tables
-// composed for the World's end with it, and their digest (RulesDigest).
+// The rules a World plays (GameContent::RulesOf): the team rule (an index into InstalledRules::teamRules), the stage (an
+// index into InstalledRules::stages), the rule tables composed for the World's end with them, and their digest
+// (RulesDigest).
 struct PlayedRules final {
     std::size_t teamRules = 0;
+    std::size_t stage = 0;
     RuleTables tables;
     std::uint64_t digest = 0;
 };
@@ -124,10 +126,12 @@ struct GameContent final {
     [[nodiscard]] std::optional<std::size_t> FindTeamRules(std::string_view id) const;
     // The index of the installed expedition with this id.
     [[nodiscard]] std::optional<std::size_t> FindExpedition(std::string_view id) const;
-    // The rules a World of this end plays. The Match and a Client: the room's team rule (an index into rules.teamRules), with
-    // the multiplayer end's; a Local World: the solo team rule (rules.solo), with the solo end's -- the room's is not
-    // read (the single player does not choose).
-    [[nodiscard]] PlayedRules RulesOf(WorldEnd end, std::size_t roomTeamRules) const;
+    // The index of the installed stage with this id.
+    [[nodiscard]] std::optional<std::size_t> FindStage(std::string_view id) const;
+    // The rules a World of this end plays on a stage (an index into rules.stages: the leg's). The Match and a Client: the
+    // room's team rule (an index into rules.teamRules), with the multiplayer end's; a Local World: the solo team rule
+    // (rules.solo), with the solo end's -- the room's is not read (the single player does not choose).
+    [[nodiscard]] PlayedRules RulesOf(WorldEnd end, std::size_t roomTeamRules, std::size_t stage) const;
 };
 
 // Whether the walls stand between two points: they cut the straight segment from a to b. A sound's occlusion asks it
@@ -237,8 +241,8 @@ struct PendingHandIn final {
 
 // Match: which player each connection (its Peer entity) controls. A newer connection of the same user takes the
 // player over from the older one; a connection that ends leaves only the player it still controls. And the hand-in
-// (save-loadout declaration 6.3): whether a connection is seated only once its hand-in came and how long it waits for it
-// (WorldOptions::waitForHandIn, handInTimeoutSeconds), then its state (kept until the Match ends: they are the
+// (save-loadout declaration 6.3): whether a connection is seated only once its hand-in came (the stage's entry rules take
+// the carried items) and how long it waits for it (WorldOptions::handInTimeoutSeconds), then its state (kept until the Match ends: they are the
 // protocol's receipts, not the players' items): the connections waiting for their hand-in (since which tick), the
 // hand-ins not used yet (by the Peer that sent them, never by user: two connections of one user do not overwrite each
 // other), each user's entry, and the settlements made (by user and request: what was sent, to send it again). And the
@@ -297,6 +301,8 @@ struct WorldOptions final {
     // The Match and a Client: the team rule the room chose (an index into content->rules.teamRules). A Local World plays the
     // solo team rule and does not read it (GameContent::RulesOf).
     std::size_t teamRules = 0;
+    // The stage the World plays (an index into content->rules.stages: its leg's).
+    std::size_t stage = 0;
     // A Client: its user id (NetProductOptions::userId). The Match: 0.
     std::uint64_t localUser = 0;
     // The Match: its seats (Seats); a Client: none.
@@ -314,11 +320,9 @@ struct WorldOptions final {
     GYO::Engine::Asset::AssetExecutor* jobs = nullptr;
     // The Match and Local: what each user enters carrying (CarriedAtEntry; none: every player enters with nothing).
     std::map<std::uint64_t, std::vector<CarriedItem>> carried{};
-    // The Match: false (the tests, the scripts), a connection is seated at once with its user's list of carried (or
-    // nothing); true (the Match program), once its hand-in came (TakeHandIns), with that list. How long a connection
-    // waits for it before the Match closes it: match.json's hand_in.timeout_seconds (the program gives it; no value of
-    // its own here).
-    bool waitForHandIn = false;
+    // The Match: how long a connection waits for its hand-in before the Match closes it, when the stage's entry rules
+    // take the carried items (TakeHandIns; otherwise a connection is seated at once with nothing): match.json's
+    // hand_in.timeout_seconds (the program gives it; no value of its own here).
     double handInTimeoutSeconds = 0.0;
     // The Match: its id (MatchInfo::matchId).
     std::uint64_t matchId = 0;

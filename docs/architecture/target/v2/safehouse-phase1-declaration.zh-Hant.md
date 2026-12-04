@@ -15,7 +15,7 @@
 | 批 | 狀態 | 備註 |
 |---|---|---|
 | **E1** `v8-product-expedition` | **完成**（先合併，等使用者在主會話說「合併 #421」，HANDOFF `v8-arch-gyo2-421-e1-before-422`） | 純粹 Code Review 已處理（第 1.6 節）；相關突變 33/33；L1 三平台 success（`d321de24d`，run 46932316427）；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
-| **T** `v8-product-training-no-save` | 設計中：第 2 節寫好，**Q-T1、Q-T2 等使用者**；不依賴兩題的部分（場地規則層的讀檔與組合檢查）先做 | 分支 `claude/gyo2-safehouse-phase1-t`（從 gyo2 `759b8cd09`：#404 `78d5eb7b0`、#422 都在裡面）。範圍照 #422 Q2 B（HANDOFF `v8-arch-gyo2-map-is-map-q1-q6`、`-map-is-map-segment-arena-only`） |
+| **T** `v8-product-training-no-save` | **停下等使用者**：Q-T1、Q-T2、Q-T3（第 2.3 節）。不依賴三題的部分已實作（未過 L1） | 分支 `claude/gyo2-safehouse-phase1-t`。本機：world 187 案中 184 過（剩 `result` 三案，等 Q-T2）；client 卡在多人上繳的第一案（`--connect` 的 Client 用預設場地，和 Match 的 `field` 對不上，等 Q-T1；該案另有一行讀檔時點的斷言，等 Q-T3），之後的多人案沒有跑到 |
 | **S1** `-safehouse-base` | 等 E1、T | Goxel 圖未到，先用初稿 |
 | **S4** `-stash-ui` | 等 S1 | — |
 
@@ -121,6 +121,8 @@ Fable／high（`pure-code-reviewer`，只給 git 範圍 `05ec2ede5..2c0480953`�
 |---|---|---|---|
 | **Q-T1** | 多人時 Client 怎麼知道這一段的場地？例：小林用 `--connect` 直接連一個正在玩訓練段的 Match，或第二期 Match 從安全屋換到撤離圖（Client 不讀遠征的順序）。`rulesDigest` 含場地規則，Client 用錯場地就和 Match 對不上 | **(A) `MatchInfo` 加 `stageId`**（和 #422 的 `teamRulesId` 同形）：`MatchInfoCodec` 版本＋1；`MismatchKind` 加 `Stage`，Client 有那個場地就照 Match 的場地重建（和換隊伍規則、換 arena 同一條路）<br>(B) Client 從房間的遠征算第一段的場地，`MatchInfo` 不變：`--connect`（沒有遠征）用不到；第二期換段時 Client 要讀遠征的順序 | **(A)**。機制：場地和 arena、隊伍規則一樣是「這一局玩什麼」，Client 照 Match 說的建（#414 第 3.3 節「Client 不讀遠征的順序」）；(B) 在第二期就要改回 (A)。取捨：協議 hash 變、Codec 版本＋1（#422 改 `teamRulesId` 時同樣做過）；兩端同一個 commit 建 |
 | **Q-T2** | `result`（寫不寫回）和 `entry`（收不收身上）要不要分成兩個種類？例：訓練＝不收、不寫；正式地圖＝收、寫；安全屋（S1）＝不收、不寫。T-P3 拿掉「收了又還原」後，「收、不寫」沒有地方用；「不收、寫」會用撿到的東西蓋掉存檔裡的身上 | **(A) 一個種類 `entry`（`{carried}`）**：收了才寫回，不收就不讀不寫；`result` 種類拿掉（#404 C1 把「寫不寫回」放進規則表的理由「不綁地圖」不變，只是它和「收不收」是同一件事）<br>(B) 兩個種類都留，讀檔時擋掉不一致的組合（`carried` 和 `write_back` 不同就讀取失敗） | **(A)**。機制：兩個值永遠相同時，兩個欄位就是同一個事實寫兩次（「該不該存在」）；(B) 多一條讀檔檢查去守它們相等。取捨：(A) 推翻 #404 C1 與 #422 第 2.2 節把 `result` 列成一個種類的寫法（使用者核准過），所以要問；`SettleMultiGame`／`SettleSoloGame` 的 `writeBack == false` 分支（還原）跟著刪掉 |
+
+| **Q-T3**（實作時發現） | 多人時存檔裡的「身上」什麼時候讀？例：小林選訓練圖的房間按開始，存檔壞了（版本不認得）：要不要擋住他進訓練圖？ | **(A) 第一次上繳時讀**（`HandIn` 本來就在那一刻讀存檔、寫 `entry`）：訓練圖不上繳就完全不讀；交出去的清單和現在相同（同一份存檔、同一個 Client）。#404 的一個斷言「進畫面時 `entry` 已帶著存檔的清單」（`ClientTests.cpp` 多人上繳一案）改成「第一次上繳時帶著」<br>(B) 照 #404 在進畫面時讀；只有訓練圖不讀：畫面在連上 Match 前就要知道這局收不收，房間要多算一份「這個隊伍規則×這個場地收不收」，或讀檔時點分兩條路 | **(A)**。機制：讀檔的時點跟著「要不要上繳」走，不另外判；#414 第 4.1 節也寫「上繳時再讀一次」（第二期安全屋裡會改存檔）。取捨：改 #404 一個斷言的時點（改判定的檢證：保護的性質「交出去的清單＝存檔的身上」不變；放寬的只有「讀的時刻」；由同一案的 `[sv-receipt-written]` 與交出的清單比對繼續守） |
 
 ### 2.4 範圍與不碰
 

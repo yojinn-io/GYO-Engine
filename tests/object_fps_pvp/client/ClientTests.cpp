@@ -1430,7 +1430,7 @@ TEST_CASE("client: a game whose Match plays another team rule is built again on 
     {
         // The Client's survival has other rules than the Match's: it cannot play it, and goes back with the reason.
         auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->rules.common.tables.death.respawnSeconds += 1.0;
+        for (PW::StageContent& stage : other->rules.stages) stage.layer.tables.death.respawnSeconds += 1.0;
         Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, other, 0, ShippedContent());
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
                         "[pvp-team-rules-left] a team rule with other rules is not played");
@@ -2139,6 +2139,16 @@ std::shared_ptr<const PW::GameContent> WithCoop(const PW::GameContent& base, con
     return content;
 }
 
+// The shipped content with every expedition's leg on the field stage (the one that takes the carried items and writes
+// them back): the save's flow at the single player's room, whichever map is chosen.
+std::shared_ptr<const PW::GameContent> AllOnField() {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (PW::ExpeditionContent& expedition : content->expeditions) {
+        for (PW::ExpeditionContent::Leg& leg : expedition.legs) leg.stage = Field();
+    }
+    return content;
+}
+
 // TwoExpeditions with coop after survival.
 std::shared_ptr<const PW::GameContent> TwoTeamRules() { return WithCoop(*TwoExpeditions(), false); }
 
@@ -2351,7 +2361,7 @@ namespace {
 
 TEST_CASE("client: single player: the room, a game without a server, the pause, the evacuation settles the save") {
     TempDirectory directory;
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
     const auto noSocket = [&setup] { return !setup.client->Buffer().Find<N::NetService>()->UdpAddress().has_value(); };
     setup.Load();
     // The menu's first button: single player.
@@ -2493,7 +2503,7 @@ TEST_CASE("client: single player: the save's carried list is the player's; a ref
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
     setup.Load();
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
@@ -2546,7 +2556,7 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .carried = EnteringSave().carried};
+    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = EnteringSave().carried};
     Setup setup(1, 4, 0, game, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, NoWriteBack(*ShippedContent()));
     // The player's directory becomes a file while the player is made: the save at its path can be neither read nor written.
     const std::filesystem::path moved = directory.path.string() + ".moved";
@@ -2607,7 +2617,7 @@ TEST_CASE("client: single player: a save that does not read keeps the player in 
         std::ofstream out(path, std::ios::binary);
         out << broken;
     }
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
     setup.Load();
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
@@ -4858,7 +4868,7 @@ TEST_CASE("client: multiplayer: a Match of other content is handed nothing: the 
     WriteStart(directory, MultiSave());
     const std::string before = FileText(PC::SavePath(directory.Utf8()));
     auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-    other->rules.common.tables.death.respawnSeconds += 1.0;
+    for (PW::StageContent& stage : other->rules.stages) stage.layer.tables.death.respawnSeconds += 1.0;
     auto setup = MultiSetup(directory, 0, other, ShippedContent());
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 2000));
     setup->Frames(60);

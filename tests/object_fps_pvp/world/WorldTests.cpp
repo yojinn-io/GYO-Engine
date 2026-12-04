@@ -467,7 +467,7 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of ano
         session.Frames(90);
         const PW::MatchInfo& info = *session.Match().Resource<PW::MatchInfo>();
         CHECK(info.teamRulesId == "survival");
-        CHECK(info.rulesDigest == ShippedContent()->RulesOf(PW::WorldEnd::Match, 0).digest);
+        CHECK(info.rulesDigest == ShippedContent()->RulesOf(PW::WorldEnd::Match, 0, 0).digest);
         CHECK(session.Client(0).Resource<PW::MatchInfo>()->teamRulesId == "survival");
         CHECK(session.Client(0).Resource<PW::ContentMismatch>()->reason.empty());
     }
@@ -483,7 +483,7 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of ano
     }
     {
         auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->rules.common.tables.death.respawnSeconds += 1.0;
+        for (PW::StageContent& stage : other->rules.stages) stage.layer.tables.death.respawnSeconds += 1.0;
         Session session(1, 4, 0, other);
         session.Frames(90);
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();

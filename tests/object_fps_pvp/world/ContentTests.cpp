@@ -138,11 +138,11 @@ TEST_CASE("world: the character's movement is read from its file into the rig an
     CHECK(ability.jumpSpeed == 6.0F);
     CHECK(ability.sprintSpeedScale == 2.0F);
     // The World plays it: GameRulesOf copies it with the body.
-    const PW::PlayedRules played = fast->RulesOf(PW::WorldEnd::Match, 0);
+    const PW::PlayedRules played = fast->RulesOf(PW::WorldEnd::Match, 0, 0);
     CHECK_MESSAGE(PW::GameRulesOf(*fast, played.tables, 0).movementAbility == ability, "[pvp-character-movement-read] the World's copy");
     // [pvp-character-digest-movement]: the character's digest moves, the rules' does not.
     CHECK_MESSAGE(fast->characterDigest != shipped->characterDigest, "[pvp-character-digest-movement] the character's movement");
-    CHECK_MESSAGE(played.digest == shipped->RulesOf(PW::WorldEnd::Match, 0).digest, "[pvp-character-digest-movement] the rules digest moved");
+    CHECK_MESSAGE(played.digest == shipped->RulesOf(PW::WorldEnd::Match, 0, 0).digest, "[pvp-character-digest-movement] the rules digest moved");
     // A movement the reader refuses does not load.
     folder.CharacterMovement(R"({"jump_height": 0.6})");
     CHECK_FALSE(PW::LoadGameContent(folder.root.string(), error).has_value());

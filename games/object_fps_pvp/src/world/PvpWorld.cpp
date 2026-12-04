@@ -912,8 +912,8 @@ void Depart(const K::EntityId player, const HeldQuery& held, K::Despawn& despawn
 }
 
 // The user left the match (disconnect-keep-seat declaration 4.5, Q2 A): a connection of theirs is refused from now on.
-// Only where a connection is seated on its hand-in (waitForHandIn): without (the tests, the scripts), a user who comes
-// again is seated as before.
+// Only where a connection is seated on its hand-in (waitForHandIn: the stage takes the carried items): without, a user
+// who comes again is seated as before.
 void NoteLeft(const SeatedPlayers& state, const MatchSeats& seats, const std::uint64_t user) {
     if (state.waitForHandIn && seats.seats) seats.seats->Leave(user);
 }
@@ -1726,6 +1726,8 @@ std::optional<std::size_t> GameContent::FindExpedition(const std::string_view id
 
 std::optional<std::size_t> GameContent::FindTeamRules(const std::string_view id) const { return IndexOf(rules.teamRules, id); }
 
+std::optional<std::size_t> GameContent::FindStage(const std::string_view id) const { return IndexOf(rules.stages, id); }
+
 namespace {
 
 // The end whose rules a World of this end plays: a Local World the solo end's, the Match and a Client the multiplayer
@@ -1734,11 +1736,12 @@ PlayEnd PlayOf(const WorldEnd end) noexcept { return end == WorldEnd::Local ? Pl
 
 } // namespace
 
-PlayedRules GameContent::RulesOf(const WorldEnd end, const std::size_t roomTeamRules) const {
+PlayedRules GameContent::RulesOf(const WorldEnd end, const std::size_t roomTeamRules, const std::size_t stage) const {
     const PlayEnd play = PlayOf(end);
     PlayedRules played;
     played.teamRules = play == PlayEnd::Solo ? rules.solo : roomTeamRules;
-    played.tables = ComposeRules(rules, play, played.teamRules);
+    played.stage = stage;
+    played.tables = ComposeRules(rules, play, played.teamRules, stage);
     played.digest = RulesDigest(played.tables, weapons, items);
     return played;
 }
@@ -1825,7 +1828,7 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     auto rules = LoadRules(root, error);
     if (!rules) return std::nullopt;
     content.rules = std::move(*rules);
-    auto expeditions = LoadExpeditions(root, content.arenas, error);
+    auto expeditions = LoadExpeditions(root, content.arenas, content.rules.stages, error);
     if (!expeditions) return std::nullopt;
     content.expeditions = std::move(*expeditions);
     return content;
@@ -2070,7 +2073,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
-        const PlayedRules played = options.content->RulesOf(end, options.teamRules);
+        const PlayedRules played = options.content->RulesOf(end, options.teamRules, options.stage);
         GameRules rules = GameRulesOf(*options.content, played.tables, options.arena);
         const std::uint64_t arenaDigest = rules.arenaDigest;
         const std::uint64_t sceneDigest = rules.sceneDigest;
@@ -2078,7 +2081,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(LocalUser{options.localUser});
         world.SetResource(MatchSeats{options.seats});
         SeatedPlayers seated;
-        seated.waitForHandIn = options.waitForHandIn;
+        // The Match seats a connection once its hand-in came when the stage takes the carried items.
+        seated.waitForHandIn = end == WorldEnd::Match && played.tables.entry.carried;
         seated.handInTimeoutSeconds = options.handInTimeoutSeconds;
         world.SetResource(std::move(seated));
         world.SetResource(MapLoad{});

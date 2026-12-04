@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "field",
+  "rules": {
+    "death": "rules/death_rules.json",
+    "entry": "rules/entry_carried.json",
+    "result": "rules/result_write_back.json"
+  }
+}

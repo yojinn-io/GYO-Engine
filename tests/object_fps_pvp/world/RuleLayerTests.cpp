@@ -1,5 +1,6 @@
-// The game's rules in layers (world/Rules.hpp; map-is-map declaration 2.3): the common rules (rules/rules.json), the
-// end's (plays/solo.json, plays/multi.json) and the team rule's (team_rules/), composed with each kind in one layer; the
+// The game's rules in layers (world/Rules.hpp; map-is-map declaration 2.3, 4): the common rules (rules/rules.json), the
+// end's (plays/solo.json, plays/multi.json), the team rule's (team_rules/) and the stage's (stages/: safehouse phase 1
+// declaration, T), composed with each kind in one layer; the
 // shipped survival, what the layers may not say, and the rules digest. A Client whose team rule is not the Match's:
 // WorldTests.cpp (its Session). The character's and the arena's digests: ContentTests.cpp.
 #include <doctest/doctest.h>
@@ -23,8 +24,8 @@ namespace {
 std::shared_ptr<PW::GameContent> Load(const RulesFolder& folder, std::string& error) { return TryWithTeamRules(folder, error); }
 
 // What a Match plays with a team rule, and what the single player plays.
-PW::PlayedRules Multi(const PW::GameContent& content, const std::size_t teamRules) { return content.RulesOf(PW::WorldEnd::Match, teamRules); }
-PW::PlayedRules Solo(const PW::GameContent& content) { return content.RulesOf(PW::WorldEnd::Local, 0); }
+PW::PlayedRules Multi(const PW::GameContent& content, const std::size_t teamRules) { return content.RulesOf(PW::WorldEnd::Match, teamRules, 0); }
+PW::PlayedRules Solo(const PW::GameContent& content) { return content.RulesOf(PW::WorldEnd::Local, 0, 0); }
 
 } // namespace
 
@@ -60,8 +61,8 @@ TEST_CASE("world: the single player's team rule is the solo one, wherever team_r
     CHECK(content->rules.teamRules[0].id == "coop");
     CHECK_MESSAGE(content->rules.solo == 1, "[pvp-rules-solo-team-rules] the solo team rule, not the first: " << content->rules.solo);
     // A Local World plays it whatever the room's: the single player does not choose.
-    CHECK_MESSAGE(content->RulesOf(PW::WorldEnd::Local, 0).teamRules == 1, "[pvp-rules-solo-team-rules] the single player plays the solo one");
-    CHECK(content->RulesOf(PW::WorldEnd::Match, 0).teamRules == 0);
+    CHECK_MESSAGE(content->RulesOf(PW::WorldEnd::Local, 0, 0).teamRules == 1, "[pvp-rules-solo-team-rules] the single player plays the solo one");
+    CHECK(content->RulesOf(PW::WorldEnd::Match, 0, 0).teamRules == 0);
 }
 
 TEST_CASE("world: team rules read; one with other rules has another digest, the same values the same one") {
@@ -102,8 +103,8 @@ TEST_CASE("world: a rule kind is in one layer only: the common rules, an end's o
     {
         // The common layer and the multiplayer end.
         RulesFolder folder;
-        folder.Write("plays/multi.json", LayerText(R"({"death": "rules/death_rules.json"})"));
-        refused(folder, "plays/multi.json: the rule kind 'death' is also ");
+        folder.Write("plays/multi.json", LayerText(R"({"interaction": "rules/interaction_rules.json", "seat": "rules/seat_rules.json"})"));
+        refused(folder, "plays/multi.json: the rule kind 'interaction' is also ");
     }
     {
         // The single player's end and a team rule (the multiplayer end composes without the solo end's file).
@@ -156,10 +157,12 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
             rules += R"(, "damage": "rules/damage.json")";
         }
         folder.Write("rules/rules.json", LayerText(rules + "}"));
+        // One stage of its own naming the entry only: the death and result rules are the common layer's here.
+        folder.Stages({{"s.json", StageText("s", R"({"entry": "rules/entry_carried.json"})")}});
         std::string error;
         const auto installed = PW::LoadRules(folder.root.string(), error);
         REQUIRE_MESSAGE(installed.has_value(), error);
-        return PW::RulesDigest(PW::ComposeRules(*installed, PW::PlayEnd::Multi, 0), tables.weapons, tables.items);
+        return PW::RulesDigest(PW::ComposeRules(*installed, PW::PlayEnd::Multi, 0, 0), tables.weapons, tables.items);
     };
     const auto with = [](std::string text, const std::string& from, const std::string& to) {
         text.replace(text.find(from), from.size(), to);
@@ -215,12 +218,12 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.stack = 30; }) != base, "[pvp-rules-digest-item] stack");
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.ammoCaliber = "rivet"; }) != base, "[pvp-rules-digest-item] ammo caliber");
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.weapon.reset(); }) != base, "[pvp-rules-digest-item] weapon");
-    // The shipped survival is these tables.
+    // The shipped survival on the shipped field is these tables (which layer names a kind does not change the digest).
     std::string error;
     const auto movement = sim::ParseMovementRules(shippedMovement, error);
     REQUIRE_MESSAGE(movement.has_value(), error);
     CHECK(Multi(content, 0).tables.movement == *movement);
-    CHECK(Multi(content, 0).digest == base);
+    CHECK(content.RulesOf(PW::WorldEnd::Match, 0, Field()).digest == base);
 }
 
 TEST_CASE("world: rules without damage rules play with none; damage rules are read from their file") {
@@ -252,9 +255,13 @@ TEST_CASE("world: rule layers that name an unknown rule kind, leave out a requir
     using F = const RulesFolder&;
     refused([](F f) { f.TeamRules({{"a.json", TeamRulesFileText("a", R"({"weapons": "rules/movement_rules.json"})")}}); }, "team_rules/a.json: the game knows no rule kind 'weapons'");
     refused([](F f) { f.Write("plays/solo.json", LayerText(R"({"seats": "rules/movement_rules.json"})")); }, "plays/solo.json: the game knows no rule kind 'seats'");
-    for (const char* kind : {"movement", "death", "interaction", "ground_items", "result"}) {
+    for (const char* kind : {"movement", "interaction", "ground_items"}) {
         refused([&](F f) { f.Write("rules/rules.json", LayerText(CommonWithout(kind))); },
                 std::string("no layer names ") + kind + " rules");
+    }
+    // The kinds the shipped stages own: a stage without one, at the end that requires it.
+    for (const char* kind : {"death", "entry", "result"}) {
+        refused([&](F f) { f.Stages({{"field.json", StageText("field", StageWithout(kind))}}); }, std::string("no layer names ") + kind + " rules");
     }
     // Each composition a World can play is checked: movement at the multiplayer end only leaves the single player's
     // without it.
