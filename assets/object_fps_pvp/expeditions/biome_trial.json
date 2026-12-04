@@ -1,7 +1,7 @@
 {
-  "version": 2,
+  "version": 3,
   "id": "biome_trial",
   "name": "biome_trial",
-  "legs": [ { "arena": "biome_trial" } ],
+  "legs": [ { "arena": "biome_trial", "stage": "field" } ],
   "after_last": "leave"
 }

@@ -334,6 +334,8 @@ struct MatchInfo final {
     std::string arenaId;
     std::uint64_t wallsDigest = 0;
     std::string teamRulesId;
+    // The stage the Match plays (its leg's: InstalledRules::stages).
+    std::string stageId;
     std::uint64_t rulesDigest = 0;
     std::uint64_t characterDigest = 0;
     std::uint64_t arenaDigest = 0;

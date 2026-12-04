@@ -168,7 +168,8 @@ K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::ResMut<RoomState> stat
                                         .room = room.id,
                                         .arena = chosen.arena,
                                         .teamRules = room.room->teamRules,
-                                        .expedition = chosen.id};
+                                        .expedition = chosen.id,
+                                        .stage = chosen.stage};
             return {};
         }
         room.problem = "Gateway の接続先を読めません: " + connect.server;
