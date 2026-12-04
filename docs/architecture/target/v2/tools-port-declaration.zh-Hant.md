@@ -4,7 +4,9 @@
 
 **使用者原話**（2026-12-04，主會話）：「開一個任務卡，做工具移植，現在需要用工具，把任務分擔出去了。」——目標是**工具能用**（使用者自己或別人用工具做地圖、音效、UI、檢視模型），不是逐行搬。
 
-**依據**：HANDOFF `v8-arch-gyo2-k-cancelled-port-master-tools`（K 取消、改移植 master 的 tools）、`v8-arch-gyo2-top-dirs-games-assets-tools`、`v8-arch-gyo2-big-map-source`、`v8-arch-gyo2-decisions-2026-11-26-night` (3)；SDL 宣告（`sdl-declaration.zh-Hant.md`）Q3＝(b)、P14、P22、P23、第 3.1 節「檔案對話框」列、第 6.2 節「ImGui 的全域 context」列、第 9.1 節 `imgui`／`world_imgui`／`imgui_render` 三列；`target/runtime-composition.zh-Hant.md` §3b；批次表（`rebuild-batch-plan.zh-Hant.md`）第 188、236、264、269 行。基底 gyo2 `91ecf06ed`。
+**依據**：HANDOFF `v8-arch-gyo2-k-cancelled-port-master-tools`（K 取消、改移植 master 的 tools）、`v8-arch-gyo2-top-dirs-games-assets-tools`、`v8-arch-gyo2-big-map-source`、`v8-arch-gyo2-decisions-2026-11-26-night` (3)；SDL 宣告（`sdl-declaration.zh-Hant.md`）Q3＝(b)、P14、P22、P23、第 3.1 節「檔案對話框」列、第 6.2 節「ImGui 的全域 context」列、第 9.1 節 `imgui`／`world_imgui`／`imgui_render` 三列；`target/runtime-composition.zh-Hant.md` §3b；批次表（`rebuild-batch-plan.zh-Hant.md`）的四列：「K 已取消、改移植 master 的 tools」（`ImDrawIdx` 怎麼接）、「catalog 工具（audio_editor 寫…）搬回時照新的契約」、「移植 master 的 tools」、「待使用者定：`voxel_map_editor`…」（行號會隨批次表變動，所以寫列的開頭）。基底 gyo2 `91ecf06ed`；修訂 1 時跟上 `dffe17130`。
+
+**修訂 1**（12-04）：敵對式檢查（Opus／high，受檢 head `7a121821d`，只給宣告、開卡原話與程式碼；全文在主 checkout 的 `build/evidence/gyo2-tools-port/adversarial-1204.zh-Hant.md`，不進 repo）結果是 blocker 1、should 12、nit 10，主會話把 S1 升為 blocker。逐條處理見第 13 節；本文直接改成處理後的樣子。
 
 **用詞**：「**卡片判**」＝這張卡照命名規範、別家原始碼、已定的原則自己判的，不是使用者的話，可推翻。〔知〕＝一般知識、這次沒用本機原始碼查證。master 的路徑寫 `M:`（`git show origin/master:<path>`）。
 
@@ -16,14 +18,14 @@
 
 | 批 | 狀態 | 備註 |
 |---|---|---|
-| 宣告 | 寫完，交主會話給使用者核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；是否先做敵對式檢查待定；等動工前核准 |
+| 宣告 | 修訂 1 寫完，交主會話給使用者核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；敵對式檢查已做（使用者選「先檢查再核准」），處理見第 13 節；沒有新增要問使用者的題；交回主會話的事見第 13.3 節；等動工前核准 |
 | T0～T5 | 未開始（等動工前核准） | — |
 
 ---
 
 ## 1. 工具的例子
 
-美術小林拿到一包槍聲 `.wav`（44.1 kHz、24 位元）。他開 **audio_editor**，拖進檔案，看波形、把頭尾的空白剪掉、音量調小一點，按空白鍵試聽，按「匯出」：工具寫出 48 kHz PCM16 的 `gun_shoot_ak.wav`，並在 `assets/object_fps_pvp/asset_catalog.json` 加一行 `{"id": "...", "type": "sound", "path": "..."}`。他把這兩個檔交 PR，遊戲讀得到，不必找工程師。
+美術小林拿到一包槍聲 `.wav`（44.1 kHz、24 位元）。他開 **audio_editor**，按「開啟」在系統的對話框選檔，看波形、把頭尾的空白剪掉、音量調小一點，按空白鍵試聽，按「匯出」：工具寫出 48 kHz PCM16 的 `gun_shoot_ak.wav`，並在 `assets/object_fps_pvp/asset_catalog.json` 加一行 `{"id": "...", "type": "sound", "path": "..."}`。他把這兩個檔交 PR，遊戲讀得到，不必找工程師。
 
 關卡設計小王開 **voxel_map_editor**，像 Goxel 一樣用滑鼠中鍵轉視角、`B` 筆刷、`T`／`R`／`G` 加／減／塗，畫一段街道，`Ctrl+S` 存檔：工具寫出 `gyo.voxel_grid`（原始格子）並烘成 `gyo.voxel_map`＋`gyo.voxel_region`（遊戲讀的格式，已在 gyo2）。
 
@@ -41,14 +43,17 @@
 | P2 | 目標是「工具能用、能分擔工作」，不是逐行搬 | 使用者 12-04（本卡原話） | 拆批順序（Q1）、打包（Q3） |
 | P3 | ImGui 是 Plugin（第三方）；接在 Engine 的 `input`／`window`／`render`，不碰 SDL、不用 ImGui 官方的 SDL 後端 | 使用者 11-16（Module／Plugin 定義）、11-23（SDL 宣告 Q3＝(b)） | 第 4 節 |
 | P4 | ImGui 拆兩半：widget 那半是文件 World 的 System，繪製那半是渲染 World 的 System，draw list 經 Extract 過去；沒有影像回到文件 World | 使用者 11-11（runtime-composition §3b；SDL 宣告 P23） | 第 4.2 節 |
+| P4b | 預覽的合成：渲染 World **先畫場景到 render target，再畫 UI draw list；預覽視窗是 draw list 裡引用那個 render target 的貼圖 id**，由渲染 World 解析；不讀回 | 使用者 11-11（runtime-composition §3b，`runtime-composition.zh-Hant.md:41`） | 第 4.2 節第 7 點、T2、T3、T4 的預覽（修訂 1：撤回原 L-2「整窗」） |
 | P5 | 不帶 master 的 `ToolFrameworkImGui`、`RenderBackendSDL`（SDL_Renderer）、`ToolFrameworkPreview` 的離屏＋讀回 | P4 的後果（SDL 宣告第 3.2 節 `RenderBackendSDL` 列） | 第 5 節每個工具的預覽 |
 | P6 | Engine 不承擔工具職能；工具經資料契約交接，自己持有知識＋對齊測試，可隨時更換 | 使用者（AGENTS §1.7；記憶 `engine-not-tool-duties`） | 目錄歸屬、格式擁有者（第 5 節） |
 | P7 | 頂層 `tools/<工具>/`；資產 `assets/<產品>/` | 使用者 11-23（`-top-dirs-games-assets-tools`） | 第 6 節 |
-| P8 | `config/tools.csv`：登記了 release 工具時才要求每個平台都有；`voxel_map_editor` 已登記、進 CI | 使用者 11-26（`-decisions-2026-11-26-night` (3)，#354 已合併） | 批次表第 269 行那一題**已定**，不再問；Q3 |
+| P8 | `config/tools.csv`：登記了 release 工具時才要求每個平台都有；`voxel_map_editor` 已登記、進 CI | 使用者 11-26（`-decisions-2026-11-26-night` (3)，#354 已合併） | 批次表「待使用者定：`voxel_map_editor`…」那一題**已定**，不再問；Q3 |
 | P9 | 地圖編輯器的操作與互動照 Goxel（GPL-3.0，只讀設計不抄碼） | 使用者（記憶 `goxel-reference`） | T2 |
 | P10 | 檔案對話框是「Engine 的（平台差異）」、工具回來時在工具那一批加 | SDL 宣告第 3.1 節「檔案對話框」列（修訂後 N-4；卡片判、主會話收） | Q2 |
 | P11 | catalog 的格式歸 asset（`GYO::Asset` 的 `Catalog.hpp`）；登記政策歸工具 | asset 宣告第 15 節第 5 項、第 5.3 節 | T1、T3（Q4＝A） |
 | P12 | 大地圖線不等這條（地圖來源 (d1)＋(c)＋(d2) 已定；Goxel 畫、`import-gox` 進來已能用） | 使用者 11-25（`-big-map-source`） | Q1 的取捨 |
+| P13 | 「兩個以上產品以同一方式組合者先成為共用 plugin」；架構師保留：**四個工具重複的選擇窗記帳與關窗提示必須真的進共用 plugin**，否則是 framework 的老問題換名 | 使用者 11-11＋架構師保留（runtime-composition §4，`runtime-composition.zh-Hant.md:61`） | 第 4.2 節第 8 點（原 L-3） |
+| P14 | 組合格式（catalog plan、event sounds）是資料契約，owner 是提供該 plugin 的人 | 使用者 11-11（runtime-composition §4，`:62`） | T3 的 `gyo.anim_events`／`gyo.event_sounds`（L-5） |
 
 ---
 
@@ -60,7 +65,7 @@
 |---|---|---|---|---|
 | audio_editor | 約 2.0k | 約 33%（`M:src/AudioEditorWindow.cpp` 579） | 約 1.25k：`WavFile`、`Conversion`、`Edit`、`Waveform`、`ProjectFile`、`SoundExport`、`PreviewPlayer` | 19 個 doctest＋CLI 腳本＋依賴守衛（`M:tests/audio_editor`） |
 | model_viewer | 約 3.4k | 約 37%（`ViewerWindow.cpp` 1024＋`PreviewMeasure`） | 約 1.7k：事件文件、歷史、事件檔、事件聲音、播放；預覽 370 行要重寫 | 33 個 doctest＋預覽 smoke＋CLI（`M:tests/model_viewer`） |
-| ui_editor | 約 6.5k | 約 62%（`EditorApp*`、`PreviewAdapter` 715、`AssetPreviewContext` 374） | 約 2.4k：`CommandLine`、`DocumentSession`、`ElementSchema`、`GizmoMath`、`UndoStack`… | 13＋8 個測試函式、sRGB、CLI、Python 驗收（`M:tests/ui_editor`） |
+| ui_editor | 約 6.5k | 約 62%（`EditorApp*`、`PreviewAdapter` 715、`AssetPreviewContext` 374） | 約 2.4k：`CommandLine`、`DocumentSession`、`ElementSchema`、`GizmoMath`、`UndoStack`… | 測試函式、sRGB、CLI、Python 驗收（`M:tests/ui_editor`；數量依計法在 21～27 之間，T4 開工列清單時照實數） |
 | voxel_map_editor | 約 6.4k | 約 25%（`window/EditorWindow.cpp` 1135、`PreviewScene`、`PreviewMeasure`） | gyo2 已搬：格子、烘焙、import、synthesize（#342）；**缺**：`Editing`、`Tools`、`FlyCamera`、`Visibility`、`RebakeChunks`／`ChunksTouchedBy` | gyo2 `tests/voxel_map_editor`（含 `mutations.json`） |
 
 ### 3.2 master 的工具層在 gyo2 全部沒有
@@ -78,13 +83,15 @@
 | 邏輯／像素大小、縮放、焦點、剪貼簿、游標形狀 | `window`：`WindowResized{physicalSize, scaleFactor}`、`WindowFocused`、`Clipboard`、`CopyToClipboard`（註解寫「ImGui's copy」）、`WindowRequest::cursorIcon`（12 種，和 `ImGuiMouseCursor_*` 幾乎一對一） | `engine/modules/window/include/engine/window/Window.hpp:65-78`、`:84`、`:92`、`:124`、`:152`、`:173`、`:185` |
 | 2D 繪製命令 | `Vertex2D{pos, uv, rgba}` 20 bytes，和 `ImDrawVert` 同排列；`Draw2D{texture, blend, clip, indexOffset, indexCount, vertexOffset}` 對應 `ImDrawCmd`；`Pass2D::indices` 是 32 位元 | `engine/modules/render/include/engine/render/RenderCommands.hpp:61-67`、`:87-96`、`:108-128` |
 | CPU 像素貼圖（字型圖集） | `RenderTextures::Create／Update／Release`（id 在渲染側配；標頭已寫「Dear ImGui's font atlas」是使用者） | `RenderTextures.hpp:8`、`:208-226` |
-| render target（之後畫進 ImGui 視窗的預覽） | `RenderTextures::CreateTarget`、`CameraTarget` | `RenderTextures.hpp:226`、`engine/modules/camera/include/engine/camera/Camera.hpp:57` |
-| Extract 的範本 | `ui_render`：`ExtractUi` 掛 Extract、`QueueUiPasses` 進 `CameraPhase::Overlay` | `engine/modules/ui_render/src/UiRenderModule.cpp:81-84`、`:119-124`、`:237-251` |
-| 3D 預覽 | `mesh_render`、`camera_render`；體素地圖轉 mesh：`voxel_map` 的 `ExpandVoxelChunk`／`ExpandVoxelPalette`（遊戲已用，`games/object_fps_pvp/src/client/ClientWorld.cpp:717-769`） | `engine/modules/voxel_map` |
+| render target（ImGui 視窗裡的預覽，P4b） | 來源 World 的 `RenderTargets::Create／Release` 發 `CameraTarget` id（沒有改大小，改大小＝Release＋Create）；`camera_render` 每幀在渲染 World 對應建貼圖，`TargetTextures::Find(source)` 拿到 `TextureId` | `engine/modules/render/include/engine/render/RenderTargets.hpp:35-60`、`:76-90`；`engine/modules/camera/include/engine/camera/Camera.hpp:53-63`；`engine/modules/camera_render/src/CameraRenderModule.cpp:34` |
+| 相機與 phase | `CameraPhase::Overlay` 是**每個相機**的 phase（Bevy 的 ui_pass）；相機照 `order` 排（同 order 照實體），所以 order 小的預覽相機先畫進 render target、order 大的主視窗相機後畫 | `engine/modules/render/include/engine/render/Compose.hpp:35-46`；`CameraRenderModule.cpp:135-136` |
+| Extract 的範本 | `ui_render`：`ExtractUi` 掛 Extract、`QueueUiPasses` 對每個相機只排綁在那個相機的 root（`root.camera != camera.entity` 就跳過） | `engine/modules/ui_render/src/UiRenderModule.cpp:81-84`、`:119-124`、`:213-224`、`:237-251` |
+| 3D 預覽 | `mesh_render`、`camera_render`；體素地圖轉 mesh：`voxel_map` 的 `ExpandVoxelChunk`／`ExpandVoxelPalette`。遊戲的 `ClientWorld.cpp:717-769` 走的是遊戲自己的 `data::RegionPictureOf`（`games/object_fps_pvp/src/data/ArenaMap.cpp:87-106`），**工具不能呼叫遊戲的程式**，T2 自己寫一段約 20 行的「region → `Mesh3d`」；頻繁換 mesh 用現有機制（`engine/modules/render/include/engine/render/Drawables.hpp:204-210`） | `engine/modules/voxel_map` |
 | 音效 | `audio`（`Clip`、`Mixer`、48 kHz）、`WavLoader`（type `"sound"`）；`plugins/sdl_audio` | `engine/modules/audio`、`plugins/sdl_audio` |
 | 模型、動畫 | `model`（`ModelData`、`Animation`、`CrossedEvents`）、`FbxLoader`（ufbx） | `engine/modules/model` |
 | UI 文件 | `ui`（`UiDocumentCodec::Parse／Serialize`、`gyo.ui` v1～2、loader `"ui"`）、`world_ui`、`ui_render` | `engine/modules/ui/include/engine/ui/UiDocumentCodec.hpp:23` |
-| 字型 | `text`（FreeType＋HarfBuzz，`FontData::Bytes()` 可給 `AddFontFromMemoryTTF`） | `engine/modules/text/include/engine/text/FontData.hpp:31` |
+| 字型 | **不用 `text`**：工具 UI 的字型嵌進 `imgui` 函式庫、用 ImGui 自帶的點陣化（L-4；SDL 宣告 Q6 的預設）。`text` 是遊戲 UI 的（FreeType＋HarfBuzz） | — |
+| 使用者資料夾 | `core/os` 的 `UserDataDirectory`（`imgui.ini` 放這裡，第 4.2 節第 10 點） | `engine/core/os/include/engine/os/Files.hpp:192` |
 | catalog | `asset`：`ParseCatalog`／`ValidateCatalog`／`WriteCatalog`／`ReadContent` | `engine/modules/asset/include/engine/asset/Catalog.hpp:111-112` |
 | 工具登記 | `config/tools.csv`、`build/cmake/GyoTools.cmake`、`tools/<工具>/project.json`（v2，`requires_games`） | — |
 
@@ -96,37 +103,55 @@
 
 | 實作 | 做法 | 出處 | 取什麼 |
 |---|---|---|---|
-| Dear ImGui 官方後端契約（1.92.5） | 平台後端餵 IO、渲染後端畫 `ImDrawData`；1.92 起 `RendererHasTextures`：渲染後端照 `ImTextureData` 的狀態（WantCreate／WantUpdates／WantDestroy）建、更新、刪貼圖；`ImDrawIdx` 預設 16 位元，可在 imconfig 改 `unsigned int` | master 建置目錄的 `imgui.h:1721-1722`、`:3113-3117`、`:3441-3484`；`imconfig.h:121`；`backends/imgui_impl_sdlgpu3.cpp:104`（從 `sizeof(ImDrawIdx)` 選索引寬）、`:318-406`（貼圖生命週期）、`:628-629` | 渲染那半照這個契約寫，只是終點是 `RenderCommands` 不是 GPU |
-| Goxel（ImGui 1.91.4） | 自己的 `inputs_t` 餵 IO、自己的 GL 渲染器畫 draw list；字型圖集 `GetTexDataAsRGBA32` 上傳；16 位元索引 | `~/Code/GitHome/goxel/src/gui.cpp:332-370`、`:422-432`、`:659-694`；`src/inputs.h:62-69` | 「ImGui 接在自己的輸入與渲染上」是成熟做法；Goxel 沒做 IME（我們要做） |
-| Bevy | 渲染側在 `ExtractSchedule` 唯讀拿來源 World 的資料，再在 `Render` 排 pass；UI 一路同形 | `~/Code/GitHome/bevy/crates/bevy_ui_render/src/lib.rs:245-298` | 兩半的切法；本機沒有 bevy_egui 原始碼，它「在 Bevy 上接 egui」的分段〔知〕 |
+| Dear ImGui 官方後端契約（1.92.5） | 平台後端餵 IO、渲染後端畫 `ImDrawData`；1.92 起 `RendererHasTextures`：渲染後端照 `ImTextureData` 的狀態（WantCreate／WantUpdates／WantDestroy）建、更新、刪貼圖，**先 `SetTexID` 再 `SetStatus`**；`ImDrawIdx` 預設 16 位元，可在 imconfig 改 `unsigned int`；SDL3 平台後端的鍵：數字鍵盤照 scancode，字母、數字照**跟配置走的 keycode**，標點（OEM）照 scancode | master 建置目錄（`build/target/_build/test/_deps/imgui-src/`）的 `imgui.h:1721-1722`、`:3113-3117`、`:3441-3506`、`:3875-3877`；`imconfig.h:121`；`backends/imgui_impl_sdlgpu3.cpp:104`（從 `sizeof(ImDrawIdx)` 選索引寬）、`:318-406`（貼圖生命週期）、`:628-629`；`backends/imgui_impl_sdl3.cpp:33`、`:211-343`（鍵） | 渲染那半照這個契約寫，只是終點是 `RenderCommands` 不是 GPU；鍵照 SDL3 後端的分法 |
+| Goxel（ImGui 1.91.4） | 自己的 `inputs_t` 餵 IO、自己的 GL 渲染器畫 draw list；字型圖集 `GetTexDataAsRGBA32` 上傳；16 位元索引；**字型（含 CJK 的 DroidSansFallbackFull）在建置時嵌進執行檔**（`tools/create_assets.py` → `src/assets/fonts.inl`，`assets_get("asset://data/fonts/…")`） | `~/Code/GitHome/goxel/src/gui.cpp:332-370`、`:385-414`、`:422-432`、`:659-694`；`src/inputs.h:62-69` | 「ImGui 接在自己的輸入與渲染上」是成熟做法；字型嵌進程式（L-4）。Goxel 沒做 IME（我們要做） |
+| Bevy | 渲染側在 `ExtractSchedule` 唯讀拿來源 World 的資料，再在 `Render` 排 pass；UI 一路同形；UI 綁在相機上（`UiTargetCamera`，沒指定就用預設相機）〔知〕 | `~/Code/GitHome/bevy/crates/bevy_ui_render/src/lib.rs:245-298` | 兩半的切法；「一個 UI 綁一個相機、沒指定時有預設」（第 6 點）。本機沒有 bevy_egui 原始碼，它把 egui 的 context 掛在相機實體上〔知〕 |
+| gyo2 `ui_render` | 每個相機的 Overlay 只排 `UiRoot.camera` 指到那個相機的 root | `engine/modules/ui_render/src/UiRenderModule.cpp:119-124`、`:213-224` | 同一個綁法（第 6 點） |
 | Godot | 編輯器用自己的 Control GUI，不用 ImGui | `~/Code/GitHome/godot/editor/editor_node.h:125`、`:297` | 只當對照：不採用（會變成在 Engine 裡做工具 GUI，違反 P6） |
-| master | `ImGuiShell`：ImGui 官方 SDL3 平台＋SDL_Renderer 後端，一個函式從 NewFrame 到 Present；自己畫輸入法的組字（ImGui 不畫）；系統字型合併日文 | `M:framework/bindings/imgui/…/ImGuiShell.cpp:41-124`、`:140-240`、`:283-289`、`:405-437` | **組字畫法與字型合併**照搬；「一個函式從頭到尾」照 P4 拆掉 |
+| master | `ImGuiShell`：ImGui 官方 SDL3 平台＋SDL_Renderer 後端，一個函式從 NewFrame 到 Present；自己畫輸入法的組字（ImGui 不畫）；系統字型合併日文。地圖編輯器是**左邊 380 px 面板＋"view" 子視窗用 `ImGui::Image` 顯示離屏畫面**，滑鼠分流靠 `IsItemHovered` | `M:framework/bindings/imgui/…/ImGuiShell.cpp:41-124`、`:140-240`、`:283-289`、`:405-437`；`M:tools/voxel_map_editor/src/window/EditorWindow.cpp:122`、`:134-136`、`:580-603` | **組字畫法**照搬；「一個函式從頭到尾」照 P4 拆掉；預覽的版面照 master（P4b 也是這個形），離屏讀回換成 render target |
 
 ### 4.2 形狀
 
-三列，都放 `plugins/imgui/`（P3：ImGui 是 Plugin；`plugins/ink` 也是 FetchContent 的第三方，同形），登記在 `config/plugins.csv`。名字照 SDL 宣告第 9.1 節已寫好的三列。
+三列，都放 `plugins/imgui/`（P3：ImGui 是 Plugin；`plugins/ink` 也是 FetchContent 的第三方，同形），登記在 `config/plugins.csv`。名字照 SDL 宣告第 9.1 節的三列；**依賴與分工和第 9.1 節不同**（第 9.1 節的 `imgui` 依賴 input、window、render 並含接法；這裡接法分到兩半，`imgui` 只剩本體與共用型別，`imgui_render` 多依賴 `camera_render`——B1 的後果），偏離理由就是這兩點。
 
 | 列 | 種類 | 做什麼 | 依賴 |
 |---|---|---|---|
-| `imgui` | 函式庫（`library_only`） | ImGui 本體（FetchContent 釘 1.92.5，和 master 同版；imconfig 定 `ImDrawIdx`）＋共用的型別：抽出的 draw data、貼圖操作 | — |
-| `world_imgui` | 來源側（文件 World） | 讀 `input`／`window` 的 `Message` 與狀態餵 ImGui IO；公開 set：`ImGuiBegin`（NewFrame）→ 工具的 widget System → `ImGuiEnd`（Render、把 draw data 與貼圖操作複製成一個 Resource）；寫 `TextInputRequest`、`WindowRequest::cursorIcon`、`CopyToClipboard`；畫組字 | imgui、input、window |
-| `imgui_render` | 渲染側 | Extract：唯讀拿那個 Resource；照貼圖操作呼叫 `RenderTextures::Create／Update／Release`，把 ImGui 的貼圖 id 對到 `TextureId`；Queue：產一個 `Pass2D`（`view`＝邏輯大小，裁切由 `ClipToPixels` 換像素，不用 FramebufferScale）進 `CameraPhase::Overlay`，排在場景之後 | imgui、render、render_world |
+| `imgui` | 函式庫（`library_only`） | ImGui 本體（FetchContent 釘 1.92.5，和 master 同版；imconfig 定 `ImDrawIdx`）＋嵌入的工具字型（L-4）＋共用的型別：抽出的 draw data、貼圖操作、`ImTextureID` 的編法（第 2、7 點） | — |
+| `world_imgui` | 來源側（文件 World） | 擁有 ImGui 的 context；讀 `input`／`window` 的 `Message` 與狀態、`world_time` 的這一幀時間餵 ImGui IO；公開 set：`ImGuiBegin`（NewFrame）→ 工具的 widget System → `ImGuiEnd`（Render、把 draw data 與貼圖操作複製成一個 Resource）；寫 `TextInputRequest`、`WindowRequest::cursorIcon`、`CopyToClipboard`；畫組字；`ImGuiCamera` Resource（第 6 點） | imgui、input、window、world_time |
+| `imgui_render` | 渲染側 | Extract：唯讀拿那個 Resource；照貼圖操作呼叫 `RenderTextures::Create／Update／Release`，把 ImGui 的貼圖 id 對到 `TextureId`、render target 的 id 經 `TargetTextures::Find` 對到 `TextureId`；Queue：**只對一個相機**（第 6 點）產一個 `Pass2D`（`view`＝那個相機 viewport 的邏輯大小，裁切由 `ClipToPixels` 換像素，不用 FramebufferScale）進它的 `CameraPhase::Overlay`，排在 `ComposeCameraPasses` 之前（同 `ui_render`） | imgui、render、render_world、camera_render |
 
 要點：
 
-1. **輸入**：`KeyboardInput` 的 HID 鍵碼對到 `ImGuiKey`、`KeyModifiers` 對到 `ImGuiMod_*`；`MouseWheel` 的符號和 ImGui 同向；`TextCommitted` → `AddInputCharactersUTF8`；`TextComposition` 存起來由 `world_imgui` 畫（同 master）；`KeyboardFocusLost`／`WindowFocused` → `AddFocusEvent`。`world_imgui` 的 System 排在 `input` 的公開 set（`kInputSet`）之後（`InputModule.hpp:29-35`；`world_ui` 同樣做法，`WorldUiModule.cpp:419-424`）。
-2. **貼圖（1.92 動態貼圖）**：ImGui 要後端寫回貼圖狀態，但 Extract 對來源 World 唯讀。做法：`world_imgui` 在 `ImGuiEnd` 把 WantCreate／WantUpdates／WantDestroy 連同像素複製進 Resource、**自己**把狀態設成 OK；`imgui_render` 照抄的操作重放。貼圖 id 在渲染側配（同 `ui_render` 的 `UiAtlasTextures`）。這是 SDL 宣告第 6.2 節「全域 context 明列例外」要查版本寫清的那一點：**只有 `world_imgui` 碰 ImGui 的 context；`imgui_render` 只讀抽出的資料、不呼叫 `ImGui::GetDrawData()`**。圖集格式用 RGBA32（`RenderTextures` 只收 RGBA8）。
+1. **輸入**（S2）：鍵照 ImGui 官方 SDL3 後端的分法——**字母、數字照 `KeyboardInput::character`**（跟目前配置走；`Input.hpp:84-94` 寫明它是給「跟配置走的快捷鍵」的），數字鍵盤、標點、功能鍵、方向鍵等照 `KeyCode`（HID 鍵碼＝實體位置，`Input.hpp:30-33`）。這樣 AZERTY 上的 `Ctrl+Z`、Goxel 的 `T`／`R`／`G`／`B` 不會錯位。`KeyModifiers` 對到 `ImGuiMod_*`；`MouseWheel` 的符號和 ImGui 同向；`TextCommitted` → `AddInputCharactersUTF8`；`TextComposition` 存起來由 `world_imgui` 畫（同 master）；`KeyboardFocusLost`／`WindowFocused` → `AddFocusEvent`。`world_imgui` 的 System 排在 `input` 的公開 set（`kInputSet`）之後（`InputModule.hpp:29-35`；`world_ui` 同樣做法，`WorldUiModule.cpp:419-424`）。`io.DeltaTime` 取 `world_time` 這一幀的時間。
+2. **context 與貼圖**（S8；SDL 宣告第 6.2 節要求「全域 context 明列例外、查版本寫清範圍」，這裡就是那份範圍）：
+   - **誰建、誰刪**：`world_imgui` 在 World 建立時 `CreateContext`，context 指標放在它自己的 Resource；Resource 隨 World 刪掉時 `DestroyContext`。`world_imgui` 的每個 System 進來先 `SetCurrentContext(自己的)`。同一行程有兩個 World（或測試裡先後建好幾個 Product）時各有各的 context，互不覆蓋；ImGui 的「全域」只剩「目前是哪個 context」這一個指標，而它只在 `world_imgui` 的 System 裡被設、被用。
+   - **貼圖 id**：1.92 的 `ImTextureData` 要後端先 `SetTexID` 再 `SetStatus(OK)`，否則 `GetTexID()` 是 Invalid（`imgui.h:3477`、`:3504-3506`）。Extract 對來源 World 唯讀，所以 `world_imgui` 在 `ImGuiEnd` 把 WantCreate／WantUpdates／WantDestroy 連同像素複製進 Resource，**用自己配的鍵**（每個貼圖一個遞增的數，編進 `ImTextureID`，第 7 點）`SetTexID`、再設 OK；`imgui_render` 照抄的操作重放，自己維護「ImGui 的鍵 → `TextureId`」（`TextureId` 仍在渲染側配，同 `ui_render` 的 `UiAtlasTextures`）。
+   - **draw cmd 的貼圖**：`ImDrawCmd` 的 `TexRef._TexData` 是指向 ImGui 內部的指標，**複製當下就用 `GetTexID()` 解成 id**（`imgui.h:3875-3877`），抽出的資料裡沒有指標，跨 World 不會懸空。
+   - **只有 `world_imgui` 碰 ImGui 的 context；`imgui_render` 只讀抽出的資料、不呼叫 `ImGui::GetDrawData()`**。圖集格式用 RGBA32（`RenderTextures` 只收 RGBA8）。
 3. **`ImDrawIdx`＝32 位元**（卡片判，第 10 節 L-1）：`Pass2D::indices` 是 `uint32_t`，`sdl_gpu` 只綁 32 位元索引（`plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp:1347`）。32 位元時 `IdxBuffer`、`VtxBuffer` 都整段複製，`RenderCommands` 不必多一種索引格式（不動 RD-1 與後端）。代價：抽出的索引多一倍位元組（一般畫面幾萬個索引、< 1 MB，未量）。仍設 `RendererHasVtxOffset`（`Draw2D::vertexOffset` 已有）。若之後要接只吃 16 位元的 ImGui 擴充，再在 `imgui_render` 轉。
-4. **字型**：用 `text` 的 `FontLoader` 讀一個 CJK 字型資產，`FontData::Bytes()` 給 `AddFontFromMemoryTTF`（日文字形範圍照 master 合併）。字型檔放哪：第 10 節 L-4。
-5. **工具怎麼組**：每個工具的 `main` 建自己的 `Product`：文件 World（`input`、`window`、`sdl_window`、`world_imgui`、工具自己的 System），渲染 World（`extractFrom` 文件 World；`render_world`、`imgui_render`、`sdl_gpu`，要 3D 預覽的再加 `camera_render`、`mesh_render`），要聲音的加 `sdl_audio`。和遊戲的 Client 同形（`games/object_fps_pvp/src/client/ClientWorld.cpp:2957-3036`）。
-6. **3D 預覽**（卡片判，L-2）：地圖、模型的預覽是**整個視窗畫場景、ImGui 面板疊在上面**（Goxel、Blender 的做法），場景走 `camera_render`＋`mesh_render`，ImGui 是 Overlay。不用 render target、不讀回。畫進某個 ImGui 子視窗的預覽（`ImGui::Image` 引用 render target 的 `TextureId`，§3b 的形）留給真的需要的工具（ui_editor 的畫布若要，在 T4 加）。
-7. **共用的工具程式**（卡片判，L-3）：T0 不建 `tools/common`。四個工具各自組 `Product`（約一百行）；第二個工具開始若有實際重複（例：catalog 登記政策、最近開過的檔），在那一批抽成 `tools/tool_common/` 函式庫（刪掉一個工具不影響其他，AGENTS §1.8）。
-8. **檔案對話框**：Q2＝A（使用者 12-04 定）——Engine 的 `window` 加請求資料＋結果 `Message`，`sdl_window` 用 SDL3 的對話框 API 實作（系統原生對話框）。
+4. **字型**（L-4，修訂 1 改）：一份 CJK 字型（`BIZUDPGothic-Regular.ttf`，OFL）放在 `plugins/imgui/fonts/`，**建置時嵌進 `imgui` 函式庫**（照 Goxel；ImGui 也附 `misc/fonts/binary_to_compressed_c.cpp` 這條路〔知〕），`AddFontFromMemoryTTF`、ImGui 自帶的點陣化（SDL 宣告 Q6 的預設；要 imgui_freetype 是 AGENTS §6 的例外，到時交使用者），日文字形範圍照 master 合併。不走資產：工具沒有自己的內容根也能顯示中日文，打包不用多帶檔（S6 第 1 點），不讀遊戲的 `assets/object_*`（AGENTS §1.8），也不找系統字型（Linux 不一定有）。執行檔大小多約 4.5 MB；要不要裁成子集在 T0 量了再定。
+5. **工具怎麼組**（B1）：每個工具的 `main` 建自己的 `Product`：
+   - 文件 World：`entity_ids`、`world_time`、`transform`、`camera`、`input`、`window`、`window_camera`、`world_render`、`sdl_window`、`world_imgui`、工具自己的 System；要讀資產（模型、聲音）的加 `world_asset`。工具在建立時**生一個畫主視窗的相機**（`Camera2d`、目標 `kMainTarget`、order 比預覽相機大），給 ImGui 用。
+   - 渲染 World（`extractFrom` 文件 World）：`entity_ids`、`world_time`、`render_world`、`camera_render`、`imgui_render`、`sdl_gpu`；要 3D 預覽的再加 `mesh_render`。
+   - 要聲音的加 `sdl_audio`。和遊戲的 Client 同形（`games/object_fps_pvp/src/client/ClientWorld.cpp:2957-2961`、`:3012-3020`）。
+6. **ImGui 綁哪個相機**（B1；卡片判 L-8）：`world_imgui` 登記 `ImGuiCamera{std::optional<實體>}`。有指定就只畫在那個相機；**沒指定時用目標是主視窗（`kMainTarget`）、order 最大的那個相機**（同 order 取實體小的，和相機的排序同一規則，`CameraRenderModule.cpp:135-136`）。只有那一個相機的 Overlay 收到 ImGui 的 `Pass2D`——兩個相機時 ImGui 只畫一次。預設是方便用的，作者想放別的相機就指定（AGENTS §1.10）。沒有合格的相機時不畫、不算錯（告訴外面：draw data 照常產出，測試看得到）。
+7. **預覽**（P4b；原 L-2 撤回）：照 runtime-composition §3b：
+   - 工具在文件 World 用 `RenderTargets::Create` 開一個 render target（大小＝預覽子視窗的像素大小；子視窗大小變了就 Release＋Create，沒有改大小的 API），預覽相機的 `CameraTarget` 指它、order 比 ImGui 的相機小——所以渲染 World 先把場景畫進 render target，再在主視窗畫 ImGui。
+   - 子視窗裡 `ImGui::Image(ImGuiTargetTexture(target), size)`：`imgui` 提供 `ImGuiTargetTexture(CameraTarget)`，把 render target 的 id 編進 `ImTextureID`（和第 2 點 ImGui 自己的貼圖用不同的標記位元，兩邊不會撞）；`imgui_render` 看到這種 id 就用 `TargetTextures::Find` 解成 `TextureId`，找不到（target 已放掉、還沒建好）就畫成空的那一格、不算錯。
+   - 沒有讀回，影像不回文件 World（P5）；一幀的預覽只取決於那一幀 Extract 進來的資料（§3b「預覽的每一幀各自成立」）。
+   - 滑鼠：照 master，`ImGui::Image` 之後 `IsItemHovered` 決定滑鼠歸預覽還是歸面板；歸預覽時把滑鼠位置減掉那一格的左上角，換成預覽相機 viewport 裡的座標，再用 CPU 射線打文件 World 的幾何（§3b「選取與編輯用 CPU 射線」）。
+   - 這個形 T0 就做好（ImGui 那半只有 `ImGuiTargetTexture` 與解 id），T2、T3、T4 的預覽都走它。
+8. **共用的工具程式**（P13；原 L-3 改）：T0 不建。四個工具重複的「選擇窗記帳」（開了哪個對話框、結果回來歸誰）與「關窗提示」（有沒存的變更時擋下 `WindowCloseRequested`，`closeWhenRequested` 關掉、自己問）照架構師保留**進共用 plugin**，不放 `tools/tool_common/`。T1 先在 audio_editor 裡寫；**T2（第二個工具）把它抽出來**——所以 T1 → T2 依序，不並行（第 6 節）。plugin 的名字與位置在 T2 的設計審查前交主會話（架構師保留的那條是主會話的）。
+9. **檔案對話框**（Q2＝A；S3 定形）：
+   - **形**：一次性的動作，照 `CopyToClipboard` 用 `Message`，不用每幀讀的請求資料（`WindowRequest` 那種會每幀重開）。請求 `ShowFileDialog{tag, kind（OpenFile／SaveFile／OpenFolder）, filters（名稱＋副檔名，OpenFolder 不用）, defaultLocation（UTF-8，空＝讓 OS 決定）}`，結果 `FileDialogResult{tag, outcome（Chosen／Cancelled／Failed）, path（Chosen 才有）, error（Failed 才有，可空）}`。欄位照 master 的 `PathDialogRequest`／`PathDialogAnswer`（`M:engine/platform/sdl/include/engine/platform/sdl/SdlPlatform.hpp:158-189`），Godot 也有同樣的種類、篩選、預設位置（`~/Code/GitHome/godot/servers/display/display_server.h:513`）。`tag` 是呼叫者的、原樣交回；Engine 不看內容做決定。名字用 Engine 的詞（`Show…`／`…Result` 照 `window` 現有的 `WarpCursor`、`ClipboardChanged` 的命名風格，T0 設計審查再對一次）。不做多選（master 沒有、沒有點名的 Feature）。
+   - **誰做什麼**：`window` 只登記這兩個 `Message` 的型別（WN-1 的職責擴大一項，`docs/architecture/target/v2/window.zh-Hant.md` 的 WN-1 與「請求」一節同一變更改）；`sdl_window` 在 `Last` 讀請求呼叫 SDL3 的對話框 API，SDL 的回呼可能在別的執行緒、可能回兩次，照 master 的登錄表收進佇列，下一輪寫成 `FileDialogResult`。**「取消還是選了」在 `sdl_window` 的 adapter 判**（SDL 回呼的 filelist 是 NULL＝失敗、空＝取消）。
+   - Linux 要 xdg-desktop-portal 或 zenity 才有對話框〔知，未查 SDL 3.4.0 原始碼〕；沒有時就是 `Failed`，工具要把 `error` 顯示出來（N9）。
+10. **`imgui.ini`**（N6）：`io.IniFilename` 預設寫目前目錄，打包後目前目錄可能唯讀（macOS 的 App Translocation〔知〕）。改成 `core/os` 的 `UserDataDirectory` 底下的每個工具一份；拿不到就設 `nullptr`（不存版面），不算錯。
 
 ### 4.3 和 Bevy 的接合點與膠水
 
-- 偏離處：Bevy 生態的 egui 整合把 egui 的 context 放在 ECS 元件裡（每個視窗一個）〔知〕；我們照 P3 用 ImGui 的全域 context（明列例外）。膠水只在 `world_imgui` 一處（餵 IO、複製 draw data）。
-- 一致處：兩半的切法、Extract 唯讀、渲染側配貼圖 id、Overlay 排在場景之後。
+- 偏離處：Bevy 生態的 egui 整合把 egui 的 context 放在 ECS 元件裡（每個視窗或相機一個）〔知〕；我們照 P3 用 ImGui 的全域 context（明列例外，範圍見第 4.2 節第 2 點）。膠水只在 `world_imgui` 一處（餵 IO、複製 draw data）。
+- 一致處：兩半的切法、Extract 唯讀、渲染側配貼圖 id、UI 綁一個相機且有預設（`UiTargetCamera`〔知〕；gyo2 `ui_render` 同形）、Overlay 排在場景之後、預覽是 render target 被 UI 當貼圖引用。
 
 ---
 
@@ -139,17 +164,17 @@
 | 功能 | master 出處 | 搬法 |
 |---|---|---|
 | CLI `info <wav>` | `M:tools/audio_editor/src/Main.cpp:26-37` | 照搬 |
-| CLI `convert <wav> --id --path`（轉 48 kHz PCM16、依 id 種子抖動、登記 `"sound"`） | `M:src/SoundExport.cpp`、`Conversion.cpp` | 轉換照搬；登記改寫成 `GYO::Asset` 的 catalog（Q4＝A：只插入那一行）；`--asset-catalog <file>` 改成從內容根讀 `content.json`（`ReadContent`）；`--id` 要過新的字元集 `[a-z0-9._-]` |
+| CLI `convert <wav> --id --path`（轉 48 kHz PCM16、依 id 種子抖動、登記 `"sound"`） | `M:src/SoundExport.cpp`、`Conversion.cpp` | 轉換照搬；登記改寫成 `GYO::Asset` 的 catalog（Q4＝A），**語意照 master 的「新增或更新」**（`M:framework/bindings/json/include/gyo/framework/json/CatalogText.hpp:19-28`）：id 不在就在最後一條後面插一行（照它的縮排）；id 已在、type 相同就**原地只改 `path` 的值**，那一條的其他欄位（例 `"note"`）與其他位元組都不動；id 已在但 type 不同、或 path 已被別的 id 用 → 拒絕。**插進哪一份**（`content.json` 可列多份 catalog，N7）：id 已在的那一份；新的照 `--catalog <名>`（GUI 是下拉選單），沒給就用 `content.json` 列的第一份。寫回（原子替換）後用 `ReadContent` 重讀整個內容根，跨所有 catalog 的 id 唯一也一起查（`Catalog.hpp:104-108` 的 `ValidateContent`）。`--asset-catalog <file>` 改成 `--content <內容根>`；`--id` 要過新的字元集 `[a-z0-9._-]` |
 | WAV 讀（PCM 8／16／24／32、float32、單／雙聲道、任意取樣率） | `M:src/WavFile.cpp` | 照搬（工具自己的讀法；輸出交 `audio` 的 `WavLoader` 讀回當對齊測試） |
 | GUI：波形、左右鍵定頭尾、增益、空白鍵播放／停、預覽音量 | `M:src/AudioEditorWindow.cpp`、`Edit.cpp`、`Waveform.cpp` | 編輯邏輯照搬；視窗改寫到 `world_imgui` |
 | 預覽播放 | `M:src/PreviewPlayer.cpp`（`ClipBank`＋`SdlAudioOutput`） | 改寫：`audio` 的 `Clip`／`PlayRequest`＋`sdl_audio` Plugin |
 | 專案檔（工具自己的 JSON） | `M:src/ProjectFile.cpp`（nlohmann） | 改寫到 `json` Module（yyjson 讀＋`Writer`） |
-| 開檔／存檔對話框 | `M:src/AudioEditorWindow.cpp:229-283` | Q2 |
+| 開檔／存檔對話框 | `M:src/AudioEditorWindow.cpp:229-283` | 改寫到 `ShowFileDialog`／`FileDialogResult`（Q2＝A，第 4.2 節第 9 點）；選擇窗記帳與關窗提示先寫在這裡，T2 抽成共用 plugin（第 4.2 節第 8 點） |
 | 拒絕把專案存進資產根 | README | 照搬 |
 
 ### 5.2 voxel_map_editor（T2 最小可用版；T5 之後的）
 
-gyo2 已有的 CLI（`build-map`、`verify-map`、`inspect`、`inspect-map`、`catalog`、`import-boxes`、`import-gox`、`synthesize`）原樣保留；`project.json` 加 `gui` 變體（預設），`cli` 保留。格式不變：工具寫 `gyo.voxel_grid`（工具自己的）、烘成 `gyo.voxel_map`／`gyo.voxel_region`（Engine `voxel_map` Module 是唯一的讀者與驗證者，工具寫完用它讀回）。只編幾何（#422「地圖是毛坯房」；場景物件、出生點在遊戲的 arena／scene 檔，不在這個工具）。
+gyo2 已有的 CLI（`build-map`、`verify-map`、`inspect`、`inspect-map`、`catalog`、`import-boxes`、`import-gox`、`synthesize`）原樣保留；`project.json` 加 `gui` 變體（設為預設，**同一個執行檔也收這些子命令**，見 L-10），`cli` 變體保留給不要視窗的建置與測試。版面照 master：左邊面板＋預覽子視窗（P4b，第 4.2 節第 7 點）。格式不變：工具寫 `gyo.voxel_grid`（工具自己的）、烘成 `gyo.voxel_map`／`gyo.voxel_region`（Engine `voxel_map` Module 是唯一的讀者與驗證者，工具寫完用它讀回）。只編幾何（#422「地圖是毛坯房」；場景物件、出生點在遊戲的 arena／scene 檔，不在這個工具）。
 
 | 功能（照 Goxel） | Goxel 出處 | master 出處 | T2 | 之後 |
 |---|---|---|---|---|
@@ -161,7 +186,7 @@ gyo2 已有的 CLI（`build-map`、`verify-map`、`inspect`、`inspect-map`、`c
 | 相機：中鍵轉、右鍵／`Shift`＋中鍵平移、滾輪縮放、方向鍵轉、`1`／`3`／`7`／`0` 視角 | `goxel.c:474-505`、`:944-970`、`:1754-1792` | `:661-682`、`:296-305` | ✔（補 `Shift`＋中鍵） | 滾輪朝游標、`Ctrl+3`、`5` 正交、空白處左鍵轉 |
 | 復原／重做 `Ctrl+Z`／`Ctrl+Y`、存 `Ctrl+S`（格子與地圖一起、原子寫） | `goxel.c:1856-1866` | `:256-265`、`:222-245`；`Editing.cpp:221-257` | ✔ 照搬 | |
 | 開舊檔或新建；開 `.gox`（走現有的 `import-gox`） | — | — | ✔ | |
-| 只重烘改到的 chunk、只重傳改到的 mesh；距離與視錐剔除 | — | `ChunkedMap.hpp:54`、`:59`；`PreviewScene.hpp`；`Visibility` | ✔ 照搬（預覽改走 `ExpandVoxelChunk`→`Mesh3d`，同 `ClientWorld.cpp:717-769`） | |
+| 只重烘改到的 chunk、只重傳改到的 mesh；距離與視錐剔除 | — | `ChunkedMap.hpp:54`、`:59`；`PreviewScene.hpp`；`Visibility` | ✔ 照搬（預覽改走 `ExpandVoxelChunk`→`Mesh3d`，工具自己寫約 20 行的 region → mesh，不呼叫遊戲的 `data::RegionPictureOf`；N1） | |
 | 線 `N`、擠出 `F` | `line.c:177`、`extrude.c:253` | `Tools.cpp` | | ✔ T5 |
 | 選取（框、矩形、模糊）、移動 `M`、複製貼上 | `selection.c:255`、`rect_select.c:144`、`fuzzy_select.c:112`、`move.c:352`、`goxel.c:1711-1719` | 沒有 | | ✔ T5 |
 | 對稱 | `src/gui/symmetry_panel.c:49-65` | 沒有 | | ✔ T5 |
@@ -176,12 +201,12 @@ gyo2 已有的 CLI（`build-map`、`verify-map`、`inspect`、`inspect-map`、`c
 | 功能 | master 出處 | 搬法 |
 |---|---|---|
 | CLI `models`、`info --model`、`roundtrip --events` | `M:tools/model_viewer/src/Main.cpp:27-42` | 改寫到 `asset` catalog 與 `model` 的 `ModelData` |
-| 開內容資料夾、模型清單、3D 預覽、對準模型 | `M:src/ViewerWindow.cpp:621-626`、`:700` | 改寫：預覽走 `camera_render`＋`mesh_render`（L-2，整窗場景＋ImGui 疊上）；不帶離屏讀回 |
+| 開內容資料夾、模型清單、3D 預覽、對準模型 | `M:src/ViewerWindow.cpp:621-626`、`:700` | 改寫：預覽相機畫進 render target、ImGui 子視窗用 `ImGui::Image` 引用（P4b，第 4.2 節第 7 點）；場景走 `camera_render`＋`mesh_render`；不帶離屏讀回 |
 | 片段播放、時間軸 | `:812`；`Playback.cpp` | 邏輯照搬；取樣用 `model` 的 `Animation` |
 | 事件編輯（新增、在播放頭加、刪、復原、關閉） | `:723-900`；`EventDocument`、`EventHistory` | 照搬 |
 | 事件聲音（新、存、另存、刪） | `:439-550`；`EventSoundFiles.cpp` | 照搬邏輯；試聽走 `sdl_audio` |
-| `gyo.anim_events`（v2）、`gyo.event_sounds` 的讀寫 | master 在 Engine（`M:engine/model/…/AnimationEvents.hpp:18-41`）與 framework | **改寫**：gyo2 這兩個格式的讀者是遊戲（`games/object_fps_pvp/src/client/ClientWorld.cpp:2607`、`:2680`）。照 P6，**工具自己持有寫法＋對齊測試**（拿遊戲出貨的檔當 fixture，寫出再讀回要一致），不搬進 Engine（卡片判，L-5） |
-| 新事件檔、新事件聲音檔登記進 catalog（type `text`） | `M:src/EventFiles.cpp:83-126` | 改寫（Q4＝A：只插入那一行）。批次表第 236 行寫「model_viewer 讀」不準：它也寫 catalog |
+| `gyo.anim_events`（v2）、`gyo.event_sounds` 的讀寫 | master 在 Engine（`M:engine/model/…/AnimationEvents.hpp:18-41`）與 framework | **改寫**：gyo2 這兩個格式的讀者是遊戲，解析寫在 `ClientWorld.cpp` 裡、不是可呼叫的函式（`games/object_fps_pvp/src/client/ClientWorld.cpp:2607-2608`、`:2680-2690`、`:2706`）。照 P6，**工具自己持有寫法＋對齊測試**，不搬進 Engine（卡片判，L-5）。fixture **複製**到 `tests/model_viewer/fixtures/`（註明來源路徑與複製時的 commit），不直接讀 `assets/object_*`——刪掉遊戲不弄壞工具的測試（AGENTS §1.8）。格式的 owner 照 P14 對照：沒有 plugin 讀它，今天唯一的讀者是遊戲，所以**格式改版由改遊戲讀法的那張卡在同一變更更新 model_viewer 的寫法與 fixture**（對齊測試只抓得到 fixture 沒更新，抓不到遊戲改了讀法，所以要靠這條分工）；要不要登記成跨組件規則交主會話（第 13.3 節） |
+| 新事件檔、新事件聲音檔登記進 catalog（type `text`） | `M:src/EventFiles.cpp:83-126` | 改寫（Q4＝A，新增或更新的語意同第 5.1 節）。批次表「catalog 工具（audio_editor 寫，ui_editor、model_viewer 讀）…」那列不準：model_viewer 也寫 catalog |
 | `measure-preview` | `PreviewMeasure.cpp` | 不帶（量測工具，要時再帶） |
 
 ### 5.4 ui_editor（T4）
@@ -203,64 +228,96 @@ gyo2 已有的 CLI（`build-map`、`verify-map`、`inspect`、`inspect-map`、`c
 
 ```text
 v8-arch-gyo2-tools-port
-├─ T0  tools-imgui ｜ImGui 三列＋檔案對話框（Q2）＋字型＋清 GyoComponents ············ Opus／high
-├─ T1  tools-audio ｜audio_editor：CLI 先、GUI 後 ········································ Opus／high
-├─ T2  tools-map   ｜voxel_map_editor 最小可用版（Goxel 操作，第 5.2 節 T2 欄） ········ Opus／high
-├─ T3  tools-model ｜model_viewer（3D 預覽、播放、事件與事件聲音） ······················ Opus／high
-├─ T4  tools-ui    ｜ui_editor（先寫子批宣告：編輯模型、預覽畫到 render target） ········ Opus／high
-└─ T5  tools-map-2 ｜地圖編輯器之後的（線、擠出、選取、移動、對稱、自由相機） ············ Opus／high
+├─ T0  tools-imgui ｜ImGui 三列＋相機綁定＋預覽的 render target＋檔案對話框＋嵌入字型＋清 GyoComponents ··· Opus／high
+├─ T1  tools-audio ｜audio_editor：T1a CLI（可在 T0 中先合併）、T1b GUI＋第一個 release 工具的打包 ········ Opus／high
+├─ T2  tools-map   ｜voxel_map_editor 最小可用版（Goxel 操作）＋抽出共用 plugin（選擇窗記帳、關窗提示） ···· Opus／high
+├─ T3  tools-model ｜model_viewer（預覽、播放、事件與事件聲音） ··········································· Opus／high
+├─ T4  tools-ui    ｜ui_editor（先寫子批宣告：編輯模型、預覽畫到 render target） ···························· Opus／high
+└─ T5  tools-map-2 ｜地圖編輯器之後的（線、擠出、選取、移動、對稱、自由相機） ································ Opus／high
 ```
 
 | 批 | 代號 | 上段／下段 | 依賴 | 估時 | 純粹 Code Review |
 |---|---|---|---|---|---|
-| T0 | `v8-arch-gyo2-tools-imgui` | **上段**：新的 Plugin 列、`window` 的公開介面（Q2＝A） | — | 14～20 h | Fable／high |
-| T1 | `v8-arch-gyo2-tools-audio` | **上段**：寫 catalog（資料形式，Q4＝A） | T0（CLI 部分不依賴 T0，可先做） | 8～12 h | Fable／high |
-| T2 | `v8-arch-gyo2-tools-map` | 下段（格式不變；只搬編輯核心與 GUI） | T0 | 18～26 h | Fable／high |
-| T3 | `v8-arch-gyo2-tools-model` | **上段**：寫 `gyo.anim_events`／`gyo.event_sounds`、catalog | T0 | 14～20 h | Fable／high |
-| T4 | `v8-arch-gyo2-tools-ui` | **上段**：編輯模型可能動 `json` Module | T0；先寫子批宣告交使用者 | 22～30 h | Fable／high |
+| T0 | `v8-arch-gyo2-tools-imgui` | **上段**：新的 Plugin 列、`window` 的公開介面（Q2＝A） | — | 18～26 h（修訂 1：加相機綁定、預覽 id、對話框的 adapter 測試、context 的範圍） | Fable／high |
+| T1 | `v8-arch-gyo2-tools-audio` | **上段**：寫 catalog（資料形式，Q4＝A）；第一個 release 工具（授權告示、驗收契約） | T1a 不依賴 T0；T1b 依賴 T0 | 14～20 h（修訂 1：加打包的部分，S6） | Fable／high |
+| T2 | `v8-arch-gyo2-tools-map` | **上段**（修訂 1）：新的共用 plugin（公開介面）；地圖格式不變 | T1 | 20～30 h | Fable／high |
+| T3 | `v8-arch-gyo2-tools-model` | **上段**：寫 `gyo.anim_events`／`gyo.event_sounds`、catalog | T2 | 14～20 h | Fable／high |
+| T4 | `v8-arch-gyo2-tools-ui` | **上段**：編輯模型可能動 `json` Module | T2；先寫子批宣告交使用者 | 22～30 h | Fable／high |
 | T5 | `v8-arch-gyo2-tools-map-2` | 下段 | T2 | 10～16 h | Fable／high |
 
 - 每批：實作者、審查者（每批的設計審查）Opus／high；檢驗者跟實作者。純粹 Code Review 照 navigator 用 Fable／high。
-- **順序**：T0 必須最先（其他都要 ImGui）。T0 之後照 Q1＝A：**T1 audio → T2 map → T3 model → T4 ui**（使用者 12-04 定）。T1～T4 各自只動自己的 `tools/<工具>/`、`tests/<工具>/`，**T0 合併後可以並行開卡**（各卡一個 PR）；會碰同檔的只有 `config/tools.csv`（各加一行，merge 時解）。
-- **PR**：使用者記憶「PR 以功能線為單位、盡量少開」與「要盡快能用」相衝。卡片判（L-6）：**每批一個 PR**——T0 合併後第一個工具就能交出去用，不必等四個都好。
-- T1 的 CLI（`info`、`convert`）不需要視窗，**可在 T0 進行中先做、先合併**，讓轉音效登記 catalog 第一天就能用（Q1＝A）。
+- **順序**：T0 必須最先（其他都要 ImGui）。T0 之後照 Q1＝A：**T1 audio → T2 map → T3 model → T4 ui**（使用者 12-04 定）。修訂 1：T1 → T2 **依序**（T2 要把 T1 寫的選擇窗記帳與關窗提示抽成共用 plugin，P13；並行會變成兩張卡同時抽）；**T2 合併後 T3、T4、T5 可以並行開卡**（各卡一個 PR）；會碰同檔的只有 `config/tools.csv`（各加一行，merge 時解）。
+- **PR**：使用者記憶「PR 以功能線為單位、盡量少開」與「要盡快能用」相衝。卡片判（L-6）：**每批一個 PR，T1 例外是兩個**（T1a CLI 在 T0 進行中先合併，T1b GUI）——T0 合併後第一個工具就能交出去用，不必等四個都好。
+- T1a（`info`、`convert`）不需要視窗，**可在 T0 進行中先做、先合併**，讓轉音效登記 catalog 第一天就能用（Q1＝A）。T1a 合併時 `release=false`（預設變體 `cli` 不是 `packageable`，登記成 release 會讓 configure 失敗，`build/cmake/GyoToolRegistry.cmake:250-254`）；T1b 才把 `gui` 設成預設、`release=true`。
+
+### 6.1 每批的完成條件（S11）
+
+每批都有：L1 三平台綠；這批的突變照 D184 跑過、預期的都 killed；設計審查與純粹 Code Review 做完；**dev_log 與本文件「現況」、gyo2 HANDOFF 與這批同一變更更新**（記憶 `dev-log-per-batch`、`handoff-as-recorder`）。另外：
+
+| 批 | CLI | GUI | release 登記與打包 | 使用者說明 |
+|---|---|---|---|---|
+| T0 | — | 三列能用：第 7.1 節 T0-a～l 全過；IME 在 Windows 實機按一次（L2，第 13.3 節 S7 第 2 點） | 不登記任何工具；`window.zh-Hant.md` 的 WN-1 與「請求」同步 | `plugins/imgui` 的 README：怎麼組一個工具的 `Product`、相機與預覽怎麼接 |
+| T1a | `info`、`convert` 能用，測試過 | — | `release=false` | `tools/audio_editor/README` 的 CLI 一節 |
+| T1b | 同一個執行檔收子命令（L-10） | 開、剪、增益、試聽、匯出、登記 | `gui` 預設、`packageable`、`release=true`；**授權告示產生**（第 4.2 節第 4 點的字型、ImGui、SDL，照實際連結的）；`build/acceptance/audio_editor/checks.json`（安裝後跑一個不開視窗的 CLI 檢查）；L1 toolchain 列組包、package checks、installed acceptance 三平台過；記下登記前後 L1 的時間差 | README：操作、各平台第一次開啟的步驟（未簽章，第 11 節 Q3 的代價）；**對外發第一版前每個平台在乾淨的機器實開一次**（L2） |
+| T2 | 既有 CLI 不變 | 第 5.2 節 T2 欄全有 | 同 T1b 的形（`release=true`、`checks.json`） | README：Goxel 式的鍵位表 |
+| T3 | `models`、`info`、`roundtrip` | 第 5.3 節全有 | 同上 | README |
+| T4 | `--validate`、`--open/--output` | 子批宣告定 | 同上 | README |
+| T5 | — | 第 5.2 節「之後」欄（不含圖層） | 已登記 | README 補鍵位 |
 
 ---
 
 ## 7. 判定、測試、突變
 
-測試在 `tests/<工具>/`（同 gyo2 的 `tests/voxel_map_editor`）與 `plugins/imgui/tests/`；突變照 D184（新的＋find 在改動範圍的），登記在各自的 `mutations.json`（例 `tests/voxel_map_editor/mutations.json`）。L1 只跑 `cpu|shader` 標籤，所以判定都寫成不開視窗、不要 GPU 的測試。
+測試在 `tests/<工具>/`（同 gyo2 的 `tests/voxel_map_editor`）、`plugins/imgui/tests/`、`plugins/sdl_window/tests/adapters/sdl/`（對話框的 adapter）；突變照 D184（新的＋find 在改動範圍的），登記在各自的 `mutations.json`（例 `tests/voxel_map_editor/mutations.json`）。L1 只跑 `cpu|shader` 標籤，所以判定都寫成不開視窗、不要 GPU 的測試。
 
 ### 7.1 T0
 
 | 判定 | 測試（外部可觀察） | 突變 |
 |---|---|---|
-| T0-a 輸入：每種 `input` 的 `Message` 進到 ImGui IO（鍵、修飾鍵、滑鼠、滾輪方向、提交的文字、失焦） | 文件 World 不帶 `sdl_window`，測試直接寫 `Message`，跑一輪，看 ImGui IO 與一個測試 widget 的結果（按鈕被按、文字框收到「日本語」） | `tools-imgui-wheel-sign`、`tools-imgui-mod-dropped`、`tools-imgui-text-ignored`、`tools-imgui-focus-ignored` |
+| T0-a 輸入：每種 `input` 的 `Message` 進到 ImGui IO（鍵、修飾鍵、滑鼠、滾輪方向、提交的文字、失焦、這一幀的時間）；字母照 `character`、其他照 `KeyCode` | 文件 World 不帶 `sdl_window`，測試直接寫 `Message`，跑一輪，看 ImGui IO 與一個測試 widget 的結果（按鈕被按、文字框收到「日本語」）；`KeyCode::Q`＋`character='a'`（AZERTY 的 A 鍵）要變成 `ImGuiKey_A` | `tools-imgui-wheel-sign`、`tools-imgui-mod-dropped`、`tools-imgui-text-ignored`、`tools-imgui-focus-ignored`、`tools-imgui-key-by-position` |
 | T0-b 請求：文字框聚焦時寫 `TextInputRequest{enabled, 位置}`、移開時關；游標形狀與複製寫成 `window` 的請求 | 同上，讀 `TextInputRequest`、`WindowRequest::cursorIcon`、`CopyToClipboard` | `tools-imgui-ime-never-off`、`tools-imgui-cursor-fixed`、`tools-imgui-copy-dropped` |
 | T0-c 組字：組字中的字串畫在游標處 | 寫 `TextComposition`，看 draw data 多了那段字的頂點 | `tools-imgui-preedit-hidden` |
-| T0-d 繪製：一個畫面變成一個 `Pass2D`；頂點、32 位元索引、每個命令的 `Draw2D`（裁切框、`indexOffset`、`vertexOffset`、貼圖）和 ImGui 的 draw data 一一對應；`view`＝邏輯大小 | 渲染 World `extractFrom` 文件 World，跑一輪，比 `RenderCommands` 與 draw data | `tools-imgui-clip-dropped`、`tools-imgui-vtx-offset-zero`、`tools-imgui-view-physical` |
-| T0-e 貼圖：圖集第一次建、局部更新、刪掉都變成 `RenderTextures` 的操作；ImGui 的貼圖 id 對到 `TextureId` | 同上，看 `RenderTextures::Pending()`；換字型大小後看到更新 | `tools-imgui-update-as-create`、`tools-imgui-destroy-kept` |
+| T0-d 繪製：一個畫面變成一個 `Pass2D`；頂點、32 位元索引、每個命令的 `Draw2D`（裁切框、`indexOffset`、`vertexOffset`、貼圖）和 ImGui 的 draw data 一一對應；`view`＝綁定相機 viewport 的邏輯大小 | 文件 World 有一個主視窗相機，渲染 World `extractFrom` 文件 World，跑一輪，比那個相機 Overlay 的 `RenderCommands` 與 draw data | `tools-imgui-clip-dropped`、`tools-imgui-vtx-offset-zero`、`tools-imgui-view-physical` |
+| T0-e 貼圖：圖集第一次建、局部更新、刪掉都變成 `RenderTextures` 的操作；`world_imgui` 先 `SetTexID` 再設 OK，draw cmd 的貼圖解成同一個 id、對到 `TextureId` | 同上，看 `RenderTextures::Pending()` 與 `Draw2D::texture`；換字型大小後看到更新 | `tools-imgui-update-as-create`、`tools-imgui-destroy-kept`、`tools-imgui-texid-unset` |
 | T0-f 繪製那半不碰 ImGui 的 context | 設計審查（不加守衛，記憶 `no-guards-against-misuse`） | — |
-| T0-g 檔案對話框（Q2＝A）：請求→結果的 `Message`；取消、多選、篩選 | `window` 的資料測試；SDL 那段只在實機看（L2） | `tools-dialog-cancel-as-pick` |
+| T0-g 檔案對話框（Q2＝A）：`window` 登記 `ShowFileDialog`／`FileDialogResult`；`sdl_window` 讀請求、把 SDL 的回答轉成結果——選了、取消（空清單）、失敗（NULL）、回兩次只認第一次、別的執行緒回的照 `tag` 在下一輪寫出 | `window`：只測資料（型別登記、`Message` 一輪後清掉）。`sdl_window`：`plugins/sdl_window/tests/adapters/sdl/` 用替身的 SDL 對話框函式（照 master 可替換的 launcher，`M:engine/platform/sdl/native/include/engine/platform/sdl/SdlPlatformNative.hpp:57-82`）測上面五種。真的對話框出不出得來只在實機看（L2） | `tools-dialog-cancel-as-pick`、`tools-dialog-failed-as-cancel`、`tools-dialog-second-answer-kept`（都放 `sdl_window` 的 adapter 測試那邊，`window` 的資料測試殺不死它們） |
+| T0-h 相機（B1）：主視窗有兩個相機時 ImGui 的 `Pass2D` 只進 order 大的那個；`ImGuiCamera` 指定了就只進指定的；沒有合格相機時不排、不回錯 | 渲染 World 跑一輪，數每個相機 Overlay 的 ImGui pass | `tools-imgui-every-camera`、`tools-imgui-camera-ignored` |
+| T0-i 預覽（P4b）：`ImGui::Image(ImGuiTargetTexture(t))` 的 `Draw2D::texture`＝`TargetTextures::Find(t)`；t 放掉之後那格是空的、不回錯；預覽相機（畫進 t）的 pass 排在 ImGui 那個相機的 pass 之前 | 文件 World 開一個 render target 與一個預覽相機，跑一輪，看 `Draw2D::texture` 與合成後 pass 的先後 | `tools-imgui-target-unresolved`、`tools-imgui-target-as-imgui-tex` |
+| T0-j context 的範圍（S8）：兩個 Product 先後建、交錯跑、先後刪，各用各的 context；都刪掉後 `ImGui::GetCurrentContext()` 是 null | `plugins/imgui/tests/` 建兩個 Product 跑 | `tools-imgui-context-leaked`、`tools-imgui-context-not-set` |
+| T0-k 字型：不讀任何資產就畫得出「日本語」的字形 | draw data 裡那三個字有字形（非 fallback 的 `?`） | `tools-imgui-font-missing` |
+| T0-l `imgui.ini`：寫在 `UserDataDirectory` 底下；拿不到時是 `nullptr`、不回錯 | 替身的使用者資料夾 | — |
 
 ### 7.2 T1～T5
 
-- **照搬的部分**：master 的測試一起搬（audio 19、model 33、ui 約 21、map 的 `Editing`／`Tools` 測試），**判定不改**；只改呼叫的 API 名。這是「行為不變」的證據。
+- **master 的測試**（S9）：每批開工前列一張表，master 的每個測試逐條分成：
+  - **照搬**：判定不改，只改呼叫的 API 名。這是「行為不變」的證據。
+  - **改判定**：附理由。例：CLI 測試的 `--asset-catalog`（`M:tests/audio_editor/AudioEditorCliTests.cmake:21-35`）改成 `--content`；ui_editor 的 `"texture"` 改成 `"image"`（`M:tools/ui_editor/src/UiDocumentBridge.cpp:40-43`）。
+  - **不帶**：附理由。例：`M:tests/audio_editor/audio_editor_dependency_guard.py`——gyo2 的依賴由 `project.json` 的選擇決定、連結集由建置的登記產生，這個守衛守的東西已經不靠手寫；AGENTS §3 也不加防誤用的守衛。最後帶不帶照這張表在設計審查定。
+  - 這張表是那批設計審查的輸入。**master 的測試不算第 8 節說的「既有測試」**（那是 gyo2 現有的）。
 - **改寫的部分**各一組判定：
-  - T1：輸出的 `.wav` 由 `audio` 的 `WavLoader` 讀得回（48 kHz、PCM16、聲道數）；catalog 登記後由 `ParseCatalog`／`ValidateCatalog` 讀得回、其他行的位元組不變（Q4＝A）；同 id 不同 type、同 path 不同 id 拒絕（登記政策歸工具）。突變：`tools-audio-rate-kept`、`tools-audio-catalog-reformat`、`tools-audio-dup-id-accepted`。
-  - T2：一次筆刷只重烘碰到的 chunk；存檔後 `voxel_map` Module 驗證通過、`verify-map` 通過；Goxel 鍵位表（`T`／`R`／`G`／`B`…）由一張表決定、測試讀表。突變：`tools-map-rebake-all`、`tools-map-undo-stroke-split`、`tools-map-save-grid-only`。
-  - T3：寫出的 `gyo.anim_events`／`gyo.event_sounds` 用遊戲出貨的檔當 fixture，讀→寫→讀一致（對齊測試）。突變：`tools-model-events-version`、`tools-model-time-rounded`。
+  - T1：
+    - 輸出的 `.wav` 由 `audio` 的 `WavLoader` 讀得回（48 kHz、PCM16、聲道數）。
+    - catalog（S4）：新 id 插一行；同 id 同 type 只改 `path` 的值，**那一條的其他欄位與整份其他位元組不變**；同 id 不同 type、同 path 不同 id 拒絕；新 id 進 `--catalog` 指定的那份、沒給就第一份；寫回後 `ReadContent` 讀得回、跨 catalog 的 id 唯一。
+    - 突變：`tools-audio-rate-kept`、`tools-audio-catalog-reformat`、`tools-audio-dup-id-accepted`、`tools-audio-update-drops-fields`、`tools-audio-new-in-wrong-catalog`。
+    - T1b 的打包：安裝後的包裡有授權告示；`checks.json` 的 CLI 檢查在 installed acceptance 跑得過。
+  - T2：
+    - 一次筆刷只重烘碰到的 chunk；存檔後 `voxel_map` Module 驗證通過、`verify-map` 通過。
+    - 鍵（S12）：**測試把 Goxel 的鍵寫死**（`T`／`R`／`G` 照 `~/Code/GitHome/goxel/src/goxel.c:1896-1920`，筆刷等照第 5.2 節的出處），不讀工具自己的表，這樣表裡換一個鍵測試就會紅。
+    - 共用 plugin 的測試放 plugin 自己的 `tests/`：有沒存的變更時 `WindowCloseRequested` 不關窗、問完照答案關；對話框結果照 `tag` 回到發出的那一方。
+    - 突變：`tools-map-rebake-all`、`tools-map-undo-stroke-split`、`tools-map-save-grid-only`、`tools-map-key-swapped`、`tools-shell-close-unsaved`、`tools-shell-dialog-misrouted`。
+  - T3：寫出的 `gyo.anim_events`／`gyo.event_sounds` 用 `tests/model_viewer/fixtures/` 的複本（來自遊戲出貨的檔）讀→寫→讀一致（對齊測試）。突變：`tools-model-events-version`、`tools-model-time-rounded`。
   - T4：子批宣告時列。
-- **GUI 的 smoke**：每個工具一個「不開視窗跑 N 輪」的測試（文件 World＋渲染 World，不帶 `sdl_*`），確認組得起來、產出 `Pass2D`。
+- **GUI 的 smoke**：每個工具一個「不開視窗跑 N 輪」的測試（文件 World＋渲染 World，不帶 `sdl_*`），確認組得起來、ImGui 的相機收到 `Pass2D`。
 
 ---
 
 ## 8. 停止條件
 
-- 既有測試的判定要改才過（不是輸入資料）→ 停、回報。
-- 要改 `RenderCommands`、`RenderTextures` 的公開形狀才接得上 ImGui → 停（第 9 節：渲染 C1 正在改那一層）。
-- ImGui 1.92 的貼圖契約做不到「繪製那半只讀抽出的資料」→ 停，帶版本與原始碼行號回報（SDL 宣告第 6.2 節的例外範圍要重寫）。
-- 移植中發現 gyo2 的 Module 缺一個工具非要不可的機制（例：`json` 沒有可變 DOM）→ 不自己補進 Engine，停、列選項交使用者。
+- 既有測試（gyo2 現有的；master 搬來的不算，第 7.2 節）的判定要改才過（不是輸入資料）→ 停、回報。
+- 要改 `RenderCommands`、`RenderTextures`、`RenderTargets`、`TargetTextures` 的公開形狀才接得上 ImGui 或預覽 → 停（第 9 節：渲染 C1 正在改那一層）。
+- ImGui 1.92 的貼圖契約做不到「繪製那半只讀抽出的資料」，或 context 的範圍做不到第 4.2 節第 2 點 → 停，帶版本與原始碼行號回報（SDL 宣告第 6.2 節的例外範圍要重寫）。
+- `window`／`sdl_window` 要加的公開介面超出第 4.2 節第 9 點（兩個 `Message`）→ 停、回報。
+- 移植中發現 gyo2 的 Module 缺一個工具非要不可的機制（例：`json` 沒有可變 DOM、Windows 的主控台要 `core/os` 新機制）→ 不自己補進 Engine，停、列選項交使用者。
 - 任何一批超過估時上限 1.5 倍 → 停、回報（記憶 `time-box-and-decision-gate`）。
 
 ---
@@ -269,10 +326,11 @@ v8-arch-gyo2-tools-port
 
 | 卡 | 可能碰的 | 處理 |
 |---|---|---|
-| 渲染 C（#417）C1 | `RenderTextures`、`RenderCommands` 的基盤（批次表〈機制層總覽〉：C1 先落） | T0 只**用**這兩個、不改形狀（32 位元索引就是為了不改）。T0 開工前 fetch＋merge gyo2；C1 先合併就照它的形 |
+| 渲染 C（#417）C1 | `RenderTextures`、`RenderCommands` 的基盤（批次表〈機制層總覽〉：C1 先落） | T0 只**用**這兩個與 `RenderTargets`／`TargetTextures`、不改形狀（32 位元索引就是為了不改）。T0 開工前 fetch＋merge gyo2；C1 先合併就照它的形 |
 | 渲染 E0、F1（#418、#419） | 材質 shader、`ImageData` 的格式 | T0 的圖集用 RGBA8 的 `RenderTextures::Create`，不經 `ImageData`；開工時再查 |
-| 存檔 #404、I4 #413、音效 #427、移動屬性 #425、過場 #416、空手揮拳 #397 | 遊戲層 | 沒有同檔。T3 讀遊戲的 `ClientWorld.cpp` 只為了寫對齊測試的 fixture，不改它 |
-| `sdl_window`（Q2＝A，要加檔案對話框） | `plugins/sdl_window` | 開工時查有沒有別卡在改；有就先列出來 |
+| 存檔 #404、I4 #413、音效 #427、移動屬性 #425、過場 #416、空手揮拳 #397 | 遊戲層 | 沒有同檔。T3 讀遊戲的 `ClientWorld.cpp` 只為了照抄 fixture，不改它；遊戲若改 `gyo.anim_events` 的讀法，照第 5.3 節的分工由那張卡同步 model_viewer |
+| `window`、`sdl_window`（Q2＝A，加檔案對話框） | `engine/modules/window`、`plugins/sdl_window`、`docs/architecture/target/v2/window.zh-Hant.md` | 開工時查有沒有別卡在改；有就先列出來 |
+| 發版流程（`prepare-release.yml`、`build/cmake/GyoAcceptance.cmake`） | T1b 第一次登記 release 工具：L1 toolchain 列開始組包 | T1b 開工時查有沒有別卡在改發版或 CI；記下 L1 時間差交主會話 |
 
 ---
 
@@ -281,12 +339,15 @@ v8-arch-gyo2-tools-port
 | # | 判了什麼 | 根據 |
 |---|---|---|
 | L-1 | `ImDrawIdx`＝32 位元（imconfig） | `RenderCommands.hpp:126`、`GPUDevice.cpp:1347`、`imconfig.h:121`、`imgui_impl_sdlgpu3.cpp:104`；不改 `RenderCommands`（第 4.2 節第 3 點） |
-| L-2 | 3D 預覽＝整窗場景＋ImGui 疊上；畫進 ImGui 子視窗的 render target 預覽只在 T4 需要時加 | Goxel（`src/gui.cpp`）、master 的地圖編輯器本來就是整窗；省掉離屏與讀回（P5） |
-| L-3 | T0 不建共用工具函式庫；第二個工具出現實際重複時抽 `tools/tool_common/` | 記憶 `no-shit-mountain`、AGENTS §1.8 |
-| L-4 | 工具用的 CJK 字型：放一份 `BIZUDPGothic-Regular.ttf`（4.5 MB，OFL）在 `assets/tools/fonts/`，四個工具共用、打包時帶；不讀遊戲的 `assets/object_*`（刪遊戲不能弄壞工具，AGENTS §1.8），不找系統字型（Linux 不一定有、要碰 OS 層） | master 找系統字型（`ImGuiShell.cpp:41-124`）；SDL 宣告第 9.1 節末的授權告示一起做 |
-| L-5 | `gyo.anim_events`／`gyo.event_sounds` 的寫法放 model_viewer，對齊測試用遊戲的檔；不搬進 Engine | P6；gyo2 讀者是遊戲（`ClientWorld.cpp:2607`） |
-| L-6 | 每批一個 PR | P2「要盡快能用」優先於「少開 PR」；T0 之後每批都獨立可用 |
-| L-7 | 批次表第 269 行「tools.csv 待使用者定」已由 `-decisions-2026-11-26-night` (3) 定了（#354 合併），不再問；批次表那行由主會話改 | HANDOFF 第 389、395 行 |
+| L-2 | **撤回**（修訂 1）。原判「3D 預覽＝整窗場景＋ImGui 疊上」的根據「master 的地圖編輯器本來就是整窗」不屬實（master 是左面板＋子視窗 `ImGui::Image`），而且和使用者 11-11 的 runtime-composition §3b 不同。改照 §3b（P4b，第 4.2 節第 7 點）；不另立題問使用者——§3b 已是使用者的決定，照它做也和 master 的版面一致，卡片沒有「整窗更好」的證據 | `M:tools/voxel_map_editor/src/window/EditorWindow.cpp:122`、`:134-136`、`:580-603`；`runtime-composition.zh-Hant.md:41` |
+| L-3 | **改**（修訂 1）：T0 不建共用程式；選擇窗記帳與關窗提示 T1 先寫、**T2 抽成共用 plugin**（不是 `tools/tool_common/`）；名字與位置交主會話 | P13（架構師保留，`runtime-composition.zh-Hant.md:61`）；記憶 `no-shit-mountain` |
+| L-4 | **改**（修訂 1）：工具的 CJK 字型（`BIZUDPGothic-Regular.ttf`，OFL，OFL 全文一起放，同 `assets/object_connect/LICENSES/` 的做法）放 `plugins/imgui/fonts/`、**建置時嵌進 `imgui` 函式庫**；不走資產（原判的 `assets/tools/` 不合 P7 的 `assets/<產品>/`，而且工具沒有掛內容的路，S6）；不讀遊戲的資產、不找系統字型 | Goxel `src/gui.cpp:385-414`＋`tools/create_assets.py`；`build/cmake/GyoContent.cmake:52-79`、`GyoGameProject.cmake:176`（只有遊戲掛內容） |
+| L-5 | `gyo.anim_events`／`gyo.event_sounds` 的寫法放 model_viewer，fixture 複製進 `tests/model_viewer/fixtures/`；格式改版由改遊戲讀法的卡同步；不搬進 Engine | P6、P14；gyo2 讀者是遊戲（`ClientWorld.cpp:2607-2608`、`:2680-2690`） |
+| L-6 | 每批一個 PR，T1 兩個（T1a、T1b） | P2「要盡快能用」優先於「少開 PR」；T0 之後每批都獨立可用 |
+| L-7 | 批次表「待使用者定：`voxel_map_editor`…」那列已由 `-decisions-2026-11-26-night` (3) 定了（#354 合併），不再問；批次表那列由主會話改 | gyo2 HANDOFF `v8-arch-gyo2-decisions-2026-11-26-night` |
+| L-8 | ImGui 只畫在一個相機：`ImGuiCamera` 指定的，沒指定就主視窗上 order 最大的 | 第 4.2 節第 6 點；`ui_render` 的 `UiRoot.camera`（`UiRenderModule.cpp:213-224`）；Bevy `UiTargetCamera`〔知〕 |
+| L-9 | 檔案對話框的形：兩個 `Message`、欄位照 master、取消／失敗在 adapter 判、不做多選 | 第 4.2 節第 9 點；`Window.hpp` 的 `CopyToClipboard`；master `SdlPlatform.hpp:158-189` |
+| L-10 | 每個工具一個執行檔：`gui` 是預設變體，同一個執行檔也收 CLI 子命令；`cli` 變體留給不要視窗的建置與測試。Windows 上 GUI 程式的主控台怎麼處理（只有 GUI 子系統時跑子命令看不到輸出；只有主控台子系統時雙擊會多開一個主控台視窗）在 T1b 定，要 `core/os` 新機制就照第 8 節停下 | 只有預設變體進包（`GyoToolRegistry.cmake:250-254`）；Windows 的影響未確認，T1b 在實機看 |
 
 ---
 
@@ -310,6 +371,8 @@ v8-arch-gyo2-tools-port
 
 **決定**（2026-12-04）：使用者選 A（作業系統原生對話框）。原話「照建議」（回答 side chat 問的 Q2）。比過的：B 工具自己用 ImGui 畫檔案瀏覽器；C 不做對話框，路徑從命令列、文字框或拖放進來。理由（side chat 轉述）：三平台都是系統原生對話框，遊戲之後也能用；和剪貼簿、輸入法同一種做法；SDL 宣告 P10 已定「工具那批加」；Godot 也放平台層。記錄在 gyo2 HANDOFF `v8-arch-gyo2-tools-port-q2-native-dialog`（`8425eb23a`）。這不是整份宣告的動工前核准。
 
+**修訂 1 的補充**：敵對式檢查（S3）指出一次性的動作該用 `Message`、不用每幀讀的請求資料，所以第 4.2 節第 9 點把「請求」也定成 `Message`（照 `CopyToClipboard`）。仍是 A 的做法（Engine 的 `window`＋`sdl_window` 用系統原生對話框），只是請求的形狀更細，不推翻使用者的選擇。
+
 以下是當時交使用者的選項，原樣保留。
 
 | 選項 | 做法 | 取捨 |
@@ -322,7 +385,7 @@ v8-arch-gyo2-tools-port
 
 **決定**（2026-12-04）：使用者選 A（四個工具的 `gui` 變體都 `packageable`、`release=true`）。原話「照建議」（回答 side chat 問的 Q3）。做法：走 `prepare-release.yml` 發版列車，授權告示照 SDL 宣告第 9.1 節。比過的：B 只有 ui_editor 打包（和 master 相同）；C 都不打包。理由（side chat 轉述）：要把任務分給沒有建置環境的人；P8 要求 release 工具三平台都有，四個工具都滿足。記錄在 gyo2 HANDOFF `v8-arch-gyo2-tools-port-q3-release-all`（`e04fc947c`）。這不是整份宣告的動工前核准。
 
-**代價：發版不簽章**。主會話查過 gyo2 的 `.github/`、CMake、腳本，沒有 `codesign`／`notarytool`／`signtool`；本卡在 `e04fc947c` 上以 `git grep -i -E "codesign|notarytool|signtool" -- . ':!docs'` 複查，零命中。所以發出去的 app 未簽章，拿到的人要手動允許開啟（macOS 的 Gatekeeper、Windows 的 SmartScreen 會擋或警告〔知〕）。**這張卡不加簽章**；要簽章另立任務。
+**代價：發版不簽章**。主會話查過 gyo2 的 `.github/`、CMake、腳本，沒有 `codesign`／`notarytool`／`signtool`；本卡在 `e04fc947c` 上以 `git grep -i -E "codesign|notarytool|signtool" -- . ':!docs'` 複查，零命中。所以發出去的 app 未簽章，拿到的人要手動允許開啟。各平台（都是〔知〕，沒有實機查證）：Windows 的 SmartScreen 會警告、要按「仍要執行」；**Windows 11 的 Smart App Control 開著時直接擋、沒有繞過的按鈕**；macOS 15 拿掉了 Control＋點兩下開啟，要到「系統設定 → 隱私權與安全性」按「仍要開啟」或清掉 quarantine 屬性；Linux 要自己加執行權限。另外兩個分支都沒有 `.app` 包、Windows 的執行檔沒有 `WIN32_EXECUTABLE`，雙擊時可能多開一個主控台視窗（影響未確認，L-10）。**這張卡不加簽章**；要簽章另立任務。這張卡做的是：T1b 起每個工具的 README 寫各平台第一次開啟的步驟；**對外發第一版前，每個平台在乾淨的機器實開一次**（L2，第 6.1 節）。
 
 以下是當時交使用者的選項，原樣保留。
 
@@ -358,3 +421,62 @@ gyo2 的 `WriteCatalog` 把整份重排成緊湊 JSON（`Catalog.cpp:385`）；r
 - 不改 `gyo.voxel_grid`、`gyo.voxel_map` 的格式（地圖圖層要改格式，另交使用者）。
 - 不做 Goxel 的材質、光照、算圖、匯出面板（`src/gui/app.c:85-90` 的 Material／Light／Render／Export）：地圖的外觀在遊戲裡定。
 - 不帶量測命令（`measure-preview`、`measure-map`），大地圖 S5 要時再帶。
+- 不加簽章與公證（第 11 節 Q3 的代價；另立任務）。
+- 不做拖放開檔（`input`／`window` 沒有 drop 事件，master 的 audio_editor 也只有對話框；N3）。
+- 不做檔案對話框的多選（第 4.2 節第 9 點）。
+- 不接 SDL 宣告留給 K 的三個原始碼掃描（第 13.3 節：交回主會話）。
+
+---
+
+## 13. 敵對式檢查的處理（修訂 1）
+
+檢查者 Opus／high，受檢 head `7a121821d`，只給宣告、開卡原話與程式碼；全文在主 checkout 的 `build/evidence/gyo2-tools-port/adversarial-1204.zh-Hant.md`（不進 repo）。卡片逐條對過原始碼：B1、S1～S12 的證據都屬實（S3 引的 master `SdlPlatformNative.hpp` 實際路徑是 `engine/platform/sdl/native/include/…`，已更正）；nit 照列。
+
+### 13.1 blocker 與 should
+
+| # | 指出的事 | 處理 | 理由 | 改在哪 |
+|---|---|---|---|---|
+| B1 | `CameraPhase::Overlay` 是每個相機的 phase，`imgui_render` 沒依賴 `camera_render`、文件 World 沒相機；ImGui 綁哪個相機沒定 | **採納** | `Compose.hpp:35-46`、`UiRenderModule.cpp:119-124` 屬實；沒有相機就一個 pass 都產不出 | 第 4.2 節表、第 5、6 點；T0-d、T0-h；L-8 |
+| S1（主會話升 blocker） | L-2 根據不屬實、和 §3b 不同 | **採納：照 §3b，不立 Q5** | master 確實是面板＋子視窗；§3b 是使用者的決定，現有機制（`RenderTargets`→`TargetTextures::Find`、相機 order）就做得到，不必改 `RenderCommands`；卡片沒有「整窗更好」的證據，所以不交題 | P4b；第 4.1 節 master 列；第 4.2 節第 7 點；第 5.2、5.3 節；T0-i；L-2 撤回 |
+| S2 | HID 鍵碼照實體位置，和官方後端（字母照 keycode）不同 | **採納** | `imgui_impl_sdl3.cpp:211-343`、`Input.hpp:84-94` 屬實 | 第 4.2 節第 1 點；T0-a；`tools-imgui-key-by-position` |
+| S3 | 對話框介面沒定形、突變放錯層 | **採納（五點全收）**；另外不做多選 | 一次性動作照 `CopyToClipboard` 用 `Message`；欄位照 master；取消／失敗在 adapter 判；`window` 的文件同步。多選 master 沒有、沒有點名的 Feature | 第 4.2 節第 9 點；T0-g；第 9 節；L-9 |
+| S4 | Q4＝A 落實不完整：master 是新增或更新、要保留其他欄位；跨 catalog 唯一要 `ReadContent` | **採納** | `CatalogText.hpp:19-28`、master 測試 `:220-234` 屬實 | 第 5.1 節；第 7.2 節 T1 |
+| S5 | L-4 和 T3 的 fixture 自相矛盾；格式 owner 沒對照 §4 | **採納** | 遊戲的讀法寫在 `ClientWorld.cpp` 裡，對齊只抓得到 fixture | 第 5.3 節；L-5；P14；第 13.3 節 |
+| S6 | Q3＝A 的落實與代價不夠 | **採納，第 3 點部分採納** | 1：字型改成嵌入（L-4），工具不需要自己的內容根，就不用開 `gyo_attach_content` 給工具；2、4、5：放進 T1b 與 L-10、Q3 的代價；3：CI 的時間成本現在沒有數據，不先估，T1b 登記前後量了交主會話；每個工具的驗收契約（`checks.json`）放進各批完成條件 | 第 4.2 節第 4 點；第 6 節、第 6.1 節；第 11 節 Q3；L-4、L-10 |
+| S7 | K 留下的三個原始碼掃描與「tools 線要不要實機證據」沒接也沒交回 | **第 1 點交回主會話；第 2 點這張卡接一部分** | 見第 13.3 節 | 第 13.3 節；第 6.1 節 T0；第 12 節 |
+| S8 | 全域 context 的例外範圍沒寫清（誰建刪、`SetTexID`、`TexRef` 的指標） | **採納** | `imgui.h:3477`、`:3504-3506`、`:3875-3877` 屬實 | 第 4.2 節第 2 點；T0-e、T0-j |
+| S9 | 「master 測試一起搬、判定不改」和要改寫的部分相衝 | **採納** | CLI 參數、`"texture"`→`"image"` 確實會改判定 | 第 7.2 節；第 8 節第一條 |
+| S10 | L-3 和並行開卡、架構師保留相衝 | **採納** | §4 的保留要求進共用 plugin | 第 4.2 節第 8 點；第 6 節的順序；L-3；P13 |
+| S11 | 沒有每批完成條件、沒提 dev_log | **採納** | — | 第 6.1 節 |
+| S12 | T2「測試讀表」殺不死錯的鍵 | **採納** | — | 第 7.2 節 T2；`tools-map-key-swapped` |
+
+### 13.2 nit
+
+| # | 處理 | 改在哪 |
+|---|---|---|
+| N1 遊戲的 `RegionPictureOf` 工具不能呼叫 | 採納：T2 自己寫約 20 行 | 第 3.3 節；第 5.2 節 |
+| N2 批次表行號會漂 | 採納：改寫列的開頭或 HANDOFF id | 檔頭依據；P8；第 5.3 節；L-7 |
+| N3 沒有 drop 事件 | 採納：第 1 節改成對話框；拖放列入不做 | 第 1 節；第 12 節 |
+| N4 三列的依賴和 SDL 宣告第 9.1 節不同 | 採納：註明偏離與理由 | 第 4.2 節開頭 |
+| N5 `world_imgui` 少 `world_time`；字型要 `world_asset` | 部分採納：加 `world_time`；字型改嵌入後不需要 `world_asset`（要讀模型、聲音的工具才加） | 第 4.2 節表、第 5 點 |
+| N6 `imgui.ini` 寫目前目錄 | 採納：`UserDataDirectory` | 第 4.2 節第 10 點；T0-l |
+| N7 `content.json` 可列多份 catalog | 採納：已在的那份、`--catalog`、預設第一份 | 第 5.1 節 |
+| N8 T1 實為兩個 PR | 採納 | 第 6 節；L-6 |
+| N9 Linux 對話框要 portal 或 zenity | 採納（〔知〕）：`Failed` 要顯示 | 第 4.2 節第 9 點 |
+| N10 ui_editor 測試數 | 採納：T4 列清單時照實數 | 第 3.1 節 |
+
+### 13.3 交回主會話的事
+
+1. **S7 第 1 點：SDL 宣告排在「子批 K 的 scenario 通過後」立的三個原始碼掃描**（`engine/` 不 include `plugins/`、不含 SDL 標頭；SDL 只被 `plugins/sdl*` PRIVATE 連結；SDL-1 的 adapter include 界線；`sdl-declaration.zh-Hant.md` 第 9.1 節「AGENTS §3 的守衛時期」那一點）。**卡片建議：交回主會話，不在這張卡接。** 理由：
+   - 這三條守的是 SDL-1 與層的界線這些寫明的契約（不屬於「防誤用的守衛」，該立），但不是工具的契約。
+   - K 取消後，原本的觸發點「K 的 scenario 通過」最接近的是「T0 合併」（第一個 ImGui 跑在 SDL 上的產品）。建議主會話把觸發點改成 T0 合併後，另開一張小卡或交 SDL 那條線。
+   - T0 已是上段的大批（18～26 h）；再加三個掃描、它們的正例與突變，第一個工具會晚交。而且這些掃描改的是 `tests/common` 的守衛，和其他卡撞的機會比工具目錄大。
+   - 這張卡做的：T0 合併時在 PR 與 HANDOFF 寫「觸發點到了」。
+2. **S7 第 2 點：「tools 線不需要實機證據」的現行規則要不要改**（原本交給 K 的宣告）。**卡片建議：這張卡只接一部分，規則本身交回主會話。** T0 的完成條件加「Windows 實機按一次 IME」（L2）——候選窗和組字的位置是 CI 看不到的（記憶 `ci-is-primary-standard`：實機只做 CI 做不到的）。規則本身要不要改是規則的事，這張卡不改。
+3. **共用 plugin 的名字與位置**（P13、L-3）：架構師保留的那條是主會話的；T2 的設計審查前帶候選交主會話。
+4. **`gyo.anim_events`／`gyo.event_sounds` 的同步分工**（第 5.3 節、L-5）要不要登記到 `docs/cross-component-rules.md`：交主會話（由圖書管理員維護）。
+5. **批次表三列要更新**：「待使用者定：`voxel_map_editor`…」已定（L-7）；「catalog 工具（audio_editor 寫，ui_editor、model_viewer 讀）…」不準（model_viewer 也寫）；「K 已取消…ImGui 預設 16 位元索引…K 要定 `ImDrawIdx` 怎麼接」由 L-1 處理。
+
+### 13.4 有沒有新增要問使用者的題
+
+**沒有。** S1 照使用者 11-11 的 §3b 做（不需要再問）；其他都是照原始碼、已定的原則與架構師保留修正。交回主會話的事列在第 13.3 節。
