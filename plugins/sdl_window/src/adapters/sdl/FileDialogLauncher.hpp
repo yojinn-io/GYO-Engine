@@ -25,10 +25,6 @@ struct FileDialogLauncher final {
 
 // The launcher over SDL's own functions: one call of the kind's function, one file at most, the window, the filters
 // (not for a folder) and the location.
-[[nodiscard]] FileDialogLauncher SDLFileDialogLauncher() noexcept;
-
-// FileDialogs::Show through a given launcher (Show is this with SDLFileDialogLauncher()).
-void ShowFileDialogWith(FileDialogs& dialogs, Engine::Window::ShowFileDialog request, SDL_Window* window,
-                        const FileDialogLauncher& launcher);
+[[nodiscard]] const FileDialogLauncher& SDLFileDialogLauncher() noexcept;
 
 } // namespace GYO::Plugins::SDLWindow::Adapter

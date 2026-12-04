@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of world_imgui and imgui_render (docs/architecture/target/v2/tools-port-declaration.zh-Hant.md, section 7.1, T0-a to T0-k; v8-arch-gyo2-tools-imgui). One per wrong decision the declaration names. Not added: T0-f (the render half never touches Dear ImGui's context: design review, no guard), T0-l (imgui.ini's place: no mutant named). The file dialog's mutants (tools-dialog-*) are in docs/architecture/target/v2/scripts/sdl_mutations.json with sdl_window's adapter tests. Run: python3 tests/common/mutation/run_mutations.py --build-dir <a build with GYO_PLUGINS including world_imgui and imgui_render> --catalog plugins/imgui_render/tests/imgui_mutations.json.",
+ "description": "Declared mutants of world_imgui and imgui_render (docs/architecture/target/v2/tools-port-declaration.zh-Hant.md, section 7.1, T0-a to T0-k; v8-arch-gyo2-tools-imgui). One per wrong decision the declaration names, and the ones the T0 reviews added (guards name the review). Not added: T0-f (the render half never touches Dear ImGui's context: design review, no guard), T0-l (imgui.ini's place: no mutant named). The file dialog's mutants (tools-dialog-*) are in docs/architecture/target/v2/scripts/sdl_mutations.json with sdl_window's adapter tests. Run: python3 tests/common/mutation/run_mutations.py --build-dir <a build with GYO_PLUGINS including world_imgui and imgui_render> --catalog plugins/imgui_render/tests/imgui_mutations.json.",
  "mutants": [
   {
    "id": "tools-imgui-wheel-sign",
@@ -9,8 +9,8 @@
     "tools-port-declaration 7.1 T0-a"
    ],
    "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
-   "find": "io.AddMouseWheelEvent(-event.vector.x, event.vector.y);",
-   "replace": "io.AddMouseWheelEvent(event.vector.x, event.vector.y);",
+   "find": "io.AddMouseWheelEvent(-event->delta.x, event->delta.y);",
+   "replace": "io.AddMouseWheelEvent(event->delta.x, event->delta.y);",
    "target": "gyo_imgui_tests",
    "cases": "imgui_input: the wheel*",
    "expect": "\\[imgui-wheel-x\\]"
@@ -22,7 +22,7 @@
     "tools-port-declaration 7.1 T0-a"
    ],
    "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
-   "find": "            Modifiers(io, event.key->modifiers);\n",
+   "find": "                    Modifiers(io, event->modifiers);\n",
    "replace": "",
    "target": "gyo_imgui_tests",
    "cases": "imgui_input: a key's modifiers*",
@@ -35,8 +35,8 @@
     "tools-port-declaration 7.1 T0-a"
    ],
    "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
-   "find": "case TimedEvent::Kind::Text: io.AddInputCharactersUTF8(event.text->c_str()); break;",
-   "replace": "case TimedEvent::Kind::Text: break;",
+   "find": "                    io.AddInputCharactersUTF8(event->text.c_str());",
+   "replace": "                    static_cast<void>(event);",
    "target": "gyo_imgui_tests",
    "cases": "imgui_input: committed text*",
    "expect": "\\[imgui-text\\]"
@@ -48,8 +48,8 @@
     "tools-port-declaration 7.1 T0-a"
    ],
    "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
-   "find": "case TimedEvent::Kind::FocusLost: io.AddFocusEvent(false); break;",
-   "replace": "case TimedEvent::Kind::FocusLost: break;",
+   "find": "    for (const In::KeyboardFocusLost* f : focusLost.Read()) events.push_back({f->time, FocusChanged{false}});",
+   "replace": "    for (const In::KeyboardFocusLost* f : focusLost.Read()) static_cast<void>(f);",
    "target": "gyo_imgui_tests",
    "cases": "imgui_input: losing the keyboard focus*",
    "expect": "\\[imgui-focus\\]"
@@ -87,8 +87,8 @@
     "tools-port-declaration 7.1 T0-b"
    ],
    "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
-   "find": "windowRequest.Get().cursorIcon = CursorOf(ImGui::GetMouseCursor());",
-   "replace": "windowRequest.Get().cursorIcon = Win::CursorIcon::Default;",
+   "find": "    if (request.cursorVisible) request.cursorIcon = CursorOf(cursor);",
+   "replace": "    if (request.cursorVisible) request.cursorIcon = Win::CursorIcon::Default;",
    "target": "gyo_imgui_tests",
    "cases": "imgui_requests: Dear ImGui's cursor*",
    "expect": "\\[imgui-cursor\\]"
@@ -147,12 +147,12 @@
   },
   {
    "id": "tools-imgui-view-physical",
-   "what": "T0-d: the pass's view is the viewport in physical pixels",
+   "what": "T0-d: the pass's view is the viewport in physical pixels, not Dear ImGui's display",
    "guards": [
     "tools-port-declaration 7.1 T0-d"
    ],
    "file": "plugins/imgui_render/src/ImguiRenderPlugin.cpp",
-   "find": "    pass.view = Engine::Math::Rect{0.0F, 0.0F, static_cast<float>(viewport.size.x) / scale,\n                                   static_cast<float>(viewport.size.y) / scale};",
+   "find": "    pass.view = Engine::Math::Rect{0.0F, 0.0F, frame.displaySize.x, frame.displaySize.y};",
    "replace": "    pass.view = Engine::Math::Rect{0.0F, 0.0F, static_cast<float>(viewport.size.x), static_cast<float>(viewport.size.y)};",
    "target": "gyo_imgui_tests",
    "cases": "imgui_draw:*",
@@ -160,13 +160,13 @@
   },
   {
    "id": "tools-imgui-update-as-create",
-   "what": "T0-e: an update of the atlas is replayed as a new texture (RenderTextures::Create), not an update of the one made",
+   "what": "T0-e: an update of the atlas is made a new texture (RenderTextures::Create), not an update of the one made",
    "guards": [
     "tools-port-declaration 7.1 T0-e"
    ],
    "file": "plugins/imgui_render/src/ImguiRenderPlugin.cpp",
-   "find": "            const R::TextureId texture = mapped.Find(op.key);\n            if (texture != R::TextureId{}) textures.Update(texture, op.region, op.pixels);\n",
-   "replace": "            mapped.byKey.emplace_back(op.key, textures.Create(R::TextureDesc{op.region.width, op.region.height, R::TextureFilter::Linear}, op.pixels));\n",
+   "find": "        if (change.revision > made.revision) textures.Update(made.texture, change.region, Cut(texture, change.region));",
+   "replace": "        if (change.revision > made.revision) textures.Create(R::TextureDesc{change.region.width, change.region.height, R::TextureFilter::Linear}, Cut(texture, change.region));",
    "target": "gyo_imgui_tests",
    "cases": "imgui_textures:*",
    "expect": "\\[imgui-tex-update\\]"
@@ -178,8 +178,8 @@
     "tools-port-declaration 7.1 T0-e"
    ],
    "file": "plugins/imgui_render/src/ImguiRenderPlugin.cpp",
-   "find": "            textures.Release(found->second);\n",
-   "replace": "",
+   "find": "        textures.Release(made.texture);\n        return true;",
+   "replace": "        return true;",
    "target": "gyo_imgui_tests",
    "cases": "imgui_textures:*",
    "expect": "\\[imgui-tex-destroy\\]"
@@ -191,7 +191,7 @@
     "tools-port-declaration 7.1 T0-e"
    ],
    "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
-   "find": "            texture->SetTexID(static_cast<ImTextureID>(op.key));\n",
+   "find": "            texture->SetTexID(static_cast<ImTextureID>(made.key));\n",
    "replace": "",
    "target": "gyo_imgui_tests",
    "cases": "imgui_textures:*",
@@ -282,11 +282,141 @@
     "tools-port-declaration 7.1 T0-k"
    ],
    "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
-   "find": "        Img::AddToolFont(*io.Fonts, options.fontSize);\n",
+   "find": "        Img::AddFontFromBytes(atlas, options.font, options.fontSize);\n",
    "replace": "",
    "target": "gyo_imgui_tests",
    "cases": "imgui_font:*",
    "expect": "\\[imgui-font-cjk\\]"
+  },
+  {
+   "id": "tools-imgui-time-fixed",
+   "what": "T0-a: Dear ImGui's step is not the frame's real time",
+   "guards": [
+    "tools-port-declaration 7.1 T0-a"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "    return time.delta > 0 ?",
+   "replace": "    return false ?",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_input: a letter key*",
+   "expect": "\\[imgui-time\\]"
+  },
+  {
+   "id": "tools-imgui-keypad-by-character",
+   "what": "T0-a: a keypad key is read by the digit it types, not its place",
+   "guards": [
+    "tools-port-declaration 7.1 T0-a"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "    if (!IsNumpad(key.keyCode)) {",
+   "replace": "    if (true) {",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_input: a keypad key*",
+   "expect": "\\[imgui-keypad-by-place\\]"
+  },
+  {
+   "id": "tools-imgui-events-unordered",
+   "what": "T0-a: the frame's events are fed by Message type, not in the order they happened",
+   "guards": [
+    "tools-port-declaration 7.1 T0-a"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "    std::stable_sort(events.begin(), events.end(),\n                     [](const TimedEvent& a, const TimedEvent& b) { return a.time < b.time; });\n",
+   "replace": "",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_input: the frame's input*",
+   "expect": "\\[imgui-event-order\\]"
+  },
+  {
+   "id": "tools-imgui-window-focus-ignored",
+   "what": "T0-a: window's WindowFocused is not Dear ImGui's focus",
+   "guards": [
+    "tools-port-declaration 7.1 T0-a"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "    for (const Win::WindowFocused* f : focused.Read()) events.push_back({f->time, FocusChanged{f->focused}});",
+   "replace": "    for (const Win::WindowFocused* f : focused.Read()) static_cast<void>(f);",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_input: the window losing*",
+   "expect": "\\[imgui-window-focus\\]"
+  },
+  {
+   "id": "tools-imgui-ime-every-frame",
+   "what": "T0-b: the text input request is written every frame (IN-4: only when Dear ImGui's wish changes)",
+   "guards": [
+    "tools-port-declaration 7.1 T0-b"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "    if (request != state.written) {",
+   "replace": "    if (true) {",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_requests: a focused text field*",
+   "expect": "\\[imgui-ime-changed-only\\]"
+  },
+  {
+   "id": "tools-imgui-cursor-every-frame",
+   "what": "T0-b: the cursor is written every frame, over another writer's",
+   "guards": [
+    "review of v8-arch-gyo2-tools-imgui (PR #434)"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "    if (state.cursor == cursor) return;\n",
+   "replace": "",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_requests: Dear ImGui's cursor*",
+   "expect": "\\[imgui-cursor-changed-only\\]"
+  },
+  {
+   "id": "tools-imgui-cursor-never-hidden",
+   "what": "T0-b: Dear ImGui's ImguiMouseCursor_None does not hide the cursor",
+   "guards": [
+    "review of v8-arch-gyo2-tools-imgui (PR #434)"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "    request.cursorVisible = cursor != ImGuiMouseCursor_None;",
+   "replace": "    request.cursorVisible = true;",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_requests: Dear ImGui's cursor*",
+   "expect": "\\[imgui-cursor-hidden\\]"
+  },
+  {
+   "id": "tools-imgui-preedit-elsewhere",
+   "what": "T0-c: the composition is not drawn at Dear ImGui's text cursor",
+   "guards": [
+    "tools-port-declaration 7.1 T0-c"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "    const ImVec2 origin{ime.InputPos.x + kCursorOffset, ime.InputPos.y};",
+   "replace": "    const ImVec2 origin{kCursorOffset, ime.InputPos.y};",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_composition:*",
+   "expect": "\\[imgui-preedit-place\\]"
+  },
+  {
+   "id": "tools-imgui-tex-whole-update",
+   "what": "T0-e: a known texture is sent whole on every change, not the changed regions",
+   "guards": [
+    "review of v8-arch-gyo2-tools-imgui (PR #434)"
+   ],
+   "file": "plugins/imgui_render/src/ImguiRenderPlugin.cpp",
+   "find": "    const bool kept = !changes.empty() && changes.front().revision <= made.revision + 1;",
+   "replace": "    const bool kept = false;",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_textures: the atlas*",
+   "expect": "\\[imgui-tex-update-region\\]"
+  },
+  {
+   "id": "tools-imgui-tie-smaller-entity",
+   "what": "T0-h: of two cameras of one order, the smaller entity",
+   "guards": [
+    "tools-port-declaration 4.4 point 4"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "(camera.order == bestOrder && id > chosen->entity)",
+   "replace": "(camera.order == bestOrder && id < chosen->entity)",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_camera: of two cameras*",
+   "expect": "\\[imgui-tie-larger-entity\\]"
   }
  ]
 }

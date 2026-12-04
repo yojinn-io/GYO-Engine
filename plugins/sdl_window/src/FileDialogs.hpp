@@ -16,10 +16,16 @@
 namespace GYO::Plugins::SDLWindow {
 
 struct FileDialogMailbox;
+namespace Adapter {
+struct FileDialogLauncher;
+}
 
 class FileDialogs final {
 public:
+    // Over SDL's dialog functions.
     FileDialogs();
+    // Over another launcher (a test's), which must outlive this.
+    explicit FileDialogs(const Adapter::FileDialogLauncher& launcher);
     ~FileDialogs();
     FileDialogs(const FileDialogs&) = delete;
     FileDialogs& operator=(const FileDialogs&) = delete;
@@ -29,10 +35,9 @@ public:
     // The answers that arrived since the last call, in the order they arrived, each stamped now.
     [[nodiscard]] std::vector<Engine::Window::FileDialogResult> Take(Engine::Time::TimePoint now);
 
-    // The mailbox the adapter's requests answer into (they outlive this when SDL answers late).
-    [[nodiscard]] const std::shared_ptr<FileDialogMailbox>& Mailbox() const noexcept { return mailbox_; }
-
 private:
+    const Adapter::FileDialogLauncher* launcher_;
+    // The answers; shared with the requests SDL still holds, which outlive this when SDL answers late.
     std::shared_ptr<FileDialogMailbox> mailbox_;
 };
 

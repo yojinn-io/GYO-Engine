@@ -3,13 +3,13 @@
 add_library(gyo_world_imgui STATIC
     src/WorldImguiPlugin.cpp
 )
-add_library(GYO::WorldImGui ALIAS gyo_world_imgui)
+add_library(GYO::WorldImgui ALIAS gyo_world_imgui)
 
 target_include_directories(gyo_world_imgui PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
-# GYO::ImGui and the Modules it reads and writes come from config/plugins.csv (O-6); core/os gives the user's data
+# GYO::Imgui and the Modules it reads and writes come from config/plugins.csv (O-6); core/os gives the user's data
 # directory for imgui.ini.
 target_link_libraries(gyo_world_imgui PUBLIC GYO::Base GYO::Kernel GYO::Orchestration GYO::Math GYO::Time
                       PRIVATE GYO::OS)

@@ -1,5 +1,6 @@
 #include "FileDialogLauncher.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <list>
 #include <memory>
@@ -31,6 +32,8 @@ namespace {
 struct PendingDialog final {
     std::shared_ptr<FileDialogMailbox> mailbox;
     Win::ShowFileDialog request;
+    // SDL's patterns: the extensions joined by ';', or "*" for every file.
+    std::vector<std::string> patterns;
     std::vector<SDL_DialogFileFilter> filters;
     // Two nodes: a Failed answer may be followed by one more. SDL 3.4 on Windows answers Failed when its modern
     // dialog cannot start, then falls back to the legacy dialog, which answers again with the player's choice
@@ -106,25 +109,52 @@ void ShowWithSDL(Adapter::FileDialogCallback callback, void* userdata, SDL_Windo
         return;
     }
     // Not a kind: answered as a failure, never shown.
+    SDL_SetError("not a file dialog kind");
     callback(userdata, nullptr, -1);
+}
+
+// SDL's filter pattern for extensions (SDL_DialogFileFilter: "png;jpg", "*" for every file).
+std::string PatternOf(const std::vector<std::string>& extensions) {
+    if (extensions.empty()) return "*";
+    std::string pattern;
+    for (const std::string& extension : extensions) {
+        if (!pattern.empty()) pattern += ';';
+        pattern += extension;
+    }
+    return pattern;
 }
 
 } // namespace
 
 namespace Adapter {
 
-FileDialogLauncher SDLFileDialogLauncher() noexcept { return FileDialogLauncher{&ShowWithSDL}; }
+const FileDialogLauncher& SDLFileDialogLauncher() noexcept {
+    static const FileDialogLauncher launcher{&ShowWithSDL};
+    return launcher;
+}
 
-void ShowFileDialogWith(FileDialogs& dialogs, Win::ShowFileDialog request, SDL_Window* window,
-                        const FileDialogLauncher& launcher) {
+} // namespace Adapter
+
+FileDialogs::FileDialogs() : FileDialogs(Adapter::SDLFileDialogLauncher()) {}
+
+FileDialogs::FileDialogs(const Adapter::FileDialogLauncher& launcher)
+    : launcher_(&launcher), mailbox_(std::make_shared<FileDialogMailbox>()) {}
+
+FileDialogs::~FileDialogs() = default;
+
+void FileDialogs::Show(Win::ShowFileDialog request, SDL::NativeWindow* window) {
     auto pending = std::make_unique<PendingDialog>();
-    pending->mailbox = dialogs.Mailbox();
+    pending->mailbox = mailbox_;
     pending->request = std::move(request);
-    pending->answers.push_back(Win::FileDialogResult{.tag = pending->request.tag});
-    pending->answers.push_back(Win::FileDialogResult{.tag = pending->request.tag});
+    Win::FileDialogResult unanswered;
+    unanswered.tag = pending->request.tag;
+    pending->answers.push_back(unanswered);
+    pending->answers.push_back(unanswered);
     if (pending->request.kind != Win::FileDialogKind::OpenFolder) {
-        for (const Win::FileDialogFilter& filter : pending->request.filters) {
-            pending->filters.push_back({filter.name.c_str(), filter.pattern.c_str()});
+        // Both made whole before a pointer is taken into either.
+        for (const Win::FileDialogFilter& filter : pending->request.filters) pending->patterns.push_back(PatternOf(filter.extensions));
+        for (std::size_t i = 0; i < pending->patterns.size(); ++i) {
+            pending->filters.push_back({pending->request.filters[i].name.c_str(), pending->patterns[i].c_str()});
         }
     }
     const std::string& location = pending->request.defaultLocation;
@@ -141,18 +171,8 @@ void ShowFileDialogWith(FileDialogs& dialogs, Win::ShowFileDialog request, SDL_W
     }
     // From here SDL has the request until OnDialogClosed takes it out, which may happen before show returns and on
     // another thread: nothing above is touched again.
-    launcher.show(&OnDialogClosed, reinterpret_cast<void*>(key), window, kind, filters, filterCount, defaultLocation);
-}
-
-} // namespace Adapter
-
-FileDialogs::FileDialogs() : mailbox_(std::make_shared<FileDialogMailbox>()) {}
-
-FileDialogs::~FileDialogs() = default;
-
-void FileDialogs::Show(Win::ShowFileDialog request, SDL::NativeWindow* window) {
-    Adapter::ShowFileDialogWith(*this, std::move(request), reinterpret_cast<SDL_Window*>(window),
-                                Adapter::SDLFileDialogLauncher());
+    launcher_->show(&OnDialogClosed, reinterpret_cast<void*>(key), reinterpret_cast<SDL_Window*>(window), kind, filters,
+                    filterCount, defaultLocation);
 }
 
 std::vector<Win::FileDialogResult> FileDialogs::Take(const Engine::Time::TimePoint now) {

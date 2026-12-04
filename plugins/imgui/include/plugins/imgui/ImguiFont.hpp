@@ -16,8 +16,9 @@ namespace GYO::Plugins::Imgui {
 // The font file's bytes, for the life of the program.
 [[nodiscard]] std::span<const std::byte> ToolFontBytes() noexcept;
 
-// Adds the font to an atlas at this size in pixels (the size Dear ImGui draws text at unless a window pushes another)
-// and answers it; the atlas reads the bytes in place and never frees them.
-ImFont* AddToolFont(ImFontAtlas& atlas, float sizePixels);
+// Adds a font file's bytes (ToolFontBytes(), or a tool's own) to an atlas at this size in pixels (the size Dear ImGui
+// draws text at unless a window pushes another) and answers it. Bytes that are not a font stop at Dear ImGui's
+// assertion (IM_ASSERT is GYO_ASSERT). The atlas reads the bytes in place and never frees them: they must outlive it.
+ImFont* AddFontFromBytes(ImFontAtlas& atlas, std::span<const std::byte> bytes, float sizePixels);
 
 } // namespace GYO::Plugins::Imgui

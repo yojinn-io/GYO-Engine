@@ -1,6 +1,6 @@
 #pragma once
 
-// Dear ImGui's compile-time configuration for GYO (IMGUI_USER_CONFIG, set PUBLIC on GYO::ImGui so every unit that
+// Dear ImGui's compile-time configuration for GYO (IMGUI_USER_CONFIG, set PUBLIC on GYO::Imgui so every unit that
 // includes imgui.h sees the same values).
 
 // 32-bit indices: render's Pass2D::indices are 32-bit and sdl_gpu binds 32-bit index buffers only, so a draw list's
@@ -16,3 +16,10 @@
 // which a release build leaves out.
 #include "engine/base/Assert.hpp"
 #define IM_ASSERT(_EXPR) GYO_ASSERT(_EXPR)
+
+// The current context is the thread's own (as imgui.cpp's note on GImGui suggests): two Worlds with world_imgui that
+// run on two threads at once each see their own context, and "which context is current" is given back per thread.
+// Defined in src/ImguiCurrentContext.cpp.
+struct ImGuiContext;
+extern thread_local ImGuiContext* GyoImguiCurrentContext;
+#define GImGui GyoImguiCurrentContext

@@ -161,15 +161,16 @@ enum class FileDialogKind : std::uint8_t {
     OpenFolder,
 };
 
-// A file type the dialog offers: pattern is extensions separated by ';' ("json", "wav;wave") or "*". UTF-8.
+// A file type the dialog offers, by name ("Sound") and extensions without the dot ({"wav", "ogg"}); no extensions:
+// every file. UTF-8.
 struct FileDialogFilter final {
     std::string name;
-    std::string pattern;
+    std::vector<std::string> extensions;
 };
 
 // Shows the OS's file dialog (a Message: one dialog per request, never shown again by itself; as Godot's
 // DisplayServer::file_dialog_show, servers/display/display_server.h:513). The answer comes later as a
-// FileDialogResult with the same tag. Nothing here is read for a decision: the tag is the caller's, handed back
+// FileDialogResult with the same tag, when a backend with a window showed it (none: no dialog, no answer). Nothing here is read for a decision: the tag is the caller's, handed back
 // unchanged. One path at most is chosen.
 struct ShowFileDialog final {
     std::uint64_t tag = 0;

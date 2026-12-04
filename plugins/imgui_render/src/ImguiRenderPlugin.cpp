@@ -1,10 +1,10 @@
 #include "plugins/imgui_render/ImguiRenderPlugin.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "engine/base/Result.hpp"
@@ -33,51 +33,80 @@ const ImguiRenderOptions& OptionsOf(const ImguiRenderOptions* given) {
 }
 
 void ReleaseAll(ImguiTextures& mapped, R::RenderTextures& textures) {
-    for (const auto& [key, texture] : mapped.byKey) textures.Release(texture);
-    mapped.byKey.clear();
+    for (const ImguiTextures::Made& made : mapped.made) textures.Release(made.texture);
+    mapped.made.clear();
 }
 
-// Replays the frame's asks about Dear ImGui's textures as RenderTextures' (the data side gives the ids,
-// render.zh-Hant.md section 3).
-void ApplyTextures(const Img::ImguiFrame& frame, ImguiTextures& mapped, R::RenderTextures& textures) {
-    if (frame.context != mapped.context) {
+// The pixels of a region of a texture's whole content.
+std::vector<std::uint8_t> Cut(const Img::ImguiTexture& texture, const R::TextureRegion& region) {
+    constexpr std::size_t kBytesPerPixel = 4;
+    const std::size_t row = static_cast<std::size_t>(region.width) * kBytesPerPixel;
+    std::vector<std::uint8_t> out(row * region.height);
+    for (std::uint32_t y = 0; y < region.height; ++y) {
+        const std::size_t from = (static_cast<std::size_t>(region.y + y) * texture.width + region.x) * kBytesPerPixel;
+        std::copy_n(texture.pixels.begin() + static_cast<std::ptrdiff_t>(from), row,
+                    out.begin() + static_cast<std::ptrdiff_t>(row * y));
+    }
+    return out;
+}
+
+// Brings a made texture from the revision it holds to the texture's: the regions changed since, when every one of them
+// is still kept; otherwise the whole content.
+void CatchUp(const Img::ImguiTexture& texture, const ImguiTextures::Made& made, R::RenderTextures& textures) {
+    const std::vector<Img::ImguiTextureChange>& changes = texture.changes;
+    const bool kept = !changes.empty() && changes.front().revision <= made.revision + 1;
+    if (!kept) {
+        textures.Update(made.texture, {0, 0, texture.width, texture.height}, texture.pixels);
+        return;
+    }
+    for (const Img::ImguiTextureChange& change : changes) {
+        if (change.revision > made.revision) textures.Update(made.texture, change.region, Cut(texture, change.region));
+    }
+}
+
+// Brings the RenderTextures made for Dear ImGui's textures to the set as it stands (the data side gives the ids,
+// render.zh-Hant.md section 3; by revision, as ui_render's UploadAtlas): idempotent, so an Extract that sees a set
+// twice, or one revision after another was missed, ends the same.
+void Sync(const Img::ImguiTextureSet& set, ImguiTextures& mapped, R::RenderTextures& textures) {
+    if (set.context != mapped.context) {
         ReleaseAll(mapped, textures);
-        mapped.context = frame.context;
+        mapped.context = set.context;
     }
-    for (const Img::ImguiTextureOp& op : frame.textures) {
-        switch (op.kind) {
-        case Img::ImguiTextureOp::Kind::Create: {
-            const R::TextureDesc desc{op.width, op.height, R::TextureFilter::Linear};
-            mapped.byKey.emplace_back(op.key, textures.Create(desc, op.pixels));
-            break;
+    const auto live = [&set](const std::uint64_t key) {
+        return std::any_of(set.textures.begin(), set.textures.end(),
+                           [key](const Img::ImguiTexture& texture) { return texture.key == key; });
+    };
+    std::erase_if(mapped.made, [&](const ImguiTextures::Made& made) {
+        if (live(made.key)) return false;
+        textures.Release(made.texture);
+        return true;
+    });
+    for (const Img::ImguiTexture& texture : set.textures) {
+        const auto found = std::find_if(mapped.made.begin(), mapped.made.end(),
+                                        [&texture](const ImguiTextures::Made& made) { return made.key == texture.key; });
+        const R::TextureDesc desc{texture.width, texture.height, R::TextureFilter::Linear};
+        if (found == mapped.made.end()) {
+            mapped.made.push_back({texture.key, textures.Create(desc, texture.pixels), texture.width, texture.height,
+                                   texture.revision});
+            continue;
         }
-        case Img::ImguiTextureOp::Kind::Update: {
-            const R::TextureId texture = mapped.Find(op.key);
-            if (texture != R::TextureId{}) textures.Update(texture, op.region, op.pixels);
-            break;
+        if (found->width != texture.width || found->height != texture.height) {
+            // Another size under the same key: made anew.
+            textures.Release(found->texture);
+            *found = {texture.key, textures.Create(desc, texture.pixels), texture.width, texture.height, texture.revision};
+            continue;
         }
-        case Img::ImguiTextureOp::Kind::Destroy: {
-            const auto found = std::find_if(mapped.byKey.begin(), mapped.byKey.end(),
-                                            [&op](const auto& entry) { return entry.first == op.key; });
-            if (found == mapped.byKey.end()) break;
-            textures.Release(found->second);
-            mapped.byKey.erase(found);
-            break;
-        }
-        }
+        if (found->revision == texture.revision) continue;
+        CatchUp(texture, *found, textures);
+        found->revision = texture.revision;
     }
 }
 
-SystemResult ExtractImgui(Kernel::ExtractRes<Img::ImguiFrame> source, Kernel::ResMut<ExtractedImgui> out,
-                          Kernel::ResMut<ImguiTextures> mapped, Kernel::ResMut<R::RenderTextures> textures) {
-    if (!source.Present()) {
-        out.Get().frame = Img::ImguiFrame{};
-        return {};
-    }
-    ApplyTextures(*source, mapped.Get(), textures.Get());
-    out.Get().frame = *source;
-    // The asks were applied once; the copy draws only.
-    out.Get().frame.textures.clear();
+SystemResult ExtractImgui(Kernel::ExtractRes<Img::ImguiFrame> frame, Kernel::ExtractRes<Img::ImguiTextureSet> set,
+                          Kernel::ResMut<ExtractedImgui> out, Kernel::ResMut<ImguiTextures> mapped,
+                          Kernel::ResMut<R::RenderTextures> textures) {
+    if (set.Present()) Sync(*set, mapped.Get(), textures.Get());
+    out.Get().frame = frame.Present() ? *frame : Img::ImguiFrame{};
     return {};
 }
 
@@ -89,9 +118,7 @@ std::optional<R::TextureId> Resolve(const std::uint64_t texture, const ImguiText
         if (made == nullptr) return std::nullopt;
         return *made;
     }
-    const R::TextureId made = mapped.Find(texture);
-    if (made == R::TextureId{}) return std::nullopt;
-    return made;
+    return mapped.Find(texture);
 }
 
 std::optional<R::Pass2D> PassOver(const R::ExtractedCamera& camera, const Img::ImguiFrame& frame,
@@ -103,10 +130,9 @@ std::optional<R::Pass2D> PassOver(const R::ExtractedCamera& camera, const Img::I
                                  static_cast<std::uint32_t>(std::max(0, viewport.position.y)),
                                  static_cast<std::uint32_t>(std::max(0, viewport.size.x)),
                                  static_cast<std::uint32_t>(std::max(0, viewport.size.y))};
-    // Dear ImGui's coordinates: the viewport in logical pixels.
-    const float scale = camera.computed.scaleFactor > 0.0F ? camera.computed.scaleFactor : 1.0F;
-    pass.view = Engine::Math::Rect{0.0F, 0.0F, static_cast<float>(viewport.size.x) / scale,
-                                   static_cast<float>(viewport.size.y) / scale};
+    // Dear ImGui's coordinates: the display it laid this frame's UI out in (as its backends project by the draw data's
+    // own DisplaySize).
+    pass.view = Engine::Math::Rect{0.0F, 0.0F, frame.displaySize.x, frame.displaySize.y};
     pass.vertices = frame.vertices;
     pass.indices = frame.indices;
     for (const Img::ImguiDraw& draw : frame.draws) {
@@ -148,11 +174,11 @@ void PutIfAbsent(Kernel::World& world) {
 
 } // namespace
 
-Engine::Render::TextureId ImguiTextures::Find(const std::uint64_t key) const noexcept {
-    for (const auto& [k, texture] : byKey) {
-        if (k == key) return texture;
+std::optional<Engine::Render::TextureId> ImguiTextures::Find(const std::uint64_t key) const noexcept {
+    for (const Made& entry : made) {
+        if (entry.key == key) return entry.texture;
     }
-    return {};
+    return std::nullopt;
 }
 
 void ImguiRenderPlugin::Build(Engine::Orchestration::WorldSetup& setup) {

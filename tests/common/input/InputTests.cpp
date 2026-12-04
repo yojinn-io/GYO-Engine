@@ -332,7 +332,7 @@ std::vector<W::FileDialogResult> resultsRead;
 SystemResult WriteDialog(K::MessageWriter<W::ShowFileDialog> show, K::MessageWriter<W::FileDialogResult> result) {
     if (!sendDialog) return {};
     sendDialog = false;
-    show.Send(W::ShowFileDialog{7, W::FileDialogKind::SaveFile, {{"Map", "json"}}, "maps"});
+    show.Send(W::ShowFileDialog{7, W::FileDialogKind::SaveFile, {{"Map", {"json"}}}, "maps"});
     result.Send(W::FileDialogResult{7, W::FileDialogOutcome::Chosen, "maps/a.json", "", At(3)});
     return {};
 }
@@ -375,7 +375,7 @@ TEST_CASE("window: ShowFileDialog and FileDialogResult are window's Messages, re
     Frame(p);
     REQUIRE_MESSAGE((dialogsRead.size() == 1 && resultsRead.size() == 1), "[wn-dialog-messages] each read in the frame it is written");
     CHECK((dialogsRead[0].tag == 7 && dialogsRead[0].kind == W::FileDialogKind::SaveFile && dialogsRead[0].filters.size() == 1 &&
-           dialogsRead[0].filters[0].pattern == "json" && dialogsRead[0].defaultLocation == "maps"));
+           dialogsRead[0].filters[0].extensions == std::vector<std::string>{"json"} && dialogsRead[0].defaultLocation == "maps"));
     CHECK((resultsRead[0].tag == 7 && resultsRead[0].outcome == W::FileDialogOutcome::Chosen && resultsRead[0].path == "maps/a.json"));
     Frame(p);
     Frame(p);

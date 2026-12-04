@@ -2,21 +2,25 @@
 
 // imgui_render (docs/architecture/target/v2/tools-port-declaration.zh-Hant.md, section 4.2): Dear ImGui's draw data in
 // the render World (with extractFrom the World world_imgui is in; render_world and camera_render before it). It
-// never touches Dear ImGui's context: it reads world_imgui's ImguiFrame, plain data, through the Extract.
+// never touches Dear ImGui's context: it reads world_imgui's ImguiFrame and ImguiTextureSet, plain data, through the
+// Extract.
 //
-// - ExtractImgui, in render_world's extract schedule: copies the source's ImguiFrame into ExtractedImgui and replays
-//   its textures' asks as RenderTextures' (make, update a region, let go), keeping which TextureId each of Dear
-//   ImGui's keys got (ImguiTextures; another context, as after the source World is replaced, lets the old ones go).
+// - ExtractImgui, in render_world's extract schedule: copies the source's ImguiFrame into ExtractedImgui and brings
+//   the RenderTextures it made for Dear ImGui's textures up to the set's revisions (a new key is made whole, a known
+//   one gets the regions changed since the revision it has, or all of it when those are no longer kept, a key gone is
+//   let go), keeping which TextureId each key got (ImguiTextures; another context, as after the source World is
+//   replaced, lets the old ones go). Seeing the same set twice asks nothing more.
 // - QueueImgui, in ImguiRenderOptions::schedule / stage (Main / PostUpdate, before camera_render's
 //   ComposeCameraPasses): one Pass2D over the one camera the frame names (ImguiFrame::camera; none: nothing), in the
 //   Overlay phase of that camera's slot of CameraPasses, so the UI lies over what the camera drew. Its view is the
-//   camera viewport's logical size (Dear ImGui's coordinates); vertices, indices and draws as Dear ImGui made them.
+//   display Dear ImGui laid the UI out in (ImguiFrame::displaySize); vertices, indices and draws as Dear ImGui made
+//   them.
 //   A draw's texture: one of Dear ImGui's own by its key, a render target of the source (ImguiTargetTexture) by
 //   render's TargetTextures; one that names nothing live (a target let go, not made yet) is left out.
 
 #include <cstdint>
+#include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "engine/kernel/Hash.hpp"
@@ -33,13 +37,21 @@ struct ExtractedImgui final {
     Imgui::ImguiFrame frame;
 };
 
-// imgui_render's Resource: the TextureId each of Dear ImGui's textures got, and which context they are of.
+// imgui_render's Resource: the TextureId each of Dear ImGui's textures got, the revision it holds, and which context
+// they are of.
 struct ImguiTextures final {
+    struct Made final {
+        std::uint64_t key = 0;
+        Engine::Render::TextureId texture{};
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::uint64_t revision = 0;
+    };
     std::uint64_t context = 0;
-    std::vector<std::pair<std::uint64_t, Engine::Render::TextureId>> byKey;
+    std::vector<Made> made;
 
-    // The texture made for a key, or TextureId{} (none).
-    [[nodiscard]] Engine::Render::TextureId Find(std::uint64_t key) const noexcept;
+    // The texture made for a key; nullopt: none.
+    [[nodiscard]] std::optional<Engine::Render::TextureId> Find(std::uint64_t key) const noexcept;
 };
 
 inline void HashValue(Kernel::Hasher&, const ExtractedImgui&) {}

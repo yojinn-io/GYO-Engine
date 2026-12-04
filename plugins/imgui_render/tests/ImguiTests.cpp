@@ -9,9 +9,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -42,6 +42,7 @@
 #include "engine/window/WindowModule.hpp"
 #include "engine/window_camera/WindowCameraModule.hpp"
 #include "engine/world_render/WorldRenderModule.hpp"
+#include "engine/world_time/TimeTypes.hpp"
 #include "engine/world_time/WorldTimeModule.hpp"
 #include "plugins/imgui/ImguiFrame.hpp"
 #include "plugins/imgui_render/ImguiRenderPlugin.hpp"
@@ -76,6 +77,7 @@ struct Pending {
     std::vector<In::KeyboardFocusLost> focusLost;
     std::vector<W::WindowResized> resized;
     std::vector<W::ClipboardChanged> clipboard;
+    std::vector<W::WindowFocused> focused;
 };
 Pending pending;
 // The tool's widget code, run in Update between ImguiBegin and ImguiEnd.
@@ -84,6 +86,8 @@ std::function<void()> widget;
 // there until the next frame starts).
 std::function<void()> afterEnd;
 ImGuiContext* seenContext = nullptr;
+// world_time's RealTime::delta in the frame the widget last ran.
+std::int64_t realDelta = 0;
 std::vector<std::string> copies;
 // What the render World had at its submit stage, one per frame.
 struct Drawn {
@@ -120,14 +124,17 @@ K::SystemResult WriteInput(K::MessageWriter<In::KeyboardInput> keys, K::MessageW
     return {};
 }
 
-K::SystemResult WriteWindow(K::MessageWriter<W::WindowResized> resized, K::MessageWriter<W::ClipboardChanged> clipboard) {
+K::SystemResult WriteWindow(K::MessageWriter<W::WindowResized> resized, K::MessageWriter<W::ClipboardChanged> clipboard,
+                            K::MessageWriter<W::WindowFocused> focused) {
     SendAll(pending.resized, resized);
     SendAll(pending.clipboard, clipboard);
+    SendAll(pending.focused, focused);
     return {};
 }
 
-K::SystemResult RunWidget() {
+K::SystemResult RunWidget(K::Res<GYO::Engine::WorldTime::RealTime> time) {
     seenContext = ImGui::GetCurrentContext();
+    realDelta = static_cast<std::int64_t>(time->delta);
     if (widget) widget();
     return {};
 }
@@ -224,11 +231,12 @@ void Reset() {
     widget = nullptr;
     afterEnd = nullptr;
     seenContext = nullptr;
+    realDelta = 0;
     copies.clear();
     drawn.clear();
 }
 
-std::unique_ptr<O::Product> Make(const WI::WorldImguiOptions* imgui = nullptr, const bool withRender = true) {
+std::unique_ptr<O::Product> Make(const WI::WorldImguiOptions* imgui = nullptr) {
     Reset();
     O::ProductDescription d;
     d.name = "tool";
@@ -243,14 +251,12 @@ std::unique_ptr<O::Product> Make(const WI::WorldImguiOptions* imgui = nullptr, c
         s.Registrar().AddSystem<&AfterEnd>(At("TestAfterEnd", O::DefaultSchedules::last));
     };
     d.worlds.push_back(std::move(document));
-    if (withRender) {
-        O::WorldDescription render;
-        render.name = "Render";
-        render.units = {"entity_ids", "render_world", "camera_render", "imgui_render"};
-        render.extractFrom = "Document";
-        render.build = [](O::WorldSetup& s) { s.Registrar().AddSystem<&RecordDrawn>(At("TestRecord", RW::kSubmitStage)); };
-        d.worlds.push_back(std::move(render));
-    }
+    O::WorldDescription render;
+    render.name = "Render";
+    render.units = {"entity_ids", "render_world", "camera_render", "imgui_render"};
+    render.extractFrom = "Document";
+    render.build = [](O::WorldSetup& s) { s.Registrar().AddSystem<&RecordDrawn>(At("TestRecord", RW::kSubmitStage)); };
+    d.worlds.push_back(std::move(render));
     auto built = O::Product::Build(std::move(d), Units());
     REQUIRE_MESSAGE(static_cast<bool>(built), (built ? std::string() : built.error().detail));
     return std::move(*built);
@@ -315,13 +321,13 @@ void Panel(const char* name, const ImVec2 position, const ImVec2 size, const std
 
 // The passes of a frame that draw Dear ImGui's atlas (the UI's passes).
 std::vector<std::size_t> ImguiPasses(const Drawn& frame, const std::optional<R::TextureId> extra = std::nullopt) {
-    const R::TextureId atlas = frame.mapped.Find(1);
+    const std::optional<R::TextureId> atlas = frame.mapped.Find(1);
     std::vector<std::size_t> found;
     for (std::size_t i = 0; i < frame.commands.passes.size(); ++i) {
         const auto* pass = std::get_if<R::Pass2D>(&frame.commands.passes[i]);
         if (pass == nullptr) continue;
         const bool ui = std::any_of(pass->draws.begin(), pass->draws.end(), [&](const R::Draw2D& draw) {
-            return (atlas.value != 0 && draw.texture == atlas) || (extra && draw.texture == *extra);
+            return (atlas && draw.texture == *atlas) || (extra && draw.texture == *extra);
         });
         if (ui) found.push_back(i);
     }
@@ -374,14 +380,47 @@ TEST_CASE("imgui_input: a letter key is the layout's letter (AZERTY's A key is I
         enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false);
         delta = ImGui::GetIO().DeltaTime;
     };
-    Frames(*p, 2);
-    CHECK_MESSAGE(delta > 0.0F, "[imgui-time] the frame's real time");
+    Frames(*p, 3);
+    REQUIRE(realDelta > 0);
+    CHECK_MESSAGE(delta == doctest::Approx(static_cast<double>(realDelta) * 1e-9).epsilon(1e-4),
+                  "[imgui-time] the frame's real time: " << delta << " for " << realDelta << " ns");
     Key(In::KeyCode::Q, U'a');
     Frames(*p);
     CHECK_MESSAGE((a && !q), "[imgui-key-by-character] the key where QWERTY's Q is, typing a, is ImGuiKey_A: " << a << " " << q);
     Key(In::KeyCode::Enter);
     Frames(*p);
     CHECK_MESSAGE(enter, "[imgui-key-by-place] Enter by its place");
+}
+
+TEST_CASE("imgui_input: a keypad key is its place, not the digit it types") {
+    auto p = WithCamera();
+    bool keypad = false;
+    bool digit = false;
+    widget = [&] {
+        keypad = ImGui::IsKeyDown(ImGuiKey_Keypad1);
+        digit = ImGui::IsKeyDown(ImGuiKey_1);
+    };
+    Frames(*p, 2);
+    Key(In::KeyCode::Numpad1, U'1');
+    Frames(*p);
+    CHECK_MESSAGE((keypad && !digit), "[imgui-keypad-by-place] keypad 1 is ImGuiKey_Keypad1: " << keypad << " " << digit);
+}
+
+TEST_CASE("imgui_input: the frame's input reaches Dear ImGui in the order it happened, across Message types") {
+    auto p = WithCamera();
+    ImVec2 mouse{};
+    widget = [&] {
+        // One event per frame would hide the order: every event is taken in the frame.
+        ImGui::GetIO().ConfigInputTrickleEventQueue = false;
+        mouse = ImGui::GetIO().MousePos;
+    };
+    Frames(*p, 2);
+    // The move happened first, the press last; the test writer sends moves before presses, in other Message types.
+    pending.moved.push_back(In::CursorMoved{{90.0F, 90.0F}, Next()});
+    pending.buttons.push_back(In::MouseButtonInput{In::MouseButton::Left, In::ButtonState::Pressed, {50.0F, 50.0F}, Next()});
+    Frames(*p);
+    CHECK_MESSAGE((mouse.x == 50.0F && mouse.y == 50.0F), "[imgui-event-order] the press, the last event, sets the place: "
+                                                              << mouse.x << ", " << mouse.y);
 }
 
 TEST_CASE("imgui_input: a key's modifiers reach Dear ImGui") {
@@ -448,6 +487,19 @@ TEST_CASE("imgui_input: losing the keyboard focus lets go of the keys held") {
     CHECK_MESSAGE(!aDown, "[imgui-focus] a held key is let go when the focus is lost");
 }
 
+TEST_CASE("imgui_input: the window losing the focus lets go of the keys held") {
+    auto p = WithCamera();
+    bool aDown = false;
+    widget = [&] { aDown = ImGui::IsKeyDown(ImGuiKey_A); };
+    Frames(*p, 2);
+    Key(In::KeyCode::A, U'a');
+    Frames(*p);
+    REQUIRE(aDown);
+    pending.focused.push_back(W::WindowFocused{false, Next()});
+    Frames(*p);
+    CHECK_MESSAGE(!aDown, "[imgui-window-focus] window's WindowFocused false is Dear ImGui's focus loss");
+}
+
 TEST_CASE("imgui_input: a click in the window's logical pixels presses the button under it, in a viewport off the corner") {
     auto p = Make();
     K::World& document = DocumentOf(*p);
@@ -486,6 +538,14 @@ TEST_CASE("imgui_requests: a focused text field asks for text input at its place
     CHECK_MESSAGE((asked.areaPosition.x >= 0.0F && asked.areaPosition.x < 100.0F && asked.areaPosition.y >= 0.0F &&
                    asked.areaPosition.y < 100.0F && asked.areaSize.y > 0.0F),
                   "[imgui-ime-place] at the field, in logical pixels");
+    // Another writer's request stays while Dear ImGui's wish does not change (IN-4).
+    In::TextInputRequest other;
+    other.enabled = true;
+    other.areaPosition = {-7.0F, -7.0F};
+    *DocumentOf(*p).ResourceMut<In::TextInputRequest>() = other;
+    Frames(*p);
+    CHECK_MESSAGE(*DocumentOf(*p).Resource<In::TextInputRequest>() == other,
+                  "[imgui-ime-changed-only] written only when Dear ImGui's wish changes");
     field.drawn = false;
     Frames(*p, 2);
     CHECK_MESSAGE(!DocumentOf(*p).Resource<In::TextInputRequest>()->enabled, "[imgui-ime-off] no field, no text input");
@@ -499,6 +559,19 @@ TEST_CASE("imgui_requests: Dear ImGui's cursor shape becomes window's cursorIcon
     widget = [&] { ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput); };
     Frames(*p);
     CHECK_MESSAGE(DocumentOf(*p).Resource<W::WindowRequest>()->cursorIcon == W::CursorIcon::Text, "[imgui-cursor] the text cursor");
+    // Another writer's cursor stays while Dear ImGui's does not change.
+    DocumentOf(*p).ResourceMut<W::WindowRequest>()->cursorIcon = W::CursorIcon::Wait;
+    Frames(*p);
+    CHECK_MESSAGE(DocumentOf(*p).Resource<W::WindowRequest>()->cursorIcon == W::CursorIcon::Wait,
+                  "[imgui-cursor-changed-only] written only when Dear ImGui's cursor changes");
+    widget = [&] { ImGui::SetMouseCursor(ImGuiMouseCursor_None); };
+    Frames(*p);
+    CHECK_MESSAGE(!DocumentOf(*p).Resource<W::WindowRequest>()->cursorVisible, "[imgui-cursor-hidden] Dear ImGui's None hides the cursor");
+    widget = [&] { ImGui::SetMouseCursor(ImGuiMouseCursor_Arrow); };
+    Frames(*p);
+    CHECK_MESSAGE((DocumentOf(*p).Resource<W::WindowRequest>()->cursorVisible &&
+                   DocumentOf(*p).Resource<W::WindowRequest>()->cursorIcon == W::CursorIcon::Default),
+                  "[imgui-cursor-hidden] shown again with its shape");
 }
 
 TEST_CASE("imgui_requests: a copy becomes CopyToClipboard; a paste reads window's Clipboard") {
@@ -532,9 +605,22 @@ TEST_CASE("imgui_composition: the input method's composition is drawn at the tex
     const std::size_t before = DocumentOf(*p).Resource<Img::ImguiFrame>()->vertices.size();
     pending.composition.push_back(In::TextComposition{"にほ", 6, 0, Next()});
     Frames(*p);
-    const std::size_t during = DocumentOf(*p).Resource<Img::ImguiFrame>()->vertices.size();
+    const std::vector<R::Vertex2D>& vertices = DocumentOf(*p).Resource<Img::ImguiFrame>()->vertices;
+    const std::size_t during = vertices.size();
     // Two glyphs (4 vertices each), the ground and the underline at least.
-    CHECK_MESSAGE(during >= before + 12, "[imgui-preedit] the composition's vertices: " << before << " -> " << during);
+    REQUIRE_MESSAGE(during >= before + 12, "[imgui-preedit] the composition's vertices: " << before << " -> " << during);
+    // The composition is drawn last (the foreground list): its corner is at Dear ImGui's text cursor, one pixel right
+    // of where Dear ImGui reports it (the request's area is that place, the viewport's corner being 0).
+    float left = vertices[before].position.x;
+    float top = vertices[before].position.y;
+    for (std::size_t i = before; i < during; ++i) {
+        left = std::min(left, vertices[i].position.x);
+        top = std::min(top, vertices[i].position.y);
+    }
+    const In::TextInputRequest& asked = *DocumentOf(*p).Resource<In::TextInputRequest>();
+    CHECK_MESSAGE((std::abs(left - (asked.areaPosition.x + 1.0F)) <= 1.0F && std::abs(top - asked.areaPosition.y) <= 1.0F),
+                  "[imgui-preedit-place] at the text cursor: " << left << ", " << top << " for " << asked.areaPosition.x
+                                                                 << ", " << asked.areaPosition.y);
 }
 
 // ---- T0-d: drawing.
@@ -600,6 +686,15 @@ TEST_CASE("imgui_draw: one Pass2D over the camera, Dear ImGui's draw data as it 
                       "[imgui-vertex-offset] draw " << i << ": " << draw.vertexOffset << " for " << expected[i].vertexOffset);
         CHECK(draw.blend == R::BlendMode::Alpha);
     }
+    // Known geometry, not only Dear ImGui's own numbers: a window's background is clipped to the display (100 x 100
+    // logical), its contents to the window inside its border (Dear ImGui's default WindowBorderSize, 1).
+    const auto clippedTo = [&pass](const GYO::Engine::Math::Rect& rect) {
+        return std::any_of(pass.draws.begin(), pass.draws.end(),
+                           [&rect](const R::Draw2D& draw) { return draw.clip && SameRect(*draw.clip, rect); });
+    };
+    CHECK_MESSAGE(clippedTo({0.0F, 0.0F, 100.0F, 100.0F}), "[imgui-clip-known] a background clipped to the display");
+    CHECK_MESSAGE(clippedTo({1.0F, 1.0F, 58.0F, 58.0F}), "[imgui-clip-known] window one at (0, 0), 60 x 60, inside its border");
+    CHECK_MESSAGE(clippedTo({41.0F, 41.0F, 58.0F, 58.0F}), "[imgui-clip-known] window two at (40, 40), 60 x 60, inside its border");
 }
 
 // ---- T0-e: textures.
@@ -649,6 +744,7 @@ TEST_CASE("imgui_textures: the atlas is made, updated and let go through RenderT
                    made->pixels.size() == made->desc.width * made->desc.height * 4U),
                   "[imgui-tex-create] at the atlas's size, its pixels");
     CHECK_MESSAGE(drawn.back().mapped.Find(1) == made->id, "[imgui-tex-key] key 1 is the texture made");
+    CHECK(drawn.back().mapped.made.size() == 1);
     const std::vector<std::size_t> ui = ImguiPasses(drawn.back());
     REQUIRE(ui.size() == 1);
     for (const R::Draw2D& draw : PassAt(drawn.back(), ui[0]).draws) {
@@ -667,6 +763,20 @@ TEST_CASE("imgui_textures: the atlas is made, updated and let go through RenderT
         }
     }
     CHECK_MESSAGE((creates == 0 && updates >= 1), "[imgui-tex-update] new glyphs update the atlas's texture: " << creates << " " << updates);
+    bool part = false;
+    for (const Drawn& d : drawn) {
+        for (const R::TextureOp& op : d.asks) {
+            if (const auto* update = std::get_if<R::TextureUpdate>(&op)) {
+                part = part || update->region.width < made->desc.width || update->region.height < made->desc.height;
+            }
+        }
+    }
+    CHECK_MESSAGE(part, "[imgui-tex-update-region] only the changed region is sent, not the whole atlas");
+
+    drawn.clear();
+    Frames(*p, 2, "[imgui-tex-idempotent]");
+    const bool quiet = std::all_of(drawn.begin(), drawn.end(), [](const Drawn& d) { return d.asks.empty(); });
+    CHECK_MESSAGE(quiet, "[imgui-tex-idempotent] no change in Dear ImGui's textures, nothing asked of RenderTextures");
 
     phase = 2;
     drawn.clear();
@@ -681,7 +791,26 @@ TEST_CASE("imgui_textures: the atlas is made, updated and let go through RenderT
     }
     CHECK_MESSAGE(remade, "[imgui-tex-grow] the grown atlas is a new texture");
     CHECK_MESSAGE(released, "[imgui-tex-destroy] the old atlas's texture is let go");
-    CHECK_MESSAGE(drawn.back().mapped.Find(1).value == 0, "[imgui-tex-destroy] key 1 names nothing any more");
+    CHECK_MESSAGE(!drawn.back().mapped.Find(1).has_value(), "[imgui-tex-destroy] key 1 names nothing any more");
+}
+
+TEST_CASE("imgui_textures: a render World made anew makes Dear ImGui's textures again, as they stand") {
+    auto p = WithCamera();
+    widget = [] { Panel("text", {0, 0}, {100, 100}, [] { ImGui::TextUnformatted("abc"); }); };
+    Frames(*p, 3);
+    REQUIRE(drawn.back().mapped.Find(1).has_value());
+    auto replaced = p->ReplaceWorld("Render", {});
+    REQUIRE_MESSAGE(static_cast<bool>(replaced), (replaced ? std::string() : replaced.error().message));
+    drawn.clear();
+    Frames(*p, 1, "[imgui-tex-anew]");
+    REQUIRE(!drawn.empty());
+    std::optional<R::TextureCreate> made;
+    for (const R::TextureOp& op : drawn.back().asks) {
+        if (const auto* create = std::get_if<R::TextureCreate>(&op)) made = *create;
+    }
+    REQUIRE_MESSAGE(made.has_value(), "[imgui-tex-anew] the new render World makes the atlas Dear ImGui already has");
+    CHECK(drawn.back().mapped.Find(1) == made->id);
+    CHECK_MESSAGE(ImguiPasses(drawn.back()).size() == 1, "[imgui-tex-anew] and the UI is drawn with it");
 }
 
 // ---- T0-h: the camera.
@@ -716,6 +845,20 @@ TEST_CASE("imgui_camera: drawn over the main target's camera of the largest orde
     Frames(*p, 2);
     CHECK_MESSAGE(ImguiPasses(drawn.back()).empty(), "[imgui-no-camera] no camera, nothing drawn, no error");
     CHECK(!document.Resource<Img::ImguiFrame>()->camera.has_value());
+}
+
+TEST_CASE("imgui_camera: of two cameras of the same order, the larger entity (as world_ui and Bevy's DefaultUiCamera)") {
+    auto p = Make();
+    K::World& document = DocumentOf(*p);
+    WindowOf(document, 200, 200, 2.0F);
+    CameraAt(document, 2, 0, C::Viewport{{100, 0}, {100, 200}});
+    CameraAt(document, 1, 0, C::Viewport{{0, 0}, {100, 200}});
+    widget = [] { Panel("p", {0, 0}, {40, 40}, [] { ImGui::TextUnformatted("x"); }); };
+    Frames(*p, 3);
+    const std::vector<std::size_t> ui = ImguiPasses(drawn.back());
+    REQUIRE(ui.size() == 1);
+    const R::Pass2D& over = PassAt(drawn.back(), ui[0]);
+    CHECK_MESSAGE((over.viewport && *over.viewport == R::PixelRect{100, 0, 100, 200}), "[imgui-tie-larger-entity] over entity 2");
 }
 
 // ---- T0-i: previews.
@@ -842,12 +985,31 @@ TEST_CASE("imgui_font: Japanese glyphs from the font inside the library, no asse
     CHECK_MESSAGE(found, "[imgui-font-cjk] 日本語 has glyphs of its own, not the fallback");
 }
 
+TEST_CASE("imgui_font: no font bytes, Dear ImGui's own font") {
+    WI::WorldImguiOptions options;
+    options.font = {};
+    auto p = WithCamera(&options);
+    bool latin = false;
+    bool kanji = true;
+    widget = [&] {
+        Panel("p", {0, 0}, {100, 100}, [] { ImGui::TextUnformatted("abc"); });
+        ImFontBaked* baked = ImGui::GetFontBaked();
+        latin = baked->FindGlyphNoFallback(static_cast<ImWchar>(U'a')) != nullptr;
+        kanji = baked->FindGlyphNoFallback(static_cast<ImWchar>(U'日')) != nullptr;
+    };
+    Frames(*p, 2);
+    CHECK_MESSAGE((latin && !kanji), "[imgui-font-own] Dear ImGui's font: Latin, no kanji");
+}
+
 // ---- T0-l: imgui.ini.
 
+// The user's data directory (UserDataDirectory, made when missing) is core/os's and tested there: these cases never
+// reach it, so nothing is left in the user's directory.
 TEST_CASE("imgui_settings: imgui.ini in the directory given, or none when there is no place for it") {
-    const std::filesystem::path directory = std::filesystem::path(GYO_IMGUI_TEST_DIR) / "imgui_settings";
-    std::filesystem::create_directories(directory);
-    std::filesystem::remove(directory / "imgui.ini");
+    const std::string directory = std::string(GYO_IMGUI_TEST_DIR) + "/imgui_settings";
+    const std::string ini = directory + "/imgui.ini";
+    REQUIRE(static_cast<bool>(GYO::Engine::OS::Files::CreateDirectories(directory)));
+    static_cast<void>(GYO::Engine::OS::Files::RemoveFile(ini));
     std::string file;
     const auto record = [&] {
         const char* name = ImGui::GetIO().IniFilename;
@@ -855,13 +1017,14 @@ TEST_CASE("imgui_settings: imgui.ini in the directory given, or none when there 
     };
     {
         WI::WorldImguiOptions options;
-        options.settingsDirectory = directory.generic_string();
+        options.settingsDirectory = directory;
         auto p = WithCamera(&options);
         widget = record;
         Frames(*p, 2);
-        CHECK_MESSAGE(file == directory.generic_string() + "/imgui.ini", "[imgui-ini-directory] " << file);
+        CHECK_MESSAGE(file == ini, "[imgui-ini-directory] " << file);
     }
-    CHECK_MESSAGE(std::filesystem::exists(directory / "imgui.ini"), "[imgui-ini-written] Dear ImGui keeps it when the World goes");
+    const auto written = GYO::Engine::OS::Files::Exists(ini);
+    CHECK_MESSAGE((written && *written), "[imgui-ini-written] Dear ImGui keeps it when the World goes");
     {
         WI::WorldImguiOptions options;
         options.settingsApplication = "not/one/name";
@@ -876,33 +1039,6 @@ TEST_CASE("imgui_settings: imgui.ini in the directory given, or none when there 
         Frames(*p, 1);
         CHECK_MESSAGE(file.empty(), "[imgui-ini-none] nothing asked: not kept");
     }
-#if !defined(_WIN32)
-    {
-        // The user's data directory, its base pointed at the test's own (macOS: $HOME; elsewhere: $XDG_DATA_HOME).
-        const std::filesystem::path home = std::filesystem::path(GYO_IMGUI_TEST_DIR) / "imgui_home";
-        std::filesystem::create_directories(home);
-        const char* oldHome = std::getenv("HOME");
-        const char* oldData = std::getenv("XDG_DATA_HOME");
-        const std::string savedHome = oldHome != nullptr ? oldHome : "";
-        const std::string savedData = oldData != nullptr ? oldData : "";
-        setenv("HOME", home.generic_string().c_str(), 1);
-        setenv("XDG_DATA_HOME", home.generic_string().c_str(), 1);
-        {
-            WI::WorldImguiOptions options;
-            options.settingsOrganization = "GYO-Test";
-            options.settingsApplication = "imgui_tests";
-            auto p = WithCamera(&options);
-            widget = record;
-            Frames(*p, 1);
-            auto expected = GYO::Engine::OS::Files::UserDataDirectory("GYO-Test", "imgui_tests");
-            REQUIRE(static_cast<bool>(expected));
-            CHECK_MESSAGE(file == *expected + "/imgui.ini", "[imgui-ini-user-data] " << file);
-            CHECK(file.rfind(home.generic_string(), 0) == 0);
-        }
-        if (oldHome != nullptr) setenv("HOME", savedHome.c_str(), 1); else unsetenv("HOME");
-        if (oldData != nullptr) setenv("XDG_DATA_HOME", savedData.c_str(), 1); else unsetenv("XDG_DATA_HOME");
-    }
-#endif
 }
 
 } // namespace GYO::Plugins::ImguiRender

@@ -3,13 +3,13 @@
 add_library(gyo_imgui_render STATIC
     src/ImguiRenderPlugin.cpp
 )
-add_library(GYO::ImGuiRender ALIAS gyo_imgui_render)
+add_library(GYO::ImguiRender ALIAS gyo_imgui_render)
 
 target_include_directories(gyo_imgui_render PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
-# GYO::ImGui and the Modules come from config/plugins.csv (O-6).
+# GYO::Imgui and the Modules come from config/plugins.csv (O-6).
 target_link_libraries(gyo_imgui_render PUBLIC GYO::Base GYO::Kernel GYO::Orchestration GYO::Math)
 gyo_link_registered_dependencies(imgui_render)
 target_compile_features(gyo_imgui_render PUBLIC cxx_std_20)
@@ -21,6 +21,6 @@ else()
 endif()
 
 # The tests need both halves (world_imgui writes what this draws): only when world_imgui is built too.
-if(BUILD_TESTING AND TARGET GYO::WorldImGui)
+if(BUILD_TESTING AND TARGET GYO::WorldImgui)
     add_subdirectory(tests)
 endif()

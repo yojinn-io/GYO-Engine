@@ -36,15 +36,73 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 
 ### 實作時的偏離
 
-照宣告第 4.4 節（三個頂層目錄、`Imgui` 拼法、多兩條依賴、同 order 取實體大的、測試的位置、`IM_ASSERT`、沒清 `GyoComponents`、對話框 `Failed` 之後再收一次、`imgui.ini` 的位置、macOS 的 Ctrl／Cmd、字型不裁子集）。
+照宣告第 4.4 節（三個頂層目錄、`Imgui` 拼法、多兩條依賴、同 order 取實體大的、測試的位置、`IM_ASSERT`、沒清 `GyoComponents`、對話框 `Failed` 之後再收一次、`imgui.ini` 的位置、macOS 的 Ctrl／Cmd、字型不裁子集）；審查後加第 12～17 點（見下方「審查與修正」）。上面「三列」一節寫的是第一版：貼圖的交接已改成 `ImguiTextureSet`。
 
 ### 規則對照
 
 - 命名守衛（`tests/common/naming/naming_guard.py`）抓到兩個測試檔在檔案層級寫命名空間別名（N1）；照 `SDLWindowTests.cpp` 包進各自 Plugin 的命名空間。
 - 宣告第 4.2 節第 6 點「同 order 取實體小的」是宣告時讀錯；寫程式時對照 `world_ui` 與 Bevy 發現（第 4.4 節第 4 點）。
 
+## 審查與修正
+
+兩份審查都只讀程式碼，沒有建置。
+
+- 設計審查（`general-purpose`，Opus／high；給宣告與範圍）：blocker 0、should 5、nit 9。
+- 純粹 Code Review（`pure-code-reviewer`，Fable／high；只給 `b46bdba17..2118e282f`）：14 點。
+
+### 採納並修改
+
+| 發現 | 出處 | 改法 |
+|---|---|---|
+| 貼圖的一次性操作放在「最新狀態」的 Resource，不冪等（`ImguiEnd` 早退時重建同一個鍵、渲染 World 換掉後圖集永遠不建） | 設計 S1、純粹 1 | 改成「現在的樣子＋revision」：`ImguiTextureSet` 與 `imgui_render` 的 `Sync`（照 `ui_render` 的 `UploadAtlas`）。宣告第 4.4 節第 12 點 |
+| `ImguiBegin` 沒排在 `kWindowSet` 之後 | 設計 S2、純粹 14 | 加上。第 4.4 節第 13 點 |
+| CMake target 拼成 `GYO::ImGui` 等，違反 N14 | 設計 S3 | 改成 `GYO::Imgui`、`GYO::WorldImgui`、`GYO::ImguiRender`。第 4.4 節第 2 點 |
+| T0-a 有三個性質沒驗到（這一幀的時間、數字鍵盤照位置、`WindowFocused`） | 設計 S4 | 補三個測試、三個突變 |
+| 對話框的接線沒測，正式的 `Show` 沒走過 | 設計 S5、純粹 7(b) | launcher 改成建構時給，測試走 `Show`，`Mailbox()` 與 `ShowFileDialogWith` 拿掉。Plugin 層的接線（`ApplyWindowRequests`→`Show`、`WriteWindowMessages`）仍沒有測試：要在 `SDLWindowOptions` 開一個給測試的 launcher 入口，沒做（見下） |
+| 篩選是 SDL 的 `"wav;ogg"` 字串 | 純粹 2(b) | `FileDialogFilter{name, extensions}`，adapter 組字串。第 4.4 節第 14 點 |
+| `displaySize` 只寫不讀；view 用抽出時的相機重算 | 設計 N1、純粹 3 | `pass.view` 用 `frame.displaySize`（Dear ImGui 後端照 draw data 的 `DisplaySize` 投影的做法） |
+| 沒檢查貼圖格式 | 設計 N2、純粹 6(c) | `GYO_ASSERT(Format == RGBA32)` |
+| `GImGui` 是行程共用的，「還給執行緒」不成立 | 設計 N3 | `ImguiConfig.hpp` 把它定成 `thread_local`。第 4.4 節第 15 點 |
+| 游標每幀寫；`None` 變成 Default | 設計 N4、純粹 13 | 變了才寫，`None` 藏起來。第 4.4 節第 17 點 |
+| 第一次 `ImguiEnd` 多寫一次 `enabled=false`；viewport 移動時位置不更新 | 設計 N6、純粹 14 | 和上次寫的請求比 |
+| 測試缺口：組字的位置、同 order 取大的、跨型別的時間順序、IN-4、`FileDialogTests` 最後一案沒有判定 | 設計 N9 | 都補了；最後一案改成「對話框物件不在之後，回答不會送到後來的物件」 |
+| `ImguiBegin` 過大、`TimedEvent` 是手寫的 tagged union | 純粹 5 | `std::variant`＋`std::visit`，拆成 `SetDisplay`、`GatherEvents`、`FeedEvents`、`StepOf`；`FocusLost` 併進 `FocusChanged` |
+| `reinterpret_cast` 與它的 `static_assert` 分在兩個函式庫；鍵碼的連續區段沒有檢查 | 純粹 6(a)(b) | `static_assert` 搬到使用處、改用 `memcpy`（`ImguiFrame.cpp` 刪掉）；鍵碼區段加 `static_assert` |
+| 對話框的 kind 不對時帶著舊的 `SDL_GetError()` | 純粹 7(d) | 先 `SDL_SetError` 再回 |
+| 字型寫死 | 純粹 8 | `WorldImguiOptions::font`。第 4.4 節第 16 點 |
+| `ImguiContext` 與 `ImGuiContext` 只差大小寫；callback 不用傳進來的 context；預設建構留下 null | 純粹 9 | 改名 `ImguiContextOwner`、拿掉預設建構；callback 用 `ImGui::GetPlatformIO(ctx)` |
+| 「找不到」有三種表示；Destroy 自己再寫一次搜尋 | 純粹 10 | `ImguiTextures::Find` 回 `optional`；`Sync` 重寫 |
+| `imgui_draw` 用和實作一樣的公式算期望值（套套邏輯）；`Make` 有死參數 | 純粹 12 | 加上已知幾何的判定（背景裁到顯示、內容裁到視窗內緣），拿掉 `withRender` |
+| 魔術數字 | 純粹 13 | 組字的位移、線寬、步長、滑鼠鍵號都改成具名常數 |
+
+### 不改（附理由）
+
+- **`Failed` 之後還會再來一個回答**（純粹 2(a)、設計 N7）：照 master 與 SDL 3.4 在 Windows 的行為（第 4.4 節第 8 點）。只回一次 `Failed` 的平台上，登錄表會留一筆，master 也一樣；改成在 adapter 裡吞掉 `Failed`，第二個回答不來時呼叫者就永遠等不到。
+- **`FileDialogResult` 用 variant、`tag` 由 Engine 配**（純粹 2(c)(d)）：屬風格與前瞻；`window` 其他 Message 都是平的 struct，`tag` 照 master 與 Godot 由呼叫者給。
+- **`imgui.ini` 的三個欄位、拿不到就不存**（純粹 4）：「拿不到就不存、不算錯」是核准過的宣告（第 4.2 節第 10 點）。
+- **`ApplyWindowRequests` 一種請求要改五處**（純粹 7(a)）：sdl_window 既有的寫法，這次只是多一種。改成一條 variant 佇列是 sdl_window 自己的重構，列為後續。
+- **Overlay pass 的 viewport 換算和 `ui_render` 重複；`SystemOptions`／`Mount` 的組裝在很多檔各寫一份**（純粹 11、設計 N5 的 `CameraOf`）：要動 render、camera 或 Kernel 的公開形狀，第 8 節的停止條件（渲染 C1 正在改那一層）。列為後續。
+- **測試放 `imgui_render/tests/`、用全域變數當 fixture**（純粹 12）：位置是第 4.4 節第 5 點；全域變數和 `sdl_window` 的測試同一個做法。
+- **沒有相機時 Dear ImGui 照樣吃輸入**（純粹 14）：沒相機就沒有畫面，玩家點不到任何東西；不另加判斷。
+- **`world_imgui` 替 `imgui_render` 宣告 renderer 的名稱與能力旗標**（純粹 13）：旗標要設在 context 上，而只有 `world_imgui` 碰 context（T0-f）。
+- **對話框的 Plugin 層接線的測試**（設計 S5 的後半）：要在 `SDLWindowOptions` 公開一個只給測試用的 launcher 入口，沒做。目前只有 adapter 層有測試。
+
+### 本機驗證與 L1
+
+- 本機（Intel macOS，同一個建置目錄）：全部 282 個測試通過（`imgui.product` 23 案、`sdl_window.dialogs` 5 案）。
+- 第一次 L1（[run 47350041951](https://github.com/yojinn-io/GYO-Engine/actions/runs/47350041951)，`2118e282f`）在 linux-x64 失敗，三處：
+  1. `os.boundary_guard`：設定測試直接用 `std::filesystem` 和 `#if !defined(_WIN32)`（R2、R4）。本機第一次只跑了 imgui 相關的測試，沒跑全部，所以漏掉。改用 `OS::Files`；使用者資料夾那條路（要改 `HOME`、要分平台）拿掉，`UserDataDirectory` 由 os 的測試負責，宣告第 4.4 節第 9 點同步。
+  2. GCC 的 `-Wmissing-field-initializers`（`FileDialogResult{.tag = …}`，警告基準比對）：改成先建再設 `tag`。
+  3. `go_checks.py plan` 報 `games/object_fps_pvp` 沒有 `go.mod`：檔案在 repo 裡；這一步是 `always()`，接在失敗的「拿掉 SDL Plugin 的建置」之後，推測是前一步中途停下留下的狀態。未確認，看下一次 L1。
+
+### 規則對照
+
+- OS 邊界守衛抓到測試裡的 `std::filesystem` 與 `_WIN32`（本機只跑了一部分測試，L1 才抓到）。
+- GCC 的警告基準比對抓到 designated initializer 漏欄位（macOS 的 clang 不報）。
+- 純粹 Code Review（Fable）與設計審查（Opus）各自抓到貼圖不冪等；兩份審查都沒有建置，判斷由測試確認（渲染 World 換掉後重建、同一份看兩次不多做事）。
+
 ## 還沒做
 
-- L1 三平台、設計審查、純粹 Code Review。
+- L1 三平台（修正後重跑）、突變重跑（見下一次更新）。
 - Windows 實機按一次輸入法（T0 完成條件的例外；交主會話安排）。
 - 清 `GyoComponents`（停止條件，交主會話）。

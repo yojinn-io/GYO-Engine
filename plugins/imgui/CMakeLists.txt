@@ -35,10 +35,10 @@ add_library(gyo_imgui STATIC
     ${imgui_SOURCE_DIR}/imgui_tables.cpp
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     src/ImguiFont.cpp
-    src/ImguiFrame.cpp
+    src/ImguiCurrentContext.cpp
     "${gyo_imgui_font_embedded}"
 )
-add_library(GYO::ImGui ALIAS gyo_imgui)
+add_library(GYO::Imgui ALIAS gyo_imgui)
 target_include_directories(gyo_imgui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_include_directories(gyo_imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR})
 # 32-bit indices (render's Pass2D::indices; declaration section 4.2, point 3, L-1): every unit that includes imgui.h
@@ -52,9 +52,9 @@ set_source_files_properties(${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/im
     ${imgui_SOURCE_DIR}/imgui_tables.cpp ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/w,-w>")
 if(MSVC)
-    set_source_files_properties(src/ImguiFont.cpp src/ImguiFrame.cpp PROPERTIES COMPILE_OPTIONS "/W4;/permissive-")
+    set_source_files_properties(src/ImguiFont.cpp src/ImguiCurrentContext.cpp PROPERTIES COMPILE_OPTIONS "/W4;/permissive-")
     target_compile_options(gyo_imgui PRIVATE /bigobj)
 else()
-    set_source_files_properties(src/ImguiFont.cpp src/ImguiFrame.cpp PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic")
+    set_source_files_properties(src/ImguiFont.cpp src/ImguiCurrentContext.cpp PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic")
 endif()
 

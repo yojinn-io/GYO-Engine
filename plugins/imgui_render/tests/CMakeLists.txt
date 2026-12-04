@@ -2,7 +2,7 @@
 # section 7.1, T0-a to T0-e and T0-h to T0-l). They come and go with the two rows. No window and no GPU: input's and
 # window's Messages are written by a test System and the render World's commands are read as data.
 add_executable(gyo_imgui_tests TestMain.cpp ImguiTests.cpp)
-target_link_libraries(gyo_imgui_tests PRIVATE GYO::WorldImGui GYO::ImGuiRender GYO::ImGui GYO::Input GYO::Window
+target_link_libraries(gyo_imgui_tests PRIVATE GYO::WorldImgui GYO::ImguiRender GYO::Imgui GYO::Input GYO::Window
                       GYO::WindowCamera GYO::Camera GYO::Transform GYO::WorldTime GYO::WorldRender GYO::RenderWorld
                       GYO::CameraRender GYO::EntityIds GYO::Render GYO::OS gyo_test_support doctest::doctest)
 target_compile_definitions(gyo_imgui_tests PRIVATE GYO_IMGUI_TEST_DIR="${CMAKE_CURRENT_BINARY_DIR}")

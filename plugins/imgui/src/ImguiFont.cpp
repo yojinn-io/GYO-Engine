@@ -4,8 +4,7 @@
 
 namespace GYO::Plugins::Imgui {
 
-ImFont* AddToolFont(ImFontAtlas& atlas, const float sizePixels) {
-    const std::span<const std::byte> bytes = ToolFontBytes();
+ImFont* AddFontFromBytes(ImFontAtlas& atlas, const std::span<const std::byte> bytes, const float sizePixels) {
     ImFontConfig config;
     // The bytes are the program's: the atlas must not free them.
     config.FontDataOwnedByAtlas = false;

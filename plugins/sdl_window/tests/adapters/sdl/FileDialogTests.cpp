@@ -1,8 +1,9 @@
 // sdl_window's file dialogs (docs/architecture/target/v2/tools-port-declaration.zh-Hant.md, section 4.2 point 9 and
 // T0-g): what SDL hands the dialog callback becomes a FileDialogResult. A test launcher stands where SDL's dialog
 // function is and keeps the callback; the test answers as SDL may (later, on another thread, twice). These tests call
-// SDL (its error text), so they live in tests/adapters/sdl/ (SDL-1). Tags "[dialog-...]" are the mutants'
-// expectations (docs/architecture/target/v2/scripts/sdl_mutations.json).
+// SDL (its error text), so they live in tests/adapters/sdl/ (SDL-1). The dialogs are made over the test launcher and
+// shown through FileDialogs::Show, the one way in. Tags "[dialog-...]" are the mutants' expectations
+// (docs/architecture/target/v2/scripts/sdl_mutations.json).
 #include <SDL3/SDL.h>
 
 #include <doctest/doctest.h>
@@ -60,7 +61,7 @@ W::ShowFileDialog Request(const std::uint64_t tag, const W::FileDialogKind kind 
     W::ShowFileDialog request;
     request.tag = tag;
     request.kind = kind;
-    request.filters = {{"Sound", "wav;ogg"}, {"Everything", "*"}};
+    request.filters = {{"Sound", {"wav", "ogg"}}, {"Everything", {}}};
     request.defaultLocation = "/tmp/sounds";
     return request;
 }
@@ -72,36 +73,38 @@ GYO::Engine::Time::TimePoint Now() { return GYO::Engine::Time::TimePoint{} + std
 } // namespace
 
 TEST_CASE("sdl_window_dialog: the request reaches SDL's function with its kind, filters and place") {
-    SW::FileDialogs dialogs;
-    SW::Adapter::ShowFileDialogWith(dialogs, Request(1), nullptr, kTestLauncher);
+    SW::FileDialogs dialogs(kTestLauncher);
+    dialogs.Show(Request(1), nullptr);
     REQUIRE(shown.callback != nullptr);
     CHECK(shown.kind == W::FileDialogKind::OpenFile);
-    CHECK((shown.filterCount == 2 && shown.filterNames[0] == "Sound" && shown.patterns[0] == "wav;ogg" && shown.patterns[1] == "*"));
+    CHECK_MESSAGE((shown.filterCount == 2 && shown.filterNames[0] == "Sound" && shown.patterns[0] == "wav;ogg" && shown.patterns[1] == "*"),
+                  "[dialog-filter-pattern] extensions become SDL's pattern; none, every file");
     CHECK((shown.hasLocation && shown.location == "/tmp/sounds"));
     const char* const none[] = {nullptr};
     Answer(none);
-    SW::Adapter::ShowFileDialogWith(dialogs, Request(2, W::FileDialogKind::OpenFolder), nullptr, kTestLauncher);
+    dialogs.Show(Request(2, W::FileDialogKind::OpenFolder), nullptr);
     CHECK_MESSAGE(shown.filterCount == 0, "[dialog-folder-no-filters] a folder is not filtered");
+    Answer(none);
     W::ShowFileDialog anywhere = Request(3, W::FileDialogKind::SaveFile);
     anywhere.defaultLocation.clear();
-    SW::Adapter::ShowFileDialogWith(dialogs, anywhere, nullptr, kTestLauncher);
+    dialogs.Show(anywhere, nullptr);
     CHECK_MESSAGE(!shown.hasLocation, "[dialog-no-location] empty: the OS chooses");
     CHECK(shown.kind == W::FileDialogKind::SaveFile);
     Answer(none);
 }
 
 TEST_CASE("sdl_window_dialog: a path is a choice, an empty list or an empty path a cancel, no list a failure with SDL's text") {
-    SW::FileDialogs dialogs;
-    SW::Adapter::ShowFileDialogWith(dialogs, Request(11), nullptr, kTestLauncher);
+    SW::FileDialogs dialogs(kTestLauncher);
+    dialogs.Show(Request(11), nullptr);
     const char* const picked[] = {"/tmp/sounds/a.wav", nullptr};
     Answer(picked);
-    SW::Adapter::ShowFileDialogWith(dialogs, Request(12), nullptr, kTestLauncher);
+    dialogs.Show(Request(12), nullptr);
     const char* const none[] = {nullptr};
     Answer(none);
-    SW::Adapter::ShowFileDialogWith(dialogs, Request(13), nullptr, kTestLauncher);
+    dialogs.Show(Request(13), nullptr);
     const char* const empty[] = {"", nullptr};
     Answer(empty);
-    SW::Adapter::ShowFileDialogWith(dialogs, Request(14), nullptr, kTestLauncher);
+    dialogs.Show(Request(14), nullptr);
     SDL_SetError("no portal");
     Answer(nullptr);
     const std::vector<W::FileDialogResult> results = dialogs.Take(Now());
@@ -116,8 +119,8 @@ TEST_CASE("sdl_window_dialog: a path is a choice, an empty list or an empty path
 }
 
 TEST_CASE("sdl_window_dialog: after a choice a second answer is dropped; after a failure one more is kept") {
-    SW::FileDialogs dialogs;
-    SW::Adapter::ShowFileDialogWith(dialogs, Request(21), nullptr, kTestLauncher);
+    SW::FileDialogs dialogs(kTestLauncher);
+    dialogs.Show(Request(21), nullptr);
     const char* const picked[] = {"/tmp/a.json", nullptr};
     const char* const none[] = {nullptr};
     Answer(picked);
@@ -127,7 +130,7 @@ TEST_CASE("sdl_window_dialog: after a choice a second answer is dropped; after a
     CHECK(results[0].outcome == W::FileDialogOutcome::Chosen);
 
     // SDL on Windows: the modern dialog fails to start, the legacy one answers again.
-    SW::Adapter::ShowFileDialogWith(dialogs, Request(22), nullptr, kTestLauncher);
+    dialogs.Show(Request(22), nullptr);
     SDL_SetError("modern dialog failed");
     Answer(nullptr);
     Answer(picked);
@@ -139,8 +142,8 @@ TEST_CASE("sdl_window_dialog: after a choice a second answer is dropped; after a
 }
 
 TEST_CASE("sdl_window_dialog: an answer from another thread comes out by its tag at the next take") {
-    SW::FileDialogs dialogs;
-    SW::Adapter::ShowFileDialogWith(dialogs, Request(31), nullptr, kTestLauncher);
+    SW::FileDialogs dialogs(kTestLauncher);
+    dialogs.Show(Request(31), nullptr);
     const Shown request = shown;
     CHECK(dialogs.Take(Now()).empty());
     std::thread os([request] {
@@ -154,17 +157,19 @@ TEST_CASE("sdl_window_dialog: an answer from another thread comes out by its tag
                   "[dialog-other-thread] the answer by its tag");
 }
 
-TEST_CASE("sdl_window_dialog: an answer after the dialogs are gone is kept until the request lets it go") {
+TEST_CASE("sdl_window_dialog: an answer after the dialogs are gone reaches no one else") {
     Shown request;
     {
-        SW::FileDialogs dialogs;
-        SW::Adapter::ShowFileDialogWith(dialogs, Request(41), nullptr, kTestLauncher);
+        SW::FileDialogs dialogs(kTestLauncher);
+        dialogs.Show(Request(41), nullptr);
         request = shown;
     }
+    // Other dialogs live now, maybe where the first ones were.
+    SW::FileDialogs later(kTestLauncher);
     const char* const picked[] = {"/tmp/c.json", nullptr};
     request.callback(request.userdata, picked, 0);
-    // Answered for good: a later callback finds nothing.
     request.callback(request.userdata, picked, 0);
+    CHECK_MESSAGE(later.Take(Now()).empty(), "[dialog-owner-gone] the answer stays with its own requests' mailbox");
 }
 
 } // namespace GYO::Plugins::SDLWindow
