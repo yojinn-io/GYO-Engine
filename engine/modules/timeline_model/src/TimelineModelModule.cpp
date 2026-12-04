@@ -114,8 +114,7 @@ SystemResult FollowModelNodes(
 } // namespace
 
 void TimelineModelModule::Build(Orchestration::WorldSetup& setup) {
-    Kernel::SystemOptions system = WorldTimeline::TimelineSystemOptions(setup, kModelNodeKind);
-    setup.Registrar().AddSystem<&FollowModelNodes>(std::move(system));
+    WorldTimeline::AddTrackWriter<Timeline::Segments, &FollowModelNodes>(setup, kModelNodeKind);
 }
 
 } // namespace GYO::Engine::TimelineModel

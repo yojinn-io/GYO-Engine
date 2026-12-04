@@ -222,7 +222,7 @@ TEST_CASE("timeline_model: a model.node track writes the node's model-space pose
 
     // A clip the model does not have and a model that failed to load: NoSource, on those tracks only.
     const auto& issues = w.Get<WTL::TimelineStatus>(1)->issues;
-    REQUIRE(issues.size() == 2);
+    REQUIRE_MESSAGE(issues.size() == 2, "[tm-kind-registered] the tracks the System reads have another issue");
     CHECK_MESSAGE(issues[0].track == 1, "[tm-no-clip-issue]");
     CHECK(issues[0].code == WTL::TimelineIssueCode::NoSource);
     CHECK_MESSAGE(issues[1].track == 2, "[tm-failed-model-issue]");
@@ -257,9 +257,11 @@ TEST_CASE("timeline_model: a model that loads after the timeline was skipped is 
         w.GetMut<WTL::TimelinePlayer>(1)->Skip();
         for (int i = 0; i < 3; ++i) rig.Frame(false);
         REQUIRE(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 1.0F);
-        const auto& issues = w.Get<WTL::TimelineStatus>(1)->issues;
-        REQUIRE_MESSAGE(issues.size() == 1, "[tm-waiting-issue] a model still loading left no issue");
-        CHECK_MESSAGE(issues[0].code == WTL::TimelineIssueCode::Waiting, "[tm-waiting-issue]");
+        const auto issues = [&w]() -> const std::vector<WTL::TimelineIssue>& {
+            return w.Get<WTL::TimelineStatus>(1)->issues;
+        };
+        REQUIRE_MESSAGE(issues().size() == 1, "[tm-waiting-issue] a model still loading left no issue");
+        CHECK_MESSAGE(issues()[0].code == WTL::TimelineIssueCode::Waiting, "[tm-waiting-issue]");
         for (int i = 0; i < 4; ++i) rig.Frame(); // the model loads; the playhead stays at the end
         const auto* view = std::as_const(w).Resource<WA::AssetView>();
         const Md::ModelData* model = view->Get(w.ResourceMut<WA::AssetRequests>()->Load<Md::ModelData>(
@@ -271,12 +273,12 @@ TEST_CASE("timeline_model: a model that loads after the timeline was skipped is 
             CHECK(written.translation.y == 0.0F);
             CHECK(written.translation.z == 0.0F);
             CHECK(written.scale.x == 1.0F);
-            REQUIRE(issues.size() == 1);
-            CHECK(issues[0].code == WTL::TimelineIssueCode::Waiting);
+            REQUIRE(issues().size() == 1);
+            CHECK(issues()[0].code == WTL::TimelineIssueCode::Waiting);
         } else {
             INFO("[tm-late-model] the pose at the segment's end, written after the model arrived");
             CheckPose(written, Expected(*model, 0.1F + 0.75F));
-            CHECK(issues.empty());
+            CHECK(issues().empty());
         }
     }
 }

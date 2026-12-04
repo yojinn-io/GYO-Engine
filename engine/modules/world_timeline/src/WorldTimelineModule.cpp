@@ -96,22 +96,49 @@ void UpdateSegments(const Kernel::EntityId id, const Timeline::Timeline& timelin
     });
 }
 
-// The tracks of a registered kind that its System cannot write, from the
-// timeline's data: a curve of an unknown kind, or a body that is not a curve
-// of the kind's value type. (A missing binding and what the bound entity
-// lacks are found by the Systems that write, WriteTracks.)
-void CheckTracks(const Timeline::Timeline& timeline, const TimelineKinds& kinds, std::vector<TimelineIssue>& issues) {
-    const auto& tracks = timeline.Data().tracks;
+// What the timeline's data says of a track that nobody reads as it is: its
+// kind is not registered, or is registered for another shape. (A missing
+// binding and what the bound entity lacks are found by the Systems that write,
+// WriteTracks.)
+std::optional<TimelineIssueCode> DataIssue(const Timeline::Track& track, const TimelineKinds& kinds) {
+    const Timeline::TrackShape* shape = kinds.Find(track.kind);
+    if (shape == nullptr) return TimelineIssueCode::UnknownKind;
+    if (*shape != Timeline::ShapeOf(track)) return TimelineIssueCode::WrongType;
+    return std::nullopt;
+}
+
+// Whether the player holds another timeline, or another value of it (a reload,
+// a load that finished or went away), than the advance System last saw. It
+// remembers the new one; the time stays, held within the new duration.
+bool TakeReplacement(TimelinePlayer& player, TimelineStatus::Memory& memory, const Timeline::Timeline* timeline,
+                     const std::uint64_t revision) {
+    const bool has = timeline != nullptr;
+    if (player.timeline == memory.seen && revision == memory.seenRevision && has == memory.hadTimeline) return false;
+    memory.seen = player.timeline;
+    memory.seenRevision = revision;
+    memory.hadTimeline = has;
+    if (has) {
+        player.playhead.time = Timeline::Place(*timeline, player.playhead.time);
+        memory.lastTime = player.playhead.time;
+    }
+    return true;
+}
+
+// The frame's answer in the status: what the playhead is doing, whether the
+// tracks are written, and the issues. replaced: the tracks are another
+// timeline's, so are their issues. On a frame the tracks are written the
+// data's issues are set here and the Systems that write set the rest; on
+// other frames the issues stay.
+void Conclude(TimelineStatus& status, const TimelinePlayer& player, const Timeline::Timeline* timeline,
+              const TimelineKinds& kinds, const bool running, const bool changed, const bool replaced) {
+    status.activity = ActivityOf(timeline != nullptr, running, player.playhead.finished);
+    status.writing = WritesTracks(status.activity, changed, player.whilePaused, player.afterEnd);
+    if (replaced) status.issues.clear();
+    if (!status.writing) return;
+    const auto& tracks = timeline->Data().tracks;
     for (std::size_t i = 0; i < tracks.size(); ++i) {
-        const auto* curve = std::get_if<Timeline::CurveValues>(&tracks[i].body);
-        const Timeline::ValueType* type = kinds.Find(tracks[i].kind);
-        if (type == nullptr) {
-            // Segments have no registered kind: whoever plays them reads TimelineSegment.
-            if (curve != nullptr) {
-                issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::UnknownKind});
-            }
-        } else if (curve == nullptr || *type != Timeline::ValueTypeOf(*curve)) {
-            issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::WrongType});
+        if (const std::optional<TimelineIssueCode> issue = DataIssue(tracks[i], kinds)) {
+            status.SetIssue(static_cast<std::uint32_t>(i), issue);
         }
     }
 }
@@ -175,16 +202,8 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
         // What makes the segments start over this frame, by priority: another timeline or another value of it (a
         // reload), a jump, a loop's turn. Every segment playing leaves once, with that cause.
         std::optional<TimelineSegmentCause> restart;
-        if (player.timeline != memory.seen || revision != memory.seenRevision || (timeline != nullptr) != status.Ready()) {
-            memory.seen = player.timeline;
-            memory.seenRevision = revision;
-            if (timeline != nullptr) {
-                // The time stays, held within the new duration.
-                player.playhead.time = Timeline::Place(*timeline, player.playhead.time);
-                memory.lastTime = player.playhead.time;
-            }
-            restart = TimelineSegmentCause::Replace;
-        }
+        const bool replaced = TakeReplacement(player, memory, timeline, revision);
+        if (replaced) restart = TimelineSegmentCause::Replace;
         bool running = false;
         // The playhead got somewhere this frame: by time, by a jump, or onto another timeline.
         bool moved = false;
@@ -219,17 +238,7 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
             LeaveAll(id, status, *restart, out);
         }
         memory.ran = running;
-        status.activity = ActivityOf(timeline != nullptr, running, player.playhead.finished);
-        status.writing =
-            WritesTracks(status.activity, moved || rebound.Contains(id), player.whilePaused, player.afterEnd);
-        // The issues are those of the last frame the tracks were written: none without a timeline, started over
-        // when the tracks are written again (the Systems that write add theirs), kept otherwise.
-        if (timeline == nullptr) {
-            status.issues.clear();
-        } else if (status.writing) {
-            status.issues.clear();
-            CheckTracks(*timeline, *kinds, status.issues);
-        }
+        Conclude(status, player, timeline, *kinds, running, moved || rebound.Contains(id), replaced);
         if (player != playerMut.Read()) playerMut.Get() = std::move(player);
         if (status != statusMut.Read()) statusMut.Get() = std::move(status);
     });
@@ -314,7 +323,9 @@ const Timeline::Timeline* TimelineOf(const TimelinePlayer& player, const WorldAs
     return nullptr;
 }
 
-Kernel::SystemOptions TimelineSystemOptions(const Orchestration::WorldSetup& setup, const std::string_view name) {
+namespace Detail {
+
+Kernel::SystemOptions WriterOptions(const Orchestration::WorldSetup& setup, const std::string_view name) {
     const TimelineOptions& options = OptionsOf(setup.Options<TimelineOptions>());
     Kernel::SystemOptions system;
     system.name = "Timeline:" + std::string(name);
@@ -327,13 +338,11 @@ Kernel::SystemOptions TimelineSystemOptions(const Orchestration::WorldSetup& set
     return system;
 }
 
-namespace Detail {
-
-void AddKindName(Orchestration::WorldSetup& setup, std::string name, const Timeline::ValueType type) {
-    setup.Prepare([name = std::move(name), type](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
+void AddKind(Orchestration::WorldSetup& setup, std::string name, const Timeline::TrackShape shape) {
+    setup.Prepare([name = std::move(name), shape](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         PutIfAbsent(world, TimelineKinds{});
         TimelineKinds& kinds = *world.ResourceMut<TimelineKinds>();
-        if (kinds.Find(name) == nullptr) kinds.kinds.emplace_back(name, type);
+        if (kinds.Find(name) == nullptr) kinds.kinds.emplace_back(name, shape);
         return {};
     });
 }

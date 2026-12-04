@@ -1,7 +1,9 @@
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -138,6 +140,43 @@ struct Track final {
     std::string binding; // whom it drives, mapped by the one who plays it
     std::variant<CurveValues, Segments> body;
 };
+
+// What a reader takes of a track: the keys of a curve of one value type, or
+// segments.
+template <class Body>
+concept TrackBody = std::same_as<Body, Segments> || CurveBody<Body>;
+
+// The track's body as Body, or nullptr when it is something else.
+template <TrackBody Body>
+[[nodiscard]] const Body* BodyOf(const Track& track) noexcept {
+    if constexpr (std::same_as<Body, Segments>) {
+        return std::get_if<Segments>(&track.body);
+    } else {
+        const auto* curve = std::get_if<CurveValues>(&track.body);
+        return curve != nullptr ? std::get_if<Body>(curve) : nullptr;
+    }
+}
+
+// What a track holds, as a value: a curve of one value type, or segments.
+struct TrackShape final {
+    std::optional<ValueType> curve; // none: segments
+    friend bool operator==(const TrackShape&, const TrackShape&) = default;
+};
+
+[[nodiscard]] inline TrackShape ShapeOf(const Track& track) noexcept {
+    const auto* curve = std::get_if<CurveValues>(&track.body);
+    return curve != nullptr ? TrackShape{ValueTypeOf(*curve)} : TrackShape{};
+}
+
+// The shape of the tracks whose body is Body.
+template <TrackBody Body>
+[[nodiscard]] constexpr TrackShape ShapeFor() noexcept {
+    if constexpr (std::same_as<Body, Segments>) {
+        return TrackShape{};
+    } else {
+        return TrackShape{Detail::ValueTypeAt(Detail::AlternativeOf<Body, CurveValues>::kIndex)};
+    }
+}
 
 // A named instant, reported when the time crosses it.
 struct Marker final {

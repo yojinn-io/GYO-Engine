@@ -17,7 +17,7 @@
 // (NoTarget).
 //
 // The System keeps a Handle of each model it was asked for until the World ends (the end pose is sampled for as
-// long as the player plays). It is mounted with world_timeline's TimelineSystemOptions. The World needs
+// long as the player plays). It is added with world_timeline's AddTrackWriter. The World needs
 // world_timeline, world_asset and transform; the product registers the model loader (model::FbxLoader).
 
 #include <string_view>

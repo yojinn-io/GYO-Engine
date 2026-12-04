@@ -64,12 +64,17 @@ bool Same(const Timeline::Color a, const Timeline::Color b) {
 }
 bool Same(const bool a, const bool b) { return a == b; }
 bool Same(const std::string& a, const std::string& b) { return a == b; }
+// Structured bindings name every field: a field added to Segment or Marker stops these compiling.
 bool Same(const Timeline::Segment& a, const Timeline::Segment& b) {
-    return Same(a.start, b.start) && Same(a.end, b.end) && a.asset == b.asset && a.clip == b.clip &&
-           Same(a.offset, b.offset) && Same(a.speed, b.speed) && a.payload == b.payload;
+    const auto& [aStart, aEnd, aAsset, aClip, aOffset, aSpeed, aPayload] = a;
+    const auto& [bStart, bEnd, bAsset, bClip, bOffset, bSpeed, bPayload] = b;
+    return Same(aStart, bStart) && Same(aEnd, bEnd) && aAsset == bAsset && aClip == bClip && Same(aOffset, bOffset) &&
+           Same(aSpeed, bSpeed) && aPayload == bPayload;
 }
 bool Same(const Timeline::Marker& a, const Timeline::Marker& b) {
-    return Same(a.time, b.time) && a.name == b.name && a.payload == b.payload && a.onSkip == b.onSkip;
+    const auto& [aTime, aName, aPayload, aOnSkip] = a;
+    const auto& [bTime, bName, bPayload, bOnSkip] = b;
+    return Same(aTime, bTime) && aName == bName && aPayload == bPayload && aOnSkip == bOnSkip;
 }
 template <class T>
 bool SameList(const std::vector<T>& a, const std::vector<T>& b) {

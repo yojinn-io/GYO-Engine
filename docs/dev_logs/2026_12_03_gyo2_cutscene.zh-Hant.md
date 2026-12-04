@@ -112,6 +112,17 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - **突變**：退 2 條（`wtl-release-never-settles`、`wtl-settles-with-issues`：守的機構 `settled` 已拿掉，mutation README 第 7 條）；改 find 或 replace 9 條（`wtl-unknown-kind-silent`、`wtl-wrong-type-written`、`wtl-no-binding-silent`、`wtl-runs-while-paused`、`wtl-speed-zero-runs`、`wtl-rebind-not-seen`，以及搬到 `TimelinePlayer.hpp` 純函式上的 `wtl-pause-not-held`、`wtl-end-as-paused`、`wtl-end-not-held`；守的性質不變），`tm-waiting-counted-written` 只改 `what`（`Waiting` 不再是控制訊號，守的是「載入中要有告知」）；新加 7 條（`wtl-end-as-playing`、`wtl-playing-only-on-change`、`wtl-arrival-not-written`、`wtl-issues-cleared-when-released`、`wtl-segments-under-curve-kind-silent`、`wtl-other-body-unbound-reported`、`wtl-still-player-marked`），每條的 `what` 寫了別條抓不到的錯。
 - **規則對照**：該抓到的是 `copy-mature-solutions-first`（連修多輪仍有洞時先查別家、找自己多加的前提）與 AGENTS §2-2（先問該不該存在）；實際是第四輪由主會話的停止條件停下、使用者決定重建。這次自己抓到的：停手時「三個測試不成立」的估計錯了一個（綁定那一案），動手對照決定的條文才發現。
 
+## 重建後的純淨審查與修正（2026-12-04）
+
+- 審查（Opus／high，主會話開；作者是 Fable，所以換模型）：`2ebb4d579..cb32c3810`，blocker 1／should 3／nit 7。報告在主 checkout `build/evidence/v8-arch-gyo2-cutscene/pure-code-review-cb32c3810-opus.md`，對照在核准頁第 4.4 節 (i)。主會話的判定：HANDOFF `v8-arch-gyo2-cutscene-rebuild-review`；修完不再開再審。
+- **B1 不改程式**：`Release`＋Skip＋model 還在載入＝終點寫不進去，就是交使用者決定的「素材晚到」。審查的替代案（`Waiting` 時重試）是四輪失敗的前提。它的兩點（結果取決於 IO 快慢；timeline 晚到有 `Replace` 補寫、model 晚到沒有）補進核准頁第 7 節第 7 件當佐證。
+- **S1**：`TimelineKinds` 改記軌的形狀（`Timeline::TrackShape`）。第一版加了 `RegisterTrackReader<Body>`、讓 `timeline_model` 另外登記 `model.node`，但突變 `tm-reader-not-registered`（拿掉那一行登記）**存活**：寫軌的 System 每個寫入幀都會設定自己那條軌的 issue，把 `UnknownKind` 蓋掉，登記有沒有做看不出來——「有 System 寫」和「有登記」可以不一致，而且不一致時狀態會每幀被改兩次。改成一個入口 `AddTrackWriter<Body, &System>(setup, 名字)`：加 System（掛載的選項回到 `Detail`，原本公開的 `TimelineSystemOptions` 拿掉）並登記，`RegisterTimelineKind` 與 `timeline_model` 都走它；`RegisterTrackReader` 留給只讀 `TimelineSegment` 的一方。那條突變退掉（不一致已經寫不出來），理由寫在目錄的說明裡。曲線與片段同一套檢查（沒登記＝`UnknownKind`、形狀不同＝`WrongType`）。測試的 `AuthorModule` 替 `sound` 片段登記（讀 `TimelineSegment` 的一方該做的事）。
+- **S2**：推進的 System 不再每個寫入幀清空 issues；每個 System 只在自己那條軌的結果和記著的不同時才改（`IssueOf`／`SetIssue`，照軌排序）。主會話轉來的做法是「暫存＋收尾點比較」，我採審查列的另一個做法（不多一個 System 與排序），守的性質相同。新測試 `[wtl-hold-with-issue]`（`Hold` 之下一直存在的 issue 不標 changed）；沒有先在 `cb32c3810` 上跑它，改用突變 `wtl-issues-restarted-every-write`（把舊行為放回去）確認它會失敗。
+- **S3**：`Memory::hadTimeline`。查過 `AssetView::Revision`（`AssetView.hpp:130-137`：第一個值是 1、沒有紀錄是 0，新的 life 會重來）：只比引用與 revision 不夠（新的 life 同 revision），所以這個記憶要留。
+- **nit**：N1（16 列寫死的期望表）、N2（斷言前重新 `Get`）、N4（`TrackBody`／`BodyOf` 搬到 `Timeline.hpp`）、N6（抽出 `TakeReplacement`、`Conclude`）、N7（照軌排序）改；N3 改一半（測試的逐欄比較改用 structured bindings，加欄位就不能編譯；production 不加只有測試用的 `==`）；N5 不改（理由在核准頁）。
+- **突變**：改 find／replace 6 條（`wtl-unknown-kind-silent`、`wtl-wrong-type-written`、`wtl-segments-under-curve-kind-silent`、`wtl-issues-cleared-when-released`、`wtl-rebind-not-seen`、`wtl-reload-resets-time`，都是所在的程式搬了位置，守的性質不變）；新加 2 條（`wtl-unknown-segment-kind-silent`〔S1〕、`wtl-issues-restarted-every-write`〔S2〕）；`tm-reader-not-registered` 加了又退（見上）。`Memory::hadTimeline` 沒有突變：測試裡沒有 life 結束的 asset，寫在目錄的說明裡。
+- **規則對照**：S1（登記只管一半的名字空間）該被「機制要對稱」的設計審查抓到，重建時我只把片段種類的檢查寫成註解「片段沒有登記的種類」就放過了，是純淨審查抓到的。S2 是重建時「issues 改成留著」之後，我沒有回頭對照「值變了才寫回」這條既有的性質。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
@@ -123,10 +134,11 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
   - `46f1ee92a`（純淨再審修正）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 timeline 22／22、world_timeline 23／23（`wtl-` 16、`tm-` 7）。B1 先寫成三個失敗的測試再修。
   - `fe05e6cc9`（純淨審查修正）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 timeline 22／22、world_timeline 20／20（`wtl-` 14、`tm-` 6）。model、audio 的檔案這一輪沒有改。
   - 寫入閘重建之後（2026-12-04，先 merge `gyo2` `c498bc3d4`）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 world_timeline 33／33（`wtl-` 26、`tm-` 7）、timeline 22／22（timeline 的 `Timeline.hpp` 與合約測試有改，整份重跑），第一次就全殺；整理兩處後重跑 find 在那一段的 5 條，5／5。
+  - 重建後的純淨審查（Opus）修正之後（2026-12-04）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 world_timeline 整份 35／36（存活的 `tm-reader-not-registered` 揭露「寫軌的 System 與登記可以不一致」，改成 `AddTrackWriter` 一個入口後退掉那一條，現在 35 條：`wtl-` 28、`tm-` 7）、timeline 整份 22／22；改成一個入口之後重跑 find 在改動處與 `timeline_model` 的 11 條，11／11。
 - **突變**：
   - 各批相關的（新加的、find 在改動範圍的、殺它的測試被改的）：audio 3／3、model 15／15、timeline 20／20、world_timeline 18／18（`wtl-` 12、`tm-` 6，批 5 審查修正後重跑）。wrong_failure 三次（`wtl-runs-while-paused`、`tm-no-parent-chain`、`tm-clip-time-ignores-offset`）都是 expect 指到沒失敗的那一行；實際在前一行失敗，改指那一行後 killed。
   - **合併前的完整重跑**（D184，`c6c5ef867`，改動檔案上的全部既有突變）：model 36／36、audio 85／85、timeline 19／19、world_timeline 15／15；`config/modules.csv` 上的 6 條（authority、camera、entity_ids、orchestration、rollback、transform 各 1）5／6。沒殺的 `ei-not-default` 是 build_failed：`gyo2` 的 `net` 列預設帶上、又依賴 `entity_ids`，把 `entity_ids` 改成預設不帶時 configure 就失敗（`GyoUnitRegistry.cmake:192`）。本線沒動這兩列，這條突變在 `gyo2` 上已經過時，轉主會話。audio 的 `mutations-asan.json`、`mutations-tsan.json` 各 1 條要 sanitizer 建置，沒跑。
 - **Linux**：沒有跑（本線都是 `cpu` 測試，沒有 Linux 專屬的程式）。
-- **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success；`580cb8814` 是 run 47058372991；`fe05e6cc9` 是 run 47062091653；`46f1ee92a` 是 run 47066089853；`9bfe9483f` 是 run 47067319660；`2ebb4d579` 是 run 47071019609；重建後的 head 另外 dispatch。
+- **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success；`580cb8814` 是 run 47058372991；`fe05e6cc9` 是 run 47062091653；`46f1ee92a` 是 run 47066089853；`9bfe9483f` 是 run 47067319660；`2ebb4d579` 是 run 47071019609；重建後的 `cb32c3810` 是 run 47247429000；審查修正後的 head 另外 dispatch。
 - **沒驗的**：asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
 

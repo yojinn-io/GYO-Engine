@@ -121,6 +121,8 @@ public:
         K::Registrar& r = setup.Registrar();
         r.Component<Rotor>({.name = "Rotor"});
         WTL::RegisterTimelineKind<RotorSpeed>(setup);
+        // What would play the "sound" segments from TimelineSegment registers their kind.
+        WTL::RegisterTrackReader<TL::Segments>(setup, "sound");
         r.AddSystem<&Record>(In("Record", "Main", "Last"));
         r.AddSystem<&CountChanged>(In("CountChanged", "Main", "Last"));
         K::SystemOptions read = In("ReadGlobal", "Main", "PostUpdate");
@@ -288,6 +290,12 @@ TEST_CASE("world_timeline: a missing binding, an unknown kind and a wrong type s
     data.tracks.push_back(Curve<float>("transform.scale", "nobody", {0.0F}, {3.0F}, TL::Interp::Step));
     data.tracks.push_back(TL::Track{"transform.translation", "target",
                                     TL::Segments{TL::Segment{0.0F, 1.0F, "some.asset", {}, 0.0F, 1.0F, {}}}});
+    // Segments of a kind nobody registered, a curve under a kind registered for segments, and segments read as
+    // registered.
+    data.tracks.push_back(TL::Track{"no.such.reader", "target",
+                                    TL::Segments{TL::Segment{0.0F, 1.0F, "some.asset", {}, 0.0F, 1.0F, {}}}});
+    data.tracks.push_back(Curve<float>("sound", "target", {0.0F}, {1.0F}, TL::Interp::Step));
+    data.tracks.push_back(TL::Track{"sound", "nobody", TL::Segments{TL::Segment{0.0F, 1.0F, "some.asset", {}, 0.0F, 1.0F, {}}}});
     auto p = Make();
     Play(WorldOf(*p), Make(std::move(data)));
     Frames(*p);
@@ -307,7 +315,12 @@ TEST_CASE("world_timeline: a missing binding, an unknown kind and a wrong type s
     CHECK_MESSAGE(has(4, WTL::TimelineIssueCode::NoTarget), "[wtl-no-target] the entity has no Projection");
     CHECK(has(5, WTL::TimelineIssueCode::WrongType));
     CHECK_MESSAGE(has(6, WTL::TimelineIssueCode::WrongType), "[wtl-segments-under-curve-kind]");
-    CHECK_MESSAGE(issues.size() == 6, "[wtl-one-issue-a-track] a track has more than one issue");
+    CHECK_MESSAGE(has(7, WTL::TimelineIssueCode::UnknownKind), "[wtl-unknown-segment-kind]");
+    CHECK_MESSAGE(has(8, WTL::TimelineIssueCode::WrongType), "[wtl-curve-under-segment-kind]");
+    CHECK_MESSAGE(issues.size() == 8, "[wtl-one-issue-a-track] a track has more than one issue, or a read one has one");
+    for (std::size_t i = 1; i < issues.size(); ++i) {
+        CHECK_MESSAGE(issues[i - 1].track < issues[i].track, "[wtl-issues-by-track]");
+    }
 }
 
 TEST_CASE("world_timeline: the camera kinds switch a camera, set its fov and its letterbox") {
@@ -573,17 +586,19 @@ TEST_CASE("world_timeline: what arrives after the end is written by a player tha
         w.GetMut<WTL::TimelinePlayer>(1)->afterEnd = holding;
         Frames(*p, 4);
         REQUIRE(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 0.125F);
-        const auto& issues = w.Get<WTL::TimelineStatus>(1)->issues;
-        REQUIRE_MESSAGE(issues.size() == 1, "[wtl-no-target-shown]");
-        CHECK(issues[0].code == WTL::TimelineIssueCode::NoTarget);
+        const auto issues = [&w]() -> const std::vector<WTL::TimelineIssue>& {
+            return w.Get<WTL::TimelineStatus>(1)->issues;
+        };
+        REQUIRE_MESSAGE(issues().size() == 1, "[wtl-no-target-shown]");
+        CHECK(issues()[0].code == WTL::TimelineIssueCode::NoTarget);
         w.Insert(2, Rotor{});
         Frames(*p, 2);
         if (holding == WTL::TimelineHolding::Release) {
             CHECK_MESSAGE(w.Get<Rotor>(2)->speed == 0.0F, "[wtl-release-no-retry] a player that let go wrote again");
-            CHECK_MESSAGE(issues.size() == 1, "[wtl-issue-kept] what was missing when it let go is not shown");
+            CHECK_MESSAGE(issues().size() == 1, "[wtl-issue-kept] what was missing when it let go is not shown");
         } else {
             CHECK_MESSAGE(w.Get<Rotor>(2)->speed == 100.0F, "[wtl-hold-late-target] a holding player did not write what arrived");
-            CHECK(issues.empty());
+            CHECK(issues().empty());
         }
     }
 }
@@ -673,6 +688,30 @@ TEST_CASE("world_timeline: a still player that let go marks nothing changed; see
     CHECK(X(w) == doctest::Approx(1.25F));
 }
 
+TEST_CASE("world_timeline: an issue that stays does not mark the status of a holding player changed") {
+    // One good track and one nobody is bound to; played to the end and held there.
+    TL::TimelineData data;
+    data.duration = 0.125F;
+    data.tracks.push_back(Curve<M::Vec3>("transform.translation", "target", {0.0F, 0.125F},
+                                         {M::Vec3{0, 0, 0}, M::Vec3{2, 0, 0}}, TL::Interp::Linear));
+    data.tracks.push_back(Curve<M::Vec3>("transform.scale", "nobody", {0.0F}, {M::Vec3{4, 4, 4}}, TL::Interp::Step));
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    Play(w, Make(std::move(data)));
+    w.GetMut<WTL::TimelinePlayer>(1)->afterEnd = WTL::TimelineHolding::Hold;
+    Frames(*p, 5);
+    REQUIRE(X(w) == 2.0F);
+    Log().changed.clear();
+    w.GetMut<T::Transform>(2)->translation.x = 99.0F;
+    Frames(*p, 2);
+    CHECK_MESSAGE(X(w) == 2.0F, "[wtl-hold-with-issue] the holding player let the entity go");
+    REQUIRE(w.Get<WTL::TimelineStatus>(1)->issues.size() == 1);
+    CHECK(w.Get<WTL::TimelineStatus>(1)->issues[0].code == WTL::TimelineIssueCode::NoBinding);
+    REQUIRE(Log().changed.size() == 2);
+    CHECK_MESSAGE(Log().changed.back().statuses == 0, "[wtl-hold-with-issue] the same issue marked the status changed");
+    CHECK(Log().changed.back().players == 0);
+}
+
 TEST_CASE("world_timeline: while it plays the tracks are written every frame, with no time passing too") {
     auto p = Make();
     K::World& w = WorldOf(*p);
@@ -696,21 +735,39 @@ TEST_CASE("world_timeline: what the playhead is doing, and when the tracks are w
     CHECK(WTL::ActivityOf(true, false, true) == A::Ended);
     CHECK(WTL::ActivityOf(true, true, false) == A::Playing);
     CHECK(WTL::ActivityOf(true, false, false) == A::Paused);
+    // Idle never, Playing always, whatever the rest.
     for (const bool changed : {false, true}) {
         for (const H whilePaused : {H::Hold, H::Release}) {
             for (const H afterEnd : {H::Hold, H::Release}) {
-                CAPTURE(changed);
-                CAPTURE(static_cast<int>(whilePaused));
-                CAPTURE(static_cast<int>(afterEnd));
                 CHECK_MESSAGE(!WTL::WritesTracks(A::Idle, changed, whilePaused, afterEnd), "[wtl-writes-idle]");
                 CHECK_MESSAGE(WTL::WritesTracks(A::Playing, changed, whilePaused, afterEnd), "[wtl-writes-playing]");
-                CHECK_MESSAGE(WTL::WritesTracks(A::Paused, changed, whilePaused, afterEnd) ==
-                                  (changed || whilePaused == H::Hold),
-                              "[wtl-writes-paused]");
-                CHECK_MESSAGE(WTL::WritesTracks(A::Ended, changed, whilePaused, afterEnd) ==
-                                  (changed || afterEnd == H::Hold),
-                              "[wtl-writes-ended]");
             }
         }
+    }
+    // Paused follows whilePaused, Ended follows afterEnd; a change is written either way.
+    struct Row final {
+        A activity;
+        bool changed;
+        H whilePaused;
+        H afterEnd;
+        bool writes;
+    };
+    const Row rows[] = {
+        {A::Paused, false, H::Hold, H::Hold, true},        {A::Paused, false, H::Hold, H::Release, true},
+        {A::Paused, false, H::Release, H::Hold, false},    {A::Paused, false, H::Release, H::Release, false},
+        {A::Paused, true, H::Hold, H::Hold, true},         {A::Paused, true, H::Hold, H::Release, true},
+        {A::Paused, true, H::Release, H::Hold, true},      {A::Paused, true, H::Release, H::Release, true},
+        {A::Ended, false, H::Hold, H::Hold, true},         {A::Ended, false, H::Hold, H::Release, false},
+        {A::Ended, false, H::Release, H::Hold, true},      {A::Ended, false, H::Release, H::Release, false},
+        {A::Ended, true, H::Hold, H::Hold, true},          {A::Ended, true, H::Hold, H::Release, true},
+        {A::Ended, true, H::Release, H::Hold, true},       {A::Ended, true, H::Release, H::Release, true},
+    };
+    for (const Row& row : rows) {
+        CAPTURE(static_cast<int>(row.activity));
+        CAPTURE(row.changed);
+        CAPTURE(static_cast<int>(row.whilePaused));
+        CAPTURE(static_cast<int>(row.afterEnd));
+        CHECK_MESSAGE(WTL::WritesTracks(row.activity, row.changed, row.whilePaused, row.afterEnd) == row.writes,
+                      "[wtl-writes-table]");
     }
 }

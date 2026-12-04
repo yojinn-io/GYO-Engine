@@ -15,8 +15,8 @@
 //   and left (with their cause) as Messages; TimelineStatus: what the playhead
 //   is doing, whether the tracks are written this frame (WritesTracks: every
 //   frame while it plays or holds, as Bevy; once on the frame it arrives when
-//   it lets go, as Godot), and the issues of the tracks no kind's System can
-//   write (an unknown kind, a wrong value type).
+//   it lets go, as Godot), and the issues of the tracks nobody reads as they
+//   are (a kind not registered, another shape than registered).
 // - One System per kind (RegisterTimelineKind), after AdvanceTimelines: each
 //   curve of the kind sampled at the playhead's time and written into the
 //   bound entity's component; NoBinding when no entity is bound, NoTarget when
@@ -27,7 +27,8 @@
 // transform.scale, camera.active, camera.fov (radians, perspective only) and
 // camera.letterbox (the aspect width / height). A kind of the author's writes
 // the author's component the same way. Segment tracks have no kind System:
-// whoever plays what a segment names reads TimelineSegment.
+// whoever plays what a segment names reads TimelineSegment and registers the
+// kind's name (RegisterTrackReader).
 //
 // What it does not do: lock input, hide a HUD, change scenes, restore values
 // after the end, despawn a finished player (the author's, timeline.zh-Hant.md
@@ -68,11 +69,15 @@ inline constexpr std::string_view kTimelineSet = "TimelineSystems";
 // The System every kind's System runs after.
 inline constexpr std::string_view kAdvanceSystem = "AdvanceTimelines";
 
-// The kinds registered in this World: name and the curve's value type.
+// The kinds whose tracks someone reads in this World: name and the shape of
+// those tracks. A kind's System (RegisterTimelineKind), a System that samples
+// segments itself and whoever plays what segments name from TimelineSegment
+// all register theirs (RegisterTrackReader); a track of a kind nobody
+// registered, or of another shape than registered, is an issue.
 struct TimelineKinds final {
-    std::vector<std::pair<std::string, Timeline::ValueType>> kinds;
+    std::vector<std::pair<std::string, Timeline::TrackShape>> kinds;
 
-    [[nodiscard]] const Timeline::ValueType* Find(const std::string_view name) const {
+    [[nodiscard]] const Timeline::TrackShape* Find(const std::string_view name) const {
         for (const auto& entry : kinds) {
             if (entry.first == name) return &entry.second;
         }
@@ -105,29 +110,6 @@ concept TimelineKind = Timeline::CurveValue<typename K::Value> && requires(typen
 // The timeline the player holds as this World's view has it, or nullptr.
 [[nodiscard]] const Timeline::Timeline* TimelineOf(const TimelinePlayer& player, const WorldAsset::AssetView& assets);
 
-// The mount of a System that writes what a timeline's tracks drive: named
-// "Timeline:" + name, in kTimelineSet after kAdvanceSystem, in
-// TimelineOptions' schedule and stage. A kind's System (RegisterTimelineKind)
-// takes it; so does a System of the author's that samples segment tracks
-// itself (timeline_model's "model.node"), through WriteTracks.
-[[nodiscard]] Kernel::SystemOptions TimelineSystemOptions(const Orchestration::WorldSetup& setup, std::string_view name);
-
-// What a System that writes tracks reads of a track: the keys of a curve of
-// one value type, or segments.
-template <class Body>
-concept TrackBody = std::same_as<Body, Timeline::Segments> || Timeline::CurveBody<Body>;
-
-// The track's body as Body, or nullptr when it is something else.
-template <TrackBody Body>
-[[nodiscard]] const Body* BodyOf(const Timeline::Track& track) noexcept {
-    if constexpr (std::same_as<Body, Timeline::Segments>) {
-        return std::get_if<Timeline::Segments>(&track.body);
-    } else {
-        const auto* curve = std::get_if<Timeline::CurveValues>(&track.body);
-        return curve != nullptr ? std::get_if<Body>(curve) : nullptr;
-    }
-}
-
 // Writes one track into the entity bound to it: nothing when it wrote, or why
 // it did not.
 template <class F, class Body>
@@ -139,8 +121,10 @@ concept TrackWriter = std::is_invocable_r_v<std::optional<TimelineIssueCode>, F&
 // of the kind name whose body is a Body, write(player, track, body, bound
 // entity) is called. A track whose binding is missing is the issue NoBinding
 // without a call; a track of another body is not this System's (the advance
-// System reports it). The issues go into the player's status.
-template <TrackBody Body, TrackWriter<Body> F>
+// System reports it). What it finds for a track replaces what the player's
+// status had for it, and the status is written only when that differs. The
+// System is added with AddTrackWriter.
+template <Timeline::TrackBody Body, TrackWriter<Body> F>
 void WriteTracks(Kernel::Query<Kernel::Read<TimelinePlayer>, Kernel::Write<TimelineStatus>>& players,
                  const Kernel::Query<Kernel::Read<TimelineBindings>>& bindings, const WorldAsset::AssetView& assets,
                  const std::string_view kind, F&& write) {
@@ -153,20 +137,25 @@ void WriteTracks(Kernel::Query<Kernel::Read<TimelinePlayer>, Kernel::Write<Timel
         for (std::size_t i = 0; i < tracks.size(); ++i) {
             const Timeline::Track& track = tracks[i];
             if (track.kind != kind) continue;
-            const Body* body = BodyOf<Body>(track);
+            const Body* body = Timeline::BodyOf<Body>(track);
             if (body == nullptr) continue;
             const std::optional<Kernel::EntityId> bound = table != nullptr ? table->Find(track.binding) : std::nullopt;
             const std::optional<TimelineIssueCode> issue =
                 bound ? write(player, track, *body, *bound) : std::optional<TimelineIssueCode>(TimelineIssueCode::NoBinding);
-            if (issue) status.Get().issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), *issue});
+            const auto index = static_cast<std::uint32_t>(i);
+            if (status.Read().IssueOf(index) != issue) status.Get().SetIssue(index, issue);
         }
     });
 }
 
 namespace Detail {
 
-// Adds the kind's name to TimelineKinds when the World is prepared.
-void AddKindName(Orchestration::WorldSetup& setup, std::string name, Timeline::ValueType type);
+// The mount of a System that writes tracks: named "Timeline:" + name, in
+// kTimelineSet after kAdvanceSystem, in TimelineOptions' schedule and stage.
+[[nodiscard]] Kernel::SystemOptions WriterOptions(const Orchestration::WorldSetup& setup, std::string_view name);
+
+// Adds the kind to TimelineKinds when the World is prepared.
+void AddKind(Orchestration::WorldSetup& setup, std::string name, Timeline::TrackShape shape);
 
 template <TimelineKind K>
 Base::Result<void, Kernel::KernelError> ApplyKind(
@@ -188,13 +177,34 @@ Base::Result<void, Kernel::KernelError> ApplyKind(
 
 } // namespace Detail
 
-// Registers kind K in the World being built: its System in kTimelineSet and its
-// name in TimelineKinds. Call it from a Module's Build in a World that has
-// world_timeline; two kinds of one name are the author's error (both write).
+// Registers that tracks of the kind name, whose body is a Body, are read in the
+// World being built (TimelineKinds): for what plays segments from
+// TimelineSegment (a sound). Call it from a Module's Build in a World that has
+// world_timeline. Of two registrations of one name the first stays.
+template <Timeline::TrackBody Body>
+void RegisterTrackReader(Orchestration::WorldSetup& setup, const std::string_view name) {
+    Detail::AddKind(setup, std::string(name), Timeline::ShapeFor<Body>());
+}
+
+// Adds a System that writes the tracks of the kind name whose body is a Body
+// (it calls WriteTracks<Body> with that name) to the World being built:
+// mounted in kTimelineSet after AdvanceTimelines, in TimelineOptions' schedule
+// and stage, named "Timeline:" + name, and registered as the kind's reader.
+// What a kind's System takes (RegisterTimelineKind), and a System of the
+// author's that samples segments itself (timeline_model's "model.node").
+template <Timeline::TrackBody Body, auto System>
+void AddTrackWriter(Orchestration::WorldSetup& setup, const std::string_view name) {
+    setup.Registrar().template AddSystem<System>(Detail::WriterOptions(setup, name));
+    RegisterTrackReader<Body>(setup, name);
+}
+
+// Registers kind K in the World being built: its System and its name as a
+// reader of curves of its value type (AddTrackWriter). Call it from a Module's
+// Build in a World that has world_timeline; two kinds of one name are the
+// author's error (both write).
 template <TimelineKind K>
 void RegisterTimelineKind(Orchestration::WorldSetup& setup) {
-    setup.Registrar().AddSystem<&Detail::ApplyKind<K>>(TimelineSystemOptions(setup, K::kName));
-    Detail::AddKindName(setup, std::string(K::kName), Timeline::kValueTypeFor<typename K::Value>);
+    AddTrackWriter<Timeline::CurveKeys<typename K::Value>, &Detail::ApplyKind<K>>(setup, K::kName);
 }
 
 class WorldTimelineModule final : public Orchestration::Module {

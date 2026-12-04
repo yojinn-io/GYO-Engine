@@ -25,11 +25,12 @@
 9. **`timeline_model` 的測試用 model 既有的合約檔 `skinned_bar.fbx`**（Blender 做的）的骨頭 `Upper`，不另做相機 FBX；相機的軸向慣例留給產品批在實機看。
 10. **`Timeline::Place` 公開**：熱重載時留住時刻是播放頭的規則，`world_timeline` 呼叫它（DR-7）。
 11. **宣告裡的 Bevy 引用寫反了**：宣告第 5.2、5.6 節寫「補發／不補發＝`set_seek_time`／`seek_to`」，實際是 `seek_to` 會觸發、`set_seek_time` 不觸發（`bevy_animation/src/lib.rs:713-728`）。程式與 timeline 頁照實際；宣告是核准過的文字，沒有改，在此記下。
-12. **片段軌也可以由自己取樣的 System 寫**：`world_timeline` 的 `TimelineOf`、`TimelineSystemOptions` 公開（原本在 `Detail`，`timeline_model` 借用；DM-1）。
+12. **片段軌也可以由自己取樣的 System 寫**：`world_timeline` 的 `TimelineOf`、`WriteTracks`、`AddTrackWriter` 公開（DM-1 時公開的是 `TimelineSystemOptions`；2026-12-04 改成 `AddTrackWriter`，掛載的選項回到 `Detail`，見第 17 條）。
 13. **`model.node` 在最後一個片段結束後停在它的 end**（同曲線保持最後一個 key；DM-3）；**`NoSource`**：片段指的 asset 載入失敗或沒有那個片段、節點（DM-5）。
 14. **暫停、播完時持不持有實體是作者的選項**（`Hold`、`Release` 各自的行為在 2026-12-04 重建時定成兩家的形，見第 15 條）（再審 S1，主會話判 B〔HANDOFF `v8-arch-gyo2-cutscene-hold-policy`〕，照 AGENTS §1-1、§1-10）：`TimelinePlayer::whilePaused`、`afterEnd`（`TimelineHolding::Hold`／`Release`）。兩家的預設不同：**Bevy** 暫停的動畫只跳過事件、曲線照樣每幀套用（`bevy_animation/src/lib.rs:1235`、`:1262-1290`），播完的動畫 `update` 直接返回（`:580-582`）但留在 `active_animations`、每幀照套，只有 `stop()` 拿掉（`:888-891`）——暫停、播完都持有。**Godot** 的 `pause()` 是 `_stop_internal(false, false)`、關掉 process（`scene/animation/animation_player.cpp:651-653`、`:835`），播完時 `playing = false` 並 `_set_process(false)`（`:363-364`）——都不再寫、值留在原地；`stop()` 才跳回起點（`:655-657`、`:823-830`）。**採用**：暫停預設 `Hold`（照 Bevy：暫停是暫時的、期待繼續，期間別的 System 不該搬走過場的相機）；播完預設 `Release`（照 Godot：過場結束，控制權回到遊戲，不必再 despawn 播放器）。**Unity**（2026-12-04 補；本機無源碼，讀公開鏡像與官方文件，見第 4.4 節）把同一個選擇給作者：`PlayableDirector.extrapolationMode`（`DirectorWrapMode`：`Hold`＝到尾端保持最後一幀、`None`＝不再播）。Unreal 的源碼拿不到，不當出處。
 15. **`Release` 不重試、`Hold` 每幀寫（2026-12-04，使用者選 B 重建；HANDOFF `v8-arch-gyo2-cutscene-rebuild-b`）**：宣告沒有寫「停下之後寫不寫」，第二輪審查後卡片自己加了「放手，但重試到全部寫進去才放手」，四輪 blocker 都出在這裡（第 4.4 節）。現在：`Hold`＝每幀寫（Bevy），晚到的東西下一幀就寫；`Release`＝只在有變化的那一幀寫，之後不寫、沒寫成的不補（Godot）；`TimelineBindings` 改了算結構變化、照新綁定寫一次。**行為上和之前交核准的版本不同的地方**：預設 `afterEnd = Release` 之下，播完或 Skip 之後才載完的 model、才加上的元件不會被寫（之前會）；怎麼避免交使用者決定（第 7 節第 7 件）。
 16. **`TimelineStatus` 的形狀**（同一次重建）：`ready` 改成 `activity`（狀態 enum）＋ `Ready()`；`issues` 的意思從「這一幀的」改成「最後一次寫軌那一幀的」（不寫的幀留著，放手的播放器仍看得到缺了什麼；issue 不再影響寫不寫）；一條軌最多一個 issue（型別不合的軌不再同時得到 `NoBinding`）；登記的曲線種類底下放片段＝`WrongType`（之前沒有任何告知）。`WriteTracks` 改成 `WriteTracks<Body>`，writer 直接拿到軌的內容（第四輪 S6、N3）。
+17. **讀哪個種類要登記，片段的種類也是**（重建後的純淨審查 S1，主會話判要修；HANDOFF `v8-arch-gyo2-cutscene-rebuild-review`）：`TimelineKinds` 從「名字 → 值型別」改成「名字 → 軌的形狀」（`Timeline::TrackShape`），新的公開口 `AddTrackWriter<Body, &System>(setup, 名字)`（加寫軌的 System 並登記它的種類，一次做完；`RegisterTimelineKind` 與 `timeline_model` 都走它）與 `RegisterTrackReader<Body>(setup, 名字)`（只登記）。讀 `TimelineSegment` 播片段的一方（產品的音效）也要登記自己的種類名，否則那條軌會有 `UnknownKind`（只是告知，Message 照發）。宣告第 5.5 節只寫了曲線種類的登記口，這是多出來的公開介面。`TrackBody`、`BodyOf`、`TrackShape` 放在 `timeline` Module 的 `Timeline.hpp`，和 `Track` 在一起（N4）。
 
 ## 3. Design Invariants 與 Replacement Criteria 的最終文字（要核准）
 
@@ -252,6 +253,22 @@
 
 **(h) 規則對照**：該抓到的是 `copy-mature-solutions-first`（連修多輪仍有洞時先查別家、找自己多加的前提）與 AGENTS §2-2（先問「它該不該存在」）。實際：第三輪由主會話提醒才去讀兩家，第四輪由主會話的停止條件停下，最後由使用者決定重建。
 
+**(i) 重建後的純淨審查**（Opus／high，作者是 Fable 所以審查換模型；`2ebb4d579..cb32c3810`，報告 `build/evidence/v8-arch-gyo2-cutscene/pure-code-review-cb32c3810-opus.md`）：blocker 1／should 3／nit 7。主會話的判定在 HANDOFF `v8-arch-gyo2-cutscene-rebuild-review`；修完不再開再審。
+
+| 項 | 處理 |
+|---|---|
+| B1 `Release`＋Skip 時 model 還在 `Waiting`，終點的姿勢永遠寫不進去 | **不改程式**（主會話判）：這就是交使用者決定的「素材晚到」（第 7 節第 7 件）；審查提的替代案「`Waiting` 時重試」正是四輪失敗的那個前提。審查的兩點佐證補進第 7 件 |
+| S1 `TimelineKinds` 只認得曲線種類 | 改：記軌的形狀；`DataIssue` 對兩種內容一視同仁（第 2 節第 17 條）。寫軌的 System 一律經 `AddTrackWriter` 加進 World（同時登記），所以直接用 `WriteTracks` 的曲線不會被誤報；只讀 Message 的一方用 `RegisterTrackReader`。第一版是「System 另外登記」，突變 `tm-reader-not-registered` 存活（寫軌的 System 自己會蓋掉那條軌的 issue，拿掉登記看不出差別），才收成一個入口 |
+| S2 每幀都寫的播放器有持續的 issue 時，狀態每幀被標成 changed | 改：審查給了兩個做法，採第二個——推進的 System 不清空、每個 System 只在它那條軌的結果和記著的不同時才改（`TimelineStatus::IssueOf`／`SetIssue`）。不用暫存區與收尾的 System（少一個 System 與它的排序），順帶讓 `issues` 照軌排序（N7）。主會話轉來的寫法是第一個（暫存＋收尾點比較）；兩者守的性質相同，這是卡片的判斷。`[wtl-hold-with-issue]` 守；突變 `wtl-issues-restarted-every-write` 把舊行為放回去會被它殺掉 |
+| S3 `activity` 兼任推進的記憶 | 改：`Memory::hadTimeline`；`Ready()` 只是查詢 |
+| N1 `WritesTracks` 的測試和實作公式一樣 | 改：`Paused`／`Ended` 的 16 列寫死的期望表 |
+| N2 測試沿用之前拿到的元件參考 | 改：每次斷言前重新 `Get` |
+| N3 `==` 的政策不一致（`Segment`／`Marker` 拿掉、`TimelinePlayer` 加上） | 改一半：production 仍不加只有測試用的 `==`（第四輪 S4 的判定；`TimelinePlayer` 的 `==` 是 production 用來「不同才寫回」的）。審查擔心的「加欄位時手寫比較靜默漏比」用 structured bindings 解決：欄位數變了測試就不能編譯 |
+| N4 `TrackBody`／`BodyOf` 放在 world_timeline | 改：搬到 `Timeline.hpp` |
+| N5 `WritesTracks`、`ActivityOf` 的參數寫法 | 不改：`WritesTracks` 同時收兩個持有選項，是因為「哪個狀態看哪個選項」正是這個函式要回答、期望表要測的事，讓呼叫端先選就把判斷搬出了純函式。`ActivityOf` 的三個 bool 只有一個 production 呼叫處；換成 struct 多一個型別，暫不做 |
+| N6 `AdvanceTimelines` 職責太多 | 改：抽出 `TakeReplacement`（換 timeline 的偵測與記憶）與 `Conclude`（activity、writing、issues） |
+| N7 多個 System 寫 issue 的先後沒有定義 | 改：`SetIssue` 照軌的索引插入，順序和排程無關（`[wtl-issues-by-track]`） |
+
 純淨審查要重審的範圍見第 5 節。
 
 ## 5. 驗證
@@ -265,23 +282,24 @@
   - `46f1ee92a`（純淨再審修正）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 timeline 22／22、world_timeline 23／23（`wtl-` 16、`tm-` 7）。B1 先寫成三個失敗的測試再修。
   - `fe05e6cc9`（純淨審查修正）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 timeline 22／22、world_timeline 20／20（`wtl-` 14、`tm-` 6）。model、audio 的檔案這一輪沒有改。
   - 寫入閘重建之後（2026-12-04，先 merge `gyo2` `c498bc3d4`）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 world_timeline 33／33（`wtl-` 26、`tm-` 7）、timeline 22／22，第一次就全殺；之後整理兩處（`moved` 的初值、issues 的分支）再重跑 find 在那一段的 5 條，5／5。第四輪 B1 在舊的閘（`2ebb4d579`）上以新測試重現（3 個斷言失敗），輸出在主 checkout `build/evidence/v8-arch-gyo2-cutscene/b1-repro-old-gate-2ebb4d579.md`。
+  - 重建後的純淨審查（Opus）修正之後（2026-12-04）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 world_timeline 整份 35／36（存活的 `tm-reader-not-registered` 揭露「寫軌的 System 與登記可以不一致」，改成 `AddTrackWriter` 一個入口後退掉那一條，現在 35 條：`wtl-` 28、`tm-` 7）、timeline 整份 22／22；改成一個入口之後重跑 find 在改動處與 `timeline_model` 的 11 條，11／11。
 - **突變**：
   - 各批相關的（新加的、find 在改動範圍的、殺它的測試被改的）：audio 3／3、model 15／15、timeline 20／20、world_timeline 18／18（`wtl-` 12、`tm-` 6，批 5 審查修正後重跑）。wrong_failure 三次（`wtl-runs-while-paused`、`tm-no-parent-chain`、`tm-clip-time-ignores-offset`）都是 expect 指到沒失敗的那一行；實際在前一行失敗，改指那一行後 killed。
   - **合併前的完整重跑**（D184，`c6c5ef867`，改動檔案上的全部既有突變）：model 36／36、audio 85／85、timeline 19／19、world_timeline 15／15；`config/modules.csv` 上的 6 條（authority、camera、entity_ids、orchestration、rollback、transform 各 1）5／6。沒殺的 `ei-not-default` 是 build_failed：`gyo2` 的 `net` 列預設帶上、又依賴 `entity_ids`，把 `entity_ids` 改成預設不帶時 configure 就失敗（`GyoUnitRegistry.cmake:192`）。本線沒動這兩列，這條突變在 `gyo2` 上已經過時，轉主會話。audio 的 `mutations-asan.json`、`mutations-tsan.json` 各 1 條要 sanitizer 建置，沒跑。
 - **Linux**：沒有跑（本線都是 `cpu` 測試，沒有 Linux 專屬的程式）。
-- **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success；`580cb8814` 是 run 47058372991；`fe05e6cc9` 是 run 47062091653；`46f1ee92a` 是 run 47066089853；`9bfe9483f` 是 run 47067319660；`2ebb4d579`（第四輪審的版本）是 run 47071019609；重建後的 head 另外 dispatch，run id 由卡片回報主會話。
-- **純淨審查要重審的範圍**（重建之後）：`git diff 2ebb4d579..HEAD -- engine/modules/timeline engine/modules/world_timeline engine/modules/timeline_model tests/common/timeline tests/common/world_timeline`（中間 merge 了 `gyo2`，所以用路徑限定；這幾個目錄 `gyo2` 那一側沒有改動）。
+- **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success；`580cb8814` 是 run 47058372991；`fe05e6cc9` 是 run 47062091653；`46f1ee92a` 是 run 47066089853；`9bfe9483f` 是 run 47067319660；`2ebb4d579`（第四輪審的版本）是 run 47071019609；重建後的 `cb32c3810` 是 run 47247429000（Opus 審的版本）；審查修正後的 head 另外 dispatch，run id 由卡片回報主會話。
+- **純淨審查要重審的範圍**（重建之後）：（Opus 已審 `2ebb4d579..cb32c3810`；主會話判修完不再開再審）`git diff 2ebb4d579..HEAD -- engine/modules/timeline engine/modules/world_timeline engine/modules/timeline_model tests/common/timeline tests/common/world_timeline`（中間 merge 了 `gyo2`，所以用路徑限定；這幾個目錄 `gyo2` 那一側沒有改動）。
 - **沒驗的**：重建後的行為只在本機與 L1 的 `cpu` 測試驗過，沒有產品在用（產品批等 S1）；Unity 的行為只讀了源碼與文件，沒有在 Unity 裡跑；asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
 
 ## 6. 突變的數量（mutation README 第 8 條）
 
-本線新加的突變：audio 2（`au-offset-*`）、timeline 22（`tl-` 16、`tc-` 6）、world_timeline 26（`wtl-`；重建時退 2 條、加 7 條）、timeline_model 7（`tm-`），合計 57；改了 find 的既有突變：model 15、audio 1。新的 Design Invariants 是 TL-1～TL-5 五條（上限 25），audio 改 DI 10、RC 2、RC 6。超過的理由：timeline 這一頁同時是三個 Module（函式庫、World 端、膠水）的契約，突變多半守宣告第 10 節逐批的判定（每種錯誤碼、各插值、Seek 兩種、Skip 只發 on_skip、片段進出的每種原因）與第 3、4 節的規則，不是同一條 DI 的重複；每條的 `what` 寫了它抓、別條抓不到的錯。
+本線新加的突變：audio 2（`au-offset-*`）、timeline 22（`tl-` 16、`tc-` 6）、world_timeline 28（`wtl-`；重建時退 2 條、加 7 條，其審查後再加 2 條）、timeline_model 7（`tm-`），合計 59；改了 find 的既有突變：model 15、audio 1。新的 Design Invariants 是 TL-1～TL-5 五條（上限 25），audio 改 DI 10、RC 2、RC 6。超過的理由：timeline 這一頁同時是三個 Module（函式庫、World 端、膠水）的契約，突變多半守宣告第 10 節逐批的判定（每種錯誤碼、各插值、Seek 兩種、Skip 只發 on_skip、片段進出的每種原因）與第 3、4 節的規則，不是同一條 DI 的重複；每條的 `what` 寫了它抓、別條抓不到的錯。
 
 ## 7. 要使用者決定的
 
-1. 第 2 節的 16 條（照現狀核准，或指出要改的；第 7 條在純淨審查後改成 `payload`；第 14 條的選項由主會話判 B，交核准的是預設值；第 15、16 條是 2026-12-04 重建帶來的）。
+1. 第 2 節的 17 條（照現狀核准，或指出要改的；第 7 條在純淨審查後改成 `payload`；第 14 條的選項由主會話判 B，交核准的是預設值；第 15～17 條是 2026-12-04 重建與其審查帶來的）。
 2. 第 3 節的最終文字。
-3. 第 6 節超過上限的理由（新突變 57 條；重建前是 52 條）。
+3. 第 6 節超過上限的理由（新突變 59 條；重建前是 52 條）。
 4. **DM-2**：要不要在 model 加一個公開函式（例：`Model::NodeModelSpace(nodes, pose, node)`，均勻縮放時精確），讓 IK 的 `FrameOf` 與 `timeline_model` 都呼叫它。A：加（動 model 的公開介面，宣告第 8 節列在「不碰」；要另開一批或在本 PR 補）／B：照現狀（同一套知識在 model 與 timeline_model 各一份，結果一致）。卡片推薦 A，另開一批：本 PR 不再擴大範圍。
 5. **S2**（純淨審查）：片段的 asset 引用要不要讓 loader 經 `context.Reference` 宣告。A：另開一批，在 asset 那一側加「型別名的引用」或在 `TimelineLoader` 加「種類 → asset 型別」的登記（動 asset 的契約）／B：照現狀（播放時由讀片段的一方以 id 載入，`timeline_model` 已這樣做）。卡片推薦 A，另開一批；格式不受影響。
 6. **S5**（純淨審查）：內建 6 個種類要不要從 `world_timeline` 拆到膠水 Module（`timeline_transform`、`timeline_camera`，同 `timeline_model`），讓 `world_timeline` 不依賴 transform、camera。A：拆（推翻宣告第 5.1 節）／B：照宣告。卡片推薦 B：transform 與 camera 是每個 3D 產品都帶的 Module（`default=yes`），過場最常寫的就是它們；`timeline_model` 拆出去是因為 model 是 `library_only`、不是每個產品都有。
@@ -296,5 +314,10 @@
    | (1) 產品等載入完才播 | 產品在給播放器 timeline 之前，自己確認片段指的 asset 都載完（`AssetView::State`） | Engine 不用改，今天就能做；每個產品都要自己記得做，忘了就是「Skip 之後相機停在原地」，只有 `Waiting` 一條 issue 提示 |
    | (2) loader 宣告引用的素材（第 5 件 S2＝A） | `TimelineLoader` 把片段的 asset id 宣告成依賴，timeline 的 asset 要等依賴都載完才算好；播放器本來就在 timeline 好了之前不前進（`Idle`），所以晚到的情況在源頭消失 | 要動 asset 的契約（片段的 asset 型別是使用者的，loader 要能用型別名宣告引用，或在 `TimelineLoader` 登記「種類 → asset 型別」），另開一批；作者手做的 timeline（`shared_ptr`）不經 loader，仍要靠 (1) |
    | (3) `afterEnd` 預設改成 `Hold` | 播完繼續每幀寫，晚到的下一幀就寫 | 過場結束後控制權不會自動回到遊戲，每個產品都要自己移除播放器或改回 `Release`；推翻第 14 條的預設；三家裡只有 Bevy 是這個預設（Godot 放手，Unity 的 `extrapolationMode` 由作者選） |
+
+   **重建後的純淨審查（Opus）把這件事列為 B1**，主會話判不改程式、當作這一件的佐證：
+   - **具體情境**：預設 `afterEnd = Release`，過場被 Skip 的那一幀 model 還在載入（`Waiting`）——之後 model 載完也不寫，綁定的實體（相機）最後停在哪個姿勢取決於 IO 的快慢；同一份資料在不同機器、不同載入時機會得到不同結果。`TimelineModelTests` 的 `[tm-release-no-retry]` 把現在的行為記成了測試。
+   - **不對稱**：timeline 的 asset 自己晚到時，載完那一幀是 `Replace`、算有變化、會寫一次；片段引用的 model 晚到時沒有這個補寫。候選 (2) 讓「引用沒載完，timeline 就不算好」，model 晚到就變成 timeline 晚到，這個不對稱一起消失；(1) 與 (3) 都留著它。
+   - 審查提的替代案是「上一次寫的 issue 裡有 `Waiting` 就算有變化／還沒到達」。不採：這是用寫入端重試去補載入端的缺口，就是四輪 blocker 的前提（第 4.4 節 (a)）。
 
    **卡片推薦 (2)，在它做完之前產品批先照 (1)**：三家都把這件事放在載入那一層，(2) 是同一個形；我們的播放器已經會等 timeline 的 asset，只差 timeline 的 asset 不知道它引用了誰。(3) 不推薦：它用寫入端的行為去補載入端的缺口，就是四輪 blocker 的同一個方向。選 (2) 等於同時決定第 5 件＝A。

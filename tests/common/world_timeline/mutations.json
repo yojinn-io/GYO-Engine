@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of world_timeline (docs/architecture/target/v2/timeline.zh-Hant.md section 4; ids wtl- world_timeline, tm- timeline_model), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/world_timeline/mutations.json --build-dir <build dir>. Not added (with the reason): each built-in kind's Write (a plain assignment of one field, not a decision of the design; the camera and transform cases show them); the kind name added to TimelineKinds once (a second Prepare of one World shows nothing new); the reload's leave of the old segments (the same LeaveAll as wtl-jump-no-leave).",
+ "description": "Declared mutants of world_timeline (docs/architecture/target/v2/timeline.zh-Hant.md section 4; ids wtl- world_timeline, tm- timeline_model), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/world_timeline/mutations.json --build-dir <build dir>. Not added (with the reason): each built-in kind's Write (a plain assignment of one field, not a decision of the design; the camera and transform cases show them); the kind name added to TimelineKinds once (a second Prepare of one World shows nothing new); the reload's leave of the old segments (the same LeaveAll as wtl-jump-no-leave). Memory::hadTimeline (a timeline that came or went with the same reference and revision: an asset's new life) has none: the tests have no asset whose life ends. The registration of a System that writes tracks has none either: AddTrackWriter adds the System and registers its kind in one call, and a writer sets its tracks' issues itself.",
  "mutants": [
   {
    "id": "wtl-after-propagate",
@@ -85,14 +85,14 @@
   },
   {
    "id": "wtl-unknown-kind-silent",
-   "what": "A curve whose kind no System writes leaves no issue",
+   "what": "A track whose kind nobody registered leaves no issue",
    "guards": [
     "timeline 第 4 節",
     "timeline TL-4"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "                issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::UnknownKind});\n",
-   "replace": "",
+   "find": "    if (shape == nullptr) return TimelineIssueCode::UnknownKind;\n",
+   "replace": "    if (shape == nullptr) return std::nullopt;\n",
    "target": "gyo_world_timeline_tests",
    "cases": "*skip that track only*",
    "expect": "\\[wtl-unknown-kind\\]"
@@ -119,8 +119,8 @@
     "cutscene-declaration 判定 world-timeline"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "                player.playhead.time = Timeline::Place(*timeline, player.playhead.time);",
-   "replace": "                player.playhead.time = 0.0F;",
+   "find": "        player.playhead.time = Timeline::Place(*timeline, player.playhead.time);",
+   "replace": "        player.playhead.time = 0.0F;",
    "target": "gyo_world_timeline_tests",
    "cases": "*another value of the timeline keeps the time*",
    "expect": "\\[wtl-reload-keeps-time\\]"
@@ -153,13 +153,13 @@
   },
   {
    "id": "wtl-wrong-type-written",
-   "what": "A curve of another value type than the kind's is not reported (it is skipped silently)",
+   "what": "A track of another shape than its kind is registered for is not reported (it is skipped silently)",
    "guards": [
     "timeline 第 4 節",
     "timeline TL-4"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "            issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::WrongType});\n",
+   "find": "    if (*shape != Timeline::ShapeOf(track)) return TimelineIssueCode::WrongType;\n",
    "replace": "",
    "target": "gyo_world_timeline_tests",
    "cases": "*skip that track only*",
@@ -266,8 +266,8 @@
     "timeline 第 4 節"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "WritesTracks(status.activity, moved || rebound.Contains(id), player.whilePaused, player.afterEnd);",
-   "replace": "WritesTracks(status.activity, moved, player.whilePaused, player.afterEnd);",
+   "find": "Conclude(status, player, timeline, *kinds, running, moved || rebound.Contains(id), replaced);",
+   "replace": "Conclude(status, player, timeline, *kinds, running, moved, replaced);",
    "target": "gyo_world_timeline_tests",
    "cases": "*a binding moved to another entity*",
    "expect": "\\[wtl-rebound\\]"
@@ -402,8 +402,8 @@
     "timeline TL-4"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "        } else if (status.writing) {\n            status.issues.clear();\n            CheckTracks(*timeline, *kinds, status.issues);\n        }\n",
-   "replace": "        } else {\n            status.issues.clear();\n            if (status.writing) CheckTracks(*timeline, *kinds, status.issues);\n        }\n",
+   "find": "    if (!status.writing) return;\n",
+   "replace": "    if (!status.writing) {\n        status.issues.clear();\n        return;\n    }\n",
    "target": "gyo_world_timeline_tests",
    "cases": "*what arrives after the end*",
    "expect": "\\[wtl-no-target-shown\\]|\\[wtl-issue-kept\\]"
@@ -416,8 +416,8 @@
     "timeline TL-4"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "        } else if (curve == nullptr || *type != Timeline::ValueTypeOf(*curve)) {",
-   "replace": "        } else if (curve != nullptr && *type != Timeline::ValueTypeOf(*curve)) {",
+   "find": "    if (*shape != Timeline::ShapeOf(track)) return TimelineIssueCode::WrongType;",
+   "replace": "    if (Timeline::ShapeOf(track).curve && *shape != Timeline::ShapeOf(track)) return TimelineIssueCode::WrongType;",
    "target": "gyo_world_timeline_tests",
    "cases": "*skip that track only*",
    "expect": "\\[wtl-segments-under-curve-kind\\]"
@@ -448,6 +448,33 @@
    "target": "gyo_world_timeline_tests",
    "cases": "*a still player that let go marks nothing changed*",
    "expect": "\\[wtl-still-unchanged\\] a still player was marked changed"
+  },
+  {
+   "id": "wtl-unknown-segment-kind-silent",
+   "what": "Segments of a kind nobody registered leave no issue (only curves are checked), so a misspelt segment kind shows nothing",
+   "guards": [
+    "timeline 第 4 節",
+    "timeline TL-4"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "    if (shape == nullptr) return TimelineIssueCode::UnknownKind;\n",
+   "replace": "    if (shape == nullptr) {\n        return Timeline::ShapeOf(track).curve ? std::optional<TimelineIssueCode>(TimelineIssueCode::UnknownKind) : std::nullopt;\n    }\n",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*skip that track only*",
+   "expect": "\\[wtl-unknown-segment-kind\\]"
+  },
+  {
+   "id": "wtl-issues-restarted-every-write",
+   "what": "The issues start over on every frame the tracks are written, so an issue that stays marks the status of a holding player changed every frame",
+   "guards": [
+    "timeline 第 4 節"
+   ],
+   "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
+   "find": "    if (replaced) status.issues.clear();",
+   "replace": "    if (replaced || status.writing) status.issues.clear();",
+   "target": "gyo_world_timeline_tests",
+   "cases": "*an issue that stays does not mark the status*",
+   "expect": "\\[wtl-hold-with-issue\\] the same issue marked the status changed"
   }
  ]
 }

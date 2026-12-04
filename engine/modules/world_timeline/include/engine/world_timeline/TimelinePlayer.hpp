@@ -145,10 +145,10 @@ struct TimelineBindings final {
 // Why one track was not written. The other tracks are written as usual;
 // nothing stops (the error informs, the author decides: AGENTS §1-9).
 enum class TimelineIssueCode : std::uint8_t {
-    // No registered kind has the curve's kind name.
+    // Nobody registered the track's kind name (TimelineKinds).
     UnknownKind = 1,
-    // The kind's value type is not the track's: a curve of another value
-    // type, or segments.
+    // The track is not of the shape registered for its kind: a curve of
+    // another value type, segments for a curve, a curve for segments.
     WrongType = 2,
     // TimelineBindings has no entity for the binding name.
     NoBinding = 3,
@@ -185,21 +185,42 @@ struct TimelineIssue final {
 // Comes with TimelinePlayer (its initial value). The advance System writes it,
 // and the player, only when a value changes.
 struct TimelineStatus final {
-    // What the playhead is doing, as of the advance System's last run (which
-    // reads its own last answer to tell a timeline that came or went).
+    // What the playhead is doing, as of the advance System's last run.
     TimelineActivity activity = TimelineActivity::Idle;
     // The tracks are written this frame (WritesTracks). A System that writes
     // tracks writes only when this is set.
     bool writing = false;
     // What kept tracks from being written on the last frame the tracks were
-    // written: the advance System's (the timeline's data: UnknownKind,
-    // WrongType), then those of the Systems that write tracks. Kept while
-    // nothing is written, so a player that let go still shows what was not
-    // there when it did; none while there is no timeline.
+    // written: at most one issue a track, ordered by track. The advance System
+    // finds those of the timeline's data (UnknownKind, WrongType), the Systems
+    // that write tracks the others. Kept while nothing is written, so a player
+    // that let go still shows what was not there when it did; none while there
+    // is no timeline. Changed through SetIssue.
     std::vector<TimelineIssue> issues;
 
     // The timeline is there (loaded, or the author's).
     [[nodiscard]] bool Ready() const noexcept { return activity != TimelineActivity::Idle; }
+
+    // The issue of a track, or nothing.
+    [[nodiscard]] std::optional<TimelineIssueCode> IssueOf(const std::uint32_t track) const noexcept {
+        for (const TimelineIssue& issue : issues) {
+            if (issue.track == track) return issue.code;
+        }
+        return std::nullopt;
+    }
+    // Sets the issue of a track; nothing: the track was written.
+    void SetIssue(const std::uint32_t track, const std::optional<TimelineIssueCode> code) {
+        auto at = issues.begin();
+        while (at != issues.end() && at->track < track) ++at;
+        const bool has = at != issues.end() && at->track == track;
+        if (!code) {
+            if (has) issues.erase(at);
+        } else if (has) {
+            at->code = *code;
+        } else {
+            issues.insert(at, TimelineIssue{track, *code});
+        }
+    }
 
     // A segment playing, by (track, segment), so leaving it needs no timeline.
     struct Playing final {
@@ -208,12 +229,13 @@ struct TimelineStatus final {
         friend bool operator==(const Playing&, const Playing&) = default;
     };
     // The advance System's memory, not the author's to write: the timeline it
-    // last saw (the reference itself) and for an asset AssetView::Revision;
-    // the time it left the playhead at; whether the playhead ran last frame;
-    // the segments playing.
+    // last saw (the reference itself), for an asset AssetView::Revision, and
+    // whether it was there; the time it left the playhead at; whether the
+    // playhead ran last frame; the segments playing.
     struct Memory final {
         TimelineRef seen;
         std::uint64_t seenRevision = 0;
+        bool hadTimeline = false;
         float lastTime = 0.0F;
         bool ran = false;
         std::vector<Playing> playing;
