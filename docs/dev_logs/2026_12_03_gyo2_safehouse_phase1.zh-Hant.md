@@ -84,3 +84,5 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
 - 修正後：建置無警告；CTest `-R object_fps_pvp`（含 network）19/19；`client: training*` 3 案、`world: training*` 1 案全過。
 - L1 `bfbda0a3e`（run 47389517003）：windows-x64、macos-arm64 success；linux-x64 在警告比較失敗：GCC 對 `ExpeditionChoice` 的 designated initializer 省略的成員報 `-Wmissing-field-initializers`（clang 不報）。照 `ScreenChange` 的寫法給成員加 `{}`。
 - L1 `52ab1b858`（run 47399191137）：`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success。T 完成，等使用者在主會話說「合併」。
+- 跟上 gyo2（#418、#435 合併後）：一般 merge `origin/gyo2`（`dda0bc18e`）。衝突只有 `games/object_fps_pvp/docs/mutations.json`，照 id 三方合併：這條線刪 16、加 19、改 15，gyo2 加 72、改 21，沒有同一 id 兩邊都改或一邊刪一邊改；合併後 774 個，每個 `find` 在原始碼都唯一命中。
+- 合併後：建置無警告；CTest `-R object_fps_pvp`（含 network）19/19；相關突變 89 個（這條線新增或改過的 34 個，加上 gyo2 新增或改過、`file` 落在兩邊都改過的原始檔的 55 個）全殺；L1 `dda0bc18e`（run 47424619134）三個 job 都是 success。
