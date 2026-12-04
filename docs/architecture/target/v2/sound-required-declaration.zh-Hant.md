@@ -111,6 +111,7 @@
   - 本卡改：每個 cue 可缺（`ParseSoundSettings` 的 cue 迴圈）、三段可缺、遺棄清單、E4。
   - 開槍 cue 沒寫（沒有值）時，即使武器有 `"shoot"` 也不播（缺＝那個效果不出）。#397 先合併；本卡跟上 gyo2 時，在 `shotHeard` lambda 加「cue 沒有值就 return」（只改一處）。
   - 合併時另一處（12-05 設計審查 S2）：`RequestAssets` 現在對每個有值的 cue 請求它的 clip；#397 之後開槍的兩個 cue 有值但沒有 clip，要改成「有值而且 clip 不是空的」才請求，否則會請求一個空名字的素材。
+  - 合併時再一處（12-05，`groups` 的裁定）：#397 在 `LoadViewmodel` 的 `eventSound` 用 `sound.groups.empty()` 判斷「沒有群組」（`f2130961d`）；本卡把 `SoundSettings::groups` 改成 `std::optional`，後合併的一方改成 `!sound.groups`（`"groups": {}` 是有寫、沒有名字，照舊拒絕）。端到端測試 `[pvp-sound-groups-absent]`（只寫版本的 `sfx.json` → Client 起得來、兩把槍沒有 reloadSound／shotSound）由後合併的一方補。
   - 版本：本批只放寬讀的一方，不升版（和 #433 對 G6 的判斷相同）。主會話 12-04 裁定照這樣做（HANDOFF `v8-arch-gyo2-approve-433`）：只有 #397 升 v7，先前「後合併的改 v8」作廢；本卡跟上 gyo2 時改讀 v7 的形狀。兩卡誰後合併，誰解 cue 迴圈的衝突。
   - `SoundCuesTests.cpp:59` 的 `gun_shoot` 期望值由 #397 改；本卡新增的案例只拿非開槍的 cue（例 `landing`），避開那幾列。
 
