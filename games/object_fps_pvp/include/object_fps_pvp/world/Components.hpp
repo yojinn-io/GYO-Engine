@@ -71,6 +71,9 @@ struct PlayerCombat final {
     // The tick of the last shot this player fired (0: none yet) and the shots fired in all.
     std::uint64_t lastShotTick = 0;
     std::uint32_t shots = 0;
+    // The tick this player last pulled the trigger on an empty magazine (0: never; UseWeapons). The empty click's sound
+    // reads it, as the shot's reads lastShotTick.
+    std::uint64_t lastDryTick = 0;
     friend bool operator==(const PlayerCombat&, const PlayerCombat&) = default;
 };
 
@@ -102,6 +105,14 @@ struct HitRecord final {
     K::EntityId attacker = 0;
     sim::HitPart part = sim::HitPart::None;
     friend bool operator==(const HitRecord&, const HitRecord&) = default;
+};
+
+// When a player last picked something up: the tick something moved from the ground to it (0: never). Written only by
+// the authority (PickUpItems, which a Client does not run); the pickup sound reads it, everyone's (a Client is not sent
+// the authority's Interacted).
+struct PickupRecord final {
+    std::uint64_t tick = 0;
+    friend bool operator==(const PickupRecord&, const PickupRecord&) = default;
 };
 
 // How a player's animation stands at the Match (its gait, its jump): what the hit shapes on its bones are placed
@@ -186,6 +197,7 @@ void HashValue(K::Hasher& h, const PlayerBody& v);
 void HashValue(K::Hasher& h, const PlayerCombat& v);
 void HashValue(K::Hasher& h, const ShotRecord& v);
 void HashValue(K::Hasher& h, const HitRecord& v);
+void HashValue(K::Hasher& h, const PickupRecord& v);
 void HashValue(K::Hasher& h, const Owner& v);
 void HashValue(K::Hasher& h, const PlayerName& v);
 void HashValue(K::Hasher& h, const PlayerMotion& v);

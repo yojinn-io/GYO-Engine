@@ -12,8 +12,11 @@
 
 | 步 | 狀態 | 備註 |
 |---|---|---|
-| 宣告 | Q1～Q4 已答（第 10 節，都是 A）；**等動工前核准**（使用者在主會話說「#427 核准」） | draft PR #427 |
-| 第 1～5 步 | 未開始 | — |
+| 宣告 | Q1～Q4 已答（第 10 節，都是 A）；動工前已核准（第 10.2 節） | draft PR #427 |
+| 第 1 步 | 完成：五個 WAV、`wav16.py`、catalog、SOURCES；門的 WAV sha256 不變，重跑兩次逐位元相同 | `6903f20ff` |
+| 第 2～4 步 | 實作與測試完成（本機 logic、world 全過）；和宣告不同的地方見第 11 節 | 見 PR |
+| 第 5 步 | 進行中：相關突變、設計審查、純淨 Code Review、dev_log、L1 | — |
+| 合併 gyo2 | #410、#404 合併後 fetch＋一般 merge（不 rebase、不強推），解衝突後重跑相關測試與突變 | 主會話 12-04 指示 |
 
 ---
 
@@ -369,4 +372,22 @@ v8-arch-gyo2-sound-fill（一個 PR，開向 gyo2；動工前核准後才動工�
 
 ### 10.2 動工前核准
 
-（核准後填。）
+使用者在主會話說「#411 修訂 3 核准，#427 核准」（HANDOFF `v8-arch-gyo2-1204-approve-411-427`，gyo2 `69e6712d0`）。主會話同時交代：
+
+- `PickupRecord` 照 `ShotRecord` 的先例在入座時就加（`PlayerSpawn` 與兩處 `spawn.New`），不改成第一次撿起時才加。
+- #410、#404 預計先合併；之後 fetch＋一般 merge `gyo2`，解掉 `PvpWorld.cpp` 的入座那幾行與 catalog／mutations／CMake 的小衝突，重跑相關測試與突變。
+
+---
+
+## 11. 實作和宣告不同的地方
+
+| 地方 | 宣告寫的 | 實作 | 理由 |
+|---|---|---|---|
+| 測試 8、9 的檔案 | 沒指定 | 空扣放新檔 `tests/object_fps_pvp/world/DryFireTests.cpp`；撿起記錄接在 `PickupTests.cpp` 後面，另在既有的 Local World 與「兩個 Client 都收到」兩案各加一個檢查 | 撿起的輔助（`PickupMatch`、`PointItem`）在那支檔的匿名 namespace 裡 |
+| 測試用的玩家 | — | `PickupMatch::AddBare` 自己組玩家，加上 `PickupRecord{}`（和 `ShotRecord`、`HitRecord` 並列） | 入座時就有這個 component，測試組的玩家也要有 |
+| 測試 10 的位置 | 既有的資產測試；沒有就加在 `tests/object_fps_pvp/` | 沒有「catalog 裡每個 sound 都載得進來」的既有檢查，加在 `SoundCuesTests.cpp`：讀 catalog 的每個 `sound`，用 Engine 的 `WavLoader` 載入；cue 與換彈聲的 clip 都要在 catalog 裡。logic 測試因此多連 `GYO::Audio` | 照宣告的後備做法 |
+| 腳步的送出 | — | 腳步和補齊的 cue 共用同一個 `sounded`（自己置中、別人空間化） | 原本兩段一模一樣的分支 |
+| 突變「換彈聲繞過送出口」 | 列在 5.2 | 不登記 | 產品的 `effects` 係數是 1，繞過與否送出的增益相同，測試看不出來；要看出來得為測試改產品資料。單一送出口改由設計審查看 |
+| 突變「收槍不看手上原本有武器」 | 列在 5.2 | 不登記 | 手上沒武器時 `HeldView` 不存在，`WeaponChangeWatch` 收到的是 `nullopt`，沒有換槍的資料可用；這個條件由資料的形狀保證。改登記「空手時忘掉看過的 tick（撿槍被當成拔槍）」與「換槍中每次觀察都收槍」 |
+| 突變（多登記的） | — | 戰鬥 Codec 不帶 `lastDryTick`、`PickupRecord` 不複製、武器事件聲的群組不在設定裡也收、第一次看到就播拔槍 | wire 與資料格式的契約 |
+| 既有突變的 `find` | 對不上的照 D184 重跑 | `pvp-cooldown-ignored`（`UseWeapons` 的條件改了形）改寫 `find`；`pvp-remote-steps-silent` 的 `find` 現在落在共用的 `sounded`，`what` 改成「只播自己的聲音（腳步在內）」 | 判定（殺它的測試與 expect）不變 |
