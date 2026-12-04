@@ -434,7 +434,7 @@ TEST_CASE("world: three weapons: each slot that holds one can be changed to; the
     list.push_back({"pistol", "sidearm", 12, 0});
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, list);
     const std::uint32_t sidearm = static_cast<std::uint32_t>(rig->equipmentSlots.size());
-    REQUIRE(sidearm == 7U);
+    REQUIRE(sidearm == 8U);  // after the shipped seven
     REQUIRE(match.InSlot(a, sidearm) != 0);
     for (const std::uint32_t slot : {sidearm, 2U, 1U}) {
         CAPTURE(slot);

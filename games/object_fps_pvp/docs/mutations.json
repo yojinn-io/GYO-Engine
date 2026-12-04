@@ -5665,8 +5665,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                return fail(\"the character has no equipment slot of the kind '\" + kind + \"'\");",
-   "replace": "                continue;",
+   "find": "            if (hasKind(character.equipmentSlots, kind) ||",
+   "replace": "            if (true ||",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: content whose item names*",
    "expect": "pvp\\-content\\-item\\-slot\\-kind"
@@ -5770,7 +5770,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Carried.cpp",
-   "find": "    plan.active.slot = FirstWeaponSlot(rules, made);",
+   "find": "    plan.active.slot = FirstWeaponSlot(rules, held);",
    "replace": "    plan.active.slot = 1;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the entry's plan: an empty list*",
@@ -5783,7 +5783,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Carried.cpp",
-   "find": "        if (std::any_of(plan.items.begin(), plan.items.end(), [&](const PlannedItem& item) { return item.slot == index; })) {",
+   "find": "        if (std::any_of(plan.items.begin(), plan.items.end(), [&](const PlannedItem& item) { return item.parent == parent && item.slot == index; })) {",
    "replace": "        if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the entry's plan refuses*",
@@ -6668,7 +6668,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    if (version != kSaveVersion) {",
+   "find": "    if (version > std::numeric_limits<std::uint32_t>::max() || !kSaveVersion.Check(static_cast<std::uint32_t>(version))) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: no file is the empty save*",
@@ -6902,7 +6902,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/Carried.cpp",
-   "find": "std::move(reason), static_cast<std::uint32_t>(at)});",
+   "find": "std::move(reason), at});",
    "replace": "std::move(reason), 0});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a Local World's player enters with its list*",
@@ -7346,8 +7346,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "        if (!out[i]) kept.push_back(entered[i]);",
-   "replace": "        kept.push_back(entered[i]);",
+   "find": "    return KeptOf(entered, out, at, refusedItems);",
+   "replace": "    return std::vector<world::CarriedItem>(entered.begin(), entered.end());",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a settled game not written back*",
    "expect": "sv-settle-no-write-back"
@@ -7480,7 +7480,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (const HeldItems* list = held.Get<HeldItems>(player)) {\n        for (const K::EntityId item : *list) despawn.Entity(item);\n    }\n    despawn.Entity(player);",
+   "find": "    DespawnHeld(player, held, despawn);\n    despawn.Entity(player);",
    "replace": "    despawn.Entity(player);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: a seat held for hold_seconds*",
@@ -8099,7 +8099,7 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "        if (refusal.index < entered.size()) out[refusal.index] = true;",
+   "find": "        if (refusal.index < out.size()) out[refusal.index] = true;",
    "replace": "        out.at(refusal.index) = true;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a single player's refusal outside*",
@@ -9485,6 +9485,227 @@
    "guards": [
     "movement-split-declaration 6.4"
    ]
-  }
+  },
+ {
+  "id": "pvp-i4d-container-empty-ok",
+  "what": "an empty container is read (a container with no slot)",
+  "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+  "find": "            if (item.container.empty()) throw std::runtime_error(\"container names no slot\");\n",
+  "replace": "",
+  "target": "gyo_object_fps_pvp_logic_tests",
+  "cases": "PvP items: each thing an item file may not say*",
+  "expect": "pvp\\-item\\-refused",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-container-with-stack",
+  "what": "a stack is read as a container too",
+  "file": "games/object_fps_pvp/src/sim/ItemDefinition.cpp",
+  "find": "            if (item.stack) throw std::runtime_error(\"container with stack: a stack holds nothing\");\n",
+  "replace": "",
+  "target": "gyo_object_fps_pvp_logic_tests",
+  "cases": "PvP items: each thing an item file may not say*",
+  "expect": "pvp\\-item\\-refused",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-ground-color-default",
+  "what": "an item without a colour is drawn black, not mid grey",
+  "file": "games/object_fps_pvp/include/object_fps_pvp/sim/ItemDefinition.hpp",
+  "find": "    GYO::Engine::Math::Vec3 color{0.5F, 0.5F, 0.5F};",
+  "replace": "    GYO::Engine::Math::Vec3 color{};",
+  "target": "gyo_object_fps_pvp_logic_tests",
+  "cases": "PvP items: each thing an item file may not say*",
+  "expect": "pvp\\-item\\-ground\\-color\\-default",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-container-kind-unchecked",
+  "what": "an item whose kind only a container has does not load (the containers' slots not asked)",
+  "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+  "find": "                std::any_of(content.items.begin(), content.items.end(), [&](const sim::ItemDefinition& other) { return hasKind(other.container, kind); })) {",
+  "replace": "                false) {",
+  "target": "gyo_object_fps_pvp_world_tests",
+  "cases": "world: content whose item names*",
+  "expect": "pvp\\-content\\-item\\-container\\-kind",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-hash-no-container",
+  "what": "the rules digest does not follow an item's container",
+  "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+  "find": "    for (const EquipmentSlot& slot : v.container) HashValue(h, slot);\n",
+  "replace": "",
+  "target": "gyo_object_fps_pvp_world_tests",
+  "cases": "world: the rules digest follows each rule value*",
+  "expect": "pvp\\-rules\\-digest\\-item\\-container",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-plan-slot-from-character",
+  "what": "an item inside a container is placed by the character's slots",
+  "file": "games/object_fps_pvp/src/world/Carried.cpp",
+  "find": "        PlanLevel(rules, userId, entry.contents, self, definition->container, \"container\", plan, next);",
+  "replace": "        PlanLevel(rules, userId, entry.contents, self, rules.slots, \"container\", plan, next);",
+  "target": "gyo_object_fps_pvp_world_tests",
+  "cases": "world: the entry's plan walks the tree*",
+  "expect": "pvp\\-i4d\\-plan\\-tree",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-plan-keep-children",
+  "what": "what a refused container holds is made all the same (in the container's holder)",
+  "file": "games/object_fps_pvp/src/world/Carried.cpp",
+  "find": "            refuse(\"the item does not go in a slot of kind '\" + slot->kind + \"'\");\n            continue;",
+  "replace": "            refuse(\"the item does not go in a slot of kind '\" + slot->kind + \"'\");\n            PlanLevel(rules, userId, entry.contents, parent, definition->container, \"container\", plan, next);\n            continue;",
+  "target": "gyo_object_fps_pvp_world_tests",
+  "cases": "world: the entry's plan refuses inside a container*",
+  "expect": "pvp\\-i4d\\-plan\\-keep\\-children",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-plan-not-container-unchecked",
+  "what": "contents on an item that is not a container are made",
+  "file": "games/object_fps_pvp/src/world/Carried.cpp",
+  "find": "        if (!entry.contents.empty() && definition->container.empty()) {",
+  "replace": "        if (false) {",
+  "target": "gyo_object_fps_pvp_world_tests",
+  "cases": "world: the entry's plan refuses inside a container*",
+  "expect": "pvp\\-i4d\\-plan\\-refused",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-refused-index",
+  "what": "a refused container's number does not count what it held: the next item's number is off",
+  "file": "games/object_fps_pvp/src/world/Carried.cpp",
+  "find": "            next += static_cast<std::uint32_t>(CarriedCount(entry.contents));\n",
+  "replace": "",
+  "target": "gyo_object_fps_pvp_world_tests",
+  "cases": "world: the entry's plan refuses inside a container*",
+  "expect": "pvp\\-i4d\\-refused\\-index",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-plan-active-nested",
+  "what": "a weapon inside a container is the active one",
+  "file": "games/object_fps_pvp/src/world/Carried.cpp",
+  "find": "        if (!item.parent) held.emplace_back(item.slot, item.item);",
+  "replace": "        held.emplace_back(item.slot, item.item);",
+  "target": "gyo_object_fps_pvp_world_tests",
+  "cases": "world: the entry's plan walks the tree*",
+  "expect": "pvp\\-i4d\\-plan\\-active\\-nested",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-carriedof-flat",
+  "what": "CarriedOf gives what the player holds, not what is inside its containers",
+  "file": "games/object_fps_pvp/include/object_fps_pvp/world/Carried.hpp",
+  "find": "                entry.contents = CarriedIn(rules, held, items, states, id, definition.container, depth + 1);",
+  "replace": "                static_cast<void>(id);",
+  "target": "gyo_object_fps_pvp_world_tests",
+  "cases": "world: a tree's items are made*",
+  "expect": "pvp\\-i4d\\-carriedof\\-tree",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-depart-flat",
+  "what": "a departing player's containers go, what they hold stays without a holder",
+  "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+  "find": "            DespawnHeld(item, held, despawn);\n",
+  "replace": "",
+  "target": "gyo_object_fps_pvp_world_tests",
+  "cases": "world: hand-in: a tree handed in*",
+  "expect": "pvp\\-i4d\\-conservation",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-wire-no-depth",
+  "what": "the wire reads a tree deeper than 8",
+  "file": "games/object_fps_pvp/src/world/CarriedWire.cpp",
+  "find": "    if (read > kMaxCarriedItems || (count > 0 && depth > kMaxCarriedDepth)) return false;",
+  "replace": "    if (read > kMaxCarriedItems) return false;",
+  "target": "gyo_object_fps_pvp_world_tests",
+  "cases": "world: hand-in: the codecs carry a tree*",
+  "expect": "pvp\\-i4d\\-wire\\-no\\-depth",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-wire-no-count",
+  "what": "the wire reads more than 65535 items in all",
+  "file": "games/object_fps_pvp/src/world/CarriedWire.cpp",
+  "find": "    if (read > kMaxCarriedItems || (count > 0 && depth > kMaxCarriedDepth)) return false;",
+  "replace": "    if (count > 0 && depth > kMaxCarriedDepth) return false;",
+  "target": "gyo_object_fps_pvp_world_tests",
+  "cases": "world: hand-in: the codecs carry a tree*",
+  "expect": "pvp\\-i4d\\-wire\\-count",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-save-v1-refused",
+  "what": "a version 1 save is not read",
+  "file": "games/object_fps_pvp/include/object_fps_pvp/client/Save.hpp",
+  "find": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{2, 1};",
+  "replace": "inline constexpr GYO::Engine::SaveVersion::Policy kSaveVersion{2, 2};",
+  "target": "gyo_object_fps_pvp_client_tests",
+  "cases": "client: save: a version 1 save reads*",
+  "expect": "pvp\\-i4d\\-save\\-v1",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-save-no-depth",
+  "what": "a save deeper than 8 is read",
+  "file": "games/object_fps_pvp/src/client/Save.cpp",
+  "find": "    if (list.Size() > 0 && depth >= world::kMaxCarriedDepth) throw std::runtime_error(\"the items go deeper than \" + std::to_string(world::kMaxCarriedDepth));\n",
+  "replace": "",
+  "target": "gyo_object_fps_pvp_client_tests",
+  "cases": "client: save: a version 1 save reads*",
+  "expect": "pvp\\-i4d\\-save\\-refused",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ },
+ {
+  "id": "pvp-i4d-refused-index-flat",
+  "what": "a refusal's number is read as a place at the top, not in pre-order",
+  "file": "games/object_fps_pvp/src/client/Save.cpp",
+  "find": "        keep.contents = KeptOf(item.contents, out, at, refusedItems);",
+  "replace": "        keep.contents = item.contents;",
+  "target": "gyo_object_fps_pvp_client_tests",
+  "cases": "client: save: a refused item goes*",
+  "expect": "pvp\\-i4d\\-refused\\-index\\-flat",
+  "guards": [
+   "inventory-i4-data-declaration 7.3"
+  ]
+ }
  ]
 }

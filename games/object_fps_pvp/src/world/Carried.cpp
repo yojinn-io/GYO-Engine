@@ -8,6 +8,18 @@ namespace object_fps_pvp::world {
 
 void HashValue(K::Hasher&, const CarriedAtEntry&) {}
 
+std::size_t CarriedCount(const std::span<const CarriedItem> list) {
+    std::size_t count = 0;
+    for (const CarriedItem& entry : list) count += 1 + CarriedCount(entry.contents);
+    return count;
+}
+
+std::uint32_t CarriedDepth(const std::span<const CarriedItem> list) {
+    std::uint32_t deepest = 0;
+    for (const CarriedItem& entry : list) deepest = std::max(deepest, 1 + CarriedDepth(entry.contents));
+    return deepest;
+}
+
 std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std::pair<std::uint32_t, Item>> held) {
     std::uint32_t first = 0;
     for (const auto& [slot, item] : held) {
@@ -58,13 +70,18 @@ std::optional<ItemInstance> PlanInstance(const ItemTables& tables, const std::ui
     return made;
 }
 
-CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, const std::span<const CarriedItem> list) {
-    CarriedPlan plan;
-    std::vector<std::pair<std::uint32_t, Item>> made;
-    for (std::size_t at = 0; at < list.size(); ++at) {
-        const CarriedItem& entry = list[at];
+namespace {
+
+// Plans the entries of one holder (parent: its place in the plan; nullopt: the player), whose slots are slots, numbering
+// each in pre-order from next (advanced past the whole level, what refused entries hold too).
+void PlanLevel(const GameRules& rules, const std::uint64_t userId, const std::span<const CarriedItem> list, const std::optional<std::uint32_t> parent,
+               const std::span<const sim::EquipmentSlot> slots, const std::string_view holder, CarriedPlan& plan, std::uint32_t& next) {
+    for (const CarriedItem& entry : list) {
+        const std::uint32_t at = next;
+        next += 1;
         const auto refuse = [&](std::string reason) {
-            plan.refused.push_back(CarriedRefusal{userId, entry.item, entry.slot, std::move(reason), static_cast<std::uint32_t>(at)});
+            plan.refused.push_back(CarriedRefusal{userId, entry.item, entry.slot, std::move(reason), at});
+            next += static_cast<std::uint32_t>(CarriedCount(entry.contents));
         };
         const std::optional<std::uint32_t> found = FindItem(rules, entry.item);
         if (!found) {
@@ -72,17 +89,17 @@ CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, cons
             continue;
         }
         const sim::ItemDefinition* definition = &rules.items[*found];
-        const auto slot = std::find_if(rules.slots.begin(), rules.slots.end(), [&](const sim::EquipmentSlot& s) { return s.name == entry.slot; });
-        if (slot == rules.slots.end()) {
-            refuse("the character has no slot of this name");
+        const auto slot = std::find_if(slots.begin(), slots.end(), [&](const sim::EquipmentSlot& s) { return s.name == entry.slot; });
+        if (slot == slots.end()) {
+            refuse("the " + std::string(holder) + " has no slot of this name");
             continue;
         }
         if (std::find(definition->slots.begin(), definition->slots.end(), slot->kind) == definition->slots.end()) {
             refuse("the item does not go in a slot of kind '" + slot->kind + "'");
             continue;
         }
-        const auto index = static_cast<std::uint32_t>(slot - rules.slots.begin()) + 1;
-        if (std::any_of(plan.items.begin(), plan.items.end(), [&](const PlannedItem& item) { return item.slot == index; })) {
+        const auto index = static_cast<std::uint32_t>(slot - slots.begin()) + 1;
+        if (std::any_of(plan.items.begin(), plan.items.end(), [&](const PlannedItem& item) { return item.parent == parent && item.slot == index; })) {
             refuse("an earlier entry took the slot");
             continue;
         }
@@ -92,16 +109,35 @@ CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, cons
             refuse(std::move(reason));
             continue;
         }
+        if (!entry.contents.empty() && definition->container.empty()) {
+            refuse("contents for an item that is not a container");
+            continue;
+        }
         PlannedItem item;
         item.item = instance->item;
+        item.parent = parent;
         item.slot = index;
         item.weapon = instance->weapon;
         item.magazine = instance->magazine;
         item.stack = instance->stack;
-        made.emplace_back(item.slot, item.item);
+        const auto self = static_cast<std::uint32_t>(plan.items.size());
         plan.items.push_back(std::move(item));
+        PlanLevel(rules, userId, entry.contents, self, definition->container, "container", plan, next);
     }
-    plan.active.slot = FirstWeaponSlot(rules, made);
+}
+
+} // namespace
+
+CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, const std::span<const CarriedItem> list) {
+    CarriedPlan plan;
+    std::uint32_t next = 0;
+    PlanLevel(rules, userId, list, std::nullopt, rules.slots, "character", plan, next);
+    // The player's ActiveItem: among its own slots only (inventory-i4-data declaration 4.5).
+    std::vector<std::pair<std::uint32_t, Item>> held;
+    for (const PlannedItem& item : plan.items) {
+        if (!item.parent) held.emplace_back(item.slot, item.item);
+    }
+    plan.active.slot = FirstWeaponSlot(rules, held);
     return plan;
 }
 

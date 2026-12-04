@@ -174,7 +174,7 @@ std::size_t ItemsHeldBy(K::World& world, const K::EntityId holder) {
 const std::string kShippedSlots =
     R"("equipment_slots": [{"name": "primary", "kind": "primary"}, {"name": "secondary", "kind": "secondary"},)"
     R"( {"name": "pocket_1", "kind": "pocket"}, {"name": "pocket_2", "kind": "pocket"}, {"name": "pocket_3", "kind": "pocket"},)"
-    R"( {"name": "pocket_4", "kind": "pocket"}])";
+    R"( {"name": "pocket_4", "kind": "pocket"}, {"name": "backpack", "kind": "backpack"}])";
 const std::string kShippedHealth = R"("health": {"maximum_hp": 100, "part_permille": {"head": 2000, "body": 1000, "leg": 750}})";
 
 // The folder's character.json with its equipment slots and health replaced by the text given.
@@ -189,7 +189,7 @@ void CharacterTail(const ContentFolder& folder, const std::string& tail) {
 
 // ---- The shipped content
 
-TEST_CASE("world: the shipped content: the Nailer's rules are the old combat values; the character's health and six slots; death after 3 s") {
+TEST_CASE("world: the shipped content: the Nailer's rules are the old combat values; the character's health and seven slots; death after 3 s") {
     const PW::GameContent& content = *ShippedContent();
     // The Nailer, then the AK (weapon-switch declaration 0.6: the weapons the shipped table lists).
     REQUIRE(content.weapons.size() == 2);
@@ -206,7 +206,7 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     CHECK_MESSAGE(nailer.rules.magazine->reloadSeconds == 1.5, "[pvp-shipped-magazine] reload");
     CHECK_MESSAGE(nailer.rules.magazine->caliber == "nail", "[pvp-shipped-magazine] caliber");
     CHECK_MESSAGE(nailer.world == std::optional<std::string>{"world/character.json"}, "[pvp-shipped-weapon-world]");
-    REQUIRE(content.items.size() == 4);
+    REQUIRE(content.items.size() == 5);
     CHECK(content.items[0].id == "nailer_v2");
     CHECK_MESSAGE(content.items[0].weapon == std::optional<std::uint32_t>{0}, "[pvp-shipped-item-weapon] resolved to the table's index");
     CHECK(content.items[1].id == "nail_ammo");
@@ -215,10 +215,13 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     CHECK(content.items[2].id == "patchwood_ak");
     CHECK(content.items[2].weapon == std::optional<std::uint32_t>{1});
     CHECK(content.items[3].id == "rifle_ammo");
+    CHECK(content.items[4].id == "pack_basic");
+    CHECK_MESSAGE(content.items[4].container.size() == 6, "[pvp-shipped-item-container] the backpack's six slots");
     CHECK_MESSAGE(content.character->stats == (sim::CharacterStats{100'000, 2000, 1000, 750}), "[pvp-shipped-health]");
     const std::vector<sim::EquipmentSlot> slots = {{"primary", "primary"},   {"secondary", "secondary"}, {"pocket_1", "pocket"},
-                                                   {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"}};
-    CHECK_MESSAGE(content.character->equipmentSlots == slots, "[pvp-shipped-slots] six slots in order");
+                                                   {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"},
+                                                   {"backpack", "backpack"}};
+    CHECK_MESSAGE(content.character->equipmentSlots == slots, "[pvp-shipped-slots] seven slots in order");
     REQUIRE_FALSE(content.rules.teamRules.empty());
     for (std::size_t index = 0; index < content.rules.teamRules.size(); ++index) {
         CAPTURE(content.rules.teamRules[index].id);
@@ -250,8 +253,8 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
     };
     refused("items/nailer_v2/item.json", R"({"version": 2, "id": "nailer_v2", "slots": ["primary"], "weapon": "rifle/weapon.json", "ground": {"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]}})",
             "items/nailer_v2/item.json: its weapon 'rifle/weapon.json' is not in weapons/weapons.json", "[pvp-content-item-weapon]");
-    refused("items/nail_ammo/item.json", R"({"version": 2, "id": "nail_ammo", "slots": ["backpack"], "stack": 60, "ammo": {"caliber": "nail"}, "ground": {"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]}})",
-            "items/nail_ammo/item.json: the character has no equipment slot of the kind 'backpack'", "[pvp-content-item-slot-kind]");
+    refused("items/nail_ammo/item.json", R"({"version": 2, "id": "nail_ammo", "slots": ["holster"], "stack": 60, "ammo": {"caliber": "nail"}, "ground": {"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]}})",
+            "items/nail_ammo/item.json: the character has no equipment slot of the kind 'holster', nor does any item's container", "[pvp-content-item-slot-kind]");
     refused("items/nail_ammo/item.json", R"({"version": 2, "id": "nailer_v2", "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]}})",
             "items/nail_ammo/item.json: another item has the id 'nailer_v2'", "[pvp-content-item-id-twice]");
     // A character without slots: no item has a slot of its kind.
@@ -261,6 +264,18 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
     // Restored, it loads.
     CharacterTail(folder, kShippedSlots + ", " + kShippedHealth);
     folder.Write("items/nailer_v2/item.json", nailer);
+    folder.Write("items/nail_ammo/item.json", ammo);
+    CHECK_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), error);
+    // A kind only a container has is somewhere to go (inventory-i4-data declaration 4.1): the ammunition only in the
+    // backpack loads, the container listed after it; without the backpack's slots of that kind, it does not.
+    folder.Write("items/nail_ammo/item.json", R"({"version": 3, "id": "nail_ammo", "slots": ["pack"], "stack": 60, "ammo": {"caliber": "nail"}, "ground": {"size": [0.5, 0.1, 0.2]}})");
+    CHECK_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-content-item-container-kind] " << error);
+    const std::string pack = ContentFolder::ReadText(folder.root / "items" / "pack_basic" / "item.json");
+    folder.Write("items/pack_basic/item.json", R"({"version": 3, "id": "pack_basic", "slots": ["backpack"], "container": [{"name": "pack_1", "kind": "pouch"}], "ground": {"size": [0.4, 0.5, 0.25]}})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-content-item-container-kind] no slot of the kind");
+    CHECK_MESSAGE(error.find("item.json: the character has no equipment slot of the kind 'pack', nor does any item's container") != std::string::npos,
+                  "[pvp-content-item-container-kind] " << error);
+    folder.Write("items/pack_basic/item.json", pack);
     folder.Write("items/nail_ammo/item.json", ammo);
     CHECK_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), error);
 }
@@ -287,6 +302,8 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
         {R"("equipment_slots": [)" + slot("primary", "") + "], " + kShippedHealth, "an equipment slot's name or kind is not 1 to 32 bytes"},
         {R"("equipment_slots": [)" + slot("primary", "primary") + ", " + slot("primary", "pocket") + "], " + kShippedHealth,
          "two equipment slots are named 'primary'"},
+        // One reader with the containers' slots (inventory-i4-data declaration 4.1): a member it does not know is named.
+        {R"("equipment_slots": [{"name": "primary", "kind": "primary", "size": 1}], )" + kShippedHealth, "size"},
     };
     for (const auto& pair : refused) {
         const std::string& tail = pair.first;
@@ -297,14 +314,16 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-character-health-slots-refused] " << error << " names " << named);
     }
     // Names of 32 bytes; other health values: read as given, and another character digest. (The shipped items need a
-    // slot of each of their kinds: the AK a secondary one.)
+    // slot of each of their kinds: the AK a secondary one, the backpack a backpack one.)
     const std::string longest(32, 'n');
-    CharacterTail(folder, R"("equipment_slots": [)" + slot("primary", "primary") + ", " + slot("secondary", "secondary") + ", " + slot(longest, "pocket") + R"(], )" +
+    CharacterTail(folder, R"("equipment_slots": [)" + slot("primary", "primary") + ", " + slot("secondary", "secondary") + ", " + slot(longest, "pocket") + ", " +
+                              slot("backpack", "backpack") + R"(], )" +
                               R"("health": {"maximum_hp": 80, "part_permille": {"head": 1500, "body": 900, "leg": 600}})");
     const auto other = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(other.has_value(), error);
     CHECK_MESSAGE(other->character->stats == (sim::CharacterStats{80'000, 1500, 900, 600}), "[pvp-character-health-read]");
-    CHECK_MESSAGE(other->character->equipmentSlots == (std::vector<sim::EquipmentSlot>{{"primary", "primary"}, {"secondary", "secondary"}, {longest, "pocket"}}),
+    CHECK_MESSAGE(other->character->equipmentSlots ==
+                      (std::vector<sim::EquipmentSlot>{{"primary", "primary"}, {"secondary", "secondary"}, {longest, "pocket"}, {"backpack", "backpack"}}),
                   "[pvp-character-slots-read]");
     CHECK(other->characterDigest != ShippedContent()->characterDigest);
 }
@@ -323,7 +342,7 @@ TEST_CASE("world: the character digest follows each health value and the equipme
     CHECK_MESSAGE(changed([](auto& rig) { rig.stats.legPermille += 1; }) != base, "[pvp-character-digest-health] leg");
     CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.pop_back(); }) != base, "[pvp-character-digest-slots] the slots' count");
     CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.back().name = "pocket_9"; }) != base, "[pvp-character-digest-slots] a slot's name");
-    CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.back().kind = "backpack"; }) != base, "[pvp-character-digest-slots] a slot's kind");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.back().kind = "holster"; }) != base, "[pvp-character-digest-slots] a slot's kind");
     CHECK_MESSAGE(changed([](auto& rig) { std::swap(rig.equipmentSlots[0], rig.equipmentSlots[1]); }) != base,
                   "[pvp-character-digest-slots] the slots' order");
 }
@@ -919,4 +938,151 @@ TEST_CASE("world: a Client keeps the stack its predicted reload emptied, at 0, u
     CHECK_MESSAGE(gone, "[pvp-client-keeps-empty-stack] the Match's removal never reached the Client");
     CHECK_MESSAGE(!session.Match().Alive(stack), "[pvp-client-keeps-empty-stack] the Match kept the emptied stack");
     CHECK_MESSAGE(HeldMagazine(session.Client(0), player).rounds == 5U, "[pvp-client-keeps-empty-stack] the magazine took the five");
+}
+
+// ---- What a player carries is a tree (inventory-i4-data declaration 4.4-4.7)
+
+namespace {
+
+// The shipped content with a pouch: an item that goes in a backpack's slot and holds one slot of its own kind, where
+// the nails go too (a container inside a container: three levels).
+std::shared_ptr<PW::GameContent> WithPouch() {
+    std::shared_ptr<PW::GameContent> content = Shipped();
+    sim::ItemDefinition pouch;
+    pouch.id = "pouch";
+    pouch.slots = {"pack"};
+    pouch.container = {{"pouch_1", "pouch"}};
+    pouch.ground.size = {0.2F, 0.1F, 0.1F};
+    content->items.push_back(pouch);
+    content->items[ItemIndex(content->items, "nail_ammo")].slots.push_back("pouch");
+    return content;
+}
+
+PW::CarriedItem Entry(std::string item, std::string slot, const std::uint32_t rounds, const std::uint32_t count, List contents = {}) {
+    return PW::CarriedItem{std::move(item), std::move(slot), rounds, count, std::move(contents)};
+}
+
+} // namespace
+
+TEST_CASE("world: the entry's plan walks the tree in pre-order: each item's holder before it, its slot in its holder's list") {
+    const PW::GameRules rules = MatchRules(*WithPouch());
+    // Listed: the backpack first (the character's slot 7), with nails, the AK and a pouch of nails inside; the Nailer in
+    // the primary slot after it.
+    const List list = {Entry("pack_basic", "backpack", 0, 0,
+                             {Entry("nail_ammo", "pack_2", 0, 30), Entry("patchwood_ak", "pack_1", 0, 0), Entry("pouch", "pack_3", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 5)})}),
+                       Entry("nailer_v2", "primary", 12, 0)};
+    const PW::CarriedPlan plan = PW::PlanCarried(rules, 1, list);
+    CHECK_MESSAGE(plan.refused.empty(), "[pvp-i4d-plan-tree] " << (plan.refused.empty() ? std::string() : plan.refused.front().reason));
+    REQUIRE(plan.items.size() == 6);
+    const auto expect = [&](const std::size_t at, const std::string& id, const std::optional<std::uint32_t> parent, const std::uint32_t slot) {
+        CAPTURE(at);
+        CHECK_MESSAGE(plan.items[at].item.definition == ItemIndex(rules.items, id), "[pvp-i4d-plan-tree] " << id);
+        CHECK_MESSAGE(plan.items[at].parent == parent, "[pvp-i4d-plan-tree] the holder");
+        CHECK_MESSAGE(plan.items[at].slot == slot, "[pvp-i4d-plan-tree] the slot in the holder's list");
+    };
+    expect(0, "pack_basic", std::nullopt, 7);
+    expect(1, "nail_ammo", 0U, 2);
+    expect(2, "patchwood_ak", 0U, 1);
+    expect(3, "pouch", 0U, 3);
+    expect(4, "nail_ammo", 3U, 1);
+    expect(5, "nailer_v2", std::nullopt, 1);
+    CHECK(plan.items[1].stack == std::optional<PW::Stack>{PW::Stack{30}});
+    CHECK_MESSAGE(plan.items[2].weapon, "[pvp-i4d-plan-tree] the AK inside is a weapon all the same");
+    CHECK(plan.items[4].stack == std::optional<PW::Stack>{PW::Stack{5}});
+    CHECK_MESSAGE(plan.active.slot == 1U, "[pvp-i4d-plan-active-nested] the Nailer's slot");
+    // A weapon only inside a container is not in hand: empty-handed (inventory-i4-data declaration 4.5).
+    const PW::CarriedPlan packed = PW::PlanCarried(rules, 1, List{Entry("pack_basic", "backpack", 0, 0, {Entry("nailer_v2", "pack_1", 12, 0)})});
+    CHECK(packed.refused.empty());
+    REQUIRE(packed.items.size() == 2);
+    CHECK_MESSAGE(packed.active.slot == 0U, "[pvp-i4d-plan-active-nested] a weapon inside the backpack is not the active one");
+    // Slot 1 of the character and slot 1 of the backpack are two places: neither took the other's.
+    const PW::CarriedPlan apart =
+        PW::PlanCarried(rules, 1, List{Entry("nailer_v2", "primary", 12, 0), Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60)})});
+    CHECK_MESSAGE(apart.refused.empty(), "[pvp-i4d-plan-slot-per-holder]");
+    CHECK(apart.items.size() == 3);
+}
+
+TEST_CASE("world: the entry's plan refuses inside a container as at the top, numbering in pre-order; a refused container goes with what it holds") {
+    const PW::GameRules rules = MatchRules(*WithPouch());
+    const PW::CarriedItem good = Entry("nail_ammo", "pack_1", 0, 60);
+    const std::vector<std::pair<PW::CarriedItem, std::string>> bad = {
+        {Entry("ghost", "pack_2", 0, 0), "no item has this id"},
+        {Entry("nail_ammo", "pocket_1", 0, 10), "the container has no slot of this name"},
+        {Entry("pack_basic", "pack_2", 0, 0), "the item does not go in a slot of kind 'pack'"},
+        {Entry("nail_ammo", "pack_1", 0, 10), "an earlier entry took the slot"},
+        {Entry("nail_ammo", "pack_2", 0, 61), "count is not from 1 to the item's stack"},
+        {Entry("nailer_v2", "pack_2", 13, 0), "more rounds than the magazine holds"},
+        {Entry("nail_ammo", "pack_2", 0, 10, {Entry("nail_ammo", "pack_1", 0, 1)}), "contents for an item that is not a container"},
+    };
+    for (const auto& pair : bad) {
+        const PW::CarriedItem& entry = pair.first;
+        const std::string& reason = pair.second;
+        CAPTURE(entry.item);
+        CAPTURE(entry.slot);
+        CAPTURE(reason);
+        // The Nailer (0), the backpack (1) with the good stack (2) and the bad entry (3, what it holds after it), a stack
+        // in a pocket last.
+        const List list = {Entry("nailer_v2", "primary", 12, 0), Entry("pack_basic", "backpack", 0, 0, {good, entry}), Entry("nail_ammo", "pocket_1", 0, 60)};
+        const PW::CarriedPlan plan = PW::PlanCarried(rules, 7, list);
+        REQUIRE_MESSAGE(plan.refused.size() == 1, "[pvp-i4d-plan-refused] one entry refused");
+        CHECK_MESSAGE(plan.refused.front() == (PW::CarriedRefusal{7, entry.item, entry.slot, reason, 3}), "[pvp-i4d-plan-refused] " << plan.refused.front().reason);
+        CHECK_MESSAGE(plan.items.size() == 4U, "[pvp-i4d-plan-refused] the others are made");
+        CHECK(plan.items.back().parent == std::nullopt);
+        CHECK(plan.items.back().slot == 3U);
+    }
+    // The contents' own check: a "contents" on the stack is refused even with a good item inside; on a container they
+    // are made.
+    CHECK(PW::PlanCarried(rules, 7, List{Entry("pack_basic", "backpack", 0, 0, {Entry("pouch", "pack_1", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 1)})})})
+              .refused.empty());
+    // A refused container: one refusal, nothing inside it made; the numbering goes on after all it held.
+    const List refusedPack = {Entry("pack_basic", "pocket_1", 0, 0, {Entry("nail_ammo", "pack_1", 0, 60), Entry("pouch", "pack_2", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 5)})}),
+                              Entry("nail_ammo", "pocket_2", 0, 61), Entry("nailer_v2", "primary", 12, 0)};
+    const PW::CarriedPlan plan = PW::PlanCarried(rules, 7, refusedPack);
+    REQUIRE_MESSAGE(plan.refused.size() == 2, "[pvp-i4d-plan-keep-children] the container alone is refused, not what it holds");
+    CHECK_MESSAGE(plan.refused[0] == (PW::CarriedRefusal{7, "pack_basic", "pocket_1", "the item does not go in a slot of kind 'pocket'", 0}),
+                  "[pvp-i4d-plan-keep-children] " << plan.refused[0].reason);
+    CHECK_MESSAGE(plan.refused[1].index == 4U, "[pvp-i4d-refused-index] the next item's number counts the three the refused container held");
+    REQUIRE_MESSAGE(plan.items.size() == 1U, "[pvp-i4d-plan-keep-children] nothing inside the refused container is made");
+    CHECK(plan.items.front().item.definition == ItemIndex(rules.items, "nailer_v2"));
+    CHECK(plan.active.slot == 1U);
+    // A flat list numbers as before (save-loadout's lists keep their meaning).
+    const PW::CarriedPlan flat = PW::PlanCarried(rules, 7, List{{"nail_ammo", "pocket_1", 0, 60}, {"ghost", "pocket_2", 0, 0}, {"nail_ammo", "pocket_9", 0, 1}});
+    REQUIRE(flat.refused.size() == 2);
+    CHECK(flat.refused[0].index == 1U);
+    CHECK(flat.refused[1].index == 2U);
+}
+
+TEST_CASE("world: a tree's items are made with their holders, each container first; CarriedOf gives the tree back in each holder's slots' order") {
+    ItemMatch match(WithPouch());
+    K::World& world = match.World();
+    const List list = {Entry("pack_basic", "backpack", 0, 0,
+                             {Entry("pouch", "pack_4", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 5)}), Entry("nail_ammo", "pack_2", 0, 30), Entry("patchwood_ak", "pack_1", 7, 0)}),
+                       Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 60)};
+    const K::EntityId player = match.AddPlayer({5, 0, 3}, 0.0F, list);
+    const K::EntityId pack = PW::ItemInSlot(world, player, 7);
+    REQUIRE_MESSAGE(pack != 0, "[pvp-i4d-make-holder] the backpack in the character's slot 7");
+    CHECK(world.Get<PW::Item>(pack)->definition == ItemIndex(world.Resource<PW::GameRules>()->items, "pack_basic"));
+    const K::EntityId ak = PW::ItemInSlot(world, pack, 1);
+    const K::EntityId nails = PW::ItemInSlot(world, pack, 2);
+    const K::EntityId pouch = PW::ItemInSlot(world, pack, 4);
+    REQUIRE_MESSAGE((ak != 0 && nails != 0 && pouch != 0), "[pvp-i4d-make-holder] the backpack holds its three");
+    CHECK_MESSAGE(world.Get<PW::Magazine>(ak)->rounds == 7U, "[pvp-i4d-make-holder] the AK with its rounds");
+    CHECK(world.Get<PW::WeaponTiming>(ak) != nullptr);
+    CHECK(world.Get<PW::Stack>(nails)->count == 30U);
+    const K::EntityId inner = PW::ItemInSlot(world, pouch, 1);
+    REQUIRE_MESSAGE(inner != 0, "[pvp-i4d-make-holder] three levels: the pouch holds the nails");
+    CHECK(world.Get<PW::Stack>(inner)->count == 5U);
+    CHECK_MESSAGE((pack < ak && pack < nails && pack < pouch && pouch < inner), "[pvp-i4d-make-order] a container is made before what it holds");
+    CHECK_MESSAGE(HeldSet(world, player).size() == 3, "[pvp-i4d-make-holder] the player holds its own three only");
+    CHECK_MESSAGE(PW::HeldWeapon(world, player) == PW::ItemInSlot(world, player, 1), "the Nailer in hand, not the AK inside");
+    // Back as a tree, each level in its holder's slots' order (not the list's, not HeldItems').
+    const List expected = {Entry("nailer_v2", "primary", 12, 0), Entry("nail_ammo", "pocket_1", 0, 60),
+                           Entry("pack_basic", "backpack", 0, 0,
+                                 {Entry("patchwood_ak", "pack_1", 7, 0), Entry("nail_ammo", "pack_2", 0, 30), Entry("pouch", "pack_4", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 5)})})};
+    CHECK_MESSAGE(PW::CarriedOf(world, player) == expected, "[pvp-i4d-carriedof-tree]");
+    // Of a container: what it holds, named by its own slots.
+    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+    CHECK_MESSAGE(PW::CarriedOf(rules, world, world, world, pack) == expected[2].contents, "[pvp-i4d-carriedof-tree] a container's own");
+    // The entry and CarriedOf are one tree: what goes in comes back (in the slots' order).
+    CHECK_MESSAGE(PW::PlanCarried(rules, 1, PW::CarriedOf(world, player)).refused.empty(), "[pvp-i4d-carriedof-tree] it plans again");
 }

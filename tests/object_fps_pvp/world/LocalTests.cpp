@@ -112,3 +112,24 @@ TEST_CASE("world: a Local World's player enters with its list; CarriedOf gives i
     CHECK_MESSAGE(world.Get<PW::ItemIn>(*held->begin())->slot != 1U, "the held items' own order is not the slots' (the test sees the difference)");
     CHECK(PW::CarriedOf(world, 0).empty());
 }
+
+TEST_CASE("world: a Local World's player enters with a tree; a refusal inside a container is numbered in pre-order; CarriedOf gives the tree back") {
+    const std::vector<PW::CarriedItem> list = {
+        PW::CarriedItem{"pack_basic", "backpack", 0, 0, {PW::CarriedItem{"nail_ammo", "pack_3", 0, 25}, PW::CarriedItem{"nail_ammo", "pack_9", 0, 1}}},
+        PW::CarriedItem{"nailer_v2", "primary", 7, 0}};
+    auto product = BuildLocal(0, 9, list);
+    K::World& world = GameWorld(*product);
+    REQUIRE(static_cast<bool>(product->RunFrame()));
+    const K::EntityId player = PlayerOf(world, 9);
+    REQUIRE(player != 0);
+    const PW::CarriedAtEntry& entry = *world.Resource<PW::CarriedAtEntry>();
+    REQUIRE_MESSAGE(entry.refused.size() == 1, "[pvp-i4d-local-refused]");
+    CHECK_MESSAGE(entry.refused[0].index == 2U, "[pvp-i4d-local-refused] the backpack 0, its stack 1, the bad slot 2");
+    CHECK(entry.refused[0].reason == "the container has no slot of this name");
+    const K::EntityId pack = PW::ItemInSlot(world, player, 7);
+    REQUIRE(pack != 0);
+    world.GetMut<PW::Stack>(PW::ItemInSlot(world, pack, 3))->count = 20;
+    CHECK_MESSAGE(PW::CarriedOf(world, player) == (std::vector<PW::CarriedItem>{PW::CarriedItem{"nailer_v2", "primary", 7, 0},
+                                                                                PW::CarriedItem{"pack_basic", "backpack", 0, 0, {PW::CarriedItem{"nail_ammo", "pack_3", 0, 20}}}}),
+                  "[pvp-i4d-local-carried-of] the tree as it is now, what a single player's settlement writes back");
+}

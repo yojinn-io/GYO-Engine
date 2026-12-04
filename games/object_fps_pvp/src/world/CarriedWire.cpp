@@ -40,27 +40,46 @@ std::size_t WriteCount(N::NetWriter& w, const std::vector<T>& list) {
     return count;
 }
 
-void WriteItems(N::NetWriter& w, const std::vector<CarriedItem>& items) {
-    const std::size_t count = WriteCount(w, items);
+// A tree of items (inventory-i4-data declaration 4.10): a level's length, then each item and the level inside it. At
+// most budget items are written, the first in pre-order (the wire's 65535 for a whole tree; the rest cut); budget is
+// left less what was written.
+void WriteItems(N::NetWriter& w, const std::vector<CarriedItem>& items, std::size_t& budget) {
+    std::size_t count = 0;
+    for (std::size_t start = 0; count < items.size() && start < budget; ++count) start += 1 + CarriedCount(items[count].contents);
+    w.Value(static_cast<Count>(count));
     for (std::size_t i = 0; i < count; ++i) {
         const CarriedItem& item = items[i];
+        budget -= 1;
         WriteText(w, item.item);
         WriteText(w, item.slot);
         w.Value(item.rounds);
         w.Value(item.count);
+        WriteItems(w, item.contents, budget);
     }
 }
-bool ReadItems(N::NetReader& r, std::vector<CarriedItem>& items) {
+void WriteItems(N::NetWriter& w, const std::vector<CarriedItem>& items) {
+    std::size_t budget = kMaxCarriedItems;
+    WriteItems(w, items, budget);
+}
+// A tree that goes deeper than kMaxCarriedDepth (depth: this level's, the top 1) or holds more than kMaxCarriedItems
+// items in all (read: those of the levels before) is not one the wire carries.
+bool ReadItems(N::NetReader& r, std::vector<CarriedItem>& items, const std::uint32_t depth, std::size_t& read) {
     Count count = 0;
     if (!r.Value(count)) return false;
+    read += count;
+    if (read > kMaxCarriedItems || (count > 0 && depth > kMaxCarriedDepth)) return false;
     items.assign(count, CarriedItem{});
     for (CarriedItem& item : items) {
         if (!ReadText(r, item.item, sim::kMaxItemIdBytes) || !ReadText(r, item.slot, sim::kMaxSlotBytes) || !r.Value(item.rounds) ||
-            !r.Value(item.count)) {
+            !r.Value(item.count) || !ReadItems(r, item.contents, depth + 1, read)) {
             return false;
         }
     }
     return true;
+}
+bool ReadItems(N::NetReader& r, std::vector<CarriedItem>& items) {
+    std::size_t read = 0;
+    return ReadItems(r, items, 1, read);
 }
 
 void WriteRefused(N::NetWriter& w, const std::vector<RefusedEntry>& refused) {
@@ -87,10 +106,11 @@ N::Codec<HandInCarried> HandInCarriedCodec() {
                 w.Value(v.request);
                 WriteItems(w, v.items);
             },
-            [](N::NetReader& r, HandInCarried& v) { return r.Value(v.request) && ReadItems(r, v.items); }, 1};
+            [](N::NetReader& r, HandInCarried& v) { return r.Value(v.request) && ReadItems(r, v.items); }, 2};
 }
 
-// The Peer is not on the wire (the recipient's); a Client reads 0.
+// The Peer is not on the wire (the recipient's); a Client reads 0. Its encoding is version 1's; a refused entry's index
+// is now a place in pre-order, read only with HandInCarried's version 2 (one hand-in: the two ends never mix them).
 N::Codec<CarriedReceived> CarriedReceivedCodec() {
     return {[](N::NetWriter& w, const CarriedReceived& v) {
                 w.Value(v.request);
@@ -106,7 +126,7 @@ N::Codec<CarriedOut> CarriedOutCodec() {
                 WriteRefused(w, v.refused);
                 WriteItems(w, v.items);
             },
-            [](N::NetReader& r, CarriedOut& v) { return r.Value(v.request) && ReadRefused(r, v.refused) && ReadItems(r, v.items); }, 1};
+            [](N::NetReader& r, CarriedOut& v) { return r.Value(v.request) && ReadRefused(r, v.refused) && ReadItems(r, v.items); }, 2};
 }
 
 // Neither has a field on the wire (LeftMatch's Peer is the recipient's; a Client reads 0).

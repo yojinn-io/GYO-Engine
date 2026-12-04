@@ -95,11 +95,12 @@ struct ItemText {
     std::string weapon = R"("nailer_v2/weapon.json")";
     std::string stack = "";
     std::string ammo = "";
+    std::string container = "";
     std::string ground = R"({"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]})";
 };
 std::string Text(const ItemText& i) {
     return Members({{"version", i.version}, {"id", i.id}, {"slots", i.slots}, {"weapon", i.weapon}, {"stack", i.stack}, {"ammo", i.ammo},
-                    {"ground", i.ground}});
+                    {"container", i.container}, {"ground", i.ground}});
 }
 
 std::string Quoted(const std::string& text) { return "\"" + text + "\""; }
@@ -277,12 +278,14 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     std::string error;
     const auto table = ParseItemList(ReadShipped("items/items.json"), error);
     REQUIRE_MESSAGE(table.has_value(), error);
-    CHECK_MESSAGE(*table == (std::vector<std::string>{"nailer_v2/item.json", "nail_ammo/item.json", "patchwood_ak/item.json", "rifle_ammo/item.json"}),
+    CHECK_MESSAGE(*table == (std::vector<std::string>{"nailer_v2/item.json", "nail_ammo/item.json", "patchwood_ak/item.json", "rifle_ammo/item.json",
+                                                      "pack_basic/item.json"}),
                   "[pvp-item-table-read]");
     const auto nailer = ParseItem(ReadShipped("items/nailer_v2/item.json"), error);
     REQUIRE_MESSAGE(nailer.has_value(), error);
     CHECK(nailer->id == "nailer_v2");
-    CHECK(nailer->slots == std::vector<std::string>{"primary"});
+    CHECK(nailer->slots == (std::vector<std::string>{"primary", "pack"}));
+    CHECK_MESSAGE(nailer->container.empty(), "[pvp-item-container-read] not a container");
     CHECK_MESSAGE(nailer->weaponPath == std::optional<std::string>{"nailer_v2/weapon.json"}, "[pvp-item-read]");
     CHECK_MESSAGE(!nailer->weapon.has_value(), "[pvp-item-read] the weapon's index is the content's to resolve");
     CHECK(!nailer->stack.has_value());
@@ -290,20 +293,30 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     const auto ammo = ParseItem(ReadShipped("items/nail_ammo/item.json"), error);
     REQUIRE_MESSAGE(ammo.has_value(), error);
     CHECK(ammo->id == "nail_ammo");
-    CHECK(ammo->slots == std::vector<std::string>{"pocket"});
+    CHECK(ammo->slots == (std::vector<std::string>{"pocket", "pack"}));
     CHECK(!ammo->weaponPath.has_value());
     CHECK_MESSAGE(ammo->stack == std::optional<std::uint32_t>{60}, "[pvp-item-stack-read]");
     CHECK_MESSAGE(ammo->ammoCaliber == std::optional<std::string>{"nail"}, "[pvp-item-ammo-read]");
     // The AK (weapon-switch declaration 0.6): the secondary slot, its own rounds.
     const auto ak = ParseItem(ReadShipped("items/patchwood_ak/item.json"), error);
     REQUIRE_MESSAGE(ak.has_value(), error);
-    CHECK(ak->slots == std::vector<std::string>{"secondary"});
+    CHECK(ak->slots == (std::vector<std::string>{"secondary", "pack"}));
     CHECK(ak->weaponPath == std::optional<std::string>{"patchwood_ak/weapon.json"});
     const auto rifle = ParseItem(ReadShipped("items/rifle_ammo/item.json"), error);
     REQUIRE_MESSAGE(rifle.has_value(), error);
-    CHECK(rifle->slots == std::vector<std::string>{"pocket"});
+    CHECK(rifle->slots == (std::vector<std::string>{"pocket", "pack"}));
     CHECK(rifle->stack == std::optional<std::uint32_t>{60});
     CHECK(rifle->ammoCaliber == std::optional<std::string>{"rifle"});
+    // The backpack (inventory-i4-data declaration 4.3): the backpack slot, six slots of the pack kind inside.
+    const auto pack = ParseItem(ReadShipped("items/pack_basic/item.json"), error);
+    REQUIRE_MESSAGE(pack.has_value(), error);
+    CHECK(pack->id == "pack_basic");
+    CHECK(pack->slots == std::vector<std::string>{"backpack"});
+    CHECK(!pack->weaponPath.has_value());
+    CHECK(!pack->stack.has_value());
+    const std::vector<EquipmentSlot> inside = {{"pack_1", "pack"}, {"pack_2", "pack"}, {"pack_3", "pack"},
+                                               {"pack_4", "pack"}, {"pack_5", "pack"}, {"pack_6", "pack"}};
+    CHECK_MESSAGE(pack->container == inside, "[pvp-item-container-read] six slots in order");
 }
 
 TEST_CASE("PvP items: an item table that is not version 1, not a list of paths, names one twice or none is refused") {
@@ -329,7 +342,7 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
     const std::string ammo = R"({"caliber": "nail"})";
     const std::vector<std::pair<ItemText, std::string>> refused = {
         {ItemText{.version = "1"}, "unsupported version"},
-        {ItemText{.version = "3"}, "unsupported version"},
+        {ItemText{.version = "4"}, "unsupported version"},
         {ItemText{.id = ""}, "missing member id"},
         {ItemText{.id = R"("")"}, "id is 1 to 64 bytes"},
         {ItemText{.id = Quoted(std::string(65, 'i'))}, "id is 1 to 64 bytes"},
@@ -353,11 +366,29 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
         {ItemText{.stack = "1"}, "weapon with stack"},
         // How it lies on the ground (inventory-i2 declaration 4.2): required, a positive box, colour channels 0 to 1.
         {ItemText{.ground = ""}, "missing member ground"},
-        {ItemText{.ground = R"({"size": [0.5, 0.1, 0.2]})"}, "missing member color"},
         {ItemText{.ground = R"({"size": [0.5, 0, 0.2], "color": [0.5, 0.5, 0.5]})"}, "ground.size is not three positive numbers"},
         {ItemText{.ground = R"({"size": [0.5, 0.1], "color": [0.5, 0.5, 0.5]})"}, "ground.size"},
         {ItemText{.ground = R"({"size": [0.5, 0.1, 0.2], "color": [0.5, 1.5, 0.5]})"}, "a ground.color channel is not 0 to 1"},
         {ItemText{.ground = R"({"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5], "mass": 1})"}, "mass"},
+        {ItemText{.ground = R"({"size": [0.5, 0.1, 0.2], "color": [-0.1, 0.5, 0.5]})"}, "a ground.color channel is not 0 to 1"},
+        // The slots inside it (inventory-i4-data declaration 4.1): version 3, a list of slots as a character's, not empty,
+        // not on a stack.
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack"}])"}, "container in version 2"},
+        {ItemText{.version = "3", .weapon = "", .container = R"({"name": "pack_1", "kind": "pack"})"}, "container is not an array"},
+        {ItemText{.version = "3", .weapon = "", .container = "[]"}, "container names no slot"},
+        {ItemText{.version = "3", .weapon = "", .container = R"(["pack_1"])"}, "container: an equipment slot"},
+        {ItemText{.version = "3", .weapon = "", .container = R"([{"name": "pack_1"}])"}, "missing member kind"},
+        {ItemText{.version = "3", .weapon = "", .container = R"([{"kind": "pack"}])"}, "missing member name"},
+        {ItemText{.version = "3", .weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "size": 2}])"}, "size"},
+        {ItemText{.version = "3", .weapon = "", .container = R"([{"name": "", "kind": "pack"}])"}, "container: an equipment slot's name or kind is not 1 to 32 bytes"},
+        {ItemText{.version = "3", .weapon = "", .container = R"([{"name": "pack_1", "kind": ""}])"}, "container: an equipment slot's name or kind is not 1 to 32 bytes"},
+        {ItemText{.version = "3", .weapon = "", .container = R"([{"name": ")" + std::string(33, 'n') + R"(", "kind": "pack"}])"},
+         "container: an equipment slot's name or kind is not 1 to 32 bytes"},
+        {ItemText{.version = "3", .weapon = "", .container = R"([{"name": "pack_1", "kind": ")" + std::string(33, 'k') + R"("}])"},
+         "container: an equipment slot's name or kind is not 1 to 32 bytes"},
+        {ItemText{.version = "3", .weapon = "", .container = R"([{"name": "pack_1", "kind": "pack"}, {"name": "pack_1", "kind": "pocket"}])"},
+         "container: two equipment slots are named 'pack_1'"},
+        {ItemText{.version = "3", .weapon = "", .stack = "60", .container = R"([{"name": "pack_1", "kind": "pack"}])"}, "container with stack"},
     };
     for (const auto& pair : refused) {
         const auto& item = pair.first;
@@ -383,6 +414,28 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
     REQUIRE_MESSAGE(plain.has_value(), error);
     CHECK(!plain->weaponPath.has_value());
     CHECK(!plain->stack.has_value());
+    CHECK_MESSAGE(plain->container.empty(), "[pvp-item-container-read] without container, not a container");
+    // Version 2 still reads, as version 3 without container; version 3 reads too.
+    const auto third = ParseItem(Text(ItemText{.version = "3"}), error);
+    REQUIRE_MESSAGE(third.has_value(), error);
+    CHECK_MESSAGE(*third == *ParseItem(Text(ItemText{}), error), "[pvp-item-version-2-read] version 2 is version 3 without container");
+    // A container: its slots in order, each name and kind of up to 32 bytes; an item may go in a container's slot and
+    // be one (the kinds alone say what nests).
+    const std::string longest(32, 'n');
+    const auto container = ParseItem(Text(ItemText{.version = "3", .slots = R"(["backpack", "pack"])", .weapon = "",
+                                                   .container = R"([{"name": "pack_1", "kind": "pack"}, {"name": ")" + longest + R"(", "kind": ")" + longest + R"("}])"}),
+                                     error);
+    REQUIRE_MESSAGE(container.has_value(), error);
+    CHECK_MESSAGE(container->container == (std::vector<EquipmentSlot>{{"pack_1", "pack"}, {longest, longest}}), "[pvp-item-container-read]");
+    // The colour is optional (required-assets review G9): without it, mid grey; with it, as written.
+    const auto grey = ParseItem(Text(ItemText{.ground = R"({"size": [0.5, 0.1, 0.2]})"}), error);
+    REQUIRE_MESSAGE(grey.has_value(), error);
+    CHECK_MESSAGE(grey->ground.color.x == 0.5F, "[pvp-item-ground-color-default]");
+    CHECK_MESSAGE(grey->ground.color.y == 0.5F, "[pvp-item-ground-color-default]");
+    CHECK_MESSAGE(grey->ground.color.z == 0.5F, "[pvp-item-ground-color-default]");
+    const auto coloured = ParseItem(Text(ItemText{.ground = R"({"size": [0.5, 0.1, 0.2], "color": [0, 0.25, 1]})"}), error);
+    REQUIRE_MESSAGE(coloured.has_value(), error);
+    CHECK_MESSAGE((coloured->ground.color.x == 0.0F && coloured->ground.color.y == 0.25F && coloured->ground.color.z == 1.0F), "[pvp-item-ground-color-read]");
 }
 
 TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each thing the file may not say is refused") {

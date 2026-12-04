@@ -215,6 +215,12 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.stack = 30; }) != base, "[pvp-rules-digest-item] stack");
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.ammoCaliber = "rivet"; }) != base, "[pvp-rules-digest-item] ammo caliber");
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.weapon.reset(); }) != base, "[pvp-rules-digest-item] weapon");
+    // The slots inside (inventory-i4-data declaration 4.1): their count, a name, a kind; the colour on the ground is
+    // the picture's, not the rules'.
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.container.push_back({"pack_1", "pack"}); }) != base, "[pvp-rules-digest-item-container] count");
+    CHECK_MESSAGE(item(4, [](sim::ItemDefinition& i) { i.container.back().name = "pack_9"; }) != base, "[pvp-rules-digest-item-container] a name");
+    CHECK_MESSAGE(item(4, [](sim::ItemDefinition& i) { i.container.back().kind = "pouch"; }) != base, "[pvp-rules-digest-item-container] a kind");
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.ground.color.x = 0.9F; }) == base, "[pvp-rules-digest-item] the colour is not a rule");
     // The shipped survival is these tables.
     std::string error;
     const auto movement = sim::ParseMovementRules(shippedMovement, error);
