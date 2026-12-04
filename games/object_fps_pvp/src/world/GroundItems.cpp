@@ -118,7 +118,8 @@ K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>> lying
 // target is an item on the ground is picked up by PlanPickup. Taking an item off the ground (OnGround off, its ItemIn
 // in) is one batch of commands; the stacks' counts are written at once, so a later actor in the step sees what an
 // earlier one left. An item an earlier actor took whole is not there for a later one (the commands apply after the
-// System). A weapon picked up empty-handed (ActiveItem 0) is held. When something moved to the actor, its PickupRecord
+// System). A weapon picked up empty-handed (ActiveItem 0, no change under way) is changed to, as a select of its slot
+// would (SwitchWeapons puts the default weapon away and takes it out over its draw). When something moved to the actor, its PickupRecord
 // takes the step's tick (the pickup sound's; sound-fill declaration 2.2).
 K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K::Read<Item>, K::Read<OnGround>> ground,
                             PickupHeldQuery held, PickupInQuery items, K::Query<K::Write<Stack>> stacks,
@@ -152,9 +153,11 @@ K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K:
             commands.Insert(target, ItemIn{used->actor, plan.slot});
             if (timings.Get<WeaponTiming>(target) != nullptr) timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
             if (BaseWeaponRules(*rules, item) != nullptr) {
-                // Empty-handed (the default weapon in hand, no change under way): the weapon picked up is in hand.
+                // Empty-handed (the default weapon in hand, no change under way): a change to the weapon picked up
+                // begins, as SwitchWeapons begins one -- the default weapon is put away, then the new one taken out.
                 if (auto holding = active.GetMut<ActiveItem>(used->actor); holding && holding.Read().slot == 0 && !holding.Read().Changing()) {
-                    holding.Get() = ActiveItem::Holding(plan.slot);
+                    holding->target = plan.slot;
+                    holding->since = used->tick;
                 }
             }
             taken.insert(target);

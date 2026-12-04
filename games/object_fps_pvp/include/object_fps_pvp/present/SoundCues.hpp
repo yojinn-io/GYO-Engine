@@ -70,7 +70,10 @@ struct SoundSettings final {
 
 // The sound one animation event plays, from a weapon's event sounds
 // (viewmodel.event_sounds.json, version 2): its clip (an asset id of type
-// sound), how much earlier than the event it starts, its gain and its group.
+// sound), its sync point (where in the clip the event is heard; 0 when none is
+// written: the clip's start), its gain and its group. A reload's sound starts
+// that much before its event; a shot's starts at its shot, from its sync point
+// on (SyncFrames).
 struct EventSound final {
     std::string clip;
     float syncSeconds{};
@@ -80,10 +83,13 @@ struct EventSound final {
 };
 // The sound of the event named in the event sounds' text; nullopt with error
 // when the text is not version 2, has no such event, its clip is empty, its
-// gain is not in [0, 4] or its sync negative, or it names a group the settings
-// do not have.
+// gain is not in [0, 4], its sync (optional) is negative, or it names a group
+// the settings do not have.
 [[nodiscard]] std::optional<EventSound> ParseEventSound(const std::string& text, std::string_view event,
                                                        const SoundSettings& settings, std::string& error);
+// The frames of a sound's clip before its sync point, at framesPerSecond (the
+// nearest frame): where a play that starts at its sync point begins.
+[[nodiscard]] std::uint32_t SyncFrames(const EventSound& sound, std::uint32_t framesPerSecond) noexcept;
 [[nodiscard]] const char* SoundCueName(SoundCue cue) noexcept;
 
 struct StereoGains final {

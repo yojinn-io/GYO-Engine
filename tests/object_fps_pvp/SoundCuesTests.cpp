@@ -258,6 +258,10 @@ TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a g
     CHECK(sound->syncSeconds == doctest::Approx(0.33));
     CHECK(sound->gain == doctest::Approx(0.8));
     CHECK(sound->group == *FindGroup(settings, "effects"));
+    // The sync point is optional (v8-arch-gyo2-shot-sound-sync-offset): none written is the clip's start.
+    const auto unsynced = ParseEventSound(Changed("\"sync_seconds\": 0.33, ", "", EventSoundsText()), "magazine_in", settings, error);
+    REQUIRE_MESSAGE(unsynced, error);
+    CHECK_MESSAGE(unsynced->syncSeconds == 0.0F, "[sound-sync-optional]");
     for (const auto& [what, text, event] : std::vector<std::tuple<std::string, std::string, std::string>>{
              {"version 1", Changed("\"version\": 2", "\"version\": 1", EventSoundsText()), "magazine_in"},
              {"no group", Changed("\"gain\": 0.8, \"group\": \"effects\"", "\"gain\": 0.8", EventSoundsText()), "magazine_in"},
@@ -266,12 +270,17 @@ TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a g
              {"no clip", Changed("\"object_fps_pvp.audio.gun_reload\"", "\"\"", EventSoundsText()), "magazine_in"},
              {"a gain above 4", Changed("\"gain\": 0.8", "\"gain\": 4.5", EventSoundsText()), "magazine_in"},
              {"a negative sync", Changed("\"sync_seconds\": 0.33", "\"sync_seconds\": -0.1", EventSoundsText()), "magazine_in"},
+             {"a shot's negative sync",
+              Changed("\"object_fps_pvp.audio.gun_shoot\", \"gain\"", "\"object_fps_pvp.audio.gun_shoot\", \"sync_seconds\": -0.1, \"gain\"",
+                      EventSoundsText()),
+              "shoot"},
              {"another event", EventSoundsText(), "magazine_out"}}) {
         CAPTURE(what);
         CHECK_FALSE(ParseEventSound(text, event, settings, error));
         CHECK_FALSE(error.empty());
     }
-    // The shot sound is the weapon's too (unarmed-punch declaration 4.8): the Nailer's and the AK's, as shipped.
+    // The shot sound is the weapon's too (unarmed-punch declaration 4.8): the Nailer's and the AK's, as shipped (no sync
+    // point: from the clip's start).
     for (const char* weapon : {"nailer_v2", "patchwood_ak"}) {
         CAPTURE(weapon);
         const auto shot = ParseEventSound(FileText(std::string(PVP_CONTENT_ROOT) + "/weapons/" + weapon + "/viewmodel/viewmodel.event_sounds.json"),
@@ -282,6 +291,18 @@ TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a g
         CHECK(shot->gain == doctest::Approx(1));
         CHECK(shot->group == *FindGroup(settings, "effects"));
     }
+}
+
+TEST_CASE("PvP event sounds: a sound's sync point is the frames of its clip before it, to the nearest frame") {
+    EventSound sound;
+    CHECK_MESSAGE(SyncFrames(sound, 48000) == 0U, "[sound-sync-frames] none: the clip's start");
+    sound.syncSeconds = 0.25F;
+    CHECK_MESSAGE(SyncFrames(sound, 48000) == 12000U, "[sound-sync-frames]");
+    CHECK_MESSAGE(SyncFrames(sound, 44100) == 11025U, "[sound-sync-frames] at the rate given");
+    sound.syncSeconds = 10.6F / 48000.0F; // 10.6 frames
+    CHECK_MESSAGE(SyncFrames(sound, 48000) == 11U, "[sound-sync-frames] the nearest frame");
+    sound.syncSeconds = 1e9F;
+    CHECK_MESSAGE(SyncFrames(sound, 48000) == std::numeric_limits<std::uint32_t>::max(), "[sound-sync-frames] past any clip: the largest");
 }
 
 TEST_CASE("PvP record watch: a larger tick sounds once; the first observation and an unchanged tick do not") {
@@ -342,7 +363,8 @@ TEST_CASE("PvP player sounds: put away when a change begins with a weapon in han
     CHECK(Has(watch.Observe(Holding(Ticks{300, false, 330})), SoundCue::WeaponDraw));
     // Holding nothing: nothing to put away, and what was seen stands.
     CHECK(watch.Observe(PlayerSoundState{}).none());
-    // A weapon picked up into the empty hand: in hand with ActiveItem's ticks as they were -- not a draw.
+    // In hand again with ActiveItem's ticks as they were -- not a draw. (A weapon picked up empty-handed came so until
+    // v8-arch-gyo2-unarmed-pickup-sync-seconds; now it is a change, heard as one.)
     CHECK_MESSAGE(watch.Observe(Holding(Ticks{300, false, 330})).none(), "[sound-pickup-not-draw]");
 }
 

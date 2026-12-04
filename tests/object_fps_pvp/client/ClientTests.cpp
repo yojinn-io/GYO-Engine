@@ -24,6 +24,7 @@
 #include "engine/asset/Catalog.hpp"
 #include "engine/asset/LoadContext.hpp"
 #include "engine/model/FbxLoader.hpp"
+#include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Mixer.hpp"
 #include "engine/base/Log.hpp"
 #include "engine/boot_logo/BootLogoModule.hpp"
@@ -44,6 +45,7 @@
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/threads/WorkerPool.hpp"
+#include "engine/time/MonotonicClock.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/window/Window.hpp"
 #include "engine/world_asset/WorkerPoolExecutor.hpp"
@@ -244,7 +246,8 @@ struct Setup final {
                    const std::uint32_t delayAdvances = 0, const std::function<void(PC::ClientStart&)>& adjust = {},
                    GYO::Engine::Asset::AssetExecutor* jobs = nullptr, std::shared_ptr<const PW::GameContent> content = ShippedContent(),
                    const std::size_t matchTeamRules = 0, std::shared_ptr<const PW::GameContent> matchContent = nullptr,
-                   const std::function<void(PW::WorldOptions&)>& matchOptions = {})
+                   const std::function<void(PW::WorldOptions&)>& matchOptions = {},
+                   const std::function<void(PC::PresentationContent&)>& editPresentation = {})
         : framesPerStep(perStep) {
         if (delayAdvances != 0) {
             N::MemoryLinkSettings link;
@@ -266,6 +269,7 @@ struct Setup final {
         std::string error;
         auto loaded = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
+        if (editPresentation) editPresentation(*loaded);
         this->presentation = std::make_shared<const PC::PresentationContent>(std::move(*loaded));
         auto given = std::make_shared<PC::ClientContent>();
         if (setupLoad) {
@@ -5929,6 +5933,61 @@ TEST_CASE("client: the key 2 changes to the AK in slot 2: the Match changes, the
 
 // A shot sounds its weapon's shot sound (unarmed-punch declaration 4.8): the fists have none, so a punch, the own or
 // another player's, is silent; the other player's Nailer is heard.
+// v8-arch-gyo2-shot-sound-sync-offset: a shot's sound starts at the shot from its sync point on -- the play skips the
+// frames of its clip before it (PlayRequest::clipOffset), seen at the Client's mixer as where the play starts.
+TEST_CASE("client: a shot's sound is played from its sync point on") {
+    constexpr float kSync = 0.1F; // within the shipped gun_shoot clip (0.32 s)
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), 0, nullptr, {},
+                [](PC::PresentationContent& presentation) {
+                    for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
+                        if (viewmodel.shotSound) viewmodel.shotSound->syncSeconds = kSync;
+                    }
+                });
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::World& match = GameWorld(*setup.match);
+    Capture(setup);
+    setup.Frames(120);
+    REQUIRE(PW::WieldedOf(setup.Sim(), own)->weapon == 0U); // the Nailer
+    auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
+    REQUIRE(mixer != nullptr);
+    namespace AU = GYO::Engine::Audio;
+    // Nothing renders the mixer in a test: take and play out what was sent so far (5 s).
+    std::vector<std::int16_t> drained(2U * AU::kSampleRate * 5U);
+    mixer->Render(GYO::Engine::Base::Span<std::int16_t>(drained.data(), drained.size()), GYO::Engine::Time::MonotonicClock::now());
+    const std::uint32_t shots = match.Get<PW::PlayerCombat>(own)->shots;
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+        click.state = state;
+        setup.Next().buttons.push_back(click);
+        setup.Frame();
+    }
+    setup.Frames(30);
+    REQUIRE(match.Get<PW::PlayerCombat>(own)->shots == shots + 1);
+    // One frame: the plays sent since are taken; a play whose time has passed starts at once (late) and has mixed this one
+    // frame, one not yet due waits (the schedule delay) where it will start. A playhead counts from the clip's first frame.
+    std::vector<std::int16_t> one(2U);
+    mixer->Render(GYO::Engine::Base::Span<std::int16_t>(one.data(), one.size()), GYO::Engine::Time::MonotonicClock::now());
+    // A handle is the submitter's index plus one in the top 7 bits and its sequence below (Mixer.hpp, SoundHandle).
+    std::vector<AU::Playhead> heads;
+    const std::uint64_t submitted = mixer->Stats().submitted;
+    for (std::uint64_t submitter = 1; submitter <= 64; ++submitter) {
+        for (std::uint64_t sequence = 1; sequence <= submitted; ++sequence) {
+            const AU::Playhead head = mixer->PlayheadOf(AU::SoundHandle{(submitter << 57) | sequence});
+            if (head.status != AU::Playhead::Status::NotPlaying) heads.push_back(head);
+        }
+    }
+    const std::uint32_t expected = static_cast<std::uint32_t>(std::lround(kSync * AU::kSampleRate));
+    const bool fromSync = std::any_of(heads.begin(), heads.end(), [&](const AU::Playhead& head) {
+        return head.status == AU::Playhead::Status::Scheduled ? head.clipFrame == expected : head.clipFrame == expected + 1U;
+    });
+    CAPTURE(heads.size());
+    CHECK_MESSAGE(fromSync, "[pvp-shot-sound-sync] a play starts " << expected << " frames into its clip");
+}
+
 TEST_CASE("client: a punch is silent, the own and the other player's; the other player's Nailer shot is heard") {
     Setup setup;
     setup.Shown();
