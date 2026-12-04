@@ -17,6 +17,7 @@
 #include "object_fps_pvp/sim/CharacterStats.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
@@ -77,6 +78,8 @@ struct CharacterRig final {
     std::string bodyAssetId;
     // The body it plays with (character.json's body): collision, shots, the camera, and the model's scale.
     sim::BodySize bodySize;
+    // What its legs can do (character.json's movement): the speeds and the jump, under the world's gravity.
+    sim::MovementAbility movementAbility;
     // Its base values (character.json's health) and its equipment slots, in order (character.json's equipment_slots).
     sim::CharacterStats stats;
     std::vector<sim::EquipmentSlot> equipmentSlots;
@@ -97,8 +100,8 @@ struct CharacterRig final {
 };
 
 // Reads the character under root (the game's asset directory), with a set for each of the weapons (the weapon table,
-// read: sim::ParseWeapon). nullopt with error naming the file and what was wrong (character.json not of version 3, its
-// body not read (sim::ParseBodySize), its equipment slots not an array of objects with a name and a kind of 1 to 32
+// read: sim::ParseWeapon). nullopt with error naming the file and what was wrong (character.json not of version 4, its
+// body not read (sim::ParseBodySize), its movement not read (sim::ParseMovementAbility), its equipment slots not an array of objects with a name and a kind of 1 to 32
 // bytes, two slots of one name, its health's maximum_hp not a whole number of milli-points from 1 to 2^32 - 1, a
 // part's permille (head, body, leg) not a whole number from 0 to 2^32 - 1; the animation set not read
 // (sim::ParseAnimationSet), a role it does not know, a role but shoot and reload missing; a weapon's table giving a

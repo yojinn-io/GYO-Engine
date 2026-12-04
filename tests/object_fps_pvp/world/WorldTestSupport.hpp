@@ -565,9 +565,20 @@ struct ContentFolder {
     // characters/player/character.json with its body (and version) replaced.
     void Character(const std::string& version, const std::string& body) const {
         std::string text = ReadText(root / "characters" / "player" / "character.json");
-        text.replace(text.find("\"version\": 3"), std::string("\"version\": 3").size(), "\"version\": " + version);
+        const std::size_t key = text.find("\"version\": ");
+        REQUIRE(key != std::string::npos);
+        const std::size_t number = key + std::string("\"version\": ").size();
+        text.replace(number, text.find(',', number) - number, version);
         const std::size_t at = text.find("\"body\":");
         text.replace(at, text.find('}', at) + 1 - at, "\"body\": " + body);
+        Write("characters/player/character.json", text);
+    }
+    // characters/player/character.json with its movement replaced (the text of the member's value).
+    void CharacterMovement(const std::string& movement) const {
+        std::string text = ReadText(root / "characters" / "player" / "character.json");
+        const std::size_t at = text.find("\"movement\":");
+        REQUIRE(at != std::string::npos);
+        text.replace(at, text.find('}', at) + 1 - at, "\"movement\": " + movement);
         Write("characters/player/character.json", text);
     }
 };

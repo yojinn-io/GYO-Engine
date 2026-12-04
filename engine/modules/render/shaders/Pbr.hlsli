@@ -2,9 +2,15 @@
 #define GYO_RENDER_PBR_INCLUDED
 // The PBR lighting of StandardMaterial (render-pipeline declaration 19.3 point 4; Design Invariant RD-18): Bevy's, the
 // functions of bevy_pbr/src/render/pbr_lighting.wesl, pbr_functions.wesl and pbr_ambient.wesl at 6a911653f, with the
-// parts StandardMaterial has (no clearcoat, anisotropy, transmission, light radius, shadows, lightmaps). The C++ side
-// is the tests' reference (tests/common/render/PbrReference.hpp, the same formulas; Design Invariant RD-4). It reads
-// the view's lights (Lighting.hlsli): a shader includes that first.
+// parts StandardMaterial has (no clearcoat, anisotropy, transmission, light radius, lightmaps). The C++ side is the
+// tests' reference (tests/common/render/PbrReference.hpp, the same formulas; Design Invariant RD-4). It reads the
+// view's lights (Lighting.hlsli): a shader includes that first. Its light is shadowed, occluded and lit by the
+// environment as the flags a shader defines before it includes this say (C declaration 2.3 point 7; Shadows.hlsli):
+// GYO_VIEW_SHADOWS (the view's shadows), GYO_VIEW_AMBIENT_OCCLUSION, GYO_VIEW_ENVIRONMENT; each reads those of the
+// view's textures (ViewTextures.hlsli), and the shader sets the surface's shadow inputs (PbrSurface) after PbrSurfaceOf.
+
+#include "ViewTextures.hlsli"
+#include "Shadows.hlsli"
 
 static const float kPbrPi = 3.14159265358979323846f;
 // No real material reflects less than 2% at normal incidence: F0 below it fades the Fresnel term (and the ambient
@@ -97,6 +103,11 @@ struct PbrSurface
     float3 diffuseColor;
     float3 F0;
     float2 Fab;
+    // With the view's textures: the normal the shadows are offset along (the mesh's, before a normal map: Bevy's
+    // world_normal), whether the shadows fall on it, and its pixel on the view's target.
+    float3 shadowNormal;
+    bool receivesShadows;
+    float2 pixel;
 };
 
 // pbr_functions.wesl:267-287: the surface's colours from its base colour, metallic and reflectance.
@@ -114,6 +125,9 @@ PbrSurface PbrSurfaceOf(float3 position, float3 N, float3 V, float3 baseColor, f
     const float3 dielectric = 0.16f * reflectance * reflectance * float3(1.0f, 1.0f, 1.0f);
     s.F0 = lerp(dielectric, baseColor, metallic);
     s.Fab = PbrFAb(perceptualRoughness, s.NdotV);
+    s.shadowNormal = N;
+    s.receivesShadows = true;
+    s.pixel = float2(0.0f, 0.0f);
     return s;
 }
 
@@ -153,8 +167,17 @@ float3 PbrLight(PbrSurface s, float occlusion)
     float3 light = float3(0.0f, 0.0f, 0.0f);
     for (uint i = 0; i < view.counts.x; ++i)
     {
-        light += PbrFromDirection(s, view.directional[i].towardLight.xyz) * view.directional[i].colour.rgb;
+        float shadow = 1.0f;
+#ifdef GYO_VIEW_SHADOWS
+        // Only the direct light is shadowed (Bevy's, pbr_functions.wesl's apply_pbr_lighting).
+        if (s.receivesShadows)
+        {
+            shadow = DirectionalShadow(view, i, s.position, s.shadowNormal);
+        }
+#endif
+        light += PbrFromDirection(s, view.directional[i].towardLight.xyz) * view.directional[i].colour.rgb * shadow;
     }
+    float3 pointLight = float3(0.0f, 0.0f, 0.0f);
     for (uint j = 0; j < view.counts.y; ++j)
     {
         const GpuPointLight p = pointLights[j];
@@ -169,8 +192,16 @@ float3 PbrLight(PbrSurface s, float occlusion)
         const float attenuation = PbrDistanceAttenuation(distanceSquare, p.positionInverseSquareRange.w);
         // pbr_lighting.wesl:816-820: the cone (a point light's scale 0, offset 1: 1).
         const float cone = saturate(dot(-p.spotDirectionScale.xyz, L) * p.spotDirectionScale.w + p.spotOffset.x);
-        light += PbrFromDirection(s, L) * p.colour.rgb * (attenuation * cone * cone);
+        pointLight += PbrFromDirection(s, L) * p.colour.rgb * (attenuation * cone * cone);
     }
-    return light + PbrAmbient(s, view.ambient.rgb, occlusion);
+    light += pointLight;
+#ifdef GYO_VIEW_AMBIENT_OCCLUSION
+    occlusion *= ViewAmbientOcclusion(s.pixel);
+#endif
+    light += PbrAmbient(s, view.ambient.rgb, occlusion);
+#ifdef GYO_VIEW_ENVIRONMENT
+    light += ViewEnvironmentDiffuse(s.N) * s.diffuseColor + ViewEnvironmentSpecular(reflect(-s.V, s.N)) * PbrEnvBrdfApprox(s.F0, s.Fab);
+#endif
+    return light;
 }
 #endif
