@@ -16,7 +16,7 @@
 
 | 批 | 狀態 | 備註 |
 |---|---|---|
-| 宣告 | 寫完，交主會話給使用者核准 | Q1＝A 已定（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`）；Q2～Q4、敵對式檢查待定（第 11 節） |
+| 宣告 | 寫完，交主會話給使用者核准 | Q1＝A、Q2＝A 已定（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`）；Q3、Q4、敵對式檢查待定（第 11 節） |
 | T0～T5 | 未開始（等動工前核准） | — |
 
 ---
@@ -121,7 +121,7 @@
 5. **工具怎麼組**：每個工具的 `main` 建自己的 `Product`：文件 World（`input`、`window`、`sdl_window`、`world_imgui`、工具自己的 System），渲染 World（`extractFrom` 文件 World；`render_world`、`imgui_render`、`sdl_gpu`，要 3D 預覽的再加 `camera_render`、`mesh_render`），要聲音的加 `sdl_audio`。和遊戲的 Client 同形（`games/object_fps_pvp/src/client/ClientWorld.cpp:2957-3036`）。
 6. **3D 預覽**（卡片判，L-2）：地圖、模型的預覽是**整個視窗畫場景、ImGui 面板疊在上面**（Goxel、Blender 的做法），場景走 `camera_render`＋`mesh_render`，ImGui 是 Overlay。不用 render target、不讀回。畫進某個 ImGui 子視窗的預覽（`ImGui::Image` 引用 render target 的 `TextureId`，§3b 的形）留給真的需要的工具（ui_editor 的畫布若要，在 T4 加）。
 7. **共用的工具程式**（卡片判，L-3）：T0 不建 `tools/common`。四個工具各自組 `Product`（約一百行）；第二個工具開始若有實際重複（例：catalog 登記政策、最近開過的檔），在那一批抽成 `tools/tool_common/` 函式庫（刪掉一個工具不影響其他，AGENTS §1.8）。
-8. **檔案對話框**：Q2。
+8. **檔案對話框**：Q2＝A（使用者 12-04 定）——Engine 的 `window` 加請求資料＋結果 `Message`，`sdl_window` 用 SDL3 的對話框 API 實作（系統原生對話框）。
 
 ### 4.3 和 Bevy 的接合點與膠水
 
@@ -213,7 +213,7 @@ v8-arch-gyo2-tools-port
 
 | 批 | 代號 | 上段／下段 | 依賴 | 估時 | 純粹 Code Review |
 |---|---|---|---|---|---|
-| T0 | `v8-arch-gyo2-tools-imgui` | **上段**：新的 Plugin 列、`window` 的公開介面（若 Q2＝A） | — | 14～20 h | Fable／high |
+| T0 | `v8-arch-gyo2-tools-imgui` | **上段**：新的 Plugin 列、`window` 的公開介面（Q2＝A） | — | 14～20 h | Fable／high |
 | T1 | `v8-arch-gyo2-tools-audio` | **上段**：寫 catalog（資料形式，Q4） | T0（CLI 部分不依賴 T0，可先做） | 8～12 h | Fable／high |
 | T2 | `v8-arch-gyo2-tools-map` | 下段（格式不變；只搬編輯核心與 GUI） | T0 | 18～26 h | Fable／high |
 | T3 | `v8-arch-gyo2-tools-model` | **上段**：寫 `gyo.anim_events`／`gyo.event_sounds`、catalog | T0 | 14～20 h | Fable／high |
@@ -241,7 +241,7 @@ v8-arch-gyo2-tools-port
 | T0-d 繪製：一個畫面變成一個 `Pass2D`；頂點、32 位元索引、每個命令的 `Draw2D`（裁切框、`indexOffset`、`vertexOffset`、貼圖）和 ImGui 的 draw data 一一對應；`view`＝邏輯大小 | 渲染 World `extractFrom` 文件 World，跑一輪，比 `RenderCommands` 與 draw data | `tools-imgui-clip-dropped`、`tools-imgui-vtx-offset-zero`、`tools-imgui-view-physical` |
 | T0-e 貼圖：圖集第一次建、局部更新、刪掉都變成 `RenderTextures` 的操作；ImGui 的貼圖 id 對到 `TextureId` | 同上，看 `RenderTextures::Pending()`；換字型大小後看到更新 | `tools-imgui-update-as-create`、`tools-imgui-destroy-kept` |
 | T0-f 繪製那半不碰 ImGui 的 context | 設計審查（不加守衛，記憶 `no-guards-against-misuse`） | — |
-| T0-g 檔案對話框（若 Q2＝A）：請求→結果的 `Message`；取消、多選、篩選 | `window` 的資料測試；SDL 那段只在實機看（L2） | `tools-dialog-cancel-as-pick` |
+| T0-g 檔案對話框（Q2＝A）：請求→結果的 `Message`；取消、多選、篩選 | `window` 的資料測試；SDL 那段只在實機看（L2） | `tools-dialog-cancel-as-pick` |
 
 ### 7.2 T1～T5
 
@@ -272,7 +272,7 @@ v8-arch-gyo2-tools-port
 | 渲染 C（#417）C1 | `RenderTextures`、`RenderCommands` 的基盤（批次表〈機制層總覽〉：C1 先落） | T0 只**用**這兩個、不改形狀（32 位元索引就是為了不改）。T0 開工前 fetch＋merge gyo2；C1 先合併就照它的形 |
 | 渲染 E0、F1（#418、#419） | 材質 shader、`ImageData` 的格式 | T0 的圖集用 RGBA8 的 `RenderTextures::Create`，不經 `ImageData`；開工時再查 |
 | 存檔 #404、I4 #413、音效 #427、移動屬性 #425、過場 #416、空手揮拳 #397 | 遊戲層 | 沒有同檔。T3 讀遊戲的 `ClientWorld.cpp` 只為了寫對齊測試的 fixture，不改它 |
-| `sdl_window`（Q2＝A 時要加檔案對話框） | `plugins/sdl_window` | 開工時查有沒有別卡在改；有就先列出來 |
+| `sdl_window`（Q2＝A，要加檔案對話框） | `plugins/sdl_window` | 開工時查有沒有別卡在改；有就先列出來 |
 
 ---
 
@@ -306,7 +306,11 @@ v8-arch-gyo2-tools-port
 | B map → audio → model → ui（主會話原提案） | T0 後先有地圖編輯器 | 地圖編輯器最大（18～26 h）；但 Goxel＋`import-gox` 已能出圖，先做它的邊際收益較小，除非要在 gyo2 的方塊盤（形狀、朝向）上直接畫 |
 | C T0 後 T1～T4 同時開四張卡 | 一週內四個都有 | 最快，但同時要使用者核准四個合併、審四份；T4 還要先寫子批宣告 |
 
-### Q2　檔案對話框怎麼做？
+### Q2　檔案對話框怎麼做？——**已定：A**
+
+**決定**（2026-12-04）：使用者選 A（作業系統原生對話框）。原話「照建議」（回答 side chat 問的 Q2）。比過的：B 工具自己用 ImGui 畫檔案瀏覽器；C 不做對話框，路徑從命令列、文字框或拖放進來。理由（side chat 轉述）：三平台都是系統原生對話框，遊戲之後也能用；和剪貼簿、輸入法同一種做法；SDL 宣告 P10 已定「工具那批加」；Godot 也放平台層。記錄在 gyo2 HANDOFF `v8-arch-gyo2-tools-port-q2-native-dialog`（`8425eb23a`）。這不是整份宣告的動工前核准。
+
+以下是當時交使用者的選項，原樣保留。
 
 | 選項 | 做法 | 取捨 |
 |---|---|---|
