@@ -34,25 +34,22 @@ void HashValue(K::Hasher&, const InteractionFocus&) {}
 
 namespace {
 
-// Sim (or Solo) World, Main/Update: what the own living player's view would use, by the Match's rule; none when the
-// mode has no interaction.
+// Sim (or Solo) World, Main/Update: what the own living player's view would use, by the Match's rule.
 K::SystemResult FocusInteraction(PW::Colliders colliders, K::Query<K::Read<PW::Interactable>> targets, PW::Reaches reaches, K::Res<PW::GameRules> rules,
-                                 K::Res<PW::InteractionRules> reach, K::Res<PW::LocalUser> user,
+                                 K::Res<PW::LocalUser> user,
                                  K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
                                  K::ResMut<InteractionFocus> focus) {
     std::optional<K::EntityId> found;
-    if (reach.Present()) {
-        std::optional<PW::PlayerBody> own;
-        players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat) {
-            if (owner.userId == user->userId && combat.life == sim::LifeState::Alive) own = body;
-        });
-        if (own) {
-            auto target = PW::FindInteraction(colliders, targets, reaches, *rules, *own, reach->reach);
-            if (!target) {
-                return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: the focus's ray failed: " + target.error().message));
-            }
-            found = *target;
+    std::optional<PW::PlayerBody> own;
+    players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat) {
+        if (owner.userId == user->userId && combat.life == sim::LifeState::Alive) own = body;
+    });
+    if (own) {
+        auto target = PW::FindInteraction(colliders, targets, reaches, *rules, *own);
+        if (!target) {
+            return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: the focus's ray failed: " + target.error().message));
         }
+        found = *target;
     }
     if (focus.Read().target != found) focus->target = found;
     return {};

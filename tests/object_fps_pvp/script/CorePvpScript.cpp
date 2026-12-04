@@ -4,7 +4,7 @@
 // the A/B of the mode configuration (mode-config declaration, section 5) compares the output of the build before a
 // change with the one after it, on one machine (the digest holds floats: it is not compared across machines).
 //
-//   gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak] [--mode <id>]
+//   gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak] [--team-rules <id>] [--arena <id>]
 //
 // Each frame also prints, per World, a "rest" line (the authority digest without PlayerInput's term) and an "input"
 // line per player (PlayerInput's fields): the A/B of a change of PlayerInput's form compares those instead of the
@@ -17,7 +17,11 @@
 // Nailer in its primary slot (12 rounds) and four stacks of 60 nails in its pockets (Carried); a "reserve" line says
 // the rounds it carries (each stack's count, then the sum), which the A/B checks against the rounds loaded.
 //
-// --mode: every World plays that installed mode (default: the first, core_pvp).
+// --team-rules: the Match and the Client play that installed team rule (default: the first, survival); the Local World plays
+// the single player's (the solo team rule: it is not chosen).
+//
+// --arena: every World plays that installed arena (default: the first). The A/B of map-is-map compares an arena
+// without a scene, and the training arena under the rules that placed its scene before (map-is-map declaration 6.2).
 //
 // --carry-ak: every player also carries the AK in its secondary slot and never changes to it (weapon-switch declaration
 // section 6: the results are the same as without it).
@@ -72,10 +76,17 @@
 
 namespace {
 
-// --mode: the installed mode every World plays (an index into the shipped content's modes; 0: the first).
-std::size_t& ScriptMode() {
-    static std::size_t mode = 0;
-    return mode;
+// --team-rules: the installed team rule the Match and the Client play (an index into the shipped content's teamRules; 0: the
+// first).
+std::size_t& ScriptTeamRules() {
+    static std::size_t teamRules = 0;
+    return teamRules;
+}
+
+// --arena: the installed arena every World plays (an index into the shipped content's arenas; 0: the first).
+std::size_t& ScriptArena() {
+    static std::size_t arena = 0;
+    return arena;
 }
 
 namespace K = GYO::Kernel;
@@ -416,7 +427,7 @@ struct Lone {
         net.admission = PW::SeatAdmission(seats);
         description.options.Set(net);
         ReadShippedMaps(description);
-        description.worlds.push_back(Stepped(PW::MatchWorld({.content = std::move(content), .arena = 0, .mode = ScriptMode(), .seats = seats})));
+        description.worlds.push_back(Stepped(PW::MatchWorld({.content = std::move(content), .arena = ScriptArena(), .teamRules = ScriptTeamRules(), .seats = seats})));
         product = Build(std::move(description));
         Run(1);
     }
@@ -528,7 +539,7 @@ void PlayLone(Coverage& coverage) {
 
 void PlayFall(Coverage& coverage) {
     auto content = std::make_shared<PW::GameContent>(*Shipped());
-    content->arenas.front().floor = std::nullopt;
+    content->arenas[ScriptArena()].floor = std::nullopt;
     {
         Lone lone("fall", content);
         auto built = P::BoxSet::Build(std::vector<Math::Aabb>{{{100.0F, 0.0F, 100.0F}, {101.0F, 1.0F, 101.0F}}});
@@ -612,7 +623,7 @@ struct Net {
             description.options.Set(net);
             ReadShippedMaps(description);
             description.worlds.push_back(Stepped(
-                PW::MatchWorld({.content = Shipped(), .arena = 0, .mode = ScriptMode(), .seats = seats, .expectUsers = {1, 2}, .carried = CarryLoadout({1, 2})})));
+                PW::MatchWorld({.content = Shipped(), .arena = ScriptArena(), .teamRules = ScriptTeamRules(), .seats = seats, .expectUsers = {1, 2}, .carried = CarryLoadout({1, 2})})));
             match = Build(std::move(description));
         }
         for (int i = 0; i < 2; ++i) {
@@ -625,7 +636,7 @@ struct Net {
             net.clock = reader;
             description.options.Set(net);
             ReadShippedMaps(description);
-            O::WorldDescription world = Stepped(PW::ClientWorld({.content = Shipped(), .arena = 0, .mode = ScriptMode(), .localUser = user}));
+            O::WorldDescription world = Stepped(PW::ClientWorld({.content = Shipped(), .arena = ScriptArena(), .teamRules = ScriptTeamRules(), .localUser = user}));
             world.prepare.push_back([target = N::NetConnectTarget{N::MemoryLink::EndpointA(), user, {}}](K::World& w)
                                         -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
                 w.SetResource(target);
@@ -729,7 +740,7 @@ void PlayLocal(Coverage& coverage, const bool report) {
     O::ProductDescription description;
     description.name = "pvp-solo";
     ReadShippedMaps(description);
-    description.worlds.push_back(Stepped(PW::LocalWorld({.content = Shipped(), .arena = 0, .mode = ScriptMode(), .localUser = 9, .spawn = 1, .carried = CarryLoadout({9})})));
+    description.worlds.push_back(Stepped(PW::LocalWorld({.content = Shipped(), .arena = ScriptArena(), .localUser = 9, .spawn = 1, .carried = CarryLoadout({9})})));
     auto product = Build(std::move(description));
     K::World& world = GameWorld(*product);
     if (report) {
@@ -767,17 +778,24 @@ int main(const int argc, char** argv) {
             report = true;
         } else if (arg == "--check") {
             check = true;
-        } else if (arg == "--mode" && i + 1 < argc) {
-            const auto found = Shipped()->FindMode(argv[++i]);
+        } else if (arg == "--team-rules" && i + 1 < argc) {
+            const auto found = Shipped()->FindTeamRules(argv[++i]);
             if (!found) {
-                std::cerr << "no installed mode " << argv[i] << "\n";
+                std::cerr << "no installed team rule " << argv[i] << "\n";
                 return 2;
             }
-            ScriptMode() = *found;
+            ScriptTeamRules() = *found;
+        } else if (arg == "--arena" && i + 1 < argc) {
+            const auto found = Shipped()->FindArena(argv[++i]);
+            if (!found) {
+                std::cerr << "no installed arena " << argv[i] << "\n";
+                return 2;
+            }
+            ScriptArena() = *found;
         } else if (arg == "--carry-ak") {
             CarryAk() = true;
         } else {
-            std::cerr << "usage: gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak] [--mode <id>]\n";
+            std::cerr << "usage: gyo_object_fps_pvp_core_script [--report] [--check] [--carry-ak] [--team-rules <id>] [--arena <id>]\n";
             return 2;
         }
     }

@@ -78,6 +78,10 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
 
 void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) { HashValue(h, v.respawnSeconds); }
 
+void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v) { HashValue(h, v.reach); }
+
+void HashValue(GYO::Kernel::Hasher& h, const GroundItemRules& v) { HashValue(h, v.reach); }
+
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v) {
     HashValue(h, v.maximumHp);
     HashValue(h, v.headPermille);

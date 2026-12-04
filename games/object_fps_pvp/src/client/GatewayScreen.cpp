@@ -34,44 +34,27 @@ std::string GatewayErrorText(const GatewayResult& result, const std::string& gat
     if (code == "not_owner") return "開始できるのは部屋主だけです";
     if (code == "not_all_ready") return "全員の準備がまだです";
     if (code == "no_match_available" || code == "allocation_failed") return "対戦を始められませんでした。もう一度開始してください";
-    if (code == "unknown_map" || code == "unknown_mode") return "Gateway がこのマップかモードを知りません";
+    if (code == "unknown_map" || code == "unknown_team_rules") return "Gateway がこのマップかルールを知りません";
     if (code.empty()) return "Gateway が答えられませんでした（HTTP " + std::to_string(result.status) + "）" + (result.detail.empty() ? "" : ": " + result.detail);
     return "Gateway: " + code + (result.detail.empty() ? "" : "（" + result.detail + "）");
 }
 
-std::string ModeText(const std::vector<ModeChoice>& modes, const std::string_view mode) {
-    for (const ModeChoice& choice : modes) {
-        if (choice.id == mode) return choice.name;
+std::string TeamRulesText(const std::vector<TeamRulesChoice>& choices, const std::string_view id) {
+    for (const TeamRulesChoice& choice : choices) {
+        if (choice.id == id) return choice.name;
     }
-    return std::string(mode);
+    return std::string(id);
 }
 
-namespace {
-
-const ExpeditionChoice* FindChoice(const std::vector<ModeChoice>& modes, const std::string_view mode, const std::string_view expedition) {
-    for (const ModeChoice& choice : modes) {
-        if (choice.id != mode) continue;
-        for (const ExpeditionChoice& offered : choice.expeditions) {
-            if (offered.id == expedition) return &offered;
-        }
-    }
-    return nullptr;
+std::string ExpeditionName(const std::vector<ExpeditionChoice>& expeditions, const std::string_view expedition) {
+    return ChoiceOf(expeditions, expedition).name;
 }
 
-} // namespace
-
-std::string ExpeditionName(const std::vector<ModeChoice>& modes, const std::string_view expedition) {
-    for (const ModeChoice& choice : modes) {
-        for (const ExpeditionChoice& offered : choice.expeditions) {
-            if (offered.id == expedition) return offered.name;
-        }
+ExpeditionChoice ChoiceOf(const std::vector<ExpeditionChoice>& expeditions, const std::string_view expedition) {
+    for (const ExpeditionChoice& choice : expeditions) {
+        if (choice.id == expedition) return choice;
     }
-    return std::string(expedition);
-}
-
-ExpeditionChoice ChoiceOf(const std::vector<ModeChoice>& modes, const std::string_view mode, const std::string_view expedition) {
-    if (const ExpeditionChoice* offered = FindChoice(modes, mode, expedition)) return *offered;
-    return ExpeditionChoice{std::string(expedition), std::string(expedition), {}, std::string(mode)};
+    return ExpeditionChoice{std::string(expedition), std::string(expedition), {}};
 }
 
 std::string PlayerLabel(const std::uint64_t userId, const std::string_view name) {

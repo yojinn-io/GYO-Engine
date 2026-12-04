@@ -206,3 +206,52 @@ Owner：「任務卡」第三人稱持握批（GYO2 重建主會話開出，HAND
   - 本線在兩邊都改的檔案（`PvpWorld.cpp`、`ClientWorld.cpp`）裡的 5 條：`pvp-tp-judge-own-set`、`pvp-tp-judge-no-change`、`pvp-tp-client-pose-no-change`、`pvp-tp-client-pose-own-set`、`pvp-tp-holding-off-by-one`。
   - #421 在同樣兩個檔案裡的 4 條：`pvp-exp-room-leg-own-mode`、`pvp-exp-offers-ignores-plays`、`pvp-exp-mode-unoffered`、`pvp-exp-mode-skipped`。
   - #421 由 `ClientTests.cpp`（兩邊都改）殺的 8 條：`pvp-exp-solo-*` 4 條、`pvp-exp-lobby-*` 2 條、`pvp-exp-room-name-not-shown`、`pvp-exp-room-map-is-expedition`。
+
+## 純粹再審（`a5db9c14a`）的處置
+
+報告：主 checkout `build/evidence/v8-arch-gyo2-tp-holding/pure-code-review-a5db9c14a.md`（Fable／high，只給 git 範圍）。0 blocker、5 should、5 nit。主會話的指示：逐條判斷修或不修、寫理由；S2 若要改資料形狀，屬於「持握類型」那一類，先回報、不自己做。
+
+| 條目 | 處置 | 理由 |
+|---|---|---|
+| S1 `holding` 的前置條件兩處不一致 | 改 | `RoleClip` 與新的 `SetShotSeconds` 都用 `GYO_ASSERT(holding < size)`（先例：`BuildWorld` 的索引）。`ResolveActions` 的 `empty()` 分支拿掉：產品一定會填 `setShotSeconds`，空表只有測試會走到。`AnimationTests` 的 `Rules()` 改成給三組，「沒有組用 presentation 的」那段拿掉 |
+| S2 `setShotSeconds` 與 `sets` 是平行陣列 | 不改，移到 `v8-arch-gyo2-hold-type` | 替代做法（每組一個 struct，或由呼叫者傳入開槍跨度、sim 不知道組的序號）會改宣告第 3.1、3.2 節的資料形狀，和使用者 12-04 第 2 題（具名持握、組攤平成 role 描述表）是同一件事。已回報主會話 |
+| S3 Client 測試抄了一份姿勢流程 | 改 | 產品抽出 `character::PoseBody(rig, locomotion, input, modelSpace)`，`JudgeShots` 與 `PoseCharacters` 都呼叫它。測試的 `ShapesOf`、`InHand`、`HeldPoseOf`、`HeadOf` 搬到 `WorldTestSupport.hpp` 共用；`ShapesOf` 用 `FinalWeaponRules` 與 `HeldChangeOf`，和兩端相同 |
+| S4 刪掉的測試涵蓋的狀態轉移沒人接手 | 改 | 照審查的第二個替代做法，把 `SwitchTests` 的各階段比對放回來（輸入驅動、收槍前／收槍中／拔槍中／拔完、收完時從射釘槍的組換成 AK 的組），用共用的 `HeldPoseOf`。原本想在每個階段順便比兩端的頭，但 world 測試的 Client 沒有 `PlayerMotion`（Client 的 locomotion 在呈現層），所以頭只在 ClientTests 比 |
+| S5 寫死的數字、單位混用 | 改 | 每秒的步數由 `kStep` 算（`kPerSecond`）；門檻有名字（`kSame` 1 mm、`kOtherSet` 5 mm、`kLowered` 3 mm）並寫依據；迴圈以 Match 的 tick 為單位（`watch(until)`）；拿掉「往未來多看 2 tick」，改成在 0～1 秒裡找一個對所有幀都成立的落後量，每幀只比落後量前後各一步的線段 |
+| N1 `lowest` 名不副實 | 改 | 改叫 `lowered` |
+| N2 找不到頭時回傳零向量 | 改 | `HeadOf` 找不到就 `FAIL` |
+| N3 include 的順序 | 改 | `<limits>` 放回字母順序 |
+| N4 `LoadCharacterRig` 參數順序 | 改 | 改成 `(root, weapons, error)`，`error` 放最後，和 `ParseAnimationSet` 等同組 |
+| N5 同一個查詢兩條路 | 改 | `clipFor`（一定有）與 `clipIfAny`（可為空）兩個具名 lambda |
+
+S2 以外的處置都不改資料格式、wire、規則。
+
+### 測試的兩個坑
+
+- doctest 的 `INFO` 是延遲求值。`INFO` 裡呼叫了內含 `REQUIRE` 的 `ShapesOf`；`REQUIRE` 失敗、doctest 印 context 時再呼叫一次，又失敗，在 reporter 的 mutex 上死鎖（world 測試 900 s 逾時；`sample` 看到 `log_contexts → stringify → ShapesOf → log_assert → mutex`）。改成先算成變數再 `INFO`，兩個新測試都改了。
+- Client 測試原本 `REQUIRE(TickOf(match) > 2 * kPerSecond)`，實際只有 127（> 128 不成立）。改成先走到「落後量最多一秒時前後還有一步」為止。
+
+### 驗證（Mac，`merge gyo2` 之後）
+
+- 新的 Client 測試：落後量 3 步，每幀最差 0.33 mm（< 1 mm）；站著時離武器的組 0.0007 mm、離角色自己的組 186 mm；拔槍途中頭往下 21 mm；拔完回到原位。
+- 測試：logic 98／98、world 148／148、client 90／90。log 在主 checkout `build/evidence/gyo2-tp-holding/merge-gyo2-1204-{logic,world,client}.log`。
+- 突變：見下一節。
+
+## 合併 #422（gyo2 `030951fd`）
+
+- 一般 merge（不 rebase）。衝突 4 檔：
+  - `PvpWorld.cpp`：讀內容那一行，名字照本線的 `LoadItems`（武器已在角色之前讀），註解照 #422 的「kinds」。
+  - `tests/object_fps_pvp/CMakeLists.txt`：#422 的清單（`RuleLayerTests`、`ContentTests`，沒有 `ModeTests`、`GameplaySetTests`）加本線的 `HoldingTests`。
+  - `ModeTests.cpp`：#422 刪了，角色摘要的案例搬到 `ContentTests.cpp`。本線在這個案例加的三條（組的片段、組的數目、組的開槍跨度）跟著搬過去，標題加「the sets」。
+  - `PickupTests.cpp`：本線的 `[tp-pickup-set]` 案例改用 `Survival()` 與 `MatchTables`；#422 改名的 Local World 案例照 #422。
+- 自動合併但要跟著改的：`SwitchTests.cpp` 本線三個案例的 `kModes`（core_pvp、sandbox 兩輪）改成只跑出貨的 `survival`，和 #422 對其他案例的做法相同。
+- `mutations.json` 自動合併。三方逐條比對（base 540、本線 559、gyo2 540）和結果一致，沒有兩邊都改的條目；559 條，每條的 `find` 在檔案裡剛好一處。
+- A/B（宣告第 6 節，主 checkout `build/evidence/gyo2-tp-holding/ab/rereview-1204/`）：
+  - base `7ee818e1` 的 sandbox（arena 0 ＝ `pvp_training_v1`）和現在的 `--team-rules survival --arena pvp_training_v1`：結果行逐位元相同（23173 行）。`report` 行的差異是 #422 的（protocol hash、`MatchInfo` v7、`PickUpItems` 在資料集清單的位置）。
+  - base 的 core_pvp 也是 arena 0（訓練圖）。#422 照使用者的決定讓訓練圖上也有門、靶子與擺放點（`[pvp-map-is-map]`），所以 core_pvp＠訓練圖在 #422 之後沒有對應的設定，這份不比。
+- 相關突變（D184，`mutations-rereview-1204.log`）：75／75 killed。挑法：
+  - `pvp-tp-*` 全部 20 條（再審改了 `PlayerAnimation.cpp`、`CharacterRig.cpp`、`PvpWorld.cpp`、`ClientWorld.cpp` 與殺它們的測試）。
+  - #422 新加或改過、`find` 在兩邊都改的原始檔（`PvpWorld.cpp`、`ClientWorld.cpp`、`ContentHash.cpp`、`PvpWorld.hpp`）的條目。
+  - #422 新加或改過、由兩邊都改的測試檔（`ClientTests`、`PickupTests`、`SwitchTests`、`WorldTests`、`ContentTests`）殺的條目。
+  - `cases` 指到本線搬動或改寫的案例（角色摘要、撿起換組、Match 判命中、姿勢）的條目。
+- PR 線合併前的完整重跑仍等 Linux。
