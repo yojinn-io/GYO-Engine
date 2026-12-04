@@ -85,6 +85,12 @@ Owner：「任務卡」音效補齊（主會話 2026-12-04 開）。分支 `clau
 
 本機 `ctest -R object_fps_pvp -L cpu -j6`：10/10（logic 103 案、world 143 案）。
 
+## 跟上 gyo2（#410）與 L1
+
+- `b2376a114`：fetch＋一般 merge `origin/gyo2`（含 #410，`51a04c14`）。衝突只有 `tests/object_fps_pvp/CMakeLists.txt` 的 world 測試清單（`HoldingTests.cpp` 與 `DryFireTests.cpp` 兩個都留）；`PvpWorld.cpp`、`ClientWorld.cpp`、catalog、mutations 都自動合併。合併後所有突變的 `find` 仍然只出現一次。
+- 相關突變：這張卡的 31 個，加上 #410 新增或改過的 21 個，52/52 killed（`mutations-after-merge-410.txt`）。本機 ctest 10/10。
+- L1：`568b229ca` 三平台成功（run 47268761861）。`b2376a114`（run 47278677173）：macOS、Windows 成功；Linux 的測試全過（285、8、15、252），但警告檢查擋下一個 GCC 的 `-Wmissing-field-initializers`（`ClientWorld.cpp:1325`，`PlayerSoundState` 的指定初始化沒寫 `.held`）。macOS 的 clang 不報這個警告。改成先預設建構、再逐欄指定，然後重新 dispatch L1。
+
 ## 和宣告不同的地方
 
 見宣告第 11 節。

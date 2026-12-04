@@ -1322,7 +1322,10 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
             sounded(step == present::FootstepTracker::Step::Footstep ? present::SoundCue::Footstep : present::SoundCue::Landing);
         }
         // The sound fill's cues (sound-fill declaration 2).
-        present::PlayerSoundState state{.dryTick = combat.lastDryTick, .dead = combat.life == sim::LifeState::Dead, .lifeTick = combat.lifeTick};
+        present::PlayerSoundState state;
+        state.dryTick = combat.lastDryTick;
+        state.dead = combat.life == sim::LifeState::Dead;
+        state.lifeTick = combat.lifeTick;
         if (const HeldView* held = helds.Get<HeldView>(id)) {
             state.held = present::WeaponChangeTicks{held->change.since, held->change.target != 0, held->change.readyTick};
         }
