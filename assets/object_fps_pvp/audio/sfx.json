@@ -1,9 +1,9 @@
 {
-  "version": 6,
+  "version": 7,
   "groups": { "effects": 1.0 },
   "cues": {
-    "local_shot": { "clip": "object_fps_pvp.audio.gun_shoot", "volume": 0.8, "group": "effects" },
-    "remote_shot": { "clip": "object_fps_pvp.audio.gun_shoot", "volume": 1.0, "maximum_distance": 200.0, "group": "effects" },
+    "local_shot": { "volume": 0.8 },
+    "remote_shot": { "volume": 1.0, "maximum_distance": 200.0 },
     "hit_taken": { "clip": "object_fps_pvp.audio.hit_flesh", "volume": 0.9, "group": "effects" },
     "hit_confirmed": { "clip": "object_fps_pvp.audio.hit_flesh", "volume": 0.5, "maximum_distance": 40.0, "group": "effects" },
     "footstep": { "clip": "object_fps_pvp.audio.player_footstep", "volume": 1.2, "maximum_distance": 30.0, "group": "effects" },

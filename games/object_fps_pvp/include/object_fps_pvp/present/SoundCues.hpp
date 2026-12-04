@@ -24,14 +24,16 @@ enum class SoundCue : std::uint8_t {
 };
 inline constexpr std::size_t SoundCueCount = 13;
 
-// audio/sfx.json (version 6: the volume groups, and a group on every cue): the
-// clip each cue plays, its volume and group, how far a spatial cue carries, and
-// the spatial and footstep tuning. Content, so it is edited without code. The
-// sounds of animation events are the weapon's own data, not here; they name a
-// group of these settings too.
+// audio/sfx.json (version 7: the shot cues without a clip or a group): the clip
+// each cue plays, its volume and group, how far a spatial cue carries, and the
+// spatial and footstep tuning. Content, so it is edited without code. The sounds
+// of animation events and of shots are the weapon's own data, not here (its
+// event sounds); they name a group of these settings too. The shot cues
+// (IsShotCue) are how loud and how far a shot is heard: their clip is empty and
+// their group unused (a clip or a group written there is refused).
 struct SoundSettings final {
     struct Cue final {
-        std::string clip; // an asset id of type sound
+        std::string clip; // an asset id of type sound (empty: a shot cue)
         float volume{};   // 0 to 4
         // A spatial cue farther than this from the listener is not played
         // (maximum_distance; absent: heard at any distance).
@@ -63,6 +65,9 @@ struct SoundSettings final {
 
 [[nodiscard]] std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::string& error);
 
+// LocalShot and RemoteShot: their sound is the shooter's weapon's.
+[[nodiscard]] bool IsShotCue(SoundCue cue) noexcept;
+
 // The sound one animation event plays, from a weapon's event sounds
 // (viewmodel.event_sounds.json, version 2): its clip (an asset id of type
 // sound), how much earlier than the event it starts, its gain and its group.
@@ -87,6 +92,8 @@ struct StereoGains final {
 
 // A non-spatial cue: the volume on both sides.
 [[nodiscard]] StereoGains CentredGains(float volume) noexcept;
+// Gains times a sound's own gain (a weapon's shot sound on its cue's gains): each side at most 4, as a heard cue's.
+[[nodiscard]] StereoGains Scaled(StereoGains gains, float gain) noexcept;
 // The index of the group of this name, if the settings have one.
 [[nodiscard]] std::optional<std::size_t> FindGroup(const SoundSettings& settings, std::string_view name) noexcept;
 // What a sound of a group is sent at: its gains times the group's coefficient.

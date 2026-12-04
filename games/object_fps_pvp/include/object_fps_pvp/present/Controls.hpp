@@ -3,6 +3,8 @@
 #include "engine/math/linear/Vec2.hpp"
 
 #include <cstdint>
+#include <optional>
+#include <string>
 
 namespace object_fps_pvp::present {
 
@@ -11,8 +13,19 @@ namespace object_fps_pvp::present {
 // pointer is not a shot; Tab again, Escape or losing the focus gives it back), on the frame's state instead of an
 // event list (the input Module keeps the state; the order inside one frame is not needed by these rules).
 
+// controls/controls.json (version 1): how long the holster key is held before the player holsters (seconds, positive).
+// Only the Client reads it; the rules of a step do not see it.
+struct ControlsSettings final {
+    double holsterHoldSeconds = 0.0;
+};
+
+// Parses controls/controls.json; nullopt with an error otherwise.
+[[nodiscard]] std::optional<ControlsSettings> ParseControlsSettings(const std::string& text, std::string& error);
+
 // One frame of what the player did, as the input and window Modules keep it.
 struct ControlsFrame final {
+    // The frame's real time (seconds; the holster key's hold is measured on it).
+    double seconds = 0.0;
     bool focused = false;
     bool insideWindow = false;
     // Pressed this frame.
@@ -32,6 +45,7 @@ struct ControlsFrame final {
     bool crouch = false;
     bool jumpHeld = false;
     bool fireHeld = false;
+    bool holsterHeld = false;  // the holster key
     // The mouse's motion this frame, in counts (input's AccumulatedMouseMotion; only used while captured).
     GYO::Engine::Math::Vec2 motion{};
 };
@@ -54,16 +68,18 @@ struct StepInput final {
     bool fireHeld = false;
     bool reload = false;
     bool interact = false;
+    // The holster key was held long enough (ControlsSettings) since the last step took the presses.
+    bool holster = false;
     // The slot asked for since the last step took it (the latest; 0: none).
     std::uint8_t select = 0;
     // Not the player's: the Frame World's readiness (the game loaded and drawn), carried with the controls.
     bool ready = false;
 
-    // The presses (jump, fire, reload, interact, select) each go to one step only; these are the one list of them.
+    // The presses (jump, fire, reload, interact, holster, select) each go to one step only; these are the one list of them.
     // ClearPresses: none pressed. AddPresses: the presses of a newer input added to these (a press is not lost; the
     // newer select wins, none keeps this one's).
     void ClearPresses() noexcept {
-        jump = fire = reload = interact = false;
+        jump = fire = reload = interact = holster = false;
         select = 0;
     }
     void AddPresses(const StepInput& newer) noexcept {
@@ -71,17 +87,21 @@ struct StepInput final {
         fire = fire || newer.fire;
         reload = reload || newer.reload;
         interact = interact || newer.interact;
+        holster = holster || newer.holster;
         if (newer.select != 0) select = newer.select;
     }
 };
 
 class Controls final {
 public:
+    explicit Controls(const ControlsSettings& settings) noexcept : settings_(settings) {}
+
     // The view starts where the player looks (its spawn's yaw).
     void Face(float yaw, float pitch) noexcept;
 
     // Applies one frame of what the player did: the pointer, the view, the held keys; the presses wait in the
-    // controls until a step takes them.
+    // controls until a step takes them. The holster key held for the settings' seconds is a holster press, once for a
+    // hold (let go and held again: again); let go sooner, it is nothing.
     void Apply(const ControlsFrame& frame) noexcept;
 
     // The input of the step that runs now: the held keys and the view of the last frame, and the presses made since
@@ -96,6 +116,7 @@ public:
 private:
     void Release() noexcept;
 
+    ControlsSettings settings_;
     bool captured_ = false;
     float yaw_ = 0.0F;
     float pitch_ = 0.0F;
@@ -104,6 +125,9 @@ private:
     StepInput pending_{};
     // The trigger was pressed while captured and not let go since.
     bool fireArmed_ = false;
+    // When the holster key went down (none: it is up), and whether this hold has made its press.
+    std::optional<double> holsterSince_;
+    bool holsterPressed_ = false;
 };
 
 } // namespace object_fps_pvp::present

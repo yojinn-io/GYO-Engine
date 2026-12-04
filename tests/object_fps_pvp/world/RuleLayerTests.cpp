@@ -200,6 +200,20 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.magazine->reloadSeconds += 0.1; }) != base, "[pvp-rules-digest-weapon] reload seconds");
     CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.magazine->caliber = "rivet"; }) != base, "[pvp-rules-digest-weapon] caliber");
     CHECK_MESSAGE(weapon([](sim::WeaponRules& w) { w.magazine.reset(); }) != base, "[pvp-rules-digest-magazine] whether it has a magazine");
+    // The default weapon's (the fists, a weapon without a magazine) values each too.
+    const auto fists = [&](const auto& change) {
+        Tables tables = shipped;
+        change(tables.weapons.at(content.defaultWeapon).rules);
+        return digestOf(shippedMovement, shippedDamage, tables);
+    };
+    REQUIRE(!shipped.weapons.at(content.defaultWeapon).rules.magazine.has_value());
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.shotDamage += 1000; }) != base, "[pvp-rules-digest-fists] shot damage");
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.maximumShotDamage += 1000; }) != base, "[pvp-rules-digest-fists] maximum shot damage");
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.shotRange += 0.1F; }) != base, "[pvp-rules-digest-fists] reach");
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.cooldownSeconds += 0.01; }) != base, "[pvp-rules-digest-fists] cooldown");
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.hideSeconds += 0.01; }) != base, "[pvp-rules-digest-fists] hide seconds");
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.drawSeconds += 0.01; }) != base, "[pvp-rules-digest-fists] draw seconds");
+    CHECK_MESSAGE(fists([](sim::WeaponRules& w) { w.automatic = !w.automatic; }) != base, "[pvp-rules-digest-fists] automatic");
     {
         Tables two = shipped;
         two.weapons.push_back(two.weapons.front());

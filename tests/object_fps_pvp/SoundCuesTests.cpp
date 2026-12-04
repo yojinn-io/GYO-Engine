@@ -56,7 +56,15 @@ std::string Changed(const std::string& from, const std::string& to, std::string 
 
 TEST_CASE("PvP sound settings parse the product content and reject bad values") {
     const auto settings = ProductSettings();
-    CHECK(settings.cues[static_cast<std::size_t>(SoundCue::LocalShot)].clip == "object_fps_pvp.audio.gun_shoot");
+    // The shot cues are how loud and how far: their sound is the shooter's weapon's (unarmed-punch declaration 4.8).
+    for (const SoundCue shot : {SoundCue::LocalShot, SoundCue::RemoteShot}) {
+        CAPTURE(SoundCueName(shot));
+        CHECK_MESSAGE(IsShotCue(shot), "[sound-shot-cue]");
+        CHECK_MESSAGE(settings.cues[static_cast<std::size_t>(shot)].clip.empty(), "[sound-shot-cue] no clip of its own");
+    }
+    CHECK_FALSE(IsShotCue(SoundCue::HitConfirmed));
+    CHECK(settings.cues[static_cast<std::size_t>(SoundCue::LocalShot)].volume == doctest::Approx(0.8));
+    CHECK(settings.cues[static_cast<std::size_t>(SoundCue::RemoteShot)].maximumDistance == doctest::Approx(200));
     CHECK(settings.cues[static_cast<std::size_t>(SoundCue::HitConfirmed)].clip == "object_fps_pvp.audio.hit_flesh");
     CHECK(settings.cues[static_cast<std::size_t>(SoundCue::DoorOpen)].clip == "object_fps_pvp.audio.door_open");
     CHECK(settings.cues[static_cast<std::size_t>(SoundCue::DoorClose)].clip == "object_fps_pvp.audio.door_close");
@@ -70,27 +78,33 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
         CAPTURE(SoundCueName(cue));
         CHECK(settings.cues[static_cast<std::size_t>(cue)].clip == clip);
     }
-    // Every cue is in the effects group, at full volume.
+    // Every cue with a clip is in the effects group, at full volume.
     const auto effects = FindGroup(settings, "effects");
     REQUIRE(effects);
-    for (const SoundSettings::Cue& cue : settings.cues) CHECK(cue.group == *effects);
+    for (const SoundSettings::Cue& cue : settings.cues) {
+        if (!cue.clip.empty()) CHECK(cue.group == *effects);
+    }
     CHECK(settings.groups[*effects].coefficient == doctest::Approx(1));
     CHECK(settings.strideDistance > 0);
     std::string error;
-    CHECK_FALSE(ParseSoundSettings("{\"version\":6}", error));
+    CHECK_FALSE(ParseSoundSettings("{\"version\":7}", error));
     CHECK_FALSE(error.empty());
     for (const auto& [what, text] : std::vector<std::pair<std::string, std::string>>{
-             {"version 5", Changed("\"version\": 6", "\"version\": 5")},
+             {"version 6", Changed("\"version\": 7", "\"version\": 6")},
              // Event sounds are the weapon's own data since version 3.
              {"version 2's animation_events",
-              Changed("\"version\": 6,",
-                      "\"version\": 6, \"animation_events\": {\"magazine_in\": {\"cue\": \"reload\", \"sync_seconds\": 0.33}},")},
+              Changed("\"version\": 7,",
+                      "\"version\": 7, \"animation_events\": {\"magazine_in\": {\"cue\": \"reload\", \"sync_seconds\": 0.33}},")},
              {"no groups", Changed("\"groups\": { \"effects\": 1.0 },", "")},
              {"a group above 1", Changed("\"effects\": 1.0", "\"effects\": 1.5")},
              {"a group below 0", Changed("\"effects\": 1.0", "\"effects\": -0.5")},
-             {"a cue without a group", Changed("\"volume\": 0.8, \"group\": \"effects\"", "\"volume\": 0.8")},
-             {"a cue's group not among the groups", Changed("\"volume\": 0.8, \"group\": \"effects\"", "\"volume\": 0.8, \"group\": \"music\"")},
+             {"a cue without a group", Changed("\"volume\": 0.9, \"group\": \"effects\"", "\"volume\": 0.9")},
+             {"a cue's group not among the groups", Changed("\"volume\": 0.9, \"group\": \"effects\"", "\"volume\": 0.9, \"group\": \"music\"")},
+             {"a shot cue with a clip", Changed("\"local_shot\": { \"volume\": 0.8 }",
+                                                "\"local_shot\": { \"clip\": \"object_fps_pvp.audio.gun_shoot\", \"volume\": 0.8 }")},
+             {"a shot cue with a group", Changed("\"remote_shot\": { \"volume\": 1.0,", "\"remote_shot\": { \"group\": \"effects\", \"volume\": 1.0,")},
              {"a volume above 4", Changed("\"volume\": 0.8", "\"volume\": 9.0")},
+             {"a cue with an empty clip", Changed("\"hit_taken\": { \"clip\": \"object_fps_pvp.audio.hit_flesh\"", "\"hit_taken\": { \"clip\": \"\"")},
              {"no occluded gain", Changed(", \"occluded_gain\": 0.25", "")},
              {"an occluded gain above 1", Changed("\"occluded_gain\": 0.25", "\"occluded_gain\": 1.5")},
              {"a maximum distance of 0", Changed("\"maximum_distance\": 30.0", "\"maximum_distance\": 0")}}) {
@@ -225,6 +239,16 @@ TEST_CASE("PvP sound groups: a sound is sent at its gains times its group's coef
     CHECK(Grouped(CentredGains(1), *effects, settings).left == doctest::Approx(0));
 }
 
+TEST_CASE("PvP sound gains: a sound's own gain scales its cue's gains, each side at most 4") {
+    const StereoGains scaled = Scaled({0.5F, 0.25F}, 2.0F);
+    CHECK_MESSAGE(scaled.left == doctest::Approx(1.0), "[sound-scaled]");
+    CHECK_MESSAGE(scaled.right == doctest::Approx(0.5), "[sound-scaled]");
+    // The loudest a file may write: a cue's volume of 4 and a sound's gain of 4 are sent at 4, not 16.
+    const StereoGains loudest = Scaled(CentredGains(4.0F), 4.0F);
+    CHECK_MESSAGE(loudest.left == doctest::Approx(4.0), "[sound-scaled-at-most]");
+    CHECK_MESSAGE(loudest.right == doctest::Approx(4.0), "[sound-scaled-at-most]");
+}
+
 TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a group of the sound settings") {
     const SoundSettings settings = ProductSettings();
     std::string error;
@@ -236,8 +260,9 @@ TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a g
     CHECK(sound->group == *FindGroup(settings, "effects"));
     for (const auto& [what, text, event] : std::vector<std::tuple<std::string, std::string, std::string>>{
              {"version 1", Changed("\"version\": 2", "\"version\": 1", EventSoundsText()), "magazine_in"},
-             {"no group", Changed(", \"group\": \"effects\"", "", EventSoundsText()), "magazine_in"},
-             {"a group the settings lack", Changed("\"group\": \"effects\"", "\"group\": \"music\"", EventSoundsText()), "magazine_in"},
+             {"no group", Changed("\"gain\": 0.8, \"group\": \"effects\"", "\"gain\": 0.8", EventSoundsText()), "magazine_in"},
+             {"a group the settings lack", Changed("\"gain\": 0.8, \"group\": \"effects\"", "\"gain\": 0.8, \"group\": \"music\"", EventSoundsText()),
+              "magazine_in"},
              {"no clip", Changed("\"object_fps_pvp.audio.gun_reload\"", "\"\"", EventSoundsText()), "magazine_in"},
              {"a gain above 4", Changed("\"gain\": 0.8", "\"gain\": 4.5", EventSoundsText()), "magazine_in"},
              {"a negative sync", Changed("\"sync_seconds\": 0.33", "\"sync_seconds\": -0.1", EventSoundsText()), "magazine_in"},
@@ -245,6 +270,17 @@ TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a g
         CAPTURE(what);
         CHECK_FALSE(ParseEventSound(text, event, settings, error));
         CHECK_FALSE(error.empty());
+    }
+    // The shot sound is the weapon's too (unarmed-punch declaration 4.8): the Nailer's and the AK's, as shipped.
+    for (const char* weapon : {"nailer_v2", "patchwood_ak"}) {
+        CAPTURE(weapon);
+        const auto shot = ParseEventSound(FileText(std::string(PVP_CONTENT_ROOT) + "/weapons/" + weapon + "/viewmodel/viewmodel.event_sounds.json"),
+                                          "shoot", settings, error);
+        REQUIRE_MESSAGE(shot, error);
+        CHECK_MESSAGE(shot->clip == "object_fps_pvp.audio.gun_shoot", "[sound-weapon-shot]");
+        CHECK(shot->syncSeconds == doctest::Approx(0));
+        CHECK(shot->gain == doctest::Approx(1));
+        CHECK(shot->group == *FindGroup(settings, "effects"));
     }
 }
 
@@ -392,16 +428,22 @@ TEST_CASE("sound: every sound in the catalog loads with the Engine's WavLoader a
         CHECK_MESSAGE(clip.has_value(), "[sound-assets-load] " << path);
         if (clip) CHECK(clip->View().frames > 0U);
     }
-    // The cues and each weapon's reload sound name clips of the catalog (the five placeholders among them).
+    // The cues (the shot cues have no clip: their sound is the weapon's) and each weapon's reload and shot sounds name
+    // clips of the catalog (the five placeholders among them).
     std::set<std::string> named;
-    for (const auto& cue : ProductSettings().cues) named.insert(cue.clip);
+    for (const auto& cue : ProductSettings().cues) {
+        if (!cue.clip.empty()) named.insert(cue.clip);
+    }
     for (const char* weapon : {"nailer_v2", "patchwood_ak"}) {
-        CAPTURE(weapon);
-        std::string error;
-        const auto reload = ParseEventSound(FileText(root + "/weapons/" + weapon + "/viewmodel/viewmodel.event_sounds.json"),
-                                            "magazine_in", ProductSettings(), error);
-        REQUIRE_MESSAGE(reload, error);
-        named.insert(reload->clip);
+        for (const char* event : {"magazine_in", "shoot"}) {
+            CAPTURE(weapon);
+            CAPTURE(event);
+            std::string error;
+            const auto sound = ParseEventSound(FileText(root + "/weapons/" + weapon + "/viewmodel/viewmodel.event_sounds.json"), event,
+                                               ProductSettings(), error);
+            REQUIRE_MESSAGE(sound, error);
+            named.insert(sound->clip);
+        }
     }
     for (const std::string& clip : named) CHECK_MESSAGE(sounds.contains(clip), "[sound-assets-load] " << clip << " is not a sound of the catalog");
     for (const char* placeholder : {"weapon_holster", "weapon_draw", "dry_fire", "player_death", "item_pickup"}) {

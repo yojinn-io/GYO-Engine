@@ -22,7 +22,7 @@ constexpr auto CueNames = std::to_array<const char*>({"local_shot", "remote_shot
                                                        "dry_fire", "player_death", "item_pickup"});
 static_assert(CueNames.size() == SoundCueCount, "a name for every cue");
 
-constexpr std::int64_t kSettingsVersion = 6;
+constexpr std::int64_t kSettingsVersion = 7;
 constexpr std::int64_t kEventSoundsVersion = 2;
 
 float Bounded(const Json::Value& value, const float low, const float high, const char* what) {
@@ -45,6 +45,8 @@ float PlanarDistance(const Math::Vec3 a, const Math::Vec3 b) noexcept {
 
 } // namespace
 
+bool IsShotCue(const SoundCue cue) noexcept { return cue == SoundCue::LocalShot || cue == SoundCue::RemoteShot; }
+
 const char* SoundCueName(const SoundCue cue) noexcept {
     const auto index = static_cast<std::size_t>(cue);
     return index < SoundCueCount ? CueNames[index] : "unknown";
@@ -64,13 +66,19 @@ std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::st
         const auto cues = data::AsObject(data::Member(json, "cues"), "cues");
         for (std::size_t i = 0; i < SoundCueCount; ++i) {
             const auto cue = data::AsObject(data::Member(cues, CueNames[i]), CueNames[i]);
-            settings.cues[i].clip = data::String(data::Member(cue, "clip"), "clip");
-            if (settings.cues[i].clip.empty()) throw std::runtime_error("a cue names its clip");
             settings.cues[i].volume = Bounded(data::Member(cue, "volume"), 0, 4, "volumes are in [0, 4]");
             if (data::HasMember(cue, "maximum_distance")) {
                 settings.cues[i].maximumDistance =
                     Bounded(data::Member(cue, "maximum_distance"), 0.01F, 100000, "the maximum distance is positive");
             }
+            // A shot sounds its weapon's shot sound (the weapon's event sounds): its cue is only how loud and how far.
+            if (IsShotCue(static_cast<SoundCue>(i))) {
+                if (data::HasMember(cue, "clip") || data::HasMember(cue, "group"))
+                    throw std::runtime_error("a shot cue's clip and group are its weapon's shot sound's");
+                continue;
+            }
+            settings.cues[i].clip = data::String(data::Member(cue, "clip"), "clip");
+            if (settings.cues[i].clip.empty()) throw std::runtime_error("a cue names its clip");
             settings.cues[i].group = GroupNamed(cue, settings);
         }
         const auto spatial = data::AsObject(data::Member(json, "spatial"), "spatial");
@@ -115,6 +123,10 @@ std::optional<EventSound> ParseEventSound(const std::string& text, const std::st
 }
 
 StereoGains CentredGains(const float volume) noexcept { return {volume, volume}; }
+
+StereoGains Scaled(const StereoGains gains, const float gain) noexcept {
+    return {Math::Min(4.0F, gains.left * gain), Math::Min(4.0F, gains.right * gain)};
+}
 
 std::optional<std::size_t> FindGroup(const SoundSettings& settings, const std::string_view name) noexcept {
     for (std::size_t i = 0; i < settings.groups.size(); ++i) {
