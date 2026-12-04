@@ -371,11 +371,12 @@ struct HeldReload final {
     double reloadSeconds = 0.0;
 };
 
-// The change of weapons a player is making, for its clips (ActiveItem): the weapon in hand put away
-// from since over hideSeconds (its final hide seconds) while target is not 0; the weapon in hand taken out until
-// readyTick over drawSeconds (its final draw seconds; readyTick 0: not taken out).
+// The change of weapons a player is making, for its clips (ActiveItem): while changing (to target; 0: the default
+// weapon), the weapon in hand put away from since over hideSeconds (its final hide seconds); the weapon in hand taken
+// out until readyTick over drawSeconds (its final draw seconds; readyTick 0: not taken out).
 struct HeldChange final {
     std::uint32_t target = 0;
+    bool changing = false;
     std::uint64_t since = 0;
     double hideSeconds = 0.0;
     std::uint64_t readyTick = 0;

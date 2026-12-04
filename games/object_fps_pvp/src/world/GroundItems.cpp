@@ -152,7 +152,10 @@ K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K:
             commands.Insert(target, ItemIn{used->actor, plan.slot});
             if (timings.Get<WeaponTiming>(target) != nullptr) timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
             if (BaseWeaponRules(*rules, item) != nullptr) {
-                if (auto holding = active.GetMut<ActiveItem>(used->actor); holding && holding.Read().slot == 0) holding->slot = plan.slot;
+                // Empty-handed (the default weapon in hand, no change under way): the weapon picked up is in hand.
+                if (auto holding = active.GetMut<ActiveItem>(used->actor); holding && holding.Read().slot == 0 && !holding.Read().Changing()) {
+                    holding.Get() = ActiveItem::Holding(plan.slot);
+                }
             }
             taken.insert(target);
         } else if (plan.left == 0) {

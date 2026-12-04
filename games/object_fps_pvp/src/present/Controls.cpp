@@ -3,11 +3,31 @@
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/sim/ViewLimits.hpp"
 
+#include "data/JsonFields.hpp"
 #include "engine/math/scalar/Angle.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <stdexcept>
 
 namespace object_fps_pvp::present {
+
+std::optional<ControlsSettings> ParseControlsSettings(const std::string& text, std::string& error) {
+    error.clear();
+    try {
+        const auto document = data::ParseDocument(text);
+        const auto json = data::AsObject(document.Root(), "the controls");
+        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        ControlsSettings settings;
+        settings.holsterHoldSeconds = data::Number(data::Member(json, "holster_hold_seconds"), "holster_hold_seconds");
+        if (!std::isfinite(settings.holsterHoldSeconds) || settings.holsterHoldSeconds <= 0)
+            throw std::runtime_error("holster_hold_seconds is positive seconds");
+        return settings;
+    } catch (const std::exception& failure) {
+        error = std::string("controls: ") + failure.what();
+        return std::nullopt;
+    }
+}
 
 void Controls::Face(const float yaw, const float pitch) noexcept {
     yaw_ = GYO::Engine::Math::WrapRadians(yaw);
@@ -21,6 +41,18 @@ void Controls::Release() noexcept {
 }
 
 void Controls::Apply(const ControlsFrame& frame) noexcept {
+    // The holster key's hold is followed whether or not the game has the pointer: a hold makes one press at most.
+    bool holster = false;
+    if (!frame.holster) {
+        holsterSince_.reset();
+        holsterPressed_ = false;
+    } else {
+        if (!holsterSince_) holsterSince_ = frame.seconds;
+        if (!holsterPressed_ && frame.seconds - *holsterSince_ >= settings_.holsterHoldSeconds) {
+            holsterPressed_ = true;
+            holster = true;
+        }
+    }
     if (!frame.focused) {
         Release();
     } else if (frame.escape) {
@@ -40,6 +72,7 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
         pressed.jump = frame.jump;
         pressed.reload = frame.reload;
         pressed.interact = frame.interact;
+        pressed.holster = holster;
         pressed.select = frame.select;
         pending_.AddPresses(pressed);
         fireArmed_ = fireArmed_ || frame.click;

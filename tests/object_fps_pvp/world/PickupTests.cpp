@@ -790,7 +790,7 @@ TEST_CASE("world: pickups: the training map's AK, picked up empty-handed, is hel
     CHECK(match.World().Get<PW::Magazine>(ak)->rounds == 30);
     match.PickAt(player, ak);
     REQUIRE_MESSAGE(match.InSlot(player, 2) == ak, "[ws-pickup-ak] into the secondary slot");
-    CHECK_MESSAGE(*match.World().Get<PW::ActiveItem>(player) == (PW::ActiveItem{2, 0, 0, 0}), "[ws-pickup-ak] held at once");
+    CHECK_MESSAGE(*match.World().Get<PW::ActiveItem>(player) == (PW::ActiveItem{2, 2, 0, 0}), "[ws-pickup-ak] held at once");
     const K::EntityId box = PointItem(match.World(), kRifleAmmoPoint);
     REQUIRE(box != 0);
     match.PickAt(player, box);

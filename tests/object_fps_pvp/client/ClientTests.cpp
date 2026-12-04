@@ -2264,13 +2264,16 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
         CHECK_MESSAGE(fists.ClipsOf(event) == nullptr, "[pvp-fists-fp-rows] H1: " << event);
     }
     CHECK_MESSAGE(fists.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound]");
-    // The guns: all five events, and the reload's sound.
+    CHECK_MESSAGE(!fists.shotSound.has_value(), "[pvp-fists-no-shot-sound] the fists' punches are silent");
+    // The guns: all five events, the reload's sound and the shot's.
     for (std::size_t weapon = 0; weapon < 2; ++weapon) {
         CAPTURE(weapon);
         for (const std::string_view event : {PC::kViewmodelIdle, PC::kViewmodelShoot, PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
             CHECK_MESSAGE(shipped->viewmodels[weapon].ClipsOf(event) != nullptr, "[pvp-viewmodel-guns-five] " << event);
         }
         CHECK_FALSE(shipped->viewmodels[weapon].reloadSound.clip.empty());
+        REQUIRE_MESSAGE(shipped->viewmodels[weapon].shotSound.has_value(), "[pvp-gun-shot-sound]");
+        CHECK_MESSAGE(shipped->viewmodels[weapon].shotSound->clip == "object_fps_pvp.audio.gun_shoot", "[pvp-gun-shot-sound]");
     }
     // A copy of the content whose Nailer's table is rewritten.
     const std::filesystem::path root =
@@ -5922,4 +5925,92 @@ TEST_CASE("client: the key 2 changes to the AK in slot 2: the Match changes, the
     REQUIRE(match.Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive);
     setup.Frames(120);
     CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 1U, "[ws-client-select-once] after the respawn the Nailer stays in hand");
+}
+
+// A shot sounds its weapon's shot sound (unarmed-punch declaration 4.8): the fists have none, so a punch, the own or
+// another player's, is silent; the other player's Nailer is heard.
+TEST_CASE("client: a punch is silent, the own and the other player's; the other player's Nailer shot is heard") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId rival = PlayerOf(match, 2);
+    REQUIRE(rival != 0);
+    // Both empty-handed at the Match: the fists.
+    *match.GetMut<PW::ActiveItem>(own) = PW::ActiveItem::Holding(0);
+    *match.GetMut<PW::ActiveItem>(rival) = PW::ActiveItem::Holding(0);
+    Capture(setup);
+    setup.Frames(120);
+    REQUIRE(PW::WieldedOf(setup.Sim(), own)->weapon == 2U);
+    // The own punch.
+    const std::uint32_t shots = match.Get<PW::PlayerCombat>(own)->shots;
+    const std::uint64_t ownBefore = SoundsSubmitted(*setup.client);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+        click.state = state;
+        setup.Next().buttons.push_back(click);
+        setup.Frame();
+    }
+    setup.Frames(30);
+    REQUIRE(match.Get<PW::PlayerCombat>(own)->shots == shots + 1);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == ownBefore, "[pvp-punch-silent] the own punch: " << SoundsSubmitted(*setup.client) - ownBefore);
+    // The other player punches over a second (two punches on its cooldown).
+    PW::PlayerInput fire;
+    fire.present = 1;
+    fire.yaw = match.Get<PW::PlayerBody>(rival)->yaw;
+    fire.Press(PW::kPressFire, true);
+    const std::uint32_t rivalShots = match.Get<PW::PlayerCombat>(rival)->shots;
+    const std::uint64_t remoteBefore = SoundsSubmitted(*setup.client);
+    setup.otherInput = fire;
+    setup.Frames(60);
+    setup.otherInput.reset();
+    setup.Frames(30);
+    REQUIRE(match.Get<PW::PlayerCombat>(rival)->shots > rivalShots);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == remoteBefore,
+                  "[pvp-remote-punch-silent] the other player's punches: " << SoundsSubmitted(*setup.client) - remoteBefore);
+    // Its Nailer in hand again: its shots are heard.
+    *match.GetMut<PW::ActiveItem>(rival) = PW::ActiveItem::Holding(1);
+    setup.Frames(60);
+    const std::uint64_t nailerBefore = SoundsSubmitted(*setup.client);
+    const std::uint32_t nailerShots = match.Get<PW::PlayerCombat>(rival)->shots;
+    setup.otherInput = fire;
+    setup.Frames(20);
+    setup.otherInput.reset();
+    setup.Frames(30);
+    REQUIRE(match.Get<PW::PlayerCombat>(rival)->shots > nailerShots);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) > nailerBefore, "[pvp-remote-shot-heard] the other player's Nailer");
+}
+
+// F held (unarmed-punch declaration 4.9.1): held to controls.json's seconds the Match holsters (the default weapon in
+// hand), and the Client hears the holster and the draw; held shorter, nothing.
+TEST_CASE("client: F held to its seconds holsters the Nailer at the Match, heard as a holster and a draw; F held shorter does nothing") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::World& match = GameWorld(*setup.match);
+    REQUIRE(*match.Get<PW::ActiveItem>(own) == PW::ActiveItem::Holding(1));
+    Capture(setup);
+    setup.Frames(30);
+    const double hold = setup.presentation->controls.holsterHoldSeconds;
+    const int frames = static_cast<int>(std::ceil(hold * 60.0));
+    // Held for half its seconds: nothing.
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Pressed));
+    setup.Frames(frames / 2);
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Released));
+    setup.Frames(60);
+    CHECK_MESSAGE(*match.Get<PW::ActiveItem>(own) == PW::ActiveItem::Holding(1), "[ws-client-holster-short] held shorter: no change");
+    // Held past its seconds: the holster, heard once as a holster and once as a draw.
+    const std::uint64_t soundsBefore = SoundsSubmitted(*setup.client);
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Pressed));
+    setup.Frames(frames + 10);
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Released));
+    setup.Frames(90);
+    CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 0U, "[ws-client-holster] the default weapon in hand at the Match");
+    CHECK_MESSAGE(!match.Get<PW::ActiveItem>(own)->Changing(), "[ws-client-holster] the change done");
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == soundsBefore + 2,
+                  "[ws-client-holster-sound] the holster and the draw: " << SoundsSubmitted(*setup.client) - soundsBefore);
 }

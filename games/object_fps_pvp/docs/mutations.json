@@ -5770,8 +5770,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Carried.cpp",
-   "find": "    plan.active.slot = FirstWeaponSlot(rules, made);",
-   "replace": "    plan.active.slot = 1;",
+   "find": "    plan.active = ActiveItem::Holding(FirstWeaponSlot(rules, made));",
+   "replace": "    plan.active = ActiveItem::Holding(1);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the entry's plan: an empty list*",
    "expect": "pvp\\-entry\\-active\\-secondary"
@@ -6551,8 +6551,8 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "holding && holding.Read().slot == 0) holding->slot = plan.slot;",
-   "replace": "holding && holding.Read().slot == 0) holding->slot = 0;",
+   "find": "holding.Get() = ActiveItem::Holding(plan.slot);",
+   "replace": "holding.Get() = ActiveItem::Holding(0);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: E at a gun*",
    "expect": "pu-local-pickup"
@@ -8222,7 +8222,7 @@
     "weapon-switch-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/world/Components.hpp",
-   "find": "return target == 0 && tick >= readyTick;",
+   "find": "return !Changing() && tick >= readyTick;",
    "replace": "return tick >= readyTick;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a change of weapons puts*",
@@ -8235,8 +8235,8 @@
     "weapon-switch-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/world/Components.hpp",
-   "find": "return target == 0 && tick >= readyTick;",
-   "replace": "return target == 0;",
+   "find": "return !Changing() && tick >= readyTick;",
+   "replace": "return !Changing();",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a change of weapons puts*",
    "expect": "ws-draw-no-fire"
@@ -8287,8 +8287,8 @@
     "weapon-switch-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "input.select != active.slot &&\n            WeaponInSlot(*rules, held, items, id, input.select)) {",
-   "replace": "input.select != active.slot) {",
+   "find": "wanted != active.slot &&\n            WeaponInSlot(*rules, held, items, id, wanted)) {",
+   "replace": "wanted != active.slot) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a select of the slot in hand*",
    "expect": "ws-one-weapon"
@@ -8300,8 +8300,8 @@
     "weapon-switch-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "input.select != 0 && input.select != active.slot &&\n",
-   "replace": "input.select != 0 && input.select <= 2 && input.select != active.slot &&\n",
+   "find": "input.select != 0 && wanted != active.slot &&\n",
+   "replace": "input.select != 0 && input.select <= 2 && wanted != active.slot &&\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: three weapons*",
    "expect": "ws-any-count"
@@ -8313,7 +8313,7 @@
     "weapon-switch-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (active.target == 0 && input.present != 0",
+   "find": "        if (!active.Changing() && input.present != 0",
    "replace": "        if (input.present != 0",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a select while*",
@@ -8469,7 +8469,7 @@
     "weapon-switch-declaration 4.2 (v8-arch-gyo2-weapon-switch-draw-interrupt)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (active.target == 0 && input.present != 0",
+   "find": "        if (!active.Changing() && input.present != 0",
    "replace": "        if (active.Ready(now) && input.present != 0",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a select while*",
@@ -9264,8 +9264,8 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a Match and two Clients: a pickup reaches*",
    "expect": "pickup-record-public"
-   },
-   {
+  },
+  {
    "id": "pvp-final-movement-default-ability",
    "what": "a player moves with the default ability, not its character's (FinalMovement leaves the character out)",
    "file": "games/object_fps_pvp/src/world/FinalStats.cpp",
@@ -9875,6 +9875,305 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an event's playing time plays*",
    "expect": "pvp\\-viewmodel\\-seconds\\-span"
+  },
+  {
+   "id": "pvp-k3-ready-target-zero",
+   "what": "Ready reads target 0 as no change under way (the K3′ meaning lost)",
+   "guards": [
+    "unarmed-punch-declaration 13.4 (K3′)"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Components.hpp",
+   "find": "return !Changing() && tick >= readyTick;",
+   "replace": "return target == 0 && tick >= readyTick;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change of weapons puts*",
+   "expect": "ws\\-ready\\-fires"
+  },
+  {
+   "id": "pvp-k3-put-away-not-changed",
+   "what": "the put-away keeps the slot in hand (the change never lands)",
+   "guards": [
+    "unarmed-punch-declaration 13.4 (K3′)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                    active.slot = active.target;\n",
+   "replace": "                    active.target = active.slot;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change of weapons puts*",
+   "expect": "ws\\-put\\-away"
+  },
+  {
+   "id": "pvp-k3-target-gone-zero",
+   "what": "a change whose slot emptied ends as a change to the default weapon",
+   "guards": [
+    "unarmed-punch-declaration 13.4 (K3′)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                    active.target = active.slot;\n                }",
+   "replace": "                    active.target = 0;\n                }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change whose slot no longer*",
+   "expect": "ws\\-target\\-gone"
+  },
+  {
+   "id": "pvp-k3-respawn-not-holding",
+   "what": "the respawn sets the slot only (target left 0: changing to the default weapon)",
+   "guards": [
+    "unarmed-punch-declaration 13.4 (K3′)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const ActiveItem first = ActiveItem::Holding(FirstWeaponSlot(*rules, holding));",
+   "replace": "        const ActiveItem first{FirstWeaponSlot(*rules, holding)};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a respawn puts*",
+   "expect": "ws\\-respawn\\-first"
+  },
+  {
+   "id": "pvp-k3-entry-not-holding",
+   "what": "the entry sets the slot only (target left 0)",
+   "guards": [
+    "unarmed-punch-declaration 13.4 (K3′)"
+   ],
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "    plan.active = ActiveItem::Holding(FirstWeaponSlot(rules, made));",
+   "replace": "    plan.active.slot = FirstWeaponSlot(rules, made);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the holster puts*",
+   "expect": "ws\\-entry\\-holding"
+  },
+  {
+   "id": "pvp-k3-pickup-not-holding",
+   "what": "a weapon picked up empty-handed sets the slot only (target left 0)",
+   "guards": [
+    "unarmed-punch-declaration 13.4 (K3′)"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "holding.Get() = ActiveItem::Holding(plan.slot);",
+   "replace": "holding->slot = plan.slot;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: the training map*",
+   "expect": "ws\\-pickup\\-ak"
+  },
+  {
+   "id": "pvp-k3-held-change-never",
+   "what": "HeldChange never tells a change under way",
+   "guards": [
+    "unarmed-punch-declaration 13.4 (K3′)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    return HeldChange{active.target, active.Changing(),",
+   "replace": "    return HeldChange{active.target, false,",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the holster puts*",
+   "expect": "ws\\-holster\\-changing"
+  },
+  {
+   "id": "pvp-k3-anim-target",
+   "what": "the clips read a change from target not 0 (the holster to slot 0 not put away)",
+   "guards": [
+    "unarmed-punch-declaration 13.4 (K3′)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (change.changing) {\n        input.hideStart",
+   "replace": "    if (change.target != 0) {\n        input.hideStart",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the holster puts*",
+   "expect": "ws\\-holster\\-changing"
+  },
+  {
+   "id": "pvp-k3-sound-target",
+   "what": "the change sounds read target not 0 (the holster not heard)",
+   "guards": [
+    "unarmed-punch-declaration 13.4 (K3′)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "held->change.changing, held->change.readyTick}",
+   "replace": "held->change.target != 0, held->change.readyTick}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: F held to its seconds*",
+   "expect": "ws\\-client\\-holster\\-sound"
+  },
+  {
+   "id": "pvp-holster-ignored",
+   "what": "select 255 is no slot: the holster is not heard",
+   "guards": [
+    "unarmed-punch-declaration 4.9"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const std::uint32_t wanted = input.select == kSelectDefaultWeapon ? 0U : input.select;",
+   "replace": "        const std::uint32_t wanted = input.select;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the holster puts*",
+   "expect": "ws\\-holster\\-start"
+  },
+  {
+   "id": "pvp-holster-in-hand",
+   "what": "the holster with the default weapon in hand starts a change",
+   "guards": [
+    "unarmed-punch-declaration 4.9"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "input.select != 0 && wanted != active.slot &&",
+   "replace": "input.select != 0 && (wanted != active.slot || wanted == 0) &&",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a select of the slot in hand*",
+   "expect": "ws\\-holster\\-in\\-hand"
+  },
+  {
+   "id": "pvp-holster-respawn-kept",
+   "what": "a holstered player respawns holstered",
+   "guards": [
+    "unarmed-punch-declaration 4.9"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "slot && !(slot.Read() == first)) slot.Get() = first;",
+   "replace": "slot && slot.Read().slot != 0 && !(slot.Read() == first)) slot.Get() = first;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the holster stops*",
+   "expect": "ws\\-holster\\-respawn"
+  },
+  {
+   "id": "pvp-holster-short-sent",
+   "what": "the holster key held for half its seconds holsters",
+   "guards": [
+    "unarmed-punch-declaration 4.9.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "frame.seconds - *holsterSince_ >= settings_.holsterHoldSeconds",
+   "replace": "frame.seconds - *holsterSince_ >= settings_.holsterHoldSeconds / 2",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the holster key held to its seconds*",
+   "expect": "pvp\\-holster\\-short"
+  },
+  {
+   "id": "pvp-holster-twice",
+   "what": "a hold makes a press every frame past its seconds",
+   "guards": [
+    "unarmed-punch-declaration 4.9.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "            holsterPressed_ = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the holster key held to its seconds*",
+   "expect": "pvp\\-holster\\-once"
+  },
+  {
+   "id": "pvp-holster-fixed-seconds",
+   "what": "the hold is a fixed 0.4 s, not the settings'",
+   "guards": [
+    "unarmed-punch-declaration 4.9.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "frame.seconds - *holsterSince_ >= settings_.holsterHoldSeconds",
+   "replace": "frame.seconds - *holsterSince_ >= 0.4",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: a hold that reaches*",
+   "expect": "pvp\\-holster\\-settings"
+  },
+  {
+   "id": "pvp-holster-on-press",
+   "what": "the holster key makes its press when it goes down",
+   "guards": [
+    "unarmed-punch-declaration 4.9.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "        if (!holsterSince_) holsterSince_ = frame.seconds;",
+   "replace": "        if (!holsterSince_) {\n            holsterSince_ = frame.seconds;\n            holster = true;\n        }",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the holster key held to its seconds*",
+   "expect": "pvp\\-holster\\-short"
+  },
+  {
+   "id": "pvp-holster-press-dropped",
+   "what": "the holster press is not kept for the step",
+   "guards": [
+    "unarmed-punch-declaration 4.9.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/present/Controls.hpp",
+   "find": "        holster = holster || newer.holster;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the holster key held to its seconds*",
+   "expect": "pvp\\-holster\\-held"
+  },
+  {
+   "id": "pvp-holster-uncaptured",
+   "what": "the holster key is the player's without the pointer",
+   "guards": [
+    "unarmed-punch-declaration 4.9.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "    if (!frame.focused) {\n        Release();\n    } else if (frame.escape) {",
+   "replace": "    if (holster && !captured_) pending_.holster = true;\n    if (!frame.focused) {\n        Release();\n    } else if (frame.escape) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the holster key held is nothing*",
+   "expect": "pvp\\-holster\\-captured"
+  },
+  {
+   "id": "pvp-controls-hold-unread",
+   "what": "controls.json's hold is not read",
+   "guards": [
+    "unarmed-punch-declaration 4.9.1"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "        settings.holsterHoldSeconds = data::Number(data::Member(json, \"holster_hold_seconds\"), \"holster_hold_seconds\");",
+   "replace": "        settings.holsterHoldSeconds = 0.4;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the controls' settings*",
+   "expect": "pvp\\-controls\\-refused"
+  },
+  {
+   "id": "pvp-holster-not-selected",
+   "what": "the holster press is not given to the step as select 255",
+   "guards": [
+    "unarmed-punch-declaration 4.9.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    input.select = step.holster ? PW::kSelectDefaultWeapon : step.select;",
+   "replace": "    input.select = step.select;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: F held to its seconds*",
+   "expect": "ws\\-client\\-holster"
+  },
+  {
+   "id": "pvp-shot-sound-first-weapon",
+   "what": "every shot sounds the first weapon's shot sound (the fists sound the Nailer)",
+   "guards": [
+    "unarmed-punch-declaration 4.8 (revision 18)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (held == nullptr || held->weapon >= viewmodels.size() || !viewmodels[held->weapon].shotSound) return;\n        const present::EventSound& shot = *viewmodels[held->weapon].shotSound;",
+   "replace": "        if (held == nullptr || !viewmodels[0].shotSound) return;\n        const present::EventSound& shot = *viewmodels[0].shotSound;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a punch is silent*",
+   "expect": "pvp\\-punch\\-silent"
+  },
+  {
+   "id": "pvp-shot-sound-unread",
+   "what": "a weapon's shoot event sound is not read (every shot silent)",
+   "guards": [
+    "unarmed-punch-declaration 4.8 (revision 18)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (data::HasMember(soundEvents, \"shoot\")) viewmodel.shotSound = eventSound(\"shoot\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a weapon's first-person table reads*",
+   "expect": "pvp\\-gun\\-shot\\-sound"
+  },
+  {
+   "id": "pvp-shot-cue-clip-accepted",
+   "what": "a shot cue's clip or group is not refused",
+   "guards": [
+    "unarmed-punch-declaration 4.8 (revision 18)"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "                if (data::HasMember(cue, \"clip\") || data::HasMember(cue, \"group\"))\n",
+   "replace": "                if (false)\n",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings parse*",
+   "expect": "a shot cue with a clip"
   }
  ]
 }

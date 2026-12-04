@@ -1,4 +1,4 @@
-# 2026-12-04 空手揮拳 第 0～2 步、第一人稱事件表與拳頭的第一人稱片段（`v8-arch-gyo2-unarmed-punch`）
+# 2026-12-04 空手揮拳 第 0～3 步、第一人稱事件表與拳頭的第一人稱片段（`v8-arch-gyo2-unarmed-punch`）
 
 Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `claude/gyo2-unarmed-punch`（PR #397，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[unarmed-punch-declaration.zh-Hant.md](../architecture/target/v2/unarmed-punch-declaration.zh-Hant.md)（修訂 12 核准、修訂 13 照使用者已定的方向直接做）。
 
@@ -22,7 +22,7 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 ### 第 2 步：第三人稱的片段序號（宣告第 4.6 節，D4）
 
 - `ShotClipOf(owner, combat)`＝`Digest64(hash(userId, shots))`；`AnimationInputOf` 多收 `Owner`、填 `shotClip`。序號只選動畫：`JudgeShots`、`UseWeapons` 不讀它。
-- 聲音看武器（宣告第 4.8 節）**延到 #427 合併後**：#427 改寫 `PlaySounds`，先做會整段衝突。
+- 聲音看武器（宣告第 4.8 節）**延到 #427 合併後**：#427 改寫 `PlaySounds`，先做會整段衝突。（#427 合併後在修訂 18 做了，見第 3 步之後的一節。）
 
 ### 修訂 13：第一人稱的事件表（宣告第 14 節）
 
@@ -43,6 +43,25 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
   - 錨點：片段的 `Mark23_Root` 帶 0.48 的補償、`main_j` 跟著移，用 `main_j` 當錨點會把補償抵消；改用不動的 `Armature`，offset 算成和 Nailer 同一個「模型 → 鏡頭」轉換。暫時的探測確認兩邊 `Armature` 在鏡頭裡都是 (0.069476, −1.6231, 0.89177)（主 checkout `build/evidence/gyo2-unarmed-punch/fists_framing.txt`）。
   - Jab／Cross 是哪隻手：第 11 節的未確認，用 `fbxhands.py` 讀關鍵幀查了：`Punch_Jab` 左手、`Punch_Cross` 右手，和第一人稱 [左, 右] 同一邊。
 - 文件：`assets.zh-Hant.md` 第 3.4 節加 `seconds` 與錨點的說明；原則第 5 條「空手的片段放手臂資料夾」改成「空手＝拿 `fists`，片段在 `weapons/fists/viewmodel/animations/`」（I1 已定，這裡沒跟上）。
+
+### 第 3 步：K3′、`select 255`、長按 F（宣告第 4.9、4.9.1、13 節；修訂 17）
+
+- 動工：#427、#416 合併後 merge `origin/gyo2` `44a696b4a`（merge commit `088ae1e89`）。衝突三檔（`ClientWorld.hpp`／`.cpp` 的換彈聲改成 #427 的 `present::EventSound`、`PvpWorld.cpp` 的玩家生成 bundle 同時有 `PickupRecord` 與 `WeaponTiming`）。
+- `ActiveItem`：`target`＝想要的槽，`== slot` 沒在換；加 `Holding(slot)`（`{slot, slot, 0, 0}`）與 `Changing()`（`target != slot`）。`Ready()` 讀 `!Changing()`。
+- `SwitchWeapons`：`select == kSelectDefaultWeapon`（255）＝想要槽 0；開始換的條件「沒在換、`select` 不是 0、想要的槽不是手上的、那一槽有武器（槽 0 一定有：預設武器）」。收完：那一槽仍有武器 → `slot = target`、拔出的 `readyTick`；空了 → `target = slot`（回到原處）。
+- 重生、進場（`Carried.cpp`）、生成（`SeatPlayers`、`SpawnLocalPlayer`）、撿起（`GroundItems.cpp`，條件「`slot == 0` 且沒在換」）都經 `Holding`。
+- `HeldChange` 加 `changing`；`AnimationInputOf` 與 #427 的換槍音效（`ClientWorld.cpp` 的 `WeaponChangeTicks`）讀它，不再讀 `target != 0`。
+- `ActiveItemCodec` 版本 2 → 3（讀寫不變）。
+- 長按 F：`assets/object_fps_pvp/controls/controls.json`（新，`{"version": 1, "holster_hold_seconds": 0.4}`，catalog `object_fps_pvp.controls.settings`）；`present::ControlsSettings`／`ParseControlsSettings`；`PresentationContent::controls`；`Controls` 要設定才能建（沒有預設值）。`ReadControls` 寫 `frame.holster`（F 按著）與 `frame.seconds`（Frame World 的 `RealTime`）。按住到門檻的那一幀留一個 `holster` press，一次按住只一個；Sim World 的 `StepInputOf` 寫成 `select = 255`（同一 step 有數字鍵時收槍優先）。
+- 開槍聲看武器（第 4.8 節）不在這一步：會改 #427 的 `sfx.json` 格式，已轉主會話（修訂 17 第 7 點）。
+
+### 修訂 18：開槍聲看武器（宣告第 4.8 節，A；主會話判）
+
+- `audio/sfx.json` version 6 → 7：`local_shot`、`remote_shot` 只有 `volume`、`maximum_distance`；寫 `clip` 或 `group` 讀檔失敗（`present::IsShotCue`）。
+- Nailer、AK 的 `viewmodel.event_sounds.json` 加 `"shoot"`（`gun_shoot`、sync 0、gain 1.0、`effects`）；拳頭沒有 event_sounds＝不播。
+- `ViewmodelDefinition::shotSound`（`std::optional<present::EventSound>`）；`LoadViewmodel` 不再只在有 `magazine_in` 事件時才讀 event_sounds（`shoot` 和換彈片段無關）；`RequestAssets` 預載它的 clip。
+- `PlaySounds`：開槍的人目前的武器（`HeldView.weapon`）的 `shotSound`；自己置中（`LocalShot.volume × gain`），別人 `HeardGains(RemoteShot, …) × gain`；group 用武器的。出貨的值和改前相同（同一 clip、gain 1.0、同一 group）。
+- 和音效卡（`local_81a33a27`，G4，PR #435）的分工已講好：v7 只由本批升；`SoundCues.cpp` 的 cue 迴圈後合併的一方解衝突；它改 `std::optional<Cue>` 時，在 `shotHeard` 加「cue 沒有值就不播」。
 
 ## 測試
 
@@ -69,7 +88,18 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
   - 讀表的測試加：`seconds` 讀進每個片段（`[pvp-viewmodel-seconds-read]`）；沒寫＝沒有（`[pvp-viewmodel-seconds-optional]`）；`0`、`-0.5`、字串讀不進來（`[pvp-viewmodel-seconds-positive]`）；出貨的拳頭各列（`[pvp-fists-fp-rows]`）。
   - 拳頭的端到端：手臂的每個零件上鏡頭的層（`[pvp-fists-fp-arms-drawn]`），槍與槍的手臂都不在。
 - 第一人稱與第三人稱選同一段：第一人稱 `shotClip % 個數`（`[pvp-viewmodel-shot-pick]`）與第三人稱的序號同一個值（`[pvp-punch-clip-every-end]`）；兩邊表的順序（左＝Jab、右＝Cross）是資料，用 `fbxhands.py` 查了（上面），沒有寫成測試。
-- 沒寫的：聲音的兩條（跟第 4.8 節一起延後）；對手看不到你身上的 `WeaponTiming`（等主會話判公開／私人）。
+- 第 3 步（K3′、收槍、長按 F）：
+  - `world: the holster puts the weapon in hand away, then takes the default weapon out…`（`SwitchTests.cpp`，一把與兩把各跑一次）：進場時 `Holding(1)`（`[ws-entry-holding]`）；`select 255` → `{1, 0, began, 0}`、不能用（`[ws-holster-start]`）；`HeldChange.changing`、片段的 `hideStart`（`[ws-holster-changing]`）；收的期間不出手（`[ws-holster-hide-no-fire]`）；收完 `{0, 0, began, 收完＋拳頭的拔}`（`[ws-holster-put-away]`）；拔的期間不出手（`[ws-holster-draw-no-fire]`）；之後出一拳、Nailer 的彈匣不動（`[ws-holster-punch]`）；按 1 回槍，收的時間是拳頭的 `hide_seconds`（`[ws-holster-back]`）。
+  - `world: the holster stops the reload of the weapon in hand; a respawn puts the first weapon in hand again`：換彈中止、彈匣與背包不變（`[ws-holster-stops-reload]`）；收槍後死亡，重生是 `Holding(1)`（`[ws-holster-respawn]`）。
+  - `world: a change whose slot no longer holds a weapon when the one in hand is put away ends where it began`：#384 留下沒測的那一支（`[ws-target-gone]`）。
+  - `[ws-holster-in-hand]`（加在 `a select of the slot in hand…`）：拳頭在手上時 `255` 不理。
+  - `PvP controls: the controls' settings read the shipped file…`（`[pvp-controls-read]`、`[pvp-controls-refused]`）；`…held to its seconds is a holster press for one step, once a hold…`（`[pvp-holster-short]`、`-held`、`-once`、`-again`）；`…reaches its seconds in frames that run no step…`（`[pvp-holster-waits]`、`[pvp-holster-settings]`：門檻 1.0 s 時 0.5 s 不送）；`…nothing without the pointer, and a short press…`（`[pvp-holster-captured]`、短按不送也不是互動）。
+  - `client: F held to its seconds holsters the Nailer at the Match, heard as a holster and a draw…`（端到端）：按住一半的門檻不換（`[ws-client-holster-short]`）；按住過門檻 Match 換到拳頭（`[ws-client-holster]`），Client 聽到收槍與拔出兩聲（`[ws-client-holster-sound]`，#427 那一行的守門）。
+- 修訂 18（開槍聲看武器）：
+  - `client: a punch is silent, the own and the other player's; the other player's Nailer shot is heard`：自己的一拳不出聲（`[pvp-punch-silent]`）；別人的拳不出聲（`[pvp-remote-punch-silent]`）；別人換回 Nailer 後開槍聽得到（`[pvp-remote-shot-heard]`）。自己的 Nailer 開槍聽得到由既有的「the shot was played」守。
+  - 讀表的測試加：拳頭沒有 `shotSound`（`[pvp-fists-no-shot-sound]`）；兩把槍是 `gun_shoot`（`[pvp-gun-shot-sound]`）。
+  - `SoundCuesTests.cpp`：開槍 cue 沒有 clip（`[sound-shot-cue]`）、volume 0.8、RemoteShot 200 m；讀檔拒絕多兩條（開槍 cue 寫了 clip、寫了 group）；兩把槍的 `shoot` 照出貨讀（`[sound-weapon-shot]`）。
+- 沒寫的：複製與回滾的「收槍的 `select 255` 被 Match 修正時 `ActiveItem` 回到 Match 的值」沒有另寫：`select` 是一般的輸入、`ActiveItem` 的回滾與 #384 的換槍同一條路（`[ws-predict-active]`），K3′ 不改這條路。
 
 ## 改判定的檢證
 
@@ -86,7 +116,11 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 | 第一人稱的六個 client 測試（`drawn from their own models`（`ClientTests.cpp:1219`）、placement（:1718）、手臂的片段檔（:1736、:1747）、`a change of weapons plays Hide, then Draw`（:1905）、`without a skin`（:2215）、`[ws-grip]`（:2258、:2262）；宣告第 14.5 節；檢證者補列前兩個） | 有模型的武器照定義擺、片段綁得上；換槍播 `Hide` 再 `Draw`；有 `world` 檔的武器第三人稱拿著 | 「每把武器都有五個固定片段、都有模型、都有 `world`」不再成立（使用者拿掉的規定）；迴圈只走有模型／有 `world` 的武器 | 固定欄改成查表；`[ws-grip]` 加「有 `world` 檔＝第三人稱拿著、沒有＝不拿」，一把一把對 | 「沒有片段的事件怎麼辦」由新的事件表測試守（遺棄、往下找、時間段還沒開始不算、全沒有不取樣、一幀裡跳過的全記、每個（武器, 事件）log 一次）；突變 `pvp-vm-*`。迴圈用 `models.empty()` 跳過後，沒有判定守「出貨的槍有模型」（只有 Nailer 經 `[ws-viewmodel-hidden]` 間接守）：這屬於使用者拿掉的「每把武器都要有」那條規定 | `tests/object_fps_pvp/client/ClientTests.cpp` |
 | I1 的「空手時第一人稱、第三人稱都不畫槍」 | 空手不畫槍 | — | 空手＝拳頭：第一人稱沒有模型＝不畫（決定 D，片段交付後才畫手臂）；第三人稱沒有 `world`＝不拿東西。修訂 16：片段交付，第一人稱畫拳頭的手臂（`[pvp-fists-fp-arms-drawn]`），槍與槍的手臂仍不畫（`[ws-viewmodel-hidden]`） | 拳頭的端到端 client 測試、`[ws-grip]` | `ClientTests.cpp` |
 | 測試輔助函式（`WorldTestSupport.hpp:209-240` 的 `HeldMagazine`、`HeldTiming`、`InHand`、`HeldPoseOf`；檢證者補列） | 讀手上的武器的狀態 | 改走 `WieldedOf`：空手時 `InHand` 從回空變成回拳頭的規則 | — | 現有呼叫處都在有槍的情境，沒有期望值因此改變（檢證者查過） | `WorldTestSupport.hpp` |
-| 宣告第 9.6 節「`select == 255` 換到預設武器」（檢證者補列） | — | 本範圍沒有做：屬第 3 步（K3′，等 #427），`SwitchTests.cpp:390-397` 仍是 255 不理 | — | — | — |
+| 宣告第 9.6 節「`select == 255` 換到預設武器」（檢證者補列；第 3 步做了） | `select` 指到空格、口袋、手上那一格、超過角色欄位都不理 | `[ws-one-weapon]`、`[ws-ignore]` 的迴圈拿掉 `255`：以前它代表「超過角色欄位的值」，現在是收槍（有槍的人會開始收） | 新增 `[ws-holster-in-hand]`（拳頭在手上時 `255` 不理）與第 3 步的收槍測試 | 「超過角色欄位不理」：同一迴圈的 `7`（角色 6 欄）；空格 `2`、口袋 `3`～`5`、手上那一格 `1` 照舊 | `SwitchTests.cpp` |
+| `PvP sound settings parse the product content…`（`SoundCuesTests.cpp:59` 起；修訂 18，停止條件 7，主會話判 A 時給的條件） | 出貨的 `sfx.json` 讀得進來、每個 cue 的值照檔案；壞的值被拒 | `LocalShot.clip == gun_shoot` 不再成立：開槍 cue 沒有 clip（聲音是武器的）；「每個 cue 都在 effects 群組」縮成「有 clip 的 cue」（開槍 cue 沒有 group） | `LocalShot`、`RemoteShot` 的 clip 是空的、`IsShotCue` 只認這兩個（`[sound-shot-cue]`）；LocalShot 的 volume 0.8、RemoteShot 的距離 200 m；開槍 cue 寫了 clip 或 group 被拒；version 6 被拒（原本是 5） | 「開槍播 `gun_shoot`」改由武器的 `shoot` 守：`[sound-weapon-shot]`（兩把槍照出貨讀）、`[pvp-gun-shot-sound]`（Client 讀進 `shotSound`）、`[pvp-remote-shot-heard]` 與既有的「the shot was played」（實際送出）；拳頭不出聲 `[pvp-punch-silent]`、`[pvp-remote-punch-silent]`；突變 `pvp-shot-*` | `tests/object_fps_pvp/SoundCuesTests.cpp`、`ClientTests.cpp` |
+| 同一 TEST_CASE 的兩條拒絕（「cue 沒有 group」「group 不在表裡」）、`event sounds` 的兩條（「沒有 group」「表裡沒有的 group」）的輸入（修訂 18） | 少 group、group 不在表裡的 cue／事件被拒 | 改寫的對象：sfx 的從 `local_shot`（不再有 group）換成 `hit_taken`；event_sounds 的從「唯一的 `group`」換成 `magazine_in` 那一列的（檔裡多了 `shoot`，原字串不再唯一） | — | 同一斷言、同一個期望（拒絕） | `SoundCuesTests.cpp` |
+| `[sound-assets-load]` 的「cue 與換彈聲指到 catalog 的 sound」（修訂 18） | 每個被引用的 clip 都在 catalog 裡、是 sound | 收集時跳過空的 clip（開槍 cue） | 加入兩把槍的 `shoot` 的 clip | 同一斷言 | `SoundCuesTests.cpp` |
+| K3′ 的「沒在換」寫法（第 3 步；宣告第 13.3 節） | 拿著一把、沒在換可以開槍換彈；換槍中不行；重生回到第 1 把；空手撿起武器直接拿在手上 | 沒有：期待值是同一狀態換一種寫法（`target` 從 0 改成等於 `slot`）：`[ws-put-away]`、`[ws-respawn-first]` 兩處、`[ws-one-weapon]` 的兩處、`[ws-ignore]`、`[ws-any-count]`（`target == slot`）、`[tp-ends-same]` 的 `!changing` 與等候迴圈、`[ws-pickup-ak]`（`PickupTests.cpp`） | `{1, 0, …}`（正在收槍）時 `Ready()` 是 false（`[ws-holster-start]`）；重生、進場、撿起後 `target == slot`（`[ws-respawn-first]`、`[ws-entry-holding]`、`[ws-pickup-ak]`）；收槍走完是 `{0, 0, …}`（`[ws-holster-put-away]`）；`hiding.change.changing`（`[tp-ends-same]`）；目標格空了回到原處（`[ws-target-gone]`） | 每一條舊斷言都改寫、沒有刪；突變 `pvp-k3-*` 守「每個建 `ActiveItem` 的地方經 `Holding`」 | `SwitchTests.cpp`、`PickupTests.cpp` |
 | `[pvp-viewmodel-abandoned]` 的寫法（本批新的測試，第 6 步後改） | 跳過的事件被記下 | `pick.abandoned == X` → `Abandons(pick, X)`（一幀裡跳過的事件改成全部記下，修訂 15） | 加 `[pvp-viewmodel-abandoned-every]`（沒有任何列時 `Shoot`、`Draw`、`Idle` 都在；拳頭的端到端多驗 `Idle` 記一次）、`[pvp-viewmodel-span-ahead]` | 同一 TEST_CASE | `ClientTests.cpp` |
 | 拳頭的端到端（`ClientTests.cpp`，`…the fists have no first-person clip yet…` 改名 `…the fists' first person: their arms drawn, Idle and the punches played…`；修訂 16，宣告第 14.5 節） | 沒有列的事件被遺棄、每個（武器, 事件）只記一次；揮拳的時序照規則 | 「`Shoot`、`Idle` 各記一次」「沒有第一人稱模型上鏡頭的層」（`[pvp-viewmodel-no-model]`）不再成立：片段交了，決定 D 的過渡結束 | `Shoot`、`Idle` 一行都不記（`[pvp-fists-fp-rows]`）；拳頭手臂的每個零件上層（`[pvp-fists-fp-arms-drawn]`）；槍與槍的手臂的零件都不在（`[ws-viewmodel-hidden]`） | 遺棄與記一次：同一測試的 `Draw`（`[pvp-viewmodel-abandoned-once]`）與合成的事件表測試；「排在後面的 `Idle` 沒有列也記」原本兩處守，現在只剩合成測試（沒有任何列的定義，`[pvp-viewmodel-abandoned-every]`；突變 `pvp-vm-abandoned-first-only` 本來就由它殺） | `tests/object_fps_pvp/client/ClientTests.cpp` |
 | 讀表（`…a weapon's first-person table reads any of its rows…`，標題加 `seconds`；修訂 16） | 每一列、模型、`anchor_node` 都選填；出貨的拳頭照資料讀 | 「出貨的拳頭沒有模型、空表」（`[pvp-viewmodel-no-model]`、`[pvp-viewmodel-empty-table]` 掛在出貨的拳頭上）不再成立 | 出貨的拳頭逐列查：一個模型、`Idle` 沒有秒數、兩拳各 0.5 s、沒有 `Reload`／`Draw`／`Hide`（`[pvp-fists-fp-rows]`、`[pvp-viewmodel-seconds-*]`） | 「沒有模型、空表的定義讀得進來」改由同一 TEST_CASE 在複製的內容寫一份沒有模型、空表的拳頭來守（同兩個 tag） | 同上 |
@@ -115,6 +149,11 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 - 補測試後 `object_fps_pvp` cpu 10/10 通過。
 - 第 6 步的修正後：`object_fps_pvp` cpu 10/10 通過；第一人稱相關的突變 11/11 killed（新 2：`pvp-vm-span-start-unread`、`pvp-vm-abandoned-first-only`；find 在改動範圍或殺它的測試被改 9）。
 - 修訂 16：`object_fps_pvp`／asset／`build.assembly` 的 cpu 測試 20/20 通過（容器 `ci-linux`）。突變 17/17 killed（新 7：`pvp-vm-seconds-*`；殺它的測試被改或輸入的出貨資料變了 10：`pvp-viewmodel-{copy,arms-share-pose,arms-not-drawn,idle-clamped,unturned,anchor-ignored}`、`pvp-model-texture-ignored`、`pvp-ws-hide-not-stretched`、`pvp-vm-anchor-not-rest`、`pvp-vm-events-required`）。突變表 706 個。
+- 第 3 步＋修訂 18：`object_fps_pvp`／asset／`build.assembly` 的 cpu 測試 20/20 通過（容器 `ci-linux`）。全量 `ctest` 另有失敗，都是容器環境：`build.ci`（容器裡沒有 `.git`、Go 測試）與 GPU 標籤的測試（沒有顯示裝置）；和本批無關，L1 會跑。
+  - 突變（D184）48 個：新 23（`pvp-k3-*` 9、`pvp-holster-*` 10、`pvp-controls-hold-unread`、`pvp-shot-sound-first-weapon`、`pvp-shot-sound-unread`、`pvp-shot-cue-clip-accepted`），find 在改動範圍或殺它的測試被改 25。第一輪 45 killed、1 survived、2 stale。
+  - survived `pvp-holster-uncaptured`：測試在拿到指標前呼叫了 `Take()`，`Take()` 會清掉 pending 的 press，突變留下的收槍 press 在 Tab 之前就被清掉。改測試：沒拿到指標時按住、Tab 拿指標、仍按住，中間不 `Take()`；之後的 `Take()` 不得有收槍。重跑 killed。
+  - stale `pvp-ws-empty-slot-taken`、`pvp-ws-select-two-slots`：`SwitchWeapons` 改讀 `wanted` 後 find 對不上；改寫 find（突變的意思不變）後重跑都 killed。
+  - 結果 48/48 killed；突變表 752 個（合併 `origin/gyo2` 後 729＋新 23）。
 - A/B（第 9.5 節）：改前＝`8c51177d9`（merge origin/gyo2 `f346f140f`），改後＝第 0～2 步＋修訂 13。`--team-rules survival` × `pvp_corners_v1`、`pvp_training_v1` × 一般／`--report`，四組都 `ab.py` exit 0：
   - `res`、`input`、`coverage` 行逐行相同（corners 31435 行、training 19735 行）。
   - 改後每個 `own` 行都是 `timing=0,0`（corners 6052 行、training 3712 行）：整場沒有人用到預設武器。
@@ -123,6 +162,9 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
   - 證據：主 checkout `build/evidence/gyo2-unarmed-punch/ab/{before,step2}/`（含 `HEAD.txt`、`SHA256SUMS`）、比法 `ab/ab.py`。
   - 合併 `origin/gyo2`（`cd4a27886`）後重做一次：改前＝`cd4a27886`（`ab/before2/`），改後＝`68b68d204`（`ab/head2/`）。四組 `ab.py` 都 exit 0；結果同上（`res`／`input`／`coverage` 逐行相同，corners 31435 行、training 19735 行；`own` 全是 `timing=0,0`，corners 6052 行、training 3712 行；`report` 行沒有不同）。
   - 修訂 16 後（`ab/head3/`）：四個輸出和 `head2` 的 SHA-256 逐一相同（第一人稱的改動只在 Client 的呈現，catalog 多的四列不進 core script 的輸出）。
+  - 第 3 步＋修訂 18：改前＝`088ae1e89`（merge `origin/gyo2` `44a696b4a`，第 3 步之前；`ab/before3/`，容器 `/work/base3` 另建），改後＝同一 HEAD＋本批未提交的改動（`ab/head4/`）。四組 `ab.py` 都 exit 0：`res`／`input`／`coverage` 逐行相同（corners 31435 行、training 19735 行）；`own` 全是 `timing=0,0`（corners 6052 行、training 3712 行）。
+    - 不同的：每步的權威 digest 與 `rest` 行（corners 4962 行、training 3402 行）——核心 PvP 的場次 `ActiveItem` 從 `{1, 0, 0, 0}` 變成 `{1, 1, 0, 0}`（宣告第 13.2 節預期的）。`report` 行只有 `match`／`client` 的 `c ActiveItem v2 → v3` 與跟著變的 protocol hash（`883f05dd7fb10cda` → `7407a9eff20b8cb5`），各 4 行；第 9.5 節允許。
+    - 和 `before2` 比也 exit 0；`report` 行另有 `PlayerCombat v3 → v4`，是合併 `origin/gyo2` 帶進來的，不是本批（所以另建 `before3`）。
 
 ## 和宣告不同的地方
 
@@ -131,7 +173,7 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
    - 查證：Engine 的 `privateComponent` 是整個型別的開關（`engine/net/Replication.hpp` `ComponentEntry::privateComponent`；看得到的由 `PeerVisibility::ShowPrivate<T>(entity)` 逐實體開）。物品上的 `WeaponTiming` 本來就公開（第三人稱的換彈動畫、Match 擺 hitbox 讀 `ReloadOf`；既有的 `[pvp-item-timing-public]`）。沒有呈現或判定要讀別人預設武器的時序：`ReloadOf` 對沒有彈匣的武器回空，第三人稱出拳讀 `lastShotTick`。公開也不多洩漏：預設武器一定沒有彈匣（`reloadEndTick` 恆 0），`nextShotTick`＝公開的 `lastShotTick`＋規則的冷卻。頻寬：每一拳每個 Peer 多一筆 16 B 差分。rollback digest：不變（`authority.Component<WeaponTiming>` 本來就在；私人只影響 Client 收不收得到）。
    - 比過的：B 型別改私人、`ShowPlayers` 對每個 Peer 開全部物品的時序（約 10 行，每幀 O(Peer×物品)；物品那份變成「私人但人人看得到」，動到 I1 已合併的物品複製）。C 另立玩家專用的私人型別（`Wielded.state` 統一讀 `WeaponTiming` 的路拆成兩條，`UseWeapons`、`Die`、重生、`AnimatePlayers`、`JudgeShots` 都要分）。
    - 選 A 的理由：私人藏不住任何東西；B、C 只是為了對應宣告字面加結構。
-3. 聲音看武器（第 4.8 節）延到 #427 合併後。
+3. 聲音看武器（第 4.8 節）延到 #427 合併後；合併後照主會話判的 A 做（修訂 18）。開槍 cue 也不帶 `group`（卡片自判：武器的 `shoot` 已有 group，兩邊都有就有一邊沒人讀）。
 4. 角色資料是 version 5（宣告寫 4：I1 合併時已經是 4）；`characterDigest` tag `character/6`。
 5. `default_weapon` 在 `LoadGameContent` 解析成索引（宣告沒寫在哪一層）。
 6. 第一人稱定義的模型、`anchor_node`、事件檔、聲音檔都改成選填（拳頭沒有模型，決定 D）；`[pvp-weapon-viewmodel-required]` 不變。
@@ -141,6 +183,8 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 10. 修訂 16 的錨點用 `Armature`（宣告第 4.7 節原寫 `main_j` 或 `RightHand1`）：交付的片段的根骨頭帶補償，用 `main_j` 會抵消它（宣告第 14.8 節）。
 11. 修訂 16 的檔名、動作名照交付的（第 4.7.1 節的規格寫 `Fists_FPS_*`、`Armature|*`）；手臂模型 `Punch_Arms_FPS.fbx` 是規格沒有的，放 `characters/player/arms/models/`（共用現有貼圖）。
 12. 主會話的指示寫「修訂 14」：14、15 已用掉，寫成修訂 16。
+13. 第 3 步的實作細節（宣告修訂 17 第 1～6 點）：`ActiveItem::Changing()` 一個讀法；撿起時整個換成 `Holding(plan.slot)`（`readyTick` 歸零）；目標格空了 `target = slot`、補 `[ws-target-gone]`；長按 F 經 `StepInput::holster` 交給 Sim World 才寫成 255，同一 step 收槍優先；`Controls` 沒有預設建構；#384 的 `[ws-one-weapon]`、`[ws-ignore]` 拿掉 `255`。
+14. 宣告第 9.7 節「收槍的 `select 255` 在 Client 預測、被修正時 `ActiveItem` 回到 Match 的值」沒有另寫測試（理由在「測試」一節末）。
 
 ## 寫死必填審查的通知（主會話 2026-12-04，報告：主 checkout `build/evidence/gyo2-required-assets-review/report-2026-12-04.zh-Hant.md`）
 

@@ -88,6 +88,7 @@
 // Frame World has no rollback: what it makes stays until it takes it away.
 
 #include "object_fps_pvp/data/ArenaMap.hpp"
+#include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/present/Overhead.hpp"
@@ -178,6 +179,7 @@ struct ViewmodelDefinition final {
     float recoilRecoveryPerSecond = 0.0F;
     float magazineInSeconds = 0.0F;                            // the event's time in the Reload clip
     present::EventSound reloadSound;                           // the sound of its magazine_in
+    std::optional<present::EventSound> shotSound;              // its event sounds' shoot (none: its shots are silent)
     // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id, the
     // character's socket it hangs from and its grip there (character::GripMatrix).
     struct Held final {
@@ -236,9 +238,10 @@ private:
 [[nodiscard]] float RecoilRadians(const ViewmodelDefinition& viewmodel, double seconds);
 
 // What the Client reads before it starts, besides the game's content: the sound, hit feedback and door picture
-// settings and every weapon's first- and third-person definitions.
+// settings, the controls' settings and every weapon's first- and third-person definitions.
 struct PresentationContent final {
     present::SoundSettings sound;
+    present::ControlsSettings controls;
     present::HitFeedbackSettings hitFeedback;
     present::DoorPictureSettings doors;
     present::OverheadSettings overhead;
@@ -246,9 +249,9 @@ struct PresentationContent final {
     std::vector<ViewmodelDefinition> viewmodels;
 };
 
-// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json, and
-// for each weapon of weapons/weapons.json the definitions its weapon.json names: viewmodel and world, relative to its
-// folder, through the catalog); nullopt with error naming the file.
+// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json,
+// controls/controls.json, and for each weapon of weapons/weapons.json the definitions its weapon.json names: viewmodel
+// and world, relative to its folder, through the catalog); nullopt with error naming the file.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
 // The game's content and the presentation's, shared by every World's build (boot-logo declaration 4.6): given at

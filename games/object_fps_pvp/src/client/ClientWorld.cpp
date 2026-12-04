@@ -607,8 +607,10 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
         a.heldSockets.push_back(socket);
         auto& models = a.viewmodels.emplace_back();
         for (const ViewmodelModel& model : viewmodel.models) models.push_back(requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(model.asset)));
-        if (!viewmodel.reloadSound.clip.empty() && a.clips.count(viewmodel.reloadSound.clip) == 0) {
-            a.clips[viewmodel.reloadSound.clip] = requests->Load<AU::Clip>(A::AssetId(viewmodel.reloadSound.clip));
+        for (const present::EventSound* event : {&viewmodel.reloadSound, viewmodel.shotSound ? &*viewmodel.shotSound : nullptr}) {
+            if (event != nullptr && !event->clip.empty() && a.clips.count(event->clip) == 0) {
+                a.clips[event->clip] = requests->Load<AU::Clip>(A::AssetId(event->clip));
+            }
         }
     }
     a.font = requests->Load<TX::FontData>(A::AssetId("object_fps_pvp.font.ui"));
@@ -624,6 +626,7 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
 K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::ButtonInput<I::MouseButton>> mouse,
                              K::Res<I::AccumulatedMouseMotion> motion, K::Res<I::CursorPosition> cursor,
                              K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<GamePageState> page,
+                             K::Res<WT::RealTime> real,
                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
                              K::ResMut<ClientControls> state, K::ResMut<W::WindowRequest> request) {
     ClientControls& c = state.Get();
@@ -641,6 +644,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     const GamePage shown = page->Current().value_or(GamePage::Loading);
     const bool loading = shown == GamePage::Loading || shown == GamePage::Leaving;
     present::ControlsFrame frame;
+    frame.seconds = static_cast<double>(real->elapsed) / 1e9;
     frame.focused = !window->known || window->focused;
     frame.insideWindow = cursor->position.has_value();
     frame.tab = !loading && keys->JustPressed(I::KeyCode::Tab);
@@ -658,6 +662,8 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
         if (keys->JustPressed(static_cast<I::KeyCode>(static_cast<int>(I::KeyCode::Digit1) + n - 1))) frame.select = n;
     }
     frame.fireHeld = mouse->Pressed(I::MouseButton::Left);
+    // F held: the holster (unarmed-punch declaration 4.9.1; a short press means nothing).
+    frame.holster = keys->Pressed(I::KeyCode::F);
     frame.forward = keys->Pressed(I::KeyCode::W);
     frame.back = keys->Pressed(I::KeyCode::S);
     frame.left = keys->Pressed(I::KeyCode::A);
@@ -708,7 +714,8 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules)
     input.Hold(PW::kHoldCrouch, step.crouch);
     input.Press(PW::kPressFire, step.fire);
     input.Hold(PW::kHoldFire, step.fireHeld);
-    input.select = step.select;
+    // The holster asks for the default weapon (over a number key of the same step).
+    input.select = step.holster ? PW::kSelectDefaultWeapon : step.select;
     input.Press(PW::kPressReload, step.reload);
     input.Press(PW::kPressInteract, step.interact);
     // Readiness is not the player's input: stale controls keep it.
@@ -1302,13 +1309,16 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     if (s.submitter == nullptr) return {};
     const present::SoundSettings& settings = screen->presentation->sound;
     const TM::TimePoint at = TM::MonotonicClock::now();
-    const auto play = [&](const present::SoundCue cue, const present::StereoGains gains) {
-        const present::SoundSettings::Cue& c = settings.cues[static_cast<std::size_t>(cue)];
-        const auto found = assets->clips.find(c.clip);
+    const auto send = [&](const std::string& clipId, const present::StereoGains gains, const std::size_t group) {
+        const auto found = assets->clips.find(clipId);
         if (found == assets->clips.end()) return;
         const AU::Clip* clip = view->Get(found->second);
         if (clip == nullptr) return;
-        SendSound(*s.submitter, *clip, gains, c.group, settings, at);
+        SendSound(*s.submitter, *clip, gains, group, settings, at);
+    };
+    const auto play = [&](const present::SoundCue cue, const present::StereoGains gains) {
+        const present::SoundSettings::Cue& c = settings.cues[static_cast<std::size_t>(cue)];
+        send(c.clip, gains, c.group);
     };
     const auto volume = [&](const present::SoundCue cue) { return settings.cues[static_cast<std::size_t>(cue)].volume; };
     const PW::PlayerBody* own = nullptr;
@@ -1320,14 +1330,29 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     });
     // The other players' cues are heard at the own player's ear, from the middle of their body; what is drawn between
     // them lowers them (Occluded: the same as hides a label).
-    const auto heardAt = [&](const present::SoundCue cue, const Math::Vec3 source) {
-        if (own == nullptr) return;
+    const auto heardGains = [&](const present::SoundCue cue, const Math::Vec3 source) -> std::optional<present::StereoGains> {
+        if (own == nullptr) return std::nullopt;
         const Math::Vec3 ear = own->feet + Math::Vec3{0.0F, sim::EyeHeight(rules->body, own->crouched != 0), 0.0F};
         const bool occluded = Occluded(occluders->View(), ear, source);
-        if (const auto gains = present::HeardGains(cue, ear, controls->controls.Yaw(), source, occluded, settings)) play(cue, *gains);
+        return present::HeardGains(cue, ear, controls->controls.Yaw(), source, occluded, settings);
     };
-    const auto spatial = [&](const present::SoundCue cue, const PW::PlayerBody& body) {
-        heardAt(cue, body.feet + Math::Vec3{0.0F, 0.5F * sim::BodyHeight(rules->body, body.crouched != 0), 0.0F});
+    const auto heardAt = [&](const present::SoundCue cue, const Math::Vec3 source) {
+        if (const auto gains = heardGains(cue, source)) play(cue, *gains);
+    };
+    const auto middle = [&](const PW::PlayerBody& body) {
+        return body.feet + Math::Vec3{0.0F, 0.5F * sim::BodyHeight(rules->body, body.crouched != 0), 0.0F};
+    };
+    const auto spatial = [&](const present::SoundCue cue, const PW::PlayerBody& body) { heardAt(cue, middle(body)); };
+    // A shot sounds its weapon's shot sound (none: silent, the fists), at its gain times the shot cue's volume and
+    // reach: the own at the centre (LocalShot), the others' where they are (RemoteShot).
+    const auto shotHeard = [&](const K::EntityId id, const bool mine, const PW::PlayerBody& body) {
+        const HeldView* held = helds.Get<HeldView>(id);
+        const auto& viewmodels = screen->presentation->viewmodels;
+        if (held == nullptr || held->weapon >= viewmodels.size() || !viewmodels[held->weapon].shotSound) return;
+        const present::EventSound& shot = *viewmodels[held->weapon].shotSound;
+        const auto gains = mine ? std::optional{present::CentredGains(volume(present::SoundCue::LocalShot))}
+                                : heardGains(present::SoundCue::RemoteShot, middle(body));
+        if (gains) send(shot.clip, {gains->left * shot.gain, gains->right * shot.gain}, shot.group);
     };
     // A door is heard from its leaf (its own leaf does not stand between: the cue is inside it).
     for (const auto& [cue, leaf] : placedCues) heardAt(cue, leaf);
@@ -1344,11 +1369,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
             if (mine) s.confirmedHeard = shot.tick;
         } else if (combat.lastShotTick > heard->second) {
             heard->second = combat.lastShotTick;
-            if (mine) {
-                play(present::SoundCue::LocalShot, present::CentredGains(volume(present::SoundCue::LocalShot)));
-            } else {
-                spatial(present::SoundCue::RemoteShot, body);
-            }
+            shotHeard(id, mine, body);
         }
         // A player's own sounds: the own player's at the centre, the others' where they are.
         const auto sounded = [&](const present::SoundCue cue) {
@@ -1369,7 +1390,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         state.dead = combat.life == sim::LifeState::Dead;
         state.lifeTick = combat.lifeTick;
         if (const HeldView* held = helds.Get<HeldView>(id)) {
-            state.held = present::WeaponChangeTicks{held->change.since, held->change.target != 0, held->change.readyTick};
+            state.held = present::WeaponChangeTicks{held->change.since, held->change.changing, held->change.readyTick};
         }
         if (const PW::PickupRecord* pickup = pickups.Get<PW::PickupRecord>(id)) state.pickupTick = pickup->tick;
         const present::PlayerSoundWatch::Cues cues = s.players[id].Observe(state);
@@ -2960,7 +2981,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(FrameMirror{});
         world.SetResource(RemoteView{});
         world.SetResource(ClientAssets{});
-        world.SetResource(ClientControls{});
+        world.SetResource(ClientControls{present::Controls{options.content->presentation->controls}});
         world.SetResource(ClientScreen{options.content->presentation});
         world.SetResource(ClientHud{});
         world.SetResource(ClientDoors{.settings = options.content->presentation->doors});
@@ -3299,18 +3320,22 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
             }
         }
     }
-    if (magazineIn && data::HasMember(definition, "event_sounds_asset_id")) {
+    if (data::HasMember(definition, "event_sounds_asset_id")) {
         const std::string soundsId = data::String(data::Member(definition, "event_sounds_asset_id"), "event_sounds_asset_id");
         const std::string soundsText = files.TextOf(soundsId);
         const auto soundsDocument = data::ParseDocument(soundsText);
         const auto soundEvents = data::AsObject(data::Member(data::AsObject(soundsDocument.Root(), soundsId), "events"), "events");
-        if (data::HasMember(soundEvents, "magazine_in")) {
+        const auto eventSound = [&](const char* event) {
             std::string soundError;
-            auto reloadSound = present::ParseEventSound(soundsText, "magazine_in", sound, soundError);
-            if (!reloadSound) throw std::runtime_error(soundsId + ": " + soundError);
+            auto parsed = present::ParseEventSound(soundsText, event, sound, soundError);
+            if (!parsed) throw std::runtime_error(soundsId + ": " + soundError);
+            return std::move(*parsed);
+        };
+        if (magazineIn && data::HasMember(soundEvents, "magazine_in")) {
             viewmodel.magazineInSeconds = *magazineIn;
-            viewmodel.reloadSound = std::move(*reloadSound);
+            viewmodel.reloadSound = eventSound("magazine_in");
         }
+        if (data::HasMember(soundEvents, "shoot")) viewmodel.shotSound = eventSound("shoot");
     }
     // The third-person weapon: its definition names its model.
     if (heldId) {
@@ -3485,6 +3510,16 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
             return std::nullopt;
         }
         content.hitFeedback = *settings;
+    }
+    {
+        auto text = ReadText(fs, root + "/controls/controls.json", error);
+        if (!text) return std::nullopt;
+        auto settings = present::ParseControlsSettings(*text, error);
+        if (!settings) {
+            error = root + "/controls/controls.json: " + error;
+            return std::nullopt;
+        }
+        content.controls = *settings;
     }
     {
         auto text = ReadText(fs, root + "/ui/overhead.json", error);
