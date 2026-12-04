@@ -109,6 +109,8 @@ Owner：「任務卡」移動屬性分兩邊（主會話 2026-12-04 開）。分
 - 本機 `ctest -R 'object_fps_pvp\.|asset\.catalog|build\.assembly'` 20／20。
 - 相關突變 47／47 killed（`mutations/review-fix.log`）：選法同上（改名的兩條算新的；`pvp-movement-of-default-jump`、`pvp-crouch-speed-unscaled` 的 `file` 跟著搬到 `sim/Movement.cpp`）。
 
+L1（`642e4940c`，run 47281838116）：macos-arm64、windows-x64 綠；linux-x64 的警告基準擋下一個新警告：gcc-14 的 `-Wrange-loop-construct`（`WorldTests.cpp` 重力 8／16 的迴圈複製了 `std::pair`，第 1 步寫的）。改成 `const auto&`，其他沒動。
+
 後續（本卡不做，交主會話排）：
 
 1. 角色屬性的欄位表（讀取、白名單、雜湊由一張 member pointer 表驅動；`Rules.cpp` 已有同一慣用法）與頂層成員的嚴格度，`BodySize` 一起。

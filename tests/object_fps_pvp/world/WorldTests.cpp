@@ -771,7 +771,7 @@ TEST_CASE("world: a World plays its team rule's movement and damage rules and it
         return peak;
     };
     // The character's legs (a jump speed of 4) under the world's gravity: 8 reaches 1 m, 16 half of it.
-    for (const auto [gravity, height] : {std::pair{8.0F, 1.0F}, std::pair{16.0F, 0.5F}}) {
+    for (const auto& [gravity, height] : {std::pair{8.0F, 1.0F}, std::pair{16.0F, 0.5F}}) {
         CAPTURE(gravity);
         LoneMatch match(played([gravity](sim::MovementRules& movement, sim::DamageRules&, sim::BodySize&, sim::MovementAbility& ability) {
             ability.jumpSpeed = 4.0F;
