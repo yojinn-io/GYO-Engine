@@ -145,9 +145,9 @@ void BuildFeed(O::WorldSetup& s, bool feedFirst) {
     K::SystemOptions feed = In("Feed", "Main", "PreUpdate");
     if (strategy) {
         if (feedFirst) {
-            feed.mounts[0].before = {OrderName<"RunRollback">{}};
+            feed.mounts[0].before = {GYO::Engine::Rollback::RunRollbackSystem{}};
         } else {
-            feed.mounts[0].after = {OrderName<"RunRollback">{}};
+            feed.mounts[0].after = {GYO::Engine::Rollback::RunRollbackSystem{}};
         }
         s.Registrar().AddSystem<&KeepNotes>(In("KeepNotes", "Main", "Update"));
     }
@@ -1176,9 +1176,9 @@ void BuildSteerFeed(O::WorldSetup& s, bool feedFirst) {
     const R::RollbackOptions* options = s.Options<R::RollbackOptions>();
     if (options != nullptr && options->strategy != nullptr) {
         if (feedFirst) {
-            feed.mounts[0].before = {OrderName<"RunRollback">{}};
+            feed.mounts[0].before = {GYO::Engine::Rollback::RunRollbackSystem{}};
         } else {
-            feed.mounts[0].after = {OrderName<"RunRollback">{}};
+            feed.mounts[0].after = {GYO::Engine::Rollback::RunRollbackSystem{}};
         }
     }
     rollback.SkipDuringResimulation(feed);

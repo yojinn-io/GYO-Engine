@@ -10187,6 +10187,19 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP sound settings parse*",
    "expect": "a cue with an empty clip"
+  },
+  {
+   "id": "pvp-orders-unresolved",
+   "what": "the window Module does not declare WindowSet: the Client's orders against it (and its own Systems' membership) find no target, and nothing but the unresolved-order list says so",
+   "guards": [
+    "v8-arch-gyo2-typed-order-targets"
+   ],
+   "file": "engine/modules/window/src/WindowModule.cpp",
+   "find": "    r.Set({.name = std::string(WindowSet::kName), .schedule = options.schedule});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: it connects*",
+   "expect": "\\[pvp-orders-resolved\\]"
   }
  ]
 }

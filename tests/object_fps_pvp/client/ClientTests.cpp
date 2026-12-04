@@ -190,6 +190,22 @@ bool HasResource(const K::World& world) {
     return world.Types().ResourceIdOf<T>().has_value() && world.Resource<T>() != nullptr;
 }
 
+// Every order a Product's Worlds write that found no target ("World: subject before|after|in target", joined by "; "; Kernel
+// FrozenRegistry::UnresolvedOrders).
+std::string UnresolvedOrders(O::Product& product) {
+    std::string out;
+    for (const std::string_view name : {"Sim", "Solo", "Frame", "Render", "Game"}) {
+        if (!product.HasWorld(name)) continue;
+        for (const K::UnresolvedOrder& order : product.World(name).GetWorld().Types().UnresolvedOrders()) {
+            const char* relation = order.relation == K::OrderRelation::Before ? " before "
+                                   : order.relation == K::OrderRelation::After ? " after "
+                                                                               : " in ";
+            out += (out.empty() ? "" : "; ") + std::string(name) + ": " + order.subject + relation + order.target;
+        }
+    }
+    return out;
+}
+
 struct TempDirectory final {
     std::filesystem::path path;
     TempDirectory() {
@@ -497,6 +513,12 @@ TEST_CASE("client: it connects, shows the arena and the other player, takes the 
     REQUIRE(status.playing);
     CHECK_FALSE(status.captured);
     CHECK(status.mismatch.empty());
+    // Every order the Client's and the Match's Worlds write finds its target: a module in another schedule, a set
+    // nobody declared or a System that is not there shows up here, not as a startup error.
+    REQUIRE(setup.client->HasWorld("Frame"));
+    REQUIRE(setup.match->HasWorld("Game"));
+    CHECK_MESSAGE(UnresolvedOrders(*setup.client).empty(), "[pvp-orders-resolved] the Client: " << UnresolvedOrders(*setup.client));
+    CHECK_MESSAGE(UnresolvedOrders(*setup.match).empty(), "[pvp-orders-resolved] the Match: " << UnresolvedOrders(*setup.match));
     // The picture: a 3D pass with the arena and the other player's stand-in body, then the HUD's 2D pass.
     CHECK_MESSAGE(lastPicture.passes3d >= 1, "the world camera draws a 3D pass");
     CHECK_MESSAGE(lastPicture.draws3d >= 2 + ShippedContent()->character->body->meshes.size(),

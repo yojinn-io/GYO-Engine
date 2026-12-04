@@ -737,7 +737,7 @@ TEST_CASE("render_extract: a pass queued before the pipelines' Systems is compos
     render.build = [](O::WorldSetup& s) {
         Backend(s.Registrar());
         K::SystemOptions early = In("TestQueueEarly", "Main", O::DefaultSchedules::update);
-        early.mounts[0].before = {OrderName<"Queue3dPasses">{}, OrderName<"Queue2dPasses">{}};
+        early.mounts[0].before = {GYO::Engine::MeshRender::Queue3dPassesSystem{}, GYO::Engine::SpriteRender::Queue2dPassesSystem{}};
         s.Registrar().AddSystem<&QueueEarly>(std::move(early));
     };
     auto p = Make(std::move(render));

@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -860,9 +861,15 @@ public:
 
 } // namespace Detail
 
+// An input type (NetEntry::Input<T>) names itself: T::kName is the input's name on the wire and in the fingerprints.
+template <class T>
+concept NamedInput = requires {
+    { T::kName } -> std::convertible_to<std::string_view>;
+};
+
 // The entry System of input T (NetEntry::Input<T>) as an order target: the System that writes the client's own
 // PeerInput<T> orders itself `before` it.
-template <class T>
+template <NamedInput T>
 using ApplyInputSystem = Detail::PrefixedName<Detail::kApplyInputPrefix, T>;
 
 // D-13: the run conditions of logic that runs at one end. Register the same System at both ends with the condition,
@@ -1175,7 +1182,7 @@ public:
     // product puts its inputs into its own Peer's PeerInput<T> (LocalInput<T>); the client sends one message a tick
     // with the last `redundancy` slots, Unreliable; the server keeps each (Peer, tick) once. T is registered by the
     // author (with authority.Component<T>(name, {.input = true}) for a decision input).
-    template <class T>
+    template <NamedInput T>
     void Input(InputOptions<T> options = {}) {
         const std::string name(T::kName);
         GYO_ASSERT(options.codec.encode && options.codec.decode && "NetEntry::Input<T>: give T's codec (encode and decode)");
@@ -1279,7 +1286,7 @@ public:
         };
         table_->registry.inputs.push_back(std::move(entry));
         if (!table_->role) return;
-        setup_->Registrar().Component<PeerInput<T>>({.name = std::string(Detail::PrefixedName<Detail::kPeerInputPrefix, T>::kName)});
+        setup_->Registrar().Component<PeerInput<T>>({.name = std::string(Detail::kPeerInputPrefix) + name});
         Kernel::SystemOptions apply;
         apply.name = std::string(ApplyInputSystem<T>::kName);
         Kernel::Mount mount;

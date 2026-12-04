@@ -1,6 +1,7 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -68,8 +69,10 @@ struct ObserverOptions {
 // does not compile; unlike Bevy the name is an explicit constant, never one the
 // compiler makes from the type, because the Registry records it.
 template <class L>
-concept OrderLabel = std::is_class_v<L> && requires {
+concept OrderLabel = requires {
     { L::kName } -> std::convertible_to<std::string_view>;
+    // A constant: its length is known at compile time.
+    typename std::integral_constant<std::size_t, std::string_view(L::kName).size()>;
 };
 
 // One order target or set as a value: the name of the OrderLabel it was made

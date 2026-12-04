@@ -30,6 +30,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "engine/orchestration/Module.hpp"
@@ -38,6 +39,12 @@
 #include "engine/render/Pipeline3d.hpp"
 
 namespace GYO::Engine::MeshRender {
+
+// The System that queues the 3D passes, as an order target: a System that puts a pass before the pipelines' runs
+// before it.
+struct Queue3dPassesSystem final {
+    static constexpr std::string_view kName = "Queue3dPasses";
+};
 
 // Where Queue3dPasses runs (WorldDescription::options; none given: the default skeleton).
 struct MeshRenderOptions final {

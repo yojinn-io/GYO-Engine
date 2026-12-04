@@ -1,6 +1,6 @@
 # 2026-12-05 排序目標改成型別標籤（`v8-arch-gyo2-typed-order-targets`，C1）
 
-Owner：「任務卡」寫死必填的修正（主會話 2026-12-05 開）。分支 `claude/gyo2-typed-order-targets`（PR C，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：`required-assets-fix-declaration.zh-Hant.md`（#433，修訂 2）4.4 節 C1、第 6 節 C1 三列。
+Owner：「任務卡」寫死必填的修正（主會話 2026-12-05 開）。分支 `claude/gyo2-typed-order-targets`（PR C ＝ #439，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：`required-assets-fix-declaration.zh-Hant.md`（#433，修訂 2）4.4 節 C1、第 6 節 C1 三列。
 
 ## 前提
 
@@ -79,6 +79,23 @@ Owner：「任務卡」寫死必填的修正（主會話 2026-12-05 開）。分
 4. **`sets` 寫了沒宣告的 set 也列進清單**（宣告 4.4 只寫 before／after）：原本也是 D-E4，同一條規則；而且沒宣告的 set 不收成員（見上）。
 5. **測試專用的 `OrderName<"…">`**：見上；不給 Engine／Product。
 
+## 純粹 Code Review（Fable 5.2／high，範圍 `2a4189062..9afd11663`）
+
+報告 8 項。處置：
+
+| # | 指出 | 處置 |
+|---|---|---|
+| 1 高 | 拿掉 D-E4 後，標籤擋不住的錯（schedule 不同、對象改名或移除）都靜默；清單沒有讀者；測試用字串指向 Engine 的 System | **修了三件**：(a) object_fps_pvp 的 Client 測試斷言 Client 與 Match 每個 World 的清單為空（`[pvp-orders-resolved]`，突變 `pvp-orders-unresolved`：window Module 不宣告 `WindowSet`）；object_connect 的 runtime 測試同樣斷言（`[oc-orders-resolved]`；object_connect 沒有突變 catalog，沒加突變）。(b) `PipelineWorldTests` 改用公開的 `MeshRender::Queue3dPassesSystem`、`SpriteRender::Queue2dPassesSystem`（兩個標籤搬進 Module 的標頭），`StrategyTests` 改用 `Rollback::RunRollbackSystem`。(c) **不改**：「目標不在＝不是錯誤」是使用者的決定（宣告 4.4），Bevy 也一樣——`.after()` 指向不存在的 set 或 System 只是一個空的 set 節點，`ScheduleBuildSettings` 只有 ambiguity 與 hierarchy 的等級，沒有「目標不在」的等級（`bevy/crates/bevy_ecs/src/schedule/schedule.rs:1891-1903`、`error.rs:24-74`）。審查說呼叫端用條件避開未解析是矛盾——不是：沒有那個 System 的設定就不寫那條排序，清單在正常設定下才會是空的，斷言它為空才有意義。world_inspection 的 snapshot 要不要寫進清單，問主會話（資料格式）。 |
+| 2 高 | 只有編譯期標籤能當目標，執行期組名的 System（`Timeline:<name>` 等）不能被排序 | 現在沒有排序指向它們。Bevy 的作法是標籤可以帶值（`SystemSet` 是有欄位的型別）。問主會話要不要在本批做。 |
+| 3 中 | System、set、sync point 共用一個名字空間；`Mount::sets` 收得下 System 標籤；`Visibility::CheckSet` 與 System 同名 `"CheckVisibility"` | 同名是既有問題（gyo2 `2a4189062` 的 `kCheckSet` 就叫 `"CheckVisibility"`）。分種類的標籤（Bevy 對 System 的 type set 做 `in_set` 會 panic）問主會話。 |
+| 4 中 | `Input<T>` 要求 `T::kName`，和 `Replicate<T>("…")` 不一致；沒有 `requires` | 侵入式的 `kName` 是主會話判 A，不改。加了 concept `NamedInput`（`Input<T>`、`ApplyInputSystem<T>` 都受它約束）。`PeerInput:` 的名字只拿來登記，改回執行期接字串；`PrefixedName` 只留給 `ApplyInputSystem`（它是標籤）。 |
+| 5 中 | 67 個標籤 struct、60 處 `std::string(X::kName)`；一個 System 三種寫法 | 「標籤當登記的唯一來源」是登記形狀的改動，和 3 一起問。 |
+| 6 低 | set 條件在三處各自線性掃 | 既有結構，列後續。 |
+| 7 低 | `DeclaredEdges` 兩個幾乎相同的 lambda、`Exists` 之後再 `Resolve`、`Unresolved` 是形容詞 | **修了**：`Resolve` 回 `std::optional`（沒有這個名字＝nullopt），`OrderAgainst` 一個成員函式給 System 與 set 共用，`RecordUnresolved`。突變 `c1-missing-target-resolved`、`c1-empty-set-unknown`、`ks-s9-set-before-dropped`、`c1-set-membership-unlisted` 的 `find` 跟著改。 |
+| 8 低 | concept 不要求常數；沒有編譯期閘的測試；enum 位移；net include rollback | **修了前兩件**：`OrderLabel` 要求 `kName` 是常數（長度能當模板引數），`SchedulerTests` 加 `static_assert`（字串、`const char*`、`string_view` 都建不出 `OrderTarget`；`static inline std::string kName` 不算標籤）。enum：值不進任何 fingerprint 或檔案，只比文字。net → rollback 的依賴在 gyo2 `2a4189062` 就有（`NetModule.cpp:15-16` include rollback 的標頭），不是新的。 |
+
+審查對應後重跑：完整建置；`ctest -L 'cpu|shader' -LE network` 292／292；改到的與新的突變 25／25 killed（kernel 16、net 1、object_fps_pvp 3、camera 1、transform 2、window_input 2）。`pvp-orders-unresolved` 第一次跑 survived：`cases` 寫了完整案名，案名裡的逗號被 doctest 的 `-tc` 當成分隔，0 案；改成 `client: it connects*` 後 killed。
+
 ## 合併時
 
 - 和 PR B（#436）重疊：`ui_mutations.json`、`ui.zh-Hant.md`、`BootLogoModule.cpp`、`WorldUiModule.cpp`、`client_main.cpp`、`WorldUiTests.cpp`。
@@ -87,4 +104,5 @@ Owner：「任務卡」寫死必填的修正（主會話 2026-12-05 開）。分
 
 ## 後續（不在本批）
 
-- `gp-world-no-forget`、`mh-status-not-told` 兩條突變在 gyo2 `2a4189062` 就已經 `find` 不到（不是本批造成），留給負責的卡。
+- 7 條突變在 gyo2 `2a4189062` 就已經 `find` 不到（不是本批造成），留給負責的卡：render 的 `gp-world-no-forget`、`p2-new-life-kept`、`p3-mesh-old-life-kept`、`g3-cull-front-cw`、`mh-status-not-told`，shader_asset 的 `sa-tool-variants-not-compared`、`sa-tool-samplers-not-checked`。
+- set 的 run condition 在 `Executor.cpp`、`World.cpp`、`Registry.cpp` 三處各自用名字線性掃 `data.sets`（審查 6，既有結構）：Plan 階段解析成 set 的 id 共用。

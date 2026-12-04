@@ -317,6 +317,10 @@ TEST_CASE("runtime: the content loads while the World generates") {
     Game game;
     game.LoadContent();
     K::World& w = game.World();
+    // Every order the game's World writes finds its target (Kernel FrozenRegistry::UnresolvedOrders).
+    for (const K::UnresolvedOrder& order : w.Types().UnresolvedOrders()) {
+        FAIL_CHECK("[oc-orders-resolved] " << order.schedule << ": " << order.subject << " -> " << order.target);
+    }
     const OW::Catalog* catalog = w.Resource<OW::Catalog>();
     REQUIRE(catalog != nullptr);
     CHECK(catalog->puzzles.GetPuzzles().size() == 20);

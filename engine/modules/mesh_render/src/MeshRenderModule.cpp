@@ -32,10 +32,6 @@ namespace GYO::Engine::MeshRender {
 
 namespace {
 
-struct Queue3dPassesSystem final {
-    static constexpr std::string_view kName = "Queue3dPasses";
-};
-
 using SystemResult = Base::Result<void, Kernel::KernelError>;
 
 const MeshRenderOptions& OptionsOf(const MeshRenderOptions* given) {

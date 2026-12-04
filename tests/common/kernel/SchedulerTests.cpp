@@ -6,8 +6,10 @@
 #include "RegistryFingerprint.hpp"
 
 #include <array>
+#include <concepts>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -553,6 +555,17 @@ TEST_CASE("J-24: D-E3 (Spawn without an allotter)") {
 // v8-arch-gyo2-typed-order-targets: a target the schedule does not have (its Module was not loaded, or it was
 // removed) makes no edge and no startup error; FrozenRegistry::UnresolvedOrders lists the order, a System's set
 // memberships first, then its before and after, then the sets' own orders.
+// Only a label makes an order target: a name written as text does not compile, nor does a label whose name is not a
+// constant.
+struct RuntimeNamed final {
+    static inline std::string kName = "RuntimeNamed";
+};
+static_assert(OrderLabel<OrderName<"Constant">>);
+static_assert(!OrderLabel<RuntimeNamed>);
+static_assert(!std::constructible_from<OrderTarget, std::string>);
+static_assert(!std::constructible_from<OrderTarget, const char*>);
+static_assert(!std::constructible_from<OrderTarget, std::string_view>);
+
 TEST_CASE("J-24: an order whose target the schedule does not have makes no edge and is listed, not an error") {
     Built built = WithShared([](Registrar& r) {
         r.Set({.name = "Declared", .schedule = "FixedUpdate", .before = {OrderName<"SetGone">{}}});
