@@ -1,9 +1,6 @@
 // A material's fragment shader of the tests that reads two of the view's textures (sdl_gpu.shader_data; the user's Q3
 // C): the shadows and the ambient occlusion, its own texture before them and the view's buffer after them. Its colour
 // is its texture times the instance's colour times the shadow at the uv's middle layer 0 and the occlusion there.
-#define GYO_MATERIAL_TEXTURES 1
-#define GYO_VIEW_SHADOWS 1
-#define GYO_VIEW_AMBIENT_OCCLUSION 1
 #include "Mesh3D.hlsli"
 #include "ViewTextures.hlsli"
 #include "Lighting.hlsli"

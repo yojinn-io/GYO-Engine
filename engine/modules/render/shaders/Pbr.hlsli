@@ -4,14 +4,13 @@
 // functions of bevy_pbr/src/render/pbr_lighting.wesl, pbr_functions.wesl and pbr_ambient.wesl at 6a911653f, with the
 // parts StandardMaterial has (no clearcoat, anisotropy, transmission, light radius, lightmaps). The C++ side is the
 // tests' reference (tests/common/render/PbrReference.hpp, the same formulas; Design Invariant RD-4). It reads the
-// view's lights (Lighting.hlsli): a shader includes that first. A shader that reads the view's textures
-// (ViewTextures.hlsli, before Lighting.hlsli) has its light shadowed, occluded and lit by the environment as the ones it
-// reads say (C declaration 2.3 point 7; Shadows.hlsli): it sets the surface's shadow inputs (PbrSurface) after
-// PbrSurfaceOf.
+// view's lights (Lighting.hlsli): a shader includes that first. Its light is shadowed, occluded and lit by the
+// environment as the flags a shader defines before it includes this say (C declaration 2.3 point 7; Shadows.hlsli):
+// GYO_VIEW_SHADOWS (the view's shadows), GYO_VIEW_AMBIENT_OCCLUSION, GYO_VIEW_ENVIRONMENT; each reads those of the
+// view's textures (ViewTextures.hlsli), and the shader sets the surface's shadow inputs (PbrSurface) after PbrSurfaceOf.
 
-#ifdef GYO_RENDER_VIEW_TEXTURES_INCLUDED
+#include "ViewTextures.hlsli"
 #include "Shadows.hlsli"
-#endif
 
 static const float kPbrPi = 3.14159265358979323846f;
 // No real material reflects less than 2% at normal incidence: F0 below it fades the Fresnel term (and the ambient
@@ -195,10 +194,6 @@ float3 PbrLight(PbrSurface s, float occlusion)
         const float cone = saturate(dot(-p.spotDirectionScale.xyz, L) * p.spotDirectionScale.w + p.spotOffset.x);
         pointLight += PbrFromDirection(s, L) * p.colour.rgb * (attenuation * cone * cone);
     }
-#ifdef GYO_VIEW_POINT_SHADOWS
-    // The point lights' shadows (C2 shadows each light apart; until then one read for them all).
-    pointLight *= PointShadow();
-#endif
     light += pointLight;
 #ifdef GYO_VIEW_AMBIENT_OCCLUSION
     occlusion *= ViewAmbientOcclusion(s.pixel);

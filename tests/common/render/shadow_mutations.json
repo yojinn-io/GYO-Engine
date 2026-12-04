@@ -26,8 +26,8 @@
     "判定 L2"
    ],
    "file": "engine/modules/render/src/Shadows.cpp",
-   "find": "overlapFactor * config.bounds[i - 1]",
-   "replace": "config.bounds[i - 1]",
+   "find": "overlapFactor * bounds[i - 1]",
+   "replace": "bounds[i - 1]",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: each cascade's box holds its slice of the camera's frustum; its texel a whole diameter's part",
    "expect": "\\[sh\\-cascade\\-(contains|near\\-bound)\\]"

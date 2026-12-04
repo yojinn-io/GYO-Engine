@@ -69,11 +69,22 @@ std::vector<float> CascadeBoundsOf(const CascadeShadowConfigBuilder& builder) {
 }
 
 CascadeShadowConfig CascadeShadowConfigOf(const CascadeShadowConfigBuilder& builder) {
-    GYO_ASSERT(builder.overlapProportion >= 0.0F && builder.overlapProportion < 1.0F && "an overlap proportion outside [0, 1)");
     return CascadeShadowConfig(CascadeBoundsOf(builder), builder.overlapProportion, builder.minimumDistance);
 }
 
 CascadeShadowConfig::CascadeShadowConfig() : CascadeShadowConfig(CascadeShadowConfigOf(CascadeShadowConfigBuilder{})) {}
+
+CascadeShadowConfig::CascadeShadowConfig(std::vector<float> cascadeBounds, const float overlap, const float minimum)
+    : bounds_(std::move(cascadeBounds)), overlapProportion_(overlap), minimumDistance_(minimum) {
+    GYO_ASSERT(!bounds_.empty() && "a cascade shadow config of no cascades");
+    GYO_ASSERT(minimumDistance_ >= 0.0F && "a cascade shadow config's minimum distance below 0");
+    GYO_ASSERT(overlapProportion_ >= 0.0F && overlapProportion_ < 1.0F && "an overlap proportion outside [0, 1)");
+    float before = minimumDistance_;
+    for (const float bound : bounds_) {
+        GYO_ASSERT(bound > before && "a cascade bound not past the minimum distance and the bound before it");
+        before = bound;
+    }
+}
 
 std::uint32_t ShadowMapSizeOf(const std::uint32_t size) noexcept {
     std::uint32_t out = 1;

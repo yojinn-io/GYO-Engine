@@ -59,6 +59,19 @@ TEST_CASE("sdl_gpu shader data: a material's two variants come with their parame
                   "[gs-view-textures] its own texture, then the view's two it reads (their set; a sampler each), and the view's buffer");
 }
 
+TEST_CASE("sdl_gpu shader data: a shader that reads one of the view's textures has that slot's bit, slot by slot") {
+    // test_view_slot_<s>.hlsl reads slot s alone, by its name (ViewTextures.h's list): the tool's names and slots are
+    // render's.
+    for (std::uint32_t slot = 0; slot < Abi::kViewTextures; ++slot) {
+        std::string why;
+        const std::shared_ptr<const R::ShaderData> shader = G::TestShaderData("test_view_slot_" + std::to_string(slot), &why);
+        REQUIRE_MESSAGE(shader.get() != nullptr, why);
+        CHECK_MESSAGE((shader->layout.textures.empty() && shader->layout.viewTextures == Abi::ViewTextureBit(slot) &&
+                       shader->ResourcesFor(R::ColourSpace::Encoded) == R::ShaderResourceCounts{1, 0, 0, 0, Abi::ViewTextureBit(slot)}),
+                      "[gs-view-slot] slot " << slot << " (" << Abi::kViewTextureNames[slot] << ") read alone: its bit, one sampler");
+    }
+}
+
 TEST_CASE("sdl_gpu shader data: each parameter's offset and type are the cbuffer's, as HLSL packs it") {
     std::string why;
     const std::shared_ptr<const R::ShaderData> allTypes = G::TestShaderData("test_layout", &why);

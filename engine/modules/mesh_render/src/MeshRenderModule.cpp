@@ -227,7 +227,12 @@ SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel
         if (maps->directional && i < maps->cameras.size()) Render::ApplyShadows(pass->lighting, maps->cameras[i], *maps->directional);
         slots.byCamera[i][Render::CameraPhase::Opaque].push_back(std::move(*pass));
     }
-    if (link->status != nullptr) link->status->SetLightsDropped(dropped);
+    std::uint64_t cascadesDropped = 0;
+    for (const Render::CameraShadows& camera : maps->cameras) cascadesDropped += camera.cascadesDropped;
+    if (link->status != nullptr) {
+        link->status->SetLightsDropped(dropped);
+        link->status->SetShadowCascadesDropped(cascadesDropped);
+    }
     return {};
 }
 

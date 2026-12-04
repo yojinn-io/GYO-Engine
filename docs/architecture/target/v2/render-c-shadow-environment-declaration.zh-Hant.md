@@ -327,6 +327,33 @@
 
 4. **測試與突變**：新增 `[sd-read-view-textures]`、`[sd-abi-view-unknown]`（loader）、`[gs-view-textures]`（工具處理的遊戲 shader，`plugins/sdl_gpu/tests/shaders/test_material_view.hlsl`）、`sdl_gpu.shader_tool.process_view_textures`／`process_view_unread`（工具）、`[sh-layers-needed]`、`[sh-array-desc]`、`[tc-*]`。突變另開兩份檔（`view_texture_mutations.json`、`target_cache_mutations.json`，D184：新機制的突變；C1 的 `shadow_mutations.json` 維持 15 個上限）。
 
+### 2.15 Q3、Q4 後的純粹審查的處理（2026-12-04，`pure-code-review-1835a51c7.md`，範圍 `3120961c8..1835a51c7`；0 blocker、9 should、9 nit；主會話的決定在 gyo2 HANDOFF `v8-arch-gyo2-render-c1-q3q4-review`，不再複審）
+
+1. **S1 備用貼圖逐格**：`MakeViewFallbacks` 分開做每一格（方向光的陰影 2D array、點光的 cube array、環境的 cube（格 2、3 共用）、AO 用白貼圖），各自記成敗（`ViewFallback{texture, refused}`）；某格做不出來時，只有讀那一格的 draw 被拒絕並計數，沒讀它的 shader 照畫。對外 `GPUDevice::ViewFallbackRefused(slot)`（取代 `ViewFallbacksRefused()`）。守衛：`[gs-fallbacks]` 逐格。
+2. **S2 暫存器由 shader 工具給**：`ViewTextures.hlsli` 的前處理器階梯拿掉，改成一律宣告五格，暫存器用 `GYO_VIEW_TEXTURE_<格>`／`GYO_VIEW_SAMPLER_<格>`，光的兩個 buffer 用 `GYO_LIGHTING_VIEW_REGISTER`／`GYO_LIGHTING_POINTS_REGISTER`，都由工具以 `-D` 給。工具先用佔位（從 64 起）編一次，照名字反射出 shader 自己的貼圖數與讀了哪幾格，再把讀的格緊接在自己的貼圖之後、光的 buffer 緊接在讀的格之後，重編一次；沒讀的格 DXC 剝掉，不佔位置。所以「宣告了沒讀就拒絕」與「view 的貼圖要照格的順序、要在自己的貼圖之後」兩條拒絕拿掉（工具自己排，排不錯）；`Pbr.hlsli` 的旗標（`GYO_VIEW_SHADOWS`、`GYO_VIEW_AMBIENT_OCCLUSION`、`GYO_VIEW_ENVIRONMENT`）只決定 Pbr 自己讀什麼，不再決定宣告。沒有改成固定五格（那是使用者沒選的 Q3 A）。
+3. **S3 從距離 0 切 cascade**：`CornersAt` 在 z＝0、w＝0（perspective 相機自己的點）時回四個角都在相機上（同 Bevy 在 0 的角）；切不出的 cascade 只略過自己（`continue`），不再讓整盞燈沒有影子；`CascadeShadowConfig` 改成 class，唯一的建構路徑檢查「有 bound、最小距離 ≥ 0、overlap 在 [0, 1)、bound 從最小距離之後遞增」（Programmer Error，Bevy 的 builder 斷言 `cascade.rs:99-123` 收進 config 本身）；切不出的 cascade 照 `LightsDropped` 的做法計數：`CameraShadows::cascadesDropped`，加總給 `MeshRenderStatus::ShadowCascadesDropped()`。守衛：`[sh-config-made]` 與 `GYO_CHECK_ASSERTS` 七條、`[sh-cascade-minimum-zero]`、`[sh-cascade-minimum-zero-camera]`、`[sh-plan-none-dropped]`、`[sh-plan-dropped]`、`[re-shadow-none-dropped]`（接線）。
+4. **S4 不改**：所有相機共用一張陰影 array、各自從第 0 層開始，**照 Bevy，依賴 pass 順序**（`bevy_pbr/src/render/light.rs:1427-1458` 取各 view 的最多 cascade 數、`:1531` 一張貼圖、`:1757`、`:1824` 每個 view 從 0 開始；正確性靠 render graph 的順序：每台相機在自己的 Prepass 畫，前一台相機讀完之後才覆寫）。
+5. **S5 每層各自記「有沒有畫面」**：`FrameDraws` 以 `(target, layer)` 記這一幀畫過的層，`GPUTarget::layerPictures` 記每層有沒有畫面，`Commit` 逐層交回；陣列的 pass 在 `EnsureDepth(scratch)` 成功之後才 `BeginWrite(t, layer)`（暫存深度做不出來時那一層沒開始畫）。選 `(target, layer)`，不選「陣列的 pass 一律清」：保留作者讓某層接著上一個 pass 畫的機制。守衛：`[gd-draws-layer-clears]`、`[gs-layer-kept-cleared]`。
+6. **S6 綁定時看 target 的形狀**：view 的陰影 array 是平面的 target（或平面的貼圖）時，讀它的 draw 拒絕並計數（`[gs-array-plane]`）；陣列的 target 當材質、2D、全畫面的平面貼圖時拒絕並計數（`[gs-array-as-texture]`）；陣列在這裡沒有 GPU 貼圖或沒有畫面時綁備用的（沒有影子），原因寫進 `lastRefusal`（`[gs-array-fallback-said]`、`[gs-array-fallback-lit]`），不拒絕 draw。
+7. **S7 一份清單**：新檔 `engine/render/ViewTextures.h`（純 C 的 X-macro `GYO_VIEW_TEXTURE_LIST(X)`：格、名字、HLSL 的貼圖型別、取樣器型別），`ShaderAbi.hpp`（`kViewTextures`、`kViewTextureNames`，static_assert 對齊格號）、shader 工具、`ViewTextures.hlsli` 都讀它；`LightingLimits.h` 的 `GYO_VIEW_TEXTURES` 拿掉。逐格比對的測試：`plugins/sdl_gpu/tests/shaders/test_view_slot_0..4.hlsl` 各讀一格，`[gs-view-slot]` 檢查工具記的位元與資源數。
+8. **S8 移到 F 效能批**：RC-C1-gpuview-size：`GpuView` 3904 bytes，shader 裡以值複製與傳遞；量過再決定（例如以參照或拆 buffer）。
+9. **S9 不改名**：`LightingLimits.h` 剩下光的上限、陰影過濾的值、instance 的「不收影子」位元，都是打光與陰影路徑上 C++／HLSL 共用的值；不屬於這裡的 view 貼圖數已搬到 `ViewTextures.h`。
+10. **nit**：
+    - 採用：1 的 include guard 當旗標（`Pbr.hlsli` 一律 include `ViewTextures.hlsli`、`Shadows.hlsli`，旗標明寫）；3 的 sentinel（`ViewFallback` 帶原因字串，S1 一起改）；9 的 SPIR-V 解析兩次（`Result::reflection` 留著重用）；另外拿掉 `Shadows.hlsli` 的點光影子佔位（C2 再加）。
+    - 不改：1 的 `PbrSurface` 兩段式初始化、2、3 的 `MakeLayeredTexture` 與 `HeldTexture` 的風格、4、5、6、7、8、9 的其餘：都不影響這次的機制，留給之後整理；5 的「`CastersFor` 每台相機重算」併入 F 效能批一起量。
+11. **實作中發現的錯**：S5 第一版寫成 `pass.clearDepth || BeginWrite(...)`，清的 pass 被短路、沒記成畫過（下一個保留深度的 pass 會被當成沒畫面而清掉）；改成先 `BeginWrite` 再合併。既有的 `[gd-tested]`（Lavapipe）會抓到，沒有另加測試。
+12. **判定的改動**（改判定的檢證五點；理由都是 S2、S6 改了機制）
+
+| 判定 | 守的性質 | 放寬面 | 收緊面 | 另有判定守著 | 證據 |
+|---|---|---|---|---|---|
+| `sdl_gpu.shader_tool.process_view_unread` | 光的 buffer 綁在 shader 讀的位置 | 「宣告了沒讀」從拒絕變接受（工具排暫存器，沒讀的不佔位置） | 無 | `[gs-view-slot]` 五格、`process_view_textures`、`[gl-abi-resources]`、`sdl_gpu.shadow` 的像素 | `plugins/sdl_gpu/shader_tool/CMakeLists.txt` |
+| 工具的「view 貼圖之後不能有自己的貼圖」「view 貼圖照格的順序」 | 同上 | 拿掉（位置由工具給，寫不錯） | 無 | 同上；`process_texture_gap`（自己的貼圖不留空）照舊 | `plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp` |
+| `[gs-fallbacks]` | 備用貼圖做得出來 | 無 | 從一個總結果變成逐格 | `[gm-view-drawn]` | `plugins/sdl_gpu/tests/ShadowTests.cpp` |
+| `[gd-draws-*]` | 一幀內第一次畫才清 | 無 | 以層為單位（`[gd-draws-layer-clears]`） | `[gs-layer-kept-cleared]` | `plugins/sdl_gpu/tests/PhaseTests.cpp` |
+| 材質、2D、全畫面的貼圖；view 的陰影 array | 綁的貼圖型別和 shader 宣告的一致 | 無 | 新增拒絕：陣列當平面貼圖、平面當陰影 array | `[gs-array-*]` | 同上 |
+
+13. **測試與突變**：新突變檔 `tests/common/render/view_fallback_mutations.json`（10 個：S1 一、S3 三、S5 二、S6 四；D184 的相關突變，`shadow_mutations.json` 維持 15 個）；既有六個 find 跟著程式改（`g3-texture-missing-not-counted`、`gd-depth-pass-picture-not-given`、`gd-receipt-drawn-not-given`、`gd-draws-begin-ignores-frame`、`sh-near-overlap`、`gt-feedback-drawn`）。S2、S7 的工具是 mutation runner 之外的 host 程式，由工具的 CTest 與 `[gs-view-slot]` 守。Linux 主機連不上，突變**等主機**。
+
 ## 3. C2 小宣告：點光的 cube shadow、聚光的陰影（`render-shadow-point-spot`）
 
 ### 3.1 查到的事

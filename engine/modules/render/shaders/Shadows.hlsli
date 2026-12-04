@@ -1,13 +1,12 @@
 #ifndef GYO_RENDER_SHADOWS_INCLUDED
 #define GYO_RENDER_SHADOWS_INCLUDED
-// What the view's textures a shader reads give a lit surface (C declaration 2.3 point 7; Design Invariant RD-21), each
-// under its flag (ViewTextures.hlsli): the directional lights' shadows as Bevy's (bevy_pbr/src/render/shadows.wesl:134-262: the cascade by view depth, the biases, no shadow
+// What the view's textures give a lit surface (C declaration 2.3 point 7; Design Invariant RD-21; ViewTextures.hlsli):
+// the directional lights' shadows as Bevy's (bevy_pbr/src/render/shadows.wesl:134-262: the cascade by view depth, the biases, no shadow
 // outside the cascade's box, the overlap blended with the next cascade; shadow_sampling.wesl:9-25, 101-143: one
-// comparison sample or Castano's nine), and the point lights' shadows, the ambient occlusion and the environment's
-// light, which C2 to C4 fill: until a view has them its fallbacks give none (lit, not occluded, black). A shader
-// includes ViewTextures.hlsli and Lighting.hlsli first; Pbr.hlsli's PbrLight then uses these.
+// comparison sample or Castano's nine), the ambient occlusion and the environment's light, which C3 and C4 fill: until a
+// view has them its fallbacks give none (not occluded, black). The point lights' shadows come with C2, each light's
+// own. A shader includes ViewTextures.hlsli and Lighting.hlsli first; Pbr.hlsli's PbrLight reads what its flags say.
 
-#ifdef GYO_VIEW_SHADOWS
 // Whether the reference depth is no farther than the shadow array's layer at uv: 1 lit, 0 in shadow, between them at
 // a shadow's edge (GYO's depth is 0 near, 1 far: LESS_OR_EQUAL, where Bevy's reverse-Z compares GreaterEqual).
 float ShadowSample(float2 uv, float depth, float layer)
@@ -112,21 +111,7 @@ float DirectionalShadow(GpuView view, uint i, float3 position, float3 normal)
     }
     return shadow;
 }
-#endif
 
-#ifdef GYO_VIEW_POINT_SHADOWS
-// The point lights' shadow while none is drawn (C2 replaces it with each light's own, from its layer and depth): the
-// reference is the near plane, which no stored depth is nearer than, so it is lit.
-static const float3 kNoPointShadowDirection = float3(0.0f, 0.0f, 1.0f);
-static const float kNoPointShadowCube = 0.0f;
-static const float kNearPlaneDepth = 0.0f;
-float PointShadow()
-{
-    return viewPointShadows.SampleCmpLevelZero(viewPointShadowsSampler, float4(kNoPointShadowDirection, kNoPointShadowCube), kNearPlaneDepth);
-}
-#endif
-
-#ifdef GYO_VIEW_AMBIENT_OCCLUSION
 // The ambient occlusion at a pixel of the view's target (C4; the fallback, one white texel, occludes nothing).
 float ViewAmbientOcclusion(float2 pixel)
 {
@@ -135,9 +120,7 @@ float ViewAmbientOcclusion(float2 pixel)
     viewAmbientOcclusion.GetDimensions(width, height);
     return viewAmbientOcclusion.SampleLevel(viewAmbientOcclusionSampler, pixel / float2(width, height), 0.0f);
 }
-#endif
 
-#ifdef GYO_VIEW_ENVIRONMENT
 // The environment's light from the normal's and the reflection's directions (C3 fills the cubes and weighs them as
 // Bevy's environment_map_light; the fallback cubes are black).
 float3 ViewEnvironmentDiffuse(float3 N)
@@ -148,5 +131,4 @@ float3 ViewEnvironmentSpecular(float3 R)
 {
     return viewEnvironmentSpecular.SampleLevel(viewEnvironmentSpecularSampler, R, 0.0f).rgb;
 }
-#endif
 #endif

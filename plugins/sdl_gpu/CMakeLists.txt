@@ -99,10 +99,11 @@ string(JOIN "," gyo_shader_format_list ${gyo_shader_formats})
 
 get_target_property(gyo_render_shader_dir GYO::Render GYO_RENDER_SHADER_DIR)
 # The tonemapping methods' values and the lights' limits are one list each for C++ and HLSL, in render's include
-# directory (TonemappingMethods.h, LightingLimits.h).
+# directory (TonemappingMethods.h, LightingLimits.h, ViewTextures.h).
 file(GLOB gyo_render_shader_sources CONFIGURE_DEPENDS "${gyo_render_shader_dir}/*.hlsl" "${gyo_render_shader_dir}/*.hlsli"
      "${gyo_render_shader_dir}/../include/engine/render/TonemappingMethods.h"
-     "${gyo_render_shader_dir}/../include/engine/render/LightingLimits.h")
+     "${gyo_render_shader_dir}/../include/engine/render/LightingLimits.h"
+     "${gyo_render_shader_dir}/../include/engine/render/ViewTextures.h")
 set(gyo_embedded_shaders "${CMAKE_CURRENT_BINARY_DIR}/generated/EmbeddedShaders.cpp")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
 add_custom_command(OUTPUT "${gyo_embedded_shaders}"

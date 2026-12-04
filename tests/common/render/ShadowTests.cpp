@@ -108,18 +108,19 @@ TEST_CASE("render: the shadows' defaults are Bevy's") {
 
 TEST_CASE("render: CascadeShadowConfigOf cuts Bevy's exponential bounds; its builder's errors are Programmer Errors") {
     const R::CascadeShadowConfig config = R::CascadeShadowConfigOf(R::CascadeShadowConfigBuilder{});
-    REQUIRE_MESSAGE(config.bounds.size() == 4, "[sh-config-count] four cascades by default");
-    CHECK_MESSAGE((Near(config.bounds[0], 10.0F) && Near(config.bounds[1], 24.66F) && Near(config.bounds[2], 60.82F) && Near(config.bounds[3], 150.0F)),
+    const std::vector<float>& bounds = config.Bounds();
+    REQUIRE_MESSAGE(bounds.size() == 4, "[sh-config-count] four cascades by default");
+    CHECK_MESSAGE((Near(bounds[0], 10.0F) && Near(bounds[1], 24.66F) && Near(bounds[2], 60.82F) && Near(bounds[3], 150.0F)),
                   "[sh-config-bounds] 10 * 15^(i / 3)");
-    CHECK_MESSAGE((config.overlapProportion == 0.2F && config.minimumDistance == 0.1F), "[sh-config-overlap] overlap 0.2 from 0.1");
+    CHECK_MESSAGE((config.OverlapProportion() == 0.2F && config.MinimumDistance() == 0.1F), "[sh-config-overlap] overlap 0.2 from 0.1");
     const R::CascadeShadowConfig byDefault;
-    CHECK_MESSAGE((byDefault.bounds == config.bounds && byDefault.overlapProportion == config.overlapProportion &&
-                   byDefault.minimumDistance == config.minimumDistance),
+    CHECK_MESSAGE((byDefault.Bounds() == bounds && byDefault.OverlapProportion() == config.OverlapProportion() &&
+                   byDefault.MinimumDistance() == config.MinimumDistance()),
                   "[sh-config-default] CascadeShadowConfig{} is the default builder's (Bevy's Default)");
     R::CascadeShadowConfigBuilder one;
     one.numCascades = 1;
     const R::CascadeShadowConfig single = R::CascadeShadowConfigOf(one);
-    CHECK_MESSAGE((single.bounds.size() == 1 && single.bounds[0] == 150.0F), "[sh-config-one] one cascade ends at the maximum distance");
+    CHECK_MESSAGE((single.Bounds().size() == 1 && single.Bounds()[0] == 150.0F), "[sh-config-one] one cascade ends at the maximum distance");
     R::CascadeShadowConfigBuilder bad;
     bad.numCascades = 0;
     GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfigOf(bad)));
@@ -132,6 +133,16 @@ TEST_CASE("render: CascadeShadowConfigOf cuts Bevy's exponential bounds; its bui
     bad = {};
     bad.overlapProportion = 1.0F;
     GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfigOf(bad)));
+    // The config's own: made one way, its errors Programmer Errors (the shader picks a cascade by growing bounds).
+    const R::CascadeShadowConfig fromZero({5.0F, 20.0F}, 0.0F, 0.0F);
+    CHECK_MESSAGE((fromZero.Bounds() == std::vector<float>{5.0F, 20.0F} && fromZero.MinimumDistance() == 0.0F), "[sh-config-made] its bounds from 0");
+    GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfig({}, 0.2F, 0.1F)));
+    GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfig({10.0F, 5.0F}, 0.2F, 0.1F)));
+    GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfig({10.0F, 10.0F}, 0.2F, 0.1F)));
+    GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfig({10.0F}, 0.2F, 10.0F)));
+    GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfig({10.0F}, 0.2F, -1.0F)));
+    GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfig({10.0F}, 1.0F, 0.1F)));
+    GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfig({10.0F}, -0.1F, 0.1F)));
 }
 
 TEST_CASE("render: the shadows' ABI: the instance's flags; a light's cascades; the view's textures a shader reads") {
@@ -215,20 +226,21 @@ TEST_CASE("pipeline3d: each cascade's box holds its slice of the camera's frustu
         const M::Matrix4 lightFromWorld = R::LightFromWorld(sun);
         REQUIRE_MESSAGE(cascades.size() == 4, "[sh-cascade-count] one cascade per bound");
         const R::CascadeShadowConfig& config = sun.shadow->cascades;
+        const std::vector<float>& configBounds = config.Bounds();
         bool contains = true;
         bool bounds = true;
         bool whole = true;
         bool nearFace = true;
         for (std::size_t i = 0; i < cascades.size(); ++i) {
-            const float nearBound = i == 0 ? config.minimumDistance : (1.0F - config.overlapProportion) * config.bounds[i - 1];
+            const float nearBound = i == 0 ? config.MinimumDistance() : (1.0F - config.OverlapProportion()) * configBounds[i - 1];
             float nearest = 1e9F;
-            for (const M::Vec3 corner : SliceCorners(camera, nearBound, config.bounds[i])) {
+            for (const M::Vec3 corner : SliceCorners(camera, nearBound, configBounds[i])) {
                 const M::Vec3 light = M::TransformPoint(lightFromWorld, corner);
                 contains = contains && Inside(cascades[i].box, light);
                 nearest = std::fmin(nearest, light.z);
             }
             nearFace = nearFace && Near(cascades[i].box.minimum.z, nearest);
-            bounds = bounds && cascades[i].view.farBound == config.bounds[i];
+            bounds = bounds && cascades[i].view.farBound == configBounds[i];
             const float diameter = cascades[i].view.texelSize * 2048.0F;
             whole = whole && Near(diameter, std::round(diameter), 1e-5F) && Near(cascades[i].box.maximum.x - cascades[i].box.minimum.x, diameter);
         }
@@ -246,6 +258,19 @@ TEST_CASE("pipeline3d: each cascade's box holds its slice of the camera's frustu
     CHECK_MESSAGE((Near(along[0].box.minimum.z, -2.9F) && Near(along[1].box.minimum.z, 5.0F) && Near(along[2].box.minimum.z, 16.73F) &&
                    Near(along[3].box.minimum.z, 45.66F)),
                   "[sh-cascade-near-bound] each cascade starts (1 - overlap) of the bound before it");
+
+    // From distance 0 (a builder's minimum distance may be 0): the first slice starts at the camera's own point.
+    R::CascadeShadowConfigBuilder fromCamera;
+    fromCamera.minimumDistance = 0.0F;
+    const R::CascadeShadowConfig zero = R::CascadeShadowConfigOf(fromCamera);
+    const R::ExtractedCamera at = Camera3d({1.0F, 2.0F, -3.0F});
+    R::DirectionalLight down;
+    down.shadowMapsEnabled = true;
+    const R::ExtractedLight zeroSun = R::ExtractLight(4, M::MakeRotationX(std::numbers::pi_v<float> / 2.0F), down, 1, &zero);
+    const std::vector<R::ShadowCascade> fromZero = CascadesOf(at, zeroSun);
+    REQUIRE_MESSAGE(fromZero.size() == 4, "[sh-cascade-minimum-zero] from distance 0 a perspective camera's four cascades are cut");
+    CHECK_MESSAGE(Inside(fromZero[0].box, M::TransformPoint(R::LightFromWorld(zeroSun), M::Vec3{1.0F, 2.0F, -3.0F})),
+                  "[sh-cascade-minimum-zero-camera] the first holds the camera's own point");
 }
 
 TEST_CASE("pipeline3d: a cascade's box stands on whole texels: moved by one texel with the camera; its clip depth 0 at the near face") {
@@ -326,6 +351,12 @@ TEST_CASE("pipeline3d: a camera's shadowed lights take layers in turn; the view 
     R::ExtractedCamera flat = camera;
     flat.is3d = false;
     CHECK_MESSAGE(R::PlanShadows(flat, lights).lights.empty(), "[sh-plan-3d] a camera that is not 3D has none");
+    CHECK_MESSAGE(plan.cascadesDropped == 0, "[sh-plan-none-dropped] every cascade cut");
+    // A projection with no inverse: no cascade is cut; the ones its lights ask for are counted.
+    R::ExtractedCamera singular = camera;
+    singular.computed.clipFromView.values.fill(0.0F);
+    const R::CameraShadows none = R::PlanShadows(singular, lights);
+    CHECK_MESSAGE((none.lights.empty() && none.cascadesDropped == 8), "[sh-plan-dropped] the two shadowed lights' four cascades each counted");
 
     std::uint64_t dropped = 0;
     R::ViewLighting lighting = R::LightsFor(camera, lights, dropped);

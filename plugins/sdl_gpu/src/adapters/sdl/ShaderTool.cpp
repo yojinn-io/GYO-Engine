@@ -32,12 +32,15 @@
 #include <spirv_cross_c.h>
 #include <yyjson.h>
 
+#include "engine/render/ViewTextures.h"
+
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -253,10 +256,15 @@ Options Parse(const int argc, char** argv) {
 // in 3.
 constexpr unsigned kFragmentTextureSet = 2;
 constexpr unsigned kFragmentUniformSet = 3;
-// The view's textures' names in their slot order (render's ShaderAbi.hpp, kViewTextureNames; ViewTextures.hlsli): this
-// host program cannot include render, so they are written out here.
-constexpr std::array<std::string_view, 5> kViewTextureNames{"viewShadows", "viewPointShadows", "viewEnvironmentDiffuse", "viewEnvironmentSpecular",
-                                                            "viewAmbientOcclusion"};
+// The view's textures' names in their slot order: render's ViewTextures.h, the list render's ShaderAbi.hpp and the
+// shaders' ViewTextures.hlsli expand too.
+#define GYO_VIEW_TEXTURE_NAMED(slot, name, texture, sampler) #name,
+#define GYO_VIEW_TEXTURE_COUNTED(slot, name, texture, sampler) +1
+constexpr std::array<std::string_view, 0 GYO_VIEW_TEXTURE_LIST(GYO_VIEW_TEXTURE_COUNTED)> kViewTextureNames{GYO_VIEW_TEXTURE_LIST(GYO_VIEW_TEXTURE_NAMED)};
+#undef GYO_VIEW_TEXTURE_NAMED
+#undef GYO_VIEW_TEXTURE_COUNTED
+// The lights' two buffers' names (render's Lighting.hlsli), in their order after the textures.
+constexpr std::array<std::string_view, 2> kLightingBufferNames{"viewBuffer", "pointLights"};
 
 std::string Spvc(const spvc_context context, const std::string& what) {
     const char* text = spvc_context_get_last_error_string(context);
@@ -329,15 +337,22 @@ struct Sampled {
     friend bool operator==(const Sampled&, const Sampled&) = default;
 };
 
+// The slot of the view's texture of this name; nullopt for a shader's own texture.
+std::optional<std::size_t> ViewSlotOf(const std::string& name) {
+    const auto view = std::find(kViewTextureNames.begin(), kViewTextureNames.end(), name);
+    if (view == kViewTextureNames.end()) return std::nullopt;
+    return static_cast<std::size_t>(view - kViewTextureNames.begin());
+}
+
 // SDL binds a stage's textures to t0, t1, ... in sampler slot order and its storage buffers to the registers right
 // after them (SDL_gpu.h:2694-2697): a texture the code reads at another register (one before it declared and not
-// read, Mesh3D.hlsli's meshTexture) would read nothing, and so would a storage buffer past a gap (a view texture
-// declared and not read). The view's textures come after the shader's own, in their slot order.
+// read, Mesh3D.hlsli's meshTexture) would read nothing, and so would a storage buffer past a gap (the point lights'
+// read without the view's buffer). The view's textures and the lights' buffers have the registers this tool gives
+// (ViewRegisters); a shader's own textures, the ones it declares.
 Sampled ReflectSampled(const SpirvReflection& spirv) {
     const std::string& where = spirv.Where();
     const std::string space = ", space" + std::to_string(kFragmentTextureSet);
     Sampled sampled;
-    std::size_t lastView = 0;
     const auto textures = spirv.Bound(SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, kFragmentTextureSet, "textures");
     for (std::size_t slot = 0; slot < textures.size(); ++slot) {
         const auto& [binding, name] = textures[slot];
@@ -345,26 +360,40 @@ Sampled ReflectSampled(const SpirvReflection& spirv) {
             Fail(where + ": texture " + name + " at t" + std::to_string(binding) + space + " but sampler slot " + std::to_string(slot) +
                  " (the textures read are t0, t1, ... with no gap)");
         }
-        const auto view = std::find(kViewTextureNames.begin(), kViewTextureNames.end(), name);
-        if (view == kViewTextureNames.end()) {
-            if (sampled.viewTextures != 0) Fail(where + ": texture " + name + " at t" + std::to_string(binding) + space + " after the view's textures (they come last)");
+        if (const std::optional<std::size_t> view = ViewSlotOf(name)) {
+            sampled.viewTextures |= 1U << *view;
+        } else {
             sampled.textures.push_back(name);
-            continue;
         }
-        const auto viewSlot = static_cast<std::size_t>(view - kViewTextureNames.begin());
-        if (sampled.viewTextures != 0 && viewSlot <= lastView) Fail(where + ": the view's texture " + name + " out of the view's slot order");
-        sampled.viewTextures |= 1U << viewSlot;
-        lastView = viewSlot;
     }
     const auto buffers = spirv.Bound(SPVC_RESOURCE_TYPE_STORAGE_BUFFER, kFragmentTextureSet, "storage buffers");
     for (std::size_t i = 0; i < buffers.size(); ++i) {
         const auto& [binding, name] = buffers[i];
         if (binding != textures.size() + i) {
             Fail(where + ": storage buffer " + name + " at t" + std::to_string(binding) + space + " but t" + std::to_string(textures.size() + i) +
-                 " (right after the textures read: one declared and not read?)");
+                 " (right after the textures read: the view's buffer is read before the point lights')");
         }
     }
     return sampled;
+}
+
+// The registers this tool gives the view's textures and the lights' buffers (ViewTextures.hlsli, Lighting.hlsli): a
+// shader is compiled first with each at a register past any of its own (kFirstGivenRegister on: what it reads is then
+// known by name and register), then with the view's textures it read right after its own textures, in slot order, and
+// the lights' buffers right after them.
+constexpr unsigned kFirstGivenRegister = 64;
+std::vector<std::pair<std::string, std::string>> ViewRegisters(const unsigned firstView, const std::uint32_t viewRead, const unsigned firstLights) {
+    std::vector<std::pair<std::string, std::string>> defines;
+    unsigned next = firstView;
+    for (std::size_t slot = 0; slot < kViewTextureNames.size(); ++slot) {
+        const bool read = (viewRead & (1U << slot)) != 0;
+        const unsigned at = read ? next++ : kFirstGivenRegister + static_cast<unsigned>(slot);
+        defines.emplace_back("GYO_VIEW_TEXTURE_" + std::to_string(slot), "t" + std::to_string(at));
+        defines.emplace_back("GYO_VIEW_SAMPLER_" + std::to_string(slot), "s" + std::to_string(at));
+    }
+    defines.emplace_back("GYO_LIGHTING_VIEW_REGISTER", "t" + std::to_string(firstLights));
+    defines.emplace_back("GYO_LIGHTING_POINTS_REGISTER", "t" + std::to_string(firstLights + 1));
+    return defines;
 }
 
 struct Compiled {
@@ -376,25 +405,30 @@ struct Compiled {
 struct Result {
     const Shader* shader = nullptr;
     SDL_ShaderCross_GraphicsShaderResourceInfo resources{};
-    // A fragment shader's textures (ReflectSampled; a vertex shader's: none).
+    // A fragment shader's textures (ReflectSampled; a vertex shader's: none) and its SPIR-V's reflection (a vertex
+    // shader's: none).
     Sampled sampled;
+    std::unique_ptr<SpirvReflection> reflection;
     Bytes spirv;
     std::vector<Compiled> compiled;
 };
 
-Bytes CompileSpirv(const Shader& shader, const Options& options) {
+// The shader compiled to SPIR-V with its own defines and the registers given (ViewRegisters).
+Bytes CompileSpirv(const Shader& shader, const std::vector<std::pair<std::string, std::string>>& registers, const Options& options) {
     const Bytes source = Read(shader.path);
     const std::string text(source.begin(), source.end());
     std::vector<SDL_ShaderCross_HLSL_Define> defines;
-    for (const auto& [name, defined] : shader.defines) {
-        defines.push_back(SDL_ShaderCross_HLSL_Define{const_cast<char*>(name.c_str()), const_cast<char*>(defined.c_str())});
+    for (const auto* list : {&shader.defines, &registers}) {
+        for (const auto& [name, defined] : *list) {
+            defines.push_back(SDL_ShaderCross_HLSL_Define{const_cast<char*>(name.c_str()), const_cast<char*>(defined.c_str())});
+        }
     }
     defines.push_back(SDL_ShaderCross_HLSL_Define{nullptr, nullptr});
     SDL_ShaderCross_HLSL_Info info{};
     info.source = text.c_str();
     info.entrypoint = "main";
     info.include_dir = options.include.c_str();
-    info.defines = shader.defines.empty() ? nullptr : defines.data();
+    info.defines = defines.data();
     info.shader_stage = shader.stage;
     info.props = 0;
     std::size_t size = 0;
@@ -444,13 +478,38 @@ Compiled Metallib(const Bytes& spirv, const Shader& shader, const Options& optio
 Result CompileShader(const Shader& shader, const Options& options) {
     Result result;
     result.shader = &shader;
-    result.spirv = CompileSpirv(shader, options);
+    const std::vector<std::pair<std::string, std::string>> firstRegisters =
+        ViewRegisters(kFirstGivenRegister, 0, kFirstGivenRegister + static_cast<unsigned>(kViewTextureNames.size()));
+    result.spirv = CompileSpirv(shader, firstRegisters, options);
+    if (shader.stage == SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT) {
+        // What the shader reads, by name: its own textures (the registers it gives them, before kFirstGivenRegister),
+        // the view's, the lights' buffers; compiled again with those of the view and the lights where they belong.
+        const SpirvReflection first(result.spirv, shader.path + " (" + shader.name + ")");
+        unsigned own = 0;
+        std::uint32_t viewRead = 0;
+        bool given = false;
+        for (const auto& [binding, name] : first.Bound(SPVC_RESOURCE_TYPE_SEPARATE_IMAGE, kFragmentTextureSet, "textures")) {
+            if (const std::optional<std::size_t> view = ViewSlotOf(name)) {
+                viewRead |= 1U << *view;
+                given = true;
+            } else if (binding < kFirstGivenRegister) {
+                ++own;
+            }
+        }
+        for (const auto& [binding, name] : first.Bound(SPVC_RESOURCE_TYPE_STORAGE_BUFFER, kFragmentTextureSet, "storage buffers")) {
+            given = given || std::find(kLightingBufferNames.begin(), kLightingBufferNames.end(), name) != kLightingBufferNames.end();
+        }
+        if (given) {
+            result.spirv = CompileSpirv(shader, ViewRegisters(own, viewRead, own + static_cast<unsigned>(std::popcount(viewRead))), options);
+        }
+    }
     SDL_ShaderCross_GraphicsShaderMetadata* metadata = SDL_ShaderCross_ReflectGraphicsSPIRV(result.spirv.data(), result.spirv.size(), 0);
     if (metadata == nullptr) Fail(shader.path + ": cannot read what the shader uses: " + SDLError());
     result.resources = metadata->resource_info;
     SDL_free(metadata);
     if (shader.stage == SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT) {
-        result.sampled = ReflectSampled(SpirvReflection(result.spirv, shader.path + " (" + shader.name + ")"));
+        result.reflection = std::make_unique<SpirvReflection>(result.spirv, shader.path + " (" + shader.name + ")");
+        result.sampled = ReflectSampled(*result.reflection);
         // One sampler for each texture read, as SDL_shadercross counts them.
         if (result.resources.num_samplers != result.sampled.Samplers()) {
             Fail(shader.path + " (" + shader.name + "): " + std::to_string(result.resources.num_samplers) + " samplers but " +
@@ -820,7 +879,7 @@ int Process(const Options& options) {
         // The file keeps no sampler count: a reader takes one for each texture's name and view texture (CompileShader
         // checked SDL_shadercross counts as many).
         results.push_back(CompileShader(variant, options));
-        reflections.push_back(Reflect(SpirvReflection(results.back().spirv, options.input + " (" + variant.name + ")")));
+        reflections.push_back(Reflect(*results.back().reflection));
     }
     // The file keeps one layout for both variants (render-pipeline declaration 18.13): which one would it be.
     if (reflections.size() == 2 && (reflections[0] != reflections[1] || results[0].sampled != results[1].sampled)) {

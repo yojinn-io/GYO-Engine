@@ -75,4 +75,19 @@ Owner：渲染 C 段的任務卡。分支 `claude/gyo2-render-c-f1beec`（從 `g
   - C++：改動的 render、mesh_render、render_world 的原始檔、`GPUDevice.cpp`、`ShaderTool.cpp` 與 render、sdl_gpu 的測試檔以 `clang++ -std=c++20 -fsyntax-only -Wall -Wextra` 檢查，沒有新警告（`GPUDevice.cpp:1664` 的 `-Wshadow` 是既有的、不在差分裡）；`PipelineWorldTests.cpp` 只缺建置給的巨集。
   - HLSL：以 clang 的前處理器展開 `standard.frag`、`standard_unlit.frag`、`mesh3d.frag`、測試的 `test_material_view` 與四組旗標（11 張＋全部、0 張＋環境、2 張＋點光陰影＋AO、5 張＋無），暫存器都照格的順序緊接、光的 buffer 在後。
   - shader 工具：以另一個 gyo2 工作樹已建好的 host-tools（DXC、SPIRV-Cross、SDL_shadercross，相依的版本與本分支相同）連結本分支的 `ShaderTool.cpp`，跑 CMake 定義的九個工具測試（metallib 與 spirv 兩種格式）全過；內建的 14 個 shader 以 spirv 與 metallib 編過。
-- L1 與 D184 的數字：見下一次更新。
+- L1：`1835a51c7` 的 run 47246660308 由主會話看結果；D184 的突變：等主機。
+
+## Q3、Q4 後的純粹審查（2026-12-04）
+
+純粹 Code Review（Fable／high，範圍 `3120961c8..1835a51c7`，0 blocker、9 should、9 nit，報告 `pure-code-review-1835a51c7.md`）。主會話的決定（HANDOFF `v8-arch-gyo2-render-c1-q3q4-review`）：S1、S2、S3、S5、S6、S7 要修，S4 不改（照 Bevy，依賴 pass 順序），S8、S9 與 nit 卡片判，不再複審。處理寫在宣告第 2.15 節。
+
+- **S2、S7**：`ViewTextures.h` 一份 X-macro 清單；`ViewTextures.hlsli` 從約 330 行的前處理器階梯變成一律宣告五格、暫存器由工具給；工具先用佔位（64 起）編、反射、再照讀的格重編。拿掉「宣告了沒讀」與 view 貼圖順序的拒絕。新加五個各讀一格的測試 shader（`test_view_slot_0..4.hlsl`）與 `[gs-view-slot]`。
+- **S1、S6**：備用貼圖逐格；陣列不當平面貼圖、平面不當陰影 array；陣列沒有 GPU 貼圖時綁備用的並說原因。
+- **S3**：距離 0 的角、略過單一 cascade、`CascadeShadowConfig` 的建構檢查、`ShadowCascadesDropped`。
+- **S5**：`FrameDraws` 以（target、層）記，`GPUTarget::layerPictures`；`BeginWrite` 移到 `EnsureDepth` 成功之後。第一版寫成 `pass.clearDepth || BeginWrite(...)`，清的 pass 被短路而沒記成畫過；本機檢查時讀到、改掉（既有 `[gd-tested]` 在 Lavapipe 會抓到）。
+- **突變**：新檔 `view_fallback_mutations.json`（10）；既有六個 find 跟著程式改字（意思不變）。檢查所有突變檔的 find 時另看到 7 個在 `1835a51c7` 就已經找不到的 find（`render_mutations.json` 的 `gp-world-no-forget`、`p2-new-life-kept`、`p3-mesh-old-life-kept`、`g3-cull-front-cw`、`mh-status-not-told`，`shader_asset_mutations.json` 的 `sa-tool-variants-not-compared`、`sa-tool-samplers-not-checked`），不是這次改的，沒動，交主會話。
+
+### 驗證（12-04，審查修正）
+
+- Linux 主機仍連不上；主會話指示主機恢復前不碰、不找別的路，容器的建置、測試與突變都沒跑（突變：等主機）。
+- 本機（Intel Mac）：改動的 C++（render、mesh_render、world_render、`GPUDevice.cpp`，render 與 sdl_gpu 的測試檔）`-fsyntax-only -Wall -Wextra -Wshadow` 沒有新警告；shader 工具重新連結後九個工具測試（spirv、metallib）全過；測試 shader 的處理結果：`test_view_slot_0..4` 的位元 1、2、4、8、16，`test_material_view` 17，`process_view_unread` 1。

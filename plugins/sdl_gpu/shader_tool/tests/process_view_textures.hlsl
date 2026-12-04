@@ -1,8 +1,5 @@
-// A game's lit material shader that reads two of the view's textures, the shadows and the ambient occlusion
-// (ViewTextures.hlsli's flags): the tool records them after its own texture, and the lights' buffer after them.
-#define GYO_MATERIAL_TEXTURES 1
-#define GYO_VIEW_SHADOWS 1
-#define GYO_VIEW_AMBIENT_OCCLUSION 1
+// A game's lit material shader that reads two of the view's textures, the shadows and the ambient occlusion: the tool
+// gives them the registers after its own texture, the lights' buffer after them, and records the two.
 #include "Mesh3D.hlsli"
 #include "ViewTextures.hlsli"
 #include "Lighting.hlsli"

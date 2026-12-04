@@ -1468,6 +1468,8 @@ TEST_CASE("render_extract: a shadowed sun draws its cascades in the camera's Pre
     CHECK_MESSAGE((scene->lighting.shadows == shadows[0]->target && scene->lighting.directional[0].shadow &&
                    scene->lighting.directional[0].shadow->cascades.size() == 2 && scene->lighting.directional[0].shadow->firstLayer == 0),
                   "[re-shadow-view] the scene's view has the array and the sun's two cascades");
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    CHECK_MESSAGE((status != nullptr && status->ShadowCascadesDropped() == 0), "[re-shadow-none-dropped] every cascade cut: none counted for the program");
     CHECK_MESSAGE(scene->lighting.shadowFiltering == GYO_SHADOW_FILTER_HARDWARE_2X2, "[re-shadow-filter] its camera's ShadowFilteringMethod");
     bool flagged = false;
     for (const R::Instance3D& instance : scene->instances) flagged = flagged || instance.flags == R::kInstanceNotShadowReceiver;

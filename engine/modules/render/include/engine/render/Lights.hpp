@@ -62,20 +62,28 @@ struct CascadeShadowConfigBuilder final {
 // cascade's far bound the next cascade starts before (so the two are blended there), and where the first cascade
 // starts. Its default is the default builder's (Bevy's Default, :35-39), and a light without it takes that default
 // (Bevy requires the component; here none is the default, as Exposure). The first kMaxCascadesPerLight bounds are cut
-// (ShaderAbi.hpp; Bevy takes the first MAX_CASCADES_PER_LIGHT as well).
-struct CascadeShadowConfig final {
-    // The default builder's (CascadeShadowConfigOf, the one way a builder becomes a config).
+// (ShaderAbi.hpp; Bevy takes the first MAX_CASCADES_PER_LIGHT as well). A config is made one way, from its bounds,
+// overlap and minimum distance, and keeps them: no bounds, a minimum distance below 0, bounds that do not grow from
+// past the minimum distance, or an overlap outside [0, 1) is a Programmer Error (Bevy's builder's assertions,
+// cascade.rs:99-123, made the config's own: the shader picks a cascade by growing bounds).
+class CascadeShadowConfig final {
+public:
+    // The default builder's (CascadeShadowConfigOf).
     CascadeShadowConfig();
-    CascadeShadowConfig(std::vector<float> cascadeBounds, float overlap, float minimum)
-        : bounds(std::move(cascadeBounds)), overlapProportion(overlap), minimumDistance(minimum) {}
+    CascadeShadowConfig(std::vector<float> cascadeBounds, float overlap, float minimum);
 
-    std::vector<float> bounds;
-    float overlapProportion = 0.0F;
-    float minimumDistance = 0.0F;
+    [[nodiscard]] const std::vector<float>& Bounds() const noexcept { return bounds_; }
+    [[nodiscard]] float OverlapProportion() const noexcept { return overlapProportion_; }
+    [[nodiscard]] float MinimumDistance() const noexcept { return minimumDistance_; }
+
+private:
+    std::vector<float> bounds_;
+    float overlapProportion_ = 0.0F;
+    float minimumDistance_ = 0.0F;
 };
 
-// The config a builder cuts (Bevy's build): CascadeBoundsOf's bounds, its overlap and minimum distance. An overlap
-// outside [0, 1) is a Programmer Error (Bevy's assertion), as CascadeBoundsOf's are.
+// The config a builder cuts (Bevy's build): CascadeBoundsOf's bounds, its overlap and minimum distance; the builder's
+// errors are Programmer Errors (CascadeBoundsOf's and the config's).
 [[nodiscard]] CascadeShadowConfig CascadeShadowConfigOf(const CascadeShadowConfigBuilder& builder);
 
 // The source World's Resource: the size in texels of each layer of the directional lights' shadow array (Bevy's

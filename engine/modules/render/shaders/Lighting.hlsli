@@ -4,17 +4,17 @@
 // include/engine/render/ShaderAbi.hpp's GpuView and GpuPointLight, Design Invariant RD-4): two fragment
 // storage buffers after the material's sampled textures: slot 0 the view (viewBuffer: the camera, its exposure and
 // curve, the lights' header and the directional lights with their shadows' cascades), slot 1 the point and spot lights
-// (pointLights). A shader defines their registers before it includes this: GYO_LIGHTING_VIEW_REGISTER t[its sampler
-// count] and GYO_LIGHTING_POINTS_REGISTER t[its sampler count + 1] (ViewTextures.hlsli defines both for a shader that
-// samples the view's textures, after the material's and the view's it reads: StandardMaterial's four and the shadows, t5 and t6). The Engine's lit
-// materials and a game's lit shaders read the same.
+// (pointLights). Their registers, GYO_LIGHTING_VIEW_REGISTER t[the shader's sampler count] and
+// GYO_LIGHTING_POINTS_REGISTER the next, are the shader tool's: it reads the shader once, then compiles it with them
+// right after the textures it reads (its own and the view's, ViewTextures.hlsli; StandardMaterial's four and the
+// shadows: t5 and t6). The Engine's lit materials and a game's lit shaders read the same.
 #include "../include/engine/render/LightingLimits.h"
 
 #ifndef GYO_LIGHTING_VIEW_REGISTER
-#error "a lit shader defines GYO_LIGHTING_VIEW_REGISTER (t[its texture count]) before it includes Lighting.hlsli"
+#error "the shader tool gives GYO_LIGHTING_VIEW_REGISTER (t[the shader's sampler count])"
 #endif
 #ifndef GYO_LIGHTING_POINTS_REGISTER
-#error "a lit shader defines GYO_LIGHTING_POINTS_REGISTER (t[its texture count + 1]) before it includes Lighting.hlsli"
+#error "the shader tool gives GYO_LIGHTING_POINTS_REGISTER (t[the shader's sampler count + 1])"
 #endif
 
 // One cascade of a directional light's shadow: world to its clip space as four columns (clip = c0 * p.x + c1 * p.y +

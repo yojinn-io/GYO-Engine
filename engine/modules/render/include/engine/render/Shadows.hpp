@@ -50,8 +50,9 @@ struct ShadowCascade final {
 // (1 - overlap) times the bound before for the others) to its far bound; its frustum slice's corners are the camera's
 // clipFromView taken back at those depths (any projection). Its diameter is the greater of the slice's body and
 // far-face diagonals, rounded up to a whole number; a texel is diameter / mapSize; the projection is orthographic
-// along the light, depth 0 at the box's near face. Empty when the camera is not valid or its projection has no
-// inverse.
+// along the light, depth 0 at the box's near face. A bound at distance 0 is the camera's own point (all four corners
+// there, as Bevy's get_frustum_corners at 0). A cascade whose slice does not project (behind a perspective camera)
+// is left out alone; empty when the camera is not valid or its projection has no inverse.
 [[nodiscard]] std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Math::Matrix4& lightFromWorld, const CascadeShadowConfig& config,
                                                    std::uint32_t mapSize);
 
@@ -96,6 +97,9 @@ struct CameraShadows final {
     std::vector<Light> lights;
     // The array layers its lights take, from 0.
     std::uint32_t layersNeeded = 0;
+    // The cascades its shadowed lights' configs ask for that could not be cut (CascadesFor left them out): those
+    // distances have no shadow.
+    std::uint32_t cascadesDropped = 0;
 };
 
 // The layers of a camera's shadowed directional lights (C declaration 2.3 point 4): each light whose shadow maps are

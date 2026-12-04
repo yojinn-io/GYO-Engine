@@ -117,7 +117,9 @@ Draw QuadOf(R::MeshGeometry& g, const float x0, const float y0, const float x1, 
 M::Matrix4 PictureClip() { return M::Multiply(M::MakeTranslation({-1.0F, -1.0F, 0.0F}), M::MakeScale({0.25F, 0.25F, 1.0F})); }
 
 // What a scene is: the sun's cascades (their far bounds, the overlap) with each layer's occluders (x0, x1 on y 0..8
-// at depth z), the filtering method, whether the ground receives shadows, whether the sun shines at all.
+// at depth z), the filtering method, whether the ground receives shadows, whether the sun shines at all; what the view
+// names as its shadow array (the array drawn on, an id the device has no texture for, a plane Depth target drawn on),
+// whether the ground's base colour texture is the array, and whether the last layer's pass keeps its depth.
 struct Occluder {
     float x0 = 0.0F;
     float x1 = 4.0F;
@@ -131,11 +133,19 @@ struct Scene {
     bool receives = true;
     bool sun = true;
     bool shadowed = true;
+    enum class ShadowArray : std::uint8_t { Drawn, Unknown, Plane };
+    ShadowArray array = ShadowArray::Drawn;
+    bool groundSamplesArray = false;
+    bool keepLastLayer = false;
 };
+
+// An id no texture or target of the device has (as one SDL refused to make).
+constexpr R::TextureId kUnknownTexture{0xFFFFFFF0U};
 
 struct ShadowCase {
     R::RenderTextures textures;
     std::optional<R::TextureId> array;
+    std::optional<R::TextureId> plane;
 
     Picture Draw(const Scene& scene) {
         if (!array) {
@@ -156,10 +166,25 @@ struct ShadowCase {
                 R::PassDepth depth;
                 depth.target = *array;
                 depth.layer = layer;
+                depth.clearDepth = !(scene.keepLastLayer && layer + 1 == scene.layers.size());
                 depth.clipFromWorld = PictureClip();
                 for (const Occluder& o : scene.layers[layer]) depth.draws.push_back(QuadOf<R::MeshDraw>(depth, o.x0, 0.0F, o.x1, 8.0F, o.z));
                 commands.passes.emplace_back(std::move(depth));
             }
+        }
+        if (scene.array == Scene::ShadowArray::Plane) {
+            if (!plane) {
+                R::RenderTargetDesc desc;
+                desc.size = kSize;
+                desc.format = R::RenderTargetFormat::Depth;
+                desc.filter = R::TextureFilter::Nearest;
+                plane = textures.CreateTarget(desc);
+            }
+            R::PassDepth depth;
+            depth.target = *plane;
+            depth.clipFromWorld = PictureClip();
+            depth.draws.push_back(QuadOf<R::MeshDraw>(depth, 0.0F, 0.0F, 4.0F, 8.0F, 0.2F));
+            commands.passes.emplace_back(std::move(depth));
         }
         R::Pass3D pass;
         pass.clipFromWorld = PictureClip();
@@ -177,11 +202,14 @@ struct ShadowCase {
                 for (const float bound : scene.farBounds) shadow.cascades.push_back(R::ViewCascade{PictureClip(), 1.0F, bound});
                 shadow.overlapProportion = scene.overlap;
                 sun.shadow = std::move(shadow);
-                pass.lighting.shadows = *array;
+                pass.lighting.shadows = scene.array == Scene::ShadowArray::Unknown ? kUnknownTexture
+                                        : scene.array == Scene::ShadowArray::Plane ? *plane
+                                                                                   : *array;
             }
             pass.lighting.directional.push_back(sun);
         }
         pass.materials.push_back(Ground());
+        if (scene.groundSamplesArray) pass.materials.back().textures[0] = *array;
         pass.draws.push_back(QuadOf<R::Draw3D>(pass, 0.0F, 0.0F, 8.0F, 8.0F, 0.5F, scene.receives ? 0U : R::kInstanceNotShadowReceiver));
         commands.passes.emplace_back(std::move(pass));
         Picture picture;
@@ -195,6 +223,7 @@ struct ShadowCase {
 
     ~ShadowCase() {
         if (array) textures.Release(*array);
+        if (plane) textures.Release(*plane);
         G::FrameTally tally;
         R::RenderFrameReceipt receipt;
         static_cast<void>(Device().Capture(textures.Pending(), {}, R::RenderCommands{}, TestShaderNames(), kSize, tally, receipt));
@@ -220,7 +249,9 @@ TEST_CASE("sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; 
     Scene dark = plain;
     dark.sun = false;
     const Picture ambient = c.Draw(dark);
-    CHECK_MESSAGE(!Device().ViewFallbacksRefused().has_value(), "[gs-fallbacks] the device made the view's fallback textures");
+    for (std::uint32_t slot = 0; slot < R::ShaderAbi::kViewTextures; ++slot) {
+        CHECK_MESSAGE(!Device().ViewFallbackRefused(slot).has_value(), "[gs-fallbacks] the device made the fallback of the view's texture " << slot);
+    }
     REQUIRE_MESSAGE(Off(lit.At(6, 4), ambient.At(6, 4)) > 20, "the sun lights the ground well past the tolerance");
 
     // Two cascades, each layer its own occluder: the ground (view depth 0.5) is past the first's far bound, so it
@@ -305,6 +336,46 @@ TEST_CASE("sdl_gpu shadow: Gaussian softens a shadow's edge over more pixels tha
     CHECK_MESSAGE((Matches(g, 0, 1, [&](auto x, auto row) { return ambient.At(x, row); }) && Matches(g, 7, 8, [&](auto x, auto row) { return lit.At(x, row); }) &&
                    Matches(h, 0, 1, [&](auto x, auto row) { return ambient.At(x, row); }) && Matches(h, 7, 8, [&](auto x, auto row) { return lit.At(x, row); })),
                   "[gs-filter-deep] both: in shadow deep in it, lit far from it");
+}
+
+TEST_CASE("sdl_gpu shadow: a layer no frame drew on, kept by its pass, starts at far though the frame drew on another layer first") {
+    ShadowCase c;
+    Scene plain;
+    plain.shadowed = false;
+    const Picture lit = c.Draw(plain);
+    Scene dark = plain;
+    dark.sun = false;
+    const Picture ambient = c.Draw(dark);
+    // The array's first frame: layer 0 drawn (the right half's occluder), then layer 1 kept: it has no picture, so its
+    // pass clears it, and the ground (on layer 1's cascade) is shadowed on its left half alone.
+    Scene kept;
+    kept.farBounds = {0.3F, 100.0F};
+    kept.layers = {{Occluder{4.0F, 8.0F}}, {Occluder{0.0F, 4.0F}}};
+    kept.keepLastLayer = true;
+    const Picture p = c.Draw(kept);
+    CHECK_MESSAGE((Matches(p, 0, 3, [&](auto x, auto row) { return ambient.At(x, row); }) && Matches(p, 5, 8, [&](auto x, auto row) { return lit.At(x, row); })),
+                  "[gs-layer-kept-cleared] the kept layer started at far: lit beside its occluder");
+}
+
+TEST_CASE("sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why; a plane as the shadow array, or the array as a material's texture, is skipped and counted") {
+    ShadowCase c;
+    Scene plain;
+    plain.shadowed = false;
+    const Picture lit = c.Draw(plain);
+
+    Scene unknown;
+    unknown.array = Scene::ShadowArray::Unknown;
+    const Picture fallback = c.Draw(unknown);
+    CHECK_MESSAGE((fallback.tally.skippedDraws == 0 && !fallback.tally.lastRefusal.empty()), "[gs-array-fallback-said] drawn, and why the fallback is bound");
+    CHECK_MESSAGE(Matches(fallback, 0, 8, [&](auto x, auto row) { return lit.At(x, row); }), "[gs-array-fallback-lit] the fallback: no shadow, lit");
+
+    Scene plane;
+    plane.array = Scene::ShadowArray::Plane;
+    CHECK_MESSAGE(c.Draw(plane).tally.skippedDraws == 1, "[gs-array-plane] a plane Depth target as the view's shadow array: the lit draw skipped and counted");
+
+    Scene sampled;
+    sampled.groundSamplesArray = true;
+    CHECK_MESSAGE(c.Draw(sampled).tally.skippedDraws == 1, "[gs-array-as-texture] an array target as a material's plane texture: skipped and counted");
 }
 
 } // namespace GYO::Plugins::SDLGPU

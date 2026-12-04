@@ -19,10 +19,12 @@ namespace GYO::Engine::Render {
 namespace {
 
 // The four corners of the camera's view at view-space depth z, in Bevy's order (bottom right, top right, top left,
-// bottom left; get_frustum_corners): clip space taken back through the projection's inverse. nullopt: z does not
-// project (behind a perspective camera).
+// bottom left; get_frustum_corners): clip space taken back through the projection's inverse; at z 0 of a perspective
+// camera (w 0) its own point, all four there (Bevy's corners at 0). nullopt: z does not project (behind a perspective
+// camera).
 std::optional<std::array<Math::Vec3, 4>> CornersAt(const Math::Matrix4& clipFromView, const Math::Matrix4& viewFromClip, const float z) {
     const Math::Vec4 clip = Math::Multiply(clipFromView, Math::Vec4{0.0F, 0.0F, z, 1.0F});
+    if (clip.w == 0.0F && z == 0.0F) return std::array<Math::Vec3, 4>{};
     if (clip.w <= 0.0F) return std::nullopt;
     const float depth = clip.z / clip.w;
     constexpr std::array<std::array<float, 2>, 4> kCorners{{{1.0F, -1.0F}, {1.0F, 1.0F}, {-1.0F, 1.0F}, {-1.0F, -1.0F}}};
@@ -57,14 +59,15 @@ std::vector<ShadowCascade> CascadesFor(const ExtractedCamera& camera, const Math
     const std::optional<Math::Matrix4> worldFromView = Math::Inverse(camera.view.viewFromWorld);
     if (!viewFromClip || !worldFromView) return out;
     const Math::Matrix4 lightFromView = Math::Multiply(lightFromWorld, *worldFromView);
-    const std::size_t count = std::min<std::size_t>(config.bounds.size(), ShaderAbi::kMaxCascadesPerLight);
-    const float overlapFactor = 1.0F - config.overlapProportion;
+    const std::vector<float>& bounds = config.Bounds();
+    const std::size_t count = std::min<std::size_t>(bounds.size(), ShaderAbi::kMaxCascadesPerLight);
+    const float overlapFactor = 1.0F - config.OverlapProportion();
     for (std::size_t i = 0; i < count; ++i) {
-        const float nearBound = i == 0 ? config.minimumDistance : overlapFactor * config.bounds[i - 1];
-        const float farBound = config.bounds[i];
+        const float nearBound = i == 0 ? config.MinimumDistance() : overlapFactor * bounds[i - 1];
+        const float farBound = bounds[i];
         const std::optional<std::array<Math::Vec3, 4>> nearCorners = CornersAt(camera.computed.clipFromView, *viewFromClip, nearBound);
         const std::optional<std::array<Math::Vec3, 4>> farCorners = CornersAt(camera.computed.clipFromView, *viewFromClip, farBound);
-        if (!nearCorners || !farCorners) return {};
+        if (!nearCorners || !farCorners) continue;
         std::array<Math::Vec3, 8> corners{};
         std::copy(nearCorners->begin(), nearCorners->end(), corners.begin());
         std::copy(farCorners->begin(), farCorners->end(), corners.begin() + 4);
@@ -170,6 +173,8 @@ CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& 
         if (!light.shadow) continue;
         const Math::Matrix4 lightFromWorld = LightFromWorld(light);
         std::vector<ShadowCascade> cascades = CascadesFor(camera, lightFromWorld, light.shadow->cascades, lights.shadowMapSize);
+        const std::size_t asked = std::min<std::size_t>(light.shadow->cascades.Bounds().size(), ShaderAbi::kMaxCascadesPerLight);
+        out.cascadesDropped += static_cast<std::uint32_t>(asked - cascades.size());
         if (cascades.empty()) continue;
         const auto cascadeLayers = static_cast<std::uint32_t>(cascades.size());
         CameraShadows::Light planned;
@@ -180,7 +185,7 @@ CameraShadows PlanShadows(const ExtractedCamera& camera, const ExtractedLights& 
         planned.firstLayer = out.layersNeeded;
         planned.depthBias = light.shadow->depthBias;
         planned.normalBias = light.shadow->normalBias * std::numbers::sqrt2_v<float>;
-        planned.overlapProportion = light.shadow->cascades.overlapProportion;
+        planned.overlapProportion = light.shadow->cascades.OverlapProportion();
         out.layersNeeded += cascadeLayers;
         out.lights.push_back(std::move(planned));
     }

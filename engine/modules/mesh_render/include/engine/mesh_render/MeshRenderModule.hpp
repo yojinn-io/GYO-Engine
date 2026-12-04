@@ -71,10 +71,15 @@ public:
     // drawn, the picture is darker than the scene says.
     [[nodiscard]] std::uint64_t LightsDropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
     void SetLightsDropped(const std::uint64_t dropped) noexcept { dropped_.store(dropped, std::memory_order_relaxed); }
+    // The shadow cascades the last frame's 3D cameras could not cut (render's CameraShadows::cascadesDropped), summed
+    // over the cameras: those distances have no shadow.
+    [[nodiscard]] std::uint64_t ShadowCascadesDropped() const noexcept { return cascadesDropped_.load(std::memory_order_relaxed); }
+    void SetShadowCascadesDropped(const std::uint64_t dropped) noexcept { cascadesDropped_.store(dropped, std::memory_order_relaxed); }
 
 private:
     std::atomic<std::uint64_t> waiting_{0};
     std::atomic<std::uint64_t> dropped_{0};
+    std::atomic<std::uint64_t> cascadesDropped_{0};
     mutable std::mutex mutex_;
     Render::MaterialReport materials_;
 };

@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "engine/render/LightingLimits.h"
+#include "engine/render/ViewTextures.h"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/ShaderData.hpp"
 
@@ -135,20 +136,23 @@ inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
     return declared == parameters || (linear && declared == parameters + 1);
 }
 
-// ---- The view's textures a lit material samples after its own (C declaration 1.2 point 1; Design Invariant RD-4): the
-// ones that are the view's and not the material's. A shader says which of them it reads (the user's Q3 C, 2026-12-04):
-// it defines a flag for each before it includes ViewTextures.hlsli (GYO_VIEW_SHADOWS, GYO_VIEW_POINT_SHADOWS,
-// GYO_VIEW_ENVIRONMENT for the environment's two, GYO_VIEW_AMBIENT_OCCLUSION), which declares those slots under their
-// names (kViewTextureNames); the shader tool records the slots the compiled shader reads, by those names, as a set of
-// bits (ShaderResourceCounts::viewTextures), and a backend binds those slots and no others. Bevy decides its view
-// layout's entries by flags the same way (MeshPipelineViewLayoutKey, bevy_pbr/src/render/mesh_view_bindings.rs:102-201,
-// 382-523; its shadow maps are in every layout, :293-313, as here any slot a shader reads is always bound: the view's
-// own texture or a fallback). SDL_GPU numbers a stage's sampled textures before its storage buffers in one run of t
-// registers (SDL_gpu.h:2694-2697), so the slots read come after the material's textures, in slot order with no gap
-// (t[textures], t[textures + 1], ...), and the lights' buffers right after them. A backend binds a view's texture where
-// the pass has one (ViewLighting) and its own fallback where it has none: an array of one layer cleared to far (no
-// shadow), a cube array cleared to far, black cubes, a white texture (no occlusion).
-inline constexpr std::uint32_t kViewTextures = GYO_VIEW_TEXTURES;
+// ---- The view's textures a material's shader may read after its own (C declaration 1.2 point 1; Design Invariant
+// RD-4): the ones that are the view's and not the material's, ViewTextures.h's list (the one these, the shaders'
+// ViewTextures.hlsli and sdl_gpu's shader tool expand). A shader declares them all (ViewTextures.hlsli) and reads the
+// ones it needs (StandardMaterial: the shadows); the shader tool records the slots the compiled shader reads, by their
+// names, as a set of bits (ShaderResourceCounts::viewTextures; the user's Q3 C, 2026-12-04), and a backend binds those
+// slots and no others. Bevy decides its view layout's entries by flags the same way (MeshPipelineViewLayoutKey,
+// bevy_pbr/src/render/mesh_view_bindings.rs:102-201, 382-523; its shadow maps are in every layout, :293-313, as here
+// any slot a shader reads is always bound: the view's own texture or a fallback). SDL_GPU numbers a stage's sampled
+// textures before its storage buffers in one run of t registers (SDL_gpu.h:2694-2697), so the slots read come after the
+// material's textures, in slot order with no gap (t[textures], t[textures + 1], ...), and the lights' buffers right
+// after them: the shader tool gives those registers when it compiles (it reads the shader once, then compiles it with
+// them). A backend binds a view's texture where the pass has one (ViewLighting) and its own fallback where it has none:
+// an array of one layer cleared to far (no shadow), a cube array cleared to far, black cubes, a white texture (no
+// occlusion).
+#define GYO_VIEW_TEXTURE_COUNTED(slot, name, texture, sampler) +1
+inline constexpr std::uint32_t kViewTextures = 0 GYO_VIEW_TEXTURE_LIST(GYO_VIEW_TEXTURE_COUNTED);
+#undef GYO_VIEW_TEXTURE_COUNTED
 // The directional and spot lights' shadows: a Depth array, sampled with depth comparison (LESS_OR_EQUAL: lit where
 // the reference is no farther than the stored depth), between texels linearly.
 inline constexpr std::uint32_t kViewShadowsTexture = 0;
@@ -157,10 +161,15 @@ inline constexpr std::uint32_t kViewPointShadowsTexture = 1;
 inline constexpr std::uint32_t kViewEnvironmentDiffuseTexture = 2;
 inline constexpr std::uint32_t kViewEnvironmentSpecularTexture = 3;
 inline constexpr std::uint32_t kViewAmbientOcclusionTexture = 4;
-// Each slot's texture's name in ViewTextures.hlsli, by which the shader tool knows it (the tool cannot include render,
-// so it writes them out again).
-inline constexpr std::array<std::string_view, kViewTextures> kViewTextureNames{"viewShadows", "viewPointShadows", "viewEnvironmentDiffuse",
-                                                                               "viewEnvironmentSpecular", "viewAmbientOcclusion"};
+// Each slot's texture's name in the shaders, by which the shader tool knows it.
+#define GYO_VIEW_TEXTURE_NAMED(slot, name, texture, sampler) #name,
+inline constexpr std::array<std::string_view, kViewTextures> kViewTextureNames{GYO_VIEW_TEXTURE_LIST(GYO_VIEW_TEXTURE_NAMED)};
+#undef GYO_VIEW_TEXTURE_NAMED
+static_assert(kViewTextureNames[kViewShadowsTexture] == "viewShadows" && kViewTextureNames[kViewPointShadowsTexture] == "viewPointShadows" &&
+                  kViewTextureNames[kViewEnvironmentDiffuseTexture] == "viewEnvironmentDiffuse" &&
+                  kViewTextureNames[kViewEnvironmentSpecularTexture] == "viewEnvironmentSpecular" &&
+                  kViewTextureNames[kViewAmbientOcclusionTexture] == "viewAmbientOcclusion",
+              "the slots' constants name ViewTextures.h's slots");
 // A slot's bit in a set of view textures, and the set of them all.
 [[nodiscard]] constexpr std::uint32_t ViewTextureBit(const std::uint32_t slot) noexcept { return 1U << slot; }
 inline constexpr std::uint32_t kAllViewTextures = (1U << kViewTextures) - 1;

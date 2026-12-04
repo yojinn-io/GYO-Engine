@@ -21,9 +21,14 @@ get_property(gyo_shader_processor GLOBAL PROPERTY GYO_CONTENT_PROCESSOR_sdl_gpu.
 set(gyo_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${gyo_test_shader_dir}")
 set(gyo_test_shader_files "")
-foreach(name test_invert test_shift test_constant test_material_tint test_material_two test_material_swap test_material_view test_bad_abi test_layout)
+foreach(name test_invert test_shift test_constant test_material_tint test_material_two test_material_swap test_material_view test_bad_abi test_layout
+             test_view_slot_0 test_view_slot_1 test_view_slot_2 test_view_slot_3 test_view_slot_4)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.hlsl")
     set(settings "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.settings.json")
+    # The shaders that read one of the view's textures each share one settings file.
+    if(name MATCHES "^test_view_slot_")
+        set(settings "${CMAKE_CURRENT_SOURCE_DIR}/shaders/test_view_slot.settings.json")
+    endif()
     set(output "${gyo_test_shader_dir}/${name}.shader")
     add_custom_command(OUTPUT "${output}"
         COMMAND ${gyo_shader_processor} --input "${source}" --settings "${settings}" --output "${output}"
