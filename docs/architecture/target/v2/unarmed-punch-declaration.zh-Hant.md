@@ -1,6 +1,6 @@
 # 空手揮拳：事前宣告（`v8-arch-gyo2-unarmed-punch`）
 
-任務卡 2026-11-30。這份是事前宣告；修訂 4 已由使用者核准（修訂 5），**修訂 7 也已核准**（修訂 8，「#397 修訂 7 核准，Jab／Cross 隨機」）。實作排在換槍 #384 合併之後（F1，已定）。**收槍的目標怎麼記（K）已定 K3′**（修訂 12）；K3′ 的實作排在 #427（音效）合併進 `gyo2` 之後。**修訂 10～12 的動工前核准仍待使用者在主會話給**，核准前不動工。作者 Opus 5.5／high。
+任務卡 2026-11-30。這份是事前宣告；修訂 4 已由使用者核准（修訂 5），**修訂 7 也已核准**（修訂 8，「#397 修訂 7 核准，Jab／Cross 隨機」）。實作排在換槍 #384 合併之後（F1，已定）。**收槍的目標怎麼記（K）已定 K3′**（修訂 12）；K3′ 的實作排在 #427（音效）合併進 `gyo2` 之後。修訂 12 已由使用者動工前核准（「#397 修訂 12 核准」）；**修訂 13（第一人稱的事件表）是使用者已定的方向，照主會話的指示寫完直接做**。作者 Opus 5.5／high。
 
 修訂 1（2026-11-30）：照主會話轉來的使用者問題「第一人稱的動畫，能不能用第三人稱的來改？」，第 2.4 節加 `Model::Retarget` 的查證與兩套 rest pose 的比較，第 3 節加網路查證（UAL 能不能做第一人稱），決策點 E 改成主會話給的三個方向（E1 離線、E2 執行期、E3 真第一人稱）加 E4（E2 原型→E1 精修）、E5（不畫）。推薦不變（E1）。
 
@@ -41,6 +41,8 @@
 修訂 11（2026-12-04）：使用者對 K 的回覆（side chat 轉主會話轉來）：「K3′，先讓卡片估範圍」。**不是動工前核准，也不是 K 的最終決定。** K3′：`ActiveItem.target` 改成「想要的槽」，`target == slot`＝沒在換、`target != slot`＝正在換；0 只代表槽 0（預設武器／拳頭）。收槍＝`target = 0`，收完 `slot = 0`、`target = 0`。範圍估算在第 13 節（對照 `origin/gyo2` `87c8c3da`）。不動工。
 
 修訂 12（2026-12-04）：**K 已定 K3′**（主會話轉來，HANDOFF `v8-arch-gyo2-unarmed-k3prime`）。原話：「照建議」（回答 side chat 問的 K3′／K1）。比過的：第 13.6 節的 K1 與 K3′。理由（side chat 轉述）：這一輪是建機制，保守的選項會被上層蓋住、沒人回頭改；K1 留下的形狀之後還得改，codec 屆時一樣要升版。照第 13.6 節卡片的建議一起定：加建構函式（第 13.7 節）、`ActiveItemCodec` 版本 2 → 3。**先後**：#427 先合併（K3′ 會碰 #427 的 `change.target != 0` 那一行），K3′ 的實作在 #427 合進 `gyo2` 之後 merge `gyo2` 再接上；那一行由本批改。第 12.1、13 節、第 9.1～9.3 節、第 4.9 節跟著改。**這不是動工前核准**；動工前核准仍要使用者在主會話給。本分支已 merge `origin/gyo2` `8c2613c3`（`87c8c3da` 之後只改文件，第 13 節的行號不變）。
+
+修訂 13（2026-12-04）：**第一人稱改成「事件 → 片段」的表**（主會話轉來，HANDOFF `v8-arch-gyo2-viewmodel-event-clip-table`；起因是第 0～2 步碰到停止條件 7：拳頭沒有 `Reload`／`Draw`／`Hide`，Client 讀不進來）。使用者原話（先提方向）：「這個能改到配置裡面去嗎？查一下各家，是如何做動畫的？我感覺這個就是一個類似事件的東西。不一定需要規定的素材，而是我什麼狀態下觸發了什麼Event，畫面出現了什麼片段，如果送出的事件沒有對應實現，畫面就沒有變化（遺棄事件）」；看完對照後：「照 Bevy 的方式改，遺棄事件選 B，轉給主會話。」比過的：遺棄事件 A（靜默丟掉）與 B（每把武器、每個事件只記一次 log），選 B；原本卡片問的 viewmodel 整個改選填（A）／等素材（B）／臨時片段（C）因此不成立。主會話判在本批做、寫完修訂 13 推上後直接接著做（使用者已定的方向）；估時超過 1.5 倍、要動 Engine、碰到其他使用者決定時停下。範圍、檔案、測試、突變、估時在第 14 節。拳頭的 `Idle`、`Shoot` 片段仍缺：等使用者交或先放「仮」片段，使用者還沒答，本修訂不做這一步。
 
 **使用者原話**（最初）：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 
@@ -760,4 +762,63 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 | 測試與突變 | 第 13.3 節的 10 處改寫（改判定的檢證照第 13.3 節）；第 13.4 節 6 個 find 改寫、新增約 6 個，另加「重生、進場、撿起不經 `Holding`（`target` 留 0）」各一個 |
 | 估計 | 第 9.2 節加 4～5 小時 |
 
+---
 
+## 14. 第一人稱的事件表（修訂 13）
+
+### 14.1 起因與現況
+
+- `ClientWorld.cpp` 的 `LoadViewmodel`（`origin/gyo2` `f346f140` 的 2640～2644 行）對每把武器寫死讀 `Idle`、`Shoot`、`Reload`、`Draw`、`Hide` 五個片段，缺一個就 throw；換彈的 `magazine_in` 事件、它的聲音、`anchor_node`、`model_asset_id` 也都必填。這是 #384 只有槍時的形狀。
+- I1 已定 `magazine` 選填、H1 已定拳頭不做拔出收起：拳頭沒有 `Reload`、`Draw`、`Hide`，Client 讀不進拳頭的第一人稱定義，整個 presentation 載入失敗（client 的四組測試全掛，原因只有這一個）。
+- 全部在遊戲層（`games/object_fps_pvp`），Engine 不動。
+
+### 14.2 別家對照（side chat 本地核對，主會話轉來）
+
+| 實作 | 做法 | 沒有片段時 |
+|---|---|---|
+| Bevy | 作者在資料組 `AnimationGraph`，遊戲碼 `AnimationPlayer::play(node)`（`bevy_animation/src/lib.rs:882`） | 片段沒載到就不推進、不取樣（`:1073`、`:1231`），畫面不變 |
+| Source | `SelectWeightedSequence(activity)` | 回 `ACTIVITY_NOT_AVAILABLE` 就不換（`source-sdk-2013-files/src/game/server/ai_basenpc.cpp:471-485`、`:3003-3005`） |
+| Godot | `AnimationNodeStateMachine::travel` | 狀態不存在回 false、畫面不變（`animation_node_state_machine.cpp:265-290`、`:556`） |
+
+五家都沒有「每把武器必須有某幾個片段」。
+
+### 14.3 設計（照 Bevy）
+
+- **資料**：`viewmodel.animset.json` 的 `clips` 是「事件名 → 片段」的表，**每一列都選填**。值是一個片段 `{model_asset_id, clip}`，或片段的陣列（`Shoot` 照第 4.6 節的序號選：`shotClip % 個數`；第一人稱與第三人稱選同一段）。不認得的事件名照收（Bevy 的 graph 可以有遊戲碼沒播的 node；之後刀的 `Slash` 只是多一列，Client 開始送這個事件時才會播）。版本 1 → 2（多了陣列；舊檔 Nailer、AK 改成 2，內容不變）。
+- **Client**：每幀照規則算出現在的事件（優先序不變：`Hide` → `Draw`（換槍）→ `Reload` → `Shoot` → `Draw`（新的一條命）→ `Idle`），**查表**；這一列沒有＝**遺棄事件**：跳過它，往下一個事件找（畫面維持原本在做的事，通常是 `Idle`）。全都沒有＝不取樣、不寫姿勢（Bevy 的「不推進、不取樣」）。時序全部照規則：冷卻、換彈時間、H1 的 0.1 s 都不看有沒有片段。
+- **遺棄事件 B**：每把武器、每個事件第一次被遺棄時記一行 log（`warn`，寫武器、事件名），之後同一對不再記。記過的集合放在 Client 畫第一人稱的系統自己的狀態裡。
+- **換彈的聲音**：`magazine_in` 是換彈片段上的事件。沒有 `Reload` 列、沒有 `animation_events_asset_id`、片段上沒有 `magazine_in`、沒有 `event_sounds_asset_id`，都是「沒有對應實現」：不播換彈聲（換彈本身照規則）。原本這幾項缺了是錯誤。
+- **模型**：`model_asset_id`、`arms_model_asset_id` 都選填；一個都沒有＝不畫第一人稱（繪製端本來就是「`models` 空就不畫」）。有模型時 `anchor_node` 必填；錨點取 `Idle` 第一幀的姿勢，沒有 `Idle` 列時取第一個模型的 rest pose。
+- **不變**：`weapon.json` 的 `viewmodel` 仍必填（I1 的 `[pvp-weapon-viewmodel-required]` 不改）；鏡頭欄（`offset_meters`、`rotation_degrees`、`vertical_fov_degrees`、`near_clip`、`far_clip`、`recoil`）仍必填；片段檔、模型、事件檔**有寫**卻讀不到、綁不上，仍是錯誤（資料寫了就要對）。
+- **拳頭**：`weapons/fists/viewmodel/fists_viewmodel.json` 與 `viewmodel.animset.json`。片段還沒交：本修訂的 animset 表是空的、定義不寫模型＝第一人稱不畫（和現在「空手不畫槍」一樣）；片段交付後（第 4 步）加手臂模型與 `Idle`、`Shoot` 兩列，不加 `Reload`、`Draw`、`Hide`（H1）。
+
+### 14.4 要改的檔
+
+| 檔 | 改什麼 |
+|---|---|
+| `include/object_fps_pvp/client/ClientWorld.hpp` | `ViewmodelDefinition` 的五個固定欄改成事件表（名字 → 片段的陣列）＋查詢函式；`ViewmodelClipAt` 回「片段、秒數、被遺棄的事件」 |
+| `src/client/ClientWorld.cpp` | `LoadViewmodel` 照第 14.3 節讀（每列選填、陣列、模型與事件檔選填、錨點的兩種來源）；畫第一人稱的系統：沒片段不取樣、遺棄事件記一次 log、換彈聲只在有事件時排 |
+| `assets/object_fps_pvp/weapons/*/viewmodel/viewmodel.animset.json` | Nailer、AK 版本 2；拳頭新檔（空表） |
+| `assets/object_fps_pvp/weapons/fists/viewmodel/fists_viewmodel.json`、`asset_catalog.json` | 拳頭的第一人稱定義（不寫模型）與 catalog 兩列 |
+| `docs/object_fps_pvp/assets.zh-Hant.md` | 第一人稱定義與 animset 的欄位說明改成事件表 |
+
+### 14.5 測試
+
+改寫（改判定的檢證照第 9.6 節的寫法，寫進 dev_log）：
+
+- `client: every weapon's first-person placement…`、`…arms follow the weapon's clip files…`、`…without a skin hangs its parts…`、`a change of weapons plays Hide, then Draw…`：迴圈從「每把武器」改成「每把有模型的武器」，固定欄改成查表。守的性質（有模型的武器照定義擺、片段綁得上）不變；緩的面是「每把武器都有五個片段」不再成立——這正是使用者要拿掉的規定。
+
+新增：
+
+- 讀檔：只有 `Idle`、`Shoot` 的表讀得進來；空表讀得進來；陣列讀得進來；版本 1 被拒；寫了卻找不到的片段仍是錯誤；沒有模型的定義讀得進來、`anchor_node` 不必填；沒有 `Reload` 時不讀事件檔、沒有換彈聲。
+- 選片段：`Hide` 沒有時換槍期間播 `Idle`、回報遺棄 `Hide`；`Shoot` 沒有時開槍後仍是 `Idle`、回報遺棄 `Shoot`；全沒有時回空；`Shoot` 兩段時照 `shotClip` 選，和第三人稱同一段。
+- 遺棄 log：同一把武器、同一事件連續幾十幀只記一次；另一把武器的同一事件再記一次。
+- 拳頭：出貨的 presentation 讀得進來；拳頭的第一人稱沒有模型（不畫）。
+
+### 14.6 突變（D184）
+
+新增約 8 個：遺棄事件不往下找（回空）；遺棄時不回報；log 每幀都記；log 不分武器（只記一次全域）；`Shoot` 的陣列固定選第 0 段；陣列選段不用 `shotClip`；沒有 `Idle` 時錨點不取 rest pose（取原點）；沒有 `Reload` 卻仍要求事件檔。只跑這些與殺它們的測試被改到的。
+
+### 14.7 估計
+
+約 6 小時（格式與讀檔 1.5、選片段與遺棄 log 1.5、測試 2、突變 0.5、文件 0.5）。第 9.2 節的總估計加這 6 小時；超過 1.5 倍（9 小時）停下回報。
