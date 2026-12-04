@@ -55,7 +55,7 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4 統合卡）。分支 `claude/g
 1. 守的性質：Client 不讀它不懂的版本，寫出的是自己的版本。
 2. 放寬面：版本 2 從「拒收」變成「照讀」；寫出的版本從 1 變 2（宣告第 4.9 節）。
 3. 收緊面：版本 3（下一個不懂的）、版本 0 拒收；訊息帶 Policy 的原因（`save-version-too-new`／`-too-old`）與收的範圍。版本 1 照讀另有一案（`[pvp-i4d-save-v1]`）。
-4. 放寬的部分由誰守：第 2 版的來回由新的 v2 案例守；突變 `sv-save-version-unchecked`、`pvp-i4d-save-v1-refused` 被殺。
+4. 放寬的部分由誰守：第 2 版照讀、寫出第 2 版由 `SaveTests` 的寫出案例（`"version":2`）與 v2 來回的案例守；沒有突變直接改「v2 照讀」。突變 `sv-save-version-unchecked` 守的是收緊面（不懂的版本拒收），`pvp-i4d-save-v1-refused` 守 v1 照讀，兩輪都被殺。
 
 **(b) `item.json` 版本**（`InventoryRulesTests`）：「不支援的版本拒收」從版本 3 改成版本 4；第 2、3 版都讀另有一案（第 2 版＝沒有 `container` 的第 3 版）。
 
@@ -64,8 +64,11 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4 統合卡）。分支 `claude/g
 **(d) 跟著出貨內容或測試前提的**
 
 - 出貨的穿戴格 6→7、物品 4→5：期望的清單跟著出貨內容。
-- 「種類哪裡都沒有」與 digest 的案例，輸入的種類從 `backpack` 換成 `holster`：`backpack` 現在是真的種類，不換的話這兩案就不是在測「沒有的種類」。判定不變。
-- `SwitchTests` 的 `REQUIRE(sidearm == 7U)`：這是測試的前提（加的第三把槍的格排在出貨的格之後），不是判定。審查修正時改成 `REQUIRE(sidearm > 2U)`，不再寫死出貨的格數。
+- 「種類哪裡都沒有」的案例，輸入的種類從 `backpack` 換成 `holster`：`backpack` 現在是真的種類，不換的話就不是在測「沒有的種類」。期望的訊息多了「, nor does any item's container」（收緊）。
+- character digest 的案例（把最後一格的種類改掉、digest 要變）：出貨的最後一格現在就是 `backpack`，照舊改成 `backpack` 等於沒改、digest 不變，所以換成 `holster`。判定不變（突變 `pvp-character-digest-no-slots` 被殺）。
+- `SwitchTests` 的 `REQUIRE(sidearm == 7U)`：測試的前提（加的第三把槍的格排在出貨的格之後）。第一次實作改成 `== 8U`；審查修正時一度改成 `> 2U`，檢證者指出那樣放寬了「緊接在出貨的格之後」、超出宣告，改成 `REQUIRE(sidearm == shipped + 1)`（`shipped` 是出貨角色的格數）：守的性質和原本相同，不再寫死格數；出貨的格數本身由 `InventoryTests` 的出貨清單守。
+- 輸入跟著出貨內容改、判定沒變弱的：`InventoryRulesTests` 出貨四件的 `slots` 多 `pack`；`InventoryTests` 角色 32 bytes 的案例與 `kShippedSlots` 多 `backpack` 格（`pack_basic` 要有這一格才載得進來）。
+- 檢證：Opus／high（general-purpose，不是實作者），以 `963b9afad` 跑存檔、物品讀檔、內容載入、digest、三把槍的案例（存檔 15／15、物品 3／3、world 8／8），(a) 部分成立（突變的歸屬寫錯，已改）、(b)(c) 成立、(d) 部分成立（digest 的理由、`SwitchTests` 超出宣告，已改）。整份測試 diff 沒有沒說明而變弱的判定。
 
 ## 驗證（本機 macOS x86_64，`test` preset）
 
@@ -115,4 +118,9 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4 統合卡）。分支 `claude/g
 - 相關突變（D184）：find 改指的 12 條（`pvp-item-weapon-not-in-table`、`pvp-item-slot-kind-unchecked`、`pvp-entry-slot-taken-unchecked`、`sv-save-version-unchecked`、`sv-save-refused-not-stashed`、`sv-receipt-refused-not-stashed`、`sv-settle-stashes-entered`、`sv-settle-no-write-back-restores-refused`、`sv-settle-no-write-back-empty`、`sv-refused-index-unchecked`、`pvp-i4d-container-kind-unchecked`、`pvp-i4d-refused-index-flat`）、新加的 2 條（`pvp-i4d-plan-next-copied`、`pvp-i4d-wire-cut-flat`）、第一輪沒殺掉的 2 條，加上殺它的測試被改到、或 find 在改到的檔的 15 條，共 31 條：31／31 被殺。目錄共 718 條。
 - 核心 PvP：修正後的一般輸出、`--report`、`--check` 和修正前的 head 逐位元組相同（審查修正不改遊戲行為）。
 - 證據：主 checkout 的 `build/evidence/gyo2-inventory-i4-data/`（`ab/` 改前改後的輸出與 diff，`mutations/` 兩輪的 log 與選取腳本）。
+- 檢證後改 `SwitchTests`：那一案 1／1 通過；`pvp-ws-select-two-slots`、`pvp-ws-digest-switch` 2／2 被殺。
 - 完整的突變重跑照 D184 在 PR 線合併前背景跑。
+
+## L1
+
+- dispatch run `47386441583`（head `c317f0a99`）：檢證後的修正推上去時被取消（同一個 concurrency group）。
