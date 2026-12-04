@@ -288,4 +288,10 @@ S2 以外的處置都不改資料格式、wire、規則。
   - `blend-later-mac.txt`：取後一個狀態的突變，2 次，worst 0.25～0.26 mm，通過（存活）。
   - `original-model-two-draws-mac.txt`：同一個測試換回舊模型（拔槍狀態套到寫入之前），6／6 失敗，1.060～1.067 mm。
   - `mutations.log`：相關突變（`cases` 指到這一案的 `pvp-tp-client-pose-no-change`、`pvp-tp-client-pose-own-set`）2／2 killed；第三條是上面存活的試驗。
-  - Linux 的結果：見下。
+  - `linux-docker.txt`、`linux-run.sh`：Linux 的結果（下）。
+
+### Linux（docker context `gyo-linux`，preset ci-linux，g++-14）
+
+- 映像 `gyo-linux-toolchain:l1-20261203-go124`、volume `gyo-tp-client-lowered-work`。不 bind mount，不碰實機。起點用只放在容器內副本的 `DIAG_START` 指定。
+- 修正版（`39db708e2`）：起點照常、252、288、300、414 各 2 次，都通過。worst 0.011～0.013 mm，lag 2。`ctest -R object_fps_pvp.client -j4` 3 輪，4／4 通過。
+- 原版（gyo2 `c59971b65`）：起點照常 0.38 mm、252 0.17 mm、288 **1.094 mm（2／2 失敗）**、300 0.89 mm、414 0.52 mm。和 Mac 的診斷逐位元相同，所以這不是平台差異。
