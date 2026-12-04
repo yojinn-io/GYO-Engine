@@ -186,7 +186,7 @@ TEST_CASE("world: dry fire: no click while reloading, changing weapons, dead, or
     }
 }
 
-TEST_CASE("world: dry fire: a Client predicts its own click as the Match has it; the other Client sees it") {
+TEST_CASE("world: dry fire: a Client predicts its own click before the Match has it, as the Match has it; the other Client sees it") {
     std::map<std::uint64_t, List> carried;
     for (std::uint64_t user = 1; user <= 2; ++user) carried[user] = Loaded(0, 0);
     Session session(2, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, carried);
@@ -200,6 +200,10 @@ TEST_CASE("world: dry fire: a Client predicts its own click as the Match has it;
     PW::PlayerInput still = Input();
     still.yaw = yaw;
     session.Frame({press});
+    // Before the Match has the press (the Match runs first in a frame, and the press reaches it over the link
+    // later), the own Client has predicted its click.
+    REQUIRE(match.Get<PW::PlayerCombat>(one)->lastDryTick == 0U);
+    CHECK_MESSAGE(session.Client(0).Get<PW::PlayerCombat>(one)->lastDryTick != 0U, "[dry-predict] heard at the press");
     session.Frames(40, {still});
     const std::uint64_t clicked = match.Get<PW::PlayerCombat>(one)->lastDryTick;
     REQUIRE_MESSAGE(clicked != 0U, "the Match has the click");

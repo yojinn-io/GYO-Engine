@@ -7363,8 +7363,8 @@
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "    return {gains.left * found->second, gains.right * found->second};",
-   "replace": "    return gains;",
+   "find": "    return {gains.left * coefficient, gains.right * coefficient};",
+   "replace": "    static_cast<void>(coefficient);\n    return gains;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP sound groups*",
    "expect": "centred.left"
@@ -7376,76 +7376,50 @@
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "    return {gains.left * found->second, gains.right * found->second};",
-   "replace": "    return {gains.left * found->second * found->second, gains.right * found->second * found->second};",
+   "find": "    return {gains.left * coefficient, gains.right * coefficient};",
+   "replace": "    return {gains.left * coefficient * coefficient, gains.right * coefficient * coefficient};",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP sound groups*",
    "expect": "centred.left"
   },
   {
-   "id": "pvp-sound-group-unknown-full",
-   "what": "a group the settings lack plays at full volume",
-   "guards": [
-    "sound-fill-declaration 5.2"
-   ],
-   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "    if (found == settings.groups.end()) return {};",
-   "replace": "    if (found == settings.groups.end()) return gains;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP sound groups*",
-   "expect": "music"
-  },
-  {
    "id": "pvp-sound-group-optional",
-   "what": "a cue without a group is read, as in the effects group",
+   "what": "a cue without a group is read, as in the first group",
    "guards": [
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "            settings.cues[i].group = data::String(data::Member(cue, \"group\"), \"group\");",
-   "replace": "            settings.cues[i].group = data::HasMember(cue, \"group\") ? data::String(data::Member(cue, \"group\"), \"group\") : \"effects\";",
+   "find": "            settings.cues[i].group = GroupNamed(cue, settings);",
+   "replace": "            settings.cues[i].group = data::HasMember(cue, \"group\") ? GroupNamed(cue, settings) : 0;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP sound settings parse*",
    "expect": "a cue without a group"
   },
   {
    "id": "pvp-event-sound-group-unknown",
-   "what": "a weapon's event sound may name a group the settings lack",
+   "what": "a weapon's event sound naming a group the settings lack is read, as in the first group",
    "guards": [
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "        if (!HasGroup(settings, sound.group)) throw std::runtime_error(\"an event's group is one of the sound settings' groups\");",
-   "replace": "",
+   "find": "        sound.group = GroupNamed(entry, settings);",
+   "replace": "        sound.group = FindGroup(settings, data::String(data::Member(entry, \"group\"), \"group\")).value_or(0);",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP event sounds*",
    "expect": "a group the settings lack"
   },
   {
-   "id": "pvp-sound-draw-on-respawn",
-   "what": "a new life (the ready tick back to 0) sounds as a draw",
+   "id": "pvp-event-sound-gain-unbounded",
+   "what": "a weapon's event sound takes any gain",
    "guards": [
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "    if (held->readyTick > ready_) {",
-   "replace": "    if (held->readyTick != ready_) {",
+   "find": "        sound.gain = Bounded(data::Member(entry, \"gain\"), 0, 4, \"gains are in [0, 4]\");",
+   "replace": "        sound.gain = static_cast<float>(data::Number(data::Member(entry, \"gain\"), \"gain\"));",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP weapon change watch*",
-   "expect": "draw"
-  },
-  {
-   "id": "pvp-sound-draw-on-pickup",
-   "what": "an empty hand forgets the ticks seen: a weapon picked up into it sounds as a draw",
-   "guards": [
-    "sound-fill-declaration 5.2"
-   ],
-   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "    if (!held) return sounds;",
-   "replace": "    if (!held) {\n        started_ = true;\n        ready_ = 0;\n        return sounds;\n    }",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP weapon change watch*",
-   "expect": "sound-pickup-not-draw"
+   "cases": "PvP event sounds*",
+   "expect": "a gain above 4"
   },
   {
    "id": "pvp-sound-holster-each-observation",
@@ -7454,50 +7428,63 @@
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "    if (held->changing && held->since > since_) {",
-   "replace": "    if (held->changing) {",
+   "find": "        cues[at(SoundCue::WeaponHolster)] = holster_.Observe(state.held->changing ? state.held->since : 0);",
+   "replace": "        cues[at(SoundCue::WeaponHolster)] = state.held->changing;",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP weapon change watch*",
-   "expect": "holster"
+   "cases": "PvP player sounds: put away*",
+   "expect": "sound-holster-once"
   },
   {
-   "id": "pvp-sound-change-first-heard",
-   "what": "the first observation of a player sounds its draw",
+   "id": "pvp-sound-change-before-held",
+   "what": "with nothing in hand the weapon's ticks are watched as 0: the first observation holding one sounds",
    "guards": [
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "            ready_ = held->readyTick;\n        }\n        return sounds;",
-   "replace": "            sounds.draw = true;\n        }\n        return sounds;",
+   "find": "    if (state.held) {\n        cues[at(SoundCue::WeaponHolster)] = holster_.Observe(state.held->changing ? state.held->since : 0);\n        cues[at(SoundCue::WeaponDraw)] = draw_.Observe(state.held->readyTick);\n    }",
+   "replace": "    {\n        const WeaponChangeTicks held = state.held.value_or(WeaponChangeTicks{});\n        cues[at(SoundCue::WeaponHolster)] = holster_.Observe(held.changing ? held.since : 0);\n        cues[at(SoundCue::WeaponDraw)] = draw_.Observe(held.readyTick);\n    }",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP weapon change watch*",
-   "expect": "draw"
+   "cases": "PvP player sounds: the first observation that holds*",
+   "expect": "sound-change-first-held"
   },
   {
-   "id": "pvp-sound-death-twice",
-   "what": "the same death seen twice sounds twice",
+   "id": "pvp-sound-death-any-life",
+   "what": "a new life sounds as a death (its life tick watched alive or dead)",
    "guards": [
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "    if (!dead || lifeTick <= heard_) return false;\n    heard_ = lifeTick;",
-   "replace": "    if (!dead || lifeTick < heard_) return false;\n    heard_ = lifeTick;",
+   "find": "    cues[at(SoundCue::PlayerDeath)] = death_.Observe(state.dead ? state.lifeTick : 0);",
+   "replace": "    cues[at(SoundCue::PlayerDeath)] = death_.Observe(state.lifeTick);",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP death watch*",
-   "expect": "Observe"
+   "cases": "PvP player sounds: a death*",
+   "expect": "Dead\\(80, false\\)"
   },
   {
-   "id": "pvp-sound-death-first-heard",
-   "what": "a player seen first already dead sounds its death",
+   "id": "pvp-sound-pickup-unknown-as-0",
+   "what": "a pickup record not known yet is watched as 0: the first one known sounds",
    "guards": [
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "        heard_ = dead ? lifeTick : 0;",
-   "replace": "        heard_ = 0;",
+   "find": "    if (state.pickupTick) cues[at(SoundCue::ItemPickup)] = pickup_.Observe(*state.pickupTick);",
+   "replace": "    cues[at(SoundCue::ItemPickup)] = pickup_.Observe(state.pickupTick.value_or(0));",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP death watch*",
-   "expect": "Observe"
+   "cases": "PvP player sounds: an empty click*",
+   "expect": "sound-pickup-first-known"
+  },
+  {
+   "id": "pvp-sound-record-smaller",
+   "what": "a record going back (a new life's ticks back to 0) sounds",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    if (tick <= *last_) return false;",
+   "replace": "    if (tick == *last_) return false;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP player sounds: put away*",
+   "expect": "sound-respawn-not-draw"
   },
   {
    "id": "pvp-sound-record-first-heard",

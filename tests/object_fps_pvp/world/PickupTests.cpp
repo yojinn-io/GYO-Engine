@@ -513,7 +513,9 @@ TEST_CASE("world: pickups: a Match and two Clients: a pickup reaches both as one
     const std::uint64_t picked = session.Match().Get<PW::PickupRecord>(player)->tick;
     REQUIRE(picked != 0U);
     for (std::size_t i = 0; i < 2; ++i) {
-        CHECK_MESSAGE(session.Client(i).Get<PW::PickupRecord>(player)->tick == picked, "[pickup-record-public] client " << i);
+        const PW::PickupRecord* record = session.Client(i).Get<PW::PickupRecord>(player);
+        REQUIRE_MESSAGE(record != nullptr, "[pickup-record-public] client " << i << " has the record");
+        CHECK_MESSAGE(record->tick == picked, "[pickup-record-public] client " << i);
     }
 }
 

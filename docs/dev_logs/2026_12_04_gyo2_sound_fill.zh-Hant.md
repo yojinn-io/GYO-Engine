@@ -40,6 +40,51 @@ Owner：「任務卡」音效補齊（主會話 2026-12-04 開）。分支 `clau
 - world：`DryFireTests.cpp`（新檔，4 案）與 `PickupTests.cpp`（新增 1 案、4 個 subcase，另在既有兩案各加 1 個檢查）。
 - 本機（macOS arm64）：logic 101/101、world 143/143；`ctest -R object_fps_pvp -L cpu -j6` 10/10。第一次跑時 world 逾時（120 s），同一輪的 core_script 也花了 117 s（平常 1.3 s），是當時機器負載重；重跑一樣的指令，world 13.9 s。world 單獨跑 12.3 s，新加的 5 案合計 0.08 s。
 
+## 第 5 步：突變與審查（`568b229ca` 之後）
+
+- 相關突變（D184）：在 `568b229ca` 上跑了新的 24 個，加上 find 改寫的 2 個（`pvp-cooldown-ignored`、`pvp-remote-steps-silent`），結果 25/26 killed。`pvp-pickup-record-not-replicated` 是 wrong_failure：Client 上沒有 `PickupRecord`，測試直接解參考就 SIGSEGV，輸出裡沒有 expect。設計審查事先就指出了這一點。證據：主 checkout `build/evidence/v8-arch-gyo2-sound-fill/mutations-568b229ca.txt`。
+- 設計審查（Opus／high）：沒有 blocker；should 2、nit 6。純淨 Code Review（Fable 5.2／high，只給 git 範圍）：沒有 blocker；should 8、nit 8。兩份都存在同一個目錄。
+
+處置：
+
+| 指出 | 處置 |
+|---|---|
+| 設計 should 1：第一次觀察沒拿武器就定死基準｜純淨 S1：同一個機制寫了三種｜純淨 S5：接線沒有測試 | 只留 `RecordWatch`。新增 `PlayerSoundWatch`，把玩家狀態轉成 cue。換槍只在手上有武器時看。接線移進 present，有測試（`[sound-change-first-held]` 等） |
+| 設計 should 2：突變會 SIGSEGV | 測試先 `REQUIRE_MESSAGE(record != nullptr, "[pickup-record-public] …")`，再讀值 |
+| 設計 nit 1：`[dry-predict]` 驗不到預測 | 按下的那一幀先確認 Match 還沒有，再確認 Client(0) 已經有 |
+| 設計 nit 2、純淨 S2：送出時用名字查群組，查不到就靜音 | 見下段 |
+| 設計 nit 3：測試輔助沒有 `PickupRecord` | `WorldTestSupport.hpp`、`WorldTests.cpp`、`InventoryTests.cpp` 補上。`CorePvpScript` 不改：它的輸出拿來做改前改後的 A/B 比對，而且它不撿東西 |
+| 設計 nit 4：少了係數 < 0 | 加「a group below 0」 |
+| 設計 nit 5：rollback 設定不同，沒寫理由 | 宣告第 11 節補上理由 |
+| 純淨 S6：事件聲沒檢查範圍；版本號是裸數字 | 加檢查：clip 不可空、gain 在 [0, 4]、sync 不可負。版本號改成具名常數 |
+| 純淨 S8：只驗 nailer 的事件聲 | catalog 測試改成兩把武器都驗；解參考前先 REQUIRE（N6） |
+| 純淨 N1：`CueNames` 與 `SoundCueCount` 手動同步 | 改用 `std::to_array` 加 `static_assert` |
+| 設計 nit 6、純淨 S3、S4、S7、N2～N5、N7、N8，以及 S1 裡的 `shotsHeard`／`steps` 合併 | 這張卡不處理，理由見下 |
+
+**群組名的處置（設計 nit 2，主會話提醒的判準）**：群組名來自作者可以改的資料（`sfx.json` 的 cue、`viewmodel.event_sounds.json`），所以名字不存在是資料錯誤，讀檔時就回報：`ParseSoundSettings`、`ParseEventSound` 回傳錯誤，`LoadPresentation` 照原本的路徑報出。讀檔時把名字換成 index（`FindGroup`），送出時只用 index，不再用名字查，所以送出時沒有「查不到」這條路。index 是讀檔的程式給的，超出範圍就是程式錯誤，用 `GYO_ASSERT`（AGENTS §1.9）。原本「不存在的群組會靜音」的測試和突變 `pvp-sound-group-unknown-full` 一起拿掉。
+
+**不處理的理由**：
+
+- S3（跨命的紀錄放在 `PlayerCombat`）、S4（加一個複製 component 要改十幾處）、N5（槍聲用 enum 區分自己與別人）、`shotsHeard`／`steps` 合併：都是既有的結構，這張卡只是照先例加欄位。要改的話是另一條線。
+- S7（武器聲有兩套掛法）：這是 Q3 A 的決定，拔收槍先放全域 cue。
+- 設計 nit 6（換槍目標槽是空的，只會播收槍）：很少發生。
+- N2～N4、N7、N8：都是小事，沒有改動行為；N8 改 seed 會讓已提交的 WAV 全部變掉。
+
+處置之後的突變：sound-fill 的 23 個，加上 find 在這次改動範圍內的既有 8 個（`pvp-cooldown-ignored`、`pvp-remote-steps-silent`、`pvp-sound-no-range`、`pvp-sound-no-occlusion`、`pvp-crouch-steps-sound`、`pvp-remote-crouch-sounds`、`pvp-hit-sound-centred`、`pvp-hit-sound-silent`），結果 30/31 killed。
+
+- 沒 killed 的是 `pvp-sound-holster-each-observation`（wrong_failure）。真正失敗的是 `.none()` 那一行，它的輸出裡沒有 expect 的字。
+- 處理：那一行加上 `[sound-holster-once]`，expect 改成這個 tag。只重跑它，killed。合計 31/31。
+- 證據：`mutations-review-fix.txt`。
+
+改了 watch 之後拿掉的突變：
+
+- `pvp-sound-draw-on-respawn`、`pvp-sound-death-first-heard`、`pvp-sound-death-twice`：這三條規則現在都落在 `RecordWatch` 上，由 `pvp-sound-record-smaller`、`-record-first-heard`、`-record-unchanged` 守。
+- `pvp-sound-change-first-heard`：改成 `pvp-sound-change-before-held`。
+- `pvp-sound-draw-on-pickup`：拿掉，理由見宣告第 11 節。
+- `pvp-sound-group-unknown-full`：送出時已經沒有用名字查群組這條路。
+
+本機 `ctest -R object_fps_pvp -L cpu -j6`：10/10（logic 103 案、world 143 案）。
+
 ## 和宣告不同的地方
 
 見宣告第 11 節。

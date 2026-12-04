@@ -70,10 +70,11 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
         CAPTURE(SoundCueName(cue));
         CHECK(settings.cues[static_cast<std::size_t>(cue)].clip == clip);
     }
-    // Every cue names a group of the settings; the effects group is at full volume.
-    for (const SoundSettings::Cue& cue : settings.cues) CHECK(HasGroup(settings, cue.group));
-    REQUIRE(settings.groups.contains("effects"));
-    CHECK(settings.groups.at("effects") == doctest::Approx(1));
+    // Every cue is in the effects group, at full volume.
+    const auto effects = FindGroup(settings, "effects");
+    REQUIRE(effects);
+    for (const SoundSettings::Cue& cue : settings.cues) CHECK(cue.group == *effects);
+    CHECK(settings.groups[*effects].coefficient == doctest::Approx(1));
     CHECK(settings.strideDistance > 0);
     std::string error;
     CHECK_FALSE(ParseSoundSettings("{\"version\":6}", error));
@@ -86,6 +87,7 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
                       "\"version\": 6, \"animation_events\": {\"magazine_in\": {\"cue\": \"reload\", \"sync_seconds\": 0.33}},")},
              {"no groups", Changed("\"groups\": { \"effects\": 1.0 },", "")},
              {"a group above 1", Changed("\"effects\": 1.0", "\"effects\": 1.5")},
+             {"a group below 0", Changed("\"effects\": 1.0", "\"effects\": -0.5")},
              {"a cue without a group", Changed("\"volume\": 0.8, \"group\": \"effects\"", "\"volume\": 0.8")},
              {"a cue's group not among the groups", Changed("\"volume\": 0.8, \"group\": \"effects\"", "\"volume\": 0.8, \"group\": \"music\"")},
              {"a volume above 4", Changed("\"volume\": 0.8", "\"volume\": 9.0")},
@@ -206,20 +208,21 @@ TEST_CASE("PvP hit taken sounds for a new hit and the killing one, never for a n
 
 TEST_CASE("PvP sound groups: a sound is sent at its gains times its group's coefficient") {
     SoundSettings settings = ProductSettings();
-    settings.groups["effects"] = 0.5F;
-    const auto centred = Grouped(CentredGains(0.8F), "effects", settings);
+    const auto effects = FindGroup(settings, "effects");
+    REQUIRE(effects);
+    CHECK_FALSE(FindGroup(settings, "music"));
+    settings.groups[*effects].coefficient = 0.5F;
+    const auto centred = Grouped(CentredGains(0.8F), *effects, settings);
     CHECK(centred.left == doctest::Approx(0.4));
     CHECK(centred.right == doctest::Approx(0.4));
     const auto heard = HeardGains(SoundCue::Footstep, {0, 0, 0}, 0, {1, 0, 2}, false, settings);
     REQUIRE(heard);
-    const auto sent = Grouped(*heard, "effects", settings);
+    const auto sent = Grouped(*heard, *effects, settings);
     CHECK(sent.left == doctest::Approx(heard->left * 0.5F));
     CHECK(sent.right == doctest::Approx(heard->right * 0.5F));
-    // A group at 0 is silent; one the settings do not have is silent too (its readers refuse it).
-    settings.groups["effects"] = 0.0F;
-    CHECK(Grouped(CentredGains(1), "effects", settings).left == doctest::Approx(0));
-    CHECK_FALSE(HasGroup(settings, "music"));
-    CHECK(Grouped(CentredGains(1), "music", settings).right == doctest::Approx(0));
+    // A group at 0 is silent.
+    settings.groups[*effects].coefficient = 0.0F;
+    CHECK(Grouped(CentredGains(1), *effects, settings).left == doctest::Approx(0));
 }
 
 TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a group of the sound settings") {
@@ -230,11 +233,14 @@ TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a g
     CHECK(sound->clip == "object_fps_pvp.audio.gun_reload");
     CHECK(sound->syncSeconds == doctest::Approx(0.33));
     CHECK(sound->gain == doctest::Approx(0.8));
-    CHECK(sound->group == "effects");
+    CHECK(sound->group == *FindGroup(settings, "effects"));
     for (const auto& [what, text, event] : std::vector<std::tuple<std::string, std::string, std::string>>{
              {"version 1", Changed("\"version\": 2", "\"version\": 1", EventSoundsText()), "magazine_in"},
              {"no group", Changed(", \"group\": \"effects\"", "", EventSoundsText()), "magazine_in"},
              {"a group the settings lack", Changed("\"group\": \"effects\"", "\"group\": \"music\"", EventSoundsText()), "magazine_in"},
+             {"no clip", Changed("\"object_fps_pvp.audio.gun_reload\"", "\"\"", EventSoundsText()), "magazine_in"},
+             {"a gain above 4", Changed("\"gain\": 0.8", "\"gain\": 4.5", EventSoundsText()), "magazine_in"},
+             {"a negative sync", Changed("\"sync_seconds\": 0.33", "\"sync_seconds\": -0.1", EventSoundsText()), "magazine_in"},
              {"another event", EventSoundsText(), "magazine_out"}}) {
         CAPTURE(what);
         CHECK_FALSE(ParseEventSound(text, event, settings, error));
@@ -254,58 +260,98 @@ TEST_CASE("PvP record watch: a larger tick sounds once; the first observation an
     CHECK(fresh.Observe(7)); // the first time it happens after a join
 }
 
-TEST_CASE("PvP weapon change watch: put away when a change begins with a weapon in hand, taken out when it is drawn") {
+namespace {
+using Cues = PlayerSoundWatch::Cues;
+bool Has(const Cues& cues, const SoundCue cue) { return cues[static_cast<std::size_t>(cue)]; }
+// A living player holding a weapon with these ticks; no click, nothing picked up yet.
+PlayerSoundState Holding(const WeaponChangeTicks ticks) {
+    PlayerSoundState state;
+    state.held = ticks;
+    return state;
+}
+PlayerSoundState Dead(const std::uint64_t lifeTick, const bool dead = true) {
+    PlayerSoundState state;
+    state.dead = dead;
+    state.lifeTick = lifeTick;
+    return state;
+}
+} // namespace
+
+TEST_CASE("PvP player sounds: put away when a change begins with a weapon in hand, taken out when it is drawn") {
     using Ticks = WeaponChangeTicks;
-    WeaponChangeWatch watch;
-    auto heard = watch.Observe(Ticks{10, false, 20});
-    CHECK_FALSE(heard.holster); // the first observation only stands
-    CHECK_FALSE(heard.draw);
-    heard = watch.Observe(Ticks{10, false, 20});
-    CHECK_FALSE(heard.holster);
-    CHECK_FALSE(heard.draw);
+    PlayerSoundWatch watch;
+    CHECK(watch.Observe(Holding(Ticks{10, false, 20})).none()); // the first observation only stands
+    CHECK(watch.Observe(Holding(Ticks{10, false, 20})).none());
     // A change begins: the weapon in hand is put away (once, however long it takes).
-    heard = watch.Observe(Ticks{100, true, 20});
-    CHECK(heard.holster);
-    CHECK_FALSE(heard.draw);
-    CHECK_FALSE(watch.Observe(Ticks{100, true, 20}).holster);
+    Cues heard = watch.Observe(Holding(Ticks{100, true, 20}));
+    CHECK(Has(heard, SoundCue::WeaponHolster));
+    CHECK(heard.count() == 1U);
+    CHECK_MESSAGE(watch.Observe(Holding(Ticks{100, true, 20})).none(), "[sound-holster-once] the change still under way");
     // The other is taken out: its ready tick moves on.
-    heard = watch.Observe(Ticks{100, false, 130});
-    CHECK_FALSE(heard.holster);
-    CHECK(heard.draw);
-    CHECK_FALSE(watch.Observe(Ticks{100, false, 130}).draw);
+    heard = watch.Observe(Holding(Ticks{100, false, 130}));
+    CHECK(Has(heard, SoundCue::WeaponDraw));
+    CHECK(heard.count() == 1U);
+    CHECK(watch.Observe(Holding(Ticks{100, false, 130})).none());
     // Cut short while taking out: another change puts it away again.
-    CHECK(watch.Observe(Ticks{120, true, 130}).holster);
-    // A whole change between two observations: both.
-    heard = watch.Observe(Ticks{200, false, 240});
-    CHECK_FALSE(heard.holster); // the change is over when seen: only the weapon now in hand is heard coming out
-    CHECK(heard.draw);
+    CHECK(Has(watch.Observe(Holding(Ticks{120, true, 130})), SoundCue::WeaponHolster));
+    // A whole change between two observations: the change is over when seen, only the weapon now in hand is heard
+    // coming out.
+    heard = watch.Observe(Holding(Ticks{200, false, 240}));
+    CHECK(Has(heard, SoundCue::WeaponDraw));
+    CHECK_FALSE(Has(heard, SoundCue::WeaponHolster));
     // A new life: ActiveItem's ready tick back to 0 -- not a draw.
-    CHECK_FALSE(watch.Observe(Ticks{0, false, 0}).draw);
+    CHECK_MESSAGE(watch.Observe(Holding(Ticks{0, false, 0})).none(), "[sound-respawn-not-draw]");
     // The next real change is heard.
-    CHECK(watch.Observe(Ticks{300, true, 0}).holster);
-    CHECK(watch.Observe(Ticks{300, false, 330}).draw);
+    CHECK(Has(watch.Observe(Holding(Ticks{300, true, 0})), SoundCue::WeaponHolster));
+    CHECK(Has(watch.Observe(Holding(Ticks{300, false, 330})), SoundCue::WeaponDraw));
     // Holding nothing: nothing to put away, and what was seen stands.
-    heard = watch.Observe(std::nullopt);
-    CHECK_FALSE(heard.holster);
-    CHECK_FALSE(heard.draw);
+    CHECK(watch.Observe(PlayerSoundState{}).none());
     // A weapon picked up into the empty hand: in hand with ActiveItem's ticks as they were -- not a draw.
-    heard = watch.Observe(Ticks{300, false, 330});
-    CHECK_FALSE_MESSAGE(heard.draw, "[sound-pickup-not-draw]");
-    CHECK_FALSE(heard.holster);
+    CHECK_MESSAGE(watch.Observe(Holding(Ticks{300, false, 330})).none(), "[sound-pickup-not-draw]");
 }
 
-TEST_CASE("PvP death watch: a death sounds once; the first observation and a new life do not") {
-    DeathWatch watch;
-    CHECK_FALSE(watch.Observe(false, 5));
-    CHECK(watch.Observe(true, 50));
-    CHECK_FALSE(watch.Observe(true, 50)); // the same death seen again
-    CHECK_FALSE(watch.Observe(false, 80)); // the new life
-    CHECK(watch.Observe(true, 120));
-    DeathWatch late;
-    CHECK_FALSE(late.Observe(true, 50)); // seen first already dead
-    CHECK_FALSE(late.Observe(true, 50));
-    CHECK_FALSE(late.Observe(false, 80));
-    CHECK(late.Observe(true, 90));
+TEST_CASE("PvP player sounds: the first observation that holds a weapon is where its change stands, even after ones without") {
+    using Ticks = WeaponChangeTicks;
+    PlayerSoundWatch watch;
+    // Seen first with nothing in hand (its weapon's picture comes a frame later), then in the middle of a change.
+    CHECK(watch.Observe(PlayerSoundState{}).none());
+    CHECK_MESSAGE(watch.Observe(Holding(Ticks{100, true, 20})).none(), "[sound-change-first-held]");
+    CHECK(Has(watch.Observe(Holding(Ticks{100, false, 130})), SoundCue::WeaponDraw));
+}
+
+TEST_CASE("PvP player sounds: a death sounds once; the first observation and a new life do not") {
+    PlayerSoundWatch watch;
+    CHECK(watch.Observe(Dead(5, false)).none());
+    Cues heard = watch.Observe(Dead(50));
+    CHECK(Has(heard, SoundCue::PlayerDeath));
+    CHECK(heard.count() == 1U);
+    CHECK_MESSAGE(watch.Observe(Dead(50)).none(), "[sound-death-once] the same death seen again");
+    CHECK(watch.Observe(Dead(80, false)).none()); // the new life
+    CHECK(Has(watch.Observe(Dead(120)), SoundCue::PlayerDeath));
+    PlayerSoundWatch late;
+    CHECK(late.Observe(Dead(50)).none()); // seen first already dead
+    CHECK_MESSAGE(late.Observe(Dead(50)).none(), "[sound-death-first-seen]");
+    CHECK(late.Observe(Dead(80, false)).none());
+    CHECK(Has(late.Observe(Dead(90)), SoundCue::PlayerDeath));
+}
+
+TEST_CASE("PvP player sounds: an empty click and a pickup each sound once for a new tick of their record") {
+    PlayerSoundWatch watch;
+    PlayerSoundState state;
+    state.dryTick = 40;
+    CHECK(watch.Observe(state).none()); // a join: what happened before is not heard; the pickup's record is not here yet
+    state.pickupTick = 30;
+    CHECK_MESSAGE(watch.Observe(state).none(), "[sound-pickup-first-known] where the record stands");
+    state.dryTick = 41;
+    Cues heard = watch.Observe(state);
+    CHECK(Has(heard, SoundCue::DryFire));
+    CHECK(heard.count() == 1U);
+    CHECK(watch.Observe(state).none());
+    state.pickupTick = 55;
+    heard = watch.Observe(state);
+    CHECK(Has(heard, SoundCue::ItemPickup));
+    CHECK(heard.count() == 1U);
+    CHECK(watch.Observe(state).none());
 }
 
 TEST_CASE("sound: every sound in the catalog loads with the Engine's WavLoader as 48 kHz PCM16, and every cue's clip is one") {
@@ -323,11 +369,18 @@ TEST_CASE("sound: every sound in the catalog loads with the Engine's WavLoader a
     auto list = assets->AsArray();
     REQUIRE(list);
     std::map<std::string, std::string> sounds;
+    const auto text = [](const Json::ObjectView& object, const std::string_view key) {
+        const auto member = object.Find(key);
+        REQUIRE_MESSAGE(member, key);
+        const auto value = member->AsString();
+        REQUIRE_MESSAGE(value, key);
+        return std::string(*value);
+    };
     for (const Json::Value entry : *list) {
         auto object = entry.AsObject();
         REQUIRE(object);
-        if (*object->Find("type")->AsString() != "sound") continue;
-        sounds.emplace(std::string(*object->Find("id")->AsString()), std::string(*object->Find("path")->AsString()));
+        if (text(*object, "type") != "sound") continue;
+        sounds.emplace(text(*object, "id"), text(*object, "path"));
     }
     for (const auto& [id, path] : sounds) {
         CAPTURE(id);
@@ -339,13 +392,17 @@ TEST_CASE("sound: every sound in the catalog loads with the Engine's WavLoader a
         CHECK_MESSAGE(clip.has_value(), "[sound-assets-load] " << path);
         if (clip) CHECK(clip->View().frames > 0U);
     }
-    // The cues and the Nailer's reload sound name clips of the catalog (the five placeholders among them).
+    // The cues and each weapon's reload sound name clips of the catalog (the five placeholders among them).
     std::set<std::string> named;
     for (const auto& cue : ProductSettings().cues) named.insert(cue.clip);
-    std::string error;
-    const auto reload = ParseEventSound(EventSoundsText(), "magazine_in", ProductSettings(), error);
-    REQUIRE_MESSAGE(reload, error);
-    named.insert(reload->clip);
+    for (const char* weapon : {"nailer_v2", "patchwood_ak"}) {
+        CAPTURE(weapon);
+        std::string error;
+        const auto reload = ParseEventSound(FileText(root + "/weapons/" + weapon + "/viewmodel/viewmodel.event_sounds.json"),
+                                            "magazine_in", ProductSettings(), error);
+        REQUIRE_MESSAGE(reload, error);
+        named.insert(reload->clip);
+    }
     for (const std::string& clip : named) CHECK_MESSAGE(sounds.contains(clip), "[sound-assets-load] " << clip << " is not a sound of the catalog");
     for (const char* placeholder : {"weapon_holster", "weapon_draw", "dry_fire", "player_death", "item_pickup"}) {
         CHECK_MESSAGE(sounds.contains(std::string("object_fps_pvp.audio.") + placeholder), "[sound-assets-load] " << placeholder);

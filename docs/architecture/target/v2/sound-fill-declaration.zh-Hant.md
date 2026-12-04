@@ -15,7 +15,7 @@
 | 宣告 | Q1～Q4 已答（第 10 節，都是 A）；動工前已核准（第 10.2 節） | draft PR #427 |
 | 第 1 步 | 完成：五個 WAV、`wav16.py`、catalog、SOURCES；門的 WAV sha256 不變，重跑兩次逐位元相同 | `6903f20ff` |
 | 第 2～4 步 | 實作與測試完成（本機 logic、world 全過）；和宣告不同的地方見第 11 節 | 見 PR |
-| 第 5 步 | 進行中：相關突變、設計審查、純淨 Code Review、dev_log、L1 | — |
+| 第 5 步 | 進行中：相關突變（`568b229ca` 25/26，修正後重跑）、設計審查與純淨 Code Review 已完成並修正（第 11 節）、L1 | 證據在主 checkout `build/evidence/v8-arch-gyo2-sound-fill/` |
 | 合併 gyo2 | #410、#404 合併後 fetch＋一般 merge（不 rebase、不強推），解衝突後重跑相關測試與突變 | 主會話 12-04 指示 |
 
 ---
@@ -388,6 +388,11 @@ v8-arch-gyo2-sound-fill（一個 PR，開向 gyo2；動工前核准後才動工�
 | 測試 10 的位置 | 既有的資產測試；沒有就加在 `tests/object_fps_pvp/` | 沒有「catalog 裡每個 sound 都載得進來」的既有檢查，加在 `SoundCuesTests.cpp`：讀 catalog 的每個 `sound`，用 Engine 的 `WavLoader` 載入；cue 與換彈聲的 clip 都要在 catalog 裡。logic 測試因此多連 `GYO::Audio` | 照宣告的後備做法 |
 | 腳步的送出 | — | 腳步和補齊的 cue 共用同一個 `sounded`（自己置中、別人空間化） | 原本兩段一模一樣的分支 |
 | 突變「換彈聲繞過送出口」 | 列在 5.2 | 不登記 | 產品的 `effects` 係數是 1，繞過與否送出的增益相同，測試看不出來；要看出來得為測試改產品資料。單一送出口改由設計審查看 |
-| 突變「收槍不看手上原本有武器」 | 列在 5.2 | 不登記 | 手上沒武器時 `HeldView` 不存在，`WeaponChangeWatch` 收到的是 `nullopt`，沒有換槍的資料可用；這個條件由資料的形狀保證。改登記「空手時忘掉看過的 tick（撿槍被當成拔槍）」與「換槍中每次觀察都收槍」 |
-| 突變（多登記的） | — | 戰鬥 Codec 不帶 `lastDryTick`、`PickupRecord` 不複製、武器事件聲的群組不在設定裡也收、第一次看到就播拔槍 | wire 與資料格式的契約 |
+| 突變「收槍不看手上原本有武器」 | 列在 5.2 | 不登記 | 手上沒武器時 `HeldView` 不存在，換槍的 tick 沒有可看的；這個條件由資料的形狀保證。改登記「沒武器時把換槍的 tick 當 0 看（第一次拿著武器就響）」與「換槍中每次觀察都收槍」 |
+| 突變「空手撿槍也播拔槍」 | 列在 5.2 | 不登記 | 撿槍不動 `ActiveItem::readyTick`，判斷只看它有沒有變大；「空手時忘掉看過的 tick」在改成 `RecordWatch` 後也不會響（忘掉後的第一次觀察是基準）。測試 `[sound-pickup-not-draw]` 照留 |
+| 突變（多登記的） | — | 戰鬥 Codec 不帶 `lastDryTick`、`PickupRecord` 不複製、武器事件聲的群組不在設定裡也收、事件聲的增益不設範圍、撿起記錄還沒到時當 0 看、新的一條命也播死亡、記錄變小也響 | wire 與資料格式的契約 |
+| 三種判斷 | `WeaponChangeWatch`、`DeathWatch`、`RecordWatch` | 只留 `RecordWatch`；`PlayerSoundWatch` 把玩家的狀態（`PlayerSoundState`）轉成這一幀要響的 cue：收槍看「換槍中 ? since : 0」、拔槍看 `readyTick`（兩個都只在手上有武器時看）、死亡看「死了 ? lifeTick : 0」、空扣與撿起看各自的 tick | 純淨 Code Review S1、S5：同一個機制寫了三種，基準的寫法不一致；設計審查 should 1：第一次觀察沒拿武器（武器的畫面晚一幀到）就把基準定成 0，之後會誤播。只在有武器時看，第一次拿著武器的觀察才是基準。接線（哪個欄位對到哪個 cue）移進 present，有測試 |
+| 群組的名字 | `Grouped` 送出時用名字查，查不到就靜音 | 讀檔時把名字換成 index（`FindGroup`；`Cue::group`、`EventSound::group` 存 index），名字不在設定裡就讀檔失敗；送出時只用 index，`GYO_ASSERT` index 在範圍內 | 設計審查 nit 2、純淨 Code Review S2：同一個錯誤原本有兩種處理。名字來自作者可改的資料，所以錯在讀檔時回報（`ParseSoundSettings`／`ParseEventSound` 的錯誤）；送出時的 index 是讀檔給的，超出範圍是程式錯誤（AGENTS §1.9） |
+| 武器事件聲的檢查 | — | `sound_asset_id` 不可空、`gain` 在 [0, 4]、`sync_seconds` 不可負（和 cue 的 `volume` 同範圍） | 純淨 Code Review S6：原本只讀不檢查 |
+| `PickupRecord` 用 NoRollback | 只寫「同 OnGround」 | 不變；補理由：它唯一的寫入者 `PickUpItems` 登記成重模擬時跳過（`SkipDuringResimulation`，`GroundItems.cpp:175-176`），同一個 System 寫的 `Item`、`OnGround`、`ItemIn` 都是不回滾的決策資料，`PickupRecord` 跟它們一樣。`ShotRecord` 的寫入者 `JudgeShots` 沒有在重模擬時跳過，同一個 System 也寫會回滾的 `PlayerCombat`，所以它用預設的 rollback | 設計審查 nit 5 |
 | 既有突變的 `find` | 對不上的照 D184 重跑 | `pvp-cooldown-ignored`（`UseWeapons` 的條件改了形）改寫 `find`；`pvp-remote-steps-silent` 的 `find` 現在落在共用的 `sounded`，`what` 改成「只播自己的聲音（腳步在內）」 | 判定（殺它的測試與 expect）不變 |

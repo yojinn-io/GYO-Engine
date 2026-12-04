@@ -549,6 +549,7 @@ struct PlayedMatch {
         World().Insert(id, combat);
         World().Insert(id, PW::ShotRecord{});
         World().Insert(id, PW::HitRecord{});
+        World().Insert(id, PW::PickupRecord{});
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});

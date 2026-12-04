@@ -383,13 +383,7 @@ struct ClientSound final {
     std::uint64_t confirmedHeard = 0;                 // the own ShotRecord tick played
     std::map<K::EntityId, present::FootstepTracker> steps;  // per player
     // Per player: what its state's records of the sound fill have already sounded for (sound-fill declaration 2).
-    struct PlayerSounds final {
-        present::WeaponChangeWatch change;
-        present::RecordWatch dry;
-        present::DeathWatch death;
-        present::RecordWatch pickup;
-    };
-    std::map<K::EntityId, PlayerSounds> players;
+    std::map<K::EntityId, present::PlayerSoundWatch> players;
     // The own player's hits, as the hit feedback sees them (a new hit of a living player sounds).
     present::LocalHitFeedback hits;
     // Sounds at a place, from the last picture (a door's state that changed): played, or dropped without a device.
@@ -425,7 +419,7 @@ struct AimedName final {
 void HashValue(K::Hasher&, const AimedName&) {}
 
 // Every sound this game sends goes out here: at its gains times its group's coefficient (audio/sfx.json's groups).
-void SendSound(AU::Submitter& submitter, const AU::Clip& clip, const present::StereoGains gains, const std::string_view group,
+void SendSound(AU::Submitter& submitter, const AU::Clip& clip, const present::StereoGains gains, const std::size_t group,
                const present::SoundSettings& settings, const TM::TimePoint at) {
     const present::StereoGains sent = present::Grouped(gains, group, settings);
     static_cast<void>(submitter.Play(AU::PlayRequest{clip, at, sent.left, sent.right, false}));
@@ -1326,18 +1320,14 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
             sounded(step == present::FootstepTracker::Step::Footstep ? present::SoundCue::Footstep : present::SoundCue::Landing);
         }
         // The sound fill's cues (sound-fill declaration 2).
-        ClientSound::PlayerSounds& watched = s.players[id];
-        std::optional<present::WeaponChangeTicks> change;
+        present::PlayerSoundState state{.dryTick = combat.lastDryTick, .dead = combat.life == sim::LifeState::Dead, .lifeTick = combat.lifeTick};
         if (const HeldView* held = helds.Get<HeldView>(id)) {
-            change = present::WeaponChangeTicks{held->change.since, held->change.target != 0, held->change.readyTick};
+            state.held = present::WeaponChangeTicks{held->change.since, held->change.target != 0, held->change.readyTick};
         }
-        const present::WeaponChangeWatch::Sounds changed = watched.change.Observe(change);
-        if (changed.holster) sounded(present::SoundCue::WeaponHolster);
-        if (changed.draw) sounded(present::SoundCue::WeaponDraw);
-        if (watched.dry.Observe(combat.lastDryTick)) sounded(present::SoundCue::DryFire);
-        if (watched.death.Observe(combat.life == sim::LifeState::Dead, combat.lifeTick)) sounded(present::SoundCue::PlayerDeath);
-        if (const PW::PickupRecord* pickup = pickups.Get<PW::PickupRecord>(id); pickup != nullptr && watched.pickup.Observe(pickup->tick)) {
-            sounded(present::SoundCue::ItemPickup);
+        if (const PW::PickupRecord* pickup = pickups.Get<PW::PickupRecord>(id)) state.pickupTick = pickup->tick;
+        const present::PlayerSoundWatch::Cues cues = s.players[id].Observe(state);
+        for (std::size_t cue = 0; cue < cues.size(); ++cue) {
+            if (cues[cue]) sounded(static_cast<present::SoundCue>(cue));
         }
         if (mine) {
             if (shot.tick > s.confirmedHeard) {
