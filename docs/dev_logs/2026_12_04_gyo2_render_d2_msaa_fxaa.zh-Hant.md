@@ -98,6 +98,7 @@ Owner：渲染 D 段的任務卡。分支 `claude/gyo2-render-d-4b5070`（從 `g
 - **停止條件**：`antialias_mutations.json` 31 個，超過宣告第 2.8 節的「超過 30 → 停下報數量與理由」。
   - 理由：Q-D2R-1 A（使用者定）加了 5 個 `ga-over-*`（之後的相機的混合、後端的 premultiplied、tonemapping 除 alpha、tonemapping 乘回 alpha、FXAA 濾 alpha），各自抓別的抓不到的錯；扣掉拿掉的 `aa-extract-fxaa-dropped`，淨加 5 個。
   - 停下回報主會話，門檻交主會話（使用者）定，不自己改。
+  - **D2 為 31**（主會話判，原因是 Q-D2R-1 A；HANDOFF `v8-arch-gyo2-render-d2-mutation-31`，2026-12-05）。不算範圍膨脹：多出的 5 個是使用者選 A 的直接結果。D1 照原門檻 30。
 
 ## 後續事項（本批之外）
 
