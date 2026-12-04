@@ -116,3 +116,19 @@ Owner：「任務卡」音效補齊的下一批（主會話 2026-12-04 轉來寫
 - 新增 8 個：不認得的段／cue 照讀（`pvp-sound-unknown-section-read`、`-cue-read`）；`groups` 的裁定 5 個（`pvp-sound-groups-unwritten-refused`、`-played`、`-unread`、`-unnamed`、`-told-per-cue`）；站著出步聲（`pvp-sound-no-footsteps-standing-steps`）。
 - 相關的範圍（D184）：pvp 目錄裡 find 在 `SoundCues.cpp` 的全部，加第一次那 25 個裡 find 在 `ClientWorld.cpp` 的，共 32 個：**32/32 killed**（`mutations-pvp-final.txt`）；之後加的站著那一個與同組的 `pvp-sound-no-footsteps-steps`：2/2 killed（`mutations-pvp-footsteps-standing.txt`）。sdl 目錄裡 find 在 `plugins/sdl_audio/` 的 9 個：**9/9 killed**（`mutations-sdl-final.txt`）。中間一次只跑改寫與新增的 8 個：8/8（`mutations-pvp-review.txt`）。證據都在主 checkout `build/evidence/v8-arch-gyo2-sound-required/`。
 - 本機 ctest（處置、裁定、站著那一段之後）：`object_fps_pvp` 與 `sdl_audio` 22/22（`cpu|shader` 標籤 14 個＋其他 8 個）。
+
+## 跟上 gyo2：#397 已合併（本卡是後合併的一方）
+
+使用者在主會話說「合併 #397」（gyo2 `efeb9dd2a`）。照宣告第 6 節，本卡解衝突並接上：
+
+- **cue 迴圈**：有寫的 cue 照舊整個讀。開槍的兩個 cue 照 #397 的規則：只有 `volume`（必填）與 `maximum_distance`（選填），寫了 `clip` 或 `group` 都拒絕。開槍 cue 沒有群組，所以 `groups` 沒寫時照樣留下（它的聲音是武器的 `"shoot"`，那一側在 `groups` 沒寫時不出聲）。`the groups` 子案例跟著改：非開槍 cue 都沒有值，開槍 cue 有值。
+- **`PlaySounds`**：#397 的 `send`／`shotHeard` 接上本卡的 `cueOf`／`play`／`centred`。`shotHeard` 先取開槍 cue，沒寫就不播（宣告第 6 節「cue 沒有值就 return」）；音量用 cue 的 `volume`，取代 #397 的 `volume` lambda。
+- **`LoadViewmodel`**：`sound.groups.empty()` 改成 `!sound.groups`（`groups` 是 optional；`"groups": {}` 是有寫、沒有名字，事件聲音照舊拒絕）。
+- **`RequestAssets`**：改成「有值而且 clip 不是空的」才請求（宣告第 6 節，設計審查 S2）。
+- **測試**：
+  - 端到端 `[pvp-sound-groups-absent]`（#397 交代由後合併的一方補）：只寫版本（v7）的 `sfx.json` → `LoadPresentation` 成功、`groups` 沒有值、每把武器都沒有 reloadSound／shotSound；對照組是產品內容的兩把槍有 shotSound；用它啟動 Client 跑 60 幀，不送出任何聲音。
+  - gyo2 的 `LoadPresentation` 多讀 `controls/controls.json`，本卡原有的 client 測試的暫存資料夾少了它。兩個測試共用 `CopyPresentationFiles`（補 `audio`、`ui`、`controls`、`content.json`）。
+- **突變**：#397 的兩個（`pvp-shot-cue-clip-accepted`、`pvp-cue-empty-clip-accepted`）find 照合併後的寫法改（`cue`→`entry`、`settings.cues[i].clip`→`cue.clip`），意圖不變。新增 `pvp-sound-groups-absent-weapons-refused`（武器那一側照舊查群組）。
+- **觀察（沒改，回報主會話）**：`groups` 沒寫時，#397 的 `LoadViewmodel` 每把武器、每個事件聲音各記一行 Warning（目前 4 行），同時 `LeftOut` 也記一句 `the groups section (no sound with a group is played)`。同一件事說了 5 次，而且 `LoadViewmodel` 自己記 log，沒放進 `leftOut`。要不要收成一句、改放 `leftOut`，屬於 #397 的呼叫端，本批不動。
+- **突變（合併後，D184）**：pvp 目錄裡 find 在 `SoundCues.cpp` 的全部、之前兩輪的相關範圍、以及 find 在 `ClientWorld.cpp` 而碰到聲音／cue／clip／開槍／`leftOut`／群組的（#397 的 `pvp-vm-*`、`pvp-shot-*` 也在內），共 57 個：第一次 56/57 killed，`pvp-hit-sound-centred` build_failed。原因：它的 replace 還在用本卡第 3 步拿掉的 `volume` lambda（第 3 步的相關範圍沒有選到它，所以那時沒發現）。replace 改成 `centred(present::SoundCue::HitConfirmed);`（同樣的意圖：命中聲在正中間播，不看距離），重跑 1/1 killed。證據：`mutations-pvp-after-397.txt`、`mutations-pvp-after-397-rerun.txt`。另外掃過兩份目錄所有突變的 replace，沒有其他用到已拿掉名字的。
+- 本機 ctest（合併後）：`object_fps_pvp` 與 `sdl_audio` 22/22。

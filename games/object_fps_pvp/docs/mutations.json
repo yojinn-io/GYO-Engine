@@ -2735,7 +2735,7 @@
    "what": "the shooter hears the hit at the centre, however far the target",
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "                        spatial(present::SoundCue::HitConfirmed, *target->second);",
-   "replace": "                        play(present::SoundCue::HitConfirmed, present::CentredGains(volume(present::SoundCue::HitConfirmed)));",
+   "replace": "                        centred(present::SoundCue::HitConfirmed);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own hit sounds*",
    "expect": "pvp-hit-sound-far",
