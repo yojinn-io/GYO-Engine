@@ -14,6 +14,7 @@
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/ReachRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include "engine/kernel/Hash.hpp"
@@ -36,6 +37,8 @@ void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v);
 // ammunition (each optional one with a byte saying whether it is there).
 void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v);
 void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const GroundItemRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v);
 void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v);
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v);
@@ -58,7 +61,7 @@ namespace object_fps_pvp::world {
 // third-person weapon's mount (the picture, not the play).
 [[nodiscard]] std::uint64_t CharacterDigest(const character::CharacterRig& character);
 
-// The arena's digest (MatchInfo::arenaDigest): its own values (HashValue(ArenaContent)). The mode's rules are its rules
+// The arena's digest (MatchInfo::arenaDigest): its own values (HashValue(ArenaContent)). The rules a match plays with are its rules
 // digest, kept apart, so another arena is known as another arena (built again on it), not as other rules (mode-config
 // design review 2, S1).
 [[nodiscard]] std::uint64_t ArenaDigest(const sim::ArenaContent& arena);

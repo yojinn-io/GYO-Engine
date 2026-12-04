@@ -4,6 +4,8 @@
 
 出處：HANDOFF `v8-arch-gyo2-object-pvp-route-a`、`v8-arch-gyo2-mode-config-start`、`v8-arch-gyo2-limb-damage-decisions`、`v8-arch-gyo2-tarkov-is-reference`；研究 #365（`limb-damage-research.zh-Hant.md` 第 1.4 節、第 9 節）；批次表〈每批的設計審查〉〈後續小事〉。
 
+> **推翻（2026-12-03，`v8-arch-gyo2-map-is-map`，[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md) 第 0.3 節）**：模式檔（`modes/`：`core_pvp`、`sandbox`）、「一張模式清單」、模式的 `arenas` 與 `GameContent::Plays`、Match 的「模式不玩這張圖 → exit 2」、玩法組機制（2.3 R1 的帶模式條件的 set、2.4、第 6 節的 `lag_compensation`／`limb_consequences` 掛法；模式檔 `sets`、`ActiveMode`、`SetsOn`、`pvp.mode.<組>` 條件、`needs`）都刪除。地圖物件一律照 scene 放；規則分共通、端（單人／多人）、隊伍規則（`team_rules/`）三層；`MatchInfo::modeId` 改名 `teamRulesId`。正文保留當時的寫法，推翻的地方加刪除線。
+
 ---
 
 ## 0. 前提與結論先講
@@ -24,7 +26,7 @@
 **Engine 不新增機制。** 要的東西 Engine 都有：Kernel 的 run condition 與帶條件的 System set（Bevy 的 `run_if`、`configure_sets(...).run_if`），編排層的 `WorldDescription::build`／`units`（Bevy 的 Plugin 與 PluginGroup），網路的「兩端同樣登記、用條件決定跑不跑」（`OnServer`／`OnClient` 已經是這個做法）。模式配置是**遊戲層的資料與一小段膠水**：
 
 1. `assets/object_fps_pvp/modes/` 放模式檔（另一個檔，不併進 arena）；模式檔列出「開哪些玩法組」與「用哪些規則表」。
-2. 遊戲的每個玩法組（武器切換、門、肢體傷害的後果、延遲補償……）**在所有模式下都登記**（component、`Replicate`、authority、System），每個 System 進一個帶條件的 Kernel set，條件讀「這一場的模式」。沒開的玩法組：System 不跑、它的 component 不放到任何實體上，所以不同步、不進權威 digest。
+2. 遊戲的每個玩法組（武器切換、門、肢體傷害的後果、延遲補償……）**在所有模式下都登記**（component、`Replicate`、authority、System），每個 System 進一個帶條件的 Kernel set，條件讀「這一場的模式」。~~沒開的玩法組：System 不跑、它的 component 不放到任何實體上，所以不同步、不進權威 digest。~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：玩法組機制刪除，地圖物件一律照 scene 放）
 3. 模式 id＋規則 digest 放進 `MatchInfo`，和 `wallsDigest` 同一種比法；不一致就是 `ContentMismatch`，走 arena 不一致的同一條路（Client 換一個 World 重來）。
 4. 核心 PvP 模式＝現在的規則。證明沒變：同一台機器上，改前與改後的程式跑同一段腳本，每一步的權威 digest 逐位元相同；S5 的載入量測在基準範圍內。
 
@@ -121,9 +123,11 @@ Lyra 的分法：**Engine 給「執行期啟用一包程式與內容」的機制
 | (R2) | **依模式登記**（只登記開的玩法組） | 核心 PvP 的登記永遠＝今天；Plan 裡沒有關著的 System | 模式不同在握手被拒、拿不到模式；Client 連線前一定要先知道模式（直連 `--connect` 時要自己帶）；#365 L1 的「登記固定」不成立 |
 | (R3) | 協議（`Replicate`、authority）固定、System 依模式登記 | 協議不變 | 指紋收 System，仍在握手被拒；兩邊的缺點都有 |
 
-**判定：(R1)。** 理由：第 2.2 節；#365 第 1.4 節第 3 點已定「登記固定、掛不掛由模式定」，這裡把它落到 System 上；(R1) 是 Bevy 生態有網路時的做法（1.1）。(R1) 的代價「加玩法組就換協議」是正常的升版：舊 Client 本來就該連不上新 Match。
+**判定：(R1)。**（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：帶模式條件的 set 與玩法組整個刪除；固定登記照舊） 理由：第 2.2 節；#365 第 1.4 節第 3 點已定「登記固定、掛不掛由模式定」，這裡把它落到 System 上；(R1) 是 Bevy 生態有網路時的做法（1.1）。(R1) 的代價「加玩法組就換協議」是正常的升版：舊 Client 本來就該連不上新 Match。
 
 ### 2.4 遊戲層的膠水（不在 Engine）
+
+（本節整個刪除，[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md) 第 3.4 節。）
 
 - **玩法組（gameplay set）**：遊戲程式裡的一張固定表。每一列是名字（例 `doors`）、一個登記函式 `void(O::WorldSetup&)`（＝Bevy 的 `Fn(&mut App)` Plugin）、模式檔裡它那一塊設定的解析函式。名字照命名規範、只用 ASCII。
   - 不叫 Feature（GYO 文件裡 Feature 是行為需求的用語）、不叫 Plugin／Module（GYO 的 Plugin＝第三方、Module＝我們維護的 Engine 單位）。
@@ -180,9 +184,9 @@ Lyra 的分法：**Engine 給「執行期啟用一包程式與內容」的機制
 | `name` | 顯示的名字（大廳、房間） | — |
 | `rules` | 規則表的種類 → 檔案（相對 content 根）。種類由遊戲程式認得：第一批只有 `movement`；之後 G6 加 `damage`、I1 加 `death`（死亡後的處理，G1 時）。武器與物品不是模式的規則表：它們是遊戲內容的安裝清單（`weapons/weapons.json`、`items/items.json`，物品統合宣告 S1、S2），模式不列，也不列起始裝備（`v8-arch-gyo2-weapon-data-b`、`v8-arch-gyo2-save-loadout-rules`；本句 `v8-arch-gyo2-inventory-i1-e`） | 不認得的種類、檔案讀不到或解析失敗：讀取失敗 |
 | `sets` | 開啟的玩法組 → 它那一塊設定（物件；沒有設定就是 `{}`）。**列在這裡＝開，沒列＝關** | 遊戲不認得的組名、設定解析失敗：讀取失敗 |
-| `arenas` | 這個模式能玩的 arena id；空＝全部 | 列了沒安裝的 arena：讀取失敗；Match 的 `--arena` 不在清單裡：用法錯誤 |
+| ~~`arenas`~~ | ~~這個模式能玩的 arena id；空＝全部~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：刪除） | 列了沒安裝的 arena：讀取失敗；Match 的 `--arena` 不在清單裡：用法錯誤 |
 
-**arena 檔也可以帶玩法組的一塊資料**（門的位置、撤離點、怪物的出生區）：arena 檔加選填的 `sets` 物件，組名 → 那個組自己解析的資料。模式沒開那個組時，資料照樣解析、不用。這樣同一張圖能在不同模式下玩。
+**arena 檔也可以帶玩法組的一塊資料**（門的位置、撤離點、怪物的出生區）：arena 檔加選填的 `sets` 物件，組名 → 那個組自己解析的資料。~~模式沒開那個組時，資料照樣解析、不用。這樣同一張圖能在不同模式下玩。~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：一律照地圖放）
 
 **為什麼 `CombatRules` 這一批不搬進資料**：現在它是程式裡的預設值（`games/object_fps_pvp/include/object_fps_pvp/sim/CombatRules.hpp:20-32`）。W1 會把武器那幾個欄位（傷害、彈匣、冷卻、換彈、射程）搬到武器定義，G6 會把部位倍率搬到傷害表（(H3)）；這一批先搬，兩批又要再拆一次。所以這一批只讓 `movement`（本來就是檔案）走模式的 `rules`，證明「模式選規則表」的路；`CombatRules` 的值照樣進規則 digest（3.3），兩端不同照樣擋得住。
 
@@ -226,7 +230,7 @@ Lyra 的分法：**Engine 給「執行期啟用一包程式與內容」的機制
 **前提：這是作者能處理的。** 協議的組法是 Engine 的（不改）；遊戲照它的規則登記。
 
 1. **所有玩法組的 `Replicate`、`ReplicateResource`、`Input`、`ServerMessage` 與 authority 登記，在每個模式、每一端都做**，順序固定：核心的在前（照現在 `PvpWorld.cpp:1091-1134`），玩法組照表的順序在後。protocol hash 只由程式決定，不由模式決定。
-2. **「不同步」靠「沒有值」**：component 只在開啟的玩法組裡被放到實體上（生成實體、插入都在那個組的 System 裡），關著的組沒有任何格子，複製就沒有東西送；權威 digest 只加總有值的格子，也不變。
+2. ~~**「不同步」靠「沒有值」**：component 只在開啟的玩法組裡被放到實體上~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：玩法組機制刪除）（生成實體、插入都在那個組的 System 裡），關著的組沒有任何格子，複製就沒有東西送；權威 digest 只加總有值的格子，也不變。
    - 玩法組的 Resource 若要複製（`ReplicateResource`），只在組開啟時 `SetResource`。不存在的 Resource 會不會被送：從 `Replication.cpp:299-305`（`encode` 回傳能不能送）推是不送，**未確認**，第 2 步用測試確認。
 3. **System**：每個 System 帶組的條件；只在一端跑的照舊再加 `OnServer`／`OnClient`。條件和 set 都進指紋（`ServerAuthorityStrategy.cpp:333-345`），所有模式相同。
 4. **Codec 版本號**：玩法組改 wire 時照舊升自己的 Codec 版本（例：G6 的 `HitRecord::part` 改成傳模式表的索引）。
@@ -263,9 +267,9 @@ Lyra 的分法：**Engine 給「執行期啟用一包程式與內容」的機制
 | 批 | 怎麼掛 | 核心 PvP 模式 |
 |---|---|---|
 | **I1 物品與裝備**（含 W1 武器資料化，`v8-arch-gyo2-weapon-data-merge-into-i1`） | 不掛在模式上：武器規則表與物品定義表是遊戲內容（物品統合宣告 S1、S2），模式不列武器、物品、起始裝備，也不限制能帶什麼；`CombatRules` 裡武器的欄位搬進 `weapon.json`；`UseWeapons`／`JudgeShots` 讀 `ActiveItem` 指的那一件；換彈從身上的子彈物品扣（`v8-arch-gyo2-inventory-i1-d`）。本列 `v8-arch-gyo2-inventory-i1-e` | 玩家照進場的「身上」（S7）拿裝備；A/B 給每個玩家一把 Nailer 與夠用的子彈，結果相同（I1 宣告第 6 節）。W3 的換槍不另設玩法組：武器實體的 component 與 `ActiveItem` 固定登記，`ActiveItem` 一律在玩家身上（I1 引入，`v8-arch-gyo2-inventory-i1-a`）；能不能換，由裝備欄裡有幾把武器決定（只有一把時 `select` 不理）。練習場和戰場同一套規則（`v8-arch-gyo2-weapon-switch-l`）。裝備從哪裡來見 `v8-arch-gyo2-save-loadout-rules` |
-| **門** | 玩法組 `doors`：`DoorState` 固定登記（authority＋`Replicate`）；System：從 arena 檔的 `sets.doors` 生成門、Match 收「按了」自打射線（`v8-arch-gyo2-interaction-dialogue-decisions` Q1）、改 `DoorState` | 不開：沒有門的實體、沒有 `DoorState` 的格子；arena 檔可以照樣帶門的資料 |
-| **肢體傷害 G6** | 規則表 `damage`：(H3) 的欄位、(d) 的擋／不擋、形狀標籤 → 規則部位（(1c)），進 `rulesDigest`；`LimbHealth` 固定登記，只在表有部位血池時放到玩家身上；後果 (Z1)～(Z3) 是玩法組 `limb_consequences`；`HitRecord::part` 改成傳表的索引（Codec 升版本）。每個部位的倍率在角色資料，不在模式的 `damage` 表（`v8-arch-gyo2-inventory-i1-approved`） | 部位倍率跟著角色走（角色資料的 `health.part_permille`：頭 2000‰、軀幹 1000‰、腿 750‰，物品統合宣告 S10，`v8-arch-gyo2-inventory-i1-f`；本欄 `v8-arch-gyo2-inventory-i1-approved`）；傷害表沒有部位血池；不放 `LimbHealth`、不開後果；A/B 相同是 G6 的驗收 |
-| **PV3 延遲補償** | 玩法組 `lag_compensation`，設定 `{"max_rewind_ms": …}`（L2'）：Match 端記錄判定形狀的歷史（`OnServer`＋組的條件；歷史的 component 兩端都登記）；`JudgeShots` 有這組的設定時照 Client 看到的時間回溯，沒有時用當步的姿勢（今天的做法） | 不開：`JudgeShots` 走今天的路；A/B 相同 |
+| **門** | ~~玩法組 `doors`~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：門是 scene 的種類，一律放）：`DoorState` 固定登記（authority＋`Replicate`）；System：從 arena 檔的 `sets.doors` 生成門、Match 收「按了」自打射線（`v8-arch-gyo2-interaction-dialogue-decisions` Q1）、改 `DoorState` | ~~不開：沒有門的實體、沒有 `DoorState` 的格子；arena 檔可以照樣帶門的資料~~ |
+| **肢體傷害 G6** | 規則表 `damage`：(H3) 的欄位、(d) 的擋／不擋、形狀標籤 → 規則部位（(1c)），進 `rulesDigest`；`LimbHealth` 固定登記，只在表有部位血池時放到玩家身上；後果 (Z1)～(Z3) ~~是玩法組 `limb_consequences`~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：到時候用規則表的值當條件）；`HitRecord::part` 改成傳表的索引（Codec 升版本）。每個部位的倍率在角色資料，不在模式的 `damage` 表（`v8-arch-gyo2-inventory-i1-approved`） | 部位倍率跟著角色走（角色資料的 `health.part_permille`：頭 2000‰、軀幹 1000‰、腿 750‰，物品統合宣告 S10，`v8-arch-gyo2-inventory-i1-f`；本欄 `v8-arch-gyo2-inventory-i1-approved`）；傷害表沒有部位血池；不放 `LimbHealth`、不開後果；A/B 相同是 G6 的驗收 |
+| **PV3 延遲補償** | ~~玩法組 `lag_compensation`~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：到時候用規則表的值當條件），設定 `{"max_rewind_ms": …}`（L2'）：Match 端記錄判定形狀的歷史（`OnServer`＋組的條件；歷史的 component 兩端都登記）；`JudgeShots` 有這組的設定時照 Client 看到的時間回溯，沒有時用當步的姿勢（今天的做法） | 不開：`JudgeShots` 走今天的路；A/B 相同 |
 
 ---
 
@@ -358,7 +362,7 @@ v8-arch-gyo2-mode-config（一個 PR，開向 gyo2）
 - `GameplaySet` 多了 `readArena`（3.2 末段「arena 也能帶區塊」的落實）；`SetData`＝讀到的值的 digest＋放進 World 的函式（宣告沒寫到的細節）。`put` 在每一端都執行、由比對值保證兩端相同，所以組的設定不複製。
 - 比對值加上 arena 區塊（3.3 第 5 項），另開一欄 `arenaDigest`（`MatchInfo` Codec 5），不併進 `rulesDigest`。
 - `ContentMismatch` 加 `kind`（Mode／Rules／Arena／Walls）：只說發生了什麼；Client 只在 Mode／Arena 時重建（審查前，同模式 digest 不同且 arena 也不同時會白白重建一次）。`FollowMatchArena` 改名 `FollowMatchContent`。
-- 「模式玩不玩這個 arena」只有一個出口 `GameContent::Plays`；大廳與單人只列選到的模式玩的 arena（`ModeChoice::maps`）。
+- ~~「模式玩不玩這個 arena」只有一個出口 `GameContent::Plays`；~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：刪除）大廳與單人只列選到的模式玩的 arena（`ModeChoice::maps`）。
 - 模式 id 限 1～64 字元（和 arena 同一條；`MatchInfo` 的 Codec 只收 64）。
 - 規則表的雜湊改成每個型別一個 `HashValue`（`StanceRules`、`CombatRules`、`AnimationRules`、`HitShapeDefinition`；放在 `world/ContentHash.hpp`，因為 sim 與 character 函式庫不連 Kernel），`CharacterDigest` 與 `Digest64` 也在那裡。digest 的值不變（同樣的位元組）。
 - 第 5 節的「另比 `BoxSet` digest」：見 11.4。

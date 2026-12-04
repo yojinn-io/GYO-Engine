@@ -50,19 +50,41 @@ std::optional<PresentationFile> ParsePresentation(const std::string_view text, s
         file.aimUpRadians = static_cast<float>(Positive(aim, "up_pitch_radians"));
         file.aimDownRadians = static_cast<float>(Positive(aim, "down_pitch_radians"));
         file.upperBodyRoot = data::String(data::Member(json, "upper_body_root"), "upper_body_root");
-        const auto weapon = data::AsObject(data::Member(json, "weapon"), "weapon");
-        file.weaponNode = data::String(data::Member(weapon, "node"), "weapon node");
-        const auto translation = data::Member(weapon, "translation").AsArray();
-        const auto rotation = data::Member(weapon, "rotation_xyzw").AsArray();
-        if (!translation || translation.value().Size() != 3) throw std::runtime_error("the weapon translation is three numbers");
-        if (!rotation || rotation.value().Size() != 4) throw std::runtime_error("the weapon rotation is four numbers");
+        const auto sockets = data::AsObject(data::Member(json, "sockets"), "sockets");
+        for (const auto member : sockets) {
+            const std::string name{member.key};
+            const auto named = [&name](const auto& socket) { return socket.first == name; };
+            if (std::any_of(file.sockets.begin(), file.sockets.end(), named)) throw std::runtime_error("the socket '" + name + "' is named twice");
+            file.sockets.emplace_back(name, data::String(member.value, "the socket '" + name + "'"));
+        }
+        return file;
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return std::nullopt;
+    }
+}
+
+std::optional<HeldWeaponFile> ParseHeldWeapon(const std::string_view text, std::string& error) {
+    error.clear();
+    try {
+        const auto document = data::ParseDocument(text);
+        const auto json = data::AsObject(document.Root(), "the third-person weapon");
+        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        HeldWeaponFile file;
+        file.model = data::String(data::Member(json, "model_asset_id"), "model_asset_id");
+        const auto grip = data::AsObject(data::Member(json, "grip"), "grip");
+        file.grip.socket = data::String(data::Member(grip, "socket"), "grip socket");
+        const auto translation = data::Member(grip, "translation").AsArray();
+        const auto rotation = data::Member(grip, "rotation_xyzw").AsArray();
+        if (!translation || translation.value().Size() != 3) throw std::runtime_error("the grip translation is three numbers");
+        if (!rotation || rotation.value().Size() != 4) throw std::runtime_error("the grip rotation is four numbers");
         float t[3]{};
         std::size_t i = 0;
-        for (const auto v : translation.value()) t[i++] = Component(v, "the weapon translation");
-        file.weaponTranslation = {t[0], t[1], t[2]};
+        for (const auto v : translation.value()) t[i++] = Component(v, "the grip translation");
+        file.grip.translation = {t[0], t[1], t[2]};
         i = 0;
-        for (const auto v : rotation.value()) file.weaponRotation[i++] = Component(v, "the weapon rotation");
-        file.weaponScale = static_cast<float>(Positive(weapon, "scale"));
+        for (const auto v : rotation.value()) file.grip.rotation[i++] = Component(v, "the grip rotation");
+        file.grip.scale = static_cast<float>(Positive(grip, "scale"));
         return file;
     } catch (const std::exception& exception) {
         error = exception.what();

@@ -3,6 +3,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace object_fps_pvp::data {
 
@@ -122,6 +123,27 @@ std::string ContentPath(const Json::Value& value, const std::string_view what) {
         start = end + 1;
     }
     return path;
+}
+
+std::string PlainFileName(const Json::Value& value, const std::string_view what) {
+    std::string name = String(value, what);
+    if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\:") != std::string::npos) {
+        throw std::runtime_error(std::string{what} + " is not a plain file name: " + name);
+    }
+    return name;
+}
+
+std::vector<std::string> ParseFileList(const std::string_view text, const std::string_view member, const std::string_view noun,
+                                       const std::string_view entry) {
+    const auto document = ParseDocument(text);
+    const auto json = AsObject(document.Root(), "the " + std::string{noun} + " list");
+    if (Integer(Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+    const auto files = Member(json, member).AsArray();
+    if (!files) throw std::runtime_error(std::string{member} + " is not an array");
+    std::vector<std::string> names;
+    for (const auto item : files.value()) names.push_back(PlainFileName(item, entry));
+    if (names.empty()) throw std::runtime_error("the list names no " + std::string{noun});
+    return names;
 }
 
 } // namespace object_fps_pvp::data
