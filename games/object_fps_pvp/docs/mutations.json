@@ -191,8 +191,8 @@
     "ui-box pointer (2026-12-05)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "const bool resume = !boxShown && std::exchange(c.resume, false);",
-   "replace": "const bool resume = false;",
+   "find": "frame.take = !boxShown && std::exchange(c.resume, false);",
+   "replace": "frame.take = false;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the pause comes when the window loses its focus*",
    "expect": "pvp\\-pause\\-resume"
@@ -204,11 +204,24 @@
     "ui-box pointer (2026-12-05)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "const bool resume = !boxShown && std::exchange(c.resume, false);",
-   "replace": "const bool resume = std::exchange(c.resume, false);",
+   "find": "frame.take = !boxShown && std::exchange(c.resume, false);",
+   "replace": "frame.take = std::exchange(c.resume, false);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the pause comes when the window loses its focus*",
    "expect": "pvp\\-pause\\-resume"
+  },
+  {
+   "id": "pvp-take-ignored",
+   "what": "the controls' take does not give the game the pointer",
+   "guards": [
+    "ui-box pointer (2026-12-05)"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "} else if (frame.take && !captured_) {",
+   "replace": "} else if (false) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: take gives the game the pointer*",
+   "expect": "controls\\-take"
   },
   {
    "id": "pvp-cursor-not-locked",

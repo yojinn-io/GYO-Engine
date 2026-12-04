@@ -29,7 +29,8 @@
 //                                    outcome, left)
 // Frame:
 //   Main/PreUpdate   ReadControls   keys and mouse -> the controls (pointer taken or given back: window's cursor
-//                                   grab; a box over the game, a UI root, has it; the view; the held keys; the presses)
+//                                   grab; a box over the game, a UI root that takes the input and is shown, has it; the view; the held
+//                                   keys; the presses)
 //   Main/Update      ShowArena      while the World generates: the arena's map from the asset store (the same one the
 //                                   Sim World reads), its regions' models made on the worker, then one Mesh3d per
 //                                   region with its box (the visibility Module culls it); MapLoad says how far
@@ -60,7 +61,8 @@
 //                    ShowLoading    GamePage::Loading (client/Pages.hpp: the overlay's pages, Bevy's States): the loading
 //                                   screen's words and bar; Playing once ready and the match started
 //                    PauseOnRelease Playing -> Paused when the pointer is the player's (single player: the Solo
-//                                   World's time stops on the pause page, through the exchange)
+//                                   World's time stops on the pause page, through the exchange); PlayOnCapture back
+//                                   when the pause's box is not shown and the game takes the pointer
 //                    Resume         pvp.resume: Playing again; the game takes the pointer once the pause's box is gone
 //                                   (as a click does)
 //                    StashRefusedEntries single player: once its player is made, the entries the entry refused move

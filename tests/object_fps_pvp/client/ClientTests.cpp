@@ -3964,6 +3964,8 @@ TEST_CASE("client: the loading screen waits for the Match's start; it is judged 
     CHECK_MESSAGE((shown && !other), "[pvp-loading-arena] when ready, the Match's arena is shown (and the first one no more)");
 }
 
+namespace {
+
 // The centre of an element of the root's canvas, in the window's logical pixels (where the cursor points).
 GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
     const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
@@ -4002,7 +4004,9 @@ void ClickAt(Setup& setup, const GYO::Engine::Math::Vec2 at) {
     setup.Frame();
 }
 
-TEST_CASE("client: the pause comes when the window loses its focus, or the pointer is given back with Tab") {
+} // namespace
+
+TEST_CASE("client: the pause comes when the window loses its focus, or Tab gives the pointer back; its box keeps the pointer until 続ける") {
     Setup setup;
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
     setup.Frames(3);  // the loading page leaves (a request, applied next frame)
@@ -5742,6 +5746,10 @@ TEST_CASE("client: resume: the pause's leave clicked with the mouse: the click i
     CHECK_FALSE_MESSAGE(PC::StatusOf(setup->Client()).captured, "[ui-click-not-game] the button's click did not take the pointer");
     CHECK(setup->Client().Resource<W::WindowRequest>()->cursorVisible);
     CHECK(setup->Client().Resource<W::WindowRequest>()->cursorGrab == W::CursorGrab::None);
+    // A click under the confirmation, off its buttons, is the box's too.
+    ClickAt(*setup, {20.0F, 20.0F});
+    setup->Frames(2);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup->Client()).captured, "[ui-click-not-game] a click under the leave's box");
     // The pointer is free to press 離れる on the confirmation.
     ClickAt(*setup, ElementCentre(*setup, "leave"));
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ui-click-not-game] " << setup->Screen().status);

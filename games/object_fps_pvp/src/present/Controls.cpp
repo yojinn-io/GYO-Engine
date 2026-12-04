@@ -60,8 +60,8 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
             holster = true;
         }
     }
-    // A dialog over the game has the pointer, whichever way it came up (Bevy's free camera gives the cursor back
-    // every frame it is disabled, bevy_camera_controller free_camera.rs).
+    // A dialog over the game has the pointer, whichever way it came up (Bevy's free camera checks every frame and
+    // gives the cursor back while it is disabled, bevy_camera_controller free_camera.rs).
     if (!frame.focused || frame.uiHasPointer) {
         Release();
     } else if (frame.escape) {
@@ -72,6 +72,8 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
         } else {
             captured_ = true;
         }
+    } else if (frame.take && !captured_) {
+        captured_ = true;
     } else if (frame.click && frame.insideWindow && !captured_) {
         // The click that takes the pointer is not a shot.
         captured_ = true;

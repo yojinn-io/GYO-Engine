@@ -83,14 +83,30 @@ TEST_CASE("PvP controls: a screen whose UI takes the input gives the pointer bac
     CHECK_FALSE(controls.Take().fire);
     // While it is up, a click or Tab is the dialog's.
     controls.Apply(dialog);
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-ui-pointer] a click under the dialog");
     ControlsFrame tab = Focused();
     tab.uiHasPointer = true;
     tab.tab = true;
     controls.Apply(tab);
-    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-ui-pointer] a click or Tab under the dialog");
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-ui-pointer] Tab under the dialog");
     // Gone: a click takes the pointer again.
     controls.Apply(click);
     CHECK(controls.Captured());
+}
+
+TEST_CASE("PvP controls: take gives the game the pointer wherever the cursor is, and is no shot; not under a dialog") {
+    Controls controls{Settings()};
+    ControlsFrame take = Focused();
+    take.take = true;
+    take.insideWindow = false;
+    take.uiHasPointer = true;
+    controls.Apply(take);
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-take] a dialog's pointer is not taken");
+    take.uiHasPointer = false;
+    take.click = true;
+    controls.Apply(take);
+    CHECK_MESSAGE(controls.Captured(), "[controls-take] taken with the cursor outside the window");
+    CHECK_FALSE_MESSAGE(controls.Take().fire, "[controls-take] the take is not a shot");
 }
 
 TEST_CASE("PvP controls: keys move and the mouse turns only while captured") {
