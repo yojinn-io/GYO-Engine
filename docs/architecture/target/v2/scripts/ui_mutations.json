@@ -621,6 +621,84 @@
       "target": "gyo_ui_contract_tests",
       "cases": "ui_contract: a binding without a preview*",
       "expect": "\\[ui\\-preview\\-written\\-when\\-there\\] a preview there is written"
+    },
+    {
+      "id": "ui-rect-required",
+      "what": "an element without a rect is refused",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiDocumentCodec.cpp",
+      "find": "if (const OptionalValue rect = Reader::Find(object, \"rect\"))",
+      "replace": "if (const OptionalValue rect = reader.Required(object, \"rect\", path))",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-reader\\-defaults\\]"
+    },
+    {
+      "id": "ui-rect-default-zero",
+      "what": "a rect not written is a point at the parent's corner, not the parent",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/include/engine/ui/UiDocument.hpp",
+      "find": "    Math::Vec2 anchorMax{1.0F, 1.0F};",
+      "replace": "    Math::Vec2 anchorMax{0.0F, 0.0F};",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-rect\\-default\\-fills\\]"
+    },
+    {
+      "id": "ui-fill-unwritten-drawn",
+      "what": "a panel whose colour is not written is drawn white",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        if (reads.color) drawList.commands.emplace_back(UiQuadDraw{pixels, *reads.color, clipPixels});",
+      "replace": "        drawList.commands.emplace_back(UiQuadDraw{pixels, reads.color.value_or(UiColor{}), clipPixels});",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-fill\\-unwritten\\-not\\-drawn\\]"
+    },
+    {
+      "id": "ui-text-color-default-black",
+      "what": "a text colour not written is black, not white",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "    UiColor textColor{};\n",
+      "replace": "    UiColor textColor{0.0F, 0.0F, 0.0F, 1.0F};\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-text\\-color\\-default\\-white\\]"
+    },
+    {
+      "id": "ui-placeholder-default-opaque",
+      "what": "a placeholder colour not written is the text colour unfaded",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "                    color.alpha *= kPlaceholderAlpha;",
+      "replace": "                    color.alpha *= 1.0F;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-placeholder\\-color\\-default\\]"
+    },
+    {
+      "id": "ui-unwritten-written",
+      "what": "the writer writes a colour name not written as an empty name",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "    if (name.empty()) return;\n    writer.Key(key);",
+      "replace": "    writer.Key(key);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-unwritten\\-not\\-written\\]"
     }
   ]
 }

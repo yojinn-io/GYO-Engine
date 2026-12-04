@@ -206,12 +206,13 @@ private:
 [[nodiscard]] UiRectTransform ParseRectTransform(Reader& reader, const OptionalValue& value, const std::string& path) {
     const OptionalObject object =
         reader.ObjectWithKeys(value, {"anchor_min", "anchor_max", "pivot", "position", "size_delta"}, path);
+    // A member not written keeps UiRectTransform's (the element fills its parent).
     UiRectTransform result;
-    result.anchorMin = ParseFloat2(reader, reader.Required(object, "anchor_min", path), path + "/anchor_min");
-    result.anchorMax = ParseFloat2(reader, reader.Required(object, "anchor_max", path), path + "/anchor_max");
-    result.pivot = ParseFloat2(reader, reader.Required(object, "pivot", path), path + "/pivot");
-    result.position = ParseFloat2(reader, reader.Required(object, "position", path), path + "/position");
-    result.sizeDelta = ParseFloat2(reader, reader.Required(object, "size_delta", path), path + "/size_delta");
+    for (const auto& [key, member] : {std::pair{"anchor_min", &result.anchorMin}, std::pair{"anchor_max", &result.anchorMax},
+                                      std::pair{"pivot", &result.pivot}, std::pair{"position", &result.position},
+                                      std::pair{"size_delta", &result.sizeDelta}}) {
+        if (const OptionalValue found = Reader::Find(object, key)) *member = ParseFloat2(reader, found, path + "/" + key);
+    }
     return result;
 }
 
@@ -363,12 +364,18 @@ void ParseCases(Reader& reader, const OptionalObject& selection, const std::stri
 [[nodiscard]] UiButtonColors ParseButtonColors(Reader& reader, const OptionalValue& value, const std::string& path) {
     const OptionalObject object = reader.ObjectWithKeys(value, {"normal", "focused", "pressed"}, path);
     UiButtonColors result;
-    result.normal = reader.String(reader.Required(object, "normal", path), path + "/normal");
+    if (const OptionalValue normal = Reader::Find(object, "normal")) result.normal = reader.String(normal, path + "/normal");
     const OptionalValue focused = Reader::Find(object, "focused");
     result.focused = focused ? reader.String(focused, path + "/focused") : result.normal;
     const OptionalValue pressed = Reader::Find(object, "pressed");
     result.pressed = pressed ? reader.String(pressed, path + "/pressed") : result.focused;
     return result;
+}
+
+// An element's background; not written: none of its colours is.
+[[nodiscard]] UiButtonColors ParseBackground(Reader& reader, const OptionalObject& object, const std::string& path) {
+    const OptionalValue background = Reader::Find(object, "background");
+    return background ? ParseButtonColors(reader, background, path + "/background") : UiButtonColors{};
 }
 
 // The text style keys shared by the text elements (everything but "text").
@@ -380,8 +387,9 @@ void ParseTextStyle(Reader& reader, const OptionalObject& object, UiElement& res
     if (const OptionalValue pointSize = Reader::Find(object, "point_size")) {
         result.textStyle.pointSize = ToFloat(reader.Number(pointSize, path + "/point_size"));
     }
-    result.textStyle.color =
-        ParseColorSource(reader, reader.Required(object, "text_color", path), path + "/text_color");
+    if (const OptionalValue color = Reader::Find(object, "text_color")) {
+        result.textStyle.color = ParseColorSource(reader, color, path + "/text_color");
+    }
     result.textStyle.horizontalAlign = centeredByDefault ? UiHorizontalAlign::Center : UiHorizontalAlign::Left;
     result.textStyle.verticalAlign = centeredByDefault ? UiVerticalAlign::Center : UiVerticalAlign::Top;
     if (const OptionalValue align = Reader::Find(object, "horizontal_align")) {
@@ -471,7 +479,7 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
     const OptionalObject object = reader.ObjectWithKeys(value, ElementKeys(result.type), path);
 
     result.id = reader.String(reader.Required(object, "id", path), path + "/id");
-    result.rect = ParseRectTransform(reader, reader.Required(object, "rect", path), path + "/rect");
+    if (const OptionalValue rect = Reader::Find(object, "rect")) result.rect = ParseRectTransform(reader, rect, path + "/rect");
     if (const OptionalValue children = Reader::Find(object, "children")) {
         result.children = ParseElements(reader, children, path + "/children");
     }
@@ -481,14 +489,16 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
     case UiElementType::Container:
         break;
     case UiElementType::Panel:
-        result.color = ParseColorSource(reader, reader.Required(object, "color", path), path + "/color");
+        if (const OptionalValue color = Reader::Find(object, "color")) {
+            result.color = ParseColorSource(reader, color, path + "/color");
+        }
         break;
     case UiElementType::Image:
         result.textureAsset = reader.String(reader.Required(object, "texture_asset", path), path + "/texture_asset");
         if (const OptionalValue sourceUv = Reader::Find(object, "source_uv")) {
             result.sourceUv = ParseRect4(reader, sourceUv, path + "/source_uv");
         }
-        result.color = ParseColorSource(reader, reader.Required(object, "tint", path), path + "/tint");
+        if (const OptionalValue tint = Reader::Find(object, "tint")) result.color = ParseColorSource(reader, tint, path + "/tint");
         break;
     case UiElementType::Text:
         ParseTextVisual(reader, object, result, path, false);
@@ -496,21 +506,23 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
     case UiElementType::Button:
         ParseTextVisual(reader, object, result, path, true);
         result.action = reader.String(reader.Required(object, "action", path), path + "/action");
-        result.background = ParseButtonColors(reader, reader.Required(object, "background", path), path + "/background");
+        result.background = ParseBackground(reader, object, path);
         break;
     case UiElementType::HorizontalSlider:
         ParseTextVisual(reader, object, result, path, false);
         result.action = reader.String(reader.Required(object, "action", path), path + "/action");
-        result.background = ParseButtonColors(reader, reader.Required(object, "background", path), path + "/background");
+        result.background = ParseBackground(reader, object, path);
         result.binding = reader.String(reader.Required(object, "binding", path), path + "/binding");
         result.minimum = reader.Number(reader.Required(object, "minimum", path), path + "/minimum");
         result.maximum = reader.Number(reader.Required(object, "maximum", path), path + "/maximum");
         result.step = reader.Number(reader.Required(object, "step", path), path + "/step");
         result.valueFormat =
             ParseNumberFormat(reader, reader.Required(object, "value_format", path), path + "/value_format");
-        result.trackColor = reader.String(reader.Required(object, "track_color", path), path + "/track_color");
-        result.fillColor = reader.String(reader.Required(object, "fill_color", path), path + "/fill_color");
-        result.thumbColor = reader.String(reader.Required(object, "thumb_color", path), path + "/thumb_color");
+        for (const auto& [key, member] : {std::pair{"track_color", &result.trackColor},
+                                          std::pair{"fill_color", &result.fillColor},
+                                          std::pair{"thumb_color", &result.thumbColor}}) {
+            if (const OptionalValue found = Reader::Find(object, key)) *member = reader.String(found, path + "/" + key);
+        }
         break;
     case UiElementType::FixedStepList: {
         result.binding = reader.String(reader.Required(object, "binding", path), path + "/binding");
@@ -527,7 +539,7 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         ParseTextStyle(reader, object, result, path, false);
         if (!Reader::Find(object, "vertical_align")) result.textStyle.verticalAlign = UiVerticalAlign::Center;
         result.action = reader.String(reader.Required(object, "action", path), path + "/action");
-        result.background = ParseButtonColors(reader, reader.Required(object, "background", path), path + "/background");
+        result.background = ParseBackground(reader, object, path);
         result.binding = reader.String(reader.Required(object, "binding", path), path + "/binding");
         const std::int64_t maximumLength =
             reader.Integer(reader.Required(object, "max_length", path), path + "/max_length");
@@ -537,8 +549,9 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         result.maxLength = static_cast<std::size_t>(maximumLength);
         if (const OptionalValue placeholder = Reader::Find(object, "placeholder")) {
             result.placeholder = reader.String(placeholder, path + "/placeholder");
-            result.placeholderColor =
-                reader.String(reader.Required(object, "placeholder_color", path), path + "/placeholder_color");
+            if (const OptionalValue color = Reader::Find(object, "placeholder_color")) {
+                result.placeholderColor = reader.String(color, path + "/placeholder_color");
+            }
         } else if (Reader::Find(object, "placeholder_color")) {
             reader.Invalid("placeholder_color needs a placeholder", path + "/placeholder_color");
         }

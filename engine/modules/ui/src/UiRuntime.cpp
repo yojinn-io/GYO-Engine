@@ -28,6 +28,9 @@ constexpr float kUnderlineThickness = 0.06F;
 constexpr float kCaretWidth = 0.08F;
 // How opaque a selection's shade is, times the text's alpha.
 constexpr float kSelectionAlpha = 0.35F;
+// A placeholder whose colour is not written is its field's text colour at this much of its alpha (Godot's LineEdit:
+// font_placeholder_color is font_color at 0.6 alpha, scene/theme/default_theme.cpp).
+constexpr float kPlaceholderAlpha = 0.6F;
 // A text field's text is inset from its left and right edges by this much of its width (master's).
 constexpr float kFieldInset = 0.04F;
 
@@ -404,8 +407,10 @@ void AppendGlyphs(UiText& text, const PlacedText& placed, const UiColor color, c
 // text's colour (Text, Button, HorizontalSlider; a TextField's text colour), its value (HorizontalSlider,
 // FixedStepList, TextField). Resolved once in the walk and handed to the visit, which takes them as they are.
 struct ElementReads final {
-    UiColor color{};
+    // None: not written, not drawn.
+    std::optional<UiColor> color;
     std::string text;
+    // White when not written (UiColor's default).
     UiColor textColor{};
     const UiBindingValue* value{};
 };
@@ -417,8 +422,10 @@ struct ElementReads final {
     const UiDocument& document,
     const UiBindingTable& bindings) {
     ElementReads reads;
-    const auto resolveColor = [&](const UiColorSource& source, UiColor& into) -> UiResult<void> {
-        auto color = EvaluateColor(source, document, bindings);
+    // A colour not written keeps what into holds.
+    const auto resolveColor = [&](const std::optional<UiColorSource>& source, auto& into) -> UiResult<void> {
+        if (!source) return {};
+        auto color = EvaluateColor(*source, document, bindings);
         if (!color) return Base::Err(std::move(color).error());
         into = color.value();
         return {};
@@ -748,6 +755,13 @@ void AppendEditMarks(const PlacedText& placed, const TextEdit& edit, const std::
     context.frame.editArea = UiEditArea{field, placed.origin.x + caret.x - field.x};
 }
 
+// A quad of the colour named; a name not written draws nothing.
+void AppendFill(const UiDocument& document, UiDrawList& drawList, const Math::Rect rect, const std::string_view name,
+                const Math::Rect clip) {
+    if (name.empty()) return;
+    drawList.commands.emplace_back(UiQuadDraw{rect, NamedColor(document, name), clip});
+}
+
 // The background colour of a pressable element in its state.
 [[nodiscard]] std::string_view StateColor(const UiElement& element, const bool pressed, const bool focused) noexcept {
     if (pressed) return element.background.pressed;
@@ -771,22 +785,23 @@ void ComposeElement(const UiElement& element, const Math::Rect design, const Mat
         // The walk composes a list's items.
         break;
     case UiElementType::Panel:
-        drawList.commands.emplace_back(UiQuadDraw{pixels, reads.color, clipPixels});
+        if (reads.color) drawList.commands.emplace_back(UiQuadDraw{pixels, *reads.color, clipPixels});
         break;
     case UiElementType::Image:
-        drawList.commands.emplace_back(UiImageDraw{pixels, element.sourceUv, element.textureAsset, reads.color, clipPixels});
+        if (reads.color) {
+            drawList.commands.emplace_back(
+                UiImageDraw{pixels, element.sourceUv, element.textureAsset, *reads.color, clipPixels});
+        }
         break;
     case UiElementType::Text:
         AppendText(element, reads.text, reads.textColor, element.textStyle.horizontalAlign, pixels, clipPixels, context);
         break;
     case UiElementType::Button:
-        drawList.commands.emplace_back(
-            UiQuadDraw{pixels, NamedColor(context.document, StateColor(element, pressed, focused)), clipPixels});
+        AppendFill(context.document, drawList, pixels, StateColor(element, pressed, focused), clipPixels);
         AppendText(element, reads.text, reads.textColor, element.textStyle.horizontalAlign, pixels, clipPixels, context);
         break;
     case UiElementType::HorizontalSlider: {
-        drawList.commands.emplace_back(
-            UiQuadDraw{pixels, NamedColor(context.document, StateColor(element, pressed, focused)), clipPixels});
+        AppendFill(context.document, drawList, pixels, StateColor(element, pressed, focused), clipPixels);
         const double clamped = Math::Clamp(std::get<double>(*reads.value), element.minimum, element.maximum);
         const float ratio = static_cast<float>((clamped - element.minimum) / (element.maximum - element.minimum));
         const Math::Rect textBounds{
@@ -804,26 +819,20 @@ void ComposeElement(const UiElement& element, const Math::Rect design, const Mat
             pixels.width * 0.92F,
             Math::Max(2.0F, pixels.height * 0.10F),
         };
-        drawList.commands.emplace_back(UiQuadDraw{track, NamedColor(context.document, element.trackColor), clipPixels});
-        drawList.commands.emplace_back(UiQuadDraw{
-            {track.x, track.y, track.width * ratio, track.height}, NamedColor(context.document, element.fillColor), clipPixels});
+        AppendFill(context.document, drawList, track, element.trackColor, clipPixels);
+        AppendFill(context.document, drawList, {track.x, track.y, track.width * ratio, track.height}, element.fillColor,
+                   clipPixels);
         const float thumbWidth = Math::Max(6.0F, pixels.height * 0.14F);
-        drawList.commands.emplace_back(UiQuadDraw{
-            {track.x + track.width * ratio - thumbWidth * 0.5F,
-             track.y - track.height,
-             thumbWidth,
-             track.height * 3.0F},
-            NamedColor(context.document, element.thumbColor),
-            clipPixels});
+        AppendFill(context.document, drawList,
+                   {track.x + track.width * ratio - thumbWidth * 0.5F, track.y - track.height, thumbWidth,
+                    track.height * 3.0F},
+                   element.thumbColor, clipPixels);
         break;
     }
     case UiElementType::TextField: {
         const bool editing = context.edit != nullptr && context.edit->element == element.id;
-        drawList.commands.emplace_back(UiQuadDraw{
-            pixels,
-            NamedColor(context.document,
-                       StateColor(element, editing || context.pressedElement == element.id, focused)),
-            clipPixels});
+        AppendFill(context.document, drawList, pixels,
+                   StateColor(element, editing || context.pressedElement == element.id, focused), clipPixels);
         UiColor color = reads.textColor;
         std::string shown;
         if (editing) {
@@ -834,7 +843,11 @@ void ComposeElement(const UiElement& element, const Math::Rect design, const Mat
             shown = std::get<std::string>(*reads.value);
             if (shown.empty() && !element.placeholder.empty()) {
                 shown = element.placeholder;
-                color = NamedColor(context.document, element.placeholderColor);
+                if (element.placeholderColor.empty()) {
+                    color.alpha *= kPlaceholderAlpha;
+                } else {
+                    color = NamedColor(context.document, element.placeholderColor);
+                }
             }
         }
         // The text is inset like the slider's label and clipped to the field: a field does not scroll, so it is

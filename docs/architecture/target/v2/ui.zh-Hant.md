@@ -99,6 +99,16 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 - 驗證照 master 的規則（id 唯一、引用存在、binding 型別、`focus_order` 只列可互動元素等），錯誤帶 JSON Pointer。兩處比 master 寬（#433 寫死必填的修正 M2、M3；只放寬讀的一方，版本不升，合法的 v1／v2 文件結果相同、三個 golden 不動）：
   - `focus_order` 不必列出每個可互動元素。沒列的元素滑鼠照常能按，鍵盤導覽跳過它（Bevy 的 `TabIndex` 選用，`bevy_input_focus/src/tab_navigation.rs:55-66`；不像 Godot 自動補順序）。列的 id 仍必須是可互動元素、不准重複，`default_focus` 仍必須在裡面；這個鍵本身仍必填（可以是空陣列）。
   - binding 的 `preview` 可以不寫（`UiBindingDeclaration::preview` 是 `std::optional`）。有寫的照舊檢查型別、enum 值域、清單欄位；writer 有才寫。`ComposePreview`／`EvaluatePreviewLayout` 遇到沒有 preview 的 binding，用到它的元素照單一元素的失敗略過、列進 `skipped`。執行期（`Compose`、`Update`）本來就不讀 preview。
+  - 純呈現的欄位可以不寫，reader 給預設值（#433 寫死必填的修正 B5，M4 的 B；writer 照舊全寫有的值，沒寫的不寫回，版本不升、三個 golden 不動）：
+
+    | 欄位 | 不寫時 | 根據 |
+    |---|---|---|
+    | `rect` 與它的五個欄位 | `anchor_min` (0, 0)、`anchor_max` (1, 1)、`pivot` (0.5, 0.5)、`position` (0, 0)、`size_delta` (0, 0)：填滿父元素（Godot 的 Full Rect）；寫了一部分時，其餘用這些值 | uGUI 新建是錨點置中＋100×100（要一個沒有根據的魔數），Godot `Control` 是左上角＋0×0（畫出來看不到） |
+    | 填色類：panel `color`、image `tint`、`background`（整個物件，或其中的 `normal`）、slider 的 `track_color`／`fill_color`／`thumb_color` | 不畫那一層 | Bevy `BackgroundColor` 預設 `NONE`（`bevy_ui/src/ui_node.rs:2563-2572`） |
+    | `text_color` | 白 (1, 1, 1, 1) | Bevy `TextColor` 預設白（`bevy_text/src/text.rs:1492-1497`） |
+    | `placeholder_color` | 這個 text_field 的文字顏色，alpha × 0.6 | Godot LineEdit 的 `font_placeholder_color` 是 `font_color` 同色、alpha 0.6（`scene/theme/default_theme.cpp:101`、`:107`、`:425`） |
+
+    照舊必填：根層級 `fonts`、`default_font`、`colors`，canvas 的 `backdrop_color`。寫了的照舊檢查（顏色名字必須在 `colors` 裡）。
 - 錯誤型別 `UiFailure`（N25：E2，這一份文件沒讀成，其他都健康），欄位 `code`、`message`、`detail`、`source`、`jsonPointer`。
 
 ### 4.2 Loader

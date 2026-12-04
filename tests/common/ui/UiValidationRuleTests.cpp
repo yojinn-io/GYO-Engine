@@ -253,7 +253,7 @@ TEST_CASE("ui_contract: every element validation rule has a reverse case") {
          kInvalid, "/canvases/0/children/4/text/cases"},
         {"selected colour unknown",
          [](UiDocument& d) {
-             UiColorSource& color = Child(d, 4).textStyle.color;
+             UiColorSource& color = *Child(d, 4).textStyle.color;
              color.kind = UiColorSourceKind::Select;
              color.selectionBinding = "outcome";
              color.cases = {{"lose", "nope"}, {"win", "white"}};
@@ -359,8 +359,6 @@ TEST_CASE("ui_contract: every text_field validation rule has a reverse case") {
          kMissing, "/canvases/0/children/0/background/focused"},
         {"text_field placeholder colour unknown", [](UiDocument& d) { Child(d, 0).placeholderColor = "nope"; },
          kMissing, "/canvases/0/children/0/placeholder_color"},
-        {"text_field placeholder colour missing", [](UiDocument& d) { Child(d, 0).placeholderColor = ""; },
-         kMissing, "/canvases/0/children/0/placeholder_color"},
     });
 
     // In a list template, as the other interactive elements (version 2, so the version rule does not fire first).
@@ -457,11 +455,6 @@ TEST_CASE("ui_contract: every reading rule has a reverse case") {
          "/canvases/0/children/0/type"},
         {"element key of another type", R"("id": "button_two",)", R"("id": "button_two", "binding": "gamma",)",
          kInvalid, "/canvases/0/children/1/binding"},
-        {"element without rect", R"("id": "button_two",
-          "rect": {
-            "anchor_min": [0, 0], "anchor_max": [0, 0], "pivot": [0, 0],
-            "position": [65, 5], "size_delta": [30, 20]
-          },)", R"("id": "button_two",)", kInvalid, "/canvases/0/children/1/rect"},
         {"rect key unknown", R"("position": [65, 5])", R"("pivit": [0, 0], "position": [65, 5])", kInvalid,
          "/canvases/0/children/1/rect/pivit"},
         {"text source with two kinds", R"({ "literal": "TWO" })", R"({ "literal": "TWO", "binding": "gamma" })",
@@ -483,13 +476,6 @@ TEST_CASE("ui_contract: every reading rule has a reverse case") {
               "action": "one")", R"("horizontal_align": "center",
               "vertical_align": "middle",
               "action": "one")", kInvalid, "/canvases/0/children/0/children/0/vertical_align"},
-        {"button without background", R"("action": "two",
-          "background": { "normal": "normal", "focused": "focused", "pressed": "pressed" })", R"("action": "two")",
-         kInvalid, "/canvases/0/children/1/background"},
-        {"background without normal", R"("action": "two",
-          "background": { "normal": "normal", "focused": "focused", "pressed": "pressed" })",
-         R"("action": "two",
-          "background": { "focused": "focused" })", kInvalid, "/canvases/0/children/1/background/normal"},
         {"slider minimum not a number", R"("minimum": 0.75)", R"("minimum": "low")", kInvalid,
          "/canvases/0/children/2/minimum"},
         {"decimals above 9", R"("decimals": 2)", R"("decimals": 10)", kInvalid,
@@ -524,8 +510,6 @@ TEST_CASE("ui_contract: every reading rule has a reverse case") {
     CheckTextRules("golden_v2.json", {
         {"placeholder colour without placeholder", R"("placeholder": "host:port",)", "", kInvalid,
          "/canvases/0/children/0/placeholder_color"},
-        {"placeholder without colour", R"(,
-          "placeholder_color": "gray")", "", kInvalid, "/canvases/0/children/0/placeholder_color"},
         {"max_length below 1", R"("max_length": 8)", R"("max_length": 0)", kInvalid,
          "/canvases/0/children/0/max_length"},
         {"max_length missing", R"("max_length": 8,)", "", kInvalid, "/canvases/0/children/0/max_length"},

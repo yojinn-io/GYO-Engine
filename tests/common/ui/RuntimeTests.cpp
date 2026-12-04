@@ -492,6 +492,117 @@ TEST_CASE("ui_runtime: an element of a list's template left out is told with its
     CHECK_MESSAGE(listLaidOut, "[ui-skip-list-item] the list itself is laid out");
 }
 
+// The presentation members a document may leave out (gyo.ui reader defaults): a rect fills its parent, a fill not
+// written is not drawn, a text colour not written is white, a placeholder colour not written is the field's text
+// colour at 0.6 of its alpha. The writer does not write back what was not written.
+constexpr std::string_view kSparseDocument = R"json({
+  "schema": "gyo.ui",
+  "version": 2,
+  "design_canvas": { "size": [100, 100], "scale_mode": "fit" },
+  "fonts": { "ui": "test.font" },
+  "default_font": "ui",
+  "colors": { "background": "#000000FF", "gray": "#808080FF", "normal": "#202020FF" },
+  "actions": [
+    { "id": "go", "payload": "none" },
+    { "id": "set_gamma", "payload": "number" },
+    { "id": "submit", "payload": "string" }
+  ],
+  "bindings": [
+    { "id": "gamma", "type": "number", "preview": 1.0 },
+    { "id": "address", "type": "string", "preview": "" }
+  ],
+  "canvases": [
+    {
+      "id": "main",
+      "backdrop_color": "background",
+      "focus_order": [],
+      "children": [
+        { "type": "panel", "id": "plain" },
+        { "type": "image", "id": "picture", "texture_asset": "tex" },
+        { "type": "text", "id": "title", "text": { "literal": "AB" } },
+        { "type": "button", "id": "go_button", "rect": { "size_delta": [-80, -80] }, "text": { "literal": "" }, "action": "go" },
+        {
+          "type": "horizontal_slider", "id": "gamma_slider", "text": { "literal": "" }, "action": "set_gamma",
+          "binding": "gamma", "minimum": 0.5, "maximum": 1.5, "step": 0.1,
+          "value_format": { "decimals": 0, "show_plus": false }
+        },
+        {
+          "type": "text_field", "id": "field", "text_color": { "color": "gray" }, "action": "submit",
+          "background": { "normal": "normal" }, "binding": "address", "max_length": 8, "placeholder": "ab"
+        }
+      ]
+    }
+  ]
+})json";
+
+TEST_CASE("ui_runtime: a document that leaves presentation members out reads with their defaults") {
+    auto parsed = UiDocumentCodec::Parse(kSparseDocument, "sparse");
+    REQUIRE_MESSAGE(parsed, "[ui-reader-defaults] " << (parsed ? std::string() : parsed.error().message + " at " +
+                                                                                    parsed.error().jsonPointer));
+    const UiDocument& document = parsed.value();
+    const std::vector<UiElement>& children = document.canvases[0].children;
+    const UiRectTransform& rect = children[2].rect;
+    CHECK_MESSAGE((rect.anchorMin.x == 0.0F && rect.anchorMin.y == 0.0F && rect.anchorMax.x == 1.0F &&
+                   rect.anchorMax.y == 1.0F && rect.pivot.x == 0.5F && rect.pivot.y == 0.5F && rect.position.x == 0.0F &&
+                   rect.position.y == 0.0F && rect.sizeDelta.x == 0.0F && rect.sizeDelta.y == 0.0F),
+                  "[ui-rect-default-fills]");
+    // A rect written in part keeps the defaults for the rest.
+    CHECK_MESSAGE((children[3].rect.sizeDelta.x == -80.0F && children[3].rect.anchorMax.x == 1.0F &&
+                   children[3].rect.pivot.y == 0.5F),
+                  "[ui-rect-default-fills] in part");
+    CHECK_FALSE(children[0].color.has_value());
+    CHECK_FALSE(children[2].textStyle.color.has_value());
+    CHECK(children[3].background.normal.empty());
+    CHECK(children[5].placeholderColor.empty());
+
+    UiRuntime runtime;
+    REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(document)));
+    REQUIRE(runtime.ActivateCanvas("main"));
+    const UiBindingTable bindings{{"gamma", 1.0}, {"address", std::string()}};
+    UiText text = GYO::Test::UiSupport::TextWithFont();
+    auto frame = runtime.Compose(bindings, {100.0F, 100.0F}, text);
+    REQUIRE(frame);
+    REQUIRE(frame.value().skipped.empty());
+    // The backdrop and the field's background; the panel, the image, the button's and the slider's fills are not
+    // written, so not drawn.
+    CHECK_MESSAGE(GYO::Test::UiSupport::All<UiQuadDraw>(frame.value().drawList).size() == 2,
+                  "[ui-fill-unwritten-not-drawn]");
+    CHECK_MESSAGE(GYO::Test::UiSupport::All<UiImageDraw>(frame.value().drawList).empty(), "[ui-fill-unwritten-not-drawn]");
+    // The title and the slider's value ("1") are white; the field's placeholder is the field's gray at 0.6 of its alpha.
+    UiColor placeholder = document.colors.at("gray");
+    placeholder.alpha *= 0.6F;
+    std::size_t white = 0;
+    std::size_t faded = 0;
+    for (const UiGlyphDraw& glyph : GYO::Test::UiSupport::All<UiGlyphDraw>(frame.value().drawList)) {
+        if (glyph.color == UiColor{}) ++white;
+        if (glyph.color == placeholder) ++faded;
+    }
+    CHECK_MESSAGE(white == 3, "[ui-text-color-default-white] " << white);
+    CHECK_MESSAGE(faded == 2, "[ui-placeholder-color-default] " << faded);
+
+    // Written back: what was not written is not written; the rect is written whole.
+    auto serialized = UiDocumentCodec::Serialize(document);
+    REQUIRE(serialized);
+    // (The document's colors have no white: a white written back would name a colour it does not have.)
+    for (const char* key : {"white", "\"tint\"", "\"track_color\"", "\"placeholder_color\"", "\"normal\": \"\""}) {
+        CHECK_MESSAGE(serialized.value().find(key) == std::string::npos, "[ui-unwritten-not-written] " << key);
+    }
+    auto again = UiDocumentCodec::Parse(serialized.value(), "again");
+    REQUIRE_MESSAGE(again, "[ui-unwritten-not-written] " << (again ? std::string() : again.error().message));
+    CHECK_FALSE(again.value().canvases[0].children[0].color.has_value());
+    CHECK_FALSE(again.value().canvases[0].children[2].textStyle.color.has_value());
+    CHECK(again.value().canvases[0].children[3].rect.sizeDelta.x == -80.0F);
+    CHECK(UiDocumentCodec::Serialize(again.value()).value() == serialized.value());
+
+    // Written, still checked: a fill that names a colour the document does not have is refused.
+    const std::string named = Replace(std::string(kSparseDocument), R"({ "type": "panel", "id": "plain" })",
+                                      R"({ "type": "panel", "id": "plain", "color": { "color": "nope" } })");
+    auto refused = UiDocumentCodec::Parse(named, "named");
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().code == UiFailureCode::MissingReference);
+    CHECK(refused.error().jsonPointer == "/canvases/0/children/0/color");
+}
+
 TEST_CASE("ui_runtime: HitTestUiLayout uses half-open bounds and clip rectangles") {
     SUBCASE("bounds: left and top edges hit, right and bottom edges miss") {
         const std::vector<UiEvaluatedElement> layout{
