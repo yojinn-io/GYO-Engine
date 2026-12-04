@@ -1276,8 +1276,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "p.vertex == vertex && p.depthTest == draw.depthTest && ",
-   "replace": "p.vertex == vertex && ",
+   "find": "p.vertex == vertexStage && p.depthTest == draw.depthTest && ",
+   "replace": "p.vertex == vertexStage && ",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: depth*",
    "expect": "\\[g3\\-no\\-test\\-over\\]"

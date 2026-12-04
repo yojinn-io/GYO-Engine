@@ -62,3 +62,19 @@ Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e-f678de`（從 `g
 - 突變（D184）：新 `material_shader_mutations.json` 14/14 killed（第一輪 13/14：`ms-ranges-no-fallback` 是我把 `Math::Vec4` 改成 `M::Vec4` 後 find stale，改字後 1/1）。`ms-tool-vertex-main` 以建置失敗殺（`expect_build_failure`：處理器把 fragment 的 `main` 當 vertex 編、測試 shader 處理失敗）；`ms-ranges-no-fallback` 的期待式收 `[e0-gm-ranges-fallback]` 或後端斷言的文字（除錯建置先斷言、發行建置跳過並計數）。
 - 既有突變（D184）：`material_mutations.json` 20/20、`shader_asset_mutations.json` 20/20、`hot_reload_mutations.json` 6/6、`lighting_mutations.json` 31/31（整份重跑：殺它們的 `LightingTests`、`MaterialTests` 的輸入改了），`hdr_mutations.json` 中 find 在本批改的檔的 10 個 10/10，舊目錄 `render_mutations.json` 改寫的 `g3-*` 4/4，全 killed。第一輪 material、shader_asset 各有一個 `build_failed`（replace 用了舊欄位），改寫 replace 後各 1/1。
 - 時間：從跟上 gyo2（merge `8cb5c29a0`，19:35）到驗證完約 1.5 h（牆鐘，含從頭建 DXC）；宣告前的準備另計。估 11～15 h、停止條件 22 h 都沒碰到；沒有單一問題超過 2 小時。
+
+## L1 的修正（第一次 dispatch：run 47331418178，head `0771a8bc5`）
+
+macos-arm64 綠；windows-x64、linux-x64 紅。三件事（主會話讀 log 後轉來）：
+
+1. **Windows 警告多 1 條**：`GPUDevice.cpp:593` C4458，`Pipeline3DFor` 的參數 `vertex` 和 `GPUDevice::State::vertex`（2D 的 vertex shader）同名。參數改成呼叫端已經用的 `vertexStage`。find 含這一行的突變三個跟著改字：`ms-pipeline-key-without-vertex`、`mt-pipeline-key-without-fragment`、`g3-key-depth-test`。
+2. **Linux 警告多 1 條**：`RenderCommands.hpp:272`（`MeshGeometry`）的 `-Wmaybe-uninitialized`，被報的是 E0 加的 `lodPosition`。
+   - 重現：在 `gyo-linux` 的 Docker（image `gyo-linux-toolchain:l1-20261112`，named volume `gyo-render-e-repro`）用 GCC 14、照 ci-linux 的旗標（`-O2 -g -DNDEBUG -std=c++20 -Wall -Wextra -Wpedantic`）單獨編 `tests/common/render/RenderWorldTests.cpp`，272 報 2 次，和 CI 一樣。CI 的這些警告（含基準裡的）全部出自同一個檔案的同一行：`passes.push_back(R::Pass2D{})`。
+   - 原因：把一個裝 `Pass2D` 的臨時 `RenderPass`（`std::variant`）**搬**進 vector 時，GCC 分析了 variant 搬移裡不會走到的 `Pass3D`／`PassDepth` 分支，報出位置超過 `Pass2D` 初始化範圍的欄位（基準的 `Pass3D::target`、`PassDepth::target`、vector 的指標也是這樣來的）。E0 把 `MeshGeometry` 加大 76 bytes（`worldFromView`、`lodPosition`），`lodPosition` 落到那個範圍外，所以多一行。和基準的 `v8-arch-gyo2-ci-warnings-maybe-uninit` 是同一類誤報。
+   - 比過的改法（同一個檔案、GCC 14 實測）：
+     - A：測試改成就地建構 `emplace_back(std::in_place_type<R::Pass2D>)`，沒有臨時 variant 被搬 → 這個檔案的警告**全部消失**（連基準的 5 條）。
+     - C：把 `lodPosition` 移到矩陣前面 → 只消 272，剩下的等於基準；之後再加欄位又會冒出來，而且是為了編譯器改資料形狀。
+     - V：`lodPosition` 改成 `Vec4` → 沒效。
+   - 選 A：改觸發點、不改資料形狀、不壓警告、不改基準。只改測試把 pass 放進去的寫法，判定一個都沒動（第 E.3.5 節表外的輸入改動，記在這裡）。基準裡的 `stl_vector.h` 2、`RenderCommands.hpp` 2 因此會變成「比基準少」（gate 只出 notice）；基準要不要調低屬於 warning gate 的決定，本批不動。
+3. **Linux `os.file_watch` 失敗**：`FileWatchTests.cpp:298` `CHECK( ThreadCount() == before )`，值 `1 == 2`（關掉 watch 後執行緒數比開始時**少**，`before` 量到時還有一條別的執行緒）。E0 的 diff（`8cb5c29a0..0771a8bc5`）沒有碰 `engine/core`、OS、執行緒或檔案監看；看成偶發，照主會話的指示不改測試，修完 1、2 後重跑 L1 再看。
+- 驗證：本機（Metal）`render.*`、`sdl_gpu.*` 30/30 過；GCC 14（Docker）單獨編 `RenderWorldTests.cpp` 警告 0 條。突變（D184）：find 改字的 3 個、靠 `RenderWorldTests` 殺的 `rw-*` 8 個（`render_mutations.json` 5、`phase_mutations.json` 3），11/11 killed。Windows 的 C4458 本機編不到，交 L1。

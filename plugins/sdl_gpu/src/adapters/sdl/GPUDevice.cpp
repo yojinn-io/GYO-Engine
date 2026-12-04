@@ -590,11 +590,11 @@ struct GPUDevice::State {
     // depth and cull, made the first time it is asked for (the shaders too); nullptr when SDL refuses. Depth: LESS_OR_EQUAL when the draw tests, ALWAYS and no
     // write when it does not. Cull Back leaves out the triangles that are clockwise on the screen (counter-clockwise is
     // the front, as Bevy's). colour: none for a depth-only pass's (its shaders, no colour target).
-    SDL_GPUGraphicsPipeline* Pipeline3DFor(const std::optional<MeshColour>& colour, const EmbeddedShader* vertex, const R::MeshDraw& draw,
+    SDL_GPUGraphicsPipeline* Pipeline3DFor(const std::optional<MeshColour>& colour, const EmbeddedShader* vertexStage, const R::MeshDraw& draw,
                                            std::string& error) {
         const bool writes = draw.depthTest && draw.depthWrite;
         for (const Pipeline3D& p : pipelines3d) {
-            if (p.colour == colour && p.vertex == vertex && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;
+            if (p.colour == colour && p.vertex == vertexStage && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;
         }
         const bool depthOnly = !colour;
         SDL_GPUShader* fragmentShader = depthFragment;
@@ -603,8 +603,8 @@ struct GPUDevice::State {
             if (fragmentShader == nullptr) return nullptr;
         }
         SDL_GPUShader* vertexShader = depthOnly ? depthVertex : meshVertex;
-        if (vertex != nullptr) {
-            vertexShader = MadeShaderOf(*vertex, error);
+        if (vertexStage != nullptr) {
+            vertexShader = MadeShaderOf(*vertexStage, error);
             if (vertexShader == nullptr) return nullptr;
         }
         const SDL_GPUColorTargetDescription target = depthOnly ? SDL_GPUColorTargetDescription{} : ColorTarget(colour->format, colour->blend);
@@ -659,7 +659,7 @@ struct GPUDevice::State {
             error = SDLError("SDL_CreateGPUGraphicsPipeline");
             return nullptr;
         }
-        pipelines3d.push_back(Pipeline3D{colour, vertex, draw.depthTest, writes, draw.cull, made});
+        pipelines3d.push_back(Pipeline3D{colour, vertexStage, draw.depthTest, writes, draw.cull, made});
         return made;
     }
 
