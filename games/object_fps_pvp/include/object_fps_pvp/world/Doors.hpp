@@ -1,6 +1,6 @@
 #pragma once
 
-// The doors set (interact-door declaration section 3): the first kind of interaction target. A door is a scene object
+// The doors (interact-door declaration section 3): the first kind of interaction target. A door is a scene object
 // (world/Scene.hpp; its data in the scene file, not the map): both ends put it before the first frame with its shape and
 // its first state. Only its state is decision data (DoorState: the Match changes it, a Client is sent it and predicts
 // with it); its pose (Transform) follows from the state every step (PoseDoors), so the walls a body moves against and a
@@ -10,7 +10,7 @@
 //   FixedUpdate/PostUpdate OperateDoors   the authority, after JudgeInteractions: a door Interacted with turns, unless
 //                                         its new pose would meet a living player's body
 
-#include "object_fps_pvp/world/GameplaySets.hpp"
+#include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Quaternion.hpp"
@@ -58,7 +58,7 @@ void HashValue(K::Hasher&, const DoorShape&);
 // The leaf's pose for a state: DoorLeafPose of 0 or 1.
 [[nodiscard]] GYO::Engine::Transform::Transform DoorPose(const DoorShape& shape, bool open);
 
-inline constexpr const char* kDoorsSet = "doors";
-[[nodiscard]] GameplaySet DoorsSet();
+inline constexpr const char* kDoorsKind = "doors";
+[[nodiscard]] SceneKind DoorsKind();
 
 } // namespace object_fps_pvp::world

@@ -220,16 +220,21 @@ TEST_CASE("sdl_gpu shaders: StandardMaterial's shaders use what render's materia
     namespace Abi = GYO::Engine::Render::ShaderAbi;
     struct Expected {
         std::string_view name;
-        std::uint32_t textures;
+        std::uint32_t viewTextures;
         std::uint32_t storageBuffers;
     };
-    for (const Expected& e : {Expected{"standard.frag", Abi::kStandardTextures, 2}, Expected{"standard_linear.frag", Abi::kStandardTextures, 2},
-                              Expected{"standard_unlit.frag", 1, 0}, Expected{"standard_unlit_linear.frag", 1, 0}}) {
+    // Lit: its four textures and the view's shadows, the one view texture it reads (C declaration 1.2 point 1; the
+    // user's Q3 C), the lights' two buffers.
+    constexpr std::uint32_t kShadows = Abi::ViewTextureBit(Abi::kViewShadowsTexture);
+    for (const Expected& e : {Expected{"standard.frag", kShadows, 2}, Expected{"standard_linear.frag", kShadows, 2},
+                              Expected{"standard_unlit.frag", 0, 0}, Expected{"standard_unlit_linear.frag", 0, 0}}) {
         const G::EmbeddedShader* shader = G::FindEmbeddedShader(e.name);
         REQUIRE_MESSAGE(shader != nullptr, "[gl-abi-carried] " << e.name);
-        CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && shader->resources.samplers == e.textures && shader->resources.uniformBuffers == 1 &&
+        const std::uint32_t textures = e.storageBuffers != 0 ? Abi::kStandardTextures : 1;
+        CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && shader->resources.samplers == Abi::MaterialSamplers(textures, e.viewTextures) &&
+                       shader->resources.viewTextures == e.viewTextures && shader->resources.uniformBuffers == 1 &&
                        shader->resources.storageTextures == 0 && shader->resources.storageBuffers == e.storageBuffers),
-                      "[gl-abi-resources] " << e.name << ": its textures, its parameters, the lights when lit, no linear colour");
+                      "[gl-abi-resources] " << e.name << ": its textures (and the view's shadows when lit), its parameters, the lights when lit, no linear colour");
     }
     CHECK_MESSAGE((Abi::LightingStorageBuffersAccepted(0) && Abi::LightingStorageBuffersAccepted(1) && Abi::LightingStorageBuffersAccepted(2) &&
                    !Abi::LightingStorageBuffersAccepted(3)),
@@ -250,7 +255,7 @@ TEST_CASE("sdl_gpu lighting: a directional; a point; a spot and an ambient light
     std::vector<Light> lights;
     {
         R::ViewLighting l;
-        l.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.3F, 0.5F, -0.8F}), {1.2F, 1.0F, 0.8F}});
+        l.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.3F, 0.5F, -0.8F}), {1.2F, 1.0F, 0.8F}, std::nullopt});
         l.ambient = {0.02F, 0.02F, 0.02F};
         lights.push_back({"[gl-directional]", l});
     }
@@ -348,7 +353,7 @@ TEST_CASE("sdl_gpu lighting: a normal map tilts the surface towards its green; f
         R::RenderCommands commands;
         commands.passes.push_back(Clear(std::nullopt));
         R::Pass3D pass = Scene();
-        pass.lighting.directional.push_back(R::ViewDirectionalLight{towardLight, {2.0F, 2.0F, 2.0F}});
+        pass.lighting.directional.push_back(R::ViewDirectionalLight{towardLight, {2.0F, 2.0F, 2.0F}, std::nullopt});
         pass.materials = {Standard(material, {R::TextureId{}, R::TextureId{}, R::TextureId{}, tilted})};
         Quad(pass, 0, 0, 8, 8, 0, {}, kWhite, {0, 0, -1}, tangent);
         commands.passes.push_back(std::move(pass));
@@ -367,7 +372,7 @@ TEST_CASE("sdl_gpu lighting: a normal map tilts the surface towards its green; f
     const P::D3 tiltedUp = P::Normalize(P::D3{1, 0, 0} * Nt.x + P::D3{0, 1, 0} * Nt.y + P::D3{0, 0, -1} * Nt.z);
     R::ViewLighting view;
     view.cameraPosition = kCamera;
-    view.directional.push_back(R::ViewDirectionalLight{above, {2.0F, 2.0F, 2.0F}});
+    view.directional.push_back(R::ViewDirectionalLight{above, {2.0F, 2.0F, 2.0F}, std::nullopt});
     Shading shading{};
     shading.material = mapped;
     CHECK_MESSAGE(Matches(fromAbove, 0, 0, 8, 8, [&](const std::uint32_t x, const std::uint32_t row) { return Lit(shading, view, PixelPoint(x, row), tiltedUp); }),
@@ -387,7 +392,7 @@ TEST_CASE("sdl_gpu lighting: a scale not the same on every axis turns normals by
     commands.passes.push_back(Clear(std::nullopt));
     R::Pass3D pass = Scene();
     const M::Vec3 towardLight{0.0F, 1.0F, 0.0F};
-    pass.lighting.directional.push_back(R::ViewDirectionalLight{towardLight, {2.0F, 2.0F, 2.0F}});
+    pass.lighting.directional.push_back(R::ViewDirectionalLight{towardLight, {2.0F, 2.0F, 2.0F}, std::nullopt});
     pass.materials = {Standard(R::StandardMaterial{})};
     // A normal leaning up, the quad stretched twice up: its normal leans less (0, 0.5, -1), not more (0, 2, -1).
     const M::Vec3 leaning{0.0F, 0.70710678F, -0.70710678F};
@@ -416,7 +421,7 @@ TEST_CASE("sdl_gpu lighting: the ORM picture's red; green and blue are the occlu
     R::RenderCommands commands;
     commands.passes.push_back(Clear(std::nullopt));
     R::Pass3D pass = Scene();
-    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.2F, 0.3F, -0.9F}), {1.5F, 1.5F, 1.5F}});
+    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.2F, 0.3F, -0.9F}), {1.5F, 1.5F, 1.5F}, std::nullopt});
     pass.lighting.ambient = {0.4F, 0.4F, 0.4F};
     for (std::uint32_t i = 0; i < 4; ++i) {
         pass.materials.push_back(Standard(material, {R::TextureId{}, R::TextureId{}, c.Pixel(orms[i]), R::TextureId{}}));
@@ -449,7 +454,7 @@ TEST_CASE("sdl_gpu lighting: the exposure scales the lit light; not the unlit ma
         commands.passes.push_back(Clear(std::nullopt));
         R::Pass3D pass = Scene();
         pass.lighting.exposure = exposure;
-        pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Vec3{0.0F, 0.0F, -1.0F}, {0.8F, 0.8F, 0.8F}});
+        pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Vec3{0.0F, 0.0F, -1.0F}, {0.8F, 0.8F, 0.8F}, std::nullopt});
         pass.materials = {Standard(lit), UnlitOf(R::TextureId{})};
         Quad(pass, 0, 0, 4, 8, 0);
         Quad(pass, 4, 0, 8, 8, 1, {}, R::Color8{200, 100, 50, 255});
@@ -487,7 +492,7 @@ TEST_CASE("sdl_gpu lighting: StandardMaterial's unlit multiplies its colours as 
     R::RenderCommands commands;
     commands.passes.push_back(Clear(std::nullopt));
     R::Pass3D pass = Scene();
-    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Vec3{0.0F, 0.0F, -1.0F}, {5.0F, 5.0F, 5.0F}});
+    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Vec3{0.0F, 0.0F, -1.0F}, {5.0F, 5.0F, 5.0F}, std::nullopt});
     pass.lighting.exposure = 0.1F;
     pass.materials = {Standard(unlit, {grey})};
     Quad(pass, 0, 0, 8, 8, 0, {}, instance);
@@ -509,7 +514,7 @@ TEST_CASE("sdl_gpu lighting: on a target of bytes the shader tonemaps with the c
     const auto scene = [&](const std::optional<R::TextureId> target) {
         R::Pass3D pass = Scene(target);
         pass.lighting.tonemapping = GYO_TONEMAP_REINHARD;
-        pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Vec3{0.0F, 0.0F, -1.0F}, {6.0F, 6.0F, 6.0F}});
+        pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Vec3{0.0F, 0.0F, -1.0F}, {6.0F, 6.0F, 6.0F}, std::nullopt});
         pass.lighting.ambient = {0.1F, 0.1F, 0.1F};
         pass.materials = {Standard(bright)};
         Quad(pass, 0, 0, 8, 8, 0);
@@ -549,7 +554,7 @@ TEST_CASE("sdl_gpu lighting: the base colour and emissive pictures and the insta
     R::RenderCommands commands;
     commands.passes.push_back(Clear(std::nullopt));
     R::Pass3D pass = Scene();
-    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.2F, 0.4F, -0.9F}), {1.5F, 1.5F, 1.5F}});
+    pass.lighting.directional.push_back(R::ViewDirectionalLight{M::Normalize(M::Vec3{0.2F, 0.4F, -0.9F}), {1.5F, 1.5F, 1.5F}, std::nullopt});
     pass.lighting.ambient = {0.05F, 0.05F, 0.05F};
     pass.materials = {Standard(material, {base, glow, R::TextureId{}, R::TextureId{}})};
     // Left: the front. Middle: the same seen from its back (wound the other way, its normal away from the camera).

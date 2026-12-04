@@ -10,7 +10,7 @@
 ```text
 多人 → 大廳 World（房間列表；建房：模式、地圖）→ 房間 World（成員、準備；房主按開始）
      → 房間變成 started，GET 房間拿到自己的 connect → 遊戲 World（prepare 放 NetConnectTarget）
-     → 離開或 Match 結束 → 回大廳（存檔由 Match 寫，Client 只讀）
+     → 離開或 Match 結束 → 回大廳（存檔由 Match 寫，Client 只讀；2026-12-02 存檔批起存檔在 Client，見第 4 節）
 ```
 
 - World＝場景：大廳與房間是沒有 net 的 Product（現在的 `LobbyWorld` 就是）；只有遊戲 World 帶 `NetConnectTarget`（#332：`engine/net/NetService.hpp`，準備函式或 `ReplaceRequest` 的 extra 放入；沒有就不連；同目標且連線活著時沿用，換目標就關舊開新）。
@@ -24,13 +24,13 @@
 |---|---|---|---|
 | `POST /v1/session` | — | `{"deviceId":"<1..128 個可見 ASCII>"}` | `{"userId":7,"sessionToken":"…","expiresAt":<Unix 秒>}` |
 | `GET /v1/rooms` | Bearer | — | `{"rooms":[{"id","mode","map","players","capacity","state":"open"}]}`（只列 open） |
-| `POST /v1/rooms` | Bearer、Idempotency-Key | `{"mode":"<mode id>","map":"<arena id>"}`（mode：Match 已安裝的模式，`modes/modes.json`；修訂前是 `coop`／`survival`） | 房間（建的人自動加入、是房主） |
+| `POST /v1/rooms` | Bearer、Idempotency-Key | `{"mode":"<mode id>","map":"<expedition id>"}`（mode：Match 已安裝的模式，`modes/modes.json`；修訂前是 `coop`／`survival`。map：Match 已安裝的遠征，`expeditions/expeditions.json`；2026-12-03 前是 arena id，現有的 arena 各有一個同 id 的一段遠征） | 房間（建的人自動加入、是房主） |
 | `GET /v1/rooms/{id}` | Bearer | — | 房間：`{"id","mode","map","players","capacity","state","owner","members":[{"userId","ready"}],"connect"?}` |
 | `POST /v1/rooms/{id}/join` | Bearer、Idempotency-Key | — | 房間（加入別的房會自動離開原本的 open 房） |
 | `POST /v1/rooms/{id}/ready` | Bearer、Idempotency-Key | `{"ready":true\|false}` | 房間 |
 | `POST /v1/rooms/{id}/start` | Bearer、Idempotency-Key | — | 房間（`state:"started"`、含呼叫者自己的 `connect`） |
 | `POST /v1/rooms/{id}/leave` | Bearer、Idempotency-Key | — | `{"left":true}` |
-| `GET /v1/saves/me` | Bearer | — | `{"userId","version","body"}`；body 是存檔（從沒寫過是 `null`） |
+| ~~`GET /v1/saves/me`~~ | Bearer | — | ~~`{"userId","version","body"}`；body 是存檔（從沒寫過是 `null`）~~〔2026-12-02 存檔批撤回 D7：路由已刪，回 404 `unknown_route`〕 |
 
 - `Bearer`＝`Authorization: Bearer <sessionToken>`（24 小時）。`Idempotency-Key`：Client 自己產生（每個操作一把，重試用同一把；最長 128 字元）；同一把鍵的成功結果會原樣再回一次，被拒絕的不記，可以用同一把鍵再試。
 - 請求 body 最大 4096 bytes、不收未知欄位。
@@ -62,11 +62,14 @@
 ## 4. Match 端（已做好，Client 不用管，但要知道的行為）
 
 - Match 驗 token：長度、版本、簽章、Match、user、到期。同一 userId 帶有效 token 再連線時（不論從哪個 endpoint：同一個 Product 換新的遊戲 World、或 Client 當掉後重開），**新的頂掉舊的**：新連線接手原本的角色（位置、HP 照舊），舊連線被 Match 關掉（使用者 2026-11-25，`v8-arch-gyo2-direct-connect-and-kick-old`）。被頂掉的那個 Client 會收到斷線（`ClosedByRemote`，和 Match 結束分不出來）：**收到 `ClosedByRemote` 時不要自動重連**，否則同一個使用者開著的兩個 Client 會互相頂來頂去；要重連先 GET 房間（Match 結束時是 410 `match_ended`）。
+  - 〔2026-12-02，存檔批 `v8-arch-gyo2-save-loadout`（含 #406 `v8-arch-gyo2-disconnect-keep-seat`）；實作狀態，最終文字在存檔批合併前核准定〕Client 現在會自動重連（`ResumeMatch`），但**只在兩種情形**：遊戲中斷線的理由是 `Timeout`（或上繳一直拿不到收據），而且存檔 `save.json` 有這一局的 `entry`；或程式啟動時存檔有 `entry`。`ClosedByRemote` 與 `Refused` 照上面**仍不自動重連**（回大廳，`entry` 留著，下次啟動時判這局結束了沒有）。重連照這一節：登入（用 `entry` 記的 Gateway）→ `GET /v1/rooms/{room}` 拿新票；410 `match_ended`、404 `room_not_found`、沒有自己的 `connect` → 這局已結束。直連用記的位址。握手用 `entry` 記的 userId。
+  - Match 那邊斷線不再刪角色：角色留在原地（輸入歸零、照常被打）、座位保留模式規則表 `seat` 的 `hold_seconds` 秒；同一 userId 用同一個進場編號（`request`）上繳就接回原角色。保留逾時、選單「この対戦を離れる」（`LeaveMatch`）、或同一 userId 用新的編號進來時才離場（物品刪掉）；離場後同一場再連，admission 拒絕「left the match」。設計：[存檔批宣告](../../../docs/architecture/target/v2/save-loadout-declaration.zh-Hant.md)第 6.4、17 節。
 - 拒絕的理由在網路的 `Refused` detail（`token expired`、`token user`、`the match is full`…）。
 - Match 在沒人的狀態持續 60 秒後結束；之後 GET 房間是 410 `match_ended`。
-- 存檔：玩家連上時 Match 向 saves 讀，離開時寫回。格式 `{"saveVersion":1,"matches":N,"deaths":N,"lastMatch":ID,"lastWrite":"KEY"}`（`games/object_fps_pvp/include/object_fps_pvp/match/PlayerSave.hpp`）：`matches` 是離開過的 Match 數（同一場離開幾次都算一次，斷線重連不會多算），`deaths` 每次離開加上那段的死亡。Client 用 `GET /v1/saves/me` 讀（例：大廳顯示戰績），**只讀不寫**。
-  - 寫入的時機：Match 看到玩家離開才寫。Client 主動關連線時 Match 很快就知道；Client 直接消失（當掉、拔網路）時要等網路的逾時（10 秒）。所以剛回大廳時讀到的可能還是舊的；要顯示最新戰績就過幾秒再讀一次，或比 `version`。
-  - 讀到不認得的 `saveVersion`（比 1 新）：這個 Client 太舊，照「版本不合」處理（提示更新），不要嘗試解讀。
+- ~~存檔：玩家連上時 Match 向 saves 讀，離開時寫回。格式 `{"saveVersion":1,"matches":N,"deaths":N,"lastMatch":ID,"lastWrite":"KEY"}`（`games/object_fps_pvp/include/object_fps_pvp/match/PlayerSave.hpp`）：`matches` 是離開過的 Match 數（同一場離開幾次都算一次，斷線重連不會多算），`deaths` 每次離開加上那段的死亡。Client 用 `GET /v1/saves/me` 讀（例：大廳顯示戰績），**只讀不寫**。~~
+  - ~~寫入的時機：Match 看到玩家離開才寫。Client 主動關連線時 Match 很快就知道；Client 直接消失（當掉、拔網路）時要等網路的逾時（10 秒）。所以剛回大廳時讀到的可能還是舊的；要顯示最新戰績就過幾秒再讀一次，或比 `version`。~~
+  - ~~讀到不認得的 `saveVersion`（比 1 新）：這個 Client 太舊，照「版本不合」處理（提示更新），不要嘗試解讀。~~
+- 存檔（2026-12-02，存檔批撤回 Gateway 宣告 D7，`v8-arch-gyo2-save-loadout-rules`；實作狀態）：saves 服務、`GET /v1/saves/me`、Match 的存檔讀寫都已拿掉（上面劃掉的是當時的寫法）。存檔在 Client 的 `<資料目錄>/save.json`（身上、倉庫、戰績 `record{games, deaths}`、進行中那一局的 `entry`），大廳的戰績讀它。聯機時「身上」經 net 的 Client 訊息交給 Match，這局結束時 Match 回傳結果、Client 寫。
 
 ## 5. 本機跑起來
 
@@ -75,7 +78,7 @@ build/target/_services/object_fps_pvp/bin/gyo_object_fps_pvp-services all --gate
 ```
 
 - 服務的執行檔由 `cmake --build <build> --target gyo_object_fps_pvp-services` 產生（要 Go）。
-- `--content` 讓房間只收 Match 有的地圖（`pvp_training_v1`、`pvp_corners_v1`、`biome_trial`；檔名不是 id）。
+- `--content` 讓房間只收 Match 有的地圖（content 的遠征 id，`expeditions/expeditions.json` 列的檔裡的 `id`；檔名不是 id）。matches 起 Match 時帶 `--expedition <房間的 map>`（2026-12-03 前是 `--arena`）。
 - Match 由 matches 服務起在 7800～7899（`--first-port`／`--last-port`），advertise 預設 127.0.0.1（跨機時給 `--advertise`）。
 - 一行一行試：`curl -s -X POST localhost:7700/v1/session -d '{"deviceId":"x"}'`，再帶 `Authorization: Bearer …` 建房、ready、start、GET 房間。
 

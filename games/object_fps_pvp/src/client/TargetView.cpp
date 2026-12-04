@@ -53,10 +53,12 @@ void ApplyTargets(K::World& world, const WorldSnapshot& snapshot) {
     for (const TargetSnapshot& target : snapshot.targets) {
         pictured.insert(target.id);
         if (world.Get<PW::TargetShape>(target.id) == nullptr) {
-            // Its box from its bottom's centre, where the scene stands it (a target does not move).
+            // Its box from its bottom's centre, where the scene stands it (a target does not move). A World's own insert
+            // takes no hook: the GlobalTransform mesh_render draws by is put with the Transform.
             world.Insert(target.id, target.shape);
-            world.Insert(target.id, T::Transform{target.shape.at,
-                                                 Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, target.shape.yaw)});
+            const T::Transform at{target.shape.at, Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, target.shape.yaw)};
+            world.Insert(target.id, at);
+            world.Insert(target.id, T::GlobalTransform{T::ToMatrix(at)});
             R::Mesh3d mesh;
             mesh.model = BoxModel(target.shape.size, Math::Vec3{0.5F, 0.0F, 0.5F});
             mesh.color = TargetColor(target.shape, false);

@@ -18,8 +18,9 @@ namespace object_fps_pvp::client {
 // The main menu's pages: the menu, the settings.
 enum class MenuPage : std::uint8_t { Main, Settings };
 // The game screen's overlay: the loading screen until ready and started, then nothing (the game), or the pause while the
-// pointer is the player's.
-enum class GamePage : std::uint8_t { Loading, Playing, Paused };
+// pointer is the player's; Leaving: a multiplayer game's leave, confirmed and under way (disconnect-keep-seat
+// declaration 4.11).
+enum class GamePage : std::uint8_t { Loading, Playing, Paused, Leaving };
 
 } // namespace object_fps_pvp::client
 
@@ -36,7 +37,8 @@ struct GYO::Engine::StateMachine::StateMachineTraits<object_fps_pvp::client::Gam
     static constexpr std::string_view name = "GamePage";
     static constexpr std::array values{ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Loading, "Loading"},
                                        ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Playing, "Playing"},
-                                       ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Paused, "Paused"}};
+                                       ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Paused, "Paused"},
+                                       ValueName<object_fps_pvp::client::GamePage>{object_fps_pvp::client::GamePage::Leaving, "Leaving"}};
     static constexpr object_fps_pvp::client::GamePage initial = object_fps_pvp::client::GamePage::Loading;
 };
 

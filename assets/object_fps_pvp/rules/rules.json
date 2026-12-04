@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "rules": {
+    "movement": "rules/movement_rules.json",
+    "damage": "rules/damage_rules.json",
+    "death": "rules/death_rules.json",
+    "interaction": "rules/interaction_rules.json",
+    "ground_items": "rules/ground_item_rules.json",
+    "result": "rules/result_write_back.json"
+  }
+}

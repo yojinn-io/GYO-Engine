@@ -1703,6 +1703,28 @@ TEST_CASE("relationship: K3, an item picked up by a holder coming in waits for i
     CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
 }
 
+TEST_CASE("relationship: K3, an older value that waits for a holder coming in is dropped when a newer one is written [nr-k3-older-waiting-dropped]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kA);
+            Spawn(world, kItem);
+        }
+        if (tick == 30) {
+            Spawn(world, kHolder);
+            Put(world, kItem, kHolder);
+        }
+        if (tick == 31) Put(world, kItem, kA, 1);
+    };
+    Rig rig(Options{.k3 = true});
+    rig.RunTo(120);
+    REQUIRE(rig.Client().Alive(kHolder));
+    CHECK_MESSAGE(rig.Replica().relationshipsWaiting >= 1, "[nr-k3-older-waiting-dropped] the item put on the holder coming in waited");
+    CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kA, 1}),
+                  "[nr-k3-older-waiting-dropped] the newer relationship written now stays; the older one that waited does not come after it");
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
 TEST_CASE("relationship: K3, a holder that left and came back before the client decided its exit gets the item, not its old copy [nr-k3-target-reenters-before-confirm]") {
     Reset();
     Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {

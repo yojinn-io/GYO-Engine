@@ -6,6 +6,7 @@
 //   World    units (fixed: the description)               build, by the screen
 //   "Solo"   the game's Local World, no net (own thread)   SoloGame: the game, its player at a random spawn; else empty
 //   "Sim"    the game's client World and net (own thread)  MultiGame: the game and its NetConnectTarget; else empty
+//                                                          (ResumeMatch too: each of its attempts is a MultiGame)
 //   "Frame"  window, input, cameras, world_ui, sdl_window  each screen its own (the menu, the lobby, the game)
 //   "Render" extracts from "Frame", ui_render, sdl_gpu      never replaced
 //
@@ -16,7 +17,10 @@
 
 #include "engine/kernel/Kernel.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
+#include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/client/Settings.hpp"
+#include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/Config.hpp"
 
 #include "engine/net/NetService.hpp"
 #include "engine/os/SocketAddress.hpp"
@@ -26,6 +30,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace object_fps_pvp::client {
 
@@ -39,7 +44,44 @@ enum class Screen : std::uint8_t {
     Lobby,      // multiplayer: the Gateway's rooms (create one, or join one)
     Room,       // multiplayer: a room's members get ready; its owner starts it
     MultiGame,  // a game connected to a Match
+    // A game the player may still be in, being joined again (disconnect-keep-seat declaration 4.7): "再接続中…"
+    // until an attempt (a MultiGame) takes the player over, the game is judged ended, or the player gives it up.
+    ResumeMatch,
 };
+
+// A multiplayer game's entry (save-loadout declaration 6.3 point 1): its request (drawn once, kept for the game), the
+// list it hands in (the save's carried list when the game was entered) and whether the Match's receipt was taken into
+// the save. Only in memory: a Client that crashes loses it, as it loses what it carried.
+struct EntryCarried final {
+    std::uint64_t request = 0;
+    std::vector<world::CarriedItem> items;
+    bool receipt = false;
+    friend bool operator==(const EntryCarried&, const EntryCarried&) = default;
+};
+inline void HashValue(GYO::Kernel::Hasher&, const EntryCarried&) {}
+
+// A ResumeMatch under way (disconnect-keep-seat declaration 4.7), carried by its screens (the "再接続中…" screen and
+// each attempt, a MultiGame): the save's entry it joins again (the ResumeMatch screen reads it), how long it has run
+// (nanoseconds; each screen adds its own: its give-up is the entry's hold_seconds from the start), when its last attempt
+// began and how many were made, whether it began when the Client started (then an ended game goes on to
+// ClientStart::afterSplash; else to the lobby), and the connection the game had when it began in the game (its Match,
+// the entry's address; none at the start: the entry's address is read).
+struct ResumeState final {
+    SaveEntry entry{};
+    std::int64_t spent = 0;
+    std::optional<std::int64_t> lastAttempt{};
+    std::uint64_t attempts = 0;
+    bool atStart = false;
+    std::optional<GYO::Engine::Net::NetConnectTarget> connect{};
+};
+
+// What an attempt's connection that ended says of the game (disconnect-keep-seat declaration 4.7's table): it is
+// over for this Client (refused by the Match -- it left, or the match is full, or a refusal without a code this build
+// knows --, or a Client that can never join it: the net's protocol, fingerprint, step or ids differ; closed by the
+// Match), or it may still be joined (the token, the challenge, no answer yet). A refusal is read by the code in its
+// detail (match::DecodeAdmissionRefusal), never by its text.
+enum class ResumeVerdict : std::uint8_t { Ended, Retry };
+[[nodiscard]] ResumeVerdict JudgeAttemptEnd(GYO::Engine::Net::DisconnectReason reason, std::string_view detail) noexcept;
 
 // A screen to go to and what it needs.
 struct ScreenChange final {
@@ -50,12 +92,27 @@ struct ScreenChange final {
     std::optional<GYO::Engine::Net::NetConnectTarget> connect{};
     // The Gateway's room: Room, the room entered; MultiGame, the room the game came from (0: none, --connect).
     std::uint64_t room = 0;
-    // SoloGame, MultiGame: the arena played, by its id (the room's map); empty, or one this Client does not have: the
-    // Client's own (ClientOptions::arena; a Match then says which it plays).
-    std::string map{};
-    // SoloGame, MultiGame: the mode played, by its id (the room's mode); empty, or one this Client does not have: the
-    // Client's own (ClientOptions::mode; a Match then says which it plays).
-    std::string mode{};
+    // SoloGame, MultiGame: the arena played, by its id (the leg of the room's expedition); empty, or one this Client
+    // does not have: the Client's own (ClientOptions::arena; a Match then says which it plays).
+    std::string arena{};
+    // MultiGame: the team rule played, by its id (the room's); empty, or one this Client does not have: the Client's own
+    // (ClientOptions::teamRules; a Match then says which it plays). The single player's game plays the solo team rule.
+    std::string teamRules{};
+    // SoloRoom, SoloGame, MultiGame: the expedition the room chose (its map), by id; the single player's room comes
+    // back to it.
+    std::string expedition{};
+    // SoloGame: what the player enters carrying (the save's carried list, read by the single player's room).
+    std::vector<world::CarriedItem> carried{};
+    // MultiGame: its entry. Given by a game built again for the same Match (another mode or arena: LeaveOnEnd) and
+    // by ResumeMatch (the entry it joins again); none: entering the screen reads the save for a new one (EnterGame).
+    // ResumeMatch: the game's entry when it came from the game (none: the save's, at the start).
+    std::optional<EntryCarried> entry{};
+    // MultiGame, ResumeMatch: the deaths the game counted so far (a game joined again goes on counting), and the respawn
+    // tick of the last one counted (world::CountDeath: the same death is not counted again).
+    std::uint64_t deaths = 0;
+    std::uint64_t deathSeen = 0;
+    // ResumeMatch, and a MultiGame that is its attempt.
+    std::optional<ResumeState> resume{};
 };
 
 // The Frame World's request for the next screen (written by a screen's System; the runner reads it between frames).
@@ -105,6 +162,8 @@ struct ClientStart final {
     // Where the start screen goes once the content is loaded and the boot logo has faded (the menu, or --connect's
     // game).
     ScreenChange afterSplash;
+    // The content's client/client.json (world/Config.hpp; the program reads it before it starts).
+    world::ClientConfig config;
 };
 
 
@@ -114,18 +173,38 @@ struct ClientStart final {
 // The settings in force (a Resource of every Frame World, carried from screen to screen; ClientStart's first).
 inline void HashValue(GYO::Kernel::Hasher&, const ClientSettings&) {}
 
-// A mode a room can be made with: an installed mode (world::ModeContent), its id, the name the player reads and the
-// installed arenas it plays (world::GameContent::Plays), by id.
-struct ModeChoice final {
+// What a room can choose as its map: an installed expedition (world::ExpeditionContent), its id, the name the player
+// reads and the arena of its first leg, by id.
+struct ExpeditionChoice final {
     std::string id;
     std::string name;
-    std::vector<std::string> maps;
+    std::string arena;
+};
+
+// A team rule a room can be made with: an installed team rule (world::TeamRulesContent), its id and the name the player reads.
+struct TeamRulesChoice final {
+    std::string id;
+    std::string name;
+};
+
+// What a room can be made with: the installed team rules (never none), the installed expeditions (never none; any team
+// rule plays any of them) and the single player's team rule (an index into teamRules).
+struct RoomChoices final {
+    std::vector<TeamRulesChoice> teamRules;
+    std::vector<ExpeditionChoice> expeditions;
+    std::size_t soloTeamRules = 0;
 };
 
 // The Gateway's screens' words (GatewayScreen.cpp): what the player reads for a call that went wrong (gateway: its
-// address), and for a room's mode (the installed mode's name; a mode this Client does not have, its id).
+// address), for a room's team rule (the installed team rule's name; one this Client does not have, its id), and for its
+// map.
 [[nodiscard]] std::string GatewayErrorText(const GatewayResult& result, const std::string& gateway);
-[[nodiscard]] std::string ModeText(const std::vector<ModeChoice>& modes, std::string_view mode);
+[[nodiscard]] std::string TeamRulesText(const std::vector<TeamRulesChoice>& choices, std::string_view id);
+// A room's map (an expedition's id): the installed expedition's name; one this Client does not have, its id.
+[[nodiscard]] std::string ExpeditionName(const std::vector<ExpeditionChoice>& expeditions, std::string_view expedition);
+// A room's map: the installed expedition (one this Client does not have: its id for its name and no arena -- the Match
+// says what it plays).
+[[nodiscard]] ExpeditionChoice ChoiceOf(const std::vector<ExpeditionChoice>& expeditions, std::string_view expedition);
 // What the player reads for a player (display-name declaration 5.3): the name they signed in with, or "Player <userId>"
 // when they have none. The room and the game's overhead labels show the same words.
 [[nodiscard]] std::string PlayerLabel(std::uint64_t userId, std::string_view name);
@@ -134,8 +213,8 @@ struct ModeChoice final {
 [[nodiscard]] bool SimPlays(Screen screen) noexcept;
 [[nodiscard]] bool SoloPlays(Screen screen) noexcept;
 
-// The single player's save in the player's directory (empty directory: none).
-[[nodiscard]] std::string SoloSavePath(const std::string& dataDirectory);
+// The player's save (Save.hpp) in the player's directory (empty directory: none).
+[[nodiscard]] std::string SavePath(const std::string& dataDirectory);
 
 // The runner's part: whether the Frame World asks for another screen.
 [[nodiscard]] bool ScreenChangeWanted(O::Product& product);

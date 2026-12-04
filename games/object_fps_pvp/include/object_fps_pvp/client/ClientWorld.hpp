@@ -23,6 +23,10 @@
 //   FixedUpdate/First WriteStepInput the controls -> the own Peer's PeerInput slot of the step that runs now, before
 //                                   the net Module's ApplyInput (not while resimulating); a press goes to one step
 //   Main/Update      NoteSessionEnd  the connection ended: why (ClientView::ended)
+//                    SendHandIn      a HandInCarried for each send the Frame World asked (through the exchange)
+//                    SendLeave       a LeaveMatch for each send the Frame World asked (through the exchange)
+//                    NoteCarriedReplies the Match's newest receipt and settlement, its LeftMatch (ClientView::receipt,
+//                                    outcome, left)
 // Frame:
 //   Main/PreUpdate   ReadControls   keys and mouse -> the controls (pointer taken or given back: window's cursor
 //                                   grab; the view; the held keys; the presses)
@@ -46,7 +50,9 @@
 //                                   2D layer where the world camera sees it (client::PlaceOverhead; none behind the
 //                                   camera, off the picture or behind what is drawn), the bar's alpha by present/Overhead
 //                    LeaveOnEnd     the connection ended, the Match's content differs, or a map did not load: back to
-//                                   the lobby (the Match plays another arena this Client has: the game again on it)
+//                                   the lobby (the Match plays another arena or team rule this Client has: the game again
+//                                   on it); a connection that timed out with the entry in the save: ResumeMatch; an
+//                                   attempt's end judged (JudgeAttemptEnd: over, or ResumeMatch again)
 //                    TrackReadiness the loading (game-flow declaration 3.5): the game's assets with their
 //                                   dependencies and both Worlds' maps (the progress), the warm-up (two frames shown with no draw skipped
 //                                   after them, DrawnFrames), the own player from the Match, then one more frame: ready
@@ -56,8 +62,27 @@
 //                    PauseOnRelease Playing -> Paused when the pointer is the player's; PlayOnCapture back (single
 //                                   player: the Solo World's time stops on the pause page, through the exchange)
 //                    Resume         pvp.resume: the game takes the pointer again (as a click does)
-//                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths) into the
-//                                   save and goes to the menu; multiplayer goes back to the lobby (the connection closes)
+//                    StashRefusedEntries single player: once its player is made, the entries the entry refused move
+//                                   from the save's carried list to its stash (client/Save.hpp)
+//                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
+//                                   player's items when the mode writes the result back) into the save and goes to the
+//                                   menu; multiplayer, once the entry is in the save, asks the leave's confirmation
+//                                   (GamePage::Leaving), before it goes back to the lobby (the connection closes)
+//   Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7; the game's entry, EntryCarried, from its ScreenChange)
+//   and its leaving (disconnect-keep-seat declaration 4.7, 4.11):
+//                    LeaveByMenu    the confirmed leave: the save first (the entry cleared, the leaving counted), then
+//                                   LeaveMatch asked of the Sim World every reconnect.leave_resend_seconds until LeftMatch
+//                                   or reconnect.leave_wait_seconds; then the lobby (a room) or the menu
+//                    CountOwnDeaths the own player's deaths (world::CountDeath on its copy)
+//                    HandIn         once the content check passed: the save's entry written, then the hand-in asked of
+//                                   the Sim World, again every hand_in.resend_seconds until a receipt; none within
+//                                   hand_in.give_up_seconds: ResumeMatch (the entry stays)
+//                    GiveUpAttempt  an attempt of ResumeMatch not answered by the entry's hold_seconds (if any): the game is over
+//                    WriteReceipt   the first receipt: the carried list to the Match, the refused entries to the stash,
+//                                   one more game, the entry received, in one write (a write that fails leaves)
+//                    WriteOutcome   the settlement (CarriedOut): written by the mode's result.write_back, the deaths
+//                                   added, the entry cleared, in one write; back to the lobby
+//   Main/Last        WriteDeathsOnLeave a game left otherwise: its deaths into the record (one write, the rest as it is)
 //
 // The pictures are drawn by "Render" (render_world, camera_render, sprite_render, mesh_render and sdl_gpu). The
 // Frame World has no rollback: what it makes stays until it takes it away.
@@ -75,6 +100,7 @@
 #include "engine/model/Animation.hpp"
 #include "engine/model/ModelData.hpp"
 #include "engine/model/Retarget.hpp"
+#include "engine/net/Handshake.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
@@ -83,6 +109,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -117,7 +144,7 @@ struct ViewmodelDefinition final {
     // The models the clips drive: the weapon's, then the arms' when the definition names them (arms_model_asset_id;
     // else the weapon's model has them).
     std::vector<ViewmodelModel> models;
-    // Hide is read and bound (its file is checked) though nothing plays it yet: changing weapons plays it.
+    // Draw is taken out after a change of weapons (and at a new life), Hide put away before it.
     ViewmodelClip idle, shoot, reload, draw, hide;
     GYO::Engine::Math::Vec3 anchor{};                          // the anchor node at the Idle clip's start
     GYO::Engine::Math::Vec3 offset{};                          // before the camera, in its space
@@ -133,8 +160,14 @@ struct ViewmodelDefinition final {
     std::string reloadSound;                                   // its sound's asset id
     float reloadSoundSync = 0.0F;                              // the sound's sync point (it starts this much earlier)
     float reloadSoundGain = 1.0F;
-    // The third-person weapon's model: its weapon.json's world definition's model (none: nothing in the hand).
-    std::optional<std::string> heldModel;
+    // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id, the
+    // character's socket it hangs from and its grip there (character::GripMatrix).
+    struct Held final {
+        std::string model;
+        std::string socket;
+        GYO::Engine::Math::Matrix4 grip{};
+    };
+    std::optional<Held> held;
 };
 
 // The nodes of a clip file bound to a model's by name (Model::BindByName) for the first-person weapon: every node a
@@ -153,6 +186,12 @@ void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, std::span<co
 // pose's start at the offset, turned by the rotation, and by recoilRadians up about the camera's X axis (the anchor
 // stays where it is).
 [[nodiscard]] GYO::Engine::Transform::Transform ViewmodelPlacement(const ViewmodelDefinition& viewmodel, float recoilRadians = 0.0F);
+
+// The first-person weapon's clip and time for the own player: while it changes weapons, the weapon in hand's Hide and
+// then the new one's Draw, each over the change's span (as the reload, the clip stretched to the rules' time); else the
+// reload over its span, a shot, the draw of a new life, else the idle.
+[[nodiscard]] std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition& viewmodel,
+                                                                     const sim::AnimationInput& input);
 
 // The recoil seconds after a shot (ViewmodelDefinition's recoil), in radians.
 [[nodiscard]] float RecoilRadians(const ViewmodelDefinition& viewmodel, double seconds);
@@ -196,8 +235,8 @@ struct ClientOptions final {
     // Where the map's walls and pictures are made (the Product's worker; it outlives the Product). None: in the
     // System, on the World's thread.
     GYO::Engine::Asset::AssetExecutor* jobs = nullptr;
-    // The mode a game screen plays when its change names none this Client has (an index into game->modes).
-    std::size_t mode = 0;
+    // The team rule a game screen plays when its change names none this Client has (an index into game->teamRules).
+    std::size_t teamRules = 0;
 };
 
 // The Product's part (its configure): the ClientExchange and the ScreenDirector (from the product option ClientStart;
@@ -234,9 +273,17 @@ struct ClientView final {
     world::ContentMismatch mismatch;                // what differs from the Match's (kind None: nothing)
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
+    std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
+    std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
+    std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)
+    std::optional<world::CarriedReceived> receipt;  // the newest receipt of the Match's on this connection
+    std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection
+    bool left = false;                              // the Match let the player leave (world::LeftMatch)
     bool started = false;                           // the match has started (world::MatchInfo::phase)
     bool ended = false;                             // the connection ended (refused, timed out, closed by the Match)
     std::string endReason;                          // why, in the player's words
+    std::optional<GYO::Engine::Net::DisconnectReason> endCause;  // ... and net's reason (none: not ended)
+    std::string endDetail;                          // ... and its detail (a refusal's text)
 };
 void HashValue(GYO::Kernel::Hasher&, const ClientView&);
 
@@ -257,8 +304,7 @@ struct ClientDoors final {
 };
 void HashValue(GYO::Kernel::Hasher&, const ClientDoors&);
 
-// What the own player's view would use now (world::FindInteraction at the Sim World; none: nothing, or the mode has no
-// interaction). A Resource of the Sim (or Solo) World, and of the Frame World as of its last picture.
+// What the own player's view would use now (world::FindInteraction at the Sim World; none: nothing to use). A Resource of the Sim (or Solo) World, and of the Frame World as of its last picture.
 struct InteractionFocus final {
     std::optional<GYO::Kernel::EntityId> target;
 };

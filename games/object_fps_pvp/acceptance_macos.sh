@@ -50,6 +50,6 @@ if [[ "${1:-}" != "--one" ]]; then
 fi
 wait "$client_a" || echo "Client a exit=$?"
 
-echo "== the saves the Matches wrote (the save service's data)"
+echo "== the services' data"
 find "$evidence/data" -type f -print
 echo "logs: $evidence"

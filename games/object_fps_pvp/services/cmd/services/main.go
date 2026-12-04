@@ -1,11 +1,10 @@
 // Command services runs the Object_FPS_PVP services (gateway declaration D2):
 //
 //	services all      --gateway ADDR --data DIR --match PATH [...]   every service in this process
-//	services gateway  --listen ADDR --identity URL --rooms URL --saves URL
+//	services gateway  --listen ADDR --identity URL --rooms URL
 //	services identity --listen ADDR --data DIR
 //	services rooms    --listen ADDR --matches URL
 //	services matches  --listen ADDR --match PATH [...]
-//	services saves    --listen ADDR --data DIR
 //
 // The session key (shared by identity and gateway) comes from GYO_PVP_SESSION_KEY
 // (hex); "all" draws its own.
@@ -18,7 +17,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -31,7 +29,6 @@ import (
 	"gyo.local/object_fps_pvp/services/internal/api"
 	"gyo.local/object_fps_pvp/services/matches"
 	"gyo.local/object_fps_pvp/services/rooms"
-	"gyo.local/object_fps_pvp/services/saves"
 	"gyo.local/object_fps_pvp/services/stack"
 )
 
@@ -39,7 +36,7 @@ const sessionKeyVariable = "GYO_PVP_SESSION_KEY"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: services all|gateway|identity|rooms|matches|saves [flags]")
+		fmt.Fprintln(os.Stderr, "usage: services all|gateway|identity|rooms|matches [flags]")
 		os.Exit(2)
 	}
 	if err := run(os.Args[1], os.Args[2:]); err != nil {
@@ -82,10 +79,10 @@ func sessionKey() ([]byte, error) {
 func run(name string, arguments []string) error {
 	set := flag.NewFlagSet(name, flag.ExitOnError)
 	listen := set.String("listen", "127.0.0.1:0", "the address to listen on")
-	data := set.String("data", "", "the data directory (identity.json, saves/)")
+	data := set.String("data", "", "the data directory (identity.json)")
 	capacity := set.Int("capacity", 4, "the players a room and its Match hold")
-	maps := set.String("maps", "", "the maps rooms may choose, comma-separated (empty: the content's arenas, or any without --content)")
-	modes := set.String("modes", "", "the modes rooms may choose, comma-separated (empty: the content's modes, or any without --content)")
+	maps := set.String("maps", "", "the maps rooms may choose, comma-separated (empty: the content's expeditions, or any without --content)")
+	teamRules := set.String("team-rules", "", "the team rules rooms may choose, comma-separated (empty: the content's team rules, or any without --content)")
 	var match matchFlags
 	switch name {
 	case "all":
@@ -100,12 +97,12 @@ func run(name string, arguments []string) error {
 		if err != nil {
 			return err
 		}
-		allowedModes, err := modesOf(*modes, match.content)
+		allowedTeamRules, err := teamRulesOf(*teamRules, match.content)
 		if err != nil {
 			return err
 		}
 		running, err := stack.Start(stack.Config{Gateway: *gatewayAddress, Data: *data, Provider: provider,
-			Capacity: *capacity, Maps: allowed, Modes: allowedModes})
+			Capacity: *capacity, Maps: allowed, TeamRules: allowedTeamRules})
 		if err != nil {
 			return err
 		}
@@ -116,13 +113,12 @@ func run(name string, arguments []string) error {
 	case "gateway":
 		identityURL := set.String("identity", "", "the identity service's URL")
 		roomsURL := set.String("rooms", "", "the room service's URL")
-		savesURL := set.String("saves", "", "the save service's URL")
 		_ = set.Parse(arguments)
 		key, err := sessionKey()
 		if err != nil {
 			return err
 		}
-		front, err := gateway.New(gateway.Config{Identity: *identityURL, Rooms: *roomsURL, Saves: *savesURL, SessionKey: key})
+		front, err := gateway.New(gateway.Config{Identity: *identityURL, Rooms: *roomsURL, SessionKey: key})
 		if err != nil {
 			return err
 		}
@@ -140,43 +136,33 @@ func run(name string, arguments []string) error {
 		return serve(*listen, service.Handler())
 	case "rooms":
 		matchesURL := set.String("matches", "", "the matches service's URL")
-		content := set.String("content", "", "the Match's content directory, for the maps and modes rooms may choose")
+		content := set.String("content", "", "the Match's content directory, for the maps and team rules rooms may choose")
 		_ = set.Parse(arguments)
 		allowed, err := mapsOf(*maps, *content)
 		if err != nil {
 			return err
 		}
-		allowedModes, err := modesOf(*modes, *content)
+		allowedTeamRules, err := teamRulesOf(*teamRules, *content)
 		if err != nil {
 			return err
 		}
-		service, err := rooms.New(rooms.Config{Matches: api.NewClient(*matchesURL), Capacity: *capacity, Maps: allowed, Modes: allowedModes})
+		service, err := rooms.New(rooms.Config{Matches: api.NewClient(*matchesURL), Capacity: *capacity, Maps: allowed, TeamRules: allowedTeamRules})
 		if err != nil {
 			return err
 		}
 		return serve(*listen, service.Handler())
 	case "matches":
-		savesAddress := set.String("saves", "", "the save service's address (host:port) given to each Match")
 		match.register(set)
 		_ = set.Parse(arguments)
 		provider, err := match.provider()
 		if err != nil {
 			return err
 		}
-		if *savesAddress != "" {
-			// The Match takes A.B.C.D:P (no URL): a wrong one would end every Match at its start.
-			if _, _, err := net.SplitHostPort(*savesAddress); err != nil || strings.Contains(*savesAddress, "/") {
-				return fmt.Errorf("--saves takes host:port (no http://): %q", *savesAddress)
-			}
-		}
-		service, err := matches.New(matches.Config{Provider: provider, Saves: *savesAddress})
+		service, err := matches.New(matches.Config{Provider: provider})
 		if err != nil {
 			return err
 		}
 		return serve(*listen, service.Handler())
-	case "saves":
-		_ = set.Parse(arguments)
-		return serve(*listen, saves.New(saves.Config{Data: *data}).Handler())
 	}
 	return fmt.Errorf("unknown service %q", name)
 }
@@ -187,13 +173,14 @@ func serve(address string, handler http.Handler) error {
 	return server.ListenAndServe()
 }
 
-// installedMaps reads the arena ids the Match can play from its content
-// (maps/arenas.json lists the arena files; each has its id).
+// installedMaps reads the maps rooms may choose from the Match's content: the
+// expedition ids (expeditions/expeditions.json lists the expedition files;
+// each has its id), in order.
 func installedMaps(content string) ([]string, error) {
 	var index struct {
-		Arenas []string `json:"arenas"`
+		Expeditions []string `json:"expeditions"`
 	}
-	body, err := os.ReadFile(filepath.Join(content, "maps", "arenas.json"))
+	body, err := os.ReadFile(filepath.Join(content, "expeditions", "expeditions.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -201,32 +188,32 @@ func installedMaps(content string) ([]string, error) {
 		return nil, err
 	}
 	var ids []string
-	for _, file := range index.Arenas {
-		var arena struct {
+	for _, file := range index.Expeditions {
+		var expedition struct {
 			ID string `json:"id"`
 		}
-		body, err := os.ReadFile(filepath.Join(content, "maps", file))
+		body, err := os.ReadFile(filepath.Join(content, "expeditions", file))
 		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(body, &arena); err != nil {
+		if err := json.Unmarshal(body, &expedition); err != nil {
 			return nil, err
 		}
-		if arena.ID == "" {
-			return nil, fmt.Errorf("the arena %s has no id", file)
+		if expedition.ID == "" {
+			return nil, fmt.Errorf("the expedition %s has no id", file)
 		}
-		ids = append(ids, arena.ID)
+		ids = append(ids, expedition.ID)
 	}
 	return ids, nil
 }
 
-// installedModes reads the mode ids the Match can play from its content
-// (modes/modes.json lists the mode files; each has its id), in order.
-func installedModes(content string) ([]string, error) {
+// installedTeamRules reads the team rule ids the Match can play from its content
+// (team_rules/team_rules.json lists the team rule files; each has its id), in order.
+func installedTeamRules(content string) ([]string, error) {
 	var index struct {
-		Modes []string `json:"modes"`
+		TeamRules []string `json:"team_rules"`
 	}
-	body, err := os.ReadFile(filepath.Join(content, "modes", "modes.json"))
+	body, err := os.ReadFile(filepath.Join(content, "team_rules", "team_rules.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -234,34 +221,34 @@ func installedModes(content string) ([]string, error) {
 		return nil, err
 	}
 	var ids []string
-	for _, file := range index.Modes {
-		var mode struct {
+	for _, file := range index.TeamRules {
+		var teamRules struct {
 			ID string `json:"id"`
 		}
-		body, err := os.ReadFile(filepath.Join(content, "modes", file))
+		body, err := os.ReadFile(filepath.Join(content, "team_rules", file))
 		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(body, &mode); err != nil {
+		if err := json.Unmarshal(body, &teamRules); err != nil {
 			return nil, err
 		}
-		if mode.ID == "" {
-			return nil, fmt.Errorf("the mode %s has no id", file)
+		if teamRules.ID == "" {
+			return nil, fmt.Errorf("the team rule %s has no id", file)
 		}
-		ids = append(ids, mode.ID)
+		ids = append(ids, teamRules.ID)
 	}
 	return ids, nil
 }
 
-// modesOf is --modes, or with none the content's modes when --content is given.
-func modesOf(list, content string) ([]string, error) {
+// teamRulesOf is --team-rules, or with none the content's team rules when --content is given.
+func teamRulesOf(list, content string) ([]string, error) {
 	if list != "" || content == "" {
 		return split(list), nil
 	}
-	return installedModes(content)
+	return installedTeamRules(content)
 }
 
-// mapsOf is --maps, or with none the content's arenas when --content is given.
+// mapsOf is --maps, or with none the content's expeditions when --content is given.
 func mapsOf(list, content string) ([]string, error) {
 	if list != "" || content == "" {
 		return split(list), nil

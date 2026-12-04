@@ -22,6 +22,8 @@ struct ControlsFrame final {
     bool jump = false;
     bool reload = false;
     bool interact = false;
+    // The equipment slot a number key asks for this frame (1 to 9; 0: none).
+    std::uint8_t select = 0;
     // Held.
     bool forward = false;
     bool back = false;
@@ -29,6 +31,7 @@ struct ControlsFrame final {
     bool right = false;
     bool crouch = false;
     bool jumpHeld = false;
+    bool fireHeld = false;
     // The mouse's motion this frame, in counts (input's AccumulatedMouseMotion; only used while captured).
     GYO::Engine::Math::Vec2 motion{};
 };
@@ -46,10 +49,30 @@ struct StepInput final {
     bool jumpHeld = false;
     bool crouch = false;
     bool fire = false;
+    // fireHeld: the trigger is down, from a press made while the game had the pointer (the click that takes it is not
+    // a shot, held or not).
+    bool fireHeld = false;
     bool reload = false;
     bool interact = false;
+    // The slot asked for since the last step took it (the latest; 0: none).
+    std::uint8_t select = 0;
     // Not the player's: the Frame World's readiness (the game loaded and drawn), carried with the controls.
     bool ready = false;
+
+    // The presses (jump, fire, reload, interact, select) each go to one step only; these are the one list of them.
+    // ClearPresses: none pressed. AddPresses: the presses of a newer input added to these (a press is not lost; the
+    // newer select wins, none keeps this one's).
+    void ClearPresses() noexcept {
+        jump = fire = reload = interact = false;
+        select = 0;
+    }
+    void AddPresses(const StepInput& newer) noexcept {
+        jump = jump || newer.jump;
+        fire = fire || newer.fire;
+        reload = reload || newer.reload;
+        interact = interact || newer.interact;
+        if (newer.select != 0) select = newer.select;
+    }
 };
 
 class Controls final {
@@ -77,10 +100,10 @@ private:
     float yaw_ = 0.0F;
     float pitch_ = 0.0F;
     ControlsFrame held_{};
-    bool pendingFire_ = false;
-    bool pendingJump_ = false;
-    bool pendingReload_ = false;
-    bool pendingInteract_ = false;
+    // The presses made since the last step took them (StepInput's presses only).
+    StepInput pending_{};
+    // The trigger was pressed while captured and not let go since.
+    bool fireArmed_ = false;
 };
 
 } // namespace object_fps_pvp::present

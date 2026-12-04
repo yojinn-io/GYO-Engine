@@ -27,7 +27,7 @@ std::string RoomTarget(const std::uint64_t room, const std::string_view action =
 Room RoomOf(const J::ObjectView& object) {
     Room room;
     room.id = data::Unsigned(data::Member(object, "id"), "id");
-    room.mode = data::String(data::Member(object, "mode"), "mode");
+    room.teamRules = data::String(data::Member(object, "team_rules"), "team_rules");
     room.map = data::String(data::Member(object, "map"), "map");
     room.players = static_cast<std::uint32_t>(data::Unsigned(data::Member(object, "players"), "players"));
     room.capacity = static_cast<std::uint32_t>(data::Unsigned(data::Member(object, "capacity"), "capacity"));
@@ -83,12 +83,12 @@ GatewayRequest SessionRequest(const GatewaySignIn& signIn) {
 
 GatewayRequest ListRoomsRequest() { return {"GET", "/v1/rooms", {}, {}}; }
 
-GatewayRequest CreateRoomRequest(const std::string& mode, const std::string& map, std::string key) {
+GatewayRequest CreateRoomRequest(const std::string& teamRules, const std::string& map, std::string key) {
     std::string body;
     J::Writer writer(body);
     writer.BeginObject();
-    writer.Key("mode");
-    writer.String(mode);
+    writer.Key("team_rules");
+    writer.String(teamRules);
     writer.Key("map");
     writer.String(map);
     writer.EndObject();
@@ -112,7 +112,6 @@ GatewayRequest ReadyRequest(const std::uint64_t room, const bool ready, std::str
 
 GatewayRequest StartRequest(const std::uint64_t room, std::string key) { return {"POST", RoomTarget(room, "start"), {}, std::move(key)}; }
 GatewayRequest LeaveRequest(const std::uint64_t room, std::string key) { return {"POST", RoomTarget(room, "leave"), {}, std::move(key)}; }
-GatewayRequest SaveRequest() { return {"GET", "/v1/saves/me", {}, {}}; }
 
 H::HttpRequest ToHttp(const GatewayRequest& request, const std::string& host, const std::optional<GatewaySession>& session) {
     H::HttpRequest http;
@@ -145,18 +144,6 @@ std::optional<std::vector<Room>> ParseRooms(const std::string& body, std::string
 
 std::optional<Room> ParseRoom(const std::string& body, std::string& error) {
     return Parsed<Room>(body, error, [](const J::ObjectView& root) { return RoomOf(root); });
-}
-
-std::optional<SaveAnswer> ParseSave(const std::string& body, std::string& error) {
-    return Parsed<SaveAnswer>(body, error, [](const J::ObjectView& root) {
-        SaveAnswer answer;
-        answer.version = data::Unsigned(data::Member(root, "version"), "version");
-        // The body as its own JSON text (the save's reader parses it again: match/PlayerSave.hpp).
-        J::Writer writer(answer.body);
-        J::WriteValue(writer, data::Member(root, "body"));
-        (void)writer.Finish();
-        return answer;
-    });
 }
 
 std::string ErrorCodeOf(const std::string& body) {

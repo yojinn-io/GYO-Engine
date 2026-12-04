@@ -11,6 +11,7 @@
 #include "client/Pages.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
+#include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/Interpolation.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
@@ -34,6 +35,7 @@
 #include "engine/audio/WavLoader.hpp"
 #include "engine/base/Assert.hpp"
 #include "engine/base/Log.hpp"
+#include "gyo/GameConfig.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/camera/CameraModule.hpp"
 #include "engine/input/Input.hpp"
@@ -117,8 +119,8 @@ namespace {
 // What the player reads for a content mismatch (world::ContentMismatch says what differs; the words are the Client's).
 std::string MismatchText(const PW::ContentMismatch& mismatch) {
     switch (mismatch.kind) {
-    case PW::MismatchKind::Mode: return "Match は別のモード（" + mismatch.matchMode + "）を遊んでいます";
-    case PW::MismatchKind::Rules: return "モード「" + mismatch.matchMode + "」の規則が Match と違います";
+    case PW::MismatchKind::TeamRules: return "Match は別のルール（" + mismatch.matchTeamRules + "）を遊んでいます";
+    case PW::MismatchKind::Rules: return "ルール「" + mismatch.matchTeamRules + "」の規則が Match と違います";
     case PW::MismatchKind::Character: return "キャラクター（骨格・アニメーション・当たり判定）が Match と違います";
     case PW::MismatchKind::Arena: return "Match は別のマップ（" + mismatch.matchArena + "）を遊んでいます";
     case PW::MismatchKind::ArenaData: return "マップ「" + mismatch.matchArena + "」のデータ（地図・範囲・床・落下死の高さ・出生点）が Match と違います";
@@ -170,6 +172,9 @@ struct ClientAssets final {
     // By weapon (PresentationContent::viewmodels' order): its third-person model (an empty handle: none), and its
     // first-person models (per model of its ViewmodelDefinition::models).
     std::vector<A::Handle<GYO::Engine::Model::ModelData>> heldWeapons;
+    // By weapon: the body node its third-person grip hangs from (the character's socket it names; none: no third-person
+    // model), found once with the requests.
+    std::vector<std::optional<std::uint32_t>> heldSockets;
     std::vector<std::vector<A::Handle<GYO::Engine::Model::ModelData>>> viewmodels;
     A::Handle<TX::FontData> font;
     std::map<std::string, A::Handle<AU::Clip>> clips;  // by asset id
@@ -364,12 +369,31 @@ struct ClientHud final {
 };
 void HashValue(K::Hasher&, const ClientHud&) {}
 
-// How the connection ended, once it did (net's PeerDisconnected: refused, timed out, closed by the Match).
+// How the connection ended, once it did (net's PeerDisconnected: refused, timed out, closed by the Match): in the
+// player's words, and net's reason and detail (what ResumeMatch judges by).
 struct ClientSessionEnd final {
     bool ended = false;
     std::string reason;
+    std::optional<N::DisconnectReason> cause;
+    std::string detail;
 };
 void HashValue(K::Hasher&, const ClientSessionEnd&) {}
+
+// The Sim World's part of the hand-in (save-loadout declaration 6.3) and of the leave (disconnect-keep-seat declaration
+// 4.11): what the Frame World asked it to send (the message and the count of sends asked, through the exchange), the
+// count it has sent, and the Match's newest receipt and settlement on this connection, and whether it let the player
+// leave (the Frame World reads them in the picture: ClientView).
+struct SimHandIn final {
+    std::optional<PW::HandInCarried> asked;
+    std::uint64_t askedSends = 0;
+    std::uint64_t sent = 0;
+    std::optional<PW::CarriedReceived> receipt;
+    std::optional<PW::CarriedOut> outcome;
+    std::uint64_t leaveAsked = 0;
+    std::uint64_t leaveSent = 0;
+    bool left = false;
+};
+void HashValue(K::Hasher&, const SimHandIn&) {}
 
 // What the sounds have already played for.
 struct ClientSound final {
@@ -557,8 +581,16 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
     a.requested = true;
     if (rules->character) a.body = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(rules->character->bodyAssetId));
     for (const ViewmodelDefinition& viewmodel : screen->presentation->viewmodels) {
-        a.heldWeapons.push_back(viewmodel.heldModel ? requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(*viewmodel.heldModel))
+        a.heldWeapons.push_back(viewmodel.held ? requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.held->model))
                                                     : A::Handle<GYO::Engine::Model::ModelData>{});
+        // The socket its grip names, in the character the rules play (a grip on a socket the character lacks is the
+        // content's error: told here, once, not while a hand draws it).
+        std::optional<std::uint32_t> socket;
+        if (viewmodel.held && rules->character) {
+            socket = character::SocketNode(*rules->character, viewmodel.held->socket);
+            if (!socket) return Failed("a weapon's grip names a socket the character does not have: " + viewmodel.held->socket);
+        }
+        a.heldSockets.push_back(socket);
         auto& models = a.viewmodels.emplace_back();
         for (const ViewmodelModel& model : viewmodel.models) models.push_back(requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(model.asset)));
         if (!viewmodel.reloadSound.empty() && a.clips.count(viewmodel.reloadSound) == 0) {
@@ -590,8 +622,10 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
             c.facedLife = combat.lives;
         }
     });
-    // While the loading screen is up the pointer stays the player's: a click or Tab is for the screen (its 中止).
-    const bool loading = page->Current().value_or(GamePage::Loading) == GamePage::Loading;
+    // While the loading screen (or the leave's) is up the pointer stays the player's: a click or Tab is for the screen
+    // (its 中止; the leave's buttons).
+    const GamePage shown = page->Current().value_or(GamePage::Loading);
+    const bool loading = shown == GamePage::Loading || shown == GamePage::Leaving;
     present::ControlsFrame frame;
     frame.focused = !window->known || window->focused;
     frame.insideWindow = cursor->position.has_value();
@@ -605,6 +639,11 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
     frame.interact = keys->JustPressed(I::KeyCode::E);
+    // The number keys 1 to 9 ask for the equipment slots 1 to 9 (whether a slot holds a weapon is the rules' to say).
+    for (std::uint8_t n = 1; n <= 9; ++n) {
+        if (keys->JustPressed(static_cast<I::KeyCode>(static_cast<int>(I::KeyCode::Digit1) + n - 1))) frame.select = n;
+    }
+    frame.fireHeld = mouse->Pressed(I::MouseButton::Left);
     frame.forward = keys->Pressed(I::KeyCode::W);
     frame.back = keys->Pressed(I::KeyCode::S);
     frame.left = keys->Pressed(I::KeyCode::A);
@@ -638,11 +677,12 @@ K::SystemResult PrepareOwnInput(K::Res<N::NetWorldLink> link, K::Query<K::Read<N
 // crouch stay.
 PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules) {
     present::StepInput step = state.pending;
-    state.pending.jump = state.pending.fire = state.pending.reload = state.pending.interact = false;
+    state.pending.ClearPresses();
     if (state.stale) {
         step.forward = step.right = 0.0F;
         step.present = false;
-        step.jump = step.jumpHeld = step.fire = step.reload = step.interact = false;
+        step.jumpHeld = step.fireHeld = false;
+        step.ClearPresses();
     }
     PW::PlayerInput input;
     input.forward = step.forward;
@@ -653,6 +693,8 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules)
     input.Press(PW::kPressJump, sim::StepJumps(step.jump, step.jumpHeld, rules));
     input.Hold(PW::kHoldCrouch, step.crouch);
     input.Press(PW::kPressFire, step.fire);
+    input.Hold(PW::kHoldFire, step.fireHeld);
+    input.select = step.select;
     input.Press(PW::kPressReload, step.reload);
     input.Press(PW::kPressInteract, step.interact);
     // Readiness is not the player's input: stale controls keep it.
@@ -669,7 +711,7 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
                                K::Res<PW::GameRules> rules, K::Query<K::Write<N::PeerInput<PW::PlayerInput>>> inputs,
                                K::ResMut<SimControls> state) {
     if (link->clientPeer == 0 || !inputs.Contains(link->clientPeer)) return {};
-    const PW::PlayerInput input = StepInputOf(*state, rules->movement);
+    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement);
     // The time the player saw (net F2): the other players' timeline of the frame the controls came from (a tick and
     // its fraction in a byte), or the confirmed point before it is timed.
     N::ViewTime seen{replica->latestConfirmed.value_or(0), 0};
@@ -686,7 +728,7 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
 // the game's Systems read it).
 K::SystemResult WriteLocalInput(K::Query<K::Read<PW::Owner>, K::Write<PW::PlayerInput>> players, K::Res<PW::LocalUser> user,
                                 K::Res<PW::GameRules> rules, K::ResMut<SimControls> state) {
-    const PW::PlayerInput input = StepInputOf(*state, rules->movement);
+    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement);
     for (const K::EntityId id : players.Entities()) {
         if (players.Get<PW::Owner>(id)->userId == user->userId) *players.GetMut<PW::PlayerInput>(id) = input;
     }
@@ -854,7 +896,8 @@ PW::HeldReload ReloadOf(const HeldView* held) {
 K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<RemoteView> remote,
                                K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> players,
                                K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts, K::Query<K::Write<T::Transform>> transforms,
-                               K::Query<K::Write<R::SkinPose>> poses, K::ResMut<ClientCharacters> characters, K::Despawn despawn) {
+                               K::Query<K::Write<R::SkinPose>> poses, K::Res<ClientScreen> screen, K::Res<ClientAssets> assets,
+                               K::ResMut<ClientCharacters> characters, K::Despawn despawn) {
     if (!rules->character) return {};
     const character::CharacterRig& rig = *rules->character;
     const std::uint64_t step = sim->stepNanoseconds;
@@ -872,14 +915,15 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
                         const PW::HitRecord& hits) {
         if (owner.userId == user->userId) return;
         if (combat.life == sim::LifeState::Alive) living.insert(id);
-        sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(helds.Get<HeldView>(id)), seen, step);
+        // The weapon in its hand: its change of weapons and its clip set, as the Match poses it (none: the character's
+        // own set, no change).
+        const HeldView* held = helds.Get<HeldView>(id);
+        sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(held), seen, step, held != nullptr ? held->change : PW::HeldChange{},
+                                                         PW::HoldingOf(held != nullptr ? std::optional<std::uint32_t>(held->weapon) : std::nullopt));
         input.seconds = shownTick * static_cast<double>(step) / 1e9;
         sim::Locomotion& locomotion = characters->locomotion[id];
         sim::Advance(locomotion, input, rig.rules);
-        std::vector<GYO::Engine::Model::LocalTransform> local;
-        character::ComposeBody(rig, locomotion, sim::ResolveActions(locomotion, input, rig.rules), input.crouched,
-                               input.seconds - input.lifeSeconds, local);
-        character::ModelSpace(rig, local, modelSpace[id]);
+        character::PoseBody(rig, locomotion, input, modelSpace[id]);
         bodies[id] = &body;
     });
     // The hit shapes, from the same pose (the shapes the Match judges a shot on: port inventory PV2): the head's middle
@@ -910,8 +954,15 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         }
         const PW::PlayerBody& body = *shown->second;
         const std::vector<Math::Matrix4>& nodes = modelSpace[which.player];
-        const T::Transform t = which.mesh == kHeld ? FromSimilarity(character::WeaponToWorld(rig, nodes, body.feet, body.yaw))
-                                                   : FromSimilarity(character::BodyToWorld(rig, body.feet, body.yaw));
+        T::Transform t = FromSimilarity(character::BodyToWorld(rig, body.feet, body.yaw));
+        if (which.mesh == kHeld) {
+            // The weapon hangs from the character's socket its grip names (weapon-switch declaration 3.2 H1; the socket
+            // found with the requests). A held part is made only for a weapon with a third-person model.
+            const auto& definitions = screen->presentation->viewmodels;
+            const std::optional<std::uint32_t> socket = which.weapon < assets->heldSockets.size() ? assets->heldSockets[which.weapon] : std::nullopt;
+            if (!socket || which.weapon >= definitions.size() || !definitions[which.weapon].held) continue;
+            t = FromSimilarity(character::WeaponToWorld(rig, nodes, body.feet, body.yaw, *socket, definitions[which.weapon].held->grip));
+        }
         if (auto transform = transforms.GetMut<T::Transform>(part)) transform.Get() = t;
         if (which.mesh != kHeld) {
             if (auto pose = poses.GetMut<R::SkinPose>(part)) pose->nodes = nodes;
@@ -956,21 +1007,6 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
     return {};
 }
 
-// The first-person weapon's clip and time for the own player: the reload over its span, a shot, the draw of a new
-// life, else the idle.
-std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::AnimationInput& input) {
-    if (input.reloadStart && input.reloadEnd && input.seconds < *input.reloadEnd) {
-        const double progress = std::clamp((input.seconds - *input.reloadStart) / (*input.reloadEnd - *input.reloadStart), 0.0, 1.0);
-        return {&viewmodel.reload, static_cast<float>(progress * viewmodel.reload.Duration())};
-    }
-    if (input.shotSeconds && *input.shotSeconds >= input.lifeSeconds && input.seconds - *input.shotSeconds < viewmodel.shoot.Duration()) {
-        return {&viewmodel.shoot, static_cast<float>(input.seconds - *input.shotSeconds)};
-    }
-    if (input.seconds - input.lifeSeconds < viewmodel.draw.Duration()) {
-        return {&viewmodel.draw, static_cast<float>(input.seconds - input.lifeSeconds)};
-    }
-    return {&viewmodel.idle, static_cast<float>(input.seconds)};
-}
 
 // The first-person weapon of the weapon the own player holds (its parts; another weapon's are off the viewmodel
 // camera's layer, and all are without a weapon), its pose from the player's state (it hangs under the viewmodel
@@ -1009,7 +1045,8 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
                 projection.Get() = C::Projection{wanted};
             }
         }
-        const sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(held), sim->tick, step);
+        const sim::AnimationInput input =
+            PW::AnimationInputOf(body, combat, hits, ReloadOf(held), sim->tick, step, held->change, PW::HoldingOf(held->weapon));
         // The clip file sampled once; its values drive each model's nodes by name.
         const auto [clip, seconds] = ViewmodelClipAt(viewmodel, input);
         std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
@@ -1101,12 +1138,13 @@ K::SystemResult AddViewmodel(K::Res<ClientAssets> assets, K::Res<WA::AssetView> 
     return {};
 }
 
-// The HUD's ammunition: the held weapon's magazine (rounds / capacity) and the rounds the player carries of its
-// caliber, or that it reloads; nothing without a weapon, or for one without a magazine.
+// The HUD's ammunition: the held weapon's name (its item's id), its magazine (rounds / capacity) and the rounds the
+// player carries of its caliber, or that it reloads; nothing without a weapon, or for one without a magazine.
 std::string AmmoText(const HeldView* held) {
     if (held == nullptr || !held->magazine || !held->rounds) return {};
-    if (held->reloadEndTick != 0) return "装填中…";
-    return std::to_string(*held->rounds) + " / " + std::to_string(held->magazine->capacity) + "  予備 " + std::to_string(held->carried.value_or(0));
+    if (held->reloadEndTick != 0) return held->item + "  装填中…";
+    return held->item + "  " + std::to_string(*held->rounds) + " / " + std::to_string(held->magazine->capacity) + "  予備 " +
+           std::to_string(held->carried.value_or(0));
 }
 
 K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
@@ -1573,9 +1611,12 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
     return {};
 }
 
-// The player's words for why the connection ended.
+// The player's words for why the connection ended. A refusal of the Match's admission says the refusal it names (its
+// code: match::DecodeAdmissionRefusal); a detail without a code is said as it came.
 std::string EndText(const N::PeerDisconnected& end) {
-    const std::string detail = end.detail.empty() ? std::string() : "（" + end.detail + "）";
+    const auto refusal = end.reason == N::DisconnectReason::Refused ? match::DecodeAdmissionRefusal(end.detail) : std::nullopt;
+    const std::string said = refusal ? std::string(match::AdmissionRefusalName(*refusal)) : end.detail;
+    const std::string detail = said.empty() ? std::string() : "（" + said + "）";
     switch (end.reason) {
     case N::DisconnectReason::Refused: return "Match に断られました" + detail;
     case N::DisconnectReason::HandshakeTimeout: return "Match から応答がありません。アドレスと Match の起動を確かめてください";
@@ -1592,21 +1633,86 @@ K::SystemResult NoteSessionEnd(K::MessageReader<N::PeerDisconnected> ends, K::Re
     for (const N::PeerDisconnected* end : ends.Read()) {
         session->ended = true;
         session->reason = EndText(*end);
+        session->cause = end->reason;
+        session->detail = end->detail;
     }
     return {};
 }
 
-// Which game the screen is and where it goes back to: the Gateway's room the lobby leaves (multiplayer), the single
-// player's save.
+// Sim World, Main/Update: one HandInCarried for each new count of sends the Frame World asked (CollectClientMessages
+// sends it to the Match).
+K::SystemResult SendHandIn(K::ResMut<SimHandIn> handIn, K::MessageWriter<PW::HandInCarried> messages) {
+    const SimHandIn& now = handIn.Read();
+    if (!now.asked || now.askedSends == now.sent) return {};
+    messages.Send(*now.asked);
+    handIn->sent = now.askedSends;
+    return {};
+}
+
+// Sim World, Main/Update: one LeaveMatch for each new count of sends the Frame World asked.
+K::SystemResult SendLeave(K::ResMut<SimHandIn> handIn, K::MessageWriter<PW::LeaveMatch> messages) {
+    if (handIn.Read().leaveAsked == handIn.Read().leaveSent) return {};
+    messages.Send(PW::LeaveMatch{});
+    handIn->leaveSent = handIn.Read().leaveAsked;
+    return {};
+}
+
+// Sim World, Main/Update: the Match's newest receipt and settlement, and its answer to the leave (net delivers them in
+// PreUpdate).
+K::SystemResult NoteCarriedReplies(K::MessageReader<PW::CarriedReceived> receipts, K::MessageReader<PW::CarriedOut> settlements,
+                                   K::MessageReader<PW::LeftMatch> lefts, K::ResMut<SimHandIn> handIn) {
+    for (const PW::CarriedReceived* receipt : receipts.Read()) handIn->receipt = *receipt;
+    for (const PW::CarriedOut* out : settlements.Read()) handIn->outcome = *out;
+    if (!lefts.Read().empty() && !handIn.Read().left) handIn->left = true;
+    return {};
+}
+
+// Which game the screen is and where it goes back to: the Gateway's room the lobby leaves (multiplayer), the player's
+// save and whether the rules it plays write the game's result back (sim::ResultRules); multiplayer's hand-in: its seconds
+// (client.json's hand_in), the user it plays as, the Gateway it came through and how long the Match keeps a seat by the
+// rules it plays (sim::SeatRules: the save's entry); the leave's and the reconnection's seconds (client.json's reconnect), the
+// ResumeMatch whose attempt the game is (none: a game entered), and where the Client would have started
+// (ClientStart::afterSplash: a ResumeMatch begun at the start goes on there).
 struct GameOrigin final {
     Screen screen = Screen::MultiGame;
     std::uint64_t room = 0;
     std::string savePath;
-    std::string map;  // the screen's (ScreenChange::map): the single player's room comes back to it
+    bool writeBack = false;
+    std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
     std::optional<N::NetConnectTarget> connect;  // the screen's (ScreenChange::connect): the game again on another arena
-    std::shared_ptr<const PW::GameContent> game;  // the arenas and modes this Client has
+    std::shared_ptr<const PW::GameContent> game;  // the arenas and team rules this Client has
+    PW::HandInSeconds handIn;
+    std::uint64_t user = 0;
+    std::string gateway;
+    std::optional<double> holdSeconds;
+    PW::ReconnectSeconds reconnect;
+    std::optional<ResumeState> resume;
+    ScreenChange afterStart;
 };
 void HashValue(K::Hasher&, const GameOrigin&) {}
+
+// The single player's entry (save-loadout declaration 6.2): the list it entered with (ScreenChange::carried, the save's
+// carried list as the room read it), whether the Solo World's player made from it has been seen, whether the entries
+// it refused are in the save's stash, and why their write failed (empty: it did not).
+struct SoloEntry final {
+    std::vector<PW::CarriedItem> entered{};
+    bool seen = false;
+    bool stashed = false;
+    std::string problem{};
+};
+void HashValue(K::Hasher&, const SoloEntry&) {}
+
+// The menu's leave of a multiplayer game (disconnect-keep-seat declaration 4.11): whether it began (the save written),
+// when its first and last LeaveMatch were asked (RealTime) and how many, and why the save could not be written (the
+// player stays in the game then).
+struct LeaveState final {
+    bool started = false;
+    WT::Nanoseconds firstSent = 0;
+    WT::Nanoseconds lastSent = 0;
+    std::uint64_t sends = 0;
+    std::string problem;
+};
+void HashValue(K::Hasher&, const LeaveState&) {}
 
 // The share of the bar each step reaches, and how many frames the warm-up waits at most for draws to stop being
 // skipped (a texture or a pipeline that cannot be made would hold it for ever).
@@ -1712,8 +1818,8 @@ K::SystemResult RevealUnderCover(K::Res<GameReadiness> readiness, K::Query<K::Wr
     return {};
 }
 
-// The player's words for where the loading is.
-std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, const PW::MapLoad& map, const Screen screen) {
+// The player's words for where the loading is (resuming: an attempt of ResumeMatch).
+std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, const PW::MapLoad& map, const Screen screen, const bool resuming) {
     if (!readiness.assets) {
         if (map.stage == PW::MapStage::Reading && map.total > 0) {
             return "地図を読み込んでいます…（" + std::to_string(map.done) + "/" + std::to_string(map.total) + "）";
@@ -1722,7 +1828,7 @@ std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, c
         return "データを読み込んでいます…";
     }
     if (!readiness.warmed) return "描画の準備をしています…";
-    if (!readiness.network) return screen == Screen::MultiGame ? "対戦に接続しています…" : "準備しています…";
+    if (!readiness.network) return screen != Screen::MultiGame ? "準備しています…" : resuming ? "再接続中…" : "対戦に接続しています…";
     if (!readiness.ready) return "最初の画面を描いています…";
     if (!sim.started) return "ほかのプレイヤーを待っています…";
     return {};
@@ -1732,10 +1838,12 @@ std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, c
 // "loading") until the game is ready and the match started, then Playing (no overlay), and Paused (canvas "pause")
 // while the pointer is the player's. Entering a page puts its root on kOverlay (the HUD camera's), leaving takes it.
 
-// The overlay's document, held for the screen (each page's root finds it loaded), and the pause's title.
+// The overlay's document, held for the screen (each page's root finds it loaded), the pause's title and the words of its
+// way out (single player: the evacuation; multiplayer: the leave).
 struct OverlayDocument final {
     A::Handle<Ui::UiAsset> document;
     std::string title;
+    std::string evacuate;
 };
 void HashValue(K::Hasher&, const OverlayDocument&) {}
 
@@ -1769,7 +1877,16 @@ K::SystemResult EnterLoading(K::Res<OverlayDocument> overlay, OverlayRoots roots
 K::SystemResult EnterPaused(K::Res<OverlayDocument> overlay, OverlayRoots roots) {
     Ui::UiBindings bindings;
     bindings.Set("title", overlay->title);
+    bindings.Set("resume_label", std::string("続ける"));
+    bindings.Set("evacuate_label", overlay->evacuate);
     PutOverlay(roots, *overlay, "pause", std::move(bindings));
+    return {};
+}
+// GamePage.Enter.Leaving: the leave's confirmation (canvas "leave"; its status: why the save could not be written).
+K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<LeaveState> leave, OverlayRoots roots) {
+    Ui::UiBindings bindings;
+    bindings.Set("leave_status", leave->problem);
+    PutOverlay(roots, *overlay, "leave", std::move(bindings));
     return {};
 }
 
@@ -1782,7 +1899,7 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
     }
     auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay);
     if (!bindings) return {};
-    const std::string text = LoadingText(*readiness, *sim, *map, origin->screen);
+    const std::string text = LoadingText(*readiness, *sim, *map, origin->screen, origin->resume.has_value());
     const auto* shown = bindings->Find("loading");
     if (shown == nullptr || std::get<std::string>(*shown) != text) bindings->Set("loading", text);
     const auto* progress = bindings->Find("progress");
@@ -1810,71 +1927,416 @@ K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientC
     return {};
 }
 
-// pvp.evacuate: the game ends here. Single player: the game is settled into the save (the Solo World counted the
-// deaths), back to the menu with what was written (or why not). Multiplayer: back to the lobby (the Sim World of the
-// lobby has no target: the connection closes, and the Match writes the save when it sees the player leave).
-K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim,
-                         K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request) {
+// A write of the save that failed, in the game's log: what was being written and why it failed.
+void LogSaveFailure(const std::string_view what, const SaveFailure& failure) {
+    Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the save was not written (" + std::string(what) + "): " + SaveText(failure));
+}
+
+// A status with a note after it (an empty status: the note alone).
+std::string WithNote(std::string status, const std::string& note) {
+    if (note.empty()) return status;
+    return status.empty() ? note : status + "　" + note;
+}
+
+// Single player: once the Solo World's player is made from the list it entered with, the entries the entry refused move
+// from the save's carried list to its stash, in one write (none refused: no write). A write that fails is logged and
+// not tried again here: the settlement does it in its own write (Evacuate), and a game left otherwise says it on the
+// next screen (SoloEntry::problem).
+K::SystemResult StashRefusedEntries(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::ResMut<SoloEntry> entry) {
+    if (origin->screen != Screen::SoloGame || entry.Read().seen || sim->ownPlayer == 0) return {};
+    entry->seen = true;
+    if (sim->refused.empty()) {
+        entry->stashed = true;
+        return {};
+    }
+    const std::vector<PW::CarriedItem>& entered = entry.Read().entered;
+    const auto stashed = RewriteSave(origin->savePath, [&](PlayerSave& save) { StashRefused(save, entered, sim->refused); });
+    entry->stashed = stashed.has_value();
+    if (!stashed) {
+        LogSaveFailure("the refused entries to the stash", stashed.error());
+        entry->problem = "拒否された持ち物を倉庫に移せません: " + SaveText(stashed.error());
+    }
+    return {};
+}
+
+// ---- Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7, 17.3) and its leaving (disconnect-keep-seat
+// declaration 4.7, 4.11)
+
+// The hand-in of a multiplayer game, as the Frame World follows it: whether the first send was asked (the save's entry
+// written before it), when the first and the last were asked (RealTime), how many were asked (the Sim World sends one
+// for each), whether this connection's receipt came (no more sends), and whether the game was settled or its deaths
+// written (once).
+struct HandInState final {
+    bool sent = false;
+    WT::Nanoseconds firstSent = 0;
+    WT::Nanoseconds lastSent = 0;
+    std::uint64_t sends = 0;
+    bool answered = false;
+    bool settled = false;
+    bool deathsWritten = false;
+};
+void HashValue(K::Hasher&, const HandInState&) {}
+
+// Multiplayer: the own player's deaths in this game (world::CountDeath on its copy, as a Local World counts its
+// player's).
+struct MultiDeaths final {
+    std::uint64_t count = 0;
+    std::uint64_t respawnSeen = 0;
+};
+void HashValue(K::Hasher&, const MultiDeaths&) {}
+
+WT::Nanoseconds SecondsOf(const double seconds) { return static_cast<WT::Nanoseconds>(seconds * 1e9); }
+
+// Leaves the multiplayer game for the lobby with why (the Sim World of the lobby has no target: the connection
+// closes). The save's entry is not cleared here: a game left this way may still hold the player (the next start's
+// ResumeMatch takes it up).
+void LeaveGame(ScreenRequest& request, std::string why) { request.next = ScreenChange{.screen = Screen::Lobby, .status = std::move(why)}; }
+
+// Whether the game is an attempt of a ResumeMatch not answered yet (its connection has had no receipt): what ends its
+// connection is judged by the flow (JudgeAttemptEnd), and the flow's give-up holds.
+bool Attempting(const GameOrigin& origin, const HandInState& state) { return origin.resume.has_value() && !state.answered; }
+
+// Whether this game's entry is in the save (written before its first hand-in, or the entry an attempt joins again).
+bool EntryInSave(const GameOrigin& origin, const HandInState& state) { return state.sent || origin.resume.has_value(); }
+
+// The ResumeMatch this game is in, elapsed later (an attempt not answered: its flow goes on; else one begins with the
+// game's connection).
+ResumeState ResumeOf(const GameOrigin& origin, const HandInState& state, const WT::Nanoseconds elapsed) {
+    if (Attempting(origin, state)) {
+        ResumeState resume = *origin.resume;
+        resume.spent += elapsed;
+        return resume;
+    }
+    return ResumeState{.connect = origin.connect};
+}
+
+// The game goes to ResumeMatch (disconnect-keep-seat declaration 4.7, entrance 1): the connection timed out, or no
+// receipt came within the give-up. Its entry and deaths go along (not written: the flow writes them when the game is
+// over, or the game joined again goes on counting).
+ScreenChange ResumeChange(const GameOrigin& origin, const HandInState& state, const EntryCarried& entry, const MultiDeaths& deaths,
+                          const WT::Nanoseconds elapsed, std::string why) {
+    return ScreenChange{.screen = Screen::ResumeMatch, .status = std::move(why), .room = origin.room, .entry = entry,
+                        .deaths = deaths.count, .deathSeen = deaths.respawnSeen, .resume = ResumeOf(origin, state, elapsed)};
+}
+
+// The attempt's game is over for this Client: EndResume (the entry cleared, the leaving counted, with the deaths; noted
+// as written).
+void EndAttempt(const GameOrigin& origin, const EntryCarried& entry, const MultiDeaths& deaths, HandInState& state, ScreenRequest& request,
+                std::string why) {
+    state.deathsWritten = true;
+    request.next = EndResume(origin.savePath, entry.request, deaths.count, origin.resume->atStart, origin.afterStart, std::move(why));
+}
+
+// pvp.evacuate: the game ends here. Single player: the game is settled into the save in one write (save-loadout
+// declaration 6.2, 6.7): one more game and the deaths the Solo World counted, the carried list what the player has now
+// when the mode writes the result back (else as it was), and the refused entries stashed when that was not written yet;
+// back to the menu with what was written (or why not). Multiplayer, once the game's entry is in the save: the menu's
+// leave, confirmed on the Leaving page (LeaveByMenu); before (nothing handed in), back to the lobby at once (the Sim
+// World of the lobby has no target: the connection closes; WriteDeathsOnLeave writes the game's deaths).
+K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry,
+                         K::Res<HandInState> handIn, K::Res<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request,
+                         K::ResMut<GamePageRequest> page) {
     for (const Ui::UiAction* action : actions.Read()) {
         if (request.Read().next) continue;
         // pvp.abort (the loading screen's 中止): no game was played. Single player: back to its room, nothing settled;
-        // multiplayer: as an evacuation (the room is left).
+        // multiplayer: as an evacuation.
         if (action->action == "pvp.abort" && origin->screen == Screen::SoloGame) {
-            request->next = ScreenChange{.screen = Screen::SoloRoom, .status = "中止しました", .map = origin->map};
+            request->next = ScreenChange{.screen = Screen::SoloRoom, .status = WithNote("中止しました", entry->problem), .expedition = origin->expedition};
             continue;
         }
         if (action->action != "pvp.evacuate" && action->action != "pvp.abort") continue;
         if (origin->screen == Screen::MultiGame) {
+            if (leave->started) continue;
+            if (EntryInSave(*origin, *handIn)) {
+                page->Request(GamePage::Leaving);
+                continue;
+            }
             // The player leaves the room too (it gives no connect any more: a later game is a new room). The call
             // goes on in the lobby, which the GatewayClient is carried to.
             if (origin->room != 0) gateway->Ask("leave", LeaveRequest(origin->room, RandomHex(16)));
             request->next = ScreenChange{.screen = Screen::Lobby, .status = "撤退しました"};
             continue;
         }
-        const auto settled = SettleSolo(origin->savePath, sim->deaths);
+        const auto settled = RewriteSave(origin->savePath, [&](PlayerSave& save) {
+            if (!entry->stashed) StashRefused(save, entry->entered, sim->refused);
+            SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);
+        });
         const std::string status = settled ? "撤退しました（死亡 " + std::to_string(sim->deaths) + " 回）。記録しました"
-                                           : "撤退しました。記録できません: " + SoloSaveText(settled.error());
+                                           : "撤退しました。記録できません: " + SaveText(settled.error());
         request->next = ScreenChange{.screen = Screen::Menu, .status = status};
+    }
+    return {};
+}
+
+// The Leaving page (the game's leave confirmed: "この対戦を離れます。持ち物は全部失います") and the leave that follows
+// (disconnect-keep-seat declaration 4.11): pvp.leave_cancel goes back (to the pause, or the loading screen); pvp.leave
+// first writes the save -- the entry cleared and the leaving counted, with the game's deaths (AbandonEntry: a crash from
+// here on does not join the game again); a write that fails is said and the player stays, nothing sent -- then asks the
+// Sim World for a LeaveMatch, again every reconnect.leave_resend_seconds, until the Match's LeftMatch or
+// reconnect.leave_wait_seconds from the first: then the game is left (the lobby with a room, which is left too; the menu
+// without), the connection closing as the screen changes (its Sim World connects to nothing: net sends its last datagrams
+// at once). No other way out (the window's close, a kill) is held: they leave the entry as it is.
+K::SystemResult LeaveByMenu(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<EntryCarried> entry,
+                            K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real, K::Res<GameReadiness> readiness, K::ResMut<HandInState> handIn,
+                            K::ResMut<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request,
+                            K::ResMut<GamePageRequest> page, K::Query<K::Write<Ui::UiBindings>> roots) {
+    if (origin->screen != Screen::MultiGame || request.Read().next) return {};
+    const WT::Nanoseconds now = real->elapsed;
+    if (!leave.Read().started) {
+        for (const Ui::UiAction* action : actions.Read()) {
+            if (action->action == "pvp.leave_cancel") page->Request(readiness->ready && sim->started ? GamePage::Paused : GamePage::Loading);
+            if (action->action != "pvp.leave" || leave.Read().started) continue;
+            const auto abandoned = RewriteSave(origin->savePath, [&](PlayerSave& save) { AbandonEntry(save, entry->request, deaths->count); });
+            if (!abandoned) {
+                leave->problem = "離れられません: " + SaveText(abandoned.error());
+                if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set("leave_status", leave.Read().problem);
+                continue;
+            }
+            handIn->deathsWritten = true;
+            LeaveState& begun = leave.Get();
+            begun.started = true;
+            begun.firstSent = now;
+            begun.lastSent = now;
+            begun.sends = 1;
+        }
+        return {};
+    }
+    const LeaveState& asked = leave.Read();
+    if (sim->left || now - asked.firstSent >= SecondsOf(origin->reconnect.leaveWait)) {
+        if (origin->room != 0) gateway->Ask("leave", LeaveRequest(origin->room, RandomHex(16)));
+        request->next = ScreenChange{.screen = origin->room != 0 ? Screen::Lobby : Screen::Menu, .status = "この対戦を離れました"};
+        return {};
+    }
+    if (now - asked.lastSent >= SecondsOf(origin->reconnect.leaveResend)) {
+        leave->lastSent = now;
+        ++leave->sends;
+    }
+    return {};
+}
+
+// Frame World, multiplayer: the own player's deaths (CountDeath on the copy the picture gives).
+K::SystemResult CountOwnDeaths(K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerCombat>> players, K::Res<PW::LocalUser> user,
+                               K::Res<GameOrigin> origin, K::ResMut<MultiDeaths> deaths) {
+    if (origin->screen != Screen::MultiGame) return {};
+    players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::PlayerCombat& combat) {
+        if (owner.userId != user->userId) return;
+        std::uint64_t seen = deaths.Read().respawnSeen;
+        if (PW::CountDeath(combat, seen)) {
+            deaths->respawnSeen = seen;
+            ++deaths->count;
+        }
+    });
+    return {};
+}
+
+// Frame World, multiplayer: once connected and the content check passed (the Sim World's FollowMatchContent found
+// nothing different, the walls too), the save's entry is written (save-loadout declaration 17.3; an entry of this
+// request already there -- the same Match's game built again, or the entry an attempt joins again -- is kept, and the
+// Match must be the one it names: another is another game, over for an attempt), then the hand-in is asked of the Sim
+// World: nothing of the save is handed in before the check (a Match of other content gets nothing). Without this
+// connection's receipt it is asked again every hand_in.resend_seconds, the same request and list; none within
+// hand_in.give_up_seconds of the first: ResumeMatch (the entry stays: a failure of the network, not the player's
+// leaving). Nothing more is sent once the player leaves.
+K::SystemResult HandIn(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<EntryCarried> entry, K::Res<WT::RealTime> real,
+                       K::Res<MultiDeaths> deaths, K::Res<LeaveState> leave, K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
+    if (origin->screen != Screen::MultiGame || request.Read().next || state.Read().settled || state.Read().answered || leave->started) return {};
+    const WT::Nanoseconds now = real->elapsed;
+    if (!state.Read().sent) {
+        if (!sim->connected || !sim->mismatch.same) return {};
+        auto save = ReadSave(origin->savePath);
+        if (!save) {
+            LeaveGame(request.Get(), "対戦に入れません: " + SaveText(save.error()));
+            return {};
+        }
+        if (save->entry && save->entry->request == entry->request) {
+            const bool sameMatch = save->entry->match == sim->matchId;
+            if (!sameMatch && origin->resume) {
+                EndAttempt(*origin, *entry, *deaths, state.Get(), request.Get(), "別の対戦になっていました（記録の対戦は終わっています）");
+                return {};
+            }
+            if (!sameMatch) {
+                LeaveGame(request.Get(), "別の対戦です（記録の対戦と違います）");
+                return {};
+            }
+        } else if (origin->resume) {
+            // The entry an attempt joins again is gone from the save (another Client of this directory ended it).
+            request->next = AfterResume(origin->resume->atStart, origin->afterStart, "対戦は終わっています");
+            return {};
+        } else {
+            SaveEntry written{entry->request, sim->matchId, origin->user, EntryAddress{}, origin->holdSeconds, false};
+            if (origin->room != 0) {
+                written.where = EntryRoom{origin->room, origin->gateway};
+            } else if (origin->connect) {
+                if (const auto* address = std::get_if<GYO::Engine::OS::SocketAddress>(&origin->connect->server)) {
+                    written.where = EntryAddress{address->ToString()};
+                }
+            }
+            const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) { now.entry = written; });
+            if (!changed) {
+                LeaveGame(request.Get(), "対戦に入れません: " + SaveText(changed.error()));
+                return {};
+            }
+        }
+        HandInState& asked = state.Get();
+        asked.sent = true;
+        asked.firstSent = now;
+        asked.lastSent = now;
+        asked.sends = 1;
+        return {};
+    }
+    const HandInState& asked = state.Read();
+    if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp)) {
+        request->next = ResumeChange(*origin, asked, *entry, *deaths, now, "Match から受け取りの返事がありません");
+        return {};
+    }
+    if (now - asked.lastSent >= SecondsOf(origin->handIn.resend)) {
+        state->lastSent = now;
+        ++state->sends;
+    }
+    return {};
+}
+
+// Frame World, multiplayer: a receipt of this game's request ends the sends. The first one this game has is taken
+// into the save in one write (TakeReceipt: the carried list emptied, the refused entries to the stash, one more game,
+// the entry received); a later one changes nothing (nor one after the player left: the entry is cleared, what the save
+// carries stays). A write that fails leaves the game, the entry kept (the Match keeps the player; the next start joins
+// again and takes the receipt then).
+K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<LeaveState> leave, K::ResMut<EntryCarried> entry,
+                            K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
+    if (origin->screen != Screen::MultiGame || request.Read().next || leave->started || !sim->receipt ||
+        sim->receipt->request != entry.Read().request) {
+        return {};
+    }
+    if (!state.Read().answered) state->answered = true;
+    if (entry.Read().receipt) return {};
+    const EntryCarried& entered = entry.Read();
+    const auto written = RewriteSave(origin->savePath, [&](PlayerSave& save) { TakeReceipt(save, entered.request, entered.items, sim->receipt->refused); });
+    if (!written) {
+        LeaveGame(request.Get(), "記録を書けません: " + SaveText(written.error()));
+        return {};
+    }
+    entry->receipt = true;
+    return {};
+}
+
+// Frame World, multiplayer: the Match settled this game's request (CarriedOut): one write by the mode's
+// result.write_back (SettleMultiGame: the receipt's step first when it was not taken; the game's deaths; the entry
+// cleared), then back to the lobby.
+K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<EntryCarried> entry, K::Res<MultiDeaths> deaths,
+                            K::Res<LeaveState> leave, K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
+    if (origin->screen != Screen::MultiGame || request.Read().next || leave->started || state.Read().settled || !sim->outcome ||
+        sim->outcome->request != entry->request) {
+        return {};
+    }
+    const PW::CarriedOut& out = *sim->outcome;
+    const auto written = RewriteSave(origin->savePath, [&](PlayerSave& save) {
+        SettleMultiGame(save, entry->receipt, origin->writeBack, entry->items, out.refused, out.items, deaths->count);
+    });
+    HandInState& now = state.Get();
+    now.settled = true;
+    now.deathsWritten = written.has_value();
+    LeaveGame(request.Get(), written ? std::string("対戦が終わりました。記録しました") : "対戦が終わりました。記録できません: " + SaveText(written.error()));
+    return {};
+}
+
+// Frame World, multiplayer: an attempt of a ResumeMatch not answered by the flow's give-up (the entry's hold_seconds from
+// the flow's start; an entry without them gives up at no time): the game is over for this Client (EndResume).
+K::SystemResult GiveUpAttempt(K::Res<GameOrigin> origin, K::Res<EntryCarried> entry, K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real,
+                              K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
+    if (request.Read().next || !Attempting(*origin, state.Read())) return {};
+    const std::optional<double>& hold = origin->resume->entry.holdSeconds;
+    if (!hold || origin->resume->spent + real->elapsed < SecondsOf(*hold)) return {};
+    EndAttempt(*origin, *entry, *deaths, state.Get(), request.Get(), "待ち時間を過ぎたため、対戦に戻れませんでした");
+    return {};
+}
+
+// Frame World, multiplayer, Main/Last: a game left otherwise than by its settlement or a leave that wrote them (the
+// connection's end, a failure) writes its deaths into the record (one write, the rest as it is). A game built again
+// for the same Match is not left, nor one that goes to ResumeMatch (its deaths go along). A write that fails is logged
+// and said after the next screen's status; it is not tried again.
+K::SystemResult WriteDeathsOnLeave(K::Res<GameOrigin> origin, K::ResMut<ScreenRequest> request, K::Res<MultiDeaths> deaths,
+                                   K::ResMut<HandInState> state) {
+    const std::optional<ScreenChange>& next = request.Read().next;
+    if (origin->screen != Screen::MultiGame || !next || next->screen == Screen::MultiGame || next->screen == Screen::ResumeMatch) {
+        return {};
+    }
+    if (state.Read().settled || state.Read().deathsWritten || deaths->count == 0) return {};
+    state->deathsWritten = true;
+    const std::uint64_t count = deaths->count;
+    const auto written = RewriteSave(origin->savePath, [count](PlayerSave& save) { save.record.deaths += count; });
+    if (!written) {
+        LogSaveFailure("the game's deaths", written.error());
+        ScreenChange& change = *request->next;
+        change.status = WithNote(std::move(change.status), "死亡数を記録できません: " + SaveText(written.error()));
     }
     return {};
 }
 
 // Frame World: a map did not load (this World's picture or the Sim World's walls), the Match's content differs, or the
 // connection ended (the Sim World's picture says so): back to where the game came from with the reason, noted for the
-// program (FrameNotes). The Match plays another arena or mode this Client has (a Match reached by its address): the game
-// again on them, as a World plays one arena and one mode (big-map declaration 15.3; mode-config declaration 3.3). The same
-// arena and mode with other content (walls, rules) cannot be played: back with the reason.
-K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin, K::ResMut<FrameNotes> notes,
-                           K::ResMut<ScreenRequest> request) {
+// program (FrameNotes). The Match plays another arena or team rule this Client has (a Match reached by its address): the
+// game again on them, as a World plays one arena and one team rule (big-map declaration 15.3; map-is-map declaration
+// 2.3). The same arena and team rule with other content (walls, rules) cannot be played: back with the reason. The game
+// built again keeps its entry (save-loadout declaration 6.3 point 1: the same request and list, nothing handed in yet),
+// its deaths and the ResumeMatch it is an attempt of.
+// Multiplayer (disconnect-keep-seat declaration 4.7): a connection that timed out once the entry is in the save goes to
+// ResumeMatch (entrance 1; a Match that closed or refused it does not: back to the lobby, the entry kept). An attempt of a
+// ResumeMatch not answered yet: other content is over (EndResume); a connection's end is judged (JudgeAttemptEnd: over, or
+// ResumeMatch again); a map that did not load, ResumeMatch again.
+K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin, K::Res<EntryCarried> entry,
+                           K::Res<SoloEntry> solo, K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real, K::ResMut<HandInState> handIn,
+                           K::ResMut<FrameNotes> notes, K::ResMut<ScreenRequest> request) {
     if (request.Read().next) return {};
     const GameOrigin& from = *origin;
+    const bool attempt = Attempting(from, handIn.Read());
     const std::string& mapFailure = !map->failure.empty() ? map->failure : sim->mapLoad.failure;
     std::string reason;
     if (!mapFailure.empty()) {
         notes->map = mapFailure;
         reason = "地図を読み込めません: " + mapFailure;
+        if (attempt) {
+            request->next = ResumeChange(from, handIn.Read(), *entry, *deaths, real->elapsed, std::move(reason));
+            return {};
+        }
     } else if (const PW::ContentMismatch& mismatch = sim->mismatch; mismatch.kind != PW::MismatchKind::None) {
-        // Another mode or arena (not the same one with other content): played again when this Client has the pair.
-        const bool another = mismatch.kind == PW::MismatchKind::Mode || mismatch.kind == PW::MismatchKind::Arena;
+        // Another team rule or arena (not the same one with other content): played again when this Client has both.
+        const bool another = mismatch.kind == PW::MismatchKind::TeamRules || mismatch.kind == PW::MismatchKind::Arena;
         if (from.screen == Screen::MultiGame && from.connect && another && from.game) {
-            const auto arena = from.game->FindArena(mismatch.matchArena);
-            const auto mode = from.game->FindMode(mismatch.matchMode);
-            if (arena && mode && from.game->Plays(*mode, *arena)) {
-                request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .map = mismatch.matchArena,
-                                            .mode = mismatch.matchMode};
+            if (from.game->FindArena(mismatch.matchArena) && from.game->FindTeamRules(mismatch.matchTeamRules)) {
+                request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = mismatch.matchArena,
+                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition, .entry = *entry};
+                request->next->deaths = deaths->count;
+                request->next->deathSeen = deaths->respawnSeen;
+                if (attempt) request->next->resume = ResumeOf(from, handIn.Read(), real->elapsed);
                 return {};
             }
         }
         notes->mismatch = mismatch.reason;
         reason = MismatchText(mismatch);
+        if (attempt) {
+            EndAttempt(from, *entry, *deaths, handIn.Get(), request.Get(), std::move(reason));
+            return {};
+        }
     } else if (sim->ended) {
         notes->endReason = sim->endReason;
         reason = sim->endReason;
+        if (attempt && sim->endCause) {
+            if (JudgeAttemptEnd(*sim->endCause, sim->endDetail) == ResumeVerdict::Ended) {
+                EndAttempt(from, *entry, *deaths, handIn.Get(), request.Get(), std::move(reason));
+            } else {
+                request->next = ResumeChange(from, handIn.Read(), *entry, *deaths, real->elapsed, std::move(reason));
+            }
+            return {};
+        }
+        if (from.screen == Screen::MultiGame && EntryInSave(from, handIn.Read()) && sim->endCause == N::DisconnectReason::Timeout) {
+            request->next = ResumeChange(from, handIn.Read(), *entry, *deaths, real->elapsed, std::move(reason));
+            return {};
+        }
     } else {
         return {};
     }
     if (from.screen == Screen::SoloGame) {
-        request->next = ScreenChange{.screen = Screen::SoloRoom, .status = std::move(reason), .map = from.map};
+        request->next = ScreenChange{.screen = Screen::SoloRoom, .status = WithNote(std::move(reason), solo->problem), .expedition = from.expedition};
         return {};
     }
     // The room is not left: the player is still its member, and may come back to the Match (the room gives a new
@@ -1939,7 +2401,11 @@ std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
     if (!weapon || definition >= rules.items.size() || !rules.items[definition].weapon) return std::nullopt;
     HeldView held;
     held.weapon = *rules.items[definition].weapon;
+    held.item = rules.items[definition].id;
     if (const PW::WeaponTiming* timing = world.Get<PW::WeaponTiming>(item)) held.reloadEndTick = timing->reloadEndTick;
+    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) {
+        held.change = PW::HeldChangeOf(*active, weapon);
+    }
     if (!weapon->magazine) return held;
     held.magazine = HeldView::MagazineView{weapon->magazine->capacity, weapon->magazine->reloadSeconds};
     if (const PW::Magazine* rounds = world.Get<PW::Magazine>(item)) {
@@ -2000,10 +2466,29 @@ WorldSnapshot SnapshotOf(K::World& world) {
     }
     if (const auto* map = Find<PW::MapLoad>(world)) view.mapLoad = *map;
     if (const auto* deaths = Find<PW::LocalDeaths>(world)) view.deaths = deaths->count;
-    if (const auto* info = Find<PW::MatchInfo>(world)) view.started = info->phase == PW::MatchPhase::Playing;
+    if (view.ownPlayer != 0) view.carried = PW::CarriedOf(world, view.ownPlayer);
+    // The entries of this user's list the World's entry refused (the World keeps every user's).
+    const auto* entry = Find<PW::CarriedAtEntry>(world);
+    const auto* user = Find<PW::LocalUser>(world);
+    if (entry != nullptr && user != nullptr) {
+        for (const PW::CarriedRefusal& refusal : entry->refused) {
+            if (refusal.userId == user->userId) view.refused.push_back(refusal);
+        }
+    }
+    if (const auto* info = Find<PW::MatchInfo>(world)) {
+        view.started = info->phase == PW::MatchPhase::Playing;
+        view.matchId = info->matchId;
+    }
+    if (const auto* handIn = Find<SimHandIn>(world)) {
+        view.receipt = handIn->receipt;
+        view.outcome = handIn->outcome;
+        view.left = handIn->left;
+    }
     if (const auto* session = Find<ClientSessionEnd>(world)) {
         view.ended = session->ended;
         view.endReason = session->reason;
+        view.endCause = session->cause;
+        view.endDetail = session->detail;
     }
     return snapshot;
 }
@@ -2177,16 +2662,28 @@ void BuildSim(O::WorldSetup& setup) {
     RB::RollbackEntry(setup).SkipDuringResimulation(write);
     r.AddSystem<&WriteStepInput>(std::move(write));
     r.AddSystem<&NoteSessionEnd>(InUpdate("object_fps_pvp.NoteSessionEnd"));
+    r.Resource<SimHandIn>({.name = "object_fps_pvp.SimHandIn"});
+    r.AddSystem<&SendHandIn>(InUpdate("object_fps_pvp.SendHandIn"));
+    r.AddSystem<&SendLeave>(InUpdate("object_fps_pvp.SendLeave"));
+    r.AddSystem<&NoteCarriedReplies>(InUpdate("object_fps_pvp.NoteCarriedReplies"));
     BuildInteractionFocus(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(SimControls{});
         world.SetResource(ClientSessionEnd{});
+        world.SetResource(SimHandIn{});
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
+        const SimHandIn& now = *world.Resource<SimHandIn>();
+        if (auto asked = exchange->TakeHandIn(now.askedSends)) {
+            SimHandIn& handIn = *world.ResourceMut<SimHandIn>();
+            handIn.asked = std::move(asked->first);
+            handIn.askedSends = asked->second;
+        }
+        if (const std::uint64_t leaves = exchange->LeaveSends(); leaves != now.leaveAsked) world.ResourceMut<SimHandIn>()->leaveAsked = leaves;
         return {};
     });
     setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -2268,6 +2765,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Component<CharacterPart>({.name = "object_fps_pvp.CharacterPart"});
     r.Component<ViewmodelPart>({.name = "object_fps_pvp.ViewmodelPart"});
     r.Resource<GameOrigin>({.name = "object_fps_pvp.GameOrigin"});
+    r.Resource<SoloEntry>({.name = "object_fps_pvp.SoloEntry"});
     r.Resource<GameReadiness>({.name = "object_fps_pvp.GameReadiness"});
     r.Resource<CoverState>({.name = "object_fps_pvp.CoverState"});
     r.Resource<DrawnFrames>({.name = "object_fps_pvp.DrawnFrames"});
@@ -2276,13 +2774,19 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
 // The arena a game screen plays: the one its change names when this Client has it, else the Client's own.
 std::size_t ArenaOf(const ScreenChange& change, const ClientOptions& options) {
     GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
-    return options.content->game->FindArena(change.map).value_or(options.arena);
+    return options.content->game->FindArena(change.arena).value_or(options.arena);
 }
 
-// The mode a game screen plays: the one its change names when this Client has it, else the Client's own.
-std::size_t ModeOf(const ScreenChange& change, const ClientOptions& options) {
+// The team rule the room chose: the one its change names when this Client has it, else the Client's own. Only a World
+// of the multiplayer end reads it (GameContent::RulesOf: the single player's plays the solo team rule).
+std::size_t RoomTeamRulesOf(const ScreenChange& change, const ClientOptions& options) {
     GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
-    return options.content->game->FindMode(change.mode).value_or(options.mode);
+    return options.content->game->FindTeamRules(change.teamRules).value_or(options.teamRules);
+}
+
+// The end of the World that plays a game screen: the Solo World where it plays (SoloPlays), else the Sim World.
+PW::WorldEnd PlayingEndOf(const ScreenChange& change) noexcept {
+    return SoloPlays(change.screen) ? PW::WorldEnd::Local : PW::WorldEnd::Client;
 }
 
 void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenChange& change, const std::string& dataDirectory) {
@@ -2353,27 +2857,57 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitLoading", SM::ExitScheduleName(GamePage::Loading)));
     r.AddSystem<&EnterPaused>(onPage("object_fps_pvp.EnterPaused", SM::EnterScheduleName(GamePage::Paused)));
     r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitPaused", SM::ExitScheduleName(GamePage::Paused)));
+    r.AddSystem<&EnterLeaving>(onPage("object_fps_pvp.EnterLeaving", SM::EnterScheduleName(GamePage::Leaving)));
+    r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitLeaving", SM::ExitScheduleName(GamePage::Leaving)));
     r.AddSystem<&ShowLoading>(inPage("object_fps_pvp.ShowLoading", SM::InState<GamePage, GamePage::Loading>(), {"object_fps_pvp.TrackReadiness"}));
     r.AddSystem<&PauseOnRelease>(inPage("object_fps_pvp.PauseOnRelease", SM::InState<GamePage, GamePage::Playing>()));
     r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", SM::InState<GamePage, GamePage::Paused>()));
     r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", SM::InState<GamePage, GamePage::Paused>()));
-    r.AddSystem<&Evacuate>(InUpdate("object_fps_pvp.Evacuate"));
+    r.AddSystem<&StashRefusedEntries>(InUpdate("object_fps_pvp.StashRefusedEntries"));
+    r.AddSystem<&Evacuate>(InUpdate("object_fps_pvp.Evacuate", {"object_fps_pvp.StashRefusedEntries"}));
+    r.Resource<EntryCarried>({.name = "object_fps_pvp.EntryCarried"});
+    r.Resource<HandInState>({.name = "object_fps_pvp.HandInState"});
+    r.Resource<MultiDeaths>({.name = "object_fps_pvp.MultiDeaths"});
+    r.Resource<LeaveState>({.name = "object_fps_pvp.LeaveState"});
+    r.AddSystem<&LeaveByMenu>(InUpdate("object_fps_pvp.LeaveByMenu", {"object_fps_pvp.Evacuate", "object_fps_pvp.CountOwnDeaths"}));
+    r.AddSystem<&CountOwnDeaths>(InUpdate("object_fps_pvp.CountOwnDeaths"));
+    r.AddSystem<&GiveUpAttempt>(InUpdate("object_fps_pvp.GiveUpAttempt", {"object_fps_pvp.WriteReceipt"}));
+    r.AddSystem<&HandIn>(InUpdate("object_fps_pvp.HandIn"));
+    r.AddSystem<&WriteReceipt>(InUpdate("object_fps_pvp.WriteReceipt", {"object_fps_pvp.HandIn"}));
+    r.AddSystem<&WriteOutcome>(InUpdate("object_fps_pvp.WriteOutcome", {"object_fps_pvp.WriteReceipt", "object_fps_pvp.CountOwnDeaths"}));
+    {
+        K::SystemOptions deaths;
+        deaths.name = "object_fps_pvp.WriteDeathsOnLeave";
+        Mount(deaths, O::DefaultSchedules::frame, O::DefaultSchedules::last);
+        r.AddSystem<&WriteDeathsOnLeave>(std::move(deaths));
+    }
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
-    const std::size_t mode = ModeOf(change, options);
-    GameOrigin origin{change.screen, change.room, change.screen == Screen::SoloGame ? SoloSavePath(dataDirectory) : std::string(), change.map,
-                      change.connect, options.content->game};
+    const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options)).tables;
+    const auto* start = setup.ProductBuffer().Find<ClientStart>();
+    GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
+    GameOrigin origin{change.screen, change.room, SavePath(dataDirectory), tables.result.writeBack, change.expedition,
+                      change.connect, options.content->game, start->config.handIn, user, start->gateway.ToString(),
+                      tables.seat.holdSeconds, start->config.reconnect, change.resume, start->afterSplash};
+    SoloEntry entry{change.carried};
+    const EntryCarried multiEntry = change.entry.value_or(EntryCarried{});
     const std::size_t played = ArenaOf(change, options);
-    setup.Prepare([options, port, origin, user, played, mode](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    const std::pair<std::uint64_t, std::uint64_t> deaths{change.deaths, change.deathSeen};
+    setup.Prepare([options, port, origin, entry, multiEntry, user, played, tables, deaths](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
+        world.SetResource(entry);
+        world.SetResource(multiEntry);
+        world.SetResource(HandInState{});
+        world.SetResource(MultiDeaths{deaths.first, deaths.second});
+        world.SetResource(LeaveState{});
         world.SetResource(GameReadiness{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
         // The rules the Sim World starts with (world::BuildWorld); the arena follows the Sim World's.
         const sim::ArenaContent& arena = options.content->game->arenas[played];
-        world.SetResource(PW::GameRulesOf(*options.content->game, mode, played));
+        world.SetResource(PW::GameRulesOf(*options.content->game, tables, played));
         world.SetResource(PW::LocalUser{user});
         world.SetResource(PW::MapLoad{});
         world.SetResource(ArenaPictureLoading{.map = arena.map, .jobs = options.jobs});
@@ -2463,8 +2997,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         text(kPromptText, {0, -60, 2}, {0.0F, 0.5F});
         // The overlay's document (the pages put their roots on kOverlay, there from the start: GamePage).
         Place(world, kOverlay, T::Transform{});
+        const bool solo = origin.screen == Screen::SoloGame;
         world.SetResource(OverlayDocument{world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.game")),
-                                          origin.screen == Screen::SoloGame ? "一時停止" : "メニュー（対戦は続いています）"});
+                                          solo ? "一時停止" : "メニュー（対戦は続いています）", solo ? "撤退する" : "この対戦を離れる"});
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -2482,6 +3017,12 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // Single player's pause: the Solo World stops on the pause page (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps).
         exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);
+        // Multiplayer: the hand-in's sends asked so far (HandIn), and the leave's (LeaveByMenu), for the Sim World to send.
+        if (const HandInState& handIn = *world.Resource<HandInState>(); handIn.sends != 0) {
+            const EntryCarried& carried = *world.Resource<EntryCarried>();
+            exchange->AskHandIn(PW::HandInCarried{carried.request, carried.items}, handIn.sends);
+        }
+        if (const LeaveState& leave = *world.Resource<LeaveState>(); leave.sends != 0) exchange->AskLeave(leave.sends);
         return {};
     });
 }
@@ -2689,13 +3230,32 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     viewmodel.reloadSoundGain = static_cast<float>(data::Number(data::Member(magazine, "gain"), "gain"));
     // The third-person weapon: its definition names its model.
     if (heldId) {
-        const auto heldDocument = data::ParseDocument(files.TextOf(*heldId));
-        viewmodel.heldModel = data::String(data::Member(data::AsObject(heldDocument.Root(), *heldId), "model_asset_id"), "model_asset_id");
+        std::string error;
+        const auto held = sim::ParseHeldWeapon(files.TextOf(*heldId), error);
+        if (!held) throw std::runtime_error(*heldId + ": " + error);
+        viewmodel.held = ViewmodelDefinition::Held{held->model, held->grip.socket, character::GripMatrix(held->grip)};
     }
     return viewmodel;
 }
 
 } // namespace
+
+std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::AnimationInput& input) {
+    const auto over = [&input](const ViewmodelClip& clip, const double start, const double end) {
+        const double progress = end > start ? std::clamp((input.seconds - start) / (end - start), 0.0, 1.0) : 1.0;
+        return std::pair<const ViewmodelClip*, float>{&clip, static_cast<float>(progress * clip.Duration())};
+    };
+    if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) return over(viewmodel.hide, *input.hideStart, *input.hideEnd);
+    if (input.drawStart && input.drawEnd && input.seconds < *input.drawEnd) return over(viewmodel.draw, *input.drawStart, *input.drawEnd);
+    if (input.reloadStart && input.reloadEnd && input.seconds < *input.reloadEnd) return over(viewmodel.reload, *input.reloadStart, *input.reloadEnd);
+    if (input.shotSeconds && *input.shotSeconds >= input.lifeSeconds && input.seconds - *input.shotSeconds < viewmodel.shoot.Duration()) {
+        return {&viewmodel.shoot, static_cast<float>(input.seconds - *input.shotSeconds)};
+    }
+    if (input.seconds - input.lifeSeconds < viewmodel.draw.Duration()) {
+        return {&viewmodel.draw, static_cast<float>(input.seconds - input.lifeSeconds)};
+    }
+    return {&viewmodel.idle, static_cast<float>(input.seconds)};
+}
 
 std::optional<std::vector<GYO::Engine::Model::JointBinding>> BindViewmodelNodes(std::span<const GYO::Engine::Model::Node> source,
                                                                                const GYO::Engine::Model::ModelData& target,
@@ -2836,7 +3396,7 @@ void ConfigureClient(O::ProductSetup& setup) {
     const ClientStart* start = setup.Options<ClientStart>();
     const ClientStart first = start != nullptr ? *start : ClientStart{};
     setup.Buffer().Create<ClientStart>(first);
-    setup.Buffer().Create<ScreenDirector>(first.first);
+    setup.Buffer().Create<ScreenDirector>(EnterGame(first.first, Screen::Menu, first.dataDirectory));
     const auto* registry = setup.Buffer().Find<A::AssetLoaderRegistry>();
     if (registry == nullptr) {
         setup.Report("NoAssetStore", "the asset store is not there (world_asset is not carried)");
@@ -2866,7 +3426,7 @@ void ConfigureClient(O::ProductSetup& setup) {
 O::WorldDescription ClientSimWorld(ClientOptions options) {
     // The description's units and options only: its build is replaced below (the content may not be loaded yet, and
     // the build reads it when the screen plays).
-    O::WorldDescription world = PW::ClientWorld({.content = options.content->game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
+    O::WorldDescription world = PW::ClientWorld({.content = options.content->game, .arena = options.arena, .localUser = options.userId});
     world.name = "Sim";
     // The game only in the screen that plays it; elsewhere the World is its units alone, without a target (no
     // connection: net-connect-target). The player is the connection's user (the Gateway's user id).
@@ -2879,7 +3439,7 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
             RB::RollbackEntry(setup).StepSchedule();
             return;
         }
-        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
+        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .teamRules = RoomTeamRulesOf(screen, options),
                                .localUser = LocalUserOf(screen, options), .jobs = options.jobs},
                        PW::WorldEnd::Client);
         BuildSim(setup);
@@ -2895,7 +3455,7 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
 
 O::WorldDescription ClientSoloWorld(ClientOptions options) {
     // As ClientSimWorld: the description's units and options; the build is replaced below.
-    O::WorldDescription world = PW::LocalWorld({.content = options.content->game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
+    O::WorldDescription world = PW::LocalWorld({.content = options.content->game, .arena = options.arena, .localUser = options.userId});
     world.name = "Solo";
     // The game only in the single player's game screen; its player at a spawn picked at random for each game.
     world.build = [options](O::WorldSetup& setup) {
@@ -2904,8 +3464,9 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
         const ScreenChange& screen = director->Current();
         if (!SoloPlays(screen.screen)) return;
         std::random_device device;
-        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
-                               .localUser = options.userId, .spawn = device(), .jobs = options.jobs},
+        // Its player enters with the save's carried list (the room read it: ScreenChange::carried).
+        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .localUser = options.userId,
+                               .spawn = device(), .jobs = options.jobs, .carried = {{options.userId, screen.carried}}},
                        PW::WorldEnd::Local);
         BuildSolo(setup);
     };
@@ -2932,28 +3493,27 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         const auto* start = setup.ProductBuffer().Find<ClientStart>();
         GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
         const std::string& directory = start->dataDirectory;
-        // The modes a room offers (the installed modes), each with the installed arenas it plays, by id. Not in the
-        // start screen: the content is loaded there.
-        const auto modes = [&options] {
+        // What a room can be made with: the installed team rules and expeditions (each with its first leg's arena). Not
+        // in the start screen: the content is loaded there.
+        const auto choices = [&options] {
             const world::GameContent& game = *options.content->game;
-            std::vector<ModeChoice> list;
-            for (std::size_t mode = 0; mode < game.modes.size(); ++mode) {
-                ModeChoice choice{game.modes[mode].id, game.modes[mode].name, {}};
-                for (std::size_t arena = 0; arena < game.arenas.size(); ++arena) {
-                    if (game.Plays(mode, arena)) choice.maps.push_back(game.arenas[arena].id);
-                }
-                list.push_back(std::move(choice));
+            RoomChoices made;
+            for (const world::TeamRulesContent& installed : game.rules.teamRules) made.teamRules.push_back(TeamRulesChoice{installed.id, installed.name});
+            for (const world::ExpeditionContent& expedition : game.expeditions) {
+                made.expeditions.push_back(ExpeditionChoice{expedition.id, expedition.name, game.arenas[expedition.legs.front().arena].id});
             }
-            return list;
+            made.soloTeamRules = game.rules.solo;
+            return made;
         };
         switch (screen.screen) {
         case Screen::Menu: BuildMenu(setup, screen); break;
         case Screen::Splash: BuildSplash(setup, options.content, start->afterSplash, options.jobs); break;
-        case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, modes()); break;
-        case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, modes()}); break;
-        case Screen::Room: BuildRoom(setup, screen, GatewayContext{directory, start->gateway, modes()}); break;
+        case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, choices()); break;
+        case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, choices()}); break;
+        case Screen::Room: BuildRoom(setup, screen, GatewayContext{directory, start->gateway, choices()}); break;
         case Screen::SoloGame:
         case Screen::MultiGame: BuildGame(setup, options, screen, directory); break;
+        case Screen::ResumeMatch: BuildResume(setup, screen, directory); break;
         }
     };
     return world;

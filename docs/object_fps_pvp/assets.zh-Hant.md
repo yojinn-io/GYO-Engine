@@ -1,6 +1,6 @@
 # PvP 素材標準（object_fps_pvp）
 
-更新：2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
+更新：2026-12-03（第 2 節的規則三層 `rules/`、`plays/`、`team_rules/`，第 3 節的「模式」改掉：`v8-arch-gyo2-map-is-map`）；2026-11-30（第 2、3 節加武器規則表、物品定義表與 `rules/death_rules.json`：`v8-arch-gyo2-inventory-i1`）；2026-11-30（第 3 節加遊戲的 shader 一列：`v8-arch-gyo2-asset-processing`）；2026-11-28（第 2、3 節與第 3.1 節：`v8-arch-gyo2-weapon-model-apply`）。Owner：`object_fps_pvp`。決定與批次見 [asset-layout 計畫](plans/v8/asset-layout.md)。
 
 本文件規定 `assets/object_fps_pvp/` 底下的檔案放哪裡、怎麼命名、怎麼記錄來源。檢查寫在 `tests/object_fps_pvp/test_asset_catalog.py`（CTest `object_fps_pvp.asset_catalog`）。
 
@@ -24,10 +24,11 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 3：身體、裝備欄、health）、presentation.json、hitbox.json、
-│   │                                       animations.animset.json
+│   ├── player/                             character.json（version 4：身體、移動能力、裝備欄、health；3.2 節）、presentation.json（含掛點
+│   │                                       sockets：掛點名→骨名）、hitbox.json、animations.animset.json（version 2：
+│   │                                       角色自己的組，role → 片段或片段陣列；不寫 shoot、reload）
 │   │   ├── models/                         Player_V20.fbx
-│   │   ├── animations/                     只有這個角色用的片段（有才建）
+│   │   ├── animations/                     只有這個角色用的片段：boxing_guard.fbx（空手的拳擊架式，衍生自 UAL1）
 │   │   ├── textures/
 │   │   └── arms/                           第一人稱的手臂
 │   │       ├── models/                     完整骨架＋手臂網格，無片段
@@ -36,13 +37,15 @@ assets/object_fps_pvp/
 │   └── hairstyles/<name>/                  配件
 ├── weapons/
 │   └── weapons.json                        武器規則表：列出每把的 weapon.json（路徑相對 weapons/，依路徑載入）
-├── weapons/<weapon>/
-│   ├── weapon.json                         這把的規則（rules；有彈匣的另有 rules.magazine）與兩個視角的定義檔路徑
+├── weapons/<weapon>/                       現有 nailer_v2、patchwood_ak
+│   ├── weapon.json                         這把的規則（rules，含收槍、拔槍秒數與 automatic；有彈匣的另有 rules.magazine）；
+│   │                                       選填的 third_person：拿這把時第三人稱換掉的 role 與開槍的跨度
+│   │                                       與兩個視角的定義檔路徑
 │   ├── viewmodel/                          <weapon>_viewmodel.json、viewmodel.animset.json／anim_events／event_sounds
-│   │   ├── models/                         完整骨架＋槍的網格
+│   │   ├── models/                         完整骨架＋槍的網格；剛體的槍沒有骨架與 skin，零件掛在節點上（patchwood_ak）
 │   │   ├── animations/                     完整骨架＋這把槍的片段（含拔槍、收槍），無網格；一個片段一個檔
 │   │   └── textures/
-│   └── world/                              character.json
+│   └── world/                              character.json（version 1：model_asset_id、握法 grip：掛在角色的哪個掛點、平移、旋轉、縮放）
 │       ├── models/, textures/
 │       └── animations/                     這把槍專屬的第三人稱持槍片段（有才建）
 ├── animations/<library>/                   好幾個對象共用的片段（clip 來源模型）
@@ -53,7 +56,11 @@ assets/object_fps_pvp/
 ├── items/
 │   ├── items.json                          物品定義表：列出每件的 item.json（路徑相對 items/，依路徑載入）
 │   └── <item>/item.json                    一件物品的定義：id、能放的格、武器、堆疊、彈種
-├── rules/<topic>.json                      Match 規則資料（movement_rules.json、damage_rules.json、death_rules.json，依路徑載入）
+├── rules/                                  共通規則：rules.json（種類→檔案）與各種類的表 <topic>.json（movement_rules.json：世界的重力與 hold_jump、
+│                                           damage_rules.json、death_rules.json、interaction_rules.json、ground_item_rules.json）
+├── plays/                                  端的規則：solo.json、multi.json（種類→檔案；端不是選的，World 的端決定）
+├── team_rules/                             隊伍規則：team_rules.json 列出每個的檔（survival.json：id、name、solo、rules）；
+│                                           房間選的就是它；一個規則種類只在一層（共通、端、隊伍規則）
 ├── maps/                                   地圖一組平放：arenas.json、pvp_<name>.json，以及 arena 以相鄰檔名
 │                                           引用的烘焙地圖 pvp_<name>.voxel_mesh.json（gyo.voxel_mesh）
 └── textures/<group>/                       兩個以上對象共用時才建（目前沒有）
@@ -65,7 +72,7 @@ assets/object_fps_pvp/
 |---|---|---|
 | Manifest | 根目錄，固定 | `content.json`、`asset_catalog.json` |
 | 定義（character、presentation、viewmodel、hitbox） | 對象資料夾 | 檔名就是 schema 名：`character.json`、`presentation.json`、`viewmodel.json`、`hitbox.json` |
-| 武器規則、物品定義 | `weapons/<weapon>/weapon.json`、`items/<item>/item.json`；兩張表 `weapons/weapons.json`、`items/items.json` 列出它們（遊戲內容，所有模式共用，模式不列） | 檔名就是 schema 名：`weapon.json`、`item.json` |
+| 武器規則、物品定義 | `weapons/<weapon>/weapon.json`、`items/<item>/item.json`；兩張表 `weapons/weapons.json`、`items/items.json` 列出它們（遊戲內容，所有規則共用，規則檔不列） | 檔名就是 schema 名：`weapon.json`、`item.json` |
 | animset、anim_events、event_sounds | 被它驅動的對象資料夾 | `<set>.animset.json`、`<set>.anim_events.json`、`<set>.event_sounds.json`（v8-product-event-sounds-migrate） |
 | 3D 模型 | `<對象>/models/`（骨架＋網格，匯出時關「Baked Animation」） | 交付檔名，大小寫不改 |
 | 片段（一個對象用） | `<對象>/animations/`（骨架＋片段、無網格） | 交付檔名；第一人稱是 `<Weapon>_FPS_<Role>.fbx`，`Role` 和 animset 的鍵一致 |
@@ -104,13 +111,43 @@ assets/object_fps_pvp/
 
 同一套規則往下長：第一層依對象分，對象裡依種類分。
 
-1. **敵人放 `characters/`，不另開 `enemies/`**：怪物和玩家要的是同一組東西（模型、骨架、片段、hitbox）。「是不是敵人」由模式配置決定，不是素材的屬性。資料夾名照「它是什麼」取，不照「它扮演什麼角色」取。
+1. **敵人放 `characters/`，不另開 `enemies/`**：怪物和玩家要的是同一組東西（模型、骨架、片段、hitbox）。「是不是敵人」由遊戲的資料（規則、地圖）決定，不是素材的屬性。資料夾名照「它是什麼」取，不照「它扮演什麼角色」取。
 2. **共用的放上層，專屬的放對象裡**：片段只有一個對象用就放 `<對象>/animations/`，第二個對象也要用時才搬到 `animations/<library>/`；貼圖同一條規則（第二個對象要用時才建 `textures/<group>/`）。同一把武器的兩個視角（`viewmodel/`、`world/`）共用的貼圖，放 `weapons/<weapon>/textures/`，只放一份。
 3. **敵人拿槍用武器的 `world/`**：和別人看玩家拿槍是同一份；敵人不需要 `viewmodel/`。怪物的爪子、酸液是怪物模型的一部分，不放 `weapons/`。
 4. **每把槍的第三人稱持槍片段放武器的 `world/animations/`**：誰拿這把槍誰就用。片段直接取自共用動畫庫時，留在 `animations/<library>/`，不複製。
 5. **武器的動作跟著武器**：第一人稱的片段（含拔槍 `Draw`、收槍 `Hide`）放 `weapons/<weapon>/viewmodel/animations/`；換槍＝舊武器的 `Hide` 接新武器的 `Draw`，不另做片段。手臂的模型檔只有骨架與網格；空手的片段（手上沒有武器時）放 `characters/player/arms/animations/`，有需求時才建。播放時取樣片段檔一次，照骨頭名字（`BindByName`）把姿勢複製給槍與手臂。
 6. **貼圖由模型檔引用**：模型的材質以相對路徑（`../textures/X.png`）引用貼圖，Client 照這個引用畫（catalog 的模型列不關 `textures`）。所以搬貼圖時要一起重新匯出模型；不另寫材質對應表。材質有貼圖時，Client 不用 FBX 裡的底色（顏色用白色）：Blender 在貼圖接到 Base Color 時，仍把那個插槽自己的值寫進 FBX，畫的時候不用它。
 7. **FBX 的匯出標準**（使用者 2026-11-29）：所有 FBX 用同一份匯出設定：`UnitScaleFactor` 100（1 單位＝1 公尺），Armature 與根物件的縮放是 1。同一個物件的模型檔與片段檔一定要用同一份設定，同名節點的縮放才會相同（片段是照名字複製局部值）。網格節點自己的縮放不限：蒙皮網格由骨頭擺放。第一人稱的讀檔會檢查對上骨的節點 rest 縮放相同（相對誤差 1e-4 以內），不合就讀檔失敗、印出節點名。
+
+### 3.2 角色的移動能力（`character.json` 的 `movement`）
+
+「走多快、跳多高」這一類分兩邊（[移動屬性分兩邊宣告](../architecture/target/v2/movement-split-declaration.zh-Hant.md)）：角色能做什麼寫在角色資料，世界對所有身體的限制寫在共通規則 `rules/movement_rules.json`（version 4：`gravity`、`hold_jump`）。一局實際的值由兩邊合算。
+
+```json
+"movement": {"movement_speed": 3, "crouch_speed_scale": 0.5, "jump_speed": 4.64758, "sprint_speed_scale": 1}
+```
+
+| 值 | 意思 | 預設（出貨的值） | 範圍 |
+|---|---|---|---|
+| `movement_speed` | 走路的速度（公尺／秒） | 3 | 有限正數 |
+| `crouch_speed_scale` | 蹲下時是走速的幾倍 | 0.5 | (0, 1] |
+| `jump_speed` | 起跳的向上速度（公尺／秒）：腿力。跳多高由世界的重力決定 | 4.64758 | 有限正數 |
+| `sprint_speed_scale` | 衝刺時是走速的幾倍。**還沒有衝刺，現在沒有作用** | 1 | (0, 3] |
+
+`movement` 和每個值都可以不寫，不寫就用預設；不認得的成員是讀檔錯誤（例：舊的 `jump_height`）。
+
+**跳多高的換算**：`跳多高 = jump_speed² ÷ (2 × 重力)`，反過來 `jump_speed = √(2 × 重力 × 跳多高)`。同一個角色到重力一半的地方，跳到兩倍高。出貨的重力 18 下：
+
+| 想跳多高 | `jump_speed` |
+|---|---|
+| 0.4 m | 3.79473 |
+| 0.5 m | 4.24264 |
+| 0.6 m（出貨） | 4.64758 |
+| 0.8 m | 5.36656 |
+| 1.0 m | 6 |
+| 1.2 m | 6.57267 |
+
+JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在資料檔。
 
 ## 4. 命名
 

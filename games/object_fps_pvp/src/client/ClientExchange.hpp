@@ -5,8 +5,10 @@
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
+#include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -18,6 +20,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -42,10 +45,13 @@ struct HeldView final {
         friend bool operator==(const MagazineView&, const MagazineView&) = default;
     };
     std::uint32_t weapon = 0;
+    std::string item;  // its item definition's id (the HUD names the weapon by it)
     std::optional<MagazineView> magazine;
     std::optional<std::uint32_t> rounds;
     std::optional<std::uint32_t> carried;
     std::uint64_t reloadEndTick = 0;
+    // The change of weapons under way (everyone's is seen: ActiveItem is public).
+    PW::HeldChange change;
     friend bool operator==(const HeldView&, const HeldView&) = default;
 };
 
@@ -60,8 +66,8 @@ struct PlayerSnapshot final {
     std::optional<PW::ShotRecord> shot;
     std::optional<PW::PlayerName> name;
 };
-// A door of the scene as the Sim World has it (interact-door declaration section 8: one vector per gameplay set of
-// the scene's objects, each element the id and what the set replicates, by ascending id).
+// A door of the scene as the Sim World has it (interact-door declaration section 8: one vector per scene kind of the
+// scene's objects, each element the id and what the kind replicates, by ascending id).
 struct DoorSnapshot final {
     K::EntityId id = 0;
     PW::DoorShape shape;
@@ -133,22 +139,38 @@ public:
         const std::lock_guard<std::mutex> lock(controlsLock_);
         if (!haveControls_) return std::nullopt;
         Sent taken{controls_, viewTick_};
-        controls_.jump = controls_.fire = controls_.reload = controls_.interact = false;
+        controls_.ClearPresses();
         haveControls_ = false;
         return taken;
     }
     // The newest held keys and view; the presses of either add up.
     static void Merge(present::StepInput& into, const present::StepInput& newer) {
-        const bool jump = into.jump || newer.jump;
-        const bool fire = into.fire || newer.fire;
-        const bool reload = into.reload || newer.reload;
-        const bool interact = into.interact || newer.interact;
-        into = newer;
-        into.jump = jump;
-        into.fire = fire;
-        into.reload = reload;
-        into.interact = interact;
+        present::StepInput merged = newer;
+        merged.ClearPresses();
+        merged.AddPresses(into);
+        merged.AddPresses(newer);
+        into = merged;
     }
+
+    // The hand-in the Frame World asks the Sim World to send (save-loadout declaration 6.3: the save is the Frame
+    // World's, the messages the Sim World's): the message and how many sends were asked so far (the Frame World's out
+    // sets them; the Sim World's in takes them when the count is newer than taken, and sends once for it).
+    void AskHandIn(world::HandInCarried message, const std::uint64_t sends) {
+        const std::lock_guard<std::mutex> lock(handInLock_);
+        if (sends == handInSends_) return;
+        handIn_ = std::move(message);
+        handInSends_ = sends;
+    }
+    [[nodiscard]] std::optional<std::pair<world::HandInCarried, std::uint64_t>> TakeHandIn(const std::uint64_t taken) {
+        const std::lock_guard<std::mutex> lock(handInLock_);
+        if (handInSends_ == taken) return std::nullopt;
+        return std::pair{handIn_, handInSends_};
+    }
+
+    // The leave the Frame World asks the Sim World to send (disconnect-keep-seat declaration 4.11: the save is written
+    // first, the LeaveMatch the Sim World's): how many sends were asked so far, as the hand-in's.
+    void AskLeave(const std::uint64_t sends) noexcept { leaveSends_.store(sends, std::memory_order_relaxed); }
+    [[nodiscard]] std::uint64_t LeaveSends() const noexcept { return leaveSends_.load(std::memory_order_relaxed); }
 
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).
     void SetPaused(const bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
@@ -161,11 +183,17 @@ public:
             const std::lock_guard<std::mutex> lock(snapshotLock_);
             snapshot_.reset();
         }
-        const std::lock_guard<std::mutex> lock(controlsLock_);
-        controls_ = {};
-        viewTick_.reset();
-        haveControls_ = false;
-        paused_.store(false, std::memory_order_relaxed);
+        {
+            const std::lock_guard<std::mutex> lock(controlsLock_);
+            controls_ = {};
+            viewTick_.reset();
+            haveControls_ = false;
+            paused_.store(false, std::memory_order_relaxed);
+        }
+        leaveSends_.store(0, std::memory_order_relaxed);
+        const std::lock_guard<std::mutex> lock(handInLock_);
+        handIn_ = {};
+        handInSends_ = 0;
     }
 
 private:
@@ -177,6 +205,10 @@ private:
     std::optional<double> viewTick_;
     bool haveControls_ = false;
     std::atomic<bool> paused_{false};
+    std::mutex handInLock_;
+    world::HandInCarried handIn_;
+    std::uint64_t handInSends_ = 0;
+    std::atomic<std::uint64_t> leaveSends_{0};
 };
 
 } // namespace object_fps_pvp::client
