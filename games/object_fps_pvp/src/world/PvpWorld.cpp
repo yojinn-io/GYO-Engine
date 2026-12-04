@@ -2212,7 +2212,7 @@ O::WorldDescription LocalWorld(WorldOptions options) {
 }
 
 HeldChange HeldChangeOf(const ActiveItem& active, const std::optional<sim::WeaponRules>& inHand) {
-    return HeldChange{active.target, active.Changing(), active.since, inHand ? inHand->hideSeconds : 0.0, active.readyTick,
+    return HeldChange{active.Changing(), active.since, inHand ? inHand->hideSeconds : 0.0, active.readyTick,
                       inHand ? inHand->drawSeconds : 0.0};
 }
 

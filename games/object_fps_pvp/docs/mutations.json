@@ -4214,8 +4214,8 @@
     "interact-door-declaration 8"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/present/Controls.hpp",
-   "find": "        jump = fire = reload = interact = false;",
-   "replace": "        jump = fire = reload = false;",
+   "find": "        jump = fire = reload = interact = holster = false;",
+   "replace": "        jump = fire = reload = holster = false;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: E reaches*",
    "expect": "pvp-interact-key-sent"
@@ -9961,37 +9961,11 @@
     "unarmed-punch-declaration 13.4 (K3′)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    return HeldChange{active.target, active.Changing(),",
-   "replace": "    return HeldChange{active.target, false,",
+   "find": "    return HeldChange{active.Changing(),",
+   "replace": "    return HeldChange{false,",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the holster puts*",
    "expect": "ws\\-holster\\-changing"
-  },
-  {
-   "id": "pvp-k3-anim-target",
-   "what": "the clips read a change from target not 0 (the holster to slot 0 not put away)",
-   "guards": [
-    "unarmed-punch-declaration 13.4 (K3′)"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (change.changing) {\n        input.hideStart",
-   "replace": "    if (change.target != 0) {\n        input.hideStart",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the holster puts*",
-   "expect": "ws\\-holster\\-changing"
-  },
-  {
-   "id": "pvp-k3-sound-target",
-   "what": "the change sounds read target not 0 (the holster not heard)",
-   "guards": [
-    "unarmed-punch-declaration 13.4 (K3′)"
-   ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "held->change.changing, held->change.readyTick}",
-   "replace": "held->change.target != 0, held->change.readyTick}",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: F held to its seconds*",
-   "expect": "ws\\-client\\-holster\\-sound"
   },
   {
    "id": "pvp-holster-ignored",
@@ -10174,6 +10148,45 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP sound settings parse*",
    "expect": "a shot cue with a clip"
+  },
+  {
+   "id": "pvp-pickup-changing-replaced",
+   "what": "a weapon picked up while changing from the default weapon ends the change and is held",
+   "guards": [
+    "unarmed-punch-declaration 13.1 (K3′)"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "holding && holding.Read().slot == 0 && !holding.Read().Changing()) {",
+   "replace": "holding && holding.Read().slot == 0) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a weapon picked up while changing*",
+   "expect": "ws\\-pickup\\-changing"
+  },
+  {
+   "id": "pvp-shot-gain-unbounded",
+   "what": "a shot sound's gain on its cue's gains is not held to 4 (16 at most: past the mixer's gains)",
+   "guards": [
+    "unarmed-punch-declaration 4.8 (revision 18)"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    return {Math::Min(4.0F, gains.left * gain), Math::Min(4.0F, gains.right * gain)};",
+   "replace": "    return {gains.left * gain, gains.right * gain};",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound gains*",
+   "expect": "sound\\-scaled\\-at\\-most"
+  },
+  {
+   "id": "pvp-cue-empty-clip-accepted",
+   "what": "a cue with an empty clip is read (the cues every clip-carrying check skips)",
+   "guards": [
+    "unarmed-punch-declaration 4.8 (revision 18)"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "            if (settings.cues[i].clip.empty()) throw std::runtime_error(\"a cue names its clip\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings parse*",
+   "expect": "a cue with an empty clip"
   }
  ]
 }

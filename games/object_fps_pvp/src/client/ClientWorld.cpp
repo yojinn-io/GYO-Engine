@@ -663,7 +663,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     }
     frame.fireHeld = mouse->Pressed(I::MouseButton::Left);
     // F held: the holster (unarmed-punch declaration 4.9.1; a short press means nothing).
-    frame.holster = keys->Pressed(I::KeyCode::F);
+    frame.holsterHeld = keys->Pressed(I::KeyCode::F);
     frame.forward = keys->Pressed(I::KeyCode::W);
     frame.back = keys->Pressed(I::KeyCode::S);
     frame.left = keys->Pressed(I::KeyCode::A);
@@ -1352,7 +1352,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         const present::EventSound& shot = *viewmodels[held->weapon].shotSound;
         const auto gains = mine ? std::optional{present::CentredGains(volume(present::SoundCue::LocalShot))}
                                 : heardGains(present::SoundCue::RemoteShot, middle(body));
-        if (gains) send(shot.clip, {gains->left * shot.gain, gains->right * shot.gain}, shot.group);
+        if (gains) send(shot.clip, present::Scaled(*gains, shot.gain), shot.group);
     };
     // A door is heard from its leaf (its own leaf does not stand between: the cue is inside it).
     for (const auto& [cue, leaf] : placedCues) heardAt(cue, leaf);
@@ -3325,15 +3325,22 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
         const std::string soundsText = files.TextOf(soundsId);
         const auto soundsDocument = data::ParseDocument(soundsText);
         const auto soundEvents = data::AsObject(data::Member(data::AsObject(soundsDocument.Root(), soundsId), "events"), "events");
-        const auto eventSound = [&](const char* event) {
+        // Sound settings with no groups at all sound none of the weapon's event sounds: each is left out, said once.
+        // Groups named, but not the event's: refused.
+        const auto eventSound = [&](const char* event) -> std::optional<present::EventSound> {
+            if (sound.groups.empty()) {
+                GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Warning, GYO_GAME_ID,
+                                       soundsId + ": the sound settings have no groups: its '" + event + "' sound is not sounded");
+                return std::nullopt;
+            }
             std::string soundError;
             auto parsed = present::ParseEventSound(soundsText, event, sound, soundError);
             if (!parsed) throw std::runtime_error(soundsId + ": " + soundError);
-            return std::move(*parsed);
+            return parsed;
         };
         if (magazineIn && data::HasMember(soundEvents, "magazine_in")) {
             viewmodel.magazineInSeconds = *magazineIn;
-            viewmodel.reloadSound = eventSound("magazine_in");
+            if (auto reload = eventSound("magazine_in")) viewmodel.reloadSound = std::move(*reload);
         }
         if (data::HasMember(soundEvents, "shoot")) viewmodel.shotSound = eventSound("shoot");
     }

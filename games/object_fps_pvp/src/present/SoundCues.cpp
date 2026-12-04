@@ -124,6 +124,10 @@ std::optional<EventSound> ParseEventSound(const std::string& text, const std::st
 
 StereoGains CentredGains(const float volume) noexcept { return {volume, volume}; }
 
+StereoGains Scaled(const StereoGains gains, const float gain) noexcept {
+    return {Math::Min(4.0F, gains.left * gain), Math::Min(4.0F, gains.right * gain)};
+}
+
 std::optional<std::size_t> FindGroup(const SoundSettings& settings, const std::string_view name) noexcept {
     for (std::size_t i = 0; i < settings.groups.size(); ++i) {
         if (settings.groups[i].name == name) return i;

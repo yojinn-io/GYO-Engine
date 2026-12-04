@@ -209,7 +209,7 @@ Controls Captured(const ControlsSettings& settings) {
 ControlsFrame At(const double seconds, const bool holster) {
     ControlsFrame frame = Focused();
     frame.seconds = seconds;
-    frame.holster = holster;
+    frame.holsterHeld = holster;
     return frame;
 }
 } // namespace

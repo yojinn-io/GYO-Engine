@@ -45,7 +45,7 @@ struct ControlsFrame final {
     bool crouch = false;
     bool jumpHeld = false;
     bool fireHeld = false;
-    bool holster = false;  // the holster key
+    bool holsterHeld = false;  // the holster key
     // The mouse's motion this frame, in counts (input's AccumulatedMouseMotion; only used while captured).
     GYO::Engine::Math::Vec2 motion{};
 };

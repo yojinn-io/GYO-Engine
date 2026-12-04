@@ -431,11 +431,15 @@ TEST_CASE("world: a select of the slot in hand, an empty slot, a slot of no weap
     CHECK_MESSAGE(match.StackIn(none, 3) == std::optional<std::uint32_t>{60}, "[ws-empty-hand] no rounds taken");
 }
 
+namespace {
+
 // The default weapon's rules (the fists, GameRules::defaultWeapon).
 sim::WeaponRules DefaultRules() {
     const PW::GameContent& content = *ShippedContent();
     return content.weapons.at(content.defaultWeapon).rules;
 }
+
+} // namespace
 
 TEST_CASE("world: the holster puts the weapon in hand away, then takes the default weapon out; no shot meanwhile, then it punches") {
     // One weapon and two (P5): the rules read the slot in hand, not how many weapons there are.
@@ -690,7 +694,6 @@ TEST_CASE("world: the other Client poses a player changing weapons on the Match'
     session.Frames(static_cast<int>(began + hide / 2 - TickOf(match)), {Input(yaw)});
     const HeldPose hiding = same("putting away");
     CHECK_MESSAGE(hiding.holding == 1U, "[tp-ends-same] the Nailer's set while it is put away");
-    CHECK(hiding.change.target == 2U);
     CHECK(hiding.change.changing);
     session.Frames(static_cast<int>(began + hide + draw / 2 - TickOf(match)), {Input(yaw)});
     const HeldPose drawing = same("taking out");

@@ -8,16 +8,23 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 
 namespace object_fps_pvp::present {
+
+namespace {
+
+constexpr std::int64_t kControlsVersion = 1;
+
+} // namespace
 
 std::optional<ControlsSettings> ParseControlsSettings(const std::string& text, std::string& error) {
     error.clear();
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the controls");
-        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != kControlsVersion) throw std::runtime_error("unsupported version");
         ControlsSettings settings;
         settings.holsterHoldSeconds = data::Number(data::Member(json, "holster_hold_seconds"), "holster_hold_seconds");
         if (!std::isfinite(settings.holsterHoldSeconds) || settings.holsterHoldSeconds <= 0)
@@ -43,7 +50,7 @@ void Controls::Release() noexcept {
 void Controls::Apply(const ControlsFrame& frame) noexcept {
     // The holster key's hold is followed whether or not the game has the pointer: a hold makes one press at most.
     bool holster = false;
-    if (!frame.holster) {
+    if (!frame.holsterHeld) {
         holsterSince_.reset();
         holsterPressed_ = false;
     } else {

@@ -871,7 +871,7 @@ TEST_CASE("world: a respawn fills every magazine and takes nothing from the stac
     REQUIRE(nailer != 0);
     match.World().GetMut<PW::WeaponTiming>(nailer)->nextShotTick = 1'000'000;
     match.World().GetMut<PW::WeaponTiming>(a)->nextShotTick = 1'000'000;  // its default weapon's
-    match.World().GetMut<PW::ActiveItem>(a)->slot = 0;
+    *match.World().GetMut<PW::ActiveItem>(a) = PW::ActiveItem::Holding(0);
     {
         PW::PlayerCombat& combat = *match.World().GetMut<PW::PlayerCombat>(a);
         combat.hp = 0;

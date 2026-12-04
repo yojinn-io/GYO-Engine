@@ -806,6 +806,22 @@ TEST_CASE("world: pickups: the training map's AK, picked up empty-handed, is hel
     CHECK_MESSAGE(CountOf(match.World(), rounds) == 59, "[ws-pickup-ak] from the rifle rounds");
 }
 
+// The default weapon in hand while changing to the Nailer: the AK picked up goes to its slot, the change goes on.
+TEST_CASE("world: pickups: a weapon picked up while changing from the default weapon leaves the change to finish") {
+    PickupMatch match;
+    const K::EntityId player = match.AddBare({6.9F, 0.0F, 7.0F}, {{"nailer_v2", "primary", 3, 0}});
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem{0, 1, TickOf(match.World()), 0};
+    const K::EntityId ak = PointItem(match.World(), kRiflePoint);
+    REQUIRE(ak != 0);
+    match.PickAt(player, ak);
+    REQUIRE_MESSAGE(match.InSlot(player, 2) == ak, "[ws-pickup-changing] into the secondary slot");
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->target == 1U, "[ws-pickup-changing] still changing to the Nailer");
+    match.Run(120);
+    const PW::ActiveItem& after = *match.World().Get<PW::ActiveItem>(player);
+    CHECK_MESSAGE(after.slot == 1U, "[ws-pickup-changing] the Nailer in hand");
+    CHECK_MESSAGE(!after.Changing(), "[ws-pickup-changing]");
+}
+
 TEST_CASE("world: pickups: a pickup that moves something writes the step's tick in the actor's PickupRecord; a refused one does not") {
     // The step whose E acts: the next fixed step after the press (Step holds the key for exactly one).
     const auto picked = [](PickupMatch& match, const K::EntityId player, const K::EntityId item) {

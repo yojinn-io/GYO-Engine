@@ -104,6 +104,7 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
                                                 "\"local_shot\": { \"clip\": \"object_fps_pvp.audio.gun_shoot\", \"volume\": 0.8 }")},
              {"a shot cue with a group", Changed("\"remote_shot\": { \"volume\": 1.0,", "\"remote_shot\": { \"group\": \"effects\", \"volume\": 1.0,")},
              {"a volume above 4", Changed("\"volume\": 0.8", "\"volume\": 9.0")},
+             {"a cue with an empty clip", Changed("\"hit_taken\": { \"clip\": \"object_fps_pvp.audio.hit_flesh\"", "\"hit_taken\": { \"clip\": \"\"")},
              {"no occluded gain", Changed(", \"occluded_gain\": 0.25", "")},
              {"an occluded gain above 1", Changed("\"occluded_gain\": 0.25", "\"occluded_gain\": 1.5")},
              {"a maximum distance of 0", Changed("\"maximum_distance\": 30.0", "\"maximum_distance\": 0")}}) {
@@ -236,6 +237,16 @@ TEST_CASE("PvP sound groups: a sound is sent at its gains times its group's coef
     // A group at 0 is silent.
     settings.groups[*effects].coefficient = 0.0F;
     CHECK(Grouped(CentredGains(1), *effects, settings).left == doctest::Approx(0));
+}
+
+TEST_CASE("PvP sound gains: a sound's own gain scales its cue's gains, each side at most 4") {
+    const StereoGains scaled = Scaled({0.5F, 0.25F}, 2.0F);
+    CHECK_MESSAGE(scaled.left == doctest::Approx(1.0), "[sound-scaled]");
+    CHECK_MESSAGE(scaled.right == doctest::Approx(0.5), "[sound-scaled]");
+    // The loudest a file may write: a cue's volume of 4 and a sound's gain of 4 are sent at 4, not 16.
+    const StereoGains loudest = Scaled(CentredGains(4.0F), 4.0F);
+    CHECK_MESSAGE(loudest.left == doctest::Approx(4.0), "[sound-scaled-at-most]");
+    CHECK_MESSAGE(loudest.right == doctest::Approx(4.0), "[sound-scaled-at-most]");
 }
 
 TEST_CASE("PvP event sounds: a weapon's event names its clip, sync, gain and a group of the sound settings") {

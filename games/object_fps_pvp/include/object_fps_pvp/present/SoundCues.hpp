@@ -92,6 +92,8 @@ struct StereoGains final {
 
 // A non-spatial cue: the volume on both sides.
 [[nodiscard]] StereoGains CentredGains(float volume) noexcept;
+// Gains times a sound's own gain (a weapon's shot sound on its cue's gains): each side at most 4, as a heard cue's.
+[[nodiscard]] StereoGains Scaled(StereoGains gains, float gain) noexcept;
 // The index of the group of this name, if the settings have one.
 [[nodiscard]] std::optional<std::size_t> FindGroup(const SoundSettings& settings, std::string_view name) noexcept;
 // What a sound of a group is sent at: its gains times the group's coefficient.
