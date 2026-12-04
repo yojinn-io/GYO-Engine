@@ -6,8 +6,10 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <utility>
 #include <vector>
 
+#include "engine/base/Assert.hpp"
 #include "engine/math/geometry/Frustum.hpp"
 #include "engine/math/geometry/Plane.hpp"
 #include "engine/math/scalar/ColorSpace.hpp"
@@ -51,13 +53,66 @@ ExtractedLight Punctual(const std::uint64_t entity, const Math::Matrix4& world, 
 
 float Exposure::Scale() const noexcept { return std::exp2(-ev100) / 1.2F; }
 
-ExtractedLight ExtractLight(const std::uint64_t entity, const Math::Matrix4& world, const DirectionalLight& light, const std::uint32_t layers) {
+std::vector<float> CascadeBoundsOf(const CascadeShadowConfigBuilder& builder) {
+    GYO_ASSERT(builder.numCascades > 0 && "a cascade shadow config of no cascades");
+    GYO_ASSERT(builder.minimumDistance < builder.firstCascadeFarBound && "a first cascade bound not past the minimum distance");
+    GYO_ASSERT(builder.maximumDistance > builder.minimumDistance && "a maximum distance not past the minimum distance");
+    if (builder.numCascades == 1) return {builder.maximumDistance};
+    // calc_cascade_bounds (cascade.rs:41-56): first * (maximum / first)^(i / (n - 1)).
+    const float base = builder.maximumDistance / builder.firstCascadeFarBound;
+    const float last = static_cast<float>(builder.numCascades - 1);
+    std::vector<float> bounds;
+    for (std::uint32_t i = 0; i < builder.numCascades; ++i) {
+        bounds.push_back(builder.firstCascadeFarBound * std::pow(base, static_cast<float>(i) / last));
+    }
+    return bounds;
+}
+
+CascadeShadowConfig CascadeShadowConfigOf(const CascadeShadowConfigBuilder& builder) {
+    return CascadeShadowConfig(CascadeBoundsOf(builder), builder.overlapProportion, builder.minimumDistance);
+}
+
+CascadeShadowConfig::CascadeShadowConfig() : CascadeShadowConfig(CascadeShadowConfigOf(CascadeShadowConfigBuilder{})) {}
+
+CascadeShadowConfig::CascadeShadowConfig(std::vector<float> cascadeBounds, const float overlap, const float minimum)
+    : bounds_(std::move(cascadeBounds)), overlapProportion_(overlap), minimumDistance_(minimum) {
+    GYO_ASSERT(!bounds_.empty() && "a cascade shadow config of no cascades");
+    GYO_ASSERT(minimumDistance_ >= 0.0F && "a cascade shadow config's minimum distance below 0");
+    GYO_ASSERT(overlapProportion_ >= 0.0F && overlapProportion_ < 1.0F && "an overlap proportion outside [0, 1)");
+    float before = minimumDistance_;
+    for (const float bound : bounds_) {
+        GYO_ASSERT(bound > before && "a cascade bound not past the minimum distance and the bound before it");
+        before = bound;
+    }
+}
+
+std::uint32_t ShadowMapSizeOf(const std::uint32_t size) noexcept {
+    std::uint32_t out = 1;
+    while (out < size && out < (1U << 31)) out <<= 1;
+    return out;
+}
+
+ExtractedLight ExtractLight(const std::uint64_t entity, const Math::Matrix4& world, const DirectionalLight& light, const std::uint32_t layers,
+                            const CascadeShadowConfig* config) {
     ExtractedLight out;
     out.entity = entity;
     out.layers = layers;
     out.kind = LightKind::Directional;
     out.direction = ForwardOf(world);
     out.colour = LinearOf(light.color) * light.illuminance;
+    // The light's right made orthogonal to its direction, then its up from both (left-handed: up = forward x right).
+    const Math::Vec3 right{world.values[0], world.values[1], world.values[2]};
+    Math::Vec3 r = Math::NormalizeOrZero(right - out.direction * Math::Dot(right, out.direction));
+    if (Math::Dot(r, r) == 0.0F) {
+        // No right of its own (or one along the direction): any axis across the direction.
+        const Math::Vec3 across = std::abs(out.direction.y) < 0.99F ? Math::Vec3{0.0F, 1.0F, 0.0F} : Math::Vec3{1.0F, 0.0F, 0.0F};
+        r = Math::NormalizeOrZero(Math::Cross(across, out.direction));
+    }
+    out.right = r;
+    out.up = Math::Cross(out.direction, r);
+    if (light.shadowMapsEnabled) {
+        out.shadow = ExtractedShadow{light.shadowDepthBias, light.shadowNormalBias, config != nullptr ? *config : CascadeShadowConfig{}};
+    }
     return out;
 }
 
@@ -84,7 +139,20 @@ ViewLighting ViewLightingOf(const ExtractedCamera& camera) {
     if (const std::optional<Math::Matrix4> worldFromView = Math::Inverse(camera.view.viewFromWorld)) out.cameraPosition = PositionOf(*worldFromView);
     out.exposure = camera.exposure;
     out.tonemapping = static_cast<std::uint8_t>(camera.tonemapping);
+    // viewFromWorld's third row (column-major: values[c * 4 + 2]).
+    const Math::Matrix4& v = camera.view.viewFromWorld;
+    out.viewDepth = Math::Vec4{v.values[2], v.values[6], v.values[10], v.values[14]};
     return out;
+}
+
+std::vector<const ExtractedLight*> DirectionalLightsFor(const ExtractedCamera& camera, const ExtractedLights& lights) {
+    std::vector<const ExtractedLight*> directional;
+    for (const ExtractedLight& light : lights.lights) {
+        if ((light.layers & camera.layers) != 0 && light.kind == LightKind::Directional) directional.push_back(&light);
+    }
+    std::stable_sort(directional.begin(), directional.end(), [](const ExtractedLight* a, const ExtractedLight* b) { return a->entity < b->entity; });
+    if (directional.size() > ShaderAbi::kMaxDirectionalLights) directional.resize(ShaderAbi::kMaxDirectionalLights);
+    return directional;
 }
 
 ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped) {
@@ -93,35 +161,40 @@ ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lig
     for (const CameraAmbient& own : lights.cameras) {
         if (own.camera == camera.entity) out.ambient = own.ambient;
     }
+    for (const CameraShadowFiltering& own : lights.filtering) {
+        if (own.camera == camera.entity) out.shadowFiltering = static_cast<std::uint8_t>(own.method);
+    }
     const Math::Frustum frustum = Math::MakeFrustum(camera.view.clipFromWorld);
     const auto inFrustum = [&](const ExtractedLight& light) {
         return std::all_of(frustum.planes.begin(), frustum.planes.end(),
                            [&](const Math::Plane& plane) { return Math::SignedDistance(plane, light.position) >= -light.range; });
     };
-    std::vector<const ExtractedLight*> directional;
+    std::uint64_t directionalSeen = 0;
     std::vector<const ExtractedLight*> points;
     for (const ExtractedLight& light : lights.lights) {
         if ((light.layers & camera.layers) == 0) continue;
         if (light.kind == LightKind::Directional) {
-            directional.push_back(&light);
+            ++directionalSeen;
         } else if (light.range > 0.0F && inFrustum(light)) {
             points.push_back(&light);
         }
     }
-    std::stable_sort(directional.begin(), directional.end(), [](const ExtractedLight* a, const ExtractedLight* b) { return a->entity < b->entity; });
+    const std::vector<const ExtractedLight*> directional = DirectionalLightsFor(camera, lights);
+    dropped += directionalSeen - directional.size();
     std::stable_sort(points.begin(), points.end(), [](const ExtractedLight* a, const ExtractedLight* b) {
         if (a->kind != b->kind) return a->kind == LightKind::Point;
         return a->entity < b->entity;
     });
-    if (directional.size() > ShaderAbi::kMaxDirectionalLights) {
-        dropped += directional.size() - ShaderAbi::kMaxDirectionalLights;
-        directional.resize(ShaderAbi::kMaxDirectionalLights);
-    }
     if (points.size() > ShaderAbi::kMaxPointLights) {
         dropped += points.size() - ShaderAbi::kMaxPointLights;
         points.resize(ShaderAbi::kMaxPointLights);
     }
-    for (const ExtractedLight* light : directional) out.directional.push_back(ViewDirectionalLight{light->direction * -1.0F, light->colour});
+    for (const ExtractedLight* light : directional) {
+        ViewDirectionalLight d;
+        d.towardLight = light->direction * -1.0F;
+        d.colour = light->colour;
+        out.directional.push_back(std::move(d));
+    }
     for (const ExtractedLight* light : points) {
         ViewPointLight p;
         p.position = light->position;

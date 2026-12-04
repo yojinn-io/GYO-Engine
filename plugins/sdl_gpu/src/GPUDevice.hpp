@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "engine/base/Error.hpp"
@@ -149,6 +150,9 @@ public:
     [[nodiscard]] std::size_t LoadedShaderCount() const noexcept;
     // The graphics pipelines the device keeps now (2D, 3D and full-screen; a loaded shader's go with it).
     [[nodiscard]] std::size_t PipelineCount() const noexcept;
+    // Why the device has no fallback for this slot of the view's textures (render's ShaderAbi.hpp, kViewTextures); nullopt
+    // when it has one. Without it a draw whose shader reads that slot is skipped and counted; the others are drawn.
+    [[nodiscard]] std::optional<std::string_view> ViewFallbackRefused(std::uint32_t slot) const noexcept;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const noexcept;
     // The last frame Submit or Capture recorded: each pass in a debug group named PassLabel, its CPU time

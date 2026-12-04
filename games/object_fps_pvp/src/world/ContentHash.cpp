@@ -8,12 +8,15 @@
 namespace object_fps_pvp::sim {
 
 void HashValue(GYO::Kernel::Hasher& h, const MovementRules& v) {
-    HashValue(h, v.movementSpeed);
-    HashValue(h, v.jumpHeight);
     HashValue(h, v.gravity);
-    HashValue(h, v.crouchSpeedScale);
-    HashValue(h, v.sprintSpeedScale);
     HashValue(h, v.holdJump);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const MovementAbility& v) {
+    HashValue(h, v.movementSpeed);
+    HashValue(h, v.crouchSpeedScale);
+    HashValue(h, v.jumpSpeed);
+    HashValue(h, v.sprintSpeedScale);
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const FallDamage& v) {
@@ -81,6 +84,13 @@ void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) { HashValue(h, v.res
 void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v) { HashValue(h, v.reach); }
 
 void HashValue(GYO::Kernel::Hasher& h, const GroundItemRules& v) { HashValue(h, v.reach); }
+
+void HashValue(GYO::Kernel::Hasher& h, const ResultRules& v) { HashValue(h, static_cast<std::uint8_t>(v.writeBack ? 1 : 0)); }
+
+void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v) {
+    HashValue(h, static_cast<std::uint8_t>(v.holdSeconds.has_value() ? 1 : 0));
+    if (v.holdSeconds) HashValue(h, *v.holdSeconds);
+}
 
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v) {
     HashValue(h, v.maximumHp);
@@ -195,9 +205,10 @@ void HashClip(K::Hasher& h, const Model::AnimationClip& clip) {
 
 std::uint64_t CharacterDigest(const character::CharacterRig& character) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.character/4"));
+    HashValue(h, std::string("gyo.object_fps_pvp.character/5"));
     HashValue(h, character.bodyAssetId);
     HashValue(h, character.bodySize);
+    HashValue(h, character.movementAbility);
     HashValue(h, static_cast<std::uint64_t>(character.body->nodes.size()));
     for (const Model::Node& node : character.body->nodes) HashNode(h, node);
     HashValue(h, static_cast<std::uint64_t>(character.clips.size()));

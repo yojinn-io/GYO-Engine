@@ -121,12 +121,12 @@
   },
   {
    "id": "pvp-room-not-full",
-   "what": "the admission never refuses (find/replace updated to the current code by v8-arch-gyo2-net-order-mutations; the property is the same)",
+   "what": "the admission never refuses (find/replace updated to the current code by v8-arch-gyo2-net-order-mutations; the property is the same) (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
    "guards": [
     "port-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "if (connections_.size() >= capacity_) return",
+   "find": "if (!seated && Count() >= capacity_) return",
    "replace": "if (false) return",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a Client past the seats*",
@@ -1012,162 +1012,6 @@
    "expect": "no player for 1 s"
   },
   {
-   "id": "pvp-gw-save-version-unchecked",
-   "what": "a save of another version is read",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/PlayerSave.cpp",
-   "find": "        if (version != kPlayerSaveVersion) {",
-   "replace": "        if (false) {",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "player save:*",
-   "expect": "saveVersion is 2"
-  },
-  {
-   "id": "pvp-gw-save-match-counted-twice",
-   "what": "each leave of the same Match counts a match",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/PlayerSave.cpp",
-   "find": "    if (save.lastMatch != matchId) ++save.matches;",
-   "replace": "    ++save.matches;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "player save:*",
-   "expect": "counted a match"
-  },
-  {
-   "id": "pvp-gw-sync-reconnect-settled",
-   "what": "a leave and a join in one frame are settled as a leave",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "    ++player.connections;\n    player.leaving = false;",
-   "replace": "    ++player.connections;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "reconnect in one frame was settled"
-  },
-  {
-   "id": "pvp-gw-sync-conflict-gives-up",
-   "what": "a conflict is a failure, the leave is lost",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "        player.phase = Phase::Rereading;\n        player.retryAt = tick;\n        return;",
-   "replace": "        return Fail(user, player, \"409\");",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "expected one request|settled on the newer save"
-  },
-  {
-   "id": "pvp-gw-sync-own-write-twice",
-   "what": "a write the save already carries is written again",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "        if (read->save.lastWrite == player.leaveKey) {",
-   "replace": "        if (false) {",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "already in the save was written again"
-  },
-  {
-   "id": "pvp-gw-sync-no-backoff",
-   "what": "a request with no answer is sent again at once",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "    player.retryAt = tick + (kFirstBackoffTicks << (player.attempts - 1));",
-   "replace": "    player.retryAt = tick;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "sent again before its wait"
-  },
-  {
-   "id": "pvp-gw-sync-5xx-not-retried",
-   "what": "a 5xx answer is not sent again",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "bool Retryable(const int status) { return status == 0 || status >= 500; }",
-   "replace": "bool Retryable(const int status) { return status == 0; }",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "expected one request"
-  },
-  {
-   "id": "pvp-gw-sync-leave-settled-late",
-   "what": "a leave is settled with the deaths at its answer, not at its start",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "    player.save = player.leaveSave;\n    player.phase = Phase::Idle;\n    ++report_.writes;",
-   "replace": "    player.save = Settled(player.save, player.deaths, matchId_, player.leaveKey);\n    player.phase = Phase::Idle;\n    ++report_.writes;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "lost its death or counted"
-  },
-  {
-   "id": "pvp-gw-sync-key-repeats",
-   "what": "each leave has the same key",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "                ++player.leaves;\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "match-9-user-1-leave-1"
-  },
-  {
-   "id": "pvp-gw-sync-read-not-retried",
-   "what": "a refused read is not tried again when the player comes back",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "    if (!player.loaded && player.phase == Phase::Idle) player.gaveUp = false;\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "expected one request"
-  },
-  {
-   "id": "pvp-gw-saves-never-read",
-   "what": "the Match does not tell SaveSync who joined",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/world/MatchSaves.cpp",
-   "find": "    for (const N::PeerConnected* joined : connected.Read()) state.sync.Joined(joined->userId);\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the Match reads*",
-   "expect": "never read"
-  },
-  {
-   "id": "pvp-gw-saves-never-written",
-   "what": "the Match does not tell SaveSync who left",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/world/MatchSaves.cpp",
-   "find": "        if (gone->peer != 0) state.sync.Left(gone->userId);\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the Match reads*",
-   "expect": "never written"
-  },
-  {
    "id": "pvp-gw-kick-not-closed",
    "what": "a user's older connection is left open",
    "guards": [
@@ -1208,42 +1052,16 @@
   },
   {
    "id": "pvp-gw-seat-newer-refused",
-   "what": "a user's newer connection is refused a seat",
+   "what": "a user's newer connection is refused a seat (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
    "guards": [
     "gateway-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        ++seated->second;\n        return std::nullopt;",
-   "replace": "        return \"the user is already in the match\";",
+   "find": "    ++connections_[userId];\n    return std::nullopt;",
+   "replace": "    if (seated) return match::AdmissionRefusal::MatchFull;\n    ++connections_[userId];\n    return std::nullopt;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a seat per user*,world: a keyed*,world: a Match without*",
    "expect": "newer connection was refused"
-  },
-  {
-   "id": "pvp-gw-sync-replaced-is-leave",
-   "what": "a replaced connection's end is settled as a leave",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "    if (--found->second.connections == 0) found->second.leaving = true;",
-   "replace": "    --found->second.connections;\n    found->second.leaving = true;",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "replaced connection was settled"
-  },
-  {
-   "id": "pvp-gw-sync-no-timeout",
-   "what": "a request whose answer never comes waits for ever",
-   "guards": [
-    "gateway-declaration 5"
-   ],
-   "file": "games/object_fps_pvp/src/match/SaveSync.cpp",
-   "find": "        if (player.inFlight != 0 && tick - player.sentAt >= kAnswerTicks) late.push_back(player.inFlight);\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "save sync:*",
-   "expect": "never timed out"
   },
   {
    "id": "pvp-gw-kick-same-endpoint-respawns",
@@ -1591,7 +1409,7 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            const ExpeditionChoice& chosen = room.expeditions[room.map];\n            request->next = ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, .expedition = chosen.id};\n",
+   "find": "            const ExpeditionChoice& chosen = room.expeditions[room.map];\n            request->next = ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, .expedition = chosen.id,\n                                        .carried = std::move(save->carried)};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
@@ -1603,8 +1421,8 @@
    "guards": [
     "game-flow-declaration 4 (segment 2)"
    ],
-   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "    auto written = WriteLocalText(path, match::EncodePlayerSave(after));\n    if (!written) return Base::Err(SoloSaveFailure::Make(SoloSaveFailureCode::WriteFailed, path, Base::Describe(written.error())));\n",
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    auto written = WriteSave(path, save);\n    if (!written) return Base::Err(std::move(written).error());\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
@@ -1668,9 +1486,9 @@
    "guards": [
     "game-flow-declaration 4 (segment 2)"
    ],
-   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "    const std::uint64_t game = before.lastMatch + 1;",
-   "replace": "    const std::uint64_t game = 1;",
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n",
+   "replace": "    save.record.games = 1;\n    save.record.deaths += deaths;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
    "expect": "pvp-solo-games"
@@ -2098,8 +1916,8 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".status = \"中止しました\", .expedition = origin->expedition};",
-   "replace": ".status = \"中止しました\"};",
+   "find": ".status = WithNote(\"中止しました\", entry->problem), .expedition = origin->expedition};",
+   "replace": ".status = WithNote(\"中止しました\", entry->problem)};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
    "expect": "pvp-solo-map-kept"
@@ -2263,13 +2081,13 @@
   },
   {
    "id": "pvp-solo-moves-ignored",
-   "what": "the Solo World takes the step's readiness but not its moves",
+   "what": "the Solo World takes the step's readiness but not its moves (replace updated to present and the Ready hold once PlayerInput lost ready, v8-arch-gyo2-save-loadout; the property is the same)",
    "guards": [
     "game-flow-declaration 3.3, 3.5, 3.6 (revision 6: the design review)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "*players.GetMut<PW::PlayerInput>(id) = input;",
-   "replace": "players.GetMut<PW::PlayerInput>(id)->ready = input.ready;",
+   "replace": "{ auto& taken = *players.GetMut<PW::PlayerInput>(id); taken.present = input.present; taken.Hold(PW::kHoldReady, input.Held(PW::kHoldReady)); }",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room? a game without a server*",
    "expect": "pvp-solo-walks"
@@ -2528,8 +2346,8 @@
     "big-map declaration 15.6"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (generation->Generating()) return {};\n",
-   "replace": "",
+   "find": "    // first frame and hold the records (a reader that has never run holds none: a mount condition would lose them).\n    if (generation->Generating()) return {};\n",
+   "replace": "    // first frame and hold the records (a reader that has never run holds none: a mount condition would lose them).\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a Client that connects while the Match generates*",
    "expect": "pvp-seat-waits"
@@ -2733,13 +2551,14 @@
    "id": "pvp-landing-unhurt",
    "what": "a landing never hurts",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(rules->tables.movement.gravity, rules->tables.damage, *stepped);",
+   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
    "replace": "        const std::uint32_t damage = 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a landing from above*",
    "expect": "pvp-fall-damage",
    "guards": [
-    "v8-product-pvp-playtest-fixes"
+    "v8-product-pvp-playtest-fixes",
+    "movement-split-declaration 6.4"
    ]
   },
   {
@@ -3265,17 +3084,18 @@
    "expect": "refused: no layer names interaction rules"
   },
   {
-   "id": "pvp-rules-digest-no-stance",
-   "what": "the rules digest leaves the movement rules out",
+   "id": "pvp-character-digest-no-crouch",
+   "what": "the character digest leaves the crouch speed scale out",
    "guards": [
-    "mode-config-declaration 3.3"
+    "mode-config-declaration 3.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
    "find": "    HashValue(h, v.crouchSpeedScale);",
    "replace": "    (void)v.crouchSpeedScale;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the rules digest follows*",
-   "expect": "the movement rules"
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp-character-digest-movement\\] the crouch speed scale"
   },
   {
    "id": "pvp-team-rules-not-followed",
@@ -3284,8 +3104,8 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition};",
-   "replace": "                                            .teamRules = {}, .expedition = from.expedition};",
+   "find": ".teamRules = mismatch.matchTeamRules, .expedition = from.expedition, .entry = *entry};",
+   "replace": ".teamRules = {}, .expedition = from.expedition, .entry = *entry};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another team rule*",
    "expect": "pvp-team-rules-again"
@@ -4062,25 +3882,6 @@
    "expect": "pvp-gw-member-name|pvp-room-member-name"
   },
   {
-   "id": "pvp-gw-saves-hear-the-name",
-   "what": "the save service is sent the user's name",
-   "guards": [
-    "display-name-declaration 9"
-   ],
-   "file": "games/object_fps_pvp/services/gateway/gateway.go",
-   "find": "strconv.FormatUint(caller.User, 10), api.As(caller.User))",
-   "replace": "strconv.FormatUint(caller.User, 10), caller)",
-   "command": [
-    "go",
-    "-C",
-    "games/object_fps_pvp",
-    "test",
-    "-count=1",
-    "./services/gateway/"
-   ],
-   "expect": "the save service gets the user only"
-  },
-  {
    "id": "pvp-name-host-asked-anyway",
    "what": "the host name is asked although the settings have a name",
    "guards": [
@@ -4475,29 +4276,31 @@
   },
   {
    "id": "pvp-movement-speed-unread",
-   "what": "the movement rules' speed is not read (always the default)",
+   "what": "the character's movement speed is not read (always the default)",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
-   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
-   "find": "        rules.movementSpeed = data::PositiveOr(json, \"movement_speed\", rules.movementSpeed);",
-   "replace": "        (void)data::PositiveOr(json, \"movement_speed\", rules.movementSpeed);",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        ability.movementSpeed = data::PositiveOr(json, \"movement_speed\", ability.movementSpeed);",
+   "replace": "        (void)data::PositiveOr(json, \"movement_speed\", ability.movementSpeed);",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement rules: what a movement rules file says*",
-   "expect": "pvp-movement-speed-read"
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-read\\] movement_speed"
   },
   {
    "id": "pvp-movement-jump-unread",
-   "what": "the movement rules' jump height is not read (always the default)",
+   "what": "the character's jump speed is not read (always the default)",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
-   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
-   "find": "        rules.jumpHeight = data::PositiveOr(json, \"jump_height\", rules.jumpHeight);",
-   "replace": "        (void)data::PositiveOr(json, \"jump_height\", rules.jumpHeight);",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        ability.jumpSpeed = data::PositiveOr(json, \"jump_speed\", ability.jumpSpeed);",
+   "replace": "        (void)data::PositiveOr(json, \"jump_speed\", ability.jumpSpeed);",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement rules: what a movement rules file says*",
-   "expect": "pvp-movement-jump-read"
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-read\\] jump_speed"
   },
   {
    "id": "pvp-movement-gravity-unread",
@@ -4516,50 +4319,54 @@
    "id": "pvp-movement-scale-unbounded",
    "what": "a crouch speed scale above 1 is read",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
-   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
-   "find": "        if (rules.crouchSpeedScale > 1) throw",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        if (ability.crouchSpeedScale > 1) throw",
    "replace": "        if (false) throw",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement rules: what a movement rules file says*",
-   "expect": "1\\.5"
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "crouch_speed_scale is above 1"
   },
   {
    "id": "pvp-world-speed-default",
-   "what": "a World moves at the default speed, not its rules'",
+   "what": "a World moves at the default speed, not its character's",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    const float speed = sim::MoveSpeed(rules.tables.movement, crouched);",
-   "replace": "    const float speed = sim::MoveSpeed(sim::MovementRules{}, crouched);",
+   "find": "    const float speed = sim::MoveSpeed(movement, crouched);",
+   "replace": "    const float speed = sim::MoveSpeed(sim::MovementOf(sim::MovementAbility{}, sim::MovementRules{}), crouched);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
-   "expect": "pvp-world-movement"
+   "expect": "pvp-final-movement"
   },
   {
    "id": "pvp-world-gravity-default",
    "what": "a World falls under the default gravity, not its rules'",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "sim::Fall(start.y, body.verticalVelocity, rules.tables.movement.gravity, seconds, arena.floor);",
+   "find": "sim::Fall(start.y, body.verticalVelocity, movement.gravity, seconds, arena.floor);",
    "replace": "sim::Fall(start.y, body.verticalVelocity, sim::MovementRules{}.gravity, seconds, arena.floor);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
-   "expect": "pvp-world-movement"
+   "expect": "pvp-final-movement"
   },
   {
    "id": "pvp-world-damage-ignored",
    "what": "a World's landings hurt by the shipped fall damage, not its rules'",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(rules->tables.movement.gravity, rules->tables.damage, *stepped);",
-   "replace": "        const std::uint32_t damage = sim::LandingDamage(rules->tables.movement.gravity, sim::DamageRules{sim::FallDamage{4.0F, 15'000U}}, *stepped);",
+   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
+   "replace": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, sim::DamageRules{sim::FallDamage{4.0F, 15'000U}}, *stepped);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
    "expect": "pvp-world-damage"
@@ -4644,17 +4451,18 @@
    "expect": "pvp-body-refused"
   },
   {
-   "id": "pvp-rules-digest-no-speed",
-   "what": "the rules digest leaves the movement speed out",
+   "id": "pvp-character-digest-no-speed",
+   "what": "the character digest leaves the movement speed out",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
    "find": "    HashValue(h, v.movementSpeed);",
    "replace": "    (void)v.movementSpeed;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the rules digest follows*",
-   "expect": "pvp-rules-digest-speed"
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp-character-digest-movement\\] the movement speed"
   },
   {
    "id": "pvp-rules-digest-no-gravity",
@@ -4749,12 +4557,13 @@
   },
   {
    "id": "pvp-character-version-unchecked",
-   "what": "a character file of version 1 loads",
+   "what": "a character file of version 1 or 3 loads",
    "guards": [
-    "arena-rules-split-declaration 6.3 (design review S1)"
+    "arena-rules-split-declaration 6.3 (design review S1)",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "\"version\") != 3) throw std::runtime_error(\"character.json: unsupported version\");",
+   "find": "\"version\") != 4) throw std::runtime_error(\"character.json: unsupported version\");",
    "replace": "\"version\") < 1) throw std::runtime_error(\"character.json: unsupported version\");",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character's body is read*",
@@ -6853,6 +6662,1560 @@
    "expect": "pu-prompt"
   },
   {
+   "id": "sv-save-version-unchecked",
+   "what": "the save is read whatever its version",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (version != kSaveVersion) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: no file is the empty save*",
+   "expect": "sv-bad-save"
+  },
+  {
+   "id": "sv-save-zero-written",
+   "what": "a carried or stashed item's 0 rounds are written",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (rounds != 0) {",
+   "replace": "    if (true) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: what is written reads back*",
+   "expect": "sv-zero-not-written"
+  },
+  {
+   "id": "sv-save-stash-slot",
+   "what": "a stashed item is written with a slot",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        writer.String(item.item);\n        WriteState(writer, item.rounds, item.count);",
+   "replace": "        writer.String(item.item);\n        writer.Key(\"slot\");\n        writer.String(\"\");\n        WriteState(writer, item.rounds, item.count);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: what is written reads back*",
+   "expect": "sv-stash-no-slot"
+  },
+  {
+   "id": "sv-save-unreadable-overwritten",
+   "what": "a save that does not read is replaced by the empty save when it is changed",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (!read) return Base::Err(std::move(read).error());\n    PlayerSave save = std::move(*read);",
+   "replace": "    PlayerSave save = read ? std::move(*read) : PlayerSave{};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a save that does not read is not written over*",
+   "expect": "sv-unreadable-kept"
+  },
+  {
+   "id": "sv-save-rewrite-drops-rest",
+   "what": "a change writes only the record, dropping the carried list and the stash",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    PlayerSave save = std::move(*read);\n    change(save);",
+   "replace": "    PlayerSave save;\n    save.record = read->record;\n    change(save);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a save that does not read is not written over*",
+   "expect": "sv-rewrite-keeps"
+  },
+  {
+   "id": "sv-save-entry-received-unchecked",
+   "what": "the entry's received is not read as true or false",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    entry.received = data::Boolean(data::Member(json, \"received\"), \"entry.received\");",
+   "replace": "    entry.received = data::HasMember(json, \"received\");",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the entry reads back*",
+   "expect": "sv-entry-bad"
+  },
+  {
+   "id": "sv-save-refused-not-stashed",
+   "what": "a refused entry leaves the carried list without going to the stash",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    StashRefusedEntries(save, entered, out);\n    save.carried = UnrefusedOf(entered, out);",
+   "replace": "    save.carried = UnrefusedOf(entered, out);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the single player's refused entries*",
+   "expect": "sv-refused-stashed"
+  },
+  {
+   "id": "sv-solo-settle-ignores-result",
+   "what": "the settlement writes the player's items back whatever the mode says",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (writeBack) save.carried.assign(now.begin(), now.end());",
+   "replace": "    save.carried.assign(now.begin(), now.end());",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the single player's refused entries*",
+   "expect": "sv-solo-no-write-back"
+  },
+  {
+   "id": "sv-solo-no-write-back-empties",
+   "what": "a game not written back leaves the carried list empty",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (writeBack) save.carried.assign(now.begin(), now.end());",
+   "replace": "    if (writeBack) save.carried.assign(now.begin(), now.end());\n    else save.carried.clear();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the single player's refused entries*",
+   "expect": "sv-solo-no-write-back"
+  },
+  {
+   "id": "sv-solo-record-only-written-back",
+   "what": "a game not written back does not count in the record",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n",
+   "replace": "    if (writeBack) {\n        ++save.record.games;\n        save.record.deaths += deaths;\n    }\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the single player's refused entries*",
+   "expect": "sv-solo-record-no-write-back"
+  },
+  {
+   "id": "sv-solo-deaths-not-added",
+   "what": "the settlement does not add the game's deaths",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    save.record.deaths += deaths;\n    if (writeBack) save.carried.assign(now.begin(), now.end());\n",
+   "replace": "    if (writeBack) save.carried.assign(now.begin(), now.end());\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the single player's refused entries*",
+   "expect": "sv-solo-record"
+  },
+  {
+   "id": "sv-solo-client-ignores-result",
+   "what": "the single player's evacuation writes back whatever its mode's result rules say",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);",
+   "replace": "            SettleSoloGame(save, true, sim->carried, sim->deaths);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: rules that do not write back*",
+   "expect": "sv-solo-no-write-back"
+  },
+  {
+   "id": "sv-solo-no-write-back-restores-entry",
+   "what": "a game not written back puts the whole entered list back, the refused entry with it",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);",
+   "replace": "            SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);\n            if (!origin->writeBack) save.carried = entry->entered;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: rules that do not write back*",
+   "expect": "sv-solo-no-write-back"
+  },
+  {
+   "id": "sv-solo-refused-not-written",
+   "what": "the entries the entry refused are not moved to the stash",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (sim->refused.empty()) {",
+   "replace": "    if (!sim->refused.empty()) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the save's carried list is the player's*",
+   "expect": "sv-solo-refused-moved"
+  },
+  {
+   "id": "sv-solo-carried-not-seen",
+   "what": "the Frame World is not told what the own player carries",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (view.ownPlayer != 0) view.carried = PW::CarriedOf(world, view.ownPlayer);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the save's carried list is the player's*",
+   "expect": "sv-solo-write-back"
+  },
+  {
+   "id": "sv-solo-unreadable-enters",
+   "what": "a save that does not read is played as the empty save",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "            auto save = ReadSave(room.savePath);\n",
+   "replace": "            auto save = ReadSave(room.savePath);\n            if (!save) save = PlayerSave{};\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: a save that does not read keeps the player in the room*",
+   "expect": "sv-solo-unreadable-stays"
+  },
+  {
+   "id": "sv-solo-entry-not-given",
+   "what": "the single player enters with nothing, not the save's carried list",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "                                        .carried = std::move(save->carried)};",
+   "replace": "                                        .carried = {}};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the save's carried list is the player's*",
+   "expect": "sv-solo-entry"
+  },
+  {
+   "id": "sv-carried-of-held-order",
+   "what": "CarriedOf gives the held items in HeldItems' order, not the slots'",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Carried.hpp",
+   "find": "    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a Local World's player enters with its list*",
+   "expect": "sv-carried-of"
+  },
+  {
+   "id": "sv-refusal-index",
+   "what": "a refusal does not say where its entry is in the list",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Carried.cpp",
+   "find": "std::move(reason), static_cast<std::uint32_t>(at)});",
+   "replace": "std::move(reason), 0});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a Local World's player enters with its list*",
+   "expect": "sv-local-refused"
+  },
+  {
+   "id": "sv-result-optional",
+   "what": "rules without result rules load (writing the result back as constructed) (moved from the mode's rules to the kind table: map-is-map, v8-arch-gyo2-save-loadout; the property is the same)",
+   "guards": [
+    "save-loadout-declaration 8.2",
+    "map-is-map-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    Kind<&RuleTables::result, &sim::ParseResultRules>(\"result\", kBothEnds),",
+   "replace": "    Kind<&RuleTables::result, &sim::ParseResultRules>(\"result\", 0),",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: result: rules without result rules*",
+   "expect": "sv-result-refused"
+  },
+  {
+   "id": "sv-result-not-in-digest",
+   "what": "write_back is not in the rules digest (moved to the kind table: map-is-map, v8-arch-gyo2-save-loadout; the property is the same)",
+   "guards": [
+    "save-loadout-declaration 8.2",
+    "map-is-map-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);",
+   "replace": "    for (const RuleKind& kind : kRuleKinds) if (kind.name != \"result\") kind.hash(h, tables);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: result: write_back is in the rules digest*",
+   "expect": "sv-result-digest"
+  },
+  {
+   "id": "sv-result-type-unchecked",
+   "what": "write_back is not read as true or false (any value is true)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ResultRules.cpp",
+   "find": "        rules.writeBack = data::Boolean(data::Member(json, \"write_back\"), \"write_back\");",
+   "replace": "        rules.writeBack = data::HasMember(json, \"write_back\");",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: result: rules without result rules*",
+   "expect": "sv-result-refused"
+  },
+  {
+   "id": "sv-result-unknown-key",
+   "what": "the result rules take members they do not have",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ResultRules.cpp",
+   "find": "        data::OnlyMembers(json, {\"version\", \"write_back\"}, \"the result rules\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: result: rules without result rules*",
+   "expect": "sv-result-refused"
+  },
+  {
+   "id": "sv-result-version-unchecked",
+   "what": "the result rules are read whatever their version",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/ResultRules.cpp",
+   "find": "        if (data::Integer(data::Member(json, \"version\"), \"version\") != 1) throw std::runtime_error(\"unsupported version\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: result: rules without result rules*",
+   "expect": "sv-result-refused"
+  },
+  {
+   "id": "sv-lobby-record-none-counted",
+   "what": "a save with no game shows its zeros instead of saying there is none",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (read->record.games == 0) return \"戦績：まだありません\";\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the lobby's record is the local save's*",
+   "expect": "sv-lobby-record-none"
+  },
+  {
+   "id": "sv-lobby-record-deaths-wrong",
+   "what": "the lobby shows the games as the deaths",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "\" 回・死亡 \" + std::to_string(read->record.deaths)",
+   "replace": "\" 回・死亡 \" + std::to_string(read->record.games)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the lobby's record is the local save's*",
+   "expect": "sv-lobby-record-shown"
+  },
+  {
+   "id": "sv-lobby-record-unreadable-hidden",
+   "what": "a save that does not read is shown as no record, without its reason",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "    if (!read) return SaveText(read.error());\n",
+   "replace": "    if (!read) return \"戦績：まだありません\";\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the lobby's record is the local save's*",
+   "expect": "sv-lobby-record-unreadable"
+  },
+  {
+   "id": "sv-lobby-record-not-read",
+   "what": "the lobby does not read the player's save (it reads no file)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "bindings.Set(\"record\", RecordText(ReadSave(savePath)));",
+   "replace": "bindings.Set(\"record\", RecordText(ReadSave(std::string())));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the lobby's record is the local save's*",
+   "expect": "sv-lobby-record-shown"
+  },
+  {
+   "id": "sv-lobby-record-from-gateway",
+   "what": "the lobby still asks the Gateway for the record",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "        gateway->Ask(\"list\", ListRoomsRequest());\n",
+   "replace": "        gateway->Ask(\"list\", ListRoomsRequest());\n        gateway->Ask(\"record\", GatewayRequest{\"GET\", \"/v1/saves/me\", {}, {}});\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the lobby's record is the local save's*",
+   "expect": "sv-lobby-record-local"
+  },
+  {
+   "id": "sv-hand-in-seat-not-waiting",
+   "what": "with waitForHandIn a connection is seated at once, without its hand-in (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (state.waitForHandIn) {\n            if (player) vacate(",
+   "replace": "        if (false) {\n            if (player) vacate(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a connection is seated only*",
+   "expect": "sv-seat-waits"
+  },
+  {
+   "id": "sv-hand-in-list-kept",
+   "what": "a used hand-in stays kept for its connection",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const PendingHandIn handIn = std::move(handedIn->second);\n        state.pending.erase(handedIn);",
+   "replace": "        const PendingHandIn handIn = handedIn->second;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a connection is seated only*",
+   "expect": "sv-list-taken"
+  },
+  {
+   "id": "sv-hand-in-request-used-again",
+   "what": "a request already used is not recognised: it is taken as a new one (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (request == entry.request) {",
+   "replace": "        if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: the same request again*",
+   "expect": "sv-receipt-again"
+  },
+  {
+   "id": "sv-hand-in-other-request-taken",
+   "what": "a user who plays hands in another request and it is kept (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (request == entry.request) {",
+   "replace": "        if (true) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a user who plays hands in another request*",
+   "expect": "sv-other-request-refused"
+  },
+  {
+   "id": "sv-hand-in-pending-by-user",
+   "what": "the hand-ins kept are keyed by the user, not the Peer that sent them",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        state.pending[handIn->peer] = PendingHandIn{user, request, handIn->message.items};",
+   "replace": "        state.pending[user] = PendingHandIn{user, request, handIn->message.items};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a hand-in is kept for the Peer that sent it*",
+   "expect": "sv-hand-in-by-peer"
+  },
+  {
+   "id": "sv-hand-in-no-wait-timeout",
+   "what": "the Match waits for a hand-in for ever (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (tick->value - since >= limit) {",
+   "replace": "            if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a connection whose hand-in does not come*",
+   "expect": "sv-wait-timeout"
+  },
+  {
+   "id": "sv-hand-in-settled-not-resent",
+   "what": "a settled request handed in again gets no CarriedOut",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                settlements.Send(std::move(again));",
+   "replace": "                static_cast<void>(again);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a settled request handed in again*",
+   "expect": "sv-settled-again"
+  },
+  {
+   "id": "sv-hand-in-settled-seated-again",
+   "what": "a settled request handed in again is taken as a new one (seated again)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (const auto out = done->second.find(request); out != done->second.end()) {",
+   "replace": "            if (const auto out = done->second.find(request); false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a settled request handed in again*",
+   "expect": "sv-settled-"
+  },
+  {
+   "id": "sv-settle-keeps-player",
+   "what": "the settled player stays in the World after its CarriedOut (find/replace updated to the code of part 3b, v8-arch-gyo2-save-loadout; the property is the same)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        Depart(player, held, despawn);\n        state.byPeer.erase(peer);",
+   "replace": "        state.byPeer.erase(peer);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: EndRound settles the player*",
+   "expect": "sv-settle-removes"
+  },
+  {
+   "id": "sv-match-id-not-set",
+   "what": "the Match does not put its id in MatchInfo",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            info.matchId = options.matchId;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: the Match's id reaches*",
+   "expect": "sv-match-id"
+  },
+  {
+   "id": "sv-hand-in-before-check",
+   "what": "the Client hands its items in before the content check passed",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (!sim->connected || !sim->mismatch.same) return {};",
+   "replace": "        if (!sim->connected) return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: once the content check passes*",
+   "expect": "sv-hand-in-after-check"
+  },
+  {
+   "id": "sv-entry-not-written",
+   "what": "the save's entry is not written before the hand-in",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) { now.entry = written; });",
+   "replace": "            const auto changed = RewriteSave(origin->savePath, [](PlayerSave&) {});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: once the content check passes*",
+   "expect": "sv-receipt-written"
+  },
+  {
+   "id": "sv-hand-in-no-resend",
+   "what": "the hand-in is never sent again",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        state->lastSent = now;\n        ++state->sends;",
+   "replace": "        state->lastSent = now;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: while the Match is slow*",
+   "expect": "sv-resend"
+  },
+  {
+   "id": "sv-hand-in-no-give-up",
+   "what": "the Client waits for the receipt for ever",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: no receipt within*",
+   "expect": "sv-give-up"
+  },
+  {
+   "id": "sv-receipt-write-fails-stays",
+   "what": "a receipt that cannot be written does not leave the game",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        LeaveGame(request.Get(), \"記録を書けません: \" + SaveText(written.error()));",
+   "replace": "        static_cast<void>(written);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: a receipt that cannot be written*",
+   "expect": "sv-receipt-write-fails-leaves"
+  },
+  {
+   "id": "sv-outcome-ignores-result",
+   "what": "the Client writes the settlement back whatever the mode says",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        SettleMultiGame(save, entry->receipt, origin->writeBack, entry->items, out.refused, out.items, deaths->count);",
+   "replace": "        SettleMultiGame(save, entry->receipt, true, entry->items, out.refused, out.items, deaths->count);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: built again on the Match's team rule*",
+   "expect": "sv-outcome-no-write-back"
+  },
+  {
+   "id": "sv-leave-no-deaths",
+   "what": "a game left otherwise does not write its deaths",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    const auto written = RewriteSave(origin->savePath, [count](PlayerSave& save) { save.record.deaths += count; });",
+   "replace": "    static_cast<void>(count);\n    const auto written = ReadSave(origin->savePath);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: two deaths*",
+   "expect": "sv-leave-deaths"
+  },
+  {
+   "id": "sv-leave-deaths-drops-rest",
+   "what": "writing the deaths of a game left drops the rest of the save (the stash)",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "[count](PlayerSave& save) { save.record.deaths += count; }",
+   "replace": "[count](PlayerSave& save) { save.record.deaths += count; save.stash.clear(); }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: two deaths*",
+   "expect": "sv-leave-deaths"
+  },
+  {
+   "id": "sv-rebuild-new-entry",
+   "what": "a game built again for the same Match takes a new entry",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition, .entry = *entry};",
+   "replace": "                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: built again on the Match's team rule*",
+   "expect": "sv-rebuild-keeps-entry"
+  },
+  {
+   "id": "sv-receipt-refused-not-stashed",
+   "what": "the receipt drops the refused entries instead of stashing them",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    StashRefusedEntries(save, entered, RefusedOf(entered, refused));\n    save.carried.clear();",
+   "replace": "    save.carried.clear();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the receipt empties*",
+   "expect": "sv-receipt-refused-stashed"
+  },
+  {
+   "id": "sv-receipt-no-game",
+   "what": "the receipt does not count the game",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    ++save.record.games;\n    if (save.entry && save.entry->request == request) save.entry->received = true;",
+   "replace": "    if (save.entry && save.entry->request == request) save.entry->received = true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the receipt empties*",
+   "expect": "sv-receipt-game"
+  },
+  {
+   "id": "sv-settle-stashes-entered",
+   "what": "a settlement whose receipt was not taken stashes the entered list too",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    } else {\n        for (const world::CarriedItem& item : save.carried) StashOf(save, item);\n    }",
+   "replace": "    }\n    for (const world::CarriedItem& item : save.carried) StashOf(save, item);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a settlement whose receipt was not taken*",
+   "expect": "sv-settle-without-receipt"
+  },
+  {
+   "id": "sv-settle-no-write-back-items",
+   "what": "a game not written back writes what came out",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (writeBack) {\n        save.carried.assign(carriedOut.begin(), carriedOut.end());",
+   "replace": "    if (true) {\n        save.carried.assign(carriedOut.begin(), carriedOut.end());",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a settled game not written back*",
+   "expect": "sv-settle-no-write-back"
+  },
+  {
+   "id": "sv-settle-no-write-back-restores-refused",
+   "what": "a game not written back puts the refused entries back in the carried list",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        if (!out[i]) kept.push_back(entered[i]);",
+   "replace": "        kept.push_back(entered[i]);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a settled game not written back*",
+   "expect": "sv-settle-no-write-back"
+  },
+  {
+   "id": "sv-settle-no-write-back-empty",
+   "what": "a game not written back empties the carried list",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    } else {\n        save.carried = UnrefusedOf(entered, out);\n    }",
+   "replace": "    }",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a settled game not written back*",
+   "expect": "sv-settle-no-write-back"
+  },
+  {
+   "id": "sv-settle-no-write-back-no-record",
+   "what": "a game not written back does not write its deaths",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    save.record.deaths += deaths;\n    save.entry.reset();",
+   "replace": "    if (writeBack) save.record.deaths += deaths;\n    save.entry.reset();",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a settled game not written back*",
+   "expect": "sv-settle-no-write-back-record"
+  },
+  {
+   "id": "sv-settle-entry-kept",
+   "what": "the settlement does not clear the entry",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    save.record.deaths += deaths;\n    save.entry.reset();",
+   "replace": "    save.record.deaths += deaths;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a settled game written back*",
+   "expect": "sv-settle-entry-cleared"
+  },
+  {
+   "id": "sv-config-unknown-key",
+   "what": "a block takes keys it does not know",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Config.cpp",
+   "find": "    data::OnlyMembers(block, keys, name);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "config: a missing key*",
+   "expect": "sv-config-unknown-key"
+  },
+  {
+   "id": "sv-config-zero-seconds",
+   "what": "a value of 0 or below is taken",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Config.cpp",
+   "find": "    if (!std::isfinite(seconds) || seconds <= 0) throw",
+   "replace": "    if (!std::isfinite(seconds)) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "config: a missing key*",
+   "expect": "sv-config-positive"
+  },
+  {
+   "id": "sv-config-version-unchecked",
+   "what": "the file is read whatever its version",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Config.cpp",
+   "find": "    if (data::Integer(data::Member(root, \"version\"), \"version\") != 1) throw std::runtime_error(\"version is not 1\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "config: a missing key*",
+   "expect": "sv-config-version"
+  },
+  {
+   "id": "ks-hold-ignored",
+   "what": "a connection that ends takes its player with it (no seat is held)",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    const std::uint64_t limit = *hold > 0 ? sim::TicksFor(*hold, static_cast<std::uint64_t>(fixed->accumulator.Step())) : 0;",
+   "replace": "    const std::uint64_t limit = 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a connection that ends leaves*",
+   "expect": "ks-hold-ignored"
+  },
+  {
+   "id": "ks-never-expires",
+   "what": "a vacant seat is held for ever",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (tick->value - seat.sinceTick >= limit) expired.push_back(user);",
+   "replace": "        if (false) expired.push_back(user);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a seat held for hold_seconds*",
+   "expect": "ks-never-expires"
+  },
+  {
+   "id": "ks-expire-at-threshold",
+   "what": "a vacant seat is given up a step after hold_seconds",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (tick->value - seat.sinceTick >= limit) expired.push_back(user);",
+   "replace": "        if (tick->value - seat.sinceTick > limit) expired.push_back(user);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a seat held for hold_seconds*",
+   "expect": "ks-expire-at-threshold"
+  },
+  {
+   "id": "ks-items-orphaned",
+   "what": "a departing player leaves its items behind (only the player is removed)",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (const HeldItems* list = held.Get<HeldItems>(player)) {\n        for (const K::EntityId item : *list) despawn.Entity(item);\n    }\n    despawn.Entity(player);",
+   "replace": "    despawn.Entity(player);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a seat held for hold_seconds*",
+   "expect": "ks-items-orphaned"
+  },
+  {
+   "id": "ks-input-kept",
+   "what": "a player nobody controls keeps its last input",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (auto input = inputs.GetMut<PlayerInput>(player); input && !(input.Read() == PlayerInput{})) input.Get() = PlayerInput{};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a connection that ends leaves*",
+   "expect": "ks-input-kept"
+  },
+  {
+   "id": "ks-seat-released-on-disconnect",
+   "what": "a vacant seat is not held: the seat is free once the connection ends",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (seats->seats) seats->seats->Hold(user);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a connection that ends leaves*",
+   "expect": "ks-seat-released-on-disconnect"
+  },
+  {
+   "id": "ks-left-admitted",
+   "what": "a user who left the match is let in again",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (left_.contains(userId)) return match::AdmissionRefusal::LeftMatch;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: the seats count*",
+   "expect": "ks-left-admitted"
+  },
+  {
+   "id": "ks-vacant-not-taken-over",
+   "what": "the hand-in naming the entry is answered but the new connection does not take the player over",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (!state.byPeer.contains(peer)) {\n                state.byPeer[peer] = player;",
+   "replace": "            if (false) {\n                state.byPeer[peer] = player;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: within the hold*",
+   "expect": "ks-vacant-not-taken-over"
+  },
+  {
+   "id": "ks-takeover-unconfirmed",
+   "what": "with waitForHandIn a newer connection takes the player over at once, without its hand-in",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (player) vacate(joined->userId, *player);\n",
+   "replace": "            if (player) {\n                byPeer[joined->peer] = *player;\n                controls.Insert(joined->peer, N::PeerControls{*player});\n                continue;\n            }\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a newer handshake*",
+   "expect": "ks-takeover-unconfirmed"
+  },
+  {
+   "id": "ks-abandoned-kept",
+   "what": "another request from a user whose player waits does not let the player depart",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (const auto vacant = state.vacant.find(user); vacant != state.vacant.end() && vacant->second.player == player) {\n            DepartVacant(state, seats, user, held, despawn);\n        } else {\n            Depart(player, held, despawn);\n            NoteLeft(state, seats, user);\n        }\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a new connection that hands in another request*",
+   "expect": "ks-abandoned-kept"
+  },
+  {
+   "id": "ks-hold-not-released-on-takeover",
+   "what": "a seat taken over from its vacant seat stays held",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                state.vacant.erase(vacant);\n                if (seats.seats) seats.seats->Unhold(user);\n",
+   "replace": "                state.vacant.erase(vacant);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: every user away*",
+   "expect": "ks-hold-not-released-on-takeover"
+  },
+  {
+   "id": "ks-settle-skips-vacant",
+   "what": "an EndRound for a player in its vacant seat leaves it there",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            DepartVacant(state, *seats, end->userId, held, despawn);\n            continue;",
+   "replace": "            continue;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: EndRound for a player in its vacant seat*",
+   "expect": "ks-settle-skips-vacant"
+  },
+  {
+   "id": "ks-leave-not-immediate",
+   "what": "LeaveMatch puts the player in a vacant seat instead of letting it depart",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            Depart(player, held, despawn);\n            NoteLeft(state, *seats, user);\n            replies.Send(LeftMatch{leave->peer});",
+   "replace": "            state.vacant[user] = VacantSeat{player, 0};\n            NoteLeft(state, *seats, user);\n            replies.Send(LeftMatch{leave->peer});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: leave: LeaveMatch: the player departs*",
+   "expect": "ks-leave-not-immediate"
+  },
+  {
+   "id": "ks-leave-after-seat",
+   "what": "LeaveOnRequest runs after SeatPlayers",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        leave.mounts.front().before = {\"TakeHandIns\", \"SeatPlayers\", \"SettleRounds\"};",
+   "replace": "        leave.mounts.front().after = {\"SeatPlayers\"};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: leave: a LeaveMatch in the frame its connection ends*",
+   "expect": "ks-leave-after-seat"
+  },
+  {
+   "id": "ks-seat-rules-optional",
+   "what": "a multiplayer end without seat rules loads (as holding no seat) (moved to the kind table: map-is-map, v8-arch-gyo2-save-loadout; the property is the same)",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11",
+    "map-is-map-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    Kind<&RuleTables::seat, &sim::ParseSeatRules>(\"seat\", kMultiEnd),",
+   "replace": "    Kind<&RuleTables::seat, &sim::ParseSeatRules>(\"seat\", 0),",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: seat: a multiplayer end without seat rules*",
+   "expect": "ks-seat-rules-optional"
+  },
+  {
+   "id": "ks-seat-digest",
+   "what": "hold_seconds is not in the rules digest (moved to the kind table: map-is-map, v8-arch-gyo2-save-loadout; the property is the same)",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11",
+    "map-is-map-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);",
+   "replace": "    for (const RuleKind& kind : kRuleKinds) if (kind.name != \"seat\") kind.hash(h, tables);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: seat: hold_seconds is in the rules digest*",
+   "expect": "ks-seat-digest"
+  },
+  {
+   "id": "ks-seat-required-solo",
+   "what": "the single player's end must name seat rules too (the shipped plays/solo.json names none: the content does not load)",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11",
+    "map-is-map-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    Kind<&RuleTables::seat, &sim::ParseSeatRules>(\"seat\", kMultiEnd),",
+   "replace": "    Kind<&RuleTables::seat, &sim::ParseSeatRules>(\"seat\", kBothEnds),",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: seat: a multiplayer end without seat rules*",
+   "expect": "no layer names seat rules"
+  },
+  {
+   "id": "ks-seat-rules-not-given",
+   "what": "the composed rules leave the seat rules as constructed (a Match keeps no seat whatever plays/multi.json says)",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11",
+    "map-is-map-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "            kRuleKinds[kind].take(into, layer->tables);",
+   "replace": "            if (kRuleKinds[kind].name != \"seat\") kRuleKinds[kind].take(into, layer->tables);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: seat: a multiplayer end without seat rules*",
+   "expect": "12\\.5"
+  },
+  {
+   "id": "ks-until-end-expires",
+   "what": "seat rules without hold_seconds give the seat up at once (as 0)",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    const std::optional<double>& hold = rules->tables.seat.holdSeconds;",
+   "replace": "    const std::optional<double> hold = rules->tables.seat.holdSeconds.value_or(0.0);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: seat rules without hold_seconds*",
+   "expect": "ks-hold-until-end"
+  },
+  {
+   "id": "ks-seat-absent-is-zero",
+   "what": "seat rules without hold_seconds read as 0 (no seat kept)",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/SeatRules.cpp",
+   "find": "        if (data::HasMember(json, \"hold_seconds\")) {",
+   "replace": "        rules.holdSeconds = 0.0;\n        if (data::HasMember(json, \"hold_seconds\")) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: seat: seat rules without hold_seconds*",
+   "expect": "ks-seat-until-end"
+  },
+  {
+   "id": "ks-seat-digest-no-presence",
+   "what": "the rules digest does not tell seat rules without hold_seconds from hold_seconds 0",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, static_cast<std::uint8_t>(v.holdSeconds.has_value() ? 1 : 0));\n    if (v.holdSeconds) HashValue(h, *v.holdSeconds);",
+   "replace": "    HashValue(h, v.holdSeconds.value_or(0.0));",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: seat: hold_seconds is in the rules digest*",
+   "expect": "ks-seat-digest-until-end"
+  },
+  {
+   "id": "ks-entry-absent-is-zero",
+   "what": "an entry without hold_seconds reads as 0",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (data::HasMember(json, \"hold_seconds\")) {",
+   "replace": "    entry.holdSeconds = 0.0;\n    if (data::HasMember(json, \"hold_seconds\")) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the entry reads back*",
+   "expect": "ks-entry-until-end"
+  },
+  {
+   "id": "ks-entry-written-zero",
+   "what": "an entry without hold_seconds is written with 0",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        if (entry.holdSeconds) {\n            writer.Key(\"hold_seconds\");\n            writer.Double(*entry.holdSeconds);\n        }",
+   "replace": "        writer.Key(\"hold_seconds\");\n        writer.Double(entry.holdSeconds.value_or(0.0));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the entry reads back*",
+   "expect": "ks-entry-until-end"
+  },
+  {
+   "id": "ks-entry-copies-zero",
+   "what": "the entry notes 0 when the seat rules keep the seat until the game ends",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                      tables.seat.holdSeconds, start->config.reconnect, change.resume, start->afterSplash};",
+   "replace": "                      tables.seat.holdSeconds.value_or(0.0), start->config.reconnect, change.resume, start->afterSplash};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: the shipped seat rules keep*",
+   "expect": "ks-entry-until-end"
+  },
+  {
+   "id": "ks-resume-until-end-gives-up",
+   "what": "the ResumeMatch screen gives an entry without hold_seconds up at once",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "    if (flow.state.entry.holdSeconds && now >= Nanoseconds(*flow.state.entry.holdSeconds)) {",
+   "replace": "    if (now >= Nanoseconds(flow.state.entry.holdSeconds.value_or(0.0))) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: an entry without hold_seconds*",
+   "expect": "ks-resume-until-end"
+  },
+  {
+   "id": "ks-attempt-until-end-gives-up",
+   "what": "an attempt of an entry without hold_seconds is given up at once",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (!hold || origin->resume->spent + real->elapsed < SecondsOf(*hold)) return {};",
+   "replace": "    if (origin->resume->spent + real->elapsed < SecondsOf(hold.value_or(0.0))) return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: an entry without hold_seconds*",
+   "expect": "ks-resume-until-end"
+  },
+  {
+   "id": "sv-result-rules-not-given",
+   "what": "the composed rules leave the result rules as constructed (write_back false whatever the common rules say)",
+   "guards": [
+    "save-loadout-declaration 8.2",
+    "map-is-map-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "            kRuleKinds[kind].take(into, layer->tables);",
+   "replace": "            if (kRuleKinds[kind].name != \"result\") kRuleKinds[kind].take(into, layer->tables);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: result: the shipped common rules*",
+   "expect": "sv-result-shipped"
+  },
+  {
+   "id": "ks-entry-hold",
+   "what": "the save's entry does not keep the mode's hold_seconds",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "SaveEntry written{entry->request, sim->matchId, origin->user, EntryAddress{}, origin->holdSeconds, false};",
+   "replace": "SaveEntry written{entry->request, sim->matchId, origin->user, EntryAddress{}, 0.0, false};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: the entry keeps how long*",
+   "expect": "ks-entry-hold"
+  },
+  {
+   "id": "ks-reconnect-on-closed-by-remote",
+   "what": "a connection the Match closed goes to ResumeMatch as a timed-out one does",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "EntryInSave(from, handIn.Read()) && sim->endCause == N::DisconnectReason::Timeout",
+   "replace": "EntryInSave(from, handIn.Read()) && sim->endCause != N::DisconnectReason::Refused",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a Match that closes the connection*",
+   "expect": "ks-closed-not-resumed"
+  },
+  {
+   "id": "ks-timeout-not-resumed",
+   "what": "a connection that timed out goes back to the lobby: no ResumeMatch",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "if (from.screen == Screen::MultiGame && EntryInSave(from, handIn.Read()) && sim->endCause",
+   "replace": "if (false && EntryInSave(from, handIn.Read()) && sim->endCause",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a connection that times out*",
+   "expect": "ks-timeout-resumes"
+  },
+  {
+   "id": "ks-give-up-leaves",
+   "what": "no receipt within hand_in.give_up_seconds leaves the game instead of ResumeMatch",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "request->next = ResumeChange(*origin, asked, *entry, *deaths, now, \"Match から受け取りの返事がありません\");",
+   "replace": "LeaveGame(request.Get(), \"Match から受け取りの返事がありません\");",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: no receipt within*",
+   "expect": "ks-give-up-resumes"
+  },
+  {
+   "id": "ks-resume-deaths-dropped",
+   "what": "a game going to ResumeMatch drops the deaths it counted",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": ".deaths = deaths.count, .deathSeen = deaths.respawnSeen, .resume = ResumeOf(origin, state, elapsed)};",
+   "replace": ".deaths = 0, .deathSeen = deaths.respawnSeen, .resume = ResumeOf(origin, state, elapsed)};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a connection that times out*",
+   "expect": "ks-resume-deaths-carried"
+  },
+  {
+   "id": "ks-match-id-unchecked",
+   "what": "an attempt hands in to a Match whose id is not the entry's",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "const bool sameMatch = save->entry->match == sim->matchId;",
+   "replace": "const bool sameMatch = true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a Match other than*",
+   "expect": "ks-match-id-checked"
+  },
+  {
+   "id": "ks-attempt-end-not-judged",
+   "what": "an attempt's connection the Match refused (left the match) is tried again until the hold runs out",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "if (JudgeAttemptEnd(*sim->endCause, sim->endDetail) == ResumeVerdict::Ended) {",
+   "replace": "if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the Match's seat given up*",
+   "expect": "ks-resume-ended"
+  },
+  {
+   "id": "ks-attempt-hold-ignored",
+   "what": "an attempt that never connects is not given up at the entry's hold_seconds",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (!hold || origin->resume->spent + real->elapsed < SecondsOf(*hold)) return {};",
+   "replace": "    if (true) return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: at the start an entry joins*",
+   "expect": "ks-resume-gives-up"
+  },
+  {
+   "id": "ks-resume-hold-ignored",
+   "what": "the ResumeMatch screen does not give up at the entry's hold_seconds",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "    if (flow.state.entry.holdSeconds && now >= Nanoseconds(*flow.state.entry.holdSeconds)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: through the entry's Gateway*",
+   "expect": "ks-resume-hold-gives-up"
+  },
+  {
+   "id": "ks-entry-kept-on-410",
+   "what": "a room whose match ended (410) is tried again instead of ending the game",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "if (result.status == 410 || result.status == 404 || result.errorCode == \"not_member\")",
+   "replace": "if (result.status == 4100 || result.status == 404 || result.errorCode == \"not_member\")",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: through the entry's Gateway*",
+   "expect": "ks-entry-cleared-on-410"
+  },
+  {
+   "id": "ks-new-request-on-resume",
+   "what": "ResumeMatch at the start hands in another request than the entry's",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "EntryCarried{save->entry->request, save->entry->received",
+   "replace": "EntryCarried{save->entry->request + 1, save->entry->received",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: at the start an entry joins*",
+   "expect": "ks-resume-entry-request"
+  },
+  {
+   "id": "ks-resume-random-user",
+   "what": "an attempt connects as the Client's own user, not the entry's",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "    target.userId = flow.state.entry.user;\n",
+   "replace": "    target.userId = 1;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: at the start an entry joins*",
+   "expect": "ks-resume-entry-user"
+  },
+  {
+   "id": "ks-expired-token-ends",
+   "what": "a refusal for a stale token is judged the game's end",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    case match::AdmissionRefusal::Expired: return ResumeVerdict::Retry;",
+   "replace": "    case match::AdmissionRefusal::Expired: return ResumeVerdict::Ended;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: what ends an attempt's*",
+   "expect": "ks-expired-token-retries"
+  },
+  {
+   "id": "sv-refusal-sent-as-text",
+   "what": "the Match's admission sends a refusal's name without its code",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "N::NetFailureCode::MessageRejected, match::EncodeAdmissionRefusal(refusal))",
+   "replace": "N::NetFailureCode::MessageRejected, std::string(match::AdmissionRefusalName(refusal)))",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a keyed Match admits only its tokens",
+   "expect": "another user's token"
+  },
+  {
+   "id": "sv-refusal-unknown-code-read",
+   "what": "a code past the last refusal is read as a refusal",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/match/AdmissionRefusal.cpp",
+   "find": "    if (value < kFirstRefusal || value > kLastRefusal) return std::nullopt;",
+   "replace": "    if (value < kFirstRefusal) return std::nullopt;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "admission refusal: a detail without a code*",
+   "expect": "sv-refusal-unknown-code"
+  },
+  {
+   "id": "sv-refusal-code-tail-ignored",
+   "what": "a code followed by other characters before its bracket is read",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/match/AdmissionRefusal.cpp",
+   "find": "    if (failure != std::errc{} || stopped != end) return std::nullopt;",
+   "replace": "    if (failure != std::errc{}) return std::nullopt;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "admission refusal: a detail without a code*",
+   "expect": "sv-refusal-bad-code"
+  },
+  {
+   "id": "sv-refusal-uncoded-retries",
+   "what": "a refusal without a code this build knows is tried again",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    if (!refusal) return ResumeVerdict::Ended;",
+   "replace": "    if (!refusal) return ResumeVerdict::Retry;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a refusal is judged by its code*",
+   "expect": "sv-refusal-uncoded-ends"
+  },
+  {
+   "id": "sv-refusal-token-ends",
+   "what": "a token refusal (its length) is judged the game's end",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    case match::AdmissionRefusal::Length:\n    case match::AdmissionRefusal::Version:",
+   "replace": "    case match::AdmissionRefusal::Length: return ResumeVerdict::Ended;\n    case match::AdmissionRefusal::Version:",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a refusal is judged by its code*",
+   "expect": "sv-refusal-token-retries"
+  },
+  {
+   "id": "sv-refusal-left-retries",
+   "what": "a refusal for a user who left the match is tried again",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    case match::AdmissionRefusal::LeftMatch:\n    case match::AdmissionRefusal::MatchFull: return ResumeVerdict::Ended;",
+   "replace": "    case match::AdmissionRefusal::LeftMatch: return ResumeVerdict::Retry;\n    case match::AdmissionRefusal::MatchFull: return ResumeVerdict::Ended;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a refusal is judged by its code*",
+   "expect": "sv-refusal-left-ends"
+  },
+  {
+   "id": "sv-refusal-full-retries",
+   "what": "a refusal of a full match is tried again",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    case match::AdmissionRefusal::MatchFull: return ResumeVerdict::Ended;",
+   "replace": "    case match::AdmissionRefusal::MatchFull: return ResumeVerdict::Retry;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a refusal is judged by its code*",
+   "expect": "sv-refusal-full-ends"
+  },
+  {
+   "id": "sv-refused-index-unchecked",
+   "what": "a refusal's index is used without asking whether it is inside the entered list",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        if (refusal.index < entered.size()) out[refusal.index] = true;",
+   "replace": "        out.at(refusal.index) = true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: a single player's refusal outside*",
+   "expect": "refusal outside the entered list"
+  },
+  {
+   "id": "sv-leave-deaths-failure-unsaid",
+   "what": "deaths that cannot be written when the game is left are not said",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        change.status = WithNote(std::move(change.status), \"死亡数を記録できません: \" + SaveText(written.error()));",
+   "replace": "        static_cast<void>(change);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: deaths that cannot be written*",
+   "expect": "sv-leave-deaths-failure-said"
+  },
+  {
+   "id": "sv-solo-stash-not-retried",
+   "what": "refused entries the entry could not stash are not stashed by the evacuation",
+   "guards": [
+    "save-loadout-declaration 8.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    entry->stashed = stashed.has_value();",
+   "replace": "    entry->stashed = true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: refused entries that cannot be moved*",
+   "expect": "sv-solo-stash-retried"
+  },
+  {
+   "id": "ks-start-not-resumed",
+   "what": "a Client that starts with an entry goes to the menu, not ResumeMatch",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "if (auto save = ReadSave(SavePath(dataDirectory)); save && save->entry) {",
+   "replace": "if (auto save = ReadSave(SavePath(dataDirectory)); save && false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: at the start an entry joins*",
+   "expect": "ks-start-resumes"
+  },
+  {
+   "id": "ks-received-not-set",
+   "what": "the receipt's write does not mark the entry received",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "if (save.entry && save.entry->request == request) save.entry->received = true;",
+   "replace": "if (false) save.entry->received = true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the receipt empties*",
+   "expect": "sv-receipt-entry"
+  },
+  {
+   "id": "ks-leave-keeps-entry",
+   "what": "the leave (or a ResumeMatch over) does not clear the entry",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (save.entry->received) save.record.deaths += deaths + 1;\n    save.entry.reset();\n",
+   "replace": "    if (save.entry->received) save.record.deaths += deaths + 1;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the menu's leave*",
+   "expect": "ks-leave-entry-cleared"
+  },
+  {
+   "id": "ks-abandon-no-death",
+   "what": "leaving a game whose receipt was written counts no death",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (save.entry->received) save.record.deaths += deaths + 1;",
+   "replace": "    if (false) save.record.deaths += deaths + 1;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the menu's leave*",
+   "expect": "ks-leave-death"
+  },
+  {
+   "id": "ks-leave-sends-before-write",
+   "what": "the leave is sent though the save could not be written first",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set(\"leave_status\", leave.Read().problem);\n                continue;\n",
+   "replace": "                if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set(\"leave_status\", leave.Read().problem);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: a leave whose save*",
+   "expect": "ks-leave-write-first"
+  },
+  {
+   "id": "ks-leave-not-waited",
+   "what": "the leave closes the connection at once instead of waiting for LeftMatch",
+   "guards": [
+    "disconnect-keep-seat-declaration 9.2",
+    "save-loadout-declaration 17.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "if (sim->left || now - asked.firstSent >= SecondsOf(origin->reconnect.leaveWait)) {",
+   "replace": "if (true) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: the leave waits*",
+   "expect": "ks-leave-waits"
+  },
+  {
    "id": "pvp-ws-hide-fires",
    "what": "a player fires and reloads while it puts its weapon away",
    "guards": [
@@ -7602,6 +8965,227 @@
     "./services/matches/"
    ],
    "expect": "fake match: arguments"
+  },
+  {
+   "id": "pvp-final-movement-default-ability",
+   "what": "a player moves with the default ability, not its character's (FinalMovement leaves the character out)",
+   "file": "games/object_fps_pvp/src/world/FinalStats.cpp",
+   "find": "return sim::MovementOf(view.rules.movementAbility, view.rules.tables.movement);",
+   "replace": "return sim::MovementOf(sim::MovementAbility{}, view.rules.tables.movement);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement\\] one second",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-final-movement-default-gravity",
+   "what": "a player moves under the default gravity, not the world's (FinalMovement leaves the rules out)",
+   "file": "games/object_fps_pvp/src/world/FinalStats.cpp",
+   "find": "return sim::MovementOf(view.rules.movementAbility, view.rules.tables.movement);",
+   "replace": "return sim::MovementOf(view.rules.movementAbility, sim::MovementRules{});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement\\] the jump height is the world's",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-of-default-jump",
+   "what": "the composed movement does not take the character's jump speed",
+   "file": "games/object_fps_pvp/src/sim/Movement.cpp",
+   "find": "                    .jumpSpeed = ability.jumpSpeed,",
+   "replace": "                    .jumpSpeed = MovementAbility{}.jumpSpeed,",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement rules: the stance heights*",
+   "expect": "pvp-final-movement\\] the jump is the character's",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-jump-from-fixed-height",
+   "what": "the jump speed is computed from a fixed height under the gravity (the height is then not the world's to decide)",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        body.verticalVelocity = movement.jumpSpeed;",
+   "replace": "        body.verticalVelocity = std::sqrt(2 * movement.gravity * 0.6F);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement\\] the jump height is the world's",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-world-landing-default-gravity",
+   "what": "a World reads a landing's height under the default gravity, not the one the body fell with",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
+   "replace": "        const std::uint32_t damage = sim::LandingDamage(18.0F, rules->tables.damage, *stepped);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement\\] the landing under the world's gravity",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-crouch-speed-unscaled",
+   "what": "a crouched body walks at the full speed",
+   "file": "games/object_fps_pvp/src/sim/Movement.cpp",
+   "find": "    return crouched ? movement.movementSpeed * movement.crouchSpeedScale : movement.movementSpeed;",
+   "replace": "    return movement.movementSpeed;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement rules: the stance heights*",
+   "expect": "MoveSpeed\\(movement, true\\)",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-character-digest-no-movement",
+   "what": "the character digest leaves the whole movement ability out",
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, character.movementAbility);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows the body*,world: the character's movement is read*",
+   "expect": "pvp-character-digest-movement",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-character-digest-no-jump",
+   "what": "the character digest leaves the jump speed out",
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.jumpSpeed);",
+   "replace": "    (void)v.jumpSpeed;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp-character-digest-movement\\] the jump speed",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-character-digest-no-sprint",
+   "what": "the character digest leaves the sprint speed scale out (it acts on nothing yet, but is compared)",
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.sprintSpeedScale);",
+   "replace": "    (void)v.sprintSpeedScale;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp-character-digest-movement\\] the sprint speed scale",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-rules-take-anything",
+   "what": "the world's movement rules read a character's value (a speed or the jump) without a word",
+   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
+   "find": "        data::OnlyMembers(json, {\"version\", \"gravity\", \"hold_jump\"}, \"the movement rules\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement rules: what a movement rules file says*",
+   "expect": "pvp-movement-rules-v4",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-rules-version",
+   "what": "movement rules of version 3 (with the character's speeds and jump) are read",
+   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
+   "find": "\"version\") != 4) throw std::runtime_error(\"unsupported version\");",
+   "replace": "\"version\") < 3) throw std::runtime_error(\"unsupported version\");",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement rules: what a movement rules file says*",
+   "expect": "pvp-movement-rules-v4",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-ability-take-anything",
+   "what": "a character's movement reads a member it does not know (the world's gravity, the old jump height)",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        data::OnlyMembers(json, {\"movement_speed\", \"crouch_speed_scale\", \"jump_speed\", \"sprint_speed_scale\"}, \"movement\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-only",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-crouch-unread",
+   "what": "the character's crouch speed scale is not read (always the default)",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        ability.crouchSpeedScale = data::PositiveOr(json, \"crouch_speed_scale\", ability.crouchSpeedScale);",
+   "replace": "        (void)data::PositiveOr(json, \"crouch_speed_scale\", ability.crouchSpeedScale);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-read\\] crouch_speed_scale",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-sprint-unread",
+   "what": "the character's sprint speed scale is not read (always the default)",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        ability.sprintSpeedScale = data::PositiveOr(json, \"sprint_speed_scale\", ability.sprintSpeedScale);",
+   "replace": "        (void)data::PositiveOr(json, \"sprint_speed_scale\", ability.sprintSpeedScale);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-read\\] sprint_speed_scale",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-sprint-unbounded",
+   "what": "a sprint speed scale above 3 is read",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        if (ability.sprintSpeedScale > 3) throw",
+   "replace": "        if (false) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-sprint-range",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-character-movement-unset",
+   "what": "the rig keeps the default movement, not its file's",
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        rig.movementAbility = *movementAbility;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's movement is read*",
+   "expect": "pvp-character-movement-read",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-world-movement-uncopied",
+   "what": "a World plays the default movement ability, not its character's (GameRulesOf leaves it out)",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    rules.movementAbility = content.character->movementAbility;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's movement is read*",
+   "expect": "pvp-character-movement-read\\] the World's copy",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
   }
  ]
 }

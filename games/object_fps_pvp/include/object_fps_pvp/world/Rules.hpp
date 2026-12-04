@@ -16,8 +16,11 @@
 // one layer only: two layers naming one kind is content that does not load (nothing overrides anything: which layer
 // owns a kind is seen at a glance). Each layer is read on its own and the layers are composed when a World is built
 // (ComposeRules). The kinds the game knows (RuleKinds in Rules.cpp), each a file under the content root, and the ends
-// that require them: movement (sim/MovementRules.hpp, both), damage (sim/DamageRules.hpp, neither; none: a landing
-// never hurts), death (sim/DeathRules.hpp, both), interaction and ground_items (sim/ReachRules.hpp, both). The weapons
+// that require them: movement (sim/MovementRules.hpp, both: the world's gravity and hold_jump; a character's speeds
+// and jump are its own, character.json's movement), damage (sim/DamageRules.hpp, neither; none: a landing
+// never hurts), death (sim/DeathRules.hpp, both), interaction and ground_items (sim/ReachRules.hpp, both), result
+// (sim/ResultRules.hpp, both: whether a game's result is written back into the save) and seat (sim/SeatRules.hpp, the
+// multiplayer end: how long the Match keeps a seat whose connection ended). The weapons
 // and the items are the game's content (sim/WeaponRules.hpp, sim/ItemDefinition.hpp), the same in every match, and go
 // into every rules digest. The arena a match plays adapts to the rules: it decides none of them (arena-rules-split
 // declaration).
@@ -27,6 +30,8 @@
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/ReachRules.hpp"
+#include "object_fps_pvp/sim/ResultRules.hpp"
+#include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 
@@ -72,6 +77,8 @@ struct RuleTables final {
     sim::DeathRules death;
     sim::InteractionRules interaction;
     sim::GroundItemRules groundItems;
+    sim::ResultRules result;
+    sim::SeatRules seat;
 };
 
 // Which end's rules a World plays: the solo end (a Local World) or the multiplayer end (the Match, a Client).

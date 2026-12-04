@@ -40,8 +40,9 @@ TEST_CASE("world: the shipped team rules: survival only, the single player's, wi
     CHECK(multi.teamRules == 0);
     CHECK(solo.teamRules == 0);
     CHECK(multi.digest != 0);
-    // Both ends' layers are empty so far: the same tables at both.
-    CHECK(solo.digest == multi.digest);
+    // The single player's end names nothing; the multiplayer end names the seat rules only (save-loadout declaration
+    // 17.2): the other tables are the same at both.
+    CHECK(solo.tables.movement == multi.tables.movement);
     CHECK(multi.tables.interaction.reach == doctest::Approx(1.5F));
     CHECK(multi.tables.groundItems.reach == doctest::Approx(2.0F));
     CHECK(content.FindTeamRules("survival") == std::optional<std::size_t>{0});
@@ -65,8 +66,7 @@ TEST_CASE("world: the single player's team rule is the solo one, wherever team_r
 
 TEST_CASE("world: team rules read; one with other rules has another digest, the same values the same one") {
     RulesFolder folder;
-    folder.Write("rules/slow.json", R"({"version": 3, "movement_speed": 3, "jump_height": 0.6, "gravity": 18, "crouch_speed_scale": 0.25,)"
-                                     R"( "sprint_speed_scale": 1.0, "hold_jump": true})");
+    folder.Write("rules/slow.json", R"({"version": 4, "gravity": 9, "hold_jump": true})");
     // The movement rules from the team rules, not the common layer: each team rule gives its own.
     folder.Write("rules/rules.json", LayerText(CommonWithout("movement")));
     // The same values as the shipped written otherwise (CRLF, other spaces): the digest does not see the bytes.
@@ -82,7 +82,7 @@ TEST_CASE("world: team rules read; one with other rules has another digest, the 
     CHECK(Multi(*content, 0).digest == Multi(*ShippedContent(), 0).digest);
     // Another id with the same values: the same rules (the id is compared on its own: MismatchKind::TeamRules).
     CHECK(Multi(*content, 1).digest == Multi(*content, 0).digest);
-    CHECK(Multi(*content, 2).tables.movement.crouchSpeedScale == 0.25F);
+    CHECK(Multi(*content, 2).tables.movement.gravity == 9.0F);
     CHECK(Multi(*content, 2).digest != Multi(*content, 0).digest);
 }
 
@@ -117,7 +117,7 @@ TEST_CASE("world: a rule kind is in one layer only: the common rules, an end's o
         // A kind of one end only: the multiplayer end's damage rules are not the single player's.
         RulesFolder folder;
         folder.Write("rules/rules.json", LayerText(CommonWithout("damage")));
-        folder.Write("plays/multi.json", LayerText(R"({"damage": "rules/damage_rules.json"})"));
+        folder.Write("plays/multi.json", LayerText(R"({"damage": "rules/damage_rules.json", "seat": "rules/seat_rules.json"})"));
         std::string error;
         const auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);
@@ -130,8 +130,7 @@ TEST_CASE("world: a rule kind is in one layer only: the common rules, an end's o
 TEST_CASE("world: the rules digest follows each rule value: the movement, damage, death, interaction and ground item rules, the weapons and the items") {
     // The common layer read with one rule value changed at a time: each gives another digest.
     const auto& content = *ShippedContent();
-    const std::string shippedMovement = R"({"version": 3, "movement_speed": 3, "jump_height": 0.6, "gravity": 18, "crouch_speed_scale": 0.5,)"
-                                        R"( "sprint_speed_scale": 1.0, "hold_jump": true})";
+    const std::string shippedMovement = R"({"version": 4, "gravity": 18, "hold_jump": true})";
     const std::string shippedDamage = R"({"version": 1, "fall_damage": {"safe_height": 4.0, "points_per_metre": 15}})";
     const std::string shippedDeath = R"({"version": 1, "after_death": {"respawn": {"seconds": 3}}})";
     const std::string shippedInteraction = R"({"version": 1, "reach": 1.5})";
@@ -151,7 +150,7 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
         folder.Write("rules/interaction.json", tables.interaction);
         folder.Write("rules/ground_items.json", tables.groundItems);
         std::string rules = R"({"movement": "rules/movement.json", "death": "rules/death.json", "interaction": "rules/interaction.json",)"
-                            R"( "ground_items": "rules/ground_items.json")";
+                            R"( "ground_items": "rules/ground_items.json", "result": "rules/result_write_back.json")";
         if (damage) {
             folder.Write("rules/damage.json", *damage);
             rules += R"(, "damage": "rules/damage.json")";
@@ -168,14 +167,11 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     };
     const std::uint64_t base = digestOf(shippedMovement, shippedDamage, shipped);
     CHECK(digestOf(shippedMovement, shippedDamage, shipped) == base);
-    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"crouch_speed_scale\": 0.5", "\"crouch_speed_scale\": 0.4"), shippedDamage, shipped) != base,
-                  "rulesDigest: the movement rules' crouch speed scale");
-    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"movement_speed\": 3", "\"movement_speed\": 3.5"), shippedDamage, shipped) != base,
-                  "[pvp-rules-digest-speed] rulesDigest: the movement speed");
-    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"jump_height\": 0.6", "\"jump_height\": 0.7"), shippedDamage, shipped) != base,
-                  "[pvp-rules-digest-jump] rulesDigest: the jump height");
+    // The speeds and the jump are the character's (its digest: ContentTests' [pvp-character-digest-movement]).
     CHECK_MESSAGE(digestOf(with(shippedMovement, "\"gravity\": 18", "\"gravity\": 17"), shippedDamage, shipped) != base,
                   "[pvp-rules-digest-gravity] rulesDigest: the gravity");
+    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"hold_jump\": true", "\"hold_jump\": false"), shippedDamage, shipped) != base,
+                  "[pvp-rules-digest-hold-jump] rulesDigest: hold_jump");
     CHECK_MESSAGE(digestOf(shippedMovement, with(shippedDamage, "4.0", "4.5"), shipped) != base,
                   "[pvp-rules-digest-fall] rulesDigest: the fall damage's safe height");
     CHECK_MESSAGE(digestOf(shippedMovement, with(shippedDamage, "15}", "16}"), shipped) != base,
@@ -255,8 +251,8 @@ TEST_CASE("world: rule layers that name an unknown rule kind, leave out a requir
     };
     using F = const RulesFolder&;
     refused([](F f) { f.TeamRules({{"a.json", TeamRulesFileText("a", R"({"weapons": "rules/movement_rules.json"})")}}); }, "team_rules/a.json: the game knows no rule kind 'weapons'");
-    refused([](F f) { f.Write("plays/solo.json", LayerText(R"({"seat": "rules/movement_rules.json"})")); }, "plays/solo.json: the game knows no rule kind 'seat'");
-    for (const char* kind : {"movement", "death", "interaction", "ground_items"}) {
+    refused([](F f) { f.Write("plays/solo.json", LayerText(R"({"seats": "rules/movement_rules.json"})")); }, "plays/solo.json: the game knows no rule kind 'seats'");
+    for (const char* kind : {"movement", "death", "interaction", "ground_items", "result"}) {
         refused([&](F f) { f.Write("rules/rules.json", LayerText(CommonWithout(kind))); },
                 std::string("no layer names ") + kind + " rules");
     }
@@ -264,7 +260,7 @@ TEST_CASE("world: rule layers that name an unknown rule kind, leave out a requir
     // without it.
     refused([](F f) {
         f.Write("rules/rules.json", LayerText(CommonWithout("movement")));
-        f.Write("plays/multi.json", LayerText(R"({"movement": "rules/movement_rules.json"})"));
+        f.Write("plays/multi.json", LayerText(R"({"movement": "rules/movement_rules.json", "seat": "rules/seat_rules.json"})"));
     }, "/plays/solo.json, ");
     refused([](F f) { f.TeamRules({{"a.json", TeamRulesFileText("a", "{}", false)}}); }, "0 team rules are solo, not one");
     refused([](F f) { f.TeamRules({{"a.json", TeamRulesFileText("a")}, {"b.json", TeamRulesFileText("b")}}); }, "2 team rules are solo, not one");
@@ -279,4 +275,135 @@ TEST_CASE("world: rule layers that name an unknown rule kind, leave out a requir
     refused([](F f) { f.Write("rules/rules.json", LayerText(CommonWithout("damage").replace(1, 0, R"("damage": "rules/movement_rules.json", )"))); },
             "rules/movement_rules.json: unsupported version");
     refused([](F f) { f.Write("plays/multi.json", R"({"version": 2, "rules": {}})"); }, "plays/multi.json: unsupported version");
+}
+
+// ---- The result rules (save-loadout declaration 6.5; map-is-map declaration 7: the common rules' until the stage rules
+// decide it): whether a game's result is written back into the save.
+
+TEST_CASE("world: result: the shipped common rules write the result back, at both ends") {
+    const PW::GameContent& content = *ShippedContent();
+    CHECK_MESSAGE(Multi(content, 0).tables.result.writeBack, "[sv-result-shipped] the multiplayer end");
+    CHECK_MESSAGE(Solo(content).tables.result.writeBack, "[sv-result-shipped] the single player's end");
+}
+
+TEST_CASE("world: result: rules without result rules do not load; a result table read strictly names its file and key") {
+    const auto refused = [](const std::string& table, const std::vector<std::string>& expected) {
+        RulesFolder folder;
+        folder.Write("rules/result.json", table);
+        folder.Write("rules/rules.json", LayerText(CommonWithout("result").replace(1, 0, R"("result": "rules/result.json", )")));
+        std::string error;
+        CHECK_FALSE_MESSAGE(Load(folder, error) != nullptr, "[sv-result-refused] " << table);
+        for (const std::string& part : expected) CHECK_MESSAGE(error.find(part) != std::string::npos, "[sv-result-refused] " << error);
+    };
+    {
+        RulesFolder folder;
+        folder.Write("rules/rules.json", LayerText(CommonWithout("result")));
+        std::string error;
+        CHECK_FALSE_MESSAGE(Load(folder, error) != nullptr, "[sv-result-refused] no result rules");
+        CHECK_MESSAGE(error.find("no layer names result rules") != std::string::npos, "[sv-result-refused] " << error);
+    }
+    refused(R"({"version": 2, "write_back": true})", {"rules/result.json", "version"});
+    refused(R"({"version": 1})", {"rules/result.json", "write_back"});
+    refused(R"({"version": 1, "write_back": "true"})", {"rules/result.json", "write_back"});
+    refused(R"({"version": 1, "write_back": true, "end_on_evacuate": true})", {"rules/result.json", "end_on_evacuate"});
+    for (const bool writeBack : {true, false}) {
+        RulesFolder folder;
+        folder.Write("rules/result.json", std::string(R"({"version": 1, "write_back": )") + (writeBack ? "true" : "false") + "}");
+        folder.Write("rules/rules.json", LayerText(CommonWithout("result").replace(1, 0, R"("result": "rules/result.json", )")));
+        std::string error;
+        const auto content = Load(folder, error);
+        REQUIRE_MESSAGE(content != nullptr, error);
+        CHECK_MESSAGE(Multi(*content, 0).tables.result.writeBack == writeBack, "[sv-result-read] " << writeBack);
+        CHECK_MESSAGE(Solo(*content).tables.result.writeBack == writeBack, "[sv-result-read] " << writeBack);
+    }
+}
+
+TEST_CASE("world: result: write_back is in the rules digest; a Client whose rules write back otherwise than the Match's is a rules mismatch") {
+    const auto contentWith = [](const bool writeBack) {
+        RulesFolder folder;
+        folder.Write("rules/result.json", std::string(R"({"version": 1, "write_back": )") + (writeBack ? "true" : "false") + "}");
+        folder.Write("rules/rules.json", LayerText(CommonWithout("result").replace(1, 0, R"("result": "rules/result.json", )")));
+        std::string error;
+        auto content = Load(folder, error);
+        REQUIRE_MESSAGE(content != nullptr, error);
+        return content;
+    };
+    const auto back = contentWith(true);
+    const auto kept = contentWith(false);
+    CHECK(Multi(*back, 0).digest == Multi(*ShippedContent(), 0).digest);
+    CHECK_MESSAGE(Multi(*kept, 0).digest != Multi(*back, 0).digest, "[sv-result-digest]");
+    Session session(1, 4, 0, kept);
+    session.Frames(90);
+    const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
+    CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "[sv-result-mismatch] " << mismatch.reason);
+}
+
+// ---- The seat rules (disconnect-keep-seat declaration 4.3; map-is-map declaration 7): how long the Match keeps a seat
+// whose connection ended. The multiplayer end's (plays/multi.json): the single player has no seat to keep.
+
+TEST_CASE("world: seat: the shipped multiplayer end reads the seat rules; the single player's end needs none") {
+    const PW::GameContent& content = *ShippedContent();
+    const PW::PlayedRules multi = Multi(content, 0);
+    CHECK_MESSAGE(!multi.tables.seat.holdSeconds.has_value(), "[ks-seat-shipped] the seat is kept until the game ends");
+    CHECK(PW::GameRulesOf(content, multi.tables, 0).tables.seat == multi.tables.seat);
+    CHECK_MESSAGE((content.rules.ends[static_cast<std::size_t>(PW::PlayEnd::Solo)].kinds == 0), "[ks-seat-shipped] plays/solo.json names nothing");
+}
+
+TEST_CASE("world: seat: a multiplayer end without seat rules does not load, the single player's end loads without; a seat table read strictly names its file and key") {
+    {
+        RulesFolder folder;
+        folder.Write("plays/multi.json", LayerText("{}"));
+        std::string error;
+        CHECK_FALSE_MESSAGE(Load(folder, error) != nullptr, "[ks-seat-rules-optional] no seat rules at the multiplayer end");
+        CHECK_MESSAGE(error.find("no layer names seat rules") != std::string::npos, "[ks-seat-rules-optional] " << error);
+    }
+    const auto refused = [](const std::string& table, const std::vector<std::string>& expected) {
+        RulesFolder folder;
+        folder.Write("rules/seat.json", table);
+        folder.Write("plays/multi.json", LayerText(R"({"seat": "rules/seat.json"})"));
+        std::string error;
+        CHECK_FALSE_MESSAGE(Load(folder, error) != nullptr, "[ks-seat-rules-optional] " << table);
+        for (const std::string& part : expected) CHECK_MESSAGE(error.find(part) != std::string::npos, "[ks-seat-rules-optional] " << error);
+    };
+    refused(R"({"version": 2, "hold_seconds": 1})", {"rules/seat.json", "version"});
+    refused(R"({"version": 1, "hold_seconds": -1})", {"rules/seat.json", "hold_seconds"});
+    refused(R"({"version": 1, "hold_seconds": "5"})", {"rules/seat.json", "hold_seconds"});
+    refused(R"({"version": 1, "hold_seconds": 5, "reconnect": true})", {"rules/seat.json", "reconnect"});
+    RulesFolder folder;
+    folder.Write("rules/seat.json", R"({"version": 1, "hold_seconds": 12.5})");
+    folder.Write("plays/multi.json", LayerText(R"({"seat": "rules/seat.json"})"));
+    std::string error;
+    const auto content = Load(folder, error);
+    REQUIRE_MESSAGE(content != nullptr, error);
+    CHECK(Multi(*content, 0).tables.seat.holdSeconds == 12.5);
+    CHECK_MESSAGE(!Solo(*content).tables.seat.holdSeconds.has_value(), "[ks-seat-multi-only] the single player's end does not compose plays/multi.json");
+}
+
+TEST_CASE("world: seat: seat rules without hold_seconds keep the seat until the game ends; 0 keeps none") {
+    const auto read = [](const std::string& table) {
+        RulesFolder folder;
+        folder.Write("rules/seat.json", table);
+        folder.Write("plays/multi.json", LayerText(R"({"seat": "rules/seat.json"})"));
+        std::string error;
+        const auto content = Load(folder, error);
+        REQUIRE_MESSAGE(content != nullptr, error);
+        return Multi(*content, 0).tables.seat;
+    };
+    CHECK_MESSAGE(!read(R"({"version": 1})").holdSeconds.has_value(), "[ks-seat-until-end] no hold_seconds: until the game ends");
+    CHECK_MESSAGE(read(R"({"version": 1, "hold_seconds": 0})").holdSeconds == 0.0, "[ks-seat-until-end] 0 is not the same as absent");
+}
+
+TEST_CASE("world: seat: hold_seconds is in the rules digest, and whether the seat rules have it") {
+    const auto digestWith = [](const std::string& seconds) {
+        RulesFolder folder;
+        folder.Write("rules/seat.json", seconds.empty() ? std::string(R"({"version": 1})") : R"({"version": 1, "hold_seconds": )" + seconds + "}");
+        folder.Write("plays/multi.json", LayerText(R"({"seat": "rules/seat.json"})"));
+        std::string error;
+        const auto content = Load(folder, error);
+        REQUIRE_MESSAGE(content != nullptr, error);
+        return Multi(*content, 0).digest;
+    };
+    CHECK(digestWith("") == Multi(*ShippedContent(), 0).digest);
+    CHECK_MESSAGE(digestWith("10") != digestWith("0"), "[ks-seat-digest]");
+    CHECK_MESSAGE(digestWith("0") != digestWith(""), "[ks-seat-digest-until-end] until the game ends is not 0");
 }
