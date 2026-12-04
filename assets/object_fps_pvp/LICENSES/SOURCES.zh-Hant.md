@@ -6,6 +6,7 @@
 |---|---|---|
 | `audio/gun_shoot.wav`、`audio/gun_reload.wav`、`audio/hit_flesh.wav`、`audio/player_footstep.wav` | 使用者自己的混音（2026-10-30，master `assets/object_fps_pvp/audio/`） | 使用者本人製作 |
 | `audio/door_open.wav`、`audio/door_close.wav` | 程式合成（`games/object_fps_pvp/sounds-src/door_sounds.py`，固定 seed，每次產出相同的位元組；2026-11-28 門線 `v8-arch-gyo2-interact-door`） | 產品自己製作 |
+| `audio/weapon_holster.wav`、`audio/weapon_draw.wav`、`audio/dry_fire.wav`、`audio/player_death.wav`、`audio/item_pickup.wav` | 程式合成的佔位（`games/object_fps_pvp/sounds-src/placeholder_sounds.py`，固定 seed，每次產出相同的位元組；2026-12-04 音效補齊 `v8-arch-gyo2-sound-fill`）；使用者之後換正式檔 | 產品自己製作 |
 | `fonts/BIZUDPGothic-Regular.ttf` | BIZ UDPGothic | SIL OFL 1.1（`BIZUDPGothic-OFL.txt`） |
 | `maps/*.json`、`maps/*.voxel_mesh.json` | 產品自己的資料（voxel 地圖編輯器烘出，master `assets/object_fps_pvp/maps/`） | 產品的資料 |
 | `animations/ual_mannequin/UAL1_Standard.fbx` | Quaternius 的 Universal Animation Library [Standard]（https://quaternius.com/）。和使用者的 `Universal Animation Library[Standard].zip` 裡的 `Unity/UAL1_Standard.fbx` 逐位元組相同（SHA-256 `21b32d91…`）；同包的 `License.txt` 寫 CC0 1.0、「Models by @Quaternius」（2026-11-29 對照）。master `docs/object_fps_pvp/assets.zh-Hant.md` 附錄 A.3 | CC0 |
