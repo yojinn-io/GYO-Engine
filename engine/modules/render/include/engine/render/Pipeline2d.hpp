@@ -117,29 +117,42 @@ struct ResolvedImage final {
 // view: the source World's AssetView (read through ExtractRes), or null when the source has none.
 [[nodiscard]] ResolvedImage ResolveImage(const ImageRef& image, TextureFilter filter, const WorldAsset::AssetView* view);
 
+// The format of the texture of an image stored as `image` and sampled as `sampled` asks (decoded to linear light when
+// SampledAsLinear(sampled), else as stored): the image's own blocks or pixels, as they are (render-pipeline F
+// declaration 1.3 point 7). nullopt: a BC5 picture decoded (it holds a normal map's data, not colours).
+[[nodiscard]] std::optional<TextureFormat> TextureFormatOf(Image::ImageFormat image, TextureFormat sampled) noexcept;
+
 // render's Resource in the render World (sprite_render): the textures made from images, made the first time a
 // drawable shows the image (Bevy's RenderAssets<GpuImage>, made in prepare_assets, bevy_render/src/render_asset.rs:393).
 // An asset's texture stays while the render World lives; an image the author holds is let go after a frame in which no
 // drawable showed it.
 class RenderImages final {
 public:
-    // The texture of image for this frame, made from its pixels when there is none (asked on textures); the white
-    // texture for no picture. Null image data (an asset not loaded, a null pointer): nullopt, the drawable is skipped.
-    // The size of the picture in pixels in size (1 x 1 for none).
+    // The texture of image for this frame, made from its pixels (all its levels, in its format; TextureFormatOf) when
+    // there is none (asked on textures); the white texture for no picture. Null image data (an asset not loaded, a null
+    // pointer): nullopt, the drawable is skipped. A picture that cannot be sampled as the key asks (TextureFormatOf):
+    // nullopt, counted once (Refused) until the picture changes. The size of the picture in pixels in size (1 x 1 for
+    // none).
     std::optional<TextureId> Use(const ImageKey& key, const Image::ImageData* data, std::shared_ptr<const Image::ImageData> holder,
                                  RenderTextures& textures, Math::Vec2& size);
     // After a frame's extract: lets go of the textures of held images no drawable showed this frame.
     void EndFrame(RenderTextures& textures);
     [[nodiscard]] std::size_t Count() const noexcept { return entries_.size(); }
+    // The pictures refused (a data error: the drawables that show one are skipped), and the last one's why.
+    [[nodiscard]] std::size_t Refused() const noexcept { return refused_; }
+    [[nodiscard]] const std::string& LastRefusal() const noexcept { return lastRefusal_; }
 
 private:
     struct Entry {
-        TextureId texture;
+        // None: the picture was refused.
+        std::optional<TextureId> texture;
         Math::Vec2 size;
         std::shared_ptr<const Image::ImageData> holder;
         bool used = false;
     };
     std::map<ImageKey, Entry> entries_;
+    std::size_t refused_ = 0;
+    std::string lastRefusal_;
 };
 
 inline void HashValue(Kernel::Hasher&, const ExtractedCameras&) {}

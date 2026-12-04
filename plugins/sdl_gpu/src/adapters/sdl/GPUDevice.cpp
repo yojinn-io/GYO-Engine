@@ -99,6 +99,9 @@ SDL_GPUTextureFormat SDLTextureFormat(const R::TextureFormat format) noexcept {
     switch (format) {
     case R::TextureFormat::Rgba8Unorm: return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     case R::TextureFormat::Rgba8UnormSrgb: return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB;
+    case R::TextureFormat::Bc7RgbaUnorm: return SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM;
+    case R::TextureFormat::Bc7RgbaUnormSrgb: return SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM_SRGB;
+    case R::TextureFormat::Bc5RgUnorm: return SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM;
     }
     return SDL_GPU_TEXTUREFORMAT_INVALID;
 }
@@ -304,11 +307,15 @@ SDL_GPUShader* MakeShader(SDL_GPUDevice* device, const EmbeddedShader& shader, s
     return nullptr;
 }
 
+// A texture's sampler: Linear also between levels (trilinear), Nearest the nearest level; every level may be taken (the
+// LOD clamped at 32 as Bevy's ImageSamplerDescriptor::lod_max_clamp, bevy_image/src/image.rs:902: the default of 0 would
+// keep to level 0).
 SDL_GPUSampler* MakeSampler(SDL_GPUDevice* device, const SDL_GPUFilter filter) {
     SDL_GPUSamplerCreateInfo info{};
     info.min_filter = filter;
     info.mag_filter = filter;
-    info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+    info.mipmap_mode = filter == SDL_GPU_FILTER_LINEAR ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+    info.max_lod = 32.0F;
     info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
@@ -783,9 +790,10 @@ struct GPUDevice::State {
         return transfer != nullptr;
     }
 
-    // A 2D texture; nullptr when the device does not take the format for usage or SDL refuses (error says which).
+    // A 2D texture of levels levels; nullptr when the device does not take the format for usage or SDL refuses (error
+    // says which).
     SDL_GPUTexture* MakeTexture(const std::uint32_t width, const std::uint32_t height, const SDL_GPUTextureUsageFlags usage,
-                                const SDL_GPUTextureFormat format, std::string& error) const {
+                                const SDL_GPUTextureFormat format, std::string& error, const std::uint32_t levels = 1) const {
         // SDL_gpu.h:4478: a format is not taken for every usage on every driver (Lavapipe included); asked, not assumed.
         if (!SDL_GPUTextureSupportsFormat(device, format, SDL_GPU_TEXTURETYPE_2D, usage)) {
             error = "the device does not support this texture format for this usage";
@@ -798,7 +806,7 @@ struct GPUDevice::State {
         info.width = width;
         info.height = height;
         info.layer_count_or_depth = 1;
-        info.num_levels = 1;
+        info.num_levels = levels;
         info.sample_count = SDL_GPU_SAMPLECOUNT_1;
         SDL_GPUTexture* made = SDL_CreateGPUTexture(device, &info);
         if (made == nullptr) error = SDLError("SDL_CreateGPUTexture");
@@ -839,6 +847,9 @@ struct GPUDevice::State {
             std::uint64_t offset;
             SDL_GPUTexture* texture;
             R::TextureRegion region;
+            std::uint32_t level = 0;
+            // Blocks of 4 x 4: a row of the source holds a whole number of blocks.
+            bool blocks = false;
         };
         std::vector<TextureCopy> textureCopies;
         struct BufferCopy {
@@ -874,33 +885,42 @@ struct GPUDevice::State {
 
     // Applies the asks to the texture table (makes now, lets go after the copy pass; the pixels go in the copy pass).
     void ApplyAsks(const std::span<const R::TextureOp> asks, Frame& frame, FrameTally& tally, R::RenderFrameReceipt& receipt) {
-        const auto place = [&](const std::vector<std::uint8_t>& pixels) {
+        const auto place = [&](const std::uint8_t* bytes, const std::size_t size) {
             frame.total = AlignUp(frame.total);
             const std::uint64_t offset = frame.total;
-            frame.uploads.push_back(Upload{offset, pixels.data(), pixels.size()});
-            frame.total += pixels.size();
+            frame.uploads.push_back(Upload{offset, bytes, size});
+            frame.total += size;
             return offset;
         };
         for (const R::TextureOp& ask : asks) {
             if (const auto* make = std::get_if<R::TextureCreate>(&ask)) {
-                const SDL_GPUTextureFormat format = SDLTextureFormat(make->desc.format);
+                const R::TextureDesc& desc = make->desc;
+                const SDL_GPUTextureFormat format = SDLTextureFormat(desc.format);
                 SDL_GPUTexture* texture =
-                    MakeTexture(make->desc.width, make->desc.height, SDL_GPU_TEXTUREUSAGE_SAMPLER, format, tally.lastRefusal);
+                    MakeTexture(desc.width, desc.height, SDL_GPU_TEXTUREUSAGE_SAMPLER, format, tally.lastRefusal, desc.levels);
                 if (texture == nullptr) {
                     ++tally.refusedAsks;
                     continue;
                 }
-                textures[make->id.value] =
-                    GPUTexture{texture, make->desc.filter, R::SampledAsLinear(make->desc.format), make->desc.width, make->desc.height};
+                textures[make->id.value] = GPUTexture{texture, desc.filter, R::SampledAsLinear(desc.format), desc.width, desc.height};
                 frame.made.push_back(make->id.value);
-                frame.textureCopies.push_back({place(make->pixels), texture, R::TextureRegion{0, 0, make->desc.width, make->desc.height}});
+                // Each level its own copy, from where it starts in the pixels (level 0 first).
+                std::size_t start = 0;
+                for (std::uint32_t level = 0; level < desc.levels; ++level) {
+                    const std::uint32_t width = R::TextureLevelExtent(desc.width, level);
+                    const std::uint32_t height = R::TextureLevelExtent(desc.height, level);
+                    const std::size_t size = R::TextureLevelBytes(desc.format, width, height);
+                    frame.textureCopies.push_back(
+                        {place(make->pixels.data() + start, size), texture, R::TextureRegion{0, 0, width, height}, level, R::IsCompressed(desc.format)});
+                    start += size;
+                }
             } else if (const auto* update = std::get_if<R::TextureUpdate>(&ask)) {
                 const auto it = textures.find(update->id.value);
                 if (it == textures.end()) {
                     ++tally.refusedAsks;
                     continue;
                 }
-                frame.textureCopies.push_back({place(update->pixels), it->second.texture, update->region});
+                frame.textureCopies.push_back({place(update->pixels.data(), update->pixels.size()), it->second.texture, update->region});
             } else if (const auto* release = std::get_if<R::TextureRelease>(&ask)) {
                 if (const auto it = textures.find(release->id.value); it != textures.end()) {
                     frame.released.push_back(it->second.texture);
@@ -1185,10 +1205,12 @@ struct GPUDevice::State {
             SDL_GPUTextureTransferInfo source{};
             source.transfer_buffer = transfer;
             source.offset = static_cast<std::uint32_t>(c.offset);
-            source.pixels_per_row = c.region.width;
-            source.rows_per_layer = c.region.height;
+            // In texels, a block format's rounded up to whole blocks (SDL_gpu.h:1412-1418).
+            source.pixels_per_row = c.blocks ? (c.region.width + 3) / 4 * 4 : c.region.width;
+            source.rows_per_layer = c.blocks ? (c.region.height + 3) / 4 * 4 : c.region.height;
             SDL_GPUTextureRegion destination{};
             destination.texture = c.texture;
+            destination.mip_level = c.level;
             destination.x = c.region.x;
             destination.y = c.region.y;
             destination.w = c.region.width;

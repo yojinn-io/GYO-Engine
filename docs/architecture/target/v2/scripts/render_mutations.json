@@ -375,7 +375,7 @@
     "render section 3"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                frame.textureCopies.push_back({place(update->pixels), it->second.texture, update->region});\n",
+   "find": "                frame.textureCopies.push_back({place(update->pixels.data(), update->pixels.size()), it->second.texture, update->region});\n",
    "replace": "",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass2d: a texture*",
@@ -811,8 +811,8 @@
     "render section 7"
    ],
    "file": "engine/modules/render/src/Pipeline2d.cpp",
-   "find": "        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), key.filter, key.format},",
-   "replace": "        const TextureId id = textures.Create(TextureDesc{data->Width(), data->Height(), TextureFilter::Linear, key.format},",
+   "find": "            id = textures.Create(TextureDesc{data->Width(), data->Height(), key.filter, *format, data->LevelCount()},",
+   "replace": "            id = textures.Create(TextureDesc{data->Width(), data->Height(), TextureFilter::Linear, *format, data->LevelCount()},",
    "target": "gyo_render_tests",
    "cases": "pipeline2d: a picture*",
    "expect": "\\[p2\\-image\\-filter\\]"

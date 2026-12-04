@@ -386,6 +386,33 @@ TEST_CASE("sdl_gpu lighting: a normal map tilts the surface towards its green; f
                   "[gl-normal-map-no-tangent] no tangent: the vertex normal");
 }
 
+TEST_CASE("sdl_gpu lighting: a BC5 normal map (x and y alone) lights as the same map in RGBA8: z is made again from x and y") {
+    // render-pipeline F declaration 1.3 point 9, F1-T9.
+    LightingCase c;
+    const R::TextureId rgba8 = c.Pixel(R::Color8{128, 218, 218, 255});
+    // One 4 x 4 BC5 block of (128, 218): two BC4 halves, each its first value and every index 0. Sampled, its blue is 0.
+    std::vector<std::uint8_t> block(16, 0);
+    block[0] = 128;
+    block[8] = 218;
+    const R::TextureId bc5 = c.live.emplace_back(c.textures.Create(R::TextureDesc{4, 4, R::TextureFilter::Nearest, R::TextureFormat::Bc5RgUnorm}, block));
+    const M::Vec3 above = M::Normalize(M::Vec3{0.0F, 0.8F, -0.6F});
+    const auto frame = [&](const R::TextureId map) {
+        R::RenderCommands commands;
+        commands.passes.push_back(Clear(std::nullopt));
+        R::Pass3D pass = Scene();
+        pass.lighting.directional.push_back(R::ViewDirectionalLight{above, {2.0F, 2.0F, 2.0F}, std::nullopt});
+        pass.materials = {Standard(WithNormalMap(R::StandardMaterial{}), {R::TextureId{}, R::TextureId{}, R::TextureId{}, map})};
+        Quad(pass, 0, 0, 8, 8, 0);
+        commands.passes.push_back(std::move(pass));
+        return c.Frame(commands);
+    };
+    const Picture fromRgba8 = frame(rgba8);
+    const Picture fromBc5 = frame(bc5);
+    REQUIRE_MESSAGE((fromBc5.tally.refusedAsks == 0 && fromBc5.tally.skippedDraws == 0), fromBc5.tally.lastRefusal);
+    CHECK_MESSAGE(Matches(fromBc5, 0, 0, 8, 8, [&](const std::uint32_t x, const std::uint32_t row) { return fromRgba8.At(x, row); }),
+                  "[gl-normal-map-bc5] the BC5 map lights as the RGBA8 one");
+}
+
 TEST_CASE("sdl_gpu lighting: a scale not the same on every axis turns normals by the inverse-transpose") {
     LightingCase c;
     R::RenderCommands commands;

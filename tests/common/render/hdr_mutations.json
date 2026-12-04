@@ -39,8 +39,8 @@
         "render RD-15"
       ],
       "file": "engine/modules/render/include/engine/render/RenderTextures.hpp",
-      "find": "SampledAsLinear(const TextureFormat format) noexcept { return format == TextureFormat::Rgba8UnormSrgb; }",
-      "replace": "SampledAsLinear(const TextureFormat format) noexcept { return false; }",
+      "find": "    return format == TextureFormat::Rgba8UnormSrgb || format == TextureFormat::Bc7RgbaUnormSrgb;",
+      "replace": "    return false;",
       "target": "gyo_render_tests",
       "cases": "render: what the colours on a target*",
       "expect": "\\[tm\\-sampled\\-linear\\]"

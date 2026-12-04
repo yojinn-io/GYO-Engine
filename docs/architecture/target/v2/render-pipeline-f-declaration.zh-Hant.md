@@ -1,6 +1,6 @@
 # 渲染管線 F 段「效能」小宣告（`v8-arch-gyo2-render-f`）
 
-2026-12-02。Owner：渲染管線 F 段的任務卡（GYO2 主會話開）。**狀態：小宣告修訂 1（2026-12-03）。第 4 節的四題已定（HANDOFF `v8-arch-gyo2-render-f-q`）：Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A。F2 照 Q-F2-1 B 改寫，建在 E0 之上。題目的答案不等於動工前核准，核准前不實作。**
+2026-12-02。Owner：渲染管線 F 段的任務卡（GYO2 主會話開）。**狀態：F1 實作中（2026-12-04，image、asset、cvtt 與 render 都已實作，第 1.11 節是實作時的調整；合併前核准待交）。小宣告修訂 1（2026-12-03）。第 4 節的四題已定（HANDOFF `v8-arch-gyo2-render-f-q`）：Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A。F2 照 Q-F2-1 B 改寫，建在 E0 之上。題目的答案不等於動工前核准，核准前不實作。**
 
 總宣告是 [render-pipeline-declaration.zh-Hant.md](render-pipeline-declaration.zh-Hant.md)（下稱「總宣告」）；本頁是它第 5 節 F1、F2 兩批的小宣告。C、D、E 三段同時另有卡在寫，為了不和它們搶總宣告的節號，F 段開分頁（總宣告第 5 節的 F1、F2 兩行指到這裡）。用詞、前提標記（〔Engine〕〔作者〕）、查證等級（〔源〕〔文〕〔知〕）、「卡片判」照總宣告開頭。
 
@@ -189,6 +189,22 @@ cube／array 與浮點、BC6H（C3）；zstd、BasisLZ（RC-F1-2）；ASTC／ETC
 ### 1.10 估時
 
 **22～32 h**（總宣告粗估 16～24 h；多出來的是 Q-F1-1 的 `ImageData` 讀者、Q-F1-2 的契約 v2、新的 Plugin 與它的主機工具建置）。
+
+### 1.11 實作時補上或和上面不同的地方（2026-12-04，卡片判；合併前核准時一起看）
+
+照第 1.3 節實作；下面是宣告沒寫到、或實作時改了寫法的。除了第 9 點列出的，沒有放寬或刪掉既有判定。
+
+1. **三個只吃 RGBA8 一層的讀者沒有加「不是 `Rgba8` 一層就當不能用」那一行**（第 1.3 節第 1 點）。它們的圖都是自己 catalog 的 PNG、經 `PngLoader` 讀，拿不到別的排法；加了就是防誤用的守衛（AGENTS §3）。`Pixels()` 照舊＝第 0 層，帶 mip 的 PNG 給它們也照樣能畫第 0 層。
+2. **cvtt 的工具在主建置裡建**，不照 `sdl_gpu` 的 shader 工具以 ExternalProject 另建（第 1.3 節第 5 點）：工具連 `GYO::Image`、`GYO::Asset`、`GYO::IO`，另建就要在 host build 裡再建一次這些 Module；shader 工具另建是因為它要 SDL_shadercross 與 DXC。交叉編譯時以 `GYO_CVTT_TOOL_EXECUTABLE` 給 host 的執行檔（沒給是 configure 錯誤）。[cvtt 頁](cvtt.zh-Hant.md)第 3 節。
+3. **`cvtt` 是放進 World 的 Plugin，單位只登記 `Ktx2Loader`**（照 `sdl_audio` 登記 `WavLoader`）：處理器只給帶它的單位的產品用（asset 第 10 節的 `UNIT`），而 `library_only` 的 Plugin 產品選不到；帶了處理器就部署 KTX2，所以讀 KTX2 的 loader 由同一個單位登記。cvtt 頁第 1 節、CV-3。
+4. **契約 v2 多一條**：建立了 `--keep` 又寫了 `--output-settings` 是失敗（不悄悄忽略）。asset 頁第 10 節。
+5. **`Ktx2Loader` 的預設大小上限 256 MiB**（PNG 是 64 MiB）：4096×4096 的 RGBA8 帶滿 mip 約 90 MiB。
+6. **新 DI 的號碼是 RD-24**，不是第 1.6 節寫的 RD-21：C 段預留了 RD-21～RD-23（C1 合併時用了 RD-21，C 段小宣告第 1 節第 7 點），取下一個沒人用的號，誰都不必改號。
+7. **BC5 要解碼時的「計一次」**：`RenderImages::Refused()`／`LastRefusal()`；被拒的圖在表裡記成沒有貼圖的一項，同一張圖（同一個 life、revision）之後的幀不再計，換了圖再判一次。格式的對應是純函式 `TextureFormatOf`（`Pipeline2d.hpp`）。
+8. **sampler 的 LOD 上限是 32**（Bevy `ImageSamplerDescriptor::lod_max_clamp`，`bevy_image/src/image.rs:902`），第 1.3 節第 8 點寫的「不限」照這個值。
+9. **既有判定的改動**（第 1.4 節的表以外）：處理器表的 version 從 1 改成 2，所以 `tests/common/assembly/test_asset_processing.py` 的「`version is not 1`」案改成「`version is not 2`」——別的 version 照樣拒收，沒有放寬面也沒有收緊面，只是跟著改值。P4 的錯誤訊息改成「without writing --output or creating --keep」，原案比對的字串仍然符合，期待值不動。
+10. **gpu 測試的 tag 前綴是 `[gx-*]`**：`[gc-*]` 已經是 `sdl_gpu.shader_content` 的。
+11. **既有突變的 find 跟著程式改字**（守的性質不變）：image 與 asset 那一段 6 個（`im-colorspace-dropped`、`im-unknown-member-accepted`、`im-size-unchecked`、`ap-copy-dropped`、`ap-source-deployed`、`ap-p4-unchecked`），render 那一段 3 個（`tm-srgb-sampled-as-bytes`、`gp-update-ignored`、`p2-filter-ignored`）。
 
 ## 2. F2 小宣告：LOD 漸變（`v8-arch-gyo2-render-f2`）
 
