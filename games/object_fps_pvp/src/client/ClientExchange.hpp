@@ -64,6 +64,7 @@ struct PlayerSnapshot final {
     std::optional<PW::PlayerCombat> combat;
     std::optional<PW::HitRecord> hits;
     std::optional<PW::ShotRecord> shot;
+    std::optional<PW::PickupRecord> pickup;
     std::optional<PW::PlayerName> name;
 };
 // A door of the scene as the Sim World has it (interact-door declaration section 8: one vector per scene kind of the

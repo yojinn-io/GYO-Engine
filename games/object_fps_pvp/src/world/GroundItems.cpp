@@ -118,10 +118,12 @@ K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>> lying
 // target is an item on the ground is picked up by PlanPickup. Taking an item off the ground (OnGround off, its ItemIn
 // in) is one batch of commands; the stacks' counts are written at once, so a later actor in the step sees what an
 // earlier one left. An item an earlier actor took whole is not there for a later one (the commands apply after the
-// System). A weapon picked up empty-handed (ActiveItem 0) is held.
+// System). A weapon picked up empty-handed (ActiveItem 0) is held. When something moved to the actor, its PickupRecord
+// takes the step's tick (the pickup sound's; sound-fill declaration 2.2).
 K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K::Read<Item>, K::Read<OnGround>> ground,
                             PickupHeldQuery held, PickupInQuery items, K::Query<K::Write<Stack>> stacks,
-                            K::Query<K::Write<WeaponTiming>> timings, K::Query<K::Write<ActiveItem>> active, K::Res<GameRules> rules,
+                            K::Query<K::Write<WeaponTiming>> timings, K::Query<K::Write<ActiveItem>> active,
+                            K::Query<K::Write<PickupRecord>> records, K::Res<GameRules> rules,
                             K::Despawn despawn,
                             K::CommandsFor<K::Inserts<ItemIn>, K::Removes<OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>
                                 commands) {
@@ -141,6 +143,9 @@ K::SystemResult PickUpItems(K::MessageReader<Interacted> interacted, K::Query<K:
             merged += added;
         }
         if (merged != 0) stacks.GetMut<Stack>(target)->count -= merged;
+        if (merged != 0 || plan.slot != 0) {
+            if (auto record = records.GetMut<PickupRecord>(used->actor); record && record.Read().tick != used->tick) record->tick = used->tick;
+        }
         if (plan.slot != 0) {
             commands.Remove<OnGround>(target);
             TakeGroundDerived(commands, target);
