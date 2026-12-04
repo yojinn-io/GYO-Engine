@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/match/AdmissionToken.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
@@ -9,6 +10,7 @@
 #include <string>
 
 namespace PW = object_fps_pvp::world;
+namespace M = object_fps_pvp::match;
 namespace N = GYO::Engine::Net;
 
 namespace {
@@ -29,7 +31,13 @@ N::ConnectRequest Request(const std::uint64_t user, std::vector<std::byte> token
     return request;
 }
 
-std::string Detail(const N::NetResult<void>& result) { return result ? std::string("admitted") : result.error().message; }
+// What the admission said: admitted, or the name of the refusal its detail's code names (a detail without a known code:
+// as it came, after "no code: ").
+std::string Detail(const N::NetResult<void>& result) {
+    if (result) return "admitted";
+    const auto refusal = M::DecodeAdmissionRefusal(result.error().message);
+    return refusal ? std::string(M::AdmissionRefusalName(*refusal)) : "no code: " + result.error().message;
+}
 
 } // namespace
 
@@ -39,7 +47,7 @@ TEST_CASE("world: a seat per user, counted per connection") {
     CHECK_MESSAGE(!seats.Take(1).has_value(), "a user's newer connection was refused (it replaces the older one)");
     CHECK(seats.Taken() == 1);
     CHECK_FALSE(seats.Take(2).has_value());
-    CHECK_MESSAGE(seats.Take(3).value_or("seated") == "the match is full", "a seat past the capacity");
+    CHECK_MESSAGE(seats.Take(3) == M::AdmissionRefusal::MatchFull, "a seat past the capacity");
     // The older connection of user 1 ends: the newer one keeps the seat.
     seats.Release(1);
     CHECK_MESSAGE(seats.Taken() == 2, "the older connection's release freed the newer one's seat");

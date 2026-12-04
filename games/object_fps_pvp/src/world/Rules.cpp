@@ -24,7 +24,7 @@ inline constexpr std::uint8_t kMultiEnd = 1U << static_cast<unsigned>(PlayEnd::M
 inline constexpr std::uint8_t kBothEnds = kSoloEnd | kMultiEnd;
 
 // What the rules digest says first: its format (a change to what it takes is a new tag).
-inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/7";
+inline constexpr std::string_view kRulesDigestTag = "gyo.object_fps_pvp.rules/8";
 
 // A rule kind the game knows: its name in a layer's rules, the ends a match must have it at (none: it may be left out,
 // RuleTables' value is played), how its file is read into the tables, how a composition takes it from the layer that
@@ -66,6 +66,8 @@ constexpr RuleKind kRuleKinds[] = {
     Kind<&RuleTables::death, &sim::ParseDeathRules>("death", kBothEnds),
     Kind<&RuleTables::interaction, &sim::ParseInteractionRules>("interaction", kBothEnds),
     Kind<&RuleTables::groundItems, &sim::ParseGroundItemRules>("ground_items", kBothEnds),
+    Kind<&RuleTables::result, &sim::ParseResultRules>("result", kBothEnds),
+    Kind<&RuleTables::seat, &sim::ParseSeatRules>("seat", kMultiEnd),
 };
 inline constexpr std::size_t kKindCount = std::size(kRuleKinds);
 static_assert(kKindCount <= 32, "RuleLayer::kinds has a bit per kind");

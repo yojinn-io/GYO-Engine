@@ -33,6 +33,14 @@ func TestTheRoomsOfferTheShippedTeamRulesAndExpeditions(t *testing.T) {
 	}
 }
 
+// The save service is gone (save-loadout declaration 6.7): "saves" is no service.
+func TestThereIsNoSaveService(t *testing.T) {
+	err := run("saves", nil)
+	if err == nil || err.Error() != `unknown service "saves"` {
+		t.Fatalf("services saves gives %v, want unknown service", err)
+	}
+}
+
 // A room's map is an expedition (safehouse research #414, D17 A): the rooms
 // offer the content's expedition ids, in order, not its arenas'.
 func TestTheRoomsOfferTheContentsExpeditions(t *testing.T) {
