@@ -19,10 +19,11 @@ namespace object_fps_pvp::present {
 // its health at or below the low mark; after the last hit it holds, then fades.
 enum class OverheadPolicy : std::uint8_t { Always, Engaged };
 
-// Each part is the file's member of its name; a part the file does not have does not show: no head_clearance_metres:
-// no label at all; no name: no names; no bar: no bars; no engaged: a bar shows only for OverheadPolicy::Always.
+// Each part is the file's member of its name; a part the file does not have does not show: no name: no names; no bar:
+// no bars; no engaged: a bar shows only for OverheadPolicy::Always.
 struct OverheadSettings final {
-    // Metres above the thing's anchor (a player's head, the top of a target) the label stands at.
+    // Metres above the thing's anchor (a player's head, the top of a target) the label stands at: there whenever the
+    // name or the bar is (none: there is no label to place).
     std::optional<float> headClearanceMetres;
     struct Name final {
         float textPixels{};
@@ -56,7 +57,8 @@ struct OverheadSettings final {
 };
 
 // Parses ui/overhead.json (version 2); nullopt with an error naming the member otherwise. A part it does not have is
-// left out; a part it has is read whole, and a member it does not know is an error.
+// left out; a part it has is read whole, and a member it does not know is an error. head_clearance_metres is needed
+// with a name or a bar.
 [[nodiscard]] std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, std::string& error);
 
 // What the settings do not write, one line each: the part and what so does not show.

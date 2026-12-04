@@ -58,6 +58,7 @@
 - 現況：`flash`、`hp_highlight`、`direction`、`shake`、`hit_marker`（含 `kill`）以及 Overhead、門的各段都用 `data::Member` 取，缺一段整檔讀不進。
 - 改：每一段可以不寫；不寫＝那個效果不出，記一次（每檔每段一次）。段落有寫，段內的數字照舊必填、照舊檢查範圍（原則 3）。
 - 形：各段在 settings 結構裡變成「可能沒有」；用到的地方沒有就跳過。
+- Overhead 的 `head_clearance_metres` 不是效果，是名字與血條的擺放高度：寫了 `name` 或 `bar` 時必填（缺了報錯並點名），兩段都沒寫時可以不寫、不告知（PR A 純粹審查第 6 項，主會話裁定，HANDOFF `v8-arch-gyo2-required-fix-overhead-clearance`）。
 - 版本：不升（只放寬讀的一方；這些檔沒有別的讀者，也沒有工具寫）。
 
 **G7：第三人稱的 shoot／reload 片段**（`character/CharacterRig.cpp:185-188`，`WeaponSet`）

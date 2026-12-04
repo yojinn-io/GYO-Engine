@@ -18,7 +18,7 @@ Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825
 | 3 | 純函式吃整個 settings 卻只用其中一段，「段在不在」散在約 20 處 | **改** | `AimedNameAlpha`、`NameScale` 只收 `OverheadSettings::Name`；`OverheadBarAlpha` 只收 `std::optional<Engaged>`，有沒有 bar 段由呼叫的一方判；`HitMarker::ConfirmKill`、`Sample` 只收 `HitFeedbackSettings::HitMarker`。現在沒有那一段時，型別上就呼叫不了。`ShowOverheads` 與 HUD 各在入口判一次 |
 | 4 | object_connect 靠 `failure.parent` 推斷「這是圖的失敗」 | 不改 | 改成用 `failure.id` 對照各張表的 textures，會漏掉「路徑對不到 id」的情況：這時 `id` 是空的（`engine/modules/world_asset/include/engine/world_asset/AssetView.hpp:59`），那張缺掉的圖會被當成必要的失敗。用 parent 判斷涵蓋這個情況。游標、聲音是頂層的請求，圖是表的依存，寫法本來就不同 |
 | 5 | `ReadIfThere` 用「nullopt＋error 是否為空」表示三種狀態；`LoadPresentation` 前半用 bool、後半用例外 | **改** | `ReadIfThere` 回傳 `std::optional<std::string>`（沒有值＝檔不在），讀不了就丟出帶檔名的例外；四個檔與武器放進同一個 try。`Base::Result` 的錯誤要是帶 code 的型別（`CodedError`），不能放字串，所以沒有用 Result。三個只做轉呼叫的 lambda 拿掉，直接傳 parser |
-| 6 | 用「純量不存在」當開關（`headClearanceMetres`、`swingSeconds`）；`low_health` 放在 `engaged` 裡，卻也決定 bar 的顏色 | 分三點，見右 | **`head_clearance_metres`：重驗後判審查對，建議改，等使用者決定**（G6 是使用者核准的形狀，推翻要先問，AGENTS §2.6）。前提：它是名字與血條的擺放位置，不是一個效果；名字和血條才是效果。現狀下，作者寫了 `name` 和 `bar`（表示要它們），只少寫高度，結果什麼都不顯示，只得到一行告知，違反「寫了就要寫對」。建議：寫了 `name` 或 `bar` 時 `head_clearance_metres` 必填（缺了就報錯並點名）；兩段都沒寫時它可以不寫，也不告知（沒有標籤可擺）。**`swing_seconds`：不改**。前提：沒寫和寫 0，擺動的結果相同，但「沒寫要告知一次」需要分得出沒寫；optional 是唯一能分出來的表示，0 是作者明寫的「不擺」。**`low_health` 在 `engaged` 裡：不改，列為後續觀察**。這個資料形狀在本 PR 之前就有（`02df5b010`）；它確實同時決定 Engaged 何時顯示與 bar 的低血色，但搬動它是 `overhead.json` 的格式變更，不屬於「寫死必填」這張卡的問題 |
+| 6 | 用「純量不存在」當開關（`headClearanceMetres`、`swingSeconds`）；`low_health` 放在 `engaged` 裡，卻也決定 bar 的顏色 | 分三點，見右 | **`head_clearance_metres`：重驗後判審查對，建議改；主會話已裁定照建議做（見文末追記）**（G6 是使用者核准的形狀，推翻要先問，AGENTS §2.6）。前提：它是名字與血條的擺放位置，不是一個效果；名字和血條才是效果。現狀下，作者寫了 `name` 和 `bar`（表示要它們），只少寫高度，結果什麼都不顯示，只得到一行告知，違反「寫了就要寫對」。建議：寫了 `name` 或 `bar` 時 `head_clearance_metres` 必填（缺了就報錯並點名）；兩段都沒寫時它可以不寫，也不告知（沒有標籤可擺）。**`swing_seconds`：不改**。前提：沒寫和寫 0，擺動的結果相同，但「沒寫要告知一次」需要分得出沒寫；optional 是唯一能分出來的表示，0 是作者明寫的「不擺」。**`low_health` 在 `engaged` 裡：不改，列為後續觀察**。這個資料形狀在本 PR 之前就有（`02df5b010`）；它確實同時決定 Engaged 何時顯示與 bar 的低血色，但搬動它是 `overhead.json` 的格式變更，不屬於「寫死必填」這張卡的問題 |
 | 7 | 告知的方式有三種；grip 的 log 只給編號 | **部分改** | grip 的 log 改成點名武器的第三人稱模型 id，拿掉 `does not show:` 前綴（和 `leftOut` 的句子一致）。沒有 shoot／reload 片段時不記 log。重驗前提：角色自己的那一組本來就合法地沒有 shoot 片段，`Compose` 退回 idle 的動作是兩端相同、由資料決定的姿勢，不是「少了一個效果」；在這裡記 log，會對合法的設定發出警告 |
 | 8 | object_connect 游標：同一個判斷寫兩處、陣列大小寫死 | **改** | `MakeTextures` 改讀 `GameContent::cursorShown`，只有一個來源；`cursors`、`cursorShown` 的大小改由 `kCursorIds.size()` 推出 |
 | 9 | 兩個 parser 用兩種寫法表示「可缺的段」 | 不改 | 要共用就得在 `data::` Module 加 helper，超出本卡（只改兩個 Product）。兩邊各自都一致 |
@@ -52,3 +52,23 @@ Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825
 
 - `network*` 的 client 案例：照舊沒有驗到（同 A1）。
 - L1 三平台：推送後看。
+
+## 追記：`head_clearance_metres` 的裁定與實作
+
+- 裁定：主會話照第 6 項的建議裁定（HANDOFF `v8-arch-gyo2-required-fix-overhead-clearance`）。寫了 `name` 或 `bar` 時 `head_clearance_metres` 必填，缺了就報錯並點名；兩段都沒寫時可以不寫，也不告知。`swing_seconds` 維持 optional。不給預設值。
+- 前提（重驗）：`head_clearance_metres` 是名字與血條的擺放高度，本身不是效果。寫了 `name`／`bar` 就表示要那個效果；少寫高度時，舊的做法是什麼都不顯示、只告知一行，等於「寫了卻沒寫對」被當成「沒寫」。
+- 實作：`ParseOverheadSettings` 在讀完各段、`OnlyMembers` 之前檢查，`(name || bar) && !headClearanceMetres` 就 throw，訊息點名 `head_clearance_metres`。`LeftOut` 不再列 head clearance。`ClientWorld` 兩處註解改成「沒有高度（名字、血條都沒寫）：沒有標籤」。
+
+### 改判定（宣告第 6 節）
+
+| 判定 | 守的性質 | 放寬 | 收緊 | 證據 |
+|---|---|---|---|---|
+| `OverheadTests`「part left out」裡「拿掉 `head_clearance_metres`：讀得進、告知一筆」 | 寫了的要寫對 | — | 改成：完整檔拿掉高度＝錯誤並點名；只寫 `bar` 不寫高度也是錯誤（新列） | 改後的案例；新突變 `pvp-overhead-clearance-optional` |
+| `OverheadTests`「none of the parts」：遺棄清單 4 筆 | 缺段要告知 | 不再為 head clearance 告知一筆（沒有標籤可擺，不是被遺棄的效果） | 3 筆，且逐筆確認沒有提到 head_clearance | 改後的案例 |
+| client「a presentation file not there」：`overhead.json` 4 筆、總數 6 | 缺段告知一次 | 同上，少 head clearance 一筆 | 3 筆、總數 5 | 改後的案例 |
+
+### 測試與突變
+
+- logic 104／104、client 132（排除 `network*`，2 skipped）。
+- 突變：新增的 `pvp-overhead-clearance-optional`（把檢查改成 `if (false)`），加上殺它們的測試被改過的 `pvp-overhead-settings-unchecked`、`pvp-overhead-name-settings-unchecked`、`pvp-overhead-part-untold`、`pvp-presentation-file-untold`、`pvp-presentation-written-untold`。結果：6／6 killed。
+

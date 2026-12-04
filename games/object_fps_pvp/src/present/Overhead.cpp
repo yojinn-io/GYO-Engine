@@ -94,6 +94,11 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
                                                          Seconds(engaged, "fade_seconds")};
             data::OnlyMembers(engaged, {"low_health", "hold_seconds", "fade_seconds"}, "engaged");
         }
+        // The height places the name and the bar: written with either of them, it is needed (no default: how high
+        // over a head depends on the heads).
+        if ((settings.name || settings.bar) && !settings.headClearanceMetres) {
+            throw std::runtime_error("head_clearance_metres is needed with a name or a bar");
+        }
         data::OnlyMembers(json, {"version", "head_clearance_metres", "name", "bar", "engaged"}, "the settings");
         return settings;
     } catch (const std::exception& exception) {
@@ -104,7 +109,6 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
 
 std::vector<std::string> LeftOut(const OverheadSettings& settings) {
     std::vector<std::string> lines;
-    if (!settings.headClearanceMetres) lines.emplace_back("the head_clearance_metres member (no label shows)");
     if (!settings.name) lines.emplace_back("the name section (no name shows)");
     if (!settings.bar) lines.emplace_back("the bar section (no health bar shows)");
     if (!settings.engaged) lines.emplace_back("the engaged section (a health bar shows only where it always does)");

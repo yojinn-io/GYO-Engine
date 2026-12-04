@@ -9513,6 +9513,19 @@
    "expect": "pvp-overhead-omitted\\]"
   },
   {
+   "id": "pvp-overhead-clearance-optional",
+   "what": "a name or a bar written without the head clearance is accepted",
+   "guards": [
+    "required-assets-fix-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "        if ((settings.name || settings.bar) && !settings.headClearanceMetres) {\n",
+   "replace": "        if (false) {\n",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Overhead settings: a part left out*",
+   "expect": "pvp\\-overhead\\-clearance\\-needed\\]"
+  },
+  {
    "id": "pvp-door-swing-untold",
    "what": "no swing_seconds is not told",
    "guards": [

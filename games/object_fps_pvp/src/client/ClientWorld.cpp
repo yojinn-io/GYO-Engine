@@ -1434,7 +1434,7 @@ K::SystemResult TagPlayerOverheads(K::Res<ClientScreen> screen, K::Res<ClientCha
                                    K::CommandsFor<K::Inserts<Overhead>, K::Removes<Overhead>> commands) {
     std::set<K::EntityId> drawn;
     parts.ForEach([&](K::EntityId, const CharacterPart& part) { drawn.insert(part.player); });
-    // No head clearance: no label (the ones there go).
+    // No head clearance (neither a name nor a bar): no label (the ones there go).
     const std::optional<float> clearance = screen->presentation->overhead.headClearanceMetres;
     std::set<K::EntityId> labelled;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerCombat& combat) {
@@ -1462,7 +1462,7 @@ K::SystemResult TagPlayerOverheads(K::Res<ClientScreen> screen, K::Res<ClientCha
 K::SystemResult TagTargetOverheads(K::Res<ClientScreen> screen, K::Query<K::Read<PW::TargetShape>> targets,
                                    K::Query<K::Read<PW::TargetState>> states, K::Query<K::Write<Overhead>> labels,
                                    K::CommandsFor<K::Inserts<Overhead>, K::Removes<>> commands) {
-    // No head clearance: no label.
+    // No head clearance (neither a name nor a bar): no label.
     const std::optional<float> clearance = screen->presentation->overhead.headClearanceMetres;
     if (!clearance) return {};
     targets.ForEach([&](const K::EntityId id, const PW::TargetShape& shape) {

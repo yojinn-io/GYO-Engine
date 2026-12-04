@@ -2055,8 +2055,8 @@ TEST_CASE("client: a presentation file not there: the presentation loads, its ef
     };
     CHECK_MESSAGE(told("ui/doors.json") == 1, "[pvp-presentation-omitted] told once");
     CHECK_MESSAGE(told("ui/hit_feedback.json") == 1, "[pvp-presentation-omitted] told once");
-    CHECK_MESSAGE(told("ui/overhead.json") == 4, "[pvp-presentation-omitted] each part it does not write");
-    CHECK_MESSAGE(presentation->leftOut.size() == 6, "[pvp-presentation-omitted] only what is left out");
+    CHECK_MESSAGE(told("ui/overhead.json") == 3, "[pvp-presentation-omitted] each part it does not write");
+    CHECK_MESSAGE(presentation->leftOut.size() == 5, "[pvp-presentation-omitted] only what is left out");
     // There but not right is still an error, naming the file.
     {
         std::ofstream broken(copy.path / "ui" / "overhead.json", std::ios::binary | std::ios::trunc);

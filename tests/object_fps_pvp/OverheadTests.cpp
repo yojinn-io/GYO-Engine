@@ -150,11 +150,15 @@ TEST_CASE("Overhead settings: a part left out does not show and is told; a part 
     CHECK_FALSE(noEngaged->engaged.has_value());
     CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Always, 1.0F, std::nullopt, 0.0, noEngaged->engaged) == 1.0F, "[pvp-overhead-part-optional]");
     CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, 0.1F, 0.0, 0.0, noEngaged->engaged) == 0.0F, "[pvp-overhead-part-optional]");
-    // No head clearance: no label; told once.
-    const auto bare = ParseOverheadSettings(without("\"head_clearance_metres\": 0.35,", ""), error);
-    REQUIRE_MESSAGE(bare, error);
-    CHECK(LeftOut(*bare).size() == 1);
-    CHECK_FALSE(bare->headClearanceMetres.has_value());
+    // No head clearance with a name and a bar written: they cannot be placed, an error naming it.
+    CHECK_FALSE_MESSAGE(ParseOverheadSettings(without("\"head_clearance_metres\": 0.35,", ""), error).has_value(),
+                        "[pvp-overhead-clearance-needed]");
+    CHECK(error.find("head_clearance_metres") != std::string::npos);
+    // With only a bar it is needed too; with neither it may be left out, and is not told (no label to place).
+    CHECK_FALSE_MESSAGE(ParseOverheadSettings(R"({"version": 2, "bar": { "width_pixels": 72, "height_pixels": 6, "gap_pixels": 4,
+        "back_color": [0, 0, 0], "back_alpha": 0.5, "fill_color": [1, 1, 1], "low_color": [1, 0, 0] }})", error).has_value(),
+                        "[pvp-overhead-clearance-needed] with a bar");
+    CHECK(error.find("head_clearance_metres") != std::string::npos);
     // A part kept is read whole: a missing member inside it still refuses, naming it.
     CHECK_FALSE_MESSAGE(ParseOverheadSettings(without("\"hold_seconds\": 3.0, ", ""), error).has_value(), "[pvp-overhead-part-whole]");
     CHECK(error.find("hold_seconds") != std::string::npos);
@@ -166,11 +170,12 @@ TEST_CASE("Overhead settings: a part left out does not show and is told; a part 
     CHECK(error.find("'gap'") != std::string::npos);
 }
 
-TEST_CASE("Overhead settings with none of the parts: each is left out and told") {
+TEST_CASE("Overhead settings with none of the parts: each is left out and told, the head clearance needs no word") {
     std::string error;
     const auto settings = ParseOverheadSettings(R"({"version": 2})", error);
     REQUIRE_MESSAGE(settings, error);
-    CHECK_MESSAGE(LeftOut(*settings).size() == 4, "[pvp-overhead-omitted] head clearance, name, bar, engaged");
+    CHECK_MESSAGE(LeftOut(*settings).size() == 3, "[pvp-overhead-omitted] name, bar, engaged");
+    for (const std::string& line : LeftOut(*settings)) CHECK(line.find("head_clearance") == std::string::npos);
     CHECK_FALSE_MESSAGE(settings->headClearanceMetres.has_value(), "[pvp-overhead-part-optional]");
     CHECK_FALSE(settings->name.has_value());
     CHECK_FALSE(settings->bar.has_value());
