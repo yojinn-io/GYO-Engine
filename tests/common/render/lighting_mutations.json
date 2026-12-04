@@ -56,8 +56,8 @@
     "render-pipeline-declaration 判定 L2"
    ],
    "file": "engine/modules/render/src/Lights.cpp",
-   "find": "ViewDirectionalLight{light->direction * -1.0F, light->colour}",
-   "replace": "ViewDirectionalLight{light->direction, light->colour}",
+   "find": "        d.towardLight = light->direction * -1.0F;",
+   "replace": "        d.towardLight = light->direction;",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a view's lights are those of its layers; the point and spot ones whose range reaches its frustum",
    "expect": "\\[lt\\-view\\-values\\]"

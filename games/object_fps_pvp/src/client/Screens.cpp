@@ -15,14 +15,18 @@
 
 #include "client/Pages.hpp"
 
+#include "object_fps_pvp/match/AdmissionRefusal.hpp"
+
 #include <memory>
 #include <optional>
+#include <random>
 #include <utility>
 #include <variant>
 
 namespace object_fps_pvp::client {
 
 namespace A = GYO::Engine::Asset;
+namespace N = GYO::Engine::Net;
 namespace PW = object_fps_pvp::world;
 namespace Base = GYO::Engine::Base;
 namespace C = GYO::Engine::Camera;
@@ -266,8 +270,73 @@ K::SystemOptions OnPage(std::string name, std::string schedule) {
 bool SimPlays(const Screen screen) noexcept { return screen == Screen::MultiGame; }
 bool SoloPlays(const Screen screen) noexcept { return screen == Screen::SoloGame; }
 
-std::string SoloSavePath(const std::string& dataDirectory) {
-    return dataDirectory.empty() ? std::string() : dataDirectory + "/solo-save.json";
+std::string SavePath(const std::string& dataDirectory) {
+    return dataDirectory.empty() ? std::string() : dataDirectory + "/save.json";
+}
+
+namespace {
+
+// What the Match's admission refusing an attempt says of the game (disconnect-keep-seat declaration 4.7's table, by the
+// refusal's code: match::DecodeAdmissionRefusal). The token's refusals are not the game's end: a Gateway that could not
+// ask for a new token gave the old one (stale, or not this user's or this Match's), and a later attempt asks again.
+// Left the match and full are: the seat is gone. A refusal without a code this build knows is judged the game's end
+// too, as every refusal but the token's: the token's are the only ones known to pass, and trying an unknown one again
+// would only keep the player waiting for the same end (the flow's give-up, EndAttempt, after hold_seconds).
+ResumeVerdict JudgeRefusal(const std::optional<match::AdmissionRefusal> refusal) noexcept {
+    if (!refusal) return ResumeVerdict::Ended;
+    switch (*refusal) {
+    case match::AdmissionRefusal::Length:
+    case match::AdmissionRefusal::Version:
+    case match::AdmissionRefusal::Signature:
+    case match::AdmissionRefusal::Match:
+    case match::AdmissionRefusal::User:
+    case match::AdmissionRefusal::Expired: return ResumeVerdict::Retry;
+    case match::AdmissionRefusal::LeftMatch:
+    case match::AdmissionRefusal::MatchFull: return ResumeVerdict::Ended;
+    }
+    return ResumeVerdict::Ended;
+}
+
+} // namespace
+
+ResumeVerdict JudgeAttemptEnd(const N::DisconnectReason reason, const std::string_view detail) noexcept {
+    switch (reason) {
+    case N::DisconnectReason::Refused: return JudgeRefusal(match::DecodeAdmissionRefusal(detail));
+    case N::DisconnectReason::ProtocolMismatch:
+    case N::DisconnectReason::StepLengthMismatch:
+    case N::DisconnectReason::IdRangeOverlap:
+    case N::DisconnectReason::FingerprintMismatch:
+    case N::DisconnectReason::ClosedByRemote: return ResumeVerdict::Ended;
+    case N::DisconnectReason::Closed:
+    case N::DisconnectReason::Timeout:
+    case N::DisconnectReason::ChallengeFailed:
+    case N::DisconnectReason::HandshakeTimeout: return ResumeVerdict::Retry;
+    }
+    return ResumeVerdict::Retry;
+}
+
+ScreenChange EnterGame(ScreenChange change, const Screen from, const std::string& dataDirectory) {
+    // The Client starts (the start screen goes on) with a game it may still be in: ResumeMatch first, before the menu
+    // and before --connect's game (disconnect-keep-seat declaration 4.7, entrance 2). A save that does not read is
+    // said where it is read next.
+    if (from == Screen::Splash) {
+        if (auto save = ReadSave(SavePath(dataDirectory)); save && save->entry) {
+            return ScreenChange{.screen = Screen::ResumeMatch, .resume = ResumeState{.entry = *save->entry, .atStart = true}};
+        }
+    }
+    if (change.screen != Screen::MultiGame || change.entry) return change;
+    auto save = ReadSave(SavePath(dataDirectory));
+    if (!save) {
+        std::string status = "対戦に入れません: " + SaveText(save.error());
+        if (from == Screen::Room && change.room != 0) return ScreenChange{.screen = Screen::Room, .status = std::move(status), .room = change.room};
+        if (from == Screen::Room || from == Screen::Lobby) return ScreenChange{.screen = Screen::Lobby, .status = std::move(status)};
+        return ScreenChange{.screen = Screen::Menu, .status = std::move(status)};
+    }
+    std::random_device device;
+    std::uint64_t request = 0;
+    while (request == 0) request = std::uint64_t{device()} << 32 | device();
+    change.entry = EntryCarried{request, std::move(save->carried), false};
+    return change;
 }
 
 bool ScreenChangeWanted(O::Product& product) {
@@ -282,7 +351,8 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
     if (request == nullptr || !request->next) return {};
     const bool simBefore = SimPlays(director->Current().screen);
     const bool soloBefore = SoloPlays(director->Current().screen);
-    ScreenChange next = std::move(*request->next);
+    const auto* start = std::as_const(product.Buffer()).Find<ClientStart>();
+    ScreenChange next = EnterGame(std::move(*request->next), director->Current().screen, start != nullptr ? start->dataDirectory : std::string());
     request->next.reset();
     const bool simAfter = SimPlays(next.screen);
     const bool soloAfter = SoloPlays(next.screen);

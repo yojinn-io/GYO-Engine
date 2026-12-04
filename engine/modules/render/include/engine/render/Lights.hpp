@@ -13,6 +13,8 @@
 
 #include <cstdint>
 #include <numbers>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include "engine/kernel/Hash.hpp"
@@ -25,11 +27,90 @@ namespace GYO::Engine::Render {
 struct ExtractedCamera;
 
 // Light from far away, the same direction everywhere (the sun; Bevy's DirectionalLight,
-// bevy_light/src/directional_light.rs:73).
+// bevy_light/src/directional_light.rs:73). With shadowMapsEnabled it casts shadows (C declaration 2.3; Design
+// Invariant RD-21): cascaded shadow maps, cut as its entity's CascadeShadowConfig says (none: the default one).
 struct DirectionalLight final {
     Color8 color{255, 255, 255, 255};
     // Lux; Bevy's default, AMBIENT_DAYLIGHT (directional_light.rs:151).
     float illuminance = 10'000.0F;
+    // Bevy's defaults (directional_light.rs:150-168): no shadow; the depth bias in world units along the direction
+    // towards the light, the normal bias in texels of the cascade.
+    bool shadowMapsEnabled = false;
+    float shadowDepthBias = 0.02F;
+    float shadowNormalBias = 1.8F;
+};
+
+// What CascadeShadowConfigOf cuts from (Bevy's CascadeShadowConfigBuilder, cascade.rs:61-97, its defaults :136-158,
+// chosen after Unity's, Unreal's and Godot's): numCascades cascades from minimumDistance to maximumDistance, the first
+// ending at firstCascadeFarBound.
+struct CascadeShadowConfigBuilder final {
+    std::uint32_t numCascades = 4;
+    float minimumDistance = 0.1F;
+    float maximumDistance = 150.0F;
+    float firstCascadeFarBound = 10.0F;
+    float overlapProportion = 0.2F;
+};
+
+// A builder's far bounds: they grow exponentially from the first to the maximum distance, bound i = first * (maximum /
+// first)^(i / (n - 1)) (calc_cascade_bounds, cascade.rs:41-56); one cascade ends at the maximum distance. No cascades,
+// a first bound not past the minimum distance or a maximum distance not past the minimum is a Programmer Error
+// (Bevy's assertions, :99-123).
+[[nodiscard]] std::vector<float> CascadeBoundsOf(const CascadeShadowConfigBuilder& builder);
+
+// On a directional light: how its shadow is cut into cascades along the camera's view (Bevy's CascadeShadowConfig,
+// bevy_light/src/cascade.rs:26-33): each cascade's far bound (view-space distances, nearest first), the part of a
+// cascade's far bound the next cascade starts before (so the two are blended there), and where the first cascade
+// starts. Its default is the default builder's (Bevy's Default, :35-39), and a light without it takes that default
+// (Bevy requires the component; here none is the default, as Exposure). The first kMaxCascadesPerLight bounds are cut
+// (ShaderAbi.hpp; Bevy takes the first MAX_CASCADES_PER_LIGHT as well). A config is made one way, from its bounds,
+// overlap and minimum distance, and keeps them: no bounds, a minimum distance below 0, bounds that do not grow from
+// past the minimum distance, or an overlap outside [0, 1) is a Programmer Error (Bevy's builder's assertions,
+// cascade.rs:99-123, made the config's own: the shader picks a cascade by growing bounds).
+class CascadeShadowConfig final {
+public:
+    // The default builder's (CascadeShadowConfigOf).
+    CascadeShadowConfig();
+    CascadeShadowConfig(std::vector<float> cascadeBounds, float overlap, float minimum);
+
+    [[nodiscard]] const std::vector<float>& Bounds() const noexcept { return bounds_; }
+    [[nodiscard]] float OverlapProportion() const noexcept { return overlapProportion_; }
+    [[nodiscard]] float MinimumDistance() const noexcept { return minimumDistance_; }
+
+private:
+    std::vector<float> bounds_;
+    float overlapProportion_ = 0.0F;
+    float minimumDistance_ = 0.0F;
+};
+
+// The config a builder cuts (Bevy's build): CascadeBoundsOf's bounds, its overlap and minimum distance; the builder's
+// errors are Programmer Errors (CascadeBoundsOf's and the config's).
+[[nodiscard]] CascadeShadowConfig CascadeShadowConfigOf(const CascadeShadowConfigBuilder& builder);
+
+// The source World's Resource: the size in texels of each layer of the directional lights' shadow array (Bevy's
+// DirectionalLightShadowMap, directional_light.rs:193-214, default 2048). A size that is not a power of two is taken
+// up to the next one (as Bevy's, :208-214: a whole cascade diameter over it is a texel a float holds exactly); none:
+// the default.
+struct DirectionalLightShadowMap final {
+    std::uint32_t size = 2048;
+};
+// The size a shadow map of this size is made at: the next power of two, at least 1.
+[[nodiscard]] std::uint32_t ShadowMapSizeOf(std::uint32_t size) noexcept;
+
+// On a mesh: it casts no shadow (Bevy's NotShadowCaster, bevy_light/src/lib.rs:264).
+struct NotShadowCaster final {};
+// On a mesh: no shadow falls on it (Bevy's NotShadowReceiver, lib.rs:272).
+struct NotShadowReceiver final {};
+
+// On a 3D camera: how its lit materials filter the shadows (Bevy's ShadowFilteringMethod, lib.rs:291-318; its Temporal,
+// which needs TAA to settle, comes with TAA: RC-C1-1). The values are LightingLimits.h's.
+struct ShadowFilteringMethod final {
+    enum class Method : std::uint8_t {
+        // One comparison sample, the GPU's 2x2 filter (Bevy's Hardware2x2).
+        Hardware2x2 = GYO_SHADOW_FILTER_HARDWARE_2X2,
+        // Castano's 9 comparison samples, a 5x5 Gaussian (Bevy's default, sample_shadow_map_castano_thirteen).
+        Gaussian = GYO_SHADOW_FILTER_GAUSSIAN,
+    };
+    Method method = Method::Gaussian;
 };
 
 // Light from a point, every way (Bevy's PointLight, bevy_light/src/point_light.rs:49).
@@ -68,10 +149,23 @@ struct AmbientLight final {
 };
 
 inline void HashValue(Kernel::Hasher&, const DirectionalLight&) {}
+inline void HashValue(Kernel::Hasher&, const CascadeShadowConfig&) {}
+inline void HashValue(Kernel::Hasher&, const DirectionalLightShadowMap&) {}
+inline void HashValue(Kernel::Hasher&, const NotShadowCaster&) {}
+inline void HashValue(Kernel::Hasher&, const NotShadowReceiver&) {}
+inline void HashValue(Kernel::Hasher&, const ShadowFilteringMethod&) {}
 inline void HashValue(Kernel::Hasher&, const PointLight&) {}
 inline void HashValue(Kernel::Hasher&, const SpotLight&) {}
 inline void HashValue(Kernel::Hasher&, const GlobalAmbientLight&) {}
 inline void HashValue(Kernel::Hasher&, const AmbientLight&) {}
+
+// A directional light's shadow as the render World extracts it: its biases (DirectionalLight's) and its cascades'
+// config (its entity's CascadeShadowConfig, or the default).
+struct ExtractedShadow final {
+    float depthBias = 0.0F;
+    float normalBias = 0.0F;
+    CascadeShadowConfig cascades;
+};
 
 enum class LightKind : std::uint8_t {
     Directional = 1,
@@ -94,6 +188,12 @@ struct ExtractedLight final {
     float range = 0.0F;
     float spotScale = 0.0F;
     float spotOffset = 1.0F;
+    // A directional light's orientation, unit and orthogonal: its entity's right (+X) and up (+Y) made orthogonal to
+    // direction (Bevy takes the light's rotation alone, cascade.rs:221-231).
+    Math::Vec3 right{1.0F, 0.0F, 0.0F};
+    Math::Vec3 up{0.0F, 1.0F, 0.0F};
+    // A directional light's shadow when its shadow maps are enabled (nullopt: none; every other light).
+    std::optional<ExtractedShadow> shadow;
 };
 
 // A 3D camera's own ambient light (AmbientLight), linear, times its brightness.
@@ -102,24 +202,36 @@ struct CameraAmbient final {
     Math::Vec3 ambient{};
 };
 
+// A 3D camera's ShadowFilteringMethod (one without has the default).
+struct CameraShadowFiltering final {
+    std::uint64_t camera = 0;
+    ShadowFilteringMethod::Method method = ShadowFilteringMethod{}.method;
+};
+
 // render's Resource in the render World (mesh_render): this frame's lights, in source entity order (directional,
 // then point, then spot lights), the GlobalAmbientLight's light and the cameras' own.
 struct ExtractedLights final {
     std::vector<ExtractedLight> lights;
     Math::Vec3 globalAmbient{};
     std::vector<CameraAmbient> cameras;
+    // The directional lights' shadow map size (ShadowMapSizeOf the DirectionalLightShadowMap's) and the cameras'
+    // ShadowFilteringMethods.
+    std::uint32_t shadowMapSize = 2048;
+    std::vector<CameraShadowFiltering> filtering;
 };
 inline void HashValue(Kernel::Hasher&, const ExtractedLights&) {}
 
-// A light of an entity whose GlobalTransform is world, as the render World extracts it.
-[[nodiscard]] ExtractedLight ExtractLight(std::uint64_t entity, const Math::Matrix4& world, const DirectionalLight& light, std::uint32_t layers);
+// A light of an entity whose GlobalTransform is world, as the render World extracts it; a directional light's cascades
+// are config's (null: the default CascadeShadowConfig).
+[[nodiscard]] ExtractedLight ExtractLight(std::uint64_t entity, const Math::Matrix4& world, const DirectionalLight& light, std::uint32_t layers,
+                                          const CascadeShadowConfig* config = nullptr);
 [[nodiscard]] ExtractedLight ExtractLight(std::uint64_t entity, const Math::Matrix4& world, const PointLight& light, std::uint32_t layers);
 [[nodiscard]] ExtractedLight ExtractLight(std::uint64_t entity, const Math::Matrix4& world, const SpotLight& light, std::uint32_t layers);
 // An ambient light's colour, linear, times its brightness.
 [[nodiscard]] Math::Vec3 AmbientOf(Color8 color, float brightness) noexcept;
 
-// What one 3D camera's lighting takes of the camera: its position, its exposure and its tonemapping curve; no lights
-// and no ambient light (Queue3d's pass starts with it).
+// What one 3D camera's lighting takes of the camera: its position, its exposure, its tonemapping curve and its
+// view-space depth row; no lights, no ambient light and no shadow (Queue3d's pass starts with it).
 [[nodiscard]] ViewLighting ViewLightingOf(const ExtractedCamera& camera);
 
 // The lights one 3D camera's pass holds (Pass3D::lighting; render-pipeline declaration 19.3 point 3), its
@@ -130,5 +242,9 @@ inline void HashValue(Kernel::Hasher&, const ExtractedLights&) {}
 // lights past those are left out and added to dropped. Its camera's position and exposure, its ambient light (its own,
 // else the global one) and its tonemapping curve.
 [[nodiscard]] ViewLighting LightsFor(const ExtractedCamera& camera, const ExtractedLights& lights, std::uint64_t& dropped);
+
+// The directional lights LightsFor gives one 3D camera, in its order (those whose layers it shares a bit with, by
+// source entity, at most kMaxDirectionalLights): index i is ViewLighting::directional[i].
+[[nodiscard]] std::vector<const ExtractedLight*> DirectionalLightsFor(const ExtractedCamera& camera, const ExtractedLights& lights);
 
 } // namespace GYO::Engine::Render

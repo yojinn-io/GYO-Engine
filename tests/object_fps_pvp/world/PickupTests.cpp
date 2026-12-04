@@ -510,6 +510,50 @@ TEST_CASE("world: pickups: a Match and two Clients: a pickup reaches both as one
                   "[pu-rollback-across-pickup] the own Client's ActiveItem comes to the Match's");
 }
 
+TEST_CASE("world: pickups: a Match and two Clients: a pickup changes the body's set from the character's own to the Nailer's at both ends") {
+    Session session(2, 4, Training(), ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, {});
+    session.Frames(60);
+    const K::EntityId player = PlayerOf(session.Match(), 1);
+    REQUIRE(player != 0);
+    const K::EntityId gun = PointItem(session.Match(), kGunPoint);
+    REQUIRE(gun != 0);
+    session.Match().GetMut<PW::PlayerBody>(player)->feet = {6.5F, 0.0F, 4.5F};
+    session.Frames(30);
+    const auto [yaw, pitch] = Aim(session.Match(), *session.Match().Get<PW::PlayerBody>(player), TopOf(session.Match(), gun));
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = yaw;
+    look.pitch = pitch;
+    // The set the body plays (HoldingOf the weapon in hand), as a World knows it.
+    const auto holding = [player](K::World& world) {
+        const K::EntityId item = PW::HeldWeapon(world, player);
+        const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+        return PW::HoldingOf(item != 0 ? rules.items[world.Get<PW::Item>(item)->definition].weapon : std::nullopt);
+    };
+    const std::uint32_t nailer = PW::HoldingOf(PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training()).items[Definition("nailer_v2")].weapon);
+    REQUIRE(nailer != 0U);
+    session.Frames(10, {look, std::nullopt});
+    CHECK_MESSAGE(holding(session.Match()) == 0U, "[tp-pickup-set] empty hands: the character's own");
+    CHECK_MESSAGE(holding(session.Client(1)) == 0U, "[tp-pickup-set] empty hands: the character's own");
+    PW::PlayerInput press = look;
+    press.Press(PW::kPressInteract, true);
+    session.Frame({press, std::nullopt});
+    // The other Client: the character's own set until the pickup reaches it, then the Nailer's; never back, never another.
+    bool changed = false;
+    for (int i = 0; i < 40; ++i) {
+        session.Frame({look, std::nullopt});
+        const std::uint32_t seen = holding(session.Client(1));
+        CHECK_MESSAGE((seen == 0U || seen == nailer), "[tp-pickup-set] the own set or the Nailer's: " << seen);
+        CHECK_MESSAGE(!(changed && seen == 0U), "[tp-pickup-set] once changed it stays");
+        changed = changed || seen == nailer;
+    }
+    for (std::size_t i = 0; i < 2; ++i) {
+        CAPTURE(i);
+        CHECK_MESSAGE(holding(session.Client(i)) == nailer, "[tp-pickup-set] the Nailer's set at the Client");
+    }
+    CHECK_MESSAGE(holding(session.Match()) == nailer, "[tp-pickup-set] the Nailer's set at the Match");
+}
+
 TEST_CASE("world: pickups: a Local World (the single player's survival) places the points' items, and its own player picks one up") {
     O::ProductDescription description;
     description.name = "pvp-solo";

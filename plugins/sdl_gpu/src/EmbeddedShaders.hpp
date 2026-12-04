@@ -30,12 +30,14 @@ struct CompiledShader final {
     std::string_view entryPoint;
 };
 
-// What the shader uses, read from its SPIR-V by the tool (SDL_GPUShaderCreateInfo wants it).
+// What the shader uses, read from its SPIR-V by the tool (SDL_GPUShaderCreateInfo wants it), and which of its samplers
+// are the view's textures (render's ShaderAbi.hpp, kViewTextures: a set of bits).
 struct ShaderResources final {
     std::uint32_t samplers = 0;
     std::uint32_t storageTextures = 0;
     std::uint32_t storageBuffers = 0;
     std::uint32_t uniformBuffers = 0;
+    std::uint32_t viewTextures = 0;
 };
 
 struct EmbeddedShader final {
