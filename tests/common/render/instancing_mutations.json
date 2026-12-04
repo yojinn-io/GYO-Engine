@@ -151,8 +151,8 @@
     "render IN-3"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "Instance3D{item.world, item.color}",
-   "replace": "Instance3D{Math::Matrix4{}, item.color}",
+   "find": "Instance3D{item.world, item.color, item.receivesShadows",
+   "replace": "Instance3D{Math::Matrix4{}, item.color, item.receivesShadows",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: opaque items*",
    "expect": "\\[in\\-instance\\-world\\]"
@@ -165,8 +165,8 @@
     "render IN-3"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "Instance3D{item.world, item.color}",
-   "replace": "Instance3D{item.world, Color8{}}",
+   "find": "Instance3D{item.world, item.color, item.receivesShadows",
+   "replace": "Instance3D{item.world, Color8{}, item.receivesShadows",
    "target": "gyo_render_tests",
    "cases": "render_extract: a scene of one model*",
    "expect": "\\[in\\-scene\\-instance\\-color\\]"

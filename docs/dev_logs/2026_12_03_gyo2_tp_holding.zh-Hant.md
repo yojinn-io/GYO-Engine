@@ -255,3 +255,43 @@ S2 以外的處置都不改資料格式、wire、規則。
   - #422 新加或改過、由兩邊都改的測試檔（`ClientTests`、`PickupTests`、`SwitchTests`、`WorldTests`、`ContentTests`）殺的條目。
   - `cases` 指到本線搬動或改寫的案例（角色摘要、撿起換組、Match 判命中、姿勢）的條目。
 - PR 線合併前的完整重跑仍等 Linux。
+
+## 合併後：`[tp-client-lowered]` 不決定（`v8-arch-gyo2-tp-client-lowered-flaky`）
+
+#427 的 L1 run 47285465048 第 1 次 linux-x64 失敗：`CHECK( worst < kSame )`，0.00106592 < 0.001。音效補齊卡在 docker 上跑 20 輪沒有重現，但同一個 build 每次的 worst 都不同。主會話交回本卡（12-04），選 A（只修測試對 Match 的模型，`kSame` 不動）。
+
+### 原因
+
+- 時間全是手動步進的，Client 呈現本身是決定性的。會變的是起點：`Loaded()`／`Shown()` 一直跑幀，直到背景資產執行緒讀完；所以測試開始時 Match 的 tick 每次不同（本機 6 次：125、129、208、229）。
+- 起點相同，worst 就逐位元相同：診斷碼固定起點 288，跑 3 次都是 1.094 mm、都失敗。起點掃過 240～414，worst 落在 0.10～1.09 mm，282、288、294 超過 1 mm。idle 片段以 Match 的絕對時間循環，起點決定拔槍落在 idle 的哪個相位。
+- 誤差只出現在拔槍那一瞬間的兩幀。測試在 Match 跑完 tick D 之後才寫 `readyTick`，這個拔槍沒有收槍階段，`lowered` 從 0 直接跳到 1。
+  - 舊的模型把同一個拔槍狀態套到每個 tick，連 tick D 本身也算；但 Match 在 tick D 送出的狀態裡沒有這個 change。
+  - Client 內插兩個狀態時，連續的量（腳、俯仰、片段時間）照小數 tick 算，其餘（手上的武器、change）取前一個的（`Blend` 的 `RemoteSample out = a`；lightyear 也是）。所以那兩幀顯示的是站著的姿勢，而舊模型的線段 D−1→D 橫跨 2 cm 的下降，頭不在線段上。偏差隨 idle 在那一刻的動作而變。
+
+### 修法（只改測試）
+
+- Match 的狀態照實際的：站著，之後每次拔槍從寫入的下一步起算（`states`、`stateAt`）。
+- 每幀和「lag 前後兩步之間」比，每一段的兩端都用前一步的狀態（照 `Blend` 的語意）。
+- 拔兩次槍：第一次照常（時機由資產讀完決定，起點不固定）；第二次寫在 idle 一個循環內、前後兩步的頭橫過下降方向移動最多的那一步之後。舊模型在這裡固定失敗，所以重現不靠起點的運氣。
+- `kSame`、`kOtherSet`、`kLowered` 都不動；「拔槍時頭往下」「拔完回原位」對每次拔槍各查一次。
+- 試過新突變 `pvp-tp-client-blend-later-state`（`Blend` 改成取後一個狀態的武器與 change）：存活，worst 0.26 mm、lag 2。這個測試裡 Client 顯示的小數相位靠近下一步，取後一個狀態只差不到一步的拔槍斜坡，在 `kSame` 之下。門檻不變就殺不死，所以沒有加進 catalog。
+
+### 改判定的檢證
+
+- 守的性質：Client 每一幀顯示的頭都在 Match 的姿勢上（在內插的時間軸上，照 Client 內插兩個狀態的方式）；站著時是武器的組；拔槍時往下、拔完回來。不變。
+- 放寬的面：無。門檻不變；比對的線段從「同一個拔槍狀態」換成「Match 每一步實際的狀態」，只在拔槍寫入的那一步不同，那一步舊模型用的是 Match 沒有過的狀態。
+- 收緊的面：模型更準。worst 從 0.17～1.09 mm（隨起點）降到 0.011～0.012 mm。
+- `kSame` 可以收緊（實測離 1 mm 約 80 倍）。例如 0.1 mm 就會殺掉上面那個取後一個狀態的突變（0.26 mm）。本 PR 不改。
+- 證據（主 checkout `build/evidence/gyo2-tp-holding/tp-client-lowered-1204/`）：
+  - `diag.patch`、`sweep-start-240-414.txt`、`frames-and-exact-model.txt`：原因的診斷（沒有進 repo）。
+  - `fixed-mac.txt`：修正後，Mac 10 次，worst 0.011～0.012 mm，lag 2。
+  - `blend-later-mac.txt`：取後一個狀態的突變，2 次，worst 0.25～0.26 mm，通過（存活）。
+  - `original-model-two-draws-mac.txt`：同一個測試換回舊模型（拔槍狀態套到寫入之前），6／6 失敗，1.060～1.067 mm。
+  - `mutations.log`：相關突變（`cases` 指到這一案的 `pvp-tp-client-pose-no-change`、`pvp-tp-client-pose-own-set`）2／2 killed；第三條是上面存活的試驗。
+  - `linux-docker.txt`、`linux-run.sh`：Linux 的結果（下）。
+
+### Linux（docker context `gyo-linux`，preset ci-linux，g++-14）
+
+- 映像 `gyo-linux-toolchain:l1-20261203-go124`、volume `gyo-tp-client-lowered-work`。不 bind mount，不碰實機。起點用只放在容器內副本的 `DIAG_START` 指定。
+- 修正版（`39db708e2`）：起點照常、252、288、300、414 各 2 次，都通過。worst 0.011～0.013 mm，lag 2。`ctest -R object_fps_pvp.client -j4` 3 輪，4／4 通過。
+- 原版（gyo2 `c59971b65`）：起點照常 0.38 mm、252 0.17 mm、288 **1.094 mm（2／2 失敗）**、300 0.89 mm、414 0.52 mm。和 Mac 的診斷逐位元相同，所以這不是平台差異。

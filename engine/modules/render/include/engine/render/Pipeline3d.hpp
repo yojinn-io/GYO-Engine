@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "engine/kernel/Hash.hpp"
+#include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec4.hpp"
 #include "engine/model/ModelData.hpp"
@@ -36,7 +37,7 @@ struct Extracted3dItem final {
     // Local to world: the entity's GlobalTransform times the mesh's node (no skin), or the GlobalTransform alone (a
     // skinned mesh's vertices are in model space already).
     Math::Matrix4 world{};
-    std::uint32_t layers = 1;
+    std::uint32_t layers = RenderLayers{}.mask;
     // An index of Extracted3dItems::materials.
     std::uint32_t material = 0;
     Color8 color{255, 255, 255, 255};
@@ -44,6 +45,12 @@ struct Extracted3dItem final {
     bool depthTest = true;
     bool depthWrite = true;
     CullMode cull = CullMode::None;
+    // Its shadows (C declaration 2.3 point 2): whether it casts one (no NotShadowCaster) and whether one falls on it
+    // (no NotShadowReceiver), and its bounds in the world (its Aabb's eight corners through its GlobalTransform, the box
+    // around them; nullopt: no Aabb, unbounded: every cascade draws it).
+    bool castsShadows = true;
+    bool receivesShadows = true;
+    std::optional<Math::Aabb> worldBounds;
     // A retained mesh (no skin) and its index count, or MeshId{} with this frame's vertices and indices (skinned).
     MeshId mesh{};
     std::uint32_t indexCount = 0;
@@ -213,7 +220,8 @@ inline void HashValue(Kernel::Hasher&, const RenderModelMeshes&) {}
 // to near (Bevy's Transparent3d), then those not depth-tested far to near (overlays
 // in the world); ties by source entity. Distance: the view-space z of the item's origin. Items that draw the same
 // retained mesh with the same material (its value), blend, depth and cull are instances of one draw, each with its
-// world and colour (automatic batching, big-map declaration section 16, Design Invariant IN-1): the opaque ones
+// world, colour and flags (kInstanceNotShadowReceiver when it receives no shadow) (automatic batching, big-map
+// declaration section 16, Design Invariant IN-1): the opaque ones
 // wherever they stand (a draw where its nearest instance stands, its instances near to far), the others only when they
 // are neighbours in that order. An item with geometry of its own (skinned) is a draw of its own. materials: the ones
 // the items name (Extracted3dItems::materials); the pass holds those its draws name, each once, in the order they are

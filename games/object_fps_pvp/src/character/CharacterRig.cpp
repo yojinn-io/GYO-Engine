@@ -287,10 +287,13 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
         const std::string characterText = ReadText(fs, dir + "character.json");
         const auto characterDocument = data::ParseDocument(characterText);
         const auto character = data::AsObject(characterDocument.Root(), "character.json");
-        if (data::Integer(data::Member(character, "version"), "version") != 3) throw std::runtime_error("character.json: unsupported version");
+        if (data::Integer(data::Member(character, "version"), "version") != 4) throw std::runtime_error("character.json: unsupported version");
         auto bodySize = sim::ParseBodySize(characterText, error);
         if (!bodySize) throw std::runtime_error("character.json: " + error);
         rig.bodySize = *bodySize;
+        auto movementAbility = sim::ParseMovementAbility(characterText, error);
+        if (!movementAbility) throw std::runtime_error("character.json: " + error);
+        rig.movementAbility = *movementAbility;
         rig.equipmentSlots = ReadEquipmentSlots(data::Member(character, "equipment_slots"));
         rig.stats = ReadHealth(data::AsObject(data::Member(character, "health"), "character.json: health"));
         rig.bodyAssetId = data::String(data::Member(character, "model_asset_id"), "model_asset_id");
