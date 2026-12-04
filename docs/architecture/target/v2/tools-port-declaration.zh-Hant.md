@@ -18,7 +18,7 @@
 
 | 批 | 狀態 | 備註 |
 |---|---|---|
-| 宣告 | 修訂 1 寫完，交主會話給使用者核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；敵對式檢查已做（使用者選「先檢查再核准」），處理見第 13 節；沒有新增要問使用者的題；交回主會話的事見第 13.3 節；等動工前核准 |
+| 宣告 | 修訂 1 寫完，交主會話給使用者核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；敵對式檢查已做（使用者選「先檢查再核准」），處理見第 13 節；沒有新增要問使用者的題；交回主會話的五件已處理（第 13.3 節；第 2 點使用者選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，已寫進第 6.1 節）；等動工前核准 |
 | T0～T5 | 未開始（等動工前核准） | — |
 
 ---
@@ -252,11 +252,11 @@ v8-arch-gyo2-tools-port
 
 ### 6.1 每批的完成條件（S11）
 
-每批都有：L1 三平台綠；這批的突變照 D184 跑過、預期的都 killed；設計審查與純粹 Code Review 做完；**dev_log 與本文件「現況」、gyo2 HANDOFF 與這批同一變更更新**（記憶 `dev-log-per-batch`、`handoff-as-recorder`）。另外：
+每批都有：L1 三平台綠；這批的突變照 D184 跑過、預期的都 killed；設計審查與純粹 Code Review 做完；**dev_log 與本文件「現況」、gyo2 HANDOFF 與這批同一變更更新**（記憶 `dev-log-per-batch`、`handoff-as-recorder`）。tools 線不要求實機證據；之後遇到 CI 真的看不到的項目，比照 T0 的輸入法，寫成**該批完成條件的例外**（HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`），不改規則。另外：
 
 | 批 | CLI | GUI | release 登記與打包 | 使用者說明 |
 |---|---|---|---|---|
-| T0 | — | 三列能用：第 7.1 節 T0-a～l 全過；IME 在 Windows 實機按一次（L2，第 13.3 節 S7 第 2 點） | 不登記任何工具；`window.zh-Hant.md` 的 WN-1 與「請求」同步 | `plugins/imgui` 的 README：怎麼組一個工具的 `Product`、相機與預覽怎麼接 |
+| T0 | — | 三列能用：第 7.1 節 T0-a～l 全過；**例外：Windows 實機按一次輸入法**（L2；候選窗與組字位置 CI 看不到）。這是「tools 線不需要實機證據」規則的一次例外，規則本身不改（使用者 12-04 選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，第 13.3 節第 2 點） | 不登記任何工具；`window.zh-Hant.md` 的 WN-1 與「請求」同步 | `plugins/imgui` 的 README：怎麼組一個工具的 `Product`、相機與預覽怎麼接 |
 | T1a | `info`、`convert` 能用，測試過 | — | `release=false` | `tools/audio_editor/README` 的 CLI 一節 |
 | T1b | 同一個執行檔收子命令（L-10） | 開、剪、增益、試聽、匯出、登記 | `gui` 預設、`packageable`、`release=true`；**授權告示產生**（第 4.2 節第 4 點的字型、ImGui、SDL，照實際連結的）；`build/acceptance/audio_editor/checks.json`（安裝後跑一個不開視窗的 CLI 檢查）；L1 toolchain 列組包、package checks、installed acceptance 三平台過；記下登記前後 L1 的時間差 | README：操作、各平台第一次開啟的步驟（未簽章，第 11 節 Q3 的代價）；**對外發第一版前每個平台在乾淨的機器實開一次**（L2） |
 | T2 | 既有 CLI 不變 | 第 5.2 節 T2 欄全有 | 同 T1b 的形（`release=true`、`checks.json`） | README：Goxel 式的鍵位表 |
@@ -472,10 +472,15 @@ gyo2 的 `WriteCatalog` 把整份重排成緊湊 JSON（`Catalog.cpp:385`）；r
    - K 取消後，原本的觸發點「K 的 scenario 通過」最接近的是「T0 合併」（第一個 ImGui 跑在 SDL 上的產品）。建議主會話把觸發點改成 T0 合併後，另開一張小卡或交 SDL 那條線。
    - T0 已是上段的大批（18～26 h）；再加三個掃描、它們的正例與突變，第一個工具會晚交。而且這些掃描改的是 `tests/common` 的守衛，和其他卡撞的機會比工具目錄大。
    - 這張卡做的：T0 合併時在 PR 與 HANDOFF 寫「觸發點到了」。
+   - **主會話的處理**（12-04）：照建議，T0 合併後另開小卡。
 2. **S7 第 2 點：「tools 線不需要實機證據」的現行規則要不要改**（原本交給 K 的宣告）。**卡片建議：這張卡只接一部分，規則本身交回主會話。** T0 的完成條件加「Windows 實機按一次 IME」（L2）——候選窗和組字的位置是 CI 看不到的（記憶 `ci-is-primary-standard`：實機只做 CI 做不到的）。規則本身要不要改是規則的事，這張卡不改。
+   - **決定**（2026-12-04）：使用者選 A。原話「A，轉給主會話」。**規則本身不改**；只在 T0 完成條件寫一次例外「Windows 實機按一次輸入法」（第 6.1 節 T0 列）；之後遇到 CI 真的看不到的同類項目，比照寫成該批完成條件的例外（第 6.1 節開頭）。比過的：B tools 線凡碰到 OS 原生 UI 都要實機證據。記錄在 gyo2 HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`。這不是整份宣告的動工前核准。
 3. **共用 plugin 的名字與位置**（P13、L-3）：架構師保留的那條是主會話的；T2 的設計審查前帶候選交主會話。
+   - **主會話的處理**（12-04）：照這樣，T2 設計審查前帶候選，主會話交架構判斷。
 4. **`gyo.anim_events`／`gyo.event_sounds` 的同步分工**（第 5.3 節、L-5）要不要登記到 `docs/cross-component-rules.md`：交主會話（由圖書管理員維護）。
+   - **主會話的處理**（12-04）：留到 T3 落地時交圖書管理員。
 5. **批次表三列要更新**：「待使用者定：`voxel_map_editor`…」已定（L-7）；「catalog 工具（audio_editor 寫，ui_editor、model_viewer 讀）…」不準（model_viewer 也寫）；「K 已取消…ImGui 預設 16 位元索引…K 要定 `ImDrawIdx` 怎麼接」由 L-1 處理。
+   - **主會話的處理**（12-04）：已改（`294218491`）。
 
 ### 13.4 有沒有新增要問使用者的題
 
