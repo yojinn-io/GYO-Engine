@@ -205,13 +205,13 @@ struct PresentationContent final {
     std::vector<ViewmodelDefinition> viewmodels;
     // What the content leaves out, whose effects are not shown: one line each (the file and what), for the caller to
     // tell once.
-    std::vector<std::string> abandoned;
+    std::vector<std::string> leftOut;
 };
 
 // Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json, and
 // for each weapon of weapons/weapons.json the definitions its weapon.json names: viewmodel and world, relative to its
 // folder, through the catalog); nullopt with error naming the file. What a file does not write and the game can go
-// without is in abandoned.
+// without is in leftOut.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
 // The game's content and the presentation's, shared by every World's build (boot-logo declaration 4.6): given at

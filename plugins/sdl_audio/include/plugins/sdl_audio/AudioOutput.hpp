@@ -93,8 +93,8 @@ public:
     // Null while the device plays and after it stopped; why it never played otherwise.
     [[nodiscard]] const AudioOutputFailure* Failure() const noexcept { return failure_ ? &*failure_ : nullptr; }
     // Null when the sound loader was registered, or when the Product has no asset
-    // store; why the asset store refused it otherwise (another loader holds the
-    // format, for one). The sounds of that format are then the other loader's to read.
+    // store; why the asset store refused it otherwise (its code says which refusal:
+    // another loader holding the format, for one).
     [[nodiscard]] const Engine::Asset::LoaderRegistrationFailure* LoaderFailure() const noexcept {
         return loaderFailure_ ? &*loaderFailure_ : nullptr;
     }

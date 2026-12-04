@@ -39,9 +39,9 @@ std::string EventSoundsText() { return FileText(std::string(PVP_CONTENT_ROOT) + 
 
 SoundSettings ProductSettings() {
     std::string error;
-    const auto parsed = ParseSoundSettings(ProductText(), error);
-    REQUIRE_MESSAGE(parsed, error);
-    return parsed->settings;
+    const auto settings = ParseSoundSettings(ProductText(), error);
+    REQUIRE_MESSAGE(settings, error);
+    return *settings;
 }
 
 // The product text with one spelling replaced (it must be there exactly once).
@@ -78,18 +78,22 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
         REQUIRE(cue);
         CHECK(cue->group == *effects);
     }
-    CHECK(settings.groups[*effects].coefficient == doctest::Approx(1));
+    REQUIRE(settings.groups);
+    CHECK((*settings.groups)[*effects].coefficient == doctest::Approx(1));
     REQUIRE(settings.footsteps);
     CHECK(settings.footsteps->strideDistance > 0);
     std::string error;
-    // A file that writes only its version writes nothing else: every cue and both sections are left out and named
-    // (sound-required declaration section 3); without a version it is refused.
+    // A file that writes only its version writes nothing else: every cue and every section is left out, and named
+    // (sound-required declaration section 3; without the groups no cue plays, told once); without a version it is refused.
     const auto onlyVersion = ParseSoundSettings("{\"version\":6}", error);
     REQUIRE_MESSAGE(onlyVersion, "[sound-only-version] " << error);
-    for (const std::optional<SoundSettings::Cue>& cue : onlyVersion->settings.cues) CHECK_FALSE(cue);
-    CHECK_FALSE(onlyVersion->settings.spatial);
-    CHECK_FALSE(onlyVersion->settings.footsteps);
-    CHECK(onlyVersion->unwritten.size() == SoundCueCount + 2);
+    for (const std::optional<SoundSettings::Cue>& cue : onlyVersion->cues) CHECK_FALSE(cue);
+    CHECK_FALSE(onlyVersion->groups);
+    CHECK_FALSE(onlyVersion->spatial);
+    CHECK_FALSE(onlyVersion->footsteps);
+    CHECK(LeftOut(*onlyVersion) == std::vector<std::string>{"the groups section (no sound with a group is played)",
+                                                            "the spatial section (no cue is heard from a position)",
+                                                            "the footstep section (no footstep or landing is played)"});
     CHECK_FALSE(ParseSoundSettings("{}", error));
     CHECK_FALSE(error.empty());
     for (const auto& [what, text] : std::vector<std::pair<std::string, std::string>>{
@@ -98,7 +102,9 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
              {"version 2's animation_events",
               Changed("\"version\": 6,",
                       "\"version\": 6, \"animation_events\": {\"magazine_in\": {\"cue\": \"reload\", \"sync_seconds\": 0.33}},")},
-             {"no groups", Changed("\"groups\": { \"effects\": 1.0 },", "")},
+             // Without the groups a written cue is still read whole (and then left out).
+             {"no groups, a volume above 4",
+              Changed("\"volume\": 0.8", "\"volume\": 9.0", Changed("\"groups\": { \"effects\": 1.0 },", ""))},
              {"a group above 1", Changed("\"effects\": 1.0", "\"effects\": 1.5")},
              {"a group below 0", Changed("\"effects\": 1.0", "\"effects\": -0.5")},
              {"a cue without a group", Changed("\"volume\": 0.8, \"group\": \"effects\"", "\"volume\": 0.8")},
@@ -106,7 +112,10 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
              {"a volume above 4", Changed("\"volume\": 0.8", "\"volume\": 9.0")},
              {"no occluded gain", Changed(", \"occluded_gain\": 0.25", "")},
              {"an occluded gain above 1", Changed("\"occluded_gain\": 0.25", "\"occluded_gain\": 1.5")},
-             {"a maximum distance of 0", Changed("\"maximum_distance\": 30.0", "\"maximum_distance\": 0")}}) {
+             {"a maximum distance of 0", Changed("\"maximum_distance\": 30.0", "\"maximum_distance\": 0")},
+             // A misspelt name is refused, not taken for a cue or a section left out.
+             {"an unknown cue", Changed("\"landing\":", "\"landin\":")},
+             {"an unknown section", Changed("\"spatial\":", "\"spatail\":")}}) {
         CAPTURE(what);
         CHECK_FALSE(ParseSoundSettings(text, error));
         CHECK_FALSE(error.empty());
@@ -120,11 +129,9 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
     std::string error;
     const Vec3 ear{0, 0, 0};
     SUBCASE("the product content writes everything") {
-        const auto parsed = ParseSoundSettings(ProductText(), error);
-        REQUIRE_MESSAGE(parsed, error);
-        CHECK_MESSAGE(parsed->unwritten.empty(), "[sound-unwritten-none]");
-        CHECK(parsed->settings.spatial);
-        CHECK(parsed->settings.footsteps);
+        CHECK_MESSAGE(LeftOut(product).empty(), "[sound-unwritten-none]");
+        CHECK(product.spatial);
+        CHECK(product.footsteps);
     }
     SUBCASE("a cue") {
         const auto parsed = ParseSoundSettings(
@@ -133,40 +140,43 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
                     ""),
             error);
         REQUIRE_MESSAGE(parsed, error);
-        CHECK_MESSAGE(!parsed->settings.cues[static_cast<std::size_t>(SoundCue::Landing)], "[sound-unwritten-cue] landing is left out");
-        CHECK_MESSAGE(parsed->unwritten == std::vector<std::string>{"landing"}, "[sound-unwritten-cue] only landing is named");
-        CHECK_FALSE(HeardGains(SoundCue::Landing, ear, 0, {0, 0, 1}, false, parsed->settings));
+        CHECK_MESSAGE(!parsed->cues[static_cast<std::size_t>(SoundCue::Landing)], "[sound-unwritten-cue] landing is left out");
+        CHECK_MESSAGE(LeftOut(*parsed) == std::vector<std::string>{"the cue landing (it is not played)"},
+                      "[sound-unwritten-cue] only landing is named");
+        CHECK_FALSE(HeardGains(SoundCue::Landing, ear, 0, {0, 0, 1}, false, *parsed));
         // The others are read as they are written.
         for (std::size_t i = 0; i < SoundCueCount; ++i) {
             if (i == static_cast<std::size_t>(SoundCue::Landing)) continue;
             CAPTURE(SoundCueName(static_cast<SoundCue>(i)));
-            REQUIRE(parsed->settings.cues[i]);
-            CHECK(parsed->settings.cues[i]->clip == product.cues[i]->clip);
-            CHECK(parsed->settings.cues[i]->volume == product.cues[i]->volume);
+            REQUIRE(parsed->cues[i]);
+            CHECK(parsed->cues[i]->clip == product.cues[i]->clip);
+            CHECK(parsed->cues[i]->volume == product.cues[i]->volume);
         }
     }
     SUBCASE("the spatial section") {
         const auto parsed = ParseSoundSettings(
             Changed("  \"spatial\": { \"reference_distance\": 3.0, \"minimum_gain\": 0.08, \"occluded_gain\": 0.25 },\n", ""), error);
         REQUIRE_MESSAGE(parsed, error);
-        CHECK_FALSE(parsed->settings.spatial);
-        CHECK_MESSAGE(parsed->unwritten == std::vector<std::string>{"spatial"}, "[sound-unwritten-spatial] spatial is named");
+        CHECK_FALSE(parsed->spatial);
+        CHECK_MESSAGE(LeftOut(*parsed) == std::vector<std::string>{"the spatial section (no cue is heard from a position)"},
+                      "[sound-unwritten-spatial] spatial is named");
         // Nothing is heard from a position; the cues played at the centre are still there.
-        CHECK_MESSAGE(!HeardGains(SoundCue::Footstep, ear, 0, {0, 0, 1}, false, parsed->settings),
+        CHECK_MESSAGE(!HeardGains(SoundCue::Footstep, ear, 0, {0, 0, 1}, false, *parsed),
                       "[sound-unwritten-spatial] a step is not heard from a position");
-        CHECK(parsed->settings.cues[static_cast<std::size_t>(SoundCue::LocalShot)]);
+        CHECK(parsed->cues[static_cast<std::size_t>(SoundCue::LocalShot)]);
     }
     SUBCASE("the footstep section") {
         const auto parsed = ParseSoundSettings(
             Changed(",\n  \"footsteps\": { \"stride_distance\": 1.5, \"teleport_distance\": 2.0 }", ""), error);
         REQUIRE_MESSAGE(parsed, error);
-        CHECK_FALSE(parsed->settings.footsteps);
-        CHECK_MESSAGE(parsed->unwritten == std::vector<std::string>{"footsteps"}, "[sound-unwritten-footsteps] footsteps is named");
+        CHECK_FALSE(parsed->footsteps);
+        CHECK_MESSAGE(LeftOut(*parsed) == std::vector<std::string>{"the footstep section (no footstep or landing is played)"},
+                      "[sound-unwritten-footsteps] footsteps is named");
         // A walk, a fall forward, a jump straight up and its landing in place: no step or landing.
         FootstepTracker steps;
         bool stepped = false;
         const auto observe = [&](const Vec3 at, const bool grounded) {
-            stepped |= steps.Observe(at, grounded, false, 1, parsed->settings) != FootstepTracker::Step::None;
+            stepped |= steps.Observe(at, grounded, false, 1, *parsed) != FootstepTracker::Step::None;
         };
         for (int i = 0; i <= 20; ++i) observe({0.5F * static_cast<float>(i), 0, 0}, true);
         observe({11, 1, 0}, false);
@@ -174,6 +184,28 @@ TEST_CASE("PvP sound settings leave out a cue or a section the file does not wri
         observe({11.5F, 1, 0}, false);
         observe({11.5F, 0, 0}, true);
         CHECK_MESSAGE(!stepped, "[sound-unwritten-footsteps] no step or landing");
+        // Standing on the ground: no step, frame after frame (zero tuning would step every frame).
+        for (int i = 0; i < 20; ++i) observe({11.5F, 0, 0}, true);
+        CHECK_MESSAGE(!stepped, "[sound-unwritten-footsteps-standing] standing makes no step");
+        // The settings when sfx.json is not there (default-constructed: nothing written) stand as silently.
+        FootstepTracker absent;
+        bool absentStepped = false;
+        for (int i = 0; i < 20; ++i)
+            absentStepped |= absent.Observe({0, 0, 0}, true, false, 1, SoundSettings{}) != FootstepTracker::Step::None;
+        CHECK_MESSAGE(!absentStepped, "[sound-unwritten-footsteps-standing] default settings make no step standing");
+    }
+    SUBCASE("the groups") {
+        // Every cue names a group: without the groups none is played, and that is told once (the main session's
+        // ruling v8-arch-gyo2-sound-groups-absent); a group written without the name a cue gives is refused (above).
+        const auto parsed = ParseSoundSettings(Changed("\"groups\": { \"effects\": 1.0 },", ""), error);
+        REQUIRE_MESSAGE(parsed, "[sound-unwritten-groups] " << error);
+        CHECK_FALSE(parsed->groups);
+        for (const std::optional<SoundSettings::Cue>& cue : parsed->cues) CHECK_MESSAGE(!cue, "[sound-unwritten-groups] no cue is played");
+        CHECK_MESSAGE(LeftOut(*parsed) == std::vector<std::string>{"the groups section (no sound with a group is played)"},
+                      "[sound-unwritten-groups] the groups are named once");
+        CHECK_FALSE(FindGroup(*parsed, "effects"));
+        CHECK(parsed->spatial);
+        CHECK(parsed->footsteps);
     }
 }
 
@@ -289,7 +321,8 @@ TEST_CASE("PvP sound groups: a sound is sent at its gains times its group's coef
     const auto effects = FindGroup(settings, "effects");
     REQUIRE(effects);
     CHECK_FALSE(FindGroup(settings, "music"));
-    settings.groups[*effects].coefficient = 0.5F;
+    REQUIRE(settings.groups);
+    (*settings.groups)[*effects].coefficient = 0.5F;
     const auto centred = Grouped(CentredGains(0.8F), *effects, settings);
     CHECK(centred.left == doctest::Approx(0.4));
     CHECK(centred.right == doctest::Approx(0.4));
@@ -299,7 +332,7 @@ TEST_CASE("PvP sound groups: a sound is sent at its gains times its group's coef
     CHECK(sent.left == doctest::Approx(heard->left * 0.5F));
     CHECK(sent.right == doctest::Approx(heard->right * 0.5F));
     // A group at 0 is silent.
-    settings.groups[*effects].coefficient = 0.0F;
+    (*settings.groups)[*effects].coefficient = 0.0F;
     CHECK(Grouped(CentredGains(1), *effects, settings).left == doctest::Approx(0));
 }
 

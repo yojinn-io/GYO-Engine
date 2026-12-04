@@ -1283,19 +1283,19 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     if (s.submitter == nullptr) return {};
     const present::SoundSettings& settings = screen->presentation->sound;
     const TM::TimePoint at = TM::MonotonicClock::now();
-    const auto play = [&](const present::SoundCue cue, const present::StereoGains gains) {
-        const std::optional<present::SoundSettings::Cue>& c = settings.cues[static_cast<std::size_t>(cue)];
-        if (!c) return;
-        const auto found = assets->clips.find(c->clip);
+    // A cue the settings do not have is not played: each way to play looks it up once, and goes on only with it.
+    const auto cueOf = [&](const present::SoundCue cue) -> const std::optional<present::SoundSettings::Cue>& {
+        return settings.cues[static_cast<std::size_t>(cue)];
+    };
+    const auto play = [&](const present::SoundSettings::Cue& c, const present::StereoGains gains) {
+        const auto found = assets->clips.find(c.clip);
         if (found == assets->clips.end()) return;
         const AU::Clip* clip = view->Get(found->second);
         if (clip == nullptr) return;
-        SendSound(*s.submitter, *clip, gains, c->group, settings, at);
+        SendSound(*s.submitter, *clip, gains, c.group, settings, at);
     };
-    // A cue the settings do not have is not played (play returns): its volume is never sent.
-    const auto volume = [&](const present::SoundCue cue) {
-        const std::optional<present::SoundSettings::Cue>& c = settings.cues[static_cast<std::size_t>(cue)];
-        return c ? c->volume : 0.0F;
+    const auto centred = [&](const present::SoundCue cue) {
+        if (const auto& c = cueOf(cue)) play(*c, present::CentredGains(c->volume));
     };
     const PW::PlayerBody* own = nullptr;
     std::map<K::EntityId, const PW::PlayerBody*> bodies;
@@ -1310,7 +1310,9 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         if (own == nullptr) return;
         const Math::Vec3 ear = own->feet + Math::Vec3{0.0F, sim::EyeHeight(rules->body, own->crouched != 0), 0.0F};
         const bool occluded = Occluded(occluders->View(), ear, source);
-        if (const auto gains = present::HeardGains(cue, ear, controls->controls.Yaw(), source, occluded, settings)) play(cue, *gains);
+        const auto& c = cueOf(cue);
+        if (!c) return;
+        if (const auto gains = present::HeardGains(cue, ear, controls->controls.Yaw(), source, occluded, settings)) play(*c, *gains);
     };
     const auto spatial = [&](const present::SoundCue cue, const PW::PlayerBody& body) {
         heardAt(cue, body.feet + Math::Vec3{0.0F, 0.5F * sim::BodyHeight(rules->body, body.crouched != 0), 0.0F});
@@ -1331,7 +1333,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         } else if (combat.lastShotTick > heard->second) {
             heard->second = combat.lastShotTick;
             if (mine) {
-                play(present::SoundCue::LocalShot, present::CentredGains(volume(present::SoundCue::LocalShot)));
+                centred(present::SoundCue::LocalShot);
             } else {
                 spatial(present::SoundCue::RemoteShot, body);
             }
@@ -1339,7 +1341,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         // A player's own sounds: the own player's at the centre, the others' where they are.
         const auto sounded = [&](const present::SoundCue cue) {
             if (mine) {
-                play(cue, present::CentredGains(volume(cue)));
+                centred(cue);
             } else {
                 spatial(cue, body);
             }
@@ -1377,7 +1379,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
             const present::HitFeedbackObservation taken =
                 s.hits.Observe(present::LifeHitRecord{combat.lives, hits.hits}, combat.life, body.feet, std::nullopt, now);
             if (present::HitTakenSounds(taken.outcome)) {
-                play(present::SoundCue::HitTaken, present::CentredGains(volume(present::SoundCue::HitTaken)));
+                centred(present::SoundCue::HitTaken);
             }
         }
     });
@@ -3366,16 +3368,16 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
     GYO::Engine::IO::FS::NativeFileSystem fs;
     PresentationContent content;
     {
-        auto text = ReadText(fs, root + "/audio/sfx.json", error);
+        const std::string path = root + "/audio/sfx.json";
+        auto text = ReadText(fs, path, error);
         if (!text) return std::nullopt;
-        auto parsed = present::ParseSoundSettings(*text, error);
-        if (!parsed) {
-            error = root + "/audio/sfx.json: " + error;
+        auto settings = present::ParseSoundSettings(*text, error);
+        if (!settings) {
+            error = path + ": " + error;
             return std::nullopt;
         }
-        content.sound = std::move(parsed->settings);
-        for (const std::string& name : parsed->unwritten)
-            content.abandoned.push_back("audio/sfx.json does not write " + name + ": its sounds are not played");
+        content.sound = std::move(*settings);
+        for (const std::string& left : present::LeftOut(content.sound)) content.leftOut.push_back(path + " does not write " + left);
     }
     {
         auto text = ReadText(fs, root + "/ui/doors.json", error);

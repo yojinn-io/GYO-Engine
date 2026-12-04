@@ -51,7 +51,9 @@ struct SoundSettings final {
         std::string name;
         float coefficient{}; // 0 to 1
     };
-    std::vector<Group> groups;
+    // None: the content does not write its groups, and no sound with a group
+    // is played (every cue has one).
+    std::optional<std::vector<Group>> groups;
     struct Spatial final {
         // Spatial cues are full volume within the reference distance, then fall
         // off as reference / distance, never below the minimum gain.
@@ -73,14 +75,12 @@ struct SoundSettings final {
     std::optional<Footsteps> footsteps;
 };
 
-// The settings a file gives, and the names of the cues and sections it does not
-// write (their sounds are not played), for the caller to tell.
-struct ParsedSoundSettings final {
-    SoundSettings settings;
-    std::vector<std::string> unwritten;
-};
-
-[[nodiscard]] std::optional<ParsedSoundSettings> ParseSoundSettings(const std::string& text, std::string& error);
+// Refuses an unknown member of the file or of its cues (a misspelt name is not
+// taken for one left out).
+[[nodiscard]] std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::string& error);
+// What the settings leave out, one phrase each (the cue or the section, and what
+// is then not played), for the caller to tell: none when every cue and section is there.
+[[nodiscard]] std::vector<std::string> LeftOut(const SoundSettings& settings);
 
 // The sound one animation event plays, from a weapon's event sounds
 // (viewmodel.event_sounds.json, version 2): its clip (an asset id of type

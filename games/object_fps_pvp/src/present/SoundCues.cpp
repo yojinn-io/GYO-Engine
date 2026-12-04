@@ -5,6 +5,7 @@
 #include "engine/math/scalar/Angle.hpp"
 #include "engine/math/scalar/Scalar.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <numbers>
@@ -50,61 +51,67 @@ const char* SoundCueName(const SoundCue cue) noexcept {
     return index < SoundCueCount ? CueNames[index] : "unknown";
 }
 
-std::optional<ParsedSoundSettings> ParseSoundSettings(const std::string& text, std::string& error) {
+std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::string& error) {
     error.clear();
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
         if (data::Integer(data::Member(json, "version"), "version") != kSettingsVersion) throw std::runtime_error("unsupported version");
-        ParsedSoundSettings parsed;
-        SoundSettings& settings = parsed.settings;
-        // What is not written is left out (not played) and named; what is written is read whole.
+        // Version 2's section, moved to the weapon's event sounds: a file
+        // still carrying it would sound nothing it names.
+        if (data::HasMember(json, "animation_events"))
+            throw std::runtime_error("animation event sounds are the weapon's event sounds, not animation_events");
+        data::OnlyMembers(json, {"version", "groups", "cues", "spatial", "footsteps"}, "the settings");
+        SoundSettings settings;
+        // What is not written is left out (not played); what is written is read whole.
         const auto section = [&](const char* name) -> std::optional<Json::ObjectView> {
             if (data::HasMember(json, name)) return data::AsObject(data::Member(json, name), name);
             return std::nullopt;
         };
         if (const auto groups = section("groups")) {
+            settings.groups.emplace();
             for (const auto group : *groups) {
                 if (group.key.empty()) throw std::runtime_error("a group has a name");
-                settings.groups.push_back({std::string(group.key), Bounded(group.value, 0, 1, "group coefficients are in [0, 1]")});
+                settings.groups->push_back({std::string(group.key), Bounded(group.value, 0, 1, "group coefficients are in [0, 1]")});
             }
         }
         const auto cues = section("cues");
-        for (std::size_t i = 0; i < SoundCueCount; ++i) {
-            if (!cues || !data::HasMember(*cues, CueNames[i])) {
-                parsed.unwritten.emplace_back(CueNames[i]);
-                continue;
+        if (cues) {
+            for (const auto entry : *cues) {
+                if (std::find(CueNames.begin(), CueNames.end(), entry.key) == CueNames.end())
+                    throw std::runtime_error("cues: unknown cue " + std::string(entry.key));
             }
+        }
+        for (std::size_t i = 0; i < SoundCueCount; ++i) {
+            if (!cues || !data::HasMember(*cues, CueNames[i])) continue;
             const auto entry = data::AsObject(data::Member(*cues, CueNames[i]), CueNames[i]);
-            SoundSettings::Cue& cue = settings.cues[i].emplace();
+            SoundSettings::Cue cue;
             cue.clip = data::String(data::Member(entry, "clip"), "clip");
             if (cue.clip.empty()) throw std::runtime_error("a cue names its clip");
             cue.volume = Bounded(data::Member(entry, "volume"), 0, 4, "volumes are in [0, 4]");
             if (data::HasMember(entry, "maximum_distance")) {
                 cue.maximumDistance = Bounded(data::Member(entry, "maximum_distance"), 0.01F, 100000, "the maximum distance is positive");
             }
+            if (!settings.groups) {
+                // Without the groups no grouped sound is played: the cue is read whole, then left out.
+                static_cast<void>(data::String(data::Member(entry, "group"), "group"));
+                continue;
+            }
             cue.group = GroupNamed(entry, settings);
+            settings.cues[i] = std::move(cue);
         }
         if (const auto spatial = section("spatial")) {
             settings.spatial = SoundSettings::Spatial{
                 .referenceDistance = Bounded(data::Member(*spatial, "reference_distance"), 0.01F, 1000, "the reference distance is positive"),
                 .minimumGain = Bounded(data::Member(*spatial, "minimum_gain"), 0, 1, "the minimum gain is in [0, 1]"),
                 .occludedGain = Bounded(data::Member(*spatial, "occluded_gain"), 0, 1, "the occluded gain is in [0, 1]")};
-        } else {
-            parsed.unwritten.emplace_back("spatial");
         }
         if (const auto footsteps = section("footsteps")) {
             settings.footsteps = SoundSettings::Footsteps{
                 .strideDistance = Bounded(data::Member(*footsteps, "stride_distance"), 0.01F, 100, "the stride is positive"),
                 .teleportDistance = Bounded(data::Member(*footsteps, "teleport_distance"), 0.01F, 1000, "the teleport distance is positive")};
-        } else {
-            parsed.unwritten.emplace_back("footsteps");
         }
-        // Version 2's section, moved to the weapon's event sounds: a file
-        // still carrying it would sound nothing it names.
-        if (data::HasMember(json, "animation_events"))
-            throw std::runtime_error("animation event sounds are the weapon's event sounds, not animation_events");
-        return parsed;
+        return settings;
     } catch (const std::exception& failure) {
         error = std::string("sound settings: ") + failure.what();
         return std::nullopt;
@@ -132,18 +139,34 @@ std::optional<EventSound> ParseEventSound(const std::string& text, const std::st
     }
 }
 
+std::vector<std::string> LeftOut(const SoundSettings& settings) {
+    std::vector<std::string> left;
+    // Without the groups no cue is played, written or not: told once, not cue by cue.
+    if (!settings.groups) {
+        left.emplace_back("the groups section (no sound with a group is played)");
+    } else {
+        for (std::size_t i = 0; i < SoundCueCount; ++i) {
+            if (!settings.cues[i]) left.push_back(std::string("the cue ") + CueNames[i] + " (it is not played)");
+        }
+    }
+    if (!settings.spatial) left.emplace_back("the spatial section (no cue is heard from a position)");
+    if (!settings.footsteps) left.emplace_back("the footstep section (no footstep or landing is played)");
+    return left;
+}
+
 StereoGains CentredGains(const float volume) noexcept { return {volume, volume}; }
 
 std::optional<std::size_t> FindGroup(const SoundSettings& settings, const std::string_view name) noexcept {
-    for (std::size_t i = 0; i < settings.groups.size(); ++i) {
-        if (settings.groups[i].name == name) return i;
+    if (!settings.groups) return std::nullopt;
+    for (std::size_t i = 0; i < settings.groups->size(); ++i) {
+        if ((*settings.groups)[i].name == name) return i;
     }
     return std::nullopt;
 }
 
 StereoGains Grouped(const StereoGains gains, const std::size_t group, const SoundSettings& settings) noexcept {
-    GYO_ASSERT(group < settings.groups.size() && "the group's index FindGroup gave");
-    const float coefficient = settings.groups[group].coefficient;
+    GYO_ASSERT(settings.groups && group < settings.groups->size() && "the group's index FindGroup gave");
+    const float coefficient = (*settings.groups)[group].coefficient;
     return {gains.left * coefficient, gains.right * coefficient};
 }
 

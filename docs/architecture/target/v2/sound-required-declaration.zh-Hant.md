@@ -14,7 +14,7 @@
 |---|---|---|
 | 宣告 | 寫好；和 #433、#397 都已對齊，版本經主會話裁定（第 6 節）；動工前已核准（`v8-arch-gyo2-approve-435`，head `f5f645d85`） | draft PR #435 |
 | 第 1、2 步 | 完成；`{"version":6}` 那一列是第 5 節漏算的改判定，主會話 12-05 核准（`v8-arch-gyo2-sound-required-only-version-row`），五點檢證見 dev_log | dev_log |
-| 第 3 步 | 相關突變 pvp 25/25、sdl 9/9；審查進行中 | 證據在主 checkout `build/evidence/v8-arch-gyo2-sound-required/` |
+| 第 3 步 | 相關突變 pvp 25/25、sdl 9/9；純粹 Code Review（Fable／high）與設計審查（Opus／high）都沒有 blocker，處置見 dev_log「審查」；處置後重跑相關突變（見 dev_log）；純粹審查 S1 主會話裁定照 A（`v8-arch-gyo2-sound-groups-absent`），第 3 節 `groups` 那一列修訂、已實作 | 證據在主 checkout `build/evidence/v8-arch-gyo2-sound-required/` |
 
 ---
 
@@ -53,11 +53,13 @@
 | 一個 cue（例 `landing`） | 那個 cue 不出聲；遺棄清單記一筆 | 那個 cue 沒有值。`RequestAssets`（`ClientWorld.cpp:612-614`）、`PlaySounds` 的 `play`／`volume`（`:1286-1294`）、`HeardGains` 遇到沒有值就跳過 |
 | `spatial` 整段 | 要從某個位置聽的聲音（別人的、門的，經 `HeardGains`）不出；自己在正中間播的照常；記一筆 | `HeardGains` 在沒有 `spatial` 時回 `nullopt`（它本來就用 `nullopt` 表示「不播」，`SoundCues.hpp:105`） |
 | `footsteps` 整段 | 腳步與落地不出；記一筆 | `FootstepTracker::Observe` 在沒有 `footsteps` 時回 `None` |
-| `groups` 整段 | 沒有群組 | 有寫的 cue（#397 之後開槍兩個 cue 除外，它們不帶群組）都帶群組名（原則 3），所以它們照舊報「a group is one of the sound settings' groups」。只有這些 cue 都沒寫時才讀得進——不另訂規則 |
+| `groups` 整段 | **（12-05 修訂）** 帶群組的聲音都不出；記一筆（不逐個 cue 記） | `SoundSettings::groups` 改成 `std::optional`（沒有值＝沒寫）。有寫的 cue 照舊整個讀、照舊檢查（群組名要是字串），讀完不留，所以 13 個 cue 都沒有值。武器的事件聲音（`magazine_in`、#397 的 `"shoot"`）那一側由 #397 在呼叫端做 |
+
+**修訂（12-05，主會話裁定 `v8-arch-gyo2-sound-groups-absent`）**：`groups` 那一列原寫「有寫的 cue 照舊報錯，只有這些 cue 都沒寫時才讀得進——不另訂規則」。純粹 Code Review S1 指出：`{"version":6}` 這種只寫版本的檔讀得進，但每把武器的 `magazine_in` 照舊要查群組，`LoadPresentation` 會在武器的檔上失敗，錯誤不指向 `sfx.json`；#433 的「檔不在＝預設建構的 `SoundSettings`」也走到同一處。主會話裁定照 A：`groups` 有寫但沒有那個名字，照舊拒絕；`groups` 整段沒寫，帶群組的聲音都不出、記一次。理由：和 #433 原則 3「沒寫＝不要這個效果；寫了就要寫對」一致，不推翻使用者的決定。
 
 - 有寫但不對（cue 少了 `volume`、`spatial` 少了 `occluded_gain`、範圍外、群組名不存在）：**照舊拒絕**。
 - **形**：`SoundSettings` 的 `spatial`、`footsteps` 兩段各收成一個 struct，每個 cue 和這兩段的型別都是 `std::optional`（沒有值＝沒寫）。不用「clip 是空的」表示沒寫：#397 之後開槍的兩個 cue 本來就沒有 clip（第 6 節）。`ParseSoundSettings` 另外回一份遺棄清單（每筆：cue 或段的名字＋原因）。`LoadPresentation` 把它併進 #433 G5 的同一份清單**回傳**，由呼叫 `LoadPresentation` 的一方逐筆 `Base::Log` Warning；`LoadPresentation` 自己不記（測試直接檢查清單）。清單的型別由後合併的一方在合併 gyo2 時接上。
-- 預設建構的 `SoundSettings` 正好是「全部都沒寫」：13 個 cue、`spatial`、`footsteps` 都沒有值，沒有群組。#433 把「`sfx.json` 不在」表示成預設建構的 `SoundSettings`＋一筆檔案層級的遺棄，和這裡同一個語意，`LoadViewmodel(..., content.sound)` 不用另外處理「沒有 settings」。
+- 預設建構的 `SoundSettings` 正好是「全部都沒寫」：13 個 cue、`groups`、`spatial`、`footsteps` 都沒有值。#433 把「`sfx.json` 不在」表示成預設建構的 `SoundSettings`＋一筆檔案層級的遺棄，和這裡同一個語意，`LoadViewmodel(..., content.sound)` 不用另外處理「沒有 settings」（12-05 修訂後要處理的是「沒有 `groups`」，由 #397 在呼叫端做）。
 - 為什麼不給「缺 `spatial` 就用預設距離衰減」：這是作者沒寫的手感數字，Engine 或遊戲替他填，會變成「看起來能動、其實是別人的數字」。照原則 3，沒寫＝不要這個效果。
 - **別家**：Bevy 的 `AudioPlayer` 沒有固定的 cue 表，聲音是作者自己 spawn 的 `AudioPlayer`，沒有 spawn 就沒有聲音（`~/Code/GitHome/bevy/crates/bevy_audio/src/audio.rs:251`）；object_connect 的音效缺了就記一次 Warning、保持安靜（`games/object_connect/src/runtime/RuntimeWorld.cpp:101-106`）。這裡的固定 cue 表是本遊戲自己的資料，所以缺的 cue 只影響本遊戲那一個聲音。
 
@@ -78,7 +80,7 @@
 **新增**（外部可見的行為）：
 
 - logic（`SoundCuesTests.cpp`）：
-  - 拿掉一個 cue（例 `landing`）→ 讀得進、那個 cue 的 clip 是空的、遺棄清單只有 `landing`、其他 cue 不變。
+  - 拿掉一個 cue（例 `landing`）→ 讀得進、那個 cue 沒有值、遺棄清單只有 `landing`、其他 cue 不變。（原寫「clip 是空的」，和第 3 節的形不一致；12-05 照第 3 節改字，判定不變。）
   - 拿掉 `spatial` → 讀得進、遺棄清單有 `spatial`、`HeardGains` 回 `nullopt`。
   - 拿掉 `footsteps` → 讀得進、`FootstepTracker` 走多遠都是 `None`。
   - 產品內容 → 遺棄清單是空的。
@@ -91,7 +93,7 @@
 |---|---|---|---|---|
 | `SoundCuesTests.cpp` 拒絕清單：不改任何一列 | 有寫但不對就拒絕 | 無 | 無 | — |
 
-拒絕清單現有的列（`no groups`、`a cue without a group`、`no occluded gain` 等）全部是「有寫但不完整或不對」，照原則 3 仍然拒絕，所以一列都不動。審查報告說 G4 會動到「no occluded gain」那一列；照原則 3 不會（它是 `spatial` 有寫、少了一個欄位）。`SDLAudioPluginTests.cpp:96` 測的是 `AssetLoaderRegistry` 自己的拒絕（另一個 loader 在 `WavLoader` 之後登記），也不動。
+拒絕清單現有的列（`no groups`、`a cue without a group`、`no occluded gain` 等）全部是「有寫但不完整或不對」，照原則 3 仍然拒絕，所以一列都不動。審查報告說 G4 會動到「no occluded gain」那一列；照原則 3 不會（它是 `spatial` 有寫、少了一個欄位）。`SDLAudioPluginTests.cpp:96` 測的是 `AssetLoaderRegistry` 自己的拒絕（另一個 loader 在 `WavLoader` 之後登記），也不動。（12-05：第 3 節 `groups` 那一列修訂後，`no groups` 那一列不再是「有寫但不對」，改判定見 dev_log。）
 
 **突變**（D184，相關的）：缺 cue 照舊 throw；缺 cue 不進遺棄清單；缺 `spatial` 時用零值照播；缺 `footsteps` 時用零值照走；有寫但不對的 cue 被當成「缺」（放寬過頭）；被拒照舊 `Report`；被拒沒交給 `AudioOutput`。
 
@@ -99,7 +101,7 @@
 
 - **#433（`local_32d777f6`）**：12-04 已對齊（#433 宣告第 4.1、8 節，`300b4092f`）。
   - `sfx.json` 不在＝#433：預設建構的 `SoundSettings`（全部都沒寫）＋一筆檔案層級的遺棄；`content.sound` 不變成 optional。
-  - 檔存在時，13 個 cue 與 `groups`／`spatial`／`footsteps` ＝本卡。缺 `groups` 而 cue 寫了群組名照舊報錯。
+  - 檔存在時，13 個 cue 與 `groups`／`spatial`／`footsteps` ＝本卡。缺 `groups` 而 cue 寫了群組名照舊報錯（12-05 修訂：改成帶群組的聲音都不出、記一次，見第 3 節的修訂）。
   - 遺棄清單：`ParseSoundSettings` 回自己的清單，`LoadPresentation` 併進同一份回傳，呼叫方記 log。型別由後合併的一方接上。
   - E4：Plugin 不寫 log，失敗放在讀得到的狀態（放 `AudioOutput` 由本卡判，第 4 節）。
   - G2 的 `ParseEventSound` 兩卡都不動（#397）。
@@ -108,6 +110,7 @@
   - `ParseEventSound` 兩卡都不動：保持「讀指定的那一個事件，缺就錯」；`magazine_in` 可缺、`"shoot"` 可選由呼叫端先查 `HasMember` 再呼叫（G2 在 #397 的呼叫端做）。
   - 本卡改：每個 cue 可缺（`ParseSoundSettings` 的 cue 迴圈）、三段可缺、遺棄清單、E4。
   - 開槍 cue 沒寫（沒有值）時，即使武器有 `"shoot"` 也不播（缺＝那個效果不出）。#397 先合併；本卡跟上 gyo2 時，在 `shotHeard` lambda 加「cue 沒有值就 return」（只改一處）。
+  - 合併時另一處（12-05 設計審查 S2）：`RequestAssets` 現在對每個有值的 cue 請求它的 clip；#397 之後開槍的兩個 cue 有值但沒有 clip，要改成「有值而且 clip 不是空的」才請求，否則會請求一個空名字的素材。
   - 版本：本批只放寬讀的一方，不升版（和 #433 對 G6 的判斷相同）。主會話 12-04 裁定照這樣做（HANDOFF `v8-arch-gyo2-approve-433`）：只有 #397 升 v7，先前「後合併的改 v8」作廢；本卡跟上 gyo2 時改讀 v7 的形狀。兩卡誰後合併，誰解 cue 迴圈的衝突。
   - `SoundCuesTests.cpp:59` 的 `gun_shoot` 期望值由 #397 改；本卡新增的案例只拿非開槍的 cue（例 `landing`），避開那幾列。
 
@@ -140,7 +143,7 @@ v8-arch-gyo2-sound-required
 ## 9. 本卡自己判的、可以推翻的
 
 - 缺 `spatial`／`footsteps` ＝那些聲音不出，不用預設值補（第 3 節）。
-- 缺 `groups` 不另訂規則（有 cue 就照舊要群組）。
+- ~~缺 `groups` 不另訂規則（有 cue 就照舊要群組）。~~ 12-05 被主會話推翻（`v8-arch-gyo2-sound-groups-absent`，第 3 節的修訂）。
 - loader 的拒絕放在 `AudioOutput::LoaderFailure()`，不另建物件（第 4 節）。
 - `SA-E2` 這個碼拿掉，不保留成「告知」用的碼（告知走 `LoaderFailure()` 的 `LoaderRegistrationFailureCode`）。
 
