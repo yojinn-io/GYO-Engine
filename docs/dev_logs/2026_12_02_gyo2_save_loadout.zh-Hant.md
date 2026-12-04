@@ -30,6 +30,7 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 | 跟上 gyo2（三） | 87644fae | merge `origin/gyo2` `6f95a527`（#422 地圖就是地圖：模式拆成共通規則／兩端／隊伍規則），`result`、`seat` 搬進新的規則分層 |
 | 保留到一局結束 | 559d63b8 | 取消 K5；`seat` 的 `hold_seconds` 可省略＝保留到這一局結束（出貨省略），存檔 `entry` 與 `ResumeMatch` 跟著（存檔批宣告修訂 12、第 18.3 節；#406 修訂 8） |
 | 跟上 gyo2（四） | f1f2a791 | merge `origin/gyo2` `f53d4ba1`（#410 第三人稱持握等） |
+| 跟上 gyo2（五） | b6730d28 | merge `origin/gyo2` `fe9299fc`（#425 移動屬性分兩邊、#430、#417），`rulesDigest` tag 升 `rules/8` |
 
 ## 做了什麼
 
@@ -125,6 +126,15 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 - 目錄 659 件：find 全部在檔案裡剛好一次、`cases` 全部對得到測試（上次 merge 漏掉的那類，這次 0 件）。
 - 相關突變（D184）80 件全部被殺。選法同 #422 那次：目錄裡新加或改過的 21 件、find 落在兩邊都改過的檔裡 merge 改動的行 63 件（有重疊）；殺它的測試案例裡沒有 merge 時自己寫的行，這一類 0 件。log 與選法腳本在主 checkout 的 `build/evidence/gyo-404-merge-gyo2-f53d4ba1/`。
 - L1：run `47274635792`（head `f1f2a791`，workflow_dispatch）三個平台都綠。
+
+### merge gyo2 `fe9299fc`（#425）之後（2026-12-04，Mac）
+
+- 使用者在主會話說「合併#430、#417、#425、#404」，#425 合併後 #404 變成 CONFLICTING（主會話轉告）。
+- 衝突一處：`world/Rules.hpp` 開頭種類說明的同一句。兩邊的內容都留：#425 的「movement 只剩世界的 `gravity`、`hold_jump`，速度與跳躍是角色 `character.json` 的 `movement`」，本批的 `result`（兩端）與 `seat`（多人端）。兩邊沒有對同一個欄位做不同的決定。
+- 沒有被 git 標成衝突、但語意相撞的一處：兩邊都把 `rulesDigest` 的 tag 從 `rules/6` 升成 `rules/7`，收的值不同（#425 少了 `movement` 的四個值，本批多了 `result`、`seat`）。照 #425 dev_log「#404 小衝突」那一段的約定（後合併的再升一），升成 `rules/8`。沒有測試釘 tag 的字串。`MatchInfo` 的 codec 仍是 v8（#425 不動 codec）。
+- 建置警告 0、ctest（cpu|shader）287／287、`ctest -R object_fps_pvp -L network` 4／4。目錄 676 件：find 全部剛好一次、`cases` 全部對得到測試。
+- 相關突變（D184）60 件：目錄新加或改過的 27 件、find 落在兩邊都改過的檔裡 merge 改動的行 42 件（有重疊）；殺它的測試裡有 merge 時自己寫的行，0 件。60 件全部被殺。log 與選法腳本在主 checkout 的 `build/evidence/gyo-404-merge-gyo2-fe9299fc/`。
+- L1：run `47318417227`（head `b6730d28`，workflow_dispatch）三個平台都綠。
 
 ## 和宣告的偏離
 
