@@ -175,7 +175,7 @@ v8-arch-gyo2-required-assets-fix（兩個 PR）
 
 ## 8. 對齊
 
-- **#397 空手揮拳**（`local_b96a35f4`，同檔 `CharacterRig.cpp`、`ClientWorld.cpp`、`HoldingTests.cpp`、`ClientTests.cpp`）：2026-12-04 已傳訊問它會不會改 `WeaponSet` 的兩個 throw 與 [tp-table-refused]（它目前的 diff 只改 `CharacterRig.cpp:287`、`:296`）。重疊時以 #397 為準；A2 動工前要有它的回覆。`ClientWorld.cpp` 裡 #397 改的是 `LoadViewmodel` 與姿勢，本卡改 `LoadPresentation` 前半與 `RequestAssets` 的 socket，不同段。
+- **#397 空手揮拳**（`local_b96a35f4`，同檔 `CharacterRig.cpp`、`ClientWorld.cpp`、`HoldingTests.cpp`、`ClientTests.cpp`）：2026-12-04 已傳訊問它會不會改 `WeaponSet` 的兩個 throw 與 [tp-table-refused]（它目前的 diff 只改 `CharacterRig.cpp:287`、`:296`）。重疊時以 #397 為準。**#397 回覆（2026-12-04）**：不改 `WeaponSet` 的兩個 throw，也不改 [tp-table-refused]；它在 `CharacterRig.cpp` 只改 character.json 版本與 `default_weapon`，在 `HoldingTests.cpp` 只改「the shipped character reads its own set and one per weapon…」那個案例（拳頭的組只給 shoot、[tp-fists-set]、[tp-shot-seconds]），沒碰 [tp-table-refused]（它的分支上在 `:249-251`）；之後要動這一段會先通知本卡。拳頭的第三人稱表只有 shoot、沒有彈匣，放寬 throw 不影響它。A2 照本宣告做。`ClientWorld.cpp` 裡 #397 改的是 `LoadViewmodel` 與姿勢，本卡改 `LoadPresentation` 前半與 `RequestAssets` 的 socket，不同段。
 - **#427 音效**（同檔 `ClientWorld.cpp` 的 `LoadPresentation:3380`、`SoundCues.cpp`）：本卡只改 `sfx.json` 不在時的處理；檔內 cue 歸 #427。`content.sound` 變成「可能沒有」時，#427 新加的 `LoadViewmodel(..., content.sound)` 要能吃「沒有」——兩邊誰後合併，誰在合併 gyo2 時接上。
 - **#431 安全屋 T**（同檔 `ClientWorld.cpp`，改的是規則層與 BuildGame）：不同段。
 - **#428 tools-port**：B3 之後通知它 `preview` 可能沒有。
@@ -280,4 +280,3 @@ v8-arch-gyo2-required-assets-fix（兩個 PR）
 - M4「golden 不動」是讀碼推論，沒跑測試；B3 會以實際測試確認 M2、M3 不動 golden。
 - 跨行寫的空 `HashValue` 沒算進 218。
 - Unreal Mass 目標不存在時的行為：本機沒有原始碼。
-- #397 對 G7 的回覆：等待中。
