@@ -7,6 +7,7 @@
 #include <locale>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -403,6 +404,53 @@ void AppendGlyphs(UiText& text, const PlacedText& placed, const UiColor color, c
     return nullptr;
 }
 
+// What an element reads from the bindings and its list item, resolved: its colour, its text, its value. The first
+// that does not resolve is why the element is left out of the frame.
+[[nodiscard]] UiResult<void> ReadsBindings(
+    const UiElement& element,
+    const UiListItem* item,
+    const UiDocument& document,
+    const UiBindingTable& bindings) {
+    const auto text = [&]() -> UiResult<void> {
+        auto evaluated = EvaluateText(element.text, document, bindings, item);
+        if (!evaluated) return Base::Err(std::move(evaluated).error());
+        auto color = EvaluateColor(element.textStyle.color, document, bindings);
+        if (!color) return Base::Err(std::move(color).error());
+        return {};
+    };
+    const auto value = [&]() -> UiResult<void> {
+        auto resolved = ResolveBinding(document, bindings, element.binding);
+        if (!resolved) return Base::Err(std::move(resolved).error());
+        return {};
+    };
+    switch (element.type) {
+    case UiElementType::Container:
+        return {};
+    case UiElementType::Panel:
+    case UiElementType::Image: {
+        auto color = EvaluateColor(element.color, document, bindings);
+        if (!color) return Base::Err(std::move(color).error());
+        return {};
+    }
+    case UiElementType::Text:
+    case UiElementType::Button:
+        return text();
+    case UiElementType::HorizontalSlider: {
+        auto label = text();
+        if (!label) return label;
+        return value();
+    }
+    case UiElementType::FixedStepList:
+        return value();
+    case UiElementType::TextField: {
+        auto color = EvaluateColor(element.textStyle.color, document, bindings);
+        if (!color) return Base::Err(std::move(color).error());
+        return value();
+    }
+    }
+    GYO_UNREACHABLE();
+}
+
 // The list item an element is evaluated in: the item for text and the index
 // for the evaluated layout. Both are empty outside fixed-step list templates.
 struct ListPosition final {
@@ -412,45 +460,51 @@ struct ListPosition final {
 
 // The single layout walk shared by evaluation and composition: each element is
 // resolved against its parent, visited, then its list items (fixed-step lists
-// only) and its children follow in document order.
+// only) and its children follow in document order. An element whose bindings
+// do not resolve (ReadsBindings), or whose visit fails, is left out with its
+// list items and children, told in skipped; its siblings go on.
 template <class Visit>
-[[nodiscard]] UiResult<void> WalkElements(
+void WalkElements(
     const std::vector<UiElement>& elements,
     Math::Rect parent,
     Math::Rect parentClip,
     ListPosition position,
     const UiDocument& document,
     const UiBindingTable& bindings,
-    Visit& visit) {
+    Visit& visit,
+    std::vector<UiSkippedElement>& skipped) {
     for (const UiElement& element : elements) {
         const Math::Rect design = ResolveDesignRect(element.rect, parent);
         const Math::Rect clip = Math::Intersection(parentClip, design);
-        auto visited = visit(element, design, clip, position);
-        if (!visited) return visited;
+        if (auto reads = ReadsBindings(element, position.item, document, bindings); !reads) {
+            skipped.push_back({element.id, position.index, std::move(reads).error()});
+            continue;
+        }
+        if (auto visited = visit(element, design, clip, position); !visited) {
+            skipped.push_back({element.id, position.index, std::move(visited).error()});
+            continue;
+        }
         if (element.type == UiElementType::FixedStepList) {
-            auto listValue = ResolveBinding(document, bindings, element.binding);
-            if (!listValue) return Base::Err(std::move(listValue).error());
-            const UiList& list = std::get<UiList>(*listValue.value());
+            // ReadsBindings resolved it.
+            const UiList& list = std::get<UiList>(*ResolveBinding(document, bindings, element.binding).value());
             const std::size_t count = Math::Min(element.maxItems, list.items.size());
             for (std::size_t index = 0; index < count; ++index) {
                 Math::Rect itemRect = design;
                 itemRect.x += element.itemStep.x * static_cast<float>(index);
                 itemRect.y += element.itemStep.y * static_cast<float>(index);
-                auto items = WalkElements(
+                WalkElements(
                     element.itemTemplate,
                     itemRect,
                     Math::Intersection(clip, itemRect),
                     ListPosition{&list.items[index], index},
                     document,
                     bindings,
-                    visit);
-                if (!items) return items;
+                    visit,
+                    skipped);
             }
         }
-        auto children = WalkElements(element.children, design, clip, position, document, bindings, visit);
-        if (!children) return children;
+        WalkElements(element.children, design, clip, position, document, bindings, visit, skipped);
     }
-    return {};
 }
 
 [[nodiscard]] double QuantizeSlider(const UiElement& slider, double value) noexcept {
@@ -969,7 +1023,13 @@ struct UiRuntime::Impl final {
         if (input.pointerAvailable) lastPointerPixels = input.pointerPixels;
     }
 
-    [[nodiscard]] UiResult<std::vector<UiEvaluatedElement>> EvaluateInternal(
+    // The layout of the elements drawn, and the elements left out.
+    struct Evaluated final {
+        std::vector<UiEvaluatedElement> layouts;
+        std::vector<UiSkippedElement> skipped;
+    };
+
+    [[nodiscard]] UiResult<Evaluated> EvaluateInternal(
         const UiBindingTable& bindings,
         UiViewport viewport) const {
         // Evaluating before ActivateCanvas is API misuse.
@@ -985,12 +1045,12 @@ struct UiRuntime::Impl final {
             document->designCanvas.size.x,
             document->designCanvas.size.y,
         };
-        std::vector<UiEvaluatedElement> result;
+        Evaluated result;
         std::size_t drawOrder = 0;
         const UiCanvasFit fit = MakeFit(*document, viewport);
         auto evaluate = [&](const UiElement& element, Math::Rect design, Math::Rect clip,
                             ListPosition position) -> UiResult<void> {
-            result.push_back({
+            result.layouts.push_back({
                 element.id,
                 element.type,
                 ToPixels(design, fit),
@@ -1003,10 +1063,7 @@ struct UiRuntime::Impl final {
             });
             return {};
         };
-        auto evaluated = WalkElements(canvas->children, root, root, {}, *document, bindings, evaluate);
-        if (!evaluated) {
-            return Base::Err(std::move(evaluated).error());
-        }
+        WalkElements(canvas->children, root, root, {}, *document, bindings, evaluate, result.skipped);
         return result;
     }
 
@@ -1050,8 +1107,7 @@ struct UiRuntime::Impl final {
                                   ListPosition position) {
             return ComposeElement(element, design, clip, position.item, context);
         };
-        auto composed = WalkElements(canvas->children, root, root, {}, *document, bindings, compose);
-        if (!composed) return Base::Err(std::move(composed).error());
+        WalkElements(canvas->children, root, root, {}, *document, bindings, compose, result.skipped);
         return result;
     }
 };
@@ -1138,9 +1194,9 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
         editDiscarded = true;
     }
     if (editing != nullptr) {
+        // Its binding gone (or of another type): the edit ends, as when the binding changes.
         auto current = FieldValue(*impl_->document, bindings, *editing);
-        if (!current) return Base::Err(std::move(current).error());
-        if (current.value() != impl_->edit->startValue) {
+        if (!current || current.value() != impl_->edit->startValue) {
             impl_->EndEdit();
             editing = nullptr;
             editDiscarded = true;
@@ -1179,7 +1235,14 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
     if (!evaluated) {
         return Base::Err(std::move(evaluated).error());
     }
-    const std::vector<UiEvaluatedElement>& layouts = evaluated.value();
+    // The elements left out take no part in hits (they are not in the layouts), focus or events.
+    const std::vector<UiEvaluatedElement>& layouts = evaluated.value().layouts;
+    std::set<std::string_view> skipped;
+    for (const UiSkippedElement& element : evaluated.value().skipped) skipped.insert(element.id);
+    if (impl_->edit && skipped.count(impl_->edit->element) != 0) {
+        impl_->EndEdit();
+        editDiscarded = true;
+    }
     const UiEvaluatedElement* hit = input.pointerAvailable
         ? HitTestUiLayout(layouts, input.pointerPixels, true)
         : nullptr;
@@ -1258,21 +1321,24 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
             impl_->canvas->focusOrder.begin(),
             impl_->canvas->focusOrder.end(),
             impl_->interaction.focusedElement);
-        std::size_t index = focused == impl_->canvas->focusOrder.end()
-            ? 0U
-            : static_cast<std::size_t>(focused - impl_->canvas->focusOrder.begin());
-        if (input.focusPreviousPressed) {
-            index = (index + impl_->canvas->focusOrder.size() - 1U) % impl_->canvas->focusOrder.size();
-        } else {
-            index = (index + 1U) % impl_->canvas->focusOrder.size();
+        const std::vector<std::string>& order = impl_->canvas->focusOrder;
+        std::size_t index = focused == order.end() ? 0U : static_cast<std::size_t>(focused - order.begin());
+        // The next (previous) one not left out; the focus stays when every one is.
+        for (std::size_t step = 0; step < order.size(); ++step) {
+            index = input.focusPreviousPressed ? (index + order.size() - 1U) % order.size() : (index + 1U) % order.size();
+            if (skipped.count(order[index]) == 0) {
+                impl_->interaction.focusedElement = order[index];
+                break;
+            }
         }
-        impl_->interaction.focusedElement = impl_->canvas->focusOrder[index];
     }
     if (impl_->edit && impl_->interaction.focusedElement != impl_->edit->element) {
         impl_->EndEdit();
     }
 
-    const UiElement* focused = FindElement(impl_->canvas->children, impl_->interaction.focusedElement);
+    const UiElement* focused = skipped.count(impl_->interaction.focusedElement) != 0
+        ? nullptr
+        : FindElement(impl_->canvas->children, impl_->interaction.focusedElement);
     if (focused != nullptr && focused->type == UiElementType::HorizontalSlider &&
         input.adjustPreviousPressed != input.adjustNextPressed) {
         auto current = SliderValue(*impl_->document, bindings, *focused);
@@ -1318,7 +1384,9 @@ UiResult<UiFrame> UiRuntime::ComposePreview(UiViewport viewport, UiText& text) c
 UiResult<std::vector<UiEvaluatedElement>> UiRuntime::EvaluateLayout(
     const UiBindingTable& bindings,
     UiViewport viewport) const {
-    return impl_->EvaluateInternal(bindings, viewport);
+    auto evaluated = impl_->EvaluateInternal(bindings, viewport);
+    if (!evaluated) return Base::Err(std::move(evaluated).error());
+    return std::move(evaluated).value().layouts;
 }
 
 UiResult<std::vector<UiEvaluatedElement>> UiRuntime::EvaluatePreviewLayout(
@@ -1329,7 +1397,9 @@ UiResult<std::vector<UiEvaluatedElement>> UiRuntime::EvaluatePreviewLayout(
     for (const UiBindingDeclaration& declaration : impl_->document->bindings) {
         bindings.emplace(declaration.id, declaration.preview);
     }
-    return impl_->EvaluateInternal(bindings, viewport);
+    auto evaluated = impl_->EvaluateInternal(bindings, viewport);
+    if (!evaluated) return Base::Err(std::move(evaluated).error());
+    return std::move(evaluated).value().layouts;
 }
 
 const UiInteractionState& UiRuntime::InteractionState() const noexcept {

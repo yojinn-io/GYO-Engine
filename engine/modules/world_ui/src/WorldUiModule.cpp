@@ -351,6 +351,7 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui:
         Ui::UiRootState& state = stateMut.Get();
         state.drawList.commands.clear();
         state.editArea.reset();
+        state.skipped.clear();
         if (!Prepare(root, DocumentOf(root, *assets), state)) return;
         const std::optional<CameraView> camera = CameraOf(root, cameras, targets);
         if (!camera) {
@@ -367,6 +368,7 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui:
         Ui::UiFrame frame = std::move(composed).value();
         state.drawList = std::move(frame.drawList);
         state.editArea = frame.editArea;
+        state.skipped = std::move(frame.skipped);
         RequestTextures(state.drawList, *requests, state);
         if (state.editArea && !wish) wish = RequestFor(state);
     });

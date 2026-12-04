@@ -406,9 +406,18 @@ TEST_CASE("ui_runtime: UiRuntime gives cancel priority and never falls back to p
     REQUIRE(events.value().size() == 1);
     CHECK_MESSAGE(events.value()[0].action == "back", "[ui-cancel-first]");
 
+    // No binding supplied: the elements that read one are left out (never drawn from their previews), told.
     auto missing = runtime.Compose({}, {100.0F, 100.0F}, Text());
-    REQUIRE_FALSE(missing);
-    CHECK_MESSAGE(missing.error().code == UiFailureCode::MissingBinding, "[ui-no-preview-fallback]");
+    REQUIRE(missing);
+    auto whole = runtime.Compose(Bindings(), {100.0F, 100.0F}, Text());
+    REQUIRE(whole);
+    CHECK(whole.value().skipped.empty());
+    REQUIRE_MESSAGE(!missing.value().skipped.empty(), "[ui-no-preview-fallback]");
+    for (const UiSkippedElement& skipped : missing.value().skipped) {
+        CHECK_MESSAGE(skipped.failure.code == UiFailureCode::MissingBinding, "[ui-no-preview-fallback] " << skipped.id);
+    }
+    CHECK_MESSAGE(missing.value().drawList.commands.size() < whole.value().drawList.commands.size(),
+                  "[ui-no-preview-fallback] what they would draw is not drawn");
 }
 
 TEST_CASE("ui_runtime: HitTestUiLayout uses half-open bounds and clip rectangles") {

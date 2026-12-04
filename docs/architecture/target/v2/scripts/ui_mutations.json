@@ -321,19 +321,6 @@
       "expect": "\\[ui\\-default\\-camera\\]"
     },
     {
-      "id": "ui-failure-dropped",
-      "what": "a composition failure not kept in the root's state",
-      "guards": [
-        "UI-3"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "            state.failure = std::move(composed).error();",
-      "replace": "            (void)composed.error();",
-      "target": "gyo_ui_tests",
-      "cases": "ui_world:*",
-      "expect": "\\[ui\\-world\\-failure\\]"
-    },
-    {
       "id": "ui-paste-dropped",
       "what": "the shortcut V pastes nothing",
       "guards": [
@@ -353,8 +340,8 @@
         "ui 4.5"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "index = (index + 1U) % impl_->canvas->focusOrder.size();",
-      "replace": "index = Math::Min(index + 1U, impl_->canvas->focusOrder.size() - 1U);",
+      "find": ": (index + 1U) % order.size();",
+      "replace": ": Math::Min(index + 1U, order.size() - 1U);",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
       "expect": "\\[ui\\-focus\\-wrap\\]"
@@ -393,8 +380,8 @@
         "UI-4"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "if (current.value() != impl_->edit->startValue) {",
-      "replace": "if (false) {",
+      "find": "if (!current || current.value() != impl_->edit->startValue) {",
+      "replace": "if (!current) {",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
       "expect": "an edit of a value that changed is not submitted"
@@ -478,6 +465,71 @@
       "target": "gyo_ui_tests",
       "cases": "ui_world:*",
       "expect": "\\[ui\\-world\\-accepts\\-input\\]"
+    },
+    {
+      "id": "ui-skip-ends-walk",
+      "what": "an element left out ends the walk: the siblings after it are not drawn",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "            skipped.push_back({element.id, position.index, std::move(reads).error()});\n            continue;",
+      "replace": "            skipped.push_back({element.id, position.index, std::move(reads).error()});\n            return;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "ui_text_field: a field whose binding is gone"
+    },
+    {
+      "id": "ui-skip-untold",
+      "what": "an element left out is not told",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "            skipped.push_back({element.id, position.index, std::move(reads).error()});\n            continue;",
+      "replace": "            continue;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime:*",
+      "expect": "\\[ui\\-no\\-preview\\-fallback\\]"
+    },
+    {
+      "id": "ui-skipped-still-focused",
+      "what": "the focus order comes to an element left out",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "if (skipped.count(order[index]) == 0) {",
+      "replace": "if (true) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-skipped\\-no\\-focus\\]"
+    },
+    {
+      "id": "ui-skipped-edit-kept",
+      "what": "an edit goes on on a field left out for another binding",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "    if (impl_->edit && skipped.count(impl_->edit->element) != 0) {\n        impl_->EndEdit();",
+      "replace": "    if (false) {\n        impl_->EndEdit();",
+      "target": "gyo_ui_tests",
+      "cases": "ui_text_field:*",
+      "expect": "\\[ui\\-skipped\\-edit\\-ends\\] left out for its colour"
+    },
+    {
+      "id": "ui-world-skipped-unwritten",
+      "what": "world_ui does not write the elements left out",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
+      "find": "        state.skipped = std::move(frame.skipped);\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_world:*",
+      "expect": "\\[ui\\-world\\-skipped\\]"
     }
   ]
 }

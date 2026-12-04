@@ -75,10 +75,22 @@ struct UiEditArea final {
 };
 
 // What Compose produces.
+// An element left out of a frame with its list items and children, and why: what it reads from the bindings did not
+// resolve (a binding not supplied or of the wrong type, a list item without a field), or its composition failed. The
+// rest of the canvas is drawn; the element takes no part in hits, focus or events while it is left out.
+struct UiSkippedElement final {
+    std::string id;
+    // Its list item, inside a fixed-step list's template.
+    std::optional<std::size_t> listItemIndex;
+    UiFailure failure;
+};
+
 struct UiFrame final {
     UiDrawList drawList;
     // A text field is being edited.
     std::optional<UiEditArea> editArea;
+    // In document order.
+    std::vector<UiSkippedElement> skipped;
 };
 
 class UiRuntime final {
