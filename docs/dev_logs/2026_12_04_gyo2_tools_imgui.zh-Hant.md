@@ -93,7 +93,8 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 - 第一次 L1（[run 47350041951](https://github.com/yojinn-io/GYO-Engine/actions/runs/47350041951)，`2118e282f`）在 linux-x64 失敗，三處：
   1. `os.boundary_guard`：設定測試直接用 `std::filesystem` 和 `#if !defined(_WIN32)`（R2、R4）。本機第一次只跑了 imgui 相關的測試，沒跑全部，所以漏掉。改用 `OS::Files`；使用者資料夾那條路（要改 `HOME`、要分平台）拿掉，`UserDataDirectory` 由 os 的測試負責，宣告第 4.4 節第 9 點同步。
   2. GCC 的 `-Wmissing-field-initializers`（`FileDialogResult{.tag = …}`，警告基準比對）：改成先建再設 `tag`。
-  3. `go_checks.py plan` 報 `games/object_fps_pvp` 沒有 `go.mod`：檔案在 repo 裡；這一步是 `always()`，接在失敗的「拿掉 SDL Plugin 的建置」之後，推測是前一步中途停下留下的狀態。未確認，看下一次 L1。
+  3. `go_checks.py plan` 報 `games/object_fps_pvp` 沒有 `go.mod`：檔案在 repo 裡；這一步是 `always()`，接在失敗的「拿掉 SDL Plugin 的建置」之後。第二次 L1 沒再出現，推測（前一步中途停下留下的狀態）沒有反證。
+- 第二次 L1（[run 47358501060](https://github.com/yojinn-io/GYO-Engine/actions/runs/47358501060)，`161eebd58`）：windows-x64、macos-arm64 綠；linux-x64 的測試全過，只有警告基準比對報一個新的 GCC `-Wclass-memaccess`（`memcpy` 到 `Vertex2D`：成員有預設值，GCC 不當它 trivial；可以 trivially copy，已有 `static_assert`）。照 GCC 的做法把目的端轉成 `void*`。
 
 ### 突變（D184，審查修正後）
 
@@ -103,11 +104,11 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 ### 規則對照
 
 - OS 邊界守衛抓到測試裡的 `std::filesystem` 與 `_WIN32`（本機只跑了一部分測試，L1 才抓到）。
-- GCC 的警告基準比對抓到 designated initializer 漏欄位（macOS 的 clang 不報）。
+- GCC 的警告基準比對抓到 designated initializer 漏欄位與 `memcpy` 到有預設值的型別（macOS 的 clang 都不報）。
 - 純粹 Code Review（Fable）與設計審查（Opus）各自抓到貼圖不冪等；兩份審查都沒有建置，判斷由測試確認（渲染 World 換掉後重建、同一份看兩次不多做事）。
 
 ## 還沒做
 
-- L1 三平台（修正後重跑，run 47358501060）。
+- L1 三平台（第三次）。
 - Windows 實機按一次輸入法（T0 完成條件的例外；交主會話安排）。
 - 清 `GyoComponents`（停止條件，交主會話）。

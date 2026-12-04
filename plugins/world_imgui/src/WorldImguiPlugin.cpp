@@ -591,7 +591,8 @@ void CopyDrawData(const ImDrawData& data, Img::ImguiFrame& frame) {
         const auto vertexBase = static_cast<std::uint32_t>(frame.vertices.size());
         const auto indexBase = static_cast<std::uint32_t>(frame.indices.size());
         frame.vertices.resize(frame.vertices.size() + static_cast<std::size_t>(list->VtxBuffer.Size));
-        std::memcpy(frame.vertices.data() + vertexBase, list->VtxBuffer.Data,
+        // Trivially copyable (asserted above); through void* since Vertex2D's members have defaults.
+        std::memcpy(static_cast<void*>(frame.vertices.data() + vertexBase), list->VtxBuffer.Data,
                     static_cast<std::size_t>(list->VtxBuffer.Size) * sizeof(ImDrawVert));
         frame.indices.insert(frame.indices.end(), list->IdxBuffer.Data, list->IdxBuffer.Data + list->IdxBuffer.Size);
         for (const ImDrawCmd& command : list->CmdBuffer) {
