@@ -205,27 +205,26 @@ inline void Equip(K::World& world, const K::EntityId player, K::EntityId& nextIt
     PW::PutCarried(world, player, plan, nextItem);
 }
 
-// The magazine and the timing of the weapon a player holds.
+// The magazine and the timing of the weapon a player holds (its default weapon's timing is on the player).
 inline const PW::Magazine& HeldMagazine(K::World& world, const K::EntityId player) {
-    const K::EntityId item = PW::HeldWeapon(world, player);
-    REQUIRE(item != 0);
-    REQUIRE(world.Get<PW::Magazine>(item) != nullptr);
-    return *world.Get<PW::Magazine>(item);
+    const std::optional<PW::Wielded> wielded = PW::WieldedOf(world, player);
+    REQUIRE(wielded.has_value());
+    REQUIRE(world.Get<PW::Magazine>(wielded->state) != nullptr);
+    return *world.Get<PW::Magazine>(wielded->state);
 }
 inline const PW::WeaponTiming& HeldTiming(K::World& world, const K::EntityId player) {
-    const K::EntityId item = PW::HeldWeapon(world, player);
-    REQUIRE(item != 0);
-    REQUIRE(world.Get<PW::WeaponTiming>(item) != nullptr);
-    return *world.Get<PW::WeaponTiming>(item);
+    const std::optional<PW::Wielded> wielded = PW::WieldedOf(world, player);
+    REQUIRE(wielded.has_value());
+    REQUIRE(world.Get<PW::WeaponTiming>(wielded->state) != nullptr);
+    return *world.Get<PW::WeaponTiming>(wielded->state);
 }
 
-// The final rules of the weapon in a player's hand (none: it holds none), as both ends make them.
+// The final rules of the weapon in a player's hand (its default weapon when ActiveItem is 0; none: it holds none), as
+// both ends make them.
 inline std::optional<object_fps_pvp::sim::WeaponRules> InHand(K::World& world, const K::EntityId player) {
-    const K::EntityId item = PW::HeldWeapon(world, player);
-    if (item == 0) return std::nullopt;
-    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
-    const PW::StatView view{rules, [&world](const K::EntityId id) { return world.Get<PW::Item>(id); }};
-    return PW::FinalWeaponRules(view, item, player);
+    const std::optional<PW::Wielded> wielded = PW::WieldedOf(world, player);
+    if (!wielded) return std::nullopt;
+    return wielded->rules;
 }
 
 // What the body's pose reads of the weapon in a player's hand, from what world has of it: its clip set (HoldingOf) and
@@ -236,9 +235,7 @@ struct HeldPose final {
 };
 inline HeldPose HeldPoseOf(K::World& world, const K::EntityId player) {
     HeldPose held;
-    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
-    const K::EntityId item = PW::HeldWeapon(world, player);
-    if (item != 0) held.holding = PW::HoldingOf(rules.items[world.Get<PW::Item>(item)->definition].weapon);
+    if (const std::optional<PW::Wielded> wielded = PW::WieldedOf(world, player)) held.holding = PW::HoldingOf(wielded->weapon);
     if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) held.change = PW::HeldChangeOf(*active, InHand(world, player));
     return held;
 }
@@ -253,8 +250,8 @@ inline std::vector<object_fps_pvp::character::HitShape> ShapesOf(K::World& world
     const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
     REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
     const object_fps_pvp::sim::AnimationInput input =
-        PW::AnimationInputOf(body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick, static_cast<std::uint64_t>(kStep),
-                             change, holding);
+        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
+                             static_cast<std::uint64_t>(kStep), change, holding);
     std::vector<Math::Matrix4> modelSpace;
     C::PoseBody(rig, motion->locomotion, input, modelSpace);
     return C::PlaceHitShapes(rig, modelSpace, body.feet, body.yaw);
@@ -616,6 +613,7 @@ struct PlayedMatch {
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
+        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
         Equip(World(), id, nextItem, list);
         return id;
     }

@@ -230,7 +230,7 @@
     "port-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        sim::Advance(motion->locomotion,\n                     AnimationInputOf(body, combat, hits, reload, tick->value, step, ChangeOf(active, id, weapon), HoldingOf(WeaponIndexOf(weapon))),\n                     rules->character->rules);",
+   "find": "        sim::Advance(motion->locomotion,\n                     AnimationInputOf(owner, body, combat, hits, reload, tick->value, step, ChangeOf(active, id, weapon),\n                                      HoldingOf(WeaponIndexOf(weapon))),\n                     rules->character->rules);",
    "replace": "        static_cast<void>(motion);\n        static_cast<void>(reload);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot a stride*",
@@ -4758,13 +4758,13 @@
   },
   {
    "id": "pvp-character-version-unchecked",
-   "what": "a character file of version 1 or 3 loads",
+   "what": "a character file of version 1, 3 or 4 loads",
    "guards": [
     "arena-rules-split-declaration 6.3 (design review S1)",
     "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "\"version\") != 4) throw std::runtime_error(\"character.json: unsupported version\");",
+   "find": "\"version\") != 5) throw std::runtime_error(\"character.json: unsupported version\");",
    "replace": "\"version\") < 1) throw std::runtime_error(\"character.json: unsupported version\");",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character's body is read*",
@@ -4855,8 +4855,8 @@
     "weapon-model-apply-declaration 4.3 (4)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "            pose->nodes = poses[part.model];",
-   "replace": "            pose->nodes = poses.front();",
+   "find": "            if (!poses.empty()) pose->nodes = poses[part.model];",
+   "replace": "            if (!poses.empty()) pose->nodes = poses.front();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the first-person weapon and arms are drawn*",
    "expect": "pvp-viewmodel-part-pose"
@@ -4869,7 +4869,7 @@
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "        for (std::uint32_t i = 0; i < assets->viewmodels[w].size(); ++i) {",
-   "replace": "        for (std::uint32_t i = 0; i < 1; ++i) {",
+   "replace": "        for (std::uint32_t i = 0; i < std::min<std::size_t>(1, assets->viewmodels[w].size()); ++i) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the first-person weapon and arms are drawn*",
    "expect": "pvp-viewmodel-arms-drawn"
@@ -4894,8 +4894,8 @@
     "weapon-model-apply pure code review 7"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    viewmodel.idle.wrap = GYO::Engine::Model::Wrap::Loop;\n",
-   "replace": "",
+   "find": "        for (ViewmodelClip& clip : idle->second) clip.wrap = GYO::Engine::Model::Wrap::Loop;\n",
+   "replace": "        static_cast<void>(idle);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the first-person arms follow*",
    "expect": "Wrap::Loop"
@@ -6140,7 +6140,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (wielded) StopReload(timings, wielded->item);",
+   "find": "    if (wielded) StopReload(timings, wielded->state);",
    "replace": "    static_cast<void>(wielded);\n    static_cast<void>(timings);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a player who dies mid-reload*",
@@ -6895,7 +6895,7 @@
     "weapon-switch-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (inHand) StopReload(timings, inHand->item);\n",
+   "find": "            if (inHand) StopReload(timings, inHand->state);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a change of weapons stops*",
@@ -7064,8 +7064,8 @@
     "weapon-switch-declaration 4.3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) return over(viewmodel.hide, *input.hideStart, *input.hideEnd);",
-   "replace": "    if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) return {&viewmodel.hide, static_cast<float>(input.seconds - *input.hideStart)};",
+   "find": "        if (const ViewmodelClip* hide = clipOf(kViewmodelHide)) return over(*hide, *input.hideStart, *input.hideEnd);",
+   "replace": "        if (const ViewmodelClip* hide = clipOf(kViewmodelHide)) return at(*hide, input.seconds - *input.hideStart);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a change of weapons plays*",
    "expect": "ws-clip-stretch"
@@ -7833,6 +7833,253 @@
    "guards": [
     "movement-split-declaration 6.4"
    ]
+  },
+  {
+   "id": "pvp-default-weapon-unused",
+   "what": "an empty hand holds no weapon: the default weapon is never fired",
+   "guards": [
+    "unarmed-punch-declaration 9.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/Wielding.hpp",
+   "find": "    if (slot == 0) return Wielded{0, holder, *FinalWeaponRules(ViewOf(rules, items), 0, holder), rules.defaultWeapon};",
+   "replace": "    if (slot == 0) return std::nullopt;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: an empty-handed player fires its default weapon*",
+   "expect": "pvp\\-(default\\-weapon|empty\\-handed\\-punch)"
+  },
+  {
+   "id": "pvp-default-weapon-final-first",
+   "what": "the default weapon's final rules are the table's first weapon's",
+   "guards": [
+    "unarmed-punch-declaration 9.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/FinalStats.cpp",
+   "find": "        return view.rules.weapons[view.rules.defaultWeapon].rules;",
+   "replace": "        return view.rules.weapons.front().rules;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: an empty-handed player fires its default weapon*",
+   "expect": "pvp\\-default\\-weapon"
+  },
+  {
+   "id": "pvp-default-weapon-first-in-table",
+   "what": "the character's default weapon is read as the table's first weapon",
+   "guards": [
+    "unarmed-punch-declaration 9.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    content.defaultWeapon = static_cast<std::uint32_t>(fallback - content.weapons.begin());",
+   "replace": "    content.defaultWeapon = 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a character's default weapon is read*",
+   "expect": "pvp\\-default\\-weapon\\-read"
+  },
+  {
+   "id": "pvp-default-weapon-magazine-accepted",
+   "what": "a default weapon with a magazine loads",
+   "guards": [
+    "unarmed-punch-declaration 9.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (fallback->rules.magazine) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a character's default weapon is read*",
+   "expect": "pvp\\-default\\-weapon\\-read"
+  },
+  {
+   "id": "pvp-default-weapon-not-in-rules",
+   "what": "a World's rules do not carry the content's default weapon (the first weapon instead)",
+   "guards": [
+    "unarmed-punch-declaration 9.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    rules.defaultWeapon = content.defaultWeapon;",
+   "replace": "    static_cast<void>(content.defaultWeapon);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: an empty-handed player fires its default weapon*",
+   "expect": "pvp\\-(default\\-weapon|empty\\-handed)"
+  },
+  {
+   "id": "pvp-respawn-keeps-own-timing",
+   "what": "a respawn keeps the default weapon's timing on the player",
+   "guards": [
+    "unarmed-punch-declaration 9.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (auto own = timings.GetMut<WeaponTiming>(id); own && !(own.Read() == WeaponTiming{})) own.Get() = WeaponTiming{};\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a respawn fills every magazine*",
+   "expect": "pvp\\-respawn\\-timing"
+  },
+  {
+   "id": "pvp-shot-clip-fixed",
+   "what": "every shot plays the first clip",
+   "guards": [
+    "unarmed-punch-declaration 9.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    HashValue(h, combat.shots);\n    return static_cast<std::uint32_t>(Digest64(h));",
+   "replace": "    HashValue(h, combat.shots);\n    return 0U;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the shot's clip is a hash*",
+   "expect": "pvp\\-shot\\-clip\\-both"
+  },
+  {
+   "id": "pvp-shot-clip-no-user",
+   "what": "the shot's clip leaves the user out: every player plays the same clip at the same shots",
+   "guards": [
+    "unarmed-punch-declaration 9.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    HashValue(h, owner.userId);\n    HashValue(h, combat.shots);",
+   "replace": "    static_cast<void>(owner);\n    HashValue(h, combat.shots);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the shot's clip is a hash*",
+   "expect": "pvp\\-shot\\-clip\\-user"
+  },
+  {
+   "id": "pvp-shot-clip-not-in-input",
+   "what": "the animation's input does not carry the shot's clip",
+   "guards": [
+    "unarmed-punch-declaration 9.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    input.shotClip = ShotClipOf(owner, combat);",
+   "replace": "    static_cast<void>(owner);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the shot's clip is a hash*",
+   "expect": "pvp\\-shot\\-clip\\-input"
+  },
+  {
+   "id": "pvp-shot-clip-damage",
+   "what": "the shot's clip changes its damage (the second clip deals twice)",
+   "guards": [
+    "unarmed-punch-declaration 9.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            record.damage = sim::ShotDamage(weapon->rules, FinalCharacterStats(view, target), outcome.part, targetCombat.Read().hp);",
+   "replace": "            record.damage = sim::ShotDamage(weapon->rules, FinalCharacterStats(view, target), outcome.part, targetCombat.Read().hp) *\n                            (1U + ShotClipOf(*motions.Get<Owner>(shooter), *players.Get<PlayerCombat>(shooter)) % 2U);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the shot's clip picks an animation only*",
+   "expect": "pvp\\-shot\\-clip\\-only"
+  },
+  {
+   "id": "pvp-shot-clip-cooldown",
+   "what": "the shot's clip changes the next shot's tick (the second clip one step later)",
+   "guards": [
+    "unarmed-punch-declaration 9.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const float range = weapon->rules.shotRange;",
+   "replace": "        if (auto late = timings.GetMut<WeaponTiming>(weapon->state)) late->nextShotTick += ShotClipOf(*motions.Get<Owner>(shooter), *fired) % 2U;\n        const float range = weapon->rules.shotRange;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the shot's clip picks an animation only*",
+   "expect": "pvp\\-shot\\-clip\\-only"
+  },
+  {
+   "id": "pvp-vm-abandoned-not-next",
+   "what": "an abandoned event plays nothing instead of the next event's clip",
+   "guards": [
+    "unarmed-punch-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (const ViewmodelClip* hide = clipOf(kViewmodelHide)) return over(*hide, *input.hideStart, *input.hideEnd);",
+   "replace": "        const ViewmodelClip* hide = clipOf(kViewmodelHide);\n        if (hide == nullptr) return pick;\n        return over(*hide, *input.hideStart, *input.hideEnd);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the first person plays an event's clip*",
+   "expect": "pvp\\-viewmodel\\-abandoned\\-next"
+  },
+  {
+   "id": "pvp-vm-abandoned-untold",
+   "what": "an abandoned event is not told",
+   "guards": [
+    "unarmed-punch-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            if (pick.abandoned.empty()) pick.abandoned = event;",
+   "replace": "            static_cast<void>(event);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the first person plays an event's clip*",
+   "expect": "pvp\\-viewmodel\\-abandoned"
+  },
+  {
+   "id": "pvp-vm-told-every-time",
+   "what": "an abandoned event is told every frame",
+   "guards": [
+    "unarmed-punch-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    return told_.emplace(weapon, std::string{event}).second;",
+   "replace": "    told_.emplace(weapon, std::string{event});\n    return true;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an abandoned event is told once*",
+   "expect": "pvp\\-viewmodel\\-abandoned\\-once"
+  },
+  {
+   "id": "pvp-vm-told-any-weapon",
+   "what": "an abandoned event is told once for all weapons",
+   "guards": [
+    "unarmed-punch-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    return told_.emplace(weapon, std::string{event}).second;",
+   "replace": "    return told_.emplace(0U, std::string{event}).second;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an abandoned event is told once*",
+   "expect": "pvp\\-viewmodel\\-abandoned\\-told"
+  },
+  {
+   "id": "pvp-vm-shot-first-clip",
+   "what": "a shot always plays its row's first clip",
+   "guards": [
+    "unarmed-punch-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            const ViewmodelClip& shot = (*shots)[input.shotClip % shots->size()];",
+   "replace": "            const ViewmodelClip& shot = (*shots)[0];",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the first person plays an event's clip*",
+   "expect": "pvp\\-viewmodel\\-shot\\-pick"
+  },
+  {
+   "id": "pvp-vm-shot-pick-own",
+   "what": "a shot picks its clip by the frame's time, not the shot's clip",
+   "guards": [
+    "unarmed-punch-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            const ViewmodelClip& shot = (*shots)[input.shotClip % shots->size()];",
+   "replace": "            const ViewmodelClip& shot = (*shots)[static_cast<std::size_t>(input.seconds) % shots->size()];",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the first person plays an event's clip*",
+   "expect": "pvp\\-viewmodel\\-shot\\-pick"
+  },
+  {
+   "id": "pvp-vm-anchor-not-rest",
+   "what": "without an Idle row the anchor is at the origin, not the model's rest pose",
+   "guards": [
+    "unarmed-punch-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            GYO::Engine::Model::RestPose(posed.nodes, local);",
+   "replace": "            std::fill(local.begin(), local.end(), GYO::Engine::Model::LocalTransform{});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a weapon's first-person table reads*",
+   "expect": "pvp\\-viewmodel\\-anchor\\-rest"
+  },
+  {
+   "id": "pvp-vm-events-required",
+   "what": "a weapon without a Reload row still needs an events file",
+   "guards": [
+    "unarmed-punch-declaration 14.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (reloads != nullptr && data::HasMember(definition, \"animation_events_asset_id\")) {",
+   "replace": "    if (reloads != nullptr || !data::HasMember(definition, \"animation_events_asset_id\")) {\n        static_cast<void>(data::Member(definition, \"animation_events_asset_id\"));\n    }\n    if (reloads != nullptr && data::HasMember(definition, \"animation_events_asset_id\")) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a weapon's first-person table reads*",
+   "expect": "animation_events_asset_id"
   }
  ]
 }

@@ -25,6 +25,7 @@
 #include "engine/model/Animation.hpp"
 #include "engine/math/scalar/ColorSpace.hpp"
 #include "data/JsonFields.hpp"
+#include "sim/RoleClipsJson.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/io/helpers/ReadAllBytes.hpp"
 #include "engine/image/PngLoader.hpp"
@@ -317,6 +318,8 @@ struct ClientCharacters final {
     std::map<K::EntityId, sim::Locomotion> locomotion;
     // The reload whose sound has played (its end tick), so it plays once.
     std::uint64_t reloadSounded = 0;
+    // The first-person events abandoned so far (each weapon's each event is told once).
+    AbandonedEvents abandoned;
     // The own player's last shot as this frame saw it (and whose), and when (the frame's time) a newer one came: the
     // recoil. A shot the prediction takes back (a later lastShotTick going back) kicks nothing.
     K::EntityId shotPlayer = 0;
@@ -895,7 +898,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         // The weapon in its hand: its change of weapons and its clip set, as the Match poses it (none: the character's
         // own set, no change).
         const HeldView* held = helds.Get<HeldView>(id);
-        sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(held), seen, step, held != nullptr ? held->change : PW::HeldChange{},
+        sim::AnimationInput input = PW::AnimationInputOf(owner, body, combat, hits, ReloadOf(held), seen, step, held != nullptr ? held->change : PW::HeldChange{},
                                                          PW::HoldingOf(held != nullptr ? std::optional<std::uint32_t>(held->weapon) : std::nullopt));
         input.seconds = shownTick * static_cast<double>(step) / 1e9;
         sim::Locomotion& locomotion = characters->locomotion[id];
@@ -1006,11 +1009,23 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
                         const PW::HitRecord& hits) {
         if (owner.userId != user->userId) return;
         const HeldView* held = helds.Get<HeldView>(id);
-        if (held == nullptr || held->weapon >= viewmodels.size() || viewmodels[held->weapon].models.empty()) {
+        if (held == nullptr || held->weapon >= viewmodels.size()) {
             hideAll();
             return;
         }
         const ViewmodelDefinition& viewmodel = viewmodels[held->weapon];
+        const sim::AnimationInput input =
+            PW::AnimationInputOf(owner, body, combat, hits, ReloadOf(held), sim->tick, step, held->change, PW::HoldingOf(held->weapon));
+        // The event's clip; one the weapon has no clip for is dropped, told once (also for a weapon not drawn).
+        const ViewmodelPick pick = ViewmodelClipAt(viewmodel, input);
+        if (!pick.abandoned.empty() && characters->abandoned.Note(held->weapon, pick.abandoned)) {
+            GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Warning, "object_fps_pvp",
+                                   "first person: " + viewmodel.weapon + " has no clip for " + std::string{pick.abandoned} + ": the event is dropped");
+        }
+        if (viewmodel.models.empty()) {
+            hideAll();
+            return;
+        }
         if (auto projection = projections.GetMut<C::Projection>(kViewCamera)) {
             const auto* close = std::get_if<C::PerspectiveProjection>(&projection.Read());
             if (close == nullptr || close->verticalFov != viewmodel.verticalFov || close->nearClip != viewmodel.nearClip ||
@@ -1022,14 +1037,15 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
                 projection.Get() = C::Projection{wanted};
             }
         }
-        const sim::AnimationInput input =
-            PW::AnimationInputOf(body, combat, hits, ReloadOf(held), sim->tick, step, held->change, PW::HoldingOf(held->weapon));
-        // The clip file sampled once; its values drive each model's nodes by name.
-        const auto [clip, seconds] = ViewmodelClipAt(viewmodel, input);
-        std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
-        GYO::Engine::Model::SampleClip(clip->source->nodes, clip->source->clips[clip->clip], seconds, clip->wrap, sampled);
-        std::vector<std::vector<Math::Matrix4>> poses(viewmodel.models.size());
-        for (std::size_t i = 0; i < poses.size(); ++i) PoseViewmodelModel(*viewmodel.models[i].model, clip->bindings[i], sampled, poses[i]);
+        // The clip file sampled once; its values drive each model's nodes by name. No clip at all: nothing is sampled
+        // and the pose stays (as Bevy's player with no clip loaded).
+        std::vector<std::vector<Math::Matrix4>> poses;
+        if (const ViewmodelClip* clip = pick.clip) {
+            std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
+            GYO::Engine::Model::SampleClip(clip->source->nodes, clip->source->clips[clip->clip], pick.seconds, clip->wrap, sampled);
+            poses.resize(viewmodel.models.size());
+            for (std::size_t i = 0; i < poses.size(); ++i) PoseViewmodelModel(*viewmodel.models[i].model, clip->bindings[i], sampled, poses[i]);
+        }
         // A dead player's view has no weapon: its parts leave the viewmodel camera's layer.
         const std::uint32_t mask = combat.life == sim::LifeState::Dead ? 0U : 1U << kViewLayer;
         // The recoil: from the frame that first sees a new shot (the prediction's, at once), on the frame's clock.
@@ -1050,7 +1066,7 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
                 if (layers.Read().mask != 0U) layers->mask = 0U;
                 return;
             }
-            pose->nodes = poses[part.model];
+            if (!poses.empty()) pose->nodes = poses[part.model];
             if (layers.Read().mask != mask) layers->mask = mask;
             // (Written only when it moves: at rest nothing changes.)
             const T::Transform& now = transform.Read();
@@ -1060,10 +1076,12 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
                               now.rotation.w == placement.rotation.w;
             if (!same) transform.Get() = placement;
         });
-        // The reload's sound: its sync point at the clip's magazine_in, once per reload.
-        if (input.reloadStart && input.reloadEnd && held->reloadEndTick != characters->reloadSounded && sound->submitter != nullptr) {
+        // The reload's sound: its sync point at the clip's magazine_in, once per reload (none without the event's sound).
+        const std::vector<ViewmodelClip>* reloads = viewmodel.ClipsOf(kViewmodelReload);
+        if (!viewmodel.reloadSound.empty() && reloads != nullptr && input.reloadStart && input.reloadEnd &&
+            held->reloadEndTick != characters->reloadSounded && sound->submitter != nullptr) {
             const double span = *input.reloadEnd - *input.reloadStart;
-            const double eventAt = *input.reloadStart + span * viewmodel.magazineInSeconds / viewmodel.reload.Duration();
+            const double eventAt = *input.reloadStart + span * viewmodel.magazineInSeconds / reloads->front().Duration();
             if (input.seconds >= eventAt - viewmodel.reloadSoundSync) {
                 characters->reloadSounded = held->reloadEndTick;
                 const auto found = assets->clips.find(viewmodel.reloadSound);
@@ -1943,25 +1961,19 @@ const T* Find(const K::World& world) {
 // The weapon a player holds as the picture needs it (HeldView): its final values, and what this World has of it
 // (another player's magazine and stacks are private: not here, so not known).
 std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
-    const K::EntityId item = PW::HeldWeapon(world, player);
-    if (item == 0) return std::nullopt;
-    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
-    const PW::StatView view{rules, [&world](const K::EntityId id) { return world.Get<PW::Item>(id); }};
-    const std::optional<sim::WeaponRules> weapon = PW::FinalWeaponRules(view, item, player);
-    const std::uint32_t definition = world.Get<PW::Item>(item)->definition;
-    if (!weapon || definition >= rules.items.size() || !rules.items[definition].weapon) return std::nullopt;
+    const std::optional<PW::Wielded> wielded = PW::WieldedOf(world, player);
+    if (!wielded) return std::nullopt;
+    const sim::WeaponRules& weapon = wielded->rules;
     HeldView held;
-    held.weapon = *rules.items[definition].weapon;
-    held.item = rules.items[definition].id;
-    if (const PW::WeaponTiming* timing = world.Get<PW::WeaponTiming>(item)) held.reloadEndTick = timing->reloadEndTick;
-    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) {
-        held.change = PW::HeldChangeOf(*active, weapon);
-    }
-    if (!weapon->magazine) return held;
-    held.magazine = HeldView::MagazineView{weapon->magazine->capacity, weapon->magazine->reloadSeconds};
-    if (const PW::Magazine* rounds = world.Get<PW::Magazine>(item)) {
+    held.weapon = wielded->weapon;
+    if (wielded->item != 0) held.item = world.Resource<PW::GameRules>()->items[world.Get<PW::Item>(wielded->item)->definition].id;
+    if (const PW::WeaponTiming* timing = world.Get<PW::WeaponTiming>(wielded->state)) held.reloadEndTick = timing->reloadEndTick;
+    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) held.change = PW::HeldChangeOf(*active, weapon);
+    if (!weapon.magazine) return held;
+    held.magazine = HeldView::MagazineView{weapon.magazine->capacity, weapon.magazine->reloadSeconds};
+    if (const PW::Magazine* rounds = world.Get<PW::Magazine>(wielded->state)) {
         held.rounds = rounds->rounds;
-        held.carried = PW::CarriedRounds(world, player, weapon->magazine->caliber);
+        held.carried = PW::CarriedRounds(world, player, weapon.magazine->caliber);
     }
     return held;
 }
@@ -2606,6 +2618,8 @@ private:
 constexpr float kRestScaleTolerance = 1e-4F;
 // The gyo.anim_events version read: the events of each clip of a clip file.
 constexpr std::int64_t kAnimEventsVersion = 2;
+// The viewmodel.animset.json version read: the clips by event, each row optional, a clip or several.
+constexpr std::int64_t kAnimSetVersion = 2;
 
 // A weapon's first-person definition (its catalog id) and its third-person model, read from its third-person definition
 // (its catalog id; none: nothing in the hand).
@@ -2621,19 +2635,18 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
         model.model = files.Model(model.asset);
         viewmodel.models.push_back(std::move(model));
     }
-    if (viewmodel.models.empty()) throw std::runtime_error(weaponId + ": no model_asset_id");
-    // The clips: each role's clip file, bound to every model.
+    // The clips by event (viewmodel.animset.json version 2): each row a clip or several, bound to every model; any row
+    // may be missing (the event is abandoned), and a name no event plays is kept unplayed.
     const std::string setId = data::String(data::Member(definition, "animation_set_asset_id"), "animation_set_asset_id");
     const auto setDocument = data::ParseDocument(files.TextOf(setId));
-    const auto clips = data::AsObject(data::Member(data::AsObject(setDocument.Root(), setId), "clips"), setId + " clips");
-    const auto clipOf = [&](const std::string_view role) {
-        const auto entry = data::AsObject(data::Member(clips, role), setId + " clip");
+    const auto set = data::AsObject(setDocument.Root(), setId);
+    if (data::Integer(data::Member(set, "version"), "version") != kAnimSetVersion) throw std::runtime_error(setId + ": unsupported version");
+    const auto clipOf = [&](const sim::ClipRef& ref) {
         ViewmodelClip clip;
-        clip.asset = data::String(data::Member(entry, "model_asset_id"), "model_asset_id");
+        clip.asset = ref.model;
         clip.source = files.Model(clip.asset);
-        const std::string name = data::String(data::Member(entry, "clip"), "clip");
-        const auto found = clip.source->FindClip(name);
-        if (!found) throw std::runtime_error(clip.asset + ": no clip '" + name + "'");
+        const auto found = clip.source->FindClip(ref.clip);
+        if (!found) throw std::runtime_error(clip.asset + ": no clip '" + ref.clip + "'");
         clip.clip = *found;
         for (const ViewmodelModel& model : viewmodel.models) {
             std::string error;
@@ -2643,28 +2656,42 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
         }
         return clip;
     };
-    viewmodel.idle = clipOf("Idle");
-    viewmodel.shoot = clipOf("Shoot");
-    viewmodel.reload = clipOf("Reload");
-    viewmodel.draw = clipOf("Draw");
-    viewmodel.hide = clipOf("Hide");
-    viewmodel.idle.wrap = GYO::Engine::Model::Wrap::Loop;
-    // Where it sits: the anchor node of the idle pose's start (in the Idle clip file's own nodes) at the offset,
-    // turned (master's ComposeEulerXYZ: X, then Y, then Z).
-    const std::string anchorName = data::String(data::Member(definition, "anchor_node"), "anchor_node");
-    const GYO::Engine::Model::ModelData& idle = *viewmodel.idle.source;
-    const auto anchor = idle.FindNode(anchorName);
-    if (!anchor) throw std::runtime_error(viewmodel.idle.asset + ": no node '" + anchorName + "'");
-    // It places the weapon: the weapon's node of that name must be the one the clip drives.
-    const auto& toWeapon = viewmodel.idle.bindings.front();
-    if (std::none_of(toWeapon.begin(), toWeapon.end(), [&](const GYO::Engine::Model::JointBinding& b) { return b.source == *anchor; })) {
-        throw std::runtime_error(viewmodel.models.front().asset + ": no node '" + anchorName + "' bound to the Idle clip");
+    try {
+        for (const sim::RoleClips& row : sim::ReadRoleClips(data::AsObject(data::Member(set, "clips"), setId + " clips"))) {
+            std::vector<ViewmodelClip>& clips = viewmodel.clips[row.role];
+            for (const sim::ClipRef& ref : row.clips) clips.push_back(clipOf(ref));
+        }
+    } catch (const std::runtime_error& error) {
+        throw std::runtime_error(setId + ": " + error.what());
     }
-    std::vector<GYO::Engine::Model::LocalTransform> local(idle.nodes.size());
-    GYO::Engine::Model::SampleClip(idle.nodes, idle.clips[viewmodel.idle.clip], 0.0F, GYO::Engine::Model::Wrap::Clamp, local);
-    std::vector<Math::Matrix4> nodes(local.size());
-    GYO::Engine::Model::ComputeModelSpace(idle.nodes, local, nodes);
-    viewmodel.anchor = {nodes[*anchor].values[12], nodes[*anchor].values[13], nodes[*anchor].values[14]};
+    if (auto idle = viewmodel.clips.find(kViewmodelIdle); idle != viewmodel.clips.end()) {
+        for (ViewmodelClip& clip : idle->second) clip.wrap = GYO::Engine::Model::Wrap::Loop;
+    }
+    // Where it sits: the anchor node of the idle pose's start (in the Idle clip file's own nodes; no Idle: the first
+    // model's node at rest) at the offset, turned (master's ComposeEulerXYZ: X, then Y, then Z). Without a model
+    // nothing is drawn and nothing is anchored.
+    if (!viewmodel.models.empty()) {
+        const std::string anchorName = data::String(data::Member(definition, "anchor_node"), "anchor_node");
+        const ViewmodelClip* idleClip = viewmodel.ClipsOf(kViewmodelIdle) != nullptr ? &viewmodel.ClipsOf(kViewmodelIdle)->front() : nullptr;
+        const GYO::Engine::Model::ModelData& posed = idleClip != nullptr ? *idleClip->source : *viewmodel.models.front().model;
+        const std::string& posedAsset = idleClip != nullptr ? idleClip->asset : viewmodel.models.front().asset;
+        const auto anchor = posed.FindNode(anchorName);
+        if (!anchor) throw std::runtime_error(posedAsset + ": no node '" + anchorName + "'");
+        std::vector<GYO::Engine::Model::LocalTransform> local(posed.nodes.size());
+        if (idleClip != nullptr) {
+            // It places the weapon: the weapon's node of that name must be the one the clip drives.
+            const auto& toWeapon = idleClip->bindings.front();
+            if (std::none_of(toWeapon.begin(), toWeapon.end(), [&](const GYO::Engine::Model::JointBinding& b) { return b.source == *anchor; })) {
+                throw std::runtime_error(viewmodel.models.front().asset + ": no node '" + anchorName + "' bound to the Idle clip");
+            }
+            GYO::Engine::Model::SampleClip(posed.nodes, posed.clips[idleClip->clip], 0.0F, GYO::Engine::Model::Wrap::Clamp, local);
+        } else {
+            GYO::Engine::Model::RestPose(posed.nodes, local);
+        }
+        std::vector<Math::Matrix4> nodes(local.size());
+        GYO::Engine::Model::ComputeModelSpace(posed.nodes, local, nodes);
+        viewmodel.anchor = {nodes[*anchor].values[12], nodes[*anchor].values[13], nodes[*anchor].values[14]};
+    }
     viewmodel.offset = VectorOf(data::Member(definition, "offset_meters"), "offset_meters");
     const Math::Vec3 degrees = VectorOf(data::Member(definition, "rotation_degrees"), "rotation_degrees");
     const float k = Math::Pi / 180.0F;
@@ -2677,39 +2704,48 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     const auto recoil = data::AsObject(data::Member(definition, "recoil"), "recoil");
     viewmodel.recoilKickRadians = static_cast<float>(data::Number(data::Member(recoil, "kick_degrees"), "recoil kick_degrees")) * k;
     viewmodel.recoilRecoveryPerSecond = static_cast<float>(data::Number(data::Member(recoil, "recovery_per_second"), "recoil recovery_per_second"));
-    // The reload's event (gyo.anim_events version 2: the events of each clip of a clip file) and its sound.
-    const std::string eventsId = data::String(data::Member(definition, "animation_events_asset_id"), "animation_events_asset_id");
-    const auto eventsDocument = data::ParseDocument(files.TextOf(eventsId));
-    const auto events = data::AsObject(eventsDocument.Root(), eventsId);
-    if (data::Integer(data::Member(events, "version"), "version") != kAnimEventsVersion) throw std::runtime_error(eventsId + ": unsupported version");
-    const auto eventClips = data::Member(events, "clips").AsArray();
-    if (!eventClips) throw std::runtime_error(eventsId + ": clips is not an array");
-    const std::string& reloadName = viewmodel.reload.source->clips[viewmodel.reload.clip].name;
-    bool found = false;
-    for (const auto item : *eventClips) {
-        const auto entry = data::AsObject(item, "a clip's events");
-        if (data::String(data::Member(entry, "model_asset_id"), "model_asset_id") != viewmodel.reload.asset ||
-            data::String(data::Member(entry, "clip"), "clip") != reloadName) {
-            continue;
-        }
-        const auto list = data::Member(entry, "events").AsArray();
-        if (!list) throw std::runtime_error(eventsId + ": the reload clip's events are not an array");
-        for (const auto event : *list) {
-            const auto fields = data::AsObject(event, "an event");
-            if (data::String(data::Member(fields, "event"), "event") == "magazine_in") {
-                viewmodel.magazineInSeconds = static_cast<float>(data::Number(data::Member(fields, "seconds"), "seconds"));
-                found = true;
+    // The reload's sound, on its clip's magazine_in event (gyo.anim_events version 2: the events of each clip of a clip
+    // file). No Reload row, no events file, no such event on the clip or no sounds file: no reload sound (the reload
+    // itself is the rules').
+    const std::vector<ViewmodelClip>* reloads = viewmodel.ClipsOf(kViewmodelReload);
+    std::optional<float> magazineIn;
+    if (reloads != nullptr && data::HasMember(definition, "animation_events_asset_id")) {
+        const ViewmodelClip& reload = reloads->front();
+        const std::string eventsId = data::String(data::Member(definition, "animation_events_asset_id"), "animation_events_asset_id");
+        const auto eventsDocument = data::ParseDocument(files.TextOf(eventsId));
+        const auto events = data::AsObject(eventsDocument.Root(), eventsId);
+        if (data::Integer(data::Member(events, "version"), "version") != kAnimEventsVersion) throw std::runtime_error(eventsId + ": unsupported version");
+        const auto eventClips = data::Member(events, "clips").AsArray();
+        if (!eventClips) throw std::runtime_error(eventsId + ": clips is not an array");
+        const std::string& reloadName = reload.source->clips[reload.clip].name;
+        for (const auto item : *eventClips) {
+            const auto entry = data::AsObject(item, "a clip's events");
+            if (data::String(data::Member(entry, "model_asset_id"), "model_asset_id") != reload.asset ||
+                data::String(data::Member(entry, "clip"), "clip") != reloadName) {
+                continue;
+            }
+            const auto list = data::Member(entry, "events").AsArray();
+            if (!list) throw std::runtime_error(eventsId + ": the reload clip's events are not an array");
+            for (const auto event : *list) {
+                const auto fields = data::AsObject(event, "an event");
+                if (data::String(data::Member(fields, "event"), "event") == "magazine_in") {
+                    magazineIn = static_cast<float>(data::Number(data::Member(fields, "seconds"), "seconds"));
+                }
             }
         }
     }
-    if (!found) throw std::runtime_error(eventsId + ": the reload clip has no magazine_in");
-    const std::string soundsId = data::String(data::Member(definition, "event_sounds_asset_id"), "event_sounds_asset_id");
-    const auto soundsDocument = data::ParseDocument(files.TextOf(soundsId));
-    const auto soundEvents = data::AsObject(data::Member(data::AsObject(soundsDocument.Root(), soundsId), "events"), "events");
-    const auto magazine = data::AsObject(data::Member(soundEvents, "magazine_in"), "magazine_in");
-    viewmodel.reloadSound = data::String(data::Member(magazine, "sound_asset_id"), "sound_asset_id");
-    viewmodel.reloadSoundSync = static_cast<float>(data::Number(data::Member(magazine, "sync_seconds"), "sync_seconds"));
-    viewmodel.reloadSoundGain = static_cast<float>(data::Number(data::Member(magazine, "gain"), "gain"));
+    if (magazineIn && data::HasMember(definition, "event_sounds_asset_id")) {
+        const std::string soundsId = data::String(data::Member(definition, "event_sounds_asset_id"), "event_sounds_asset_id");
+        const auto soundsDocument = data::ParseDocument(files.TextOf(soundsId));
+        const auto soundEvents = data::AsObject(data::Member(data::AsObject(soundsDocument.Root(), soundsId), "events"), "events");
+        if (data::HasMember(soundEvents, "magazine_in")) {
+            const auto magazine = data::AsObject(data::Member(soundEvents, "magazine_in"), "magazine_in");
+            viewmodel.magazineInSeconds = *magazineIn;
+            viewmodel.reloadSound = data::String(data::Member(magazine, "sound_asset_id"), "sound_asset_id");
+            viewmodel.reloadSoundSync = static_cast<float>(data::Number(data::Member(magazine, "sync_seconds"), "sync_seconds"));
+            viewmodel.reloadSoundGain = static_cast<float>(data::Number(data::Member(magazine, "gain"), "gain"));
+        }
+    }
     // The third-person weapon: its definition names its model.
     if (heldId) {
         std::string error;
@@ -2722,21 +2758,58 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
 
 } // namespace
 
-std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::AnimationInput& input) {
-    const auto over = [&input](const ViewmodelClip& clip, const double start, const double end) {
-        const double progress = end > start ? std::clamp((input.seconds - start) / (end - start), 0.0, 1.0) : 1.0;
-        return std::pair<const ViewmodelClip*, float>{&clip, static_cast<float>(progress * clip.Duration())};
+const std::vector<ViewmodelClip>* ViewmodelDefinition::ClipsOf(const std::string_view event) const {
+    const auto found = clips.find(event);
+    return found != clips.end() && !found->second.empty() ? &found->second : nullptr;
+}
+
+ViewmodelPick ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::AnimationInput& input) {
+    ViewmodelPick pick;
+    // The event's first clip; none: the event is abandoned (the first so is told) and the next is looked for.
+    const auto clipOf = [&](const std::string_view event) -> const ViewmodelClip* {
+        const std::vector<ViewmodelClip>* clips = viewmodel.ClipsOf(event);
+        if (clips == nullptr) {
+            if (pick.abandoned.empty()) pick.abandoned = event;
+            return nullptr;
+        }
+        return &clips->front();
     };
-    if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) return over(viewmodel.hide, *input.hideStart, *input.hideEnd);
-    if (input.drawStart && input.drawEnd && input.seconds < *input.drawEnd) return over(viewmodel.draw, *input.drawStart, *input.drawEnd);
-    if (input.reloadStart && input.reloadEnd && input.seconds < *input.reloadEnd) return over(viewmodel.reload, *input.reloadStart, *input.reloadEnd);
-    if (input.shotSeconds && *input.shotSeconds >= input.lifeSeconds && input.seconds - *input.shotSeconds < viewmodel.shoot.Duration()) {
-        return {&viewmodel.shoot, static_cast<float>(input.seconds - *input.shotSeconds)};
+    const auto at = [&pick](const ViewmodelClip& clip, const double seconds) {
+        pick.clip = &clip;
+        pick.seconds = static_cast<float>(seconds);
+        return pick;
+    };
+    const auto over = [&](const ViewmodelClip& clip, const double start, const double end) {
+        const double progress = end > start ? std::clamp((input.seconds - start) / (end - start), 0.0, 1.0) : 1.0;
+        return at(clip, progress * clip.Duration());
+    };
+    if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) {
+        if (const ViewmodelClip* hide = clipOf(kViewmodelHide)) return over(*hide, *input.hideStart, *input.hideEnd);
     }
-    if (input.seconds - input.lifeSeconds < viewmodel.draw.Duration()) {
-        return {&viewmodel.draw, static_cast<float>(input.seconds - input.lifeSeconds)};
+    if (input.drawStart && input.drawEnd && input.seconds < *input.drawEnd) {
+        if (const ViewmodelClip* draw = clipOf(kViewmodelDraw)) return over(*draw, *input.drawStart, *input.drawEnd);
     }
-    return {&viewmodel.idle, static_cast<float>(input.seconds)};
+    if (input.reloadStart && input.reloadEnd && input.seconds < *input.reloadEnd) {
+        if (const ViewmodelClip* reload = clipOf(kViewmodelReload)) return over(*reload, *input.reloadStart, *input.reloadEnd);
+    }
+    if (input.shotSeconds && *input.shotSeconds >= input.lifeSeconds) {
+        // The shot's clip: the one the shot picks (the third person picks the same, unarmed-punch declaration 4.6).
+        if (const std::vector<ViewmodelClip>* shots = viewmodel.ClipsOf(kViewmodelShoot)) {
+            const ViewmodelClip& shot = (*shots)[input.shotClip % shots->size()];
+            if (input.seconds - *input.shotSeconds < shot.Duration()) return at(shot, input.seconds - *input.shotSeconds);
+        } else {
+            static_cast<void>(clipOf(kViewmodelShoot));
+        }
+    }
+    if (const ViewmodelClip* draw = clipOf(kViewmodelDraw); draw != nullptr && input.seconds - input.lifeSeconds < draw->Duration()) {
+        return at(*draw, input.seconds - input.lifeSeconds);
+    }
+    if (const ViewmodelClip* idle = clipOf(kViewmodelIdle)) return at(*idle, input.seconds);
+    return pick;
+}
+
+bool AbandonedEvents::Note(const std::uint32_t weapon, const std::string_view event) {
+    return told_.emplace(weapon, std::string{event}).second;
 }
 
 std::optional<std::vector<GYO::Engine::Model::JointBinding>> BindViewmodelNodes(std::span<const GYO::Engine::Model::Node> source,
@@ -2863,6 +2936,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
             const std::string folder = "weapons/" + (slash == std::string::npos ? std::string() : path.substr(0, slash + 1));
             const std::optional<std::string> held = weapon->world ? std::optional<std::string>(files.IdOf(folder + *weapon->world)) : std::nullopt;
             content.viewmodels.push_back(LoadViewmodel(files, files.IdOf(folder + weapon->viewmodel), held));
+            content.viewmodels.back().weapon = path;
         }
     } catch (const std::exception& exception) {
         error = exception.what();

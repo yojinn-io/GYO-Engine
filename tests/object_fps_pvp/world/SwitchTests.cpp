@@ -352,10 +352,12 @@ TEST_CASE("world: a select of the slot in hand, an empty slot, a slot of no weap
         match.Run(2);
         CHECK_MESSAGE(match.Active(two) == (PW::ActiveItem{1, 0, 0, 0}), "[ws-ignore]");
     }
-    // The empty-handed player neither fires nor reloads.
+    // The empty-handed player fires its default weapon (the fists, no rounds) and does not reload: the nails stay.
     match.Steer(none, Pressing(PW::kPressFire));
     match.Run(3);
-    CHECK_MESSAGE(match.Combat(none).shots == 0U, "[ws-empty-hand]");
+    CHECK_MESSAGE(match.Combat(none).shots == 1U, "[ws-empty-hand] the default weapon fires");
+    CHECK_MESSAGE(match.Active(none) == (PW::ActiveItem{0, 0, 0, 0}), "[ws-empty-hand]");
+    CHECK_MESSAGE(match.StackIn(none, 3) == std::optional<std::uint32_t>{60}, "[ws-empty-hand] no rounds taken");
 }
 
 TEST_CASE("world: a select while the weapon in hand is put away changes nothing; one while the next is taken out changes again") {

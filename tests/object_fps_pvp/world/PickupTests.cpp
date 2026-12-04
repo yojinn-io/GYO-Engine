@@ -99,6 +99,7 @@ struct PickupMatch : PlayedMatch {
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
+        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
         World().Insert(id, PW::ActiveItem{});
         if (!list.empty()) Equip(World(), id, nextItem, list);
         return id;
@@ -510,7 +511,7 @@ TEST_CASE("world: pickups: a Match and two Clients: a pickup reaches both as one
                   "[pu-rollback-across-pickup] the own Client's ActiveItem comes to the Match's");
 }
 
-TEST_CASE("world: pickups: a Match and two Clients: a pickup changes the body's set from the character's own to the Nailer's at both ends") {
+TEST_CASE("world: pickups: a Match and two Clients: a pickup changes the body's set from the default weapon's to the Nailer's at both ends") {
     Session session(2, 4, Training(), ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, {});
     session.Frames(60);
     const K::EntityId player = PlayerOf(session.Match(), 1);
@@ -524,27 +525,30 @@ TEST_CASE("world: pickups: a Match and two Clients: a pickup changes the body's 
     look.present = 1;
     look.yaw = yaw;
     look.pitch = pitch;
-    // The set the body plays (HoldingOf the weapon in hand), as a World knows it.
+    // The set the body plays (HoldingOf the weapon in hand: the default weapon's in empty hands), as a World knows it.
     const auto holding = [player](K::World& world) {
-        const K::EntityId item = PW::HeldWeapon(world, player);
-        const PW::GameRules& rules = *world.Resource<PW::GameRules>();
-        return PW::HoldingOf(item != 0 ? rules.items[world.Get<PW::Item>(item)->definition].weapon : std::nullopt);
+        const std::optional<PW::Wielded> wielded = PW::WieldedOf(world, player);
+        return PW::HoldingOf(wielded ? std::optional<std::uint32_t>{wielded->weapon} : std::nullopt);
     };
-    const std::uint32_t nailer = PW::HoldingOf(PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training()).items[Definition("nailer_v2")].weapon);
+    const PW::GameRules shipped = PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training());
+    const std::uint32_t nailer = PW::HoldingOf(shipped.items[Definition("nailer_v2")].weapon);
+    const std::uint32_t fists = PW::HoldingOf(shipped.defaultWeapon);
     REQUIRE(nailer != 0U);
+    REQUIRE(fists != 0U);
+    REQUIRE(fists != nailer);
     session.Frames(10, {look, std::nullopt});
-    CHECK_MESSAGE(holding(session.Match()) == 0U, "[tp-pickup-set] empty hands: the character's own");
-    CHECK_MESSAGE(holding(session.Client(1)) == 0U, "[tp-pickup-set] empty hands: the character's own");
+    CHECK_MESSAGE(holding(session.Match()) == fists, "[tp-pickup-set] empty hands: the default weapon's");
+    CHECK_MESSAGE(holding(session.Client(1)) == fists, "[tp-pickup-set] empty hands: the default weapon's");
     PW::PlayerInput press = look;
     press.Press(PW::kPressInteract, true);
     session.Frame({press, std::nullopt});
-    // The other Client: the character's own set until the pickup reaches it, then the Nailer's; never back, never another.
+    // The other Client: the default weapon's set until the pickup reaches it, then the Nailer's; never back, never another.
     bool changed = false;
     for (int i = 0; i < 40; ++i) {
         session.Frame({look, std::nullopt});
         const std::uint32_t seen = holding(session.Client(1));
-        CHECK_MESSAGE((seen == 0U || seen == nailer), "[tp-pickup-set] the own set or the Nailer's: " << seen);
-        CHECK_MESSAGE(!(changed && seen == 0U), "[tp-pickup-set] once changed it stays");
+        CHECK_MESSAGE((seen == fists || seen == nailer), "[tp-pickup-set] the default weapon's set or the Nailer's: " << seen);
+        CHECK_MESSAGE(!(changed && seen == fists), "[tp-pickup-set] once changed it stays");
         changed = changed || seen == nailer;
     }
     for (std::size_t i = 0; i < 2; ++i) {
@@ -640,23 +644,27 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
             if (item != 0 && placed.insert(item).second) placedRounds += rounds(item);
         }
     };
-    // Nails held at the start (the players enter empty-handed: none) and fired so far.
-    const auto fired = [&] {
-        std::uint64_t n = 0;
-        for (const K::EntityId id : match.Keys<PW::PlayerCombat>()) n += match.Get<PW::PlayerCombat>(id)->shots;
-        return n;
-    };
+    // The nails fired so far: a shot of a weapon with a magazine takes one; an empty-handed player's shot is its default
+    // weapon's (the fists), which takes none. A frame is one step, and the shots of a step are the weapon's the player
+    // held before it (a pickup in the step comes after the shot).
+    std::uint64_t firedRounds = 0;
     // A respawn fills the magazines without taking nails from the pockets (the core PvP's rule, inventory-i1): the nails
-    // it adds are counted as placed. Each player's lives and its weapons' magazines as of the last frame.
+    // it adds are counted as placed. Each player's lives, its weapons' magazines, its shots and whether the weapon in its
+    // hand has a magazine, as of the last frame.
     struct Seen {
         std::uint32_t lives = 0;
         std::vector<std::pair<std::uint32_t, std::uint32_t>> magazines;  // rounds, capacity
+        std::uint32_t shots = 0;
+        bool magazineInHand = false;
     };
     std::map<K::EntityId, Seen> seen;
     const auto watch = [&] {
         for (const K::EntityId id : match.Keys<PW::PlayerCombat>()) {
             Seen now;
             now.lives = match.Get<PW::PlayerCombat>(id)->lives;
+            now.shots = match.Get<PW::PlayerCombat>(id)->shots;
+            const std::optional<PW::Wielded> inHand = PW::WieldedOf(match, id);
+            now.magazineInHand = inHand && inHand->rules.magazine;
             if (const PW::HeldItems* held = match.Get<PW::HeldItems>(id)) {
                 for (const K::EntityId item : *held) {
                     const PW::Magazine* magazine = match.Get<PW::Magazine>(item);
@@ -664,8 +672,11 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
                     if (magazine != nullptr && weapon != nullptr && weapon->magazine) now.magazines.emplace_back(magazine->rounds, weapon->magazine->capacity);
                 }
             }
-            if (const auto before = seen.find(id); before != seen.end() && now.lives > before->second.lives) {
-                for (const auto& [rounds, capacity] : before->second.magazines) placedRounds += capacity - rounds;
+            if (const auto before = seen.find(id); before != seen.end()) {
+                if (now.lives > before->second.lives) {
+                    for (const auto& [rounds, capacity] : before->second.magazines) placedRounds += capacity - rounds;
+                }
+                if (before->second.magazineInHand) firedRounds += now.shots - before->second.shots;
             }
             seen[id] = std::move(now);
         }
@@ -738,7 +749,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
             }
             now += rounds(id);
         }
-        const std::uint64_t shots = fired();
+        const std::uint64_t shots = firedRounds;
         REQUIRE_MESSAGE(now + shots == placedRounds, "[pu-conservation] (c) frame " << frame << ": " << now << " + " << shots << " vs " << placedRounds);
     }
     // Something happened: items were picked up and points placed again.

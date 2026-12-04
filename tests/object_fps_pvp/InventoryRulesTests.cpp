@@ -110,7 +110,8 @@ TEST_CASE("PvP weapons: the shipped weapon table and the Nailer's file read, wit
     std::string error;
     const auto table = ParseWeaponList(ReadShipped("weapons/weapons.json"), error);
     REQUIRE_MESSAGE(table.has_value(), error);
-    CHECK_MESSAGE(*table == (std::vector<std::string>{"nailer_v2/weapon.json", "patchwood_ak/weapon.json"}), "[pvp-weapon-table-read]");
+    CHECK_MESSAGE(*table == (std::vector<std::string>{"nailer_v2/weapon.json", "patchwood_ak/weapon.json", "fists/weapon.json"}),
+                  "[pvp-weapon-table-read]");
     const auto nailer = ParseWeapon(ReadShipped("weapons/nailer_v2/weapon.json"), error);
     REQUIRE_MESSAGE(nailer.has_value(), error);
     CHECK_MESSAGE(nailer->path.empty(), "[pvp-weapon-read] the path is the table's, not the file's");
@@ -467,4 +468,23 @@ TEST_CASE("PvP grips: the character names its sockets; each weapon's world file 
         CHECK_FALSE_MESSAGE(object_fps_pvp::sim::ParseHeldWeapon(text, error).has_value(), "[ws-grip-refused]");
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[ws-grip-refused] " << error << " names " << named);
     }
+}
+
+TEST_CASE("PvP weapons: the shipped fists read: a melee weapon without a magazine, its shot alternating two punches") {
+    std::string error;
+    const auto fists = ParseWeapon(ReadShipped("weapons/fists/weapon.json"), error);
+    REQUIRE_MESSAGE(fists.has_value(), error);
+    CHECK_MESSAGE(!fists->rules.magazine.has_value(), "[pvp-fists-read] no magazine: a punch takes no rounds");
+    CHECK_MESSAGE(fists->rules.shotDamage == 15'000U, "[pvp-fists-read]");
+    CHECK_MESSAGE(fists->rules.maximumShotDamage == 30'000U, "[pvp-fists-read]");
+    CHECK_MESSAGE(fists->rules.shotRange == 1.5F, "[pvp-fists-read] within arm's reach");
+    CHECK_MESSAGE(fists->rules.cooldownSeconds == 0.5, "[pvp-fists-read]");
+    CHECK_MESSAGE(!fists->rules.automatic, "[pvp-fists-read] one punch a press");
+    REQUIRE_MESSAGE(fists->thirdPerson.has_value(), "[pvp-fists-third-person]");
+    REQUIRE(fists->thirdPerson->roles.size() == 1);
+    const ClipRef jab{"object_fps_pvp.model.animation.ual1_mannequin", "Armature|Punch_Jab"};
+    const ClipRef cross{"object_fps_pvp.model.animation.ual1_mannequin", "Armature|Punch_Cross"};
+    CHECK_MESSAGE((fists->thirdPerson->roles[0] == RoleClips{"shoot", {jab, cross}}), "[pvp-fists-third-person] the shot's two clips");
+    CHECK_MESSAGE(fists->thirdPerson->shotSeconds == 0.5, "[pvp-fists-third-person]");
+    CHECK_MESSAGE(!fists->world.has_value(), "[pvp-fists-read] nothing drawn in the third person's hand");
 }

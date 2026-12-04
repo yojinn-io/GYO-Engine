@@ -233,7 +233,8 @@ struct ItemIn final {
 // The items a holder holds, in no order the two ends share: which item is in which slot is ItemIn::slot's.
 using HeldItems = K::RelationshipTarget<ItemIn>;
 
-// The equipment slot whose item a player uses (0: none; PvpWorld.hpp HeldWeapon finds the weapon in it). Every player has it.
+// The equipment slot whose item a player uses (0: no slot, the player's default weapon, GameRules::defaultWeapon;
+// world/Wielding.hpp WieldedBy finds the weapon). Every player has it.
 // A change of weapons (weapon-switch declaration 4.2): from since, the weapon in slot is put away (its hideSeconds);
 // then slot becomes target, target 0, and the new weapon is taken out until readyTick. While target is not 0 or the
 // tick is before readyTick, the player neither fires nor reloads.
@@ -278,12 +279,14 @@ struct GameRules final {
     // The game's weapons and items (GameContent's: the same for every team rule). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
-    // The character's body, movement ability, base values and equipment slots (character->bodySize, movementAbility,
-    // stats, equipmentSlots: one source, copied with the rules). A player moves with FinalMovement.
+    // The character's body, movement ability, base values, equipment slots (character->bodySize, movementAbility,
+    // stats, equipmentSlots: one source, copied with the rules) and default weapon (GameContent::defaultWeapon, an
+    // index into weapons: what ActiveItem 0 holds, FinalWeaponRules). A player moves with FinalMovement.
     sim::BodySize body;
     sim::MovementAbility movementAbility;
     sim::CharacterStats stats;
     std::vector<sim::EquipmentSlot> slots;
+    std::uint32_t defaultWeapon = 0;
     // The arena's walls (BoxSet::Digest): a Client compares it with the Match's (MatchInfo).
     std::uint64_t wallsDigest = 0;
     // The character's (world::CharacterDigest) and the arena's own values (GameContent::ArenaDigest): a Client compares

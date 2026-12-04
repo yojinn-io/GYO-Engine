@@ -24,7 +24,7 @@
 assets/object_fps_pvp/
 ├── content.json, asset_catalog.json        Engine 契約（2 個 manifest）
 ├── characters/
-│   ├── player/                             character.json（version 4：身體、移動能力、裝備欄、health；3.2 節）、presentation.json（含掛點
+│   ├── player/                             character.json（version 5：身體、移動能力、預設武器 default_weapon、裝備欄、health；3.2、3.3 節）、presentation.json（含掛點
 │   │                                       sockets：掛點名→骨名）、hitbox.json、animations.animset.json（version 2：
 │   │                                       角色自己的組，role → 片段或片段陣列；不寫 shoot、reload）
 │   │   ├── models/                         Player_V20.fbx
@@ -37,11 +37,12 @@ assets/object_fps_pvp/
 │   └── hairstyles/<name>/                  配件
 ├── weapons/
 │   └── weapons.json                        武器規則表：列出每把的 weapon.json（路徑相對 weapons/，依路徑載入）
-├── weapons/<weapon>/                       現有 nailer_v2、patchwood_ak
+├── weapons/<weapon>/                       現有 nailer_v2、patchwood_ak、fists（預設武器：空手時用，不是物品）
 │   ├── weapon.json                         這把的規則（rules，含收槍、拔槍秒數與 automatic；有彈匣的另有 rules.magazine）；
 │   │                                       選填的 third_person：拿這把時第三人稱換掉的 role 與開槍的跨度
 │   │                                       與兩個視角的定義檔路徑
-│   ├── viewmodel/                          <weapon>_viewmodel.json、viewmodel.animset.json／anim_events／event_sounds
+│   ├── viewmodel/                          <weapon>_viewmodel.json、viewmodel.animset.json（version 2：事件 → 片段的表，3.4 節）／
+│   │                                       anim_events／event_sounds（沒有換彈片段的武器不必有）
 │   │   ├── models/                         完整骨架＋槍的網格；剛體的槍沒有骨架與 skin，零件掛在節點上（patchwood_ak）
 │   │   ├── animations/                     完整骨架＋這把槍的片段（含拔槍、收槍），無網格；一個片段一個檔
 │   │   └── textures/
@@ -148,6 +149,22 @@ assets/object_fps_pvp/
 | 1.2 m | 6.57267 |
 
 JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在資料檔。
+
+### 3.3 角色的預設武器（`character.json` 的 `default_weapon`）
+
+- 值是武器表裡一把武器的路徑（相對 `weapons/`，例：`"fists/weapon.json"`）。手上沒有武器（`ActiveItem` 槽 0）時用它：按開火就是用它開一槍，走開槍的同一條路。
+- 它不是物品：沒有東西保存它的子彈，所以必須是**沒有彈匣那一層**的武器。不在武器表、有 `rules.magazine`、沒寫，都讀檔失敗。
+- 它的冷卻與換彈時序（`WeaponTiming`）放在玩家身上。
+
+### 3.4 第一人稱的事件表（`viewmodel.animset.json` version 2）
+
+- `clips` 是「事件名 → 片段」的表：`{"<事件>": {"model_asset_id", "clip"}}`，或片段的陣列（開槍照片段序號選一段，和第三人稱同一段）。**每一列都選填。**
+- Client 送的事件：`Idle`（待機，循環）、`Shoot`、`Reload`、`Draw`（換槍拿出、新的一條命）、`Hide`（換槍收起）。之後的事件（例：刀的 `Slash`）只是多一列；Client 還不送的事件名照收、不播。
+- 武器沒有某個事件的列＝**遺棄事件**：畫面不因它改變（照原本在播的，通常是 `Idle`），時序照規則（冷卻、換彈、拔槍收槍的秒數都不看片段）。每把武器、每個事件第一次遺棄時記一行 log。一列都沒有＝不取樣。
+- 換彈聲：換彈片段上的 `magazine_in` 事件（anim_events）配上 event_sounds 的聲音；任一個沒有就不播。
+- 定義檔的 `model_asset_id`、`arms_model_asset_id` 都選填；都沒有＝第一人稱不畫（例：交付手臂片段前的 `fists`）。有模型時要寫 `anchor_node`：錨點取 `Idle` 第一幀，沒有 `Idle` 列時取第一個模型的 rest pose。
+- 寫了卻讀不到、綁不上的片段仍是錯誤：選填的是「有沒有這一列」，不是「這一列可以寫錯」。
+- 宣告：`docs/architecture/target/v2/unarmed-punch-declaration.zh-Hant.md` 第 14 節（修訂 13，照 Bevy 的 `AnimationGraph`）。
 
 ## 4. 命名
 
