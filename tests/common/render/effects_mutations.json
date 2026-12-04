@@ -160,13 +160,13 @@
   },
   {
    "id": "ef-velocity-forward",
-   "what": "E.4.2 point 4: the Velocity facing's across axis is taken from the camera's forward axis, not its position",
+   "what": "E.4.2 point 4: for a perspective camera the Velocity facing's across axis is taken from the camera's forward axis, not its position",
    "guards": [
     "render-effects-declaration E.4.6 RD-26"
    ],
-   "file": "engine/modules/render/shaders/particle_velocity.vert.hlsl",
-   "find": "const float3 toCamera = worldFromView[3].xyz - input.world3.xyz;",
-   "replace": "const float3 toCamera = -CameraForward() + 0.0f * input.world3.xyz;",
+   "file": "engine/modules/render/shaders/CameraFacing.hlsli",
+   "find": "    return Orthographic() ? -CameraForward() : worldFromView[3].xyz - at;\n",
+   "replace": "    return -CameraForward() + 0.0f * at;\n",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu effects: a particle along its velocity*",
    "expect": "\\[ge\\-velocity\\-camera\\-position\\]"

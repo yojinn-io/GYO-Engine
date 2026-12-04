@@ -348,7 +348,7 @@ TEST_CASE("sdl_gpu effects: a particle's angle turns it on the picture; particle
                   "[ge-instances-placed] each instance of the draw at its own position, nothing elsewhere");
 }
 
-TEST_CASE("sdl_gpu effects: a particle along its velocity is long along it and turned to the camera's position") {
+TEST_CASE("sdl_gpu effects: a particle along its velocity is long along it and turned to the camera (its position; an orthographic one's forward axis)") {
     EffectCase c;
     // Width 2, its y axis along +x, 6 long, at (4, 4); the camera at (4, 4, -100) looking along +z.
     const M::Matrix4 camera = M::MakeTranslation({4.0F, 4.0F, -100.0F});
@@ -368,11 +368,22 @@ TEST_CASE("sdl_gpu effects: a particle along its velocity is long along it and t
     REQUIRE_MESSAGE(q.tally.skippedDraws == 0, q.tally.lastRefusal);
     CHECK_MESSAGE((q.Near(3, 3, 5, 5, kWhite) && q.Count(kWhite) == 4), "[ge-velocity-fallback] along the line of sight: the 2 x 2 square facing the camera");
 
-    // The pass's camera below it (at (4, -100, 0.5), the same axes): the quad turns round its y axis to face that
-    // position, edge-on to this picture's look along z: nothing on it.
+    // An orthographic camera's position does not turn it: placed below it (at (4, -100, 0.5), the same axes), the quad
+    // still faces against the camera's forward axis, the line of sight of every point.
     const Picture s = c.Frame(Over(Particles(R::ParticleFacing::Velocity, along, M::MakeTranslation({4.0F, -100.0F, 0.5F}))));
     REQUIRE_MESSAGE(s.tally.skippedDraws == 0, s.tally.lastRefusal);
-    CHECK_MESSAGE(s.Count(kWhite) == 0, "[ge-velocity-camera-position] its across axis faces the pass's camera position");
+    CHECK_MESSAGE((s.Near(1, 3, 7, 5, kWhite) && s.Count(kWhite) == 12),
+                  "[ge-velocity-orthographic] an orthographic camera: its across axis faces against the forward axis, wherever the camera is");
+
+    // A perspective camera at the origin looking along +z, 90 degrees; the particle at (2, 0, 4), 6 long along +z (the
+    // line of sight's direction, not the line to the camera), 2 across. Turned to the camera's position, its across
+    // axis is vertical: the quad stands in x 2 from z 1 to 7, reaching column 7 (rows 2..6) on the picture. Turned to
+    // the forward axis instead, it would be a 2 x 2 square facing the camera, columns 5..7 alone.
+    const M::Matrix4 perspective = M::MakePerspective(1.5707964F, 1.0F, 0.5F, 100.0F);
+    const std::vector<R::Instance3D> receding{Particle({2, 0, 0}, {0, 0, 6}, {0, 0, 2}, {2.0F, 0.0F, 4.0F})};
+    const Picture v = c.Frame(Over(Particles(R::ParticleFacing::Velocity, receding, M::Matrix4{}, perspective)));
+    REQUIRE_MESSAGE(v.tally.skippedDraws == 0, v.tally.lastRefusal);
+    CHECK_MESSAGE(v.Near(7, 2, 8, 6, kWhite), "[ge-velocity-camera-position] a perspective camera: its across axis faces the camera's position");
 }
 
 TEST_CASE("sdl_gpu effects: a trail's band along its way, its width across and nothing beyond; its front faces the camera; its tail fades by the texture") {
@@ -394,7 +405,7 @@ TEST_CASE("sdl_gpu effects: a trail's band along its way, its width across and n
     CHECK_MESSAGE((pf.Near(1, 3, 4, 5, kWhite) && pf.Near(4, 3, 7, 5, kBlue)), "[ge-trail-fade] u goes from the head (0) to the tail (1)");
 }
 
-TEST_CASE("sdl_gpu effects: the same trail vertices on two cameras: the band turns to each; a perspective camera draws it nearer, wider") {
+TEST_CASE("sdl_gpu effects: the same trail vertices on two cameras: the band turns to each; a perspective camera draws it nearer, wider, turned to its position") {
     EffectCase c;
     const std::vector<R::TrailPoint> line{{{1.0F, 4.0F, 0.5F}, 0.0F}, {{7.0F, 4.0F, 0.5F}, 1.0F}};
     // Camera A looks along +z from (4, 4, -100).
@@ -420,6 +431,19 @@ TEST_CASE("sdl_gpu effects: the same trail vertices on two cameras: the band tur
     const Picture pn = c.Frame(Over(Band(close, Wide(), M::Matrix4{}, perspective)));
     CHECK_MESSAGE((pf.Near(1, 3, 7, 5, kWhite) && pf.Count(kWhite) == 12), "[ge-trail-perspective] 4 away: columns 1..7, rows 3..5");
     CHECK_MESSAGE((pn.Near(1, 2, 7, 6, kWhite) && pn.Count(kWhite) == 24), "[ge-trail-perspective] 2 away: rows 2..6");
+
+    // A band along the line of sight's direction (+z) at x 2, z 3..6: to the camera's position its side is vertical,
+    // a band standing in x 2, columns 5..7 and rows 3..5 on the picture; to the forward axis it would lie flat in y 0,
+    // edge-on to the camera at y 0.
+    const std::vector<R::TrailPoint> receding{{{2.0F, 0.0F, 3.0F}, 0.0F}, {{2.0F, 0.0F, 6.0F}, 1.0F}};
+    const Picture pr = c.Frame(Over(Band(receding, Wide(), M::Matrix4{}, perspective)));
+    CHECK_MESSAGE((pr.Near(5, 3, 7, 5, kWhite) && pr.Count(kWhite) == 4),
+                  "[ge-trail-perspective-position] a perspective camera: the side is across the line to its position");
+    // An orthographic camera placed below the band (at (4, -100, 0.5), looking along +z): the band still faces against
+    // its forward axis (to its position it would lie flat, edge-on).
+    const Picture po = c.Frame(Over(Band(line, Wide(), M::MakeTranslation({4.0F, -100.0F, 0.5F}), Ortho())));
+    CHECK_MESSAGE((po.Near(1, 3, 7, 5, kWhite) && po.Count(kWhite) == 12),
+                  "[ge-trail-orthographic] an orthographic camera: the side is across its forward axis, wherever the camera is");
 }
 
 TEST_CASE("sdl_gpu effects: a trail point whose direction is along the line of sight takes the camera's right axis: drawn, not lost") {

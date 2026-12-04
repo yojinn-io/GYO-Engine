@@ -234,7 +234,7 @@ C4 的 `Prepass` 值與它的退回、F2 的 `dither` 值與它的退回（各�
 4. **實例與排隊**（`effect_render` 的 `QueueEffects`，在 `mesh_render` 的 `Queue3dPasses` 之前，以 `Mount::before` 指名）：
    - **實例和相機無關、每幀每個發射器組一次**（Q-E1-1 B）：一顆活著的粒子一個 `Instance3D`。**實例格式不改**（`Instance3D` 的位元組與 location 照舊，C1 的 `flags`、F2 的 `fade` 照它們的批加，值 0）；粒子只用到 `world` 與 `color`，`world` 的讀法由 billboard vertex shader 定（ABI 寫在 `ShaderAbi.hpp` 的內建 shader 那一段）：
      - `facing = Camera`：`world` 的第 4 欄＝粒子的世界位置；左上 3×3＝`Rz(角度) × S(大小)`（在「面向相機的座標」裡）。`particle_billboard.vert` 算 `位置 + B × (3×3 × 頂點)`，B＝`worldFromView` 三軸各自 normalize——同 Godot 的 `mat_world`（`material.cpp:1292-1301`）。
-     - `facing = Velocity`：第 4 欄同上；第 2 欄＝速度方向 × 長度（大小 ×（1＋速率 × `velocityStretch`）），第 1 欄的長度＝寬度（大小）。`particle_velocity.vert` 取 Y＝normalize(第 2 欄)、X＝normalize(cross(Y, 相機位置 − 粒子位置)) × 寬度；速度是 0 或沿著視線（cross 的長度近 0）時退回 `Camera` 的算法。
+     - `facing = Velocity`：第 4 欄同上；第 2 欄＝速度方向 × 長度（大小 ×（1＋速率 × `velocityStretch`）），第 1 欄的長度＝寬度（大小）。`particle_velocity.vert` 取 Y＝normalize(第 2 欄)、X＝normalize(cross(Y, 相機位置 − 粒子位置)) × 寬度；速度是 0 或沿著視線（cross 的長度近 0）時退回 `Camera` 的算法。（2026-12-05 主會話判，HANDOFF `v8-arch-gyo2-render-e-ortho-facing`：「相機位置 − 粒子位置」是透視相機的；正交相機改用相機的反前方（每一點的視線都是它）。實作與判定的改動記在 E2 的 dev_log。）
      - **為什麼不加實例欄位**：使用者原話是「實例只帶位置、大小、角度」，三樣都放得進現在的 `world`（位置＝第 4 欄、大小＝軸長、角度＝3×3 的旋轉）；Godot 也是實例照樣帶一個變換、角度另放 `INSTANCE_CUSTOM.x`（`:1297-1300`）、大小取軸長（`:1305-1313`）。gyo2 沒有每實例的自訂欄位，角度進 3×3，就不必在 C1（location 9）、F2（`fade`）之外再排一個 location。
    - **IN-1 不改**：鍵的欄位不變；一個發射器本來就是一個 `Queued3dDraw`、不和別的合批（第 E.2 節第 3 點），它的材質（補了 billboard vertex 的）以值進 pass 的材質表——vertex 不同就是不同的材質（E0 第 3、7 點）。
    - 每個發射器、每台看得到它的相機：一個 `Queued3dDraw`，**它的粒子是同一個 draw 的實例**（批次表 E1 的驗收「實例化成一個 draw」；同 Godot 的 multimesh）。實例陣列在相機之間共用同一份內容（各 pass 各抄一份：pass 是各自的資料）。
@@ -338,7 +338,7 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 2. **點列**（`effect_render` 的 `SimulateTrails`；`TrailStore` 以來源實體為鍵）：每幀取實體 `GlobalTransform` 的位置；離最後一個記下的點 ≥ `minVertexDistance` 時記一點（帶時間）；頭端永遠接到這一幀的位置（帶不會落後實體）；比 `lifetime` 舊的點丟掉。時間同 E1（來源的 `VirtualTime`；暫停時不記、不老化）。`emitting` 為 false 時不記新點、舊點照常老化（瞬移、重生前由作者關掉，就不會拉出一條長線）。
 3. **中心點列在 CPU、展開在 vertex shader**（Q-E1-1 B：拖尾也改成 vertex shader，不再逐台相機在 CPU 組）：
    - CPU（`QueueEffects`，每幀每條拖尾一次、和相機無關）：點 k 兩個頂點，**位置都是中心點**；`tangent.xyz`＝點 k 的方向（相鄰兩段的平均，頭尾取那一段）、`tangent.w`＝寬度(年齡) / 2；uv：u＝年齡 / `lifetime`（頭 0、尾 1）、v＝0／1（左／右）；`normal` 不用。少於兩點不畫。
-   - GPU（Engine 的 `trail.vert`，材質沒有 vertex 階段時由 `effect_render` 補上，同 E1）：側向＝normalize(cross(方向, 相機位置 − 點)) × `tangent.w` × (v × 2 − 1)；cross 的長度近 0（沿著視線看）時改用 `worldFromView` 的右軸。輸出的 `worldNormal` 朝相機、`worldTangent` 沿方向（u 增加的方向）。
+   - GPU（Engine 的 `trail.vert`，材質沒有 vertex 階段時由 `effect_render` 補上，同 E1）：側向＝normalize(cross(方向, 相機位置 − 點)) × `tangent.w` × (v × 2 − 1)；cross 的長度近 0（沿著視線看）時改用 `worldFromView` 的右軸。（2026-12-05 主會話判：「相機位置 − 點」是透視相機的；正交相機改用相機的反前方，同第 E.4.2 節的 `Velocity`。）輸出的 `worldNormal` 朝相機、`worldTangent` 沿方向（u 增加的方向）。
    - 和原本「CPU 逐相機組」的差別：沿視線的那一點原本沿用前一點的側向，vertex shader 看不到前一點，改用相機的右軸（卡片判；帶在那一點會轉向相機的橫向，沿視線看時本來就只看得到一點寬）。
 4. **顏色怎麼沿著帶變**：`Vertex3D` 沒有顏色（B4 的 48 bytes：位置、法線、uv、tangent），**不加**。整條帶的色調是實例色（`Trail::color`），沿帶的漸層與淡出由材質的貼圖照 u 給（作者的漸層圖，頭亮尾透明）；寬度由幾何給。這樣不改頂點格式、不改 ABI（E2 維持下段）。
 5. **排隊**：每個拖尾、每台看得到它的相機一個 `Queued3dDraw`：pass 自己的頂點（`mesh {}`；內容在相機之間相同，各 pass 各抄一份）、一個實例（`world` 是單位矩陣、`color` 是 `Trail::color`）；`origin`＝點列的包圍盒中心；視錐與 layers 同 E1。

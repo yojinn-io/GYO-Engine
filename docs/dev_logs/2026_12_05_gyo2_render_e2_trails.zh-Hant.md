@@ -83,3 +83,25 @@ Owner：渲染 E 段的任務卡。本機分支 `claude/gyo2-render-e2-local`（
 - 測試：標籤 cpu／shader／gpu（network 以外）310/310 過；拖尾與 `effect_render` 的 19 案 384 個斷言、`sdl_gpu.effects` 9 案都過。E1 與既有的期待值沒改。
 - 突變：`effects_mutations.json` 20/20 killed（`ef-trail-side-world-axis`、`ef-trail-points-kept`、`ef-trail-head-lags` 的 find 隨程式改寫，意思不變；`ef-velocity-forward` 的 find 沒動）。
 - 審查後加的判定，各注入一次它守的錯誤確認會失敗（scratchpad 的臨時目錄，不進 repo：第 E.5.4 節的門檻 5 已用滿）：`TrailVertices` 不看 `ends`（`[fx-trail-restart]`）、關掉時不標 `ends`（`[er-trail-restart]`）、沒有方向的點不找最近的方向（「沒有方向的點」一案），3/3 失敗在對應處。沿視線分支的法線（D7）只影響打光，沒有判定。
+
+## 正交相機的朝向（主會話判，HANDOFF `v8-arch-gyo2-render-e-ortho-facing`）
+
+主會話 2026-12-05：「透視相機照舊用相機位置；正交相機改用 −forward。粒子和拖尾一起改，放在 E2 的 PR 裡做」；E1 的 `[ge-velocity-camera-position]` 期待會變時照「改判定的檢證」寫；宣告 E.4.2、E.5.2 補上正交相機。主會話核對過 Godot `servers/rendering/renderer_rd/shaders/particles_copy.glsl:260-273` 一律用 view 軸（透視相機在畫面邊緣會偏），所以不全照它。
+
+- **做法**：`CameraFacing.hlsli` 的 `Orthographic()`（`clipFromWorld` 的 w 欄前三格平方和小於具名的 `kOrthographicW`：正交相機的 clip w 不隨位置變，透視相機的是 view z、w 欄是長度 1 的前方軸）與 `ToCamera(at)`（透視：相機位置 − at；正交：−forward）；`particle_velocity.vert` 與 `WidenTrail` 都改用 `ToCamera`。沒有加 uniform、沒改 ABI。`ShaderAbi.hpp` 粒子與拖尾兩段、宣告 E.4.2、E.5.2、RD-25 補上正交相機。
+- **新判定**：`[ge-velocity-camera-position]`（改成透視相機：粒子在 (2, 0, 4)、速度沿 +z，朝位置時橫軸是直的、帶伸到第 7 欄；朝前方時是 2 × 2 的方塊、到不了第 7 欄）、`[ge-velocity-orthographic]`、`[ge-trail-perspective-position]`（沿 +z 的帶在 x 2：朝位置時立著、4 個像素；朝前方時平躺、側對相機）、`[ge-trail-orthographic]`。
+
+**改判定的檢證（五點）**：E1 的 `sdl_gpu effects: a particle along its velocity ...` 一案最後一段。
+
+1. **原本守的性質**：`Velocity` 的橫軸朝「這個 pass 的相機位置」，不是相機的前方軸（`[ge-velocity-camera-position]`：正交投影、相機位置放在粒子正下方時，quad 側對畫面、0 個像素）。
+2. **放寬的面**：正交相機不再看位置——同一個輸入（正交投影、相機在正下方）的期待從 0 個像素改成 12 個（quad 朝相機的反前方，同第一段的畫面），標籤改成 `[ge-velocity-orthographic]`。這是主會話的判定，不是為了讓測試通過。
+3. **收緊的面**：正交相機的朝向有判定了（原本沒有任何判定說正交相機該怎樣）；拖尾也有同樣一對（`[ge-trail-orthographic]`、`[ge-trail-perspective-position]`）。
+4. **放寬的性質是否仍由別的判定守著**：「透視相機朝位置」改由同一案的透視一段守（`[ge-velocity-camera-position]`，新輸入），拖尾由 `[ge-trail-perspective-position]` 守；兩支 shader 共用 `ToCamera`。突變 `ef-velocity-forward`（透視相機用前方軸）的 find 隨程式改寫到 `ToCamera` 的透視分支，仍被 `[ge-velocity-camera-position]` 殺掉。
+5. **根據與證據**：主會話的判定（HANDOFF `v8-arch-gyo2-render-e-ortho-facing`）；Godot `particles_copy.glsl:260-273`（view 軸）；本機 Metal 上 `sdl_gpu.effects` 9 案 69 個斷言過；scratchpad 的臨時目錄注入「正交時仍用位置」（粒子、拖尾各一次）與「透視時用前方軸」（拖尾），見下。
+
+**驗證**（本機 macOS arm64、Metal，`-L 'cpu|shader|gpu' -LE network`）：
+
+- ctest 310/310 過。
+- `effects_mutations.json` 20/20 killed（`ef-velocity-forward` 改寫後仍被殺）。
+- scratchpad 的臨時檢查 3/3 killed（不進目錄，E2 的突變配額已用完）：`rv-ortho-ignored-velocity`（正交時粒子仍朝位置）、`rv-ortho-ignored-trail`（正交時拖尾仍朝位置）、`rv-perspective-forward-trail`（透視時拖尾用前方軸）。
+- L1 還沒跑：E2 等 #418 合併後從 gyo2 開新 PR 再 dispatch。

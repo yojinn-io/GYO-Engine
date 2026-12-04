@@ -268,17 +268,19 @@ inline constexpr std::uint32_t kMeshVisibilityRangesSlot = 0;
 //   given in the camera's axes (x right, y up, z forward: worldFromView's rows 0 to 2, each of unit length).
 // - particle_velocity.vert (ParticleFacing::Velocity; Godot's PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY with a billboard): the
 //   fourth column as above; the second column is the quad's y axis (along the velocity, its length); the first column's
-//   length is its width. x = normalize(cross(camera position - position, y)) x width, z = normalize(cross(x, y)) x
-//   width (the Camera facing's axes when the velocity is across the line of sight); a velocity of zero or along the line
-//   of sight: the Camera facing at the width.
+//   length is its width. x = normalize(cross(toCamera, y)) x width, z = normalize(cross(x, y)) x width (the Camera
+//   facing's axes when the velocity is across the line of sight); a velocity of zero or along the line of sight: the
+//   Camera facing at the width. toCamera: a perspective camera's position - the particle's; an orthographic camera's
+//   -forward (clipFromWorld's w column's first three lanes zero; worldFromView's row 2 is its forward axis).
 inline constexpr std::string_view kParticleBillboardVertexSource = "particle_billboard.vert.hlsl";
 inline constexpr std::string_view kParticleVelocityVertexSource = "particle_velocity.vert.hlsl";
 
 // ---- The trails' vertex stage (render-effects declaration E.5.2 point 3): the built-in material vertex stage that
 // effect_render gives a trail's material without one of its own (CameraFacing.hlsli's WidenTrail; trail.vert.hlsl).
 // Its vertices are TrailVertex's, the same for every camera, its one instance's world the identity. It goes out by
-// its half width to -side (side 0) or +side (side 1), side = normalize(cross(direction, camera position - point))
-// (worldFromView's row 3 is the camera's position); a direction of zero or along the line of sight: side is the
+// its half width to -side (side 0) or +side (side 1), side = normalize(cross(direction, toCamera)) (toCamera as the
+// particles' Velocity facing's: a perspective camera's position, worldFromView's row 3, - the point; an orthographic
+// camera's -forward); a direction of zero or along the line of sight: side is the
 // camera's right axis (its neighbours' sides are not looked at: there the band may turn its back to the camera). Its
 // normal faces the camera, its tangent is the direction (w 1); then the Engine's (Mesh3D.hlsli's Mesh3DVaryingOf). No
 // parameters, no visibility ranges.

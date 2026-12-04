@@ -11,6 +11,24 @@ float3 CameraRight() { return normalize(worldFromView[0].xyz); }
 float3 CameraUp() { return normalize(worldFromView[1].xyz); }
 float3 CameraForward() { return normalize(worldFromView[2].xyz); }
 
+// Below this, the squared length of clipFromWorld's w column's first three lanes: a clip w that does not depend on the
+// position (an orthographic camera's; a perspective camera's is the view-space z, its forward axis of unit length).
+static const float kOrthographicW = 1e-12f;
+
+// Whether the pass's camera is orthographic: every point sees it along its forward axis.
+bool Orthographic()
+{
+    const float3 w = float3(clipFromWorld[0].w, clipFromWorld[1].w, clipFromWorld[2].w);
+    return dot(w, w) < kOrthographicW;
+}
+
+// The direction from a world point towards the pass's camera: a perspective camera, to its position; an orthographic
+// one, against its forward axis (its line of sight is the same at every point).
+float3 ToCamera(float3 at)
+{
+    return Orthographic() ? -CameraForward() : worldFromView[3].xyz - at;
+}
+
 // Below this fraction of |a|^2 |b|^2, a and b are taken as parallel (or one of them as zero): their cross has no
 // direction.
 static const float kParallel = 1e-12f;
@@ -41,14 +59,14 @@ void FaceCamera(inout Mesh3DVertex input)
 
 // A trail's band (ShaderAbi.hpp's trail vertex stage; ShaderAbi::TrailVertex): the vertex, a point of the centre line in
 // the world (the instance's world is the identity), goes out by its half width (tangent.w) to its side (uv.y 0: -side,
-// 1: +side), side = normalize(direction x (camera position - point)), the camera's right axis when there is none. Its
-// normal faces the camera, its tangent is the direction.
+// 1: +side), side = normalize(direction x ToCamera(point)), the camera's right axis when there is none. Its normal faces
+// the camera, its tangent is the direction.
 void WidenTrail(inout Mesh3DVertex input)
 {
     const float3 centre = input.position;
     const float3 direction = input.tangent.xyz;
     const float halfWidth = input.tangent.w;
-    const float3 toCamera = worldFromView[3].xyz - centre;
+    const float3 toCamera = ToCamera(centre);
     float3 side = CameraRight();
     float3 normal = -CameraForward();
     if (UnitCross(direction, toCamera, side))
