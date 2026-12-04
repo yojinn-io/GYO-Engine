@@ -28,7 +28,8 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 | K4 | 本變更（未提交） | 文件同步、四件（實際六件）突變的 find、本紀錄 |
 | 跟上 gyo2（二） | 52bbb907 | merge `origin/gyo2` `49de83e5`（#421 安全屋第一期 E1 遠征、#384 換武器） |
 | 跟上 gyo2（三） | 87644fae | merge `origin/gyo2` `6f95a527`（#422 地圖就是地圖：模式拆成共通規則／兩端／隊伍規則），`result`、`seat` 搬進新的規則分層 |
-| 保留到一局結束 | 本變更 | 取消 K5；`seat` 的 `hold_seconds` 可省略＝保留到這一局結束（出貨省略），存檔 `entry` 與 `ResumeMatch` 跟著（存檔批宣告修訂 12、第 18.3 節；#406 修訂 8） |
+| 保留到一局結束 | 559d63b8 | 取消 K5；`seat` 的 `hold_seconds` 可省略＝保留到這一局結束（出貨省略），存檔 `entry` 與 `ResumeMatch` 跟著（存檔批宣告修訂 12、第 18.3 節；#406 修訂 8） |
+| 跟上 gyo2（四） | f1f2a791 | merge `origin/gyo2` `f53d4ba1`（#410 第三人稱持握等） |
 
 ## 做了什麼
 
@@ -116,6 +117,14 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 - 改判定 5 處（第 5 處只改輸入），檢證寫在存檔批宣告第 18.3 節。
 - 建置警告 0、ctest（cpu|shader）287／287、`ctest -R object_fps_pvp`（含 network）19／19。
 - 相關突變（D184）62 件：新加或改過的、find 在改動的行、殺它的測試有改動或用到 `HoldContent`／`HandInSession`。61 件被殺。`ks-until-end-expires` 是 wrong_failure：新測試等空座位的 `REQUIRE` 沒有標籤，突變讓座位當場讓出，測試停在那一行。補上標籤後 1／1 被殺。log 在主 checkout 的 `build/evidence/gyo-404-seat-hold-until-round-end/`。
+
+### merge gyo2 `f53d4ba1`（#410）之後（2026-12-04，Mac）
+
+- 衝突兩處，都是兩邊各加一段、留兩邊：`tests/object_fps_pvp/CMakeLists.txt` 的測試清單（本批的 `HandInTests.cpp`＋#410 的 `HoldingTests.cpp`）；`tests/object_fps_pvp/world/WorldTestSupport.hpp`（#410 的 `InHand`／`HeldPose`／`HeldPoseOf`／`ShapesOf`／`HeadOf` 在前，本批的 `EndRounds`／`Leaves`／`WithEndRounds`／`HandInMatch` 在後）。程式本體沒有衝突，規則摘要標記仍是 `rules/7`、`MatchInfo` 仍是 v8。
+- 建置警告 0、ctest（cpu|shader）287／287、`ctest -R object_fps_pvp -L network` 4／4。
+- 目錄 659 件：find 全部在檔案裡剛好一次、`cases` 全部對得到測試（上次 merge 漏掉的那類，這次 0 件）。
+- 相關突變（D184）80 件全部被殺。選法同 #422 那次：目錄裡新加或改過的 21 件、find 落在兩邊都改過的檔裡 merge 改動的行 63 件（有重疊）；殺它的測試案例裡沒有 merge 時自己寫的行，這一類 0 件。log 與選法腳本在主 checkout 的 `build/evidence/gyo-404-merge-gyo2-f53d4ba1/`。
+- L1：run `47274635792`（head `f1f2a791`，workflow_dispatch）三個平台都綠。
 
 ## 和宣告的偏離
 
