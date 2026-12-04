@@ -16,7 +16,7 @@
 
 | 批 | 狀態 | 備註 |
 |---|---|---|
-| 宣告 | 寫完，交主會話給使用者核准 | Q1＝A、Q2＝A 已定（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`）；Q3、Q4、敵對式檢查待定（第 11 節） |
+| 宣告 | 寫完，交主會話給使用者核准 | Q1＝A、Q2＝A、Q3＝A 已定（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`）；Q4、敵對式檢查待定（第 11 節） |
 | T0～T5 | 未開始（等動工前核准） | — |
 
 ---
@@ -318,13 +318,19 @@ v8-arch-gyo2-tools-port
 | B 工具自己用 ImGui 畫檔案瀏覽器（列目錄用 `core/io`） | 不動 Engine | 不是系統對話框（沒有最近位置、雲端資料夾）；四個工具共用一份 |
 | C 不做對話框：路徑從命令列、文字框、拖放進來 | 最少 | 拖放還是要 `window` 加事件；給非工程師用不方便，和 P2 衝突 |
 
-### Q3　工具要不要打包給沒有開發環境的人？
+### Q3　工具要不要打包給沒有開發環境的人？——**已定：A**
+
+**決定**（2026-12-04）：使用者選 A（四個工具的 `gui` 變體都 `packageable`、`release=true`）。原話「照建議」（回答 side chat 問的 Q3）。做法：走 `prepare-release.yml` 發版列車，授權告示照 SDL 宣告第 9.1 節。比過的：B 只有 ui_editor 打包（和 master 相同）；C 都不打包。理由（side chat 轉述）：要把任務分給沒有建置環境的人；P8 要求 release 工具三平台都有，四個工具都滿足。記錄在 gyo2 HANDOFF `v8-arch-gyo2-tools-port-q3-release-all`（`e04fc947c`）。這不是整份宣告的動工前核准。
+
+**代價：發版不簽章**。主會話查過 gyo2 的 `.github/`、CMake、腳本，沒有 `codesign`／`notarytool`／`signtool`；本卡在 `e04fc947c` 上以 `git grep -i -E "codesign|notarytool|signtool" -- . ':!docs'` 複查，零命中。所以發出去的 app 未簽章，拿到的人要手動允許開啟（macOS 的 Gatekeeper、Windows 的 SmartScreen 會擋或警告〔知〕）。**這張卡不加簽章**；要簽章另立任務。
+
+以下是當時交使用者的選項，原樣保留。
 
 使用者要「把任務分擔出去」；拿到工具的人可能沒有建置環境。master 只有 ui_editor 是 release 工具（`M:engine/config/tools.csv`）。
 
 | 選項 | 做法 | 取捨 |
 |---|---|---|
-| **A（推薦）** 四個工具的 `gui` 變體都 `packageable`、`release=true`，走現有的 tools 發版列車（`prepare-release.yml`，`vYYYY.M.N`） | 每批把自己的工具登記成 release；授權告示（ImGui MIT、SDL zlib、FreeType、HarfBuzz、字型 OFL）照 SDL 宣告第 9.1 節末（授權告示）產生 | 別人下載就能用；P8 的規則要求三平台都有 release 工具——四個工具都三平台，滿足。代價：macOS 未簽章的 app 要使用者手動允許（未查證 gyo2 發版流程有沒有簽章） |
+| **A（推薦）** 四個工具的 `gui` 變體都 `packageable`、`release=true`，走現有的 tools 發版列車（`prepare-release.yml`，`vYYYY.M.N`） | 每批把自己的工具登記成 release；授權告示（ImGui MIT、SDL zlib、FreeType、HarfBuzz、字型 OFL）照 SDL 宣告第 9.1 節末（授權告示）產生 | 別人下載就能用；P8 的規則要求三平台都有 release 工具——四個工具都三平台，滿足。代價：發版流程目前不簽章（見上方決定），未簽章的 app 要使用者手動允許開啟 |
 | B 只 ui_editor 照 master 設 release，其他給會建置的人用 | 同 master | 分擔的對象若不會建置，音效、地圖工具交不出去 |
 | C 都不打包，先只給會建置的人 | 最少 | 和 P2 衝突，除非分擔的人都在開發環境 |
 
