@@ -51,6 +51,15 @@ std::string Text(const MagazineText& m) {
     return Members({{"capacity", m.capacity}, {"reload_seconds", m.reloadSeconds}, {"caliber", m.caliber}});
 }
 
+// The shipped Nailer's third-person table: the pistol clips of the first animation library, its shot's span.
+std::string Clip(const std::string& name) {
+    return R"({"model_asset_id": "object_fps_pvp.model.animation.ual1_mannequin", "clip": "Armature|)" + name + R"("})";
+}
+const std::string kNailerThirdPerson =
+    R"({"clips": {"idle": )" + Clip("Pistol_Idle_Loop") + R"(, "aim_up": )" + Clip("Pistol_Aim_Up") + R"(, "aim_neutral": )" +
+    Clip("Pistol_Aim_Neutral") + R"(, "aim_down": )" + Clip("Pistol_Aim_Down") + R"(, "shoot": )" + Clip("Pistol_Shoot") +
+    R"(, "reload": )" + Clip("Pistol_Reload") + R"(}, "shot_seconds": 0.1666667})";
+
 // A weapon file, each member's text (empty: left out); by default the shipped Nailer's.
 struct WeaponText {
     std::string version = "1";
@@ -58,11 +67,11 @@ struct WeaponText {
     std::string maximumShotDamage = "50";
     std::string shotRange = "100";
     std::string cooldownSeconds = "0.16666666666666666";
-    std::string bodyAction = R"("shoot")";
     std::string hideSeconds = "0.367";
     std::string drawSeconds = "0.833";
     std::string automatic = "false";
     std::string magazine = Text(MagazineText{});
+    std::string thirdPerson = kNailerThirdPerson;
     std::string viewmodel = R"("viewmodel/nailer_v2_viewmodel.json")";
     std::string world = R"("world/character.json")";
 };
@@ -71,12 +80,11 @@ std::string Text(const WeaponText& w) {
                                        {"maximum_shot_damage", w.maximumShotDamage},
                                        {"shot_range", w.shotRange},
                                        {"cooldown_seconds", w.cooldownSeconds},
-                                       {"body_action", w.bodyAction},
                                        {"hide_seconds", w.hideSeconds},
                                        {"draw_seconds", w.drawSeconds},
                                        {"automatic", w.automatic},
                                        {"magazine", w.magazine}});
-    return Members({{"version", w.version}, {"rules", rules}, {"viewmodel", w.viewmodel}, {"world", w.world}});
+    return Members({{"version", w.version}, {"rules", rules}, {"third_person", w.thirdPerson}, {"viewmodel", w.viewmodel}, {"world", w.world}});
 }
 
 // An item file, each member's text (empty: left out); by default a weapon item.
@@ -111,7 +119,15 @@ TEST_CASE("PvP weapons: the shipped weapon table and the Nailer's file read, wit
     CHECK_MESSAGE(nailer->rules.shotRange == 100.0F, "[pvp-weapon-read]");
     CHECK_MESSAGE(std::bit_cast<std::uint64_t>(nailer->rules.cooldownSeconds) == std::bit_cast<std::uint64_t>(1.0 / 6.0),
                   "[pvp-weapon-cooldown-bits] the cooldown is 1/6 to the bit");
-    CHECK(nailer->rules.bodyAction == BodyAction::Shoot);
+    // Its third-person table: the six pistol roles, in the file's order, and its own shot span.
+    REQUIRE_MESSAGE(nailer->thirdPerson.has_value(), "[pvp-weapon-third-person-read]");
+    const auto& roles = nailer->thirdPerson->roles;
+    REQUIRE(roles.size() == 6);
+    CHECK_MESSAGE((roles[0] == RoleClips{"idle", {{"object_fps_pvp.model.animation.ual1_mannequin", "Armature|Pistol_Idle_Loop"}}}),
+                  "[pvp-weapon-third-person-read]");
+    CHECK(roles[4].role == "shoot");
+    CHECK((roles[5] == RoleClips{"reload", {{"object_fps_pvp.model.animation.ual1_mannequin", "Armature|Pistol_Reload"}}}));
+    CHECK_MESSAGE(nailer->thirdPerson->shotSeconds == std::optional<double>{0.1666667}, "[pvp-weapon-third-person-shot-seconds]");
     CHECK_MESSAGE(nailer->rules.hideSeconds == 0.367, "[pvp-weapon-switch-read] the Hide clip's own length");
     CHECK_MESSAGE(nailer->rules.drawSeconds == 0.833, "[pvp-weapon-switch-read] the Draw clip's own length");
     CHECK_MESSAGE(!nailer->rules.automatic, "[pvp-weapon-switch-read]");
@@ -168,6 +184,20 @@ TEST_CASE("PvP weapons: a weapon without a magazine reads as one; without a worl
     REQUIRE_MESSAGE(half.has_value(), error);
     CHECK_MESSAGE(half->rules.shotDamage == 25'500U, "[pvp-weapon-milli-points]");
     CHECK(half->rules.maximumShotDamage == 0U);
+    // Without a third-person table: the character's set; an empty one, a role of several clips (any role name: which
+    // roles there are is the character's), no shot span.
+    const auto plain = ParseWeapon(Text(WeaponText{.thirdPerson = ""}), error);
+    REQUIRE_MESSAGE(plain.has_value(), "[pvp-weapon-third-person-optional] " << error);
+    CHECK_MESSAGE(!plain->thirdPerson.has_value(), "[pvp-weapon-third-person-optional]");
+    const auto several = ParseWeapon(
+        Text(WeaponText{.thirdPerson = R"({"clips": {"shoot": [{"model_asset_id": "m", "clip": "a"}, {"model_asset_id": "n", "clip": "b"}], "walk": )" +
+                                       Clip("Walk_Loop") + "}}"}),
+        error);
+    REQUIRE_MESSAGE(several.has_value(), error);
+    REQUIRE(several->thirdPerson->roles.size() == 2);
+    CHECK_MESSAGE((several->thirdPerson->roles[0] == RoleClips{"shoot", {{"m", "a"}, {"n", "b"}}}), "[pvp-weapon-third-person-array] in order");
+    CHECK(several->thirdPerson->roles[1].role == "walk");
+    CHECK_MESSAGE(!several->thirdPerson->shotSeconds.has_value(), "[pvp-weapon-third-person-shot-seconds] none: the character's");
     // A magazine of one round.
     const auto one = ParseWeapon(Text(WeaponText{.magazine = Text(MagazineText{.capacity = "1"})}), error);
     REQUIRE_MESSAGE(one.has_value(), error);
@@ -182,7 +212,6 @@ TEST_CASE("PvP weapons: each thing a weapon file may not say is refused, naming 
         {WeaponText{.maximumShotDamage = ""}, "missing member maximum_shot_damage"},
         {WeaponText{.shotRange = ""}, "missing member shot_range"},
         {WeaponText{.cooldownSeconds = ""}, "missing member cooldown_seconds"},
-        {WeaponText{.bodyAction = ""}, "missing member body_action"},
         {WeaponText{.hideSeconds = ""}, "missing member hide_seconds"},
         {WeaponText{.drawSeconds = ""}, "missing member draw_seconds"},
         {WeaponText{.automatic = ""}, "missing member automatic"},
@@ -201,8 +230,18 @@ TEST_CASE("PvP weapons: each thing a weapon file may not say is refused, naming 
         {WeaponText{.cooldownSeconds = "0"}, "cooldown_seconds is not a finite positive number"},
         {WeaponText{.cooldownSeconds = "-0.5"}, "cooldown_seconds is not a finite positive number"},
         {WeaponText{.cooldownSeconds = R"("fast")"}, "cooldown_seconds"},
-        {WeaponText{.bodyAction = R"("punch")"}, "body_action is not one the game knows"},
-        {WeaponText{.bodyAction = "1"}, "body_action"},
+        {WeaponText{.thirdPerson = "1"}, "third_person"},
+        {WeaponText{.thirdPerson = R"({"shot_seconds": 0.5})"}, "missing member clips"},
+        {WeaponText{.thirdPerson = R"({"clips": []})"}, "third_person clips"},
+        {WeaponText{.thirdPerson = R"({"clips": {"shoot": []}})"}, "role 'shoot' is an empty array"},
+        {WeaponText{.thirdPerson = R"({"clips": {"shoot": "Pistol_Shoot"}})"}, "role 'shoot'"},
+        {WeaponText{.thirdPerson = R"({"clips": {"shoot": [5]}})"}, "role 'shoot'"},
+        {WeaponText{.thirdPerson = R"({"clips": {"shoot": {"clip": "a"}}})"}, "missing member model_asset_id"},
+        {WeaponText{.thirdPerson = R"({"clips": {"shoot": {"model_asset_id": "m"}}})"}, "missing member clip"},
+        {WeaponText{.thirdPerson = R"({"clips": {"shoot": {"model_asset_id": "m", "clip": 3}}})"}, "shoot clip"},
+        {WeaponText{.thirdPerson = R"({"clips": {}, "shot_seconds": 0})"}, "third_person shot_seconds is not a finite positive number"},
+        {WeaponText{.thirdPerson = R"({"clips": {}, "shot_seconds": -0.5})"}, "third_person shot_seconds is not a finite positive number"},
+        {WeaponText{.thirdPerson = R"({"clips": {}, "shot_seconds": "fast"})"}, "third_person shot_seconds"},
         {WeaponText{.magazine = "12"}, "magazine"},
         {WeaponText{.magazine = Text(MagazineText{.capacity = ""})}, "missing member capacity"},
         {WeaponText{.magazine = Text(MagazineText{.reloadSeconds = ""})}, "missing member reload_seconds"},
