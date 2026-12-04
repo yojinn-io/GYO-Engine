@@ -228,7 +228,7 @@ TEST_CASE("world: a shot plays the set's shot clip the shot names, modulo their 
     CHECK_MESSAGE(C::RoleClip(rig, 0, C::Clip::Shoot) == nullptr, "[tp-role-fallback] the character's own set does not shoot");
 }
 
-TEST_CASE("world: a weapon's table gives only the hands' roles; every weapon has a shot clip, and a reload clip with a magazine") {
+TEST_CASE("world: a weapon's table gives only the hands' roles; a weapon without a shot or reload clip loads, and plays the idle's motion") {
     const std::string root(PVP_CONTENT_ROOT);
     const auto refused = [&](const sim::WeaponDefinition& weapon, const std::string& named) {
         std::string error;
@@ -242,9 +242,28 @@ TEST_CASE("world: a weapon's table gives only the hands' roles; every weapon has
         refused(Weapon(Table({shoot, reload, Role(kept, "Walk_Loop")})), "the role '" + std::string(kept) + "' is the character's");
     }
     refused(Weapon(Table({shoot, reload, Role("dance", "Walk_Loop")})), "no role 'dance'");
-    refused(Weapon(std::nullopt), "no shoot clip");
-    refused(Weapon(Table({reload})), "no shoot clip");
-    refused(Weapon(Table({shoot})), "no reload clip");
+    // No shot clip in its table or the character's set, or a magazine without a reload clip: it loads, and that action
+    // plays the idle's motion (as a set without a shot clip does: [tp-compose-no-shot]).
+    {
+        std::string error;
+        const auto loose = C::LoadCharacterRig(root, {Weapon(std::nullopt), Weapon(Table({reload})), Weapon(Table({shoot}))}, error);
+        REQUIRE_MESSAGE(loose.has_value(), "[tp-table-no-action-clip] " << error);
+        const auto idleLike = [&](const std::uint32_t set, const sim::UpperClip action) {
+            sim::ActionPose acting = Holding(set);
+            acting.upper = action;
+            acting.upperProgress = 0.5;
+            const Pose done = Compose(*loose, acting);
+            const Pose idle = Compose(*loose, Holding(set));
+            for (std::size_t i = 0; i < idle.local.size(); ++i) {
+                if (!SameTransform(done.local[i], idle.local[i])) return false;
+            }
+            return true;
+        };
+        CHECK_MESSAGE(idleLike(1, sim::UpperClip::Shoot), "[tp-table-no-action-clip] no table: the shot plays the idle's motion");
+        CHECK_MESSAGE(idleLike(2, sim::UpperClip::Shoot), "[tp-table-no-action-clip] a reload only: the shot plays the idle's motion");
+        CHECK_MESSAGE(idleLike(3, sim::UpperClip::Reload), "[tp-table-no-action-clip] a shot only: the reload plays the idle's motion");
+        CHECK_MESSAGE(!idleLike(3, sim::UpperClip::Shoot), "[tp-table-no-action-clip] its shot clip still plays");
+    }
     refused(Weapon(Table({shoot, reload, Role("idle", "No_Such_Clip")})), "has no clip 'Armature|No_Such_Clip'");
     refused(Weapon(Table({shoot, reload, Role("idle", "Idle_Loop", "no.such.model")})), "asset_catalog.json has no 'no.such.model'");
     // Every role of the hands may be given; a weapon without a magazine needs no reload clip.

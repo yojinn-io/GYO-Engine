@@ -8684,32 +8684,6 @@
    "expect": "is the character's"
   },
   {
-   "id": "pvp-tp-shoot-not-required",
-   "what": "a weapon with no shoot clip in its table or the character's set loads",
-   "guards": [
-    "tp-holding-declaration 3.2"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "    if (!plays(Clip::Shoot)) throw",
-   "replace": "    if (false) throw",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a weapon's table gives only*",
-   "expect": "no shoot clip"
-  },
-  {
-   "id": "pvp-tp-reload-not-required",
-   "what": "a weapon with a magazine and no reload clip loads",
-   "guards": [
-    "tp-holding-declaration 3.2"
-   ],
-   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "    if (weapon.rules.magazine && !plays(Clip::Reload)) {",
-   "replace": "    if (false) {",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a weapon's table gives only*",
-   "expect": "no reload clip"
-  },
-  {
    "id": "pvp-tp-pool-key-clip-only",
    "what": "the pool keys a clip by its name alone (another library's clip of that name is the first's)",
    "guards": [
@@ -9550,6 +9524,32 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a grip on a socket the character lacks*",
    "expect": "pvp-grip-socket-optional\\]"
+  },
+  {
+   "id": "pvp-tp-no-shot-clip-not-idle",
+   "what": "a shot without a clip plays the hit's motion, not the idle's",
+   "guards": [
+    "required-assets-fix-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    case sim::UpperClip::Shoot: motion = clipIfAny(Clip::Shoot, actions.shotClip); break;",
+   "replace": "    case sim::UpperClip::Shoot: motion = clipIfAny(Clip::Shoot, actions.shotClip); if (motion == nullptr) motion = &clipFor(Clip::Hit); break;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's table gives only*",
+   "expect": "tp-table-no-action-clip\\]"
+  },
+  {
+   "id": "pvp-tp-no-reload-clip-not-idle",
+   "what": "a reload without a clip plays the hit's motion, not the idle's",
+   "guards": [
+    "required-assets-fix-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    case sim::UpperClip::Reload: motion = clipIfAny(Clip::Reload); break;",
+   "replace": "    case sim::UpperClip::Reload: motion = clipIfAny(Clip::Reload); if (motion == nullptr) motion = &clipFor(Clip::Hit); break;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's table gives only*",
+   "expect": "tp-table-no-action-clip\\]"
   }
  ]
 }
