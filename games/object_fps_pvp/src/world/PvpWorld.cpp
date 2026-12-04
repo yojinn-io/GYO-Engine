@@ -143,6 +143,11 @@ void HashValue(K::Hasher& h, const MatchStart& v) {
     HashValue(h, v.firstTick.value_or(0));
     HashValue(h, static_cast<std::uint64_t>(v.deadlineSeconds));
 }
+void HashValue(K::Hasher& h, const LegEnd& v) {
+    HashValue(h, static_cast<std::uint8_t>(v.reached ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.settled ? 1 : 0));
+}
+
 void HashValue(K::Hasher& h, const LocalDeaths& v) {
     HashValue(h, v.count);
     HashValue(h, v.respawnSeen);
@@ -520,7 +525,8 @@ void Die(PlayerCombat& combat, const std::optional<Wielded>& wielded, K::Query<K
 }
 
 // Both ends (the Client predicts its own player): the body moves (StepBody); a living body that lands from higher than
-// the damage rules' safe height loses HP (sim::LandingDamage), and one whose feet are below the kill height dies.
+// the damage rules' safe height loses HP (sim::LandingDamage) where the stage hurts the players (sim::HarmRules), and
+// one whose feet are below the kill height dies (wherever it is: that is the map's outside).
 K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>, K::Write<PlayerBody>> players, ActiveQuery active,
                             HeldQuery held, ItemQuery items, K::Query<K::Write<WeaponTiming>> timings, Walls walls,
                             K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
@@ -541,7 +547,8 @@ K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat
         }
         if (!(next == body.Read())) body.Get() = next;
         if (!alive) return;
-        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);
+        const std::uint32_t damage =
+            rules->tables.harm.playersTakeDamage ? sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped) : 0;
         const bool fellOut = sim::BelowKillHeight(rules->arena, next.feet.y);
         if (damage == 0 && !fellOut) return;
         PlayerCombat after = combat.Read();
@@ -745,6 +752,13 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
         record.distance = outcome.distance;
         if (outcome.kind == sim::ShotHitKind::Player) {
             const K::EntityId target = record.target;
+            // Where the players are not hurt (the stage's harm rules), or one player does not hurt another (the team
+            // rule's teammates: the players of a match are one team), the shot meets the player and takes nothing:
+            // the shooter's record says the hit, the target's knows of none.
+            if (!rules->tables.harm.playersTakeDamage || !rules->tables.teammates.friendlyFire) {
+                *players.GetMut<ShotRecord>(shooter) = record;
+                continue;
+            }
             auto targetCombat = players.GetMut<PlayerCombat>(target);
             // The part's share is the target's: how much its body takes there (its final values).
             record.damage = sim::ShotDamage(weapon->rules, FinalCharacterStats(view, target), outcome.part, targetCombat.Read().hp);
@@ -1326,6 +1340,18 @@ struct ItemStates final {
         }
     }
 };
+
+// Match, Main/Update before SettleRounds (safehouse-phase1 declaration S1-J6): once the leg has ended, every player's
+// game ends here, an EndRound for each user in ascending id (one in a vacant seat too: SettleRounds makes it depart).
+// The first phase plays one leg: after it the players leave (the next leg is the second phase's, E2).
+K::SystemResult EndLeg(K::ResMut<LegEnd> leg, K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::MessageWriter<EndRound> ends) {
+    if (!leg.Read().reached || leg.Read().settled) return {};
+    std::set<std::uint64_t> users;
+    players.ForEach([&](K::EntityId, const Owner& owner, const PlayerBody&) { users.insert(owner.userId); });
+    for (const std::uint64_t user : users) ends.Send(EndRound{user});
+    leg->settled = true;
+    return {};
+}
 
 // Match, Main/Update after SeatPlayers: each EndRound (save-loadout declaration 6.5): the user's player's items
 // (CarriedOf, in the slots' order) go to its connection as CarriedOut, with the entry's request and refusals, and are
@@ -1998,6 +2024,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Resource<MatchStart>({.name = "MatchStart"});
     r.Resource<ActiveRules>({.name = "ActiveRules"});
     r.Resource<CarriedAtEntry>({.name = "CarriedAtEntry"});
+    r.Resource<LegEnd>({.name = "LegEnd"});
     const bool networked = Networked(setup);
     {
         K::SystemOptions load;
@@ -2064,6 +2091,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         K::SystemOptions expire = FrameSystem("ExpireVacantSeats", update, N::OnServer());
         expire.mounts.front().after = {"SeatPlayers"};
         r.AddSystem<&ExpireVacantSeats>(std::move(expire));
+        K::SystemOptions endLeg = FrameSystem("EndLeg", update, N::OnServer());
+        endLeg.mounts.front().before = {"SettleRounds"};
+        r.AddSystem<&EndLeg>(std::move(endLeg));
         K::SystemOptions settle = FrameSystem("SettleRounds", update, N::OnServer());
         settle.mounts.front().after = {"SeatPlayers"};
         r.AddSystem<&SettleRounds>(std::move(settle));
@@ -2128,6 +2158,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(ContentMismatch{});
         world.SetResource(LocalSpawn{options.spawn});
         world.SetResource(LocalDeaths{});
+        world.SetResource(LegEnd{});
         world.SetResource(CarriedAtEntry{options.carried, {}});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
         world.SetResource(ActiveRules{options.content->rules.teamRules[played.teamRules].id, options.content->rules.stages[played.stage].id, played.digest});

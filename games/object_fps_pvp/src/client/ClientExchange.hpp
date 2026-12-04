@@ -8,6 +8,7 @@
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
@@ -94,12 +95,23 @@ struct GroundItemSnapshot final {
     std::optional<std::uint32_t> count;
     bool fits = false;
 };
+// A fixture of the scene as the Sim World has it (a merchant, a stash chest or a deploy gate; safehouse-phase1
+// declaration S1-J4): its kind, its box, a merchant's id, and a gate's count while the Match sends it (none: not now).
+enum class FixtureKind : std::uint8_t { Merchant, Stash, Deploy };
+struct FixtureSnapshot final {
+    K::EntityId id = 0;
+    FixtureKind kind = FixtureKind::Stash;
+    PW::FixtureShape shape;
+    std::string merchant;
+    std::optional<PW::DeployState> deploy;
+};
 struct WorldSnapshot final {
     std::uint64_t version = 0;
     std::vector<PlayerSnapshot> players;  // every entity with an Owner
     std::vector<DoorSnapshot> doors;      // every entity with a DoorShape
     std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
+    std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest and deploy gate, by ascending id
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;

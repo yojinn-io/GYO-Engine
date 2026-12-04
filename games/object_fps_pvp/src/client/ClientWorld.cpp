@@ -1,6 +1,7 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
 #include "client/ClientExchange.hpp"
+#include "client/FixtureView.hpp"
 #include "client/GroundView.hpp"
 #include "client/InteractionView.hpp"
 #include "client/TargetView.hpp"
@@ -2106,10 +2107,21 @@ void EndAttempt(const GameOrigin& origin, const EntryCarried& entry, const Multi
     request.next = EndResume(origin.savePath, entry.request, deaths.count, origin.resume->atStart, origin.afterStart, std::move(why));
 }
 
-// pvp.evacuate: the game ends here. Single player, on a stage that takes the carried items: the game is settled into
-// the save in one write (save-loadout declaration 6.2, 6.7): one more game and the deaths the Solo World counted, the
-// carried list what the player has now, and the refused entries stashed when that was not written yet; back to the menu
-// with what was written (or why not). On a stage that takes nothing: back to the menu, nothing written. Multiplayer,
+// The single player's game ends (`what`: how, in the player's words). On a stage that takes the carried items, it is
+// settled into the save in one write (save-loadout declaration 6.2, 6.7): one more game and the deaths the Solo World
+// counted, the carried list what the player has now, and the refused entries stashed when that was not written yet. On
+// a stage that takes nothing, nothing is written. What the player is told: what was written (or why not).
+std::string EndSoloGame(const GameOrigin& origin, const SoloEntry& entry, const ClientView& sim, const std::string& what) {
+    // A game that took nothing from the save writes nothing into it.
+    if (!origin.takesCarried) return what + "（死亡 " + std::to_string(sim.deaths) + " 回）。記録しません";
+    const auto settled = RewriteSave(origin.savePath, [&](PlayerSave& save) {
+        if (!entry.stashed) StashRefused(save, entry.entered, sim.refused);
+        SettleSoloGame(save, sim.carried, sim.deaths);
+    });
+    return settled ? what + "（死亡 " + std::to_string(sim.deaths) + " 回）。記録しました" : what + "。記録できません: " + SaveText(settled.error());
+}
+
+// pvp.evacuate: the game ends here. Single player: EndSoloGame, back to the menu. Multiplayer,
 // once seated at the Match (the game's entry in the save; on a stage that takes nothing, once connected): the menu's
 // leave, confirmed on the Leaving page (LeaveByMenu); before, back to the lobby at once (the Sim World of the lobby has
 // no target: the connection closes; WriteDeathsOnLeave writes the game's deaths).
@@ -2138,19 +2150,17 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
             request->next = ScreenChange{.screen = Screen::Lobby, .status = "撤退しました"};
             continue;
         }
-        // A game that took nothing from the save writes nothing into it.
-        if (!origin->takesCarried) {
-            request->next = ScreenChange{.screen = Screen::Menu, .status = "撤退しました（死亡 " + std::to_string(sim->deaths) + " 回）。記録しません"};
-            continue;
-        }
-        const auto settled = RewriteSave(origin->savePath, [&](PlayerSave& save) {
-            if (!entry->stashed) StashRefused(save, entry->entered, sim->refused);
-            SettleSoloGame(save, sim->carried, sim->deaths);
-        });
-        const std::string status = settled ? "撤退しました（死亡 " + std::to_string(sim->deaths) + " 回）。記録しました"
-                                           : "撤退しました。記録できません: " + SaveText(settled.error());
-        request->next = ScreenChange{.screen = Screen::Menu, .status = status};
+        request->next = ScreenChange{.screen = Screen::Menu, .status = EndSoloGame(*origin, *entry, *sim, "撤退しました")};
     }
+    return {};
+}
+
+// The single player's leg has ended (every player there set off at a deploy gate; safehouse-phase1 declaration S1-J6):
+// the game ends (EndSoloGame) and the player is back in the room it came from. The first phase plays one leg: the next
+// leg is the second phase's (E2).
+K::SystemResult EndSoloLeg(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry, K::ResMut<ScreenRequest> request) {
+    if (origin->screen != Screen::SoloGame || !sim->legEnded || request.Read().next) return {};
+    request->next = ScreenChange{.screen = Screen::SoloRoom, .status = EndSoloGame(*origin, *entry, *sim, "出発しました"), .expedition = origin->expedition};
     return {};
 }
 
@@ -2533,6 +2543,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     snapshot.doors = DoorsOf(world);
     snapshot.targets = TargetsOf(world);
     snapshot.ground = GroundItemsOf(world);
+    snapshot.fixtures = FixturesOf(world);
     snapshot.focus = FocusOf(world);
     if (const auto* rules = world.Resource<PW::GameRules>()) {
         snapshot.arenaId = rules->arena.id;
@@ -2562,6 +2573,8 @@ WorldSnapshot SnapshotOf(K::World& world) {
     }
     if (const auto* map = Find<PW::MapLoad>(world)) view.mapLoad = *map;
     if (const auto* deaths = Find<PW::LocalDeaths>(world)) view.deaths = deaths->count;
+    // Only an authority's is ever reached (a Client's Sim World does not count departures: the Match settles it).
+    if (const auto* leg = Find<PW::LegEnd>(world)) view.legEnded = leg->reached;
     if (view.ownPlayer != 0) view.carried = PW::CarriedOf(world, view.ownPlayer);
     // The entries of this user's list the World's entry refused (the World keeps every user's).
     const auto* entry = Find<PW::CarriedAtEntry>(world);
@@ -2653,6 +2666,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyDoors(world, *snapshot, sound != nullptr ? sound->cues : heard);
     ApplyTargets(world, *snapshot);
     ApplyGroundItems(world, *snapshot);
+    ApplyFixtures(world, *snapshot);
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
         snapshot->arenaId == rules->arena.id && rules->wallsDigest != snapshot->wallsDigest) {
@@ -2854,6 +2868,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<ClientHud>({.name = "object_fps_pvp.ClientHud"});
     RegisterDoorViewTypes(setup);
     RegisterGroundViewTypes(setup);
+    RegisterFixtureViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
     r.Resource<OwnHits>({.name = "object_fps_pvp.OwnHits"});
@@ -2923,7 +2938,8 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&AddViewmodel>(InUpdate("object_fps_pvp.AddViewmodel", {"object_fps_pvp.PoseViewmodel", "object_fps_pvp.RequestAssets"}));
     BuildDoorView(setup);
     BuildGroundView(setup);
-    r.AddSystem<&ShowHud>(InUpdate("object_fps_pvp.ShowHud", {kPromptDoors, kPromptPickups}));
+    BuildFixtureView(setup);
+    r.AddSystem<&ShowHud>(InUpdate("object_fps_pvp.ShowHud", {kPromptDoors, kPromptPickups, kPromptDeploy}));
     r.AddSystem<&GatherOccluders>(InUpdate("object_fps_pvp.GatherOccluders", {"object_fps_pvp.ShowDoors"}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {"object_fps_pvp.GatherOccluders"}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
@@ -2971,6 +2987,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", SM::InState<GamePage, GamePage::Paused>()));
     r.AddSystem<&StashRefusedEntries>(InUpdate("object_fps_pvp.StashRefusedEntries"));
     r.AddSystem<&Evacuate>(InUpdate("object_fps_pvp.Evacuate", {"object_fps_pvp.StashRefusedEntries"}));
+    r.AddSystem<&EndSoloLeg>(InUpdate("object_fps_pvp.EndSoloLeg", {"object_fps_pvp.Evacuate"}));
     r.Resource<EntryCarried>({.name = "object_fps_pvp.EntryCarried"});
     r.Resource<HandInState>({.name = "object_fps_pvp.HandInState"});
     r.Resource<MultiDeaths>({.name = "object_fps_pvp.MultiDeaths"});

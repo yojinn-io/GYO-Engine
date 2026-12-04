@@ -2,6 +2,7 @@
   "version": 1,
   "stages": [
     "training.json",
-    "field.json"
+    "field.json",
+    "safehouse.json"
   ]
 }

@@ -3,6 +3,7 @@
   "id": "field",
   "rules": {
     "death": "rules/death_rules.json",
+    "harm": "rules/harm_players.json",
     "entry": "rules/entry_carried.json"
   }
 }

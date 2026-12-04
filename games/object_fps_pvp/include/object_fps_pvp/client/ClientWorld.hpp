@@ -68,6 +68,9 @@
 //                                   player's items when the mode writes the result back) into the save and goes to the
 //                                   menu; multiplayer, once the entry is in the save, asks the leave's confirmation
 //                                   (GamePage::Leaving), before it goes back to the lobby (the connection closes)
+//                    EndSoloLeg     single player: the Solo World's leg ended (its LegEnd: every player set off at a
+//                                   deploy gate) settles the game as Evacuate does and goes back to the room, on the
+//                                   same expedition (safehouse-phase1 declaration S1-J6)
 //   Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7; the game's entry, EntryCarried, from its ScreenChange)
 //   and its leaving (disconnect-keep-seat declaration 4.7, 4.11):
 //                    LeaveByMenu    the confirmed leave: the save first (the entry cleared, the leaving counted), then
@@ -319,6 +322,7 @@ struct ClientView final {
     world::ContentMismatch mismatch;                // what differs from the Match's (kind None: nothing)
     world::MapLoad mapLoad;                         // how far the Sim (or Solo) World has come with its map
     std::uint64_t deaths = 0;                       // a Local World's: its player's deaths so far (world::LocalDeaths)
+    bool legEnded = false;                          // a Local World's: the leg has ended (world::LegEnd)
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
     std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
     std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)
