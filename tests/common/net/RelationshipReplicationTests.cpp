@@ -112,6 +112,8 @@ struct Options {
     // K3: the client simulates and rolls back; rollItem: TestItemIn and its target side roll back.
     bool k3 = false;
     bool rollItem = false;
+    // The server's spawn bytes per tick and Peer (I4-net N2; 0: no limit).
+    std::uint32_t spawnBytes = 0;
 };
 
 // The script: what the server does at each tick, and what user 1's Peer sees (nullopt: no PeerVisibility).
@@ -194,6 +196,7 @@ void Register(O::WorldSetup& s, const Options& options) {
         R::RollbackEntry(s).StepSchedule();
     }
     N::NetEntry net(s);
+    net.SpawnBytesPerTick(options.spawnBytes);
     net.Replicate<Position>("Position", PositionCodec());
     net.Replicate<TestItemIn>("TestItemIn", ItemCodec(), options.item);
     net.Replicate<K::ChildOf>("ChildOf", ChildCodec(), options.child);
@@ -778,6 +781,293 @@ TEST_CASE("relationship: a followed relationship the Peer is not shown (private)
     CHECK_MESSAGE(!itemEver, "[nr-follow-private-source] the item, not seen, its relationship not shown, is never sent");
 }
 
+// I4-net N1 (i4-net declaration 4, 8.1): the author hides an entity that follows its holder, in both modes. Hidden
+// keeps it and what follows it away; shown still does not make it come before its holder (Q-A1 (i)).
+namespace {
+
+// A PeerVisibility that sees every entity of the World (whitelist: each one shown; everything: none listed) except
+// the hidden ones.
+N::PeerVisibility Hiding(std::initializer_list<K::EntityId> hidden, const bool everything, K::ExclusiveWorld<>& world) {
+    N::PeerVisibility visibility;
+    visibility.everything = everything;
+    if (!everything) {
+        for (const K::EntityId id : world.Entities()) visibility.Show(id);
+    }
+    for (const K::EntityId id : hidden) visibility.Hide(id);
+    return visibility;
+}
+
+} // namespace
+
+TEST_CASE("relationship: a follower the author hides is not sent, shown again it comes back [nr-hide-follower]") {
+    for (const bool everything : {false, true}) {
+        Reset();
+        Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kHolder);
+                Spawn(world, kItem);
+                Put(world, kItem, kHolder);
+            }
+        };
+        // Hidden in [20, 40); from 40 hidden and then shown in the same build (the later call wins). Observed while the
+        // server's tick is in [25, 40): the structure of 20 has reached the client by then.
+        Current().sight = [everything](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            if (tick < 20) return Hiding({}, everything, world);
+            N::PeerVisibility visibility = Hiding({kItem}, everything, world);
+            if (tick >= 40) visibility.Show(kItem);
+            return visibility;
+        };
+        Rig rig(Options{.item = FollowOnly()});
+        rig.RunTo(19);
+        REQUIRE(rig.Client().Alive(kItem));
+        bool itemWhileHidden = false, holderAlways = true;
+        int framesHidden = 0;
+        rig.RunTo(70, [&] {
+            if (rig.ServerTick() >= 25 && rig.ServerTick() < 40) {
+                ++framesHidden;
+                itemWhileHidden |= rig.Client().Alive(kItem);
+                holderAlways &= rig.Client().Alive(kHolder);
+            }
+        });
+        INFO("everything " << everything);
+        CHECK_MESSAGE(framesHidden > 10, "frames observed while the item is hidden: " << framesHidden);
+        CHECK_MESSAGE(!itemWhileHidden, "[nr-hide-follower] the hidden follower is not at the client");
+        CHECK_MESSAGE(holderAlways, "[nr-hide-follower] its holder stays");
+        CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kHolder, 0}),
+                      "[nr-hide-follower] shown again: back under the same id, in its holder");
+        CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+    }
+}
+
+TEST_CASE("relationship: hiding a follower takes what follows it too; hiding the inner one keeps the outer [nr-hide-nested] [nr-hide-inner]") {
+    for (const bool inner : {false, true}) {
+        Reset();
+        // The ammo in the box, the box in the holder.
+        Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick == 5) {
+                Spawn(world, kHolder);
+                Spawn(world, kBox);
+                Spawn(world, kAmmo);
+                Put(world, kBox, kHolder);
+                Put(world, kAmmo, kBox);
+            }
+        };
+        Current().sight = [inner](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            if (tick < 20 || tick >= 40) return Hiding({}, true, world);
+            return Hiding({inner ? kAmmo : kBox}, true, world);
+        };
+        Rig rig(Options{.item = FollowOnly()});
+        bool boxWhileHidden = false, ammoWhileHidden = false, holderAlways = true, boxAlways = true;
+        int framesHidden = 0;
+        rig.RunTo(70, [&] {
+            if (rig.ServerTick() >= 25 && rig.ServerTick() < 40) {
+                ++framesHidden;
+                boxWhileHidden |= rig.Client().Alive(kBox);
+                ammoWhileHidden |= rig.Client().Alive(kAmmo);
+                holderAlways &= rig.Client().Alive(kHolder);
+                boxAlways &= rig.Client().Alive(kBox);
+            }
+        });
+        CHECK_MESSAGE(framesHidden > 10, "frames observed while hidden: " << framesHidden);
+        CHECK(holderAlways);
+        if (inner) {
+            CHECK_MESSAGE(!ammoWhileHidden, "[nr-hide-inner] the hidden ammo is not at the client");
+            CHECK_MESSAGE(boxAlways, "[nr-hide-inner] the box it is in stays");
+        } else {
+            CHECK_MESSAGE(!boxWhileHidden, "[nr-hide-nested] the hidden box is not at the client");
+            CHECK_MESSAGE(!ammoWhileHidden, "[nr-hide-nested] the ammo in it is not either");
+        }
+        CHECK_MESSAGE((ItemOf(rig.Client(), kAmmo) == TestItemIn{kBox, 0}), "back together: the ammo in the box");
+        CHECK((ItemOf(rig.Client(), kBox) == TestItemIn{kHolder, 0}));
+        CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+    }
+}
+
+TEST_CASE("relationship: a shown follower whose holder is hidden is not sent [nr-hide-show-holder-hidden]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kHolder);
+            Spawn(world, kItem);
+            Put(world, kItem, kHolder);
+        }
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        N::PeerVisibility visibility = Hiding(tick >= 20 ? std::initializer_list<K::EntityId>{kHolder} : std::initializer_list<K::EntityId>{}, true, world);
+        visibility.Show(kItem);
+        return visibility;
+    };
+    Rig rig(Options{.item = FollowOnly()});
+    rig.RunTo(19);
+    REQUIRE(rig.Client().Alive(kItem));
+    bool itemLater = false;
+    rig.RunTo(50, [&] {
+        if (rig.ServerTick() >= 25) itemLater |= rig.Client().Alive(kItem);
+    });
+    CHECK_MESSAGE(!rig.Client().Alive(kHolder), "the hidden holder is not at the client");
+    CHECK_MESSAGE(!itemLater, "[nr-hide-show-holder-hidden] shown, its holder hidden: the item is not sent (Q-A1 (i))");
+}
+
+TEST_CASE("relationship: a source that is not a follower, pointing at a hidden follower, is withheld [nr-hide-withholds]") {
+    Reset();
+    // The item follows the holder; A sits in the item (TestSeat, not followed, withheld whole when its target is
+    // not there).
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kHolder);
+            Spawn(world, kItem);
+            Spawn(world, kA);
+            Put(world, kItem, kHolder);
+            (void)world.Insert(kA, TestSeat{kItem});
+        }
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        if (tick < 20 || tick >= 40) return Hiding({}, true, world);
+        return Hiding({kItem}, true, world);
+    };
+    Rig rig(Options{.item = FollowOnly()});
+    rig.RunTo(19);
+    REQUIRE(rig.Client().Alive(kA));
+    bool aWhileHidden = false;
+    rig.RunTo(35, [&] {
+        if (rig.ServerTick() >= 25) aWhileHidden |= rig.Client().Alive(kA);
+    });
+    CHECK_MESSAGE(!aWhileHidden, "[nr-hide-withholds] A, its target hidden, is withheld whole");
+    REQUIRE(rig.Ledger() != nullptr);
+    CHECK_MESSAGE(rig.Ledger()->relationshipsWithheld == 1, "[nr-hide-withholds] counted once: " << rig.Ledger()->relationshipsWithheld);
+    rig.RunTo(70);
+    CHECK_MESSAGE(rig.Client().Alive(kA), "the item shown again: A back");
+    CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
+TEST_CASE("relationship: a Placed follower the author hides is hidden, not stripped [nr-hide-placed]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kHolder);
+            Put(world, kDoor, kHolder);
+        }
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        if (tick < 20) return Hiding({}, true, world);
+        return Hiding({kDoor}, true, world);
+    };
+    Rig rig(Options{.item = Follow()});
+    for (K::World* world : {&rig.Server(), &rig.Client()}) {
+        world->Insert(kDoor, N::Placed{});
+        world->Insert(kDoor, Position{7, 7});
+    }
+    rig.RunTo(50);
+    CHECK_MESSAGE(rig.Replica().hides >= 1, "[nr-hide-placed] the door is hidden at the client: " << rig.Replica().hides);
+    CHECK_MESSAGE(rig.Client().Alive(kDoor), "[nr-hide-placed] the door stays at the client");
+    CHECK_MESSAGE(rig.Client().Get<N::NotReceiving>(kDoor) != nullptr, "[nr-hide-placed] it carries NotReceiving");
+    CHECK_MESSAGE(rig.Client().Alive(kHolder), "its holder stays");
+}
+
+TEST_CASE("relationship: an entity on a cycle of followed relationships the author hides is not sent [nr-hide-cycle]") {
+    Reset();
+    constexpr K::EntityId kX = 300'300;
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kA);
+            Spawn(world, kB);
+            Spawn(world, kX);
+            Put(world, kA, kB);
+            Put(world, kB, kA);
+            Put(world, kX, kA);
+        }
+    };
+    Current().sight = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        if (tick < 20) return Hiding({}, true, world);
+        return Hiding({kA}, true, world);
+    };
+    Rig rig(Options{.item = FollowOnly()});
+    rig.RunTo(19);
+    REQUIRE(rig.Client().Alive(kA));
+    rig.RunTo(50);
+    CHECK_MESSAGE(!rig.Client().Alive(kA), "[nr-hide-cycle] A on the cycle, hidden: not sent");
+    CHECK_MESSAGE(rig.Client().Alive(kB), "[nr-hide-cycle] B on the cycle: its own visibility, seen");
+    CHECK_MESSAGE(rig.Client().Alive(kX), "[nr-hide-cycle] X following the cycle: its own visibility, seen");
+}
+
+namespace {
+
+// What the server sends over a run (bytes counted per datagram, each replication message's bytes from its head): a
+// run with no Hide must send exactly what the program before N1 sent.
+struct Sent {
+    std::uint64_t hash = 14695981039346656037ULL;
+    std::uint64_t bytes = 0;
+    void Fold(const std::byte value) {
+        hash ^= std::to_integer<std::uint8_t>(value);
+        hash *= 1099511628211ULL;
+    }
+    void Fold(const std::uint32_t value) {
+        for (int i = 0; i < 4; ++i) Fold(static_cast<std::byte>((value >> (8 * i)) & 0xFFu));
+    }
+};
+
+// Taken from the program before N1 (the branch at bbde6236, gyo2 00ea7671, with this test added) on macOS x64. The
+// bytes counted do not depend on the client's random seed: the datagram sizes, and each message from its head.
+constexpr std::uint64_t kSentBefore[3] = {16155866447308088098ULL, 2074634223832065278ULL, 2074634223832065278ULL};
+
+Sent RunWithoutHide(const int way, const std::uint32_t spawnBytes = 0) {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kHolder);
+            Spawn(world, kItem, 1);
+            Spawn(world, kBox, 2);
+            Spawn(world, kAmmo, 3);
+            Spawn(world, kA, 4);
+            Put(world, kItem, kHolder);
+            Put(world, kBox, kHolder, 1);
+            Put(world, kAmmo, kBox);
+            Put(world, kDoor, kHolder, 2);
+        }
+        if (tick == 30) Put(world, kItem, kA);
+        if (tick == 45) (void)world.Remove<TestItemIn>(kBox);
+    };
+    // way 0: a whitelist (A not shown over [20, 50)); way 1: everything; way 2: no PeerVisibility.
+    Current().sight = [way](K::ExclusiveWorld<>& world, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        if (way == 2) return std::nullopt;
+        if (way == 1) return N::PeerVisibility{};
+        return Showing(tick >= 20 && tick < 50 ? std::initializer_list<K::EntityId>{kA} : std::initializer_list<K::EntityId>{}, world);
+    };
+    Rig rig(Options{.item = Follow(), .spawnBytes = spawnBytes});
+    for (K::World* world : {&rig.Server(), &rig.Client()}) {
+        world->Insert(kDoor, N::Placed{});
+        world->Insert(kDoor, Position{7, 7});
+    }
+    Sent sent;
+    std::uint32_t lastTick = 0;
+    rig.tap->edit = [&](std::vector<std::byte>& datagram) {
+        sent.bytes += datagram.size();
+        sent.Fold(static_cast<std::uint32_t>(datagram.size()));
+        for (std::uint32_t tick = lastTick; tick <= lastTick + 2; ++tick) {
+            std::size_t at = FindMessage(datagram, 1, tick);
+            if (at == std::string::npos) at = FindMessage(datagram, 5, tick);
+            if (at == std::string::npos) continue;
+            for (std::size_t i = at; i < datagram.size(); ++i) sent.Fold(datagram[i]);
+            break;
+        }
+        return true;
+    };
+    rig.RunTo(80, [&] { lastTick = static_cast<std::uint32_t>(rig.ServerTick()); });
+    rig.tap->edit = {};
+    Reset();
+    return sent;
+}
+
+} // namespace
+
+TEST_CASE("relationship: without Hide every Peer is sent what it was sent before N1 [nr-hide-none-same]") {
+    for (int way = 0; way < 3; ++way) {
+        const Sent sent = RunWithoutHide(way);
+        MESSAGE("way " << way << ": " << sent.bytes << " bytes, hash " << sent.hash);
+        CHECK_MESSAGE(sent.hash == kSentBefore[way], "[nr-hide-none-same] way " << way << ": the same bytes as before N1");
+    }
+}
+
 TEST_CASE("relationship: a hidden Placed child stays when its parent leaves the Peer's sight [nr-placed-hidden-child]") {
     // way 0: the door and its parent hidden in the same tick; way 1: the door hidden first, its parent later.
     for (int way = 0; way < 2; ++way) {
@@ -1177,11 +1467,29 @@ struct Conservation {
     std::uint64_t pairsNeverAtServer = 0;
     std::uint64_t endMismatch = 0;
     std::uint64_t rejected = 0;
+    // Frames where an item the author hid is at the client (I4-net N1), and the frames that checked one: K1, hidden at
+    // the newest structure applied; K3, hidden over the 30 ticks up to it (an exit takes effect only in the rollback at
+    // a confirmed point after it, net page 13).
+    std::uint64_t hiddenAtClient = 0;
+    std::uint64_t hiddenChecked = 0;
+    // The new entities the spawn budget deferred (I4-net N2: the budget did bind).
+    std::uint64_t spawnsDeferred = 0;
     // The first mismatch at the end, in words.
     std::string detail;
 };
 
-Conservation RunConservation(const std::uint64_t seed, const bool follow, const bool k3) {
+// One conservation run. hideItems: the author also hides and shows items at random (I4-net N1, 8.1; the other runs
+// draw as before); spawnBytes: the server's spawn budget (I4-net N2).
+struct ConservationRun {
+    std::uint64_t seed = 0;
+    bool follow = false;
+    bool k3 = false;
+    bool hideItems = false;
+    std::uint32_t spawnBytes = 0;
+};
+
+Conservation RunConservation(const ConservationRun& run) {
+    const auto [seed, follow, k3, hideItems, spawnBytes] = run;
     Reset();
     constexpr std::uint64_t kQuietFrom = 300;
     std::mt19937_64 random(seed);
@@ -1191,7 +1499,8 @@ Conservation RunConservation(const std::uint64_t seed, const bool follow, const 
     K::EntityId nextHolder = 310'100;
     std::map<std::uint64_t, std::map<K::EntityId, K::EntityId>> history;  // server tick -> item -> holder (0: none)
     std::set<std::pair<K::EntityId, K::EntityId>> everAtServer;
-    std::set<K::EntityId> hiddenHolders;
+    std::set<K::EntityId> hiddenHolders, hiddenItems;
+    std::map<std::uint64_t, std::set<K::EntityId>> hiddenItemsAt;  // server tick -> the items hidden at it
     Current().script = [&](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
         if (tick == 3) {
             for (const K::EntityId holder : holders) Spawn(world, holder);
@@ -1229,6 +1538,10 @@ Conservation RunConservation(const std::uint64_t seed, const bool follow, const 
                     break;
                 }
                 }
+                if (hideItems && random() % 3 == 0) {
+                    const K::EntityId toggled = pick(items);
+                    if (!hiddenItems.erase(toggled)) hiddenItems.insert(toggled);
+                }
             }
         }
         auto& now = history[tick];
@@ -1245,18 +1558,38 @@ Conservation RunConservation(const std::uint64_t seed, const bool follow, const 
         for (const K::EntityId id : world.Entities()) {
             if (hiddenHolders.count(id) == 0) visibility.Show(id);
         }
-        if (tick >= kQuietFrom) hiddenHolders.clear();
+        for (const K::EntityId item : hiddenItems) visibility.Hide(item);
+        hiddenItemsAt[tick] = hiddenItems;
+        if (tick >= kQuietFrom) {
+            hiddenHolders.clear();
+            hiddenItems.clear();
+        }
         return visibility;
     };
     N::MemoryLinkSettings lossy;
     lossy.seed = seed;
     lossy.aToB = N::MemoryLinkImpairment{.lossPer10000 = 1500, .duplicatePer10000 = 300, .delayPer10000 = 1500, .maxDelaySteps = 3};
     lossy.bToA = lossy.aToB;
-    Rig rig(Options{.item = follow ? Follow() : N::ReplicateOptions{}, .k3 = k3}, lossy);
+    Rig rig(Options{.item = follow ? Follow() : N::ReplicateOptions{}, .k3 = k3, .spawnBytes = spawnBytes}, lossy);
     Conservation result;
+    const std::uint64_t hiddenOver = k3 ? 30 : 0;
+    const auto hiddenThrough = [&](const K::EntityId item, const std::uint64_t until) {
+        if (until < hiddenOver) return false;
+        for (std::uint64_t tick = until - hiddenOver; tick <= until; ++tick) {
+            const auto at = hiddenItemsAt.find(tick);
+            if (at == hiddenItemsAt.end() || at->second.count(item) == 0) return false;
+        }
+        return true;
+    };
     const auto check = [&] {
         K::World& client = rig.Client();
         const std::uint64_t applied = rig.Replica().appliedStructureTick.value_or(0);
+        for (const K::EntityId item : items) {
+            if (!hideItems) break;
+            if (!hiddenThrough(item, applied)) continue;
+            ++result.hiddenChecked;
+            if (client.Alive(item)) ++result.hiddenAtClient;
+        }
         for (const K::EntityId item : items) {
             if (!client.Alive(item)) continue;
             const TestItemIn* in = client.Get<TestItemIn>(item);
@@ -1288,6 +1621,7 @@ Conservation RunConservation(const std::uint64_t seed, const bool follow, const 
         }
     }
     result.rejected = rig.Dropped(N::ReplicaDrop::RelationshipRejected);
+    if (const N::PeerLedger* ledger = rig.Ledger()) result.spawnsDeferred = ledger->spawnsDeferred;
     Reset();
     return result;
 }
@@ -1297,7 +1631,7 @@ Conservation RunConservation(const std::uint64_t seed, const bool follow, const 
 TEST_CASE("relationship: items are never in two places nor where the server never had them, K1 [nr-conservation]") {
     for (const std::uint64_t seed : {11u, 23u, 47u}) {
         for (const bool follow : {false, true}) {
-            const Conservation result = RunConservation(seed, follow, false);
+            const Conservation result = RunConservation({.seed = seed, .follow = follow});
             INFO("seed " << seed << " follow " << follow);
             CHECK_MESSAGE(result.pairsNeverAtServer == 0, "[nr-conservation] an (item, holder) the server never had: " << result.pairsNeverAtServer);
             CHECK_MESSAGE(result.notAServerState == 0, "[nr-conservation] an item where the server had it at no applied tick: " << result.notAServerState);
@@ -1305,11 +1639,19 @@ TEST_CASE("relationship: items are never in two places nor where the server neve
             CHECK_MESSAGE(result.rejected == 0, "[nr-conservation] none rejected");
         }
     }
+    // The author hides and shows followed items at random (I4-net N1).
+    const Conservation result = RunConservation({.seed = 31u, .follow = true, .hideItems = true});
+    CHECK_MESSAGE(result.pairsNeverAtServer == 0, "[nr-conservation] hidden items: an (item, holder) the server never had: " << result.pairsNeverAtServer);
+    CHECK_MESSAGE(result.notAServerState == 0, "[nr-conservation] hidden items: an item where the server had it at no applied tick: " << result.notAServerState);
+    CHECK_MESSAGE(result.endMismatch == 0, "[nr-conservation] hidden items: at the end, a seen item's relationship is the server's: " << result.endMismatch);
+    CHECK_MESSAGE(result.rejected == 0, "[nr-conservation] hidden items: none rejected");
+    CHECK_MESSAGE(result.hiddenChecked > 100, "hidden items: frames that checked a hidden item: " << result.hiddenChecked);
+    CHECK_MESSAGE(result.hiddenAtClient == 0, "[nr-conservation] hidden items: a hidden item at the client: " << result.hiddenAtClient);
 }
 
 TEST_CASE("relationship: items are never in two places nor where the server never had them, K3 [nr-conservation]") {
     for (const std::uint64_t seed : {11u, 23u, 47u}) {
-        const Conservation result = RunConservation(seed, seed == 23u, true);
+        const Conservation result = RunConservation({.seed = seed, .follow = seed == 23u, .k3 = true});
         INFO("seed " << seed);
         CHECK_MESSAGE(result.pairsNeverAtServer == 0, "[nr-conservation] K3: an (item, holder) the server never had: " << result.pairsNeverAtServer);
         CHECK_MESSAGE(result.notAServerState == 0, "[nr-conservation] K3: an item where the server had it at no applied tick: " << result.notAServerState);
@@ -1317,6 +1659,15 @@ TEST_CASE("relationship: items are never in two places nor where the server neve
                                                                                                                               << " (" << result.detail << ")");
         CHECK_MESSAGE(result.rejected == 0, "[nr-conservation] K3: none rejected");
     }
+    // The author hides and shows followed items at random (I4-net N1).
+    const Conservation result = RunConservation({.seed = 31u, .follow = true, .k3 = true, .hideItems = true});
+    CHECK_MESSAGE(result.pairsNeverAtServer == 0, "[nr-conservation] K3 hidden items: an (item, holder) the server never had: " << result.pairsNeverAtServer);
+    CHECK_MESSAGE(result.notAServerState == 0, "[nr-conservation] K3 hidden items: an item where the server had it at no applied tick: " << result.notAServerState);
+    CHECK_MESSAGE(result.endMismatch == 0, "[nr-conservation] K3 hidden items: at the end, a seen item's relationship is the server's: " << result.endMismatch
+                                                                                                                                       << " (" << result.detail << ")");
+    CHECK_MESSAGE(result.rejected == 0, "[nr-conservation] K3 hidden items: none rejected");
+    CHECK_MESSAGE(result.hiddenChecked > 50, "K3 hidden items: frames that checked a hidden item: " << result.hiddenChecked);
+    CHECK_MESSAGE(result.hiddenAtClient == 0, "[nr-conservation] K3 hidden items: a hidden item at the client: " << result.hiddenAtClient);
 }
 
 TEST_CASE("relationship: K3, an item picked up by a holder coming in waits for it, its other values do not [nr-k3-direct-waits] [nr-k3-holder-survives-rollback]") {
@@ -1461,4 +1812,357 @@ TEST_CASE("relationship: K3, a relationship the author rolls back goes through t
                   "[nr-k3-rolled-back] its holder gone: the item stays, without a relationship");
     CHECK_MESSAGE(rig.Replica().relationshipsWaiting == 0, "[nr-k3-rolled-back] a rolled-back relationship does not wait");
     CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+}
+
+// I4-net N2 (i4-net declaration 5, 8.2; group net.spawn_budget): the bytes per tick and Peer of the entities the server
+// starts sending. A spawn of an entity with Position alone is 25 bytes (id 8, op 1, removed 1, count 1, Position 14);
+// with a TestItemIn as well, 43.
+namespace {
+
+constexpr std::uint32_t kPlainSpawn = 25;
+constexpr std::uint32_t kItemSpawn = 43;
+constexpr K::EntityId kMany = 400'000;
+
+// How many of the ids [first, first + count) the World has.
+int AliveIn(K::World& world, const K::EntityId first, const int count) {
+    int alive = 0;
+    for (int i = 0; i < count; ++i) alive += world.Alive(first + static_cast<K::EntityId>(i)) ? 1 : 0;
+    return alive;
+}
+
+} // namespace
+
+TEST_CASE("spawn_budget: over the budget the new entities arrive a budget a tick, all of them [ns-cap]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick != 5) return;
+        for (int i = 0; i < 100; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+    };
+    Rig rig(Options{.spawnBytes = 10 * kPlainSpawn});
+    rig.RunTo(4);
+    int before = 0, most = 0, frames = 0;
+    bool more = false;
+    rig.RunTo(40, [&] {
+        const int now = AliveIn(rig.Client(), kMany, 100);
+        most = std::max(most, now - before);
+        more |= now > AliveIn(rig.Server(), kMany, 100);
+        if (now < 100) ++frames;
+        before = now;
+    });
+    MESSAGE("ns-cap: at most " << most << " new entities a frame; " << frames << " frames until all 100");
+    CHECK_MESSAGE(most <= 10, "[ns-cap] a tick's spawns fit the budget: " << most);
+    CHECK_MESSAGE(AliveIn(rig.Client(), kMany, 100) == 100, "[ns-cap] all of them arrive");
+    CHECK_MESSAGE(frames <= 5 + 11 + 3, "[ns-cap] within the ticks the budget allows: " << frames);
+    CHECK_MESSAGE(!more, "[ns-cap] the client has none the server does not");
+    REQUIRE(rig.Ledger() != nullptr);
+    CHECK_MESSAGE(rig.Ledger()->spawnsDeferred > 0, "[ns-cap] counted: " << rig.Ledger()->spawnsDeferred);
+    CHECK_MESSAGE(rig.Ledger()->spawnWaiting.empty(), "nothing waits at the end");
+}
+
+TEST_CASE("spawn_budget: a budget smaller than one entity still spawns one a tick [ns-first-always]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick != 5) return;
+        for (int i = 0; i < 6; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+    };
+    Rig rig(Options{.spawnBytes = 1});
+    int before = 0, most = 0;
+    rig.RunTo(30, [&] {
+        const int now = AliveIn(rig.Client(), kMany, 6);
+        most = std::max(most, now - before);
+        before = now;
+    });
+    CHECK_MESSAGE(most == 1, "[ns-first-always] one a tick: " << most);
+    CHECK_MESSAGE(AliveIn(rig.Client(), kMany, 6) == 6, "[ns-first-always] all of them arrive");
+}
+
+TEST_CASE("spawn_budget: a heavier new entity goes first, a lighter one still goes [ns-priority]") {
+    Reset();
+    // Ten light ones (weight 1) at 5; from 5 to 59, two heavy ones (weight 5) every tick, the budget two a tick.
+    constexpr K::EntityId kHeavy = 410'000;
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            for (int i = 0; i < 10; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+        }
+        if (tick >= 5 && tick < 60) {
+            for (int i = 0; i < 2; ++i) {
+                const K::EntityId id = kHeavy + static_cast<K::EntityId>(tick * 2 + static_cast<std::uint64_t>(i));
+                Spawn(world, id);
+                (void)world.Insert(id, N::NetPriority{5});
+            }
+        }
+    };
+    Rig rig(Options{.spawnBytes = 2 * kPlainSpawn});
+    std::uint64_t lightAllAt = 0, firstHeavyAt = 0, firstLightAt = 0;
+    rig.RunTo(80, [&] {
+        const std::uint64_t tick = rig.ServerTick();
+        if (firstLightAt == 0 && AliveIn(rig.Client(), kMany, 10) > 0) firstLightAt = tick;
+        if (firstHeavyAt == 0 && AliveIn(rig.Client(), kHeavy + 10, 2) > 0) firstHeavyAt = tick;
+        if (lightAllAt == 0 && AliveIn(rig.Client(), kMany, 10) == 10) lightAllAt = tick;
+    });
+    MESSAGE("ns-priority: first heavy at " << firstHeavyAt << ", first light at " << firstLightAt << ", all light at " << lightAllAt);
+    CHECK_MESSAGE((firstHeavyAt != 0 && firstHeavyAt < firstLightAt), "[ns-priority] the heavier goes first");
+    CHECK_MESSAGE((lightAllAt != 0 && lightAllAt < 40), "[ns-priority] the lighter ones go too, while heavier ones keep coming: " << lightAllAt);
+}
+
+TEST_CASE("spawn_budget: a holder goes with the new entities in it, never after them [ns-holder-first]") {
+    for (const bool follow : {true, false}) {
+        Reset();
+        // The holder's id is above the items' (it would come last by id).
+        constexpr K::EntityId kLateHolder = 400'500;
+        Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick != 5) return;
+            Spawn(world, kLateHolder);
+            for (int i = 0; i < 20; ++i) {
+                Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+                Put(world, kMany + static_cast<K::EntityId>(i), kLateHolder, i);
+            }
+        };
+        Rig rig(Options{.item = follow ? FollowOnly() : N::ReplicateOptions{}, .spawnBytes = 3 * kItemSpawn});
+        bool itemWithoutHolder = false;
+        std::uint64_t allAt = 0;
+        rig.RunTo(60, [&] {
+            if (AliveIn(rig.Client(), kMany, 20) > 0 && !rig.Client().Alive(kLateHolder)) itemWithoutHolder = true;
+            if (allAt == 0 && AliveIn(rig.Client(), kMany, 20) == 20) allAt = rig.ServerTick();
+        });
+        INFO("follow " << follow);
+        CHECK_MESSAGE(!itemWithoutHolder, "[ns-holder-first] no frame has an item and not its holder");
+        CHECK_MESSAGE((allAt != 0 && allAt <= 5 + 8 + 3), "[ns-holder-first] the budget goes to what can be sent: all at " << allAt);
+        CHECK_MESSAGE((ItemOf(rig.Client(), kMany) == TestItemIn{kLateHolder, 0}), "in its holder");
+        REQUIRE(rig.Ledger() != nullptr);
+        CHECK_MESSAGE(rig.Ledger()->relationshipsWithheld == 0, "[ns-holder-first] nothing withheld for a holder that waits");
+        CHECK(rig.Dropped(N::ReplicaDrop::RelationshipRejected) == 0);
+    }
+}
+
+TEST_CASE("spawn_budget: a new entity an entity at the client moves into goes whatever the budget [ns-moved-into-new]") {
+    Reset();
+    // The item, in A, is at the client; at 20 thirty new entities and a new container C come, and the item moves in C.
+    constexpr K::EntityId kNewContainer = 400'900;
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            Spawn(world, kA);
+            Spawn(world, kItem);
+            Put(world, kItem, kA);
+        }
+        if (tick == 20) {
+            for (int i = 0; i < 30; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+            Spawn(world, kNewContainer);
+            Put(world, kItem, kNewContainer);
+        }
+    };
+    Rig rig(Options{.item = FollowOnly(), .spawnBytes = 3 * kPlainSpawn});
+    rig.RunTo(19);
+    REQUIRE((ItemOf(rig.Client(), kItem) == TestItemIn{kA, 0}));
+    const std::uint64_t removedBefore = rig.Hooks(rig.Client()).itemRemoved;
+    bool itemLost = false, containerLate = false;
+    rig.RunTo(40, [&] {
+        itemLost |= !rig.Client().Alive(kItem);
+        if (rig.Replica().appliedStructureTick.value_or(0) >= 20) containerLate |= !rig.Client().Alive(kNewContainer);
+    });
+    CHECK_MESSAGE(!containerLate, "[ns-moved-into-new] the container comes with the structure the item moves in");
+    CHECK_MESSAGE(!itemLost, "[ns-moved-into-new] the item is never removed at the client");
+    CHECK_MESSAGE((ItemOf(rig.Client(), kItem) == TestItemIn{kNewContainer, 0}), "[ns-moved-into-new] in the new container");
+    CHECK_MESSAGE(rig.Hooks(rig.Client()).itemRemoved - removedBefore <= 1, "[ns-moved-into-new] moved once, not removed and spawned again");
+    CHECK_MESSAGE(AliveIn(rig.Client(), kMany, 30) == 30, "the others arrive too");
+}
+
+TEST_CASE("spawn_budget: a budget that never binds sends what was sent before [ns-unlimited-same]") {
+    for (int way = 0; way < 3; ++way) {
+        const Sent sent = RunWithoutHide(way, 1'000'000);
+        CHECK_MESSAGE(sent.hash == kSentBefore[way], "[ns-unlimited-same] way " << way << ": the same bytes as without a budget");
+    }
+}
+
+TEST_CASE("spawn_budget: a client that asks for everything again gets it a budget a tick [ns-resync]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick != 5) return;
+        for (int i = 0; i < 40; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+    };
+    Rig rig(Options{.spawnBytes = 10 * kPlainSpawn});
+    rig.RunTo(30);
+    REQUIRE(AliveIn(rig.Client(), kMany, 40) == 40);
+    REQUIRE(static_cast<bool>(rig.client->ReplaceWorld("Net", {})));
+    int before = 0, most = 0;
+    rig.RunTo(70, [&] {
+        const int now = AliveIn(rig.Client(), kMany, 40);
+        most = std::max(most, now - before);
+        before = now;
+    });
+    CHECK_MESSAGE(most <= 10, "[ns-resync] sent again a budget a tick: " << most);
+    CHECK_MESSAGE(AliveIn(rig.Client(), kMany, 40) == 40, "[ns-resync] all of them again");
+}
+
+TEST_CASE("spawn_budget: a new entity removed or hidden while it waits never arrives and waits no more [ns-gone-while-waiting]") {
+    Reset();
+    // Thirty new entities, one a tick; the two with the highest ids (the last by id) go first out of the server's
+    // World and out of the Peer's sight.
+    constexpr K::EntityId kGone = kMany + 29, kHid = kMany + 28;
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) {
+            for (int i = 0; i < 30; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+        }
+        if (tick == 8) (void)world.Despawn(kGone);
+    };
+    Current().sight = [](K::ExclusiveWorld<>&, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        N::PeerVisibility visibility;
+        if (tick >= 8) visibility.Hide(kHid);
+        return visibility;
+    };
+    Rig rig(Options{.spawnBytes = 1});
+    bool ever = false;
+    rig.RunTo(7);
+    REQUIRE(rig.Ledger() != nullptr);
+    REQUIRE(rig.Ledger()->spawnWaiting.find(kGone) != rig.Ledger()->spawnWaiting.end());
+    rig.RunTo(60, [&] { ever |= rig.Client().Alive(kGone) || rig.Client().Alive(kHid); });
+    CHECK_MESSAGE(!ever, "[ns-gone-while-waiting] neither ever arrives");
+    CHECK_MESSAGE(AliveIn(rig.Client(), kMany, 28) == 28, "the others arrive");
+    CHECK_MESSAGE(rig.Ledger()->spawnWaiting.empty(), "[ns-gone-while-waiting] nothing waits at the end");
+    for (std::size_t reason = 0; reason < N::kReplicaDropCount; ++reason) {
+        CHECK_MESSAGE(rig.Replica().drops[reason] == 0, "[ns-gone-while-waiting] no despawn for what never came: drop " << reason);
+    }
+    // The one that waits is hidden the next tick, and what is left fits: nothing waits from then on.
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick != 5) return;
+        for (int i = 0; i < 3; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+    };
+    Current().sight = [](K::ExclusiveWorld<>&, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        N::PeerVisibility visibility;
+        if (tick >= 6) visibility.Hide(kMany + 2);
+        return visibility;
+    };
+    Rig fits(Options{.spawnBytes = 2 * kPlainSpawn});
+    fits.RunTo(5);
+    REQUIRE(fits.Ledger() != nullptr);
+    REQUIRE(fits.Ledger()->spawnWaiting.find(kMany + 2) != fits.Ledger()->spawnWaiting.end());
+    fits.RunTo(20);
+    CHECK(!fits.Client().Alive(kMany + 2));
+    CHECK_MESSAGE(fits.Ledger()->spawnWaiting.empty(), "[ns-gone-while-waiting] nothing waits once what is left fits");
+}
+
+TEST_CASE("spawn_budget: attaching a Placed entity is not counted [ns-placed-not-counted]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick != 20) return;
+        for (int i = 0; i < 10; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+    };
+    // The door is not seen before 20: it is attached in the same tick the ten new entities come.
+    Current().sight = [](K::ExclusiveWorld<>&, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+        N::PeerVisibility visibility;
+        if (tick < 20) visibility.Hide(kDoor);
+        return visibility;
+    };
+    Rig rig(Options{.spawnBytes = 1});
+    for (K::World* world : {&rig.Server(), &rig.Client()}) {
+        world->Insert(kDoor, N::Placed{});
+        world->Insert(kDoor, Position{7, 7});
+    }
+    rig.RunTo(19);
+    const std::uint64_t attachesBefore = rig.Replica().attaches;
+    bool late = false;
+    rig.RunTo(40, [&] {
+        if (rig.Replica().appliedStructureTick.value_or(0) >= 20) late |= rig.Replica().attaches == attachesBefore;
+    });
+    CHECK_MESSAGE(!late, "[ns-placed-not-counted] the door is attached with the first structure of tick 20");
+    CHECK_MESSAGE(AliveIn(rig.Client(), kMany, 10) == 10, "the new entities come one a tick");
+}
+
+TEST_CASE("spawn_budget: a new holder a Placed entity follows goes with it, attached or replaced [ns-placed-source]") {
+    // way 0: the door, hidden before 20, follows a new holder from 20 (attached that tick); way 1: the door, hidden
+    // before 20, stops being Placed at 20 and follows a new holder (replaced that tick). Ten more new entities come at
+    // 20, the budget one a tick; the new holder's id is the highest (it would come last by id).
+    constexpr K::EntityId kNewHolder = 400'950;
+    for (const int way : {0, 1}) {
+        Reset();
+        Current().script = [way](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+            if (tick != 20) return;
+            for (int i = 0; i < 10; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+            Spawn(world, kNewHolder);
+            if (way == 1) (void)world.Remove<N::Placed>(kDoor);
+            Put(world, kDoor, kNewHolder);
+        };
+        Current().sight = [](K::ExclusiveWorld<>&, const std::uint64_t tick) -> std::optional<N::PeerVisibility> {
+            N::PeerVisibility visibility;
+            if (tick < 20) visibility.Hide(kDoor);
+            return visibility;
+        };
+        Rig rig(Options{.item = FollowOnly(), .spawnBytes = 1});
+        for (K::World* world : {&rig.Server(), &rig.Client()}) {
+            world->Insert(kDoor, N::Placed{});
+            world->Insert(kDoor, Position{7, 7});
+        }
+        rig.RunTo(19);
+        bool doorLost = false, late = false;
+        rig.RunTo(40, [&] {
+            doorLost |= !rig.Client().Alive(kDoor);
+            if (rig.Replica().appliedStructureTick.value_or(0) >= 20) late |= !(ItemOf(rig.Client(), kDoor) == TestItemIn{kNewHolder, 0});
+        });
+        INFO("way " << way);
+        CHECK_MESSAGE(!doorLost, "[ns-placed-source] the door is never removed at the client");
+        CHECK_MESSAGE(!late, "[ns-placed-source] the door is in its new holder with the first structure of tick 20");
+        CHECK_MESSAGE(rig.Replica().replaces == (way == 1 ? 1u : 0u), "[ns-placed-source] replaced once (way 1), else never: " << rig.Replica().replaces);
+        CHECK_MESSAGE(AliveIn(rig.Client(), kMany, 10) == 10, "the others come one a tick");
+    }
+}
+
+TEST_CASE("spawn_budget: a new target an entity at the client keeps without it does not skip the budget [ns-exception-holding-only]") {
+    Reset();
+    // A, at the client, sits from 20 in a new vehicle (TestSeat withholds only its own component); thirty new
+    // entities come that tick, the budget one a tick, the vehicle's id the highest.
+    constexpr K::EntityId kNewVehicle = 400'960;
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick == 5) Spawn(world, kA);
+        if (tick == 20) {
+            for (int i = 0; i < 30; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+            Spawn(world, kNewVehicle);
+            (void)world.Insert(kA, TestSeat{kNewVehicle});
+        }
+    };
+    Rig rig(Options{.seat = WithholdComponent(), .spawnBytes = 1});
+    rig.RunTo(19);
+    REQUIRE(rig.Client().Alive(kA));
+    bool aLost = false;
+    rig.RunTo(70, [&] { aLost |= !rig.Client().Alive(kA); });
+    REQUIRE(rig.Ledger() != nullptr);
+    CHECK_MESSAGE(!aLost, "A stays at the client");
+    CHECK_MESSAGE(rig.Ledger()->componentsWithheld >= 1, "[ns-exception-holding-only] the seat waits for its vehicle: " << rig.Ledger()->componentsWithheld);
+    CHECK_MESSAGE((rig.Client().Get<TestSeat>(kA) != nullptr && rig.Client().Get<TestSeat>(kA)->vehicle == kNewVehicle), "in the vehicle at the end");
+}
+
+TEST_CASE("spawn_budget: K3, an entity that waited is entered when it comes, never NotSent [ns-k3]") {
+    Reset();
+    Current().script = [](K::ExclusiveWorld<>& world, const std::uint64_t tick) {
+        if (tick != 5) return;
+        for (int i = 0; i < 20; ++i) Spawn(world, kMany + static_cast<K::EntityId>(i), i);
+    };
+    Rig rig(Options{.k3 = true, .spawnBytes = 2 * kPlainSpawn});
+    rig.RunTo(90);
+    CHECK_MESSAGE(AliveIn(rig.Client(), kMany, 20) == 20, "[ns-k3] all of them at the client");
+    CHECK_MESSAGE(rig.Replica().inboxNotSent == 0, "[ns-k3] none written NotSent: " << rig.Replica().inboxNotSent);
+    CHECK_MESSAGE(rig.Replica().inboxEntries >= 20, "[ns-k3] each entered: " << rig.Replica().inboxEntries);
+    bool same = true;
+    for (int i = 0; i < 20; ++i) {
+        const K::EntityId id = kMany + static_cast<K::EntityId>(i);
+        const Position* client = rig.Client().Get<Position>(id);
+        const Position* server = rig.Server().Get<Position>(id);
+        same &= client != nullptr && server != nullptr && client->x == server->x && client->y == server->y;
+    }
+    CHECK_MESSAGE(same, "[ns-k3] each with the server's values");
+    REQUIRE(rig.Ledger() != nullptr);
+    CHECK(rig.Ledger()->spawnsDeferred > 0);
+}
+
+TEST_CASE("spawn_budget: items are never in two places nor where the server never had them, under a budget [nr-conservation]") {
+    for (const bool k3 : {false, true}) {
+        const Conservation result = RunConservation({.seed = 41u, .follow = true, .k3 = k3, .spawnBytes = 2 * kItemSpawn});
+        INFO("k3 " << k3);
+        CHECK_MESSAGE(result.pairsNeverAtServer == 0, "[nr-conservation] budget: an (item, holder) the server never had: " << result.pairsNeverAtServer);
+        CHECK_MESSAGE(result.notAServerState == 0, "[nr-conservation] budget: an item where the server had it at no applied tick: " << result.notAServerState);
+        CHECK_MESSAGE(result.endMismatch == 0, "[nr-conservation] budget: at the end, a seen item's relationship is the server's: " << result.endMismatch
+                                                                                                                                  << " (" << result.detail << ")");
+        CHECK_MESSAGE(result.rejected == 0, "[nr-conservation] budget: none rejected");
+        CHECK_MESSAGE(result.spawnsDeferred > 0, "the budget bound: " << result.spawnsDeferred);
+    }
 }
