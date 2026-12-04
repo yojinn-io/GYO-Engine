@@ -4,7 +4,7 @@
 
 **動工前核准**：HANDOFF `v8-arch-gyo2-approve-414-phase1`（使用者本人在主會話：「#414 第一期核准」）。核准的是 #414 研究（head `ce824fe24`，修訂 5＋D5）第 7.3 節第一期的 T、E1、S1、S3、S4；本卡做 E1、T、S1、S4，S3 交原商人卡（#411）。各批的範圍、不碰、判定以 #414 第 7.3 節為準；本份只把判定寫成測試與突變，不重開決定點。
 
-依據：#414 `docs/architecture/target/v2/research/safehouse-prep-phase-research.zh-Hant.md`（第 6.1～6.4、7、11.5、11.6 節）；gyo2 `05ec2ede5`（分支點）。
+依據：#414 `docs/architecture/target/v2/research/safehouse-prep-phase-research.zh-Hant.md`（第 6.1～6.4、7、11.5、11.6 節）；gyo2 `05ec2ede5`（E1 的分支點）。T 起另照 #422 [map-is-map-declaration.zh-Hant.md](map-is-map-declaration.zh-Hant.md) 第 2.2、2.3、4、7 節（場地規則）；T 的分支點 gyo2 `759b8cd09`。
 
 ---
 
@@ -15,7 +15,7 @@
 | 批 | 狀態 | 備註 |
 |---|---|---|
 | **E1** `v8-product-expedition` | **完成**（先合併，等使用者在主會話說「合併 #421」，HANDOFF `v8-arch-gyo2-421-e1-before-422`） | 純粹 Code Review 已處理（第 1.6 節）；相關突變 33/33；L1 三平台 success（`d321de24d`，run 46932316427）；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
-| **T** `v8-product-training-no-save` | 等 #404 合併（停在這裡） | #404 仍是 draft（2026-12-03 查，head `2d1fcc619`）；S1 要用 T 的 `entry` 規則，所以 S1、S4 也等。**範圍有變**（主會話轉告，HANDOFF `v8-arch-gyo2-map-is-map-q1-q6`）：#422 Q2 選 B，訓練圖的「不存檔、無限重生」由遠征段的場地規則 `stages/training.json` 帶，實作放在 T；段的欄位由 #422 從 `{arena, mode}` 改成 `{arena, stage}`。T 開工前先讀 #422 宣告（`claude/gyo2-map-is-map`）確認場地規則的形狀，再改寫本份的 T 一節 |
+| **T** `v8-product-training-no-save` | 設計中：第 2 節寫好，**Q-T1、Q-T2 等使用者**；不依賴兩題的部分（場地規則層的讀檔與組合檢查）先做 | 分支 `claude/gyo2-safehouse-phase1-t`（從 gyo2 `759b8cd09`：#404 `78d5eb7b0`、#422 都在裡面）。範圍照 #422 Q2 B（HANDOFF `v8-arch-gyo2-map-is-map-q1-q6`、`-map-is-map-segment-arena-only`） |
 | **S1** `-safehouse-base` | 等 E1、T | Goxel 圖未到，先用初稿 |
 | **S4** `-stash-ui` | 等 S1 | — |
 
@@ -97,3 +97,63 @@ Fable／high（`pure-code-reviewer`，只給 git 範圍 `05ec2ede5..2c0480953`�
 | N4 | 兩個 `MapText` | **採用**：單人房的改名 `MapLine` |
 | N5 | `ResolveExpedition` 自己找 arena 與模式 | 不採用（標頭層次） |
 | N6 | 測試名過時；ContentFolder 的副作用；log 分不出 arena 與遠征；寫死的 port | 測試名改了；其餘照舊（出貨的遠征與 arena 同 id 是 E1-J1 的選擇） |
+
+---
+
+## 2. T `v8-product-training-no-save`：場地規則層、訓練圖不讀不寫存檔
+
+### 2.1 遊戲的例子
+
+小林單人進「pvp_training_v1」（一段的遠征，場地 `training`），空手出生，地上撿了 AK，死了 3 秒後重生，撤離回單人房。存檔和進場前一個位元組都不差：身上、倉庫、局數、死亡數都沒變。多人選同一個遠征也一樣：Match 不等上繳就讓他入座，Client 不讀存檔、不送上繳、離開時不寫任何東西。換成「pvp_corners_v1」（場地 `field`）就是現在的行為：進場讀「身上」（聯機上繳），撤離寫回。
+
+### 2.2 前提（已定，本份不推翻）
+
+| # | 前提 | 出處 |
+|---|---|---|
+| T-P1 | 訓練圖不讀也不寫存檔：空手進場、不上繳，槍彈只從地上撿；判定是「進場前後存檔內容相同」 | #414 D13 B、第 7.3 節 T |
+| T-P2 | 「換一個地方就不同」的規則由遠征段帶（場地規則）：段＝`{arena, stage}`；`stages/<id>.json` `{version, id, rules}`；種類有 `result`、`entry`、`death`（之後 S1 的不受傷）；一個種類只在一層；出貨 `training`（訓練圖）與 `field`（其他五張圖，現在的行為） | #422 Q2 B、宣告第 2.2、2.3、4 節；`-map-is-map-segment-arena-only`（段的 `stage` 由 T 加） |
+| T-P3 | 拿掉 #404 為訓練圖做的「上繳、結束時還原」 | #414 第 11.6 節（主會話判） |
+| T-P4 | 「收不收身上」由這一段的規則說，取代程序選項 `waitForHandIn`（同一個 Match 會先後玩好幾段） | #414 第 4.1、6.2 節 |
+
+### 2.3 要使用者決定的兩點
+
+| # | 問題（例子） | 選項 | 推薦 |
+|---|---|---|---|
+| **Q-T1** | 多人時 Client 怎麼知道這一段的場地？例：小林用 `--connect` 直接連一個正在玩訓練段的 Match，或第二期 Match 從安全屋換到撤離圖（Client 不讀遠征的順序）。`rulesDigest` 含場地規則，Client 用錯場地就和 Match 對不上 | **(A) `MatchInfo` 加 `stageId`**（和 #422 的 `teamRulesId` 同形）：`MatchInfoCodec` 版本＋1；`MismatchKind` 加 `Stage`，Client 有那個場地就照 Match 的場地重建（和換隊伍規則、換 arena 同一條路）<br>(B) Client 從房間的遠征算第一段的場地，`MatchInfo` 不變：`--connect`（沒有遠征）用不到；第二期換段時 Client 要讀遠征的順序 | **(A)**。機制：場地和 arena、隊伍規則一樣是「這一局玩什麼」，Client 照 Match 說的建（#414 第 3.3 節「Client 不讀遠征的順序」）；(B) 在第二期就要改回 (A)。取捨：協議 hash 變、Codec 版本＋1（#422 改 `teamRulesId` 時同樣做過）；兩端同一個 commit 建 |
+| **Q-T2** | `result`（寫不寫回）和 `entry`（收不收身上）要不要分成兩個種類？例：訓練＝不收、不寫；正式地圖＝收、寫；安全屋（S1）＝不收、不寫。T-P3 拿掉「收了又還原」後，「收、不寫」沒有地方用；「不收、寫」會用撿到的東西蓋掉存檔裡的身上 | **(A) 一個種類 `entry`（`{carried}`）**：收了才寫回，不收就不讀不寫；`result` 種類拿掉（#404 C1 把「寫不寫回」放進規則表的理由「不綁地圖」不變，只是它和「收不收」是同一件事）<br>(B) 兩個種類都留，讀檔時擋掉不一致的組合（`carried` 和 `write_back` 不同就讀取失敗） | **(A)**。機制：兩個值永遠相同時，兩個欄位就是同一個事實寫兩次（「該不該存在」）；(B) 多一條讀檔檢查去守它們相等。取捨：(A) 推翻 #404 C1 與 #422 第 2.2 節把 `result` 列成一個種類的寫法（使用者核准過），所以要問；`SettleMultiGame`／`SettleSoloGame` 的 `writeBack == false` 分支（還原）跟著刪掉 |
+
+### 2.4 範圍與不碰
+
+**範圍**（Q-T1 A、Q-T2 A 的寫法；選別的就照改）：
+
+- 場地規則層：`stages/stages.json`（安裝清單）＋`stages/<id>.json`；`InstalledRules` 加 `stages`；`ComposeRules(rules, end, teamRules, stage)`；讀檔時檢查每一種組合（隊伍規則×場地×端）「一個種類只在一層」與各端必填的種類。
+- 種類：新增 `entry`（`{version, carried}`，兩端必填）；`death` 從共通移到場地（`training`、`field` 都是現在的 3 秒重生）；`result` 依 Q-T2。
+- 遠征段：`{arena, stage}`（遠征檔版本 3）；`ResolveExpedition` 檢查場地已安裝；`GameContent::Leg` 帶場地。
+- Match：`waitForHandIn` 拿掉，入座等不等上繳看這一段的 `entry.carried`；`MatchInfo::stageId`（Q-T1）。
+- Client：`ScreenChange::stage`；`carried: false` 時不讀存檔（`EnterGame`、單人的 `SoloEntry`）、不上繳（`HandIn`）、離開與撤離不寫（`WriteDeathsOnLeave`、`Evacuate`、`LeaveByMenu`）；`MismatchKind::Stage` 重建。
+- 資料：`stages/training.json`、`stages/field.json`、`rules/entry_*.json`；六個遠征檔加 `stage`；`rules/rules.json` 拿掉 `death`（與 `result`）。
+- 文件：模式配置宣告與 #422 宣告的牽動處、遊戲流程宣告、`net.zh-Hant.md` 的 `MatchInfo`（Q-T1）。
+
+**不碰**：安全屋的場地與 scene 種類（S1）；換段（第二期）；倉庫頁（S4）；隊伍規則與端軸的內容。
+
+### 2.5 判定、測試、突變
+
+測試標籤 `[pvp-stage-…]`、`[pvp-train-…]`；突變 id `pvp-stage-…`、`pvp-train-…`。實作前把每列寫成測試。
+
+| 判定 | 測試（外部可觀察） | 突變 |
+|---|---|---|
+| T-a 場地清單與場地檔照格式讀；每種錯一案 | `world: stages: a list and its files read…`／`…does not load` | 新增 |
+| T-b 每種組合（隊伍規則×場地×端）一個種類只在一層、各端必填的都有；場地沒裝、遠征段指到沒裝的場地，讀取失敗 | `world: stages: a kind in two layers…`、`…a leg names an installed stage` | 新增 |
+| T-c 出貨：`pvp_training_v1` 的段是 `training`（不收身上），其他五個是 `field`（收、寫回）；死亡規則兩者都是現在的值 | `world: stages: the shipped stages…` | 讀取的突變涵蓋 |
+| T-d **訓練圖單人**：進場前後存檔逐位元組相同（撿了槍、死過、撤離）；空手出生 | `client: training: a single player's game changes nothing in the save` | `pvp-train-solo-reads`、`-solo-writes` |
+| T-e **訓練圖多人**：Match 不等上繳就入座；Client 不送上繳；離開（撤離、選單離開、斷線）後存檔逐位元組相同 | `world: training: a Match seats a player without a hand-in`、`client: training: a multiplayer game changes nothing in the save` | `pvp-train-match-waits`、`-client-hands-in`、`-leave-writes` |
+| T-f **正式地圖照舊**：`field` 的單人與多人上繳、寫回、局數與死亡數照 #404 | #404 的既有測試原樣通過（判定不變；輸入資料換成場地規則） | #404 的突變中 find 落在改動範圍的重跑 |
+| T-g #404 的訓練圖還原路徑不存在（Q-T2 A）：`writeBack` 參數與還原分支拿掉 | 由 T-d、T-e、T-f 外部觀察 | — |
+| T-h Client 照 Match 的場地（Q-T1 A）：`stageId` 不同、Client 有那個場地 → 照它重建；沒有 → 離開並說原因 | `client: a game whose Match plays another stage…` | `pvp-stage-not-followed` |
+
+### 2.6 停止條件
+
+- 為了通過要改既有測試的判定（不是輸入資料）→ 停。
+- 核心 PvP（`field`＋生存）的權威 digest 逐位元變了 → 停（場地規則的值和現在相同，只換層）。
+- Q-T1、Q-T2 的答案和推薦不同而牽動已寫的部分 → 照答案改，估時重估。
+- 估時 6～9 h（#414 的 4～6 h，加上場地規則層與 Q-T1）；超過 1.5 倍停下回報。
