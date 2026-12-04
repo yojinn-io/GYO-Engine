@@ -58,3 +58,21 @@ Owner：渲染 C 段的任務卡。分支 `claude/gyo2-render-c-f1beec`（從 `g
 - 再審修正後重跑的突變：`shadow_mutations.json` 15/15、`vs-world-box-local` 1/1，全 killed（`sh-normal-bias-sqrt2`、`vs-world-box-local` 的 find 跟著程式改字）。
 - 第三輪純粹審查（範圍 `42d040466..5b5e9d6a8`，0 blocker；主會話定為最後一輪）：S1、S2、S3、S7、S9、S11 與部分 nit 修了；S5、S6 併進五格 ABI 那題；S4、S8、S10 記成 RC-C1-5～7。合併核准的五題整理在宣告第 2.13 節。
 - 第三輪修正後：容器的警告檢查 New 0、`cpu|shader` 只剩 `build.ci`、`gpu` 16/16、`shadow_mutations.json` 15/15 killed。
+
+## 合併前的 Q3＝C、Q4＝C（2026-12-04）
+
+使用者 12-04 回答宣告第 2.13 節的五題（Q1 A、Q2 A、Q3 C、Q4 C、Q5 B；HANDOFF `v8-arch-gyo2-render-c1-q1-blend-shadow`、`-c1-q2-q5`）。先 merge gyo2（`3120961c8`），再改程式；做法與五點的改判定表寫在宣告第 2.14 節。
+
+- **Q3＝C（view 貼圖的旗標 ABI）**：shader 以 `GYO_VIEW_SHADOWS`、`GYO_VIEW_POINT_SHADOWS`、`GYO_VIEW_ENVIRONMENT`、`GYO_VIEW_AMBIENT_OCCLUSION` 宣告它讀的格，`ViewTextures.hlsli` 只宣告那幾格、照格的順序接在材質的貼圖之後；shader 工具以 SPIRV-Cross 的反射照名字認出 view 的貼圖、記成位元組，拒絕貼圖的空號、自己的貼圖排在 view 的之後、view 的順序錯、storage buffer 不緊接在讀的貼圖之後（宣告了不讀的貼圖）；shader 檔 version 3、處理器 VERSION 3；後端只綁旗標的格。拿掉的判定：「取樣器數＝貼圖數或貼圖數＋5」換成「貼圖數＋位元數」，「讀 view 貼圖要有 view 的 buffer」拿掉（宣告第 2.14 節的表）。內建的 `StandardMaterial` 只讀陰影：standard 的資源 `{5, 0, 2, 1, 1}`。
+- **Q4＝C（`RenderTargetCache`）**：照 Bevy 的 `TextureCache`（`texture_cache.rs:38-61, 92-99`），以描述為鍵、每幀拿、3 幀沒人拿就放掉；`EnsureShadowArray` 與 `ShadowMaps` 的大小、層數欄位拿掉，`QueueShadowPasses` 以 `ShadowLayersNeeded`、`ShadowArrayDesc` 向它拿；`ClearRenderFrame` 在貼圖與圖之後呼叫 `EndFrame`。
+- **測試**：`render.data`（`[rd-abi-view-*]`、`[rd-abi-fullscreen-view]`、`[tc-*]`）、`render.pipeline3d`（`[sh-layers-needed]`、`[sh-array-desc]`）、`render.extract`（`[re-shadow-array-kept]`、`[re-shadow-array-released]`）、`render.shader_data`（`[sd-version-2-refused]`、`[sd-read-view-textures]`、`[sd-abi-view-unknown]`）、`sdl_gpu.shader_data`（`[gs-view-textures]`）、`sdl_gpu.material`（`[gm-view-drawn]`、`[gm-view-fallbacks]`，讀陰影與 AO 兩格的遊戲材質）、`sdl_gpu.shader_tool.process_view_textures`／`process_view_unread`。
+- **突變**：新檔 `view_texture_mutations.json`（6）、`target_cache_mutations.json`（6）；`shadow_mutations.json` 仍 15 個（C1 的停止條件），`sh-view-textures-partial` 改成 `sh-view-textures-count`。後端「全部五格都綁」的突變沒加：綁多了 SDL 的驗證層才會抱怨，Lavapipe 上像素不變，測試抓不到（屬誤用防範，不加）。
+
+### 驗證（12-04）
+
+- Linux 主機的 docker context 連不上（`ssh: connect to host 192.168.3.20 port 22: Connection refused`，之後再查 port 22 仍關），照安全約束不碰主機，容器的建置、`cpu|shader|gpu` 與突變都沒跑。
+- 本機（Intel Mac）：
+  - C++：改動的 render、mesh_render、render_world 的原始檔、`GPUDevice.cpp`、`ShaderTool.cpp` 與 render、sdl_gpu 的測試檔以 `clang++ -std=c++20 -fsyntax-only -Wall -Wextra` 檢查，沒有新警告（`GPUDevice.cpp:1664` 的 `-Wshadow` 是既有的、不在差分裡）；`PipelineWorldTests.cpp` 只缺建置給的巨集。
+  - HLSL：以 clang 的前處理器展開 `standard.frag`、`standard_unlit.frag`、`mesh3d.frag`、測試的 `test_material_view` 與四組旗標（11 張＋全部、0 張＋環境、2 張＋點光陰影＋AO、5 張＋無），暫存器都照格的順序緊接、光的 buffer 在後。
+  - shader 工具：以另一個 gyo2 工作樹已建好的 host-tools（DXC、SPIRV-Cross、SDL_shadercross，相依的版本與本分支相同）連結本分支的 `ShaderTool.cpp`，跑 CMake 定義的九個工具測試（metallib 與 spirv 兩種格式）全過；內建的 14 個 shader 以 spirv 與 metallib 編過。
+- L1 與 D184 的數字：見下一次更新。

@@ -64,7 +64,7 @@ public:
     static constexpr std::array<std::string_view, 1> kFormats{"shader"};
     // The file's size; a product may override it.
     static constexpr std::size_t kDefaultMaxBytes = std::size_t{64} * 1024u * 1024u;
-    static constexpr std::uint32_t kVersion = 2;
+    static constexpr std::uint32_t kVersion = 3;
 
     // None, or the empty object; anything else is BadSettings.
     [[nodiscard]] Base::Result<Settings, Asset::LoaderFailure<Code>> ParseSettings(std::optional<std::string_view> settingsJson) const;

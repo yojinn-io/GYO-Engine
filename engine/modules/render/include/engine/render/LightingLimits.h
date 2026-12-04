@@ -14,7 +14,8 @@
 #define GYO_SHADOW_FILTER_GAUSSIAN 2
 /* Instance3D::flags (RenderCommands.hpp): bit 0, the mesh receives no shadow (NotShadowReceiver). */
 #define GYO_INSTANCE_NOT_SHADOW_RECEIVER 1u
-/* The view's textures a lit material samples after its own (ShaderAbi.hpp's kViewTextures): the directional and spot
-   lights' shadows, the point lights' shadows, the environment's diffuse and specular light, the ambient occlusion. */
+/* The view's textures a material's shader may read, those it reads after its own in this order (ShaderAbi.hpp's
+   kViewTextures): the directional and spot lights' shadows, the point lights' shadows, the environment's diffuse and
+   specular light, the ambient occlusion. */
 #define GYO_VIEW_TEXTURES 5
 #endif

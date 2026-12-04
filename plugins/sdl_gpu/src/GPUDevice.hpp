@@ -151,7 +151,7 @@ public:
     // The graphics pipelines the device keeps now (2D, 3D and full-screen; a loaded shader's go with it).
     [[nodiscard]] std::size_t PipelineCount() const noexcept;
     // Why the device has no fallbacks for the view's textures (render's ShaderAbi.hpp, kViewTextures); nullopt when it
-    // has them. Without them a lit draw that samples the view's textures is skipped and counted.
+    // has them. Without them a draw whose shader reads any of the view's textures is skipped and counted.
     [[nodiscard]] std::optional<std::string_view> ViewFallbacksRefused() const noexcept;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const noexcept;

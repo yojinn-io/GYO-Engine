@@ -40,6 +40,7 @@
    - **取樣器**：格 0、1 用比較的取樣器（`LESS_OR_EQUAL`、linear、clamp；GYO 的深度 0 近 1 遠，Bevy 是 reverse-Z 的 `GreaterEqual`，`light.rs:253-271`〔源〕）；格 2、3 linear＋linear mip；格 4 nearest（Bevy 用 `textureLoad`）。資料側不知道取樣器，後端照格號選。
    - **DXC 剝掉沒讀的資源**（B4 第 19.12 節第 5 點）：Engine 的 `standard*.frag` 五格都讀；遊戲 shader 宣告了就要讀到，否則數目對不上、照上面的規則判錯。暫存器的寫法只用 HLSL 前處理器做得到的（B4 第 19.12 節第 4 點：巨集不能算 `t[n+1]`），名字與寫法實作時定。
    - `ReadsOf(Pass3D)` 把 view 的貼圖算進去（RP-3：陰影貼圖必須這一幀前面的 pass 寫過）。
+   - **修訂（C1 合併前，使用者 Q3 C，2026-12-04，HANDOFF `v8-arch-gyo2-render-c1-q2-q5`）**：上面「宣告全部或不宣告」「一次定好五格」與「DXC 剝掉沒讀的資源」三條，換成「shader 用旗標明說讀哪幾格」（第 2.14 節）。五格的順序、備用貼圖、取樣器不變；shader 只宣告、只讀自己要的格，後端只綁那幾格，Engine 的 `standard*.frag` 只讀第 0 格。依據 Bevy 的 `MeshPipelineViewLayoutKey`（`bevy_pbr/src/render/mesh_view_bindings.rs:102-201`、`:382-523`；陰影貼圖永遠在 layout 裡，`:293-313`）。
 2. **render target 的形狀與層（基盤，RD-2 補）**：`RenderTargetDesc` 多 `layers`（預設 1）與形狀（2D、2D array、cube array；cube array 的層數是 6 的倍數）。（**C1 實作**：只有 `Plane` 與 `Array`，`Array` 只能是 Depth；cube array 由 C2 加。）C1 用 Depth 的 2D array、C2 用 Depth 的 cube array。後端照它建 `SDL_GPU_TEXTURETYPE_2D_ARRAY`／`CUBE_ARRAY`。層數變了＝大小變了（重建、沒有畫面，第 14.11 節的規則照舊）。
 3. **`PassDepth` 的層與 depth clamp（基盤）**：`PassDepth` 多 `layer`（預設 0，寫 target 的哪一層）。~~`depthClamp`~~（C1 實作時拿掉，第 2.9 節第 1 點：所有 mesh pipeline 本來就 clamp）——方向光的 cascade 要的 clamp（Bevy 的 `UNCLIPPED_DEPTH_ORTHO`，`bevy_pbr/src/render/mesh.rs:3118`、`light.rs:2377-2381`〔源〕）由後端的 pipeline 給。`WritesOf` 照舊以 target 為單位（寫了任何一層＝這一幀寫過這張 target，RP-3）。
 4. **每實例的旗標（基盤，資料形式）**：`Instance3D` 多 `std::uint32_t flags`（offset 68，72 bytes），location 9（接在 tangent 的 8 後面，不重排）；bit 0＝不受陰影（`NotShadowReceiver`）。`Mesh3DVarying` 在後面多 `instanceFlags`（`nointerpolation`）。Bevy 是每實例的 `MeshUniform::flags`（`bevy_pbr/src/render/mesh.rs:532`〔源，總宣告第 3 節〕），所以只差在旗標不同的兩個實體仍是同一個 draw 的兩個實例（IN-1 的鍵不變）。順手讓 RC-B4-14（鏡射的行列式正負號）以後有地方放。
@@ -130,12 +131,13 @@
 | `Cascades` 在主 World 算（`PostUpdate`），存在光的元件上 | 在渲染 World 以純函式算 | K.3-6：渲染側只讀來源；cascade 只有渲染用 | 無；作者要看 cascade 時呼叫同一個純函式 |
 | `CascadeShadowConfig` 是 required component | 沒有元件＝預設 | GYO 的慣例（`Exposure`、`Camera3dDepth`） | 無 |
 | 視錐角由各投影的 `get_frustum_corners` | 由 `clipFromView` 反投影 | 不改 camera Module、透視正交一套 | 無 |
-| 陰影 bind group 和材質分開 | view 的貼圖接在材質的貼圖之後（第 1.2 節第 1 點） | SDL_GPU 的暫存器順序 | 接受規則多一條；備用貼圖 |
+| 陰影 bind group 和材質分開；其他格由 `MeshPipelineViewLayoutKey` 的旗標決定 | view 的貼圖接在材質的貼圖之後（第 1.2 節第 1 點），shader 以旗標宣告讀哪幾格、工具照名字記成位元集合（Q3 C，第 2.14 節） | SDL_GPU 的暫存器順序；GYO 的 shader 離線編譯，旗標在 shader 裡而不在 view | 接受規則多一條；備用貼圖；暫存器表 |
 | `ShadowFilteringMethod::Temporal` | C1 不做 | 要 TAA（D3） | RC-C1-1 |
 | 層數上限照裝置 | 固定 256 | CPU 測試要可重現；256 是 Vulkan 的保證值 | 方向光到不了（40 層），C2 再計數 |
 | 陰影 pass 直接畫進 Depth 32 的 2D array 的層 | 畫在 2D 暫存深度、再複製進只當取樣用的 2D array 的層 | SDL_GPU 3.4 不讓 2D array 當深度目標（`SDL_gpu.c:1346-1348`；CUBE／CUBE_ARRAY 不受限） | 只在 `sdl_gpu` adapter 裡（資料側、shader ABI、比較取樣不變）。代價：每層一次整層複製（2048² 的 32 位元深度＝16 MB，4 層一盞光每幀 64 MB）、每張 array 一張暫存深度。**SDL 解除限制後拿掉**（`RecordPassDepth` 的 array 分支） |
-| 只有方向光的陰影 pipeline 不 clip 深度（`UNCLIPPED_DEPTH_ORTHO`） | 所有 mesh pipeline 都 clamp | SDL 的 `enable_depth_clip` 零初始化即 false（clamp），D3D12 不論設定一律 clamp（`SDL_gpu.h:1826-1829`）：現行就是如此，三平台一致 | 無；`PassDepth::depthClamp` 不必存在 |
-| 混合材質照樣投影（`MAY_DISCARD`，prepass 丟掉幾乎透明的片段，`light.rs:2585-2591`、`pbr_prepass_functions.wesl:28-33`）；開關是材質的 `shadows_enabled` | `blend != Opaque` 不投影；作者的開關只有 `NotShadowCaster` | 深度只寫的 pass 沒有材質的 fragment stage，照 Bevy 會投出實心的影子 | **待使用者定**（設計審查 S1）；E0、C4 有材質的 prepass variant 後可照 Bevy（開 RC） |
+| 只有方向光的陰影 pipeline 不 clip 深度（`UNCLIPPED_DEPTH_ORTHO`） | 所有 mesh pipeline 都 clamp（**使用者 Q2 A**，2026-12-04） | 三平台一致：SDL 的 `enable_depth_clip` 零初始化即 false（clamp）、預設就是 clamp，D3D12 不論設定一律 clamp（`SDL_gpu.h:1826-1829`）；只給陰影 pass 的話 D3D12 上相機的 pass 仍會 clamp，三平台不一致 | 無；`PassDepth::depthClamp` 不必存在 |
+| 混合材質預設投影：一律加 `MAY_DISCARD`（`bevy_pbr/src/render/light.rs:2586-2592`），prepass 丟掉幾乎透明的片段（`pbr_prepass_functions.wesl` 的 `PREMULTIPLIED_ALPHA_CUTOFF = 0.05`）；不投影用 `NotShadowCaster`（`bevy_light/src/lib.rs:264`） | **預設值照 Godot，和 Bevy 相反**（使用者 Q1 A，2026-12-04）：`blend != Opaque` 不投影。Godot 有 alpha 的材質預設不投影（`scene_shader_forward_clustered.cpp:254-259` 的 `casts_shadows()`），要投影由作者開 `depth_prepass_alpha`（`render_forward_clustered.cpp:4328-4333`） | GYO 的陰影 pass 沒有材質的 fragment stage，照 Bevy 會投出實心的影子 | 無；「每個物件投不投影」的開關交作者選，記成 RC-C1-8 |
+| 沒有陰影時仍從 cache 取 1 層、1×1 的 array（`light.rs:1525-1538` 的 `max(1)`） | 一層都不需要時不取；`lighting.shadows` 沒有值，後端綁備用 | 後端本來就有備用貼圖（第 1.2 節第 1 點） | 無 |
 | 陰影貼圖固定 `Depth32Float`（`render/mod.rs:19-20`） | 裝置的深度格式（D32、D24 或 D16，`GPUDevice` 照支援選） | `RenderTargetFormat::Depth` 的既有規則（A1）：後端選、至少 16 位元 | 精度較低的裝置上 bias 可能要調；三平台的 CI 都是 D32 |
 
 ### 2.4 判定（合併前）
@@ -169,9 +171,9 @@
 
 ### 2.6 DI 與 RC
 
-- **RD-21 陰影**（新，暫定號；C2 補點光與聚光）：光的陰影欄位、`CascadeShadowConfig`、陰影貼圖的 Resource、`NotShadowCaster`／`NotShadowReceiver`、`ShadowFilteringMethod` 是來源 World 的資料，渲染側只經 Extract 讀；單位與預設照 Bevy；cascade 在渲染 World 以純函式算（Bevy 的切法、外接直徑、texel 對齊；GYO 的座標與深度）；方向光的 cascade 與聚光共用一張 Depth 的 2D array，層數最多 256（方向光到不了，C2 的聚光放不下時計數）；後端以 2D 暫存深度＋複製寫層（SDL 的限制，第 2.9 節第 3 點）；陰影 pass 每台相機在自己的 `Prepass` 畫、不看相機的剔除、混合的不投影；shader 照 Bevy 的偏移與過濾、只乘直接光。守衛：`render.data`、`render.pipeline3d`、`render.extract`、`sdl_gpu.shadow`；突變 `shadow_mutations.json`。
-- **RD-4**（補）：view 的貼圖五格（第 1.2 節第 1 點，宣告全部或不宣告）、光的 buffer 移到 `t[n+5]`、`t[n+6]`；`Instance3D` 72 bytes、flags 在 location 9；`GpuDirectionalLight` 的陰影欄位。
-- **RD-2**（補）：render target 的層與形狀；`PassDepth` 的層與 depth clamp。
+- **RD-21 陰影**（新，暫定號；C2 補點光與聚光）：光的陰影欄位、`CascadeShadowConfig`、陰影貼圖的 Resource、`NotShadowCaster`／`NotShadowReceiver`、`ShadowFilteringMethod` 是來源 World 的資料，渲染側只經 Extract 讀；單位與預設照 Bevy；cascade 在渲染 World 以純函式算（Bevy 的切法、外接直徑、texel 對齊；GYO 的座標與深度）；方向光的 cascade 與聚光共用一張 Depth 的 2D array（每幀照需要的層數從 `RenderTargetCache` 取，第 2.14 節），層數最多 256（方向光到不了，C2 的聚光放不下時計數）；後端以 2D 暫存深度＋複製寫層（SDL 的限制，第 2.9 節第 3 點）；陰影 pass 每台相機在自己的 `Prepass` 畫、不看相機的剔除、混合的不投影；shader 照 Bevy 的偏移與過濾、只乘直接光。守衛：`render.data`、`render.pipeline3d`、`render.extract`、`sdl_gpu.shadow`；突變 `shadow_mutations.json`。
+- **RD-4**（補）：view 的貼圖五格（第 1.2 節第 1 點），shader 以旗標宣告讀哪幾格、只綁讀的格（Q3 C，第 2.14 節），光的 buffer 接在讀的格之後；shader 檔 version 3 帶 view 貼圖的位元集合；`Instance3D` 72 bytes、flags 在 location 9；`GpuDirectionalLight` 的陰影欄位。
+- **RD-2**（補）：render target 的層與形狀；`PassDepth` 的層與 depth clamp；`RenderTargetCache`（照描述取用、`kCachedTargetFrames` 幀沒取就放掉，Q4 C，第 2.14 節）。
 - **RC-C1-1**：D3 做了 TAA → `ShadowFilteringMethod::Temporal`（Bevy 的 Jimenez 14 次取樣，`shadow_sampling.wesl:173-205`）。
 - **RC-C1-2**：要 PCSS（軟陰影的大小隨距離變，Bevy 的 `soft_shadow_size`，feature `experimental_pbr_pcss`）→ 加欄位與 `shadow_sampling.wesl:285-312` 的做法。
 - **RC-C1-3**：陰影貼圖的記憶體或畫陰影的時間成為問題 → 照 RC-RP1（aliasing），或只在畫面裡有投影物時畫、cascade 的快取（Godot 的 shadow atlas 分區）。
@@ -179,6 +181,7 @@
 - **RC-C1-5**（第三輪純粹審查 S4）：「2D array 不能當深度目標」是 adapter 裡沒有名字的假設（陣列 target 走暫存深度＋複製，備用的 2D array 由 1×1 深度複製填，cube array 卻直接清）→ C2 加 cube array 的深度目標時，把「這種貼圖型別能否直接當深度目標」收成一個具名的判斷（照 `SDL_GPUTextureSupportsFormat` 與 SDL 的限制），兩條路徑由它決定；SDL 解除限制時一起拿掉膠水。
 - **RC-C1-6**（第三輪 S8）：`ExtractedShadow` 只有方向光的內容（cascade 的 config），名字卻是通用的 → C2 加點光與聚光的陰影時，改成各種光自己的部分（例如 `ExtractedDirectionalShadow`，或把各 kind 專屬的欄位做成 `std::variant`）。
 - **RC-C1-7**（第三輪 S10）：bias 經過 `DirectionalLight`、`ExtractedShadow`、`CameraShadows::Light`、`ViewDirectionalShadow`、`GpuDirectionalLight` 逐欄複製，中途 normal bias 乘了 √2 卻不換名 → C2 共用 bias 時收成一個值型別（例如 `ShadowBiases`），縮放後的值換名（例如 `normalBiasTexels`）或縮放放到最後一站。
+- **RC-C1-8**（使用者 Q1 A，2026-12-04；排在 C2 以後）：E0／C4 讓陰影 pass 能讀材質（材質的 prepass variant）之後，補「每個物件投不投影」的開關交作者選（AGENTS §1-10；Bevy 的 `NotShadowCaster` 與材質的 `shadows_enabled`、Godot 的 `depth_prepass_alpha` 都有）。
 
 ### 2.7 停止條件
 
@@ -262,32 +265,67 @@
 
 ### 2.13 合併核准要交使用者的五題（2026-12-03）
 
+**使用者 2026-12-04 的答案**（side chat 轉主會話，HANDOFF `v8-arch-gyo2-render-c1-q1-blend-shadow`、`v8-arch-gyo2-render-c1-q2-q5`）：Q1 A、Q2 A、Q3 C、Q4 C、Q5 B。各題下面的「答」是定下的事；Q3、Q4 的實作在第 2.14 節。
+
 1. **混合物件投不投影**（設計審查 S1、純粹 S8）
    - 機制：GYO 的陰影 pass 只畫 `blend == Opaque` 的網格；Bevy 讓混合材質照樣投影，靠材質的 prepass fragment 丟掉幾乎透明的片段（`light.rs:2585-2591`、`pbr_prepass_functions.wesl:28-33`）。
    - A（現狀，建議）：維持只投 Opaque，登記偏離；GYO 的深度 pass 沒有材質的 fragment stage，照 Bevy 會投出實心的影子。E0、C4 有材質的 prepass variant 後再照 Bevy（RC）。
    - B：現在就讓混合物件投影（玻璃投實心影）。
    - 證據：偏離表那一列、第 2.10 節。
+   - **答：A**。偏離表那一列改寫成「預設值照 Godot，和 Bevy 相反」（附兩家的檔名與行號）；「每個物件投不投影」的開關記成 RC-C1-8，排在 C2 以後（E0／C4 讓陰影 pass 能讀材質之後）。
 2. **depth clamp 是所有 mesh pipeline 的設定**（純粹 S11）
    - 機制：SDL 的 `enable_depth_clip` 零初始化即 clamp，D3D12 不論設定一律 clamp（`SDL_gpu.h:1826-1829`）；C1 只是明寫。相機的畫面因此不裁 far 之外的深度（夾在 far）。
    - A（建議）：維持全域 clamp（三平台本來就一致；D3D12 也做不到 clip）。
    - B：做成 `PassDepth` 的屬性、只給陰影 pass；但 D3D12 上相機的 pass 仍會 clamp，三平台不一致。
    - 證據：偏離表、第 2.9 節第 1 點。
+   - **答：A**。維持全域 depth clamp。理由：三平台一致，SDL 預設也是 clamp（`SDL_gpu.h:1826-1829`）。
 3. **五格 view 貼圖 ABI 的成本**（純粹 B1 剩餘、第二輪 S3、S4、第三輪 S5、S6）
    - 機制：第 1.2 節第 1 點定下「打光的 shader 宣告全部五格或都不宣告」，後端以「取樣器數＝貼圖數＋5」判斷；DXC 會剝掉沒讀的資源，所以 C1 只有陰影一格有生產者時，其他四格每 pixel 仍各讀一次（佔位）、裝置要建得出備用貼圖、內容的材質少給 5 張貼圖會被誤判、暫存器表要手寫 12 組、`Pbr.hlsli` 以巨集切換。
    - A（現狀）：維持五格，C2～C4 填值時換掉佔位。
    - B：只留陰影一格，其他格在 C2～C4 各自加（ABI 改四次，遊戲 shader 跟著改）。
    - C：shader 明說自己讀不讀 view 貼圖（shader 的資訊或 variant 旗標），不靠計數；可配合 Null Object 讓沒有 view 貼圖的 shader 用同名的常數版本、`PbrLight` 不必 `#ifdef`。要改 ABI 與 shader 工具。
    - 證據：第 2.10～2.12 節、三份純粹審查。
+   - **答：C**。shader 用旗標明說讀哪幾格，不再用「取樣器數＝貼圖數＋5」數；沒讀的格不綁、不讀；ABI 與 shader 工具一起改（第 2.14 節第 1 點）。
 4. **陰影 array 只增不減**（第二輪純粹 S8）
    - 機制：需要的層數變少不重做，直到沒人要或大小改變；短暫出現 16 層、2048² 的 32 位元深度會長期佔約 256 MB。
    - A（建議）：維持只增不減當預設，不開放選項（方向光最多 40 層；C2 聚光加入時再看）。
    - B：做成策略（例如低於需求 N 幀後縮回），交作者選。
    - 證據：第 2.10 節、`EnsureShadowArray`。
+   - **答：C，照 Bevy**：每幀照需要的層數取用，連續 `kCachedTargetFrames`（3）幀沒取就放掉；不開放策略選項；`EnsureShadowArray` 改成照描述取用的快取 `RenderTargetCache`，C2、C3 也用它（第 2.14 節第 2 點）。
+   - **作者的優化空間**＝C1 已有的三個開關；搭配上面的快取，把值調小之後記憶體會真的回收：
+     - `DirectionalLight::shadowMapsEnabled`（`Lights.hpp:38`；Bevy 的 `shadow_maps_enabled`，`directional_light.rs:93`）：關掉＝這盞光不佔層。
+     - `CascadeShadowConfigBuilder::numCascades`（`Lights.hpp:47`；Bevy 的 `num_cascades`，`cascade.rs:73`）：減少＝這盞光佔的層數變少。
+     - `DirectionalLightShadowMap::size`（`Lights.hpp:85-86`）：調小＝每層的大小變小。
 5. **D3D12、Metal 上沒驗證「暫存深度＋複製」**（設計審查 S5、L7）
    - 機制：SDL_GPU 3.4 不讓 2D array 當深度目標，陣列的每層畫在 2D 暫存深度再複製；CI 的 gpu 測試只在 Linux 的 Lavapipe 跑（`sdl_gpu.shadow` 3 案過）。Windows 的 D3D12 與 Mac 的 Metal 上，深度格式在「深度目標用途」與「只取樣用途」的貼圖之間複製，沒有實機結果。
    - A：合併前在 Windows 跑一次 `sdl_gpu.shadow`（要實機），Mac 的 L7 要從頭建 shader 工具（重的本機建置）。
    - B：合併，核准頁寫明「D3D12／Metal 未驗證」，留到主戰場 Windows 實機時確認。
    - 證據：偏離表、第 2.7 節。
+   - **答：B**。C1 照現況合併，**D3D12／Metal 未驗證**（「暫存深度＋複製」只在 Linux 的 Lavapipe 跑過）。Windows 的 `sdl_gpu.shadow` 併進下次 Windows 實機的腳本，可以和 #404 K5 的 Windows 場次一起跑，時間由使用者排；Metal 只記錄。之後壞了照回歸處理。
+
+### 2.14 合併前答案的實作（2026-12-04，Q3 C、Q4 C）
+
+1. **view 的貼圖：shader 用旗標明說讀哪幾格（Q3 C）**
+   - **shader 怎麼說**：在 include `ViewTextures.hlsli` 前定義 `GYO_MATERIAL_TEXTURES`（自己的貼圖數）與要讀的格的旗標：`GYO_VIEW_SHADOWS`（格 0）、`GYO_VIEW_POINT_SHADOWS`（格 1）、`GYO_VIEW_ENVIRONMENT`（格 2、3 一起）、`GYO_VIEW_AMBIENT_OCCLUSION`（格 4）。`ViewTextures.hlsli` 只宣告這幾格，照格的順序接在材質的貼圖之後、中間不留空，光的兩個 buffer 接在讀的格之後；暫存器從表裡挑（HLSL 的前處理器不能寫 `t[n+1]`）。`Shadows.hlsli` 的函式與 `Pbr.hlsli` 的各段也各自在旗標下，沒有旗標的 shader 不讀那一格。
+   - **工具怎麼記**：shader 工具照名字（`viewShadows`、`viewPointShadows`、`viewEnvironmentDiffuse`、`viewEnvironmentSpecular`、`viewAmbientOcclusion`，`ShaderAbi::kViewTextureNames`）認出編譯後的 shader 讀了哪幾格，記成位元集合（bit s＝格 s）：內建 shader 寫進 `EmbeddedShader::resources.viewTextures`，遊戲 shader 寫進 shader 檔的 layout。工具拒絕三種 shader：view 的貼圖之後還有自己的貼圖、view 的貼圖不照格的順序、storage buffer 不緊接在讀的貼圖之後（宣告了某格卻沒讀：DXC 剝掉它，光的 buffer 留在空格後面，SDL 會綁錯位置）。「旗標」只寫在 shader 一處：工具從編譯結果讀回來，不在 CMake 或設定檔再寫一次。
+   - **ABI**（`ShaderAbi.hpp`）：`ShaderResourceCounts::viewTextures` 帶位元集合；`MaterialMisfit` 改成「取樣器數＝材質的貼圖數＋讀的格數」、「位元不超出五格」；拿掉「讀 view 貼圖就要有 view 的 buffer」——旗標分格之後，只讀 AO 的 shader 不需要光（`[rd-abi-view-without-lights]`），讀陰影要 `GpuView` 由 shader 編譯保證（`Shadows.hlsli` 的函式收 `GpuView`）。`FullscreenMisfit` 多一條：全畫面的 pass 不讀 view 的貼圖。`SamplesViewTextures` 拿掉。
+   - **資料形式**：shader 檔升 **version 3**（`ShaderLoader::kVersion`；layout 的貼圖名字之後多 `u32 view textures`；version 2 讀取失敗，`[sd-version-2-refused]`），`sdl_gpu.shader` 處理器的 `VERSION` 2 → 3（#399 的機制不動）。遊戲 shader 的 `layout.textures` 只有自己的貼圖（以前會把 view 的貼圖名字混進去，讀 view 貼圖的遊戲 shader 其實用不了；這次一起修掉）。
+   - **後端**：`AppendViewTextures` 只綁旗標內的格，照格的順序；備用貼圖五格照舊。`standard*.frag` 只讀陰影：取樣器 4＋1、光的 buffer 在 `t5`、`t6`；第 1.2 節第 1 點的佔位讀取（點光的影子、AO、環境）不再發生。
+2. **`RenderTargetCache`（Q4 C）**
+   - 照 Bevy 的 `TextureCache`（`bevy_render/src/texture/texture_cache.rs:38-61`、`92-99`）：`Take(textures, desc)` 給一張這一幀還沒被取的、描述相同的 target，沒有就新建；`EndFrame` 每張的「距上次被取的幀數」加一、到 `kCachedTargetFrames`（3，Bevy 的 `frames_since_last_use < 3`）就放掉，並清掉「這一幀已取」。被取的那一幀算第一幀：取了之後連續兩幀沒取，第三幀結束時放掉。
+   - render_world 的 Resource，`ClearRenderFrame` 在 `RenderTextures::EndFrame` 與 `RenderImages::EndFrame` 之後呼叫（放掉的 target 隨下一幀的要求送出）。
+   - 陰影：`QueueShadowPasses` 每幀以 `ShadowArrayDesc(大小, ShadowLayersNeeded(計畫))` 取（`light.rs:1525-1538`）；一層都不需要時不取（偏離表）。`ShadowMaps` 只剩這一幀的 array 與計畫；`EnsureShadowArray`、`size`、`allocatedLayers` 拿掉。層數或大小變了＝描述不同＝另一張；舊的三幀後放掉，所以作者把第 2.13 節第 4 題的三個開關調小後，記憶體會回收（換的那幾幀新舊兩張並存，同 Bevy）。
+   - C2 的點光 cube array、C3 的環境貼圖照同一條路取。
+3. **判定的改動**（改判定的檢證五點；理由都是使用者 12-04 的答案改了機制）
+
+| 判定 | 守的性質 | 放寬面 | 收緊面 | 另有判定守著 | 證據 |
+|---|---|---|---|---|---|
+| `[gl-abi-resources]`（`plugins/sdl_gpu/tests/LightingTests.cpp`）：打光的 shader 取樣器 4＋5 | 內建 shader 的資源數和 ABI 一致 | 無：期待值 9 → 5 是 ABI 改的（Q3 C） | 多看 `viewTextures`＝只有陰影 | L4；`sdl_gpu.shadow` 的像素 | 期待值跟著 ABI |
+| `[rd-abi-view-all]`、`[rd-abi-view-partial]`、`[rd-abi-view-without-view]`（C1 加的，未合併） | 接受規則 | 「部分格」從拒絕變接受（Q3 C 的本意）；「讀 view 貼圖要有 view 的 buffer」拿掉（理由見第 1 點） | 數目要和位元集合一致（`[rd-abi-view-count]`）、位元不超出五格（`[rd-abi-view-unknown]`）、全畫面不讀（`[rd-abi-fullscreen-view]`） | 工具拒絕「宣告了沒讀」（`sdl_gpu.shader_tool.process_view_unread`） | `tests/common/render/ShadowTests.cpp` |
+| `[sh-array-made/kept/fewer/again/size/gone]`（C1 加的，未合併） | 陰影 array 的取用 | 「層數變少保留」改成「三幀後放掉」（Q4 C 的本意） | `[tc-*]` 七條：同幀不重複給、隔幀重用、描述不同另取、第三幀放掉 | `[re-shadow-*]`（extract 經快取取 array） | 同上 |
+| `[sd-version-1-refused]` | 舊版的 shader 檔不讀 | 無 | 改看 version 2（`[sd-version-2-refused]`） | `[sd-unknown-version]` | `tests/common/render/ShaderDataTests.cpp` |
+
+4. **測試與突變**：新增 `[sd-read-view-textures]`、`[sd-abi-view-unknown]`（loader）、`[gs-view-textures]`（工具處理的遊戲 shader，`plugins/sdl_gpu/tests/shaders/test_material_view.hlsl`）、`sdl_gpu.shader_tool.process_view_textures`／`process_view_unread`（工具）、`[sh-layers-needed]`、`[sh-array-desc]`、`[tc-*]`。突變另開兩份檔（`view_texture_mutations.json`、`target_cache_mutations.json`，D184：新機制的突變；C1 的 `shadow_mutations.json` 維持 15 個上限）。
 
 ## 3. C2 小宣告：點光的 cube shadow、聚光的陰影（`render-shadow-point-spot`）
 

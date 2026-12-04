@@ -220,18 +220,21 @@ TEST_CASE("sdl_gpu shaders: StandardMaterial's shaders use what render's materia
     namespace Abi = GYO::Engine::Render::ShaderAbi;
     struct Expected {
         std::string_view name;
-        std::uint32_t textures;
+        std::uint32_t viewTextures;
         std::uint32_t storageBuffers;
     };
-    // Lit: its four textures and the view's five (C declaration 1.2 point 1), the lights' two buffers.
-    for (const Expected& e : {Expected{"standard.frag", Abi::MaterialSamplers(Abi::kStandardTextures, true), 2},
-                              Expected{"standard_linear.frag", Abi::MaterialSamplers(Abi::kStandardTextures, true), 2},
-                              Expected{"standard_unlit.frag", 1, 0}, Expected{"standard_unlit_linear.frag", 1, 0}}) {
+    // Lit: its four textures and the view's shadows, the one view texture it reads (C declaration 1.2 point 1; the
+    // user's Q3 C), the lights' two buffers.
+    constexpr std::uint32_t kShadows = Abi::ViewTextureBit(Abi::kViewShadowsTexture);
+    for (const Expected& e : {Expected{"standard.frag", kShadows, 2}, Expected{"standard_linear.frag", kShadows, 2},
+                              Expected{"standard_unlit.frag", 0, 0}, Expected{"standard_unlit_linear.frag", 0, 0}}) {
         const G::EmbeddedShader* shader = G::FindEmbeddedShader(e.name);
         REQUIRE_MESSAGE(shader != nullptr, "[gl-abi-carried] " << e.name);
-        CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && shader->resources.samplers == e.textures && shader->resources.uniformBuffers == 1 &&
+        const std::uint32_t textures = e.storageBuffers != 0 ? Abi::kStandardTextures : 1;
+        CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && shader->resources.samplers == Abi::MaterialSamplers(textures, e.viewTextures) &&
+                       shader->resources.viewTextures == e.viewTextures && shader->resources.uniformBuffers == 1 &&
                        shader->resources.storageTextures == 0 && shader->resources.storageBuffers == e.storageBuffers),
-                      "[gl-abi-resources] " << e.name << ": its textures (and the view's five when lit), its parameters, the lights when lit, no linear colour");
+                      "[gl-abi-resources] " << e.name << ": its textures (and the view's shadows when lit), its parameters, the lights when lit, no linear colour");
     }
     CHECK_MESSAGE((Abi::LightingStorageBuffersAccepted(0) && Abi::LightingStorageBuffersAccepted(1) && Abi::LightingStorageBuffersAccepted(2) &&
                    !Abi::LightingStorageBuffersAccepted(3)),

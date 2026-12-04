@@ -111,20 +111,21 @@ static_assert(ShaderAbi::kMaxDirectionalLights * ShaderAbi::kMaxCascadesPerLight
 // planned light past the lighting's directional lights is a Programmer Error (the two come from DirectionalLightsFor).
 void ApplyShadows(ViewLighting& lighting, const CameraShadows& shadows, TextureId shadowArray);
 
-// render's Resource in the render World (mesh_render): the directional lights' shadow array (a Depth Array target,
-// keyed by nothing but the frame's need, as Bevy's: no light keeps a layer from frame to frame; its size and layers),
-// and this frame's plan of every camera (ExtractedCameras' order).
+// render's Resource in the render World (mesh_render): this frame's directional lights' shadow array (taken from
+// render_world's RenderTargetCache at the layers the frame needs, as Bevy's: no light keeps a layer from frame to
+// frame; none when no layer is needed) and this frame's plan of every camera (ExtractedCameras' order).
 struct ShadowMaps final {
     std::optional<TextureId> directional;
-    std::uint32_t size = 0;
-    std::uint32_t allocatedLayers = 0;
     std::vector<CameraShadows> cameras;
 };
 inline void HashValue(Kernel::Hasher&, const ShadowMaps&) {}
 
-// The shadow array for this frame's plan (maps.cameras): made again (the old one let go) when the plan needs more
-// layers than it has or another size (fewer layers keep it: a camera or a light that comes and goes does not make it
-// again each time); let go when no layer is needed.
-void EnsureShadowArray(ShadowMaps& maps, RenderTextures& textures, std::uint32_t size);
+// The layers a frame's plans need: the most any camera's takes (each camera's start at layer 0).
+[[nodiscard]] std::uint32_t ShadowLayersNeeded(std::span<const CameraShadows> cameras) noexcept;
+
+// The directional lights' shadow array of this many layers of size x size (Bevy's directional_light_depth_texture,
+// light.rs:1525-1538): a Depth Array target, read between its texels by comparison (the shader's sampler, not the
+// target's filter).
+[[nodiscard]] RenderTargetDesc ShadowArrayDesc(std::uint32_t size, std::uint32_t layers) noexcept;
 
 } // namespace GYO::Engine::Render

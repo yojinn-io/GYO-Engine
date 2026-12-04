@@ -198,19 +198,19 @@
    "expect": "\\[gs\\-layer"
   },
   {
-   "id": "sh-view-textures-partial",
-   "what": "RD-4: a shader sampling some of the view's textures but not all is accepted (the lights' registers then off)",
+   "id": "sh-view-textures-count",
+   "what": "RD-4: a shader's samplers counted without the view's textures it reads (a lit shader that reads the shadows refused)",
    "guards": [
     "render RD-21 (暫定)",
     "render-c-shadow-environment-declaration 2.6 RD-21",
     "判定 L4"
    ],
    "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
-   "find": "    return samplers == MaterialSamplers(textures, true);",
-   "replace": "    return samplers > MaterialSamplers(textures, false);",
+   "find": "    if (shader.samplers != MaterialSamplers(textures, shader.viewTextures)) {",
+   "replace": "    if (shader.samplers != MaterialSamplers(textures, 0)) {",
    "target": "gyo_render_tests",
-   "cases": "render: the shadows' ABI: the instance's flags; a light's cascades; the view's five textures",
-   "expect": "\\[rd\\-abi\\-view\\-partial\\]"
+   "cases": "render: the shadows' ABI: the instance's flags; a light's cascades; the view's textures a shader reads",
+   "expect": "\\[rd\\-abi\\-view\\-shadows\\]"
   },
   {
    "id": "sh-copy-layer",

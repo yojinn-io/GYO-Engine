@@ -67,7 +67,8 @@ R::ShaderResourceCounts CountsOf(const EmbeddedShader& shader) noexcept {
     return R::ShaderResourceCounts{.samplers = shader.resources.samplers,
                                    .storageTextures = shader.resources.storageTextures,
                                    .storageBuffers = shader.resources.storageBuffers,
-                                   .uniformBuffers = shader.resources.uniformBuffers};
+                                   .uniformBuffers = shader.resources.uniformBuffers,
+                                   .viewTextures = shader.resources.viewTextures};
 }
 
 // render's ShaderCodeFormat and EmbeddedShaders.hpp's ShaderFormat name the same formats.
@@ -655,7 +656,8 @@ struct GPUDevice::State {
             const ShaderResources resources{.samplers = r.samplers,
                                             .storageTextures = r.storageTextures,
                                             .storageBuffers = r.storageBuffers,
-                                            .uniformBuffers = r.uniformBuffers};
+                                            .uniformBuffers = r.uniformBuffers,
+                                            .viewTextures = r.viewTextures};
             slot->view = EmbeddedShader{slot->name, ShaderStage::Fragment, resources, slot->compiled};
         }
         return slot->view;
@@ -1545,12 +1547,12 @@ struct GPUDevice::State {
         return ViewFallbacks{shadows.release(), pointShadows.release(), environment.release()};
     }
 
-    // The view's textures in their order (render's ShaderAbi.hpp, kViewTextures): the pass's shadow array with the
-    // comparison sampler, else the fallbacks (no shadow, no point shadow, no environment light, no occlusion). Why they
-    // cannot be bound, when they cannot: the device has no fallbacks, or the pass names a shadow array with no GPU
-    // texture here, or its own target.
-    bool AppendViewTextures(const R::ViewLighting& lighting, const R::PassWrites& writes, std::vector<SDL_GPUTextureSamplerBinding>& out,
-                            std::string& refusal) const {
+    // The view's textures a shader reads (viewTextures, a set of bits: render's ShaderAbi.hpp, kViewTextures), in
+    // their slot order: the pass's shadow array with the comparison sampler, else the fallbacks (no shadow, no point
+    // shadow, no environment light, no occlusion). Why they cannot be bound, when they cannot: the device has no
+    // fallbacks, or the pass names a shadow array with no GPU texture here, or its own target, for a shader that reads it.
+    bool AppendViewTextures(const std::uint32_t viewTextures, const R::ViewLighting& lighting, const R::PassWrites& writes,
+                            std::vector<SDL_GPUTextureSamplerBinding>& out, std::string& refusal) const {
         if (!viewFallbacks) {
             refusal = viewFallbacks.error().message;
             return false;
@@ -1561,7 +1563,7 @@ struct GPUDevice::State {
         view[Abi::kViewEnvironmentDiffuseTexture] = {viewFallbacks->environment, linear};
         view[Abi::kViewEnvironmentSpecularTexture] = {viewFallbacks->environment, linear};
         view[Abi::kViewAmbientOcclusionTexture] = {white.texture, nearest};
-        if (lighting.shadows) {
+        if (lighting.shadows && (viewTextures & Abi::ViewTextureBit(Abi::kViewShadowsTexture)) != 0) {
             const std::optional<Sampled> array = SampledOf(*lighting.shadows);
             if (!array || SamplesOwnTarget(writes, *lighting.shadows)) {
                 refusal = "a view's shadow array has no GPU texture, or is its pass's target";
@@ -1569,7 +1571,9 @@ struct GPUDevice::State {
             }
             view[Abi::kViewShadowsTexture].texture = array->texture;
         }
-        out.insert(out.end(), view.begin(), view.end());
+        for (std::uint32_t slot = 0; slot < Abi::kViewTextures; ++slot) {
+            if ((viewTextures & Abi::ViewTextureBit(slot)) != 0) out.push_back(view[slot]);
+        }
         return true;
     }
 
@@ -1767,9 +1771,8 @@ struct GPUDevice::State {
                 }
                 bindings.clear();
                 bool sampled = true;
-                // The view's textures, when the shader samples them (render's ShaderAbi.hpp, kViewTextures): after the
-                // material's.
-                const bool viewTextures = Abi::SamplesViewTextures(shader->resources.samplers, material->textures.size());
+                // The view's textures the shader reads (render's ShaderAbi.hpp, kViewTextures): after the material's.
+                const std::uint32_t viewTextures = shader->resources.viewTextures;
                 for (std::size_t t = 0; t < material->textures.size() && sampled; ++t) {
                     const R::TextureId texture = material->textures[t];
                     const std::optional<Sampled> tex = SampledOf(texture);
@@ -1783,7 +1786,7 @@ struct GPUDevice::State {
                     tally.lastRefusal = "a material's texture has no GPU texture, or is its pass's target";
                     continue;
                 }
-                if (viewTextures && !AppendViewTextures(*lighting, writes, bindings, tally.lastRefusal)) {
+                if (viewTextures != 0 && !AppendViewTextures(viewTextures, *lighting, writes, bindings, tally.lastRefusal)) {
                     ++tally.skippedDraws;
                     continue;
                 }

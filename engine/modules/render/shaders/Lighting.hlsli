@@ -6,7 +6,7 @@
 // curve, the lights' header and the directional lights with their shadows' cascades), slot 1 the point and spot lights
 // (pointLights). A shader defines their registers before it includes this: GYO_LIGHTING_VIEW_REGISTER t[its sampler
 // count] and GYO_LIGHTING_POINTS_REGISTER t[its sampler count + 1] (ViewTextures.hlsli defines both for a shader that
-// samples the view's textures: StandardMaterial's four textures and the view's five, t9 and t10). The Engine's lit
+// samples the view's textures, after the material's and the view's it reads: StandardMaterial's four and the shadows, t5 and t6). The Engine's lit
 // materials and a game's lit shaders read the same.
 #include "../include/engine/render/LightingLimits.h"
 

@@ -202,26 +202,20 @@ void ApplyShadows(ViewLighting& lighting, const CameraShadows& shadows, const Te
     lighting.shadows = shadowArray;
 }
 
-void EnsureShadowArray(ShadowMaps& maps, RenderTextures& textures, const std::uint32_t size) {
+std::uint32_t ShadowLayersNeeded(const std::span<const CameraShadows> cameras) noexcept {
     std::uint32_t needed = 0;
-    for (const CameraShadows& camera : maps.cameras) needed = std::max(needed, camera.layersNeeded);
-    if (maps.directional && (needed == 0 || needed > maps.allocatedLayers || size != maps.size)) {
-        textures.Release(*maps.directional);
-        maps.directional.reset();
-        maps.allocatedLayers = 0;
-        maps.size = 0;
-    }
-    if (needed > 0 && !maps.directional) {
-        RenderTargetDesc desc;
-        desc.size = TargetSize{size, size};
-        desc.format = RenderTargetFormat::Depth;
-        desc.filter = TextureFilter::Nearest;
-        desc.shape = TargetShape::Array;
-        desc.layers = needed;
-        maps.directional = textures.CreateTarget(desc);
-        maps.allocatedLayers = needed;
-        maps.size = size;
-    }
+    for (const CameraShadows& camera : cameras) needed = std::max(needed, camera.layersNeeded);
+    return needed;
+}
+
+RenderTargetDesc ShadowArrayDesc(const std::uint32_t size, const std::uint32_t layers) noexcept {
+    RenderTargetDesc desc;
+    desc.size = TargetSize{size, size};
+    desc.format = RenderTargetFormat::Depth;
+    desc.filter = TextureFilter::Nearest;
+    desc.shape = TargetShape::Array;
+    desc.layers = layers;
+    return desc;
 }
 
 } // namespace GYO::Engine::Render

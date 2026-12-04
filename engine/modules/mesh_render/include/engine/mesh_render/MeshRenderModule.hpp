@@ -17,8 +17,8 @@
 //   MeshRenderOptions::meshBytesPerFrame limits the bytes of new meshes a frame makes (RenderModelMeshes); how many
 //   wait goes to the Product's MeshRenderStatus.
 // - QueueShadowPasses, in the same stage before Queue3dPasses: cuts each 3D camera's shadowed directional lights into
-//   cascades, keeps the shadow array (render's ShadowMaps) and puts one depth-only pass per cascade in the camera's
-//   Prepass (C declaration 2.3 point 5).
+//   cascades, takes the frame's shadow array from render_world's RenderTargetCache (render's ShadowMaps) and puts one
+//   depth-only pass per cascade in the camera's Prepass (C declaration 2.3 point 5).
 // - Queue3dPasses, in MeshRenderOptions::schedule / stage (Main / Update): puts each extracted 3D camera's Queue3d
 //   pass in the Opaque phase of its slot of CameraPasses (its blended draws after its opaque ones, in the one pass);
 //   camera_render composes them.

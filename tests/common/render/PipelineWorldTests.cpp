@@ -29,6 +29,7 @@
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderMeshes.hpp"
 #include "engine/render/RenderCommands.hpp"
+#include "engine/render/RenderTargetCache.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/sprite_render/SpriteRenderModule.hpp"
@@ -1517,6 +1518,16 @@ TEST_CASE("render_extract: two cameras share the shadow array: each draws its ca
     CHECK_MESSAGE((layers == std::vector<std::uint32_t>{0, 1, 0, 1}), "[re-shadow-cameras-layers] each camera from layer 0");
     CHECK_MESSAGE((arrays.size() == 6 && std::all_of(arrays.begin(), arrays.end(), [&](const R::TextureId id) { return id == arrays.front(); })),
                   "[re-shadow-cameras-array] one array for both, each scene reading it");
+    // No frame takes it once the sun's shadows are off: render_world's RenderTargetCache lets it go kCachedTargetFrames
+    // frames later.
+    const R::TextureId array = arrays.front();
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    sun.shadowMapsEnabled = false;
+    game.Insert(4, sun);
+    Frames(*p);
+    CHECK_MESSAGE(textures.FindTarget(array) != nullptr, "[re-shadow-array-kept] kept the frame after");
+    Frames(*p, static_cast<int>(R::kCachedTargetFrames));
+    CHECK_MESSAGE(textures.FindTarget(array) == nullptr, "[re-shadow-array-released] let go when no frame takes it");
 }
 
 TEST_CASE("render_extract: a material's picture sampled decoded and as stored is two textures; each format once") {

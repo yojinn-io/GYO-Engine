@@ -5,6 +5,7 @@
 // TonemappingMethods.h, Lighting.hlsli, Pbr.hlsli and LightingLimits.h; a backend binds what is written here. Both
 // sides change together.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -135,14 +136,18 @@ inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
 }
 
 // ---- The view's textures a lit material samples after its own (C declaration 1.2 point 1; Design Invariant RD-4): the
-// ones that are the view's and not the material's (Bevy binds them in its view bind group, bevy_pbr/src/render/
-// mesh_view_bindings.wesl:14-21,53). SDL_GPU numbers a stage's sampled textures before its storage buffers in one run
-// of t registers (SDL_gpu.h:2694-2697), so they come after the material's textures and before the lights' buffers: a
-// shader that samples them declares all kViewTextures, at sampler slots textures + 0 to textures + 4 (registers
-// t[textures] to t[textures + 4]), in this order; one that does not declares none (the lights' buffers then come right
-// after its textures, as before). A backend binds a view's texture where the pass has one (ViewLighting) and its own
-// fallback where it has none: an array of one layer cleared to far (no shadow), a cube cleared to far, black cubes, a
-// white texture (no occlusion).
+// ones that are the view's and not the material's. A shader says which of them it reads (the user's Q3 C, 2026-12-04):
+// it defines a flag for each before it includes ViewTextures.hlsli (GYO_VIEW_SHADOWS, GYO_VIEW_POINT_SHADOWS,
+// GYO_VIEW_ENVIRONMENT for the environment's two, GYO_VIEW_AMBIENT_OCCLUSION), which declares those slots under their
+// names (kViewTextureNames); the shader tool records the slots the compiled shader reads, by those names, as a set of
+// bits (ShaderResourceCounts::viewTextures), and a backend binds those slots and no others. Bevy decides its view
+// layout's entries by flags the same way (MeshPipelineViewLayoutKey, bevy_pbr/src/render/mesh_view_bindings.rs:102-201,
+// 382-523; its shadow maps are in every layout, :293-313, as here any slot a shader reads is always bound: the view's
+// own texture or a fallback). SDL_GPU numbers a stage's sampled textures before its storage buffers in one run of t
+// registers (SDL_gpu.h:2694-2697), so the slots read come after the material's textures, in slot order with no gap
+// (t[textures], t[textures + 1], ...), and the lights' buffers right after them. A backend binds a view's texture where
+// the pass has one (ViewLighting) and its own fallback where it has none: an array of one layer cleared to far (no
+// shadow), a cube array cleared to far, black cubes, a white texture (no occlusion).
 inline constexpr std::uint32_t kViewTextures = GYO_VIEW_TEXTURES;
 // The directional and spot lights' shadows: a Depth array, sampled with depth comparison (LESS_OR_EQUAL: lit where
 // the reference is no farther than the stored depth), between texels linearly.
@@ -152,20 +157,22 @@ inline constexpr std::uint32_t kViewPointShadowsTexture = 1;
 inline constexpr std::uint32_t kViewEnvironmentDiffuseTexture = 2;
 inline constexpr std::uint32_t kViewEnvironmentSpecularTexture = 3;
 inline constexpr std::uint32_t kViewAmbientOcclusionTexture = 4;
-// The samplers a material's shader declares: its textures', and the view's when it samples them.
-[[nodiscard]] constexpr std::uint32_t MaterialSamplers(const std::size_t textures, const bool viewTextures) noexcept {
-    return static_cast<std::uint32_t>(textures) + (viewTextures ? kViewTextures : 0);
-}
-// Whether a material's shader declaring this many samplers samples the view's textures (the one reading of the count
-// MaterialMisfit judges by and a backend binds by).
-[[nodiscard]] constexpr bool SamplesViewTextures(const std::uint32_t samplers, const std::size_t textures) noexcept {
-    return samplers == MaterialSamplers(textures, true);
+// Each slot's texture's name in ViewTextures.hlsli, by which the shader tool knows it (the tool cannot include render,
+// so it writes them out again).
+inline constexpr std::array<std::string_view, kViewTextures> kViewTextureNames{"viewShadows", "viewPointShadows", "viewEnvironmentDiffuse",
+                                                                               "viewEnvironmentSpecular", "viewAmbientOcclusion"};
+// A slot's bit in a set of view textures, and the set of them all.
+[[nodiscard]] constexpr std::uint32_t ViewTextureBit(const std::uint32_t slot) noexcept { return 1U << slot; }
+inline constexpr std::uint32_t kAllViewTextures = (1U << kViewTextures) - 1;
+// The samplers a material's shader declares: its textures', and the view's it reads.
+[[nodiscard]] constexpr std::uint32_t MaterialSamplers(const std::size_t textures, const std::uint32_t viewTextures) noexcept {
+    return static_cast<std::uint32_t>(textures) + ViewTextureCount(viewTextures);
 }
 
 // ---- The lights a lit material reads (render-pipeline declaration 19.3 point 6; Design Invariant RD-17; the C++ side
 // of shaders/Lighting.hlsli). Two fragment storage buffers after the material's sampled textures (SDL_GPU puts storage
 // buffers after the sampled textures in t[n], space2: SDL_gpu.h:2696-2697), so their registers are t[the shader's
-// sampler count + slot] (its textures', and the view's when it samples them): slot kLightingViewSlot the view, one GpuView (the camera's position, exposure and tonemapping
+// sampler count + slot] (its textures', and the view's it reads): slot kLightingViewSlot the view, one GpuView (the camera's position, exposure and tonemapping
 // curve, and the lights' header: the ambient light, the counts, the directional lights; the user's Q-B4-4, one buffer
 // for the view where Bevy binds its ViewUniform and its Lights apart), slot kLightingPointsSlot the point and spot
 // lights (GpuPointLight, points first). A shader
@@ -192,11 +199,10 @@ inline constexpr std::uint32_t kMaxCascadesPerLight = GYO_MAX_CASCADES_PER_LIGHT
                                                    const bool linear) noexcept {
     if (shader.storageTextures != 0) return "the shader declares storage textures (a material has none)";
     if (!LightingStorageBuffersAccepted(shader.storageBuffers)) return "the shader declares storage buffers other than the lights' (none, the view's, or it and the point lights)";
-    const bool viewTextures = SamplesViewTextures(shader.samplers, textures);
-    if (shader.samplers != MaterialSamplers(textures, false) && !viewTextures) {
-        return "the shader samples another number of textures than the material has (with the view's five or not)";
+    if ((shader.viewTextures & ~kAllViewTextures) != 0) return "the shader reads view textures the ABI does not have";
+    if (shader.samplers != MaterialSamplers(textures, shader.viewTextures)) {
+        return "the shader samples another number of textures than the material has and the view's it reads";
     }
-    if (viewTextures && shader.storageBuffers == 0) return "the shader samples the view's textures without the view's buffer";
     if (!MaterialUniformBuffersAccepted(shader.uniformBuffers, parameterBytes != 0, linear)) {
         return "the shader declares uniforms other than the parameters' (and, on a linear target, the linear colour's)";
     }
@@ -303,7 +309,7 @@ static_assert(sizeof(GpuPointLight) == 64);
 // ---- The built-in PBR material (render-pipeline declaration 19.3 point 4; Design Invariant RD-18; StandardMaterial.hpp):
 // its fragment shaders, lit (encoded: tonemapped and encoded in the shader, linear: linear light for the tonemapping
 // pass) and unlit (StandardMaterial::unlit), its four textures in this order at sampler slots 0 to 3, its parameters
-// at fragment uniform slot 0. Lit, it samples the view's textures (t4 to t8) and reads both lighting buffers (t9, t10);
+// at fragment uniform slot 0. Lit, it samples the view's shadows (t4, GYO_VIEW_SHADOWS) and reads both lighting buffers (t5, t6);
 // unlit, none, and its base colour texture alone. None declares LinearColourUniform: its textures' formats say how they sample.
 inline constexpr std::string_view kStandardFragmentSource = "standard.frag.hlsl";
 inline constexpr std::string_view kStandardLinearFragmentSource = "standard_linear.frag.hlsl";
@@ -354,6 +360,7 @@ inline constexpr std::uint32_t kFullscreenFragmentUniformBuffersAtMost = 1;
 // bytes; nullptr when it fits (as MaterialMisfit, for the full-screen ABI).
 [[nodiscard]] constexpr const char* FullscreenMisfit(const ShaderResourceCounts& shader, const std::size_t inputs, const std::size_t parameterBytes) noexcept {
     if (shader.storageTextures != 0 || shader.storageBuffers != 0) return "the shader declares storage textures or buffers (a full-screen pass has none)";
+    if (shader.viewTextures != 0) return "the shader reads the view's textures (a full-screen pass has none)";
     if (shader.samplers != inputs) return "the shader samples another number of inputs than the pass has";
     if ((parameterBytes != 0) != (shader.uniformBuffers != 0) || shader.uniformBuffers > kFullscreenFragmentUniformBuffersAtMost) {
         return "the shader declares uniforms other than the pass's parameters'";

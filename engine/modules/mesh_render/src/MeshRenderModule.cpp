@@ -21,6 +21,7 @@
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderMeshes.hpp"
 #include "engine/render/RenderShaders.hpp"
+#include "engine/render/RenderTargetCache.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render/Shadows.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
@@ -188,16 +189,20 @@ SystemResult ExtractLights(Kernel::Extract<Kernel::Read<Render::DirectionalLight
 }
 
 // The directional lights' shadows (C declaration 2.3 points 4 and 5; Shadows.hpp): each 3D camera's plan, the shadow
-// array it needs, and one depth-only pass per cascade in the camera's Prepass.
+// array the frame needs (taken from render_world's RenderTargetCache), and one depth-only pass per cascade in the
+// camera's Prepass.
 SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel::Res<Render::Extracted3dItems> items,
                                Kernel::Res<Render::ExtractedLights> lights, Kernel::ResMut<Render::ShadowMaps> maps,
-                               Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::CameraPasses> passes) {
+                               Kernel::ResMut<Render::RenderTargetCache> cache, Kernel::ResMut<Render::RenderTextures> textures,
+                               Kernel::ResMut<Render::CameraPasses> passes) {
     Render::ShadowMaps& shadow = maps.Get();
     Render::CameraPasses& slots = passes.Get();
     shadow.cameras.clear();
     for (const Render::ExtractedCamera& camera : cameras->cameras) shadow.cameras.push_back(Render::PlanShadows(camera, *lights));
-    Render::EnsureShadowArray(shadow, textures.Get(), lights->shadowMapSize);
-    if (!shadow.directional) return {};
+    const std::uint32_t layers = Render::ShadowLayersNeeded(shadow.cameras);
+    shadow.directional.reset();
+    if (layers == 0) return {};
+    shadow.directional = cache.Get().Take(textures.Get(), Render::ShadowArrayDesc(lights->shadowMapSize, layers));
     for (std::size_t i = 0; i < shadow.cameras.size() && i < slots.byCamera.size(); ++i) {
         for (const Render::CameraShadows::Light& light : shadow.cameras[i].lights) {
             const std::vector<Render::ShadowCaster> casters = Render::CastersFor(items->items, light.renderLayers, light.lightFromWorld);

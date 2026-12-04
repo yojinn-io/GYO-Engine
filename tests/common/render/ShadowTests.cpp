@@ -16,6 +16,7 @@
 #include "engine/math/linear/Quaternion.hpp"
 #include "engine/render/Lights.hpp"
 #include "engine/render/Pipeline3d.hpp"
+#include "engine/render/RenderTargetCache.hpp"
 #include "engine/render/ShaderAbi.hpp"
 #include "engine/render/Shadows.hpp"
 #include "engine/transform/Transform.hpp"
@@ -133,7 +134,7 @@ TEST_CASE("render: CascadeShadowConfigOf cuts Bevy's exponential bounds; its bui
     GYO_CHECK_ASSERTS(static_cast<void>(R::CascadeShadowConfigOf(bad)));
 }
 
-TEST_CASE("render: the shadows' ABI: the instance's flags; a light's cascades; the view's five textures") {
+TEST_CASE("render: the shadows' ABI: the instance's flags; a light's cascades; the view's textures a shader reads") {
     CHECK_MESSAGE((sizeof(R::Instance3D) == 72 && Abi::kMesh3DFlagsOffset == 68 && Abi::kMesh3DFlagsLocation == 9 && Abi::kMesh3DColorOffset == 64),
                   "[rd-abi-instance] world, colour, flags: 72 bytes, the earlier offsets kept, flags at location 9");
     R::ViewLighting view;
@@ -166,17 +167,24 @@ TEST_CASE("render: the shadows' ABI: the instance's flags; a light's cascades; t
     lit.storageBuffers = 2;
     lit.samplers = 4;
     CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) == nullptr, "[rd-abi-view-none] its textures alone");
+    lit.viewTextures = Abi::ViewTextureBit(Abi::kViewShadowsTexture);
+    lit.samplers = 5;
+    CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) == nullptr, "[rd-abi-view-shadows] its textures and the shadows it reads");
+    lit.viewTextures = Abi::kAllViewTextures;
     lit.samplers = 9;
-    CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) == nullptr, "[rd-abi-view-all] its textures and the view's five");
-    bool partial = true;
-    for (std::uint32_t s = 5; s <= 8; ++s) {
-        lit.samplers = s;
-        partial = partial && Abi::MaterialMisfit(lit, 4, 64, false) != nullptr;
-    }
-    CHECK_MESSAGE(partial, "[rd-abi-view-partial] some of the view's textures but not all: a misfit");
-    lit.samplers = 9;
+    CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) == nullptr, "[rd-abi-view-all] its textures and all the view's");
+    lit.samplers = 8;
+    CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) != nullptr, "[rd-abi-view-count] a sampler fewer than its textures and the view's it reads");
+    lit.viewTextures = Abi::ViewTextureBit(Abi::kViewTextures);
+    lit.samplers = 5;
+    CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) != nullptr, "[rd-abi-view-unknown] a view texture past the ABI's");
+    lit.viewTextures = Abi::ViewTextureBit(Abi::kViewAmbientOcclusionTexture);
     lit.storageBuffers = 0;
-    CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) != nullptr, "[rd-abi-view-without-view] the view's textures without its buffer");
+    CHECK_MESSAGE(Abi::MaterialMisfit(lit, 4, 64, false) == nullptr, "[rd-abi-view-without-lights] the occlusion alone, unlit");
+    R::ShaderResourceCounts fullscreen{};
+    fullscreen.samplers = 1;
+    fullscreen.viewTextures = Abi::ViewTextureBit(Abi::kViewShadowsTexture);
+    CHECK_MESSAGE(Abi::FullscreenMisfit(fullscreen, 1, 0) != nullptr, "[rd-abi-fullscreen-view] a full-screen pass reads no view texture");
 }
 
 TEST_CASE("render: an array target is a Depth target of 1 to kMaxTargetLayers layers") {
@@ -330,31 +338,42 @@ TEST_CASE("pipeline3d: a camera's shadowed lights take layers in turn; the view 
     CHECK_MESSAGE((Near(lighting.directional[0].shadow->normalBias, 1.8F * std::numbers::sqrt2_v<float>) && lighting.directional[0].shadow->depthBias == 0.02F),
                   "[sh-apply-bias] the normal bias times sqrt 2 (light.rs:867)");
 
+    CHECK_MESSAGE((R::ShadowLayersNeeded(std::vector<R::CameraShadows>{plan, R::CameraShadows{{}, 12}, R::CameraShadows{{}, 3}}) == 12 &&
+                   R::ShadowLayersNeeded({}) == 0),
+                  "[sh-layers-needed] the most any camera takes; none without cameras");
+    const R::RenderTargetDesc desc = R::ShadowArrayDesc(1024, 8);
+    CHECK_MESSAGE((desc.shape == R::TargetShape::Array && desc.layers == 8 && desc.format == R::RenderTargetFormat::Depth &&
+                   std::get<R::TargetSize>(desc.size) == R::TargetSize{1024, 1024}),
+                  "[sh-array-desc] a Depth array of the layers needed, the map's size");
+}
+
+TEST_CASE("render: RenderTargetCache gives a frame a target of its description and the same one the next frames; lets it go "
+          "kCachedTargetFrames frames after the last that took it") {
     R::RenderTextures textures;
-    R::ShadowMaps maps;
-    maps.cameras = {plan};
-    R::EnsureShadowArray(maps, textures, 1024);
-    REQUIRE(maps.directional.has_value());
-    const R::TextureId first = *maps.directional;
-    const R::RenderTargetDesc* desc = textures.FindTarget(first);
-    CHECK_MESSAGE((desc != nullptr && desc->shape == R::TargetShape::Array && desc->layers == 8 && desc->format == R::RenderTargetFormat::Depth &&
-                   std::get<R::TargetSize>(desc->size) == R::TargetSize{1024, 1024}),
-                  "[sh-array-made] a Depth array of the layers needed, the map's size");
-    R::EnsureShadowArray(maps, textures, 1024);
-    CHECK_MESSAGE(maps.directional == first, "[sh-array-kept] kept while the need is the same");
-    maps.cameras = {R::CameraShadows{{}, 4}};
-    R::EnsureShadowArray(maps, textures, 1024);
-    CHECK_MESSAGE((maps.directional == first && maps.allocatedLayers == 8), "[sh-array-fewer] fewer layers keep it");
-    maps.cameras = {R::CameraShadows{{}, 12}};
-    R::EnsureShadowArray(maps, textures, 1024);
-    CHECK_MESSAGE((maps.directional && *maps.directional != first && textures.FindTarget(first) == nullptr && maps.allocatedLayers == 12),
-                  "[sh-array-again] made again for more layers");
-    const R::TextureId twelve = *maps.directional;
-    R::EnsureShadowArray(maps, textures, 512);
-    CHECK_MESSAGE((maps.directional && *maps.directional != twelve && maps.size == 512), "[sh-array-size] made again for another size");
-    maps.cameras.clear();
-    R::EnsureShadowArray(maps, textures, 1024);
-    CHECK_MESSAGE(!maps.directional.has_value(), "[sh-array-gone] let go when nothing needs it");
+    R::RenderTargetCache cache;
+    const R::RenderTargetDesc eight = R::ShadowArrayDesc(1024, 8);
+    const R::TextureId first = cache.Take(textures, eight);
+    const R::RenderTargetDesc* made = textures.FindTarget(first);
+    CHECK_MESSAGE((made != nullptr && *made == eight), "[tc-take-new] a new target of the description");
+    const R::TextureId second = cache.Take(textures, eight);
+    CHECK_MESSAGE((second != first && textures.FindTarget(second) != nullptr), "[tc-take-taken] taken this frame: another one");
+    cache.EndFrame(textures);
+    CHECK_MESSAGE((cache.Take(textures, eight) == first && cache.Count() == 2), "[tc-take-reused] the next frame: the first one again, nothing made");
+    const R::TextureId twelve = cache.Take(textures, R::ShadowArrayDesc(1024, 12));
+    CHECK_MESSAGE((twelve != first && twelve != second && textures.FindTarget(twelve)->layers == 12), "[tc-take-other] another description: another target");
+    cache.EndFrame(textures);
+    // second was last taken in frame 0, first in frame 1: second goes at the end of frame 2, first at the end of frame 3.
+    CHECK_MESSAGE((textures.FindTarget(second) != nullptr && textures.FindTarget(first) != nullptr), "[tc-kept] kept the frames after");
+    static_cast<void>(cache.Take(textures, R::ShadowArrayDesc(1024, 12)));
+    cache.EndFrame(textures);
+    CHECK_MESSAGE((textures.FindTarget(second) == nullptr && textures.FindTarget(first) != nullptr && cache.Count() == 2),
+                  "[tc-released] not taken for kCachedTargetFrames frames: let go, the others kept");
+    static_cast<void>(cache.Take(textures, R::ShadowArrayDesc(1024, 12)));
+    cache.EndFrame(textures);
+    CHECK_MESSAGE((textures.FindTarget(first) == nullptr && textures.FindTarget(twelve) != nullptr && cache.Count() == 1),
+                  "[tc-released-fewer] the frames take more layers: the old array goes, its memory back");
+    for (std::uint32_t frame = 0; frame < R::kCachedTargetFrames; ++frame) cache.EndFrame(textures);
+    CHECK_MESSAGE((textures.FindTarget(twelve) == nullptr && cache.Count() == 0), "[tc-released-unused] none taken: all let go");
 }
 
 TEST_CASE("pipeline3d: a mesh that receives no shadow is flagged on its instance; a pass reads its shadow array") {

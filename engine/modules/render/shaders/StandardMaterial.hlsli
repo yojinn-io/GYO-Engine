@@ -3,9 +3,11 @@
 // StandardMaterial's fragment stage (render-pipeline declaration 19.3 point 4; the C++ side is
 // include/engine/render/StandardMaterial.hpp and ShaderAbi.hpp's kStandard* and StandardMaterialParameters, Design
 // Invariant RD-4): its textures base (Mesh3D.hlsli's meshTexture, t0), emissive, ORM, normal map at t0 to t3, its
-// parameters at b0, the view's textures after them (t4 to t8), then the view's lights (t9, t10). Bevy's
-// pbr_fragment.wesl and pbr_functions.wesl's apply_pbr_lighting with StandardMaterial's parts.
+// parameters at b0, the view's shadows after them (t4; the view's textures it reads, ViewTextures.hlsli), then the
+// view's lights (t5, t6). Bevy's pbr_fragment.wesl and pbr_functions.wesl's apply_pbr_lighting with StandardMaterial's
+// parts.
 #define GYO_MATERIAL_TEXTURES 4
+#define GYO_VIEW_SHADOWS 1
 #include "Mesh3D.hlsli"
 #include "Color.hlsli"
 #include "ViewTextures.hlsli"
