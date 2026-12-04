@@ -102,7 +102,7 @@
 - **#433（`local_32d777f6`）**：12-04 已對齊（#433 宣告第 4.1、8 節，`300b4092f`）。
   - `sfx.json` 不在＝#433：預設建構的 `SoundSettings`（全部都沒寫）＋一筆檔案層級的遺棄；`content.sound` 不變成 optional。
   - 檔存在時，13 個 cue 與 `groups`／`spatial`／`footsteps` ＝本卡。缺 `groups` 而 cue 寫了群組名照舊報錯（12-05 修訂：改成帶群組的聲音都不出、記一次，見第 3 節的修訂）。
-  - 遺棄清單：`ParseSoundSettings` 回自己的清單，`LoadPresentation` 併進同一份回傳，呼叫方記 log。型別由後合併的一方接上。
+  - 遺棄清單：`ParseSoundSettings` 回自己的清單，`LoadPresentation` 併進同一份回傳，呼叫方記 log。型別由後合併的一方接上。（12-05 審查後改形，#433 已對齊：`ParseSoundSettings` 只回 `std::optional<SoundSettings>`，沒寫的東西由 `present::LeftOut(const SoundSettings&)` 推出，和 #433 的 `LeftOut(const XSettings&)` 是同一組 overload；欄位 `PresentationContent::leftOut`；檔在＝`<root>/<file> does not write <句子>`，檔不在＝只一筆 `<root>/<file> is not there (...)`。合併時 #433 `LoadPresentation` 裡聲音那一格的 `soundLeftOut`（目前回空清單）換成 `LeftOut`。）
   - E4：Plugin 不寫 log，失敗放在讀得到的狀態（放 `AudioOutput` 由本卡判，第 4 節）。
   - G2 的 `ParseEventSound` 兩卡都不動（#397）。
 - **#397（`local_b96a35f4`）**：主會話 12-04 判定 #397 §4.8 照 A：`sfx.json` 的 `local_shot`／`remote_shot` 拿掉 clip（只留 volume、maximum_distance、group），升 v7；每把武器的 `viewmodel.event_sounds.json` 加可選的 `"shoot"`。12-04 已和 #397 對齊（#397 同意以下全部）：
