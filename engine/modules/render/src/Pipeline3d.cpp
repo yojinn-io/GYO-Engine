@@ -226,7 +226,7 @@ Math::Matrix4 PlaceMesh(const Math::Matrix4& global, const Model::Mesh& mesh, co
 }
 
 std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<const Extracted3dItem> items,
-                              const std::span<const ExtractedMaterial> materials) {
+                              const std::span<const ExtractedMaterial> materials, const std::span<const Queued3dDraw> queued) {
     if (!camera.is3d || !camera.computed.valid || !camera.view.valid) return std::nullopt;
     // The camera's view (camera's CM-7): world to clip space for the pass, view space for the distances.
     const Math::Matrix4& viewFromWorld = camera.view.viewFromWorld;
@@ -248,25 +248,36 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
     pass.lighting = ViewLightingOf(camera);
 
     // 0: opaque and depth-tested, near to far; 1: blended and depth-tested, far to near; 2: not depth-tested, far to near.
+    // An entry is a mesh item (items[index]) or a queued draw (queued[index]), sorted alike (RD-26).
     struct Entry {
         std::size_t index;
         int group;
         float distance;
+        bool queued;
     };
+    const auto groupOf = [](const bool depthTest, const BlendMode blend) { return !depthTest ? 2 : (blend == BlendMode::Opaque ? 0 : 1); };
+    const auto distanceOf = [&viewFromWorld](const Math::Vec3 origin) { return Math::TransformPoint(viewFromWorld, origin).z; };
     std::vector<Entry> order;
     for (std::size_t i = 0; i < items.size(); ++i) {
         const Extracted3dItem& item = items[i];
         if ((item.layers & camera.layers) == 0) continue;
         if (std::binary_search(camera.culled.begin(), camera.culled.end(), item.entity)) continue;
         if (item.mesh == MeshId{} && item.indices.empty()) continue;
-        const int group = !item.depthTest ? 2 : (item.blend == BlendMode::Opaque ? 0 : 1);
         const Math::Vec3 origin{item.world.values[12], item.world.values[13], item.world.values[14]};
-        order.push_back(Entry{i, group, Math::TransformPoint(viewFromWorld, origin).z});
+        order.push_back(Entry{i, groupOf(item.depthTest, item.blend), distanceOf(origin), false});
     }
+    // The producer chose its camera already (layers, frustum): only a draw of nothing is left out.
+    for (std::size_t i = 0; i < queued.size(); ++i) {
+        const Queued3dDraw& draw = queued[i];
+        if (draw.instances.empty() || (draw.mesh == MeshId{} && draw.indices.empty())) continue;
+        order.push_back(Entry{i, groupOf(draw.depthTest, draw.blend), distanceOf(draw.origin), true});
+    }
+    const auto entityOf = [&](const Entry& e) { return e.queued ? queued[e.index].entity : items[e.index].entity; };
     std::sort(order.begin(), order.end(), [&](const Entry& a, const Entry& b) {
         if (a.group != b.group) return a.group < b.group;
         if (a.distance != b.distance) return a.group == 0 ? a.distance < b.distance : a.distance > b.distance;
-        if (items[a.index].entity != items[b.index].entity) return items[a.index].entity < items[b.index].entity;
+        if (entityOf(a) != entityOf(b)) return entityOf(a) < entityOf(b);
+        if (a.queued != b.queued) return !a.queued;
         return a.index < b.index;
     });
 
@@ -275,72 +286,106 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
     // key (Bevy's Opaque3d bins, no_gpu_preprocessing.rs:122-154): a bin is made where its nearest item stands, so the
     // bins are drawn by their nearest instance and a pass where nothing shares a key is drawn as before. The blended and
     // the not depth-tested are sorted phases: only neighbours with the same key join (Bevy's batching/mod.rs:236-243),
-    // so the far-to-near order holds. Items with geometry of their own (skinned on the CPU) never join.
-    // batchOf[k]: the batch of order[k]; firstOf[b]: the item that opened batch b (its draw's state).
+    // so the far-to-near order holds. Items with geometry of their own (skinned on the CPU) never join, nor does a queued
+    // draw join or take anything in (it is a draw made already).
+    // batchOf[k]: the batch of order[k]; firstOf[b]: the entry (of order) that opened batch b (its draw's state).
     std::vector<std::size_t> batchOf(order.size());
     std::vector<std::size_t> firstOf;
     std::map<BatchKey, std::size_t> bins;
     for (std::size_t k = 0; k < order.size(); ++k) {
         const Entry& e = order[k];
-        const Extracted3dItem& item = items[e.index];
-        if (item.mesh == MeshId{}) {
+        if (e.queued || items[e.index].mesh == MeshId{}) {
             batchOf[k] = firstOf.size();
-            firstOf.push_back(e.index);
+            firstOf.push_back(k);
             continue;
         }
-        const BatchKey key = KeyOf(item);
+        const BatchKey key = KeyOf(items[e.index]);
         if (e.group == 0) {
             const auto [bin, made] = bins.try_emplace(key, firstOf.size());
-            if (made) firstOf.push_back(e.index);
+            if (made) firstOf.push_back(k);
             batchOf[k] = bin->second;
             continue;
         }
         // An item with geometry of its own has mesh 0 in its key, so it never matches an item with a mesh.
-        if (!firstOf.empty() && KeyOf(items[firstOf.back()]) == key) {
+        const Entry* last = firstOf.empty() ? nullptr : &order[firstOf.back()];
+        if (last != nullptr && !last->queued && KeyOf(items[last->index]) == key) {
             batchOf[k] = firstOf.size() - 1;
         } else {
             batchOf[k] = firstOf.size();
-            firstOf.push_back(e.index);
+            firstOf.push_back(k);
         }
     }
 
-    // Each batch's instances in one range, in the order of its items (near to far in a bin): a count, then a fill.
+    // Each batch's instances in one range, in the order of its items (near to far in a bin), a queued draw's in its
+    // own order: a count, then a fill.
+    const auto instancesOf = [&](const Entry& e) { return e.queued ? queued[e.index].instances.size() : std::size_t{1}; };
     std::vector<std::uint32_t> offsetOf(firstOf.size() + 1, 0);
-    for (const std::size_t b : batchOf) ++offsetOf[b + 1];
+    for (std::size_t k = 0; k < order.size(); ++k) offsetOf[batchOf[k] + 1] += static_cast<std::uint32_t>(instancesOf(order[k]));
     for (std::size_t b = 0; b < firstOf.size(); ++b) offsetOf[b + 1] += offsetOf[b];
     std::vector<std::uint32_t> cursor(offsetOf.begin(), offsetOf.end() - 1);
-    pass.instances.resize(order.size());
+    pass.instances.resize(offsetOf.back());
     for (std::size_t k = 0; k < order.size(); ++k) {
+        std::uint32_t& at = cursor[batchOf[k]];
+        if (order[k].queued) {
+            for (const Instance3D& instance : queued[order[k].index].instances) pass.instances[at++] = instance;
+            continue;
+        }
         const Extracted3dItem& item = items[order[k].index];
-        pass.instances[cursor[batchOf[k]]++] = Instance3D{item.world, item.color, item.receivesShadows ? 0U : kInstanceNotShadowReceiver};
+        pass.instances[at++] = Instance3D{item.world, item.color, item.receivesShadows ? 0U : kInstanceNotShadowReceiver};
     }
 
-    // The materials the draws name, each once, in the order they are first named: passOf[m] is material m's index in
-    // the pass's.
+    // The materials the draws name, each once, in the order they are first named: passOf[m] is item material m's index
+    // in the pass's. The items' are each one value already (their extract's AddMaterial): put in as they are, unless a
+    // queued draw's, which may equal one of them, is there too.
     std::map<std::uint32_t, std::uint32_t> passOf;
+    const auto itemMaterial = [&](const std::uint32_t m) {
+        const auto [named, added] = passOf.try_emplace(m, 0);
+        if (added) {
+            if (queued.empty()) {
+                named->second = static_cast<std::uint32_t>(pass.materials.size());
+                pass.materials.push_back(materials[m]);
+            } else {
+                named->second = AddMaterial(pass.materials, materials[m]);
+            }
+        }
+        return named->second;
+    };
+    const auto geometry = [&pass](Draw3D& draw, const MeshId mesh, const std::uint32_t indexCount, const std::vector<Vertex3D>& vertices,
+                                  const std::vector<std::uint32_t>& indices) {
+        if (mesh != MeshId{}) {
+            draw.mesh = mesh;
+            draw.indexCount = indexCount;
+            return;
+        }
+        draw.vertexOffset = static_cast<std::uint32_t>(pass.vertices.size());
+        draw.indexOffset = static_cast<std::uint32_t>(pass.indices.size());
+        draw.indexCount = static_cast<std::uint32_t>(indices.size());
+        pass.vertices.insert(pass.vertices.end(), vertices.begin(), vertices.end());
+        pass.indices.insert(pass.indices.end(), indices.begin(), indices.end());
+    };
     pass.draws.reserve(firstOf.size());
     for (std::size_t b = 0; b < firstOf.size(); ++b) {
-        const Extracted3dItem& item = items[firstOf[b]];
-        GYO_ASSERT(item.material < materials.size() && "an item names a material of its extract");
+        const Entry& e = order[firstOf[b]];
         Draw3D draw;
         draw.instanceOffset = offsetOf[b];
         draw.instanceCount = offsetOf[b + 1] - offsetOf[b];
-        const auto [named, added] = passOf.try_emplace(item.material, static_cast<std::uint32_t>(pass.materials.size()));
-        if (added) pass.materials.push_back(materials[item.material]);
-        draw.material = named->second;
-        draw.blend = item.blend;
-        draw.depthTest = item.depthTest;
-        draw.depthWrite = item.depthWrite;
-        draw.cull = item.cull;
-        if (item.mesh != MeshId{}) {
-            draw.mesh = item.mesh;
-            draw.indexCount = item.indexCount;
+        if (e.queued) {
+            const Queued3dDraw& q = queued[e.index];
+            draw.material = AddMaterial(pass.materials, q.material);
+            draw.blend = q.blend;
+            draw.depthTest = q.depthTest;
+            draw.depthWrite = q.depthWrite;
+            draw.cull = q.cull;
+            geometry(draw, q.mesh, q.indexCount, q.vertices, q.indices);
         } else {
-            draw.vertexOffset = static_cast<std::uint32_t>(pass.vertices.size());
-            draw.indexOffset = static_cast<std::uint32_t>(pass.indices.size());
-            draw.indexCount = static_cast<std::uint32_t>(item.indices.size());
-            pass.vertices.insert(pass.vertices.end(), item.vertices.begin(), item.vertices.end());
-            pass.indices.insert(pass.indices.end(), item.indices.begin(), item.indices.end());
+            const Extracted3dItem& item = items[e.index];
+            GYO_ASSERT(item.material < materials.size() && "an item names a material of its extract");
+            draw.material = itemMaterial(item.material);
+            draw.blend = item.blend;
+            draw.depthTest = item.depthTest;
+            draw.depthWrite = item.depthWrite;
+            draw.cull = item.cull;
+            geometry(draw, item.mesh, item.indexCount, item.vertices, item.indices);
         }
         pass.draws.push_back(draw);
     }

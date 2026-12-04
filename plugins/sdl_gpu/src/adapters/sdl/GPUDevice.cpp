@@ -543,6 +543,15 @@ struct GPUDevice::State {
             target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
             target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
             target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+        } else if (blend == R::BlendMode::Add) {
+            // Light added; the target's alpha kept (not Godot's src.a added: added light covers nothing).
+            target.blend_state.enable_blend = true;
+            target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+            target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
         }
         return target;
     }

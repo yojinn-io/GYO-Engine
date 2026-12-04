@@ -156,8 +156,8 @@
     "render-pipeline-declaration 17.6 RD-16"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "        draw.material = named->second;",
-   "replace": "        draw.material = item.material;",
+   "find": "            draw.material = itemMaterial(item.material);",
+   "replace": "            draw.material = (static_cast<void>(itemMaterial(item.material)), item.material);",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: materials of one value*",
    "expect": "\\[p3\\-pass\\-materials\\-own\\]"
@@ -169,8 +169,8 @@
     "render-pipeline-declaration 17.6 RD-16"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "        if (added) pass.materials.push_back(materials[item.material]);\n        draw.material = named->second;",
-   "replace": "        pass.materials.push_back(materials[item.material]);\n        draw.material = static_cast<std::uint32_t>(pass.materials.size() - 1);",
+   "find": "        const auto [named, added] = passOf.try_emplace(m, 0);\n        if (added) {",
+   "replace": "        auto [named, added] = passOf.try_emplace(m, 0);\n        added = true;\n        if (added) {",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: materials of one value*",
    "expect": "\\[p3\\-pass\\-materials\\-once\\]"

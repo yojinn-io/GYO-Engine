@@ -124,6 +124,15 @@ TEST_CASE("render material: a material file's defaults, and a built-in shader by
     CHECK(context.References().empty());
 }
 
+TEST_CASE("render material: a material file's blend \"add\" is BlendMode::Add, in version 1") {
+    A::LoadContext context(A::AssetId("material.spark"), "materials/spark.json", R::MaterialLoader::kDefaultMaxBytes);
+    const auto loaded = R::MaterialLoader{}.Load(Bytes(R"({"version": 1, "shader": {"builtin": {"encoded": "mesh3d.frag"}}, "blend": "add"})"),
+                                                 R::MaterialLoaderSettings{}, context);
+    REQUIRE_MESSAGE(loaded.has_value(), (loaded ? std::string() : loaded.error().message + ": " + loaded.error().detail));
+    CHECK_MESSAGE(loaded->blend == R::BlendMode::Add, "[mf-add] \"add\" read as Add");
+    CHECK_MESSAGE(!loaded->depthWrite.has_value(), "[mf-add] its depth written by its blend (not, for a blended one)");
+}
+
 TEST_CASE("render material: a material file that is not one, of another version, or with a member version 1 does not have is refused") {
     struct Case {
         const char* text;
@@ -136,7 +145,7 @@ TEST_CASE("render material: a material file that is not one, of another version,
                           Case{R"({"version": 2, "shader": "s"})", R::MaterialLoaderCode::UnknownVersion, "[mf-version-2]"},
                           Case{R"({"version": 1})", R::MaterialLoaderCode::BadMember, "[mf-no-shader]"},
                           Case{R"({"version": 1, "shader": "s", "colour": [1]})", R::MaterialLoaderCode::BadMember, "[mf-unknown-member]"},
-                          Case{R"({"version": 1, "shader": "s", "blend": "add"})", R::MaterialLoaderCode::BadMember, "[mf-bad-blend]"},
+                          Case{R"({"version": 1, "shader": "s", "blend": "multiply"})", R::MaterialLoaderCode::BadMember, "[mf-bad-blend]"},
                           Case{R"({"version": 1, "shader": "s", "textures": [{"filter": "linear"}]})", R::MaterialLoaderCode::BadMember, "[mf-texture-no-image]"},
                           Case{R"({"version": 1, "shader": "s", "parameters": {"tint": "red"}})", R::MaterialLoaderCode::BadMember, "[mf-bad-parameter]"},
                           Case{R"({"version": 1, "shader": {"builtin": {"encoded": "mesh3d.frag"}}, "parameters": {"tint": [1]}})",

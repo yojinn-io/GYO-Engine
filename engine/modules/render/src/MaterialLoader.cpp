@@ -120,8 +120,10 @@ Base::Result<Material3d, Asset::LoaderFailure<MaterialLoaderCode>> MaterialLoade
             }
         } else if (key == "blend") {
             const std::optional<std::string> text = StringOf(member.value);
-            if (!text || (*text != "opaque" && *text != "alpha")) return BadMember(context, "blend: \"opaque\" or \"alpha\"");
-            material.blend = *text == "alpha" ? BlendMode::Alpha : BlendMode::Opaque;
+            if (!text || (*text != "opaque" && *text != "alpha" && *text != "add")) {
+                return BadMember(context, "blend: \"opaque\", \"alpha\" or \"add\"");
+            }
+            material.blend = *text == "alpha" ? BlendMode::Alpha : (*text == "add" ? BlendMode::Add : BlendMode::Opaque);
         } else if (key == "depth_test" || key == "depth_write") {
             const auto flag = member.value.AsBool();
             if (!flag) return BadMember(context, key + ": true or false");

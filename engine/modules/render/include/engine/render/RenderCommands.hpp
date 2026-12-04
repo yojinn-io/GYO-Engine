@@ -75,12 +75,19 @@ enum class BlendMode : std::uint8_t {
     Alpha = 1,
     // The source replaces the target, alpha included (Bevy's AlphaMode2D::Opaque).
     Opaque,
+    // Light added: colour = src * src.a + dst; alpha = dst.a (render-effects declaration E.4.2 point 1; Bevy's
+    // AlphaMode::Add result, pbr_functions.wesl:936-950, made by the blend state as Godot's BLEND_MODE_ADD,
+    // material_storage.cpp:670-678, whatever the shader writes in alpha). On a Hdr camera's picture (linear light) it is
+    // light added; on a target of bytes it adds the encoded values, and either stops at what the target holds (255 on
+    // bytes). Every kind of pass takes it.
+    Add,
 };
 
 [[nodiscard]] constexpr const char* ToString(const BlendMode mode) noexcept {
     switch (mode) {
     case BlendMode::Alpha: return "Alpha";
     case BlendMode::Opaque: return "Opaque";
+    case BlendMode::Add: return "Add";
     }
     return "Unknown";
 }

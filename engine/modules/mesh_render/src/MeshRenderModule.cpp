@@ -32,8 +32,6 @@ namespace GYO::Engine::MeshRender {
 
 namespace {
 
-constexpr std::string_view kQueue3dPasses = "Queue3dPasses";
-
 using SystemResult = Base::Result<void, Kernel::KernelError>;
 
 const MeshRenderOptions& OptionsOf(const MeshRenderOptions* given) {
@@ -217,16 +215,22 @@ SystemResult QueueShadowPasses(Kernel::Res<Render::ExtractedCameras> cameras, Ke
 
 SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel::Res<Render::Extracted3dItems> items,
                            Kernel::Res<Render::ExtractedLights> lights, Kernel::Res<Render::ShadowMaps> maps,
-                           Kernel::ResMut<Render::CameraPasses> passes, Kernel::Res<MeshRenderStatusLink> link) {
+                           Kernel::ResMut<Render::Queued3dDraws> queued, Kernel::ResMut<Render::CameraPasses> passes,
+                           Kernel::Res<MeshRenderStatusLink> link) {
     Render::CameraPasses& slots = passes.Get();
+    Render::Queued3dDraws& others = queued.Get();
     std::uint64_t dropped = 0;
     for (std::size_t i = 0; i < cameras->cameras.size() && i < slots.byCamera.size(); ++i) {
-        std::optional<Render::Pass3D> pass = Render::Queue3d(cameras->cameras[i], items->items, items->materials);
+        const std::span<const Render::Queued3dDraw> mine =
+            i < others.byCamera.size() ? std::span<const Render::Queued3dDraw>(others.byCamera[i]) : std::span<const Render::Queued3dDraw>{};
+        std::optional<Render::Pass3D> pass = Render::Queue3d(cameras->cameras[i], items->items, items->materials, mine);
         if (!pass) continue;
         pass->lighting = Render::LightsFor(cameras->cameras[i], *lights, dropped);
         if (maps->directional && i < maps->cameras.size()) Render::ApplyShadows(pass->lighting, maps->cameras[i], *maps->directional);
         slots.byCamera[i][Render::CameraPhase::Opaque].push_back(std::move(*pass));
     }
+    // Handed over: the next frame's producers start from empty slots.
+    for (std::vector<Render::Queued3dDraw>& slot : others.byCamera) slot.clear();
     std::uint64_t cascadesDropped = 0;
     for (const Render::CameraShadows& camera : maps->cameras) cascadesDropped += camera.cascadesDropped;
     if (link->status != nullptr) {
@@ -251,6 +255,7 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<Render::Extracted3dItems>({.name = "Extracted3dItems"});
     r.Resource<Render::ExtractedLights>({.name = "ExtractedLights"});
     r.Resource<Render::ShadowMaps>({.name = "ShadowMaps"});
+    r.Resource<Render::Queued3dDraws>({.name = "Queued3dDraws"});
     r.Resource<Render::RenderModelMeshes>({.name = "RenderModelMeshes"});
     r.Resource<MeshRenderStatusLink>({.name = "MeshRenderStatusLink"});
     MeshRenderStatus* status = setup.ProductBuffer().Find<MeshRenderStatus>();
@@ -292,6 +297,7 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
         PutIfAbsent<Render::Extracted3dItems>(world);
         PutIfAbsent<Render::ExtractedLights>(world);
         PutIfAbsent<Render::ShadowMaps>(world);
+        PutIfAbsent<Render::Queued3dDraws>(world);
         world.SetResource(MeshRenderStatusLink{status});
         if (world.Resource<Render::RenderModelMeshes>() == nullptr) world.SetResource(Render::RenderModelMeshes{bytes});
         return {};

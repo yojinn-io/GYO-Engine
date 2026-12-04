@@ -77,7 +77,7 @@ TEST_CASE("pipeline3d: a 3D camera's pass: opaque near to far, then blended far 
                                           Item(5, 1.0F, R::BlendMode::Opaque, false), Item(6, 30.0F, R::BlendMode::Alpha, false), Item(7, 5.0F)};
     items.push_back(Item(8, 2.0F));
     items.back().layers = 2;
-    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, {});
     REQUIRE(pass.has_value());
     std::vector<std::uint32_t> order;
     for (const R::Draw3D& d : pass->draws) order.push_back(d.mesh.value);
@@ -97,7 +97,7 @@ TEST_CASE("pipeline3d: a 3D camera's pass: opaque near to far, then blended far 
     CHECK_MESSAGE(pass->clearDepth, "[p3-clear-depth] the camera's depth setting (cleared by default)");
     R::ExtractedCamera keeps = Camera3d();
     keeps.clearDepth = false;
-    const std::optional<R::Pass3D> kept = R::Queue3d(keeps, items, kMaterials);
+    const std::optional<R::Pass3D> kept = R::Queue3d(keeps, items, kMaterials, {});
     REQUIRE(kept.has_value());
     CHECK_MESSAGE(!kept->clearDepth, "[p3-clear-depth] a camera that keeps the depth");
 }
@@ -112,7 +112,7 @@ TEST_CASE("pipeline3d: a skinned item's vertices go into the pass, each draw nam
     b.world = At(0, 0, 6.0F);
     b.vertices.resize(4);
     b.indices = {0, 1, 2, 0, 2, 3};
-    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), std::vector<R::Extracted3dItem>{a, b}, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), std::vector<R::Extracted3dItem>{a, b}, kMaterials, {});
     REQUIRE(pass.has_value());
     REQUIRE(pass->draws.size() == 2);
     CHECK_MESSAGE((pass->vertices.size() == 7 && pass->indices.size() == 9), "[p3-own-geometry] both items' vertices and indices");
@@ -151,7 +151,7 @@ TEST_CASE("pipeline3d: opaque items of one mesh, texture and pipeline are instan
     items.back().cull = R::CullMode::Back;  // another cull
     items.push_back(Copy(8, 1.0F));
     items.back().depthWrite = false;  // another depth write
-    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, {});
     REQUIRE(pass.has_value());
     CHECK_MESSAGE(pass->instances.size() == 8, "[in-every-item] every item is an instance");
     CHECK_MESSAGE(pass->draws.size() == 5, "[in-one-draw] the four copies are one draw, the four others one each");
@@ -208,7 +208,7 @@ TEST_CASE("pipeline3d: materials of one value are one; items of materials that d
     items[2].material = b;
     items[3].material = b;
     items[3].mesh = R::MeshId{11};
-    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, materials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, materials, {});
     REQUIRE(pass.has_value());
     REQUIRE_MESSAGE(pass->draws.size() == 3, "[in-parameters-apart] the copies of a are one draw; b's copy and the other mesh one each");
     CHECK_MESSAGE((Reds(*pass, pass->draws[0]) == std::vector<std::uint32_t>{1, 2} && Reds(*pass, pass->draws[1]) == std::vector<std::uint32_t>{3}),
@@ -219,7 +219,7 @@ TEST_CASE("pipeline3d: materials of one value are one; items of materials that d
                   "[p3-pass-materials-named] each draw names its own material in the pass");
     // A pass naming only the second material of the extract holds that one alone.
     std::vector<R::Extracted3dItem> onlyB{items[2]};
-    const std::optional<R::Pass3D> other = R::Queue3d(Camera3d(), onlyB, materials);
+    const std::optional<R::Pass3D> other = R::Queue3d(Camera3d(), onlyB, materials, {});
     REQUIRE(other.has_value());
     CHECK_MESSAGE((other->materials.size() == 1 && other->materials[0] == materials[b] && other->draws[0].material == 0),
                   "[p3-pass-materials-own] a pass's materials are its draws', from 0");
@@ -243,7 +243,7 @@ TEST_CASE("pipeline3d: blended and overlay items join only their neighbours of t
     items.push_back(Copy(8, 4.0F));
     items.back().mesh = R::MeshId{30};
     items.back().depthTest = false;
-    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, {});
     REQUIRE(pass.has_value());
     std::vector<std::vector<std::uint32_t>> draws;
     for (const R::Draw3D& d : pass->draws) draws.push_back(Reds(*pass, d));
@@ -271,7 +271,7 @@ TEST_CASE("pipeline3d: culled items and items of other layers are not instances;
     skinned.entity = 6;
     skinned.world = At(0, 0, 10.0F);
     items.push_back(skinned);
-    const std::optional<R::Pass3D> pass = R::Queue3d(camera, items, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(camera, items, kMaterials, {});
     REQUIRE(pass.has_value());
     REQUIRE(!pass->draws.empty());
     CHECK_MESSAGE(Reds(*pass, pass->draws[0]) == (std::vector<std::uint32_t>{1, 4}), "[in-culled-out] the culled and the other layer's are no instances");
@@ -284,10 +284,10 @@ TEST_CASE("pipeline3d: a 2D camera or a camera without a size draws no 3D pass")
     R::ExtractedCamera camera = Camera3d();
     camera.is3d = false;
     camera.is2d = true;
-    CHECK_MESSAGE(!R::Queue3d(camera, {}, kMaterials).has_value(), "[p3-2d-camera] a 2D camera");
+    CHECK_MESSAGE(!R::Queue3d(camera, {}, kMaterials, {}).has_value(), "[p3-2d-camera] a 2D camera");
     R::ExtractedCamera invalid = Camera3d();
     invalid.computed.valid = false;
-    CHECK_MESSAGE(!R::Queue3d(invalid, {}, kMaterials).has_value(), "[p3-invalid-camera]");
+    CHECK_MESSAGE(!R::Queue3d(invalid, {}, kMaterials, {}).has_value(), "[p3-invalid-camera]");
 }
 
 TEST_CASE("pipeline3d: CPU skinning follows the model's formula: weights x joint x inverse bind") {
@@ -556,12 +556,12 @@ TEST_CASE("pipeline3d: a Hdr camera's 3D pass draws on its picture, testing its 
     R::ExtractedCamera camera = Camera3d(R::TextureId{5});
     camera.hdr = R::TextureId{20};
     camera.depth = R::TextureId{21};
-    const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, kMaterials, {});
     REQUIRE(pass.has_value());
     CHECK_MESSAGE(pass->target == R::TextureId{20}, "[p3-hdr-scene-target] its picture, not its target");
     CHECK_MESSAGE(pass->depth == R::TextureId{21}, "[p3-hdr-depth] the depth of its target, shared by the 3D cameras there");
     camera.hdr = std::nullopt;
-    CHECK_MESSAGE(R::Queue3d(camera, {}, kMaterials)->target == R::TextureId{5}, "[p3-scene-target] without Hdr, its target");
+    CHECK_MESSAGE(R::Queue3d(camera, {}, kMaterials, {})->target == R::TextureId{5}, "[p3-scene-target] without Hdr, its target");
     CHECK_MESSAGE((R::PhaseTarget(camera, R::CameraPhase::Overlay) == R::TextureId{5}), "[p3-phase-target-plain] every phase on its target");
     camera.hdr = R::TextureId{20};
     CHECK_MESSAGE((R::PhaseTarget(camera, R::CameraPhase::PostProcess) == R::TextureId{20} &&
@@ -582,7 +582,7 @@ TEST_CASE("compose: a Hdr camera clears its picture, draws there, tonemaps after
     cameras.cameras = {world};
     R::CameraPasses passes;
     passes.byCamera.resize(1);
-    passes.byCamera[0][R::CameraPhase::Opaque].push_back(*R::Queue3d(world, {}, kMaterials));
+    passes.byCamera[0][R::CameraPhase::Opaque].push_back(*R::Queue3d(world, {}, kMaterials, {}));
     R::PassFullscreen post;
     post.target = R::TextureId{30};
     passes.byCamera[0][R::CameraPhase::PostProcess].push_back(post);
@@ -655,7 +655,7 @@ TEST_CASE("pipeline3d: the pass holds the camera's world and position for a vert
     std::vector<R::Extracted3dItem> items{Item(1, 3.0F), Item(2, 4.0F)};
     items[0].mesh = R::MeshId{10};
     items[1].mesh = R::MeshId{10};
-    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials);
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, {});
     REQUIRE(pass.has_value());
     const M::Matrix4 world = At(1, 0, -2);
     bool same = true;
@@ -671,7 +671,99 @@ TEST_CASE("pipeline3d: the pass holds the camera's world and position for a vert
     R::SetShader(billboard, R::VertexKey(), R::ShaderId{9});
     const std::uint32_t other = R::AddMaterial(materials, billboard);
     items[1].material = other;
-    const std::optional<R::Pass3D> two = R::Queue3d(Camera3d(), items, materials);
+    const std::optional<R::Pass3D> two = R::Queue3d(Camera3d(), items, materials, {});
     REQUIRE(two.has_value());
     CHECK_MESSAGE((other == 2 && two->draws.size() == 2 && two->materials.size() == 2), "[e0-vertex-apart] another vertex stage: another material, another draw");
+}
+
+namespace {
+
+// A draw another Module queued (RD-26): a quad of its own at (0, 0, z), one instance per red, in that order.
+R::Queued3dDraw Queued(const std::uint64_t entity, const float z, const R::BlendMode blend, const std::vector<std::uint8_t>& reds,
+                       const bool depthTest = true) {
+    R::Queued3dDraw draw;
+    draw.entity = entity;
+    draw.origin = {0.0F, 0.0F, z};
+    draw.material = kMaterials[0];
+    draw.blend = blend;
+    draw.depthTest = depthTest;
+    draw.depthWrite = blend == R::BlendMode::Opaque;
+    draw.vertices.resize(4);
+    draw.indices = {0, 3, 2, 0, 2, 1};
+    for (const std::uint8_t red : reds) draw.instances.push_back(R::Instance3D{At(0, 0, z), R::Color8{red, 0, 0, 255}, 0});
+    return draw;
+}
+
+// The first instance's red of each draw (an item's entity, a queued draw's first red), in the pass's order.
+std::vector<std::uint32_t> FirstReds(const R::Pass3D& pass) {
+    std::vector<std::uint32_t> out;
+    for (const R::Draw3D& d : pass.draws) out.push_back(pass.instances[d.instanceOffset].color.r);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("pipeline3d: queued draws sort among the items by their group and distance, each a draw of its own") {
+    // E declaration E.4.2 (RD-26): Queue3d is the one sorter of a camera's draws.
+    const auto blended = [](const std::uint64_t entity, const float z) {
+        R::Extracted3dItem item = Copy(entity, z);
+        item.mesh = R::MeshId{20};
+        item.blend = R::BlendMode::Alpha;
+        return item;
+    };
+    std::vector<R::Extracted3dItem> items{Copy(1, 5.0F), blended(2, 10.0F), blended(3, 4.0F)};
+    items.push_back(Copy(4, 1.0F));
+    items.back().depthTest = false;
+    std::vector<R::Queued3dDraw> queued{Queued(60, 7.0F, R::BlendMode::Alpha, {60, 61}), Queued(70, 3.0F, R::BlendMode::Opaque, {70}),
+                                        Queued(80, 50.0F, R::BlendMode::Alpha, {80}, false)};
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, queued);
+    REQUIRE(pass.has_value());
+    const std::vector<std::uint32_t> firsts = FirstReds(*pass);
+    CHECK_MESSAGE((firsts.size() >= 2 && firsts[0] == 70 && firsts[1] == 1), "[q3-opaque-group] an opaque queued draw sorts near to far among the opaque");
+    CHECK_MESSAGE((firsts.size() >= 5 && firsts[2] == 2 && firsts[3] == 60 && firsts[4] == 3),
+                  "[q3-blend-distance] a blended queued draw sorts far to near among the blended, by its origin");
+    CHECK_MESSAGE((firsts.size() == 7 && firsts[5] == 80 && firsts[6] == 4), "[q3-overlay-group] a queued draw not depth-tested sorts among the overlays");
+    // The blended queued draw: its own geometry and instances, in its order.
+    REQUIRE(pass->draws.size() == 7);
+    const R::Draw3D& own = pass->draws[3];
+    CHECK_MESSAGE((own.mesh == R::MeshId{} && own.indexCount == 6 && own.instanceCount == 2 && Reds(*pass, own) == std::vector<std::uint32_t>{60, 61}),
+                  "[q3-own-draw] a queued draw is one draw of its geometry and every instance of it, in its order");
+    bool indices = own.indexOffset + 6 <= pass->indices.size();
+    for (std::uint32_t i = 0; indices && i < 6; ++i) indices = pass->indices[own.indexOffset + i] == queued[0].indices[i];
+    CHECK_MESSAGE((indices && own.vertexOffset + 4 <= pass->vertices.size()), "[q3-own-geometry] its vertices and indices go into the pass at its range");
+    CHECK_MESSAGE((own.blend == R::BlendMode::Alpha && !own.depthWrite && pass->draws[5].depthTest == false),
+                  "[q3-own-state] a queued draw keeps its blend, depth write and depth test");
+}
+
+TEST_CASE("pipeline3d: queued draws never join anything; their materials are put in by value") {
+    // Two queued draws of one material and geometry side by side, and a blended item of the same material next to them.
+    R::Extracted3dItem item = Copy(1, 9.0F);
+    item.blend = R::BlendMode::Alpha;
+    item.material = 1;
+    std::vector<R::Extracted3dItem> items{item};
+    std::vector<R::Queued3dDraw> queued{Queued(60, 8.0F, R::BlendMode::Alpha, {60}), Queued(61, 7.5F, R::BlendMode::Alpha, {61})};
+    queued[0].material = kMaterials[1];
+    queued[1].material = kMaterials[1];
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, queued);
+    REQUIRE(pass.has_value());
+    CHECK_MESSAGE(FirstReds(*pass) == (std::vector<std::uint32_t>{1, 60, 61}), "[q3-no-join] a queued draw neither joins nor takes in a neighbour");
+    CHECK_MESSAGE((pass->materials.size() == 1 && pass->materials[0] == kMaterials[1] && pass->draws.size() == 3 && pass->draws[0].material == 0 &&
+                   pass->draws[1].material == 0 && pass->draws[2].material == 0),
+                  "[q3-material-value] a queued draw's material equal to an item's is the same one in the pass");
+    // A material no item names is added after the items'.
+    queued[1].material = Unlit(R::TextureId{9});
+    const std::optional<R::Pass3D> other = R::Queue3d(Camera3d(), items, kMaterials, queued);
+    REQUIRE(other.has_value());
+    CHECK_MESSAGE((other->materials.size() == 2 && other->draws.size() == 3 && other->materials[other->draws[2].material] == queued[1].material &&
+                   other->materials[other->draws[0].material] == kMaterials[1]),
+                  "[q3-material-new] a material of its own is put in once, each draw naming its own");
+}
+
+TEST_CASE("pipeline3d: at one distance an item comes before a queued draw of its entity; a draw of nothing is left out") {
+    std::vector<R::Extracted3dItem> items{Copy(5, 6.0F)};
+    std::vector<R::Queued3dDraw> queued{Queued(5, 6.0F, R::BlendMode::Opaque, {90}), Queued(6, 2.0F, R::BlendMode::Opaque, {})};
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials, queued);
+    REQUIRE(pass.has_value());
+    CHECK_MESSAGE(FirstReds(*pass) == (std::vector<std::uint32_t>{5, 90}), "[q3-tie-item-first] ties of distance and entity: the item first");
+    CHECK_MESSAGE(pass->draws.size() == 2, "[q3-empty-left-out] a queued draw without instances draws nothing");
 }

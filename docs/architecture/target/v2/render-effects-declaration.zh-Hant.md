@@ -289,6 +289,8 @@ C4 的 `Prepass` 值與它的退回、F2 的 `dither` 值與它的退回（各�
 
 ### E.4.6 DI 定稿
 
+> 實作時（2026-12-05）RD-18、RD-19 已被 B4、B2 用掉（`render.zh-Hant.md`），本節的 RD-18 改記為 **RD-25**、RD-19 改記為 **RD-26**（暫定號，同 C 段的作法）；內容照本節。
+
 - **RD-18 效果的狀態在渲染 World**（新）：粒子（與 E2 的拖尾點列）的狀態只在渲染 World，以來源實體為鍵；來源只放發射器與拖尾的值；模擬讀來源的 `VirtualTime`；不寫回、不進雜湊；抽不到的實體的狀態丟掉、來源被替換時整份丟掉。守衛：`effect_render.module`；突變 `effects_mutations.json`。
 - **RD-19 一個排序者**（新）：一台相機的 3D draw 由 `Queue3d` 一處排——網格項目與其他 Module 交的 `Queued3dDraw` 照同一套分組與距離；產生者不自己排 pass 的順序、不另開 pass 來繞過。守衛：`render.pipeline3d`。
 - **render 頁第 2 節〈顏色〉**（補）：`BlendMode::Add`＝顏色 src.rgb×src.a＋dst.rgb、alpha 不變；所有 pass 種類都收。

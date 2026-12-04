@@ -981,8 +981,8 @@
     "render RD-8"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "        const int group = !item.depthTest ? 2 : (item.blend == BlendMode::Opaque ? 0 : 1);",
-   "replace": "        const int group = item.blend == BlendMode::Opaque ? 0 : 1;",
+   "find": "const auto groupOf = [](const bool depthTest, const BlendMode blend) { return !depthTest ? 2 : (blend == BlendMode::Opaque ? 0 : 1); };",
+   "replace": "const auto groupOf = [](const bool depthTest, const BlendMode blend) { return static_cast<void>(depthTest), blend == BlendMode::Opaque ? 0 : 1; };",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a 3D camera*",
    "expect": "\\[p3\\-overlay\\-last\\]"
@@ -1022,8 +1022,8 @@
     "render RD-8"
    ],
    "file": "engine/modules/render/src/Pipeline3d.cpp",
-   "find": "            draw.vertexOffset = static_cast<std::uint32_t>(pass.vertices.size());",
-   "replace": "            draw.vertexOffset = 0;",
+   "find": "        draw.vertexOffset = static_cast<std::uint32_t>(pass.vertices.size());",
+   "replace": "        draw.vertexOffset = 0;",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a skinned item*",
    "expect": "\\[p3\\-own\\-offsets\\]"

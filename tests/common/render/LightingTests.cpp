@@ -152,7 +152,7 @@ TEST_CASE("pipeline3d: Queue3d's pass starts with its camera's part of the light
     R::ExtractedCamera camera = Camera3d();
     camera.exposure = 0.5F;
     camera.tonemapping = R::Tonemapping::Method::Reinhard;
-    const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, {});
+    const std::optional<R::Pass3D> pass = R::Queue3d(camera, {}, {}, {});
     REQUIRE(pass.has_value());
     CHECK_MESSAGE((Near(pass->lighting.cameraPosition, {1.0F, 0.0F, -2.0F}) && pass->lighting.exposure == 0.5F &&
                    pass->lighting.tonemapping == GYO_TONEMAP_REINHARD && pass->lighting.points.empty() && pass->lighting.directional.empty()),

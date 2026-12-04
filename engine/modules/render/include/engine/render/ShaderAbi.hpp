@@ -258,6 +258,22 @@ inline constexpr std::uint32_t kMeshVisibilityRangesSlot = 0;
     return nullptr;
 }
 
+// ---- The particles' vertex stages (render-effects declaration E.4.2 point 4, Q-E1-1 B): built-in material vertex stages
+// that effect_render gives a particle emitter's material without one of its own. Each reads an instance (Instance3D) as
+// effect_render's ParticleInstance writes it, the same for every camera, turns it to the pass's camera by the view's
+// worldFromView, then hands it to the Engine's (Mesh3D.hlsli's Mesh3DVaryingOf): any material's fragment stage goes with
+// them. No parameters, no visibility ranges.
+// - particle_billboard.vert (ParticleFacing::Camera; Godot's BILLBOARD_PARTICLES, scene/resources/material.cpp:1292-1301):
+//   the instance world's fourth column is the particle's position; its 3x3 (its angle's turn round z times its size) is
+//   given in the camera's axes (x right, y up, z forward: worldFromView's rows 0 to 2, each of unit length).
+// - particle_velocity.vert (ParticleFacing::Velocity; Godot's PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY with a billboard): the
+//   fourth column as above; the second column is the quad's y axis (along the velocity, its length); the first column's
+//   length is its width. x = normalize(cross(camera position - position, y)) x width, z = normalize(cross(x, y)) x
+//   width (the Camera facing's axes when the velocity is across the line of sight); a velocity of zero or along the line
+//   of sight: the Camera facing at the width.
+inline constexpr std::string_view kParticleBillboardVertexSource = "particle_billboard.vert.hlsl";
+inline constexpr std::string_view kParticleVelocityVertexSource = "particle_velocity.vert.hlsl";
+
 // float4 lanes, as the HLSL structs (StructuredBuffer elements: 16-byte lanes on every backend). A matrix is its four
 // columns (Matrix4's storage order, four float4s): the HLSL side multiplies by them as columns, so no backend's
 // matrix layout in a buffer matters.

@@ -65,6 +65,36 @@ struct Extracted3dItems final {
     std::vector<ExtractedMaterial> materials;
 };
 
+// One draw another Module made for one camera, made already (render-effects declaration E.2 point 3, RD-26; a phase
+// item of Bevy's ViewSortedRenderPhases<Transparent3d>, bevy_core_pipeline/src/core_3d/mod.rs:382-437, that several
+// producers add to): Queue3d sorts it among the camera's mesh items by its group and distance and draws it as it is,
+// joined with nothing. Its material goes into the pass's materials by its value (AddMaterial).
+struct Queued3dDraw final {
+    // The source entity (ties of distance go by it).
+    std::uint64_t entity = 0;
+    // Where it stands in the world: its distance is the view-space z of it.
+    Math::Vec3 origin{};
+    ExtractedMaterial material;
+    BlendMode blend = BlendMode::Opaque;
+    bool depthTest = true;
+    bool depthWrite = true;
+    CullMode cull = CullMode::None;
+    // A retained mesh and its index count, or MeshId{} with its own vertices and indices.
+    MeshId mesh{};
+    std::uint32_t indexCount = 0;
+    std::vector<Vertex3D> vertices;
+    std::vector<std::uint32_t> indices;
+    // Its instances, drawn in this order.
+    std::vector<Instance3D> instances;
+};
+
+// render's Resource in the render World (mesh_render): each extracted camera's Queued3dDraws this frame, by the
+// cameras' order (as CameraPasses::byCamera). A producer writes its camera's slot before mesh_render's Queue3dPasses,
+// which hands each slot to Queue3d and empties it.
+struct Queued3dDraws final {
+    std::vector<std::vector<Queued3dDraw>> byCamera;
+};
+
 // What a frame's materials got wrong in their data (render-pipeline declaration 18.3 points 6 and 7): told, never
 // prescribed (mesh_render's MeshRenderStatus shows it).
 struct MaterialReport final {
@@ -230,10 +260,13 @@ inline void HashValue(Kernel::Hasher&, const RenderModelMeshes&) {}
 // declaration section 16, Design Invariant IN-1): the opaque ones
 // wherever they stand (a draw where its nearest instance stands, its instances near to far), the others only when they
 // are neighbours in that order. An item with geometry of its own (skinned) is a draw of its own. materials: the ones
-// the items name (Extracted3dItems::materials); the pass holds those its draws name, each once, in the order they are
-// first named. Its lighting has the camera's part (ViewLightingOf), no lights. nullopt: the camera is not valid or not a
-// 3D camera.
+// the items name (Extracted3dItems::materials, each value once); the pass holds those its draws name, each once, in the
+// order they are first named. queued: the draws other Modules made for this camera (Queued3dDraws), each sorted into
+// the same groups by its blend and depth test and its origin's distance (ties: by entity, a mesh item before a queued
+// draw), a draw of its own with its instances in their order, its material put in by its value (AddMaterial); none:
+// the pass is as without them. Its lighting has the camera's part (ViewLightingOf), no lights. nullopt: the camera is
+// not valid or not a 3D camera.
 [[nodiscard]] std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, std::span<const Extracted3dItem> items,
-                                            std::span<const ExtractedMaterial> materials);
+                                            std::span<const ExtractedMaterial> materials, std::span<const Queued3dDraw> queued);
 
 } // namespace GYO::Engine::Render
