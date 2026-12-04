@@ -133,6 +133,7 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
   - 7b 誰回答：另開一批讓 `TimelineLoader` 宣告片段的引用（第 5 件 S2＝A），之後 `AssetView::Ready({timeline}).complete` 就是答案；那一批合併之前產品自己列。
   - 7c 自然播完時素材還沒到：寫入端不處理，產品用同一個查詢決定等或補。這個情況新解不蓋，核准頁照實列出。
 - **7a 已定 B**（同日，使用者回答 side chat，原話「照建議」；HANDOFF `v8-arch-gyo2-cutscene-7a-engine-answers`）：Engine 只回答「到齊了沒」（`AssetView::Ready`），產品決定何時顯示跳過、何時呼叫 `Skip()`；播放器不改。比過、沒選的是「播放器拒絕 Skip」。7b、7c 還在問使用者；這一步也只改文件，沒有動工。
+- **7b 已定 A**（同日，原話「照建議」；HANDOFF `v8-arch-gyo2-cutscene-7b-loader-deps`）：另開一批 `v8-arch-gyo2-asset-loader-deps`（主會話定的代號，已列進批次表〈機制層總覽〉，還沒開卡）讓 `TimelineLoader` 宣告片段的引用；不放進 #416，#416 本身 0 行程式；那一批合併之前產品自己列。比過、沒選的是「不做」與「只加列舉的純函式」。7c 還在問使用者；這一步只改文件。
 - **更正自己先前寫的**：先前 (2) 那一列寫「timeline 的 asset 要等依賴都載完才算好」不準確。`AssetView::Get` 只看 asset 自己是不是 `Loaded`（`AssetView.cpp:61-67`），宣告引用不會讓播放器等。已在核准頁標出。
 - **沒驗的**：「Skip 的那一幀 `timeline_model` 第一次要求 model，因為依賴握住同一個 life、當幀讀得到」是照 `AssetView.cpp:38-45` 與 `AssetStore.cpp:1022-1056` 讀的，沒有跑過；列在那一批的測試裡。
 - **規則對照**：該抓到的規則＝AGENTS §1-1（機制與可換的規則分開）、§2-3（講現況先看程式）。實際由誰抓到＝「Skip 要等素材」是使用者定的；「還沒播到的片段沒有人要求載入」與 (2) 那一列的不準確，是這一輪重讀 asset 與 `timeline_model` 的程式時卡片自己抓到的。

@@ -301,9 +301,9 @@
 2. 第 3 節的最終文字。
 3. 第 6 節超過上限的理由（新突變 59 條；重建前是 52 條）。
 4. **DM-2**：要不要在 model 加一個公開函式（例：`Model::NodeModelSpace(nodes, pose, node)`，均勻縮放時精確），讓 IK 的 `FrameOf` 與 `timeline_model` 都呼叫它。A：加（動 model 的公開介面，宣告第 8 節列在「不碰」；要另開一批或在本 PR 補）／B：照現狀（同一套知識在 model 與 timeline_model 各一份，結果一致）。卡片推薦 A，另開一批：本 PR 不再擴大範圍。
-5. **S2**（純淨審查）：片段的 asset 引用要不要讓 loader 經 `context.Reference` 宣告。A：另開一批，在 asset 那一側加「型別名的引用」或在 `TimelineLoader` 加「種類 → asset 型別」的登記（動 asset 的契約）／B：照現狀（播放時由讀片段的一方以 id 載入，`timeline_model` 已這樣做）。卡片推薦 A，另開一批；格式不受影響。第 7 件定了新解之後，A 的作用是讓「這段過場的素材到齊了沒」能用一個查詢回答（第 7 件 (二)、7b），不是讓播放器等。
+5. **S2**（純淨審查）：片段的 asset 引用要不要讓 loader 經 `context.Reference` 宣告。A：另開一批，在 asset 那一側加「型別名的引用」或在 `TimelineLoader` 加「種類 → asset 型別」的登記（動 asset 的契約）／B：照現狀（播放時由讀片段的一方以 id 載入，`timeline_model` 已這樣做）。卡片推薦 A，另開一批；格式不受影響。第 7 件定了新解之後，A 的作用是讓「這段過場的素材到齊了沒」能用一個查詢回答（第 7 件 (二)、7b），不是讓播放器等。**已定 A**（2026-12-04，同第 7 件 7b）：另開一批 `v8-arch-gyo2-asset-loader-deps`。
 6. **S5**（純淨審查）：內建 6 個種類要不要從 `world_timeline` 拆到膠水 Module（`timeline_transform`、`timeline_camera`，同 `timeline_model`），讓 `world_timeline` 不依賴 transform、camera。A：拆（推翻宣告第 5.1 節）／B：照宣告。卡片推薦 B：transform 與 camera 是每個 3D 產品都帶的 Module（`default=yes`），過場最常寫的就是它們；`timeline_model` 拆出去是因為 model 是 `library_only`、不是每個產品都有。
-7. **素材晚到：Skip 要等素材到齊**（2026-12-04 使用者定了方向；**7a 已定 B**，7b、7c 是卡片的提案，待使用者定。這一件只改文件，程式還沒動）。
+7. **素材晚到：Skip 要等素材到齊**（2026-12-04 使用者定了方向；**7a 已定 B、7b 已定 A**，7c 是卡片的提案，待使用者定。這一件只改文件，程式還沒動）。
 
    **使用者的決定**（side chat → 主會話 → 本卡）：「用Cod的解法，動畫是等加載完成之後才能跳過。」先前比過的 (1)(2)(3)（本件最後的「先前的候選」）都沒採。意思是：過場用到的素材載完之前不能 Skip（例：開頭不顯示「按鍵跳過」，素材到齊後才顯示、才接受）；Skip 的那一幀素材一定在，`Release` 寫不進終點的情況不會發生。過場本身照舊邊載邊播（在播的期間每幀寫，晚到的下一幀就寫上）。
 
@@ -343,7 +343,7 @@
    - `timeline_model` 不用改：Skip 的那一幀它第一次要求終點那個片段的 model，model 已經被依賴握住、是同一個 life，當幀就讀得到（`AssetView.cpp:38-45`）。這一點在那一批用測試確認，現在是照程式讀的，沒跑過。
    - 不做 (2) 也能照新解做：產品自己走一遍 timeline 的片段、照種類 `Load`、握住 Handle、問 `Ready`。約 20～30 行，產品要知道「種類 → asset 型別」（`model.node` → `Model::ModelData`），每個產品各寫一次。作者手做的 timeline 不經 loader，本來就走這條路。
 
-   **卡片推薦：(2) 另開一批（第 5 件 S2＝A），不放進 #416**；它合併之前，產品批照「自己列」做。
+   **已定 A**（2026-12-04，使用者回答 side chat 問的 7b，原話「照建議」；HANDOFF `v8-arch-gyo2-cutscene-7b-loader-deps`）：另開一批 `v8-arch-gyo2-asset-loader-deps`（代號主會話定，已列進批次表〈機制層總覽〉，還沒開卡），讓 `TimelineLoader` 宣告片段的引用；不放進 #416，#416 本身 0 行程式。**那一批合併之前，產品自己列**（走一遍 timeline 的片段、照種類 `Load`、握住 Handle、問 `Ready`）。比過、沒選的是 B（不做，一直由產品自己列）與 C（`timeline` 只加一個列出片段素材的純函式）。理由（side chat 轉述）：Bevy（`LoadContext::load`，`bevy_asset/src/loader.rs:735`、`:672`）、Godot（`[ext_resource]`）、Unity（序列化的引用）都由載入層宣告引用；宣告後 store 自動要求並握住，`Ready({timeline}).complete` 就能回答「到齊了沒」。卡片對過 Bevy 那兩行：`:735` 是 `LoadContext::load`；`:672` 是同檔取帶 label 的 Handle 時記進 `dependencies` 的那一行，`load` 自己經 `load_builder` 記依賴的那一段卡片沒有追。
 
    **(三) 晚到的不對稱（timeline 有 `Replace`、片段的 model 沒有）還要不要處理**
 
@@ -356,7 +356,7 @@
 
    **(四) 改動範圍、測試、突變的估計**
 
-   | | #416（本 PR） | (二) 的那一批（另開，代號由主會話定） |
+   | | #416（本 PR） | (二) 的那一批（另開：`v8-arch-gyo2-asset-loader-deps`，還沒開卡；下面是卡片的估計，那一批的宣告為準） |
    |---|---|---|
    | 程式 | 照推薦是 0 行 | asset：`LoadContext` 加一個「用型別名宣告引用」的入口（`RecordId` 已經收型別名字串，`LoadContext.cpp:12-16`；現在公開的 `Reference<U>` 要 C++ 型別，`LoadContext.hpp:89-94`）。timeline：`TimelineLoader` 照「種類 → asset 型別名」的表宣告片段的引用；loader 可以帶狀態（`AssetStore.hpp:251`），表由產品在登記 loader 時給，格式 `gyo.timeline` 不變。world_timeline、timeline_model 不改 |
    | 文件 | 核准後：`timeline.zh-Hant.md` 第 4 節加「Skip 與素材」一段、宣告第 6.2 節與第 6.9 節各一句（宣告修訂 3 已先記下決定） | asset 宣告 5.17 補一句、`timeline.zh-Hant.md` 第 3 節、`TimelineLoader.hpp` 的說明 |
@@ -367,7 +367,7 @@
    **要使用者決定的**
 
    - **7a 層次**：A 播放器拒絕 Skip／B Engine 只回答、產品決定。**已定 B**（見上面 (一)）；不用再決定。
-   - **7b 「到齊了沒」由誰回答**：A 另開一批做 (2)（等於第 5 件 S2＝A；只做宣告，播放器不改），它合併之前產品自己列／B 不做 (2)，一直由產品自己列／C 只在 `timeline` 加一個列出片段 asset 的純函式，型別仍由產品對。卡片推薦 **A**。
+   - **7b 「到齊了沒」由誰回答**：A 另開一批做 (2)（等於第 5 件 S2＝A；只做宣告，播放器不改），它合併之前產品自己列／B 不做 (2)，一直由產品自己列／C 只在 `timeline` 加一個列出片段 asset 的純函式，型別仍由產品對。**已定 A**（見上面 (二)；批次 `v8-arch-gyo2-asset-loader-deps`）；不用再決定。
    - **7c 自然播完時素材還沒到**：A 寫入端不處理，產品用同一個查詢決定等或補／B 播放器在依賴 Complete 之前不前進（Bevy 對 clip 的形，`bevy_animation/src/lib.rs:1071-1076`）。B 等於「載完才播」，和使用者選的「邊載邊播、載完才能跳」不同，而且手做的 timeline 沒有依賴可查。卡片推薦 **A**。
 
    **先前的候選（2026-12-04 稍早的提案，使用者都沒採；留作紀錄）**
