@@ -1,7 +1,7 @@
 // The arena files and their maps (big-map declaration section 15): the shipped maps read through Engine's voxel_map
 // Module, the walls of pvp_arena occupying the same cells as the v1 file they were migrated from (the alignment test
 // the game owns), what the reader refuses, the regions' pictures, and what an arena file says (version 5: what the
-// ground decides; the rules are the mode's, the body the character's).
+// ground decides; the rules are the rule layers', the body the character's).
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/data/ArenaMap.hpp"
@@ -239,7 +239,7 @@ TEST_CASE("PvP arena: what an arena file says and what it refuses") {
                     .has_value());  // a spawn not above the kill height
 }
 
-TEST_CASE("PvP arena: the scene an arena names is a path inside the content, written as a mode's rule files") {
+TEST_CASE("PvP arena: the scene an arena names is a path inside the content, written as a rule layer's rule files") {
     const auto arena = [](const std::string& scene) {
         return R"({"version": 5, "id": "a", "width": 10, "depth": 10, "map": "a", "kill_height": -10, "scene": )" + scene +
                R"(, "spawns": [{"position": [1, 0, 1], "yaw": 0}, {"position": [9, 0, 9], "yaw": 0}]})";

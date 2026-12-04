@@ -1,5 +1,5 @@
-// The doors set (world/Doors.hpp; interact-door declaration section 3), from outside, with the shipped content: the
-// sandbox mode turns on the interaction and doors sets, and pvp_arena's scene has one door (id 1): its hinge at
+// The doors set (world/Doors.hpp; interact-door declaration section 3), from outside, with the shipped content and its
+// survival team rule: pvp_arena's scene has one door (id 1): its hinge at
 // (14, 0, 4), facing +Z, its leaf 1 m along +X, 2.1 m high, 0.1 m thick; open, turned a quarter about the hinge, it runs
 // from the hinge along -Z. A player stands in front of it at z = 3.5 looking along +Z (0.45 m from the shut leaf; it
 // looks along -X at the open one).
@@ -31,20 +31,8 @@ constexpr K::EntityId kScreen = 6'000'002;
 constexpr Math::Vec3 kFront{14.5F, 0.0F, 3.5F};
 constexpr float kAtOpenLeaf = -std::numbers::pi_v<float> / 2;
 
-std::size_t Sandbox() {
-    const auto mode = ShippedContent()->FindMode("sandbox");
-    REQUIRE(mode.has_value());
-    return *mode;
-}
-
-std::size_t CorePvp() {
-    const auto mode = ShippedContent()->FindMode("core_pvp");
-    REQUIRE(mode.has_value());
-    return *mode;
-}
-
 struct DoorMatch : PlayedMatch {
-    explicit DoorMatch(const std::size_t mode = Sandbox()) : PlayedMatch(ShippedContent(), mode) {}
+    explicit DoorMatch(const std::size_t arena = 0) : PlayedMatch(ShippedContent(), Survival(), arena) {}
     bool Open() {
         const PW::DoorState* state = World().Get<PW::DoorState>(kDoor);
         REQUIRE(state != nullptr);
@@ -61,7 +49,7 @@ PW::PlayerInput Walk(const float forward) {
 
 } // namespace
 
-TEST_CASE("world: doors: the shipped sandbox plays pvp_arena with its door, shut, standing as its shape says") {
+TEST_CASE("world: doors: the shipped survival plays pvp_arena with its door, shut, standing as its shape says") {
     DoorMatch match;
     REQUIRE_MESSAGE(match.World().Get<PW::DoorShape>(kDoor) != nullptr, "[pvp-door-put] the scene's door is at its id's entity");
     CHECK_FALSE(match.Open());
@@ -162,28 +150,21 @@ TEST_CASE("world: doors: a door whose turn would meet a living body does not tur
     CHECK_MESSAGE(match.Open(), "[pvp-door-body-in-way] a dead body is not in the way");
 }
 
-TEST_CASE("world: doors: the core PvP mode leaves them off: pvp_arena's scene puts no door") {
-    DoorMatch match(CorePvp());
-    CHECK_MESSAGE(match.World().Get<PW::DoorState>(kDoor) == nullptr, "[pvp-interact-off] no door in core PvP");
-    CHECK(match.World().Get<PW::DoorShape>(kDoor) == nullptr);
-    CHECK(match.World().Get<P::Collider>(kDoor) == nullptr);
+TEST_CASE("world: doors: the door is the arena's: an arena whose scene places none has none") {
+    // The user's decision (map-is-map declaration 0.1): a scene object is the map's, whatever rules the match plays.
+    DoorMatch bare(BareArena());
+    CHECK_MESSAGE(bare.World().Get<PW::DoorState>(kDoor) == nullptr, "[pvp-map-is-map] an arena whose scene places no door has none");
 }
 
-TEST_CASE("world: doors: a mode that turns doors on without interaction does not load; a door's data is checked") {
-    ModeFolder folder;
-    folder.Modes({{"doors.json", ModeText("doors_only", kShippedRules, R"({"doors": {}})")}});
+TEST_CASE("world: doors: a door's data is checked") {
     std::string error;
-    const auto& content = *ShippedContent();
-    CHECK_FALSE_MESSAGE(PW::LoadModes(folder.root.string(), content.arenas, content.weapons, content.items, PW::GameSets(), error).has_value(),
-                        "[pvp-door-needs-interaction]");
-    CHECK_MESSAGE(error.find("the set 'doors' needs the set 'interaction'") != std::string::npos, error);
     const auto door = [](const std::string& fields) {
         return R"({"version": 1, "id": "s", "objects": [{"id": 1, "set": "doors", "data": {"hinge": [1, 0, 1], "yaw": 0, )" + fields +
                R"(, "open": false, "color": [0.5, 0.5, 0.5]}}]})";
     };
-    CHECK(PW::ParseScene(door(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5)"), PW::GameSets(), PW::ItemTables{}, error).has_value());
+    CHECK(PW::ParseScene(door(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5)"), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
     const auto refused = [&](const std::string& fields, const std::string& what) {
-        CHECK_FALSE(PW::ParseScene(door(fields), PW::GameSets(), PW::ItemTables{}, error).has_value());
+        CHECK_FALSE(PW::ParseScene(door(fields), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
         CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-door-read] expected '" << what << "', read: " << error);
     };
     refused(R"("width": 0, "height": 2, "thickness": 0.1, "swing": 1.5)", "width");
@@ -192,9 +173,9 @@ TEST_CASE("world: doors: a mode that turns doors on without interaction does not
     refused(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5, "lock": 1)", "a door takes no 'lock'");
     // The color is the picture's: two ends whose doors differ only in it are furnished alike; the geometry is not.
     const auto digest = [&](const std::string& text) {
-        const auto scene = PW::ParseScene(text, PW::GameSets(), PW::ItemTables{}, error);
+        const auto scene = PW::ParseScene(text, PW::SceneKinds(), PW::ItemTables{}, error);
         REQUIRE_MESSAGE(scene.has_value(), error);
-        return PW::SceneDigest(*scene, ShippedContent()->modes[Sandbox()].on, PW::GameSets());
+        return PW::SceneDigest(*scene);
     };
     const std::string plain = door(R"("width": 1, "height": 2, "thickness": 0.1, "swing": 1.5)");
     std::string red = plain;
@@ -205,7 +186,7 @@ TEST_CASE("world: doors: a mode that turns doors on without interaction does not
 
 TEST_CASE("world: doors: a Match and two Clients: the door is attached before the start, its state reaches both and stands there") {
     // The Match waits for users 1 and 2 (not ready): before the start, each Client sees its player and the door.
-    Session session(2, 4, 0, ShippedContent(), {1, 2}, 60, std::nullopt, nullptr, Sandbox());
+    Session session(2, 4, 0, ShippedContent(), {1, 2}, 60, std::nullopt, nullptr, Survival());
     session.Frames(90);
     REQUIRE(session.Match().Resource<PW::MatchInfo>()->phase == PW::MatchPhase::Waiting);
     for (std::size_t i = 0; i < 2; ++i) {

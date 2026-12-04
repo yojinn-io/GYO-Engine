@@ -40,7 +40,7 @@ struct RoomState final {
     std::optional<std::int64_t> polled;
     bool leaving = false;
     std::string gateway;
-    std::vector<ModeChoice> modes;  // the installed modes (the room's mode and map are shown by their names)
+    RoomChoices choices;  // the installed team rules and expeditions (the room's team rule and map are shown by their names)
     // The status line: the newest word -- on the player's last action (a refusal stays to be read: a read that goes
     // well does not clear it), or on a read that went wrong (it takes the line, and goes with the next good read);
     // with neither, the invitation.
@@ -64,8 +64,8 @@ bool OwnerOf(const RoomState& state, const std::uint64_t self) { return !state.r
 void ShowRoom(const RoomState& state, const std::uint64_t self, Ui::UiBindings& bindings) {
     Ui::UiList members;
     if (state.room) {
-        bindings.Set("mode", "モード: " + ModeText(state.modes, state.room->mode));
-        bindings.Set("map", "マップ: " + ExpeditionName(state.modes, state.room->map));
+        bindings.Set("team_rules", "ルール: " + TeamRulesText(state.choices.teamRules, state.room->teamRules));
+        bindings.Set("map", "マップ: " + ExpeditionName(state.choices.expeditions, state.room->map));
         for (const RoomMember& member : state.room->members) {
             Ui::UiListItem item;
             item.fields["line"] = PlayerLabel(member.userId, member.name) + (member.userId == state.room->owner ? "（部屋主）" : "") +
@@ -160,13 +160,14 @@ K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::ResMut<RoomState> stat
         const auto server = ParseMatchAddress(connect.server);
         const auto token = data::DecodeHex(connect.token);
         if (server && token) {
-            // The room's map is an expedition: the game starts on its first leg (the Match says what it plays).
-            const ExpeditionChoice chosen = ChoiceOf(room.modes, room.room->mode, room.room->map);
+            // The room's map is an expedition: the game starts on its first leg with the room's team rule (the Match
+            // says what it plays).
+            const ExpeditionChoice chosen = ChoiceOf(room.choices.expeditions, room.room->map);
             request->next = ScreenChange{.screen = Screen::MultiGame,
                                         .connect = N::NetConnectTarget{*server, connect.userId, *token},
                                         .room = room.id,
                                         .arena = chosen.arena,
-                                        .mode = chosen.mode,
+                                        .teamRules = room.room->teamRules,
                                         .expedition = chosen.id};
             return {};
         }
@@ -188,11 +189,11 @@ void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayCo
         RoomState state;
         state.id = change.room;
         state.gateway = context.gateway.ToString();
-        state.modes = context.modes;
+        state.choices = context.choices;
         if (!change.status.empty()) state.said = change.status;
         Ui::UiBindings bindings;
-        // (the mode and the map come with the first read of the room)
-        bindings.Set("mode", std::string("モード: —"));
+        // (the team rule and the map come with the first read of the room)
+        bindings.Set("team_rules", std::string("ルール: —"));
         bindings.Set("map", std::string("マップ: —"));
         const auto* gateway = w.Resource<GatewayClient>();
         ShowRoom(state, gateway != nullptr ? SelfOf(*gateway) : 0, bindings);
