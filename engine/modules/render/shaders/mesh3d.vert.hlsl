@@ -24,5 +24,6 @@ Mesh3DVarying main(Mesh3DVertex input)
     output.worldPosition = worldPosition.xyz;
     output.worldNormal = dot(normal, normal) > 0.0f ? normalize(normal) : normal;
     output.worldTangent = float4(dot(tangent, tangent) > 0.0f ? normalize(tangent) : tangent, input.tangent.w * mirror);
+    output.instanceFlags = input.flags;
     return output;
 }

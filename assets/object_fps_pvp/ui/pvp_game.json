@@ -43,6 +43,14 @@
     {
       "id": "pvp.abort",
       "payload": "none"
+    },
+    {
+      "id": "pvp.leave",
+      "payload": "none"
+    },
+    {
+      "id": "pvp.leave_cancel",
+      "payload": "none"
     }
   ],
   "bindings": [
@@ -60,6 +68,21 @@
       "id": "progress",
       "type": "number",
       "preview": 0.4
+    },
+    {
+      "id": "resume_label",
+      "type": "string",
+      "preview": "続ける"
+    },
+    {
+      "id": "evacuate_label",
+      "type": "string",
+      "preview": "この対戦を離れる"
+    },
+    {
+      "id": "leave_status",
+      "type": "string",
+      "preview": ""
     }
   ],
   "canvases": [
@@ -336,7 +359,7 @@
             ]
           },
           "text": {
-            "literal": "続ける"
+            "binding": "resume_label"
           },
           "point_size": 22,
           "text_color": {
@@ -377,7 +400,7 @@
             ]
           },
           "text": {
-            "literal": "撤退する"
+            "binding": "evacuate_label"
           },
           "point_size": 22,
           "text_color": {
@@ -386,6 +409,198 @@
           "horizontal_align": "center",
           "vertical_align": "center",
           "action": "pvp.evacuate",
+          "background": {
+            "normal": "button",
+            "focused": "focused",
+            "pressed": "pressed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "leave",
+      "backdrop_color": "shade",
+      "default_focus": "leave",
+      "focus_order": [
+        "leave",
+        "leave_cancel"
+      ],
+      "children": [
+        {
+          "type": "panel",
+          "id": "panel",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              400,
+              200
+            ],
+            "size_delta": [
+              480,
+              320
+            ]
+          },
+          "color": {
+            "color": "panel"
+          }
+        },
+        {
+          "type": "text",
+          "id": "title",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              420,
+              224
+            ],
+            "size_delta": [
+              440,
+              64
+            ]
+          },
+          "text": {
+            "literal": "この対戦を離れます。持ち物は全部失います"
+          },
+          "point_size": 20,
+          "text_color": {
+            "color": "accent"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center"
+        },
+        {
+          "type": "text",
+          "id": "leave_status",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              420,
+              288
+            ],
+            "size_delta": [
+              440,
+              36
+            ]
+          },
+          "text": {
+            "binding": "leave_status"
+          },
+          "point_size": 16,
+          "text_color": {
+            "color": "muted"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center"
+        },
+        {
+          "type": "button",
+          "id": "leave",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              510,
+              340
+            ],
+            "size_delta": [
+              260,
+              56
+            ]
+          },
+          "text": {
+            "literal": "離れる"
+          },
+          "point_size": 22,
+          "text_color": {
+            "color": "text"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center",
+          "action": "pvp.leave",
+          "background": {
+            "normal": "button",
+            "focused": "focused",
+            "pressed": "pressed"
+          }
+        },
+        {
+          "type": "button",
+          "id": "leave_cancel",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              510,
+              420
+            ],
+            "size_delta": [
+              260,
+              56
+            ]
+          },
+          "text": {
+            "literal": "やめる"
+          },
+          "point_size": 22,
+          "text_color": {
+            "color": "text"
+          },
+          "horizontal_align": "center",
+          "vertical_align": "center",
+          "action": "pvp.leave_cancel",
           "background": {
             "normal": "button",
             "focused": "focused",

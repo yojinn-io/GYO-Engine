@@ -10,6 +10,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     AdmissionTokenTests.cpp
     AnimationTests.cpp
     ArenaTests.cpp
+    ConfigTests.cpp
     ControlsTests.cpp
     DoorPictureTests.cpp
     HitFeedbackTests.cpp
@@ -19,8 +20,6 @@ add_executable(gyo_object_fps_pvp_logic_tests
     LoadThreadsTests.cpp
     PlanarMovementTests.cpp
     PlayerRosterTests.cpp
-    PlayerSaveTests.cpp
-    SaveSyncTests.cpp
     RulesTests.cpp
     SoundCuesTests.cpp)
 # SoundCuesTests loads the shipped sounds with the Engine's WavLoader.
@@ -45,12 +44,10 @@ set_tests_properties(object_fps_pvp.logic PROPERTIES LABELS "cpu" TIMEOUT 60)
 # the net Module's memory links (no socket), one fixed step a frame.
 gyo_get_game_target(object_fps_pvp world object_fps_pvp_world)
 add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTests.cpp world/AdmissionTests.cpp
-    world/ReplaceTests.cpp world/SavesTests.cpp world/LocalTests.cpp world/MapLoadTests.cpp world/RuleLayerTests.cpp world/ContentTests.cpp world/ExpeditionTests.cpp
+    world/ReplaceTests.cpp world/LocalTests.cpp world/MapLoadTests.cpp world/RuleLayerTests.cpp world/ContentTests.cpp world/ExpeditionTests.cpp
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp
-    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp)
+    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
-# SavesTests answers as the save service through the test library gyo_test_loopback_listener (tests/common/os).
-target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE gyo_test_loopback_listener)
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} doctest::doctest)
 gyo_product_units(gyo_object_fps_pvp_world_tests MODULES physics_3d)
 target_compile_definitions(gyo_object_fps_pvp_world_tests PRIVATE
@@ -85,7 +82,8 @@ set_tests_properties(object_fps_pvp.core_script PROPERTIES LABELS "cpu" TIMEOUT 
 # Submit stage), a Match and a second Client over memory links, the content through the asset Module, the input
 # and window Messages written by a test System.
 gyo_get_game_target(object_fps_pvp client object_fps_pvp_client)
-add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/OverheadTests.cpp)
+add_executable(gyo_object_fps_pvp_client_tests world/TestMain.cpp client/ClientTests.cpp client/HitMarkTests.cpp client/OverheadTests.cpp
+    client/SaveTests.cpp)
 target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 # The Gateway's tests answer as the Gateway through gyo_test_loopback_listener (tests/common/os).
 target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo gyo_test_loopback_listener
@@ -149,6 +147,11 @@ set_tests_properties(object_fps_pvp.match_load_threads PROPERTIES LABELS "networ
 add_test(NAME object_fps_pvp.match_team_rules_unknown COMMAND ${object_fps_pvp_match} --port 0 --ticks 1 --team-rules no_such_team_rules)
 set_tests_properties(object_fps_pvp.match_team_rules_unknown PROPERTIES LABELS "cpu" TIMEOUT 60
     PASS_REGULAR_EXPRESSION "no installed team rule has the id 'no_such_team_rules'")
+
+# --saves is gone with the save service (save-loadout declaration 6.7): the Match refuses it as an unknown argument.
+add_test(NAME object_fps_pvp.match_saves_unknown COMMAND ${object_fps_pvp_match} --port 0 --ticks 1 --saves 127.0.0.1:40100)
+set_tests_properties(object_fps_pvp.match_saves_unknown PROPERTIES LABELS "cpu" TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "unknown argument '--saves'")
 
 # The Match executable as the matches service starts it (gateway declaration, segment 2): its key on the standard
 # input, listening on its port; a bad key refuses to start. Go on the host; label network (a real UDP port).

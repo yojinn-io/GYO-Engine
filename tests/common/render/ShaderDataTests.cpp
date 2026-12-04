@@ -13,12 +13,14 @@
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderShaders.hpp"
+#include "engine/render/ShaderAbi.hpp"
 #include "engine/render/ShaderLoader.hpp"
 
 #include "ShaderFileBytes.hpp"
 
 namespace R = GYO::Engine::Render;
 namespace A = GYO::Engine::Asset;
+namespace Abi = GYO::Engine::Render::ShaderAbi;
 
 namespace {
 
@@ -66,6 +68,15 @@ TEST_CASE("render shader data: a material's file loads with its parameters and t
     const auto threeLoaded = R::ShaderLoader{}.Load(File(kMaterial, three, &encoded, nullptr), R::ShaderLoaderSettings{}, context);
     REQUIRE(threeLoaded.has_value());
     CHECK_MESSAGE(threeLoaded->ResourcesFor(R::ColourSpace::Encoded)->samplers == 3, "[sd-read-counts] three textures read: three samplers");
+    LayoutBytes lit = layout;
+    lit.viewTextures = Abi::ViewTextureBit(Abi::kViewShadowsTexture) | Abi::ViewTextureBit(Abi::kViewAmbientOcclusionTexture);
+    VariantBytes withLights = encoded;
+    withLights.storageBuffers = 2;
+    const auto litLoaded = R::ShaderLoader{}.Load(File(kMaterial, lit, &withLights, nullptr), R::ShaderLoaderSettings{}, context);
+    REQUIRE_MESSAGE(litLoaded.has_value(), (litLoaded ? std::string() : litLoaded.error().message + ": " + litLoaded.error().detail));
+    CHECK_MESSAGE((litLoaded->layout.viewTextures == lit.viewTextures && litLoaded->layout.textures == layout.textures &&
+                   litLoaded->ResourcesFor(R::ColourSpace::Encoded) == R::ShaderResourceCounts{3, 0, 2, 1, lit.viewTextures}),
+                  "[sd-read-view-textures] the view's textures it reads: their set, a sampler each after its own textures'");
 }
 
 TEST_CASE("render shader data: a file that is not one, of another version, or cut short is refused with its code") {
@@ -77,7 +88,7 @@ TEST_CASE("render shader data: a file that is not one, of another version, or cu
     CHECK_MESSAGE(CodeOf(File(kMaterial, l, &v, nullptr, R::ShaderLoader::kVersion + 1)) == R::ShaderLoaderCode::UnknownVersion,
                   "[sd-unknown-version] the next version");
     CHECK_MESSAGE(CodeOf(File(kMaterial, l, &v, nullptr, R::ShaderLoader::kVersion - 1)) == R::ShaderLoaderCode::UnknownVersion,
-                  "[sd-version-1-refused] version 1 (each variant with its own parameters) is not read");
+                  "[sd-version-2-refused] version 2 (no view textures) is not read");
     // Every cut a file can have: inside the magic it is not one; past it, a part is cut short.
     const std::vector<std::byte> whole = File(kMaterial, l, &v, nullptr);
     for (std::size_t cut = 0; cut < whole.size(); ++cut) {
@@ -129,6 +140,9 @@ TEST_CASE("render shader data: a variant that declares what its use's ABI does n
     VariantBytes fullscreen;
     fullscreen.uniformBuffers = 2;
     CHECK_MESSAGE(CodeOf(File(kFullscreen, l, &fullscreen, nullptr)) == R::ShaderLoaderCode::AbiMismatch, "[sd-abi-fullscreen] a full-screen shader's second uniform");
+    LayoutBytes unknownView = l;
+    unknownView.viewTextures = Abi::ViewTextureBit(Abi::kViewTextures);
+    CHECK_MESSAGE(CodeOf(File(kMaterial, unknownView, &encoded, nullptr)) == R::ShaderLoaderCode::AbiMismatch, "[sd-abi-view-unknown] a view texture past the ABI's");
     LayoutBytes noParameters = l;
     noParameters.parameterBytes = 0;
     noParameters.parameters.clear();

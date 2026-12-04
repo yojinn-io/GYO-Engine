@@ -99,10 +99,11 @@ string(JOIN "," gyo_shader_format_list ${gyo_shader_formats})
 
 get_target_property(gyo_render_shader_dir GYO::Render GYO_RENDER_SHADER_DIR)
 # The tonemapping methods' values and the lights' limits are one list each for C++ and HLSL, in render's include
-# directory (TonemappingMethods.h, LightingLimits.h).
+# directory (TonemappingMethods.h, LightingLimits.h, ViewTextures.h).
 file(GLOB gyo_render_shader_sources CONFIGURE_DEPENDS "${gyo_render_shader_dir}/*.hlsl" "${gyo_render_shader_dir}/*.hlsli"
      "${gyo_render_shader_dir}/../include/engine/render/TonemappingMethods.h"
-     "${gyo_render_shader_dir}/../include/engine/render/LightingLimits.h")
+     "${gyo_render_shader_dir}/../include/engine/render/LightingLimits.h"
+     "${gyo_render_shader_dir}/../include/engine/render/ViewTextures.h")
 set(gyo_embedded_shaders "${CMAKE_CURRENT_BINARY_DIR}/generated/EmbeddedShaders.cpp")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
 add_custom_command(OUTPUT "${gyo_embedded_shaders}"
@@ -129,7 +130,7 @@ add_custom_command(OUTPUT "${gyo_embedded_shaders}"
 # A game's shaders: catalog entries of type "shader" (HLSL in the product's assets), processed by the same tool at
 # assembly into render's shader file, one fragment shader per variant (render-pipeline declaration 18.3; the command
 # line of asset.zh-Hant.md section 10). Only products carrying sdl_gpu use it (UNIT).
-gyo_register_content_processor(NAME sdl_gpu.shader VERSION 2 UNIT sdl_gpu TYPE shader FROM hlsl TO shader
+gyo_register_content_processor(NAME sdl_gpu.shader VERSION 3 UNIT sdl_gpu TYPE shader FROM hlsl TO shader
     COMMAND "${gyo_shader_tool}" --process --include "${gyo_render_shader_dir}" --formats "${gyo_shader_format_list}" ${gyo_metal_args}
     DEPENDS ${gyo_shader_tool_dependency})
 

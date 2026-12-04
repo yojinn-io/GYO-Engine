@@ -376,6 +376,7 @@ std::string ScreenName(const PC::Screen screen) {
     case PC::Screen::Lobby: return "lobby";
     case PC::Screen::Room: return "room";
     case PC::Screen::MultiGame: return "multiplayer game";
+    case PC::Screen::ResumeMatch: return "resume match";
     }
     return "?";
 }
@@ -440,6 +441,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
     description.name = GYO_GAME_ID;
     N::NetProductOptions net;
     net.role = N::NetRole::Client;
+    net.session = start.config.net;
     description.options.Set(net);
     description.options.Set(std::move(start));
     PC::ClientOptions options{std::move(content), 0, userId, &compute};
@@ -709,7 +711,15 @@ int main(int argc, char** argv) {
     }
     WA::WorkerPoolExecutor compute(*computePool);
 
+    // The Client's own seconds (client/client.json: the hand-in, the reconnection, the connection's thresholds).
+    std::string configError;
+    auto config = PW::ReadClientConfig(*contentRoot, configError);
+    if (!config) {
+        Log(GYO::Engine::Base::LogLevel::Error, "the client's settings did not load: " + configError);
+        return 1;
+    }
     PC::ClientStart start;
+    start.config = std::move(*config);
     start.frames = frames;
     start.gateway = gateway;
     // This player's files: <the place>/<profile>, the settings in <the place> (the machine's, not the profile's). The

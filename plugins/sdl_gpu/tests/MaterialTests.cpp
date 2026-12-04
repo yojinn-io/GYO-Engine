@@ -209,6 +209,25 @@ TEST_CASE("sdl_gpu shaders: the tests' material shaders and the unlit one use wh
                   "[gm-abi-linear-optional] a linear variant may leave the linear colour out; nothing else is taken");
 }
 
+TEST_CASE("sdl_gpu material: a game material that reads two of the view's textures is drawn with the view's fallbacks") {
+    MaterialCase c;
+    R::RenderCommands commands;
+    commands.passes.push_back(On(std::nullopt, kBlue));
+    R::Pass3D pass = Scene();
+    // Its shader reads the view's shadows and ambient occlusion (shaders/test_material_view.hlsl, the user's Q3 C); the
+    // pass has neither, so the backend binds the two fallbacks: lit and not occluded.
+    R::ExtractedMaterial view;
+    view.encoded = TestShader("test_material_view");
+    view.fromContent = true;
+    view.textures = {R::TextureId{}};
+    pass.materials = {view};
+    Quad(pass, 0, 0, 8, 8, 0, kWhite);
+    commands.passes.push_back(std::move(pass));
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, "[gm-view-drawn] its view textures counted with its own: " << p.tally.lastRefusal);
+    CHECK_MESSAGE(p.Near(0, 0, 8, 8, kWhite), "[gm-view-fallbacks] no shadow, no occlusion: its texture times its colour");
+}
+
 TEST_CASE("sdl_gpu material: materials of other parameters draw their own pixels; one material's instances keep their colours") {
     MaterialCase c;
     R::RenderCommands commands;

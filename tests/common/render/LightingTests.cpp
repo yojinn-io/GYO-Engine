@@ -257,7 +257,7 @@ TEST_CASE("render: the 3D vertex and lighting ABI") {
     view.exposure = 0.5F;
     view.ambient = {4.0F, 5.0F, 6.0F};
     view.tonemapping = GYO_TONEMAP_REINHARD;
-    view.directional.push_back(R::ViewDirectionalLight{{0.0F, 1.0F, 0.0F}, {7.0F, 8.0F, 9.0F}});
+    view.directional.push_back(R::ViewDirectionalLight{{0.0F, 1.0F, 0.0F}, {7.0F, 8.0F, 9.0F}, std::nullopt});
     view.points.resize(3);
     const Abi::GpuView g = Abi::ToGpu(view);
     CHECK_MESSAGE((g.cameraPositionExposure[2] == 3.0F && g.cameraPositionExposure[3] == 0.5F && g.ambient[1] == 5.0F), "[rd-abi-lighting-view] camera, exposure, ambient");
