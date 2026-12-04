@@ -30,7 +30,8 @@ namespace GYO::Engine::Net {
 // 5: a structure update has a replace (5: the entity's old copy despawned and a new one spawned or attached, one
 // result per entity and tick; net-relationship declaration 6.11), and a relationship's source goes with the
 // structure.
-inline constexpr std::uint32_t kNetProtocolVersion = 5;
+// 6: the reliable channel carries the product's client messages (ClientMessage, kind 7; save-loadout declaration 5.2).
+inline constexpr std::uint32_t kNetProtocolVersion = 6;
 
 // Why a connection ended or was never made. Zero is not a reason.
 enum class DisconnectReason : std::uint8_t {

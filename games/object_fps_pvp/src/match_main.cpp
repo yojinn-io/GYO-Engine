@@ -14,12 +14,14 @@
 //   gyo_object_fps_pvp --load-threads N      parses the map's region files on N threads (1 to 8; without it, or
 //                                            outside 1 to 8, the machine's hardware threads between 2 and 8)
 //
+// The content's match/match.json (world/Config.hpp) gives the Match's own seconds: how long a connection waits for its
+// hand-in, and its connections' thresholds (net's SessionSettings). A Client is seated once its hand-in is there
+// (save-loadout declaration 6.3). The Match's id (MatchInfo::matchId) is --match-id's, else one drawn at random, logged.
+//
 // Started by the matches service (gateway declaration D5, D6):
 //   --match-id ID --admission-key-stdin      admits only a Client whose admission token this Match's key signed for
 //                                            ID; the key is the first line of the standard input (hex), so it is in
 //                                            neither the command line nor the environment
-//   --saves A.B.C.D:P                        reads a player's save from the save service when they join and writes it
-//                                            back, settled, when they leave (with --match-id)
 //   --expect-users ID,ID,...                 the room's members: the match starts when each one's Client is ready
 //                                            (before it, each player sees only itself and nobody moves); none: it is
 //                                            played from the first step
@@ -35,7 +37,7 @@
 #include "object_fps_pvp/match/AdmissionToken.hpp"
 #include "object_fps_pvp/match/LoadThreads.hpp"
 #include "object_fps_pvp/match/PlayerRoster.hpp"
-#include "object_fps_pvp/world/MatchSaves.hpp"
+#include "object_fps_pvp/world/Config.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "gyo/GameConfig.hpp"
@@ -59,6 +61,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -116,16 +119,6 @@ bool ParseNumber(const std::string_view text, T& value) {
     return parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size();
 }
 
-// "A.B.C.D:P" (port 1 to 65535).
-std::optional<GYO::Engine::OS::SocketAddress> ParseAddress(const std::string_view text) {
-    const std::size_t colon = text.rfind(':');
-    std::uint16_t port = 0;
-    if (colon == std::string_view::npos || !ParseNumber(text.substr(colon + 1), port) || port == 0) return std::nullopt;
-    auto address = GYO::Engine::OS::SocketAddress::Parse(text.substr(0, colon), port);
-    if (!address) return std::nullopt;
-    return *address;
-}
-
 } // namespace
 
 // The standard input's next line, without its line end (LF or CRLF).
@@ -151,7 +144,6 @@ int main(int argc, char** argv) {
     std::optional<std::int64_t> idleSeconds;
     std::vector<std::uint64_t> expectUsers;
     std::uint32_t startDeadline = PW::WorldOptions{}.startDeadlineSeconds;
-    std::optional<GYO::Engine::OS::SocketAddress> saves;
     for (int index = 1; index < argc; ++index) {
         const std::string_view argument(argv[index]);
         const bool hasValue = index + 1 < argc;
@@ -191,12 +183,6 @@ int main(int argc, char** argv) {
             keyOnStdin = true;
         } else if (argument == "--player-names-stdin") {
             namesOnStdin = true;
-        } else if (argument == "--saves" && hasValue) {
-            saves = ParseAddress(argv[++index]);
-            if (!saves) {
-                Log(GYO::Engine::Base::LogLevel::Error, "--saves takes A.B.C.D:P");
-                return 2;
-            }
         } else if (argument == "--idle-seconds" && hasValue) {
             std::int64_t seconds = 0;
             if (!ParseNumber(argv[++index], seconds) || seconds <= 0) {
@@ -225,7 +211,7 @@ int main(int argc, char** argv) {
             Log(GYO::Engine::Base::LogLevel::Error,
                 "unknown argument '" + std::string(argument) +
                     "' (--port P, --expedition ID, --team-rules ID, --ticks N, --content DIR, --verbose, --capacity N, --load-threads N, --match-id ID, "
-                    "--admission-key-stdin, --player-names-stdin, --saves A.B.C.D:P, --idle-seconds N, --expect-users ID,..., "
+                    "--admission-key-stdin, --player-names-stdin, --idle-seconds N, --expect-users ID,..., "
                     "--start-deadline-seconds N)");
             return 2;
         }
@@ -245,10 +231,6 @@ int main(int argc, char** argv) {
     }
     if (namesOnStdin && !keyOnStdin) {
         Log(GYO::Engine::Base::LogLevel::Error, "--player-names-stdin needs --admission-key-stdin (the names follow the key)");
-        return 2;
-    }
-    if (saves && !matchId) {
-        Log(GYO::Engine::Base::LogLevel::Error, "--saves needs --match-id (the save keys name the Match)");
         return 2;
     }
     std::optional<PW::AdmissionCheck> admission;
@@ -287,6 +269,18 @@ int main(int argc, char** argv) {
         Log(GYO::Engine::Base::LogLevel::Error, "the content did not load: " + error);
         return 1;
     }
+    auto config = PW::ReadMatchConfig(*contentRoot, error);
+    if (!config) {
+        Log(GYO::Engine::Base::LogLevel::Error, "the match's settings did not load: " + error);
+        return 1;
+    }
+    // The match's id: the matches service's, else one of its own (never 0).
+    std::uint64_t id = matchId.value_or(0);
+    if (id == 0) {
+        std::random_device device;
+        while (id == 0) id = std::uint64_t{device()} << 32 | device();
+    }
+    Log(GYO::Engine::Base::LogLevel::Info, "match id " + std::to_string(id));
     auto shared = std::make_shared<const PW::GameContent>(std::move(*content));
     std::size_t expedition = 0;
     if (!expeditionId.empty()) {
@@ -332,11 +326,12 @@ int main(int argc, char** argv) {
     net.role = N::NetRole::Server;
     net.bind = GYO::Engine::OS::SocketAddress::Any(port);
     net.admission = admission ? PW::MatchAdmission(seats, std::move(*admission)) : PW::SeatAdmission(seats);
+    net.session = config->net;
     description.options.Set(net);
     O::WorldDescription world = PW::MatchWorld({.content = shared, .arena = arena, .teamRules = teamRules, .seats = seats, .expectUsers = expectUsers,
                                                 .startDeadlineSeconds = startDeadline, .playerNames = std::move(playerNames),
-                                                .jobs = &compute});
-    if (saves) world = PW::WithMatchSaves(std::move(world), {*saves, *matchId});
+                                                .jobs = &compute, .waitForHandIn = true,
+                                                .handInTimeoutSeconds = config->handInTimeoutSeconds, .matchId = id});
     if (verbose) {
         world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
             inner(setup);
@@ -378,8 +373,6 @@ int main(int argc, char** argv) {
     constexpr auto kFrame = std::chrono::milliseconds(4);
     auto next = GYO::Engine::Time::MonotonicClock::now();
     auto emptySince = next;
-    std::uint64_t failuresLogged = 0;
-    std::optional<GYO::Engine::Time::MonotonicClock::time_point> endingSince;
     while (true) {
         auto ran = product->RunFrame();
         if (!ran) {
@@ -403,29 +396,13 @@ int main(int argc, char** argv) {
             const WT::Tick* tick = product->World("Game").GetWorld().Resource<WT::Tick>();
             if (tick != nullptr && tick->value >= static_cast<std::uint64_t>(ticks)) break;
         }
-        const PW::MatchSaves* matchSaves = saves ? product->World("Game").GetWorld().Resource<PW::MatchSaves>() : nullptr;
-        if (matchSaves != nullptr) {
-            const auto report = matchSaves->Report();
-            if (report.failures > failuresLogged) {
-                failuresLogged = report.failures;
-                Log(GYO::Engine::Base::LogLevel::Warning, "a save was not kept: " + report.lastFailure);
-            }
-        }
         if (idleSeconds) {
             const auto now = GYO::Engine::Time::MonotonicClock::now();
             if (seats->Taken() > 0) {
                 emptySince = now;
-                endingSince.reset();
             } else if (now - emptySince >= std::chrono::seconds(*idleSeconds)) {
-                // The saves still in flight finish first (at most five seconds).
-                if (!endingSince) endingSince = now;
-                const bool savesBusy = matchSaves != nullptr && matchSaves->Busy();
-                if (!savesBusy || now - *endingSince >= std::chrono::seconds(5)) {
-                    if (savesBusy) Log(GYO::Engine::Base::LogLevel::Warning, "the match ends with saves not written");
-                    Log(GYO::Engine::Base::LogLevel::Info,
-                        "no player for " + std::to_string(*idleSeconds) + " s: the match ends");
-                    break;
-                }
+                Log(GYO::Engine::Base::LogLevel::Info, "no player for " + std::to_string(*idleSeconds) + " s: the match ends");
+                break;
             }
         }
         next += kFrame;

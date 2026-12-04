@@ -16,6 +16,7 @@
 #include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
@@ -72,6 +73,9 @@ struct PlayerCombat final {
     // The tick of the last shot this player fired (0: none yet) and the shots fired in all.
     std::uint64_t lastShotTick = 0;
     std::uint32_t shots = 0;
+    // The tick this player last pulled the trigger on an empty magazine (0: never; UseWeapons). The empty click's sound
+    // reads it, as the shot's reads lastShotTick.
+    std::uint64_t lastDryTick = 0;
     friend bool operator==(const PlayerCombat&, const PlayerCombat&) = default;
 };
 
@@ -103,6 +107,14 @@ struct HitRecord final {
     K::EntityId attacker = 0;
     sim::HitPart part = sim::HitPart::None;
     friend bool operator==(const HitRecord&, const HitRecord&) = default;
+};
+
+// When a player last picked something up: the tick something moved from the ground to it (0: never). Written only by
+// the authority (PickUpItems, which a Client does not run); the pickup sound reads it, everyone's (a Client is not sent
+// the authority's Interacted).
+struct PickupRecord final {
+    std::uint64_t tick = 0;
+    friend bool operator==(const PickupRecord&, const PickupRecord&) = default;
 };
 
 // How a player's animation stands at the Match (its gait, its jump): what the hit shapes on its bones are placed
@@ -187,6 +199,7 @@ void HashValue(K::Hasher& h, const PlayerBody& v);
 void HashValue(K::Hasher& h, const PlayerCombat& v);
 void HashValue(K::Hasher& h, const ShotRecord& v);
 void HashValue(K::Hasher& h, const HitRecord& v);
+void HashValue(K::Hasher& h, const PickupRecord& v);
 void HashValue(K::Hasher& h, const Owner& v);
 void HashValue(K::Hasher& h, const PlayerName& v);
 void HashValue(K::Hasher& h, const PlayerMotion& v);
@@ -305,8 +318,9 @@ void HashValue(K::Hasher&, const GameRules&);
 enum class MatchPhase : std::uint8_t { Waiting = 0, Playing = 1 };
 
 // The Match tells every Client which arena it plays and the digest of its walls (replicated; port declaration PV14),
-// which team rules and the digest of the rules it plays with (map-is-map declaration 2.3), the digest of its character (11.7), its arena's
-// own values and its scene (interact-door declaration 5.4), and whether the match has started.
+// which team rules and the digest of the rules it plays with (map-is-map declaration 2.3), the digest of its character
+// (11.7), its arena's own values and its scene (interact-door declaration 5.4), whether the match has started, and which
+// match this is (a Client compares it with the save's entry before it hands its items in: save-loadout declaration 17.3).
 struct MatchInfo final {
     std::string arenaId;
     std::uint64_t wallsDigest = 0;
@@ -318,6 +332,8 @@ struct MatchInfo final {
     MatchPhase phase = MatchPhase::Waiting;
     // Playing: the first step of the match (the steps before it wait, also when a Client simulates them again).
     std::uint64_t startTick = 0;
+    // The match's id (not 0 at a Match: --match-id, or one drawn at random when it starts).
+    std::uint64_t matchId = 0;
     friend bool operator==(const MatchInfo&, const MatchInfo&) = default;
 };
 void HashValue(K::Hasher&, const MatchInfo&);

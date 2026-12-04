@@ -19,6 +19,7 @@
 - [text.zh-Hant.md](text.zh-Hant.md)：text Module（`engine/modules/text`）——字型的資料契約 `"font"`、FreeType／HarfBuzz／libunibreak 三個 adapter、Design Invariants TX-1～TX-10 與 Replacement Criteria、使用的一方要照做的四件（CCR-14～16）、授權告示的義務（`v8-arch-gyo2-sdl-t`，最終文字在合併前核准定稿）。
 - [logging.zh-Hant.md](logging.zh-Hant.md)：日誌（`engine/modules/logging`、`engine/modules/world_logging`）——入口 ①②③④⑥、E0 的致命路徑、JSON lines 資料契約、Design Invariants LG-1～LG-11（LG-9 退役）與 Replacement Criteria。trace 是另一個 Module（下一列）。
 - [trace.zh-Hant.md](trace.zh-Hant.md)：trace（Base 的門面 `Trace.hpp`、`engine/modules/trace`）——每執行緒的段堆疊、父子、計時、路徑，經日誌寫出；Kernel 與編排層發的段；Design Invariants TR-1～TR-7 與 Replacement Criteria（最終文字在 `v8-arch-gyo2-trace` 的合併前核准定稿）。
+- [timeline.zh-Hant.md](timeline.zh-Hant.md)：時間軸 Module（`engine/modules/timeline`）——曲線軌、片段軌與標記的純資料、`Validate`、取樣與播放頭（`Advance`、`Seek`、`Skip`）、Data Contract `gyo.timeline` v1 與 loader；World 端 `world_timeline`（播放器、綁定、種類的登記口與 6 個內建種類、標記／結束／片段的 Message）與膠水 `timeline_model`（片段軌跟著 model 的節點）；key 搜尋與事件越過和 model 共用 `engine/math/scalar/Keyframes.hpp`；Design Invariants TL-1～TL-5（`v8-arch-gyo2-cutscene`，草稿，最終文字在合併前核准定稿）。
 - [world-inspection.zh-Hant.md](world-inspection.zh-Hant.md)：維修通道（`engine/modules/world_inspection`）——作者選用，只讀 Kernel 的公開讀取面，把登記表與 World 的計數一筆一件事寫成日誌紀錄；Data Contract（`contract` 1）、Design Invariants WI-1～WI-6 與 Replacement Criteria（草稿，最終文字在 `v8-arch-gyo2-maintenance-channel-module` 的合併前核准定稿）。
 - [asset.zh-Hant.md](asset.zh-Hant.md)：資產（`engine/modules/asset`、`engine/modules/world_asset`）——id、catalog 的 Data Contract（格式、Version、Validation Rule (A)(B)）、World 外的 `AssetStore`（照 Bevy 的演算法）、每個 World 的 `AssetRequests` 與 `AssetView`、狀態與就緒查詢、錯誤與件數、雜湊函式；Design Invariants AS-1～AS-13 與 Replacement Criteria（`v8-arch-gyo2-asset`，取代 `target/assets.zh-Hant.md`；最終文字使用者 2026-11-23 合併前核准）。
 - [state-machine.zh-Hant.md](state-machine.zh-Hant.md)：狀態機 Module（`engine/modules/state_machine`）——名字表、封閉的型別、要求、套用的 System、子狀態、條件的 Design Invariants 與寫法。
@@ -71,6 +72,8 @@
 - [logging-declaration.zh-Hant.md](logging-declaration.zh-Hant.md)：`v8-arch-gyo2-logging` 的事前宣告（第 6 組：日誌機制；修訂 1，使用者 2026-11-20 動工前核准「照建議，全部核准」；修訂 2 記日誌後退出、不去重；修訂 3 異常分級之後的改寫、日誌和 trace 分成兩個 Module）。
 - [logging-merge-approval.zh-Hant.md](logging-merge-approval.zh-Hant.md)：`v8-arch-gyo2-logging` 的合併前核准頁。
 - [trace-declaration.zh-Hant.md](trace-declaration.zh-Hant.md)：`v8-arch-gyo2-trace` 的事前宣告（修訂 1，使用者 2026-11-21 動工前核准「照建議，全部核准」）。
+- [cutscene-merge-approval.zh-Hant.md](cutscene-merge-approval.zh-Hant.md)：`v8-arch-gyo2-cutscene` Engine 五批的合併前核准頁（和宣告的偏差、DI 的最終文字、設計審查與驗證；等使用者核准）。
+- [cutscene-declaration.zh-Hant.md](cutscene-declaration.zh-Hant.md)：`v8-arch-gyo2-cutscene` 的事前宣告（修訂 2，九題已定；使用者 2026-12-02 動工前核准「#415 #416 #417 #418 #419 #420 核准」）。
 - [world-inspection-declaration.zh-Hant.md](world-inspection-declaration.zh-Hant.md)：`v8-arch-gyo2-maintenance-channel-module` 的事前宣告（修訂 1，使用者 2026-12-01 動工前核准「#407 核准」）。
 - [trace-merge-approval.zh-Hant.md](trace-merge-approval.zh-Hant.md)：`v8-arch-gyo2-trace` 的合併前核准頁。
 - [os-wait-declaration.zh-Hant.md](os-wait-declaration.zh-Hant.md)：`v8-arch-gyo2-os-wait` 的事前宣告（core/time 的等待改呼叫 core/os 的 `WakeSignal`；W3 的分析；修訂 3，使用者 2026-11-21 動工前核准「照建議，全部核准，開始」）。
@@ -111,6 +114,7 @@
 - [inventory-integration-declaration.zh-Hant.md](inventory-integration-declaration.zh-Hant.md)：`v8-arch-gyo2-inventory-integration` 的統合宣告（物品、裝備與武器規則表的共用形狀 S1～S10 由誰定、I1、存檔批、撿起、換槍、商人、模式配置各依賴什麼與先後；改共用形狀只在這一份）。
 - [inventory-i1-declaration.zh-Hant.md](inventory-i1-declaration.zh-Hant.md)：`v8-arch-gyo2-inventory-i1` 的事前宣告（第 1 步＝原 W1 武器規則表 `weapons/weapons.json`；物品定義表、物品實體、裝備欄 `ItemIn`、`ActiveItem`、進場的「身上」的 Match 端入口；核心 PvP 的射釘槍變成實體，結果逐位元相同；原檔名 `weapon-data-declaration`）。
 - [net-relationship-declaration.zh-Hant.md](net-relationship-declaration.zh-Hant.md)：`v8-arch-gyo2-net-relationship` 的事前宣告（關係的網路同步：收到的來源一律插入、改值走結構、目標側不複製；作者選的關係讓來源的可見性跟著目標；目標不在那個 Client 時不送來源；一則結構更新＝一次 commit（伺服器淨結果＋替換）；K3 等目標；協議雜湊收關係的宣告）。修訂 9（動工前已核准，Q-E 選 A；替換的範圍定 A），實作完成、等合併前核准（第 15 節實作紀錄）。
+- [save-loadout-declaration.zh-Hant.md](save-loadout-declaration.zh-Hant.md)：`v8-arch-gyo2-save-loadout` 的事前宣告（存檔批：Client 存檔分「身上」「倉庫」、單機讀寫、聯機上繳等 Match 回覆才刪、結算回傳；net 補遊戲登記的 Client → Match 可靠訊息；撤掉 Gateway D7 的存檔服務）
 - [disconnect-keep-seat-declaration.zh-Hant.md](disconnect-keep-seat-declaration.zh-Hant.md)：`v8-arch-gyo2-disconnect-keep-seat` 的事前宣告（斷線保留座位：連線結束不刪角色、同一 userId 在模式規則表 `seat` 的保留時間內重連接回原本的角色、逾時才算中途退出；Engine 不加機制；Client 自動重連與當掉重開的入口；存檔批 #404 與統合宣告的牽動）。修訂 3：Q1～Q7 與主動退出都已定（`-keep-seat-q1-q3-q6`、`-keep-seat-voluntary-leave`、`-voluntary-leave-fix`、`-keep-seat-q2-q4-q5-q7`）；Q7 併進存檔批 #404，照 #404 第 6.11 節另交核准。修訂 5：秒數與 net 連線設定放設定檔（`-keep-seat-seconds-in-config`、`-keep-seat-net-settings-and-tradeoff`）、敵對式檢查已處理。
 - [map-is-map-declaration.zh-Hant.md](map-is-map-declaration.zh-Hant.md)：`v8-arch-gyo2-map-is-map` 的事前宣告（地圖就是地圖：scene 的物件一律照地圖放、System 不帶模式條件，#367 的玩法組機制刪除；一局的規則＝共通＋「單人／多人」端軸＋「生存／合作」隊伍軸，模式清單 `modes/` 拆成 `rules/`、`plays/`、`teams/`；單人只有生存、地圖不限；`MatchInfo` 的 `modeId` 改 `teamId`；訓練圖的「不存檔、無限重生」推薦由遠征的段帶「場地規則」；修訂 1）。
 
@@ -173,6 +177,8 @@
 - [2026_11_24_gyo2_model.zh-Hant.md](../../../dev_logs/2026_11_24_gyo2_model.zh-Hant.md)：model Module（`v8-arch-gyo2-model`；ufbx v0.23.1 adapter，下載經使用者同意；PvP 的 4 個 FBX 在本機載過：骨架 77／65／53、片段 43＋5、retarget 43/43）。
 - [2026_11_27_gyo2_ink_spike.zh-Hant.md](../../../dev_logs/2026_11_27_gyo2_ink_spike.zh-Hant.md)：Ink spike 的 I1、I2（`v8-arch-gyo2-ink-spike`）。
 - [2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md](../../../dev_logs/2026_11_29_gyo2_kernel_relationship_general.zh-Hant.md)：Kernel 的通用 Relationship（`v8-arch-gyo2-kernel-relationship-general`）——作者用 `Registrar::Relationship<R>()` 宣告自己的關係、`Detach`／`Despawn`、一對一（`Displaced`）、關係表（`ChildOf` 第 0 列）；Kernel DI-KS 9、12、15、29～33 改寫、DI-KS 34、RC 30 新增；說明頁第 19.1 節；權威 A/B 逐位元組相同。
+- [2026_12_02_gyo2_save_loadout.zh-Hant.md](../../../dev_logs/2026_12_02_gyo2_save_loadout.zh-Hant.md)：存檔批（`v8-arch-gyo2-save-loadout`，PR #404；併入 #406 斷線保留座位）——net 的 Client 訊息與協議版本 6、Client 存檔 `save.json`、聯機上繳與結算回傳、`ResumeMatch` 與主動離開、撤掉 Gateway D7；K1～K4 完成，K5 取消（座位保留到這一局結束，2026-12-04）。
+- [2026_12_03_gyo2_cutscene.zh-Hant.md](../../../dev_logs/2026_12_03_gyo2_cutscene.zh-Hant.md)：過場的機制（`v8-arch-gyo2-cutscene`；`audio-offset`、`timeline-core` 起，各批完成時追記）。
 
 ## 沒有搬過來的
 

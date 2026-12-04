@@ -9,35 +9,17 @@
 namespace GYO::Engine::Model {
 namespace {
 
-// Clamp needs no change of the time: every key lies in [0, duration], so a
-// time outside it already takes a channel's first or last value.
-float WrapTime(const float seconds, const float duration, const Wrap wrap) noexcept {
-    if (wrap == Wrap::Clamp) return seconds;
-    if (!(duration > 0.0F)) return 0.0F;
-    float t = std::fmod(seconds, duration);
-    if (t < 0.0F) t += duration;
-    // A negative time just below a multiple rounds t + duration up to
-    // duration itself; that is the same instant as 0.
-    return t < duration ? t : 0.0F;
-}
-
 Math::Vec3 Interpolate(const Math::Vec3 a, const Math::Vec3 b, const float s) noexcept { return Math::Lerp(a, b, s); }
 Math::Quaternion Interpolate(const Math::Quaternion a, const Math::Quaternion b, const float s) noexcept {
     return Math::Slerp(a, b, s);
 }
 
-// The channel's value at time t (Jolt SkeletalAnimation::Sample, binary
-// search; Bevy's keyframe curves give the first and last values outside).
+// The channel's value at time t (Math::FindKeySpan).
 template <class T>
 T SampleKeys(const Keys<T>& keys, const float t) noexcept {
-    const auto& times = keys.times;
-    // The first key later than t.
-    const std::size_t high = static_cast<std::size_t>(std::upper_bound(times.begin(), times.end(), t) - times.begin());
-    if (high == 0) return keys.values.front();
-    if (high == times.size()) return keys.values.back();
-    const std::size_t low = high - 1;
-    const float s = (t - times[low]) / (times[high] - times[low]);
-    return Interpolate(keys.values[low], keys.values[high], s);
+    const Math::KeySpan span = Math::FindKeySpan(keys.times, t);
+    if (span.low == span.high) return keys.values[span.low];
+    return Interpolate(keys.values[span.low], keys.values[span.high], span.s);
 }
 
 // One node of Blend: translation and scale linearly, rotation by slerp. By
@@ -122,7 +104,7 @@ void SampleClip(const std::span<const Node> nodes, const AnimationClip& clip, co
     GYO_ASSERT(clip.nodeCount == nodes.size());
     GYO_ASSERT(std::isfinite(seconds));
     RestPose(nodes, out);
-    const float t = WrapTime(seconds, clip.duration, wrap);
+    const float t = Math::WrapTime(seconds, clip.duration, wrap);
     for (const Track& track : clip.tracks) {
         LocalTransform& pose = out[track.node];
         if (!track.translation.Empty()) pose.translation = SampleKeys(track.translation, t);
@@ -164,68 +146,7 @@ void ApplyAdditive(const std::span<const LocalTransform> base, const std::span<c
 
 std::size_t CrossedEvents(const std::span<const float> times, const float from, const float to, const float duration,
                           const Wrap wrap, const std::span<std::uint32_t> out) {
-    GYO_ASSERT(out.size() >= times.size());
-    GYO_ASSERT(std::isfinite(from) && std::isfinite(to) && std::isfinite(duration) && duration >= 0.0F);
-    if (from == to || !(duration > 0.0F)) return 0;
-    // Bevy's TriggeredEvents::from_animation (bevy_animation lib.rs:1455-1528):
-    // forward [from, to), backward (to, from], split in two where a loop
-    // crosses its end.
-    const std::size_t count = times.size();
-    const auto atLeast = [&times](const float t) {
-        return static_cast<std::size_t>(std::lower_bound(times.begin(), times.end(), t) - times.begin());
-    };
-    const auto above = [&times](const float t) {
-        return static_cast<std::size_t>(std::upper_bound(times.begin(), times.end(), t) - times.begin());
-    };
-    std::size_t written = 0;
-    const auto up = [&](const std::size_t begin, const std::size_t end) {
-        for (std::size_t i = begin; i < end; ++i) out[written++] = static_cast<std::uint32_t>(i);
-    };
-    const auto down = [&](const std::size_t begin, const std::size_t end) {
-        for (std::size_t i = end; i > begin; --i) out[written++] = static_cast<std::uint32_t>(i - 1);
-    };
-    const bool forward = from < to;
-    if (wrap == Wrap::Clamp) {
-        const float f = std::clamp(from, 0.0F, duration);
-        const float g = std::clamp(to, 0.0F, duration);
-        if (forward) {
-            // The interval that reaches the end also crosses the instants on it.
-            up(atLeast(f), g == duration && f < duration ? count : atLeast(g));
-        } else {
-            down(g == 0.0F && f > 0.0F ? 0 : above(g), above(f));
-        }
-        return written;
-    }
-    const float span = forward ? to - from : from - to;
-    const float p = WrapTime(from, duration, wrap);
-    if (forward) {
-        if (span >= duration) {
-            // A whole loop or more: each instant once, from where it starts.
-            up(atLeast(p), count);
-            up(0, atLeast(p));
-            return written;
-        }
-        const float q = p + span;
-        // The interval that reaches the end crosses the instants on it, as
-        // with Wrap::Clamp; the one that leaves the start crosses those on 0.
-        up(atLeast(p), q >= duration ? count : atLeast(q));
-        if (q > duration) up(0, atLeast(q - duration));
-    } else {
-        if (span >= duration) {
-            const float top = p == 0.0F ? duration : p;
-            down(0, above(top));
-            down(above(top), count);
-            return written;
-        }
-        // Backward the start is where the loop ends: the interval that
-        // reaches it crosses the instants on 0, the one that leaves it those
-        // on the end (from the end of the loop before).
-        const float top = p == 0.0F ? duration : p;
-        const float q = top - span;
-        down(q <= 0.0F ? 0 : above(q), above(top));
-        if (q < 0.0F) down(above(q + duration), count);
-    }
-    return written;
+    return Math::CrossedInstants(times, from, to, duration, wrap, out);
 }
 
 void SolveTwoBoneIK(const std::span<const Node> nodes, const TwoBoneChain& chain, const Math::Vec3 target,

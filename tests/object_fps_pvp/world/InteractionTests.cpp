@@ -142,7 +142,7 @@ TEST_CASE("world: interaction: before the start E does nothing") {
     std::pair<N::MemoryLink, N::MemoryLink> links = N::MemoryLink::Pair({});
     auto clock = std::make_shared<N::NetTime>(0);
     auto product = BuildMatch(content, std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                              [c = clock] { return *c; }, 0, {1}, 60, 1, {}, LoadoutForUsers(), &WithTaps);
+                              [c = clock] { return *c; }, 0, {1}, 60, 1, {}, LoadoutForUsers(), {}, &WithTaps);
     K::World& world = GameWorld(*product);
     REQUIRE(world.Resource<PW::MatchInfo>()->phase != PW::MatchPhase::Playing);
     const K::EntityId player = 5'000'001;

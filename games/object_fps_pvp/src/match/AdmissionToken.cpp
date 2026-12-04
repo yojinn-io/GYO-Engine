@@ -14,18 +14,6 @@ std::uint64_t ReadU64(const std::span<const std::byte> bytes, const std::size_t 
 
 } // namespace
 
-std::string_view AdmissionRefusalName(const AdmissionRefusal refusal) noexcept {
-    switch (refusal) {
-    case AdmissionRefusal::Length: return "token length";
-    case AdmissionRefusal::Version: return "token version";
-    case AdmissionRefusal::Signature: return "token signature";
-    case AdmissionRefusal::Match: return "token match";
-    case AdmissionRefusal::User: return "token user";
-    case AdmissionRefusal::Expired: return "token expired";
-    }
-    return "token";
-}
-
 std::array<std::byte, 32> HmacSha256(std::span<const std::byte> key, const std::span<const std::byte> message) {
     constexpr std::size_t kBlock = 64;
     std::array<std::byte, 32> hashedKey{};
