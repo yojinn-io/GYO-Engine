@@ -899,7 +899,7 @@
       "replace": "    CheckSystems(data);\n    if (!data.errors.empty()) return false;\n    BuildPlans(data);",
       "target": "gyo_kernel_tests",
       "cases": "J-24:*",
-      "expect": "report\\.Has\\(StartupCode::DE4\\)"
+      "expect": "report\\.Has\\(StartupCode::DE5\\)"
     },
     {
       "id": "rs-j24-de1-removed",
@@ -972,14 +972,14 @@
       "expect": "ErrorCount\\(.*StartupCode::DE6\\)"
     },
     {
-      "id": "rs-j24-de4-removed",
-      "what": "J-24: a missing before / after target is ignored (every name exists)",
+      "id": "c1-missing-target-resolved",
+      "what": "C1 (v8-arch-gyo2-typed-order-targets): a target the schedule does not have is taken as resolved (every name exists), so the order is not listed",
       "file": "engine/ecs/kernel/src/Scheduler.cpp",
       "find": "    bool Exists(const std::string& name) const {\n        if (systemByName_",
       "replace": "    bool Exists(const std::string& name) const {\n        return true;\n        if (systemByName_",
       "target": "gyo_kernel_tests",
       "cases": "J-24:*",
-      "expect": "ErrorCount\\(.*StartupCode::DE4\\)"
+      "expect": "J\\-24: an order whose target the schedule does not have makes no edge and is listed"
     },
     {
       "id": "rs-j47-late-members-dropped",
@@ -1169,8 +1169,8 @@
       "id": "rs-adv-set-order-dropped",
       "what": "a set's before / after is not applied to its members (Fable adversarial check, 2026-11-13) (v8-arch-gyo2-mutation-prune merged in ks-s9-set-order-dropped: the same find and replace, so their cases and assertions now run here; every listed message must appear)",
       "file": "engine/ecs/kernel/src/Scheduler.cpp",
-      "find": "            if (members == setMembers_.end()) continue;",
-      "replace": "            continue;",
+      "find": "            const std::vector<std::size_t>& members = setMembers_.at(set.options.name);",
+      "replace": "            const std::vector<std::size_t> members;",
       "expect": "(?=[\\s\\S]*setPlan)[\\s\\S]*J\\-23 declared: a set's after leaves no tie",
       "target": "gyo_kernel_tests",
       "cases": "J-21:*,J-23: a declared before*"
@@ -1289,12 +1289,12 @@
     },
     {
       "id": "rs-fix-b2-stop-after-declared-edges",
-      "what": "the analysis stops after the declared-order step found an error (D-5: D-E4 leaves out one edge and the analysis goes on). With D-E16 gone the later error is the cycle (D-E6)",
+      "what": "the analysis stops after the declared-order step found an error (D-5: a D-E5 order leaves out one edge and the analysis goes on). The later error is the cycle (D-E6)",
       "file": "engine/ecs/kernel/src/Scheduler.cpp",
       "find": "        DeclaredEdges();\n",
       "replace": "        DeclaredEdges();\n        if (failed_) return;\n",
       "target": "gyo_kernel_tests",
-      "cases": "J-24: a missing target and an order cycle*",
+      "cases": "J-24: an order against the stage order and an order cycle*",
       "expect": "\\[rs\\-b2\\-after\\-declared\\]",
       "guards": [
         "kernel DI-KS 4"
@@ -4061,8 +4061,8 @@
       "id": "ks-s2-ties-not-cleared",
       "what": "S2 rule 2: the ties of the last version are not cleared before the Plans are built again (v8-arch-gyo2-kernel-subtract-structure, segment 2, declaration section 6)",
       "file": "engine/ecs/kernel/src/Registry.cpp",
-      "find": "    data.plans.clear();\n    data.ties.clear();\n    data.orders.clear();\n    CheckSystems(data);",
-      "replace": "    data.plans.clear();\n    data.orders.clear();\n    CheckSystems(data);",
+      "find": "    data.plans.clear();\n    data.ties.clear();\n    data.orders.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
+      "replace": "    data.plans.clear();\n    data.orders.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
       "target": "gyo_kernel_tests",
       "expect": "ties after the second round",
       "cases": "DI-KS 3: a second round*"
@@ -4071,8 +4071,8 @@
       "id": "ks-s2-orders-not-cleared",
       "what": "S2 rule 2: the order graphs of the last version are not cleared (the first one found is stale) (v8-arch-gyo2-kernel-subtract-structure, segment 2, declaration section 6)",
       "file": "engine/ecs/kernel/src/Registry.cpp",
-      "find": "    data.plans.clear();\n    data.ties.clear();\n    data.orders.clear();\n    CheckSystems(data);",
-      "replace": "    data.plans.clear();\n    data.ties.clear();\n    CheckSystems(data);",
+      "find": "    data.plans.clear();\n    data.ties.clear();\n    data.orders.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
+      "replace": "    data.plans.clear();\n    data.ties.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
       "target": "gyo_kernel_tests",
       "expect": "the order graph names a removed System",
       "cases": "DI-KS 26: RemoveSystem"
@@ -4081,8 +4081,8 @@
       "id": "ks-s2-plans-not-cleared",
       "what": "S2 rule 2: the Plans of the last version are not cleared before they are built again (v8-arch-gyo2-kernel-subtract-structure, segment 2, declaration section 6)",
       "file": "engine/ecs/kernel/src/Registry.cpp",
-      "find": "    data.plans.clear();\n    data.ties.clear();\n    data.orders.clear();\n    CheckSystems(data);",
-      "replace": "    data.ties.clear();\n    data.orders.clear();\n    CheckSystems(data);",
+      "find": "    data.plans.clear();\n    data.ties.clear();\n    data.orders.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
+      "replace": "    data.ties.clear();\n    data.orders.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
       "target": "gyo_kernel_tests",
       "expect": "plans listed once",
       "cases": "DI-KS 3: a second round*"
@@ -4174,7 +4174,7 @@
       "find": "                if (system.removed) continue;\n                for (std::size_t m = 0;",
       "replace": "                for (std::size_t m = 0;",
       "target": "gyo_kernel_tests",
-      "expect": "D\\-E4 count after the removal",
+      "expect": "\\[ks\\-s2\\-tombstone\\-planned\\]",
       "cases": "DI-KS 26: removing a System another one orders against*"
     },
     {
@@ -8901,6 +8901,56 @@
       "target": "gyo_kernel_tests",
       "cases": "DI-KS 25:*",
       "expect": "\\[rf-relationships\\] the kernel's ChildOf"
+    },
+    {
+      "id": "c1-unresolved-not-listed",
+      "what": "C1: an order with no target makes no edge but is not listed (FrozenRegistry::UnresolvedOrders stays empty)",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "        data_.unresolvedOrders.push_back(UnresolvedOrder{s_.name, subject, relation, target});\n",
+      "replace": "",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "J\\-24: an order whose target the schedule does not have makes no edge and is listed"
+    },
+    {
+      "id": "c1-empty-set-unknown",
+      "what": "C1 (E1): a declared set with no members is not a target, so an order to it is listed as unresolved",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "        if (systemByName_.count(name) != 0 || setMembers_.count(name) != 0) return true;",
+      "replace": "        if (systemByName_.count(name) != 0 || (setMembers_.count(name) != 0 && !setMembers_.at(name).empty())) return true;",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "J\\-24: an order to a declared set with no members"
+    },
+    {
+      "id": "c1-unresolved-not-cleared",
+      "what": "C1: a later round keeps the last round's unresolved orders and adds its own",
+      "file": "engine/ecs/kernel/src/Registry.cpp",
+      "find": "    data.orders.clear();\n    data.unresolvedOrders.clear();\n    CheckSystems(data);",
+      "replace": "    data.orders.clear();\n    CheckSystems(data);",
+      "target": "gyo_kernel_tests",
+      "cases": "DI-KS 26:*",
+      "expect": "\\[ks\\-s2\\-tombstone\\-planned\\]"
+    },
+    {
+      "id": "c1-set-membership-unlisted",
+      "what": "C1: joining a set the schedule does not declare is not listed",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "                if (setMembers_.count(set.Name()) == 0) Unresolved(system.options.name, OrderRelation::InSet, set.Name());\n",
+      "replace": "",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "J\\-24: an order whose target the schedule does not have makes no edge and is listed"
+    },
+    {
+      "id": "c1-undeclared-set-has-members",
+      "what": "C1: joining a set the schedule does not declare still makes a member, so an order to that name resolves to it",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "                if (const auto members = setMembers_.find(set.Name()); members != setMembers_.end()) {\n                    members->second.push_back(node);\n                }\n",
+      "replace": "                setMembers_[set.Name()].push_back(node);\n",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "J\\-24: an order whose target the schedule does not have makes no edge and is listed"
     }
   ]
 }

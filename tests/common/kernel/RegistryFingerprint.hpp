@@ -47,6 +47,10 @@ public:
         U32(texts.size());
         for (const std::string& text : texts) Str(text);
     }
+    void Strings(const std::vector<OrderTarget>& targets) {
+        U32(targets.size());
+        for (const OrderTarget& target : targets) Str(target.Name());
+    }
     template <class T>
     void Ids(const std::vector<T>& ids) {
         U32(ids.size());

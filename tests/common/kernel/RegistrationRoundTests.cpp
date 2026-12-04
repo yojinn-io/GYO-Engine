@@ -396,17 +396,23 @@ TEST_CASE("DI-KS 26: RemoveSystem") {
     }
 }
 
-TEST_CASE("DI-KS 26: removing a System another one orders against is D-E4") {
+// v8-arch-gyo2-typed-order-targets: the order to a removed System is no error; it is listed as unresolved.
+TEST_CASE("DI-KS 26: removing a System another one orders against lists that order as unresolved") {
     Registry registry;
     FirstRound(registry, [](Registrar& r) {
         Base(r);
         r.AddSystem<&NewSystem>(B("NewSystem", "B"));
-        r.AddSystem<&Plain>(B("AfterNew", "B", {}, {"NewSystem"}));
+        r.AddSystem<&Plain>(B("AfterNew", "B", {}, {OrderName<"NewSystem">{}, OrderName<"NeverThere">{}}));
     });
+    CHECK(Unresolved(registry) == std::vector<std::string>{"Tick: AfterNew after NeverThere"});
     REQUIRE(Done(registry.Register(kCommand, [](Registrar& r) { CHECK(r.RemoveSystem("NewSystem")); })));
     const auto result = registry.BuildPlans();
-    CHECK_MESSAGE(ErrorCount(result, StartupCode::DE4) == 1, "D-E4 count after the removal: " << Describe(result));
-    CHECK(registry.Frozen().Version() == 1U);
+    REQUIRE_MESSAGE(Done(result), "the removal's round: " << Describe(result));
+    CHECK(registry.Frozen().Version() == 2U);
+    // The list is the new round's: the first round's entry once, the removed target after it.
+    const std::vector<std::string> expected{"Tick: AfterNew after NewSystem", "Tick: AfterNew after NeverThere"};
+    CHECK_MESSAGE(Unresolved(registry) == expected,
+                  "[ks-s2-tombstone-planned] the removed System is still a target, or the last round's list stayed");
 }
 
 TEST_CASE("DI-KS 26: a later round may not register what only the first round may (R-E7); the World goes on") {
@@ -721,7 +727,7 @@ TEST_CASE("DI-KS 26: an existing World attaches every table a later round adds (
         REQUIRE(Done(registry.Register(kCommand, [](Registrar& r) {
             r.Message<LaterEvent>({.name = "LaterEvent"});
             r.AddSystem<&SendsLater>(B("SendsLater", "A"));
-            r.AddSystem<&HoldsLater>(B("HoldsLater", "A", {"SendsLater"}));
+            r.AddSystem<&HoldsLater>(B("HoldsLater", "A", {OrderName<"SendsLater">{}}));
         })));
         REQUIRE(Done(registry.BuildPlans()));
         std::string ran;
@@ -885,7 +891,7 @@ TEST_CASE("DI-KS 25: hooks, initial values, schedules, sets, effects and annotat
         r.InsertStage("Tick", "A", StagePlace::After, "AB");
         r.Hook<Tag, &OnTag>(HookTrigger::OnRemove, {.name = "OnTagRemoved"});
         r.InitialValue<Mode, &ModeFromLater>();
-        r.Set({.name = "Grp", .schedule = "Tick", .before = {"Plain"}, .after = {}},
+        r.Set({.name = "Grp", .schedule = "Tick", .before = {OrderName<"Plain">{}}, .after = {}},
               {Condition<&FlagIsSet>("FlagIsSet")});
         SystemOptions writes = B("WritesFlag", "A");
         writes.effects = {"IO:file"};
@@ -910,7 +916,7 @@ TEST_CASE("DI-KS 25: hooks, initial values, schedules, sets, effects and annotat
     CHECK(view.Schedules()[0].options.stages == std::vector<std::string>{"A", "AB", "B", "C"});
     REQUIRE_MESSAGE(view.Sets().size() == 1, "DI-KS 25 sets listed");
     CHECK(view.Sets()[0].options.name == "Grp");
-    CHECK(view.Sets()[0].options.before == std::vector<std::string>{"Plain"});
+    CHECK(view.Sets()[0].options.before == std::vector<OrderTarget>{OrderName<"Plain">{}});
     CHECK_MESSAGE(view.Sets()[0].conditions == std::vector<std::string>{"FlagIsSet"}, "DI-KS 25 set conditions");
     CHECK_MESSAGE(view.SystemNamed("WritesFlag")->effects.size() == 1, "DI-KS 25 System effects");
     CHECK(view.SystemNamed("Plain")->effects.empty());
@@ -926,19 +932,19 @@ TEST_CASE("DI-KS 25: the order graph lists System-to-System edges with their sou
         tick.name = "Ordered";
         tick.syncPoints = {SyncPointOptions{"Mid", "C"}};
         r.Schedule(tick);
-        const auto at = [](std::string name, std::string stage, std::vector<std::string> before = {},
-                           std::vector<std::string> after = {}, std::vector<std::string> sets = {}) {
+        const auto at = [](std::string name, std::string stage, std::vector<OrderTarget> before = {},
+                           std::vector<OrderTarget> after = {}, std::vector<OrderTarget> sets = {}) {
             Mount m = At("Ordered", std::move(stage), std::move(before), std::move(after));
             m.sets = std::move(sets);
             return Sys(std::move(name), {m});
         };
-        r.Set({.name = "Grp", .schedule = "Ordered", .before = {"Z"}, .after = {}});
+        r.Set({.name = "Grp", .schedule = "Ordered", .before = {OrderName<"Z">{}}, .after = {}});
         r.AddSystem<&WritesFlag>(at("X", "A"));
-        r.AddSystem<&ReadsFlag>(at("Y", "A", {}, {}, {"Grp"}));  // conflicts with X, no order: a tie
-        r.AddSystem<&Plain>(at("Z", "A", {}, {"X"}));
+        r.AddSystem<&ReadsFlag>(at("Y", "A", {}, {}, {OrderName<"Grp">{}}));  // conflicts with X, no order: a tie
+        r.AddSystem<&Plain>(at("Z", "A", {}, {OrderName<"X">{}}));
         r.AddSystem<&Plain>(at("W", "B"));
-        r.AddSystem<&Plain>(at("U", "C", {"Mid"}));
-        r.AddSystem<&Plain>(at("V", "C", {}, {"Mid"}));
+        r.AddSystem<&Plain>(at("U", "C", {OrderName<"Mid">{}}));
+        r.AddSystem<&Plain>(at("V", "C", {}, {OrderName<"Mid">{}}));
     });
     const auto graph = registry.Frozen().OrderGraph("Ordered");
     const auto has = [&](const char* first, const char* second, OrderSource source) {

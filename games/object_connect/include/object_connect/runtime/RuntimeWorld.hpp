@@ -113,6 +113,11 @@ struct CursorAppearance final {
 // (BuildWorld) with AfterGenerating() on its Systems.
 void BuildRuntime(GYO::Engine::Orchestration::WorldSetup& setup);
 
+// PresentMenus as an order target: the game's sounds play after the menus are shown.
+struct PresentMenusSystem final {
+    static constexpr std::string_view kName = "object_connect.PresentMenus";
+};
+
 inline void HashValue(GYO::Kernel::Hasher&, const GameContent&) {}
 inline void HashValue(GYO::Kernel::Hasher&, const UiText&) {}
 inline void HashValue(GYO::Kernel::Hasher&, const PointerState&) {}

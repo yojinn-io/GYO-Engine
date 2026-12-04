@@ -32,7 +32,9 @@ namespace GYO::Engine::MeshRender {
 
 namespace {
 
-constexpr std::string_view kQueue3dPasses = "Queue3dPasses";
+struct Queue3dPassesSystem final {
+    static constexpr std::string_view kName = "Queue3dPasses";
+};
 
 using SystemResult = Base::Result<void, Kernel::KernelError>;
 
@@ -276,12 +278,12 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount shadowsMount;
     shadowsMount.schedule = options.schedule;
     shadowsMount.stage = options.stage;
-    shadowsMount.before.push_back(std::string(kQueue3dPasses));
+    shadowsMount.before.push_back(Queue3dPassesSystem{});
     shadows.mounts.push_back(std::move(shadowsMount));
     r.AddSystem<&QueueShadowPasses>(std::move(shadows));
 
     Kernel::SystemOptions queue;
-    queue.name = std::string(kQueue3dPasses);
+    queue.name = std::string(Queue3dPassesSystem::kName);
     Kernel::Mount queueMount;
     queueMount.schedule = options.schedule;
     queueMount.stage = options.stage;

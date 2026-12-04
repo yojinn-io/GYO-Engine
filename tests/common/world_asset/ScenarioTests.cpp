@@ -10,6 +10,9 @@
 
 #include "engine/threads/WorkerPool.hpp"
 #include "engine/world_asset/WorkerPoolExecutor.hpp"
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 namespace WorldAssetTest {
 namespace {
@@ -61,7 +64,7 @@ O::WorldDescription SimWorld() {
         s.CarryOver<GenPlan>("GenPlan");
         const std::string main(O::DefaultSchedules::frame);
         r.Set(K::SetOptions{.name = "Gen", .schedule = main}, {O::WhileGenerating()});
-        r.AddSystem<&GenerateLevel>(At("GenerateLevel", main, std::string(O::DefaultSchedules::preUpdate), {"Gen"}));
+        r.AddSystem<&GenerateLevel>(At("GenerateLevel", main, std::string(O::DefaultSchedules::preUpdate), {OrderName<"Gen">{}}));
     });
     world.prepare.push_back([](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         if (w.Resource<GenPlan>() == nullptr) w.SetResource(GenPlan{});

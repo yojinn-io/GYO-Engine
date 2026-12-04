@@ -368,7 +368,7 @@ Base::Result<void, O::OrchestrationError> ChangeScreen(O::Product& product) {
     return product.ReplaceWorld("Frame", {});
 }
 
-K::SystemOptions InScreenUpdate(std::string name, std::vector<std::string> after, std::vector<K::ConditionRef> conditions) {
+K::SystemOptions InScreenUpdate(std::string name, std::vector<K::OrderTarget> after, std::vector<K::ConditionRef> conditions) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;

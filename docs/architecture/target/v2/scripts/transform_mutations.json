@@ -112,12 +112,12 @@
   },
   {
    "id": "tf-set-membership-missing",
-   "what": "PropagateTransforms is not put in the public set TransformPropagate: a System ordered after the set runs before the propagation. The set is then empty and the kernel reports the reader's order as D-E4 at startup; the case tags that failure too",
+   "what": "PropagateTransforms is not put in the public set TransformPropagate: a System ordered after the set runs before the propagation. The set is then empty and an order to it makes no edge (v8-arch-gyo2-typed-order-targets; it was D-E4 at startup), so the reader runs before the propagation",
    "guards": [
     "transform TF-1"
    ],
    "file": "engine/modules/transform/src/TransformModule.cpp",
-   "find": "    mount.sets.push_back(std::string(kPropagateSet));\n",
+   "find": "    mount.sets.push_back(PropagateSet{});\n",
    "replace": "",
    "target": "gyo_transform_tests",
    "cases": "transform: a System ordered after TransformPropagate*",

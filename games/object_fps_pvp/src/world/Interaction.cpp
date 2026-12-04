@@ -70,7 +70,7 @@ void RegisterInteraction(O::WorldSetup& setup) {
     r.Component<Interactable>({.name = "Interactable"});
     r.Component<InteractionReach>({.name = "InteractionReach"});
     A::AuthorityEntry(setup).Message<Interacted>("Interacted");
-    r.AddSystem<&JudgeInteractions>(FixedSystem(kJudgeInteractions, std::string(O::DefaultSchedules::postUpdate), {kRespawnPlayers}, Networked(setup)));
+    r.AddSystem<&JudgeInteractions>(FixedSystem(std::string(JudgeInteractionsSystem::kName), std::string(O::DefaultSchedules::postUpdate), {RespawnPlayersSystem{}}, Networked(setup)));
 }
 
 } // namespace object_fps_pvp::world

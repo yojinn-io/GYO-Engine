@@ -22,6 +22,9 @@
 #include "engine/logging/Write.hpp"
 
 #include "WorldInspectionTestSupport.hpp"
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 using namespace GYO::Test::WorldInspection;
 
@@ -128,18 +131,18 @@ void RegisterSim(K::Registrar& r) {
     r.Effect("IO:test");
     r.Relationship<DockedTo>();
     // Two sets of one name in two schedules (a set's name is unique in its schedule only).
-    r.Set({.name = "Late", .schedule = "Step", .after = {"Bump"}}, {K::Condition<&Always>("Always")});
+    r.Set({.name = "Late", .schedule = "Step", .after = {OrderName<"Bump">{}}}, {K::Condition<&Always>("Always")});
     r.Set({.name = "Late", .schedule = "Other"});
 
     K::SystemOptions bump = In("Bump", "Step", "A");
     bump.effects = {"IO:test"};
     r.AddSystem<&Bump>(bump);
     K::SystemOptions send = In("SendPing", "Step", "A");
-    send.mounts[0].after = {"Bump"};
-    send.mounts[0].before = {"Mid"};
+    send.mounts[0].after = {OrderName<"Bump">{}};
+    send.mounts[0].before = {OrderName<"Mid">{}};
     r.AddSystem<&SendPing>(send);
     K::SystemOptions read = In("ReadPing", "Step", "B");
-    read.mounts[0].sets = {"Late"};
+    read.mounts[0].sets = {OrderName<"Late">{}};
     read.mounts[0].conditions = {K::Condition<&Always>("Always")};
     r.AddSystem<&ReadPing>(read);
     r.AddSystem<&SpawnSeed>(In("SpawnSeed", "Step", "B"));
@@ -149,7 +152,7 @@ void RegisterSim(K::Registrar& r) {
     REQUIRE(r.RemoveSystem("Gone"));
     r.AddSystem<&Replacement>(In("Gone", "Step", "B"));
     K::SystemOptions idle = In("Idle", "Other", "S");
-    idle.mounts[0].sets = {"Late"};
+    idle.mounts[0].sets = {OrderName<"Late">{}};
     r.AddSystem<&Idle>(idle);
     r.Hook<Mass, &OnMassAdded>(K::HookTrigger::OnAdd, {.name = "OnMassAdded"});
     r.Observer<Rang, &OnRang>({.name = "OnRang"});

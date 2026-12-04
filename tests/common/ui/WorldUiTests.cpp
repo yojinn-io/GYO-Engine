@@ -167,7 +167,7 @@ O::RegisteredUnits Units() {
     return units;
 }
 
-K::SystemOptions In_(std::string name, std::string_view stage, std::vector<std::string> before = {}) {
+K::SystemOptions In_(std::string name, std::string_view stage, std::vector<K::OrderTarget> before = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
@@ -192,8 +192,8 @@ std::unique_ptr<O::Product> Make(const bool withRender = true, const GYO::Engine
     // window_camera: the window's size reaches the camera as a backend's WindowResized would bring it (ui.lobby).
     game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "world_ui", "world_render"};
     game.build = [](O::WorldSetup& s) {
-        s.Registrar().AddSystem<&WriteInput>(In_("TestWriteInput", O::DefaultSchedules::preUpdate, {std::string(In::kInputSet)}));
-        s.Registrar().AddSystem<&WriteWindow>(In_("TestWriteWindow", O::DefaultSchedules::preUpdate, {std::string(W::kWindowSet)}));
+        s.Registrar().AddSystem<&WriteInput>(In_("TestWriteInput", O::DefaultSchedules::preUpdate, {In::InputSet{}}));
+        s.Registrar().AddSystem<&WriteWindow>(In_("TestWriteWindow", O::DefaultSchedules::preUpdate, {W::WindowSet{}}));
         s.Registrar().AddSystem<&RecordActions>(In_("TestRecordActions", O::DefaultSchedules::update));
     };
     d.worlds.push_back(std::move(game));

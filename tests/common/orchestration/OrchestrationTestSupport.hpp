@@ -8,6 +8,8 @@
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
+#include "OrderName.hpp"
+
 #include <doctest/doctest.h>
 
 #include <functional>
@@ -21,6 +23,7 @@ namespace GYO::Test::Orchestration {
 
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
+using GYO::Test::OrderName;
 
 // Every lifecycle call and every logging System appends here.
 inline std::vector<std::string>& Log() {
@@ -72,8 +75,8 @@ inline K::ScheduleOptions FrameClock(std::string name) {
     K::ScheduleOptions s = Once(std::move(name));
     return s;
 }
-inline K::SystemOptions In(std::string name, std::string schedule, std::vector<std::string> before = {},
-                           std::vector<std::string> after = {}) {
+inline K::SystemOptions In(std::string name, std::string schedule, std::vector<K::OrderTarget> before = {},
+                           std::vector<K::OrderTarget> after = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;

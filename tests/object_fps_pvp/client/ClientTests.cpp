@@ -288,7 +288,7 @@ struct Setup final {
             K::Mount mount;
             mount.schedule = std::string(O::DefaultSchedules::frame);
             mount.stage = std::string(O::DefaultSchedules::preUpdate);
-            mount.before = {std::string(I::kInputSet), std::string(W::kWindowSet)};
+            mount.before = {I::InputSet{}, W::WindowSet{}};
             write.mounts.push_back(std::move(mount));
             r.AddSystem<&WriteEvents>(std::move(write));
             setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
@@ -4693,7 +4693,7 @@ struct NetworkClient final {
             K::Mount mount;
             mount.schedule = std::string(O::DefaultSchedules::frame);
             mount.stage = std::string(O::DefaultSchedules::preUpdate);
-            mount.before = {std::string(I::kInputSet), std::string(W::kWindowSet)};
+            mount.before = {I::InputSet{}, W::WindowSet{}};
             write.mounts.push_back(std::move(mount));
             setup.Registrar().AddSystem<&WriteEvents>(std::move(write));
             setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {

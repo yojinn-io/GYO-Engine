@@ -81,7 +81,7 @@ std::unique_ptr<O::Product> Make(const bool withVisibility = true) {
         K::Mount m;
         m.schedule = std::string(O::DefaultSchedules::frame);
         m.stage = std::string(O::DefaultSchedules::postUpdate);
-        m.after.push_back(std::string(V::kCheckSet));
+        m.after.push_back(V::CheckSet{});
         o.mounts.push_back(std::move(m));
         setup.Registrar().AddSystem<&CountChanged>(std::move(o));
     };

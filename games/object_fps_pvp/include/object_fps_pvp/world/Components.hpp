@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::character {
@@ -170,6 +171,8 @@ inline constexpr std::uint8_t kSelectDefaultWeapon = 255;
 // One step of a player's input. present 0: no input this step (a player the Client does not control, or before
 // the first input reached the Match): the player neither moves nor turns.
 struct PlayerInput final {
+    // The net input's name (NetEntry::Input<PlayerInput>): its entry System is ApplyInput:PlayerInput.
+    static constexpr std::string_view kName = "PlayerInput";
     float forward = 0.0F;
     float right = 0.0F;
     float yaw = 0.0F;

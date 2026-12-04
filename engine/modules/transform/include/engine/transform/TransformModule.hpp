@@ -9,7 +9,7 @@
 //   require(GlobalTransform), with the local matrix instead of the identity);
 // - an OnAdd hook of Transform that puts GlobalTransform on an entity that has none, for the path the initial value
 //   does not take (ExclusiveWorld::Restore derives no initial value, DI-KS 12);
-// - PropagateTransforms (Bevy's sync_simple_transforms and propagate_parent_transforms) in the set kPropagateSet.
+// - PropagateTransforms (Bevy's sync_simple_transforms and propagate_parent_transforms) in the set PropagateSet.
 //
 // Its duties (TF-1): these and nothing else. Not: keeping ChildOf and Children (the kernel's relationship),
 // registering Transform for rollback, authority or replication (an author's), interpolation, drawing.
@@ -32,7 +32,9 @@ struct TransformOptions final {
 
 // The public set of the propagation (Bevy's TransformSystems::Propagate), in TransformOptions::schedule. A System
 // that reads GlobalTransform in the same stage orders itself after it.
-inline constexpr std::string_view kPropagateSet = "TransformPropagate";
+struct PropagateSet final {
+    static constexpr std::string_view kName = "TransformPropagate";
+};
 
 class TransformModule final : public Orchestration::Module {
 public:

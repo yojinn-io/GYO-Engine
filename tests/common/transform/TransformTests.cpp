@@ -24,6 +24,9 @@
 #include "engine/transform/Transform.hpp"
 #include "engine/transform/TransformModule.hpp"
 #include "engine/world_time/WorldTimeModule.hpp"
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 namespace K = GYO::Kernel;
 namespace M = GYO::Engine::Math;
@@ -76,7 +79,7 @@ O::RegisteredUnits Units(bool time = false, std::function<void(O::WorldSetup&)> 
     return units;
 }
 
-K::SystemOptions At(std::string name, std::string schedule, std::string stage, std::vector<std::string> after = {}) {
+K::SystemOptions At(std::string name, std::string schedule, std::string stage, std::vector<K::OrderTarget> after = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
@@ -180,7 +183,7 @@ void BuildMove(O::WorldSetup& s) {
     K::Registrar& r = s.Registrar();
     r.Resource<MoveTo>({.name = "MoveTo"});
     r.AddSystem<&Move>(At("Move", "Main", "Update"));
-    r.AddSystem<&ReadBefore>(At("ReadBefore", "Main", "Update", {"Move"}));
+    r.AddSystem<&ReadBefore>(At("ReadBefore", "Main", "Update", {OrderName<"Move">{}}));
     r.AddSystem<&CountChanged>(At("CountChanged", "Main", "Last"));
     s.Prepare([](K::World& world) -> ::GYO::Engine::Base::Result<void, O::OrchestrationError> {
         world.SetResource(MoveTo{});
@@ -319,14 +322,14 @@ K::SystemResult ReadAfterPropagate(K::Query<K::Read<T::GlobalTransform>> globals
     return {};
 }
 void ProbeAfterPropagate(O::WorldSetup& s) {
-    K::SystemOptions o = At("ReadAfterPropagate", "Main", "PostUpdate", {std::string(T::kPropagateSet)});
+    K::SystemOptions o = At("ReadAfterPropagate", "Main", "PostUpdate", {T::PropagateSet{}});
     s.Registrar().AddSystem<&ReadAfterPropagate>(o);
 }
 } // namespace
 
 TEST_CASE("transform: a System ordered after TransformPropagate in PostUpdate reads this frame's GlobalTransform") {
     Log().clear();
-    // A startup error (the set has no member: D-E4) fails here with the same tag.
+    // With the System out of the set, the order to the empty set makes no edge and the read below fails.
     auto p = Make(&BuildMove, {}, false, &ProbeAfterPropagate, "[tf-propagate-set] ");
     PutPose(*p, 1, Pose(1.0F));
     Frames(*p);

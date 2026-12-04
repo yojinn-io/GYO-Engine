@@ -43,7 +43,7 @@ O::WorldDescription WithTaps(O::WorldDescription world) {
     world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
         inner(setup);
         setup.Registrar().Resource<Taps>({.name = "Taps"});
-        setup.Registrar().AddSystem<&CountTaps>(PW::FixedSystem("CountTaps", std::string(O::DefaultSchedules::postUpdate), {PW::kJudgeInteractions}));
+        setup.Registrar().AddSystem<&CountTaps>(PW::FixedSystem("CountTaps", std::string(O::DefaultSchedules::postUpdate), {PW::JudgeInteractionsSystem{}}));
         setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             world.SetResource(Taps{});
             return {};

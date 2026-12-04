@@ -126,7 +126,7 @@ public:
         r.AddSystem<&Record>(In("Record", "Main", "Last"));
         r.AddSystem<&CountChanged>(In("CountChanged", "Main", "Last"));
         K::SystemOptions read = In("ReadGlobal", "Main", "PostUpdate");
-        read.mounts[0].after = {std::string(T::kPropagateSet)};
+        read.mounts[0].after = {T::PropagateSet{}};
         r.AddSystem<&ReadGlobal>(read);
     }
 };

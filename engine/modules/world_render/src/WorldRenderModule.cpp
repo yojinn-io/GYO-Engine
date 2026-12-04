@@ -119,7 +119,7 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = options.stage;
-    mount.before.push_back(std::string(Camera::kUpdateSet));
+    mount.before.push_back(Camera::UpdateSet{});
     write.mounts.push_back(std::move(mount));
     r.AddSystem<&WriteRenderTargetSizes>(std::move(write));
     Kernel::SystemOptions once;

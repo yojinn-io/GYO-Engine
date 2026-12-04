@@ -5,8 +5,10 @@
 //      point and each stage end (a sync point);
 //   2. order edges: stage order (every node of a stage before its stage end,
 //      the stage end before every node of the next stage), before / after of
-//      mounts and sets; a before / after against stage order is D-E5, a target
-//      that does not exist D-E4, a cycle D-E6;
+//      mounts and sets; a before / after against stage order is D-E5, a cycle
+//      D-E6; a target the schedule does not have makes no edge and is listed
+//      (FrozenRegistry::UnresolvedOrders): Systems in registrationSeq order,
+//      then sets in registration order;
 //   3. conflict edges, kept apart from order edges (DI-KS 5): within a stage,
 //      a pair conflicts when one writes what the other reads or writes, either
 //      holds ExclusiveWorld, both declare one effect, or both defer a write of
@@ -127,8 +129,8 @@ public:
         direct_ = std::make_unique<BitRows>(nodes_.size());
         succ_.assign(nodes_.size(), {});
         StageEdges();
-        // Errors are collected, not returned on (spec D.2, D-5): D-E4 / D-E5 leave
-        // out one edge and the analysis goes on; only a cycle stops it (no order
+        // Errors are collected, not returned on (spec D.2, D-5): a D-E5 order, like an
+        // unresolved one, leaves out one edge and the analysis goes on; only a cycle stops it (no order
         // to analyse). The Plan is built only when this schedule had no error.
         DeclaredEdges();
         if (data_.schedulerShuffle != 0) {
@@ -201,7 +203,8 @@ private:
     }
 
     // Nodes a before / after name stands for: a System mounted here, a sync
-    // point, or every member of a set of this schedule.
+    // point, or every member of a set of this schedule (none for a declared set
+    // with no members).
     std::vector<std::size_t> Resolve(const std::string& name) const {
         if (const auto system = systemByName_.find(name); system != systemByName_.end()) return {system->second};
         if (const auto sync = syncNodes_.find(name); sync != syncNodes_.end()) {
@@ -237,39 +240,43 @@ private:
         if (sf == st) AddEdge(from, to, OrderSource::Declared);
     }
 
+    // An order or set membership whose target this schedule does not have: no
+    // edge, listed for diagnosis (FrozenRegistry::UnresolvedOrders).
+    void Unresolved(const std::string& subject, OrderRelation relation, const std::string& target) {
+        data_.unresolvedOrders.push_back(UnresolvedOrder{s_.name, subject, relation, target});
+    }
+
     void DeclaredEdges() {
         for (const auto& [seq, node] : mounted_) systemByName_[data_.systems[seq].options.name] = node;
+        // Only a declared set is a set. It is a target even with no members (it resolves to no node); joining a set
+        // the schedule does not declare makes no member, so an order to that name is unresolved too.
+        for (const SetRecord& set : data_.sets) {
+            if (set.options.schedule == s_.name) setMembers_[set.options.name];
+        }
         for (const auto& [seq, node] : mounted_) {
             const Mount& mount = data_.systems[seq].options.mounts[nodes_[node].mount];
-            for (const std::string& set : mount.sets) setMembers_[set].push_back(node);
-        }
-        std::set<std::string> knownSets;
-        for (const SetRecord& set : data_.sets) {
-            if (set.options.schedule == s_.name) knownSets.insert(set.options.name);
+            for (const OrderTarget& set : mount.sets) {
+                if (const auto members = setMembers_.find(set.Name()); members != setMembers_.end()) {
+                    members->second.push_back(node);
+                }
+            }
         }
         for (const auto& [seq, node] : mounted_) {
             const SystemRecord& system = data_.systems[seq];
             const Mount& mount = system.options.mounts[nodes_[node].mount];
             const std::string subject = "System '" + system.options.name + "'";
             const std::string source = SourceText(system.source);
-            for (const std::string& set : mount.sets) {
-                if (knownSets.count(set) == 0) {
-                    Error(StartupCode::DE4, "D.2", subject + " joins set '" + set + "', which schedule '" + s_.name +
-                                                       "' does not have", {system.options.name, set}, {source});
-                }
+            for (const OrderTarget& set : mount.sets) {
+                if (setMembers_.count(set.Name()) == 0) Unresolved(system.options.name, OrderRelation::InSet, set.Name());
             }
-            const auto targets = [&](const std::vector<std::string>& names, bool before) {
-                for (const std::string& name : names) {
-                    if (!Exists(name)) {
-                        Error(StartupCode::DE4, "D.2",
-                              subject + " is ordered " + (before ? "before" : "after") + " '" + name +
-                                  "', which schedule '" + s_.name + "' does not have (removed owner? change the "
-                                  "reference explicitly)",
-                              {system.options.name, name}, {source});
+            const auto targets = [&](const std::vector<OrderTarget>& names, bool before) {
+                for (const OrderTarget& target : names) {
+                    if (!Exists(target.Name())) {
+                        Unresolved(system.options.name, before ? OrderRelation::Before : OrderRelation::After, target.Name());
                         continue;
                     }
-                    for (std::size_t target : Resolve(name)) {
-                        before ? Order(node, target, subject, source) : Order(target, node, subject, source);
+                    for (std::size_t to : Resolve(target.Name())) {
+                        before ? Order(node, to, subject, source) : Order(to, node, subject, source);
                     }
                 }
             };
@@ -278,21 +285,17 @@ private:
         }
         for (const SetRecord& set : data_.sets) {
             if (set.options.schedule != s_.name) continue;
-            const auto members = setMembers_.find(set.options.name);
-            if (members == setMembers_.end()) continue;
+            const std::vector<std::size_t>& members = setMembers_.at(set.options.name);
             const std::string subject = "set '" + set.options.name + "'";
-            const auto targets = [&](const std::vector<std::string>& names, bool before) {
-                for (const std::string& name : names) {
-                    if (!Exists(name)) {
-                        Error(StartupCode::DE4, "D.2",
-                              subject + " is ordered " + (before ? "before" : "after") + " '" + name +
-                                  "', which schedule '" + s_.name + "' does not have",
-                              {set.options.name, name});
+            const auto targets = [&](const std::vector<OrderTarget>& names, bool before) {
+                for (const OrderTarget& target : names) {
+                    if (!Exists(target.Name())) {
+                        Unresolved(set.options.name, before ? OrderRelation::Before : OrderRelation::After, target.Name());
                         continue;
                     }
-                    for (std::size_t member : members->second) {
-                        for (std::size_t target : Resolve(name)) {
-                            before ? Order(member, target, subject, {}) : Order(target, member, subject, {});
+                    for (std::size_t member : members) {
+                        for (std::size_t to : Resolve(target.Name())) {
+                            before ? Order(member, to, subject, {}) : Order(to, member, subject, {});
                         }
                     }
                 }

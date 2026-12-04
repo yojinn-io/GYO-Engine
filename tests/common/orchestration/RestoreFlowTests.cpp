@@ -8,6 +8,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 using namespace GYO::Test::Orchestration;
 using namespace GYO::Test::Orchestration::Save;
@@ -270,7 +273,7 @@ K::SystemResult SpawnThenInsertLoad(K::Spawn<K::Bundle<Marker>> spawn, K::Comman
 enum class GenLoad { Renumber, Monsters, Gated, SpawnInsert };
 
 K::SystemOptions GenSystem(std::string name, std::string stage = std::string(O::DefaultSchedules::update),
-                           std::vector<std::string> sets = {"Gen"}) {
+                           std::vector<K::OrderTarget> sets = {OrderName<"Gen">{}}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;

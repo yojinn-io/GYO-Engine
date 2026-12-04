@@ -31,6 +31,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -838,7 +839,31 @@ void MarkOneEnd(Orchestration::WorldSetup& setup, const std::string& system, con
 bool IsServer(Kernel::Res<NetWorldRole> role);
 bool IsClient(Kernel::Res<NetWorldRole> role);
 
+inline constexpr std::string_view kApplyInputPrefix = "ApplyInput:";
+inline constexpr std::string_view kPeerInputPrefix = "PeerInput:";
+
+// Prefix followed by T::kName, joined at compile time: an explicit name made from explicit names.
+template <const std::string_view& Prefix, class T>
+struct PrefixedName final {
+private:
+    static constexpr std::string_view kTail{T::kName};
+    static constexpr auto kChars = [] {
+        std::array<char, Prefix.size() + kTail.size()> chars{};
+        std::copy(Prefix.begin(), Prefix.end(), chars.begin());
+        std::copy(kTail.begin(), kTail.end(), chars.begin() + static_cast<std::ptrdiff_t>(Prefix.size()));
+        return chars;
+    }();
+
+public:
+    static constexpr std::string_view kName{kChars.data(), kChars.size()};
+};
+
 } // namespace Detail
+
+// The entry System of input T (NetEntry::Input<T>) as an order target: the System that writes the client's own
+// PeerInput<T> orders itself `before` it.
+template <class T>
+using ApplyInputSystem = Detail::PrefixedName<Detail::kApplyInputPrefix, T>;
 
 // D-13: the run conditions of logic that runs at one end. Register the same System at both ends with the condition,
 // so the consistency fingerprints stay the same; it does not run at the other end. Only in a World with a net role.
@@ -1145,13 +1170,14 @@ public:
         }
     }
 
-    // An input (D-11): T is a component on the player's entity at both ends, written by the entry System
-    // ApplyInput:<name> in step n from the slot n of the Peer that controls the entity (PeerControls). The client's
+    // An input (D-11): T is a component on the player's entity at both ends, named by T::kName, written by the entry
+    // System ApplyInputSystem<T> (ApplyInput:<T::kName>) in step n from the slot n of the Peer that controls the entity (PeerControls). The client's
     // product puts its inputs into its own Peer's PeerInput<T> (LocalInput<T>); the client sends one message a tick
     // with the last `redundancy` slots, Unreliable; the server keeps each (Peer, tick) once. T is registered by the
     // author (with authority.Component<T>(name, {.input = true}) for a decision input).
     template <class T>
-    void Input(std::string name, InputOptions<T> options = {}) {
+    void Input(InputOptions<T> options = {}) {
+        const std::string name(T::kName);
         GYO_ASSERT(options.codec.encode && options.codec.decode && "NetEntry::Input<T>: give T's codec (encode and decode)");
         auto shared = std::make_shared<InputOptions<T>>(std::move(options));
         auto entry = std::make_shared<InputEntry>();
@@ -1253,9 +1279,9 @@ public:
         };
         table_->registry.inputs.push_back(std::move(entry));
         if (!table_->role) return;
-        setup_->Registrar().Component<PeerInput<T>>({.name = "PeerInput:" + name});
+        setup_->Registrar().Component<PeerInput<T>>({.name = std::string(Detail::PrefixedName<Detail::kPeerInputPrefix, T>::kName)});
         Kernel::SystemOptions apply;
-        apply.name = "ApplyInput:" + name;
+        apply.name = std::string(ApplyInputSystem<T>::kName);
         Kernel::Mount mount;
         mount.schedule = fixedSchedule_;
         mount.stage = std::string(Orchestration::DefaultSchedules::first);

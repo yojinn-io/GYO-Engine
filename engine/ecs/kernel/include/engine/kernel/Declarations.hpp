@@ -1,8 +1,11 @@
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include <vector>
 
 // The explicit half of a declaration (spec B.2): what an owner states when it
@@ -59,13 +62,38 @@ struct ObserverOptions {
     std::string name;
 };
 
+// A type that stands for a System, set or sync point wherever it is an order
+// target or a set to join: a class with a constant kName, the name it is
+// registered under. As in Bevy (SystemSet labels are types) a misspelt target
+// does not compile; unlike Bevy the name is an explicit constant, never one the
+// compiler makes from the type, because the Registry records it.
+template <class L>
+concept OrderLabel = std::is_class_v<L> && requires {
+    { L::kName } -> std::convertible_to<std::string_view>;
+};
+
+// One order target or set as a value: the name of the OrderLabel it was made
+// from, and only from one (`.after = {Camera::UpdateCameras{}}`).
+class OrderTarget {
+public:
+    template <OrderLabel L>
+    OrderTarget(L) : name_(L::kName) {}
+
+    [[nodiscard]] const std::string& Name() const noexcept { return name_; }
+
+    friend bool operator==(const OrderTarget&, const OrderTarget&) = default;
+
+private:
+    std::string name_;
+};
+
 // A named group of a schedule's Systems (spec C.1 sets): order edges and run
 // conditions given once for every member.
 struct SetOptions {
     std::string name{};
     std::string schedule{};
-    std::vector<std::string> before{};
-    std::vector<std::string> after{};
+    std::vector<OrderTarget> before{};
+    std::vector<OrderTarget> after{};
 };
 
 enum class ExecutorKind : std::uint8_t {
@@ -75,7 +103,8 @@ enum class ExecutorKind : std::uint8_t {
 };
 
 // A sync point declared inside a stage (spec D.1 syncPoints). Systems refer to
-// it by name in before / after; every stage also ends with one.
+// it in before / after through an OrderLabel of its name; every stage also ends
+// with one.
 struct SyncPointOptions {
     std::string name;
     std::string stage;

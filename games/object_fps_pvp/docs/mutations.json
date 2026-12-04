@@ -6096,8 +6096,8 @@
     "v8-arch-gyo2-i1-client-test-gaps"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "r.AddSystem<&RemoveEmptyStacks>(FixedSystem(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, networked));",
-   "replace": "r.AddSystem<&RemoveEmptyStacks>(FixedSystem(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, false));",
+   "find": "r.AddSystem<&RemoveEmptyStacks>(FixedSystem(\"RemoveEmptyStacks\", update, {UseWeaponsSystem{}}, networked));",
+   "replace": "r.AddSystem<&RemoveEmptyStacks>(FixedSystem(\"RemoveEmptyStacks\", update, {UseWeaponsSystem{}}, false));",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a Client keeps the stack*",
    "expect": "pvp\\-client\\-keeps\\-empty\\-stack"
@@ -7620,8 +7620,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        leave.mounts.front().before = {\"TakeHandIns\", \"SeatPlayers\", \"SettleRounds\"};",
-   "replace": "        leave.mounts.front().after = {\"SeatPlayers\"};",
+   "find": "        leave.mounts.front().before = {TakeHandInsSystem{}, SeatPlayersSystem{}, SettleRoundsSystem{}};",
+   "replace": "        leave.mounts.front().after = {SeatPlayersSystem{}};",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: leave: a LeaveMatch in the frame its connection ends*",
    "expect": "ks-leave-after-seat"

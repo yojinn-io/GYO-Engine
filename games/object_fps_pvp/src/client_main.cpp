@@ -285,7 +285,7 @@ void BeatOnExchangeIn(O::WorldSetup& setup, const std::shared_ptr<Heartbeat>& he
 
 // A Beat<At> system named name in the frame schedule's stage (before the systems named in before).
 template <Heartbeat::Part At>
-void AddBeat(K::Registrar& r, std::string name, const std::string_view stage, std::vector<std::string> before) {
+void AddBeat(K::Registrar& r, std::string name, const std::string_view stage, std::vector<K::OrderTarget> before) {
     K::SystemOptions beat;
     beat.name = std::move(name);
     K::Mount mount;
@@ -300,7 +300,7 @@ void AddBeat(K::Registrar& r, std::string name, const std::string_view stage, st
 void BeatAroundDrawing(O::WorldSetup& setup, const std::shared_ptr<Heartbeat>& heartbeat) {
     K::Registrar& r = setup.Registrar();
     r.Resource<HeartbeatRef>({.name = "HeartbeatRef"});
-    AddBeat<Heartbeat::Part::Drawing>(r, "object_fps_pvp.Heartbeat.Drawing", GYO::Engine::RenderWorld::kSubmitStage, {"GPUSubmit"});
+    AddBeat<Heartbeat::Part::Drawing>(r, "object_fps_pvp.Heartbeat.Drawing", GYO::Engine::RenderWorld::kSubmitStage, {GYO::Plugins::SDLGPU::GPUSubmitSystem{}});
     AddBeat<Heartbeat::Part::BetweenFrames>(r, "object_fps_pvp.Heartbeat.BetweenFrames", GYO::Engine::RenderWorld::kCleanupStage, {});
     setup.Prepare([heartbeat](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
         w.SetResource(HeartbeatRef{heartbeat});

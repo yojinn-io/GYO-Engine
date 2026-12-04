@@ -57,6 +57,9 @@
 #include <thread>
 #include <chrono>
 #include <iterator>
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 namespace C = GYO::Engine::Camera;
 namespace I = GYO::Engine::Image;
@@ -174,7 +177,7 @@ void Backend(K::Registrar& r) {
     r.AddSystem<&Record>(In("TestRecord", "Main", RW::kSubmitStage));
     GYO::Test::AddAllDoneBackend(r, "Main");
     K::SystemOptions fail = In("TestFailFrames", "Main", RW::kSubmitStage);
-    fail.mounts[0].after = {std::string(GYO::Test::kAllDoneBackend)};
+    fail.mounts[0].after = {GYO::Test::AllDoneBackendSystem{}};
     r.AddSystem<&FailFrames>(std::move(fail));
 }
 
@@ -734,7 +737,7 @@ TEST_CASE("render_extract: a pass queued before the pipelines' Systems is compos
     render.build = [](O::WorldSetup& s) {
         Backend(s.Registrar());
         K::SystemOptions early = In("TestQueueEarly", "Main", O::DefaultSchedules::update);
-        early.mounts[0].before = {"Queue3dPasses", "Queue2dPasses"};
+        early.mounts[0].before = {OrderName<"Queue3dPasses">{}, OrderName<"Queue2dPasses">{}};
         s.Registrar().AddSystem<&QueueEarly>(std::move(early));
     };
     auto p = Make(std::move(render));

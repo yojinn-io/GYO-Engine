@@ -405,7 +405,7 @@ TEST_CASE("J-31: a spawn is not visible in its own window, and is after the sync
     auto rig = MakeRig([](Registrar& r) {
         Data(r);
         r.AddSystem<&SpawnTag>(B("SpawnTag", "A"));
-        r.AddSystem<&SeeSameWindow>(B("SeeSameWindow", "A", {}, {"SpawnTag"}));
+        r.AddSystem<&SeeSameWindow>(B("SeeSameWindow", "A", {}, {OrderName<"SpawnTag">{}}));
         r.AddSystem<&SeeNextWindow>(B("SeeNextWindow", "B"));
     });
     Log().clear();
@@ -588,7 +588,7 @@ TEST_CASE("J-32: two Systems, one key: the later Plan position wins; an overwrit
         auto rig = MakeRig([](Registrar& r) {
             Data(r);
             r.AddSystem<&EarlyTwoRecords>(B("EarlyTwoRecords", "A"));
-            r.AddSystem<&LateOneRecord>(B("LateOneRecord", "A", {}, {"EarlyTwoRecords"}));
+            r.AddSystem<&LateOneRecord>(B("LateOneRecord", "A", {}, {OrderName<"EarlyTwoRecords">{}}));
         });
         rig->world().Insert(5, Mode{0});
         KERNEL_REQUIRE_RUN_OK(rig->Run());
@@ -864,9 +864,9 @@ TEST_CASE("J-33: stage ends and declared sync points apply; nowhere else") {
         r.Component<Tag>({.name = "Tag"});
         r.Resource<TickCount>({.name = "TickCount"});
         r.Schedule(MidSchedule());
-        r.AddSystem<&SpawnTag>(B("SpawnTag", "A", {"Mid"}));
-        r.AddSystem<&SeeBeforeMid>(B("SeeBeforeMid", "A", {"Mid"}, {"SpawnTag"}));
-        r.AddSystem<&SeeAfterMid>(B("SeeAfterMid", "A", {}, {"Mid"}));
+        r.AddSystem<&SpawnTag>(B("SpawnTag", "A", {OrderName<"Mid">{}}));
+        r.AddSystem<&SeeBeforeMid>(B("SeeBeforeMid", "A", {OrderName<"Mid">{}}, {OrderName<"SpawnTag">{}}));
+        r.AddSystem<&SeeAfterMid>(B("SeeAfterMid", "A", {}, {OrderName<"Mid">{}}));
     });
     Log().clear();
     const std::uint64_t epochBefore = rig->world().SyncEpoch();
@@ -1007,9 +1007,9 @@ TEST_CASE("J-36: a message is read once by every reader, in write order; kept un
         Data(r);
         r.AddSystem<&NoOp>(B("NoOp", "A"));
         r.AddSystem<&SpawnTag>(B("SpawnTag", "A"));
-        r.AddSystem<&EarlyReader>(B("EarlyReader", "A", {}, {"NoOp", "SpawnTag"}));
+        r.AddSystem<&EarlyReader>(B("EarlyReader", "A", {}, {OrderName<"NoOp">{}, OrderName<"SpawnTag">{}}));
         r.AddSystem<&Writer>(B("Writer", "B"));
-        r.AddSystem<&SecondWriter>(B("SecondWriter", "B", {}, {"Writer"}));
+        r.AddSystem<&SecondWriter>(B("SecondWriter", "B", {}, {OrderName<"Writer">{}}));
         r.AddSystem<&LateReader>(B("LateReader", "C"));
         // Writes at the end of stage A (its sync point's Plan position).
         r.Hook<Tag, &HookPing>(HookTrigger::OnAdd, {.name = "HookPing"});

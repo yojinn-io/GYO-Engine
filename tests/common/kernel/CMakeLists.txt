@@ -139,7 +139,7 @@ set_tests_properties(kernel.symbols_selftest PROPERTIES LABELS "cpu" TIMEOUT 60)
 # Systems. Not a ctest: shared-runner timings are noise; run it by hand in
 # Release and keep its output under build/evidence/.
 add_executable(gyo_kernel_finish_record FinishRecord.cpp)
-target_link_libraries(gyo_kernel_finish_record PRIVATE GYO::Kernel)
+target_link_libraries(gyo_kernel_finish_record PRIVATE GYO::Kernel gyo_test_support)
 if(MSVC)
     target_compile_options(gyo_kernel_finish_record PRIVATE /bigobj)
 endif()

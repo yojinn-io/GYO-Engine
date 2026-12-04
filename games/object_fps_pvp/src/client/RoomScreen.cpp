@@ -27,6 +27,10 @@ namespace WT = GYO::Engine::WorldTime;
 
 namespace {
 
+struct RoomActionsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.RoomActions";
+};
+
 constexpr std::int64_t kPollEvery = 750'000'000;
 constexpr std::string_view kRoomInvitation = "全員が準備したら、部屋主が開始します";
 
@@ -183,8 +187,8 @@ K::SystemResult RoomGateway(K::Res<WT::RealTime> time, K::ResMut<RoomState> stat
 void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context) {
     K::Registrar& r = setup.Registrar();
     r.Resource<RoomState>({.name = "object_fps_pvp.RoomState"});
-    r.AddSystem<&RoomActions>(InScreenUpdate("object_fps_pvp.RoomActions"));
-    r.AddSystem<&RoomGateway>(InScreenUpdate("object_fps_pvp.RoomGateway", {"object_fps_pvp.RoomActions"}));
+    r.AddSystem<&RoomActions>(InScreenUpdate(std::string(RoomActionsSystem::kName)));
+    r.AddSystem<&RoomGateway>(InScreenUpdate("object_fps_pvp.RoomGateway", {RoomActionsSystem{}}));
     setup.Prepare([change, context](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         RoomState state;
         state.id = change.room;

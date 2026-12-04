@@ -340,13 +340,13 @@ void WriteSchedules(SnapshotWriter& out, const K::FrozenRegistry& types) {
             r.Add("name", options.name);
             r.Add("owner", info.owner);
         });
-        const auto order = [&](const std::string_view relation, const std::vector<std::string>& targets) {
-            for (const std::string& target : targets) {
+        const auto order = [&](const std::string_view relation, const std::vector<K::OrderTarget>& targets) {
+            for (const K::OrderTarget& target : targets) {
                 out.Record("set_order", [&](Logging::RecordBuilder& r) {
                     r.Add("schedule", options.schedule);
                     r.Add("set", options.name);
                     r.Add("relation", relation);
-                    r.Add("name", target);
+                    r.Add("name", target.Name());
                 });
             }
         };
@@ -371,23 +371,23 @@ void WriteMounts(SnapshotWriter& out, const K::SystemInfo& info) {
             r.Add("schedule", mount.schedule);
             r.Add("stage", mount.stage);
         });
-        const auto order = [&](const std::string_view relation, const std::vector<std::string>& targets) {
-            for (const std::string& target : targets) {
+        const auto order = [&](const std::string_view relation, const std::vector<K::OrderTarget>& targets) {
+            for (const K::OrderTarget& target : targets) {
                 out.Record("mount_order", [&](Logging::RecordBuilder& r) {
                     r.Add("system", info.registrationSeq);
                     r.Add("mount", index);
                     r.Add("relation", relation);
-                    r.Add("name", target);
+                    r.Add("name", target.Name());
                 });
             }
         };
         order("before", mount.before);
         order("after", mount.after);
-        for (const std::string& set : mount.sets) {
+        for (const K::OrderTarget& set : mount.sets) {
             out.Record("mount_set", [&](Logging::RecordBuilder& r) {
                 r.Add("system", info.registrationSeq);
                 r.Add("mount", index);
-                r.Add("set", set);
+                r.Add("set", set.Name());
             });
         }
         for (const K::ConditionRef& condition : mount.conditions) {

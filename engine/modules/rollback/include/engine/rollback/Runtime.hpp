@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace GYO::Engine::Rollback {
@@ -45,6 +46,11 @@ inline void HashValue(Kernel::Hasher& h, const RollbackPending& v) {
     h.U64(v.abandoned.size());
     for (const RollbackAbandoned& note : v.abandoned) HashValue(h, note);
 }
+
+// RunRollback as an order target: a System of the decide stage that must run before it orders itself `before` it.
+struct RunRollbackSystem final {
+    static constexpr std::string_view kName = "RunRollback";
+};
 
 // The Systems of the rollback Module (RollbackModule.cpp).
 Base::Result<void, Kernel::KernelError> RecordStep(Exclusive world);

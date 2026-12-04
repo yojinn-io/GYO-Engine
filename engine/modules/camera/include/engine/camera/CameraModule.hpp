@@ -4,7 +4,7 @@
 // Invariants CM-1 to CM-7 in docs/architecture/target/v2/camera.zh-Hant.md). Carried by default (config/modules.csv).
 // In every World it joins it registers the camera components and CameraTargetSizes (empty unless one is already
 // there), declares the initial values (Camera2d / Camera3d -> Camera and Projection; Camera -> CameraTarget and
-// ComputedCamera, CameraView) and mounts UpdateCameras (Bevy's camera_system) in the set kUpdateSet. UpdateCameras
+// ComputedCamera, CameraView) and mounts UpdateCameras (Bevy's camera_system) in the set UpdateSet. UpdateCameras
 // reads no GlobalTransform, so it has no order with the transform Module's propagation (as in Bevy). UpdateCameraViews
 // (Bevy's update_frusta), in the same set, after UpdateCameras and the propagation, writes CameraView from
 // ComputedCamera and the GlobalTransform: CameraOptions names transform's schedule and stage (render-pipeline
@@ -28,7 +28,9 @@ struct CameraOptions final {
 };
 
 // The public set of the update (Bevy's CameraUpdateSystems), in CameraOptions::schedule.
-inline constexpr std::string_view kUpdateSet = "CameraUpdate";
+struct UpdateSet final {
+    static constexpr std::string_view kName = "CameraUpdate";
+};
 
 class CameraModule final : public Orchestration::Module {
 public:

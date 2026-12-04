@@ -7,6 +7,7 @@
 
 #include "engine/kernel/Kernel.hpp"
 
+#include "OrderName.hpp"
 #include "TestRangeAllotter.hpp"
 
 #include <doctest/doctest.h>
@@ -24,6 +25,7 @@
 namespace GYO::Test::Kernel {
 
 using namespace GYO::Kernel;
+using GYO::Test::OrderName;
 using GYO::Test::TestRangeAllotter;
 
 struct TestPos { std::int32_t x, y, z; };
@@ -85,8 +87,8 @@ inline ScheduleOptions FixedSchedule() {
     return s;
 }
 
-inline Mount At(std::string schedule, std::string stage, std::vector<std::string> before = {},
-                std::vector<std::string> after = {}) {
+inline Mount At(std::string schedule, std::string stage, std::vector<OrderTarget> before = {},
+                std::vector<OrderTarget> after = {}) {
     Mount m;
     m.schedule = std::move(schedule);
     m.stage = std::move(stage);
@@ -178,6 +180,24 @@ inline std::vector<std::string> Ties(const Built& built) {
         out.push_back(tie.schedule + ": " + tie.first + " > " + tie.second);
     }
     return out;
+}
+
+// The unresolved orders of a finished Registry, each as "schedule: subject before|after|in target", in the order
+// FrozenRegistry::UnresolvedOrders lists them (empty after a failed Finish).
+inline std::vector<std::string> Unresolved(const Registry& registry) {
+    std::vector<std::string> out;
+    for (const UnresolvedOrder& order : registry.Frozen().UnresolvedOrders()) {
+        const char* relation = order.relation == OrderRelation::Before ? " before "
+                               : order.relation == OrderRelation::After ? " after "
+                                                                         : " in ";
+        out.push_back(order.schedule + ": " + order.subject + relation + order.target);
+    }
+    return out;
+}
+
+inline std::vector<std::string> Unresolved(const Built& built) {
+    if (!built.result) return {};
+    return Unresolved(*built.registry);
 }
 
 inline std::vector<std::string> SystemSteps(const Plan& plan) {

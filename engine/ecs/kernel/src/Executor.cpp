@@ -366,9 +366,9 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunPlan(std::string_view 
                     if (!condition.Evaluate(call)) runs = false;
                 };
                 for (const ConditionRef& condition : mount.conditions) evaluate(condition);
-                for (const std::string& setName : mount.sets) {
+                for (const OrderTarget& setTarget : mount.sets) {
                     for (const Detail::SetRecord& set : data.sets) {
-                        if (set.options.name != setName || set.options.schedule != scheduleName) continue;
+                        if (set.options.name != setTarget.Name() || set.options.schedule != scheduleName) continue;
                         for (const ConditionRef& condition : set.conditions) evaluate(condition);
                     }
                 }

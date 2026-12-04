@@ -190,7 +190,7 @@ void SDLGPUPlugin::Build(O::WorldSetup& setup) {
     Kernel::Registrar& r = setup.Registrar();
     r.Resource<SDLGPUHandle>({.name = "SDLGPUHandle", .threadBound = true});
     Kernel::SystemOptions submit;
-    submit.name = "GPUSubmit";
+    submit.name = std::string(GPUSubmitSystem::kName);
     Kernel::Mount mount;
     mount.schedule = options.schedule;
     mount.stage = std::string(RW::kSubmitStage);

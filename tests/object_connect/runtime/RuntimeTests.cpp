@@ -136,7 +136,7 @@ public:
             K::Mount writeMount;
             writeMount.schedule = std::string(O::DefaultSchedules::frame);
             writeMount.stage = std::string(O::DefaultSchedules::preUpdate);
-            writeMount.before = {std::string(I::kInputSet), std::string(W::kWindowSet)};
+            writeMount.before = {I::InputSet{}, W::WindowSet{}};
             write.mounts.push_back(std::move(writeMount));
             r.AddSystem<&WriteEvents>(std::move(write));
             K::SystemOptions read;

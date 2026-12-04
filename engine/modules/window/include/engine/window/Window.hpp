@@ -77,7 +77,7 @@ enum class CursorIcon : std::uint8_t {
     Progress,
 };
 
-// ---- Messages (written before kWindowSet).
+// ---- Messages (written before WindowSet).
 
 // The drawable area's size or its scale changed (Bevy's WindowResized, bevy_window event.rs:39, and
 // WindowScaleFactorChanged in one).

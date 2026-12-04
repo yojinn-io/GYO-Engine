@@ -1932,6 +1932,32 @@ std::uint32_t Seats::Taken() const {
 
 namespace {
 
+// The core's Systems that others in this file order against.
+struct StartMatchSystem final {
+    static constexpr std::string_view kName = "StartMatch";
+};
+struct MovePlayersSystem final {
+    static constexpr std::string_view kName = "MovePlayers";
+};
+struct SwitchWeaponsSystem final {
+    static constexpr std::string_view kName = "SwitchWeapons";
+};
+struct UseWeaponsSystem final {
+    static constexpr std::string_view kName = "UseWeapons";
+};
+struct AnimatePlayersSystem final {
+    static constexpr std::string_view kName = "AnimatePlayers";
+};
+struct TakeHandInsSystem final {
+    static constexpr std::string_view kName = "TakeHandIns";
+};
+struct SeatPlayersSystem final {
+    static constexpr std::string_view kName = "SeatPlayers";
+};
+struct SettleRoundsSystem final {
+    static constexpr std::string_view kName = "SettleRounds";
+};
+
 // An admission's refusal as net carries it: Refused, its detail the refusal's code and name.
 N::NetResult<void> RefuseAdmission(const match::AdmissionRefusal refusal) {
     return Base::Err(N::NetFailure::Make(N::NetFailureCode::MessageRejected, match::EncodeAdmissionRefusal(refusal)));
@@ -2032,43 +2058,43 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         N::NetEntry::ResourceOptions<MatchInfo> info;
         info.codec = MatchInfoCodec();
         net.ReplicateResource<MatchInfo>("MatchInfo", std::move(info));
-        net.Input<PlayerInput>("PlayerInput", InputOptions());
+        net.Input<PlayerInput>(InputOptions());
         R::RollbackEntry(setup).StepSchedule();
     }
 
     const std::string update = std::string(O::DefaultSchedules::update);
     const std::string postUpdate = std::string(O::DefaultSchedules::postUpdate);
     // The Client takes the phase from the Match; the authority decides it.
-    if (end != WorldEnd::Client) r.AddSystem<&StartMatch>(FixedSystem("StartMatch", update, {}, false));
-    r.AddSystem<&MovePlayers>(FixedSystem("MovePlayers", update, end != WorldEnd::Client ? std::vector<std::string>{"StartMatch"} : std::vector<std::string>{}, false));
-    r.AddSystem<&SwitchWeapons>(FixedSystem("SwitchWeapons", update, {"MovePlayers"}, false));
-    r.AddSystem<&UseWeapons>(FixedSystem("UseWeapons", update, {"SwitchWeapons"}, false));
-    r.AddSystem<&RemoveEmptyStacks>(FixedSystem("RemoveEmptyStacks", update, {"UseWeapons"}, networked));
-    r.AddSystem<&AnimatePlayers>(FixedSystem("AnimatePlayers", postUpdate, {}, networked));
-    r.AddSystem<&JudgeShots>(FixedSystem(kJudgeShots, postUpdate, {"AnimatePlayers"}, networked));
-    r.AddSystem<&RespawnPlayers>(FixedSystem(kRespawnPlayers, postUpdate, {kJudgeShots}, networked));
+    if (end != WorldEnd::Client) r.AddSystem<&StartMatch>(FixedSystem(std::string(StartMatchSystem::kName), update, {}, false));
+    r.AddSystem<&MovePlayers>(FixedSystem(std::string(MovePlayersSystem::kName), update, end != WorldEnd::Client ? std::vector<K::OrderTarget>{StartMatchSystem{}} : std::vector<K::OrderTarget>{}, false));
+    r.AddSystem<&SwitchWeapons>(FixedSystem(std::string(SwitchWeaponsSystem::kName), update, {MovePlayersSystem{}}, false));
+    r.AddSystem<&UseWeapons>(FixedSystem(std::string(UseWeaponsSystem::kName), update, {SwitchWeaponsSystem{}}, false));
+    r.AddSystem<&RemoveEmptyStacks>(FixedSystem("RemoveEmptyStacks", update, {UseWeaponsSystem{}}, networked));
+    r.AddSystem<&AnimatePlayers>(FixedSystem(std::string(AnimatePlayersSystem::kName), postUpdate, {}, networked));
+    r.AddSystem<&JudgeShots>(FixedSystem(std::string(JudgeShotsSystem::kName), postUpdate, {AnimatePlayersSystem{}}, networked));
+    r.AddSystem<&RespawnPlayers>(FixedSystem(std::string(RespawnPlayersSystem::kName), postUpdate, {JudgeShotsSystem{}}, networked));
     if (networked) {
         // The hand-in and the leave (save-loadout declaration 6.3, 6.5, 17.2, 17.6): their messages, then the Systems
         // around SeatPlayers.
         RegisterCarriedWire(setup);
         K::SystemOptions leave = FrameSystem("LeaveOnRequest", update, N::OnServer());
-        leave.mounts.front().before = {"TakeHandIns", "SeatPlayers", "SettleRounds"};
+        leave.mounts.front().before = {TakeHandInsSystem{}, SeatPlayersSystem{}, SettleRoundsSystem{}};
         r.AddSystem<&LeaveOnRequest>(std::move(leave));
-        K::SystemOptions take = FrameSystem("TakeHandIns", update, N::OnServer());
-        take.mounts.front().before = {"SeatPlayers"};
+        K::SystemOptions take = FrameSystem(std::string(TakeHandInsSystem::kName), update, N::OnServer());
+        take.mounts.front().before = {SeatPlayersSystem{}};
         r.AddSystem<&TakeHandIns>(std::move(take));
-        r.AddSystem<&SeatPlayers>(FrameSystem("SeatPlayers", update, N::OnServer()));
+        r.AddSystem<&SeatPlayers>(FrameSystem(std::string(SeatPlayersSystem::kName), update, N::OnServer()));
         K::SystemOptions handedIn = FrameSystem("SeatHandedIn", update, N::OnServer());
-        handedIn.mounts.front().after = {"SeatPlayers"};
+        handedIn.mounts.front().after = {SeatPlayersSystem{}};
         r.AddSystem<&SeatHandedIn>(std::move(handedIn));
         K::SystemOptions expire = FrameSystem("ExpireVacantSeats", update, N::OnServer());
-        expire.mounts.front().after = {"SeatPlayers"};
+        expire.mounts.front().after = {SeatPlayersSystem{}};
         r.AddSystem<&ExpireVacantSeats>(std::move(expire));
-        K::SystemOptions settle = FrameSystem("SettleRounds", update, N::OnServer());
-        settle.mounts.front().after = {"SeatPlayers"};
+        K::SystemOptions settle = FrameSystem(std::string(SettleRoundsSystem::kName), update, N::OnServer());
+        settle.mounts.front().after = {SeatPlayersSystem{}};
         r.AddSystem<&SettleRounds>(std::move(settle));
         K::SystemOptions show = FrameSystem("ShowPlayers", update, N::OnServer());
-        show.mounts.front().after = {"SeatPlayers"};
+        show.mounts.front().after = {SeatPlayersSystem{}};
         r.AddSystem<&ShowPlayers>(std::move(show));
         r.AddSystem<&ControlOwnPlayer>(FrameSystem("ControlOwnPlayer", update, N::OnClient()));
         r.AddSystem<&FollowMatchContent>(FrameSystem("FollowMatchContent", std::string(O::DefaultSchedules::preUpdate), N::OnClient()));
@@ -2105,7 +2131,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     if (end == WorldEnd::Match) {
         r.Resource<PlayerNames>({.name = "PlayerNames"});
         K::SystemOptions name = FrameSystem("NamePlayers", update, N::OnServer());
-        name.mounts.front().after = {"SeatPlayers"};
+        name.mounts.front().after = {SeatPlayersSystem{}};
         r.AddSystem<&NamePlayers>(std::move(name));
     }
 

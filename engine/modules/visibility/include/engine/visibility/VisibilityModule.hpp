@@ -28,7 +28,9 @@ struct VisibilityOptions final {
 };
 
 // The public set of the check (Bevy's VisibilitySystems::CheckVisibility), in VisibilityOptions::schedule.
-inline constexpr std::string_view kCheckSet = "CheckVisibility";
+struct CheckSet final {
+    static constexpr std::string_view kName = "CheckVisibility";
+};
 
 class VisibilityModule final : public Orchestration::Module {
 public:

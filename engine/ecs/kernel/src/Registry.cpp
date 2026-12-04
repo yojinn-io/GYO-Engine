@@ -121,7 +121,6 @@ std::string_view ToString(StartupCode code) noexcept {
     switch (code) {
     case StartupCode::DE1: return "D-E1";
     case StartupCode::DE3: return "D-E3";
-    case StartupCode::DE4: return "D-E4";
     case StartupCode::DE5: return "D-E5";
     case StartupCode::DE6: return "D-E6";
     case StartupCode::DE7: return "D-E7";
@@ -645,6 +644,8 @@ std::span<const OrderEdge> FrozenRegistry::OrderGraph(std::string_view schedule)
     return {};
 }
 
+std::span<const UnresolvedOrder> FrozenRegistry::UnresolvedOrders() const noexcept { return data_->unresolvedOrders; }
+
 std::span<const ColumnInfo> FrozenRegistry::Components() const noexcept { return data_->components; }
 std::span<const ResourceInfo> FrozenRegistry::Resources() const noexcept { return data_->resources; }
 std::span<const MessageInfo> FrozenRegistry::Messages() const noexcept { return data_->messages; }
@@ -950,7 +951,8 @@ void ResolveSystems(RegistryData& data) {
                 MergeCondition(resolver, conditionResolver);
             }
             // Set conditions join every member's reads (spec E.4).
-            for (const std::string& setName : mount.sets) {
+            for (const OrderTarget& setTarget : mount.sets) {
+                const std::string& setName = setTarget.Name();
                 for (SetRecord& set : data.sets) {
                     if (set.options.schedule != mount.schedule || set.options.name != setName) continue;
                     for (const ConditionRef& condition : set.conditions) {
@@ -1304,12 +1306,14 @@ bool PlanStage(RegistryData& data) {
     data.plans.clear();
     data.ties.clear();
     data.orders.clear();
+    data.unresolvedOrders.clear();
     CheckSystems(data);
     BuildPlans(data);
     if (!data.errors.empty()) {
         data.plans.clear();
         data.ties.clear();
         data.orders.clear();
+        data.unresolvedOrders.clear();
         return false;
     }
     return true;

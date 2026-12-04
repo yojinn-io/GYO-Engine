@@ -6,6 +6,9 @@
 // brackets ("[au-...]").
 
 #include "AuthorityTestSupport.hpp"
+#include "OrderName.hpp"
+
+using GYO::Test::OrderName;
 
 using namespace GYO::Test::Authority;
 
@@ -78,7 +81,7 @@ TEST_CASE("authority consistency: the fingerprint changes with the decision part
                       A::AuthorityEntry(s).Component<Health>("Health");
                       s.Registrar().AddSystem<&WriteHealth>(In("WriteHealth", "FixedUpdate", "Update"));
                       K::SystemOptions second = In("SecondHealth", "FixedUpdate", "Update");
-                      second.mounts[0].before = {"WriteHealth"};
+                      second.mounts[0].before = {OrderName<"WriteHealth">{}};
                       s.Registrar().AddSystem<&SecondHealth>(second);
                   }) != base, "[au-fp-plan-order]");
     const auto other = std::make_shared<A::ServerAuthorityStrategy>();
@@ -306,11 +309,11 @@ TEST_CASE("authority consistency: each item of the fingerprint's content is in i
             K::SystemOptions first = In("WriteHealth", "Sim", "S");
             K::SystemOptions second = In("SecondHealth", "Sim", "S");
             if (between) {
-                first.mounts[0].before = {"Mid"};
-                second.mounts[0].after = {"Mid"};
+                first.mounts[0].before = {OrderName<"Mid">{}};
+                second.mounts[0].after = {OrderName<"Mid">{}};
             } else {
-                first.mounts[0].after = {"Mid"};
-                second.mounts[0].after = {"WriteHealth"};
+                first.mounts[0].after = {OrderName<"Mid">{}};
+                second.mounts[0].after = {OrderName<"WriteHealth">{}};
             }
             s.Registrar().AddSystem<&WriteHealth>(first);
             s.Registrar().AddSystem<&SecondHealth>(second);
@@ -341,7 +344,7 @@ TEST_CASE("authority consistency: each item of the fingerprint's content is in i
             s.Registrar().Set({.name = "Gated", .schedule = "FixedUpdate"},
                               {yes ? K::Condition<&Yes>("Yes") : K::Condition<&No>("No")});
             K::SystemOptions first = In("WriteHealth", "FixedUpdate", "Update");
-            first.mounts[0].sets = {"Gated"};
+            first.mounts[0].sets = {OrderName<"Gated">{}};
             s.Registrar().AddSystem<&WriteHealth>(first);
         };
     };
@@ -379,7 +382,7 @@ TEST_CASE("authority consistency: a run condition's value is in the fingerprint,
             A::AuthorityEntry(s).Component<Health>("Health");
             s.Registrar().Set({.name = "Gated", .schedule = "FixedUpdate"}, {K::Condition<&Above>("Above", value)});
             K::SystemOptions first = In("WriteHealth", "FixedUpdate", "Update");
-            first.mounts[0].sets = {"Gated"};
+            first.mounts[0].sets = {OrderName<"Gated">{}};
             s.Registrar().AddSystem<&WriteHealth>(first);
         };
     };

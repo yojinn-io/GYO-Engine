@@ -2413,7 +2413,54 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
     return {};
 }
 
-K::SystemOptions InUpdate(std::string name, std::vector<std::string> after = {}) {
+// The client World's Systems that others order against.
+struct ShowHudSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.ShowHud";
+};
+struct PoseCharactersSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PoseCharacters";
+};
+struct RequestAssetsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.RequestAssets";
+};
+struct PlaceCameraSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PlaceCamera";
+};
+struct PoseViewmodelSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PoseViewmodel";
+};
+struct GatherOccludersSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.GatherOccluders";
+};
+struct AddCharactersSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.AddCharacters";
+};
+struct AimNamesSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.AimNames";
+};
+struct ShowArenaSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.ShowArena";
+};
+struct TrackReadinessSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.TrackReadiness";
+};
+struct StashRefusedEntriesSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.StashRefusedEntries";
+};
+struct EvacuateSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.Evacuate";
+};
+struct CountOwnDeathsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.CountOwnDeaths";
+};
+struct WriteReceiptSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.WriteReceipt";
+};
+struct HandInSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.HandIn";
+};
+
+K::SystemOptions InUpdate(std::string name, std::vector<K::OrderTarget> after = {}) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
@@ -2722,7 +2769,7 @@ void BuildSim(O::WorldSetup& setup) {
     K::Mount writeMount;
     writeMount.schedule = std::string(O::DefaultSchedules::fixed);
     writeMount.stage = std::string(O::DefaultSchedules::first);
-    writeMount.before = {"ApplyInput:PlayerInput"};
+    writeMount.before = {N::ApplyInputSystem<world::PlayerInput>{}};
     write.mounts.push_back(std::move(writeMount));
     RB::RollbackEntry(setup).SkipDuringResimulation(write);
     r.AddSystem<&WriteStepInput>(std::move(write));
@@ -2857,13 +2904,13 @@ PW::WorldEnd PlayingEndOf(const ScreenChange& change) noexcept {
 
 void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenChange& change, const std::string& dataDirectory) {
     K::Registrar& r = setup.Registrar();
-    r.AddSystem<&RequestAssets>(InUpdate("object_fps_pvp.RequestAssets"));
+    r.AddSystem<&RequestAssets>(InUpdate(std::string(RequestAssetsSystem::kName)));
     K::SystemOptions read;
     read.name = "object_fps_pvp.ReadControls";
     K::Mount readMount;
     readMount.schedule = std::string(O::DefaultSchedules::frame);
     readMount.stage = std::string(O::DefaultSchedules::preUpdate);
-    readMount.after = {std::string(I::kInputSet), std::string(W::kWindowSet)};
+    readMount.after = {I::InputSet{}, W::WindowSet{}};
     read.mounts.push_back(std::move(readMount));
     r.AddSystem<&ReadControls>(std::move(read));
     K::SystemOptions interpolate;
@@ -2871,41 +2918,41 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     Mount(interpolate, O::DefaultSchedules::frame, O::DefaultSchedules::preUpdate);
     r.AddSystem<&InterpolateRemotes>(std::move(interpolate));
     {
-        K::SystemOptions show = InUpdate("object_fps_pvp.ShowArena");
+        K::SystemOptions show = InUpdate(std::string(ShowArenaSystem::kName));
         show.mounts.front().conditions.push_back(O::WhileGenerating());
         r.AddSystem<&ShowArena>(std::move(show));
     }
     r.Resource<ArenaPictureLoading>({.name = "object_fps_pvp.ArenaPictureLoading"});
-    r.AddSystem<&PlaceCamera>(InUpdate("object_fps_pvp.PlaceCamera", {"object_fps_pvp.ShowHud"}));
-    r.AddSystem<&PoseCharacters>(InUpdate("object_fps_pvp.PoseCharacters"));
-    r.AddSystem<&AddCharacters>(InUpdate("object_fps_pvp.AddCharacters", {"object_fps_pvp.PoseCharacters", "object_fps_pvp.RequestAssets"}));
-    r.AddSystem<&PoseViewmodel>(InUpdate("object_fps_pvp.PoseViewmodel", {"object_fps_pvp.PlaceCamera"}));
-    r.AddSystem<&AddViewmodel>(InUpdate("object_fps_pvp.AddViewmodel", {"object_fps_pvp.PoseViewmodel", "object_fps_pvp.RequestAssets"}));
+    r.AddSystem<&PlaceCamera>(InUpdate(std::string(PlaceCameraSystem::kName), {ShowHudSystem{}}));
+    r.AddSystem<&PoseCharacters>(InUpdate(std::string(PoseCharactersSystem::kName)));
+    r.AddSystem<&AddCharacters>(InUpdate(std::string(AddCharactersSystem::kName), {PoseCharactersSystem{}, RequestAssetsSystem{}}));
+    r.AddSystem<&PoseViewmodel>(InUpdate(std::string(PoseViewmodelSystem::kName), {PlaceCameraSystem{}}));
+    r.AddSystem<&AddViewmodel>(InUpdate("object_fps_pvp.AddViewmodel", {PoseViewmodelSystem{}, RequestAssetsSystem{}}));
     BuildDoorView(setup);
     BuildGroundView(setup);
-    r.AddSystem<&ShowHud>(InUpdate("object_fps_pvp.ShowHud", {kPromptDoors, kPromptPickups}));
-    r.AddSystem<&GatherOccluders>(InUpdate("object_fps_pvp.GatherOccluders", {"object_fps_pvp.ShowDoors"}));
-    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {"object_fps_pvp.GatherOccluders"}));
+    r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {PromptDoorsSystem{}, PromptPickupsSystem{}}));
+    r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
+    r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
-    r.AddSystem<&TagPlayerOverheads>(InUpdate("object_fps_pvp.TagPlayerOverheads", {"object_fps_pvp.PoseCharacters", "object_fps_pvp.AddCharacters"}));
+    r.AddSystem<&TagPlayerOverheads>(InUpdate("object_fps_pvp.TagPlayerOverheads", {PoseCharactersSystem{}, AddCharactersSystem{}}));
     r.AddSystem<&TagTargetOverheads>(InUpdate("object_fps_pvp.TagTargetOverheads"));
     // After this frame's cameras (the camera Module's update, the transforms' propagation); the names after the aim.
-    const auto afterCameras = [](std::string name, std::vector<std::string> after) {
+    const auto afterCameras = [](std::string name, std::vector<K::OrderTarget> after) {
         K::SystemOptions options;
         options.name = std::move(name);
         K::Mount mount;
         mount.schedule = std::string(O::DefaultSchedules::frame);
         mount.stage = std::string(O::DefaultSchedules::postUpdate);
-        mount.after = {std::string(C::kUpdateSet), std::string(T::kPropagateSet)};
+        mount.after = {C::UpdateSet{}, T::PropagateSet{}};
         mount.after.insert(mount.after.end(), after.begin(), after.end());
         options.mounts.push_back(std::move(mount));
         return options;
     };
-    r.AddSystem<&AimNames>(afterCameras("object_fps_pvp.AimNames", {}));
-    r.AddSystem<&ShowOverheads>(afterCameras("object_fps_pvp.ShowOverheads", {"object_fps_pvp.AimNames"}));
+    r.AddSystem<&AimNames>(afterCameras(std::string(AimNamesSystem::kName), {}));
+    r.AddSystem<&ShowOverheads>(afterCameras("object_fps_pvp.ShowOverheads", {AimNamesSystem{}}));
     r.AddSystem<&LeaveOnEnd>(InUpdate("object_fps_pvp.LeaveOnEnd"));
-    r.AddSystem<&TrackReadiness>(InUpdate("object_fps_pvp.TrackReadiness", {"object_fps_pvp.RequestAssets", "object_fps_pvp.ShowArena"}));
-    r.AddSystem<&RevealUnderCover>(InUpdate("object_fps_pvp.RevealUnderCover", {"object_fps_pvp.TrackReadiness"}));
+    r.AddSystem<&TrackReadiness>(InUpdate(std::string(TrackReadinessSystem::kName), {RequestAssetsSystem{}, ShowArenaSystem{}}));
+    r.AddSystem<&RevealUnderCover>(InUpdate("object_fps_pvp.RevealUnderCover", {TrackReadinessSystem{}}));
     r.Resource<OverlayDocument>({.name = "object_fps_pvp.OverlayDocument"});
     SM::RegisterStateMachine<GamePage>(setup);
     const auto onPage = [](std::string name, std::string schedule) {
@@ -2914,7 +2961,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         Mount(options, schedule, SM::kEnterExitStage);
         return options;
     };
-    const auto inPage = [](std::string name, K::ConditionRef page, std::vector<std::string> after = {}) {
+    const auto inPage = [](std::string name, K::ConditionRef page, std::vector<K::OrderTarget> after = {}) {
         K::SystemOptions options = InUpdate(std::move(name), std::move(after));
         options.mounts.front().conditions.push_back(std::move(page));
         return options;
@@ -2925,22 +2972,22 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitPaused", SM::ExitScheduleName(GamePage::Paused)));
     r.AddSystem<&EnterLeaving>(onPage("object_fps_pvp.EnterLeaving", SM::EnterScheduleName(GamePage::Leaving)));
     r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitLeaving", SM::ExitScheduleName(GamePage::Leaving)));
-    r.AddSystem<&ShowLoading>(inPage("object_fps_pvp.ShowLoading", SM::InState<GamePage, GamePage::Loading>(), {"object_fps_pvp.TrackReadiness"}));
+    r.AddSystem<&ShowLoading>(inPage("object_fps_pvp.ShowLoading", SM::InState<GamePage, GamePage::Loading>(), {TrackReadinessSystem{}}));
     r.AddSystem<&PauseOnRelease>(inPage("object_fps_pvp.PauseOnRelease", SM::InState<GamePage, GamePage::Playing>()));
     r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", SM::InState<GamePage, GamePage::Paused>()));
     r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", SM::InState<GamePage, GamePage::Paused>()));
-    r.AddSystem<&StashRefusedEntries>(InUpdate("object_fps_pvp.StashRefusedEntries"));
-    r.AddSystem<&Evacuate>(InUpdate("object_fps_pvp.Evacuate", {"object_fps_pvp.StashRefusedEntries"}));
+    r.AddSystem<&StashRefusedEntries>(InUpdate(std::string(StashRefusedEntriesSystem::kName)));
+    r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {StashRefusedEntriesSystem{}}));
     r.Resource<EntryCarried>({.name = "object_fps_pvp.EntryCarried"});
     r.Resource<HandInState>({.name = "object_fps_pvp.HandInState"});
     r.Resource<MultiDeaths>({.name = "object_fps_pvp.MultiDeaths"});
     r.Resource<LeaveState>({.name = "object_fps_pvp.LeaveState"});
-    r.AddSystem<&LeaveByMenu>(InUpdate("object_fps_pvp.LeaveByMenu", {"object_fps_pvp.Evacuate", "object_fps_pvp.CountOwnDeaths"}));
-    r.AddSystem<&CountOwnDeaths>(InUpdate("object_fps_pvp.CountOwnDeaths"));
-    r.AddSystem<&GiveUpAttempt>(InUpdate("object_fps_pvp.GiveUpAttempt", {"object_fps_pvp.WriteReceipt"}));
-    r.AddSystem<&HandIn>(InUpdate("object_fps_pvp.HandIn"));
-    r.AddSystem<&WriteReceipt>(InUpdate("object_fps_pvp.WriteReceipt", {"object_fps_pvp.HandIn"}));
-    r.AddSystem<&WriteOutcome>(InUpdate("object_fps_pvp.WriteOutcome", {"object_fps_pvp.WriteReceipt", "object_fps_pvp.CountOwnDeaths"}));
+    r.AddSystem<&LeaveByMenu>(InUpdate("object_fps_pvp.LeaveByMenu", {EvacuateSystem{}, CountOwnDeathsSystem{}}));
+    r.AddSystem<&CountOwnDeaths>(InUpdate(std::string(CountOwnDeathsSystem::kName)));
+    r.AddSystem<&GiveUpAttempt>(InUpdate("object_fps_pvp.GiveUpAttempt", {WriteReceiptSystem{}}));
+    r.AddSystem<&HandIn>(InUpdate(std::string(HandInSystem::kName)));
+    r.AddSystem<&WriteReceipt>(InUpdate(std::string(WriteReceiptSystem::kName), {HandInSystem{}}));
+    r.AddSystem<&WriteOutcome>(InUpdate("object_fps_pvp.WriteOutcome", {WriteReceiptSystem{}, CountOwnDeathsSystem{}}));
     {
         K::SystemOptions deaths;
         deaths.name = "object_fps_pvp.WriteDeathsOnLeave";

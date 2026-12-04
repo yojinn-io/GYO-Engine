@@ -29,6 +29,10 @@ namespace GYO::Engine::BootLogo {
 
 namespace {
 
+struct BootLogoTargetHereSystem final {
+    static constexpr std::string_view kName = "BootLogoTargetHere";
+};
+
 using Kernel::SystemResult;
 
 // The main target's size as the World that has the window knows it (camera's target 0); nullopt until it is known.
@@ -182,8 +186,8 @@ void BootLogoModule::Build(Orchestration::WorldSetup& setup) {
         r.AddSystem<&BootLogoTargetFromSource>(
             At("BootLogoTargetFromSource", std::string(RenderWorld::kExtractSchedule), RenderWorld::kExtractSchedule));
     } else {
-        r.AddSystem<&BootLogoTargetHere>(At("BootLogoTargetHere", schedule, kBootLogoStage));
-        queue.mounts.front().after.push_back("BootLogoTargetHere");
+        r.AddSystem<&BootLogoTargetHere>(At(std::string(BootLogoTargetHereSystem::kName), schedule, kBootLogoStage));
+        queue.mounts.front().after.push_back(BootLogoTargetHereSystem{});
     }
     r.AddSystem<&QueueBootLogo>(std::move(queue));
     setup.Prepare([state](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {

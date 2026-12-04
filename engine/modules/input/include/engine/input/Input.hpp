@@ -4,7 +4,7 @@
 // docs/architecture/target/v2/sdl-declaration.zh-Hant.md, sections 3.3 and 6.2): the Message types a backend writes,
 // the state the input Module keeps from them (Bevy's ButtonInput and Accumulated* resources) and the text input
 // request ui and ImGui write. No SDL and no backend interface: a backend (plugins/sdl_window), a test or a network
-// injection writes these Messages from a System before the set kInputSet (InputModule.hpp).
+// injection writes these Messages from a System before the set InputSet (InputModule.hpp).
 //
 // Positions are in logical pixels of the window, origin at its top-left corner, y down (Bevy's CursorMoved).
 // Every Message carries the time it happened on the engine time base (Time::TimePoint; SDL-3): a backend converts
@@ -77,7 +77,7 @@ struct KeyModifiers final {
     friend bool operator==(const KeyModifiers&, const KeyModifiers&) = default;
 };
 
-// ---- Messages (written before kInputSet; Bevy's bevy_input and the cursor half of bevy_window).
+// ---- Messages (written before InputSet; Bevy's bevy_input and the cursor half of bevy_window).
 
 // A key went down or up (Bevy's KeyboardInput). repeat: the OS's key repeat while it is held (the state ignores it).
 // character: the character the key gives on the current layout without modifiers (0: none), for shortcuts that

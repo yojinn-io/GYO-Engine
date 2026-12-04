@@ -151,10 +151,11 @@ template <auto Fn, class V>
 struct Mount {
     std::string schedule{};
     std::string stage{};
-    // Names of Systems, sets or sync points of the same schedule.
-    std::vector<std::string> before{};
-    std::vector<std::string> after{};
-    std::vector<std::string> sets{};
+    // Systems, sets or sync points of the same schedule. A target the schedule
+    // does not have makes no edge (FrozenRegistry::UnresolvedOrders).
+    std::vector<OrderTarget> before{};
+    std::vector<OrderTarget> after{};
+    std::vector<OrderTarget> sets{};
     std::vector<ConditionRef> conditions{};
 };
 
@@ -686,6 +687,29 @@ struct OrderEdge {
     friend bool operator==(const OrderEdge&, const OrderEdge&) = default;
 };
 
+// What an unresolved order asked for (UnresolvedOrder::relation).
+enum class OrderRelation : std::uint8_t {
+    Before,
+    After,
+    // Joining a set the schedule does not declare (no Registrar::Set).
+    InSet,
+};
+
+// One order or set membership whose target the schedule does not have: the
+// Module that registers it was not loaded, or the target was removed
+// (RemoveSystem). It makes no edge and is no startup error; it is listed for
+// diagnosis only (FrozenRegistry::UnresolvedOrders). An order to a declared set
+// with no members is resolved: it makes no edge and is not listed.
+struct UnresolvedOrder {
+    std::string schedule;
+    // The System or set that declared the order.
+    std::string subject;
+    OrderRelation relation;
+    std::string target;
+
+    friend bool operator==(const UnresolvedOrder&, const UnresolvedOrder&) = default;
+};
+
 // One conflicting pair with no order path that the Scheduler ordered by
 // registration (spec D.2 step 10): listed at diagnostic level.
 // There is no ambiguity error (v8-arch-gyo2-no-ambiguity-detection): a Serial
@@ -744,6 +768,11 @@ public:
     // schedule. A rollback Module reads it (its Derived order check, R-7) instead
     // of resolving the order rules again.
     [[nodiscard]] std::span<const OrderEdge> OrderGraph(std::string_view schedule) const noexcept;
+    // Every order and set membership with no target in its schedule: schedule
+    // by schedule in registration order; within one, Systems in registrationSeq
+    // order, then sets in registration order. An author's test may require it
+    // to be empty.
+    [[nodiscard]] std::span<const UnresolvedOrder> UnresolvedOrders() const noexcept;
     // Members of a named set (spec S13), in registration order of the members.
     [[nodiscard]] std::vector<ComponentId> SetMembers(SetId set) const;
     [[nodiscard]] std::span<const EffectInfo> Effects() const noexcept;

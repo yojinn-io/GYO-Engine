@@ -9,6 +9,7 @@
 #include <set>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "GameTestSupport.hpp"
@@ -22,6 +23,7 @@ namespace {
 
 // The player's input: a move and a one-shot fire.
 struct Move {
+    static constexpr std::string_view kName = "Move";
     std::int32_t dx = 0;
     std::uint8_t fire = 0;
     friend bool operator==(const Move&, const Move&) = default;
@@ -63,7 +65,7 @@ void RegisterInputGame(O::WorldSetup& s, const bool decision) {
         s.Registrar().Component<Move>({.name = "Move"});
     }
     s.Registrar().Resource<InputLog>({.name = "InputLog"});
-    N::NetEntry(s).Input<Move>("Move", MoveOptions());
+    N::NetEntry(s).Input<Move>(MoveOptions());
     K::SystemOptions record;
     record.name = "RecordMoves";
     K::Mount mount;

@@ -27,6 +27,10 @@ namespace WT = GYO::Engine::WorldTime;
 
 namespace {
 
+struct LobbyActionsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.LobbyActions";
+};
+
 constexpr std::int64_t kListEvery = 1'000'000'000;
 // The rows the document's list shows (pvp_lobby.json: room_list's max_items).
 constexpr std::size_t kRows = 6;
@@ -162,8 +166,8 @@ K::SystemResult LobbyGateway(K::Res<WT::RealTime> time, K::ResMut<LobbyState> st
 void BuildLobby(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context) {
     K::Registrar& r = setup.Registrar();
     r.Resource<LobbyState>({.name = "object_fps_pvp.LobbyState"});
-    r.AddSystem<&LobbyActions>(InScreenUpdate("object_fps_pvp.LobbyActions"));
-    r.AddSystem<&LobbyGateway>(InScreenUpdate("object_fps_pvp.LobbyGateway", {"object_fps_pvp.LobbyActions"}));
+    r.AddSystem<&LobbyActions>(InScreenUpdate(std::string(LobbyActionsSystem::kName)));
+    r.AddSystem<&LobbyGateway>(InScreenUpdate("object_fps_pvp.LobbyGateway", {LobbyActionsSystem{}}));
     setup.Prepare([change, context, savePath = SavePath(context.dataDirectory)](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         LobbyState state;
         state.choices = context.choices;

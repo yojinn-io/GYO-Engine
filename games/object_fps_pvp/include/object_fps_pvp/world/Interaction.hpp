@@ -54,9 +54,11 @@ using Reaches = K::Query<K::Read<InteractionReach>>;
     const Colliders& colliders, const K::Query<K::Read<Interactable>>& targets, const Reaches& reaches, const GameRules& rules,
     const PlayerBody& body);
 
-// The name of the judging System (a target kind's System runs after it), and its registration: Interactable,
+// The judging System as an order target (a target kind's System runs after it), and its registration: Interactable,
 // InteractionReach, the Interacted message and JudgeInteractions.
-inline constexpr const char* kJudgeInteractions = "JudgeInteractions";
+struct JudgeInteractionsSystem final {
+    static constexpr std::string_view kName = "JudgeInteractions";
+};
 void RegisterInteraction(O::WorldSetup& setup);
 
 } // namespace object_fps_pvp::world

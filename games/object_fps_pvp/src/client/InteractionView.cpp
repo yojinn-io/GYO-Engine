@@ -93,7 +93,7 @@ K::SystemResult PromptDoors(K::Res<ClientDoors> doors, K::ResMut<InteractionProm
     return {};
 }
 
-K::SystemOptions InFrameUpdate(std::string name, std::vector<std::string> after = {}) {
+K::SystemOptions InFrameUpdate(std::string name, std::vector<K::OrderTarget> after = {}) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;
@@ -144,8 +144,8 @@ void RegisterDoorViewTypes(O::WorldSetup& setup) {
 }
 
 void BuildDoorView(O::WorldSetup& setup) {
-    setup.Registrar().AddSystem<&ShowDoors>(InFrameUpdate("object_fps_pvp.ShowDoors"));
-    setup.Registrar().AddSystem<&PromptDoors>(InFrameUpdate(kPromptDoors));
+    setup.Registrar().AddSystem<&ShowDoors>(InFrameUpdate(std::string(ShowDoorsSystem::kName)));
+    setup.Registrar().AddSystem<&PromptDoors>(InFrameUpdate(std::string(PromptDoorsSystem::kName)));
 }
 
 void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<PlacedCue>& cues) {
