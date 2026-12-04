@@ -4,7 +4,7 @@
 
 ## 0. 狀態與根據
 
-- **狀態**：草稿，等主會話核准（動工前核准）。作者 Opus 5.5／high（任務卡，GYO2 重建主會話 `local_cb825af5` 開出）。
+- **狀態**：草稿，**等使用者在主會話的動工前核准**。2026-12-04 使用者在 side chat 對 head `300b4092f` 說「A，下一個」（A＝核准，含 B4 改 BL-5），附帶「工具移植的任務卡已經開了」；照慣例 side chat 的決定不等於動工前核准（主會話轉述，HANDOFF `v8-arch-gyo2-required-fix-bl5-preview`）。第 9 節三題使用者逐題決定中。作者 Opus 5.5／high（任務卡，GYO2 重建主會話 `local_cb825af5` 開出）。
 - **使用者原話**（主會話轉述）：「審查結果，開一張新卡處理。如果對應的功能還有活動的任務卡的話，只是通知就好。」
 - **審查報告**：`build/evidence/gyo2-required-assets-review/report-2026-12-04.zh-Hant.md`（主 checkout，git 不追蹤；審查卡 `local_69286633`，基準 `origin/gyo2` `71fe5b46d`）；gyo2 HANDOFF `v8-arch-gyo2-hardcoded-required-review-result`。
 - **讀的版本**：`origin/gyo2` `3abb93aa9`。審查之後 gyo2 前進了 60 個 commit，本宣告的行號都照這個版本重驗過（審查報告的行號有位移，內容屬實）。
@@ -109,14 +109,14 @@
 - 現況：`preview` 是設計期給工具的樣本，執行期只有 `ComposePreview`／`EvaluatePreviewLayout`（`UiRuntime.cpp:1307-1335`，編輯器預覽）用，`Compose`／`Update` 不用（[ui-no-preview-fallback]）。
 - 改：`preview` 可以不寫。`UiBindingDeclaration::preview` 變成「可能沒有」；有寫的照舊檢查型別、enum 值域、清單欄位。`ComposePreview` 遇到沒有 preview 的 binding：那個 binding 不放進表，用到它的元素照 M1 略過、列進 `skipped`。
 - writer：有才寫。
-- 對齊 tools-port（#428 T4 ui_editor 之後用 world_ui 畫預覽）：會通知它「preview 可能沒有」。preview 該不該留在 Engine（`ComposePreview` 是編輯器的功能）是另一個問題，第 10 節。
+- 對齊 tools-port（#428 T4 ui_editor 之後用 world_ui 畫預覽）：會通知它「preview 可能沒有」。preview 該不該留在 Engine 已轉工具移植卡（第 10 節）。
 
 **M2、M3 都不升 `gyo.ui` 版本**：只放寬讀的一方，今天合法的 v1、v2 文件結果相同，writer 對它們輸出不變，三個 golden 不動（M4 的子 agent 讀碼推論，實作時以測試為準）。gyo2 只有一個 reader（Engine 的 `UiDocumentCodec`，工具也呼叫它）。
 
 **M5：作者的開機圖讀不到**（`engine/modules/boot_logo/src/BootLogoModule.cpp:122-141`、`:152-165`）
 - 現況：`setup.Report(BL-E1～E3)`，Product 起不來。這是 BL-5（`boot-logo.zh-Hant.md:43`），使用者 2026-11-28 照建議核准整份宣告時定的。
 - 改：讀不到 → 不畫圖，只畫背景，時間與閘門照常（`seconds`、生成閘門、淡出都不變）；失敗放在 Product buffer 的公開物件，照 `AudioOutput::Failure()` 的形（暫名 `BootLogoPicture::Failure()`，碼仍是 BL-E1～E3，`PictureFailureCode` 移到公開標頭）。「Engine 不拿自己的 logo 代替作者的圖」照留。
-- BL-5 改寫成「讀不到是告知，不是啟動錯誤」：**這是改 Design Invariant**，請在動工前核准時一併確認（主會話已把 M5 分給本卡、不在三題裡，所以本卡照 (b) 做；若使用者認為 BL-5 也要先問，本批先停）。
+- BL-5 改寫成「讀不到是告知，不是啟動錯誤」：**這是改 Design Invariant**。使用者 2026-12-04 在 side chat 選 A 時已含 B4 改 BL-5（HANDOFF `v8-arch-gyo2-required-fix-bl5-preview`）；最終文字在合併前核准。
 - 系譜：Godot 記錄後改用預設的 splash（`godot/main/main.cpp:3994-4000`）；本卡不換成 Engine 的圖，只畫背景。
 
 ## 5. 批次與模型／檔位
@@ -273,7 +273,7 @@ v8-arch-gyo2-required-assets-fix（兩個 PR）
 - M1：`Update` 簽名不變，回報只放在 `Compose` 的 `skipped`。
 - M2：沒列進 `focus_order` 的元素不進鍵盤導覽（Bevy 型），不自動補順序（Godot 型）。
 - G5、G6：檔或段落「在但不合法」照舊是錯誤，只放寬「缺」。
-- **觀點（不擋本卡）**：`preview` 與 `ComposePreview`／`EvaluatePreviewLayout` 是編輯器的功能，卻在 Engine 的 `ui` 裡（「Engine 不承擔工具職能」）。tools-port T4 之後會用 world_ui 畫預覽，若 T4 自己能從文件組 binding 表，這兩個函式可以搬到工具。要不要搬，等 T4 的子批宣告時再看。
+- **preview 搬到工具：已轉工具移植卡（`local_b805c545`），在 T4 子批宣告時判斷**（使用者 2026-12-04 side chat，主會話轉述，HANDOFF `v8-arch-gyo2-required-fix-bl5-preview`）。原觀點：`preview` 與 `ComposePreview`／`EvaluatePreviewLayout` 是編輯器的功能，卻在 Engine 的 `ui` 裡（「Engine 不承擔工具職能」）。本卡的 B3 照做（preview 改成選用），不搬。
 
 ## 11. 未確認
 
