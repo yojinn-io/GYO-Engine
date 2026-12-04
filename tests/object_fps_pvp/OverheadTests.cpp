@@ -2,9 +2,11 @@
 
 #include "object_fps_pvp/present/Overhead.hpp"
 
+#include <cstddef>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -30,16 +32,18 @@ OverheadSettings ProductSettings() {
 
 TEST_CASE("Overhead settings come from the product file and reject invalid values, naming the member") {
     const OverheadSettings settings = ProductSettings();
-    CHECK(*settings.headClearanceMetres == doctest::Approx(0.35));
-    CHECK(settings.name->textPixels == doctest::Approx(18));
+    REQUIRE(settings.label.has_value());
+    const OverheadSettings::Label& label = *settings.label;
+    CHECK(label.headClearanceMetres == doctest::Approx(0.35));
+    CHECK(label.name->textPixels == doctest::Approx(18));
     CHECK(settings.engaged->lowHealth == doctest::Approx(0.3));
     CHECK(settings.engaged->holdSeconds == doctest::Approx(3.0));
     CHECK(settings.engaged->fadeSeconds == doctest::Approx(1.0));
-    CHECK(settings.bar->fillColor != settings.bar->lowColor);
-    CHECK(settings.name->aimLingerSeconds == doctest::Approx(0.3));
-    CHECK(settings.name->aimFadeSeconds == doctest::Approx(0.2));
-    CHECK(settings.name->scaleFullMetres == doctest::Approx(10.0));
-    CHECK(settings.name->scaleMinimum == doctest::Approx(0.6));
+    CHECK(label.bar->fillColor != label.bar->lowColor);
+    CHECK(label.name->aimLingerSeconds == doctest::Approx(0.3));
+    CHECK(label.name->aimFadeSeconds == doctest::Approx(0.2));
+    CHECK(label.name->scaleFullMetres == doctest::Approx(10.0));
+    CHECK(label.name->scaleMinimum == doctest::Approx(0.6));
     const std::string text = ProductSettingsText();
     for (const auto& [from, to, named] : std::vector<std::tuple<std::string, std::string, std::string>>{
              {"\"version\": 2", "\"version\": 1", "version"},
@@ -106,29 +110,29 @@ TEST_CASE("A health bar shows always, or while engaged: a recent own hit holds i
 TEST_CASE("A name shows while the crosshair rests on its thing; after it leaves the name lingers, then fades") {
     const OverheadSettings s = ProductSettings();
     const double aimed = 20.0;
-    CHECK_MESSAGE(AimedNameAlpha(std::nullopt, aimed, *s.name) == 0.0F, "[pvp-overhead-name-unaimed] never aimed at: no name");
-    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed, *s.name) == 1.0F, "[pvp-overhead-name-aimed] resting on it");
-    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + s.name->aimLingerSeconds / 2, *s.name) == 1.0F, "[pvp-overhead-name-linger] half way");
-    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + s.name->aimLingerSeconds, *s.name) == 1.0F, "[pvp-overhead-name-linger]");
-    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + s.name->aimLingerSeconds + s.name->aimFadeSeconds / 2, *s.name) == doctest::Approx(0.5),
+    CHECK_MESSAGE(AimedNameAlpha(std::nullopt, aimed, *s.label->name) == 0.0F, "[pvp-overhead-name-unaimed] never aimed at: no name");
+    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed, *s.label->name) == 1.0F, "[pvp-overhead-name-aimed] resting on it");
+    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + s.label->name->aimLingerSeconds / 2, *s.label->name) == 1.0F, "[pvp-overhead-name-linger] half way");
+    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + s.label->name->aimLingerSeconds, *s.label->name) == 1.0F, "[pvp-overhead-name-linger]");
+    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + s.label->name->aimLingerSeconds + s.label->name->aimFadeSeconds / 2, *s.label->name) == doctest::Approx(0.5),
                   "[pvp-overhead-name-fade]");
-    CHECK(AimedNameAlpha(aimed, aimed + s.name->aimLingerSeconds + s.name->aimFadeSeconds, *s.name) == 0.0F);
-    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + 60.0, *s.name) == 0.0F, "[pvp-overhead-name-gone] long after");
+    CHECK(AimedNameAlpha(aimed, aimed + s.label->name->aimLingerSeconds + s.label->name->aimFadeSeconds, *s.label->name) == 0.0F);
+    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + 60.0, *s.label->name) == 0.0F, "[pvp-overhead-name-gone] long after");
     // Aimed at again: shown again.
-    CHECK(AimedNameAlpha(aimed + 60.0, aimed + 60.0, *s.name) == 1.0F);
+    CHECK(AimedNameAlpha(aimed + 60.0, aimed + 60.0, *s.label->name) == 1.0F);
 }
 
 TEST_CASE("A name is smaller with distance, as a thing in the world would be, never below the minimum") {
     const OverheadSettings s = ProductSettings();
-    CHECK_MESSAGE(NameScale(0.0F, *s.name) == 1.0F, "[pvp-overhead-name-scale] at the eye");
-    CHECK(NameScale(s.name->scaleFullMetres, *s.name) == 1.0F);
+    CHECK_MESSAGE(NameScale(0.0F, *s.label->name) == 1.0F, "[pvp-overhead-name-scale] at the eye");
+    CHECK(NameScale(s.label->name->scaleFullMetres, *s.label->name) == 1.0F);
     // Beyond the full distance: full / distance (here above the minimum).
-    const float d = s.name->scaleFullMetres / (0.5F * (1.0F + s.name->scaleMinimum));
-    CHECK_MESSAGE(NameScale(d, *s.name) == doctest::Approx(s.name->scaleFullMetres / d), "[pvp-overhead-name-scale-far]");
-    CHECK(NameScale(d, *s.name) < 1.0F);
-    CHECK_MESSAGE(NameScale(s.name->scaleFullMetres * 100.0F, *s.name) == doctest::Approx(s.name->scaleMinimum), "[pvp-overhead-name-scale-floor]");
+    const float d = s.label->name->scaleFullMetres / (0.5F * (1.0F + s.label->name->scaleMinimum));
+    CHECK_MESSAGE(NameScale(d, *s.label->name) == doctest::Approx(s.label->name->scaleFullMetres / d), "[pvp-overhead-name-scale-far]");
+    CHECK(NameScale(d, *s.label->name) < 1.0F);
+    CHECK_MESSAGE(NameScale(s.label->name->scaleFullMetres * 100.0F, *s.label->name) == doctest::Approx(s.label->name->scaleMinimum), "[pvp-overhead-name-scale-floor]");
     // Nearer is never smaller.
-    CHECK(NameScale(d, *s.name) > NameScale(2.0F * d, *s.name));
+    CHECK(NameScale(d, *s.label->name) > NameScale(2.0F * d, *s.label->name));
 }
 
 TEST_CASE("Overhead settings: a part left out does not show and is told; a part kept is read whole") {
@@ -150,15 +154,6 @@ TEST_CASE("Overhead settings: a part left out does not show and is told; a part 
     CHECK_FALSE(noEngaged->engaged.has_value());
     CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Always, 1.0F, std::nullopt, 0.0, noEngaged->engaged) == 1.0F, "[pvp-overhead-part-optional]");
     CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, 0.1F, 0.0, 0.0, noEngaged->engaged) == 0.0F, "[pvp-overhead-part-optional]");
-    // No head clearance with a name and a bar written: they cannot be placed, an error naming it.
-    CHECK_FALSE_MESSAGE(ParseOverheadSettings(without("\"head_clearance_metres\": 0.35,", ""), error).has_value(),
-                        "[pvp-overhead-clearance-needed]");
-    CHECK(error.find("head_clearance_metres") != std::string::npos);
-    // With only a bar it is needed too; with neither it may be left out, and is not told (no label to place).
-    CHECK_FALSE_MESSAGE(ParseOverheadSettings(R"({"version": 2, "bar": { "width_pixels": 72, "height_pixels": 6, "gap_pixels": 4,
-        "back_color": [0, 0, 0], "back_alpha": 0.5, "fill_color": [1, 1, 1], "low_color": [1, 0, 0] }})", error).has_value(),
-                        "[pvp-overhead-clearance-needed] with a bar");
-    CHECK(error.find("head_clearance_metres") != std::string::npos);
     // A part kept is read whole: a missing member inside it still refuses, naming it.
     CHECK_FALSE_MESSAGE(ParseOverheadSettings(without("\"hold_seconds\": 3.0, ", ""), error).has_value(), "[pvp-overhead-part-whole]");
     CHECK(error.find("hold_seconds") != std::string::npos);
@@ -170,14 +165,68 @@ TEST_CASE("Overhead settings: a part left out does not show and is told; a part 
     CHECK(error.find("'gap'") != std::string::npos);
 }
 
+namespace {
+
+// How many of the lines name the part.
+std::size_t Naming(const std::vector<std::string>& lines, const std::string& part) {
+    std::size_t times = 0;
+    for (const std::string& line : lines) times += line.find("the " + part + " section") != std::string::npos ? 1 : 0;
+    return times;
+}
+
 TEST_CASE("Overhead settings with none of the parts: each is left out and told, the head clearance needs no word") {
     std::string error;
     const auto settings = ParseOverheadSettings(R"({"version": 2})", error);
     REQUIRE_MESSAGE(settings, error);
-    CHECK_MESSAGE(LeftOut(*settings).size() == 3, "[pvp-overhead-omitted] name, bar, engaged");
-    for (const std::string& line : LeftOut(*settings)) CHECK(line.find("head_clearance") == std::string::npos);
-    CHECK_FALSE_MESSAGE(settings->headClearanceMetres.has_value(), "[pvp-overhead-part-optional]");
-    CHECK_FALSE(settings->name.has_value());
-    CHECK_FALSE(settings->bar.has_value());
+    const std::vector<std::string> told = LeftOut(*settings);
+    for (const char* part : {"name", "bar", "engaged"}) CHECK_MESSAGE(Naming(told, part) == 1, "[pvp-overhead-omitted] " << part);
+    for (const std::string& line : told) CHECK(line.find("head_clearance") == std::string::npos);
+    CHECK_FALSE_MESSAGE(settings->label.has_value(), "[pvp-overhead-part-optional]");
     CHECK_FALSE(settings->engaged.has_value());
+}
+
+constexpr std::string_view kName = R"("name": { "text_pixels": 18, "color": [1, 1, 1], "aim": { "linger_seconds": 0.3, "fade_seconds": 0.2 },
+    "scale": { "full_metres": 10, "min_scale": 0.6 } })";
+constexpr std::string_view kBar = R"("bar": { "width_pixels": 72, "height_pixels": 6, "gap_pixels": 4, "back_color": [0, 0, 0],
+    "back_alpha": 0.5, "fill_color": [1, 1, 1], "low_color": [1, 0, 0] })";
+
+// A settings file of version 2 with these members.
+std::string SettingsWith(const std::vector<std::string_view>& members) {
+    std::string text = R"({"version": 2)";
+    for (const std::string_view member : members) text += ", " + std::string(member);
+    return text + "}";
+}
+
+} // namespace
+
+TEST_CASE("Overhead settings: the head clearance places a name or a bar; without either there is no label") {
+    std::string error;
+    // A name or a bar without it cannot be placed: an error naming it.
+    for (const std::string_view part : {kName, kBar}) {
+        CAPTURE(part);
+        CHECK_FALSE_MESSAGE(ParseOverheadSettings(SettingsWith({part}), error).has_value(), "[pvp-overhead-clearance-needed]");
+        CHECK(error.find("head_clearance_metres") != std::string::npos);
+    }
+    // With it, one part is enough; the other is left out and told.
+    const auto withName = ParseOverheadSettings(SettingsWith({R"("head_clearance_metres": 0.35)", kName}), error);
+    REQUIRE_MESSAGE(withName, error);
+    REQUIRE_MESSAGE(withName->label.has_value(), "[pvp-overhead-label-with-one-part]");
+    CHECK(withName->label->headClearanceMetres == doctest::Approx(0.35));
+    CHECK(withName->label->name.has_value());
+    CHECK_FALSE(withName->label->bar.has_value());
+    CHECK(Naming(LeftOut(*withName), "bar") == 1);
+    const auto withBar = ParseOverheadSettings(SettingsWith({R"("head_clearance_metres": 0.35)", kBar}), error);
+    REQUIRE_MESSAGE(withBar, error);
+    REQUIRE_MESSAGE(withBar->label.has_value(), "[pvp-overhead-label-with-one-part]");
+    CHECK(withBar->label->bar.has_value());
+    CHECK(Naming(LeftOut(*withBar), "name") == 1);
+    // Alone it places nothing: no label (no player and no target is tagged), and the name and the bar are told.
+    const auto alone = ParseOverheadSettings(SettingsWith({R"("head_clearance_metres": 0.35)"}), error);
+    REQUIRE_MESSAGE(alone, error);
+    CHECK_FALSE_MESSAGE(alone->label.has_value(), "[pvp-overhead-clearance-alone-no-label]");
+    CHECK(Naming(LeftOut(*alone), "name") == 1);
+    CHECK(Naming(LeftOut(*alone), "bar") == 1);
+    // A misspelt key is named, not taken for the missing clearance.
+    CHECK_FALSE(ParseOverheadSettings(SettingsWith({R"("head_clearance_meters": 0.35)", kName}), error).has_value());
+    CHECK_MESSAGE(error.find("head_clearance_meters") != std::string::npos, "[pvp-overhead-unknown-before-needed] " << error);
 }

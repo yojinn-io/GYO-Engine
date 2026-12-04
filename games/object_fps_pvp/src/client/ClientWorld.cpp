@@ -1434,15 +1434,15 @@ K::SystemResult TagPlayerOverheads(K::Res<ClientScreen> screen, K::Res<ClientCha
                                    K::CommandsFor<K::Inserts<Overhead>, K::Removes<Overhead>> commands) {
     std::set<K::EntityId> drawn;
     parts.ForEach([&](K::EntityId, const CharacterPart& part) { drawn.insert(part.player); });
-    // No head clearance (neither a name nor a bar): no label (the ones there go).
-    const std::optional<float> clearance = screen->presentation->overhead.headClearanceMetres;
+    // Neither a name nor a bar: no label (the ones there go).
+    const std::optional<present::OverheadSettings::Label>& labelSettings = screen->presentation->overhead.label;
     std::set<K::EntityId> labelled;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerCombat& combat) {
-        if (!clearance || combat.life != sim::LifeState::Alive || drawn.count(id) == 0) return;
+        if (!labelSettings || combat.life != sim::LifeState::Alive || drawn.count(id) == 0) return;
         const auto head = characters->heads.find(id);
         if (head == characters->heads.end()) return;
         const PW::PlayerName* name = names.Get<PW::PlayerName>(id);
-        Overhead label{head->second + Math::Vec3{0.0F, *clearance, 0.0F}, PlayerLabel(owner.userId, name != nullptr ? name->text : std::string_view{}),
+        Overhead label{head->second + Math::Vec3{0.0F, labelSettings->headClearanceMetres, 0.0F}, PlayerLabel(owner.userId, name != nullptr ? name->text : std::string_view{}),
                        std::nullopt, present::OverheadPolicy::Engaged};
         labelled.insert(id);
         if (auto now = labels.GetMut<Overhead>(id)) {
@@ -1462,12 +1462,12 @@ K::SystemResult TagPlayerOverheads(K::Res<ClientScreen> screen, K::Res<ClientCha
 K::SystemResult TagTargetOverheads(K::Res<ClientScreen> screen, K::Query<K::Read<PW::TargetShape>> targets,
                                    K::Query<K::Read<PW::TargetState>> states, K::Query<K::Write<Overhead>> labels,
                                    K::CommandsFor<K::Inserts<Overhead>, K::Removes<>> commands) {
-    // No head clearance (neither a name nor a bar): no label.
-    const std::optional<float> clearance = screen->presentation->overhead.headClearanceMetres;
-    if (!clearance) return {};
+    // Neither a name nor a bar: no label.
+    const std::optional<present::OverheadSettings::Label>& labelSettings = screen->presentation->overhead.label;
+    if (!labelSettings) return {};
     targets.ForEach([&](const K::EntityId id, const PW::TargetShape& shape) {
         const PW::TargetState* state = states.Get<PW::TargetState>(id);
-        Overhead label{shape.at + Math::Vec3{0.0F, shape.size.y + *clearance, 0.0F}, shape.name,
+        Overhead label{shape.at + Math::Vec3{0.0F, shape.size.y + labelSettings->headClearanceMetres, 0.0F}, shape.name,
                        state != nullptr ? std::optional<float>(present::HealthFraction(state->hp, shape.health)) : std::nullopt,
                        shape.bar == PW::TargetBar::Always ? present::OverheadPolicy::Always : present::OverheadPolicy::Engaged};
         if (auto now = labels.GetMut<Overhead>(id)) {
@@ -1549,7 +1549,11 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
                               K::Spawn<K::Bundle<R::Sprite, T::Transform, T::GlobalTransform, R::RenderLayers, OverheadPart>> spawnName,
                               K::Spawn<K::Bundle<R::Shape2d, T::Transform, T::GlobalTransform, R::RenderLayers, OverheadPart>> spawnBar,
                               K::Despawn despawn) {
-    const present::OverheadSettings& s = screen->presentation->overhead;
+    const present::OverheadSettings& settings = screen->presentation->overhead;
+    // Neither a name nor a bar: no label is tagged, so none to show.
+    if (!settings.label) return {};
+    const present::OverheadSettings::Label& s = *settings.label;
+    const std::optional<present::OverheadSettings::Engaged>& engaged = settings.engaged;
     const C::ComputedCamera* world = cameras.Get<C::ComputedCamera>(kCamera);
     const T::GlobalTransform* worldView = placed.Get<T::GlobalTransform>(kCamera);
     const C::ComputedCamera* flat = cameras.Get<C::ComputedCamera>(kHudCamera);
@@ -1577,7 +1581,7 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         // No bar part: no bar; no name part: no name.
         if (s.bar) {
             one.barAlpha = present::OverheadBarAlpha(label.bar, label.health,
-                                                     last != hits->last.end() ? std::optional<double>(last->second) : std::nullopt, now, s.engaged);
+                                                     last != hits->last.end() ? std::optional<double>(last->second) : std::nullopt, now, engaged);
         }
         if (s.name) {
             if (aimed->target == id) one.nameAlpha = present::AimedNameAlpha(aimed->last, now, *s.name);
@@ -1645,7 +1649,7 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
             if (!shape.Read().vertices.empty()) shape.Get() = R::Shape2d{};
             return;
         }
-        shape.Get() = OverheadBar(*s.bar, s.engaged ? std::optional<float>(s.engaged->lowHealth) : std::nullopt, *label.health,
+        shape.Get() = OverheadBar(*s.bar, engaged ? std::optional<float>(engaged->lowHealth) : std::nullopt, *label.health,
                                   found->second.barAlpha);
         put(part, *found->second.at);
     });

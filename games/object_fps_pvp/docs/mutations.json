@@ -9519,10 +9519,10 @@
     "required-assets-fix-declaration 6"
    ],
    "file": "games/object_fps_pvp/src/present/Overhead.cpp",
-   "find": "        if ((settings.name || settings.bar) && !settings.headClearanceMetres) {\n",
-   "replace": "        if (false) {\n",
+   "find": "            if (!clearance) throw std::runtime_error(\"head_clearance_metres is needed with a name or a bar\");\n",
+   "replace": "            if (!clearance) clearance = 0.0F;\n",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "Overhead settings: a part left out*",
+   "cases": "Overhead settings: the head clearance places*",
    "expect": "pvp\\-overhead\\-clearance\\-needed\\]"
   },
   {
@@ -9576,6 +9576,32 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a weapon's table gives only*",
    "expect": "tp-table-no-action-clip\\]"
+  },
+  {
+   "id": "pvp-overhead-clearance-alone-labels",
+   "what": "the head clearance written alone makes a label (every player and target tagged, nothing ever shown)",
+   "guards": [
+    "required-assets-fix-declaration 4.2 G6"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "        if (readName || readBar) {\n",
+   "replace": "        if (clearance || readName || readBar) {\n",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Overhead settings: the head clearance places*",
+   "expect": "\\[pvp-overhead-clearance-alone-no-label\\]"
+  },
+  {
+   "id": "pvp-overhead-needed-before-unknown",
+   "what": "the cross-member check runs before the unknown-member check: a misspelt key is reported as the missing clearance",
+   "guards": [
+    "required-assets-fix-declaration 4.2 G6"
+   ],
+   "file": "games/object_fps_pvp/src/present/Overhead.cpp",
+   "find": "        data::OnlyMembers(json, {\"version\", \"head_clearance_metres\", \"name\", \"bar\", \"engaged\"}, \"the settings\");\n        OverheadSettings settings;\n",
+   "replace": "        OverheadSettings settings;\n",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "Overhead settings: the head clearance places*",
+   "expect": "\\[pvp-overhead-unknown-before-needed\\]"
   }
  ]
 }

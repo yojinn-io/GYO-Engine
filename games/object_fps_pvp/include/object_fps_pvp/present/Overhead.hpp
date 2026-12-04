@@ -20,11 +20,8 @@ namespace object_fps_pvp::present {
 enum class OverheadPolicy : std::uint8_t { Always, Engaged };
 
 // Each part is the file's member of its name; a part the file does not have does not show: no name: no names; no bar:
-// no bars; no engaged: a bar shows only for OverheadPolicy::Always.
+// no bars (neither: no label at all); no engaged: a bar shows only for OverheadPolicy::Always.
 struct OverheadSettings final {
-    // Metres above the thing's anchor (a player's head, the top of a target) the label stands at: there whenever the
-    // name or the bar is (none: there is no label to place).
-    std::optional<float> headClearanceMetres;
     struct Name final {
         float textPixels{};
         std::array<float, 3> color{};
@@ -36,7 +33,6 @@ struct OverheadSettings final {
         float scaleFullMetres{};
         float scaleMinimum{};
     };
-    std::optional<Name> name;
     // The bar under the name: its size, the gap between the name and the bar, its back, its fill and its fill at or
     // below Engaged::lowHealth.
     struct Bar final {
@@ -46,7 +42,14 @@ struct OverheadSettings final {
         std::array<float, 3> fillColor{};
         std::array<float, 3> lowColor{};
     };
-    std::optional<Bar> bar;
+    // The label over a thing: there when the file has a name or a bar (ParseOverheadSettings makes it with at least
+    // one of them), placed headClearanceMetres above the thing's anchor (a player's head, the top of a target).
+    struct Label final {
+        float headClearanceMetres{};
+        std::optional<Name> name;
+        std::optional<Bar> bar;
+    };
+    std::optional<Label> label;
     struct Engaged final {
         // A fraction of the whole health in (0, 1).
         float lowHealth{};
@@ -58,7 +61,7 @@ struct OverheadSettings final {
 
 // Parses ui/overhead.json (version 2); nullopt with an error naming the member otherwise. A part it does not have is
 // left out; a part it has is read whole, and a member it does not know is an error. head_clearance_metres is needed
-// with a name or a bar.
+// with a name or a bar (it places them); without either it places nothing and is not read into the settings.
 [[nodiscard]] std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, std::string& error);
 
 // What the settings do not write, one line each: the part and what so does not show.

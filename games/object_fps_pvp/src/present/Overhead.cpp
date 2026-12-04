@@ -54,15 +54,18 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
         if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
+        data::OnlyMembers(json, {"version", "head_clearance_metres", "name", "bar", "engaged"}, "the settings");
         OverheadSettings settings;
+        std::optional<float> clearance;
         if (data::HasMember(json, "head_clearance_metres")) {
-            const auto clearance = static_cast<float>(data::Number(data::Member(json, "head_clearance_metres"), "head_clearance_metres"));
-            if (!std::isfinite(clearance) || clearance < 0) throw std::runtime_error("head_clearance_metres is not negative");
-            settings.headClearanceMetres = clearance;
+            clearance = static_cast<float>(data::Number(data::Member(json, "head_clearance_metres"), "head_clearance_metres"));
+            if (!std::isfinite(*clearance) || *clearance < 0) throw std::runtime_error("head_clearance_metres is not negative");
         }
+        std::optional<OverheadSettings::Name> readName;
+        std::optional<OverheadSettings::Bar> readBar;
         if (data::HasMember(json, "name")) {
             const auto name = data::AsObject(data::Member(json, "name"), "name");
-            OverheadSettings::Name& n = settings.name.emplace();
+            OverheadSettings::Name& n = readName.emplace();
             n.textPixels = Positive(name, "text_pixels");
             n.color = Color(data::Member(name, "color"), "name.color");
             const auto aim = data::AsObject(data::Member(name, "aim"), "name.aim");
@@ -77,7 +80,7 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
         }
         if (data::HasMember(json, "bar")) {
             const auto bar = data::AsObject(data::Member(json, "bar"), "bar");
-            OverheadSettings::Bar& b = settings.bar.emplace();
+            OverheadSettings::Bar& b = readBar.emplace();
             b.widthPixels = Positive(bar, "width_pixels");
             b.heightPixels = Positive(bar, "height_pixels");
             b.gapPixels = static_cast<float>(data::Number(data::Member(bar, "gap_pixels"), "gap_pixels"));
@@ -96,10 +99,10 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
         }
         // The height places the name and the bar: written with either of them, it is needed (no default: how high
         // over a head depends on the heads).
-        if ((settings.name || settings.bar) && !settings.headClearanceMetres) {
-            throw std::runtime_error("head_clearance_metres is needed with a name or a bar");
+        if (readName || readBar) {
+            if (!clearance) throw std::runtime_error("head_clearance_metres is needed with a name or a bar");
+            settings.label = OverheadSettings::Label{*clearance, std::move(readName), std::move(readBar)};
         }
-        data::OnlyMembers(json, {"version", "head_clearance_metres", "name", "bar", "engaged"}, "the settings");
         return settings;
     } catch (const std::exception& exception) {
         error = "overhead settings: " + std::string(exception.what());
@@ -109,8 +112,8 @@ std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, s
 
 std::vector<std::string> LeftOut(const OverheadSettings& settings) {
     std::vector<std::string> lines;
-    if (!settings.name) lines.emplace_back("the name section (no name shows)");
-    if (!settings.bar) lines.emplace_back("the bar section (no health bar shows)");
+    if (!settings.label || !settings.label->name) lines.emplace_back("the name section (no name shows)");
+    if (!settings.label || !settings.label->bar) lines.emplace_back("the bar section (no health bar shows)");
     if (!settings.engaged) lines.emplace_back("the engaged section (a health bar shows only where it always does)");
     return lines;
 }

@@ -2046,7 +2046,7 @@ TEST_CASE("client: a presentation file not there: the presentation loads, its ef
     CHECK_FALSE(presentation->doors.swingSeconds.has_value());
     CHECK_FALSE(presentation->hitFeedback.flash.has_value());
     CHECK_FALSE(presentation->hitFeedback.hitMarker.has_value());
-    CHECK_FALSE(presentation->overhead.bar.has_value());
+    CHECK_FALSE(presentation->overhead.label.has_value());
     CHECK_MESSAGE(!presentation->sound.groups.empty(), "[pvp-presentation-file-there-read] a file there is read as before");
     const auto told = [&](const std::string& file) {
         std::size_t times = 0;
@@ -4097,7 +4097,7 @@ TEST_CASE("client: the other player's body is posed as the Match poses it: its w
         while (TickOf(match) < until) {
             setup.Frame();
             seen.push_back({TickOf(match), client.Get<PC::Overhead>(rival)->anchor -
-                                               Math::Vec3{0.0F, *setup.presentation->overhead.headClearanceMetres, 0.0F}});
+                                               Math::Vec3{0.0F, setup.presentation->overhead.label->headClearanceMetres, 0.0F}});
         }
     };
     const std::uint64_t draw = sim::TicksFor(InHand(match, rival)->drawSeconds, static_cast<std::uint64_t>(kStep));
@@ -4237,7 +4237,7 @@ TEST_CASE("client: overhead: a name shows only while the crosshair rests on its 
     setup.Frames(2);
     REQUIRE(Expected(client, client.Get<PC::Overhead>(rival)->anchor).has_value());
     CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-aim-linger] just after the crosshair left");
-    setup.Frames(static_cast<int>((s.name->aimLingerSeconds + s.name->aimFadeSeconds) * 64) + 4);
+    setup.Frames(static_cast<int>((s.label->name->aimLingerSeconds + s.label->name->aimFadeSeconds) * 64) + 4);
     CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-unaimed-hides] seen, but not aimed at: no name");
     CHECK(client.Get<PC::Overhead>(rival) != nullptr);
     // Back on it: shown again.
@@ -4265,8 +4265,8 @@ TEST_CASE("client: overhead: a name shows only while the crosshair rests on its 
         }
     }
     const float distance = GYO::Engine::Math::Distance(eye, client.Get<PC::Overhead>(rival)->anchor);
-    REQUIRE(distance > s.name->scaleFullMetres);
-    CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(object_fps_pvp::present::NameScale(distance, *s.name)),
+    REQUIRE(distance > s.label->name->scaleFullMetres);
+    CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(object_fps_pvp::present::NameScale(distance, *s.label->name)),
                   "[pvp-overhead-name-scale-far] " << distance << " m");
     CHECK(client.Get<T::Transform>(parts.name)->scale.x < 1.0F);
 }
@@ -4689,7 +4689,7 @@ TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by 
     const auto& s = setup.presentation->overhead;
     const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
     REQUIRE(width.has_value());
-    CHECK_MESSAGE(*width == doctest::Approx(s.bar->widthPixels * 125.0F / 150.0F).epsilon(0.01), "[pvp-overhead-target-fraction] " << *width);
+    CHECK_MESSAGE(*width == doctest::Approx(s.label->bar->widthPixels * 125.0F / 150.0F).epsilon(0.01), "[pvp-overhead-target-fraction] " << *width);
     // After its hold and its fade: gone.
     setup.Frames(static_cast<int>((s.engaged->holdSeconds + s.engaged->fadeSeconds) * 64.0) + 16);
     CHECK_MESSAGE(client.Get<R::Shape2d>(parts.bar)->vertices.empty(), "[pvp-overhead-target-fade] the bar went");
@@ -4720,7 +4720,7 @@ TEST_CASE("client: overhead: an always target shows its name and its bar before 
     CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-target-always] its name");
     const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
     REQUIRE_MESSAGE(width.has_value(), "[pvp-overhead-target-always] its bar, full");
-    CHECK(*width == doctest::Approx(setup.presentation->overhead.bar->widthPixels).epsilon(0.01));
+    CHECK(*width == doctest::Approx(setup.presentation->overhead.label->bar->widthPixels).epsilon(0.01));
     // Broken (the Match's state): drawn darker.
     const R::Color8 whole = client.Get<R::Mesh3d>(kBigTarget)->color;
     GameWorld(*setup.match).GetMut<PW::TargetState>(kBigTarget)->hp = 0;
