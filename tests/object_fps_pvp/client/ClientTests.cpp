@@ -5683,6 +5683,68 @@ TEST_CASE("client: resume: the menu's leave: confirmed, the save written first, 
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-leave-death] written once");
 }
 
+// The centre of an element of the root's canvas, in the window's logical pixels (where the cursor points).
+GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    REQUIRE((state != nullptr && state->runtime && bindings != nullptr));
+    auto layout = state->runtime->EvaluateLayout(bindings->Table(), state->viewport);
+    REQUIRE(layout.has_value());
+    for (const auto& element : layout.value()) {
+        if (element.id != id) continue;
+        const GYO::Engine::Math::Rect& b = element.boundsPixels;
+        return {(state->viewportPosition.x + b.x + b.width * 0.5F) / state->scaleFactor,
+                (state->viewportPosition.y + b.y + b.height * 0.5F) / state->scaleFactor};
+    }
+    FAIL("no element " << id);
+    return {};
+}
+
+// A left click at a point of the window: the cursor moves there, the button goes down, then up.
+void ClickAt(Setup& setup, const GYO::Engine::Math::Vec2 at) {
+    setup.Next().moves.push_back(I::CursorMoved{at, {}});
+    setup.Frame();
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.state = I::ButtonState::Pressed;
+    click.position = at;
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+    click.state = I::ButtonState::Released;
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+}
+
+TEST_CASE("client: resume: the pause's leave clicked with the mouse: the click is the button's, the pointer stays the player's") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    setup->Shown();
+    // The game has the pointer (a click), then Escape gives it back with the pause.
+    ClickAt(*setup, {640.0F, 360.0F});
+    REQUIRE(PC::StatusOf(setup->Client()).captured);
+    setup->Press(I::KeyCode::Escape);
+    REQUIRE(FramesUntil(*setup, [&] {
+        const auto* state = setup->Client().Get<GYO::Engine::Ui::UiRootState>(setup->Root());
+        return state != nullptr && state->runtime && setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "pause";
+    }, 400));
+    REQUIRE_FALSE(PC::StatusOf(setup->Client()).captured);
+    // この対戦を離れる clicked: the leave's confirmation, and the pointer still the player's to click its buttons.
+    ClickAt(*setup, ElementCentre(*setup, "evacuate"));
+    REQUIRE(FramesUntil(*setup, [&] {
+        const auto* state = setup->Client().Get<GYO::Engine::Ui::UiRootState>(setup->Root());
+        return state != nullptr && state->runtime && setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave";
+    }, 400));
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup->Client()).captured, "[ui-click-not-game] the button's click did not take the pointer");
+    CHECK(setup->Client().Resource<W::WindowRequest>()->cursorVisible);
+    CHECK(setup->Client().Resource<W::WindowRequest>()->cursorGrab == W::CursorGrab::None);
+    // The pointer is free to press 離れる on the confirmation.
+    ClickAt(*setup, ElementCentre(*setup, "leave"));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ui-click-not-game] " << setup->Screen().status);
+}
+
 TEST_CASE("client: resume: the leave waits for the Match's answer: a LeaveMatch that does not get through at first gets through later") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());

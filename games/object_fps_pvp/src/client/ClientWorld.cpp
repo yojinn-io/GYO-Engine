@@ -74,6 +74,7 @@
 #include "engine/world_asset/AssetView.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 #include "engine/world_time/WorldTimeModule.hpp"
+#include "engine/world_ui/WorldUiModule.hpp"
 
 #include <algorithm>
 #include <random>
@@ -110,6 +111,7 @@ namespace SM = GYO::Engine::StateMachine;
 namespace W = GYO::Engine::Window;
 namespace WA = GYO::Engine::WorldAsset;
 namespace WT = GYO::Engine::WorldTime;
+namespace WorldUi = GYO::Engine::WorldUi;
 namespace PW = object_fps_pvp::world;
 namespace VM = GYO::Engine::VoxelMap;
 
@@ -621,9 +623,10 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
 }
 
 // The frame's keys and mouse into the controls (the pointer, the view, the held keys, the presses), and the window
-// asked to lock and hide the cursor while the game has it. Main/PreUpdate after the input and window sets: the steps
-// of this frame run after it.
-K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::ButtonInput<I::MouseButton>> mouse,
+// asked to lock and hide the cursor while the game has it. Main/PreUpdate after the input and window sets and the UI's
+// kFocusSet: the steps of this frame run after it, and this frame's UI actions are known.
+K::SystemResult ReadControls(K::MessageReader<Ui::UiAction> actions, K::Res<I::ButtonInput<I::KeyCode>> keys,
+                             K::Res<I::ButtonInput<I::MouseButton>> mouse,
                              K::Res<I::AccumulatedMouseMotion> motion, K::Res<I::CursorPosition> cursor,
                              K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<GamePageState> page,
                              K::Res<WT::RealTime> real,
@@ -652,7 +655,11 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     // The pause's resume takes the pointer as a click would, unless the click that pressed it already took it (then a
     // second click would be a shot).
     const bool resume = std::exchange(c.resume, false) && !c.controls.Captured();
-    frame.click = !loading && (mouse->JustPressed(I::MouseButton::Left) || resume);
+    // A press the UI took (a button of the pause pressed: its action came this frame) is the UI's, not the game's: the
+    // UI over the game blocks the game below it, as Bevy's picking gives a press on a UI node that blocks lower ones to
+    // that node alone (bevy_picking hover.rs build_hover_map, lib.rs Pickable::should_block_lower).
+    const bool uiTook = !actions.Read().empty();
+    frame.click = !loading && ((mouse->JustPressed(I::MouseButton::Left) && !uiTook) || resume);
     frame.jump = keys->JustPressed(I::KeyCode::Space);
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
@@ -2863,7 +2870,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     K::Mount readMount;
     readMount.schedule = std::string(O::DefaultSchedules::frame);
     readMount.stage = std::string(O::DefaultSchedules::preUpdate);
-    readMount.after = {std::string(I::kInputSet), std::string(W::kWindowSet)};
+    readMount.after = {std::string(I::kInputSet), std::string(W::kWindowSet), std::string(WorldUi::kFocusSet)};
     read.mounts.push_back(std::move(readMount));
     r.AddSystem<&ReadControls>(std::move(read));
     K::SystemOptions interpolate;

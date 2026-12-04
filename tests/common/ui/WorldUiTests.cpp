@@ -69,6 +69,9 @@ struct Pending {
 };
 Pending pending;
 std::vector<Ui::UiAction> actions;
+// The actions a System of the input stage ordered after kFocusSet read, each with the frame it read them in.
+std::vector<std::pair<int, std::string>> focusActions;
+int frame = 0;
 std::vector<R::RenderCommands> drawn;
 std::vector<R::TextureOp> asks;
 int clock = 0;
@@ -105,6 +108,11 @@ K::SystemResult RecordActions(K::MessageReader<Ui::UiAction> read) {
     return {};
 }
 
+K::SystemResult RecordFocusActions(K::MessageReader<Ui::UiAction> read) {
+    for (const Ui::UiAction* a : read.Read()) focusActions.emplace_back(frame, a->action);
+    return {};
+}
+
 K::SystemResult RecordDrawn(K::Res<R::RenderCommands> commands, K::Res<R::RenderTextures> textures) {
     drawn.push_back(*commands);
     asks.insert(asks.end(), textures->Pending().begin(), textures->Pending().end());
@@ -131,6 +139,12 @@ void Release(const float x, const float y) {
 }
 
 // ---- The Product.
+
+// A System of the input stage ordered after kFocusSet only, reading UiAction.
+class FocusReaderModule final : public O::Module {
+public:
+    void Build(O::WorldSetup& setup) override;
+};
 
 O::RegisterRow Row(std::string name, bool library, std::vector<std::string> depends = {}) {
     O::RegisterRow row;
@@ -159,6 +173,9 @@ O::RegisteredUnits Units() {
     Add<In::InputModule>(units, "input");
     Add<W::WindowModule>(units, "window");
     Add<GYO::Engine::WindowCamera::WindowCameraModule>(units, "window_camera", {"window", "camera"});
+    // Built before world_ui: its System is registered first, so only the set orders it after UpdateUi (a conflicting
+    // pair with no order is run in registration order).
+    Add<FocusReaderModule>(units, "test_focus_reader");
     Add<WU::WorldUiModule>(units, "world_ui", {"ui", "input", "window", "camera", "world_asset"});
     Add<GYO::Engine::WorldRender::WorldRenderModule>(units, "world_render", {"render"});
     Add<RW::RenderWorldModule>(units, "render_world", {"render"});
@@ -167,20 +184,29 @@ O::RegisteredUnits Units() {
     return units;
 }
 
-K::SystemOptions In_(std::string name, std::string_view stage, std::vector<std::string> before = {}) {
+K::SystemOptions In_(std::string name, std::string_view stage, std::vector<std::string> before = {},
+                     std::vector<std::string> after = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
     m.schedule = "Main";
     m.stage = std::string(stage);
     m.before = std::move(before);
+    m.after = std::move(after);
     o.mounts.push_back(std::move(m));
     return o;
+}
+
+void FocusReaderModule::Build(O::WorldSetup& setup) {
+    setup.Registrar().AddSystem<&RecordFocusActions>(
+        In_("TestRecordFocusActions", O::DefaultSchedules::preUpdate, {}, {std::string(WU::kFocusSet)}));
 }
 
 std::unique_ptr<O::Product> Make(const bool withRender = true, const GYO::Engine::WorldAsset::AssetOptions* assets = nullptr) {
     pending = {};
     actions.clear();
+    focusActions.clear();
+    frame = 0;
     drawn.clear();
     asks.clear();
     O::ProductDescription d;
@@ -190,7 +216,7 @@ std::unique_ptr<O::Product> Make(const bool withRender = true, const GYO::Engine
     game.name = "Game";
     // world_render: camera_render extracts the cameras' clear settings from the source (else R-E4).
     // window_camera: the window's size reaches the camera as a backend's WindowResized would bring it (ui.lobby).
-    game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "world_ui", "world_render"};
+    game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "test_focus_reader", "world_ui", "world_render"};
     game.build = [](O::WorldSetup& s) {
         s.Registrar().AddSystem<&WriteInput>(In_("TestWriteInput", O::DefaultSchedules::preUpdate, {std::string(In::kInputSet)}));
         s.Registrar().AddSystem<&WriteWindow>(In_("TestWriteWindow", O::DefaultSchedules::preUpdate, {std::string(W::kWindowSet)}));
@@ -214,6 +240,7 @@ K::World& GameOf(O::Product& p) { return p.World("Game").GetWorld(); }
 
 void Frames(O::Product& p, int count = 1) {
     for (int i = 0; i < count; ++i) {
+        ++frame;
         auto ran = p.RunFrame();
         REQUIRE_MESSAGE(static_cast<bool>(ran), (ran ? std::string() : ran.error().message + "\n" + ran.error().detail));
     }
@@ -304,6 +331,20 @@ TEST_CASE("ui_world: Tab moves the focus, Enter presses the focused button as a 
     Key(In::KeyCode::Enter);
     Frames(*p);
     CHECK_MESSAGE(LastAction()->action == "one", "[ui-world-shift-tab]");
+}
+
+TEST_CASE("ui_world: a System of the input stage after kFocusSet reads the frame's actions in the frame they are sent") {
+    auto p = Make(false);
+    K::World& game = GameOf(*p);
+    WindowOf(game, 200, 200, 2.0F);
+    CameraAt(game, 1);
+    Menu(game, 2);
+    Frames(*p);
+    Click(75.0F, 10.0F);
+    Frames(*p, 2);
+    REQUIRE_MESSAGE(focusActions.size() == 1, "[ui-world-focus-set] actions read: " << focusActions.size());
+    CHECK_MESSAGE(focusActions[0].first == 2, "[ui-world-focus-set] the click of frame 2 read in frame " << focusActions[0].first);
+    CHECK(focusActions[0].second == "two");
 }
 
 TEST_CASE("ui_world: a click in logical pixels hits the button under it in the viewport's physical pixels") {
