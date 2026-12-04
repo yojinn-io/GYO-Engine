@@ -1,6 +1,6 @@
 # 事前宣告：過場動畫（即時渲染）的機制——`timeline` 與 `world_timeline`（`v8-arch-gyo2-cutscene`）
 
-任務卡（過場）2026-12-02（GYO2 重建主會話開；使用者原話「先把能排的機制層排上去，這些都是要做了。」，主會話列機制缺口時漏了過場，使用者補「機制還有一個你沒說，就是過場。」）。修訂 3（2026-12-04）：記下使用者對「素材晚到」的決定——「用Cod的解法，動畫是等加載完成之後才能跳過。」前提（同日更正，HANDOFF `v8-arch-gyo2-cutscene-premise-next-level`；使用者被問「載完＝下一個關卡載完？」時「那不然呢？我加載了個啥？」）：過場自己的素材在開始播之前就已經載好；背景在載的是過場之後要進的關卡，過場用來蓋住這段載入；「載完才能跳過」的「載完」＝下一個關卡載完。改第 6.2 節、第 6.9 節的「跳過」各一句。已定的兩點：Engine 只回答「到齊了沒」（`AssetView::Ready`），何時顯示跳過、何時呼叫 `Skip()` 由產品決定，播放器不改（原話「照建議」，HANDOFF `v8-arch-gyo2-cutscene-7a-engine-answers`；沒選的是「播放器拒絕 Skip」）；另開一批 `v8-arch-gyo2-asset-loader-deps` 讓 `TimelineLoader` 宣告片段的引用，用來在開始播之前確認過場自己的素材到齊，不放進本線，那一批合併之前產品自己列（原話「照建議」，HANDOFF `v8-arch-gyo2-cutscene-7b-loader-deps`；沒選的是「不做」與「只加列舉的純函式」）。細節在 [cutscene-merge-approval.zh-Hant.md](cutscene-merge-approval.zh-Hant.md) 第 7 節第 7 件。修訂 3 稍早的文字把「載完」寫成「過場用到的素材載完」，不成立，已改。修訂 3 不改程式。修訂 2（2026-12-02）：照使用者定的其餘六題改寫（「#416 其他照建議、」，HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`、主會話 `1dc10f00`）——Q2 A、Q3 A、Q4 B、Q5 A、Q8 A、Q9 C；九題都有答案，整份宣告的動工前核准仍等使用者本人在主會話說。修訂 1（2026-12-02）：照使用者定的 Q1 A、Q6 A、Q7 A 改寫（HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`），第一個用例改成安全屋出發的過場、產品批改名 `product-deploy-shot`；Q2–Q5、Q8、Q9 未動。題目的答案不等於動工前核准。修訂 0：初稿。這一階段只寫事前宣告，交使用者核准；**核准前不寫實作程式**。作者 Opus 5.5／high。
+任務卡（過場）2026-12-02（GYO2 重建主會話開；使用者原話「先把能排的機制層排上去，這些都是要做了。」，主會話列機制缺口時漏了過場，使用者補「機制還有一個你沒說，就是過場。」）。修訂 3（2026-12-04）：記下使用者對「素材晚到」的決定——「用Cod的解法，動畫是等加載完成之後才能跳過。」前提（同日更正，HANDOFF `v8-arch-gyo2-cutscene-premise-next-level`；使用者被問「載完＝下一個關卡載完？」時「那不然呢？我加載了個啥？」）：過場自己的素材在開始播之前就已經載好；背景在載的是過場之後要進的關卡，過場用來蓋住這段載入；「載完才能跳過」的「載完」＝下一個關卡載完。同日再更正（HANDOFF `v8-arch-gyo2-cutscene-assets-follow-scene`；使用者：「「過場自己的素材已經到齊」這個是上一個場景的過場需要載入的呀。這是個循環。」）：過場素材屬於它所在的場景（關卡），跟著那個場景載入；產品等下一個場景的 `Ready`，其中包含那個場景的過場素材；沒有另外的「開播前確認」。改第 6.2 節、第 6.9 節的「跳過」各一句。已定的兩點：Engine 只回答「到齊了沒」（`AssetView::Ready`），何時顯示跳過、何時呼叫 `Skip()` 由產品決定，播放器不改（原話「照建議」，HANDOFF `v8-arch-gyo2-cutscene-7a-engine-answers`；沒選的是「播放器拒絕 Skip」）；另開一批 `v8-arch-gyo2-asset-loader-deps` 讓 `TimelineLoader` 宣告片段的引用，讓場景的 `Ready` 群組自己帶上過場素材（「場景 → 過場的 timeline」那一層引用併進同一批），不放進本線，那一批合併之前產品自己列（原話「照建議」，HANDOFF `v8-arch-gyo2-cutscene-7b-loader-deps`；沒選的是「不做」與「只加列舉的純函式」）。細節在 [cutscene-merge-approval.zh-Hant.md](cutscene-merge-approval.zh-Hant.md) 第 7 節第 7 件。修訂 3 稍早的文字把「載完」寫成「過場用到的素材載完」，不成立，已改。修訂 3 不改程式。修訂 2（2026-12-02）：照使用者定的其餘六題改寫（「#416 其他照建議、」，HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`、主會話 `1dc10f00`）——Q2 A、Q3 A、Q4 B、Q5 A、Q8 A、Q9 C；九題都有答案，整份宣告的動工前核准仍等使用者本人在主會話說。修訂 1（2026-12-02）：照使用者定的 Q1 A、Q6 A、Q7 A 改寫（HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`），第一個用例改成安全屋出發的過場、產品批改名 `product-deploy-shot`；Q2–Q5、Q8、Q9 未動。題目的答案不等於動工前核准。修訂 0：初稿。這一階段只寫事前宣告，交使用者核准；**核准前不寫實作程式**。作者 Opus 5.5／high。
 
 **讀過的程式**：`gyo2` `d522b479`（本卡的分支點）。研究 [cutscene-research.zh-Hant.md](cutscene-research.zh-Hant.md)（#373，以 `gyo2` 3d4da660 為準）引用的 GYO 行號，本份重新對到 `d522b479`；Bevy（`6a911653f`）與 Godot（`94fc09c`）和研究當時是同一個 commit，研究裡的 Bevy、Godot 行號本卡抽查過（`bevy_animation/src/lib.rs:105-111`、`:713`、`:724`、`:1316-1335`，`godot/scene/resources/animation.h:223-229`），仍然對。
 
@@ -192,7 +192,7 @@ tools/（之後，Q5）：timeline 編輯器，只認 gyo.timeline 與 timeline 
 
 ### 6.2 輸入（`input`）
 
-Engine 沒有 action map（`engine/modules/input/include/engine/input/Input.hpp` 只有鍵、滑鼠、文字）。鎖輸入＝遊戲把自己的操作 System 掛 `ResourceEquals` 或 `InState` 的 run condition；跳過＝遊戲讀按鍵、呼叫 `Skip`。**過場之後要進的關卡載完之後才能跳過**（修訂 3，使用者 2026-12-04）：顯不顯示「按鍵跳過」、接不接受按鍵、什麼時候呼叫 `Skip` 由遊戲決定；Engine 只回答「到齊了沒」（`AssetView::Ready`，遊戲把下一個關卡的 Handle 放進群組），播放器不擋 `Skip`。過場自己的素材在開始播之前就載好：另一批 `v8-arch-gyo2-asset-loader-deps` 讓 `TimelineLoader` 宣告片段的引用之後，問 timeline 的 Handle 就能確認；那一批合併之前，遊戲自己走一遍片段、照種類 `Load`、握住 Handle 再問。細節在合併核准頁第 7 節第 7 件。timeline 不加「鎖輸入」旗標（Unreal 能內建是因為 PlayerController 有移動輸入的概念）。
+Engine 沒有 action map（`engine/modules/input/include/engine/input/Input.hpp` 只有鍵、滑鼠、文字）。鎖輸入＝遊戲把自己的操作 System 掛 `ResourceEquals` 或 `InState` 的 run condition；跳過＝遊戲讀按鍵、呼叫 `Skip`。**過場之後要進的關卡載完之後才能跳過**（修訂 3，使用者 2026-12-04）：顯不顯示「按鍵跳過」、接不接受按鍵、什麼時候呼叫 `Skip` 由遊戲決定；Engine 只回答「到齊了沒」（`AssetView::Ready`，遊戲把下一個關卡的 Handle 放進群組），播放器不擋 `Skip`。過場素材跟著它所在的場景載入，開始播的時候已經載好；下一個場景的「載完」包含那個場景的過場素材，沒有另外的開播前確認。另一批 `v8-arch-gyo2-asset-loader-deps` 補上「場景 → 過場的 timeline → 片段的素材」的引用宣告之後，問下一個場景的 Handle 就涵蓋；那一批合併之前，遊戲自己把過場的 timeline 與片段指的 asset 照種類 `Load`、放進場景的群組一起問。細節在合併核准頁第 7 節第 7 件。timeline 不加「鎖輸入」旗標（Unreal 能內建是因為 PlayerController 有移動輸入的概念）。
 
 ### 6.3 音訊（`audio`）
 
@@ -233,7 +233,7 @@ timeline 機制不依賴渲染批；unlit 下也能完整驗收。寫渲染參�
 - **觸發與後續都是門的**：「所有在玩的人都開了門」由 S1 判（多人在 Match、單人在 `Solo` 槽）；後續照 #414 修訂 5——第一期照 `after_last: leave` 回大廳（單人回單人房），第二期（E2）換到下一段。過場只插在兩者之間、播完才接後續；**過場不定義後續**（主會話判）。
 - **過場**：全員開門後播一段（相機拉遠、門打開）。門打開＝門的實體的 `Transform` 曲線軌（內建種類），或門的 model 片段（片段軌，遊戲擺）；產品批照 S1 放的門選。
 - **多人時「播完才接後續」由誰等**：後續是 Match 的動作（第一期回大廳、第二期換 World），Client 各自播（Q3 A 的路）。產品批的做法是 Match 照 timeline 的長度延後後續、Client 收到開始的 tick 後 `Seek` 到對的位置；長度從同一份 `gyo.timeline` 讀（`timeline` 是不連 World 的函式庫，TL-1，Match 也能讀）。這是遊戲的程式，不改 Engine。
-- **跳過**：過場之後要進的關卡載完之後才能跳過（修訂 3）；在那之前不顯示、不接受跳過。過場自己的素材在開始播之前就載好。多人時後續由 Match 決定時間，本機跳過只能提早看到最後一格、不能提早換段；單人可以真的提早接後續。這一點由產品批動工前列出、照 S1 的「全員開門」計數一起定（第 9.1 節第 6 條）。
+- **跳過**：過場之後要進的關卡載完之後才能跳過（修訂 3）；在那之前不顯示、不接受跳過。過場素材跟著它所在的場景載入，開始播的時候已經載好；下一個關卡的「載完」包含它的過場素材。多人時後續由 Match 決定時間，本機跳過只能提早看到最後一格、不能提早換段；單人可以真的提早接後續。這一點由產品批動工前列出、照 S1 的「全員開門」計數一起定（第 9.1 節第 6 條）。
 - **鎖輸入**：過場中玩家的操作 System 掛 run condition（第 6.2 節）；門已開、段要結束，不必還原。
 - **依賴**：S1 合併（`deploy` 組與「全員開門」）；第二期的換段（E2）不是前置——過場只接「後續」這個點，第一期和第二期接法相同。
 
@@ -415,5 +415,5 @@ v8-arch-gyo2-cutscene
 
 - 本宣告修訂 0～2 都沒有送別的 Agent 檢查（宣告段；設計審查在各批實作之後）。主會話要先送檢查的話，照 navigator 用 Opus／high、只給本檔與研究檔。
 - 已定（`-cutscene-q1-q6-q7`）：Q1 A、Q6 A、Q7 A（修訂 1）；Q2 A、Q3 A、Q4 B、Q5 A、Q8 A、Q9 C（修訂 2）。**整份宣告的動工前核准等使用者本人在主會話說**，範圍含：第 7.1 節卡片自判的九條、第 6.9 節的產品做法、第 9 節的拆批與估時。
-- 修訂 3（2026-12-04）記的是使用者已定的方向與前提（過場自己的素材在開始播之前載好；下一個關卡載完之後才能跳過）。層次（7a）已定：Engine 只回答、產品決定。宣告引用（7b）已定：另開 `v8-arch-gyo2-asset-loader-deps`，合併前產品自己列。7c 因前提不成立而撤回。前提更正後跟著要確認的四點列在合併核准頁第 7 節第 7 件，交主會話。修訂 3 沒有送別的 Agent 檢查。
+- 修訂 3（2026-12-04）記的是使用者已定的方向與前提（過場素材跟著它所在的場景載入；下一個關卡載完之後才能跳過，「載完」包含那個關卡的過場素材）。層次（7a）已定：Engine 只回答、產品決定。宣告引用（7b）已定：另開 `v8-arch-gyo2-asset-loader-deps`，合併前產品自己列。7c 因前提不成立而撤回。前提更正後跟著要確認的四點列在合併核准頁第 7 節第 7 件：第 1 點主會話已判；第 2 點（開播前誰保證）撤回，它和 7a 是同一件事；第 3、4 點交主會話。修訂 3 沒有送別的 Agent 檢查。
 - 核准後的順序：`audio-offset` 與 `timeline-core` 可同時開始 → `timeline-contract` → `world-timeline` →（Q4 B）`model-node-track` → 等 S1 合併後 `product-deploy-shot`。

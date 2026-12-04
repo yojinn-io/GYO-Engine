@@ -301,86 +301,101 @@
 2. 第 3 節的最終文字。
 3. 第 6 節超過上限的理由（新突變 59 條；重建前是 52 條）。
 4. **DM-2**：要不要在 model 加一個公開函式（例：`Model::NodeModelSpace(nodes, pose, node)`，均勻縮放時精確），讓 IK 的 `FrameOf` 與 `timeline_model` 都呼叫它。A：加（動 model 的公開介面，宣告第 8 節列在「不碰」；要另開一批或在本 PR 補）／B：照現狀（同一套知識在 model 與 timeline_model 各一份，結果一致）。卡片推薦 A，另開一批：本 PR 不再擴大範圍。
-5. **S2**（純淨審查）：片段的 asset 引用要不要讓 loader 經 `context.Reference` 宣告。A：另開一批，在 asset 那一側加「型別名的引用」或在 `TimelineLoader` 加「種類 → asset 型別」的登記（動 asset 的契約）／B：照現狀（播放時由讀片段的一方以 id 載入，`timeline_model` 已這樣做）。卡片推薦 A，另開一批；格式不受影響。A 的作用是讓產品在開始播之前能用一個查詢確認「過場自己的素材到齊了沒」（第 7 件 (二)），不是讓播放器等，也不是為了 Skip。**已定 A**（2026-12-04，同第 7 件 7b）：另開一批 `v8-arch-gyo2-asset-loader-deps`。
+5. **S2**（純淨審查）：片段的 asset 引用要不要讓 loader 經 `context.Reference` 宣告。A：另開一批，在 asset 那一側加「型別名的引用」或在 `TimelineLoader` 加「種類 → asset 型別」的登記（動 asset 的契約）／B：照現狀（播放時由讀片段的一方以 id 載入，`timeline_model` 已這樣做）。卡片推薦 A，另開一批；格式不受影響。A 的作用是讓場景的 `Ready` 群組自己帶上過場素材（過場素材隨它所在的場景載入，產品等下一個場景的 `Ready`；第 7 件 (二)），不是讓播放器等。**已定 A**（2026-12-04，同第 7 件 7b）：另開一批 `v8-arch-gyo2-asset-loader-deps`。
 6. **S5**（純淨審查）：內建 6 個種類要不要從 `world_timeline` 拆到膠水 Module（`timeline_transform`、`timeline_camera`，同 `timeline_model`），讓 `world_timeline` 不依賴 transform、camera。A：拆（推翻宣告第 5.1 節）／B：照宣告。卡片推薦 B：transform 與 camera 是每個 3D 產品都帶的 Module（`default=yes`），過場最常寫的就是它們；`timeline_model` 拆出去是因為 model 是 `library_only`、不是每個產品都有。
-7. **素材晚到：過場自己的素材在開始播之前載好，Skip 等下一個關卡載完**（2026-12-04 使用者定；**7a 已定 B、7b 已定 A、7c 撤回**。同日前提更正後整件改寫。這一件只改文件，程式沒動）。
+7. **素材晚到：過場素材隨它所在的場景載入，Skip 等下一個場景載完**（2026-12-04 使用者定；**7a 已定 B、7b 已定 A、7c 撤回、「開播前誰保證」撤回**。同日前提更正兩次，照第二次的前提改寫。這一件只改文件，程式沒動）。
 
    **使用者的話與前提**
    - 決定：「用Cod的解法，動畫是等加載完成之後才能跳過。」和先前三個候選的關係（主會話判）：(1) 開播前素材到齊就是前提本身、(2) 的宣告就是 7b、(3) 不需要。
    - 前提更正（HANDOFF `v8-arch-gyo2-cutscene-premise-next-level`）：對 7c 的前提「？？？？你先看看你的前提」；被問「載完＝下一個關卡載完？」時「那不然呢？我加載了個啥？」
-   - 更正後的前提（CoD 的做法）：
-     1. 過場自己的素材在開始播之前就已經載好。
-     2. 背景在載的是過場之後要進的關卡，過場用來蓋住這段載入。
-     3. 「載完才能跳過」的「載完」＝下一個關卡載完。
-   - 本件前幾版（`3552e3004`、`32d0b213d`、`5c623a72c`）把「載完」讀成「過場自己用到的素材載完」，並寫「過場邊載邊播自己的素材」。**不成立**，這一版改掉。主會話先前記的 `-cutscene-late-asset-cod` 也以新的一列為準。
+   - 前提再更正（HANDOFF `v8-arch-gyo2-cutscene-assets-follow-scene`）：對「開始播之前誰保證過場自己的素材到齊」這一問，「「過場自己的素材已經到齊」這個是上一個場景的過場需要載入的呀。這是個循環。」；看完各家對照後「可以，轉給主會話」。
+   - 現在的前提（CoD 的做法；「場景」就是先前寫的「關卡」）：
+     1. 過場素材屬於它所在的場景，跟著那個場景一起載入（遞迴：場景 → 過場的 timeline → 片段指的 asset）。所以開始播的時候它已經載好。
+     2. 背景在載的是過場之後要進的場景，過場用來蓋住這段載入。
+     3. 「載完才能跳過」的「載完」＝下一個場景載完，其中包含下一個場景裡要播的過場的素材。
+     4. 起點（遊戲啟動後的第一段）由啟動的載入畫面處理，也就是產品第一次等 `Ready`；不需要新機制。
+   - 例：大廳按出發 → 播出發過場 A（A 的素材在大廳時已經載好），背景載戰場；「戰場載完」＝戰場＋戰場結束時要播的撤離過場 B 的素材；撤離時播 B，背景載大廳……
+   - 本件前幾版（`3552e3004`、`32d0b213d`、`5c623a72c`）把「載完」讀成「過場自己用到的素材載完」，並寫「過場邊載邊播自己的素材」。**不成立**，已改掉。主會話先前記的 `-cutscene-late-asset-cod` 也以新的一列為準。
+   - 之後兩版（`5d4d45b49`、`d53b87210`）把「開始播」寫成另一件事——產品在把 timeline 交給播放器之前另外確認一次——並把「誰保證」列成待確認。這一問**撤回**（下面「跟著要確認的」第 2 點），這一版改掉。
 
-   **照這個前提，是兩件分開的事**
+   **照這個前提，是一件事：產品等下一個場景的 `Ready`**
 
    | | 要到齊的是什麼 | 什麼時候問 | 誰決定 |
    |---|---|---|---|
-   | 開始播 | 過場自己的素材：timeline，和它的片段指的 asset | 把 timeline 交給播放器之前 | 產品 |
-   | Skip | 過場之後要進的關卡 | 顯示「按鍵跳過」、呼叫 `Skip()` 之前 | 產品 |
+   | Skip（也就是換場景） | 下一個場景的 `Ready` 群組：場景自己的素材，加上那個場景裡要播的過場的素材（timeline，和它的片段指的 asset） | 顯示「按鍵跳過」、呼叫 `Skip()` 之前 | 產品 |
+   | 開始播 | 不另外問。過場素材在它所在的場景的群組裡；那個群組在上一段過場期間（起點是啟動的載入畫面）已經等到 `complete` | — | — |
 
-   兩件用的是同一個查詢 `AssetView::Ready(handles).complete`（`AssetView.hpp:69-87`、`:163-165`），差別只在群組裡放哪些 Handle。
+   查詢是 `AssetView::Ready(handles).complete`（`AssetView.hpp:69-87`、`:163-165`）。「開始播之前誰保證」和 7a 是同一件事：沒有第二個查詢點，播放器也不確認。
 
    **現況（程式是 `dd457a879` 的內容）**
    - `Skip()` 沒有條件：它只記下 `jump`（`TimelinePlayer.hpp:116`），`AdvanceTimelines` 下一次執行就跳（`WorldTimelineModule.cpp:161-165`）。照 7a 不改。
-   - 播放器不等片段的素材：timeline 自己 `Loaded` 就開始播（`WorldTimelineModule.cpp:322`；`AssetView::Get` 只看 asset 自己，`AssetView.cpp:61-67`）。所以「開始播之前素材已經載好」要有人在交給播放器之前確認。
-   - 「過場自己的素材到齊了沒」現在不能用一個查詢回答。timeline 的 loader 不宣告片段指的 asset（`TimelineLoader.hpp:5-7`）；`timeline_model` 是播到那個片段才第一次要求 model（`TimelineModelModule.cpp:35-41`、`:89`）。現在要確認，產品得自己走一遍片段、一個個要求。
-   - loader 宣告的引用由 store 自動要求並握住（`AssetStore.cpp:1022-1056`）。只差 timeline 沒有宣告，這是 7b 那一批要補的。
+   - 播放器不等片段的素材：timeline 自己 `Loaded` 就開始播（`WorldTimelineModule.cpp:322`；`AssetView::Get` 只看 asset 自己，`AssetView.cpp:61-67`）。照前提不用它等：過場素材在所在場景的群組裡，產品等那個群組的時候已經確認過。
+   - 場景的 `Ready` 群組現在不會自己帶上過場素材，缺兩層引用：
+     - 過場 → 片段的素材：timeline 的 loader 不宣告片段指的 asset（`TimelineLoader.hpp:5-7`）；`timeline_model` 是播到那個片段才第一次要求 model（`TimelineModelModule.cpp:35-41`、`:89`）。
+     - 場景 → 過場的 timeline：`engine/modules` 裡會宣告引用的 loader 只有四個（UI 文件 `UiDocumentLoader.cpp:20`、`:51`；material `MaterialLoader.cpp:71`、`:107`；voxel map `VoxelMapLoaders.cpp:39`；FBX `FbxLoader.cpp:101`），沒有一個指向 timeline。
+     - 所以現在要到齊，產品得自己把過場的 timeline 和片段指的 asset 一個個要求、放進群組。
+   - loader 宣告的引用由 store 自動要求並握住（`AssetStore.cpp:1022-1056`）。差的是上面兩層的宣告，都由 7b 那一批補。
 
    **(一) 7a「不能 Skip」放哪一層——已定 B**
 
    - **決定**（2026-12-04，使用者回答 side chat，原話「照建議」；HANDOFF `v8-arch-gyo2-cutscene-7a-engine-answers`）：Engine 只回答「到齊了沒」（`AssetView::Ready`），什麼時候顯示跳過、什麼時候呼叫 `Skip()` 由產品決定；播放器不改。比過、沒選的是 A（播放器拒絕 Skip）。
-   - **理由（前提更正後改寫，決定不變）**：產品要等的是下一個關卡的 Handle。播放器不認得下一個關卡，沒辦法替產品判斷；產品把那些 Handle 放進同一個 `Ready` 群組就好。
+   - **理由（前提更正後改寫，決定不變）**：產品要等的是下一個場景的 `Ready` 群組，群組本來就含那個場景的過場素材。播放器不認得下一個場景，沒辦法替產品判斷。「開始播之前誰保證」也是這同一件事，沒有另一個要播放器或產品回答的問題。
    - 仍然成立的旁證：
      - 三家的跳轉都沒有條件，「到齊了沒」都由載入層回答。
-       - **Bevy**（主）：`set_seek_time`、`seek_to`（`bevy_animation/src/lib.rs:713-728`）；`AssetServer::is_loaded_with_dependencies`（`bevy_asset/src/server/mod.rs:1163`）、`recursive_dependency_load_state`（`:1140`）、`AssetEvent::LoadedWithDependencies`（`bevy_asset/src/event.rs:60`）；要不要等是用的人的程式在判（`examples/animation/animated_mesh_control.rs:104`、`examples/large_scenes/zero_day/src/main.rs:408`）。
+       - **Bevy**（主）：`set_seek_time`、`seek_to`（`bevy_animation/src/lib.rs:713-728`）；`AssetServer::is_loaded_with_dependencies`（`bevy_asset/src/server/mod.rs:1163`；本身、依賴、遞迴依賴三個都 `Loaded` 才算，`:1160-1171`）、`recursive_dependency_load_state`（`:1140`）、`AssetEvent::LoadedWithDependencies`（`bevy_asset/src/event.rs:60`）；要不要等是用的人的程式在判（`examples/animation/animated_mesh_control.rs:104`、`examples/large_scenes/zero_day/src/main.rs:408`）。
        - **Godot**：`AnimationPlayer::seek` 不看資源的狀態（`scene/animation/animation_player.cpp:674-714`）；`ResourceLoader::load_threaded_get_status`（`core/io/resource_loader.cpp:887`，狀態在 `core/io/resource_loader.h:122-125`）。
        - **Unity**：**本機無源碼**。公開鏡像 `Unity-Technologies/UnityCsReference`（2026-12-04 的 master）裡 `PlayableDirector.time` 是沒有條件的 setter（`Modules/Director/ScriptBindings/PlayableDirector.bindings.cs:131`）；native 那一側看不到。
        - CoD 沒有源碼可對；依據是使用者說的做法。
      - UI 在按鍵之前就要知道顯不顯示提示，所以查詢無論如何都要有。
      - 播放器拒絕 Skip 多出來的只有防誤用的守衛（AGENTS §3）。
-   - **作廢的敘述**（照舊前提寫的）：A 的做法寫成「timeline 的依賴還沒 Complete 就不跳」、「`Seek` 與手做的 timeline 蓋不全」、A 的膠水量（5 個測試、4 條突變）、「載完算到哪裡是卡片的推測」。更正後不是推測：要等的就是下一個關卡。
+   - **作廢的敘述**（照舊前提寫的）：A 的做法寫成「timeline 的依賴還沒 Complete 就不跳」、「`Seek` 與手做的 timeline 蓋不全」、A 的膠水量（5 個測試、4 條突變）、「載完算到哪裡是卡片的推測」。更正後不是推測：要等的就是下一個場景。
 
    **(二) 7b loader 宣告引用——已定 A，理由改寫**
 
    - **決定**（2026-12-04，使用者回答 side chat，原話「照建議」；HANDOFF `v8-arch-gyo2-cutscene-7b-loader-deps`）：另開一批 `v8-arch-gyo2-asset-loader-deps`（代號主會話定，已列進批次表〈機制層總覽〉，還沒開卡），讓 `TimelineLoader` 宣告片段的引用；不放進 #416，#416 本身 0 行程式。**那一批合併之前，產品自己列。** 比過、沒選的是 B（不做，一直由產品自己列）與 C（`timeline` 只加一個列出片段素材的純函式）。
-   - **理由（前提更正後改寫，決定不變）**：loader 宣告引用，是為了**在開始播之前確認過場自己的素材到齊**，不是為了 Skip。
-     - 宣告之後，store 自動要求並握住片段指的 asset；`Ready({timeline 的 Handle}).complete` 就是「過場自己的素材到齊了」。產品這時才把 timeline 交給播放器（或才解除暫停）。
-     - 宣告本身不會讓播放器等：`AssetView::Get` 只看 asset 自己是不是 `Loaded`（`AssetView.cpp:61-67`），播放器用的就是它（`WorldTimelineModule.cpp:322`）。等是產品問 `Ready` 之後做的。先前 (2) 那一列寫「timeline 要等依賴都載完才算好」不準確，以這裡為準。
-     - 三家都由載入層宣告引用（side chat 轉述）：Bevy（`LoadContext::load`，`bevy_asset/src/loader.rs:735`、`:672`）、Godot（`[ext_resource]`）、Unity（序列化的引用）。卡片對過 Bevy 那兩行：`:735` 是 `LoadContext::load`；`:672` 是同檔取帶 label 的 Handle 時記進 `dependencies` 的那一行，`load` 自己經 `load_builder` 記依賴的那一段卡片沒有追。
-   - **作廢的理由**：「為了回答 Skip 的到齊了沒」「要有人在 Skip 之前把整份 timeline 指的 asset 要求一遍」。Skip 等的是下一個關卡，和 timeline 的引用無關。
+   - **理由（前提再更正後改寫，決定不變）**：**過場素材隨它所在的場景載入，產品等下一個場景的 `Ready`**。loader 宣告引用，是讓那個群組自己帶上過場素材，產品不用另外列。
+     - 要兩層引用都宣告，群組才會遞迴到片段的素材：「場景 → 過場的 timeline」與「過場的 timeline → 片段指的 asset」。7b 原本只有後一層；前一層併進同一批 `v8-arch-gyo2-asset-loader-deps`（主會話定，批次表已改；關卡格式由那一批與產品批定）。
+     - 宣告之後，store 自動要求並握住；`Ready({下一個場景的 Handle}).complete` 就包含「那個場景的過場素材到齊了」。
+     - 宣告不會讓播放器等，也不需要它等：`AssetView::Get` 只看 asset 自己是不是 `Loaded`（`AssetView.cpp:61-67`），播放器用的就是它（`WorldTimelineModule.cpp:322`）。先前 (2) 那一列寫「timeline 要等依賴都載完才算好」不準確，以這裡為準。
+     - 各家都由載入層宣告引用、跟著場景載入（side chat 本地核對，主會話轉述）：Bevy `is_loaded_with_dependencies` 要本身與遞迴依賴都 `Loaded`（`bevy_asset/src/server/mod.rs:1160-1171`）；Godot 場景檔的 `[ext_resource]` 隨場景解析載入（`scene/resources/resource_format_text.cpp:128-150`）；Unity 是序列化的引用。卡片對過 Bevy 與 Godot 這兩處，行號與內容對得上。
+     - 主會話轉述的另一句是「四家都沒有讓播放器確認素材」。卡片照實補一點：Bevy 的播放器在 clip 自己還沒載到時不推進（`bevy_animation/src/lib.rs:1071-1076`），它看的只是 clip 這一個 asset，不看依賴；Unity 與 CoD 這一句卡片沒有源碼可對。
+     - 先前引的 Bevy `LoadContext::load`（`bevy_asset/src/loader.rs:735`、`:672`）：`:735` 是 `LoadContext::load`；`:672` 是同檔取帶 label 的 Handle 時記進 `dependencies` 的那一行，`load` 自己經 `load_builder` 記依賴的那一段卡片沒有追。
+   - **作廢的理由**：
+     - 第一版的「為了回答這一段過場 Skip 的到齊了沒」「要有人在 Skip 之前把整份 timeline 指的 asset 要求一遍」：Skip 等的是下一個場景，不是正在播的這一段過場的素材。
+     - 上一版的「為了在開始播之前用 `Ready({timeline 的 Handle})` 另外確認一次」「產品這時才把 timeline 交給播放器（或才解除暫停）」：沒有這個另外的確認點。
    - `timeline_model` 不用改：開始播的時候 model 已經被握住（那一批之後是依賴的邊，之前是產品自己的 Handle），是同一個 life，它第一次要求的那一幀就讀得到（`AssetView.cpp:38-45`）。這一點是照程式讀的，沒跑過，列在那一批的測試裡。
-   - 那一批合併之前「產品自己列」的內容：走一遍 timeline 的片段、照種類 `Load`、握住 Handle、問 `Ready`，`complete` 之後才交給播放器。約 20～30 行，產品要知道「種類 → asset 型別」（`model.node` → `Model::ModelData`）。作者手做的 timeline（`shared_ptr`）不經 loader，一直走這條路。
+   - 那一批合併之前「產品自己列」的內容：載一個場景時，把那個場景要播的過場的 timeline 也 `Load`，走一遍它的片段、照種類 `Load`，這些 Handle 都放進場景的 `Ready` 群組一起等（片段要等 timeline 自己 `Loaded` 才讀得到，所以分兩步進群組）。約 20～30 行（先前的估計，沒有重估），產品要知道「種類 → asset 型別」（`model.node` → `Model::ModelData`）。作者手做的 timeline（`shared_ptr`）不經 loader，一直走這條路。
 
    **(三) 晚到的不對稱（timeline 有 `Replace`、片段的 model 沒有補寫）——不用處理；7c 撤回**
 
-   - 照前提，過場自己的素材在開始播之前就到齊。播的期間、Skip 的那一幀、自然播完，都不會遇到 `Waiting`。寫入端不補，`Release` 的定義不變（第 2 節第 15 條）。
+   - 照前提，過場素材跟著它所在的場景載入，開始播的時候已經到齊。播的期間、Skip 的那一幀、自然播完，都不會遇到 `Waiting`。寫入端不補，`Release` 的定義不變（第 2 節第 15 條）。
    - **7c 撤回**（使用者：「？？？？你先看看你的前提」）。7c 問的是「自然播完時素材還沒到怎麼辦」，它的前提是「過場邊載邊播自己的素材」；前提不成立，這個情況不會發生。先前在這裡寫的兩種補法（到齊後 `Seek` 到終點一次、那個播放器用 `afterEnd = Hold`）跟著拿掉。
-   - 照實留一句：沒有先確認就開始播，行為是現在程式的樣子——那條軌是 `Waiting`，在播或持有的播放器等它載完的下一幀就寫，已經放手的不補（`[tm-release-no-retry]`）。Engine 告知，不補。
+   - 照實留一句：產品沒有把過場素材放進場景的群組就開始播，行為是現在程式的樣子——那條軌是 `Waiting`，在播或持有的播放器等它載完的下一幀就寫，已經放手的不補（`[tm-release-no-retry]`）。Engine 告知，不補。
 
    **(四) 改動範圍、測試、突變的估計**
 
    | | #416（本 PR） | `v8-arch-gyo2-asset-loader-deps`（另開，還沒開卡；下面是卡片的估計，那一批的宣告為準） |
    |---|---|---|
-   | 程式 | 0 行 | asset：`LoadContext` 加一個「用型別名宣告引用」的入口（`RecordId` 已經收型別名字串，`LoadContext.cpp:12-16`；現在公開的 `Reference<U>` 要 C++ 型別，`LoadContext.hpp:89-94`）。timeline：`TimelineLoader` 照「種類 → asset 型別名」的表宣告片段的引用；loader 可以帶狀態（`AssetStore.hpp:251`），表由產品在登記 loader 時給，格式 `gyo.timeline` 不變。world_timeline、timeline_model 不改 |
-   | 文件 | 核准後：`timeline.zh-Hant.md` 第 4 節加一段「過場與素材」——開始播之前確認自己的素材、Skip 等下一個關卡，兩件都由產品問 `Ready`。宣告已在修訂 3 | asset 宣告 5.17 補一句、`timeline.zh-Hant.md` 第 3 節、`TimelineLoader.hpp` 的說明 |
-   | 測試 | 不變。`[tm-release-no-retry]` 留著 | 約 8 案：用型別名宣告的引用被記下；catalog 的型別不同＝`TypeMismatch`；表裡沒有的種類不宣告；timeline `Loaded` 而 model 未到時 `complete` 為假；model 到了 `complete` 為真；`complete` 之後才交給播放器的 timeline，第一次寫的那一幀就沒有 `Waiting`，Skip 到終點時 `Release` 的播放器寫到終點姿勢；引用的 id 不在 catalog 時 `failures` 告知；沒有 loader 的型別算 skipped |
+   | 程式 | 0 行 | asset：`LoadContext` 加一個「用型別名宣告引用」的入口（`RecordId` 已經收型別名字串，`LoadContext.cpp:12-16`；現在公開的 `Reference<U>` 要 C++ 型別，`LoadContext.hpp:89-94`）。timeline：`TimelineLoader` 照「種類 → asset 型別名」的表宣告片段的引用；loader 可以帶狀態（`AssetStore.hpp:251`），表由產品在登記 loader 時給，格式 `gyo.timeline` 不變。world_timeline、timeline_model 不改。**另加「場景 → 過場的 timeline」那一層的宣告**（主會話併進這一批；關卡格式由這一批與產品批定，卡片沒有估） |
+   | 文件 | 核准後：`timeline.zh-Hant.md` 第 4 節加一段「過場與素材」——過場素材隨它所在的場景載入；產品等下一個場景的 `Ready` 群組（含那個場景的過場素材），到齊後才顯示跳過。宣告已在修訂 3 | asset 宣告 5.17 補一句、`timeline.zh-Hant.md` 第 3 節、`TimelineLoader.hpp` 的說明 |
+   | 測試 | 不變。`[tm-release-no-retry]` 留著 | 約 8 案：用型別名宣告的引用被記下；catalog 的型別不同＝`TypeMismatch`；表裡沒有的種類不宣告；timeline `Loaded` 而 model 未到時 `complete` 為假；model 到了 `complete` 為真；群組 `complete` 之後才開始播的 timeline，第一次寫的那一幀就沒有 `Waiting`，Skip 到終點時 `Release` 的播放器寫到終點姿勢；引用的 id 不在 catalog 時 `failures` 告知；沒有 loader 的型別算 skipped |
    | 突變 | 不變（59 條） | 估 6～8 條，照 D184 只跑相關的 |
-   | Skip 等下一個關卡 | Engine 沒有要加的：`Ready` 的群組查詢是 asset 既有的；本線不加測試 | — |
+   | Skip 等下一個場景 | Engine 沒有要加的：`Ready` 的群組查詢是 asset 既有的；本線不加測試 | — |
    | 沒定的 | — | loader 怎麼知道型別有兩個形：登記表（格式不變，卡片目前傾向）或檔案裡把型別寫在 asset id 旁邊（Godot 的 `[ext_resource type=…]`，`scene/resources/resource_format_text.cpp:128-172`；要動格式）。由那一批的宣告定 |
 
-   和前一版相比，這張表改了三處：測試那一格拿掉「過場照播」、把「`complete` 之後 Skip」改成「`complete` 之後才交給播放器」；文件那一格的段落名與內容；新增「Skip 等下一個關卡」一列。案數與突變的估計沒有變。
+   這張表的案數與突變估計是併入「場景 → 過場的 timeline」那一層之前做的，沒有重估；那一層的範圍、測試、突變由那一批的宣告定。
 
-   **要使用者決定的**：本件沒有待決定的。7a 已定 B、7b 已定 A、7c 撤回。
+   **要使用者決定的**：本件沒有待決定的。7a 已定 B、7b 已定 A、7c 撤回、「開播前誰保證」撤回。
 
    **前提更正後跟著要確認的（卡片不自己定，交主會話）**
 
    1. **「(1)(2)(3) 都沒採」這句紀錄**——主會話已判（2026-12-04）：更正後，(1) 開播前素材到齊就是前提本身、(2) 的宣告就是 7b、(3) 不需要。HANDOFF 的舊列不改寫，以 `v8-arch-gyo2-cutscene-premise-next-level` 為準。下面「先前的候選」的表保留原樣當紀錄。
-   2. **誰保證「開始播之前自己的素材已經載好」**。這一版照 7a、7b 的分工寫成「產品問 `Ready` 之後才交給播放器」。另一個形是播放器在依賴 Complete 之前不前進（Bevy 對 clip 的形，`bevy_animation/src/lib.rs:1071-1076`；先前 7c 的 B）。7c 是因為情況不會發生而撤回，沒有在這兩個形之間選。
-   3. **產品批 `product-deploy-shot`**（宣告第 6.9 節）：第一個用例裡「下一個關卡」指什麼（第一期回大廳、第二期換 World；多人時後續的時間由 Match 決定）。宣告那一句這一版只改了「載完」的意思，做法留給產品批動工前定。
-   4. **批次表〈機制層總覽〉對 `v8-arch-gyo2-asset-loader-deps` 的說明**若寫的是「為了 Skip」，要改成「開始播之前確認過場自己的素材」。那個檔由主會話維護，卡片沒有改。
+   2. **誰保證「開始播之前自己的素材已經載好」**——**撤回**（2026-12-04，HANDOFF `v8-arch-gyo2-cutscene-assets-follow-scene`）。使用者：「「過場自己的素材已經到齊」這個是上一個場景的過場需要載入的呀。這是個循環。」；看完各家對照後「可以，轉給主會話」。
+      - 先前列的兩個形都不選：A 產品問 `Ready` 之後才交給播放器；B 播放器在依賴 Complete 之前不前進（Bevy 對 clip 的形，`bevy_animation/src/lib.rs:1071-1076`）。
+      - 前提：過場素材屬於它所在的場景，在上一段過場期間跟著那個場景遞迴載入。所以這一問和 7a 是同一件事——產品等下一個場景的 `Ready` 群組，群組本來就含那個場景的過場素材。起點由啟動的載入畫面處理（產品第一次等 `Ready`），不需要新機制。
+      - 缺口：7b 只有「過場 → 片段的素材」那一層；「場景 → 過場的 timeline」那一層併進同一批 `v8-arch-gyo2-asset-loader-deps`（主會話定，批次表已改）。
+   3. **產品批 `product-deploy-shot`**（宣告第 6.9 節）：第一個用例裡「下一個關卡」指什麼（第一期回大廳、第二期換 World；多人時後續的時間由 Match 決定）。宣告那一句這一版只改了「載完」的意思，做法留給產品批動工前定。——主會話已判（2026-12-04）：留給產品批的宣告定（等 S1），本卡不處理。
+   4. **批次表〈機制層總覽〉對 `v8-arch-gyo2-asset-loader-deps` 的說明**——主會話已改（`gyo2` `cf6b40731`）：兩層（過場 → 片段的素材；場景／關卡 → 過場的 timeline），讓下一個場景的 `Ready` 群組遞迴含它的過場素材。卡片先前在這裡建議的寫法「開始播之前確認過場自己的素材」照的是上一次的前提，作廢。那個檔由主會話維護，卡片沒有改。
 
    **先前的候選（2026-12-04 稍早的提案；留作紀錄，其中的前提已被上面更正）**
 
