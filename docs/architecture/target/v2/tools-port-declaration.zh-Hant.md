@@ -16,7 +16,7 @@
 
 | 批 | 狀態 | 備註 |
 |---|---|---|
-| 宣告 | 寫完，交主會話給使用者核准 | Q1＝A、Q2＝A、Q3＝A 已定（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`）；Q4、敵對式檢查待定（第 11 節） |
+| 宣告 | 寫完，交主會話給使用者核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；是否先做敵對式檢查待定；等動工前核准 |
 | T0～T5 | 未開始（等動工前核准） | — |
 
 ---
@@ -47,7 +47,7 @@
 | P8 | `config/tools.csv`：登記了 release 工具時才要求每個平台都有；`voxel_map_editor` 已登記、進 CI | 使用者 11-26（`-decisions-2026-11-26-night` (3)，#354 已合併） | 批次表第 269 行那一題**已定**，不再問；Q3 |
 | P9 | 地圖編輯器的操作與互動照 Goxel（GPL-3.0，只讀設計不抄碼） | 使用者（記憶 `goxel-reference`） | T2 |
 | P10 | 檔案對話框是「Engine 的（平台差異）」、工具回來時在工具那一批加 | SDL 宣告第 3.1 節「檔案對話框」列（修訂後 N-4；卡片判、主會話收） | Q2 |
-| P11 | catalog 的格式歸 asset（`GYO::Asset` 的 `Catalog.hpp`）；登記政策歸工具 | asset 宣告第 15 節第 5 項、第 5.3 節 | T1、T3（Q4） |
+| P11 | catalog 的格式歸 asset（`GYO::Asset` 的 `Catalog.hpp`）；登記政策歸工具 | asset 宣告第 15 節第 5 項、第 5.3 節 | T1、T3（Q4＝A） |
 | P12 | 大地圖線不等這條（地圖來源 (d1)＋(c)＋(d2) 已定；Goxel 畫、`import-gox` 進來已能用） | 使用者 11-25（`-big-map-source`） | Q1 的取捨 |
 
 ---
@@ -139,7 +139,7 @@
 | 功能 | master 出處 | 搬法 |
 |---|---|---|
 | CLI `info <wav>` | `M:tools/audio_editor/src/Main.cpp:26-37` | 照搬 |
-| CLI `convert <wav> --id --path`（轉 48 kHz PCM16、依 id 種子抖動、登記 `"sound"`） | `M:src/SoundExport.cpp`、`Conversion.cpp` | 轉換照搬；登記改寫成 `GYO::Asset` 的 catalog（Q4）；`--asset-catalog <file>` 改成從內容根讀 `content.json`（`ReadContent`）；`--id` 要過新的字元集 `[a-z0-9._-]` |
+| CLI `convert <wav> --id --path`（轉 48 kHz PCM16、依 id 種子抖動、登記 `"sound"`） | `M:src/SoundExport.cpp`、`Conversion.cpp` | 轉換照搬；登記改寫成 `GYO::Asset` 的 catalog（Q4＝A：只插入那一行）；`--asset-catalog <file>` 改成從內容根讀 `content.json`（`ReadContent`）；`--id` 要過新的字元集 `[a-z0-9._-]` |
 | WAV 讀（PCM 8／16／24／32、float32、單／雙聲道、任意取樣率） | `M:src/WavFile.cpp` | 照搬（工具自己的讀法；輸出交 `audio` 的 `WavLoader` 讀回當對齊測試） |
 | GUI：波形、左右鍵定頭尾、增益、空白鍵播放／停、預覽音量 | `M:src/AudioEditorWindow.cpp`、`Edit.cpp`、`Waveform.cpp` | 編輯邏輯照搬；視窗改寫到 `world_imgui` |
 | 預覽播放 | `M:src/PreviewPlayer.cpp`（`ClipBank`＋`SdlAudioOutput`） | 改寫：`audio` 的 `Clip`／`PlayRequest`＋`sdl_audio` Plugin |
@@ -181,7 +181,7 @@ gyo2 已有的 CLI（`build-map`、`verify-map`、`inspect`、`inspect-map`、`c
 | 事件編輯（新增、在播放頭加、刪、復原、關閉） | `:723-900`；`EventDocument`、`EventHistory` | 照搬 |
 | 事件聲音（新、存、另存、刪） | `:439-550`；`EventSoundFiles.cpp` | 照搬邏輯；試聽走 `sdl_audio` |
 | `gyo.anim_events`（v2）、`gyo.event_sounds` 的讀寫 | master 在 Engine（`M:engine/model/…/AnimationEvents.hpp:18-41`）與 framework | **改寫**：gyo2 這兩個格式的讀者是遊戲（`games/object_fps_pvp/src/client/ClientWorld.cpp:2607`、`:2680`）。照 P6，**工具自己持有寫法＋對齊測試**（拿遊戲出貨的檔當 fixture，寫出再讀回要一致），不搬進 Engine（卡片判，L-5） |
-| 新事件檔、新事件聲音檔登記進 catalog（type `text`） | `M:src/EventFiles.cpp:83-126` | 改寫（Q4）。批次表第 236 行寫「model_viewer 讀」不準：它也寫 catalog |
+| 新事件檔、新事件聲音檔登記進 catalog（type `text`） | `M:src/EventFiles.cpp:83-126` | 改寫（Q4＝A：只插入那一行）。批次表第 236 行寫「model_viewer 讀」不準：它也寫 catalog |
 | `measure-preview` | `PreviewMeasure.cpp` | 不帶（量測工具，要時再帶） |
 
 ### 5.4 ui_editor（T4）
@@ -214,7 +214,7 @@ v8-arch-gyo2-tools-port
 | 批 | 代號 | 上段／下段 | 依賴 | 估時 | 純粹 Code Review |
 |---|---|---|---|---|---|
 | T0 | `v8-arch-gyo2-tools-imgui` | **上段**：新的 Plugin 列、`window` 的公開介面（Q2＝A） | — | 14～20 h | Fable／high |
-| T1 | `v8-arch-gyo2-tools-audio` | **上段**：寫 catalog（資料形式，Q4） | T0（CLI 部分不依賴 T0，可先做） | 8～12 h | Fable／high |
+| T1 | `v8-arch-gyo2-tools-audio` | **上段**：寫 catalog（資料形式，Q4＝A） | T0（CLI 部分不依賴 T0，可先做） | 8～12 h | Fable／high |
 | T2 | `v8-arch-gyo2-tools-map` | 下段（格式不變；只搬編輯核心與 GUI） | T0 | 18～26 h | Fable／high |
 | T3 | `v8-arch-gyo2-tools-model` | **上段**：寫 `gyo.anim_events`／`gyo.event_sounds`、catalog | T0 | 14～20 h | Fable／high |
 | T4 | `v8-arch-gyo2-tools-ui` | **上段**：編輯模型可能動 `json` Module | T0；先寫子批宣告交使用者 | 22～30 h | Fable／high |
@@ -247,7 +247,7 @@ v8-arch-gyo2-tools-port
 
 - **照搬的部分**：master 的測試一起搬（audio 19、model 33、ui 約 21、map 的 `Editing`／`Tools` 測試），**判定不改**；只改呼叫的 API 名。這是「行為不變」的證據。
 - **改寫的部分**各一組判定：
-  - T1：輸出的 `.wav` 由 `audio` 的 `WavLoader` 讀得回（48 kHz、PCM16、聲道數）；catalog 登記後由 `ParseCatalog`／`ValidateCatalog` 讀得回、其他行不變（Q4＝B 時）；同 id 不同 type、同 path 不同 id 拒絕（登記政策歸工具）。突變：`tools-audio-rate-kept`、`tools-audio-catalog-reformat`、`tools-audio-dup-id-accepted`。
+  - T1：輸出的 `.wav` 由 `audio` 的 `WavLoader` 讀得回（48 kHz、PCM16、聲道數）；catalog 登記後由 `ParseCatalog`／`ValidateCatalog` 讀得回、其他行的位元組不變（Q4＝A）；同 id 不同 type、同 path 不同 id 拒絕（登記政策歸工具）。突變：`tools-audio-rate-kept`、`tools-audio-catalog-reformat`、`tools-audio-dup-id-accepted`。
   - T2：一次筆刷只重烘碰到的 chunk；存檔後 `voxel_map` Module 驗證通過、`verify-map` 通過；Goxel 鍵位表（`T`／`R`／`G`／`B`…）由一張表決定、測試讀表。突變：`tools-map-rebake-all`、`tools-map-undo-stroke-split`、`tools-map-save-grid-only`。
   - T3：寫出的 `gyo.anim_events`／`gyo.event_sounds` 用遊戲出貨的檔當 fixture，讀→寫→讀一致（對齊測試）。突變：`tools-model-events-version`、`tools-model-time-rounded`。
   - T4：子批宣告時列。
@@ -334,7 +334,11 @@ v8-arch-gyo2-tools-port
 | B 只 ui_editor 照 master 設 release，其他給會建置的人用 | 同 master | 分擔的對象若不會建置，音效、地圖工具交不出去 |
 | C 都不打包，先只給會建置的人 | 最少 | 和 P2 衝突，除非分擔的人都在開發環境 |
 
-### Q4　會寫 catalog 的工具（audio_editor、model_viewer）怎麼寫？
+### Q4　會寫 catalog 的工具（audio_editor、model_viewer）怎麼寫？——**已定：A**
+
+**決定**（2026-12-04）：使用者選 A（工具只插入那一行，照 master；寫完用 `ParseCatalog`／`ValidateCatalog` 讀回當對齊）。原話「照建議」（回答 side chat 問的 Q4）。比過的：B 改 asset 的 `WriteCatalog`，固定一行一個條目；C 工具不寫入，只印出條目讓人自己貼。理由（side chat 轉述）：不動 Engine、diff 只有一行；排版是工具的知識（P6），格式對錯由 asset 判；格式改了對齊測試會先紅。記錄在 gyo2 HANDOFF `v8-arch-gyo2-tools-port-q4-insert-line`（`dffe17130`）。這不是整份宣告的動工前核准。
+
+以下是當時交使用者的選項，原樣保留。
 
 gyo2 的 `WriteCatalog` 把整份重排成緊湊 JSON（`Catalog.cpp:385`）；repo 的 catalog 是一行一個條目（例 `assets/object_fps_pvp/asset_catalog.json`）。工具若直接用它寫，每次登記都會讓整份 catalog 的 diff 變成全改。master 是只插入那一條、其他位元組不動（`M:framework/bindings/json/…/CatalogText.hpp`）。
 
