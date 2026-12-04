@@ -516,7 +516,7 @@ TEST_CASE("J-32: the sync point's result depends only on the records, in spec F.
         CHECK(rig->world().Get<Tag>(9)->t == 200);
         const std::string summary = SummaryOf(rig->world()).Text();
         MESSAGE("J-32 golden summary: " << summary);
-        CHECK(summary == "4:31a810e4e8580d803e43834f7a66afc0d55c6ae795c5fecc8e1f6984686e4a9a");
+        CHECK(summary == "5:17953e8e0a2540a823791250f0e7310fdf919879cc0b8be207e565546c2fa9ac");
     }
     SUBCASE("despawn then spawn with the same id: the new entity lives, hooks see remove then add; inserts into a gone entity are dropped") {
         auto rig = MakeRig([](Registrar& r) {

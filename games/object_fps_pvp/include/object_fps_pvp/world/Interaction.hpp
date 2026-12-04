@@ -26,8 +26,9 @@
 namespace object_fps_pvp::world {
 
 // A target of the interaction: what kind it is is the other components on the entity.
-struct Interactable final {};
-void HashValue(K::Hasher&, const Interactable&);
+struct Interactable final {
+    static constexpr bool kInSummary = false;
+};
 
 // How far a player reaches this target (metres from the eye), when it is not the rules' (GameRules::interaction). Put at
 // both ends by what places the target (a door's scene data, the items on the ground); not decision data.

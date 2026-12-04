@@ -558,12 +558,12 @@ TEST_CASE("rollback strategy: R-2 with an author's relationship: items moved whi
 // ---- R-1: an interface implemented from scratch (no code of the official strategy) goes through the same socket.
 
 struct ScratchStore {
+    static constexpr bool kInSummary = false;
     std::map<std::uint64_t, std::vector<std::pair<K::EntityId, Health>>> health;
     std::map<std::uint64_t, std::vector<K::EntityId>> alive;
     std::map<std::uint64_t, Command> inputs;
     std::uint64_t decided = 0;
 };
-void HashValue(K::Hasher&, const ScratchStore&) {}
 
 class ScratchStrategy final : public R::RollbackStrategy {
 public:

@@ -204,26 +204,26 @@
   },
   {
    "id": "cm-hash-computed-nonempty",
-   "what": "ComputedCamera's hash writes valid: a derived value changes the summary",
+   "what": "ComputedCamera is in the summary and its hash writes valid: a derived value changes the summary",
    "guards": [
     "camera CM-3"
    ],
    "file": "engine/modules/camera/include/engine/camera/Camera.hpp",
-   "find": "inline void HashValue(Kernel::Hasher&, const ComputedCamera&) {}",
-   "replace": "inline void HashValue(Kernel::Hasher& h, const ComputedCamera& v) { Kernel::HashValue(h, v.valid); }",
+   "find": "struct ComputedCamera final {\n    // Not in the World summary: derived (CM-3, CM-7).\n    static constexpr bool kInSummary = false;\n",
+   "replace": "struct ComputedCamera final {\n    friend void HashValue(Kernel::Hasher& h, const ComputedCamera& v) { Kernel::HashValue(h, v.valid); }\n",
    "target": "gyo_camera_tests",
    "cases": "camera: the summary hashes*",
    "expect": "\\[cm\\-hash\\-computed\\-empty\\]"
   },
   {
    "id": "cm-hash-target-sizes-nonempty",
-   "what": "CameraTargetSizes' hash writes whether target 0 has a size: a machine's window size changes the summary",
+   "what": "CameraTargetSizes is in the summary and its hash writes whether target 0 has a size: a machine's window size changes the summary",
    "guards": [
     "camera CM-5"
    ],
    "file": "engine/modules/camera/include/engine/camera/Camera.hpp",
-   "find": "inline void HashValue(Kernel::Hasher&, const CameraTargetSizes&) {}",
-   "replace": "inline void HashValue(Kernel::Hasher& h, const CameraTargetSizes& v) { Kernel::HashValue(h, v.Find(CameraTarget{}) != nullptr); }",
+   "find": "    // agree on (as net's Peer and AssetView; CM-5).\n    static constexpr bool kInSummary = false;\n",
+   "replace": "    // agree on (as net's Peer and AssetView; CM-5).\n    friend void HashValue(Kernel::Hasher& h, const CameraTargetSizes& v) { Kernel::HashValue(h, v.Find(CameraTarget{}) != nullptr); }\n",
    "target": "gyo_camera_tests",
    "cases": "camera: the summary hashes*",
    "expect": "\\[cm\\-hash\\-target\\-sizes\\-empty\\]"

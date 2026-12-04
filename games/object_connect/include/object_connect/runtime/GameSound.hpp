@@ -49,6 +49,7 @@ struct GainRamp final {
 
 // What the sound System keeps (the original GameAudio's members).
 struct GameSound final {
+    static constexpr bool kInSummary = false;
     // Null: no mixer, the game is silent.
     GYO::Engine::Audio::Submitter* submitter = nullptr;
     bool musicStarted = false;
@@ -62,7 +63,6 @@ struct GameSound final {
     GainRamp duck;
 };
 
-inline void HashValue(GYO::Kernel::Hasher&, const GameSound&) {}
 
 // The product's configure: registers the game's loaders and the Engine loaders
 // its content needs, and makes the SoundPort when a mixer is there. A refusal

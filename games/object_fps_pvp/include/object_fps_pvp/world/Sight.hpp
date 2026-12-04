@@ -19,8 +19,9 @@ namespace object_fps_pvp::world {
 
 // A collider that is reached and seen but stops no body and no shot (an item on the ground): avian's Sensor, which its
 // queries see and its move_and_slide filters out. Put and taken off with the collider it marks.
-struct Sensor final {};
-void HashValue(K::Hasher&, const Sensor&);
+struct Sensor final {
+    static constexpr bool kInSummary = false;
+};
 
 // The colliders a body and a shot meet: every collider not under a parent (the map's walls, a scene's doors and
 // targets), save a Sensor.

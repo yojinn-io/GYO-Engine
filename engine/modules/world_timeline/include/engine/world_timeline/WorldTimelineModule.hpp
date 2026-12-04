@@ -80,6 +80,7 @@ struct AdvanceTimelinesSystem final {
 // all register theirs (RegisterTrackReader); a track of a kind nobody
 // registered, or of another shape than registered, is an issue.
 struct TimelineKinds final {
+    static constexpr bool kInSummary = false;
     std::vector<std::pair<std::string, Timeline::TrackShape>> kinds;
 
     [[nodiscard]] const Timeline::TrackShape* Find(const std::string_view name) const {
@@ -89,7 +90,6 @@ struct TimelineKinds final {
         return nullptr;
     }
 };
-inline void HashValue(Kernel::Hasher&, const TimelineKinds&) {}
 
 // A kind: what curves of one kind name write (Bevy's BlendableProperty,
 // bevy_animation animation_curves.rs:190-203, whose fields are written by the

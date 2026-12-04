@@ -154,10 +154,10 @@ void BuildSpawn(O::WorldSetup& s) { s.Registrar().AddSystem<&SpawnOnce>(At("Spaw
 
 // ---- Writing Transform (T-2, T-3).
 struct MoveTo {
+    static constexpr bool kInSummary = false;
     float x = 0.0F;
     bool on = false;
 };
-inline void HashValue(K::Hasher&, const MoveTo&) {}
 std::vector<std::string>& Log() {
     static std::vector<std::string> log;
     return log;
@@ -193,9 +193,9 @@ void BuildMove(O::WorldSetup& s) {
 
 // ---- ExclusiveWorld::Restore (T-5, T-6): a script of one action per frame.
 struct Script {
+    static constexpr bool kInSummary = false;
     int step = 0;
 };
-inline void HashValue(K::Hasher&, const Script&) {}
 struct Recorded {
     std::vector<K::EntityId> alive;
     std::vector<std::pair<K::EntityId, T::Transform>> poses;
@@ -567,9 +567,9 @@ K::SystemResult SpawnChildOnce(K::Spawn<K::Bundle<T::Transform, K::ChildOf>> spa
 
 // Moves entity MoveWhich::id when MoveTo is on (H-2).
 struct MoveWhich {
+    static constexpr bool kInSummary = false;
     K::EntityId id = 1;
 };
-inline void HashValue(K::Hasher&, const MoveWhich&) {}
 K::SystemResult MoveOne(K::Query<K::Write<T::Transform>> poses, K::ResMut<MoveTo> move, K::Res<MoveWhich> which) {
     if (!move->on) return {};
     move->on = false;
@@ -590,14 +590,15 @@ void BuildMoveRoot(O::WorldSetup& s) {
 }
 
 // An entity with no Transform (H-5).
-struct Marker {};
-inline void HashValue(K::Hasher&, const Marker&) {}
+struct Marker {
+    static constexpr bool kInSummary = false;
+};
 
 // Detaches entity 2 through a System's deferred record (H-4).
 struct Detach {
+    static constexpr bool kInSummary = false;
     bool on = false;
 };
-inline void HashValue(K::Hasher&, const Detach&) {}
 K::SystemResult DetachTwo(K::CommandsFor<K::Inserts<>, K::Removes<K::ChildOf>> commands, K::ResMut<Detach> detach) {
     if (!detach->on) return {};
     detach->on = false;

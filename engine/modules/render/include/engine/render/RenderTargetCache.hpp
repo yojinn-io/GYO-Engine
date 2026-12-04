@@ -24,6 +24,7 @@ inline constexpr std::uint32_t kCachedTargetFrames = 3;
 // render_world's Resource. Its targets are RenderTextures' render targets; no one else lets them go.
 class RenderTargetCache final {
 public:
+    static constexpr bool kInSummary = false;
     // A target of this description for the rest of this frame: one the cache holds that this frame has not taken yet,
     // else a new one (RenderTextures::CreateTarget, whose rules the description follows).
     TextureId Take(RenderTextures& textures, const RenderTargetDesc& desc);
@@ -44,6 +45,5 @@ private:
     std::vector<Entry> entries_;
 };
 
-inline void HashValue(Kernel::Hasher&, const RenderTargetCache&) {}
 
 } // namespace GYO::Engine::Render

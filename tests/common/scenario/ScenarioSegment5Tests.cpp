@@ -82,9 +82,9 @@ struct HitFlash {
 void HashValue(K::Hasher& h, const HitFlash& v) { HashValue(h, v.frames); }
 // The World's input script (the test's, indexed by tick) and the footstep count (a side effect).
 struct Script {
+    static constexpr bool kInSummary = false;
     std::array<Command, 16> steps{};
 };
-void HashValue(K::Hasher&, const Script&) {}
 struct Footsteps {
     int played = 0;
 };

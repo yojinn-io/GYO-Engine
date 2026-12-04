@@ -76,17 +76,17 @@ N::Codec<Note> NoteCodec() {
 
 // At a client: the Pings to write, once it has its Peer (or at once: written with no connection).
 struct Outgoing {
+    static constexpr bool kInSummary = false;
     std::vector<Ping> queue;
     std::vector<Note> notes;
     bool waitForPeer = true;
 };
-inline void HashValue(K::Hasher&, const Outgoing&) {}
 // At the server: what arrived.
 struct Received {
+    static constexpr bool kInSummary = false;
     std::vector<N::FromPeer<Ping>> list;
     std::vector<N::FromPeer<Note>> notes;
 };
-inline void HashValue(K::Hasher&, const Received&) {}
 
 K::SystemResult WritePings(K::Res<N::NetWorldLink> link, K::ResMut<Outgoing> out, K::MessageWriter<Ping> pings,
                            K::MessageWriter<Note> notes) {

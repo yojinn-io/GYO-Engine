@@ -59,13 +59,13 @@
   },
   {
    "id": "tf-hash-global-nonempty",
-   "what": "GlobalTransform's hash writes the matrix: a derived value changes the summary",
+   "what": "GlobalTransform is in the summary and its hash writes the matrix: a derived value changes the summary",
    "guards": [
     "transform TF-2"
    ],
    "file": "engine/modules/transform/include/engine/transform/Transform.hpp",
-   "find": "inline void HashValue(Kernel::Hasher&, const GlobalTransform&) {}",
-   "replace": "inline void HashValue(Kernel::Hasher& h, const GlobalTransform& v) { Kernel::HashValue(h, v.matrix.values); }",
+   "find": "    // Not in the World summary: a derived value, propagated once a frame, not state two runs must agree on (TF-2).\n    static constexpr bool kInSummary = false;\n",
+   "replace": "    friend void HashValue(Kernel::Hasher& h, const GlobalTransform& v) { Kernel::HashValue(h, v.matrix.values); }\n",
    "target": "gyo_transform_tests",
    "cases": "transform: the summary hashes*",
    "expect": "\\[tf\\-hash\\-global\\-empty\\]"

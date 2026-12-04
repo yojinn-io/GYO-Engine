@@ -34,6 +34,8 @@ inline constexpr std::size_t kMaxRefusalReasonBytes = 256;
 
 // Client -> Match: the entry's request (drawn once by the Client for this game; a resend keeps it) and its list.
 struct HandInCarried final {
+    // This and the messages below: not decision data, not in the World summary (nor is net's FromPeer<M> of them).
+    static constexpr bool kInSummary = false;
     std::uint64_t request = 0;
     std::vector<CarriedItem> items;
     friend bool operator==(const HandInCarried&, const HandInCarried&) = default;
@@ -49,6 +51,7 @@ struct RefusedEntry final {
 // Match -> the Client that handed in (peer). intact: the player this connection controls was made from the list of
 // this request; refused: the entries of that list it refused.
 struct CarriedReceived final {
+    static constexpr bool kInSummary = false;
     K::EntityId peer = 0;
     std::uint64_t request = 0;
     bool intact = false;
@@ -59,6 +62,7 @@ struct CarriedReceived final {
 // Match -> the settled player's Client (peer): the request it entered with, the entries the entry refused (as its
 // receipt said: a Client that missed the receipt takes them from here), and what the player carries out.
 struct CarriedOut final {
+    static constexpr bool kInSummary = false;
     K::EntityId peer = 0;
     std::uint64_t request = 0;
     std::vector<RefusedEntry> refused;
@@ -69,28 +73,24 @@ struct CarriedOut final {
 // The game of the user's player ends now (save-loadout decision G1): written by the game's or the map's rules (nobody
 // in the shipped game yet: the tests write it); SettleRounds settles it at the Match.
 struct EndRound final {
+    static constexpr bool kInSummary = false;
     std::uint64_t userId = 0;
 };
 
 // Client -> Match: the player leaves this match for good (the menu's leave; disconnect-keep-seat declaration 4.11). No
 // field: the connection's user is who leaves (net's FromPeer::userId), never a value the Client sends.
 struct LeaveMatch final {
+    static constexpr bool kInSummary = false;
     friend bool operator==(const LeaveMatch&, const LeaveMatch&) = default;
 };
 
 // Match -> the Client that left (peer): its leave is done (or was done before).
 struct LeftMatch final {
+    static constexpr bool kInSummary = false;
     K::EntityId peer = 0;
     friend bool operator==(const LeftMatch&, const LeftMatch&) = default;
 };
 
-// Messages, not decision data: nothing of them is hashed (net's FromPeer<M> asks M's HashValue).
-inline void HashValue(K::Hasher&, const HandInCarried&) {}
-inline void HashValue(K::Hasher&, const CarriedReceived&) {}
-inline void HashValue(K::Hasher&, const CarriedOut&) {}
-inline void HashValue(K::Hasher&, const EndRound&) {}
-inline void HashValue(K::Hasher&, const LeaveMatch&) {}
-inline void HashValue(K::Hasher&, const LeftMatch&) {}
 
 [[nodiscard]] GYO::Engine::Net::Codec<HandInCarried> HandInCarriedCodec();
 [[nodiscard]] GYO::Engine::Net::Codec<CarriedReceived> CarriedReceivedCodec();

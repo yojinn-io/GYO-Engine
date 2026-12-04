@@ -20,7 +20,6 @@ namespace Math = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
-void HashValue(K::Hasher&, const ShownGroundItem&) {}
 
 namespace {
 

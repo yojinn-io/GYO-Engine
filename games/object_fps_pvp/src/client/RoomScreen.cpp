@@ -35,6 +35,7 @@ constexpr std::int64_t kPollEvery = 750'000'000;
 constexpr std::string_view kRoomInvitation = "全員が準備したら、部屋主が開始します";
 
 struct RoomState final {
+    static constexpr bool kInSummary = false;
     std::uint64_t id = 0;
     std::optional<Room> room;
     // The readiness the player asked for, until the Gateway answered every ready call (a read of the room asked before
@@ -51,7 +52,6 @@ struct RoomState final {
     std::optional<std::string> said;
     std::string problem;
 };
-void HashValue(K::Hasher&, const RoomState&) {}
 
 bool ReadyOf(const RoomState& state, const std::uint64_t self) {
     if (state.asked) return *state.asked;

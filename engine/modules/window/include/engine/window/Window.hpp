@@ -10,8 +10,8 @@
 // Sizes: physicalSize is in pixels of the drawable area; logical pixels are physical pixels divided by scaleFactor
 // (Bevy's Window::resolution). Positions are logical pixels, origin at the top-left corner, y down.
 //
-// Hashing: none of these hash their content (the window's size and focus differ between machines; as camera's
-// CameraTargetSizes, CM-5). The kernel still counts the Messages of each type in World::Summary.
+// World summary: none of these is in it (kInSummary = false; the window's size and focus differ between machines; as
+// camera's CameraTargetSizes, CM-5).
 
 #include <cstdint>
 #include <optional>
@@ -82,6 +82,7 @@ enum class CursorIcon : std::uint8_t {
 // The drawable area's size or its scale changed (Bevy's WindowResized, bevy_window event.rs:39, and
 // WindowScaleFactorChanged in one).
 struct WindowResized final {
+    static constexpr bool kInSummary = false;
     Math::Vec2i physicalSize{};
     float scaleFactor = 1.0F;
     Time::TimePoint time{};
@@ -90,6 +91,7 @@ struct WindowResized final {
 // The window gained or lost the keyboard focus (Bevy's WindowFocused, event.rs:319). A backend writes input's
 // KeyboardFocusLost with a loss as well (input does not depend on window).
 struct WindowFocused final {
+    static constexpr bool kInSummary = false;
     bool focused = false;
     Time::TimePoint time{};
 };
@@ -97,6 +99,7 @@ struct WindowFocused final {
 // The window entered or left fullscreen, whoever asked (the game's SetWindowMode, or the player: macOS's green button).
 // The size it got comes as a WindowResized.
 struct WindowModeChanged final {
+    static constexpr bool kInSummary = false;
     WindowMode mode = WindowMode::Windowed;
     Time::TimePoint time{};
 };
@@ -115,6 +118,7 @@ enum class CloseSource : std::uint8_t {
 // window Module's UpdateWindowState sets WindowRequest::close when closeWhenRequested is on (Bevy's
 // close_when_requested); a game that wants to ask first turns it off and sets close itself.
 struct WindowCloseRequested final {
+    static constexpr bool kInSummary = false;
     CloseSource source = CloseSource::Window;
     Time::TimePoint time{};
 };
@@ -122,6 +126,7 @@ struct WindowCloseRequested final {
 // The system clipboard's text changed (by this program or another). truncated: the text was longer than the
 // backend's limit and is cut there (on a UTF-8 boundary).
 struct ClipboardChanged final {
+    static constexpr bool kInSummary = false;
     std::string text;
     bool truncated = false;
     Time::TimePoint time{};
@@ -132,6 +137,7 @@ struct ClipboardChanged final {
 // Puts the system cursor at a place of the window, in logical pixels (Bevy's Window::set_cursor_position). The
 // backend's writes after the warp report the cursor's new place as usual.
 struct WarpCursor final {
+    static constexpr bool kInSummary = false;
     Math::Vec2 position{};
 };
 
@@ -139,23 +145,27 @@ struct WarpCursor final {
 // WindowRequest: the player resizes too, and a standing request would fight the player every frame. In
 // BorderlessFullscreen it sets the size the window takes when it becomes Windowed (the fullscreen picture stays).
 struct ResizeWindow final {
+    static constexpr bool kInSummary = false;
     Math::Vec2i size{};
 };
 
 // Puts the window in a mode (Bevy's Window::mode set by the game). A Message for the reason ResizeWindow is one: the
 // player changes the mode too. Leaving fullscreen gives the window back its Windowed size.
 struct SetWindowMode final {
+    static constexpr bool kInSummary = false;
     WindowMode mode = WindowMode::Windowed;
 };
 
 // Puts text on the system clipboard (ImGui's copy).
 struct CopyToClipboard final {
+    static constexpr bool kInSummary = false;
     std::string text;
 };
 
 // ---- State (written only by the window Module's UpdateWindowState, WN-2).
 
 struct WindowState final {
+    static constexpr bool kInSummary = false;
     Math::Vec2i physicalSize{};
     float scaleFactor = 1.0F;
     bool focused = false;
@@ -171,6 +181,7 @@ struct WindowState final {
 
 // The last ClipboardChanged (a mirror, so a reader needs no backend call).
 struct Clipboard final {
+    static constexpr bool kInSummary = false;
     std::string text;
     bool truncated = false;
 };
@@ -179,6 +190,7 @@ struct Clipboard final {
 // backend applies a field only when it differs from what it applied last (Bevy's CachedWindow,
 // bevy_winit/src/system.rs:302).
 struct WindowRequest final {
+    static constexpr bool kInSummary = false;
     // nullopt: leave it as it is.
     std::optional<std::string> title;
     std::optional<bool> resizable;
@@ -191,18 +203,5 @@ struct WindowRequest final {
     bool closeWhenRequested = true;
 };
 
-// ---- Hashing: nothing (see the top of the file).
-inline void HashValue(Kernel::Hasher&, const WindowResized&) {}
-inline void HashValue(Kernel::Hasher&, const WindowFocused&) {}
-inline void HashValue(Kernel::Hasher&, const WindowModeChanged&) {}
-inline void HashValue(Kernel::Hasher&, const WindowCloseRequested&) {}
-inline void HashValue(Kernel::Hasher&, const ClipboardChanged&) {}
-inline void HashValue(Kernel::Hasher&, const WarpCursor&) {}
-inline void HashValue(Kernel::Hasher&, const ResizeWindow&) {}
-inline void HashValue(Kernel::Hasher&, const SetWindowMode&) {}
-inline void HashValue(Kernel::Hasher&, const CopyToClipboard&) {}
-inline void HashValue(Kernel::Hasher&, const WindowState&) {}
-inline void HashValue(Kernel::Hasher&, const Clipboard&) {}
-inline void HashValue(Kernel::Hasher&, const WindowRequest&) {}
 
 } // namespace GYO::Engine::Window

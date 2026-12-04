@@ -406,10 +406,15 @@ private:
         std::size_t size;
         std::size_t align;
         bool trivialRelocate;
+        // Whether World::Summary hashes the type's values (Hash.hpp, kInSummary).
+        bool inSummary;
 
         template <class T>
         static Shape Of() noexcept {
-            return Shape{sizeof(T), alignof(T), std::is_trivially_copyable_v<T>};
+            static_assert(!(ExcludedFromSummary<T> && Hashable<T>),
+                          "a type that declares kInSummary = false has no HashValue: the World summary and the "
+                          "authority digest hash through the same function (DI-KS 27)");
+            return Shape{sizeof(T), alignof(T), std::is_trivially_copyable_v<T>, !ExcludedFromSummary<T>};
         }
     };
 
@@ -464,6 +469,10 @@ struct SchedulerShuffleProbe {
 // One per World. Registered by the Registry before any owner (ResourceId 0).
 // hookRoundLimit is in no fingerprint; 0 is a GYO_ASSERT when a Run starts.
 struct KernelSettings {
+    // Not simulation data (LIM-6: in no digest): left out of World::Summary, so
+    // the summary does not depend on the verification switch.
+    static constexpr bool kInSummary = false;
+
     bool accessVerification = false;
     bool breakOnKernelError = false;
     std::uint32_t hookRoundLimit = 8;
@@ -523,6 +532,8 @@ struct ColumnInfo {
     std::size_t size;
     std::size_t align;
     bool trivialRelocate;
+    // Whether World::Summary hashes the column (false: the type declares kInSummary = false).
+    bool inSummary;
     std::string owner;
 };
 
@@ -531,6 +542,8 @@ struct ResourceInfo {
     std::size_t size;
     std::size_t align;
     bool threadBound;
+    // Whether World::Summary hashes the resource (false: the type declares kInSummary = false).
+    bool inSummary;
     std::string owner;
 };
 
@@ -566,6 +579,8 @@ struct MessageInfo {
     std::string name;
     std::string owner;
     std::uint32_t capacity = 1024;
+    // Whether World::Summary hashes the buffer (false: the type declares kInSummary = false).
+    bool inSummary = true;
     // Derived at every BuildPlans: every reader, by (registrationSeq, mount,
     // condition) order, then the observers in Registrar::Observer order (DI-KS 25).
     std::vector<MessageReaderInfo> readers;

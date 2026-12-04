@@ -67,9 +67,9 @@ void TakeWhenMade(const Render::ResolvedModel& resolved, const Model::ModelData&
 
 // Where the extract tells the program how many meshes wait (the Product's MeshRenderStatus; null: none).
 struct MeshRenderStatusLink final {
+    static constexpr bool kInSummary = false;
     MeshRenderStatus* status = nullptr;
 };
-void HashValue(Kernel::Hasher&, const MeshRenderStatusLink&) {}
 
 SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshes,
                              Kernel::Extract<Kernel::Read<Render::MeshMaterial3d>> meshMaterials,

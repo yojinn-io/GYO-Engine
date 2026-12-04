@@ -33,6 +33,7 @@ using MeshOp = std::variant<MeshCreate, MeshRelease>;
 // Cleanup stage). Ids are never given twice.
 class RenderMeshes final {
 public:
+    static constexpr bool kInSummary = false;
     // A new mesh. No vertices, no indices, or a count of indices that is not a multiple of 3, is a Programmer Error.
     MeshId Create(std::vector<Vertex3D> vertices, std::vector<std::uint32_t> indices);
     // Lets the mesh go; draws must not name it any more. An id that is not live is a Programmer Error.
@@ -49,6 +50,5 @@ private:
     std::vector<MeshOp> pending_;
 };
 
-inline void HashValue(Kernel::Hasher&, const RenderMeshes&) {}
 
 } // namespace GYO::Engine::Render

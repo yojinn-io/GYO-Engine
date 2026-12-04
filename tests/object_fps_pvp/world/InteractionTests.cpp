@@ -29,9 +29,9 @@ namespace T = GYO::Engine::Transform;
 
 // What the test's kind saw (the test's own bookkeeping).
 struct Taps final {
+    static constexpr bool kInSummary = false;
     std::vector<PW::Interacted> seen;
 };
-void HashValue(K::Hasher&, const Taps&) {}
 
 K::SystemResult CountTaps(K::MessageReader<PW::Interacted> interacted, K::ResMut<Taps> taps) {
     for (const PW::Interacted* one : interacted.Read()) taps->seen.push_back(*one);

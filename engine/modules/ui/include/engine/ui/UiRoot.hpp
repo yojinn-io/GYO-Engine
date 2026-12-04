@@ -35,6 +35,7 @@ using UiDocumentRef = std::variant<std::monostate, Asset::Handle<UiAsset>, std::
 
 // One document on screen (the author's).
 struct UiRoot final {
+    static constexpr bool kInSummary = false;
     UiDocumentRef document;
     // The canvas shown; changing it activates the new one (the focus goes to its default).
     std::string canvas;
@@ -52,6 +53,7 @@ struct UiRoot final {
 // The binding values a root's document reads (the author's). A root without one has none. A vector, not a map: a
 // component moves without throwing (the kernel's W-8), and MSVC's node containers allocate when they are moved.
 struct UiBindings final {
+    static constexpr bool kInSummary = false;
     // One entry per binding id.
     std::vector<std::pair<std::string, UiBindingValue>> values;
 
@@ -77,6 +79,7 @@ struct UiBindings final {
 
 // What world_ui derives for a root each frame (written only by world_ui).
 struct UiRootState final {
+    static constexpr bool kInSummary = false;
     // The runtime of the document shown; none until the document is loaded. Held by value, so a reader through
     // Extract<Read<UiRootState>> gets it const (UI-7).
     std::optional<UiRuntime> runtime;
@@ -109,17 +112,12 @@ struct UiRootState final {
 // An action of a root's document (a button pressed, a slider moved, a text field submitted, the canvas cancelled),
 // as a Message.
 struct UiAction final {
+    static constexpr bool kInSummary = false;
     Kernel::EntityId root{};
     std::string action;
     std::string element;
     UiActionPayload payload;
 };
 
-inline void HashValue(Kernel::Hasher&, const UiRoot&) {}
-inline void HashValue(Kernel::Hasher&, const UiBindings&) {}
-inline void HashValue(Kernel::Hasher&, const UiRootState&) {}
-inline void HashValue(Kernel::Hasher&, const UiAction&) {}
-inline void HashValue(Kernel::Hasher&, const UiInput&) {}
-inline void HashValue(Kernel::Hasher&, const UiText&) {}
 
 } // namespace GYO::Engine::Ui

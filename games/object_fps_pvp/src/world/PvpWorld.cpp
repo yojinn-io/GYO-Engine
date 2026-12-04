@@ -84,7 +84,6 @@ void HashValue(K::Hasher& h, const PlayerCombat& v) {
     HashValue(h, v.shots);
     HashValue(h, v.lastDryTick);
 }
-void HashValue(K::Hasher&, const Shootable&) {}
 void HashValue(K::Hasher& h, const ShotRecord& v) {
     HashValue(h, v.tick);
     HashValue(h, static_cast<std::uint8_t>(v.kind));
@@ -102,8 +101,6 @@ void HashValue(K::Hasher& h, const HitRecord& v) {
 void HashValue(K::Hasher& h, const PickupRecord& v) { HashValue(h, v.tick); }
 void HashValue(K::Hasher& h, const Owner& v) { HashValue(h, v.userId); }
 void HashValue(K::Hasher& h, const PlayerName& v) { HashValue(h, v.text); }
-void HashValue(K::Hasher&, const PlayerNames&) {}
-void HashValue(K::Hasher&, const PlayerMotion&) {}
 void HashValue(K::Hasher& h, const PlayerInput& v) {
     HashValue(h, v.forward);
     HashValue(h, v.right);
@@ -134,9 +131,6 @@ void HashValue(K::Hasher& h, const ActiveItem& v) {
 void HashValue(K::Hasher& h, const OnGround& v) {
     for (const float value : {v.position.x, v.position.y, v.position.z, v.yaw}) HashValue(h, value);
 }
-void HashValue(K::Hasher&, const GameRules&) {}
-void HashValue(K::Hasher&, const MatchInfo&) {}
-void HashValue(K::Hasher&, const LocalUser&) {}
 void HashValue(K::Hasher& h, const LocalSpawn& v) { HashValue(h, static_cast<std::uint64_t>(v.index)); }
 void HashValue(K::Hasher& h, const MatchStart& v) {
     for (const std::uint64_t user : v.expect) HashValue(h, user);
@@ -153,9 +147,6 @@ bool CountDeath(const PlayerCombat& combat, std::uint64_t& respawnSeen) noexcept
     respawnSeen = combat.respawnTick;
     return true;
 }
-void HashValue(K::Hasher&, const MatchSeats&) {}
-void HashValue(K::Hasher&, const SeatedPlayers&) {}
-void HashValue(K::Hasher&, const ContentMismatch&) {}
 
 namespace {
 
@@ -1559,6 +1550,7 @@ using WallsBuilt = Base::Result<P::BoxSet, P::Physics3dError>;
 // A World's map while it is read: LoadArena's state. Nothing of it is decision data (the World generates until it is
 // done; only the walls it ends with count, and they are in GameRules::wallsDigest).
 struct ArenaLoading final {
+    static constexpr bool kInSummary = false;
     // The map's asset id (ArenaContent::map).
     std::string map{};
     // The authority (the Match, a Local World): MatchInfo says its arena and walls.
@@ -1567,7 +1559,6 @@ struct ArenaLoading final {
     AS::Handle<VM::VoxelMapAsset> handle{};
     WorkerTask<WallsBuilt> walls{};
 };
-void HashValue(K::Hasher&, const ArenaLoading&) {}
 
 // Why a spawn of the arena is inside its walls, or nothing (whether bodies overlap is decided when they spawn).
 std::optional<std::string> SpawnInWall(const sim::ArenaContent& arena, const sim::BodySize& size, const P::BoxSet& walls) {

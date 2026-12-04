@@ -247,6 +247,7 @@ struct RelationshipComponent {
     std::size_t size;
     std::size_t align;
     bool trivialRelocate;
+    bool inSummary;
     MakeColumnFn make;
 };
 
@@ -265,7 +266,8 @@ void AddRelationship(RegistryData& data, std::uint32_t owner, const Relationship
         const auto id = static_cast<ComponentId>(data.components.size());
         data.types.push_back(TypeEntry{component.key, component.size, component.align, TypeRole::Component, id, owner});
         data.components.push_back(
-            ColumnInfo{name, component.size, component.align, component.trivialRelocate, data.OwnerName(owner)});
+            ColumnInfo{name, component.size, component.align, component.trivialRelocate, component.inSummary,
+                       data.OwnerName(owner)});
         data.columnMakers.push_back(component.make);
         return id;
     };
@@ -400,7 +402,7 @@ ComponentId Registrar::RegisterComponent(TypeKey key, Shape shape, ComponentOpti
         return existing != nullptr ? existing->id : 0;
     }
     data.components.push_back(ColumnInfo{std::move(options.name), shape.size, shape.align, shape.trivialRelocate,
-                                         data.OwnerName(owner_)});
+                                         shape.inSummary, data.OwnerName(owner_)});
     data.columnMakers.push_back(make);
     return id;
 }
@@ -410,14 +412,16 @@ void Registrar::RegisterRelationship(TypeKey source, Shape sourceShape, Detail::
                                      Detail::RelationshipOps ops) {
     GYO_ASSERT(data_->building);
     Detail::AddRelationship(*data_, owner_,
-                            {source, sourceShape.size, sourceShape.align, sourceShape.trivialRelocate, makeSource},
-                            {target, targetShape.size, targetShape.align, targetShape.trivialRelocate, makeTarget},
+                            {source, sourceShape.size, sourceShape.align, sourceShape.trivialRelocate,
+                             sourceShape.inSummary, makeSource},
+                            {target, targetShape.size, targetShape.align, targetShape.trivialRelocate,
+                             targetShape.inSummary, makeTarget},
                             kind, ops);
 }
 
 ComponentId TypeKeyCollisionProbe::RegisterComponent(Registrar& registrar, TypeKey key, std::size_t size,
                                                      std::size_t align, ComponentOptions options) {
-    return registrar.RegisterComponent(key, Registrar::Shape{size, align, true}, std::move(options), nullptr);
+    return registrar.RegisterComponent(key, Registrar::Shape{size, align, true, true}, std::move(options), nullptr);
 }
 
 ResourceId Registrar::RegisterResource(TypeKey key, Shape shape, ResourceOptions options, Detail::MakeResourceFn make) {
@@ -429,7 +433,7 @@ ResourceId Registrar::RegisterResource(TypeKey key, Shape shape, ResourceOptions
         return existing != nullptr ? existing->id : 0;
     }
     data.resources.push_back(ResourceInfo{std::move(options.name), shape.size, shape.align, options.threadBound,
-                                          data.OwnerName(owner_)});
+                                          shape.inSummary, data.OwnerName(owner_)});
     data.resourceMakers.push_back(make);
     return id;
 }
@@ -444,8 +448,10 @@ MessageTypeId Registrar::RegisterMessage(TypeKey key, Shape shape, MessageOption
     }
     // A buffer that keeps nothing would drop every record it is given: a Programmer Error.
     GYO_ASSERT(options.capacity >= 1);
-    data.messages.push_back(
-        MessageInfo{std::move(options.name), data.OwnerName(owner_), options.capacity, {}, {}});
+    data.messages.push_back(MessageInfo{.name = std::move(options.name),
+                                        .owner = data.OwnerName(owner_),
+                                        .capacity = options.capacity,
+                                        .inSummary = shape.inSummary});
     data.messageMakers.push_back(make);
     return id;
 }
@@ -711,7 +717,7 @@ void AddKernelRegistrations(RegistryData& data) {
     data.types.push_back(TypeEntry{KeyOf<KernelSettings>(), sizeof(KernelSettings), alignof(KernelSettings),
                                    TypeRole::Resource, data.kernelSettings, kKernelOwner});
     data.resources.push_back(ResourceInfo{"KernelSettings", sizeof(KernelSettings), alignof(KernelSettings),
-                                          false, kKernelOwnerName});
+                                          false, !ExcludedFromSummary<KernelSettings>, kKernelOwnerName});
     data.resourceMakers.push_back(&MakeResource<KernelSettings>);
     data.effects.push_back(EffectRecord{kDiagnosticsEffect, kKernelOwner});
     // The relationship pair (DI-KS 29; declaration v8-arch-gyo2-kernel-relationship 5.1):
@@ -719,9 +725,9 @@ void AddKernelRegistrations(RegistryData& data) {
     // (ComponentId 0 and 1, the first row of the relationship table, DI-KS 34).
     AddRelationship(data, kKernelOwner,
                     {KeyOf<ChildOf>(), sizeof(ChildOf), alignof(ChildOf), std::is_trivially_copyable_v<ChildOf>,
-                     &MakeColumn<ChildOf>},
+                     !ExcludedFromSummary<ChildOf>, &MakeColumn<ChildOf>},
                     {KeyOf<Children>(), sizeof(Children), alignof(Children), std::is_trivially_copyable_v<Children>,
-                     &MakeColumn<Children>},
+                     !ExcludedFromSummary<Children>, &MakeColumn<Children>},
                     ChildOf::kRelationship, RelationshipOpsOf<ChildOf>());
 }
 

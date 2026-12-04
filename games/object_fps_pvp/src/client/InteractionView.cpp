@@ -28,9 +28,6 @@ namespace WT = GYO::Engine::WorldTime;
 namespace PW = object_fps_pvp::world;
 namespace sim = object_fps_pvp::sim;
 
-void HashValue(K::Hasher&, const ClientDoors&) {}
-void HashValue(K::Hasher&, const InteractionPrompt&) {}
-void HashValue(K::Hasher&, const InteractionFocus&) {}
 
 namespace {
 

@@ -272,10 +272,13 @@ TEST_CASE("authority consistency: each item of the fingerprint's content is in i
         Base(s);
         A::AuthorityEntry(s).Message<Hit>("Hit", 64);
     });
-    // A marked type nobody writes with a typed parameter (the rollback's inbox): only the types section changes.
+    // A marked type nobody writes with a typed parameter, registered as ordinary data (as another Module registers the
+    // time Module's Tick): only the types section changes. (It was the rollback's inbox until
+    // v8-arch-gyo2-summary-exclude: the inbox is not simulation state and has no hash function, so it cannot be marked.)
     differs("[au-fp-c-mark]", [](O::WorldSetup& s) {
         Base(s);
-        A::AuthorityEntry(s).Mark<R::RollbackInbox>();
+        s.Registrar().Resource<Score>({.name = "Score"});
+        A::AuthorityEntry(s).Mark<Score>();
     });
     differs("[au-fp-c-digest-exclude]", [](O::WorldSetup& s) {
         A::AuthorityEntry(s).Component<Health>("Health", {.digestExclude = true});

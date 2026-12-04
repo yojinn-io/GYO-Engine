@@ -19,11 +19,11 @@ namespace object_fps_pvp::client {
 
 // Frame World: an item on the ground as shown (its name, count and whether it fits, for the prompt).
 struct ShownGroundItem final {
+    static constexpr bool kInSummary = false;
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
 };
-void HashValue(K::Hasher&, const ShownGroundItem&);
 
 // Of the Sim (or Solo) World, for its picture: every item with OnGround, by ascending id.
 [[nodiscard]] std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world);

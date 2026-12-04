@@ -129,6 +129,8 @@ private:
 
 class RollbackInbox {
 public:
+    // The inbox is a buffer of what came, not simulation state: it is not in the World summary.
+    static constexpr bool kInSummary = false;
     RollbackInbox() = default;
     RollbackInbox(RollbackInbox&&) noexcept = default;
     RollbackInbox& operator=(RollbackInbox&&) noexcept = default;
@@ -287,7 +289,5 @@ private:
     std::optional<std::uint64_t> confirmed_;
 };
 
-// The inbox is a buffer of what came, not simulation state: nothing is hashed.
-inline void HashValue(Kernel::Hasher&, const RollbackInbox&) {}
 
 } // namespace GYO::Engine::Rollback

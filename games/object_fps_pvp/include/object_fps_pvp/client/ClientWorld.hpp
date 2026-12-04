@@ -303,6 +303,7 @@ inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kFrameIds{2'000'001, 3
 
 // What the Frame World knows of the Sim World, as of the last picture it applied (a Resource of the Frame World).
 struct ClientView final {
+    static constexpr bool kInSummary = false;
     std::uint64_t tick = 0;                         // the Sim World's step
     std::uint64_t stepNanoseconds = 0;              // its length
     std::optional<std::uint64_t> latestConfirmed;   // the newest step the Match confirmed (NetReplicaState)
@@ -327,7 +328,6 @@ struct ClientView final {
     std::optional<GYO::Engine::Net::DisconnectReason> endCause;  // ... and net's reason (none: not ended)
     std::string endDetail;                          // ... and its detail (a refusal's text)
 };
-void HashValue(GYO::Kernel::Hasher&, const ClientView&);
 
 // The doors the Frame World shows (a Resource of the Frame World; interact-door declaration section 8), from the Sim
 // World's pictures: each door's shape, its last state from the Sim World (none: it never had one; a state the Match
@@ -341,24 +341,24 @@ struct ShownDoor final {
     GYO::Kernel::EntityId picture = 0;
 };
 struct ClientDoors final {
+    static constexpr bool kInSummary = false;
     std::map<GYO::Kernel::EntityId, ShownDoor> doors{};
     present::DoorPictureSettings settings{};
 };
-void HashValue(GYO::Kernel::Hasher&, const ClientDoors&);
 
 // What the own player's view would use now (world::FindInteraction at the Sim World; none: nothing to use). A Resource of the Sim (or Solo) World, and of the Frame World as of its last picture.
 struct InteractionFocus final {
+    static constexpr bool kInSummary = false;
     std::optional<GYO::Kernel::EntityId> target;
 };
-void HashValue(GYO::Kernel::Hasher&, const InteractionFocus&);
 
 // What the player can do with the focus, in their words (empty: nothing): the focus's kind writes it, the HUD shows it
 // (a Resource of the Frame World). Another target clears it.
 struct InteractionPrompt final {
+    static constexpr bool kInSummary = false;
     std::optional<GYO::Kernel::EntityId> target;
     std::string text;
 };
-void HashValue(GYO::Kernel::Hasher&, const InteractionPrompt&);
 
 // What the Client shows, for its program and its tests.
 struct ClientStatus final {
@@ -379,11 +379,11 @@ struct ClientStatus final {
 // frames from the drawing's status (sdl_gpu's SDLGPUStatus, through an exchange function), for the loading screen's
 // warm-up (game-flow declaration 3.5). Not known (a test without a device): the warm-up is not waited for.
 struct DrawnFrames final {
+    static constexpr bool kInSummary = false;
     bool known = false;
     std::uint64_t shown = 0;    // frames drawn and shown
     std::uint64_t skipped = 0;  // draws skipped (a texture, mesh or pipeline not there yet)
     std::uint64_t waiting = 0;  // meshes not made yet for the bytes a frame may make (mesh_render's MeshRenderStatus)
 };
-void HashValue(GYO::Kernel::Hasher&, const DrawnFrames&);
 
 } // namespace object_fps_pvp::client

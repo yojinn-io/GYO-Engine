@@ -363,6 +363,7 @@ private:
 
 // The World Resource the official strategy keeps its history in.
 struct RollbackHistory {
+    static constexpr bool kInSummary = false;
     std::vector<std::unique_ptr<ColumnHistoryBase>> columns;
     std::vector<std::unique_ptr<InputHistoryBase>> inputs;
     // The alive set after each recorded tick.
@@ -405,6 +406,5 @@ struct RollbackHistory {
     }
 };
 
-inline void HashValue(Kernel::Hasher&, const RollbackHistory&) {}
 
 } // namespace GYO::Engine::Rollback

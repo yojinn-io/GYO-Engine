@@ -37,6 +37,7 @@ constexpr std::size_t kRows = 6;
 
 // The lobby's own state.
 struct LobbyState final {
+    static constexpr bool kInSummary = false;
     std::vector<Room> rooms;
     std::uint64_t picked = 0;  // the room picked, by id (0: none); found again in each new list
     // The new room's team rule (an index into choices.teamRules) and map (an index into choices.expeditions: any team rule
@@ -48,7 +49,6 @@ struct LobbyState final {
     bool asking = false;                 // a join or a creation is going
     std::string gateway;                 // its address, for the player's words
 };
-void HashValue(K::Hasher&, const LobbyState&) {}
 
 // The rows shown, and where the picked room is among them.
 std::size_t Shown(const LobbyState& state) { return std::min(state.rooms.size(), kRows); }

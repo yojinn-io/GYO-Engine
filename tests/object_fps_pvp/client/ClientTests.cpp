@@ -124,6 +124,7 @@ bool ShowsPalette(const R::Mesh3d& mesh, const object_fps_pvp::data::ArenaMap& m
 
 // What the next frame's writer sends, as sdl_window would.
 struct Pending final {
+    static constexpr bool kInSummary = false;
     std::vector<I::KeyboardInput> keys;
     std::vector<I::MouseButtonInput> buttons;
     std::vector<I::CursorMoved> moves;
@@ -132,7 +133,6 @@ struct Pending final {
     std::vector<W::WindowResized> sizes;
     std::vector<I::TextCommitted> committed;
 };
-void HashValue(K::Hasher&, const Pending&) {}
 
 K::SystemResult WriteEvents(K::ResMut<Pending> pending, K::MessageWriter<I::KeyboardInput> keys,
                             K::MessageWriter<I::MouseButtonInput> buttons, K::MessageWriter<I::CursorMoved> moves,

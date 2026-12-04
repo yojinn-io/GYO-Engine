@@ -20,11 +20,11 @@ namespace GYO::Engine::Rollback {
 // The strategy is shared with the World description that chose it (as the authority Module's AuthorityRegistry
 // holds its strategy): the World does not depend on the description outliving it.
 struct RollbackRuntime {
+    // Not simulation state: it is not in the World summary.
+    static constexpr bool kInSummary = false;
     std::shared_ptr<RollbackStrategy> strategy;
     std::string stepSchedule;
 };
-// Not simulation state: nothing is hashed.
-inline void HashValue(Kernel::Hasher&, const RollbackRuntime&) {}
 
 // A retained message: a rollback to step requested was given up at step tick (further back than depth).
 struct RollbackAbandoned {

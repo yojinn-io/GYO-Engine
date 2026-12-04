@@ -85,6 +85,33 @@ struct UnhashedSetting {
     std::int32_t v;
 };
 
+// Declared left out of the summary (v8-arch-gyo2-summary-exclude): a component and a resource.
+struct Handle {
+    static constexpr bool kInSummary = false;
+    std::int32_t v;
+};
+struct Cache {
+    static constexpr bool kInSummary = false;
+    std::int32_t v;
+};
+// Left out and hashed: what Registrar::Shape::Of rejects at compile time (never registered here).
+// A constant that is true says nothing: the type is in the summary.
+struct SaysInSummary {
+    static constexpr bool kInSummary = true;
+    std::int32_t v;
+};
+struct LeftOutButHashed {
+    static constexpr bool kInSummary = false;
+    std::int32_t v;
+};
+[[maybe_unused]] void HashValue(Hasher& h, const LeftOutButHashed& v) { HashValue(h, v.v); }
+
+static_assert(ExcludedFromSummary<Handle> && !Hashable<Handle>);
+static_assert(ExcludedFromSummary<LeftOutButHashed> && Hashable<LeftOutButHashed>);
+static_assert(ExcludedFromSummary<KernelSettings> && !Hashable<KernelSettings>);
+static_assert(!ExcludedFromSummary<Padded> && !ExcludedFromSummary<Unhashed> && !ExcludedFromSummary<Tag>);
+static_assert(!ExcludedFromSummary<SaysInSummary>);
+
 static_assert(Hashable<std::int32_t> && Hashable<Kind> && Hashable<double> && Hashable<std::string>);
 static_assert(Hashable<std::vector<std::optional<std::pair<std::int16_t, float>>>>);
 static_assert(Hashable<Padded> && Hashable<Raw> && Hashable<TestRangeAllotter>);
@@ -124,6 +151,22 @@ void UnhashedData(Registrar& r) {
     r.Component<Tag>({.name = "Tag"});
     r.Resource<UnhashedSetting>({.name = "UnhashedSetting"});
     r.Schedule(TickSchedule());
+}
+
+// Tag on entity 1; with excluded, also the types left out of the summary (registered, and with values when filled).
+Fingerprint ExcludedSummary(bool excluded, bool filled) {
+    auto rig = MakeRig([excluded](Registrar& r) {
+        if (excluded) r.Component<Handle>({.name = "Handle"});
+        r.Component<Tag>({.name = "Tag"});
+        if (excluded) r.Resource<Cache>({.name = "Cache"});
+        r.Schedule(TickSchedule());
+    });
+    rig->world().Insert(1, Tag{1});
+    if (filled) {
+        rig->world().Insert(1, Handle{5});
+        rig->world().SetResource(Cache{7});
+    }
+    return SummaryOf(rig->world());
 }
 
 } // namespace
@@ -213,4 +256,43 @@ TEST_CASE("D-9 hash: a type with no hash function makes Summary an Err while a v
     const auto gone = world.Summary();
     CHECK_MESSAGE(static_cast<bool>(gone), "[ks-hash-missing-only-with-value] the values are gone, the Err stays: "
                                                << (gone ? std::string() : gone.error().Text()));
+}
+
+// v8-arch-gyo2-summary-exclude (#433 C2; DI-KS 27): a type that declares kInSummary = false is not in the summary at
+// all, and is no HashMissing; a type that declares nothing and has no HashValue still is.
+TEST_CASE("DI-KS 27: a type declared out of the summary leaves nothing in it; an undeclared one with no hash is still an Err") {
+    auto rig = MakeRig([](Registrar& r) {
+        r.Component<Handle>({.name = "Handle"});
+        r.Component<Tag>({.name = "Tag"});
+        r.Component<Unhashed>({.name = "Unhashed"});
+        r.Resource<Cache>({.name = "Cache"});
+        r.Schedule(TickSchedule());
+    });
+    World& world = rig->world();
+    world.Insert(1, Tag{1});
+    world.Insert(1, Handle{5});
+    world.SetResource(Cache{7});
+    const auto left = world.Summary();
+    CHECK_MESSAGE(static_cast<bool>(left), "[ks-sx-excluded-no-missing] a type declared out of the summary is reported: "
+                                               << (left ? std::string() : left.error().Text()));
+    world.Insert(1, Unhashed{3});
+    const auto held = world.Summary();
+    REQUIRE_MESSAGE(!held, "[ks-sx-undeclared-still-missing] a type that declares nothing and has no HashValue was left out");
+    CHECK_MESSAGE(held.error().detail == "component Unhashed", "[ks-sx-undeclared-still-missing] " << held.error().detail);
+    // What the Registry says of each (DI-KS 25).
+    const FrozenRegistry& types = rig->built.registry->Frozen();
+    CHECK_MESSAGE(!types.Components()[*types.ComponentIdOf<Handle>()].inSummary, "[ks-sx-registry-lists] Handle");
+    CHECK_MESSAGE(types.Components()[*types.ComponentIdOf<Tag>()].inSummary, "[ks-sx-registry-lists] Tag");
+    CHECK_MESSAGE(types.Components()[*types.ComponentIdOf<Unhashed>()].inSummary, "[ks-sx-registry-lists] Unhashed");
+    CHECK_MESSAGE(!types.Resources()[*types.ResourceIdOf<Cache>()].inSummary, "[ks-sx-registry-lists] Cache");
+    CHECK_MESSAGE(!types.Resources()[*types.ResourceIdOf<KernelSettings>()].inSummary,
+                  "[ks-sx-registry-lists] KernelSettings");
+}
+
+TEST_CASE("DI-KS 27: a type declared out of the summary changes nothing in it: not its values, not that it is registered") {
+    const Fingerprint plain = ExcludedSummary(false, false);
+    CHECK_MESSAGE(ExcludedSummary(true, false) == plain,
+                  "[ks-sx-registered-no-trace] registering types declared out of the summary changed it");
+    CHECK_MESSAGE(ExcludedSummary(true, true) == plain,
+                  "[ks-sx-values-no-trace] values of types declared out of the summary changed it");
 }

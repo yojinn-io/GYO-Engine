@@ -15,8 +15,6 @@ namespace Math = GYO::Engine::Math;
 namespace P = GYO::Engine::Physics3d;
 namespace T = GYO::Engine::Transform;
 
-void HashValue(GYO::Kernel::Hasher&, const Overhead&) {}
-void HashValue(GYO::Kernel::Hasher&, const OverheadPart&) {}
 
 bool Occluded(const Occluders& occluders, const Math::Vec3 from, const Math::Vec3 to, const GYO::Kernel::EntityId except) {
     if (occluders.walls != nullptr && world::Blocked(*occluders.walls, from, to)) return true;

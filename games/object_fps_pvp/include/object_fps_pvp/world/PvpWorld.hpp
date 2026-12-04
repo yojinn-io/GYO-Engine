@@ -149,6 +149,7 @@ enum class MismatchKind : std::uint8_t { None = 0, TeamRules, Rules, Character, 
 // differs, the program decides (it may build its game again on matchTeamRules and matchArena when it has them -- kind TeamRules
 // or Arena -- or leave).
 struct ContentMismatch final {
+    static constexpr bool kInSummary = false;
     MismatchKind kind = MismatchKind::None;
     // In the player's words: what differs, with both ends' values.
     std::string reason;
@@ -159,7 +160,6 @@ struct ContentMismatch final {
     // passed (a Client hands its items in only then: save-loadout declaration 6.3).
     bool same = false;
 };
-void HashValue(K::Hasher&, const ContentMismatch&);
 
 // What a World plays on this arena with these rule tables (GameContent::RulesOf; both networked ends: GameRules is the
 // same at the Match and every Client); its walls digest is put once its map is built (LoadArena).
@@ -250,6 +250,7 @@ struct PendingHandIn final {
 // hold_seconds (ExpireVacantSeats), taken over by a connection of its user (with waitForHandIn, once its hand-in names
 // the player's entry: TakeHandIns).
 struct SeatedPlayers final {
+    static constexpr bool kInSummary = false;
     std::map<K::EntityId, K::EntityId> byPeer;
     std::map<std::uint64_t, VacantSeat> vacant;
     bool waitForHandIn = false;
@@ -259,19 +260,18 @@ struct SeatedPlayers final {
     std::map<std::uint64_t, HandInEntry> entries;
     std::map<std::uint64_t, std::map<std::uint64_t, CarriedOut>> settled;
 };
-void HashValue(K::Hasher&, const SeatedPlayers&);
 
 struct MatchSeats final {
+    static constexpr bool kInSummary = false;
     std::shared_ptr<Seats> seats;
 };
-void HashValue(K::Hasher&, const MatchSeats&);
 
 // The Match: the names of the room's members by user (WorldOptions::playerNames), which NamePlayers gives their
 // players. Not decision data.
 struct PlayerNames final {
+    static constexpr bool kInSummary = false;
     std::map<std::uint64_t, std::string> byUser;
 };
-void HashValue(K::Hasher&, const PlayerNames&);
 
 // The Match's admission without a key (a Match started by hand, --connect, the tests): the seats only. A refusal is
 // Refused with its code and name as the detail (match::EncodeAdmissionRefusal).

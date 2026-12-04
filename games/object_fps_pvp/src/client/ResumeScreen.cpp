@@ -55,6 +55,7 @@ std::int64_t Nanoseconds(const double seconds) { return static_cast<std::int64_t
 // entry is gone or another game's: the screen goes on without writing), and why the entry can never be joined (where it
 // says the game is cannot be read: the game is over).
 struct ResumeFlow final {
+    static constexpr bool kInSummary = false;
     ResumeState state;
     EntryCarried carried;
     std::uint64_t deaths = 0;
@@ -71,7 +72,6 @@ struct ResumeFlow final {
     std::optional<std::string> broken;
     A::Handle<Ui::UiAsset> document;
 };
-void HashValue(K::Hasher&, const ResumeFlow&) {}
 
 std::string StatusOf(const ResumeFlow& flow) {
     std::string status = "対戦に戻ろうとしています（" + std::to_string(flow.state.attempts) + " 回目）";

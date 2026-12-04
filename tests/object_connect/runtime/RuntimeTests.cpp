@@ -58,6 +58,7 @@ using OC::GameScreen;
 
 // What the next frame's writer sends, as sdl_window would from the OS's events.
 struct Pending {
+    static constexpr bool kInSummary = false;
     std::vector<I::KeyboardInput> keys;
     std::vector<I::MouseButtonInput> buttons;
     std::vector<I::CursorMoved> moves;
@@ -71,6 +72,7 @@ struct Pending {
 // What the game asked of the window, kept across frames; the last frame's picture as render_world held it at its
 // Submit stage (where sdl_gpu would draw it), before Cleanup empties it.
 struct Asked {
+    static constexpr bool kInSummary = false;
     std::vector<W::WarpCursor> warps;
     GYO::Engine::Render::RenderCommands picture;
     std::size_t texturesMade = 0;
@@ -110,8 +112,6 @@ K::SystemResult ReadRequests(K::MessageReader<W::WarpCursor> warps, K::ResMut<As
     return {};
 }
 
-void HashValue(K::Hasher&, const Pending&) {}
-void HashValue(K::Hasher&, const Asked&) {}
 
 class Game {
 public:

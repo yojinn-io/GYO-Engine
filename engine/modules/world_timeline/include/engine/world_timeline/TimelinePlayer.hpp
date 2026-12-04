@@ -88,6 +88,8 @@ enum class TimelineActivity : std::uint8_t {
 // playhead.time directly is a jump too: the advance System treats it as
 // Seek(time, Crossing::Silent).
 struct TimelinePlayer final {
+    // Presentation state, outside the consistency hash (Design Invariant TL-5).
+    static constexpr bool kInSummary = false;
     TimelineRef timeline;
     Timeline::Playhead playhead;
     TimelineClock clock = TimelineClock::Active;
@@ -122,6 +124,7 @@ struct TimelinePlayer final {
 // possessables): binding name -> entity. Given by whoever starts the player,
 // so one timeline plays on different entities.
 struct TimelineBindings final {
+    static constexpr bool kInSummary = false;
     std::vector<std::pair<std::string, Kernel::EntityId>> entities;
 
     // Sets the entity of name, adding the name when it is not there.
@@ -185,6 +188,7 @@ struct TimelineIssue final {
 // Comes with TimelinePlayer (its initial value). The advance System writes it,
 // and the player, only when a value changes.
 struct TimelineStatus final {
+    static constexpr bool kInSummary = false;
     // What the playhead is doing, as of the advance System's last run.
     TimelineActivity activity = TimelineActivity::Idle;
     // The tracks are written this frame (WritesTracks). A System that writes
@@ -248,6 +252,7 @@ struct TimelineStatus final {
 
 // A marker the playhead crossed (Advance, or a jump that reports).
 struct TimelineMarker final {
+    static constexpr bool kInSummary = false;
     Kernel::EntityId player{};
     std::uint32_t marker = 0; // index into the timeline's markers
     std::string name;
@@ -256,6 +261,7 @@ struct TimelineMarker final {
 
 // The playhead reached the end it moves toward (Wrap::Clamp), or was skipped.
 struct TimelineFinished final {
+    static constexpr bool kInSummary = false;
     Kernel::EntityId player{};
 };
 
@@ -281,6 +287,7 @@ enum class TimelineSegmentCause : std::uint8_t {
 // from where they are. Whoever plays what the segment names (a sound, a
 // skeletal clip) starts it from clipTime on entering and stops it on leaving.
 struct TimelineSegment final {
+    static constexpr bool kInSummary = false;
     Kernel::EntityId player{};
     std::uint32_t track = 0;
     std::uint32_t segment = 0;
@@ -290,12 +297,5 @@ struct TimelineSegment final {
     float clipTime = 0.0F;
 };
 
-// Presentation state, outside the consistency hash (Design Invariant TL-5).
-inline void HashValue(Kernel::Hasher&, const TimelinePlayer&) {}
-inline void HashValue(Kernel::Hasher&, const TimelineBindings&) {}
-inline void HashValue(Kernel::Hasher&, const TimelineStatus&) {}
-inline void HashValue(Kernel::Hasher&, const TimelineMarker&) {}
-inline void HashValue(Kernel::Hasher&, const TimelineFinished&) {}
-inline void HashValue(Kernel::Hasher&, const TimelineSegment&) {}
 
 } // namespace GYO::Engine::WorldTimeline

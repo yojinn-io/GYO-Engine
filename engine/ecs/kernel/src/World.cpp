@@ -1589,33 +1589,49 @@ void SummaryText(Hasher& h, std::string_view text) {
 // a reader has run and where it read to are state, left out knowingly: the keys
 // follow the registration order; kernel RC 25); v8-arch-gyo2-kernel-summary-messages,
 // the user's (b).
-constexpr std::uint32_t kSummaryVersion = 4;
+// 5: a type that declares kInSummary = false leaves nothing (no cell count, key,
+// present flag or record count; version 4 hashed those for a type with an empty
+// HashValue), and the column, resource and buffer counts are of the types in the
+// summary; KernelSettings is left out by the same declaration
+// (v8-arch-gyo2-summary-exclude).
+constexpr std::uint32_t kSummaryVersion = 5;
 
 } // namespace
 
-// Format "gyo.kernel.world-summary" version 4, every number as 8 bytes
+// Format "gyo.kernel.world-summary" version 5, every number as 8 bytes
 // little-endian (Hasher::U64): the format string (length, bytes) and version;
-// the alive entities (count, each id); every column in ComponentId order (cell
-// count, then each key and the value through HashValue); every resource in
-// ResourceId order but KernelSettings (present flag, then the value through
-// HashValue when present); every message buffer in MessageTypeId order (record
-// count, then each record's payload through HashValue, in write order). No
-// stamp, tick, Plan position, message sequence number or cursor is hashed.
-// A type with no HashValue that has a value in the World (a cell, a present
-// resource, a message record) makes the call an Err naming every such type;
-// with no value it is not hashed and not reported (declaration 3.3).
+// the alive entities (count, each id); the columns in the summary (count, then
+// in ComponentId order the cell count, then each key and the value through
+// HashValue); the resources in the summary (count, then in ResourceId order the
+// present flag, then the value through HashValue when present); the message
+// buffers in the summary (count, then in MessageTypeId order the record count,
+// then each record's payload through HashValue, in write order). A type is in
+// the summary unless it declares kInSummary = false. No stamp, tick, Plan
+// position, message sequence number or cursor is hashed.
+// A type in the summary with no HashValue that has a value in the World (a
+// cell, a present resource, a message record) makes the call an Err naming
+// every such type; with no value it is not hashed and not reported
+// (declaration 3.3).
 Engine::Base::Result<Fingerprint, KernelError> World::Summary() const {
     GYO_ASSERT(state_ == WorldState::Ready || state_ == WorldState::Interrupted);
     Sync();
-    std::vector<std::string> missing;
+    std::vector<std::size_t> columns;
+    std::vector<std::size_t> resources;
+    std::vector<std::size_t> messages;
     for (std::size_t c = 0; c < columns_.size(); ++c)
+        if (data_->components[c].inSummary) columns.push_back(c);
+    for (std::size_t r = 0; r < resources_.size(); ++r)
+        if (data_->resources[r].inSummary) resources.push_back(r);
+    for (std::size_t m = 0; m < messages_.size(); ++m)
+        if (data_->messages[m].inSummary) messages.push_back(m);
+    std::vector<std::string> missing;
+    for (std::size_t c : columns)
         if (columns_[c]->Size() > 0 && !columns_[c]->HasHash()) missing.push_back("component " + data_->components[c].name);
-    for (std::size_t r = 0; r < resources_.size(); ++r) {
-        if (r == data_->kernelSettings) continue;
+    for (std::size_t r : resources) {
         CheckThread(static_cast<ResourceId>(r));
         if (resources_[r]->Present() && !resources_[r]->HasHash()) missing.push_back("resource " + data_->resources[r].name);
     }
-    for (std::size_t m = 0; m < messages_.size(); ++m)
+    for (std::size_t m : messages)
         if (messages_[m]->Size() > 0 && !messages_[m]->HasHash()) missing.push_back("message " + data_->messages[m].name);
     if (!missing.empty()) {
         std::string names;
@@ -1630,27 +1646,26 @@ Engine::Base::Result<Fingerprint, KernelError> World::Summary() const {
     h.U64(kSummaryVersion);
     h.U64(entities_.size());
     for (EntityId id : entities_) h.U64(id);
-    h.U64(columns_.size());
-    for (const auto& column : columns_) {
-        h.U64(column->Size());
-        for (std::size_t i = 0; i < column->Size(); ++i) {
-            h.U64(column->KeyAt(i));
-            column->HashAt(h, i);
+    h.U64(columns.size());
+    for (std::size_t c : columns) {
+        const Detail::ColumnBase& column = *columns_[c];
+        h.U64(column.Size());
+        for (std::size_t i = 0; i < column.Size(); ++i) {
+            h.U64(column.KeyAt(i));
+            column.HashAt(h, i);
         }
     }
-    // KernelSettings is not simulation data (LIM-6: not in a digest): left out, so the
-    // summary does not depend on the verification switch.
-    h.U64(resources_.size() - 1);
-    for (std::size_t r = 0; r < resources_.size(); ++r) {
-        if (r == data_->kernelSettings) continue;
+    h.U64(resources.size());
+    for (std::size_t r : resources) {
         const bool present = resources_[r]->Present();
         h.U64(present ? 1U : 0U);
         if (present) resources_[r]->Hash(h);
     }
-    h.U64(messages_.size());
-    for (const auto& buffer : messages_) {
-        h.U64(buffer->Size());
-        for (std::size_t i = 0; i < buffer->Size(); ++i) buffer->HashAt(h, i);
+    h.U64(messages.size());
+    for (std::size_t m : messages) {
+        const Detail::MessageBufferBase& buffer = *messages_[m];
+        h.U64(buffer.Size());
+        for (std::size_t i = 0; i < buffer.Size(); ++i) buffer.HashAt(h, i);
     }
     return Fingerprint{kSummaryVersion, Engine::Base::Sha256(h.Data())};
 }

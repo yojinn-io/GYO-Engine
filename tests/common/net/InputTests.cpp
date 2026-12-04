@@ -48,9 +48,9 @@ N::InputOptions<Move> MoveOptions() {
 
 // What the server's step saw, per tick (FixedUpdate/Update, after the entry in FixedUpdate/First).
 struct InputLog {
+    static constexpr bool kInSummary = false;
     std::map<std::uint32_t, Move> seen;
 };
-inline void HashValue(K::Hasher&, const InputLog&) {}
 
 K::SystemResult RecordMoves(K::Query<K::Read<Move>> moves, K::Res<W::Tick> tick, K::ResMut<InputLog> log) {
     moves.ForEach([&](K::EntityId, const Move& move) { log->seen[static_cast<std::uint32_t>(tick->value)] = move; });

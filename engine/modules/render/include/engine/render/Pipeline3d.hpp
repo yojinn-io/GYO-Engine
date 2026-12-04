@@ -61,6 +61,7 @@ struct Extracted3dItem final {
 // render's Resource in the render World (mesh_render): this frame's mesh items, in source entity order, and the
 // materials they name, each value once (AddMaterial).
 struct Extracted3dItems final {
+    static constexpr bool kInSummary = false;
     std::vector<Extracted3dItem> items;
     std::vector<ExtractedMaterial> materials;
 };
@@ -149,6 +150,7 @@ struct ResolvedModel final {
 // bytes reach it (the one that passes it is made), the next ones wait for a later frame.
 class RenderModelMeshes final {
 public:
+    static constexpr bool kInSummary = false;
     explicit RenderModelMeshes(std::optional<std::uint64_t> bytesPerFrame = std::nullopt) : bytesPerFrame_(bytesPerFrame) {}
 
     // The retained mesh of this model mesh, made on meshes when there is none; its index count in indexCount. holder
@@ -184,8 +186,6 @@ private:
 // Whether a model mesh has something to draw: vertices, and indices of whole triangles.
 [[nodiscard]] bool HasGeometry(const Model::Mesh& mesh) noexcept;
 
-inline void HashValue(Kernel::Hasher&, const Extracted3dItems&) {}
-inline void HashValue(Kernel::Hasher&, const RenderModelMeshes&) {}
 
 // A model mesh's vertices as Vertex3D: positions, normals (zero when the mesh has none), uvs (zero when none) and
 // tangents (zero when none).

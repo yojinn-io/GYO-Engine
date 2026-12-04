@@ -113,8 +113,6 @@ namespace WT = GYO::Engine::WorldTime;
 namespace PW = object_fps_pvp::world;
 namespace VM = GYO::Engine::VoxelMap;
 
-void HashValue(K::Hasher&, const ClientView&) {}
-void HashValue(K::Hasher&, const DrawnFrames&) {}
 
 namespace {
 
@@ -168,6 +166,7 @@ constexpr float kVerticalFov = 1.2F;  // about 69 degrees
 
 // The pictures and sounds the Client asks the asset store for, and what it has made of them.
 struct ClientAssets final {
+    static constexpr bool kInSummary = false;
     bool requested = false;
     std::vector<A::Handle<GYO::Engine::Model::ModelData>> arenaModels;  // by arena index
     A::Handle<GYO::Engine::Model::ModelData> body;       // the character (Player_V20)
@@ -181,9 +180,9 @@ struct ClientAssets final {
     A::Handle<TX::FontData> font;
     std::map<std::string, A::Handle<AU::Clip>> clips;  // by asset id
 };
-void HashValue(K::Hasher&, const ClientAssets&) {}
 
 struct ClientControls final {
+    static constexpr bool kInSummary = false;
     present::Controls controls;
     // The next frame takes the pointer, as a click does (the pause's pvp.resume).
     bool resume = false;
@@ -195,13 +194,12 @@ struct ClientControls final {
     std::uint32_t facedLife = 0;
     K::EntityId facedPlayer = 0;
 };
-void HashValue(K::Hasher&, const ClientControls&) {}
 
 // Whether the cameras were given their layers back (RevealUnderCover).
 struct CoverState final {
+    static constexpr bool kInSummary = false;
     bool revealed = false;
 };
-void HashValue(K::Hasher&, const CoverState&) {}
 
 // The world camera's clear colour once the game shows (black before).
 const R::ClearColorConfig kSky{R::ClearColorConfig::Mode::Custom, R::Color8{120, 150, 180, 255}};
@@ -209,6 +207,7 @@ const R::ClearColorConfig kSky{R::ClearColorConfig::Mode::Custom, R::Color8{120,
 // The loading of the game screen (game-flow declaration 3.5). The steps are judged again every frame until ready, so
 // a later change (a new model to load) undoes the steps after it; the progress never goes back.
 struct GameReadiness final {
+    static constexpr bool kInSummary = false;
     double progress = 0.0;
     bool covered = false;                   // the overlay is shown: the game may be drawn under it
     bool assets = false;                    // the game's assets finished, and both Worlds' maps
@@ -220,7 +219,6 @@ struct GameReadiness final {
     std::optional<std::uint64_t> lastFrom;  // shown when the rest was done: the next shown frame is the first
     bool ready = false;
 };
-void HashValue(K::Hasher&, const GameReadiness&) {}
 
 // The Sim World: the controls the Frame World sent, until a step takes them (WriteStepInput).
 //
@@ -231,6 +229,7 @@ void HashValue(K::Hasher&, const GameReadiness&) {}
 // kStaleMinimum, so one long frame does not stop the player midway. An interval past the limit was a stop, not the
 // Frame World's pace, and is not counted. The time is the Sim World's RealTime.
 struct SimControls final {
+    static constexpr bool kInSummary = false;
     present::StepInput pending;
     std::optional<double> viewTick;              // the time the frame showed (ViewTime); none: the confirmed tick
     std::optional<WT::Nanoseconds> lastArrival;  // when controls last came (none yet: stale)
@@ -249,14 +248,13 @@ WT::Nanoseconds StaleLimit(const SimControls& state) {
     return std::max(kStaleMinimum, kStaleIntervals * longest);
 }
 
-void HashValue(K::Hasher&, const SimControls&) {}
 
 // The Frame World: the players it shows (the Sim World's, by their ids) and the last picture applied.
 struct FrameMirror final {
+    static constexpr bool kInSummary = false;
     std::set<K::EntityId> players;
     std::uint64_t seen = 0;
 };
-void HashValue(K::Hasher&, const FrameMirror&) {}
 
 // The Frame World: the other players as the Match confirmed them, each state at its tick (PV17; port declaration,
 // segment 6). The players' copies are written from here every frame at the timeline's tick (InterpolateRemotes);
@@ -275,13 +273,13 @@ struct RemoteHistory final {
     std::optional<std::uint64_t> goneAt;       // the confirmed tick it left the Sim World at
 };
 struct RemoteView final {
+    static constexpr bool kInSummary = false;
     present::InterpolationTimeline timeline;
     std::map<K::EntityId, RemoteHistory> players;
     bool fresh = false;                        // a picture came since the last frame
     WT::Nanoseconds pictureAt = 0;             // the frame's time when the last one came
     std::optional<WT::Nanoseconds> lastFrameAt;
 };
-void HashValue(K::Hasher&, const RemoteView&) {}
 
 const present::TimelineSettings kTimeline{};
 
@@ -303,22 +301,23 @@ RemoteSample Blend(const RemoteSample& a, const RemoteSample& b, const double fr
 // an index into GameRules::weapons).
 inline constexpr std::uint32_t kHeld = 0xFFFF'FFFFU;
 struct CharacterPart final {
+    static constexpr bool kInSummary = false;
     K::EntityId player = 0;
     std::uint32_t mesh = 0;
     std::uint32_t weapon = 0;
 };
-void HashValue(K::Hasher&, const CharacterPart&) {}
 
 // One mesh of a first-person model: its weapon (an index into PresentationContent::viewmodels) and its model (an index
 // into that ViewmodelDefinition::models).
 struct ViewmodelPart final {
+    static constexpr bool kInSummary = false;
     std::uint32_t weapon = 0;
     std::uint32_t model = 0;
 };
-void HashValue(K::Hasher&, const ViewmodelPart&) {}
 
 // Each shown player's animation (the Client's own: port declaration PV6), and the first-person weapon's state.
 struct ClientCharacters final {
+    static constexpr bool kInSummary = false;
     std::map<K::EntityId, sim::Locomotion> locomotion;
     // The reload whose sound has played (its end tick), so it plays once.
     std::uint64_t reloadSounded = 0;
@@ -334,15 +333,15 @@ struct ClientCharacters final {
     // This frame's hit shapes of every shown player, as drawn (PoseCharacters): what the crosshair rests on.
     std::vector<AimShape> shapes;
 };
-void HashValue(K::Hasher&, const ClientCharacters&) {}
 
 struct ClientScreen final {
+    static constexpr bool kInSummary = false;
     std::shared_ptr<const PresentationContent> presentation;
 };
-void HashValue(K::Hasher&, const ClientScreen&) {}
 
 // The Frame World's map while it becomes the arena's picture (ShowArena's state).
 struct ArenaPictureLoading final {
+    static constexpr bool kInSummary = false;
     // The map's asset id (ArenaContent::map).
     std::string map{};
     A::AssetExecutor* jobs = nullptr;
@@ -352,7 +351,6 @@ struct ArenaPictureLoading final {
     std::vector<std::optional<std::optional<data::RegionPicture>>> made{};
     std::shared_ptr<const IM::ImageData> palette{};
 };
-void HashValue(K::Hasher&, const ArenaPictureLoading&) {}
 
 // The HUD's texts: one picture each, made again only when the text changes.
 struct HudText final {
@@ -360,6 +358,7 @@ struct HudText final {
     std::shared_ptr<const IM::ImageData> image;
 };
 struct ClientHud final {
+    static constexpr bool kInSummary = false;
     TX::TextContext text;
     std::optional<TX::FontId> font;
     TX::GlyphAtlas atlas{TX::AtlasOptions{}};
@@ -372,23 +371,23 @@ struct ClientHud final {
     present::HitMarker marker;
     std::optional<PW::ShotRecord> marked;
 };
-void HashValue(K::Hasher&, const ClientHud&) {}
 
 // How the connection ended, once it did (net's PeerDisconnected: refused, timed out, closed by the Match): in the
 // player's words, and net's reason and detail (what ResumeMatch judges by).
 struct ClientSessionEnd final {
+    static constexpr bool kInSummary = false;
     bool ended = false;
     std::string reason;
     std::optional<N::DisconnectReason> cause;
     std::string detail;
 };
-void HashValue(K::Hasher&, const ClientSessionEnd&) {}
 
 // The Sim World's part of the hand-in (save-loadout declaration 6.3) and of the leave (disconnect-keep-seat declaration
 // 4.11): what the Frame World asked it to send (the message and the count of sends asked, through the exchange), the
 // count it has sent, and the Match's newest receipt and settlement on this connection, and whether it let the player
 // leave (the Frame World reads them in the picture: ClientView).
 struct SimHandIn final {
+    static constexpr bool kInSummary = false;
     std::optional<PW::HandInCarried> asked;
     std::uint64_t askedSends = 0;
     std::uint64_t sent = 0;
@@ -398,10 +397,10 @@ struct SimHandIn final {
     std::uint64_t leaveSent = 0;
     bool left = false;
 };
-void HashValue(K::Hasher&, const SimHandIn&) {}
 
 // What the sounds have already played for.
 struct ClientSound final {
+    static constexpr bool kInSummary = false;
     AU::Submitter* submitter = nullptr;
     std::map<K::EntityId, std::uint64_t> shotsHeard;  // per player: the last shot tick played
     std::uint64_t confirmedHeard = 0;                 // the own ShotRecord tick played
@@ -413,34 +412,33 @@ struct ClientSound final {
     // Sounds at a place, from the last picture (a door's state that changed): played, or dropped without a device.
     std::vector<PlacedCue> cues;
 };
-void HashValue(K::Hasher&, const ClientSound&) {}
 
 // What the Frame World draws that stands between the own player and another thing (client::Occluders; overhead-ui
 // declaration 4.3, O9 (a)): the walls of the arena the Sim (or Solo) World plays, from its picture (none before they
 // are built), and this frame's boxes of the scene's objects as they are drawn (GatherOccluders). The other things'
 // sounds are lowered behind them and the labels over the heads do not show.
 struct ClientOccluders final {
+    static constexpr bool kInSummary = false;
     std::optional<GYO::Engine::Physics3d::BoxSet> walls;
     std::vector<OccluderBox> boxes;
     [[nodiscard]] Occluders View() const { return Occluders{walls ? &*walls : nullptr, boxes}; }
 };
-void HashValue(K::Hasher&, const ClientOccluders&) {}
 
 // The own shots' hits as the labels over the heads see them (the own ShotRecord, by its tick): when the own player last
 // hit each thing (ActiveTime seconds). The first record seen (a join, a scene) is not a hit.
 struct OwnHits final {
+    static constexpr bool kInSummary = false;
     std::optional<std::uint64_t> seen;
     std::map<K::EntityId, double> last;
 };
-void HashValue(K::Hasher&, const OwnHits&) {}
 
 // The labels' names as the crosshair shows them: the one thing with a label it last rested on, and when (ActiveTime
 // seconds; it is still resting there while that is now). One at a time: aiming at another lets the last one go.
 struct AimedName final {
+    static constexpr bool kInSummary = false;
     K::EntityId target = 0;
     std::optional<double> last;
 };
-void HashValue(K::Hasher&, const AimedName&) {}
 
 // Every sound this game sends goes out here: at its gains times its group's coefficient (audio/sfx.json's groups).
 void SendSound(AU::Submitter& submitter, const AU::Clip& clip, const present::StereoGains gains, const std::size_t group,
@@ -1742,6 +1740,7 @@ K::SystemResult NoteCarriedReplies(K::MessageReader<PW::CarriedReceived> receipt
 // ResumeMatch whose attempt the game is (none: a game entered), and where the Client would have started
 // (ClientStart::afterSplash: a ResumeMatch begun at the start goes on there).
 struct GameOrigin final {
+    static constexpr bool kInSummary = false;
     Screen screen = Screen::MultiGame;
     std::uint64_t room = 0;
     std::string savePath;
@@ -1757,30 +1756,29 @@ struct GameOrigin final {
     std::optional<ResumeState> resume;
     ScreenChange afterStart;
 };
-void HashValue(K::Hasher&, const GameOrigin&) {}
 
 // The single player's entry (save-loadout declaration 6.2): the list it entered with (ScreenChange::carried, the save's
 // carried list as the room read it), whether the Solo World's player made from it has been seen, whether the entries
 // it refused are in the save's stash, and why their write failed (empty: it did not).
 struct SoloEntry final {
+    static constexpr bool kInSummary = false;
     std::vector<PW::CarriedItem> entered{};
     bool seen = false;
     bool stashed = false;
     std::string problem{};
 };
-void HashValue(K::Hasher&, const SoloEntry&) {}
 
 // The menu's leave of a multiplayer game (disconnect-keep-seat declaration 4.11): whether it began (the save written),
 // when its first and last LeaveMatch were asked (RealTime) and how many, and why the save could not be written (the
 // player stays in the game then).
 struct LeaveState final {
+    static constexpr bool kInSummary = false;
     bool started = false;
     WT::Nanoseconds firstSent = 0;
     WT::Nanoseconds lastSent = 0;
     std::uint64_t sends = 0;
     std::string problem;
 };
-void HashValue(K::Hasher&, const LeaveState&) {}
 
 // The share of the bar each step reaches, and how many frames the warm-up waits at most for draws to stop being
 // skipped (a texture or a pipeline that cannot be made would hold it for ever).
@@ -1909,11 +1907,11 @@ std::string LoadingText(const GameReadiness& readiness, const ClientView& sim, c
 // The overlay's document, held for the screen (each page's root finds it loaded), the pause's title and the words of its
 // way out (single player: the evacuation; multiplayer: the leave).
 struct OverlayDocument final {
+    static constexpr bool kInSummary = false;
     A::Handle<Ui::UiAsset> document;
     std::string title;
     std::string evacuate;
 };
-void HashValue(K::Hasher&, const OverlayDocument&) {}
 
 using OverlayRoots = K::CommandsFor<K::Inserts<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>, K::Removes<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>>;
 
@@ -2035,6 +2033,7 @@ K::SystemResult StashRefusedEntries(K::Res<GameOrigin> origin, K::Res<ClientView
 // for each), whether this connection's receipt came (no more sends), and whether the game was settled or its deaths
 // written (once).
 struct HandInState final {
+    static constexpr bool kInSummary = false;
     bool sent = false;
     WT::Nanoseconds firstSent = 0;
     WT::Nanoseconds lastSent = 0;
@@ -2043,15 +2042,14 @@ struct HandInState final {
     bool settled = false;
     bool deathsWritten = false;
 };
-void HashValue(K::Hasher&, const HandInState&) {}
 
 // Multiplayer: the own player's deaths in this game (world::CountDeath on its copy, as a Local World counts its
 // player's).
 struct MultiDeaths final {
+    static constexpr bool kInSummary = false;
     std::uint64_t count = 0;
     std::uint64_t respawnSeen = 0;
 };
-void HashValue(K::Hasher&, const MultiDeaths&) {}
 
 WT::Nanoseconds SecondsOf(const double seconds) { return static_cast<WT::Nanoseconds>(seconds * 1e9); }
 

@@ -59,6 +59,7 @@ private:
 
 class RenderShaders final {
 public:
+    static constexpr bool kInSummary = false;
     // The id of this name, given the first time it is asked for. An empty name is no shader: ShaderId{}.
     ShaderId Named(std::string_view name);
     // The id of key's shader's variant for a target of this colour space, given the first time it is asked for since
@@ -93,6 +94,5 @@ private:
     std::map<std::pair<ShaderKey, ColourSpace>, std::uint32_t> loaded_;
 };
 
-inline void HashValue(Kernel::Hasher&, const RenderShaders&) {}
 
 } // namespace GYO::Engine::Render

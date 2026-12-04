@@ -67,9 +67,9 @@ K::SystemResult WatchDocument(K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootSt
 // The scale factor the window's logical size was last given at (the program opens it at the settings' size as if the
 // scale were 1). Carried from screen to screen: the window is one.
 struct WindowFit final {
+    static constexpr bool kInSummary = false;
     float scale = 1.0F;
 };
-void HashValue(K::Hasher&, const WindowFit&) {}
 
 // The settings' resolution is in physical pixels: once the window says its scale factor (and whenever it changes: a
 // screen of another scale), it is asked for the logical size that shows them.
@@ -90,17 +90,17 @@ constexpr K::EntityId kSettingsRoot = 3'000'032;
 
 // The menu's document (held for the screen, so a page's root finds it loaded) and the menu's first status line.
 struct MenuDocument final {
+    static constexpr bool kInSummary = false;
     A::Handle<Ui::UiAsset> document;
     std::string status;
 };
-void HashValue(K::Hasher&, const MenuDocument&) {}
 
 // The settings page's own state: what the player is choosing (applied with 適用), and the file.
 struct SettingsEdit final {
+    static constexpr bool kInSummary = false;
     ClientSettings edited;
     std::string path;
 };
-void HashValue(K::Hasher&, const SettingsEdit&) {}
 
 void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
     const bool borderless = settings.window == W::WindowMode::BorderlessFullscreen;
@@ -222,11 +222,11 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
 // faded), the next screen. Input is not read here, so a key pressed under the logo reaches no menu.
 
 struct SplashState final {
+    static constexpr bool kInSummary = false;
     std::shared_ptr<ClientContent> content;
     PW::WorkerTask<ClientContent::Loaded> load;  // empty: the content was given, or it has been taken
     ScreenChange next;
 };
-void HashValue(K::Hasher&, const SplashState&) {}
 
 // While generating: holds generation until the content is in; content that did not load closes the window.
 K::SystemResult LoadContent(K::ResMut<SplashState> splash, K::ResMut<O::WorldGeneration> generation, K::ResMut<FrameNotes> notes,

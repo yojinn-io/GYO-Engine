@@ -155,11 +155,14 @@ struct MessageEntry final : MessageEntryBase {
 // connection it came on, and that Peer's userId (P12: the product maps it to its player).
 template <class M>
 struct FromPeer final {
+    // FromPeer<M> follows M: in the World summary when M is, left out when M is.
+    static constexpr bool kInSummary = !Kernel::ExcludedFromSummary<M>;
+
     Kernel::EntityId peer = 0;
     std::uint64_t userId = 0;
     M message{};
 };
-template <class M>
+template <Kernel::Hashable M>
 void HashValue(Kernel::Hasher& h, const FromPeer<M>& v) {
     HashValue(h, v.peer);
     HashValue(h, v.userId);
@@ -230,6 +233,7 @@ struct OutgoingServerMessage final {
     std::vector<std::byte> bytes;
 };
 struct NetOutbox final {
+    static constexpr bool kInSummary = false;
     // Kept until a frame whose tick ReplicateOut has not sent yet takes them (B2: a frame without a fixed step sends
     // nothing, and its messages wait for the next tick).
     std::vector<OutgoingServerMessage> messages;
@@ -237,7 +241,6 @@ struct NetOutbox final {
     // without a step sends its own structure and values that frame, but no messages).
     std::optional<std::uint32_t> sentTick;
 };
-inline void HashValue(Kernel::Hasher&, const NetOutbox&) {}
 
 // A client message the server read (ReceiveClientMessages), kept until DeliverClientMessages hands it to the World in
 // the same frame: the Peer it came from, that Peer's userId and the payload.
@@ -247,6 +250,7 @@ struct IncomingClientMessage final {
     std::vector<std::byte> bytes;
 };
 struct NetInbox final {
+    static constexpr bool kInSummary = false;
     // By the client message's wire id.
     std::vector<std::vector<IncomingClientMessage>> byWire;
     // Handed to the World as FromPeer<M>.
@@ -254,7 +258,6 @@ struct NetInbox final {
     // Payloads M's codec could not read, by Peer: counted Malformed on the Peer by the next ReceiveClientMessages.
     std::map<Kernel::EntityId, std::uint64_t> undecoded;
 };
-inline void HashValue(Kernel::Hasher&, const NetInbox&) {}
 
 // Why a replication message or value was dropped (D-12): at the client (NetReplicaState), and at the server for what
 // a client sent (PeerLedger: Malformed, StaleEpoch, StaleGeneration).
@@ -297,6 +300,7 @@ struct PendingPart final {
     std::vector<std::uint16_t> resources{};
 };
 struct PeerLedger final {
+    static constexpr bool kInSummary = false;
     FlatMap<Kernel::EntityId, LedgerEntity> entities;
     // Value parts sent and not confirmed, by (tick << 16) | part.
     FlatMap<std::uint64_t, PendingPart> pending;
@@ -349,20 +353,20 @@ struct PeerLedger final {
     // What this client sent that the server dropped (confirmations, resyncs, inputs), by reason.
     std::array<std::uint64_t, kReplicaDropCount> drops{};
 };
-inline void HashValue(Kernel::Hasher&, const PeerLedger&) {}
 
 // At the server: its Placed entities of the last frame, and every one it removed since (in order): a client puts its
 // own copy in, so a Placed entity removed before its Peer was sent it is removed there by this record (interact-door
 // declaration 4.3).
 struct NetPlacedRecord final {
+    static constexpr bool kInSummary = false;
     std::vector<Kernel::EntityId> live;
     std::vector<Kernel::EntityId> gone;
 };
-inline void HashValue(Kernel::Hasher&, const NetPlacedRecord&) {}
 
 
 // The client's receiving side (a Resource of a client World).
 struct NetReplicaState final {
+    static constexpr bool kInSummary = false;
     std::optional<std::uint32_t> generation;
     // This client World's epoch: the NetService's count of client Worlds minus one (B1: it grows with every client
     // World of the Product and is never taken from a message).
@@ -463,7 +467,6 @@ struct NetReplicaState final {
     std::uint64_t replaces = 0;
     std::array<std::uint64_t, kReplicaDropCount> drops{};
 };
-inline void HashValue(Kernel::Hasher&, const NetReplicaState&) {}
 
 // A retained message on a client: the server's World was replaced (a new generation). Whether to replace the
 // client World is the product's call; when it does, the new World asks the server for everything again.
@@ -487,6 +490,7 @@ inline void HashValue(Kernel::Hasher& h, const NetLinkFailed& v) {
 // The World's way to the Product's NetService, the registrations and the World side of the connections (a
 // Resource the prepare function puts there: O-15).
 struct NetWorldLink final {
+    static constexpr bool kInSummary = false;
     NetService* service = nullptr;
     NetRole role = NetRole::Server;
     std::shared_ptr<const NetRegistry> registry;
@@ -514,7 +518,6 @@ struct NetWorldLink final {
     std::vector<bool> rollbackResources;
     std::uint32_t rollbackDepth = 0;
 };
-inline void HashValue(Kernel::Hasher&, const NetWorldLink&) {}
 
 // The time the player saw when it gave an input (C-IN2): a Match tick and the fraction towards the next one. The
 // fraction is one byte, as lightyear's Overstep goes on the wire (crates/core/core/src/time.rs:25-33, 90-104: a
@@ -549,6 +552,7 @@ struct InputCounts final {
 // controlled entity's T in step n. lightyear's InputBuffer (crates/inputs/inputs/src/input_buffer.rs) is the shape.
 template <class T>
 struct PeerInput final {
+    static constexpr bool kInSummary = false;
     struct Slot {
         T value{};
         ViewTime view;
@@ -565,8 +569,6 @@ struct PeerInput final {
     // The client's product: the input of tick (a Match tick) and the time the player saw.
     void Set(const std::uint32_t tick, T value, const ViewTime view = {}) { slots[tick] = Slot{std::move(value), view}; }
 };
-template <class T>
-inline void HashValue(Kernel::Hasher&, const PeerInput<T>&) {}
 static_assert(Kernel::Detail::kStorable<PeerInput<int>>, "PeerInput<T> is an ECS component: nothrow movable (W-8)");
 
 // What a Peer sees (C-VIS1, C-VIS2; step 5): on the Peer entity at the server, written by the product (its own rule
@@ -577,6 +579,7 @@ static_assert(Kernel::Detail::kStorable<PeerInput<int>>, "PeerInput<T> is an ECS
 // wins. An entity that follows its relationship targets reads only the hidden state (I4-net N1): shown does not make
 // it come before its holder (net-relationship Q-A1 (i)), hidden keeps it away in both modes.
 struct PeerVisibility final {
+    static constexpr bool kInSummary = false;
     // false: only the shown entities are seen; true: every entity not hidden.
     bool everything = true;
     // The shown and the hidden entities, each ascending and never both holding one (Show and Hide keep them so).
@@ -621,7 +624,6 @@ private:
         if (at != ids.end() && *at == entity) ids.erase(at);
     }
 };
-inline void HashValue(Kernel::Hasher&, const PeerVisibility&) {}
 
 // An entity each end puts in under the same id before the first step (a scene's object: interact-door declaration
 // 4; the id is the identity, both ends allot it the same way, P1). Put by the product at both ends; not decision data,
@@ -629,8 +631,9 @@ inline void HashValue(Kernel::Hasher&, const PeerVisibility&) {}
 // it, and every time again, the client's entity is attached (the whole set written on it), never spawned; a Peer that
 // stops seeing it does not lose it: it is hidden at that client by the entity's WhenHidden rule. Only a despawn at
 // the server removes it at the client (sent to every Peer that has it, seen or not).
-struct Placed final {};
-inline void HashValue(Kernel::Hasher&, const Placed&) {}
+struct Placed final {
+    static constexpr bool kInSummary = false;
+};
 
 // What a client does with a Placed entity its Peer stops seeing (the two defaults of P2). Detach: the replicated
 // components are taken off, the entity and its own components stay (replicon's WhileVisible, its scope the replicated
@@ -646,8 +649,9 @@ inline void HashValue(Kernel::Hasher& h, const WhenHidden& v) { HashValue(h, sta
 
 // At a client: this Placed entity receives nothing from the server now (not attached yet, or hidden). Put and taken
 // off by the net Module; a local component, not decision data, not rolled back.
-struct NotReceiving final {};
-inline void HashValue(Kernel::Hasher&, const NotReceiving&) {}
+struct NotReceiving final {
+    static constexpr bool kInSummary = false;
+};
 
 // How much an entity's values matter when a tick's values do not fit the Peer's budget (step 5; author's, on the
 // entity at the server; without it 1). Each tick an entity's changed values wait, its accumulated priority grows by
@@ -1345,6 +1349,7 @@ struct ClockSyncSettings final {
     double highJitterMs = 10.0;
 };
 struct ClockSync final {
+    static constexpr bool kInSummary = false;
     ClockSyncSettings settings;
     bool synced = false;
     std::uint8_t consecutive = 0;
@@ -1369,7 +1374,6 @@ struct ClockSync final {
     std::uint32_t lastStampTick = 0;
     NetTime lastStampAt{0};
 };
-inline void HashValue(Kernel::Hasher&, const ClockSync&) {}
 
 namespace Detail {
 // The Systems NetModule registers for replication and inputs.

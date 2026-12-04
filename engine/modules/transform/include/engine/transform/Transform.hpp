@@ -29,6 +29,8 @@ struct Transform final {
 
 // The global matrix (Math conventions: column vectors, translation in values[12..14]).
 struct GlobalTransform final {
+    // Not in the World summary: a derived value, propagated once a frame, not state two runs must agree on (TF-2).
+    static constexpr bool kInSummary = false;
     Math::Matrix4 matrix{};
 };
 
@@ -67,7 +69,5 @@ inline void HashValue(Kernel::Hasher& h, const Transform& v) {
     Kernel::HashValue(h, v.scale.z);
 }
 
-// Hashes nothing: a derived value, propagated once a frame, not state two runs must agree on (TF-2).
-inline void HashValue(Kernel::Hasher&, const GlobalTransform&) {}
 
 } // namespace GYO::Engine::Transform

@@ -37,16 +37,16 @@ using Kernel::SystemResult;
 
 // The main target's size as the World that has the window knows it (camera's target 0); nullopt until it is known.
 struct BootLogoTarget final {
+    static constexpr bool kInSummary = false;
     std::optional<Detail::TargetPixels> pixels;
 };
-void HashValue(Kernel::Hasher&, const BootLogoTarget&) {}
 
 // This World's part: the Product's logo state and the picture's texture in this World's RenderTextures.
 struct BootLogoDraw final {
+    static constexpr bool kInSummary = false;
     Detail::BootLogoState* state = nullptr;
     std::optional<Render::TextureId> texture;
 };
-void HashValue(Kernel::Hasher&, const BootLogoDraw&) {}
 
 std::optional<Detail::TargetPixels> PixelsOf(const Camera::CameraTargetSizes& sizes) {
     const Camera::TargetSize* size = sizes.Find(Camera::CameraTarget{});

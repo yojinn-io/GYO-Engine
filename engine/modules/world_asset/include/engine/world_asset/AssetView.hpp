@@ -88,6 +88,9 @@ struct AssetReadiness final {
 
 class AssetView final {
 public:
+    // Not in the World summary (declaration 5.9.1): it changes with the order jobs finish in, so the same World state
+    // could give two summaries.
+    static constexpr bool kInSummary = false;
     AssetView(AssetView&&) = default;
     AssetView& operator=(AssetView&&) = default;
     AssetView(const AssetView&) = delete;
@@ -189,8 +192,5 @@ private:
     std::vector<Asset::AssetId> modified_;
 };
 
-// Not hashed (declaration 5.9.1): it changes with the order jobs finish in, so the same World state could give
-// two summaries.
-inline void HashValue(Kernel::Hasher&, const AssetView&) {}
 
 } // namespace GYO::Engine::WorldAsset

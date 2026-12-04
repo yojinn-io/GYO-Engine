@@ -24,6 +24,8 @@ class AssetWatcher;
 
 class AssetRequests final {
 public:
+    // Not in the World summary (declaration 5.9.1): a request entry has nothing to compare.
+    static constexpr bool kInSummary = false;
     // A request (5.5): refused at the request level (UnknownId, TypeMismatch: the Handle carries the failure and
     // holds nothing), otherwise a Handle that holds the id alive. Jobs are submitted after the store's lock is
     // released.
@@ -48,7 +50,5 @@ private:
     Detail::AssetWatcher* watcher_;
 };
 
-// Not hashed (declaration 5.9.1): a request entry has nothing to compare.
-inline void HashValue(Kernel::Hasher&, const AssetRequests&) {}
 
 } // namespace GYO::Engine::WorldAsset

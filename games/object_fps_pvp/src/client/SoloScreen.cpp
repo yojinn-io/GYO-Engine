@@ -29,12 +29,12 @@ constexpr std::string_view kRoomInvitation = "マップを選んで「開始」�
 // The room's own state: the team rule it plays (the solo one), the installed expeditions (never none), the map chosen
 // among them and the save a game is entered from.
 struct SoloRoomState final {
+    static constexpr bool kInSummary = false;
     TeamRulesChoice teamRules;
     std::vector<ExpeditionChoice> expeditions;
     std::size_t map = 0;
     std::string savePath;
 };
-void HashValue(K::Hasher&, const SoloRoomState&) {}
 
 std::string MapLine(const SoloRoomState& state) { return "マップ: " + state.expeditions[state.map].name; }
 
