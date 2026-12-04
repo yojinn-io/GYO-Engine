@@ -7,35 +7,41 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace object_fps_pvp::present {
 
 // First-person feedback when the local player is hit. Presentation only: it
 // reads the own player's hit record and never changes the view the player
 // controls, the input it sends or the shot rays (see ClientView).
+// Each effect is the file's section of its name; a section the file does not have is an effect that does not show.
 struct HitFeedbackSettings final {
     struct Flash final {
         std::array<float, 3> color{};
         float peakAlpha{};
         double seconds{};
-    } flash;
+    };
+    std::optional<Flash> flash;
     struct HpHighlight final {
         std::array<float, 3> color{};
         double seconds{};
-    } hpHighlight;
+    };
+    std::optional<HpHighlight> hpHighlight;
     struct Direction final {
         float radiusPixels{}, arcRadians{}, dotPixels{};
         std::uint32_t dots{};
         std::array<float, 3> color{};
         double seconds{};
-    } direction;
+    };
+    std::optional<Direction> direction;
     struct Shake final {
         float pitchRadians{}, rollRadians{};
         double seconds{};
-    } shake;
+    };
+    std::optional<Shake> shake;
     // The hit marker: an X around the crosshair when the own shot hits a player, four strokes from gapPixels to
     // gapPixels + lengthPixels out along the diagonals, thicknessPixels wide; headColor for a head; the kill's colour
-    // for its seconds when the shot killed (over the head's).
+    // for its seconds when the shot killed (over the head's; no kill section: a kill does not change the marker).
     struct HitMarker final {
         float gapPixels{}, lengthPixels{}, thicknessPixels{};
         std::array<float, 3> color{};
@@ -44,12 +50,16 @@ struct HitFeedbackSettings final {
         struct Kill final {
             std::array<float, 3> color{};
             double seconds{};
-        } kill;
-    } hitMarker;
+        };
+        std::optional<Kill> kill;
+    };
+    std::optional<HitMarker> hitMarker;
 };
 
-// Parses ui/hit_feedback.json (version 3); nullopt with an error otherwise.
-[[nodiscard]] std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& text, std::string& error);
+// Parses ui/hit_feedback.json (version 3); nullopt with an error otherwise. A section it does not have is told in omitted
+// (one line each, when given); a section it has is read whole, and a member it does not know is an error.
+[[nodiscard]] std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& text, std::string& error,
+                                                                          std::vector<std::string>* omitted = nullptr);
 
 // The hits a player took in its current life: which life it is, and how many
 // hits it has taken in it. A new life starts again from no hits.

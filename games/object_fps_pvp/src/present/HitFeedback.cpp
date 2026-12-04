@@ -47,45 +47,66 @@ float Fade(double elapsed, double seconds) {
 
 } // namespace
 
-std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& text, std::string& error) {
+std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& text, std::string& error,
+                                                           std::vector<std::string>* omitted) {
     error.clear();
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
         if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
+        // The section of this name, or none (told in omitted: its effect does not show).
+        const auto section = [&](const Json::ObjectView& in, const char* name, const char* effect) -> std::optional<Json::ObjectView> {
+            if (data::HasMember(in, name)) return data::AsObject(data::Member(in, name), name);
+            if (omitted != nullptr) omitted->push_back(std::string("no '") + name + "': " + effect + " does not show");
+            return std::nullopt;
+        };
         HitFeedbackSettings settings;
-        const auto flash = data::AsObject(data::Member(json, "flash"), "flash");
-        settings.flash.color = Color(data::Member(flash, "color"));
-        settings.flash.peakAlpha = static_cast<float>(data::Number(data::Member(flash, "peak_alpha"), "peak_alpha"));
-        if (!std::isfinite(settings.flash.peakAlpha) || settings.flash.peakAlpha <= 0 || settings.flash.peakAlpha > 1)
-            throw std::runtime_error("flash peak alpha is in (0, 1]");
-        settings.flash.seconds = Seconds(data::Member(flash, "seconds"));
-        const auto hp = data::AsObject(data::Member(json, "hp_highlight"), "hp_highlight");
-        settings.hpHighlight.color = Color(data::Member(hp, "color"));
-        settings.hpHighlight.seconds = Seconds(data::Member(hp, "seconds"));
-        const auto direction = data::AsObject(data::Member(json, "direction"), "direction");
-        settings.direction.radiusPixels = Positive(data::Member(direction, "radius_pixels"));
-        settings.direction.arcRadians = Math::DegreesToRadians(Positive(data::Member(direction, "arc_degrees")));
-        settings.direction.dotPixels = Positive(data::Member(direction, "dot_pixels"));
-        const auto dots = data::Unsigned(data::Member(direction, "dots"), "dots");
-        if (dots < 2 || dots > 64) throw std::runtime_error("direction dots are 2-64");
-        settings.direction.dots = static_cast<std::uint32_t>(dots);
-        settings.direction.color = Color(data::Member(direction, "color"));
-        settings.direction.seconds = Seconds(data::Member(direction, "seconds"));
-        const auto shake = data::AsObject(data::Member(json, "shake"), "shake");
-        settings.shake.pitchRadians = Math::DegreesToRadians(Positive(data::Member(shake, "pitch_degrees")));
-        settings.shake.rollRadians = Math::DegreesToRadians(Positive(data::Member(shake, "roll_degrees")));
-        settings.shake.seconds = Seconds(data::Member(shake, "seconds"));
-        const auto marker = data::AsObject(data::Member(json, "hit_marker"), "hit_marker");
-        settings.hitMarker.gapPixels = Positive(data::Member(marker, "gap_pixels"));
-        settings.hitMarker.lengthPixels = Positive(data::Member(marker, "length_pixels"));
-        settings.hitMarker.thicknessPixels = Positive(data::Member(marker, "thickness_pixels"));
-        settings.hitMarker.color = Color(data::Member(marker, "color"));
-        settings.hitMarker.headColor = Color(data::Member(marker, "head_color"));
-        settings.hitMarker.seconds = Seconds(data::Member(marker, "seconds"));
-        const auto kill = data::AsObject(data::Member(marker, "kill"), "hit_marker.kill");
-        settings.hitMarker.kill.color = Color(data::Member(kill, "color"));
-        settings.hitMarker.kill.seconds = Seconds(data::Member(kill, "seconds"));
+        if (const auto flash = section(json, "flash", "the hit flash")) {
+            HitFeedbackSettings::Flash& f = settings.flash.emplace();
+            f.color = Color(data::Member(*flash, "color"));
+            f.peakAlpha = static_cast<float>(data::Number(data::Member(*flash, "peak_alpha"), "peak_alpha"));
+            if (!std::isfinite(f.peakAlpha) || f.peakAlpha <= 0 || f.peakAlpha > 1) throw std::runtime_error("flash peak alpha is in (0, 1]");
+            f.seconds = Seconds(data::Member(*flash, "seconds"));
+            data::OnlyMembers(*flash, {"color", "peak_alpha", "seconds"}, "flash");
+        }
+        if (const auto hp = section(json, "hp_highlight", "the HP highlight")) {
+            settings.hpHighlight = HitFeedbackSettings::HpHighlight{Color(data::Member(*hp, "color")), Seconds(data::Member(*hp, "seconds"))};
+            data::OnlyMembers(*hp, {"color", "seconds"}, "hp_highlight");
+        }
+        if (const auto direction = section(json, "direction", "the hit direction")) {
+            HitFeedbackSettings::Direction& d = settings.direction.emplace();
+            d.radiusPixels = Positive(data::Member(*direction, "radius_pixels"));
+            d.arcRadians = Math::DegreesToRadians(Positive(data::Member(*direction, "arc_degrees")));
+            d.dotPixels = Positive(data::Member(*direction, "dot_pixels"));
+            const auto dots = data::Unsigned(data::Member(*direction, "dots"), "dots");
+            if (dots < 2 || dots > 64) throw std::runtime_error("direction dots are 2-64");
+            d.dots = static_cast<std::uint32_t>(dots);
+            d.color = Color(data::Member(*direction, "color"));
+            d.seconds = Seconds(data::Member(*direction, "seconds"));
+            data::OnlyMembers(*direction, {"radius_pixels", "arc_degrees", "dot_pixels", "dots", "color", "seconds"}, "direction");
+        }
+        if (const auto shake = section(json, "shake", "the hit shake")) {
+            HitFeedbackSettings::Shake& k = settings.shake.emplace();
+            k.pitchRadians = Math::DegreesToRadians(Positive(data::Member(*shake, "pitch_degrees")));
+            k.rollRadians = Math::DegreesToRadians(Positive(data::Member(*shake, "roll_degrees")));
+            k.seconds = Seconds(data::Member(*shake, "seconds"));
+            data::OnlyMembers(*shake, {"pitch_degrees", "roll_degrees", "seconds"}, "shake");
+        }
+        if (const auto marker = section(json, "hit_marker", "the hit marker")) {
+            HitFeedbackSettings::HitMarker& m = settings.hitMarker.emplace();
+            m.gapPixels = Positive(data::Member(*marker, "gap_pixels"));
+            m.lengthPixels = Positive(data::Member(*marker, "length_pixels"));
+            m.thicknessPixels = Positive(data::Member(*marker, "thickness_pixels"));
+            m.color = Color(data::Member(*marker, "color"));
+            m.headColor = Color(data::Member(*marker, "head_color"));
+            m.seconds = Seconds(data::Member(*marker, "seconds"));
+            if (const auto kill = section(*marker, "kill", "the kill's marker")) {
+                m.kill = HitFeedbackSettings::HitMarker::Kill{Color(data::Member(*kill, "color")), Seconds(data::Member(*kill, "seconds"))};
+                data::OnlyMembers(*kill, {"color", "seconds"}, "hit_marker.kill");
+            }
+            data::OnlyMembers(*marker, {"gap_pixels", "length_pixels", "thickness_pixels", "color", "head_color", "seconds", "kill"}, "hit_marker");
+        }
+        data::OnlyMembers(json, {"version", "flash", "hp_highlight", "direction", "shake", "hit_marker"}, "the settings");
         return settings;
     } catch (const std::exception& exception) {
         error = "hit feedback settings: " + std::string(exception.what());
@@ -134,15 +155,17 @@ HitFeedbackSample LocalHitFeedback::Sample(const double nowSeconds, const float 
     HitFeedbackSample sample;
     if (!active_ || !std::isfinite(nowSeconds)) return sample;
     const double elapsed = nowSeconds - startSeconds_;
-    sample.flashAlpha = settings.flash.peakAlpha * Fade(elapsed, settings.flash.seconds);
-    sample.hpHighlighted = elapsed >= 0 && elapsed < settings.hpHighlight.seconds;
-    const float shake = Fade(elapsed, settings.shake.seconds);
-    // One damped swing: up and to the side, settling as it fades.
-    const float swing = shake * shake;
-    sample.shakePitchRadians = -settings.shake.pitchRadians * swing;
-    sample.shakeRollRadians = settings.shake.rollRadians * swing;
-    if (attackerBearing_) {
-        const float alpha = Fade(elapsed, settings.direction.seconds);
+    if (settings.flash) sample.flashAlpha = settings.flash->peakAlpha * Fade(elapsed, settings.flash->seconds);
+    sample.hpHighlighted = settings.hpHighlight && elapsed >= 0 && elapsed < settings.hpHighlight->seconds;
+    if (settings.shake) {
+        const float shake = Fade(elapsed, settings.shake->seconds);
+        // One damped swing: up and to the side, settling as it fades.
+        const float swing = shake * shake;
+        sample.shakePitchRadians = -settings.shake->pitchRadians * swing;
+        sample.shakeRollRadians = settings.shake->rollRadians * swing;
+    }
+    if (attackerBearing_ && settings.direction) {
+        const float alpha = Fade(elapsed, settings.direction->seconds);
         if (alpha > 0) {
             sample.directionRadians = Math::WrapRadians(*attackerBearing_ - viewYaw);
             sample.directionAlpha = alpha;
@@ -170,16 +193,16 @@ bool HitMarker::Observe(const std::uint64_t shotTick, const bool hit, const bool
 }
 
 void HitMarker::ConfirmKill(const std::uint64_t shotTick, const double nowSeconds, const HitFeedbackSettings& settings) noexcept {
-    if (!active_ || kill_ || shotTick != markedTick_) return;
-    if (!(nowSeconds - startSeconds_ < settings.hitMarker.seconds)) return;
+    if (!active_ || kill_ || shotTick != markedTick_ || !settings.hitMarker || !settings.hitMarker->kill) return;
+    if (!(nowSeconds - startSeconds_ < settings.hitMarker->seconds)) return;
     kill_ = true;
     startSeconds_ = nowSeconds;
 }
 
 HitMarkerSample HitMarker::Sample(const double nowSeconds, const HitFeedbackSettings& settings) const noexcept {
-    if (!active_ || !std::isfinite(nowSeconds)) return {};
-    if (kill_) return {Fade(nowSeconds - startSeconds_, settings.hitMarker.kill.seconds), head_, true};
-    return {Fade(nowSeconds - startSeconds_, settings.hitMarker.seconds), head_, false};
+    if (!active_ || !std::isfinite(nowSeconds) || !settings.hitMarker) return {};
+    if (kill_ && settings.hitMarker->kill) return {Fade(nowSeconds - startSeconds_, settings.hitMarker->kill->seconds), head_, true};
+    return {Fade(nowSeconds - startSeconds_, settings.hitMarker->seconds), head_, false};
 }
 
 void ClientView::Reset(const float yaw, const float pitch) noexcept {

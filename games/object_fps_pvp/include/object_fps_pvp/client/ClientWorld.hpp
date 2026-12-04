@@ -203,11 +203,15 @@ struct PresentationContent final {
     present::OverheadSettings overhead;
     // By weapon, in the weapon table's order (weapons/weapons.json; an Item's weapon is an index into it).
     std::vector<ViewmodelDefinition> viewmodels;
+    // What the files do not give and so does not show, one line each naming the file (a file not there, a part a file
+    // does not have); the one who loads tells them.
+    std::vector<std::string> omitted;
 };
 
 // Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json, and
 // for each weapon of weapons/weapons.json the definitions its weapon.json names: viewmodel and world, relative to its
-// folder, through the catalog); nullopt with error naming the file.
+// folder, through the catalog); nullopt with error naming the file. A presentation file that is not there, or a part
+// of one it does not have, is no error: what it gives does not show (PresentationContent::omitted).
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
 // The game's content and the presentation's, shared by every World's build (boot-logo declaration 4.6): given at

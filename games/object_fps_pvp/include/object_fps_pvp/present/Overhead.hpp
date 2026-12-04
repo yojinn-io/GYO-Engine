@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace object_fps_pvp::present {
 
@@ -18,33 +19,46 @@ namespace object_fps_pvp::present {
 // its health at or below the low mark; after the last hit it holds, then fades.
 enum class OverheadPolicy : std::uint8_t { Always, Engaged };
 
+// Each part is the file's member of its name; a part the file does not have does not show: no head_clearance_metres:
+// no label at all; no name: no names; no bar: no bars; no engaged: a bar shows only for OverheadPolicy::Always.
 struct OverheadSettings final {
     // Metres above the thing's anchor (a player's head, the top of a target) the label stands at.
-    float headClearanceMetres{};
-    float textPixels{};
-    std::array<float, 3> nameColor{};
-    // After the crosshair leaves a thing its name stays aimLingerSeconds, then fades over aimFadeSeconds.
-    double aimLingerSeconds{};
-    double aimFadeSeconds{};
-    // A name is at its full size within scaleFullMetres, and smaller beyond as a thing in the world would be
-    // (scaleFullMetres / distance), never below scaleMinimum.
-    float scaleFullMetres{};
-    float scaleMinimum{};
+    std::optional<float> headClearanceMetres;
+    struct Name final {
+        float textPixels{};
+        std::array<float, 3> color{};
+        // After the crosshair leaves a thing its name stays aimLingerSeconds, then fades over aimFadeSeconds.
+        double aimLingerSeconds{};
+        double aimFadeSeconds{};
+        // A name is at its full size within scaleFullMetres, and smaller beyond as a thing in the world would be
+        // (scaleFullMetres / distance), never below scaleMinimum.
+        float scaleFullMetres{};
+        float scaleMinimum{};
+    };
+    std::optional<Name> name;
     // The bar under the name: its size, the gap between the name and the bar, its back, its fill and its fill at or
-    // below lowHealth.
-    float barWidthPixels{}, barHeightPixels{}, gapPixels{};
-    std::array<float, 3> backColor{};
-    float backAlpha{};
-    std::array<float, 3> fillColor{};
-    std::array<float, 3> lowColor{};
-    // A fraction of the whole health in (0, 1).
-    float lowHealth{};
-    double holdSeconds{};
-    double fadeSeconds{};
+    // below Engaged::lowHealth.
+    struct Bar final {
+        float widthPixels{}, heightPixels{}, gapPixels{};
+        std::array<float, 3> backColor{};
+        float backAlpha{};
+        std::array<float, 3> fillColor{};
+        std::array<float, 3> lowColor{};
+    };
+    std::optional<Bar> bar;
+    struct Engaged final {
+        // A fraction of the whole health in (0, 1).
+        float lowHealth{};
+        double holdSeconds{};
+        double fadeSeconds{};
+    };
+    std::optional<Engaged> engaged;
 };
 
-// Parses ui/overhead.json (version 2); nullopt with an error naming the member otherwise.
-[[nodiscard]] std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, std::string& error);
+// Parses ui/overhead.json (version 2); nullopt with an error naming the member otherwise. A part it does not have is
+// told in omitted (one line each, when given); a part it has is read whole, and a member it does not know is an error.
+[[nodiscard]] std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, std::string& error,
+                                                                    std::vector<std::string>* omitted = nullptr);
 
 // The fraction of a health bar for milli-points of a whole (both in milli-points): the whole points a player reads
 // (sim::DisplayPoints), so a thing with any health left never shows an empty bar. 0 when whole is 0.
