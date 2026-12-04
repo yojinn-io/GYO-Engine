@@ -38,6 +38,8 @@
 
 修訂 10（2026-12-04）：**開工前對照**（主會話通知 #410 已合併，HANDOFF `v8-arch-gyo2-1204-merge-410-approve-413-425`；本分支已 merge `origin/gyo2` `91ecf06e`）。對照 #384（`cdd3402e`）與 #410（`51a04c14`）實際合併的程式，結果在第 12 節。**有一處要先決定（第 12.1 節 K）**，其他照合併後的名字改、不改意思。決定前不動工。
 
+修訂 11（2026-12-04）：使用者對 K 的回覆（side chat 轉主會話轉來）：「K3′，先讓卡片估範圍」。**不是動工前核准，也不是 K 的最終決定。** K3′：`ActiveItem.target` 改成「想要的槽」，`target == slot`＝沒在換、`target != slot`＝正在換；0 只代表槽 0（預設武器／拳頭）。收槍＝`target = 0`，收完 `slot = 0`、`target = 0`。範圍估算在第 13 節（對照 `origin/gyo2` `87c8c3da`）。不動工。
+
 **使用者原話**（最初）：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 
 **依據**：HANDOFF `v8-arch-gyo2-inventory-i1-a`～`-f`、`-inventory-i1-approved`、`-inventory-settlement`、`-authority-hash-not-fixed-needs`、`-weapon-switch-*`、`-weapon-model-draw-hide-emptyhand`、`-render-b2-b4-punch-approved`；#390 分支（`claude/infallible-mayer-554ad2`，head `04816cb7`）的 `inventory-integration-declaration.zh-Hant.md`、`inventory-i1-declaration.zh-Hant.md`；#384 分支（`claude/gyo2-weapon-switch`，head `2132e237`）的 `weapon-switch-declaration.zh-Hant.md`；`origin/gyo2` `3eac99d5` 的程式。
@@ -631,4 +633,111 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 
 - 建置與測試的機器規則換了（Linux 主機只經 docker context，記憶 `linux-host-ssh-key`）：實作時照新規則，第 9.1 節的「`~/Workspace/unarmed-punch`」改成主會話指定的地方。
 - 第一人稱的手臂片段（第 4.7.1 節）還沒收到：第 4 步等素材；其他步不受影響。
+
+---
+
+## 13. K3′ 的範圍估算（修訂 11，2026-12-04；只估、不動工）
+
+對照 `origin/gyo2` `87c8c3da`。行號都是這個 commit 的。
+
+### 13.1 要改的檔與函式
+
+**K3′ 的規則**：`ActiveItem{slot, target, since, readyTick}`；`target == slot`＝沒在換；`target != slot`＝正在換到 `target`（0＝預設武器）。
+
+| # | 位置 | 現在 | K3′ 要改成 | 類別 |
+|---|---|---|---|---|
+| 1 | `include/object_fps_pvp/world/Components.hpp:236-247`（`ActiveItem` 的說明與欄位註解） | `target` 註解「0: no change under way」 | 改說明：`target` 是想要的槽，`== slot` 沒在換 | 註解 |
+| 2 | 同檔 `:245` `Ready()` | `target == 0 && tick >= readyTick` | `target == slot && tick >= readyTick` | 規則 |
+| 3 | `src/world/PvpWorld.cpp:566` `SwitchWeapons` 開始換的條件 | `active.target == 0 && … && input.select != active.slot && WeaponInSlot(select)` | `active.target == active.slot && …`；`select == 255` 時目標＝0（收槍，`ActiveItem.slot != 0` 才收）；拔槍中斷（`-weapon-switch-draw-interrupt`）的判斷也在這一行，跟著改 | 規則 |
+| 4 | 同 `:568` 開始換 | `active.target = input.select` | 收槍時 `active.target = 0` | 規則 |
+| 5 | 同 `:571` 換到一半 | `if (active.target != 0)` | `if (active.target != active.slot)` | 規則 |
+| 6 | 同 `:574-580` 收完 | 目標格有武器 → `slot = target`、`readyTick = …`；最後 `target = 0`（目標格空了＝「回到原處」也是 `target = 0`） | 目標是 0 或目標格有武器 → `slot = target`、`readyTick`（拳頭的 `draw_seconds`）；**目標格空了 → `target = slot`**（回到原處）。不再有「`target = 0`」這一句 | 規則 |
+| 7 | 同 `:855-856` `RespawnPlayers` | `const ActiveItem first{FirstWeaponSlot(…)}`（`target` 預設 0） | `ActiveItem{s, s, 0, 0}`：**`target` 要等於 `slot`**，否則重生後變成「正在換到 0」 | 規則（新的容易錯處） |
+| 8 | `src/world/Carried.cpp:101`（進場的「身上」：`plan.active.slot = FirstWeaponSlot(…)`）、`include/object_fps_pvp/world/Carried.hpp:84` | 只設 `slot` | `slot` 與 `target` 一起設 | 同上 |
+| 9 | `src/world/GroundItems.cpp:150` `PickUpItems`（空手撿起武器直接拿在手上，I2） | `holding.Read().slot == 0 → holding->slot = plan.slot` | 同時設 `target = plan.slot`；條件改成「`slot == 0` 且沒在換」（正在收槍到 0 的人撿起槍：照現在的規則是「還拿著舊槍」，不套用） | 規則 |
+| 10 | `src/world/PvpWorld.cpp:942`、`:1053`（`SeatPlayers`、`SpawnLocalPlayer` 用 `ActiveItem{}`） | `{0,0,0,0}` | 不用改（`slot == target == 0`＝拿預設武器、沒在換） | — |
+| 11 | `include/object_fps_pvp/world/PvpWorld.hpp:290-300` `HeldChange`、`src/world/PvpWorld.cpp:1718-1719` `HeldChangeOf` | `HeldChange{target, since, hideSeconds, readyTick, drawSeconds}`，「`target != 0` 正在收」 | `HeldChange` 加 `bool changing`（＝`target != slot`），`HeldChangeOf` 填它。`HeldChange` 只在本機的 World 之間傳（`src/client/ClientExchange.hpp:51-52`），不上網路 | 介面 |
+| 12 | `src/world/PvpWorld.cpp:1749` `AnimationInputOf` | `if (change.target != 0)` → `hideStart`／`hideEnd` | `if (change.changing)` | 規則（第一人稱 `Hide`、第三人稱 `lowered` 都讀它） |
+| 13 | `src/world/PvpWorld.cpp:476-480` `ChangeOf`、`src/client/ClientWorld.cpp:1957-1959` `HeldViewOf` | 呼叫 `HeldChangeOf` | 不用改（跟著 #11） | — |
+| 14 | `src/world/PvpWorld.cpp:124-129` `HashValue(ActiveItem)`、`:204-212` `ActiveItemCodec` | 四欄依序 | **形狀不改**；codec 版本建議 2 → 3（見第 13.2 節） | codec |
+
+共 **6 個檔、約 12 處**（程式碼）。另外本批原本就要改的 `Wielding.hpp`（slot 0＝預設武器）不因 K3′ 多改。
+
+### 13.2 codec／hash：形狀不變，值的意思變
+
+- **欄位形狀**：不變（`slot`、`target`、`since`、`readyTick` 四個整數，同樣的順序寫進 hash 與 codec）。
+- **值的意思變**：「拿著 1 號、沒在換」以前是 `{1, 0, …}`，K3′ 是 `{1, 1, …}`；`{1, 0, …}` 在 K3′ 的意思是「正在收槍」。同一串位元組在兩版裡是不同的狀態。
+- **所以建議 codec 版本 2 → 3**（`ActiveItemCodec` 最後一個數字）：版本進 protocol hash，舊 Client 連新 Match 會在連線時被擋，不會把 `{1, 0}` 讀成另一個意思。只升版號，讀寫的程式不變。
+- **權威 digest**：核心 PvP「只拿射釘槍」的場次，每一幀的 `ActiveItem` 從 `{1, 0, 0, 0}` 變成 `{1, 1, 0, 0}`，digest 的值會變；結果（位置、命中、血量…）不變。本批的 A/B 本來就是比結果、不比 digest（第 9.5 節），不用另外處理。
+- **既有資料要不要轉**：
+  - 存檔：`ActiveItem` 不在存檔裡（S7 的「身上」只帶物品與格，進場時 `FirstWeaponSlot` 重算），**不用轉**。
+  - wire：沒有長期保存的 wire 資料；版本升了，舊的連不上，**不用轉**。
+  - 測試資料：repo 裡沒有序列化 `ActiveItem` 的檔（`git grep ActiveItem` 在 `tests/**/*.json`、`assets/**` 都是 0 筆），只有測試程式裡寫的期待值（第 13.3 節）。
+  - 錄影：repo 裡沒有存 `ActiveItem` 的錄影檔；主 checkout `build/evidence/` 的證據檔沒有逐一查（實作時 `grep` 一次）。
+
+### 13.3 測試：要改的斷言
+
+全部在 #384、I2 的測試裡；**改的是期待值的寫法（「沒在換」的表示法），守的性質不變**。
+
+| 檔:行 | 現在 | K3′ | 改什麼 |
+|---|---|---|---|
+| `tests/object_fps_pvp/world/SwitchTests.cpp:254` `[ws-start]` | `ActiveItem{1, 2, began, 0}` | 不變 | — |
+| 同 `:266` `[ws-put-away]` | `{2, 0, began, began + hide + draw}` | `{2, 2, …}` | 期待值 |
+| 同 `:318`、`:327` `[ws-respawn-first]` | `{1, 0, 0, 0}` | `{1, 1, 0, 0}` | 期待值 |
+| 同 `:338`、`:345` `[ws-one-weapon]` | `{1, 0, 0, 0}` | `{1, 1, 0, 0}` | 期待值 |
+| 同 `:339`、`:346` `[ws-empty-hand]` | `{0, 0, 0, 0}` | 不變 | — |
+| 同 `:353` `[ws-ignore]` | `{1, 0, 0, 0}` | `{1, 1, 0, 0}` | 期待值 |
+| 同 `:201`、`:323`、`:370` `[ws-busy]`、`:380` `[ws-draw-interrupt]` | `.target == 2U`／`1U` | 不變 | — |
+| 同 `:446` | `.target == 0U`（換完了） | `.target == .slot` | 寫法（判斷「沒在換」） |
+| 同 `:532` | `before.change.target == 0U`（沒在換） | `!before.change.changing` | 寫法 |
+| 同 `:542` | `hiding.change.target == 2U` | 不變，另加 `hiding.change.changing` | 加一句 |
+| `tests/object_fps_pvp/world/PickupTests.cpp:772` `[ws-pickup-ak]` | `{2, 0, 0, 0}` | `{2, 2, 0, 0}` | 期待值 |
+| `tests/object_fps_pvp/world/PickupTests.cpp:102` | 生成時 `ActiveItem{}` | 不變 | — |
+
+合計 **SwitchTests 9 處、PickupTests 1 處**。測試裡建 `ActiveItem{s, 0, …}` 當起始狀態的地方（`WorldTestSupport.hpp` 等）實作時 `git grep "ActiveItem{"` 再列一次。
+
+**改判定的檢證**：
+
+- 守的性質：「拿著一把、沒在換的玩家可以開槍、換彈；換槍中不行；重生回到第 1 把；空手撿起武器直接拿在手上」——全部不變。
+- 緩的面：沒有。所有改的期待值都是同一個狀態換一種寫法（`target` 從 0 改成等於 `slot`）。
+- 締的面：新加——`{1, 0, …}`（正在收槍）時 `Ready()` 是 false；重生、進場、撿起後 `target == slot`（防第 13.1 節 #7～#9 那一類錯）；收槍走完 `{0, 0, …}`。
+- 其他判定是否繼續守：「沒在換」的每一個舊斷言都改寫成 `target == slot`，沒有刪掉任何一條；檢證者照實際資料確認。
+
+### 13.4 突變
+
+**find 會失效、要改寫的**（`games/object_fps_pvp/docs/mutations.json`）：
+
+| 名稱 | 現在的 find | 為什麼失效 |
+|---|---|---|
+| `pvp-ws-hide-fires`、`pvp-ws-draw-fires` | `return target == 0 && tick >= readyTick;` | `Ready()` 改寫 |
+| `pvp-ws-busy-select`、`pvp-ws-draw-interrupt-ignored` | `if (active.target == 0 && input.present != 0` | 開始換的條件改寫 |
+| `pvp-active-fixed-first` | `plan.active.slot = FirstWeaponSlot(rules, made);` | 改成一起設 `slot`、`target` |
+| `pu-no-active-on-pickup` | `… holding.Read().slot == 0) holding->slot = plan.slot;` | 一起設 `target`、條件加「沒在換」 |
+
+不受影響：`pvp-ws-no-draw-time`、`pvp-ws-active-not-sent`（codec 的讀寫字面不變）、`pvp-tp-judge-*`。
+
+**新增**（約 6 個）：`Ready()` 改回看 `target == 0`；收完不把 `target` 設成目標（留著不同＝永遠在換）；目標格空了時 `target` 設成 0（應該回到 `slot`）；重生時 `target` 不等於 `slot`；撿起時不設 `target`；`HeldChange.changing` 恆為 false（第一人稱、`lowered` 不播收槍）。
+
+### 13.5 和 #427（音效）、#425（移動屬性）的重疊
+
+| PR | 狀態（2026-12-04） | 和 K3′ 碰到的 |
+|---|---|---|
+| **#427** `v8-arch-gyo2-sound-fill`（`claude/gyo2-sound-fill` `568b229c`） | 開著，分支上已有程式 | **會碰到**：(1) 換槍音效讀 `held->change.target != 0` 當「正在換」（#427 的 `ClientWorld.cpp` 新加一行，`present::WeaponChangeTicks{…, held->change.target != 0, …}`）——K3′ 之後收槍到 0 也是在換，這一行要改成 `change.changing`；(2) `GroundItems.cpp` 的 `PickUpItems` 同一段（#427 加 `PickupRecord`，K3′ 改 `:150`）；(3) `PvpWorld.cpp` 的玩家生成 bundle（#427 加 `PickupRecord`；本批原本就要加玩家身上的 `WeaponTiming`）與 `UseWeapons` 的開槍那一段（#427 加空膛 `lastDryTick`）。**先後**：#427 先合，本批 merge 後改 (1)；本批先合，#427 要跟著改 (1)。都是一行，但**一定要有人改**，不然收槍不會播音效 |
+| **#425** `v8-arch-gyo2-movement-split`（`e6702075`） | 只有宣告（diff 只有一個 `.md`） | 不碰：移動屬性在 `MovePlayers`、角色資料的 `movement`；K3′ 不碰它們。之後 #425 改 `character.json` 時和本批的 `default_weapon`（version 4）會改同一個檔的版本號，要排先後（和 K 無關） |
+
+### 13.6 K1 與 K3′ 並排
+
+| | **K1**（`target` 保留值＝換到預設武器） | **K3′**（`target`＝想要的槽，`== slot` 沒在換） |
+|---|---|---|
+| 程式要改 | 3 檔約 4 處：`Components.hpp` 加常數與註解；`SwitchWeapons` 認得保留值（開始、收完各一處）；`HeldChangeOf` 不用改（保留值不是 0，`target != 0` 照樣是「正在換」） | 6 檔約 12 處（第 13.1 節） |
+| codec／hash | 形狀、值的意思都不變（舊的值照舊）；不用升版 | 形狀不變、**值的意思變**；建議升版 2 → 3 |
+| 測試 | #384、I2 的斷言 **0 處**要改；新加收槍的測試 | **10 處**期待值或寫法要改（第 13.3 節）＋新測試 |
+| 突變 | 0 個失效；新增約 4 個 | **6 個** find 失效要改寫；新增約 6 個 |
+| #427 | 不受影響 | 要改一行（`change.target != 0` → `changing`），看誰先合 |
+| 新的容易錯處 | 保留值不能流進 `slot` 或拿來當格的索引（`SwitchWeapons` 收完時換成 0） | 每個建 `ActiveItem` 的地方都要讓 `target == slot`，漏一處就是「正在收槍」（重生、進場、撿起三處已列；之後加新的生成點也要記得）。可用一個建構函式（例 `ActiveItem::Holding(slot)`）減少漏寫 |
+| 模型清不清楚 | 「0＝沒在換」與「保留值＝換到 0」兩種特例並存 | `target` 只有一個意思（想要的槽），「在不在換」＝兩欄比較；0 不再兼兩種意思 |
+| 估計時間（加在第 9.2 節上） | ＋1.5 小時 | ＋4～5 小時（含改測試、突變、#427 的協調） |
+| 風險 | 低（舊行為的程式路徑不動） | 中（#384 剛合併的語意整個換一種寫法；回滾、複製、第一人稱、第三人稱、音效都讀「在不在換」） |
+
+**卡片的看法**：K3′ 的好處是語意乾淨（0 不再兼兩種意思）。代價是改 #384 剛合併、已核准的資料語意，牽動 #427 正在寫的一行。兩者在玩家看得到的行為上完全相同。要選 K3′，建議把第 13.1 節 #7～#9 收成一個建構函式，並在 #427 合併前後由主會話排好誰改那一行。**最後選哪一個由使用者定。**
 
