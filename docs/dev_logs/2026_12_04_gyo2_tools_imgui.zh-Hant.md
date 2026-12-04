@@ -95,6 +95,11 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
   2. GCC 的 `-Wmissing-field-initializers`（`FileDialogResult{.tag = …}`，警告基準比對）：改成先建再設 `tag`。
   3. `go_checks.py plan` 報 `games/object_fps_pvp` 沒有 `go.mod`：檔案在 repo 裡；這一步是 `always()`，接在失敗的「拿掉 SDL Plugin 的建置」之後，推測是前一步中途停下留下的狀態。未確認，看下一次 L1。
 
+### 突變（D184，審查修正後）
+
+- 改過的程式與測試的突變全部重跑：`imgui_mutations.json` 原有的 22 個（10 個照新的程式改了 find）＋新增 10 個（時間、數字鍵盤、跨型別的順序、`WindowFocused`、IN-4、游標「變了才寫」、`None` 藏游標、組字的位置、只送改動的區域、同 order 取大的）：**32/32 killed**。對話框 `tools-dialog-*` 3 個＋新增 `tools-dialog-filter-unjoined`：**4/4 killed**。證據：主 checkout 的 `build/evidence/gyo2-tools-imgui/review-fix/`。第一次跑對話框時 `--only` 用逗號串起來，比對不到，結果 0/0；照執行器的寫法（空白分隔）重跑。
+- 沒有突變的：`Sync` 的「差太多就整張」（要錯過 64 次以上的改動才走得到，沒有測試）、渲染 World 換掉後重建（測試 `imgui_textures: a render World made anew` 守著，沒另加突變）。
+
 ### 規則對照
 
 - OS 邊界守衛抓到測試裡的 `std::filesystem` 與 `_WIN32`（本機只跑了一部分測試，L1 才抓到）。
@@ -103,6 +108,6 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 
 ## 還沒做
 
-- L1 三平台（修正後重跑）、突變重跑（見下一次更新）。
+- L1 三平台（修正後重跑，run 47358501060）。
 - Windows 實機按一次輸入法（T0 完成條件的例外；交主會話安排）。
 - 清 `GyoComponents`（停止條件，交主會話）。
