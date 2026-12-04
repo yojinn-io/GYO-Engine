@@ -676,26 +676,6 @@ TEST_CASE("runtime: the music restarted while it comes back from a duck keeps co
     CHECK(after.gainsSubmitted == before.gainsSubmitted + 2);
 }
 
-TEST_CASE("runtime: a sound file that does not load leaves that sound silent and the game playing") {
-    namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "object_connect_runtime_missing_intro";
-    fs::remove_all(root);
-    fs::copy(OBJECT_CONNECT_CONTENT_ROOT, root, fs::copy_options::recursive);
-    fs::remove(root / "audio" / "bgm_start.wav");
-    {
-        Game game(root.string());
-        game.LoadContent();
-        game.OpenWindow();
-        const AU::MixerStats stats = game.Sound();
-        CHECK(stats.submitted == 1); // the loop alone
-        CHECK_FALSE(game.SoundState().intro.Valid());
-        CHECK(game.SoundState().loop.Valid());
-        game.Press(I::KeyCode::Enter);
-        CHECK(game.Screen() == GameScreen::LevelSelect);
-    }
-    fs::remove_all(root);
-}
-
 // A copy of the content with some files taken out (the game's own data: small).
 struct ContentWithout final {
     std::filesystem::path root;
@@ -706,11 +686,26 @@ struct ContentWithout final {
         fs::copy(OBJECT_CONNECT_CONTENT_ROOT, root, fs::copy_options::recursive);
         for (const std::string& file : removed) REQUIRE(fs::remove(root / file));
     }
+    ContentWithout(const ContentWithout&) = delete;
+    ContentWithout& operator=(const ContentWithout&) = delete;
     ~ContentWithout() {
         std::error_code ignored;
         std::filesystem::remove_all(root, ignored);
     }
 };
+
+TEST_CASE("runtime: a sound file that does not load leaves that sound silent and the game playing") {
+    const ContentWithout content("object_connect_runtime_missing_intro", {"audio/bgm_start.wav"});
+    Game game(content.root.string());
+    game.LoadContent();
+    game.OpenWindow();
+    const AU::MixerStats stats = game.Sound();
+    CHECK(stats.submitted == 1); // the loop alone
+    CHECK_FALSE(game.SoundState().intro.Valid());
+    CHECK(game.SoundState().loop.Valid());
+    game.Press(I::KeyCode::Enter);
+    CHECK(game.Screen() == GameScreen::LevelSelect);
+}
 
 TEST_CASE("runtime: a node picture that does not load is drawn by the game, and the game plays") {
     // heart.png is nodes.csv's, kidney.png a map's (stage_02).

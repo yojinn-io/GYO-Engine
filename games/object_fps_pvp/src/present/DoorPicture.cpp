@@ -8,7 +8,7 @@
 
 namespace object_fps_pvp::present {
 
-std::optional<DoorPictureSettings> ParseDoorPictureSettings(const std::string& text, std::string& error, std::vector<std::string>* omitted) {
+std::optional<DoorPictureSettings> ParseDoorPictureSettings(const std::string& text, std::string& error) {
     error.clear();
     try {
         const auto document = data::ParseDocument(text);
@@ -19,8 +19,6 @@ std::optional<DoorPictureSettings> ParseDoorPictureSettings(const std::string& t
             const auto seconds = static_cast<float>(data::Number(data::Member(json, "swing_seconds"), "swing_seconds"));
             if (!std::isfinite(seconds) || seconds < 0.0F || seconds > 10.0F) throw std::runtime_error("swing_seconds is in [0, 10]");
             settings.swingSeconds = seconds;
-        } else if (omitted != nullptr) {
-            omitted->push_back("no 'swing_seconds': a door's picture does not swing");
         }
         data::OnlyMembers(json, {"version", "swing_seconds"}, "the settings");
         return settings;
@@ -28,6 +26,12 @@ std::optional<DoorPictureSettings> ParseDoorPictureSettings(const std::string& t
         error = exception.what();
         return std::nullopt;
     }
+}
+
+std::vector<std::string> LeftOut(const DoorPictureSettings& settings) {
+    std::vector<std::string> lines;
+    if (!settings.swingSeconds) lines.emplace_back("the swing_seconds member (a door's picture does not swing)");
+    return lines;
 }
 
 float SwingToward(const float turned, const bool open, const double seconds, const DoorPictureSettings& settings) noexcept {

@@ -687,7 +687,7 @@ int main(int argc, char** argv) {
             return loaded;
         }
         loaded.game = std::make_shared<const PW::GameContent>(std::move(*game));
-        for (const std::string& omitted : presentation->omitted) Log(GYO::Engine::Base::LogLevel::Warning, "does not show: " + omitted);
+        for (const std::string& line : presentation->leftOut) Log(GYO::Engine::Base::LogLevel::Warning, line);
         loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
         if (verbose) {
             const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();

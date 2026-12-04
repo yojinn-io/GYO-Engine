@@ -56,24 +56,27 @@ struct OverheadSettings final {
 };
 
 // Parses ui/overhead.json (version 2); nullopt with an error naming the member otherwise. A part it does not have is
-// told in omitted (one line each, when given); a part it has is read whole, and a member it does not know is an error.
-[[nodiscard]] std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, std::string& error,
-                                                                    std::vector<std::string>* omitted = nullptr);
+// left out; a part it has is read whole, and a member it does not know is an error.
+[[nodiscard]] std::optional<OverheadSettings> ParseOverheadSettings(const std::string& text, std::string& error);
+
+// What the settings do not write, one line each: the part and what so does not show.
+[[nodiscard]] std::vector<std::string> LeftOut(const OverheadSettings& settings);
 
 // The fraction of a health bar for milli-points of a whole (both in milli-points): the whole points a player reads
 // (sim::DisplayPoints), so a thing with any health left never shows an empty bar. 0 when whole is 0.
 [[nodiscard]] float HealthFraction(std::uint32_t milliPoints, std::uint32_t wholeMilliPoints) noexcept;
 
-// The alpha of a health bar this frame. health: the bar's fraction (none: no bar). lastOwnHit: when the own player last
-// hit the thing (none: never), on the clock of now.
+// The alpha of a health bar this frame, with the settings' bar part. health: the bar's fraction (none: no bar).
+// lastOwnHit: when the own player last hit the thing (none: never), on the clock of now. engaged: the settings' engaged
+// part (none: an Engaged bar does not show).
 [[nodiscard]] float OverheadBarAlpha(OverheadPolicy policy, std::optional<float> health, std::optional<double> lastOwnHit,
-                                     double nowSeconds, const OverheadSettings& settings) noexcept;
+                                     double nowSeconds, const std::optional<OverheadSettings::Engaged>& engaged) noexcept;
 
 // The alpha of a name this frame. lastAimed: when the crosshair last rested on its thing (none: not since it was
 // last let go of), on the clock of now.
-[[nodiscard]] float AimedNameAlpha(std::optional<double> lastAimed, double nowSeconds, const OverheadSettings& settings) noexcept;
+[[nodiscard]] float AimedNameAlpha(std::optional<double> lastAimed, double nowSeconds, const OverheadSettings::Name& name) noexcept;
 
 // The scale of a name whose thing is distanceMetres from the eye.
-[[nodiscard]] float NameScale(float distanceMetres, const OverheadSettings& settings) noexcept;
+[[nodiscard]] float NameScale(float distanceMetres, const OverheadSettings::Name& name) noexcept;
 
 } // namespace object_fps_pvp::present

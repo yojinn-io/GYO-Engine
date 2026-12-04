@@ -16,9 +16,11 @@ struct DoorPictureSettings final {
     std::optional<float> swingSeconds;
 };
 
-// No swing_seconds is told in omitted (when given); a member it does not know is an error.
-[[nodiscard]] std::optional<DoorPictureSettings> ParseDoorPictureSettings(const std::string& text, std::string& error,
-                                                                          std::vector<std::string>* omitted = nullptr);
+// A member it does not know is an error.
+[[nodiscard]] std::optional<DoorPictureSettings> ParseDoorPictureSettings(const std::string& text, std::string& error);
+
+// What the settings do not write, one line each: the member and what so does not show.
+[[nodiscard]] std::vector<std::string> LeftOut(const DoorPictureSettings& settings);
 
 // How far a door's picture is turned (0: shut, 1: open) after `seconds` more toward its state: at the settings' pace,
 // never past it.

@@ -66,8 +66,8 @@ struct GameContent final {
     GYO::Engine::Asset::Handle<GYO::Engine::Text::FontData> uiFont;
     // In MouseCursorIcon order. Optional: an icon whose picture did not load is a warning, and the system's cursor
     // shows for it (cursorShown false).
-    std::array<GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData>, 3> cursors;
-    std::array<bool, 3> cursorShown{};
+    std::array<GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData>, kCursorIds.size()> cursors;
+    std::array<bool, kCursorIds.size()> cursorShown{};
     // In SoundId order; a sound that did not load has an empty clip here.
     std::array<GYO::Engine::Asset::Handle<GYO::Engine::Audio::Clip>, 4> sounds;
     std::array<GYO::Engine::Audio::Clip, 4> clips;

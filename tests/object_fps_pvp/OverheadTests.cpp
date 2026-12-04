@@ -84,51 +84,51 @@ TEST_CASE("A health bar's fraction is the whole points a player reads: any healt
 TEST_CASE("A health bar shows always, or while engaged: a recent own hit holds it, then it fades; low health keeps it") {
     const OverheadSettings s = ProductSettings();
     const double hit = 10.0;
-    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Always, 1.0F, std::nullopt, 0.0, s) == 1.0F, "[pvp-overhead-always]");
-    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, 1.0F, std::nullopt, 50.0, s) == 0.0F, "[pvp-overhead-engaged-unhit]");
-    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, 0.8F, hit, hit, s) == 1.0F, "[pvp-overhead-hold] at the hit");
-    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, 0.8F, hit, hit + s.engaged->holdSeconds, s) == 1.0F, "[pvp-overhead-hold]");
-    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, 0.8F, hit, hit + s.engaged->holdSeconds + s.engaged->fadeSeconds / 2, s) ==
+    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Always, 1.0F, std::nullopt, 0.0, s.engaged) == 1.0F, "[pvp-overhead-always]");
+    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, 1.0F, std::nullopt, 50.0, s.engaged) == 0.0F, "[pvp-overhead-engaged-unhit]");
+    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, 0.8F, hit, hit, s.engaged) == 1.0F, "[pvp-overhead-hold] at the hit");
+    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, 0.8F, hit, hit + s.engaged->holdSeconds, s.engaged) == 1.0F, "[pvp-overhead-hold]");
+    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, 0.8F, hit, hit + s.engaged->holdSeconds + s.engaged->fadeSeconds / 2, s.engaged) ==
                       doctest::Approx(0.5),
                   "[pvp-overhead-fade]");
-    CHECK(OverheadBarAlpha(OverheadPolicy::Engaged, 0.8F, hit, hit + s.engaged->holdSeconds + s.engaged->fadeSeconds, s) == 0.0F);
-    CHECK(OverheadBarAlpha(OverheadPolicy::Engaged, 0.8F, hit, hit + 100.0, s) == 0.0F);
+    CHECK(OverheadBarAlpha(OverheadPolicy::Engaged, 0.8F, hit, hit + s.engaged->holdSeconds + s.engaged->fadeSeconds, s.engaged) == 0.0F);
+    CHECK(OverheadBarAlpha(OverheadPolicy::Engaged, 0.8F, hit, hit + 100.0, s.engaged) == 0.0F);
     // Hit again: shown again.
-    CHECK(OverheadBarAlpha(OverheadPolicy::Engaged, 0.8F, hit + 100.0, hit + 100.0, s) == 1.0F);
+    CHECK(OverheadBarAlpha(OverheadPolicy::Engaged, 0.8F, hit + 100.0, hit + 100.0, s.engaged) == 1.0F);
     // At or below the low mark it shows, hit or not; just above it does not.
-    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, s.engaged->lowHealth, std::nullopt, 0.0, s) == 1.0F, "[pvp-overhead-low]");
-    CHECK(OverheadBarAlpha(OverheadPolicy::Engaged, 0.2F, std::nullopt, 0.0, s) == 1.0F);
-    CHECK(OverheadBarAlpha(OverheadPolicy::Engaged, s.engaged->lowHealth + 0.01F, std::nullopt, 0.0, s) == 0.0F);
+    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, s.engaged->lowHealth, std::nullopt, 0.0, s.engaged) == 1.0F, "[pvp-overhead-low]");
+    CHECK(OverheadBarAlpha(OverheadPolicy::Engaged, 0.2F, std::nullopt, 0.0, s.engaged) == 1.0F);
+    CHECK(OverheadBarAlpha(OverheadPolicy::Engaged, s.engaged->lowHealth + 0.01F, std::nullopt, 0.0, s.engaged) == 0.0F);
     // No bar (a player's label): never.
-    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Always, std::nullopt, hit, hit, s) == 0.0F, "[pvp-overhead-no-bar]");
+    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Always, std::nullopt, hit, hit, s.engaged) == 0.0F, "[pvp-overhead-no-bar]");
 }
 
 TEST_CASE("A name shows while the crosshair rests on its thing; after it leaves the name lingers, then fades") {
     const OverheadSettings s = ProductSettings();
     const double aimed = 20.0;
-    CHECK_MESSAGE(AimedNameAlpha(std::nullopt, aimed, s) == 0.0F, "[pvp-overhead-name-unaimed] never aimed at: no name");
-    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed, s) == 1.0F, "[pvp-overhead-name-aimed] resting on it");
-    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + s.name->aimLingerSeconds / 2, s) == 1.0F, "[pvp-overhead-name-linger] half way");
-    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + s.name->aimLingerSeconds, s) == 1.0F, "[pvp-overhead-name-linger]");
-    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + s.name->aimLingerSeconds + s.name->aimFadeSeconds / 2, s) == doctest::Approx(0.5),
+    CHECK_MESSAGE(AimedNameAlpha(std::nullopt, aimed, *s.name) == 0.0F, "[pvp-overhead-name-unaimed] never aimed at: no name");
+    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed, *s.name) == 1.0F, "[pvp-overhead-name-aimed] resting on it");
+    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + s.name->aimLingerSeconds / 2, *s.name) == 1.0F, "[pvp-overhead-name-linger] half way");
+    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + s.name->aimLingerSeconds, *s.name) == 1.0F, "[pvp-overhead-name-linger]");
+    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + s.name->aimLingerSeconds + s.name->aimFadeSeconds / 2, *s.name) == doctest::Approx(0.5),
                   "[pvp-overhead-name-fade]");
-    CHECK(AimedNameAlpha(aimed, aimed + s.name->aimLingerSeconds + s.name->aimFadeSeconds, s) == 0.0F);
-    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + 60.0, s) == 0.0F, "[pvp-overhead-name-gone] long after");
+    CHECK(AimedNameAlpha(aimed, aimed + s.name->aimLingerSeconds + s.name->aimFadeSeconds, *s.name) == 0.0F);
+    CHECK_MESSAGE(AimedNameAlpha(aimed, aimed + 60.0, *s.name) == 0.0F, "[pvp-overhead-name-gone] long after");
     // Aimed at again: shown again.
-    CHECK(AimedNameAlpha(aimed + 60.0, aimed + 60.0, s) == 1.0F);
+    CHECK(AimedNameAlpha(aimed + 60.0, aimed + 60.0, *s.name) == 1.0F);
 }
 
 TEST_CASE("A name is smaller with distance, as a thing in the world would be, never below the minimum") {
     const OverheadSettings s = ProductSettings();
-    CHECK_MESSAGE(NameScale(0.0F, s) == 1.0F, "[pvp-overhead-name-scale] at the eye");
-    CHECK(NameScale(s.name->scaleFullMetres, s) == 1.0F);
+    CHECK_MESSAGE(NameScale(0.0F, *s.name) == 1.0F, "[pvp-overhead-name-scale] at the eye");
+    CHECK(NameScale(s.name->scaleFullMetres, *s.name) == 1.0F);
     // Beyond the full distance: full / distance (here above the minimum).
     const float d = s.name->scaleFullMetres / (0.5F * (1.0F + s.name->scaleMinimum));
-    CHECK_MESSAGE(NameScale(d, s) == doctest::Approx(s.name->scaleFullMetres / d), "[pvp-overhead-name-scale-far]");
-    CHECK(NameScale(d, s) < 1.0F);
-    CHECK_MESSAGE(NameScale(s.name->scaleFullMetres * 100.0F, s) == doctest::Approx(s.name->scaleMinimum), "[pvp-overhead-name-scale-floor]");
+    CHECK_MESSAGE(NameScale(d, *s.name) == doctest::Approx(s.name->scaleFullMetres / d), "[pvp-overhead-name-scale-far]");
+    CHECK(NameScale(d, *s.name) < 1.0F);
+    CHECK_MESSAGE(NameScale(s.name->scaleFullMetres * 100.0F, *s.name) == doctest::Approx(s.name->scaleMinimum), "[pvp-overhead-name-scale-floor]");
     // Nearer is never smaller.
-    CHECK(NameScale(d, s) > NameScale(2.0F * d, s));
+    CHECK(NameScale(d, *s.name) > NameScale(2.0F * d, *s.name));
 }
 
 TEST_CASE("Overhead settings: a part left out does not show and is told; a part kept is read whole") {
@@ -141,21 +141,19 @@ TEST_CASE("Overhead settings: a part left out does not show and is told; a part 
         return changed;
     };
     std::string error;
-    std::vector<std::string> omitted;
     // No engaged part: a bar shows only where it always does; told once.
     const auto noEngaged = ParseOverheadSettings(
-        without(",\n  \"engaged\": { \"low_health\": 0.3, \"hold_seconds\": 3.0, \"fade_seconds\": 1.0 }", ""), error, &omitted);
+        without(",\n  \"engaged\": { \"low_health\": 0.3, \"hold_seconds\": 3.0, \"fade_seconds\": 1.0 }", ""), error);
     REQUIRE_MESSAGE(noEngaged, error);
-    CHECK_MESSAGE(omitted.size() == 1, "[pvp-overhead-omitted]");
-    CHECK(omitted.front().find("engaged") != std::string::npos);
+    CHECK_MESSAGE(LeftOut(*noEngaged).size() == 1, "[pvp-overhead-omitted]");
+    CHECK(LeftOut(*noEngaged).front().find("engaged") != std::string::npos);
     CHECK_FALSE(noEngaged->engaged.has_value());
-    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Always, 1.0F, std::nullopt, 0.0, *noEngaged) == 1.0F, "[pvp-overhead-part-optional]");
-    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, 0.1F, 0.0, 0.0, *noEngaged) == 0.0F, "[pvp-overhead-part-optional]");
+    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Always, 1.0F, std::nullopt, 0.0, noEngaged->engaged) == 1.0F, "[pvp-overhead-part-optional]");
+    CHECK_MESSAGE(OverheadBarAlpha(OverheadPolicy::Engaged, 0.1F, 0.0, 0.0, noEngaged->engaged) == 0.0F, "[pvp-overhead-part-optional]");
     // No head clearance: no label; told once.
-    omitted.clear();
-    const auto bare = ParseOverheadSettings(without("\"head_clearance_metres\": 0.35,", ""), error, &omitted);
+    const auto bare = ParseOverheadSettings(without("\"head_clearance_metres\": 0.35,", ""), error);
     REQUIRE_MESSAGE(bare, error);
-    CHECK(omitted.size() == 1);
+    CHECK(LeftOut(*bare).size() == 1);
     CHECK_FALSE(bare->headClearanceMetres.has_value());
     // A part kept is read whole: a missing member inside it still refuses, naming it.
     CHECK_FALSE_MESSAGE(ParseOverheadSettings(without("\"hold_seconds\": 3.0, ", ""), error).has_value(), "[pvp-overhead-part-whole]");
@@ -168,13 +166,13 @@ TEST_CASE("Overhead settings: a part left out does not show and is told; a part 
     CHECK(error.find("'gap'") != std::string::npos);
 }
 
-TEST_CASE("Overhead settings without a name part: no name shows, at no scale") {
+TEST_CASE("Overhead settings with none of the parts: each is left out and told") {
     std::string error;
-    std::vector<std::string> omitted;
-    const auto settings = ParseOverheadSettings(R"({"version": 2})", error, &omitted);
+    const auto settings = ParseOverheadSettings(R"({"version": 2})", error);
     REQUIRE_MESSAGE(settings, error);
-    CHECK_MESSAGE(omitted.size() == 4, "[pvp-overhead-omitted] head clearance, name, bar, engaged");
-    CHECK_MESSAGE(AimedNameAlpha(0.0, 0.0, *settings) == 0.0F, "[pvp-overhead-part-optional]");
-    CHECK(NameScale(100.0F, *settings) == 1.0F);
-    CHECK(OverheadBarAlpha(OverheadPolicy::Always, 1.0F, std::nullopt, 0.0, *settings) == 0.0F);
+    CHECK_MESSAGE(LeftOut(*settings).size() == 4, "[pvp-overhead-omitted] head clearance, name, bar, engaged");
+    CHECK_FALSE_MESSAGE(settings->headClearanceMetres.has_value(), "[pvp-overhead-part-optional]");
+    CHECK_FALSE(settings->name.has_value());
+    CHECK_FALSE(settings->bar.has_value());
+    CHECK_FALSE(settings->engaged.has_value());
 }

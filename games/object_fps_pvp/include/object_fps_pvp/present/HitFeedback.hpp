@@ -56,10 +56,12 @@ struct HitFeedbackSettings final {
     std::optional<HitMarker> hitMarker;
 };
 
-// Parses ui/hit_feedback.json (version 3); nullopt with an error otherwise. A section it does not have is told in omitted
-// (one line each, when given); a section it has is read whole, and a member it does not know is an error.
-[[nodiscard]] std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& text, std::string& error,
-                                                                          std::vector<std::string>* omitted = nullptr);
+// Parses ui/hit_feedback.json (version 3); nullopt with an error otherwise. A section it does not have is left out; a
+// section it has is read whole, and a member it does not know is an error.
+[[nodiscard]] std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& text, std::string& error);
+
+// What the settings do not write, one line each: the section and what so does not show.
+[[nodiscard]] std::vector<std::string> LeftOut(const HitFeedbackSettings& settings);
 
 // The hits a player took in its current life: which life it is, and how many
 // hits it has taken in it. A new life starts again from no hits.
@@ -133,9 +135,9 @@ class HitMarker final {
 public:
     // Whether this shot is now the marked one.
     bool Observe(std::uint64_t shotTick, bool hit, bool head, double nowSeconds) noexcept;
-    // The shot of shotTick killed what it hit.
-    void ConfirmKill(std::uint64_t shotTick, double nowSeconds, const HitFeedbackSettings& settings) noexcept;
-    [[nodiscard]] HitMarkerSample Sample(double nowSeconds, const HitFeedbackSettings& settings) const noexcept;
+    // The shot of shotTick killed what it hit (with marker's kill part; none: no kill shows).
+    void ConfirmKill(std::uint64_t shotTick, double nowSeconds, const HitFeedbackSettings::HitMarker& marker) noexcept;
+    [[nodiscard]] HitMarkerSample Sample(double nowSeconds, const HitFeedbackSettings::HitMarker& marker) const noexcept;
 
 private:
     bool seen_{};

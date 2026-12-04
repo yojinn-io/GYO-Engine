@@ -47,21 +47,19 @@ float Fade(double elapsed, double seconds) {
 
 } // namespace
 
-std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& text, std::string& error,
-                                                           std::vector<std::string>* omitted) {
+std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& text, std::string& error) {
     error.clear();
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
         if (data::Integer(data::Member(json, "version"), "version") != 3) throw std::runtime_error("unsupported version");
-        // The section of this name, or none (told in omitted: its effect does not show).
-        const auto section = [&](const Json::ObjectView& in, const char* name, const char* effect) -> std::optional<Json::ObjectView> {
+        // The section of this name, or none (left out: its effect does not show).
+        const auto section = [](const Json::ObjectView& in, const char* name) -> std::optional<Json::ObjectView> {
             if (data::HasMember(in, name)) return data::AsObject(data::Member(in, name), name);
-            if (omitted != nullptr) omitted->push_back(std::string("no '") + name + "': " + effect + " does not show");
             return std::nullopt;
         };
         HitFeedbackSettings settings;
-        if (const auto flash = section(json, "flash", "the hit flash")) {
+        if (const auto flash = section(json, "flash")) {
             HitFeedbackSettings::Flash& f = settings.flash.emplace();
             f.color = Color(data::Member(*flash, "color"));
             f.peakAlpha = static_cast<float>(data::Number(data::Member(*flash, "peak_alpha"), "peak_alpha"));
@@ -69,11 +67,11 @@ std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& t
             f.seconds = Seconds(data::Member(*flash, "seconds"));
             data::OnlyMembers(*flash, {"color", "peak_alpha", "seconds"}, "flash");
         }
-        if (const auto hp = section(json, "hp_highlight", "the HP highlight")) {
+        if (const auto hp = section(json, "hp_highlight")) {
             settings.hpHighlight = HitFeedbackSettings::HpHighlight{Color(data::Member(*hp, "color")), Seconds(data::Member(*hp, "seconds"))};
             data::OnlyMembers(*hp, {"color", "seconds"}, "hp_highlight");
         }
-        if (const auto direction = section(json, "direction", "the hit direction")) {
+        if (const auto direction = section(json, "direction")) {
             HitFeedbackSettings::Direction& d = settings.direction.emplace();
             d.radiusPixels = Positive(data::Member(*direction, "radius_pixels"));
             d.arcRadians = Math::DegreesToRadians(Positive(data::Member(*direction, "arc_degrees")));
@@ -85,14 +83,14 @@ std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& t
             d.seconds = Seconds(data::Member(*direction, "seconds"));
             data::OnlyMembers(*direction, {"radius_pixels", "arc_degrees", "dot_pixels", "dots", "color", "seconds"}, "direction");
         }
-        if (const auto shake = section(json, "shake", "the hit shake")) {
+        if (const auto shake = section(json, "shake")) {
             HitFeedbackSettings::Shake& k = settings.shake.emplace();
             k.pitchRadians = Math::DegreesToRadians(Positive(data::Member(*shake, "pitch_degrees")));
             k.rollRadians = Math::DegreesToRadians(Positive(data::Member(*shake, "roll_degrees")));
             k.seconds = Seconds(data::Member(*shake, "seconds"));
             data::OnlyMembers(*shake, {"pitch_degrees", "roll_degrees", "seconds"}, "shake");
         }
-        if (const auto marker = section(json, "hit_marker", "the hit marker")) {
+        if (const auto marker = section(json, "hit_marker")) {
             HitFeedbackSettings::HitMarker& m = settings.hitMarker.emplace();
             m.gapPixels = Positive(data::Member(*marker, "gap_pixels"));
             m.lengthPixels = Positive(data::Member(*marker, "length_pixels"));
@@ -100,7 +98,7 @@ std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& t
             m.color = Color(data::Member(*marker, "color"));
             m.headColor = Color(data::Member(*marker, "head_color"));
             m.seconds = Seconds(data::Member(*marker, "seconds"));
-            if (const auto kill = section(*marker, "kill", "the kill's marker")) {
+            if (const auto kill = section(*marker, "kill")) {
                 m.kill = HitFeedbackSettings::HitMarker::Kill{Color(data::Member(*kill, "color")), Seconds(data::Member(*kill, "seconds"))};
                 data::OnlyMembers(*kill, {"color", "seconds"}, "hit_marker.kill");
             }
@@ -150,6 +148,20 @@ HitFeedbackObservation LocalHitFeedback::Observe(const LifeHitRecord& own, const
     return {HitFeedbackOutcome::Played, hits};
 }
 
+std::vector<std::string> LeftOut(const HitFeedbackSettings& settings) {
+    std::vector<std::string> lines;
+    if (!settings.flash) lines.emplace_back("the flash section (the hit flash does not show)");
+    if (!settings.hpHighlight) lines.emplace_back("the hp_highlight section (the HP highlight does not show)");
+    if (!settings.direction) lines.emplace_back("the direction section (the hit direction does not show)");
+    if (!settings.shake) lines.emplace_back("the shake section (the hit shake does not show)");
+    if (!settings.hitMarker) {
+        lines.emplace_back("the hit_marker section (the hit marker does not show)");
+    } else if (!settings.hitMarker->kill) {
+        lines.emplace_back("the hit_marker.kill section (the kill's marker does not show)");
+    }
+    return lines;
+}
+
 HitFeedbackSample LocalHitFeedback::Sample(const double nowSeconds, const float viewYaw,
                                            const HitFeedbackSettings& settings) const noexcept {
     HitFeedbackSample sample;
@@ -192,17 +204,17 @@ bool HitMarker::Observe(const std::uint64_t shotTick, const bool hit, const bool
     return true;
 }
 
-void HitMarker::ConfirmKill(const std::uint64_t shotTick, const double nowSeconds, const HitFeedbackSettings& settings) noexcept {
-    if (!active_ || kill_ || shotTick != markedTick_ || !settings.hitMarker || !settings.hitMarker->kill) return;
-    if (!(nowSeconds - startSeconds_ < settings.hitMarker->seconds)) return;
+void HitMarker::ConfirmKill(const std::uint64_t shotTick, const double nowSeconds, const HitFeedbackSettings::HitMarker& marker) noexcept {
+    if (!active_ || kill_ || shotTick != markedTick_ || !marker.kill) return;
+    if (!(nowSeconds - startSeconds_ < marker.seconds)) return;
     kill_ = true;
     startSeconds_ = nowSeconds;
 }
 
-HitMarkerSample HitMarker::Sample(const double nowSeconds, const HitFeedbackSettings& settings) const noexcept {
-    if (!active_ || !std::isfinite(nowSeconds) || !settings.hitMarker) return {};
-    if (kill_ && settings.hitMarker->kill) return {Fade(nowSeconds - startSeconds_, settings.hitMarker->kill->seconds), head_, true};
-    return {Fade(nowSeconds - startSeconds_, settings.hitMarker->seconds), head_, false};
+HitMarkerSample HitMarker::Sample(const double nowSeconds, const HitFeedbackSettings::HitMarker& marker) const noexcept {
+    if (!active_ || !std::isfinite(nowSeconds)) return {};
+    if (kill_ && marker.kill) return {Fade(nowSeconds - startSeconds_, marker.kill->seconds), head_, true};
+    return {Fade(nowSeconds - startSeconds_, marker.seconds), head_, false};
 }
 
 void ClientView::Reset(const float yaw, const float pitch) noexcept {

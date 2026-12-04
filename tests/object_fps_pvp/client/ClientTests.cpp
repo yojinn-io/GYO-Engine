@@ -2028,28 +2028,35 @@ TEST_CASE("client: each weapon's third-person grip names a socket of the charact
     }
 }
 
-// A presentation file not there is no error: what it gives does not show, and the load names it once (omitted); the
+// A presentation file not there is no error: what it gives does not show, and the load names it once (leftOut); the
 // files there are read as before.
 TEST_CASE("client: a presentation file not there: the presentation loads, its effects are left out and told") {
     TempDirectory copy;
     std::filesystem::copy(PVP_CONTENT_ROOT, copy.path, std::filesystem::copy_options::recursive);
     std::filesystem::remove(copy.path / "ui" / "doors.json");
     std::filesystem::remove(copy.path / "ui" / "hit_feedback.json");
+    // A file there that writes none of its parts: each part it does not write is told.
+    {
+        std::ofstream bare(copy.path / "ui" / "overhead.json", std::ios::binary | std::ios::trunc);
+        bare << R"({"version": 2})";
+    }
     std::string error;
     const auto presentation = PC::LoadPresentation(copy.Utf8(), error);
     REQUIRE_MESSAGE(presentation.has_value(), "[pvp-presentation-file-optional] " << error);
     CHECK_FALSE(presentation->doors.swingSeconds.has_value());
     CHECK_FALSE(presentation->hitFeedback.flash.has_value());
     CHECK_FALSE(presentation->hitFeedback.hitMarker.has_value());
-    CHECK(presentation->overhead.bar.has_value());
+    CHECK_FALSE(presentation->overhead.bar.has_value());
+    CHECK_MESSAGE(!presentation->sound.groups.empty(), "[pvp-presentation-file-there-read] a file there is read as before");
     const auto told = [&](const std::string& file) {
         std::size_t times = 0;
-        for (const std::string& line : presentation->omitted) times += line.find(file) != std::string::npos ? 1 : 0;
+        for (const std::string& line : presentation->leftOut) times += line.find(file) != std::string::npos ? 1 : 0;
         return times;
     };
     CHECK_MESSAGE(told("ui/doors.json") == 1, "[pvp-presentation-omitted] told once");
     CHECK_MESSAGE(told("ui/hit_feedback.json") == 1, "[pvp-presentation-omitted] told once");
-    CHECK_MESSAGE(presentation->omitted.size() == 2, "[pvp-presentation-omitted] only what is left out");
+    CHECK_MESSAGE(told("ui/overhead.json") == 4, "[pvp-presentation-omitted] each part it does not write");
+    CHECK_MESSAGE(presentation->leftOut.size() == 6, "[pvp-presentation-omitted] only what is left out");
     // There but not right is still an error, naming the file.
     {
         std::ofstream broken(copy.path / "ui" / "overhead.json", std::ios::binary | std::ios::trunc);
@@ -2077,12 +2084,18 @@ TEST_CASE("client: a grip on a socket the character lacks: the weapon is not in 
     REQUIRE(rival != 0);
     CHECK_MESSAGE(BodiesAt(setup.Client(), setup.Client().Get<PW::PlayerBody>(rival)->feet) == ShippedContent()->character->body->meshes.size(),
                   "the other player's body is drawn");
+    // The third-person models of the weapons, from the content the Client plays.
+    std::set<std::string> heldModels;
+    for (const PC::ViewmodelDefinition& viewmodel : setup.presentation->viewmodels) {
+        if (viewmodel.held) heldModels.insert(viewmodel.held->model);
+    }
+    REQUIRE_FALSE(heldModels.empty());
     std::size_t held = 0;
     for (const K::EntityId id : setup.Client().Entities()) {
         const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
         if (mesh == nullptr || setup.Client().Get<K::ChildOf>(id) != nullptr) continue;  // not the first-person parts
         const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
-        if (model != nullptr && model->Id().Text() == "object_fps_pvp.model.weapon.nailer_v2.world") ++held;
+        if (model != nullptr && heldModels.count(model->Id().Text()) != 0) ++held;
     }
     CHECK_MESSAGE(held == 0, "[pvp-grip-socket-optional] not drawn in its hand: " << held);
 }
@@ -4253,7 +4266,7 @@ TEST_CASE("client: overhead: a name shows only while the crosshair rests on its 
     }
     const float distance = GYO::Engine::Math::Distance(eye, client.Get<PC::Overhead>(rival)->anchor);
     REQUIRE(distance > s.name->scaleFullMetres);
-    CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(object_fps_pvp::present::NameScale(distance, s)),
+    CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(object_fps_pvp::present::NameScale(distance, *s.name)),
                   "[pvp-overhead-name-scale-far] " << distance << " m");
     CHECK(client.Get<T::Transform>(parts.name)->scale.x < 1.0F);
 }

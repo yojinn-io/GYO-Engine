@@ -600,7 +600,7 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
             socket = character::SocketNode(*rules->character, viewmodel.held->socket);
             if (!socket) {
                 Base::Log(Base::LogLevel::Warning, GYO_GAME_ID,
-                          "does not show: weapon " + std::to_string(a.heldSockets.size()) + "'s grip names a socket the character does not have ('" +
+                          "the grip of " + viewmodel.held->model + " names a socket the character does not have ('" +
                               viewmodel.held->socket + "'): it is not drawn in another player's hand");
             }
         }
@@ -1212,13 +1212,15 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now)) h.marked = *shot;
     // A kill turns it red (overhead-ui-followup declaration 2.2: K1 (a), from the Match's states, which may come a few
     // frames after the shot's, after a newer shot too).
-    if (h.marked && KilledBy(ownId, *h.marked, victims.Get<PW::PlayerCombat>(h.marked->target), victims.Get<PW::HitRecord>(h.marked->target),
-                             targets.Get<PW::TargetState>(h.marked->target))) {
-        h.marker.ConfirmKill(h.marked->tick, now, screen->presentation->hitFeedback);
+    // No hit marker part: no marker (nor its kill).
+    const auto& markerSettings = screen->presentation->hitFeedback.hitMarker;
+    if (markerSettings && h.marked &&
+        KilledBy(ownId, *h.marked, victims.Get<PW::PlayerCombat>(h.marked->target), victims.Get<PW::HitRecord>(h.marked->target),
+                 targets.Get<PW::TargetState>(h.marked->target))) {
+        h.marker.ConfirmKill(h.marked->tick, now, *markerSettings);
     }
     if (auto marker = shapes.GetMut<R::Shape2d>(kHitMarker)) {
-        const auto& settings = screen->presentation->hitFeedback.hitMarker;
-        marker.Get() = settings ? HitMarkerShape(*settings, h.marker.Sample(now, screen->presentation->hitFeedback)) : R::Shape2d{};
+        marker.Get() = markerSettings ? HitMarkerShape(*markerSettings, h.marker.Sample(now, *markerSettings)) : R::Shape2d{};
     }
     if (auto flash = shapes.GetMut<R::Shape2d>(kFlash)) {
         const auto& settings = screen->presentation->hitFeedback.flash;
@@ -1572,10 +1574,15 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
     labels.ForEach([&](const K::EntityId id, const Overhead& label) {
         Shown& one = shown[id];
         const auto last = hits->last.find(id);
-        one.barAlpha = present::OverheadBarAlpha(label.bar, label.health, last != hits->last.end() ? std::optional<double>(last->second) : std::nullopt,
-                                                 now, s);
-        if (aimed->target == id) one.nameAlpha = present::AimedNameAlpha(aimed->last, now, s);
-        one.nameScale = present::NameScale(Math::Distance(eyeAt, label.anchor), s);
+        // No bar part: no bar; no name part: no name.
+        if (s.bar) {
+            one.barAlpha = present::OverheadBarAlpha(label.bar, label.health,
+                                                     last != hits->last.end() ? std::optional<double>(last->second) : std::nullopt, now, s.engaged);
+        }
+        if (s.name) {
+            if (aimed->target == id) one.nameAlpha = present::AimedNameAlpha(aimed->last, now, *s.name);
+            one.nameScale = present::NameScale(Math::Distance(eyeAt, label.anchor), *s.name);
+        }
         if (one.nameAlpha <= 0.0F && one.barAlpha <= 0.0F) return;
         const OverheadPlacement placement = PlaceOverhead(*world, eye, *flat, flatEye, label.anchor, view, id);
         if (const auto* at = std::get_if<Math::Vec2>(&placement)) one.at = *at;
@@ -1604,7 +1611,7 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
             cached.text = label.label;
             cached.image = label.label.empty() || !h.font || !s.name ? nullptr : TextPicture(h, label.label, s.name->textPixels);
         }
-        // A name shows only with the settings' name part (present::AimedNameAlpha is 0 without it).
+        // A name shows only with the settings' name part (its alpha stays 0 without it).
         const bool visible = s.name && found->second.at && cached.image && found->second.nameAlpha > 0.0F;
         const R::Color8 color = visible ? R::Color8{byte(s.name->color[0]), byte(s.name->color[1]), byte(s.name->color[2]), byte(found->second.nameAlpha)}
                                         : R::Color8{0, 0, 0, 0};
@@ -1633,7 +1640,7 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         }
         withBar.insert(which.target);
         const Overhead& label = *labels.Get<Overhead>(which.target);
-        // A bar shows only with the settings' bar part (present::OverheadBarAlpha is 0 without it).
+        // A bar shows only with the settings' bar part (its alpha stays 0 without it).
         if (!s.bar || !found->second.at || !label.health || found->second.barAlpha <= 0.0F) {
             if (!shape.Read().vertices.empty()) shape.Get() = R::Shape2d{};
             return;
@@ -3364,18 +3371,14 @@ float RecoilRadians(const ViewmodelDefinition& viewmodel, const double seconds) 
     return left < 1e-3 ? 0.0F : viewmodel.recoilKickRadians * static_cast<float>(left);
 }
 
-// A presentation file's text; none with error empty when it is not there, none with error when it cannot be read.
-std::optional<std::string> ReadIfThere(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& path, std::string& error) {
-    error.clear();
+// A presentation file's text (none: it is not there); one that cannot be read throws, naming it.
+std::optional<std::string> ReadIfThere(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& path) {
     auto uri = GYO::Engine::IO::FS::NativeFileUri(path);
-    if (!uri) {
-        error = path + ": " + Base::Describe(uri.error());
-        return std::nullopt;
-    }
+    if (!uri) throw std::runtime_error(path + ": " + Base::Describe(uri.error()));
     auto text = GYO::Engine::IO::Helpers::ReadAllTextUtf8(fs, *uri);
     if (!text) {
-        if (text.error().code != GYO::Engine::IO::IOErrorCode::NotFound) error = path + ": " + Base::Describe(text.error());
-        return std::nullopt;
+        if (text.error().code == GYO::Engine::IO::IOErrorCode::NotFound) return std::nullopt;
+        throw std::runtime_error(path + ": " + Base::Describe(text.error()));
     }
     return std::move(*text);
 }
@@ -3384,42 +3387,28 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
     error.clear();
     GYO::Engine::IO::FS::NativeFileSystem fs;
     PresentationContent content;
-    // A presentation file not there: what it gives does not show (told in omitted). There: read whole, its own omitted
-    // parts told too; an error names the file.
-    const auto load = [&](const std::string& relative, const char* gives, const auto& parse, auto& into) {
+    // A presentation file not there: what it gives does not show (one line in leftOut). There: read whole, what it does
+    // not write told too (leftOut: one line each); an error names the file.
+    const auto load = [&](const std::string& relative, const char* gives, const auto& parse, const auto& leftOut, auto& into) {
         const std::string path = root + "/" + relative;
-        auto text = ReadIfThere(fs, path, error);
+        const std::optional<std::string> text = ReadIfThere(fs, path);
         if (!text) {
-            if (!error.empty()) return false;
-            content.omitted.push_back(relative + ": not there: " + gives + " are left out");
-            return true;
+            content.leftOut.push_back(path + " is not there (" + gives + " are left out)");
+            return;
         }
-        std::vector<std::string> parts;
-        auto settings = parse(*text, error, &parts);
-        if (!settings) {
-            error = path + ": " + error;
-            return false;
-        }
+        auto settings = parse(*text, error);
+        if (!settings) throw std::runtime_error(path + ": " + error);
         into = std::move(*settings);
-        for (const std::string& part : parts) content.omitted.push_back(relative + ": " + part);
-        return true;
+        for (const std::string& line : leftOut(into)) content.leftOut.push_back(path + " does not write " + line);
     };
-    const auto sound = [](const std::string& text, std::string& e, std::vector<std::string>*) { return present::ParseSoundSettings(text, e); };
-    const auto doors = [](const std::string& text, std::string& e, std::vector<std::string>* parts) {
-        return present::ParseDoorPictureSettings(text, e, parts);
-    };
-    const auto hits = [](const std::string& text, std::string& e, std::vector<std::string>* parts) {
-        return present::ParseHitFeedbackSettings(text, e, parts);
-    };
-    const auto overhead = [](const std::string& text, std::string& e, std::vector<std::string>* parts) {
-        return present::ParseOverheadSettings(text, e, parts);
-    };
-    if (!load("audio/sfx.json", "the sounds", sound, content.sound) || !load("ui/doors.json", "the doors' swings", doors, content.doors) ||
-        !load("ui/hit_feedback.json", "the hit feedbacks", hits, content.hitFeedback) ||
-        !load("ui/overhead.json", "the labels over the heads", overhead, content.overhead)) {
-        return std::nullopt;
-    }
+    const auto leftOut = [](const auto& settings) { return present::LeftOut(settings); };
+    // The sound settings tell nothing they leave out yet.
+    const auto soundLeftOut = [](const present::SoundSettings&) { return std::vector<std::string>{}; };
     try {
+        load("audio/sfx.json", "the sounds", present::ParseSoundSettings, soundLeftOut, content.sound);
+        load("ui/doors.json", "the doors' swings", present::ParseDoorPictureSettings, leftOut, content.doors);
+        load("ui/hit_feedback.json", "the hit feedbacks", present::ParseHitFeedbackSettings, leftOut, content.hitFeedback);
+        load("ui/overhead.json", "the labels over the heads", present::ParseOverheadSettings, leftOut, content.overhead);
         ContentFiles files(fs, root);
         // Every weapon of the weapon table: the definitions its weapon.json names, relative to its folder.
         auto weapons = sim::ParseWeaponList(files.TextAt("weapons/weapons.json"), error);

@@ -38,12 +38,12 @@ TEST_CASE("PvP door picture: the shipped settings read; another version or a swi
 
 TEST_CASE("PvP door picture: no swing_seconds is read, told, and the picture is at the door's state at once") {
     std::string error;
-    std::vector<std::string> omitted;
-    const auto settings = ParseDoorPictureSettings(R"({"version": 1})", error, &omitted);
+    const auto settings = ParseDoorPictureSettings(R"({"version": 1})", error);
     REQUIRE_MESSAGE(settings.has_value(), error);
     CHECK_FALSE(settings->swingSeconds.has_value());
-    CHECK_MESSAGE(omitted.size() == 1, "[pvp-door-swing-omitted]");
-    CHECK(omitted.front().find("swing_seconds") != std::string::npos);
+    const std::vector<std::string> leftOut = LeftOut(*settings);
+    CHECK_MESSAGE(leftOut.size() == 1, "[pvp-door-swing-omitted]");
+    CHECK(leftOut.front().find("swing_seconds") != std::string::npos);
     CHECK_MESSAGE(SwingToward(0.0F, true, 0.01, *settings) == 1.0F, "[pvp-door-swing-optional]");
     CHECK(SwingToward(1.0F, false, 0.0, *settings) == 0.0F);
 }

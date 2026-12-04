@@ -222,7 +222,7 @@ TEST_CASE("Hit feedback settings reject a missing number") {
 }
 
 TEST_CASE("Hit marker: a newer own shot that hit a player shows it, the head in its colour; the first record seen never") {
-    const HitFeedbackSettings settings = ProductSettings();
+    const HitFeedbackSettings::HitMarker settings = *ProductSettings().hitMarker;
     HitMarker marker;
     // The first record seen (before this Client looked), a hit: not shown.
     marker.Observe(10, true, false, 1.0);
@@ -234,8 +234,8 @@ TEST_CASE("Hit marker: a newer own shot that hit a player shows it, the head in 
     marker.Observe(14, true, false, 3.0);
     CHECK(marker.Sample(3.0, settings).alpha == doctest::Approx(1.0F));
     CHECK_FALSE(marker.Sample(3.0, settings).head);
-    CHECK(marker.Sample(3.0 + settings.hitMarker->seconds / 2, settings).alpha == doctest::Approx(0.5F));
-    CHECK(marker.Sample(3.0 + settings.hitMarker->seconds, settings).alpha == 0.0F);
+    CHECK(marker.Sample(3.0 + settings.seconds / 2, settings).alpha == doctest::Approx(0.5F));
+    CHECK(marker.Sample(3.0 + settings.seconds, settings).alpha == 0.0F);
     // The same record again (a later state of it) does not start it again.
     marker.Observe(14, true, false, 4.0);
     CHECK(marker.Sample(4.0, settings).alpha == 0.0F);
@@ -250,9 +250,9 @@ TEST_CASE("Hit marker: a newer own shot that hit a player shows it, the head in 
 }
 
 TEST_CASE("Hit marker: a kill confirmed while its shot's marker shows turns it into the kill's, for the kill's seconds") {
-    const HitFeedbackSettings settings = ProductSettings();
-    const double marker = settings.hitMarker->seconds;
-    const double kill = settings.hitMarker->kill->seconds;
+    const HitFeedbackSettings::HitMarker settings = *ProductSettings().hitMarker;
+    const double marker = settings.seconds;
+    const double kill = settings.kill->seconds;
     HitMarker m;
     m.Observe(10, false, false, 0.0);  // the first record seen
     CHECK_MESSAGE(m.Observe(14, true, false, 1.0), "[pvp-kill-marker-marked] a newer hit is the marked shot");
@@ -316,10 +316,10 @@ TEST_CASE("Hit feedback settings: the kill's colour and seconds") {
 // G6); a section it has is read whole, and a member it does not know is still an error.
 TEST_CASE("Hit feedback settings: a section left out does not show and is told; a section kept is read whole") {
     const auto text = ProductSettingsText();
-    std::vector<std::string> omitted;
     std::string error;
-    REQUIRE_MESSAGE(ParseHitFeedbackSettings(text, error, &omitted), error);
-    CHECK_MESSAGE(omitted.empty(), "[pvp-hit-feedback-omitted] the shipped file has every section");
+    const auto shipped = ParseHitFeedbackSettings(text, error);
+    REQUIRE_MESSAGE(shipped, error);
+    CHECK_MESSAGE(LeftOut(*shipped).empty(), "[pvp-hit-feedback-omitted] the shipped file has every section");
 
     auto changed = text;
     const auto flashAt = changed.find("  \"flash\"");
@@ -329,15 +329,16 @@ TEST_CASE("Hit feedback settings: a section left out does not show and is told; 
     const auto killAt = changed.find(kill);
     REQUIRE(killAt != std::string::npos);
     changed.erase(killAt, kill.size());
-    const auto settings = ParseHitFeedbackSettings(changed, error, &omitted);
+    const auto settings = ParseHitFeedbackSettings(changed, error);
     REQUIRE_MESSAGE(settings, error);
     CHECK_FALSE_MESSAGE(settings->flash, "[pvp-hit-feedback-section-optional]");
     REQUIRE(settings->hitMarker);
     CHECK_FALSE_MESSAGE(settings->hitMarker->kill, "[pvp-hit-feedback-section-optional]");
     CHECK(settings->hpHighlight);
-    REQUIRE_MESSAGE(omitted.size() == 2, "[pvp-hit-feedback-omitted] each section left out is told once");
-    CHECK(omitted[0].find("'flash'") != std::string::npos);
-    CHECK(omitted[1].find("'kill'") != std::string::npos);
+    const std::vector<std::string> leftOut = LeftOut(*settings);
+    REQUIRE_MESSAGE(leftOut.size() == 2, "[pvp-hit-feedback-omitted] each section left out is told once");
+    CHECK(leftOut[0].find("the flash section") != std::string::npos);
+    CHECK(leftOut[1].find("the hit_marker.kill section") != std::string::npos);
 
     // No flash: a hit shows none, the rest still plays.
     LocalHitFeedback feedback;
@@ -350,9 +351,9 @@ TEST_CASE("Hit feedback settings: a section left out does not show and is told; 
     HitMarker marker;
     marker.Observe(1, false, false, 1.0);
     REQUIRE(marker.Observe(2, true, false, 2.0));
-    marker.ConfirmKill(2, 2.1, *settings);
-    CHECK_FALSE_MESSAGE(marker.Sample(2.1, *settings).kill, "[pvp-hit-feedback-section-optional] no kill section: no kill marker");
-    CHECK(marker.Sample(2.1, *settings).alpha > 0.0F);
+    marker.ConfirmKill(2, 2.1, *settings->hitMarker);
+    CHECK_FALSE_MESSAGE(marker.Sample(2.1, *settings->hitMarker).kill, "[pvp-hit-feedback-section-optional] no kill section: no kill marker");
+    CHECK(marker.Sample(2.1, *settings->hitMarker).alpha > 0.0F);
 
     // A member it does not know is an error, as a section it has but half.
     auto unknown = text;
