@@ -609,8 +609,8 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
         }
     }
     a.font = requests->Load<TX::FontData>(A::AssetId("object_fps_pvp.font.ui"));
-    for (const present::SoundSettings::Cue& cue : screen->presentation->sound.cues) {
-        if (!cue.clip.empty() && a.clips.count(cue.clip) == 0) a.clips[cue.clip] = requests->Load<AU::Clip>(A::AssetId(cue.clip));
+    for (const std::optional<present::SoundSettings::Cue>& cue : screen->presentation->sound.cues) {
+        if (cue && a.clips.count(cue->clip) == 0) a.clips[cue->clip] = requests->Load<AU::Clip>(A::AssetId(cue->clip));
     }
     return {};
 }
@@ -1284,14 +1284,19 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     const present::SoundSettings& settings = screen->presentation->sound;
     const TM::TimePoint at = TM::MonotonicClock::now();
     const auto play = [&](const present::SoundCue cue, const present::StereoGains gains) {
-        const present::SoundSettings::Cue& c = settings.cues[static_cast<std::size_t>(cue)];
-        const auto found = assets->clips.find(c.clip);
+        const std::optional<present::SoundSettings::Cue>& c = settings.cues[static_cast<std::size_t>(cue)];
+        if (!c) return;
+        const auto found = assets->clips.find(c->clip);
         if (found == assets->clips.end()) return;
         const AU::Clip* clip = view->Get(found->second);
         if (clip == nullptr) return;
-        SendSound(*s.submitter, *clip, gains, c.group, settings, at);
+        SendSound(*s.submitter, *clip, gains, c->group, settings, at);
     };
-    const auto volume = [&](const present::SoundCue cue) { return settings.cues[static_cast<std::size_t>(cue)].volume; };
+    // A cue the settings do not have is not played (play returns): its volume is never sent.
+    const auto volume = [&](const present::SoundCue cue) {
+        const std::optional<present::SoundSettings::Cue>& c = settings.cues[static_cast<std::size_t>(cue)];
+        return c ? c->volume : 0.0F;
+    };
     const PW::PlayerBody* own = nullptr;
     std::map<K::EntityId, const PW::PlayerBody*> bodies;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat&,
@@ -3363,12 +3368,14 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
     {
         auto text = ReadText(fs, root + "/audio/sfx.json", error);
         if (!text) return std::nullopt;
-        auto settings = present::ParseSoundSettings(*text, error);
-        if (!settings) {
+        auto parsed = present::ParseSoundSettings(*text, error);
+        if (!parsed) {
             error = root + "/audio/sfx.json: " + error;
             return std::nullopt;
         }
-        content.sound = std::move(*settings);
+        content.sound = std::move(parsed->settings);
+        for (const std::string& name : parsed->unwritten)
+            content.abandoned.push_back("audio/sfx.json does not write " + name + ": its sounds are not played");
     }
     {
         auto text = ReadText(fs, root + "/ui/doors.json", error);

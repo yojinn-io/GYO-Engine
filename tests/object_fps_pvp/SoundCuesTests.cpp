@@ -39,9 +39,9 @@ std::string EventSoundsText() { return FileText(std::string(PVP_CONTENT_ROOT) + 
 
 SoundSettings ProductSettings() {
     std::string error;
-    const auto settings = ParseSoundSettings(ProductText(), error);
-    REQUIRE_MESSAGE(settings, error);
-    return *settings;
+    const auto parsed = ParseSoundSettings(ProductText(), error);
+    REQUIRE_MESSAGE(parsed, error);
+    return parsed->settings;
 }
 
 // The product text with one spelling replaced (it must be there exactly once).
@@ -56,10 +56,10 @@ std::string Changed(const std::string& from, const std::string& to, std::string 
 
 TEST_CASE("PvP sound settings parse the product content and reject bad values") {
     const auto settings = ProductSettings();
-    CHECK(settings.cues[static_cast<std::size_t>(SoundCue::LocalShot)].clip == "object_fps_pvp.audio.gun_shoot");
-    CHECK(settings.cues[static_cast<std::size_t>(SoundCue::HitConfirmed)].clip == "object_fps_pvp.audio.hit_flesh");
-    CHECK(settings.cues[static_cast<std::size_t>(SoundCue::DoorOpen)].clip == "object_fps_pvp.audio.door_open");
-    CHECK(settings.cues[static_cast<std::size_t>(SoundCue::DoorClose)].clip == "object_fps_pvp.audio.door_close");
+    CHECK(settings.cues[static_cast<std::size_t>(SoundCue::LocalShot)]->clip == "object_fps_pvp.audio.gun_shoot");
+    CHECK(settings.cues[static_cast<std::size_t>(SoundCue::HitConfirmed)]->clip == "object_fps_pvp.audio.hit_flesh");
+    CHECK(settings.cues[static_cast<std::size_t>(SoundCue::DoorOpen)]->clip == "object_fps_pvp.audio.door_open");
+    CHECK(settings.cues[static_cast<std::size_t>(SoundCue::DoorClose)]->clip == "object_fps_pvp.audio.door_close");
     // The placeholders of the sound fill (sound-fill declaration 3.1).
     for (const auto& [cue, clip] : std::vector<std::pair<SoundCue, std::string>>{
              {SoundCue::WeaponHolster, "object_fps_pvp.audio.weapon_holster"},
@@ -68,14 +68,19 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
              {SoundCue::PlayerDeath, "object_fps_pvp.audio.player_death"},
              {SoundCue::ItemPickup, "object_fps_pvp.audio.item_pickup"}}) {
         CAPTURE(SoundCueName(cue));
-        CHECK(settings.cues[static_cast<std::size_t>(cue)].clip == clip);
+        REQUIRE(settings.cues[static_cast<std::size_t>(cue)]);
+        CHECK(settings.cues[static_cast<std::size_t>(cue)]->clip == clip);
     }
     // Every cue is in the effects group, at full volume.
     const auto effects = FindGroup(settings, "effects");
     REQUIRE(effects);
-    for (const SoundSettings::Cue& cue : settings.cues) CHECK(cue.group == *effects);
+    for (const std::optional<SoundSettings::Cue>& cue : settings.cues) {
+        REQUIRE(cue);
+        CHECK(cue->group == *effects);
+    }
     CHECK(settings.groups[*effects].coefficient == doctest::Approx(1));
-    CHECK(settings.strideDistance > 0);
+    REQUIRE(settings.footsteps);
+    CHECK(settings.footsteps->strideDistance > 0);
     std::string error;
     CHECK_FALSE(ParseSoundSettings("{\"version\":6}", error));
     CHECK_FALSE(error.empty());
@@ -100,8 +105,67 @@ TEST_CASE("PvP sound settings parse the product content and reject bad values") 
     }
 }
 
+// What the file does not write is not played, and named (sound-required declaration section 3); what it writes is read
+// whole (the rejections above).
+TEST_CASE("PvP sound settings leave out a cue or a section the file does not write, and name it") {
+    const SoundSettings product = ProductSettings();
+    std::string error;
+    const Vec3 ear{0, 0, 0};
+    SUBCASE("the product content writes everything") {
+        const auto parsed = ParseSoundSettings(ProductText(), error);
+        REQUIRE_MESSAGE(parsed, error);
+        CHECK_MESSAGE(parsed->unwritten.empty(), "[sound-unwritten-none]");
+        CHECK(parsed->settings.spatial);
+        CHECK(parsed->settings.footsteps);
+    }
+    SUBCASE("a cue") {
+        const auto parsed = ParseSoundSettings(
+            Changed("    \"landing\": { \"clip\": \"object_fps_pvp.audio.player_footstep\", \"volume\": 1.8, \"maximum_distance\": 40.0, "
+                    "\"group\": \"effects\" },\n",
+                    ""),
+            error);
+        REQUIRE_MESSAGE(parsed, error);
+        CHECK_MESSAGE(!parsed->settings.cues[static_cast<std::size_t>(SoundCue::Landing)], "[sound-unwritten-cue] landing is left out");
+        CHECK_MESSAGE(parsed->unwritten == std::vector<std::string>{"landing"}, "[sound-unwritten-cue] only landing is named");
+        CHECK_FALSE(HeardGains(SoundCue::Landing, ear, 0, {0, 0, 1}, false, parsed->settings));
+        // The others are read as they are written.
+        for (std::size_t i = 0; i < SoundCueCount; ++i) {
+            if (i == static_cast<std::size_t>(SoundCue::Landing)) continue;
+            CAPTURE(SoundCueName(static_cast<SoundCue>(i)));
+            REQUIRE(parsed->settings.cues[i]);
+            CHECK(parsed->settings.cues[i]->clip == product.cues[i]->clip);
+            CHECK(parsed->settings.cues[i]->volume == product.cues[i]->volume);
+        }
+    }
+    SUBCASE("the spatial section") {
+        const auto parsed = ParseSoundSettings(
+            Changed("  \"spatial\": { \"reference_distance\": 3.0, \"minimum_gain\": 0.08, \"occluded_gain\": 0.25 },\n", ""), error);
+        REQUIRE_MESSAGE(parsed, error);
+        CHECK_FALSE(parsed->settings.spatial);
+        CHECK_MESSAGE(parsed->unwritten == std::vector<std::string>{"spatial"}, "[sound-unwritten-spatial] spatial is named");
+        // Nothing is heard from a position; the cues played at the centre are still there.
+        CHECK_MESSAGE(!HeardGains(SoundCue::Footstep, ear, 0, {0, 0, 1}, false, parsed->settings),
+                      "[sound-unwritten-spatial] a step is not heard from a position");
+        CHECK(parsed->settings.cues[static_cast<std::size_t>(SoundCue::LocalShot)]);
+    }
+    SUBCASE("the footstep section") {
+        const auto parsed = ParseSoundSettings(
+            Changed(",\n  \"footsteps\": { \"stride_distance\": 1.5, \"teleport_distance\": 2.0 }", ""), error);
+        REQUIRE_MESSAGE(parsed, error);
+        CHECK_FALSE(parsed->settings.footsteps);
+        CHECK_MESSAGE(parsed->unwritten == std::vector<std::string>{"footsteps"}, "[sound-unwritten-footsteps] footsteps is named");
+        // A walk, a fall and a landing: no step.
+        FootstepTracker steps;
+        bool stepped = false;
+        for (int i = 0; i <= 20; ++i) stepped |= steps.Observe({0.5F * static_cast<float>(i), 0, 0}, true, false, 1, parsed->settings) != FootstepTracker::Step::None;
+        stepped |= steps.Observe({11, 1, 0}, false, false, 1, parsed->settings) != FootstepTracker::Step::None;
+        stepped |= steps.Observe({11.5F, 0, 0}, true, false, 1, parsed->settings) != FootstepTracker::Step::None;
+        CHECK_MESSAGE(!stepped, "[sound-unwritten-footsteps] no step or landing");
+    }
+}
+
 TEST_CASE("PvP spatial gains pan by bearing with constant power and fall off with distance") {
-    SoundSettings settings = ProductSettings();
+    SoundSettings::Spatial settings;
     settings.referenceDistance = 2;
     settings.minimumGain = 0.1F;
     // Yaw 0 looks along +Z; +X is to the right.
@@ -131,8 +195,7 @@ TEST_CASE("PvP spatial gains pan by bearing with constant power and fall off wit
 
 TEST_CASE("PvP footstep tracker steps every stride on the ground and lands once") {
     SoundSettings settings = ProductSettings();
-    settings.strideDistance = 1;
-    settings.teleportDistance = 2;
+    settings.footsteps = SoundSettings::Footsteps{.strideDistance = 1, .teleportDistance = 2};
     FootstepTracker steps;
     using Step = FootstepTracker::Step;
     CHECK(steps.Observe({0, 0, 0}, true, false, 1, settings) == Step::None); // the first sample only starts
@@ -155,8 +218,7 @@ TEST_CASE("PvP footstep tracker steps every stride on the ground and lands once"
 
 TEST_CASE("PvP footsteps: a crouched walk is silent and does not count toward the next step; a crouched landing sounds") {
     SoundSettings settings = ProductSettings();
-    settings.strideDistance = 1;
-    settings.teleportDistance = 2;
+    settings.footsteps = SoundSettings::Footsteps{.strideDistance = 1, .teleportDistance = 2};
     FootstepTracker steps;
     using Step = FootstepTracker::Step;
     CHECK(steps.Observe({0, 0, 0}, true, false, 1, settings) == Step::None);
@@ -174,14 +236,17 @@ TEST_CASE("PvP footsteps: a crouched walk is silent and does not count toward th
 
 TEST_CASE("PvP heard gains: a cue beyond its maximum distance is not played; the map between lowers it by the occluded gain") {
     const SoundSettings settings = ProductSettings();
-    const auto& footstep = settings.cues[static_cast<std::size_t>(SoundCue::Footstep)];
+    REQUIRE(settings.cues[static_cast<std::size_t>(SoundCue::Footstep)]);
+    REQUIRE(settings.spatial);
+    const SoundSettings::Cue& footstep = *settings.cues[static_cast<std::size_t>(SoundCue::Footstep)];
+    const float occludedGain = settings.spatial->occludedGain;
     REQUIRE(footstep.maximumDistance < 1000.0F);
-    REQUIRE(settings.occludedGain > 0.0F);
-    REQUIRE(settings.occludedGain < 1.0F);
+    REQUIRE(occludedGain > 0.0F);
+    REQUIRE(occludedGain < 1.0F);
     const Vec3 ear{0, 0, 0};
     const auto near = HeardGains(SoundCue::Footstep, ear, 0, {0, 0, 2}, false, settings);
     REQUIRE(near);
-    const auto expected = SpatialGains(ear, 0, {0, 0, 2}, footstep.volume, settings);
+    const auto expected = SpatialGains(ear, 0, {0, 0, 2}, footstep.volume, *settings.spatial);
     CHECK(near->left == doctest::Approx(expected.left));
     CHECK(near->right == doctest::Approx(expected.right));
     // Just inside and just beyond its distance (measured in 3D).
@@ -191,11 +256,11 @@ TEST_CASE("PvP heard gains: a cue beyond its maximum distance is not played; the
     CHECK(HeardGains(SoundCue::RemoteShot, ear, 0, {0, 0, footstep.maximumDistance + 1}, false, settings));
     const auto behind = HeardGains(SoundCue::Footstep, ear, 0, {0, 0, 2}, true, settings);
     REQUIRE(behind);
-    CHECK(behind->left == doctest::Approx(near->left * settings.occludedGain));
-    CHECK(behind->right == doctest::Approx(near->right * settings.occludedGain));
+    CHECK(behind->left == doctest::Approx(near->left * occludedGain));
+    CHECK(behind->right == doctest::Approx(near->right * occludedGain));
     // A cue without a maximum distance is heard however far.
     SoundSettings unlimited = settings;
-    unlimited.cues[static_cast<std::size_t>(SoundCue::Footstep)].maximumDistance = std::numeric_limits<float>::infinity();
+    unlimited.cues[static_cast<std::size_t>(SoundCue::Footstep)]->maximumDistance = std::numeric_limits<float>::infinity();
     CHECK(HeardGains(SoundCue::Footstep, ear, 0, {0, 0, 10000}, false, unlimited));
 }
 
@@ -394,7 +459,10 @@ TEST_CASE("sound: every sound in the catalog loads with the Engine's WavLoader a
     }
     // The cues and each weapon's reload sound name clips of the catalog (the five placeholders among them).
     std::set<std::string> named;
-    for (const auto& cue : ProductSettings().cues) named.insert(cue.clip);
+    for (const auto& cue : ProductSettings().cues) {
+        REQUIRE(cue);
+        named.insert(cue->clip);
+    }
     for (const char* weapon : {"nailer_v2", "patchwood_ak"}) {
         CAPTURE(weapon);
         std::string error;

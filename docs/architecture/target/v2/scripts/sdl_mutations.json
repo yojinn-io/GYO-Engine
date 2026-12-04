@@ -184,8 +184,8 @@
     "audio 第 1 節"
    ],
    "file": "plugins/sdl_audio/src/SDLAudioPlugin.cpp",
-   "find": "        if (auto registered = registry->Register<Audio::WavLoader>(); !registered) {",
-   "replace": "        if (auto registered = Engine::Asset::LoaderRegistrationResult{}; !registered) {",
+   "find": "        if (auto registered = registry->Register<Audio::WavLoader>(); !registered)",
+   "replace": "        if (auto registered = Engine::Asset::LoaderRegistrationResult{}; !registered)",
    "target": "gyo_sdl_audio_tests",
    "command": [
     "{python}",
@@ -253,6 +253,44 @@
     "plugins/sdl/tests/ExpectUnattendedAbort.cmake"
    ],
    "expect": "\\[sdl\\-assert\\-no\\-handler\\-text\\]"
+  },
+  {
+   "id": "sdla-loader-refusal-startup-error",
+   "what": "A refused sound loader is a startup error again (no World is built)",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "plugins/sdl_audio/src/SDLAudioPlugin.cpp",
+   "find": "!registered) loaderFailure = std::move(registered).error();",
+   "replace": "!registered) setup.Report(\"SA-E2\", registered.error().message);",
+   "target": "gyo_sdl_audio_tests",
+   "command": [
+    "{python}",
+    "-c",
+    "import os,subprocess,sys; os.environ['SDL_AUDIO_DRIVER']='dummy'; sys.exit(subprocess.call(sys.argv[1:]))",
+    "{exe:gyo_sdl_audio_tests}",
+    "--test-case=*refuses is told*"
+   ],
+   "expect": "product.has_value\\(\\)"
+  },
+  {
+   "id": "sdla-loader-refusal-untold",
+   "what": "A refused sound loader is not told on the AudioOutput",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "plugins/sdl_audio/src/SDLAudioPlugin.cpp",
+   "find": "!registered) loaderFailure = std::move(registered).error();",
+   "replace": "!registered) static_cast<void>(registered);",
+   "target": "gyo_sdl_audio_tests",
+   "command": [
+    "{python}",
+    "-c",
+    "import os,subprocess,sys; os.environ['SDL_AUDIO_DRIVER']='dummy'; sys.exit(subprocess.call(sys.argv[1:]))",
+    "{exe:gyo_sdl_audio_tests}",
+    "--test-case=*refuses is told*"
+   ],
+   "expect": "sa-loader-refusal-told"
   }
- ]
+]
 }

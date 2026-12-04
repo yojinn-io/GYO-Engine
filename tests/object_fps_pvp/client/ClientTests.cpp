@@ -1097,8 +1097,9 @@ TEST_CASE("client: an own hit sounds at the target: heard near, not across the b
         const float apart = GYO::Engine::Math::Length(setup.Client().Get<PW::PlayerBody>(rival)->feet -
                                                       setup.Client().Get<PW::PlayerBody>(own)->feet);
         const auto& cue = setup.presentation->sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::HitConfirmed)];
+        REQUIRE(cue);
         const bool near = arena == 0;
-        REQUIRE((near ? apart < cue.maximumDistance : apart > cue.maximumDistance));
+        REQUIRE((near ? apart < cue->maximumDistance : apart > cue->maximumDistance));
         const std::uint64_t before = SoundsSubmitted(*setup.client);
         K::World& match = GameWorld(*setup.match);
         PW::ShotRecord record;
@@ -1719,6 +1720,33 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
     CHECK_MESSAGE(PlayerOf(GameWorld(*setup.match), 2) == 0, "the Match took the player off without waiting for the timeout");
     CHECK_MESSAGE(PlayerOf(setup.Client(), 2) == 0, "[pvp-frame-mirror] the Frame World's copy went with the Sim World's player");
     CHECK(BodiesAt(setup.Client(), at) == 0);
+}
+
+// A cue audio/sfx.json does not write is left out, and LoadPresentation names it for the caller to tell once
+// (sound-required declaration section 3); the product content leaves nothing out.
+TEST_CASE("client: the presentation reads without a cue its sound settings do not write, and names it") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK_MESSAGE(shipped->abandoned.empty(), "[sound-abandoned-none] the product content leaves nothing out");
+    ContentFolder folder;
+    const std::filesystem::path root(PVP_CONTENT_ROOT);
+    for (const char* sub : {"audio", "ui"}) std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
+    std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
+    std::string text = ContentFolder::ReadText(root / "audio" / "sfx.json");
+    const std::string landing = "\"landing\": {";
+    const auto begin = text.find(landing);
+    REQUIRE(begin != std::string::npos);
+    const auto end = text.find("},", begin);
+    REQUIRE(end != std::string::npos);
+    text.erase(begin, end + 2 - begin);
+    folder.Write("audio/sfx.json", text);
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    CHECK_FALSE(presentation->sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::Landing)]);
+    REQUIRE(presentation->abandoned.size() == 1);
+    CHECK_MESSAGE(presentation->abandoned.front().find("landing") != std::string::npos,
+                  "[sound-abandoned-named] " << presentation->abandoned.front());
 }
 
 // Every weapon's first person is placed by its definition: at rest turned by its rotation, its anchor at its offset.

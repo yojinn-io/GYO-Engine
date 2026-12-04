@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 
+#include "engine/asset/AssetLoadFailure.hpp"
 #include "engine/audio/Mixer.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/time/MonotonicClock.hpp"
@@ -74,21 +75,29 @@ struct AudioOutputStats final {
 class AudioDevice;
 class SDLAudioPlugin;
 
-// What sdl_audio puts in the Product's buffer: whether the device plays, read by
-// the author, who decides what follows (a silent game is still a game). Created
+// What sdl_audio puts in the Product's buffer: whether the device plays and
+// whether its sound loader was registered, read by the author, who decides what
+// follows (a silent game is still a game). Created
 // in the Plugin's Configure; the device stops in its OnDestroy, before the
 // Product's buffer, so the mixer outlives every callback (audio DI 7). Being
 // destroyed stops it too.
 class AudioOutput final {
 public:
     // Made by the Plugin only (AudioDevice is the Plugin's own type).
-    AudioOutput(std::unique_ptr<AudioDevice> device, std::optional<AudioOutputFailure> failure);
+    AudioOutput(std::unique_ptr<AudioDevice> device, std::optional<AudioOutputFailure> failure,
+                std::optional<Engine::Asset::LoaderRegistrationFailure> loaderFailure);
     AudioOutput(const AudioOutput&) = delete;
     AudioOutput& operator=(const AudioOutput&) = delete;
     ~AudioOutput();
 
     // Null while the device plays and after it stopped; why it never played otherwise.
     [[nodiscard]] const AudioOutputFailure* Failure() const noexcept { return failure_ ? &*failure_ : nullptr; }
+    // Null when the sound loader was registered, or when the Product has no asset
+    // store; why the asset store refused it otherwise (another loader holds the
+    // format, for one). The sounds of that format are then the other loader's to read.
+    [[nodiscard]] const Engine::Asset::LoaderRegistrationFailure* LoaderFailure() const noexcept {
+        return loaderFailure_ ? &*loaderFailure_ : nullptr;
+    }
     // Whether the device plays now: false when it failed and once the Product's OnDestroy ran.
     [[nodiscard]] bool Playing() const noexcept { return device_ != nullptr; }
     // The platform's audio driver name, for diagnostics only, never for branching;
@@ -106,6 +115,7 @@ private:
 
     std::unique_ptr<AudioDevice> device_;
     std::optional<AudioOutputFailure> failure_;
+    std::optional<Engine::Asset::LoaderRegistrationFailure> loaderFailure_;
 };
 
 } // namespace GYO::Plugins::SDLAudio
