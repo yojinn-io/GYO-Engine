@@ -182,10 +182,10 @@ inline void HashValue(GYO::Kernel::Hasher&, const ClientSettings&) {}
 // reads, the arena and the stage of its first leg, by id, and whether the single player's game on it takes the carried
 // items from the save (the solo rules' entry on that stage: the single player's room reads the save only then).
 struct ExpeditionChoice final {
-    std::string id;
-    std::string name;
-    std::string arena;
-    std::string stage;
+    std::string id{};
+    std::string name{};
+    std::string arena{};
+    std::string stage{};
     bool soloTakesCarried = false;
 };
 

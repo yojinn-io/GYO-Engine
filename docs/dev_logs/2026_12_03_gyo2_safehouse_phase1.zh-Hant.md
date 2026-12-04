@@ -82,3 +82,4 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
 - 第 2 條先試審查的第一案（World 在不收的場地忽略 `WorldOptions::carried`、預設場地改成 field）：world 31 案、client 42 案失敗，因為這些測試的通用夾具是「Match 立刻入座、清單由程式給」，任何出貨場地都給不出。撤回，改採第二案：規則的意思收窄成「這個場地從存檔拿身上的東西」，程式給的清單不歸它管；說明改寫，訓練圖的 world 測試改成照 Match 程式不給清單。
 - 修正中的突變：相關 35 個第一次 33 killed。`pvp-train-leave-writes`（離開時寫死亡數）與新的 `pvp-train-leave-writes-save` 存活：訓練圖測試在 Client 開始遊玩前就殺死玩家，Client 沒記到死亡、寫進去的是 0，存檔位元組不變。改成等 `playing` 之後才殺（和既有測試同一寫法），結算那案也死一次；並拿掉訓練圖結算分支多設的 `settled`（`request.next` 已經擋住重複；`settled` 讓 `WriteDeathsOnLeave` 跳過、遮住「不收的場地不寫」的判斷）。處理後全殺。
 - 修正後：建置無警告；CTest `-R object_fps_pvp`（含 network）19/19；`client: training*` 3 案、`world: training*` 1 案全過。
+- L1 `bfbda0a3e`（run 47389517003）：windows-x64、macos-arm64 success；linux-x64 在警告比較失敗：GCC 對 `ExpeditionChoice` 的 designated initializer 省略的成員報 `-Wmissing-field-initializers`（clang 不報）。照 `ScreenChange` 的寫法給成員加 `{}`。
