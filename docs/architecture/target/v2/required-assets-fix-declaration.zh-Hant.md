@@ -4,7 +4,10 @@
 
 ## 0. 狀態與根據
 
-- **狀態**：草稿，**等使用者在主會話的動工前核准**。2026-12-04 使用者在 side chat 對 head `300b4092f` 說「A，下一個」（A＝核准，含 B4 改 BL-5），附帶「工具移植的任務卡已經開了」；照慣例 side chat 的決定不等於動工前核准（主會話轉述，HANDOFF `v8-arch-gyo2-required-fix-bl5-preview`）。第 9 節三題使用者逐題決定中。作者 Opus 5.5／high（任務卡，GYO2 重建主會話 `local_cb825af5` 開出）。
+- **狀態**：
+  - A1～A3、B2～B4：使用者 2026-12-04 在主會話說「#433 核准」（head `9fa5b9037`，HANDOFF `v8-arch-gyo2-approve-433`），已動工。
+  - **修訂 1（2026-12-05）**：第 9 節三題使用者在 side chat 決定（E3「C，下一個」、E2「D，留清單，下一個」、M4「B，下一個」；主會話轉述，HANDOFF `v8-arch-gyo2-required-fix-e3-summary-exclude`、`-e2-typed-targets`、`-m4-reader-defaults`）。本修訂：拿掉 B1（併入 E2 的 D）、新增 PR C（C1、C2）、PR B 加 B5（4.4 節）。**C1、C2、B5 等使用者本人在主會話核准修訂後才動工**；side chat 的決定不等於動工前核准。
+  - 作者 Opus 5.5／high（任務卡，GYO2 重建主會話 `local_cb825af5` 開出）。
 - **使用者原話**（主會話轉述）：「審查結果，開一張新卡處理。如果對應的功能還有活動的任務卡的話，只是通知就好。」
 - **審查報告**：`build/evidence/gyo2-required-assets-review/report-2026-12-04.zh-Hant.md`（主 checkout，git 不追蹤；審查卡 `local_69286633`，基準 `origin/gyo2` `71fe5b46d`）；gyo2 HANDOFF `v8-arch-gyo2-hardcoded-required-review-result`。
 - **讀的版本**：`origin/gyo2` `3abb93aa9`。審查之後 gyo2 前進了 60 個 commit，本宣告的行號都照這個版本重驗過（審查報告的行號有位移，內容屬實）。
@@ -84,7 +87,7 @@
 
 ### 4.3 Engine
 
-**E1：排序指向「已宣告但沒有成員」的 set**（`engine/ecs/kernel/src/Scheduler.cpp:214-218`、`:244-248`、`:261-268`、`:284-291`）
+**E1：排序指向「已宣告但沒有成員」的 set**〔修訂 1：B1 拿掉，E1 併進 C1（E2 的 D），4.4 節；下面是原設計，留作紀錄〕（`engine/ecs/kernel/src/Scheduler.cpp:214-218`、`:244-248`、`:261-268`、`:284-291`）
 - 現況：`Exists` 只看 `setMembers_`（有成員的 set）。同一個函式判斷「加入 set」時用的 `knownSets` 已經知道這個 set 宣告過，判斷排序目標時卻沒用，所以宣告過的空 set 被當成「名字不存在」報 D-E4。
 - 改：`Exists` 也認這個 schedule 宣告過的 set。`Resolve` 對空 set 回空清單＝不加任何邊。名字真的不存在時，D-E4 照舊（那是 E2，第 9 節）。
 - 系譜：Bevy 的空 set 是正常節點，flatten 時把經過它的邊接起來（`bevy_ecs/src/schedule/schedule.rs:1198-1219`、`graph/dag.rs:585-591`）。GYO 的空 set 不加邊，「A before 空 set before B」的遞移不保留——和 Bevy 不同。宣告過的空 set 的遞移要不要保留，本卡判「不保留」：今天空 set 根本建不起來，沒有人依賴這個遞移；要保留得在 Scheduler 加虛擬節點，是機制的擴大。寫進第 10 節。
@@ -119,19 +122,90 @@
 - BL-5 改寫成「讀不到是告知，不是啟動錯誤」：**這是改 Design Invariant**。使用者 2026-12-04 在 side chat 選 A 時已含 B4 改 BL-5（HANDOFF `v8-arch-gyo2-required-fix-bl5-preview`）；最終文字在合併前核准。
 - 系譜：Godot 記錄後改用預設的 splash（`godot/main/main.cpp:3994-4000`）；本卡不換成 Engine 的圖，只畫背景。
 
+### 4.4 第 9 節的決定帶來的批次（修訂 1）
+
+這三批推翻既有決定，最終文字在合併前核准。細節（命名、介面形狀）在各批動工時照命名規範與別家源碼自己判；碰到下面「要先問」的才停下來問。
+
+**C1：排序目標改成型別標籤（E2 的 D，取代 B1）**
+- 使用者原話（主會話轉述）：「D，留清單，下一個」；過程中：「能不能改？這個問題我認為是機制問題。rust 在編譯器就處理掉了，其實這種問題不應該帶到執行期來處理的。」「我是說 bevy 和 unity 在編譯期就處理了。」
+- 改：
+  - `Mount::before`／`after`／`sets` 與 `SetOptions::before`／`after` 的目標，從字串改成**型別標籤**。標籤帶顯式名字常數，例：`struct UpdateCameras { static constexpr std::string_view name = "UpdateCameras"; };`，寫法 `mount.After<Camera::UpdateCameras>()`。拼錯是編譯錯誤。
+  - 名字仍是顯式常數，不用編譯器產生的名字（kernel spec `docs/architecture/plans/kernel/spec.zh-Hant.md:228`、B.6 風險 1 `:314`）。邊的比對與 `FrozenRegistry` 裡的紀錄都用這個常數。
+  - 當作目標的 System、set、sync point 都要有標籤；登記時帶上它（`AddSystem` 的形狀在 C1 動工時定）。
+  - 目標所屬的 Module 這一次沒有載入（執行期找不到）＝這條排序不存在，啟動照常、不是錯誤。
+  - 沒對到的排序列在 `FrozenRegistry` 的清單（暫名「未解析的排序」：誰、哪個 schedule、before／after、目標名），只供診斷，作者的測試可以讀、可以斷言它是空的。Kernel 不寫 log。
+  - E1（指向宣告過但沒有成員的 set）同一條規則：不加邊、不報錯；空 set 是宣告過的名字，不進「未解析」清單。
+- 推翻：kernel spec 決定表第 4 列（D-E4，`spec.zh-Hant.md:484`、`:552`）。`StartupCode::DE4` 拿掉（`Registry.cpp:124`；測試直接用到的 5 處：`tests/common/kernel/` 的 Coverage、RegistrationRound、Registry、Scheduler，加上 camera、transform 的守衛各 1 處，逐一改判定）。
+- 改寫：DI-KS 15（啟動錯誤清單少 D-E4；`docs/architecture/target/kernel.zh-Hant.md:73`）、DI-KS 25（`FrozenRegistry` 多「未解析的排序」；`:109`）。`RemoveSystem` 的「引用者必須顯式改」（`kernel-subtract-structure-declaration.zh-Hant.md:122`）跟著改：被拿掉的 System 是目標時，那條排序列進清單。
+- Kernel 公開介面改了（`Registry.hpp:151-159` 的 `Mount`、`Declarations.hpp:64-69` 的 `SetOptions`）：上段。
+- 依賴方向（AGENTS §1.3）：排在別的 Module 前後要 include 對方宣告標籤的 header。Engine 現有跨 Module 的排序 9 處，**全部已經 include 對方的 header**（今天要拿名字常數），方向不變：
+  - camera → transform（`CameraModule.cpp:129`）
+  - visibility → transform、camera（`VisibilityModule.cpp:86-87`）
+  - window_camera → window（`WindowCameraModule.cpp:41`）
+  - world_render → camera（`WorldRenderModule.cpp:122`）
+  - world_timeline → transform、camera（`WorldTimelineModule.cpp:365`）
+  - ui_render → camera_render（`UiRenderModule.cpp:249`）
+  - net → rollback（`NetModule.cpp:264` 的 `"RunRollback"`；`NetModule.cpp:15-16` 已 include rollback）
+  - 直接寫字串、要改成標籤的：`NetModule.cpp:225-264`（7 處）、`BootLogoModule.cpp:186`（1 處）。
+- 呼叫點（`git grep` 寫 `before`／`after`／`sets`／`r.Set` 的行，含少量雜訊，動工時列實際清單）：engine 約 41、plugins 23、games 107、tests 203、tools 9、examples 3。
+- **動工時要先定、可能要問的**：名字由執行期組出來的目標——`Replication.hpp:1228` 的 `"ApplyInput:" + name`（`ClientWorld.cpp:2713` 排在它前面）、`SDLWindowPlugin.cpp:213-219` 與 `WorldUiModule.cpp:385-393`、`RuntimeWorld.cpp:342-343` 這類把目標當參數傳的輔助函式。參數化的輔助函式改成收標籤（模板或標籤值）是機械式的；`ApplyInput:<元件名>` 這種「每個型別一個 System」要一個模板標籤（例 `Net::ApplyInput<PlayerInput>`），它的名字常數怎麼組（元件的名字今天是登記時的執行期字串）會碰到「名字一律顯式」。本卡的建議：模板標籤的名字常數由元件型別自己的顯式名字常數組成；若要動元件登記的形狀，就停下來問。
+- stage、schedule 的名字照舊是字串（不在 E2 的範圍）。
+- 系譜：
+  - Bevy：`SystemSet` 是型別（`bevy_ecs/src/schedule/set.rs:59-75` 的 `define_label!`），`before`／`after` 收 `IntoSystemSet`（`schedule/config.rs:376`、`:403`），system fn 本身也可當目標（`set.rs:265-290`，`SystemTypeSet` `:184`）。目標不存在時自動建空 set、順序靜默消失（`schedule.rs:1198-1219`）。
+  - Unity Entities：`[UpdateBefore(typeof(X))]`／`[UpdateAfter(typeof(X))]`／`[UpdateInGroup(typeof(G))]` 收 `Type`（`Unity.Entities/ScriptBehaviourUpdateOrder.cs:22-41`、`:50`、`:143`）；目標不在時 `LogWarning` 後忽略（`ComponentSystemSorter.cs:553-562`）。
+  - 和兩家不同處：名字是顯式常數（不用型別名，B.6 風險 1）；沒對到的排序交成清單、不寫 log（同 E3 的「作者用測試守」）。
+
+**C2：登記時可宣告「不進摘要」（E3 的 C）**
+- 使用者原話（主會話轉述）：「C，下一個」。
+- 改：
+  - 登記元件、Resource、訊息時可以宣告「不進摘要」（暫名 `summary = false`，正式名稱照命名規範定）。宣告了的型別不進 `World::Summary`。
+  - 宣告了的型別不寫雜湊函式；權威 `authority.Component<T>` 在編譯期查「有沒有雜湊函式」（DI-A 12），所以排除的型別登記給權威會編譯不過——這個檢查重新有效。
+  - 沒宣告、也沒有雜湊函式、在 World 裡有值的型別：照 (d) 在 `Summary` 回 `HashMissing`。
+  - 現有 218 個空的 `HashValue(...) {}`（9.1 節的數法）改成宣告、刪掉空函式。
+- 改寫：DI-KS 27（`kernel.zh-Hant.md:115`：排除的型別不雜湊）、DI-KS 25（`FrozenRegistry` 列出每個型別在不在摘要裡）。摘要格式 `gyo.kernel.world-summary` 要不要升版：排除的型別今天是空函式（雜湊不寫任何位元組），改成不呼叫，結果相同；C2 動工時以 J-32 golden 實測，結果不同才升。
+- **動工時要先定的**：宣告了又寫了雜湊函式（兩者矛盾）時怎麼辦。本卡的建議：如果宣告做成編譯期（型別上的常數或登記的模板參數）就可以用 `static_assert` 擋；做成執行期選項就只能「宣告優先、函式不呼叫」。前者會新增一個編譯期規則，後者會留下一個看不見的矛盾；選哪個在 C2 的子宣告比過 Bevy、lightyear 再定，推翻 (d) 的部分才問。
+- 系譜：Unity `[ChunkSerializable]`（作者宣告的出口，`Serialization/SerializeUtility.cs:2213-2229`）；lightyear 逐型別 opt-in（9.1 節表）。
+
+**B5：`gyo.ui` 的 reader 用預設值（M4 的 B）**
+- 使用者原話（主會話轉述）：先要求「核對一下」，核對完：「B，下一個」。side chat 核對過的出處：Bevy `ui_node.rs:479-486`、`:2561-2572`，`bevy_text/src/text.rs:1492-1497`、`:845-857`；Godot `packed_scene.cpp:1064-1078`、`theme_owner.cpp:228-240`、`theme_db.h:84-88`。
+- 改（只改 reader，`UiDocumentCodec.cpp`）：
+  - `rect` 與它的五個欄位可以不寫（`:206-214`、`:474`），用預設值（下表）。
+  - 填色類不寫＝不畫那一層：panel `color`（`:484`）、`background.normal`（`:366`）、slider 三色（`:511-513`）、image `tint`（`:491`）。
+  - `text_color` 不寫＝白（`:383-384`）。
+  - `placeholder_color`（`:540-541`）不寫＝不畫 placeholder（本卡判：它是「填色類」同一型——沒寫就不要這個效果；寫進第 10 節）。
+  - 照舊必填：根層級 `fonts`、`default_font`、`colors`（`:738-747`），canvas `backdrop_color`（`:686`）。
+  - writer 照舊全寫，三個 golden 不動，不升版本（不出 v3）。「golden 不動」以實際測試確認。
+- `rect` 預設值（草案；本卡判「填滿父元素」，最終在合併前給使用者看）：
+
+  | 欄位 | 預設 | 理由 |
+  |---|---|---|
+  | `anchor_min` | (0, 0) | 和 `anchor_max` 一起＝四邊貼齊父元素 |
+  | `anchor_max` | (1, 1) | 同上 |
+  | `pivot` | (0.5, 0.5) | 置中；填滿時 pivot 不影響位置 |
+  | `position` | (0, 0) | 不偏移 |
+  | `size_delta` | (0, 0) | 和父元素同大 |
+
+  - 比過的另一型：uGUI 新建 `RectTransform` 是錨點置中＋100×100、Godot `Control` 是左上角＋0×0。前者要一個沒有根據的魔數，後者畫出來看不到；「填滿父元素」兩個問題都沒有，只寫一行字的 HUD 文件不寫 `rect` 也看得到。
+- 上段：`gyo.ui` 資料契約（Editor↔Runtime）的接受範圍。
+- 文件：`ui.zh-Hant.md` 寫預設值表（最終文字在合併前核准）。
+
 ## 5. 批次與模型／檔位
 
 ```
-v8-arch-gyo2-required-assets-fix（兩個 PR）
+v8-arch-gyo2-required-assets-fix（三個 PR；修訂 1）
 ├─ PR A 遊戲層
 │  ├─ A1 v8-product-optional-presentation   ｜G5 G6 G8：呈現檔與段落可缺、grip 不中斷 ··· 下段 Opus／high
 │  ├─ A2 v8-product-tp-clip-load-check      ｜G7：拿掉 shoot／reload 的載入檢查 ········· 上段 Opus／high
 │  └─ A3 v8-product-connect-optional-images ｜C1 C2：游標圖與貼圖可缺 ··················· 下段 Opus／high
-└─ PR B Engine
-   ├─ B1 v8-arch-gyo2-empty-set-target      ｜E1：宣告過的空 set 可當排序目標 ············ 上段 Opus／high
-   ├─ B2 v8-arch-gyo2-ui-skip-element       ｜M1：只略過失敗的元素 ························ 上段 Opus／high
-   ├─ B3 v8-arch-gyo2-ui-optional-entries   ｜M2 M3：focus_order 不必列全、preview 選用 ···· 上段 Opus／high
-   └─ B4 v8-arch-gyo2-boot-logo-told        ｜M5：開機圖讀不到改成告知 ··················· 上段 Opus／high
+├─ PR B Engine（UI、boot_logo）
+│  ├─ （B1 拿掉：併入 C1）
+│  ├─ B2 v8-arch-gyo2-ui-skip-element       ｜M1：只略過失敗的元素 ························ 上段 Opus／high
+│  ├─ B3 v8-arch-gyo2-ui-optional-entries   ｜M2 M3：focus_order 不必列全、preview 選用 ···· 上段 Opus／high
+│  ├─ B4 v8-arch-gyo2-boot-logo-told        ｜M5：開機圖讀不到改成告知 ··················· 上段 Opus／high
+│  └─ B5 v8-arch-gyo2-ui-reader-defaults    ｜M4：gyo.ui 的 reader 用預設值 ················ 上段 Opus／high〔修訂 1，待核准〕
+└─ PR C Kernel〔修訂 1，待核准〕
+   ├─ C1 v8-arch-gyo2-typed-order-targets   ｜E2 E1：排序目標改型別標籤、沒對到的列清單 ··· 上段 Opus／high
+   └─ C2 v8-arch-gyo2-summary-exclude       ｜E3：登記時宣告不進摘要、218 個空函式換掉 ···· 上段 Opus／high
 ```
 
 | 批 | 上段／下段與根據 | 實作者 | 改判定的檢證者 | 估時 |
@@ -139,16 +213,19 @@ v8-arch-gyo2-required-assets-fix（兩個 PR）
 | A1 | 下段：只動 Client 的呈現；這些檔沒有工具、不上網、不進 digest | Opus／high | Opus／high | 3～4 h |
 | A2 | 上段：Match 接受的內容（資料格式）變寬；姿勢進 hitbox | Opus／high | Opus／high | 1 h |
 | A3 | 下段：遊戲自己的 loader 與畫面 | Opus／high | Opus／high | 2 h |
-| B1 | 上段：Kernel 的啟動錯誤（D-E4 的範圍） | Opus／high | Opus／high | 1.5 h |
+| ~~B1~~ | 拿掉（修訂 1：併入 C1） | — | — | — |
 | B2 | 上段：`ui` 與 `world_ui` 的公開介面、ui 頁的條文 | Opus／high | Opus／high | 3～4 h |
 | B3 | 上段：`gyo.ui` 資料契約（Editor↔Runtime）的接受範圍 | Opus／high | Opus／high | 2 h |
 | B4 | 上段：Design Invariant BL-5 | Opus／high | Opus／high | 1.5 h |
+| B5 | 上段：`gyo.ui` 資料契約的接受範圍 | Opus／high | Opus／high | 2～3 h |
+| C1 | 上段：Kernel 公開介面、推翻 D-E4、DI-KS 15、25 | Opus／high | Opus／high | 8～12 h |
+| C2 | 上段：Kernel 登記選項、DI-KS 25、27、摘要格式 | Opus／high | Opus／high | 4～6 h |
 
-- 實作者：照 navigator「ultracode 與純粹 Code Review 以外的實作是 Opus」；檔位照 gearbox「既存設計を理解してからの実装は high」。B1 不碰時序與決定性的推導（只多認一種名字），不升 xhigh。
+- 實作者：照 navigator「ultracode 與純粹 Code Review 以外的實作是 Opus」；檔位照 gearbox「既存設計を理解してからの実装は high」。C1 改的是名字怎麼寫與找不到時怎麼辦，不碰排序演算法、平手鍵與決定性的推導，不升 xhigh。
 - 審查：每個 PR 做完各一次**純粹 Code Review**（`pure-code-reviewer`，Fable／high；prompt 只寫 git 範圍）。檢證者不用小模型（navigator：緩的性質由別的判定守時）。
 - 每批：相關突變（新加的、find 在改動範圍的、殺它的測試被改的）、dev_log 與該批同一個 commit；每個 PR 的 L1 三平台。PR 線合併前背景跑一次完整突變。
-- 順序：A1 → A2 → A3、B1 → B2 → B3 → B4，兩條線互不依賴。B3 在 B2 之後（`ComposePreview` 沒有 preview 時靠 M1 的略過）。
-- 合計約 14～16 h（不含等 CI）。超過 1.5 倍或單一問題超過 2 小時就停下回報。
+- 順序：A1 → A2 → A3、B2 → B3 → B4 → B5、C1 → C2，三條線互不依賴。B3 在 B2 之後（`ComposePreview` 沒有 preview 時靠 M1 的略過）；B5 在 B3 之後（同改 `UiDocumentCodec.cpp`）。C1、C2 同在 Kernel 的登記介面，依序做。
+- 合計：原本約 14～16 h，拿掉 B1（1.5 h），加 B5、C1、C2（14～21 h），約 27～35 h（不含等 CI）。超過 1.5 倍或單一問題超過 2 小時就停下回報。
 
 ## 6. 改判定（逐條；動工時對照實際的測試列補行號）
 
@@ -159,12 +236,16 @@ v8-arch-gyo2-required-assets-fix（兩個 PR）
 | A1 | 新增：grip socket 不在 → World 不中斷、那把武器 `heldSockets` 為空、記一次 | 第三人稱武器只影響畫面 | 不再 `SystemFailed` | 記一次 | 新案例 |
 | A2 | [tp-table-refused] 的 "no shoot clip"×2、"no reload clip"（`HoldingTests.cpp:245-247`） | 姿勢由資料決定、兩端相同 | 載入時不再拒絕 | 改成：接受，且 `Shoot`／`Reload` 時的姿勢＝idle 的動作（同 [tp-compose-no-shot]） | 改後的案例；[tp-compose-no-shot] 照留；突變「回退不播 idle」 |
 | A3 | 新增：缺一張游標圖／一張貼圖 → 遊戲照常、記一次、系統游標顯示 | 遊戲不因圖缺件而起不來 | 圖的失敗不再是 `Failed` | 地圖 CSV 與表缺了照舊 `Failed`（新案例鎖住） | 新案例 |
-| B1 | 新增：排序指向宣告過的空 set → 建 Plan 成功、不加邊；指向不存在的名字 → 照舊 D-E4 | D-E4 只報「不存在」 | 空 set 不再報 D-E4 | 不存在的名字照舊報（同一案例鎖住） | 新案例；`SchedulerTests.cpp:553`、`CoverageTests.cpp:92,103` 照過 |
-| B1 | 突變 `tf-set-membership-missing`、`cm-update-set-missing`、`tf-default-stage-last` 的殺法 | TF-1、CM-1：set 之後的 System 讀到這一幀的值 | 不再靠啟動錯誤殺 | 由行為案例殺；存活就補行為案例 | 突變重跑結果 |
+| ~~B1~~ | （拿掉，判定移到 C1） | | | | |
 | B2 | [ui-world-failure-not-drawn]（`WorldUiTests.cpp:403-418`） | 失敗留在狀態、World 照跑 | 缺 binding 時其他元素照畫 | `skipped` 必須列出那個元素與 `MissingBinding`；整份失敗（文件未到）照舊不畫（新案例） | 改後的案例 |
 | B2 | [ui-no-preview-fallback]（`RuntimeTests.cpp:409-411`） | 執行期不拿 preview 頂替 | `Compose` 不再回 `Err` | 改成：成功、用到該 binding 的元素都在 `skipped`、繪製清單裡沒有它們 | 改後的案例 |
 | B3 | `UiValidationRuleTests.cpp:149-150`（「misses an interactive element」；`:145-148` 的重複、非互動兩列照留）、`UiContractTests.cpp:119`、`:523-524`、`TextFieldTests.cpp:217-218`（focus_order 少列） | 焦點只在可互動元素之間移動 | 少列不再拒絕 | 列了不可互動或不存在的 id 照舊拒絕（保留或新增列）；重複照舊拒絕 | 改後的列 |
 | B3 | 新增：binding 沒有 `preview` → 讀得進；`ComposePreview` 略過用到它的元素 | preview 只給預覽 | 缺 preview 不再拒絕 | 有寫的 preview 型別不符照舊拒絕（`:113-125` 照過） | 新案例；三個 golden 照過 |
+| C1 | `StartupCode::DE4` 的 5 處（`tests/common/kernel/` Coverage、RegistrationRound、Registry、Scheduler；`SchedulerTests.cpp:553`、`CoverageTests.cpp:92,103` 等，動工時補行號） | 排序只在兩端都在時成立 | 目標不在不再是啟動錯誤 | 改成：啟動成功、那條排序不在 Plan 裡、`FrozenRegistry` 的「未解析的排序」正好列出它（誰、before／after、目標名）；拼錯變成編譯錯誤（不寫執行期案例，編譯期的拒絕由「型別才能當目標」保證） | 改後的案例；突變「未解析的不列入清單」「找不到的目標當成已解析」 |
+| C1 | camera、transform 的守衛（`CameraTests.cpp`、`TransformTests.cpp` 各 1 處 D-E4）與突變 `tf-set-membership-missing`、`cm-update-set-missing`、`tf-default-stage-last` 的殺法 | TF-1、CM-1：set 之後的 System 讀到這一幀的值 | 不再靠啟動錯誤殺 | 由行為案例殺（讀 set 之後的 System 讀到舊值）；存活就補行為案例，不改回啟動錯誤 | 突變重跑結果 |
+| C1 | 新增：排序指向宣告過的空 set（E1） | 宣告過的名字是名字 | 不加邊、不報錯 | 不進「未解析的排序」清單（同一案例鎖住） | 新案例 |
+| C2 | 新增：宣告「不進摘要」的型別有值 → `Summary` 成功、不含它；沒宣告也沒函式的照舊 `HashMissing` | 比摘要的測試對模擬狀態不盲 | 宣告了的不再要空函式 | 沒宣告的照舊報（同一案例鎖住）；J-32 golden 照過 | 新案例＋突變「宣告了仍雜湊」「沒宣告也略過」 |
+| B5 | 新增：`rect`／填色類／`text_color`／`placeholder_color` 不寫 → 讀得進、用預設或不畫那一層 | 寫了的要寫對 | 缺這些欄位不再拒絕 | 寫了但型別錯照舊拒絕（保留或新增列）；根層級 `fonts`、`default_font`、`colors` 與 `backdrop_color` 缺了照舊拒絕；三個 golden 逐 byte 照過 | 新案例；golden 測試輸出 |
 | B4 | [bl-e1-path]、[bl-e1-root]、[bl-e2]、[bl-e3]（`tests/common/boot_logo/`） | 作者的圖讀不到要讓作者知道、不換成 Engine 的圖 | Product 不再起不來 | 改成：Product 起得來、`Failure()` 帶對的碼、畫面只有背景（沒有 Engine 的圖）、時間與閘門照常 | 改後的案例＋突變「讀不到時換成 Engine 的圖」 |
 
 ## 7. 驗證
@@ -214,6 +295,8 @@ v8-arch-gyo2-required-assets-fix（兩個 PR）
 - **B 改 lightyear 型**：沒有雜湊函式的型別不進摘要，`FrozenRegistry` 列出「不在摘要裡的型別」。代價：比摘要的測試對沒寫函式的模擬狀態是盲的（除非去看清單）——這正是 11-20 不選 (b) 的理由。
 - **C (d)＋明示排除**（建議）：登記元件／Resource／訊息時可以宣告「不進摘要」（暫名 `summary = false`，照命名規範定名）。宣告了的不進摘要、也不能寫雜湊函式給權威用；沒宣告也沒函式的，照 (d) 在 `Summary` 回 `HashMissing`。218 個空函式改成宣告。系譜：Unity 的 `[ChunkSerializable]`（作者宣告的出口）。
 
+**決定（修訂 1）**：C。使用者 2026-12-05 side chat：「C，下一個」（主會話轉述，HANDOFF `v8-arch-gyo2-required-fix-e3-summary-exclude`）→ C2（4.4 節）。
+
 **推薦 C**。理由：保留使用者 (d) 的「執行到報錯、作者用測試守」；把「有意不比」從假的雜湊函式變成看得見的宣告；排除的型別沒有函式，權威的編譯期檢查重新有效。代價：Kernel 的登記選項多一欄（DI-KS 25、27 改寫），218 處機械式替換（一批，約 4～6 h）。
 
 ### 9.2 E2：before／after 指向不存在的名字就報 D-E4
@@ -239,7 +322,9 @@ v8-arch-gyo2-required-assets-fix（兩個 PR）
 - **B Bevy 型**：目標不存在＝那條排序不存在，不告知。代價：字串拼錯完全靜默。
 - **C 啟動照常、排序略過、告知**（建議）：未解析的目標列在 `FrozenRegistry`（暫名「未解析的排序」，名字照規範），作者的測試可以斷言它是空的。系譜：Unity 的「警告後忽略」，改成 GYO 的「Kernel 不寫 log、交出清單」（同 E3 (d) 的「作者用測試守」）。
 
-**推薦 C**。理由：錯誤只告知、不替作者決定「整個不起來」；拿掉一個 Module 不連帶別人；GYO 用字串，所以不能像 Bevy 那樣靜默——清單讓拼錯查得到。代價：拼錯不再擋啟動，要作者的測試看清單；DI-KS 15（啟動錯誤表）與 25（登記表內容）改寫；E1 併進 C 的同一條規則。
+**決定（修訂 1）**：D（本節原本沒有列的選項）——目標改成型別標籤、拼錯在編譯期擋；目標所屬 Module 沒載入時排序不存在、啟動照常；沒對到的排序留清單。使用者 2026-12-05 side chat：「D，留清單，下一個」，過程中說「這個問題我認為是機制問題……不應該帶到執行期來處理的」（主會話轉述，HANDOFF `v8-arch-gyo2-required-fix-e2-typed-targets`）→ C1（4.4 節），取代 B1。
+
+**推薦 C**（原推薦，未採）。理由：錯誤只告知、不替作者決定「整個不起來」；拿掉一個 Module 不連帶別人；GYO 用字串，所以不能像 Bevy 那樣靜默——清單讓拼錯查得到。代價：拼錯不再擋啟動，要作者的測試看清單；DI-KS 15（啟動錯誤表）與 25（登記表內容）改寫；E1 併進 C 的同一條規則。
 
 ### 9.3 M4：`gyo.ui` 的純呈現欄位必填
 
@@ -265,11 +350,15 @@ v8-arch-gyo2-required-assets-fix（兩個 PR）
 - **B 只放寬 reader**（建議）：`rect` 的五個欄位與元素上的顏色可以不寫，用預設（填色類——panel `color`、`background.normal`、slider 三色、`tint`——不寫＝不畫那一層，照 Bevy `BackgroundColor::NONE`；`text_color` 不寫＝白，照 Bevy `TextColor`；`rect` 的預設照 uGUI／Godot 那一型，實作時寫成表給使用者看）。writer 照舊全寫，golden 不動，不出 v3。根層級的 `fonts`、`default_font`、`colors` 與 canvas 的 `backdrop_color` 照舊必填（字型的退路是 C3，等資訊）。
 - **C B＋writer 省略預設值**（Godot 型）：出 v3、三個 golden 重產。代價：版本與 golden 都動；向前相容（舊 reader 讀新文件）本來就不是 gyo2 的需求，換到的只是檔案變短。
 
+**決定（修訂 1）**：B。使用者 2026-12-05 side chat 先要求「核對一下」，核對完說「B，下一個」（主會話轉述，HANDOFF `v8-arch-gyo2-required-fix-m4-reader-defaults`）→ B5（4.4 節）。
+
 **推薦 B**。理由：去掉「缺一欄整份失敗」，又不動 master 的 golden（UI-2 照守）、不出新版本；Bevy、Godot 都是「缺了用預設」。代價：Engine 要定幾個預設值（`rect` 與兩種顏色），寫進 ui 頁；優先度低（ui_editor 寫的文件本來就是滿的）。
 
 ## 10. 本卡自己判的、可以推翻的
 
-- E1：空 set 的遞移不保留（和 Bevy 不同），理由見 4.3。
+- E1：空 set 的遞移不保留（和 Bevy 不同），理由見 4.3。〔修訂 1：E1 併進 C1，這一條照舊適用於 C1 的空 set〕
+- B5：`placeholder_color` 不寫＝不畫 placeholder（歸填色類）；`rect` 預設「填滿父元素」（4.4 節表）。
+- C1：模板標籤的名字常數由元件型別自己的顯式名字組成（4.4 節）；要動元件登記的形狀時先問。
 - M1：`Update` 簽名不變，回報只放在 `Compose` 的 `skipped`。
 - M2：沒列進 `focus_order` 的元素不進鍵盤導覽（Bevy 型），不自動補順序（Godot 型）。
 - G5、G6：檔或段落「在但不合法」照舊是錯誤，只放寬「缺」。
@@ -277,6 +366,8 @@ v8-arch-gyo2-required-assets-fix（兩個 PR）
 
 ## 11. 未確認
 
-- M4「golden 不動」是讀碼推論，沒跑測試；B3 會以實際測試確認 M2、M3 不動 golden。
+- M4「golden 不動」是讀碼推論，沒跑測試；B3 會以實際測試確認 M2、M3 不動 golden，B5 確認 M4 不動 golden。
+- C1 的呼叫點數是 `git grep` 的粗數（含雜訊）；實際清單在 C1 動工時列。
+- C2 摘要格式要不要升版：讀碼推論「結果相同、不升」，以 J-32 golden 實測為準。
 - 跨行寫的空 `HashValue` 沒算進 218。
 - Unreal Mass 目標不存在時的行為：本機沒有原始碼。
