@@ -428,8 +428,10 @@ void WriteDocument(Json::Writer& writer, const UiDocument& document) {
             }
             writer.EndObject();
         }
-        writer.Key("preview");
-        WritePreview(writer, binding.preview);
+        if (binding.preview) {
+            writer.Key("preview");
+            WritePreview(writer, *binding.preview);
+        }
         writer.EndObject();
     }
     writer.EndArray();

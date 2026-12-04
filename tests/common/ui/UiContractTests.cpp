@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,6 +19,7 @@
 
 #include "UiContractSupport.hpp"
 #include "engine/ui/UiDocumentCodec.hpp"
+#include "engine/ui/UiRuntime.hpp"
 
 namespace GYO::Test::Ui {
 namespace {
@@ -111,12 +113,51 @@ TEST_CASE("ui_contract: unknown properties and an incomplete focus order are rej
     CHECK(unknownResult.error().source == "unknown.json");
     CHECK(unknownResult.error().jsonPointer == "/mystery");
 
-    const std::string incomplete = Replace(Document(), R"(["button_one", "button_two", "gamma_slider"])",
-                                           R"(["button_one", "button_two"])");
-    auto incompleteResult = UiDocumentCodec::Parse(incomplete);
-    REQUIRE_FALSE(incompleteResult);
-    CHECK(incompleteResult.error().code == UiFailureCode::ValidationFailed);
-    CHECK(incompleteResult.error().jsonPointer == "/canvases/0/focus_order");
+    // A focus order may leave an interactive element out (the keyboard passes it); what it names must be one.
+    const std::string partial = Replace(Document(), R"(["button_one", "button_two", "gamma_slider"])",
+                                        R"(["button_one", "button_two"])");
+    CHECK_MESSAGE(!Rejected(partial).has_value(), "[ui-focus-order-partial]");
+    for (const char* named : {R"(["button_one", "button_two", "outcome"])", R"(["button_one", "button_two", "nowhere"])"}) {
+        auto namedResult = UiDocumentCodec::Parse(Replace(Document(), R"(["button_one", "button_two", "gamma_slider"])", named));
+        REQUIRE_FALSE_MESSAGE(namedResult, "[ui-focus-order-names-interactive] " << named);
+        CHECK(namedResult.error().code == UiFailureCode::ValidationFailed);
+        CHECK(namedResult.error().jsonPointer == "/canvases/0/focus_order");
+    }
+}
+
+// A binding's preview is the editor's sample: it may be left out. Written, it is checked as before; the writer writes
+// it only when there is one; an editor's preview leaves out the elements that read a binding without one.
+TEST_CASE("ui_contract: a binding without a preview reads, writes without one, and is left out of the preview") {
+    const std::string text = Replace(Document(), R"({ "id": "gamma", "type": "number", "preview": 1.0 })",
+                                     R"({ "id": "gamma", "type": "number" })");
+    auto parsed = UiDocumentCodec::Parse(text);
+    REQUIRE_MESSAGE(parsed, "[ui-preview-optional] " << (parsed ? std::string() : parsed.error().message));
+    const UiDocument document = std::move(parsed).value();
+    CHECK_MESSAGE(!document.bindings[0].preview.has_value(), "[ui-preview-optional]");
+    REQUIRE(document.bindings[1].preview.has_value());
+    auto serialized = UiDocumentCodec::Serialize(document);
+    REQUIRE(serialized);
+    CHECK_MESSAGE(serialized.value().find(R"("id": "gamma",)") != std::string::npos, serialized.value());
+    const UiDocument again = ParseOrFail(serialized.value());
+    CHECK_MESSAGE(!again.bindings[0].preview.has_value(), "[ui-preview-written-when-there]");
+    REQUIRE_MESSAGE(again.bindings[1].preview.has_value(), "[ui-preview-written-when-there] a preview there is written");
+    CHECK(std::get<std::string>(*again.bindings[1].preview) == "win");
+    // Written, it is still checked.
+    CHECK(Rejected(Replace(Document(), R"("preview": 1.0)", R"("preview": "one")")) == UiFailureCode::ValidationFailed);
+
+    UiRuntime runtime;
+    REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(document)));
+    REQUIRE(runtime.ActivateCanvas(document.canvases[0].id));
+    UiText noFonts;
+    auto preview = runtime.ComposePreview({200.0F, 100.0F}, noFonts);
+    REQUIRE(preview);
+    REQUIRE_MESSAGE(preview.value().skipped.size() == 1, "[ui-preview-absent-skipped]");
+    CHECK(preview.value().skipped.front().id == "gamma_slider");
+    CHECK(preview.value().skipped.front().failure.code == UiFailureCode::MissingBinding);
+    auto layout = runtime.EvaluatePreviewLayout({200.0F, 100.0F});
+    REQUIRE(layout);
+    REQUIRE(layout.value().skipped.size() == 1);
+    CHECK(layout.value().skipped.front().id == "gamma_slider");
 }
 
 TEST_CASE("ui_contract: an interactive list template child is rejected") {
@@ -235,7 +276,7 @@ TEST_CASE("ui_contract: references and list item fields are typed") {
         CHECK(validation.error().jsonPointer == "/canvases/0/children/4/text/binding");
     }
     SUBCASE("list preview item fields are exact") {
-        std::get<UiList>(document.bindings[2].preview).items[0].fields.erase("kills");
+        std::get<UiList>(*document.bindings[2].preview).items[0].fields.erase("kills");
         auto validation = UiDocumentCodec::Validate(document);
         REQUIRE_FALSE(validation);
         CHECK(validation.error().code == UiFailureCode::ValidationFailed);
@@ -520,8 +561,9 @@ TEST_CASE("ui_contract: a text field outside its contract is rejected") {
     CHECK_MESSAGE(Rejected(Replace(document, "\"max_length\": 8", R"("max_length": 8, "text": { "literal": "x" })")) ==
                       UiFailureCode::ValidationFailed,
                   "a text field shows its binding, not a text source");
-    CHECK(Rejected(Replace(document, R"("focus_order": ["address_field", "go_button"])",
-                           R"("focus_order": ["go_button"])")) == UiFailureCode::ValidationFailed);
+    CHECK_MESSAGE(!Rejected(Replace(document, R"("focus_order": ["address_field", "go_button"])",
+                                    R"("focus_order": ["go_button"])")).has_value(),
+                  "[ui-focus-order-partial]");
 }
 
 TEST_CASE("ui_contract: master's pvp_lobby.json reads, validates and round-trips") {

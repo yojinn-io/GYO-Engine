@@ -96,7 +96,9 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 - 照 master（`engine/ui/include/engine/ui/UiDocument.hpp`、`UiDocumentCodec.cpp`、`UiValidation.cpp`、`UiSerialization.cpp`）：`schema`＝`"gyo.ui"`，`version` 1 或 2（v2 加 `text_field` 與字串 payload）；元素八種（container、panel、image、text、button、horizontal_slider、fixed_step_list、text_field）；顏色 `#RRGGBBAA`（sRGB）；文字來源 literal／binding／item_field／compose／select；顏色來源 color／select；binding 六種型別；`design_canvas` 的 `scale_mode` 只有 `fit`。
 - **讀**經 JSON Module 的 `Parse`（RFC 8259 嚴格：BOM、註解、重複鍵、數字溢位都拒）。master 用 nlohmann 時這些多半也拒或未定義；**版本不升**（卡片照 L17 判：合法的 v1／v2 文件讀出的值不變；只有本來就不合規的文件從「未定義」變成「拒」）。JSON 宣告第 452 行要求「各契約回到 gyo2 時寫明經 JSON Module 讀的行為、版本升不升，交使用者」——寫在這裡，回報主會話（第 10 節）。
 - **寫**經 `Json::Writer`，排版 `Layout{.indent = 2}`：欄位順序固定、顏色大寫 `#RRGGBBAA`、兩格縮排、結尾一個換行——master（nlohmann `dump(2)`）的排版。master 寫的檔案寫回時，排版不變，改動在 diff 裡只出現在改到的行；唯一的差別是指數的寫法（master `1e+300`、`2.5e-07`，現在 `1e300`、`2.5e-7`，J-5 的數字文字），一般的 UI 檔沒有指數，`document_v1` 寫回逐位元組相同（`v8-arch-gyo2-json-pretty`；之前 JSON Module 只有緊湊一種，寫出的是一行）。排版不屬資料契約，版本維持 2。
-- 驗證照 master 的規則（id 唯一、引用存在、binding 型別、`focus_order` 只列可互動元素等），錯誤帶 JSON Pointer。
+- 驗證照 master 的規則（id 唯一、引用存在、binding 型別、`focus_order` 只列可互動元素等），錯誤帶 JSON Pointer。兩處比 master 寬（#433 寫死必填的修正 M2、M3；只放寬讀的一方，版本不升，合法的 v1／v2 文件結果相同、三個 golden 不動）：
+  - `focus_order` 不必列出每個可互動元素。沒列的元素滑鼠照常能按，鍵盤導覽跳過它（Bevy 的 `TabIndex` 選用，`bevy_input_focus/src/tab_navigation.rs:55-66`；不像 Godot 自動補順序）。列的 id 仍必須是可互動元素、不准重複，`default_focus` 仍必須在裡面；這個鍵本身仍必填（可以是空陣列）。
+  - binding 的 `preview` 可以不寫（`UiBindingDeclaration::preview` 是 `std::optional`）。有寫的照舊檢查型別、enum 值域、清單欄位；writer 有才寫。`ComposePreview`／`EvaluatePreviewLayout` 遇到沒有 preview 的 binding，用到它的元素照單一元素的失敗略過、列進 `skipped`。執行期（`Compose`、`Update`）本來就不讀 preview。
 - 錯誤型別 `UiFailure`（N25：E2，這一份文件沒讀成，其他都健康），欄位 `code`、`message`、`detail`、`source`、`jsonPointer`。
 
 ### 4.2 Loader

@@ -569,6 +569,58 @@
       "target": "gyo_ui_tests",
       "cases": "ui_world:*",
       "expect": "\\[ui\\-world\\-skipped\\]"
+    },
+    {
+      "id": "ui-focus-order-names-anything",
+      "what": "focus_order may name an element that is not interactive, or none at all",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M2"
+      ],
+      "file": "engine/modules/ui/src/UiValidation.cpp",
+      "find": "            if (std::find(elementState.interactive.begin(), elementState.interactive.end(), id) ==\n                elementState.interactive.end()) {",
+      "replace": "            if (false) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract:*",
+      "expect": "\\[ui\\-focus\\-order\\-names\\-interactive\\]"
+    },
+    {
+      "id": "ui-preview-required",
+      "what": "a binding without a preview is refused",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M3"
+      ],
+      "file": "engine/modules/ui/src/UiDocumentCodec.cpp",
+      "find": "if (const OptionalValue preview = Reader::Find(object, \"preview\")) {",
+      "replace": "if (const OptionalValue preview = reader.Required(object, \"preview\", path)) {",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract: a binding without a preview*",
+      "expect": "\\[ui\\-preview\\-optional\\]"
+    },
+    {
+      "id": "ui-preview-absent-filled",
+      "what": "an editor's preview fills a binding without a preview with a value instead of leaving its elements out",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M3"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        if (declaration.preview) bindings.emplace(declaration.id, *declaration.preview);",
+      "replace": "        bindings.emplace(declaration.id, declaration.preview.value_or(UiBindingValue{1.0}));",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract: a binding without a preview*",
+      "expect": "\\[ui\\-preview\\-absent\\-skipped\\]"
+    },
+    {
+      "id": "ui-preview-written-dropped",
+      "what": "the writer leaves out a preview that is there (here an enum's)",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M3"
+      ],
+      "file": "engine/modules/ui/src/UiSerialization.cpp",
+      "find": "        if (binding.preview) {\n            writer.Key(\"preview\");",
+      "replace": "        if (binding.preview && binding.type != UiBindingType::Enum) {\n            writer.Key(\"preview\");",
+      "target": "gyo_ui_contract_tests",
+      "cases": "ui_contract: a binding without a preview*",
+      "expect": "\\[ui\\-preview\\-written\\-when\\-there\\] a preview there is written"
     }
   ]
 }

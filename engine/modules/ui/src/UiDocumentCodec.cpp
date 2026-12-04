@@ -674,7 +674,9 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         }
     }
     if (reader.Failed()) return result;
-    result.preview = ParsePreview(reader, reader.Required(object, "preview", path), result, path + "/preview");
+    if (const OptionalValue preview = Reader::Find(object, "preview")) {
+        result.preview = ParsePreview(reader, preview, result, path + "/preview");
+    }
     return result;
 }
 

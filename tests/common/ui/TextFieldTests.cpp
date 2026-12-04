@@ -209,8 +209,9 @@ TEST_CASE("ui_text_field: gyo.ui rejects a text field outside its contract") {
     CHECK_MESSAGE(rejected(Replace(document, "\"max_length\": 8", "\"max_length\": 8, \"text\": { \"literal\": \"x\" }")) ==
                       UiFailureCode::ValidationFailed,
                   "a text field shows its binding, not a text source");
-    CHECK(rejected(Replace(document, "\"focus_order\": [\"address_field\", \"go_button\"]",
-                           "\"focus_order\": [\"go_button\"]")) == UiFailureCode::ValidationFailed);
+    CHECK_MESSAGE(!rejected(Replace(document, "\"focus_order\": [\"address_field\", \"go_button\"]",
+                                    "\"focus_order\": [\"go_button\"]")).has_value(),
+                  "[ui-focus-order-partial] a field left out of the focus order is pressed with the pointer only");
 }
 
 TEST_CASE("ui_text_field: A text field edits a copy of its binding and submits it as a string action") {

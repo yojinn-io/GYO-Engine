@@ -520,7 +520,9 @@ struct ElementWalk final {
 // Each binding at its preview value (an editor's preview).
 [[nodiscard]] UiBindingTable PreviewBindings(const UiDocument& document) {
     UiBindingTable bindings;
-    for (const UiBindingDeclaration& declaration : document.bindings) bindings.emplace(declaration.id, declaration.preview);
+    for (const UiBindingDeclaration& declaration : document.bindings) {
+        if (declaration.preview) bindings.emplace(declaration.id, *declaration.preview);
+    }
     return bindings;
 }
 

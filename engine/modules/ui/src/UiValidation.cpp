@@ -525,7 +525,7 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
         if (!declarationIds.emplace(binding.id).second) {
             return Invalid("action and binding ids must be globally unique", path + "/id");
         }
-        if (!MatchesBinding(binding.preview, binding.type)) {
+        if (binding.preview && !MatchesBinding(*binding.preview, binding.type)) {
             return Invalid("preview does not match the declared binding type", path + "/preview", UiFailureCode::BindingTypeMismatch);
         }
         if (binding.type == UiBindingType::Enum) {
@@ -538,7 +538,7 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
                     return Invalid("enum values must be non-empty and unique", path + "/values");
                 }
             }
-            if (!values.contains(std::get<std::string>(binding.preview))) {
+            if (binding.preview && !values.contains(std::get<std::string>(*binding.preview))) {
                 return Invalid("enum preview must be one of values", path + "/preview");
             }
         }
@@ -546,16 +546,18 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
             if (binding.itemFields.empty()) {
                 return Invalid("list item_fields cannot be empty", path + "/item_fields");
             }
-            const UiList& list = std::get<UiList>(binding.preview);
-            for (std::size_t itemIndex = 0; itemIndex < list.items.size(); ++itemIndex) {
-                const UiListItem& item = list.items[itemIndex];
-                if (item.fields.size() != binding.itemFields.size()) {
-                    return Invalid("list preview item fields must exactly match item_fields", path + "/preview/" + std::to_string(itemIndex));
-                }
-                for (const auto& [name, type] : binding.itemFields) {
-                    const auto field = item.fields.find(name);
-                    if (field == item.fields.end() || !MatchesScalar(field->second, type)) {
-                        return Invalid("list preview field has the wrong type", path + "/preview/" + std::to_string(itemIndex) + "/" + name, UiFailureCode::BindingTypeMismatch);
+            if (binding.preview) {
+                const UiList& list = std::get<UiList>(*binding.preview);
+                for (std::size_t itemIndex = 0; itemIndex < list.items.size(); ++itemIndex) {
+                    const UiListItem& item = list.items[itemIndex];
+                    if (item.fields.size() != binding.itemFields.size()) {
+                        return Invalid("list preview item fields must exactly match item_fields", path + "/preview/" + std::to_string(itemIndex));
+                    }
+                    for (const auto& [name, type] : binding.itemFields) {
+                        const auto field = item.fields.find(name);
+                        if (field == item.fields.end() || !MatchesScalar(field->second, type)) {
+                            return Invalid("list preview field has the wrong type", path + "/preview/" + std::to_string(itemIndex) + "/" + name, UiFailureCode::BindingTypeMismatch);
+                        }
                     }
                 }
             }
@@ -593,12 +595,12 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
                 return Invalid("focus_order cannot contain duplicates", path + "/focus_order");
             }
         }
-        if (focusIds.size() != elementState.interactive.size()) {
-            return Invalid("focus_order must contain every interactive element exactly once", path + "/focus_order");
-        }
-        for (const std::string& id : elementState.interactive) {
-            if (!focusIds.contains(id)) {
-                return Invalid("focus_order is missing interactive element '" + id + "'", path + "/focus_order");
+        // The elements it does not list are pressed with the pointer only; the keyboard's navigation passes them.
+        for (const std::string& id : canvas.focusOrder) {
+            if (std::find(elementState.interactive.begin(), elementState.interactive.end(), id) ==
+                elementState.interactive.end()) {
+                return Invalid("focus_order names '" + id + "', which is not an interactive element",
+                               path + "/focus_order");
             }
         }
         if (canvas.defaultFocus && !focusIds.contains(*canvas.defaultFocus)) {

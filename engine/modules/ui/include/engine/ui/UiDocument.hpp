@@ -65,7 +65,9 @@ struct UiBindingDeclaration final {
     UiBindingType type{UiBindingType::String};
     std::vector<std::string> enumValues;
     std::map<std::string, UiScalarType, std::less<>> itemFields;
-    UiBindingValue preview{std::string{}};
+    // A sample value for an editor's preview (ComposePreview, EvaluatePreviewLayout); none: the elements that read
+    // the binding are left out of the preview. The run time (Compose, Update) never reads it.
+    std::optional<UiBindingValue> preview;
 };
 
 struct UiRectTransform final {

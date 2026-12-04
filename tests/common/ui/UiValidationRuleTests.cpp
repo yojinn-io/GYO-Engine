@@ -122,14 +122,14 @@ TEST_CASE("ui_contract: every document-level validation rule has a reverse case"
         {"no list item fields", [](UiDocument& d) { d.bindings[2].itemFields.clear(); }, kInvalid,
          "/bindings/2/item_fields"},
         {"list preview item with a field too many",
-         [](UiDocument& d) { std::get<UiList>(d.bindings[2].preview).items[1].fields["extra"] = true; }, kInvalid,
+         [](UiDocument& d) { std::get<UiList>(*d.bindings[2].preview).items[1].fields["extra"] = true; }, kInvalid,
          "/bindings/2/preview/1"},
         {"list preview field of another type",
-         [](UiDocument& d) { std::get<UiList>(d.bindings[2].preview).items[1].fields["kills"] = 5.0; }, kMismatch,
+         [](UiDocument& d) { std::get<UiList>(*d.bindings[2].preview).items[1].fields["kills"] = 5.0; }, kMismatch,
          "/bindings/2/preview/1/kills"},
         {"list preview field renamed",
          [](UiDocument& d) {
-             auto& fields = std::get<UiList>(d.bindings[2].preview).items[0].fields;
+             auto& fields = std::get<UiList>(*d.bindings[2].preview).items[0].fields;
              fields.erase("name");
              fields["label"] = std::string("A");
          },
@@ -145,8 +145,6 @@ TEST_CASE("ui_contract: every document-level validation rule has a reverse case"
         {"duplicate in focus order", [](UiDocument& d) { d.canvases[0].focusOrder.push_back("button_two"); },
          kInvalid, "/canvases/0/focus_order"},
         {"focus order names a non-interactive element", [](UiDocument& d) { d.canvases[0].focusOrder[2] = "outcome"; },
-         kInvalid, "/canvases/0/focus_order"},
-        {"focus order misses an interactive element", [](UiDocument& d) { d.canvases[0].focusOrder.pop_back(); },
          kInvalid, "/canvases/0/focus_order"},
         {"default focus outside the focus order", [](UiDocument& d) { d.canvases[0].defaultFocus = "outcome"; },
          kInvalid, "/canvases/0/default_focus"},
