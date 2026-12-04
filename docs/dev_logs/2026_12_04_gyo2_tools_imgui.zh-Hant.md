@@ -95,6 +95,7 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
   2. GCC 的 `-Wmissing-field-initializers`（`FileDialogResult{.tag = …}`，警告基準比對）：改成先建再設 `tag`。
   3. `go_checks.py plan` 報 `games/object_fps_pvp` 沒有 `go.mod`：檔案在 repo 裡；這一步是 `always()`，接在失敗的「拿掉 SDL Plugin 的建置」之後。第二次 L1 沒再出現，推測（前一步中途停下留下的狀態）沒有反證。
 - 第二次 L1（[run 47358501060](https://github.com/yojinn-io/GYO-Engine/actions/runs/47358501060)，`161eebd58`）：windows-x64、macos-arm64 綠；linux-x64 的測試全過，只有警告基準比對報一個新的 GCC `-Wclass-memaccess`（`memcpy` 到 `Vertex2D`：成員有預設值，GCC 不當它 trivial；可以 trivially copy，已有 `static_assert`）。照 GCC 的做法把目的端轉成 `void*`。
+- 第三次 L1（[run 47368754702](https://github.com/yojinn-io/GYO-Engine/actions/runs/47368754702)，`28cf4cfc1`）：**三平台綠、CI gate 綠**（第 3 次嘗試）。第 1 次嘗試 windows-x64 綠；macos-arm64 沒分到 runner（「not acquired by Runner … even after multiple attempts」，一步都沒跑）、linux-x64 卡在「Provision the pinned toolchain」到 2 小時上限被取消。只重跑失敗的 job：第 2 次 linux-x64 綠、macos-arm64 又沒分到 runner；第 3 次 macos-arm64 綠。兩次取消都是 runner 與下載，不是程式。
 
 ### 突變（D184，審查修正後）
 
@@ -109,6 +110,5 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
 
 ## 還沒做
 
-- L1 三平台（第三次）。
 - Windows 實機按一次輸入法（T0 完成條件的例外；交主會話安排）。
 - 清 `GyoComponents`（停止條件，交主會話）。

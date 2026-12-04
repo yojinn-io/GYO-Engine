@@ -247,6 +247,8 @@ gyo2 已有的 CLI（`build-map`、`verify-map`、`inspect`、`inspect-map`、`c
 
 **T4 子批宣告時要判的事**（主會話 2026-12-04 轉交，HANDOFF `v8-arch-gyo2-required-fix-bl5-preview`）：Engine 的 `ui` 裡的 `preview`、`ComposePreview`、`EvaluatePreviewLayout` 是編輯器的功能，照「Engine 不承擔工具職能」要不要搬到 ui_editor。判斷的依據：T4 能不能自己從文件組出 binding 表，再用 `world_ui` 畫預覽。背景：寫死必填卡 #433 的 B3 會把 binding 的 `preview` 改成選用，沒有 `preview` 時 `ComposePreview` 靠 M1 的「只略過失敗的元素」處理。
 
+#433 的通知（2026-12-05，PR #436 commit 6a385f514，當時未合併）：`UiBindingDeclaration::preview` 改成 `std::optional<UiBindingValue>`（codec 有才讀、writer 有才寫，有寫的照舊檢查型別、enum 值域、清單欄位）；`ComposePreview`／`EvaluatePreviewLayout` 把沒有 preview 的 binding 排除在表外，用到它的元素略過、列進 `skipped`；`EvaluateLayout`／`EvaluatePreviewLayout` 改回傳 `UiLayout{elements, skipped}`；`focus_order` 不必列出每個可互動元素（M2）；文件版本不升。T4 讀寫 preview 的地方照 optional 處理，搬不搬照上面的判斷依據，開工前以 gyo2 當時的程式為準。
+
 ---
 
 ## 6. 拆批與順序
