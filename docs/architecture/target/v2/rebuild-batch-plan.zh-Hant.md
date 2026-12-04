@@ -54,7 +54,8 @@ Engine 機制
 ├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 未定
 ├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
 ├─ 大地圖剩的：S5 km² 量測（使用者 11-26 擱著）、S7 代理網格（狀態未確認）
-└─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 未排：歸 Engine、工具還是遊戲未判
+├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 未排：歸 Engine、工具還是遊戲未判
+└─ TARDIS 式的門要的渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target；研究 #429 T0，等 C1、E0）··· 未排：#429 Q1～Q5 待定
 ```
 
 | 項目 | 卡／PR | 狀態 | 依據 |
@@ -131,6 +132,9 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| 角色屬性的欄位表收成一處：讀取、白名單、雜湊等五處各列一次同一組欄位，漏一處沒有訊號；頂層成員拼錯被靜默當成預設；`BodySize` 一起處理 | #425 移動屬性分兩邊（dev_log，2026-12-04） | 下一個動角色資料的批 |
+| `GameRules` 裡的角色複本（`body`、`movementAbility`、`stats`、`slots`）改成每實體（遊戲層，不是 Engine 機制） | #425（dev_log） | 多角色那批 |
+| 移動屬性宣告 3.2 補一列「快節奏模式」怎麼做 | #425（dev_log） | 有快節奏模式需求時 |
 | 9 個本來就壞的突變退役或重寫（`ks-k6-calls-off`、`ks-k6-every-file-exempt`、`ks-k8-skips-executor-files` 找的 `executor_file` 已在 #254 拿掉；`os-g8-link`、`os-g13`、`os-g14`、`ti-x1`、`ti-x2`、`th-x1` 的 find 在基準就已過時） | Engine 分層（#257）的 dev_log | **已完成**：Kernel 3 個由 #265 處理（2 退役、`ks-k6-calls-off` 改寫）、os 6 個由 #260 改寫；機械清理卡（`v8-arch-gyo2-mech-cleanup`）實跑確認 |
 | 日誌測試把 `logging-test-files/` 寫進工作目錄，改寫到建置目錄 | Engine 分層時誤 commit 98 MB | **已完成**：trace 批 db83c6ef（`GYO_LOGGING_TEST_BINARY_DIR`）；機械清理卡（`v8-arch-gyo2-mech-cleanup`）從 repo 根跑測試後確認根目錄沒有殘留 |
 | Windows 上非 Install 的執行緒走到 `std::terminate` 時沒有致命紀錄（日誌 S1） | 日誌批合併前核准頁 | 另開 |
@@ -266,7 +270,7 @@ Engine 機制
 | 資安（Client↔Gateway 加 TLS、網路宣告 Q7 加密與認證、PV19 rate limit 與防偽造）：使用者「現在不用考慮資安」 | 使用者 2026-11-25 | 上線前再議 |
 | Gateway 的 UDP 中繼（master 的結構）：使用者「先直連」，部署時要藏 Match 位址、在入口擋攻擊時再加（Q2 留了路） | 使用者 2026-11-25 | 之後再議 |
 | `DatagramAddress` 改名（約 25 個檔；TCP 的 `StreamSocket` 也流用它，名字只說了 datagram；會碰 net 的 `NetService`）——Gateway #339 設計審查 S5 交主會話，改名要排前面、同時立規則 | Gateway #339 | **已開卡**（使用者 2026-11-25「DatagramAddress 改名的卡先開」；`local_344c0611`，Opus／medium） |
-| **待使用者定**：`voxel_map_editor`（CLI：build-map、verify-map、inspect、inspect-map、import-boxes、import-gox、synthesize，#342 632437a6）要不要登記進 `config/tools.csv`——`build/cmake/GyoToolRegistry.cmake:242-245` 要求有登記工具時每個平台都選到一個 release 工具（`tests/common/cmake/ToolRegistryTests.cmake:111-113` 的 no_release 鎖住），gyo2 現在沒有 release 工具，登記就讓 CI 失敗。(a) 改規則：只有登記了 release 工具時才要求每個平台都有（卡建議）／(b) 把 voxel_map_editor 設成 release 可打包／(c) 先不登記、工具不進 CI | 大地圖卡 2026-11-25 | 使用者明早定 |
+| **已定（2026-11-26，(a)；`v8-arch-gyo2-decisions-2026-11-26-night` (3)「改規則：有 release 工具時才要求每個平台都有」，#354 合併時 `voxel_map_editor` 已登記進 CI，`v8-arch-gyo2-flow-bigmap-merged`）**：`voxel_map_editor`（CLI：build-map、verify-map、inspect、inspect-map、import-boxes、import-gox、synthesize，#342 632437a6）要不要登記進 `config/tools.csv`——`build/cmake/GyoToolRegistry.cmake:242-245` 要求有登記工具時每個平台都選到一個 release 工具（`tests/common/cmake/ToolRegistryTests.cmake:111-113` 的 no_release 鎖住），gyo2 現在沒有 release 工具，登記就讓 CI 失敗。(a) 改規則：只有登記了 release 工具時才要求每個平台都有（卡建議）／(b) 把 voxel_map_editor 設成 release 可打包／(c) 先不登記、工具不進 CI | 大地圖卡 2026-11-25 | 已定、已做（#354） |
 | clip-from-world 在三處各自計算（大地圖 #342 S1／S2 設計審查 S-4）：收斂要改 camera 推導值的條文 | 大地圖 #342 | 下一個動 camera／render 的批（渲染管線線可一起看） |
 | `Mesh3d` 只吃 `Handle<ModelData>`，遊戲不能交「一個 region 一個網格」（大地圖審查 S-6）：照 `ImageRef` 的先例讓 `Mesh3d` 也接作者持有的網格，估 +3～5 h | 大地圖 #342 | 大地圖 S4 |
 | net 的觀察（Gateway #340 審查 N9）：`ServerHost::Respond` 先結束同一 endpoint 的舊連線再問 admission，帶過期 token 從同一 endpoint 重連會先斷掉自己還活著的連線 | Gateway #340 | **已開小卡**（`v8-arch-gyo2-big-map-s4-parallel`） |
