@@ -1,6 +1,6 @@
 # 空手揮拳：事前宣告（`v8-arch-gyo2-unarmed-punch`）
 
-任務卡 2026-11-30。這份是事前宣告；修訂 4 已由使用者核准（修訂 5），**修訂 7 也已核准**（修訂 8，「#397 修訂 7 核准，Jab／Cross 隨機」）。實作排在換槍 #384 合併之後（F1，已定）。**收槍的目標怎麼記（K）已定 K3′**（修訂 12）；K3′ 的實作排在 #427（音效）合併進 `gyo2` 之後。修訂 12 已由使用者動工前核准（「#397 修訂 12 核准」）；**修訂 13（第一人稱的事件表）是使用者已定的方向，照主會話的指示寫完直接做**；修訂 14（玩家身上的 `WeaponTiming` 公開）是主會話判的。作者 Opus 5.5／high。
+任務卡 2026-11-30。這份是事前宣告；修訂 4 已由使用者核准（修訂 5），**修訂 7 也已核准**（修訂 8，「#397 修訂 7 核准，Jab／Cross 隨機」）。實作排在換槍 #384 合併之後（F1，已定）。**收槍的目標怎麼記（K）已定 K3′**（修訂 12）；K3′ 的實作排在 #427（音效）合併進 `gyo2` 之後。修訂 12 已由使用者動工前核准（「#397 修訂 12 核准」）；**修訂 13（第一人稱的事件表）是使用者已定的方向，照主會話的指示寫完直接做**；修訂 14（玩家身上的 `WeaponTiming` 公開）是主會話判的；修訂 16（第一人稱表的 `seconds` 與拳頭的片段）是使用者定的（主會話轉來）。作者 Opus 5.5／high。
 
 修訂 1（2026-11-30）：照主會話轉來的使用者問題「第一人稱的動畫，能不能用第三人稱的來改？」，第 2.4 節加 `Model::Retarget` 的查證與兩套 rest pose 的比較，第 3 節加網路查證（UAL 能不能做第一人稱），決策點 E 改成主會話給的三個方向（E1 離線、E2 執行期、E3 真第一人稱）加 E4（E2 原型→E1 精修）、E5（不畫）。推薦不變（E1）。
 
@@ -47,6 +47,8 @@
 修訂 14（2026-12-04）：**玩家身上的 `WeaponTiming` 公開複製**（主會話判，HANDOFF `v8-arch-gyo2-unarmed-weapon-timing-public`；原本第 4.2、4.5 節寫私人）。起因：實作時發現 Engine 的 `privateComponent` 是「整個型別」的開關（`engine/net/Replication.hpp` `ComponentEntry::privateComponent`；誰看得到由 `PeerVisibility::ShowPrivate<T>(entity)` 逐實體開），而物品上的 `WeaponTiming` 本來就公開（第三人稱的換彈動畫、Match 擺 hitbox 讀 `ReloadOf`）。查證：沒有呈現或判定要讀別人預設武器的時序（`ReloadOf` 對沒有彈匣的武器回空，第三人稱出拳讀 `ShotRecord`／`lastShotTick`）；公開也不多洩漏：預設武器一定沒有彈匣（`reloadEndTick` 恆 0），`nextShotTick`＝公開的 `lastShotTick`＋規則的冷卻；頻寬每一拳每個 Peer 多一筆 16 B 差分；rollback digest 不受影響（`authority.Component<WeaponTiming>` 本來就在）。比過的：B 型別改私人、`ShowPlayers` 對每個 Peer 開全部物品的時序（約 10 行，O(Peer×物品)，物品那份變成「私人但人人看得到」、動到 I1 已合併的物品複製）；C 另立玩家專用的私人型別（`Wielded.state` 一條路拆兩條，`UseWeapons`／`Die`／重生／`AnimatePlayers`／`JudgeShots` 都要分）。選 A（保持公開）：私人藏不住任何東西，B、C 只是為了對應宣告字面加結構。第 4.2、4.5、9.1、9.7、9.8 節跟著改。
 
 修訂 15（2026-12-04）：第 6 步審查後的修正（卡片自判，報告給主會話）。設計審查指出兩件，第 14.3 節跟著改：(1) 換槍、換彈的時間段只檢查「現在 ＜ 結束」，換槍收起時（拔出的時間段還沒開始）若沒有 `Hide` 列，會掉進 `Draw` 的第 0 幀——改成「開始 ≤ 現在 ＜ 結束」；(2) 一幀只記第一個被跳過的事件，排在後面的 `Idle` 缺列永遠不記——改成全部記下。審查建議的「缺列一律回 `Idle`」沒有採用：新一條命的 `Draw` 進行中開了一槍、`Shoot` 沒有列時，回 `Idle` 會讓畫面跳掉，和「畫面就沒有變化」不合；往下找（沒送這個事件時會顯示的）才合。
+
+修訂 16（2026-12-04）：**拳頭的第一人稱片段交付；第一人稱表加選填的 `seconds`**（主會話轉來，HANDOFF `v8-arch-gyo2-fists-fp-clips-delivered-seconds`）。使用者原話：「等等，揮拳速率不能在配置裡面改嗎？」；看完主會話的答覆後：「用設定版的 A，轉給 #397」。定下的：第一人稱「事件 → 片段」表比照第三人稱的 `third_person.shot_seconds` 加兩個選填欄位——每個事件可填 `seconds`（播放長度，不填＝原速）、`Shoot` 可填一組片段隨機選一段（同第三人稱 `shoot` 陣列與 D4 的序號；修訂 13 已做）；拳頭寫 `Shoot: [Punch_Attack_Left, Punch_Attack_Right]`、`seconds: 0.5`；冷卻不改、素材不改、程式不寫死「拉伸到冷卻」。比過的：改冷卻（改玩法、進 rulesDigest）、使用者把素材剪到 0.5 s 內、照原速接受連打被切。格式與語意在第 14.3 節；素材的五點（檔名、待機長度、手臂模型、根骨頭補償、`authoring/`）卡片自判，理由在第 14.8 節，不需要再問使用者。第 4.7、11、14.3、14.5、14.6 節跟著改。
 
 **使用者原話**（最初）：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 
@@ -312,7 +314,7 @@ UAL 的片段照骨名套不上手臂（第 2.4 節：共同骨名 0 個；rest 
 A4 之後的接法：
 
 - 拳頭的第一人稱定義 `weapons/fists/viewmodel/fists_viewmodel.json`（I1，已定）：**沒有槍的模型**，只有手臂 `arms_model_asset_id`（`object_fps_pvp.model.player.arms`）、片段集、事件、擺放。`model_asset_id` 改選填（沒有＝只畫手臂）。I1 的 C3 照 `weapon.json` 的 `viewmodel` 讀，`ActiveItem{0}` 時讀預設武器的那一份——I1 的「空手什麼都不畫」變成「畫拳頭」。
-- `anchor_node` 用手臂裡的骨頭（`Arms.fbx` 有 `main_j`，或 `RightHand1`），擺放初值照片段第 0 幀算，使用者看畫面調（`-weapon-switch-placement`）。
+- `anchor_node` 用手臂裡的骨頭（`Arms.fbx` 有 `main_j`，或 `RightHand1`），擺放初值照片段第 0 幀算，使用者看畫面調（`-weapon-switch-placement`）。**修訂 16**：交付的片段的根骨頭帶「擺到 Nailer 鏡頭前」的補償，錨點改用片段不移動的 `Armature`，offset 算成和 Nailer 同一個「模型 → 鏡頭」轉換（第 14.8 節）；手臂模型用交付的 `Punch_Arms_FPS.fbx`。
 - 片段集的角色（`viewmodel.animset.json`）：`Idle`、`Shoot` 必填；`Shoot` 可以寫**一段或兩段**，兩段時用第 4.6 節同一個序號選（隨機，第三人稱與第一人稱一致）；`Reload` 在沒有彈匣的武器可以不寫；`Draw`、`Hide` 可以不寫（拳頭不寫，H1）。
 - `ViewmodelClipAt`（`ClientWorld.cpp:920-933`）：不用加「揮拳」的分支，開槍那一格照第 4.6 節的序號選（隨機）；沒有 `Draw` 時新的一命直接播 `Idle`。
 
@@ -593,7 +595,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 ## 11. 沒查到、未確認的
 
 - 手臂骨架的來源（`Mark23_Root`）：仍未確認；本卡只看了使用者兩個 FPS 槍包 zip 的檔名，沒有解壓。
-- UAL1 `Punch_Jab` 出的是左手還是右手：沒有看片段的內容，實作時看了再定名字（第 9.3 節第 8 條）。
+- ~~UAL1 `Punch_Jab` 出的是左手還是右手~~：修訂 16 查了（`build/evidence/gyo2-unarmed-punch/fbxhands.py`，讀 FBX 的關鍵幀算手的最大位移）：`Punch_Jab` 左手 0.493 m、右手 0.213 m；`Punch_Cross` 左手 0.127 m、右手 0.578 m。Jab＝左、Cross＝右，和第一人稱的 `[Punch_Attack_Left（左手 0.298 m、右手 0.016 m）, Punch_Attack_Right（左 0.016、右 0.324）]` 同一邊。
 - Source、CS、GTA、Tarkov、Lyra 的做法都是憑記憶，沒有原始碼（第 3 節已標明）。Unity Input System、Unreal Enhanced Input 的長按預設值（0.4 s、1.0 s）也是憑記憶。
 - E2 的效果：`Retarget` 的介面與實作讀過，UAL → 手臂沒有實際跑過（E1 已定，不做 E2）。
 - rest pose 的比較是用 FBX 的原始屬性算的（`fbxrest.py`），沒有經過 Engine 的 ufbx 讀檔；兩邊的角度關係不受 Engine 的座標轉換影響，但數值和 Engine 讀到的不會逐位相同。
@@ -788,13 +790,14 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 
 ### 14.3 設計（照 Bevy）
 
-- **資料**：`viewmodel.animset.json` 的 `clips` 是「事件名 → 片段」的表，**每一列都選填**。值是一個片段 `{model_asset_id, clip}`，或片段的陣列（`Shoot` 照第 4.6 節的序號選：`shotClip % 個數`；第一人稱與第三人稱選同一段）。不認得的事件名照收（Bevy 的 graph 可以有遊戲碼沒播的 node；之後刀的 `Slash` 只是多一列，Client 開始送這個事件時才會播）。版本 1 → 2（多了陣列；舊檔 Nailer、AK 改成 2，內容不變）。
+- **資料**：`viewmodel.animset.json` 的 `clips` 是「事件名 → 片段」的表，**每一列都選填**。值是一個片段 `{model_asset_id, clip}`，或片段的陣列（`Shoot` 照第 4.6 節的序號選：`shotClip % 個數`；第一人稱與第三人稱選同一段）。不認得的事件名照收（Bevy 的 graph 可以有遊戲碼沒播的 node；之後刀的 `Slash` 只是多一列，Client 開始送這個事件時才會播）。版本 1 → 2（多了陣列；舊檔 Nailer、AK 改成 2，內容不變）。**修訂 16**：頂層加選填的 `"seconds": {"<事件>": <秒>}`——那一列的每個片段播成這個長度（取樣時間＝經過時間 × 片段長度 ÷ 秒數），不寫＝原速；秒數不大於 0、不是數字是錯誤；沒有列的事件的秒數照收、不用（和不認得的事件名同理）。只有片段自己決定長度的事件讀它：`Shoot`、新的一條命的 `Draw`、`Idle` 的一圈；規則時間段裡的事件（換槍的 `Hide`／`Draw`、`Reload`）照規則的秒數拉伸、不讀它（畫面要和規則的時序一致）。版本不升：version 2 是本 PR 新加的、還沒合併過。放在頂層而不是列裡，是因為一列可以是片段的陣列、秒數是整個事件的，而且 `ReadRoleClips`（第三人稱也用）不動。
 - **Client**：每幀照規則算出現在的事件（優先序不變：`Hide` → `Draw`（換槍）→ `Reload` → `Shoot` → `Draw`（新的一條命）→ `Idle`），**查表**；這一列沒有＝**遺棄事件**：跳過它，往下一個事件找（畫面是「沒送這個事件時會顯示的」，通常是 `Idle`）。換槍與換彈的事件只在規則的時間段內（開始 ≤ 現在 ＜ 結束）才算進行中，還沒開始的時間段不算（修訂 15）。全都沒有＝不取樣、不寫姿勢（Bevy 的「不推進、不取樣」）。時序全部照規則：冷卻、換彈時間、H1 的 0.1 s 都不看有沒有片段。
 - **遺棄事件 B**：每把武器、每個事件第一次被遺棄時記一行 log（`warn`，寫武器、事件名），之後同一對不再記。一幀裡被跳過的事件全部記下（不只第一個），所以排在後面的 `Idle` 沒有列也會記（修訂 15）。`Shoot` 與新一條命的 `Draw` 沒有片段就沒有長度，送出後（開過槍、生成過）就算遺棄。記過的集合放在 Client 畫第一人稱的系統自己的狀態裡。
 - **換彈的聲音**：`magazine_in` 是換彈片段上的事件。沒有 `Reload` 列、沒有 `animation_events_asset_id`、片段上沒有 `magazine_in`、沒有 `event_sounds_asset_id`，都是「沒有對應實現」：不播換彈聲（換彈本身照規則）。原本這幾項缺了是錯誤。
 - **模型**：`model_asset_id`、`arms_model_asset_id` 都選填；一個都沒有＝不畫第一人稱（繪製端本來就是「`models` 空就不畫」）。有模型時 `anchor_node` 必填；錨點取 `Idle` 第一幀的姿勢，沒有 `Idle` 列時取第一個模型的 rest pose。
 - **不變**：`weapon.json` 的 `viewmodel` 仍必填（I1 的 `[pvp-weapon-viewmodel-required]` 不改）；鏡頭欄（`offset_meters`、`rotation_degrees`、`vertical_fov_degrees`、`near_clip`、`far_clip`、`recoil`）仍必填；片段檔、模型、事件檔**有寫**卻讀不到、綁不上，仍是錯誤（資料寫了就要對）。
-- **拳頭（決定 D）**：`weapons/fists/viewmodel/fists_viewmodel.json` 與 `viewmodel.animset.json`。片段未交：表裡**沒有任何第一人稱片段列**、定義不寫模型；拳頭的每個事件都遺棄：第一人稱畫面不變（不畫）、每事件記一次 log（例：`first person: fists/weapon.json has no clip for Shoot: the event is dropped`；log 寫在「沒有模型就不畫」之前，所以沒有模型也會記）、傷害、冷卻、第三人稱出拳照常。片段交付後（第 4 步）只在資料裡補手臂模型與 `Idle`、`Shoot` 兩列，程式不動；不加 `Reload`、`Draw`、`Hide`（H1）。
+- **拳頭（修訂 16，片段交付後）**：`fists_viewmodel.json` 只有手臂 `arms_model_asset_id: object_fps_pvp.model.player.arms.punch`（`characters/player/arms/models/Punch_Arms_FPS.fbx`）、`anchor_node: Armature`、offset `[0.069476, -1.623095, 0.89177]`、旋轉 `[8.2115, 180, 0]`、fov 55、near 0.01、far 5（鏡頭欄同 Nailer）、後座 0；`viewmodel.animset.json`：`Idle`＝`Punch_Idle`（原速，2 s 一圈），`Shoot`＝`[Punch_Attack_Left, Punch_Attack_Right]`，`"seconds": {"Shoot": 0.5}`。沒有 `Reload`、`Draw`、`Hide`（H1）：換槍拿出與新的一條命的 `Draw` 遺棄、記一次 log，畫面照 `Idle`。
+- **拳頭（決定 D，片段交付前，已被上一條取代）**：`weapons/fists/viewmodel/fists_viewmodel.json` 與 `viewmodel.animset.json`。片段未交：表裡**沒有任何第一人稱片段列**、定義不寫模型；拳頭的每個事件都遺棄：第一人稱畫面不變（不畫）、每事件記一次 log（例：`first person: fists/weapon.json has no clip for Shoot: the event is dropped`；log 寫在「沒有模型就不畫」之前，所以沒有模型也會記）、傷害、冷卻、第三人稱出拳照常。片段交付後（第 4 步）只在資料裡補手臂模型與 `Idle`、`Shoot` 兩列，程式不動；不加 `Reload`、`Draw`、`Hide`（H1）。
 
 ### 14.4 要改的檔
 
@@ -819,10 +822,31 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 - 遺棄 log：同一把武器、同一事件連續幾十幀只記一次；另一把武器的同一事件再記一次。
 - 拳頭（決定 D，client 端到端）：出貨的 presentation 讀得進來、拳頭的表沒有列、沒有模型；Client 換成拳頭後，事件遺棄、第一人稱畫面不變（沒有第一人稱模型上鏡頭的層）、每個事件的 log 只一次（`Draw` 與揮拳的 `Shoot`）；揮拳照常到 Match（`shots` 加一）、冷卻內再按不出拳、冷卻後再出一拳（時序照規則）。
 
+**修訂 16 的測試**（改判定的檢證寫進 dev_log）：
+
+- 改：拳頭的端到端——拳頭的手臂上鏡頭的層（每個零件）、槍與槍的手臂都不在；只有 `Draw` 遺棄、記一次；`Shoot`、`Idle` 不記（原本三個事件各記一次、不畫）。讀表——出貨的拳頭有手臂一個模型、`Idle`（沒有秒數）、兩拳（各 0.5 s）、沒有 `Reload`／`Draw`／`Hide`（原本「沒有模型、空表」）；「沒有模型的定義讀得進來」改用複製的內容寫一份沒有模型的拳頭定義來測。「每把有模型的武器」的四個測試：模型可以只有手臂一個（原本要求剛好兩個）；換槍的 `Hide`／`Draw` 測試改成跳過沒有這兩列的武器、要求至少兩把槍有。
+- 新：`seconds` 讀進每個片段；沒有列的事件的秒數照收；`0`、`-0.5`、字串讀不進來；開槍照秒數播完（0.5 s 時回 `Idle`，片段本身更長）、取樣時間照比例；新的一條命的 `Draw` 與 `Idle` 的一圈照秒數；換槍的 `Draw` 照規則的時間段、不讀秒數。
+
 ### 14.6 突變（D184）
 
 新增約 8 個：遺棄事件不往下找（回空）；遺棄時不回報；log 每幀都記；log 不分武器（只記一次全域）；`Shoot` 的陣列固定選第 0 段；陣列選段不用 `shotClip`；沒有 `Idle` 時錨點不取 rest pose（取原點）；沒有 `Reload` 卻仍要求事件檔。只跑這些與殺它們的測試被改到的。
 
+修訂 16 新增 7 個：秒數讀了不給片段；不大於 0 的秒數照收；開槍照片段自己的長度結束；開槍的取樣不照比例；新的一條命的 `Draw` 照片段自己的長度；`Idle` 照原速；規則時間段改照秒數拉伸。加上殺它們的測試被改到的既有突變。
+
 ### 14.7 估計
 
 約 6 小時（格式與讀檔 1.5、選片段與遺棄 log 1.5、測試 2、突變 0.5、文件 0.5）。第 9.2 節的總估計加這 6 小時；超過 1.5 倍（9 小時）停下回報。
+
+### 14.8 交付素材的五點（修訂 16，卡片自判）
+
+主會話轉來五點，交給卡片判；第 (3)(4) 點會讓畫面擺放或格式要再問使用者時停下。都不需要：
+
+| 點 | 判斷 | 理由與證據 |
+|---|---|---|
+| (1) 檔名、動作名和第 4.7.1 節的規格不同 | **照交付的寫進表**：`Punch_Idle.fbx`／`Punch_Idle` 等，放 `weapons/fists/viewmodel/animations/` | 只改檔名會讓檔名和 FBX 裡的動作名對不上，改動作名要重新匯出（「素材不改」）。表本來就照實際名字對 |
+| (2) 待機 2 秒（規格約 1 秒） | 照原樣，原速循環 | `Idle` 循環（`Wrap::Loop`），長度不影響時序 |
+| (3) `Punch_Arms_FPS.fbx` 與三張貼圖 | **用它當拳頭的手臂模型**，放 `characters/player/arms/models/`（catalog `object_fps_pvp.model.player.arms.punch`）；**貼圖不複製** | 作者為握拳調過右食指開口的頂點與左食指、右拇指的蒙皮權重（README），用 `Arms.fbx` 會露出這幾處。三張貼圖和 `characters/player/arms/textures/` 的逐位元組相同（SHA-256 相同），FBX 引用 `../textures/`，放在手臂資料夾就直接用現有的三張。骨頭名字、父子、rest scale 和片段綁得上（`BindViewmodelNodes`，測試 `[pvp-viewmodel-as-clip]`）。槍要不要也換成它不在本批（README 稱它「專案共用手臂模型」，交主會話） |
+| (4) 根骨頭的固定位置補償會不會和錨點重複 | **不重複，但照 Nailer 的 `main_j` 當錨點會被抵消**；改用 `Armature` | 片段的 `Mark23_Root` 在檔案的 z 是 −0.30（Nailer 與 `Arms.fbx` 的 rest 是 0.18），`main_j` 跟著移 0.48；`Armature` 兩邊相同。擺放是「錨點放到 offset」，錨點用 `main_j` 會把補償扣掉。用 `Armature` 並把 offset 算成 Nailer 的同一個「模型 → 鏡頭」轉換，引擎實際載入後 `Armature` 在鏡頭裡的位置兩邊都是 (0.069476, −1.6231, 0.89177)（`build/evidence/gyo2-unarmed-punch/fists_framing.txt`，暫時的探測，不進 repo）；補償讓雙手在鏡頭前約 0.45 m（Nailer 的手約 0.6 m），左手在左、右手在右。**畫面沒有看**（沒有截圖），使用者看畫面時再調 offset |
+| (5) README 的 `authoring/` 不在壓縮檔 | 不影響；來源登記（`LICENSES/SOURCES.zh-Hant.md`）寫明 | — |
+
+其他：揮拳左 0.6 s、右 0.8 s 長於冷卻 0.5 s——`seconds: 0.5` 讓兩拳各播成 0.5 s（左 1.2 倍速、右 1.6 倍速），冷卻內不會被下一拳切掉；打到最遠的那一幀（左第 6 幀、右第 7 幀）落在 0.17 s、0.15 s。

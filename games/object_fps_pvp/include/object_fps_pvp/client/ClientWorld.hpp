@@ -136,8 +136,14 @@ struct ViewmodelClip final {
     GYO::Engine::Model::Wrap wrap = GYO::Engine::Model::Wrap::Clamp;
     // One list per model of ViewmodelDefinition::models, in its order: source node -> that model's node.
     std::vector<std::vector<GYO::Engine::Model::JointBinding>> bindings;
+    // Its event's playing time (viewmodel.animset.json's seconds; none: the clip's own duration), when the clip times
+    // its event (a shot, a new life's Draw, the idle's loop); over a span of the rules' it is stretched to that span.
+    std::optional<float> seconds;
 
     [[nodiscard]] float Duration() const { return source->clips[clip].duration; }
+    [[nodiscard]] float Length() const { return seconds.value_or(Duration()); }
+    // The clip's time after it has played for elapsed seconds.
+    [[nodiscard]] double At(const double elapsed) const { return seconds ? elapsed * Duration() / *seconds : elapsed; }
 };
 
 // The events the first person plays a clip for (unarmed-punch declaration 14.3): the weapon's rest (looped), a shot,

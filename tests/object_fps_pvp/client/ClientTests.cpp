@@ -1239,20 +1239,20 @@ TEST_CASE("client: the first-person weapon and arms are drawn from their own mod
     setup.Frames(60);
     REQUIRE(PC::StatusOf(setup.Client()).playing);
     // Every weapon's parts are there (PoseViewmodel shows the one held): by model asset, the meshes each weapon's models
-    // have (the arms' model is every weapon's).
+    // have (an arms' model may be several weapons').
     std::map<std::string, std::size_t> expected;
     std::map<std::string, const GYO::Engine::Model::ModelData*> models;
-    std::set<std::string> weaponModels;  // each weapon's own model (models[0]; the arms' is every weapon's)
-    std::string armsModel;
+    std::set<std::string> weaponModels;  // each weapon's own model (the first of two)
+    std::set<std::string> armsModels;    // the arms' (the last: a weapon of arms alone, the fists, has it only)
     for (const PC::ViewmodelDefinition& viewmodel : setup.presentation->viewmodels) {
-        if (viewmodel.models.empty()) continue;  // a weapon without a first-person model (the fists): nothing drawn
-        REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
+        if (viewmodel.models.empty()) continue;  // a weapon without a first-person model: nothing drawn
+        REQUIRE(viewmodel.models.size() <= 2);  // the weapon's and the arms', or the arms' alone
         for (const PC::ViewmodelModel& m : viewmodel.models) {
             expected[m.asset] += m.model->meshes.size();
             models[m.asset] = m.model.get();
         }
-        weaponModels.insert(viewmodel.models[0].asset);
-        armsModel = viewmodel.models[1].asset;
+        if (viewmodel.models.size() == 2) weaponModels.insert(viewmodel.models[0].asset);
+        armsModels.insert(viewmodel.models.back().asset);
     }
     std::map<std::string, std::size_t> parts;
     std::set<std::string> shownWeapons;
@@ -1281,7 +1281,7 @@ TEST_CASE("client: the first-person weapon and arms are drawn from their own mod
     }
     for (const auto& [asset, count] : expected) {
         CAPTURE(asset);
-        if (asset == armsModel) {
+        if (armsModels.contains(asset)) {
             CHECK_MESSAGE(parts[asset] == count, "[pvp-viewmodel-arms-drawn] arms parts: " << parts[asset]);
         } else {
             CHECK_MESSAGE(parts[asset] == count, "[ws-viewmodel-parts] " << parts[asset]);
@@ -1755,8 +1755,8 @@ TEST_CASE("client: every weapon's first-person placement is its definition's rot
     }
 }
 
-// The weapon's model, the arms' and a clip file per role are read through the catalog; each clip moves both models,
-// and a node both models have is in the same place in both (the arms hold the weapon).
+// The weapon's model, the arms' and a clip file per role are read through the catalog; each clip moves every model, and
+// a node the weapon's and the arms' models both have is in the same place in both (the arms hold the weapon).
 TEST_CASE("client: the first-person arms follow the weapon's clip files, bound by name") {
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
@@ -1765,14 +1765,18 @@ TEST_CASE("client: the first-person arms follow the weapon's clip files, bound b
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
     if (viewmodel.models.empty()) continue;  // nothing drawn
     CAPTURE(viewmodel.models.front().asset);
-    REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
+    const std::size_t count = viewmodel.models.size();
+    REQUIRE(count <= 2);  // the weapon's and the arms', or the arms' alone
     CHECK(ClipOf(viewmodel, PC::kViewmodelIdle).wrap == GYO::Engine::Model::Wrap::Loop);
-    const GYO::Engine::Model::ModelData& weapon = *viewmodel.models[0].model;
-    const GYO::Engine::Model::ModelData& arms = *viewmodel.models[1].model;
-    // The nodes the two models share, by name (none: a weapon whose parts hang from its own nodes).
+    // The nodes the weapon's and the arms' models share, by name (none: a weapon whose parts hang from its own nodes, or
+    // the arms alone).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> shared;
-    for (std::uint32_t n = 0; n < weapon.nodes.size(); ++n) {
-        if (const auto other = arms.FindNode(weapon.nodes[n].name)) shared.emplace_back(n, *other);
+    if (count == 2) {
+        const GYO::Engine::Model::ModelData& weapon = *viewmodel.models[0].model;
+        const GYO::Engine::Model::ModelData& arms = *viewmodel.models[1].model;
+        for (std::uint32_t n = 0; n < weapon.nodes.size(); ++n) {
+            if (const auto other = arms.FindNode(weapon.nodes[n].name)) shared.emplace_back(n, *other);
+        }
     }
     REQUIRE_FALSE(viewmodel.clips.empty());
     for (const PC::ViewmodelClip* clip : EveryClip(viewmodel)) {
@@ -1786,16 +1790,15 @@ TEST_CASE("client: the first-person arms follow the weapon's clip files, bound b
             const float t = clip->Duration() * static_cast<float>(step) / 8.0F;
             std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
             GYO::Engine::Model::SampleClip(clip->source->nodes, clip->source->clips[clip->clip], t, GYO::Engine::Model::Wrap::Clamp, sampled);
-            std::vector<Math::Matrix4> weaponNodes, armsNodes;
-            PC::PoseViewmodelModel(weapon, clip->bindings[0], sampled, weaponNodes);
-            PC::PoseViewmodelModel(arms, clip->bindings[1], sampled, armsNodes);
+            std::vector<std::vector<Math::Matrix4>> posedModels(count);
+            for (std::size_t i = 0; i < count; ++i) PC::PoseViewmodelModel(*viewmodel.models[i].model, clip->bindings[i], sampled, posedModels[i]);
             // Each bound node is where the clip file itself puts it (so the anchor, found in the clip file, is the
             // weapon's node too).
             std::vector<Math::Matrix4> own(clip->source->nodes.size());
             GYO::Engine::Model::ComputeModelSpace(clip->source->nodes, sampled, own);
             std::size_t off = 0;
-            for (std::size_t i = 0; i < 2; ++i) {
-                const std::vector<Math::Matrix4>& posed = i == 0 ? weaponNodes : armsNodes;
+            for (std::size_t i = 0; i < count; ++i) {
+                const std::vector<Math::Matrix4>& posed = posedModels[i];
                 for (const auto& b : clip->bindings[i]) {
                     if (std::memcmp(&posed[b.target], &own[b.source], sizeof(Math::Matrix4)) != 0) ++off;
                 }
@@ -1803,11 +1806,11 @@ TEST_CASE("client: the first-person arms follow the weapon's clip files, bound b
             CHECK_MESSAGE(off == 0, "[pvp-viewmodel-as-clip] t " << t << ": " << off << " bound nodes away from the clip file's pose");
             std::size_t differ = 0;
             for (const auto& [w, a] : shared) {
-                if (std::memcmp(&weaponNodes[w], &armsNodes[a], sizeof(Math::Matrix4)) != 0) ++differ;
+                if (std::memcmp(&posedModels[0][w], &posedModels[1][a], sizeof(Math::Matrix4)) != 0) ++differ;
             }
             CHECK_MESSAGE(differ == 0, "[pvp-viewmodel-arms] t " << t << ": " << differ << " shared nodes apart");
-            std::vector<Math::Matrix4> both = weaponNodes;
-            both.insert(both.end(), armsNodes.begin(), armsNodes.end());
+            std::vector<Math::Matrix4> both;
+            for (const std::vector<Math::Matrix4>& posed : posedModels) both.insert(both.end(), posed.begin(), posed.end());
             if (step == 0) {
                 first = both;
             } else if (std::memcmp(both.data(), first.data(), both.size() * sizeof(Math::Matrix4)) != 0) {
@@ -1931,8 +1934,11 @@ TEST_CASE("client: a change of weapons plays Hide, then Draw, each stretched ove
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
+    std::size_t played = 0;
     for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
-        if (viewmodel.models.empty()) continue;  // the guns: each has Hide and Draw
+        // The guns: each has Hide and Draw (the fists have neither, H1).
+        if (viewmodel.ClipsOf(PC::kViewmodelHide) == nullptr || viewmodel.ClipsOf(PC::kViewmodelDraw) == nullptr) continue;
+        ++played;
         CAPTURE(viewmodel.models.front().asset);
         const PC::ViewmodelClip& hide = ClipOf(viewmodel, PC::kViewmodelHide);
         const PC::ViewmodelClip& draw = ClipOf(viewmodel, PC::kViewmodelDraw);
@@ -1961,6 +1967,7 @@ TEST_CASE("client: a change of weapons plays Hide, then Draw, each stretched ove
         input.seconds = 23.0;
         CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).clip == &ClipOf(viewmodel, PC::kViewmodelIdle), "[ws-clip-done]");
     }
+    CHECK_MESSAGE(played >= 2U, "[ws-clip-hide] the guns");
 }
 
 // The first person's clips by event (unarmed-punch declaration 14.3, as Bevy's AnimationGraph): the data names an
@@ -1991,7 +1998,7 @@ std::string Joined(const PC::ViewmodelPick& pick) {
 } // namespace
 
 TEST_CASE("client: the first person plays an event's clip; an event without one is abandoned and the next is played") {
-    PC::ViewmodelDefinition fists;  // Idle and two shots, as the fists' table will be
+    PC::ViewmodelDefinition fists;  // Idle and two shots, as the fists' table
     fists.clips["Idle"] = {TimedClip(2.0F)};
     fists.clips["Shoot"] = {TimedClip(0.4F), TimedClip(0.45F)};
     const PC::ViewmodelClip& idle = fists.clips["Idle"][0];
@@ -2074,6 +2081,60 @@ TEST_CASE("client: the first person plays an event's clip; an event without one 
     }
 }
 
+// An event's playing time (viewmodel.animset.json's seconds): the clip is played over it, whatever its own length; a
+// span of the rules' (a change, a reload) stretches its clip over that span, its time or not.
+TEST_CASE("client: an event's playing time plays its clip over it; a span of the rules' plays over the span") {
+    PC::ViewmodelDefinition fists;  // as the fists' table: punches of 0.6 s and 0.8 s played over 0.5 s
+    fists.clips["Idle"] = {TimedClip(2.0F)};
+    fists.clips["Shoot"] = {TimedClip(0.6F), TimedClip(0.8F)};
+    for (PC::ViewmodelClip& punch : fists.clips["Shoot"]) punch.seconds = 0.5F;
+    const PC::ViewmodelClip& idle = fists.clips["Idle"][0];
+    sim::AnimationInput input;
+    input.lifeSeconds = 0.0;
+    input.shotSeconds = 10.0;
+    for (const std::uint32_t shotClip : {0U, 1U}) {
+        CAPTURE(shotClip);
+        input.shotClip = shotClip;
+        const PC::ViewmodelClip& punch = fists.clips["Shoot"][shotClip];
+        // Half way through the 0.5 s: half way through the clip.
+        input.seconds = 10.25;
+        PC::ViewmodelPick pick = PC::ViewmodelClipAt(fists, input);
+        CHECK_MESSAGE(pick.clip == &punch, "[pvp-viewmodel-seconds-played]");
+        CHECK_MESSAGE(std::abs(pick.seconds - 0.5F * punch.Duration()) < 1e-4F, "[pvp-viewmodel-seconds-played] half way: " << pick.seconds);
+        // Just before the 0.5 s: near the clip's end; at it: the idle, though the clip itself is longer.
+        input.seconds = 10.49;
+        pick = PC::ViewmodelClipAt(fists, input);
+        CHECK_MESSAGE(pick.clip == &punch, "[pvp-viewmodel-seconds-length] still the punch");
+        CHECK(std::abs(pick.seconds - 0.98F * punch.Duration()) < 1e-3F);
+        input.seconds = 10.5;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(fists, input).clip == &idle, "[pvp-viewmodel-seconds-length] over at 0.5 s");
+    }
+    // The idle's loop and the new life's Draw played over theirs.
+    PC::ViewmodelDefinition slow;
+    slow.clips["Idle"] = {TimedClip(2.0F)};
+    slow.clips["Idle"][0].seconds = 4.0F;
+    slow.clips["Draw"] = {TimedClip(0.5F)};
+    slow.clips["Draw"][0].seconds = 1.0F;
+    input = sim::AnimationInput{};
+    input.lifeSeconds = 10.0;
+    input.seconds = 10.75;
+    PC::ViewmodelPick pick = PC::ViewmodelClipAt(slow, input);
+    CHECK_MESSAGE(pick.clip == &slow.clips["Draw"][0], "[pvp-viewmodel-seconds-draw] still drawing past the clip's own 0.5 s");
+    CHECK(std::abs(pick.seconds - 0.375F) < 1e-4F);
+    input.seconds = 13.0;
+    pick = PC::ViewmodelClipAt(slow, input);
+    CHECK_MESSAGE(pick.clip == &slow.clips["Idle"][0], "[pvp-viewmodel-seconds-idle]");
+    CHECK_MESSAGE(std::abs(pick.seconds - 6.5F) < 1e-4F, "[pvp-viewmodel-seconds-idle] 13 s of a 4 s loop of a 2 s clip: " << pick.seconds);
+    // A change: the Draw over the rules' span, its own time not read.
+    input = sim::AnimationInput{};
+    input.seconds = 20.05;
+    input.drawStart = 20.0;
+    input.drawEnd = 20.1;
+    pick = PC::ViewmodelClipAt(slow, input);
+    CHECK_MESSAGE(pick.clip == &slow.clips["Draw"][0], "[pvp-viewmodel-seconds-span]");
+    CHECK_MESSAGE(std::abs(pick.seconds - 0.25F) < 1e-4F, "[pvp-viewmodel-seconds-span] half the span: half the clip: " << pick.seconds);
+}
+
 TEST_CASE("client: an abandoned event is told once for each weapon and event") {
     PC::AbandonedEvents told;
     CHECK_MESSAGE(told.Note(2, PC::kViewmodelShoot), "[pvp-viewmodel-abandoned-told] the first time");
@@ -2094,7 +2155,7 @@ void KeepFistsTold(const GYO::Engine::Base::LogMessage& message) noexcept {
     }
 }
 
-TEST_CASE("client: the fists have no first-person clip yet: their events are dropped, nothing drawn, each told once; the punches keep their timing") {
+TEST_CASE("client: the fists' first person: their arms drawn, Idle and the punches played; the Draw, without a row, dropped and told once; the punches keep their timing") {
     {
         const std::lock_guard<std::mutex> lock(fistsToldLock);
         fistsTold.clear();
@@ -2150,41 +2211,58 @@ TEST_CASE("client: the fists have no first-person clip yet: their events are dro
         told = fistsTold;
     }
     CAPTURE(told.size());
-    // The new life's Draw (the fists have no row for it): told once over 120 frames.
+    // The Draw (the fists have no row for it; H1): told once over 120 frames.
     CHECK_MESSAGE(std::count_if(told.begin(), told.end(), [](const std::string& line) { return line.find(" Draw:") != std::string::npos; }) == 1,
                   "[pvp-viewmodel-abandoned-once] the fists' Draw");
-    // The punches' Shoot: told once for both.
-    CHECK_MESSAGE(std::count_if(told.begin(), told.end(), [](const std::string& line) { return line.find(" Shoot:") != std::string::npos; }) == 1,
-                  "[pvp-viewmodel-abandoned-once] the fists' Shoot");
-    // The idle (no row either), passed over behind the Draw every frame: told once too.
-    CHECK_MESSAGE(std::count_if(told.begin(), told.end(), [](const std::string& line) { return line.find(" Idle:") != std::string::npos; }) == 1,
-                  "[pvp-viewmodel-abandoned-every] the fists' Idle");
-    CHECK_MESSAGE(told.size() == std::set<std::string>(told.begin(), told.end()).size(), "[pvp-viewmodel-abandoned-once] no line twice");
-    // No part of a first-person model is on a camera's layer.
-    std::set<std::string> viewmodelAssets;
-    for (const PC::ViewmodelDefinition& viewmodel : setup.presentation->viewmodels) {
-        for (const PC::ViewmodelModel& model : viewmodel.models) viewmodelAssets.insert(model.asset);
+    // The punches and the idle have their rows: never dropped.
+    for (const char* event : {" Shoot:", " Idle:"}) {
+        CHECK_MESSAGE(std::none_of(told.begin(), told.end(), [&](const std::string& line) { return line.find(event) != std::string::npos; }),
+                      "[pvp-fists-fp-rows] the fists'" << event << " is played");
     }
-    std::size_t shown = 0;
+    CHECK_MESSAGE(told.size() == std::set<std::string>(told.begin(), told.end()).size(), "[pvp-viewmodel-abandoned-once] no line twice");
+    // The fists' arms are on the viewmodel camera's layer, every part of them; no other weapon's first-person part is.
+    const PC::ViewmodelDefinition& fists = setup.presentation->viewmodels[2];
+    REQUIRE(fists.models.size() == 1U);
+    const std::string& fistsArms = fists.models[0].asset;
+    std::set<std::string> gunAssets;  // the guns' models and their arms'
+    for (std::size_t weapon = 0; weapon < 2; ++weapon) {
+        for (const PC::ViewmodelModel& model : setup.presentation->viewmodels[weapon].models) gunAssets.insert(model.asset);
+    }
+    REQUIRE_FALSE(gunAssets.contains(fistsArms));
+    std::size_t armsShown = 0;
+    std::size_t gunsShown = 0;
     for (const K::EntityId id : setup.Client().Entities()) {
         const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
         const auto* layers = setup.Client().Get<R::RenderLayers>(id);
-        if (mesh == nullptr || layers == nullptr || layers->mask == 0U) continue;
+        if (mesh == nullptr || layers == nullptr || layers->mask == 0U || setup.Client().Get<K::ChildOf>(id) == nullptr) continue;
         const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
-        if (model != nullptr && viewmodelAssets.contains(model->Id().Text()) && setup.Client().Get<K::ChildOf>(id) != nullptr) ++shown;
+        if (model == nullptr) continue;
+        if (model->Id().Text() == fistsArms) ++armsShown;
+        if (gunAssets.contains(model->Id().Text())) ++gunsShown;
     }
-    CHECK_MESSAGE(shown == 0U, "[pvp-viewmodel-no-model] the fists draw nothing in the first person: " << shown);
+    CHECK_MESSAGE(armsShown == fists.models[0].model->meshes.size(), "[pvp-fists-fp-arms-drawn] " << armsShown);
+    CHECK_MESSAGE(gunsShown == 0U, "[ws-viewmodel-hidden] no gun's part with the fists: " << gunsShown);
 }
 
-TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip or several; version 1 and a missing clip do not") {
+TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip or several, and each event's playing time; version 1, a missing clip and a time not above 0 do not") {
     std::string error;
     const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
-    // The shipped fists: no model (nothing drawn) and no rows yet.
+    // The shipped fists: their arms alone; the idle at its own speed and two punches played over 0.5 s; no Reload, Draw
+    // or Hide (H1), no reload sound.
     REQUIRE(shipped->viewmodels.size() == 3U);
     const PC::ViewmodelDefinition& fists = shipped->viewmodels[2];
-    CHECK_MESSAGE(fists.models.empty(), "[pvp-viewmodel-no-model] the fists draw nothing yet");
-    CHECK_MESSAGE(fists.clips.empty(), "[pvp-viewmodel-empty-table]");
+    CHECK_MESSAGE(fists.models.size() == 1U, "[pvp-fists-fp-rows] the arms alone");
+    REQUIRE_MESSAGE(fists.ClipsOf(PC::kViewmodelIdle) != nullptr, "[pvp-fists-fp-rows] the idle");
+    CHECK_MESSAGE(!fists.ClipsOf(PC::kViewmodelIdle)->front().seconds.has_value(), "[pvp-viewmodel-seconds-optional] the idle at its own speed");
+    REQUIRE_MESSAGE(fists.ClipsOf(PC::kViewmodelShoot) != nullptr, "[pvp-fists-fp-rows] the punches");
+    CHECK_MESSAGE(fists.ClipsOf(PC::kViewmodelShoot)->size() == 2U, "[pvp-fists-fp-rows] two punches");
+    for (const PC::ViewmodelClip& punch : *fists.ClipsOf(PC::kViewmodelShoot)) {
+        CHECK_MESSAGE(punch.seconds == std::optional<float>{0.5F}, "[pvp-viewmodel-seconds-read] " << punch.asset);
+    }
+    for (const std::string_view event : {PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
+        CHECK_MESSAGE(fists.ClipsOf(event) == nullptr, "[pvp-fists-fp-rows] H1: " << event);
+    }
     CHECK_MESSAGE(fists.reloadSound.empty(), "[pvp-viewmodel-no-reload-sound]");
     // The guns: all five events, and the reload's sound.
     for (std::size_t weapon = 0; weapon < 2; ++weapon) {
@@ -2237,6 +2315,35 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
         const Math::Vec3 rest{nodes[*node].values[12], nodes[*node].values[13], nodes[*node].values[14]};
         CHECK_MESSAGE(Math::Length(weapon.anchor - rest) < 1e-5F, "[pvp-viewmodel-anchor-rest]");
     }
+    // Each event's playing time: every clip of its row has it; one for an event without a row is kept unread; a time not
+    // above 0, or not a number, is not read.
+    table(R"({"version": 2, "clips": {"Idle": )" + idle + R"(, "Shoot": [)" + shoot + ", " + shoot + R"(]}, "seconds": {"Shoot": 0.25, "Slash": 1}})");
+    const auto timed = PC::LoadPresentation(root.string(), error);
+    REQUIRE_MESSAGE(timed.has_value(), "[pvp-viewmodel-seconds-read] " << error);
+    for (const PC::ViewmodelClip& shot : *timed->viewmodels[0].ClipsOf(PC::kViewmodelShoot)) {
+        CHECK_MESSAGE(shot.seconds == std::optional<float>{0.25F}, "[pvp-viewmodel-seconds-read]");
+    }
+    CHECK_MESSAGE(!timed->viewmodels[0].ClipsOf(PC::kViewmodelIdle)->front().seconds.has_value(), "[pvp-viewmodel-seconds-optional]");
+    for (const std::string bad : {"0", "-0.5", "\"fast\""}) {
+        CAPTURE(bad);
+        table(R"({"version": 2, "clips": {"Shoot": )" + shoot + R"(}, "seconds": {"Shoot": )" + bad + "}}");
+        CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-seconds-positive]");
+        CHECK_MESSAGE(error.find("seconds") != std::string::npos, error);
+    }
+    // A definition without a model and an empty table: read; nothing to draw, no anchor_node needed, no rows.
+    table(R"({"version": 2, "clips": {"Idle": )" + idle + "}}");
+    {
+        std::ofstream empty(root / "weapons" / "fists" / "viewmodel" / "viewmodel.animset.json", std::ios::binary);
+        empty << R"({"version": 2, "clips": {}})";
+        std::ofstream out(root / "weapons" / "fists" / "viewmodel" / "fists_viewmodel.json", std::ios::binary);
+        out << R"({"version": 1, "animation_set_asset_id": "object_fps_pvp.animset.fists.viewmodel", "offset_meters": [0, 0, 0],)"
+               R"( "rotation_degrees": [0, 0, 0], "scale": 1.0, "vertical_fov_degrees": 55.0, "near_clip": 0.01, "far_clip": 5.0,)"
+               R"( "recoil": {"kick_degrees": 0.0, "recovery_per_second": 18.0}})";
+    }
+    const auto bare = PC::LoadPresentation(root.string(), error);
+    REQUIRE_MESSAGE(bare.has_value(), "[pvp-viewmodel-no-model] " << error);
+    CHECK_MESSAGE(bare->viewmodels[2].models.empty(), "[pvp-viewmodel-no-model]");
+    CHECK_MESSAGE(bare->viewmodels[2].clips.empty(), "[pvp-viewmodel-empty-table]");
     // Version 1, and a row whose clip the file lacks: not read.
     table(R"({"version": 1, "clips": {"Idle": )" + idle + "}}");
     CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-table-version]");

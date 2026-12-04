@@ -3137,7 +3137,8 @@ private:
 constexpr float kRestScaleTolerance = 1e-4F;
 // The gyo.anim_events version read: the events of each clip of a clip file.
 constexpr std::int64_t kAnimEventsVersion = 2;
-// The viewmodel.animset.json version read: the clips by event, each row optional, a clip or several.
+// The viewmodel.animset.json version read: the clips by event, each row optional, a clip or several; each event's
+// playing time optional.
 constexpr std::int64_t kAnimSetVersion = 2;
 
 // A weapon's first-person definition (its catalog id) and its third-person model, read from its third-person definition
@@ -3182,6 +3183,18 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
         }
     } catch (const std::runtime_error& error) {
         throw std::runtime_error(setId + ": " + error.what());
+    }
+    // Each event's playing time ("seconds": { "<event>": <seconds> }, optional; none: its clips' own durations): its
+    // clips are played over it. A time for an event without a row is kept unread, as a row no event plays.
+    if (data::HasMember(set, "seconds")) {
+        for (const auto member : data::AsObject(data::Member(set, "seconds"), setId + " seconds")) {
+            const std::string event{member.key};
+            const double seconds = data::Number(member.value, setId + " seconds of " + event);
+            if (!(seconds > 0.0)) throw std::runtime_error(setId + ": the seconds of " + event + " are not above 0");
+            if (auto row = viewmodel.clips.find(event); row != viewmodel.clips.end()) {
+                for (ViewmodelClip& clip : row->second) clip.seconds = static_cast<float>(seconds);
+            }
+        }
     }
     if (auto idle = viewmodel.clips.find(kViewmodelIdle); idle != viewmodel.clips.end()) {
         for (ViewmodelClip& clip : idle->second) clip.wrap = GYO::Engine::Model::Wrap::Loop;
@@ -3320,15 +3333,16 @@ ViewmodelPick ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::A
         // The shot's clip: the one the shot picks (the third person picks the same, unarmed-punch declaration 4.6).
         if (const std::vector<ViewmodelClip>* shots = viewmodel.ClipsOf(kViewmodelShoot)) {
             const ViewmodelClip& shot = (*shots)[input.shotClip % shots->size()];
-            if (input.seconds - *input.shotSeconds < shot.Duration()) return at(shot, input.seconds - *input.shotSeconds);
+            const double elapsed = input.seconds - *input.shotSeconds;
+            if (elapsed < shot.Length()) return at(shot, shot.At(elapsed));
         } else {
             static_cast<void>(clipOf(kViewmodelShoot));
         }
     }
-    if (const ViewmodelClip* draw = clipOf(kViewmodelDraw); draw != nullptr && input.seconds - input.lifeSeconds < draw->Duration()) {
-        return at(*draw, input.seconds - input.lifeSeconds);
+    if (const ViewmodelClip* draw = clipOf(kViewmodelDraw); draw != nullptr && input.seconds - input.lifeSeconds < draw->Length()) {
+        return at(*draw, draw->At(input.seconds - input.lifeSeconds));
     }
-    if (const ViewmodelClip* idle = clipOf(kViewmodelIdle)) return at(*idle, input.seconds);
+    if (const ViewmodelClip* idle = clipOf(kViewmodelIdle)) return at(*idle, idle->At(input.seconds));
     return pick;
 }
 

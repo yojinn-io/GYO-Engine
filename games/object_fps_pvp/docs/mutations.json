@@ -9485,6 +9485,97 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the first person plays an event's clip*",
    "expect": "pvp\\-viewmodel\\-abandoned\\-every"
+  },
+  {
+   "id": "pvp-vm-seconds-unread",
+   "what": "an event's playing time is read but never given to its clips",
+   "guards": [
+    "unarmed-punch-declaration 14.3 (revision 16)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                for (ViewmodelClip& clip : row->second) clip.seconds = static_cast<float>(seconds);",
+   "replace": "                for (ViewmodelClip& clip : row->second) static_cast<void>(clip);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a weapon's first-person table reads*",
+   "expect": "pvp\\-viewmodel\\-seconds\\-read"
+  },
+  {
+   "id": "pvp-vm-seconds-any-value",
+   "what": "a playing time of 0 or below is read",
+   "guards": [
+    "unarmed-punch-declaration 14.3 (revision 16)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            if (!(seconds > 0.0)) throw std::runtime_error(setId + \": the seconds of \" + event + \" are not above 0\");",
+   "replace": "            if (seconds != seconds) throw std::runtime_error(setId + \": the seconds of \" + event + \" are not above 0\");",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a weapon's first-person table reads*",
+   "expect": "pvp\\-viewmodel\\-seconds\\-positive"
+  },
+  {
+   "id": "pvp-vm-seconds-shot-own-length",
+   "what": "a shot plays for its clip's own duration, not its event's time",
+   "guards": [
+    "unarmed-punch-declaration 14.3 (revision 16)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            if (elapsed < shot.Length()) return at(shot, shot.At(elapsed));",
+   "replace": "            if (elapsed < shot.Duration()) return at(shot, shot.At(elapsed));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an event's playing time plays*",
+   "expect": "pvp\\-viewmodel\\-seconds\\-length"
+  },
+  {
+   "id": "pvp-vm-seconds-shot-unscaled",
+   "what": "a shot's clip is sampled at its own speed over its event's time",
+   "guards": [
+    "unarmed-punch-declaration 14.3 (revision 16)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            if (elapsed < shot.Length()) return at(shot, shot.At(elapsed));",
+   "replace": "            if (elapsed < shot.Length()) return at(shot, elapsed);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an event's playing time plays*",
+   "expect": "pvp\\-viewmodel\\-seconds\\-played"
+  },
+  {
+   "id": "pvp-vm-seconds-draw-own-length",
+   "what": "a new life's Draw plays for its clip's own duration",
+   "guards": [
+    "unarmed-punch-declaration 14.3 (revision 16)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "draw != nullptr && input.seconds - input.lifeSeconds < draw->Length()) {",
+   "replace": "draw != nullptr && input.seconds - input.lifeSeconds < draw->Duration()) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an event's playing time plays*",
+   "expect": "pvp\\-viewmodel\\-seconds\\-draw"
+  },
+  {
+   "id": "pvp-vm-seconds-idle-unscaled",
+   "what": "the idle loops at its clip's own speed",
+   "guards": [
+    "unarmed-punch-declaration 14.3 (revision 16)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (const ViewmodelClip* idle = clipOf(kViewmodelIdle)) return at(*idle, idle->At(input.seconds));",
+   "replace": "    if (const ViewmodelClip* idle = clipOf(kViewmodelIdle)) return at(*idle, input.seconds);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an event's playing time plays*",
+   "expect": "pvp\\-viewmodel\\-seconds\\-idle"
+  },
+  {
+   "id": "pvp-vm-seconds-over-span",
+   "what": "a span of the rules' plays its clip over the event's time instead of the span",
+   "guards": [
+    "unarmed-punch-declaration 14.3 (revision 16)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        return at(clip, progress * clip.Duration());",
+   "replace": "        return at(clip, progress * clip.Length());",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an event's playing time plays*",
+   "expect": "pvp\\-viewmodel\\-seconds\\-span"
   }
  ]
 }

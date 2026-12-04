@@ -1,4 +1,4 @@
-# 2026-12-04 空手揮拳 第 0～2 步與第一人稱事件表（`v8-arch-gyo2-unarmed-punch`）
+# 2026-12-04 空手揮拳 第 0～2 步、第一人稱事件表與拳頭的第一人稱片段（`v8-arch-gyo2-unarmed-punch`）
 
 Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `claude/gyo2-unarmed-punch`（PR #397，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[unarmed-punch-declaration.zh-Hant.md](../architecture/target/v2/unarmed-punch-declaration.zh-Hant.md)（修訂 12 核准、修訂 13 照使用者已定的方向直接做）。
 
@@ -34,6 +34,16 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 - 拳頭：`weapons/fists/viewmodel/fists_viewmodel.json`（不寫模型＝不畫）、`viewmodel.animset.json`（空表）。片段交付後只在表裡補 `Idle`、`Shoot` 兩列＋手臂模型（資料，不改程式）。
 - 文件：`docs/object_fps_pvp/assets.zh-Hant.md` 目錄樹、新 3.3 節（預設武器）、3.4 節（事件表）。
 
+### 修訂 16：拳頭的第一人稱片段與 `seconds`（宣告第 14.3、14.8 節；HANDOFF `v8-arch-gyo2-fists-fp-clips-delivered-seconds`）
+
+- `viewmodel.animset.json` 頂層加選填的 `"seconds": {"<事件>": <秒>}`：那一列的每個片段帶 `ViewmodelClip::seconds`；`Length()`＝秒數或片段長度，`At(經過)`＝經過 × 片段長度 ÷ 秒數。`ViewmodelClipAt` 的開槍、新的一條命的 `Draw`、`Idle` 改用 `Length()`／`At()`；規則時間段（`over()`）不變。秒數不大於 0、不是數字讀檔失敗；沒有列的事件的秒數照收、不用。version 仍是 2（本 PR 新加的）。
+- 素材（主 checkout `build/art-source/punch-20261204/` → repo）：`weapons/fists/viewmodel/animations/Punch_{Idle,Attack_Left,Attack_Right}.fbx`、`characters/player/arms/models/Punch_Arms_FPS.fbx`（貼圖和 `Arms.fbx` 的逐位元組相同，FBX 引用 `../textures/`，不複製）；catalog 四列；`LICENSES/SOURCES.zh-Hant.md` 兩列。
+- 拳頭的表：`Idle`＝`Punch_Idle`；`Shoot`＝`[Punch_Attack_Left, Punch_Attack_Right]`；`seconds`＝`{"Shoot": 0.5}`。定義：手臂 `object_fps_pvp.model.player.arms.punch`、`anchor_node: Armature`、offset `[0.069476, -1.623095, 0.89177]`、鏡頭欄同 Nailer。
+- 素材五點的判斷在宣告第 14.8 節。要點：
+  - 錨點：片段的 `Mark23_Root` 帶 0.48 的補償、`main_j` 跟著移，用 `main_j` 當錨點會把補償抵消；改用不動的 `Armature`，offset 算成和 Nailer 同一個「模型 → 鏡頭」轉換。暫時的探測確認兩邊 `Armature` 在鏡頭裡都是 (0.069476, −1.6231, 0.89177)（主 checkout `build/evidence/gyo2-unarmed-punch/fists_framing.txt`）。
+  - Jab／Cross 是哪隻手：第 11 節的未確認，用 `fbxhands.py` 讀關鍵幀查了：`Punch_Jab` 左手、`Punch_Cross` 右手，和第一人稱 [左, 右] 同一邊。
+- 文件：`assets.zh-Hant.md` 第 3.4 節加 `seconds` 與錨點的說明；原則第 5 條「空手的片段放手臂資料夾」改成「空手＝拿 `fists`，片段在 `weapons/fists/viewmodel/animations/`」（I1 已定，這裡沒跟上）。
+
 ## 測試
 
 新增（TEST_CASE 名）：
@@ -54,7 +64,12 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 - `world: a Client predicts its own punch; every end plays the Match's punch with one clip…`（`InventoryTests.cpp`，Session：Match＋兩個 Client）：Client 先算到自己的拳（`[pvp-punch-predicted]`）；三端同一拳同一段（`[pvp-punch-clip-every-end]`）；Client 預測時的段＝重播後的段（`[pvp-punch-clip-replayed]`）；時序收斂到 Match 的值（`[pvp-punch-timing-settles]`）；Match 拒收的一拳在 Client 被撤回、`WeaponTiming` 回到 Match 的值（`[pvp-punch-refused*]`、`[pvp-punch-timing-corrected]`）。
 - `world: the Match judges a shot on the pose of a player punching…`（`SwitchTests.cpp`）：兩個只差「目標有沒有出拳」的 Match，找一條穿過出拳姿勢的頭、避開站姿所有形狀的射線，出拳的那邊打到頭、站姿那邊打不到（`[pvp-punch-pose-judged]`）。
 - 這幾個測試在 `world` 測試裡（`cpu` 標籤、記憶體連線），不是 `network` 標籤。
-- 沒寫的：第一人稱與第三人稱選同一段（拳頭的第一人稱沒有片段，決定 D；片段交付後的第 4 步寫）；聲音的兩條（跟第 4.8 節一起延後）；對手看不到你身上的 `WeaponTiming`（等主會話判公開／私人）。
+- 修訂 16（片段交付後）：
+  - 新增 `client: an event's playing time plays its clip over it; a span of the rules' plays over the span`：兩拳 0.6 s、0.8 s 在 0.5 s 內播完（一半＝片段一半，`[pvp-viewmodel-seconds-played]`；0.49 s 仍是拳、0.5 s 回 `Idle`，`[pvp-viewmodel-seconds-length]`）。新的一條命的 `Draw` 照秒數（`[pvp-viewmodel-seconds-draw]`）；`Idle` 的一圈照秒數（`[pvp-viewmodel-seconds-idle]`）；換槍的 `Draw` 照規則的時間段、不讀秒數（`[pvp-viewmodel-seconds-span]`）。
+  - 讀表的測試加：`seconds` 讀進每個片段（`[pvp-viewmodel-seconds-read]`）；沒寫＝沒有（`[pvp-viewmodel-seconds-optional]`）；`0`、`-0.5`、字串讀不進來（`[pvp-viewmodel-seconds-positive]`）；出貨的拳頭各列（`[pvp-fists-fp-rows]`）。
+  - 拳頭的端到端：手臂的每個零件上鏡頭的層（`[pvp-fists-fp-arms-drawn]`），槍與槍的手臂都不在。
+- 第一人稱與第三人稱選同一段：第一人稱 `shotClip % 個數`（`[pvp-viewmodel-shot-pick]`）與第三人稱的序號同一個值（`[pvp-punch-clip-every-end]`）；兩邊表的順序（左＝Jab、右＝Cross）是資料，用 `fbxhands.py` 查了（上面），沒有寫成測試。
+- 沒寫的：聲音的兩條（跟第 4.8 節一起延後）；對手看不到你身上的 `WeaponTiming`（等主會話判公開／私人）。
 
 ## 改判定的檢證
 
@@ -69,13 +84,16 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 | `[pvp-weapon-table-read]`（`InventoryRulesTests.cpp`）、`[tp-pool-shared]`、`[tp-weapon-set]` 的迴圈（`HoldingTests.cpp:138-139`）、`content.weapons.size()`（`InventoryTests.cpp:196`）（自判，武器表多一把；後兩處檢證者補列） | 武器表照檔案的順序讀；共用片段池裡每段只讀一次；槍的組給六個手的動作 | 表 2 → 3 把；池 21 → 23 段（多兩拳）；`[tp-weapon-set]` 的迴圈從 `w < sets.size()` 縮成 `w <= 2`（拳頭的組只給 `shoot`，不給六個） | 新增 `[pvp-fists-read]`、`[pvp-fists-third-person]`（出貨的拳頭各值）、`[tp-fists-set]`（拳頭的組只給 `shoot`、兩段不同）、`[tp-shot-seconds]`（拳頭的跨度 0.5 s） | 表與池：同一斷言（期望值換成三把／23 段）；拳頭那一組改由 `[tp-fists-set]`（`HoldingTests.cpp:155-160`）一列一列查 | `InventoryRulesTests.cpp`、`HoldingTests.cpp` |
 | `[pvp-character-version]`（`ContentTests.cpp`；自判，character 4 → 5） | 不認得的角色版本被拒 | 讀的版本從 4 換成 5 | 版本 4 被拒（4 沒有 `default_weapon`，空手什麼都不開） | 版本 1、3 仍被拒（同一 TEST_CASE）；`[pvp-default-weapon-read]`：少 `default_weapon` 不讀 | `ContentTests.cpp`、`InventoryTests.cpp` |
 | 第一人稱的六個 client 測試（`drawn from their own models`（`ClientTests.cpp:1219`）、placement（:1718）、手臂的片段檔（:1736、:1747）、`a change of weapons plays Hide, then Draw`（:1905）、`without a skin`（:2215）、`[ws-grip]`（:2258、:2262）；宣告第 14.5 節；檢證者補列前兩個） | 有模型的武器照定義擺、片段綁得上；換槍播 `Hide` 再 `Draw`；有 `world` 檔的武器第三人稱拿著 | 「每把武器都有五個固定片段、都有模型、都有 `world`」不再成立（使用者拿掉的規定）；迴圈只走有模型／有 `world` 的武器 | 固定欄改成查表；`[ws-grip]` 加「有 `world` 檔＝第三人稱拿著、沒有＝不拿」，一把一把對 | 「沒有片段的事件怎麼辦」由新的事件表測試守（遺棄、往下找、時間段還沒開始不算、全沒有不取樣、一幀裡跳過的全記、每個（武器, 事件）log 一次）；突變 `pvp-vm-*`。迴圈用 `models.empty()` 跳過後，沒有判定守「出貨的槍有模型」（只有 Nailer 經 `[ws-viewmodel-hidden]` 間接守）：這屬於使用者拿掉的「每把武器都要有」那條規定 | `tests/object_fps_pvp/client/ClientTests.cpp` |
-| I1 的「空手時第一人稱、第三人稱都不畫槍」 | 空手不畫槍 | — | 空手＝拳頭：第一人稱沒有模型＝不畫（決定 D，片段交付後才畫手臂）；第三人稱沒有 `world`＝不拿東西 | 拳頭的端到端 client 測試（沒有第一人稱模型上鏡頭的層）、`[ws-grip]` | `ClientTests.cpp` |
+| I1 的「空手時第一人稱、第三人稱都不畫槍」 | 空手不畫槍 | — | 空手＝拳頭：第一人稱沒有模型＝不畫（決定 D，片段交付後才畫手臂）；第三人稱沒有 `world`＝不拿東西。修訂 16：片段交付，第一人稱畫拳頭的手臂（`[pvp-fists-fp-arms-drawn]`），槍與槍的手臂仍不畫（`[ws-viewmodel-hidden]`） | 拳頭的端到端 client 測試、`[ws-grip]` | `ClientTests.cpp` |
 | 測試輔助函式（`WorldTestSupport.hpp:209-240` 的 `HeldMagazine`、`HeldTiming`、`InHand`、`HeldPoseOf`；檢證者補列） | 讀手上的武器的狀態 | 改走 `WieldedOf`：空手時 `InHand` 從回空變成回拳頭的規則 | — | 現有呼叫處都在有槍的情境，沒有期望值因此改變（檢證者查過） | `WorldTestSupport.hpp` |
 | 宣告第 9.6 節「`select == 255` 換到預設武器」（檢證者補列） | — | 本範圍沒有做：屬第 3 步（K3′，等 #427），`SwitchTests.cpp:390-397` 仍是 255 不理 | — | — | — |
 | `[pvp-viewmodel-abandoned]` 的寫法（本批新的測試，第 6 步後改） | 跳過的事件被記下 | `pick.abandoned == X` → `Abandons(pick, X)`（一幀裡跳過的事件改成全部記下，修訂 15） | 加 `[pvp-viewmodel-abandoned-every]`（沒有任何列時 `Shoot`、`Draw`、`Idle` 都在；拳頭的端到端多驗 `Idle` 記一次）、`[pvp-viewmodel-span-ahead]` | 同一 TEST_CASE | `ClientTests.cpp` |
+| 拳頭的端到端（`ClientTests.cpp`，`…the fists have no first-person clip yet…` 改名 `…the fists' first person: their arms drawn, Idle and the punches played…`；修訂 16，宣告第 14.5 節） | 沒有列的事件被遺棄、每個（武器, 事件）只記一次；揮拳的時序照規則 | 「`Shoot`、`Idle` 各記一次」「沒有第一人稱模型上鏡頭的層」（`[pvp-viewmodel-no-model]`）不再成立：片段交了，決定 D 的過渡結束 | `Shoot`、`Idle` 一行都不記（`[pvp-fists-fp-rows]`）；拳頭手臂的每個零件上層（`[pvp-fists-fp-arms-drawn]`）；槍與槍的手臂的零件都不在（`[ws-viewmodel-hidden]`） | 遺棄與記一次：同一測試的 `Draw`（`[pvp-viewmodel-abandoned-once]`）與合成的事件表測試；「排在後面的 `Idle` 沒有列也記」原本兩處守，現在只剩合成測試（沒有任何列的定義，`[pvp-viewmodel-abandoned-every]`；突變 `pvp-vm-abandoned-first-only` 本來就由它殺） | `tests/object_fps_pvp/client/ClientTests.cpp` |
+| 讀表（`…a weapon's first-person table reads any of its rows…`，標題加 `seconds`；修訂 16） | 每一列、模型、`anchor_node` 都選填；出貨的拳頭照資料讀 | 「出貨的拳頭沒有模型、空表」（`[pvp-viewmodel-no-model]`、`[pvp-viewmodel-empty-table]` 掛在出貨的拳頭上）不再成立 | 出貨的拳頭逐列查：一個模型、`Idle` 沒有秒數、兩拳各 0.5 s、沒有 `Reload`／`Draw`／`Hide`（`[pvp-fists-fp-rows]`、`[pvp-viewmodel-seconds-*]`） | 「沒有模型、空表的定義讀得進來」改由同一 TEST_CASE 在複製的內容寫一份沒有模型、空表的拳頭來守（同兩個 tag） | 同上 |
+| 「每把有模型的武器」的測試（`drawn from their own models`、`arms follow the weapon's clip files`、`a change of weapons plays Hide, then Draw`；修訂 16） | 有模型的武器每個模型都照片段綁好、會動、畫出來；換槍播 `Hide` 再 `Draw` | 「有模型的武器剛好兩個模型（槍＋手臂）」→ 一或兩個（拳頭只有手臂）；手臂從「每把武器同一個」變成集合；換槍測試跳過沒有 `Hide`／`Draw` 列的武器（原本跳過沒有模型的） | 換槍測試要求至少兩把槍被測到（`played >= 2`）；兩個以上的手臂模型各自的零件數都要對 | 綁定與會動：`[pvp-viewmodel-as-clip]`、`[pvp-viewmodel-clip-moves]` 現在也走拳頭的三段（只有一個模型時逐個模型查）；槍與手臂共用節點同位置（`[pvp-viewmodel-arms]`）只在兩個模型時有意義，照舊對兩把槍查；拳頭沒有 `Hide`／`Draw` 時換槍的畫面由合成測試 `[pvp-viewmodel-abandoned-next]`、`[pvp-viewmodel-span-ahead]` 守 | 同上 |
 | 刪除或合併的測試 | 沒有（第一列是同一個 TEST_CASE 改寫；`PickupTests` 一個改名、`InventoryRulesTests` 的拳頭測試名「alternating」改成「one of two」） | | | | |
 
-`[pvp-weapon-viewmodel-required]` 沒有改（viewmodel 這一欄仍必填；拳頭也有自己的 presentation，只是表是空的）。
+`[pvp-weapon-viewmodel-required]` 沒有改（viewmodel 這一欄仍必填；拳頭有自己的 presentation，修訂 16 起表裡有 `Idle`、`Shoot`）。
 
 ## 第 6 步：設計審查與純粹的 Code Review
 
@@ -96,12 +114,15 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 - 補測試後的突變（新 2 個）：`pvp-shot-clip-one-end`（序號改雜湊一端自己才有的值）、`pvp-punch-pose-unjudged`（Match 擺 hitbox 時當作沒出拳）都 killed。試過的第 3 個 `pvp-punch-timing-no-rollback`（`WeaponTiming` 改不回滾）：Product 啟動就被 authority 拒絕（`AU-E6: System 'MovePlayers' runs in a resimulated schedule and writes decision data 'WeaponTiming', which neither rolls back nor is Derived`），不是能跑的程式，由 Engine 的檢查守；不放進突變表。
 - 補測試後 `object_fps_pvp` cpu 10/10 通過。
 - 第 6 步的修正後：`object_fps_pvp` cpu 10/10 通過；第一人稱相關的突變 11/11 killed（新 2：`pvp-vm-span-start-unread`、`pvp-vm-abandoned-first-only`；find 在改動範圍或殺它的測試被改 9）。
+- 修訂 16：`object_fps_pvp`／asset／`build.assembly` 的 cpu 測試 20/20 通過（容器 `ci-linux`）。突變 17/17 killed（新 7：`pvp-vm-seconds-*`；殺它的測試被改或輸入的出貨資料變了 10：`pvp-viewmodel-{copy,arms-share-pose,arms-not-drawn,idle-clamped,unturned,anchor-ignored}`、`pvp-model-texture-ignored`、`pvp-ws-hide-not-stretched`、`pvp-vm-anchor-not-rest`、`pvp-vm-events-required`）。突變表 706 個。
 - A/B（第 9.5 節）：改前＝`8c51177d9`（merge origin/gyo2 `f346f140f`），改後＝第 0～2 步＋修訂 13。`--team-rules survival` × `pvp_corners_v1`、`pvp_training_v1` × 一般／`--report`，四組都 `ab.py` exit 0：
   - `res`、`input`、`coverage` 行逐行相同（corners 31435 行、training 19735 行）。
   - 改後每個 `own` 行都是 `timing=0,0`（corners 6052 行、training 3712 行）：整場沒有人用到預設武器。
   - 不同的只有每步的權威 digest（`lone`／`fall`／`land`／`local`／`net` 的 `d=`）與 `rest` 行：玩家身上多了 `WeaponTiming`。corners 4962 行、training 3402 行。
   - `--report` 的 `report` 行（protocol hash、DatasetReport）**沒有不同**：`WeaponTiming` 早已登記，元件集合沒變。`rulesDigest`／`characterDigest` 不在 report 裡，由上面的測試守。
   - 證據：主 checkout `build/evidence/gyo2-unarmed-punch/ab/{before,step2}/`（含 `HEAD.txt`、`SHA256SUMS`）、比法 `ab/ab.py`。
+  - 合併 `origin/gyo2`（`cd4a27886`）後重做一次：改前＝`cd4a27886`（`ab/before2/`），改後＝`68b68d204`（`ab/head2/`）。四組 `ab.py` 都 exit 0；結果同上（`res`／`input`／`coverage` 逐行相同，corners 31435 行、training 19735 行；`own` 全是 `timing=0,0`，corners 6052 行、training 3712 行；`report` 行沒有不同）。
+  - 修訂 16 後（`ab/head3/`）：四個輸出和 `head2` 的 SHA-256 逐一相同（第一人稱的改動只在 Client 的呈現，catalog 多的四列不進 core script 的輸出）。
 
 ## 和宣告不同的地方
 
@@ -117,3 +138,14 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 7. client 的握持等迴圈只走有模型／有 `world` 檔的武器。
 8. `viewmodel.animset.json` version 1 → 2；不認得的事件名照收（作者自己加的事件，Bevy 的 node 名一樣不限定；主會話同意）。這種列沒有系統送出，不會被查、不記 log；記 log 的是「送出了、表裡沒有那一列」的事件，每個（武器, 事件）一次。
 9. 武器表的順序：Nailer（0）、AK（1）、拳頭（2）；`HoldingOf(拳頭)`＝3。
+10. 修訂 16 的錨點用 `Armature`（宣告第 4.7 節原寫 `main_j` 或 `RightHand1`）：交付的片段的根骨頭帶補償，用 `main_j` 會抵消它（宣告第 14.8 節）。
+11. 修訂 16 的檔名、動作名照交付的（第 4.7.1 節的規格寫 `Fists_FPS_*`、`Armature|*`）；手臂模型 `Punch_Arms_FPS.fbx` 是規格沒有的，放 `characters/player/arms/models/`（共用現有貼圖）。
+12. 主會話的指示寫「修訂 14」：14、15 已用掉，寫成修訂 16。
+
+## 寫死必填審查的通知（主會話 2026-12-04，報告：主 checkout `build/evidence/gyo2-required-assets-review/report-2026-12-04.zh-Hant.md`）
+
+審查的基準是 `origin/gyo2` `71fe5b46d`，不含本 PR。落在本 PR 範圍的四處：
+
+- G1（每把武器都要 anim_events、Reload 要有 `magazine_in`）、G2（event_sounds 要有 `magazine_in`）：**修訂 13 已改**。沒有 `Reload` 列、沒有 `animation_events_asset_id`、片段上沒有 `magazine_in`、沒有 `event_sounds_asset_id`、聲音檔沒有 `magazine_in`，都是不播換彈聲（`LoadViewmodel`）。守的判定：`[pvp-viewmodel-no-reload-sound]`（出貨的拳頭、沒有 `Reload` 列的 Nailer）；突變 `pvp-vm-events-required`。「有事件檔但片段上沒有 `magazine_in`」「聲音檔沒有 `magazine_in`」這兩條路沒有直接的判定。檔有寫卻寫錯（版本、欄位型別）仍是錯誤。
+- G11（anchor 取 `Idle` 第 0 幀）：**修訂 13 已改**。沒有 `Idle` 列時取第一個模型的 rest pose（`[pvp-viewmodel-anchor-rest]`、突變 `pvp-vm-anchor-not-rest`）。
+- G3（`weapon.json` 的 `viewmodel` 必填，Match 也讀）：**沒有改**。修訂 13 明定它不變（第 14.3 節「不變」）；本 PR 的拳頭也有 viewmodel。改成選填要動 `ParseWeapon`、`LoadPresentation`（沒有 viewmodel 的武器＝不畫第一人稱），並改 `[pvp-weapon-viewmodel-required]`（改判定）。這是範圍的擴大，本 PR 不併入，交主會話決定放哪裡。

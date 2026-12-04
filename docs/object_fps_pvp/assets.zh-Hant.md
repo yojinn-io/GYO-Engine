@@ -116,7 +116,7 @@ assets/object_fps_pvp/
 2. **共用的放上層，專屬的放對象裡**：片段只有一個對象用就放 `<對象>/animations/`，第二個對象也要用時才搬到 `animations/<library>/`；貼圖同一條規則（第二個對象要用時才建 `textures/<group>/`）。同一把武器的兩個視角（`viewmodel/`、`world/`）共用的貼圖，放 `weapons/<weapon>/textures/`，只放一份。
 3. **敵人拿槍用武器的 `world/`**：和別人看玩家拿槍是同一份；敵人不需要 `viewmodel/`。怪物的爪子、酸液是怪物模型的一部分，不放 `weapons/`。
 4. **每把槍的第三人稱持槍片段放武器的 `world/animations/`**：誰拿這把槍誰就用。片段直接取自共用動畫庫時，留在 `animations/<library>/`，不複製。
-5. **武器的動作跟著武器**：第一人稱的片段（含拔槍 `Draw`、收槍 `Hide`）放 `weapons/<weapon>/viewmodel/animations/`；換槍＝舊武器的 `Hide` 接新武器的 `Draw`，不另做片段。手臂的模型檔只有骨架與網格；空手的片段（手上沒有武器時）放 `characters/player/arms/animations/`，有需求時才建。播放時取樣片段檔一次，照骨頭名字（`BindByName`）把姿勢複製給槍與手臂。
+5. **武器的動作跟著武器**：第一人稱的片段（含拔槍 `Draw`、收槍 `Hide`）放 `weapons/<weapon>/viewmodel/animations/`；換槍＝舊武器的 `Hide` 接新武器的 `Draw`，不另做片段。手臂的模型檔只有骨架與網格（`characters/player/arms/models/`：`Arms.fbx` 給槍，拳頭用調過手指蒙皮的 `Punch_Arms_FPS.fbx`，兩者共用同資料夾旁的 `textures/`）；空手就是拿預設武器 `fists`，片段一樣放 `weapons/fists/viewmodel/animations/`。播放時取樣片段檔一次，照骨頭名字（`BindByName`）把姿勢複製給槍與手臂。
 6. **貼圖由模型檔引用**：模型的材質以相對路徑（`../textures/X.png`）引用貼圖，Client 照這個引用畫（catalog 的模型列不關 `textures`）。所以搬貼圖時要一起重新匯出模型；不另寫材質對應表。材質有貼圖時，Client 不用 FBX 裡的底色（顏色用白色）：Blender 在貼圖接到 Base Color 時，仍把那個插槽自己的值寫進 FBX，畫的時候不用它。
 7. **FBX 的匯出標準**（使用者 2026-11-29）：所有 FBX 用同一份匯出設定：`UnitScaleFactor` 100（1 單位＝1 公尺），Armature 與根物件的縮放是 1。同一個物件的模型檔與片段檔一定要用同一份設定，同名節點的縮放才會相同（片段是照名字複製局部值）。網格節點自己的縮放不限：蒙皮網格由骨頭擺放。第一人稱的讀檔會檢查對上骨的節點 rest 縮放相同（相對誤差 1e-4 以內），不合就讀檔失敗、印出節點名。
 
@@ -159,12 +159,13 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 ### 3.4 第一人稱的事件表（`viewmodel.animset.json` version 2）
 
 - `clips` 是「事件名 → 片段」的表：`{"<事件>": {"model_asset_id", "clip"}}`，或片段的陣列（開槍照片段序號選一段，和第三人稱同一段）。**每一列都選填。**
+- 選填的 `seconds`：`{"<事件>": <秒>}`，那一列的片段播成這個長度（不寫＝原速；要大於 0）。只用在片段自己決定長度的事件：`Shoot`、新的一條命的 `Draw`、`Idle` 的一圈；換槍的 `Hide`／`Draw` 與 `Reload` 照規則的秒數拉伸，不讀它。沒有列的事件的秒數照收、不用。例：`fists` 的兩拳 0.6 s、0.8 s，`"seconds": {"Shoot": 0.5}` 讓它們播滿冷卻 0.5 s；冷卻本身在 `weapon.json`，不受影響。
 - Client 送的事件：`Idle`（待機，循環）、`Shoot`、`Reload`、`Draw`（換槍拿出、新的一條命）、`Hide`（換槍收起）。之後的事件（例：刀的 `Slash`）只是多一列；Client 還不送的事件名照收、不播。
 - 武器沒有某個事件的列＝**遺棄事件**：畫面不因它改變（照原本在播的，通常是 `Idle`），時序照規則（冷卻、換彈、拔槍收槍的秒數都不看片段）。每把武器、每個事件第一次遺棄時記一行 log。一列都沒有＝不取樣。
 - 換彈聲：換彈片段上的 `magazine_in` 事件（anim_events）配上 event_sounds 的聲音；任一個沒有就不播。
-- 定義檔的 `model_asset_id`、`arms_model_asset_id` 都選填；都沒有＝第一人稱不畫（例：交付手臂片段前的 `fists`）。有模型時要寫 `anchor_node`：錨點取 `Idle` 第一幀，沒有 `Idle` 列時取第一個模型的 rest pose。
+- 定義檔的 `model_asset_id`、`arms_model_asset_id` 都選填；都沒有＝第一人稱不畫。有模型時要寫 `anchor_node`：錨點取 `Idle` 第一幀，沒有 `Idle` 列時取第一個模型的 rest pose；`offset_meters` 是錨點在鏡頭前的位置。片段若把整副骨架移過（例：`fists` 的根骨頭帶「擺到 Nailer 鏡頭前」的補償），錨點選片段不移動的節點（`fists` 用 `Armature`），補償才會照作者的意思出現在畫面上。
 - 寫了卻讀不到、綁不上的片段仍是錯誤：選填的是「有沒有這一列」，不是「這一列可以寫錯」。
-- 宣告：`docs/architecture/target/v2/unarmed-punch-declaration.zh-Hant.md` 第 14 節（修訂 13，照 Bevy 的 `AnimationGraph`）。
+- 宣告：`docs/architecture/target/v2/unarmed-punch-declaration.zh-Hant.md` 第 14 節（修訂 13，照 Bevy 的 `AnimationGraph`；`seconds` 是修訂 16）。
 
 ## 4. 命名
 
