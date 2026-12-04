@@ -217,6 +217,8 @@ struct NetRegistrations final {
     NetRegistry registry;
     // The server's value bytes per tick and Peer (0: no limit; NetEntry::ValueBytesPerTick).
     std::uint32_t valueBytesPerTick = 0;
+    // The server's spawn bytes per tick and Peer (0: no limit; NetEntry::SpawnBytesPerTick).
+    std::uint32_t spawnBytesPerTick = 0;
 };
 
 // A message the server collected this frame (CollectServerMessages<M>), sent by ReplicateOut after the structure.
@@ -325,6 +327,12 @@ struct PeerLedger final {
     // How many of the server's removed Placed entities (NetPlacedRecord::gone) this client was sent the despawn of.
     std::size_t placedGoneSent = 0;
     std::uint32_t longestWait = 0;
+    // I4-net N2: the accumulated priority and the ticks in a row of each new entity waiting for the spawn budget (not
+    // in the maps: none waiting), the count of entities deferred so (one per entity and tick) and the longest wait.
+    FlatMap<Kernel::EntityId, std::uint64_t> spawnWaiting;
+    FlatMap<Kernel::EntityId, std::uint32_t> spawnWaitedTicks;
+    std::uint64_t spawnsDeferred = 0;
+    std::uint32_t longestSpawnWait = 0;
     // Relationship sources whose target is not at this client (net-relationship declaration 6.4, Q-A2): the entities
     // withheld whole and the (entity, wire) withheld alone last tick, ascending, and each count of the moments one
     // went from sent to withheld.
@@ -497,8 +505,9 @@ struct NetWorldLink final {
     // id) go into its inbox; the others are written directly, as at K1. depth: the strategy's DefaultInputLength (the
     // official strategy's depth), for dropping a value older than the confirmed point by more (0: none dropped).
     bool rollsBack = false;
-    // Server: the value bytes per tick and Peer (step 5; 0: no limit).
+    // Server: the value bytes per tick and Peer (step 5; 0: no limit), and the spawn bytes (I4-net N2; 0: no limit).
     std::uint32_t valueBytesPerTick = 0;
+    std::uint32_t spawnBytesPerTick = 0;
     std::vector<bool> rollbackComponents;
     std::vector<bool> rollbackResources;
     std::uint32_t rollbackDepth = 0;
@@ -562,24 +571,30 @@ static_assert(Kernel::Detail::kStorable<PeerInput<int>>, "PeerInput<T> is an ECS
 // decides; a System that fills it each tick, as replicon's ClientVisibility is filled). Without it the Peer sees every
 // replicated entity and no private component. An entity the Peer stops seeing is removed at that client (only
 // WhileVisible: replicon's ScopeLifetime::WhileVisible); seen again, it is sent whole under the same id.
+// Each entity is in one of three states for the Peer: shown (Show), unsaid (neither), hidden (Hide); the later call
+// wins. An entity that follows its relationship targets reads only the hidden state (I4-net N1): shown does not make
+// it come before its holder (net-relationship Q-A1 (i)), hidden keeps it away in both modes.
 struct PeerVisibility final {
-    // false: only the entities of `entities` (ascending; Show and Hide keep it so).
+    // false: only the shown entities are seen; true: every entity not hidden.
     bool everything = true;
+    // The shown and the hidden entities, each ascending and never both holding one (Show and Hide keep them so).
     std::vector<Kernel::EntityId> entities;
+    std::vector<Kernel::EntityId> hidden;
     // The private components this Peer sees, (entity, type), in no order (C-VIS2: replicon's visibility scoped to
     // components).
     std::vector<std::pair<Kernel::EntityId, Kernel::TypeKey>> privateComponents;
 
     void Show(Kernel::EntityId entity) {
-        const auto at = std::lower_bound(entities.begin(), entities.end(), entity);
-        if (at == entities.end() || *at != entity) entities.insert(at, entity);
+        Insert(entities, entity);
+        Erase(hidden, entity);
     }
     void Hide(Kernel::EntityId entity) {
-        const auto at = std::lower_bound(entities.begin(), entities.end(), entity);
-        if (at != entities.end() && *at == entity) entities.erase(at);
+        Erase(entities, entity);
+        Insert(hidden, entity);
     }
+    [[nodiscard]] bool Hides(Kernel::EntityId entity) const { return std::binary_search(hidden.begin(), hidden.end(), entity); }
     [[nodiscard]] bool Sees(Kernel::EntityId entity) const {
-        return everything || std::binary_search(entities.begin(), entities.end(), entity);
+        return !Hides(entity) && (everything || std::binary_search(entities.begin(), entities.end(), entity));
     }
     template <class T>
     void ShowPrivate(Kernel::EntityId entity) {
@@ -592,6 +607,16 @@ struct PeerVisibility final {
     [[nodiscard]] bool SeesPrivate(Kernel::EntityId entity, Kernel::TypeKey key) const {
         return std::find(privateComponents.begin(), privateComponents.end(), std::pair<Kernel::EntityId, Kernel::TypeKey>{entity, key}) !=
                privateComponents.end();
+    }
+
+private:
+    static void Insert(std::vector<Kernel::EntityId>& ids, Kernel::EntityId entity) {
+        const auto at = std::lower_bound(ids.begin(), ids.end(), entity);
+        if (at == ids.end() || *at != entity) ids.insert(at, entity);
+    }
+    static void Erase(std::vector<Kernel::EntityId>& ids, Kernel::EntityId entity) {
+        const auto at = std::lower_bound(ids.begin(), ids.end(), entity);
+        if (at != ids.end() && *at == entity) ids.erase(at);
     }
 };
 inline void HashValue(Kernel::Hasher&, const PeerVisibility&) {}
@@ -855,6 +880,11 @@ public:
     // The server's value bytes per tick and Peer (step 5; 0: no limit, the default). Over it, the values that do not
     // fit wait for a later tick by accumulated priority (NetPriority); a simulating client is told which (NotSent).
     void ValueBytesPerTick(std::uint32_t bytes) { table_->valueBytesPerTick = bytes; }
+    // The server's bytes per tick and Peer of the entities it starts sending (I4-net N2; 0: no limit, the default):
+    // the spawn operations of a structure update, each entity's whole. Over it, the new entities that do not fit wait
+    // for a later tick by accumulated priority (NetPriority), each with the new entities its relationships point at;
+    // they are not seen at that Peer until then. Attach, replace, change and removal are not counted.
+    void SpawnBytesPerTick(std::uint32_t bytes) { table_->spawnBytesPerTick = bytes; }
     // A relationship's source (Kernel::kRelationshipSource<T>) is replicated as any component; its target side is
     // not (the client's kernel keeps it from the sources). See the options for its visibility.
     template <class T>
