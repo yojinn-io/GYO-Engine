@@ -10,6 +10,7 @@
 // from <string> or <filesystem>, so a macro check would fail without a violation.
 #include "engine/os/Console.hpp"
 #include "engine/os/DatagramSocket.hpp"
+#include "engine/os/FileWatch.hpp"
 #include "engine/os/Files.hpp"
 #include "engine/os/Machine.hpp"
 #include "engine/os/OSError.hpp"

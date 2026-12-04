@@ -1932,6 +1932,10 @@ void GPUDevice::ForgetShaders() {
 
 std::size_t GPUDevice::LoadedShaderCount() const noexcept { return state_->loaded.size(); }
 
+std::size_t GPUDevice::PipelineCount() const noexcept {
+    return state_->pipelines.size() + state_->pipelines3d.size() + state_->pipelinesFullscreen.size();
+}
+
 std::size_t GPUDevice::TextureCount() const noexcept {
     // A target has no texture until a frame sizes it (or while SDL refuses it).
     return state_->textures.size() + static_cast<std::size_t>(std::count_if(state_->targets.begin(), state_->targets.end(),

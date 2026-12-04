@@ -50,12 +50,15 @@ struct ScreenChange final {
     std::optional<GYO::Engine::Net::NetConnectTarget> connect{};
     // The Gateway's room: Room, the room entered; MultiGame, the room the game came from (0: none, --connect).
     std::uint64_t room = 0;
-    // SoloGame, MultiGame: the arena played, by its id (the room's map); empty, or one this Client does not have: the
-    // Client's own (ClientOptions::arena; a Match then says which it plays).
-    std::string map{};
-    // SoloGame, MultiGame: the mode played, by its id (the room's mode); empty, or one this Client does not have: the
-    // Client's own (ClientOptions::mode; a Match then says which it plays).
-    std::string mode{};
+    // SoloGame, MultiGame: the arena played, by its id (the leg of the room's expedition); empty, or one this Client
+    // does not have: the Client's own (ClientOptions::arena; a Match then says which it plays).
+    std::string arena{};
+    // MultiGame: the team rule played, by its id (the room's); empty, or one this Client does not have: the Client's own
+    // (ClientOptions::teamRules; a Match then says which it plays). The single player's game plays the solo team rule.
+    std::string teamRules{};
+    // SoloRoom, SoloGame, MultiGame: the expedition the room chose (its map), by id; the single player's room comes
+    // back to it.
+    std::string expedition{};
 };
 
 // The Frame World's request for the next screen (written by a screen's System; the runner reads it between frames).
@@ -114,18 +117,38 @@ struct ClientStart final {
 // The settings in force (a Resource of every Frame World, carried from screen to screen; ClientStart's first).
 inline void HashValue(GYO::Kernel::Hasher&, const ClientSettings&) {}
 
-// A mode a room can be made with: an installed mode (world::ModeContent), its id, the name the player reads and the
-// installed arenas it plays (world::GameContent::Plays), by id.
-struct ModeChoice final {
+// What a room can choose as its map: an installed expedition (world::ExpeditionContent), its id, the name the player
+// reads and the arena of its first leg, by id.
+struct ExpeditionChoice final {
     std::string id;
     std::string name;
-    std::vector<std::string> maps;
+    std::string arena;
+};
+
+// A team rule a room can be made with: an installed team rule (world::TeamRulesContent), its id and the name the player reads.
+struct TeamRulesChoice final {
+    std::string id;
+    std::string name;
+};
+
+// What a room can be made with: the installed team rules (never none), the installed expeditions (never none; any team
+// rule plays any of them) and the single player's team rule (an index into teamRules).
+struct RoomChoices final {
+    std::vector<TeamRulesChoice> teamRules;
+    std::vector<ExpeditionChoice> expeditions;
+    std::size_t soloTeamRules = 0;
 };
 
 // The Gateway's screens' words (GatewayScreen.cpp): what the player reads for a call that went wrong (gateway: its
-// address), and for a room's mode (the installed mode's name; a mode this Client does not have, its id).
+// address), for a room's team rule (the installed team rule's name; one this Client does not have, its id), and for its
+// map.
 [[nodiscard]] std::string GatewayErrorText(const GatewayResult& result, const std::string& gateway);
-[[nodiscard]] std::string ModeText(const std::vector<ModeChoice>& modes, std::string_view mode);
+[[nodiscard]] std::string TeamRulesText(const std::vector<TeamRulesChoice>& choices, std::string_view id);
+// A room's map (an expedition's id): the installed expedition's name; one this Client does not have, its id.
+[[nodiscard]] std::string ExpeditionName(const std::vector<ExpeditionChoice>& expeditions, std::string_view expedition);
+// A room's map: the installed expedition (one this Client does not have: its id for its name and no arena -- the Match
+// says what it plays).
+[[nodiscard]] ExpeditionChoice ChoiceOf(const std::vector<ExpeditionChoice>& expeditions, std::string_view expedition);
 // What the player reads for a player (display-name declaration 5.3): the name they signed in with, or "Player <userId>"
 // when they have none. The room and the game's overhead labels show the same words.
 [[nodiscard]] std::string PlayerLabel(std::uint64_t userId, std::string_view name);

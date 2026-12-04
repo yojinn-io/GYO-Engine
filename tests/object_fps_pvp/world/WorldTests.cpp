@@ -126,12 +126,14 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     REQUIRE(options != nullptr);
     PW::PlayerInput every = Input(0.5F, -0.25F, 1.0F, 0.125F);
     for (const PW::PressKey key : {PW::kPressJump, PW::kPressFire, PW::kPressReload, PW::kPressInteract}) every.Press(key, true);
-    for (const PW::HoldKey key : {PW::kHoldCrouch, PW::kHoldReady}) every.Hold(key, true);
+    for (const PW::HoldKey key : {PW::kHoldCrouch, PW::kHoldReady, PW::kHoldFire}) every.Hold(key, true);
+    every.select = 2;
     PW::PlayerInput held = every;
     REQUIRE(options->held);
     options->held(held);
     CHECK_MESSAGE(held.presses == 0, "[pvp-input-held] a held input has no press (interact too): " << int{held.presses});
     CHECK_MESSAGE(held.holds == every.holds, "[pvp-input-held] a held input keeps its holds: " << int{held.holds});
+    CHECK_MESSAGE(held.select == 0, "[ws-input-held-select] a held input asks for no change of weapons");
     CHECK(held.present == every.present);
     CHECK(held.forward == every.forward);
     std::vector<std::byte> bytes;
@@ -141,7 +143,7 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     PW::PlayerInput read;
     REQUIRE(options->codec.decode(reader, read));
     CHECK_MESSAGE(read == every, "[pvp-input-codec] the codec reads back every key");
-    CHECK(options->codec.version == 3);
+    CHECK(options->codec.version == 4);
 }
 
 TEST_CASE("world: a player without input neither moves nor turns") {
@@ -457,34 +459,34 @@ TEST_CASE("world: a Client plays the arena it was built with; the Match playing 
     }
 }
 
-TEST_CASE("world: the Match says its mode and rules digest; a Client of another mode, of the same mode with other rules, or of another character, is a content mismatch") {
+TEST_CASE("world: the Match says its team rule and rules digest; a Client of another team rule, of the same one with other rules, or of another character, is a content mismatch") {
     {
         Session session(1, 4);
         session.Frames(90);
         const PW::MatchInfo& info = *session.Match().Resource<PW::MatchInfo>();
-        CHECK(info.modeId == "core_pvp");
-        CHECK(info.rulesDigest == ShippedContent()->modes.front().rulesDigest);
-        CHECK(session.Client(0).Resource<PW::MatchInfo>()->modeId == "core_pvp");
+        CHECK(info.teamRulesId == "survival");
+        CHECK(info.rulesDigest == ShippedContent()->RulesOf(PW::WorldEnd::Match, 0).digest);
+        CHECK(session.Client(0).Resource<PW::MatchInfo>()->teamRulesId == "survival");
         CHECK(session.Client(0).Resource<PW::ContentMismatch>()->reason.empty());
     }
     {
         auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->modes.front().id = "other";
+        other->rules.teamRules.front().id = "other";
         Session session(1, 4, 0, other);
         session.Frames(90);
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
-        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Mode, "mode 'core_pvp': " << mismatch.reason);
-        CHECK(mismatch.matchMode == "core_pvp");
+        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::TeamRules, "[pvp-team-rules-mismatch] team rule 'survival': " << mismatch.reason);
+        CHECK(mismatch.matchTeamRules == "survival");
         CHECK(mismatch.matchArena == "pvp_training_v1");
     }
     {
         auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->modes.front().rulesDigest ^= 1;
+        other->rules.common.tables.death.respawnSeconds += 1.0;
         Session session(1, 4, 0, other);
         session.Frames(90);
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
-        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "rules digest: " << mismatch.reason);
-        CHECK(mismatch.matchMode == "core_pvp");
+        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "[pvp-team-rules-mismatch] rules digest: " << mismatch.reason);
+        CHECK(mismatch.matchTeamRules == "survival");
     }
     {
         // The user's decision U1 (mode-config declaration 11.7): another character (skeleton, clips, hit shapes).
@@ -720,12 +722,12 @@ std::vector<GYO::Engine::Math::Aabb> OpenWalls(const bool ground = false) {
 }
 } // namespace
 
-TEST_CASE("world: a World plays its mode's movement and damage rules and its character's body, whatever the arena") {
-    // The shipped content with other values in the mode's rule tables and the character's body (the arena unchanged).
+TEST_CASE("world: a World plays its team rule's movement and damage rules and its character's body, whatever the arena") {
+    // The shipped content with other values in the common rule tables and the character's body (the arena unchanged).
     const auto played = [](const auto& change) {
         auto content = std::make_shared<PW::GameContent>(*ShippedContent());
         auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
-        change(content->modes.front().movement, content->modes.front().damage, rig->bodySize);
+        change(content->rules.common.tables.movement, content->rules.common.tables.damage, rig->bodySize);
         content->character = rig;
         return content;
     };
@@ -734,7 +736,7 @@ TEST_CASE("world: a World plays its mode's movement and damage rules and its cha
         const K::EntityId walker = match.AddPlayer({5, 0, 2});
         match.Steer(walker, Input(1, 0, 0));
         match.Run(64);
-        CHECK_MESSAGE(match.Body(walker).feet.z == doctest::Approx(8.0).epsilon(1e-3), "[pvp-world-movement] one second at the mode's 6 units a second");
+        CHECK_MESSAGE(match.Body(walker).feet.z == doctest::Approx(8.0).epsilon(1e-3), "[pvp-world-movement] one second at the rules' 6 units a second");
     }
     {
         LoneMatch match(played([](sim::MovementRules& movement, sim::DamageRules&, sim::BodySize&) {
@@ -752,8 +754,8 @@ TEST_CASE("world: a World plays its mode's movement and damage rules and its cha
             match.Run(1);
             peak = std::max(peak, match.Body(jumper).feet.y);
         }
-        CHECK_MESSAGE(peak <= 1.0F + 1e-4F, "[pvp-world-movement] the mode's jump height: " << peak);
-        CHECK_MESSAGE(peak > 0.99F, "[pvp-world-movement] the mode's jump height: " << peak);
+        CHECK_MESSAGE(peak <= 1.0F + 1e-4F, "[pvp-world-movement] the rules' jump height: " << peak);
+        CHECK_MESSAGE(peak > 0.99F, "[pvp-world-movement] the rules' jump height: " << peak);
     }
     {
         LoneMatch match(played([](sim::MovementRules&, sim::DamageRules&, sim::BodySize& body) { body.radius = 0.4F; }));
@@ -771,7 +773,7 @@ TEST_CASE("world: a World plays its mode's movement and damage rules and its cha
         match.Steer(id, Input(0, 0, 0));
         match.Run(64 * 3);
         REQUIRE(match.Body(id).grounded == 1);
-        CHECK_MESSAGE(match.Combat(id).hp == MaximumHp(), "[pvp-world-damage] a mode without fall damage: ten metres hurt nothing");
+        CHECK_MESSAGE(match.Combat(id).hp == MaximumHp(), "[pvp-world-damage] rules without fall damage: ten metres hurt nothing");
     }
 }
 
@@ -815,7 +817,7 @@ TEST_CASE("world: a body that falls below the kill height dies, and respawns aft
 }
 
 TEST_CASE("world: a landing from above the safe height costs HP by the metres beyond it; a high enough fall kills") {
-    const sim::DamageRules& damage = ShippedContent()->modes.front().damage;
+    const sim::DamageRules damage = MatchTables(*ShippedContent()).damage;
     REQUIRE(damage.fall.has_value());
     const std::uint32_t maximumHp = MaximumHp();
   // On the floor plane, and on the map's own ground (no floor plane: the kiriyu maps).

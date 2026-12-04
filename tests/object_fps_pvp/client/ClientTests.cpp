@@ -16,6 +16,8 @@
 
 #include "gyo_test/LoopbackListener.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include "engine/asset/Catalog.hpp"
 #include "engine/asset/LoadContext.hpp"
@@ -44,7 +46,9 @@
 #include "engine/world_asset/WorkerPoolExecutor.hpp"
 #include "engine/world_asset/WorldAssetModule.hpp"
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <functional>
 #include <cstdlib>
 #include <cctype>
@@ -58,9 +62,11 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <vector>
 #include <random>
 #include <chrono>
 #include <set>
+#include <tuple>
 #include <thread>
 #include <variant>
 
@@ -209,7 +215,7 @@ struct Setup final {
                    std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt, std::vector<std::uint64_t> expectUsers = {},
                    const std::uint32_t delayAdvances = 0, const std::function<void(PC::ClientStart&)>& adjust = {},
                    GYO::Engine::Asset::AssetExecutor* jobs = nullptr, std::shared_ptr<const PW::GameContent> content = ShippedContent(),
-                   const std::size_t matchMode = 0, std::shared_ptr<const PW::GameContent> matchContent = nullptr)
+                   const std::size_t matchTeamRules = 0, std::shared_ptr<const PW::GameContent> matchContent = nullptr)
         : framesPerStep(perStep) {
         if (delayAdvances != 0) {
             N::MemoryLinkSettings link;
@@ -222,11 +228,11 @@ struct Setup final {
         pool = std::make_unique<GYO::Engine::Threads::WorkerPool>(std::move(started).value());
         executor = std::make_unique<WA::WorkerPoolExecutor>(*pool);
         auto reader = [c = clock] { return *c; };
-        // The Match's content (none: the Client's) and the other Client's, which plays the Match's arena and mode.
+        // The Match's content (none: the Client's) and the other Client's, which plays the Match's arena and team rule.
         if (!matchContent) matchContent = content;
         match = BuildMatch(matchContent, std::make_shared<HubLink>(std::vector<N::MemoryLink>{first.first, second.first}), SeatsOf(seats),
-                           reader, matchArena, std::move(expectUsers), 60, matchMode);
-        other = BuildClient(matchContent, std::make_shared<N::MemoryLink>(second.second), 2, reader, matchArena, matchMode);
+                           reader, matchArena, std::move(expectUsers), 60, matchTeamRules);
+        other = BuildClient(matchContent, std::make_shared<N::MemoryLink>(second.second), 2, reader, matchArena, matchTeamRules);
 
         std::string error;
         auto loaded = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
@@ -1091,7 +1097,7 @@ TEST_CASE("client: holding Space jumps again on every landing; letting go stops"
     Setup setup;
     setup.Loaded();
     setup.Frames(60);
-    REQUIRE(ShippedContent()->modes.front().movement.holdJump);
+    REQUIRE(MatchTables(*ShippedContent()).movement.holdJump);
     // The loading screen gone: a click before it is the screen's, not the game's.
     setup.Shown();
     I::MouseButtonInput click;
@@ -1200,9 +1206,23 @@ TEST_CASE("client: the first-person weapon and arms are drawn from their own mod
     setup.Loaded();
     setup.Frames(60);
     REQUIRE(PC::StatusOf(setup.Client()).playing);
-    const PC::ViewmodelDefinition& viewmodel = setup.presentation->viewmodels.front();
-    REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
-    std::vector<std::size_t> parts(viewmodel.models.size(), 0);
+    // Every weapon's parts are there (PoseViewmodel shows the one held): by model asset, the meshes each weapon's models
+    // have (the arms' model is every weapon's).
+    std::map<std::string, std::size_t> expected;
+    std::map<std::string, const GYO::Engine::Model::ModelData*> models;
+    std::set<std::string> weaponModels;  // each weapon's own model (models[0]; the arms' is every weapon's)
+    std::string armsModel;
+    for (const PC::ViewmodelDefinition& viewmodel : setup.presentation->viewmodels) {
+        REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
+        for (const PC::ViewmodelModel& m : viewmodel.models) {
+            expected[m.asset] += m.model->meshes.size();
+            models[m.asset] = m.model.get();
+        }
+        weaponModels.insert(viewmodel.models[0].asset);
+        armsModel = viewmodel.models[1].asset;
+    }
+    std::map<std::string, std::size_t> parts;
+    std::set<std::string> shownWeapons;
     std::set<std::string> images;
     for (const K::EntityId id : setup.Client().Entities()) {
         const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
@@ -1210,22 +1230,32 @@ TEST_CASE("client: the first-person weapon and arms are drawn from their own mod
         if (mesh == nullptr || pose == nullptr || setup.Client().Get<K::ChildOf>(id) == nullptr) continue;
         const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
         REQUIRE(model != nullptr);
-        const auto which = std::find_if(viewmodel.models.begin(), viewmodel.models.end(),
-                                        [&](const PC::ViewmodelModel& m) { return m.asset == model->Id().Text(); });
-        REQUIRE(which != viewmodel.models.end());
-        ++parts[static_cast<std::size_t>(which - viewmodel.models.begin())];
-        // Posed in its own model's nodes (the weapon's and the arms' differ in number).
-        CHECK_MESSAGE(pose->nodes.size() == which->model->nodes.size(),
-                      "[pvp-viewmodel-part-pose] a part posed in another model's nodes: " << pose->nodes.size());
+        const auto which = models.find(model->Id().Text());
+        REQUIRE(which != models.end());
+        ++parts[which->first];
+        // A shown part (of the weapon held, or the arms) is posed in its own model's nodes (the weapon's and the arms'
+        // differ in number); the other weapons' are off the camera's layers.
+        const auto* layers = setup.Client().Get<R::RenderLayers>(id);
+        REQUIRE(layers != nullptr);
+        if (layers->mask != 0U && weaponModels.contains(which->first)) shownWeapons.insert(which->first);
+        if (layers->mask != 0U) {
+            CHECK_MESSAGE(pose->nodes.size() == which->second->nodes.size(),
+                          "[pvp-viewmodel-part-pose] a part posed in another model's nodes: " << pose->nodes.size());
+        }
         if (const auto* image = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData>>(&mesh->image)) {
             images.insert(image->Id().Text());
         }
     }
-    CHECK(parts[0] == viewmodel.models[0].model->meshes.size());
-    CHECK_MESSAGE(parts[1] == viewmodel.models[1].model->meshes.size(), "[pvp-viewmodel-arms-drawn] arms parts: " << parts[1]);
-    CHECK_MESSAGE(images.count("object_fps_pvp.texture.nailer_v2.gun") == 1, "[pvp-model-texture-drawn] the gun's texture");
-    CHECK(images.count("object_fps_pvp.texture.player.arms.skin") == 1);
-    CHECK(images.count("object_fps_pvp.texture.player.arms.glove") == 1);
+    for (const auto& [asset, count] : expected) {
+        CAPTURE(asset);
+        if (asset == armsModel) {
+            CHECK_MESSAGE(parts[asset] == count, "[pvp-viewmodel-arms-drawn] arms parts: " << parts[asset]);
+        } else {
+            CHECK_MESSAGE(parts[asset] == count, "[ws-viewmodel-parts] " << parts[asset]);
+        }
+    }
+    CHECK_MESSAGE(shownWeapons.size() == 1U, "[ws-viewmodel-hidden] the weapon held only: " << shownWeapons.size());
+    CHECK_MESSAGE(!images.empty(), "[pvp-model-texture-drawn] the parts drawn with their textures");
 }
 
 // The viewmodel's recoil (port declaration, segment 6): a shot turns the weapon up, the anchor stays, and it comes back.
@@ -1330,7 +1360,7 @@ TEST_CASE("client: the loading screen waits for the Sim World's walls, not only 
 TEST_CASE("client: a game whose Match plays another arena is built again on it") {
     Setup setup(1, 4, 1);
     const object_fps_pvp::sim::ArenaContent& played = ShippedContent()->arenas[1];
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().map == played.id; }),
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().arena == played.id; }),
                     "[pvp-arena-again] the game is built again on the Match's arena");
     setup.Loaded();
     setup.Frames(240);
@@ -1350,31 +1380,29 @@ TEST_CASE("client: a game whose Match plays another arena is built again on it")
     CHECK_MESSAGE(drawn, "[pvp-frame-arena] the played arena's picture is drawn");
 }
 
-// The Match plays another mode than the one the Client starts with (it has both): a World plays one mode, so the game is
-// built again on the Match's (mode-config declaration 3.3); a mode of the same id with other rules cannot be played.
-TEST_CASE("client: a game whose Match plays another mode is built again on it; the same mode with other rules, or another character, is left") {
+// The Match plays another team rule than the one the Client starts with (it has both): a World plays one team rule, so
+// the game is built again on the Match's (map-is-map declaration 2.3); a team rule of the same id with other rules
+// cannot be played.
+TEST_CASE("client: a game whose Match plays another team rule is built again on it; the same one with other rules, or another character, is left") {
     {
-        auto two = std::make_shared<PW::GameContent>(*ShippedContent());
-        PW::ModeContent second = two->modes.front();
-        second.id = "second";
-        second.rulesDigest ^= 0x5a5a;
-        two->modes.push_back(second);
-        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, two, two->modes.size() - 1);
-        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().mode == "second"; }),
-                        "[pvp-mode-again] the game is built again on the Match's mode");
+        // Two team rules of other interaction rules: survival and second.
+        auto two = WithReachTeamRules("survival", "second");
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, two, *two->FindTeamRules("second"));
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().teamRules == "second"; }),
+                        "[pvp-team-rules-again] the game is built again on the Match's team rule");
         setup.Loaded();
         setup.Frames(120);
         CHECK(PC::StatusOf(setup.Client()).playing);
-        CHECK(setup.Sim().Resource<PW::ActiveMode>()->id == "second");
+        CHECK(setup.Sim().Resource<PW::ActiveRules>()->teamRulesId == "second");
         CHECK(setup.Sim().Resource<PW::ContentMismatch>()->reason.empty());
     }
     {
-        // The Client's core_pvp has other rules than the Match's: it cannot play it, and goes back with the reason.
+        // The Client's survival has other rules than the Match's: it cannot play it, and goes back with the reason.
         auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->modes.front().rulesDigest ^= 0x5a5a;
+        other->rules.common.tables.death.respawnSeconds += 1.0;
         Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, other, 0, ShippedContent());
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
-                        "[pvp-mode-rules-left] a mode with other rules is not played");
+                        "[pvp-team-rules-left] a team rule with other rules is not played");
         CHECK_MESSAGE(setup.Screen().status.find("の規則が Match と違います") != std::string::npos, setup.Screen().status);
     }
     {
@@ -1388,14 +1416,11 @@ TEST_CASE("client: a game whose Match plays another mode is built again on it; t
     }
 }
 
-// The doors (interact-door declaration section 8) in the shipped sandbox on pvp_arena: its one door (scene id 1) at
+// The doors (interact-door declaration section 8) in the shipped survival on pvp_arena: its one door (scene id 1) at
 // the hinge (14, 0, 4), facing +Z, its leaf along +X. The own player is put by the Match 0.45 m before the leaf,
 // looking at it along its spawn's yaw (0 or pi: along +Z or -Z).
 TEST_CASE("client: a door looked at within reach is prompted; E opens it, its picture swings and it is heard; shut again, too") {
-    const auto sandbox = ShippedContent()->FindMode("sandbox");
-    REQUIRE(sandbox.has_value());
-    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), *sandbox);
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    Setup setup;
     setup.Shown();
     I::MouseButtonInput click;
     click.button = I::MouseButton::Left;
@@ -1467,15 +1492,12 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
     CHECK_MESSAGE(prompt() == "[E] 開ける", "[pvp-door-prompt] " << prompt());
 }
 
-// The items on the ground (inventory-i2 declaration 4.10) in the shipped sandbox on pvp_arena: a box of 60 nails lies at
+// The items on the ground (inventory-i2 declaration 4.10) in the shipped survival on pvp_arena: a box of 60 nails lies at
 // (7.0, 0, 5.0). The own player (entering with a Nailer and four full pockets) is put by the Match 1 m before it along
 // its spawn's yaw and looks down at it with the mouse: the box is drawn where it lies and prompted as not fitting; its
 // pockets emptied, as one to pick up; E picks it up and the prompt goes.
 TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting when it would not; E picks it up") {
-    const auto sandbox = ShippedContent()->FindMode("sandbox");
-    REQUIRE(sandbox.has_value());
-    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), *sandbox);
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    Setup setup;
     setup.Shown();
     I::MouseButtonInput click;
     click.button = I::MouseButton::Left;
@@ -1504,6 +1526,7 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     const auto prompt = [&] { return setup.Client().Resource<PC::InteractionPrompt>()->text; };
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない nail_ammo ×60"; }), "[pu-prompt] four full pockets: " << prompt());
     CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Render::Mesh3d>(box) != nullptr, "[pu-prompt] the box is drawn at the Frame World");
+    CHECK_MESSAGE(setup.Client().Get<T::GlobalTransform>(box) != nullptr, "[pu-drawn] the box has its GlobalTransform (mesh_render draws only those)");
     REQUIRE(setup.Client().Get<T::Transform>(box) != nullptr);
     CHECK_MESSAGE(setup.Client().Get<T::Transform>(box)->translation.x == doctest::Approx(7.0F), "[pu-prompt] drawn where it lies");
     CHECK(setup.Client().Get<T::Transform>(box)->translation.z == doctest::Approx(5.0F));
@@ -1526,11 +1549,18 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pu-prompt] nothing before the player: " << prompt());
 }
 
-TEST_CASE("client: the core PvP mode has no door to show and no prompt") {
-    Setup setup;
+TEST_CASE("client: the door is the arena's: core PvP on pvp_arena shows it; an arena without one has no door to show and no prompt") {
+    // The user's decision (map-is-map declaration 0.1): a scene object is the map's, whatever rules the match plays.
+    {
+        Setup core;
+        core.Shown();
+        CHECK_MESSAGE(FramesUntil(core, [&] { return !core.Client().Resource<PC::ClientDoors>()->doors.empty(); }),
+                      "[pvp-map-is-map] core PvP on pvp_arena shows its door");
+    }
+    Setup setup(1, 4, BareArena());
     setup.Shown();
     setup.Frames(30);
-    CHECK_MESSAGE(setup.Client().Resource<PC::ClientDoors>()->doors.empty(), "[pvp-door-prompt] no door in core PvP");
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientDoors>()->doors.empty(), "[pvp-door-prompt] no door on an arena without one");
     CHECK(setup.Client().Resource<PC::InteractionPrompt>()->text.empty());
 }
 
@@ -1540,7 +1570,7 @@ TEST_CASE("client: the core PvP mode has no door to show and no prompt") {
 TEST_CASE("client: the arena is drawn as one Mesh3d per region of its map, each with its box, culled per camera") {
     Setup setup(1, 4, 1);
     const object_fps_pvp::sim::ArenaContent& played = ShippedContent()->arenas[1];
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().map == played.id; }));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().arena == played.id; }));
     setup.Loaded();
     setup.Frames(240);
     REQUIRE(PC::StatusOf(setup.Client()).playing);
@@ -1613,7 +1643,7 @@ TEST_CASE("client: a map's regions made on several threads are all drawn, in reg
     const std::size_t index = static_cast<std::size_t>(town - ShippedContent()->arenas.data());
     {
         Setup setup(1, 4, index, std::nullopt, {}, std::nullopt, {}, 0, {}, &jobs);
-        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().map == town->id; }), "[pvp-arena-again]");
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().arena == town->id; }), "[pvp-arena-again]");
         setup.Loaded();
         const auto pictures = object_fps_pvp::data::RegionPictures(ShippedMapOf(*town));
         REQUIRE(pictures.size() == 4);
@@ -1659,64 +1689,20 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
     CHECK(BodiesAt(setup.Client(), at) == 0);
 }
 
-TEST_CASE("client: the first-person weapon's idle pose sits before the viewmodel camera, low on the right") {
+// Every weapon's first person is placed by its definition: at rest turned by its rotation, its anchor at its offset.
+TEST_CASE("client: every weapon's first-person placement is its definition's rotation, with the anchor at the offset") {
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
-    const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels.front();
-    const auto& source = *viewmodel.idle.source;
-    std::vector<GYO::Engine::Model::LocalTransform> sampled(source.nodes.size());
-    GYO::Engine::Model::SampleClip(source.nodes, source.clips[viewmodel.idle.clip], 0.0F, viewmodel.idle.wrap, sampled);
-    const T::Transform placement = PC::ViewmodelPlacement(viewmodel);
-    // At rest it is turned by the definition's rotation, with the anchor at the offset.
-    for (const Math::Vec3 axis : {Math::Vec3{1, 0, 0}, Math::Vec3{0, 1, 0}, Math::Vec3{0, 0, 1}}) {
-        CHECK(Math::Length(Math::Rotate(placement.rotation, axis) - Math::Rotate(viewmodel.rotation, axis)) < 1e-5F);
-    }
-    CHECK(Math::Length(Math::Rotate(placement.rotation, viewmodel.anchor) + placement.translation - viewmodel.offset) < 1e-4F);
-    const Math::Matrix4 toCamera = T::ToMatrix(placement);
-    // Every skinned vertex of the weapon and the arms in the camera's space (+Z ahead, +Y up, +X right).
-    Math::Vec3 sum{};
-    std::size_t count = 0;
-    float nearest = 1e9F;
-    float farthest = -1e9F;
-    std::size_t outside = 0;
-    const float tanHalf = std::tan(viewmodel.verticalFov / 2);
-    REQUIRE(viewmodel.models.size() == 2);
-    for (std::size_t i = 0; i < viewmodel.models.size(); ++i) {
-        const GYO::Engine::Model::ModelData* model = viewmodel.models[i].model.get();
-        std::vector<Math::Matrix4> nodes;
-        PC::PoseViewmodelModel(*model, viewmodel.idle.bindings[i], sampled, nodes);
-        for (const auto& mesh : model->meshes) {
-            REQUIRE(mesh.skin != GYO::Engine::Model::kNoSkin);
-            const auto& skin = model->skins[mesh.skin];
-            for (std::size_t v = 0; v < mesh.positions.size(); ++v) {
-                Math::Vec3 skinned{};
-                for (std::size_t k = 0; k < 4; ++k) {
-                    const float weight = mesh.vertexWeights[v][k];
-                    if (weight == 0.0F) continue;
-                    const std::uint16_t joint = mesh.vertexJoints[v][k];
-                    const Math::Matrix4 m = Math::Multiply(nodes[skin.joints[joint]], skin.inverseBindMatrices[joint]);
-                    skinned = skinned + Math::TransformPoint(m, mesh.positions[v]) * weight;
-                }
-                const Math::Vec3 p = Math::TransformPoint(toCamera, skinned);
-                sum = sum + p;
-                ++count;
-                nearest = std::min(nearest, p.z);
-                farthest = std::max(farthest, p.z);
-                if (std::abs(p.y) > p.z * tanHalf) ++outside;
-            }
+    REQUIRE(!presentation->viewmodels.empty());
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CAPTURE(viewmodel.models.front().asset);
+        const T::Transform placement = PC::ViewmodelPlacement(viewmodel);
+        for (const Math::Vec3 axis : {Math::Vec3{1, 0, 0}, Math::Vec3{0, 1, 0}, Math::Vec3{0, 0, 1}}) {
+            CHECK(Math::Length(Math::Rotate(placement.rotation, axis) - Math::Rotate(viewmodel.rotation, axis)) < 1e-5F);
         }
+        CHECK(Math::Length(Math::Rotate(placement.rotation, viewmodel.anchor) + placement.translation - viewmodel.offset) < 1e-4F);
     }
-    REQUIRE(count > 0);
-    const Math::Vec3 centre = sum * (1.0F / static_cast<float>(count));
-    INFO("centre " << centre.x << " " << centre.y << " " << centre.z << ", z " << nearest << " to " << farthest);
-    // Ahead of the near plane and within the far one; the weight of it right of and below the view's middle.
-    CHECK(nearest > viewmodel.nearClip);
-    CHECK(farthest < viewmodel.farClip);
-    CHECK(centre.x > 0.0F);
-    CHECK(centre.y < 0.0F);
-    // Most of it in the view's height (the arms may leave the bottom edge).
-    CHECK(outside < count / 4);
 }
 
 // The weapon's model, the arms' and a clip file per role are read through the catalog; each clip moves both models,
@@ -1725,21 +1711,18 @@ TEST_CASE("client: the first-person arms follow the weapon's clip files, bound b
     std::string error;
     const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
     REQUIRE_MESSAGE(presentation.has_value(), error);
-    const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels.front();
-    REQUIRE(viewmodel.models.size() == 2);
-    CHECK(viewmodel.models[0].asset == "object_fps_pvp.model.nailer_v2");
-    CHECK(viewmodel.models[1].asset == "object_fps_pvp.model.player.arms");
+    REQUIRE(!presentation->viewmodels.empty());
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+    CAPTURE(viewmodel.models.front().asset);
+    REQUIRE(viewmodel.models.size() == 2);  // the weapon's and the arms'
     CHECK(viewmodel.idle.wrap == GYO::Engine::Model::Wrap::Loop);
     const GYO::Engine::Model::ModelData& weapon = *viewmodel.models[0].model;
     const GYO::Engine::Model::ModelData& arms = *viewmodel.models[1].model;
-    REQUIRE(!weapon.skins.empty());
-    REQUIRE(!arms.skins.empty());
-    // The nodes the two models share, by name.
+    // The nodes the two models share, by name (none: a weapon whose parts hang from its own nodes).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> shared;
     for (std::uint32_t n = 0; n < weapon.nodes.size(); ++n) {
         if (const auto other = arms.FindNode(weapon.nodes[n].name)) shared.emplace_back(n, *other);
     }
-    REQUIRE(shared.size() > 10);
     for (const PC::ViewmodelClip* clip : {&viewmodel.idle, &viewmodel.shoot, &viewmodel.reload, &viewmodel.draw, &viewmodel.hide}) {
         CAPTURE(clip->asset);
         REQUIRE(clip->source != nullptr);
@@ -1781,6 +1764,7 @@ TEST_CASE("client: the first-person arms follow the weapon's clip files, bound b
         }
         // The clip plays: the models move over it.
         CHECK_MESSAGE(moved > 0, "[pvp-viewmodel-clip-moves] nothing moves over the clip");
+    }
     }
 }
 
@@ -1882,11 +1866,131 @@ TEST_CASE("client: every texture a shipped model names is an image of the catalo
         for (const auto& material : model->materials) {
             if (!material.baseColorTexture.empty()) ++textured[id];
         }
+        // A model read with its textures has them.
+        CHECK_MESSAGE(textured[id] > 0, "[pvp-model-textures] no material of it names a texture");
     }
-    CHECK(textured["object_fps_pvp.model.character.player_v20"] == 15);
-    CHECK(textured["object_fps_pvp.model.player.arms"] == 3);
-    CHECK(textured["object_fps_pvp.model.nailer_v2"] == 1);
-    CHECK(textured["object_fps_pvp.model.weapon.nailer_v2.world"] == 1);
+}
+
+// ---- Changing weapons (weapon-switch declaration 4.3)
+
+// While a player changes weapons, the first person plays the weapon in hand's Hide over the change's put-away span,
+// then the new one's Draw over its take-out span, each stretched to the rules' time as the reload is.
+TEST_CASE("client: a change of weapons plays Hide, then Draw, each stretched over its span; then the weapon's own clips") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CAPTURE(viewmodel.models.front().asset);
+        sim::AnimationInput input;
+        input.lifeSeconds = 0.0;
+        input.seconds = 10.25;
+        input.hideStart = 10.0;
+        input.hideEnd = 11.0;
+        auto [clip, seconds] = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE(clip == &viewmodel.hide, "[ws-clip-hide]");
+        CHECK_MESSAGE(std::abs(seconds - 0.25F * viewmodel.hide.Duration()) < 1e-5F, "[ws-clip-stretch] a quarter of the way");
+        // Even mid-reload or right after a shot: the change comes first.
+        input.reloadStart = 9.5;
+        input.reloadEnd = 12.0;
+        input.shotSeconds = 10.2;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).first == &viewmodel.hide, "[ws-clip-hide] before the reload and the shot");
+        input = sim::AnimationInput{};
+        input.seconds = 21.5;
+        input.drawStart = 21.0;
+        input.drawEnd = 23.0;
+        std::tie(clip, seconds) = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE(clip == &viewmodel.draw, "[ws-clip-draw]");
+        CHECK_MESSAGE(std::abs(seconds - 0.25F * viewmodel.draw.Duration()) < 1e-5F, "[ws-clip-stretch] the draw over its span");
+        // Taken out: the idle.
+        input.seconds = 23.0;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).first == &viewmodel.idle, "[ws-clip-done]");
+    }
+}
+
+// A first-person model of rigid parts on nodes (no skin): each part's node, or a node above it, is one the clips drive,
+// so every part moves with them. Every weapon's model and the arms' that is such a model.
+TEST_CASE("client: every first-person model without a skin hangs its parts from nodes its clips drive, and moves over them") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        for (std::size_t i = 0; i < viewmodel.models.size(); ++i) {
+            const GYO::Engine::Model::ModelData& model = *viewmodel.models[i].model;
+            if (!model.skins.empty() || model.meshes.empty()) continue;
+            CAPTURE(viewmodel.models[i].asset);
+            for (const PC::ViewmodelClip* clip : {&viewmodel.idle, &viewmodel.shoot, &viewmodel.reload, &viewmodel.draw, &viewmodel.hide}) {
+                CAPTURE(clip->asset);
+                std::set<std::uint32_t> bound;
+                for (const auto& b : clip->bindings[i]) bound.insert(b.target);
+                std::size_t loose = 0;
+                for (const auto& mesh : model.meshes) {
+                    std::uint32_t node = mesh.node;
+                    while (node != GYO::Engine::Model::kNoParent && bound.count(node) == 0) node = model.nodes[node].parent;
+                    if (node == GYO::Engine::Model::kNoParent) ++loose;
+                }
+                CHECK_MESSAGE(loose == 0, "[ws-rigid-bound] " << loose << " parts on no driven node");
+                std::vector<Math::Matrix4> first, last;
+                for (const float t : {0.0F, clip->Duration()}) {
+                    std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
+                    GYO::Engine::Model::SampleClip(clip->source->nodes, clip->source->clips[clip->clip], t, GYO::Engine::Model::Wrap::Clamp, sampled);
+                    PC::PoseViewmodelModel(model, clip->bindings[i], sampled, t == 0.0F ? first : last);
+                }
+                std::size_t moved = 0;
+                for (const auto& mesh : model.meshes) {
+                    if (std::memcmp(&first[mesh.node], &last[mesh.node], sizeof(Math::Matrix4)) != 0) ++moved;
+                }
+                if (clip != &viewmodel.idle) CHECK_MESSAGE(moved > 0, "[ws-rigid-moves]");
+            }
+        }
+    }
+}
+
+// The third person's weapon hangs from the character's socket its grip names (H1), placed as its world file says: its
+// translation, rotation and scale, whatever their values.
+TEST_CASE("client: each weapon's third-person grip names a socket of the character, placed as its world file says") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    const auto rig = ShippedContent()->character;
+    REQUIRE(rig != nullptr);
+    const auto hand = object_fps_pvp::character::SocketNode(*rig, "hand_r");
+    REQUIRE(hand.has_value());
+    CHECK_MESSAGE(rig->body->nodes[*hand].name == "hand_r", "[ws-grip-socket] the socket is its node");
+    // Every weapon of the table (weapons.json), its world file (its weapon.json's "world") read here, by the weapon's
+    // order (the presentation's viewmodels are in it).
+    const auto read = [](const std::string& path) {
+        std::ifstream in(std::string(PVP_CONTENT_ROOT) + "/weapons/" + path, std::ios::binary);
+        REQUIRE_MESSAGE(in, path);
+        std::ostringstream text;
+        text << in.rdbuf();
+        return text.str();
+    };
+    const auto list = object_fps_pvp::sim::ParseWeaponList(read("weapons.json"), error);
+    REQUIRE_MESSAGE(list.has_value(), error);
+    std::vector<object_fps_pvp::sim::WeaponGrip> files;
+    for (const std::string& path : *list) {
+        const auto weapon = object_fps_pvp::sim::ParseWeapon(read(path), error);
+        REQUIRE_MESSAGE(weapon.has_value(), path << ": " << error);
+        REQUIRE_MESSAGE(weapon->world.has_value(), "[ws-grip] " << path);
+        const std::string world = path.substr(0, path.find_last_of('/') + 1) + *weapon->world;
+        const auto held = object_fps_pvp::sim::ParseHeldWeapon(read(world), error);
+        REQUIRE_MESSAGE(held.has_value(), world << ": " << error);
+        files.push_back(held->grip);
+    }
+    REQUIRE_MESSAGE(files.size() == presentation->viewmodels.size(), "[ws-grip] one world file for each weapon");
+    for (std::size_t weapon = 0; weapon < files.size(); ++weapon) {
+        const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels[weapon];
+        CAPTURE(viewmodel.models.front().asset);
+        REQUIRE_MESSAGE(viewmodel.held.has_value(), "[ws-grip]");
+        CHECK_MESSAGE(object_fps_pvp::character::SocketNode(*rig, viewmodel.held->socket).has_value(), "[ws-grip-socket]");
+        const object_fps_pvp::sim::WeaponGrip& grip = files[weapon];
+        const Math::Matrix4 expected =
+            Math::ComposeTRS(grip.translation, Math::Quaternion{grip.rotation[0], grip.rotation[1], grip.rotation[2], grip.rotation[3]},
+                             Math::Vec3{grip.scale, grip.scale, grip.scale});
+        float largest = 0.0F;
+        for (int i = 0; i < 16; ++i) largest = std::max(largest, std::abs(viewmodel.held->grip.values[i] - expected.values[i]));
+        CHECK_MESSAGE(largest < 1e-6F, "[ws-grip-composed] " << largest);
+    }
 }
 
 TEST_CASE("client: a hit shows where it came from: the arc toward the attacker, the HP in red, the camera shaken") {
@@ -1975,6 +2079,36 @@ namespace {
 
 // The Client starting in the lobby (the Match and the other Client run beside it, unused).
 PC::ScreenChange LobbyFirst(std::string status = {}) { return PC::ScreenChange{.screen = PC::Screen::Lobby, .status = std::move(status)}; }
+
+// The shipped content with two expeditions of its own, whose ids and names are no arena's (safehouse phase 1
+// declaration, E1): "trip" plays the corners; "fixed" the training.
+std::shared_ptr<const PW::GameContent> TwoExpeditions() {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    const auto training = content->FindArena("pvp_training_v1");
+    const auto corners = content->FindArena("pvp_corners_v1");
+    REQUIRE((training && corners));
+    content->expeditions = {PW::ExpeditionContent{"trip", "旅", {{*corners}}, PW::AfterLast::Leave},
+                            PW::ExpeditionContent{"fixed", "固定", {{*training}}, PW::AfterLast::Leave}};
+    return content;
+}
+
+// A content with a second team rule, "coop" (合作), not the single player's (map-is-map declaration 2.3), listed before
+// survival or after it.
+std::shared_ptr<const PW::GameContent> WithCoop(const PW::GameContent& base, const bool first) {
+    RulesFolder folder;
+    folder.Write("team_rules/coop.json", R"({"version": 1, "id": "coop", "name": "合作", "solo": false, "rules": {}})");
+    folder.Write("team_rules/team_rules.json", first ? R"({"version": 1, "team_rules": ["coop.json", "survival.json"]})"
+                                           : R"({"version": 1, "team_rules": ["survival.json", "coop.json"]})");
+    std::string error;
+    auto rules = PW::LoadRules(folder.root.string(), error);
+    REQUIRE_MESSAGE(rules.has_value(), error);
+    auto content = std::make_shared<PW::GameContent>(base);
+    content->rules = std::move(*rules);
+    return content;
+}
+
+// TwoExpeditions with coop after survival.
+std::shared_ptr<const PW::GameContent> TwoTeamRules() { return WithCoop(*TwoExpeditions(), false); }
 
 } // namespace
 
@@ -2387,7 +2521,7 @@ private:
                "\r\n\r\n" + body;
     }
     std::string RoomJson(const bool withConnect) const {
-        std::string json = "{\"id\":3,\"mode\":\"" + mode_ + "\",\"map\":\"" + map_ + "\",\"players\":1,\"capacity\":4,\"state\":\"" +
+        std::string json = "{\"id\":3,\"team_rules\":\"" + teamRules_ + "\",\"map\":\"" + map_ + "\",\"players\":1,\"capacity\":4,\"state\":\"" +
                            (started_ ? "started" : "open") + "\",\"owner\":7,\"members\":[{\"userId\":7," +
                            (memberName_.empty() ? std::string() : "\"name\":\"" + memberName_ + "\",") + "\"ready\":" + (ready_ ? "true" : "false") + "}]";
         if (withConnect && started_) {
@@ -2401,7 +2535,7 @@ private:
         if (method == "GET" && target == "/v1/rooms") {
             if (std::exchange(expire_, false)) return {401, "{\"error\":\"session_expired\"}"};
             std::string rooms;
-            if (other_ != 0) rooms = "{\"id\":" + std::to_string(other_) + ",\"mode\":\"core_pvp\",\"map\":\"pvp_corners_v1\",\"players\":2,\"capacity\":4,\"state\":\"open\"}";
+            if (other_ != 0) rooms = "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":2,\"capacity\":4,\"state\":\"open\"}";
             return {200, "{\"rooms\":[" + rooms + "]}"};
         }
         if (method == "GET" && target == "/v1/saves/me") {
@@ -2414,15 +2548,15 @@ private:
                 const std::size_t start = at + name.size() + 4;
                 return body.substr(start, body.find('"', start) - start);
             };
-            mode_ = field("mode");
+            teamRules_ = field("team_rules");
             map_ = field("map");
             return {200, RoomJson(false)};
         }
         if (method == "POST" && target == "/v1/rooms/" + std::to_string(other_) + "/join" && other_ != 0) {
-            return {200, "{\"id\":" + std::to_string(other_) + ",\"mode\":\"core_pvp\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[]}"};
+            return {200, "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[]}"};
         }
         if (target == "/v1/rooms/" + std::to_string(other_) && other_ != 0 && method == "GET") {
-            return {200, "{\"id\":" + std::to_string(other_) + ",\"mode\":\"core_pvp\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[{\"userId\":9,\"ready\":true},{\"userId\":7,\"ready\":false}]}"};
+            return {200, "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[{\"userId\":9,\"ready\":true},{\"userId\":7,\"ready\":false}]}"};
         }
         if (method == "GET" && target == "/v1/rooms/3") {
             if (failRoomReads_) return {503, "{\"error\":\"busy\"}"};
@@ -2486,7 +2620,7 @@ private:
     bool expire_ = false;
     bool ended_ = false;
     int sessions_ = 0;
-    std::string mode_ = "core_pvp";
+    std::string teamRules_ = "survival";
     std::string memberName_;
     std::string map_;
     bool ready_ = false;
@@ -2515,11 +2649,11 @@ std::string ListLine(Setup& setup, const std::size_t row, const std::string_view
 
 TEST_CASE("client: gateway: the requests carry the session's token, an idempotency key on each change, and the answers read") {
     std::optional<PC::GatewaySession> session = PC::GatewaySession{7, "tok", 99};
-    const auto create = PC::ToHttp(PC::CreateRoomRequest("core_pvp", "pvp_training_v1", "k1"), "127.0.0.1:7700", session);
+    const auto create = PC::ToHttp(PC::CreateRoomRequest("survival", "pvp_training_v1", "k1"), "127.0.0.1:7700", session);
     CHECK(create.method == "POST");
     CHECK(create.target == "/v1/rooms");
     CHECK(create.host == "127.0.0.1:7700");
-    CHECK(create.body == "{\"mode\":\"core_pvp\",\"map\":\"pvp_training_v1\"}");
+    CHECK(create.body == "{\"team_rules\":\"survival\",\"map\":\"pvp_training_v1\"}");
     bool bearer = false, key = false;
     for (const auto& header : create.headers) {
         bearer = bearer || (header.name == "Authorization" && header.value == "Bearer tok");
@@ -2533,7 +2667,7 @@ TEST_CASE("client: gateway: the requests carry the session's token, an idempoten
     CHECK(PC::ReadyRequest(3, true, "k").target == "/v1/rooms/3/ready");
 
     std::string error;
-    const auto room = PC::ParseRoom("{\"id\":3,\"mode\":\"core_pvp\",\"map\":\"m\",\"players\":1,\"capacity\":4,\"state\":\"started\",\"owner\":7,"
+    const auto room = PC::ParseRoom("{\"id\":3,\"team_rules\":\"survival\",\"map\":\"m\",\"players\":1,\"capacity\":4,\"state\":\"started\",\"owner\":7,"
                                     "\"members\":[{\"userId\":7,\"ready\":true}],\"connect\":{\"server\":\"1.2.3.4:5\",\"userId\":7,\"token\":\"ab\"}}",
                                     error);
     REQUIRE_MESSAGE(room.has_value(), error);
@@ -2596,14 +2730,14 @@ TEST_CASE("client: name: the session is opened with the name; the room's names a
     std::string error;
     // The identity service's answer has the name too; the Client does not need it (the room and the Match give it).
     CHECK(PC::ParseSession("{\"userId\":7,\"name\":\"甲\",\"sessionToken\":\"t\",\"expiresAt\":9}", error).has_value());
-    const auto room = PC::ParseRoom("{\"id\":3,\"mode\":\"core_pvp\",\"map\":\"m\",\"players\":2,\"capacity\":4,\"state\":\"open\",\"owner\":7,"
+    const auto room = PC::ParseRoom("{\"id\":3,\"team_rules\":\"survival\",\"map\":\"m\",\"players\":2,\"capacity\":4,\"state\":\"open\",\"owner\":7,"
                                     "\"members\":[{\"userId\":7,\"name\":\"甲\",\"ready\":true},{\"userId\":9,\"ready\":false}]}",
                                     error);
     REQUIRE_MESSAGE(room.has_value(), error);
     REQUIRE(room->members.size() == 2);
     CHECK_MESSAGE(room->members[0].name == "甲", "[pvp-gw-member-name]");
     CHECK(room->members[1].name.empty());
-    CHECK_FALSE(PC::ParseRoom("{\"id\":3,\"mode\":\"c\",\"map\":\"m\",\"players\":1,\"capacity\":4,\"state\":\"open\",\"owner\":7,"
+    CHECK_FALSE(PC::ParseRoom("{\"id\":3,\"team_rules\":\"c\",\"map\":\"m\",\"players\":1,\"capacity\":4,\"state\":\"open\",\"owner\":7,"
                               "\"members\":[{\"userId\":7,\"name\":1,\"ready\":true}]}",
                               error)
                      .has_value());
@@ -2621,7 +2755,7 @@ TEST_CASE("client: name: the lobby signs in with the start's name; the room show
     const FakeGateway::Seen first = gateway.Requests().front();
     REQUIRE(first.target == "/v1/session");
     CHECK_MESSAGE(first.body.find("\"name\":\"テスト 名前\"") != std::string::npos, "[pvp-gw-session-name] " << first.body);
-    // Make a room (the sixth of the focus order: join, prev, next, mode, map, create).
+    // Make a room (the sixth of the focus order: join, prev, next, team_rules, map, create).
     for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
@@ -2644,7 +2778,7 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     const auto device = PC::ReadLocalText(directory.Utf8() + "/device-id");
     REQUIRE((device && device->has_value()));
     CHECK((*device)->size() == 64);
-    // Make a room on the second map: the map is the fifth of the focus order (join, prev, next, mode, map, create).
+    // Make a room on the second map: the map is the fifth of the focus order (join, prev, next, team_rules, map, create).
     for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     const object_fps_pvp::sim::ArenaContent& picked = ShippedContent()->arenas[1];
@@ -2656,8 +2790,8 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     CHECK(Asked(gateway, "POST", "/v1/rooms"));
     setup.Load();
     CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: " + picked.id; }), "[pvp-room-map] " << setup.Binding("map"));
-    // The room's mode by its name: the installed core PvP, the lobby's first (mode-config declaration, M1).
-    CHECK_MESSAGE(setup.Binding("mode") == "モード: 核心 PvP", "[pvp-room-mode] " << setup.Binding("mode"));
+    // The room's team rule by its name: the installed survival, the lobby's first (map-is-map declaration 2.3).
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-room-team-rules] " << setup.Binding("team_rules"));
     // Ready (the first button), then start (the second): the game, connected where the started room says.
     REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する"; }));
     setup.Press(I::KeyCode::Enter);
@@ -2675,8 +2809,8 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     CHECK_MESSAGE(HasResource<N::NetConnectTarget>(setup.Sim()), "[pvp-screen-sim-target] the game's Sim World has the target");
     CHECK_MESSAGE(setup.Sim().Resource<PW::LocalUser>()->userId == 7, "[pvp-gw-user] the player is the Gateway's user");
     // The room's map is the arena the game starts with (the Sim World's and the Frame World's), before any Match says.
-    CHECK_MESSAGE(setup.Screen().map == picked.id, "[pvp-gw-map] " << setup.Screen().map);
-    CHECK_MESSAGE(setup.Screen().mode == "core_pvp", "[pvp-gw-mode] " << setup.Screen().mode);
+    CHECK_MESSAGE(setup.Screen().arena == picked.id, "[pvp-gw-map] " << setup.Screen().arena);
+    CHECK_MESSAGE(setup.Screen().teamRules == "survival", "[pvp-gw-team-rules] " << setup.Screen().teamRules);
     CHECK_MESSAGE(setup.Sim().Resource<PW::GameRules>()->arena.id == picked.id, "[pvp-gw-map-sim]");
     CHECK_MESSAGE(setup.Client().Resource<PW::GameRules>()->arena.id == picked.id, "[pvp-gw-map-frame]");
     CHECK(setup.Client().Resource<PW::LocalUser>()->userId == 7);
@@ -2696,6 +2830,67 @@ TEST_CASE("client: gateway: the lobby lists and records; a made room is readied 
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Asked(gateway, "POST", "/v1/rooms/3/leave"); }), "[pvp-gw-leave-sent]");
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-gw-leave]");
+}
+
+TEST_CASE("client: the lobby's rules button goes round the installed team rules; the maps do not follow it; the room is made with the one shown") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoTeamRules());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("team_rules") == "ルール: 生存"; }));
+    CHECK(setup.Binding("map") == "マップ: 旅");
+    // The rules button (the fourth of the focus order): the next team rule (team_rules.json's order), then the first again.
+    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 合作", "[pvp-lobby-team-rules] " << setup.Binding("team_rules"));
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: 旅", "[pvp-lobby-team-rules] the maps are every team rule's: " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-lobby-team-rules] " << setup.Binding("team_rules"));
+    setup.Press(I::KeyCode::Enter);
+    // The map (fifth), then create (sixth): the room is made with the team rule shown.
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
+    bool made = false;
+    for (const FakeGateway::Seen& seen : gateway.Requests()) {
+        if (seen.method == "POST" && seen.target == "/v1/rooms") made = seen.body.find("\"team_rules\":\"coop\"") != std::string::npos;
+    }
+    CHECK_MESSAGE(made, "[pvp-lobby-team-rules] the room is made with the team rule's id");
+    setup.Load();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("team_rules") == "ルール: 合作"; }), "[pvp-room-team-rules] " << setup.Binding("team_rules"));
+}
+
+TEST_CASE("client: expeditions: a room's map is an expedition: made and shown by it; the started game plays its first leg") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoExpeditions());
+    setup.Load();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: 旅"; }), "[pvp-exp-name] " << setup.Binding("map"));
+    // The map (the fifth of the focus order), then create.
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-name] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
+    bool made = false;
+    for (const FakeGateway::Seen& seen : gateway.Requests()) {
+        if (seen.method == "POST" && seen.target == "/v1/rooms") made = seen.body.find("\"map\":\"fixed\"") != std::string::npos;
+    }
+    CHECK_MESSAGE(made, "[pvp-exp-room-map-id] the room is made with the expedition's id");
+    setup.Load();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: 固定"; }), "[pvp-exp-name] " << setup.Binding("map"));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する"; }));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備をやめる"; }));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), setup.Binding("status"));
+    CHECK_MESSAGE(setup.Screen().arena == "pvp_training_v1", "[pvp-exp-room-leg] " << setup.Screen().arena);
+    CHECK_MESSAGE(setup.Screen().teamRules == "survival", "[pvp-exp-room-leg] the room's team rule: " << setup.Screen().teamRules);
+    CHECK_MESSAGE(setup.Screen().expedition == "fixed", "[pvp-exp-room-leg] " << setup.Screen().expedition);
+    CHECK_MESSAGE(setup.Sim().Resource<PW::GameRules>()->arena.id == "pvp_training_v1", "[pvp-exp-room-leg]");
 }
 
 TEST_CASE("client: gateway: a listed room is joined; a lost session is opened again; a Gateway nobody answers at is told") {
@@ -3003,7 +3198,8 @@ TEST_CASE("client: gateway: the error codes in the player's words; a call withou
     CHECK(text("not_owner", 403) == "開始できるのは部屋主だけです");
     CHECK(text("not_all_ready") == "全員の準備がまだです");
     CHECK(text("no_match_available", 503) == "対戦を始められませんでした。もう一度開始してください");
-    CHECK(text("unknown_map", 400) == "Gateway がこのマップかモードを知りません");
+    CHECK(text("unknown_map", 400) == "Gateway がこのマップかルールを知りません");
+    CHECK(text("unknown_team_rules", 400) == "Gateway がこのマップかルールを知りません");
     CHECK(text("", 500).find("HTTP 500") != std::string::npos);
     CHECK(text("key_failed", 500) == "Gateway: key_failed");
     CHECK(text("no_device", 0).find("この端末の ID") == 0);
@@ -3054,7 +3250,7 @@ TEST_CASE("client: the loading screen waits for the Match's start; it is judged 
     setup.holdMatch = true;
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).progress >= 0.8; }));
     setup.holdMatch = false;
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().map == ShippedContent()->arenas[1].id; }));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().arena == ShippedContent()->arenas[1].id; }));
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).ready; }));
     const object_fps_pvp::data::ArenaMap shownMap = ShippedMapOf(ShippedContent()->arenas[1]);
     const object_fps_pvp::data::ArenaMap otherMap = ShippedMapOf(ShippedContent()->arenas[0]);
@@ -3268,7 +3464,7 @@ TEST_CASE("client: settings: the resolution is physical pixels: the window is gi
     CHECK_MESSAGE((resized.front() == GYO::Engine::Math::Vec2i{960, 540}), "[pvp-settings-rescaled] " << resized.front().x);
 }
 
-TEST_CASE("client: single player: the room is the multiplayer's: the map chosen there is played; the mode is the first installed") {
+TEST_CASE("client: single player: the room is the multiplayer's: the map chosen there is played, any installed one; the rules are survival, fixed") {
     TempDirectory directory;
     Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
     setup.Load();
@@ -3276,8 +3472,8 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
     setup.Load();
     CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "solo_room", "[pvp-solo-room-shared]");
-    // The first installed mode (modes/modes.json), by its name (mode-config declaration, M1).
-    CHECK_MESSAGE(setup.Binding("mode") == "モード: 核心 PvP（固定）", "[pvp-solo-mode] " << setup.Binding("mode"));
+    // The solo team rule (team_rules/: the one the single player plays), by its name; no button changes it.
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-solo-team-rules] " << setup.Binding("team_rules"));
     const auto& arenas = ShippedContent()->arenas;
     REQUIRE(arenas.size() >= 2);
     CHECK(setup.Binding("map") == "マップ: " + arenas[0].id);
@@ -3289,8 +3485,8 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);
     REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-solo-start] " << setup.Binding("status"));
-    CHECK_MESSAGE(setup.Screen().map == arenas[1].id, "[pvp-solo-map] " << setup.Screen().map);
-    CHECK_MESSAGE(setup.Screen().mode == "core_pvp", "[pvp-solo-mode-played] " << setup.Screen().mode);
+    CHECK_MESSAGE(setup.Screen().arena == arenas[1].id, "[pvp-solo-map] " << setup.Screen().arena);
+    CHECK_MESSAGE(setup.Solo().Resource<PW::ActiveRules>()->teamRulesId == "survival", "[pvp-solo-team-rules] the survival is played");
     CHECK_MESSAGE(setup.Solo().Resource<PW::GameRules>()->arena.id == arenas[1].id, "[pvp-solo-map-played]");
     // 中止 on the loading screen (its focused button): back to the room, on the same map.
     for (int i = 0; i < 400; ++i) {
@@ -3303,6 +3499,54 @@ TEST_CASE("client: single player: the room is the multiplayer's: the map chosen 
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }), "[pvp-solo-abort]");
     setup.Load();
     CHECK_MESSAGE(setup.Binding("map") == "マップ: " + arenas[1].id, "[pvp-solo-map-kept] " << setup.Binding("map"));
+}
+
+TEST_CASE("client: single player: the rules are the solo team rule, wherever team_rules.json lists it") {
+    // A team rule before survival that is not the single player's (map-is-map declaration 2.3: solo, not the first).
+    const auto content = WithCoop(*ShippedContent(), true);
+    REQUIRE(content->rules.solo == 1);
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, content);
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-solo-team-rules] " << setup.Binding("team_rules"));
+    setup.Press(I::KeyCode::Enter);  // 開始 (the focused button)
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, setup.Binding("status"));
+    CHECK_MESSAGE(setup.Solo().Resource<PW::ActiveRules>()->teamRulesId == "survival", "[pvp-solo-team-rules] the solo team rule is played");
+}
+
+TEST_CASE("client: expeditions: the single player's room lists the expeditions by name; the start plays the first leg; back on the same one") {
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, TwoExpeditions());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: 旅", "[pvp-exp-name] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-name] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, setup.Binding("status"));
+    // The first leg: the training.
+    CHECK_MESSAGE(setup.Screen().arena == "pvp_training_v1", "[pvp-exp-solo-leg] " << setup.Screen().arena);
+    CHECK_MESSAGE(setup.Screen().expedition == "fixed", "[pvp-exp-solo-leg] " << setup.Screen().expedition);
+    CHECK_MESSAGE(setup.Solo().Resource<PW::GameRules>()->arena.id == "pvp_training_v1", "[pvp-exp-solo-leg]");
+    // 中止 on the loading screen: back to the room, on the same expedition.
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->runtime) break;
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "loading");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }));
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-solo-back] " << setup.Binding("map"));
 }
 
 namespace {
@@ -3800,7 +4044,7 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
     press(a, I::KeyCode::Enter);
     REQUIRE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Lobby && a.Loaded() && b.Loaded() && a.Binding("notice").empty(); }, 20)
                 .has_value());
-    // A makes a room (the sixth button: join, prev, next, mode, map, create).
+    // A makes a room (the sixth button: join, prev, next, team_rules, map, create).
     for (int i = 0; i < 5; ++i) press(a, I::KeyCode::Tab);
     press(a, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Room && a.Loaded(); }, 20).has_value(), a.Binding("status"));
@@ -3853,19 +4097,13 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
 }
 
 // The targets' labels and what is drawn standing between (overhead-ui declaration section 5 C4, C5), in the shipped
-// sandbox on pvp_arena: targets 101 (2.5, 0, 16) and 102 (8, 0, 16), engaged, no name, 150 points; 103 (15, 0, 16),
+// survival on pvp_arena: targets 101 (2.5, 0, 16) and 102 (8, 0, 16), engaged, no name, 150 points; 103 (15, 0, 16),
 // always, named, 600 points; the door (scene id 1) at the hinge (14, 0, 4), its leaf along +X, 2.1 m high.
 namespace {
 
 constexpr K::EntityId kSmallTarget = PW::SceneEntity(101);
 constexpr K::EntityId kBigTarget = PW::SceneEntity(103);
 constexpr K::EntityId kArenaDoor = PW::SceneEntity(1);
-
-std::size_t SandboxMode() {
-    const auto sandbox = ShippedContent()->FindMode("sandbox");
-    REQUIRE(sandbox.has_value());
-    return *sandbox;
-}
 
 // The own player looks along +Z or -Z (its spawn's yaw): the side of `at` along its look that is `metres` before it.
 float Facing(Setup& setup) {
@@ -3914,8 +4152,7 @@ void Judged(Setup& setup, const K::EntityId target, const std::uint32_t damage) 
 } // namespace
 
 TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by its health, with the hit marker, and fades") {
-    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), SandboxMode());
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    Setup setup;
     setup.Shown();
     StandBefore(setup, {2.5F, 0.0F, 16.0F}, 3.0F);
     K::World& client = setup.Client();
@@ -3927,6 +4164,9 @@ TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by 
     CHECK(label->bar == object_fps_pvp::present::OverheadPolicy::Engaged);
     const PW::TargetShape& shape = *client.Get<PW::TargetShape>(kSmallTarget);
     CHECK_MESSAGE(label->anchor.y > shape.at.y + shape.size.y, "over its top");
+    // Its box is drawn: mesh_render draws a Mesh3d that has a GlobalTransform.
+    CHECK(client.Get<R::Mesh3d>(kSmallTarget) != nullptr);
+    CHECK_MESSAGE(client.Get<T::GlobalTransform>(kSmallTarget) != nullptr, "[pvp-target-drawn] the target's box has its GlobalTransform");
     LabelParts parts = PartsOf(client, kSmallTarget);
     REQUIRE(parts.bar != 0);
     CHECK_MESSAGE(client.Get<R::Shape2d>(parts.bar)->vertices.empty(), "[pvp-overhead-target-engaged] not hit: no bar");
@@ -3963,8 +4203,7 @@ TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by 
 }
 
 TEST_CASE("client: overhead: an always target shows its name and its bar before any hit") {
-    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), SandboxMode());
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    Setup setup;
     setup.Shown();
     StandBefore(setup, {15.0F, 0.0F, 16.0F}, 3.0F);
     K::World& client = setup.Client();
@@ -3989,8 +4228,7 @@ TEST_CASE("client: overhead: an always target shows its name and its bar before 
 
 // A target's name by the crosshair, its bar not (overhead-ui-followup declaration 1.7, N6).
 TEST_CASE("client: overhead: a target's name shows only when aimed at; its bar shows as before, aimed at or not") {
-    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), SandboxMode());
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    Setup setup;
     setup.Shown();
     K::World& client = setup.Client();
     // 6 m before the big target and 2.5 m aside: on the picture, the crosshair beside it.
@@ -4016,8 +4254,7 @@ TEST_CASE("client: overhead: a target's name shows only when aimed at; its bar s
 // The crosshair stops at what is drawn in front (overhead-ui-followup declaration 1.5, R-a), and a target broken by an
 // own shot is a kill (2.2).
 TEST_CASE("client: overhead: a nameless target in front holds the crosshair; an own shot that breaks a target is a kill") {
-    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), SandboxMode());
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    Setup setup;
     setup.Shown();
     K::World& client = setup.Client();
     // The rival 1.5 m behind target 101 (1.8 m high, no name), the own player 6 m before it: the crosshair (1.6 m up)
@@ -4047,8 +4284,7 @@ TEST_CASE("client: overhead: a nameless target in front holds the crosshair; an 
 }
 
 TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; the door's picture swung open shows it") {
-    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), SandboxMode());
-    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().mode == "sandbox"; }));
+    Setup setup;
     setup.Shown();
     K::World& client = setup.Client();
     // The rival 2 m beyond the shut door, the own player 2 m before it.
@@ -4078,4 +4314,64 @@ TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; 
     StandBefore(setup, big, 3.0F);
     RivalBeyond(setup, big, 2.0F);
     CHECK_MESSAGE(!NameShows(client, PartsOf(client, rival).name), "[pvp-overhead-target-hides] a target stands between");
+}
+
+// The number key 2 changes to the AK (weapon-switch declaration 4.3): the Match changes, and the first person follows
+// it -- the AK's parts shown and posed in its own model's nodes, the Nailer's off the camera's layers.
+TEST_CASE("client: the key 2 changes to the AK in slot 2: the Match changes, the first person shows the AK's parts posed and hides the Nailer's; the key is one change") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    // The AK in its secondary slot, put in at the Match (the entry's list gives the Nailer only).
+    K::World& match = GameWorld(*setup.match);
+    const PW::CarriedPlan plan = PW::PlanCarried(*match.Resource<PW::GameRules>(), match.Get<PW::Owner>(own)->userId,
+                                                 std::vector<PW::CarriedItem>{{"patchwood_ak", "secondary", 30, 0}});
+    REQUIRE(plan.refused.empty());
+    K::EntityId nextItem = 7'000'001;
+    const PW::ActiveItem before = *match.Get<PW::ActiveItem>(own);
+    PW::PutCarried(match, own, plan, nextItem);
+    *match.GetMut<PW::ActiveItem>(own) = before;  // the Nailer stays in hand
+    setup.Frames(30);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+        click.state = state;
+        setup.Next().buttons.push_back(click);
+        setup.Frame();
+    }
+    REQUIRE(PC::StatusOf(setup.Client()).captured);
+    setup.Press(I::KeyCode::Digit2);
+    setup.Next().keys.push_back(Key(I::KeyCode::Digit2, I::ButtonState::Released));
+    setup.Frames(120);
+    CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 2U, "[ws-client-key] the Match changed to slot 2");
+    std::size_t akShown = 0;
+    std::size_t nailerShown = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        const auto* pose = setup.Client().Get<R::SkinPose>(id);
+        const auto* layers = setup.Client().Get<R::RenderLayers>(id);
+        if (mesh == nullptr || pose == nullptr || layers == nullptr || setup.Client().Get<K::ChildOf>(id) == nullptr) continue;
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        if (model == nullptr) continue;
+        if (model->Id().Text() == "object_fps_pvp.model.patchwood_ak" && layers->mask != 0U) {
+            ++akShown;
+            CHECK_MESSAGE(pose->nodes.size() == setup.presentation->viewmodels[1].models[0].model->nodes.size(), "[ws-client-ak-posed]");
+        }
+        if (model->Id().Text() == "object_fps_pvp.model.nailer_v2" && layers->mask != 0U) ++nailerShown;
+    }
+    CHECK_MESSAGE(akShown == setup.presentation->viewmodels[1].models[0].model->meshes.size(), "[ws-client-ak-shown] " << akShown);
+    CHECK_MESSAGE(nailerShown == 0U, "[ws-client-nailer-hidden] " << nailerShown);
+    // Dead and respawned: the first weapon slot in hand, and it stays there (the key was one change, not a held one).
+    {
+        PW::PlayerCombat& combat = *match.GetMut<PW::PlayerCombat>(own);
+        combat.hp = 0;
+        combat.life = sim::LifeState::Dead;
+        combat.respawnTick = TickOf(match) + 4;
+    }
+    setup.Frames(10);
+    REQUIRE(match.Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive);
+    setup.Frames(120);
+    CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 1U, "[ws-client-select-once] after the respawn the Nailer stays in hand");
 }

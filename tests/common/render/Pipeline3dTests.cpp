@@ -338,6 +338,27 @@ TEST_CASE("pipeline3d: a model mesh is retained once; a new life lets the old go
     CHECK_MESSAGE(!cache.Use(R::ModelMeshKey{"m.empty", 1, 0}, empty, nullptr, meshes, count).has_value(), "[p3-mesh-empty] nothing to draw");
 }
 
+TEST_CASE("pipeline3d: a reloaded model (same life, a new revision) lets the old value's mesh go") {
+    // render-pipeline declaration 20.3 point 6 (RD-9).
+    Md::Mesh mesh;
+    mesh.positions = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+    mesh.indices = {0, 1, 2};
+    R::RenderMeshes meshes;
+    R::RenderModelMeshes cache;
+    std::uint32_t count = 0;
+    R::ModelMeshKey key;
+    key.asset = "m.body";
+    key.life = 1;
+    key.revision = 1;
+    const std::optional<R::MeshId> first = cache.Use(key, mesh, nullptr, meshes, count);
+    REQUIRE(first.has_value());
+    key.revision = 2;
+    const std::optional<R::MeshId> second = cache.Use(key, mesh, nullptr, meshes, count);
+    REQUIRE(second.has_value());
+    CHECK_MESSAGE((*second != *first && !meshes.Live(*first) && meshes.LiveCount() == 1),
+                  "[p3-mesh-new-revision] a new mesh for the new value; the old one goes");
+}
+
 TEST_CASE("pipeline3d: the bytes of new meshes in a frame are a soft limit; the next frame makes the rest") {
     Md::Mesh mesh;
     mesh.positions = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
@@ -357,7 +378,7 @@ TEST_CASE("pipeline3d: the bytes of new meshes in a frame are a soft limit; the 
     // No limit: every mesh in one frame.
     R::RenderModelMeshes open;
     for (int i = 0; i < 4; ++i) {
-        CHECK_MESSAGE(open.Use(R::ModelMeshKey{"m.c", 1, nullptr, static_cast<std::uint32_t>(i)}, mesh, nullptr, meshes, count).has_value(), "[p3-bytes-none]");
+        CHECK_MESSAGE(open.Use(R::ModelMeshKey{.asset = "m.c", .life = 1, .mesh = static_cast<std::uint32_t>(i)}, mesh, nullptr, meshes, count).has_value(), "[p3-bytes-none]");
     }
 }
 

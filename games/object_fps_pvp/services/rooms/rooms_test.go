@@ -44,7 +44,7 @@ func TestAStartRetriesAnUnansweredAllocationWithTheSameKey(t *testing.T) {
 		_ = json.Unmarshal(recorder.Body.Bytes(), &out)
 		return out
 	}
-	room := send(http.MethodPost, "/internal/v1/rooms", `{"mode":"core_pvp","map":"pvp_training_v1"}`)
+	room := send(http.MethodPost, "/internal/v1/rooms", `{"team_rules":"survival","map":"pvp_training_v1"}`)
 	path := "/internal/v1/rooms/" + jsonID(room)
 	send(http.MethodPost, path+"/ready", `{"ready":true}`)
 	started := send(http.MethodPost, path+"/start", "")
@@ -68,7 +68,7 @@ func TestANameHeaderThatIsNotBase64urlIsTheInternalProtocolsFault(t *testing.T) 
 	}
 	handler := service.Handler()
 	send := func(method, path, name string) (int, map[string]any) {
-		request := httptest.NewRequest(method, path, strings.NewReader(`{"mode":"core_pvp","map":"pvp_training_v1"}`))
+		request := httptest.NewRequest(method, path, strings.NewReader(`{"team_rules":"survival","map":"pvp_training_v1"}`))
 		request.Header.Set(api.HeaderUser, "1")
 		request.Header.Set(api.HeaderName, name)
 		recorder := httptest.NewRecorder()
