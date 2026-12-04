@@ -39,7 +39,8 @@ enum class CameraPhase : std::uint8_t {
     Opaque,
     // What is blended over the scene (Bevy's main_transparent_pass_3d and Transparent2d): sprite_render's Pass2D.
     Transparent,
-    // Full-screen passes over the camera's picture (Bevy's EarlyPostProcess and PostProcess: tonemapping, bloom).
+    // Full-screen passes over the camera's picture, before its output pass (Bevy's EarlyPostProcess and PostProcess:
+    // bloom; the tonemapping and FXAA are the output pass, ComposePasses).
     PostProcess,
     // Over everything of the camera, after post-processing (Bevy's ui_pass): ui_render's Pass2D.
     Overlay,
@@ -86,23 +87,36 @@ inline void HashValue(Kernel::Hasher&, const CameraPasses&) {}
 // Pass2D whose one draw is an opaque rectangle over it); a camera without one clears nothing. Then the camera's phases
 // in CameraPhase's order, each phase's passes in their order. Empties every list.
 //
-// A camera with Hdr (ExtractedCamera::hdr, render-pipeline declaration section 16, revision 16.8) clears its target as
-// one without does, its picture being its own: its picture is cleared whole each frame (to its colour, or transparent
-// black: it draws over what the cameras before it drew, which its picture does not hold); its phases up to PostProcess
-// draw on the picture (PhaseTarget); then its tonemapping pass (TonemappingPass) puts the picture on its target over
-// its viewport, replacing what is there when it is the first camera on the target and blending over it (alpha) when
-// it is not (Bevy's upscaling, bevy_core_pipeline/src/upscaling/mod.rs:70-78); then its Overlay, bytes on its target
-// (RP-4). So a Hdr camera keeps what earlier cameras drew where it draws nothing, as one without Hdr does.
-// shaders: the render World's (RenderShaders.hpp), which names the tonemapping pass's shader.
+// A camera with a picture (ExtractedCamera::picture: Hdr, Msaa or Fxaa; render-pipeline declaration section 16, revision
+// 16.8, and D declaration 2.3 point 2) clears its target as one without does, its picture being its own: its picture is
+// cleared whole each frame (its multisampled picture when it has Msaa; to its colour, or transparent black: it draws over
+// what the cameras before it drew, which its picture does not hold); its phases up to PostProcess draw on its pictures
+// (PhaseTarget), a PassResolve after its Transparent phase averaging the multisampled one into the other; then its
+// output pass puts the picture on its target over its viewport (its tonemapping with Hdr, then its FXAA pass with Fxaa;
+// the copy pass with neither), replacing what is there when it is the first camera on the target and blending over it
+// (alpha) when it is not (Bevy's upscaling, bevy_core_pipeline/src/upscaling/mod.rs:70-78); then its Overlay, bytes on
+// its target (RP-4). So such a camera keeps what earlier cameras drew where it draws nothing, as one without does.
+// shaders: the render World's (RenderShaders.hpp), which names the output passes' shaders.
 void ComposePasses(const ExtractedCameras& cameras, CameraPasses& passes, RenderShaders& shaders, RenderCommands& out);
 
-// Where a camera's passes of a phase draw: a Hdr camera's phases up to PostProcess on its picture, the rest (and every
-// phase of a camera without Hdr) on its target. The pipelines take their pass targets from here.
+// Where a camera's passes of a phase draw: a camera with a picture draws its phases up to Transparent on its
+// multisampled picture when it has one, else on its picture, and its PostProcess on its picture; the rest (and every
+// phase of a camera without a picture) on its target. The pipelines take their pass targets from here.
 [[nodiscard]] std::optional<TextureId> PhaseTarget(const ExtractedCamera& camera, CameraPhase phase) noexcept;
 
 // A Hdr camera's tonemapping pass: the built-in full-screen shader (ShaderAbi.hpp, kTonemappingFragmentSource; its id
 // from shaders) over viewport of output, sampling picture, the method in its parameters, put on output by blend.
 [[nodiscard]] PassFullscreen TonemappingPass(RenderShaders& shaders, TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,
                                              Tonemapping::Method method, BlendMode blend);
+
+// A camera's FXAA pass: the built-in shader (kFxaaFragmentSource) over viewport of output, sampling picture (bytes),
+// fxaa's thresholds in its parameters, put on output by blend.
+[[nodiscard]] PassFullscreen FxaaPass(RenderShaders& shaders, TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,
+                                      const Fxaa& fxaa, BlendMode blend);
+
+// A camera's copy pass: the built-in shader (kCopyFragmentSource) over viewport of output, sampling picture (bytes), put
+// on output by blend.
+[[nodiscard]] PassFullscreen CopyPass(RenderShaders& shaders, TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,
+                                      BlendMode blend);
 
 } // namespace GYO::Engine::Render

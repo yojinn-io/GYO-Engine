@@ -147,6 +147,19 @@ TEST_CASE("sdl_gpu shaders: the tonemapping pass's and the linear target's 2D an
     }
 }
 
+TEST_CASE("sdl_gpu shaders: the copy and FXAA passes' built-in shaders use what render's ABI says") {
+    const G::EmbeddedShader* copy = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kCopyFragmentSource)));
+    const G::EmbeddedShader* fxaa = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kFxaaFragmentSource)));
+    REQUIRE_MESSAGE((copy != nullptr && fxaa != nullptr), "[sg-aa-embedded] they are embedded");
+    CHECK_MESSAGE((copy->stage == G::ShaderStage::Fragment && fxaa->stage == G::ShaderStage::Fragment), "[sg-aa-stages] fragment stages");
+    CHECK_MESSAGE((copy->resources.samplers == Abi::kCopyInputs && copy->resources.uniformBuffers == 0), "[sg-aa-copy] one input (the picture), no parameters");
+    CHECK_MESSAGE((fxaa->resources.samplers == Abi::kFxaaInputs && fxaa->resources.uniformBuffers == 1), "[sg-aa-fxaa] one input (the picture) and its parameters");
+    for (const G::EmbeddedShader* shader : {copy, fxaa}) {
+        CHECK_MESSAGE((shader->resources.storageTextures == 0 && shader->resources.storageBuffers == 0), "[sg-aa-no-storage]");
+        CHECK_MESSAGE(!shader->compiled.empty(), "[sg-aa-compiled] at least one format is embedded");
+    }
+}
+
 TEST_CASE("sdl_gpu present: render's PresentMode falls back along Bevy's chain to what the window supports") {
     using PM = GYO::Engine::Render::PresentMode;
     using SM = G::SwapchainPresentMode;

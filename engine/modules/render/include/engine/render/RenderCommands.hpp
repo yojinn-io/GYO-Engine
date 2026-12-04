@@ -377,7 +377,19 @@ struct PassDepth final : MeshGeometry {
     std::vector<MeshDraw> draws;
 };
 
-using RenderPass = std::variant<Pass2D, Pass3D, PassFullscreen, PassDepth>;
+// A resolve (render-pipeline D declaration 2.3 point 3; Godot's RenderingDevice::texture_resolve_multisample,
+// servers/rendering/rendering_device.h:489): each pixel of target becomes the average of source's samples at it, the
+// whole target replaced. source is multisampled (RenderTargetDesc::samples above 1), target is not; both of one format
+// and one size: otherwise a Programmer Error (FirstMismatchedResolve). It draws on target and reads source (WritesOf,
+// ReadsOf: RP-3 holds for source as for what a pass samples). Bevy resolves at the store of each pass on its
+// multisampled main texture (bevy_render/src/view/mod.rs, get_color_attachment); here the resolve is a pass of its own,
+// so the data says which picture is written where (RP-3; RC-D2-1).
+struct PassResolve final {
+    TextureId source;
+    TextureId target;
+};
+
+using RenderPass = std::variant<Pass2D, Pass3D, PassFullscreen, PassDepth, PassResolve>;
 
 // What a pass draws on. Its colour target when it draws colour (every pass but a depth-only one): colourTarget,
 // nullopt being the main target. Its depth target when it names one (Pass3D::depth, a depth-only pass's target).
@@ -397,12 +409,14 @@ struct PassWrites final {
 // depth target.
 [[nodiscard]] std::optional<TextureId> TargetOf(const RenderPass& pass) noexcept;
 
-// The name of a pass's kind: its type's ("Pass2D", "Pass3D", "PassFullscreen", "PassDepth"), for a backend's debug
+// The name of a pass's kind: its type's ("Pass2D", "Pass3D", "PassFullscreen", "PassDepth", "PassResolve"), for a backend's debug
 // labels and reports (render-pipeline declaration 15).
 [[nodiscard]] const char* PassKindName(const RenderPass& pass) noexcept;
 
 // What a pass samples, in the order it names them: its draws' textures (a 3D draw's: every texture of its material;
-// the white texture left out; then a 3D pass's view textures, its lighting's shadows) or a full-screen pass's inputs. What it draws on (WritesOf) is not sampled: a backend skips a draw that names it.
+// the white texture left out; then a 3D pass's view textures, its lighting's shadows) or a full-screen pass's inputs;
+// a resolve's source (read, not sampled). What it draws on (WritesOf) is not sampled: a backend skips a draw that names
+// it.
 [[nodiscard]] std::vector<TextureId> ReadsOf(const RenderPass& pass);
 
 // This frame's passes, drawn in their order (render_world's Resource; empty at the start of each frame).
@@ -436,6 +450,20 @@ struct UnwrittenRead final {
 // The backend asserts it before it draws (a Programmer Error); on the GPU, where the main target is the window's picture
 // and may differ from the data side's size for a frame, the backend skips such a pass's draws and counts them.
 [[nodiscard]] std::optional<std::size_t> FirstDepthOfAnotherSize(const RenderCommands& commands, const RenderTextures& textures);
+
+// The first pass that samples a multisampled render target (RenderTargetDesc::samples above 1; a resolve reads its
+// source, it does not sample it); nullopt when none does. Such a target is drawn on and resolved only. The backend
+// asserts it before it draws (a Programmer Error).
+[[nodiscard]] std::optional<std::size_t> FirstMultisampledRead(const RenderCommands& commands, const RenderTextures& textures);
+
+// The first PassResolve whose source is not multisampled or whose target is, or whose two are of other formats or, as
+// the data side decides them (RenderTextures::SizeOf), of other sizes; nullopt when every one fits. Asserted by the
+// backend.
+[[nodiscard]] std::optional<std::size_t> FirstMismatchedResolve(const RenderCommands& commands, const RenderTextures& textures);
+
+// The first Pass3D whose depth target's samples are not its colour target's (the main target's: 1); nullopt when every
+// one matches. Asserted by the backend.
+[[nodiscard]] std::optional<std::size_t> FirstDepthOfOtherSamples(const RenderCommands& commands, const RenderTextures& textures);
 
 // Clip space of a view: clip = position * scale + offset (x right and y up, -1 to 1 over the target).
 struct ViewTransform final {

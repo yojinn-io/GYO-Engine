@@ -603,3 +603,94 @@ TEST_CASE("render: the shader ABI's vertex layout is Vertex2D's") {
     CHECK_MESSAGE((u.lanes[0] == 1.0F && u.lanes[1] == 2.0F && u.lanes[2] == 3.0F && u.lanes[3] == 4.0F),
                   "[rd-abi-uniform] scale in xy, offset in zw");
 }
+
+// ---- MSAA and FXAA as data (render-pipeline D declaration 2.4, D2-1). Tags "[aa-...]" are antialias_mutations.json's.
+
+TEST_CASE("render: Msaa's values are its sample counts, its default 4; Fxaa's thresholds High; a target has 1 sample unless asked") {
+    CHECK_MESSAGE((static_cast<int>(R::Msaa::Samples::Off) == 1 && static_cast<int>(R::Msaa::Samples::Sample2) == 2 &&
+                   static_cast<int>(R::Msaa::Samples::Sample4) == 4 && static_cast<int>(R::Msaa::Samples::Sample8) == 8),
+                  "[aa-msaa-values] each value is its sample count");
+    CHECK_MESSAGE(R::Msaa{}.samples == R::Msaa::Samples::Sample4, "[aa-msaa-default] a Msaa put on a camera without a value is 4 samples (Bevy's)");
+    CHECK_MESSAGE((R::Fxaa{}.edgeThreshold == R::Fxaa::Sensitivity::High && R::Fxaa{}.edgeThresholdMin == R::Fxaa::Sensitivity::High),
+                  "[aa-fxaa-default] both thresholds High (Bevy's)");
+    CHECK_MESSAGE(R::RenderTargetDesc{}.samples == 1, "[aa-target-samples-default] a render target has one sample unless asked");
+}
+
+TEST_CASE("render: FXAA's parameters are fxaa.wesl's thresholds, each from its own sensitivity") {
+    const R::ShaderAbi::FxaaParameters p = R::ShaderAbi::ToFxaaParameters(static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Low),
+                                                                          static_cast<std::uint8_t>(R::Fxaa::Sensitivity::Extreme));
+    CHECK_MESSAGE((p.lanes[0] == 0.250F && p.lanes[1] == 0.0078F && p.lanes[2] == 0.0F && p.lanes[3] == 0.0F),
+                  "[aa-fxaa-parameters] lane 0 the edge threshold of the first, lane 1 the minimum of the second");
+    CHECK_MESSAGE((R::ShaderAbi::FxaaEdgeThreshold(3) == 0.125F && R::ShaderAbi::FxaaEdgeThresholdMin(3) == 0.0312F &&
+                   R::ShaderAbi::FxaaEdgeThreshold(5) == 0.031F && R::ShaderAbi::FxaaEdgeThresholdMin(1) == 0.0833F),
+                  "[aa-fxaa-thresholds] the five levels' values");
+}
+
+TEST_CASE("render: a resolve draws on its target and samples its source; RP-3 counts its source a read") {
+    const R::PassResolve resolve{R::TextureId{4}, R::TextureId{5}};
+    CHECK_MESSAGE(R::TargetOf(R::RenderPass{resolve}) == R::TextureId{5}, "[aa-resolve-target] it draws on its target");
+    CHECK_MESSAGE(std::string(R::PassKindName(R::RenderPass{resolve})) == "PassResolve", "[aa-resolve-kind] its kind's name is its type's");
+    CHECK_MESSAGE((R::ReadsOf(R::RenderPass{resolve}) == std::vector<R::TextureId>{R::TextureId{4}}), "[aa-resolve-reads] it samples its source");
+    const R::PassWrites writes = R::WritesOf(R::RenderPass{resolve});
+    CHECK_MESSAGE((writes.WritesColour(R::TextureId{5}) && !writes.Writes(R::TextureId{4})), "[aa-resolve-writes] colour on its target, nothing on its source");
+    R::RenderTextures textures;
+    const R::TextureId many = textures.CreateTarget(R::RenderTargetDesc{.size = R::TargetSize{8, 8}, .samples = 4});
+    const R::TextureId one = textures.CreateTarget(R::RenderTargetDesc{R::TargetSize{8, 8}});
+    R::RenderCommands unwritten;
+    unwritten.passes = {R::RenderPass{R::PassResolve{many, one}}};
+    CHECK_MESSAGE((R::FirstUnwrittenRead(unwritten, textures) == R::UnwrittenRead{0, many}), "[aa-resolve-unwritten] resolving what no pass drew on is RP-3's");
+    R::Pass2D drawn;
+    drawn.target = many;
+    drawn.clear = R::Color8{1, 2, 3, 255};
+    R::RenderCommands written;
+    written.passes = {R::RenderPass{drawn}, R::RenderPass{R::PassResolve{many, one}}};
+    CHECK_MESSAGE(!R::FirstUnwrittenRead(written, textures).has_value(), "[aa-resolve-written] resolving what a pass drew on this frame");
+}
+
+TEST_CASE("render: a multisampled target is only drawn on and resolved; a resolve and a 3D pass's depth match their samples") {
+    R::RenderTextures textures;
+    const auto target = [&](const std::uint32_t size, const std::uint32_t samples, const R::RenderTargetFormat format = R::RenderTargetFormat::Rgba8Unorm) {
+        return textures.CreateTarget(R::RenderTargetDesc{.size = R::TargetSize{size, size}, .format = format, .samples = samples});
+    };
+    const R::TextureId many = target(8, 4);
+    const R::TextureId one = target(8, 1);
+    const R::TextureId another = target(8, 1);
+    const R::TextureId small = target(4, 1);
+    const R::TextureId wide = target(8, 1, R::RenderTargetFormat::Rgba16Float);
+    const R::TextureId manyDepth = target(8, 4, R::RenderTargetFormat::Depth);
+    const R::TextureId oneDepth = target(8, 1, R::RenderTargetFormat::Depth);
+    const auto commands = [](std::vector<R::RenderPass> passes) {
+        R::RenderCommands c;
+        c.passes = std::move(passes);
+        return c;
+    };
+    R::PassFullscreen sampling;
+    sampling.inputs = {many};
+    CHECK_MESSAGE(R::FirstMultisampledRead(commands({R::RenderPass{sampling}}), textures) == std::optional<std::size_t>{0},
+                  "[aa-multisampled-read] a pass sampling a multisampled target is found");
+    sampling.inputs = {one};
+    CHECK_MESSAGE(!R::FirstMultisampledRead(commands({R::RenderPass{sampling}, R::RenderPass{R::PassResolve{many, one}}}), textures).has_value(),
+                  "[aa-multisampled-resolve-not-read] a resolve's source and single-sampled inputs are not");
+    CHECK_MESSAGE(!R::FirstMismatchedResolve(commands({R::RenderPass{R::PassResolve{many, one}}}), textures).has_value(),
+                  "[aa-resolve-fits] multisampled to single, one format, one size");
+    CHECK_MESSAGE(R::FirstMismatchedResolve(commands({R::RenderPass{R::PassResolve{one, another}}}), textures) == std::optional<std::size_t>{0},
+                  "[aa-resolve-source-single] from a target not multisampled (one format, one size)");
+    CHECK_MESSAGE(R::FirstMismatchedResolve(commands({R::RenderPass{R::PassResolve{many, many}}}), textures) == std::optional<std::size_t>{0},
+                  "[aa-resolve-target-multisampled] into a multisampled target");
+    CHECK_MESSAGE(R::FirstMismatchedResolve(commands({R::RenderPass{R::PassResolve{many, wide}}}), textures) == std::optional<std::size_t>{0},
+                  "[aa-resolve-format] between two formats");
+    CHECK_MESSAGE(R::FirstMismatchedResolve(commands({R::RenderPass{R::PassResolve{many, small}}}), textures) == std::optional<std::size_t>{0},
+                  "[aa-resolve-size] between two sizes");
+    R::Pass3D scene;
+    scene.target = many;
+    scene.depth = manyDepth;
+    R::Pass3D other = scene;
+    other.depth = oneDepth;
+    R::Pass3D plain;
+    plain.target = one;
+    plain.depth = oneDepth;
+    CHECK_MESSAGE(!R::FirstDepthOfOtherSamples(commands({R::RenderPass{scene}, R::RenderPass{plain}}), textures).has_value(),
+                  "[aa-depth-samples-same] a depth of its colour target's samples");
+    CHECK_MESSAGE(R::FirstDepthOfOtherSamples(commands({R::RenderPass{plain}, R::RenderPass{other}}), textures) == std::optional<std::size_t>{1},
+                  "[aa-depth-samples] a depth of other samples is found");
+}

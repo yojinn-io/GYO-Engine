@@ -118,6 +118,8 @@ public:
     [[nodiscard]] std::uint64_t RefusedMeshAsks() const;
     [[nodiscard]] std::uint64_t SkippedDraws() const;
     [[nodiscard]] std::uint64_t UnmappedPasses() const;
+    // Render targets made with fewer samples than their description asks (the device takes fewer for the format).
+    [[nodiscard]] std::uint64_t FewerSamples() const;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const;
     // The swapchain's present mode now (Vsync until render's Presentation asks for another).

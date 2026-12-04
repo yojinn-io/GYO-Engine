@@ -167,6 +167,41 @@ struct Exposure final {
     [[nodiscard]] float Scale() const noexcept;
 };
 
+// On a Camera3d: how many samples each pixel of its scene takes (Bevy's Msaa, bevy_render/src/view/mod.rs:241-262;
+// the values are the counts). The camera then draws its phases up to Transparent on a multisampled picture of its own
+// and resolves it into its picture before PostProcess (render-pipeline D declaration 2.3). No component: Off (as
+// Godot's msaa_3d, servers/rendering/rendering_server.cpp:3767; Bevy's cameras carry Sample4 unless told otherwise).
+// Not looked at on a camera that is not a Camera3d: the 2D passes blend bytes (RP-4).
+struct Msaa final {
+    enum class Samples : std::uint8_t {
+        Off = 1,
+        Sample2 = 2,
+        Sample4 = 4,
+        Sample8 = 8,
+    };
+    // Bevy's default.
+    Samples samples = Samples::Sample4;
+};
+
+// On a Camera3d: fast approximate anti-aliasing over its picture after PostProcess (Bevy's Fxaa,
+// bevy_anti_alias/src/fxaa/mod.rs:58-82; NVIDIA's FXAA 3.11 by Timothy Lottes), on its sRGB bytes: after a Hdr
+// camera's tonemapping. Present is on (Bevy's enabled is not kept). Not looked at on a camera that is not a Camera3d.
+struct Fxaa final {
+    // How much local contrast an edge needs (Bevy's Sensitivity, mod.rs:31-46).
+    enum class Sensitivity : std::uint8_t {
+        Low = 1,
+        Medium,
+        High,
+        Ultra,
+        Extreme,
+    };
+    // The contrast, relative to the brightest of the five pixels around one, below which it is not an edge (Bevy's
+    // edge_threshold).
+    Sensitivity edgeThreshold = Sensitivity::High;
+    // The contrast below which a dark pixel is not an edge whatever the relative one says (edge_threshold_min).
+    Sensitivity edgeThresholdMin = Sensitivity::High;
+};
+
 // The source World's default clear colour (Bevy's ClearColor; opaque black here, where Bevy's is a dark grey: the
 // letterbox bars of a fixed-resolution game are black).
 struct ClearColor final {

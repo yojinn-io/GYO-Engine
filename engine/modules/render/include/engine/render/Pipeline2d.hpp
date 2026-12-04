@@ -37,11 +37,20 @@ struct ExtractedCamera final {
     std::int32_t order = 0;
     // The pass target its CameraTarget maps to (nullopt: the main target).
     std::optional<TextureId> target;
-    // A 3D camera with Hdr: its picture (HdrTargets, RenderTargets.hpp), on which its phases up to PostProcess draw
-    // (PhaseTarget, Compose.hpp); its tonemapping pass then puts it on target. nullopt: no Hdr.
-    std::optional<TextureId> hdr;
-    // The depth its 3D passes test and write (Pass3D::depth): the one of its target when a Hdr camera draws there
-    // (HdrTargets); nullopt: the target's own.
+    // A 3D camera with Hdr, Msaa above Off or Fxaa: its picture (CameraPictures, RenderTargets.hpp), on which its
+    // phases up to PostProcess draw (PhaseTarget, Compose.hpp); its output pass then puts it on target (ComposePasses).
+    // nullopt: it draws on target.
+    std::optional<TextureId> picture;
+    // With Msaa: the multisampled picture its phases up to Transparent draw on, resolved into picture after them.
+    std::optional<TextureId> multisampled;
+    // With Hdr and Fxaa: the picture of bytes its tonemapping writes and its FXAA pass reads.
+    std::optional<TextureId> encoded;
+    // A 3D camera with Hdr: its picture is linear light, which its tonemapping pass encodes (else its picture is bytes).
+    bool hdr = false;
+    // A 3D camera with Fxaa: its output pass is the FXAA pass (after its tonemapping, when it has Hdr).
+    std::optional<Fxaa> fxaa;
+    // The depth its 3D passes test and write (Pass3D::depth): the one of its target and samples when a camera with a
+    // picture draws there with those samples (CameraPictures); nullopt: the target's own.
     std::optional<TextureId> depth;
     // The curve of its tonemapping pass, and of its lit materials on a target of bytes (its Tonemapping, or the default).
     Tonemapping::Method tonemapping = Tonemapping{}.method;

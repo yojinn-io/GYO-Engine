@@ -274,7 +274,8 @@ R::ExtractedCamera ComposedCamera(const std::int32_t order, const GYO::Engine::C
     camera.computed.valid = true;
     camera.computed.viewport = viewport;
     camera.clear = clear;
-    camera.hdr = hdr;
+    camera.picture = hdr;
+    camera.hdr = hdr.has_value();
     camera.is3d = is3d;
     camera.is2d = !is3d;
     camera.tonemapping = Method::None;

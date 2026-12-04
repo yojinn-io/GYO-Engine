@@ -1,0 +1,373 @@
+{
+  "version": 1,
+  "description": "Declared mutants of MSAA and FXAA (render-pipeline D declaration section 2, v8-arch-gyo2-render-d2; 判定 D2-1 to D2-6; render RD〔MSAA〕, RD〔相機的畫面〕, RD-14, RD-12, RP-3, RD-4, numbers given by the main session). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The ga- mutants need a GPU (label gpu, Lavapipe); the shader ones (fxaa.frag.hlsl, copy.frag.hlsl) rebuild the embedded shaders. Kept elsewhere, not repeated: a later camera's output pass replacing (cp-hdr-always-replaces, hdr_mutations.json: the same find and replace for every output pass), the picture read at its nearest texel (tm-sync-filter, hdr_mutations.json, rewritten with D2). Not added (with the reason): TAA run on a multisampled camera and SSAO likewise (neither exists yet: they come with D3 and C4, whose cases add them); the backend's count of fewer samples (whether a device takes 8 is the device's: Metal takes 8, Lavapipe 4 and counts 2, colour and depth; a case that cannot ask the device cannot tell a count left out, so sdl_gpu msaa's 8-sample case prints it and checks only that draws are skipped where samples were fewer); the shader's edge threshold and its minimum swapped (no pixel of the GPU case lies between the two thresholds; the thresholds' order is guarded on the data side by aa-fxaa-lanes-swapped and aa-fxaa-thresholds-swapped); a multisampled texture made with the sampler usage (SDL's validation asserts it, SDL_gpu.c:1265-1271); FXAA's luma taken as Bevy takes it (its square root) and the first step of the edge search taken back on the uv2 side (Bevy's uv2 - offset): both survived sdl_gpu fxaa (run 2026-12-04, Lavapipe), every pixel within two of the CPU reference, so they guard nothing the case can see (the two differences from Bevy are written in fxaa.frag.hlsl's header).",
+  "mutants": [
+    {
+      "id": "aa-msaa-default-sample4",
+      "what": "D2-3: a camera without Msaa taken as 4 samples (Q-D2-2 A: no component is Off)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-3",
+        "render RD〔MSAA〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "const std::uint32_t samples = m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1;",
+      "replace": "const std::uint32_t samples = m != nullptr ? static_cast<std::uint32_t>(m->samples) : 4;",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: Msaa and Fxaa give*",
+      "expect": "\\[aa\\-extract\\-fxaa\\]"
+    },
+    {
+      "id": "aa-msaa-2d-looked-at",
+      "what": "D2-3: Msaa and Fxaa on a 2D camera looked at (RP-4: 2D draws bytes as they are)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-3",
+        "render RD〔MSAA〕",
+        "render-pipeline-declaration RP-4"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "        if (!camera.is3d) continue;\n        camera.hdr = hdr.Contains(camera.entity);",
+      "replace": "        camera.hdr = camera.is3d && hdr.Contains(camera.entity);",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: Msaa and Fxaa give*",
+      "expect": "\\[aa\\-extract\\-2d\\-ignored\\]"
+    },
+    {
+      "id": "aa-plain-gets-picture",
+      "what": "D2-2: a 3D camera without Hdr, Msaa or Fxaa given a picture too (today's picture changed)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-2",
+        "render RD〔相機的畫面〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "if (camera.hdr || samples > 1 || camera.fxaa) {",
+      "replace": "if (true) {",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: Msaa and Fxaa give*",
+      "expect": "\\[aa\\-extract\\-off\\]"
+    },
+    {
+      "id": "aa-extract-fxaa-not-read",
+      "what": "D2-3: Fxaa not extracted",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-3",
+        "render RD〔相機的畫面〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "        if (const Render::Fxaa* f = fxaas.Get(camera.entity)) camera.fxaa = *f;\n",
+      "replace": "",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: Msaa and Fxaa give*",
+      "expect": "\\[aa\\-extract\\-fxaa\\]"
+    },
+    {
+      "id": "aa-extract-encoded-dropped",
+      "what": "D2-3: a camera with Hdr and Fxaa asks no picture of bytes for FXAA",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-3",
+        "render RD〔相機的畫面〕",
+        "render RD-14"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "camera.hdr, samples, camera.hdr && camera.fxaa.has_value()});",
+      "replace": "camera.hdr, samples, false});",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: Msaa and Fxaa give*",
+      "expect": "\\[aa\\-extract\\-hdr\\-fxaa\\]"
+    },
+    {
+      "id": "aa-sync-multisampled-not-made",
+      "what": "D2-2: a need of samples above 1 made no multisampled picture",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-2",
+        "render RD〔MSAA〕"
+      ],
+      "file": "engine/modules/render/src/RenderTargets.cpp",
+      "find": "            if (need.samples > 1) made.multisampled = make(need.output, format, need.samples);\n",
+      "replace": "",
+      "target": "gyo_render_tests",
+      "cases": "render: camera pictures*",
+      "expect": "\\[cp\\-multisampled\\]"
+    },
+    {
+      "id": "aa-sync-encoded-not-made",
+      "what": "D2-2: a need of a picture of bytes made none",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-2",
+        "render RD〔相機的畫面〕"
+      ],
+      "file": "engine/modules/render/src/RenderTargets.cpp",
+      "find": "            if (need.encoded) made.encoded = make(need.output, RenderTargetFormat::Rgba8Unorm, 1);\n",
+      "replace": "",
+      "target": "gyo_render_tests",
+      "cases": "render: camera pictures*",
+      "expect": "\\[cp\\-encoded\\]"
+    },
+    {
+      "id": "aa-depth-shared-across-samples",
+      "what": "D2-2: the depth shared by the cameras of a target whatever their samples",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-2",
+        "render RD〔MSAA〕"
+      ],
+      "file": "engine/modules/render/src/RenderTargets.cpp",
+      "find": "{ return d.output == need.output && d.samples == need.samples; };",
+      "replace": "{ return d.output == need.output; };",
+      "target": "gyo_render_tests",
+      "cases": "render: camera pictures*",
+      "expect": "\\[cp\\-depth\\-samples\\]"
+    },
+    {
+      "id": "aa-multisampled-sampled",
+      "what": "D2-1: sampling a multisampled target not found (not asserted)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-1",
+        "render RD〔MSAA〕"
+      ],
+      "file": "engine/modules/render/src/Render.cpp",
+      "find": "            if (SamplesOf(textures, read) > 1) return i;",
+      "replace": "            if (false) return i;",
+      "target": "gyo_render_tests",
+      "cases": "render: a multisampled target is only*",
+      "expect": "\\[aa\\-multisampled\\-read\\]"
+    },
+    {
+      "id": "aa-resolve-not-read",
+      "what": "D2-1: a resolve's source not a read (RP-3 does not hold for it)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-1",
+        "render RD-12",
+        "render-pipeline-declaration RP-3"
+      ],
+      "file": "engine/modules/render/src/Render.cpp",
+      "find": "[&](const PassResolve& p) { reads.push_back(p.source); },",
+      "replace": "[](const PassResolve&) {},",
+      "target": "gyo_render_tests",
+      "cases": "render: a resolve draws*",
+      "expect": "\\[aa\\-resolve\\-reads\\]"
+    },
+    {
+      "id": "aa-resolve-source-single-unchecked",
+      "what": "D2-1: a resolve from a target of one sample not found",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-1",
+        "render RD〔MSAA〕"
+      ],
+      "file": "engine/modules/render/src/Render.cpp",
+      "find": "source == nullptr || target == nullptr || source->samples == 1 || ",
+      "replace": "source == nullptr || target == nullptr || ",
+      "target": "gyo_render_tests",
+      "cases": "render: a multisampled target is only*",
+      "expect": "\\[aa\\-resolve\\-source\\-single\\]"
+    },
+    {
+      "id": "aa-resolve-target-multisampled-unchecked",
+      "what": "D2-1: a resolve into a multisampled target not found",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-1",
+        "render RD〔MSAA〕"
+      ],
+      "file": "engine/modules/render/src/Render.cpp",
+      "find": " || target->samples != 1 || ",
+      "replace": " || ",
+      "target": "gyo_render_tests",
+      "cases": "render: a multisampled target is only*",
+      "expect": "\\[aa\\-resolve\\-target\\-multisampled\\]"
+    },
+    {
+      "id": "aa-resolve-format-unchecked",
+      "what": "D2-1: a resolve between two formats not found",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-1",
+        "render RD〔MSAA〕"
+      ],
+      "file": "engine/modules/render/src/Render.cpp",
+      "find": " || source->format != target->format) return i;",
+      "replace": ") return i;",
+      "target": "gyo_render_tests",
+      "cases": "render: a multisampled target is only*",
+      "expect": "\\[aa\\-resolve\\-format\\]"
+    },
+    {
+      "id": "aa-resolve-size-unchecked",
+      "what": "D2-1: a resolve between two sizes not found",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-1",
+        "render RD〔MSAA〕"
+      ],
+      "file": "engine/modules/render/src/Render.cpp",
+      "find": "        if (from && to && from != to) return i;\n",
+      "replace": "",
+      "target": "gyo_render_tests",
+      "cases": "render: a multisampled target is only*",
+      "expect": "\\[aa\\-resolve\\-size\\]"
+    },
+    {
+      "id": "aa-depth-samples-unchecked",
+      "what": "D2-1: a 3D pass's depth of other samples than its target not found",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-1",
+        "render RD〔MSAA〕"
+      ],
+      "file": "engine/modules/render/src/Render.cpp",
+      "find": "        if (SamplesOf(textures, pass->depth) != SamplesOf(textures, pass->target)) return i;\n",
+      "replace": "",
+      "target": "gyo_render_tests",
+      "cases": "render: a multisampled target is only*",
+      "expect": "\\[aa\\-depth\\-samples\\]"
+    },
+    {
+      "id": "aa-phase-postprocess-multisampled",
+      "what": "D2-2: PostProcess drawn on the multisampled picture (before the resolve, not sampled)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-2",
+        "render RD〔相機的畫面〕"
+      ],
+      "file": "engine/modules/render/src/Compose.cpp",
+      "find": "if (camera.multisampled && phase <= CameraPhase::Transparent) return camera.multisampled;",
+      "replace": "if (camera.multisampled && phase <= CameraPhase::PostProcess) return camera.multisampled;",
+      "target": "gyo_render_tests",
+      "cases": "pipeline3d: a multisampled camera draws*",
+      "expect": "\\[aa\\-phase\\-resolved\\]"
+    },
+    {
+      "id": "aa-msaa-clears-resolved",
+      "what": "D2-2: a multisampled camera clears its resolved picture, not its multisampled one",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-2",
+        "render RD〔相機的畫面〕"
+      ],
+      "file": "engine/modules/render/src/Compose.cpp",
+      "find": "ClearOnly(camera.multisampled ? camera.multisampled : camera.picture,",
+      "replace": "ClearOnly(camera.picture,",
+      "target": "gyo_render_tests",
+      "cases": "compose: a multisampled camera clears*",
+      "expect": "\\[aa\\-msaa\\-clear\\-multisampled\\]"
+    },
+    {
+      "id": "aa-resolve-after-post",
+      "what": "D2-2: the resolve after PostProcess",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-2",
+        "render RD〔MSAA〕"
+      ],
+      "file": "engine/modules/render/src/Compose.cpp",
+      "find": "        if (camera.multisampled) out.passes.push_back(PassResolve{*camera.multisampled, *camera.picture});\n        Append(phases.After(CameraPhase::Transparent).first(1), out);",
+      "replace": "        Append(phases.After(CameraPhase::Transparent).first(1), out);\n        if (camera.multisampled) out.passes.push_back(PassResolve{*camera.multisampled, *camera.picture});",
+      "target": "gyo_render_tests",
+      "cases": "compose: a multisampled camera clears*",
+      "expect": "\\[aa\\-msaa\\-resolve\\-placed\\]"
+    },
+    {
+      "id": "aa-msaa-no-copy",
+      "what": "D2-2: a camera with Msaa alone has no output pass (its picture never on its target)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-2",
+        "render RD-14"
+      ],
+      "file": "engine/modules/render/src/Compose.cpp",
+      "find": "    } else {\n        out.passes.push_back(CopyPass(shaders, picture, camera.target, viewport, blend));\n    }",
+      "replace": "    }",
+      "target": "gyo_render_tests",
+      "cases": "compose: a multisampled camera clears*",
+      "expect": "\\[aa\\-msaa\\-all\\]"
+    },
+    {
+      "id": "aa-hdr-fxaa-tonemaps-target",
+      "what": "D2-2: with Hdr and Fxaa the tonemapping written on the target (no FXAA)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-2",
+        "render RD-14"
+      ],
+      "file": "engine/modules/render/src/Compose.cpp",
+      "find": "    if (camera.encoded) {",
+      "replace": "    if (false) {",
+      "target": "gyo_render_tests",
+      "cases": "compose: the output pass of each*",
+      "expect": "\\[aa\\-output\\-all\\]"
+    },
+    {
+      "id": "aa-fxaa-thresholds-swapped",
+      "what": "D2-2: the FXAA pass given its two thresholds the other way round",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-2",
+        "render RD-4"
+      ],
+      "file": "engine/modules/render/src/Compose.cpp",
+      "find": "ToFxaaParameters(static_cast<std::uint8_t>(fxaa.edgeThreshold), static_cast<std::uint8_t>(fxaa.edgeThresholdMin))",
+      "replace": "ToFxaaParameters(static_cast<std::uint8_t>(fxaa.edgeThresholdMin), static_cast<std::uint8_t>(fxaa.edgeThreshold))",
+      "target": "gyo_render_tests",
+      "cases": "compose: the output pass of each*",
+      "expect": "\\[aa\\-output\\-hdr\\-fxaa\\]"
+    },
+    {
+      "id": "aa-fxaa-lanes-swapped",
+      "what": "D2-1: the FXAA parameters' lanes the other way round (ABI)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-1",
+        "render RD-4"
+      ],
+      "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
+      "find": "return FxaaParameters{{FxaaEdgeThreshold(edgeThreshold), FxaaEdgeThresholdMin(edgeThresholdMin), 0.0F, 0.0F}};",
+      "replace": "return FxaaParameters{{FxaaEdgeThresholdMin(edgeThresholdMin), FxaaEdgeThreshold(edgeThreshold), 0.0F, 0.0F}};",
+      "target": "gyo_render_tests",
+      "cases": "render: FXAA's parameters*",
+      "expect": "\\[aa\\-fxaa\\-parameters\\]"
+    },
+    {
+      "id": "ga-pipeline-key-no-samples",
+      "what": "D2-5: a 3D pipeline found by its other keys whatever its samples (one made for one sample drawn on four)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-5",
+        "render RD〔MSAA〕"
+      ],
+      "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+      "find": "            if (p.samples != samples) continue;\n",
+      "replace": "",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu msaa: 4 samples*",
+      "expect": "\\[ga\\-msaa\\-"
+    },
+    {
+      "id": "ga-resolve-not-stored",
+      "what": "D2-5: the resolve pass stores its source without resolving it into the picture",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-5",
+        "render RD〔MSAA〕"
+      ],
+      "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+      "find": "colour.store_op = SDL_GPU_STOREOP_RESOLVE_AND_STORE;",
+      "replace": "colour.store_op = SDL_GPU_STOREOP_STORE;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu msaa: 4 samples*",
+      "expect": "\\[ga\\-msaa\\-"
+    },
+    {
+      "id": "ga-copy-stretched",
+      "what": "D2-5: the copy pass reads its picture at another pixel than its own",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-5",
+        "render RD-4"
+      ],
+      "file": "engine/modules/render/shaders/copy.frag.hlsl",
+      "find": "input.position.xy / float2(width, height)",
+      "replace": "input.position.xy / float2(width, height) * 0.5f",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu msaa: 4 samples*",
+      "expect": "\\[ga\\-msaa\\-resolved\\-sampled\\]"
+    },
+    {
+      "id": "ga-fxaa-subpixel",
+      "what": "D2-6: FXAA's sub-pixel quality not 0.75",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D2-6",
+        "render RD-4"
+      ],
+      "file": "engine/modules/render/shaders/fxaa.frag.hlsl",
+      "find": "static const float kSubpixelQuality = 0.75f;",
+      "replace": "static const float kSubpixelQuality = 1.0f;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu fxaa:*",
+      "expect": "\\[ga\\-fxaa\\-reference\\]"
+    }
+  ]
+}

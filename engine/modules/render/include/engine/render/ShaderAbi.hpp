@@ -419,4 +419,35 @@ static_assert(sizeof(TonemappingParameters) == 16);
     return TonemappingParameters{{static_cast<float>(method), 0.0F, 0.0F, 0.0F}};
 }
 
+// ---- The copy pass (render-pipeline D declaration 2.3 point 2; Compose.hpp's CopyPass): a full-screen fragment shader of
+// the Engine's own, the output pass of a camera whose picture is bytes and has no FXAA (Msaa alone; Bevy's upscaling
+// blit). Its one input is the camera's picture, read at the pass's own pixel (the picture is as large as the target), its
+// texel written as it is; no parameters.
+inline constexpr std::string_view kCopyFragmentSource = "copy.frag.hlsl";
+inline constexpr std::uint32_t kCopyInputs = 1;
+
+// ---- The FXAA pass (render-pipeline D declaration 2.3 point 4; Compose.hpp's FxaaPass): a full-screen fragment shader of
+// the Engine's own (NVIDIA's FXAA 3.11 as Bevy's fxaa.wesl has it). Its one input is a picture of bytes as large as the
+// target, read between its texels linearly; its parameters one float4: lane 0 the edge threshold, lane 1 the edge
+// threshold minimum (Bevy's EDGE_THRESHOLD_MAX and EDGE_THRESHOLD_MIN, bevy_anti_alias/src/fxaa/fxaa.wesl:15-44), lanes 2
+// and 3 zero. It writes the anti-aliased colour and the picture's alpha at the pixel.
+inline constexpr std::string_view kFxaaFragmentSource = "fxaa.frag.hlsl";
+inline constexpr std::uint32_t kFxaaInputs = 1;
+struct FxaaParameters final {
+    float lanes[4];
+};
+static_assert(sizeof(FxaaParameters) == 16);
+// Fxaa::Sensitivity's values (1 Low to 5 Extreme) to the thresholds of fxaa.wesl; 0 for a value outside them.
+[[nodiscard]] constexpr float FxaaEdgeThreshold(const std::uint8_t sensitivity) noexcept {
+    constexpr float kThresholds[] = {0.250F, 0.166F, 0.125F, 0.063F, 0.031F};
+    return sensitivity >= 1 && sensitivity <= 5 ? kThresholds[sensitivity - 1] : 0.0F;
+}
+[[nodiscard]] constexpr float FxaaEdgeThresholdMin(const std::uint8_t sensitivity) noexcept {
+    constexpr float kThresholds[] = {0.0833F, 0.0625F, 0.0312F, 0.0156F, 0.0078F};
+    return sensitivity >= 1 && sensitivity <= 5 ? kThresholds[sensitivity - 1] : 0.0F;
+}
+[[nodiscard]] constexpr FxaaParameters ToFxaaParameters(const std::uint8_t edgeThreshold, const std::uint8_t edgeThresholdMin) noexcept {
+    return FxaaParameters{{FxaaEdgeThreshold(edgeThreshold), FxaaEdgeThresholdMin(edgeThresholdMin), 0.0F, 0.0F}};
+}
+
 } // namespace GYO::Engine::Render::ShaderAbi
