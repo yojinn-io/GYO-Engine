@@ -5700,6 +5700,12 @@ GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
     return {};
 }
 
+// Whether the root shows the canvas, laid out.
+bool CanvasShown(Setup& setup, const std::string_view canvas) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    return state != nullptr && state->runtime && setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == canvas;
+}
+
 // A left click at a point of the window: the cursor moves there, the button goes down, then up.
 void ClickAt(Setup& setup, const GYO::Engine::Math::Vec2 at) {
     setup.Next().moves.push_back(I::CursorMoved{at, {}});
@@ -5726,17 +5732,11 @@ TEST_CASE("client: resume: the pause's leave clicked with the mouse: the click i
     ClickAt(*setup, {640.0F, 360.0F});
     REQUIRE(PC::StatusOf(setup->Client()).captured);
     setup->Press(I::KeyCode::Escape);
-    REQUIRE(FramesUntil(*setup, [&] {
-        const auto* state = setup->Client().Get<GYO::Engine::Ui::UiRootState>(setup->Root());
-        return state != nullptr && state->runtime && setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "pause";
-    }, 400));
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "pause"); }, 400));
     REQUIRE_FALSE(PC::StatusOf(setup->Client()).captured);
     // この対戦を離れる clicked: the leave's confirmation, and the pointer still the player's to click its buttons.
     ClickAt(*setup, ElementCentre(*setup, "evacuate"));
-    REQUIRE(FramesUntil(*setup, [&] {
-        const auto* state = setup->Client().Get<GYO::Engine::Ui::UiRootState>(setup->Root());
-        return state != nullptr && state->runtime && setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave";
-    }, 400));
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "leave"); }, 400));
     CHECK_FALSE_MESSAGE(PC::StatusOf(setup->Client()).captured, "[ui-click-not-game] the button's click did not take the pointer");
     CHECK(setup->Client().Resource<W::WindowRequest>()->cursorVisible);
     CHECK(setup->Client().Resource<W::WindowRequest>()->cursorGrab == W::CursorGrab::None);

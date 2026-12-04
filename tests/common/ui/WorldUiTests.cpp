@@ -69,9 +69,8 @@ struct Pending {
 };
 Pending pending;
 std::vector<Ui::UiAction> actions;
-// The actions a System of the input stage ordered after kFocusSet read, each with the frame it read them in.
-std::vector<std::pair<int, std::string>> focusActions;
-int frame = 0;
+// The actions a System of the input stage ordered after kUiInputSet read.
+std::vector<std::string> focusActions;
 std::vector<R::RenderCommands> drawn;
 std::vector<R::TextureOp> asks;
 int clock = 0;
@@ -109,7 +108,7 @@ K::SystemResult RecordActions(K::MessageReader<Ui::UiAction> read) {
 }
 
 K::SystemResult RecordFocusActions(K::MessageReader<Ui::UiAction> read) {
-    for (const Ui::UiAction* a : read.Read()) focusActions.emplace_back(frame, a->action);
+    for (const Ui::UiAction* a : read.Read()) focusActions.push_back(a->action);
     return {};
 }
 
@@ -140,7 +139,7 @@ void Release(const float x, const float y) {
 
 // ---- The Product.
 
-// A System of the input stage ordered after kFocusSet only, reading UiAction.
+// A System of the input stage ordered after kUiInputSet only, reading UiAction.
 class FocusReaderModule final : public O::Module {
 public:
     void Build(O::WorldSetup& setup) override;
@@ -199,14 +198,15 @@ K::SystemOptions In_(std::string name, std::string_view stage, std::vector<std::
 
 void FocusReaderModule::Build(O::WorldSetup& setup) {
     setup.Registrar().AddSystem<&RecordFocusActions>(
-        In_("TestRecordFocusActions", O::DefaultSchedules::preUpdate, {}, {std::string(WU::kFocusSet)}));
+        In_("TestRecordFocusActions", O::DefaultSchedules::preUpdate, {}, {std::string(WU::kUiInputSet)}));
 }
 
-std::unique_ptr<O::Product> Make(const bool withRender = true, const GYO::Engine::WorldAsset::AssetOptions* assets = nullptr) {
+// focusReader: the World has test_focus_reader too.
+std::unique_ptr<O::Product> Make(const bool withRender = true, const GYO::Engine::WorldAsset::AssetOptions* assets = nullptr,
+                                 const bool focusReader = false) {
     pending = {};
     actions.clear();
     focusActions.clear();
-    frame = 0;
     drawn.clear();
     asks.clear();
     O::ProductDescription d;
@@ -216,7 +216,8 @@ std::unique_ptr<O::Product> Make(const bool withRender = true, const GYO::Engine
     game.name = "Game";
     // world_render: camera_render extracts the cameras' clear settings from the source (else R-E4).
     // window_camera: the window's size reaches the camera as a backend's WindowResized would bring it (ui.lobby).
-    game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "test_focus_reader", "world_ui", "world_render"};
+    game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "world_ui", "world_render"};
+    if (focusReader) game.units.insert(game.units.begin() + 7, "test_focus_reader");
     game.build = [](O::WorldSetup& s) {
         s.Registrar().AddSystem<&WriteInput>(In_("TestWriteInput", O::DefaultSchedules::preUpdate, {std::string(In::kInputSet)}));
         s.Registrar().AddSystem<&WriteWindow>(In_("TestWriteWindow", O::DefaultSchedules::preUpdate, {std::string(W::kWindowSet)}));
@@ -240,7 +241,6 @@ K::World& GameOf(O::Product& p) { return p.World("Game").GetWorld(); }
 
 void Frames(O::Product& p, int count = 1) {
     for (int i = 0; i < count; ++i) {
-        ++frame;
         auto ran = p.RunFrame();
         REQUIRE_MESSAGE(static_cast<bool>(ran), (ran ? std::string() : ran.error().message + "\n" + ran.error().detail));
     }
@@ -333,18 +333,17 @@ TEST_CASE("ui_world: Tab moves the focus, Enter presses the focused button as a 
     CHECK_MESSAGE(LastAction()->action == "one", "[ui-world-shift-tab]");
 }
 
-TEST_CASE("ui_world: a System of the input stage after kFocusSet reads the frame's actions in the frame they are sent") {
-    auto p = Make(false);
+TEST_CASE("ui_world: a System of the input stage after kUiInputSet reads the frame's actions in the frame they are sent") {
+    auto p = Make(false, nullptr, true);
     K::World& game = GameOf(*p);
     WindowOf(game, 200, 200, 2.0F);
     CameraAt(game, 1);
     Menu(game, 2);
     Frames(*p);
     Click(75.0F, 10.0F);
-    Frames(*p, 2);
-    REQUIRE_MESSAGE(focusActions.size() == 1, "[ui-world-focus-set] actions read: " << focusActions.size());
-    CHECK_MESSAGE(focusActions[0].first == 2, "[ui-world-focus-set] the click of frame 2 read in frame " << focusActions[0].first);
-    CHECK(focusActions[0].second == "two");
+    Frames(*p);
+    REQUIRE_MESSAGE(focusActions.size() == 1, "[ui-world-focus-set] the click's action read in its frame: " << focusActions.size());
+    CHECK(focusActions[0] == "two");
 }
 
 TEST_CASE("ui_world: a click in logical pixels hits the button under it in the viewport's physical pixels") {

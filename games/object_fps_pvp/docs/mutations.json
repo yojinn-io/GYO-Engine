@@ -10192,11 +10192,11 @@
    "id": "pvp-ui-click-taken",
    "what": "a press the UI took (the pause's button) also takes the pointer for the game",
    "guards": [
-    "ui 4.6 (kFocusSet)"
+    "ui 4.6 (kUiInputSet)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "(mouse->JustPressed(I::MouseButton::Left) && !uiTook)",
-   "replace": "mouse->JustPressed(I::MouseButton::Left)",
+   "find": "mouse->JustPressed(I::MouseButton::Left) && !(acted && !before);",
+   "replace": "mouse->JustPressed(I::MouseButton::Left);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: the pause's leave clicked*",
    "expect": "\\[ui\\-click\\-not\\-game\\]"

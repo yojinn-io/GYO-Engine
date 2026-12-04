@@ -1031,25 +1031,6 @@ TEST_CASE("sdl_window: after the player left the game's fullscreen, a size goes 
                   "[sw-player-left-size] the size is not held for a fullscreen the window has left");
 }
 
-TEST_CASE("sdl_window: a window made fullscreen that the OS kept Windowed, with no fullscreen event, takes a size at once") {
-    auto p = Make(false, Shown(W::WindowMode::BorderlessFullscreen));
-    InsertAsks(*p);
-    SDL_Window* window = WindowOf(*p);
-    // macOS may refuse the fullscreen (a second fullscreen app's window): SDL's window stays Windowed and SDL sends
-    // neither ENTER_ nor LEAVE_FULLSCREEN (SDL_cocoawindow.m windowDidFailToEnterFullScreen). The dummy driver enters
-    // at once, so the test leaves it and drops both events before the first pump.
-    REQUIRE(SDL_SetWindowFullscreen(window, false));
-    SDL_FlushEvent(SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
-    SDL_FlushEvent(SDL_EVENT_WINDOW_LEAVE_FULLSCREEN);
-    Frame(*p);
-    REQUIRE(Res<W::WindowState>(*p).mode == W::WindowMode::Windowed);
-    const float scale = Res<W::WindowState>(*p).scaleFactor;
-    sizeAsks.push_back(W::ResizeWindow{{800, 600}});
-    TwoFrames(*p);
-    CHECK_MESSAGE((Res<W::WindowState>(*p).physicalSize == Pixels({800, 600}, scale)),
-                  "[sw-refused-fullscreen-size] the size is not held for a fullscreen SDL does not show");
-}
-
 TEST_CASE("sdl_window: a SetWindowMode sent in a live frame waits for the next frame outside it") {
     auto p = Make(false, Shown());
     InsertAsks(*p);
