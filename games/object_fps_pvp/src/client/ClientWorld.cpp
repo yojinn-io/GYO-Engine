@@ -117,8 +117,8 @@ namespace {
 // What the player reads for a content mismatch (world::ContentMismatch says what differs; the words are the Client's).
 std::string MismatchText(const PW::ContentMismatch& mismatch) {
     switch (mismatch.kind) {
-    case PW::MismatchKind::Mode: return "Match は別のモード（" + mismatch.matchMode + "）を遊んでいます";
-    case PW::MismatchKind::Rules: return "モード「" + mismatch.matchMode + "」の規則が Match と違います";
+    case PW::MismatchKind::TeamRules: return "Match は別のルール（" + mismatch.matchTeamRules + "）を遊んでいます";
+    case PW::MismatchKind::Rules: return "ルール「" + mismatch.matchTeamRules + "」の規則が Match と違います";
     case PW::MismatchKind::Character: return "キャラクター（骨格・アニメーション・当たり判定）が Match と違います";
     case PW::MismatchKind::Arena: return "Match は別のマップ（" + mismatch.matchArena + "）を遊んでいます";
     case PW::MismatchKind::ArenaData: return "マップ「" + mismatch.matchArena + "」のデータ（地図・範囲・床・落下死の高さ・出生点）が Match と違います";
@@ -688,7 +688,7 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
                                K::Res<PW::GameRules> rules, K::Query<K::Write<N::PeerInput<PW::PlayerInput>>> inputs,
                                K::ResMut<SimControls> state) {
     if (link->clientPeer == 0 || !inputs.Contains(link->clientPeer)) return {};
-    const PW::PlayerInput input = StepInputOf(*state, rules->movement);
+    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement);
     // The time the player saw (net F2): the other players' timeline of the frame the controls came from (a tick and
     // its fraction in a byte), or the confirmed point before it is timed.
     N::ViewTime seen{replica->latestConfirmed.value_or(0), 0};
@@ -705,7 +705,7 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
 // the game's Systems read it).
 K::SystemResult WriteLocalInput(K::Query<K::Read<PW::Owner>, K::Write<PW::PlayerInput>> players, K::Res<PW::LocalUser> user,
                                 K::Res<PW::GameRules> rules, K::ResMut<SimControls> state) {
-    const PW::PlayerInput input = StepInputOf(*state, rules->movement);
+    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement);
     for (const K::EntityId id : players.Entities()) {
         if (players.Get<PW::Owner>(id)->userId == user->userId) *players.GetMut<PW::PlayerInput>(id) = input;
     }
@@ -1617,7 +1617,7 @@ struct GameOrigin final {
     std::string savePath;
     std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
     std::optional<N::NetConnectTarget> connect;  // the screen's (ScreenChange::connect): the game again on another arena
-    std::shared_ptr<const PW::GameContent> game;  // the arenas and modes this Client has
+    std::shared_ptr<const PW::GameContent> game;  // the arenas and team rules this Client has
 };
 void HashValue(K::Hasher&, const GameOrigin&) {}
 
@@ -1854,9 +1854,9 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
 
 // Frame World: a map did not load (this World's picture or the Sim World's walls), the Match's content differs, or the
 // connection ended (the Sim World's picture says so): back to where the game came from with the reason, noted for the
-// program (FrameNotes). The Match plays another arena or mode this Client has (a Match reached by its address): the game
-// again on them, as a World plays one arena and one mode (big-map declaration 15.3; mode-config declaration 3.3). The same
-// arena and mode with other content (walls, rules) cannot be played: back with the reason.
+// program (FrameNotes). The Match plays another arena or team rule this Client has (a Match reached by its address): the
+// game again on them, as a World plays one arena and one team rule (big-map declaration 15.3; map-is-map declaration
+// 2.3). The same arena and team rule with other content (walls, rules) cannot be played: back with the reason.
 K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin, K::ResMut<FrameNotes> notes,
                            K::ResMut<ScreenRequest> request) {
     if (request.Read().next) return {};
@@ -1867,14 +1867,12 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
         notes->map = mapFailure;
         reason = "地図を読み込めません: " + mapFailure;
     } else if (const PW::ContentMismatch& mismatch = sim->mismatch; mismatch.kind != PW::MismatchKind::None) {
-        // Another mode or arena (not the same one with other content): played again when this Client has the pair.
-        const bool another = mismatch.kind == PW::MismatchKind::Mode || mismatch.kind == PW::MismatchKind::Arena;
+        // Another team rule or arena (not the same one with other content): played again when this Client has both.
+        const bool another = mismatch.kind == PW::MismatchKind::TeamRules || mismatch.kind == PW::MismatchKind::Arena;
         if (from.screen == Screen::MultiGame && from.connect && another && from.game) {
-            const auto arena = from.game->FindArena(mismatch.matchArena);
-            const auto mode = from.game->FindMode(mismatch.matchMode);
-            if (arena && mode && from.game->Plays(*mode, *arena)) {
+            if (from.game->FindArena(mismatch.matchArena) && from.game->FindTeamRules(mismatch.matchTeamRules)) {
                 request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = mismatch.matchArena,
-                                            .mode = mismatch.matchMode, .expedition = from.expedition};
+                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition};
                 return {};
             }
         }
@@ -2296,10 +2294,16 @@ std::size_t ArenaOf(const ScreenChange& change, const ClientOptions& options) {
     return options.content->game->FindArena(change.arena).value_or(options.arena);
 }
 
-// The mode a game screen plays: the one its change names when this Client has it, else the Client's own.
-std::size_t ModeOf(const ScreenChange& change, const ClientOptions& options) {
+// The team rule the room chose: the one its change names when this Client has it, else the Client's own. Only a World
+// of the multiplayer end reads it (GameContent::RulesOf: the single player's plays the solo team rule).
+std::size_t RoomTeamRulesOf(const ScreenChange& change, const ClientOptions& options) {
     GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
-    return options.content->game->FindMode(change.mode).value_or(options.mode);
+    return options.content->game->FindTeamRules(change.teamRules).value_or(options.teamRules);
+}
+
+// The end of the World that plays a game screen: the Solo World where it plays (SoloPlays), else the Sim World.
+PW::WorldEnd PlayingEndOf(const ScreenChange& change) noexcept {
+    return SoloPlays(change.screen) ? PW::WorldEnd::Local : PW::WorldEnd::Client;
 }
 
 void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenChange& change, const std::string& dataDirectory) {
@@ -2378,19 +2382,19 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
-    const std::size_t mode = ModeOf(change, options);
+    const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options)).tables;
     GameOrigin origin{change.screen, change.room, change.screen == Screen::SoloGame ? SoloSavePath(dataDirectory) : std::string(),
                       change.expedition, change.connect, options.content->game};
     const std::uint64_t user = LocalUserOf(change, options);
     const std::size_t played = ArenaOf(change, options);
-    setup.Prepare([options, port, origin, user, played, mode](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([options, port, origin, user, played, tables](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         world.SetResource(GameReadiness{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
         // The rules the Sim World starts with (world::BuildWorld); the arena follows the Sim World's.
         const sim::ArenaContent& arena = options.content->game->arenas[played];
-        world.SetResource(PW::GameRulesOf(*options.content->game, mode, played));
+        world.SetResource(PW::GameRulesOf(*options.content->game, tables, played));
         world.SetResource(PW::LocalUser{user});
         world.SetResource(PW::MapLoad{});
         world.SetResource(ArenaPictureLoading{.map = arena.map, .jobs = options.jobs});
@@ -2902,7 +2906,7 @@ void ConfigureClient(O::ProductSetup& setup) {
 O::WorldDescription ClientSimWorld(ClientOptions options) {
     // The description's units and options only: its build is replaced below (the content may not be loaded yet, and
     // the build reads it when the screen plays).
-    O::WorldDescription world = PW::ClientWorld({.content = options.content->game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
+    O::WorldDescription world = PW::ClientWorld({.content = options.content->game, .arena = options.arena, .localUser = options.userId});
     world.name = "Sim";
     // The game only in the screen that plays it; elsewhere the World is its units alone, without a target (no
     // connection: net-connect-target). The player is the connection's user (the Gateway's user id).
@@ -2915,7 +2919,7 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
             RB::RollbackEntry(setup).StepSchedule();
             return;
         }
-        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
+        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .teamRules = RoomTeamRulesOf(screen, options),
                                .localUser = LocalUserOf(screen, options), .jobs = options.jobs},
                        PW::WorldEnd::Client);
         BuildSim(setup);
@@ -2931,7 +2935,7 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
 
 O::WorldDescription ClientSoloWorld(ClientOptions options) {
     // As ClientSimWorld: the description's units and options; the build is replaced below.
-    O::WorldDescription world = PW::LocalWorld({.content = options.content->game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
+    O::WorldDescription world = PW::LocalWorld({.content = options.content->game, .arena = options.arena, .localUser = options.userId});
     world.name = "Solo";
     // The game only in the single player's game screen; its player at a spawn picked at random for each game.
     world.build = [options](O::WorldSetup& setup) {
@@ -2940,8 +2944,8 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
         const ScreenChange& screen = director->Current();
         if (!SoloPlays(screen.screen)) return;
         std::random_device device;
-        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
-                               .localUser = options.userId, .spawn = device(), .jobs = options.jobs},
+        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .localUser = options.userId,
+                               .spawn = device(), .jobs = options.jobs},
                        PW::WorldEnd::Local);
         BuildSolo(setup);
     };
@@ -2968,30 +2972,24 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         const auto* start = setup.ProductBuffer().Find<ClientStart>();
         GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
         const std::string& directory = start->dataDirectory;
-        // The modes a room offers (the installed modes), each with the installed expeditions a room of it can choose
-        // and their first legs. Not in the start screen: the content is loaded there.
-        const auto modes = [&options] {
+        // What a room can be made with: the installed team rules and expeditions (each with its first leg's arena). Not
+        // in the start screen: the content is loaded there.
+        const auto choices = [&options] {
             const world::GameContent& game = *options.content->game;
-            std::vector<ModeChoice> list;
-            for (std::size_t mode = 0; mode < game.modes.size(); ++mode) {
-                ModeChoice choice{game.modes[mode].id, game.modes[mode].name, {}};
-                for (std::size_t expedition = 0; expedition < game.expeditions.size(); ++expedition) {
-                    if (!game.Offers(mode, expedition)) continue;
-                    const PW::GameContent::LegPlay first = game.Leg(expedition, 0, mode);
-                    choice.expeditions.push_back(ExpeditionChoice{game.expeditions[expedition].id, game.expeditions[expedition].name,
-                                                                  game.arenas[first.arena].id, game.modes[first.mode].id});
-                }
-                // A mode no expedition is offered to is played only in a leg of its own: a room is not made of it.
-                if (!choice.expeditions.empty()) list.push_back(std::move(choice));
+            RoomChoices made;
+            for (const world::TeamRulesContent& installed : game.rules.teamRules) made.teamRules.push_back(TeamRulesChoice{installed.id, installed.name});
+            for (const world::ExpeditionContent& expedition : game.expeditions) {
+                made.expeditions.push_back(ExpeditionChoice{expedition.id, expedition.name, game.arenas[expedition.legs.front().arena].id});
             }
-            return list;
+            made.soloTeamRules = game.rules.solo;
+            return made;
         };
         switch (screen.screen) {
         case Screen::Menu: BuildMenu(setup, screen); break;
         case Screen::Splash: BuildSplash(setup, options.content, start->afterSplash, options.jobs); break;
-        case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, modes()); break;
-        case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, modes()}); break;
-        case Screen::Room: BuildRoom(setup, screen, GatewayContext{directory, start->gateway, modes()}); break;
+        case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, choices()); break;
+        case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, choices()}); break;
+        case Screen::Room: BuildRoom(setup, screen, GatewayContext{directory, start->gateway, choices()}); break;
         case Screen::SoloGame:
         case Screen::MultiGame: BuildGame(setup, options, screen, directory); break;
         }

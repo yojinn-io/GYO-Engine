@@ -1,6 +1,6 @@
 #pragma once
 
-// Reading a content file's text, for the World library's loaders (modes, expeditions, the game's content).
+// Reading a content file's text, for the World library's loaders (rules, expeditions, the game's content).
 
 #include "engine/io/fs/NativeFileSystem.hpp"
 
