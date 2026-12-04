@@ -105,7 +105,7 @@ TEST_CASE("ui_contract: Serialize is deterministic, indented, UTF-8 and in maste
     CHECK(roundTrip.canvases[0].focusOrder.size() == 3U);
 }
 
-TEST_CASE("ui_contract: unknown properties and an incomplete focus order are rejected") {
+TEST_CASE("ui_contract: unknown properties are rejected; a focus order need not list every element") {
     const std::string unknown = Replace(Document(), "\"version\": 1", "\"version\": 1, \"mystery\": true");
     auto unknownResult = UiDocumentCodec::Parse(unknown, "unknown.json");
     REQUIRE_FALSE(unknownResult);

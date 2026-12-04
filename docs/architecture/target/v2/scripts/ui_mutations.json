@@ -668,8 +668,8 @@
         "required-assets-fix-declaration 4.4 B5"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "    UiColor textColor{};\n",
-      "replace": "    UiColor textColor{0.0F, 0.0F, 0.0F, 1.0F};\n",
+      "find": "        reads.textColor = color.value().value_or(kUnwrittenColor);\n",
+      "replace": "        reads.textColor = color.value().value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F});\n",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
       "expect": "\\[ui\\-text\\-color\\-default\\-white\\]"
@@ -699,6 +699,58 @@
       "target": "gyo_ui_tests",
       "cases": "ui_runtime: a document that leaves presentation members out*",
       "expect": "\\[ui\\-unwritten\\-not\\-written\\]"
+    },
+    {
+      "id": "ui-image-tint-default-black",
+      "what": "an image whose tint is not written is drawn black (its tint is not the identity)",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "color.value().value_or(kUnwrittenColor) : color.value();",
+      "replace": "color.value().value_or(UiColor{0.0F, 0.0F, 0.0F, 1.0F}) : color.value();",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-image\\-tint\\-default\\-white\\]"
+    },
+    {
+      "id": "ui-color-name-empty-accepted",
+      "what": "a colour name written empty reads as not written",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiDocumentCodec.cpp",
+      "find": "        if (!Failed() && name.empty()) Fail(UiFailureCode::MissingReference,",
+      "replace": "        if (false) Fail(UiFailureCode::MissingReference,",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a document that leaves presentation members out*",
+      "expect": "\\[ui\\-color\\-name\\-empty\\-refused\\]"
+    },
+    {
+      "id": "ui-state-color-no-fallback",
+      "what": "a focused background not written is not drawn, though written and read again it is the normal one",
+      "guards": [
+        "required-assets-fix-declaration 4.4 B5"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "    const std::string_view whenFocused = colors.focused.empty() ? std::string_view(colors.normal) : colors.focused;",
+      "replace": "    const std::string_view whenFocused = colors.focused;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: a background state left empty*",
+      "expect": "\\[ui\\-state\\-color\\-falls\\-back\\]"
+    },
+    {
+      "id": "ui-focus-from-unlisted-skips-first",
+      "what": "from an element the focus order does not list, the next one skips the first (counted from index 0)",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M2"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "                            : input.focusPreviousPressed ? 0U\n                                                         : order.size() - 1U;",
+      "replace": "                            : 0U;",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: from an element the focus order does not list*",
+      "expect": "\\[ui\\-focus\\-from\\-unlisted\\]"
     }
   ]
 }

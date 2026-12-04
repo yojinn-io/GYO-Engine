@@ -118,6 +118,14 @@ public:
         return *array;
     }
 
+    // A colour named in the document's colors. Written, it is not empty: the empty name is the model's "not written",
+    // and no colour has it (the failure validation gives any name colors does not have).
+    [[nodiscard]] std::string ColorName(const OptionalValue& value, const std::string& path) {
+        std::string name = String(value, path);
+        if (!Failed() && name.empty()) Fail(UiFailureCode::MissingReference, "unknown color ''", path);
+        return name;
+    }
+
     [[nodiscard]] std::string String(const OptionalValue& value, const std::string& path) {
         if (!Usable(value)) return {};
         auto text = value->AsString();
@@ -364,11 +372,11 @@ void ParseCases(Reader& reader, const OptionalObject& selection, const std::stri
 [[nodiscard]] UiButtonColors ParseButtonColors(Reader& reader, const OptionalValue& value, const std::string& path) {
     const OptionalObject object = reader.ObjectWithKeys(value, {"normal", "focused", "pressed"}, path);
     UiButtonColors result;
-    if (const OptionalValue normal = Reader::Find(object, "normal")) result.normal = reader.String(normal, path + "/normal");
+    if (const OptionalValue normal = Reader::Find(object, "normal")) result.normal = reader.ColorName(normal, path + "/normal");
     const OptionalValue focused = Reader::Find(object, "focused");
-    result.focused = focused ? reader.String(focused, path + "/focused") : result.normal;
+    result.focused = focused ? reader.ColorName(focused, path + "/focused") : result.normal;
     const OptionalValue pressed = Reader::Find(object, "pressed");
-    result.pressed = pressed ? reader.String(pressed, path + "/pressed") : result.focused;
+    result.pressed = pressed ? reader.ColorName(pressed, path + "/pressed") : result.focused;
     return result;
 }
 
@@ -521,7 +529,7 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         for (const auto& [key, member] : {std::pair{"track_color", &result.trackColor},
                                           std::pair{"fill_color", &result.fillColor},
                                           std::pair{"thumb_color", &result.thumbColor}}) {
-            if (const OptionalValue found = Reader::Find(object, key)) *member = reader.String(found, path + "/" + key);
+            if (const OptionalValue found = Reader::Find(object, key)) *member = reader.ColorName(found, path + "/" + key);
         }
         break;
     case UiElementType::FixedStepList: {
@@ -550,7 +558,7 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         if (const OptionalValue placeholder = Reader::Find(object, "placeholder")) {
             result.placeholder = reader.String(placeholder, path + "/placeholder");
             if (const OptionalValue color = Reader::Find(object, "placeholder_color")) {
-                result.placeholderColor = reader.String(color, path + "/placeholder_color");
+                result.placeholderColor = reader.ColorName(color, path + "/placeholder_color");
             }
         } else if (Reader::Find(object, "placeholder_color")) {
             reader.Invalid("placeholder_color needs a placeholder", path + "/placeholder_color");

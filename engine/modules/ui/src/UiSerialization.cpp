@@ -229,10 +229,7 @@ void WriteTextVisual(Json::Writer& writer, const UiElement& element) {
     WriteTextStyle(writer, element);
 }
 
-void WriteActionAndBackground(Json::Writer& writer, const UiElement& element) {
-    writer.Key("action");
-    writer.String(element.action);
-    const UiButtonColors& colors = element.background;
+void WriteBackgroundIfWritten(Json::Writer& writer, const UiButtonColors& colors) {
     if (colors.normal.empty() && colors.focused.empty() && colors.pressed.empty()) return;
     writer.Key("background");
     writer.BeginObject();
@@ -240,6 +237,12 @@ void WriteActionAndBackground(Json::Writer& writer, const UiElement& element) {
     WriteNameIfWritten(writer, "focused", colors.focused);
     WriteNameIfWritten(writer, "pressed", colors.pressed);
     writer.EndObject();
+}
+
+void WriteActionAndBackground(Json::Writer& writer, const UiElement& element) {
+    writer.Key("action");
+    writer.String(element.action);
+    WriteBackgroundIfWritten(writer, element.background);
 }
 
 void WriteElements(Json::Writer& writer, const std::vector<UiElement>& elements);

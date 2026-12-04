@@ -12,6 +12,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <tuple>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -493,7 +494,7 @@ TEST_CASE("ui_runtime: an element of a list's template left out is told with its
 }
 
 // The presentation members a document may leave out (gyo.ui reader defaults): a rect fills its parent, a fill not
-// written is not drawn, a text colour not written is white, a placeholder colour not written is the field's text
+// written is not drawn, an image's tint and a text colour not written are white, a placeholder colour not written is the field's text
 // colour at 0.6 of its alpha. The writer does not write back what was not written.
 constexpr std::string_view kSparseDocument = R"json({
   "schema": "gyo.ui",
@@ -563,18 +564,21 @@ TEST_CASE("ui_runtime: a document that leaves presentation members out reads wit
     auto frame = runtime.Compose(bindings, {100.0F, 100.0F}, text);
     REQUIRE(frame);
     REQUIRE(frame.value().skipped.empty());
-    // The backdrop and the field's background; the panel, the image, the button's and the slider's fills are not
-    // written, so not drawn.
+    // The backdrop and the field's background; the panel, the button's and the slider's fills are not written, so not
+    // drawn.
     CHECK_MESSAGE(GYO::Test::UiSupport::All<UiQuadDraw>(frame.value().drawList).size() == 2,
                   "[ui-fill-unwritten-not-drawn]");
-    CHECK_MESSAGE(GYO::Test::UiSupport::All<UiImageDraw>(frame.value().drawList).empty(), "[ui-fill-unwritten-not-drawn]");
+    // The image is drawn as its texture is: its tint, not written, is white.
+    const std::vector<UiImageDraw> images = GYO::Test::UiSupport::All<UiImageDraw>(frame.value().drawList);
+    REQUIRE_MESSAGE(images.size() == 1, "[ui-image-tint-default-white] the image is drawn");
+    CHECK_MESSAGE((images[0].tint == UiColor{1.0F, 1.0F, 1.0F, 1.0F}), "[ui-image-tint-default-white]");
     // The title and the slider's value ("1") are white; the field's placeholder is the field's gray at 0.6 of its alpha.
     UiColor placeholder = document.colors.at("gray");
     placeholder.alpha *= 0.6F;
     std::size_t white = 0;
     std::size_t faded = 0;
     for (const UiGlyphDraw& glyph : GYO::Test::UiSupport::All<UiGlyphDraw>(frame.value().drawList)) {
-        if (glyph.color == UiColor{}) ++white;
+        if (glyph.color == UiColor{1.0F, 1.0F, 1.0F, 1.0F}) ++white;
         if (glyph.color == placeholder) ++faded;
     }
     CHECK_MESSAGE(white == 3, "[ui-text-color-default-white] " << white);
@@ -601,6 +605,81 @@ TEST_CASE("ui_runtime: a document that leaves presentation members out reads wit
     REQUIRE_FALSE(refused);
     CHECK(refused.error().code == UiFailureCode::MissingReference);
     CHECK(refused.error().jsonPointer == "/canvases/0/children/0/color");
+    // A colour name written empty is refused: the empty name is the model's "not written", not a name.
+    for (const auto& [from, to, pointer] :
+         {std::tuple{R"("background": { "normal": "normal" })", R"("background": { "normal": "" })",
+                     "/canvases/0/children/5/background/normal"},
+          std::tuple{R"("action": "set_gamma",)", R"("action": "set_gamma", "thumb_color": "",)",
+                     "/canvases/0/children/4/thumb_color"},
+          std::tuple{R"("placeholder": "ab")", R"("placeholder": "ab", "placeholder_color": "")",
+                     "/canvases/0/children/5/placeholder_color"}}) {
+        auto empty = UiDocumentCodec::Parse(Replace(std::string(kSparseDocument), from, to), "empty");
+        CHECK_MESSAGE(!empty, "[ui-color-name-empty-refused] " << pointer);
+        if (!empty) CHECK((empty.error().code == UiFailureCode::MissingReference && empty.error().jsonPointer == pointer));
+    }
+}
+
+TEST_CASE("ui_runtime: a background state left empty is the state before it, drawn and written alike") {
+    auto parsed = UiDocumentCodec::Parse(kDocument, "states");
+    REQUIRE(parsed);
+    UiDocument built = parsed.value();
+    // Built by a program: button_one (the default focus) has its normal colour only.
+    UiElement& one = built.canvases[0].children[0].children[0];
+    REQUIRE(one.id == "button_one");
+    one.background.focused.clear();
+    one.background.pressed.clear();
+    const UiColor normal = built.colors.at("normal");
+    const auto normalFills = [&](const UiDocument& document) {
+        UiRuntime runtime;
+        REQUIRE(runtime.Initialize(std::make_shared<const UiDocument>(document)));
+        REQUIRE(runtime.ActivateCanvas("screen"));
+        auto frame = runtime.Compose(Bindings(), {100.0F, 100.0F}, Text());
+        REQUIRE(frame);
+        std::size_t count = 0;
+        for (const UiQuadDraw& quad : GYO::Test::UiSupport::All<UiQuadDraw>(frame.value().drawList)) {
+            count += quad.color == normal ? 1U : 0U;
+        }
+        return count;
+    };
+    // The same button with its focused and pressed colours written as its normal one.
+    UiDocument written = built;
+    written.canvases[0].children[0].children[0].background.focused = "normal";
+    written.canvases[0].children[0].children[0].background.pressed = "normal";
+    const std::size_t expected = normalFills(written);
+    // button_one has the focus: not written, its focused colour is its normal one.
+    CHECK_MESSAGE(normalFills(built) == expected, "[ui-state-color-falls-back] focused, not written: the normal colour");
+    auto serialized = UiDocumentCodec::Serialize(built);
+    REQUIRE(serialized);
+    auto again = UiDocumentCodec::Parse(serialized.value(), "again");
+    REQUIRE(again);
+    CHECK_MESSAGE(normalFills(again.value()) == expected, "[ui-state-color-falls-back] written and read again, drawn alike");
+}
+
+TEST_CASE("ui_runtime: from an element the focus order does not list, the next is the first and the previous the last") {
+    const std::string text = Replace(std::string(kDocument), R"("focus_order": ["button_one", "button_two", "gamma_slider"])",
+                                     R"("focus_order": ["button_one", "gamma_slider"])");
+    for (const bool forward : {true, false}) {
+        CAPTURE(forward);
+        UiRuntime runtime = GYO::Test::UiSupport::Runtime(text, "screen");
+        // The pointer focuses button_two, which the order does not list.
+        UiInput press{};
+        press.pointerAvailable = true;
+        press.pointerPrimaryPressed = true;
+        press.pointerPixels = {80.0F, 15.0F};
+        REQUIRE(runtime.Update(press, Bindings(), {100.0F, 100.0F}, Text()));
+        REQUIRE(runtime.InteractionState().focusedElement == "button_two");
+        UiInput release{};
+        release.pointerAvailable = true;
+        release.pointerPrimaryReleased = true;
+        release.pointerPixels = press.pointerPixels;
+        REQUIRE(runtime.Update(release, Bindings(), {100.0F, 100.0F}, Text()));
+        UiInput step{};
+        step.focusNextPressed = forward;
+        step.focusPreviousPressed = !forward;
+        REQUIRE(runtime.Update(step, Bindings(), {100.0F, 100.0F}, Text()));
+        CHECK_MESSAGE(runtime.InteractionState().focusedElement == (forward ? "button_one" : "gamma_slider"),
+                      "[ui-focus-from-unlisted] " << runtime.InteractionState().focusedElement);
+    }
 }
 
 TEST_CASE("ui_runtime: HitTestUiLayout uses half-open bounds and clip rectangles") {

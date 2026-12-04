@@ -31,6 +31,9 @@ constexpr float kSelectionAlpha = 0.35F;
 // A placeholder whose colour is not written is its field's text colour at this much of its alpha (Godot's LineEdit:
 // font_placeholder_color is font_color at 0.6 alpha, scene/theme/default_theme.cpp).
 constexpr float kPlaceholderAlpha = 0.6F;
+// A text's colour and an image's tint when not written: white (an image's tint multiplies its texture, so white
+// draws the texture as it is; Unity's Graphic.color and Bevy's ImageNode::color are white by default).
+constexpr UiColor kUnwrittenColor{1.0F, 1.0F, 1.0F, 1.0F};
 // A text field's text is inset from its left and right edges by this much of its width (master's).
 constexpr float kFieldInset = 0.04F;
 
@@ -407,11 +410,10 @@ void AppendGlyphs(UiText& text, const PlacedText& placed, const UiColor color, c
 // text's colour (Text, Button, HorizontalSlider; a TextField's text colour), its value (HorizontalSlider,
 // FixedStepList, TextField). Resolved once in the walk and handed to the visit, which takes them as they are.
 struct ElementReads final {
-    // None: not written, not drawn.
+    // A panel's colour (none: not written, not drawn) or an image's tint (kUnwrittenColor when not written).
     std::optional<UiColor> color;
     std::string text;
-    // White when not written (UiColor's default).
-    UiColor textColor{};
+    UiColor textColor = kUnwrittenColor;
     const UiBindingValue* value{};
 };
 
@@ -422,19 +424,24 @@ struct ElementReads final {
     const UiDocument& document,
     const UiBindingTable& bindings) {
     ElementReads reads;
-    // A colour not written keeps what into holds.
-    const auto resolveColor = [&](const std::optional<UiColorSource>& source, auto& into) -> UiResult<void> {
-        if (!source) return {};
+    // None when the colour is not written.
+    const auto resolveColor = [&](const std::optional<UiColorSource>& source) -> UiResult<std::optional<UiColor>> {
+        if (!source) return std::optional<UiColor>{};
         auto color = EvaluateColor(*source, document, bindings);
         if (!color) return Base::Err(std::move(color).error());
-        into = color.value();
+        return std::optional<UiColor>(color.value());
+    };
+    const auto resolveTextColor = [&]() -> UiResult<void> {
+        auto color = resolveColor(element.textStyle.color);
+        if (!color) return Base::Err(std::move(color).error());
+        reads.textColor = color.value().value_or(kUnwrittenColor);
         return {};
     };
     const auto resolveText = [&]() -> UiResult<void> {
         auto text = EvaluateText(element.text, document, bindings, item);
         if (!text) return Base::Err(std::move(text).error());
         reads.text = std::move(text).value();
-        return resolveColor(element.textStyle.color, reads.textColor);
+        return resolveTextColor();
     };
     const auto resolveValue = [&]() -> UiResult<void> {
         auto value = ResolveBinding(document, bindings, element.binding);
@@ -447,9 +454,12 @@ struct ElementReads final {
     case UiElementType::Container:
         break;
     case UiElementType::Panel:
-    case UiElementType::Image:
-        resolved = resolveColor(element.color, reads.color);
+    case UiElementType::Image: {
+        auto color = resolveColor(element.color);
+        if (!color) return Base::Err(std::move(color).error());
+        reads.color = element.type == UiElementType::Image ? color.value().value_or(kUnwrittenColor) : color.value();
         break;
+    }
     case UiElementType::Text:
     case UiElementType::Button:
         resolved = resolveText();
@@ -462,7 +472,7 @@ struct ElementReads final {
         resolved = resolveValue();
         break;
     case UiElementType::TextField:
-        resolved = resolveColor(element.textStyle.color, reads.textColor);
+        resolved = resolveTextColor();
         if (resolved) resolved = resolveValue();
         break;
     }
@@ -762,11 +772,15 @@ void AppendFill(const UiDocument& document, UiDrawList& drawList, const Math::Re
     drawList.commands.emplace_back(UiQuadDraw{rect, NamedColor(document, name), clip});
 }
 
-// The background colour of a pressable element in its state.
+// The background colour of a pressable element in its state. A state not written is the one before it (pressed:
+// focused; focused: normal), as the reader fills them, so a document drawn and the same document written and read
+// again draw alike.
 [[nodiscard]] std::string_view StateColor(const UiElement& element, const bool pressed, const bool focused) noexcept {
-    if (pressed) return element.background.pressed;
-    if (focused) return element.background.focused;
-    return element.background.normal;
+    const UiButtonColors& colors = element.background;
+    const std::string_view whenFocused = colors.focused.empty() ? std::string_view(colors.normal) : colors.focused;
+    if (pressed) return colors.pressed.empty() ? whenFocused : colors.pressed;
+    if (focused) return whenFocused;
+    return colors.normal;
 }
 
 // Composition of one element from what it reads; ElementWalk supplies its list items and children.
@@ -788,10 +802,7 @@ void ComposeElement(const UiElement& element, const Math::Rect design, const Mat
         if (reads.color) drawList.commands.emplace_back(UiQuadDraw{pixels, *reads.color, clipPixels});
         break;
     case UiElementType::Image:
-        if (reads.color) {
-            drawList.commands.emplace_back(
-                UiImageDraw{pixels, element.sourceUv, element.textureAsset, *reads.color, clipPixels});
-        }
+        drawList.commands.emplace_back(UiImageDraw{pixels, element.sourceUv, element.textureAsset, *reads.color, clipPixels});
         break;
     case UiElementType::Text:
         AppendText(element, reads.text, reads.textColor, element.textStyle.horizontalAlign, pixels, clipPixels, context);
@@ -1262,9 +1273,12 @@ UiResult<std::vector<UiActionEvent>> UiRuntime::Update(
             impl_->canvas->focusOrder.end(),
             impl_->interaction.focusedElement);
         const std::vector<std::string>& order = impl_->canvas->focusOrder;
-        std::size_t index = focused == order.end() ? 0U : static_cast<std::size_t>(focused - order.begin());
-        // The next (previous) one laid out; the focus stays when none is.
         const std::size_t stride = input.focusPreviousPressed ? order.size() - 1U : 1U;
+        // The next (previous) one laid out; the focus stays when none is. From an element the order does not list
+        // (focused by the pointer) or none, the next is the first and the previous the last.
+        std::size_t index = focused != order.end() ? static_cast<std::size_t>(focused - order.begin())
+                            : input.focusPreviousPressed ? 0U
+                                                         : order.size() - 1U;
         for (std::size_t step = 0; step < order.size(); ++step) {
             index = (index + stride) % order.size();
             if (present(order[index]) != nullptr) {

@@ -82,12 +82,13 @@ SystemResult QueueBootLogo(Kernel::Res<WorldTime::RealTime> time, Kernel::Res<Bo
                                          std::vector<std::uint8_t>(picture->Pixels().begin(), picture->Pixels().end()));
     }
     const std::optional<Detail::TargetPixels>& pixels = target->pixels;
-    const std::optional<Math::Rect> rect = picture != nullptr && pixels
-                                               ? Detail::PictureRect(pixels->width, pixels->height, picture->Width(),
-                                                                     picture->Height(), kHeightOfShortSide)
-                                               : std::nullopt;
-    commands->passes.push_back(
-        Detail::LogoPass(state.Background(), opacity, pixels, draw.Read().texture.value_or(Render::TextureId{}), rect));
+    std::optional<Detail::PicturePlace> place;
+    if (picture != nullptr && pixels) {
+        if (const auto rect = Detail::PictureRect(pixels->width, pixels->height, picture->Width(), picture->Height(), kHeightOfShortSide)) {
+            place = Detail::PicturePlace{*draw.Read().texture, *rect};
+        }
+    }
+    commands->passes.push_back(Detail::LogoPass(state.Background(), opacity, pixels, place));
     return {};
 }
 
@@ -104,9 +105,16 @@ Base::Result<Image::ImageData, PictureFailure> Decode(const std::span<const std:
     return std::move(*image);
 }
 
-// The engine's logo, or the author's PNG under the content root.
-Base::Result<Image::ImageData, PictureFailure> ReadPicture(const Orchestration::ProductSetup& setup, const BootLogoOptions& options) {
-    if (options.image.empty()) return Decode(Detail::EngineLogoPng(), kEngineLogoName, "the engine's boot logo");
+// The engine's logo, inside the program: it decodes (when it does not, the program is wrong, not the author's picture).
+Image::ImageData EngineLogo() {
+    auto image = Decode(Detail::EngineLogoPng(), kEngineLogoName, "the engine's boot logo");
+    GYO_ASSERT(image && "the engine's boot logo, built into the program, decodes");
+    return std::move(*image);
+}
+
+// The author's PNG under the content root.
+Base::Result<Image::ImageData, PictureFailure> ReadAuthorPicture(const Orchestration::ProductSetup& setup,
+                                                                 const BootLogoOptions& options) {
     const std::string what = "BootLogoOptions::image '" + options.image + "'";
     const auto* assets = setup.Options<WorldAsset::AssetOptions>();
     if (assets == nullptr || assets->contentRoot.empty()) {
@@ -142,8 +150,10 @@ void BootLogoModule::Configure(Orchestration::ProductSetup& setup) {
     const BootLogoOptions options = given != nullptr ? *given : BootLogoOptions{};
     std::shared_ptr<const Image::ImageData> picture;
     std::optional<PictureFailure> failure;
-    if (options.enabled) {
-        auto read = ReadPicture(setup, options);
+    if (options.enabled && options.image.empty()) {
+        picture = std::make_shared<const Image::ImageData>(EngineLogo());
+    } else if (options.enabled) {
+        auto read = ReadAuthorPicture(setup, options);
         if (read) {
             picture = std::make_shared<const Image::ImageData>(std::move(*read));
         } else {

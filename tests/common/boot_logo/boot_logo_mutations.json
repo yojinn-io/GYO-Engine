@@ -101,8 +101,8 @@
     "boot-logo BL-1"
    ],
    "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
-   "find": "    if (options.image.empty()) return Decode(",
-   "replace": "    if (true) return Decode(",
+   "find": "    if (options.enabled && options.image.empty()) {",
+   "replace": "    if (options.enabled) {",
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: the author's picture*",
    "expect": "\\[bl-author-picture\\]"
@@ -352,7 +352,7 @@
    ],
    "file": "engine/modules/boot_logo/src/BootLogoModule.cpp",
    "find": "            failure.emplace(std::move(read).error());\n",
-   "replace": "            failure.emplace(std::move(read).error());\n            picture = std::make_shared<const Image::ImageData>(*Decode(Detail::EngineLogoPng(), kEngineLogoName, \"the engine's boot logo\"));\n",
+   "replace": "            failure.emplace(std::move(read).error());\n            picture = std::make_shared<const Image::ImageData>(EngineLogo());\n",
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: without the author's picture*",
    "expect": "\\[bl-unreadable-no-engine-picture\\]"

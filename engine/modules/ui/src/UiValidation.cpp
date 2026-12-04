@@ -3,12 +3,12 @@
 // before writing.
 
 #include <algorithm>
-#include <optional>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -592,14 +592,12 @@ UiResult<void> UiDocumentCodec::Validate(const UiDocument& document) {
             canvas.children, context, elementState, nullptr, false, path + "/children");
         if (!elements) return elements;
 
+        // The elements it does not list are passed by the keyboard's navigation (the pointer still focuses them).
         std::unordered_set<std::string_view> focusIds;
         for (const std::string& id : canvas.focusOrder) {
             if (!focusIds.emplace(id).second) {
                 return Invalid("focus_order cannot contain duplicates", path + "/focus_order");
             }
-        }
-        // The elements it does not list are pressed with the pointer only; the keyboard's navigation passes them.
-        for (const std::string& id : canvas.focusOrder) {
             if (std::find(elementState.interactive.begin(), elementState.interactive.end(), id) ==
                 elementState.interactive.end()) {
                 return Invalid("focus_order names '" + id + "', which is not an interactive element",
