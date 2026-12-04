@@ -12,6 +12,8 @@
 
 修訂 4（2026-12-04）：照安全屋 T 的 Q-T2 改引用（HANDOFF `v8-arch-gyo2-safehouse-t-q1-q3`，使用者原話「Q-T1、Q-T2、Q-T3 都選 A」，主會話轉告）：`result` 種類拿掉，場地規則只留 `entry{carried}`——收了才寫回、不收就不讀不寫。改 P7、第 3.3 節存檔批一列、第 10 節第 1 列的說法；不改形狀，也不動子批的範圍（I4-data 只讓帶出的清單含容器內容，寫不寫回照 `entry`）。`death` 在場地規則的形狀以 T（PR #431）為準，I4-death 照用。
 
+修訂 5（2026-12-05）：照 I4-data 的決定改 S5′（HANDOFF `v8-arch-gyo2-i4-data-no-rig`，使用者在 side chat 的原話，主會話轉告：「不做胸掛這種額外容器（有的話也是開一個裝備欄，裝胸掛）」「武器要留的2格要留，胸掛，可以做成裝備，未來如果有飾品欄位就可以裝。不用特別去做胸掛欄。」「口袋留著（等背包做完了，轉去放背包），四格這次不加」）：角色只加背包一種穿戴格，不加胸掛格、不出貨胸掛。樹的形狀（角色 → 格 → 容器 → 內容，S2′、S7′）不變。改 S5′、第 2.3 節 S5 一列、第 3.2 節 I4-data 一列。
+
 讀的現況：修訂 2 讀 gyo2 `a77ea97cd`（含 #414、#422、#384）；修訂 0～1 讀 gyo2 `f135a30d`（I1、I2 已合併）；存檔批 #404 `claude/gyo2-save-loadout` head `742ede16`（未合併，含併入的 #406 斷線保留座位）；商人批的宣告草稿（工作樹 `gyo2-merchant-af7974`，未 commit，2026-12-02 讀；只當參考，以它核准的版本為準）。
 
 出處：物品統合宣告 [`inventory-integration-declaration.zh-Hant.md`](inventory-integration-declaration.zh-Hant.md)（以下稱「物品統合」，S1～S10）；背包研究 [`inventory-equipment-research.zh-Hant.md`](inventory-equipment-research.zh-Hant.md)（#382）；HANDOFF 的 `-inventory-u1`～`-u6`、`-inventory-u4-search-budget`、`-inventory-i2-q4`、`-inventory-settlement`、`-save-loadout-rules`、`-save-loadout-a`～`-g`、`-disconnect-keep-seat`、`-keep-seat-q2-q4-q5-q7`、`-relationship-mechanism-only`、`-authority-hash-not-fixed-needs`、`-net-relationship-approved`、`-stat-layout-redesign-after-inventory`、`-object-pvp-route-a`、`-tarkov-is-reference`、`-linux-hold-1202`。
@@ -104,7 +106,7 @@
 |---|---|---|---|---|
 | **S2′** | 物品定義的 `container` | `item.json` 選填的 `container`：一份**格的清單**，每格一個名字與種類，和角色的裝備欄（S5）同形；物品定義的 `slots` 寫它能進哪種格（例：釘子 `["pocket", "pack"]`）。能不能套娃（背包進背包）只看資料的種類對不對得上，程式沒有常數 | I4-data | 漏斗、`PlanCarried`、UI、翻找 |
 | **S4′** | `ItemIn` 的 holder | holder 有三種：**角色**（玩家）、**容器物品**（有 `container` 的物品實體）、**屍體**（S13）。`slot`＝**holder 的格清單**的第幾格（1 起算）：角色與屍體看角色資料的裝備欄，容器看它的 `container`。關係仍是一種 `ItemIn`、`Detach`、`Many`，登記照舊（跟隨、扣下整個實體）。遊戲的不變式：每件物品恰好有 `ItemIn` 或 `OnGround` 之一；不會指到自己或自己的下層（漏斗擋）；刪一個 holder 之前，它下面的件先由漏斗或 `Depart` 處理 | I4-data（意思）、I4-move（漏斗的檢查） | 所有讀「誰身上有什麼」的 System；要走到最外層時沿 `ItemIn` 往上 |
-| **S5′** | 角色的穿戴格 | 角色資料的裝備欄多兩種格：胸掛、背包（種類名由 I4-data 定），只能放有 `container` 且種類對得上的物品。口袋照舊。護甲欄是 I6 | I4-data | 漏斗、撿起、UI |
+| **S5′** | 角色的穿戴格 | （修訂 5 改）角色資料的裝備欄多一種格：背包（種類名由 I4-data 定），只能放有 `container` 且種類對得上的物品。胸掛不做專用格：以後當一般裝備，有飾品欄時裝在那裡。口袋與武器兩格照舊（口袋「等背包做完了，轉去放背包」，時機由 I4 後續批定）。頭、胸、腳、技能／寵物欄這次不加。護甲欄是 I6 | I4-data | 漏斗、撿起、UI |
 | **S6′** | `ActiveItem` 指的格 | 只指**角色**的格（容器裡的武器不能拿在手上）。拿著的武器被搬進容器或丟掉，`ActiveItem` 指到空格＝用角色的預設武器（物品統合 S6 的 #397 擴充） | I4-move（規則） | `UseWeapons`、換槍 #384 |
 | **S7′** | 「身上」是一棵樹 | S7 的一件多一欄 `contents`：這件（容器）裡面的件，每件的格名是**這個容器的**格名；最外層的格名是角色的。存檔的「身上」、上繳的 wire、帶出的結果三個用處同一棵樹。倉庫的一件也可以帶 `contents`（滿的背包進倉庫不拆）。層數的上限是 wire 的安全上限（同 `id` 64 bytes），不是玩法上限。修訂 2：安全屋的倉庫頁（#414 S4）直接改存檔的「身上」與「倉庫」，也照這棵樹改（整個背包連內容一起搬，不拆） | I4-data | `PlanCarried`、`CarriedOf`、存檔、上繳、商人、倉庫頁 |
 | **S8′** | 地上的物品的來源 | 多兩個來源：玩家丟下（I4-move）、容器連內容一起丟下（內容的 `ItemIn` 不動，只有容器換成 `OnGround`）。地上的容器的內容照 S12 的規則看不到 | I4-move | 撿起、翻找、可見性 |
@@ -129,7 +131,7 @@
 |---|---|---|
 | S2「之後擴充」 | I4（`container`）、I6（`armor`） | 加「`container`＝格的清單（名字＋種類，同 S5）：I4-data，見 I4 統合 S2′」 |
 | S4「之後擴充」 | I4：holder 可以是容器；I5：`slot` 的編碼 | 「I4：holder＝角色／容器物品／屍體，`slot`＝holder 的格清單的第幾格（I4 統合 S4′）；內容的可見性照 I4 統合 S12、N1」；I5 照舊 |
-| S5「之後擴充」 | I4：容器（胸掛、背包）裡的格；I6：護甲欄、背包欄 | 「I4：角色加胸掛、背包兩種穿戴格（S5′）；容器裡的格在物品定義（S2′）；I6：護甲欄」 |
+| S5「之後擴充」 | I4：容器（胸掛、背包）裡的格；I6：護甲欄、背包欄 | 「I4：角色加背包穿戴格（S5′）；容器裡的格在物品定義（S2′）；I6：護甲欄」 |
 | S6 長相 | （沒寫容器） | 加一句：只指角色的格；拿著的被搬走＝空格＝預設武器（S6′） |
 | S7 長相、之後擴充 | 一份清單，每件：`id`、格名、實例狀態 | 加「每件可帶 `contents`（樹，S7′）；倉庫的一件也可以」；之後擴充改成「格子（I5）」 |
 | S8 之後擴充 | 丟棄、死亡掉落、撤離時的物品處理（I4 起） | 「丟下：I4-move；屍體：I4-death（S13）；帶出的清單含容器內容：I4-data；戰利品點：I7」 |
@@ -175,7 +177,7 @@
 | 子批 | 範圍 | 不碰 | 依賴 | 上段／下段（根據） | 模型／檔位（實作者、審查者、檢證者；純粹 Code Review） | 粗估 |
 |---|---|---|---|---|---|---|
 | **I4-net**（`v8-arch-gyo2-inventory-i4-net`，宣告 #415 已核准） | N1（Q1＝A）、N2；net 頁的條文（C-VIS 與 #393 的 6.4 節）、net Module 的測試與突變 | 遊戲；`ItemIn` 的登記；Kernel | #404 合併（同改 `Replication.hpp/.cpp`） | **上段**：net 的公開介面、可見性的判定 | Opus／high；Opus／high；Opus／high；Fable／high | 2～2.5 天 |
-| **I4-data**（`-i4-data`） | S2′ 的讀檔、S5′ 的角色資料、出貨的胸掛與背包各一種（`items/`）；S7′：`CarriedItem` 的樹、`PlanCarried` 照樹生成（I4 不為進場容量加拒收或移倉庫的路，修訂 3）、`MakeCarried` 先生成容器再生成內容、`CarriedOf` 遞迴；`save.json` 升版（舊版當成沒有 `contents` 讀）、`CarriedWire` 的 codec 升版；商人的轉接若已合併則改成保留 `contents`；`rulesDigest` 收新的表 | 漏斗、可見性、翻找、屍體；UI | #404 合併（`Save.cpp`、`CarriedWire.cpp`、`Carried.cpp`）；商人批合併的先後照 3.3 | **上段**：資料格式（item、character、save）、wire | 同上 | 2.5～3 天 |
+| **I4-data**（`-i4-data`） | S2′ 的讀檔、S5′ 的角色資料、出貨的背包一種（`items/`）；S7′：`CarriedItem` 的樹、`PlanCarried` 照樹生成（I4 不為進場容量加拒收或移倉庫的路，修訂 3）、`MakeCarried` 先生成容器再生成內容、`CarriedOf` 遞迴；`save.json` 升版（舊版當成沒有 `contents` 讀）、`CarriedWire` 的 codec 升版；商人的轉接若已合併則改成保留 `contents`；`rulesDigest` 收新的表 | 漏斗、可見性、翻找、屍體；UI | #404 合併（`Save.cpp`、`CarriedWire.cpp`、`Carried.cpp`）；商人批合併的先後照 3.3 | **上段**：資料格式（item、character、save）、wire | 同上 | 2.5～3 天 |
 | **I4-move**（`-i4-move`） | S11：`ItemRequest`／`ItemRequestResult`、漏斗（I2 的撿起併進同一個漏斗；撿起時口袋滿了往穿戴的容器放，順序由本批定）、拆疊（Match 生成新實體）、丟下（G 鍵與 UI 都走請求）、環與「碰得到」的檢查、冪等；S6′；S12 可見性的「自己看得到、別人看不到」那一半（用 I4-net 的 N1）；`ShowPlayers` 的私人資料走到容器裡；守恆測試擴到容器 | 屍體、翻找、UI 畫面 | I4-net、I4-data | **上段**：wire（新訊息）、決定性（同一步搶同一件）、可見性 | 同上 | 3～3.5 天 |
 | **I4-death**（`-i4-death`） | S13 屍體；規則：死亡時留不留屍體、離場時刪還是留屍體（Q3′）；`Depart` 換成照規則處理、遞迴走容器（現在只刪直接持有的件，#404 `PvpWorld.cpp:825-830`）；`death` 加欄（修訂 2：場地規則，Q3′）。不加交出閘門（Q2＝B）。屍體的形狀要讓怪物線 M4 直接用（死者是怪物時格清單取怪物種類的） | 翻找的規則；UI；結算畫面；怪物的掉落與擲骰（M4、I7） | I4-move；#421 T（`stages/`） | **上段**：權威、防複製（離場與死亡時物品的轉移） | 同上 | 1.5～2 天 |
 | **I4-search**（`-i4-search`） | S12：開始搜（E 對地上的容器或屍體）、`Searching`、已翻出、共通規則的新種類 `search`、打斷、只能拿翻出的；可見性的「翻出給搜的人」那一半；設 N2 的上限；量「N 人同時翻找時每 tick 的流量與檢查時間」，超過門檻就停下比較做法（P5 (3)）；「一千個物品實體時每 tick 時間與頻寬」一起量（U1 的附帶建議） | 屍體怎麼來；UI 畫面 | I4-move；I4-net（N2）；屍體的案例等 I4-death 合併後補（先用地上的背包） | **上段**：可見性、預算 | 同上 | 2.5～3 天 |
