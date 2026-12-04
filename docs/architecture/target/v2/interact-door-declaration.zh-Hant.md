@@ -187,7 +187,7 @@ struct PlayerInput final {
 | 牆、地形、方塊 | Map（不變） | 毛坯房 |
 | 門在哪、多大、往哪邊開、開幾度、顏色；一開始開著還是關著 | **Scene 檔**的物件（第 5 節） | 裝修；換門的位置不必重烘焙地圖 |
 | 能伸手多遠 | 模式配置檔 `sets.interaction.reach` | 規則 |
-| 這一場有沒有門 | 模式配置有沒有開 `doors`；scene 有門的物件、模式配置沒開就不放 | 規則 |
+| 這一場有沒有門 | ~~模式配置有沒有開 `doors`；scene 有門的物件、模式配置沒開就不放~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)）scene 有門的物件就放 | ~~規則~~ 地圖 |
 | 上鎖、鑰匙 | 之後（背包） | — |
 
 ### 3.2 資料與 System
@@ -197,7 +197,7 @@ struct PlayerInput final {
 | `DoorState` | component（門） | `std::uint8_t open` | 是（`authority.Component<DoorState>`，回滾照預設） | `Replicate`，Codec 版本 1（1 byte） |
 | `DoorShape` | component（門） | scene 讀到的形狀：門軸、`yaw`、寬、高、厚、`swing`、顏色 | 否（進 `sceneDigest`） | 否（兩端從 scene 放） |
 
-- **門的實體**：模式配置開著 `doors` 時，每一端在 `Prepare` 從 scene 放：`EntityId`＝`kSceneEntities` 的起點＋物件 `id`（5.3）；component 是 `DoorState`（scene 的初值）、`DoorShape`、`Interactable`、`Physics3d::Collider{Cuboid}`、`Transform`；有網路時另加 net 的 `Placed`（第 4 節）。
+- **門的實體**：~~模式配置開著 `doors` 時，~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)：一律放）每一端在 `Prepare` 從 scene 放：`EntityId`＝`kSceneEntities` 的起點＋物件 `id`（5.3）；component 是 `DoorState`（scene 的初值）、`DoorShape`、`Interactable`、`Physics3d::Collider{Cuboid}`、`Transform`；有網路時另加 net 的 `Placed`（第 4 節）。
 - **看不見時**：門用預設（卸下），不放 `WhenHidden`。這一批的門實際上不會被藏：開賽前的 `ShowPlayers` 給所有 `Placed` 的實體（本節最後一點），開賽後全部同步（`PvpWorld.cpp:759-773`）。
 - **`PoseDoors`**（FixedUpdate/First，兩端）：
   - 照 `DoorState` 擺 `Transform`：關著是 `yaw`，開著是 `yaw + swing`，繞門軸轉。
@@ -345,7 +345,7 @@ struct PlayerInput final {
 
 照 `wallsDigest`、`arenaDigest`（`Components.hpp:131-164`；#367 宣告 3.3）：
 
-- `GameContent::SceneDigest(modeConfig, arena)`：這一場的 scene 裡、**模式配置開著的組**的物件（`id`、`set`、`data` 解析後的值；用 Kernel 的 Hasher，不 hash 檔案位元組）。沒開的組的物件不算，改它們不會讓別的模式配置判成不一致（#367 第 2 輪審查 S1 的同一個理由）。
+- ~~`GameContent::SceneDigest(modeConfig, arena)`：這一場的 scene 裡、**模式配置開著的組**的物件（`id`、`set`、`data` 解析後的值；用 Kernel 的 Hasher，不 hash 檔案位元組）。沒開的組的物件不算，改它們不會讓別的模式配置判成不一致（#367 第 2 輪審查 S1 的同一個理由）。~~（[地圖與模式分開宣告](map-is-map-declaration.zh-Hant.md)）`SceneDigest(arena)` 收 scene 的全部物件，不看規則。
 - `MatchInfo::sceneDigest`（`MatchInfoCodec` 版本加一）；`MismatchKind::Scene`，比對順序 Mode → Rules → Character → Arena → ArenaData → **Scene** → Walls；Client 看到不一致就帶原因回大廳（照 `ArenaData`）。
 - 核心 PvP：沒有開著的組 → `sceneDigest` 是空集合的值，兩端相同。
 

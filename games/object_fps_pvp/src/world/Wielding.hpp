@@ -42,20 +42,28 @@ StatView ViewOf(const GameRules& rules, Items& items) {
 }
 
 // The weapon a player holds and the rules it acts with: the item in its ActiveItem's slot, when that is a weapon (its
-// final rules: FinalWeaponRules decides).
+// final rules: FinalWeaponRules decides), and its index in the weapon table.
 struct Wielded final {
     K::EntityId item = 0;
     sim::WeaponRules rules;
+    std::uint32_t weapon = 0;
 };
+// The weapon in one of a holder's slots and its final rules (none: the slot is empty or holds no weapon).
+template <class Held, class Items>
+std::optional<Wielded> WeaponInSlot(const GameRules& rules, Held& held, Items& items, const K::EntityId holder, const std::uint32_t slot) {
+    const K::EntityId item = SlotItem(held, items, holder, slot);
+    if (item == 0) return std::nullopt;
+    auto final = FinalWeaponRules(ViewOf(rules, items), item, holder);
+    if (!final) return std::nullopt;
+    // A weapon's final rules come from its base rules: its definition names a weapon of the table.
+    return Wielded{item, std::move(*final), *rules.items[items.template Get<Item>(item)->definition].weapon};
+}
+
 template <class Active, class Held, class Items>
 std::optional<Wielded> WieldedBy(const GameRules& rules, Active& active, Held& held, Items& items, const K::EntityId player) {
     const ActiveItem* slot = active.template Get<ActiveItem>(player);
     if (slot == nullptr) return std::nullopt;
-    const K::EntityId item = SlotItem(held, items, player, slot->slot);
-    if (item == 0) return std::nullopt;
-    auto final = FinalWeaponRules(ViewOf(rules, items), item, player);
-    if (!final) return std::nullopt;
-    return Wielded{item, std::move(*final)};
+    return WeaponInSlot(rules, held, items, player, slot->slot);
 }
 
 // The stacks a holder carries of a caliber, by slot (the character's order, never HeldItems' order): what a reload of

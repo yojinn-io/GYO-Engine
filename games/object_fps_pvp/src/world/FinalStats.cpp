@@ -21,4 +21,6 @@ std::optional<sim::WeaponRules> FinalWeaponRules(const StatView& view, const K::
 
 sim::CharacterStats FinalCharacterStats(const StatView& view, K::EntityId) { return view.rules.stats; }
 
+sim::Movement FinalMovement(const StatView& view, K::EntityId) { return sim::MovementOf(view.rules.movementAbility, view.rules.tables.movement); }
+
 } // namespace object_fps_pvp::world

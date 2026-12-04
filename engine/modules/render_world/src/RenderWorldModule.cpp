@@ -12,6 +12,7 @@
 #include "engine/render/Presentation.hpp"
 #include "engine/render/RenderMeshes.hpp"
 #include "engine/render/RenderShaders.hpp"
+#include "engine/render/RenderTargetCache.hpp"
 #include "engine/render/RenderTextures.hpp"
 
 namespace GYO::Engine::RenderWorld {
@@ -29,7 +30,8 @@ const RenderWorldOptions& OptionsOf(const RenderWorldOptions* given) {
 // do the game shaders this frame asked for.
 SystemResult ClearRenderFrame(Kernel::ResMut<Render::RenderCommands> commands, Kernel::ResMut<Render::RenderTextures> textures,
                               Kernel::ResMut<Render::RenderMeshes> meshes, Kernel::ResMut<Render::RenderImages> images,
-                              Kernel::ResMut<Render::RenderFrameReceipt> receipt, Kernel::ResMut<Render::RenderShaders> shaders) {
+                              Kernel::ResMut<Render::RenderFrameReceipt> receipt, Kernel::ResMut<Render::RenderShaders> shaders,
+                              Kernel::ResMut<Render::RenderTargetCache> targets) {
     // What this frame drew and what the backend got done (its receipt, written in the Submit stage of this frame;
     // render-pipeline declaration 14.13, SDL-5), then the next frame's asks; the receipt is read, then cleared.
     textures.Get().EndFrame(commands.Read(), receipt.Read());
@@ -40,6 +42,9 @@ SystemResult ClearRenderFrame(Kernel::ResMut<Render::RenderCommands> commands, K
     // After the asks were cleared: the textures of held images no drawable showed this frame go with the next frame's
     // asks (every pipeline's extract has run by now, whichever order they ran in).
     images.Get().EndFrame(textures.Get());
+    // After the asks were cleared too: the cached targets no frame took for kCachedTargetFrames frames go with the next
+    // frame's asks.
+    targets.Get().EndFrame(textures.Get());
     // The game shaders no pipeline asked for this frame are let go; the backend lets go of theirs in the next Submit
     // (render-pipeline declaration 18.3 point 4).
     shaders.Get().EndFrame();
@@ -62,6 +67,7 @@ void RenderWorldModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<Render::RenderMeshes>({.name = "RenderMeshes"});
     r.Resource<Render::RenderImages>({.name = "RenderImages"});
     r.Resource<Render::RenderShaders>({.name = "RenderShaders"});
+    r.Resource<Render::RenderTargetCache>({.name = "RenderTargetCache"});
     r.Resource<Render::Presentation>({.name = "Presentation"});
     r.InsertStage(options.schedule, options.after, Kernel::StagePlace::After, std::string(kSubmitStage));
     r.InsertStage(options.schedule, kSubmitStage, Kernel::StagePlace::After, std::string(kCleanupStage));
@@ -87,6 +93,7 @@ void RenderWorldModule::Build(Orchestration::WorldSetup& setup) {
         PutIfAbsent<Render::RenderMeshes>(world);
         PutIfAbsent<Render::RenderImages>(world);
         PutIfAbsent<Render::RenderShaders>(world);
+        PutIfAbsent<Render::RenderTargetCache>(world);
         PutIfAbsent<Render::Presentation>(world);
         return {};
     });
