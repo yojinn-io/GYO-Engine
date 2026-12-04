@@ -41,33 +41,34 @@ struct ShaderKey final {
 
 class RenderShaders;
 
-// What a loaded id stands for: a shader and which of its variants (a colour space it has a variant of). Only
-// RenderShaders makes one, so its variant is always there.
+// What a loaded id stands for: a shader and which of its variants (a key it has a variant of). Only RenderShaders
+// makes one, so its variant is always there.
 class LoadedVariant final {
 public:
     [[nodiscard]] const ShaderData& Shader() const noexcept { return *shader_; }
-    [[nodiscard]] const ShaderVariantData& Variant() const noexcept { return *shader_->VariantFor(space_); }
-    [[nodiscard]] ShaderResourceCounts Resources() const noexcept { return ResourcesOf(shader_->layout, Variant()); }
+    [[nodiscard]] ShaderVariantKey Key() const noexcept { return key_; }
+    [[nodiscard]] const ShaderVariantData& Variant() const noexcept { return *shader_->VariantFor(key_); }
+    [[nodiscard]] ShaderResourceCounts Resources() const noexcept { return ResourcesOf(shader_->layout, key_.stage, Variant()); }
 
 private:
     friend class RenderShaders;
-    LoadedVariant(const ShaderData& shader, const ColourSpace space) noexcept : shader_(&shader), space_(space) {}
+    LoadedVariant(const ShaderData& shader, const ShaderVariantKey key) noexcept : shader_(&shader), key_(key) {}
 
     const ShaderData* shader_;
-    ColourSpace space_;
+    ShaderVariantKey key_;
 };
 
 class RenderShaders final {
 public:
     // The id of this name, given the first time it is asked for. An empty name is no shader: ShaderId{}.
     ShaderId Named(std::string_view name);
-    // The id of key's shader's variant for a target of this colour space, given the first time it is asked for since
+    // The id of key's shader's variant of this key (variant), given the first time it is asked for since
     // it was last let go; until then the table holds the shader: holder, or one copy of data per key when there is no
     // holder (an asset's value, which the store owns). No data, or none of that variant: ShaderId{}. A material's
-    // shader goes through ShaderIdOf (Pipeline3d.hpp), which makes the key.
-    ShaderId Loaded(const ShaderKey& key, const ShaderData* data, std::shared_ptr<const ShaderData> holder, ColourSpace space);
+    // shader goes through ShaderIdsOf (Pipeline3d.hpp), which makes the key.
+    ShaderId Loaded(const ShaderKey& key, const ShaderData* data, std::shared_ptr<const ShaderData> holder, ShaderVariantKey variant);
     // The same for a shader the author holds (its key is its address).
-    ShaderId Loaded(std::shared_ptr<const ShaderData> data, ColourSpace space);
+    ShaderId Loaded(std::shared_ptr<const ShaderData> data, ShaderVariantKey variant);
     // The name of an id Named gave; nullptr for any other id.
     [[nodiscard]] const std::string* NameOf(ShaderId id) const noexcept;
     // The shader variant an id Loaded gave stands for, until it is let go; nullopt for any other id.
@@ -82,15 +83,15 @@ private:
     struct Entry {
         // A Named id's name (empty for a loaded one).
         std::string name;
-        // A Loaded id's shader (the holder, or the table's copy) until it is let go (its variant: space).
+        // A Loaded id's shader (the holder, or the table's copy) until it is let go, and which of its variants.
         std::shared_ptr<const ShaderData> data;
-        ColourSpace space = ColourSpace::Encoded;
+        ShaderVariantKey variant;
         bool asked = false;
     };
     // entries_[i] is id i + 1.
     std::vector<Entry> entries_;
     std::map<std::string, std::uint32_t, std::less<>> named_;
-    std::map<std::pair<ShaderKey, ColourSpace>, std::uint32_t> loaded_;
+    std::map<std::pair<ShaderKey, ShaderVariantKey>, std::uint32_t> loaded_;
 };
 
 inline void HashValue(Kernel::Hasher&, const RenderShaders&) {}

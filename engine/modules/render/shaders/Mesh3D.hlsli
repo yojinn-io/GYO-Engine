@@ -2,13 +2,31 @@
 #define GYO_RENDER_MESH3D_INCLUDED
 // The 3D pass's shader ABI (docs/architecture/target/v2/render.zh-Hant.md, section 8; the C++ side is
 // include/engine/render/ShaderAbi.hpp, Design Invariant RD-4). Register spaces follow SDL_GPU's HLSL convention:
-// vertex uniforms in space1, fragment textures and samplers in space2.
+// vertex textures and storage buffers in space0, vertex uniforms in space1, fragment textures and samplers in space2,
+// fragment uniforms in space3.
 
-// Vertex uniform slot 0: the pass's clip from world, Matrix4's floats in order, used as mul(float4(p, 1), M).
+// Vertex uniform slot 0: the pass's view, each Matrix4's floats in order, used as mul(float4(p, 1), M): world to clip,
+// view to world (the camera's axes, rows 0 to 2, and position, row 3), and the position a level of detail's distance is
+// measured from (xyz).
 cbuffer Mesh3DView : register(b0, space1)
 {
     row_major float4x4 clipFromWorld;
+    row_major float4x4 worldFromView;
+    float4 lodPosition;
 };
+
+// Vertex storage buffer slot 0: the pass's visibility ranges (x, y the start's two ends, z, w the end's; F2 fills them),
+// for a material's vertex stage that reads them.
+StructuredBuffer<float4> visibilityRanges : register(t0, space0);
+
+// A material's parameters' register in the stage being compiled: vertex uniform slot 1 in its vertex stage (the shader
+// tool defines GYO_STAGE_VERTEX there), fragment uniform slot 0 in its fragment stage; the same bytes in both. A game
+// shader declares cbuffer Parameters : GYO_MATERIAL_PARAMETERS_REGISTER { ... }.
+#ifdef GYO_STAGE_VERTEX
+#define GYO_MATERIAL_PARAMETERS_REGISTER register(b1, space1)
+#else
+#define GYO_MATERIAL_PARAMETERS_REGISTER register(b0, space3)
+#endif
 
 // Fragment sampler slot 0: the draw's texture (the white texture for none).
 Texture2D<float4> meshTexture : register(t0, space2);
@@ -51,4 +69,33 @@ struct Mesh3DVarying
     // The instance's flags (LightingLimits.h's GYO_INSTANCE_*): one value for the whole instance.
     nointerpolation uint instanceFlags : TEXCOORD5;
 };
+
+// The Engine's vertex stage (mesh3d.vert's): local to world by the instance's world, world to clip by the pass's; uv,
+// the instance's colour and flags pass through; the normal by the world's inverse-transpose (its cofactor matrix,
+// render's TransformNormal), the tangent by the world (render's TransformTangent), both normalized here (Bevy's
+// mesh_normal_local_to_world and mesh_tangent_local_to_world, bevy_pbr/src/render/mesh_functions.wesl:65-114). A
+// material's own vertex stage may change its input and call it.
+Mesh3DVarying Mesh3DVaryingOf(Mesh3DVertex input)
+{
+    // Matrix4's four columns in storage order; float4x4's constructor takes them as its rows, the layout of mul(v, M).
+    const float4x4 world = float4x4(input.world0, input.world1, input.world2, input.world3);
+    const float4 worldPosition = mul(float4(input.position, 1.0f), world);
+    // The 3x3's columns (the local axes in the world) and its cofactor matrix's columns.
+    const float3 c0 = input.world0.xyz;
+    const float3 c1 = input.world1.xyz;
+    const float3 c2 = input.world2.xyz;
+    const float3 c12 = cross(c1, c2);
+    const float mirror = dot(c0, c12) < 0.0f ? -1.0f : 1.0f;
+    const float3 normal = (c12 * input.normal.x + cross(c2, c0) * input.normal.y + cross(c0, c1) * input.normal.z) * mirror;
+    const float3 tangent = c0 * input.tangent.x + c1 * input.tangent.y + c2 * input.tangent.z;
+    Mesh3DVarying output;
+    output.position = mul(worldPosition, clipFromWorld);
+    output.uv = input.uv;
+    output.color = input.color;
+    output.worldPosition = worldPosition.xyz;
+    output.worldNormal = dot(normal, normal) > 0.0f ? normalize(normal) : normal;
+    output.worldTangent = float4(dot(tangent, tangent) > 0.0f ? normalize(tangent) : tangent, input.tangent.w * mirror);
+    output.instanceFlags = input.flags;
+    return output;
+}
 #endif

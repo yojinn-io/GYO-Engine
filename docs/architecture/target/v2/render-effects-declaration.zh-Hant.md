@@ -85,7 +85,7 @@
 
 ## E.3 E0 小宣告：材質 shader 基盤（`v8-arch-gyo2-render-e0`）
 
-上段（公開介面：`Material3d` 的 vertex 階段、`MaterialShader`；資料形式：`ShaderData` 檔 version 3、`ExtractedMaterial`；ABI：材質的 vertex 階段、3D 的 vertex uniform 多 `worldFromView` 與 `lodPosition`、vertex 的 range 表、後端 pipeline 的鍵）。Opus／high；審查 Opus／high；驗證 Opus。前置：B1、B2、B4（已合併）、**C1**（第 1 波；E0 照 C1 合併後的 `Instance3D` 與 view 貼圖的形狀寫，實作前跟上 gyo2）。主會話排在第 2 波開頭（HANDOFF `v8-arch-gyo2-render-e-q`）。
+上段（公開介面：`Material3d` 的 vertex 階段、`MaterialShader`；資料形式：`ShaderData` 檔 version 4、`ExtractedMaterial`；ABI：材質的 vertex 階段、3D 的 vertex uniform 多 `worldFromView` 與 `lodPosition`、vertex 的 range 表、後端 pipeline 的鍵）。Opus／high；審查 Opus／high；驗證 Opus。前置：B1、B2、B4（已合併）、**C1**（第 1 波；E0 照 C1 合併後的 `Instance3D` 與 view 貼圖的形狀寫，實作前跟上 gyo2）。主會話排在第 2 波開頭（HANDOFF `v8-arch-gyo2-render-e-q`）。
 
 **這一塊基盤只由 E0 改一次**：E0 定 variant 表的形狀與檔案格式；C4（prepass）、F2（dither 與 GPU 算的 LOD 等級）只在表上**加列舉值、加退回規則、加處理器的 define**、**填 E0 預留的 vertex 資源**，不再改表的形狀、vertex 的 ABI，也不升 `ShaderData` 的版本（第 E.3.3 節第 1、2、4、5 點各寫了它們加在哪裡）。這是總宣告的 RC-B1-1（variant 要第二個軸）與 RC-B1-2（材質自己的 vertex shader）一起解。
 
@@ -120,10 +120,10 @@
    - `MaterialShader`（以名字指內建的）改成表：`{std::vector<NamedShaderVariant{ShaderVariantKey key; std::string name;}> variants;}`；`MaterialShaderOf(encoded, linear)` 給今天的兩格——`UnlitMaterial`、`StandardMaterialOf`、材質檔的 `{"encoded", "linear"}` 都改用它（**材質檔的格式不變**）。
    - `Material3d` 多 **`std::optional<ShaderRef> vertexShader`**：有值時它的 `Vertex` variant 蓋過 `shader` 自己的；沒有時用 `shader` 裡的 `Vertex` variant；都沒有是 Engine 的預設。這樣「一份 shader 檔帶兩個 stage」（Godot 式）和「vertex、fragment 分開指」（Bevy 式，E1 給作者的火花材質補 billboard 就是這種）都表達得了。兩邊的 varying 由 ABI 固定（第 5 點：每支 vertex shader 都輸出整個 `Mesh3DVarying`），所以任意配都相容，不必另外驗。
    - `ExtractedMaterial` 的 `ShaderId encoded, linear` 改成 `std::vector<ExtractedShaderVariant{ShaderVariantKey key; ShaderId id;}> shaders`（以鍵排序；`vertexShader` 在抽取時併進去），相等比較含它——**vertex 不同的兩個材質是兩個材質**。
-4. **`ShaderData` 檔 version 3**（RD-19 改；只升這一次）：
+4. **`ShaderData` 檔 version 4**（RD-19 改；E0 只升這一次。C1 合併前的 Q3 C 已把 version 2 升成 3（view 貼圖的旗標，`1835a51c7`），E0 接著用 4）：
    - 表頭的 `u8 variants`（位元）改成 `u16 variant count`；每個 variant 前面寫鍵 `u8 stage | u8 pass | u8 colourSpace | u8 dither`，再寫現在的資源數與各格式的碼。鍵以全序排列、不重複；`use: fullscreen` 只能有 `Fragment／Main`。未知的列舉值 `BadValue`、重複或亂序 `BadValue`。`ShaderLayout`（參數、貼圖名字）照舊是整個 shader 一份（vertex 的參數見第 5 點）。
    - C++：`ShaderData{use, layout, std::vector<ShaderVariantEntry{key, ShaderVariantData}> variants}`；`VariantFor(key)` 精確查，`ResourcesFor(key)`。
-   - loader 只讀 version 3。處理過的檔是建置產物（處理器照原始碼重寫），不留讀 version 2 的路（B2 讀 version 1 時也一樣，`[sd-version-1-refused]`）。
+   - loader 只讀 version 4。處理過的檔是建置產物（處理器照原始碼重寫），不留讀 version 3 的路（B2、C1 升版時也一樣，`[sd-version-2-refused]`）。
    - **處理器**（`sdl_gpu` 的 shader tool `--process`）：處理設定多 `stages`（預設 `["fragment"]`＝現在）；fragment 的 entry point 照舊 `main`（現有的遊戲 shader 不用改），vertex 的是 `VertexMain`。每個軸的值對一個 define，**表只在 `ShaderAbi.hpp` 一處**：`colourSpace: Linear`＝`GYO_TARGET_LINEAR=1`（現在的）；C4 的 `Prepass`、F2 的 `dither` 各在那張表加一列（名字由它們定；F2 寫的是 `GYO_VISIBILITY_RANGE_DITHER_ON`）。處理器對宣告的 stage 編各軸值的組合（vertex 照 `pass` 與 `dither`，不照顏色空間）。名字與設定的寫法實作時定。
 5. **ABI**（RD-4 改；`ShaderAbi.hpp`、`Mesh3D.hlsli`）：
    - **材質的 vertex 階段**：輸入 `Mesh3DVertex`（照舊；C1 的 location 9 也在），輸出整個 `Mesh3DVarying`。之後誰在 `Mesh3DVarying` 末尾加欄位（C1 的 `instanceFlags`、F2 的 `fade`、E3 的 `instanceScale`），Engine 的每支 vertex shader（`mesh3d.vert`、E1、E2 的內建的）都一起改，遊戲 shader 重編（RD-4「兩邊一起改」）。
@@ -140,7 +140,7 @@
 |---|---|---|---|
 | `vertex_shader`／`fragment_shader` 兩個 `ShaderRef`（`material.rs:151,157`） | `Material3d::shader` 一張表（可帶兩個 stage）＋可省的 `vertexShader` | 一份檔兩個 stage（Godot）與分開指（Bevy）都能寫；ABI 固定 varying，所以混用安全 | 一個欄位 |
 | `prepass_vertex_shader` 預設是 Engine 的、不沿用 `vertex_shader`（`:218`） | prepass 的 vertex 先退回材質自己的 main vertex（C4 加） | Godot 同一份 `vertex()` 進深度 pass；換了 vertex 的材質深度不會和主 pass 不同 | 退回一條 |
-| specialization 在執行時加 shader def | 離線編好，鍵寫進 `ShaderData` | 第 4.6 節（使用者沒有推翻的卡片判）；SDL_GPU 沒有 specialization constant | 檔案 version 3 |
+| specialization 在執行時加 shader def | 離線編好，鍵寫進 `ShaderData` | 第 4.6 節（使用者沒有推翻的卡片判）；SDL_GPU 沒有 specialization constant | 檔案 version 4 |
 | `MeshPipelineKey` 是位元 | 固定欄位的列舉 struct | 鍵要寫進檔、讀時驗 | 無 |
 | vertex 也讀得到材質的貼圖（bind group 共用） | vertex 只讀參數 | 清單沒點名需要；SDL_GPU 的 vertex sampler 是另一套 slot（RC-E0-1） | 無 |
 | range 表在 view 的 bind group，storage 或 64 格 uniform 二選一 | vertex 的 storage slot 0，只用 storage | SDL_GPU 沒有 bind group；三個後端都有 vertex storage buffer | 空表時一格備用 |
@@ -148,7 +148,7 @@
 ### E.3.4 判定（合併前）
 
 - **M1**（cpu，`render.data`）：`ShaderVariantKey` 的全序與相等；`ResolveVariant` 的表（完全相同、`Vertex` 沒有→`nullopt`、`Fragment` 的顏色空間沒有→`nullopt`、不跨 stage 退回）；`MaterialShaderOf` 的兩格；`MaterialVertexMisfit`（uniform 1 或 2、storage buffer 0 或 1；宣告 sampler、storage texture 或 2 個以上 storage buffer 是不符）；`vertexShader` 蓋過 `shader` 的 `Vertex`；`ExtractedMaterial` 只差 vertex 時不相等。
-- **M2**（cpu，`render.shader_data`）：version 3 的讀（vertex＋fragment 兩個 stage、只有 fragment）；未知的 stage／pass 值、重複的鍵、亂序 → `BadValue`；version 2 → `UnknownVersion`；`use: fullscreen` 帶 `Vertex` → 不符。
+- **M2**（cpu，`render.shader_data`）：version 4 的讀（vertex＋fragment 兩個 stage、只有 fragment）；未知的 stage／pass 值、重複的鍵、亂序 → `BadValue`；version 3 → `UnknownVersion`；`use: fullscreen` 帶 `Vertex` → 不符。
 - **M3**（cpu，`sdl_gpu.shader_tool.process_*`）：`stages: ["vertex", "fragment"]` 的項編出 `Vertex／Main` 一份（`VertexMain`）與 fragment 的各顏色空間；沒寫 `stages` 的項輸出和現在同樣的 variant（只差檔案格式）；反射的資源數照 `MaterialVertexMisfit` 判。
 - **M4**（cpu，`render.pipeline3d`、`render.extract`）：同一個網格、只差 vertex 的兩個材質是兩個 draw；`MeshGeometry::worldFromView` 是相機的世界變換、`lodPosition` 是相機的位置、`visibilityRanges` 是空的（E0 不填）；材質檔的材質與內建材質抽出的 `shaders` 表和現在的兩格一一對應。
 - **M5**（gpu，`sdl_gpu.material`，Lavapipe）：fixture 的遊戲 shader 帶 `VertexMain`（以參數平移頂點）→ 像素照參數移動；另一支讀 `worldFromView` 把 quad 放到相機的右方 → 換相機朝向時像素跟著；一支讀 `lodPosition` 與 range 表第 0 格（測試直接組 `Pass3D`、填一格）決定 quad 的位置 → 像素照兩者的值；宣告 range 表而表是空的 pass 照樣畫（備用的那一格）；以名字指的內建 vertex 也畫得出來；沒有 vertex 階段的既有畫面逐像素不變。
@@ -158,8 +158,8 @@
 
 | 判定 | 守的性質 | 放寬面 | 收緊面 | 另有判定守著 | 證據 |
 |---|---|---|---|---|---|
-| `render.shader_data` 以 version 2 的位元組組檔的各案（`tests/common/render/ShaderFileBytes.hpp` 的組法；`ShaderDataTests.cpp:71` 一帶的 `[sd-*]`） | 檔的各種錯誤回對的碼 | 無：組檔的 helper 改成 version 3，期待碼不動 | 新的鍵錯誤（M2） | M2 | 期待碼不動；diff 只在 helper |
-| `[sd-version-1-refused]`（`ShaderDataTests.cpp:79-80`，以 `kVersion − 1` 組） | 舊版本不讀 | 無：`kVersion − 1` 變成 2，仍是 `UnknownVersion`；訊息的「version 1」改成「the previous version」 | 無 | M2 的「version 2 → `UnknownVersion`」 | 期待碼不動 |
+| `render.shader_data` 以 version 3 的位元組組檔的各案（`tests/common/render/ShaderFileBytes.hpp` 的組法；`ShaderDataTests.cpp:71` 一帶的 `[sd-*]`） | 檔的各種錯誤回對的碼 | 無：組檔的 helper 改成 version 4，期待碼不動 | 新的鍵錯誤（M2） | M2 | 期待碼不動；diff 只在 helper |
+| `[sd-version-2-refused]`（`ShaderDataTests.cpp:90-91`，以 `kVersion − 1` 組） | 舊版本不讀 | 無：`kVersion − 1` 變成 3，仍是 `UnknownVersion`；訊息的「version 2」改成「the previous version (3)」 | 無 | M2 的「version 3 → `UnknownVersion`」 | 期待碼不動 |
 | 組 `MaterialShader{encoded, linear}`、`ShaderData{…encoded, linear}`、讀 `ExtractedMaterial::encoded／linear` 的案（`PipelineWorldTests.cpp`、`ShaderDataTests.cpp`、`plugins/sdl_gpu/tests/TestMaterials.hpp` 等） | 照顏色空間選 variant、材質以值去重 | 無：改用 `MaterialShaderOf` 與表，期待值不動 | 無 | M1、M4 | 期待值不動，只改輸入與讀法 |
 
 實作時逐案列在 dev_log；表以外有判定要放寬或刪掉 → 停下（第 E.3.8 節）。
@@ -173,12 +173,13 @@
 ### E.3.7 DI 與 RC
 
 - **RD-16**（補）：材質＝（shader 的 variant 表：vertex 可省、每個顏色空間一個 fragment；參數；貼圖；混合／深度／cull）；`vertexShader` 蓋過表裡的 vertex。
-- **RD-19**（改）：`ShaderData` version 3——variant 以 `ShaderVariantKey`（stage × pass × 顏色空間 × dither）存；加軸的值不升版本；退回規則只在 `ResolveVariant` 一處。
+- **RD-19**（改）：`ShaderData` version 4——variant 以 `ShaderVariantKey`（stage × pass × 顏色空間 × dither）存；加軸的值不升版本；退回規則只在 `ResolveVariant` 一處。
 - **RD-4**（補）：材質的 vertex 階段（輸入 `Mesh3DVertex`、輸出整個 `Mesh3DVarying`、uniform slot 0 的 `worldFromView` 與 `lodPosition`、slot 1 的參數、storage slot 0 的 range 表）；define 的表。
 - **IN-1**（補）：材質的值含 vertex 階段。
 - **RC-E0-1**：vertex 階段要讀貼圖（高度圖位移、頂點動畫的貼圖）→ vertex sampler 的 slot 規則（SDL_GPU 的 vertex 資源是另一組），`MaterialVertexMisfit` 放寬。
-- **RC-E0-2**：要第三種軸（MSAA 的 sample 數若要進 shader、GPU 蒙皮）→ `ShaderVariantKey` 加欄位、檔案 version 4。
+- **RC-E0-2**：要第三種軸（MSAA 的 sample 數若要進 shader、GPU 蒙皮）→ `ShaderVariantKey` 加欄位、檔案 version 5。
 - **RC-E0-3**：作者要逐個 pass 指 vertex（主 pass 與 prepass 用不同的 vertex）→ `vertexShader` 改成以 pass 分（Bevy 的 `prepass_vertex_shader`）；今天由「prepass 先退回 main vertex」的規則涵蓋大多數。
+- **RC-E0-4**（實作時補，dev_log `2026_12_04_gyo2_render_e0_material_shader`）：作者要「只有 vertex 階段讀的參數」→ fragment 的 `MaterialMisfit` 對參數的 uniform 改成可以不宣告（今天 vertex 階段有參數時 fragment 也要宣告同一個 cbuffer；放寬是改既有判定，E0 不做。Bevy 的材質 bind group 兩個階段共用）。
 
 ### E.3.8 停止條件
 
@@ -440,14 +441,14 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 
 | 批 | 段別（根據） | 實作者／審查者／驗證者（模型／檔位） | 前置 | 估（粗估、未量） |
 |---|---|---|---|---|
-| E0 render-material-shader | 上段（公開介面：`Material3d` 的 vertex 階段、`MaterialShader`；資料形式：`ShaderData` version 3；ABI：vertex 階段、`worldFromView`） | Opus／high、Opus／high、Opus | B1、B2、B4（已合併）、C1 | 11～15 h |
+| E0 render-material-shader | 上段（公開介面：`Material3d` 的 vertex 階段、`MaterialShader`；資料形式：`ShaderData` version 4；ABI：vertex 階段、`worldFromView`） | Opus／high、Opus／high、Opus | B1、B2、B4（已合併）、C1 | 11～15 h |
 | E1 render-particles | 上段（公開介面：`ParticleEmitter`、`BlendMode::Add`、材質檔的值、`Queue3d` 的輸入、billboard vertex 對實例的讀法） | Opus／high、Opus／high、Opus | E0、B1、A4 | 22～30 h（宣告第一版的值；見下面的說明） |
 | E2 render-trails | 下段（只加 `Trail`；用 E1 的機制） | Opus／high、Opus／high、Opus | E1 | 8～12 h |
 | E3 render-decals | 上段（公開介面、ABI、`Pass3D` 的欄位） | Opus／high、Opus／high、Opus | B4、C4（＋X-1、X-2） | 14～22 h（＋4～6 h 若 X-1 落到 E3） |
 
 合計 55～79 h（＋4～6 h）。
 
-**E0＋E1 的估時**：主會話的指示是「E1 照第一版再加 8～12 h」（第一版裡 Q-E1-1 B 的代價：材質的 vertex shader）。拆成 E0 之後我估 **E0 11～15 h、E1 22～30 h**：E0 比 8～12 h 多一點，因為它不只 vertex 階段，還要一次定好容得下 C4、F2 軸的 variant 表與 `ShaderData` version 3（處理器、loader、名字的表），以及 Q-F2-1 B 要的 range 表與 `lodPosition` 的預留（約 1 h）；E1 拿掉了逐相機在 CPU 算矩陣、加了兩支 billboard vertex，大致相抵，維持第一版的值。所以 E0＋E1＝33～45 h，比「22～30＋8～12＝30～42 h」多 1～3 h。另一面：F2 原本為 variant 表估的 6～10 h（#419 第 2.10 節）大半移到 E0，range 表與 LOD 位置的接法也在 E0，F2 的估時可由 F 卡重估（第 E.8 節 X-4）。純粹 Code Review（Fable／high）由主會話照規則排；每批合併前照批次表〈每批的設計審查〉審查。PR：E 段一條線、一個 PR，段內各批各自 commit（開卡的指示）。
+**E0＋E1 的估時**：主會話的指示是「E1 照第一版再加 8～12 h」（第一版裡 Q-E1-1 B 的代價：材質的 vertex shader）。拆成 E0 之後我估 **E0 11～15 h、E1 22～30 h**：E0 比 8～12 h 多一點，因為它不只 vertex 階段，還要一次定好容得下 C4、F2 軸的 variant 表與 `ShaderData` version 4（處理器、loader、名字的表），以及 Q-F2-1 B 要的 range 表與 `lodPosition` 的預留（約 1 h）；E1 拿掉了逐相機在 CPU 算矩陣、加了兩支 billboard vertex，大致相抵，維持第一版的值。所以 E0＋E1＝33～45 h，比「22～30＋8～12＝30～42 h」多 1～3 h。另一面：F2 原本為 variant 表估的 6～10 h（#419 第 2.10 節）大半移到 E0，range 表與 LOD 位置的接法也在 E0，F2 的估時可由 F 卡重估（第 E.8 節 X-4）。純粹 Code Review（Fable／high）由主會話照規則排；每批合併前照批次表〈每批的設計審查〉審查。PR：E 段一條線、一個 PR，段內各批各自 commit（開卡的指示）。
 
 ## E.8 和 C、D、F 會碰到的地方（主會話排先後）
 
@@ -462,7 +463,7 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 | `ShaderAbi.hpp`、`Lighting.hlsli`、`Mesh3D.hlsli`、`mesh3d.vert.hlsl` | E3 的 sampler 規則、`GpuView` 末尾、`Mesh3DVarying` 末尾 | C1／C2（陰影的 ABI）、D3（motion vector 的 varying）、F2（dither） | 都是「接在最後」的改法；後合併的照順序接 |
 | `MaterialLoader.cpp`／`.hpp` | E1 的 `"add"`；E0 的 shader 名字改走 `MaterialShaderOf`（檔案格式不變） | F1（貼圖的 `format` 多壓縮格式） | 不同欄位，衝突小 |
 | ★ `Drawables.hpp` 的 `MaterialShader`、`Material3d`；`RenderCommands.hpp` 的 `ExtractedMaterial`、`MeshGeometry::worldFromView`；`src/Material.cpp`、`StandardMaterial.cpp` | E0 | **F2**（dither 軸）、**C4**（prepass 軸） | E0 定形狀，C4、F2 只加值與退回 |
-| ★ `ShaderData.hpp`、`src/ShaderLoader.cpp`、`sdl_gpu` 的 shader tool（`--process`） | E0（version 3、`stages`、define 表） | **F2**（dither 的 define）、**C4**（prepass 的 define） | 版本只升這一次；C4、F2 不升版 |
+| ★ `ShaderData.hpp`、`src/ShaderLoader.cpp`、`sdl_gpu` 的 shader tool（`--process`） | E0（version 4、`stages`、define 表） | **F2**（dither 的 define）、**C4**（prepass 的 define） | 版本只升這一次；C4、F2 不升版 |
 | ★ `ShaderAbi.hpp` 的 vertex 階段規則、`Mesh3DViewUniform`；`Mesh3D.hlsli` 的 `Mesh3DView` | E0 | C1（`Instance3D` 的 location 9、`Mesh3DVarying` 的旗標）、F2、E3 | E0 在 C1 之後，照 C1 的形狀接 |
 | `GPUDevice.cpp` 的 `Pipeline3DFor`（鍵多 vertex） | E0 | F2（選 dither variant）、C4（prepass 的 pipeline） | 同一個函式：E0 先，後者照 `ResolveVariant` 接 |
 
@@ -473,7 +474,7 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 - **X-3 D1 的 bloom 要不要用 `BlendMode::Add`**：E1 的 `Add` 所有 pass 種類都收。Bevy 的 bloom 合成用的混合〔未確認：沒讀 `bevy_post_process/src/bloom/`〕；D 段若要常數係數的混合，那是另一個值，不改 `Add` 的意思。
 - **X-4 E0 的 variant 軸給 C4、F2**（主會話排 E0 在第 2 波開頭、只由 E0 改一次）：
   - **C4**：在 `ShaderPass` 加 `Prepass`；`ResolveVariant` 加兩條退回（`Vertex／Prepass` → 材質的 `Vertex／Main` → Engine 的預設；`Fragment／Prepass` → Engine 的 prepass fragment）；define 表加一列。#417 第 5.3 節第 3 點現在寫「材質不能換 prepass 的 shader、先用幾何法線」——E0 之後，**換了 vertex 的材質在 prepass 也要用它自己的 vertex**，否則 prepass 的深度和主 pass 不同（風吹的草會在 prepass 留下靜止的深度）。這一點建議 C4 寫進它的設計；法線圖的 prepass（RC-C4-2）也可以用 `Fragment／Prepass` 的值做。陰影（C1、C2）用 `Prepass` 的 variant 時同理。
-  - **F2**（Q-F2-2 A、Q-F2-1 B 已定）：`dither` 加 `true`（vertex 與 fragment 都有）；退回 `true → false`；define `GYO_VISIBILITY_RANGE_DITHER_ON`；**不升 `ShaderData` 版本**（#419 第 2.3 節第 3 點寫的「version 加一」由 E0 的 version 3 涵蓋）。`MaterialShader` 的「顏色空間 × dither 表」就是 E0 的表加值。LOD 等級：填 `MeshGeometry::visibilityRanges`（E0 預留的 vertex storage slot 0）、實例指格（`Instance3D` 上，F2 定）、dither variant 的 vertex 以 `lodPosition` 算距離與等級、`Mesh3DVarying` 末尾加等級（每支 Engine 的 vertex shader 一起改）。陰影 view 的 `lodPosition` 原點和 C1 一起定。
+  - **F2**（Q-F2-2 A、Q-F2-1 B 已定）：`dither` 加 `true`（vertex 與 fragment 都有）；退回 `true → false`；define `GYO_VISIBILITY_RANGE_DITHER_ON`；**不升 `ShaderData` 版本**（#419 第 2.3 節第 3 點寫的「version 加一」由 E0 的 version 4 涵蓋）。`MaterialShader` 的「顏色空間 × dither 表」就是 E0 的表加值。LOD 等級：填 `MeshGeometry::visibilityRanges`（E0 預留的 vertex storage slot 0）、實例指格（`Instance3D` 上，F2 定）、dither variant 的 vertex 以 `lodPosition` 算距離與等級、`Mesh3DVarying` 末尾加等級（每支 Engine 的 vertex shader 一起改）。陰影 view 的 `lodPosition` 原點和 C1 一起定。
 - 共享筆記：`gyo2-render-e-coordination.zh-Hant.md`（這組會話的共享筆記資料夾）。
 
 ## E.9 交使用者的選項
@@ -500,7 +501,7 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 6. 批次表 E3 的「盒子」讀成「四邊形 × 淡出厚度」（Bevy 的 forward decal 不是 box 投影）。
 7. 材質檔的 `"add"` 不升版本。
 8. E0：材質的 shader 是一張表（可帶 vertex 與 fragment）＋可省的 `vertexShader`（Bevy 是兩個 `ShaderRef`；Godot 是一份 shader 兩個函式）。
-9. E0：variant 鍵是固定欄位的列舉 struct、寫進 `ShaderData` version 3；C4、F2 加值不升版（Bevy 的鍵是執行時的位元）。
+9. E0：variant 鍵是固定欄位的列舉 struct、寫進 `ShaderData` version 4；C4、F2 加值不升版（Bevy 的鍵是執行時的位元）。
 10. E0（C4 加的退回）：prepass 的 vertex 先退回材質自己的 main vertex（照 Godot；Bevy 的 `prepass_vertex_shader` 不沿用）。
 11. E1：粒子的角度放在實例 `world` 的 3×3，不加實例欄位（Godot 放 `INSTANCE_CUSTOM.x`）。
 12. E1、E2：材質沒有 vertex 階段時 `effect_render` 補上內建的 billboard／帶的 vertex（hanabi 式）；作者給了就不動（Godot 要作者自己設）。

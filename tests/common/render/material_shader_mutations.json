@@ -1,0 +1,191 @@
+{
+ "version": 1,
+ "description": "Declared mutants of a material's shader variants and vertex stage (render-effects declaration E0, E.3.6; RD-16, RD-19, RD-4, IN-1 as E.3.7 writes them): the variant key and its one fallback, the shader file's keys, the processor's vertex stage, a material's vertex stage and its table, the view's camera values, the range table and the backend's pipeline key. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9); threshold 20. The ones in GPUDevice.cpp and the vertex values' need a GPU (label gpu). ms-tool-vertex-main is killed by the build: the test shaders' processing fails (the fragment stage's main is not a vertex stage). ms-ranges-no-fallback's draw is a programmer error the backend asserts (GYO_ASSERT) where the release build skips and counts: either output kills it.",
+ "mutants": [
+  {
+   "id": "ms-pipeline-key-without-vertex",
+   "what": "IN-1/RD-16: the backend's 3D pipeline key leaves the vertex stage out (two materials of one fragment stage share the first one's pipeline)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-16",
+    "render-effects-declaration E.3.7 IN-1"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "p.colour == colour && p.vertex == vertex && p.depthTest",
+   "replace": "p.colour == colour && p.depthTest",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu material: a material's vertex stage is part of its pipeline*",
+   "expect": "\\[e0\\-gm\\-vertex\\-pipeline\\]"
+  },
+  {
+   "id": "ms-vertex-shader-not-overriding",
+   "what": "RD-16: a material's vertexShader does not stand for its shader's vertex variants (the shader's own are kept)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-16"
+   ],
+   "file": "engine/modules/render/src/Material.cpp",
+   "find": "        std::erase_if(out.shaders, isVertex);\n        for (const ExtractedShaderVariant& variant : *vertexIds) {\n            if (isVertex(variant)) SetShader(out, variant.key, variant.id);\n        }\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: a material's vertexShader stands for its shader's vertex stage*",
+   "expect": "\\[e0\\-vertex\\-shader\\-overrides\\]"
+  },
+  {
+   "id": "ms-material-equality-without-shaders",
+   "what": "IN-1: two extracted materials that differ in their shaders alone are equal (a pass keeps one; a vertex stage of its own is lost)",
+   "guards": [
+    "render-effects-declaration E.3.7 IN-1"
+   ],
+   "file": "engine/modules/render/include/engine/render/RenderCommands.hpp",
+   "find": "        return a.shaders == b.shaders && a.parameters == b.parameters",
+   "replace": "        return a.parameters == b.parameters",
+   "target": "gyo_render_tests",
+   "cases": "render: a material's vertexShader stands for its shader's vertex stage*",
+   "expect": "\\[e0\\-material\\-vertex\\-differs\\]"
+  },
+  {
+   "id": "ms-resolve-across-stages",
+   "what": "RD-19: ResolveVariant falls back across stages (a fragment variant stands for a missing vertex one)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-19"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderData.hpp",
+   "find": "    if (available(wanted)) return wanted;\n    return std::nullopt;",
+   "replace": "    if (available(wanted)) return wanted;\n    ShaderVariantKey other = wanted;\n    other.stage = ShaderStage::Fragment;\n    if (available(other)) return other;\n    return std::nullopt;",
+   "target": "gyo_render_tests",
+   "cases": "render: variant keys are ordered*",
+   "expect": "\\[e0\\-resolve\\-no\\-stage\\]"
+  },
+  {
+   "id": "ms-resolve-other-colour-space",
+   "what": "RD-19: a fragment variant of the colour space wanted, missing, falls back to the other colour space",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-19"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderData.hpp",
+   "find": "    if (available(wanted)) return wanted;\n    return std::nullopt;",
+   "replace": "    if (available(wanted)) return wanted;\n    ShaderVariantKey other = wanted;\n    other.colourSpace = wanted.colourSpace == ColourSpace::Linear ? ColourSpace::Encoded : ColourSpace::Linear;\n    if (available(other)) return other;\n    return std::nullopt;",
+   "target": "gyo_render_tests",
+   "cases": "render: variant keys are ordered*",
+   "expect": "\\[e0\\-resolve\\-no\\-space\\]"
+  },
+  {
+   "id": "ms-loader-key-twice",
+   "what": "RD-19: the loader takes one key twice (which variant a key names is the file's order)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-19"
+   ],
+   "file": "engine/modules/render/src/ShaderLoader.cpp",
+   "find": "!(data.variants.back().key < *key)",
+   "replace": "*key < data.variants.back().key",
+   "target": "gyo_render_tests",
+   "cases": "render shader data: a variant key*",
+   "expect": "\\[e0\\-key\\-twice\\]"
+  },
+  {
+   "id": "ms-loader-stage-ignored",
+   "what": "RD-19: the loader does not read the key's stage byte (every variant a fragment one)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-19"
+   ],
+   "file": "engine/modules/render/src/ShaderLoader.cpp",
+   "find": "const ShaderVariantKey key{static_cast<ShaderStage>(stage),",
+   "replace": "const ShaderVariantKey key{ShaderStage::Fragment,",
+   "target": "gyo_render_tests",
+   "cases": "render shader data: a file of a vertex and a fragment stage*",
+   "expect": "\\[e0\\-read\\-keys\\]"
+  },
+  {
+   "id": "ms-tool-vertex-main",
+   "what": "RD-4: the processor compiles the vertex stage from main (the fragment stage's entry point), not VertexMain",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-4",
+    "render-effects-declaration E.3.7 RD-19"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "\"_vertex\", SDL_SHADERCROSS_SHADERSTAGE_VERTEX, \"VertexMain\");",
+   "replace": "\"_vertex\", SDL_SHADERCROSS_SHADERSTAGE_VERTEX, \"main\");",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shader data: a material of a vertex and a fragment stage*",
+   "expect": "test_material_vertex",
+   "expect_build_failure": true
+  },
+  {
+   "id": "ms-world-from-view-not-pushed",
+   "what": "RD-4: the view uniform's worldFromView is not filled (all zero: a vertex stage has no camera axes)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-4"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
+   "find": "        u.worldFromView[i] = view.worldFromView.values[i];\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu material: a material's vertex stage reads the pass's view to world*",
+   "expect": "\\[e0\\-gm\\-world\\-from\\-view\\]"
+  },
+  {
+   "id": "ms-world-from-view-inverted",
+   "what": "RD-4: the pass's worldFromView is the camera's viewFromWorld (the axes and position of the inverse)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-4"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "        pass.worldFromView = *worldFromView;",
+   "replace": "        pass.worldFromView = viewFromWorld;",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the pass holds the camera's world*",
+   "expect": "\\[e0\\-world\\-from\\-view\\]"
+  },
+  {
+   "id": "ms-lod-position-not-pushed",
+   "what": "RD-4: the view uniform's lodPosition is not filled (a level of detail measured from the origin)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-4"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
+   "find": "    u.lodPosition[0] = view.lodPosition.x;\n    u.lodPosition[1] = view.lodPosition.y;\n    u.lodPosition[2] = view.lodPosition.z;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu material: a material's vertex stage reads the pass's level-of-detail*",
+   "expect": "\\[e0\\-gm\\-lod\\-position\\]"
+  },
+  {
+   "id": "ms-ranges-no-fallback",
+   "what": "RD-4: a pass without visibility ranges gets no range table (no fallback of one zero range: its vertex stage that reads them has nothing bound)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-4"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "            if (upload.ranges.empty()) upload.ranges.push_back(M::Vec4{});",
+   "replace": "            if (upload.ranges.empty()) continue;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu material: a material's vertex stage reads the pass's level-of-detail*",
+   "expect": "\\[e0\\-gm\\-ranges\\-fallback\\]|visibility ranges has them placed"
+  },
+  {
+   "id": "ms-vertex-parameters-not-pushed",
+   "what": "RD-4: the material's parameters are not pushed to its vertex stage's uniform slot 1",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-4"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "                    SDL_PushGPUVertexUniformData(cmd, Abi::kMaterialVertexParametersSlot, material->parameters.data(),\n                                                 static_cast<std::uint32_t>(material->parameters.size()));\n",
+   "replace": "                    static_cast<void>(material);\n",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu material: a material's own vertex stage moves its vertices*",
+   "expect": "\\[e0\\-gm\\-vertex\\-offset\\]"
+  },
+  {
+   "id": "ms-vertex-misfit-sampler",
+   "what": "RD-4: MaterialVertexMisfit takes a vertex stage that samples a texture (RC-E0-1: the file keeps no vertex sampler)",
+   "guards": [
+    "render-effects-declaration E.3.7 RD-4"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
+   "find": "    if (shader.samplers != 0 || shader.storageTextures != 0 || shader.viewTextures != 0) {",
+   "replace": "    if (shader.storageTextures != 0 || shader.viewTextures != 0) {",
+   "target": "gyo_render_tests",
+   "cases": "render: a material's vertex stage takes*",
+   "expect": "\\[e0\\-vertex\\-sampler\\]"
+  }
+ ]
+}

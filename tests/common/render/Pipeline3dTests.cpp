@@ -64,8 +64,7 @@ R::Extracted3dItem Item(const std::uint64_t entity, const float z, const R::Blen
 // The materials the items name: 0, the white texture's unlit (every Item's); 1, the unlit one of texture 7.
 R::ExtractedMaterial Unlit(const R::TextureId texture) {
     R::ExtractedMaterial material;
-    material.encoded = R::ShaderId{1};
-    material.linear = R::ShaderId{2};
+    material.shaders = {{R::FragmentKey(R::ColourSpace::Encoded), R::ShaderId{1}}, {R::FragmentKey(R::ColourSpace::Linear), R::ShaderId{2}}};
     material.textures = {texture};
     return material;
 }
@@ -649,4 +648,30 @@ TEST_CASE("compose: a later Hdr camera clears only its own picture and blends it
     const auto* overTonemap = std::get_if<R::PassFullscreen>(&out.passes[4]);
     CHECK_MESSAGE((overTonemap != nullptr && overTonemap->inputs[0] == R::TextureId{21} && overTonemap->blend == R::BlendMode::Alpha),
                   "[cp-hdr-each-tonemaps] each Hdr camera tonemaps its own picture");
+}
+
+TEST_CASE("pipeline3d: the pass holds the camera's world and position for a vertex stage; two materials of another vertex stage are two draws") {
+    // E declaration E.3.4, M4.
+    std::vector<R::Extracted3dItem> items{Item(1, 3.0F), Item(2, 4.0F)};
+    items[0].mesh = R::MeshId{10};
+    items[1].mesh = R::MeshId{10};
+    const std::optional<R::Pass3D> pass = R::Queue3d(Camera3d(), items, kMaterials);
+    REQUIRE(pass.has_value());
+    const M::Matrix4 world = At(1, 0, -2);
+    bool same = true;
+    for (std::size_t i = 0; i < 16; ++i) same = same && Near(pass->worldFromView.values[i], world.values[i]);
+    CHECK_MESSAGE(same, "[e0-world-from-view] the camera's GlobalTransform");
+    CHECK_MESSAGE((Near(pass->lodPosition.x, 1.0F) && Near(pass->lodPosition.y, 0.0F) && Near(pass->lodPosition.z, -2.0F)),
+                  "[e0-lod-position] the camera's position");
+    CHECK_MESSAGE(pass->visibilityRanges.empty(), "[e0-ranges-empty] no visibility ranges (F2 fills them)");
+    REQUIRE_MESSAGE(pass->draws.size() == 1, "one mesh, one material: one draw");
+    // The same mesh with a material that differs from the first in its vertex stage alone.
+    std::vector<R::ExtractedMaterial> materials = kMaterials;
+    R::ExtractedMaterial billboard = kMaterials[0];
+    R::SetShader(billboard, R::VertexKey(), R::ShaderId{9});
+    const std::uint32_t other = R::AddMaterial(materials, billboard);
+    items[1].material = other;
+    const std::optional<R::Pass3D> two = R::Queue3d(Camera3d(), items, materials);
+    REQUIRE(two.has_value());
+    CHECK_MESSAGE((other == 2 && two->draws.size() == 2 && two->materials.size() == 2), "[e0-vertex-apart] another vertex stage: another material, another draw");
 }

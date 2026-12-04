@@ -25,14 +25,15 @@ namespace GYO::Plugins::SDLGPU {
     return shaders;
 }
 
-// The id of a processed test shader's variant for a target of this colour space (RenderShaders::Loaded); ShaderId{}
-// when it has no such variant. A test shader that does not load fails the case, saying why.
+// The id of a processed test shader's variant of this key (RenderShaders::Loaded; by default the fragment stage's for
+// a target of bytes); ShaderId{} when it has no such variant. A test shader that does not load fails the case, saying
+// why.
 [[nodiscard]] inline Engine::Render::ShaderId TestShader(const std::string_view name,
-                                                         const Engine::Render::ColourSpace space = Engine::Render::ColourSpace::Encoded) {
+                                                         const Engine::Render::ShaderVariantKey key = Engine::Render::FragmentKey(Engine::Render::ColourSpace::Encoded)) {
     std::string why;
     const std::shared_ptr<const Engine::Render::ShaderData> data = TestShaderData(name, &why);
     REQUIRE_MESSAGE(data.get() != nullptr, why);
-    return TestShaderNames().Loaded(data, space);
+    return TestShaderNames().Loaded(data, key);
 }
 
 // The built-in unlit material of texture (the white one: the instance's colour alone), its shaders named in shaders
@@ -41,8 +42,8 @@ namespace GYO::Plugins::SDLGPU {
                                                                 Engine::Render::RenderShaders& shaders = TestShaderNames()) {
     namespace Abi = Engine::Render::ShaderAbi;
     Engine::Render::ExtractedMaterial material;
-    material.encoded = shaders.Named(Abi::ShaderName(Abi::kMesh3DFragmentSource));
-    material.linear = shaders.Named(Abi::ShaderName(Abi::kMesh3DLinearFragmentSource));
+    material.shaders = {{Engine::Render::FragmentKey(Engine::Render::ColourSpace::Encoded), shaders.Named(Abi::ShaderName(Abi::kMesh3DFragmentSource))},
+                        {Engine::Render::FragmentKey(Engine::Render::ColourSpace::Linear), shaders.Named(Abi::ShaderName(Abi::kMesh3DLinearFragmentSource))}};
     material.textures = {texture};
     return material;
 }

@@ -26,21 +26,22 @@ namespace GYO::Engine::Render {
 ShaderId RenderShaders::Named(const std::string_view name) {
     if (name.empty()) return ShaderId{};
     if (const auto found = named_.find(name); found != named_.end()) return ShaderId{found->second};
-    entries_.push_back(Entry{std::string(name), nullptr, ColourSpace::Encoded, false});
+    entries_.push_back(Entry{std::string(name), nullptr, ShaderVariantKey{}, false});
     const auto id = static_cast<std::uint32_t>(entries_.size());
     named_.emplace(std::string(name), id);
     return ShaderId{id};
 }
 
-ShaderId RenderShaders::Loaded(const ShaderKey& key, const ShaderData* data, std::shared_ptr<const ShaderData> holder, const ColourSpace space) {
-    if (data == nullptr || data->VariantFor(space) == nullptr) return ShaderId{};
-    auto slot = std::make_pair(key, space);
+ShaderId RenderShaders::Loaded(const ShaderKey& key, const ShaderData* data, std::shared_ptr<const ShaderData> holder,
+                               const ShaderVariantKey variant) {
+    if (data == nullptr || data->VariantFor(variant) == nullptr) return ShaderId{};
+    auto slot = std::make_pair(key, variant);
     if (const auto found = loaded_.find(slot); found != loaded_.end()) {
         entries_[found->second - 1].asked = true;
         return ShaderId{found->second};
     }
     if (holder == nullptr) {
-        // One copy per key: the other variant's entry, when there is one, already holds it.
+        // One copy per key: another variant's entry, when there is one, already holds it.
         for (const auto& [other, id] : loaded_) {
             if (other.first == key) {
                 holder = entries_[id - 1].data;
@@ -49,19 +50,19 @@ ShaderId RenderShaders::Loaded(const ShaderKey& key, const ShaderData* data, std
         }
         if (holder == nullptr) holder = std::make_shared<const ShaderData>(*data);
     }
-    entries_.push_back(Entry{std::string(), std::move(holder), space, true});
+    entries_.push_back(Entry{std::string(), std::move(holder), variant, true});
     const auto id = static_cast<std::uint32_t>(entries_.size());
     loaded_.emplace(std::move(slot), id);
     return ShaderId{id};
 }
 
-ShaderId RenderShaders::Loaded(std::shared_ptr<const ShaderData> data, const ColourSpace space) {
+ShaderId RenderShaders::Loaded(std::shared_ptr<const ShaderData> data, const ShaderVariantKey variant) {
     const ShaderData* raw = data.get();
     // Members set one by one: GCC's -Wmissing-field-initializers warns about a designated initializer that skips
     // the members before the one it names.
     ShaderKey key;
     key.held = raw;
-    return Loaded(key, raw, std::move(data), space);
+    return Loaded(key, raw, std::move(data), variant);
 }
 
 const std::string* RenderShaders::NameOf(const ShaderId id) const noexcept {
@@ -72,8 +73,8 @@ const std::string* RenderShaders::NameOf(const ShaderId id) const noexcept {
 std::optional<LoadedVariant> RenderShaders::DataOf(const ShaderId id) const noexcept {
     if (id.value == 0 || id.value > entries_.size()) return std::nullopt;
     const Entry& entry = entries_[id.value - 1];
-    if (entry.data == nullptr || entry.data->VariantFor(entry.space) == nullptr) return std::nullopt;
-    return LoadedVariant(*entry.data, entry.space);
+    if (entry.data == nullptr || entry.data->VariantFor(entry.variant) == nullptr) return std::nullopt;
+    return LoadedVariant(*entry.data, entry.variant);
 }
 
 void RenderShaders::EndFrame() {
@@ -89,11 +90,17 @@ void RenderShaders::EndFrame() {
     }
 }
 
+MaterialShader MaterialShaderOf(const std::string_view encoded, const std::string_view linear) {
+    MaterialShader shader;
+    if (!encoded.empty()) shader.variants.push_back(NamedShaderVariant{FragmentKey(ColourSpace::Encoded), std::string(encoded)});
+    if (!linear.empty()) shader.variants.push_back(NamedShaderVariant{FragmentKey(ColourSpace::Linear), std::string(linear)});
+    return shader;
+}
+
 Material3d UnlitMaterial(ImageRef image, const TextureFilter filter, const BlendMode blend, const bool depthTest,
                          const std::optional<bool> depthWrite, const CullMode cull) {
     Material3d material;
-    material.shader = MaterialShader{std::string(ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource)),
-                                     std::string(ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource))};
+    material.shader = MaterialShaderOf(ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource), ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource));
     material.textures.push_back(MaterialTexture{std::move(image), filter});
     material.blend = blend;
     material.depthTest = depthTest;
@@ -150,11 +157,28 @@ ResolvedShader ResolveShader(const ShaderRef& shader, const WorldAsset::AssetVie
 
 } // namespace
 
-std::optional<ShaderId> ShaderIdOf(const ShaderRef& shader, const WorldAsset::AssetView* view, RenderShaders& shaders, const ColourSpace space) {
-    if (const auto* names = std::get_if<MaterialShader>(&shader)) return shaders.Named(space == ColourSpace::Linear ? names->linear : names->encoded);
-    ResolvedShader resolved = ResolveShader(shader, view);
-    if (resolved.data == nullptr) return std::nullopt;
-    return shaders.Loaded(resolved.key, resolved.data, std::move(resolved.holder), space);
+std::optional<std::vector<ExtractedShaderVariant>> ShaderIdsOf(const ShaderRef& shader, const WorldAsset::AssetView* view, RenderShaders& shaders) {
+    std::vector<ExtractedShaderVariant> ids;
+    if (const auto* names = std::get_if<MaterialShader>(&shader)) {
+        for (const NamedShaderVariant& variant : names->variants) ids.push_back(ExtractedShaderVariant{variant.key, shaders.Named(variant.name)});
+    } else {
+        ResolvedShader resolved = ResolveShader(shader, view);
+        if (resolved.data == nullptr) return std::nullopt;
+        for (const ShaderVariantEntry& variant : resolved.data->variants) {
+            ids.push_back(ExtractedShaderVariant{variant.key, shaders.Loaded(resolved.key, resolved.data, resolved.holder, variant.key)});
+        }
+    }
+    // A table the author made may list its variants in any order: ExtractedMaterial's is in key order.
+    std::erase_if(ids, [](const ExtractedShaderVariant& v) { return v.id == ShaderId{}; });
+    std::sort(ids.begin(), ids.end(), [](const ExtractedShaderVariant& a, const ExtractedShaderVariant& b) { return a.key < b.key; });
+    return ids;
+}
+
+std::optional<ShaderId> ShaderIdOf(const ShaderRef& shader, const WorldAsset::AssetView* view, RenderShaders& shaders, const ShaderVariantKey key) {
+    const std::optional<std::vector<ExtractedShaderVariant>> ids = ShaderIdsOf(shader, view, shaders);
+    if (!ids) return std::nullopt;
+    const auto found = std::find_if(ids->begin(), ids->end(), [key](const ExtractedShaderVariant& v) { return v.key == key; });
+    return found != ids->end() ? found->id : ShaderId{};
 }
 
 namespace {
@@ -232,11 +256,26 @@ std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, con
         if (game.data->use != ShaderUse::Material) return refuse("a material's shader is a full-screen shader");
         out.fromContent = true;
     }
-    const std::optional<ShaderId> encoded = ShaderIdOf(material.shader, view, shaders, ColourSpace::Encoded);
-    const std::optional<ShaderId> linear = ShaderIdOf(material.shader, view, shaders, ColourSpace::Linear);
-    if (!encoded || !linear) return std::nullopt;
-    out.encoded = *encoded;
-    out.linear = *linear;
+    std::optional<std::vector<ExtractedShaderVariant>> ids = ShaderIdsOf(material.shader, view, shaders);
+    if (!ids) return std::nullopt;
+    out.shaders = std::move(*ids);
+    if (material.vertexShader) {
+        const ResolvedShader vertexGame = ResolveShader(*material.vertexShader, view);
+        if (!std::holds_alternative<MaterialShader>(*material.vertexShader)) {
+            if (vertexGame.data == nullptr) return std::nullopt;
+            if (vertexGame.data->use != ShaderUse::Material) return refuse("a material's vertex shader is a full-screen shader");
+            out.fromContent = true;
+        }
+        const std::optional<std::vector<ExtractedShaderVariant>> vertexIds = ShaderIdsOf(*material.vertexShader, view, shaders);
+        if (!vertexIds) return std::nullopt;
+        const auto isVertex = [](const ExtractedShaderVariant& v) { return v.key.stage == ShaderStage::Vertex; };
+        if (std::none_of(vertexIds->begin(), vertexIds->end(), isVertex)) return refuse("a material's vertex shader has no vertex variant");
+        // The vertex shader's vertex variants stand for the shader's own (RD-16).
+        std::erase_if(out.shaders, isVertex);
+        for (const ExtractedShaderVariant& variant : *vertexIds) {
+            if (isVertex(variant)) SetShader(out, variant.key, variant.id);
+        }
+    }
     if (const auto* bytes = std::get_if<std::vector<std::uint8_t>>(&material.parameters)) {
         out.parameters = *bytes;
     } else if (std::holds_alternative<MaterialShader>(material.shader)) {

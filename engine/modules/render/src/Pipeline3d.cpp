@@ -237,6 +237,12 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
     pass.viewport = PixelRect{static_cast<std::uint32_t>(vp.position.x), static_cast<std::uint32_t>(vp.position.y),
                               static_cast<std::uint32_t>(vp.size.x), static_cast<std::uint32_t>(vp.size.y)};
     pass.clipFromWorld = camera.view.clipFromWorld;
+    // The camera's GlobalTransform (a valid view's view point has an inverse, CameraView) and its position, for a
+    // material's vertex stage (a billboard's axes, a level of detail's distance).
+    if (const std::optional<Math::Matrix4> worldFromView = Math::Inverse(viewFromWorld)) {
+        pass.worldFromView = *worldFromView;
+        pass.lodPosition = Math::TransformPoint(*worldFromView, Math::Vec3{});
+    }
     pass.clearDepth = camera.clearDepth;
     // The camera's part of the lighting; its lights are mesh_render's (LightsFor).
     pass.lighting = ViewLightingOf(camera);

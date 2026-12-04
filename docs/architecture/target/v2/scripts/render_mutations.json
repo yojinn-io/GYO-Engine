@@ -1276,8 +1276,8 @@
     "sdl section 7"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "p.colour == colour && p.depthTest == draw.depthTest && ",
-   "replace": "p.colour == colour && ",
+   "find": "p.vertex == vertex && p.depthTest == draw.depthTest && ",
+   "replace": "p.vertex == vertex && ",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass3d: depth*",
    "expect": "\\[g3\\-no\\-test\\-over\\]"
@@ -1412,7 +1412,7 @@
     "render section 8",
     "sdl section 7"
    ],
-   "file": "engine/modules/render/shaders/mesh3d.vert.hlsl",
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
    "find": "    const float4 worldPosition = mul(float4(input.position, 1.0f), world);",
    "replace": "    const float4 worldPosition = float4(input.position, 1.0f);",
    "target": "gyo_sdl_gpu_tests",
@@ -1426,7 +1426,7 @@
     "render section 8",
     "sdl section 7"
    ],
-   "file": "engine/modules/render/shaders/mesh3d.vert.hlsl",
+   "file": "engine/modules/render/shaders/Mesh3D.hlsli",
    "find": "    output.position = mul(worldPosition, clipFromWorld);",
    "replace": "    output.position = mul(mul(float4(input.position, 1.0f), clipFromWorld), world);",
    "target": "gyo_sdl_gpu_tests",

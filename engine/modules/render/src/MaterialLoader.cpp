@@ -74,13 +74,14 @@ Base::Result<Material3d, Asset::LoaderFailure<MaterialLoaderCode>> MaterialLoade
                 const std::optional<Json::Value> builtin = object && object->Size() == 1 ? object->Find("builtin") : std::nullopt;
                 if (!builtin || !builtin->AsObject()) return BadMember(context, "shader: an asset id, or {\"builtin\": {\"encoded\", \"linear\"}}");
                 const auto names = builtin->AsObject();
-                MaterialShader shader;
+                std::string encoded;
+                std::string linear;
                 for (const Json::Member name : *names) {
                     const std::optional<std::string> text = StringOf(name.value);
                     if (!text || (name.key != "encoded" && name.key != "linear")) return BadMember(context, "shader.builtin: encoded and linear names");
-                    (name.key == "encoded" ? shader.encoded : shader.linear) = *text;
+                    (name.key == "encoded" ? encoded : linear) = *text;
                 }
-                material.shader = std::move(shader);
+                material.shader = MaterialShaderOf(encoded, linear);
             }
             hasShader = true;
         } else if (key == "parameters") {

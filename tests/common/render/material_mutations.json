@@ -23,8 +23,8 @@
     "render-pipeline-declaration 17.6 RD-16"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    entries_.push_back(Entry{std::string(name), nullptr, ColourSpace::Encoded, false});\n    const auto id = static_cast<std::uint32_t>(entries_.size());",
-   "replace": "    entries_.push_back(Entry{std::string(name), nullptr, ColourSpace::Encoded, false});\n    const auto id = static_cast<std::uint32_t>(entries_.size() > 2 ? entries_.size() - 1 : entries_.size());",
+   "find": "    entries_.push_back(Entry{std::string(name), nullptr, ShaderVariantKey{}, false});\n    const auto id = static_cast<std::uint32_t>(entries_.size());",
+   "replace": "    entries_.push_back(Entry{std::string(name), nullptr, ShaderVariantKey{}, false});\n    const auto id = static_cast<std::uint32_t>(entries_.size() > 2 ? entries_.size() - 1 : entries_.size());",
    "target": "gyo_render_tests",
    "cases": "render: RenderShaders*",
    "expect": "\\[rd\\-shaders\\-not\\-reused\\]"
@@ -36,8 +36,8 @@
     "render-pipeline-declaration 17.6 RD-16"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    entries_.push_back(Entry{std::string(name), nullptr, ColourSpace::Encoded, false});\n    const auto id = static_cast<std::uint32_t>(entries_.size());",
-   "replace": "    entries_.push_back(Entry{std::string(name), nullptr, ColourSpace::Encoded, false});\n    const auto id = static_cast<std::uint32_t>(entries_.size() - 1);",
+   "find": "    entries_.push_back(Entry{std::string(name), nullptr, ShaderVariantKey{}, false});\n    const auto id = static_cast<std::uint32_t>(entries_.size());",
+   "replace": "    entries_.push_back(Entry{std::string(name), nullptr, ShaderVariantKey{}, false});\n    const auto id = static_cast<std::uint32_t>(entries_.size() - 1);",
    "target": "gyo_render_tests",
    "cases": "render: RenderShaders*",
    "expect": "\\[rd\\-shaders\\-from\\-one\\]"
@@ -63,8 +63,8 @@
     "render-pipeline-declaration 17.6 RD-16"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    material.shader = MaterialShader{std::string(ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource)),",
-   "replace": "    material.shader = MaterialShader{std::string(ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource)),",
+   "find": "    material.shader = MaterialShaderOf(ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource), ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource));",
+   "replace": "    material.shader = MaterialShaderOf(ShaderAbi::ShaderName(ShaderAbi::kMesh3DLinearFragmentSource), ShaderAbi::ShaderName(ShaderAbi::kMesh3DFragmentSource));",
    "target": "gyo_render_tests",
    "cases": "render: the built-in unlit material*",
    "expect": "\\[rd\\-unlit\\-shaders\\]"
@@ -144,7 +144,7 @@
    ],
    "file": "engine/modules/render/src/Material.cpp",
    "find": "    const auto found = std::find(materials.begin(), materials.end(), material);",
-   "replace": "    const auto found = std::find_if(materials.begin(), materials.end(), [&](const ExtractedMaterial& m) {\n        return m.encoded == material.encoded && m.linear == material.linear && m.textures == material.textures;\n    });",
+   "replace": "    const auto found = std::find_if(materials.begin(), materials.end(), [&](const ExtractedMaterial& m) {\n        return m.shaders == material.shaders && m.textures == material.textures;\n    });",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: materials of one value*",
    "expect": "\\[in\\-material\\-value\\]"
@@ -249,8 +249,8 @@
     "render-pipeline-declaration 17.6 RD-16"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "            if (p.colour == colour && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;",
-   "replace": "            const bool sameColour = p.colour.has_value() == colour.has_value() &&\n                                    (!colour || (p.colour->format == colour->format && p.colour->blend == colour->blend));\n            if (sameColour && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;",
+   "find": "            if (p.colour == colour && p.vertex == vertex && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;",
+   "replace": "            const bool sameColour = p.colour.has_value() == colour.has_value() &&\n                                    (!colour || (p.colour->format == colour->format && p.colour->blend == colour->blend));\n            if (sameColour && p.vertex == vertex && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu material: a material's textures*",
    "expect": "\\[gm\\-shader\\-pipeline\\]"

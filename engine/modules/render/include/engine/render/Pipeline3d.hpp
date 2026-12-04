@@ -82,15 +82,21 @@ struct MaterialReport final {
 [[nodiscard]] std::optional<Material3d> MaterialOf(const Mesh3d& mesh, const MeshMaterial3d* given, const WorldAsset::AssetView* view,
                                                    bool& fromContent);
 
-// A material's shader's id for a target of this colour space (the one way a ShaderRef becomes an id): a built-in one's
-// name through RenderShaders::Named; a game shader's variant through RenderShaders::Loaded, keyed by its asset's id and
-// life (AssetView::Life for a reference) or the address the author holds it at. nullopt: a game shader not loaded yet
-// in view; ShaderId{}: no shader of that kind. A full-screen pass whose author holds a ShaderRef takes its id here too.
-[[nodiscard]] std::optional<ShaderId> ShaderIdOf(const ShaderRef& shader, const WorldAsset::AssetView* view, RenderShaders& shaders, ColourSpace space);
+// A material's shader's variants' ids (the one way a ShaderRef becomes ids), in ascending key order: a built-in one's
+// names through RenderShaders::Named (an empty name: none of that variant); each of a game shader's variants through
+// RenderShaders::Loaded, keyed by its asset's id and life (AssetView::Life for a reference) or the address the author
+// holds it at. nullopt: a game shader not loaded yet in view.
+[[nodiscard]] std::optional<std::vector<ExtractedShaderVariant>> ShaderIdsOf(const ShaderRef& shader, const WorldAsset::AssetView* view,
+                                                                            RenderShaders& shaders);
+// The id of one variant of a shader (ShaderIdsOf's of that key); ShaderId{}: the shader has none of that kind. A
+// full-screen pass whose author holds a ShaderRef takes its id here too.
+[[nodiscard]] std::optional<ShaderId> ShaderIdOf(const ShaderRef& shader, const WorldAsset::AssetView* view, RenderShaders& shaders,
+                                                 ShaderVariantKey key);
 
 // A material as this frame draws it: each texture's picture through images (as a drawable's, ResolveImage; one not
-// ready yet: nullopt, the mesh is not drawn this frame), its shader's ids through ShaderIdOf (a game shader not loaded
-// yet: nullopt; one not for materials: refused), its named parameters laid out as the game shader's reflection says
+// ready yet: nullopt, the mesh is not drawn this frame), its shaders' ids through ShaderIdsOf, the vertex variants of
+// its vertexShader standing for its shader's (a game shader not loaded yet: nullopt; one not for materials, or a
+// vertexShader of no vertex variant: refused), its named parameters laid out as the game shader's reflection says
 // (PackParameters). A material of a game shader is from content (ExtractedMaterial::fromContent). view: as
 // ResolveImage's.
 [[nodiscard]] std::optional<ExtractedMaterial> ExtractMaterial(const Material3d& material, const WorldAsset::AssetView* view,

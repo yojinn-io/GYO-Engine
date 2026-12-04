@@ -21,7 +21,7 @@ get_property(gyo_shader_processor GLOBAL PROPERTY GYO_CONTENT_PROCESSOR_sdl_gpu.
 set(gyo_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${gyo_test_shader_dir}")
 set(gyo_test_shader_files "")
-foreach(name test_invert test_shift test_constant test_material_tint test_material_two test_material_swap test_material_view test_bad_abi test_layout
+foreach(name test_invert test_shift test_constant test_material_tint test_material_two test_material_swap test_material_view test_material_vertex test_bad_abi test_layout
              test_view_slot_0 test_view_slot_1 test_view_slot_2 test_view_slot_3 test_view_slot_4)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.hlsl")
     set(settings "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.settings.json")

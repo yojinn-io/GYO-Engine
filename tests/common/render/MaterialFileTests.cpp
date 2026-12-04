@@ -116,7 +116,7 @@ TEST_CASE("render material: a material file's defaults, and a built-in shader by
                                                  R::MaterialLoaderSettings{}, context);
     REQUIRE(loaded.has_value());
     const auto* names = std::get_if<R::MaterialShader>(&loaded->shader);
-    CHECK_MESSAGE((names != nullptr && names->encoded == "mesh3d.frag" && names->linear == "mesh3d_linear.frag"), "[mf-file-builtin] the built-in names");
+    CHECK_MESSAGE((names != nullptr && names->variants == std::vector<R::NamedShaderVariant>{{R::FragmentKey(R::ColourSpace::Encoded), "mesh3d.frag"}, {R::FragmentKey(R::ColourSpace::Linear), "mesh3d_linear.frag"}}), "[mf-file-builtin] the built-in names");
     const auto* bytes = std::get_if<std::vector<std::uint8_t>>(&loaded->parameters);
     CHECK_MESSAGE((bytes != nullptr && bytes->empty() && loaded->textures.empty() && loaded->blend == R::BlendMode::Opaque && loaded->depthTest &&
                    !loaded->depthWrite.has_value() && loaded->cull == R::CullMode::None),
