@@ -105,6 +105,15 @@ std::string_view ToText(const K::OrderSource source) {
     GYO_UNREACHABLE();
 }
 
+std::string_view ToText(const K::OrderRelation relation) {
+    switch (relation) {
+    case K::OrderRelation::Before: return "before";
+    case K::OrderRelation::After: return "after";
+    case K::OrderRelation::InSet: return "in";
+    }
+    GYO_UNREACHABLE();
+}
+
 std::string_view ToText(const K::AccessKind kind) {
     switch (kind) {
     case K::AccessKind::Component: return "component";
@@ -347,6 +356,7 @@ void WriteSchedules(SnapshotWriter& out, const K::FrozenRegistry& types) {
                     r.Add("set", options.name);
                     r.Add("relation", relation);
                     r.Add("name", target.Name());
+                    r.Add("target_set", target.IsSet());
                 });
             }
         };
@@ -378,12 +388,13 @@ void WriteMounts(SnapshotWriter& out, const K::SystemInfo& info) {
                     r.Add("mount", index);
                     r.Add("relation", relation);
                     r.Add("name", target.Name());
+                    r.Add("target_set", target.IsSet());
                 });
             }
         };
         order("before", mount.before);
         order("after", mount.after);
-        for (const K::OrderTarget& set : mount.sets) {
+        for (const K::SetTarget& set : mount.sets) {
             out.Record("mount_set", [&](Logging::RecordBuilder& r) {
                 r.Add("system", info.registrationSeq);
                 r.Add("mount", index);
@@ -494,6 +505,19 @@ void WritePlans(SnapshotWriter& out, const K::FrozenRegistry& types, const Names
             r.Add("schedule", tie.schedule);
             r.Add("first", names.System(tie.first));
             r.Add("second", names.System(tie.second));
+        });
+    }
+    for (const K::UnresolvedOrder& order : types.UnresolvedOrders()) {
+        out.Record("unresolved_order", [&](Logging::RecordBuilder& r) {
+            r.Add("schedule", order.schedule);
+            if (order.subjectIsSet) {
+                r.Add("set", order.subject);
+            } else {
+                r.Add("system", names.System(order.subject));
+            }
+            r.Add("relation", ToText(order.relation));
+            r.Add("name", order.target);
+            r.Add("target_set", order.targetIsSet);
         });
     }
 }

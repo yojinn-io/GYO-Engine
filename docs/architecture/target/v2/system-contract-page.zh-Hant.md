@@ -66,7 +66,7 @@ r.AddSystem<&ApplyHits>({.name = "ApplyHits", .mounts = {At("Tick", "Simulate", 
 
 - **名字**。
 - **掛在哪裡**：哪個 schedule 的哪個 stage。schedule 與 stage 的名字全由產品自己給。
-- **先後**（可選）：`before`、`after` 寫別的 System、set 或 sync point 的**標籤型別**（帶名字常數 `kName` 的型別，例 `.after = {Camera::UpdateSet{}}`），不寫字串；拼錯是編譯錯誤。當作目標的 System 登記時用同一個常數當名字（`std::string(UpdateCamerasSystem::kName)`）。目標這一次不在 schedule 裡（它的 Module 沒載入、或被拿掉）時，這條先後不存在、不是錯誤，列在 `FrozenRegistry::UnresolvedOrders`；作者的測試可以讀它、斷言它是空的。〔`v8-arch-gyo2-typed-order-targets`，草稿，合併前核准定稿〕
+- **先後**（可選）：`before`、`after` 寫別的 System、set 或 sync point 的**標籤型別**（帶名字常數 `kName` 的型別，例 `.after = {Camera::UpdateSet{}}`），不寫字串；拼錯是編譯錯誤。當作目標的 System 登記時用同一個常數當名字（`std::string(UpdateCamerasSystem::kName)`）。標籤分兩種：set 的標籤繼承 `Kernel::SetLabel`，只有它能寫進 `sets`（加入 set），排在它前後就是排在 set 的每個成員前後；其他標籤指 System 或 sync point。同名的 set 和 System 是兩個目標，不互相代替（Bevy 也分：System 自己的 type set 不能 `in_set`，`bevy_ecs/src/schedule/config.rs:615-618`）。目標這一次不在 schedule 裡（它的 Module 沒載入、或被拿掉）時，這條先後不存在、不是錯誤，列在 `FrozenRegistry::UnresolvedOrders`；作者的測試可以讀它、斷言它是空的。〔`v8-arch-gyo2-typed-order-targets`，草稿，合併前核准定稿〕
 - **run 條件**（可選）：一個回傳 `bool`、只讀不寫的函式。
 - **外部副作用**（可選）。
 - Resource 可以標 **`threadBound`**（綁執行緒）：值放進去的那條執行緒以外碰它就是斷言（第 5 節）。

@@ -9,6 +9,7 @@
 #include "OrderName.hpp"
 
 using GYO::Test::OrderName;
+using GYO::Test::SetName;
 
 using namespace GYO::Test::Authority;
 
@@ -344,7 +345,7 @@ TEST_CASE("authority consistency: each item of the fingerprint's content is in i
             s.Registrar().Set({.name = "Gated", .schedule = "FixedUpdate"},
                               {yes ? K::Condition<&Yes>("Yes") : K::Condition<&No>("No")});
             K::SystemOptions first = In("WriteHealth", "FixedUpdate", "Update");
-            first.mounts[0].sets = {OrderName<"Gated">{}};
+            first.mounts[0].sets = {SetName<"Gated">{}};
             s.Registrar().AddSystem<&WriteHealth>(first);
         };
     };
@@ -382,7 +383,7 @@ TEST_CASE("authority consistency: a run condition's value is in the fingerprint,
             A::AuthorityEntry(s).Component<Health>("Health");
             s.Registrar().Set({.name = "Gated", .schedule = "FixedUpdate"}, {K::Condition<&Above>("Above", value)});
             K::SystemOptions first = In("WriteHealth", "FixedUpdate", "Update");
-            first.mounts[0].sets = {OrderName<"Gated">{}};
+            first.mounts[0].sets = {SetName<"Gated">{}};
             s.Registrar().AddSystem<&WriteHealth>(first);
         };
     };

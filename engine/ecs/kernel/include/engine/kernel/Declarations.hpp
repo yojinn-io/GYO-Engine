@@ -75,16 +75,45 @@ concept OrderLabel = requires {
     typename std::integral_constant<std::size_t, std::string_view(L::kName).size()>;
 };
 
-// One order target or set as a value: the name of the OrderLabel it was made
-// from, and only from one (`.after = {Camera::UpdateCameras{}}`).
+// A set's label derives from SetLabel. Only a set label names a set to join
+// (Mount::sets), and an order to a set label is to the set's members, never to
+// a System or sync point of the same name. Any other label stands for a System
+// or a sync point. (Bevy: a System's own set can be neither joined nor
+// configured, bevy_ecs schedule/config.rs.)
+struct SetLabel {};
+
+template <class L>
+concept SetLabelType = OrderLabel<L> && std::derived_from<L, SetLabel>;
+
+// One order target as a value: the name of the OrderLabel it was made from, and
+// only from one (`.after = {Camera::UpdateSet{}}`), and whether that label is a
+// set's.
 class OrderTarget {
 public:
     template <OrderLabel L>
-    OrderTarget(L) : name_(L::kName) {}
+    OrderTarget(L) : name_(L::kName), set_(SetLabelType<L>) {}
+
+    [[nodiscard]] const std::string& Name() const noexcept { return name_; }
+    // A set label's: it resolves to the set's members only.
+    [[nodiscard]] bool IsSet() const noexcept { return set_; }
+
+    friend bool operator==(const OrderTarget&, const OrderTarget&) = default;
+
+private:
+    std::string name_;
+    bool set_;
+};
+
+// A set to join (Mount::sets) as a value: the name of the set label it was made
+// from, and only from one.
+class SetTarget {
+public:
+    template <SetLabelType L>
+    SetTarget(L) : name_(L::kName) {}
 
     [[nodiscard]] const std::string& Name() const noexcept { return name_; }
 
-    friend bool operator==(const OrderTarget&, const OrderTarget&) = default;
+    friend bool operator==(const SetTarget&, const SetTarget&) = default;
 
 private:
     std::string name_;

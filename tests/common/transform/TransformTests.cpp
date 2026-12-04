@@ -27,6 +27,7 @@
 #include "OrderName.hpp"
 
 using GYO::Test::OrderName;
+using GYO::Test::SetName;
 
 namespace K = GYO::Kernel;
 namespace M = GYO::Engine::Math;

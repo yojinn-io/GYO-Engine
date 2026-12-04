@@ -49,7 +49,14 @@ public:
     }
     void Strings(const std::vector<OrderTarget>& targets) {
         U32(targets.size());
-        for (const OrderTarget& target : targets) Str(target.Name());
+        for (const OrderTarget& target : targets) {
+            Str(target.Name());
+            Flag(target.IsSet());
+        }
+    }
+    void Strings(const std::vector<SetTarget>& targets) {
+        U32(targets.size());
+        for (const SetTarget& target : targets) Str(target.Name());
     }
     template <class T>
     void Ids(const std::vector<T>& ids) {

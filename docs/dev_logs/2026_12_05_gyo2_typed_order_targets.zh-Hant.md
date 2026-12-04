@@ -96,6 +96,42 @@ Owner：「任務卡」寫死必填的修正（主會話 2026-12-05 開）。分
 
 審查對應後重跑：完整建置；`ctest -L 'cpu|shader' -LE network` 292／292；改到的與新的突變 25／25 killed（kernel 16、net 1、object_fps_pvp 3、camera 1、transform 2、window_input 2）。`pvp-orders-unresolved` 第一次跑 survived：`cases` 寫了完整案名，案名裡的逗號被 doctest 的 `-tc` 當成分隔，0 案；改成 `client: it connects*` 後 killed。
 
+## 主會話對審查問題的判斷（HANDOFF `v8-arch-gyo2-433-c1-review-q`）
+
+- **Q1 → A，本批做**：set 的標籤帶 set 的標記，`Mount::sets` 只收 set 的標籤；before／after 兩種都收，按種類查。
+  - Kernel：`struct SetLabel {}`；`concept SetLabelType`（`OrderLabel` 且繼承 `SetLabel`）；`OrderTarget` 記下種類（`IsSet()`）；新的 `SetTarget` 只能從 set 的標籤建構，`Mount::sets` 是 `std::vector<SetTarget>`（把 System 的標籤寫進 `sets` 是編譯錯誤）。
+  - 解析（`Scheduler::Resolve`）：set 的標籤只找宣告過的 set 的成員；其他標籤先找 System，再找不是 stage 名的 sync point；找不到＝未解析。原本一個名字依序找 System、set、sync point，同名的 set 與 System 會互吃。
+  - Engine 的七個 set 標籤改繼承 `Kernel::SetLabel`：`Camera::UpdateSet`、`Input::InputSet`、`Transform::PropagateSet`、`Visibility::CheckSet`、`Window::WindowSet`、`WorldTimeline::TimelineSet`、`WorldUi::UiSet`。名字字串不變。
+  - 先寫會失敗的測試再修（AGENTS §2.5）：`VisibilityTests`「visibility: a System ordered after CheckSet runs after every member of the set」——`CheckSet` 與 System `CheckVisibility` 同名，修之前排在 `CheckSet` 後面的 System 只排在那個 System 後面，`[vis-after-set-every-member]` 失敗（本機確認過）；修之後通過。
+  - Kernel 案「J-24: an order to a set label is to the set's members, not to a System of the same name」三向鎖住：set 標籤找成員、不找同名 System；System 標籤找 System、不找同名 set。
+  - `UnresolvedOrder` 加 `subjectIsSet`、`targetIsSet`（主體是不是 set、目標是不是 set 的標籤），測試在 J-24 清單案（`[ks-c1-unresolved-kinds]`）。
+  - Bevy 行號照主會話核對改正：System 的 type set 不能 `in_set`／不能被設定，`bevy_ecs/src/schedule/config.rs:71-74`、`:615-618`（我原本引的行號不對）。
+- **Q2 → 列後續**：帶值的標籤（執行期組名的 System 被排序）是加法，等有需要時加。
+- **Q3 → 加**：world_inspection 的 registry 快照新增 `unresolved_order` section（`schedule`；主體是 System 時 `system`＝seq、是 set 時 `set`＝名字；`relation` 為 `before`／`after`／`in`；`name`；`target_set`），`set_order`、`mount_order` 加 `target_set` 欄。
+  - **資料格式只追加**：沒有改名、沒有拿掉、順序只在 `tie_break` 之後多一個 section。`contract` 不升，仍是 1：Module 外沒有讀者（`git grep` 只找到 world_inspection 自己與它的測試）。`world-inspection.zh-Hant.md` 的表與 WI-6 寫明。
+  - 「目標不在＝不是錯誤」照使用者的決定不改（主會話確認）。
+
+### 這一段的改判定
+
+| 測試 | 守的性質 | 緩的面 | 緊的面 | 緩掉的由誰守 |
+|---|---|---|---|---|
+| `InspectTests`「a set, its order and its conditions carry their schedule」 | set 的排序帶 schedule | `set_order` 由 1 筆變 2 筆（測試登記多了 `Other/Late before NeverDeclared`，為了給 `unresolved_order` 一個主體是 set 的例子） | 兩筆逐欄斷言，含 `target_set`（`[wi-target-set]`） | 本案＋突變 `wi-order-target-kind-dropped` |
+| `InspectTests` 的 golden（WI-4，`golden_registry.txt`） | 各平台的快照相同 | golden 照實際輸出重產：多了 `unresolved_order` 三筆、`set_order`／`mount_order` 的 `target_set`、測試登記多出的排序與 set 成員 | — | WI-4 本身（三平台 L1 比同一份 golden）；新欄位由 WI-6 的新案逐欄斷言 |
+| `InspectTests` 新案「an order with no target is an unresolved_order…」與 section 數的 `[wi-unresolved-order]` | 清單接到快照 | — | 正好三筆，逐欄 | 突變 `wi-unresolved-order-dropped` |
+| `RegistryFingerprint.hpp`（測試用 fingerprint） | fingerprint 涵蓋登記表看得到的內容 | — | `before`／`after` 的每個目標多記一個「是不是 set」的位元組（種類現在是登記表看得到的內容） | 寫死 fingerprint 的案子照實際輸出更新（見下） |
+
+寫死 fingerprint 的案子：J-20 的三個 registry fingerprint（`mixed`、`deferred`、`events`）照實際輸出更新；三個 Plan fingerprint 不變（排序結果沒變，只是 fingerprint 多記了種類）。
+
+### 這一段的結果
+
+- 本機 macOS x86_64：完整建置；`ctest -L 'cpu|shader' -LE network` 292／292。
+- 相關突變 45／45 killed。選法：`find` 落在這一段改動行（前後 3 行）內的、catalog 裡新加或改過的，加上各 Module 的 set 成員突變與 object_fps_pvp 的未解析排序。
+  - kernel（21）：新 `c1-set-label-resolves-system`、`c1-system-label-resolves-set`、`c1-unresolved-subject-kind-lost`；`c1-` 其餘 7 條、`rs-j24-stop-at-first`、`rs-adv-set-order-dropped`、`rs-adv-set-conditions-dropped`、`we-j29-condition-cached`、`we-j29-set-once`、`ks-s2-` 4 條、`ks-s3-declared-edge-as-stage`、`ks-s9-set-before-dropped`、`msg-condition-shares-cursor`。
+  - world_inspection（10）：新 `wi-unresolved-order-dropped`、`wi-order-target-kind-dropped`；`wi-` 其餘 8 條（Snapshot 改過）。
+  - 其他（14）：`au-fp-set-conditions-dropped`、`au-fp-conditions-dropped`、`sm-default-place-before`、`cm-update-set-missing`、`tf-set-membership-missing`、`tf-default-stage-last`、`in-set-missing`、`sw-writer-unordered`、`wtl-after-propagate`、`ui-pass-before-compose-dropped`、`wr-sizes-after-update`、`pvp-orders-unresolved`、`pvp-client-removes-stack`、`ks-leave-after-seat`（後三條是 object_fps_pvp 的 catalog）。
+  - `wi-order-target-kind-dropped` 第一次 survived：`cases` 的案名有逗號，又被 doctest 的 `-tc` 切開（和 `pvp-orders-unresolved` 同一個坑）；改成 `contract: WI-6: a set*its order and its conditions*` 後 killed。
+  - 改過檔案的 catalog 逐條確認 `find` 在現在的檔案裡正好出現一次。
+
 ## 合併時
 
 - 和 PR B（#436）重疊：`ui_mutations.json`、`ui.zh-Hant.md`、`BootLogoModule.cpp`、`WorldUiModule.cpp`、`client_main.cpp`、`WorldUiTests.cpp`。
@@ -105,4 +141,6 @@ Owner：「任務卡」寫死必填的修正（主會話 2026-12-05 開）。分
 ## 後續（不在本批）
 
 - 7 條突變在 gyo2 `2a4189062` 就已經 `find` 不到（不是本批造成），留給負責的卡：render 的 `gp-world-no-forget`、`p2-new-life-kept`、`p3-mesh-old-life-kept`、`g3-cull-front-cw`、`mh-status-not-told`，shader_asset 的 `sa-tool-variants-not-compared`、`sa-tool-samplers-not-checked`。
+- 帶值的標籤（Q2）：執行期組名的 System（`Timeline:<name>` 等）可以被排序。
+- 標籤當登記的唯一來源（審查 5；主會話已記進批次表〈後續小事〉）。
 - set 的 run condition 在 `Executor.cpp`、`World.cpp`、`Registry.cpp` 三處各自用名字線性掃 `data.sets`（審查 6，既有結構）：Plan 階段解析成 set 的 id 共用。

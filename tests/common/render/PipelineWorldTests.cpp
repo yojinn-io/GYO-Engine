@@ -60,6 +60,7 @@
 #include "OrderName.hpp"
 
 using GYO::Test::OrderName;
+using GYO::Test::SetName;
 
 namespace C = GYO::Engine::Camera;
 namespace I = GYO::Engine::Image;

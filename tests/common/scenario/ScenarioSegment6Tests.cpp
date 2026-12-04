@@ -20,6 +20,7 @@
 #include "OrderName.hpp"
 
 using GYO::Test::OrderName;
+using GYO::Test::SetName;
 
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
@@ -131,7 +132,7 @@ K::SystemResult Walk(K::Query<K::Write<Hero>> heroes, K::ResMut<Score> score) {
     return {};
 }
 
-K::SystemOptions At(std::string name, std::string schedule, std::string stage, std::vector<K::OrderTarget> sets = {}) {
+K::SystemOptions At(std::string name, std::string schedule, std::string stage, std::vector<K::SetTarget> sets = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
@@ -171,11 +172,11 @@ void Register(O::WorldSetup& s) {
     const std::string update(O::DefaultSchedules::update);
     r.Set(K::SetOptions{.name = "Gen", .schedule = main}, {O::WhileGenerating()});
     r.Set(K::SetOptions{.name = "Game", .schedule = main}, {O::AfterGenerating()});
-    r.AddSystem<&GenerateMap>(At("GenerateMap", main, update, {OrderName<"Gen">{}}));
-    K::SystemOptions place = At("PlaceHero", main, update, {OrderName<"Gen">{}});
+    r.AddSystem<&GenerateMap>(At("GenerateMap", main, update, {SetName<"Gen">{}}));
+    K::SystemOptions place = At("PlaceHero", main, update, {SetName<"Gen">{}});
     place.mounts[0].after = {OrderName<"GenerateMap">{}};
     r.AddSystem<&PlaceHero>(place);
-    r.AddSystem<&Unpause>(At("Unpause", main, update, {OrderName<"Game">{}}));
+    r.AddSystem<&Unpause>(At("Unpause", main, update, {SetName<"Game">{}}));
     r.AddSystem<&Walk>(At("Walk", std::string(O::DefaultSchedules::fixed), update));
 }
 

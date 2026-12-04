@@ -933,14 +933,14 @@ TEST_CASE("DI-KS 25: the order graph lists System-to-System edges with their sou
         tick.syncPoints = {SyncPointOptions{"Mid", "C"}};
         r.Schedule(tick);
         const auto at = [](std::string name, std::string stage, std::vector<OrderTarget> before = {},
-                           std::vector<OrderTarget> after = {}, std::vector<OrderTarget> sets = {}) {
+                           std::vector<OrderTarget> after = {}, std::vector<SetTarget> sets = {}) {
             Mount m = At("Ordered", std::move(stage), std::move(before), std::move(after));
             m.sets = std::move(sets);
             return Sys(std::move(name), {m});
         };
         r.Set({.name = "Grp", .schedule = "Ordered", .before = {OrderName<"Z">{}}, .after = {}});
         r.AddSystem<&WritesFlag>(at("X", "A"));
-        r.AddSystem<&ReadsFlag>(at("Y", "A", {}, {}, {OrderName<"Grp">{}}));  // conflicts with X, no order: a tie
+        r.AddSystem<&ReadsFlag>(at("Y", "A", {}, {}, {SetName<"Grp">{}}));  // conflicts with X, no order: a tie
         r.AddSystem<&Plain>(at("Z", "A", {}, {OrderName<"X">{}}));
         r.AddSystem<&Plain>(at("W", "B"));
         r.AddSystem<&Plain>(at("U", "C", {OrderName<"Mid">{}}));

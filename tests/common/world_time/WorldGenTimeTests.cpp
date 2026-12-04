@@ -17,6 +17,7 @@
 #include "OrderName.hpp"
 
 using GYO::Test::OrderName;
+using GYO::Test::SetName;
 
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
@@ -65,7 +66,7 @@ K::SystemResult RecordFrame(K::Res<W::Tick> tick, K::MessageReader<W::TimeDiscar
     return {};
 }
 
-K::SystemOptions At(std::string name, std::string stage, std::vector<K::OrderTarget> sets = {}) {
+K::SystemOptions At(std::string name, std::string stage, std::vector<K::SetTarget> sets = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
@@ -107,8 +108,8 @@ std::unique_ptr<O::Product> Make(bool pausing) {
         const std::string main(O::DefaultSchedules::frame);
         r.Set(K::SetOptions{.name = "Gen", .schedule = main}, {O::WhileGenerating()});
         r.Set(K::SetOptions{.name = "Game", .schedule = main}, {O::AfterGenerating()});
-        r.AddSystem<&WaitForAsset>(At("WaitForAsset", std::string(O::DefaultSchedules::update), {OrderName<"Gen">{}}));
-        if (pausing) r.AddSystem<&Unpause>(At("Unpause", std::string(O::DefaultSchedules::update), {OrderName<"Game">{}}));
+        r.AddSystem<&WaitForAsset>(At("WaitForAsset", std::string(O::DefaultSchedules::update), {SetName<"Gen">{}}));
+        if (pausing) r.AddSystem<&Unpause>(At("Unpause", std::string(O::DefaultSchedules::update), {SetName<"Game">{}}));
         r.AddSystem<&RecordFrame>(At("RecordFrame", std::string(O::DefaultSchedules::last)));
     };
     w.prepare.push_back([pausing](K::World& world) -> ::GYO::Engine::Base::Result<void, O::OrchestrationError> {

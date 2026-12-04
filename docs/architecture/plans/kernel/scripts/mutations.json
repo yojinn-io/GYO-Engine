@@ -5170,7 +5170,7 @@
       "id": "ks-s9-set-before-dropped",
       "what": "S9: a set's before is not applied (G-8 inspection) (v8-arch-gyo2-kernel-subtract-structure, fix pass 2)",
       "file": "engine/ecs/kernel/src/Scheduler.cpp",
-      "find": "            OrderAgainst(members, set.options.name, subject, {}, set.options.before, OrderRelation::Before);\n",
+      "find": "            OrderAgainst(members, subject, set.options.before, OrderRelation::Before);\n",
       "replace": "",
       "target": "gyo_kernel_tests",
       "cases": "DI-KS 25: the order graph*",
@@ -8906,7 +8906,7 @@
       "id": "c1-unresolved-not-listed",
       "what": "C1: an order with no target makes no edge but is not listed (FrozenRegistry::UnresolvedOrders stays empty)",
       "file": "engine/ecs/kernel/src/Scheduler.cpp",
-      "find": "        data_.unresolvedOrders.push_back(UnresolvedOrder{s_.name, subject, relation, target});\n",
+      "find": "        data_.unresolvedOrders.push_back(\n            UnresolvedOrder{s_.name, subject.name, relation, target, subject.isSet, targetIsSet});\n",
       "replace": "",
       "target": "gyo_kernel_tests",
       "cases": "J-24:*",
@@ -8916,8 +8916,8 @@
       "id": "c1-empty-set-unknown",
       "what": "C1 (E1): a declared set with no members is not a target, so an order to it is listed as unresolved",
       "file": "engine/ecs/kernel/src/Scheduler.cpp",
-      "find": "        if (const auto set = setMembers_.find(name); set != setMembers_.end()) return set->second;",
-      "replace": "        if (const auto set = setMembers_.find(name); set != setMembers_.end() && !set->second.empty()) return set->second;",
+      "find": "            if (const auto set = setMembers_.find(name); set != setMembers_.end()) return set->second;",
+      "replace": "            if (const auto set = setMembers_.find(name); set != setMembers_.end() && !set->second.empty()) return set->second;",
       "target": "gyo_kernel_tests",
       "cases": "J-24:*",
       "expect": "J\\-24: an order to a declared set with no members"
@@ -8936,7 +8936,7 @@
       "id": "c1-set-membership-unlisted",
       "what": "C1: joining a set the schedule does not declare is not listed",
       "file": "engine/ecs/kernel/src/Scheduler.cpp",
-      "find": "                if (setMembers_.count(set.Name()) == 0) RecordUnresolved(system.options.name, OrderRelation::InSet, set.Name());\n",
+      "find": "                if (setMembers_.count(set.Name()) == 0) RecordUnresolved(subject, OrderRelation::InSet, set.Name(), true);\n",
       "replace": "",
       "target": "gyo_kernel_tests",
       "cases": "J-24:*",
@@ -8951,6 +8951,36 @@
       "target": "gyo_kernel_tests",
       "cases": "J-24:*",
       "expect": "J\\-24: an order whose target the schedule does not have makes no edge and is listed"
+    },
+    {
+      "id": "c1-set-label-resolves-system",
+      "what": "C1 (review Q1): a set label resolves to a System of the same name when there is one, so an order to the set misses its other members",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "        if (target.IsSet()) {\n",
+      "replace": "        if (target.IsSet() && systemByName_.count(name) == 0) {\n",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "\\[ks\\-c1\\-set\\-label\\-not\\-system\\]"
+    },
+    {
+      "id": "c1-system-label-resolves-set",
+      "what": "C1 (review Q1): a System label resolves to a set of the same name when there is one",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "        if (target.IsSet()) {\n",
+      "replace": "        if (target.IsSet() || setMembers_.count(name) != 0) {\n",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "\\[ks\\-c1\\-system\\-label\\-not\\-set\\]"
+    },
+    {
+      "id": "c1-unresolved-subject-kind-lost",
+      "what": "C1 (review Q3): an unresolved order does not say its subject is a set",
+      "file": "engine/ecs/kernel/src/Scheduler.cpp",
+      "find": "UnresolvedOrder{s_.name, subject.name, relation, target, subject.isSet, targetIsSet}",
+      "replace": "UnresolvedOrder{s_.name, subject.name, relation, target, false, targetIsSet}",
+      "target": "gyo_kernel_tests",
+      "cases": "J-24:*",
+      "expect": "\\[ks\\-c1\\-unresolved\\-kinds\\]"
     }
   ]
 }

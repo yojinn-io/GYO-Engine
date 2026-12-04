@@ -455,9 +455,9 @@ TEST_CASE("J-29: a run condition sees the step before it, is evaluated every run
         r.AddSystem<&Guarded>(std::move(guarded));
         r.Set({.name = "Counted", .schedule = "Tick"}, {Condition<&CountedCondition>("CountedCondition")});
         SystemOptions one = B("MemberOne", "C");
-        one.mounts[0].sets = {OrderName<"Counted">{}};
+        one.mounts[0].sets = {SetName<"Counted">{}};
         SystemOptions two = B("MemberTwo", "C");
-        two.mounts[0].sets = {OrderName<"Counted">{}};
+        two.mounts[0].sets = {SetName<"Counted">{}};
         r.AddSystem<&MemberOne>(std::move(one));
         r.AddSystem<&MemberTwo>(std::move(two));
     });

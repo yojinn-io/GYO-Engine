@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 
+#include "engine/kernel/Declarations.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
@@ -32,7 +33,7 @@ struct InputOptions final {
 };
 
 // The public set (Bevy's InputSystems), in InputOptions::schedule.
-struct InputSet final {
+struct InputSet final : Kernel::SetLabel {
     static constexpr std::string_view kName = "InputSystems";
 };
 

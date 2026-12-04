@@ -26,6 +26,7 @@ namespace GYO::Test::Kernel {
 
 using namespace GYO::Kernel;
 using GYO::Test::OrderName;
+using GYO::Test::SetName;
 using GYO::Test::TestRangeAllotter;
 
 struct TestPos { std::int32_t x, y, z; };

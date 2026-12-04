@@ -340,7 +340,7 @@ Kernel::Fingerprint ServerAuthorityStrategy::ConsistencyFingerprint(FingerprintC
             for (const std::string& condition : conditions) out.Str(condition);
             // The sets it runs in and their run conditions (a set's condition decides whether it runs too).
             std::vector<std::string> sets;
-            for (const Kernel::OrderTarget& set : mount.sets) sets.push_back(set.Name());
+            for (const Kernel::SetTarget& set : mount.sets) sets.push_back(set.Name());
             std::sort(sets.begin(), sets.end());
             out.U64(sets.size());
             for (const std::string& set : sets) {

@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 
+#include "engine/kernel/Declarations.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
@@ -28,7 +29,7 @@ struct CameraOptions final {
 };
 
 // The public set of the update (Bevy's CameraUpdateSystems), in CameraOptions::schedule.
-struct UpdateSet final {
+struct UpdateSet final : Kernel::SetLabel {
     static constexpr std::string_view kName = "CameraUpdate";
 };
 

@@ -24,6 +24,7 @@ namespace GYO::Test::Orchestration {
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;
 using GYO::Test::OrderName;
+using GYO::Test::SetName;
 
 // Every lifecycle call and every logging System appends here.
 inline std::vector<std::string>& Log() {

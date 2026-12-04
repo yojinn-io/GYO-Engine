@@ -101,7 +101,7 @@ K::SystemResult ProbeGeneration(K::Res<O::WorldGeneration> generation) {
     return {};
 }
 
-K::SystemOptions InSet(std::string name, K::OrderTarget set) {
+K::SystemOptions InSet(std::string name, K::SetTarget set) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;
@@ -141,12 +141,12 @@ std::function<void(O::WorldSetup&)> Build(Pieces pieces) {
         const std::string main(O::DefaultSchedules::frame);
         r.Set(K::SetOptions{.name = "Gen", .schedule = main}, {O::WhileGenerating()});
         r.Set(K::SetOptions{.name = "Game", .schedule = main}, {O::AfterGenerating()});
-        if (pieces.restore) r.AddSystem<&RestoreBatch>(InSet("RestoreBatch", OrderName<"Gen">{}));
-        if (pieces.holdUntilReady) r.AddSystem<&HoldUntilReady>(InSet("HoldUntilReady", OrderName<"Gen">{}));
-        if (pieces.fail) r.AddSystem<&FailWhileGenerating>(InSet("FailWhileGenerating", OrderName<"Gen">{}));
-        r.AddSystem<&Play>(InSet("Play", OrderName<"Game">{}));
-        if (pieces.holdAfter) r.AddSystem<&HoldAfterGeneration>(InSet("HoldAfterGeneration", OrderName<"Game">{}));
-        if (pieces.spawnRock) r.AddSystem<&S::SpawnRock>(InSet("SpawnRock", OrderName<"Game">{}));
+        if (pieces.restore) r.AddSystem<&RestoreBatch>(InSet("RestoreBatch", SetName<"Gen">{}));
+        if (pieces.holdUntilReady) r.AddSystem<&HoldUntilReady>(InSet("HoldUntilReady", SetName<"Gen">{}));
+        if (pieces.fail) r.AddSystem<&FailWhileGenerating>(InSet("FailWhileGenerating", SetName<"Gen">{}));
+        r.AddSystem<&Play>(InSet("Play", SetName<"Game">{}));
+        if (pieces.holdAfter) r.AddSystem<&HoldAfterGeneration>(InSet("HoldAfterGeneration", SetName<"Game">{}));
+        if (pieces.spawnRock) r.AddSystem<&S::SpawnRock>(InSet("SpawnRock", SetName<"Game">{}));
     };
 }
 

@@ -3,6 +3,9 @@
 // An order label named by a string literal, for tests whose System and set names are throwaway ("One", "Gone"):
 // OrderName<"One">{} is a Kernel::OrderLabel whose kName is "One". A product writes one type per target instead, so a
 // misspelt target does not compile; a test that needs a name no schedule has (an unresolved order) writes it here.
+// A set's name is a SetName.
+
+#include "engine/kernel/Declarations.hpp"
 
 #include <algorithm>
 #include <array>
@@ -20,6 +23,12 @@ struct LabelText {
 
 template <LabelText Text>
 struct OrderName final {
+    static constexpr std::string_view kName{Text.chars, sizeof(Text.chars) - 1};
+};
+
+// The same for a set: SetName<"Gen">{} is a Kernel::SetLabelType, for Mount::sets and for an order to the set's members.
+template <LabelText Text>
+struct SetName final : GYO::Kernel::SetLabel {
     static constexpr std::string_view kName{Text.chars, sizeof(Text.chars) - 1};
 };
 

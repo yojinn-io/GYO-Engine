@@ -1440,7 +1440,7 @@ MessageReaderInfo World::ReaderInfoOf(const Detail::MessageCursor& cursor) const
     for (const ConditionRef& condition : mount.conditions) {
         if (++slot == cursor.slot) info.condition = condition.Name();
     }
-    for (const OrderTarget& setTarget : mount.sets) {
+    for (const SetTarget& setTarget : mount.sets) {
         for (const Detail::SetRecord& set : data_->sets) {
             if (set.options.name != setTarget.Name() || set.options.schedule != mount.schedule) continue;
             for (const ConditionRef& condition : set.conditions) {

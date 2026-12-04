@@ -371,7 +371,7 @@ TEST_CASE("DI-KS 35: a run condition with Extract parameters outside an extract 
                                                           if (setCondition) {
                                                               r.Set({.name = "FromSource", .schedule = schedule},
                                                                     {Condition<&SourceFlagOn>("SourceFlagOn")});
-                                                              options.mounts[0].sets = {OrderName<"FromSource">{}};
+                                                              options.mounts[0].sets = {SetName<"FromSource">{}};
                                                           } else {
                                                               options.mounts[0].conditions.push_back(
                                                                   Condition<&SourceFlagOn>("SourceFlagOn"));

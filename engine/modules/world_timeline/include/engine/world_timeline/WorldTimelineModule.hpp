@@ -48,6 +48,7 @@
 #include <variant>
 #include <vector>
 
+#include "engine/kernel/Declarations.hpp"
 #include "engine/kernel/Params.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
@@ -65,7 +66,7 @@ struct TimelineOptions final {
 };
 
 // The public set (Bevy's Animation system set), in TimelineOptions::schedule.
-struct TimelineSet final {
+struct TimelineSet final : Kernel::SetLabel {
     static constexpr std::string_view kName = "TimelineSystems";
 };
 // The System every kind's System runs after.

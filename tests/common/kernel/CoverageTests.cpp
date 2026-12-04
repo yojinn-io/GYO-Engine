@@ -43,7 +43,7 @@ std::vector<Mount> Sim(std::vector<OrderTarget> before = {}, std::vector<OrderTa
     return {At("FixedUpdate", "Simulate", std::move(before), std::move(after))};
 }
 
-Mount InSet(Mount mount, OrderTarget set) {
+Mount InSet(Mount mount, SetTarget set) {
     mount.sets.push_back(std::move(set));
     return mount;
 }
@@ -136,9 +136,9 @@ TEST_CASE("J-19: after BuildPlans the read-only view has resolved named sets and
 TEST_CASE("J-21: a set's before / after orders every member") {
     Built built = FinishOne([](Registrar& r) {
         r.Set({.name = "Late", .schedule = "Update", .after = {OrderName<"First1">{}}});
-        r.AddSystem<&ReadMarker>(Sys("Member1", {InSet(At("Update", "First"), OrderName<"Late">{})}));
+        r.AddSystem<&ReadMarker>(Sys("Member1", {InSet(At("Update", "First"), SetName<"Late">{})}));
         const auto member2 = [](Query<Read<TestMarker>>) -> SystemResult { return {}; };
-        r.AddSystem<decltype(member2)>(Sys("Member2", {InSet(At("Update", "First"), OrderName<"Late">{})}));
+        r.AddSystem<decltype(member2)>(Sys("Member2", {InSet(At("Update", "First"), SetName<"Late">{})}));
         const auto first = []() -> SystemResult { return {}; };
         r.AddSystem<decltype(first)>(Sys("First1", {At("Update", "First")}));
     });
@@ -150,7 +150,7 @@ TEST_CASE("J-21: a set's before / after orders every member") {
 TEST_CASE("J-12: a set's run-condition reads join every member's reads") {
     Built built = FinishOne([](Registrar& r) {
         r.Set({.name = "Gated", .schedule = "Update"}, {Condition<&ResIsSet>("ResIsSet")});
-        r.AddSystem<&ReadMarker>(Sys("SetGated", {InSet(At("Update", "First"), OrderName<"Gated">{})}));
+        r.AddSystem<&ReadMarker>(Sys("SetGated", {InSet(At("Update", "First"), SetName<"Gated">{})}));
     });
     KERNEL_REQUIRE_OK(built);
     const ResourceId res = *built.registry->Frozen().ResourceIdOf<TestRes>();
@@ -170,7 +170,7 @@ TEST_CASE("J-24: a mount's or a set's run condition may read KernelSettings") {
     KERNEL_REQUIRE_OK(conditionSettings);
     Built setSettings = FinishOne([](Registrar& r) {
         r.Set({.name = "Gated", .schedule = "Update"}, {Condition<&SettingsOn>("SettingsOn")});
-        r.AddSystem<&ReadMarker>(Sys("Gated", {InSet(At("Update", "First"), OrderName<"Gated">{})}));
+        r.AddSystem<&ReadMarker>(Sys("Gated", {InSet(At("Update", "First"), SetName<"Gated">{})}));
     });
     KERNEL_REQUIRE_OK(setSettings);
 }

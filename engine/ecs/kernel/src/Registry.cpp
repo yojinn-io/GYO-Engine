@@ -951,7 +951,7 @@ void ResolveSystems(RegistryData& data) {
                 MergeCondition(resolver, conditionResolver);
             }
             // Set conditions join every member's reads (spec E.4).
-            for (const OrderTarget& setTarget : mount.sets) {
+            for (const SetTarget& setTarget : mount.sets) {
                 const std::string& setName = setTarget.Name();
                 for (SetRecord& set : data.sets) {
                     if (set.options.schedule != mount.schedule || set.options.name != setName) continue;

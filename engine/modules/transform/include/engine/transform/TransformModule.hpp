@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 
+#include "engine/kernel/Declarations.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
@@ -32,7 +33,7 @@ struct TransformOptions final {
 
 // The public set of the propagation (Bevy's TransformSystems::Propagate), in TransformOptions::schedule. A System
 // that reads GlobalTransform in the same stage orders itself after it.
-struct PropagateSet final {
+struct PropagateSet final : Kernel::SetLabel {
     static constexpr std::string_view kName = "TransformPropagate";
 };
 

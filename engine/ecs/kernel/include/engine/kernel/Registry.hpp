@@ -155,7 +155,9 @@ struct Mount {
     // does not have makes no edge (FrozenRegistry::UnresolvedOrders).
     std::vector<OrderTarget> before{};
     std::vector<OrderTarget> after{};
-    std::vector<OrderTarget> sets{};
+    // Sets of the same schedule to join (set labels only); one the schedule does
+    // not declare makes no member (FrozenRegistry::UnresolvedOrders).
+    std::vector<SetTarget> sets{};
     std::vector<ConditionRef> conditions{};
 };
 
@@ -706,6 +708,10 @@ struct UnresolvedOrder {
     std::string subject;
     OrderRelation relation;
     std::string target;
+    // The subject is a set (SetOptions), not a System.
+    bool subjectIsSet = false;
+    // The target is a set label's (always for InSet).
+    bool targetIsSet = false;
 
     friend bool operator==(const UnresolvedOrder&, const UnresolvedOrder&) = default;
 };

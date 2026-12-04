@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 
+#include "engine/kernel/Declarations.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
@@ -29,7 +30,7 @@ struct WindowOptions final {
 };
 
 // The public set, in WindowOptions::schedule.
-struct WindowSet final {
+struct WindowSet final : Kernel::SetLabel {
     static constexpr std::string_view kName = "WindowSystems";
 };
 

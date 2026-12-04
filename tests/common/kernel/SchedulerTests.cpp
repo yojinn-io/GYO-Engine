@@ -124,14 +124,16 @@ struct Golden {
 // registries; the same on every L1 platform (declaration judgement 4). The
 // fingerprints are the kernel tests' own (RegistryFingerprint.hpp); the values
 // were re-taken when they left the kernel (v8-arch-gyo2-registry-fingerprint):
-// the judgement is unchanged.
+// the judgement is unchanged. The registry values were re-taken again when the
+// fingerprint began to record whether an order's target is a set label
+// (v8-arch-gyo2-typed-order-targets); the Plan values did not change.
 constexpr std::array<Golden, 3> kGoldens{{
     {"mixed", &MixedRegistry, "1a3e1145d7c8a650624c6947240a87a9f61b13f0a165b30c2e05ed06a2c4ceed",
-     "453483a4ddff8323fa957f7d4f84c9d1d0ec5a5ffaa79ae94c6fa437890246b9"},
+     "7438192915b3ac69166ebf6a287e9a25608200306aa162a1f69ec8080f329b53"},
     {"deferred", &DeferredRegistry, "d9a03867ccc6955fa8ccee0c91d9588a4048a0c8edf58d34bbce9bab0f1ca082",
-     "1d69dea37aec11d90a0bf2a7dff613cbb78bb0bdf3b5bf348aeb37cdb339390f"},
+     "06e1bf8807d794837d5af7432ca4dea15a503b23e0c8dfbc74ede70f7bd242ea"},
     {"events", &EventRegistry, "482b82493bb865fbee38384c166b1f41230cb928fe4ab46429b450e8fd3f8186",
-     "7451334cf7ea7cfb749ecbe687ff1db1bbf960873c1ba1547afdb330d97348ed"},
+     "6590efc2593ba1ee2bb18fadfa3d68dd68382573ff6465dd4904fad6ff3d244d"},
 }};
 
 Built BuildGolden(const Golden& golden, std::uint32_t shuffle = 0) {
@@ -361,7 +363,7 @@ ScheduleOptions OrderStep() {
 
 // A System with no zone (zone B by default), mounted once.
 SystemOptions OrderIn(std::string name, std::string schedule, std::string stage, std::vector<OrderTarget> before = {},
-                      std::vector<OrderTarget> after = {}, std::vector<OrderTarget> sets = {}) {
+                      std::vector<OrderTarget> after = {}, std::vector<SetTarget> sets = {}) {
     SystemOptions o;
     o.name = std::move(name);
     Mount m = At(std::move(schedule), std::move(stage), std::move(before), std::move(after));
@@ -403,7 +405,7 @@ TEST_CASE("J-23: a declared before, after or set order leaves no tie and sets th
 
     Built set = OrderGame([](Registrar& r) {
         r.Set({.name = "Late", .schedule = "Tick", .after = {OrderName<"WriteSecond">{}}});
-        r.AddSystem<&WriteFirst>(OrderIn("WriteFirst", "Tick", "Simulate", {}, {}, {OrderName<"Late">{}}));
+        r.AddSystem<&WriteFirst>(OrderIn("WriteFirst", "Tick", "Simulate", {}, {}, {SetName<"Late">{}}));
         r.AddSystem<&WriteSecond>(OrderIn("WriteSecond", "Tick", "Simulate"));
     });
     KERNEL_REQUIRE_OK(set);
@@ -572,10 +574,10 @@ TEST_CASE("J-24: an order whose target the schedule does not have makes no edge 
         r.AddSystem<&WriteA>(Sys("WriteA", Sim({OrderName<"Gone">{}})));
         r.AddSystem<&ReadA>(Sys("ReadA", Sim({}, {OrderName<"WriteA">{}, OrderName<"AlsoGone">{}})));
         Mount member = Sim().front();
-        member.sets = {OrderName<"Undeclared">{}, OrderName<"Declared">{}};
+        member.sets = {SetName<"Undeclared">{}, SetName<"Declared">{}};
         r.AddSystem<&ReadB>(Sys("ReadB", {member}));
         // Joining an undeclared set makes no member: an order to it is unresolved as well.
-        r.AddSystem<&WriteC>(Sys("WriteC", Sim({}, {OrderName<"Undeclared">{}})));
+        r.AddSystem<&WriteC>(Sys("WriteC", Sim({}, {SetName<"Undeclared">{}})));
     });
     REQUIRE_MESSAGE(static_cast<bool>(built.result), Describe(built));
     CHECK(Unresolved(built) == std::vector<std::string>{"FixedUpdate: WriteA before Gone", "FixedUpdate: ReadA after AlsoGone",
@@ -586,20 +588,52 @@ TEST_CASE("J-24: an order whose target the schedule does not have makes no edge 
     const auto edges = built.registry->Frozen().OrderGraph("FixedUpdate");
     CHECK(std::find(edges.begin(), edges.end(), OrderEdge{"WriteA", "ReadA", OrderSource::Declared}) != edges.end());
     CHECK(std::find(edges.begin(), edges.end(), OrderEdge{"ReadB", "WriteC", OrderSource::Declared}) == edges.end());
+    // Each entry says whether its subject and its target are sets.
+    const auto listed = built.registry->Frozen().UnresolvedOrders();
+    REQUIRE(listed.size() == 5);
+    CHECK_FALSE(listed[0].subjectIsSet);
+    CHECK_FALSE(listed[0].targetIsSet);
+    CHECK_MESSAGE(listed[2].targetIsSet, "[ks-c1-unresolved-kinds] joining a set: the target is a set");
+    CHECK_MESSAGE(listed[3].targetIsSet, "[ks-c1-unresolved-kinds] an order to a set label: the target is a set");
+    CHECK_MESSAGE(listed[4].subjectIsSet, "[ks-c1-unresolved-kinds] a set's order: the subject is a set");
+    CHECK_FALSE(listed[4].targetIsSet);
 }
 
 // E1 of the same batch: a declared set is a target even with no members; it resolves to no node.
 TEST_CASE("J-24: an order to a declared set with no members makes no edge and is not listed") {
     Built built = WithShared([](Registrar& r) {
         r.Set({.name = "Empty", .schedule = "FixedUpdate"});
-        r.AddSystem<&WriteA>(Sys("WriteA", Sim({OrderName<"Empty">{}})));
-        r.AddSystem<&ReadB>(Sys("ReadB", Sim({}, {OrderName<"Empty">{}})));
+        r.AddSystem<&WriteA>(Sys("WriteA", Sim({SetName<"Empty">{}})));
+        r.AddSystem<&ReadB>(Sys("ReadB", Sim({}, {SetName<"Empty">{}})));
     });
     REQUIRE_MESSAGE(static_cast<bool>(built.result), Describe(built));
     CHECK(Unresolved(built).empty());
     for (const OrderEdge& edge : built.registry->Frozen().OrderGraph("FixedUpdate")) {
         CHECK_MESSAGE(edge.source != OrderSource::Declared, edge.first << " > " << edge.second);
     }
+}
+
+// A set label is the set's and any other label a System's: a set and a System of one name are two targets.
+TEST_CASE("J-24: an order to a set label is to the set's members, not to a System of the same name") {
+    Built built = WithShared([](Registrar& r) {
+        r.Set({.name = "Twin", .schedule = "FixedUpdate"});
+        Mount member = Sim().front();
+        member.sets = {SetName<"Twin">{}};
+        r.AddSystem<&WriteA>(Sys("Member", {member}));
+        r.AddSystem<&ReadA>(Sys("Twin", Sim()));
+        r.AddSystem<&ReadB>(Sys("AfterSet", Sim({}, {SetName<"Twin">{}})));
+        r.AddSystem<&WriteC>(Sys("AfterSystem", Sim({}, {OrderName<"Twin">{}})));
+    });
+    REQUIRE_MESSAGE(static_cast<bool>(built.result), Describe(built));
+    CHECK(Unresolved(built).empty());
+    const auto edges = built.registry->Frozen().OrderGraph("FixedUpdate");
+    const auto has = [&](const char* first, const char* second) {
+        return std::find(edges.begin(), edges.end(), OrderEdge{first, second, OrderSource::Declared}) != edges.end();
+    };
+    CHECK_MESSAGE(has("Member", "AfterSet"), "[ks-c1-set-label-members] after the set: after its member");
+    CHECK_MESSAGE(!has("Twin", "AfterSet"), "[ks-c1-set-label-not-system] after the set: not after the System named like it");
+    CHECK_MESSAGE(has("Twin", "AfterSystem"), "after the System: after it");
+    CHECK_MESSAGE(!has("Member", "AfterSystem"), "[ks-c1-system-label-not-set] after the System: not after the set's member");
 }
 
 TEST_CASE("J-24: D-E5 (against stage order), D-E6 (cycle)") {

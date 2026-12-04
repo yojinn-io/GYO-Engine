@@ -26,6 +26,7 @@
 #include <string>
 #include <string_view>
 
+#include "engine/kernel/Declarations.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
@@ -43,7 +44,7 @@ struct UiOptions final {
 };
 
 // The public set (Bevy's UiSystems): in both schedules.
-struct UiSet final {
+struct UiSet final : Kernel::SetLabel {
     static constexpr std::string_view kName = "UiSystems";
 };
 

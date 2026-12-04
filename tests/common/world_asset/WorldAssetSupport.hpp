@@ -170,7 +170,7 @@ inline K::SystemResult LoadSave(K::Res<WA::AssetRequests> requests, K::Res<WA::A
 }
 
 inline K::SystemOptions At(std::string name, std::string schedule, std::string stage,
-                           std::vector<K::OrderTarget> sets = {}) {
+                           std::vector<K::SetTarget> sets = {}) {
     K::SystemOptions options;
     options.name = std::move(name);
     K::Mount mount;

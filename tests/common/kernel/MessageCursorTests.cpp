@@ -539,7 +539,7 @@ TEST_CASE("J-36: the Registry's readers: a named set's run condition; two Messag
                                Data(r);
                                r.Set({.name = "Gated", .schedule = "Tick"}, {Condition<&HasPings>("HasPings")});
                                SystemOptions member = B("Member", "B");
-                               member.mounts[0].sets = {OrderName<"Gated">{}};
+                               member.mounts[0].sets = {SetName<"Gated">{}};
                                r.AddSystem<&Reader>(std::move(member));
                                r.AddSystem<&ReadsWithTwoReaders>(B("Twice", "C"));
                            }}});

@@ -23,6 +23,7 @@
 using namespace GYO::Kernel;
 using GYO::Test::TestRangeAllotter;
 using GYO::Test::OrderName;
+using GYO::Test::SetName;
 using GYO::Test::Kernel::At;
 using GYO::Test::Kernel::Describe;
 using GYO::Test::Kernel::Finish;

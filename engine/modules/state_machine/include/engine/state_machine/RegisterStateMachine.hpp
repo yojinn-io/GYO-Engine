@@ -40,7 +40,7 @@ struct StateMachineOptions {
     // Run conditions and sets of the apply System. They hold back every apply, the first one included (example:
     // AfterGenerating() to enter the initial value only once the World has generated; declaration section 6).
     std::vector<Kernel::ConditionRef> conditions{};
-    std::vector<Kernel::OrderTarget> sets{};
+    std::vector<Kernel::SetTarget> sets{};
 };
 
 namespace Detail {
