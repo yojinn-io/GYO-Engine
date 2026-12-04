@@ -3266,8 +3266,8 @@
    "expect": "refused: no layer names interaction rules"
   },
   {
-   "id": "pvp-rules-digest-no-stance",
-   "what": "the character digest leaves the crouch speed scale out (the rules digest's before movement-split)",
+   "id": "pvp-character-digest-no-crouch",
+   "what": "the character digest leaves the crouch speed scale out",
    "guards": [
     "mode-config-declaration 3.3",
     "movement-split-declaration 6.4"
@@ -4652,8 +4652,8 @@
    "expect": "pvp-body-refused"
   },
   {
-   "id": "pvp-rules-digest-no-speed",
-   "what": "the character digest leaves the movement speed out (the rules digest's before movement-split)",
+   "id": "pvp-character-digest-no-speed",
+   "what": "the character digest leaves the movement speed out",
    "guards": [
     "arena-rules-split-declaration 6.3",
     "movement-split-declaration 6.4"
@@ -7642,9 +7642,9 @@
   {
    "id": "pvp-movement-of-default-jump",
    "what": "the composed movement does not take the character's jump speed",
-   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
-   "find": "    return Movement{ability.movementSpeed, ability.crouchSpeedScale, ability.jumpSpeed, rules.gravity};",
-   "replace": "    return Movement{ability.movementSpeed, ability.crouchSpeedScale, MovementAbility{}.jumpSpeed, rules.gravity};",
+   "file": "games/object_fps_pvp/src/sim/Movement.cpp",
+   "find": "                    .jumpSpeed = ability.jumpSpeed,",
+   "replace": "                    .jumpSpeed = MovementAbility{}.jumpSpeed,",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP movement rules: the stance heights*",
    "expect": "pvp-final-movement\\] the jump is the character's",
@@ -7681,7 +7681,7 @@
   {
    "id": "pvp-crouch-speed-unscaled",
    "what": "a crouched body walks at the full speed",
-   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
+   "file": "games/object_fps_pvp/src/sim/Movement.cpp",
    "find": "    return crouched ? movement.movementSpeed * movement.crouchSpeedScale : movement.movementSpeed;",
    "replace": "    return movement.movementSpeed;",
    "target": "gyo_object_fps_pvp_logic_tests",

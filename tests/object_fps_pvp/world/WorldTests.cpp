@@ -808,8 +808,8 @@ TEST_CASE("world: a World plays its team rule's movement and damage rules and it
     }
     {
         // Ten metres under the world's gravity of 9 (not the default 18): the landing's height is read with the gravity the
-        // body fell with, about 6 m beyond the shipped safe height of 4 at 15 points a metre (the landing step adds a
-        // little; read under 18 instead it would be about 1 m: 15,000).
+        // body fell with: (10 - 4) m beyond the shipped safe height, at 15 points (15,000 milli-points) a metre, is 90,000
+        // (the landing step adds a little). Read under 18, the same speed falls (10 x 9 / 18) = 5 m: 1 m beyond, 15,000.
         LoneMatch match(played([](sim::MovementRules& movement, sim::DamageRules&, sim::BodySize&, sim::MovementAbility&) { movement.gravity = 9.0F; }));
         match.SetWalls(OpenWalls());
         const K::EntityId id = match.AddPlayer({5, 10, 5});

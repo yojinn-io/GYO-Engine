@@ -1,7 +1,5 @@
 #pragma once
 
-#include "object_fps_pvp/sim/MovementAbility.hpp"
-
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,21 +18,6 @@ struct MovementRules final {
 // Reads the movement rules. nullopt with error: not version 4, a member it does not know (the speeds and the jump are
 // the character's), gravity (optional) not a finite positive number, hold_jump missing or not a boolean.
 [[nodiscard]] std::optional<MovementRules> ParseMovementRules(std::string_view text, std::string& error);
-
-// What a body moves with: its character's ability under the world's rules (world::FinalMovement gives a player's).
-struct Movement final {
-    float movementSpeed = 0.0F;
-    float crouchSpeedScale = 0.0F;
-    float jumpSpeed = 0.0F;
-    float gravity = 0.0F;
-    friend bool operator==(const Movement&, const Movement&) = default;
-};
-
-// The ability under the rules: the speeds and the jump the character's, the gravity the world's (no value is in both
-// yet: a world's damping or a character's gravity scale would be composed here; declaration 3.2).
-[[nodiscard]] Movement MovementOf(const MovementAbility& ability, const MovementRules& rules) noexcept;
-
-[[nodiscard]] float MoveSpeed(const Movement& movement, bool crouched) noexcept;
 
 // Whether a step asks to jump: the key pressed since the last step, or, with hold_jump, held (a body on the ground then
 // jumps again as soon as it lands). The step's input carries the answer as its jump press (PlayerInput::jump).

@@ -8,6 +8,7 @@
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/DamageRules.hpp"
+#include "object_fps_pvp/sim/Movement.hpp"
 #include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 
@@ -33,18 +34,18 @@ ArenaContent Arena() {
 
 } // namespace
 
-TEST_CASE("PvP movement rules: a jump peaks at the rules' height whatever the step") {
+TEST_CASE("PvP movement rules: a jump peaks at the character's jump under the world's gravity whatever the step") {
     // The default character under the default world: 0.6 m (the shipped jump, assets.zh-Hant.md 3.2).
-    const Movement rules = MovementOf(MovementAbility{}, MovementRules{});
+    const Movement movement = MovementOf(MovementAbility{}, MovementRules{});
     const float jumpHeight = 0.6F;
     for (const double step : {1.0 / 64, 1.0 / 60, 1.0 / 30}) {
         CAPTURE(step);
         float y = 0;
-        float v = rules.jumpSpeed;
+        float v = movement.jumpSpeed;
         float peak = 0;
         int steps = 0;
         do {
-            const VerticalStep next = Fall(y, v, rules.gravity, step, 0.0F);
+            const VerticalStep next = Fall(y, v, movement.gravity, step, 0.0F);
             y = next.y;
             v = next.velocity;
             peak = std::max(peak, y);
@@ -54,7 +55,7 @@ TEST_CASE("PvP movement rules: a jump peaks at the rules' height whatever the st
         CHECK(v == 0.0F);
         CHECK(peak <= jumpHeight + 1e-4F);
         // The analytic fall reaches the height within one step's worth of the top of the arc.
-        CHECK(peak > jumpHeight - 0.5F * rules.gravity * static_cast<float>(step * step) - 1e-4F);
+        CHECK(peak > jumpHeight - 0.5F * movement.gravity * static_cast<float>(step * step) - 1e-4F);
     }
 }
 
@@ -126,7 +127,6 @@ TEST_CASE("PvP movement rules: the stance heights are the body's, the speeds and
     ability.movementSpeed = 4.0F;
     ability.crouchSpeedScale = 0.25F;
     ability.jumpSpeed = 5.0F;
-    ability.sprintSpeedScale = 2.0F;
     MovementRules world;
     world.gravity = 8.0F;
     const Movement movement = MovementOf(ability, world);

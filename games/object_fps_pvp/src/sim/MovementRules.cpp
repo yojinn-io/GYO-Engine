@@ -23,14 +23,6 @@ std::optional<MovementRules> ParseMovementRules(const std::string_view text, std
     }
 }
 
-Movement MovementOf(const MovementAbility& ability, const MovementRules& rules) noexcept {
-    return Movement{ability.movementSpeed, ability.crouchSpeedScale, ability.jumpSpeed, rules.gravity};
-}
-
-float MoveSpeed(const Movement& movement, const bool crouched) noexcept {
-    return crouched ? movement.movementSpeed * movement.crouchSpeedScale : movement.movementSpeed;
-}
-
 VerticalStep Fall(const float y, const float velocity, const float gravity, const double seconds, const std::optional<float> floor) noexcept {
     VerticalStep step;
     step.y = static_cast<float>(y + velocity * seconds - 0.5 * gravity * seconds * seconds);

@@ -385,13 +385,12 @@ Math::Vec3 InsideBounds(const sim::ArenaContent& arena, const float radius, Math
     return feet;
 }
 
-// One movement step of a living body with input (present), moving with movement (FinalMovement): the view, the
-// stance, the jump, the fall and the slide against the walls and inside the arena's bounds; a body without input keeps
+// One movement step of a living body of that size with input (present) in the arena, moving with movement
+// (FinalMovement): the view, the stance, the jump, the fall and the slide against the walls and inside the arena's bounds; a body without input keeps
 // its view and stance and only falls. Gives the downward speed it landed at in this step (0: it did not land).
-Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRules& rules, const sim::Movement& movement, PlayerBody& body,
-                                               const PlayerInput& input, const bool alive, const double seconds) {
-    const sim::ArenaContent& arena = rules.arena;
-    const sim::BodySize& size = rules.body;
+Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const sim::ArenaContent& arena, const sim::BodySize& size,
+                                               const sim::Movement& movement, PlayerBody& body, const PlayerInput& input, const bool alive,
+                                               const double seconds) {
     const bool steering = alive && input.present != 0;
     if (steering) {
         body.yaw = Math::WrapRadians(input.yaw);
@@ -523,7 +522,7 @@ K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat
         PlayerBody next = body.Read();
         const bool alive = combat.Read().life == sim::LifeState::Alive;
         const sim::Movement movement = FinalMovement(view, id);
-        auto stepped = StepBody(walls, *rules, movement, next, Playable(input, *info, now), alive, seconds);
+        auto stepped = StepBody(walls, rules->arena, rules->body, movement, next, Playable(input, *info, now), alive, seconds);
         if (!stepped) {
             failure = std::move(stepped).error();
             return;

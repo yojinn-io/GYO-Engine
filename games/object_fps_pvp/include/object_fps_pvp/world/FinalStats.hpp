@@ -6,6 +6,7 @@
 // component on an item, found by these functions; none yet, so the base value is the final one). Final values are
 // not kept: they are computed when used.
 
+#include "object_fps_pvp/sim/Movement.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 
