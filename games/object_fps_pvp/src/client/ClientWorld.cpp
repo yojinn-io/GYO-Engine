@@ -903,14 +903,15 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
                         const PW::HitRecord& hits) {
         if (owner.userId == user->userId) return;
         if (combat.life == sim::LifeState::Alive) living.insert(id);
-        sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(helds.Get<HeldView>(id)), seen, step);
+        // The weapon in its hand: its change of weapons and its clip set, as the Match poses it (none: the character's
+        // own set, no change).
+        const HeldView* held = helds.Get<HeldView>(id);
+        sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(held), seen, step, held != nullptr ? held->change : PW::HeldChange{},
+                                                         PW::HoldingOf(held != nullptr ? std::optional<std::uint32_t>(held->weapon) : std::nullopt));
         input.seconds = shownTick * static_cast<double>(step) / 1e9;
         sim::Locomotion& locomotion = characters->locomotion[id];
         sim::Advance(locomotion, input, rig.rules);
-        std::vector<GYO::Engine::Model::LocalTransform> local;
-        character::ComposeBody(rig, locomotion, sim::ResolveActions(locomotion, input, rig.rules), input.crouched,
-                               input.seconds - input.lifeSeconds, local);
-        character::ModelSpace(rig, local, modelSpace[id]);
+        character::PoseBody(rig, locomotion, input, modelSpace[id]);
         bodies[id] = &body;
     });
     // The hit shapes, from the same pose (the shapes the Match judges a shot on: port inventory PV2): the head's middle
@@ -1032,7 +1033,8 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
                 projection.Get() = C::Projection{wanted};
             }
         }
-        const sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(held), sim->tick, step, held->change);
+        const sim::AnimationInput input =
+            PW::AnimationInputOf(body, combat, hits, ReloadOf(held), sim->tick, step, held->change, PW::HoldingOf(held->weapon));
         // The clip file sampled once; its values drive each model's nodes by name.
         const auto [clip, seconds] = ViewmodelClipAt(viewmodel, input);
         std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
@@ -1978,7 +1980,7 @@ std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
     held.item = rules.items[definition].id;
     if (const PW::WeaponTiming* timing = world.Get<PW::WeaponTiming>(item)) held.reloadEndTick = timing->reloadEndTick;
     if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) {
-        held.change = PW::HeldChange{active->target, active->since, weapon->hideSeconds, active->readyTick, weapon->drawSeconds};
+        held.change = PW::HeldChangeOf(*active, weapon);
     }
     if (!weapon->magazine) return held;
     held.magazine = HeldView::MagazineView{weapon->magazine->capacity, weapon->magazine->reloadSeconds};

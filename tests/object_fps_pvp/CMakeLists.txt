@@ -47,7 +47,7 @@ gyo_get_game_target(object_fps_pvp world object_fps_pvp_world)
 add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTests.cpp world/AdmissionTests.cpp
     world/ReplaceTests.cpp world/SavesTests.cpp world/LocalTests.cpp world/MapLoadTests.cpp world/RuleLayerTests.cpp world/ContentTests.cpp world/ExpeditionTests.cpp
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp
-    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/SwitchTests.cpp world/DryFireTests.cpp)
+    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 # SavesTests answers as the save service through the test library gyo_test_loopback_listener (tests/common/os).
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE gyo_test_loopback_listener)
