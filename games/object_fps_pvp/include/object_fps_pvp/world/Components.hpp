@@ -16,6 +16,7 @@
 #include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
@@ -308,8 +309,9 @@ void HashValue(K::Hasher&, const GameRules&);
 enum class MatchPhase : std::uint8_t { Waiting = 0, Playing = 1 };
 
 // The Match tells every Client which arena it plays and the digest of its walls (replicated; port declaration PV14),
-// which team rules and the digest of the rules it plays with (map-is-map declaration 2.3), the digest of its character (11.7), its arena's
-// own values and its scene (interact-door declaration 5.4), and whether the match has started.
+// which team rules and the digest of the rules it plays with (map-is-map declaration 2.3), the digest of its character
+// (11.7), its arena's own values and its scene (interact-door declaration 5.4), whether the match has started, and which
+// match this is (a Client compares it with the save's entry before it hands its items in: save-loadout declaration 17.3).
 struct MatchInfo final {
     std::string arenaId;
     std::uint64_t wallsDigest = 0;
@@ -321,6 +323,8 @@ struct MatchInfo final {
     MatchPhase phase = MatchPhase::Waiting;
     // Playing: the first step of the match (the steps before it wait, also when a Client simulates them again).
     std::uint64_t startTick = 0;
+    // The match's id (not 0 at a Match: --match-id, or one drawn at random when it starts).
+    std::uint64_t matchId = 0;
     friend bool operator==(const MatchInfo&, const MatchInfo&) = default;
 };
 void HashValue(K::Hasher&, const MatchInfo&);
