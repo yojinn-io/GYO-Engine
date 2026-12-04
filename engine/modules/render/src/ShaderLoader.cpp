@@ -72,8 +72,8 @@ Base::Err<Failure> Truncated(const Asset::LoadContext& context, const std::strin
 }
 
 // The ABI rule a variant breaks, or nullptr (ShaderAbi.hpp's MaterialMisfit and FullscreenMisfit, the rules a backend
-// checks each draw by): a material's textures and a full-screen pass's inputs are the shader's samplers, its parameters
-// the cbuffer's lanes.
+// checks each draw by): a material's textures and a full-screen pass's inputs are the shader's samplers (and the view's
+// textures it reads, ResourcesOf), its parameters the cbuffer's lanes.
 const char* AbiBreach(const ShaderUse use, const ShaderLayout& layout, const ShaderVariantData& variant, const bool linear) {
     const std::size_t parameterBytes = ShaderAbi::ParameterLanes(layout.parameterBytes);
     const ShaderResourceCounts resources = ResourcesOf(layout, variant);
@@ -108,6 +108,7 @@ Base::Result<ShaderLayout, Failure> ReadLayout(Reader& in, const Asset::LoadCont
         if (!in.String(texture)) return Truncated(context, "the textures");
         layout.textures.push_back(std::move(texture));
     }
+    if (!in.U32(layout.viewTextures)) return Truncated(context, "the view textures");
     return layout;
 }
 

@@ -13,10 +13,12 @@
 #include "object_fps_pvp/sim/DeathRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/LifeState.hpp"
+#include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
+#include "object_fps_pvp/world/Rules.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Vec3.hpp"
@@ -140,6 +142,8 @@ enum class HoldKey : std::uint8_t {
     // The Client has loaded the game and drawn it (every input after says so); the Match starts when every expected
     // player is ready (game-flow declaration 3.5).
     Ready = 1U << 1U,
+    // The trigger held down: an automatic weapon keeps firing on its cooldown (weapon-switch declaration 3.3).
+    Fire = 1U << 2U,
 };
 inline constexpr PressKey kPressJump = PressKey::Jump;
 inline constexpr PressKey kPressFire = PressKey::Fire;
@@ -147,6 +151,7 @@ inline constexpr PressKey kPressReload = PressKey::Reload;
 inline constexpr PressKey kPressInteract = PressKey::Interact;
 inline constexpr HoldKey kHoldCrouch = HoldKey::Crouch;
 inline constexpr HoldKey kHoldReady = HoldKey::Ready;
+inline constexpr HoldKey kHoldFire = HoldKey::Fire;
 
 // One step of a player's input. present 0: no input this step (a player the Client does not control, or before
 // the first input reached the Match): the player neither moves nor turns.
@@ -158,10 +163,18 @@ struct PlayerInput final {
     std::uint8_t present = 0;
     std::uint8_t presses = 0;  // PressKey bits
     std::uint8_t holds = 0;    // HoldKey bits
+    // The equipment slot (from 1, ActiveItem's numbering) the player asks to change to this step; 0: none. Like a press
+    // it lasts one step (the held input clears it).
+    std::uint8_t select = 0;
     [[nodiscard]] bool Pressed(const PressKey key) const { return (presses & static_cast<std::uint8_t>(key)) != 0; }
     [[nodiscard]] bool Held(const HoldKey key) const { return (holds & static_cast<std::uint8_t>(key)) != 0; }
     void Press(const PressKey key, const bool down) { presses = Set(presses, static_cast<std::uint8_t>(key), down); }
     void Hold(const HoldKey key, const bool down) { holds = Set(holds, static_cast<std::uint8_t>(key), down); }
+    // What lasts one step (the presses and select) taken out: what a held input keeps.
+    void ClearPresses() {
+        presses = 0;
+        select = 0;
+    }
     friend bool operator==(const PlayerInput&, const PlayerInput&) = default;
 
 private:
@@ -221,8 +234,16 @@ struct ItemIn final {
 using HeldItems = K::RelationshipTarget<ItemIn>;
 
 // The equipment slot whose item a player uses (0: none; PvpWorld.hpp HeldWeapon finds the weapon in it). Every player has it.
+// A change of weapons (weapon-switch declaration 4.2): from since, the weapon in slot is put away (its hideSeconds);
+// then slot becomes target, target 0, and the new weapon is taken out until readyTick. While target is not 0 or the
+// tick is before readyTick, the player neither fires nor reloads.
 struct ActiveItem final {
     std::uint32_t slot = 0;
+    std::uint32_t target = 0;      // the slot being changed to (0: no change under way)
+    std::uint64_t since = 0;       // the tick the change began
+    std::uint64_t readyTick = 0;   // the first tick the weapon in slot may be used (0: at once)
+    // Neither changing nor taking the weapon out at tick: it may fire, reload or be changed.
+    [[nodiscard]] bool Ready(const std::uint64_t tick) const { return target == 0 && tick >= readyTick; }
     friend bool operator==(const ActiveItem&, const ActiveItem&) = default;
 };
 
@@ -247,20 +268,20 @@ struct OnGround final {
 };
 void HashValue(K::Hasher& h, const OnGround& v);
 
-// The match's arena, the rules of its mode and its character's body, the same at the Match and every Client (MatchInfo
-// tells the Client which mode and arena). The simulation reads the body here; the character carries the pose and the
-// hit shapes.
+// The match's arena, the rule tables it plays with (world/Rules.hpp: the common rules, the end's and the team rule's) and
+// its character's body, the same at the Match and every Client (MatchInfo tells the Client which team rule and arena). The
+// simulation reads the body here; the character carries the pose and the hit shapes.
 struct GameRules final {
     sim::ArenaContent arena;
-    sim::MovementRules movement;
-    sim::DamageRules damage;
-    sim::DeathRules death;
-    // The game's weapons and items (GameContent's: the same for every mode). An Item names an index into items.
+    // The composed rule tables (GameContent::RulesOf): a new rule kind is RuleTables', not a member here.
+    RuleTables tables;
+    // The game's weapons and items (GameContent's: the same for every team rule). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
-    // The character's body, base values and equipment slots (character->bodySize, stats, equipmentSlots: one source,
-    // copied with the rules).
+    // The character's body, movement ability, base values and equipment slots (character->bodySize, movementAbility,
+    // stats, equipmentSlots: one source, copied with the rules). A player moves with FinalMovement.
     sim::BodySize body;
+    sim::MovementAbility movementAbility;
     sim::CharacterStats stats;
     std::vector<sim::EquipmentSlot> slots;
     // The arena's walls (BoxSet::Digest): a Client compares it with the Match's (MatchInfo).
@@ -269,7 +290,7 @@ struct GameRules final {
     // them with the Match's (MatchInfo).
     std::uint64_t characterDigest = 0;
     std::uint64_t arenaDigest = 0;
-    // The arena's scene as the mode plays it (GameContent::SceneDigest): a Client compares it with the Match's.
+    // The arena's scene (world::SceneDigest: every object it places): a Client compares it with the Match's.
     std::uint64_t sceneDigest = 0;
     // The character whose bones carry the hit shapes (LoadGameContent always gives one).
     std::shared_ptr<const character::CharacterRig> character;
@@ -284,12 +305,12 @@ void HashValue(K::Hasher&, const GameRules&);
 enum class MatchPhase : std::uint8_t { Waiting = 0, Playing = 1 };
 
 // The Match tells every Client which arena it plays and the digest of its walls (replicated; port declaration PV14),
-// which mode and the digest of its rules (mode-config declaration 3.3), the digest of its character (11.7), its arena's
+// which team rules and the digest of the rules it plays with (map-is-map declaration 2.3), the digest of its character (11.7), its arena's
 // own values and its scene (interact-door declaration 5.4), and whether the match has started.
 struct MatchInfo final {
     std::string arenaId;
     std::uint64_t wallsDigest = 0;
-    std::string modeId;
+    std::string teamRulesId;
     std::uint64_t rulesDigest = 0;
     std::uint64_t characterDigest = 0;
     std::uint64_t arenaDigest = 0;

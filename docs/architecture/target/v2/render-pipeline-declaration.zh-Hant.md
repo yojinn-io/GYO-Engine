@@ -183,7 +183,7 @@ v8-arch-gyo2-render-pipeline
 │   ├── B2 render-game-shader     P22：共通內容管線、遊戲 shader、ShaderData asset
 │   ├── B3 render-hot-reload      asset 的 Modified＋監看；shader blob 與材質檔
 │   └── B4 render-lights-pbr      方向／點／聚光、環境光、StandardMaterial、法線圖、tangent、Exposure（A4 審查後移來）
-├── C 陰影與環境
+├── C 陰影與環境（小宣告在分頁 render-c-shadow-environment-declaration.zh-Hant.md）
 │   ├── C1 render-shadow-csm      方向光的 cascaded shadow map
 │   ├── C2 render-shadow-point-spot 點光 cube、聚光
 │   ├── C3 render-sky-ibl         skybox、IBL（工具烘預先濾波）

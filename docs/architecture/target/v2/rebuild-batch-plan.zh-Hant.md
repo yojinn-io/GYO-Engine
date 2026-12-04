@@ -50,11 +50,13 @@ Engine 機制
 ├─ net
 │  └─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· 已核准；實作照宣告第 10 節（等 #404 的部分等 #404）
 ├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ 已核准（Engine 批先做，產品批等 S1）
+├─ high｜loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`；第一個用的是 TimelineLoader 宣告片段素材，照 Bevy `LoadContext::load`；#416 7b A）··· 未開卡：型別怎麼知道由該批宣告定
 ├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 未開卡：正式地圖那一期
 ├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 未定
 ├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
 ├─ 大地圖剩的：S5 km² 量測（使用者 11-26 擱著）、S7 代理網格（狀態未確認）
-└─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 未排：歸 Engine、工具還是遊戲未判
+├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 未排：歸 Engine、工具還是遊戲未判
+└─ TARDIS 式的門要的渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target；研究 #429 T0，等 C1、E0）··· 擱著：使用者 12-04「單純研究卡，我還不確定如何用」，Q1～Q5 不催（`-portals-research-held`）
 ```
 
 | 項目 | 卡／PR | 狀態 | 依據 |
@@ -65,6 +67,7 @@ Engine 機制
 | 渲染 F 效能 | `local_d32cbafc`／#419 | Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A 已定（`-render-f-q`；VS-1 改寫），已核准（`-approve-415-420`） | 同上；F2 和大地圖 S7 的交界 |
 | I4-net（N1、N2） | `local_e64fe334`／#415 | Q1–Q3 已定 A（`-i4-net-q1-q3`），已核准（`-approve-415-420`）；實作等 #404 合併 | #413 I4 統合、`-inventory-i4-q1-q3`；`Replication.cpp:445`、`:654-800` |
 | 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場，等 S1），已核准（`-approve-415-420`） | 研究 #373、`-skill-cutscene-research-held` |
+| loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`） | — | 未開卡；合併前由產品自己列片段素材；估約 8 個測試、6～8 條突變 | `-cutscene-7b-loader-deps`（#416 7b A）；Bevy `bevy_asset/src/loader.rs:672`、`:735` |
 | 渲染 G 景深＋動態模糊 | — | 未開卡；排在 D3 之後 | `-cutscene-q1-q6-q7`（#416 Q7 A，推翻渲染總宣告第 8 節「不做／留給別條線」的這兩項） |
 | 尋路 Module | — | 方向已定（U4 A），未開卡；排在正式地圖那一期 | `-monster-ai-download-u2-u6`、`-core-first-training-safehouse` |
 | Match 換 World 驗證 | — | 未排 | #414 安全屋研究 D2、S0 |
@@ -118,6 +121,10 @@ Engine 機制
 - 模式（生存、合作）用同一張地圖，差別只有能否傷害隊友、出生是否在同一個安全屋。
 - 安全屋：不受傷、商人、任務白板、地圖進入點、倉庫；全員開門才一起進正式地圖。研究 #414 照規格改寫中（D9「共用安全屋延後」被推翻）。
 - **先後**（`v8-arch-gyo2-core-first-training-safehouse`）：(1) 訓練圖（測基本功能）→ (2) 安全屋（測互動：商人、倉庫、任務白板、門；先做成能單獨進去的一段）→ (3) 正式地圖往後放，和怪物、AI、掉落（#412）、解謎一起做；換 World、撤離與回程、遠征多段鏈跟著 (3)。
+- **地圖就是地圖**（`v8-arch-gyo2-map-is-map`，2026-12-03）：場景檔放的東西（門、靶子、拾取物）永遠照地圖生成；模式只放規則（重生、存不存檔、傷害），不改地圖現狀；推翻 #367 第 185、266 行的「模式開組決定地圖物件」。單人只有生存模式、不可選，地圖不限（使用者同日更正）；訓練圖「不存檔、無限重生」由誰帶未定、交卡片宣告。一局的規則＝「單人／多人」×「生存／合作（聯機）」兩軸組合（單人只有生存），取代現行一張模式清單。任務卡「地圖與模式分開」執行，先宣告；排在 (1) 訓練圖的最前面。
+- **音效補齊**（`v8-research-asset-inventory-q1-q5`，2026-12-03）：P1 的拔收槍、空扣、玩家死亡、撿起先由卡片程序合成佔位（照 `door_sounds.py`、固定 seed），使用者之後換檔；P2 的商人交流、交易、UI 按鈕、倉庫跟安全屋那一期做。空扣要先有「彈匣空時扣扳機」的遊戲行為。音量分組在遊戲層、背景音樂先 WAV 整段 loop，都不改 Engine。代號開卡時定，還沒開卡。
+- **移動屬性分兩邊**（`v8-arch-gyo2-movement-split`，2026-12-04）：「走多快、跳多高」這一類屬性（使用者 12-04 補充：是一類、不是特指這兩個——`movement` 裡的每一個值、以及之後同類的都要逐一判歸哪邊）拆成角色能力（例：走速、跳躍力，放角色資料）與世界規則（例：重力、阻力，留共通規則）；兩邊怎麼合起來算由這批參照別家提案（Unreal 的 `MaxWalkSpeed` 在 CharacterMovementComponent、重力在 WorldSettings，憑記憶、本機無源碼）。#422 照現狀先合，這批排在 #422 之後。
+- **持握類型**（`v8-arch-gyo2-hold-type`，2026-12-04）：具名的持握（`rifle`／`pistol`…），每種配一套第三人稱動作；武器寫 `"hold": "…"`，個別再覆寫；把組攤平成 role 描述表（#410 純淨 Code Review 的結構建議）。#410 照現狀先合，這批排在「加第三把武器」之前（那一批還沒排）。改已核准的 #410 宣告 3.1、3.2 的形狀。
 - 新功能、未開卡：任務白板與任務系統、Boss、寶箱（I4 容器）、解謎。
 - 缺陷：UI 優化；地圖 mesh 轉化（見〈機制層總覽〉，歸屬未判）。
 
@@ -127,6 +134,9 @@ Engine 機制
 
 | 項目 | 來源 | 什麼時候做 |
 |---|---|---|
+| 角色屬性的欄位表收成一處：讀取、白名單、雜湊等五處各列一次同一組欄位，漏一處沒有訊號；頂層成員拼錯被靜默當成預設；`BodySize` 一起處理 | #425 移動屬性分兩邊（dev_log，2026-12-04） | 下一個動角色資料的批 |
+| `GameRules` 裡的角色複本（`body`、`movementAbility`、`stats`、`slots`）改成每實體（遊戲層，不是 Engine 機制） | #425（dev_log） | 多角色那批 |
+| 移動屬性宣告 3.2 補一列「快節奏模式」怎麼做 | #425（dev_log） | 有快節奏模式需求時 |
 | 9 個本來就壞的突變退役或重寫（`ks-k6-calls-off`、`ks-k6-every-file-exempt`、`ks-k8-skips-executor-files` 找的 `executor_file` 已在 #254 拿掉；`os-g8-link`、`os-g13`、`os-g14`、`ti-x1`、`ti-x2`、`th-x1` 的 find 在基準就已過時） | Engine 分層（#257）的 dev_log | **已完成**：Kernel 3 個由 #265 處理（2 退役、`ks-k6-calls-off` 改寫）、os 6 個由 #260 改寫；機械清理卡（`v8-arch-gyo2-mech-cleanup`）實跑確認 |
 | 日誌測試把 `logging-test-files/` 寫進工作目錄，改寫到建置目錄 | Engine 分層時誤 commit 98 MB | **已完成**：trace 批 db83c6ef（`GYO_LOGGING_TEST_BINARY_DIR`）；機械清理卡（`v8-arch-gyo2-mech-cleanup`）從 repo 根跑測試後確認根目錄沒有殘留 |
 | Windows 上非 Install 的執行緒走到 `std::terminate` 時沒有致命紀錄（日誌 S1） | 日誌批合併前核准頁 | 另開 |
@@ -262,7 +272,7 @@ Engine 機制
 | 資安（Client↔Gateway 加 TLS、網路宣告 Q7 加密與認證、PV19 rate limit 與防偽造）：使用者「現在不用考慮資安」 | 使用者 2026-11-25 | 上線前再議 |
 | Gateway 的 UDP 中繼（master 的結構）：使用者「先直連」，部署時要藏 Match 位址、在入口擋攻擊時再加（Q2 留了路） | 使用者 2026-11-25 | 之後再議 |
 | `DatagramAddress` 改名（約 25 個檔；TCP 的 `StreamSocket` 也流用它，名字只說了 datagram；會碰 net 的 `NetService`）——Gateway #339 設計審查 S5 交主會話，改名要排前面、同時立規則 | Gateway #339 | **已開卡**（使用者 2026-11-25「DatagramAddress 改名的卡先開」；`local_344c0611`，Opus／medium） |
-| **待使用者定**：`voxel_map_editor`（CLI：build-map、verify-map、inspect、inspect-map、import-boxes、import-gox、synthesize，#342 632437a6）要不要登記進 `config/tools.csv`——`build/cmake/GyoToolRegistry.cmake:242-245` 要求有登記工具時每個平台都選到一個 release 工具（`tests/common/cmake/ToolRegistryTests.cmake:111-113` 的 no_release 鎖住），gyo2 現在沒有 release 工具，登記就讓 CI 失敗。(a) 改規則：只有登記了 release 工具時才要求每個平台都有（卡建議）／(b) 把 voxel_map_editor 設成 release 可打包／(c) 先不登記、工具不進 CI | 大地圖卡 2026-11-25 | 使用者明早定 |
+| **已定（2026-11-26，(a)；`v8-arch-gyo2-decisions-2026-11-26-night` (3)「改規則：有 release 工具時才要求每個平台都有」，#354 合併時 `voxel_map_editor` 已登記進 CI，`v8-arch-gyo2-flow-bigmap-merged`）**：`voxel_map_editor`（CLI：build-map、verify-map、inspect、inspect-map、import-boxes、import-gox、synthesize，#342 632437a6）要不要登記進 `config/tools.csv`——`build/cmake/GyoToolRegistry.cmake:242-245` 要求有登記工具時每個平台都選到一個 release 工具（`tests/common/cmake/ToolRegistryTests.cmake:111-113` 的 no_release 鎖住），gyo2 現在沒有 release 工具，登記就讓 CI 失敗。(a) 改規則：只有登記了 release 工具時才要求每個平台都有（卡建議）／(b) 把 voxel_map_editor 設成 release 可打包／(c) 先不登記、工具不進 CI | 大地圖卡 2026-11-25 | 已定、已做（#354） |
 | clip-from-world 在三處各自計算（大地圖 #342 S1／S2 設計審查 S-4）：收斂要改 camera 推導值的條文 | 大地圖 #342 | 下一個動 camera／render 的批（渲染管線線可一起看） |
 | `Mesh3d` 只吃 `Handle<ModelData>`，遊戲不能交「一個 region 一個網格」（大地圖審查 S-6）：照 `ImageRef` 的先例讓 `Mesh3d` 也接作者持有的網格，估 +3～5 h | 大地圖 #342 | 大地圖 S4 |
 | net 的觀察（Gateway #340 審查 N9）：`ServerHost::Respond` 先結束同一 endpoint 的舊連線再問 admission，帶過期 token 從同一 endpoint 重連會先斷掉自己還活著的連線 | Gateway #340 | **已開小卡**（`v8-arch-gyo2-big-map-s4-parallel`） |

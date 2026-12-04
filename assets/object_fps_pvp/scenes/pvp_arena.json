@@ -25,6 +25,18 @@
     { "id": 203, "set": "pickups",
       "data": { "at": [7.4, 0.0, 5.0], "yaw": 0.0,
                 "content": { "item": "nail_ammo", "count": 60 },
+                "respawn": { "seconds": 15.0 } } },
+    { "id": 204, "set": "pickups",
+      "data": { "at": [6.5, 0.0, 6.5], "yaw": 0.0,
+                "content": { "item": "patchwood_ak", "rounds": 30 },
+                "respawn": { "seconds": 30.0 } } },
+    { "id": 205, "set": "pickups",
+      "data": { "at": [7.3, 0.0, 6.3], "yaw": 0.0,
+                "content": { "item": "rifle_ammo", "count": 60 },
+                "respawn": { "seconds": 15.0 } } },
+    { "id": 206, "set": "pickups",
+      "data": { "at": [7.7, 0.0, 6.3], "yaw": 0.0,
+                "content": { "item": "rifle_ammo", "count": 60 },
                 "respawn": { "seconds": 15.0 } } }
   ]
 }

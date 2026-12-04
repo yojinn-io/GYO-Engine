@@ -11,7 +11,14 @@
 
 namespace object_fps_pvp::world {
 
-std::optional<SceneContent> ParseScene(const std::string_view text, const std::vector<GameplaySet>& sets, const ItemTables& tables,
+namespace {
+
+// The member of a scene object that names its kind (scene-format: "set", the kind of object).
+constexpr const char* kKindMember = "set";
+
+} // namespace
+
+std::optional<SceneContent> ParseScene(const std::string_view text, const std::vector<SceneKind>& kinds, const ItemTables& tables,
                                        std::string& error) {
     error.clear();
     std::string where;
@@ -36,17 +43,16 @@ std::optional<SceneContent> ParseScene(const std::string_view text, const std::v
             if (id == 0 || id > kMaxSceneObjectId) throw std::runtime_error("id is not 1 to " + std::to_string(kMaxSceneObjectId));
             where = at + " (id " + std::to_string(id) + "): ";
             if (!ids.insert(id).second) throw std::runtime_error("id is another object's");
-            const std::string name = data::String(data::Member(object, "set"), "set");
-            const auto found = std::find_if(sets.begin(), sets.end(), [&](const GameplaySet& set) { return set.name == name; });
-            if (found == sets.end()) throw std::runtime_error("the game has no gameplay set '" + name + "'");
-            if (!found->readScene) throw std::runtime_error("the set '" + name + "' takes no scene objects");
+            const std::string name = data::String(data::Member(object, kKindMember), kKindMember);
+            const auto found = std::find_if(kinds.begin(), kinds.end(), [&](const SceneKind& kind) { return kind.name == name; });
+            if (found == kinds.end()) throw std::runtime_error("the game has no scene kind '" + name + "'");
             const auto fields = data::AsObject(data::Member(object, "data"), "data");
             SceneObject read;
             read.id = static_cast<std::uint32_t>(id);
-            read.slot = static_cast<std::size_t>(found - sets.begin());
+            read.kind = name;
             std::string why;
             auto data = found->readScene(fields, tables, why);
-            if (!data) throw std::runtime_error("set '" + name + "': " + why);
+            if (!data) throw std::runtime_error("kind '" + name + "': " + why);
             read.data = std::move(*data);
             scene.objects.push_back(std::move(read));
         }
@@ -57,28 +63,25 @@ std::optional<SceneContent> ParseScene(const std::string_view text, const std::v
     }
 }
 
-std::uint64_t SceneDigest(const SceneContent& scene, const SetsOn& on, const std::vector<GameplaySet>& sets) {
+std::uint64_t SceneDigest(const SceneContent& scene) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.scene/1"));
+    HashValue(h, std::string("gyo.object_fps_pvp.scene/2"));
     // By id (the file's order is not the scene's content).
-    std::vector<const SceneObject*> played;
-    for (const SceneObject& object : scene.objects) {
-        if (on.Has(object.slot)) played.push_back(&object);
-    }
-    std::sort(played.begin(), played.end(), [](const SceneObject* a, const SceneObject* b) { return a->id < b->id; });
-    HashValue(h, static_cast<std::uint64_t>(played.size()));
-    for (const SceneObject* object : played) {
+    std::vector<const SceneObject*> objects;
+    for (const SceneObject& object : scene.objects) objects.push_back(&object);
+    std::sort(objects.begin(), objects.end(), [](const SceneObject* a, const SceneObject* b) { return a->id < b->id; });
+    HashValue(h, static_cast<std::uint64_t>(objects.size()));
+    for (const SceneObject* object : objects) {
         HashValue(h, object->id);
-        HashValue(h, sets[object->slot].name);
+        HashValue(h, object->kind);
         HashValue(h, object->data.digest);
     }
     return Digest64(h);
 }
 
-std::vector<K::EntityId> PutScene(const SceneContent& scene, const SetsOn& on, K::World& world) {
+std::vector<K::EntityId> PutScene(const SceneContent& scene, K::World& world) {
     std::vector<K::EntityId> put;
     for (const SceneObject& object : scene.objects) {
-        if (!on.Has(object.slot) || !object.data.put) continue;
         object.data.put(world, SceneEntity(object.id));
         put.push_back(SceneEntity(object.id));
     }

@@ -20,6 +20,7 @@ struct LayoutBytes {
     std::uint32_t parameterBytes = 16;
     std::vector<R::ShaderParameter> parameters{{"tint", 0, R::ShaderParameterType::Float4}};
     std::vector<std::string> textures{"meshTexture"};
+    std::uint32_t viewTextures = 0;
 };
 
 // A variant as the file lays it out (ShaderTool.cpp, WriteVariant): its counts but the samplers, and its code.
@@ -53,6 +54,7 @@ public:
         }
         U32(static_cast<std::uint32_t>(l.textures.size()));
         for (const std::string& t : l.textures) String(t);
+        U32(l.viewTextures);
     }
     void Variant(const VariantBytes& v) {
         U32(v.storageTextures);
@@ -71,7 +73,7 @@ public:
 
 // A file: magic, version, use, the variants present, the shader's parameters and textures, then each variant.
 inline std::vector<std::byte> File(const std::uint8_t use, const LayoutBytes& layout, const VariantBytes* encoded, const VariantBytes* linear,
-                                   const std::uint32_t version = 2) {
+                                   const std::uint32_t version = 3) {
     FileBytes f;
     for (const char c : std::string("GYOSHADR")) f.U8(static_cast<std::uint8_t>(c));
     f.U32(version);

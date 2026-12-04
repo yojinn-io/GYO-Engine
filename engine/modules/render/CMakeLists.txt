@@ -10,7 +10,9 @@ add_library(gyo_render STATIC
     src/Pipeline2d.cpp
     src/Pipeline3d.cpp
     src/Render.cpp
+    src/RenderTargetCache.cpp
     src/RenderTargets.cpp
+    src/Shadows.cpp
     src/ShaderLoader.cpp
     src/StandardMaterial.cpp
 )

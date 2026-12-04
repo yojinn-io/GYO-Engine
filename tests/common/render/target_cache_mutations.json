@@ -1,0 +1,96 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the render targets a frame takes by their description (C declaration 2.14 point 2, the user's Q4 C, v8-arch-gyo2-render-c1; render RD-2): Bevy's TextureCache. One per independently wrong decision (tests/common/mutation/README.md). Not added, with the reason: taking a target of no layers (a Programmer Error that RenderTextures::CreateTarget asserts: no test output to expect).",
+ "mutants": [
+  {
+   "id": "tc-taken-ignored",
+   "what": "RD-2: a target this frame already took given again",
+   "guards": [
+    "render RD-2",
+    "render-c-shadow-environment-declaration 2.14",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/RenderTargetCache.cpp",
+   "find": "        if (entry.taken || entry.desc != desc) continue;",
+   "replace": "        if (entry.desc != desc) continue;",
+   "target": "gyo_render_tests",
+   "cases": "render: RenderTargetCache gives a frame a target of its description and the same one the next frames; lets it go kCachedTargetFrames frames after the last that took it",
+   "expect": "\\[tc\\-take\\-taken\\]"
+  },
+  {
+   "id": "tc-taken-kept",
+   "what": "RD-2: a frame's end leaves its targets taken (each frame makes new ones)",
+   "guards": [
+    "render RD-2",
+    "render-c-shadow-environment-declaration 2.14",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/RenderTargetCache.cpp",
+   "find": "        entry.taken = false;\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: RenderTargetCache gives a frame a target of its description and the same one the next frames; lets it go kCachedTargetFrames frames after the last that took it",
+   "expect": "\\[tc\\-take\\-reused\\]"
+  },
+  {
+   "id": "tc-frames-kept",
+   "what": "RD-2: taking a target does not start its count again (a target in use let go)",
+   "guards": [
+    "render RD-2",
+    "render-c-shadow-environment-declaration 2.14",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/RenderTargetCache.cpp",
+   "find": "        entry.framesSinceTaken = 0;\n        return entry.id;",
+   "replace": "        return entry.id;",
+   "target": "gyo_render_tests",
+   "cases": "render: RenderTargetCache gives a frame a target of its description and the same one the next frames; lets it go kCachedTargetFrames frames after the last that took it",
+   "expect": "\\[tc\\-released\\]"
+  },
+  {
+   "id": "tc-frames-four",
+   "what": "RD-2: a target kept four frames, not Bevy's three",
+   "guards": [
+    "render RD-2",
+    "render-c-shadow-environment-declaration 2.14",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/include/engine/render/RenderTargetCache.hpp",
+   "find": "inline constexpr std::uint32_t kCachedTargetFrames = 3;",
+   "replace": "inline constexpr std::uint32_t kCachedTargetFrames = 4;",
+   "target": "gyo_render_tests",
+   "cases": "render: RenderTargetCache gives a frame a target of its description and the same one the next frames; lets it go kCachedTargetFrames frames after the last that took it",
+   "expect": "\\[tc\\-released"
+  },
+  {
+   "id": "tc-end-frame-uncalled",
+   "what": "RD-2: render_world never ends the cache's frame (no target let go)",
+   "guards": [
+    "render RD-2",
+    "render-c-shadow-environment-declaration 2.14",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render_world/src/RenderWorldModule.cpp",
+   "find": "    targets.Get().EndFrame(textures.Get());\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: two cameras share the shadow array: each draws its cascades in its own Prepass; then its scene reads them",
+   "expect": "\\[re\\-shadow\\-array\\-released\\]"
+  },
+  {
+   "id": "tc-layers-summed",
+   "what": "RD-21: the frame's shadow array takes every camera's layers together, not the most one takes",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.14",
+    "判定 L2"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "needed = std::max(needed, camera.layersNeeded);",
+   "replace": "needed = needed + camera.layersNeeded;",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a camera's shadowed lights take layers in turn; the view gets them; the array follows the need",
+   "expect": "\\[sh\\-layers\\-needed\\]"
+  }
+ ]
+}

@@ -5,11 +5,13 @@
 // TonemappingMethods.h, Lighting.hlsli, Pbr.hlsli and LightingLimits.h; a backend binds what is written here. Both
 // sides change together.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
 
 #include "engine/render/LightingLimits.h"
+#include "engine/render/ViewTextures.h"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/ShaderData.hpp"
 
@@ -75,7 +77,8 @@ inline constexpr std::uint32_t kMesh3DTangentOffset = offsetof(Vertex3D, tangent
 static_assert(kMesh3DPositionOffset == 0 && kMesh3DNormalOffset == 12 && kMesh3DUvOffset == 24 && kMesh3DTangentOffset == 32 &&
               kMesh3DVertexStride == 48);
 
-// Vertex input, buffer slot 1, one Instance3D per instance (big-map declaration section 16). A backend binds the pass's
+// Vertex input, buffer slot 1, one Instance3D per instance (big-map declaration section 16; its flags came after the
+// tangent, C declaration 1.2 point 4: location 9). A backend binds the pass's
 // instances and a draw names its range by its first instance (first_instance), which instance-rate inputs follow on
 // every GPU API; the shader reads its instance through these inputs alone and never through an instance id (whose base
 // differs between GPU APIs). The world is four float4s at locations 2 to 5: Matrix4's four columns in storage order,
@@ -85,9 +88,11 @@ inline constexpr std::uint32_t kMesh3DInstanceStride = sizeof(Instance3D);
 inline constexpr std::uint32_t kMesh3DWorldLocation = 2;      // float4 x kMesh3DWorldColumns, column c at location 2 + c
 inline constexpr std::uint32_t kMesh3DWorldColumns = 4;
 inline constexpr std::uint32_t kMesh3DColorLocation = 6;      // 4 bytes, normalized to 0..1
+inline constexpr std::uint32_t kMesh3DFlagsLocation = 9;      // uint
 inline constexpr std::uint32_t kMesh3DWorldOffset = offsetof(Instance3D, world);
 inline constexpr std::uint32_t kMesh3DColorOffset = offsetof(Instance3D, color);
-static_assert(kMesh3DWorldOffset == 0 && kMesh3DColorOffset == 64 && kMesh3DInstanceStride == 68);
+inline constexpr std::uint32_t kMesh3DFlagsOffset = offsetof(Instance3D, flags);
+static_assert(kMesh3DWorldOffset == 0 && kMesh3DColorOffset == 64 && kMesh3DFlagsOffset == 68 && kMesh3DInstanceStride == 72);
 
 // Vertex uniform slot 0: the pass's clipFromWorld, Matrix4's 16 floats in order (the HLSL side declares row_major
 // float4x4 and computes mul(mul(float4(p, 1), world), clipFromWorld), engine/core/math's Matrix4.hpp).
@@ -131,10 +136,52 @@ inline constexpr std::uint32_t kMaterialLinearTexturesAtMost = 4;
     return declared == parameters || (linear && declared == parameters + 1);
 }
 
+// ---- The view's textures a material's shader may read after its own (C declaration 1.2 point 1; Design Invariant
+// RD-4): the ones that are the view's and not the material's, ViewTextures.h's list (the one these, the shaders'
+// ViewTextures.hlsli and sdl_gpu's shader tool expand). A shader declares them all (ViewTextures.hlsli) and reads the
+// ones it needs (StandardMaterial: the shadows); the shader tool records the slots the compiled shader reads, by their
+// names, as a set of bits (ShaderResourceCounts::viewTextures; the user's Q3 C, 2026-12-04), and a backend binds those
+// slots and no others. Bevy decides its view layout's entries by flags the same way (MeshPipelineViewLayoutKey,
+// bevy_pbr/src/render/mesh_view_bindings.rs:102-201, 382-523; its shadow maps are in every layout, :293-313, as here
+// any slot a shader reads is always bound: the view's own texture or a fallback). SDL_GPU numbers a stage's sampled
+// textures before its storage buffers in one run of t registers (SDL_gpu.h:2694-2697), so the slots read come after the
+// material's textures, in slot order with no gap (t[textures], t[textures + 1], ...), and the lights' buffers right
+// after them: the shader tool gives those registers when it compiles (it reads the shader once, then compiles it with
+// them). A backend binds a view's texture where the pass has one (ViewLighting) and its own fallback where it has none:
+// an array of one layer cleared to far (no shadow), a cube array cleared to far, black cubes, a white texture (no
+// occlusion).
+#define GYO_VIEW_TEXTURE_COUNTED(slot, name, texture, sampler) +1
+inline constexpr std::uint32_t kViewTextures = 0 GYO_VIEW_TEXTURE_LIST(GYO_VIEW_TEXTURE_COUNTED);
+#undef GYO_VIEW_TEXTURE_COUNTED
+// The directional and spot lights' shadows: a Depth array, sampled with depth comparison (LESS_OR_EQUAL: lit where
+// the reference is no farther than the stored depth), between texels linearly.
+inline constexpr std::uint32_t kViewShadowsTexture = 0;
+// The point lights' shadows (C2), the environment's diffuse and specular light (C3), the ambient occlusion (C4).
+inline constexpr std::uint32_t kViewPointShadowsTexture = 1;
+inline constexpr std::uint32_t kViewEnvironmentDiffuseTexture = 2;
+inline constexpr std::uint32_t kViewEnvironmentSpecularTexture = 3;
+inline constexpr std::uint32_t kViewAmbientOcclusionTexture = 4;
+// Each slot's texture's name in the shaders, by which the shader tool knows it.
+#define GYO_VIEW_TEXTURE_NAMED(slot, name, texture, sampler) #name,
+inline constexpr std::array<std::string_view, kViewTextures> kViewTextureNames{GYO_VIEW_TEXTURE_LIST(GYO_VIEW_TEXTURE_NAMED)};
+#undef GYO_VIEW_TEXTURE_NAMED
+static_assert(kViewTextureNames[kViewShadowsTexture] == "viewShadows" && kViewTextureNames[kViewPointShadowsTexture] == "viewPointShadows" &&
+                  kViewTextureNames[kViewEnvironmentDiffuseTexture] == "viewEnvironmentDiffuse" &&
+                  kViewTextureNames[kViewEnvironmentSpecularTexture] == "viewEnvironmentSpecular" &&
+                  kViewTextureNames[kViewAmbientOcclusionTexture] == "viewAmbientOcclusion",
+              "the slots' constants name ViewTextures.h's slots");
+// A slot's bit in a set of view textures, and the set of them all.
+[[nodiscard]] constexpr std::uint32_t ViewTextureBit(const std::uint32_t slot) noexcept { return 1U << slot; }
+inline constexpr std::uint32_t kAllViewTextures = (1U << kViewTextures) - 1;
+// The samplers a material's shader declares: its textures', and the view's it reads.
+[[nodiscard]] constexpr std::uint32_t MaterialSamplers(const std::size_t textures, const std::uint32_t viewTextures) noexcept {
+    return static_cast<std::uint32_t>(textures) + ViewTextureCount(viewTextures);
+}
+
 // ---- The lights a lit material reads (render-pipeline declaration 19.3 point 6; Design Invariant RD-17; the C++ side
 // of shaders/Lighting.hlsli). Two fragment storage buffers after the material's sampled textures (SDL_GPU puts storage
-// buffers after the sampled textures in t[n], space2: SDL_gpu.h:2696-2697), so their registers are t[the material's
-// texture count + slot]: slot kLightingViewSlot the view, one GpuView (the camera's position, exposure and tonemapping
+// buffers after the sampled textures in t[n], space2: SDL_gpu.h:2696-2697), so their registers are t[the shader's
+// sampler count + slot] (its textures', and the view's it reads): slot kLightingViewSlot the view, one GpuView (the camera's position, exposure and tonemapping
 // curve, and the lights' header: the ambient light, the counts, the directional lights; the user's Q-B4-4, one buffer
 // for the view where Bevy binds its ViewUniform and its Lights apart), slot kLightingPointsSlot the point and spot
 // lights (GpuPointLight, points first). A shader
@@ -144,9 +191,11 @@ inline constexpr std::uint32_t kLightingViewSlot = 0;
 inline constexpr std::uint32_t kLightingPointsSlot = 1;
 // The lights one view holds at most (Bevy's MAX_DIRECTIONAL_LIGHTS, bevy_pbr/src/render/light.rs:236; its clusterable
 // objects have no such limit with storage buffers, 204 without, bevy_pbr/src/cluster/mod.rs:31): the rest are left
-// out and counted (MeshRenderStatus::LightsDropped).
+// out and counted (MeshRenderStatus::LightsDropped). A directional light's shadow has at most kMaxCascadesPerLight
+// cascades (the first ones of its CascadeShadowConfig).
 inline constexpr std::uint32_t kMaxDirectionalLights = GYO_MAX_DIRECTIONAL_LIGHTS;
 inline constexpr std::uint32_t kMaxPointLights = GYO_MAX_POINT_LIGHTS;
+inline constexpr std::uint32_t kMaxCascadesPerLight = GYO_MAX_CASCADES_PER_LIGHT;
 [[nodiscard]] constexpr bool LightingStorageBuffersAccepted(const std::uint32_t declared) noexcept { return declared <= 2; }
 
 // The size a material's or a full-screen pass's parameter bytes have for a cbuffer of this size (float4 lanes).
@@ -159,7 +208,10 @@ inline constexpr std::uint32_t kMaxPointLights = GYO_MAX_POINT_LIGHTS;
                                                    const bool linear) noexcept {
     if (shader.storageTextures != 0) return "the shader declares storage textures (a material has none)";
     if (!LightingStorageBuffersAccepted(shader.storageBuffers)) return "the shader declares storage buffers other than the lights' (none, the view's, or it and the point lights)";
-    if (shader.samplers != textures) return "the shader samples another number of textures than the material has";
+    if ((shader.viewTextures & ~kAllViewTextures) != 0) return "the shader reads view textures the ABI does not have";
+    if (shader.samplers != MaterialSamplers(textures, shader.viewTextures)) {
+        return "the shader samples another number of textures than the material has and the view's it reads";
+    }
     if (!MaterialUniformBuffersAccepted(shader.uniformBuffers, parameterBytes != 0, linear)) {
         return "the shader declares uniforms other than the parameters' (and, on a linear target, the linear colour's)";
     }
@@ -170,22 +222,37 @@ inline constexpr std::uint32_t kMaxPointLights = GYO_MAX_POINT_LIGHTS;
     return nullptr;
 }
 
-// float4 lanes, as the HLSL structs (StructuredBuffer elements: 16-byte lanes on every backend).
+// float4 lanes, as the HLSL structs (StructuredBuffer elements: 16-byte lanes on every backend). A matrix is its four
+// columns (Matrix4's storage order, four float4s): the HLSL side multiplies by them as columns, so no backend's
+// matrix layout in a buffer matters.
+struct GpuCascade final {
+    float clipFromWorld[16];
+    // x the texel size, y the far bound; z, w 0.
+    float texelSizeFarBound[4];
+};
+static_assert(sizeof(GpuCascade) == 80);
 struct GpuDirectionalLight final {
     float towardLight[4];
     float colour[4];
+    // x the depth bias, y the normal bias (times sqrt 2), z the overlap proportion; w 0.
+    float shadowBiases[4];
+    // x the first layer, y the cascades (0: no shadow); z, w 0.
+    std::int32_t shadow[4];
+    GpuCascade cascades[kMaxCascadesPerLight];
 };
-static_assert(sizeof(GpuDirectionalLight) == 32);
+static_assert(sizeof(GpuDirectionalLight) == 64 + 80 * kMaxCascadesPerLight);
 struct GpuView final {
     // x, y, z the camera's position, w its exposure.
     float cameraPositionExposure[4];
     // x, y, z the ambient light; w 0.
     float ambient[4];
-    // x the directional lights, y the point and spot lights, z the tonemapping method, w 0.
+    // x the directional lights, y the point and spot lights, z the tonemapping method, w the shadow filtering method.
     std::uint32_t counts[4];
+    // The camera's view-space depth of a world position p: dot(viewDepth, (p, 1)).
+    float viewDepth[4];
     GpuDirectionalLight directional[kMaxDirectionalLights];
 };
-static_assert(sizeof(GpuView) == 48 + 32 * kMaxDirectionalLights);
+static_assert(sizeof(GpuView) == 64 + sizeof(GpuDirectionalLight) * kMaxDirectionalLights);
 struct GpuPointLight final {
     // x, y, z the position, w 1 / range^2.
     float positionInverseSquareRange[4];
@@ -211,9 +278,33 @@ static_assert(sizeof(GpuPointLight) == 64);
     out.counts[0] = static_cast<std::uint32_t>(directional);
     out.counts[1] = static_cast<std::uint32_t>(lighting.points.size());
     out.counts[2] = lighting.tonemapping;
+    out.counts[3] = lighting.shadowFiltering;
+    out.viewDepth[0] = lighting.viewDepth.x;
+    out.viewDepth[1] = lighting.viewDepth.y;
+    out.viewDepth[2] = lighting.viewDepth.z;
+    out.viewDepth[3] = lighting.viewDepth.w;
     for (std::size_t i = 0; i < directional; ++i) {
         const ViewDirectionalLight& d = lighting.directional[i];
-        out.directional[i] = GpuDirectionalLight{{d.towardLight.x, d.towardLight.y, d.towardLight.z, 0.0F}, {d.colour.x, d.colour.y, d.colour.z, 0.0F}};
+        GpuDirectionalLight& g = out.directional[i];
+        g.towardLight[0] = d.towardLight.x;
+        g.towardLight[1] = d.towardLight.y;
+        g.towardLight[2] = d.towardLight.z;
+        g.colour[0] = d.colour.x;
+        g.colour[1] = d.colour.y;
+        g.colour[2] = d.colour.z;
+        if (!d.shadow) continue;
+        const ViewDirectionalShadow& shadow = *d.shadow;
+        g.shadowBiases[0] = shadow.depthBias;
+        g.shadowBiases[1] = shadow.normalBias;
+        g.shadowBiases[2] = shadow.overlapProportion;
+        const std::size_t cascades = shadow.cascades.size() < kMaxCascadesPerLight ? shadow.cascades.size() : kMaxCascadesPerLight;
+        g.shadow[0] = static_cast<std::int32_t>(shadow.firstLayer);
+        g.shadow[1] = static_cast<std::int32_t>(cascades);
+        for (std::size_t c = 0; c < cascades; ++c) {
+            for (std::size_t v = 0; v < 16; ++v) g.cascades[c].clipFromWorld[v] = shadow.cascades[c].clipFromWorld.values[v];
+            g.cascades[c].texelSizeFarBound[0] = shadow.cascades[c].texelSize;
+            g.cascades[c].texelSizeFarBound[1] = shadow.cascades[c].farBound;
+        }
     }
     return out;
 }
@@ -227,8 +318,8 @@ static_assert(sizeof(GpuPointLight) == 64);
 // ---- The built-in PBR material (render-pipeline declaration 19.3 point 4; Design Invariant RD-18; StandardMaterial.hpp):
 // its fragment shaders, lit (encoded: tonemapped and encoded in the shader, linear: linear light for the tonemapping
 // pass) and unlit (StandardMaterial::unlit), its four textures in this order at sampler slots 0 to 3, its parameters
-// at fragment uniform slot 0. Lit, it reads both lighting buffers (t4, t5); unlit, none, and its base colour texture
-// alone. None declares LinearColourUniform: its textures' formats say how they sample.
+// at fragment uniform slot 0. Lit, it samples the view's shadows (t4, GYO_VIEW_SHADOWS) and reads both lighting buffers (t5, t6);
+// unlit, none, and its base colour texture alone. None declares LinearColourUniform: its textures' formats say how they sample.
 inline constexpr std::string_view kStandardFragmentSource = "standard.frag.hlsl";
 inline constexpr std::string_view kStandardLinearFragmentSource = "standard_linear.frag.hlsl";
 inline constexpr std::string_view kStandardUnlitFragmentSource = "standard_unlit.frag.hlsl";
@@ -278,6 +369,7 @@ inline constexpr std::uint32_t kFullscreenFragmentUniformBuffersAtMost = 1;
 // bytes; nullptr when it fits (as MaterialMisfit, for the full-screen ABI).
 [[nodiscard]] constexpr const char* FullscreenMisfit(const ShaderResourceCounts& shader, const std::size_t inputs, const std::size_t parameterBytes) noexcept {
     if (shader.storageTextures != 0 || shader.storageBuffers != 0) return "the shader declares storage textures or buffers (a full-screen pass has none)";
+    if (shader.viewTextures != 0) return "the shader reads the view's textures (a full-screen pass has none)";
     if (shader.samplers != inputs) return "the shader samples another number of inputs than the pass has";
     if ((parameterBytes != 0) != (shader.uniformBuffers != 0) || shader.uniformBuffers > kFullscreenFragmentUniformBuffersAtMost) {
         return "the shader declares uniforms other than the pass's parameters'";
