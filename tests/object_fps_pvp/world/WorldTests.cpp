@@ -57,6 +57,7 @@ struct LoneMatch {
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
+        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
         Equip(World(), id, nextItem);
         return id;
     }

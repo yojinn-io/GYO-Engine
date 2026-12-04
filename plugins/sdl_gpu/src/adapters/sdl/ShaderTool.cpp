@@ -12,17 +12,23 @@
 //                           --shader <name> <vertex|fragment> <file.hlsl> [--shader ...]
 //
 // Processing (a game's shader, a catalog entry of type "shader"; the processor command line of
-// docs/architecture/target/v2/asset.zh-Hant.md section 10, version 1): compiles one fragment shader once for each
-// variant its settings ask for ("linear" with GYO_TARGET_LINEAR defined as 1), reflects its parameters and textures,
-// and writes render's shader file (ShaderData, render-pipeline declaration 18.3 point 3; its layout is in render's
-// ShaderData.hpp, and render's ShaderLoader reads it). The define and the Engine's uniform block are render's names
-// (ShaderAbi.hpp's kLinearVariantDefine, kLinearColourBlock). The Metal work files go next to --output.
+// docs/architecture/target/v2/asset.zh-Hant.md section 10, version 1): compiles one source once for each variant its
+// settings ask for (E declaration E.3.3 point 4: its vertex stage, entry point VertexMain, once; its fragment stage,
+// entry point main, once for each colour space), each with the defines of its key (render's ShaderVariantDefines.h:
+// "linear" with GYO_TARGET_LINEAR, the vertex stage with GYO_STAGE_VERTEX), reflects its parameters and textures, and
+// writes render's shader file (ShaderData, render-pipeline declaration 18.3 point 3; its layout is in render's
+// ShaderData.hpp, and render's ShaderLoader reads it). The entry points and the Engine's uniform blocks are render's
+// names (ShaderAbi.hpp's kVertexEntryPoint, kLinearColourBlock; Mesh3D.hlsli's Mesh3DView). The Metal work files go
+// next to --output.
 //
 //   gyo_sdl_gpu_shader_tool --process --include <dir> --formats ... [--xcrun <path>] [--deployment-target <version>]
 //                           --input <file.hlsl> --settings <file.json> --output <file> --output-settings <file.json>
 //                           --dependencies <file.json>
 //
-// The settings: {"use": "material" | "fullscreen", "variants": [a non-empty subset of "encoded", "linear"]}.
+// The settings: {"use": "material" | "fullscreen", "variants": [a non-empty subset of "encoded", "linear"],
+// "stages": [a non-empty subset of "vertex", "fragment"; "fragment" when not given; a full-screen shader's: "fragment"]}.
+// "variants" are the fragment stage's colour spaces (a vertex stage has none); a material of "stages": ["vertex"] alone
+// gives a vertex stage to another's fragment stage (render's Material3d::vertexShader).
 // --dependencies lists the include files the shader reads besides --input; --output-settings is not written.
 //
 // It exits 0 and writes the output, or prints what failed and exits 1 (the output is left as it was).
@@ -32,6 +38,7 @@
 #include <spirv_cross_c.h>
 #include <yyjson.h>
 
+#include "engine/render/ShaderVariantDefines.h"
 #include "engine/render/ViewTextures.h"
 
 #include <algorithm>
@@ -135,13 +142,14 @@ Bytes TakeCompilerOutput(void* memory, const std::size_t size, const std::string
     return bytes;
 }
 
-// One compilation: a source file, its stage and the defines it is compiled with.
+// One compilation: a source file, its stage, the defines it is compiled with and its entry point.
 struct Shader {
     std::string name;
     SDL_ShaderCross_ShaderStage stage{};
     std::string path;
-    // name, value pairs (a linear variant's GYO_TARGET_LINEAR).
+    // name, value pairs (a variant's rows of render's ShaderVariantDefines.h, DefinesOf).
     std::vector<std::pair<std::string, std::string>> defines;
+    std::string entryPoint = "main";
 };
 
 enum class Use : std::uint8_t {
@@ -405,8 +413,7 @@ struct Compiled {
 struct Result {
     const Shader* shader = nullptr;
     SDL_ShaderCross_GraphicsShaderResourceInfo resources{};
-    // A fragment shader's textures (ReflectSampled; a vertex shader's: none) and its SPIR-V's reflection (a vertex
-    // shader's: none).
+    // A fragment shader's textures (ReflectSampled; a vertex shader's: none) and its SPIR-V's reflection.
     Sampled sampled;
     std::unique_ptr<SpirvReflection> reflection;
     Bytes spirv;
@@ -426,7 +433,7 @@ Bytes CompileSpirv(const Shader& shader, const std::vector<std::pair<std::string
     defines.push_back(SDL_ShaderCross_HLSL_Define{nullptr, nullptr});
     SDL_ShaderCross_HLSL_Info info{};
     info.source = text.c_str();
-    info.entrypoint = "main";
+    info.entrypoint = shader.entryPoint.c_str();
     info.include_dir = options.include.c_str();
     info.defines = defines.data();
     info.shader_stage = shader.stage;
@@ -440,7 +447,7 @@ SDL_ShaderCross_SPIRV_Info SpirvInfo(const Bytes& spirv, const Shader& shader) {
     SDL_ShaderCross_SPIRV_Info info{};
     info.bytecode = spirv.data();
     info.bytecode_size = spirv.size();
-    info.entrypoint = "main";
+    info.entrypoint = shader.entryPoint.c_str();
     info.shader_stage = shader.stage;
     info.props = 0;
     return info;
@@ -457,8 +464,9 @@ Compiled Metallib(const Bytes& spirv, const Shader& shader, const Options& optio
     if (memory == nullptr) Fail(shader.path + " to Metal source: " + SDLError());
     const std::string msl(static_cast<const char*>(memory));
     SDL_free(memory);
-    // SPIRV-Cross renames the entry point "main", a reserved name in Metal.
-    if (msl.find("main0(") == std::string::npos) Fail(shader.path + ": the Metal source has no entry point main0");
+    // SPIRV-Cross renames the entry point "main", a reserved name in Metal, main0; it keeps any other.
+    const std::string entryPoint = shader.entryPoint == "main" ? std::string("main0") : shader.entryPoint;
+    if (msl.find(entryPoint + "(") == std::string::npos) Fail(shader.path + ": the Metal source has no entry point " + entryPoint);
     if (!SDL_CreateDirectory(options.work.c_str())) Fail("cannot make " + options.work + ": " + SDLError());
     const std::string base = options.work + "/" + shader.name;
     const std::string metal = base + ".metal";
@@ -472,7 +480,7 @@ Compiled Metallib(const Bytes& spirv, const Shader& shader, const Options& optio
     Run({options.xcrun, "--sdk", "macosx", "metallib", air, "-o", library});
     Bytes code = Read(library);
     if (code.empty()) Fail(library + " is empty");
-    return Compiled{"metallib", std::move(code), "main0"};
+    return Compiled{"metallib", std::move(code), entryPoint};
 }
 
 Result CompileShader(const Shader& shader, const Options& options) {
@@ -507,8 +515,8 @@ Result CompileShader(const Shader& shader, const Options& options) {
     if (metadata == nullptr) Fail(shader.path + ": cannot read what the shader uses: " + SDLError());
     result.resources = metadata->resource_info;
     SDL_free(metadata);
+    result.reflection = std::make_unique<SpirvReflection>(result.spirv, shader.path + " (" + shader.name + ")");
     if (shader.stage == SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT) {
-        result.reflection = std::make_unique<SpirvReflection>(result.spirv, shader.path + " (" + shader.name + ")");
         result.sampled = ReflectSampled(*result.reflection);
         // One sampler for each texture read, as SDL_shadercross counts them.
         if (result.resources.num_samplers != result.sampled.Samplers()) {
@@ -519,12 +527,12 @@ Result CompileShader(const Shader& shader, const Options& options) {
     }
     for (const std::string& format : options.formats) {
         if (format == "spirv") {
-            result.compiled.push_back(Compiled{"spirv", result.spirv, "main"});
+            result.compiled.push_back(Compiled{"spirv", result.spirv, shader.entryPoint});
         } else if (format == "dxil") {
             const SDL_ShaderCross_SPIRV_Info info = SpirvInfo(result.spirv, shader);
             std::size_t size = 0;
             void* memory = SDL_ShaderCross_CompileDXILFromSPIRV(&info, &size);
-            result.compiled.push_back(Compiled{"dxil", TakeCompilerOutput(memory, size, shader.path + " to DXIL"), "main"});
+            result.compiled.push_back(Compiled{"dxil", TakeCompilerOutput(memory, size, shader.path + " to DXIL"), shader.entryPoint});
         } else {
             result.compiled.push_back(Metallib(result.spirv, shader, options));
         }
@@ -597,6 +605,8 @@ struct Settings {
     Use use = Use::Material;
     bool encoded = false;
     bool linear = false;
+    bool vertex = false;
+    bool fragment = true;
 };
 
 // The catalog entry's settings; anything else in them is refused (a misspelt key would otherwise be dropped).
@@ -613,6 +623,7 @@ Settings ReadSettings(const std::string& path) {
     Settings settings;
     bool hasUse = false;
     bool hasVariants = false;
+    bool hasStages = false;
     yyjson_obj_iter keys = yyjson_obj_iter_with(root);
     while (yyjson_val* key = yyjson_obj_iter_next(&keys)) {
         const std::string name(yyjson_get_str(key), yyjson_get_len(key));
@@ -638,11 +649,25 @@ Settings ReadSettings(const std::string& path) {
                 slot = true;
             }
             hasVariants = true;
+        } else if (name == "stages") {
+            if (!yyjson_is_arr(entry) || yyjson_arr_size(entry) == 0) Fail("settings \"stages\" is a non-empty array");
+            settings.fragment = false;
+            yyjson_arr_iter items = yyjson_arr_iter_with(entry);
+            while (yyjson_val* item = yyjson_arr_iter_next(&items)) {
+                const std::string stage = yyjson_is_str(item) ? std::string(yyjson_get_str(item), yyjson_get_len(item)) : std::string();
+                if (stage != "vertex" && stage != "fragment") Fail("unknown stage \"" + stage + "\" (vertex or fragment)");
+                bool& slot = stage == "vertex" ? settings.vertex : settings.fragment;
+                if (slot) Fail("stage \"" + stage + "\" is given twice");
+                slot = true;
+            }
+            hasStages = true;
         } else {
-            Fail("unknown settings key \"" + name + "\" (use, variants)");
+            Fail("unknown settings key \"" + name + "\" (use, variants, stages)");
         }
     }
-    if (!hasUse || !hasVariants) Fail("the settings need \"use\" and \"variants\"");
+    if (!hasUse || (settings.fragment && !hasVariants)) Fail("the settings need \"use\" and, with a fragment stage, \"variants\"");
+    if (!settings.fragment && hasVariants) Fail("settings \"variants\" are the fragment stage's colour spaces (stages has no \"fragment\")");
+    if (hasStages && settings.use == Use::Fullscreen && settings.vertex) Fail("a full-screen shader has its fragment stage alone (stages)");
     return settings;
 }
 
@@ -679,8 +704,22 @@ struct Reflection {
     friend bool operator==(const Reflection&, const Reflection&) = default;
 };
 
-// The Engine's linear colour uniform (render's LinearColour.hlsli): not one of the material's parameters.
+// The Engine's uniforms besides a shader's parameters: the linear colour (render's LinearColour.hlsli) in a fragment
+// stage, the 3D pass's view (render's Mesh3D.hlsli) in a vertex stage.
 constexpr std::string_view kLinearColourBlock = "LinearColour";
+constexpr std::string_view kMesh3DViewBlock = "Mesh3DView";
+// Where a stage's parameters are (render's ShaderAbi.hpp; Mesh3D.hlsli's GYO_MATERIAL_PARAMETERS_REGISTER): a fragment
+// stage's at b0, space3; a vertex stage's at b1, space1 (b0 is the view's).
+struct ParameterBlock {
+    unsigned set = 0;
+    unsigned binding = 0;
+    std::string_view engineBlock;
+};
+constexpr ParameterBlock kFragmentParameters{kFragmentUniformSet, 0, kLinearColourBlock};
+constexpr unsigned kVertexUniformSet = 1;
+constexpr ParameterBlock kVertexParameters{kVertexUniformSet, 1, kMesh3DViewBlock};
+// The vertex stage's storage buffers (the pass's visibility ranges, render's Mesh3D.hlsli) in SDL_GPU's convention.
+constexpr unsigned kVertexStorageSet = 0;
 
 ParameterType TypeOf(const spvc_type type, const std::string& where) {
     if (spvc_type_get_num_array_dimensions(type) != 0) Fail(where + " is an array (parameters are scalars, vectors and float4x4)");
@@ -698,25 +737,28 @@ ParameterType TypeOf(const spvc_type type, const std::string& where) {
     Fail(where + " has a type other than float, int or uint scalars and vectors and float4x4");
 }
 
-Reflection Reflect(const SpirvReflection& spirv) {
+Reflection Reflect(const SpirvReflection& spirv, const ParameterBlock& at) {
     const std::string& where = spirv.Where();
+    const std::string registerName = "b" + std::to_string(at.binding) + ", space" + std::to_string(at.set);
     const spvc_context context = spirv.Context();
     const spvc_compiler compiler = spirv.Compiler();
     Reflection reflection;
     const spvc_reflected_resource* block = nullptr;
     for (const spvc_reflected_resource& resource : spirv.List(SPVC_RESOURCE_TYPE_UNIFORM_BUFFER, "uniform buffers")) {
-        // Only the fragment stage's uniforms: an include may declare another stage's (Mesh3D.hlsli's vertex view).
-        if (spirv.Decoration(resource.id, SpvDecorationDescriptorSet) != kFragmentUniformSet) continue;
+        // Only this stage's uniforms: an include may declare another stage's (Mesh3D.hlsli's vertex view).
+        if (spirv.Decoration(resource.id, SpvDecorationDescriptorSet) != at.set) continue;
         const std::string name = resource.name != nullptr ? resource.name : "";
         const std::string typeName = spvc_compiler_get_name(compiler, resource.base_type_id);
-        if (name == kLinearColourBlock || typeName == "type." + std::string(kLinearColourBlock)) continue;
-        if (block != nullptr) Fail(where + ": more than one cbuffer besides the Engine's LinearColour (parameters are one cbuffer at b0, space3)");
+        if (name == at.engineBlock || typeName == "type." + std::string(at.engineBlock)) continue;
+        if (block != nullptr) {
+            Fail(where + ": more than one cbuffer besides the Engine's " + std::string(at.engineBlock) + " (parameters are one cbuffer at " + registerName + ")");
+        }
         block = &resource;
     }
     if (block != nullptr) {
         const std::string blockName = block->name != nullptr ? block->name : "";
-        if (spirv.Decoration(block->id, SpvDecorationBinding) != 0) {
-            Fail(where + ": the parameters' cbuffer " + blockName + " is not at b0, space3");
+        if (spirv.Decoration(block->id, SpvDecorationBinding) != at.binding) {
+            Fail(where + ": the parameters' cbuffer " + blockName + " is not at " + registerName);
         }
         const spvc_type type = spvc_compiler_get_type_handle(compiler, block->base_type_id);
         std::size_t size = 0;
@@ -793,7 +835,7 @@ std::string JsonString(const std::string& text) {
     return out + "\"";
 }
 
-// render's shader file, version 3: its layout and the values of its enums are render's Data Contract
+// render's shader file, version 4: its layout and the values of its enums are render's Data Contract
 // (engine/modules/render/include/engine/render/ShaderData.hpp); this host program cannot include render, so the values
 // are written out here and sdl_gpu.shader_data reads what it writes with render's ShaderLoader.
 class ShaderFile {
@@ -824,7 +866,29 @@ private:
 };
 
 constexpr std::string_view kShaderFileMagic = "GYOSHADR";
-constexpr std::uint32_t kShaderFileVersion = 3;
+constexpr std::uint32_t kShaderFileVersion = 4;
+
+// A variant's key as the file writes it (render's ShaderVariantKey; ShaderStage, ShaderPass and ColourSpace's values).
+struct VariantKey {
+    std::uint8_t stage = 2;
+    std::uint8_t pass = 1;
+    std::uint8_t colourSpace = 1;
+    std::uint8_t dither = 0;
+};
+constexpr std::uint8_t kVertexStage = 1;
+constexpr std::uint8_t kFragmentStage = 2;
+constexpr std::uint8_t kEncodedSpace = 1;
+constexpr std::uint8_t kLinearSpace = 2;
+
+// The defines a variant of this key is compiled with: the rows of render's ShaderVariantDefines.h its key matches.
+std::vector<std::pair<std::string, std::string>> DefinesOf(const VariantKey& key) {
+    std::vector<std::pair<std::string, std::string>> defines;
+#define GYO_SHADER_VARIANT_DEFINE_ROW(field, value, name, defined) \
+    if (key.field == (value)) defines.emplace_back(#name, #defined);
+    GYO_SHADER_VARIANT_DEFINE_LIST(GYO_SHADER_VARIANT_DEFINE_ROW)
+#undef GYO_SHADER_VARIANT_DEFINE_ROW
+    return defines;
+}
 
 std::uint8_t FormatCode(const std::string& format) {
     if (format == "spirv") return 1;
@@ -832,7 +896,7 @@ std::uint8_t FormatCode(const std::string& format) {
     return 3;
 }
 
-// The shader's parameters and textures: one for both variants (Process checked they reflect alike).
+// The shader's parameters and textures: one for every variant (Process checked they reflect alike).
 void WriteLayout(ShaderFile& file, const Reflection& reflection, const Sampled& sampled) {
     file.U32(reflection.parameterBytes);
     file.Size(reflection.parameters.size());
@@ -846,9 +910,13 @@ void WriteLayout(ShaderFile& file, const Reflection& reflection, const Sampled& 
     file.U32(sampled.viewTextures);
 }
 
-// A variant: what it declares besides its samplers (one for each of the textures' names and the view's textures) and its
-// code.
-void WriteVariant(ShaderFile& file, const Result& result) {
+// A variant: its key, what it declares besides its samplers (a fragment variant's: one for each of the textures' names
+// and the view's textures; a vertex variant's: none) and its code.
+void WriteVariant(ShaderFile& file, const VariantKey& key, const Result& result) {
+    file.U8(key.stage);
+    file.U8(key.pass);
+    file.U8(key.colourSpace);
+    file.U8(key.dither);
     file.U32(result.resources.num_storage_textures);
     file.U32(result.resources.num_storage_buffers);
     file.U32(result.resources.num_uniform_buffers);
@@ -867,32 +935,66 @@ std::string StemOf(const std::string& path) {
     return Identifier(dot == std::string::npos ? name : name.substr(0, dot));
 }
 
+// A vertex stage reads no texture (render's ShaderAbi.hpp, MaterialVertexMisfit; RC-E0-1: the file keeps no vertex
+// sampler), and its storage buffer, when it declares one, is the visibility ranges at t0, space0.
+void CheckVertex(const Result& result) {
+    const std::string where = result.shader->path + " (" + result.shader->name + ")";
+    if (result.resources.num_samplers != 0 || result.resources.num_storage_textures != 0) {
+        Fail(where + ": the vertex stage samples textures or declares storage textures (a material's vertex stage reads none)");
+    }
+    const auto buffers = result.reflection->Bound(SPVC_RESOURCE_TYPE_STORAGE_BUFFER, kVertexStorageSet, "storage buffers");
+    for (std::size_t i = 0; i < buffers.size(); ++i) {
+        if (buffers[i].first != i) Fail(where + ": storage buffer " + buffers[i].second + " is not at t" + std::to_string(i) + ", space0");
+    }
+}
+
 int Process(const Options& options) {
     const Settings settings = ReadSettings(options.settings);
-    std::vector<Shader> variants;
+    // The variants in the file's key order: the vertex stage, then the fragment stage's colour spaces.
+    std::vector<std::pair<VariantKey, Shader>> variants;
     const std::string stem = StemOf(options.input);
-    if (settings.encoded) variants.push_back(Shader{stem + "_encoded", SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT, options.input, {}});
-    if (settings.linear) variants.push_back(Shader{stem + "_linear", SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT, options.input, {{"GYO_TARGET_LINEAR", "1"}}});
+    const auto add = [&](const VariantKey key, const std::string& suffix, const SDL_ShaderCross_ShaderStage stage, const char* entryPoint) {
+        variants.emplace_back(key, Shader{stem + suffix, stage, options.input, DefinesOf(key), entryPoint});
+    };
+    if (settings.vertex) add(VariantKey{kVertexStage, 1, kEncodedSpace, 0}, "_vertex", SDL_SHADERCROSS_SHADERSTAGE_VERTEX, "VertexMain");
+    if (settings.fragment && settings.encoded) add(VariantKey{kFragmentStage, 1, kEncodedSpace, 0}, "_encoded", SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT, "main");
+    if (settings.fragment && settings.linear) add(VariantKey{kFragmentStage, 1, kLinearSpace, 0}, "_linear", SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT, "main");
     std::vector<Result> results;
-    std::vector<Reflection> reflections;
-    for (const Shader& variant : variants) {
-        // The file keeps no sampler count: a reader takes one for each texture's name and view texture (CompileShader
-        // checked SDL_shadercross counts as many).
+    // The file keeps one layout for every variant (render-pipeline declaration 18.13): the fragment variants' parameters
+    // and textures, the same in each of them; the vertex stage reads the same parameters, or declares none.
+    std::optional<Reflection> fragmentParameters;
+    std::optional<Reflection> vertexParameters;
+    std::optional<Sampled> sampled;
+    for (const auto& [key, variant] : variants) {
+        // The file keeps no sampler count: a reader takes one for each texture's name and view texture of a fragment
+        // variant (CompileShader checked SDL_shadercross counts as many), none for a vertex variant (CheckVertex).
         results.push_back(CompileShader(variant, options));
-        reflections.push_back(Reflect(*results.back().reflection));
+        const Result& result = results.back();
+        const bool vertex = key.stage == kVertexStage;
+        if (vertex) CheckVertex(result);
+        const Reflection reflection = Reflect(*result.reflection, vertex ? kVertexParameters : kFragmentParameters);
+        if (vertex) {
+            vertexParameters = reflection;
+            continue;
+        }
+        if ((fragmentParameters && *fragmentParameters != reflection) || (sampled && *sampled != result.sampled)) {
+            Fail(options.input + ": the encoded and linear variants lay out their parameters or textures differently");
+        }
+        fragmentParameters = reflection;
+        sampled = result.sampled;
     }
-    // The file keeps one layout for both variants (render-pipeline declaration 18.13): which one would it be.
-    if (reflections.size() == 2 && (reflections[0] != reflections[1] || results[0].sampled != results[1].sampled)) {
-        Fail(options.input + ": the encoded and linear variants lay out their parameters or textures differently");
+    if (vertexParameters && vertexParameters->parameterBytes != 0 && fragmentParameters && *vertexParameters != *fragmentParameters) {
+        Fail(options.input + ": the vertex and fragment stages lay out their parameters differently");
     }
+    const Reflection parameters = fragmentParameters ? *fragmentParameters : vertexParameters.value_or(Reflection{});
     ShaderFile file;
     for (const char c : kShaderFileMagic) file.U8(static_cast<std::uint8_t>(c));
     file.U32(kShaderFileVersion);
     file.U8(static_cast<std::uint8_t>(settings.use));
-    file.U8(static_cast<std::uint8_t>((settings.encoded ? 1U : 0U) | (settings.linear ? 2U : 0U)));
-    file.U16(0);
-    WriteLayout(file, reflections.front(), results.front().sampled);
-    for (const Result& result : results) WriteVariant(file, result);
+    file.U8(0);
+    file.U16(static_cast<std::uint16_t>(variants.size()));
+    WriteLayout(file, parameters, sampled.value_or(Sampled{}));
+    for (std::size_t i = 0; i < variants.size(); ++i) WriteVariant(file, variants[i].first, results[i]);
 
     const Bytes source = Read(options.input);
     std::vector<std::string> includes;

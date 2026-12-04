@@ -13,6 +13,7 @@
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/World.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Effects.hpp"
 #include "engine/render/Lights.hpp"
 #include "engine/render/RenderTargets.hpp"
 
@@ -89,6 +90,7 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::Shape2d>({.name = "Shape2d"});
     r.Component<Render::Mesh3d>({.name = "Mesh3d"});
     r.Component<Render::MeshMaterial3d>({.name = "MeshMaterial3d"});
+    r.Component<Render::ParticleEmitter>({.name = "ParticleEmitter"});
     r.Component<Render::SkinPose>({.name = "SkinPose"});
     r.Component<Render::Camera3dDepth>({.name = "Camera3dDepth"});
     r.Component<Render::RenderLayers>({.name = "RenderLayers"});

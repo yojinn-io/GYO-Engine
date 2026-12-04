@@ -57,6 +57,7 @@
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Expeditions.hpp"
+#include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
@@ -119,6 +120,8 @@ struct GameContent final {
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
     std::shared_ptr<const character::CharacterRig> character;
+    // The character's default weapon (its default_weapon resolved): an index into weapons.
+    std::uint32_t defaultWeapon = 0;
 
     [[nodiscard]] const sim::ArenaContent* Find(const std::string& id) const;
     // The index of the installed arena with this id.
@@ -374,11 +377,10 @@ struct HeldReload final {
     double reloadSeconds = 0.0;
 };
 
-// The change of weapons a player is making, for its clips (ActiveItem): the weapon in hand put away
-// from since over hideSeconds (its final hide seconds) while target is not 0; the weapon in hand taken out until
-// readyTick over drawSeconds (its final draw seconds; readyTick 0: not taken out).
+// The change of weapons a player is making, for its clips (ActiveItem): while changing, the weapon in hand put away from since over hideSeconds (its final hide seconds); the weapon in hand taken
+// out until readyTick over drawSeconds (its final draw seconds; readyTick 0: not taken out).
 struct HeldChange final {
-    std::uint32_t target = 0;
+    bool changing = false;
     std::uint64_t since = 0;
     double hideSeconds = 0.0;
     std::uint64_t readyTick = 0;
@@ -394,18 +396,27 @@ struct HeldChange final {
 // table's index + 1.
 [[nodiscard]] std::uint32_t HoldingOf(std::optional<std::uint32_t> weapon);
 
+// Which of its set's shot clips a player's last shot plays (sim::AnimationInput::shotClip; unarmed-punch declaration
+// 4.6): a hash of its user and its shots so far. Both are replicated and a step simulated again restores the shots, so
+// the Match and every Client pick the same clip, which places the hit shapes. It picks a clip, never a value of the shot.
+[[nodiscard]] std::uint32_t ShotClipOf(const Owner& owner, const PlayerCombat& combat);
+
 // What one player is doing for its animation, from its state at tick (seconds are the World's steps of
 // stepNanoseconds). change: its change of weapons (HeldChangeOf; the first person's clips and the body's lowered pose
-// read it); holding: the clip set of the weapon in its hand (HoldingOf).
-[[nodiscard]] sim::AnimationInput AnimationInputOf(const PlayerBody& body, const PlayerCombat& combat, const HitRecord& hits,
-                                                   const HeldReload& reload, std::uint64_t tick, std::uint64_t stepNanoseconds,
-                                                   const HeldChange& change, std::uint32_t holding);
+// read it); holding: the clip set of the weapon in its hand (HoldingOf); its shot's clip from its owner (ShotClipOf).
+[[nodiscard]] sim::AnimationInput AnimationInputOf(const Owner& owner, const PlayerBody& body, const PlayerCombat& combat,
+                                                   const HitRecord& hits, const HeldReload& reload, std::uint64_t tick,
+                                                   std::uint64_t stepNanoseconds, const HeldChange& change, std::uint32_t holding);
 
 // The item in a holder's slot (0: none): the held item whose ItemIn names the slot (never HeldItems' order, which the
 // two ends do not share).
 [[nodiscard]] K::EntityId ItemInSlot(K::World& world, K::EntityId holder, std::uint32_t slot);
 
-// The weapon a player holds: the item in its ActiveItem's slot, when that is a weapon (0: none).
+// The weapon a player holds and its final rules (world/Wielding.hpp WieldedBy): the item in its ActiveItem's slot when
+// that is a weapon, or its default weapon when ActiveItem is 0 (none: the slot holds no weapon).
+[[nodiscard]] std::optional<Wielded> WieldedOf(K::World& world, K::EntityId player);
+
+// The item a player holds as its weapon (WieldedOf's item; 0: none, or its default weapon, which is no item).
 [[nodiscard]] K::EntityId HeldWeapon(K::World& world, K::EntityId player);
 
 // The rounds a player carries of a caliber: the counts of its stacks of that ammunition (what a reload takes from).

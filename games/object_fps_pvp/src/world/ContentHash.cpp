@@ -205,7 +205,7 @@ void HashClip(K::Hasher& h, const Model::AnimationClip& clip) {
 
 std::uint64_t CharacterDigest(const character::CharacterRig& character) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.character/5"));
+    HashValue(h, std::string("gyo.object_fps_pvp.character/6"));
     HashValue(h, character.bodyAssetId);
     HashValue(h, character.bodySize);
     HashValue(h, character.movementAbility);
@@ -226,6 +226,7 @@ std::uint64_t CharacterDigest(const character::CharacterRig& character) {
     HashValue(h, static_cast<std::uint64_t>(character.equipmentSlots.size()));
     for (const sim::EquipmentSlot& slot : character.equipmentSlots) HashValue(h, slot);
     HashValue(h, character.stats);
+    HashValue(h, character.defaultWeapon);
     return Digest64(h);
 }
 

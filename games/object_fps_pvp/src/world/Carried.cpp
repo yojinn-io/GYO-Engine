@@ -101,7 +101,7 @@ CarriedPlan PlanCarried(const GameRules& rules, const std::uint64_t userId, cons
         made.emplace_back(item.slot, item.item);
         plan.items.push_back(std::move(item));
     }
-    plan.active.slot = FirstWeaponSlot(rules, made);
+    plan.active = ActiveItem::Holding(FirstWeaponSlot(rules, made));
     return plan;
 }
 

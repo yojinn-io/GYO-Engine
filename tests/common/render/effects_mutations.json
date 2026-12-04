@@ -1,0 +1,201 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the effects (render-effects declaration E1, E.4.5; RD-25, RD-26 and render page section 2's Add as E.4.6 writes them, provisional numbers): Add's blend state and the material file's \"add\", Queue3d's queued draws, the particles' time, rounds, phases and seeds, the particle vertex stages and effect_render's queueing. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9); threshold 15. The ones in GPUDevice.cpp and the particle vertex shaders need a GPU (label gpu).",
+ "mutants": [
+  {
+   "id": "ef-add-alpha-godot",
+   "what": "render page section 2: Add's alpha adds the source's (Godot's SRC_ALPHA, ONE): added light covers what it lands on",
+   "guards": [
+    "render-effects-declaration E.4.6 render page section 2 (Add)"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;",
+   "replace": "src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu effects: Add on bytes*",
+   "expect": "\\[ge\\-add\\-sum\\]"
+  },
+  {
+   "id": "ef-add-colour-not-times-alpha",
+   "what": "render page section 2: Add's colour is added whole, not times its alpha",
+   "guards": [
+    "render-effects-declaration E.4.6 render page section 2 (Add)"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "SDL_GPU_BLENDFACTOR_SRC_ALPHA;\n            target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;",
+   "replace": "SDL_GPU_BLENDFACTOR_ONE;\n            target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu effects: Add on bytes*",
+   "expect": "\\[ge\\-add\\-src\\-alpha\\]"
+  },
+  {
+   "id": "ef-add-not-blended",
+   "what": "render page section 2: the colour target of Add does not blend (the colour replaces what is there)",
+   "guards": [
+    "render-effects-declaration E.4.6 render page section 2 (Add)"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "added light covers nothing).\n            target.blend_state.enable_blend = true;",
+   "replace": "added light covers nothing).\n            target.blend_state.enable_blend = false;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu effects: Add on bytes*",
+   "expect": "\\[ge\\-add\\-sum\\]"
+  },
+  {
+   "id": "ef-file-add-as-alpha",
+   "what": "render page section 2: a material file's \"add\" is read as Alpha",
+   "guards": [
+    "render-effects-declaration E.4.6 render page section 2 (Add)"
+   ],
+   "file": "engine/modules/render/src/MaterialLoader.cpp",
+   "find": "(*text == \"add\" ? BlendMode::Add : BlendMode::Opaque)",
+   "replace": "(*text == \"add\" ? BlendMode::Alpha : BlendMode::Opaque)",
+   "target": "gyo_render_tests",
+   "cases": "render material: a material file's blend*",
+   "expect": "\\[mf\\-add\\]"
+  },
+  {
+   "id": "ef-queued-last",
+   "what": "RD-26: a queued draw goes after the camera's mesh items whatever its group and distance",
+   "guards": [
+    "render-effects-declaration E.4.6 RD-26"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "order.push_back(Entry{i, groupOf(draw.depthTest, draw.blend), distanceOf(draw.origin), true});",
+   "replace": "order.push_back(Entry{i, 3, 0.0F, true});",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: queued draws sort among the items*",
+   "expect": "\\[q3\\-blend\\-distance\\]"
+  },
+  {
+   "id": "ef-queued-joins",
+   "what": "RD-26: a queued draw joins the draw before it (its instances drawn with that draw's geometry and material)",
+   "guards": [
+    "render-effects-declaration E.4.6 RD-26"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "        if (e.queued || items[e.index].mesh == MeshId{}) {\n",
+   "replace": "        if (e.queued && k > 0) {\n            batchOf[k] = batchOf[k - 1];\n            continue;\n        }\n        if (e.queued || items[e.index].mesh == MeshId{}) {\n",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: queued draws never join anything*",
+   "expect": "\\[q3\\-no\\-join\\]"
+  },
+  {
+   "id": "ef-queued-material-not-by-value",
+   "what": "RD-26: a queued draw's material is put in the pass again though an equal one is there",
+   "guards": [
+    "render-effects-declaration E.4.6 RD-26"
+   ],
+   "file": "engine/modules/render/src/Pipeline3d.cpp",
+   "find": "draw.material = AddMaterial(pass.materials, q.material);",
+   "replace": "draw.material = static_cast<std::uint32_t>(pass.materials.size());\n            pass.materials.push_back(q.material);",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: queued draws never join anything*",
+   "expect": "\\[q3\\-material\\-value\\]"
+  },
+  {
+   "id": "ef-own-time",
+   "what": "RD-25: the effects step by a frame of their own, not the source's VirtualTime (a paused source's particles move)",
+   "guards": [
+    "render-effects-declaration E.4.6 RD-25"
+   ],
+   "file": "engine/modules/effect_render/src/EffectRenderModule.cpp",
+   "find": "extracted.delta = time.Present() ? static_cast<float>(static_cast<double>(time->delta) * 1e-9) : 0.0F;",
+   "replace": "extracted.delta = 0.0625F;",
+   "target": "gyo_render_tests",
+   "cases": "effect_render: the source's pause holds the particles*",
+   "expect": "\\[er\\-virtual\\-time\\]"
+  },
+  {
+   "id": "ef-one-shot-again",
+   "what": "E.4.2 point 3: a one-shot emitter's slots are born again every round",
+   "guards": [
+    "render-effects-declaration E.4.6 RD-25"
+   ],
+   "file": "engine/modules/render/src/Effects.cpp",
+   "find": "            if (round != 0) continue;\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: a one-shot emitter runs its first round alone*",
+   "expect": "\\[fx\\-one\\-shot\\]"
+  },
+  {
+   "id": "ef-phase-without-explosiveness",
+   "what": "E.4.2 point 3: a slot's phase is i / amount, not scaled by 1 - explosiveness",
+   "guards": [
+    "render-effects-declaration E.4.6 RD-25"
+   ],
+   "file": "engine/modules/render/src/Effects.cpp",
+   "find": "return static_cast<float>(slot) / static_cast<float>(amount) * (1.0F - explosiveness);",
+   "replace": "return static_cast<float>(slot) / static_cast<float>(amount) + 0.0F * explosiveness;",
+   "target": "gyo_render_tests",
+   "cases": "render: a one-shot emitter lasts its lifetime*",
+   "expect": "\\[fx\\-phase\\-explosiveness\\]"
+  },
+  {
+   "id": "ef-seed-without-round",
+   "what": "E.4.2 point 3: a slot's random numbers leave its round out (each round the same particle)",
+   "guards": [
+    "render-effects-declaration E.4.6 RD-25"
+   ],
+   "file": "engine/modules/render/src/Effects.cpp",
+   "find": "state_(Mix(Mix(Mix(seed) + round) + slot))",
+   "replace": "state_(Mix(Mix(seed) + slot + 0 * round))",
+   "target": "gyo_render_tests",
+   "cases": "render: the same seed gives the same particles*",
+   "expect": "\\[fx\\-seed\\-round\\]"
+  },
+  {
+   "id": "ef-billboard-world-axes",
+   "what": "E.4.2 point 4: the Camera facing's vertex stage keeps the world's axes (does not turn to the pass's camera)",
+   "guards": [
+    "render-effects-declaration E.4.6 RD-26"
+   ],
+   "file": "engine/modules/render/shaders/particle_billboard.vert.hlsl",
+   "find": "    FaceCamera(input);\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu effects: a particle facing the camera*",
+   "expect": "\\[ge\\-billboard\\-view\\]"
+  },
+  {
+   "id": "ef-velocity-forward",
+   "what": "E.4.2 point 4: the Velocity facing's across axis is taken from the camera's forward axis, not its position",
+   "guards": [
+    "render-effects-declaration E.4.6 RD-26"
+   ],
+   "file": "engine/modules/render/shaders/particle_velocity.vert.hlsl",
+   "find": "const float3 toCamera = worldFromView[3].xyz - input.world3.xyz;",
+   "replace": "const float3 toCamera = -CameraForward() + 0.0f * input.world3.xyz;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu effects: a particle along its velocity*",
+   "expect": "\\[ge\\-velocity\\-camera\\-position\\]"
+  },
+  {
+   "id": "ef-author-vertex-replaced",
+   "what": "E.4.2 point 2: effect_render puts its particle vertex stage over the author's",
+   "guards": [
+    "render-effects-declaration E.4.6 RD-25"
+   ],
+   "file": "engine/modules/effect_render/src/EffectRenderModule.cpp",
+   "find": "if (!hasVertex) Render::SetShader(",
+   "replace": "if (hasVertex || !hasVertex) Render::SetShader(",
+   "target": "gyo_render_tests",
+   "cases": "effect_render: two cameras*",
+   "expect": "\\[er\\-author\\-vertex\\-kept\\]"
+  },
+  {
+   "id": "ef-alpha-unsorted",
+   "what": "E.4.2 point 4: Alpha's instances are left in slot order (not far to near from each camera)",
+   "guards": [
+    "render-effects-declaration E.4.6 RD-25"
+   ],
+   "file": "engine/modules/effect_render/src/EffectRenderModule.cpp",
+   "find": "            if (e.blend == Render::BlendMode::Alpha) Render::SortFarToNear(draw.instances, camera.view.viewFromWorld);\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "effect_render: two cameras*",
+   "expect": "\\[er\\-alpha\\-sorted\\]"
+  }
+ ]
+}

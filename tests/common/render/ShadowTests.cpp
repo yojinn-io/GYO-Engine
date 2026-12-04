@@ -412,7 +412,7 @@ TEST_CASE("pipeline3d: a mesh that receives no shadow is flagged on its instance
     item.receivesShadows = false;
     const std::vector<R::Extracted3dItem> items{item, Item(2, {1.0F, 0.0F, 5.0F})};
     const std::vector<R::ExtractedMaterial> materials{R::ExtractedMaterial{}};
-    std::optional<R::Pass3D> pass = R::Queue3d(Camera3d({0.0F, 0.0F, 0.0F}), items, materials);
+    std::optional<R::Pass3D> pass = R::Queue3d(Camera3d({0.0F, 0.0F, 0.0F}), items, materials, {});
     REQUIRE(pass.has_value());
     REQUIRE(pass->instances.size() == 2);
     CHECK_MESSAGE((pass->instances[0].flags == R::kInstanceNotShadowReceiver && pass->instances[1].flags == 0),

@@ -3,6 +3,7 @@
 // from there; tests/CMakeLists.txt), so they run headless on every CI row.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -118,6 +119,40 @@ TEST_CASE("dummy: creates the mixer, registers the sound loader and plays the mi
     REQUIRE_FALSE(other.has_value());
     CHECK(other.error().code == Engine::Asset::LoaderRegistrationFailureCode::FormatTaken);
     CHECK(registry->Register<Audio::WavLoader>().has_value()); // the same loader again: no change
+    CHECK_MESSAGE(output->LoaderFailure() == nullptr, "[sa-loader-registered] registered: no loader failure");
+}
+
+// A product's own unit that registers another sound loader for ("sound", "wav") before sdl_audio's Configure.
+class OtherLoaderPlugin final : public Orchestration::Plugin {
+public:
+    void Configure(Orchestration::ProductSetup& setup) override {
+        const auto* registry = std::as_const(setup.Buffer()).Find<Engine::Asset::AssetLoaderRegistry>();
+        REQUIRE(registry != nullptr);
+        REQUIRE(registry->Register<AnotherWavLoader>().has_value());
+    }
+    void Build(Orchestration::WorldSetup&) override {}
+};
+
+TEST_CASE("dummy: a sound loader the asset store refuses is told, and the Product runs with the other loader's sounds") {
+    auto units = Orchestration::MakeRegisteredUnits();
+    Orchestration::RegisterRow row;
+    row.name = "other_wav_loader";
+    row.kind = Orchestration::UnitKind::Plugin;
+    row.libraryOnly = false;
+    units.rows.push_back(row);
+    const auto at = std::find_if(units.plugins.begin(), units.plugins.end(),
+                                 [](const Orchestration::UnitEntry<Orchestration::Plugin>& entry) { return entry.row == "sdl_audio"; });
+    REQUIRE(at != units.plugins.end());
+    units.plugins.insert(at, {"other_wav_loader", std::make_unique<OtherLoaderPlugin>()});
+    auto product = Orchestration::Product::Build(Description(), std::move(units));
+    REQUIRE_MESSAGE(product.has_value(), (product ? std::string() : product.error().detail));
+    const AudioOutput* output = std::as_const((*product)->Buffer()).Find<AudioOutput>();
+    REQUIRE(output != nullptr);
+    REQUIRE_MESSAGE(output->LoaderFailure() != nullptr, "[sa-loader-refusal-told] the refusal is on the AudioOutput");
+    CHECK(output->LoaderFailure()->code == Engine::Asset::LoaderRegistrationFailureCode::FormatTaken);
+    // The device's own state says nothing of the loader.
+    CHECK(output->Failure() == nullptr);
+    CHECK(output->Playing());
 }
 
 TEST_CASE("dummy: creates the mixer from the options") {

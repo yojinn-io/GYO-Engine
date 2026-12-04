@@ -7,7 +7,7 @@
 #     (label cpu): the adapter's account of a frame's drawings until it is handed to the GPU. sdl_gpu.shader_data (label
 #     cpu): render's ShaderLoader reads what sdl_gpu's shader processor writes.
 #   sdl_gpu.pass2d, sdl_gpu.pass3d, sdl_gpu.targets, sdl_gpu.phases, sdl_gpu.hdr, sdl_gpu.material, sdl_gpu.lighting,
-#     sdl_gpu.shadow, sdl_gpu.game_shader, sdl_gpu.frames (label
+#     sdl_gpu.shadow, sdl_gpu.game_shader, sdl_gpu.effects, sdl_gpu.frames (label
 #     gpu): the 2D, 3D (with materials), full-screen and depth-only passes (and render targets) drawn on a GPU and read back,
 #     pixel by pixel, with SDL's GPU validation on; frames on a shown window (at least one must reach it), the present mode set from render's Presentation, World replacement. sdl_gpu.budget (label gpu) prints the frame
 #     time of a frame of a common 2D game. L1 runs them on Linux on Lavapipe under Xvfb; elsewhere they run on a machine with a GPU.
@@ -21,7 +21,7 @@ get_property(gyo_shader_processor GLOBAL PROPERTY GYO_CONTENT_PROCESSOR_sdl_gpu.
 set(gyo_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${gyo_test_shader_dir}")
 set(gyo_test_shader_files "")
-foreach(name test_invert test_shift test_constant test_material_tint test_material_two test_material_swap test_material_view test_bad_abi test_layout
+foreach(name test_invert test_shift test_constant test_material_tint test_material_two test_material_swap test_material_view test_material_vertex test_bad_abi test_layout
              test_view_slot_0 test_view_slot_1 test_view_slot_2 test_view_slot_3 test_view_slot_4)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.hlsl")
     set(settings "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.settings.json")
@@ -47,7 +47,7 @@ _gyo_content_processor_table(sdl_gpu_test "" gyo_shader_required_table gyo_shade
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/processors.json" CONTENT "${gyo_shader_content_table}\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/required-only.json" CONTENT "${gyo_shader_required_table}\n")
 add_executable(gyo_sdl_gpu_tests TestMain.cpp TestShaders.cpp SDLGPUTests.cpp Pass2DTests.cpp Pass3DTests.cpp PhaseTests.cpp TimingTests.cpp
-               HdrTests.cpp MaterialTests.cpp LightingTests.cpp ShadowTests.cpp ShaderDataTests.cpp)
+               HdrTests.cpp MaterialTests.cpp LightingTests.cpp ShadowTests.cpp ShaderDataTests.cpp EffectsTests.cpp)
 add_dependencies(gyo_sdl_gpu_tests gyo_sdl_gpu_test_shaders)
 target_compile_definitions(gyo_sdl_gpu_tests PRIVATE "GYO_SDL_GPU_TEST_SHADER_DIR=\"${gyo_test_shader_dir}\"")
 # The tests' CPU references of the tonemapping curves (sdl_gpu.hdr) and of the PBR lighting (sdl_gpu.lighting) are
@@ -89,6 +89,9 @@ add_test(NAME sdl_gpu.lighting COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu li
 add_test(NAME sdl_gpu.shadow COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu shadow:*")
 # A game's shaders (render-pipeline declaration 18): the data's errors counted, the shaders let go of with RenderShaders.
 add_test(NAME sdl_gpu.game_shader COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu game shader:*")
+# Effects (render-effects declaration E.4): BlendMode::Add in each kind of pass, on bytes and on a Hdr picture, and
+# render's particle vertex stages turning a particle draw's instances to the pass's camera.
+add_test(NAME sdl_gpu.effects COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu effects:*")
 # render's ShaderLoader reads what sdl_gpu's shader processor writes (no GPU, label cpu).
 add_test(NAME sdl_gpu.shader_data COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu shader data:*")
 # The checks the backend makes on a frame's data before it draws (RenderContracts.hpp; no GPU, label cpu): a frame
@@ -102,7 +105,7 @@ add_test(NAME sdl_gpu.framedraws COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu 
 add_test(NAME sdl_gpu.unwritten COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu unwritten:*" --no-skip)
 # Prints the declared frame-time budget's measurement (render.zh-Hant.md section 2); judges nothing.
 add_test(NAME sdl_gpu.budget COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu budget:*" -s)
-set_tests_properties(sdl_gpu.pass2d sdl_gpu.pass3d sdl_gpu.frames sdl_gpu.targets sdl_gpu.phases sdl_gpu.hdr sdl_gpu.material sdl_gpu.lighting sdl_gpu.shadow sdl_gpu.game_shader sdl_gpu.budget PROPERTIES LABELS "gpu" TIMEOUT 120
+set_tests_properties(sdl_gpu.pass2d sdl_gpu.pass3d sdl_gpu.frames sdl_gpu.targets sdl_gpu.phases sdl_gpu.hdr sdl_gpu.material sdl_gpu.lighting sdl_gpu.shadow sdl_gpu.game_shader sdl_gpu.effects sdl_gpu.budget PROPERTIES LABELS "gpu" TIMEOUT 120
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 set_tests_properties(sdl_gpu.contracts sdl_gpu.framedraws sdl_gpu.shader_data PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 set_tests_properties(sdl_gpu.unwritten PROPERTIES LABELS "cpu" TIMEOUT 60 PASS_REGULAR_EXPRESSION "\\[gt-unwritten-asserted\\]")
