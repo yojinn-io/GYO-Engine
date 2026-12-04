@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "clips": {
     "Idle": { "model_asset_id": "object_fps_pvp.model.animation.patchwood_ak.viewmodel.idle", "clip": "Idle" },
     "Shoot": { "model_asset_id": "object_fps_pvp.model.animation.patchwood_ak.viewmodel.shoot", "clip": "Shoot" },

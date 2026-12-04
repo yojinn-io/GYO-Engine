@@ -88,6 +88,7 @@
 // Frame World has no rollback: what it makes stays until it takes it away.
 
 #include "object_fps_pvp/data/ArenaMap.hpp"
+#include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "object_fps_pvp/present/Overhead.hpp"
@@ -108,9 +109,11 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <utility>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -124,7 +127,7 @@ struct ViewmodelModel final {
     std::shared_ptr<const GYO::Engine::Model::ModelData> model;
 };
 
-// One clip of the first-person weapon (a role of its animation set): the clip file it is in (a skeleton and the
+// One clip of the first-person weapon (of an event of its animation set): the clip file it is in (a skeleton and the
 // clip, sampled once), how it is sampled past its end, and which of that file's nodes drive the nodes of each model
 // (bound by name, as the character's clips are: BindViewmodelNodes).
 struct ViewmodelClip final {
@@ -134,19 +137,37 @@ struct ViewmodelClip final {
     GYO::Engine::Model::Wrap wrap = GYO::Engine::Model::Wrap::Clamp;
     // One list per model of ViewmodelDefinition::models, in its order: source node -> that model's node.
     std::vector<std::vector<GYO::Engine::Model::JointBinding>> bindings;
+    // Its event's playing time (viewmodel.animset.json's seconds; none: the clip's own duration), when the clip times
+    // its event (a shot, a new life's Draw, the idle's loop); over a span of the rules' it is stretched to that span.
+    std::optional<float> seconds;
 
     [[nodiscard]] float Duration() const { return source->clips[clip].duration; }
+    [[nodiscard]] float Length() const { return seconds.value_or(Duration()); }
+    // The clip's time after it has played for elapsed seconds.
+    [[nodiscard]] double At(const double elapsed) const { return seconds ? elapsed * Duration() / *seconds : elapsed; }
 };
 
+// The events the first person plays a clip for (unarmed-punch declaration 14.3): the weapon's rest (looped), a shot,
+// a reload, the taking out after a change of weapons (and at a new life) and the putting away before it.
+inline constexpr std::string_view kViewmodelIdle = "Idle";
+inline constexpr std::string_view kViewmodelShoot = "Shoot";
+inline constexpr std::string_view kViewmodelReload = "Reload";
+inline constexpr std::string_view kViewmodelDraw = "Draw";
+inline constexpr std::string_view kViewmodelHide = "Hide";
+
 // The first-person weapon (weapons/<weapon>/viewmodel/*.json, its models and clip files): where it sits before the
-// viewmodel camera, its clips, and the reload's sound on the clip's magazine_in event.
+// viewmodel camera, its clips by event, and the reload's sound on the clip's magazine_in event.
 struct ViewmodelDefinition final {
+    // Its weapon's path in the weapon table (weapons/weapons.json): what a log names.
+    std::string weapon;
     // The models the clips drive: the weapon's, then the arms' when the definition names them (arms_model_asset_id;
-    // else the weapon's model has them).
+    // else the weapon's model has them). None: the first person draws nothing.
     std::vector<ViewmodelModel> models;
-    // Draw is taken out after a change of weapons (and at a new life), Hide put away before it.
-    ViewmodelClip idle, shoot, reload, draw, hide;
-    GYO::Engine::Math::Vec3 anchor{};                          // the anchor node at the Idle clip's start
+    // Each event's clips (viewmodel.animset.json's clips, as Bevy's AnimationGraph: the data names them, the game plays
+    // an event's): one, or several a shot picks from by sim::AnimationInput::shotClip. An event without a row plays
+    // nothing (an abandoned event).
+    std::map<std::string, std::vector<ViewmodelClip>, std::less<>> clips;
+    GYO::Engine::Math::Vec3 anchor{};                          // the anchor node at the Idle clip's start (no Idle: at rest)
     GYO::Engine::Math::Vec3 offset{};                          // before the camera, in its space
     GYO::Engine::Math::Quaternion rotation{};
     float verticalFov = 0.96F;
@@ -158,6 +179,7 @@ struct ViewmodelDefinition final {
     float recoilRecoveryPerSecond = 0.0F;
     float magazineInSeconds = 0.0F;                            // the event's time in the Reload clip
     present::EventSound reloadSound;                           // the sound of its magazine_in
+    std::optional<present::EventSound> shotSound;              // its event sounds' shoot (none: its shots are silent)
     // The third-person weapon: its weapon.json's world definition (none: nothing in the hand), its model's asset id, the
     // character's socket it hangs from and its grip there (character::GripMatrix).
     struct Held final {
@@ -166,6 +188,9 @@ struct ViewmodelDefinition final {
         GYO::Engine::Math::Matrix4 grip{};
     };
     std::optional<Held> held;
+
+    // An event's clips (null: no row for it).
+    [[nodiscard]] const std::vector<ViewmodelClip>* ClipsOf(std::string_view event) const;
 };
 
 // The nodes of a clip file bound to a model's by name (Model::BindByName) for the first-person weapon: every node a
@@ -185,19 +210,38 @@ void PoseViewmodelModel(const GYO::Engine::Model::ModelData& model, std::span<co
 // stays where it is).
 [[nodiscard]] GYO::Engine::Transform::Transform ViewmodelPlacement(const ViewmodelDefinition& viewmodel, float recoilRadians = 0.0F);
 
-// The first-person weapon's clip and time for the own player: while it changes weapons, the weapon in hand's Hide and
-// then the new one's Draw, each over the change's span (as the reload, the clip stretched to the rules' time); else the
-// reload over its span, a shot, the draw of a new life, else the idle.
-[[nodiscard]] std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition& viewmodel,
-                                                                     const sim::AnimationInput& input);
+// The clip the first person samples, at seconds into it (none: nothing is sampled, the pose stays), and the events
+// passed over for want of a row, in the order they were looked at (empty: none).
+struct ViewmodelPick final {
+    const ViewmodelClip* clip = nullptr;
+    float seconds = 0.0F;
+    std::vector<std::string_view> abandoned;
+};
+
+// The first-person weapon's event and its clip for the own player: while it changes weapons, the weapon in hand's
+// Hide and then the new one's Draw, each over the change's span (as the reload, the clip stretched to the rules'
+// time); else the reload over its span, a shot (its clip by shotClip), the draw of a new life, else the idle. An
+// event the weapon has no clip for is abandoned: the next one is looked for (the timing stays the rules').
+[[nodiscard]] ViewmodelPick ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::AnimationInput& input);
+
+// The abandoned events told so far (unarmed-punch declaration 14.3, B): each weapon's each event is told once.
+class AbandonedEvents final {
+public:
+    // Whether this is the first time weapon's event is abandoned (then it is told; later ones are not).
+    [[nodiscard]] bool Note(std::uint32_t weapon, std::string_view event);
+
+private:
+    std::set<std::pair<std::uint32_t, std::string>> told_;
+};
 
 // The recoil seconds after a shot (ViewmodelDefinition's recoil), in radians.
 [[nodiscard]] float RecoilRadians(const ViewmodelDefinition& viewmodel, double seconds);
 
 // What the Client reads before it starts, besides the game's content: the sound, hit feedback and door picture
-// settings and every weapon's first- and third-person definitions.
+// settings, the controls' settings and every weapon's first- and third-person definitions.
 struct PresentationContent final {
     present::SoundSettings sound;
+    present::ControlsSettings controls;
     present::HitFeedbackSettings hitFeedback;
     present::DoorPictureSettings doors;
     present::OverheadSettings overhead;
@@ -208,10 +252,10 @@ struct PresentationContent final {
     std::vector<std::string> leftOut;
 };
 
-// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json, and
-// for each weapon of weapons/weapons.json the definitions its weapon.json names: viewmodel and world, relative to its
-// folder, through the catalog); nullopt with error naming the file. What a file does not write and the game can go
-// without is in leftOut.
+// Reads it from the game's asset directory (audio/sfx.json, ui/hit_feedback.json, ui/doors.json, ui/overhead.json,
+// controls/controls.json, and for each weapon of weapons/weapons.json the definitions its weapon.json names: viewmodel
+// and world, relative to its folder, through the catalog); nullopt with error naming the file. What a file does not
+// write and the game can go without is in leftOut.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
 // The game's content and the presentation's, shared by every World's build (boot-logo declaration 4.6): given at
