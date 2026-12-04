@@ -7,10 +7,11 @@
 namespace object_fps_pvp::sim {
 
 // Whether a game takes the player's carried items from the save (a stage's "entry" rules, required; safehouse research
-// #414 6.2, map-is-map declaration 4): carried, the player enters with the save's carried items (the single player reads
-// them; a Client hands them in to the Match, which seats the player once they come) and what the player has when the
-// game ends is written back into the save; not carried, the player enters with nothing and the game neither reads nor
-// writes the save.
+// #414 6.2, map-is-map declaration 4): carried, the save's carried items come in (the single player's room reads them; a
+// Client hands them in to the Match, which seats the player once they come) and what the player has when the game ends
+// is written back into the save; not carried, nothing comes from the save (the Match seats a connection at once and
+// takes no hand-in) and the game neither reads nor writes the save. What a program itself gives a World to enter with
+// (world::WorldOptions::carried) is not the save's, and these rules do not speak of it.
 //
 //   { "version": 1, "carried": true }
 struct EntryRules final {

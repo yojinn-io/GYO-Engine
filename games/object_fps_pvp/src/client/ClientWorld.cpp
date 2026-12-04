@@ -2058,12 +2058,13 @@ void EndAttempt(const GameOrigin& origin, const EntryCarried& entry, const Multi
     request.next = EndResume(origin.savePath, entry.request, deaths.count, origin.resume->atStart, origin.afterStart, std::move(why));
 }
 
-// pvp.evacuate: the game ends here. Single player: the game is settled into the save in one write (save-loadout
-// declaration 6.2, 6.7): one more game and the deaths the Solo World counted, the carried list what the player has now
-// when the mode writes the result back (else as it was), and the refused entries stashed when that was not written yet;
-// back to the menu with what was written (or why not). Multiplayer, once the game's entry is in the save: the menu's
-// leave, confirmed on the Leaving page (LeaveByMenu); before (nothing handed in), back to the lobby at once (the Sim
-// World of the lobby has no target: the connection closes; WriteDeathsOnLeave writes the game's deaths).
+// pvp.evacuate: the game ends here. Single player, on a stage that takes the carried items: the game is settled into
+// the save in one write (save-loadout declaration 6.2, 6.7): one more game and the deaths the Solo World counted, the
+// carried list what the player has now, and the refused entries stashed when that was not written yet; back to the menu
+// with what was written (or why not). On a stage that takes nothing: back to the menu, nothing written. Multiplayer,
+// once seated at the Match (the game's entry in the save; on a stage that takes nothing, once connected): the menu's
+// leave, confirmed on the Leaving page (LeaveByMenu); before, back to the lobby at once (the Sim World of the lobby has
+// no target: the connection closes; WriteDeathsOnLeave writes the game's deaths).
 K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry,
                          K::Res<HandInState> handIn, K::Res<LeaveState> leave, K::ResMut<GatewayClient> gateway, K::ResMut<ScreenRequest> request,
                          K::ResMut<GamePageRequest> page) {
@@ -2078,7 +2079,8 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
         if (action->action != "pvp.evacuate" && action->action != "pvp.abort") continue;
         if (origin->screen == Screen::MultiGame) {
             if (leave->started) continue;
-            if (EntryInSave(*origin, *handIn)) {
+            // Seated at the Match: its entry in the save, or (a stage that takes nothing seats without a hand-in) connected.
+            if (EntryInSave(*origin, *handIn) || (!origin->takesCarried && sim->connected)) {
                 page->Request(GamePage::Leaving);
                 continue;
             }
@@ -2106,7 +2108,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
 
 // The Leaving page (the game's leave confirmed: "この対戦を離れます。持ち物は全部失います") and the leave that follows
 // (disconnect-keep-seat declaration 4.11): pvp.leave_cancel goes back (to the pause, or the loading screen); pvp.leave
-// first writes the save -- the entry cleared and the leaving counted, with the game's deaths (AbandonEntry: a crash from
+// first writes the save on a stage that takes the carried items (on one that takes nothing, nothing) -- the entry cleared and the leaving counted, with the game's deaths (AbandonEntry: a crash from
 // here on does not join the game again); a write that fails is said and the player stays, nothing sent -- then asks the
 // Sim World for a LeaveMatch, again every reconnect.leave_resend_seconds, until the Match's LeftMatch or
 // reconnect.leave_wait_seconds from the first: then the game is left (the lobby with a room, which is left too; the menu
@@ -2122,11 +2124,14 @@ K::SystemResult LeaveByMenu(K::MessageReader<Ui::UiAction> actions, K::Res<GameO
         for (const Ui::UiAction* action : actions.Read()) {
             if (action->action == "pvp.leave_cancel") page->Request(readiness->ready && sim->started ? GamePage::Paused : GamePage::Loading);
             if (action->action != "pvp.leave" || leave.Read().started) continue;
-            const auto abandoned = RewriteSave(origin->savePath, [&](PlayerSave& save) { AbandonEntry(save, entry->request, deaths->count); });
-            if (!abandoned) {
-                leave->problem = "離れられません: " + SaveText(abandoned.error());
-                if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set("leave_status", leave.Read().problem);
-                continue;
+            // A stage that takes nothing writes nothing: the leave is only asked.
+            if (origin->takesCarried) {
+                const auto abandoned = RewriteSave(origin->savePath, [&](PlayerSave& save) { AbandonEntry(save, entry->request, deaths->count); });
+                if (!abandoned) {
+                    leave->problem = "離れられません: " + SaveText(abandoned.error());
+                    if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set("leave_status", leave.Read().problem);
+                    continue;
+                }
             }
             handIn->deathsWritten = true;
             LeaveState& begun = leave.Get();
@@ -2260,15 +2265,18 @@ K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     return {};
 }
 
-// Frame World, multiplayer, on a stage that takes the carried items: the Match settled this game's request (CarriedOut):
-// one write (SettleMultiGame: the receipt's step first when it was not taken; what the player carried out; the game's
-// deaths; the entry cleared), then back to the lobby.
+// Frame World, multiplayer: the Match settled the game (CarriedOut). On a stage that takes the carried items, for this
+// game's request: one write (SettleMultiGame: the receipt's step first when it was not taken; what the player carried
+// out; the game's deaths; the entry cleared), then back to the lobby; on one that takes nothing, back to the lobby.
 K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<EntryCarried> entry, K::Res<MultiDeaths> deaths,
                             K::Res<LeaveState> leave, K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
-    if (origin->screen != Screen::MultiGame || !origin->takesCarried || request.Read().next || leave->started || state.Read().settled ||
-        !sim->outcome || sim->outcome->request != entry->request) {
+    if (origin->screen != Screen::MultiGame || request.Read().next || leave->started || state.Read().settled || !sim->outcome) return {};
+    // On a stage that takes nothing the Match settles the player with no request: the game is over, nothing written.
+    if (!origin->takesCarried) {
+        LeaveGame(request.Get(), "対戦が終わりました。記録しません");
         return {};
     }
+    if (sim->outcome->request != entry->request) return {};
     const PW::CarriedOut& out = *sim->outcome;
     const auto written = RewriteSave(origin->savePath, [&](PlayerSave& save) {
         SettleMultiGame(save, entry->receipt, entry->items, out.refused, out.items, deaths->count);
@@ -2826,14 +2834,15 @@ std::size_t ArenaOf(const ScreenChange& change, const ClientOptions& options) {
     return options.content->game->FindArena(change.arena).value_or(options.arena);
 }
 
-// The team rule the room chose: the one its change names when this Client has it, else the Client's own. Only a World
-// of the multiplayer end reads it (GameContent::RulesOf: the single player's plays the solo team rule).
-// The stage a game screen plays: the one its change names when this Client has it, else the Client's own.
+// The stage a game screen plays: the one its change names when this Client has it, else the first installed one (a
+// Match then says which it plays).
 std::size_t StageOf(const ScreenChange& change, const ClientOptions& options) {
     GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
-    return options.content->game->FindStage(change.stage).value_or(options.stage);
+    return options.content->game->FindStage(change.stage).value_or(0);
 }
 
+// The team rule the room chose: the one its change names when this Client has it, else the Client's own. Only a World
+// of the multiplayer end reads it (GameContent::RulesOf: the single player's plays the solo team rule).
 std::size_t RoomTeamRulesOf(const ScreenChange& change, const ClientOptions& options) {
     GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
     return options.content->game->FindTeamRules(change.teamRules).value_or(options.teamRules);
@@ -2943,9 +2952,11 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
-    GameOrigin origin{change.screen, change.room, SavePath(dataDirectory), tables.entry.carried, change.expedition,
-                      change.connect, options.content->game, start->config.handIn, user, start->gateway.ToString(),
-                      tables.seat.holdSeconds, start->config.reconnect, change.resume, start->afterSplash};
+    GameOrigin origin{.screen = change.screen, .room = change.room, .savePath = SavePath(dataDirectory), .takesCarried = tables.entry.carried,
+                      .expedition = change.expedition, .connect = change.connect, .game = options.content->game,
+                      .handIn = start->config.handIn, .user = user, .gateway = start->gateway.ToString(),
+                      .holdSeconds = tables.seat.holdSeconds, .reconnect = start->config.reconnect, .resume = change.resume,
+                      .afterStart = start->afterSplash};
     SoloEntry entry{change.carried};
     const EntryCarried multiEntry = change.entry.value_or(EntryCarried{});
     const std::size_t played = ArenaOf(change, options);

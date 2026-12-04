@@ -1429,8 +1429,7 @@ TEST_CASE("client: a game whose Match plays another team rule is built again on 
     }
     {
         // The Client's survival has other rules than the Match's: it cannot play it, and goes back with the reason.
-        auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        for (PW::StageContent& stage : other->rules.stages) stage.layer.tables.death.respawnSeconds += 1.0;
+        const auto other = OtherRules();
         Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, other, 0, ShippedContent());
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
                         "[pvp-team-rules-left] a team rule with other rules is not played");
@@ -4863,9 +4862,7 @@ TEST_CASE("client: multiplayer: a Match of other content is handed nothing: the 
     TempDirectory directory;
     WriteStart(directory, MultiSave());
     const std::string before = FileText(PC::SavePath(directory.Utf8()));
-    auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-    for (PW::StageContent& stage : other->rules.stages) stage.layer.tables.death.respawnSeconds += 1.0;
-    auto setup = MultiSetup(directory, 0, other, ShippedContent());
+    auto setup = MultiSetup(directory, 0, OtherRules(), ShippedContent());
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 2000));
     setup->Frames(60);
     CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[sv-mismatch-untouched] the save's bytes as they were");
@@ -4902,6 +4899,30 @@ TEST_CASE("client: multiplayer: a game whose Match plays another stage is built 
     CHECK_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 2000), "[pvp-stage-followed] handed in on the Match's stage");
 }
 
+namespace {
+
+// The pause's way out (its focused button), then the leave's confirmation page.
+void AskLeave(Setup& setup) {
+    setup.Press(I::KeyCode::Escape);
+    setup.Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->runtime) break;
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
+    CHECK_MESSAGE(setup.Binding("evacuate_label") == "この対戦を離れる", "[ks-leave-named] " << setup.Binding("evacuate_label"));
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->runtime) break;
+        setup.Frames(1);
+    }
+}
+
+} // namespace
+
 TEST_CASE("client: training: a multiplayer game on the training stage reads and writes nothing of the save") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
@@ -4921,23 +4942,44 @@ TEST_CASE("client: training: a multiplayer game on the training stage reads and 
     CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->pending.empty(), "[pvp-train-client-no-hand-in] nothing handed in");
     CHECK_MESSAGE(MatchItems(*setup) == 0, "[pvp-train-client-no-hand-in] empty-handed at the Match");
     CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items.empty(), "[pvp-train-client-no-hand-in] no carried list read");
+    // A death, counted by the Client: nothing of it is written either.
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
     KillAtMatch(*setup);
-    setup->Frames(40);
-    // Evacuated (the pause's first button, once the loading page has left): out of the game, the save byte for byte as
-    // it was.
-    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).started && PC::StatusOf(setup->Client()).ready; }, 2000));
-    setup->Frames(3);
-    setup->Press(I::KeyCode::Escape);
-    setup->Frames(2);
-    for (int i = 0; i < 400; ++i) {
-        const auto* state = setup->Client().Get<GYO::Engine::Ui::UiRootState>(setup->Root());
-        if (state != nullptr && state->runtime) break;
-        setup->Frames(1);
-    }
-    REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "pause");
+    setup->Frames(90);
+    // The menu's leave, confirmed: the Match lets the player go (not into a held seat), the save byte for byte as it was.
+    setup->Shown();
+    AskLeave(*setup);
+    REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave", "[pvp-train-leave-tells-match] seated: the leave is confirmed");
     setup->Press(I::KeyCode::Enter);
-    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200));
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400));
     setup->Frames(10);
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == 0, "[pvp-train-leave-tells-match] the Match let the player go");
+    CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->vacant.empty(), "[pvp-train-leave-tells-match] no seat held");
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-train-leave-writes] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: training: a multiplayer game on the training stage ended by the Match goes back to the lobby, writing nothing") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = *training](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    REQUIRE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200), "[pvp-train-outcome-leaves]");
+    CHECK_MESSAGE(setup->Screen().status.find("対戦が終わりました") != std::string::npos, "[pvp-train-outcome-leaves] " << setup->Screen().status);
+    setup->Frames(10);
+    // Left by the settlement: its death is not written either (WriteDeathsOnLeave).
     CHECK_MESSAGE(FileText(path) == before, "[pvp-train-leave-writes] the save untouched: " << FileText(path));
 }
 
@@ -5098,25 +5140,6 @@ K::EntityId ControllerAtMatch(Setup& setup, const K::EntityId player) {
     return 0;
 }
 
-// The pause's way out (its focused button), then the leave's confirmation page.
-void AskLeave(Setup& setup) {
-    setup.Press(I::KeyCode::Escape);
-    setup.Frames(2);
-    for (int i = 0; i < 400; ++i) {
-        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
-        setup.Frames(1);
-    }
-    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
-    CHECK_MESSAGE(setup.Binding("evacuate_label") == "この対戦を離れる", "[ks-leave-named] " << setup.Binding("evacuate_label"));
-    setup.Press(I::KeyCode::Enter);
-    setup.Frames(2);
-    for (int i = 0; i < 400; ++i) {
-        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
-        if (state != nullptr && state->runtime) break;
-        setup.Frames(1);
-    }
-}
 
 // A save with an entry of a game the player may still be in (the core PvP loadout already handed in when received).
 PC::PlayerSave EntrySave(const PC::SaveEntry& entry) {

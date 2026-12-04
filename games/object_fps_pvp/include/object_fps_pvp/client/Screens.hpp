@@ -101,8 +101,8 @@ struct ScreenChange final {
     // SoloRoom, SoloGame, MultiGame: the expedition the room chose (its map), by id; the single player's room comes
     // back to it.
     std::string expedition{};
-    // SoloGame, MultiGame: the stage played, by its id (the leg's); empty, or one this Client does not have: the Client's
-    // own (ClientOptions::stage; a Match then says which it plays).
+    // SoloGame, MultiGame: the stage played, by its id (the leg's); empty, or one this Client does not have: the first
+    // installed one (a Match then says which it plays).
     std::string stage{};
     // SoloGame: what the player enters carrying (the save's carried list, read by the single player's room when the
     // stage takes it; none otherwise).

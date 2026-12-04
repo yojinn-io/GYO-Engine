@@ -235,8 +235,6 @@ struct ClientOptions final {
     GYO::Engine::Asset::AssetExecutor* jobs = nullptr;
     // The team rule a game screen plays when its change names none this Client has (an index into game->teamRules).
     std::size_t teamRules = 0;
-    // The stage a game screen plays when its change names none this Client has (an index into game->rules.stages).
-    std::size_t stage = 0;
 };
 
 // The Product's part (its configure): the ClientExchange and the ScreenDirector (from the product option ClientStart;

@@ -483,9 +483,7 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of ano
         CHECK(mismatch.matchArena == "pvp_training_v1");
     }
     {
-        auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        for (PW::StageContent& stage : other->rules.stages) stage.layer.tables.death.respawnSeconds += 1.0;
-        Session session(1, 4, 0, other);
+        Session session(1, 4, 0, OtherRules());
         session.Frames(90);
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
         CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "[pvp-team-rules-mismatch] rules digest: " << mismatch.reason);

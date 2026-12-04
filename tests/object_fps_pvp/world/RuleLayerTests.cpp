@@ -405,8 +405,11 @@ TEST_CASE("world: entry: carried is in the rules digest; a Client of a stage tha
     };
     const auto shipped = contentWith(false);
     const auto other = contentWith(true);
-    CHECK(Multi(*shipped, 0).digest == Multi(*ShippedContent(), 0).digest);
-    CHECK_MESSAGE(Multi(*other, 0).digest != Multi(*shipped, 0).digest, "[pvp-stage-entry-digest]");
+    const auto training = [](const PW::GameContent& content) { return content.RulesOf(PW::WorldEnd::Match, 0, *content.FindStage("training")); };
+    CHECK(training(*shipped).digest == training(*ShippedContent()).digest);
+    CHECK_MESSAGE(training(*other).digest != training(*shipped).digest, "[pvp-stage-entry-digest]");
+    // Match and Client play the first stage (none said): the training stage.
+    REQUIRE(ShippedContent()->FindStage("training") == std::optional<std::size_t>{0});
     Session session(1, 4, 0, other);
     session.Frames(90);
     const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();

@@ -333,6 +333,14 @@ inline std::size_t Field() {
     return *stage;
 }
 
+// The shipped content with other rules than the shipped (a second more to come back after a death, on every stage: the
+// death rules are each stage's): a Client of it cannot play with a Match of the shipped.
+inline std::shared_ptr<PW::GameContent> OtherRules() {
+    auto other = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (PW::StageContent& stage : other->rules.stages) stage.layer.tables.death.respawnSeconds += 1.0;
+    return other;
+}
+
 // A Match that seats a connection once its hand-in came (as the Match program on the field stage), waiting seconds for
 // it, with its id.
 inline std::function<void(PW::WorldOptions&)> HandInMatch(const double seconds = 15.0, const std::uint64_t matchId = 0x51aa07c3e2b94f10ULL) {

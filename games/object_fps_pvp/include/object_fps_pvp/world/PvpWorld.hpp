@@ -320,7 +320,8 @@ struct WorldOptions final {
     // Where the map's walls are built (the Product's worker; not owned, it outlives the World). None: in the System,
     // on the World's thread.
     GYO::Engine::Asset::AssetExecutor* jobs = nullptr;
-    // The Match and Local: what each user enters carrying (CarriedAtEntry; none: every player enters with nothing).
+    // The Match and Local: what each user enters carrying, as the program gives it (CarriedAtEntry; none: every player
+    // enters with nothing). Not the save's: a Client hands those in at the Match (on a stage whose entry rules take them).
     std::map<std::uint64_t, std::vector<CarriedItem>> carried{};
     // The Match: how long a connection waits for its hand-in before the Match closes it, when the stage's entry rules
     // take the carried items (TakeHandIns; otherwise a connection is seated at once with nothing): match.json's

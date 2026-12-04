@@ -7567,8 +7567,8 @@
     "save-loadout-declaration 17.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                      tables.seat.holdSeconds, start->config.reconnect, change.resume, start->afterSplash};",
-   "replace": "                      tables.seat.holdSeconds.value_or(0.0), start->config.reconnect, change.resume, start->afterSplash};",
+   "find": "                      .holdSeconds = tables.seat.holdSeconds, .reconnect",
+   "replace": "                      .holdSeconds = tables.seat.holdSeconds.value_or(0.0), .reconnect",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: the shipped seat rules keep*",
    "expect": "ks-entry-until-end"
@@ -7984,8 +7984,8 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set(\"leave_status\", leave.Read().problem);\n                continue;\n",
-   "replace": "                if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set(\"leave_status\", leave.Read().problem);\n",
+   "find": "                    if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set(\"leave_status\", leave.Read().problem);\n                    continue;\n",
+   "replace": "                    if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set(\"leave_status\", leave.Read().problem);\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: a leave whose save*",
    "expect": "ks-leave-write-first"
@@ -9053,8 +9053,8 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a Match and two Clients: a pickup reaches*",
    "expect": "pickup-record-public"
-   },
-   {
+  },
+  {
    "id": "pvp-final-movement-default-ability",
    "what": "a player moves with the default ability, not its character's (FinalMovement leaves the character out)",
    "file": "games/object_fps_pvp/src/world/FinalStats.cpp",
@@ -9469,6 +9469,58 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: once the content check passes*",
    "expect": "sv-entry-at-hand-in"
+  },
+  {
+   "id": "pvp-train-leave-not-told",
+   "what": "on a stage that takes nothing a seated multiplayer game is left without telling the Match (the connection only closes)",
+   "guards": [
+    "safehouse-phase1-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            if (EntryInSave(*origin, *handIn) || (!origin->takesCarried && sim->connected)) {",
+   "replace": "            if (EntryInSave(*origin, *handIn)) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: training: a multiplayer game on the training stage reads*",
+   "expect": "pvp-train-leave-tells-match"
+  },
+  {
+   "id": "pvp-train-leave-writes-save",
+   "what": "the menu's leave on a stage that takes nothing writes the save",
+   "guards": [
+    "safehouse-phase1-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            // A stage that takes nothing writes nothing: the leave is only asked.\n            if (origin->takesCarried) {",
+   "replace": "            // A stage that takes nothing writes nothing: the leave is only asked.\n            if (true) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: training: a multiplayer game on the training stage reads*",
+   "expect": "pvp-train-leave-writes"
+  },
+  {
+   "id": "pvp-train-outcome-ignored",
+   "what": "on a stage that takes nothing the Match's settlement (no request) leaves the Client in a game without its player",
+   "guards": [
+    "safehouse-phase1-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (!origin->takesCarried) {\n        LeaveGame(request.Get(), \"対戦が終わりました。記録しません\");",
+   "replace": "    if (false) {\n        LeaveGame(request.Get(), \"対戦が終わりました。記録しません\");",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: training: a multiplayer game on the training stage ended*",
+   "expect": "pvp-train-outcome-leaves"
+  },
+  {
+   "id": "pvp-train-match-takes-hand-in",
+   "what": "on a stage that takes nothing the Match keeps a hand-in",
+   "guards": [
+    "safehouse-phase1-declaration 2.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (!state.waitForHandIn) continue;  // the stage takes nothing: the hand-in is not taken, nor answered\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: training*",
+   "expect": "pvp-train-hand-in-not-taken"
   }
  ]
 }

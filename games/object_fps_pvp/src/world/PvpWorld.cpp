@@ -1064,8 +1064,8 @@ K::SystemResult LeaveOnRequest(K::MessageReader<N::FromPeer<LeaveMatch>> leaves,
 //     player departs, U has left, P is closed);
 //   - U's game was settled (another R): U has left, P is closed (a settled user comes back only for its CarriedOut);
 //   - else the hand-in is kept for P's seat (SeatHandedIn; a later one of P replaces it).
-// Without waitForHandIn a player is seated without one: the first hand-in of its user becomes the player's entry, the
-// list not used (the receipt says so: not intact).
+// Without waitForHandIn (the stage takes nothing) a player is seated without one, and a hand-in is neither taken nor
+// answered.
 K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns, K::Query<K::Read<Owner>> players,
                             K::Query<K::Read<N::Peer>> peers, K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats,
                             K::ResMut<N::NetWorldLink> link, K::Res<O::WorldGeneration> generation, K::Res<WT::Tick> tick, HeldQuery held,
@@ -1077,9 +1077,10 @@ K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns
     for (const N::FromPeer<HandInCarried>* handIn : handIns.Read()) {
         const N::Peer* peer = peers.Get<N::Peer>(handIn->peer);
         if (peer == nullptr) continue;  // the connection is gone
+        SeatedPlayers& state = seated.Get();
+        if (!state.waitForHandIn) continue;  // the stage takes nothing: the hand-in is not taken, nor answered
         const std::uint64_t user = handIn->userId;
         const std::uint64_t request = handIn->message.request;
-        SeatedPlayers& state = seated.Get();
         const auto done = state.settled.find(user);
         if (done != state.settled.end()) {
             if (const auto out = done->second.find(request); out != done->second.end()) {
@@ -1102,15 +1103,6 @@ K::SystemResult TakeHandIns(K::MessageReader<N::FromPeer<HandInCarried>> handIns
         if (done != state.settled.end()) {
             NoteLeft(state, *seats, user);
             CloseConnection(*link, *peer, "left the match");
-            continue;
-        }
-        if (!state.waitForHandIn) {
-            // Seated without a hand-in: the player of this connection, if it has one, takes this request as its entry.
-            const auto controlled = state.byPeer.find(handIn->peer);
-            if (controlled != state.byPeer.end()) {
-                state.entries[user] = HandInEntry{request, {}, controlled->second};
-                receipts.Send(CarriedReceived{handIn->peer, request, false, {}});
-            }
             continue;
         }
         state.pending[handIn->peer] = PendingHandIn{user, request, handIn->message.items};

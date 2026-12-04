@@ -72,3 +72,13 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
 - 相關突變（D184：新的 15 個＋find 在改動範圍或殺它的測試被改的既有突變）：第一次 104 個，98 killed、5 個是該刪的舊突變（上一節）、1 個 wrong_failure；處理後該突變單獨重跑 killed。
 - CTest `-R object_fps_pvp`（含 network）：19/19 通過（cpu 11、go 2、gpu 2、network 4）。
 - 新案例：world `world: stages*` 3 案、`world: entry*` 3 案、`world: training*` 1 案、`world: expeditions*` 改寫；client `client: training*` 2 案、場地重建 1 案，全過。
+- 合併 `origin/gyo2`（`2bb004770`，帶進 #415、#416、#427 等）後：建置無警告；CTest `-R object_fps_pvp` 19/19；gyo2 新加、落在 T 也改過的 `PvpWorld.cpp` 的 9 個突變（空擊、撿取）9/9 killed。
+- L1：`44ed3cea2`（run 47367767141）linux-x64、windows-x64 success；macos-arm64 是 runner 一直排不到而取消（GitHub 容量不足），不算。審查修正後重新 dispatch。
+
+### 純粹 Code Review 之後
+
+- Fable／high（只給 git 範圍 `2bb004770..44ed3cea2`），12 條；處理表在宣告第 2.8 節。
+- 採用：1a（訓練圖多人入座後離開要通知 Match：改走離開頁、不寫存檔、送 `LeaveMatch`）、1b（不收的場地上 Match 結束玩家時 Client 回大廳）、10（不收的場地 Match 不收也不回上繳，刪掉 #404 的「不等上繳時把上繳當 entry」分支）、9（`OtherRules()`）、11（designated initializer）、5 的一部分（拿掉沒人設的 `ClientOptions::stage`；digest 測試改用 `FindStage`）。
+- 第 2 條先試審查的第一案（World 在不收的場地忽略 `WorldOptions::carried`、預設場地改成 field）：world 31 案、client 42 案失敗，因為這些測試的通用夾具是「Match 立刻入座、清單由程式給」，任何出貨場地都給不出。撤回，改採第二案：規則的意思收窄成「這個場地從存檔拿身上的東西」，程式給的清單不歸它管；說明改寫，訓練圖的 world 測試改成照 Match 程式不給清單。
+- 修正中的突變：相關 35 個第一次 33 killed。`pvp-train-leave-writes`（離開時寫死亡數）與新的 `pvp-train-leave-writes-save` 存活：訓練圖測試在 Client 開始遊玩前就殺死玩家，Client 沒記到死亡、寫進去的是 0，存檔位元組不變。改成等 `playing` 之後才殺（和既有測試同一寫法），結算那案也死一次；並拿掉訓練圖結算分支多設的 `settled`（`request.next` 已經擋住重複；`settled` 讓 `WriteDeathsOnLeave` 跳過、遮住「不收的場地不寫」的判斷）。處理後全殺。
+- 修正後：建置無警告；CTest `-R object_fps_pvp`（含 network）19/19；`client: training*` 3 案、`world: training*` 1 案全過。
