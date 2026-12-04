@@ -90,6 +90,18 @@ Owner：「任務卡」音效補齊（主會話 2026-12-04 開）。分支 `clau
 - `b2376a114`：fetch＋一般 merge `origin/gyo2`（含 #410，`51a04c14`）。衝突只有 `tests/object_fps_pvp/CMakeLists.txt` 的 world 測試清單（`HoldingTests.cpp` 與 `DryFireTests.cpp` 兩個都留）；`PvpWorld.cpp`、`ClientWorld.cpp`、catalog、mutations 都自動合併。合併後所有突變的 `find` 仍然只出現一次。
 - 相關突變：這張卡的 31 個，加上 #410 新增或改過的 21 個，52/52 killed（`mutations-after-merge-410.txt`）。本機 ctest 10/10。
 - L1：`568b229ca` 三平台成功（run 47268761861）。`b2376a114`（run 47278677173）：macOS、Windows 成功；Linux 的測試全過（285、8、15、252），但警告檢查擋下一個 GCC 的 `-Wmissing-field-initializers`（`ClientWorld.cpp:1325`，`PlayerSoundState` 的指定初始化沒寫 `.held`）。macOS 的 clang 不報這個警告。改成先預設建構、再逐欄指定，然後重新 dispatch L1。
+- `c0a9f7654`（run 47285465048）第 1 次：macOS、Windows 成功；Linux 的 `object_fps_pvp.client` 有一案失敗，`[tp-client-lowered]` 的 `worst` 0.00106592 超過 `kSame` 0.001。只重跑失敗的 job（第 2 次）三平台成功，但重跑變綠不算驗證（AGENTS §2.5）。
+- 主會話要求在 Linux 比較 gyo2 與本線：`docker --context gyo-linux`（不 bind mount、不碰實機），A＝gyo2 `51a04c14`，B＝本線 `c0a9f7654`，各 20 輪交錯，每輪照 CI 的負載跑 `ctest -R object_fps_pvp.client -j4`，再單跑這一案讀 `worst`／`lag`。兩邊都 0/20 失敗、`lag` 都是 3、`worst` 最大都是 0.39 mm；CI 的 1.07 mm 兩邊都沒重現。同一個 build 每次的 `worst` 都不同，所以這一案和幀的時機有關、不是決定性的。本線在 client 只讀 `HeldView`、`PickupRecord` 並複製 `PickupRecord`，沒有動到幀、時間或姿勢。主會話給的兩種情況（只有本線會出／gyo2 也會出）都對不上，所以沒改測試、沒改 `kSame`，停下回報（原始數據 `linux-ab-client-tp-lowered.txt`）。之後 gyo2 的 #430 把這一案改成和 Match 每一步的實際狀態比對，下面這次跟上 gyo2 時帶進來。
+
+## 跟上 gyo2（#404、#425、#417、#430）
+
+- `c46475c1e`：fetch＋一般 merge `origin/gyo2`（`78d5eb7b0`）。衝突三處：
+  - `PvpWorld.cpp`：#404 把入座抽成 `SpawnSeated`（交還隨身物入座也走這裡），本線在原處的 `spawn.New` 加了 `PickupRecord{}`。兩邊決定不衝突：用 `SpawnSeated` 的形狀，把 `PickupRecord{}` 移進 `SpawnSeated` 的 `spawn.New`，交還入座的玩家也有這筆記錄。
+  - `tests/object_fps_pvp/CMakeLists.txt`：#404 的 `HandInTests.cpp` 與本線的 `DryFireTests.cpp` 兩個都留。
+  - `mutations.json`：兩邊都在尾端新增突變（本線的音效補齊、#425 的移動拆分），兩邊都留；合併後 699 個 id 不重複，所有 `find` 都只出現一次。
+- 本機 ctest `object_fps_pvp` 19/19。
+- 相關突變：上次的 52 個，加上 gyo2 自 `51a04c14` 之後新增或改過、`find` 落在本線改過的檔案裡的 66 個（#404 的 sv-／ks-、#425 的移動），118/118 killed（`mutations-after-merge-404.txt`）。
+- L1：`c46475c1e` 三平台成功（run 47332586555，第 1 次就成功，沒有重跑）。
 
 ## 和宣告不同的地方
 

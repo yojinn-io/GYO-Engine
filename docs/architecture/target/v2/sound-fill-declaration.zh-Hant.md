@@ -16,7 +16,7 @@
 | 第 1 步 | 完成：五個 WAV、`wav16.py`、catalog、SOURCES；門的 WAV sha256 不變，重跑兩次逐位元相同 | `6903f20ff` |
 | 第 2～4 步 | 完成 | `568b229ca` |
 | 第 5 步 | 相關突變、設計審查、純淨 Code Review 完成，處置見第 11 節（`e6ae27b39`）；L1 見 dev_log | 證據在主 checkout `build/evidence/v8-arch-gyo2-sound-fill/` |
-| 合併 gyo2 | #410 已跟上（`b2376a114`，衝突只有 tests 的 CMake 一行），相關突變 52/52；#404 合併後再跟上一次 | 主會話 12-04 指示 |
+| 合併 gyo2 | #410 已跟上（`b2376a114`），相關突變 52/52；#404、#425、#417、#430 已跟上（`c46475c1e`，入座的 `PickupRecord{}` 移進 `SpawnSeated`），相關突變 118/118，L1 三平台成功（run 47332586555） | 主會話 12-04 指示 |
 
 ---
 
