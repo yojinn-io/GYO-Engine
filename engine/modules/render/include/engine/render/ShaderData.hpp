@@ -7,17 +7,19 @@
 // variant. ShaderLoader reads the processed file; the asset system holds the value (asset type "shader"). RenderShaders
 // gives a frame's ids to it (Loaded), a backend makes its GPU shaders from it.
 //
-// The file, version 2 (render's Data Contract; a processor writes it, ShaderLoader reads it; render-pipeline
+// The file, version 3 (render's Data Contract; a processor writes it, ShaderLoader reads it; render-pipeline
 // declaration 18.13). Integers little-endian; a string is its u32 byte length and its UTF-8 bytes:
 //   "GYOSHADR" | u32 version | u8 use (ShaderUse) | u8 variants (bit 0 encoded, bit 1 linear; not 0) | u16 0
 //   u32 parameter bytes (the cbuffer's size)
 //   u32 parameter count, each: string name, u32 offset, u8 type (ShaderParameterType)
 //   u32 texture count, each: string name (sampler slot order)
+//   u32 view textures (the view's textures read after them, a set of bits: ShaderAbi.hpp's kViewTextures; version 3)
 //   each variant present, encoded first:
-//     u32 storage textures, storage buffers, uniform buffers (its samplers: one for each texture name)
+//     u32 storage textures, storage buffers, uniform buffers (its samplers: one for each texture name and view texture)
 //     u32 code count (not 0), each: u8 format (ShaderCodeFormat), string entry point, u32 size, bytes
 // The values of ShaderUse, ShaderParameterType and ShaderCodeFormat below are the file's.
 
+#include <bit>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -76,12 +78,20 @@ enum class ShaderParameterType : std::uint8_t {
     return type <= ShaderParameterType::Float4x4;
 }
 
-// The counts of what a shader stage declares (SDL_GPU's shader creation wants them).
+// A set of the view's textures a material's shader reads: bit s for slot s (ShaderAbi.hpp's kViewTextures and
+// ViewTextureBit).
+[[nodiscard]] constexpr std::uint32_t ViewTextureCount(const std::uint32_t viewTextures) noexcept {
+    return static_cast<std::uint32_t>(std::popcount(viewTextures));
+}
+
+// The counts of what a shader stage declares (SDL_GPU's shader creation wants them), and which of its samplers are the
+// view's textures (ShaderAbi.hpp; none in a stage other than a material's fragment stage).
 struct ShaderResourceCounts final {
     std::uint32_t samplers = 0;
     std::uint32_t storageTextures = 0;
     std::uint32_t storageBuffers = 0;
     std::uint32_t uniformBuffers = 0;
+    std::uint32_t viewTextures = 0;
 
     [[nodiscard]] friend bool operator==(const ShaderResourceCounts&, const ShaderResourceCounts&) = default;
 };
@@ -104,18 +114,20 @@ struct ShaderCode final {
     [[nodiscard]] friend bool operator==(const ShaderCode&, const ShaderCode&) = default;
 };
 
-// The shader's parameters (parameterBytes: the cbuffer's size; 0 and none: no parameters) and its textures' names in
-// sampler slot order: every variant's.
+// The shader's parameters (parameterBytes: the cbuffer's size; 0 and none: no parameters), its own textures' names in
+// sampler slot order, and the view's textures it reads after them (ShaderAbi.hpp's kViewTextures, a set of bits):
+// every variant's.
 struct ShaderLayout final {
     std::uint32_t parameterBytes = 0;
     std::vector<ShaderParameter> parameters;
     std::vector<std::string> textures;
+    std::uint32_t viewTextures = 0;
 
     [[nodiscard]] friend bool operator==(const ShaderLayout&, const ShaderLayout&) = default;
 };
 
-// One variant: what it declares besides its samplers (those are the shader's textures', one each: ResourcesOf) and its
-// code in each format this platform's build compiled.
+// One variant: what it declares besides its samplers (those are the shader's textures' and the view's it reads, one
+// each: ResourcesOf) and its code in each format this platform's build compiled.
 struct ShaderVariantData final {
     std::uint32_t storageTextures = 0;
     std::uint32_t storageBuffers = 0;
@@ -145,13 +157,14 @@ struct ShaderData final {
 };
 
 // What a variant of a shader of this layout declares, as SDL_GPU's shader creation and ShaderAbi.hpp's rules take it:
-// a sampler for each of the layout's textures. ShaderData::ResourcesFor is this for a whole shader; the loader calls
+// a sampler for each of the layout's textures and each of the view's it reads. ShaderData::ResourcesFor is this for a whole shader; the loader calls
 // it before the shader is whole.
 [[nodiscard]] inline ShaderResourceCounts ResourcesOf(const ShaderLayout& layout, const ShaderVariantData& variant) noexcept {
-    return ShaderResourceCounts{.samplers = static_cast<std::uint32_t>(layout.textures.size()),
+    return ShaderResourceCounts{.samplers = static_cast<std::uint32_t>(layout.textures.size()) + ViewTextureCount(layout.viewTextures),
                                 .storageTextures = variant.storageTextures,
                                 .storageBuffers = variant.storageBuffers,
-                                .uniformBuffers = variant.uniformBuffers};
+                                .uniformBuffers = variant.uniformBuffers,
+                                .viewTextures = layout.viewTextures};
 }
 
 inline std::optional<ShaderResourceCounts> ShaderData::ResourcesFor(const ColourSpace space) const noexcept {

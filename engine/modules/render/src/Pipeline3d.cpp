@@ -306,7 +306,7 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
     pass.instances.resize(order.size());
     for (std::size_t k = 0; k < order.size(); ++k) {
         const Extracted3dItem& item = items[order[k].index];
-        pass.instances[cursor[batchOf[k]]++] = Instance3D{item.world, item.color};
+        pass.instances[cursor[batchOf[k]]++] = Instance3D{item.world, item.color, item.receivesShadows ? 0U : kInstanceNotShadowReceiver};
     }
 
     // The materials the draws name, each once, in the order they are first named: passOf[m] is material m's index in

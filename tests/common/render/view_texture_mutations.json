@@ -1,0 +1,96 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the view's textures a shader says it reads (C declaration 2.14 point 1, the user's Q3 C, v8-arch-gyo2-render-c1; render RD-4). One per independently wrong decision (tests/common/mutation/README.md). The gm- one needs a GPU (label gpu, Lavapipe: run under the L1 environment, VK_DRIVER_FILES and xvfb-run). Not added, with the reason: the backend binding every slot and not only the ones read (SDL takes no count of what is bound past a shader's samplers, and what a slot of another texture type reads on Lavapipe is not defined, so no test can tell it apart reliably; the slots are bound in their order by one loop); the shader tool's registers and refusals (a host program outside the mutation runner: sdl_gpu.shader_tool.process_view_textures, process_view_unread and process_texture_gap check them, sdl_gpu.shader_data's [gs-view-textures] and [gs-view-slot] the set it writes).",
+ "mutants": [
+  {
+   "id": "vt-count-bits",
+   "what": "RD-4: the view's textures counted as one whatever the set (all five read: four samplers short)",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 2.14",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderData.hpp",
+   "find": "    return static_cast<std::uint32_t>(std::popcount(viewTextures));",
+   "replace": "    return viewTextures != 0 ? 1U : 0U;",
+   "target": "gyo_render_tests",
+   "cases": "render: the shadows' ABI: the instance's flags; a light's cascades; the view's textures a shader reads",
+   "expect": "\\[rd\\-abi\\-view\\-all\\]"
+  },
+  {
+   "id": "vt-unknown-bits",
+   "what": "RD-4: a view texture past the ABI's five accepted",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 2.14",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
+   "find": "    if ((shader.viewTextures & ~kAllViewTextures) != 0) return \"the shader reads view textures the ABI does not have\";",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: the shadows' ABI: the instance's flags; a light's cascades; the view's textures a shader reads",
+   "expect": "\\[rd\\-abi\\-view\\-unknown\\]"
+  },
+  {
+   "id": "vt-fullscreen",
+   "what": "RD-4: a full-screen shader that reads a view texture accepted",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 2.14",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
+   "find": "    if (shader.viewTextures != 0) return \"the shader reads the view's textures (a full-screen pass has none)\";",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: the shadows' ABI: the instance's flags; a light's cascades; the view's textures a shader reads",
+   "expect": "\\[rd\\-abi\\-fullscreen\\-view\\]"
+  },
+  {
+   "id": "vt-resources-of",
+   "what": "RD-4: a loaded shader's samplers counted without the view's textures it reads (the loader refuses the lit variant before [sd-read-view-textures] is reached: its sampler count is short of the view's textures)",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 2.14",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/include/engine/render/ShaderData.hpp",
+   "find": "static_cast<std::uint32_t>(layout.textures.size()) + ViewTextureCount(layout.viewTextures)",
+   "replace": "static_cast<std::uint32_t>(layout.textures.size())",
+   "target": "gyo_render_tests",
+   "cases": "render shader data: a material's file loads with its parameters and textures*",
+   "expect": "the shader samples another number of textures than the material has and the view's it reads"
+  },
+  {
+   "id": "vt-loader-unread",
+   "what": "RD-4 (data form, version 3): the loader skips the view textures' set (the file read one u32 short) (the bytes after are read one u32 late: the file ends inside the variant's code)",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 2.14",
+    "判定 L4"
+   ],
+   "file": "engine/modules/render/src/ShaderLoader.cpp",
+   "find": "    if (!in.U32(layout.viewTextures)) return Truncated(context, \"the view textures\");",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render shader data: a material's file loads with its parameters and textures*",
+   "expect": "the shader file ends inside a part: .*the encoded variant's code"
+  },
+  {
+   "id": "vt-loaded-dropped",
+   "what": "RD-4: the backend makes a loaded shader without the view textures it reads (its draws then refused as a misfit)",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 2.14",
+    "判定 L4"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "                                            .viewTextures = r.viewTextures};",
+   "replace": "                                            .viewTextures = 0};",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu material: a game material that reads two of the view's textures is drawn with the view's fallbacks",
+   "expect": "\\[gm\\-view\\-drawn\\]"
+  }
+ ]
+}

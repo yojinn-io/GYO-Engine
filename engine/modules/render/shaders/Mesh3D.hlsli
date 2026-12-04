@@ -16,7 +16,8 @@ SamplerState meshSampler : register(s0, space2);
 
 // Vertex input locations 0, 1 (render's Vertex3D: position, uv), per vertex; locations 2 to 6 (render's Instance3D: the
 // world's four columns as Matrix4 stores them, the colour), per instance; locations 7, 8 (Vertex3D: normal, tangent),
-// per vertex. The compiler numbers the inputs in the order they are declared: new ones come last.
+// per vertex; location 9 (Instance3D: its flags, LightingLimits.h's GYO_INSTANCE_*), per instance. The compiler numbers
+// the inputs in the order they are declared: new ones come last.
 struct Mesh3DVertex
 {
     float3 position : TEXCOORD0;
@@ -28,6 +29,7 @@ struct Mesh3DVertex
     float4 color : TEXCOORD6;
     float3 normal : TEXCOORD7;
     float4 tangent : TEXCOORD8;
+    uint flags : TEXCOORD9;
 };
 
 // What every material's fragment stage takes (ShaderAbi.hpp, RD-4); new values come last. An unlit material reads
@@ -46,5 +48,7 @@ struct Mesh3DVarying
     // The world tangent (x, y, z, unit length at the vertices) and its sign (w), turned round by a mirroring world; all
     // zero for a vertex without a tangent.
     float4 worldTangent : TEXCOORD4;
+    // The instance's flags (LightingLimits.h's GYO_INSTANCE_*): one value for the whole instance.
+    nointerpolation uint instanceFlags : TEXCOORD5;
 };
 #endif

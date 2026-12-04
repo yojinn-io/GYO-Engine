@@ -16,7 +16,8 @@ void Controls::Face(const float yaw, const float pitch) noexcept {
 
 void Controls::Release() noexcept {
     captured_ = false;
-    pendingFire_ = pendingJump_ = pendingReload_ = pendingInteract_ = false;
+    pending_.ClearPresses();
+    fireArmed_ = false;
 }
 
 void Controls::Apply(const ControlsFrame& frame) noexcept {
@@ -34,11 +35,16 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
         // The click that takes the pointer is not a shot.
         captured_ = true;
     } else if (captured_) {
-        pendingFire_ = pendingFire_ || frame.click;
-        pendingJump_ = pendingJump_ || frame.jump;
-        pendingReload_ = pendingReload_ || frame.reload;
-        pendingInteract_ = pendingInteract_ || frame.interact;
+        StepInput pressed;
+        pressed.fire = frame.click;
+        pressed.jump = frame.jump;
+        pressed.reload = frame.reload;
+        pressed.interact = frame.interact;
+        pressed.select = frame.select;
+        pending_.AddPresses(pressed);
+        fireArmed_ = fireArmed_ || frame.click;
     }
+    if (!frame.fireHeld) fireArmed_ = false;
     if (captured_) {
         yaw_ = GYO::Engine::Math::WrapRadians(yaw_ + frame.motion.x * MouseRadiansPerCount);
         pitch_ = std::clamp(pitch_ + frame.motion.y * MouseRadiansPerCount, -sim::MaximumPitchRadians, sim::MaximumPitchRadians);
@@ -56,12 +62,10 @@ StepInput Controls::Take() noexcept {
         input.right = (held_.right ? 1.0F : 0.0F) - (held_.left ? 1.0F : 0.0F);
         input.crouch = held_.crouch;
         input.jumpHeld = held_.jumpHeld;
-        input.fire = pendingFire_;
-        input.jump = pendingJump_;
-        input.reload = pendingReload_;
-        input.interact = pendingInteract_;
+        input.AddPresses(pending_);
+        input.fireHeld = fireArmed_;
     }
-    pendingFire_ = pendingJump_ = pendingReload_ = pendingInteract_ = false;
+    pending_.ClearPresses();
     return input;
 }
 

@@ -6,7 +6,7 @@
 
 namespace object_fps_pvp::sim {
 
-// What follows a player's death (rules/death_rules.json, version 1; a mode's "death" rules, required; inventory-i1
+// What follows a player's death (rules/death_rules.json, version 1; rule kind "death", required; inventory-i1
 // declaration 2.6): after_death holds one way, and the game knows one, respawn after seconds:
 //
 //   { "version": 1, "after_death": { "respawn": { "seconds": 3 } } }

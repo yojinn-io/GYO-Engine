@@ -138,9 +138,9 @@
    "guards": [
     "port-declaration 4 (segment 2)"
    ],
-   "file": "games/object_fps_pvp/src/present/Controls.cpp",
-   "find": "pendingJump_ = pendingJump_ || frame.jump;",
-   "replace": "pendingJump_ = frame.jump;",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/present/Controls.hpp",
+   "find": "        jump = jump || newer.jump;",
+   "replace": "        jump = newer.jump;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP controls: a press waits*",
    "expect": "a press waits"
@@ -230,7 +230,7 @@
     "port-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        sim::Advance(motion->locomotion, AnimationInputOf(body, combat, hits, reload, tick->value, step), rules->character->rules);",
+   "find": "        sim::Advance(motion->locomotion,\n                     AnimationInputOf(body, combat, hits, reload, tick->value, step, ChangeOf(active, id, weapon), HoldingOf(WeaponIndexOf(weapon))),\n                     rules->character->rules);",
    "replace": "        static_cast<void>(motion);\n        static_cast<void>(reload);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot a stride*",
@@ -246,8 +246,21 @@
    "find": "    t.rotation = recoilRadians == 0.0F ? viewmodel.rotation\n                                       : Math::Multiply(Math::MakeQuaternionFromAxisAngle({1, 0, 0}, -recoilRadians), viewmodel.rotation);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the first-person*",
-   "expect": "low on the right"
+   "cases": "client: every weapon's first-person*",
+   "expect": "every weapon's first-person placement"
+  },
+  {
+   "id": "pvp-viewmodel-anchor-ignored",
+   "what": "the first-person weapon's anchor is not put at the offset (its model's origin is)",
+   "guards": [
+    "port-declaration 4 (segment 3)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    t.translation = viewmodel.offset - Math::Rotate(t.rotation, viewmodel.anchor);\n",
+   "replace": "    t.translation = viewmodel.offset;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: every weapon's first-person*",
+   "expect": "every weapon's first-person placement"
   },
   {
    "id": "pvp-upper-action-replaces-aim",
@@ -1252,8 +1265,8 @@
     "live-frame-sim-thread declaration 4.3, J6"
    ],
    "file": "games/object_fps_pvp/src/client/ClientExchange.hpp",
-   "find": "        into = newer;\n        into.jump = jump;\n        into.fire = fire;\n        into.reload = reload;\n",
-   "replace": "        into = newer;\n",
+   "find": "        merged.AddPresses(into);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a click in a frame that runs no step*",
    "expect": "every click reached the Match"
@@ -1265,7 +1278,7 @@
     "live-frame-sim-thread declaration 4.3, J6"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    state.pending.jump = state.pending.fire = state.pending.reload = state.pending.interact = false;\n",
+   "find": "    state.pending.ClearPresses();\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a click in a frame that runs no step*",
@@ -1578,7 +1591,7 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            request->next = ScreenChange{.screen = Screen::SoloGame, .map = room.mode.maps[room.map],\n                                        .mode = room.mode.id};\n",
+   "find": "            const ExpeditionChoice& chosen = room.expeditions[room.map];\n            request->next = ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, .expedition = chosen.id};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
@@ -1616,7 +1629,7 @@
    "guards": [
     "game-flow-declaration 4 (segment 2)"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "file": "games/object_fps_pvp/src/world/GameSystems.cpp",
    "find": "    if (onServer) mount.conditions.push_back(N::OnServer());",
    "replace": "    if (onServer || true) mount.conditions.push_back(N::OnServer());",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -1864,8 +1877,8 @@
     "game-flow-declaration 4 (segment 4)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const PlayerInput& input = Playable(given, *info, now);",
-   "replace": "        const PlayerInput& input = given;\n        static_cast<void>(info);",
+   "find": "    players.ForEach([&](const K::EntityId id, const PlayerInput& given, K::Mut<PlayerCombat> cell) {\n        const PlayerInput& input = Playable(given, *info, now);",
+   "replace": "    players.ForEach([&](const K::EntityId id, const PlayerInput& given, K::Mut<PlayerCombat> cell) {\n        const PlayerInput& input = given;\n        static_cast<void>(info);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: before the start*",
    "expect": "pvp-start-no-shot"
@@ -2020,8 +2033,8 @@
     "game-flow-declaration 3.4 (the room's map)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "                                        .room = room.id,\n                                        .map = room.room->map,",
-   "replace": "                                        .room = room.id,",
+   "find": "                                        .arena = chosen.arena,\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
    "expect": "pvp-gw-map"
@@ -2033,8 +2046,8 @@
     "game-flow-declaration 3.4 (the room's map)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),\n                               .localUser = LocalUserOf(screen, options),",
-   "replace": ".arena = options.arena, .mode = ModeOf(screen, options),\n                               .localUser = LocalUserOf(screen, options),",
+   "find": ".arena = ArenaOf(screen, options), .teamRules = RoomTeamRulesOf(screen, options),",
+   "replace": ".arena = options.arena, .teamRules = RoomTeamRulesOf(screen, options),",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
    "expect": "pvp-gw-map-sim"
@@ -2059,8 +2072,8 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "request->next = ScreenChange{.screen = Screen::SoloGame, .map = room.mode.maps[room.map],",
-   "replace": "request->next = ScreenChange{.screen = Screen::SoloGame,",
+   "find": "ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, ",
+   "replace": "ScreenChange{.screen = Screen::SoloGame, ",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
    "expect": "pvp-solo-map"
@@ -2072,7 +2085,7 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            room.map = (room.map + 1) % room.mode.maps.size();\n",
+   "find": "            room.map = (room.map + 1) % room.expeditions.size();\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
@@ -2085,7 +2098,7 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".status = \"中止しました\", .map = origin->map};",
+   "find": ".status = \"中止しました\", .expedition = origin->expedition};",
    "replace": ".status = \"中止しました\"};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
@@ -2098,7 +2111,7 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "        bindings.Set(\"map\", \"マップ: \" + state.room->map);\n",
+   "find": "        bindings.Set(\"map\", \"マップ: \" + ExpeditionName(state.choices.expeditions, state.room->map));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
@@ -2437,7 +2450,7 @@
     "big-map declaration 15.3, 15.6"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".room = from.room, .map = mismatch.matchArena,",
+   "find": ".room = from.room, .arena = mismatch.matchArena,",
    "replace": ".room = from.room,",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another arena*",
@@ -2720,13 +2733,14 @@
    "id": "pvp-landing-unhurt",
    "what": "a landing never hurts",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(rules->movement.gravity, rules->damage, *stepped);",
+   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
    "replace": "        const std::uint32_t damage = 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a landing from above*",
    "expect": "pvp-fall-damage",
    "guards": [
-    "v8-product-pvp-playtest-fixes"
+    "v8-product-pvp-playtest-fixes",
+    "movement-split-declaration 6.4"
    ]
   },
   {
@@ -2746,7 +2760,7 @@
    "id": "pvp-fall-no-death",
    "what": "a fall that takes the last HP leaves the body alive",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (after.hp == 0) Die(after, WieldedBy(*rules, active, held, items, id), timings, rules->death, now, StepNanos(*time));",
+   "find": "        if (after.hp == 0) Die(after, WieldedBy(*rules, active, held, items, id), timings, rules->tables.death, now, StepNanos(*time));",
    "replace": "        static_cast<void>(now);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a landing from above*",
@@ -2811,8 +2825,8 @@
    "id": "pvp-hold-kept-stale",
    "what": "stale controls keep jumping while the key was held",
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        step.jump = step.jumpHeld = step.fire = step.reload = step.interact = false;",
-   "replace": "        step.jump = step.fire = step.reload = step.interact = false;",
+   "find": "        step.jumpHeld = step.fireHeld = false;",
+   "replace": "        step.fireHeld = false;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: J5*",
    "expect": "pvp-hold-stale",
@@ -3081,158 +3095,289 @@
    "expect": "not a whole number"
   },
   {
-   "id": "pvp-mode-mismatch-unseen",
-   "what": "a Client of another mode than the Match's is not told",
+   "id": "pvp-team-rules-mismatch-unseen",
+   "what": "a Client of another team rule than the Match's is not told",
    "guards": [
-    "mode-config-declaration 3.3"
+    "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (match.modeId != mode->id) {",
+   "find": "    if (match.teamRulesId != active->teamRulesId) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the Match says its mode*",
-   "expect": "mode 'core_pvp'"
+   "cases": "world: the Match says its team rule*",
+   "expect": "pvp-team-rules-mismatch\\] team rule 'survival'"
   },
   {
    "id": "pvp-rules-digest-unseen",
-   "what": "a Client of the same mode with other rules is not told",
+   "what": "a Client of the same team rule with other rules is not told",
    "guards": [
-    "mode-config-declaration 3.3"
+    "mode-config-declaration 3.3",
+    "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    } else if (match.rulesDigest != mode->rulesDigest) {",
+   "find": "    } else if (match.rulesDigest != active->rulesDigest) {",
    "replace": "    } else if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the Match says its mode*",
-   "expect": "rules digest"
+   "cases": "world: the Match says its team rule*",
+   "expect": "pvp-team-rules-mismatch\\] rules digest"
   },
   {
-   "id": "pvp-mode-info-not-sent",
-   "what": "the Match does not say its mode in MatchInfo",
+   "id": "pvp-team-rules-info-not-sent",
+   "what": "the Match does not say its team rule in MatchInfo",
    "guards": [
-    "mode-config-declaration 3.3"
+    "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            info.modeId = mode.id;",
-   "replace": "            (void)mode.id;",
+   "find": "            info.teamRulesId = options.content->rules.teamRules[played.teamRules].id;",
+   "replace": "            static_cast<void>(played.teamRules);",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the Match says its mode*",
-   "expect": "modeId"
+   "cases": "world: the Match says its team rule*",
+   "expect": "teamRulesId"
   },
   {
-   "id": "pvp-mode-unknown-rule-kind",
-   "what": "a mode naming a rule kind the game does not know reads (as damage rules)",
+   "id": "pvp-rules-unknown-kind",
+   "what": "a layer naming a rule kind the game does not know reads (the kind is passed over)",
    "guards": [
-    "mode-config-declaration 3.2"
+    "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "            if (kind != \"movement\" && kind != \"damage\" && kind != \"death\") return fail(",
-   "replace": "            if (false) return fail(",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "        if (known == std::end(kRuleKinds)) {\n            error = layer.path + \": the game knows no rule kind '\" + kind + \"'\";\n            return std::nullopt;\n        }",
+   "replace": "        if (known == std::end(kRuleKinds)) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a mode that names*",
-   "expect": "rules/movement_rules\\.json: unsupported version"
+   "cases": "world: rule layers that name*",
+   "expect": "refused: .*knows no rule kind"
   },
   {
-   "id": "pvp-mode-unknown-arena",
-   "what": "a mode naming an arena that is not installed reads",
+   "id": "pvp-rules-layer-conflict-unseen",
+   "what": "a kind named in two layers composes (the later layer's table wins)",
    "guards": [
-    "mode-config-declaration 3.2"
+    "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "                return fail(\"no installed arena has the id '\" + id + \"'\");",
-   "replace": "                (void)id;",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "            if (owner[kind] != nullptr) {",
+   "replace": "            if (false && owner[kind] != nullptr) {",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a mode that names*",
-   "expect": "refused: no installed arena"
+   "cases": "world: a rule kind is in one layer only*",
+   "expect": "pvp-rules-layers"
   },
   {
-   "id": "pvp-rules-digest-no-id",
-   "what": "the rules digest leaves the mode's id out: two modes of the same rules look alike",
+   "id": "pvp-rules-multi-end-left-out",
+   "what": "the multiplayer rules compose with plays/solo.json, not plays/multi.json",
    "guards": [
-    "mode-config-declaration 3.3"
+    "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "    HashValue(h, mode.id);",
-   "replace": "    (void)mode.id;",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    return {&rules.common, &rules.ends[static_cast<std::size_t>(end)], &rules.teamRules[teamRules].layer};",
+   "replace": "    return {&rules.common, &rules.ends[static_cast<std::size_t>(PlayEnd::Solo)], &rules.teamRules[teamRules].layer};",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a mode file reads*",
-   "expect": "rulesDigest"
+   "cases": "world: a rule kind is in one layer only*",
+   "expect": "pvp-rules-layers"
   },
   {
-   "id": "pvp-rules-digest-no-stance",
-   "what": "the rules digest leaves the movement rules out",
+   "id": "pvp-rules-solo-end-is-multi",
+   "what": "the single player's rules compose with plays/multi.json, not plays/solo.json",
    "guards": [
-    "mode-config-declaration 3.3"
+    "map-is-map-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    return {&rules.common, &rules.ends[static_cast<std::size_t>(end)], &rules.teamRules[teamRules].layer};",
+   "replace": "    return {&rules.common, &rules.ends[static_cast<std::size_t>(PlayEnd::Multi)], &rules.teamRules[teamRules].layer};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a rule kind is in one layer only*",
+   "expect": "pvp-rules-layers"
+  },
+  {
+   "id": "pvp-rules-two-solo-accepted",
+   "what": "two solo team rules load (the single player would have a choice)",
+   "guards": [
+    "map-is-map-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    if (solos.size() != 1) {",
+   "replace": "    if (solos.empty()) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: rule layers that name*",
+   "expect": "refused: 2 team rules are solo"
+  },
+  {
+   "id": "pvp-rules-solo-composition-unchecked",
+   "what": "the single player's composition is not checked when the rules load (only the multiplayer ones)",
+   "guards": [
+    "map-is-map declaration 2.3 (review of steps 2-3: every composition a World can play is checked once, when the rules load)"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    if (!Compose(LayersOf(rules, PlayEnd::Solo, rules.solo), PlayEnd::Solo, composed, error)) return std::nullopt;",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: rule layers that name*",
+   "expect": "refused: /plays/solo.json"
+  },
+  {
+   "id": "pvp-rules-solo-team-rules-first",
+   "what": "the single player's team rule is the first installed, not the solo one",
+   "guards": [
+    "map-is-map-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    rules.solo = solos.front();",
+   "replace": "    rules.solo = 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the single player's team rule is the solo one*",
+   "expect": "pvp-rules-solo-team-rules"
+  },
+  {
+   "id": "pvp-rules-movement-optional",
+   "what": "rules without movement rules load",
+   "guards": [
+    "map-is-map-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    Kind<&RuleTables::movement, &sim::ParseMovementRules>(\"movement\", kBothEnds),",
+   "replace": "    Kind<&RuleTables::movement, &sim::ParseMovementRules>(\"movement\", 0),",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: rule layers that name*",
+   "expect": "refused: no layer names movement rules"
+  },
+  {
+   "id": "pvp-rules-ground-items-optional",
+   "what": "rules without ground item rules load",
+   "guards": [
+    "map-is-map-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    Kind<&RuleTables::groundItems, &sim::ParseGroundItemRules>(\"ground_items\", kBothEnds),",
+   "replace": "    Kind<&RuleTables::groundItems, &sim::ParseGroundItemRules>(\"ground_items\", 0),",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: rule layers that name*",
+   "expect": "refused: no layer names ground_items rules"
+  },
+  {
+   "id": "pvp-rules-interaction-optional",
+   "what": "rules without interaction rules load",
+   "guards": [
+    "map-is-map-declaration 6.3",
+    "map-is-map-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    Kind<&RuleTables::interaction, &sim::ParseInteractionRules>(\"interaction\", kBothEnds),",
+   "replace": "    Kind<&RuleTables::interaction, &sim::ParseInteractionRules>(\"interaction\", 0),",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: rule layers that name*",
+   "expect": "refused: no layer names interaction rules"
+  },
+  {
+   "id": "pvp-character-digest-no-crouch",
+   "what": "the character digest leaves the crouch speed scale out",
+   "guards": [
+    "mode-config-declaration 3.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
    "find": "    HashValue(h, v.crouchSpeedScale);",
    "replace": "    (void)v.crouchSpeedScale;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the rules digest follows*",
-   "expect": "the movement rules"
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp-character-digest-movement\\] the crouch speed scale"
   },
   {
-   "id": "pvp-mode-not-followed",
-   "what": "a Client whose Match plays another installed mode is not built again on it",
+   "id": "pvp-team-rules-not-followed",
+   "what": "a Client whose Match plays another installed team rule is not built again on it",
    "guards": [
-    "mode-config-declaration 3.3"
+    "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "                                            .mode = mismatch.matchMode};",
-   "replace": "                                            .mode = {}};",
+   "find": "                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition};",
+   "replace": "                                            .teamRules = {}, .expedition = from.expedition};",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: a game whose Match plays another mode*",
-   "expect": "pvp-mode-again"
+   "cases": "client: a game whose Match plays another team rule*",
+   "expect": "pvp-team-rules-again"
   },
   {
-   "id": "pvp-room-mode-by-id",
-   "what": "a room's mode is shown by its id, not the installed mode's name",
+   "id": "pvp-lobby-team-rules-not-cycled",
+   "what": "the lobby's rules button does nothing",
    "guards": [
-    "mode-config-declaration M1",
-    "game-flow-declaration revision 8"
+    "map-is-map-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "            lobby.teamRules = (lobby.teamRules + 1) % lobby.choices.teamRules.size();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the lobby's rules button*",
+   "expect": "pvp-lobby-team-rules"
+  },
+  {
+   "id": "pvp-lobby-team-rules-not-sent",
+   "what": "a room is made with the first team rule, not the one the lobby shows",
+   "guards": [
+    "map-is-map-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "CreateRoomRequest(lobby.choices.teamRules[lobby.teamRules].id,",
+   "replace": "CreateRoomRequest(lobby.choices.teamRules.front().id,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the lobby's rules button*",
+   "expect": "pvp-lobby-team-rules"
+  },
+  {
+   "id": "pvp-room-team-rules-by-id",
+   "what": "a room's team rule is shown by its id, not the installed team rule's name",
+   "guards": [
+    "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/GatewayScreen.cpp",
-   "find": "        if (choice.id == mode) return choice.name;",
-   "replace": "        if (choice.id == mode) return choice.id;",
+   "find": "        if (choice.id == id) return choice.name;",
+   "replace": "        if (choice.id == id) return choice.id;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
-   "expect": "pvp-room-mode"
+   "expect": "pvp-room-team-rules"
   },
   {
-   "id": "pvp-room-mode-not-played",
-   "what": "a started room's game does not play the room's mode",
+   "id": "pvp-room-team-rules-not-played",
+   "what": "a started room's game does not play the room's team rule",
    "guards": [
-    "mode-config-declaration M1"
+    "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "                                        .mode = room.room->mode};",
-   "replace": "                                        .mode = {}};",
+   "find": "                                        .teamRules = room.room->teamRules,\n",
+   "replace": "                                        .teamRules = {},\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
-   "expect": "pvp-gw-mode"
+   "expect": "pvp-gw-team-rules"
   },
   {
-   "id": "pvp-solo-mode-not-first",
-   "what": "the single player's game does not play the first installed mode",
+   "id": "pvp-solo-team-rules-not-solo",
+   "what": "the single player's World plays the room's team rule, not the solo one",
    "guards": [
-    "mode-config-declaration M1",
-    "game-flow-declaration revision 8"
+    "map-is-map-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    played.teamRules = play == PlayEnd::Solo ? rules.solo : roomTeamRules;",
+   "replace": "    played.teamRules = roomTeamRules;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: single player: the rules are the solo team rule*",
+   "expect": "pvp-solo-team-rules|test case CRASHED"
+  },
+  {
+   "id": "pvp-solo-room-first-team-rules",
+   "what": "the single player's room shows the first team rule, not the solo one",
+   "guards": [
+    "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "                                        .mode = room.mode.id};",
-   "replace": "                                        .mode = {}};",
+   "find": "SoloRoomState state{choices.teamRules[choices.soloTeamRules],",
+   "replace": "SoloRoomState state{choices.teamRules.front(),",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: single player: the room is the multiplayer's*",
-   "expect": "pvp-solo-mode-played"
+   "cases": "client: single player: the rules are the solo team rule*",
+   "expect": "pvp-solo-team-rules"
   },
   {
-   "id": "pvp-gw-rooms-any-mode",
-   "what": "the room service takes a mode the Match does not have",
+   "id": "pvp-gw-rooms-any-team-rules",
+   "what": "the room service takes a team rule the Match does not have",
    "guards": [
-    "mode-config-declaration M1"
+    "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/services/rooms/rooms.go",
-   "find": "(len(s.config.Modes) > 0 && !slices.Contains(s.config.Modes, request.Mode))",
+   "find": "(len(s.config.TeamRules) > 0 && !slices.Contains(s.config.TeamRules, request.TeamRules))",
    "replace": "false",
    "command": [
     "go",
@@ -3244,17 +3389,17 @@
     "TestTheGatewayRefusesWithoutAValidSession",
     "./services/stack/"
    ],
-   "expect": "unknown_mode"
+   "expect": "unknown_team_rules"
   },
   {
-   "id": "pvp-gw-match-no-mode",
-   "what": "the matches service starts a Match without the room's mode",
+   "id": "pvp-gw-match-no-team-rules",
+   "what": "the matches service starts a Match without the room's team rule",
    "guards": [
-    "mode-config-declaration 3.5"
+    "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/services/matches/local.go",
-   "find": "\t\targuments = append(arguments, \"--mode\", spec.Mode)",
-   "replace": "\t\t_ = spec.Mode",
+   "find": "\t\targuments = append(arguments, \"--team-rules\", spec.TeamRules)",
+   "replace": "\t\t_ = spec.TeamRules",
    "command": [
     "go",
     "-C",
@@ -3295,108 +3440,32 @@
    "expect": "characterDigest: the hit shapes"
   },
   {
-   "id": "pvp-set-always-on",
-   "what": "a gameplay set runs whatever the mode",
+   "id": "pvp-team-rules-id-unbounded",
+   "what": "a team rule id longer than MatchInfo carries reads",
    "guards": [
-    "mode-config-declaration 2.4, 4"
+    "mode-config-declaration 3.2 (pure code review 2)",
+    "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/world/GameplaySets.cpp",
-   "find": "bool SetOn(const std::size_t& slot, K::Res<ActiveMode> mode) { return mode->on.Has(slot); }",
-   "replace": "bool SetOn(const std::size_t&, K::Res<ActiveMode>) { return true; }",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "        if (teamRules.id.empty() || teamRules.id.size() > sim::kMaxContentIdBytes) {",
+   "replace": "        if (teamRules.id.empty()) {",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a gameplay set the mode leaves off*",
-   "expect": "pvp-set-off"
-  },
-  {
-   "id": "pvp-set-never-on",
-   "what": "a gameplay set the mode turns on does not run",
-   "guards": [
-    "mode-config-declaration 2.4, 4"
-   ],
-   "file": "games/object_fps_pvp/src/world/GameplaySets.cpp",
-   "find": "bool SetOn(const std::size_t& slot, K::Res<ActiveMode> mode) { return mode->on.Has(slot); }",
-   "replace": "bool SetOn(const std::size_t&, K::Res<ActiveMode>) { return false; }",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a gameplay set the mode turns on*",
-   "expect": "pvp-set-on"
-  },
-  {
-   "id": "pvp-set-unknown-accepted",
-   "what": "a set the game does not have is taken",
-   "guards": [
-    "mode-config-declaration 2.4, 4"
-   ],
-   "file": "games/object_fps_pvp/src/world/GameplaySets.cpp",
-   "find": "            error = \"the game has no gameplay set '\" + name + \"'\";\n            return std::nullopt;",
-   "replace": "            continue;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a mode's gameplay sets read*",
-   "expect": "no gameplay set 'doors'"
-  },
-  {
-   "id": "pvp-set-settings-undigested",
-   "what": "the rules digest leaves a set's settings out",
-   "guards": [
-    "mode-config-declaration 3.3"
-   ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "    for (const auto& [slot, read] : mode.sets) sets.emplace_back(table[slot].name, read.digest);",
-   "replace": "    for (const auto& [slot, read] : mode.sets) sets.emplace_back(table[slot].name, 0);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a mode's gameplay sets read*",
-   "expect": "the set's settings are in the rules digest"
-  },
-  {
-   "id": "pvp-set-mode-settings-not-put",
-   "what": "the mode's settings of a set it turns on are not put into the World",
-   "guards": [
-    "mode-config-declaration 2.4, 4"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (read.put) read.put(world);",
-   "replace": "            (void)read;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a gameplay set the mode turns on*",
-   "expect": "ProbeState"
-  },
-  {
-   "id": "pvp-mode-plays-any",
-   "what": "a mode plays every arena whatever it lists",
-   "guards": [
-    "mode-config-declaration 3.2 (design review S2)"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "bool GameContent::Plays(const std::size_t mode, const std::size_t arena) const { return modes[mode].Plays(arenas[arena].id); }",
-   "replace": "bool GameContent::Plays(const std::size_t, const std::size_t) const { return true; }",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: which arenas a mode plays*",
-   "expect": "pvp-mode-plays"
-  },
-  {
-   "id": "pvp-mode-id-unbounded",
-   "what": "a mode id longer than MatchInfo carries reads",
-   "guards": [
-    "mode-config-declaration 3.2 (pure code review 2)"
-   ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "        if (mode.id.empty() || mode.id.size() > sim::kMaxContentIdBytes) throw",
-   "replace": "        if (mode.id.empty()) throw",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a mode that names*",
+   "cases": "world: rule layers that name*",
    "expect": "refused: id is 1 to 64"
   },
   {
-   "id": "pvp-mode-rules-rebuilt",
-   "what": "a Client whose mode has other rules builds the game again instead of leaving",
+   "id": "pvp-team-rules-rebuilt",
+   "what": "a Client whose team rule has other rules builds the game again instead of leaving",
    "guards": [
-    "mode-config-declaration 3.3 (design review S5)"
+    "mode-config-declaration 3.3 (design review S5)",
+    "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        const bool another = mismatch.kind == PW::MismatchKind::Mode || mismatch.kind == PW::MismatchKind::Arena;",
+   "find": "        const bool another = mismatch.kind == PW::MismatchKind::TeamRules || mismatch.kind == PW::MismatchKind::Arena;",
    "replace": "        const bool another = mismatch.kind != PW::MismatchKind::None;",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: a game whose Match plays another mode*",
-   "expect": "pvp-mode-rules-left"
+   "cases": "client: a game whose Match plays another team rule*",
+   "expect": "pvp-team-rules-left"
   },
   {
    "id": "pvp-character-mismatch-unseen",
@@ -3408,7 +3477,7 @@
    "find": "    } else if (match.characterDigest != own.characterDigest) {",
    "replace": "    } else if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the Match says its mode*",
+   "cases": "world: the Match says its team rule*",
    "expect": "pvp-character-mismatch"
   },
   {
@@ -3421,7 +3490,7 @@
    "find": "            info.characterDigest = options.content->characterDigest;",
    "replace": "            (void)options.content;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the Match says its mode*",
+   "cases": "world: the Match says its team rule*",
    "expect": "characterDigest"
   },
   {
@@ -4215,8 +4284,8 @@
     "interact-door-declaration 2.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    options.held = [](PlayerInput& v) { v.presses = 0; };",
-   "replace": "    options.held = [](PlayerInput& v) {\n        v.presses = 0;\n        v.holds = 0;\n    };",
+   "find": "    options.held = [](PlayerInput& v) { v.ClearPresses(); };",
+   "replace": "    options.held = [](PlayerInput& v) {\n        v.ClearPresses();\n        v.holds = 0;\n    };",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a held input*",
    "expect": "pvp-input-held\\] a held input keeps its holds"
@@ -4228,9 +4297,9 @@
     "interact-door-declaration 2.4",
     "C-IN3"
    ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    options.held = [](PlayerInput& v) { v.presses = 0; };",
-   "replace": "    options.held = [](PlayerInput& v) { (void)v; };",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Components.hpp",
+   "find": "        presses = 0;\n        select = 0;",
+   "replace": "        select = 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a held input*",
    "expect": "pvp-input-held\\] a held input has no press"
@@ -4250,13 +4319,13 @@
   },
   {
    "id": "pvp-interact-reach-ignored",
-   "what": "the interaction reaches ten times the mode's reach",
+   "what": "the interaction reaches ten times the rules' reach",
    "guards": [
     "interact-door-declaration 2.3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Interaction.cpp",
-   "find": "        auto found = FindInteraction(colliders, targets, reaches, *rules, *players.Get<PlayerBody>(actor), reach->reach);",
-   "replace": "        auto found = FindInteraction(colliders, targets, reaches, *rules, *players.Get<PlayerBody>(actor), reach->reach * 10.0F);",
+   "find": "    const float defaultReach = rules.tables.interaction.reach;",
+   "replace": "    const float defaultReach = rules.tables.interaction.reach * 10.0F;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: interaction*",
    "expect": "pvp-interact-reach"
@@ -4327,19 +4396,6 @@
    "expect": "pvp-interact-key"
   },
   {
-   "id": "pvp-set-needs-unchecked",
-   "what": "a mode turns on a kind without the interaction set",
-   "guards": [
-    "interact-door-declaration 2.5"
-   ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "                if (!mode.on.Has(static_cast<std::size_t>(found - sets.begin()))) {",
-   "replace": "                if (false) {",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: interaction*",
-   "expect": "pvp-door-needs-interaction"
-  },
-  {
    "id": "pvp-interact-key-not-read",
    "what": "the Client does not read E",
    "guards": [
@@ -4358,9 +4414,9 @@
    "guards": [
     "interact-door-declaration 8"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    state.pending.jump = state.pending.fire = state.pending.reload = state.pending.interact = false;\n",
-   "replace": "    state.pending.jump = state.pending.fire = state.pending.reload = false;\n",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/present/Controls.hpp",
+   "find": "        jump = fire = reload = interact = false;",
+   "replace": "        jump = fire = reload = false;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: E reaches*",
    "expect": "pvp-interact-key-sent"
@@ -4421,29 +4477,31 @@
   },
   {
    "id": "pvp-movement-speed-unread",
-   "what": "the movement rules' speed is not read (always the default)",
+   "what": "the character's movement speed is not read (always the default)",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
-   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
-   "find": "        rules.movementSpeed = data::PositiveOr(json, \"movement_speed\", rules.movementSpeed);",
-   "replace": "        (void)data::PositiveOr(json, \"movement_speed\", rules.movementSpeed);",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        ability.movementSpeed = data::PositiveOr(json, \"movement_speed\", ability.movementSpeed);",
+   "replace": "        (void)data::PositiveOr(json, \"movement_speed\", ability.movementSpeed);",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement rules: what a movement rules file says*",
-   "expect": "pvp-movement-speed-read"
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-read\\] movement_speed"
   },
   {
    "id": "pvp-movement-jump-unread",
-   "what": "the movement rules' jump height is not read (always the default)",
+   "what": "the character's jump speed is not read (always the default)",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
-   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
-   "find": "        rules.jumpHeight = data::PositiveOr(json, \"jump_height\", rules.jumpHeight);",
-   "replace": "        (void)data::PositiveOr(json, \"jump_height\", rules.jumpHeight);",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        ability.jumpSpeed = data::PositiveOr(json, \"jump_speed\", ability.jumpSpeed);",
+   "replace": "        (void)data::PositiveOr(json, \"jump_speed\", ability.jumpSpeed);",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement rules: what a movement rules file says*",
-   "expect": "pvp-movement-jump-read"
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-read\\] jump_speed"
   },
   {
    "id": "pvp-movement-gravity-unread",
@@ -4462,52 +4520,56 @@
    "id": "pvp-movement-scale-unbounded",
    "what": "a crouch speed scale above 1 is read",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
-   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
-   "find": "        if (rules.crouchSpeedScale > 1) throw",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        if (ability.crouchSpeedScale > 1) throw",
    "replace": "        if (false) throw",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement rules: what a movement rules file says*",
-   "expect": "1\\.5"
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "crouch_speed_scale is above 1"
   },
   {
    "id": "pvp-world-speed-default",
-   "what": "a World moves at the default speed, not its mode's",
+   "what": "a World moves at the default speed, not its character's",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    const float speed = sim::MoveSpeed(rules.movement, crouched);",
-   "replace": "    const float speed = sim::MoveSpeed(sim::MovementRules{}, crouched);",
+   "find": "    const float speed = sim::MoveSpeed(movement, crouched);",
+   "replace": "    const float speed = sim::MoveSpeed(sim::MovementOf(sim::MovementAbility{}, sim::MovementRules{}), crouched);",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a World plays its mode's*",
-   "expect": "pvp-world-movement"
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement"
   },
   {
    "id": "pvp-world-gravity-default",
-   "what": "a World falls under the default gravity, not its mode's",
+   "what": "a World falls under the default gravity, not its rules'",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "sim::Fall(start.y, body.verticalVelocity, rules.movement.gravity, seconds, arena.floor);",
+   "find": "sim::Fall(start.y, body.verticalVelocity, movement.gravity, seconds, arena.floor);",
    "replace": "sim::Fall(start.y, body.verticalVelocity, sim::MovementRules{}.gravity, seconds, arena.floor);",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a World plays its mode's*",
-   "expect": "pvp-world-movement"
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement"
   },
   {
    "id": "pvp-world-damage-ignored",
-   "what": "a World's landings hurt by the shipped fall damage, not its mode's",
+   "what": "a World's landings hurt by the shipped fall damage, not its rules'",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(rules->movement.gravity, rules->damage, *stepped);",
-   "replace": "        const std::uint32_t damage = sim::LandingDamage(rules->movement.gravity, sim::DamageRules{sim::FallDamage{4.0F, 15'000U}}, *stepped);",
+   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
+   "replace": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, sim::DamageRules{sim::FallDamage{4.0F, 15'000U}}, *stepped);",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a World plays its mode's*",
+   "cases": "world: a World plays its team rule's*",
    "expect": "pvp-world-damage"
   },
   {
@@ -4520,21 +4582,22 @@
    "find": "P::MoveAndSlide(walls, BodyShape(height, size.radius), BodyPose(start, height),",
    "replace": "P::MoveAndSlide(walls, BodyShape(height, sim::BodySize{}.radius), BodyPose(start, height),",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a World plays its mode's*",
+   "cases": "world: a World plays its team rule's*",
    "expect": "pvp-world-body"
   },
   {
-   "id": "pvp-damage-rules-ignored",
-   "what": "a mode's damage rules are not read: no landing hurts",
+   "id": "pvp-rules-read-not-kept",
+   "what": "a rule file is read but its table is not kept: the damage rules stay none",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "                if ((read = rules.has_value())) mode.damage = *rules;",
-   "replace": "                read = rules.has_value();",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    into.*Member = std::move(*table);",
+   "replace": "    (void)table;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a mode without damage rules*",
-   "expect": "pvp-mode-damage-read"
+   "cases": "world: rules without damage rules*",
+   "expect": "pvp-rules-damage-read"
   },
   {
    "id": "pvp-landing-default-gravity",
@@ -4589,17 +4652,18 @@
    "expect": "pvp-body-refused"
   },
   {
-   "id": "pvp-rules-digest-no-speed",
-   "what": "the rules digest leaves the movement speed out",
+   "id": "pvp-character-digest-no-speed",
+   "what": "the character digest leaves the movement speed out",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
    "find": "    HashValue(h, v.movementSpeed);",
    "replace": "    (void)v.movementSpeed;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the rules digest follows*",
-   "expect": "pvp-rules-digest-speed"
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp-character-digest-movement\\] the movement speed"
   },
   {
    "id": "pvp-rules-digest-no-gravity",
@@ -4620,9 +4684,9 @@
    "guards": [
     "arena-rules-split-declaration 6.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "    HashValue(h, damage);",
-   "replace": "    (void)damage;",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);",
+   "replace": "    for (const RuleKind& kind : kRuleKinds) if (kind.name != \"damage\") kind.hash(h, tables);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the rules digest follows*",
    "expect": "pvp-rules-digest-fall"
@@ -4694,12 +4758,13 @@
   },
   {
    "id": "pvp-character-version-unchecked",
-   "what": "a character file of version 1 loads",
+   "what": "a character file of version 1 or 3 loads",
    "guards": [
-    "arena-rules-split-declaration 6.3 (design review S1)"
+    "arena-rules-split-declaration 6.3 (design review S1)",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "\"version\") != 3) throw std::runtime_error(\"character.json: unsupported version\");",
+   "find": "\"version\") != 4) throw std::runtime_error(\"character.json: unsupported version\");",
    "replace": "\"version\") < 1) throw std::runtime_error(\"character.json: unsupported version\");",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character's body is read*",
@@ -4875,19 +4940,6 @@
    "expect": "rest scale"
   },
   {
-   "id": "pvp-scene-digest-off-counted",
-   "what": "the scene digest counts the objects of a set the mode leaves off",
-   "guards": [
-    "interact-door-declaration 5, 9.5"
-   ],
-   "file": "games/object_fps_pvp/src/world/Scene.cpp",
-   "find": "        if (on.Has(object.slot)) played.push_back(&object);",
-   "replace": "        played.push_back(&object);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: *scene*",
-   "expect": "pvp-scene-digest-off"
-  },
-  {
    "id": "pvp-scene-digest-value-ignored",
    "what": "the scene digest leaves out what an object's set read",
    "guards": [
@@ -4898,7 +4950,20 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the scene digest*",
-   "expect": "pvp-scene-digest\\] an object of a set that is on"
+   "expect": "pvp-scene-digest\\] a crate's value"
+  },
+  {
+   "id": "pvp-scene-digest-filtered",
+   "what": "the scene digest counts only some of the scene's objects (those of the first object's kind)",
+   "guards": [
+    "map-is-map-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Scene.cpp",
+   "find": "    for (const SceneObject& object : scene.objects) objects.push_back(&object);",
+   "replace": "    for (const SceneObject& object : scene.objects) {\n        if (object.kind == scene.objects.front().kind) objects.push_back(&object);\n    }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the scene digest*",
+   "expect": "pvp-scene-digest\\] a shelf's value"
   },
   {
    "id": "pvp-scene-digest-id-ignored",
@@ -4912,19 +4977,6 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the scene digest*",
    "expect": "an object's id"
-  },
-  {
-   "id": "pvp-scene-put-ignores-mode",
-   "what": "the objects of a set the mode leaves off are put too",
-   "guards": [
-    "interact-door-declaration 5, 9.5"
-   ],
-   "file": "games/object_fps_pvp/src/world/Scene.cpp",
-   "find": "        if (!on.Has(object.slot) || !object.data.put) continue;",
-   "replace": "        if (!object.data.put) continue;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: *scene*",
-   "expect": "pvp-scene-put-off"
   },
   {
    "id": "pvp-scene-id-reused",
@@ -4998,11 +5050,24 @@
     "interact-door-declaration 5, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        for (const K::EntityId placed : PutScene(options.content->scenes[options.arena], mode.on, world)) {",
+   "find": "        for (const K::EntityId placed : PutScene(options.content->scenes[options.arena], world)) {",
    "replace": "        for (const K::EntityId placed : std::vector<K::EntityId>{}) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a scene's objects are at every end*",
    "expect": "pvp-scene-put\\]"
+  },
+  {
+   "id": "pvp-scene-put-filtered",
+   "what": "only some of a scene's objects are put (those of the first object's kind)",
+   "guards": [
+    "map-is-map-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Scene.cpp",
+   "find": "        object.data.put(world, SceneEntity(object.id));\n        put.push_back(SceneEntity(object.id));",
+   "replace": "        if (object.kind != scene.objects.front().kind) continue;\n        object.data.put(world, SceneEntity(object.id));\n        put.push_back(SceneEntity(object.id));",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a scene's objects are at every end*",
+   "expect": "pvp-scene-put\\] the shelf at every end"
   },
   {
    "id": "pvp-door-pose-not-followed",
@@ -5089,24 +5154,11 @@
     "interact-door-declaration 3, 9.5"
    ],
    "file": "games/object_fps_pvp/src/world/Doors.cpp",
-   "find": "        if (setup.Options<N::NetWorldOptions>() != nullptr) N::NetEntry(setup).Replicate<DoorState>(\"DoorState\", DoorStateCodec());\n",
+   "find": "        if (Networked(setup)) N::NetEntry(setup).Replicate<DoorState>(\"DoorState\", DoorStateCodec());\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: doors*",
    "expect": "pvp-door-match-client"
-  },
-  {
-   "id": "pvp-door-needs-missing",
-   "what": "the doors set does not need the interaction set",
-   "guards": [
-    "interact-door-declaration 3, 9.5"
-   ],
-   "file": "games/object_fps_pvp/src/world/Doors.cpp",
-   "find": "    set.needs = {kInteractionSet};\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: doors*",
-   "expect": "pvp-door-needs-interaction"
   },
   {
    "id": "pvp-scene-not-placed",
@@ -5245,7 +5297,7 @@
     "interact-door-declaration 13.2"
    ],
    "file": "games/object_fps_pvp/src/client/InteractionView.cpp",
-   "find": "            found = *target;\n",
+   "find": "        found = *target;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a door*",
@@ -5743,19 +5795,6 @@
    "expect": "pvp\\-weapon\\-refused"
   },
   {
-   "id": "pvp-body-action-unchecked",
-   "what": "a body_action the game does not know reads",
-   "guards": [
-    "inventory-i1-declaration 7.2"
-   ],
-   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
-   "find": "if (action != \"shoot\") throw",
-   "replace": "if (false) throw",
-   "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP weapons: each thing*",
-   "expect": "pvp\\-weapon\\-refused"
-  },
-  {
    "id": "pvp-weapon-world-required",
    "what": "a weapon without a third-person definition does not read",
    "guards": [
@@ -5815,7 +5854,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
    "find": "            if (found == content.weapons.end()) return fail(\"its weapon '\" + *item->weaponPath + \"' is not in weapons/weapons.json\");\n            item->weapon = static_cast<std::uint32_t>(found - content.weapons.begin());",
-   "replace": "            item->weapon = 0;",
+   "replace": "            item->weapon = found == content.weapons.end() ? 0u : static_cast<std::uint32_t>(found - content.weapons.begin());",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: content whose item names*",
    "expect": "pvp\\-content\\-item\\-weapon"
@@ -5835,16 +5874,17 @@
   },
   {
    "id": "pvp-death-rules-optional",
-   "what": "a mode without death rules loads",
+   "what": "rules without death rules load",
    "guards": [
-    "inventory-i1-declaration 7.2"
+    "inventory-i1-declaration 7.2",
+    "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "        if (!death) return fail(\"rules names no death rules\");\n",
-   "replace": "",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    Kind<&RuleTables::death, &sim::ParseDeathRules>(\"death\", kBothEnds),",
+   "replace": "    Kind<&RuleTables::death, &sim::ParseDeathRules>(\"death\", 0),",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: a mode that names*",
-   "expect": "no\\ death\\ rules"
+   "cases": "world: rule layers that name*",
+   "expect": "refused: no layer names death rules"
   },
   {
    "id": "pvp-death-seconds-ignored",
@@ -6087,8 +6127,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (steering && input.Pressed(kPressFire) && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);",
-   "replace": "            static_cast<void>(steering);",
+   "find": "            if (steering && trigger && now >= timing.nextShotTick) Fire(timing, combat, wielded->rules, now, step);",
+   "replace": "            static_cast<void>(steering);\n            static_cast<void>(trigger);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a weapon without a magazine*",
    "expect": "pvp\\-no\\-magazine\\-fires"
@@ -6100,8 +6140,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;",
-   "replace": "    static_cast<void>(timing);",
+   "find": "    if (wielded) StopReload(timings, wielded->item);",
+   "replace": "    static_cast<void>(wielded);\n    static_cast<void>(timings);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a player who dies mid-reload*",
    "expect": "pvp\\-death\\-drops\\-reload"
@@ -6112,7 +6152,7 @@
    "guards": [
     "inventory-i1-declaration 7.2"
    ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
    "find": "    for (const sim::WeaponDefinition& weapon : weapons) HashValue(h, weapon.rules);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6125,7 +6165,7 @@
    "guards": [
     "inventory-i1-declaration 7.2"
    ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
    "find": "    for (const sim::ItemDefinition& item : items) HashValue(h, item);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6134,16 +6174,68 @@
   },
   {
    "id": "pvp-rules-digest-no-death",
-   "what": "the rules digest does not take the death rules",
+   "what": "the rules digest leaves the death rules out",
    "guards": [
     "inventory-i1-declaration 7.2"
    ],
-   "file": "games/object_fps_pvp/src/world/Modes.cpp",
-   "find": "    HashValue(h, death);\n    return Digest64(h);",
-   "replace": "    return Digest64(h);",
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);",
+   "replace": "    for (const RuleKind& kind : kRuleKinds) if (kind.name != \"death\") kind.hash(h, tables);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the rules digest follows*",
    "expect": "pvp\\-rules\\-digest\\-death"
+  },
+  {
+   "id": "pvp-rules-digest-no-interaction",
+   "what": "the rules digest leaves the interaction rules out",
+   "guards": [
+    "map-is-map-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);",
+   "replace": "    for (const RuleKind& kind : kRuleKinds) if (kind.name != \"interaction\") kind.hash(h, tables);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows*",
+   "expect": "pvp\\-rules\\-digest\\-interaction"
+  },
+  {
+   "id": "pvp-rules-digest-no-ground-items",
+   "what": "the rules digest leaves the ground item rules out",
+   "guards": [
+    "map-is-map-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "    for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);",
+   "replace": "    for (const RuleKind& kind : kRuleKinds) if (kind.name != \"ground_items\") kind.hash(h, tables);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the rules digest follows*",
+   "expect": "pvp\\-rules\\-digest\\-ground\\-items"
+  },
+  {
+   "id": "pvp-interaction-rules-not-given",
+   "what": "a composition leaves the interaction rules out (no reach)",
+   "guards": [
+    "map-is-map-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "            kRuleKinds[kind].take(into, layer->tables);",
+   "replace": "            if (kRuleKinds[kind].name != \"interaction\") kRuleKinds[kind].take(into, layer->tables);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: interaction: E at a target within reach*",
+   "expect": "pvp\\-interact\\-rules\\-put"
+  },
+  {
+   "id": "pvp-ground-item-rules-not-given",
+   "what": "a composition leaves the ground item rules out (no reach)",
+   "guards": [
+    "map-is-map-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Rules.cpp",
+   "find": "            kRuleKinds[kind].take(into, layer->tables);",
+   "replace": "            if (kRuleKinds[kind].name != \"ground_items\") kRuleKinds[kind].take(into, layer->tables);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: each point places*",
+   "expect": "pu-reach-ground"
   },
   {
    "id": "pvp-character-digest-no-health",
@@ -6205,8 +6297,8 @@
     "v8-arch-gyo2-i1-client-test-gaps"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "r.AddSystem<&RemoveEmptyStacks>(Fixed(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, networked));",
-   "replace": "r.AddSystem<&RemoveEmptyStacks>(Fixed(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, false));",
+   "find": "r.AddSystem<&RemoveEmptyStacks>(FixedSystem(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, networked));",
+   "replace": "r.AddSystem<&RemoveEmptyStacks>(FixedSystem(\"RemoveEmptyStacks\", update, {\"UseWeapons\"}, false));",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a Client keeps the stack*",
    "expect": "pvp\\-client\\-keeps\\-empty\\-stack"
@@ -6529,7 +6621,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "        if (!ground.Contains(target) || taken.contains(target)) continue;",
    "replace": "        if (!ground.Contains(target)) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6542,7 +6634,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "            commands.Remove<OnGround>(target);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6555,7 +6647,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "        if (merged != 0) stacks.GetMut<Stack>(target)->count -= merged;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6568,7 +6660,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "        const std::uint32_t added = std::min(rest, *definition.stack - *entry->count);",
    "replace": "        const std::uint32_t added = rest;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6581,7 +6673,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "            if (std::find(definition.slots.begin(), definition.slots.end(), rules.slots[i].kind) == definition.slots.end()) continue;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6594,7 +6686,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "        if (entry.item.definition == item.definition && entry.count && entry.slot != 0) same.push_back(&entry);",
    "replace": "        if (rules.items[entry.item.definition].ammoCaliber == definition.ammoCaliber && entry.count && entry.slot != 0) same.push_back(&entry);",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6608,11 +6700,24 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/Pickups.cpp",
-   "find": "            setup, kPickupsSet, \"SpawnPickups\", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = true});",
-   "replace": "            setup, kPickupsSet, \"SpawnPickups\", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::update, .authority = false});",
+   "find": "FixedSystem(\"SpawnPickups\", std::string(O::DefaultSchedules::update), {}, Networked(setup));",
+   "replace": "FixedSystem(\"SpawnPickups\", std::string(O::DefaultSchedules::update), {}, false);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a Match and two Clients: a pickup*",
    "expect": "pu-client-never-spawns"
+  },
+  {
+   "id": "pu-ground-reach-not-rules",
+   "what": "an item on the ground carries the target reach, not the ground item reach",
+   "guards": [
+    "map-is-map-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "InteractionReach{rules->tables.groundItems.reach}",
+   "replace": "InteractionReach{rules->tables.interaction.reach}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: each point places*",
+   "expect": "pu-reach-ground"
   },
   {
    "id": "pu-walls-include-ground",
@@ -6646,7 +6751,7 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
    "find": "holding && holding.Read().slot == 0) holding->slot = plan.slot;",
    "replace": "holding && holding.Read().slot == 0) holding->slot = 0;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6681,7 +6786,7 @@
   },
   {
    "id": "pu-reach-own-ignored",
-   "what": "a target's own reach is not used: the mode's for all",
+   "what": "a target's own reach is not used: the interaction rules' for all",
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
@@ -6694,7 +6799,7 @@
   },
   {
    "id": "pu-cast-default-only",
-   "what": "the view is cast only as far as the mode's reach",
+   "what": "the view is cast only as far as the interaction rules' reach",
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
@@ -6756,6 +6861,978 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
    "expect": "pu-prompt"
+  },
+  {
+   "id": "pvp-ws-hide-fires",
+   "what": "a player fires and reloads while it puts its weapon away",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Components.hpp",
+   "find": "return target == 0 && tick >= readyTick;",
+   "replace": "return tick >= readyTick;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change of weapons puts*",
+   "expect": "ws-hide-no-reload"
+  },
+  {
+   "id": "pvp-ws-draw-fires",
+   "what": "a player fires while it takes the new weapon out",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Components.hpp",
+   "find": "return target == 0 && tick >= readyTick;",
+   "replace": "return target == 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change of weapons puts*",
+   "expect": "ws-draw-no-fire"
+  },
+  {
+   "id": "pvp-ws-reload-kept",
+   "what": "a change of weapons does not stop the reload of the weapon in hand",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (inHand) StopReload(timings, inHand->item);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change of weapons stops*",
+   "expect": "ws-stops-reload"
+  },
+  {
+   "id": "pvp-ws-no-hide-time",
+   "what": "the weapon in hand is put away at once",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    return since + (hideSeconds ? sim::TicksFor(*hideSeconds, stepNanos) : 0);",
+   "replace": "    return since;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change of weapons puts*",
+   "expect": "ws-hide-keeps-slot"
+  },
+  {
+   "id": "pvp-ws-no-draw-time",
+   "what": "the new weapon is ready as soon as the old one is put away",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                    active.readyTick = now + sim::TicksFor(next->rules.drawSeconds, step);",
+   "replace": "                    active.readyTick = now;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a change of weapons puts*",
+   "expect": "ws-put-away"
+  },
+  {
+   "id": "pvp-ws-empty-slot-taken",
+   "what": "a select of a slot that holds no weapon changes to it",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "input.select != active.slot &&\n            WeaponInSlot(*rules, held, items, id, input.select)) {",
+   "replace": "input.select != active.slot) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a select of the slot in hand*",
+   "expect": "ws-one-weapon"
+  },
+  {
+   "id": "pvp-ws-select-two-slots",
+   "what": "only the first two slots can be changed to",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "input.select != 0 && input.select != active.slot &&\n",
+   "replace": "input.select != 0 && input.select <= 2 && input.select != active.slot &&\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: three weapons*",
+   "expect": "ws-any-count"
+  },
+  {
+   "id": "pvp-ws-busy-select",
+   "what": "a select while the weapon in hand is put away starts another change",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (active.target == 0 && input.present != 0",
+   "replace": "        if (input.present != 0",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a select while*",
+   "expect": "ws-busy"
+  },
+  {
+   "id": "pvp-ws-auto-press-only",
+   "what": "an automatic weapon fires only on a press",
+   "guards": [
+    "weapon-switch-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const bool trigger = input.Pressed(kPressFire) || (wielded->rules.automatic && input.Held(kHoldFire));",
+   "replace": "        const bool trigger = input.Pressed(kPressFire);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: an automatic weapon*",
+   "expect": "ws-auto-held"
+  },
+  {
+   "id": "pvp-ws-semi-held",
+   "what": "a weapon that is not automatic fires while Fire is held",
+   "guards": [
+    "weapon-switch-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const bool trigger = input.Pressed(kPressFire) || (wielded->rules.automatic && input.Held(kHoldFire));",
+   "replace": "        const bool trigger = input.Pressed(kPressFire) || input.Held(kHoldFire);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: an automatic weapon*",
+   "expect": "ws-semi-held"
+  },
+  {
+   "id": "pvp-ws-active-not-sent",
+   "what": "the other Clients are not sent the slot in hand",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                w.Value(v.slot);\n                w.Value(v.target);",
+   "replace": "                w.Value(std::uint32_t{1});\n                w.Value(v.target);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a Client predicts its own change*",
+   "expect": "ws-public-active"
+  },
+  {
+   "id": "pvp-ws-digest-switch",
+   "what": "the rules digest leaves out a weapon's hide and draw seconds and whether it is automatic",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.hideSeconds);\n    HashValue(h, v.drawSeconds);\n    HashValue(h, static_cast<std::uint8_t>(v.automatic ? 1 : 0));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: *rules digest*",
+   "expect": "pvp-rules-digest-switch"
+  },
+  {
+   "id": "pvp-ws-automatic-unread",
+   "what": "a weapon file's automatic is not read",
+   "guards": [
+    "weapon-switch-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "        weapon.rules.automatic = data::Boolean(data::Member(rules, \"automatic\"), \"automatic\");",
+   "replace": "        weapon.rules.automatic = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the shipped AK*",
+   "expect": "ws-content"
+  },
+  {
+   "id": "pvp-ws-capture-click-held",
+   "what": "the click that takes the pointer, held, holds the trigger",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "        input.fireHeld = fireArmed_;",
+   "replace": "        input.fireHeld = held_.fireHeld;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the trigger held*",
+   "expect": "ws-controls-held"
+  },
+  {
+   "id": "pvp-ws-select-kept",
+   "what": "a number key asks for its slot in every later step too",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/present/Controls.hpp",
+   "find": "        select = 0;\n    }\n    void AddPresses",
+   "replace": "    }\n    void AddPresses",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: a number key*",
+   "expect": "ws-controls-select"
+  },
+  {
+   "id": "pvp-ws-hide-not-stretched",
+   "what": "the Hide clip plays at its own speed, not over the change's span",
+   "guards": [
+    "weapon-switch-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) return over(viewmodel.hide, *input.hideStart, *input.hideEnd);",
+   "replace": "    if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) return {&viewmodel.hide, static_cast<float>(input.seconds - *input.hideStart)};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a change of weapons plays*",
+   "expect": "ws-clip-stretch"
+  },
+  {
+   "id": "pvp-ws-grip-unscaled",
+   "what": "a weapon's grip leaves out its scale",
+   "guards": [
+    "weapon-switch-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "Math::Vec3{grip.scale, grip.scale, grip.scale});",
+   "replace": "Math::Vec3{1.0F, 1.0F, 1.0F});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: each weapon*",
+   "expect": "ws-grip-composed"
+  },
+  {
+   "id": "pvp-ws-held-select-kept",
+   "what": "a held input keeps its change of weapons",
+   "guards": [
+    "weapon-switch-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Components.hpp",
+   "find": "        presses = 0;\n        select = 0;",
+   "replace": "        presses = 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a held input keeps the holds*",
+   "expect": "ws-input-held-select"
+  },
+  {
+   "id": "pvp-ws-training-ak-not-placed",
+   "what": "the training map's AK point places a Nailer instead",
+   "guards": [
+    "weapon-switch-declaration 0.6"
+   ],
+   "file": "assets/object_fps_pvp/scenes/pvp_arena.json",
+   "find": "\"content\": { \"item\": \"patchwood_ak\", \"rounds\": 30 }",
+   "replace": "\"content\": { \"item\": \"nailer_v2\", \"rounds\": 12 }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: the training map's AK*",
+   "expect": "ws-pickup-ak"
+  },
+  {
+   "id": "pvp-ws-draw-interrupt-ignored",
+   "what": "a select while the next weapon is taken out is not heard",
+   "guards": [
+    "weapon-switch-declaration 4.2 (v8-arch-gyo2-weapon-switch-draw-interrupt)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (active.target == 0 && input.present != 0",
+   "replace": "        if (active.Ready(now) && input.present != 0",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a select while*",
+   "expect": "ws-draw-interrupt"
+  },
+  {
+   "id": "pvp-ground-box-not-placed",
+   "what": "an item on the ground has no GlobalTransform at the Frame World (not drawn)",
+   "guards": [
+    "inventory-i2-declaration 4.10"
+   ],
+   "file": "games/object_fps_pvp/src/client/GroundView.cpp",
+   "find": "            world.Insert(item.id, T::GlobalTransform{T::ToMatrix(at)});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an item on the ground*",
+   "expect": "pu-drawn"
+  },
+  {
+   "id": "pvp-target-box-not-placed",
+   "what": "a target has no GlobalTransform at the Frame World (not drawn)",
+   "guards": [
+    "overhead-ui-followup-declaration 3.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/TargetView.cpp",
+   "find": "            world.Insert(target.id, T::GlobalTransform{T::ToMatrix(at)});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: overhead: a target's bar shows once*",
+   "expect": "pvp-target-drawn"
+  },
+  {
+   "id": "pvp-tp-judge-own-set",
+   "what": "the Match judges every shot on the character's own set, whatever the target holds",
+   "guards": [
+    "tp-holding-declaration 3.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));",
+   "replace": "ChangeOf(active, target, targetWeapon), HoldingOf(std::nullopt));",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the Match judges a shot on the pose of the set*",
+   "expect": "tp-judge-set"
+  },
+  {
+   "id": "pvp-tp-judge-no-change",
+   "what": "the Match judges a shot on a target changing weapons as if it held its weapon steady",
+   "guards": [
+    "tp-holding-declaration 3.5"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));",
+   "replace": "HeldChange{}, HoldingOf(WeaponIndexOf(targetWeapon)));",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the Match judges a shot on the lowered pose*",
+   "expect": "tp-judge-change"
+  },
+  {
+   "id": "pvp-tp-client-pose-no-change",
+   "what": "a Client poses the other players without their change of weapons",
+   "guards": [
+    "tp-holding-declaration 3.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "held != nullptr ? held->change : PW::HeldChange{},",
+   "replace": "PW::HeldChange{},",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the other player's body is posed as the Match poses it*",
+   "expect": "tp-client-lowered"
+  },
+  {
+   "id": "pvp-tp-client-pose-own-set",
+   "what": "a Client poses the other players with the character's own set, not their weapon's",
+   "guards": [
+    "tp-holding-declaration 3.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "PW::HoldingOf(held != nullptr ? std::optional<std::uint32_t>(held->weapon) : std::nullopt));",
+   "replace": "PW::HoldingOf(std::nullopt));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the other player's body is posed as the Match poses it*",
+   "expect": "tp-client-set"
+  },
+  {
+   "id": "pvp-tp-holding-off-by-one",
+   "what": "HoldingOf gives a weapon's index, not its set (index + 1)",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "return weapon ? *weapon + 1 : 0;",
+   "replace": "return weapon ? *weapon : 0;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the Match judges a shot on the pose of the set*",
+   "expect": "tp-judge-set"
+  },
+  {
+   "id": "pvp-tp-set-shot-seconds-ignored",
+   "what": "a shot plays for the presentation's span, not its set's",
+   "guards": [
+    "tp-holding-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "    return rules.setShotSeconds[holding];",
+   "replace": "    return rules.shotSeconds;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP animation: a shot plays for its set's span*",
+   "expect": "pvp-set-shot-seconds"
+  },
+  {
+   "id": "pvp-tp-lowered-swapped",
+   "what": "putting away raises and taking out lowers (the two weights swapped)",
+   "guards": [
+    "tp-holding-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "        pose.lowered = static_cast<float>((now - *input.hideStart) / (*input.hideEnd - *input.hideStart));\n    } else if (during(input.drawStart, input.drawEnd)) {\n        pose.lowered = static_cast<float>(1.0 - (now - *input.drawStart) / (*input.drawEnd - *input.drawStart));",
+   "replace": "        pose.lowered = static_cast<float>(1.0 - (now - *input.hideStart) / (*input.hideEnd - *input.hideStart));\n    } else if (during(input.drawStart, input.drawEnd)) {\n        pose.lowered = static_cast<float>((now - *input.drawStart) / (*input.drawEnd - *input.drawStart));",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP animation: a change of weapons*",
+   "expect": "pvp-lowered-hide"
+  },
+  {
+   "id": "pvp-tp-lowered-draw-first",
+   "what": "taking out outranks putting away when the two overlap",
+   "guards": [
+    "tp-holding-declaration 3.3"
+   ],
+   "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
+   "find": "    if (during(input.hideStart, input.hideEnd)) {",
+   "replace": "    if (during(input.hideStart, input.hideEnd) && !during(input.drawStart, input.drawEnd)) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP animation: a change of weapons*",
+   "expect": "pvp-lowered-hide-first"
+  },
+  {
+   "id": "pvp-tp-lowered-unweighted",
+   "what": "the lowered pose replaces the upper body whenever it has any weight",
+   "guards": [
+    "tp-holding-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        Model::Blend(upper, scratch, actions.lowered, upper);",
+   "replace": "        Model::Blend(upper, scratch, 1.0F, upper);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the set in hand poses*",
+   "expect": "tp-compose-lowered-half"
+  },
+  {
+   "id": "pvp-tp-lowered-legs",
+   "what": "the lowered pose bends the legs too",
+   "guards": [
+    "tp-holding-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        Model::Blend(upper, scratch, actions.lowered, upper);",
+   "replace": "        Model::Blend(upper, scratch, actions.lowered, upper);\n        Model::Blend(lower, scratch, actions.lowered, lower);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the set in hand poses*",
+   "expect": "tp-compose-lowered-legs"
+  },
+  {
+   "id": "pvp-tp-role-no-fallback",
+   "what": "a role a table does not give plays the pool's first clip, not the character's",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    if (clips->empty()) clips = &rig.sets.front().roles[At(role)];\n    if (clips->empty()) return nullptr;",
+   "replace": "    if (clips->empty()) return &rig.clips.front();",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a shot plays the set's shot clip*",
+   "expect": "tp-role-fallback"
+  },
+  {
+   "id": "pvp-tp-shot-first-clip",
+   "what": "a shot always plays its set's first shot clip",
+   "guards": [
+    "tp-holding-declaration 3.4"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "motion = clipIfAny(Clip::Shoot, actions.shotClip); break;",
+   "replace": "motion = clipIfAny(Clip::Shoot, 0); break;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a shot plays the set's shot clip*",
+   "expect": "tp-shot-clip"
+  },
+  {
+   "id": "pvp-tp-shot-seconds-unread",
+   "what": "a weapon's third_person shot_seconds is not read",
+   "guards": [
+    "tp-holding-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/WeaponRules.cpp",
+   "find": "if (data::HasMember(table, \"shot_seconds\")) read.shotSeconds",
+   "replace": "if (data::HasMember(table, \"shot_seconds_unread\")) read.shotSeconds",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP weapons: the shipped weapon table*",
+   "expect": "pvp-weapon-third-person-shot-seconds"
+  },
+  {
+   "id": "pvp-tp-walk-allowed",
+   "what": "a weapon's table may give the character's roles (walk, death, ...)",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "            if (std::find(kWeaponRoles.begin(), kWeaponRoles.end(), *found) == kWeaponRoles.end()) {",
+   "replace": "            if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's table gives only*",
+   "expect": "is the character's"
+  },
+  {
+   "id": "pvp-tp-shoot-not-required",
+   "what": "a weapon with no shoot clip in its table or the character's set loads",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    if (!plays(Clip::Shoot)) throw",
+   "replace": "    if (false) throw",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's table gives only*",
+   "expect": "no shoot clip"
+  },
+  {
+   "id": "pvp-tp-reload-not-required",
+   "what": "a weapon with a magazine and no reload clip loads",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "    if (weapon.rules.magazine && !plays(Clip::Reload)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's table gives only*",
+   "expect": "no reload clip"
+  },
+  {
+   "id": "pvp-tp-pool-key-clip-only",
+   "what": "the pool keys a clip by its name alone (another library's clip of that name is the first's)",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        const auto key = std::make_pair(ref.model, ref.clip);",
+   "replace": "        const auto key = std::make_pair(std::string{}, ref.clip);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a weapon's table gives only*",
+   "expect": "no.such.model"
+  },
+  {
+   "id": "pvp-tp-digest-no-sets",
+   "what": "the character digest leaves the sets out",
+   "guards": [
+    "tp-holding-declaration 3.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "        for (const std::vector<std::uint32_t>& role : set.roles) HashValue(h, role);",
+   "replace": "        static_cast<void>(set);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows*",
+   "expect": "tp-digest-sets"
+  },
+  {
+   "id": "pvp-tp-digest-no-set-shot-seconds",
+   "what": "the character digest leaves each set's shot span out",
+   "guards": [
+    "tp-holding-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.setShotSeconds);",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows*",
+   "expect": "tp-digest-shot-seconds"
+  },
+  {
+   "id": "pvp-tp-animset-role-optional",
+   "what": "the character's animation set may leave out any role",
+   "guards": [
+    "tp-holding-declaration 3.1"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "            if (role != Clip::Shoot && role != Clip::Reload && own.roles[i].empty()) {",
+   "replace": "            if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's animation set names*",
+   "expect": "tp-animset-missing"
+  },
+  {
+   "id": "pvp-exp-empty-legs",
+   "what": "an expedition without legs reads",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "        if (expedition.legs.empty()) throw std::runtime_error(\"legs is empty\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: expeditions: a list or a file*",
+   "expect": "legs is empty"
+  },
+  {
+   "id": "pvp-exp-after-last-any",
+   "what": "an after_last the game does not know reads as leave",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "    throw std::runtime_error(\"after_last is not \\\"first\\\" or \\\"leave\\\": \" + text);",
+   "replace": "    return AfterLast::Leave;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: expeditions: a list or a file*",
+   "expect": "after_last is not"
+  },
+  {
+   "id": "pvp-exp-arena-unchecked",
+   "what": "a leg's arena that is not installed is taken as the first",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "        if (arena == arenas.end()) {\n            error = \"leg \" + std::to_string(i) + \": no installed arena has the id '\" + leg.arena + \"'\";\n            return std::nullopt;\n        }",
+   "replace": "        if (arena == arenas.end()) {\n            expedition.legs.push_back(ExpeditionContent::Leg{0});\n            continue;\n        }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: expeditions: a leg names*",
+   "expect": "no installed arena"
+  },
+  {
+   "id": "pvp-exp-same-id",
+   "what": "two expeditions of one id load",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/Expeditions.cpp",
+   "find": "        if (std::any_of(expeditions.begin(), expeditions.end(), [&](const ExpeditionContent& e) { return e.id == expedition->id; })) {",
+   "replace": "        if (false) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: expeditions: content with two*",
+   "expect": "another installed expedition"
+  },
+  {
+   "id": "pvp-exp-solo-map-is-expedition",
+   "what": "the single player's game is given the expedition's id as its arena",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": ".arena = chosen.arena,",
+   "replace": ".arena = chosen.id,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: expeditions: the single player's*",
+   "expect": "pvp-exp-solo-leg"
+  },
+  {
+   "id": "pvp-exp-solo-back-by-arena",
+   "what": "back from a game, the single player's room looks for the arena, not the expedition",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "if (state.expeditions[i].id == change.expedition) state.map = i;",
+   "replace": "if (state.expeditions[i].arena == change.arena) state.map = i;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: expeditions: the single player's*",
+   "expect": "pvp-exp-solo-back"
+  },
+  {
+   "id": "pvp-exp-solo-name-not-shown",
+   "what": "the single player's room shows the expedition's id, not its name",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
+   "find": "return \"マップ: \" + state.expeditions[state.map].name;",
+   "replace": "return \"マップ: \" + state.expeditions[state.map].id;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: expeditions: the single player's*",
+   "expect": "pvp-exp-name"
+  },
+  {
+   "id": "pvp-exp-lobby-name-not-shown",
+   "what": "the lobby shows the new room's expedition by its id",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "bindings.Set(\"map\", \"マップ: \" + state.choices.expeditions[state.map].name);",
+   "replace": "bindings.Set(\"map\", \"マップ: \" + state.choices.expeditions[state.map].id);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: expeditions: a room's map*",
+   "expect": "pvp-exp-name"
+  },
+  {
+   "id": "pvp-exp-room-name-not-shown",
+   "what": "a room's map is shown by its id, not the expedition's name",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/GatewayScreen.cpp",
+   "find": "    return ChoiceOf(expeditions, expedition).name;",
+   "replace": "    return ChoiceOf(expeditions, expedition).id;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: expeditions: a room's map*",
+   "expect": "pvp-exp-name"
+  },
+  {
+   "id": "pvp-exp-lobby-made-by-arena",
+   "what": "a room is made with the first leg's arena, not the expedition",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/LobbyScreen.cpp",
+   "find": "lobby.choices.expeditions[lobby.map].id, RandomHex(16))",
+   "replace": "lobby.choices.expeditions[lobby.map].arena, RandomHex(16))",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: expeditions: a room's map*",
+   "expect": "pvp-exp-room-map-id"
+  },
+  {
+   "id": "pvp-exp-room-map-is-expedition",
+   "what": "a started room's game is given the expedition's id as its arena",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "                                        .arena = chosen.arena,",
+   "replace": "                                        .arena = chosen.id,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: expeditions: a room's map*",
+   "expect": "pvp-exp-room-leg"
+  },
+  {
+   "id": "pvp-exp-match-arena-first",
+   "what": "the Match plays the first installed arena, not the expedition's first leg",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/src/match_main.cpp",
+   "find": "    const std::size_t arena = shared->expeditions[expedition].legs.front().arena;",
+   "replace": "    const std::size_t arena = 0;",
+   "target": "gyo_object_fps_pvp-match",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^object_fps_pvp\\.match_process$",
+    "--output-on-failure"
+   ],
+   "expect": "the first leg of pvp_corners_v1"
+  },
+  {
+   "id": "pvp-exp-gw-maps-from-arenas",
+   "what": "the rooms offer the content's arenas, not its expeditions",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/services/cmd/services/main.go",
+   "find": "filepath.Join(content, \"expeditions\", \"expeditions.json\")",
+   "replace": "filepath.Join(content, \"maps\", \"arenas.json\")",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "-run",
+    "TestTheRoomsOfferTheContentsExpeditions",
+    "./services/cmd/services/"
+   ],
+   "expect": "pvp-exp-gw-maps"
+  },
+  {
+   "id": "pvp-exp-gw-match-arena-flag",
+   "what": "the matches service gives the room's map as an arena",
+   "guards": [
+    "safehouse-phase1-declaration 1.4"
+   ],
+   "file": "games/object_fps_pvp/services/matches/local.go",
+   "find": "\t\targuments = append(arguments, \"--expedition\", spec.Map)",
+   "replace": "\t\targuments = append(arguments, \"--arena\", spec.Map)",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "-run",
+    "TestLocalStartsAMatchProcessAndFreesItsPort",
+    "./services/matches/"
+   ],
+   "expect": "fake match: arguments"
+  },
+  {
+   "id": "pvp-final-movement-default-ability",
+   "what": "a player moves with the default ability, not its character's (FinalMovement leaves the character out)",
+   "file": "games/object_fps_pvp/src/world/FinalStats.cpp",
+   "find": "return sim::MovementOf(view.rules.movementAbility, view.rules.tables.movement);",
+   "replace": "return sim::MovementOf(sim::MovementAbility{}, view.rules.tables.movement);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement\\] one second",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-final-movement-default-gravity",
+   "what": "a player moves under the default gravity, not the world's (FinalMovement leaves the rules out)",
+   "file": "games/object_fps_pvp/src/world/FinalStats.cpp",
+   "find": "return sim::MovementOf(view.rules.movementAbility, view.rules.tables.movement);",
+   "replace": "return sim::MovementOf(view.rules.movementAbility, sim::MovementRules{});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement\\] the jump height is the world's",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-of-default-jump",
+   "what": "the composed movement does not take the character's jump speed",
+   "file": "games/object_fps_pvp/src/sim/Movement.cpp",
+   "find": "                    .jumpSpeed = ability.jumpSpeed,",
+   "replace": "                    .jumpSpeed = MovementAbility{}.jumpSpeed,",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement rules: the stance heights*",
+   "expect": "pvp-final-movement\\] the jump is the character's",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-jump-from-fixed-height",
+   "what": "the jump speed is computed from a fixed height under the gravity (the height is then not the world's to decide)",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        body.verticalVelocity = movement.jumpSpeed;",
+   "replace": "        body.verticalVelocity = std::sqrt(2 * movement.gravity * 0.6F);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement\\] the jump height is the world's",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-world-landing-default-gravity",
+   "what": "a World reads a landing's height under the default gravity, not the one the body fell with",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
+   "replace": "        const std::uint32_t damage = sim::LandingDamage(18.0F, rules->tables.damage, *stepped);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement\\] the landing under the world's gravity",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-crouch-speed-unscaled",
+   "what": "a crouched body walks at the full speed",
+   "file": "games/object_fps_pvp/src/sim/Movement.cpp",
+   "find": "    return crouched ? movement.movementSpeed * movement.crouchSpeedScale : movement.movementSpeed;",
+   "replace": "    return movement.movementSpeed;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement rules: the stance heights*",
+   "expect": "MoveSpeed\\(movement, true\\)",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-character-digest-no-movement",
+   "what": "the character digest leaves the whole movement ability out",
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, character.movementAbility);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows the body*,world: the character's movement is read*",
+   "expect": "pvp-character-digest-movement",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-character-digest-no-jump",
+   "what": "the character digest leaves the jump speed out",
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.jumpSpeed);",
+   "replace": "    (void)v.jumpSpeed;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp-character-digest-movement\\] the jump speed",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-character-digest-no-sprint",
+   "what": "the character digest leaves the sprint speed scale out (it acts on nothing yet, but is compared)",
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.sprintSpeedScale);",
+   "replace": "    (void)v.sprintSpeedScale;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp-character-digest-movement\\] the sprint speed scale",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-rules-take-anything",
+   "what": "the world's movement rules read a character's value (a speed or the jump) without a word",
+   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
+   "find": "        data::OnlyMembers(json, {\"version\", \"gravity\", \"hold_jump\"}, \"the movement rules\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement rules: what a movement rules file says*",
+   "expect": "pvp-movement-rules-v4",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-rules-version",
+   "what": "movement rules of version 3 (with the character's speeds and jump) are read",
+   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
+   "find": "\"version\") != 4) throw std::runtime_error(\"unsupported version\");",
+   "replace": "\"version\") < 3) throw std::runtime_error(\"unsupported version\");",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement rules: what a movement rules file says*",
+   "expect": "pvp-movement-rules-v4",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-ability-take-anything",
+   "what": "a character's movement reads a member it does not know (the world's gravity, the old jump height)",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        data::OnlyMembers(json, {\"movement_speed\", \"crouch_speed_scale\", \"jump_speed\", \"sprint_speed_scale\"}, \"movement\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-only",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-crouch-unread",
+   "what": "the character's crouch speed scale is not read (always the default)",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        ability.crouchSpeedScale = data::PositiveOr(json, \"crouch_speed_scale\", ability.crouchSpeedScale);",
+   "replace": "        (void)data::PositiveOr(json, \"crouch_speed_scale\", ability.crouchSpeedScale);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-read\\] crouch_speed_scale",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-sprint-unread",
+   "what": "the character's sprint speed scale is not read (always the default)",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        ability.sprintSpeedScale = data::PositiveOr(json, \"sprint_speed_scale\", ability.sprintSpeedScale);",
+   "replace": "        (void)data::PositiveOr(json, \"sprint_speed_scale\", ability.sprintSpeedScale);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-read\\] sprint_speed_scale",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-sprint-unbounded",
+   "what": "a sprint speed scale above 3 is read",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        if (ability.sprintSpeedScale > 3) throw",
+   "replace": "        if (false) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-sprint-range",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-character-movement-unset",
+   "what": "the rig keeps the default movement, not its file's",
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        rig.movementAbility = *movementAbility;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's movement is read*",
+   "expect": "pvp-character-movement-read",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-world-movement-uncopied",
+   "what": "a World plays the default movement ability, not its character's (GameRulesOf leaves it out)",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    rules.movementAbility = content.character->movementAbility;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's movement is read*",
+   "expect": "pvp-character-movement-read\\] the World's copy",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
   }
  ]
 }

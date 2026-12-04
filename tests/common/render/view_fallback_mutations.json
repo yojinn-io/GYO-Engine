@@ -1,0 +1,146 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the fixes to the C1 pure Code Review of 1835a51c7 (C declaration 2.15: S1 the view's fallbacks slot by slot, S3 cascades from distance 0 and the config's own checks, S5 the frame's account by target and layer, S6 the shadow array's shape; v8-arch-gyo2-render-c1; render RD-4, RD-21). One per independently wrong decision (tests/common/mutation/README.md). The gyo_sdl_gpu_tests ones need a GPU (label gpu, Lavapipe: run under the L1 environment, VK_DRIVER_FILES and xvfb-run), except rv-layer-not-keyed (cpu). Not added, with the reason: S2 and S7 (the shader tool gives the registers; one list of the view's textures): the tool is a host program outside the mutation runner; sdl_gpu.shader_tool.process_view_textures and process_view_unread, and sdl_gpu.shader_data's [gs-view-slot] (one shader per slot) check what it writes. S3's cascade left out alone (continue, not return): with distance 0 handled, a cascade of a valid camera always projects (w is the distance for a perspective camera, 1 for an orthographic one), so no test can tell the two apart. S1's fallbacks made apart: a fallback the device fails to make cannot be brought about in a test.",
+ "mutants": [
+  {
+   "id": "rv-fallback-point-not-kept",
+   "what": "RD-4: the point shadows' fallback not kept (left 'not made yet'): the slot reading it refused though the device made it",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 2.15 S1"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "        keep(fallbackPointShadows, pointShadows, pointShadowsRefused);\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: an occluder on a cascade's layer shadows the ground; lit beside it; the layer of the cascade the depth falls in",
+   "expect": "\\[gs\\-fallbacks\\]"
+  },
+  {
+   "id": "rv-corners-zero",
+   "what": "RD-21: a perspective camera's view at distance 0 taken as not projecting (the first cascade, and with it the light's shadow, lost)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.15 S3"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "    if (clip.w == 0.0F && z == 0.0F) return std::array<Math::Vec3, 4>{};\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: each cascade's box holds its slice of the camera's frustum; its texel a whole diameter's part",
+   "expect": "\\[sh\\-cascade\\-minimum\\-zero"
+  },
+  {
+   "id": "rv-dropped-not-counted",
+   "what": "RD-21: the cascades that could not be cut not counted (the program not told those distances have no shadow)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.15 S3"
+   ],
+   "file": "engine/modules/render/src/Shadows.cpp",
+   "find": "        out.cascadesDropped += static_cast<std::uint32_t>(asked - cascades.size());\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: a camera's shadowed lights take layers in turn; the view gets them; the array follows the need",
+   "expect": "\\[sh\\-plan\\-dropped\\]"
+  },
+  {
+   "id": "rv-config-bounds-unchecked",
+   "what": "RD-21: a config whose bounds do not grow from past the minimum distance made without a Programmer Error (the shader picks a cascade by growing bounds)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.15 S3"
+   ],
+   "file": "engine/modules/render/src/Lights.cpp",
+   "find": "        GYO_ASSERT(bound > before && \"a cascade bound not past the minimum distance and the bound before it\");\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: CascadeShadowConfigOf cuts Bevy's exponential bounds; its builder's errors are Programmer Errors",
+   "expect": "expected GYO_ASSERT to fail: static_cast<void>\\(R::CascadeShadowConfig\\(\\{10\\.0F"
+  },
+  {
+   "id": "rv-layer-not-keyed",
+   "what": "RD-21 (adapter glue): the frame's account keyed by the target alone: a layer not drawn yet this frame kept after another layer was drawn",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.15 S5"
+   ],
+   "file": "plugins/sdl_gpu/src/FrameDraws.hpp",
+   "find": "Layer{target, layer}) != drawn_.end()",
+   "replace": "Layer{target, 0U}) != drawn_.end()",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu frame draws:*",
+   "expect": "\\[gd\\-draws\\-layer\\-clears\\]"
+  },
+  {
+   "id": "rv-layer-of-pass",
+   "what": "RD-21 (adapter glue): an array pass begins layer 0 whatever its layer (a layer without a picture kept, not cleared)",
+   "guards": [
+    "render RD-21 (暫定)",
+    "render-c-shadow-environment-declaration 2.15 S5"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "        const bool undefined = BeginWrite(t, pass.layer);",
+   "replace": "        const bool undefined = BeginWrite(t);",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: a layer no frame drew on*",
+   "expect": "\\[gs\\-layer\\-kept\\-cleared\\]"
+  },
+  {
+   "id": "rv-array-plane-bound",
+   "what": "RD-4: a plane target bound as the view's shadow array (the shader's Texture2DArray reads a plane)",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 2.15 S6"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "                if (target != targets.end() ? !target->second.array : textures.contains(lighting.shadows->value)) {",
+   "replace": "                if (false) {",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why*",
+   "expect": "\\[gs\\-array\\-plane\\]"
+  },
+  {
+   "id": "rv-array-as-plane-texture",
+   "what": "RD-4: an array target bound as a material's plane texture",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 2.15 S6"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "                    sampled = tex && !tex->array && !SamplesOwnTarget(writes, texture);",
+   "replace": "                    sampled = tex && !SamplesOwnTarget(writes, texture);",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why*",
+   "expect": "\\[gs\\-array\\-as\\-texture\\]"
+  },
+  {
+   "id": "rv-array-missing-refused",
+   "what": "RD-4: a shadow array with no GPU texture here refuses the draw instead of binding the fallback",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 2.15 S6"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "                note = \"a view's shadow array has no GPU texture or no picture here: the fallback (no shadow) is bound\";\n",
+   "replace": "                note = \"a view's shadow array has no GPU texture or no picture here: the fallback (no shadow) is bound\";\n                return false;\n",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why*",
+   "expect": "\\[gs\\-array\\-fallback\\-(said|lit)\\]"
+  },
+  {
+   "id": "rv-array-missing-unsaid",
+   "what": "RD-4: the fallback bound for a missing shadow array without saying why",
+   "guards": [
+    "render RD-4",
+    "render-c-shadow-environment-declaration 2.15 S6"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "                note = \"a view's shadow array has no GPU texture or no picture here: the fallback (no shadow) is bound\";\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why*",
+   "expect": "\\[gs\\-array\\-fallback\\-said\\]"
+  }
+ ]
+}

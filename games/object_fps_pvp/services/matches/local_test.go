@@ -43,7 +43,7 @@ func TestMain(m *testing.M) {
 
 func fakeMatch() int {
 	arguments := strings.Join(os.Args[1:], " ")
-	want := "--port 7811 --match-id 77 --capacity 3 --admission-key-stdin --idle-seconds 60 --arena pvp_corners_v1 --mode core_pvp --expect-users 7,9"
+	want := "--port 7811 --match-id 77 --capacity 3 --admission-key-stdin --idle-seconds 60 --expedition pvp_corners_v1 --team-rules survival --expect-users 7,9"
 	if !strings.Contains(arguments, want) {
 		os.Stderr.WriteString("fake match: arguments " + arguments + "\n")
 		return 3
@@ -80,7 +80,7 @@ func TestLocalStartsAMatchProcessAndFreesItsPort(t *testing.T) {
 	said := &output{}
 	local := &Local{Command: os.Args[0], Arguments: []string{"-test.run=^$"}, Advertise: "127.0.0.1",
 		FirstPort: 7811, LastPort: 7811, Environment: []string{"GYO_FAKE_MATCH=1"}, Output: said}
-	spec := Spec{MatchID: 77, Key: []byte{1, 2, 3}, Capacity: 3, Mode: "core_pvp", Map: "pvp_corners_v1",
+	spec := Spec{MatchID: 77, Key: []byte{1, 2, 3}, Capacity: 3, TeamRules: "survival", Map: "pvp_corners_v1",
 		Players: []Player{{UserID: 7}, {UserID: 9}}}
 	running, err := local.Start(context.Background(), spec)
 	if err != nil {
@@ -129,7 +129,7 @@ func TestLocalHandsTheNamesOnTheStandardInput(t *testing.T) {
 	said := &output{}
 	local := &Local{Command: os.Args[0], Arguments: []string{"-test.run=^$"}, Advertise: "127.0.0.1",
 		FirstPort: 7811, LastPort: 7811, Environment: []string{"GYO_FAKE_MATCH=named"}, Output: said}
-	spec := Spec{MatchID: 77, Key: []byte{1, 2, 3}, Capacity: 3, Mode: "core_pvp", Map: "pvp_corners_v1",
+	spec := Spec{MatchID: 77, Key: []byte{1, 2, 3}, Capacity: 3, TeamRules: "survival", Map: "pvp_corners_v1",
 		Players: rosterPlayers}
 	running, err := local.Start(context.Background(), spec)
 	if err != nil {

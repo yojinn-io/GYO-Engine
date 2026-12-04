@@ -38,6 +38,7 @@
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/math/linear/Vec4.hpp"
+#include "engine/render/LightingLimits.h"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render/TonemappingMethods.h"
 
@@ -156,16 +157,23 @@ enum class CullMode : std::uint8_t {
     Back,
 };
 
-// One instance of a 3D draw: where it is and its colour (big-map declaration section 16; Bevy's MeshUniform,
-// bevy_pbr/src/render/mesh.rs:532, whose world_from_local and bindless material slot are these two). Its byte layout
-// is the 3D pass's instance input (ShaderAbi.hpp): world at 0 (Matrix4's 16 floats in order), colour at 64; 68 bytes.
+// Instance3D::flags' bits (LightingLimits.h, the one list both sides take): the mesh receives no shadow
+// (NotShadowReceiver, Lights.hpp).
+inline constexpr std::uint32_t kInstanceNotShadowReceiver = GYO_INSTANCE_NOT_SHADOW_RECEIVER;
+
+// One instance of a 3D draw: where it is, its colour and its flags (big-map declaration section 16; Bevy's MeshUniform,
+// bevy_pbr/src/render/mesh.rs:532, whose world_from_local, bindless material slot and flags are these three). Its byte
+// layout is the 3D pass's instance input (ShaderAbi.hpp): world at 0 (Matrix4's 16 floats in order), colour at 64,
+// flags at 68; 72 bytes. Instances of one draw may differ in all three (IN-1's key has none of them).
 struct Instance3D final {
     // Local to world.
     Math::Matrix4 world{};
     // Multiplies the texture's colours (bytes as stored, alpha straight, as the 2D pass).
     Color8 color{255, 255, 255, 255};
+    // kInstance* bits; 0: none.
+    std::uint32_t flags = 0;
 };
-static_assert(sizeof(Instance3D) == 68 && alignof(Instance3D) == 4);
+static_assert(sizeof(Instance3D) == 72 && alignof(Instance3D) == 4 && offsetof(Instance3D, flags) == 68);
 static_assert(std::is_trivially_copyable_v<Instance3D> && std::is_standard_layout_v<Instance3D>);
 
 // One draw of meshes (a 3D pass's or a depth-only pass's): instanceCount instances from instanceOffset of the pass's
@@ -236,11 +244,34 @@ struct MeshGeometry {
     std::vector<Instance3D> instances;
 };
 
+// One cascade of a directional light's shadow (Bevy's GpuDirectionalCascade, bevy_pbr/src/render/light.rs:203): world to
+// the cascade's clip space (an orthographic projection along the light, depth 0 nearest the light, 1 farthest), the
+// world size of one texel of its layer, and the view-space distance its part of the camera's frustum ends at.
+struct ViewCascade final {
+    Math::Matrix4 clipFromWorld{};
+    float texelSize = 0.0F;
+    float farBound = 0.0F;
+};
+
+// A directional light's shadow in one view (C declaration 2.3 point 6): its cascades (at most kMaxCascadesPerLight,
+// ShaderAbi.hpp), the layer of the view's shadow array the first one is drawn on (the next ones on the layers after
+// it), its biases (the depth bias in world units towards the light, the normal bias in texels of the cascade, already
+// times sqrt 2 as Bevy's, light.rs:867) and the part of a cascade blended with the next one.
+struct ViewDirectionalShadow final {
+    std::vector<ViewCascade> cascades;
+    std::uint32_t firstLayer = 0;
+    float depthBias = 0.0F;
+    float normalBias = 0.0F;
+    float overlapProportion = 0.0F;
+};
+
 // A directional light as a view's lighting holds it (Bevy's GpuDirectionalLight, bevy_pbr/src/render/light.rs:210):
-// the unit direction towards the light, and its colour (linear) times its illuminance (lux).
+// the unit direction towards the light, its colour (linear) times its illuminance (lux), and its shadow in this view
+// (nullopt: none).
 struct ViewDirectionalLight final {
     Math::Vec3 towardLight{};
     Math::Vec3 colour{};
+    std::optional<ViewDirectionalShadow> shadow;
 };
 
 // A point or spot light as a view's lighting holds it (Bevy's GpuClusteredLight): where it is, its colour (linear)
@@ -264,6 +295,12 @@ struct ViewPointLight final {
 // ones, then the point lights and the spot lights (points first). The values are the ones a shader takes as they are.
 // Its defaults are the backend's identity (no exposure scaling, no curve, no light); a camera's values are render's
 // ViewLightingOf (Lights.hpp), which Queue3d's pass starts with.
+//
+// The shadows (C declaration 2.3 point 6): the camera's view-space depth of a world position, dot(viewDepth, (p, 1))
+// (viewFromWorld's third row, as Bevy's view_z, which picks a cascade), how the shadows are filtered (the camera's
+// ShadowFilteringMethod's value, LightingLimits.h), and the view's shadow array (a Depth array target the passes before
+// this one drew its directional lights' cascades on this frame; nullopt: none, the backend's fallback of one layer
+// cleared to far).
 struct ViewLighting final {
     Math::Vec3 cameraPosition{};
     float exposure = 1.0F;
@@ -271,6 +308,9 @@ struct ViewLighting final {
     std::uint8_t tonemapping = GYO_TONEMAP_NONE;
     std::vector<ViewDirectionalLight> directional;
     std::vector<ViewPointLight> points;
+    Math::Vec4 viewDepth{0.0F, 0.0F, 1.0F, 0.0F};
+    std::uint8_t shadowFiltering = GYO_SHADOW_FILTER_GAUSSIAN;
+    std::optional<TextureId> shadows;
 };
 
 // A 3D pass on one target (one camera's 3D scene). Its depth starts cleared unless clearDepth is false (each camera
@@ -320,11 +360,18 @@ struct PassFullscreen final {
     BlendMode blend = BlendMode::Opaque;
 };
 
-// A depth-only pass (render-pipeline declaration section 14; Bevy's prepass and the point and spot lights' shadow
-// passes): meshes drawn into a depth target, no colour. A later pass tests against it (Pass3D::depth) or samples it.
+// A depth-only pass (render-pipeline declaration section 14; Bevy's prepass and the lights' shadow passes): meshes drawn
+// into a depth target, no colour. A later pass tests against it (Pass3D::depth) or samples it. Depths past near and far
+// are clamped to them, not clipped, in every mesh pass (the backend's pipelines: SDL_GPU's enable_depth_clip false,
+// and D3D12 clamps whatever it is told, SDL_gpu.h:1826-1829): so what stands between a light and a cascade's box still
+// casts its shadow, at the box's near face (Bevy asks for unclipped depth for its directional shadows alone,
+// bevy_pbr/src/render/mesh.rs:3118, light.rs:2377-2381).
 struct PassDepth final : MeshGeometry {
     // The depth target it writes: a render target of format Depth.
     TextureId target;
+    // The layer of target it writes (an Array target's; 0 for a plane). Drawing on any layer is drawing on the target
+    // (WritesOf, RP-3). A layer past the target's is a Programmer Error.
+    std::uint32_t layer = 0;
     // false: the depth the target has (a target no pass drew on since it was made starts cleared).
     bool clearDepth = true;
     std::vector<MeshDraw> draws;
@@ -355,7 +402,7 @@ struct PassWrites final {
 [[nodiscard]] const char* PassKindName(const RenderPass& pass) noexcept;
 
 // What a pass samples, in the order it names them: its draws' textures (a 3D draw's: every texture of its material;
-// the white texture left out) or a full-screen pass's inputs. What it draws on (WritesOf) is not sampled: a backend skips a draw that names it.
+// the white texture left out; then a 3D pass's view textures, its lighting's shadows) or a full-screen pass's inputs. What it draws on (WritesOf) is not sampled: a backend skips a draw that names it.
 [[nodiscard]] std::vector<TextureId> ReadsOf(const RenderPass& pass);
 
 // This frame's passes, drawn in their order (render_world's Resource; empty at the start of each frame).

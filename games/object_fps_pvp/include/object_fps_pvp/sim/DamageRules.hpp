@@ -15,8 +15,8 @@ struct FallDamage final {
     friend bool operator==(const FallDamage&, const FallDamage&) = default;
 };
 
-// The damage rules (rules/damage_rules.json, version 1; a mode's "damage" rules, optional): for now how a landing
-// hurts (fall_damage; absent: a landing never hurts). A mode without damage rules plays with none of it.
+// The damage rules (rules/damage_rules.json, version 1; rule kind "damage", optional: world/Rules.hpp): for now how
+// a landing hurts (fall_damage; absent: a landing never hurts). A match without damage rules plays with none of it.
 struct DamageRules final {
     std::optional<FallDamage> fall;
     friend bool operator==(const DamageRules&, const DamageRules&) = default;

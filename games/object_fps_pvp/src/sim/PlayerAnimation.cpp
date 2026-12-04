@@ -1,6 +1,9 @@
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 
+#include "RoleClipsJson.hpp"
 #include "data/JsonFields.hpp"
+
+#include "engine/base/Assert.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -50,20 +53,75 @@ std::optional<PresentationFile> ParsePresentation(const std::string_view text, s
         file.aimUpRadians = static_cast<float>(Positive(aim, "up_pitch_radians"));
         file.aimDownRadians = static_cast<float>(Positive(aim, "down_pitch_radians"));
         file.upperBodyRoot = data::String(data::Member(json, "upper_body_root"), "upper_body_root");
-        const auto weapon = data::AsObject(data::Member(json, "weapon"), "weapon");
-        file.weaponNode = data::String(data::Member(weapon, "node"), "weapon node");
-        const auto translation = data::Member(weapon, "translation").AsArray();
-        const auto rotation = data::Member(weapon, "rotation_xyzw").AsArray();
-        if (!translation || translation.value().Size() != 3) throw std::runtime_error("the weapon translation is three numbers");
-        if (!rotation || rotation.value().Size() != 4) throw std::runtime_error("the weapon rotation is four numbers");
+        const auto sockets = data::AsObject(data::Member(json, "sockets"), "sockets");
+        for (const auto member : sockets) {
+            const std::string name{member.key};
+            const auto named = [&name](const auto& socket) { return socket.first == name; };
+            if (std::any_of(file.sockets.begin(), file.sockets.end(), named)) throw std::runtime_error("the socket '" + name + "' is named twice");
+            file.sockets.emplace_back(name, data::String(member.value, "the socket '" + name + "'"));
+        }
+        return file;
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return std::nullopt;
+    }
+}
+
+std::optional<HeldWeaponFile> ParseHeldWeapon(const std::string_view text, std::string& error) {
+    error.clear();
+    try {
+        const auto document = data::ParseDocument(text);
+        const auto json = data::AsObject(document.Root(), "the third-person weapon");
+        if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
+        HeldWeaponFile file;
+        file.model = data::String(data::Member(json, "model_asset_id"), "model_asset_id");
+        const auto grip = data::AsObject(data::Member(json, "grip"), "grip");
+        file.grip.socket = data::String(data::Member(grip, "socket"), "grip socket");
+        const auto translation = data::Member(grip, "translation").AsArray();
+        const auto rotation = data::Member(grip, "rotation_xyzw").AsArray();
+        if (!translation || translation.value().Size() != 3) throw std::runtime_error("the grip translation is three numbers");
+        if (!rotation || rotation.value().Size() != 4) throw std::runtime_error("the grip rotation is four numbers");
         float t[3]{};
         std::size_t i = 0;
-        for (const auto v : translation.value()) t[i++] = Component(v, "the weapon translation");
-        file.weaponTranslation = {t[0], t[1], t[2]};
+        for (const auto v : translation.value()) t[i++] = Component(v, "the grip translation");
+        file.grip.translation = {t[0], t[1], t[2]};
         i = 0;
-        for (const auto v : rotation.value()) file.weaponRotation[i++] = Component(v, "the weapon rotation");
-        file.weaponScale = static_cast<float>(Positive(weapon, "scale"));
+        for (const auto v : rotation.value()) file.grip.rotation[i++] = Component(v, "the grip rotation");
+        file.grip.scale = static_cast<float>(Positive(grip, "scale"));
         return file;
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return std::nullopt;
+    }
+}
+
+std::vector<RoleClips> ReadRoleClips(const Json::ObjectView& clips) {
+    const auto readClip = [](const Json::Value& value, const std::string& role) {
+        const auto clip = data::AsObject(value, "role '" + role + "'");
+        return ClipRef{data::String(data::Member(clip, "model_asset_id"), role + " model_asset_id"),
+                       data::String(data::Member(clip, "clip"), role + " clip")};
+    };
+    std::vector<RoleClips> roles;
+    for (const auto member : clips) {
+        RoleClips read{std::string(member.key), {}};
+        if (const auto list = member.value.AsArray()) {
+            for (const auto item : list.value()) read.clips.push_back(readClip(item, read.role));
+            if (read.clips.empty()) throw std::runtime_error("role '" + read.role + "' is an empty array");
+        } else {
+            read.clips.push_back(readClip(member.value, read.role));
+        }
+        roles.push_back(std::move(read));
+    }
+    return roles;
+}
+
+std::optional<std::vector<RoleClips>> ParseAnimationSet(const std::string_view text, std::string& error) {
+    error.clear();
+    try {
+        const auto document = data::ParseDocument(text);
+        const auto json = data::AsObject(document.Root(), "the animation set");
+        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
+        return ReadRoleClips(data::AsObject(data::Member(json, "clips"), "clips"));
     } catch (const std::exception& exception) {
         error = exception.what();
         return std::nullopt;
@@ -136,6 +194,16 @@ void Advance(Locomotion& state, const AnimationInput& input, const AnimationRule
     state.feet = input.feet;
 }
 
+namespace {
+
+// The shot's span of the set a player holds (holding is a set's index: AnimationRules::setShotSeconds).
+double SetShotSeconds(const AnimationRules& rules, const std::uint32_t holding) {
+    GYO_ASSERT(holding < rules.setShotSeconds.size());
+    return rules.setShotSeconds[holding];
+}
+
+} // namespace
+
 ActionPose ResolveActions(const Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept {
     ActionPose pose;
     const double now = input.seconds;
@@ -163,6 +231,18 @@ ActionPose ResolveActions(const Locomotion& state, const AnimationInput& input, 
     case JumpPhase::Grounded:
         break;
     }
+    pose.holding = input.holding;
+    pose.shotClip = input.shotClip;
+    // A change of weapons: the one in hand goes down to the lowered pose while it is put away, the next comes up from
+    // it while it is taken out; putting away outranks taking out (a change while the next is taken out starts again).
+    const auto during = [now](const std::optional<double>& start, const std::optional<double>& end) {
+        return start && end && now >= *start && now < *end;
+    };
+    if (during(input.hideStart, input.hideEnd)) {
+        pose.lowered = static_cast<float>((now - *input.hideStart) / (*input.hideEnd - *input.hideStart));
+    } else if (during(input.drawStart, input.drawEnd)) {
+        pose.lowered = static_cast<float>(1.0 - (now - *input.drawStart) / (*input.drawEnd - *input.drawStart));
+    }
     // Only actions of this life; a hit outranks a reload, a reload a shot.
     const auto within = [&](const std::optional<double>& start, const double span) {
         return start && *start >= input.lifeSeconds && now >= *start && now < *start + span;
@@ -174,9 +254,9 @@ ActionPose ResolveActions(const Locomotion& state, const AnimationInput& input, 
                within(input.reloadStart, *input.reloadEnd - *input.reloadStart)) {
         pose.upper = UpperClip::Reload;
         pose.upperProgress = (now - *input.reloadStart) / (*input.reloadEnd - *input.reloadStart);
-    } else if (within(input.shotSeconds, rules.shotSeconds)) {
+    } else if (const double shot = SetShotSeconds(rules, input.holding); within(input.shotSeconds, shot)) {
         pose.upper = UpperClip::Shoot;
-        pose.upperProgress = (now - *input.shotSeconds) / rules.shotSeconds;
+        pose.upperProgress = (now - *input.shotSeconds) / shot;
     }
     return pose;
 }
