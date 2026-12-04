@@ -7,6 +7,8 @@
 
 修訂 1（2026-12-04）：照安全屋 T 的 Q-T1～Q-T3（都選 A，主會話轉告）改第 8.2 節和 T 的交界：T 也碰 `ContentHash.cpp`、`InventoryTests.cpp` 與存檔的讀寫時機（`entry{carried}`、第一次上繳時讀）；本批不改讀寫時機，碰到同一處以 T 為準。本份沒有引用 `result`。
 
+修訂 2（2026-12-04）：併入寫死必填審查的 G9（主會話通知，使用者原話「如果對應的功能還有活動的任務卡的話，只是通知就好」；報告 `build/evidence/gyo2-required-assets-review/report-2026-12-04.zh-Hant.md`）：本批本來就改 `item.json` 的讀檔，所以順手把 `ground.color` 改成選填（第 4.1 節、第 7 節、第 9.2 節第 11 條）。`ground.size` 是撿起用的碰撞箱，屬規則，維持必填。
+
 ---
 
 ## 0. 結論先講
@@ -101,6 +103,7 @@
 - 第 2 版的檔照第 2 版讀：`item.json` 照現有的寫法每次改形狀就升版，讀檔收 2 與 3（第 2 版沒有 `container`）。出貨的檔全部改成第 3 版。
 - 物品載入時「`slots` 的種類都要有地方放」的檢查（`PvpWorld.cpp:1680-1685`）改成：種類是角色裝備欄的，**或**是任一個物品的 `container` 裡有的。兩者都沒有＝這件物品放不進任何格，照舊載入失敗。
 - `HashValue(ItemDefinition)` 收 `container`（`rulesDigest` 跟著變，預期）。
+- **`ground.color` 改選填**（寫死必填審查 G9）：顏色只是地上那件的畫法，缺了用預設色（中灰 `[0.5, 0.5, 0.5]`，寫在 `sim::GroundLook` 的預設值，第 2、3 版都適用）。寫了就照舊檢查每個值在 0～1。顏色本來就不進 `rulesDigest`（`ContentHash.cpp:78-79` 只收 `size`）。`ground.size` 是撿起用的碰撞箱（`GroundItems.cpp:29`），屬規則，維持必填。
 
 ### 4.2 角色的穿戴格（S5′）
 
@@ -220,7 +223,7 @@ I4 統合第 3.2 節把「`Depart` 遞迴走容器」放在 I4-death。但本批
 
 | 檔 | 測什麼 |
 |---|---|
-| `tests/object_fps_pvp/InventoryRulesTests.cpp` | `container` 的讀檔：合法；每種錯誤一案（不是陣列、空、格的形狀、名字或種類長度、名字重複、和 `stack` 同時有）；第 2 版的檔照讀；`slots` 的種類只在容器裡有時載入成功、哪裡都沒有時失敗；`container` 進 `rulesDigest` |
+| `tests/object_fps_pvp/InventoryRulesTests.cpp` | `container` 的讀檔：合法；每種錯誤一案（不是陣列、空、格的形狀、名字或種類長度、名字重複、和 `stack` 同時有）；第 2 版的檔照讀；沒有 `ground.color` 時用預設色、有寫但超出 0～1 照舊失敗；`slots` 的種類只在容器裡有時載入成功、哪裡都沒有時失敗；`container` 進 `rulesDigest` |
 | `tests/object_fps_pvp/world/InventoryTests.cpp` | `PlanCarried` 照樹：兩層、三層；每種拒收在容器那一層；被拒的容器連內容一起被拒、只記一件、前序編號對；`ActiveItem` 不看容器裡的武器；`MakeCarried` 的 holder 對、父先生成；`CarriedOf` 遞迴、每層照格序；進場→`CarriedOf` 整棵樹相同；`Depart` 後沒有失去 `ItemIn` 又沒有 `OnGround` 的件（守恆） |
 | `tests/object_fps_pvp/client/SaveTests.cpp` | v2 讀寫來回（含倉庫的 `contents`）；v1 的檔照讀成沒有 `contents`；v1 帶 `contents`、版本 3、版本 0 都是 `BadSave`；層數超過上限是 `BadSave`；被拒件照前序編號整件移進倉庫（父被拒、子被拒兩案） |
 | `tests/object_fps_pvp/world/HandInTests.cpp` | wire 來回（兩層的樹）；層數超過、件數超過時 `decode` 回 false；上繳一棵樹→收據的 `index` 是前序編號→結算的 `CarriedOut` 含容器內容；單機進場→結算寫回整棵樹 |
@@ -231,12 +234,13 @@ I2 起的守恆測試加一段：帶容器進場、重生、離場、結算之�
 
 ### 7.3 突變（D184：只跑相關的）
 
-新突變（ids `pvp-i4d-`，加在 `games/object_fps_pvp/docs/mutations.json`）約 10 個，每個寫明殺它的測試與預期訊息：
+新突變（ids `pvp-i4d-`，加在 `games/object_fps_pvp/docs/mutations.json`）約 11 個，每個寫明殺它的測試與預期訊息：
 
 | id | 改什麼 | 該被誰抓 |
 |---|---|---|
 | `pvp-i4d-container-empty-ok` | 讀檔收空的 `container` | `InventoryRulesTests` |
 | `pvp-i4d-container-with-stack` | 讀檔收 `container` 和 `stack` 同時有 | 同上 |
+| `pvp-i4d-ground-color-default` | 沒寫 `ground.color` 時預設色換成別的值 | 同上 |
 | `pvp-i4d-plan-slot-from-character` | 容器裡的件格名查角色的格清單 | `InventoryTests` |
 | `pvp-i4d-plan-keep-children` | 被拒的容器的子件照樣生成 | 同上 |
 | `pvp-i4d-plan-active-nested` | `FirstWeaponSlot` 收容器裡的武器 | 同上 |
@@ -293,6 +297,7 @@ I2 起的守恆測試加一段：帶容器進場、重生、離場、結算之�
 8. **存檔改用 `save_version` Module 的 `Policy{2, 1}`**：Module 已經有（`engine/modules/save_version`），存檔批自己比對整數是因為那時只有一個版本。遊戲現在沒連這個 Module，本批在 `games/object_fps_pvp` 的 CMake 加連結（遊戲依賴 Engine，方向不變）。
 9. **`CarriedReceived` 的 codec 不升版**：編碼不變；意思的改變靠同組的 `HandInCarried` 升版擋住混用。
 10. **訓練圖不放背包的擺放點**：撿起容器是 I4-move 的漏斗。
+11. **`ground.color` 的預設色是中灰**（修訂 2，G9）：只是讓沒寫顏色的物品看得見；不加警告（讀檔函式只回「成功或錯誤」，沒有警告的出口；缺顏色不是錯誤）。
 
 ### 9.3 要轉給其他卡的（主會話轉）
 
