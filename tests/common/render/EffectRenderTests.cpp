@@ -564,6 +564,51 @@ TEST_CASE("effect_render: a trail records its entity's way: a point each minVert
     const std::vector<R::TrailPoint>& held = Trails(*p).byEntity.at(2);
     REQUIRE(held.size() == before.size());
     CHECK_MESSAGE((Same(held[0].position, before[0].position) && held[0].age == before[0].age), "[er-trail-paused] a paused source's trail holds");
+    // Its band still reaches the entity (moved while paused).
+    const std::vector<R::Draw3D> pausedDraws = TrailDraws(0, t.color);
+    REQUIRE(pausedDraws.size() == 1);
+    CHECK_MESSAGE(HasVertexAt(VerticesOf(seen.back()[0], pausedDraws[0]), {3.0F, 0.0F, 0.0F}), "[er-trail-head] paused, the band reaches the entity");
+}
+
+TEST_CASE("effect_render: a trail turned off for a frame across a teleport draws no line from the old place to the new") {
+    auto p = Make();
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 1, 0, {0.0F, 0.0F, -10.0F});
+    R::Trail t = QuarterTrail();
+    game.Insert(2, t);
+    Place(game, 2, {});
+    Frames(*p);
+    Place(game, 2, {0.5F, 0.0F, 0.0F});
+    Frames(*p);
+    // Off for one frame, moved 4 m on, on again; then on half a metre more.
+    t.emitting = false;
+    game.Insert(2, t);
+    Place(game, 2, {4.5F, 0.0F, 0.0F});
+    Frames(*p);
+    t.emitting = true;
+    game.Insert(2, t);
+    Frames(*p);
+    Place(game, 2, {5.0F, 0.0F, 0.0F});
+    Frames(*p);
+    const std::vector<R::Draw3D> draws = TrailDraws(0, t.color);
+    REQUIRE(draws.size() == 1);
+    const R::Pass3D& pass = seen.back()[0];
+    const std::vector<R::Vertex3D> vertices = VerticesOf(pass, draws[0]);
+    // A triangle with a vertex at the old place (x 0.5 or less) and one at the new (x 4.5 or more) would cross the gap.
+    bool crosses = false;
+    for (std::uint32_t i = 0; i + 2 < draws[0].indexCount; i += 3) {
+        bool old = false;
+        bool fresh = false;
+        for (std::uint32_t j = 0; j < 3; ++j) {
+            const float x = vertices[pass.indices[draws[0].indexOffset + i + j]].position.x;
+            old = old || x <= 0.5F;
+            fresh = fresh || x >= 4.5F;
+        }
+        crosses = crosses || (old && fresh);
+    }
+    CHECK_MESSAGE(!crosses, "[er-trail-restart] no triangle joins the old line to the new one");
+    CHECK(HasVertexAt(vertices, {5.0F, 0.0F, 0.0F}));
+    CHECK(HasVertexAt(vertices, {0.5F, 0.0F, 0.0F}));
 }
 
 TEST_CASE("effect_render: a trail not emitting records nothing and does not reach its entity; its points run out; a gone trail's are dropped") {

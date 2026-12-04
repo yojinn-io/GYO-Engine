@@ -4,6 +4,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -36,7 +37,7 @@ const EffectRenderOptions& OptionsOf(const EffectRenderOptions* given) {
     return given != nullptr ? *given : defaults;
 }
 
-// Where QueueEffects tells the program how many particles live (the Product's EffectRenderStatus; null: none).
+// Where effect_render tells the program what its effects are doing (the Product's EffectRenderStatus; null: none).
 struct EffectRenderStatusLink final {
     EffectRenderStatus* status = nullptr;
 };
@@ -246,6 +247,20 @@ SystemResult QueueEffects(Kernel::Res<Render::ExtractedCameras> cameras, Kernel:
     return {};
 }
 
+// A System of name in schedule / stage, before the System named before if there is one.
+template <auto System>
+void AddSystemAt(Kernel::Registrar& r, const std::string_view name, const std::string_view schedule, const std::string_view stage,
+                 const std::optional<std::string_view> before) {
+    Kernel::SystemOptions options;
+    options.name = std::string(name);
+    Kernel::Mount mount;
+    mount.schedule = std::string(schedule);
+    mount.stage = std::string(stage);
+    if (before) mount.before.push_back(std::string(*before));
+    options.mounts.push_back(std::move(mount));
+    r.AddSystem<System>(std::move(options));
+}
+
 template <class T>
 void PutIfAbsent(Kernel::World& world) {
     if (world.Resource<T>() == nullptr) world.SetResource(T{});
@@ -264,40 +279,10 @@ void EffectRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<EffectRenderStatusLink>({.name = "EffectRenderStatusLink"});
     EffectRenderStatus* status = setup.ProductBuffer().Find<EffectRenderStatus>();
 
-    Kernel::SystemOptions extract;
-    extract.name = "ExtractEffects";
-    Kernel::Mount extractMount;
-    extractMount.schedule = std::string(RenderWorld::kExtractSchedule);
-    extractMount.stage = std::string(RenderWorld::kExtractSchedule);
-    extract.mounts.push_back(std::move(extractMount));
-    r.AddSystem<&ExtractEffects>(std::move(extract));
-
-    Kernel::SystemOptions simulate;
-    simulate.name = std::string(kSimulateParticles);
-    Kernel::Mount simulateMount;
-    simulateMount.schedule = options.schedule;
-    simulateMount.stage = options.stage;
-    simulateMount.before.push_back(std::string(kQueueEffects));
-    simulate.mounts.push_back(std::move(simulateMount));
-    r.AddSystem<&SimulateParticles>(std::move(simulate));
-
-    Kernel::SystemOptions trails;
-    trails.name = std::string(kSimulateTrails);
-    Kernel::Mount trailsMount;
-    trailsMount.schedule = options.schedule;
-    trailsMount.stage = options.stage;
-    trailsMount.before.push_back(std::string(kQueueEffects));
-    trails.mounts.push_back(std::move(trailsMount));
-    r.AddSystem<&SimulateTrails>(std::move(trails));
-
-    Kernel::SystemOptions queue;
-    queue.name = std::string(kQueueEffects);
-    Kernel::Mount queueMount;
-    queueMount.schedule = options.schedule;
-    queueMount.stage = options.stage;
-    queueMount.before.push_back(std::string(MeshRender::kQueue3dPasses));
-    queue.mounts.push_back(std::move(queueMount));
-    r.AddSystem<&QueueEffects>(std::move(queue));
+    AddSystemAt<&ExtractEffects>(r, "ExtractEffects", RenderWorld::kExtractSchedule, RenderWorld::kExtractSchedule, std::nullopt);
+    AddSystemAt<&SimulateParticles>(r, kSimulateParticles, options.schedule, options.stage, kQueueEffects);
+    AddSystemAt<&SimulateTrails>(r, kSimulateTrails, options.schedule, options.stage, kQueueEffects);
+    AddSystemAt<&QueueEffects>(r, kQueueEffects, options.schedule, options.stage, MeshRender::kQueue3dPasses);
 
     setup.Prepare([status](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         PutIfAbsent<ExtractedEffects>(world);

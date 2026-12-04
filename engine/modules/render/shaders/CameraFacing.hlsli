@@ -11,6 +11,19 @@ float3 CameraRight() { return normalize(worldFromView[0].xyz); }
 float3 CameraUp() { return normalize(worldFromView[1].xyz); }
 float3 CameraForward() { return normalize(worldFromView[2].xyz); }
 
+// Below this fraction of |a|^2 |b|^2, a and b are taken as parallel (or one of them as zero): their cross has no
+// direction.
+static const float kParallel = 1e-12f;
+
+// normalize(cross(a, b)) into across; false (across left as it was) when a and b are parallel or one of them is zero.
+bool UnitCross(float3 a, float3 b, inout float3 across)
+{
+    const float3 c = cross(a, b);
+    if (!(dot(c, c) > kParallel * dot(a, a) * dot(b, b))) return false;
+    across = normalize(c);
+    return true;
+}
+
 // The instance's 3x3, given in the camera's axes (x right, y up, z forward), as world columns: Godot's billboard
 // (scene/resources/material.cpp:1292-1301, the view's axes times the instance's).
 void FaceCamera(inout Mesh3DVertex input)
@@ -24,5 +37,27 @@ void FaceCamera(inout Mesh3DVertex input)
     input.world0.xyz = right * c0.x + up * c0.y + forward * c0.z;
     input.world1.xyz = right * c1.x + up * c1.y + forward * c1.z;
     input.world2.xyz = right * c2.x + up * c2.y + forward * c2.z;
+}
+
+// A trail's band (ShaderAbi.hpp's trail vertex stage; ShaderAbi::TrailVertex): the vertex, a point of the centre line in
+// the world (the instance's world is the identity), goes out by its half width (tangent.w) to its side (uv.y 0: -side,
+// 1: +side), side = normalize(direction x (camera position - point)), the camera's right axis when there is none. Its
+// normal faces the camera, its tangent is the direction.
+void WidenTrail(inout Mesh3DVertex input)
+{
+    const float3 centre = input.position;
+    const float3 direction = input.tangent.xyz;
+    const float halfWidth = input.tangent.w;
+    const float3 toCamera = worldFromView[3].xyz - centre;
+    float3 side = CameraRight();
+    float3 normal = -CameraForward();
+    if (UnitCross(direction, toCamera, side))
+    {
+        // The band's plane's normal, on the camera's side.
+        normal = cross(side, direction);
+    }
+    input.position = centre + side * (halfWidth * (input.uv.y * 2.0f - 1.0f));
+    input.normal = normal;
+    input.tangent = float4(direction, 1.0f);
 }
 #endif

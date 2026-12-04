@@ -371,7 +371,7 @@ M::Vec3 X(const float x) { return M::Vec3{x, 0.0F, 0.0F}; }
 
 } // namespace
 
-TEST_CASE("render: a trail's defaults are Unity's TrailRenderer's; widthEnd none is width; its value hashes nothing") {
+TEST_CASE("render: a trail's defaults: minVertexDistance Unity's, lifetime 0.5 s, width 0.1 m; widthEnd none is width; its value hashes nothing") {
     const R::Trail t;
     CHECK(t.emitting);
     CHECK(t.lifetime == 0.5F);
@@ -469,14 +469,46 @@ TEST_CASE("render: a trail's vertices: two a point at the point, its direction a
     for (const R::Vertex3D& v : R::TrailVertices(line, t).vertices) CHECK(v.tangent.w == 0.25F);
 }
 
-TEST_CASE("render: a trail of fewer than two points has no vertices; a segment of no length gives no direction, not NaN") {
+TEST_CASE("render: a trail of fewer than two points has no vertices; a point without a direction takes the nearest along its line") {
     const R::Trail t = QuarterTrail();
     CHECK(R::TrailVertices({}, t).vertices.empty());
     const std::vector<R::TrailPoint> one{{X(0.0F), 0.0F}};
     CHECK(R::TrailVertices(one, t).indices.empty());
-    const std::vector<R::TrailPoint> line{{X(0.0F), 0.0F}, {X(0.0F), 0.125F}, {X(1.0F), 0.25F}};
-    const R::TrailMesh mesh = R::TrailVertices(line, t);
-    REQUIRE(mesh.vertices.size() == 6);
-    CHECK(Same(M::Vec3{mesh.vertices[0].tangent.x, mesh.vertices[0].tangent.y, mesh.vertices[0].tangent.z}, M::Vec3{}));
-    CHECK(Same(M::Vec3{mesh.vertices[2].tangent.x, mesh.vertices[2].tangent.y, mesh.vertices[2].tangent.z}, X(1.0F)));
+    const auto directionOf = [](const R::TrailMesh& mesh, const std::size_t point) {
+        const M::Vec4 tangent = mesh.vertices[point * 2].tangent;
+        return M::Vec3{tangent.x, tangent.y, tangent.z};
+    };
+    // Two points at one place: the head takes the next segment's direction.
+    const std::vector<R::TrailPoint> still{{X(0.0F), 0.0F}, {X(0.0F), 0.125F}, {X(1.0F), 0.25F}};
+    const R::TrailMesh a = R::TrailVertices(still, t);
+    REQUIRE(a.vertices.size() == 6);
+    CHECK(Same(directionOf(a, 0), X(1.0F)));
+    CHECK(Same(directionOf(a, 1), X(1.0F)));
+    // A fold back: the turning point takes the segment towards the tail.
+    const std::vector<R::TrailPoint> fold{{X(0.0F), 0.0F}, {X(1.0F), 0.125F}, {X(0.0F), 0.25F}};
+    CHECK(Same(directionOf(R::TrailVertices(fold, t), 1), X(-1.0F)));
+}
+
+TEST_CASE("render: a trail turned off ends its line at the newest point; turned on again, a new line starts there, not joined") {
+    R::Trail t = QuarterTrail();
+    std::vector<R::TrailPoint> points;
+    R::AdvanceTrail(points, t, X(0.0F), 0.125F);
+    R::AdvanceTrail(points, t, X(0.25F), 0.125F);
+    t.emitting = false;
+    // Paused too: turning it off ends the line.
+    R::AdvanceTrail(points, t, X(5.0F), 0.0F);
+    REQUIRE(points.size() == 2);
+    CHECK(points.back().ends);
+    CHECK_FALSE(points.front().ends);
+    t.emitting = true;
+    // Still paused, turned on: no point yet, and the line does not reach the entity from the ended one.
+    CHECK(R::TrailLine(points, t, X(5.0F)).size() == 2);
+    R::AdvanceTrail(points, t, X(5.0F), 0.125F);
+    R::AdvanceTrail(points, t, X(5.25F), 0.125F);
+    REQUIRE(points.size() == 4);
+    const std::vector<R::TrailPoint> line = R::TrailLine(points, t, X(5.25F));
+    REQUIRE(line.size() == 4);
+    // 5.25 -> 5 is a segment, 5 -> 0.25 is not (0.25 ends the old line), 0.25 -> 0 is.
+    const std::vector<std::uint32_t> twoLines{0, 2, 3, 0, 3, 1, 4, 6, 7, 4, 7, 5};
+    CHECK_MESSAGE(R::TrailVertices(line, t).indices == twoLines, "[fx-trail-restart] no segment joins the new line to the old one");
 }

@@ -93,11 +93,11 @@ struct EffectCase {
     R::RenderTextures textures;
     std::vector<R::TextureId> live;
 
-    // A Hdr camera's picture: linear light, the size of the main target.
     // A texture of these bytes, nearest.
     R::TextureId Image(const std::uint32_t width, const std::uint32_t height, std::vector<std::uint8_t> bytes) {
         return live.emplace_back(textures.Create(R::TextureDesc{width, height, R::TextureFilter::Nearest}, std::move(bytes)));
     }
+    // A Hdr camera's picture: linear light, the size of the main target.
     R::TextureId HdrPicture() {
         return live.emplace_back(textures.CreateTarget(R::RenderTargetDesc{kSize, R::RenderTargetFormat::Rgba16Float, R::TextureFilter::Nearest}));
     }
@@ -414,10 +414,10 @@ TEST_CASE("sdl_gpu effects: the same trail vertices on two cameras: the band tur
     // A perspective camera at the origin looking along +z, 90 degrees: a band 2 across, 4 away, is 2 pixels across; 2
     // away, 4.
     const M::Matrix4 perspective = M::MakePerspective(1.5707964F, 1.0F, 0.5F, 100.0F);
-    const std::vector<R::TrailPoint> far{{{-3.0F, 0.0F, 4.0F}, 0.0F}, {{3.0F, 0.0F, 4.0F}, 1.0F}};
-    const std::vector<R::TrailPoint> near{{{-1.5F, 0.0F, 2.0F}, 0.0F}, {{1.5F, 0.0F, 2.0F}, 1.0F}};
-    const Picture pf = c.Frame(Over(Band(far, Wide(), M::Matrix4{}, perspective)));
-    const Picture pn = c.Frame(Over(Band(near, Wide(), M::Matrix4{}, perspective)));
+    const std::vector<R::TrailPoint> distant{{{-3.0F, 0.0F, 4.0F}, 0.0F}, {{3.0F, 0.0F, 4.0F}, 1.0F}};
+    const std::vector<R::TrailPoint> close{{{-1.5F, 0.0F, 2.0F}, 0.0F}, {{1.5F, 0.0F, 2.0F}, 1.0F}};
+    const Picture pf = c.Frame(Over(Band(distant, Wide(), M::Matrix4{}, perspective)));
+    const Picture pn = c.Frame(Over(Band(close, Wide(), M::Matrix4{}, perspective)));
     CHECK_MESSAGE((pf.Near(1, 3, 7, 5, kWhite) && pf.Count(kWhite) == 12), "[ge-trail-perspective] 4 away: columns 1..7, rows 3..5");
     CHECK_MESSAGE((pn.Near(1, 2, 7, 6, kWhite) && pn.Count(kWhite) == 24), "[ge-trail-perspective] 2 away: rows 2..6");
 }

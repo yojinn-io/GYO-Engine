@@ -10,10 +10,9 @@ Mesh3DVarying main(Mesh3DVertex input)
     const float width = length(input.world0.xyz);
     const float3 y = input.world1.xyz;
     const float3 toCamera = worldFromView[3].xyz - input.world3.xyz;
-    const float3 across = cross(toCamera, y);
-    if (dot(across, across) > 1e-12f * dot(toCamera, toCamera) * dot(y, y) && dot(y, y) > 0.0f)
+    float3 x = float3(0.0f, 0.0f, 0.0f);
+    if (UnitCross(toCamera, y, x))
     {
-        const float3 x = normalize(across);
         input.world0.xyz = x * width;
         input.world2.xyz = normalize(cross(x, y)) * width;
     }

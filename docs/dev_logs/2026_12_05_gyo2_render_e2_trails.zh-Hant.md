@@ -24,8 +24,8 @@ Owner：渲染 E 段的任務卡。本機分支 `claude/gyo2-render-e2-local`（
 5. **點在年齡「超過」`lifetime` 時丟**（嚴格大於），同 E1 的粒子（`age > lifetime` 才死）。
 6. **頭端只在和最新的點不同時加**（位置完全相同才省）：剛記下的點就在實體上，再加一個頭端會多一段長度 0 的線段。
 7. **站著不動的實體留一點**：點全部老化後同一步又記一點（點列空了就記），所以 `TrailStore` 裡是 1 點、線少於兩點不畫。
-8. **長度 0 的線段沒有方向**：`TrailVertices` 用 `NormalizeOrZero`，方向是 0 的點在 `trail.vert` 走「沿視線」的分支（相機右軸），不出 NaN（`render.data` 的「長度 0 的線段」一案、`[ge-trail-sight]`）。
-9. **法線取帶的平面法線、朝相機**：cross(側向, 方向)；不是側向來自相機的那個分支時翻到相機那一側，仍是 0 時用相機的反前方。宣告只寫「朝相機」。
+8. **長度 0 的線段沒有方向**：`TrailVertices` 用 `NormalizeOrZero`，方向是 0 的點在 `trail.vert` 走「沿視線」的分支（相機右軸），不出 NaN（`render.data` 的「長度 0 的線段」一案、`[ge-trail-sight]`）。（審查後改：方向是 0 的點沿用同一條線上最近的非零方向，見〈審查〉。）
+9. **法線取帶的平面法線、朝相機**：cross(側向, 方向)；不是側向來自相機的那個分支時翻到相機那一側，仍是 0 時用相機的反前方。宣告只寫「朝相機」。（審查後改：沿視線的分支一律用相機的反前方，見〈審查〉。）
 10. **索引的繞向**：側向＝方向 × (相機 − 點)，從相機看是方向逆時針轉 90°；每段 `{a, a+2, a+3, a, a+3, a+1}` 在畫面上逆時針（正面，同 E1 粒子的 quad），cull `Back` 時照畫（`[ge-trail-front]`）。
 11. **`Trail` 由 `world_render` 登記**（同 `ParticleEmitter`），`HashValue` 空的。
 12. **`EffectRenderStatus::TrailPoints`** 數的是 `TrailStore` 裡記下的點（不含頭端），同 `ParticlesAlive` 在 `QueueEffects` 寫；畫不了的拖尾也算。
@@ -45,3 +45,41 @@ Owner：渲染 E 段的任務卡。本機分支 `claude/gyo2-render-e2-local`（
 - 突變（D184）：`effects_mutations.json` 整份 20/20 killed——E2 的 5 個（門檻 5）與 E1 的 15 個（`effect_render` 整理過後重跑；`ef-alpha-unsorted` 的 find 改寫成 `e.material.blend`、`cameras->cameras[i].view.viewFromWorld`，意思不變）。
 - 時間：宣告估 12 h、停止條件 18 h；實作到驗證約 2 小時（牆鐘），沒有單一問題超過 2 小時。
 - L1：還沒跑（本機 commit，等 #418 合併後推）。
+
+## 審查（設計審查 Opus／high、純粹 Code Review Fable／high；範圍 `0eb9cd615..b520bc1ae`）
+
+報告原文的摘錄在主 checkout `build/evidence/v8-arch-gyo2-render-e2/`（`design-review-opus.md`、`pure-code-review-fable.md`）。設計審查記 D*，純粹審查記 P*；重疊的合成一列。
+
+**要修（本批修完）**：
+
+| 項 | 問題 | 修法與判定 |
+|---|---|---|
+| D1＝P4 | 宣告第 E.5.2 節第 2 點「瞬移、重生前關掉就不會拉出長線」不成立：關掉→瞬移→再開，新點接到舊點 | **照宣告的保證修，不加 API**：`emitting` 為 false 時最新的點標 `TrailPoint::ends`（暫停中也標），再開時一定記新點、`TrailVertices` 不連 `ends` 那一點與更新的點、`TrailLine` 不從 `ends` 的點接頭端。作者要讓渲染 World 看到一幀關著（同一個遊戲幀裡關了又開看不到，寫在 `Trail::emitting` 的註解）。`[fx-trail-restart]`、`[er-trail-restart]` |
+| D2 | 「預設照 Unity」說過頭：Unity 的 `time`、寬度預設不是 0.5 s、0.1 m〔知〕 | 註解與測試名改成「`minVertexDistance` 照 Unity，壽命與寬度是 gyo2 的」；期待值不動 |
+| D4 | 方向沿視線的點用相機右軸、不看相鄰點：那一段可能背對相機，cull `Back` 時缺像素 | vertex 階段沒有相鄰點，修不掉；寫進 `ShaderAbi.hpp` 拖尾一段與 RD-25 |
+| D5 | 註解錯位與沒跟著改的說明（`Image()` 插在 `HdrPicture` 的註解下、`EffectRenderOptions`、`Materials()`、`EffectRenderStatusLink`） | 都改 |
+| D6 | `AdvanceTrail` 假設點列照年齡排（RD-25 允許作者改 `TrailStore`） | `std::erase_if` |
+| D7 | 沿視線的點的法線 ≈ ±上，不朝相機 | 沿視線的分支用相機的反前方（`WidenTrail`） |
+| D8 | T2 沒驗暫停中帶仍接到實體 | `[er-trail-head]` 加一個暫停中的檢查 |
+| D9 | `Build` 的 `SystemOptions`／`Mount` 四份 | `AddSystemAt<System>(name, schedule, stage, before)` |
+| P2 | 拖尾頂點借用 `Vertex3D` 各欄的編碼沒有具名，只在兩個檔的實作裡 | C++ 側 `ShaderAbi::TrailVertex`（`TrailVertices` 用它），HLSL 側 `CameraFacing.hlsli` 的 `WidenTrail`（`trail.vert` 只呼叫它；作者自己的拖尾 vertex 階段可以重用） |
+| P7 | 兩支 shader 重複「軸 × toCamera、太小退回」與 `1e-12f` | `CameraFacing.hlsli` 的 `UnitCross` 與具名的 `kParallel`；`particle_velocity.vert` 改用它（行為不變） |
+| P8（一部分） | 方向為 0（重合點、折返）時相鄰頂點的側向不一致 | 沿用同一條線上最近的非零方向（先往尾端找）；本批自己的「長度 0 的線段」一案的期待從「方向 0」改成「下一段的方向」（新測試，不是既有判定） |
+| 低（P） | `sdl_gpu` 測試的區域變數叫 `far`、`near`：Windows 的 `windef.h` 把它們定義成空巨集，MSVC 編不過（PR #152、#163 踩過） | 改成 `distant`、`close` |
+
+**不修（理由）**：
+
+| 項 | 理由 |
+|---|---|
+| D3＝P3（正交相機時側向用相機位置，偏離光軸處帶變窄） | 宣告第 E.4.2、E.5.2 節定的是「相機位置」，E1 的 `[ge-velocity-camera-position]` 以正交相機的位置為期待；改成「正交用 −forward」會改既有判定，交主會話（批次表〈後續小事〉已有「正交相機的 `Velocity`」一列，拖尾併入同一列）。別家：Godot 用相機的 view 軸（設計審查引 `particles_copy.glsl:260-273`） |
+| P1（拖尾的材質取同一實體的 `MeshMaterial3d`，和網格共用；為網格寫的 vertex 階段套到拖尾上帶寬為 0） | 宣告第 E.5.2 節第 1 點「材質同 E1：同一個實體的 `MeshMaterial3d`」；改成效果自己持材質（Unity `TrailRenderer.material`、Godot 的節點材質、hanabi 的 effect asset〔知〕）是公開介面的決定，交主會話；現在的迂迴是子實體 |
+| P5（每加一種效果要改五處） | 兩種還撐得住；`Build` 已收（D9）。每種效果一組 System、`EntityStore<State>` 列後續候選（同 E1 的 M1） |
+| P6（`mesh_render`／`effect_render` 重複的規則：depthWrite 預設、四欄狀態、`MaterialOf`、`LayersOf`） | 跨 Module 的重構，同 E1 審查 M4 其餘，後續候選 |
+| P8 其餘（頭與最新點用嚴格相等） | 頭離最新點極近時方向是雜訊；門檻要另定一個數，實體原地抖動才會碰到，記後續候選 |
+| 低（P）：負的寬度、ring buffer、尾端不平滑縮短、點數無上限、`widthEnd` 與 `sizeEnd` 慣例不同（各照 Unity、Godot）、沒有 `colorEnd`（宣告第 E.5.2 節第 4 點：漸層在貼圖，RC-E2-2）、命名、每幀複製、`flags` 0（同粒子）、`TrailPoints` 在 queue 數（同 `ParticlesAlive`）、Store 在公開標頭（同 E1）、空 `HashValue`（既有慣例，主會話已記 #433 C2 落地後改）、測試的 helper | 誤用不加守衛、既有慣例或後續候選；尾端平滑與點數上限若要做列 RC |
+
+**修完後的驗證**（本機 macOS arm64，Metal）：
+
+- 測試：標籤 cpu／shader／gpu（network 以外）310/310 過；拖尾與 `effect_render` 的 19 案 384 個斷言、`sdl_gpu.effects` 9 案都過。E1 與既有的期待值沒改。
+- 突變：`effects_mutations.json` 20/20 killed（`ef-trail-side-world-axis`、`ef-trail-points-kept`、`ef-trail-head-lags` 的 find 隨程式改寫，意思不變；`ef-velocity-forward` 的 find 沒動）。
+- 審查後加的判定，各注入一次它守的錯誤確認會失敗（scratchpad 的臨時目錄，不進 repo：第 E.5.4 節的門檻 5 已用滿）：`TrailVertices` 不看 `ends`（`[fx-trail-restart]`）、關掉時不標 `ends`（`[er-trail-restart]`）、沒有方向的點不找最近的方向（「沒有方向的點」一案），3/3 失敗在對應處。沿視線分支的法線（D7）只影響打光，沒有判定。

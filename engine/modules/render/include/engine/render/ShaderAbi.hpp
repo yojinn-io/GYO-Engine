@@ -275,14 +275,21 @@ inline constexpr std::string_view kParticleBillboardVertexSource = "particle_bil
 inline constexpr std::string_view kParticleVelocityVertexSource = "particle_velocity.vert.hlsl";
 
 // ---- The trails' vertex stage (render-effects declaration E.5.2 point 3): the built-in material vertex stage that
-// effect_render gives a trail's material without one of its own. Its vertices are render's TrailVertices, the same for
-// every camera, its one instance's world the identity: a vertex's position is a point of the centre line in the world,
-// its tangent xyz the line's direction there and w its half width, its uv.y 0 or 1 its side. It goes out by its half
-// width to -side (0) or +side (1), side = normalize(cross(direction, camera position - point)) (worldFromView's row 3
-// is the camera's position); a direction of zero or along the line of sight: side is the camera's right axis. Its normal
-// faces the camera, its tangent is the direction (w 1); then the Engine's (Mesh3D.hlsli's Mesh3DVaryingOf). No
+// effect_render gives a trail's material without one of its own (CameraFacing.hlsli's WidenTrail; trail.vert.hlsl).
+// Its vertices are TrailVertex's, the same for every camera, its one instance's world the identity. It goes out by
+// its half width to -side (side 0) or +side (side 1), side = normalize(cross(direction, camera position - point))
+// (worldFromView's row 3 is the camera's position); a direction of zero or along the line of sight: side is the
+// camera's right axis (its neighbours' sides are not looked at: there the band may turn its back to the camera). Its
+// normal faces the camera, its tangent is the direction (w 1); then the Engine's (Mesh3D.hlsli's Mesh3DVaryingOf). No
 // parameters, no visibility ranges.
 inline constexpr std::string_view kTrailVertexSource = "trail.vert.hlsl";
+
+// A trail vertex as the trail vertex stage reads it: position the point of the centre line in the world, tangent xyz
+// the line's direction there and w its half width, uv (u, side), normal zero.
+[[nodiscard]] inline Vertex3D TrailVertex(const Math::Vec3 point, const Math::Vec3 direction, const float halfWidth, const float u,
+                                          const std::uint32_t side) noexcept {
+    return Vertex3D{point, {}, {u, static_cast<float>(side)}, {direction.x, direction.y, direction.z, halfWidth}};
+}
 
 // float4 lanes, as the HLSL structs (StructuredBuffer elements: 16-byte lanes on every backend). A matrix is its four
 // columns (Matrix4's storage order, four float4s): the HLSL side multiplies by them as columns, so no backend's

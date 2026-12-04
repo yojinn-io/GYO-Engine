@@ -185,13 +185,16 @@ void SortFarToNear(std::span<Instance3D> instances, const Math::Matrix4& viewFro
 [[nodiscard]] std::vector<Vertex3D> ParticleQuadVertices();
 [[nodiscard]] std::vector<std::uint32_t> ParticleQuadIndices();
 
-// A source entity's trail (Unity's TrailRenderer, a subset, its defaults): what effect_render records in the render
-// World from the entity's GlobalTransform. Its material is its entity's MeshMaterial3d (none: the built-in unlit one,
-// straight alpha); the band is one draw of one instance, the instance's colour its colour. Along the band the colour
-// changes by the material's texture at u (0 at the head, 1 at the tail): the vertices carry no colour.
+// A source entity's trail (a subset of Unity's TrailRenderer: its minVertexDistance's default is Unity's, the lifetime
+// and width are gyo2's): what effect_render records in the render World from the entity's GlobalTransform. Its
+// material is its entity's MeshMaterial3d (none: the built-in unlit one, straight alpha); the band is one draw of one
+// instance, the instance's colour its colour. Along the band the colour changes by the material's texture at u (0 at
+// the head, 1 at the tail): the vertices carry no colour.
 struct Trail final {
-    // false: no point is recorded and the band does not reach the entity; the points recorded run their course (an
-    // author turns it off before a teleport or a respawn, so no long line is drawn).
+    // false: no point is recorded, the band does not reach the entity and its line ends at the newest point; the points
+    // recorded run their course. Turned on again, the trail starts a new line where the entity is, not joined to the
+    // old one: an author turns it off for a frame the render World sees before a teleport or a respawn, so no long line
+    // is drawn.
     bool emitting = true;
     // Seconds a point lives.
     float lifetime = 0.5F;
@@ -206,30 +209,32 @@ struct Trail final {
 // An author's value: not part of the simulation's state.
 inline void HashValue(Kernel::Hasher&, const Trail&) {}
 
-// A point of a trail, in the world, and seconds since it was recorded.
+// A point of a trail, in the world, and seconds since it was recorded; ends: the last point of a line (the trail was
+// turned off after it), no segment to a newer point.
 struct TrailPoint final {
     Math::Vec3 position{};
     float age = 0.0F;
+    bool ends = false;
 };
 
-// A trail's points (oldest first) dt seconds on, the entity at position: each point dt older and those past the
-// lifetime dropped; then, emitting, one recorded at position (age 0) when there is none or the newest is
-// minVertexDistance away or more. dt 0 (paused) changes nothing.
+// A trail's points (oldest first) dt seconds on, the entity at position. Not emitting: the newest point ends its line
+// (at any dt). Then, dt above 0: each point dt older and those past the lifetime dropped; emitting, one recorded at
+// position (age 0) when there is none, the newest ends a line, or the newest is minVertexDistance away or more.
 void AdvanceTrail(std::vector<TrailPoint>& points, const Trail& trail, Math::Vec3 position, float dt);
 
 // The line a trail is drawn along, head first: while emitting, the entity's position this frame (age 0; the band never
-// lags behind it) unless the newest point is there; then the points, newest first.
+// lags behind it) unless the newest point is there or ends a line; then the points, newest first.
 [[nodiscard]] std::vector<TrailPoint> TrailLine(std::span<const TrailPoint> points, const Trail& trail, Math::Vec3 position);
 
 // The band's half width at an age: from width / 2 at 0 to widthEnd / 2 at the lifetime, linearly.
 [[nodiscard]] float TrailHalfWidth(float age, const Trail& trail) noexcept;
 
-// A trail's centre line as the vertices the trail vertex stage turns to each camera (ShaderAbi.hpp's trail vertex
-// shader): two a point, both at the point; tangent xyz the line's direction there (head to tail; the mean of the two
-// segments' directions, one segment's at the ends) and w its half width; uv (age / lifetime, 0) and (.., 1); no normal.
-// Two triangles a segment, counter-clockwise on the screen (the front) as the vertex stage turns them. The sphere round
-// it: the box round the points, its centre, and half its diagonal plus the largest half width. Fewer than two points:
-// nothing.
+// A trail's line (head first) as the vertices the trail vertex stage turns to each camera (ShaderAbi::TrailVertex):
+// two a point, both at the point; its direction there (head to tail: the mean of its segments' directions, one
+// segment's at an end; a point with none, the nearest direction along its line) and its half width; u its age /
+// lifetime. Two triangles a segment, none from a point that ends a line to the newer one; counter-clockwise on the
+// screen (the front) as the vertex stage turns them. The sphere round it: the box round the points, its centre, and
+// half its diagonal plus the largest half width. No segment: no indices.
 struct TrailMesh final {
     std::vector<Vertex3D> vertices;
     std::vector<std::uint32_t> indices;

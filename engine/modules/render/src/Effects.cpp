@@ -8,6 +8,8 @@
 #include <span>
 #include <vector>
 
+#include "engine/render/ShaderAbi.hpp"
+
 namespace GYO::Engine::Render {
 
 namespace {
@@ -244,20 +246,22 @@ std::vector<Vertex3D> ParticleQuadVertices() {
 std::vector<std::uint32_t> ParticleQuadIndices() { return {0, 3, 2, 0, 2, 1}; }
 
 void AdvanceTrail(std::vector<TrailPoint>& points, const Trail& trail, const Math::Vec3 position, const float dt) {
+    // Turned off, the line ends at the newest point (paused too: a teleport while paused draws no line either).
+    if (!trail.emitting && !points.empty()) points.back().ends = true;
     if (!(dt > 0.0F)) return;
     for (TrailPoint& point : points) point.age += dt;
-    // Oldest first: the ones past the lifetime are at the front.
-    const auto living = std::find_if(points.begin(), points.end(), [&](const TrailPoint& point) { return point.age <= trail.lifetime; });
-    points.erase(points.begin(), living);
+    std::erase_if(points, [&](const TrailPoint& point) { return point.age > trail.lifetime; });
     if (!trail.emitting) return;
-    if (points.empty() || Math::Distance(points.back().position, position) >= trail.minVertexDistance) points.push_back(TrailPoint{position, 0.0F});
+    if (points.empty() || points.back().ends || Math::Distance(points.back().position, position) >= trail.minVertexDistance) {
+        points.push_back(TrailPoint{position, 0.0F});
+    }
 }
 
 std::vector<TrailPoint> TrailLine(const std::span<const TrailPoint> points, const Trail& trail, const Math::Vec3 position) {
     std::vector<TrailPoint> line;
     line.reserve(points.size() + 1);
-    const bool atNewest = !points.empty() && Math::LengthSquared(points.back().position - position) == 0.0F;
-    if (trail.emitting && !atNewest) line.push_back(TrailPoint{position, 0.0F});
+    const bool joins = points.empty() || (!points.back().ends && Math::LengthSquared(points.back().position - position) > 0.0F);
+    if (trail.emitting && joins) line.push_back(TrailPoint{position, 0.0F});
     line.insert(line.end(), points.rbegin(), points.rend());
     return line;
 }
@@ -272,30 +276,55 @@ TrailMesh TrailVertices(const std::span<const TrailPoint> line, const Trail& tra
     TrailMesh mesh;
     if (line.size() < 2) return mesh;
     const std::size_t count = line.size();
-    // Each segment's direction, head to tail (a segment of no length has none).
+    // Segment k joins line[k] to the older line[k + 1], unless that one ends its line (it was the newest when the trail
+    // was turned off); its direction, head to tail (none for a segment of no length).
+    std::vector<bool> joined(count - 1);
     std::vector<Math::Vec3> segments(count - 1);
-    for (std::size_t k = 0; k + 1 < count; ++k) segments[k] = Math::NormalizeOrZero(line[k + 1].position - line[k].position);
+    for (std::size_t k = 0; k + 1 < count; ++k) {
+        joined[k] = !line[k + 1].ends;
+        segments[k] = joined[k] ? Math::NormalizeOrZero(line[k + 1].position - line[k].position) : Math::Vec3{};
+    }
+    // A point's direction: the mean of its segments'; none (a fold back, points at one place), the nearest segment's
+    // with a direction along its line (towards the tail first).
+    const auto directionAt = [&](const std::size_t k) {
+        const Math::Vec3 before = k > 0 && joined[k - 1] ? segments[k - 1] : Math::Vec3{};
+        const Math::Vec3 after = k + 1 < count && joined[k] ? segments[k] : Math::Vec3{};
+        const Math::Vec3 mean = Math::NormalizeOrZero(before + after);
+        if (Math::LengthSquared(mean) > 0.0F) return mean;
+        bool tailward = true;
+        bool headward = true;
+        for (std::size_t d = 0; tailward || headward; ++d) {
+            if (tailward) {
+                const std::size_t i = k + d;
+                if (i + 1 >= count || !joined[i]) tailward = false;
+                else if (Math::LengthSquared(segments[i]) > 0.0F) return segments[i];
+            }
+            if (headward) {
+                if (k < d + 1 || !joined[k - d - 1]) headward = false;
+                else if (Math::LengthSquared(segments[k - d - 1]) > 0.0F) return segments[k - d - 1];
+            }
+        }
+        return Math::Vec3{};
+    };
     mesh.vertices.reserve(count * 2);
     Math::Vec3 low = line[0].position;
     Math::Vec3 high = line[0].position;
     float reach = 0.0F;
     for (std::size_t k = 0; k < count; ++k) {
-        const Math::Vec3 before = k > 0 ? segments[k - 1] : Math::Vec3{};
-        const Math::Vec3 after = k + 1 < count ? segments[k] : Math::Vec3{};
-        const Math::Vec3 direction = Math::NormalizeOrZero(before + after);
+        const Math::Vec3 direction = directionAt(k);
         const float half = TrailHalfWidth(line[k].age, trail);
         const float u = TrailFraction(line[k].age, trail);
-        const Math::Vec4 tangent{direction.x, direction.y, direction.z, half};
-        mesh.vertices.push_back(Vertex3D{line[k].position, {}, {u, 0.0F}, tangent});
-        mesh.vertices.push_back(Vertex3D{line[k].position, {}, {u, 1.0F}, tangent});
+        mesh.vertices.push_back(ShaderAbi::TrailVertex(line[k].position, direction, half, u, 0));
+        mesh.vertices.push_back(ShaderAbi::TrailVertex(line[k].position, direction, half, u, 1));
         low = Math::Min(low, line[k].position);
         high = Math::Max(high, line[k].position);
         reach = std::max(reach, half);
     }
-    // The vertex stage puts v 0 at -side and v 1 at +side, side = direction x (camera - point): seen from the camera, side
-    // is a quarter turn counter-clockwise from the direction, so (k, 0), (k + 1, 0), (k + 1, 1) go counter-clockwise.
-    mesh.indices.reserve((count - 1) * 6);
+    // The vertex stage puts side 0 at -side and side 1 at +side, side = direction x (camera - point): seen from the
+    // camera, side is a quarter turn counter-clockwise from the direction, so (k, 0), (k + 1, 0), (k + 1, 1) go
+    // counter-clockwise.
     for (std::uint32_t k = 0; k + 1 < count; ++k) {
+        if (!joined[k]) continue;
         const std::uint32_t a = k * 2;
         for (const std::uint32_t i : {a, a + 2, a + 3, a, a + 3, a + 1}) mesh.indices.push_back(i);
     }

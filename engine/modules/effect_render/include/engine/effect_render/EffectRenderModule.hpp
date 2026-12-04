@@ -49,8 +49,8 @@ inline constexpr std::string_view kSimulateParticles = "SimulateParticles";
 inline constexpr std::string_view kSimulateTrails = "SimulateTrails";
 inline constexpr std::string_view kQueueEffects = "QueueEffects";
 
-// Where SimulateParticles and QueueEffects run (WorldDescription::options; none given: the default skeleton). The
-// stage must be mesh_render's (QueueEffects runs before its Queue3dPasses).
+// Where SimulateParticles, SimulateTrails and QueueEffects run (WorldDescription::options; none given: the default
+// skeleton). The stage must be mesh_render's (QueueEffects runs before its Queue3dPasses).
 struct EffectRenderOptions final {
     std::string schedule = std::string(Orchestration::DefaultSchedules::frame);
     std::string stage = std::string(Orchestration::DefaultSchedules::update);
@@ -123,7 +123,8 @@ public:
     // The points the trails keep after the last frame's step, over every trail.
     [[nodiscard]] std::uint64_t TrailPoints() const noexcept { return trailPoints_.load(std::memory_order_relaxed); }
     void SetTrailPoints(const std::uint64_t points) noexcept { trailPoints_.store(points, std::memory_order_relaxed); }
-    // What the last extract's emitter materials got wrong in their data (as MeshRenderStatus::Materials).
+    // What the last extract's effect materials (the emitters' and the trails') got wrong in their data (as
+    // MeshRenderStatus::Materials).
     [[nodiscard]] Render::MaterialReport Materials() const {
         const std::lock_guard lock(mutex_);
         return materials_;
