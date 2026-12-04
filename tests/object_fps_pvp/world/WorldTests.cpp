@@ -565,7 +565,7 @@ TEST_CASE("world: a shot a stride ahead of a walking player meets its front leg 
     CHECK(parts[sim::HitPart::Leg] > 0);
 }
 
-TEST_CASE("world: the character loads with its skeleton, sixteen clips, seven hit shapes and the arenas' body height") {
+TEST_CASE("world: the character loads with its skeleton, its clips, seven hit shapes and the arenas' body height") {
     const auto& rig = *ShippedContent()->character;
     CHECK(rig.body->nodes.size() == 77);
     for (const auto& clip : rig.clips) CHECK(clip.duration > 0.0F);
@@ -613,7 +613,9 @@ TEST_CASE("world: the upper body follows the aim and the lower body the gait") {
     // The head moves with the aim; the legs (the lower body) do not.
     CHECK_MESSAGE(Math::Length(lookingUp[0].a - lookingDown[0].a) > 0.05F, "[pvp-aim-upper] the head follows the aim");
     CHECK(Math::Length(lookingUp[4].b - lookingDown[4].b) < 1e-4F);
-    // Shooting (held fire keeps the Shoot clip on): the action adds to the aim, the head still follows it.
+    // Shooting the Nailer (held fire keeps the Shoot clip on): the action adds to the aim, the head still follows it.
+    up.holding = 1;
+    down.holding = 1;
     up.upper = sim::UpperClip::Shoot;
     up.upperProgress = 0.5;
     down.upper = sim::UpperClip::Shoot;
