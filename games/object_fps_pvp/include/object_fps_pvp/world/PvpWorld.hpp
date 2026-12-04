@@ -6,7 +6,8 @@
 //   FixedUpdate/First   ApplyInput:PlayerInput   (net) each Peer's input of the step into its player's PlayerInput
 //   FixedUpdate/Update  MovePlayers              both ends: stance, jump, fall, MoveAndSlide against the walls
 //                       UseWeapons               both ends: the held weapon's reload (rounds taken from the player's
-//                                                stacks of its caliber) and fire (magazine, cooldown, the shot's tick)
+//                                                stacks of its caliber) and fire (magazine, cooldown, the shot's tick;
+//                                                the empty click's tick)
 //                       RemoveEmptyStacks        Match only: a stack a reload emptied is removed
 //   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time
