@@ -361,7 +361,7 @@ GPU 模擬（RC-RP3）；網格粒子、局部座標、畫序的旋鈕、重放�
 ### E.5.4 測試與突變
 
 - **測試**：`EffectsTests.cpp`（T1）、`effect_render` 的測試（T2）、`plugins/sdl_gpu/tests/EffectsTests.cpp`（T3）。
-- **突變**：`effects_mutations.json` 加。改的條文：RD-18（補：拖尾的點列），1 條，**門檻 5**。預定的 5 個：`trail.vert` 的側向不看相機（固定世界軸）；半寬不照年齡插值；舊點不丟；`minVertexDistance` 不看（每幀都記）；頭端不接到這一幀的位置。
+- **突變**：`effects_mutations.json` 加。改的條文：RD-18（補：拖尾的點列），1 條，**門檻 5**。（實作時 RD-18 記作 RD-25，見第 E.4.6 節的註記。）預定的 5 個：`trail.vert` 的側向不看相機（固定世界軸）；半寬不照年齡插值；舊點不丟；`minVertexDistance` 不看（每幀都記）；頭端不接到這一幀的位置。
 
 ### E.5.5 RC、停止條件、不做
 

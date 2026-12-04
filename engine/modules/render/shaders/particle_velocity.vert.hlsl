@@ -3,7 +3,7 @@
 // its x axis is turned round y to the camera (x = the direction to the camera crossed with y, the axes the Camera
 // facing has), z is x crossed with y. A velocity of zero or along the line of sight leaves no such x: the quad faces the
 // camera at its width instead.
-#include "ParticleFacing.hlsli"
+#include "CameraFacing.hlsli"
 
 Mesh3DVarying main(Mesh3DVertex input)
 {

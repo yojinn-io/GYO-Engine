@@ -27,7 +27,8 @@ add_test(NAME render.visibility COMMAND gyo_render_tests "--test-case=visibility
 add_test(NAME render.shader_data COMMAND gyo_render_tests "--test-case=render shader data:*")
 # Named parameters and material files (render-pipeline declaration 18).
 add_test(NAME render.material COMMAND gyo_render_tests "--test-case=render material:*")
-# effect_render in a render World (render-effects declaration E.4.3 P4): its particles, their state and its queued draws.
+# effect_render in a render World (render-effects declaration E.4.3 P4, E.5.3 T2): its particles and trails, their state
+# and its queued draws.
 add_test(NAME effect_render.module COMMAND gyo_render_tests "--test-case=effect_render:*")
 set_tests_properties(render.data render.world render.pipeline2d render.extract render.pipeline3d render.visibility render.shader_data render.material
     effect_render.module PROPERTIES LABELS "cpu" TIMEOUT 60

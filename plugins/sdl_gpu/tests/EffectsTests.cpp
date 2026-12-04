@@ -1,8 +1,9 @@
 // Effects on a GPU (docs/architecture/target/v2/render-effects-declaration.zh-Hant.md, E.4.3 P5; label gpu, ctest
 // sdl_gpu.effects). sdl_gpu's adapter draws RenderCommands on an 8 by 8 picture and reads it back
 // (GPUDevice::Capture): BlendMode::Add in the 3D, 2D and full-screen passes, on bytes and on a Hdr camera's picture;
-// and render's particle vertex stages (ShaderAbi.hpp: particle_billboard.vert, particle_velocity.vert), which turn the
-// instances of a particle draw to the pass's camera. The world is the one of Pass3DTests.cpp: x 0..8 and y 0..8 are the
+// render's particle vertex stages (ShaderAbi.hpp: particle_billboard.vert, particle_velocity.vert), which turn the
+// instances of a particle draw to the pass's camera; and its trail vertex stage (trail.vert, E.5.3 T3), which turns a
+// trail's band to the pass's camera. The world is the one of Pass3DTests.cpp: x 0..8 and y 0..8 are the
 // picture, one unit a pixel, y 0 at the bottom row (row 7). Tags "[ge-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
 
@@ -93,6 +94,10 @@ struct EffectCase {
     std::vector<R::TextureId> live;
 
     // A Hdr camera's picture: linear light, the size of the main target.
+    // A texture of these bytes, nearest.
+    R::TextureId Image(const std::uint32_t width, const std::uint32_t height, std::vector<std::uint8_t> bytes) {
+        return live.emplace_back(textures.Create(R::TextureDesc{width, height, R::TextureFilter::Nearest}, std::move(bytes)));
+    }
     R::TextureId HdrPicture() {
         return live.emplace_back(textures.CreateTarget(R::RenderTargetDesc{kSize, R::RenderTargetFormat::Rgba16Float, R::TextureFilter::Nearest}));
     }
@@ -197,6 +202,40 @@ R::RenderCommands Over(R::Pass3D pass) {
     commands.passes.push_back(On(std::nullopt, kBlue));
     commands.passes.push_back(std::move(pass));
     return commands;
+}
+
+// A pass of one trail draw (render's TrailVertices of line, as effect_render queues it: one instance, the identity,
+// white), material 0 the unlit one of texture with render's trail vertex stage, its camera at worldFromView, seen
+// through clipFromWorld.
+R::Pass3D Band(const std::vector<R::TrailPoint>& line, const R::Trail& trail, const M::Matrix4& worldFromView, const M::Matrix4& clipFromWorld,
+               const R::TextureId texture = {}) {
+    namespace Abi = R::ShaderAbi;
+    R::Pass3D pass;
+    pass.clipFromWorld = clipFromWorld;
+    pass.worldFromView = worldFromView;
+    pass.lodPosition = M::TransformPoint(worldFromView, M::Vec3{});
+    R::ExtractedMaterial material = UnlitOf(texture);
+    R::SetShader(material, R::VertexKey(), TestShaderNames().Named(Abi::ShaderName(Abi::kTrailVertexSource)));
+    pass.materials.push_back(std::move(material));
+    R::TrailMesh mesh = R::TrailVertices(line, trail);
+    pass.vertices = std::move(mesh.vertices);
+    pass.indices = std::move(mesh.indices);
+    R::Draw3D draw;
+    draw.indexCount = static_cast<std::uint32_t>(pass.indices.size());
+    draw.blend = R::BlendMode::Alpha;
+    draw.depthWrite = false;
+    draw.instanceCount = 1;
+    pass.instances.push_back(R::Instance3D{{}, kWhite});
+    pass.draws.push_back(draw);
+    return pass;
+}
+
+// A trail 2 across that lives a second.
+R::Trail Wide(const float width = 2.0F) {
+    R::Trail t;
+    t.lifetime = 1.0F;
+    t.width = width;
+    return t;
 }
 
 std::uint8_t Byte(const float unit) { return static_cast<std::uint8_t>(std::lround(std::fmin(std::fmax(unit, 0.0F), 1.0F) * 255.0F)); }
@@ -334,6 +373,65 @@ TEST_CASE("sdl_gpu effects: a particle along its velocity is long along it and t
     const Picture s = c.Frame(Over(Particles(R::ParticleFacing::Velocity, along, M::MakeTranslation({4.0F, -100.0F, 0.5F}))));
     REQUIRE_MESSAGE(s.tally.skippedDraws == 0, s.tally.lastRefusal);
     CHECK_MESSAGE(s.Count(kWhite) == 0, "[ge-velocity-camera-position] its across axis faces the pass's camera position");
+}
+
+TEST_CASE("sdl_gpu effects: a trail's band along its way, its width across and nothing beyond; its front faces the camera; its tail fades by the texture") {
+    EffectCase c;
+    // From its head at (1, 4) to its tail at (7, 4); the camera at (4, 4, -100) looking along +z.
+    const std::vector<R::TrailPoint> line{{{1.0F, 4.0F, 0.5F}, 0.0F}, {{7.0F, 4.0F, 0.5F}, 1.0F}};
+    const M::Matrix4 camera = M::MakeTranslation({4.0F, 4.0F, -100.0F});
+    const Picture p = c.Frame(Over(Band(line, Wide(), camera, Ortho())));
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+    CHECK_MESSAGE((p.Near(1, 3, 7, 5, kWhite) && p.Count(kWhite) == 12), "[ge-trail-band] columns 1..7 along it, rows 3..5 across, nothing else");
+    R::Pass3D culled = Band(line, Wide(), camera, Ortho());
+    culled.draws[0].cull = R::CullMode::Back;
+    const Picture pc = c.Frame(Over(std::move(culled)));
+    CHECK_MESSAGE(pc.Count(kWhite) == 12, "[ge-trail-front] with cull Back: its front faces the camera");
+    // A texture opaque on its left half (u < 0.5, the head's) and clear on its right: the tail's half is gone.
+    const R::TextureId fade = c.Image(2, 1, {255, 255, 255, 255, 255, 255, 255, 0});
+    const Picture pf = c.Frame(Over(Band(line, Wide(), camera, Ortho(), fade)));
+    REQUIRE_MESSAGE(pf.tally.skippedDraws == 0, pf.tally.lastRefusal);
+    CHECK_MESSAGE((pf.Near(1, 3, 4, 5, kWhite) && pf.Near(4, 3, 7, 5, kBlue)), "[ge-trail-fade] u goes from the head (0) to the tail (1)");
+}
+
+TEST_CASE("sdl_gpu effects: the same trail vertices on two cameras: the band turns to each; a perspective camera draws it nearer, wider") {
+    EffectCase c;
+    const std::vector<R::TrailPoint> line{{{1.0F, 4.0F, 0.5F}, 0.0F}, {{7.0F, 4.0F, 0.5F}, 1.0F}};
+    // Camera A looks along +z from (4, 4, -100).
+    const Picture pa = c.Frame(Over(Band(line, Wide(), M::MakeTranslation({4.0F, 4.0F, -100.0F}), Ortho())));
+    // Camera B looks down (along -y) from (0, 100, -3.5): its view x is the world's x, its view y the world's z less
+    // -3.5, so the band is at its view's y 4 too; depth 0..200 to 0..1.
+    const M::Matrix4 down = M::Multiply(M::MakeTranslation({0.0F, 100.0F, -3.5F}), M::MakeRotationX(1.5707963F));
+    const std::optional<M::Matrix4> viewFromWorld = M::Inverse(down);
+    REQUIRE(viewFromWorld.has_value());
+    const M::Matrix4 deep = M::Multiply(M::MakeTranslation({-1.0F, -1.0F, 0.0F}), M::MakeScale({0.25F, 0.25F, 1.0F / 200.0F}));
+    const Picture pb = c.Frame(Over(Band(line, Wide(), down, M::Multiply(deep, *viewFromWorld))));
+    REQUIRE_MESSAGE((pa.tally.skippedDraws == 0 && pb.tally.skippedDraws == 0), pa.tally.lastRefusal << pb.tally.lastRefusal);
+    CHECK((pa.Near(1, 3, 7, 5, kWhite) && pa.Count(kWhite) == 12));
+    CHECK_MESSAGE((pb.Near(1, 3, 7, 5, kWhite) && pb.Count(kWhite) == 12),
+                  "[ge-trail-view] camera B, looking down: the same band (it turns across the line to the pass's camera)");
+
+    // A perspective camera at the origin looking along +z, 90 degrees: a band 2 across, 4 away, is 2 pixels across; 2
+    // away, 4.
+    const M::Matrix4 perspective = M::MakePerspective(1.5707964F, 1.0F, 0.5F, 100.0F);
+    const std::vector<R::TrailPoint> far{{{-3.0F, 0.0F, 4.0F}, 0.0F}, {{3.0F, 0.0F, 4.0F}, 1.0F}};
+    const std::vector<R::TrailPoint> near{{{-1.5F, 0.0F, 2.0F}, 0.0F}, {{1.5F, 0.0F, 2.0F}, 1.0F}};
+    const Picture pf = c.Frame(Over(Band(far, Wide(), M::Matrix4{}, perspective)));
+    const Picture pn = c.Frame(Over(Band(near, Wide(), M::Matrix4{}, perspective)));
+    CHECK_MESSAGE((pf.Near(1, 3, 7, 5, kWhite) && pf.Count(kWhite) == 12), "[ge-trail-perspective] 4 away: columns 1..7, rows 3..5");
+    CHECK_MESSAGE((pn.Near(1, 2, 7, 6, kWhite) && pn.Count(kWhite) == 24), "[ge-trail-perspective] 2 away: rows 2..6");
+}
+
+TEST_CASE("sdl_gpu effects: a trail point whose direction is along the line of sight takes the camera's right axis: drawn, not lost") {
+    EffectCase c;
+    // Along x from (1, 4) to (4, 4), then away from the camera (along +z): the last point's direction is the line of
+    // sight, so its side is the camera's right axis and its vertices are (2, 4) and (6, 4). The pixel at (4.5, 3.5) is
+    // covered by the last segment alone (the first ends at x 4).
+    const std::vector<R::TrailPoint> line{{{1.0F, 4.0F, 0.25F}, 0.0F}, {{4.0F, 4.0F, 0.25F}, 0.5F}, {{4.0F, 4.0F, 0.75F}, 1.0F}};
+    const Picture p = c.Frame(Over(Band(line, Wide(4.0F), M::MakeTranslation({4.0F, 4.0F, -100.0F}), Ortho())));
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+    CHECK(p.Near(1, 2, 4, 6, kWhite));
+    CHECK_MESSAGE(p.Near(4, 4, 5, 5, kWhite), "[ge-trail-sight] the segment to the point along the line of sight is drawn");
 }
 
 } // namespace GYO::Plugins::SDLGPU

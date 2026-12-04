@@ -4,6 +4,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
+#include <span>
+#include <vector>
 
 namespace GYO::Engine::Render {
 
@@ -74,6 +77,11 @@ float AgeFraction(const Particle& particle) noexcept {
 std::uint8_t LerpByte(const std::uint8_t a, const std::uint8_t b, const float t) noexcept {
     const float value = static_cast<float>(a) + (static_cast<float>(b) - static_cast<float>(a)) * t;
     return static_cast<std::uint8_t>(std::lround(std::clamp(value, 0.0F, 255.0F)));
+}
+
+// A trail point's age over the lifetime, in [0, 1] (0 for no lifetime).
+float TrailFraction(const float age, const Trail& trail) noexcept {
+    return trail.lifetime > 0.0F ? std::clamp(age / trail.lifetime, 0.0F, 1.0F) : 0.0F;
 }
 
 void SetColumn(Math::Matrix4& m, const std::size_t column, const Math::Vec3 v, const float w) noexcept {
@@ -234,5 +242,66 @@ std::vector<Vertex3D> ParticleQuadVertices() {
 
 // Counter-clockwise on the screen seen from -Z (the front, as Bevy's; CullMode::Back keeps it).
 std::vector<std::uint32_t> ParticleQuadIndices() { return {0, 3, 2, 0, 2, 1}; }
+
+void AdvanceTrail(std::vector<TrailPoint>& points, const Trail& trail, const Math::Vec3 position, const float dt) {
+    if (!(dt > 0.0F)) return;
+    for (TrailPoint& point : points) point.age += dt;
+    // Oldest first: the ones past the lifetime are at the front.
+    const auto living = std::find_if(points.begin(), points.end(), [&](const TrailPoint& point) { return point.age <= trail.lifetime; });
+    points.erase(points.begin(), living);
+    if (!trail.emitting) return;
+    if (points.empty() || Math::Distance(points.back().position, position) >= trail.minVertexDistance) points.push_back(TrailPoint{position, 0.0F});
+}
+
+std::vector<TrailPoint> TrailLine(const std::span<const TrailPoint> points, const Trail& trail, const Math::Vec3 position) {
+    std::vector<TrailPoint> line;
+    line.reserve(points.size() + 1);
+    const bool atNewest = !points.empty() && Math::LengthSquared(points.back().position - position) == 0.0F;
+    if (trail.emitting && !atNewest) line.push_back(TrailPoint{position, 0.0F});
+    line.insert(line.end(), points.rbegin(), points.rend());
+    return line;
+}
+
+float TrailHalfWidth(const float age, const Trail& trail) noexcept {
+    const float t = TrailFraction(age, trail);
+    const float end = trail.widthEnd.value_or(trail.width);
+    return (trail.width + (end - trail.width) * t) * 0.5F;
+}
+
+TrailMesh TrailVertices(const std::span<const TrailPoint> line, const Trail& trail) {
+    TrailMesh mesh;
+    if (line.size() < 2) return mesh;
+    const std::size_t count = line.size();
+    // Each segment's direction, head to tail (a segment of no length has none).
+    std::vector<Math::Vec3> segments(count - 1);
+    for (std::size_t k = 0; k + 1 < count; ++k) segments[k] = Math::NormalizeOrZero(line[k + 1].position - line[k].position);
+    mesh.vertices.reserve(count * 2);
+    Math::Vec3 low = line[0].position;
+    Math::Vec3 high = line[0].position;
+    float reach = 0.0F;
+    for (std::size_t k = 0; k < count; ++k) {
+        const Math::Vec3 before = k > 0 ? segments[k - 1] : Math::Vec3{};
+        const Math::Vec3 after = k + 1 < count ? segments[k] : Math::Vec3{};
+        const Math::Vec3 direction = Math::NormalizeOrZero(before + after);
+        const float half = TrailHalfWidth(line[k].age, trail);
+        const float u = TrailFraction(line[k].age, trail);
+        const Math::Vec4 tangent{direction.x, direction.y, direction.z, half};
+        mesh.vertices.push_back(Vertex3D{line[k].position, {}, {u, 0.0F}, tangent});
+        mesh.vertices.push_back(Vertex3D{line[k].position, {}, {u, 1.0F}, tangent});
+        low = Math::Min(low, line[k].position);
+        high = Math::Max(high, line[k].position);
+        reach = std::max(reach, half);
+    }
+    // The vertex stage puts v 0 at -side and v 1 at +side, side = direction x (camera - point): seen from the camera, side
+    // is a quarter turn counter-clockwise from the direction, so (k, 0), (k + 1, 0), (k + 1, 1) go counter-clockwise.
+    mesh.indices.reserve((count - 1) * 6);
+    for (std::uint32_t k = 0; k + 1 < count; ++k) {
+        const std::uint32_t a = k * 2;
+        for (const std::uint32_t i : {a, a + 2, a + 3, a, a + 3, a + 1}) mesh.indices.push_back(i);
+    }
+    mesh.centre = (low + high) * 0.5F;
+    mesh.radius = Math::Length(high - low) * 0.5F + reach;
+    return mesh;
+}
 
 } // namespace GYO::Engine::Render

@@ -8,8 +8,13 @@
 // defaults, gyo2's axes (+Y up, left-handed). Its particles are slots (cpu_particles_3d.cpp:759-800): the emitter's time
 // runs round [0, lifetime), slot i is born again at the phase i / amount x (1 - explosiveness), a one-shot emitter runs
 // the first round alone.
+//
+// A trail follows an entity (Unity's TrailRenderer, a subset; E.5): points recorded along its way, each aging, drawn as
+// a band. Its centre line is made here once a frame; the band is turned to each camera in the vertex stage
+// (ShaderAbi.hpp's trail vertex shader).
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <variant>
 #include <vector>
@@ -179,5 +184,58 @@ void SortFarToNear(std::span<Instance3D> instances, const Math::Matrix4& viewFro
 // with tangents; two triangles.
 [[nodiscard]] std::vector<Vertex3D> ParticleQuadVertices();
 [[nodiscard]] std::vector<std::uint32_t> ParticleQuadIndices();
+
+// A source entity's trail (Unity's TrailRenderer, a subset, its defaults): what effect_render records in the render
+// World from the entity's GlobalTransform. Its material is its entity's MeshMaterial3d (none: the built-in unlit one,
+// straight alpha); the band is one draw of one instance, the instance's colour its colour. Along the band the colour
+// changes by the material's texture at u (0 at the head, 1 at the tail): the vertices carry no colour.
+struct Trail final {
+    // false: no point is recorded and the band does not reach the entity; the points recorded run their course (an
+    // author turns it off before a teleport or a respawn, so no long line is drawn).
+    bool emitting = true;
+    // Seconds a point lives.
+    float lifetime = 0.5F;
+    // Metres the entity moves from the newest point before another is recorded.
+    float minVertexDistance = 0.1F;
+    // Metres across the band at the head, and at a point's lifetime's end (linearly between); none: width.
+    float width = 0.1F;
+    std::optional<float> widthEnd;
+    Color8 color{255, 255, 255, 255};
+};
+
+// An author's value: not part of the simulation's state.
+inline void HashValue(Kernel::Hasher&, const Trail&) {}
+
+// A point of a trail, in the world, and seconds since it was recorded.
+struct TrailPoint final {
+    Math::Vec3 position{};
+    float age = 0.0F;
+};
+
+// A trail's points (oldest first) dt seconds on, the entity at position: each point dt older and those past the
+// lifetime dropped; then, emitting, one recorded at position (age 0) when there is none or the newest is
+// minVertexDistance away or more. dt 0 (paused) changes nothing.
+void AdvanceTrail(std::vector<TrailPoint>& points, const Trail& trail, Math::Vec3 position, float dt);
+
+// The line a trail is drawn along, head first: while emitting, the entity's position this frame (age 0; the band never
+// lags behind it) unless the newest point is there; then the points, newest first.
+[[nodiscard]] std::vector<TrailPoint> TrailLine(std::span<const TrailPoint> points, const Trail& trail, Math::Vec3 position);
+
+// The band's half width at an age: from width / 2 at 0 to widthEnd / 2 at the lifetime, linearly.
+[[nodiscard]] float TrailHalfWidth(float age, const Trail& trail) noexcept;
+
+// A trail's centre line as the vertices the trail vertex stage turns to each camera (ShaderAbi.hpp's trail vertex
+// shader): two a point, both at the point; tangent xyz the line's direction there (head to tail; the mean of the two
+// segments' directions, one segment's at the ends) and w its half width; uv (age / lifetime, 0) and (.., 1); no normal.
+// Two triangles a segment, counter-clockwise on the screen (the front) as the vertex stage turns them. The sphere round
+// it: the box round the points, its centre, and half its diagonal plus the largest half width. Fewer than two points:
+// nothing.
+struct TrailMesh final {
+    std::vector<Vertex3D> vertices;
+    std::vector<std::uint32_t> indices;
+    Math::Vec3 centre{};
+    float radius = 0.0F;
+};
+[[nodiscard]] TrailMesh TrailVertices(std::span<const TrailPoint> line, const Trail& trail);
 
 } // namespace GYO::Engine::Render
