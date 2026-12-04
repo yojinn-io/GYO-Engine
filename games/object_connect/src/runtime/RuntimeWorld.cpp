@@ -24,6 +24,7 @@
 #include "engine/world_asset/AssetView.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <cstddef>
@@ -82,10 +83,22 @@ K::SystemResult LoadGameData(K::Res<WA::AssetRequests> requests, K::Res<WA::Asse
         }
     }
     const GameContent& c = content.Read();
-    const WA::AssetReadiness ready =
-        view->Ready({c.levels, c.nodes, c.uiFont, c.cursors[0], c.cursors[1], c.cursors[2]});
-    if (!ready.failures.empty()) {
-        return Failed("the game's content did not load: " + Describe(ready.failures));
+    const std::array<WA::UntypedHandle, 3> needed{c.levels, c.nodes, c.uiFont};
+    const WA::AssetReadiness ready = view->Ready(needed);
+    // The pictures are optional: a node table's or a map table's textures are their only dependencies (GameData's
+    // loaders), so a failure under one of them is a picture's, and the drawing makes its own for it. The tables, the
+    // maps and the font are not.
+    std::vector<A::AssetId> pictureParents{c.nodes.Id()};
+    if (const LevelTable* levels = view->Get(c.levels)) {
+        for (const NamedFile<MapTable>& map : levels->maps) pictureParents.push_back(map.asset.Id());
+    }
+    std::vector<WA::AssetReadyFailure> required, pictures;
+    for (const WA::AssetReadyFailure& failure : ready.failures) {
+        const bool picture = std::find(pictureParents.begin(), pictureParents.end(), failure.parent) != pictureParents.end();
+        (picture ? pictures : required).push_back(failure);
+    }
+    if (!required.empty()) {
+        return Failed("the game's content did not load: " + Describe(required));
     }
     // Every loader is registered in the product's configure, before any request: a wait for one never ends.
     if (!ready.waitingForLoader.empty() || !ready.skipped.empty()) {
@@ -95,15 +108,27 @@ K::SystemResult LoadGameData(K::Res<WA::AssetRequests> requests, K::Res<WA::Asse
         }
         return Failed("the game's content has no loader for: " + ids);
     }
-    // The sounds are optional (GameAudio::Initialize): wait for them, warn about the ones that failed.
+    // The cursor pictures and the sounds are optional (the sounds as GameAudio::Initialize): wait for them, warn about
+    // the ones that failed.
+    const WA::AssetReadiness cursors = view->Ready({c.cursors[0], c.cursors[1], c.cursors[2]});
     const WA::AssetReadiness sounds =
         view->Ready({c.sounds[0], c.sounds[1], c.sounds[2], c.sounds[3]});
-    if (!ready.complete || !sounds.allFinished) {
+    if (ready.loaded != needed.size() || !ready.dependenciesFinished || !cursors.allFinished || !sounds.allFinished) {
         generation->Hold();
         return {};
     }
+    if (!pictures.empty()) {
+        LogWarning("some pictures did not load and are drawn by the game: " + Describe(pictures));
+    }
+    if (!cursors.failures.empty()) {
+        LogWarning("some cursor pictures did not load; the system's cursor shows for them: " + Describe(cursors.failures));
+    }
     if (!sounds.failures.empty()) {
         LogWarning("some sounds did not load and stay silent: " + Describe(sounds.failures));
+    }
+    for (std::size_t index = 0; index < kCursorIds.size(); ++index) {
+        const auto* image = view->Get(c.cursors[index]);
+        content->cursorShown[index] = image != nullptr && image->Width() > 0 && image->Height() > 0;
     }
 
     const LevelTable& levels = *view->Get(c.levels);
@@ -299,7 +324,7 @@ K::SystemResult PresentMenus(K::Res<world::ScreenState> screen, K::Res<world::Sc
                              K::Res<world::MenuSelection> selection, K::Res<world::Catalog> catalog,
                              K::Res<world::Session> session, K::Res<world::RunResults> results,
                              K::Res<world::FrameInput> frame, K::ResMut<PointerState> pointer,
-                             K::ResMut<MenuPagesState> pages, K::ResMut<CursorAppearance> cursor,
+                             K::Res<GameContent> content, K::ResMut<MenuPagesState> pages, K::ResMut<CursorAppearance> cursor,
                              K::ResMut<W::WindowRequest> window, K::MessageReader<world::QuitChosen> quit) {
     const GameScreen shown = world::EffectiveScreen(*screen, *request);
     const std::size_t puzzleCount = catalog->puzzles.GetPuzzles().size();
@@ -314,8 +339,10 @@ K::SystemResult PresentMenus(K::Res<world::ScreenState> screen, K::Res<world::Sc
     const ui::UiPoint point{frame->pointer.position.x, frame->pointer.position.y};
     const bool overAction = pointer.Read().insideClient &&
                             pages.Read().pages.IsPointerOverAction(shown, point, puzzleCount, hasNext, solvedMenuReady);
-    CursorAppearance next{ResolveMouseCursorIcon(shown, dragging, overAction),
-                          ShouldUseCustomMouseCursor(pointer.Read().focused, pointer.Read().insideClient)};
+    // The game's cursor where it replaces the system's, if the icon's picture loaded (else the system's shows).
+    const MouseCursorIcon icon = ResolveMouseCursorIcon(shown, dragging, overAction);
+    CursorAppearance next{icon, ShouldUseCustomMouseCursor(pointer.Read().focused, pointer.Read().insideClient) &&
+                                    content->cursorShown[static_cast<std::size_t>(icon)]};
     if (cursor.Read().icon != next.icon || cursor.Read().custom != next.custom) {
         cursor.Get() = next;
     }

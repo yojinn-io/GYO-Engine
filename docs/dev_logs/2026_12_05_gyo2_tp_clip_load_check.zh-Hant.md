@@ -23,7 +23,7 @@ Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825
 
 | 判定 | 守的性質 | 放寬 | 收緊 | 證據 |
 |---|---|---|---|---|
-| [tp-table-refused] 的 "no shoot clip"×2、"no reload clip" | 姿勢由資料決定、兩端相同 | 載入時不再拒絕 | 改成：接受，且 `Shoot`／`Reload` 時的姿勢＝idle 的動作；有片段的照播（同一區塊鎖住） | 改後的案例；[tp-compose-no-shot] 照留；突變 `pvp-tp-no-clip-not-idle` |
+| [tp-table-refused] 的 "no shoot clip"×2、"no reload clip" | 姿勢由資料決定、兩端相同 | 載入時不再拒絕 | 改成：接受，且 `Shoot`／`Reload` 時的姿勢＝idle 的動作；有片段的照播（同一區塊鎖住） | 改後的案例；[tp-compose-no-shot] 照留；突變 `pvp-tp-no-shot-clip-not-idle`、`pvp-tp-no-reload-clip-not-idle` |
 
 ## 突變
 
