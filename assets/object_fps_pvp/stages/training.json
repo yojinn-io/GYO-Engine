@@ -3,7 +3,6 @@
   "id": "training",
   "rules": {
     "death": "rules/death_rules.json",
-    "entry": "rules/entry_empty.json",
-    "result": "rules/result_no_write_back.json"
+    "entry": "rules/entry_empty.json"
   }
 }

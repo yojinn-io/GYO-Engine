@@ -317,6 +317,7 @@ N::Codec<MatchInfo> MatchInfoCodec() {
                 WriteId(w, v.arenaId);
                 w.Value(v.wallsDigest);
                 WriteId(w, v.teamRulesId);
+                WriteId(w, v.stageId);
                 w.Value(v.rulesDigest);
                 w.Value(v.characterDigest);
                 w.Value(v.arenaDigest);
@@ -327,7 +328,7 @@ N::Codec<MatchInfo> MatchInfoCodec() {
             },
             [](N::NetReader& r, MatchInfo& v) {
                 std::uint8_t phase = 0;
-                if (!ReadId(r, v.arenaId) || !r.Value(v.wallsDigest) || !ReadId(r, v.teamRulesId) || !r.Value(v.rulesDigest) ||
+                if (!ReadId(r, v.arenaId) || !r.Value(v.wallsDigest) || !ReadId(r, v.teamRulesId) || !ReadId(r, v.stageId) || !r.Value(v.rulesDigest) ||
                     !r.Value(v.characterDigest) || !r.Value(v.arenaDigest) || !r.Value(v.sceneDigest) || !r.Value(phase) || phase > 1 || !r.Value(v.startTick) ||
                     !r.Value(v.matchId)) {
                     return false;
@@ -335,7 +336,7 @@ N::Codec<MatchInfo> MatchInfoCodec() {
                 v.phase = static_cast<MatchPhase>(phase);
                 return true;
             },
-            8};
+            9};
 }
 
 // ---- The body's shape and the queries against the walls
@@ -1498,9 +1499,12 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
     if (match.teamRulesId != active->teamRulesId) {
         kind = MismatchKind::TeamRules;
         reason = "the Match plays team rule '" + match.teamRulesId + "', this game '" + active->teamRulesId + "'";
+    } else if (match.stageId != active->stageId) {
+        kind = MismatchKind::Stage;
+        reason = "the Match plays stage '" + match.stageId + "', this game '" + active->stageId + "'";
     } else if (match.rulesDigest != active->rulesDigest) {
         kind = MismatchKind::Rules;
-        reason = "team rule '" + match.teamRulesId + "' differs from the Match's (rules digest)";
+        reason = "team rule '" + match.teamRulesId + "' on stage '" + match.stageId + "' differs from the Match's (rules digest)";
     } else if (match.characterDigest != own.characterDigest) {
         kind = MismatchKind::Character;
         reason = "the character differs from the Match's (character digest: skeleton, clips, hit shapes)";
@@ -1525,6 +1529,7 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
     found.kind = kind;
     found.matchArena = match.arenaId;
     found.matchTeamRules = match.teamRulesId;
+    found.matchStage = match.stageId;
     found.reason = std::move(reason);
     return {};
 }
@@ -2092,7 +2097,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(LocalDeaths{});
         world.SetResource(CarriedAtEntry{options.carried, {}});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
-        world.SetResource(ActiveRules{options.content->rules.teamRules[played.teamRules].id, played.digest});
+        world.SetResource(ActiveRules{options.content->rules.teamRules[played.teamRules].id, options.content->rules.stages[played.stage].id, played.digest});
         // The arena's furnishing: every object of its scene, at every end with the same ids -- with a net, placed at
         // both ends (net's Placed: the Match attaches them, it never spawns them).
         for (const K::EntityId placed : PutScene(options.content->scenes[options.arena], world)) {
@@ -2111,6 +2116,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         MatchInfo info;
         if (end != WorldEnd::Client) {
             info.teamRulesId = options.content->rules.teamRules[played.teamRules].id;
+            info.stageId = options.content->rules.stages[played.stage].id;
             info.rulesDigest = played.digest;
             info.arenaDigest = arenaDigest;
             info.sceneDigest = sceneDigest;

@@ -120,6 +120,7 @@ namespace {
 std::string MismatchText(const PW::ContentMismatch& mismatch) {
     switch (mismatch.kind) {
     case PW::MismatchKind::TeamRules: return "Match は別のルール（" + mismatch.matchTeamRules + "）を遊んでいます";
+    case PW::MismatchKind::Stage: return "Match は別の場（" + mismatch.matchStage + "）を遊んでいます";
     case PW::MismatchKind::Rules: return "ルール「" + mismatch.matchTeamRules + "」の規則が Match と違います";
     case PW::MismatchKind::Character: return "キャラクター（骨格・アニメーション・当たり判定）が Match と違います";
     case PW::MismatchKind::Arena: return "Match は別のマップ（" + mismatch.matchArena + "）を遊んでいます";
@@ -1668,7 +1669,7 @@ K::SystemResult NoteCarriedReplies(K::MessageReader<PW::CarriedReceived> receipt
 }
 
 // Which game the screen is and where it goes back to: the Gateway's room the lobby leaves (multiplayer), the player's
-// save and whether the rules it plays write the game's result back (sim::ResultRules); multiplayer's hand-in: its seconds
+// save and whether the rules it plays take the carried items from it (sim::EntryRules); multiplayer's hand-in: its seconds
 // (client.json's hand_in), the user it plays as, the Gateway it came through and how long the Match keeps a seat by the
 // rules it plays (sim::SeatRules: the save's entry); the leave's and the reconnection's seconds (client.json's reconnect), the
 // ResumeMatch whose attempt the game is (none: a game entered), and where the Client would have started
@@ -1677,12 +1678,10 @@ struct GameOrigin final {
     Screen screen = Screen::MultiGame;
     std::uint64_t room = 0;
     std::string savePath;
-    bool writeBack = false;
-    // Whether the game takes the carried items from the save (the stage's entry rules): not, it neither hands in, nor
-    // writes the save in any way.
+    // Whether the game takes the carried items from the save (the stage's entry rules), and so writes back what the
+    // player has when it ends: not, it neither reads nor hands in, nor writes the save in any way.
     bool takesCarried = false;
     std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
-    std::string stage;       // the screen's (ScreenChange::stage): the game again on another arena or team rule
     std::optional<N::NetConnectTarget> connect;  // the screen's (ScreenChange::connect): the game again on another arena
     std::shared_ptr<const PW::GameContent> game;  // the arenas and team rules this Client has
     PW::HandInSeconds handIn;
@@ -2068,7 +2067,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
         }
         const auto settled = RewriteSave(origin->savePath, [&](PlayerSave& save) {
             if (!entry->stashed) StashRefused(save, entry->entered, sim->refused);
-            SettleSoloGame(save, origin->writeBack, sim->carried, sim->deaths);
+            SettleSoloGame(save, sim->carried, sim->deaths);
         });
         const std::string status = settled ? "撤退しました（死亡 " + std::to_string(sim->deaths) + " 回）。記録しました"
                                            : "撤退しました。記録できません: " + SaveText(settled.error());
@@ -2233,9 +2232,9 @@ K::SystemResult WriteReceipt(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     return {};
 }
 
-// Frame World, multiplayer: the Match settled this game's request (CarriedOut): one write by the mode's
-// result.write_back (SettleMultiGame: the receipt's step first when it was not taken; the game's deaths; the entry
-// cleared), then back to the lobby.
+// Frame World, multiplayer, on a stage that takes the carried items: the Match settled this game's request (CarriedOut):
+// one write (SettleMultiGame: the receipt's step first when it was not taken; what the player carried out; the game's
+// deaths; the entry cleared), then back to the lobby.
 K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<EntryCarried> entry, K::Res<MultiDeaths> deaths,
                             K::Res<LeaveState> leave, K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
     if (origin->screen != Screen::MultiGame || !origin->takesCarried || request.Read().next || leave->started || state.Read().settled ||
@@ -2244,7 +2243,7 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
     }
     const PW::CarriedOut& out = *sim->outcome;
     const auto written = RewriteSave(origin->savePath, [&](PlayerSave& save) {
-        SettleMultiGame(save, entry->receipt, origin->writeBack, entry->items, out.refused, out.items, deaths->count);
+        SettleMultiGame(save, entry->receipt, entry->items, out.refused, out.items, deaths->count);
     });
     HandInState& now = state.Get();
     now.settled = true;
@@ -2314,12 +2313,15 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
             return {};
         }
     } else if (const PW::ContentMismatch& mismatch = sim->mismatch; mismatch.kind != PW::MismatchKind::None) {
-        // Another team rule or arena (not the same one with other content): played again when this Client has both.
-        const bool another = mismatch.kind == PW::MismatchKind::TeamRules || mismatch.kind == PW::MismatchKind::Arena;
+        // Another team rule, stage or arena (not the same one with other content): played again on the Match's when
+        // this Client has them all.
+        const bool another = mismatch.kind == PW::MismatchKind::TeamRules || mismatch.kind == PW::MismatchKind::Stage ||
+                             mismatch.kind == PW::MismatchKind::Arena;
         if (from.screen == Screen::MultiGame && from.connect && another && from.game) {
-            if (from.game->FindArena(mismatch.matchArena) && from.game->FindTeamRules(mismatch.matchTeamRules)) {
+            if (from.game->FindArena(mismatch.matchArena) && from.game->FindTeamRules(mismatch.matchTeamRules) && from.game->FindStage(mismatch.matchStage)) {
                 request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = mismatch.matchArena,
-                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition, .stage = from.stage, .entry = *entry};
+                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition, .stage = mismatch.matchStage,
+                                            .entry = *entry};
                 request->next->deaths = deaths->count;
                 request->next->deathSeen = deaths->respawnSeen;
                 if (attempt) request->next->resume = ResumeOf(from, handIn.Read(), real->elapsed);
@@ -2909,7 +2911,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);
-    GameOrigin origin{change.screen, change.room, SavePath(dataDirectory), tables.result.writeBack, tables.entry.carried, change.expedition, change.stage,
+    GameOrigin origin{change.screen, change.room, SavePath(dataDirectory), tables.entry.carried, change.expedition,
                       change.connect, options.content->game, start->config.handIn, user, start->gateway.ToString(),
                       tables.seat.holdSeconds, start->config.reconnect, change.resume, start->afterSplash};
     SoloEntry entry{change.carried};

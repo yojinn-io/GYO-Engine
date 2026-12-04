@@ -2152,14 +2152,6 @@ std::shared_ptr<const PW::GameContent> AllOnField() {
 // TwoExpeditions with coop after survival.
 std::shared_ptr<const PW::GameContent> TwoTeamRules() { return WithCoop(*TwoExpeditions(), false); }
 
-// base with common rules that do not write a game's result back (the shipped ones do: result is the common rules' until
-// the stage rules decide it, map-is-map declaration 7).
-std::shared_ptr<const PW::GameContent> NoWriteBack(const PW::GameContent& base) {
-    auto content = std::make_shared<PW::GameContent>(base);
-    content->rules.common.tables.result.writeBack = false;
-    return content;
-}
-
 } // namespace
 
 // Portable mode (the user's decision of 2026-11-26, after Godot's self-contained mode): a file named "portable" beside
@@ -2557,7 +2549,7 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
     const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = EnteringSave().carried};
-    Setup setup(1, 4, 0, game, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, NoWriteBack(*ShippedContent()));
+    Setup setup(1, 4, 0, game, directory.Utf8());
     // The player's directory becomes a file while the player is made: the save at its path can be neither read nor written.
     const std::filesystem::path moved = directory.path.string() + ".moved";
     std::filesystem::rename(directory.path, moved);
@@ -2578,34 +2570,33 @@ TEST_CASE("client: single player: refused entries that cannot be moved to the st
                   "[sv-solo-stash-retried] " << FileText(path));
 }
 
-TEST_CASE("client: single player: rules that do not write back: the carried list stays, the record counts the game and its death") {
+TEST_CASE("client: training: a single player's game on the training stage reads and writes nothing of the save") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
-    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .carried = EnteringSave().carried};
-    Setup setup(1, 4, 0, game, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, NoWriteBack(*ShippedContent()));
+    const std::string before = FileText(path);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // 開始: the first map, the training ground
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-train-solo-reads] " << setup.Screen().stage);
+    CHECK_MESSAGE(setup.Screen().carried.empty(), "[pvp-train-solo-reads] the room read nothing: empty-handed");
     PlaySolo(setup);
     K::World& solo = setup.Solo();
     const K::EntityId own = PW::OwnPlayer(solo);
     REQUIRE(own != 0);
-    const K::EntityId nailer = PW::ItemInSlot(solo, own, 1);
-    REQUIRE(nailer != 0);
-    solo.GetMut<PW::Magazine>(nailer)->rounds = 2;
-    // Killed once: it respawns with its items (the deaths are counted whatever the rules write back).
+    CHECK_MESSAGE(PW::ItemInSlot(solo, own, 1) == 0, "[pvp-train-solo-reads] nothing in hand");
     PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
     dead.hp = 0;
     dead.life = object_fps_pvp::sim::LifeState::Dead;
     dead.respawnTick = TickOf(solo) + 10;
     solo.Insert(own, dead);
     setup.Frames(16);
-    REQUIRE(solo.Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Alive);
     EvacuateSolo(setup);
-    const auto save = PC::ReadSave(path);
-    REQUIRE(save.has_value());
-    // The list it entered with, less the refused entry (in the stash once: not back in the carried list).
-    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{EnteringSave().carried[0], EnteringSave().carried[1]}), "[sv-solo-no-write-back] " << FileText(path));
-    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-no-write-back-stash] " << FileText(path));
-    CHECK_MESSAGE(save->record == (PC::PlayerRecord{2, 5}), "[sv-solo-record-no-write-back] " << save->record.games << " " << save->record.deaths);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-train-solo-writes] the save untouched: " << FileText(path));
 }
 
 TEST_CASE("client: single player: a save that does not read keeps the player in the room, unwritten; a game left midway writes nothing") {
@@ -4413,7 +4404,11 @@ TEST_CASE("network: through the Gateway: a room made, readied and started, playe
                     "the lobby read the record: " << client.Binding("record") << " / " << client.Binding("notice"));
     const std::string before = client.Binding("record");
     REQUIRE(RunUntil(client, loaded, 20));
-    for (int i = 0; i < 5; ++i) Press(client, I::KeyCode::Tab);
+    // The second map (the fifth button): a field, whose game writes the save (the first, the training ground, does not:
+    // safehouse phase 1 declaration, T); then create (the sixth).
+    for (int i = 0; i < 4; ++i) Press(client, I::KeyCode::Tab);
+    Press(client, I::KeyCode::Enter);
+    Press(client, I::KeyCode::Tab);
     Press(client, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::Room; }, 20), client.Binding("status"));
     REQUIRE(RunUntil(client, loaded, 20));
@@ -4818,8 +4813,7 @@ TEST_CASE("client: multiplayer: once the content check passes the entry is writt
     WriteStart(directory, MultiSave());
     auto setup = MultiSetup(directory);
     const std::uint64_t request = setup->Screen().entry ? setup->Screen().entry->request : 0;
-    REQUIRE_MESSAGE(request != 0, "[sv-entry-request] the game took an entry from the save");
-    CHECK(setup->Screen().entry->items == MultiSave().carried);
+    REQUIRE_MESSAGE(request != 0, "[sv-entry-request] the game made an entry");
     // Before the check passes: no hand-in, so no player at the Match, and the save as it was.
     bool earlyPlayer = false;
     bool earlyEntry = false;
@@ -4833,6 +4827,8 @@ TEST_CASE("client: multiplayer: once the content check passes the entry is writt
     CHECK_MESSAGE(!earlyPlayer, "[sv-hand-in-after-check] no player before the content check passed");
     CHECK_MESSAGE(!earlyEntry, "[sv-entry-before-hand-in] no entry before the content check passed");
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }), "[sv-receipt-written]");
+    // What was handed in is the save's carried list, read at the first hand-in (safehouse phase 1 declaration, Q-T3).
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items == MultiSave().carried, "[sv-entry-at-hand-in]");
     const PC::PlayerSave save = ReadBack(directory);
     CHECK_MESSAGE(save.carried.empty(), "[sv-receipt-written] the carried list is the Match's now");
     const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 5}, {"nailer_v2", 12, 0}};
@@ -4894,11 +4890,61 @@ TEST_CASE("client: multiplayer: the settlement written back: the carried list is
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[sv-outcome-deaths-once] leaving does not add them again");
 }
 
-TEST_CASE("client: multiplayer: built again on the Match's team rule, the entry is kept; rules that do not write back") {
+TEST_CASE("client: multiplayer: a game whose Match plays another stage is built again on it, the entry kept") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    // The Client starts on the training stage (the first: --connect says none); the Match plays the field.
+    auto setup = MultiSetup(directory);
+    const std::uint64_t request = setup->Screen().entry->request;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().stage == "field"; }, 2000), "[pvp-stage-followed] " << setup->Screen().stage);
+    REQUIRE(setup->Screen().entry.has_value());
+    CHECK_MESSAGE(setup->Screen().entry->request == request, "[pvp-stage-followed] the same request");
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 2000), "[pvp-stage-followed] handed in on the Match's stage");
+}
+
+TEST_CASE("client: training: a multiplayer game on the training stage reads and writes nothing of the save") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = *training](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->mismatch.same; }, 2000));
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 400), "[pvp-train-client-no-hand-in] seated");
+    setup->Frames(60);
+    CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->pending.empty(), "[pvp-train-client-no-hand-in] nothing handed in");
+    CHECK_MESSAGE(MatchItems(*setup) == 0, "[pvp-train-client-no-hand-in] empty-handed at the Match");
+    KillAtMatch(*setup);
+    setup->Frames(40);
+    // Evacuated (the pause's first button, once the loading page has left): out of the game, the save byte for byte as
+    // it was.
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).started && PC::StatusOf(setup->Client()).ready; }, 2000));
+    setup->Frames(3);
+    setup->Press(I::KeyCode::Escape);
+    setup->Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup->Client().Get<GYO::Engine::Ui::UiRootState>(setup->Root());
+        if (state != nullptr && state->runtime) break;
+        setup->Frames(1);
+    }
+    REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "pause");
+    setup->Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200));
+    setup->Frames(10);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-train-leave-writes] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: multiplayer: built again on the Match's team rule, the entry is kept") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
     // The Match plays coop, the Client starts on survival (the first): the game is built again on coop.
-    const auto content = NoWriteBack(*WithCoop(*ShippedContent(), false));
+    const auto content = WithCoop(*ShippedContent(), false);
     const auto coop = content->FindTeamRules("coop");
     REQUIRE(coop.has_value());
     auto setup = MultiSetup(directory, *coop, content, content);
@@ -4906,23 +4952,10 @@ TEST_CASE("client: multiplayer: built again on the Match's team rule, the entry 
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().teamRules == "coop"; }, 2000), "the game built again on coop");
     REQUIRE(setup->Screen().entry.has_value());
     CHECK_MESSAGE(setup->Screen().entry->request == request, "[sv-rebuild-keeps-entry] the same request");
-    CHECK(setup->Screen().entry->items == MultiSave().carried);
     REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    // The list the first hand-in read from the save (safehouse phase 1 declaration, Q-T3).
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items == MultiSave().carried, "[sv-entry-at-hand-in]");
     CHECK_MESSAGE(MatchItems(*setup) == 5, "[sv-rebuild-keeps-entry] one set of items at the Match");
-    // What comes out differs from what went in (rounds fired at the Match): written back, the save would take it.
-    K::World& match = GameWorld(*setup->match);
-    const K::EntityId weapon = PW::HeldWeapon(match, PlayerOf(match, 1));
-    REQUIRE(weapon != 0);
-    auto magazine = match.GetMut<PW::Magazine>(weapon);
-    REQUIRE(static_cast<bool>(magazine));
-    magazine->rounds = magazine->rounds == 1 ? 2 : 1;
-    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
-    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200));
-    const PC::PlayerSave save = ReadBack(directory);
-    CHECK_MESSAGE(save.carried == PlayerLoadout(), "[sv-outcome-no-write-back] the entered list less the refused entry");
-    const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 5}, {"nailer_v2", 12, 0}};
-    CHECK_MESSAGE(save.stash == stash, "[sv-outcome-no-write-back] the refused entry once, in the stash");
-    CHECK(!save.entry);
 }
 
 TEST_CASE("client: multiplayer: while the Match is slow the hand-in is sent again; one receipt is written and nothing is made twice") {

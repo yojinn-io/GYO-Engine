@@ -15,7 +15,7 @@
 | 批 | 狀態 | 備註 |
 |---|---|---|
 | **E1** `v8-product-expedition` | **完成**（先合併，等使用者在主會話說「合併 #421」，HANDOFF `v8-arch-gyo2-421-e1-before-422`） | 純粹 Code Review 已處理（第 1.6 節）；相關突變 33/33；L1 三平台 success（`d321de24d`，run 46932316427）；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
-| **T** `v8-product-training-no-save` | **停下等使用者**：Q-T1、Q-T2、Q-T3（第 2.3 節）。不依賴三題的部分已實作（未過 L1） | 分支 `claude/gyo2-safehouse-phase1-t`。本機：world 187 案中 184 過（剩 `result` 三案，等 Q-T2）；client 卡在多人上繳的第一案（`--connect` 的 Client 用預設場地，和 Match 的 `field` 對不上，等 Q-T1；該案另有一行讀檔時點的斷言，等 Q-T3），之後的多人案沒有跑到 |
+| **T** `v8-product-training-no-save` | 實作中：Q-T1、Q-T2、Q-T3 已定 A（第 2.3 節） | 分支 `claude/gyo2-safehouse-phase1-t`（PR #431） |
 | **S1** `-safehouse-base` | 等 E1、T | Goxel 圖未到，先用初稿 |
 | **S4** `-stash-ui` | 等 S1 | — |
 
@@ -115,7 +115,9 @@ Fable／high（`pure-code-reviewer`，只給 git 範圍 `05ec2ede5..2c0480953`�
 | T-P3 | 拿掉 #404 為訓練圖做的「上繳、結束時還原」 | #414 第 11.6 節（主會話判） |
 | T-P4 | 「收不收身上」由這一段的規則說，取代程序選項 `waitForHandIn`（同一個 Match 會先後玩好幾段） | #414 第 4.1、6.2 節 |
 
-### 2.3 要使用者決定的兩點
+### 2.3 使用者決定的三點
+
+**已定**（2026-12-04，使用者本人在主會話：「Q-T1、Q-T2、Q-T3 都選 A」；HANDOFF `v8-arch-gyo2-safehouse-t-q1-q3`）：Q-T1 A（`MatchInfo` 加 `stageId`）、Q-T2 A（只留 `entry`，拿掉 `result` 種類與 #404「收了又還原」的分支；推翻 #404 C1 與 #422 第 2.2 節把 `result` 列成一個種類的寫法，使用者同意）、Q-T3 A（多人在第一次上繳時讀「身上」；#404 一行斷言照改判定的檢證改寫）。下表留作依據。
 
 | # | 問題（例子） | 選項 | 推薦 |
 |---|---|---|---|

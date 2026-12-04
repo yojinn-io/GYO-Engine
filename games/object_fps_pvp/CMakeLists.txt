@@ -55,7 +55,6 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/PlanarMovement.cpp
     src/sim/PlayerAnimation.cpp
     src/sim/EntryRules.cpp
-    src/sim/ResultRules.cpp
     src/sim/ReachRules.cpp
     src/sim/SeatRules.cpp
     src/sim/WeaponRules.cpp)

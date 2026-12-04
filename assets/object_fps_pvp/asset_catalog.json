@@ -56,8 +56,6 @@
     {"id": "object_fps_pvp.movement_rules", "type": "text", "path": "rules/movement_rules.json"},
     {"id": "object_fps_pvp.damage_rules", "type": "text", "path": "rules/damage_rules.json"},
     {"id": "object_fps_pvp.death_rules", "type": "text", "path": "rules/death_rules.json"},
-    {"id": "object_fps_pvp.result_write_back", "type": "text", "path": "rules/result_write_back.json"},
-    {"id": "object_fps_pvp.result_no_write_back", "type": "text", "path": "rules/result_no_write_back.json"},
     {"id": "object_fps_pvp.entry_carried", "type": "text", "path": "rules/entry_carried.json"},
     {"id": "object_fps_pvp.entry_empty", "type": "text", "path": "rules/entry_empty.json"},
     {"id": "object_fps_pvp.seat_rules", "type": "text", "path": "rules/seat_rules.json"},

@@ -67,7 +67,6 @@ constexpr RuleKind kRuleKinds[] = {
     Kind<&RuleTables::interaction, &sim::ParseInteractionRules>("interaction", kBothEnds),
     Kind<&RuleTables::groundItems, &sim::ParseGroundItemRules>("ground_items", kBothEnds),
     Kind<&RuleTables::entry, &sim::ParseEntryRules>("entry", kBothEnds),
-    Kind<&RuleTables::result, &sim::ParseResultRules>("result", kBothEnds),
     Kind<&RuleTables::seat, &sim::ParseSeatRules>("seat", kMultiEnd),
 };
 inline constexpr std::size_t kKindCount = std::size(kRuleKinds);

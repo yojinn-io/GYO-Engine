@@ -86,7 +86,6 @@ void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v) { HashValue(h,
 void HashValue(GYO::Kernel::Hasher& h, const GroundItemRules& v) { HashValue(h, v.reach); }
 
 void HashValue(GYO::Kernel::Hasher& h, const EntryRules& v) { HashValue(h, static_cast<std::uint8_t>(v.carried ? 1 : 0)); }
-void HashValue(GYO::Kernel::Hasher& h, const ResultRules& v) { HashValue(h, static_cast<std::uint8_t>(v.writeBack ? 1 : 0)); }
 
 void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.holdSeconds.has_value() ? 1 : 0));

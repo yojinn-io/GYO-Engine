@@ -138,23 +138,24 @@ struct GameContent final {
 // (the Client hears a cue behind the map at a lower gain; present/SoundCues.hpp HeardGains).
 [[nodiscard]] bool Blocked(const GYO::Engine::Physics3d::BoxSet& walls, const Math::Vec3& a, const Math::Vec3& b);
 
-// What differs from the Match's (FollowMatchContent compares in this order): another team rule, the same team rule
-// with other rules (the rules digest), another character (the character digest), another arena, the same arena with
-// other bounds, floor, kill height or spawns (the arena digest), the same arena furnished otherwise (the scene digest:
-// its scene's objects), the same arena with other walls (the walls digest). TeamRules and Arena are another match this
-// Client may have; the others are other content.
-enum class MismatchKind : std::uint8_t { None = 0, TeamRules, Rules, Character, Arena, ArenaData, Scene, Walls };
+// What differs from the Match's (FollowMatchContent compares in this order): another team rule, another stage, the same
+// team rule and stage with other rules (the rules digest), another character (the character digest), another arena, the
+// same arena with other bounds, floor, kill height or spawns (the arena digest), the same arena furnished otherwise (the
+// scene digest: its scene's objects), the same arena with other walls (the walls digest). TeamRules, Stage and Arena are
+// another match this Client may have; the others are other content.
+enum class MismatchKind : std::uint8_t { None = 0, TeamRules, Stage, Rules, Character, Arena, ArenaData, Scene, Walls };
 
 // Why this Client cannot play the Match's match (kind None: it can). Set by FollowMatchContent; it only says what
-// differs, the program decides (it may build its game again on matchTeamRules and matchArena when it has them -- kind TeamRules
-// or Arena -- or leave).
+// differs, the program decides (it may build its game again on matchTeamRules, matchStage and matchArena when it has
+// them -- kind TeamRules, Stage or Arena -- or leave).
 struct ContentMismatch final {
     MismatchKind kind = MismatchKind::None;
     // In the player's words: what differs, with both ends' values.
     std::string reason;
-    // The arena and the team rule the Match plays.
+    // The arena, the team rule and the stage the Match plays.
     std::string matchArena;
     std::string matchTeamRules;
+    std::string matchStage;
     // Every part was compared (the walls too, once this World built its own) and none differs: the content check has
     // passed (a Client hands its items in only then: save-loadout declaration 6.3).
     bool same = false;

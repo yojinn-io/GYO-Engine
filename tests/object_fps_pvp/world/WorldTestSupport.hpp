@@ -569,9 +569,7 @@ inline const RuleFileList kShippedRuleFiles = {{"movement", "rules/movement_rule
                                                {"ground_items", "rules/ground_item_rules.json"}};
 
 // The shipped field stage's rule files (stages/field.json's rules): the kinds a stage owns.
-inline const RuleFileList kShippedStageFiles = {{"death", "rules/death_rules.json"},
-                                                {"entry", "rules/entry_carried.json"},
-                                                {"result", "rules/result_write_back.json"}};
+inline const RuleFileList kShippedStageFiles = {{"death", "rules/death_rules.json"}, {"entry", "rules/entry_carried.json"}};
 
 // Rule files as a layer's "rules" object.
 inline std::string RuleFilesJson(const RuleFileList& files) {

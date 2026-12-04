@@ -224,6 +224,21 @@ TEST_CASE("world: hand-in: a connection is seated only in the frame its hand-in 
     CHECK_MESSAGE(session.FramesUntil([&] { return PW::OwnPlayer(session.Client(0)) == player; }, 60), "the Client controls the player made from its list");
 }
 
+TEST_CASE("world: training: on a stage that takes nothing a connection is seated at once, empty-handed, with no hand-in") {
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    HandInSession session(1, [stage = *training](PW::WorldOptions& options) {
+        HandInMatch()(options);
+        options.stage = stage;
+    });
+    session.Connect(0, 1);
+    REQUIRE(session.FramesUntil([&] { return session.Connected(0); }));
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return PlayersOf(session.Match(), 1) == 1; }, 90), "[pvp-train-match-seats] seated without a hand-in");
+    CHECK_MESSAGE(!Seated(session.Match()).waitForHandIn, "[pvp-train-match-seats] the stage takes nothing");
+    CHECK(Seated(session.Match()).waiting.empty());
+    CHECK_MESSAGE(Items(session.Match()) == 0, "[pvp-train-match-seats] empty-handed");
+}
+
 TEST_CASE("world: hand-in: a hand-in is kept for the Peer that sent it: of two waiting connections of one user, the sender is seated") {
     HandInSession session(2);
     // A user id no entity of the Match has: a hand-in kept by the user would be found by no waiting Peer.

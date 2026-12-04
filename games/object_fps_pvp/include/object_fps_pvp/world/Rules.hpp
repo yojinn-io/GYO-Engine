@@ -25,8 +25,8 @@
 // that require them: movement (sim/MovementRules.hpp, both: the world's gravity and hold_jump; a character's speeds
 // and jump are its own, character.json's movement), damage (sim/DamageRules.hpp, neither; none: a landing
 // never hurts), death (sim/DeathRules.hpp, both), interaction and ground_items (sim/ReachRules.hpp, both), entry
-// (sim/EntryRules.hpp, both: whether a game takes the player's carried items from the save), result
-// (sim/ResultRules.hpp, both: whether a game's result is written back into the save) and seat (sim/SeatRules.hpp, the
+// (sim/EntryRules.hpp, both: whether a game takes the player's carried items from the save, and so writes back what the
+// player has when it ends) and seat (sim/SeatRules.hpp, the
 // multiplayer end: how long the Match keeps a seat whose connection ended). The weapons
 // and the items are the game's content (sim/WeaponRules.hpp, sim/ItemDefinition.hpp), the same in every match, and go
 // into every rules digest. The arena a match plays adapts to the rules: it decides none of them (arena-rules-split
@@ -38,7 +38,6 @@
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/ReachRules.hpp"
-#include "object_fps_pvp/sim/ResultRules.hpp"
 #include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
@@ -98,7 +97,6 @@ struct RuleTables final {
     sim::InteractionRules interaction;
     sim::GroundItemRules groundItems;
     sim::EntryRules entry;
-    sim::ResultRules result;
     sim::SeatRules seat;
 };
 
@@ -142,11 +140,12 @@ struct InstalledRules final {
     std::vector<StageContent> stages;
 };
 
-// The team rule this World plays (WorldOptions::teamRules) and the digest of its rules: put before the first frame, never
-// written after. Not decision data, and not GameRules (LoadArena writes that while the World generates). A Client
-// compares it with the Match's (FollowMatchContent).
+// The team rule and the stage this World plays (WorldOptions::teamRules, stage) and the digest of its rules: put before
+// the first frame, never written after. Not decision data, and not GameRules (LoadArena writes that while the World
+// generates). A Client compares it with the Match's (FollowMatchContent).
 struct ActiveRules final {
     std::string teamRulesId;
+    std::string stageId;
     std::uint64_t rulesDigest = 0;
 };
 void HashValue(GYO::Kernel::Hasher&, const ActiveRules&);
