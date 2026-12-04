@@ -271,7 +271,8 @@ inline constexpr std::uint32_t kMeshVisibilityRangesSlot = 0;
 //   length is its width. x = normalize(cross(toCamera, y)) x width, z = normalize(cross(x, y)) x width (the Camera
 //   facing's axes when the velocity is across the line of sight); a velocity of zero or along the line of sight: the
 //   Camera facing at the width. toCamera: a perspective camera's position - the particle's; an orthographic camera's
-//   -forward (clipFromWorld's w column's first three lanes zero; worldFromView's row 2 is its forward axis).
+//   -forward (an orthographic camera's clip w does not depend on the position: Matrix4's values[3], [7], [11] of
+//   clipFromWorld, HLSL's clipFromWorld[0..2].w, are zero; worldFromView's row 2 is its forward axis).
 inline constexpr std::string_view kParticleBillboardVertexSource = "particle_billboard.vert.hlsl";
 inline constexpr std::string_view kParticleVelocityVertexSource = "particle_velocity.vert.hlsl";
 

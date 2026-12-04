@@ -160,12 +160,12 @@
   },
   {
    "id": "ef-velocity-forward",
-   "what": "E.4.2 point 4: for a perspective camera the Velocity facing's across axis is taken from the camera's forward axis, not its position",
+   "what": "E.4.2 point 4 (and E.5.2 point 3: the trails share ToCamera): for a perspective camera the Velocity facing's across axis is taken from the camera's forward axis, not its position",
    "guards": [
     "render-effects-declaration E.4.6 RD-26"
    ],
    "file": "engine/modules/render/shaders/CameraFacing.hlsli",
-   "find": "    return Orthographic() ? -CameraForward() : worldFromView[3].xyz - at;\n",
+   "find": "    return CameraIsOrthographic() ? -CameraForward() : worldFromView[3].xyz - at;\n",
    "replace": "    return -CameraForward() + 0.0f * at;\n",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu effects: a particle along its velocity*",

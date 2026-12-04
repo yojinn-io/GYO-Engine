@@ -80,8 +80,8 @@ Owner：渲染 E 段的任務卡。本機分支 `claude/gyo2-render-e2-local`（
 
 **修完後的驗證**（本機 macOS arm64，Metal）：
 
-- 測試：標籤 cpu／shader／gpu（network 以外）310/310 過；拖尾與 `effect_render` 的 19 案 384 個斷言、`sdl_gpu.effects` 9 案都過。E1 與既有的期待值沒改。
-- 突變：`effects_mutations.json` 20/20 killed（`ef-trail-side-world-axis`、`ef-trail-points-kept`、`ef-trail-head-lags` 的 find 隨程式改寫，意思不變；`ef-velocity-forward` 的 find 沒動）。
+- 測試：標籤 cpu／shader／gpu（network 以外）310/310 過；拖尾與 `effect_render` 的 19 案 384 個斷言、`sdl_gpu.effects` 9 案都過。E1 與既有的期待值沒改（之後正交相機那一節改了一個，見那一節的五點）。
+- 突變：`effects_mutations.json` 20/20 killed（`ef-trail-side-world-axis`、`ef-trail-points-kept`、`ef-trail-head-lags` 的 find 隨程式改寫，意思不變；`ef-velocity-forward` 的 find 沒動；之後被正交相機那一節改寫）。
 - 審查後加的判定，各注入一次它守的錯誤確認會失敗（scratchpad 的臨時目錄，不進 repo：第 E.5.4 節的門檻 5 已用滿）：`TrailVertices` 不看 `ends`（`[fx-trail-restart]`）、關掉時不標 `ends`（`[er-trail-restart]`）、沒有方向的點不找最近的方向（「沒有方向的點」一案），3/3 失敗在對應處。沿視線分支的法線（D7）只影響打光，沒有判定。
 
 ## 正交相機的朝向（主會話判，HANDOFF `v8-arch-gyo2-render-e-ortho-facing`）
@@ -94,9 +94,9 @@ Owner：渲染 E 段的任務卡。本機分支 `claude/gyo2-render-e2-local`（
 **改判定的檢證（五點）**：E1 的 `sdl_gpu effects: a particle along its velocity ...` 一案最後一段。
 
 1. **原本守的性質**：`Velocity` 的橫軸朝「這個 pass 的相機位置」，不是相機的前方軸（`[ge-velocity-camera-position]`：正交投影、相機位置放在粒子正下方時，quad 側對畫面、0 個像素）。
-2. **放寬的面**：正交相機不再看位置——同一個輸入（正交投影、相機在正下方）的期待從 0 個像素改成 12 個（quad 朝相機的反前方，同第一段的畫面），標籤改成 `[ge-velocity-orthographic]`。這是主會話的判定，不是為了讓測試通過。
+2. **放寬的面**：正交相機不再看位置——同一個輸入（正交投影、相機在正下方）的期待從 0 個像素改成 12 個（quad 朝相機的反前方，同第一段的畫面），標籤改成 `[ge-velocity-orthographic]`。這是主會話的判定，不是為了讓測試通過。另一面（審查 D1 指出、原本沒寫到）：既有用 `Ortho()` 的判定——`[ge-velocity-long]`、`[ge-velocity-front]`、`[ge-velocity-fallback]`、`[ge-trail-band]`、`[ge-trail-front]`、`[ge-trail-fade]`、`[ge-trail-view]`、`[ge-trail-sight]`——期待值沒變，但現在驗的是 −forward 分支，不再驗「位置」分支；兩個 cull Back 的判定（`*-front`）因此不再守透視分支的正反面。
 3. **收緊的面**：正交相機的朝向有判定了（原本沒有任何判定說正交相機該怎樣）；拖尾也有同樣一對（`[ge-trail-orthographic]`、`[ge-trail-perspective-position]`）。
-4. **放寬的性質是否仍由別的判定守著**：「透視相機朝位置」改由同一案的透視一段守（`[ge-velocity-camera-position]`，新輸入），拖尾由 `[ge-trail-perspective-position]` 守；兩支 shader 共用 `ToCamera`。突變 `ef-velocity-forward`（透視相機用前方軸）的 find 隨程式改寫到 `ToCamera` 的透視分支，仍被 `[ge-velocity-camera-position]` 殺掉。
+4. **放寬的性質是否仍由別的判定守著**：「透視相機朝位置」改由同一案的透視一段守（`[ge-velocity-camera-position]`，新輸入，審查後加上 `Count` 8），拖尾由 `[ge-trail-perspective-position]` 守；透視分支的正反面（D1）由審查後加的兩個 cull Back 判定守（`[ge-velocity-perspective-front]`、`[ge-trail-perspective-front]`，同一輸入、期待同樣的像素數）；兩支 shader 共用 `ToCamera`。突變 `ef-velocity-forward`（透視相機用前方軸）的 find 隨程式改寫到 `ToCamera` 的透視分支，仍被 `[ge-velocity-camera-position]` 殺掉。
 5. **根據與證據**：主會話的判定（HANDOFF `v8-arch-gyo2-render-e-ortho-facing`）；Godot `particles_copy.glsl:260-273`（view 軸）；本機 Metal 上 `sdl_gpu.effects` 9 案 69 個斷言過；scratchpad 的臨時目錄注入「正交時仍用位置」（粒子、拖尾各一次）與「透視時用前方軸」（拖尾），見下。
 
 **驗證**（本機 macOS arm64、Metal，`-L 'cpu|shader|gpu' -LE network`）：
@@ -105,3 +105,41 @@ Owner：渲染 E 段的任務卡。本機分支 `claude/gyo2-render-e2-local`（
 - `effects_mutations.json` 20/20 killed（`ef-velocity-forward` 改寫後仍被殺）。
 - scratchpad 的臨時檢查 3/3 killed（不進目錄，E2 的突變配額已用完）：`rv-ortho-ignored-velocity`（正交時粒子仍朝位置）、`rv-ortho-ignored-trail`（正交時拖尾仍朝位置）、`rv-perspective-forward-trail`（透視時拖尾用前方軸）。
 - L1 還沒跑：E2 等 #418 合併後從 gyo2 開新 PR 再 dispatch。
+
+### 審查（設計審查 Opus／high、純粹 Code Review Fable／high；範圍 `4abe9c07b`）
+
+證據摘錄在主 checkout 的 `build/evidence/v8-arch-gyo2-render-e2/`（不進 git）。
+
+修了的：
+
+| 代號 | 指摘 | 怎麼修 |
+| --- | --- | --- |
+| D1（必修） | 既有的 cull Back 判定改走 −forward，透視分支的正反面沒有判定；五點沒寫 | 加 `[ge-velocity-perspective-front]`、`[ge-trail-perspective-front]`；五點第 2、4 點補述；臨時檢查「透視分支 toCamera 反向」粒子、拖尾各一 |
+| D2 | `ShaderAbi.hpp` 的「w column」是 HLSL 的看法 | 改寫成 Matrix4 的 values[3]、[7]、[11]＝HLSL 的 clipFromWorld[0..2].w |
+| D3 | 「forward axis of unit length」只在沒縮放時成立 | 改成「forward axis over its z scale」 |
+| D5 | 宣告 E.4.2 的 cross 順序和程式差一個負號（既有） | 改成 cross(相機位置 − 粒子位置, Y) |
+| D6、P3 | `[ge-velocity-camera-position]` 沒有 `Count` | 加 `Count` 8 |
+| D7、P7 | `ef-velocity-forward` 改的是共用的 `ToCamera`，`what` 只講粒子 | `what` 補上拖尾共用 |
+| D8 | 前一節的「find 沒動」「期待值沒改」已被這一節取代 | 加指向這一節的一句 |
+| P2a、P2b、P6 | 判定用絕對 epsilon，值與 `kParallel` 同、意義不同；`Orthographic()` 是謂詞卻和回傳矩陣的同名 | 改成精確比較 `all(w == 0)`（Bevy `bevy_pbr/src/decal/clustered.wesl:159-161`、Godot `scene/resources/material.cpp:1344` 都是精確比較；Engine 的 `Inverse` 對仿射矩陣算出精確的 0），刪 `kOrthographicW`，改名 `CameraIsOrthographic()` |
+| P3 | 透視矩陣、「下方的相機」重複，四分之一圈寫字面值 | 加 `Perspective()`、`Below()`，改用 `M::HalfPi`（同一個 float 值） |
+| P4 | 「下方的相機」只改 `worldFromView`，要心算才知道和 `Ortho()` 是同一台相機 | `Below()` 的註解寫明：偏心的正交視錐，畫面同 `Ortho()` |
+| P5 | `ToCamera` 兩個分支的長度意義不同 | 註解寫明（透視是距離長、正交是單位長；只拿去 cross）；現在的呼叫者都只交給與長度無關的 `UnitCross` |
+
+不修的：
+
+| 代號 | 指摘 | 理由 |
+| --- | --- | --- |
+| P1 | fragment 端（`StandardMaterial.hlsli:58-59`）的 V 仍用相機位置，正交相機下打光與拖尾的朝向不一致；正交的判定只在效果的標頭 | 是所有材質在正交相機下的既有行為，不是這次加的；改 fragment 的 V 會改變既有材質的打光，超出主會話判定的範圍（粒子和拖尾的朝向）。轉主會話當後續（Bevy 的 `calculate_view` 用同一個 `is_orthographic` 給 view vector；可以把「某點的視線」做成兩個 stage 共用的 view 函式） |
+| P2c | near > far 的正交相機（`Default2d`）或斜平行投影時，「朝相機」的符號相反 | near／far 只改深度的對應，不改畫面上 x、y 的投影；正反面（cull）由畫面上的繞向定，所以 −forward 仍是面向畫面的一側。斜平行投影目前沒有（`Projection` 只有兩種、`MakeOrthographic` 沒有 shear），與 D4 一起記錄：要支援時可以從 `clipFromWorld` 的 x、y、w 三列求齊次零向量當眼點，兩個分支合一 |
+| D4 | 帶 shear 的斜正交投影會判成正交、視線卻不是 −forward | 同上，現在碰不到，記錄 |
+| P3（拆案） | velocity 一案裝了五個情境、標題成清單 | 突變目錄用標題前綴選案例；拆案要同時改目錄的 `cases`，收益小；標籤已逐項區分 |
+| P7（反向突變、find 的排版） | 新方向（正交用 −forward）沒有目錄條目；find 綁排版 | E2 的門檻 5 已用滿，新方向由臨時檢查注入確認；find 含前導空白是目錄的既有寫法 |
+
+**審查後的驗證**（本機 macOS arm64、Metal；`origin/gyo2` 一般 merge 之後）：
+
+- merge 後的全量（審查修正前）：308/310，`gyo_os_tests`、`os.wake_fallback` 逾時；當時本機 load 約 61（`case-timing` 記錄），兩者在這條線沒有改動，load 降下後單獨重跑 2/2 過。
+- 審查修正後：`sdl_gpu.effects` 9 案 73 個斷言過；標籤 shader／gpu 18/18、`render.*` 8/8 過。
+- `effects_mutations.json` 20/20 killed。
+- scratchpad 的臨時檢查 5/5 killed：`rv-ortho-ignored-velocity`、`rv-ortho-ignored-trail`（精確比較改成永不正交）、`rv-perspective-forward-trail`、`rv-perspective-mirrored-velocity`、`rv-perspective-mirrored-trail`（透視分支 toCamera 反向，被兩個新的 cull Back 判定殺掉）。
+- L1：見 PR。

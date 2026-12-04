@@ -11,22 +11,21 @@ float3 CameraRight() { return normalize(worldFromView[0].xyz); }
 float3 CameraUp() { return normalize(worldFromView[1].xyz); }
 float3 CameraForward() { return normalize(worldFromView[2].xyz); }
 
-// Below this, the squared length of clipFromWorld's w column's first three lanes: a clip w that does not depend on the
-// position (an orthographic camera's; a perspective camera's is the view-space z, its forward axis of unit length).
-static const float kOrthographicW = 1e-12f;
-
-// Whether the pass's camera is orthographic: every point sees it along its forward axis.
-bool Orthographic()
+// Whether the pass's camera is orthographic: its clip w does not depend on the position (clipFromWorld's w column's
+// first three lanes are exactly zero; a perspective camera's are its forward axis over its z scale). Compared exactly,
+// as Bevy (clip_from_view[3].w == 1) and Godot (PROJECTION_MATRIX[3][3] != 0) do.
+bool CameraIsOrthographic()
 {
     const float3 w = float3(clipFromWorld[0].w, clipFromWorld[1].w, clipFromWorld[2].w);
-    return dot(w, w) < kOrthographicW;
+    return all(w == 0.0f);
 }
 
-// The direction from a world point towards the pass's camera: a perspective camera, to its position; an orthographic
-// one, against its forward axis (its line of sight is the same at every point).
+// Towards the pass's camera from a world point: a perspective camera, the line to its position (not normalised: its
+// length is the distance); an orthographic one, against its forward axis (its line of sight, the same at every point;
+// of unit length). Only a direction to cross with: UnitCross does not depend on the length.
 float3 ToCamera(float3 at)
 {
-    return Orthographic() ? -CameraForward() : worldFromView[3].xyz - at;
+    return CameraIsOrthographic() ? -CameraForward() : worldFromView[3].xyz - at;
 }
 
 // Below this fraction of |a|^2 |b|^2, a and b are taken as parallel (or one of them as zero): their cross has no
