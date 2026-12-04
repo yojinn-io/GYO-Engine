@@ -1,7 +1,7 @@
 // Full-screen and depth-only passes on a GPU (render-pipeline declaration section 14, A2; label gpu, ctest sdl_gpu.phases
 // and sdl_gpu.unwritten). sdl_gpu's adapter draws RenderCommands on an 8 by 8 picture and reads it back
 // (GPUDevice::Capture), each pixel compared with its colour; the full-screen passes' shaders are the tests' own
-// (shaders/, TestShaders.hpp). Tags "[gf-...]", "[gd-...]" and "[gt-unwritten-...]" are the mutants' expectations.
+// (shaders/, processed as a game's shaders, TestShaders.hpp). Tags "[gf-...]", "[gd-...]" and "[gt-unwritten-...]" are the mutants' expectations.
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -46,7 +46,7 @@ constexpr R::Color8 kCyan{0, 255, 255, 255};
 // One device for every case, carrying the tests' own shaders.
 G::GPUDevice& Device() {
     static std::unique_ptr<G::GPUDevice> device = [] {
-        auto made = G::GPUDevice::Create(nullptr, true, G::TestShaders());  // SDL's validation on
+        auto made = G::GPUDevice::Create(nullptr, true);  // SDL's validation on
         REQUIRE_MESSAGE(static_cast<bool>(made), (made ? std::string() : std::string(G::ToString(made.error().code)) + ": " + made.error().message));
         return std::move(*made);
     }();
@@ -85,11 +85,11 @@ void ClipQuad(Pass& pass, const float x0, const float x1, const float z, const R
     if constexpr (std::is_same_v<Pass, R::Pass3D>) pass.draws.back().material = Use(pass, UnlitOf(R::TextureId{}));
 }
 
-R::PassFullscreen Fullscreen(const std::optional<R::TextureId> target, std::string shader, std::vector<R::TextureId> inputs,
+R::PassFullscreen Fullscreen(const std::optional<R::TextureId> target, const R::ShaderId shader, std::vector<R::TextureId> inputs,
                              std::vector<float> lanes = {}) {
     R::PassFullscreen pass;
     pass.target = target;
-    pass.shader = TestShader(shader);
+    pass.shader = shader;
     pass.inputs = std::move(inputs);
     pass.parameters.resize(lanes.size() * sizeof(float));
     if (!lanes.empty()) std::memcpy(pass.parameters.data(), lanes.data(), pass.parameters.size());
@@ -174,8 +174,8 @@ TEST_CASE("sdl_gpu phases: two full-screen passes in a chain: the first inverts 
     commands.passes.push_back(std::move(into));
     // Inverted: red is cyan, blue is yellow. Then onto the main target, moved right by 2 pixels (0.25 in uv): a pixel
     // at x shows x - 2 (the left edge repeated).
-    commands.passes.push_back(Fullscreen(inverted, "test_invert.frag", {source}));
-    commands.passes.push_back(Fullscreen(std::nullopt, "test_shift.frag", {inverted}, {0.25F, 0.0F, 0.0F, 0.0F}));
+    commands.passes.push_back(Fullscreen(inverted, TestShader("test_invert"), {source}));
+    commands.passes.push_back(Fullscreen(std::nullopt, TestShader("test_shift"), {inverted}, {0.25F, 0.0F, 0.0F, 0.0F}));
     const Picture p = c.Frame(commands);
     CHECK_MESSAGE(p.tally.skippedDraws == 0, "[gf-drawn] " << p.tally.lastRefusal);
     CHECK_MESSAGE(p.All(0, 0, 4, 4, kCyan), "[gf-chain] the inverted red, shifted right by 2 pixels, still at the top");
@@ -195,7 +195,7 @@ TEST_CASE("sdl_gpu phases: two full-screen passes in a chain: the first inverts 
     // The next frame retains the inverted target (no pass draws on it): its last picture is sampled.
     R::RenderCommands next;
     next.retained.push_back(inverted);
-    next.passes.push_back(Fullscreen(std::nullopt, "test_shift.frag", {inverted}, {0.0F, 0.0F, 0.0F, 0.0F}));
+    next.passes.push_back(Fullscreen(std::nullopt, TestShader("test_shift"), {inverted}, {0.0F, 0.0F, 0.0F, 0.0F}));
     const Picture q = c.Frame(next);
     CHECK_MESSAGE((q.All(0, 0, 2, 4, kCyan) && q.All(2, 0, 8, 4, kYellow) && q.All(0, 4, 8, 8, kYellow)),
                   "[gf-reused-sampled] the inverted picture of the last frame, not moved");
@@ -204,7 +204,7 @@ TEST_CASE("sdl_gpu phases: two full-screen passes in a chain: the first inverts 
     // source's red is at the top, so uv runs down the target as a 2D pass's does. The source is reused.
     R::RenderCommands once;
     once.retained.push_back(source);
-    once.passes.push_back(Fullscreen(std::nullopt, "test_invert.frag", {source}));
+    once.passes.push_back(Fullscreen(std::nullopt, TestShader("test_invert"), {source}));
     const Picture r = c.Frame(once);
     CHECK_MESSAGE((r.All(0, 0, 2, 4, kCyan) && r.All(0, 4, 2, 8, kYellow)), "[gf-uv-down] uv (0, 0) is the target's top-left");
 }
@@ -213,7 +213,7 @@ TEST_CASE("sdl_gpu phases: a full-screen pass whose shader the device does not c
     PhaseCase c;
     R::RenderCommands commands;
     commands.passes.push_back(On(std::nullopt, kBlue));
-    commands.passes.push_back(Fullscreen(std::nullopt, "no_such.frag", {}));
+    commands.passes.push_back(Fullscreen(std::nullopt, TestShaderNames().Named("no_such.frag"), {}));
     const Picture p = c.Frame(commands);
     CHECK_MESSAGE((p.tally.skippedDraws == 1 && p.All(0, 0, 8, 8, kBlue)), "[gf-unknown-counted] nothing drawn, one skipped draw");
 }

@@ -119,6 +119,40 @@ public:
         const void* value = ValueOf(snapshot_.Find(reference.Id()), typeid(U));
         return static_cast<const U*>(value);
     }
+    // The life of the asset a reference names in this view (as a Handle's: an asset requested again after its
+    // Handles went is a new life), so a reference and a Handle to one asset value key alike; 0 when the view has no
+    // record of it. A reload keeps the life and changes the revision.
+    template <class U>
+    [[nodiscard]] std::uint64_t Life(const Asset::AssetRef<U>& reference) const {
+        const Asset::AssetRecord* record = snapshot_.Find(reference.Id());
+        return record != nullptr ? record->life : 0;
+    }
+    // Which value of the item's life this view holds (render-pipeline declaration 20, AS-10 (b)): 1 for the first,
+    // one more per reload that replaced it; 0 when the view has no record of the Handle's item. (life, revision)
+    // names one value: what keeps a copy of a value keys on both, and never misses a change.
+    template <class T>
+    [[nodiscard]] std::uint64_t Revision(const Asset::Handle<T>& handle) const {
+        const Asset::AssetRecord* record = Matching(Asset::Detail::HandleAccess::Body(handle).get());
+        return record != nullptr ? record->revision : 0;
+    }
+    template <class U>
+    [[nodiscard]] std::uint64_t Revision(const Asset::AssetRef<U>& reference) const {
+        const Asset::AssetRecord* record = snapshot_.Find(reference.Id());
+        return record != nullptr ? record->revision : 0;
+    }
+    // The ids whose value a reload replaced since this World's previous view (same life, a greater revision), in id
+    // order; empty for the first view, for a new life and at an apply point that pulled nothing new. The same set
+    // the apply System sends as AssetModified messages at that apply point.
+    [[nodiscard]] std::span<const Asset::AssetId> Modified() const noexcept { return modified_; }
+    // Loaded items whose last reload failed (they keep their value), with the attempt number, as Failures gives
+    // Failed ones.
+    [[nodiscard]] std::vector<Asset::FailureRecord> ReloadFailures() const { return snapshot_.ReloadFailures(); }
+    // The catalog type of an alive item ("shader", "image", ...), to tell an AssetModified of one type from the
+    // rest; null when the view has no record of the id.
+    [[nodiscard]] const std::string* TypeOf(const Asset::AssetId& id) const {
+        const Asset::AssetRecord* record = snapshot_.Find(id);
+        return record != nullptr ? &record->type : nullptr;
+    }
     // SHA-256 of the file's bytes as read (engine/base's Sha256 text), when the store computed it and the Handle's item is
     // in this view with a file read; null otherwise ("not computed", 5.5).
     template <class T>
@@ -141,7 +175,8 @@ public:
 
 private:
     friend struct Detail::AssetAccess;
-    explicit AssetView(Asset::AssetSnapshot snapshot) : snapshot_(std::move(snapshot)) {}
+    AssetView(Asset::AssetSnapshot snapshot, std::vector<Asset::AssetId> modified)
+        : snapshot_(std::move(snapshot)), modified_(std::move(modified)) {}
 
     // The record of the Handle's (id, life), or null.
     [[nodiscard]] const Asset::AssetRecord* Matching(const Asset::Detail::HandleBody* body) const;
@@ -151,6 +186,7 @@ private:
     [[nodiscard]] static const std::string* DigestOf(const Asset::AssetRecord* record);
 
     Asset::AssetSnapshot snapshot_;
+    std::vector<Asset::AssetId> modified_;
 };
 
 // Not hashed (declaration 5.9.1): it changes with the order jobs finish in, so the same World state could give

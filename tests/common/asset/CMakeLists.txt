@@ -14,6 +14,7 @@ add_executable(gyo_asset_tests
     LoaderTests.cpp
     ReadWholeFileTests.cpp
     StoreTests.cpp
+    ReloadTests.cpp
     DependencyTests.cpp
     EquivalenceTests.cpp
 )

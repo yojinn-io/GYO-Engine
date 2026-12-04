@@ -241,20 +241,6 @@
    "expect": "accepted\\ invalid\\ example\\ r7\\-settings\\-not\\-object"
   },
   {
-   "id": "as-shader-bundles-required",
-   "what": "5.3 (1): shader_bundles is required again, as on master",
-   "guards": [
-    "asset-declaration 5.3 (1)",
-    "asset AS-12"
-   ],
-   "file": "engine/modules/asset/src/Catalog.cpp",
-   "find": "if (const std::optional<Json::Value> bundles = root->Find(\"shader_bundles\")) {",
-   "replace": "if (!root->Find(\"shader_bundles\")) return Base::Err(Fail(CatalogFailureCode::BadShape, \"shader_bundles is missing\"));\n    if (const std::optional<Json::Value> bundles = root->Find(\"shader_bundles\")) {",
-   "target": "gyo_asset_tests",
-   "cases": "catalog: what the rules deliberately accept*",
-   "expect": "reading\\ valid/type\\-without\\-loader:\\ BadShape"
-  },
-  {
    "id": "as-unknown-dropped",
    "what": "5.3 (1): unknown members are dropped instead of kept",
    "guards": [
@@ -569,13 +555,13 @@
   },
   {
    "id": "as-store-complete-ignores-life",
-   "what": "(3) a finished job's result is written whatever the life, so an old life's late result lands in the new life",
+   "what": "(3) a finished job's result is written without comparing its attempt with the info's last, so an old life's late result lands in the new life",
    "guards": [
     "asset AS-10 (b)",
     "asset-declaration 判定 (3)"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "const bool current = info != nullptr && info->life == job.life;",
+   "find": "const bool current = info != nullptr && info->jobAttempt == job.attempt;",
    "replace": "const bool current = info != nullptr;",
    "target": "gyo_asset_tests",
    "cases": "store: the result of an old life arriving late*",
@@ -625,13 +611,13 @@
   },
   {
    "id": "as-store-start-ignores-life",
-   "what": "(9) a job does not compare lives before it starts, so a job of a removed life reads its file",
+   "what": "(9) a job does not compare its attempt with the info's last before it starts, so a job of a removed life reads its file",
    "guards": [
     "asset-declaration 5.5",
     "asset-declaration 判定 (9)"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "            if (info == nullptr || info->life != job.life) {",
+   "find": "            if (info == nullptr || info->jobAttempt != job.attempt) {",
    "replace": "            if (info == nullptr) {",
    "target": "gyo_asset_tests",
    "cases": "store: the in-flight limit keeps request order*",
@@ -917,8 +903,8 @@
     "asset AS-8"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "                // Removed before it started: nothing is read; the slot goes on.\n                ++counts_.jobsCancelled;\n",
-   "replace": "                // Removed before it started: nothing is read; the slot goes on.\n",
+   "find": "                // Removed, or a newer reload queued, before it started: nothing is read; the slot goes on.\n                ++counts_.jobsCancelled;\n",
+   "replace": "                // Removed, or a newer reload queued, before it started: nothing is read; the slot goes on.\n",
    "target": "gyo_asset_tests",
    "cases": "store: the in-flight limit keeps request order*",
    "expect": "CHECK\\(\\ store\\.Counts\\(\\)\\.jobsCancelled\\ ==\\ 1\\ \\)\\ is\\ NOT\\ correct!"
@@ -946,8 +932,8 @@
     "asset AS-13"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "edge.view.status == EdgeStatus::Held ||\n                                               edge.view.status == EdgeStatus::Cyclic);",
-   "replace": "edge.view.status == EdgeStatus::Held);",
+   "find": "    void MarkCycles(const std::size_t added, Garbage& garbage) {\n        const auto graphEdge = [](const Edge& edge) {\n            return edge.target != kNoEntry && (edge.view.status == EdgeStatus::Held ||\n                                               edge.view.status == EdgeStatus::Cyclic);",
+   "replace": "    void MarkCycles(const std::size_t added, Garbage& garbage) {\n        const auto graphEdge = [](const Edge& edge) {\n            return edge.target != kNoEntry && (edge.view.status == EdgeStatus::Held);",
    "target": "gyo_asset_tests",
    "cases": "depend: a cycle closed through an edge already marked*",
    "expect": "CHECK\\(\\ results\\[0\\]\\ ==\\ results\\[1\\]\\ \\)\\ is\\ NOT\\ correct!"

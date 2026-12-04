@@ -44,7 +44,7 @@ R::RenderCommands FourKinds() {
     commands.passes.push_back(R::Pass3D{});
     R::PassFullscreen fullscreen;
     fullscreen.target = R::TextureId{5};
-    fullscreen.shader = TestShader("test_invert.frag");
+    fullscreen.shader = TestShaderNames().Named("test_invert.frag");  // a name: the label shows it (the device carries none of it)
     commands.passes.push_back(fullscreen);
     R::Pass2D overlay;
     overlay.target = R::TextureId{5};

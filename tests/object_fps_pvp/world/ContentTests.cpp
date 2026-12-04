@@ -1,0 +1,136 @@
+// The content beside the rules (arena-rules-split declaration 3.6, 5): the character's digest and its body read into
+// the rig, the arena's digest and a Client whose arena data is not the Match's, and the arena spawns' room for the
+// character.
+#include <doctest/doctest.h>
+
+#include "WorldTestSupport.hpp"
+
+#include "object_fps_pvp/character/CharacterRig.hpp"
+
+using namespace object_fps_pvp::test;
+namespace sim = object_fps_pvp::sim;
+
+TEST_CASE("world: the character digest follows the body model's id, the body, the skeleton, the clips, the sets, the animation rules and the hit shapes") {
+    // The user's decision U1 (mode-config declaration 11.7). One value changed at a time: each gives another digest.
+    const auto& shipped = *ShippedContent()->character;
+    const std::uint64_t base = PW::CharacterDigest(shipped);
+    CHECK(base == ShippedContent()->characterDigest);
+    CHECK(PW::CharacterDigest(shipped) == base);
+    const auto changed = [&](const auto& change) {
+        object_fps_pvp::character::CharacterRig rig = shipped;
+        change(rig);
+        return PW::CharacterDigest(rig);
+    };
+    CHECK_MESSAGE(changed([](auto& rig) { rig.bodyAssetId += "_other"; }) != base, "characterDigest: the body model's id");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.bodySize.height += 0.01F; }) != base, "[pvp-character-digest-body] the body's height");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.bodySize.radius += 0.01F; }) != base, "[pvp-character-digest-body] the body's radius");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.bodySize.eyeHeight += 0.01F; }) != base, "[pvp-character-digest-body] the eye's height");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.bodySize.crouchHeight += 0.01F; }) != base, "[pvp-character-digest-body] the crouched body");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.bodySize.crouchEyeHeight += 0.01F; }) != base, "[pvp-character-digest-body] the crouched eye");
+    CHECK_MESSAGE(changed([](auto& rig) {
+                      auto body = std::make_shared<GYO::Engine::Model::ModelData>(*rig.body);
+                      body->nodes.back().rest.translation.y += 0.01F;
+                      rig.body = body;
+                  }) != base,
+                  "characterDigest: the skeleton");
+    CHECK_MESSAGE(changed([](auto& rig) {
+                      for (auto& clip : rig.clips) {
+                          for (auto& track : clip.tracks) {
+                              if (!track.rotation.values.empty()) {
+                                  track.rotation.values.front().x += 0.01F;
+                                  return;
+                              }
+                          }
+                      }
+                  }) != base,
+                  "characterDigest: the clips");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.sets[1].roles[0] = rig.sets[0].roles[0]; }) != base,
+                  "[tp-digest-sets] characterDigest: a set's clips (another weapon table)");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.sets.pop_back(); }) != base, "[tp-digest-sets] characterDigest: the sets' count");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.setShotSeconds[1] += 0.1; }) != base, "[tp-digest-shot-seconds] characterDigest: a set's shot span");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.walkCycleDistance += 0.1; }) != base, "characterDigest: the animation rules");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.hitShapes.back().radius += 0.01F; }) != base, "characterDigest: the hit shapes");
+}
+
+TEST_CASE("world: the arena digest follows the arena's own values -- map, bounds, floor, kill height, spawns -- not its id or scene") {
+    const auto& content = *ShippedContent();
+    const std::uint64_t base = PW::ArenaDigest(content.arenas[0]);
+    const auto changed = [&](const auto& change) {
+        sim::ArenaContent copy = content.arenas[0];
+        change(copy);
+        return PW::ArenaDigest(copy);
+    };
+    CHECK(changed([](sim::ArenaContent&) {}) == base);
+    CHECK(PW::ArenaDigest(content.arenas[1]) != base);
+    CHECK_MESSAGE(changed([](auto& a) { a.map += "_other"; }) != base, "[pvp-arena-digest] the map");
+    CHECK_MESSAGE(changed([](auto& a) { a.width += 1.0F; }) != base, "[pvp-arena-digest] the width");
+    CHECK_MESSAGE(changed([](auto& a) { a.depth += 1.0F; }) != base, "[pvp-arena-digest] the depth");
+    CHECK_MESSAGE(changed([](auto& a) { a.floor.reset(); }) != base, "[pvp-arena-digest] no floor");
+    CHECK_MESSAGE(changed([](auto& a) { a.floor = 0.5F; }) != base, "[pvp-arena-digest] the floor's height");
+    CHECK_MESSAGE(changed([](auto& a) { a.killHeight -= 1.0F; }) != base, "[pvp-arena-digest] the kill height");
+    CHECK_MESSAGE(changed([](auto& a) { a.spawns[1].position.z += 1.0F; }) != base, "[pvp-arena-digest] a spawn's position");
+    CHECK_MESSAGE(changed([](auto& a) { a.spawns[1].yaw += 0.1F; }) != base, "[pvp-arena-digest] a spawn's yaw");
+    CHECK_MESSAGE(changed([](auto& a) { a.spawns.pop_back(); }) != base, "[pvp-arena-digest] the spawns");
+    // Its id is compared on its own; its scene's content is (the scene's own comparison).
+    CHECK(changed([](auto& a) { a.id += "_other"; }) == base);
+    CHECK(changed([](auto& a) { a.scene = "scenes/other.json"; }) == base);
+}
+
+TEST_CASE("world: a Client whose arena has another spawn than the Match's, with the same id and walls, is a content mismatch (arena data)") {
+    auto other = std::make_shared<PW::GameContent>(*ShippedContent());
+    other->arenas[0].spawns[1].position.z += 1.0F;
+    Session session(1, 4, 0, other);
+    session.Frames(90);
+    const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
+    CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::ArenaData, "[pvp-arena-data-mismatch] " << mismatch.reason);
+    CHECK_MESSAGE(mismatch.reason.find("arena 'pvp_training_v1' differs from the Match's (arena digest") != std::string::npos, mismatch.reason);
+    CHECK(mismatch.matchArena == "pvp_training_v1");
+}
+
+TEST_CASE("world: the character's body is read from its file into the rig: the body, the model's scale; version 1 is refused") {
+    ContentFolder folder;
+    std::string error;
+    const auto shipped = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK(shipped->character->bodySize == ShippedContent()->character->bodySize);
+    CHECK(shipped->character->scale == ShippedContent()->character->scale);
+    folder.Character("3", R"({"height": 2.7, "radius": 0.3, "eye_height": 2.4, "crouch_height": 1.5, "crouch_eye_height": 1.3})");
+    const auto tall = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(tall.has_value(), error);
+    const object_fps_pvp::sim::BodySize& body = tall->character->bodySize;
+    CHECK_MESSAGE(body.height == 2.7F, "[pvp-character-body-read] " << body.height);
+    CHECK(body.radius == 0.3F);
+    CHECK(body.eyeHeight == 2.4F);
+    CHECK(body.crouchHeight == 1.5F);
+    CHECK(body.crouchEyeHeight == 1.3F);
+    // The model is scaled to the body's height: 1.5 times the shipped scale.
+    CHECK_MESSAGE(tall->character->scale == doctest::Approx(ShippedContent()->character->scale * 1.5F), "[pvp-character-scale] " << tall->character->scale);
+    CHECK(tall->characterDigest != ShippedContent()->characterDigest);
+    // A body the reader refuses, and a character file of version 1 (no body), do not load.
+    folder.Character("3", R"({"eye_height": 2})");
+    CHECK_FALSE(PW::LoadGameContent(folder.root.string(), error).has_value());
+    CHECK_MESSAGE(error.find("an eye is above the top of its body") != std::string::npos, error);
+    folder.Character("1", R"({})");
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-character-version] version 1 loaded");
+    CHECK_MESSAGE(error.find("character.json: unsupported version") != std::string::npos, "[pvp-character-version] " << error);
+}
+
+TEST_CASE("world: content whose arena has a spawn closer to the bounds than the character's radius does not load") {
+    ContentFolder folder;
+    const auto arena = [](const std::string& x) {
+        return R"({"version": 5, "id": "edge", "width": 10, "depth": 10, "map": "object_fps_pvp.map.pvp_arena", "kill_height": -10,)"
+               R"( "spawns": [{"position": [)" + x + R"(, 0, 5], "yaw": 0}, {"position": [5, 0, 5], "yaw": 0}]})";
+    };
+    const float radius = ShippedContent()->character->bodySize.radius;
+    std::string error;
+    // Exactly the radius from the bound: room enough.
+    folder.Arenas({{"edge.json", arena(std::to_string(radius))}});
+    const auto fits = PW::LoadGameContent(folder.root.string(), error);
+    REQUIRE_MESSAGE(fits.has_value(), error);
+    CHECK(fits->arenas.front().spawns.front().position.x == radius);
+    // Inside the arena (the arena file reads) but closer than the radius: the content does not load.
+    folder.Arenas({{"edge.json", arena("0.1")}});
+    REQUIRE(sim::ParseArena(ContentFolder::ReadText(folder.root / "maps" / "edge.json"), error).has_value());
+    CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-spawn-radius-unchecked]");
+    CHECK_MESSAGE(error.find("edge.json: spawn 0 of arena 'edge' is outside the bounds for the character's radius") != std::string::npos, error);
+}

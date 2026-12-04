@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "expeditions": [
+    "pvp_training_v1.json",
+    "pvp_corners_v1.json",
+    "biome_trial.json",
+    "kiriyu_extraction_250m.json",
+    "kiriyu_town_graybox.json",
+    "kiriyu_incident_250m.json"
+  ]
+}

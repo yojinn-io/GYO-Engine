@@ -1,0 +1,2 @@
+{ "version": 2, "id": "nail_ammo", "slots": ["pocket"], "stack": 60, "ammo": { "caliber": "nail" },
+  "ground": { "size": [0.2, 0.12, 0.15], "color": [0.75, 0.6, 0.2] } }

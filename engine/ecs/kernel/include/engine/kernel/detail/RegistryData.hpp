@@ -2,8 +2,7 @@
 
 // Internal to the kernel (namespace Detail; included only by engine/kernel/src, kept under include/ so the include
 // path stays engine/kernel/..., spec J-9 K5): the Registry's tables. Shared by Registry.cpp
-// (registration, resolution, startup checks), Scheduler.cpp (Plans) and
-// Fingerprint.cpp (fingerprints and exports).
+// (registration, resolution, startup checks) and Scheduler.cpp (Plans).
 
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/detail/RelationshipOps.hpp"
@@ -221,6 +220,9 @@ struct RegistryData {
     std::vector<InitialValueInfo> initialValueInfos;
     std::vector<ScheduleInfo> scheduleInfos;
     std::vector<SetInfo> setInfos;
+    std::vector<EffectInfo> effectInfos;
+    std::vector<NamedSetInfo> namedSetInfos;
+    std::vector<RelationshipInfo> relationshipInfos;
     std::vector<ScheduleOrder> orders;
     // The Worlds made from this Registry that are alive, those of them that
     // declare no dynamic insert, and those inside a WorldExecutor::Run (DI-KS
@@ -256,9 +258,5 @@ struct RegistryData {
 // order into data.orders, reporting D-E4, D-E5, D-E6 into data.errors.
 // Access sets must be resolved.
 void BuildPlans(RegistryData& data);
-
-// Fingerprint.cpp.
-[[nodiscard]] Fingerprint RegistryFingerprintOf(const RegistryData& data);
-[[nodiscard]] Fingerprint PlanFingerprintOf(const Plan& plan);
 
 } // namespace GYO::Kernel::Detail

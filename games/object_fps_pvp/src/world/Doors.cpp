@@ -4,6 +4,7 @@
 
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
+#include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 
 #include "engine/authority/Registrations.hpp"
@@ -97,12 +98,14 @@ K::SystemResult OperateDoors(K::MessageReader<Interacted> interacted, K::Query<K
     return {};
 }
 
-// A door's data: hinge, yaw, width, height, thickness, swing, open, color.
-std::optional<SceneData> ReadDoor(const Json::ObjectView& data, std::string& error) {
+// A door's data: hinge, yaw, width, height, thickness, swing, open, color, and an optional reach (metres from the eye;
+// none: the interaction rules').
+std::optional<SceneData> ReadDoor(const Json::ObjectView& data, const ItemTables&, std::string& error) {
     DoorShape shape;
     DoorState state;
+    std::optional<InteractionReach> reach;
     try {
-        data::OnlyMembers(data, {"hinge", "yaw", "width", "height", "thickness", "swing", "open", "color"}, "a door");
+        data::OnlyMembers(data, {"hinge", "yaw", "width", "height", "thickness", "swing", "open", "color", "reach"}, "a door");
         shape.hinge = data::Vector3(data::Member(data, "hinge"), "hinge");
         shape.yaw = data::Finite(data::Member(data, "yaw"), "yaw");
         shape.width = data::Positive(data::Member(data, "width"), "width");
@@ -115,6 +118,7 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, std::string& err
         for (const float channel : {shape.color.x, shape.color.y, shape.color.z}) {
             if (channel < 0.0F || channel > 1.0F) throw std::runtime_error("a color channel is not 0 to 1");
         }
+        if (data::HasMember(data, "reach")) reach = InteractionReach{data::Positive(data::Member(data, "reach"), "reach")};
     } catch (const std::runtime_error& failure) {
         error = failure.what();
         return std::nullopt;
@@ -123,7 +127,13 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, std::string& err
     HashValue(h, std::string("gyo.object_fps_pvp.door/1"));
     HashValue(h, shape);
     HashValue(h, state);
-    return SceneData{Digest64(h), [shape, state](K::World& world, const K::EntityId entity) {
+    // A door with its own reach hashes it after a mark; one without hashes as before.
+    if (reach) {
+        HashValue(h, std::string("reach"));
+        HashValue(h, *reach);
+    }
+    return SceneData{Digest64(h), [shape, state, reach](K::World& world, const K::EntityId entity) {
+                         if (reach) world.Insert(entity, *reach);
                          world.Insert(entity, state);
                          world.Insert(entity, shape);
                          world.Insert(entity, Interactable{});
@@ -134,23 +144,20 @@ std::optional<SceneData> ReadDoor(const Json::ObjectView& data, std::string& err
 
 } // namespace
 
-GameplaySet DoorsSet() {
-    GameplaySet set;
-    set.name = kDoorsSet;
-    set.needs = {kInteractionSet};
-    set.build = [](O::WorldSetup& setup) {
+SceneKind DoorsKind() {
+    SceneKind kind;
+    kind.name = kDoorsKind;
+    kind.build = [](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Component<DoorShape>({.name = "DoorShape"});
         A::AuthorityEntry(setup).Component<DoorState>("DoorState");
-        if (setup.Options<N::NetWorldOptions>() != nullptr) N::NetEntry(setup).Replicate<DoorState>("DoorState", DoorStateCodec());
+        if (Networked(setup)) N::NetEntry(setup).Replicate<DoorState>("DoorState", DoorStateCodec());
         r.AddSystem<&PoseDoors>(
-            GameplaySetSystem(setup, kDoorsSet, "PoseDoors", {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::first}));
-        r.AddSystem<&OperateDoors>(GameplaySetSystem(
-            setup, kDoorsSet, "OperateDoors",
-            {.schedule = O::DefaultSchedules::fixed, .stage = O::DefaultSchedules::postUpdate, .after = {kJudgeInteractions}, .authority = true}));
+            FixedSystem("PoseDoors", std::string(O::DefaultSchedules::first)));
+        r.AddSystem<&OperateDoors>(FixedSystem("OperateDoors", std::string(O::DefaultSchedules::postUpdate), {kJudgeInteractions}, Networked(setup)));
     };
-    set.readScene = &ReadDoor;
-    return set;
+    kind.readScene = &ReadDoor;
+    return kind;
 }
 
 } // namespace object_fps_pvp::world

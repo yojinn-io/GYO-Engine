@@ -2,8 +2,11 @@
 
 #include "data/JsonFields.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
+
+#include "world/Wielding.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
+#include "object_fps_pvp/world/GameSystems.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/math/linear/Quaternion.hpp"
@@ -12,6 +15,7 @@
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -49,6 +53,8 @@ T::Transform TargetPose(const TargetShape& shape) {
 
 namespace {
 
+constexpr const char* kDamageTargets = "DamageTargets";
+
 N::Codec<TargetState> TargetStateCodec() {
     return {[](N::NetWriter& w, const TargetState& v) {
                 w.Value(v.hp);
@@ -58,15 +64,18 @@ N::Codec<TargetState> TargetStateCodec() {
 }
 
 // The authority, FixedUpdate/PostUpdate after JudgeShots: each shot of this step (by its shooter's ascending id) that
-// named a target (a World hit: a player hit names a player, who has no TargetState) takes a body hit's damage from what it has left (a broken one has nothing left: it takes none). Two
-// shots at one target in one step take twice.
-K::SystemResult DamageTargets(K::Query<K::Read<ShotRecord>> shots, K::Query<K::Write<TargetState>> targets, K::Res<GameRules> rules,
-                              K::Res<WT::Tick> tick) {
+// named a target (a World hit: a player hit names a player, who has no TargetState) takes the damage of the weapon it
+// was fired with (sim::ShotDamage without parts: a target has none) from what it has left (a broken one has nothing
+// left: it takes none). Two shots at one target in one step take twice.
+K::SystemResult DamageTargets(K::Query<K::Read<ShotRecord>> shots, K::Query<K::Write<TargetState>> targets, ActiveQuery active,
+                              HeldQuery held, ItemQuery items, K::Res<GameRules> rules, K::Res<WT::Tick> tick) {
     for (const K::EntityId shooter : shots.Entities()) {
         const ShotRecord& shot = *shots.Get<ShotRecord>(shooter);
         if (shot.tick != tick->value || !targets.Contains(shot.target)) continue;
+        const std::optional<Wielded> weapon = WieldedBy(*rules, active, held, items, shooter);
+        if (!weapon) continue;
         auto state = targets.GetMut<TargetState>(shot.target);
-        const std::uint32_t damage = sim::ShotDamage(rules->combat, sim::HitPart::Body, state.Read().hp);
+        const std::uint32_t damage = sim::ShotDamage(weapon->rules, state.Read().hp);
         if (damage != 0) state->hp -= damage;
     }
     return {};
@@ -103,7 +112,7 @@ TargetBar Bar(const Json::Value& value) {
 }
 
 // A target's data: at, yaw, size, health, reset_seconds, overhead, optional name, color.
-std::optional<SceneData> ReadTarget(const Json::ObjectView& data, std::string& error) {
+std::optional<SceneData> ReadTarget(const Json::ObjectView& data, const ItemTables&, std::string& error) {
     TargetShape shape;
     try {
         data::OnlyMembers(data, {"at", "yaw", "size", "health", "reset_seconds", "overhead", "name", "color"}, "a target");
@@ -142,27 +151,19 @@ std::optional<SceneData> ReadTarget(const Json::ObjectView& data, std::string& e
 
 } // namespace
 
-GameplaySet TargetsSet() {
-    GameplaySet set;
-    set.name = kTargetsSet;
-    set.build = [](O::WorldSetup& setup) {
+SceneKind TargetsKind() {
+    SceneKind kind;
+    kind.name = kTargetsKind;
+    kind.build = [](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Component<TargetShape>({.name = "TargetShape"});
         A::AuthorityEntry(setup).Component<TargetState>("TargetState");
-        if (setup.Options<N::NetWorldOptions>() != nullptr) N::NetEntry(setup).Replicate<TargetState>("TargetState", TargetStateCodec());
-        r.AddSystem<&DamageTargets>(GameplaySetSystem(setup, kTargetsSet, "DamageTargets",
-                                                      {.schedule = O::DefaultSchedules::fixed,
-                                                       .stage = O::DefaultSchedules::postUpdate,
-                                                       .after = {kJudgeShots},
-                                                       .authority = true}));
-        r.AddSystem<&ResetTargets>(GameplaySetSystem(setup, kTargetsSet, "ResetTargets",
-                                                     {.schedule = O::DefaultSchedules::fixed,
-                                                      .stage = O::DefaultSchedules::postUpdate,
-                                                      .after = {"DamageTargets"},
-                                                      .authority = true}));
+        if (Networked(setup)) N::NetEntry(setup).Replicate<TargetState>("TargetState", TargetStateCodec());
+        r.AddSystem<&DamageTargets>(FixedSystem(kDamageTargets, std::string(O::DefaultSchedules::postUpdate), {kJudgeShots}, Networked(setup)));
+        r.AddSystem<&ResetTargets>(FixedSystem("ResetTargets", std::string(O::DefaultSchedules::postUpdate), {kDamageTargets}, Networked(setup)));
     };
-    set.readScene = &ReadTarget;
-    return set;
+    kind.readScene = &ReadTarget;
+    return kind;
 }
 
 } // namespace object_fps_pvp::world

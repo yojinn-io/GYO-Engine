@@ -35,6 +35,45 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 
 三份子宣告並行寫；寫完由統合那張卡一起送換模型檢查（`v8-arch-gyo2-boundary-split-integrator-first`）。
 
+## 機制層總覽（2026-12-02 起；使用者「機制這邊，你先記下。要不然又忘了。」）
+
+這一節只列 **Engine 機制**還要做的，遊戲功能不列（那邊見下面各列與 HANDOFF）。新查出的機制缺口加進來，合併後改狀態，不刪列。使用者 2026-12-02：「先把能排的機制層排上去，這些都是要做了。」（HANDOFF `v8-arch-gyo2-mechanism-cards-1202`）
+
+```text
+Engine 機制
+├─ 渲染管線（A 地基、B 材質與光照已合併，B3 是 #403）
+│  ├─ high｜C 陰影與環境（C1 CSM、C2 點光／聚光陰影、C3 天空盒＋IBL、C4 SSAO）··· 已核准（第 1 波 C1）
+│  ├─ high｜D 後處理（D1 bloom／霧／調色、D2 MSAA／FXAA、D3 TAA〔等 C4〕）········· 已核准（第 2 波，等 C1）
+│  ├─ high｜E 效果（E0 材質 shader 基盤、E1 粒子〔vertex shader 面向相機〕、E2 拖尾、E3 貼花〔等 C4〕）··· 已核准（第 2 波開頭 E0，等 C1）
+│  ├─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變〔GPU 算等級、建在 E0 上〕）········ 已核准（第 1 波 F1）
+│  └─ high｜G 景深＋動態模糊（排在 D3 之後；#416 Q7 A）··························· 未開卡
+├─ net
+│  └─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· 已核准；實作照宣告第 10 節（等 #404 的部分等 #404）
+├─ high｜過場動畫（以研究 #373 為底；Q1–Q9 已定）································ 已核准（Engine 批先做，產品批等 S1）
+├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 未開卡：正式地圖那一期
+├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 未定
+├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
+├─ 大地圖剩的：S5 km² 量測（使用者 11-26 擱著）、S7 代理網格（狀態未確認）
+└─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 未排：歸 Engine、工具還是遊戲未判
+```
+
+| 項目 | 卡／PR | 狀態 | 依據 |
+|---|---|---|---|
+| 渲染 C 陰影與環境 | `local_fb4dbf57`／#417 | Q-C3-1、Q-C4-1 已定 A（`-render-c-q`），已核准（`-approve-415-420`） | `render-pipeline-declaration.zh-Hant.md` 第 5 節 |
+| 渲染 D 後處理 | `local_45d42bc5`／#420 | Q-D1-1、Q-D2-1、Q-D2-2、Q-D3-1 已定 A（`-render-d-q`），已核准（`-approve-415-420`） | 同上；D3 要 C4、D2 |
+| 渲染 E 效果 | `local_cd56e4e7`／#418 | Q-E1-1 B、Q-E1-2 A 已定（`-render-e-q`），新增 E0；已核准（`-approve-415-420`） | 同上；E3 要 B4、C4 |
+| 渲染 F 效能 | `local_d32cbafc`／#419 | Q-F1-1 A、Q-F1-2 A、Q-F2-1 B、Q-F2-2 A 已定（`-render-f-q`；VS-1 改寫），已核准（`-approve-415-420`） | 同上；F2 和大地圖 S7 的交界 |
+| I4-net（N1、N2） | `local_e64fe334`／#415 | Q1–Q3 已定 A（`-i4-net-q1-q3`），已核准（`-approve-415-420`）；實作等 #404 合併 | #413 I4 統合、`-inventory-i4-q1-q3`；`Replication.cpp:445`、`:654-800` |
+| 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場，等 S1），已核准（`-approve-415-420`） | 研究 #373、`-skill-cutscene-research-held` |
+| 渲染 G 景深＋動態模糊 | — | 未開卡；排在 D3 之後 | `-cutscene-q1-q6-q7`（#416 Q7 A，推翻渲染總宣告第 8 節「不做／留給別條線」的這兩項） |
+| 尋路 Module | — | 方向已定（U4 A），未開卡；排在正式地圖那一期 | `-monster-ai-download-u2-u6`、`-core-first-training-safehouse` |
+| Match 換 World 驗證 | — | 未排 | #414 安全屋研究 D2、S0 |
+| 延遲補償 | — | 未排；歸 Engine 還是遊戲層未判 | 本頁「PV3 延遲補償」那一列 |
+| 大地圖 S5／S7 | — | S5 擱著；S7 未確認 | `-s5-on-hold`、`-big-map-*` |
+| 地圖 mesh 轉化 | — | 未排；歸屬未判（Engine 的 mesher、地圖工具、還是遊戲） | `-game-flow-spec-1202`（「無人深空式的把地圖轉成mesh地麵」） |
+
+**渲染 C～F 的實作先後（主會話判，2026-12-02）**：第 1 波 C1（`RenderTextures`、`RenderCommands` 的基盤改動由 C 段先落）與 F1（`ImageData` 帶格式與 mip）；第 2 波開頭 E0（材質的 vertex shader 與 `MaterialShader`／`ShaderData` 的形狀，容得下 C4 prepass 與 F2 dither 的 variant 軸，vertex 階段預留相機軸與 LOD 的 range 表、相機位置；`-render-e-q`、`-render-f-q`），之後 C2、C4、D1、D2、E1、E2（D 卡內 D2 的 A4 基盤改動〔相機畫面一般化，Q-D2-1 A〕先於 D1）；第 3 波 C3（要 F1 的 KTX2 reader）、D3（要 C4、D2）、E3（要 C4）、F2（要和 C4 的 variant 表統合）。每張卡動工前先 fetch＋merge gyo2。渲染 C～F 四段可能碰同一批檔（`engine/modules/render`、`plugins/sdl_gpu`、`RenderCommands`）：各卡在宣告裡列要改的公開介面，改基盤介面的先後由主會話在核准時排（`split-large-task-integrator-first`）。技能與冷卻（研究 #374，使用者 11-28 擱著）大多判在遊戲層，不在這一節；使用者若認定其中有機制，再加列。
+
 ## 實作段（統合核准之後；現在）
 
 用詞（2026-11-18）：整條線分「設計段／實作段」；每批的核准分「動工前核准／合併前核准」（舊紀錄寫的「第一段核准／第二段核准」即此）；一批之內的實作步驟叫「第 N 步」（宣告裡寫的「段 1～段 4」即此）。
@@ -73,6 +112,19 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 
 先後：1 → 2 → 3 → 4 → 5（5 的各批可以並行）→ 6 的基礎模組（JSON 最先、可以現在就和 3 並行；網路 Module 在 4 之後即可和 5 並行；日誌與 trace 在 JSON 之後）→ 搬產品（`v8-arch-gyo2-infrastructure-before-products`）。2026-11-18 使用者定：第 2 批的宣告卡等第 1 批收尾、併進 `gyo2` 才開，不並行（`v8-arch-gyo2-batch2-after-batch1-merged`：「這個底層設計，還是穩一點好。而且有些決策還不穩，之前的很多批都是這樣廢掉的。」）。（舊版寫「事件游標依賴減法」，後來改成「游標排在減法之前」，現在照統合併進第 3 條線。）
 
+## 遊戲流程規格帶出的功能（2026-12-02 使用者貼的規格，HANDOFF `v8-arch-gyo2-game-flow-spec-1202`）
+
+- 路徑：訓練圖（不存檔、靶子、地上槍彈、無限重生，不經安全屋）；對戰地圖 PvPvE（房間 → 準備 → 安全屋 → 正式地圖〔刪檔〕→ 撤離 → 回安全屋〔結算、寫檔〕）。
+- 模式（生存、合作）用同一張地圖，差別只有能否傷害隊友、出生是否在同一個安全屋。
+- 安全屋：不受傷、商人、任務白板、地圖進入點、倉庫；全員開門才一起進正式地圖。研究 #414 照規格改寫中（D9「共用安全屋延後」被推翻）。
+- **先後**（`v8-arch-gyo2-core-first-training-safehouse`）：(1) 訓練圖（測基本功能）→ (2) 安全屋（測互動：商人、倉庫、任務白板、門；先做成能單獨進去的一段）→ (3) 正式地圖往後放，和怪物、AI、掉落（#412）、解謎一起做；換 World、撤離與回程、遠征多段鏈跟著 (3)。
+- **地圖就是地圖**（`v8-arch-gyo2-map-is-map`，2026-12-03）：場景檔放的東西（門、靶子、拾取物）永遠照地圖生成；模式只放規則（重生、存不存檔、傷害），不改地圖現狀；推翻 #367 第 185、266 行的「模式開組決定地圖物件」。單人只有生存模式、不可選，地圖不限（使用者同日更正）；訓練圖「不存檔、無限重生」由誰帶未定、交卡片宣告。一局的規則＝「單人／多人」×「生存／合作（聯機）」兩軸組合（單人只有生存），取代現行一張模式清單。任務卡「地圖與模式分開」執行，先宣告；排在 (1) 訓練圖的最前面。
+- **音效補齊**（`v8-research-asset-inventory-q1-q5`，2026-12-03）：P1 的拔收槍、空扣、玩家死亡、撿起先由卡片程序合成佔位（照 `door_sounds.py`、固定 seed），使用者之後換檔；P2 的商人交流、交易、UI 按鈕、倉庫跟安全屋那一期做。空扣要先有「彈匣空時扣扳機」的遊戲行為。音量分組在遊戲層、背景音樂先 WAV 整段 loop，都不改 Engine。代號開卡時定，還沒開卡。
+- **移動屬性分兩邊**（`v8-arch-gyo2-movement-split`，2026-12-04）：「走多快、跳多高」這一類屬性（使用者 12-04 補充：是一類、不是特指這兩個——`movement` 裡的每一個值、以及之後同類的都要逐一判歸哪邊）拆成角色能力（例：走速、跳躍力，放角色資料）與世界規則（例：重力、阻力，留共通規則）；兩邊怎麼合起來算由這批參照別家提案（Unreal 的 `MaxWalkSpeed` 在 CharacterMovementComponent、重力在 WorldSettings，憑記憶、本機無源碼）。#422 照現狀先合，這批排在 #422 之後。
+- **持握類型**（`v8-arch-gyo2-hold-type`，2026-12-04）：具名的持握（`rifle`／`pistol`…），每種配一套第三人稱動作；武器寫 `"hold": "…"`，個別再覆寫；把組攤平成 role 描述表（#410 純淨 Code Review 的結構建議）。#410 照現狀先合，這批排在「加第三把武器」之前（那一批還沒排）。改已核准的 #410 宣告 3.1、3.2 的形狀。
+- 新功能、未開卡：任務白板與任務系統、Boss、寶箱（I4 容器）、解謎。
+- 缺陷：UI 優化；地圖 mesh 轉化（見〈機制層總覽〉，歸屬未判）。
+
 ## 後續小事（卡片交來、還沒排）
 
 2026-11-21 補列（`v8-arch-gyo2-plan-gaps-2026-11-21`）。原本只在 HANDOFF 或主會話手上。
@@ -88,11 +140,19 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 | 模式配置（`v8-arch-gyo2-mode-config`，原稱「模式資料開關」）：各系統（武器、背包、怪物 AI…）由 arena／模式資料決定開不開，現行規則留成「核心 PvP」模式；先查 Lyra 的 Experience／GameFeature 與 Bevy 的 Plugin 組合方式 | 路線 (A)（`v8-arch-gyo2-object-pvp-route-a`，2026-11-27） | 在 W1、門、手臂 hitbox 等新系統之前 |
 | arena 規則欄位拆出（`v8-arch-gyo2-arena-rules-split`）：照使用者原則「遊戲規則不綁定地圖，地圖適應規則」，把 `ArenaContent` 的規則類欄位（移動速度、跳高、重力、墜落傷害）搬進模式規則表、身體尺寸搬進角色資料，arena 只留地圖類（尺寸、map、spawns、floor、killHeight）；同一批加 arena 的 `scene` 欄（一張 arena＝一個 map＋一個 scene，門卡 #375 宣告第 6 節，`v8-arch-gyo2-interact-door-decisions`）；改資料格式＝上段；核心 PvP 結果要逐位元一致 | `v8-arch-gyo2-mode-config-u3`（2026-11-27） | #367 合併後、W1 之前；2026-11-28 另開任務卡 `local_62be7992`（`v8-arch-gyo2-arena-rules-split-start`） |
 | W1（G1）武器資料化＋素材資料夾結構（**2026-11-29 更新**：資料夾那一半——搬 FBX、catalog `path`、`ClientWorld` 路徑與寫死檔名、`assets.zh-Hant.md` 第 2、3、3.1 節——已由 #381 做完；W1 只剩武器數值資料化，宣告 #390 `v8-arch-gyo2-weapon-data`，下面原文保留當時的範圍）：`CombatRules` 的武器欄位搬進武器定義（模式配置 `rules` 加 `weapons`）；**同一批**照使用者 2026-11-28 定的資料夾結構（研究 #380 第 14 節）只搬既有 3 個 FBX 到 `models/`（`Player_V20.fbx`、`Nailer1_FPS.fbx`、`Nailer2_TPS.fbx`，不建空資料夾），catalog 只改 `path`（`asset_catalog.json:75`、`:81`、`:87`，AssetId 不改），`ClientWorld.cpp:2027` 的路徑與 `LoadViewmodel` 寫死的檔名一起改，`docs/object_fps_pvp/assets.zh-Hant.md` 第 2、3 節同批改，資料夾擴充四條（`v8-arch-gyo2-weapon-model-u1-folders`）一起寫進去，第 2 節的樹在 `characters/player/arms/` 下加 `animations/`（空手片段，有才建），放置規則加拔槍 `Draw`／收槍 `Hide` 跟武器、換槍＝舊 `Hide`＋新 `Draw`、空手片段放手臂資料夾（`v8-arch-gyo2-weapon-model-draw-hide-emptyhand`，研究第 14.4 節第 5 條）（它提的守衛 `test_asset_catalog.py` 在 gyo2 上沒有）；檔案內容不變。W2（G7）另把第一人稱片段改成 `viewmodel/animations/` 的獨立檔，用 `BindByName` 對骨（照 `CharacterRig.cpp:172-184`），照 U1 (a)：武器檔帶骨架與片段、手臂檔照骨名複製姿勢，Engine 不改 | `v8-arch-gyo2-weapon-system-split`、`-asset-folder-structure`、`-weapon-model-draw-hide-emptyhand`（2026-11-28） | arena 規則拆出（#379）之後；2026-11-29 先定 F1（單獨一批、和 #387 並行），同日被 `v8-arch-gyo2-weapon-data-merge-into-i1` 推翻：**併進 I1 當第一步**，#390 宣告沿用為 I1 宣告的一部分；武器規則表＝`weapons/weapons.json`（`-weapon-data-b`） |
-| Kernel 通用 Relationship（`v8-arch-gyo2-kernel-relationship-general`；`-kernel-relationship` 已是 11-23 KR 批的代號，#387 改名避免撞名；宣告 #387）：把現有只有 ChildOf／Children 的 `Registrar::Relationship<R>` 做成通用機制；用多場景驗證選項（物品→容器 Exclusive、武器→持有者、玩家→隊伍反查、鎖定目標自動解除、載具座位、既有 ChildOf linked despawn），Bevy 與 flecs 兩家都有的進 Kernel；上段，先事前宣告、使用者核准；權威 A/B。之後依序：關係的網路同步 net 批（#387 Q3 (B)，`v8-arch-gyo2-kernel-relationship-q3`；代號開卡時定）→ I1 武器實體掛玩家裝備欄（動工前先立統合宣告，寫各系統邊界與關聯表，`v8-arch-gyo2-inventory-integration`，W1 卡在 #390 寫；第一步＝W1 武器規則表 `weapons/weapons.json`，`-weapon-data-merge-into-i1`；只有訓練圖在地上擺武器讓玩家撿；`ItemIn{holder, slot}`，角色＝holder；宣告照 `v8-arch-gyo2-save-loadout-rules` 定裝備來源：Client 存檔的「身上」，模式設定不放起始裝備；「只拿 Nailer」場次的設定方式由 I1 宣告重寫，`-weapon-switch-review-5`）→ I2 訓練圖撿槍（`v8-arch-gyo2-inventory-i1-b` 選 B1：I1、I2、存檔批三批接著合、中間不插別批）→ 存檔批（`v8-arch-gyo2-save-loadout`，照 `-save-loadout-rules` 與 `-inventory-settlement`〔結算內容由遊戲定義；這局結果寫不寫回由地圖或模式決定〕：拿掉 Gateway D7 的存檔服務與 Match 讀寫存檔〔`PlayerSave.hpp`、`SaveSync.hpp`、`MatchSaves`〕、Client 存檔分「身上」與「倉庫」、聯機上繳與結算寫回；商人可同批或另開；`-weapon-switch-review-7` 選 C，排 I1 之後，和換槍的先後未另指定）→ 換槍批（`v8-arch-gyo2-weapon-switch`，切 `ActiveItem`）→ 背包／容器／搜屍（I4 起）→ 數值分布重設計（`v8-arch-gyo2-stat-layout-redesign-after-inventory`：哪些值屬於武器、角色、裝備、模式，修正值怎麼疊加；背包完成後） | `v8-arch-gyo2-inventory-u2-kernel-relationship`（2026-11-29） | 現在；換槍批之前 |
+| Kernel 通用 Relationship（`v8-arch-gyo2-kernel-relationship-general`；`-kernel-relationship` 已是 11-23 KR 批的代號，#387 改名避免撞名；宣告 #387）：把現有只有 ChildOf／Children 的 `Registrar::Relationship<R>` 做成通用機制；用多場景驗證選項（物品→容器 Exclusive、武器→持有者、玩家→隊伍反查、鎖定目標自動解除、載具座位、既有 ChildOf linked despawn），Bevy 與 flecs 兩家都有的進 Kernel；上段，先事前宣告、使用者核准；權威 A/B。之後依序：關係的網路同步 net 批（#387 Q3 (B)，`v8-arch-gyo2-kernel-relationship-q3`；代號開卡時定）→ I1 武器實體掛玩家裝備欄（動工前先立統合宣告，寫各系統邊界與關聯表，`v8-arch-gyo2-inventory-integration`，W1 卡在 #390 寫；第一步＝W1 武器規則表 `weapons/weapons.json`，`-weapon-data-merge-into-i1`；只有訓練圖在地上擺武器讓玩家撿；`ItemIn{holder, slot}`，角色＝holder；宣告照 `v8-arch-gyo2-save-loadout-rules` 定裝備來源：Client 存檔的「身上」，模式設定不放起始裝備；「只拿 Nailer」場次的設定方式由 I1 宣告重寫，`-weapon-switch-review-5`）→ I2 訓練圖撿槍（`v8-arch-gyo2-inventory-i1-b` 的 B1「三批接著合、中間不插別批」12-01 解除，`-i1-b-lifted`；I2 只等 I1）→ 存檔批（`v8-arch-gyo2-save-loadout`，照 `-save-loadout-rules` 與 `-inventory-settlement`〔結算內容由遊戲定義；這局結果寫不寫回由地圖或模式決定〕：拿掉 Gateway D7 的存檔服務與 Match 讀寫存檔〔`PlayerSave.hpp`、`SaveSync.hpp`、`MatchSaves`〕、Client 存檔分「身上」與「倉庫」、聯機上繳與結算寫回；商人另開一批、排在存檔批之後（`-merchant-placement`）；`-weapon-switch-review-7` 選 C，排 I1 之後，和換槍的先後未另指定）→ 商人批（`v8-arch-gyo2-merchant`，代號開卡時定；核心 PvP 第一把槍的來源，存檔批選 D2 後空窗期到這批結束）；換槍批（`v8-arch-gyo2-weapon-switch`，切 `ActiveItem`）只等 I1，可和 I2、存檔批並行、先合；斷線保留座位（`v8-arch-gyo2-disconnect-keep-seat`，#406 先寫宣告）只等 I1，和存檔批的先後由它的宣告列的牽動定→ 背包／容器／搜屍（I4 起；玩家丟棄物品排在這段，和死亡掉落、撤離時的物品處理一起設計，`v8-arch-gyo2-inventory-i2-q4`）→ 數值分布重設計（`v8-arch-gyo2-stat-layout-redesign-after-inventory`：哪些值屬於武器、角色、裝備、模式，修正值怎麼疊加；背包完成後） | `v8-arch-gyo2-inventory-u2-kernel-relationship`（2026-11-29） | 現在；換槍批之前 |
 | `SolveTwoBoneIK` 回傳「到達／夾住／沒做事」的結果（E2 #377 的純粹 Code Review 提的候選；現在只回姿勢）：G3 左手 IK 構不到握點時要怎麼處理會用到 | E1＋E2 卡 `local_080686b2` 2026-11-28 | G3 開批時判要不要 |
 | `ModelFrame` 與 Retarget 的 `Frame` 重複（同上候選）：整理成一個 | 同上 | 下一次動 model 的批 |
 | 本機跑 `ctest` 時，`sdl.unattended_assertion` 故意讓程序因 SDL 斷言結束，macOS 每次跳「gyo_sdl_tests quit unexpectedly」視窗（測試只保證 SDL 自己不跳對話框） | 使用者 2026-11-30（`v8-arch-gyo2-ctest-unattended-assertion-dialog`） | 下一次動 SDL 的批 |
+| asset 處理（`v8-arch-gyo2-asset-processing`）：catalog 的路徑改指來源檔、部署的是處理過的檔（改 AS-12 的意思；Bevy asset processor、Godot import）；組裝 `assemble_runtime.py` 會轉檔；遊戲的 shader 放 `assets/<遊戲>/`、catalog 一個一個登記；B2 的 shader 是第一個使用者，之後貼圖壓縮、模型轉檔用同一套；上段（資料形式、asset 契約） | 使用者 2026-11-30（`v8-arch-gyo2-render-b2-q2-shader-as-asset`、`-asset-processing-card`） | 現在；**渲染 B2 實作之前**（B2 等它合併） |
 | Steam Deck 當實機測試裝置：低階硬體的效能基準（同一張圖在 Radeon 680M 與 Deck 各跑多少幀）、800p 螢幕與手把輸入、Linux 版原生、Win 版經 Proton（或雙開機原生 Windows）在一般玩家機器上直接跑（只丟打包好的版本；Proton 不等於真 Windows）；不當算力用；SSH 與系統設定由使用者做 | 使用者 2026-11-30（`v8-arch-gyo2-steam-deck-test-device`） | 要實機試玩或量低階效能時（B4 打光、大地圖） |
+| 維修通道 Module（`v8-arch-gyo2-maintenance-channel-module`，代號開卡時定）：作者選用的 Module，只讀 Kernel 的公開讀取面（#402 補齊的 `FrozenRegistry`），整理成資料經 Log 等出口送出；UI、報告判讀、hash 計算在 Engine 外；先寫宣告，要答：出口只用 Log 或可遠端查詢（碰 net）、debug build 或編譯期開關（參照 #403 Q-B3-2）、#402 測試側指紋要不要改經它取資料；材料＝#405 補的 bevy_remote／bevy_dev_tools／flecs rest、stats 一節；上段（公開介面） | 使用者 2026-12-01（`v8-arch-gyo2-maintenance-channel-a-prime`） | #405 補完那一節後開卡寫宣告；實作在 #402 合併後（要用補齊的讀取面） |
+| ~~`Plan::declaredEdges` 與 `NonDataflowEdges*` 留在 Kernel 的 Plan 上~~ **已定**：#407 Q5 判為 Scheduler 的內部（master 遷移計畫 G1 量測的遺留，排序不讀它們），從 Kernel 拿掉、併進 #402（`v8-arch-gyo2-world-inspection-q1-q6`） | #402 卡 2026-12-01 | #402 實作 |
+| `SchedulerShuffleProbe`：只給測試、卻住在 Engine 裡的 seam，和 11-29 原則（「不要額外在Engine上開洞」，`v8-arch-gyo2-kernel-relationship-q2`）同一型 | #402 卡敵對式檢查 nit 2026-12-01 | 下一次動 Scheduler 的批，或維修通道 Module 實作時一起看 |
+| #402 審查轉來的後續（皆不在 #402 範圍）：`Fingerprint` 型別搬標頭；「指紋看得到某欄位」的案例改成直接讀公開資訊斷言（改判定，要走改判定的檢證）；golden 改成可逐行比對的文字取代不透明 hash；`NamedSetInfo` 要不要帶成員、`Sets()`／`NamedSets()` 名字易混；測試側指紋改用 Kernel 的 `Hasher`；`FillSystemInfos` 改名 | #402 卡 2026-12-01（設計審查＋純粹 Code Review） | 下一次動 Kernel 讀取面的批，或 #407 實作時一起看 |
+| 互動提示的顯示名稱與文字資料化：門與撿起的提示都寫在程式裡（撿起顯示物品 id，例「[E] 拾う nail_ammo ×60」）；物品顯示名稱與提示文字放資料檔 | 使用者 2026-12-01（`v8-arch-gyo2-i2-prompt-text-later`） | UI 的批 |
+| #407 維修通道 Module 轉來的後續：`ObserverInfo::id` 要看 `trigger` 才知道是事件 id 還是元件 id（Kernel 讀取面沒有分類）；逐個輸出端補送快照（要 Logging 先交出「誰在收」）；給工具引用的 Data Contract 常數（等第一個工具出現再定）；`world` 快照的計數等「定期送」觸發點一起加（`-world-inspection-q7`） | #407 卡 2026-12-01 | 下一次動 Kernel 讀取面／Logging，或第一個讀維修通道的工具出現時 |
+| CI 的「Provision the pinned toolchain and compiler cache」下載 sccache（`Invoke-WebRequest`，v0.18.0）偶發失敗，測試還沒開始就紅：12-01 一天 4 次（#390 L1 macOS 兩次、gyo2 全量 CI 46572705600 windows、另見 46556561910），每次 `gh run rerun --failed` 就過；同日 gyo2 全量 CI 46632360158 的 macOS 在 configure 下載 libunibreak 8.0.1（GitHub release asset，HTTP 618）也失敗一次——下載 GitHub release 的步驟都有這個風險；可考慮在 `native-setup` 與 FetchContent 的下載加重試或改用快取 | 主會話 2026-12-01 | 下一次動 CI 的批（不是測試失敗，不擋合併） |
 | unit 組成 (C)（`v8-arch-gyo2-unit-composition`）：照研究 #371 第 7.2 節四步——1 「用」的 CMake 宣告（對所有 Plugin／Module 同一動作，先解 Ink U6）→ 2 產生物拆成「登記檔全部列」與「預設 Module 群組」→ 3 各產品改成程式碼組成（`Add<…>()`）→ 4 拿掉 `gyo_product_units`；上段（建置與編排層介面） | `v8-arch-gyo2-unit-composition-decisions`（2026-11-27） | 第 1 步可單獨先做；開卡時機待使用者 |
 | 肢體傷害 (3)：部位資料化 (1c)（`hitbox.json` 標籤＋模式規則表，交換內容傳表索引、模式表進內容比對）、欄位模型 (H3)、擋／不擋欄位 (d)、後果先做 (Z1)～(Z3)；`LimbHealth` 登記固定、掛不掛由模式定；Match 端跑 IK。前置是 E2（model 的 two-bone IK）與模式配置；L4（第一個模式的設定、(Z4) 何時做）開這批時定 | `v8-arch-gyo2-limb-damage`、`-limb-damage-decisions`（2026-11-27） | E2 與模式配置之後、W3 前後（交換內容在同一段一起改） |
 | PV3 延遲補償：G6 之後、第一個用手臂判定的模式實機試玩之前；回溯開關與上限由模式資料帶（預設參考 250～500 ms，實值 LAN 量），核心 PvP 關、S5 基準不動 | `v8-arch-gyo2-limb-damage-decisions` L2（2026-11-27） | 肢體傷害（G6）之後 |

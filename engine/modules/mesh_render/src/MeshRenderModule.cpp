@@ -14,6 +14,7 @@
 #include "engine/model/Animation.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Lights.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderMeshes.hpp"
@@ -78,6 +79,7 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
     const WorldAsset::AssetView* view = assets.Present() ? &*assets : nullptr;
     std::vector<Render::Extracted3dItem> items;
     std::vector<Render::ExtractedMaterial> materials;
+    Render::MaterialReport report;
     meshes.ForEach([&](const Kernel::EntityId id, const Render::Mesh3d& m) {
         const Transform::GlobalTransform* g = globals.Get(id);
         if (g == nullptr) return;
@@ -88,11 +90,16 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
         Render::ModelMeshKey key = resolved.key;
         key.mesh = m.mesh;
         const Model::Mesh& mesh = model->meshes[m.mesh];
-        // The entity's material, or the Mesh3d's own unlit one; a texture of it not ready yet: not drawn this frame.
-        const Render::Material3d material = Render::MaterialOf(m, meshMaterials.Get(id));
+        // The entity's material, or the Mesh3d's own unlit one; it, its shader or a texture not ready yet: not drawn
+        // this frame.
+        bool fromContent = false;
+        const std::optional<Render::Material3d> found = Render::MaterialOf(m, meshMaterials.Get(id), view, fromContent);
+        if (!found) return;
+        const Render::Material3d& material = *found;
         std::optional<Render::ExtractedMaterial> extracted =
-            Render::ExtractMaterial(material, view, images.Get(), textures.Get(), shaders.Get());
+            Render::ExtractMaterial(material, view, images.Get(), textures.Get(), shaders.Get(), report);
         if (!extracted) return;
+        extracted->fromContent = extracted->fromContent || fromContent;
         Render::Extracted3dItem item;
         item.entity = id;
         const Render::RenderLayers* l = layers.Get(id);
@@ -123,17 +130,54 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
     out.Get().materials = std::move(materials);
     // Every Mesh3d of the frame has been met: held models none of them drew let their meshes go.
     modelMeshes.Get().EndFrame(renderMeshes.Get());
-    if (link->status != nullptr) link->status->SetMeshesWaiting(modelMeshes.Read().Waiting());
+    if (link->status != nullptr) {
+        link->status->SetMeshesWaiting(modelMeshes.Read().Waiting());
+        link->status->SetMaterials(std::move(report));
+    }
+    return {};
+}
+
+// The source World's lights (render-pipeline declaration 19.3 point 3; Lights.hpp): every directional, point and spot
+// light with a GlobalTransform, the GlobalAmbientLight and the cameras' own AmbientLight, as this frame's
+// ExtractedLights.
+SystemResult ExtractLights(Kernel::Extract<Kernel::Read<Render::DirectionalLight>> directional,
+                           Kernel::Extract<Kernel::Read<Render::PointLight>> points, Kernel::Extract<Kernel::Read<Render::SpotLight>> spots,
+                           Kernel::Extract<Kernel::Read<Render::AmbientLight>> ambients,
+                           Kernel::Extract<Kernel::Read<Transform::GlobalTransform>> globals,
+                           Kernel::Extract<Kernel::Read<Render::RenderLayers>> layers, Kernel::ExtractRes<Render::GlobalAmbientLight> global,
+                           Kernel::ResMut<Render::ExtractedLights> out) {
+    Render::ExtractedLights lights;
+    const auto layersOf = [&](const Kernel::EntityId id) {
+        const Render::RenderLayers* l = layers.Get(id);
+        return l != nullptr ? l->mask : Render::RenderLayers{}.mask;
+    };
+    const auto add = [&](const Kernel::EntityId id, const auto& light) {
+        if (const Transform::GlobalTransform* g = globals.Get(id)) lights.lights.push_back(Render::ExtractLight(id, g->matrix, light, layersOf(id)));
+    };
+    directional.ForEach([&](const Kernel::EntityId id, const Render::DirectionalLight& light) { add(id, light); });
+    points.ForEach([&](const Kernel::EntityId id, const Render::PointLight& light) { add(id, light); });
+    spots.ForEach([&](const Kernel::EntityId id, const Render::SpotLight& light) { add(id, light); });
+    const Render::GlobalAmbientLight ambient = global.Present() ? *global : Render::GlobalAmbientLight{};
+    lights.globalAmbient = Render::AmbientOf(ambient.color, ambient.brightness);
+    ambients.ForEach([&](const Kernel::EntityId id, const Render::AmbientLight& light) {
+        lights.cameras.push_back(Render::CameraAmbient{id, Render::AmbientOf(light.color, light.brightness)});
+    });
+    out.Get() = std::move(lights);
     return {};
 }
 
 SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel::Res<Render::Extracted3dItems> items,
-                           Kernel::ResMut<Render::CameraPasses> passes) {
+                           Kernel::Res<Render::ExtractedLights> lights, Kernel::ResMut<Render::CameraPasses> passes,
+                           Kernel::Res<MeshRenderStatusLink> link) {
     Render::CameraPasses& slots = passes.Get();
+    std::uint64_t dropped = 0;
     for (std::size_t i = 0; i < cameras->cameras.size() && i < slots.byCamera.size(); ++i) {
         std::optional<Render::Pass3D> pass = Render::Queue3d(cameras->cameras[i], items->items, items->materials);
-        if (pass) slots.byCamera[i][Render::CameraPhase::Opaque].push_back(std::move(*pass));
+        if (!pass) continue;
+        pass->lighting = Render::LightsFor(cameras->cameras[i], *lights, dropped);
+        slots.byCamera[i][Render::CameraPhase::Opaque].push_back(std::move(*pass));
     }
+    if (link->status != nullptr) link->status->SetLightsDropped(dropped);
     return {};
 }
 
@@ -150,6 +194,7 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     const MeshRenderOptions& options = OptionsOf(setup.Options<MeshRenderOptions>());
     Kernel::Registrar& r = setup.Registrar();
     r.Resource<Render::Extracted3dItems>({.name = "Extracted3dItems"});
+    r.Resource<Render::ExtractedLights>({.name = "ExtractedLights"});
     r.Resource<Render::RenderModelMeshes>({.name = "RenderModelMeshes"});
     r.Resource<MeshRenderStatusLink>({.name = "MeshRenderStatusLink"});
     MeshRenderStatus* status = setup.ProductBuffer().Find<MeshRenderStatus>();
@@ -162,6 +207,14 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
     extract.mounts.push_back(std::move(extractMount));
     r.AddSystem<&ExtractMeshes3d>(std::move(extract));
 
+    Kernel::SystemOptions lightsExtract;
+    lightsExtract.name = "ExtractLights";
+    Kernel::Mount lightsMount;
+    lightsMount.schedule = std::string(RenderWorld::kExtractSchedule);
+    lightsMount.stage = std::string(RenderWorld::kExtractSchedule);
+    lightsExtract.mounts.push_back(std::move(lightsMount));
+    r.AddSystem<&ExtractLights>(std::move(lightsExtract));
+
     Kernel::SystemOptions queue;
     queue.name = "Queue3dPasses";
     Kernel::Mount queueMount;
@@ -173,6 +226,7 @@ void MeshRenderModule::Build(Orchestration::WorldSetup& setup) {
 
     setup.Prepare([bytes = options.meshBytesPerFrame, status](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         PutIfAbsent<Render::Extracted3dItems>(world);
+        PutIfAbsent<Render::ExtractedLights>(world);
         world.SetResource(MeshRenderStatusLink{status});
         if (world.Resource<Render::RenderModelMeshes>() == nullptr) world.SetResource(Render::RenderModelMeshes{bytes});
         return {};

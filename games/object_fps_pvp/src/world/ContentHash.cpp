@@ -47,18 +47,51 @@ void HashValue(GYO::Kernel::Hasher& h, const ArenaContent& v) {
     HashValue(h, v.spawns);
 }
 
-void HashValue(GYO::Kernel::Hasher& h, const CombatRules& v) {
-    HashValue(h, v.maximumHp);
+void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v) {
     HashValue(h, v.shotDamage);
     HashValue(h, v.maximumShotDamage);
+    HashValue(h, v.shotRange);
+    HashValue(h, v.cooldownSeconds);
+    HashValue(h, v.hideSeconds);
+    HashValue(h, v.drawSeconds);
+    HashValue(h, static_cast<std::uint8_t>(v.automatic ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.magazine.has_value() ? 1 : 0));
+    if (v.magazine) {
+        HashValue(h, v.magazine->capacity);
+        HashValue(h, v.magazine->reloadSeconds);
+        HashValue(h, v.magazine->caliber);
+    }
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
+    HashValue(h, v.id);
+    HashValue(h, static_cast<std::uint64_t>(v.slots.size()));
+    for (const std::string& kind : v.slots) HashValue(h, kind);
+    HashValue(h, static_cast<std::uint8_t>(v.weapon.has_value() ? 1 : 0));
+    HashValue(h, v.weapon.value_or(0));
+    HashValue(h, v.stack.value_or(0));
+    HashValue(h, static_cast<std::uint8_t>(v.ammoCaliber.has_value() ? 1 : 0));
+    HashValue(h, v.ammoCaliber.value_or(std::string()));
+    // Its box on the ground (who reaches it); the colour is the picture's.
+    for (const float value : {v.ground.size.x, v.ground.size.y, v.ground.size.z}) HashValue(h, value);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) { HashValue(h, v.respawnSeconds); }
+
+void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v) { HashValue(h, v.reach); }
+
+void HashValue(GYO::Kernel::Hasher& h, const GroundItemRules& v) { HashValue(h, v.reach); }
+
+void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v) {
+    HashValue(h, v.maximumHp);
     HashValue(h, v.headPermille);
     HashValue(h, v.bodyPermille);
     HashValue(h, v.legPermille);
-    HashValue(h, v.shotRange);
-    HashValue(h, v.magazineCapacity);
-    HashValue(h, v.cooldownSeconds);
-    HashValue(h, v.reloadSeconds);
-    HashValue(h, v.respawnSeconds);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v) {
+    HashValue(h, v.name);
+    HashValue(h, v.kind);
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v) {
@@ -70,6 +103,7 @@ void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v) {
     HashValue(h, v.transitionSeconds);
     HashValue(h, v.maxFrameDeltaSeconds);
     HashValue(h, v.shotSeconds);
+    HashValue(h, v.setShotSeconds);
     HashValue(h, v.jumpStartSeconds);
     HashValue(h, v.jumpLandSeconds);
     HashValue(h, v.hitSeconds);
@@ -161,18 +195,26 @@ void HashClip(K::Hasher& h, const Model::AnimationClip& clip) {
 
 std::uint64_t CharacterDigest(const character::CharacterRig& character) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.character/2"));
+    HashValue(h, std::string("gyo.object_fps_pvp.character/4"));
     HashValue(h, character.bodyAssetId);
     HashValue(h, character.bodySize);
     HashValue(h, static_cast<std::uint64_t>(character.body->nodes.size()));
     for (const Model::Node& node : character.body->nodes) HashNode(h, node);
     HashValue(h, static_cast<std::uint64_t>(character.clips.size()));
     for (const Model::AnimationClip& clip : character.clips) HashClip(h, clip);
+    // The sets: each role's clips (indices into the pool).
+    HashValue(h, static_cast<std::uint64_t>(character.sets.size()));
+    for (const character::ClipSet& set : character.sets) {
+        for (const std::vector<std::uint32_t>& role : set.roles) HashValue(h, role);
+    }
     HashValue(h, character.upperMask);
     HashValue(h, character.rules);
     HashValue(h, character.scale);
     HashVec3(h, character.anchor);
     HashValue(h, character.hitShapes);
+    HashValue(h, static_cast<std::uint64_t>(character.equipmentSlots.size()));
+    for (const sim::EquipmentSlot& slot : character.equipmentSlots) HashValue(h, slot);
+    HashValue(h, character.stats);
     return Digest64(h);
 }
 

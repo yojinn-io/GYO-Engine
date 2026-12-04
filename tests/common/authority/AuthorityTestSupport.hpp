@@ -42,6 +42,19 @@ struct Armor {
 };
 inline void HashValue(K::Hasher& h, const Armor& v) { HashValue(h, v.value); }
 
+// A relationship's source (Kernel::kRelationshipSource): an entity held in a holder's slot.
+struct Holds {
+    K::EntityId holder = 0;
+    std::uint32_t slot = 0;
+    static constexpr K::RelationshipKind kRelationship{.source = "Holds", .target = "HeldBy"};
+    static K::EntityId TargetOf(const Holds& v) noexcept { return v.holder; }
+    friend bool operator==(const Holds&, const Holds&) = default;
+};
+inline void HashValue(K::Hasher& h, const Holds& v) {
+    HashValue(h, v.holder);
+    HashValue(h, v.slot);
+}
+
 struct Command {
     std::int32_t move = 0;
     friend bool operator==(const Command&, const Command&) = default;

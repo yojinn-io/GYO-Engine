@@ -400,6 +400,8 @@ function(gyo_product_units target)
         gyo_load_unit_registers(${prefix} "${modules_csv}" "${plugins_csv}")
     endif()
     gyo_unit_selection(${prefix} selected DISABLE_MODULES ${ARG_DISABLE_MODULES} MODULES ${ARG_MODULES} PLUGINS ${ARG_PLUGINS})
+    # The content processors a product uses are those its units registered (gyo_finalize_content).
+    set_property(TARGET ${target} PROPERTY GYO_PRODUCT_UNITS "${selected}")
     if(prefix STREQUAL "GYO_UNITS" AND ARG_PLUGINS)
         # The build layer adds the Plugins the products carry once every product
         # is configured (build/cmake/GyoBuild.cmake). A product in a Plugin's own

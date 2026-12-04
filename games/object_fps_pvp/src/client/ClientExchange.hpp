@@ -7,6 +7,7 @@
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -30,17 +31,41 @@ namespace PW = object_fps_pvp::world;
 // newest picture of the game (only the newest is kept: a frame wants the latest); the Frame World's "out" adds the
 // controls (the held keys and the view are the newest; the presses add up, so none is lost however the two clocks
 // run), and the Sim World's "in" takes them.
+// The weapon a player holds, as the picture needs it (the Frame World has no items and reads no rules: the Sim World
+// sums them up per player, with the weapon's final values): which weapon (an index into GameRules::weapons: its
+// pictures), its magazine (none: a weapon without one), the magazine's rounds and the rounds the player carries of its
+// caliber (none: unknown here -- another player's are private -- or no magazine), and when its reload ends (0: none;
+// everyone's is seen).
+struct HeldView final {
+    struct MagazineView final {
+        std::uint32_t capacity = 0;
+        double reloadSeconds = 0.0;
+        friend bool operator==(const MagazineView&, const MagazineView&) = default;
+    };
+    std::uint32_t weapon = 0;
+    std::string item;  // its item definition's id (the HUD names the weapon by it)
+    std::optional<MagazineView> magazine;
+    std::optional<std::uint32_t> rounds;
+    std::optional<std::uint32_t> carried;
+    std::uint64_t reloadEndTick = 0;
+    // The change of weapons under way (everyone's is seen: ActiveItem is public).
+    PW::HeldChange change;
+    friend bool operator==(const HeldView&, const HeldView&) = default;
+};
+
 struct PlayerSnapshot final {
     K::EntityId id = 0;
     PW::Owner owner;
+    // None: it holds no weapon.
+    std::optional<HeldView> held;
     std::optional<PW::PlayerBody> body;
     std::optional<PW::PlayerCombat> combat;
     std::optional<PW::HitRecord> hits;
     std::optional<PW::ShotRecord> shot;
     std::optional<PW::PlayerName> name;
 };
-// A door of the scene as the Sim World has it (interact-door declaration section 8: one vector per gameplay set of
-// the scene's objects, each element the id and what the set replicates, by ascending id).
+// A door of the scene as the Sim World has it (interact-door declaration section 8: one vector per scene kind of the
+// scene's objects, each element the id and what the kind replicates, by ascending id).
 struct DoorSnapshot final {
     K::EntityId id = 0;
     PW::DoorShape shape;
@@ -54,11 +79,24 @@ struct TargetSnapshot final {
     PW::TargetShape shape;
     std::optional<PW::TargetState> state;
 };
+// An item on the ground as the Sim World has it (inventory-i2 declaration 4.10): where it lies, its box and colour, its
+// name and count (a stack's: how many it holds), and whether the own player could pick it up now (PlanPickup: the
+// Match's rule) -- what the prompt says.
+struct GroundItemSnapshot final {
+    K::EntityId id = 0;
+    PW::OnGround lying;
+    GYO::Engine::Math::Vec3 size{};
+    GYO::Engine::Math::Vec3 color{};
+    std::string name;
+    std::optional<std::uint32_t> count;
+    bool fits = false;
+};
 struct WorldSnapshot final {
     std::uint64_t version = 0;
     std::vector<PlayerSnapshot> players;  // every entity with an Owner
     std::vector<DoorSnapshot> doors;      // every entity with a DoorShape
     std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
+    std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;
@@ -99,21 +137,17 @@ public:
         const std::lock_guard<std::mutex> lock(controlsLock_);
         if (!haveControls_) return std::nullopt;
         Sent taken{controls_, viewTick_};
-        controls_.jump = controls_.fire = controls_.reload = controls_.interact = false;
+        controls_.ClearPresses();
         haveControls_ = false;
         return taken;
     }
     // The newest held keys and view; the presses of either add up.
     static void Merge(present::StepInput& into, const present::StepInput& newer) {
-        const bool jump = into.jump || newer.jump;
-        const bool fire = into.fire || newer.fire;
-        const bool reload = into.reload || newer.reload;
-        const bool interact = into.interact || newer.interact;
-        into = newer;
-        into.jump = jump;
-        into.fire = fire;
-        into.reload = reload;
-        into.interact = interact;
+        present::StepInput merged = newer;
+        merged.ClearPresses();
+        merged.AddPresses(into);
+        merged.AddPresses(newer);
+        into = merged;
     }
 
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).

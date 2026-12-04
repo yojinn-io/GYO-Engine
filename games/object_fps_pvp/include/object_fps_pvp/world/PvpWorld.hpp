@@ -5,18 +5,22 @@
 //
 //   FixedUpdate/First   ApplyInput:PlayerInput   (net) each Peer's input of the step into its player's PlayerInput
 //   FixedUpdate/Update  MovePlayers              both ends: stance, jump, fall, MoveAndSlide against the walls
-//                       UseWeapons               both ends: reload, fire (ammo, cooldown, the shot's tick)
+//                       UseWeapons               both ends: the held weapon's reload (rounds taken from the player's
+//                                                stacks of its caliber) and fire (magazine, cooldown, the shot's tick)
+//                       RemoveEmptyStacks        Match only: a stack a reload emptied is removed
 //   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death
 //                       RespawnPlayers           Match only: the farthest free spawn after the respawn time
-//   Main/Update         SeatPlayers              Match only: a player for each Peer that connects, gone when it goes
+//   Main/Update         SeatPlayers              Match only: a player for each Peer that connects (with the items it
+//                                                carries: world/Carried.hpp), gone when it goes
 //                       ControlOwnPlayer         Client only: PeerControls and PlayerInput on the player it owns
 //   Main/Update         LoadArena                every end, while the World generates: its arena's map from the asset
 //                                                store, then the walls on a worker (world/ArenaLoad.hpp; MapLoad)
-//   Main/PreUpdate      FollowMatchContent       Client only: whether it plays the Match's mode and arena with the
-//                                                same content (MatchInfo); if not, ContentMismatch (a World plays one
-//                                                mode and one arena: another one is another World)
+//   Main/PreUpdate      FollowMatchContent       Client only: whether it plays the Match's team rule and arena with
+//                                                the same content (MatchInfo); if not, ContentMismatch (a World plays
+//                                                one team rule and one arena: another one is another World)
 //   Main/Update         SpawnLocalPlayer         Local only: the local user's player at LocalSpawn
-//                       ShowPlayers              Match only: before the start a connection sees only its player
+//                       ShowPlayers              Match only: before the start a connection sees only its player (and
+//                                                its items, which follow their holder); its items' magazines and stacks
 //   FixedUpdate/Update  StartMatch               the authority: Waiting -> Playing (MatchInfo::phase) when every
 //                                                expected player is ready, or at the deadline; before it MovePlayers
 //                                                and UseWeapons take no input
@@ -34,8 +38,10 @@
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/world/ArenaLoad.hpp"
+#include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/Components.hpp"
-#include "object_fps_pvp/world/Modes.hpp"
+#include "object_fps_pvp/world/Expeditions.hpp"
+#include "object_fps_pvp/world/Rules.hpp"
 #include "object_fps_pvp/world/Scene.hpp"
 
 #include "engine/asset/AssetExecutor.hpp"
@@ -62,68 +68,90 @@ namespace object_fps_pvp::world {
 namespace O = GYO::Engine::Orchestration;
 namespace N = GYO::Engine::Net;
 
+// Which end a World is.
+enum class WorldEnd : std::uint8_t { Match, Client, Local };
+
+// The rules a World plays (GameContent::RulesOf): the team rule (an index into InstalledRules::teamRules), the rule tables
+// composed for the World's end with it, and their digest (RulesDigest).
+struct PlayedRules final {
+    std::size_t teamRules = 0;
+    RuleTables tables;
+    std::uint64_t digest = 0;
+};
+
 // What the game reads before a World is built: every installed arena's file (maps/arenas.json, in its order), every
-// installed mode (modes/modes.json, in its order; world/Modes.hpp: its rule tables and gameplay sets), the gameplay
-// sets' table (world/GameplaySets.hpp; every World registers all of them), the combat rules (the game's defaults) and
-// the character (its body, skeleton, clips and hit shapes), and each arena's scene (world/Scene.hpp). An arena's map is
+// installed rule layer and team rule (world/Rules.hpp: team_rules/team_rules.json, in its order), the scene kinds' table
+// (world/SceneKinds.hpp; every World registers all of them), the weapons (weapons/weapons.json, in its
+// order; sim/WeaponRules.hpp) and the items (items/items.json, in its order; sim/ItemDefinition.hpp), the character (its
+// body, base values, equipment slots, skeleton, clips and hit shapes), each arena's scene (world/Scene.hpp), and every
+// installed expedition (expeditions/expeditions.json, in its order; world/Expeditions.hpp). An arena's map is
 // not here: the World that plays the arena reads it (LoadArena, big-map declaration 15.6).
 struct GameContent final {
     std::vector<sim::ArenaContent> arenas;
     // The scene of each arena, in the arenas' order (an arena without a scene: none, an empty id).
     std::vector<SceneContent> scenes;
-    std::vector<ModeContent> modes;
-    std::vector<GameplaySet> sets;
+    // The installed rules, each layer on its own (RulesOf composes a World's).
+    InstalledRules rules;
+    // What a room chooses as its map.
+    std::vector<ExpeditionContent> expeditions;
+    std::vector<SceneKind> kinds;
     // CharacterDigest of the character, read once (MatchInfo::characterDigest).
     std::uint64_t characterDigest = 0;
-    sim::CombatRules combat;
+    std::vector<sim::WeaponDefinition> weapons;
+    std::vector<sim::ItemDefinition> items;
     std::shared_ptr<const character::CharacterRig> character;
 
     [[nodiscard]] const sim::ArenaContent* Find(const std::string& id) const;
     // The index of the installed arena with this id.
     [[nodiscard]] std::optional<std::size_t> FindArena(std::string_view id) const;
-    // The index of the installed mode with this id.
-    [[nodiscard]] std::optional<std::size_t> FindMode(std::string_view id) const;
-    // Whether the mode (an index into modes) plays the arena (an index into arenas): the one place every choice asks.
-    [[nodiscard]] bool Plays(std::size_t mode, std::size_t arena) const;
-    // The digest of the arena's scene as the mode plays it (world::SceneDigest with the sets the mode turns on).
-    [[nodiscard]] std::uint64_t SceneDigest(std::size_t mode, std::size_t arena) const;
+    // The index of the installed team rule with this id.
+    [[nodiscard]] std::optional<std::size_t> FindTeamRules(std::string_view id) const;
+    // The index of the installed expedition with this id.
+    [[nodiscard]] std::optional<std::size_t> FindExpedition(std::string_view id) const;
+    // The rules a World of this end plays. The Match and a Client: the room's team rule (an index into rules.teamRules), with
+    // the multiplayer end's; a Local World: the solo team rule (rules.solo), with the solo end's -- the room's is not
+    // read (the single player does not choose).
+    [[nodiscard]] PlayedRules RulesOf(WorldEnd end, std::size_t roomTeamRules) const;
 };
 
 // Whether the walls stand between two points: they cut the straight segment from a to b. A sound's occlusion asks it
 // (the Client hears a cue behind the map at a lower gain; present/SoundCues.hpp HeardGains).
 [[nodiscard]] bool Blocked(const GYO::Engine::Physics3d::BoxSet& walls, const Math::Vec3& a, const Math::Vec3& b);
 
-// What differs from the Match's (FollowMatchContent compares in this order): another mode, the same mode with other
-// rules (the rules digest), another character (the character digest), another arena, the same arena with other bounds,
-// floor, kill height or spawns (the arena digest), the same arena furnished otherwise (the scene digest: the objects of
-// the sets the mode turns on), the same arena with other walls (the walls digest). Mode and Arena are another match
-// this Client may have; the others are other content.
-enum class MismatchKind : std::uint8_t { None = 0, Mode, Rules, Character, Arena, ArenaData, Scene, Walls };
+// What differs from the Match's (FollowMatchContent compares in this order): another team rule, the same team rule
+// with other rules (the rules digest), another character (the character digest), another arena, the same arena with
+// other bounds, floor, kill height or spawns (the arena digest), the same arena furnished otherwise (the scene digest:
+// its scene's objects), the same arena with other walls (the walls digest). TeamRules and Arena are another match this
+// Client may have; the others are other content.
+enum class MismatchKind : std::uint8_t { None = 0, TeamRules, Rules, Character, Arena, ArenaData, Scene, Walls };
 
 // Why this Client cannot play the Match's match (kind None: it can). Set by FollowMatchContent; it only says what
-// differs, the program decides (it may build its game again on matchMode and matchArena when it has them -- kind Mode
+// differs, the program decides (it may build its game again on matchTeamRules and matchArena when it has them -- kind TeamRules
 // or Arena -- or leave).
 struct ContentMismatch final {
     MismatchKind kind = MismatchKind::None;
     // In the player's words: what differs, with both ends' values.
     std::string reason;
-    // The arena and the mode the Match plays.
+    // The arena and the team rule the Match plays.
     std::string matchArena;
-    std::string matchMode;
+    std::string matchTeamRules;
 };
 void HashValue(K::Hasher&, const ContentMismatch&);
 
-// The rules a World of this mode on this arena plays with (both ends: GameRules is the same at the Match and every
-// Client); its walls digest is put once its map is built (LoadArena).
-[[nodiscard]] GameRules GameRulesOf(const GameContent& content, std::size_t mode, std::size_t arena);
+// What a World plays on this arena with these rule tables (GameContent::RulesOf; both networked ends: GameRules is the
+// same at the Match and every Client); its walls digest is put once its map is built (LoadArena).
+[[nodiscard]] GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, std::size_t arena);
 
-// Reads the content under root (the game's asset directory), with the gameplay sets' table (by default the game's).
-// nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a mode, a rule
-// table, the character), an arena spawn that leaves no room for the character's radius to the bounds. Whether its map
+// Reads the content under root (the game's asset directory), with the scene kinds' table (by default the game's).
+// nullopt with error naming the file and what was wrong: a file that does not read or parse (an arena, a rule layer, a
+// team rule, a rule table, the weapon table or a weapon, the item table or an item, the character), rules that do not
+// compose (world::LoadRules), an item whose weapon is not in the weapon table, an item of a slot kind the character
+// has no slot of, two items of one id, an arena spawn that leaves no room for the character's radius to the bounds, or
+// an expedition that does not read or resolve (world/Expeditions.hpp) or of another's id. Whether its map
 // reads, and its spawns are free of its walls, is known when a World reads the map (MapLoad). An arena's scene that
 // does not read or parse (world::ParseScene) is that arena's failure.
 [[nodiscard]] std::optional<GameContent> LoadGameContent(const std::string& root, std::string& error,
-                                                         const std::vector<GameplaySet>& sets = GameSets());
+                                                         const std::vector<SceneKind>& kinds = SceneKinds());
 
 // What a Product playing the game needs besides its Worlds: the map's loaders (voxel_map's) in its asset store
 // (world_asset, with AssetOptions naming the content root and an executor). A Product's configure calls it.
@@ -194,8 +222,9 @@ struct WorldOptions final {
     std::shared_ptr<const GameContent> content{};
     // The arena the World plays (an index into content->arenas): its map is read while the World generates.
     std::size_t arena = 0;
-    // The mode it plays (an index into content->modes): its rule tables.
-    std::size_t mode = 0;
+    // The Match and a Client: the team rule the room chose (an index into content->rules.teamRules). A Local World plays the
+    // solo team rule and does not read it (GameContent::RulesOf).
+    std::size_t teamRules = 0;
     // A Client: its user id (NetProductOptions::userId). The Match: 0.
     std::uint64_t localUser = 0;
     // The Match: its seats (Seats); a Client: none.
@@ -211,10 +240,11 @@ struct WorldOptions final {
     // Where the map's walls are built (the Product's worker; not owned, it outlives the World). None: in the System,
     // on the World's thread.
     GYO::Engine::Asset::AssetExecutor* jobs = nullptr;
+    // The Match and Local: what each user enters carrying (CarriedAtEntry; the save batch fills it, none: every player
+    // enters with nothing).
+    std::map<std::uint64_t, std::vector<CarriedItem>> carried{};
 };
 
-// Which end a World is.
-enum class WorldEnd : std::uint8_t { Match, Client, Local };
 
 // Local: where its player first stands (WorldOptions::spawn).
 struct LocalSpawn final {
@@ -251,10 +281,49 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, WorldEnd end)
 [[nodiscard]] O::WorldDescription ClientWorld(WorldOptions options);
 [[nodiscard]] O::WorldDescription LocalWorld(WorldOptions options);
 
+// The reload of the weapon a player holds, for its animation: when it ends (0: none) and how long it takes (the
+// weapon's final reload seconds).
+struct HeldReload final {
+    std::uint64_t reloadEndTick = 0;
+    double reloadSeconds = 0.0;
+};
+
+// The change of weapons a player is making, for its clips (ActiveItem): the weapon in hand put away
+// from since over hideSeconds (its final hide seconds) while target is not 0; the weapon in hand taken out until
+// readyTick over drawSeconds (its final draw seconds; readyTick 0: not taken out).
+struct HeldChange final {
+    std::uint32_t target = 0;
+    std::uint64_t since = 0;
+    double hideSeconds = 0.0;
+    std::uint64_t readyTick = 0;
+    double drawSeconds = 0.0;
+    friend bool operator==(const HeldChange&, const HeldChange&) = default;
+};
+
+// The change of weapons of a player's ActiveItem, with the final rules of the weapon in its hand (none: it holds none;
+// putting away and taking out then take no time). The Match and a Client both make it this way.
+[[nodiscard]] HeldChange HeldChangeOf(const ActiveItem& active, const std::optional<sim::WeaponRules>& inHand);
+
+// The clip set of the weapon in hand (sim::AnimationInput::holding): 0 none (the character's own), else the weapon
+// table's index + 1.
+[[nodiscard]] std::uint32_t HoldingOf(std::optional<std::uint32_t> weapon);
+
 // What one player is doing for its animation, from its state at tick (seconds are the World's steps of
-// stepNanoseconds).
+// stepNanoseconds). change: its change of weapons (HeldChangeOf; the first person's clips and the body's lowered pose
+// read it); holding: the clip set of the weapon in its hand (HoldingOf).
 [[nodiscard]] sim::AnimationInput AnimationInputOf(const PlayerBody& body, const PlayerCombat& combat, const HitRecord& hits,
-                                                   const GameRules& rules, std::uint64_t tick, std::uint64_t stepNanoseconds);
+                                                   const HeldReload& reload, std::uint64_t tick, std::uint64_t stepNanoseconds,
+                                                   const HeldChange& change, std::uint32_t holding);
+
+// The item in a holder's slot (0: none): the held item whose ItemIn names the slot (never HeldItems' order, which the
+// two ends do not share).
+[[nodiscard]] K::EntityId ItemInSlot(K::World& world, K::EntityId holder, std::uint32_t slot);
+
+// The weapon a player holds: the item in its ActiveItem's slot, when that is a weapon (0: none).
+[[nodiscard]] K::EntityId HeldWeapon(K::World& world, K::EntityId player);
+
+// The rounds a player carries of a caliber: the counts of its stacks of that ammunition (what a reload takes from).
+[[nodiscard]] std::uint32_t CarriedRounds(K::World& world, K::EntityId player, const std::string& caliber);
 
 // The player a Client controls (its own Owner), or 0 before the Match's player has reached it.
 [[nodiscard]] K::EntityId OwnPlayer(K::World& world);

@@ -1,19 +1,19 @@
 #pragma once
 
-// The targets set (overhead-ui declaration 3.5): boxes standing in an arena to be shot at, the first thing a shot
+// The targets (overhead-ui declaration 3.5): boxes standing in an arena to be shot at, the first thing a shot
 // answers for besides the players. A target is a scene object (world/Scene.hpp): both ends put it before the first
 // frame with its shape, full health and a collider among the walls (it stops shots and bodies as a door does). Only
 // its state is decision data (TargetState: the authority changes it, a Client is sent it).
 //
 // The core names what a shot met (JudgeShots: a Shootable collider in ShotRecord::target, kind World); what the hit
-// does is this set's:
+// does is the targets':
 //
 //   FixedUpdate/PostUpdate DamageTargets  the authority, after JudgeShots: each shot of this step that met a target
 //                                         takes a body hit's damage from what it has left (a broken one: none)
 //                          ResetTargets   the authority, after DamageTargets: a target at 0 is broken; after its reset
 //                                         time it is whole again
 
-#include "object_fps_pvp/world/GameplaySets.hpp"
+#include "object_fps_pvp/world/SceneKinds.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/linear/Vec3.hpp"
@@ -64,7 +64,7 @@ inline constexpr std::size_t kMaxTargetNameBytes = 64;
 // A target's health is 1 to this many points.
 inline constexpr std::uint32_t kMaxTargetHealthPoints = 1'000'000;
 
-inline constexpr const char* kTargetsSet = "targets";
-[[nodiscard]] GameplaySet TargetsSet();
+inline constexpr const char* kTargetsKind = "targets";
+[[nodiscard]] SceneKind TargetsKind();
 
 } // namespace object_fps_pvp::world

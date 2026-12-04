@@ -19,6 +19,7 @@
 - [text.zh-Hant.md](text.zh-Hant.md)：text Module（`engine/modules/text`）——字型的資料契約 `"font"`、FreeType／HarfBuzz／libunibreak 三個 adapter、Design Invariants TX-1～TX-10 與 Replacement Criteria、使用的一方要照做的四件（CCR-14～16）、授權告示的義務（`v8-arch-gyo2-sdl-t`，最終文字在合併前核准定稿）。
 - [logging.zh-Hant.md](logging.zh-Hant.md)：日誌（`engine/modules/logging`、`engine/modules/world_logging`）——入口 ①②③④⑥、E0 的致命路徑、JSON lines 資料契約、Design Invariants LG-1～LG-11（LG-9 退役）與 Replacement Criteria。trace 是另一個 Module（下一列）。
 - [trace.zh-Hant.md](trace.zh-Hant.md)：trace（Base 的門面 `Trace.hpp`、`engine/modules/trace`）——每執行緒的段堆疊、父子、計時、路徑，經日誌寫出；Kernel 與編排層發的段；Design Invariants TR-1～TR-7 與 Replacement Criteria（最終文字在 `v8-arch-gyo2-trace` 的合併前核准定稿）。
+- [world-inspection.zh-Hant.md](world-inspection.zh-Hant.md)：維修通道（`engine/modules/world_inspection`）——作者選用，只讀 Kernel 的公開讀取面，把登記表與 World 的計數一筆一件事寫成日誌紀錄；Data Contract（`contract` 1）、Design Invariants WI-1～WI-6 與 Replacement Criteria（草稿，最終文字在 `v8-arch-gyo2-maintenance-channel-module` 的合併前核准定稿）。
 - [asset.zh-Hant.md](asset.zh-Hant.md)：資產（`engine/modules/asset`、`engine/modules/world_asset`）——id、catalog 的 Data Contract（格式、Version、Validation Rule (A)(B)）、World 外的 `AssetStore`（照 Bevy 的演算法）、每個 World 的 `AssetRequests` 與 `AssetView`、狀態與就緒查詢、錯誤與件數、雜湊函式；Design Invariants AS-1～AS-13 與 Replacement Criteria（`v8-arch-gyo2-asset`，取代 `target/assets.zh-Hant.md`；最終文字使用者 2026-11-23 合併前核准）。
 - [state-machine.zh-Hant.md](state-machine.zh-Hant.md)：狀態機 Module（`engine/modules/state_machine`）——名字表、封閉的型別、要求、套用的 System、子狀態、條件的 Design Invariants 與寫法。
 - [entity-ids.zh-Hant.md](entity-ids.zh-Hant.md)：預設的實體配發器 `entity_ids`（`RangeAllotter`）的 Design Invariants EI-1～EI-3 與 Replacement Criteria（`v8-arch-gyo2-world-gen`，使用者 2026-11-22 合併前核准）。
@@ -27,6 +28,7 @@
 - [voxel-map.zh-Hant.md](voxel-map.zh-Hant.md)：分塊地圖 Module `voxel_map`（`gyo.voxel_map`／`gyo.voxel_region` v1，wire 同 master；region 兩步驗證、展開、兩個 loader）的契約、VM-1～VM-7 與 RC（`v8-arch-gyo2-big-map-s1`）。
 - [big-map-declaration.zh-Hant.md](big-map-declaration.zh-Hant.md)：大地圖線的事前宣告（分層重劃、別家對照、地圖來源、量測、loading、分段）與 S1、S2 小宣告（`v8-arch-gyo2-big-map`）。
 - [overhead-ui-declaration.zh-Hant.md](overhead-ui-declaration.zh-Hant.md)：Object_PvP 頭頂 UI（名字與血條）的事前宣告（螢幕空間 vs billboard、`Overhead` 標記、照 Overwatch 的顯示方針與隱藏條件、測試與分批；敵方玩家不顯示、怪物顯示；`v8-arch-gyo2-overhead-ui`，修訂 3：玩家與隊友只顯示名字、靶子當驗證對象、`JudgeShots` 只記打到的實體；已核准，第 1～4 步實作中，和宣告不同處在第 11 節）。
+- [overhead-ui-followup-declaration.zh-Hant.md](overhead-ui-followup-declaration.zh-Hant.md)：#372 的後續（11-30 試玩的兩件）：頭頂名字在遠處太顯眼（修訂 1：使用者選 A＋D，準心對到才顯示、隨距離縮小）、擊殺時準心變紅（Client 從已複製的權威資料推，不改協議；爆頭改黃）；`v8-arch-gyo2-overhead-ui-followup`，已核准並實作；和宣告不同處在第 10、12 節，改判定在第 11 節。
 - [save-version.zh-Hant.md](save-version.zh-Hant.md)：存檔版本 `save_version`（純程式庫、預設不帶）的 Design Invariants SV-1～SV-3 與 Replacement Criteria（`v8-arch-gyo2-restore-impl`，使用者 2026-11-22 合併前核准）。
 - [sdl.zh-Hant.md](sdl.zh-Hant.md)：SDL 的 Plugin（`plugins/sdl*`）——列與依賴、目錄的形、只建被選的 Plugin（`GYO_PLUGINS`）、SDL 3.4.0 的取得與補丁、Design Invariants SDL-1、SDL-2（子批 P `v8-arch-gyo2-sdl-p` 開頁；W、A、R2a 各自補）。
 - [ink.zh-Hant.md](ink.zh-Hant.md)：ink 的 Plugin（`plugins/ink`，`library_only`）——inkcpp d38608d 的取得、台本的工具端（inklecate 1.1.1）、對話的介面（台詞、選項、指令、種子、存讀與遷移）、錯誤、存檔的位元組、inkcpp 的缺陷 D1～D3、Design Invariants INK-1～INK-6 與 Replacement Criteria（`v8-arch-gyo2-ink-spike`，最終文字在合併前核准）。
@@ -69,6 +71,7 @@
 - [logging-declaration.zh-Hant.md](logging-declaration.zh-Hant.md)：`v8-arch-gyo2-logging` 的事前宣告（第 6 組：日誌機制；修訂 1，使用者 2026-11-20 動工前核准「照建議，全部核准」；修訂 2 記日誌後退出、不去重；修訂 3 異常分級之後的改寫、日誌和 trace 分成兩個 Module）。
 - [logging-merge-approval.zh-Hant.md](logging-merge-approval.zh-Hant.md)：`v8-arch-gyo2-logging` 的合併前核准頁。
 - [trace-declaration.zh-Hant.md](trace-declaration.zh-Hant.md)：`v8-arch-gyo2-trace` 的事前宣告（修訂 1，使用者 2026-11-21 動工前核准「照建議，全部核准」）。
+- [world-inspection-declaration.zh-Hant.md](world-inspection-declaration.zh-Hant.md)：`v8-arch-gyo2-maintenance-channel-module` 的事前宣告（修訂 1，使用者 2026-12-01 動工前核准「#407 核准」）。
 - [trace-merge-approval.zh-Hant.md](trace-merge-approval.zh-Hant.md)：`v8-arch-gyo2-trace` 的合併前核准頁。
 - [os-wait-declaration.zh-Hant.md](os-wait-declaration.zh-Hant.md)：`v8-arch-gyo2-os-wait` 的事前宣告（core/time 的等待改呼叫 core/os 的 `WakeSignal`；W3 的分析；修訂 3，使用者 2026-11-21 動工前核准「照建議，全部核准，開始」）。
 - [os-wait-merge-approval.zh-Hant.md](os-wait-merge-approval.zh-Hant.md)：`v8-arch-gyo2-os-wait` 的合併前核准頁。
@@ -105,6 +108,11 @@
 - [ink-spike-declaration.zh-Hant.md](ink-spike-declaration.zh-Hant.md)：`v8-arch-gyo2-ink-spike` 的事前宣告（Ink＋inkcpp 的單機 spike；第 11 節使用者的決定、第 12 節實作時發現的事）。
 - [arena-rules-split-declaration.zh-Hant.md](arena-rules-split-declaration.zh-Hant.md)：`v8-arch-gyo2-arena-rules-split` 的事前宣告（arena 檔只留地圖類並加選填的 `scene`；移動速度、跳高、重力進模式配置的 `movement` 表，墜落傷害進新的 `damage` 表，身體尺寸進角色資料；arena `sets` 的去留；核心 PvP 用權威 digest 的 A/B 證明不變）。
 - [weapon-model-apply-declaration.zh-Hant.md](weapon-model-apply-declaration.zh-Hant.md)：`v8-arch-gyo2-weapon-model-apply` 的事前宣告（使用者重新匯出的模型套進 `assets/object_fps_pvp`：手臂、槍、片段分檔，第一人稱取樣片段檔一次、照骨名複製給槍與手臂；`Player_V20` 改用 V08 色塊貼圖；Patchwood AK 的手臂縮放對不上；貼圖改用 FBX 的依路徑引用；核心 PvP 用權威 digest 的 A/B 證明不變）。
+- [inventory-integration-declaration.zh-Hant.md](inventory-integration-declaration.zh-Hant.md)：`v8-arch-gyo2-inventory-integration` 的統合宣告（物品、裝備與武器規則表的共用形狀 S1～S10 由誰定、I1、存檔批、撿起、換槍、商人、模式配置各依賴什麼與先後；改共用形狀只在這一份）。
+- [inventory-i1-declaration.zh-Hant.md](inventory-i1-declaration.zh-Hant.md)：`v8-arch-gyo2-inventory-i1` 的事前宣告（第 1 步＝原 W1 武器規則表 `weapons/weapons.json`；物品定義表、物品實體、裝備欄 `ItemIn`、`ActiveItem`、進場的「身上」的 Match 端入口；核心 PvP 的射釘槍變成實體，結果逐位元相同；原檔名 `weapon-data-declaration`）。
+- [net-relationship-declaration.zh-Hant.md](net-relationship-declaration.zh-Hant.md)：`v8-arch-gyo2-net-relationship` 的事前宣告（關係的網路同步：收到的來源一律插入、改值走結構、目標側不複製；作者選的關係讓來源的可見性跟著目標；目標不在那個 Client 時不送來源；一則結構更新＝一次 commit（伺服器淨結果＋替換）；K3 等目標；協議雜湊收關係的宣告）。修訂 9（動工前已核准，Q-E 選 A；替換的範圍定 A），實作完成、等合併前核准（第 15 節實作紀錄）。
+- [disconnect-keep-seat-declaration.zh-Hant.md](disconnect-keep-seat-declaration.zh-Hant.md)：`v8-arch-gyo2-disconnect-keep-seat` 的事前宣告（斷線保留座位：連線結束不刪角色、同一 userId 在模式規則表 `seat` 的保留時間內重連接回原本的角色、逾時才算中途退出；Engine 不加機制；Client 自動重連與當掉重開的入口；存檔批 #404 與統合宣告的牽動）。修訂 3：Q1～Q7 與主動退出都已定（`-keep-seat-q1-q3-q6`、`-keep-seat-voluntary-leave`、`-voluntary-leave-fix`、`-keep-seat-q2-q4-q5-q7`）；Q7 併進存檔批 #404，照 #404 第 6.11 節另交核准。修訂 5：秒數與 net 連線設定放設定檔（`-keep-seat-seconds-in-config`、`-keep-seat-net-settings-and-tradeoff`）、敵對式檢查已處理。
+- [map-is-map-declaration.zh-Hant.md](map-is-map-declaration.zh-Hant.md)：`v8-arch-gyo2-map-is-map` 的事前宣告（地圖就是地圖：scene 的物件一律照地圖放、System 不帶模式條件，#367 的玩法組機制刪除；一局的規則＝共通＋「單人／多人」端軸＋「生存／合作」隊伍軸，模式清單 `modes/` 拆成 `rules/`、`plays/`、`teams/`；單人只有生存、地圖不限；`MatchInfo` 的 `modeId` 改 `teamId`；訓練圖的「不存檔、無限重生」推薦由遠征的段帶「場地規則」；修訂 1）。
 
 ## dev_log
 

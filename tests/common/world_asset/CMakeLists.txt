@@ -1,24 +1,27 @@
 # Tests of world_asset (declaration docs/architecture/target/v2/asset-declaration.zh-Hant.md, section 10; step 3
 # of section 9): the scenario test (scenario.*), what a World sees of the store (view.*), the hash functions in
-# World::Summary (summary.*), and the compile-failure samples of the public contract (AS-10 (a), AS-11), built at
+# World::Summary (summary.*), watching the content and the World side of reloads (watch.*, render-pipeline declaration
+# 20), and the compile-failure samples of the public contract (AS-10 (a), AS-11), built at
 # configure time. The executors and test loaders are the store's (tests/common/asset/StoreSupport.hpp).
 add_executable(gyo_world_asset_tests
     TestMain.cpp
     ScenarioTests.cpp
     ViewTests.cpp
     SummaryTests.cpp
+    WatchTests.cpp
 )
 find_package(Threads REQUIRED)
 target_link_libraries(gyo_world_asset_tests PRIVATE GYO::WorldAsset gyo_test_support doctest::doctest Threads::Threads)
 target_include_directories(gyo_world_asset_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tests/common/asset")
-target_compile_definitions(gyo_world_asset_tests PRIVATE GYO_ASSET_TEST_BINARY_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(gyo_world_asset_tests PRIVATE GYO_ASSET_TEST_BINARY_DIR="${CMAKE_CURRENT_BINARY_DIR}"
+    GYO_TEST_FILE_WATCH=$<BOOL:${GYO_FILE_WATCH}>)
 if(MSVC)
     target_compile_options(gyo_world_asset_tests PRIVATE /W4 /permissive- /bigobj)
     target_compile_definitions(gyo_world_asset_tests PRIVATE NOMINMAX)
 else()
     target_compile_options(gyo_world_asset_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-foreach(group IN ITEMS scenario view summary)
+foreach(group IN ITEMS scenario view summary watch)
     add_test(NAME world_asset.${group} COMMAND gyo_world_asset_tests "--test-case=${group}:*")
     set_tests_properties(world_asset.${group} PROPERTIES LABELS "cpu" TIMEOUT 60
         FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")

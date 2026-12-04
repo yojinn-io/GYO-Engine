@@ -10,6 +10,12 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 option(BUILD_TESTING "Build centralized engine and project tests" OFF)
 option(GYO_BUILD_EXAMPLES "Build the programs under examples/" ${BUILD_TESTING})
 option(GYO_ENABLE_PACKAGING "Generate product manifests and acceptance contracts" OFF)
+# The OS layer's FileWatch (inotify, FSEvents, ReadDirectoryChangesW and the
+# polling fallback) and so asset hot reload (render-pipeline declaration
+# section 20). Off by default, on in the dev preset (and test and ci-<os>,
+# which inherit it), as Bevy's file_watcher is in its dev collection; releases
+# set it off explicitly. Off: FileWatch::Open is Unsupported.
+option(GYO_FILE_WATCH "Build file watching (asset hot reload) for development" OFF)
 set(GYO_PLUGINS "" CACHE STRING
     "Plugins to build besides those the configured products carry: config/plugins.csv names, or ALL")
 include(CTest)
@@ -18,6 +24,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/GyoTools.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/GyoGameProject.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/GyoPackaging.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/GyoUnitRegistry.cmake")
+# Modules and Plugins register content processors while they are configured (asset.zh-Hant.md section 10).
+include("${CMAKE_CURRENT_LIST_DIR}/GyoContent.cmake")
 # Design Invariant 11 of docs/architecture/os.md: every Windows executable of
 # the repository's own sources declares UTF-8 as its ANSI code page. The
 # directories added below are recorded; the manifest is applied once every
@@ -121,12 +129,9 @@ foreach(_gyo_plugin IN LISTS GYO_SELECTED_PLUGINS)
     gyo_record_code_page_directory("${CMAKE_CURRENT_BINARY_DIR}/plugins/${_gyo_plugin}")
 endforeach()
 gyo_finalize_product_packages()
-set(_gyo_shader_bundles false)
+# Content targets come after the Plugins, which register the processors of the formats they own.
+gyo_finalize_content()
 set(_gyo_shader_host_tools false)
-get_property(_gyo_registered_shader_bundles GLOBAL PROPERTY GYO_SHADER_BUNDLE_TARGETS)
-if(_gyo_registered_shader_bundles)
-    set(_gyo_shader_bundles true)
-endif()
 if(TARGET gyo_shader_host_tools)
     set(_gyo_shader_host_tools true)
 endif()
@@ -145,7 +150,7 @@ foreach(_gyo_product IN LISTS _gyo_product_names)
     _gyo_registry_json_quote("${_gyo_product}" _gyo_product_json)
     _gyo_registry_json_append("${_gyo_products}" "${_gyo_product_json}" _gyo_products)
 endforeach()
-file(WRITE "${PROJECT_BINARY_DIR}/gyo-build.json" "{\"configuration\":${_gyo_build_configuration},\"plugins\":${_gyo_plugins_json},\"shader_bundles\":${_gyo_shader_bundles},\"shader_host_tools\":${_gyo_shader_host_tools},\"go_modules\":${_gyo_go_modules},\"go_services\":${_gyo_go_services},\"products\":${_gyo_products}}\n")
+file(WRITE "${PROJECT_BINARY_DIR}/gyo-build.json" "{\"configuration\":${_gyo_build_configuration},\"plugins\":${_gyo_plugins_json},\"shader_host_tools\":${_gyo_shader_host_tools},\"go_modules\":${_gyo_go_modules},\"go_services\":${_gyo_go_services},\"products\":${_gyo_products}}\n")
 function(gyo_label_tests directory)
     # A standalone tool wrapper adds the repository, which reuses the tool's
     # source directory. Source-based SUBDIRECTORIES lookup can revisit that

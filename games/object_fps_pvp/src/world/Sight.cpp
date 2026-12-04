@@ -6,6 +6,8 @@
 
 namespace object_fps_pvp::world {
 
+void HashValue(K::Hasher&, const Sensor&) {}
+
 namespace P = GYO::Engine::Physics3d;
 
 Math::Ray ViewRay(const GameRules& rules, const PlayerBody& body) {

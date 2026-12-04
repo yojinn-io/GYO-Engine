@@ -43,8 +43,10 @@ struct ExtractedCamera final {
     // The depth its 3D passes test and write (Pass3D::depth): the one of its target when a Hdr camera draws there
     // (HdrTargets); nullopt: the target's own.
     std::optional<TextureId> depth;
-    // The curve of its tonemapping pass (its Tonemapping, or the default).
+    // The curve of its tonemapping pass, and of its lit materials on a target of bytes (its Tonemapping, or the default).
     Tonemapping::Method tonemapping = Tonemapping{}.method;
+    // What its lit materials multiply their light by (its Exposure's Scale, or the default's).
+    float exposure = Exposure{}.Scale();
     Camera::ComputedCamera computed;
     // The camera's view (CameraView): world to clip space and view space, the one value the pipelines take.
     Camera::CameraView view;
@@ -88,13 +90,19 @@ struct Extracted2dItems final {
     std::vector<Extracted2dItem> items;
 };
 
-// The key of an image's texture: an asset (its id and life: a reloaded asset is a new picture) or an image the author
-// holds (its address, the image kept alive by RenderImages while it has a texture), with the filter.
+// The key of an image's texture: an asset (its id, life and revision: an asset requested again or reloaded is a new
+// picture, render-pipeline declaration 20, RD-6) or an image the author
+// holds (its address, the image kept alive by RenderImages while it has a texture), with the filter and the format it
+// is sampled with (a material's texture, MaterialTexture::format; Rgba8Unorm for the 2D pipelines): one picture sampled
+// both as stored and decoded is two textures (SDL_GPU 3.4 has no view of another format, render-pipeline declaration
+// 13.1).
 struct ImageKey final {
     std::string asset;
     std::uint64_t life = 0;
+    std::uint64_t revision = 0;
     const Image::ImageData* held = nullptr;
     TextureFilter filter = TextureFilter::Linear;
+    TextureFormat format = TextureFormat::Rgba8Unorm;
 
     friend auto operator<=>(const ImageKey&, const ImageKey&) = default;
 };

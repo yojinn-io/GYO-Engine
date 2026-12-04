@@ -23,12 +23,17 @@ namespace sim = object_fps_pvp::sim;
 
 namespace {
 
+// The shipped weapon's magazine and the shipped character's most HP (what the tests' players carry and have).
+std::uint32_t Capacity() { return ShippedContent()->weapons.front().rules.magazine->capacity; }
+std::uint32_t MaximumHp() { return ShippedContent()->character->stats.maximumHp; }
+
 // A lone Match: players are put in by the test outside every allotter range, their input written directly.
 struct LoneMatch {
     std::pair<N::MemoryLink, N::MemoryLink> links = N::MemoryLink::Pair({});
     std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
     std::unique_ptr<O::Product> product;
     K::EntityId next = 5'000'001;
+    K::EntityId nextItem = 6'000'001;
 
     explicit LoneMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent()) {
         product = BuildMatch(std::move(content), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
@@ -42,10 +47,8 @@ struct LoneMatch {
         PW::PlayerBody body;
         body.feet = feet;
         body.yaw = yaw;
-        const sim::CombatRules rules;
         PW::PlayerCombat combat;
-        combat.hp = rules.maximumHp;
-        combat.ammo = rules.magazineCapacity;
+        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
         World().Insert(id, body);
         World().Insert(id, combat);
         World().Insert(id, PW::ShotRecord{});
@@ -53,6 +56,7 @@ struct LoneMatch {
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
+        Equip(World(), id, nextItem);
         return id;
     }
     void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }
@@ -70,6 +74,8 @@ struct LoneMatch {
     }
     const PW::PlayerBody& Body(const K::EntityId id) { return *World().Get<PW::PlayerBody>(id); }
     const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
+    std::uint32_t Rounds(const K::EntityId id) { return HeldMagazine(World(), id).rounds; }
+    const PW::WeaponTiming& Timing(const K::EntityId id) { return HeldTiming(World(), id); }
 };
 
 PW::PlayerInput Input(const float forward, const float right, const float yaw, const float pitch = 0.0F) {
@@ -120,12 +126,14 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     REQUIRE(options != nullptr);
     PW::PlayerInput every = Input(0.5F, -0.25F, 1.0F, 0.125F);
     for (const PW::PressKey key : {PW::kPressJump, PW::kPressFire, PW::kPressReload, PW::kPressInteract}) every.Press(key, true);
-    for (const PW::HoldKey key : {PW::kHoldCrouch, PW::kHoldReady}) every.Hold(key, true);
+    for (const PW::HoldKey key : {PW::kHoldCrouch, PW::kHoldReady, PW::kHoldFire}) every.Hold(key, true);
+    every.select = 2;
     PW::PlayerInput held = every;
     REQUIRE(options->held);
     options->held(held);
     CHECK_MESSAGE(held.presses == 0, "[pvp-input-held] a held input has no press (interact too): " << int{held.presses});
     CHECK_MESSAGE(held.holds == every.holds, "[pvp-input-held] a held input keeps its holds: " << int{held.holds});
+    CHECK_MESSAGE(held.select == 0, "[ws-input-held-select] a held input asks for no change of weapons");
     CHECK(held.present == every.present);
     CHECK(held.forward == every.forward);
     std::vector<std::byte> bytes;
@@ -135,7 +143,7 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     PW::PlayerInput read;
     REQUIRE(options->codec.decode(reader, read));
     CHECK_MESSAGE(read == every, "[pvp-input-codec] the codec reads back every key");
-    CHECK(options->codec.version == 3);
+    CHECK(options->codec.version == 4);
 }
 
 TEST_CASE("world: a player without input neither moves nor turns") {
@@ -196,7 +204,6 @@ TEST_CASE("world: a crouched player under a low roof cannot stand up until it le
 
 TEST_CASE("world: a shot hits the player in front, the cooldown holds the next, four body hits kill, the respawn is the farthest spawn") {
     LoneMatch match;
-    const sim::CombatRules rules;
     // A at (5, 0, 3) looking +Z at B at (5, 0, 8); nothing between them (the pillar is at x 9 to 11).
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
     const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>);
@@ -207,7 +214,7 @@ TEST_CASE("world: a shot hits the player in front, the cooldown holds the next, 
     match.Steer(a, fire);
     match.Run(1);
     const std::uint64_t firstShot = TickOf(match.World());
-    CHECK(match.Combat(a).ammo == rules.magazineCapacity - 1);
+    CHECK(match.Rounds(a) == Capacity() - 1);
     CHECK(match.Combat(a).lastShotTick == firstShot);
     const PW::ShotRecord& shot = *match.World().Get<PW::ShotRecord>(a);
     CHECK(shot.kind == sim::ShotHitKind::Player);
@@ -217,14 +224,14 @@ TEST_CASE("world: a shot hits the player in front, the cooldown holds the next, 
     // On B's front, short of its feet's line (5 ahead) by less than a body's depth.
     CHECK(shot.distance > 4.5F);
     CHECK(shot.distance < 5.0F);
-    CHECK(match.Combat(b).hp == rules.maximumHp - 25'000);
+    CHECK(match.Combat(b).hp == MaximumHp() - 25'000);
     const PW::HitRecord& hits = *match.World().Get<PW::HitRecord>(b);
     CHECK(hits.hits == 1);
     CHECK(hits.attacker == a);
     CHECK(hits.tick == firstShot);
     // A press in the cooldown (11 steps at 64 Hz) fires nothing.
     match.Run(1);
-    CHECK(match.Combat(a).ammo == rules.magazineCapacity - 1);
+    CHECK(match.Rounds(a) == Capacity() - 1);
     match.Steer(a, Input(0, 0, 0, chest));
     match.Run(12);
     for (int shotIndex = 0; shotIndex < 3; ++shotIndex) {
@@ -233,7 +240,7 @@ TEST_CASE("world: a shot hits the player in front, the cooldown holds the next, 
         match.Steer(a, Input(0, 0, 0, chest));
         match.Run(11);
     }
-    CHECK(match.Combat(a).ammo == rules.magazineCapacity - 4);
+    CHECK(match.Rounds(a) == Capacity() - 4);
     CHECK(match.Combat(b).hp == 0);
     CHECK(match.Combat(b).life == sim::LifeState::Dead);
     const std::uint64_t respawnTick = match.Combat(b).respawnTick;
@@ -246,7 +253,7 @@ TEST_CASE("world: a shot hits the player in front, the cooldown holds the next, 
     match.Steer(a, Input(0, 0, 0, chest));
     while (TickOf(match.World()) < respawnTick) match.Run(1);
     CHECK(match.Combat(b).life == sim::LifeState::Alive);
-    CHECK(match.Combat(b).hp == rules.maximumHp);
+    CHECK(match.Combat(b).hp == MaximumHp());
     CHECK(match.Combat(b).lives == 2);
     CHECK(match.World().Get<PW::HitRecord>(b)->hits == 0);
     // The spawn farthest from A (at (5, 0, 3)): (5, 0, 12).
@@ -266,22 +273,21 @@ TEST_CASE("world: the pillar stops a shot") {
     const PW::ShotRecord& shot = *match.World().Get<PW::ShotRecord>(a);
     CHECK(shot.kind == sim::ShotHitKind::World);
     CHECK(shot.distance == doctest::Approx(2.0).epsilon(1e-3));
-    CHECK(match.Combat(b).hp == sim::CombatRules{}.maximumHp);
+    CHECK(match.Combat(b).hp == MaximumHp());
 }
 
 TEST_CASE("world: an empty magazine fires nothing; a reload fills it after the reload time") {
     LoneMatch match;
-    const sim::CombatRules rules;
     const K::EntityId a = match.AddPlayer({5, 0, 3});
     PW::PlayerInput fire = Input(0, 0, kHalfPi);
     fire.Press(PW::kPressFire, true);
-    for (std::uint32_t i = 0; i < rules.magazineCapacity; ++i) {
+    for (std::uint32_t i = 0; i < Capacity(); ++i) {
         match.Steer(a, fire);
         match.Run(1);
         match.Steer(a, Input(0, 0, kHalfPi));
         match.Run(11);
     }
-    REQUIRE(match.Combat(a).ammo == 0);
+    REQUIRE(match.Rounds(a) == 0);
     const std::uint32_t shots = match.Combat(a).shots;
     match.Steer(a, fire);
     match.Run(1);
@@ -291,14 +297,14 @@ TEST_CASE("world: an empty magazine fires nothing; a reload fills it after the r
     match.Steer(a, reload);
     match.Run(1);
     const std::uint64_t started = TickOf(match.World());
-    CHECK(match.Combat(a).reloadEndTick == started + 96);
+    CHECK(match.Timing(a).reloadEndTick == started + 96);
     match.Steer(a, fire);
     match.Run(1);
     CHECK(match.Combat(a).shots == shots);  // no shot while reloading
     match.Steer(a, Input(0, 0, kHalfPi));
     while (TickOf(match.World()) < started + 96) match.Run(1);
-    CHECK(match.Combat(a).ammo == rules.magazineCapacity);
-    CHECK(match.Combat(a).reloadEndTick == 0);
+    CHECK(match.Rounds(a) == Capacity());
+    CHECK(match.Timing(a).reloadEndTick == 0);
 }
 
 // ---- The Match with Clients
@@ -379,17 +385,23 @@ TEST_CASE("world: a Client shoots the other; the Match judges and both Clients s
     fire.Press(PW::kPressFire, true);
     session.Frame({fire});
     session.Frames(30, {Input(0, 0, yaw, pitch)});
-    const sim::CombatRules rules;
-    CHECK(session.Match().Get<PW::PlayerCombat>(two)->hp == rules.maximumHp - 25'000);
-    CHECK(session.Match().Get<PW::PlayerCombat>(one)->ammo == rules.magazineCapacity - 1);
+    CHECK(session.Match().Get<PW::PlayerCombat>(two)->hp == MaximumHp() - 25'000);
+    CHECK(HeldMagazine(session.Match(), one).rounds == Capacity() - 1);
     for (std::size_t i = 0; i < 2; ++i) {
         CAPTURE(i);
         K::World& client = session.Client(i);
-        CHECK(client.Get<PW::PlayerCombat>(two)->hp == rules.maximumHp - 25'000);
+        CHECK(client.Get<PW::PlayerCombat>(two)->hp == MaximumHp() - 25'000);
         CHECK(client.Get<PW::HitRecord>(two)->hits == 1);
         CHECK(client.Get<PW::HitRecord>(two)->attacker == one);
         CHECK(client.Get<PW::ShotRecord>(one)->kind == sim::ShotHitKind::Player);
-        CHECK(client.Get<PW::PlayerCombat>(one)->ammo == rules.magazineCapacity - 1);
+        // One's magazine is private: its own Client has it, the other sees the weapon without it (inventory-i1 3.3).
+        if (i == 0) {
+            CHECK(HeldMagazine(client, one).rounds == Capacity() - 1);
+        } else {
+            const K::EntityId weapon = PW::HeldWeapon(client, one);
+            REQUIRE(weapon != 0);
+            CHECK(client.Get<PW::Magazine>(weapon) == nullptr);
+        }
     }
 }
 
@@ -447,34 +459,34 @@ TEST_CASE("world: a Client plays the arena it was built with; the Match playing 
     }
 }
 
-TEST_CASE("world: the Match says its mode and rules digest; a Client of another mode, of the same mode with other rules, or of another character, is a content mismatch") {
+TEST_CASE("world: the Match says its team rule and rules digest; a Client of another team rule, of the same one with other rules, or of another character, is a content mismatch") {
     {
         Session session(1, 4);
         session.Frames(90);
         const PW::MatchInfo& info = *session.Match().Resource<PW::MatchInfo>();
-        CHECK(info.modeId == "core_pvp");
-        CHECK(info.rulesDigest == ShippedContent()->modes.front().rulesDigest);
-        CHECK(session.Client(0).Resource<PW::MatchInfo>()->modeId == "core_pvp");
+        CHECK(info.teamRulesId == "survival");
+        CHECK(info.rulesDigest == ShippedContent()->RulesOf(PW::WorldEnd::Match, 0).digest);
+        CHECK(session.Client(0).Resource<PW::MatchInfo>()->teamRulesId == "survival");
         CHECK(session.Client(0).Resource<PW::ContentMismatch>()->reason.empty());
     }
     {
         auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->modes.front().id = "other";
+        other->rules.teamRules.front().id = "other";
         Session session(1, 4, 0, other);
         session.Frames(90);
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
-        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Mode, "mode 'core_pvp': " << mismatch.reason);
-        CHECK(mismatch.matchMode == "core_pvp");
+        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::TeamRules, "[pvp-team-rules-mismatch] team rule 'survival': " << mismatch.reason);
+        CHECK(mismatch.matchTeamRules == "survival");
         CHECK(mismatch.matchArena == "pvp_training_v1");
     }
     {
         auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-        other->modes.front().rulesDigest ^= 1;
+        other->rules.common.tables.death.respawnSeconds += 1.0;
         Session session(1, 4, 0, other);
         session.Frames(90);
         const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
-        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "rules digest: " << mismatch.reason);
-        CHECK(mismatch.matchMode == "core_pvp");
+        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Rules, "[pvp-team-rules-mismatch] rules digest: " << mismatch.reason);
+        CHECK(mismatch.matchTeamRules == "survival");
     }
     {
         // The user's decision U1 (mode-config declaration 11.7): another character (skeleton, clips, hit shapes).
@@ -492,7 +504,6 @@ TEST_CASE("world: the Match says its mode and rules digest; a Client of another 
 TEST_CASE("world: with the bones' hit shapes a head shot, a body shot and a leg shot each deal their part's damage") {
     LoneMatch match;
     REQUIRE(ShippedContent()->character != nullptr);
-    const sim::CombatRules rules;
     // B stands at (5, 0, 8) facing A; A at (5, 0, 3) aims from its eye (1.6) at a height on B.
     const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>);
     const auto shootAt = [&](const float height, const float side = 0.0F) {
@@ -520,7 +531,7 @@ TEST_CASE("world: with the bones' hit shapes a head shot, a body shot and a leg 
     const PW::ShotRecord leg = shootAt(0.7F, 0.18F);  // a thigh (the legs stand apart: the middle passes between them)
     CHECK(leg.part == sim::HitPart::Leg);
     CHECK(leg.damage == 18'750);
-    CHECK(match.Combat(b).hp == rules.maximumHp - 50'000 - 25'000 - 18'750);
+    CHECK(match.Combat(b).hp == MaximumHp() - 50'000 - 25'000 - 18'750);
     // Over the head: no part of the body.
     CHECK(shootAt(2.3F).kind != sim::ShotHitKind::Player);
 }
@@ -554,7 +565,7 @@ TEST_CASE("world: a shot a stride ahead of a walking player meets its front leg 
     CHECK(parts[sim::HitPart::Leg] > 0);
 }
 
-TEST_CASE("world: the character loads with its skeleton, sixteen clips, seven hit shapes and the arenas' body height") {
+TEST_CASE("world: the character loads with its skeleton, its clips, seven hit shapes and the arenas' body height") {
     const auto& rig = *ShippedContent()->character;
     CHECK(rig.body->nodes.size() == 77);
     for (const auto& clip : rig.clips) CHECK(clip.duration > 0.0F);
@@ -602,7 +613,9 @@ TEST_CASE("world: the upper body follows the aim and the lower body the gait") {
     // The head moves with the aim; the legs (the lower body) do not.
     CHECK_MESSAGE(Math::Length(lookingUp[0].a - lookingDown[0].a) > 0.05F, "[pvp-aim-upper] the head follows the aim");
     CHECK(Math::Length(lookingUp[4].b - lookingDown[4].b) < 1e-4F);
-    // Shooting (held fire keeps the Shoot clip on): the action adds to the aim, the head still follows it.
+    // Shooting the Nailer (held fire keeps the Shoot clip on): the action adds to the aim, the head still follows it.
+    up.holding = 1;
+    down.holding = 1;
     up.upper = sim::UpperClip::Shoot;
     up.upperProgress = 0.5;
     down.upper = sim::UpperClip::Shoot;
@@ -711,12 +724,12 @@ std::vector<GYO::Engine::Math::Aabb> OpenWalls(const bool ground = false) {
 }
 } // namespace
 
-TEST_CASE("world: a World plays its mode's movement and damage rules and its character's body, whatever the arena") {
-    // The shipped content with other values in the mode's rule tables and the character's body (the arena unchanged).
+TEST_CASE("world: a World plays its team rule's movement and damage rules and its character's body, whatever the arena") {
+    // The shipped content with other values in the common rule tables and the character's body (the arena unchanged).
     const auto played = [](const auto& change) {
         auto content = std::make_shared<PW::GameContent>(*ShippedContent());
         auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
-        change(content->modes.front().movement, content->modes.front().damage, rig->bodySize);
+        change(content->rules.common.tables.movement, content->rules.common.tables.damage, rig->bodySize);
         content->character = rig;
         return content;
     };
@@ -725,7 +738,7 @@ TEST_CASE("world: a World plays its mode's movement and damage rules and its cha
         const K::EntityId walker = match.AddPlayer({5, 0, 2});
         match.Steer(walker, Input(1, 0, 0));
         match.Run(64);
-        CHECK_MESSAGE(match.Body(walker).feet.z == doctest::Approx(8.0).epsilon(1e-3), "[pvp-world-movement] one second at the mode's 6 units a second");
+        CHECK_MESSAGE(match.Body(walker).feet.z == doctest::Approx(8.0).epsilon(1e-3), "[pvp-world-movement] one second at the rules' 6 units a second");
     }
     {
         LoneMatch match(played([](sim::MovementRules& movement, sim::DamageRules&, sim::BodySize&) {
@@ -743,8 +756,8 @@ TEST_CASE("world: a World plays its mode's movement and damage rules and its cha
             match.Run(1);
             peak = std::max(peak, match.Body(jumper).feet.y);
         }
-        CHECK_MESSAGE(peak <= 1.0F + 1e-4F, "[pvp-world-movement] the mode's jump height: " << peak);
-        CHECK_MESSAGE(peak > 0.99F, "[pvp-world-movement] the mode's jump height: " << peak);
+        CHECK_MESSAGE(peak <= 1.0F + 1e-4F, "[pvp-world-movement] the rules' jump height: " << peak);
+        CHECK_MESSAGE(peak > 0.99F, "[pvp-world-movement] the rules' jump height: " << peak);
     }
     {
         LoneMatch match(played([](sim::MovementRules&, sim::DamageRules&, sim::BodySize& body) { body.radius = 0.4F; }));
@@ -762,7 +775,7 @@ TEST_CASE("world: a World plays its mode's movement and damage rules and its cha
         match.Steer(id, Input(0, 0, 0));
         match.Run(64 * 3);
         REQUIRE(match.Body(id).grounded == 1);
-        CHECK_MESSAGE(match.Combat(id).hp == sim::CombatRules{}.maximumHp, "[pvp-world-damage] a mode without fall damage: ten metres hurt nothing");
+        CHECK_MESSAGE(match.Combat(id).hp == MaximumHp(), "[pvp-world-damage] rules without fall damage: ten metres hurt nothing");
     }
 }
 
@@ -806,9 +819,9 @@ TEST_CASE("world: a body that falls below the kill height dies, and respawns aft
 }
 
 TEST_CASE("world: a landing from above the safe height costs HP by the metres beyond it; a high enough fall kills") {
-    const sim::DamageRules& damage = ShippedContent()->modes.front().damage;
+    const sim::DamageRules damage = MatchTables(*ShippedContent()).damage;
     REQUIRE(damage.fall.has_value());
-    const sim::CombatRules combat;
+    const std::uint32_t maximumHp = MaximumHp();
   // On the floor plane, and on the map's own ground (no floor plane: the kiriyu maps).
   for (const bool ground : {false, true}) {
     CAPTURE(ground);
@@ -824,14 +837,14 @@ TEST_CASE("world: a landing from above the safe height costs HP by the metres be
         return match.Combat(id);
     };
     // Within the safe height: nothing.
-    CHECK(landFrom(damage.fall->safeHeight - 0.5F).hp == combat.maximumHp);
+    CHECK(landFrom(damage.fall->safeHeight - 0.5F).hp == maximumHp);
     // Ten metres: the metres beyond the safe height at the points per metre (the landing speed of the last step
     // overshoots the drop a little).
     const PW::PlayerCombat ten = landFrom(10.0F);
     const double expected = (10.0 - damage.fall->safeHeight) * damage.fall->milliPointsPerMetre;
     CHECK_MESSAGE(ten.life == sim::LifeState::Alive, "[pvp-fall-damage] ten metres hurt, they do not kill");
-    CHECK_MESSAGE(static_cast<double>(combat.maximumHp - ten.hp) == doctest::Approx(expected).epsilon(0.08),
-                  "[pvp-fall-damage] the damage of a ten metre fall: " << (combat.maximumHp - ten.hp));
+    CHECK_MESSAGE(static_cast<double>(maximumHp - ten.hp) == doctest::Approx(expected).epsilon(0.08),
+                  "[pvp-fall-damage] the damage of a ten metre fall: " << (maximumHp - ten.hp));
     // Thirty metres: dead.
     const PW::PlayerCombat thirty = landFrom(30.0F);
     CHECK_MESSAGE(thirty.life == sim::LifeState::Dead, "[pvp-fall-kills] a thirty metre fall kills");

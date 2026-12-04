@@ -1,9 +1,11 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
 #include "client/ClientExchange.hpp"
+#include "client/GroundView.hpp"
 #include "client/InteractionView.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
+#include "object_fps_pvp/client/HitMarks.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
 #include "client/Pages.hpp"
@@ -12,6 +14,7 @@
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/Interpolation.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 
 #include "engine/asset/AssetStore.hpp"
@@ -114,8 +117,8 @@ namespace {
 // What the player reads for a content mismatch (world::ContentMismatch says what differs; the words are the Client's).
 std::string MismatchText(const PW::ContentMismatch& mismatch) {
     switch (mismatch.kind) {
-    case PW::MismatchKind::Mode: return "Match は別のモード（" + mismatch.matchMode + "）を遊んでいます";
-    case PW::MismatchKind::Rules: return "モード「" + mismatch.matchMode + "」の規則が Match と違います";
+    case PW::MismatchKind::TeamRules: return "Match は別のルール（" + mismatch.matchTeamRules + "）を遊んでいます";
+    case PW::MismatchKind::Rules: return "ルール「" + mismatch.matchTeamRules + "」の規則が Match と違います";
     case PW::MismatchKind::Character: return "キャラクター（骨格・アニメーション・当たり判定）が Match と違います";
     case PW::MismatchKind::Arena: return "Match は別のマップ（" + mismatch.matchArena + "）を遊んでいます";
     case PW::MismatchKind::ArenaData: return "マップ「" + mismatch.matchArena + "」のデータ（地図・範囲・床・落下死の高さ・出生点）が Match と違います";
@@ -164,8 +167,13 @@ struct ClientAssets final {
     bool requested = false;
     std::vector<A::Handle<GYO::Engine::Model::ModelData>> arenaModels;  // by arena index
     A::Handle<GYO::Engine::Model::ModelData> body;       // the character (Player_V20)
-    A::Handle<GYO::Engine::Model::ModelData> heldWeapon; // the third-person weapon
-    std::vector<A::Handle<GYO::Engine::Model::ModelData>> viewmodel;  // per model of ViewmodelDefinition::models
+    // By weapon (PresentationContent::viewmodels' order): its third-person model (an empty handle: none), and its
+    // first-person models (per model of its ViewmodelDefinition::models).
+    std::vector<A::Handle<GYO::Engine::Model::ModelData>> heldWeapons;
+    // By weapon: the body node its third-person grip hangs from (the character's socket it names; none: no third-person
+    // model), found once with the requests.
+    std::vector<std::optional<std::uint32_t>> heldSockets;
+    std::vector<std::vector<A::Handle<GYO::Engine::Model::ModelData>>> viewmodels;
     A::Handle<TX::FontData> font;
     std::map<std::string, A::Handle<AU::Clip>> clips;  // by asset id
 };
@@ -251,6 +259,7 @@ void HashValue(K::Hasher&, const FrameMirror&) {}
 // the own player is the Sim World's prediction, written by the exchange.
 struct RemoteSample final {
     std::uint64_t tick = 0;
+    std::optional<HeldView> held;
     std::optional<PW::PlayerBody> body;
     std::optional<PW::PlayerCombat> combat;
     std::optional<PW::HitRecord> hits;
@@ -285,16 +294,20 @@ RemoteSample Blend(const RemoteSample& a, const RemoteSample& b, const double fr
     return out;
 }
 
-// One mesh of a player's body (its index in the body model), or the weapon in its hand (mesh: kHeld).
+// One mesh of a player's body (its index in the body model), or of the weapon in its hand (mesh: kHeld; weapon: which,
+// an index into GameRules::weapons).
 inline constexpr std::uint32_t kHeld = 0xFFFF'FFFFU;
 struct CharacterPart final {
     K::EntityId player = 0;
     std::uint32_t mesh = 0;
+    std::uint32_t weapon = 0;
 };
 void HashValue(K::Hasher&, const CharacterPart&) {}
 
-// One mesh of a first-person model (its index in ViewmodelDefinition::models).
+// One mesh of a first-person model: its weapon (an index into PresentationContent::viewmodels) and its model (an index
+// into that ViewmodelDefinition::models).
 struct ViewmodelPart final {
+    std::uint32_t weapon = 0;
     std::uint32_t model = 0;
 };
 void HashValue(K::Hasher&, const ViewmodelPart&) {}
@@ -311,6 +324,8 @@ struct ClientCharacters final {
     std::optional<WT::Nanoseconds> recoilAt;
     // This frame's middle of each shown player's head hit shape (PoseCharacters): where its label stands.
     std::map<K::EntityId, Math::Vec3> heads;
+    // This frame's hit shapes of every shown player, as drawn (PoseCharacters): what the crosshair rests on.
+    std::vector<AimShape> shapes;
 };
 void HashValue(K::Hasher&, const ClientCharacters&) {}
 
@@ -345,8 +360,10 @@ struct ClientHud final {
     present::LocalHitFeedback feedback;
     // This frame's hit feedback (ShowHud samples it; PlaceCamera shakes the camera by it).
     present::HitFeedbackSample sample;
-    // The own shots' hit marker (ShowHud observes the own ShotRecord).
+    // The own shots' hit marker (ShowHud observes the own ShotRecord), and the shot it marks (asked whether it killed
+    // until its marker goes, though newer shots come).
     present::HitMarker marker;
+    std::optional<PW::ShotRecord> marked;
 };
 void HashValue(K::Hasher&, const ClientHud&) {}
 
@@ -388,6 +405,14 @@ struct OwnHits final {
     std::map<K::EntityId, double> last;
 };
 void HashValue(K::Hasher&, const OwnHits&) {}
+
+// The labels' names as the crosshair shows them: the one thing with a label it last rested on, and when (ActiveTime
+// seconds; it is still resting there while that is now). One at a time: aiming at another lets the last one go.
+struct AimedName final {
+    K::EntityId target = 0;
+    std::optional<double> last;
+};
+void HashValue(K::Hasher&, const AimedName&) {}
 
 // The Product's submitter (ConfigureClient).
 struct SoundPort final {
@@ -504,7 +529,7 @@ R::Shape2d HitMarkerShape(const present::HitFeedbackSettings::HitMarker& marker,
     R::Shape2d shape;
     if (sample.alpha <= 0.0F) return shape;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    const auto& rgb = sample.head ? marker.headColor : marker.color;
+    const auto& rgb = sample.kill ? marker.kill.color : sample.head ? marker.headColor : marker.color;
     const R::Color8 color{byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), byte(sample.alpha)};
     const float inner = marker.gapPixels / std::numbers::sqrt2_v<float>;
     const float outer = (marker.gapPixels + marker.lengthPixels) / std::numbers::sqrt2_v<float>;
@@ -534,13 +559,22 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
     ClientAssets& a = assets.Get();
     a.requested = true;
     if (rules->character) a.body = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(rules->character->bodyAssetId));
-    const ViewmodelDefinition& viewmodel = screen->presentation->viewmodel;
-    a.heldWeapon = requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.heldModel));
-    for (const ViewmodelModel& model : viewmodel.models) {
-        a.viewmodel.push_back(requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(model.asset)));
-    }
-    if (!viewmodel.reloadSound.empty() && a.clips.count(viewmodel.reloadSound) == 0) {
-        a.clips[viewmodel.reloadSound] = requests->Load<AU::Clip>(A::AssetId(viewmodel.reloadSound));
+    for (const ViewmodelDefinition& viewmodel : screen->presentation->viewmodels) {
+        a.heldWeapons.push_back(viewmodel.held ? requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(viewmodel.held->model))
+                                                    : A::Handle<GYO::Engine::Model::ModelData>{});
+        // The socket its grip names, in the character the rules play (a grip on a socket the character lacks is the
+        // content's error: told here, once, not while a hand draws it).
+        std::optional<std::uint32_t> socket;
+        if (viewmodel.held && rules->character) {
+            socket = character::SocketNode(*rules->character, viewmodel.held->socket);
+            if (!socket) return Failed("a weapon's grip names a socket the character does not have: " + viewmodel.held->socket);
+        }
+        a.heldSockets.push_back(socket);
+        auto& models = a.viewmodels.emplace_back();
+        for (const ViewmodelModel& model : viewmodel.models) models.push_back(requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(model.asset)));
+        if (!viewmodel.reloadSound.empty() && a.clips.count(viewmodel.reloadSound) == 0) {
+            a.clips[viewmodel.reloadSound] = requests->Load<AU::Clip>(A::AssetId(viewmodel.reloadSound));
+        }
     }
     a.font = requests->Load<TX::FontData>(A::AssetId("object_fps_pvp.font.ui"));
     for (const present::SoundSettings::Cue& cue : screen->presentation->sound.cues) {
@@ -582,6 +616,11 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
     frame.interact = keys->JustPressed(I::KeyCode::E);
+    // The number keys 1 to 9 ask for the equipment slots 1 to 9 (whether a slot holds a weapon is the rules' to say).
+    for (std::uint8_t n = 1; n <= 9; ++n) {
+        if (keys->JustPressed(static_cast<I::KeyCode>(static_cast<int>(I::KeyCode::Digit1) + n - 1))) frame.select = n;
+    }
+    frame.fireHeld = mouse->Pressed(I::MouseButton::Left);
     frame.forward = keys->Pressed(I::KeyCode::W);
     frame.back = keys->Pressed(I::KeyCode::S);
     frame.left = keys->Pressed(I::KeyCode::A);
@@ -615,11 +654,12 @@ K::SystemResult PrepareOwnInput(K::Res<N::NetWorldLink> link, K::Query<K::Read<N
 // crouch stay.
 PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules) {
     present::StepInput step = state.pending;
-    state.pending.jump = state.pending.fire = state.pending.reload = state.pending.interact = false;
+    state.pending.ClearPresses();
     if (state.stale) {
         step.forward = step.right = 0.0F;
         step.present = false;
-        step.jump = step.jumpHeld = step.fire = step.reload = step.interact = false;
+        step.jumpHeld = step.fireHeld = false;
+        step.ClearPresses();
     }
     PW::PlayerInput input;
     input.forward = step.forward;
@@ -630,6 +670,8 @@ PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules)
     input.Press(PW::kPressJump, sim::StepJumps(step.jump, step.jumpHeld, rules));
     input.Hold(PW::kHoldCrouch, step.crouch);
     input.Press(PW::kPressFire, step.fire);
+    input.Hold(PW::kHoldFire, step.fireHeld);
+    input.select = step.select;
     input.Press(PW::kPressReload, step.reload);
     input.Press(PW::kPressInteract, step.interact);
     // Readiness is not the player's input: stale controls keep it.
@@ -646,7 +688,7 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
                                K::Res<PW::GameRules> rules, K::Query<K::Write<N::PeerInput<PW::PlayerInput>>> inputs,
                                K::ResMut<SimControls> state) {
     if (link->clientPeer == 0 || !inputs.Contains(link->clientPeer)) return {};
-    const PW::PlayerInput input = StepInputOf(*state, rules->movement);
+    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement);
     // The time the player saw (net F2): the other players' timeline of the frame the controls came from (a tick and
     // its fraction in a byte), or the confirmed point before it is timed.
     N::ViewTime seen{replica->latestConfirmed.value_or(0), 0};
@@ -663,7 +705,7 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
 // the game's Systems read it).
 K::SystemResult WriteLocalInput(K::Query<K::Read<PW::Owner>, K::Write<PW::PlayerInput>> players, K::Res<PW::LocalUser> user,
                                 K::Res<PW::GameRules> rules, K::ResMut<SimControls> state) {
-    const PW::PlayerInput input = StepInputOf(*state, rules->movement);
+    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement);
     for (const K::EntityId id : players.Entities()) {
         if (players.Get<PW::Owner>(id)->userId == user->userId) *players.GetMut<PW::PlayerInput>(id) = input;
     }
@@ -820,12 +862,19 @@ R::Mesh3d MeshOf(const A::Handle<GYO::Engine::Model::ModelData>& handle, const G
 }
 
 
+// The reload of the weapon a player holds, for its animation (none: no weapon, or a reload not known here).
+PW::HeldReload ReloadOf(const HeldView* held) {
+    if (held == nullptr || !held->magazine) return {};
+    return PW::HeldReload{held->reloadEndTick, held->magazine->reloadSeconds};
+}
+
 // Every other living player's body parts follow its pose; the parts of a player gone or dead... stay for the death
 // (the death clip plays), and go with the player.
 K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<RemoteView> remote,
                                K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> players,
-                               K::Query<K::Read<CharacterPart>> parts, K::Query<K::Write<T::Transform>> transforms,
-                               K::Query<K::Write<R::SkinPose>> poses, K::ResMut<ClientCharacters> characters, K::Despawn despawn) {
+                               K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts, K::Query<K::Write<T::Transform>> transforms,
+                               K::Query<K::Write<R::SkinPose>> poses, K::Res<ClientScreen> screen, K::Res<ClientAssets> assets,
+                               K::ResMut<ClientCharacters> characters, K::Despawn despawn) {
     if (!rules->character) return {};
     const character::CharacterRig& rig = *rules->character;
     const std::uint64_t step = sim->stepNanoseconds;
@@ -838,27 +887,30 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
     // Each shown player's pose this frame.
     std::map<K::EntityId, std::vector<Math::Matrix4>> modelSpace;
     std::map<K::EntityId, const PW::PlayerBody*> bodies;
+    std::set<K::EntityId> living;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
                         const PW::HitRecord& hits) {
         if (owner.userId == user->userId) return;
-        sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, *rules, seen, step);
+        if (combat.life == sim::LifeState::Alive) living.insert(id);
+        // The weapon in its hand: its change of weapons and its clip set, as the Match poses it (none: the character's
+        // own set, no change).
+        const HeldView* held = helds.Get<HeldView>(id);
+        sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, ReloadOf(held), seen, step, held != nullptr ? held->change : PW::HeldChange{},
+                                                         PW::HoldingOf(held != nullptr ? std::optional<std::uint32_t>(held->weapon) : std::nullopt));
         input.seconds = shownTick * static_cast<double>(step) / 1e9;
         sim::Locomotion& locomotion = characters->locomotion[id];
         sim::Advance(locomotion, input, rig.rules);
-        std::vector<GYO::Engine::Model::LocalTransform> local;
-        character::ComposeBody(rig, locomotion, sim::ResolveActions(locomotion, input, rig.rules), input.crouched,
-                               input.seconds - input.lifeSeconds, local);
-        character::ModelSpace(rig, local, modelSpace[id]);
+        character::PoseBody(rig, locomotion, input, modelSpace[id]);
         bodies[id] = &body;
     });
-    // The heads, from the same pose (the hit shapes the Match judges a head shot on: port inventory PV2).
+    // The hit shapes, from the same pose (the shapes the Match judges a shot on: port inventory PV2): the head's middle
+    // for the label, a living player's every shape for the crosshair (a shot passes the dead: JudgeShots).
     characters->heads.clear();
+    characters->shapes.clear();
     for (const auto& [id, nodes] : modelSpace) {
         for (const character::HitShape& shape : character::PlaceHitShapes(rig, nodes, bodies[id]->feet, bodies[id]->yaw)) {
-            if (shape.part == sim::HitPart::Head) {
-                characters->heads[id] = (shape.a + shape.b) * 0.5F;
-                break;
-            }
+            if (shape.part == sim::HitPart::Head) characters->heads.try_emplace(id, (shape.a + shape.b) * 0.5F);
+            if (living.count(id) != 0) characters->shapes.push_back(AimShape{shape.a, shape.b, shape.radius, id});
         }
     }
     for (auto it = characters->locomotion.begin(); it != characters->locomotion.end();) {
@@ -871,10 +923,23 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
             despawn.Entity(part);
             continue;
         }
+        // The weapon in its hand is the one it holds: another weapon's parts go (AddCharacters makes the new one's).
+        const HeldView* held = helds.Get<HeldView>(which.player);
+        if (which.mesh == kHeld && (held == nullptr || held->weapon != which.weapon)) {
+            despawn.Entity(part);
+            continue;
+        }
         const PW::PlayerBody& body = *shown->second;
         const std::vector<Math::Matrix4>& nodes = modelSpace[which.player];
-        const T::Transform t = which.mesh == kHeld ? FromSimilarity(character::WeaponToWorld(rig, nodes, body.feet, body.yaw))
-                                                   : FromSimilarity(character::BodyToWorld(rig, body.feet, body.yaw));
+        T::Transform t = FromSimilarity(character::BodyToWorld(rig, body.feet, body.yaw));
+        if (which.mesh == kHeld) {
+            // The weapon hangs from the character's socket its grip names (weapon-switch declaration 3.2 H1; the socket
+            // found with the requests). A held part is made only for a weapon with a third-person model.
+            const auto& definitions = screen->presentation->viewmodels;
+            const std::optional<std::uint32_t> socket = which.weapon < assets->heldSockets.size() ? assets->heldSockets[which.weapon] : std::nullopt;
+            if (!socket || which.weapon >= definitions.size() || !definitions[which.weapon].held) continue;
+            t = FromSimilarity(character::WeaponToWorld(rig, nodes, body.feet, body.yaw, *socket, definitions[which.weapon].held->grip));
+        }
         if (auto transform = transforms.GetMut<T::Transform>(part)) transform.Get() = t;
         if (which.mesh != kHeld) {
             if (auto pose = poses.GetMut<R::SkinPose>(part)) pose->nodes = nodes;
@@ -887,7 +952,7 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
 // its hand once that is loaded (each made once per player; a weapon that fails: the body without it).
 K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientAssets> assets,
                               K::Res<WA::AssetView> view, K::Res<WA::AssetRequests> requests,
-                              K::Query<K::Read<PW::Owner>> players, K::Query<K::Read<CharacterPart>> parts,
+                              K::Query<K::Read<PW::Owner>> players, K::Query<K::Read<HeldView>> helds, K::Query<K::Read<CharacterPart>> parts,
                               K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, R::SkinPose, CharacterPart>> spawnBody,
                               K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, CharacterPart>> spawnHeld) {
     const GYO::Engine::Model::ModelData* body = view->Get(assets->body);
@@ -896,7 +961,6 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
     if (!rules->character || body->nodes.size() != rules->character->body->nodes.size()) {
         return Failed("the body model the store loaded does not have the character's nodes");
     }
-    const GYO::Engine::Model::ModelData* held = view->Get(assets->heldWeapon);
     std::set<K::EntityId> withBody, withHeld;
     parts.ForEach([&](K::EntityId, const CharacterPart& part) { (part.mesh == kHeld ? withHeld : withBody).insert(part.player); });
     for (const K::EntityId player : players.Entities()) {
@@ -906,45 +970,60 @@ K::SystemResult AddCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
                                          CharacterPart{player, m});
             if (!spawned) return Base::Err(std::move(spawned).error());
         }
+        // The weapon it holds (none, or one without a third-person model: nothing in its hand).
+        const HeldView* holding = helds.Get<HeldView>(player);
+        if (holding == nullptr || holding->weapon >= assets->heldWeapons.size()) continue;
+        const A::Handle<GYO::Engine::Model::ModelData>& handle = assets->heldWeapons[holding->weapon];
+        const GYO::Engine::Model::ModelData* held = handle.Id().Empty() ? nullptr : view->Get(handle);
         for (std::uint32_t m = 0; held != nullptr && withHeld.count(player) == 0 && m < held->meshes.size(); ++m) {
-            auto spawned = spawnHeld.New(MeshOf(assets->heldWeapon, *held, m, *requests), T::Transform{}, T::GlobalTransform{},
-                                         CharacterPart{player, kHeld});
+            auto spawned = spawnHeld.New(MeshOf(handle, *held, m, *requests), T::Transform{}, T::GlobalTransform{},
+                                         CharacterPart{player, kHeld, holding->weapon});
             if (!spawned) return Base::Err(std::move(spawned).error());
         }
     }
     return {};
 }
 
-// The first-person weapon's clip and time for the own player: the reload over its span, a shot, the draw of a new
-// life, else the idle.
-std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::AnimationInput& input) {
-    if (input.reloadStart && input.reloadEnd && input.seconds < *input.reloadEnd) {
-        const double progress = std::clamp((input.seconds - *input.reloadStart) / (*input.reloadEnd - *input.reloadStart), 0.0, 1.0);
-        return {&viewmodel.reload, static_cast<float>(progress * viewmodel.reload.Duration())};
-    }
-    if (input.shotSeconds && *input.shotSeconds >= input.lifeSeconds && input.seconds - *input.shotSeconds < viewmodel.shoot.Duration()) {
-        return {&viewmodel.shoot, static_cast<float>(input.seconds - *input.shotSeconds)};
-    }
-    if (input.seconds - input.lifeSeconds < viewmodel.draw.Duration()) {
-        return {&viewmodel.draw, static_cast<float>(input.seconds - input.lifeSeconds)};
-    }
-    return {&viewmodel.idle, static_cast<float>(input.seconds)};
-}
 
-// The first-person weapon's pose from the own player's state (it hangs under the viewmodel camera with a fixed
-// placement: ViewmodelPlacement), hidden while the player is dead, and the reload's sound at the clip's magazine_in.
-K::SystemResult PoseViewmodel(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<WT::RealTime> real,
+// The first-person weapon of the weapon the own player holds (its parts; another weapon's are off the viewmodel
+// camera's layer, and all are without a weapon), its pose from the player's state (it hangs under the viewmodel
+// camera with a fixed placement: ViewmodelPlacement), hidden while the player is dead, the viewmodel camera's
+// projection that weapon's, and the reload's sound at the clip's magazine_in.
+K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim, K::Res<WT::RealTime> real,
                               K::Res<ClientScreen> screen, K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientSound> sound,
                               K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> players,
+                              K::Query<K::Read<HeldView>> helds,
                               K::Query<K::Read<ViewmodelPart>, K::Write<R::SkinPose>, K::Write<R::RenderLayers>, K::Write<T::Transform>> parts,
-                              K::ResMut<ClientCharacters> characters) {
-    const ViewmodelDefinition& viewmodel = screen->presentation->viewmodel;
-    if (viewmodel.models.empty()) return {};
+                              K::Query<K::Write<C::Projection>> projections, K::ResMut<ClientCharacters> characters) {
+    const std::vector<ViewmodelDefinition>& viewmodels = screen->presentation->viewmodels;
     const std::uint64_t step = sim->stepNanoseconds;
+    const auto hideAll = [&parts] {
+        parts.ForEach([](K::EntityId, const ViewmodelPart&, K::Mut<R::SkinPose>, K::Mut<R::RenderLayers> layers, K::Mut<T::Transform>) {
+            if (layers.Read().mask != 0U) layers->mask = 0U;
+        });
+    };
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat,
                         const PW::HitRecord& hits) {
         if (owner.userId != user->userId) return;
-        const sim::AnimationInput input = PW::AnimationInputOf(body, combat, hits, *rules, sim->tick, step);
+        const HeldView* held = helds.Get<HeldView>(id);
+        if (held == nullptr || held->weapon >= viewmodels.size() || viewmodels[held->weapon].models.empty()) {
+            hideAll();
+            return;
+        }
+        const ViewmodelDefinition& viewmodel = viewmodels[held->weapon];
+        if (auto projection = projections.GetMut<C::Projection>(kViewCamera)) {
+            const auto* close = std::get_if<C::PerspectiveProjection>(&projection.Read());
+            if (close == nullptr || close->verticalFov != viewmodel.verticalFov || close->nearClip != viewmodel.nearClip ||
+                close->farClip != viewmodel.farClip) {
+                C::PerspectiveProjection wanted;
+                wanted.verticalFov = viewmodel.verticalFov;
+                wanted.nearClip = viewmodel.nearClip;
+                wanted.farClip = viewmodel.farClip;
+                projection.Get() = C::Projection{wanted};
+            }
+        }
+        const sim::AnimationInput input =
+            PW::AnimationInputOf(body, combat, hits, ReloadOf(held), sim->tick, step, held->change, PW::HoldingOf(held->weapon));
         // The clip file sampled once; its values drive each model's nodes by name.
         const auto [clip, seconds] = ViewmodelClipAt(viewmodel, input);
         std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
@@ -967,6 +1046,10 @@ K::SystemResult PoseViewmodel(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
         const T::Transform placement = ViewmodelPlacement(viewmodel, recoil);
         parts.ForEach([&](K::EntityId, const ViewmodelPart& part, K::Mut<R::SkinPose> pose, K::Mut<R::RenderLayers> layers,
                           K::Mut<T::Transform> transform) {
+            if (part.weapon != held->weapon) {
+                if (layers.Read().mask != 0U) layers->mask = 0U;
+                return;
+            }
             pose->nodes = poses[part.model];
             if (layers.Read().mask != mask) layers->mask = mask;
             // (Written only when it moves: at rest nothing changes.)
@@ -978,11 +1061,11 @@ K::SystemResult PoseViewmodel(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser>
             if (!same) transform.Get() = placement;
         });
         // The reload's sound: its sync point at the clip's magazine_in, once per reload.
-        if (input.reloadStart && input.reloadEnd && combat.reloadEndTick != characters->reloadSounded && sound->submitter != nullptr) {
+        if (input.reloadStart && input.reloadEnd && held->reloadEndTick != characters->reloadSounded && sound->submitter != nullptr) {
             const double span = *input.reloadEnd - *input.reloadStart;
             const double eventAt = *input.reloadStart + span * viewmodel.magazineInSeconds / viewmodel.reload.Duration();
             if (input.seconds >= eventAt - viewmodel.reloadSoundSync) {
-                characters->reloadSounded = combat.reloadEndTick;
+                characters->reloadSounded = held->reloadEndTick;
                 const auto found = assets->clips.find(viewmodel.reloadSound);
                 if (found != assets->clips.end()) {
                     if (const AU::Clip* reloadClip = view->Get(found->second)) {
@@ -1002,36 +1085,53 @@ K::SystemResult AddViewmodel(K::Res<ClientAssets> assets, K::Res<WA::AssetView> 
                              K::Spawn<K::Bundle<R::Mesh3d, T::Transform, T::GlobalTransform, R::SkinPose, ViewmodelPart, R::RenderLayers,
                                                 K::ChildOf>> spawn) {
     if (parts.Count() != 0) return {};
-    const ViewmodelDefinition& viewmodel = screen->presentation->viewmodel;
-    for (const auto& handle : assets->viewmodel) {
-        if (Pending(*view, handle)) return {};
-    }
-    // Under the viewmodel camera, at the fixed placement: it follows the camera (Bevy's first-person view model,
-    // examples/camera/first_person_view_model.rs: the arms are a child of the camera).
-    const T::Transform placement = ViewmodelPlacement(viewmodel);
-    for (std::uint32_t i = 0; i < assets->viewmodel.size(); ++i) {
-        const GYO::Engine::Model::ModelData* model = view->Get(assets->viewmodel[i]);
-        if (model == nullptr) continue;
-        // The poses are of the copy the definition read (the same file): the drawn copy must have its nodes.
-        if (model->nodes.size() != viewmodel.models[i].model->nodes.size()) {
-            return Failed("the first-person model the store loaded does not have the definition's nodes: " + viewmodel.models[i].asset);
+    for (const auto& models : assets->viewmodels) {
+        for (const auto& handle : models) {
+            if (Pending(*view, handle)) return {};
         }
-        for (std::uint32_t m = 0; m < model->meshes.size(); ++m) {
-            auto spawned = spawn.New(MeshOf(assets->viewmodel[i], *model, m, *requests), placement, T::GlobalTransform{T::ToMatrix(placement)},
-                                     R::SkinPose{}, ViewmodelPart{i}, R::RenderLayers{1U << kViewLayer}, K::ChildOf{kViewCamera});
-            if (!spawned) return Base::Err(std::move(spawned).error());
+    }
+    // Every weapon's, under the viewmodel camera, at its fixed placement: it follows the camera (Bevy's first-person
+    // view model, examples/camera/first_person_view_model.rs: the arms are a child of the camera). Off its layer until
+    // PoseViewmodel shows the weapon held.
+    const std::vector<ViewmodelDefinition>& viewmodels = screen->presentation->viewmodels;
+    for (std::uint32_t w = 0; w < assets->viewmodels.size() && w < viewmodels.size(); ++w) {
+        const ViewmodelDefinition& viewmodel = viewmodels[w];
+        const T::Transform placement = ViewmodelPlacement(viewmodel);
+        for (std::uint32_t i = 0; i < assets->viewmodels[w].size(); ++i) {
+            const GYO::Engine::Model::ModelData* model = view->Get(assets->viewmodels[w][i]);
+            if (model == nullptr) continue;
+            // The poses are of the copy the definition read (the same file): the drawn copy must have its nodes.
+            if (model->nodes.size() != viewmodel.models[i].model->nodes.size()) {
+                return Failed("the first-person model the store loaded does not have the definition's nodes: " + viewmodel.models[i].asset);
+            }
+            for (std::uint32_t m = 0; m < model->meshes.size(); ++m) {
+                auto spawned = spawn.New(MeshOf(assets->viewmodels[w][i], *model, m, *requests), placement,
+                                         T::GlobalTransform{T::ToMatrix(placement)}, R::SkinPose{}, ViewmodelPart{w, i}, R::RenderLayers{0U},
+                                         K::ChildOf{kViewCamera});
+                if (!spawned) return Base::Err(std::move(spawned).error());
+            }
         }
     }
     return {};
 }
 
-K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
+// The HUD's ammunition: the held weapon's name (its item's id), its magazine (rounds / capacity) and the rounds the
+// player carries of its caliber, or that it reloads; nothing without a weapon, or for one without a magazine.
+std::string AmmoText(const HeldView* held) {
+    if (held == nullptr || !held->magazine || !held->rounds) return {};
+    if (held->reloadEndTick != 0) return held->item + "  装填中…";
+    return held->item + "  " + std::to_string(*held->rounds) + " / " + std::to_string(held->magazine->capacity) + "  予備 " +
+           std::to_string(held->carried.value_or(0));
+}
+
+K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
                         K::Res<ClientScreen> screen,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>,
                                  K::Read<PW::ShotRecord>> players,
-                        K::Res<InteractionPrompt> prompt, K::Query<K::Write<R::Sprite>> sprites, K::Query<K::Write<R::Shape2d>> shapes,
-                        K::ResMut<ClientHud> hud) {
+                        K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitRecord>> victims,
+                        K::Query<K::Read<PW::TargetState>> targets, K::Res<InteractionPrompt> prompt, K::Query<K::Write<R::Sprite>> sprites,
+                        K::Query<K::Write<R::Shape2d>> shapes, K::ResMut<ClientHud> hud) {
     ClientHud& h = hud.Get();
     if (!h.font) {
         if (const TX::FontData* font = view->Get(assets->font)) {
@@ -1045,16 +1145,20 @@ K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user,
     const PW::PlayerCombat* combat = nullptr;
     const PW::HitRecord* hits = nullptr;
     const PW::ShotRecord* shot = nullptr;
+    const HeldView* held = nullptr;
+    K::EntityId ownId = 0;
     std::optional<Math::Vec3> attacker;
     std::map<K::EntityId, Math::Vec3> feet;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& b, const PW::PlayerCombat& c,
                         const PW::HitRecord& r, const PW::ShotRecord& s) {
         feet[id] = b.feet;
         if (owner.userId != user->userId) return;
+        ownId = id;
         body = &b;
         combat = &c;
         hits = &r;
         shot = &s;
+        held = helds.Get<HeldView>(id);
     });
     const double now = static_cast<double>(time->elapsed) / 1e9;
     present::HitFeedbackSample feedback;
@@ -1066,7 +1170,13 @@ K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user,
     h.sample = feedback;
     // A hit on what a shot answers for is marked: the shot named it (a player, or a Shootable: overhead-ui declaration
     // 3.5), as the labels' bars count it (NoteOwnHits).
-    if (shot != nullptr) h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now);
+    if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now)) h.marked = *shot;
+    // A kill turns it red (overhead-ui-followup declaration 2.2: K1 (a), from the Match's states, which may come a few
+    // frames after the shot's, after a newer shot too).
+    if (h.marked && KilledBy(ownId, *h.marked, victims.Get<PW::PlayerCombat>(h.marked->target), victims.Get<PW::HitRecord>(h.marked->target),
+                             targets.Get<PW::TargetState>(h.marked->target))) {
+        h.marker.ConfirmKill(h.marked->tick, now, screen->presentation->hitFeedback);
+    }
     if (auto marker = shapes.GetMut<R::Shape2d>(kHitMarker)) {
         marker.Get() = HitMarkerShape(screen->presentation->hitFeedback.hitMarker, h.marker.Sample(now, screen->presentation->hitFeedback));
     }
@@ -1093,7 +1203,7 @@ K::SystemResult ShowHud(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser> user,
         } else if (!controls->controls.Captured()) {
             status = "クリックで操作開始（Tab／Esc で解除）";
         }
-        ammoText = combat->reloadEndTick != 0 ? "装填中…" : std::to_string(combat->ammo) + " / " + std::to_string(rules->combat.magazineCapacity);
+        ammoText = AmmoText(held);
     }
     const auto setText = [&](const K::EntityId id, const std::string& text, const float size) {
         auto sprite = sprites.GetMut<R::Sprite>(id);
@@ -1316,6 +1426,25 @@ K::SystemResult GatherOccluders(K::Res<ClientDoors> doors, K::Query<K::Read<PW::
     return {};
 }
 
+// Main/PostUpdate, after the camera Module's update and the transforms' propagation (this frame's camera), before
+// ShowOverheads: what the crosshair rests on this frame (client::AimedAt: the walls, the scene's boxes and the drawn
+// bodies, the nearest). Resting on a thing with a label holds its name; anything else lets the name linger and fade.
+K::SystemResult AimNames(K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> occluders, K::Res<ClientCharacters> characters,
+                         K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Read<T::GlobalTransform>> views,
+                         K::Query<K::Read<Overhead>> labels, K::ResMut<AimedName> aimed) {
+    const C::ComputedCamera* world = cameras.Get<C::ComputedCamera>(kCamera);
+    const T::GlobalTransform* view = views.Get<T::GlobalTransform>(kCamera);
+    if (world == nullptr || view == nullptr) return {};
+    const std::optional<Math::Ray> ray = CrosshairRay(*world, *view);
+    if (!ray) return {};
+    const K::EntityId on = AimedAt(*ray, kFar, occluders->View(), characters->shapes);
+    const Overhead* label = on != 0 ? labels.Get<Overhead>(on) : nullptr;
+    if (label == nullptr || label->label.empty()) return {};
+    aimed->target = on;
+    aimed->last = static_cast<double>(time->elapsed) / 1e9;
+    return {};
+}
+
 // A health bar: its back, and its fill from the left by the fraction (the low colour at or below the low mark).
 R::Shape2d OverheadBar(const present::OverheadSettings& s, const float fraction, const float alpha) {
     R::Shape2d shape;
@@ -1334,10 +1463,12 @@ R::Shape2d OverheadBar(const present::OverheadSettings& s, const float fraction,
 
 // Main/PostUpdate, after the camera Module's update and the transforms' propagation (this frame's cameras): every
 // Overhead's name and bar on the HUD's layer where the world camera sees its anchor (client::PlaceOverhead), its bar's
-// alpha by its policy (present::OverheadBarAlpha); hidden behind the camera, off the picture or behind the walls. Its
+// alpha by its policy (present::OverheadBarAlpha), its name's by the crosshair (present::AimedNameAlpha) and its size by
+// the distance (present::NameScale); hidden behind the camera, off the picture or behind the walls. Its
 // pieces are made for a new one and go with it. Transform and GlobalTransform are written together (no parent): the
 // label is drawn where it is this frame.
-K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime> time, K::Res<OwnHits> hits, K::Res<ClientOccluders> occluders,
+K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime> time, K::Res<OwnHits> hits, K::Res<AimedName> aimed,
+                              K::Res<ClientOccluders> occluders,
                               K::Query<K::Read<C::ComputedCamera>> cameras, K::Query<K::Read<Overhead>> labels,
                               K::Query<K::Read<OverheadPart>, K::Write<R::Sprite>> names,
                               K::Query<K::Read<OverheadPart>, K::Write<R::Shape2d>> bars,
@@ -1358,11 +1489,14 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
     ClientHud& h = hud.Get();
     const double now = static_cast<double>(time->elapsed) / 1e9;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
-    // Each label's place this frame (none: hidden) and its bar's alpha.
+    // Each label's place this frame (none: hidden), its bar's and its name's alpha, and its name's scale.
     struct Shown final {
         std::optional<Math::Vec2> at;
         float barAlpha = 0.0F;
+        float nameAlpha = 0.0F;
+        float nameScale = 1.0F;
     };
+    const Math::Vec3 eyeAt{eye.matrix.values[12], eye.matrix.values[13], eye.matrix.values[14]};
     std::map<K::EntityId, Shown> shown;
     const Occluders view = occluders->View();
     labels.ForEach([&](const K::EntityId id, const Overhead& label) {
@@ -1370,13 +1504,16 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         const auto last = hits->last.find(id);
         one.barAlpha = present::OverheadBarAlpha(label.bar, label.health, last != hits->last.end() ? std::optional<double>(last->second) : std::nullopt,
                                                  now, s);
-        if (label.label.empty() && one.barAlpha <= 0.0F) return;
+        if (aimed->target == id) one.nameAlpha = present::AimedNameAlpha(aimed->last, now, s);
+        one.nameScale = present::NameScale(Math::Distance(eyeAt, label.anchor), s);
+        if (one.nameAlpha <= 0.0F && one.barAlpha <= 0.0F) return;
         const OverheadPlacement placement = PlaceOverhead(*world, eye, *flat, flatEye, label.anchor, view, id);
         if (const auto* at = std::get_if<Math::Vec2>(&placement)) one.at = *at;
     });
-    const auto put = [&placed](const K::EntityId part, const Math::Vec2 at) {
+    const auto put = [&placed](const K::EntityId part, const Math::Vec2 at, const float scale = 1.0F) {
         T::Transform t;
         t.translation = {std::round(at.x), std::round(at.y), 0.5F};
+        t.scale = {scale, scale, 1.0F};
         if (auto transform = placed.GetMut<T::Transform>(part)) transform.Get() = t;
         if (auto global = placed.GetMut<T::GlobalTransform>(part)) global.Get() = T::GlobalTransform{T::ToMatrix(t)};
     };
@@ -1397,8 +1534,9 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
             cached.text = label.label;
             cached.image = label.label.empty() || !h.font ? nullptr : TextPicture(h, label.label, s.textPixels);
         }
-        const bool visible = found->second.at && cached.image;
-        const R::Color8 color = visible ? R::Color8{byte(s.nameColor[0]), byte(s.nameColor[1]), byte(s.nameColor[2]), 255} : R::Color8{0, 0, 0, 0};
+        const bool visible = found->second.at && cached.image && found->second.nameAlpha > 0.0F;
+        const R::Color8 color = visible ? R::Color8{byte(s.nameColor[0]), byte(s.nameColor[1]), byte(s.nameColor[2]), byte(found->second.nameAlpha)}
+                                        : R::Color8{0, 0, 0, 0};
         const bool same = sprite.Read().color == color &&
                           (visible ? std::get_if<std::shared_ptr<const IM::ImageData>>(&sprite.Read().image) != nullptr &&
                                          *std::get_if<std::shared_ptr<const IM::ImageData>>(&sprite.Read().image) == cached.image
@@ -1412,7 +1550,7 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
         if (visible) {
             // Above the bar when the bar shows, else at the anchor.
             const float lift = found->second.barAlpha > 0.0F ? s.barHeightPixels / 2 + s.gapPixels : 0.0F;
-            put(part, *found->second.at + Math::Vec2{0.0F, lift});
+            put(part, *found->second.at + Math::Vec2{0.0F, lift}, found->second.nameScale);
         }
     });
     bars.ForEach([&](const K::EntityId part, const OverheadPart& which, K::Mut<R::Shape2d> shape) {
@@ -1479,9 +1617,9 @@ struct GameOrigin final {
     Screen screen = Screen::MultiGame;
     std::uint64_t room = 0;
     std::string savePath;
-    std::string map;  // the screen's (ScreenChange::map): the single player's room comes back to it
+    std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
     std::optional<N::NetConnectTarget> connect;  // the screen's (ScreenChange::connect): the game again on another arena
-    std::shared_ptr<const PW::GameContent> game;  // the arenas and modes this Client has
+    std::shared_ptr<const PW::GameContent> game;  // the arenas and team rules this Client has
 };
 void HashValue(K::Hasher&, const GameOrigin&) {}
 
@@ -1509,8 +1647,10 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<WA::AssetView
         };
         const ClientAssets& a = *assets;
         add(a.body);
-        add(a.heldWeapon);
-        for (const auto& model : a.viewmodel) add(model);
+        for (const auto& held : a.heldWeapons) add(held);
+        for (const auto& models : a.viewmodels) {
+            for (const auto& model : models) add(model);
+        }
         add(a.font);
         for (const auto& [id, clip] : a.clips) add(clip);
         if (const Ui::UiRoot* overlay = roots.Get<Ui::UiRoot>(kOverlay)) {
@@ -1695,7 +1835,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
         // pvp.abort (the loading screen's 中止): no game was played. Single player: back to its room, nothing settled;
         // multiplayer: as an evacuation (the room is left).
         if (action->action == "pvp.abort" && origin->screen == Screen::SoloGame) {
-            request->next = ScreenChange{.screen = Screen::SoloRoom, .status = "中止しました", .map = origin->map};
+            request->next = ScreenChange{.screen = Screen::SoloRoom, .status = "中止しました", .expedition = origin->expedition};
             continue;
         }
         if (action->action != "pvp.evacuate" && action->action != "pvp.abort") continue;
@@ -1716,9 +1856,9 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
 
 // Frame World: a map did not load (this World's picture or the Sim World's walls), the Match's content differs, or the
 // connection ended (the Sim World's picture says so): back to where the game came from with the reason, noted for the
-// program (FrameNotes). The Match plays another arena or mode this Client has (a Match reached by its address): the game
-// again on them, as a World plays one arena and one mode (big-map declaration 15.3; mode-config declaration 3.3). The same
-// arena and mode with other content (walls, rules) cannot be played: back with the reason.
+// program (FrameNotes). The Match plays another arena or team rule this Client has (a Match reached by its address): the
+// game again on them, as a World plays one arena and one team rule (big-map declaration 15.3; map-is-map declaration
+// 2.3). The same arena and team rule with other content (walls, rules) cannot be played: back with the reason.
 K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin, K::ResMut<FrameNotes> notes,
                            K::ResMut<ScreenRequest> request) {
     if (request.Read().next) return {};
@@ -1729,14 +1869,12 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
         notes->map = mapFailure;
         reason = "地図を読み込めません: " + mapFailure;
     } else if (const PW::ContentMismatch& mismatch = sim->mismatch; mismatch.kind != PW::MismatchKind::None) {
-        // Another mode or arena (not the same one with other content): played again when this Client has the pair.
-        const bool another = mismatch.kind == PW::MismatchKind::Mode || mismatch.kind == PW::MismatchKind::Arena;
+        // Another team rule or arena (not the same one with other content): played again when this Client has both.
+        const bool another = mismatch.kind == PW::MismatchKind::TeamRules || mismatch.kind == PW::MismatchKind::Arena;
         if (from.screen == Screen::MultiGame && from.connect && another && from.game) {
-            const auto arena = from.game->FindArena(mismatch.matchArena);
-            const auto mode = from.game->FindMode(mismatch.matchMode);
-            if (arena && mode && from.game->Plays(*mode, *arena)) {
-                request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .map = mismatch.matchArena,
-                                            .mode = mismatch.matchMode};
+            if (from.game->FindArena(mismatch.matchArena) && from.game->FindTeamRules(mismatch.matchTeamRules)) {
+                request->next = ScreenChange{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = mismatch.matchArena,
+                                            .teamRules = mismatch.matchTeamRules, .expedition = from.expedition};
                 return {};
             }
         }
@@ -1749,7 +1887,7 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
         return {};
     }
     if (from.screen == Screen::SoloGame) {
-        request->next = ScreenChange{.screen = Screen::SoloRoom, .status = std::move(reason), .map = from.map};
+        request->next = ScreenChange{.screen = Screen::SoloRoom, .status = std::move(reason), .expedition = from.expedition};
         return {};
     }
     // The room is not left: the player is still its member, and may come back to the Match (the room gives a new
@@ -1802,6 +1940,32 @@ const T* Find(const K::World& world) {
     return world.Types().ResourceIdOf<T>() ? world.Resource<T>() : nullptr;
 }
 
+// The weapon a player holds as the picture needs it (HeldView): its final values, and what this World has of it
+// (another player's magazine and stacks are private: not here, so not known).
+std::optional<HeldView> HeldViewOf(K::World& world, const K::EntityId player) {
+    const K::EntityId item = PW::HeldWeapon(world, player);
+    if (item == 0) return std::nullopt;
+    const PW::GameRules& rules = *world.Resource<PW::GameRules>();
+    const PW::StatView view{rules, [&world](const K::EntityId id) { return world.Get<PW::Item>(id); }};
+    const std::optional<sim::WeaponRules> weapon = PW::FinalWeaponRules(view, item, player);
+    const std::uint32_t definition = world.Get<PW::Item>(item)->definition;
+    if (!weapon || definition >= rules.items.size() || !rules.items[definition].weapon) return std::nullopt;
+    HeldView held;
+    held.weapon = *rules.items[definition].weapon;
+    held.item = rules.items[definition].id;
+    if (const PW::WeaponTiming* timing = world.Get<PW::WeaponTiming>(item)) held.reloadEndTick = timing->reloadEndTick;
+    if (const PW::ActiveItem* active = world.Get<PW::ActiveItem>(player)) {
+        held.change = PW::HeldChangeOf(*active, weapon);
+    }
+    if (!weapon->magazine) return held;
+    held.magazine = HeldView::MagazineView{weapon->magazine->capacity, weapon->magazine->reloadSeconds};
+    if (const PW::Magazine* rounds = world.Get<PW::Magazine>(item)) {
+        held.rounds = rounds->rounds;
+        held.carried = PW::CarriedRounds(world, player, weapon->magazine->caliber);
+    }
+    return held;
+}
+
 WorldSnapshot SnapshotOf(K::World& world) {
     WorldSnapshot snapshot;
     for (const K::EntityId id : world.Keys<PW::Owner>()) {
@@ -1814,6 +1978,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
         };
         copy(player.body);
         copy(player.combat);
+        player.held = HeldViewOf(world, id);
         copy(player.hits);
         copy(player.shot);
         // A World without the net (Solo) has no names.
@@ -1822,6 +1987,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     }
     snapshot.doors = DoorsOf(world);
     snapshot.targets = TargetsOf(world);
+    snapshot.ground = GroundItemsOf(world);
     snapshot.focus = FocusOf(world);
     if (const auto* rules = world.Resource<PW::GameRules>()) {
         snapshot.arenaId = rules->arena.id;
@@ -1891,6 +2057,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         // The name does not change in a match: every player's as it is (none until the Match's NamePlayers gave it).
         putOptional(player.id, player.name);
         if (player.owner.userId == localUser) {
+            putOptional(player.id, player.held);
             putOptional(player.id, player.body);
             putOptional(player.id, player.combat);
             putOptional(player.id, player.hits);
@@ -1900,7 +2067,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
         RemoteHistory& history = remote.players[player.id];
         history.goneAt.reset();
         if (confirmed && (history.samples.empty() || history.samples.back().tick < *confirmed)) {
-            history.samples.push_back(RemoteSample{*confirmed, player.body, player.combat, player.hits, player.shot});
+            history.samples.push_back(RemoteSample{*confirmed, player.held, player.body, player.combat, player.hits, player.shot});
         }
     }
     for (const K::EntityId gone : mirror.players) {
@@ -1920,6 +2087,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     std::vector<PlacedCue> heard;
     ApplyDoors(world, *snapshot, sound != nullptr ? sound->cues : heard);
     ApplyTargets(world, *snapshot);
+    ApplyGroundItems(world, *snapshot);
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
         snapshot->arenaId == rules->arena.id && rules->wallsDigest != snapshot->wallsDigest) {
@@ -1940,8 +2108,9 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
 K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> real, K::ResMut<RemoteView> remote,
                                    K::Query<K::Write<PW::PlayerBody>> bodies, K::Query<K::Write<PW::PlayerCombat>> combats,
                                    K::Query<K::Write<PW::HitRecord>> hits, K::Query<K::Write<PW::ShotRecord>> shots,
-                                   K::CommandsFor<K::Inserts<PW::PlayerBody, PW::PlayerCombat, PW::HitRecord, PW::ShotRecord>,
-                                                  K::Removes<PW::PlayerBody, PW::PlayerCombat, PW::HitRecord, PW::ShotRecord>> commands,
+                                   K::Query<K::Write<HeldView>> helds,
+                                   K::CommandsFor<K::Inserts<PW::PlayerBody, PW::PlayerCombat, PW::HitRecord, PW::ShotRecord, HeldView>,
+                                                  K::Removes<PW::PlayerBody, PW::PlayerCombat, PW::HitRecord, PW::ShotRecord, HeldView>> commands,
                                    K::Despawn despawn) {
     RemoteView& view = remote.Get();
     const auto step = static_cast<double>(sim->stepNanoseconds);
@@ -2001,6 +2170,7 @@ K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> 
         write(id, combats, shown.combat);
         write(id, hits, shown.hits);
         write(id, shots, shown.shot);
+        write(id, helds, shown.held);
         ++it;
     }
     return {};
@@ -2089,6 +2259,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Component<PW::HitRecord>({.name = "HitRecord"});
     r.Component<PW::ShotRecord>({.name = "ShotRecord"});
     r.Component<PW::PlayerName>({.name = "PlayerName"});
+    r.Component<HeldView>({.name = "object_fps_pvp.HeldView"});
     // The scene's targets, as copies (TargetView).
     r.Component<PW::TargetShape>({.name = "TargetShape"});
     r.Component<PW::TargetState>({.name = "TargetState"});
@@ -2103,9 +2274,11 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<ClientScreen>({.name = "object_fps_pvp.ClientScreen"});
     r.Resource<ClientHud>({.name = "object_fps_pvp.ClientHud"});
     RegisterDoorViewTypes(setup);
+    RegisterGroundViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
     r.Resource<OwnHits>({.name = "object_fps_pvp.OwnHits"});
+    r.Resource<AimedName>({.name = "object_fps_pvp.AimedName"});
     r.Component<Overhead>({.name = "object_fps_pvp.Overhead"});
     r.Component<OverheadPart>({.name = "object_fps_pvp.OverheadPart"});
     r.Resource<ClientCharacters>({.name = "object_fps_pvp.ClientCharacters"});
@@ -2120,13 +2293,19 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
 // The arena a game screen plays: the one its change names when this Client has it, else the Client's own.
 std::size_t ArenaOf(const ScreenChange& change, const ClientOptions& options) {
     GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
-    return options.content->game->FindArena(change.map).value_or(options.arena);
+    return options.content->game->FindArena(change.arena).value_or(options.arena);
 }
 
-// The mode a game screen plays: the one its change names when this Client has it, else the Client's own.
-std::size_t ModeOf(const ScreenChange& change, const ClientOptions& options) {
+// The team rule the room chose: the one its change names when this Client has it, else the Client's own. Only a World
+// of the multiplayer end reads it (GameContent::RulesOf: the single player's plays the solo team rule).
+std::size_t RoomTeamRulesOf(const ScreenChange& change, const ClientOptions& options) {
     GYO_ASSERT(options.content->game != nullptr && "a game screen is built after the start screen filled the content");
-    return options.content->game->FindMode(change.mode).value_or(options.mode);
+    return options.content->game->FindTeamRules(change.teamRules).value_or(options.teamRules);
+}
+
+// The end of the World that plays a game screen: the Solo World where it plays (SoloPlays), else the Sim World.
+PW::WorldEnd PlayingEndOf(const ScreenChange& change) noexcept {
+    return SoloPlays(change.screen) ? PW::WorldEnd::Local : PW::WorldEnd::Client;
 }
 
 void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenChange& change, const std::string& dataDirectory) {
@@ -2156,22 +2335,27 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&PoseViewmodel>(InUpdate("object_fps_pvp.PoseViewmodel", {"object_fps_pvp.PlaceCamera"}));
     r.AddSystem<&AddViewmodel>(InUpdate("object_fps_pvp.AddViewmodel", {"object_fps_pvp.PoseViewmodel", "object_fps_pvp.RequestAssets"}));
     BuildDoorView(setup);
-    r.AddSystem<&ShowHud>(InUpdate("object_fps_pvp.ShowHud", {kPromptDoors}));
+    BuildGroundView(setup);
+    r.AddSystem<&ShowHud>(InUpdate("object_fps_pvp.ShowHud", {kPromptDoors, kPromptPickups}));
     r.AddSystem<&GatherOccluders>(InUpdate("object_fps_pvp.GatherOccluders", {"object_fps_pvp.ShowDoors"}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {"object_fps_pvp.GatherOccluders"}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
     r.AddSystem<&TagPlayerOverheads>(InUpdate("object_fps_pvp.TagPlayerOverheads", {"object_fps_pvp.PoseCharacters", "object_fps_pvp.AddCharacters"}));
     r.AddSystem<&TagTargetOverheads>(InUpdate("object_fps_pvp.TagTargetOverheads"));
-    {
-        K::SystemOptions show;
-        show.name = "object_fps_pvp.ShowOverheads";
+    // After this frame's cameras (the camera Module's update, the transforms' propagation); the names after the aim.
+    const auto afterCameras = [](std::string name, std::vector<std::string> after) {
+        K::SystemOptions options;
+        options.name = std::move(name);
         K::Mount mount;
         mount.schedule = std::string(O::DefaultSchedules::frame);
         mount.stage = std::string(O::DefaultSchedules::postUpdate);
         mount.after = {std::string(C::kUpdateSet), std::string(T::kPropagateSet)};
-        show.mounts.push_back(std::move(mount));
-        r.AddSystem<&ShowOverheads>(std::move(show));
-    }
+        mount.after.insert(mount.after.end(), after.begin(), after.end());
+        options.mounts.push_back(std::move(mount));
+        return options;
+    };
+    r.AddSystem<&AimNames>(afterCameras("object_fps_pvp.AimNames", {}));
+    r.AddSystem<&ShowOverheads>(afterCameras("object_fps_pvp.ShowOverheads", {"object_fps_pvp.AimNames"}));
     r.AddSystem<&LeaveOnEnd>(InUpdate("object_fps_pvp.LeaveOnEnd"));
     r.AddSystem<&TrackReadiness>(InUpdate("object_fps_pvp.TrackReadiness", {"object_fps_pvp.RequestAssets", "object_fps_pvp.ShowArena"}));
     r.AddSystem<&RevealUnderCover>(InUpdate("object_fps_pvp.RevealUnderCover", {"object_fps_pvp.TrackReadiness"}));
@@ -2200,19 +2384,19 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
-    const std::size_t mode = ModeOf(change, options);
-    GameOrigin origin{change.screen, change.room, change.screen == Screen::SoloGame ? SoloSavePath(dataDirectory) : std::string(), change.map,
-                      change.connect, options.content->game};
+    const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options)).tables;
+    GameOrigin origin{change.screen, change.room, change.screen == Screen::SoloGame ? SoloSavePath(dataDirectory) : std::string(),
+                      change.expedition, change.connect, options.content->game};
     const std::uint64_t user = LocalUserOf(change, options);
     const std::size_t played = ArenaOf(change, options);
-    setup.Prepare([options, port, origin, user, played, mode](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([options, port, origin, user, played, tables](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         world.SetResource(GameReadiness{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
         // The rules the Sim World starts with (world::BuildWorld); the arena follows the Sim World's.
         const sim::ArenaContent& arena = options.content->game->arenas[played];
-        world.SetResource(PW::GameRulesOf(*options.content->game, mode, played));
+        world.SetResource(PW::GameRulesOf(*options.content->game, tables, played));
         world.SetResource(PW::LocalUser{user});
         world.SetResource(PW::MapLoad{});
         world.SetResource(ArenaPictureLoading{.map = arena.map, .jobs = options.jobs});
@@ -2231,6 +2415,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(std::move(sound));
         world.SetResource(ClientOccluders{});
         world.SetResource(OwnHits{});
+        world.SetResource(AimedName{});
         // The world camera.
         C::PerspectiveProjection perspective;
         perspective.verticalFov = kVerticalFov;
@@ -2246,12 +2431,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.Insert(kCamera, R::ClearColorConfig{R::ClearColorConfig::Mode::Custom, R::Color8{0, 0, 0, 255}});
         world.Insert(kCamera, R::RenderLayers{0});
         Place(world, kCamera, T::Transform{});
-        // The viewmodel camera: after the world camera, its own depth, the first-person weapon's layer only.
-        const ViewmodelDefinition& vm = options.content->presentation->viewmodel;
+        // The viewmodel camera: after the world camera, its own depth, the first-person weapon's layer only; its
+        // projection is the held weapon's (PoseViewmodel).
         C::PerspectiveProjection close;
-        close.verticalFov = vm.verticalFov;
-        close.nearClip = vm.nearClip;
-        close.farClip = vm.farClip;
         C::Camera view;
         view.order = 1;
         world.Insert(kViewCamera, view);
@@ -2384,6 +2566,15 @@ public:
         return found->second;
     }
     [[nodiscard]] std::string TextOf(const std::string& id) const { return Text(fs_, A::JoinContentRoot(root_, Entry(id).path)); }
+    // The id of the catalog's entry at a content path.
+    [[nodiscard]] std::string IdOf(const std::string& path) const {
+        for (const auto& [id, entry] : entries_) {
+            if (entry.path == path) return id;
+        }
+        throw std::runtime_error("the catalog has no entry at '" + path + "'");
+    }
+    // A text file at a content path (not through the catalog).
+    [[nodiscard]] std::string TextAt(const std::string& path) const { return Text(fs_, A::JoinContentRoot(root_, path)); }
 
     // A model with the entry's settings, without its textures (only its nodes, skins and clips are used here); each
     // id read once.
@@ -2411,16 +2602,14 @@ private:
     std::map<std::string, std::shared_ptr<const GYO::Engine::Model::ModelData>> models_;
 };
 
-// The first-person weapon this Client shows, and the player's presentation that names the weapon in a body's hand
-// (until a weapon definition or the mode names them: weapon-model research W1).
-constexpr const char* kViewmodelWeapon = "object_fps_pvp.weapon.nailer_v2";
-constexpr const char* kPlayerPresentation = "object_fps_pvp.player.presentation";
 // How far two exports' rest scales of one node may differ (relative): what an exporter's rounding leaves (0.999999).
 constexpr float kRestScaleTolerance = 1e-4F;
 // The gyo.anim_events version read: the events of each clip of a clip file.
 constexpr std::int64_t kAnimEventsVersion = 2;
 
-ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weaponId) {
+// A weapon's first-person definition (its catalog id) and its third-person model, read from its third-person definition
+// (its catalog id; none: nothing in the hand).
+ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weaponId, const std::optional<std::string>& heldId) {
     ViewmodelDefinition viewmodel;
     const auto definitionDocument = data::ParseDocument(files.TextOf(weaponId));
     const auto definition = data::AsObject(definitionDocument.Root(), weaponId);
@@ -2521,16 +2710,34 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     viewmodel.reloadSound = data::String(data::Member(magazine, "sound_asset_id"), "sound_asset_id");
     viewmodel.reloadSoundSync = static_cast<float>(data::Number(data::Member(magazine, "sync_seconds"), "sync_seconds"));
     viewmodel.reloadSoundGain = static_cast<float>(data::Number(data::Member(magazine, "gain"), "gain"));
-    // The third-person weapon: the player's presentation names its definition, which names its model.
-    const auto presentationDocument = data::ParseDocument(files.TextOf(kPlayerPresentation));
-    const auto weapon = data::AsObject(data::Member(data::AsObject(presentationDocument.Root(), kPlayerPresentation), "weapon"), "weapon");
-    const std::string heldId = data::String(data::Member(weapon, "character_asset_id"), "weapon character_asset_id");
-    const auto heldDocument = data::ParseDocument(files.TextOf(heldId));
-    viewmodel.heldModel = data::String(data::Member(data::AsObject(heldDocument.Root(), heldId), "model_asset_id"), "model_asset_id");
+    // The third-person weapon: its definition names its model.
+    if (heldId) {
+        std::string error;
+        const auto held = sim::ParseHeldWeapon(files.TextOf(*heldId), error);
+        if (!held) throw std::runtime_error(*heldId + ": " + error);
+        viewmodel.held = ViewmodelDefinition::Held{held->model, held->grip.socket, character::GripMatrix(held->grip)};
+    }
     return viewmodel;
 }
 
 } // namespace
+
+std::pair<const ViewmodelClip*, float> ViewmodelClipAt(const ViewmodelDefinition& viewmodel, const sim::AnimationInput& input) {
+    const auto over = [&input](const ViewmodelClip& clip, const double start, const double end) {
+        const double progress = end > start ? std::clamp((input.seconds - start) / (end - start), 0.0, 1.0) : 1.0;
+        return std::pair<const ViewmodelClip*, float>{&clip, static_cast<float>(progress * clip.Duration())};
+    };
+    if (input.hideStart && input.hideEnd && input.seconds < *input.hideEnd) return over(viewmodel.hide, *input.hideStart, *input.hideEnd);
+    if (input.drawStart && input.drawEnd && input.seconds < *input.drawEnd) return over(viewmodel.draw, *input.drawStart, *input.drawEnd);
+    if (input.reloadStart && input.reloadEnd && input.seconds < *input.reloadEnd) return over(viewmodel.reload, *input.reloadStart, *input.reloadEnd);
+    if (input.shotSeconds && *input.shotSeconds >= input.lifeSeconds && input.seconds - *input.shotSeconds < viewmodel.shoot.Duration()) {
+        return {&viewmodel.shoot, static_cast<float>(input.seconds - *input.shotSeconds)};
+    }
+    if (input.seconds - input.lifeSeconds < viewmodel.draw.Duration()) {
+        return {&viewmodel.draw, static_cast<float>(input.seconds - input.lifeSeconds)};
+    }
+    return {&viewmodel.idle, static_cast<float>(input.seconds)};
+}
 
 std::optional<std::vector<GYO::Engine::Model::JointBinding>> BindViewmodelNodes(std::span<const GYO::Engine::Model::Node> source,
                                                                                const GYO::Engine::Model::ModelData& target,
@@ -2646,7 +2853,17 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
     }
     try {
         ContentFiles files(fs, root);
-        content.viewmodel = LoadViewmodel(files, kViewmodelWeapon);
+        // Every weapon of the weapon table: the definitions its weapon.json names, relative to its folder.
+        auto weapons = sim::ParseWeaponList(files.TextAt("weapons/weapons.json"), error);
+        if (!weapons) throw std::runtime_error(root + "/weapons/weapons.json: " + error);
+        for (const std::string& path : *weapons) {
+            auto weapon = sim::ParseWeapon(files.TextAt("weapons/" + path), error);
+            if (!weapon) throw std::runtime_error(root + "/weapons/" + path + ": " + error);
+            const std::size_t slash = path.rfind('/');
+            const std::string folder = "weapons/" + (slash == std::string::npos ? std::string() : path.substr(0, slash + 1));
+            const std::optional<std::string> held = weapon->world ? std::optional<std::string>(files.IdOf(folder + *weapon->world)) : std::nullopt;
+            content.viewmodels.push_back(LoadViewmodel(files, files.IdOf(folder + weapon->viewmodel), held));
+        }
     } catch (const std::exception& exception) {
         error = exception.what();
         return std::nullopt;
@@ -2691,7 +2908,7 @@ void ConfigureClient(O::ProductSetup& setup) {
 O::WorldDescription ClientSimWorld(ClientOptions options) {
     // The description's units and options only: its build is replaced below (the content may not be loaded yet, and
     // the build reads it when the screen plays).
-    O::WorldDescription world = PW::ClientWorld({.content = options.content->game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
+    O::WorldDescription world = PW::ClientWorld({.content = options.content->game, .arena = options.arena, .localUser = options.userId});
     world.name = "Sim";
     // The game only in the screen that plays it; elsewhere the World is its units alone, without a target (no
     // connection: net-connect-target). The player is the connection's user (the Gateway's user id).
@@ -2704,7 +2921,7 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
             RB::RollbackEntry(setup).StepSchedule();
             return;
         }
-        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
+        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .teamRules = RoomTeamRulesOf(screen, options),
                                .localUser = LocalUserOf(screen, options), .jobs = options.jobs},
                        PW::WorldEnd::Client);
         BuildSim(setup);
@@ -2720,7 +2937,7 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
 
 O::WorldDescription ClientSoloWorld(ClientOptions options) {
     // As ClientSimWorld: the description's units and options; the build is replaced below.
-    O::WorldDescription world = PW::LocalWorld({.content = options.content->game, .arena = options.arena, .mode = options.mode, .localUser = options.userId});
+    O::WorldDescription world = PW::LocalWorld({.content = options.content->game, .arena = options.arena, .localUser = options.userId});
     world.name = "Solo";
     // The game only in the single player's game screen; its player at a spawn picked at random for each game.
     world.build = [options](O::WorldSetup& setup) {
@@ -2729,8 +2946,8 @@ O::WorldDescription ClientSoloWorld(ClientOptions options) {
         const ScreenChange& screen = director->Current();
         if (!SoloPlays(screen.screen)) return;
         std::random_device device;
-        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .mode = ModeOf(screen, options),
-                               .localUser = options.userId, .spawn = device(), .jobs = options.jobs},
+        PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .localUser = options.userId,
+                               .spawn = device(), .jobs = options.jobs},
                        PW::WorldEnd::Local);
         BuildSolo(setup);
     };
@@ -2757,26 +2974,24 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
         const auto* start = setup.ProductBuffer().Find<ClientStart>();
         GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
         const std::string& directory = start->dataDirectory;
-        // The modes a room offers (the installed modes), each with the installed arenas it plays, by id. Not in the
-        // start screen: the content is loaded there.
-        const auto modes = [&options] {
+        // What a room can be made with: the installed team rules and expeditions (each with its first leg's arena). Not
+        // in the start screen: the content is loaded there.
+        const auto choices = [&options] {
             const world::GameContent& game = *options.content->game;
-            std::vector<ModeChoice> list;
-            for (std::size_t mode = 0; mode < game.modes.size(); ++mode) {
-                ModeChoice choice{game.modes[mode].id, game.modes[mode].name, {}};
-                for (std::size_t arena = 0; arena < game.arenas.size(); ++arena) {
-                    if (game.Plays(mode, arena)) choice.maps.push_back(game.arenas[arena].id);
-                }
-                list.push_back(std::move(choice));
+            RoomChoices made;
+            for (const world::TeamRulesContent& installed : game.rules.teamRules) made.teamRules.push_back(TeamRulesChoice{installed.id, installed.name});
+            for (const world::ExpeditionContent& expedition : game.expeditions) {
+                made.expeditions.push_back(ExpeditionChoice{expedition.id, expedition.name, game.arenas[expedition.legs.front().arena].id});
             }
-            return list;
+            made.soloTeamRules = game.rules.solo;
+            return made;
         };
         switch (screen.screen) {
         case Screen::Menu: BuildMenu(setup, screen); break;
         case Screen::Splash: BuildSplash(setup, options.content, start->afterSplash, options.jobs); break;
-        case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, modes()); break;
-        case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, modes()}); break;
-        case Screen::Room: BuildRoom(setup, screen, GatewayContext{directory, start->gateway, modes()}); break;
+        case Screen::SoloRoom: BuildSoloRoom(setup, screen, directory, choices()); break;
+        case Screen::Lobby: BuildLobby(setup, screen, GatewayContext{directory, start->gateway, choices()}); break;
+        case Screen::Room: BuildRoom(setup, screen, GatewayContext{directory, start->gateway, choices()}); break;
         case Screen::SoloGame:
         case Screen::MultiGame: BuildGame(setup, options, screen, directory); break;
         }

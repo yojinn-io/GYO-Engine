@@ -4,11 +4,15 @@
 # data and compiles the sources. A library, in no World (library_only in config/modules.csv).
 add_library(gyo_render STATIC
     src/Compose.cpp
+    src/Lights.cpp
     src/Material.cpp
+    src/MaterialLoader.cpp
     src/Pipeline2d.cpp
     src/Pipeline3d.cpp
     src/Render.cpp
     src/RenderTargets.cpp
+    src/ShaderLoader.cpp
+    src/StandardMaterial.cpp
 )
 add_library(GYO::Render ALIAS gyo_render)
 
@@ -28,3 +32,7 @@ endif()
 
 # The shaders' sources, for a backend's shader tool: GYO_RENDER_SHADER_DIR names the directory.
 set_property(TARGET gyo_render PROPERTY GYO_RENDER_SHADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+# A game's shader is a catalog entry of type "shader" whose HLSL has no runtime loader: a product listing one must carry
+# a processor for it (a backend registers one: sdl_gpu's shader tool), else its assembly fails rather than deploy the
+# source (render-pipeline declaration 18.3 point 1; asset.zh-Hant.md section 10).
+gyo_require_content_processor(TYPE shader FROM hlsl)

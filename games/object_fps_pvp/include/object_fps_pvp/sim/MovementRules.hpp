@@ -6,7 +6,7 @@
 
 namespace object_fps_pvp::sim {
 
-// The player's movement rules (rules/movement_rules.json, version 3; a mode's "movement" rules): how fast a body moves
+// The player's movement rules (rules/movement_rules.json, version 3; rule kind "movement"): how fast a body moves
 // (and, crouched or sprinting, at what scale of it), how high it jumps under what gravity, and whether holding the
 // jump key jumps again on every landing (hold_jump). The body's shape is the character's (sim/BodySize.hpp).
 struct MovementRules final {

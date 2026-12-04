@@ -48,6 +48,27 @@ else()
             src/sys/linux/Platform.cpp src/sys/linux/Thread.cpp src/sys/linux/WakeSignal.cpp)
     endif()
 endif()
+# FileWatch (Design Invariant 12): the shared front, the polling fallback and
+# each platform's native backend with GYO_FILE_WATCH on; only the Unsupported
+# stand-in with it off. The native backend is picked by the OS itself (inotify
+# only on Linux), not by the src/sys/linux directory, which other platforms
+# also use.
+if(GYO_FILE_WATCH)
+    target_sources(gyo_os PRIVATE src/common/FileWatch.cpp src/common/PollingFileWatch.cpp src/common/FileSystemPolling.cpp)
+    if(WIN32)
+        target_sources(gyo_os PRIVATE src/sys/windows/FileWatch.cpp)
+    elseif(APPLE)
+        target_sources(gyo_os PRIVATE src/sys/macos/FileWatch.cpp)
+        # FSEvents: an OS system framework, as Design Invariant 3 allows.
+        target_link_libraries(gyo_os PRIVATE "-framework CoreServices")
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(gyo_os PRIVATE src/sys/linux/FileWatch.cpp)
+    else()
+        target_sources(gyo_os PRIVATE src/sys/FileWatchNone.cpp)
+    endif()
+else()
+    target_sources(gyo_os PRIVATE src/common/FileWatchUnavailable.cpp)
+endif()
 add_library(GYO::OS ALIAS gyo_os)
 
 target_include_directories(gyo_os PUBLIC

@@ -82,8 +82,9 @@ TEST_CASE("render: Reinhard on the luminance keeps black black") {
 }
 
 TEST_CASE("render: the default tonemapping and the methods' values") {
-    CHECK_MESSAGE(R::Tonemapping{}.method == Method::None,
-                  "[tm-default] no curve by default (Godot's default, environment.h:116): the author picks one; a Hdr camera looks as one without");
+    CHECK_MESSAGE(R::Tonemapping{}.method == Method::SomewhatBoringDisplayTransform,
+                  "[tm-default] a curve that compresses the highlights by default (render-pipeline declaration 19.3 point 11, Q-B4-2): "
+                  "lit surfaces past 1 keep their shading");
     // The C++ enum takes its values from the one list the shader includes too.
     CHECK_MESSAGE((static_cast<int>(Method::None) == GYO_TONEMAP_NONE && static_cast<int>(Method::Reinhard) == GYO_TONEMAP_REINHARD &&
                    static_cast<int>(Method::KhronosPbrNeutral) == GYO_TONEMAP_KHRONOS_PBR_NEUTRAL),

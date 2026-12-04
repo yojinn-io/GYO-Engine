@@ -23,6 +23,8 @@
 #include "engine/render/RenderShaders.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Drawables.hpp"
+#include "engine/render/Lights.hpp"
+#include "engine/render/StandardMaterial.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Pipeline3d.hpp"
 #include "engine/render/RenderMeshes.hpp"
@@ -39,13 +41,20 @@
 #include "engine/image/PngLoader.hpp"
 #include "engine/mesh_render/MeshRenderModule.hpp"
 #include "engine/model/FbxLoader.hpp"
+#include "engine/render/MaterialLoader.hpp"
+#include "engine/render/ShaderLoader.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 
 #include "Receipts.hpp"
+#include "ShaderFileBytes.hpp"
+#include "engine/os/Files.hpp"
 #include "StoreSupport.hpp"
 #include "WorldAssetSupport.hpp"
 
+#include <cstring>
 #include <fstream>
+#include <thread>
+#include <chrono>
 #include <iterator>
 
 namespace C = GYO::Engine::Camera;
@@ -869,6 +878,108 @@ TEST_CASE("render_extract: a Mesh3d of a model the author holds is drawn without
     CHECK_MESSAGE(MeshAsks(1) == 1, "[mh-held-released] the backend is told its mesh is released");
 }
 
+TEST_CASE("render_extract: a material file and a C++ material of one value are one material; its named parameters laid out by the game shader") {
+    // render-pipeline declaration 18.3 points 4, 6 and 7.
+    WorldAssetTest::Content content("render-material-file");
+    RenderTest::LayoutBytes layout;  // no texture; one float4 parameter, tint
+    layout.textures.clear();
+    const RenderTest::VariantBytes variant;
+    const std::vector<std::byte> shaderFile = RenderTest::File(1, layout, &variant, nullptr);
+    content.Add("shader.panel", "shader", "shaders/panel.shader", std::string(reinterpret_cast<const char*>(shaderFile.data()), shaderFile.size()))
+        .Add("material.panel", "material", "materials/panel.json", std::string(R"({"version": 1, "shader": "shader.panel", "parameters": {"tint": [0.5, 0.25, 1, 1]}})"))
+        .Add("material.plain", "material", "materials/plain.json",
+             std::string(R"({"version": 1, "shader": {"builtin": {"encoded": "mesh3d.frag", "linear": "mesh3d_linear.frag"}}})"))
+        .Write();
+    AssetTest::ControlledExecutor executor;
+    GYO::Engine::WorldAsset::AssetOptions options;
+    options.contentRoot = content.Root();
+    options.executor = &executor;
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}), &options);
+    const auto* registry = std::as_const(p->Buffer()).Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+    REQUIRE(registry != nullptr);
+    REQUIRE(static_cast<bool>(registry->Register<R::ShaderLoader>()));
+    REQUIRE(static_cast<bool>(registry->Register<R::MaterialLoader>()));
+    K::World& game = GameOf(*p);
+    K::World& render = p->World("Render").GetWorld();
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{1280, 720}, 1.0F});
+    game.Insert(1, C::Camera{});
+    game.Insert(1, C::Camera3d{});
+    game.Insert(1, C::CameraTarget{});
+    game.Insert(1, C::Projection{C::PerspectiveProjection{}});
+    game.Insert(1, C::ComputedCamera{});
+    game.Insert(1, C::CameraView{});
+    Place(game, 1, 0.0F, 0.0F, -5.0F);
+    auto& requests = *game.ResourceMut<GYO::Engine::WorldAsset::AssetRequests>();
+    const auto shader = requests.Load<R::ShaderData>(GYO::Engine::Asset::AssetId("shader.panel"));
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    // 2: a C++ material (the shader asset by its Handle, tint by name). 3: the material file of its value. 4: named
+    // parameters for a built-in shader. 5: the game shader with a name it has no member for. 6: a C++ material of the
+    // built-in shader's names, no texture; 7: the material file of its value (after it in entity order: one material,
+    // the data's all the same). 8: a full-screen shader as a material.
+    const auto cxx = [&](R::ShaderRef ref, std::vector<R::NamedParameter> named) {
+        auto material = std::make_shared<R::Material3d>();
+        material->shader = std::move(ref);
+        material->parameters = std::move(named);
+        return R::MeshMaterial3d{std::shared_ptr<const R::Material3d>(std::move(material))};
+    };
+    for (const K::EntityId id : {K::EntityId{2}, K::EntityId{3}, K::EntityId{4}, K::EntityId{5}, K::EntityId{6}, K::EntityId{7}, K::EntityId{8}}) {
+        game.Insert(id, mesh);
+        Place(game, id, static_cast<float>(id), 0.0F, 0.0F);
+    }
+    game.Insert(2, cxx(shader, {{"tint", {0.5, 0.25, 1, 1}}}));
+    game.Insert(3, R::MeshMaterial3d{nullptr, requests.Load<R::Material3d>(GYO::Engine::Asset::AssetId("material.panel"))});
+    game.Insert(4, cxx(R::MaterialShader{"mesh3d.frag", "mesh3d_linear.frag"}, {{"tint", {1, 1, 1, 1}}}));
+    game.Insert(5, cxx(shader, {{"glow", {1}}}));
+    auto builtin = std::make_shared<R::Material3d>();
+    builtin->shader = R::MaterialShader{"mesh3d.frag", "mesh3d_linear.frag"};
+    game.Insert(6, R::MeshMaterial3d{std::shared_ptr<const R::Material3d>(std::move(builtin))});
+    game.Insert(7, R::MeshMaterial3d{nullptr, requests.Load<R::Material3d>(GYO::Engine::Asset::AssetId("material.plain"))});
+    auto fullscreen = std::make_shared<R::ShaderData>();
+    fullscreen->use = R::ShaderUse::Fullscreen;
+    fullscreen->encoded = R::ShaderVariantData{};
+    game.Insert(8, cxx(std::shared_ptr<const R::ShaderData>(std::move(fullscreen)), {}));
+    const R::Extracted3dItems& extracted = *render.Resource<R::Extracted3dItems>();
+    const auto itemOf = [&](const std::uint32_t id) -> const R::Extracted3dItem* {
+        for (const R::Extracted3dItem& item : extracted.items) {
+            if (item.entity == K::EntityId{id}) return &item;
+        }
+        return nullptr;
+    };
+    Frames(*p);
+    CHECK_MESSAGE((itemOf(2) == nullptr && itemOf(3) == nullptr), "[mt-file-waits] the material file and the shader not loaded yet: not drawn");
+    executor.RunAll();
+    Frames(*p);
+    const R::Extracted3dItem* value = itemOf(2);
+    const R::Extracted3dItem* file = itemOf(3);
+    REQUIRE_MESSAGE((file != nullptr && value != nullptr), "[mt-file-drawn] both drawn once loaded");
+    CHECK_MESSAGE(file->material == value->material, "[mt-file-one-material] one value, one material, whatever it came from");
+    const R::ExtractedMaterial& material = extracted.materials[file->material];
+    const R::RenderShaders& shaders = *render.Resource<R::RenderShaders>();
+    CHECK_MESSAGE((shaders.DataOf(material.encoded).has_value() && shaders.NameOf(material.encoded) == nullptr && material.linear == R::ShaderId{}),
+                  "[mt-file-loaded-shader] the game shader's variant by RenderShaders::Loaded; no linear variant: none");
+    float tint[4]{};
+    REQUIRE(material.parameters.size() == 16);
+    std::memcpy(tint, material.parameters.data(), sizeof tint);
+    CHECK_MESSAGE((tint[0] == 0.5F && tint[1] == 0.25F && tint[2] == 1.0F && tint[3] == 1.0F), "[mt-file-packed] tint laid out by the shader's reflection");
+    CHECK_MESSAGE(material.fromContent, "[mt-file-from-content] a material file's material is the data's");
+    CHECK_MESSAGE(itemOf(4) == nullptr, "[mt-named-builtin-refused] named parameters for a built-in shader: not drawn");
+    CHECK_MESSAGE(itemOf(5) != nullptr, "[mt-named-not-used-drawn] a name the shader does not have: drawn all the same");
+    CHECK_MESSAGE((itemOf(5) != nullptr && extracted.materials[itemOf(5)->material].fromContent),
+                  "[mt-game-shader-content] a C++ material of a game shader is content all the same (its misfits are the data's)");
+    const R::Extracted3dItem* cxxPlain = itemOf(6);
+    const R::Extracted3dItem* filePlain = itemOf(7);
+    REQUIRE((cxxPlain != nullptr && filePlain != nullptr));
+    CHECK_MESSAGE((cxxPlain->material == filePlain->material && extracted.materials[filePlain->material].fromContent),
+                  "[mt-file-builtin-merged] a material file of a built-in shader and its C++ twin: one material, the data's");
+    CHECK_MESSAGE(itemOf(8) == nullptr, "[mt-fullscreen-shader-refused] a full-screen shader as a material: not drawn");
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    REQUIRE(status != nullptr);
+    const R::MaterialReport report = status->Materials();
+    CHECK_MESSAGE((report.materialsRefused == 2 && !report.lastRefusal.empty() && report.parametersNotUsed == 1 && report.lastParameterNotUsed == "glow"),
+                  "[mt-material-report] told through MeshRenderStatus: two refused, glow not used");
+}
+
 TEST_CASE("render_extract: a Mesh3d without a MeshMaterial3d draws the unlit material of its own image and state; with one, the material's") {
     // render-pipeline declaration 17.3 points 5 and 7.
     auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
@@ -904,7 +1015,7 @@ TEST_CASE("render_extract: a Mesh3d without a MeshMaterial3d draws the unlit mat
     covered.depthTest = false;
     auto material = std::make_shared<R::Material3d>();
     material->shader = R::MaterialShader{"panel.frag", "panel_linear.frag"};
-    material->parameters.assign(16, 7);
+    material->parameters = std::vector<std::uint8_t>(16, 7);
     material->textures = {R::MaterialTexture{wood, R::TextureFilter::Linear}};
     material->blend = R::BlendMode::Alpha;
     material->depthWrite = true;
@@ -940,7 +1051,7 @@ TEST_CASE("render_extract: a Mesh3d without a MeshMaterial3d draws the unlit mat
                   "[mt-unlit-state] its blend, depth and cull the Mesh3d's (blended: no depth written)");
     CHECK_MESSAGE(itemOf(5)->material == two->material, "[mt-material-value] two meshes of one image and state: one material");
     const R::ExtractedMaterial& panel = extracted.materials[three->material];
-    CHECK_MESSAGE((named(panel.encoded, "panel.frag") && named(panel.linear, "panel_linear.frag") && panel.parameters == material->parameters &&
+    CHECK_MESSAGE((named(panel.encoded, "panel.frag") && named(panel.linear, "panel_linear.frag") && panel.parameters == std::get<std::vector<std::uint8_t>>(material->parameters) &&
                    panel.textures == unlit.textures),
                   "[mt-material-used] a MeshMaterial3d: its shaders, parameters and textures");
     CHECK_MESSAGE((three->blend == R::BlendMode::Alpha && three->depthTest && three->depthWrite && three->cull == R::CullMode::None),
@@ -1246,3 +1357,314 @@ TEST_CASE("render_extract: a Hdr camera on a render target that does not update:
     Frames(*p);
     CHECK_MESSAGE(Retains(seen[3], screen), "[re-hdr-update-once-then-retained] then the monitor is retained");
 }
+
+namespace {
+
+// A 3D camera at (0, 0, -5) looking along +Z on the main target, 100 x 100.
+void Camera3dAt(K::World& world, const K::EntityId id) {
+    world.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{100, 100}, 1.0F});
+    world.Insert(id, C::Camera{});
+    world.Insert(id, C::Camera3d{});
+    world.Insert(id, C::CameraTarget{});
+    world.Insert(id, C::Projection{C::PerspectiveProjection{}});
+    world.Insert(id, C::ComputedCamera{});
+    world.Insert(id, C::CameraView{});
+    Place(world, id, 0.0F, 0.0F, -5.0F);
+}
+
+const R::Pass3D* ScenePass() {
+    for (const R::RenderPass& pass : seen.back().all) {
+        if (const auto* p3 = std::get_if<R::Pass3D>(&pass)) return p3;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+TEST_CASE("render_extract: a 3D camera's pass holds the source's lights of its layers; its exposure and its ambient light") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 2);
+    game.Insert(2, R::Exposure{8.0F});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    game.Insert(4, R::DirectionalLight{R::Color8{255, 255, 255, 255}, 2.0F});
+    Place(game, 4, 0.0F, 10.0F, 0.0F);
+    game.Insert(5, R::SpotLight{});
+    Place(game, 5, 0.0F, 0.0F, 1.0F);
+    game.Insert(6, R::PointLight{});
+    Place(game, 6, 1.0F, 0.0F, 1.0F);
+    game.Insert(7, R::PointLight{});
+    game.Insert(7, R::RenderLayers{2});
+    Place(game, 7, 0.0F, 0.0F, 1.0F);
+    // A light without a GlobalTransform is not anywhere: not extracted.
+    game.Insert(8, R::PointLight{});
+    game.ResourceMut<R::GlobalAmbientLight>()->brightness = 20.0F;
+    Frames(*p);
+    const R::Pass3D* scene = ScenePass();
+    REQUIRE(scene != nullptr);
+    CHECK_MESSAGE(scene->lighting.directional.size() == 1, "[re-lights-directional] the directional light");
+    REQUIRE_MESSAGE(scene->lighting.points.size() == 2, "[re-lights-layers] the point and spot lights of its layer that have a place");
+    CHECK_MESSAGE((scene->lighting.points[0].spotScale == 0.0F && scene->lighting.points[1].spotScale > 0.0F),
+                  "[re-lights-order] the point light (entity 6) before the spot light (entity 5)");
+    CHECK_MESSAGE(scene->lighting.exposure == R::Exposure{8.0F}.Scale(), "[re-exposure] its Exposure's scale");
+    CHECK_MESSAGE(scene->lighting.ambient.x == 20.0F, "[re-ambient-global] the source's GlobalAmbientLight");
+    CHECK_MESSAGE(scene->lighting.tonemapping == static_cast<std::uint8_t>(R::Tonemapping{}.method), "[re-lights-curve] its curve: the default");
+    game.Insert(2, R::AmbientLight{R::Color8{255, 255, 255, 255}, 3.0F});
+    for (K::EntityId e = 20; e < 20 + 11; ++e) {
+        game.Insert(e, R::DirectionalLight{});
+        Place(game, e, 0.0F, 0.0F, 0.0F);
+    }
+    Frames(*p);
+    scene = ScenePass();
+    REQUIRE(scene != nullptr);
+    CHECK_MESSAGE(scene->lighting.ambient.x == 3.0F, "[re-ambient-own] its own AmbientLight");
+    CHECK_MESSAGE(scene->lighting.directional.size() == 10, "[re-lights-limit] ten directional lights at most");
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    REQUIRE(status != nullptr);
+    CHECK_MESSAGE(status->LightsDropped() == 2, "[re-lights-dropped] the two left out are counted for the program");
+}
+
+TEST_CASE("render_extract: a material's picture sampled decoded and as stored is two textures; each format once") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    Camera3dAt(game, 2);
+    R::StandardMaterial material;
+    material.baseColorTexture = Picture();
+    material.ormTexture = std::get<std::shared_ptr<const I::ImageData>>(material.baseColorTexture);
+    const auto made = std::make_shared<const R::Material3d>(R::StandardMaterialOf(material));
+    const auto triangle = HeldTriangle(1.0F);
+    for (K::EntityId e = 3; e < 5; ++e) {
+        R::Mesh3d mesh;
+        mesh.model = triangle;
+        game.Insert(e, mesh);
+        game.Insert(e, R::MeshMaterial3d{made});
+        Place(game, e, 0.0F, 0.0F, 0.0F);
+    }
+    Frames(*p);
+    std::vector<R::TextureFormat> formats;
+    for (const R::TextureOp& op : seen.back().asks) {
+        if (const auto* create = std::get_if<R::TextureCreate>(&op)) formats.push_back(create->desc.format);
+    }
+    REQUIRE_MESSAGE(formats.size() == 2, "[re-texture-formats] one picture in two formats: two textures, once for both meshes");
+    CHECK_MESSAGE((std::count(formats.begin(), formats.end(), R::TextureFormat::Rgba8UnormSrgb) == 1 &&
+                   std::count(formats.begin(), formats.end(), R::TextureFormat::Rgba8Unorm) == 1),
+                  "[re-texture-formats-kinds] the base colour decoded, the ORM as stored");
+    const R::Pass3D* scene = ScenePass();
+    REQUIRE(scene != nullptr);
+    CHECK_MESSAGE((scene->draws.size() == 1 && scene->draws[0].instanceCount == 2), "[re-standard-batched] one material's two meshes: one draw");
+}
+
+// ---- Hot reload (render-pipeline declaration section 20, judgement R2): the content watched, a file replaced as the
+// assembler does it; the frames run until the reload is seen (no sleep), given up after 20 s with a "[waited]"
+// failure. ----
+
+#if GYO_TEST_FILE_WATCH
+
+namespace {
+
+// The assembler's way, its modification time moved on (the same bytes replaced are a change to the store's stamp).
+void ReplaceContentFile(const WorldAssetTest::Content& content, const std::string& path, const std::string& bytes) {
+    content.WriteFile(path + ".tmp", bytes);
+    const std::filesystem::path temporary = std::filesystem::path(content.Root()) / (path + ".tmp");
+    std::filesystem::last_write_time(temporary, std::filesystem::last_write_time(temporary) + std::chrono::seconds{5});
+    REQUIRE(GYO::Engine::OS::Files::RenameReplacing(content.Root() + "/" + path + ".tmp", content.Root() + "/" + path));
+}
+
+GYO::Engine::WorldAsset::AssetOptions WatchedOptions(const WorldAssetTest::Content& content, GYO::Engine::Asset::AssetExecutor& executor) {
+    GYO::Engine::WorldAsset::AssetOptions options;
+    options.contentRoot = content.Root();
+    options.executor = &executor;
+    options.watch.enabled = true;
+    return options;
+}
+
+// Runs frames until done holds; after 20 s, fails naming what did not happen.
+template <class Done>
+void FramesUntil(O::Product& p, Done done, const std::string& what) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{20};
+    while (!done()) {
+        if (std::chrono::steady_clock::now() > until) {
+            FAIL("[waited] " << what);
+        }
+        Frames(p);
+        std::this_thread::yield();
+    }
+}
+
+std::string FileBytes(const char* path) {
+    std::ifstream file(path, std::ios::binary);
+    REQUIRE(file.good());
+    return std::string{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+
+} // namespace
+
+TEST_CASE("render_extract: a reloaded image asset is drawn with a new texture and the old one is let go") {
+    WorldAssetTest::Content content("render-reload-image");
+    content.Add("pic.gradient", "image", "pic/gradient.png", FileBytes(GYO_RENDER_TEST_PNG)).Write();
+    AssetTest::ControlledExecutor executor(AssetTest::ControlledExecutor::Mode::RunNow);
+    const auto options = WatchedOptions(content, executor);
+    auto p = Make(Render(), &options);
+    const auto* registry = std::as_const(p->Buffer()).Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+    REQUIRE(static_cast<bool>(registry->Register<I::PngLoader>()));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{1280, 720}, 1.0F});
+    Camera2dAt(game, 1);
+    R::Sprite sprite;
+    sprite.image = game.ResourceMut<GYO::Engine::WorldAsset::AssetRequests>()->Load<I::ImageData>(GYO::Engine::Asset::AssetId("pic.gradient"));
+    game.Insert(2, sprite);
+    Place(game, 2, 0.0F, 0.0F, 0.0F);
+    const auto drawn = [&]() -> std::optional<R::TextureId> {
+        if (seen.empty() || seen.back().passes.size() != 1 || seen.back().passes[0].draws.size() != 1) return std::nullopt;
+        return seen.back().passes[0].draws[0].texture;
+    };
+    Frames(*p);
+    FramesUntil(*p, [&] { return drawn().has_value(); }, "the picture drawn");
+    const R::TextureId first = *drawn();
+
+    ReplaceContentFile(content, "pic/gradient.png", FileBytes(GYO_RENDER_TEST_PNG));
+    std::size_t released = 0;
+    FramesUntil(*p, [&] {
+        released += Count(seen.back().asks, 2);
+        return drawn() && *drawn() != first;
+    }, "[re-reload-image] the reloaded picture drawn");
+    CHECK_MESSAGE(*drawn() != first, "[re-reload-image] the same Sprite draws the reloaded picture's new texture");
+    Frames(*p);
+    released += Count(seen.back().asks, 2);
+    // One change may arrive in two drains (two reloads): what holds is that every old picture's texture went.
+    CHECK_MESSAGE((released >= 1 && p->World("Render").GetWorld().Resource<R::RenderImages>()->Count() == 1),
+                  "[re-reload-image-released] the old pictures' textures let go; one kept");
+}
+
+// A model without a skin, as an asset: type "model", format "testmodel"; the file's text is the triangle's size.
+// skinned_bar.fbx is skinned, and a skinned mesh is given its vertices each frame, not retained (RD-9).
+struct StaticModelLoader {
+    using Output = GYO::Engine::Model::ModelData;
+    using Settings = AssetTest::TestSettings;
+    using Code = AssetTest::TestLoaderCode;
+    static constexpr std::string_view kTypeName = "model";
+    static constexpr std::array<std::string_view, 1> kFormats{"testmodel"};
+    static constexpr std::size_t kDefaultMaxBytes = 64;
+
+    GYO::Engine::Base::Result<Settings, AssetTest::TestFailure> ParseSettings(std::optional<std::string_view> json) const {
+        return AssetTest::ParseTestSettings(json);
+    }
+    GYO::Engine::Base::Result<Output, AssetTest::TestFailure> Load(std::span<const std::byte> bytes, const Settings&,
+                                                                   GYO::Engine::Asset::LoadContext&) const {
+        return *HeldTriangle(std::stof(AssetTest::BytesText(bytes)));
+    }
+};
+
+TEST_CASE("render_extract: a reloaded model asset is drawn with a new mesh and the old one is let go") {
+    WorldAssetTest::Content content("render-reload-model");
+    content.Add("model.tri", "model", "model/tri.testmodel", std::string("1.0"), std::string("testmodel")).Write();
+    AssetTest::ControlledExecutor executor(AssetTest::ControlledExecutor::Mode::RunNow);
+    const auto options = WatchedOptions(content, executor);
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}), &options);
+    const auto* registry = std::as_const(p->Buffer()).Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+    REQUIRE(static_cast<bool>(registry->Register<StaticModelLoader>()));
+    K::World& game = GameOf(*p);
+    K::World& render = p->World("Render").GetWorld();
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{1280, 720}, 1.0F});
+    game.Insert(1, C::Camera{});
+    game.Insert(1, C::Camera3d{});
+    game.Insert(1, C::CameraTarget{});
+    game.Insert(1, C::Projection{C::PerspectiveProjection{}});
+    game.Insert(1, C::ComputedCamera{});
+    game.Insert(1, C::CameraView{});
+    Place(game, 1, 0.0F, 0.0F, -5.0F);
+    R::Mesh3d mesh;
+    mesh.model = game.ResourceMut<GYO::Engine::WorldAsset::AssetRequests>()->Load<GYO::Engine::Model::ModelData>(GYO::Engine::Asset::AssetId("model.tri"));
+    game.Insert(2, mesh);
+    Place(game, 2, 0.0F, 0.0F, 0.0F);
+    const auto drawnMesh = [&]() -> std::optional<R::MeshId> {
+        for (const R::RenderPass& pass : seen.back().all) {
+            if (const auto* p3 = std::get_if<R::Pass3D>(&pass); p3 != nullptr && p3->draws.size() == 1) return p3->draws[0].mesh;
+        }
+        return std::nullopt;
+    };
+    Frames(*p);
+    FramesUntil(*p, [&] { return drawnMesh().has_value(); }, "the model drawn");
+    const R::MeshId first = *drawnMesh();
+
+    ReplaceContentFile(content, "model/tri.testmodel", "2.0");
+    std::size_t released = 0;
+    FramesUntil(*p, [&] {
+        released += MeshAsks(1);
+        return drawnMesh() && *drawnMesh() != first;
+    }, "[re-reload-model] the reloaded model drawn");
+    Frames(*p);
+    released += MeshAsks(1);
+    CHECK_MESSAGE(*drawnMesh() != first, "[re-reload-model] the same Mesh3d draws the reloaded model's new mesh");
+    CHECK_MESSAGE((released >= 1 && render.Resource<R::RenderModelMeshes>()->Count() == 1),
+                  "[re-reload-model-released] the old values' meshes let go; one mesh kept");
+}
+
+TEST_CASE("render_extract: a reloaded material file gives the same MeshMaterial3d new parameters; a reloaded shader a new id") {
+    WorldAssetTest::Content content("render-reload-material");
+    RenderTest::LayoutBytes layout;  // no texture; one float4 parameter, tint
+    layout.textures.clear();
+    const RenderTest::VariantBytes variant;
+    const std::vector<std::byte> shaderFile = RenderTest::File(1, layout, &variant, nullptr);
+    const std::string shaderBytes(reinterpret_cast<const char*>(shaderFile.data()), shaderFile.size());
+    content.Add("shader.panel", "shader", "shaders/panel.shader", shaderBytes)
+        .Add("material.panel", "material", "materials/panel.json",
+             std::string(R"({"version": 1, "shader": "shader.panel", "parameters": {"tint": [0.5, 0.25, 1, 1]}})"))
+        .Write();
+    AssetTest::ControlledExecutor executor(AssetTest::ControlledExecutor::Mode::RunNow);
+    const auto options = WatchedOptions(content, executor);
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}), &options);
+    const auto* registry = std::as_const(p->Buffer()).Find<GYO::Engine::Asset::AssetLoaderRegistry>();
+    REQUIRE(static_cast<bool>(registry->Register<R::ShaderLoader>()));
+    REQUIRE(static_cast<bool>(registry->Register<R::MaterialLoader>()));
+    K::World& game = GameOf(*p);
+    K::World& render = p->World("Render").GetWorld();
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{1280, 720}, 1.0F});
+    game.Insert(1, C::Camera{});
+    game.Insert(1, C::Camera3d{});
+    game.Insert(1, C::CameraTarget{});
+    game.Insert(1, C::Projection{C::PerspectiveProjection{}});
+    game.Insert(1, C::ComputedCamera{});
+    game.Insert(1, C::CameraView{});
+    Place(game, 1, 0.0F, 0.0F, -5.0F);
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(2, mesh);
+    Place(game, 2, 0.0F, 0.0F, 0.0F);
+    game.Insert(2, R::MeshMaterial3d{nullptr, game.ResourceMut<GYO::Engine::WorldAsset::AssetRequests>()->Load<R::Material3d>(
+                                                  GYO::Engine::Asset::AssetId("material.panel"))});
+    const auto material = [&]() -> const R::ExtractedMaterial* {
+        const R::Extracted3dItems& extracted = *render.Resource<R::Extracted3dItems>();
+        for (const R::Extracted3dItem& item : extracted.items) {
+            if (item.entity == K::EntityId{2}) return &extracted.materials[item.material];
+        }
+        return nullptr;
+    };
+    const auto tint0 = [&]() {
+        float tint[4]{};
+        std::memcpy(tint, material()->parameters.data(), sizeof tint);
+        return tint[0];
+    };
+    Frames(*p);
+    FramesUntil(*p, [&] { return material() != nullptr; }, "the material drawn");
+    REQUIRE(material()->parameters.size() == 16);
+    CHECK(tint0() == 0.5F);
+    const R::ShaderId shader = material()->encoded;
+
+    ReplaceContentFile(content, "materials/panel.json",
+                       std::string(R"({"version": 1, "shader": "shader.panel", "parameters": {"tint": [0.75, 0.25, 1, 1]}})"));
+    FramesUntil(*p, [&] { return material() != nullptr && tint0() == 0.75F; }, "[re-reload-material] the reloaded parameters");
+    CHECK_MESSAGE(material()->encoded == shader, "[re-reload-material] new parameters; the shader it names did not change: the same id");
+
+    ReplaceContentFile(content, "shaders/panel.shader", shaderBytes);
+    FramesUntil(*p, [&] { return material() != nullptr && material()->encoded != shader; }, "[re-reload-shader] the reloaded shader's id");
+    const R::RenderShaders& shaders = *render.Resource<R::RenderShaders>();
+    CHECK_MESSAGE(shaders.DataOf(material()->encoded).has_value(), "[re-reload-shader] the reloaded shader: a new id that stands for it");
+    Frames(*p);
+    CHECK_MESSAGE(!shaders.DataOf(shader).has_value(), "[re-reload-shader-released] the old value's id stands for nothing after a frame");
+}
+
+#endif

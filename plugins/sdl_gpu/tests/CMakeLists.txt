@@ -4,33 +4,49 @@
 #   sdl_gpu.startup, sdl_gpu.shaders, sdl_gpu.present (label cpu): the startup errors, the embedded shaders against
 #     render's ABI and the present mode's fallback chain; no GPU, every CI row. sdl_gpu.contracts, sdl_gpu.unwritten
 #     (label cpu): the checks the backend makes on a frame's data before it draws (RP-3), no GPU. sdl_gpu.framedraws
-#     (label cpu): the adapter's account of a frame's drawings until it is handed to the GPU.
-#   sdl_gpu.pass2d, sdl_gpu.pass3d, sdl_gpu.targets, sdl_gpu.phases, sdl_gpu.hdr, sdl_gpu.material, sdl_gpu.frames (label
+#     (label cpu): the adapter's account of a frame's drawings until it is handed to the GPU. sdl_gpu.shader_data (label
+#     cpu): render's ShaderLoader reads what sdl_gpu's shader processor writes.
+#   sdl_gpu.pass2d, sdl_gpu.pass3d, sdl_gpu.targets, sdl_gpu.phases, sdl_gpu.hdr, sdl_gpu.material, sdl_gpu.lighting,
+#     sdl_gpu.game_shader, sdl_gpu.frames (label
 #     gpu): the 2D, 3D (with materials), full-screen and depth-only passes (and render targets) drawn on a GPU and read back,
 #     pixel by pixel, with SDL's GPU validation on; frames on a shown window (at least one must reach it), the present mode set from render's Presentation, World replacement. sdl_gpu.budget (label gpu) prints the frame
 #     time of a frame of a common 2D game. L1 runs them on Linux on Lavapipe under Xvfb; elsewhere they run on a machine with a GPU.
 #
-# The tests' own full-screen and material shaders (shaders/, render-pipeline declaration sections 14 and 17) are compiled by the same tool
-# into a table of their own (TestShaders(), TestShaders.hpp) that the tests hand to GPUDevice::Create: nothing of them
-# is in the Plugin.
-set(gyo_test_shaders "${CMAKE_CURRENT_BINARY_DIR}/generated/TestShaders.cpp")
-file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
-file(GLOB gyo_test_shader_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.hlsl")
-add_custom_command(OUTPUT "${gyo_test_shaders}"
-    COMMAND "${gyo_shader_tool}" --output "${gyo_test_shaders}" --include "${gyo_render_shader_dir}" --function TestShaders
-            --formats "${gyo_shader_format_list}" ${gyo_metal_args} --work "${CMAKE_CURRENT_BINARY_DIR}/shaders"
-            --shader test_invert.frag fragment "${CMAKE_CURRENT_SOURCE_DIR}/shaders/test_invert.frag.hlsl"
-            --shader test_shift.frag fragment "${CMAKE_CURRENT_SOURCE_DIR}/shaders/test_shift.frag.hlsl"
-            --shader test_constant.frag fragment "${CMAKE_CURRENT_SOURCE_DIR}/shaders/test_constant.frag.hlsl"
-            --shader test_material_tint.frag fragment "${CMAKE_CURRENT_SOURCE_DIR}/shaders/test_material_tint.frag.hlsl"
-            --shader test_material_tint_linear.frag fragment "${CMAKE_CURRENT_SOURCE_DIR}/shaders/test_material_tint_linear.frag.hlsl"
-            --shader test_material_two.frag fragment "${CMAKE_CURRENT_SOURCE_DIR}/shaders/test_material_two.frag.hlsl"
-            --shader test_material_two_linear.frag fragment "${CMAKE_CURRENT_SOURCE_DIR}/shaders/test_material_two_linear.frag.hlsl"
-    DEPENDS ${gyo_test_shader_sources} ${gyo_render_shader_sources} ${gyo_shader_tool_dependency} "${gyo_shader_tool}"
-    COMMENT "Compiling sdl_gpu's test shaders (${gyo_shader_format_list})"
-    VERBATIM)
-add_executable(gyo_sdl_gpu_tests TestMain.cpp SDLGPUTests.cpp Pass2DTests.cpp Pass3DTests.cpp PhaseTests.cpp TimingTests.cpp HdrTests.cpp MaterialTests.cpp "${gyo_test_shaders}")
-# The tests' CPU reference of the tonemapping curves (sdl_gpu.hdr) is render's tests' (tests/common/render).
+# The tests' own full-screen and material shaders (shaders/<name>.hlsl and its <name>.settings.json, render-pipeline
+# declarations 14, 17 and 18) are processed at build time with the very command sdl_gpu registers for a game's shaders
+# (the processor sdl_gpu.shader, asset.zh-Hant.md section 10) into render's shader files; the tests read them with
+# render's ShaderLoader (TestShaders.cpp) and hand them over through RenderShaders::Loaded: nothing of them is in the
+# Plugin.
+get_property(gyo_shader_processor GLOBAL PROPERTY GYO_CONTENT_PROCESSOR_sdl_gpu.shader_COMMAND)
+set(gyo_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+file(MAKE_DIRECTORY "${gyo_test_shader_dir}")
+set(gyo_test_shader_files "")
+foreach(name test_invert test_shift test_constant test_material_tint test_material_two test_material_swap test_bad_abi test_layout)
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.hlsl")
+    set(settings "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.settings.json")
+    set(output "${gyo_test_shader_dir}/${name}.shader")
+    add_custom_command(OUTPUT "${output}"
+        COMMAND ${gyo_shader_processor} --input "${source}" --settings "${settings}" --output "${output}"
+                --output-settings "${gyo_test_shader_dir}/${name}.output-settings.json"
+                --dependencies "${gyo_test_shader_dir}/${name}.dependencies.json"
+        DEPENDS "${source}" "${settings}" ${gyo_render_shader_sources} ${gyo_shader_tool_dependency} "${gyo_shader_tool}"
+        COMMENT "Processing sdl_gpu's test shader ${name} (${gyo_shader_format_list})"
+        VERBATIM)
+    list(APPEND gyo_test_shader_files "${output}")
+endforeach()
+add_custom_target(gyo_sdl_gpu_test_shaders DEPENDS ${gyo_test_shader_files})
+# A game shader through the content pipeline (sdl_gpu.shader_content, label shader): the processor tables the build layer
+# makes for a product carrying sdl_gpu and for one carrying no shader processor (render requires shader/hlsl either way).
+_gyo_content_processor_table(sdl_gpu_test "sdl_gpu" gyo_shader_content_table gyo_shader_content_depends)
+_gyo_content_processor_table(sdl_gpu_test "" gyo_shader_required_table gyo_shader_required_depends)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/processors.json" CONTENT "${gyo_shader_content_table}\n")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/required-only.json" CONTENT "${gyo_shader_required_table}\n")
+add_executable(gyo_sdl_gpu_tests TestMain.cpp TestShaders.cpp SDLGPUTests.cpp Pass2DTests.cpp Pass3DTests.cpp PhaseTests.cpp TimingTests.cpp
+               HdrTests.cpp MaterialTests.cpp LightingTests.cpp ShaderDataTests.cpp)
+add_dependencies(gyo_sdl_gpu_tests gyo_sdl_gpu_test_shaders)
+target_compile_definitions(gyo_sdl_gpu_tests PRIVATE "GYO_SDL_GPU_TEST_SHADER_DIR=\"${gyo_test_shader_dir}\"")
+# The tests' CPU references of the tonemapping curves (sdl_gpu.hdr) and of the PBR lighting (sdl_gpu.lighting) are
+# render's tests' (tests/common/render).
 target_include_directories(gyo_sdl_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src "${GYO_REPOSITORY_ROOT}/tests/common/render")
 # A failed SDL assertion ends the run, no dialog (plugins/sdl/tests/adapters/sdl/UnattendedAssertions.hpp).
 target_link_libraries(gyo_sdl_gpu_tests PRIVATE gyo_sdl_unattended_assertions)
@@ -60,6 +76,13 @@ add_test(NAME sdl_gpu.hdr COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu hdr:*")
 # Materials: a 3D draw's shader, parameters and textures, and its variant on a linear target (render-pipeline
 # declaration section 17).
 add_test(NAME sdl_gpu.material COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu material:*")
+# Lights and StandardMaterial (render-pipeline declaration section 19): each pixel against the CPU reference of Bevy's
+# formulas (tests/common/render/PbrReference.hpp).
+add_test(NAME sdl_gpu.lighting COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu lighting:*")
+# A game's shaders (render-pipeline declaration 18): the data's errors counted, the shaders let go of with RenderShaders.
+add_test(NAME sdl_gpu.game_shader COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu game shader:*")
+# render's ShaderLoader reads what sdl_gpu's shader processor writes (no GPU, label cpu).
+add_test(NAME sdl_gpu.shader_data COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu shader data:*")
 # The checks the backend makes on a frame's data before it draws (RenderContracts.hpp; no GPU, label cpu): a frame
 # that keeps them passes.
 add_test(NAME sdl_gpu.contracts COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu contracts:*")
@@ -71,9 +94,9 @@ add_test(NAME sdl_gpu.framedraws COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu 
 add_test(NAME sdl_gpu.unwritten COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu unwritten:*" --no-skip)
 # Prints the declared frame-time budget's measurement (render.zh-Hant.md section 2); judges nothing.
 add_test(NAME sdl_gpu.budget COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu budget:*" -s)
-set_tests_properties(sdl_gpu.pass2d sdl_gpu.pass3d sdl_gpu.frames sdl_gpu.targets sdl_gpu.phases sdl_gpu.hdr sdl_gpu.material sdl_gpu.budget PROPERTIES LABELS "gpu" TIMEOUT 120
+set_tests_properties(sdl_gpu.pass2d sdl_gpu.pass3d sdl_gpu.frames sdl_gpu.targets sdl_gpu.phases sdl_gpu.hdr sdl_gpu.material sdl_gpu.lighting sdl_gpu.game_shader sdl_gpu.budget PROPERTIES LABELS "gpu" TIMEOUT 120
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
-set_tests_properties(sdl_gpu.contracts sdl_gpu.framedraws PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+set_tests_properties(sdl_gpu.contracts sdl_gpu.framedraws sdl_gpu.shader_data PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 set_tests_properties(sdl_gpu.unwritten PROPERTIES LABELS "cpu" TIMEOUT 60 PASS_REGULAR_EXPRESSION "\\[gt-unwritten-asserted\\]")
 # The passes' names, debug groups and times (render-pipeline declaration section 15, A3): the names from RenderCommands
 # (no GPU, label cpu); a captured frame's timings, groups and GPU time (label gpu; the times printed, not judged).
@@ -84,3 +107,11 @@ add_test(NAME sdl_gpu.framesinflight COMMAND gyo_sdl_gpu_tests "--test-case=sdl_
 set_tests_properties(sdl_gpu.framesinflight PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 add_test(NAME sdl_gpu.timing COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu timing:*" -s)
 set_tests_properties(sdl_gpu.timing PROPERTIES LABELS "gpu" TIMEOUT 120 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME sdl_gpu.shader_content
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/shader_content_check.py"
+            --assembler "${GYO_REPOSITORY_ROOT}/build/assemble_runtime.py" --assets "${CMAKE_CURRENT_SOURCE_DIR}/content"
+            --processors "${CMAKE_CURRENT_BINARY_DIR}/shader_content/processors.json"
+            --required-only "${CMAKE_CURRENT_BINARY_DIR}/shader_content/required-only.json"
+            --work "${CMAKE_CURRENT_BINARY_DIR}/shader_content/work")
+set_tests_properties(sdl_gpu.shader_content PROPERTIES LABELS "shader" TIMEOUT 600)

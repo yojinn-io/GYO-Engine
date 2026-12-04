@@ -47,6 +47,7 @@ primitives here.
 | Wait | The wake primitive behind `Time::Waiter` (`WakeSignal`: `Create`, `Signal`, `Block`, `Mechanism`) | v8-arch-gyo2-os-wait (landed; the user's owner decision of 2026-11-21 lifted the D78 freeze, and the batch was accepted by CI L1, the guards and mutants instead of the Wait timing L2) |
 | Datagram | A non-blocking IPv4 UDP socket (`DatagramSocket`: `Open`, `LocalAddress`, `Send`, `Receive`) and the address both sockets take (`SocketAddress`, its own header: `Loopback`, `Any`, `Parse`, `ToString`), failures in neutral codes | v8-arch-gyo2-net-module step 0; the address renamed after the socket, not the transport, when the stream came to share it: v8-arch-gyo2-rename-address (the user approved the net Module declaration on 2026-11-22, its Q5: the foreseen pressure of the net Module, which comes before the products, replaces D78's "no observed pressure"; which errors are transient stays with the caller, Invariant 7) |
 | Stream | A non-blocking IPv4 TCP client connection on the same address type, `SocketAddress` (`StreamSocket`: `Connect`, `State`, `Send`, `Receive`), failures in neutral codes; no listener (no product needs one) | v8-product-pvp-gateway segment 3 (the observed pressure of a Feature, D78: the user put the PvP Gateway in the PvP port on 2026-11-25, `v8-arch-gyo2-gateway-in-pvp-port`, and its Client and Match talk HTTP to the Gateway's services; declaration D8 in `games/object_fps_pvp/docs/gateway-declaration.zh-Hant.md`) |
+| FileWatch | Watching a directory tree for changed files: one interface over a native backend (inotify, FSEvents, `ReadDirectoryChangesW`) and a polling one (`FileWatch`: `Open`, `Drain`, `Backend`; `FileWatchOptions`, `FileChange`, `FileWatchDrain`); built only with `GYO_FILE_WATCH` on, otherwise `Open` is `Unsupported` | v8-arch-gyo2-render-b3 (render-pipeline declaration section 20; the user's owner decisions Q-B3-1 B and Q-B3-2 B of 2026-12-01, Replacement Criterion 9). A component of its own: Files does not grow (Replacement Criterion 4 is not reached) |
 
 Only the components whose batch has landed exist. A frozen or not-started component comes back only with observed
 pressure, a Feature that needs it, or the user's owner decision (Replacement Criterion 9).
@@ -323,6 +324,33 @@ pressure, a Feature that needs it, or the user's owner decision (Replacement Cri
 - **Policy stays with the caller.** Which socket errors are transient, what to do on a shutdown request and how to
   format a time stamp are the caller's decisions.
 
+- **FileWatch** (v8-arch-gyo2-render-b3, Design Invariant 12). `FileWatch::Open(root, options)` watches `root` and
+  every directory under it; a root that does not exist is `NotFound` and one that is not a directory `InvalidPath`,
+  whatever the backend. `FileWatchBackend::Auto` opens the native backend unless the root lies on a file system whose
+  native notifications do not arrive (Linux `statfs` `f_type`: NFS, SMB/CIFS, 9P, FUSE and virtiofs, AFS, Ceph, Coda,
+  NCP; macOS `statfs` without `MNT_LOCAL` or a FUSE type; Windows `GetDriveTypeW` `DRIVE_REMOTE` or a UNC root), and
+  polls when the native path itself fails (`Unsupported`, `IOFailed`, `TooLarge`); `Native` and `Polling` choose one.
+  `Backend()` says which. The backend's thread puts each change, relative to the root in '/' form, into the watch's
+  own queue; nothing is called back. `Drain()` never blocks: one entry per path since the last drain (the last kind:
+  `Changed` for created, written, renamed in; `Removed` for removed or renamed away), in path order;
+  `rescan` when changes were lost (inotify `IN_Q_OVERFLOW`, a `ReadDirectoryChangesW` buffer the OS could not fill,
+  FSEvents `MustScanSubDirs` or dropped events, or a change the backend could not record); `failure` once the watch
+  has stopped (the root went, a directory could no longer be watched, the OS ended it), on every later drain, with no
+  changes. A directory that went is a rescan (polling: a `Removed` per file it held). When `Changed` comes differs:
+  Linux reports a file once written and closed or renamed in; macOS, Windows and polling may report it while a writer
+  is still writing, so a caller that needs whole files relies on atomic replace (as the content assembler does) or
+  waits for quiet itself. Linux: one inotify watch per directory, a directory created or renamed in is watched and
+  walked once (a directory that cannot be watched is an error at `Open`, so `Auto` polls, and the end of the watch
+  later), files are reported on `IN_CLOSE_WRITE` and `IN_MOVED_TO`, a directory renamed away is a rescan and its
+  watches go. macOS: an FSEvents stream with file events on a serial dispatch
+  queue of the watch, on the root as `ResolvedPath` gives it (FSEvents reports resolved paths); the events flushed when
+  the stream starts are dropped, so (as the polling backend's first walk) what it reports changed after `Open`
+  returned; a directory gone is a rescan. Windows: `ReadDirectoryChangesW` on the whole subtree, overlapped, on the
+  watch's thread; a directory's own write time is not reported; what was removed cannot be asked, so every removal is
+  also a rescan. Polling: a walk with `std::filesystem` every `pollInterval` (at least 1 ms), comparing each regular
+  file's modification time and size with the last walk; a walk that could not see every entry is a rescan, a root
+  that went the end of the watch. The destructor stops the OS watch and joins the thread.
+
 ## Guard
 
 `tests/common/os/os_boundary_guard.py` (CTest `os.boundary_guard`, self-test `os.boundary_guard_selftest`) checks
@@ -447,7 +475,8 @@ Known blind spots, left to review:
    exclusion inside a runtime root (`v8-arch-gyo2-sdl-p`).
 3. **engine/core/os is the lowest layer for OS differences** (R5 and the link check). `GYO::OS` links only `GYO::Base`
    and OS system libraries (`shell32` and, for `DatagramSocket` and `StreamSocket`, `ws2_32` on Windows (v8-arch-gyo2-net-module step 0, v8-product-pvp-gateway segment 3); `Threads::Threads` elsewhere, since the thread naming moved in,
-   os-threads-backend, D69, and for the wait fallback, v8-arch-gyo2-os-wait). engine/core/os
+   os-threads-backend, D69, and for the wait fallback, v8-arch-gyo2-os-wait; on Apple with `GYO_FILE_WATCH` on, the
+   `CoreServices` framework for FileWatch's FSEvents, v8-arch-gyo2-render-b3, and not with it off). engine/core/os
    includes only engine/core/base, the standard library and OS headers. Its API has no type of a module above it: no
    `Uri`, `IFileSystem` or `IStream`.
 4. **Public headers do not leak the OS.** engine/core/os/include includes only the standard library and engine/core/base. A
@@ -461,17 +490,23 @@ Known blind spots, left to review:
    in the fixed form of the Contracts section. A request that only reports whether the platform applied it returns
    `bool` instead (the thread name and priority, `Utf8ConsoleOutput::Applied()`): not being applied is a result,
    not a failure (Invariant 10; D70). No exception crosses the public boundary or an OS callback (signal
-   handler, console control handler), with one exception: `WakeSignal::Block` lets the standard library's
+   handler, console control handler, FileWatch's FSEvents callback), with one exception: `WakeSignal::Block` lets the standard library's
    `std::system_error` from the fallback's mutex and condition variable pass through, as engine/core/time's `Waiter`
-   did before the move (as D72 approved for the earlier move). The OS callbacks only write a lock-free atomic (and, on a console close,
-   wait) and are `noexcept`, so engine/core/os needs none of error-handling.md's "Exception at the platform boundary"
+   did before the move (as D72 approved for the earlier move). The signal and console control callbacks only write a lock-free atomic (and, on a console close,
+   wait) and are `noexcept`; FileWatch's FSEvents callback runs on the watch's own dispatch queue, not in a signal's
+   context, and may take the watch's queue lock and allocate, all inside one `try`, `noexcept`, setting only the
+   queue's atomic rescan flag when anything fails (its inotify and `ReadDirectoryChangesW` loops are the watch's own
+   threads, wrapped the same way; v8-arch-gyo2-render-b3), so engine/core/os needs none of error-handling.md's "Exception at the platform boundary"
    rules (no `catch (...)`, no destructor checking global state); that section's scope stays the SDL adapter
    (D49; not in gyo2 yet).
 7. **No product knowledge, no policy.** No product or tool name, file name, schema or log field appears in
    engine/core/os. Which socket errors are transient, what follows a shutdown request and how a time stamp is formatted
    are decided by the caller.
 8. **State authority** (AGENTS.md §3). engine/core/os owns only its own OS resources and the shutdown-request flag.
-   Queries (executable path, CPU time, file status) read the OS every time; nothing is cached to decide on. The
+   Queries (executable path, CPU time, file status) read the OS every time; nothing is cached to decide on. A
+   FileWatch is a watch object that holds state of its own, as `WakeSignal` holds its pending signal: its thread, its
+   queue and, polling, the last walk it compares with are the watch's, gone with it, never a query's answer kept for
+   a caller (v8-arch-gyo2-render-b3). The
    Waiter's latch belongs to Time; engine/core/os never reads it. A pending signal is the wake primitive's own state on
    every platform and ends at most one block (kqueue's user event with `EV_CLEAR`, the Windows auto-reset event, the
    fallback's flag set and cleared under its mutex). Guards: `WakeSignal`'s API takes no latch; the WakeSignalTests
@@ -503,6 +538,23 @@ Known blind spots, left to review:
     bcl-source-roots-drop-examples and bcl-source-roots-drop-build-acceptance, and the three of the directory under no
     root, bcl-check-misses-unlisted, bcl-check-unlisted-third-party and bcl-check-unlisted-build-tree
     (`v8-arch-gyo2-build-cleanup`).
+
+12. **FileWatch: one interface, native first, polling behind it, nothing called back** (v8-arch-gyo2-render-b3,
+    render-pipeline declaration section 20; the user's conditions to Q-B3-1 B). One public type watches a directory
+    tree; the native backend (inotify, FSEvents, `ReadDirectoryChangesW`) is used unless the root's file system does
+    not deliver native notifications or the native path cannot be opened, and then polling (`Auto`); `Backend()`
+    reports which (Invariant 10). A backend's thread only puts changes into the watch's queue; the caller takes it with
+    a `Drain` that never blocks, when it chooses (world_asset: only at the apply point). One entry per path between two
+    drains; lost changes are a `rescan`; a stopped watch is a `failure` on every later drain. With `GYO_FILE_WATCH` off
+    no backend is built and `Open` is `Unsupported`; the header stays, so no caller needs an `#if`. Guards:
+    `os.file_watch` (both backends report a write, an atomic replace, a removal, a file in a directory made after
+    `Open` and in one there before it, a directory renamed in; polling sees a change of time alone and of size alone;
+    the queue's merging, rescan and failure; the file-system table; a missing root and a file refused; a removed root
+    ends the watch; a directory moved out is a rescan or its files `Removed`, and nothing comes later under its old
+    path; a closed watch's thread ends (Linux); with the option off, `Unsupported`). An overflow is not made in any
+    test: Linux needs more than the default 16384 queued events or root, and a Windows burst did not overflow in L1
+    (render-pipeline declaration 20.13); the queue's rescan flag is tested directly; L1's macOS and Windows OFF builds; Apple's link check. Mutants
+    `tests/common/os/file_watch_mutations.json`.
 
 ### Replacement Criteria
 

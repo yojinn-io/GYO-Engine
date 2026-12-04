@@ -1,6 +1,7 @@
 #include "object_fps_pvp/world/MatchSaves.hpp"
 
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/http/Http.hpp"
@@ -86,14 +87,7 @@ O::WorldDescription WithMatchSaves(O::WorldDescription world, MatchSavesOptions 
     world.build = [inner = std::move(world.build), options](O::WorldSetup& setup) {
         inner(setup);
         setup.Registrar().Resource<MatchSaves>({.name = "MatchSaves"});
-        K::SystemOptions sync;
-        sync.name = "SyncSaves";
-        K::Mount mount;
-        mount.schedule = std::string(O::DefaultSchedules::frame);
-        mount.stage = std::string(O::DefaultSchedules::last);
-        mount.conditions.push_back(N::OnServer());
-        sync.mounts.push_back(std::move(mount));
-        setup.Registrar().AddSystem<&SyncSaves>(std::move(sync));
+        setup.Registrar().AddSystem<&SyncSaves>(FrameSystem("SyncSaves", std::string(O::DefaultSchedules::last), N::OnServer()));
         setup.Prepare([options](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
             w.SetResource(MatchSaves{std::make_shared<MatchSaves::State>(options)});
             return {};

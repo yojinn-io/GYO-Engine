@@ -1,0 +1,7 @@
+{
+  "version": 2,
+  "id": "pvp_corners_v1",
+  "name": "pvp_corners_v1",
+  "legs": [ { "arena": "pvp_corners_v1" } ],
+  "after_last": "leave"
+}

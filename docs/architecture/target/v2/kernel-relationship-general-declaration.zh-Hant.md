@@ -271,6 +271,7 @@ Q1 選 (A)（使用者 2026-11-29：照 Bevy，新的取代舊的）。5b 依 (p
 - **現在 net 複製不了任何關係的來源側**：`Replication.hpp:746` 用 `ExclusiveWorld::Modify<T>` 寫收到的值，來源側在那裡編譯期拒（`Params.hpp:1020-1021`）。所以 net 要支援關係，至少要：來源側改走插入（再插入＝換目標或改資料），以及目標還沒到時等（lightyear `PendingChildOf`，`crates/replication/replication/src/hierarchy.rs:44-56`、`:358-376`）。
 - **I1 就需要它**：U3 (a) 讓核心 PvP 的射釘槍在 I1 變成 `ItemIn{玩家, 主武器欄}` 的武器實體；Client 要預測開槍（回滾 `Magazine`、`ActiveItem`），得知道哪一把在哪一欄；U4 (a) 定了 Client 照收到的寫、不自己生成。所以 Client 在 I1 就要收到 `ItemIn`。
 - Kernel 這一側：目標不在＝不成立＋紀錄（第 6.6 節），本批不改。
+- 〔2026-11-30 補記〕net 這一側由 `v8-arch-gyo2-net-relationship` 做（[事前宣告](net-relationship-declaration.zh-Hant.md)、網路頁第 15 節）。
 
 ### 6.10 範圍的限界（本批不做）
 

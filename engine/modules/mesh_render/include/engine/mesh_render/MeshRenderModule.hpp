@@ -24,12 +24,15 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
+#include "engine/render/Pipeline3d.hpp"
 
 namespace GYO::Engine::MeshRender {
 
@@ -50,9 +53,27 @@ public:
     // The new meshes the last extract did not make for MeshRenderOptions::meshBytesPerFrame (they are not drawn yet).
     [[nodiscard]] std::uint64_t MeshesWaiting() const noexcept { return waiting_.load(std::memory_order_relaxed); }
     void SetMeshesWaiting(const std::uint64_t waiting) noexcept { waiting_.store(waiting, std::memory_order_relaxed); }
+    // What the last extract's materials got wrong in their data (render's MaterialReport, render-pipeline declaration
+    // 18.3 points 6 and 7): named parameters not used (the meshes drawn) and materials not drawn, with the last of each.
+    [[nodiscard]] Render::MaterialReport Materials() const {
+        const std::lock_guard lock(mutex_);
+        return materials_;
+    }
+    void SetMaterials(Render::MaterialReport report) {
+        const std::lock_guard lock(mutex_);
+        materials_ = std::move(report);
+    }
+    // The lights the last frame's 3D cameras left out, past a view's limits (ShaderAbi.hpp's kMaxDirectionalLights,
+    // kMaxPointLights; render-pipeline declaration 19.3 point 3), summed over the cameras: a light left out is not
+    // drawn, the picture is darker than the scene says.
+    [[nodiscard]] std::uint64_t LightsDropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
+    void SetLightsDropped(const std::uint64_t dropped) noexcept { dropped_.store(dropped, std::memory_order_relaxed); }
 
 private:
     std::atomic<std::uint64_t> waiting_{0};
+    std::atomic<std::uint64_t> dropped_{0};
+    mutable std::mutex mutex_;
+    Render::MaterialReport materials_;
 };
 
 class MeshRenderModule final : public Orchestration::Module {
