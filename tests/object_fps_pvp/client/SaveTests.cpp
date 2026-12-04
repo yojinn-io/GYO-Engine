@@ -5,6 +5,8 @@
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
 
+#include "../world/CarriedTestSupport.hpp"
+
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -97,8 +99,8 @@ TEST_CASE("client: save: no file is the empty save; another version, broken JSON
         CHECK_MESSAGE(read.error().detail.find(why) != std::string::npos, "[sv-bad-save] " << read.error().detail);
         CHECK_MESSAGE(PC::SaveText(read.error()).find(why) != std::string::npos, "[sv-bad-save-text] " << PC::SaveText(read.error()));
     };
-    refused(std::string(R"({"version": 3, "carried": [], "stash": [], )") + kRecord + "}", "version is 3");
-    refused(std::string(R"({"version": 0, "carried": [], "stash": [], )") + kRecord + "}", "version is 0");
+    refused(std::string(R"({"version": 3, "carried": [], "stash": [], )") + kRecord + "}", "version is 3 (save-version-too-new; taken: 1 to 2)");
+    refused(std::string(R"({"version": 0, "carried": [], "stash": [], )") + kRecord + "}", "version is 0 (save-version-too-old; taken: 1 to 2)");
     refused(R"({"version": 1, "carried": [)", "not JSON");
     refused(std::string(R"({"version": 1, "carried": [{"item": "nailer_v2"}], "stash": [], )") + kRecord + "}", "slot");
     refused(std::string(R"({"version": 1, "carried": [{"slot": "primary"}], "stash": [], )") + kRecord + "}", "item");
@@ -317,9 +319,7 @@ TEST_CASE("client: save: a settlement after the receipt finds a carried list (tw
 
 namespace {
 
-PW::CarriedItem Entry(std::string item, std::string slot, const std::uint32_t rounds, const std::uint32_t count, std::vector<PW::CarriedItem> contents = {}) {
-    return PW::CarriedItem{std::move(item), std::move(slot), rounds, count, std::move(contents)};
-}
+using object_fps_pvp::test::Entry;
 
 // A chain of containers depth levels deep (the top 1) as save text.
 std::string ChainText(const std::uint32_t depth) {
@@ -389,7 +389,7 @@ TEST_CASE("client: save: a version 1 save reads as version 2 without contents; o
     directory.Write(std::string(R"({"version": 2, "carried": [)") + ChainText(8) + R"(], "stash": [], )" + kRecord + "}");
     const auto deepest = PC::ReadSave(directory.Save());
     REQUIRE_MESSAGE(deepest.has_value(), "[pvp-i4d-save-depth] 8 deep reads: " << (deepest ? std::string() : deepest.error().detail));
-    CHECK(PW::CarriedDepth(deepest->carried) == 8U);
+    CHECK(object_fps_pvp::test::Depth(deepest->carried) == 8U);
 }
 
 TEST_CASE("client: save: a refused item goes to the stash whole by its pre-order number; a refused content leaves its container in carried") {

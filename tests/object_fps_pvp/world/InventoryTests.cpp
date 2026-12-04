@@ -4,6 +4,7 @@
 // the final values (the character's health, the death rules), and what each Client is sent of the items.
 #include <doctest/doctest.h>
 
+#include "CarriedTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
@@ -242,7 +243,8 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
     const std::string nailer = ContentFolder::ReadText(folder.root / "items" / "nailer_v2" / "item.json");
     const std::string ammo = ContentFolder::ReadText(folder.root / "items" / "nail_ammo" / "item.json");
     std::string error;
-    REQUIRE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), error);
+    // The shipped ammunition goes in the backpack too: a kind only a container has.
+    REQUIRE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-content-item-container-kind] shipped: " << error);
     const auto refused = [&](const std::string& path, const std::string& text, const std::string& named, const std::string& tag) {
         CAPTURE(text);
         const std::string before = ContentFolder::ReadText(folder.root / path);
@@ -958,9 +960,7 @@ std::shared_ptr<PW::GameContent> WithPouch() {
     return content;
 }
 
-PW::CarriedItem Entry(std::string item, std::string slot, const std::uint32_t rounds, const std::uint32_t count, List contents = {}) {
-    return PW::CarriedItem{std::move(item), std::move(slot), rounds, count, std::move(contents)};
-}
+using object_fps_pvp::test::Entry;
 
 } // namespace
 
@@ -1020,12 +1020,14 @@ TEST_CASE("world: the entry's plan refuses inside a container as at the top, num
         CAPTURE(entry.item);
         CAPTURE(entry.slot);
         CAPTURE(reason);
-        // The Nailer (0), the backpack (1) with the good stack (2) and the bad entry (3, what it holds after it), a stack
-        // in a pocket last.
-        const List list = {Entry("nailer_v2", "primary", 12, 0), Entry("pack_basic", "backpack", 0, 0, {good, entry}), Entry("nail_ammo", "pocket_1", 0, 60)};
+        // The Nailer (0), the backpack (1) with the good stack (2) and the bad entry (3, what it holds after it), an
+        // unknown item after the backpack (numbered past all the backpack holds), a stack in a pocket last.
+        const List list = {Entry("nailer_v2", "primary", 12, 0), Entry("pack_basic", "backpack", 0, 0, {good, entry}), Entry("ghost", "pocket_2", 0, 0),
+                           Entry("nail_ammo", "pocket_1", 0, 60)};
         const PW::CarriedPlan plan = PW::PlanCarried(rules, 7, list);
-        REQUIRE_MESSAGE(plan.refused.size() == 1, "[pvp-i4d-plan-refused] one entry refused");
+        REQUIRE_MESSAGE(plan.refused.size() == 2, "[pvp-i4d-plan-refused] the bad entry and the ghost refused");
         CHECK_MESSAGE(plan.refused.front() == (PW::CarriedRefusal{7, entry.item, entry.slot, reason, 3}), "[pvp-i4d-plan-refused] " << plan.refused.front().reason);
+        CHECK_MESSAGE(plan.refused.back().index == 4U + PW::CarriedCount(entry.contents), "[pvp-i4d-refused-index] the ghost after the backpack");
         CHECK_MESSAGE(plan.items.size() == 4U, "[pvp-i4d-plan-refused] the others are made");
         CHECK(plan.items.back().parent == std::nullopt);
         CHECK(plan.items.back().slot == 3U);

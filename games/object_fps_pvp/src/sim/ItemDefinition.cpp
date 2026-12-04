@@ -2,7 +2,7 @@
 
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
-#include "EquipmentSlotsJson.hpp"
+#include "sim/EquipmentSlotsJson.hpp"
 
 #include "data/JsonFields.hpp"
 
@@ -11,26 +11,12 @@
 
 namespace object_fps_pvp::sim {
 
-std::vector<EquipmentSlot> ReadEquipmentSlots(const GYO::Engine::Json::Value& list, const std::string_view what) {
-    const std::string prefix(what);
-    const auto array = list.AsArray();
-    if (!array) throw std::runtime_error(prefix + " is not an array");
-    std::vector<EquipmentSlot> slots;
-    for (const auto item : array.value()) {
-        const auto slot = data::AsObject(item, prefix + ": an equipment slot");
-        data::OnlyMembers(slot, {"name", "kind"}, prefix + ": an equipment slot");
-        EquipmentSlot read{data::String(data::Member(slot, "name"), "an equipment slot's name"),
-                           data::String(data::Member(slot, "kind"), "an equipment slot's kind")};
-        for (const std::string* text : {&read.name, &read.kind}) {
-            if (text->empty() || text->size() > kMaxSlotBytes) throw std::runtime_error(prefix + ": an equipment slot's name or kind is not 1 to 32 bytes");
-        }
-        for (const EquipmentSlot& other : slots) {
-            if (other.name == read.name) throw std::runtime_error(prefix + ": two equipment slots are named '" + read.name + "'");
-        }
-        slots.push_back(std::move(read));
-    }
-    return slots;
-}
+namespace {
+
+// The item.json version that brought container (an earlier item holds nothing).
+constexpr std::int64_t kContainersSince = 3;
+
+} // namespace
 
 std::optional<std::vector<std::string>> ParseItemList(const std::string_view text, std::string& error) {
     error.clear();
@@ -87,7 +73,7 @@ std::optional<ItemDefinition> ParseItem(const std::string_view text, std::string
         if (item.ammoCaliber && !item.stack) throw std::runtime_error("ammo without stack: ammunition stacks");
         if (item.weaponPath && item.stack) throw std::runtime_error("weapon with stack: a weapon does not stack");
         if (data::HasMember(json, "container")) {
-            if (version < 3) throw std::runtime_error("container in version 2: containers came with version 3");
+            if (version < kContainersSince) throw std::runtime_error("container in version 2: containers came with version 3");
             item.container = ReadEquipmentSlots(data::Member(json, "container"), "container");
             if (item.container.empty()) throw std::runtime_error("container names no slot");
             if (item.stack) throw std::runtime_error("container with stack: a stack holds nothing");

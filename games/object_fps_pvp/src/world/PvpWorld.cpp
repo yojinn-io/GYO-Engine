@@ -45,7 +45,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -1686,39 +1688,37 @@ bool LoadItems(GYO::Engine::IO::FS::NativeFileSystem& fs, const std::string& roo
         error = items + "items.json: " + error;
         return false;
     }
+    const auto fail = [&](const std::string& path, const std::string& why) {
+        error = items + path + ": " + why;
+        return false;
+    };
     for (const std::string& path : *itemPaths) {
-        const auto fail = [&](const std::string& why) {
-            error = items + path + ": " + why;
-            return false;
-        };
         auto text = ReadContentText(fs, items + path, error);
         if (!text) return false;
         auto item = sim::ParseItem(*text, error);
-        if (!item) return fail(error);
+        if (!item) return fail(path, error);
         for (const sim::ItemDefinition& other : content.items) {
-            if (other.id == item->id) return fail("another item has the id '" + item->id + "'");
+            if (other.id == item->id) return fail(path, "another item has the id '" + item->id + "'");
         }
         if (item->weaponPath) {
             const auto found = std::find_if(content.weapons.begin(), content.weapons.end(),
                                             [&](const sim::WeaponDefinition& weapon) { return weapon.path == *item->weaponPath; });
-            if (found == content.weapons.end()) return fail("its weapon '" + *item->weaponPath + "' is not in weapons/weapons.json");
+            if (found == content.weapons.end()) return fail(path, "its weapon '" + *item->weaponPath + "' is not in weapons/weapons.json");
             item->weapon = static_cast<std::uint32_t>(found - content.weapons.begin());
         }
         content.items.push_back(std::move(*item));
     }
     // Each kind an item names has a slot to go in: the character's, or one inside any item (inventory-i4-data
     // declaration 4.1). After the whole table: a container may come after the items that go in it.
-    const auto hasKind = [](const std::vector<sim::EquipmentSlot>& slots, const std::string& kind) {
-        return std::any_of(slots.begin(), slots.end(), [&](const sim::EquipmentSlot& slot) { return slot.kind == kind; });
-    };
+    std::set<std::string> kinds;
+    for (const sim::EquipmentSlot& slot : character.equipmentSlots) kinds.insert(slot.kind);
+    for (const sim::ItemDefinition& item : content.items) {
+        for (const sim::EquipmentSlot& slot : item.container) kinds.insert(slot.kind);
+    }
     for (std::size_t index = 0; index < content.items.size(); ++index) {
         for (const std::string& kind : content.items[index].slots) {
-            if (hasKind(character.equipmentSlots, kind) ||
-                std::any_of(content.items.begin(), content.items.end(), [&](const sim::ItemDefinition& other) { return hasKind(other.container, kind); })) {
-                continue;
-            }
-            error = items + (*itemPaths)[index] + ": the character has no equipment slot of the kind '" + kind + "', nor does any item's container";
-            return false;
+            if (kinds.contains(kind)) continue;
+            return fail((*itemPaths)[index], "the character has no equipment slot of the kind '" + kind + "', nor does any item's container");
         }
     }
     return true;

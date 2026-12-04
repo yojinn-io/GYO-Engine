@@ -18,6 +18,7 @@ namespace N = GYO::Engine::Net;
 namespace {
 
 using Count = std::uint16_t;
+static_assert(kMaxCarriedItems <= std::numeric_limits<Count>::max(), "a tree's items are counted in a level's Count");
 
 // Text: its length (u16), then its bytes; a reader refuses one longer than maxBytes.
 void WriteText(N::NetWriter& w, const std::string_view text) {

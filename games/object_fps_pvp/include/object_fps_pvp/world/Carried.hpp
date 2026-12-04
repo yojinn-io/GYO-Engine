@@ -2,11 +2,14 @@
 
 // What a player enters a match carrying (inventory-i1 declaration 3.4; integration declaration S7): a list of items,
 // each its definition's id, the equipment slot it goes in (by name), its state (a weapon's magazine, a stack's count)
-// and, for a container, the items inside it (a tree: inventory-i4-data declaration 4.4). The Match's way in (single player the same): when a player is made, its list (CarriedAtEntry, by user) is
-// made into item entities in its slots (SeatPlayers, SpawnLocalPlayer). Who fills the list is not the World's: the save
+// and, for a container, the items inside it (a tree: inventory-i4-data declaration 4.4). The Match's way in (single
+// player the same): when a player is made, its list (CarriedAtEntry, by user) is made into item entities in its slots
+// (SeatPlayers, SpawnLocalPlayer). Who fills the list is not the World's: the save
 // batch does (from the wire or the disk); until then every player enters with nothing.
 
 #include "object_fps_pvp/world/Components.hpp"
+
+#include "engine/base/Assert.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -36,8 +39,6 @@ inline constexpr std::size_t kMaxCarriedItems = 65535;
 
 // The items of a tree, each counted with what is inside it.
 [[nodiscard]] std::size_t CarriedCount(std::span<const CarriedItem> list);
-// The deepest the tree goes (0: empty).
-[[nodiscard]] std::uint32_t CarriedDepth(std::span<const CarriedItem> list);
 
 // An entry of a list that was not made: whose, which (its item and slot, and its place in the tree: index is its
 // number in pre-order, each item before what is inside it, from 0), and why. The rest of the list is made; what is
@@ -123,6 +124,7 @@ GYO::Engine::Base::Result<void, K::KernelError> MakeCarried(const CarriedPlan& p
     std::vector<K::EntityId> made;
     made.reserve(plan.items.size());
     for (const PlannedItem& item : plan.items) {
+        GYO_ASSERT(!item.parent || *item.parent < made.size());  // a plan puts a container before what is inside it
         auto id = spawn(item.item, ItemIn{item.parent ? made[*item.parent] : holder, item.slot});
         if (!id) return GYO::Engine::Base::Err(std::move(id).error());
         made.push_back(*id);
@@ -155,6 +157,7 @@ template <class Held, class Items, class States>
             const ItemIn* in = items.template Get<ItemIn>(id);
             if (item == nullptr || in == nullptr) continue;
             const sim::ItemDefinition& definition = rules.items[item->definition];
+            GYO_ASSERT(in->slot >= 1 && in->slot <= slots.size());  // an ItemIn names a slot of its holder's list
             CarriedItem entry{definition.id, slots[in->slot - 1].name, 0, 0, {}};
             if (const Magazine* magazine = states.template Get<Magazine>(id)) entry.rounds = magazine->rounds;
             if (const Stack* stack = states.template Get<Stack>(id)) entry.count = stack->count;

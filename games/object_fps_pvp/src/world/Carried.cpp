@@ -14,12 +14,6 @@ std::size_t CarriedCount(const std::span<const CarriedItem> list) {
     return count;
 }
 
-std::uint32_t CarriedDepth(const std::span<const CarriedItem> list) {
-    std::uint32_t deepest = 0;
-    for (const CarriedItem& entry : list) deepest = std::max(deepest, 1 + CarriedDepth(entry.contents));
-    return deepest;
-}
-
 std::uint32_t FirstWeaponSlot(const GameRules& rules, const std::span<const std::pair<std::uint32_t, Item>> held) {
     std::uint32_t first = 0;
     for (const auto& [slot, item] : held) {
@@ -76,6 +70,7 @@ namespace {
 // each in pre-order from next (advanced past the whole level, what refused entries hold too).
 void PlanLevel(const GameRules& rules, const std::uint64_t userId, const std::span<const CarriedItem> list, const std::optional<std::uint32_t> parent,
                const std::span<const sim::EquipmentSlot> slots, const std::string_view holder, CarriedPlan& plan, std::uint32_t& next) {
+    std::vector<bool> taken(slots.size(), false);  // the holder's slots its entries took so far
     for (const CarriedItem& entry : list) {
         const std::uint32_t at = next;
         next += 1;
@@ -99,7 +94,7 @@ void PlanLevel(const GameRules& rules, const std::uint64_t userId, const std::sp
             continue;
         }
         const auto index = static_cast<std::uint32_t>(slot - slots.begin()) + 1;
-        if (std::any_of(plan.items.begin(), plan.items.end(), [&](const PlannedItem& item) { return item.parent == parent && item.slot == index; })) {
+        if (taken[index - 1]) {
             refuse("an earlier entry took the slot");
             continue;
         }
@@ -120,6 +115,7 @@ void PlanLevel(const GameRules& rules, const std::uint64_t userId, const std::sp
         item.weapon = instance->weapon;
         item.magazine = instance->magazine;
         item.stack = instance->stack;
+        taken[index - 1] = true;
         const auto self = static_cast<std::uint32_t>(plan.items.size());
         plan.items.push_back(std::move(item));
         PlanLevel(rules, userId, entry.contents, self, definition->container, "container", plan, next);
