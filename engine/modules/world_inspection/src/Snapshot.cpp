@@ -114,6 +114,13 @@ std::string_view ToText(const K::OrderRelation relation) {
     GYO_UNREACHABLE();
 }
 
+// The fields every order record ends with: the relation, the target's name, and whether the target is a set label.
+void AddOrder(Logging::RecordBuilder& r, const K::OrderRelation relation, const std::string& target, const bool targetSet) {
+    r.Add("relation", ToText(relation));
+    r.Add("name", target);
+    r.Add("target_set", targetSet);
+}
+
 std::string_view ToText(const K::AccessKind kind) {
     switch (kind) {
     case K::AccessKind::Component: return "component";
@@ -349,19 +356,17 @@ void WriteSchedules(SnapshotWriter& out, const K::FrozenRegistry& types) {
             r.Add("name", options.name);
             r.Add("owner", info.owner);
         });
-        const auto order = [&](const std::string_view relation, const std::vector<K::OrderTarget>& targets) {
+        const auto order = [&](const K::OrderRelation relation, const std::vector<K::OrderTarget>& targets) {
             for (const K::OrderTarget& target : targets) {
                 out.Record("set_order", [&](Logging::RecordBuilder& r) {
                     r.Add("schedule", options.schedule);
                     r.Add("set", options.name);
-                    r.Add("relation", relation);
-                    r.Add("name", target.Name());
-                    r.Add("target_set", target.IsSet());
+                    AddOrder(r, relation, target.Name(), target.IsSet());
                 });
             }
         };
-        order("before", options.before);
-        order("after", options.after);
+        order(K::OrderRelation::Before, options.before);
+        order(K::OrderRelation::After, options.after);
         for (const std::string& identity : info.conditions) {
             out.Record("set_condition", [&](Logging::RecordBuilder& r) {
                 r.Add("schedule", options.schedule);
@@ -381,19 +386,17 @@ void WriteMounts(SnapshotWriter& out, const K::SystemInfo& info) {
             r.Add("schedule", mount.schedule);
             r.Add("stage", mount.stage);
         });
-        const auto order = [&](const std::string_view relation, const std::vector<K::OrderTarget>& targets) {
+        const auto order = [&](const K::OrderRelation relation, const std::vector<K::OrderTarget>& targets) {
             for (const K::OrderTarget& target : targets) {
                 out.Record("mount_order", [&](Logging::RecordBuilder& r) {
                     r.Add("system", info.registrationSeq);
                     r.Add("mount", index);
-                    r.Add("relation", relation);
-                    r.Add("name", target.Name());
-                    r.Add("target_set", target.IsSet());
+                    AddOrder(r, relation, target.Name(), target.IsSet());
                 });
             }
         };
-        order("before", mount.before);
-        order("after", mount.after);
+        order(K::OrderRelation::Before, mount.before);
+        order(K::OrderRelation::After, mount.after);
         for (const K::SetTarget& set : mount.sets) {
             out.Record("mount_set", [&](Logging::RecordBuilder& r) {
                 r.Add("system", info.registrationSeq);
@@ -515,9 +518,7 @@ void WritePlans(SnapshotWriter& out, const K::FrozenRegistry& types, const Names
             } else {
                 r.Add("system", names.System(order.subject));
             }
-            r.Add("relation", ToText(order.relation));
-            r.Add("name", order.target);
-            r.Add("target_set", order.targetIsSet);
+            AddOrder(r, order.relation, order.target, order.targetIsSet);
         });
     }
 }

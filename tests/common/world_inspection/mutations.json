@@ -130,14 +130,14 @@
   },
   {
    "id": "wi-order-target-kind-dropped",
-   "what": "a set's order does not say its target is a set label",
+   "what": "an order record does not say its target is a set label",
    "guards": [
     "world-inspection WI-6",
     "v8-arch-gyo2-typed-order-targets"
    ],
    "file": "engine/modules/world_inspection/src/Snapshot.cpp",
-   "find": "                    r.Add(\"set\", options.name);\n                    r.Add(\"relation\", relation);\n                    r.Add(\"name\", target.Name());\n                    r.Add(\"target_set\", target.IsSet());\n",
-   "replace": "                    r.Add(\"set\", options.name);\n                    r.Add(\"relation\", relation);\n                    r.Add(\"name\", target.Name());\n                    r.Add(\"target_set\", false);\n",
+   "find": "    r.Add(\"target_set\", targetSet);\n",
+   "replace": "    r.Add(\"target_set\", false);\n",
    "target": "gyo_world_inspection_tests",
    "cases": "contract: WI-6: a set*its order and its conditions*",
    "expect": "\\[wi\\-target\\-set\\]"

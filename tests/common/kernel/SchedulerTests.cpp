@@ -590,13 +590,22 @@ TEST_CASE("J-24: an order whose target the schedule does not have makes no edge 
     CHECK(std::find(edges.begin(), edges.end(), OrderEdge{"ReadB", "WriteC", OrderSource::Declared}) == edges.end());
     // Each entry says whether its subject and its target are sets.
     const auto listed = built.registry->Frozen().UnresolvedOrders();
-    REQUIRE(listed.size() == 5);
-    CHECK_FALSE(listed[0].subjectIsSet);
-    CHECK_FALSE(listed[0].targetIsSet);
-    CHECK_MESSAGE(listed[2].targetIsSet, "[ks-c1-unresolved-kinds] joining a set: the target is a set");
-    CHECK_MESSAGE(listed[3].targetIsSet, "[ks-c1-unresolved-kinds] an order to a set label: the target is a set");
-    CHECK_MESSAGE(listed[4].subjectIsSet, "[ks-c1-unresolved-kinds] a set's order: the subject is a set");
-    CHECK_FALSE(listed[4].targetIsSet);
+    const auto entry = [](std::string subject, bool subjectIsSet, OrderRelation relation, std::string target,
+                          bool targetIsSet) {
+        return UnresolvedOrder{.schedule = "FixedUpdate",
+                               .subject = std::move(subject),
+                               .subjectIsSet = subjectIsSet,
+                               .relation = relation,
+                               .target = std::move(target),
+                               .targetIsSet = targetIsSet};
+    };
+    const std::vector<UnresolvedOrder> expected{entry("WriteA", false, OrderRelation::Before, "Gone", false),
+                                                entry("ReadA", false, OrderRelation::After, "AlsoGone", false),
+                                                entry("ReadB", false, OrderRelation::InSet, "Undeclared", true),
+                                                entry("WriteC", false, OrderRelation::After, "Undeclared", true),
+                                                entry("Declared", true, OrderRelation::Before, "SetGone", false)};
+    const bool same = std::vector<UnresolvedOrder>(listed.begin(), listed.end()) == expected;
+    CHECK_MESSAGE(same, "[ks-c1-unresolved-kinds] each entry, with whether its subject and its target are sets");
 }
 
 // E1 of the same batch: a declared set is a target even with no members; it resolves to no node.

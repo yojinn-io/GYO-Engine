@@ -85,25 +85,6 @@ struct SetLabel {};
 template <class L>
 concept SetLabelType = OrderLabel<L> && std::derived_from<L, SetLabel>;
 
-// One order target as a value: the name of the OrderLabel it was made from, and
-// only from one (`.after = {Camera::UpdateSet{}}`), and whether that label is a
-// set's.
-class OrderTarget {
-public:
-    template <OrderLabel L>
-    OrderTarget(L) : name_(L::kName), set_(SetLabelType<L>) {}
-
-    [[nodiscard]] const std::string& Name() const noexcept { return name_; }
-    // A set label's: it resolves to the set's members only.
-    [[nodiscard]] bool IsSet() const noexcept { return set_; }
-
-    friend bool operator==(const OrderTarget&, const OrderTarget&) = default;
-
-private:
-    std::string name_;
-    bool set_;
-};
-
 // A set to join (Mount::sets) as a value: the name of the set label it was made
 // from, and only from one.
 class SetTarget {
@@ -117,6 +98,27 @@ public:
 
 private:
     std::string name_;
+};
+
+// One order target as a value: the name of the OrderLabel it was made from, and
+// only from one (`.after = {Camera::UpdateSet{}}`) or from a SetTarget, and
+// whether that label is a set's.
+class OrderTarget {
+public:
+    template <OrderLabel L>
+    OrderTarget(L) : name_(L::kName), set_(SetLabelType<L>) {}
+    // A set to join is also a target to order against.
+    OrderTarget(const SetTarget& set) : name_(set.Name()), set_(true) {}
+
+    [[nodiscard]] const std::string& Name() const noexcept { return name_; }
+    // A set label's: it resolves to the set's members only.
+    [[nodiscard]] bool IsSet() const noexcept { return set_; }
+
+    friend bool operator==(const OrderTarget&, const OrderTarget&) = default;
+
+private:
+    std::string name_;
+    bool set_;
 };
 
 // A named group of a schedule's Systems (spec C.1 sets): order edges and run

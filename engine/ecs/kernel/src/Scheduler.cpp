@@ -251,9 +251,13 @@ private:
 
     // An order or set membership whose target this schedule does not have: no
     // edge, listed for diagnosis (FrozenRegistry::UnresolvedOrders).
-    void RecordUnresolved(const Subject& subject, OrderRelation relation, const std::string& target, bool targetIsSet) {
-        data_.unresolvedOrders.push_back(
-            UnresolvedOrder{s_.name, subject.name, relation, target, subject.isSet, targetIsSet});
+    void RecordUnresolved(const Subject& subject, OrderRelation relation, const OrderTarget& target) {
+        data_.unresolvedOrders.push_back(UnresolvedOrder{.schedule = s_.name,
+                                                         .subject = subject.name,
+                                                         .subjectIsSet = subject.isSet,
+                                                         .relation = relation,
+                                                         .target = target.Name(),
+                                                         .targetIsSet = target.IsSet()});
     }
 
     // Orders each of `nodes` (a System's node, or a set's members) before or after every node of each target; a target
@@ -264,7 +268,7 @@ private:
         for (const OrderTarget& target : targets) {
             const auto resolved = Resolve(target);
             if (!resolved) {
-                RecordUnresolved(subject, relation, target.Name(), target.IsSet());
+                RecordUnresolved(subject, relation, target);
                 continue;
             }
             for (std::size_t node : nodes) {
@@ -294,9 +298,9 @@ private:
         for (const auto& [seq, node] : mounted_) {
             const SystemRecord& system = data_.systems[seq];
             const Mount& mount = system.options.mounts[nodes_[node].mount];
-            const Subject subject{system.options.name, false, SourceText(system.source)};
+            const Subject subject{.name = system.options.name, .isSet = false, .source = SourceText(system.source)};
             for (const SetTarget& set : mount.sets) {
-                if (setMembers_.count(set.Name()) == 0) RecordUnresolved(subject, OrderRelation::InSet, set.Name(), true);
+                if (setMembers_.count(set.Name()) == 0) RecordUnresolved(subject, OrderRelation::InSet, set);
             }
             OrderAgainst({node}, subject, mount.before, OrderRelation::Before);
             OrderAgainst({node}, subject, mount.after, OrderRelation::After);
@@ -304,7 +308,7 @@ private:
         for (const SetRecord& set : data_.sets) {
             if (set.options.schedule != s_.name) continue;
             const std::vector<std::size_t>& members = setMembers_.at(set.options.name);
-            const Subject subject{set.options.name, true, {}};
+            const Subject subject{.name = set.options.name, .isSet = true, .source = {}};
             OrderAgainst(members, subject, set.options.before, OrderRelation::Before);
             OrderAgainst(members, subject, set.options.after, OrderRelation::After);
         }

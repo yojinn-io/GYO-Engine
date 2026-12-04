@@ -43,7 +43,6 @@
 #include "OrderName.hpp"
 
 using GYO::Test::OrderName;
-using GYO::Test::SetName;
 
 namespace {
 

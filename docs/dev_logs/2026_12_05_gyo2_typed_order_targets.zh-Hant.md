@@ -132,6 +132,22 @@ Owner：「任務卡」寫死必填的修正（主會話 2026-12-05 開）。分
   - `wi-order-target-kind-dropped` 第一次 survived：`cases` 的案名有逗號，又被 doctest 的 `-tc` 切開（和 `pvp-orders-unresolved` 同一個坑）；改成 `contract: WI-6: a set*its order and its conditions*` 後 killed。
   - 改過檔案的 catalog 逐條確認 `find` 在現在的檔案裡正好出現一次。
 
+## 純粹 Code Review 第二次（Fable 5.2／high，範圍 `c1f2d8849..d438d5528`）
+
+沒有 bug；報告 7 項。處置：
+
+| # | 指出 | 處置 |
+|---|---|---|
+| 1 中高 | 種類只在引用端有型別；宣告 set 時仍是字串（`SetOptions::name`、8 處 `std::string(X::kName)`）；`CheckSet` 與 System 同名 | **列後續**：就是主會話已記進批次表〈後續小事〉的「標籤當登記的唯一來源」。同名照主會話的 Q1 留著，並由 `VisibilityTests` 鎖住它的行為。 |
+| 2 中 | 種類用 bool 散在四層；`UnresolvedOrder` 位置式初始化兩個 bool 相鄰；`RecordUnresolved` 把 `OrderTarget` 拆成名字＋bool | **修了**：`UnresolvedOrder` 的欄位改成「主體、主體是不是 set、關係、目標、目標是不是 set」，Kernel 與測試都用 designated initializer 建；`Subject` 也是；`RecordUnresolved` 收 `OrderTarget`。突變 `c1-unresolved-subject-kind-lost` 的 `find` 跟著改。 |
+| 3 中 | 非 set 的標籤：System 與 sync point 同名時 System 先贏 | **列後續**：gyo2 `2a4189062` 的 `Scheduler.cpp:206-207` 就是這個順序（不是本批造成）；sync point 名字只和 stage、彼此比唯一（`Registry.cpp` 的 RE2），不和 System 比。 |
+| 4 中低 | `SetLabel`（struct）與 `OrderLabel`（concept）不對稱；`SetTarget` 像 setter | **不改**：`SetTarget` 和 `OrderTarget` 成對（「加入 set 的目標」）；改名要動約 40 處，只是口味。 |
+| 5 中低 | Snapshot 三處各寫 relation、name、target_set；relation 的字有兩個來源 | **修了**：`AddOrder` 一處寫三個欄位；`set_order`、`mount_order` 也走 `ToText(OrderRelation)`。輸出文字不變（golden 照過）。突變 `wi-order-target-kind-dropped` 的 `find` 改到 `AddOrder`。`unresolved_order` 的主體用鍵名分（System 用 seq 參照、set 用名字），兩種參照的型別不同，不併成一欄。`contract` 不升的理由在 WI-6。 |
+| 6 低 | `SetTarget` 不能當 `OrderTarget` 用 | **修了**：`OrderTarget` 可以從 `SetTarget` 建（種類是 set）；Kernel 記加入 set 的未解析時直接用它。 |
+| 7 低 | 11 個檔只加了 `using SetName` 沒用（含一個標頭）；fingerprint 的 `Strings` 不再只寫字串；J-24 用位置查種類、漏了 `[1]`；`VisibilityTests::Make` 在沒有 visibility 時丟掉 `extra` | **修了**：拿掉沒用的 `using`；fingerprint 改成 `Targets`／`Sets`；J-24 整筆比對五個 `UnresolvedOrder`；`extra` 不論有沒有 visibility 都登記。 |
+
+第二次審查對應後重跑：完整建置；`ctest -L 'cpu|shader' -LE network` 292／292；`find` 改到的與相鄰的突變 12／12 killed（kernel `c1-unresolved-not-listed`、`c1-set-membership-unlisted`、`c1-unresolved-subject-kind-lost`、`c1-missing-target-resolved`、`c1-set-label-resolves-system`、`c1-system-label-resolves-set`、`c1-empty-set-unknown`、`ks-s9-set-before-dropped`；world_inspection `wi-order-target-kind-dropped`、`wi-unresolved-order-dropped`、`wi-section-dropped`、`wi-system-referred-by-name`）。`KernelTestSupport.hpp`、`OrchestrationTestSupport.hpp` 的 `using SetName` 不是沒用（include 它們的測試靠它，和 `OrderName` 同一個作法），留著；其他 11 個拿掉。
+
 ## 合併時
 
 - 和 PR B（#436）重疊：`ui_mutations.json`、`ui.zh-Hant.md`、`BootLogoModule.cpp`、`WorldUiModule.cpp`、`client_main.cpp`、`WorldUiTests.cpp`。
@@ -143,4 +159,5 @@ Owner：「任務卡」寫死必填的修正（主會話 2026-12-05 開）。分
 - 7 條突變在 gyo2 `2a4189062` 就已經 `find` 不到（不是本批造成），留給負責的卡：render 的 `gp-world-no-forget`、`p2-new-life-kept`、`p3-mesh-old-life-kept`、`g3-cull-front-cw`、`mh-status-not-told`，shader_asset 的 `sa-tool-variants-not-compared`、`sa-tool-samplers-not-checked`。
 - 帶值的標籤（Q2）：執行期組名的 System（`Timeline:<name>` 等）可以被排序。
 - 標籤當登記的唯一來源（審查 5；主會話已記進批次表〈後續小事〉）。
+- System 與 sync point 同名時 System 先贏（第二次審查 3，既有）：要不要把 sync point 的名字也和 System 比唯一，或讓標籤分三種。
 - set 的 run condition 在 `Executor.cpp`、`World.cpp`、`Registry.cpp` 三處各自用名字線性掃 `data.sets`（審查 6，既有結構）：Plan 階段解析成 set 的 id 共用。

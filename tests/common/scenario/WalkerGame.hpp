@@ -26,7 +26,6 @@
 namespace Walker {
 
 using GYO::Test::OrderName;
-using GYO::Test::SetName;
 
 namespace K = GYO::Kernel;
 namespace O = GYO::Engine::Orchestration;

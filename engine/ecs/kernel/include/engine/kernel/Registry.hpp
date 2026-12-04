@@ -706,12 +706,12 @@ struct UnresolvedOrder {
     std::string schedule;
     // The System or set that declared the order.
     std::string subject;
+    // The subject is a set (SetOptions), not a System.
+    bool subjectIsSet;
     OrderRelation relation;
     std::string target;
-    // The subject is a set (SetOptions), not a System.
-    bool subjectIsSet = false;
     // The target is a set label's (always for InSet).
-    bool targetIsSet = false;
+    bool targetIsSet;
 
     friend bool operator==(const UnresolvedOrder&, const UnresolvedOrder&) = default;
 };

@@ -79,8 +79,8 @@ std::unique_ptr<O::Product> Make(const bool withVisibility = true, std::function
     w.units = {"entity_ids", "transform", "camera", "world_render"};
     if (withVisibility) w.units.push_back("visibility");
     w.build = [withVisibility, extra = std::move(extra)](O::WorldSetup& setup) {
-        if (!withVisibility) return;
         if (extra) extra(setup.Registrar());
+        if (!withVisibility) return;
         K::SystemOptions o;
         o.name = "TestCountChanged";
         K::Mount m;
