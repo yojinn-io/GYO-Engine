@@ -1,6 +1,6 @@
 # 渲染管線 D 段「後處理」的小宣告（`v8-arch-gyo2-render-d`）
 
-更新：2026-12-05（D2 審查後使用者定 Q-D2R-1 A、Q-D2R-2 B，HANDOFF `v8-arch-gyo2-render-d2-review-q`：第 2.3 節第 2 點與偏離表的 premultiplied、第 3.10 節 **D3 修訂 1（待使用者核准）**、第 5 節）；2026-12-03。Owner：D 段任務卡（GYO2 主會話開）。**狀態：宣告階段。第 4 節的四題已定（全部 A，2026-12-03）；動工前核准仍待，核准前不實作。** 實作先後由主會話排定為 **D2 → D1 → D3**（第 5 節）。
+更新：2026-12-05（D2 審查後使用者定 Q-D2R-1 A、Q-D2R-2 B，HANDOFF `v8-arch-gyo2-render-d2-review-q`：第 2.3 節第 2 點與偏離表的 premultiplied、第 3.10 節 **D3 修訂 1**、第 5 節；同日使用者核准方向「B，下一個」，HANDOFF `v8-arch-gyo2-render-d3-rev1-direction`，比較後照 Bevy 型改寫第 3.10 節，**最終形狀待使用者核准**）；2026-12-03。Owner：D 段任務卡（GYO2 主會話開）。**狀態：宣告階段。第 4 節的四題已定（全部 A，2026-12-03）；動工前核准仍待，核准前不實作。** 實作先後由主會話排定為 **D2 → D1 → D3**（第 5 節）。
 總宣告：[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)（第 5 節的樹與第 5.1 節的批次表；A 段第 13～16 節、B 段第 17～20 節）。C、E、F 三段同時在另一張卡寫宣告，所以 D 段寫成分頁、不在總宣告裡占節號；總宣告第 5.1 節末只加一行指到這裡。
 
 **核心一句**（照總宣告）：清單照原樣全做。Engine 只給「只有 Engine 做得到」的機制；bloom、霧、color grading、MSAA、FXAA、TAA 是 Engine 給的預設規則，作者可以換掉；哪台相機開哪個效果、參數多少，是遊戲的資料。
@@ -249,7 +249,7 @@ Opus／high（上段：公開介面＝相機的元件 `Msaa`、`Fxaa`；**基盤
 
 - **RC-D2-1**：Apple（tile）上多讀一次多重取樣畫面的成本成問題 → resolve 併進場景最後一個 pass 的 store（Bevy 的做法；要合成知道哪一個是最後的 pass）。
 - **RC-D2-2**：2D 相機要 MSAA → 2D 的多重取樣（Godot 有 `msaa_2d`）。
-- **RC-D2-3**：作者要 SMAA、CAS（Bevy 的 `bevy_anti_alias` 有）→ 照 FXAA 的形狀加輸出前的全畫面 pass。**D3 修訂 1（第 3.10 節）以後**由「目前的畫面」接：作者的 pass 讀目前的、寫自己的、設成目前的，不再照組合加分支。
+- **RC-D2-3**：作者要 SMAA、CAS（Bevy 的 `bevy_anti_alias` 有）→ 照 FXAA 的形狀加輸出前的全畫面 pass。**D3 修訂 1（第 3.10 節）以後**由兩張畫面的互換接：作者的 pass 取「來源＝目前的、目的＝另一張」（Bevy `post_process_write`），不再照組合加分支。
 - **RC-D2-4**：相機的畫面多到記憶體成問題 → RC-A4-6（依目標共用）一起看。
 - **RC-D2-5**（2026-12-05，D2 設計審查第 5 項補）：換上能取樣多重取樣貼圖的後端（wgpu 可以，Bevy 的 `mesh_view_bindings.wesl:62`）→ `FirstMultisampledRead` 的限制放寬；現在的「不能取樣」是 SDL_GPU 的限制（`SDL_gpu.c:1265-1271`），不是資料的規則。
 
@@ -373,77 +373,140 @@ Opus／high（上段：RC-RD 5——相機在渲染 World 的跨幀狀態；Extr
 
 DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵測鏡頭切換（RC-D3-4）；粒子的 motion vector（RC-D3-2）。
 
-### 3.10 修訂 1：「目前的畫面」延伸到 tonemapping 之後（2026-12-05，Q-D2R-2 B；**待使用者核准，核准前 D3 不動工**）
+### 3.10 修訂 1：「目前的畫面」延伸到 tonemapping 之後（2026-12-05，Q-D2R-2 B；方向已核准，**最終形狀待使用者在主會話核准，核准前 D3 不動工**）
 
-**來源**：D2 的設計審查第 3 項（Opus／high，報告在主 checkout 的 `build/evidence/v8-arch-gyo2-render-d2/`）。使用者 2026-12-05 原話「Q-D2R-1 選 A，Q-D2R-2 選 B」（經主會話轉，HANDOFF `v8-arch-gyo2-render-d2-review-q`）。
+**來源**：D2 的設計審查第 3 項（Opus／high，報告在主 checkout 的 `build/evidence/v8-arch-gyo2-render-d2/`）。使用者 2026-12-05 原話「Q-D2R-1 選 A，Q-D2R-2 選 B」（經主會話轉，HANDOFF `v8-arch-gyo2-render-d2-review-q`）。修訂 1 第一稿之後，使用者在 side chat 對本節說「B，下一個」（經主會話轉，HANDOFF `v8-arch-gyo2-render-d3-rev1-direction`）：方向核准；動工前先比第一稿的做法與 Bevy 型，「比的結果是 Bevy 型就照它改宣告」。比較在下面，結果是 Bevy 型，本節照它改寫。
 
-**比過的選項**：
+**比過的選項（Q-D2R-2）**：
 - A：維持 D2 的封閉輸出鏈，只把偏離補進偏離表。
 - B ←選：tonemapping 與 FXAA 改成「目前的畫面」上的一般 pass，Bevy `post_process_write` 的形狀。
 
 **例子**：
-- 現況：PvP 的世界相機帶 `Hdr`、`Fxaa`，作者想在 tonemapping 之後加一個 CRT 濾鏡（讀 bytes 的畫面）。D2 的輸出鏈是「tonemapping → 輸出前畫面 → FXAA → 目標」，中間沒有作者的位置。
-- 修訂後的 `PostProcess`：TAA（D3）→ bloom（D1）→ 作者的 HDR 後處理 → **tonemapping**（讀目前的 `Rgba16Float`，寫 bytes 的畫面，設成目前的）→ **作者的 CRT 濾鏡**（讀目前的，寫自己的 target，設成目前的）→ **FXAA**（讀目前的，寫另一張 bytes，設成目前的）。
-- 之後由**輸出 pass**（複製，Bevy 的 upscaling）把目前的畫面放到目標的 viewport。
+- 現況：PvP 的世界相機帶 `Hdr`、`Fxaa`，作者想在 tonemapping 之後加一個 CRT 濾鏡。D2 的輸出鏈是「tonemapping → 輸出前畫面 → FXAA → 目標」，中間沒有作者的位置。
+- 修訂後的 `PostProcess`：TAA（D3）→ bloom（D1）→ 作者的 HDR 後處理 → **tonemapping** → **作者的 CRT 濾鏡** → **FXAA**。每一個都「讀目前的畫面、寫另一張、兩張互換」。
+- 之後由**輸出 pass**（Bevy 的 upscaling）把目前的畫面放到目標的 viewport；sRGB 編碼在這裡做。
 
 **〔源〕Bevy**：
-- tonemapping 與 FXAA 都是 `PostProcess` 裡的節點，以 `post_process_write` 讀「來源」、寫「目的」，兩張主圖互換（`bevy_core_pipeline/src/tonemapping/node.rs:61`、`bevy_anti_alias/src/fxaa/node.rs:30`、`fxaa/mod.rs:105` 的 `fxaa.after(tonemapping).in_set(PostProcess)`；互換在 `bevy_render/src/view/mod.rs:1043-1065`）。
-- 最後由 upscaling 放到輸出（`upscaling/mod.rs:64-80`）。
+- 主圖兩張、同一個描述（同格式、同大小）：`main_texture_a`、`main_texture_b`（`bevy_render/src/view/mod.rs:1453-1483`）。格式：HDR 是 `Rgba16Float`，LDR 是 `Rgba8UnormSrgb`（`:997-1003`）。
+- `post_process_write` 回傳「來源＝目前的、目的＝另一張」並互換（`:1043-1065`）。
+- tonemapping 寫的仍是 `Rgba16Float`：node 斷言主圖的格式（`bevy_core_pipeline/src/tonemapping/node.rs:46-47`），讀寫走 `post_process_write`（`:61`）。`Tonemapping::None` 不跑這個 pass（`tonemapping/mod.rs:395-402`）。
+- FXAA 在 tonemapping 之後、`PostProcess` 裡（`bevy_anti_alias/src/fxaa/mod.rs:105`、`node.rs:30`），luma 取 `sqrt(dot(rgb, …))`（`fxaa.wesl:60-61`），因為它讀到的是線性值。
+- 最後由 upscaling 的 blit 寫到輸出（`upscaling/mod.rs:64-80`、`blit/blit.wesl`）。輸出是 sRGB 格式，由硬體編碼。
+
+**修訂 1 的比較：第一稿 vs Bevy 型**（主會話轉來的比較題）：
+
+第一稿的做法：tonemapping 寫 bytes 的畫面，以「目前的畫面」id 串起來，Engine 與作者各寫各的 target。第一稿偏離 Bevy 的理由是「tonemapping 換格式，兩張互換放不下」。
+
+- **前提驗證：理由不成立。**
+  - Bevy 的 tonemapping 不換格式（`node.rs:46-47`），格式只在最後的 blit 換。
+  - 第一稿裡「換格式」是因為把 sRGB 編碼放在 tonemapping 的 shader 裡（A4，宣告第 16 節：輸出是 UNORM，編碼在 shader）。
+  - 把編碼移到輸出 pass，tonemapping 就不換格式。編碼在 shader 這一點不變，只是換一個 shader 做。
+- **RP-4 與 SDL_GPU（查原始碼，SDL 3.4.0）**：
+  - sRGB 的 render target SDL 做得到。`R8G8B8A8_UNORM_SRGB`、`B8G8R8A8_UNORM_SRGB` 在 SAMPLER 與 COLOR_TARGET 都是 universally supported（`SDL_gpu.h:701-702`、`:728-729`）。swapchain 有 `SDR_LINEAR`（`:1368`），但只有 `SDR` 保證支援（`:4118`）；GYO 用 `SDR`（`GPUDevice.cpp:2276`）。
+  - SDL 真正的限制只有一個：一張貼圖一種格式、不能開別的格式的 view（宣告第 13.1 節）。這只影響 Bevy LDR 的那一招（`Rgba8Unorm` 開 sRGB view，`view/mod.rs:1464`），和 HDR 的路徑無關。
+  - 「編碼在 shader」的理由是 RP-4：目標是 UNORM、2D 與 UI 照 bytes 混合（同 Dear ImGui、SDL_Renderer）。不是 SDL 的限制。
+  - Bevy 型把編碼放在輸出 pass 的 shader，目標仍是 UNORM，RP-4 不動。
+- **頻寬**（每像素 bytes；1920×1080 約 207 萬像素；FXAA 的鄰點讀取算一次）：
+
+| 相機 | 第一稿 | Bevy 型 | 差 |
+|---|---|---|---|
+| `Hdr` | tonemap 讀 8 寫 4，複製讀 4 寫 4，共 20 | tonemap 讀 8 寫 8，輸出讀 8 寫 4，共 28 | +8（每幀約 17 MB，60 fps 約 1 GB/s） |
+| `Hdr`＋`Fxaa` | tonemap 讀 8 寫 4，FXAA 讀 4 寫 4，複製讀 4 寫 4，共 28 | tonemap 讀 8 寫 8，FXAA 讀 8 寫 8，輸出讀 8 寫 4，共 44 | +16（每幀約 33 MB，60 fps 約 2 GB/s） |
+| 不帶 `Hdr` | 一樣（bytes 兩張互換） | 一樣 | 0 |
+
+  - 內顯（約 50～100 GB/s）約 2～4%，獨顯（300 GB/s 以上）1% 以下〔估，未量〕。
+  - Bevy 付的是同一份（再加 upscaling）。
+  - 成本成問題時，RC-D3-5（最後一個 pass 直接寫目標）兩種做法都省同一個複製。
+- **記憶體**（1080p；`Rgba16Float` 約 16.6 MB，bytes 約 8.3 MB）：
+  - `Hdr`＋`Fxaa`：兩邊一樣（第一稿 16.6＋8.3×2，Bevy 型 16.6×2）。
+  - 只有 `Hdr`：Bevy 型多 8.3 MB。
+- **膠水**：
+
+| 項 | 第一稿 | Bevy 型 |
+|---|---|---|
+| 畫面組 | 場景的畫面＋各格式需要的幾張，照順序配 | 同格式兩張，互換（Bevy 的 API） |
+| 作者的 pass 的格式 | 看排在 tonemapping 前或後（`Rgba16Float` 或 bytes），作者的 pipeline 要跟著位置變 | 每台相機一種（`Hdr`＝`Rgba16Float`，否則 bytes），和位置無關 |
+| 作者寫到哪 | 自己建 target，再設成目前的 | 寫「另一張」，同 Bevy；要用自己的 target 時抄回來（同 Bevy） |
+| D2 的輸出前畫面 | 留著，換個位置 | 拿掉（另一張就是它） |
+| 編碼與 premultiplied | 在 tonemapping 裡 | 在輸出 pass 裡，照畫面的 `ColourSpaceOf` 選（既有的規則） |
+| FXAA | 只看 bytes | luma 照 `ColourSpaceOf`：線性時 `sqrt`（同 Bevy `fxaa.wesl:60-61`），bytes 時照現在的直接取 |
+| `Tonemapping::None` | 照跑（只 clamp、編碼） | 不跑（同 Bevy `mod.rs:395-402`）；clamp 與編碼在輸出 pass。D1 段偏離表「`None` 時不跑 tonemapping node」那一列（第 1.3 節）到 D3 收回 |
+
+- **結論：Bevy 型。** 前提不成立。膠水比第一稿少：拿掉輸出前畫面，作者的 pass 不看位置。RP-4 不動。代價是 Hdr 相機 tonemapping 之後的頻寬多一倍（每像素 +8～+16 bytes），Bevy 自己也付同一份。照主會話轉來的指示，不再回頭問使用者要不要選，直接照 Bevy 型改寫下面的設計。
 
 **前提**：
 
 | 項 | 前提 | 理由 |
 |---|---|---|
-| 「目前的畫面」的欄位、Engine 的 pass 讀寫它的順序、最後的輸出 pass | **〔Engine〕** | 合成由 Engine 排；作者伸不進輸出 pass |
+| 相機的兩張畫面、互換、Engine 的 pass 的順序、最後的輸出 pass | **〔Engine〕** | 合成由 Engine 排；作者伸不進輸出 pass |
 | tonemapping 之後要不要插 pass、插什麼 | **〔作者〕** | 作者的後處理（RP-1）；要的是位置，不是 Engine 的效果 |
 
 **改的設計**（取代第 3.3 節第 6 點的範圍，其餘第 3.3 節不變）：
-1. **目前的畫面**：`ExtractedCamera` 有「目前的畫面」，每幀從相機的畫面（resolve 後的那張）開始。`PostProcess` 的 pass 寫出一張新畫面時把它換成那張；後面的 pass 讀它。名字實作時照既有的寫法定。
-2. **tonemapping 與 FXAA 變成 `PostProcess` 的 pass**：由 `camera_render` 的 System 排在相機的 `PostProcess`，用 System 的先後定順序。
-   - tonemapping（帶 `Hdr` 時）：讀目前的（`Rgba16Float`），寫一張 bytes 的畫面，設成目前的。
-   - FXAA（帶 `Fxaa` 時）：讀目前的 bytes，寫另一張，設成目前的。
-   - 作者的 pass 用 before／after 排在兩者前後。
-   - D2 的「輸出前畫面」收進這個機制，相機的畫面組改成「場景的畫面＋各格式需要的幾張」。
-3. **輸出 pass 收成一種**：複製 pass 讀目前的畫面、寫目標的 viewport；第一台取代、之後的以 `Premultiplied` 混合（Q-D2R-1 A 照舊）。D2 的四種分支拿掉。
-4. **D1 的接點**：bloom 疊回場景的畫面（`Premultiplied`），不換畫面；grading 的參數在 tonemapping pass，只換位置，不改內容。
+1. **兩張畫面互換**（Bevy `post_process_write`）：
+   - 要畫面的相機有兩張同格式、同大小的畫面：`Hdr` 時 `Rgba16Float`，否則 `Rgba8Unorm`（D2 的規則照舊）。
+   - `ExtractedCamera` 記哪一張是目前的，每幀從 resolve 後的那張開始。
+   - `PostProcess` 的 pass 取「來源＝目前的、目的＝另一張」，取的同時互換；取了就必須寫滿目的（同 Bevy 的說明）。
+   - 第二張只在這一幀有 pass 會取時才配（第一次要時建，同 `SyncCameraPictures` 的規則）。
+   - 名字實作時照既有的寫法定。
+2. **tonemapping 與 FXAA 變成 `PostProcess` 的 pass**：由 `camera_render` 的 System 排在相機的 `PostProcess`，先後由 System 的順序定。
+   - tonemapping（帶 `Hdr`、method 不是 `None` 時）：讀 `Rgba16Float`、寫 `Rgba16Float`。內容是線性、曲線後的光，premultiplied：先除 alpha、過曲線、再乘回，覆蓋率不過曲線（Q-D2R-1 A 的做法照舊）。不再編碼。
+   - FXAA（帶 `Fxaa` 時）：讀目前的、寫另一張，同格式；luma 照畫面的 `ColourSpaceOf` 取。
+   - 作者的 pass 用 before／after 排在兩者前後；讀到的格式每台相機一種。
+   - D2 的「輸出前畫面」與 `CameraPicture::tonemapped` 拿掉。
+3. **輸出 pass 收成一種**：讀目前的畫面，寫目標的 viewport；第一台取代，之後的以 `Premultiplied` 混合（Q-D2R-1 A 照舊）。
+   - 照畫面的 `ColourSpaceOf` 選 shader。bytes 時照抄（現在的 `copy.frag`）。線性時：clamp、除 alpha、`LinearToSrgb`、乘回 alpha（A4 的編碼從 tonemapping 搬到這裡）。
+   - D2 的四種分支拿掉。
+4. **D1 的接點**：bloom 讀場景的畫面、疊回同一張（`Premultiplied`），不取另一張；grading 的參數在 tonemapping pass，只換位置，不改內容。`None` 不 grading（D1 的判定）和 `None` 不跑 tonemapping 一致。
 5. **RC-A4-2**（Hdr 相機的 `PostProcess` 讀改不了中間圖）由這一點解。RC-D2-3 照第 2.7 節的補記。
 
 **偏離 Bevy 的地方**：
 
 | Bevy | gyo2 | 理由 | 膠水 |
 |---|---|---|---|
-| 兩張同格式的主圖互換 | 「目前的畫面」是一個 id；Engine 的 pass 寫 Engine 做的畫面，作者的 pass 寫自己建的 target | tonemapping 換格式（`Rgba16Float` → bytes，RP-4 的編碼在 shader），兩張互換放不下兩種格式 | 一個欄位；相機的畫面組照需要多幾張 |
-| upscaling 也做縮放 | 複製 pass 只放到 viewport | GYO 沒有渲染解析度與輸出解析度之分（不做 TAAU，第 3.9 節） | 無 |
+| 輸出是 sRGB 格式，硬體編碼 | 輸出是 UNORM，輸出 pass 的 shader 編碼 | RP-4（2D 與 UI 照 bytes 混合）；SDL 能做 sRGB target，但目標格式不動 | 輸出 pass 兩種 shader，照 `ColourSpaceOf` 選 |
+| LDR 主圖是 `Rgba8UnormSrgb`，FXAA 讀到線性 | 不帶 `Hdr` 的畫面是 `Rgba8Unorm`（bytes），FXAA 直接取 luma | RP-4 與「今天的畫面不變」（D2）；SDL 不能開別格式的 view（第 13.1 節） | FXAA 的 luma 一個分支 |
+| 同目標的相機共用主圖 | 每台相機自己的兩張 | A4 的偏離照舊（宣告第 16.8 節）；之後的相機以 `Premultiplied` 疊 | 無新增 |
+| upscaling 也做縮放 | 輸出 pass 只放到 viewport | GYO 沒有渲染解析度與輸出解析度之分（不做 TAAU，第 3.9 節） | 無 |
 
 **成本**：
-- Hdr 相機多一個全畫面 pass。原本 tonemapping 直接寫目標，修訂後是 tonemapping 寫畫面、再複製。
-- 帶 `Fxaa` 的相機同樣多一個。
-- 記憶體多一張 bytes 的畫面。
+- 每台要畫面的相機最後都有一個輸出 pass（D2 已經是這樣）。
+- Hdr 相機 tonemapping 之後的畫面是 8 bytes/像素，頻寬見上表；只有 `Hdr` 時記憶體多一張 `Rgba16Float`。
+- `Hdr`＋`Fxaa` 的 FXAA 改在線性值上混合，邊緣的像素和 D2（在 bytes 上混合）不同。現有的 GPU 測試沒有這個組合的像素案，只有 cpu 的 pass 順序 `[aa-output-hdr-fxaa-tonemapped]`。改成同 Bevy。
+- 直接用 `TonemappingPass` 寫 bytes 目標的後端測試（`sdl_gpu.hdr`），改成 tonemapping→輸出 pass 的組合；期待值與容差（±1）不改。
 - 成本成問題時 → **RC-D3-5**：最後一個 pass 直接寫目標的 viewport，省掉複製。這需要知道哪一個是最後的 pass，同 RC-D2-1。
 
 **判定（加進第 3.4 節）**：
 - **D3-7**（cpu，`render.pipeline3d`）：
-  - 有 `Hdr` 的相機的 `PostProcess` 順序：場景的 pass → tonemapping → FXAA。
-  - tonemapping 讀場景的畫面、寫 bytes，目前的畫面換成它；FXAA 讀它、寫另一張。
-  - 輸出 pass 只有複製一種，讀目前的畫面。
-  - 作者排在 tonemapping 之後的 pass 讀到的是 bytes 的畫面；排在之前的讀到場景的畫面。
+  - 有 `Hdr`（method 不是 `None`）、`Fxaa` 的相機，`PostProcess` 的順序是：場景的 pass → tonemapping → FXAA。tonemapping 讀 A 寫 B，FXAA 讀 B 寫 A。輸出 pass 讀 A。
+  - `None` 時沒有 tonemapping pass，FXAA 讀 A 寫 B，輸出 pass 讀 B。
+  - 兩張畫面同格式。
+  - 作者排在 tonemapping 之後的 pass 取到的來源是 tonemapping 的目的。
+  - 沒有 pass 取時不配第二張。
   - `FirstUnwrittenRead` 為空。
-- **D3-8**（gpu）：D2 的四種組合（Hdr、Hdr＋Fxaa、Fxaa、只有 MSAA）的像素和 D2 一樣（既有的 `sdl_gpu.hdr`、`sdl_gpu.msaa`、`sdl_gpu.fxaa`，含 `[ga-over-*]`，照過、不改期待值）。另加一個在 tonemapping 與 FXAA 之間插作者全畫面 pass 的像素案。
+- **D3-8**（gpu）：
+  - D2 的組合中，`Hdr`、`Fxaa`、只有 MSAA 的像素和 D2 一樣：既有的 `sdl_gpu.hdr`、`sdl_gpu.msaa`、`sdl_gpu.fxaa` 含 `[ga-over-*]`，容差照舊、不改期待值。
+  - 新加三個像素案：
+    - 在 tonemapping 與 FXAA 之間插一個作者的全畫面 pass。
+    - `Hdr`＋`Fxaa`，對 CPU 的參考（線性值、`sqrt` luma），容差照 `FxaaReference`。
+    - `Hdr`＋`None`＋MSAA 疊在前一台上（輸出 pass 的除 alpha、編碼、乘回）。
 
 **突變**：門檻 25 → **32**。候選：
-- tonemapping 不換目前的畫面（FXAA 讀到 HDR）。
+- tonemapping 不互換（FXAA 讀到曲線前的光）。
 - 輸出 pass 讀場景的畫面，不讀目前的。
 - FXAA 排在 tonemapping 之前。
-- 作者 tonemapping 之後的 pass 讀到 HDR。
-- tonemapping 仍直接寫目標。
-- 沒有 `Hdr` 的相機也跑 tonemapping。
+- tonemapping 仍編碼（輸出 pass 再編一次）。
+- 輸出 pass 在線性畫面上不編碼。
+- 輸出 pass 編碼前不除 alpha（覆蓋率過了曲線）。
+- FXAA 在線性畫面上不取 `sqrt`。
+- `None` 也跑 tonemapping。
+- 第二張每幀都配（沒有 pass 取也配）。
 - 目前的畫面沒有每幀重設（留著上一幀的）。
 
 **停止條件（加）**：
-- D2 四種組合的像素變了 → 停下，不改期待值。
+- 上面「和 D2 一樣」的像素超出既有容差 → 停下，不改期待值。
 - 要改 Kernel 的 System 排序機制才排得出 tonemapping 前後 → 停下回報。
 
-**估時**：加 8～12 h〔估，未量〕，D3 合計 34～48 h。
+**估時**：加 9～13 h〔估，未量〕（第一稿 8～12 h，多出的是輸出 pass 的線性分支、FXAA 的 luma 分支、`sdl_gpu.hdr` 測試改寫）。D3 合計 35～49 h。
 
 ## 4. 已定：交使用者的四題（2026-12-03，全部 A）
 
@@ -479,7 +542,7 @@ DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵�
 | `RenderCommands.hpp`：`ViewLighting`、`Pass3D`、`PassDepth` | `ViewLighting` 加霧、grading | — | ＊`PassDepth`（prepass）加 motion 輸出與前一幀的 instance〔待 C4〕 | C1／C2（陰影）、C3（IBL）、C4（prepass） |
 | `RenderTextures.hpp`：`RenderTargetDesc`、`RenderTargetFormat` | — | ＊加 `samples` | 加 `Rg16Float` | C4（法線的格式）、F1（壓縮格式、mip） |
 | `RenderTargets.hpp/.cpp`：`HdrTargets`、`SyncHdrTargets` | `BloomTargets` | ＊改成「相機的畫面」（`Linear`；深度以（目標、sample 數）為鍵） | `TaaHistories` | C4（prepass 的深度／法線 target） |
-| `Compose.hpp/.cpp`：`ComposePasses`、`PhaseTarget`、`TonemappingPass`、`CameraPasses` | tonemapping 參數加 grading | ＊輸出 pass 四種、resolve；審查後 `SurfaceOf` | ＊「目前的畫面」延伸到 tonemapping 之後，輸出 pass 收成複製一種（修訂 1） | C4（prepass 放哪）、E1（粒子放 `Transparent`） |
+| `Compose.hpp/.cpp`：`ComposePasses`、`PhaseTarget`、`TonemappingPass`、`CameraPasses` | tonemapping 參數加 grading | ＊輸出 pass 四種、resolve；審查後 `SurfaceOf` | ＊兩張畫面互換、tonemapping 與 FXAA 變成 `PostProcess` 的 pass、輸出 pass 收成一種並負責編碼（修訂 1，Bevy 型） | C4（prepass 放哪）、E1（粒子放 `Transparent`） |
 | `Pipeline2d.hpp`：`ExtractedCamera` | 加霧、grading、bloom | ＊畫面、sample 數 | jitter、歷史 | C 段（陰影的 view） |
 | `Drawables.hpp`（元件） | `Bloom`、`DistanceFog`、`ColorGrading` | `Msaa`、`Fxaa` | `TemporalAntiAliasing`、`PreviousGlobalTransform`、`PreviousSkinPose` | C、E 段的元件 |
 | `StandardMaterial.hpp/.cpp` | `fogEnabled` | — | — | C 段（陰影的接收旗標等） |
