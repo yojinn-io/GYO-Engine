@@ -45,7 +45,7 @@
 **G5：四個呈現設定檔**（`games/object_fps_pvp/src/client/ClientWorld.cpp:3328-3372`，`LoadPresentation`）
 - 現況：`audio/sfx.json`、`ui/doors.json`、`ui/hit_feedback.json`、`ui/overhead.json` 讀不到任何一個，`LoadPresentation` 回 `nullopt`，`client_main` 以錯誤結束。
 - 改：檔不在 → 那個檔管的效果全部不出（對應的 settings 是「沒有」），記一次。檔在但內容不合法 → 照舊回錯誤（原則 3）。
-- 形：`PresentationContent` 的 `sound`、`doors`、`hitFeedback`、`overhead` 變成「可能沒有」（`std::optional` 或各 settings 內的空狀態，實作時照讀的一方哪個少改選）；`LoadPresentation` 回內容與「遺棄清單」（檔名＋原因），呼叫的一方逐筆 `Base::Log` Warning。
+- 形：`PresentationContent` 的 `doors`、`hitFeedback`、`overhead` 變成「可能沒有」（`std::optional` 或各 settings 內的空狀態，實作時照讀的一方哪個少改選）；`sound` **不變成 optional**：`sfx.json` 不在＝預設建構的 `SoundSettings`（0 個 cue）＋清單一筆（檔案層級），和音效卡「缺 cue＝那個 cue 不出聲」同一個語意，`LoadViewmodel(..., content.sound)` 不用改（2026-12-04 與音效卡對齊）；`LoadPresentation` 回內容與「遺棄清單」（檔名＋原因），呼叫的一方逐筆 `Base::Log` Warning。
 - 讀的一方：`RequestAssets`（`:578-605`）、`PlaySounds`、命中回饋、頭頂名牌、門的畫法，沒有 settings 時不做。
 - 不在範圍：`weapons/` 的部分（`LoadViewmodel`，G1～G3，#397）。
 
@@ -176,7 +176,7 @@ v8-arch-gyo2-required-assets-fix（兩個 PR）
 ## 8. 對齊
 
 - **#397 空手揮拳**（`local_b96a35f4`，同檔 `CharacterRig.cpp`、`ClientWorld.cpp`、`HoldingTests.cpp`、`ClientTests.cpp`）：2026-12-04 已傳訊問它會不會改 `WeaponSet` 的兩個 throw 與 [tp-table-refused]（它目前的 diff 只改 `CharacterRig.cpp:287`、`:296`）。重疊時以 #397 為準。**#397 回覆（2026-12-04）**：不改 `WeaponSet` 的兩個 throw，也不改 [tp-table-refused]；它在 `CharacterRig.cpp` 只改 character.json 版本與 `default_weapon`，在 `HoldingTests.cpp` 只改「the shipped character reads its own set and one per weapon…」那個案例（拳頭的組只給 shoot、[tp-fists-set]、[tp-shot-seconds]），沒碰 [tp-table-refused]（它的分支上在 `:249-251`）；之後要動這一段會先通知本卡。拳頭的第三人稱表只有 shoot、沒有彈匣，放寬 throw 不影響它。A2 照本宣告做。`ClientWorld.cpp` 裡 #397 改的是 `LoadViewmodel` 與姿勢，本卡改 `LoadPresentation` 前半與 `RequestAssets` 的 socket，不同段。
-- **#427 音效**（同檔 `ClientWorld.cpp` 的 `LoadPresentation:3380`、`SoundCues.cpp`）：本卡只改 `sfx.json` 不在時的處理；檔內 cue 歸 #427。`content.sound` 變成「可能沒有」時，#427 新加的 `LoadViewmodel(..., content.sound)` 要能吃「沒有」——兩邊誰後合併，誰在合併 gyo2 時接上。
+- **#427 音效**（同檔 `ClientWorld.cpp` 的 `LoadPresentation:3380`、`SoundCues.cpp`）：本卡只改 `sfx.json` 不在時的處理；檔內的 cue 與 `groups`、`spatial`、`footsteps` 三段歸音效卡的下一批（G4、E4）。2026-12-04 對齊：`sfx.json` 不在＝預設建構的 `SoundSettings`（0 個 cue）＋遺棄清單一筆；`ParseSoundSettings` 回 settings＋它自己的遺棄清單（每 cue／段一筆），`LoadPresentation` 把它併進同一份清單回傳，由呼叫的一方逐筆 `Base::Log`（`LoadPresentation` 自己不記）。兩邊誰後合併，誰在合併 gyo2 時接上。
 - **#431 安全屋 T**（同檔 `ClientWorld.cpp`，改的是規則層與 BuildGame）：不同段。
 - **#428 tools-port**：B3 之後通知它 `preview` 可能沒有。
 - 跟上 gyo2 一律 fetch＋merge，不 rebase、不強推。
