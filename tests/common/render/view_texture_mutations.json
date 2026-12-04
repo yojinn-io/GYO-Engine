@@ -49,7 +49,7 @@
   },
   {
    "id": "vt-resources-of",
-   "what": "RD-4: a loaded shader's samplers counted without the view's textures it reads",
+   "what": "RD-4: a loaded shader's samplers counted without the view's textures it reads (the loader refuses the lit variant before [sd-read-view-textures] is reached: its sampler count is short of the view's textures)",
    "guards": [
     "render RD-4",
     "render-c-shadow-environment-declaration 2.14",
@@ -60,11 +60,11 @@
    "replace": "static_cast<std::uint32_t>(layout.textures.size())",
    "target": "gyo_render_tests",
    "cases": "render shader data: a material's file loads with its parameters and textures*",
-   "expect": "\\[sd\\-read\\-view\\-textures\\]"
+   "expect": "the shader samples another number of textures than the material has and the view's it reads"
   },
   {
    "id": "vt-loader-unread",
-   "what": "RD-4 (data form, version 3): the loader skips the view textures' set (the file read one u32 short)",
+   "what": "RD-4 (data form, version 3): the loader skips the view textures' set (the file read one u32 short) (the bytes after are read one u32 late: the file ends inside the variant's code)",
    "guards": [
     "render RD-4",
     "render-c-shadow-environment-declaration 2.14",
@@ -75,7 +75,7 @@
    "replace": "",
    "target": "gyo_render_tests",
    "cases": "render shader data: a material's file loads with its parameters and textures*",
-   "expect": "\\[sd\\-read\\-"
+   "expect": "the shader file ends inside a part: .*the encoded variant's code"
   },
   {
    "id": "vt-loaded-dropped",

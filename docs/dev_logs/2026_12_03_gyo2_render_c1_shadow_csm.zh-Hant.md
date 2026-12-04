@@ -91,3 +91,11 @@ Owner：渲染 C 段的任務卡。分支 `claude/gyo2-render-c-f1beec`（從 `g
 
 - Linux 主機仍連不上；主會話指示主機恢復前不碰、不找別的路，容器的建置、測試與突變都沒跑（突變：等主機）。
 - 本機（Intel Mac）：改動的 C++（render、mesh_render、world_render、`GPUDevice.cpp`，render 與 sdl_gpu 的測試檔）`-fsyntax-only -Wall -Wextra -Wshadow` 沒有新警告；shader 工具重新連結後九個工具測試（spirv、metallib）全過；測試 shader 的處理結果：`test_view_slot_0..4` 的位元 1、2、4、8、16，`test_material_view` 17，`process_view_unread` 1。
+
+### 驗證（12-04，Linux 主機恢復後）
+
+- 使用者 12-04 的決定（主會話轉來）：先在 Linux 跑 D184 的相關突變，再交主會話合併（不是合併核准）。只經 `docker --context gyo-linux`、既有映像、named volume `gyo-render-c-work`。
+- 容器（head `9211bf0b7`）：增量建置無錯誤、無警告；`ctest -R "^(render|sdl_gpu)\."` 30/30 過（含 gpu，Lavapipe）。
+- 突變：範圍 `445d30f8d..9211bf0b7` 的相關 49 個（新檔、find 在改動行、殺它的測試 case 被改），**49/49 killed**（每條只在預期的失敗訊息出現時算 killed，runner 每條 300 秒逾時，容器整體 7200 秒）。
+  - 第一次 41/49：`view_fallback_mutations.json` 的 6 個 `cases` 含逗號，doctest 的 `-tc=` 以逗號分隔，所以一個 case 都沒跑而「存活」，改成 `*` 前綴（同既有突變的寫法）；`vt-resources-of`、`vt-loader-unread` 在 loader 的拒絕就停下（`REQUIRE` 在前），expect 改成實際的拒絕原因。重跑 8/8 killed。程式與測試沒改。
+  - 範圍內 2 個 find 在 `1835a51c7` 之前就失效（`sa-tool-variants-not-compared`、`sa-tool-samplers-not-checked`），沒跑，交主會話。

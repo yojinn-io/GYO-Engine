@@ -352,7 +352,8 @@
 | `[gd-draws-*]` | 一幀內第一次畫才清 | 無 | 以層為單位（`[gd-draws-layer-clears]`） | `[gs-layer-kept-cleared]` | `plugins/sdl_gpu/tests/PhaseTests.cpp` |
 | 材質、2D、全畫面的貼圖；view 的陰影 array | 綁的貼圖型別和 shader 宣告的一致 | 無 | 新增拒絕：陣列當平面貼圖、平面當陰影 array | `[gs-array-*]` | 同上 |
 
-13. **測試與突變**：新突變檔 `tests/common/render/view_fallback_mutations.json`（10 個：S1 一、S3 三、S5 二、S6 四；D184 的相關突變，`shadow_mutations.json` 維持 15 個）；既有六個 find 跟著程式改（`g3-texture-missing-not-counted`、`gd-depth-pass-picture-not-given`、`gd-receipt-drawn-not-given`、`gd-draws-begin-ignores-frame`、`sh-near-overlap`、`gt-feedback-drawn`）。S2、S7 的工具是 mutation runner 之外的 host 程式，由工具的 CTest 與 `[gs-view-slot]` 守。Linux 主機連不上，突變**等主機**。
+13. **測試與突變**：新突變檔 `tests/common/render/view_fallback_mutations.json`（10 個：S1 一、S3 三、S5 二、S6 四；D184 的相關突變，`shadow_mutations.json` 維持 15 個）；既有六個 find 跟著程式改（`g3-texture-missing-not-counted`、`gd-depth-pass-picture-not-given`、`gd-receipt-drawn-not-given`、`gd-draws-begin-ignores-frame`、`sh-near-overlap`、`gt-feedback-drawn`）。S2、S7 的工具是 mutation runner 之外的 host 程式，由工具的 CTest 與 `[gs-view-slot]` 守。
+14. **D184 相關突變（2026-12-04，Linux 主機恢復後，head `9211bf0b7`）**：範圍 `445d30f8d..9211bf0b7`（Q3、Q4 與這次修正），選新檔、find 在改動行上、殺它的測試 case 被改的，共 49 個，**49／49 killed**（`render_mutations` 5、`phase_mutations` 5、`shader_asset_mutations` 5、`shadow_mutations` 10、`target_cache_mutations` 6、`target_mutations` 2、`view_fallback_mutations` 10、`view_texture_mutations` 6）。第一次跑有 8 個沒算 killed，都是突變檔本身的寫法，程式與測試沒改：`view_fallback_mutations.json` 的 6 個 `cases` 含逗號（doctest 的 `-tc=` 以逗號分隔，一個 case 都沒跑），改成 `*` 前綴；`vt-resources-of`、`vt-loader-unread`（1835a51c7 加的，當時沒跑）在 loader 的拒絕就停下、到不了 `[sd-read-view-textures]`，expect 改成實際的拒絕原因。另有 2 個 find 在這次之前就失效（`sa-tool-variants-not-compared`、`sa-tool-samplers-not-checked`），不在這次範圍，沒跑。同一次容器的 `ctest -R "^(render|sdl_gpu)\."` 30／30 過（含 gpu，Lavapipe）。
 
 ## 3. C2 小宣告：點光的 cube shadow、聚光的陰影（`render-shadow-point-spot`）
 

@@ -69,7 +69,7 @@
    "find": "Layer{target, layer}) != drawn_.end()",
    "replace": "Layer{target, 0U}) != drawn_.end()",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu frame draws: a frame's drawings are the receipt's, and a target's picture, only once the frame is handed to the GPU",
+   "cases": "sdl_gpu frame draws:*",
    "expect": "\\[gd\\-draws\\-layer\\-clears\\]"
   },
   {
@@ -83,7 +83,7 @@
    "find": "        const bool undefined = BeginWrite(t, pass.layer);",
    "replace": "        const bool undefined = BeginWrite(t);",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu shadow: a layer no frame drew on, kept by its pass, starts at far though the frame drew on another layer first",
+   "cases": "sdl_gpu shadow: a layer no frame drew on*",
    "expect": "\\[gs\\-layer\\-kept\\-cleared\\]"
   },
   {
@@ -97,7 +97,7 @@
    "find": "                if (target != targets.end() ? !target->second.array : textures.contains(lighting.shadows->value)) {",
    "replace": "                if (false) {",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why; a plane as the shadow array, or the array as a material's texture, is skipped and counted",
+   "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why*",
    "expect": "\\[gs\\-array\\-plane\\]"
   },
   {
@@ -111,7 +111,7 @@
    "find": "                    sampled = tex && !tex->array && !SamplesOwnTarget(writes, texture);",
    "replace": "                    sampled = tex && !SamplesOwnTarget(writes, texture);",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why; a plane as the shadow array, or the array as a material's texture, is skipped and counted",
+   "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why*",
    "expect": "\\[gs\\-array\\-as\\-texture\\]"
   },
   {
@@ -125,7 +125,7 @@
    "find": "                note = \"a view's shadow array has no GPU texture or no picture here: the fallback (no shadow) is bound\";\n",
    "replace": "                note = \"a view's shadow array has no GPU texture or no picture here: the fallback (no shadow) is bound\";\n                return false;\n",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why; a plane as the shadow array, or the array as a material's texture, is skipped and counted",
+   "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why*",
    "expect": "\\[gs\\-array\\-fallback\\-(said|lit)\\]"
   },
   {
@@ -139,7 +139,7 @@
    "find": "                note = \"a view's shadow array has no GPU texture or no picture here: the fallback (no shadow) is bound\";\n",
    "replace": "",
    "target": "gyo_sdl_gpu_tests",
-   "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why; a plane as the shadow array, or the array as a material's texture, is skipped and counted",
+   "cases": "sdl_gpu shadow: a shadow array the device has no texture for binds the fallback and says why*",
    "expect": "\\[gs\\-array\\-fallback\\-said\\]"
   }
  ]
