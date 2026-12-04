@@ -51,7 +51,7 @@
 | 一個 cue（例 `landing`） | 那個 cue 不出聲；遺棄清單記一筆 | 那個 cue 沒有值。`RequestAssets`（`ClientWorld.cpp:612-614`）、`PlaySounds` 的 `play`／`volume`（`:1286-1294`）、`HeardGains` 遇到沒有值就跳過 |
 | `spatial` 整段 | 要從某個位置聽的聲音（別人的、門的，經 `HeardGains`）不出；自己在正中間播的照常；記一筆 | `HeardGains` 在沒有 `spatial` 時回 `nullopt`（它本來就用 `nullopt` 表示「不播」，`SoundCues.hpp:105`） |
 | `footsteps` 整段 | 腳步與落地不出；記一筆 | `FootstepTracker::Observe` 在沒有 `footsteps` 時回 `None` |
-| `groups` 整段 | 沒有群組 | 有寫的 cue 都帶群組名（原則 3），所以它們照舊報「a group is one of the sound settings' groups」。只有一個 cue 都沒寫時才讀得進——不另訂規則 |
+| `groups` 整段 | 沒有群組 | 有寫的 cue（#397 之後開槍兩個 cue 除外，它們不帶群組）都帶群組名（原則 3），所以它們照舊報「a group is one of the sound settings' groups」。只有這些 cue 都沒寫時才讀得進——不另訂規則 |
 
 - 有寫但不對（cue 少了 `volume`、`spatial` 少了 `occluded_gain`、範圍外、群組名不存在）：**照舊拒絕**。
 - **形**：`SoundSettings` 的 `spatial`、`footsteps` 兩段各收成一個 struct，每個 cue 和這兩段的型別都是 `std::optional`（沒有值＝沒寫）。不用「clip 是空的」表示沒寫：#397 之後開槍的兩個 cue 本來就沒有 clip（第 6 節）。`ParseSoundSettings` 另外回一份遺棄清單（每筆：cue 或段的名字＋原因）。`LoadPresentation` 把它併進 #433 G5 的同一份清單**回傳**，由呼叫 `LoadPresentation` 的一方逐筆 `Base::Log` Warning；`LoadPresentation` 自己不記（測試直接檢查清單）。清單的型別由後合併的一方在合併 gyo2 時接上。
@@ -102,10 +102,10 @@
   - E4：Plugin 不寫 log，失敗放在讀得到的狀態（放 `AudioOutput` 由本卡判，第 4 節）。
   - G2 的 `ParseEventSound` 兩卡都不動（#397）。
 - **#397（`local_b96a35f4`）**：主會話 12-04 判定 #397 §4.8 照 A：`sfx.json` 的 `local_shot`／`remote_shot` 拿掉 clip（只留 volume、maximum_distance、group），升 v7；每把武器的 `viewmodel.event_sounds.json` 加可選的 `"shoot"`。12-04 已和 #397 對齊（#397 同意以下全部）：
-  - #397 改：版本常數（v7）、開槍兩個 cue 的 clip 規則（v7 的 `local_shot`／`remote_shot` **寫了 clip 就拒絕**；其他 11 個 cue 照舊要有 clip——本卡之後，「有寫的 cue」照這條）、ClientWorld 的開槍播放（收成一個小函式：武器的 `"shoot"`＋cue 的 volume／distance）。
+  - #397 改：版本常數（v7）、開槍兩個 cue 的規則（v7 的 `local_shot`／`remote_shot` 只有 volume（必填）與 maximum_distance（選填），**寫了 clip 或 group 都拒絕**，cue 迴圈裡的 `IsShotCue` 分支；其他 11 個 cue 照舊要有 clip 與 group——本卡之後，「有寫的 cue」照這條，`IsShotCue` 分支留在「有寫」的那一支裡）、ClientWorld 的開槍播放（`PlaySounds` 的 `shotHeard` lambda：音量＝cue 的 volume × 武器 `"shoot"` 的 gain，群組用武器的，距離用 `remote_shot` 的 maximum_distance）。
   - `ParseEventSound` 兩卡都不動：保持「讀指定的那一個事件，缺就錯」；`magazine_in` 可缺、`"shoot"` 可選由呼叫端先查 `HasMember` 再呼叫（G2 在 #397 的呼叫端做）。
   - 本卡改：每個 cue 可缺（`ParseSoundSettings` 的 cue 迴圈）、三段可缺、遺棄清單、E4。
-  - 開槍 cue 沒寫（沒有值）時，即使武器有 `"shoot"` 也不播（缺＝那個效果不出）。#397 先合併；本卡跟上 gyo2 時，把 #397 那個小函式讀 volume／group 的地方改成「沒有值就不播」（只改一處）。
+  - 開槍 cue 沒寫（沒有值）時，即使武器有 `"shoot"` 也不播（缺＝那個效果不出）。#397 先合併；本卡跟上 gyo2 時，在 `shotHeard` lambda 加「cue 沒有值就 return」（只改一處）。
   - 版本：本批只放寬讀的一方，不升版（和 #433 對 G6 的判斷相同）。主會話 12-04 裁定照這樣做（HANDOFF `v8-arch-gyo2-approve-433`）：只有 #397 升 v7，先前「後合併的改 v8」作廢；本卡跟上 gyo2 時改讀 v7 的形狀。兩卡誰後合併，誰解 cue 迴圈的衝突。
   - `SoundCuesTests.cpp:59` 的 `gun_shoot` 期望值由 #397 改；本卡新增的案例只拿非開槍的 cue（例 `landing`），避開那幾列。
 
