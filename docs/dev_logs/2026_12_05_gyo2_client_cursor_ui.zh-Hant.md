@@ -1,4 +1,4 @@
-# 2026-12-05 Client 的游標與 UI：確認框鎖住游標（`v8-arch-gyo2-ui-input-set`）；全螢幕被拒的視窗只調查
+# 2026-12-05 Client 的游標與 UI：框出現時放開游標（修確認框鎖住游標）；全螢幕被拒的視窗只調查
 
 Owner：「任務卡」Client 游標與 UI（主會話 2026-12-05 開）。分支 `claude/gyo2-client-cursor-ui`（開向 `gyo2`，draft）。作者 Opus 5.5／high。
 
@@ -7,26 +7,29 @@ Owner：「任務卡」Client 游標與 UI（主會話 2026-12-05 開）。分�
 1. 使用者 12-05 試玩回報兩個問題。原話：「1）我按esc鍵的時候，鼠標沒有被釋放。2）……我改變了窗口的size，然後鼠標就沒有辦法選中按鈕了。」
 2. 缺陷 1 後來更正。原話：「不是ESC的彈出框，而是ESC選擇退出之後，彈出的第二個確認提示框，那個框鼠標沒有被釋放。」
 3. 缺陷 2 的原因，使用者的說明：兩個 Client 都是全螢幕，macOS 只讓一個進全螢幕，另一個變成視窗。
-4. 缺陷 1 的修法選 A（主會話判，HANDOFF `v8-arch-gyo2-ui-input-set`）：`world_ui` 加一個公開 set；`kUiSet` 不變。
+4. 缺陷 1 的修法先選 A（主會話判，HANDOFF `v8-arch-gyo2-ui-input-set`）：`world_ui` 加公開 set `kUiInputSet`，`ReadControls` 排在它之後，同一幀 UI 送出動作的那一下不算遊戲的點擊。實作後使用者改定機制（見缺陷 1），A 拿掉。
+5. 使用者 12-05：「對話框出現時強制放開游標，補上這個機制」「注意，不要找那種違反設計的路」「你先看下bevy 是如何實作的」「其實判斷很簡單，只要有框出現，就釋放游標，不用管是哪一頁，背包也是如此，這樣建立的才是機制」。之後同意兩點：拿掉 A；按「続ける」後，框消失的那一幀游標就交回遊戲。
 
 ## 缺陷 1：在 pause 用滑鼠點「この対戦を離れる」，確認框出來時游標被遊戲鎖住
 
-- 原因：`ReadControls` 把這一下按下也當成遊戲的點擊（`frame.click`），`Controls` 拿回了游標。進入 Leaving 頁之後，點擊都算畫面的（`loading`），所以游標一直鎖著。log：`build/evidence/gyo2-pvp-game-flow/20261205-041412/client-a.log` 第 146-153、163-170 行。
+- 原因：`ReadControls` 把這一下按下也當成遊戲的點擊（`frame.click`），`Controls` 拿回了游標。進入 Leaving 頁之後，點擊都算畫面的，所以游標一直鎖著。log：`build/evidence/gyo2-pvp-game-flow/20261205-041412/client-a.log` 第 146-153、163-170 行。
 - 重現：`client: resume: the pause's leave clicked with the mouse: ...`（`ClientTests.cpp`）。用滑鼠點 pause 的 evacuate 中心之後，修正前是 captured=true、grab=Locked，Test 失敗。
-- 修正：遊戲沒拿著游標時，同一幀 UI 送出了 `UiAction`（按鈕用掉了這一下按下），這一下就不算遊戲的點擊。`ReadControls` 要排在 UI 處理輸入之後才知道這件事。
-  - 但 `kUiSet` 也含 `PostUpdate` 的 `ComposeUi`，`PreUpdate` 的 System 寫 `after kUiSet` 會被 kernel 拒絕（D-E5）。
-  - 所以 `world_ui` 加了公開 set `kUiInputSet`（`"UiInputSystems"`），只放 `MapUiInput` 和 `UpdateUi`。`ReadControls` 排在它之後。
-  - 名字：Bevy 叫 `UiSystems::Focus`。GYO 的「焦點」已經指焦點元素（`focusedElement`）和視窗的焦點（`ReadControls` 的 `frame.focused`），所以不用這個名字（純粹 Code Review 指出）。
-  - 判準的限度（兩份審查都指出）：GYO 沒有 picking，用「送出了動作」代替 Bevy 的命中判定。按在不送動作的元素上（文字框、slider 按在目前的值），那一下仍算遊戲的；同一幀鍵盤 Enter 送出的動作，也會吃掉一次滑鼠點擊。現在的 pause 只有兩個按鈕，不會發生。之後如果有文字框或 slider 疊在遊戲上，再讓 world_ui 公開「這一幀的指標按下被哪個元素接住」（等同 Bevy 的 `HoverMap`）。
-- Bevy：
-  - `UiSystems::Focus` 是 `PreUpdate` 裡獨立的 set（`bevy_ui/src/lib.rs:91-95`），版面類的 set 在 `PostUpdate`（`:96-117`）。名字照它取。
-  - 點擊歸誰：`Pickable::should_block_lower`（`bevy_picking/src/lib.rs:205-220`）與 `build_hover_map`（`hover.rs:265-292`），上層 UI 擋住下層，這一下按下只給 UI。
-  - GYO 沒有 picking 層，「UI 用掉了這一下」由 UI 送出的 `UiAction` 表示。
-- 在 pause 的按鈕以外點畫面，照舊拿回游標並回到遊戲（`PlayOnCapture` 的說明）。
-- `pvp.resume`（「続ける」）改由 `ReadControls` 在同一幀讀，拿回游標。原本的 `Resume` System 在 Update 讀同一個 message、寫旗標、下一幀才生效，同一件事有兩條路徑，所以拿掉了 `Resume` 和 `ClientControls::resume`（純粹 Code Review 指出）。
-- 排序的測試：`ui_world: a System of the input stage after kFocusSet reads the frame's actions in the frame they are sent`。
-- 文件：`ui.zh-Hant.md` 第 4.6 節。`games/object_fps_pvp` 的 client 程式庫加 `GYO::WorldUi`（只用到 `kUiInputSet` 這個名字）。
-- master 的做法：relative mode 每幀由狀態推導（`InWorld && inputCaptured && windowFocused`，`apps/object_fps_pvp/src/Pvp/PvpApplication.cpp:1200`），UI 畫面上永遠不鎖。master 沒有遊戲中的對話框（Esc 直接離開），所以沒有這個缺陷。GYO2 是反過來：游標由 `Controls` 的點擊流程決定，頁面跟著它。
+- 機制（取代 A）：遊戲畫面有框（這個 World 的 UI 根：loading、pause、離開確認；之後的背包也一樣），游標就歸框。
+  - `present::ControlsFrame` 加 `uiHasPointer`。`Controls::Apply` 把它和「視窗失去焦點」放在同一個分支：放開游標，這一幀的點擊、Tab、滑鼠移動都不給遊戲（視角不轉、不開槍）。
+  - `ReadControls` 每幀從 UI 根算 `uiHasPointer`（`boxes.Count() != 0`），不看頁面、不看框是怎麼出現的。原本「Loading／Leaving 頁不接受點擊和 Tab」的頁面判斷拿掉。
+  - pause 也是框：框在的時候點框外、按 Tab 都不回到遊戲（以前會）。回到遊戲只有「続ける」：`Resume`（InState Paused）要求 Playing 並記下 `ClientControls::resume`；框消失後的第一幀，`ReadControls` 照點擊的規則把游標交回遊戲（這一下不算射擊）。`PlayOnCapture`（框下拿到游標就回 Playing）沒有路徑會觸發了，拿掉。
+  - A 拿掉：點到框的按鈕時框一定在，新規則已經擋下。`world_ui` 的 `kUiInputSet`、它的排序測試與突變、`ui.zh-Hant.md` 第 4.6 節的段落、client 程式庫對 `GYO::WorldUi` 的連結都回到原樣，Engine 沒有變更。
+- 對照（看過才定）：
+  - Bevy 引擎本身不自動放開游標，只照 `CursorOptions` 套用（`crates/bevy_winit/src/system.rs:590-619`）。free camera 停用時每幀放開（`crates/bevy_camera_controller/src/free_camera.rs:291-300`，鎖定只在視窗有焦點時，`:384-393`）；`examples/3d/light_probe_blending.rs:540-546` 切離 free camera 時放開；`examples/input/mouse_grab.rs` 點擊鎖、Esc 放開。
+  - Godot：editor 的 3D viewport 不可見時停用 freelook（`editor/scene/3d/node_3d_editor_viewport.cpp:3280-3293`）；游標鎖住時點擊不做 picking（`scene/main/viewport.cpp:793`、`:3670`）。
+  - master：relative mode 每幀由狀態推導（`InWorld && inputCaptured && windowFocused`，`apps/object_fps_pvp/src/Pvp/PvpApplication.cpp:1200`）。
+  - 共同點：游標由「現在誰在用輸入」每幀推導，不靠事件。GYO 的「誰在用」是「有沒有框」。
+- 限度：「框」＝這個 World 的 UI 根。現在遊戲畫面只有 `kOverlay` 一個 UI 根（HUD、命中回饋、頭頂名字都不是）。之後若有只顯示、不接受操作的 UI 根（例如按住才顯示的計分板），要讓根自己宣告拿不拿游標（Bevy 由節點宣告擋不擋下層：`Pickable::should_block_lower`，`bevy_picking/src/lib.rs:205-220`）。
+- 測試：
+  - `PvP controls: a screen whose UI takes the input gives the pointer back, and its clicks and Tab do not take it`（`ControlsTests.cpp`）：修正前失敗（captured 仍是 true、視角轉了、開了一槍）。
+  - `client: the pause comes when the window loses its focus, or the pointer is given back with Tab`：行為改了（點框外不再回到遊戲），改成點框外與 Tab 不拿游標、「続ける」拿回游標。
+  - 缺陷 1 的重現測試照留，現在由框的規則守住。
+- `ui.zh-Hant.md` 第 4.6 節不改（A 拿掉後沒有 Engine 的變更）。
 
 ## 缺陷 2：兩個 Client 都以全螢幕啟動，被拒的那個視窗（只調查，不修）
 
@@ -54,5 +57,8 @@ Owner：「任務卡」Client 游標與 UI（主會話 2026-12-05 開）。分�
 
 ## 突變
 
-- 新：`ui-focus-set-missing`（`ui_mutations.json`）、`pvp-ui-click-taken`（`games/object_fps_pvp/docs/mutations.json`）。
-- `ui-focus-set-missing` 一開始存活：kernel 對沒有排序約束、又互相衝突的兩個 System，照註冊順序決定先後（`Scheduler.cpp` 開頭說明的第 4、5 點）。world_ui 比測試的 System 先註冊，所以 `UpdateUi` 就算不在 set 裡，也照樣跑在前面。改成把讀的 System 放進一個在 world_ui 之前建置的測試用 Module（`test_focus_reader`，只掛在這一個測試），這樣只有 set 能把它排到 `UpdateUi` 之後。
+- 新：`pvp-ui-pointer-kept`（`Controls::Apply` 不看 `uiHasPointer`）、`pvp-box-pointer-unset`（`ReadControls` 不設 `uiHasPointer`）、`pvp-resume-pointer-dropped`（「続ける」不交回游標）、`pvp-resume-under-box`（「続ける」在框還在時就用掉），都在 `games/object_fps_pvp/docs/mutations.json`。
+- find 改寫：`pvp-focus-loss-kept`、`pvp-holster-uncaptured`（`Apply` 的放開分支多了 `uiHasPointer`）。
+- 拿掉：`pvp-ui-click-taken`（A 的判斷已不存在）。A 的 `ui-focus-set-missing` 隨 `ui_mutations.json` 回到原樣。
+- 結果：6/6 killed（上面 4 條新的加 2 條改寫的）。
+  - `pvp-box-pointer-unset` 第一次存活：測試是點框外、按 Tab 之後才一起檢查。突變下，點擊拿到游標、Tab 又放開，兩下互相抵消。改成每一下之後各檢查一次，就殺死了。

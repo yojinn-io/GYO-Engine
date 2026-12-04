@@ -60,7 +60,9 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
             holster = true;
         }
     }
-    if (!frame.focused) {
+    // A dialog over the game has the pointer, whichever way it came up (Bevy's free camera gives the cursor back
+    // every frame it is disabled, bevy_camera_controller free_camera.rs).
+    if (!frame.focused || frame.uiHasPointer) {
         Release();
     } else if (frame.escape) {
         Release();

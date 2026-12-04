@@ -2,7 +2,7 @@
 
 // world_ui (docs/architecture/target/v2/ui.zh-Hant.md, section 4.6): the World end of ui, in the World the UI lives
 // in (source side; default=no). It registers ui's UiRoot, UiBindings, UiRootState (UiRoot brings it), the Message
-// UiAction and the Resources UiInput and UiText, declares the public sets kUiSet and kUiInputSet and mounts, in kUiSet:
+// UiAction and the Resources UiInput and UiText, declares the public set kUiSet and mounts, in it:
 //
 // - MapUiInput (UiOptions::inputSchedule / inputStage, Main / PreUpdate, after input's kInputSet): input's Messages and
 //   state -> UiInput, the default key mapping (Tab / Shift+Tab, arrows, Enter, Escape; while a field is edited the
@@ -10,8 +10,6 @@
 //   UiInput (AGENTS §1.10: a convenient default that does not bind the author).
 // - UpdateUi (same stage, after MapUiInput): each root's runtime, its input in its camera's viewport, its actions as
 //   UiAction (Bevy's UiSystems::Focus runs in PreUpdate too, so an author's Update reads this frame's actions).
-//   MapUiInput and UpdateUi are in kUiInputSet as well: a System of the input stage that wants this frame's actions
-//   (whether the UI took a press) runs after kUiInputSet; kUiSet also holds ComposeUi, a later stage.
 // - ComposeUi (UiOptions::composeSchedule / composeStage, Main / PostUpdate, after camera's kUpdateSet): fonts into
 //   UiText, each root's draw list (glyphs drawn into the atlas, as Bevy's text_system does in the main world), the
 //   pictures requested, input's TextInputRequest while a field is edited.
@@ -46,10 +44,6 @@ struct UiOptions final {
 
 // The public set (Bevy's UiSystems): in both schedules.
 inline constexpr std::string_view kUiSet = "UiSystems";
-// The UI's input of the frame taken (MapUiInput, UpdateUi): after it, this frame's UiAction are sent (Bevy's
-// UiSystems::Focus, bevy_ui lib.rs; not named "focus" here, where that is the focused element or the window's).
-// In the input schedule only.
-inline constexpr std::string_view kUiInputSet = "UiInputSystems";
 
 class WorldUiModule final : public Orchestration::Module {
 public:

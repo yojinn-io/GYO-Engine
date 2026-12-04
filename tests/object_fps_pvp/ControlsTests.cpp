@@ -64,6 +64,35 @@ TEST_CASE("PvP controls: Tab takes and gives back the pointer; Escape and losing
     CHECK_FALSE(controls.Captured());
 }
 
+TEST_CASE("PvP controls: a screen whose UI takes the input gives the pointer back, and its clicks and Tab do not take it") {
+    Controls controls{Settings()};
+    ControlsFrame click = Focused();
+    click.click = true;
+    controls.Apply(click);
+    REQUIRE(controls.Captured());
+    const float yaw = controls.Yaw();
+    // The dialog comes up while the game has the pointer: given back in that frame, the view not turned, no shot.
+    ControlsFrame dialog = Focused();
+    dialog.uiHasPointer = true;
+    dialog.click = true;
+    dialog.fireHeld = true;
+    dialog.motion = {200.0F, 0.0F};
+    controls.Apply(dialog);
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-ui-pointer] the dialog has the pointer");
+    CHECK_MESSAGE(controls.Yaw() == yaw, "[controls-ui-pointer] the view did not turn under the dialog");
+    CHECK_FALSE(controls.Take().fire);
+    // While it is up, a click or Tab is the dialog's.
+    controls.Apply(dialog);
+    ControlsFrame tab = Focused();
+    tab.uiHasPointer = true;
+    tab.tab = true;
+    controls.Apply(tab);
+    CHECK_FALSE_MESSAGE(controls.Captured(), "[controls-ui-pointer] a click or Tab under the dialog");
+    // Gone: a click takes the pointer again.
+    controls.Apply(click);
+    CHECK(controls.Captured());
+}
+
 TEST_CASE("PvP controls: keys move and the mouse turns only while captured") {
     Controls controls{Settings()};
     controls.Face(1.0F, 0.0F);

@@ -478,19 +478,6 @@
       "target": "gyo_ui_tests",
       "cases": "ui_world:*",
       "expect": "\\[ui\\-world\\-accepts\\-input\\]"
-    },
-    {
-      "id": "ui-focus-set-missing",
-      "what": "UpdateUi is not in kUiInputSet: a System after the set reads the frame's actions a frame late",
-      "guards": [
-        "ui 4.6"
-      ],
-      "file": "engine/modules/world_ui/src/WorldUiModule.cpp",
-      "find": "options.inputStage, std::move(afterInput), inputSets));",
-      "replace": "options.inputStage, std::move(afterInput)));",
-      "target": "gyo_ui_tests",
-      "cases": "ui_world: a System of the input stage*",
-      "expect": "\\[ui\\-world\\-focus\\-set\\]"
     }
   ]
 }

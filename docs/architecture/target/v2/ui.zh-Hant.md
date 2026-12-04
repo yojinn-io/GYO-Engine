@@ -139,14 +139,12 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 | `UiText` | Resource | 第 4.4 節 |
 | `UiOptions` | `WorldDescription::options` | 各 System 的 schedule／stage、`defaultInputMapping`（預設 true） |
 
-System（都在公開的 set `kUiSet`；`MapUiInput` 與 `UpdateUi` 也在公開的 set `kUiInputSet`）：
+System（都在公開的 set `kUiSet`）：
 
 1. `MapUiInput`（`PreUpdate`，`after` `input` 的 set）：把 `KeyboardInput`、`TextCommitted`、`TextComposition` 依時刻合併（兩種 `Message` 的先後不保證，用事件的 `time` 排），加上 `ButtonInput<MouseButton>`、`CursorPosition`，寫成 `UiInput`。預設的鍵：Tab／Shift+Tab＝焦點後／前，↑↓＝焦點前／後，←→＝調整（slider），Enter／小鍵盤 Enter＝確定，Escape＝取消；編輯中：Backspace、Delete、←→、Home、End、Ctrl 或 ⌘＋A＝全選、Ctrl 或 ⌘＋V＝貼上 `window` 的剪貼簿（含 OS 的按鍵重複）。作者可以關掉它、自己寫 `UiInput`（AGENTS §1.10：預設方便、不綁作者）。
 2. `UpdateUi`（`PreUpdate`，`after` `MapUiInput`）：每個 `UiRoot`：文件讀好了就初始化 runtime、啟用畫布；用相機的視區跑 `Update`，動作寫成 `UiAction`。
 3. `ComposeUi`（`PostUpdate`）：字型加進 `UiText`、`Compose` 出繪製清單（字形在這裡點陣化進圖集）；有文字框在編輯時寫 `TextInputRequest`（開、矩形），編輯結束時寫一次關。
 4. 錯誤：寫進 `UiRootState`、那一份文件這一幀不畫；**System 不回錯誤**（回錯誤會讓 World 壞，O-11；這只是「這份文件沒做成」，E2）。
-
-`kUiInputSet`（Bevy 的 `UiSystems::Focus`，`bevy_ui/src/lib.rs:91-95`；GYO 的「焦點」已指焦點元素與視窗的焦點，不用這個名字）只在輸入的 schedule：排在它之後，就讀得到這一幀的 `UiAction`。`kUiSet` 還含 `PostUpdate` 的 `ComposeUi`，`PreUpdate` 的 System 排不到它之後（kernel 拒絕違反 stage 順序的排序）。例：遊戲在 `PreUpdate` 判斷這一下按下是不是 UI 用掉的（UI 的按鈕送出了 `UiAction`），排在 `kUiInputSet` 之後。
 
 `TextInputRequest` 兩個寫者（`world_ui`、ImGui）：照 IN-4，後跑的贏、作者排。`world_ui` 只在自己的意思改變時寫，不每幀蓋掉。
 

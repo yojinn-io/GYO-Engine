@@ -74,7 +74,6 @@
 #include "engine/world_asset/AssetView.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 #include "engine/world_time/WorldTimeModule.hpp"
-#include "engine/world_ui/WorldUiModule.hpp"
 
 #include <algorithm>
 #include <random>
@@ -111,7 +110,6 @@ namespace SM = GYO::Engine::StateMachine;
 namespace W = GYO::Engine::Window;
 namespace WA = GYO::Engine::WorldAsset;
 namespace WT = GYO::Engine::WorldTime;
-namespace WorldUi = GYO::Engine::WorldUi;
 namespace PW = object_fps_pvp::world;
 namespace VM = GYO::Engine::VoxelMap;
 
@@ -187,6 +185,8 @@ void HashValue(K::Hasher&, const ClientAssets&) {}
 
 struct ClientControls final {
     present::Controls controls;
+    // The pause's 続ける: the game takes the pointer, as a click does, in the first frame without a box.
+    bool resume = false;
     // This frame asks for the pause: it gave the pointer back (Tab, Esc, the window's focus lost), or without the
     // pointer Esc was pressed or the window lost its focus.
     bool pauseAsked = false;
@@ -621,14 +621,13 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
 }
 
 // The frame's keys and mouse into the controls (the pointer, the view, the held keys, the presses), and the window
-// asked to lock and hide the cursor while the game has it. Main/PreUpdate after the input and window sets and the UI's
-// kUiInputSet: the steps of this frame run after it, and this frame's UI actions are known.
-K::SystemResult ReadControls(K::MessageReader<Ui::UiAction> actions, K::Res<I::ButtonInput<I::KeyCode>> keys,
-                             K::Res<I::ButtonInput<I::MouseButton>> mouse,
+// asked to lock and hide the cursor while the game has it. Main/PreUpdate after the input and window sets: the steps
+// of this frame run after it.
+K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::ButtonInput<I::MouseButton>> mouse,
                              K::Res<I::AccumulatedMouseMotion> motion, K::Res<I::CursorPosition> cursor,
-                             K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<GamePageState> page,
-                             K::Res<WT::RealTime> real,
+                             K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<WT::RealTime> real,
                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
+                             K::Query<K::Read<Ui::UiRoot>> boxes,
                              K::ResMut<ClientControls> state, K::ResMut<W::WindowRequest> request) {
     ClientControls& c = state.Get();
     // A new life of the own player (joined or respawned) faces its spawn.
@@ -640,30 +639,19 @@ K::SystemResult ReadControls(K::MessageReader<Ui::UiAction> actions, K::Res<I::B
             c.facedLife = combat.lives;
         }
     });
-    // While the loading screen (or the leave's) is up the pointer stays the player's: a click or Tab is for the screen
-    // (its 中止; the leave's buttons).
-    const GamePage shown = page->Current().value_or(GamePage::Loading);
-    const bool loading = shown == GamePage::Loading || shown == GamePage::Leaving;
+    // A box over the game (a UI root of this World: the loading screen, the pause, the leave's confirmation) has the
+    // pointer, whichever way it came up: its clicks and Tab are its own. Derived every frame from the roots shown.
+    const bool boxShown = boxes.Count() != 0;
     present::ControlsFrame frame;
     frame.seconds = static_cast<double>(real->elapsed) / 1e9;
     frame.focused = !window->known || window->focused;
     frame.insideWindow = cursor->position.has_value();
-    frame.tab = !loading && keys->JustPressed(I::KeyCode::Tab);
+    frame.uiHasPointer = boxShown;
+    frame.tab = keys->JustPressed(I::KeyCode::Tab);
     frame.escape = keys->JustPressed(I::KeyCode::Escape);
-    // This frame's UI actions (sent before this System: kUiInputSet). While the game does not have the pointer, a press
-    // that came with one (a button of the pause) is the UI's, not the game's. Bevy keeps the game under a UI node from
-    // the press by its hit test (bevy_picking hover.rs build_hover_map, lib.rs Pickable::should_block_lower); GYO has no
-    // picking, and takes the action for the hit: a press on an element that sends nothing (a text field, a slider at
-    // its value) is still the game's. pvp.resume (the pause's 続ける) takes the pointer as a click would.
-    const bool before = c.controls.Captured();
-    bool acted = false;
-    bool resume = false;
-    for (const Ui::UiAction* action : actions.Read()) {
-        acted = true;
-        resume = resume || action->action == "pvp.resume";
-    }
-    const bool press = mouse->JustPressed(I::MouseButton::Left) && !(acted && !before);
-    frame.click = !loading && (press || (resume && !before));
+    // 続ける takes the pointer as a click would, once its box is gone.
+    const bool resume = !boxShown && std::exchange(c.resume, false);
+    frame.click = mouse->JustPressed(I::MouseButton::Left) || resume;
     frame.jump = keys->JustPressed(I::KeyCode::Space);
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
@@ -681,6 +669,7 @@ K::SystemResult ReadControls(K::MessageReader<Ui::UiAction> actions, K::Res<I::B
     frame.right = keys->Pressed(I::KeyCode::D);
     frame.crouch = keys->Pressed(I::KeyCode::ControlLeft);
     frame.motion = motion->delta;
+    const bool before = c.controls.Captured();
     c.controls.Apply(frame);
     const bool focusLost = c.focused && !frame.focused;
     c.focused = frame.focused;
@@ -1987,13 +1976,18 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
 
 // Playing -> Paused when the pointer is given back (Tab, Esc, the focus lost) or Esc is pressed: a change, not a pointer
 // the game never had (a game that begins shows itself; its first click takes the pointer, ReadControls). Paused ->
-// Playing when the game takes it again (a click, Tab, 続ける).
+// Playing by 続ける only: the pause's box has the pointer, a click or Tab under it is the box's (ReadControls); the game
+// takes the pointer once the box is gone.
 K::SystemResult PauseOnRelease(K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page) {
     if (controls->pauseAsked) page->Request(GamePage::Paused);
     return {};
 }
-K::SystemResult PlayOnCapture(K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page) {
-    if (controls->controls.Captured()) page->Request(GamePage::Playing);
+K::SystemResult Resume(K::MessageReader<Ui::UiAction> actions, K::ResMut<ClientControls> controls, K::ResMut<GamePageRequest> page) {
+    for (const Ui::UiAction* action : actions.Read()) {
+        if (action->action != "pvp.resume") continue;
+        controls->resume = true;
+        page->Request(GamePage::Playing);
+    }
     return {};
 }
 
@@ -2865,7 +2859,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     K::Mount readMount;
     readMount.schedule = std::string(O::DefaultSchedules::frame);
     readMount.stage = std::string(O::DefaultSchedules::preUpdate);
-    readMount.after = {std::string(I::kInputSet), std::string(W::kWindowSet), std::string(WorldUi::kUiInputSet)};
+    readMount.after = {std::string(I::kInputSet), std::string(W::kWindowSet)};
     read.mounts.push_back(std::move(readMount));
     r.AddSystem<&ReadControls>(std::move(read));
     K::SystemOptions interpolate;
@@ -2929,7 +2923,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&TakeOverlay>(onPage("object_fps_pvp.ExitLeaving", SM::ExitScheduleName(GamePage::Leaving)));
     r.AddSystem<&ShowLoading>(inPage("object_fps_pvp.ShowLoading", SM::InState<GamePage, GamePage::Loading>(), {"object_fps_pvp.TrackReadiness"}));
     r.AddSystem<&PauseOnRelease>(inPage("object_fps_pvp.PauseOnRelease", SM::InState<GamePage, GamePage::Playing>()));
-    r.AddSystem<&PlayOnCapture>(inPage("object_fps_pvp.PlayOnCapture", SM::InState<GamePage, GamePage::Paused>()));
+    r.AddSystem<&Resume>(inPage("object_fps_pvp.Resume", SM::InState<GamePage, GamePage::Paused>()));
     r.AddSystem<&StashRefusedEntries>(InUpdate("object_fps_pvp.StashRefusedEntries"));
     r.AddSystem<&Evacuate>(InUpdate("object_fps_pvp.Evacuate", {"object_fps_pvp.StashRefusedEntries"}));
     r.Resource<EntryCarried>({.name = "object_fps_pvp.EntryCarried"});

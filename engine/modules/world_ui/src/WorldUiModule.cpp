@@ -383,13 +383,12 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui:
 }
 
 Kernel::SystemOptions InSet(std::string name, const std::string& schedule, const std::string& stage,
-                            std::vector<std::string> after, std::vector<std::string> alsoIn = {}) {
+                            std::vector<std::string> after) {
     Kernel::SystemOptions system;
     system.name = std::move(name);
     Kernel::Mount mount;
     mount.schedule = schedule;
     mount.stage = stage;
-    mount.sets = std::move(alsoIn);
     mount.sets.push_back(std::string(kUiSet));
     mount.after = std::move(after);
     system.mounts.push_back(std::move(mount));
@@ -414,17 +413,15 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<Ui::UiInput>({.name = "UiInput"});
     r.Resource<Ui::UiText>({.name = "UiText"});
     r.Set({.name = std::string(kUiSet), .schedule = options.inputSchedule});
-    r.Set({.name = std::string(kUiInputSet), .schedule = options.inputSchedule});
     if (options.composeSchedule != options.inputSchedule) {
         r.Set({.name = std::string(kUiSet), .schedule = options.composeSchedule});
     }
     std::vector<std::string> afterInput{std::string(Input::kInputSet)};
-    const std::vector<std::string> inputSets{std::string(kUiInputSet)};
     if (options.defaultInputMapping) {
-        r.AddSystem<&MapUiInput>(InSet("MapUiInput", options.inputSchedule, options.inputStage, afterInput, inputSets));
+        r.AddSystem<&MapUiInput>(InSet("MapUiInput", options.inputSchedule, options.inputStage, afterInput));
         afterInput.push_back("MapUiInput");
     }
-    r.AddSystem<&UpdateUi>(InSet("UpdateUi", options.inputSchedule, options.inputStage, std::move(afterInput), inputSets));
+    r.AddSystem<&UpdateUi>(InSet("UpdateUi", options.inputSchedule, options.inputStage, std::move(afterInput)));
     r.AddSystem<&ComposeUi>(InSet("ComposeUi", options.composeSchedule, options.composeStage,
                                   {std::string(Camera::kUpdateSet)}));
     setup.Prepare([](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
