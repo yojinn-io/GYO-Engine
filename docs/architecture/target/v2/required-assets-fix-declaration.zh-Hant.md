@@ -6,7 +6,9 @@
 
 - **狀態**：
   - A1～A3、B2～B4：使用者 2026-12-04 在主會話說「#433 核准」（head `9fa5b9037`，HANDOFF `v8-arch-gyo2-approve-433`），已動工。
-  - **修訂 1（2026-12-05）**：第 9 節三題使用者在 side chat 決定（E3「C，下一個」、E2「D，留清單，下一個」、M4「B，下一個」；主會話轉述，HANDOFF `v8-arch-gyo2-required-fix-e3-summary-exclude`、`-e2-typed-targets`、`-m4-reader-defaults`）。本修訂：拿掉 B1（併入 E2 的 D）、新增 PR C（C1、C2）、PR B 加 B5（4.4 節）。**C1、C2、B5 等使用者本人在主會話核准修訂後才動工**；side chat 的決定不等於動工前核准。
+  - **修訂 1（2026-12-05）**：第 9 節三題使用者在 side chat 決定（E3「C，下一個」、E2「D，留清單，下一個」、M4「B，下一個」；主會話轉述，HANDOFF `v8-arch-gyo2-required-fix-e3-summary-exclude`、`-e2-typed-targets`、`-m4-reader-defaults`）。本修訂：拿掉 B1（併入 E2 的 D）、新增 PR C（C1、C2）、PR B 加 B5（4.4 節）。
+  - **修訂 2（2026-12-05）**：使用者看過修訂 1 後在 side chat 說「A，下一個」（主會話轉述，HANDOFF `v8-arch-gyo2-required-fix-rev1-review`）：照修訂 1，改兩點——C2「宣告排除又寫了雜湊函式」現在就定成登記時 `static_assert` 擋下（不留到子宣告）；B5 `placeholder_color` 不寫改成給預設顏色（文字顏色降低 alpha，照 Godot）。另兩點照本卡的做法：C1 的 `ApplyInput<T>` 模板標籤（名字常數由 `"ApplyInput:"` 加 T 的名字常數在編譯期組成；要改元件登記的形狀時動工時停下來問）、B5 的 `rect` 預設填滿父元素。
+  - **C1、C2、B5 等使用者本人在主會話核准修訂 2 後才動工**；side chat 的決定不等於動工前核准。
   - 作者 Opus 5.5／high（任務卡，GYO2 重建主會話 `local_cb825af5` 開出）。
 - **使用者原話**（主會話轉述）：「審查結果，開一張新卡處理。如果對應的功能還有活動的任務卡的話，只是通知就好。」
 - **審查報告**：`build/evidence/gyo2-required-assets-review/report-2026-12-04.zh-Hant.md`（主 checkout，git 不追蹤；審查卡 `local_69286633`，基準 `origin/gyo2` `71fe5b46d`）；gyo2 HANDOFF `v8-arch-gyo2-hardcoded-required-review-result`。
@@ -122,7 +124,7 @@
 - BL-5 改寫成「讀不到是告知，不是啟動錯誤」：**這是改 Design Invariant**。使用者 2026-12-04 在 side chat 選 A 時已含 B4 改 BL-5（HANDOFF `v8-arch-gyo2-required-fix-bl5-preview`）；最終文字在合併前核准。
 - 系譜：Godot 記錄後改用預設的 splash（`godot/main/main.cpp:3994-4000`）；本卡不換成 Engine 的圖，只畫背景。
 
-### 4.4 第 9 節的決定帶來的批次（修訂 1）
+### 4.4 第 9 節的決定帶來的批次（修訂 1、修訂 2）
 
 這三批推翻既有決定，最終文字在合併前核准。細節（命名、介面形狀）在各批動工時照命名規範與別家源碼自己判；碰到下面「要先問」的才停下來問。
 
@@ -148,7 +150,7 @@
   - net → rollback（`NetModule.cpp:264` 的 `"RunRollback"`；`NetModule.cpp:15-16` 已 include rollback）
   - 直接寫字串、要改成標籤的：`NetModule.cpp:225-264`（7 處）、`BootLogoModule.cpp:186`（1 處）。
 - 呼叫點（`git grep` 寫 `before`／`after`／`sets`／`r.Set` 的行，含少量雜訊，動工時列實際清單）：engine 約 41、plugins 23、games 107、tests 203、tools 9、examples 3。
-- **動工時要先定、可能要問的**：名字由執行期組出來的目標——`Replication.hpp:1228` 的 `"ApplyInput:" + name`（`ClientWorld.cpp:2713` 排在它前面）、`SDLWindowPlugin.cpp:213-219` 與 `WorldUiModule.cpp:385-393`、`RuntimeWorld.cpp:342-343` 這類把目標當參數傳的輔助函式。參數化的輔助函式改成收標籤（模板或標籤值）是機械式的；`ApplyInput:<元件名>` 這種「每個型別一個 System」要一個模板標籤（例 `Net::ApplyInput<PlayerInput>`），它的名字常數怎麼組（元件的名字今天是登記時的執行期字串）會碰到「名字一律顯式」。本卡的建議：模板標籤的名字常數由元件型別自己的顯式名字常數組成；若要動元件登記的形狀，就停下來問。
+- **動工時要先定、可能要問的**：名字由執行期組出來的目標——`Replication.hpp:1228` 的 `"ApplyInput:" + name`（`ClientWorld.cpp:2713` 排在它前面）、`SDLWindowPlugin.cpp:213-219` 與 `WorldUiModule.cpp:385-393`、`RuntimeWorld.cpp:342-343` 這類把目標當參數傳的輔助函式。參數化的輔助函式改成收標籤（模板或標籤值）是機械式的；`ApplyInput:<元件名>` 這種「每個型別一個 System」要一個模板標籤（例 `Net::ApplyInput<PlayerInput>`），它的名字常數怎麼組（元件的名字今天是登記時的執行期字串）會碰到「名字一律顯式」。本卡的建議：模板標籤的名字常數由元件型別自己的顯式名字常數組成；若要動元件登記的形狀，就停下來問。〔修訂 2：使用者同意照這個做法——`ApplyInput<T>` 的名字常數在編譯期由 `"ApplyInput:"` 加 T 的名字常數組成；要改元件登記的形狀時，動工時停下來問〕
 - stage、schedule 的名字照舊是字串（不在 E2 的範圍）。
 - 系譜：
   - Bevy：`SystemSet` 是型別（`bevy_ecs/src/schedule/set.rs:59-75` 的 `define_label!`），`before`／`after` 收 `IntoSystemSet`（`schedule/config.rs:376`、`:403`），system fn 本身也可當目標（`set.rs:265-290`，`SystemTypeSet` `:184`）。目標不存在時自動建空 set、順序靜默消失（`schedule.rs:1198-1219`）。
@@ -159,11 +161,15 @@
 - 使用者原話（主會話轉述）：「C，下一個」。
 - 改：
   - 登記元件、Resource、訊息時可以宣告「不進摘要」（暫名 `summary = false`，正式名稱照命名規範定）。宣告了的型別不進 `World::Summary`。
-  - 宣告了的型別不寫雜湊函式；權威 `authority.Component<T>` 在編譯期查「有沒有雜湊函式」（DI-A 12），所以排除的型別登記給權威會編譯不過——這個檢查重新有效。
+  - 宣告做成**編譯期**的（型別上的常數或登記的模板參數，形狀在 C2 動工時照命名規範與 Bevy、lightyear 定），不做成執行期選項。
+  - 宣告了的型別不能有雜湊函式：登記處 `static_assert(!(宣告排除 && Hashable<T>))`（`Hashable` 是 `engine/ecs/kernel/include/engine/kernel/Hash.hpp:89` 現有的 concept），編譯錯誤的訊息點名型別。〔修訂 2〕
+  - 理由（使用者，修訂 2）：同一個雜湊函式同時給 `World::Summary` 和權威 digest 用；權威同步的型別一定是模擬狀態、一定要進摘要，所以「排除但又有函式」本身就是矛盾，不該留到執行期。
+  - 權威 `authority.Component<T>` 在編譯期查「有沒有雜湊函式」（DI-A 12）：排除的型別沒有函式，登記給權威會編譯不過——這個檢查重新有效。
   - 沒宣告、也沒有雜湊函式、在 World 裡有值的型別：照 (d) 在 `Summary` 回 `HashMissing`。
   - 現有 218 個空的 `HashValue(...) {}`（9.1 節的數法）改成宣告、刪掉空函式。
 - 改寫：DI-KS 27（`kernel.zh-Hant.md:115`：排除的型別不雜湊）、DI-KS 25（`FrozenRegistry` 列出每個型別在不在摘要裡）。摘要格式 `gyo.kernel.world-summary` 要不要升版：排除的型別今天是空函式（雜湊不寫任何位元組），改成不呼叫，結果相同；C2 動工時以 J-32 golden 實測，結果不同才升。
-- **動工時要先定的**：宣告了又寫了雜湊函式（兩者矛盾）時怎麼辦。本卡的建議：如果宣告做成編譯期（型別上的常數或登記的模板參數）就可以用 `static_assert` 擋；做成執行期選項就只能「宣告優先、函式不呼叫」。前者會新增一個編譯期規則，後者會留下一個看不見的矛盾；選哪個在 C2 的子宣告比過 Bevy、lightyear 再定，推翻 (d) 的部分才問。
+- ~~動工時要先定的：宣告了又寫了雜湊函式時怎麼辦~~〔修訂 2：已定，登記時 `static_assert` 擋下，見上〕。
+- **動工時要先定、可能要問的**：宣告放在型別上還是登記處。放在型別上，218 處空函式就地換成宣告；放在登記處，宣告搬到各個登記的地方（和型別分開）。兩者都能 `static_assert`；若要改元件登記的形狀，同 C1 的規則，停下來問。
 - 系譜：Unity `[ChunkSerializable]`（作者宣告的出口，`Serialization/SerializeUtility.cs:2213-2229`）；lightyear 逐型別 opt-in（9.1 節表）。
 
 **B5：`gyo.ui` 的 reader 用預設值（M4 的 B）**
@@ -172,7 +178,10 @@
   - `rect` 與它的五個欄位可以不寫（`:206-214`、`:474`），用預設值（下表）。
   - 填色類不寫＝不畫那一層：panel `color`（`:484`）、`background.normal`（`:366`）、slider 三色（`:511-513`）、image `tint`（`:491`）。
   - `text_color` 不寫＝白（`:383-384`）。
-  - `placeholder_color`（`:540-541`）不寫＝不畫 placeholder（本卡判：它是「填色類」同一型——沒寫就不要這個效果；寫進第 10 節）。
+  - `placeholder_color`（`:540-541`）不寫＝**文字顏色降低 alpha**（下表）。依 M4 B 的分類 placeholder 屬文字類，不屬填色類：文字類不寫給預設顏色，填色類不寫不畫。〔修訂 2；修訂 1 原本是「不寫＝不畫 placeholder」〕
+    - 讀進來時 `placeholderColor` 留空字串；執行期（`UiRuntime.cpp:824-829`）在空字串時用「這個 text_field 的文字顏色，alpha 乘 0.6」。
+    - 驗證（`UiValidation.cpp:421-422`）：空字串改成合法（＝用預設）；寫了名字但調色盤裡沒有，照舊拒絕。`UiValidationRuleTests.cpp:364`「placeholder colour missing」那一列逐條改判定。
+    - writer（`UiSerialization.cpp:302-306`）：`placeholderColor` 是空字串時不寫 `placeholder_color` 這個鍵（寫出空字串會變成一個不存在的顏色名）。三個 golden 都寫了值，不受影響。
   - 照舊必填：根層級 `fonts`、`default_font`、`colors`（`:738-747`），canvas `backdrop_color`（`:686`）。
   - writer 照舊全寫，三個 golden 不動，不升版本（不出 v3）。「golden 不動」以實際測試確認。
 - `rect` 預設值（草案；本卡判「填滿父元素」，最終在合併前給使用者看）：
@@ -185,7 +194,15 @@
   | `position` | (0, 0) | 不偏移 |
   | `size_delta` | (0, 0) | 和父元素同大 |
 
+  - 修訂 2：使用者同意「填滿父元素」（相當於 Godot 的 Full Rect）。對照：Godot `Control` 預設零大小（`scene/gui/control.h:231-232`），Bevy 預設 auto（`ui_node.rs:816` 起的 `Node::DEFAULT`）。
   - 比過的另一型：uGUI 新建 `RectTransform` 是錨點置中＋100×100、Godot `Control` 是左上角＋0×0。前者要一個沒有根據的魔數，後者畫出來看不到；「填滿父元素」兩個問題都沒有，只寫一行字的 HUD 文件不寫 `rect` 也看得到。
+- 文字類的預設值（修訂 2，給使用者看）：
+
+  | 欄位 | 不寫時 | 根據 |
+  |---|---|---|
+  | `text_color` | 白 (1, 1, 1, 1) | Bevy `TextColor` 預設白（`bevy_text/src/text.rs:1492-1497`） |
+  | `placeholder_color` | 這個 text_field 的文字顏色，alpha × 0.6（`text_color` 也沒寫時＝(1, 1, 1, 0.6)） | Godot LineEdit 的 `font_placeholder_color` 是 `font_color` 同色、alpha 0.6（`scene/theme/default_theme.cpp:101`、`:107`、`:425`）。Godot 的 `font_color` 是淺灰 0.875；我們的文字預設是白，所以只照「同色、alpha 0.6」的比例，不照它的灰階值 |
+
 - 上段：`gyo.ui` 資料契約（Editor↔Runtime）的接受範圍。
 - 文件：`ui.zh-Hant.md` 寫預設值表（最終文字在合併前核准）。
 
@@ -245,7 +262,7 @@ v8-arch-gyo2-required-assets-fix（三個 PR；修訂 1）
 | C1 | camera、transform 的守衛（`CameraTests.cpp`、`TransformTests.cpp` 各 1 處 D-E4）與突變 `tf-set-membership-missing`、`cm-update-set-missing`、`tf-default-stage-last` 的殺法 | TF-1、CM-1：set 之後的 System 讀到這一幀的值 | 不再靠啟動錯誤殺 | 由行為案例殺（讀 set 之後的 System 讀到舊值）；存活就補行為案例，不改回啟動錯誤 | 突變重跑結果 |
 | C1 | 新增：排序指向宣告過的空 set（E1） | 宣告過的名字是名字 | 不加邊、不報錯 | 不進「未解析的排序」清單（同一案例鎖住） | 新案例 |
 | C2 | 新增：宣告「不進摘要」的型別有值 → `Summary` 成功、不含它；沒宣告也沒函式的照舊 `HashMissing` | 比摘要的測試對模擬狀態不盲 | 宣告了的不再要空函式 | 沒宣告的照舊報（同一案例鎖住）；J-32 golden 照過 | 新案例＋突變「宣告了仍雜湊」「沒宣告也略過」 |
-| B5 | 新增：`rect`／填色類／`text_color`／`placeholder_color` 不寫 → 讀得進、用預設或不畫那一層 | 寫了的要寫對 | 缺這些欄位不再拒絕 | 寫了但型別錯照舊拒絕（保留或新增列）；根層級 `fonts`、`default_font`、`colors` 與 `backdrop_color` 缺了照舊拒絕；三個 golden 逐 byte 照過 | 新案例；golden 測試輸出 |
+| B5 | 新增：`rect`／填色類／`text_color`／`placeholder_color` 不寫 → 讀得進；`rect`、文字類用預設值，填色類不畫那一層（修訂 2：`placeholder_color` 改成預設＝文字顏色 alpha × 0.6）。`UiValidationRuleTests.cpp:364` 的「placeholder colour missing」：空字串不再拒絕，改成用預設 | 寫了的要寫對 | 缺這些欄位不再拒絕 | 寫了但型別錯照舊拒絕（保留或新增列）；根層級 `fonts`、`default_font`、`colors` 與 `backdrop_color` 缺了照舊拒絕；三個 golden 逐 byte 照過 | 新案例；golden 測試輸出 |
 | B4 | [bl-e1-path]、[bl-e1-root]、[bl-e2]、[bl-e3]（`tests/common/boot_logo/`） | 作者的圖讀不到要讓作者知道、不換成 Engine 的圖 | Product 不再起不來 | 改成：Product 起得來、`Failure()` 帶對的碼、畫面只有背景（沒有 Engine 的圖）、時間與閘門照常 | 改後的案例＋突變「讀不到時換成 Engine 的圖」 |
 
 ## 7. 驗證
@@ -257,7 +274,7 @@ v8-arch-gyo2-required-assets-fix（三個 PR；修訂 1）
 ## 8. 對齊
 
 - **#397 空手揮拳**（`local_b96a35f4`，同檔 `CharacterRig.cpp`、`ClientWorld.cpp`、`HoldingTests.cpp`、`ClientTests.cpp`）：2026-12-04 已傳訊問它會不會改 `WeaponSet` 的兩個 throw 與 [tp-table-refused]（它目前的 diff 只改 `CharacterRig.cpp:287`、`:296`）。重疊時以 #397 為準。**#397 回覆（2026-12-04）**：不改 `WeaponSet` 的兩個 throw，也不改 [tp-table-refused]；它在 `CharacterRig.cpp` 只改 character.json 版本與 `default_weapon`，在 `HoldingTests.cpp` 只改「the shipped character reads its own set and one per weapon…」那個案例（拳頭的組只給 shoot、[tp-fists-set]、[tp-shot-seconds]），沒碰 [tp-table-refused]（它的分支上在 `:249-251`）；之後要動這一段會先通知本卡。拳頭的第三人稱表只有 shoot、沒有彈匣，放寬 throw 不影響它。A2 照本宣告做。`ClientWorld.cpp` 裡 #397 改的是 `LoadViewmodel` 與姿勢，本卡改 `LoadPresentation` 前半與 `RequestAssets` 的 socket，不同段。
-- **#427 音效**（同檔 `ClientWorld.cpp` 的 `LoadPresentation:3380`、`SoundCues.cpp`）：本卡只改 `sfx.json` 不在時的處理；檔內的 cue 與 `groups`、`spatial`、`footsteps` 三段歸音效卡的下一批（G4、E4）。2026-12-04 對齊：`sfx.json` 不在＝預設建構的 `SoundSettings`（0 個 cue）＋遺棄清單一筆；`ParseSoundSettings` 回 settings＋它自己的遺棄清單（每 cue／段一筆），`LoadPresentation` 把它併進同一份清單回傳，由呼叫的一方逐筆 `Base::Log`（`LoadPresentation` 自己不記）。兩邊誰後合併，誰在合併 gyo2 時接上。
+- **#427 音效**（同檔 `ClientWorld.cpp` 的 `LoadPresentation:3380`、`SoundCues.cpp`）：本卡只改 `sfx.json` 不在時的處理；檔內的 cue 與 `groups`、`spatial`、`footsteps` 三段歸音效卡的下一批（G4、E4）。2026-12-04 對齊：`sfx.json` 不在＝預設建構的 `SoundSettings`（0 個 cue）＋遺棄清單一筆；`ParseSoundSettings` 回 settings＋它自己的遺棄清單（每 cue／段一筆），`LoadPresentation` 把它併進同一份清單回傳，由呼叫的一方逐筆 `Base::Log`（`LoadPresentation` 自己不記）。兩邊誰後合併，誰在合併 gyo2 時接上。2026-12-05 #435 審查後改形：parser 只回 settings，沒寫的東西由純函式 `present::LeftOut(const XSettings&)` 推出，欄位叫 `leftOut`；本卡的三個 parser 同一天跟進（dev_log `2026_12_05_gyo2_required_assets_fix_review`），檔不在時只寫檔那一筆。
 - **#431 安全屋 T**（同檔 `ClientWorld.cpp`，改的是規則層與 BuildGame）：不同段。
 - **#428 tools-port**：B3 之後通知它 `preview` 可能沒有。
 - 跟上 gyo2 一律 fetch＋merge，不 rebase、不強推。
@@ -357,7 +374,7 @@ v8-arch-gyo2-required-assets-fix（三個 PR；修訂 1）
 ## 10. 本卡自己判的、可以推翻的
 
 - E1：空 set 的遞移不保留（和 Bevy 不同），理由見 4.3。〔修訂 1：E1 併進 C1，這一條照舊適用於 C1 的空 set〕
-- B5：`placeholder_color` 不寫＝不畫 placeholder（歸填色類）；`rect` 預設「填滿父元素」（4.4 節表）。
+- B5：`rect` 預設「填滿父元素」（4.4 節表）。〔修訂 2：使用者同意；`placeholder_color` 改由使用者定為預設顏色，不再是本卡自判〕
 - C1：模板標籤的名字常數由元件型別自己的顯式名字組成（4.4 節）；要動元件登記的形狀時先問。
 - M1：`Update` 簽名不變，回報只放在 `Compose` 的 `skipped`。
 - M2：沒列進 `focus_order` 的元素不進鍵盤導覽（Bevy 型），不自動補順序（Godot 型）。
