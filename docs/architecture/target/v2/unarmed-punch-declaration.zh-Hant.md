@@ -1,6 +1,6 @@
 # 空手揮拳：事前宣告（`v8-arch-gyo2-unarmed-punch`）
 
-任務卡 2026-11-30。這份是事前宣告；修訂 4 已由使用者核准（修訂 5），**修訂 7 也已核准**（修訂 8，「#397 修訂 7 核准，Jab／Cross 隨機」）。實作排在換槍 #384 合併之後（F1，已定）。**收槍的目標怎麼記（K）已定 K3′**（修訂 12）；K3′ 的實作排在 #427（音效）合併進 `gyo2` 之後。修訂 12 已由使用者動工前核准（「#397 修訂 12 核准」）；**修訂 13（第一人稱的事件表）是使用者已定的方向，照主會話的指示寫完直接做**。作者 Opus 5.5／high。
+任務卡 2026-11-30。這份是事前宣告；修訂 4 已由使用者核准（修訂 5），**修訂 7 也已核准**（修訂 8，「#397 修訂 7 核准，Jab／Cross 隨機」）。實作排在換槍 #384 合併之後（F1，已定）。**收槍的目標怎麼記（K）已定 K3′**（修訂 12）；K3′ 的實作排在 #427（音效）合併進 `gyo2` 之後。修訂 12 已由使用者動工前核准（「#397 修訂 12 核准」）；**修訂 13（第一人稱的事件表）是使用者已定的方向，照主會話的指示寫完直接做**；修訂 14（玩家身上的 `WeaponTiming` 公開）是主會話判的。作者 Opus 5.5／high。
 
 修訂 1（2026-11-30）：照主會話轉來的使用者問題「第一人稱的動畫，能不能用第三人稱的來改？」，第 2.4 節加 `Model::Retarget` 的查證與兩套 rest pose 的比較，第 3 節加網路查證（UAL 能不能做第一人稱），決策點 E 改成主會話給的三個方向（E1 離線、E2 執行期、E3 真第一人稱）加 E4（E2 原型→E1 精修）、E5（不畫）。推薦不變（E1）。
 
@@ -43,6 +43,8 @@
 修訂 12（2026-12-04）：**K 已定 K3′**（主會話轉來，HANDOFF `v8-arch-gyo2-unarmed-k3prime`）。原話：「照建議」（回答 side chat 問的 K3′／K1）。比過的：第 13.6 節的 K1 與 K3′。理由（side chat 轉述）：這一輪是建機制，保守的選項會被上層蓋住、沒人回頭改；K1 留下的形狀之後還得改，codec 屆時一樣要升版。照第 13.6 節卡片的建議一起定：加建構函式（第 13.7 節）、`ActiveItemCodec` 版本 2 → 3。**先後**：#427 先合併（K3′ 會碰 #427 的 `change.target != 0` 那一行），K3′ 的實作在 #427 合進 `gyo2` 之後 merge `gyo2` 再接上；那一行由本批改。第 12.1、13 節、第 9.1～9.3 節、第 4.9 節跟著改。**這不是動工前核准**；動工前核准仍要使用者在主會話給。本分支已 merge `origin/gyo2` `8c2613c3`（`87c8c3da` 之後只改文件，第 13 節的行號不變）。
 
 修訂 13（2026-12-04）：**第一人稱改成「事件 → 片段」的表**（主會話轉來，HANDOFF `v8-arch-gyo2-viewmodel-event-clip-table`；起因是第 0～2 步碰到停止條件 7：拳頭沒有 `Reload`／`Draw`／`Hide`，Client 讀不進來）。使用者原話（先提方向）：「這個能改到配置裡面去嗎？查一下各家，是如何做動畫的？我感覺這個就是一個類似事件的東西。不一定需要規定的素材，而是我什麼狀態下觸發了什麼Event，畫面出現了什麼片段，如果送出的事件沒有對應實現，畫面就沒有變化（遺棄事件）」；看完對照後：「照 Bevy 的方式改，遺棄事件選 B，轉給主會話。」比過的：遺棄事件 A（靜默丟掉）與 B（每把武器、每個事件只記一次 log），選 B；原本卡片問的 viewmodel 整個改選填（A）／等素材（B）／臨時片段（C）因此不成立。主會話判在本批做、寫完修訂 13 推上後直接接著做（使用者已定的方向）；估時超過 1.5 倍、要動 Engine、碰到其他使用者決定時停下。範圍、檔案、測試、突變、估時在第 14 節。拳頭的 `Idle`、`Shoot` 片段未交時：**使用者選 D**（主會話轉來，HANDOFF `v8-arch-gyo2-fists-fp-clips-d`；原話「D，轉給主會話」）——拳頭的表先不列第一人稱片段，事件全部遺棄（第一人稱畫面不變，每事件記一次 log），傷害、冷卻、第三人稱出拳照常；片段交了只在表裡補兩列、程式不動；#397 的 PR 不等素材。比過的：B 等片段才收 PR、C 先放「仮」臨時片段。
+
+修訂 14（2026-12-04）：**玩家身上的 `WeaponTiming` 公開複製**（主會話判，HANDOFF `v8-arch-gyo2-unarmed-weapon-timing-public`；原本第 4.2、4.5 節寫私人）。起因：實作時發現 Engine 的 `privateComponent` 是「整個型別」的開關（`engine/net/Replication.hpp` `ComponentEntry::privateComponent`；誰看得到由 `PeerVisibility::ShowPrivate<T>(entity)` 逐實體開），而物品上的 `WeaponTiming` 本來就公開（第三人稱的換彈動畫、Match 擺 hitbox 讀 `ReloadOf`）。查證：沒有呈現或判定要讀別人預設武器的時序（`ReloadOf` 對沒有彈匣的武器回空，第三人稱出拳讀 `ShotRecord`／`lastShotTick`）；公開也不多洩漏：預設武器一定沒有彈匣（`reloadEndTick` 恆 0），`nextShotTick`＝公開的 `lastShotTick`＋規則的冷卻；頻寬每一拳每個 Peer 多一筆 16 B 差分；rollback digest 不受影響（`authority.Component<WeaponTiming>` 本來就在）。比過的：B 型別改私人、`ShowPlayers` 對每個 Peer 開全部物品的時序（約 10 行，O(Peer×物品)，物品那份變成「私人但人人看得到」、動到 I1 已合併的物品複製）；C 另立玩家專用的私人型別（`Wielded.state` 一條路拆兩條，`UseWeapons`／`Die`／重生／`AnimatePlayers`／`JudgeShots` 都要分）。選 A（保持公開）：私人藏不住任何東西，B、C 只是為了對應宣告字面加結構。第 4.2、4.5、9.1、9.7、9.8 節跟著改。
 
 **使用者原話**（最初）：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 
@@ -238,7 +240,7 @@ I1 第 3.5 節定了「讀玩家的那一件只有一個函式」。本批把它
 | 指到一格、那一格是空的或不是武器 | 沒有（不開槍、不換彈），照 I1 | — | — |
 
 - `FinalWeaponRules(world, weapon, holder)`（I1 第 2.5 節）的**參數形狀不變**：`weapon == 0` 時回傳 `holder` 角色的預設武器的基礎值（之後的修正值，例如拳套加傷害，一樣在函式裡面找）。
-- 預設武器的 `WeaponTiming`：玩家生成時就給（固定登記、一律存在，和 `ActiveItem` 同一處）；**同一個 component 型別**，私人複製給擁有者、回滾，和物品上的 `WeaponTiming` 一樣。I1 的私人複製 System 是「`ItemIn.holder` 的 `Owner`」，本批加「自己有 `Owner` 的就是自己」。
+- 預設武器的 `WeaponTiming`：玩家生成時就給（固定登記、一律存在，和 `ActiveItem` 同一處）；**同一個 component 型別**，公開複製、回滾，和物品上的 `WeaponTiming` 一樣（修訂 14：原寫私人；`privateComponent` 是型別的開關，物品那份本來就公開，玩家那份的值也都能從公開的 `lastShotTick` 與規則算出）。
 - `UseWeapons`：開槍的規則不分武器——活著、可以操作、沒在換槍（#384）、不在冷卻、（有彈匣那一層的）有彈、press `Fire`（`automatic` 看 hold）→ 開一槍：`WeaponTiming.nextShotTick`、`PlayerCombat.lastShotTick`、`++shots`；有彈匣那一層的扣彈。沒有彈匣那一層的武器：按 `R` 不理。
 - `JudgeShots`：**原樣**。射程、傷害讀 `FinalWeaponRules`（I1 已是），被打的人的部位倍率讀 `FinalCharacterStats`（I1 已是）。所以修訂 2 的 `JudgeAttack` 抽出不用做了。
 - `ShotRecord`、`HitRecord`、命中標記、受擊聲：原樣。揮拳就是一槍。
@@ -260,7 +262,7 @@ I1 第 3.5 節定了「讀玩家的那一件只有一個函式」。本批把它
 | 項目 | 做法 | 依據 |
 |---|---|---|
 | 新 component | **沒有**。預設武器用既有的 `WeaponTiming`，放在玩家身上 | 第 4.2 節 |
-| 玩家身上的 `WeaponTiming` | 權威（Mark）、私人複製給擁有者、回滾；固定登記、一律存在 | 同物品上的 `WeaponTiming`（I1 第 3.3 節）；不設開關（`-weapon-switch-review-2b` 同理） |
+| 玩家身上的 `WeaponTiming` | 權威（Mark）、公開複製、回滾；固定登記、一律存在 | 同物品上的 `WeaponTiming`（I1 第 3.3 節）；不設開關（`-weapon-switch-review-2b` 同理）；公開的理由見修訂 14 |
 | 對手怎麼知道你揮拳 | `PlayerCombat.lastShotTick`、`shots`（公開，I1 保留）＋`ActiveItem`（公開）＝拿著預設武器開了一槍 | 不用公開時序 |
 | 重生 | 玩家身上的 `WeaponTiming` 歸零（照 I1 的「每件武器的時序歸零」）；`ActiveItem` 照 I1／#384：第 1 個有武器的格，沒有就是 0（拳頭） | I1 第 3.4 節、#384 規則 6 |
 | hash | per-component；每個玩家多一份 `WeaponTiming` 的 `HashValue` | P5 |
@@ -439,7 +441,7 @@ A4 之後的接法：
 v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合併後開工）
 ├─ 第 0 步｜Opus/medium｜下段｜git merge origin/gyo2；對照 I1、#384 合併後的欄位名與兩層形狀；統合宣告 S1、S6、S10 的擴充；A/B 基準
 ├─ 第 1 步｜Opus/high  ｜上段｜fists；default_weapon；讀目前武器的函式、
-│                              FinalWeaponRules(0)、玩家身上的 WeaponTiming 與私人複製；UseWeapons；world／rollback／network 測試
+│                              FinalWeaponRules(0)、玩家身上的 WeaponTiming 與複製（修訂 14：公開）；UseWeapons；world／rollback／network 測試
 ├─ 第 2 步｜Opus/high  ｜上段｜第三人稱：拳頭的覆寫表（照持握批的格式）、片段序號的規則；聲音看武器
 ├─ 第 3 步｜Opus/high  ｜上段｜收槍：K3′（ActiveItem::Holding、SwitchWeapons、HeldChange.changing、codec 2→3、#427 那一行）；
 │                              select 255；長按 F（Controls、controls.json）；測試
@@ -523,12 +525,12 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 - **隨機只選動畫**：同一個玩家、同一組數值，讓序號分別選到第 1 段與第 2 段的兩拳，`ShotRecord.damage`、下一拳可以出的 tick（`WeaponTiming.nextShotTick`）、射程內外的判定、命中的那一步都相同；兩段片段長度不同（0.867 s、1.000 s）時第三人稱的跨度都是 0.5 s。
 - **第三人稱**：片段序號＝`hash(Owner.userId, shots) % 2`；同一拳 Match 與 Client 的序號相同；回滾重播後序號不變；兩個玩家同一個 `shots` 可以選到不同段；長時間下兩段都會出現；第一人稱與第三人稱選同一段；拿槍開槍仍播槍的 `shoot`；揮拳中 Match 的軀幹與頭的 hitbox 照出拳片段的姿勢放。
 - **聲音**：拿拳頭開一槍不播射釘槍的槍聲；別人揮拳也不播。
-- **複製與回滾**（`network` 標籤，只在本機）：對手看不到你身上的 `WeaponTiming`、看得到 `ActiveItem` 與 `lastShotTick`；Client 預測揮拳後被修正時 `WeaponTiming` 回到 Match 的值；收槍的 `select 255` 在 Client 預測、被修正時 `ActiveItem` 回到 Match 的值。
+- **複製與回滾**（`network` 標籤，只在本機）：對手看得到 `ActiveItem` 與 `lastShotTick`（`WeaponTiming` 公開，修訂 14）；Client 預測揮拳後被修正時 `WeaponTiming` 回到 Match 的值；收槍的 `select 255` 在 Client 預測、被修正時 `ActiveItem` 回到 Match 的值。
 - **第一人稱**：拿拳頭時畫手臂、`Shoot` 照第 4.6 節的序號選（和第三人稱同一段）；拿槍時畫槍。
 
 ### 9.8 突變（D184：新的、find 在改動範圍、殺它的測試被改）
 
-新增約 22 個：`ActiveItem{0}` 不用預設武器（不開槍）；預設武器讀成第 1 件物品；`FinalWeaponRules(0)` 回傳錯的武器；沒有彈匣那一層也換彈；沒有彈匣那一層也扣彈；`default_weapon` 指到有彈匣那一層的不報錯；玩家身上的 `WeaponTiming` 不回滾、不進 `HashValue`、公開複製；片段序號固定成同一段；序號影響傷害（例：第 2 段加倍）；序號影響冷卻（例：第 2 段冷卻改用片段長度）；第三人稱的跨度改用片段自己的長度；序號不用 `userId`（兩個玩家一樣）；序號用一端自己的亂數；拳頭播槍聲；`select 255` 不理；`select 255` 在 `ActiveItem{0}` 時也換；收的期間可以開槍；收完不變成 0；重生保留收槍；長按不到門檻也送；一次按住送兩次；門檻寫死不讀資料；短按 F 也收槍。只跑這些與殺它們的測試被改到的；完整重跑不在這一批。
+新增約 22 個：`ActiveItem{0}` 不用預設武器（不開槍）；預設武器讀成第 1 件物品；`FinalWeaponRules(0)` 回傳錯的武器；沒有彈匣那一層也換彈；沒有彈匣那一層也扣彈；`default_weapon` 指到有彈匣那一層的不報錯；玩家身上的 `WeaponTiming` 不回滾、不進 `HashValue`；片段序號固定成同一段；序號影響傷害（例：第 2 段加倍）；序號影響冷卻（例：第 2 段冷卻改用片段長度）；第三人稱的跨度改用片段自己的長度；序號不用 `userId`（兩個玩家一樣）；序號用一端自己的亂數；拳頭播槍聲；`select 255` 不理；`select 255` 在 `ActiveItem{0}` 時也換；收的期間可以開槍；收完不變成 0；重生保留收槍；長按不到門檻也送；一次按住送兩次；門檻寫死不讀資料；短按 F 也收槍。只跑這些與殺它們的測試被改到的；完整重跑不在這一批。
 
 ---
 

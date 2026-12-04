@@ -8080,6 +8080,32 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a weapon's first-person table reads*",
    "expect": "animation_events_asset_id"
+  },
+  {
+   "id": "pvp-shot-clip-one-end",
+   "what": "the shot's clip hashes what one end alone has (the component's address), not the user",
+   "guards": [
+    "unarmed-punch-declaration 9.7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    HashValue(h, owner.userId);\n    HashValue(h, combat.shots);",
+   "replace": "    HashValue(h, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&owner)));\n    HashValue(h, combat.shots);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a Client predicts its own punch*",
+   "expect": "pvp\\-punch\\-clip\\-every\\-end"
+  },
+  {
+   "id": "pvp-punch-pose-unjudged",
+   "what": "the Match poses the target's hit shapes as if it never shot (no punch in its pose)",
+   "guards": [
+    "unarmed-punch-declaration 9.7"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "AnimationInputOf(*motions.Get<Owner>(target), targetBody, targetCombat,",
+   "replace": "AnimationInputOf(*motions.Get<Owner>(target), targetBody, [&] { PlayerCombat c = targetCombat; c.lastShotTick = 0; return c; }(),",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the Match judges a shot on the pose of a player punching*",
+   "expect": "pvp\\-punch\\-pose\\-judged"
   }
  ]
 }

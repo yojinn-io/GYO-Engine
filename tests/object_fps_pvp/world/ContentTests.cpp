@@ -52,6 +52,19 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
                   "[tp-digest-sets] characterDigest: a set's clips (another weapon table)");
     CHECK_MESSAGE(changed([](auto& rig) { rig.sets.pop_back(); }) != base, "[tp-digest-sets] characterDigest: the sets' count");
     CHECK_MESSAGE(changed([](auto& rig) { rig.rules.setShotSeconds[1] += 0.1; }) != base, "[tp-digest-shot-seconds] characterDigest: a set's shot span");
+    // The default weapon and the fists' table (the set 3: HoldingOf the fists, the weapon table's third).
+    CHECK_MESSAGE(changed([](auto& rig) { rig.defaultWeapon = "patchwood_ak/weapon.json"; }) != base,
+                  "[pvp-default-weapon-digest] characterDigest: the default weapon");
+    REQUIRE(shipped.sets.size() == 4U);
+    const std::size_t shoot = static_cast<std::size_t>(object_fps_pvp::character::Clip::Shoot);
+    REQUIRE(shipped.sets[3].roles[shoot].size() == 2U);
+    CHECK_MESSAGE(changed([&](auto& rig) {
+                      auto& punches = rig.sets[3].roles[shoot];
+                      std::swap(punches[0], punches[1]);
+                  }) != base,
+                  "[tp-digest-fists] characterDigest: the fists' punches' order (the shot's clip picks by it)");
+    CHECK_MESSAGE(changed([&](auto& rig) { rig.sets[3].roles[shoot].pop_back(); }) != base, "[tp-digest-fists] characterDigest: one punch fewer");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.rules.setShotSeconds[3] += 0.1; }) != base, "[tp-digest-fists] characterDigest: the fists' shot span");
     CHECK_MESSAGE(changed([](auto& rig) { rig.rules.walkCycleDistance += 0.1; }) != base, "characterDigest: the animation rules");
     CHECK_MESSAGE(changed([](auto& rig) { rig.hitShapes.back().radius += 0.01F; }) != base, "characterDigest: the hit shapes");
 }

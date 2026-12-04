@@ -189,6 +189,57 @@ TEST_CASE("world: the Match judges a shot on the pose of the set in the target's
                   "[tp-judge-set] the empty hand's pose has nothing there");
 }
 
+TEST_CASE("world: the Match judges a shot on the pose of a player punching: its head where the punch's clip has put it") {
+    // Two Matches alike but for the target's punch (empty-handed: its fists), thrown at nobody (3 m: past their reach).
+    SwitchMatch punching;
+    SwitchMatch standing;
+    const K::EntityId shooter = punching.AddPlayer({5, 0, 3}, 0.0F, Both());
+    const K::EntityId target = punching.AddPlayer({5, 0, 6}, std::numbers::pi_v<float>, List{});
+    REQUIRE(standing.AddPlayer({5, 0, 3}, 0.0F, Both()) == shooter);
+    REQUIRE(standing.AddPlayer({5, 0, 6}, std::numbers::pi_v<float>, List{}) == target);
+    punching.Run(8);
+    standing.Run(8);
+    punching.Steer(target, Pressing(PW::kPressFire, std::numbers::pi_v<float>));
+    punching.Run(1);
+    punching.Steer(target, Input(std::numbers::pi_v<float>));
+    standing.Run(1);
+    REQUIRE(punching.Combat(target).shots == 1U);
+    REQUIRE(standing.Combat(target).shots == 0U);
+    REQUIRE(punching.Combat(shooter).hp == standing.Combat(shooter).hp);
+    const PW::GameRules& rules = *punching.World().Resource<PW::GameRules>();
+    const std::uint32_t fists = PW::HoldingOf(rules.defaultWeapon);
+    // Within the punch's span: the first step whose head a ray meets clear of the standing pose's shapes.
+    std::optional<PW::PlayerInput> aim;
+    for (int step = 0; step < 24 && !aim; ++step) {
+        REQUIRE(punching.Now() == standing.Now());
+        std::vector<std::vector<object_fps_pvp::character::HitShape>> punch, stand;
+        for (const std::uint64_t tick : {punching.Now(), punching.Now() + 1}) {
+            punch.push_back(ShapesOf(punching.World(), target, tick, fists));
+            stand.push_back(ShapesOf(standing.World(), target, tick, fists));
+        }
+        aim = AimBetween(punching.World(), shooter, punch, stand);
+        if (!aim) {
+            punching.Run(1);
+            standing.Run(1);
+        }
+    }
+    REQUIRE_MESSAGE(aim.has_value(), "[pvp-punch-pose-judged] a ray through the punching head clear of the standing pose");
+    PW::PlayerInput fire = *aim;
+    fire.Press(PW::kPressFire, true);
+    for (SwitchMatch* match : {&punching, &standing}) {
+        match->Steer(shooter, fire);
+        match->Run(1);
+        match->Steer(shooter, *aim);
+    }
+    REQUIRE(punching.Combat(shooter).shots == 1U);
+    REQUIRE(standing.Combat(shooter).shots == 1U);
+    const PW::ShotRecord& onPunching = *punching.World().Get<PW::ShotRecord>(shooter);
+    CHECK_MESSAGE(onPunching.kind == sim::ShotHitKind::Player, "[pvp-punch-pose-judged] the punching head is met");
+    CHECK_MESSAGE(onPunching.part == sim::HitPart::Head, "[pvp-punch-pose-judged]");
+    CHECK_MESSAGE(standing.World().Get<PW::ShotRecord>(shooter)->kind != sim::ShotHitKind::Player,
+                  "[pvp-punch-pose-judged] the standing pose has nothing there");
+}
+
 TEST_CASE("world: the Match judges a shot on the lowered pose of a player putting its weapon away") {
     SwitchMatch match;
     const K::EntityId shooter = match.AddPlayer({5, 0, 3}, 0.0F, Both());

@@ -46,22 +46,30 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 - `client: the first person plays an event's clip; an event without one is abandoned…`、`…an abandoned event is told once…`、`…a weapon's first-person table reads any of its rows…`、`…the fists have no first-person clip yet…`（第 14.5 節，含決定 D 的端到端）。
 - `CorePvpScript` 多印每個玩家的 `own … timing=`（A/B 用）。
 
-**第 9.7 節列了、本次還沒寫的**（第 1、2 步的範圍）：判定的邊界（中間有牆、打頭照被打的人的倍率與 30 點封頂、打死走 `Die`、打到 `Shootable` 寫 `World`）；拳頭各欄改一個時 `rulesDigest` 跟著變；第三人稱的 Match 與 Client 同一拳同一段、回滾重播後不變、揮拳中 hitbox 照出拳姿勢；`network` 標籤的複製與回滾（Client 預測揮拳被修正時 `WeaponTiming` 回到 Match 的值）。聲音的兩條跟第 4.8 節一起延後。
+第一次回報後補的（第 9.7 節，主會話 2026-12-04 確認停止條件 7 後）：
+
+- `world: targets: a punch is judged as a shot…`（`TargetTests.cpp`）：射程內打到 `Shootable` 寫 `World`、名字是那個標靶、標靶扣拳頭的身體傷害（`[pvp-punch-target]`）；標靶擋在中間時、後面射程內的人沒被打到；同一距離沒有東西擋就打到（`[pvp-punch-blocked]`）。
+- `world: a punch on the head deals the struck player's head share…`（`InventoryTests.cpp`）：打頭＝被打的人的頭部倍率（`sim::ShotDamage(fists, stats, Head, hp)`）、比打身體多（`[pvp-punch-head]`）；臨時 content 把拳頭改成 20 點時，頭部封頂在 30、身體 20（`[pvp-punch-cap]`）；剩 10 點時一拳扣 10、死亡（`[pvp-punch-kill]`）。
+- `the rules digest follows each rule value…`（`RuleLayerTests.cpp`）加 `[pvp-rules-digest-fists]`：拳頭的傷害、上限、射程、冷卻、收拔、自動各改一個都變。`the character digest follows…`（`ContentTests.cpp`）加：`default_weapon`（`[pvp-default-weapon-digest]`）、拳頭兩拳的順序、少一拳、跨度（`[tp-digest-fists]`）。
+- `world: a Client predicts its own punch; every end plays the Match's punch with one clip…`（`InventoryTests.cpp`，Session：Match＋兩個 Client）：Client 先算到自己的拳（`[pvp-punch-predicted]`）；三端同一拳同一段（`[pvp-punch-clip-every-end]`）；Client 預測時的段＝重播後的段（`[pvp-punch-clip-replayed]`）；時序收斂到 Match 的值（`[pvp-punch-timing-settles]`）；Match 拒收的一拳在 Client 被撤回、`WeaponTiming` 回到 Match 的值（`[pvp-punch-refused*]`、`[pvp-punch-timing-corrected]`）。
+- `world: the Match judges a shot on the pose of a player punching…`（`SwitchTests.cpp`）：兩個只差「目標有沒有出拳」的 Match，找一條穿過出拳姿勢的頭、避開站姿所有形狀的射線，出拳的那邊打到頭、站姿那邊打不到（`[pvp-punch-pose-judged]`）。
+- 這幾個測試在 `world` 測試裡（`cpu` 標籤、記憶體連線），不是 `network` 標籤。
+- 沒寫的：第一人稱與第三人稱選同一段（拳頭的第一人稱沒有片段，決定 D；片段交付後的第 4 步寫）；聲音的兩條（跟第 4.8 節一起延後）；對手看不到你身上的 `WeaponTiming`（等主會話判公開／私人）。
 
 ## 改判定的檢證
 
 宣告第 9.6 節、第 14.5 節列的，加上動工時才看到的（標「自判」）。檢證者（Opus／high）照實際資料確認在第 5 步。
 
-| 判定（tag） | 守的性質 | 緩的面 | 締的面 | 緩的部分誰繼續守 | 證據 |
+| 判定（tag，所在 TEST_CASE） | 守的性質 | 放寬的面 | 收緊的面 | 放寬的性質由哪個判定繼續守 | 證據 |
 |---|---|---|---|---|---|
-| `world: an empty-handed player fires nothing`（`[pvp-empty-handed-no-shot]`）→ 同檔改寫成 `world: an empty-handed player fires its default weapon…`（`[pvp-default-weapon]`、`[pvp-empty-handed-punch]`） | 沒有槍就不會用槍：不扣任何物品的子彈 | 「空手按開火沒有 `ShotRecord`」不再成立（A4：空手＝拿拳頭） | 空手開火走預設武器的射程、傷害、冷卻；物品的彈匣與子彈不變 | `[pvp-default-weapon]`、`[pvp-empty-handed-punch]`（`ActiveItem{0}` 開一槍、沒有物品被扣彈）；突變 `pvp-default-weapon-unused`、`-final-first`、`-magazine-accepted` | `tests/object_fps_pvp/world/InventoryTests.cpp` |
-| `[ws-empty-hand]`（自判，和上一列同一個改法） | 空手的人不換彈、不扣子彈 | `shots == 0` → `shots == 1`（拳頭出一拳） | 加 `ActiveItem{0,0,0,0}`、背包的 60 發不變 | 同一條斷言的新寫法 | `tests/object_fps_pvp/world/SwitchTests.cpp` |
-| `[tp-pickup-set]`（自判） | 撿起後兩端的身體換成 Nailer 的片段組、不回頭 | 空手時的組從「角色自己的（0）」變成「拳頭的（`HoldingOf(defaultWeapon)`）」 | 加 `fists != 0`、`fists != nailer` | 同一測試 | `tests/object_fps_pvp/world/PickupTests.cpp` |
-| 撿起測試的子彈守恆（自判） | 場上的子彈＝放的－打的 | 「打的」從全部 `shots` 改成只算手上的武器有彈匣時的 `shots`（拳頭不耗子彈） | 每一幀按手上的武器分開算 | 同一測試 | `tests/object_fps_pvp/world/PickupTests.cpp` |
-| `[pvp-weapon-table-read]`、`[tp-pool-shared]`（自判，武器表多一把） | 武器表照檔案讀、片段池不重複 | 表從 2 把變 3 把、池從 21 段變 23 段 | 加 `[tp-fists-set]`（拳頭的組只給 `shoot`、兩段不同）、`[tp-shot-seconds]` | 同一測試 | `InventoryRulesTests.cpp`、`HoldingTests.cpp` |
-| `[pvp-character-version]`（自判，character 4 → 5） | 不認得的版本被拒 | 版本 5 才讀 | 版本 4 被拒（沒有 `default_weapon`） | 同一測試 | `ContentTests.cpp` |
-| 第一人稱的四個 client 測試（`[ws-clip-*]`、`[ws-rigid-moves]`、`[ws-grip]`；第 14.5 節） | 有模型的武器照定義擺、片段綁得上、換槍播 `Hide` 再 `Draw` | 「每把武器都有五個片段、都有 `world`」不再成立（使用者拿掉的規定）；迴圈只走有模型／有 `world` 的武器 | 固定欄改成查表；`[ws-grip]` 加「有 `world` 檔＝第三人稱拿著，沒有＝不拿」 | 新的事件表測試（遺棄、往下找、log 一次）；突變 `pvp-vm-*` | `tests/object_fps_pvp/client/ClientTests.cpp` |
-| I1 的「空手時第一人稱不畫槍」 | 空手不畫槍 | — | 拳頭沒有模型＝不畫（決定 D）；片段交付後才畫手臂 | 拳頭的端到端 client 測試（沒有第一人稱模型上層） | 同上 |
+| `[pvp-empty-handed-no-shot]` → `[pvp-default-weapon]`、`[pvp-empty-handed-punch]`、`[pvp-empty-handed-cooldown]`、`[pvp-empty-handed-no-reload]`（`InventoryTests.cpp` 同一個 TEST_CASE 改寫成 `an empty-handed player fires its default weapon…`；宣告第 9.6 節） | 沒有槍的人不會用到槍：不扣任何物品的子彈、不換彈 | 「空手按開火沒有 `ShotRecord`」不再成立（A4：空手＝拿拳頭，出拳就有 `ShotRecord`） | 空手的武器是 `defaultWeapon`（`item` 0、時序在玩家身上）；出拳用拳頭的射程、傷害、冷卻；冷卻內不出拳；按 R 不換彈 | 「不扣物品子彈」：`[ws-empty-hand]`（背包 60 發不變）；「不換彈」：`[pvp-empty-handed-no-reload]`；突變 `pvp-default-weapon-unused`、`-final-first`、`-magazine-accepted` | `tests/object_fps_pvp/world/InventoryTests.cpp` |
+| `[ws-empty-hand]`（`SwitchTests.cpp`，空手的人按開火與 R；自判，和上一列同一個改法） | 空手的人不換彈、不動背包的子彈 | `shots == 0` → `shots == 1`：空手按開火會出一拳 | 加 `ActiveItem == {0,0,0,0}`、`StackIn(3) == 60`（沒有子彈被扣） | 「空手不開槍」改由 `[pvp-empty-handed-punch]` 的「射程、傷害是拳頭的」守：開的是拳頭不是槍 | `tests/object_fps_pvp/world/SwitchTests.cpp` |
+| `[tp-pickup-set]`（`PickupTests.cpp` `a Match and two Clients: a pickup changes the body's set…`；自判） | 撿起 Nailer 後兩端的身體換成 Nailer 的片段組、換了就不回頭 | 撿起前的組從「角色自己的（`HoldingOf(nullopt)`＝0）」變成「拳頭的（`HoldingOf(defaultWeapon)`）」 | 加 `fists != 0`、`fists != nailer`：兩個組確實不同，換組可觀察 | 「空手時身體照角色自己的姿勢」：拳頭的表只給 `shoot`，其他角色的動作照角色自己的（`[tp-fists-set]`，`HoldingTests.cpp`）；`the Match judges a shot on the pose of the set in the target's hand…`（`SwitchTests.cpp`）未改、仍通過 | `PickupTests.cpp`、`HoldingTests.cpp` |
+| 子彈守恆（`PickupTests.cpp` `conservation over a random play…` 的 nails adding up；自判） | 場上的子彈＝放下的－打出去的 | 「打出去的」從全部 `shots` 改成「上一幀手上的武器有彈匣時」增加的 `shots`：拳頭的出拳不算子彈 | 每一幀按手上的武器分開算（比原本細：撿起與出拳同一步時，算撿起前手上的） | 「出拳不耗子彈」：`[ws-empty-hand]`、`[pvp-empty-handed-punch]`；守恆本身仍是同一條斷言 | `PickupTests.cpp` |
+| `[pvp-weapon-table-read]`（`InventoryRulesTests.cpp`）、`[tp-pool-shared]`（`HoldingTests.cpp`；自判，武器表多一把） | 武器表照檔案的順序讀；共用片段池裡每段只讀一次 | 表 2 → 3 把；池 21 → 23 段（多兩拳） | 新增 `[pvp-fists-read]`、`[pvp-fists-third-person]`（出貨的拳頭各值）、`[tp-fists-set]`（拳頭的組只給 `shoot`、兩段不同）、`[tp-shot-seconds]`（拳頭的跨度 0.5 s） | 同一斷言（期望值換成三把／23 段），性質沒有放寬 | `InventoryRulesTests.cpp`、`HoldingTests.cpp` |
+| `[pvp-character-version]`（`ContentTests.cpp`；自判，character 4 → 5） | 不認得的角色版本被拒 | 讀的版本從 4 換成 5 | 版本 4 被拒（4 沒有 `default_weapon`，空手什麼都不開） | 版本 1、3 仍被拒（同一 TEST_CASE）；`[pvp-default-weapon-read]`：少 `default_weapon` 不讀 | `ContentTests.cpp`、`InventoryTests.cpp` |
+| 第一人稱的四個 client 測試（`[ws-clip-*]`、`[ws-rigid-moves]`、`[ws-grip]`、手臂的片段檔；宣告第 14.5 節） | 有模型的武器照定義擺、片段綁得上；換槍播 `Hide` 再 `Draw`；有 `world` 檔的武器第三人稱拿著 | 「每把武器都有五個固定片段、都有模型、都有 `world`」不再成立（使用者拿掉的規定）；迴圈只走有模型／有 `world` 的武器 | 固定欄改成查表；`[ws-grip]` 加「有 `world` 檔＝第三人稱拿著、沒有＝不拿」，一把一把對 | 「沒有片段的事件怎麼辦」由新的事件表測試守（遺棄、往下找、全沒有不取樣、每個（武器, 事件）log 一次）；突變 `pvp-vm-*` 8 個 | `tests/object_fps_pvp/client/ClientTests.cpp` |
+| I1 的「空手時第一人稱、第三人稱都不畫槍」 | 空手不畫槍 | — | 空手＝拳頭：第一人稱沒有模型＝不畫（決定 D，片段交付後才畫手臂）；第三人稱沒有 `world`＝不拿東西 | 拳頭的端到端 client 測試（沒有第一人稱模型上鏡頭的層）、`[ws-grip]` | `ClientTests.cpp` |
 | 刪除或合併的測試 | 沒有（第一列是同一個 TEST_CASE 改寫） | | | | |
 
 `[pvp-weapon-viewmodel-required]` 沒有改（viewmodel 這一欄仍必填；拳頭也有自己的 presentation，只是表是空的）。
@@ -70,6 +78,8 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 
 - Linux（容器，`ci-linux`）：`ctest -R '^object_fps_pvp' -L cpu` 10/10 通過；`build.assembly` 等 2/2 通過。三平台 L1 還沒 dispatch（第 6 步）。
 - 突變（D184，只跑相關的）：第 0～2 步 25/25 killed（新 11、find 在改動範圍或殺它的測試被改 14；`pvp-default-weapon-unused` 第一次 wrong_failure，斷言補 tag 後 killed）。修訂 13 16/16 killed（新 8、受影響 8；`pvp-viewmodel-arms-not-drawn` 的 replace 在拳頭沒有模型時越界，改成 `std::min(1, size)` 後 killed）。
+- 補測試後的突變（新 2 個）：`pvp-shot-clip-one-end`（序號改雜湊一端自己才有的值）、`pvp-punch-pose-unjudged`（Match 擺 hitbox 時當作沒出拳）都 killed。試過的第 3 個 `pvp-punch-timing-no-rollback`（`WeaponTiming` 改不回滾）：Product 啟動就被 authority 拒絕（`AU-E6: System 'MovePlayers' runs in a resimulated schedule and writes decision data 'WeaponTiming', which neither rolls back nor is Derived`），不是能跑的程式，由 Engine 的檢查守；不放進突變表。
+- 補測試後 `object_fps_pvp` cpu 10/10 通過。
 - A/B（第 9.5 節）：改前＝`8c51177d9`（merge origin/gyo2 `f346f140f`），改後＝第 0～2 步＋修訂 13。`--team-rules survival` × `pvp_corners_v1`、`pvp_training_v1` × 一般／`--report`，四組都 `ab.py` exit 0：
   - `res`、`input`、`coverage` 行逐行相同（corners 31435 行、training 19735 行）。
   - 改後每個 `own` 行都是 `timing=0,0`（corners 6052 行、training 3712 行）：整場沒有人用到預設武器。
@@ -79,12 +89,15 @@ Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `clau
 
 ## 和宣告不同的地方
 
-1. **停止條件 7**：第 9.6 節以外改了既有測試的期望值——`[ws-empty-hand]`、`[tp-pickup-set]`、撿起測試的子彈守恆、`[pvp-weapon-table-read]`、`[tp-pool-shared]`、`[pvp-character-version]`（上面「改判定的檢證」標自判的列）。都是 A4（空手＝拳頭、武器表多一把）的直接後果，意思和第 9.6 節第 2 列相同；停下回報、等主會話確認。
-2. 玩家身上的 `WeaponTiming` **公開複製**（宣告寫私人）：既有測試 `each Client sees the other player's … WeaponTiming` 守的是物品的 `WeaponTiming` 公開；同一元件放在玩家身上，私人要另立一條複製規則。
+1. **停止條件 7**：第 9.6 節以外改了既有測試的期望值——`[ws-empty-hand]`、`[tp-pickup-set]`、撿起測試的子彈守恆、`[pvp-weapon-table-read]`、`[tp-pool-shared]`、`[pvp-character-version]`。都是 A4（空手＝拳頭、武器表多一把）的直接後果。停下回報後**主會話確認繼續**（2026-12-04），條件是逐條寫改判定的檢證（上面的表）。
+2. 玩家身上的 `WeaponTiming` **公開複製**（宣告原寫私人；主會話判 A，HANDOFF `v8-arch-gyo2-unarmed-weapon-timing-public`，宣告修訂 14）。
+   - 查證：Engine 的 `privateComponent` 是整個型別的開關（`engine/net/Replication.hpp` `ComponentEntry::privateComponent`；看得到的由 `PeerVisibility::ShowPrivate<T>(entity)` 逐實體開）。物品上的 `WeaponTiming` 本來就公開（第三人稱的換彈動畫、Match 擺 hitbox 讀 `ReloadOf`；既有的 `[pvp-item-timing-public]`）。沒有呈現或判定要讀別人預設武器的時序：`ReloadOf` 對沒有彈匣的武器回空，第三人稱出拳讀 `lastShotTick`。公開也不多洩漏：預設武器一定沒有彈匣（`reloadEndTick` 恆 0），`nextShotTick`＝公開的 `lastShotTick`＋規則的冷卻。頻寬：每一拳每個 Peer 多一筆 16 B 差分。rollback digest：不變（`authority.Component<WeaponTiming>` 本來就在；私人只影響 Client 收不收得到）。
+   - 比過的：B 型別改私人、`ShowPlayers` 對每個 Peer 開全部物品的時序（約 10 行，每幀 O(Peer×物品)；物品那份變成「私人但人人看得到」，動到 I1 已合併的物品複製）。C 另立玩家專用的私人型別（`Wielded.state` 統一讀 `WeaponTiming` 的路拆成兩條，`UseWeapons`、`Die`、重生、`AnimatePlayers`、`JudgeShots` 都要分）。
+   - 選 A 的理由：私人藏不住任何東西；B、C 只是為了對應宣告字面加結構。
 3. 聲音看武器（第 4.8 節）延到 #427 合併後。
 4. 角色資料是 version 5（宣告寫 4：I1 合併時已經是 4）；`characterDigest` tag `character/6`。
 5. `default_weapon` 在 `LoadGameContent` 解析成索引（宣告沒寫在哪一層）。
 6. 第一人稱定義的模型、`anchor_node`、事件檔、聲音檔都改成選填（拳頭沒有模型，決定 D）；`[pvp-weapon-viewmodel-required]` 不變。
 7. client 的握持等迴圈只走有模型／有 `world` 檔的武器。
-8. `viewmodel.animset.json` version 1 → 2；不認得的事件名照收（作者自己加的事件，Bevy 的 node 名一樣不限定）。
+8. `viewmodel.animset.json` version 1 → 2；不認得的事件名照收（作者自己加的事件，Bevy 的 node 名一樣不限定；主會話同意）。這種列沒有系統送出，不會被查、不記 log；記 log 的是「送出了、表裡沒有那一列」的事件，每個（武器, 事件）一次。
 9. 武器表的順序：Nailer（0）、AK（1）、拳頭（2）；`HoldingOf(拳頭)`＝3。

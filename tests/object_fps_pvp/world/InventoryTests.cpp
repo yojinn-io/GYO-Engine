@@ -555,6 +555,63 @@ TEST_CASE("world: the shot's clip picks an animation only: two punches of the tw
     }
 }
 
+TEST_CASE("world: a punch on the head deals the struck player's head share of the fists, at most their maximum; a punch on the last HP kills") {
+    // A at (5, 0, 3) punches B a metre ahead, from its eye (1.6) at B's head (1.68) or chest (1.2).
+    const auto punch = [](const std::shared_ptr<const PW::GameContent>& content, const float height, const std::optional<std::uint32_t> hp) {
+        ItemMatch match(content);
+        const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {});
+        const K::EntityId b = match.AddPlayer({5, 0, 4}, std::numbers::pi_v<float>);
+        if (hp) match.World().GetMut<PW::PlayerCombat>(b)->hp = *hp;
+        match.Run(2);
+        match.Steer(a, Pressing(PW::kPressFire, 0.0F, -std::atan2(height - 1.6F, 1.0F)));
+        match.Run(1);
+        REQUIRE(match.Combat(a).shots == 1U);
+        const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
+        struct Struck {
+            PW::ShotRecord shot;
+            PW::PlayerCombat target;
+            sim::WeaponRules fists;
+            sim::CharacterStats stats;
+        };
+        return Struck{match.Shot(a), match.Combat(b), rules.weapons.at(rules.defaultWeapon).rules, rules.stats};
+    };
+    const std::uint32_t whole = ShippedContent()->character->stats.maximumHp;
+    {
+        const auto head = punch(ShippedContent(), 1.68F, std::nullopt);
+        REQUIRE(head.shot.kind == sim::ShotHitKind::Player);
+        CHECK_MESSAGE(head.shot.part == sim::HitPart::Head, "[pvp-punch-head]");
+        CHECK_MESSAGE(head.shot.damage == sim::ShotDamage(head.fists, head.stats, sim::HitPart::Head, whole), "[pvp-punch-head] the struck player's head share");
+        CHECK_MESSAGE(head.shot.damage > head.fists.shotDamage, "[pvp-punch-head] more than a body punch");
+        CHECK_MESSAGE(head.shot.damage <= head.fists.maximumShotDamage, "[pvp-punch-cap]");
+    }
+    {
+        // Fists of 20 points: the head's share is past their maximum (30): it deals the maximum; the chest its 20.
+        ContentFolder folder;
+        std::string fists = ContentFolder::ReadText(folder.root / "weapons" / "fists" / "weapon.json");
+        fists.replace(fists.find(R"("shot_damage": 15)"), std::string(R"("shot_damage": 15)").size(), R"("shot_damage": 20)");
+        folder.Write("weapons/fists/weapon.json", fists);
+        std::string error;
+        const auto content = PW::LoadGameContent(folder.root.string(), error);
+        REQUIRE_MESSAGE(content.has_value(), error);
+        const auto shared = std::make_shared<const PW::GameContent>(*content);
+        const auto head = punch(shared, 1.68F, std::nullopt);
+        REQUIRE(head.shot.part == sim::HitPart::Head);
+        CHECK_MESSAGE(head.fists.shotDamage == 20'000U, "[pvp-punch-cap] the fists' file is read");
+        CHECK_MESSAGE(head.shot.damage == head.fists.maximumShotDamage, "[pvp-punch-cap] the head's share capped at the fists' maximum");
+        const auto chest = punch(shared, 1.2F, std::nullopt);
+        REQUIRE(chest.shot.part == sim::HitPart::Body);
+        CHECK_MESSAGE(chest.shot.damage == 20'000U, "[pvp-punch-cap] the body under the cap");
+    }
+    {
+        // B has less than a punch left: the punch takes it and B dies.
+        const auto last = punch(ShippedContent(), 1.2F, 10'000U);
+        REQUIRE(last.shot.kind == sim::ShotHitKind::Player);
+        CHECK_MESSAGE(last.shot.damage == 10'000U, "[pvp-punch-kill] at most what is left");
+        CHECK_MESSAGE(last.target.hp == 0U, "[pvp-punch-kill]");
+        CHECK_MESSAGE(last.target.life != sim::LifeState::Alive, "[pvp-punch-kill] the punch kills");
+    }
+}
+
 TEST_CASE("world: a seated player enters with its list: the Nailer in slot 1, four stacks in slots 3 to 6, items after the player") {
     Session session(2, 4);
     session.Frames(90);
@@ -998,6 +1055,57 @@ TEST_CASE("world: after a reload a Client's own stacks and magazine settle at th
         CHECK_MESSAGE(client.Get<PW::Stack>(item)->count == match.Get<PW::Stack>(item)->count, "[pvp-client-stack-settles]");
         CHECK_MESSAGE(session.Client(1).Get<PW::Stack>(item) == nullptr, "[pvp-item-private] the other Client");
     }
+}
+
+// #397 (unarmed-punch declaration 9.7, replication and rollback): the empty hand's punch is predicted and corrected as a
+// shot is; its clip (ShotClipOf) is the same at every end.
+TEST_CASE("world: a Client predicts its own punch; every end plays the Match's punch with one clip; a punch the Match refuses is undone, the timing at the Match's") {
+    // User 1 enters empty-handed (its fists), user 2 with the Nailer.
+    std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried{{1, {}}, {2, PlayerLoadout()}};
+    Session session(2, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, 0, {}, carried);
+    session.Frames(90);
+    K::World& match = session.Match();
+    const K::EntityId one = PlayerOf(match, 1);
+    REQUIRE(one != 0);
+    REQUIRE(PlayerOf(session.Client(0), 1) == one);
+    REQUIRE(PlayerOf(session.Client(1), 1) == one);
+    const std::optional<PW::Wielded> fists = PW::WieldedOf(match, one);
+    REQUIRE(fists.has_value());
+    REQUIRE(fists->item == 0U);
+    const float yaw = match.Get<PW::PlayerBody>(one)->yaw;
+    const auto shots = [&](K::World& world) { return world.Get<PW::PlayerCombat>(one)->shots; };
+    const auto clipAt = [&](K::World& world) { return PW::ShotClipOf(*world.Get<PW::Owner>(one), *world.Get<PW::PlayerCombat>(one)); };
+    // A punch the Match takes: the Client counts it first, then every end has the Match's, with the same clip.
+    bool predicted = false;
+    std::optional<std::uint32_t> predictedClip;
+    for (int frame = 0; frame < 40; ++frame) {
+        session.Frame({frame == 0 ? Pressing(PW::kPressFire, yaw) : Input(yaw)});
+        if (shots(session.Client(0)) == 1U && shots(match) == 0U) predicted = true;
+        if (shots(session.Client(0)) == 1U && !predictedClip) predictedClip = clipAt(session.Client(0));
+    }
+    CHECK_MESSAGE(predicted, "[pvp-punch-predicted] the Client counts its punch before the Match's arrives");
+    REQUIRE(shots(match) == 1U);
+    for (std::size_t i = 0; i < 2; ++i) {
+        CAPTURE(i);
+        CHECK_MESSAGE(shots(session.Client(i)) == 1U, "[pvp-punch-replicated]");
+        CHECK_MESSAGE(clipAt(session.Client(i)) == clipAt(match), "[pvp-punch-clip-every-end] the Match's clip");
+    }
+    REQUIRE(predictedClip.has_value());
+    CHECK_MESSAGE(*predictedClip == clipAt(match), "[pvp-punch-clip-replayed] the clip the Client predicted is the one its replays keep");
+    CHECK_MESSAGE(*session.Client(0).Get<PW::WeaponTiming>(one) == *match.Get<PW::WeaponTiming>(one), "[pvp-punch-timing-settles]");
+    // A punch the Match refuses (its fists' cooldown pushed far on, which the Client does not know yet): the Client's
+    // predicted punch is undone and its timing becomes the Match's.
+    match.GetMut<PW::WeaponTiming>(one)->nextShotTick = TickOf(match) + 10'000;
+    bool predictedAgain = false;
+    for (int frame = 0; frame < 40; ++frame) {
+        session.Frame({frame == 0 ? Pressing(PW::kPressFire, yaw) : Input(yaw)});
+        predictedAgain = predictedAgain || shots(session.Client(0)) == 2U;
+    }
+    CHECK_MESSAGE(shots(match) == 1U, "[pvp-punch-refused] the Match takes no punch in its cooldown");
+    CHECK_MESSAGE(predictedAgain, "[pvp-punch-refused] the Client predicted it");
+    CHECK_MESSAGE(shots(session.Client(0)) == 1U, "[pvp-punch-refused-undone] the Client's count is the Match's");
+    CHECK_MESSAGE(*session.Client(0).Get<PW::WeaponTiming>(one) == *match.Get<PW::WeaponTiming>(one),
+                  "[pvp-punch-timing-corrected] the Client's timing is the Match's");
 }
 
 namespace {
