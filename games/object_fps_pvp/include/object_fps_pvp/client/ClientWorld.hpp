@@ -77,7 +77,7 @@
 //                    HandIn         once the content check passed: the save's entry written, then the hand-in asked of
 //                                   the Sim World, again every hand_in.resend_seconds until a receipt; none within
 //                                   hand_in.give_up_seconds: ResumeMatch (the entry stays)
-//                    GiveUpAttempt  an attempt of ResumeMatch not answered by the entry's hold_seconds: the game is over
+//                    GiveUpAttempt  an attempt of ResumeMatch not answered by the entry's hold_seconds (if any): the game is over
 //                    WriteReceipt   the first receipt: the carried list to the Match, the refused entries to the stash,
 //                                   one more game, the entry received, in one write (a write that fails leaves)
 //                    WriteOutcome   the settlement (CarriedOut): written by the mode's result.write_back, the deaths

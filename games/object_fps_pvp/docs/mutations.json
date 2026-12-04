@@ -7441,7 +7441,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    const std::uint64_t limit = hold > 0 ? sim::TicksFor(hold, static_cast<std::uint64_t>(fixed->accumulator.Step())) : 0;",
+   "find": "    const std::uint64_t limit = *hold > 0 ? sim::TicksFor(*hold, static_cast<std::uint64_t>(fixed->accumulator.Step())) : 0;",
    "replace": "    const std::uint64_t limit = 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: a connection that ends leaves*",
@@ -7690,6 +7690,118 @@
    "expect": "12\\.5"
   },
   {
+   "id": "ks-until-end-expires",
+   "what": "seat rules without hold_seconds give the seat up at once (as 0)",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    const std::optional<double>& hold = rules->tables.seat.holdSeconds;",
+   "replace": "    const std::optional<double> hold = rules->tables.seat.holdSeconds.value_or(0.0);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: seat rules without hold_seconds*",
+   "expect": "ks-hold-until-end"
+  },
+  {
+   "id": "ks-seat-absent-is-zero",
+   "what": "seat rules without hold_seconds read as 0 (no seat kept)",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/SeatRules.cpp",
+   "find": "        if (data::HasMember(json, \"hold_seconds\")) {",
+   "replace": "        rules.holdSeconds = 0.0;\n        if (data::HasMember(json, \"hold_seconds\")) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: seat: seat rules without hold_seconds*",
+   "expect": "ks-seat-until-end"
+  },
+  {
+   "id": "ks-seat-digest-no-presence",
+   "what": "the rules digest does not tell seat rules without hold_seconds from hold_seconds 0",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, static_cast<std::uint8_t>(v.holdSeconds.has_value() ? 1 : 0));\n    if (v.holdSeconds) HashValue(h, *v.holdSeconds);",
+   "replace": "    HashValue(h, v.holdSeconds.value_or(0.0));",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: seat: hold_seconds is in the rules digest*",
+   "expect": "ks-seat-digest-until-end"
+  },
+  {
+   "id": "ks-entry-absent-is-zero",
+   "what": "an entry without hold_seconds reads as 0",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    if (data::HasMember(json, \"hold_seconds\")) {",
+   "replace": "    entry.holdSeconds = 0.0;\n    if (data::HasMember(json, \"hold_seconds\")) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the entry reads back*",
+   "expect": "ks-entry-until-end"
+  },
+  {
+   "id": "ks-entry-written-zero",
+   "what": "an entry without hold_seconds is written with 0",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "        if (entry.holdSeconds) {\n            writer.Key(\"hold_seconds\");\n            writer.Double(*entry.holdSeconds);\n        }",
+   "replace": "        writer.Key(\"hold_seconds\");\n        writer.Double(entry.holdSeconds.value_or(0.0));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: save: the entry reads back*",
+   "expect": "ks-entry-until-end"
+  },
+  {
+   "id": "ks-entry-copies-zero",
+   "what": "the entry notes 0 when the seat rules keep the seat until the game ends",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "                      tables.seat.holdSeconds, start->config.reconnect, change.resume, start->afterSplash};",
+   "replace": "                      tables.seat.holdSeconds.value_or(0.0), start->config.reconnect, change.resume, start->afterSplash};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: multiplayer: the shipped seat rules keep*",
+   "expect": "ks-entry-until-end"
+  },
+  {
+   "id": "ks-resume-until-end-gives-up",
+   "what": "the ResumeMatch screen gives an entry without hold_seconds up at once",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "    if (flow.state.entry.holdSeconds && now >= Nanoseconds(*flow.state.entry.holdSeconds)) {",
+   "replace": "    if (now >= Nanoseconds(flow.state.entry.holdSeconds.value_or(0.0))) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: an entry without hold_seconds*",
+   "expect": "ks-resume-until-end"
+  },
+  {
+   "id": "ks-attempt-until-end-gives-up",
+   "what": "an attempt of an entry without hold_seconds is given up at once",
+   "guards": [
+    "disconnect-keep-seat-declaration 4.3",
+    "save-loadout-declaration 17.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (!hold || origin->resume->spent + real->elapsed < SecondsOf(*hold)) return {};",
+   "replace": "    if (origin->resume->spent + real->elapsed < SecondsOf(hold.value_or(0.0))) return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: an entry without hold_seconds*",
+   "expect": "ks-resume-until-end"
+  },
+  {
    "id": "sv-result-rules-not-given",
    "what": "the composed rules leave the result rules as constructed (write_back false whatever the common rules say)",
    "guards": [
@@ -7809,7 +7921,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (origin->resume->spent + real->elapsed < SecondsOf(origin->resume->entry.holdSeconds)) return {};",
+   "find": "    if (!hold || origin->resume->spent + real->elapsed < SecondsOf(*hold)) return {};",
    "replace": "    if (true) return {};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: at the start an entry joins*",
@@ -7823,7 +7935,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
-   "find": "    if (now >= Nanoseconds(flow.state.entry.holdSeconds)) {",
+   "find": "    if (flow.state.entry.holdSeconds && now >= Nanoseconds(*flow.state.entry.holdSeconds)) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: through the entry's Gateway*",

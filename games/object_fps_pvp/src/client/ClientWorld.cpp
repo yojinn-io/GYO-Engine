@@ -1682,7 +1682,7 @@ struct GameOrigin final {
     PW::HandInSeconds handIn;
     std::uint64_t user = 0;
     std::string gateway;
-    double holdSeconds = 0.0;
+    std::optional<double> holdSeconds;
     PW::ReconnectSeconds reconnect;
     std::optional<ResumeState> resume;
     ScreenChange afterStart;
@@ -2238,11 +2238,12 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
 }
 
 // Frame World, multiplayer: an attempt of a ResumeMatch not answered by the flow's give-up (the entry's hold_seconds from
-// the flow's start): the game is over for this Client (EndResume).
+// the flow's start; an entry without them gives up at no time): the game is over for this Client (EndResume).
 K::SystemResult GiveUpAttempt(K::Res<GameOrigin> origin, K::Res<EntryCarried> entry, K::Res<MultiDeaths> deaths, K::Res<WT::RealTime> real,
                               K::ResMut<HandInState> state, K::ResMut<ScreenRequest> request) {
     if (request.Read().next || !Attempting(*origin, state.Read())) return {};
-    if (origin->resume->spent + real->elapsed < SecondsOf(origin->resume->entry.holdSeconds)) return {};
+    const std::optional<double>& hold = origin->resume->entry.holdSeconds;
+    if (!hold || origin->resume->spent + real->elapsed < SecondsOf(*hold)) return {};
     EndAttempt(*origin, *entry, *deaths, state.Get(), request.Get(), "待ち時間を過ぎたため、対戦に戻れませんでした");
     return {};
 }

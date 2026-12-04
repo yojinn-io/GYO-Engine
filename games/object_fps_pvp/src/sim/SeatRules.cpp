@@ -15,9 +15,10 @@ std::optional<SeatRules> ParseSeatRules(const std::string_view text, std::string
         if (data::Integer(data::Member(json, "version"), "version") != 1) throw std::runtime_error("unsupported version");
         data::OnlyMembers(json, {"version", "hold_seconds"}, "the seat rules");
         SeatRules rules;
-        rules.holdSeconds = data::Number(data::Member(json, "hold_seconds"), "hold_seconds");
-        if (!std::isfinite(rules.holdSeconds) || rules.holdSeconds < 0) {
-            throw std::runtime_error("hold_seconds is not a finite number of 0 or more");
+        if (data::HasMember(json, "hold_seconds")) {
+            const double seconds = data::Number(data::Member(json, "hold_seconds"), "hold_seconds");
+            if (!std::isfinite(seconds) || seconds < 0) throw std::runtime_error("hold_seconds is not a finite number of 0 or more");
+            rules.holdSeconds = seconds;
         }
         return rules;
     } catch (const std::exception& exception) {

@@ -415,7 +415,9 @@ TEST_CASE("world: a Client past the seats is refused and gets no player") {
 }
 
 TEST_CASE("world: a Client that leaves takes its player with it and gives its seat back") {
-    Session session(2, 2);
+    // Seat rules that keep no seat (the shipped ones keep it until the game ends).
+    const auto content = HoldContent(0.0);
+    Session session(2, 2, 0, content, {}, 60, std::nullopt, content);
     session.Frames(90);
     REQUIRE(PlayerOf(session.Match(), 2) != 0);
     REQUIRE(session.seats->Taken() == 2);

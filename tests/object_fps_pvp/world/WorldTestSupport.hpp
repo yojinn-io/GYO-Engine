@@ -361,9 +361,9 @@ inline K::EntityId PlayerOf(K::World& world, const std::uint64_t userId) {
 
 inline N::NetTime Ms(const std::int64_t ms) { return std::chrono::milliseconds(ms); }
 
-// The shipped content with the multiplayer end's seat rules holding a seat for seconds (the tests' own value: the
-// shipped hold_seconds is decided apart; both ends built from this content compose the same rules and digest).
-inline std::shared_ptr<const PW::GameContent> HoldContent(const double seconds) {
+// The shipped content with the multiplayer end's seat rules holding a seat for seconds (the tests' own value; nullopt:
+// until the game ends, as shipped; both ends built from this content compose the same rules and digest).
+inline std::shared_ptr<const PW::GameContent> HoldContent(const std::optional<double> seconds) {
     auto content = std::make_shared<PW::GameContent>(*ShippedContent());
     content->rules.ends[static_cast<std::size_t>(PW::PlayEnd::Multi)].tables.seat.holdSeconds = seconds;
     return content;

@@ -1692,7 +1692,8 @@ TEST_CASE("client: a map's regions made on several threads are all drawn, in reg
 }
 
 TEST_CASE("client: the other player's stand-in goes when it leaves; closing tells the Match at once") {
-    Setup setup;
+    // Seat rules that keep no seat (the shipped ones keep it until the game ends).
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, HoldContent(0.0));
     setup.Loaded();
     setup.Frames(120);
     const K::EntityId rival = PlayerOf(setup.Client(), 2);
@@ -2638,7 +2639,8 @@ TEST_CASE("client: single player: a save that does not read keeps the player in 
 }
 
 TEST_CASE("client: leaving the game closes the connection; a new game connects again and sees nothing of the last") {
-    Setup setup;
+    // Seat rules that keep no seat (the shipped ones keep it until the game ends).
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, HoldContent(0.0));
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }));
     REQUIRE(PlayerOf(GameWorld(*setup.match), 1) != 0);
     // To the lobby (as its screen's System would ask): the lobby's Sim World has no target, so the session closes.
@@ -3964,7 +3966,8 @@ TEST_CASE("client: overhead: the other player hit many times still has no health
 }
 
 TEST_CASE("client: overhead: turned away the name hides; the other player gone, its label goes") {
-    Setup setup;
+    // Seat rules that keep no seat (the shipped ones keep it until the game ends).
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, HoldContent(0.0));
     setup.Shown();
     Capture(setup);
     const K::EntityId rival = RivalBefore(setup, 4.0F);
@@ -4692,6 +4695,14 @@ TEST_CASE("client: multiplayer: the entry keeps how long its mode's Match holds 
     CHECK_MESSAGE(ReadBack(directory).entry->holdSeconds == 7.5, "[ks-entry-hold] copied from the multiplayer end's seat rules");
 }
 
+TEST_CASE("client: multiplayer: the shipped seat rules keep the seat until the game ends: the entry has no hold_seconds") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = MultiSetup(directory, 0);
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    CHECK_MESSAGE(!ReadBack(directory).entry->holdSeconds.has_value(), "[ks-entry-until-end] " << FileText(PC::SavePath(directory.Utf8())));
+}
+
 TEST_CASE("client: multiplayer: a Match of other content is handed nothing: the save stays as it was") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
@@ -5165,6 +5176,18 @@ TEST_CASE("client: resume: at the start an entry joins its game first, as the en
     const PC::PlayerSave save = ReadBack(directory);
     CHECK_MESSAGE(!save.entry, "[ks-resume-gives-up] the entry cleared");
     CHECK_MESSAGE(save.record.deaths == 1, "[ks-resume-gives-up] received: the leaving is a death");
+}
+
+TEST_CASE("client: resume: an entry without hold_seconds is not given up by time: nobody answers, it is tried again") {
+    TempDirectory directory;
+    PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryAddress{"127.0.0.1:47000"}, std::nullopt, true};
+    WriteStart(directory, EntrySave(entry));
+    auto setup = StartSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    const bool ended = FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 64 * 3);
+    CHECK_FALSE_MESSAGE(ended, "[ks-resume-until-end] " << setup->Screen().status);
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[ks-resume-until-end] the attempt still waits for its handshake");
+    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-resume-until-end] the entry kept");
 }
 
 TEST_CASE("client: resume: at the start an entry not received gives up without a death; the carried list as it was") {

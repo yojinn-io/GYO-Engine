@@ -78,8 +78,11 @@ SaveEntry ReadEntry(const J::ObjectView& json) {
         entry.where = EntryRoom{data::Unsigned(data::Member(where, "room"), "entry.where.room"),
                                 data::String(data::Member(where, "gateway"), "entry.where.gateway")};
     }
-    entry.holdSeconds = data::Number(data::Member(json, "hold_seconds"), "entry.hold_seconds");
-    if (!std::isfinite(entry.holdSeconds) || entry.holdSeconds < 0) throw std::runtime_error("entry.hold_seconds is not a finite number of 0 or more");
+    if (data::HasMember(json, "hold_seconds")) {
+        const double seconds = data::Number(data::Member(json, "hold_seconds"), "entry.hold_seconds");
+        if (!std::isfinite(seconds) || seconds < 0) throw std::runtime_error("entry.hold_seconds is not a finite number of 0 or more");
+        entry.holdSeconds = seconds;
+    }
     entry.received = data::Boolean(data::Member(json, "received"), "entry.received");
     return entry;
 }
@@ -177,8 +180,10 @@ std::string EncodeSave(const PlayerSave& save) {
             writer.String(std::get<EntryAddress>(entry.where).address);
         }
         writer.EndObject();
-        writer.Key("hold_seconds");
-        writer.Double(entry.holdSeconds);
+        if (entry.holdSeconds) {
+            writer.Key("hold_seconds");
+            writer.Double(*entry.holdSeconds);
+        }
         writer.Key("received");
         writer.Bool(entry.received);
         writer.EndObject();

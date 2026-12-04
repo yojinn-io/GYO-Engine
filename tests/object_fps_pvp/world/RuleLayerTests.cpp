@@ -349,7 +349,7 @@ TEST_CASE("world: result: write_back is in the rules digest; a Client whose rule
 TEST_CASE("world: seat: the shipped multiplayer end reads the seat rules; the single player's end needs none") {
     const PW::GameContent& content = *ShippedContent();
     const PW::PlayedRules multi = Multi(content, 0);
-    CHECK_MESSAGE(multi.tables.seat.holdSeconds == 0.0, "[ks-seat-shipped] 0 until it is measured");
+    CHECK_MESSAGE(!multi.tables.seat.holdSeconds.has_value(), "[ks-seat-shipped] the seat is kept until the game ends");
     CHECK(PW::GameRulesOf(content, multi.tables, 0).tables.seat == multi.tables.seat);
     CHECK_MESSAGE((content.rules.ends[static_cast<std::size_t>(PW::PlayEnd::Solo)].kinds == 0), "[ks-seat-shipped] plays/solo.json names nothing");
 }
@@ -371,7 +371,6 @@ TEST_CASE("world: seat: a multiplayer end without seat rules does not load, the 
         for (const std::string& part : expected) CHECK_MESSAGE(error.find(part) != std::string::npos, "[ks-seat-rules-optional] " << error);
     };
     refused(R"({"version": 2, "hold_seconds": 1})", {"rules/seat.json", "version"});
-    refused(R"({"version": 1})", {"rules/seat.json", "hold_seconds"});
     refused(R"({"version": 1, "hold_seconds": -1})", {"rules/seat.json", "hold_seconds"});
     refused(R"({"version": 1, "hold_seconds": "5"})", {"rules/seat.json", "hold_seconds"});
     refused(R"({"version": 1, "hold_seconds": 5, "reconnect": true})", {"rules/seat.json", "reconnect"});
@@ -382,19 +381,34 @@ TEST_CASE("world: seat: a multiplayer end without seat rules does not load, the 
     const auto content = Load(folder, error);
     REQUIRE_MESSAGE(content != nullptr, error);
     CHECK(Multi(*content, 0).tables.seat.holdSeconds == 12.5);
-    CHECK_MESSAGE(Solo(*content).tables.seat.holdSeconds == 0.0, "[ks-seat-multi-only] the single player's end does not compose plays/multi.json");
+    CHECK_MESSAGE(!Solo(*content).tables.seat.holdSeconds.has_value(), "[ks-seat-multi-only] the single player's end does not compose plays/multi.json");
 }
 
-TEST_CASE("world: seat: hold_seconds is in the rules digest") {
+TEST_CASE("world: seat: seat rules without hold_seconds keep the seat until the game ends; 0 keeps none") {
+    const auto read = [](const std::string& table) {
+        RulesFolder folder;
+        folder.Write("rules/seat.json", table);
+        folder.Write("plays/multi.json", LayerText(R"({"seat": "rules/seat.json"})"));
+        std::string error;
+        const auto content = Load(folder, error);
+        REQUIRE_MESSAGE(content != nullptr, error);
+        return Multi(*content, 0).tables.seat;
+    };
+    CHECK_MESSAGE(!read(R"({"version": 1})").holdSeconds.has_value(), "[ks-seat-until-end] no hold_seconds: until the game ends");
+    CHECK_MESSAGE(read(R"({"version": 1, "hold_seconds": 0})").holdSeconds == 0.0, "[ks-seat-until-end] 0 is not the same as absent");
+}
+
+TEST_CASE("world: seat: hold_seconds is in the rules digest, and whether the seat rules have it") {
     const auto digestWith = [](const std::string& seconds) {
         RulesFolder folder;
-        folder.Write("rules/seat.json", R"({"version": 1, "hold_seconds": )" + seconds + "}");
+        folder.Write("rules/seat.json", seconds.empty() ? std::string(R"({"version": 1})") : R"({"version": 1, "hold_seconds": )" + seconds + "}");
         folder.Write("plays/multi.json", LayerText(R"({"seat": "rules/seat.json"})"));
         std::string error;
         const auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);
         return Multi(*content, 0).digest;
     };
-    CHECK(digestWith("0") == Multi(*ShippedContent(), 0).digest);
+    CHECK(digestWith("") == Multi(*ShippedContent(), 0).digest);
     CHECK_MESSAGE(digestWith("10") != digestWith("0"), "[ks-seat-digest]");
+    CHECK_MESSAGE(digestWith("0") != digestWith(""), "[ks-seat-digest-until-end] until the game ends is not 0");
 }

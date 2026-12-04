@@ -15,7 +15,8 @@
 //
 // carried: entries of the entry's kind (world::CarriedItem; their order means nothing, the slot places each). stash: an
 // item's id and its state, no slot. rounds and count are written only when not 0 (absent: 0). record: required.
-// entry: optional; where is a Gateway's room ({room, gateway}) or a Match's address ({address}). Whether an item's id
+// entry: optional; where is a Gateway's room ({room, gateway}) or a Match's address ({address}); hold_seconds is written
+// when the seat rules had it (absent: the seat is kept until the game ends). Whether an item's id
 // or a slot is known is not the save's question: the entry's plan asks it (world::PlanCarried), and the save keeps what
 // it was given.
 
@@ -73,14 +74,14 @@ struct EntryAddress final {
 };
 
 // A multiplayer game the player entered (save-loadout declaration 17.3): the entry's request, the Match and the user it
-// entered as, where that game is, how long the Match keeps a seat (its mode's, when it entered) and whether the Match's
-// receipt was written.
+// entered as, where that game is, how long the Match keeps a seat (its seat rules', when it entered; nullopt: until the
+// game ends) and whether the Match's receipt was written.
 struct SaveEntry final {
     std::uint64_t request = 0;
     std::uint64_t match = 0;
     std::uint64_t user = 0;
     std::variant<EntryRoom, EntryAddress> where;
-    double holdSeconds = 0.0;
+    std::optional<double> holdSeconds;
     bool received = false;
     friend bool operator==(const SaveEntry&, const SaveEntry&) = default;
 };

@@ -1208,12 +1208,13 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
 
 // Match, Main/Update after SeatPlayers (disconnect-keep-seat declaration 4.2): each vacant seat held for the seat rules'
 // hold_seconds (in the World's steps; 0: not held, its player departs in the frame its connection ended) is given up:
-// its player departs (Depart) and its user has left the match.
+// its player departs (Depart) and its user has left the match. Rules without hold_seconds give up none: the seat is
+// kept until the game ends (SettleRounds makes a player still away depart).
 K::SystemResult ExpireVacantSeats(K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::Res<GameRules> rules, K::Res<WT::Tick> tick,
                                   K::Res<WT::FixedTime> fixed, HeldQuery held, K::Despawn despawn) {
-    if (seated.Read().vacant.empty()) return {};
-    const double hold = rules->tables.seat.holdSeconds;
-    const std::uint64_t limit = hold > 0 ? sim::TicksFor(hold, static_cast<std::uint64_t>(fixed->accumulator.Step())) : 0;
+    const std::optional<double>& hold = rules->tables.seat.holdSeconds;
+    if (seated.Read().vacant.empty() || !hold) return {};
+    const std::uint64_t limit = *hold > 0 ? sim::TicksFor(*hold, static_cast<std::uint64_t>(fixed->accumulator.Step())) : 0;
     SeatedPlayers& state = seated.Get();
     std::vector<std::uint64_t> expired;
     for (const auto& [user, seat] : state.vacant) {

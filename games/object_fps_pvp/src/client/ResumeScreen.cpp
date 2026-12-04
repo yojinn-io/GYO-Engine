@@ -7,7 +7,8 @@
 //
 //   Main/Update  ResumeActions   pvp.resume_cancel (the confirmation), pvp.resume_abandon (the game given up),
 //                                pvp.resume_wait (back to waiting)
-//                ResumeAttempts  the give-up (the entry's hold_seconds from the flow's start), an attempt at once and
+//                ResumeAttempts  the give-up (the entry's hold_seconds from the flow's start; none without them: the
+//                                game, the player's cancel or what the Match or Gateway answers ends it), an attempt at once and
 //                                every reconnect.retry_seconds: a Gateway's room is read for a new connect (its answer
 //                                may say the game is over), a Match's address is connected to
 
@@ -126,7 +127,7 @@ K::SystemResult ResumeAttempts(K::Res<WT::RealTime> real, K::ResMut<ResumeFlow> 
     }
     ResumeFlow& flow = state.Get();
     const std::int64_t now = flow.state.spent + real->elapsed;
-    if (now >= Nanoseconds(flow.state.entry.holdSeconds)) {
+    if (flow.state.entry.holdSeconds && now >= Nanoseconds(*flow.state.entry.holdSeconds)) {
         request->next = End(flow, "待ち時間を過ぎたため、対戦に戻れませんでした");
         return {};
     }

@@ -2,7 +2,7 @@
 
 Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loadout`（開向 `gyo2`，draft PR #404）。#406（`v8-arch-gyo2-disconnect-keep-seat`，斷線保留座位、自動重連、主動離開）照 Q7 A 併進本批，當成第 3 步的 K1～K5。模型／檔位：宣告 Opus／high；實作第 1 步、第 2 步、第 3 步 3a～3c Opus／high（general-purpose），第 4 步 Opus／medium；局部純粹 Code Review Fable／high（`pure-code-reviewer`）；宣告的敵對式檢查 Opus／high（脈絡分離）；K4（文件、突變維護、本紀錄）Opus／medium。
 
-**狀態**：K1～K4 做完；**K5（實測重開時間、定 `hold_seconds` 的出貨值）等 Linux 主機可用後再做**（使用者 2026-12-01「Linux的任務推後」），PR 等 K5 做完才合併。本紀錄寫到 K4 為止。
+**狀態**：K1～K4 做完。~~K5（實測重開時間、定 `hold_seconds` 的出貨值）等 Linux 主機可用後再做~~——**2026-12-04 使用者取消 K5**，出貨值改成「保留到這一局結束」（`v8-arch-gyo2-seat-hold-until-round-end`，推翻 #406 第 9.4 節）。PR 等合併前核准。
 
 ## 為什麼
 
@@ -28,6 +28,7 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 | K4 | 本變更（未提交） | 文件同步、四件（實際六件）突變的 find、本紀錄 |
 | 跟上 gyo2（二） | 52bbb907 | merge `origin/gyo2` `49de83e5`（#421 安全屋第一期 E1 遠征、#384 換武器） |
 | 跟上 gyo2（三） | 87644fae | merge `origin/gyo2` `6f95a527`（#422 地圖就是地圖：模式拆成共通規則／兩端／隊伍規則），`result`、`seat` 搬進新的規則分層 |
+| 保留到一局結束 | 本變更 | 取消 K5；`seat` 的 `hold_seconds` 可省略＝保留到這一局結束（出貨省略），存檔 `entry` 與 `ResumeMatch` 跟著（存檔批宣告修訂 12、第 18.3 節；#406 修訂 8） |
 
 ## 做了什麼
 
@@ -108,6 +109,14 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 - 相關突變（D184）162 件 159 被殺。存活的 3 件（`sv-solo-client-ignores-result`、`sv-solo-no-write-back-restores-entry`、`sv-outcome-ignores-result`）是 merge 時改了測試名稱、目錄的 `cases` 沒跟上，`-tc` 一個案例都沒跑。全目錄檢查 `cases` 對不到任何測試的共 6 件（另 3 件 `sv-result-*-unchecked`／`unknown-key` 不在這次選的範圍），改 `cases` 後 6／6 被殺。選法：目錄裡新加或改過的、find 落在兩邊都改過的檔裡 merge 改動的行、殺它的測試案例裡有 merge 時自己寫的行（兩個 parent 都沒有的行）。log 在主 checkout 的 `build/evidence/gyo-404-merge-gyo2-6f95a527/`。
 - L1：run `47244364492`（head `87644fae`，workflow_dispatch）。
 
+### 保留到這一局結束（2026-12-04，Mac）
+
+- 使用者在 side chat 取消 K5（主會話轉告；HANDOFF `v8-arch-gyo2-seat-hold-until-round-end`，gyo2 `9f3473db`）。原話依序：「這個例子就是單純的遊戲設計的問題，就目前來說，就根本無法重現，簡單來說就是我開始遊戲後，房間入口就被關閉了。我有沒有座位，新玩家都無法入場。」「你覺得離場和被打死有什麼區別？」「對於玩家來說。」「對，保留到一局結束，下一個」。
+- 表示方式（自判，理由在 #406 宣告第 4.3 節修訂 8）：`hold_seconds` 可省略，省略＝保留到一局結束；`seat` 表照舊只有多人端必填。出貨 `rules/seat_rules.json` 是 `{ "version": 1 }`。
+- 改判定 5 處（第 5 處只改輸入），檢證寫在存檔批宣告第 18.3 節。
+- 建置警告 0、ctest（cpu|shader）287／287、`ctest -R object_fps_pvp`（含 network）19／19。
+- 相關突變（D184）62 件：新加或改過的、find 在改動的行、殺它的測試有改動或用到 `HoldContent`／`HandInSession`。61 件被殺。`ks-until-end-expires` 是 wrong_failure：新測試等空座位的 `REQUIRE` 沒有標籤，突變讓座位當場讓出，測試停在那一行。補上標籤後 1／1 被殺。log 在主 checkout 的 `build/evidence/gyo-404-seat-hold-until-round-end/`。
+
 ## 和宣告的偏離
 
 - 第 1 步 net：專用通道、First 段收件、沒有長度欄、`FromPeer<M>` 兩端登記（宣告第 16 節）。
@@ -121,7 +130,8 @@ Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loa
 
 ## 後續
 
-- K5：Linux 主機可用後，照 #406 第 9.4 節實測重開時間，把 `rules/seat_rules.json` 的 `hold_seconds` 換成實測值；之後才合併。
+- ~~K5：Linux 主機可用後，照 #406 第 9.4 節實測重開時間，把 `rules/seat_rules.json` 的 `hold_seconds` 換成實測值；之後才合併。~~ 2026-12-04 取消（出貨值＝保留到一局結束）。
+- 離場時物品刪除（Q4）還是留成屍體（P11）：I4 的事（2026-12-04 主會話轉告，這次不動）。
 - 補 `net.client_message`（或同名）ctest，讓 L1 跑 `[nc-…]`。
 - 沒有測試蓋到「被拒件那次寫檔失敗、由撤離補寫」與「寫 `entry` 單獨失敗」（要改目錄權限，Windows 做不到；`sv-entry-not-written` 守著後者）。
 - 已知縫照宣告第 6.4 節（入座到收據寫進磁碟之間交出物品再當機要等 I4；同一資料目錄開兩個 Client 沒有檔案鎖；存檔可以手改）。

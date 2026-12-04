@@ -60,7 +60,7 @@ void AddDriver(O::WorldDescription& world) {
 }
 
 // A Match (HandInMatch unless told) and test Clients on the endpoints, one frame each a step. Every end plays content
-// whose seat rules hold a seat for holdSeconds (the tests' own value; 30 s unless told).
+// whose seat rules hold a seat for holdSeconds (the tests' own value; 30 s unless told; nullopt: until the game ends).
 struct HandInSession {
     std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
     std::vector<std::pair<N::MemoryLink, N::MemoryLink>> links;
@@ -69,7 +69,8 @@ struct HandInSession {
     std::unique_ptr<O::Product> match;
     std::vector<std::unique_ptr<O::Product>> clients;
 
-    explicit HandInSession(const int endpoints, const std::function<void(PW::WorldOptions&)>& adjust = HandInMatch(), const double holdSeconds = 30.0)
+    explicit HandInSession(const int endpoints, const std::function<void(PW::WorldOptions&)>& adjust = HandInMatch(),
+                           const std::optional<double> holdSeconds = 30.0)
         : content(HoldContent(holdSeconds)) {
         std::vector<N::MemoryLink> serverEnds;
         for (int i = 0; i < endpoints; ++i) {
@@ -618,6 +619,24 @@ TEST_CASE("world: keep seat: hold_seconds 0 keeps no seat: the player departs in
     CHECK(OrphanItems(match).empty());
     CHECK(session.seats->Taken() == 0);
     CHECK(session.seats->Left(1));
+}
+
+TEST_CASE("world: keep seat: seat rules without hold_seconds keep the seat until the game ends: its EndRound makes the player depart") {
+    HandInSession session(1, HandInMatch(), std::nullopt);
+    const K::EntityId player = SeatUser(session, 0, 1, 165);
+    K::World& match = session.Match();
+    session.Close(0);
+    REQUIRE_MESSAGE(session.FramesUntil([&] { return Vacant(match, 1); }, 60), "[ks-hold-until-end] the connection's end leaves a vacant seat");
+    session.Frames(64 * 10);
+    CHECK_MESSAGE(Vacant(match, 1), "[ks-hold-until-end] no time gives the seat up");
+    CHECK(match.Alive(player));
+    CHECK(session.seats->Taken() == 1);
+    CHECK_FALSE(session.seats->Left(1));
+    match.ResourceMut<EndRounds>()->users.push_back(1);
+    session.Frames(2);
+    CHECK_MESSAGE(!match.Alive(player), "[ks-hold-until-end] away when its game ended: it departs (P5)");
+    CHECK(OrphanItems(match).empty());
+    CHECK(session.seats->Taken() == 0);
 }
 
 TEST_CASE("world: keep seat: every user away: their seats stay taken through the hold; taken over and away again, given back") {

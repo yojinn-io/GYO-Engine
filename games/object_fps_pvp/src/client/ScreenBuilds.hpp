@@ -72,7 +72,7 @@ void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayCo
 // an attempt at once and every client.json's reconnect.retry_seconds (a Gateway's room: its session at the entry's
 // Gateway and a new connect from the room; a Match's address: that address), each a MultiGame as the entry's user with
 // the entry's request; the game judged ended (the room answers it is gone, its connect is not this user's), given up
-// (the entry's hold_seconds from the flow's start) or cancelled by the player (キャンセル, confirmed once): EndResume.
+// (the entry's hold_seconds from the flow's start, when it has them) or cancelled by the player (キャンセル, confirmed once): EndResume.
 void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory);
 
 // Where a ResumeMatch goes once its game is over for this Client: the screen the Client would have started in (the menu,

@@ -139,6 +139,12 @@ TEST_CASE("client: save: the entry reads back with either place; one without a m
     read = PC::ReadSave(directory.Save());
     REQUIRE(read.has_value());
     CHECK_MESSAGE(*read == save, "[sv-entry-roundtrip] an address");
+    save.entry->holdSeconds.reset();
+    REQUIRE(PC::WriteSave(directory.Save(), save).has_value());
+    CHECK_MESSAGE(directory.Text().find("hold_seconds") == std::string::npos, "[ks-entry-until-end] not written: " << directory.Text());
+    read = PC::ReadSave(directory.Save());
+    REQUIRE(read.has_value());
+    CHECK_MESSAGE(*read == save, "[ks-entry-until-end] no hold_seconds: until the game ends");
     const std::string entry = R"({"request": "a1", "match": "b2", "user": "3", "where": {"address": "10.0.0.5:7777"}, "hold_seconds": 3, "received": false})";
     const auto with = [&](std::string text, const std::string& from, const std::string& to) {
         text.replace(text.find(from), from.size(), to);

@@ -26,6 +26,8 @@
 
 修訂 10（2026-12-01）：**#406 併入對齊**（#406 head `6eef0154` 修訂 6；Q7 A，主會話轉告）。第 6.11 節的條目與秒數項都寫進正文：第 4 節的斷線列、第 6.3 節（`entry` 在上繳前寫、放棄重送進 `ResumeMatch`、接手等 R 確認、已放棄 → `Depart`、已結算 → 重送 `CarriedOut`、斷線不刪）、第 6.4 節重寫、第 6.5 節（拿掉 `fromHandIn`）、第 8.1、8.2、12.1 節。新增第 17 節（併入的設計、設定檔、推翻的自判、要另交核准的範圍與估時）。第 1 步 net 的實作與審查紀錄在第 16 節。
 
+修訂 12（2026-12-04）：**取消 K5，`seat` 的出貨值改成「保留到這一局結束」——推翻使用者核准過的 #406 第 9.4 節**（HANDOFF `v8-arch-gyo2-seat-hold-until-round-end`，使用者在 side chat 定、主會話轉告；#406 宣告修訂 8）。原話（依序）：「這個例子就是單純的遊戲設計的問題，就目前來說，就根本無法重現，簡單來說就是我開始遊戲後，房間入口就被關閉了。我有沒有座位，新玩家都無法入場。」「你覺得離場和被打死有什麼區別？」「對於玩家來說。」「對，保留到一局結束，下一個」。第 9.4 節的前提「保留太長會佔位」不成立：開打後房間入口就關了（P5），佔位擋不到新玩家。改的地方：`seat` 表的 `hold_seconds` 可省略，**省略＝保留到這一局結束**（`sim::SeatRules::holdSeconds` 是 `std::optional<double>`，進 `rulesDigest` 時收「有沒有寫」與值）；出貨的 `rules/seat_rules.json` 是 `{ "version": 1 }`；`seat` 表照舊只有多人端必填（表示方式的理由在 #406 第 4.3 節修訂 8）。結算時還沒回來照 P5 離場（死亡），原本就有。存檔 `entry.hold_seconds` 跟著可省略；`ResumeMatch` 沒有秒數時不按時間放棄（Gateway 說已結束、Match 拒絕、識別碼不符、玩家取消才結束）。作者仍可寫固定秒數。`-save-loadout-hold-seconds-placeholder`（出貨 0 到 K5）跟著失效。之後再定、這次不動：離場時物品刪除（Q4）還是留屍體（P11），記成 I4 的事。第 11、17.2、17.3、17.4、17.10 節照改（改前的文字刪線或加註保留）；判定的改動與檢證在第 18.3 節。
+
 修訂 11（2026-12-04）：**照 #422 地圖與模式分開改放的位置**（`v8-arch-gyo2-map-is-map`，gyo2 `9b3b5927`；[map-is-map 宣告](map-is-map-declaration.zh-Hant.md)第 7 節 #404 列、[合併前核准頁](map-is-map-merge-approval.zh-Hant.md)第 4 節；主會話 2026-12-04 轉告）。模式檔拿掉，規則分三層（共通 `rules/rules.json`、端 `plays/solo.json`／`plays/multi.json`、隊伍規則 `team_rules/`），一個種類只在一層：`result` 放**共通規則**（兩端必填；Q2 B 的場地規則由 #421 T 建立後移過去），`seat` 放**多人端** `plays/multi.json`（只有多人端必填）。值、必填、進 `rulesDigest`、程式無預設都不變（C1 的理由「不綁地圖」不變）。`sandbox` 隨 #422 Q3 A 拿掉，D2「sandbox 不寫回」沒有對象，由 T 的「訓練不讀不寫」承接；`rules/result_no_write_back.json` 沒有人用，刪掉。讀法改成 `world/Rules.cpp` 種類表的兩列（`RuleTables::result`、`RuleTables::seat`），`rulesDigest` 的 tag 升 `rules/7`；`MatchInfo` 同時帶 #422 的 `teamRulesId` 與本批的 `matchId`，codec 升 v8。第 6.5、17.2 節照改（改前的文字刪線保留）。
 
 **#406 併入部分的核准**（2026-12-01，HANDOFF `v8-arch-gyo2-save-loadout-keep-seat-approved`；使用者原話「核准，但是Linux的任務推後。」，主會話轉告）：核准修訂 10（head `da926264`）的第 6.11 節全部條目、第 17 節、第 17.9 節推翻的 9 處；一併確認 sandbox 結算時還斷線＝全丟、秒數的出貨值照第 17.8 節。**Linux 主機的工作延後**：K5（實測重開時間、定 `hold_seconds`）與其他要用 Linux 主機的步驟，等使用者回來、主機可用後再做；在那之前建置、測試、突變在 Mac 上跑。
@@ -651,7 +653,7 @@ v8-arch-gyo2-save-loadout
 - 第 1 步要動到第 10 節列的三處以外的檔（例：`games/`、Kernel、權威、回滾、編排層、`config/`）才做得到 → 停，先回報（`v8-arch-gyo2-save-loadout-b`）。
 - 第 2 步起要在 I1、I2 合併之前動工 → 不做（B2）。
 - 第 6.11 節與第 17 節的條目在使用者核准對齊（第 17.10 節）之前就要實作 → 停。
-- #406 的停止條件一併適用：要改 `engine/**` 才做得到（第 1 步 net 已完成，之後不再改）、接手路讓 A/B 的權威 digest 不同、`hold_seconds` 的實測最大值比想像大很多（例：冷啟動超過 2 分鐘）→ 停、回報（#406 第 9.4、11 節）。
+- #406 的停止條件一併適用：要改 `engine/**` 才做得到（第 1 步 net 已完成，之後不再改）、接手路讓 A/B 的權威 digest 不同、~~`hold_seconds` 的實測最大值比想像大很多（例：冷啟動超過 2 分鐘）~~（修訂 12：K5 取消）→ 停、回報（#406 第 9.4、11 節）。
 - 開工時有別的卡也升了 `kNetProtocolVersion`、或改了可靠通道的訊息種類（`Replication.cpp:69`）→ 停，對齊後再動（第 5.4 節）。
 - 既有判定要改值、第 8.3 節沒列的 → 停。
 - 時間：估計約 8.25～8.75 天（含 #406 併入）；超過 1.5 倍、或單一問題卡超過 2 小時 → 停下回報。
@@ -775,17 +777,18 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
 ### 17.2 Match：空座位、接手、離場（#406 第 4.2、4.4、4.5、4.8 節）
 
 - **空座位**：`SeatedPlayers.vacant`（`userId → {player, sinceTick}`，`HashValue` 空）。連線結束、同一幀沒人接手 → 角色**不刪**，進 `vacant`，同一個 System 把 `PlayerInput` 寫成 `{}`。`Seats` 加「保留」計數（每人最多 1），`Taken()` 在保留期間不變（P5：位子不讓出；`--idle-seconds` 等保留結束才算）。各條路的計數照 #406 第 4.2 節。
-- **`ExpireVacantSeats`**（`Main`／`Update`，`SeatPlayers` 之後）：`now - sinceTick ≥ TicksFor(hold_seconds)` → `Depart`、放掉保留、記「已離開」。
+- **`ExpireVacantSeats`**（`Main`／`Update`，`SeatPlayers` 之後）：`now - sinceTick ≥ TicksFor(hold_seconds)` → `Depart`、放掉保留、記「已離開」。修訂 12：`hold_seconds` 沒寫（保留到這一局結束）時不讓出，空座位留到結算（`SettleRounds` 照 P5 讓還掉線的離場）。
 - **`Depart`**（一個函式，四條路共用：保留逾時、主動離開、已放棄的接手、結算時還掉線）：先刪 `HeldItems` 每件、再刪角色（Q4 A）；`ItemIn` 維持 `Detach`。
 - **「已離開」**：`Seats` 記 userId；admission（`Seats::Take`）拒絕「left the match」（Q2 A）。已結算的使用者不在 admission 擋（要讓他拿回 `CarriedOut`）。
 - **接手**：三條路（同一幀結束、舊連線還開著、`vacant`）都等新連線的上繳 R 確認，照第 6.3 節的表。`waitForHandIn = false` 時照現在立刻接手。
 - **`LeaveOnRequest`**（`Main`／`Update`，在 `TakeHandIns`、`SeatPlayers`、`SettleRounds` 之前）：第 17.6 節。
 - **修訂 11（#422 之後的現況）**：`seat` 是規則種類表的一列，`RuleTables::seat`，**只有多人端必填**（`kMultiEnd`）；出貨放在多人端 `plays/multi.json`（`"seat": "rules/seat_rules.json"`）。單人沒有座位可留，`plays/solo.json` 不列。Match 從 `GameRules::tables.seat` 讀（`ExpireVacantSeats`），Client 從組好的 `tables.seat` 抄進 `entry.hold_seconds`。值仍照 #406 第 9.4 節的實測（K5）在合併前寫進 `rules/seat_rules.json`。
+- **修訂 12（現況）**：`hold_seconds` 可省略，省略＝保留到這一局結束；出貨的 `rules/seat_rules.json` 是 `{ "version": 1 }`，K5 取消。上一行「值仍照 #406 第 9.4 節的實測（K5）」不再適用。
 - ~~**模式規則表 `seat`**：`{ "version": 1, "hold_seconds": <實測值> }`，必填、進 `rulesDigest`；`hold_seconds = 0`＝不保留；`core_pvp.json`、`sandbox.json` 都列；值照 #406 第 9.4 節的實測（K5）在合併前寫進檔。~~
 
 ### 17.3 存檔的 `entry` 與 `MatchInfo.matchId`（#406 第 4.10 節）
 
-- `save.json` version 1 加選填的 `entry`：`request`、`match`、`user`（十六進位字串）、`where`（`{room, gateway}` 或 `{address}`）、`hold_seconds`（進場時從自己模式的 `seat` 表抄下）、`received`。缺欄、型別不對 → `BadSave`。單機不寫。
+- `save.json` version 1 加選填的 `entry`：`request`、`match`、`user`（十六進位字串）、`where`（`{room, gateway}` 或 `{address}`）、`hold_seconds`（進場時從自己模式的 `seat` 表抄下；修訂 12：表沒寫時不寫，讀到沒有＝保留到這一局結束）、`received`。缺欄（修訂 12 起 `hold_seconds` 除外）、型別不對 → `BadSave`。單機不寫。
 - **寫**：`MatchInfo` 到了、內容比對通過、第一次送 `HandInCarried` 之前（第 6.3 節 Client 第 3 點）；同一個 `request` 已有 `entry`（重連）就不重寫。收據那一次寫檔同時把 `received` 改真。**清**：收到 `CarriedOut` 並寫完、選單離開、`ResumeMatch` 判已結束或玩家取消；其他情形都不清。
 - **`MatchInfo.matchId`**（u64、非 0）：codec 多一欄、codec 版本 +1；`HashValue(MatchInfo)` 本來就是空的，權威 digest 不變。`match_main` 有 `--match-id` 就用，沒有就啟動時亂數產生並寫 log。Client 在上繳前比對它和 `entry.match`。
 
@@ -793,7 +796,7 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
 
 - 一條流程（Frame World 畫面「再接続中…」）兩個入口：**Client 還開著**時收到 `PeerDisconnected{Timeout}`、或上繳的放棄時間到；**啟動**時存檔有 `entry`（主選單、`--connect` 之前）。`ClosedByRemote`、`Refused` 不進（不清 `entry`）。
 - 一律用 `entry.user` 握手；有 Gateway 時用 `entry.where.gateway` 登入、`GET /v1/rooms/{room}` 拿新票；直連用記的位址。每 `client.json` 的 `reconnect.retry_seconds` 秒試一次。結果分「已結束／再試／繼續」照 #406 第 4.7 節的表（410、404、left the match、`ProtocolMismatch` 類、`matchId` 不同、內容比對不合 → 已結束；token 過期、`ChallengeFailed`、`HandshakeTimeout` → 再試；相同 → 用 `entry.request` 上繳、接手、原收據）。
-- 放棄時間＝`entry.hold_seconds`；玩家可取消（確認一次＝放棄這一局）。
+- 放棄時間＝`entry.hold_seconds`；玩家可取消（確認一次＝放棄這一局）。修訂 12：`entry` 沒有 `hold_seconds` 時不按時間放棄；直連的 Match 不在了和網路還沒好分不出來，會一直再試到玩家取消。
 - **判已結束**：清 `entry`；`received` 真 → 死亡數 +1（「身上」本來就空）；假 → 「身上」不動、不加死亡數（第 6.4 節的已知縫）。寫完才離開畫面。
 - 接上了：`ScreenChange{MultiGame, connect, room, entry}`，帶上一個 `MultiGame` 的 `EntryCarried` 與這一局到目前的死亡數（第 6.3 節 Client 第 1 點多一條「重連」的路）。
 
@@ -847,8 +850,9 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
 - **範圍**：第 6.11 節的全部條目（對齊後的寫法在第 4、6.3、6.4、6.5、8.1、8.2、12.1 節）、第 17 節（#406 併入的部分：空座位與保留、`ExpireVacantSeats`、`Depart`、模式規則表 `seat`、`ResumeMatch`、存檔 `entry`、`MatchInfo.matchId`、主動離開 `LeaveMatch`／`LeftMatch`、`client.json`／`match.json` 與 `hand_in`、`reconnect`、`net` 區塊、守恆輔助 `OrphanItems`、座位的兩行 log 與 `hold_seconds` 的實測）、第 17.9 節推翻的自判。
 - **要一併確認的**（#406 第 4.4 節）：`sandbox`（D2 不寫回）結算時還掉線＝全丟（P5 與 D2 一起的結果）。
 - **不在這次核准的**：第 1 步 net（已核准、已做，第 16 節）；第 2 步起的其餘內容（已核准）。
-- **實作順序**：#406 的 K1～K5 排進第 3 步（聯機）：K1 Match（空座位、`Depart`、`seat` 表）→ K2 Client（`ResumeMatch`、`entry`、主動離開、`client.json`）→ K3 `matchId`、座位 log → K4 文件與突變 → K5 實測 `hold_seconds`（**Linux 主機可用後**，`-save-loadout-keep-seat-approved`；實機：Client 在 Windows 與 macOS arm64、Match 在 Linux 主機；跑之前照 `warn-before-heavy-local-runs` 先說影響）。模型／檔位：K1～K3 Opus／high、K4～K5 Opus／medium；收尾的純粹 Code Review Fable／high。
+- **實作順序**：#406 的 K1～K5 排進第 3 步（聯機）：K1 Match（空座位、`Depart`、`seat` 表）→ K2 Client（`ResumeMatch`、`entry`、主動離開、`client.json`）→ K3 `matchId`、座位 log → K4 文件與突變 → ~~K5 實測 `hold_seconds`~~（修訂 12 取消）（**Linux 主機可用後**，`-save-loadout-keep-seat-approved`；實機：Client 在 Windows 與 macOS arm64、Match 在 Linux 主機；跑之前照 `warn-before-heavy-local-runs` 先說影響）。模型／檔位：K1～K3 Opus／high、K4～K5 Opus／medium；收尾的純粹 Code Review Fable／high。
 - **估時**：#406 估 K1～K5 約 2.5～3 天，扣掉本批原本要做、被取代的（離場刪物品、空手入座的分支與測試，約 0.25 天）→ **淨增約 2.25～2.75 天**；本批合計約 8.25～8.75 天（第 10 節）。
+- **修訂 12：K5 取消**，以下三項（K5 的前提、能不能做、實測前怎麼填）與「已定」的出貨 0 只當紀錄。
 - **K5 的前提**：Linux 主機可用後（使用者 2026-12-01「Linux的任務推後」）；現在 SSH 拒絕連線（第 16 節）。
 - **K5 現在能不能做（2026-12-01，主機已開機後的判斷）：不能，照原排程放在第 3 步、K1～K3 之後。** 依據（gyo2 `origin/gyo2` 的程式）：
   1. #406 第 9.4 節量的是 Match 端「`PeerDisconnected` → 同一 userId 的新連線接手空座位」的間隔 `gap`，讀的是 `SeatPlayers` 在「座位空出」與「接手空座位」寫的兩行 log——那兩行是 K3 加的，現在沒有。
@@ -934,5 +938,40 @@ blocker 1、should 15、nit 8。處理（修正的實作者：general-purpose、
   - `pvp-solo-moves-ignored` build_failed：不是本批造成的，gyo2 的 `0cd2b4387`（interact-door）拿掉 `PlayerInput::ready` 後就編不過。readiness 現在是 `HoldKey::Ready`，replace 改成只帶 `present` 與 Ready 這個 hold、不帶移動；只帶 `present` 時遊戲不會開始，停在 `[pvp-solo-started]`，所以也要帶 Ready。
   - `ed2c0512`：Mac 三件 3／3 被殺；Linux docker 編譯警告 0、ctest 279／279、三件 3／3 被殺。
 - Linux `caa0b827`：建置警告 0、ctest 279／279；上面兩件 2／2 被殺。
-- 還沒做：K5（實測 `hold_seconds`）、合併前核准。
+- 還沒做：~~K5（實測 `hold_seconds`）~~（修訂 12 取消）、合併前核准。
 
+
+### 18.3 修訂 12：保留到這一局結束（2026-12-04，`v8-arch-gyo2-seat-hold-until-round-end`）
+
+**程式**：
+- `sim::SeatRules::holdSeconds` 改成 `std::optional<double>`。`ParseSeatRules` 在 `hold_seconds` 存在時照舊檢查（≥ 0 的有限數），沒有就是 `nullopt`。
+- `HashValue(SeatRules)` 先收一個「有沒有寫」的位元組，再收值（照 `WeaponRules::magazine`、`ItemDefinition` 的 optional 寫法）。
+- `ExpireVacantSeats` 在沒有秒數時不讓出任何座位；結算時還掉線的照舊由 `SettleRounds` 的 `DepartVacant` 離場（P5）。
+- 存檔 `SaveEntry::holdSeconds` 改成 optional：沒有就不寫，讀到沒有＝`nullopt`。
+- `GameOrigin::holdSeconds` 從組好的 `tables.seat` 抄。
+- `ResumeAttempts` 和 `GiveUpAttempt` 在沒有秒數時不按時間放棄。
+- 出貨的 `rules/seat_rules.json` 改成 `{ "version": 1 }`。
+
+**改判定的檢證**（測試的判定改了五處；第 5 點只改輸入）：
+
+| # | 判定 | 守的性質 | 放鬆的面 | 收緊的面 | 放鬆的性質由誰繼續守 |
+|---|---|---|---|---|---|
+| 1 | `RuleLayerTests` seat 表的 `refused` 拿掉 `{"version": 1}`（原本要求寫 `hold_seconds`） | seat 表的讀取是嚴格的 | 「沒寫 `hold_seconds`」不再是讀取錯誤（它現在有意義：到一局結束） | 新案例 `[ks-seat-until-end]`：沒寫＝`nullopt`，寫 0＝0，兩者不同 | 版本、負數、字串、多出的鍵照舊拒絕（同一個案例的其他四筆）；多人端沒有 seat 表照舊拒絕（`[ks-seat-rules-optional]`，突變 `ks-seat-rules-optional`） |
+| 2 | `[ks-seat-shipped]`：出貨的多人端 `holdSeconds == 0` → `!has_value()` | 出貨的值是決定過的值 | 無：換成使用者 12-04 定的值 | — | — |
+| 3 | `[ks-seat-multi-only]`：單人端 `holdSeconds == 0.0` → `!has_value()` | 單人端不組 `plays/multi.json` | 無：預設值的型別改了（`nullopt`），多人端寫 12.5，單人端不是 12.5 的判法不變 | — | 突變 `ks-seat-rules-not-given` |
+| 4 | `[ks-seat-digest]` 的案例：出貨的 digest 從等於「寫 0」改成等於「沒寫」 | `hold_seconds` 進 digest | 無 | 新判定 `[ks-seat-digest-until-end]`：沒寫和寫 0 的 digest 不同 | 突變 `ks-seat-digest`（種類表不收 seat）、`ks-seat-digest-no-presence`（不收「有沒有寫」） |
+| 5 | 四個測試的**輸入**改成 `HoldContent(0.0)`：`world: a Client that leaves takes its player with it…`、`client: the other player's stand-in goes when it leaves…`、`client: leaving the game closes the connection…`、`client: overhead: … the other player gone, its label goes` | 判定不變（連線結束後 Match 拿掉角色、Client 的鏡像跟著走） | 無：它們原本靠出貨值 0；出貨值改了，用測試自己的 0 讓情境不變 | — | 判定與 `expect` 沒改 |
+
+另外，存檔 `entry` 缺 `hold_seconds` 原本會讀成 `BadSave`，現在讀成 `nullopt`。原本沒有測試判這一點，不算改判定。新判定 `[ks-entry-until-end]` 檢查兩件：寫的時候沒有這個鍵、讀回來相等。
+
+**新判定**：
+- `[ks-hold-until-end]`：Match 空座位 10 秒不讓出，`EndRound` 時離場。
+- `[ks-resume-until-end]`：Client 沒有秒數的 `entry` 對沒人回應的位址，3 秒後還在等握手，`entry` 留著。
+- `[ks-entry-until-end]`：出貨的內容進場時，`entry` 沒有 `hold_seconds`。
+
+**突變**：
+- 新加 8 件：`ks-until-end-expires`、`ks-seat-absent-is-zero`、`ks-seat-digest-no-presence`、`ks-entry-absent-is-zero`、`ks-entry-written-zero`、`ks-entry-copies-zero`、`ks-resume-until-end-gives-up`、`ks-attempt-until-end-gives-up`。
+- find 跟著改：`ks-hold-ignored`、`ks-attempt-hold-ignored`、`ks-resume-hold-ignored`。
+- 目錄 640 件，find 全部唯一。
+
+**驗證（Mac）**：建置警告 0、ctest（cpu|shader）287／287、`ctest -R object_fps_pvp`（含 network）19／19。相關突變的數字見 dev_log。
