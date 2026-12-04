@@ -26,8 +26,6 @@ namespace GYO::Engine::Ui {
 struct UiEvaluatedElement final {
     std::string id;
     UiElementType type{UiElementType::Container};
-    // Pixel bounds may have a negative size when a negative size_delta exceeds the anchored span; hit testing treats
-    // such bounds as empty.
     Math::Rect boundsPixels{};
     Math::Rect clipPixels{};
     std::size_t drawOrder{};
@@ -74,10 +72,9 @@ struct UiEditArea final {
     float caretX = 0.0F;
 };
 
-// What Compose produces.
-// An element left out of a frame with its list items and children, and why: what it reads from the bindings did not
-// resolve (a binding not supplied or of the wrong type, a list item without a field), or its composition failed. The
-// rest of the canvas is drawn; the element takes no part in hits, focus or events while it is left out.
+// An element left out of a frame with its list items and children, and why: it resolved to a negative size, or what it
+// reads from the bindings did not resolve (a binding not supplied or of the wrong type, a list item without a field).
+// The rest of the canvas is drawn; the element takes no part in hits, focus, events or editing while it is left out.
 struct UiSkippedElement final {
     std::string id;
     // Its list item, inside a fixed-step list's template.
@@ -85,6 +82,15 @@ struct UiSkippedElement final {
     UiFailure failure;
 };
 
+// What EvaluateLayout produces: the elements laid out, in draw order, and the elements left out (as Compose leaves
+// them out).
+struct UiLayout final {
+    std::vector<UiEvaluatedElement> elements;
+    // In document order.
+    std::vector<UiSkippedElement> skipped;
+};
+
+// What Compose produces.
 struct UiFrame final {
     UiDrawList drawList;
     // A text field is being edited.
@@ -122,9 +128,8 @@ public:
     // The same with each binding's preview value (an editor's preview).
     [[nodiscard]] UiResult<UiFrame> ComposePreview(UiViewport viewport, UiText& text) const;
 
-    [[nodiscard]] UiResult<std::vector<UiEvaluatedElement>> EvaluateLayout(const UiBindingTable& bindings,
-                                                                          UiViewport viewport) const;
-    [[nodiscard]] UiResult<std::vector<UiEvaluatedElement>> EvaluatePreviewLayout(UiViewport viewport) const;
+    [[nodiscard]] UiResult<UiLayout> EvaluateLayout(const UiBindingTable& bindings, UiViewport viewport) const;
+    [[nodiscard]] UiResult<UiLayout> EvaluatePreviewLayout(UiViewport viewport) const;
 
     [[nodiscard]] const UiInteractionState& InteractionState() const noexcept;
 

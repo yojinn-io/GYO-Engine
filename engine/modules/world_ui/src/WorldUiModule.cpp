@@ -224,12 +224,18 @@ std::shared_ptr<const Ui::UiDocument> DocumentOf(const Ui::UiRoot& root, const W
     return nullptr;
 }
 
+// What a composition leaves in the state: nothing drawn, no field edited, none left out.
+void ClearFrame(Ui::UiRootState& state) {
+    state.drawList.commands.clear();
+    state.editArea.reset();
+    state.skipped.clear();
+}
+
 // Brings the root's runtime to its document and canvas. False: nothing to run this frame (not loaded, or failed).
 bool Prepare(const Ui::UiRoot& root, const std::shared_ptr<const Ui::UiDocument>& document, Ui::UiRootState& state) {
     if (document == nullptr) {
         state.runtime.reset();
-        state.drawList.commands.clear();
-        state.editArea.reset();
+        ClearFrame(state);
         return false;
     }
     if (!state.runtime || state.runtime->Document() != document) {
@@ -349,9 +355,7 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui:
     std::optional<Input::TextInputRequest> wish;
     roots.ForEach([&](const Kernel::EntityId id, const Ui::UiRoot& root, Kernel::Mut<Ui::UiRootState> stateMut) {
         Ui::UiRootState& state = stateMut.Get();
-        state.drawList.commands.clear();
-        state.editArea.reset();
-        state.skipped.clear();
+        ClearFrame(state);
         if (!Prepare(root, DocumentOf(root, *assets), state)) return;
         const std::optional<CameraView> camera = CameraOf(root, cameras, targets);
         if (!camera) {

@@ -123,8 +123,8 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 照 master 的 `UiRuntime`（Design Invariants 4～7 的行為）：
 
 - `Initialize(document)`（先驗證）、`ActivateCanvas(id)`、`SetTextFilter(fn)`。
-- `Update(input, bindings, viewport, text)` → 這一幀的動作；`Compose(bindings, viewport, text)` → 繪製清單；`EvaluateLayout` 給工具與測試。
-- 錯誤回 `UiFailure`，不斷言（E2）。單一元素讀的 binding 沒給或型別不符：`Compose` 照樣成功，那個元素列進 `UiFrame::skipped`；`Update` 讓它不參與命中、焦點、事件（簽名不變）。整份的失敗（視區不能用、背景色不在）才回 `Err`。
+- `Update(input, bindings, viewport, text)` → 這一幀的動作；`Compose(bindings, viewport, text)` → 繪製清單；`EvaluateLayout` → 版面與被略過的元素（`UiLayout`），給工具與測試。
+- 錯誤回 `UiFailure`，不斷言（E2）。單一元素的尺寸算出負值，或它讀的 binding 沒給、型別不符：`Compose` 照樣成功，那個元素（連同子元素）列進 `UiFrame::skipped`；`EvaluateLayout` 同樣列進 `UiLayout::skipped`；`Update` 只讓版面裡有的元素參與命中、焦點、事件、編輯（三者走同一個走訪，略過的是同一批）。整份的失敗（視區不能用、背景色不在）才回 `Err`。
 - `UiInput`（中性的一幀輸入，master 的 `UiInputFrame`）：焦點前／後、調整前／後、確定、取消、文字編輯（插入、組字、退格、刪除、左右、Home／End、全選）、指標（在不在、位置、主鍵按下／按住／放開）。
 
 ### 4.6 `world_ui`
@@ -146,7 +146,7 @@ System（都在公開的 set `kUiSet`）：
 3. `ComposeUi`（`PostUpdate`）：字型加進 `UiText`、`Compose` 出繪製清單（字形在這裡點陣化進圖集）；有文字框在編輯時寫 `TextInputRequest`（開、矩形），編輯結束時寫一次關。
 4. 錯誤：分兩種，**System 都不回錯誤**（回錯誤會讓 World 壞，O-11；這只是「這份文件或這個元素沒做成」，E2）。
    - 整份的失敗（文件驗證不過、畫布不在、視區不能用、背景色不在）：寫進 `UiRootState::failure`，那一份文件這一幀不畫。
-   - 單一元素的失敗（它讀的 binding 沒給或型別不符、清單項目缺欄位、它自己的組成失敗）：只略過那個元素與它的清單項目、子元素，寫進 `UiFrame::skipped`／`UiRootState::skipped`（元素 id、清單位置、`UiFailure`），其餘照畫。被略過的元素這一幀不參與命中、焦點（Tab 跳過它）、事件；正在編輯的欄位被略過時，編輯結束（同 binding 被改，UI-4）。和缺字型、缺圖只略過那一個元素（4.4 節）同一個標準。
+   - 單一元素的失敗（它讀的 binding 沒給或型別不符、清單項目缺欄位、尺寸算出負值）：只略過那個元素與它的清單項目、子元素，寫進 `UiFrame::skipped`／`UiRootState::skipped`（元素 id、清單位置、`UiFailure`），其餘照畫。被略過的元素這一幀不參與命中、焦點（Tab 跳過它）、事件；正在編輯的欄位被略過時，編輯結束（同 binding 被改，UI-4）。和缺字型、缺圖只略過那一個元素（4.4 節）同一個標準。
 
 `TextInputRequest` 兩個寫者（`world_ui`、ImGui）：照 IN-4，後跑的贏、作者排。`world_ui` 只在自己的意思改變時寫，不每幀蓋掉。
 

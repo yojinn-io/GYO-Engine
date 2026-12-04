@@ -51,6 +51,14 @@ inline std::shared_ptr<const Ui::UiDocument> Parse(std::string_view json) {
     return std::make_shared<const Ui::UiDocument>(std::move(parsed).value());
 }
 
+// text with its first from replaced by to; from must be there.
+inline std::string Replace(std::string text, std::string_view from, std::string_view to) {
+    const std::size_t at = text.find(from);
+    REQUIRE_MESSAGE(at != std::string::npos, from);
+    text.replace(at, from.size(), to);
+    return text;
+}
+
 inline Ui::UiRuntime Runtime(std::string_view json, std::string_view canvas) {
     Ui::UiRuntime runtime;
     REQUIRE(runtime.Initialize(Parse(json)));

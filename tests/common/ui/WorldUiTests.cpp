@@ -420,7 +420,8 @@ TEST_CASE("ui_world: an element whose binding is missing is left out and told; t
         CHECK(state.skipped.front().id == "field");
         CHECK(state.skipped.front().failure.code == Ui::UiFailureCode::MissingBinding);
         CHECK_MESSAGE(!state.drawList.commands.empty(), "[ui-world-failure-not-drawn] the buttons are drawn");
-        CHECK_MESSAGE(state.drawList.commands.size() < whole, "[ui-world-failure-not-drawn] the field is not");
+        CHECK_MESSAGE(state.drawList.commands.size() + 1 == whole,
+                      "[ui-world-failure-not-drawn] the field (an empty one: its background only) is not");
     }
     // The field takes no part in the focus: from two, Tab goes round to one.
     Key(In::KeyCode::Tab);
@@ -429,10 +430,10 @@ TEST_CASE("ui_world: an element whose binding is missing is left out and told; t
     Key(In::KeyCode::Tab);
     Frames(*p);
     CHECK_MESSAGE(StateOf(game, root).runtime->InteractionState().focusedElement == "one", "[ui-skipped-no-focus]");
-    game.Insert(root, Ui::UiBindings{{{"name", std::string("ok")}}});
+    game.Insert(root, Ui::UiBindings{{{"name", std::string()}}});
     Frames(*p);
     CHECK(StateOf(game, root).skipped.empty());
-    CHECK(StateOf(game, root).drawList.commands.size() >= whole);
+    CHECK(StateOf(game, root).drawList.commands.size() == whole);
 }
 
 // A failure of the whole root (here a canvas the document does not have) stays in its state; the World runs on and

@@ -23,8 +23,8 @@
         "ui 4.4"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "const PlacedText placed = PlaceText(context.text, *font.value(), element.textStyle.pointSize * context.fit.scale,",
-      "replace": "const PlacedText placed = PlaceText(context.text, *font.value(), element.textStyle.pointSize,",
+      "find": "element.textStyle.pointSize * context.fit.scale, utf8, align,",
+      "replace": "element.textStyle.pointSize, utf8, align,",
       "target": "gyo_ui_tests",
       "cases": "ui_layout:*",
       "expect": "\\[ui\\-text\\-scaled\\]"
@@ -63,7 +63,7 @@
         "ui 4.4"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "impl_->edit->cursor = caret.value();",
+      "find": "impl_->edit->cursor = impl_->CaretFromPointer(*hitElement, hit->boundsPixels, impl_->edit->text,\n                                                              input.pointerPixels, viewport, text);",
       "replace": "impl_->edit->cursor = impl_->edit->text.size();",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
@@ -340,8 +340,8 @@
         "ui 4.5"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": ": (index + 1U) % order.size();",
-      "replace": ": Math::Min(index + 1U, order.size() - 1U);",
+      "find": "            index = (index + stride) % order.size();",
+      "replace": "            index = input.focusPreviousPressed ? (index + stride) % order.size() : Math::Min(index + 1U, order.size() - 1U);",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
       "expect": "\\[ui\\-focus\\-wrap\\]"
@@ -380,8 +380,8 @@
         "UI-4"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "if (!current || current.value() != impl_->edit->startValue) {",
-      "replace": "if (!current) {",
+      "find": "if (editing == nullptr || FieldValue(*impl_->document, bindings, *editing).value() != impl_->edit->startValue) {",
+      "replace": "if (editing == nullptr) {",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
       "expect": "an edit of a value that changed is not submitted"
@@ -473,8 +473,8 @@
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "            skipped.push_back({element.id, position.index, std::move(reads).error()});\n            continue;",
-      "replace": "            skipped.push_back({element.id, position.index, std::move(reads).error()});\n            return;",
+      "find": "                skipped.push_back({element.id, position.index, std::move(reads).error()});\n                continue;",
+      "replace": "                skipped.push_back({element.id, position.index, std::move(reads).error()});\n                return;",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
       "expect": "ui_text_field: a field whose binding is gone"
@@ -486,8 +486,8 @@
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "            skipped.push_back({element.id, position.index, std::move(reads).error()});\n            continue;",
-      "replace": "            continue;",
+      "find": "                skipped.push_back({element.id, position.index, std::move(reads).error()});\n                continue;",
+      "replace": "                continue;",
       "target": "gyo_ui_tests",
       "cases": "ui_runtime:*",
       "expect": "\\[ui\\-no\\-preview\\-fallback\\]"
@@ -499,7 +499,7 @@
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "if (skipped.count(order[index]) == 0) {",
+      "find": "if (present(order[index]) != nullptr) {",
       "replace": "if (true) {",
       "target": "gyo_ui_tests",
       "cases": "ui_text_field:*",
@@ -507,16 +507,55 @@
     },
     {
       "id": "ui-skipped-edit-kept",
-      "what": "an edit goes on on a field left out for another binding",
+      "what": "an edit goes on on a field left out for another binding (the edit looks the field up in the document, not in the layout)",
       "guards": [
         "required-assets-fix-declaration 4.3 M1"
       ],
       "file": "engine/modules/ui/src/UiRuntime.cpp",
-      "find": "    if (impl_->edit && skipped.count(impl_->edit->element) != 0) {\n        impl_->EndEdit();",
-      "replace": "    if (false) {\n        impl_->EndEdit();",
+      "find": "        editing = present(impl_->edit->element);",
+      "replace": "        editing = FindElement(impl_->canvas->children, impl_->edit->element);",
       "target": "gyo_ui_tests",
-      "cases": "ui_text_field:*",
+      "cases": "ui_text_field: an edit ends when its field is left out for another binding",
       "expect": "\\[ui\\-skipped\\-edit\\-ends\\] left out for its colour"
+    },
+    {
+      "id": "ui-skip-negative-size-drawn",
+      "what": "an element of negative size is laid out and drawn, not left out",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "            if (design.width < 0.0F || design.height < 0.0F) {",
+      "replace": "            if (false) {",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: an element left out takes its children*",
+      "expect": "\\[ui\\-skip\\-negative\\-size\\]"
+    },
+    {
+      "id": "ui-skip-list-item-untold",
+      "what": "an element of a list's template left out is told without its item",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "{element.id, position.index, std::move(reads).error()}",
+      "replace": "{element.id, std::nullopt, std::move(reads).error()}",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: an element of a list's template*",
+      "expect": "\\[ui\\-skip\\-list\\-item\\]"
+    },
+    {
+      "id": "ui-update-ignores-layout",
+      "what": "the update takes part with an element the layout left out (a child of an element left out)",
+      "guards": [
+        "required-assets-fix-declaration 4.3 M1"
+      ],
+      "file": "engine/modules/ui/src/UiRuntime.cpp",
+      "find": "        return laidOut ? FindElement(impl_->canvas->children, id) : nullptr;",
+      "replace": "        return FindElement(impl_->canvas->children, id);",
+      "target": "gyo_ui_tests",
+      "cases": "ui_runtime: an element left out takes its children*",
+      "expect": "\\[ui\\-skipped\\-child\\-no\\-event\\]"
     },
     {
       "id": "ui-world-skipped-unwritten",

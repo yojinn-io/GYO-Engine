@@ -86,12 +86,7 @@ UiText& Text() {
     return text;
 }
 
-[[nodiscard]] std::string Replace(std::string text, std::string_view from, std::string_view to) {
-    const std::size_t at = text.find(from);
-    REQUIRE(at != std::string::npos);
-    text.replace(at, from.size(), to);
-    return text;
-}
+using GYO::Test::UiSupport::Replace;
 
 [[nodiscard]] UiRuntime Runtime() {
     auto parsed = UiDocumentCodec::Parse(kTextFieldDocument, "text-field-test");
@@ -421,6 +416,16 @@ TEST_CASE("ui_text_field: an edit ends when its field is left out for another bi
     REQUIRE(runtime.InteractionState().editingElement == "address_field");
     REQUIRE(runtime.Update(UiInput{}, Bindings("ab"), kViewport, Text()));
     CHECK_MESSAGE(runtime.InteractionState().editingElement.empty(), "[ui-skipped-edit-ends] left out for its colour");
+
+    // In the frame it is left out, what is typed and an activate do not reach it: nothing is submitted.
+    REQUIRE(runtime.Update(Activate(), both, kViewport, Text()));
+    REQUIRE(runtime.InteractionState().editingElement == "address_field");
+    UiInput typedAndActivated = Typed({Insert("c")});
+    typedAndActivated.activatePressed = true;
+    auto submitted = runtime.Update(typedAndActivated, Bindings("ab"), kViewport, Text());
+    REQUIRE(submitted);
+    CHECK_MESSAGE(submitted.value().empty(), "[ui-skipped-edit-no-submit]");
+    CHECK(runtime.InteractionState().editingElement.empty());
 }
 
 } // namespace GYO::Test::Ui

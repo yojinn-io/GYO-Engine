@@ -23,6 +23,7 @@
 namespace GYO::Test::Ui {
 using namespace GYO::Engine::Ui;
 namespace Math = GYO::Engine::Math;
+using GYO::Test::UiSupport::Replace;
 namespace {
 
 constexpr std::string_view kDocument = R"json({
@@ -202,6 +203,12 @@ UiText& Text() {
     };
 }
 
+[[nodiscard]] UiInput Activate() {
+    UiInput input;
+    input.activatePressed = true;
+    return input;
+}
+
 [[nodiscard]] UiRuntime Runtime() {
     UiRuntime runtime;
     REQUIRE(runtime.Initialize(Document()));
@@ -251,7 +258,7 @@ TEST_CASE("ui_runtime: compose and select text and list items are evaluated with
     REQUIRE(frame);
     std::vector<std::size_t> rows;
     std::size_t outcome = 0;
-    for (const UiEvaluatedElement& element : layout.value()) {
+    for (const UiEvaluatedElement& element : layout.value().elements) {
         if (element.id == "room_row") rows.push_back(GlyphsIn(frame.value().drawList, element.boundsPixels));
         if (element.id == "outcome") outcome = GlyphsIn(frame.value().drawList, element.boundsPixels);
     }
@@ -263,7 +270,7 @@ TEST_CASE("ui_runtime: compose and select text and list items are evaluated with
     auto losing = runtime.Compose(lose, viewport, text);
     REQUIRE(losing);
     // The outcome's box also holds part of button_one's centred text; "LOSE" is one glyph more than "WIN".
-    for (const UiEvaluatedElement& element : layout.value()) {
+    for (const UiEvaluatedElement& element : layout.value().elements) {
         if (element.id == "outcome") {
             CHECK_MESSAGE(GlyphsIn(losing.value().drawList, element.boundsPixels) == outcome + 1, "[ui-select-text]");
         }
@@ -339,12 +346,12 @@ TEST_CASE("ui_runtime: shared evaluated layout exposes draw order, clipping, and
     REQUIRE(layout);
 
     const UiEvaluatedElement* outside = HitTestUiLayout(
-        layout.value(),
+        layout.value().elements,
         {55.0F, 40.0F},
         true);
     CHECK(outside == nullptr);
     const UiEvaluatedElement* inside = HitTestUiLayout(
-        layout.value(),
+        layout.value().elements,
         {65.0F, 40.0F},
         true);
     REQUIRE(inside != nullptr);
@@ -352,7 +359,7 @@ TEST_CASE("ui_runtime: shared evaluated layout exposes draw order, clipping, and
     CHECK(inside->clipPixels.x == doctest::Approx(60.0F));
 
     std::size_t rowInstances = 0;
-    for (const UiEvaluatedElement& element : layout.value()) {
+    for (const UiEvaluatedElement& element : layout.value().elements) {
         if (element.id == "room_row") {
             REQUIRE(element.listItemIndex.has_value());
             CHECK(*element.listItemIndex == rowInstances);
@@ -412,12 +419,77 @@ TEST_CASE("ui_runtime: UiRuntime gives cancel priority and never falls back to p
     auto whole = runtime.Compose(Bindings(), {100.0F, 100.0F}, Text());
     REQUIRE(whole);
     CHECK(whole.value().skipped.empty());
-    REQUIRE_MESSAGE(!missing.value().skipped.empty(), "[ui-no-preview-fallback]");
+    std::vector<std::string> ids;
     for (const UiSkippedElement& skipped : missing.value().skipped) {
+        ids.push_back(skipped.id);
         CHECK_MESSAGE(skipped.failure.code == UiFailureCode::MissingBinding, "[ui-no-preview-fallback] " << skipped.id);
+        CHECK_FALSE(skipped.listItemIndex.has_value());
     }
-    CHECK_MESSAGE(missing.value().drawList.commands.size() < whole.value().drawList.commands.size(),
+    CHECK_MESSAGE((ids == std::vector<std::string>{"gamma_slider", "room_list", "outcome"}), "[ui-no-preview-fallback]");
+    // Without fonts the list's rows and the outcome draw no glyphs: what is missing is the slider's background, track,
+    // fill and thumb.
+    CHECK_MESSAGE(missing.value().drawList.commands.size() + 4 == whole.value().drawList.commands.size(),
                   "[ui-no-preview-fallback] what they would draw is not drawn");
+}
+
+// An element of negative size is left out with its children by the layout, the composition and the update alike:
+// a child that is not drawn takes no focus and fires no action.
+TEST_CASE("ui_runtime: an element left out takes its children with it, in the layout, the frame and the update") {
+    // The parent's width comes to 100 - 120 = -20 design units.
+    const std::string text = Replace(std::string(kDocument), R"("position": [0, 0], "size_delta": [-20, -20])",
+                                                           R"("position": [0, 0], "size_delta": [-120, -20])");
+    UiRuntime runtime = GYO::Test::UiSupport::Runtime(text, "screen");
+    const UiViewport viewport{100.0F, 100.0F};
+    auto layout = runtime.EvaluateLayout(Bindings(), viewport);
+    REQUIRE(layout);
+    REQUIRE_MESSAGE(layout.value().skipped.size() == 1, "[ui-skip-negative-size]");
+    CHECK(layout.value().skipped.front().id == "stretch_parent");
+    CHECK(layout.value().skipped.front().failure.code == UiFailureCode::RuntimeState);
+    for (const UiEvaluatedElement& element : layout.value().elements) {
+        CHECK_MESSAGE(element.id != "stretch_parent", "[ui-skip-negative-size]");
+        CHECK_MESSAGE(element.id != "button_one", "[ui-skip-takes-children]");
+    }
+    auto frame = runtime.Compose(Bindings(), viewport, Text());
+    REQUIRE(frame);
+    REQUIRE(frame.value().skipped.size() == 1);
+    CHECK(frame.value().skipped.front().id == "stretch_parent");
+
+    // button_one has the focus from default_focus; it is not drawn, so activate fires nothing.
+    REQUIRE(runtime.InteractionState().focusedElement == "button_one");
+    auto activated = runtime.Update(Activate(), Bindings(), viewport, Text());
+    REQUIRE(activated);
+    CHECK_MESSAGE(activated.value().empty(), "[ui-skipped-child-no-event]");
+    // The focus goes round the elements drawn only: two, the slider, two again.
+    UiInput next;
+    next.focusNextPressed = true;
+    std::vector<std::string> visited;
+    for (int step = 0; step < 3; ++step) {
+        REQUIRE(runtime.Update(next, Bindings(), viewport, Text()));
+        visited.push_back(runtime.InteractionState().focusedElement);
+    }
+    CHECK_MESSAGE((visited == std::vector<std::string>{"button_two", "gamma_slider", "button_two"}),
+                  "[ui-skipped-child-no-focus]");
+}
+
+// An element of a list's template left out (here for a binding it reads besides the item's fields) is told once per
+// item, with the item.
+TEST_CASE("ui_runtime: an element of a list's template left out is told with its item") {
+    const std::string text = Replace(
+        std::string(kDocument), R"("text_color": { "color": "gray" })",
+        R"("text_color": { "select": { "binding": "outcome", "cases": { "lose": "white", "win": "gray" } } })");
+    UiRuntime runtime = GYO::Test::UiSupport::Runtime(text, "screen");
+    UiBindingTable bindings = Bindings();
+    bindings.erase("outcome");
+    auto layout = runtime.EvaluateLayout(bindings, {100.0F, 100.0F});
+    REQUIRE(layout);
+    std::vector<std::pair<std::string, std::optional<std::size_t>>> skipped;
+    for (const UiSkippedElement& element : layout.value().skipped) skipped.emplace_back(element.id, element.listItemIndex);
+    const std::vector<std::pair<std::string, std::optional<std::size_t>>> expected{
+        {"room_row", 0U}, {"room_row", 1U}, {"outcome", std::nullopt}};
+    CHECK_MESSAGE(skipped == expected, "[ui-skip-list-item]");
+    bool listLaidOut = false;
+    for (const UiEvaluatedElement& element : layout.value().elements) listLaidOut = listLaidOut || element.id == "room_list";
+    CHECK_MESSAGE(listLaidOut, "[ui-skip-list-item] the list itself is laid out");
 }
 
 TEST_CASE("ui_runtime: HitTestUiLayout uses half-open bounds and clip rectangles") {
@@ -532,10 +604,11 @@ void CheckGolden(const std::string& document, std::string_view canvas, GYO::Engi
     UiRuntime runtime = GYO::Test::UiSupport::Runtime(document, canvas);
     auto layout = runtime.EvaluatePreviewLayout(viewport);
     REQUIRE(layout);
-    REQUIRE(layout.value().size() == layoutRows.size());
+    CHECK(layout.value().skipped.empty());
+    REQUIRE(layout.value().elements.size() == layoutRows.size());
     for (std::size_t i = 0; i < layoutRows.size(); ++i) {
         CAPTURE(i);
-        const UiEvaluatedElement& actual = layout.value()[i];
+        const UiEvaluatedElement& actual = layout.value().elements[i];
         CHECK(actual.id == layoutRows[i].id);
         CHECK(actual.drawOrder == layoutRows[i].drawOrder);
         CHECK(actual.listItemIndex.value_or(LG::kNoItem) == layoutRows[i].listItemIndex);
