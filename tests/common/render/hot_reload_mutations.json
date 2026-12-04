@@ -80,8 +80,8 @@
     "render-pipeline-declaration 20 R2"
    ],
    "file": "engine/modules/render/src/Material.cpp",
-   "find": "    auto slot = std::make_pair(key, space);\n",
-   "replace": "    ShaderKey unrevised = key;\n    unrevised.revision = 0;\n    auto slot = std::make_pair(unrevised, space);\n",
+   "find": "    auto slot = std::make_pair(key, variant);\n",
+   "replace": "    ShaderKey unrevised = key;\n    unrevised.revision = 0;\n    auto slot = std::make_pair(unrevised, variant);\n",
    "target": "gyo_render_tests",
    "cases": "render: RenderShaders keys an asset's shader*",
    "expect": "\\[rd\\-loaded\\-asset\\-revision\\]"

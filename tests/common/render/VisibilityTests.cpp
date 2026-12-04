@@ -270,11 +270,11 @@ TEST_CASE("visibility: Queue3d leaves out the items of the entities in the camer
     }
     camera.culled = {11};
     const std::vector<R::ExtractedMaterial> materials(1);
-    auto pass = R::Queue3d(camera, items, materials);
+    auto pass = R::Queue3d(camera, items, materials, {});
     REQUIRE(pass.has_value());
     CHECK_MESSAGE(pass->instances.size() == 2, "[vs-queue] the culled entity's item is left out");
     camera.culled.clear();
-    pass = R::Queue3d(camera, items, materials);
+    pass = R::Queue3d(camera, items, materials, {});
     REQUIRE(pass.has_value());
     CHECK_MESSAGE(pass->instances.size() == 3, "[vs-queue-no-list] a camera without a list leaves nothing out");
 }

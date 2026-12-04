@@ -1,0 +1,339 @@
+// Effects on a GPU (docs/architecture/target/v2/render-effects-declaration.zh-Hant.md, E.4.3 P5; label gpu, ctest
+// sdl_gpu.effects). sdl_gpu's adapter draws RenderCommands on an 8 by 8 picture and reads it back
+// (GPUDevice::Capture): BlendMode::Add in the 3D, 2D and full-screen passes, on bytes and on a Hdr camera's picture;
+// and render's particle vertex stages (ShaderAbi.hpp: particle_billboard.vert, particle_velocity.vert), which turn the
+// instances of a particle draw to the pass's camera. The world is the one of Pass3DTests.cpp: x 0..8 and y 0..8 are the
+// picture, one unit a pixel, y 0 at the bottom row (row 7). Tags "[ge-...]" are the mutants' expectations.
+#include <doctest/doctest.h>
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <optional>
+#include <ostream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/scalar/ColorSpace.hpp"
+#include "engine/render/Compose.hpp"
+#include "engine/render/Effects.hpp"
+#include "engine/render/RenderCommands.hpp"
+#include "engine/render/RenderTextures.hpp"
+#include "engine/render/ShaderAbi.hpp"
+
+#include "TestMaterials.hpp"
+#include "GPUDevice.hpp"
+#include "TestShaders.hpp"
+
+// The whole file is in the Plugin's namespace (naming N17: a unit opens only its own root, aliases included).
+namespace GYO::Plugins::SDLGPU {
+
+namespace G = GYO::Plugins::SDLGPU;
+namespace M = GYO::Engine::Math;
+namespace R = GYO::Engine::Render;
+using GYO::Engine::Math::Rect;
+
+namespace {
+
+constexpr R::TargetSize kSize{8, 8};
+constexpr R::Color8 kBlue{0, 0, 255, 255};
+constexpr R::Color8 kWhite{255, 255, 255, 255};
+
+G::GPUDevice& Device() {
+    static std::unique_ptr<G::GPUDevice> device = [] {
+        auto made = G::GPUDevice::Create(nullptr, true);  // SDL's validation on
+        REQUIRE_MESSAGE(static_cast<bool>(made), (made ? std::string() : std::string(G::ToString(made.error().code)) + ": " + made.error().message));
+        return std::move(*made);
+    }();
+    return *device;
+}
+
+struct Picture {
+    G::CapturedImage image;
+    G::FrameTally tally;
+    [[nodiscard]] R::Color8 At(const std::uint32_t x, const std::uint32_t y) const {
+        const std::size_t i = (static_cast<std::size_t>(y) * image.size.width + x) * 4;
+        return R::Color8{image.pixels[i], image.pixels[i + 1], image.pixels[i + 2], image.pixels[i + 3]};
+    }
+    // Every pixel of [x0, x1) x [y0, y1) (row 0 on top) within one byte of colour in each channel.
+    [[nodiscard]] bool Near(const std::uint32_t x0, const std::uint32_t y0, const std::uint32_t x1, const std::uint32_t y1,
+                            const R::Color8 colour) const {
+        const auto off = [](const std::uint8_t a, const std::uint8_t b) { return std::abs(static_cast<int>(a) - static_cast<int>(b)) > 1; };
+        for (std::uint32_t y = y0; y < y1; ++y) {
+            for (std::uint32_t x = x0; x < x1; ++x) {
+                const R::Color8 c = At(x, y);
+                if (off(c.r, colour.r) || off(c.g, colour.g) || off(c.b, colour.b) || off(c.a, colour.a)) {
+                    MESSAGE("pixel (" << x << ", " << y << ") is " << int(c.r) << "," << int(c.g) << "," << int(c.b) << "," << int(c.a)
+                                      << ", not " << int(colour.r) << "," << int(colour.g) << "," << int(colour.b) << "," << int(colour.a));
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+    // The pixels of exactly this colour.
+    [[nodiscard]] std::uint32_t Count(const R::Color8 colour) const {
+        std::uint32_t n = 0;
+        for (std::uint32_t y = 0; y < image.size.height; ++y) {
+            for (std::uint32_t x = 0; x < image.size.width; ++x) n += At(x, y) == colour ? 1U : 0U;
+        }
+        return n;
+    }
+};
+
+// One case's targets on the shared device, let go at its end (as MaterialTests' MaterialCase).
+struct EffectCase {
+    R::RenderTextures textures;
+    std::vector<R::TextureId> live;
+
+    // A Hdr camera's picture: linear light, the size of the main target.
+    R::TextureId HdrPicture() {
+        return live.emplace_back(textures.CreateTarget(R::RenderTargetDesc{kSize, R::RenderTargetFormat::Rgba16Float, R::TextureFilter::Nearest}));
+    }
+    Picture Frame(const R::RenderCommands& commands) {
+        Picture picture;
+        R::RenderFrameReceipt receipt;
+        auto captured = Device().Capture(textures.Pending(), {}, commands, TestShaderNames(), kSize, picture.tally, receipt);
+        REQUIRE_MESSAGE(static_cast<bool>(captured), (captured ? std::string() : captured.error().message));
+        picture.image = std::move(*captured);
+        textures.EndFrame(commands, receipt);
+        return picture;
+    }
+    ~EffectCase() {
+        for (auto it = live.rbegin(); it != live.rend(); ++it) textures.Release(*it);
+        G::FrameTally tally;
+        R::RenderFrameReceipt receipt;
+        static_cast<void>(Device().Capture(textures.Pending(), {}, R::RenderCommands{}, TestShaderNames(), kSize, tally, receipt));
+    }
+};
+
+R::Pass2D On(const std::optional<R::TextureId> target, const R::Color8 clear) {
+    R::Pass2D pass;
+    pass.target = target;
+    pass.clear = clear;
+    return pass;
+}
+
+// World x 0..8, y 0..8 to clip -1..1 (y up), z kept as the depth.
+M::Matrix4 Ortho() { return M::Multiply(M::MakeTranslation({-1.0F, -1.0F, 0.0F}), M::MakeScale({0.25F, 0.25F, 1.0F})); }
+
+// A 3D pass on target seen through Ortho, its material 0 the unlit one of the white texture.
+R::Pass3D Scene(const std::optional<R::TextureId> target = std::nullopt) {
+    R::Pass3D pass;
+    pass.target = target;
+    pass.clipFromWorld = Ortho();
+    pass.materials.push_back(UnlitOf(R::TextureId{}));
+    return pass;
+}
+
+// A draw of the rectangle x0..x1, y0..y1 (world) at depth 0.5 with material 0 and blend, one instance of colour.
+R::Draw3D& Quad(R::Pass3D& pass, const float x0, const float y0, const float x1, const float y1, const R::Color8 colour, const R::BlendMode blend) {
+    const auto base = static_cast<std::uint32_t>(pass.vertices.size());
+    pass.vertices.push_back({{x0, y0, 0.5F}, {0, 0, -1}, {0, 1}});
+    pass.vertices.push_back({{x1, y0, 0.5F}, {0, 0, -1}, {1, 1}});
+    pass.vertices.push_back({{x1, y1, 0.5F}, {0, 0, -1}, {1, 0}});
+    pass.vertices.push_back({{x0, y1, 0.5F}, {0, 0, -1}, {0, 0}});
+    R::Draw3D draw;
+    draw.indexOffset = static_cast<std::uint32_t>(pass.indices.size());
+    for (const std::uint32_t i : {0U, 1U, 2U, 0U, 2U, 3U}) pass.indices.push_back(base + i);
+    draw.indexCount = 6;
+    draw.blend = blend;
+    draw.depthWrite = false;
+    draw.instanceOffset = static_cast<std::uint32_t>(pass.instances.size());
+    draw.instanceCount = 1;
+    pass.instances.push_back(R::Instance3D{{}, colour});
+    pass.draws.push_back(draw);
+    return pass.draws.back();
+}
+
+// The unlit material of the white texture with render's particle vertex stage of a facing (as effect_render gives a
+// material without a vertex stage of its own).
+R::ExtractedMaterial ParticleMaterial(const R::ParticleFacing facing) {
+    namespace Abi = R::ShaderAbi;
+    R::ExtractedMaterial material = UnlitOf(R::TextureId{});
+    const std::string_view source = facing == R::ParticleFacing::Velocity ? Abi::kParticleVelocityVertexSource : Abi::kParticleBillboardVertexSource;
+    R::SetShader(material, R::VertexKey(), TestShaderNames().Named(Abi::ShaderName(source)));
+    return material;
+}
+
+// A particle's instance: its 3x3 the columns c0, c1, c2, its position p, white.
+R::Instance3D Particle(const M::Vec3 c0, const M::Vec3 c1, const M::Vec3 c2, const M::Vec3 p) {
+    R::Instance3D instance;
+    instance.world = M::Matrix4{{c0.x, c0.y, c0.z, 0.0F, c1.x, c1.y, c1.z, 0.0F, c2.x, c2.y, c2.z, 0.0F, p.x, p.y, p.z, 1.0F}};
+    instance.color = kWhite;
+    return instance;
+}
+
+// A pass of one particle draw (render's quad, as effect_render queues it) of these instances, material 0 the particle
+// material of facing, its camera at worldFromView, seen through clipFromWorld (by default Ortho: an orthographic camera
+// looking along +z, whose view is the picture whatever its position along z).
+R::Pass3D Particles(const R::ParticleFacing facing, const std::vector<R::Instance3D>& instances, const M::Matrix4& worldFromView,
+                    const M::Matrix4& clipFromWorld = Ortho()) {
+    R::Pass3D pass;
+    pass.clipFromWorld = clipFromWorld;
+    pass.worldFromView = worldFromView;
+    pass.lodPosition = M::TransformPoint(worldFromView, M::Vec3{});
+    pass.materials.push_back(ParticleMaterial(facing));
+    pass.vertices = R::ParticleQuadVertices();
+    pass.indices = R::ParticleQuadIndices();
+    R::Draw3D draw;
+    draw.indexCount = static_cast<std::uint32_t>(pass.indices.size());
+    draw.blend = R::BlendMode::Alpha;
+    draw.depthWrite = false;
+    draw.instanceCount = static_cast<std::uint32_t>(instances.size());
+    pass.instances = instances;
+    pass.draws.push_back(draw);
+    return pass;
+}
+
+R::RenderCommands Over(R::Pass3D pass) {
+    R::RenderCommands commands;
+    commands.passes.push_back(On(std::nullopt, kBlue));
+    commands.passes.push_back(std::move(pass));
+    return commands;
+}
+
+std::uint8_t Byte(const float unit) { return static_cast<std::uint8_t>(std::lround(std::fmin(std::fmax(unit, 0.0F), 1.0F) * 255.0F)); }
+
+} // namespace
+
+TEST_CASE("sdl_gpu effects: Add on bytes: the colour times its alpha plus what is there, clamped; the alpha is what was there") {
+    EffectCase c;
+    R::RenderCommands commands;
+    commands.passes.push_back(On(std::nullopt, R::Color8{64, 64, 64, 100}));
+    R::Pass3D pass = Scene();
+    Quad(pass, 0, 0, 3, 8, R::Color8{128, 128, 128, 255}, R::BlendMode::Add);
+    Quad(pass, 3, 0, 6, 8, R::Color8{128, 128, 128, 128}, R::BlendMode::Add);
+    Quad(pass, 6, 0, 8, 8, R::Color8{200, 200, 200, 255}, R::BlendMode::Add);
+    commands.passes.push_back(std::move(pass));
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+    CHECK_MESSAGE(p.Near(0, 0, 3, 8, R::Color8{192, 192, 192, 100}), "[ge-add-sum] 128 added to 64 is 192; the alpha stays 100");
+    CHECK_MESSAGE(p.Near(3, 0, 6, 8, R::Color8{128, 128, 128, 100}), "[ge-add-src-alpha] the colour times its alpha (128 x 128 / 255) is added");
+    CHECK_MESSAGE(p.Near(6, 0, 8, 8, R::Color8{255, 255, 255, 100}), "[ge-add-clamp] 200 added to 64 stops at 255");
+}
+
+TEST_CASE("sdl_gpu effects: Add on a Hdr camera's picture adds light: two overlapping quads are the sum of their light") {
+    EffectCase c;
+    const R::TextureId picture = c.HdrPicture();
+    constexpr R::Color8 kGrey{64, 64, 64, 255};
+    R::RenderCommands commands;
+    commands.passes.push_back(On(picture, R::Color8{0, 0, 0, 255}));
+    R::Pass3D pass = Scene(picture);
+    Quad(pass, 0, 0, 6, 8, kGrey, R::BlendMode::Add);
+    Quad(pass, 2, 0, 8, 8, kGrey, R::BlendMode::Add);
+    commands.passes.push_back(std::move(pass));
+    commands.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, R::Tonemapping::Method::None, R::BlendMode::Opaque));
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+    const std::uint8_t sum = Byte(M::EncodeSrgb(2.0F * M::DecodeSrgb(64.0F / 255.0F)));
+    CHECK_MESSAGE((p.Near(0, 0, 2, 8, kGrey) && p.Near(6, 0, 8, 8, kGrey)), "[ge-add-hdr-one] where one quad is, its light");
+    CHECK_MESSAGE(p.Near(2, 0, 6, 8, R::Color8{sum, sum, sum, 255}), "[ge-add-hdr-sum] where both are, the sum of their light (" << int(sum) << ")");
+}
+
+TEST_CASE("sdl_gpu effects: Add in a 2D pass and in a full-screen pass is the same blend") {
+    EffectCase c;
+    R::RenderCommands commands;
+    R::Pass2D flat = On(std::nullopt, R::Color8{64, 64, 64, 100});
+    flat.vertices = {{{0.0F, 0.0F}, {0.0F, 0.0F}, R::Color8{128, 128, 128, 255}},
+                     {{4.0F, 0.0F}, {1.0F, 0.0F}, R::Color8{128, 128, 128, 255}},
+                     {{4.0F, 8.0F}, {1.0F, 1.0F}, R::Color8{128, 128, 128, 255}},
+                     {{0.0F, 8.0F}, {0.0F, 1.0F}, R::Color8{128, 128, 128, 255}}};
+    flat.indices = {0, 1, 2, 0, 2, 3};
+    flat.draws.push_back(R::Draw2D{{}, R::BlendMode::Add, std::nullopt, 0, 6, 0});
+    commands.passes.push_back(std::move(flat));
+    // The right half: a full-screen pass of a constant colour 0.5 added.
+    R::PassFullscreen full;
+    full.shader = TestShader("test_constant");
+    full.viewport = R::PixelRect{4, 0, 4, 8};
+    const std::array<float, 4> half{0.5F, 0.5F, 0.5F, 1.0F};
+    full.parameters.resize(sizeof(half));
+    std::memcpy(full.parameters.data(), half.data(), sizeof(half));
+    full.blend = R::BlendMode::Add;
+    commands.passes.push_back(std::move(full));
+    const Picture p = c.Frame(commands);
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+    CHECK_MESSAGE(p.Near(0, 0, 4, 8, R::Color8{192, 192, 192, 100}), "[ge-add-2d] a 2D draw of Add: 64 + 128, the alpha kept");
+    CHECK_MESSAGE(p.Near(4, 0, 8, 8, R::Color8{192, 192, 192, 100}), "[ge-add-fullscreen] a full-screen pass of Add: 64 + 127.5, the alpha kept");
+}
+
+TEST_CASE("sdl_gpu effects: a particle facing the camera is a square on each camera's picture, whichever way the camera turns") {
+    EffectCase c;
+    // One particle of size 2 at the world's (4, 4, 0.5); each camera sees it at its view's (4, 4).
+    const M::Vec3 at{4.0F, 4.0F, 0.5F};
+    const std::vector<R::Instance3D> one{Particle({2, 0, 0}, {0, 2, 0}, {0, 0, 2}, at)};
+    // Camera A looks along +z; camera B is turned a quarter round y (it looks along +x), placed so that the particle is
+    // at its view's (4, 4, 0.5) too.
+    const M::Matrix4 a = M::MakeTranslation({0.0F, 0.0F, 0.0F});
+    const M::Matrix4 turn = M::MakeRotationY(1.5707963F);
+    const M::Vec3 off = M::TransformPoint(turn, at);
+    const M::Matrix4 b = M::Multiply(M::MakeTranslation({at.x - off.x, at.y - off.y, at.z - off.z}), turn);
+    const std::optional<M::Matrix4> viewFromWorldB = M::Inverse(b);
+    REQUIRE(viewFromWorldB.has_value());
+    const Picture pa = c.Frame(Over(Particles(R::ParticleFacing::Camera, one, a)));
+    const Picture pb = c.Frame(Over(Particles(R::ParticleFacing::Camera, one, b, M::Multiply(Ortho(), *viewFromWorldB))));
+    REQUIRE_MESSAGE((pa.tally.skippedDraws == 0 && pb.tally.skippedDraws == 0), pa.tally.lastRefusal << pb.tally.lastRefusal);
+    CHECK_MESSAGE((pa.Near(3, 3, 5, 5, kWhite) && pa.Count(kWhite) == 4), "[ge-billboard-square] camera A: the 2 x 2 square at the centre");
+    CHECK_MESSAGE((pb.Near(3, 3, 5, 5, kWhite) && pb.Count(kWhite) == 4),
+                  "[ge-billboard-view] camera B, turned: the same square (the quad turns to the pass's camera axes)");
+    // Its front faces the camera: a material that culls back faces draws it the same.
+    R::Pass3D culled = Particles(R::ParticleFacing::Camera, one, b, M::Multiply(Ortho(), *viewFromWorldB));
+    culled.draws[0].cull = R::CullMode::Back;
+    const Picture pc = c.Frame(Over(std::move(culled)));
+    CHECK_MESSAGE((pc.Near(3, 3, 5, 5, kWhite) && pc.Count(kWhite) == 4), "[ge-billboard-front] with cull Back: its front faces the camera");
+}
+
+TEST_CASE("sdl_gpu effects: a particle's angle turns it on the picture; particles of one draw stand each at its own place") {
+    EffectCase c;
+    // Size 4 turned 45 degrees round the camera's z at (4, 4): a diamond reaching 2.83 from its centre.
+    const float k = 4.0F * std::cos(0.78539816F);
+    const std::vector<R::Instance3D> turned{Particle({k, k, 0}, {-k, k, 0}, {0, 0, 4}, {4.0F, 4.0F, 0.5F})};
+    const Picture p = c.Frame(Over(Particles(R::ParticleFacing::Camera, turned, M::MakeTranslation({0, 0, 0}))));
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+    CHECK_MESSAGE((p.Near(3, 3, 5, 5, kWhite) && p.Near(2, 3, 3, 4, kWhite) && p.Near(5, 4, 6, 5, kWhite)), "[ge-angle-diamond] the diamond's middle and its points");
+    CHECK_MESSAGE((p.Near(2, 2, 3, 3, kBlue) && p.Near(5, 5, 6, 6, kBlue) && p.Near(2, 5, 3, 6, kBlue) && p.Near(5, 2, 6, 3, kBlue)),
+                  "[ge-angle-diamond] where a square's corners would be, nothing");
+
+    // Three particles of size 1 in one draw: a pixel each, nothing between them.
+    const std::vector<R::Instance3D> three{Particle({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.5F, 0.5F, 0.5F}),
+                                           Particle({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {3.5F, 4.5F, 0.5F}),
+                                           Particle({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {7.5F, 7.5F, 0.5F})};
+    const Picture q = c.Frame(Over(Particles(R::ParticleFacing::Camera, three, M::MakeTranslation({0, 0, 0}))));
+    CHECK_MESSAGE((q.Near(0, 7, 1, 8, kWhite) && q.Near(3, 3, 4, 4, kWhite) && q.Near(7, 0, 8, 1, kWhite) && q.Count(kWhite) == 3),
+                  "[ge-instances-placed] each instance of the draw at its own position, nothing elsewhere");
+}
+
+TEST_CASE("sdl_gpu effects: a particle along its velocity is long along it and turned to the camera's position") {
+    EffectCase c;
+    // Width 2, its y axis along +x, 6 long, at (4, 4); the camera at (4, 4, -100) looking along +z.
+    const M::Matrix4 camera = M::MakeTranslation({4.0F, 4.0F, -100.0F});
+    const std::vector<R::Instance3D> along{Particle({0, 2, 0}, {6, 0, 0}, {0, 0, 2}, {4.0F, 4.0F, 0.5F})};
+    const Picture p = c.Frame(Over(Particles(R::ParticleFacing::Velocity, along, camera)));
+    REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+    CHECK_MESSAGE((p.Near(1, 3, 7, 5, kWhite) && p.Count(kWhite) == 12), "[ge-velocity-long] 6 along x, 2 across: columns 1..7, rows 3..5");
+    // Its front faces the camera too (x across, y along: the Camera facing's turn, not its mirror).
+    R::Pass3D culled = Particles(R::ParticleFacing::Velocity, along, camera);
+    culled.draws[0].cull = R::CullMode::Back;
+    const Picture pc = c.Frame(Over(std::move(culled)));
+    CHECK_MESSAGE(pc.Count(kWhite) == 12, "[ge-velocity-front] with cull Back: its front faces the camera");
+
+    // Its velocity along the line of sight: no axis across it; drawn as a square of its width facing the camera.
+    const std::vector<R::Instance3D> towards{Particle({2, 0, 0}, {0, 0, 6}, {0, 0, 0}, {4.0F, 4.0F, 0.5F})};
+    const Picture q = c.Frame(Over(Particles(R::ParticleFacing::Velocity, towards, camera)));
+    REQUIRE_MESSAGE(q.tally.skippedDraws == 0, q.tally.lastRefusal);
+    CHECK_MESSAGE((q.Near(3, 3, 5, 5, kWhite) && q.Count(kWhite) == 4), "[ge-velocity-fallback] along the line of sight: the 2 x 2 square facing the camera");
+
+    // The pass's camera below it (at (4, -100, 0.5), the same axes): the quad turns round its y axis to face that
+    // position, edge-on to this picture's look along z: nothing on it.
+    const Picture s = c.Frame(Over(Particles(R::ParticleFacing::Velocity, along, M::MakeTranslation({4.0F, -100.0F, 0.5F}))));
+    REQUIRE_MESSAGE(s.tally.skippedDraws == 0, s.tally.lastRefusal);
+    CHECK_MESSAGE(s.Count(kWhite) == 0, "[ge-velocity-camera-position] its across axis faces the pass's camera position");
+}
+
+} // namespace GYO::Plugins::SDLGPU

@@ -18,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -238,19 +239,31 @@ struct Mesh3d final {
     TextureFilter filter = TextureFilter::Linear;
 };
 
-// The fragment shaders of a built-in material, by the names a backend carries them under (RenderShaders.hpp): the one
-// drawn on a target of bytes, and the one drawn on a target of linear light (a Hdr camera's picture; ColourSpace). An
-// empty name: the material has no shader of that kind, and draws nothing on such a target (the backend counts it).
-// Shaders are compiled offline, so a variant is a shader of its own, picked by the target's colour space (Bevy
-// specializes at run time with shader defs, bevy_pbr/src/render/mesh.rs:3100-3147).
-struct MaterialShader final {
-    std::string encoded;
-    std::string linear;
+// A variant of a built-in material's shaders: its key and the name a backend carries it under (RenderShaders.hpp).
+struct NamedShaderVariant final {
+    ShaderVariantKey key;
+    std::string name;
+
+    friend bool operator==(const NamedShaderVariant&, const NamedShaderVariant&) = default;
 };
+
+// A built-in material's shaders by name (E declaration E.3.3 point 3): a table of variants, as a game shader's
+// (ShaderData), each a shader of its own (shaders are compiled offline; Bevy specializes at run time with shader defs,
+// bevy_pbr/src/render/mesh.rs:3100-3147). A material with no fragment variant for a target's colour space draws nothing
+// on such a target (the backend counts it); one with no vertex variant draws with the Engine's (mesh3d.vert).
+struct MaterialShader final {
+    std::vector<NamedShaderVariant> variants;
+
+    friend bool operator==(const MaterialShader&, const MaterialShader&) = default;
+};
+
+// The fragment shaders drawn on a target of bytes (encoded) and on a target of linear light (a Hdr camera's picture;
+// ColourSpace), by name; an empty name: none of that kind.
+[[nodiscard]] MaterialShader MaterialShaderOf(std::string_view encoded, std::string_view linear);
 
 // A material's shader (Bevy's ShaderRef, bevy_shader/src/shader.rs:357): a built-in one by its names, or a game's
 // shader (ShaderData, render-pipeline declaration 18) — an asset (drawn once it is loaded), one another asset refers
-// to (a material file's), or one the author holds; its variant of the target's colour space is drawn.
+// to (a material file's), or one the author holds; the variant a pass wants is drawn (ResolveVariant).
 using ShaderRef = std::variant<MaterialShader, Asset::Handle<ShaderData>, Asset::AssetRef<ShaderData>, std::shared_ptr<const ShaderData>>;
 
 // One of a material's parameters by its name (render-pipeline declaration 18.3 point 6): its values, as many as its
@@ -278,13 +291,18 @@ struct MaterialTexture final {
 };
 
 // A material for meshes (render-pipeline declaration 17, Design Invariant RD-16; the data layer of Godot's
-// ShaderMaterial, servers/rendering/rendering_server.h:183-188): a fragment shader, its parameters and textures, and
-// how it goes on the target. The shader takes the 3D pass's Mesh3DVarying (uv and the instance's colour), the
+// ShaderMaterial, servers/rendering/rendering_server.h:183-188): its shaders, their parameters and textures, and how it
+// goes on the target. The fragment stage takes the 3D pass's Mesh3DVarying (uv and the instance's colour), the
 // textures at sampler slots 0, 1, ... in this order and the parameters at fragment uniform slot 0; its linear variant
-// takes the Engine's LinearColourUniform at the slot after them (ShaderAbi.hpp). A built-in material is a function that
-// makes one (UnlitMaterial; Godot's BaseMaterial3D makes its shader and parameters the same way).
+// takes the Engine's LinearColourUniform at the slot after them; a vertex stage of its own takes Mesh3DVertex and gives
+// the whole Mesh3DVarying (ShaderAbi.hpp). A built-in material is a function that makes one (UnlitMaterial; Godot's
+// BaseMaterial3D makes its shader and parameters the same way).
 struct Material3d final {
     ShaderRef shader;
+    // A vertex stage given apart (Bevy's Material::vertex_shader, bevy_pbr/src/material.rs:151): its shader's vertex
+    // variants stand for shader's own (it has at least one: a material whose vertexShader has none is refused). None: the
+    // vertex variants of shader, and the Engine's when it has none.
+    std::optional<ShaderRef> vertexShader;
     MaterialParameters parameters;
     std::vector<MaterialTexture> textures;
     BlendMode blend = BlendMode::Opaque;
