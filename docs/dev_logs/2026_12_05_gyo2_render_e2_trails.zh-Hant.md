@@ -142,4 +142,4 @@ Owner：渲染 E 段的任務卡。本機分支 `claude/gyo2-render-e2-local`（
 - 審查修正後：`sdl_gpu.effects` 9 案 73 個斷言過；標籤 shader／gpu 18/18、`render.*` 8/8 過。
 - `effects_mutations.json` 20/20 killed。
 - scratchpad 的臨時檢查 5/5 killed：`rv-ortho-ignored-velocity`、`rv-ortho-ignored-trail`（精確比較改成永不正交）、`rv-perspective-forward-trail`、`rv-perspective-mirrored-velocity`、`rv-perspective-mirrored-trail`（透視分支 toCamera 反向，被兩個新的 cull Back 判定殺掉）。
-- L1：見 PR。
+- L1（PR #440，dispatch run 47424900766，head `940e94128`）：linux-x64、windows-x64、macos-arm64 都 success，CI gate success。merge 後、審查修正前那一次（run 47421797877，`04d18115e`）因 head 換掉而取消。
