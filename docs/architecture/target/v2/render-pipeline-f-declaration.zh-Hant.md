@@ -121,7 +121,7 @@ Client 帶 `cvtt` Plugin：建置時組裝把三張交給 `cvtt.texture` 處理�
 | 每個 asset 的 meta 選 Load／Process | catalog 的 `settings` 由處理器讀，處理器可回「原樣部署」 | #399 以（type、format）選處理器、處理參數在 `settings`（不另立 meta） | 契約多一個 `--keep`（Q-F1-2） |
 | KTX2＋zstd | KTX2、不做 supercompression | 執行期少一個第三方（image Module 的 IM-3 連結不變）；BC 本來就是壓縮的 | 無；RC-F1-2 |
 | 輸出 premultiplied alpha（預設） | 照舊 straight | IM-2 是 straight；改 premultiplied 會改所有半透明材質的混合式 | 無；RC-F1-5（邊緣色暈成為問題時） |
-| 執行時產 mip 是 GPU 的 `MipGenerationJobs` | `PngLoader` 在 worker 執行緒以 CPU 產（和處理器同一個函式） | 一條上傳路（後端只認「有幾層就傳幾層」）；兩條路的 mip 相同；CPU 可測 | 一個純函式；代價是載入時間與 CPU 記憶體 1.33 倍（只有 `mipmaps: true` 的 PNG，開發用） |
+| 執行時產 mip 是 GPU 的 `MipGenerationJobs` | `PngLoader` 在 worker 執行緒以 CPU 產（和處理器同一個函式） | 一條上傳路（後端只認「有幾層就傳幾層」）；兩條路的 mip 相同；CPU 可測 | 一個純函式；代價是載入時間與 CPU 記憶體：留下的是 1.33 倍，產的時候峰值約第 0 層的 5 倍（解碼的圖、全部層、16 位元的中間層；只有 `mipmaps: true` 的 PNG，開發用） |
 | 兩通道法線圖靠材質旗標（照貼圖格式設） | 一律重建 z（Godot） | gyo2 的材質參數在圖載好之前就由作者組好（B4 的 `StandardMaterial` 函式），那時不知道圖的格式 | 無 |
 | 裝置不支援時載入失敗（`CompressedImageFormats`） | 載入成功、上傳時拒絕並計數 | loader 沒有裝置（IM-3）；結果都是「這張圖不畫」，gyo2 的拒絕看得到（`lastRefusal`） | 無 |
 | 編碼器 ctt（Rust） | cvtt（Godot 的 BC7 編碼器，也有 BC5、BC6H） | C++；Godot 用了多年；一個庫涵蓋 BC5、BC7，C3 的 BC6H 也在裡面 | 一個 adapter |
@@ -205,6 +205,11 @@ cube／array 與浮點、BC6H（C3）；zstd、BasisLZ（RC-F1-2）；ASTC／ETC
 9. **既有判定的改動**（第 1.4 節的表以外）：處理器表的 version 從 1 改成 2，所以 `tests/common/assembly/test_asset_processing.py` 的「`version is not 1`」案改成「`version is not 2`」——別的 version 照樣拒收，沒有放寬面也沒有收緊面，只是跟著改值。P4 的錯誤訊息改成「without writing --output or creating --keep」，原案比對的字串仍然符合，期待值不動。
 10. **gpu 測試的 tag 前綴是 `[gx-*]`**：`[gc-*]` 已經是 `sdl_gpu.shader_content` 的。
 11. **既有突變的 find 跟著程式改字**（守的性質不變）：image 與 asset 那一段 6 個（`im-colorspace-dropped`、`im-unknown-member-accepted`、`im-size-unchecked`、`ap-copy-dropped`、`ap-source-deployed`、`ap-p4-unchecked`），render 那一段 3 個（`tm-srgb-sampled-as-bytes`、`gp-update-ignored`、`p2-filter-ignored`）。
+12. **合併前審查後補的**（2026-12-05，設計審查與純淨 Code Review 的處理見 dev_log）：
+    - **區塊格式的第 0 層寬高是 4 的倍數**寫進 IM-2 與 RD-11，`ImageData` 的多層建構子與 `RenderTextures::Create` 都當 Programmer Error；KTX2 檔的規則 5 與處理器照舊是資料錯誤。理由：D3D12 只建整塊的壓縮貼圖，Vulkan、Metal 建得起來，同一份資料在不同平台結果不同。突變多 2 個（`tx-block-part-image`、`tx-render-part-blocks`），共 30 個（門檻 30）。
+    - **後端的 transfer buffer 留到 D3D12 上傳讀得到的地方**：SDL 3.4.0 的 D3D12 上傳在列沒有對齊 256 位元組時逐列重排，除了最後一列，每一列都從列頭讀對齊後的長度，區塊格式也照像素列數讀（`SDL_gpu_d3d12.c:5992-5998`），讀到的量約是那一層的 4 倍。adapter 照這個算出每個貼圖複製讀得到的地方，transfer buffer 至少大到那裡。D3D12 沒有在 CI 跑，所以沒有在 D3D12 上實際跑過；靠讀 SDL 原始碼確認。
+    - `StandardMaterial` 的法線圖在 uniform control flow 裡取樣（有 mip 後，取樣的層靠導數決定）。
+    - render 的層公式（`TextureLevelBytes`、`TextureLevelExtent`、`TextureMaxLevels`）改成呼叫 image 的（`LevelBytes`、`LevelExtent`、`FullMipCount`），不再各寫一份。
 
 ## 2. F2 小宣告：LOD 漸變（`v8-arch-gyo2-render-f2`）
 

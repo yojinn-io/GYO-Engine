@@ -25,6 +25,7 @@
 #include <variant>
 #include <vector>
 
+#include "engine/image/ImageData.hpp"
 #include "engine/kernel/Hash.hpp"
 
 namespace GYO::Engine::Render {
@@ -66,20 +67,18 @@ enum class TextureFormat : std::uint8_t {
 [[nodiscard]] constexpr bool IsCompressed(const TextureFormat format) noexcept {
     return format == TextureFormat::Bc7RgbaUnorm || format == TextureFormat::Bc7RgbaUnormSrgb || format == TextureFormat::Bc5RgUnorm;
 }
-// The bytes of one level of width by height pixels: 4 a pixel, or 16 a block of 4 x 4 (an edge's part block whole).
+// The bytes of one level of width by height pixels, as image lays a level out (Image::LevelBytes): 4 a pixel, or 16 a
+// block of 4 x 4 (an edge's part block whole; BC7's and BC5's blocks are the same size).
 [[nodiscard]] constexpr std::size_t TextureLevelBytes(const TextureFormat format, const std::uint32_t width, const std::uint32_t height) noexcept {
-    if (IsCompressed(format)) return std::size_t{(width + 3) / 4} * ((height + 3) / 4) * 16;
-    return std::size_t{width} * height * 4;
+    return Image::LevelBytes(IsCompressed(format) ? Image::ImageFormat::Bc7 : Image::ImageFormat::Rgba8, width, height);
 }
-// The size of level `level` of an extent: halved for each level, at least 1.
+// The size of level `level` of an extent: halved for each level, at least 1 (Image::LevelExtent).
 [[nodiscard]] constexpr std::uint32_t TextureLevelExtent(const std::uint32_t extent, const std::uint32_t level) noexcept {
-    return level >= 32 ? 1u : (extent >> level > 0 ? extent >> level : 1u);
+    return Image::LevelExtent(extent, level);
 }
-// The levels a texture of this size has at most: down to 1 x 1.
+// The levels a texture of this size has at most: down to 1 x 1 (Image::FullMipCount).
 [[nodiscard]] constexpr std::uint32_t TextureMaxLevels(const std::uint32_t width, const std::uint32_t height) noexcept {
-    std::uint32_t levels = 1;
-    for (std::uint32_t largest = width > height ? width : height; largest > 1; largest >>= 1) ++levels;
-    return levels;
+    return Image::FullMipCount(width, height);
 }
 
 // How a render target stores what passes draw on it. Its own type: a target of pixels' formats, a texture of a

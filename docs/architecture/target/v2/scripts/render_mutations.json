@@ -375,7 +375,7 @@
     "render section 3"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "                frame.textureCopies.push_back({place(update->pixels.data(), update->pixels.size()), it->second.texture, update->region});\n",
+   "find": "                frame.textureCopies.push_back({offset, it->second.texture, update->region});\n",
    "replace": "",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu pass2d: a texture*",

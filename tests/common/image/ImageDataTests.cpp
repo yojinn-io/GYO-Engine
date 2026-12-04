@@ -94,3 +94,20 @@ TEST_CASE("ImageData: levels that do not add up, too many levels, a level past t
     const ImageData image(4, 4, ColorSpace::Linear, ImageFormat::Bc7, 1, Counting(16));
     CHECK_THROWS_AS((void)image.Level(1), Base::AssertionFailure);
 }
+
+TEST_CASE("ImageData: a block format whose level 0 is not whole blocks is a Programmer Error") {
+    GYO::Test::ScopedAssertionHandler handler;
+    // 6 by 8 is 2 by 2 blocks (64 bytes): the size adds up, the last column of blocks is part blocks.
+    CHECK_THROWS_AS(ImageData(6, 8, ColorSpace::Linear, ImageFormat::Bc7, 1, Counting(64)), Base::AssertionFailure);
+    CHECK_THROWS_AS(ImageData(8, 6, ColorSpace::Linear, ImageFormat::Bc5, 1, Counting(64)), Base::AssertionFailure);
+    // Its smaller levels are under 4 pixels: only level 0 is whole blocks.
+    CHECK(ImageData(4, 4, ColorSpace::Linear, ImageFormat::Bc7, 3, Counting(48)).LevelCount() == 3);
+    // Rgba8 of any size.
+    CHECK(ImageData(6, 8, ColorSpace::Srgb, ImageFormat::Rgba8, 1, Counting(192)).Width() == 6);
+}
+
+TEST_CASE("ImageData: an empty image's level 0 is empty, as its Pixels()") {
+    const ImageData empty;
+    CHECK(empty.Level(0).empty());
+    CHECK(empty.Pixels().empty());
+}

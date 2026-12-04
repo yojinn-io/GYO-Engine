@@ -20,7 +20,7 @@ GYO::Base ◄── GYO::Image ──► GYO::Asset（loader 介面）
 
 ## 2. 像素的排法（R2b 照這裡讀）
 
-`ImageData` 是一種格式的 1～N 層（IM-2）：`Format()` 是 `Rgba8`、`Bc7`、`Bc5` 之一（Bevy 的 `TextureFormat` 的這三種），`LevelCount()` 是層數，`Level(i)` 是第 i 層的位元組，`Pixels()` 是第 0 層（只讀一層 RGBA8 的讀者照舊）。第 i 層是 `max(1, 寬 >> i)` × `max(1, 高 >> i)`，層與層在同一份緩衝裡、第 0 層在前（Bevy 的 mip-major，一個 layer）。層數最多是滿的 mip 鏈（`FullMipCount`＝`floor(log2(max(寬, 高))) + 1`）。下表是 `Rgba8` 的排法；`Bc7`、`Bc5` 是 GPU API 的 4×4 區塊格式：每塊 16 位元組，最上面一列的區塊在前、一列裡由左到右，一層 `ceil(寬/4) × ceil(高/4)` 塊（`LevelBytes`）；`Bc5` 只存兩個通道的資料，所以只能是 `Linear`。T 的字形圖集（`GlyphAtlas`）用同一套說法：`rowPitch`、row 0 是最上面一列。
+`ImageData` 是一種格式的 1～N 層（IM-2）：`Format()` 是 `Rgba8`、`Bc7`、`Bc5` 之一（Bevy 的 `TextureFormat` 的這三種），`LevelCount()` 是層數，`Level(i)` 是第 i 層的位元組，`Pixels()` 是第 0 層（只讀一層 RGBA8 的讀者照舊）。第 i 層是 `max(1, 寬 >> i)` × `max(1, 高 >> i)`，層與層在同一份緩衝裡、第 0 層在前（Bevy 的 mip-major，一個 layer）。層數最多是滿的 mip 鏈（`FullMipCount`＝`floor(log2(max(寬, 高))) + 1`）。下表是 `Rgba8` 的排法；`Bc7`、`Bc5` 是 GPU API 的 4×4 區塊格式：每塊 16 位元組，最上面一列的區塊在前、一列裡由左到右，一層 `ceil(寬/4) × ceil(高/4)` 塊（`LevelBytes`）；區塊格式的第 0 層寬高是 4 的倍數（D3D12 只建整塊的壓縮貼圖），較小的層照上面的式子可以不到 4；`Bc5` 只存兩個通道的資料，所以只能是 `Linear`。T 的字形圖集（`GlyphAtlas`）用同一套說法：`rowPitch`、row 0 是最上面一列。
 
 | 項目 | 定的 |
 |---|---|
@@ -33,7 +33,7 @@ GYO::Base ◄── GYO::Image ──► GYO::Asset（loader 介面）
 
 **上下顛倒（master 坑 17）**：master 的 SDL_ttf 文字上下顛倒，原因是 3D Y-up 的 quad（底 v=1）配上螢幕 top-left 的投影，修在後端 UV 轉換的單一邊界（`scale={w,−h}`、`offset={x,y+h}`），不在資料路徑補翻轉（主 checkout `build/evidence/gyo2-sdl-declaration/master-platform-survey.md` 第 17 條）。所以這裡定死「第一個位元組是左上角、不翻轉」，quad 的方向由 R2b 在它的 UV 轉換那一處處理；`stbi_set_flip_vertically_on_load` 不用（它也是全域狀態，asset AS-3）。
 
-`ImageData` 是不可變的值：任何執行緒都能讀、在任何執行緒解構（asset AS-10 (c)）。`ImageData(width, height, colorSpace, pixels)` 讓 loader 以外的地方（R2b、工具）也能做一張一層的 `Rgba8`；`pixels` 的長度不是寬×高×4 是 Programmer Error（照 Bevy `Image::new` 的 assert）。`ImageData(width, height, colorSpace, format, levelCount, bytes)` 做多層或區塊格式的：寬或高是 0、層數是 0 或超過滿的 mip 鏈、位元組數不是各層 `LevelBytes` 的和、`Bc5` 不是 `Linear`，都是 Programmer Error。
+`ImageData` 是不可變的值：任何執行緒都能讀、在任何執行緒解構（asset AS-10 (c)）。`ImageData(width, height, colorSpace, pixels)` 讓 loader 以外的地方（R2b、工具）也能做一張一層的 `Rgba8`；`pixels` 的長度不是寬×高×4 是 Programmer Error（照 Bevy `Image::new` 的 assert）。`ImageData(width, height, colorSpace, format, levelCount, bytes)` 做多層或區塊格式的：寬或高是 0、層數是 0 或超過滿的 mip 鏈、位元組數不是各層 `LevelBytes` 的和、區塊格式的第 0 層寬或高不是 4 的倍數、`Bc5` 不是 `Linear`，都是 Programmer Error。
 
 ## 3. 圖片的 Data Contract（`image`／`png`）
 
@@ -129,7 +129,7 @@ GYO::Base ◄── GYO::Image ──► GYO::Asset（loader 介面）
 條號用 IM-（asset 宣告的 RC-IM1 已用這個前綴）。
 
 1. **IM-1 stb_image 只在一個 adapter。** `stb_image.h` 只被 `engine/modules/image/src/adapters/stb_image/` 與 `third_party/stb_image/` 的實作檔 include；`gyo_stb_image` 只被 `gyo_image` **私有**連結，標頭不出現在任何 `include/` 下（AGENTS §1-4）。編譯設定照 asset 宣告 5.11（`STBI_ONLY_PNG`、`STBI_NO_STDIO`、`STBI_NO_HDR`、`STBI_NO_LINEAR`、`STBI_NO_FAILURE_STRINGS`、`STBI_MAX_DIMENSIONS=16384`），放在 `gyo_stb_image` 的 PUBLIC 定義，實作與 adapter 看到同一份。守衛：設定時的檢查 `gyo_expect_image_links`（`tests/common/image/CMakeLists.txt`：連結恰好那四個、`gyo_stb_image` 不在 `gyo_image` 的 INTERFACE 連結裡；照 json 的 J-1、J-6）；別的 target 沒有 stb 的 include 路徑，include 了就編不過；「沒有別的 target 連 `gyo_stb_image`」靠審查。
-2. **IM-2 圖的排法。** `ImageData` 是一種格式（`Rgba8`、`Bc7`、`Bc5`）的 1～N 層，第 0 層最大、每層照格式算大小（第 2 節）；`Rgba8` 的排法照舊（straight alpha、第 0 列在最上面、不翻轉、列距＝寬×4）；色彩空間只是標籤，`Bc5` 只有 `Linear`。守衛：「PngLoader gives RGBA8, the top row first, rows packed (section 2)」「reads a file from a real encoder」「ImageData: pixels that do not fill width by height by 4 are a Programmer Error」、`ImageDataTests.cpp` 的三案（每層大小、層的順序與 `Pixels()`、Programmer Error）；突變 `im-size-unchecked`、`tests/common/image/texture_mutations.json` 的 `tx-level-bytes-as-rgba8`、`tx-block-no-ceil`、`tx-pixels-last-level`、`tx-mip-count-short`。
+2. **IM-2 圖的排法。** `ImageData` 是一種格式（`Rgba8`、`Bc7`、`Bc5`）的 1～N 層，第 0 層最大、每層照格式算大小（第 2 節）；`Rgba8` 的排法照舊（straight alpha、第 0 列在最上面、不翻轉、列距＝寬×4）；區塊格式的第 0 層寬高是 4 的倍數；色彩空間只是標籤，`Bc5` 只有 `Linear`。守衛：「PngLoader gives RGBA8, the top row first, rows packed (section 2)」「reads a file from a real encoder」「ImageData: pixels that do not fill width by height by 4 are a Programmer Error」、`ImageDataTests.cpp` 的五案（每層大小、層的順序與 `Pixels()`、Programmer Error、區塊格式的第 0 層不是整塊、空圖的第 0 層）；突變 `im-size-unchecked`、`tests/common/image/texture_mutations.json` 的 `tx-level-bytes-as-rgba8`、`tx-block-no-ceil`、`tx-pixels-last-level`、`tx-mip-count-short`、`tx-block-part-image`。
 3. **IM-3 中立、沒有裝置。** `GYO::Image` 的連結恰好是 `GYO::Base`、`GYO::Asset`、`GYO::Json`、`gyo_stb_image`：沒有 SDL、渲染、World、產品名。守衛：`gyo_expect_image_links`；中立靠審查。
 4. **IM-4 圖片的 Data Contract。** `image`／`png` 的規則、先後、轉換、settings 與 Version 在第 3 節；`image`／`ktx2` 的在第 6 節；`GenerateMips` 的規則在第 7 節（處理器與 `PngLoader` 共用）；手寫、腳本、工具產生的一樣有效；loader 是純函式（沒有 World、時鐘、全域可變狀態——不讀 stb 的失敗原因、不設翻轉旗標），只連 `GYO::Image` 就能呼叫。守衛：`PngLoaderTests.cpp` 的每條規則各一案（每個條件）、規則的先後、每種色彩型別與位元深度、濾波、Adam7、不看的 chunk、settings、「gives the same image for the same bytes, on any thread (AS-3)」「through the asset store」兩案；「settings version 2」案；`Ktx2LoaderTests.cpp` 的每條規則各一案、規則的先後、各格式、settings、契約範例與 `WriteKtx2`；`MipTests.cpp`；突變 `texture_mutations.json` 的 `tx-mips-*`、`tx-normals-*`、`tx-odd-edge-dropped`、`tx-png-*`、`tx-normalmap-*`、`tx-ktx2-*`。
 

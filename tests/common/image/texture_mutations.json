@@ -173,6 +173,19 @@
    "expect": "GetColorSpace\\(\\) == c\\.space"
   },
   {
+   "id": "tx-block-part-image",
+   "what": "IM-2: a block format's level 0 of part blocks is taken (D3D12 makes no such texture)",
+   "guards": [
+    "image IM-2"
+   ],
+   "file": "engine/modules/image/src/ImageData.cpp",
+   "find": "    GYO_ASSERT(format == ImageFormat::Rgba8 || (width % 4 == 0 && height % 4 == 0));\n",
+   "replace": "",
+   "target": "gyo_image_tests",
+   "cases": "ImageData: a block format whose level 0*",
+   "expect": "ImageData\\(6, 8"
+  },
+  {
    "id": "tx-render-bc7-srgb-swapped",
    "what": "RD-24: a BC7 picture decoded takes the Unorm texture, and one sampled as stored the sRGB one",
    "guards": [
@@ -231,7 +244,7 @@
     "render RD-24"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "    info.max_lod = 32.0F;\n",
+   "find": "    info.max_lod = kNoLodClamp;\n",
    "replace": "",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu texture compress: each level*",
@@ -258,10 +271,23 @@
    ],
    "file": "engine/modules/render/shaders/StandardMaterial.hlsli",
    "find": "        Nt.z = sqrt(saturate(1.0f - dot(Nt.xy, Nt.xy)));",
-   "replace": "        Nt.z = normalMapTexture.Sample(normalMapSampler, input.uv).b * 2.0f - 1.0f;",
+   "replace": "        Nt.z = normalTexel.b * 2.0f - 1.0f;",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu lighting: a BC5 normal map*",
    "expect": "\\[gl\\-normal\\-map\\-bc5\\]"
+  },
+  {
+   "id": "tx-render-part-blocks",
+   "what": "RD-11: a compressed texture whose level 0 is not whole blocks is asked for (D3D12 makes none)",
+   "guards": [
+    "render RD-11"
+   ],
+   "file": "engine/modules/render/src/Render.cpp",
+   "find": "    GYO_ASSERT((!IsCompressed(desc.format) || (desc.width % 4 == 0 && desc.height % 4 == 0)) && \"a compressed texture's level 0 of part blocks\");\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: a texture of levels or of blocks asked wrongly*",
+   "expect": "TextureDesc\\{6, 8"
   }
  ]
 }

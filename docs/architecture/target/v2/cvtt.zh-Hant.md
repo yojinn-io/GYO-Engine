@@ -30,7 +30,7 @@ Client 帶 `cvtt`：建置時組裝把三張交給 `cvtt.texture`，部署的是
 
 | settings | 結果 |
 |---|---|
-| `compress`、`mipmaps` 都不是真 | 原樣部署（命令列契約 version 2 的 `--keep`）；不讀來源 |
+| `compress`、`mipmaps` 都不是真 | 原樣部署（命令列契約 version 2 的 `--keep`）；不解碼來源（工具照命令列讀進 `--input`，讀不到是失敗） |
 | 只有 `mipmaps` | `Rgba8` 帶滿的 mip 鏈（`GenerateMips`，和 `PngLoader` 的 `mipmaps: true` 逐位元相同） |
 | `compress` | 每一層壓縮：`normalMap` → `Bc5`，其餘 → `Bc7`（色彩空間照 `colorSpace`）；`mipmaps` 時先產 mip |
 

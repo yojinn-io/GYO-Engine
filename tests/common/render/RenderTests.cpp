@@ -217,6 +217,8 @@ TEST_CASE("render: a texture of levels or of blocks asked wrongly is a Programme
     GYO_CHECK_ASSERTS(textures.Create(R::TextureDesc{8, 4, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnorm, 4}, std::vector<std::uint8_t>(32)));
     GYO_CHECK_ASSERTS(textures.Create(R::TextureDesc{8, 4, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnorm, 0}, {}));
     GYO_CHECK_ASSERTS(textures.Create(R::TextureDesc{8, 4, R::TextureFilter::Linear, R::TextureFormat::Rgba8Unorm, 5}, std::vector<std::uint8_t>(172)));
+    // A compressed texture's level 0 is whole blocks: 6 by 8 is 2 by 2 blocks of 16 bytes, the size adds up.
+    GYO_CHECK_ASSERTS(textures.Create(R::TextureDesc{6, 8, R::TextureFilter::Linear, R::TextureFormat::Bc7RgbaUnorm}, std::vector<std::uint8_t>(64)));
     const R::TextureId blocks = textures.Create(R::TextureDesc{4, 4, R::TextureFilter::Linear, R::TextureFormat::Bc5RgUnorm}, std::vector<std::uint8_t>(16));
     GYO_CHECK_ASSERTS(textures.Update(blocks, R::TextureRegion{0, 0, 1, 1}, Pixels(1, 1)));
     const R::TextureId levels = textures.Create(R::TextureDesc{2, 1, R::TextureFilter::Linear, R::TextureFormat::Rgba8Unorm, 2}, Pixels(3, 1));

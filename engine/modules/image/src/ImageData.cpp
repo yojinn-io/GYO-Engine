@@ -30,6 +30,7 @@ ImageData::ImageData(const std::uint32_t width, const std::uint32_t height, cons
     GYO_ASSERT(width > 0 && height > 0);
     GYO_ASSERT(levelCount >= 1 && levelCount <= FullMipCount(width, height));
     GYO_ASSERT(format != ImageFormat::Bc5 || colorSpace == ColorSpace::Linear);
+    GYO_ASSERT(format == ImageFormat::Rgba8 || (width % 4 == 0 && height % 4 == 0));
     GYO_ASSERT(bytes_.size() == LevelOffset(format, width, height, levelCount));
 }
 
@@ -39,6 +40,7 @@ std::uint32_t ImageData::RowPitch() const noexcept {
 
 std::span<const std::uint8_t> ImageData::Level(const std::uint32_t level) const {
     GYO_ASSERT(level < levelCount_);
+    if (bytes_.empty()) return {};
     const std::size_t offset = LevelOffset(format_, width_, height_, level);
     return std::span<const std::uint8_t>(bytes_).subspan(
         offset, LevelBytes(format_, LevelExtent(width_, level), LevelExtent(height_, level)));

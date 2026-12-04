@@ -45,7 +45,44 @@ Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `g
 - 本機（Mac，Clang）：`cpu|shader` 287 個中 285 個過。沒過的兩個是 `gyo_os_tests` 與 `os.wake_fallback`，都卡在「OS wake signal loses no signal sent while the waiter checks its flag」逾時（當時別的會話也在建置，負載 60～106；單獨重跑仍逾時）。本批沒有改 os，記成另一件事，不在本批修。
 - **Metal（本機，F1-T10 的 L7）**：`ctest -L gpu` 17/17 過（driver `metal`）。`sdl_gpu.texture_compress` 4 案、29 個斷言全過：Apple Silicon 的 Metal 取樣 BC7、BC5、各層、trilinear 都照預期。`sdl_gpu.lighting` 的 BC5 案與 B4 的法線圖案都過。
 - 容器（g++-14）：C1 合併前那段的 L1 第一次（run 46929328124，head `319745d5c`）三平台失敗：`naming.guard` N1（`TextureTool.cpp` 在檔案範圍的 namespace 別名）與 Linux 的警告檢查（測試的 `-Wmissing-field-initializers`、`-Wrange-loop-construct`）。在本機與容器再現後修（`49c0cac9c`），第二次（run 47051702656）三平台過。render 側：`TextureDesc` 多了有預設值的 `levels`，g++-14 對省略有預設值的成員不警告（容器裡以小程式確認）。
-- L1（render 側之後）：<!-- 結果出來後補 -->
+- L1（render 側之後，head `e920d6d85`，run 47326055238）：三平台過。Linux 的 gpu（Lavapipe）17/17，`sdl_gpu.texture_compress` 與 `sdl_gpu.lighting` 都過：Lavapipe 取樣 BC7、BC5 照預期，宣告第 1.8 節「Lavapipe 不支援 BC」的停止條件沒有發生。Linux 的 cpu 287/287 過，本機逾時的 os wake signal 測試在 CI 沒有逾時。
+
+## 合併前審查（2026-12-05）
+
+主會話轉使用者的「排渲染 D、F 的審查」。兩個子 agent 只讀：設計審查（Opus／high，交宣告第 1 節、各頁 DI、AGENTS §1、F1 自己 commit 的 diff）、純淨 Code Review（`pure-code-reviewer`，Fable／high，只給 `3d35499ab..e920d6d85` 與 F1 的程式和測試檔清單）。兩邊都沒有 blocker：設計審查 should 2、nit 5；純淨審查 should 18、nit 8（其中 S14～S18、N6、N8 是合併進來的 B、C、E 段的程式，不在本批）。
+
+**修的**（commit 見下一段）：
+
+| 來源 | 內容 | 怎麼修 |
+|---|---|---|
+| 設計 1 | SDL 3.4.0 的 D3D12 上傳，在列沒有對齊 256 位元組時，每一列從列頭讀對齊後的長度，區塊格式也照像素列數讀（`SDL_gpu_d3d12.c:5992-5998`），可能讀出 transfer buffer 外 | adapter 算每個貼圖複製讀得到的地方（`D3d12UploadReach`），transfer buffer 至少大到那裡；RGBA8 的小貼圖原本也有同樣的問題，一起蓋到 |
+| 設計 2、純淨 S6 | 「區塊格式的第 0 層是整塊」只在 KTX2 規則與處理器裡；D3D12 不建非整塊的壓縮貼圖 | 寫進 IM-2 與 RD-11；`ImageData` 多層建構子、`RenderTextures::Create` 當 Programmer Error；突變 `tx-block-part-image`、`tx-render-part-blocks` |
+| 設計 3 | 法線圖的 `Sample` 在逐像素的分支裡（有 mip 後取樣的層靠導數） | 分支外取樣（沒有法線圖的材質綁白貼圖），分支裡只用結果 |
+| 設計 7、純淨 S4 | render 與 image 的層公式各一份 | render 的三個函式呼叫 image 的 |
+| 純淨 S6 | 預設建構的空 `ImageData` 的 `Level(0)` 越界 | 和 `Pixels()` 同一條：空的回空 |
+| 純淨 N1 | `max_lod` 的裸數字 | 具名常數 `kNoLodClamp` |
+| 設計 4、5、6 | 偏離表的記憶體只寫留下的量；cvtt 頁「不讀來源」；RD-24 沒寫作者持有的圖會再判 | 文件照實改 |
+
+**不修的**：
+
+| 來源 | 理由 |
+|---|---|
+| 純淨 S1（`ImageKey::format` 用五值表二值） | 值來自公開的材質資料 `MaterialTexture::format`；縮成二值是改資料格式，超出 F1。作者填了 BC 格式只會多一張同樣的貼圖。記成後續 |
+| 純淨 S2（render 不看色彩空間） | IM-2：色彩空間只是標籤；RD-24：照存或解碼由用的那一方選（宣告第 1 節） |
+| 純淨 S3（`Refused`／`LastRefusal` 沒有產品讀者） | 宣告第 1.11 節第 7 點選的形狀，和既有的計數一樣交給讀的一方；`TextureFormatOf` 目前只有一種拒絕 |
+| 純淨 S5（格式的性質用 `==` 串） | 兩三個成員的述詞；新格式要加進 `SDLTextureFormat` 的 switch，會被編譯器提醒 |
+| 純淨 S7（`PngSettings::compress` 只有處理器用） | 宣告第 1.3 節第 3 點：catalog 項目的 settings 是處理器與 loader 共讀的；不帶處理器的產品原樣部署 PNG，它的 settings 一定要是 `PngLoader` 收的 |
+| 純淨 S8（cvtt 的單位登記 `Ktx2Loader`） | 宣告第 1.11 節第 3 點；設計審查認為先例成立（`sdl_audio` 登記 `WavLoader`） |
+| 純淨 S9（mip 的顏色沒有以 alpha 加權等） | straight alpha 照舊、邊緣色暈是 RC-F1-5；法線圖的算法照 IM 第 7 節 |
+| 純淨 S10（KTX2 讀寫各寫 offset） | 讀與寫都對著獨立腳本逐位元組寫的範例檔測（F1-T4）；設計審查逐欄核過 |
+| 純淨 S11-1（寬高先算後查上限） | 規則照宣告的先後；設計審查確認 TooLarge 在配置記憶體之前，沒有實害 |
+| 純淨 S11-2（工具不以 256 MiB 自查） | 產品可照 type、format 改上限（`AssetStore.cpp:831`），工具不知道；用預設值擋等於替作者釘死 |
+| 純淨 S12（cvtt 的品質與格式寫死） | 預設方便；處理器是 Plugin，要別的編碼政策換處理器即可。之後有需要再加鍵 |
+| 純淨 S13（`Processed` 的 `kept` 冗餘、required 回 keep 不查） | 冗餘只在兩個建構處；處理器自己判定要不要處理，不加防處理器誤用的檢查（AGENTS §3） |
+| 純淨 S17 的 F1 部分、N2～N5、N7 | 風格或測試的整理，不改行為；N7 的三個讀者是宣告第 1.11 節第 1 點 |
+| 純淨 S14～S16、S17 的 `RecordMeshes`、S18、N6、N8 | 合併進來的 B、C、E 段的程式，不在本批；轉主會話 |
+
+**還沒驗的**：D3D12（Windows）沒有在 CI 跑 gpu，`sdl_gpu.texture_compress` 從沒在 D3D12 上跑過。上面的讀取餘量靠讀 SDL 原始碼確認。PvP 的 client 帶 cvtt 之前（宣告第 1.9 節），要在 Windows 實機跑一次。
 
 ## 突變
 
@@ -55,4 +92,6 @@ Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `g
   - render 7 個：第一輪 6/7，`tx-render-bc7-srgb-swapped` 是 wrong_failure——測試把 `const char*` 的 tag 交給 doctest 的 `CAPTURE`／`CHECK_MESSAGE`，印成「1」，expect 對不上。改成 `std::string` 後 2/2（連同用同一案的 `tx-render-bc5-decoded-drawn`）。gpu 的 4 個（`tx-render-level0-only`、`-max-lod-unset`、`-mipmap-nearest`、`-normal-file-z`）在本機 Metal 被殺。
 - 既有的（D184）：find 落在本批改動處的照新程式改字（守的性質不變）：`im-colorspace-dropped`、`im-unknown-member-accepted`、`im-size-unchecked`、`ap-copy-dropped`、`ap-source-deployed`、`ap-p4-unchecked`、`tm-srgb-sampled-as-bytes`、`gp-update-ignored`、`p2-filter-ignored`。image 19/19、assembly 22/22。render 那一段的重跑：find 改字的 3 個與 find 落在改動行上的 `gt-srgb-as-unorm`（BC 格式加在同一個 switch），4/4 killed（`gt-srgb-as-unorm` 在本機 Metal）。
 - `docs/architecture/target/v2/scripts/render_mutations.json` 的 `p2-new-life-kept`、`g3-cull-front-cw` 在 origin/gyo2 上就已對不上（B3、C1 改過那幾行），不是本批造成的；沒有改。
+- 合併前審查後的修正（2026-12-05）：新的 2 個（`tx-block-part-image`、`tx-render-part-blocks`），共 30 個（門檻 30）。D184 的重跑 16 個全 killed：新的 2 個；find 或 replace 跟著改字的 3 個（`gp-update-ignored`：update 的 push 拆成先取 offset；`tx-render-max-lod-unset`：具名常數；`tx-render-normal-file-z` 的 replace：取樣移到分支外）；find 落在改動處或殺它的測試被改的 `tx-level-bytes-as-rgba8`、`tx-block-no-ceil`、`tx-pixels-last-level`、`tx-mip-count-short`、`tx-render-level0-only`、`tx-render-mipmap-nearest`、`im-size-unchecked`、`gp-release-kept`、`sm-normal-without-map`、`sm-flip-y-ignored`、`vx-tangent-sign`（gpu 的在本機 Metal）。D3D12 的讀取餘量沒有突變：CI 沒有 D3D12，改了也沒有測試分得出來。
+- 修正後本機：`image`、`render`、`cvtt`、`build.assembly`、`naming`、`sdl_gpu` 共 36 個 ctest 全過（含 Metal 的 gpu 13 個）。
 - 合併前在背景完整跑一次全部的 catalog（D184）。

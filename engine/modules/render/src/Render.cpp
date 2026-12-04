@@ -195,6 +195,7 @@ PixelRect ClipToPixels(const std::optional<Math::Rect>& clip, const Math::Rect v
 TextureId RenderTextures::Create(const TextureDesc desc, std::vector<std::uint8_t> pixels) {
     GYO_ASSERT(desc.width > 0 && desc.height > 0 && "a texture of zero size");
     GYO_ASSERT(desc.levels >= 1 && desc.levels <= TextureMaxLevels(desc.width, desc.height) && "a texture of no levels or more than its size has");
+    GYO_ASSERT((!IsCompressed(desc.format) || (desc.width % 4 == 0 && desc.height % 4 == 0)) && "a compressed texture's level 0 of part blocks");
     GYO_ASSERT(pixels.size() == TextureBytes(desc) && "texture pixels of another size");
     GYO_ASSERT(next_ != 0 && "every texture id has been given");
     const TextureId id{next_++};
