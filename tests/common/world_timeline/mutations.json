@@ -402,8 +402,8 @@
     "timeline TL-4"
    ],
    "file": "engine/modules/world_timeline/src/WorldTimelineModule.cpp",
-   "find": "        if (status.writing || timeline == nullptr) status.issues.clear();",
-   "replace": "        status.issues.clear();",
+   "find": "        } else if (status.writing) {\n            status.issues.clear();\n            CheckTracks(*timeline, *kinds, status.issues);\n        }\n",
+   "replace": "        } else {\n            status.issues.clear();\n            if (status.writing) CheckTracks(*timeline, *kinds, status.issues);\n        }\n",
    "target": "gyo_world_timeline_tests",
    "cases": "*what arrives after the end*",
    "expect": "\\[wtl-no-target-shown\\]|\\[wtl-issue-kept\\]"

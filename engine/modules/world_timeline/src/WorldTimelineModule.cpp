@@ -187,7 +187,7 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
         }
         bool running = false;
         // The playhead got somewhere this frame: by time, by a jump, or onto another timeline.
-        bool moved = restart.has_value();
+        bool moved = false;
         if (timeline != nullptr) {
             crossed.resize(timeline->Data().markers.size());
             const float before = memory.lastTime;
@@ -222,10 +222,14 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
         status.activity = ActivityOf(timeline != nullptr, running, player.playhead.finished);
         status.writing =
             WritesTracks(status.activity, moved || rebound.Contains(id), player.whilePaused, player.afterEnd);
-        // The issues are those of the last frame the tracks were written: started over when they are written
-        // again (the Systems that write add theirs), none without a timeline.
-        if (status.writing || timeline == nullptr) status.issues.clear();
-        if (status.writing) CheckTracks(*timeline, *kinds, status.issues);
+        // The issues are those of the last frame the tracks were written: none without a timeline, started over
+        // when the tracks are written again (the Systems that write add theirs), kept otherwise.
+        if (timeline == nullptr) {
+            status.issues.clear();
+        } else if (status.writing) {
+            status.issues.clear();
+            CheckTracks(*timeline, *kinds, status.issues);
+        }
         if (player != playerMut.Read()) playerMut.Get() = std::move(player);
         if (status != statusMut.Read()) statusMut.Get() = std::move(status);
     });

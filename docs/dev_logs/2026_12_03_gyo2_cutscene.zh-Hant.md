@@ -85,6 +85,33 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - 先寫兩個失敗的測試：重建播放器並 Skip（B1）、速度 0（S6）。
 - **規則對照**：該被 `copy-mature-solutions-first`（連修多輪仍有洞時先查別家）在第二輪就擋下；實際在主會話第三輪的提醒後才做。
 
+## 第四輪停手與寫入閘重建（2026-12-04）
+
+- 第四輪（Fable 5.2／high，`9bfe9483f..2ebb4d579 -- engine tests`）：blocker 1／should 6／nit 6，B1 又在「播放器停下後寫不寫」。照主會話的停止條件停手、不修，把四輪的根因、兩家的對照、選項寫進核准頁第 4.4 節（`520824831`）。
+- 使用者 2026-12-04 選 **B：重建**，實作者改用 Fable 5.2／high（只限本卡的一次例外），並要求同時參考其他家（HANDOFF `v8-arch-gyo2-cutscene-rebuild-b`）。先一般 merge `gyo2`（`c498bc3d4`，無衝突）。
+- **根因**：第二輪之後我自己加了前提「放手（Release），但重試到全部寫進去才放手」。Bevy 是一直寫、Godot 是停了就不寫也不補，兩家都沒有這個前提；四輪的修正都在替它補洞。
+- **重建成兩家的形**（`TimelinePlayer.hpp`）：
+  - `TimelineActivity`（`Idle`／`Playing`／`Paused`／`Ended`）＝`ActivityOf(有沒有 timeline, running, finished)`。
+  - `WritesTracks(activity, changed, whilePaused, afterEnd)`：`Playing` 每幀寫；`Paused`／`Ended` 持有（`Hold`）時每幀寫（Bevy `bevy_animation/src/lib.rs:1096-1120`、`:1262-1297`、`:888-891`）；放手（`Release`）時只在有變化的那一幀寫、之後不寫不補（Godot `animation_player.cpp:651-653`、`:363-364`、`:306-310`）。「有變化」＝播放頭到了新地方（時間、跳躍、換 timeline）或 `TimelineBindings` 改了（結構變更，寫一次）。
+  - 兩個都是 constexpr 的純函式，逐格測（第四輪 S1）。`Memory` 的 `stopped`、`settled` 與「讀回上一幀的 `writing`／`issues` 當重試訊號」拿掉。
+  - `issues` 改成「最後一次寫軌那一幀的」，不寫的幀留著；只是告知，不影響寫不寫。
+- **第三家**：Unity Timeline **本機無源碼**（`~/Code/GitHome` 沒有 `com.unity.timeline`）。改讀公開鏡像 `needle-mirror/com.unity.timeline` 1.8.13 與 `UnityCsReference`（行號是 2026-12-04 的 master）；`PlayableDirector` 的本體是原生程式，語意只有官方文件。Unity 把「播完持不持有」交給作者（`DirectorWrapMode.Hold`／`None`，`PlayableDirector.bindings.cs:56-61`），個別軌另有 `PostPlaybackState`（`ActivationTrack.cs:17`、`:23-44`，graph 銷毀時套用一次，`ActivationMixerPlayable.cs:24-44`）；沒寫成的不補（clip 是 null 就是 `Playable.Null`，`AudioPlayableAsset.cs:88-91`，要 `RebuildGraph()`）。三家對照表在核准頁第 4.4 節 (e)。
+- **改寫的測試**（AGENTS §2-5：不為了通過而改判定；下面寫明原本守什麼、現在誰守）：
+  1. `TimelineModelTests`「a model that loads after the timeline was skipped to its end is still written at the end」→「…is written by a player that holds, not by one that let go」。
+     - 原本守的：Skip 之後才載完的 model，終點的姿勢仍會寫進綁定的實體（`[tm-late-model]`），載入中有 `Waiting`（`[tm-waiting-issue]`）。
+     - 現在：`afterEnd = Hold` 那一半用**同一個判定**（`CheckPose(…, 終點)`，`[tm-late-model]`）守原性質；`afterEnd = Release` 那一半守新性質「放手後不補」（`[tm-release-no-retry]`：`Transform` 還是原值，`Waiting` 留著）。`[tm-waiting-issue]` 加嚴成檢查 code（第四輪 S5）。
+     - 緩了什麼：預設（`Release`）之下「晚到的 model 會被寫」不再成立。這是使用者選 B 時知道的代價（核准頁第 4.4 節 (c)），怎麼避免在第 7 節第 7 件。
+  2. `WorldTimelineTests`「a target that gets its component after the end is written; NoTarget lasts until then」→「what arrives after the end is written by a player that holds, not by one that let go」。
+     - 原本守的：播完後才加上元件的實體會被寫（`[wtl-late-target]`）；在那之前 `NoTarget` 一直看得到（`[wtl-no-target-lasts]`）。
+     - 現在：`Hold` 那一半守原性質（`[wtl-hold-late-target]`，同一個值 100）；`Release` 那一半守「不補」（`[wtl-release-no-retry]`）。「`NoTarget` 看得到」由 `[wtl-no-target-shown]`（播完時）與 `[wtl-issue-kept]`（放手之後仍在）守。
+  3. `WorldTimelineTests`「a binding given after the end is written, and its missing-binding issue lasts until then」：**判定沒有改**。停手時我把它算成「拿掉前提後不成立」，動手後發現不對：使用者定的「換綁定算結構變更」之下，播完後給綁定就是 `TimelineBindings` 改了，會寫一次。原本的三個判定（播完時 issue 一條、給綁定後 x == 2、issue 清空）原樣保留，標題改成「…is written once…」，另加 `[wtl-rebound-once]`（寫一次之後不因此變成持有）。
+- **新加的測試**：`[wtl-release-with-issue]`（第四輪 B1 的情境）、`[wtl-playing-writes]`、`ActivityOf`／`WritesTracks` 逐格、`[wtl-one-issue-a-track]`、`[wtl-segments-under-curve-kind]`。
+- **B1 的重現**（AGENTS §2-5）：第四輪的 B1 是審查讀程式推出來的，沒有跑過。把 `[wtl-release-with-issue]` 放到舊的閘（`2ebb4d579` 的 `world_timeline`／`timeline_model`）上建置、只跑這一案：3 個斷言失敗（`X(w)` 是 2 不是 99、每幀有 2 個元件被標成 changed、`writing` 仍為真），和審查的逐行推演一致；新的閘上通過。輸出在主 checkout `build/evidence/v8-arch-gyo2-cutscene/b1-repro-old-gate-2ebb4d579.md`。順序上是先寫了新的閘、再回頭在舊的閘上重現，不是先有失敗的測試——照實記下。
+- **第四輪其餘的指出**：S2（`TimelinePlayer` 加 `==`，兩邊整份比較；Kernel 的 `set_if_neq` 轉主會話）、S3（改一半，理由在核准頁）、S4（production 的 `Segment`／`Marker` `==` 拿掉，測試恢復逐 bit）、S5、S6（一條軌最多一個 issue；`WriteTracks<Body>`）、N1、N2、N3、N6 改；N4 不改。逐條在核准頁第 4.4 節 (g)。
+- **素材晚到的風險**：比了三家（都在載入那一層解決：Bevy 沒載完不前進 `lib.rs:1071-1076`；Godot `[ext_resource]` 依賴 `resource_format_text.cpp:128-172`；Unity 序列化引用 `AudioPlayableAsset.cs:20`），提案在核准頁第 7 節第 7 件，交使用者決定；卡片推薦 (2) loader 宣告引用（＝第 5 件 S2 A），做完前產品批照 (1)。
+- **突變**：退 2 條（`wtl-release-never-settles`、`wtl-settles-with-issues`：守的機構 `settled` 已拿掉，mutation README 第 7 條）；改 find 或 replace 9 條（`wtl-unknown-kind-silent`、`wtl-wrong-type-written`、`wtl-no-binding-silent`、`wtl-runs-while-paused`、`wtl-speed-zero-runs`、`wtl-rebind-not-seen`，以及搬到 `TimelinePlayer.hpp` 純函式上的 `wtl-pause-not-held`、`wtl-end-as-paused`、`wtl-end-not-held`；守的性質不變），`tm-waiting-counted-written` 只改 `what`（`Waiting` 不再是控制訊號，守的是「載入中要有告知」）；新加 7 條（`wtl-end-as-playing`、`wtl-playing-only-on-change`、`wtl-arrival-not-written`、`wtl-issues-cleared-when-released`、`wtl-segments-under-curve-kind-silent`、`wtl-other-body-unbound-reported`、`wtl-still-player-marked`），每條的 `what` 寫了別條抓不到的錯。
+- **規則對照**：該抓到的是 `copy-mature-solutions-first`（連修多輪仍有洞時先查別家、找自己多加的前提）與 AGENTS §2-2（先問該不該存在）；實際是第四輪由主會話的停止條件停下、使用者決定重建。這次自己抓到的：停手時「三個測試不成立」的估計錯了一個（綁定那一案），動手對照決定的條文才發現。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
@@ -95,10 +122,11 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
   - `9bfe9483f`（再審 S1）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 world_timeline 26／26（`wtl-` 19、`tm-` 7）；timeline 的檔案這一輪沒改。
   - `46f1ee92a`（純淨再審修正）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 timeline 22／22、world_timeline 23／23（`wtl-` 16、`tm-` 7）。B1 先寫成三個失敗的測試再修。
   - `fe05e6cc9`（純淨審查修正）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 timeline 22／22、world_timeline 20／20（`wtl-` 14、`tm-` 6）。model、audio 的檔案這一輪沒有改。
+  - 寫入閘重建之後（2026-12-04，先 merge `gyo2` `c498bc3d4`）：完整建置無警告，`ctest -L "cpu|shader"` 289／289 通過；突變 world_timeline 33／33（`wtl-` 26、`tm-` 7）、timeline 22／22（timeline 的 `Timeline.hpp` 與合約測試有改，整份重跑），第一次就全殺；整理兩處後重跑 find 在那一段的 5 條，5／5。
 - **突變**：
   - 各批相關的（新加的、find 在改動範圍的、殺它的測試被改的）：audio 3／3、model 15／15、timeline 20／20、world_timeline 18／18（`wtl-` 12、`tm-` 6，批 5 審查修正後重跑）。wrong_failure 三次（`wtl-runs-while-paused`、`tm-no-parent-chain`、`tm-clip-time-ignores-offset`）都是 expect 指到沒失敗的那一行；實際在前一行失敗，改指那一行後 killed。
   - **合併前的完整重跑**（D184，`c6c5ef867`，改動檔案上的全部既有突變）：model 36／36、audio 85／85、timeline 19／19、world_timeline 15／15；`config/modules.csv` 上的 6 條（authority、camera、entity_ids、orchestration、rollback、transform 各 1）5／6。沒殺的 `ei-not-default` 是 build_failed：`gyo2` 的 `net` 列預設帶上、又依賴 `entity_ids`，把 `entity_ids` 改成預設不帶時 configure 就失敗（`GyoUnitRegistry.cmake:192`）。本線沒動這兩列，這條突變在 `gyo2` 上已經過時，轉主會話。audio 的 `mutations-asan.json`、`mutations-tsan.json` 各 1 條要 sanitizer 建置，沒跑。
 - **Linux**：沒有跑（本線都是 `cpu` 測試，沒有 Linux 專屬的程式）。
-- **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success；`580cb8814` 是 run 47058372991；`fe05e6cc9` 是 run 47062091653；`46f1ee92a` 是 run 47066089853；`9bfe9483f` 是 run 47067319660；本次的 head 另外 dispatch。
+- **L1 三平台**：`c6c5ef867` 手動 dispatch（run 46929728046），linux-x64、windows-x64、macos-arm64 都 success；`580cb8814` 是 run 47058372991；`fe05e6cc9` 是 run 47062091653；`46f1ee92a` 是 run 47066089853；`9bfe9483f` 是 run 47067319660；`2ebb4d579` 是 run 47071019609；重建後的 head 另外 dispatch。
 - **沒驗的**：asset 的 `Revision` 那一半熱重載只用換 `shared_ptr` 驗（同一段程式）；DR-1 的 use-after-free 沒在 AddressSanitizer 下重現過，修正是照程式邏輯拿掉解參照；FBX 相機的軸向慣例留給產品批。
 
