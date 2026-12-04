@@ -2,6 +2,8 @@
 
 任務卡「移動屬性分兩邊」，2026-12-04。這一階段只寫事前宣告，交使用者「動工前核准」；核准前不寫實作程式。作者 Opus 5.5／high。基底 gyo2 `6f95a527`（#422 已合併）。
 
+**修訂 1**（2026-12-04）：寫進使用者對第 9 節的答案（HANDOFF `v8-arch-gyo2-movement-sound-q`；是題目的答案，不是動工前核准）——Q1 B（起跳速度，另給作者換算的範例與預設參數，新增 4.3）；Q2 B（`sprint_speed_scale` 搬到角色、照舊沒作用）。改了 0.3、0.4、1.3、2.1、2.2、3.1、3.3、4.1、4.2、4.3（新）、5、6.1～6.4、7、8、9、10。
+
 出處：HANDOFF `v8-arch-gyo2-movement-split`（使用者原話與同日補充）；`rebuild-batch-plan.zh-Hant.md`〈遊戲流程規格帶出的功能〉「移動屬性分兩邊」、〈每批的設計審查〉、〈機制層總覽〉；`map-is-map-declaration.zh-Hant.md` 第 2 節與[合併前核准](map-is-map-merge-approval.zh-Hant.md)（規則三層、一種一層、`RuleKind`、`rulesDigest` tag `rules/6`）；`arena-rules-split-declaration.zh-Hant.md`（#379，決策點 B）。
 
 ---
@@ -29,13 +31,14 @@
 | 什麼 | 原本 | 本份 | 依據 |
 |---|---|---|---|
 | #379 決策點 B | (a) 移動速度、跳高放模式的 `movement` 表（理由之一：「快節奏的模式」、只有一個角色） | 角色能力那一半進角色資料 | 使用者 2026-12-04 的決定（HANDOFF `v8-arch-gyo2-movement-split`）。#379 自己的判準「基準和倍率同表、不跨檔相乘」照舊成立：走速與蹲下倍率一起搬到角色 |
-| #379 P11「`sprintSpeedScale` 沒有效果：不採、原樣搬」 | 留著 | Q2（推薦刪除） | AGENTS §2.2「先問該不該存在」 |
+
+#379 P11「`sprintSpeedScale` 沒有效果：不採、原樣搬」不推翻：Q2 B 照舊搬（這次搬到角色），仍沒有作用。
 
 ### 0.4 結論
 
-1. **分法**：現有六個值——`movement_speed`、`crouch_speed_scale`、跳躍 → **角色能力**；`gravity` → **世界規則**；`hold_jump` → 留共通規則（對所有角色都一樣的操作規則，歸世界這一邊）；`sprint_speed_scale` → Q2（推薦刪）。程式裡寫死或暗含的十項列在 2.3，**本卡都不搬成資料**（判準：沒有作用的值不進資料），只記下將來歸哪邊。
+1. **分法**：現有六個值——`movement_speed`、`crouch_speed_scale`、跳躍、`sprint_speed_scale`（Q2 B，照舊沒作用）→ **角色能力**；`gravity` → **世界規則**；`hold_jump` → 留共通規則（對所有角色都一樣的操作規則，歸世界這一邊）。程式裡寫死或暗含的十項列在 2.3，**本卡都不搬成資料**（判準：沒有作用的值不新加進資料），只記下將來歸哪邊。
 2. **合算**：照 avian、Godot、Jolt 的共同形狀——世界給「場」（重力加速度、阻尼），角色給「能力」與「對場的係數」（`GravityScale`）。合算函式在遊戲層 `world/FinalStats`（新加 `FinalMovement`），Engine 不改。現在沒有一個量同時出現在兩邊，所以合算＝各取各的；之後同一個量兩邊都有時的規則寫在 3.2。
-3. **跳躍用什麼表示**：Q1（推薦 B：角色帶起跳速度，跳多高由世界的重力決定）。
+3. **跳躍用什麼表示**：Q1 B——角色帶起跳速度 `jump_speed`，跳多高由世界的重力決定。給作者的換算範例與預設參數在 4.3。
 4. **資料與 digest**：角色那邊 → `character.json` version 3 → 4 的 `movement`，進 `characterDigest`；世界那邊 → `movement_rules.json` version 3 → 4（只剩 `gravity`、`hold_jump`，拒收未知欄位），進 `rulesDigest`（tag `rules/6` → `rules/7`）。`MatchInfo`、wire、Codec 版本都不變。
 5. **A/B**：#422 的 (a)、(b′) 兩組，改前改後逐位元相同。
 
@@ -72,7 +75,7 @@
 
 - **接合點**：世界規則＝Resource（GYO 的 `GameRules.tables.movement`，同 avian 的 `Gravity`、lightyear 範例兩端同值）；角色能力＝角色的資料。合算是遊戲的 System 讀兩邊（`StepBody`），和 avian 角色範例的 `movement`、`apply_gravity` System 同形。
 - **衝突點 1（角色能力的存放）**：avian 把角色設定放在**每個實體的 Component**；GYO 現在只有一個角色，角色的值（`body`、`stats`）是**一份複本放在 `GameRules` Resource**（`world/Components.hpp:279-283`）。本份照 GYO 現狀放 `GameRules`，不改成 Component。理由：同一個限制 `body`、`stats` 已經有了，多角色是另一個 Feature（要決定角色怎麼選、怎麼同步）；`FinalCharacterStats` 已經收 `EntityId`（`world/FinalStats.hpp:28`），`FinalMovement` 照抄這個簽名，多角色來時只改「基準從哪讀」，呼叫的一方不變。**膠水：現在 0 行**；多角色時是一個查表。
-- **衝突點 2（跳躍的表示）**：GYO 現在用「跳多高」，四家都用速度。見 Q1。
+- **原本的衝突點 2（跳躍的表示）**：GYO 現在用「跳多高」，四家都用速度。Q1 定 B（用速度），和四家一致，不再是衝突點。
 - **不碰 Engine**：Engine 的 `MoveAndSlide` 已經照 avian 刻意不含重力等（`MoveAndSlide.hpp:9-10`），合算全在遊戲層。
 
 ---
@@ -92,7 +95,7 @@
 | 5 | 同一個世界裡所有身體都受它、描述環境本身嗎？ | **世界規則**（共通規則 `movement`） | 重力、空氣阻力、（整個遊戲的）連跳規則 |
 | 6 | 同一個量兩邊都有（世界的重力、角色的重力倍率）？ | 兩邊各放自己那一份，合算規則照 3.2 | — |
 
-另一條：**沒有作用的值不進資料**（AGENTS §2.2）。程式裡寫死、但現在任何地圖都不會讓它起作用的值，只記下歸屬，等它有作用的那一批再搬。
+另一條：**沒有作用的值不新加進資料**（AGENTS §2.2）。程式裡寫死、但現在任何地圖都不會讓它起作用的值，只記下歸屬，等它有作用的那一批再搬。這一條只管「要不要新加」；已經在資料裡、使用者決定為之後保留的值（Q2 B 的 `sprint_speed_scale`）照上面的判準歸邊、照舊搬。
 
 ### 2.2 現在資料裡的值（`rules/movement_rules.json` version 3）
 
@@ -100,10 +103,10 @@
 |---|---|---|---|---|
 | `movement_speed`（3） | 共通規則 | **角色能力** | 判準 4：偵察兵比重裝兵快 | avian 角色 Component、Godot `SPEED`、Jolt `sCharacterSpeed`、Unreal `MaxWalkSpeed`（未確認）、Source 每人 `MaxSpeed()`（未確認） |
 | `crouch_speed_scale`（0.5） | 共通規則 | **角色能力** | 判準 4；#379 的判準「基準和倍率同表、不跨檔相乘」：跟著走速走。蹲姿的身體已經在角色（`body.crouch_height`） | Unreal `MaxWalkSpeedCrouched`（未確認） |
-| `jump_height`（0.6） | 共通規則 | **角色能力**（表示法見 Q1） | 判準 4：腿力是角色的。但「跳多高」本身是腿力和重力合出來的（0.1、1.2 第 3 點） | 四家都是角色上的速度或衝量 |
+| `jump_height`（0.6） | 共通規則 | **角色能力**，改寫成起跳速度 `jump_speed`（4.64758；Q1 B） | 判準 4：腿力是角色的。「跳多高」是腿力和重力合出來的（0.1、1.2 第 3 點），所以角色只帶腿力 | 四家都是角色上的速度或衝量 |
 | `gravity`（18） | 共通規則 | **世界規則** | 判準 5：所有身體都受它 | avian `Gravity` Resource、Godot `default_gravity`、Jolt `PhysicsSystem::mGravity`、Unreal WorldSettings（未確認）、Source `sv_gravity`（未確認） |
 | `hold_jump`（true） | 共通規則 | **世界這一邊（留共通規則）** | 不是物理，是「按住跳躍鍵算不算每次落地都再跳」的操作規則；判準 4 不成立（不因角色而不同）、對所有角色一樣。程式上它在 Client 把按住換成按下（`sim::StepJumps`，`ClientWorld.cpp:652-708`），進 `rulesDigest` 讓兩端一致 | Source 的自動連跳是伺服器 ConVar（未確認） |
-| `sprint_speed_scale`（1.0） | 共通規則 | **Q2**（推薦刪除） | 讀了、進 digest，但沒有任何程式用它：沒有衝刺鍵（`git grep sprintSpeedScale` 只有讀檔與 hash）。#379 P11 已記「沒有效果」 | — |
+| `sprint_speed_scale`（1.0） | 共通規則 | **角色能力**（Q2 B），照舊沒有作用 | 讀了、進 digest，但沒有任何程式用它：沒有衝刺鍵（`git grep sprintSpeedScale` 只有讀檔與 hash）。使用者：之後要用，現在作者就是我們自己。歸角色：判準 4（衝刺倍率是腿的事，和走速同表、照 #379「基準和倍率同表」）；Unreal 的 `MaxWalkSpeed` 系列也在角色（未確認） | — |
 
 ### 2.3 程式裡寫死或暗含的同類值（本卡不搬，只定歸屬）
 
@@ -137,17 +140,19 @@
 
 ```
 角色能力 MovementAbility（character.json movement）   世界規則 MovementRules（rules/movement_rules.json）
-  movement_speed、crouch_speed_scale、跳躍（Q1）         gravity、hold_jump
+  movement_speed、crouch_speed_scale、jump_speed、        gravity、hold_jump
+  sprint_speed_scale（沒有作用）
                  \                                        /
                   FinalMovement(view, character)  ── 遊戲層 world/FinalStats
                        速度 = movement_speed（蹲下 × crouch_speed_scale）
-                       起跳速度 = Q1 B：jump_speed ／ Q1 A：sqrt(2 × gravity × jump_height)
+                       起跳速度 = jump_speed
                        重力 = gravity
                                     │
                      StepBody、LandingDamage 讀它（PvpWorld.cpp:415、:426、:434、:519）
 ```
 
 - `hold_jump` 不進 `FinalMovement`：它不是身體的物理，在 Client 把按鍵換成輸入（`StepInputOf`），照舊讀 `rules.tables.movement`。
+- `sprint_speed_scale` 也不進 `FinalMovement`（`sim::Movement` 沒有它）：沒有讀它的人。做衝刺的那一批在 `FinalMovement` 加「衝刺時 × `sprint_speed_scale`」，和蹲下同一處。
 - 最後值不存（`FinalStats.hpp:6-7`「Final values are not kept」），每次用時算。
 - 之後物品的修正（例：重的背包讓人變慢）插在「角色基準 → **物品修正** → 和世界合算」的中間，和 `FinalWeaponRules` 同一個位置。本卡不做。
 
@@ -164,7 +169,7 @@
 
 ### 3.3 放哪
 
-- `sim/MovementAbility.hpp`（新）：角色能力的型別與讀檔 `ParseMovementAbility(characterText)`，照 `sim/BodySize.hpp` 的 `ParseBodySize` 同形（讀 `character.json` 的一個成員）。
+- `sim/MovementAbility.hpp`（新）：角色能力的型別（`movementSpeed`、`crouchSpeedScale`、`jumpSpeed`、`sprintSpeedScale`）與讀檔 `ParseMovementAbility(characterText)`，照 `sim/BodySize.hpp` 的 `ParseBodySize` 同形（讀 `character.json` 的一個成員）。
 - `sim/MovementRules.hpp`（改）：只剩 `gravity`、`holdJump`；`MoveSpeed`、`JumpSpeed` 改收最後值 `sim::Movement`（`movementSpeed`、`crouchSpeedScale`、`jumpSpeed`、`gravity`）。
 - `world/FinalStats.hpp`（加）：`sim::Movement FinalMovement(const StatView&, K::EntityId character)`。
 - `character::CharacterRig` 多 `movement`（`MovementAbility`），`GameRules` 照 `body`、`stats` 多一份複本（`PvpWorld.cpp:1335-1336` 那兩行旁）。
@@ -179,13 +184,11 @@
 **角色**（`characters/player/character.json`，version 3 → **4**）：
 
 ```json
-"movement": {"movement_speed": 3, "crouch_speed_scale": 0.5, "jump_speed": 4.64758}
+"movement": {"movement_speed": 3, "crouch_speed_scale": 0.5, "jump_speed": 4.64758, "sprint_speed_scale": 1}
 ```
 
-（Q1 A 時第三個是 `"jump_height": 0.6`。）
-
 - `movement` 與其中每一個值都選填，缺了用程式的預設（＝現在出貨的值），和 `body` 同一種寫法（`sim/BodySize.hpp:21-25`，AGENTS §1.10）。出貨檔照樣全寫。
-- 檢查：各值有限正數；`crouch_speed_scale` 在 (0, 1]（照現在 `MovementRules.cpp:23`）；`movement` 不是物件或有未知成員 → 讀取失敗。
+- 檢查：各值有限正數；`crouch_speed_scale` 在 (0, 1]、`sprint_speed_scale` 在 (0, 3]（兩條照現在 `MovementRules.cpp:23-24` 搬過來）；`movement` 不是物件或有未知成員 → 讀取失敗。
 - 升版的理由：version 3 的檔沒有 `movement` 會靜靜地拿到預設，而作者原本的值寫在規則檔——升版讓舊內容讀取失敗、說清楚。
 
 **世界**（`rules/movement_rules.json`，version 3 → **4**）：
@@ -198,11 +201,47 @@
 - **拒收未知成員**（`OnlyMembers`，#422 的遠征檔同做法）：作者在規則檔留著 `movement_speed` 改了卻沒作用，這種錯要在讀檔時說出來。
 - `gravity` 選填（預設 18）、`hold_jump` 必填，照現狀。
 
+### 4.3 給作者的範例與預設參數（Q1 B 的附註）
+
+使用者：「可以給作者一個 examples 來做參考，或者有一些預制參數。」
+
+**別家怎麼給**：
+
+| 家 | 預設參數 | 範例 | 換算 |
+|---|---|---|---|
+| Godot | 範本腳本裡的常數 `JUMP_VELOCITY = 4.5`（`basic_movement.gd:7`），新建角色就帶著 | 同一個範本 | 不給 |
+| avian | — | 角色範例生成角色時傳入 `with_movement(30.0, 0.92, 7.0, 30°)`（加速度、阻尼、跳躍衝量、坡度上限；`dynamic_character_3d/main.rs:44-49`） | 不給 |
+| Jolt | — | 範例常數 `sJumpSpeed`（`CharacterBaseTest.h:79`） | 不給 |
+| Unreal（未確認） | `JumpZVelocity` 的預設值放在元件的建構子 | — | 不給（作者自己試） |
+
+共同點：預設參數放在**程式的預設值或範本**，範例就是**出貨或範例裡實際用的那份資料**；四家都不在資料裡寫換算。
+
+**GYO 的做法**：
+
+1. **預設參數＝程式的預設值**：`movement` 或 `jump_speed` 沒寫時用 4.64758（重力 18 下跳 0.6 m），和 Godot 範本的常數同一個角色（4.1）。新角色不寫 `movement` 就有一組能玩的值。
+2. **範例＝出貨的 `characters/player/character.json`**：全寫，作者照抄改值。
+3. **換算寫在文件**：`docs/object_fps_pvp/assets.zh-Hant.md` 加一節「角色的移動能力」，寫每個值的意思、預設、範圍，以及換算 `jump_speed = √(2 × 重力 × 跳多高)`、`跳多高 = jump_speed² ÷ (2 × 重力)`，附重力 18 的對照表：
+
+   | 想跳多高 | `jump_speed` |
+   |---|---|
+   | 0.4 m | 3.79473 |
+   | 0.5 m | 4.24264 |
+   | 0.6 m（出貨） | 4.64758 |
+   | 0.8 m | 5.36656 |
+   | 1.0 m | 6 |
+   | 1.2 m | 6.57267 |
+
+   （本份用 IEEE float32 算的，六位有效數字。）
+
+- **不放資料檔註解**：GYO 的 JSON 是嚴格 RFC 8259、不收註解（`engine/json/Document.hpp:152`）；也不加 `"_comment"` 之類的成員，`movement` 拒收未知成員（4.1）。
+- **不做換算工具**：作者現在是我們自己（使用者 Q2 的話），表加公式夠用；Godot、avian、Jolt 也沒有。
+- **表和出貨值對得上**：6.2 `[pvp-final-movement]` 加一案——出貨的角色＋出貨的世界，跳到 0.6 m（容差內）。
+
 ### 4.2 digest
 
 | digest | 收什麼 | 改什麼 |
 |---|---|---|
-| `characterDigest`（`ContentHash.cpp:196-214`） | 加 `MovementAbility` 的每個值 | 版本字串 `character/N` 加一（#410 也加一；誰後合誰再加一，見第 8 節） |
+| `characterDigest`（`ContentHash.cpp:196-214`） | 加 `MovementAbility` 的每個值（含沒有作用的 `sprint_speed_scale`：它在 `rulesDigest` 時也收，改了照樣被發現） | 版本字串 `character/N` 加一（#410 也加一；誰後合誰再加一，見第 8 節） |
 | `rulesDigest`（`world/Rules.hpp:131-136`） | `MovementRules` 只收 `gravity`、`holdJump` | tag `rules/6` → `rules/7` |
 
 兩邊都已經被 Client 拿來和 Match 比（`MatchInfo::characterDigest`、`rulesDigest`，不符時 `MismatchKind::Character`／`Rules`，`PvpWorld.cpp:1077-1110`），所以 wire 不用加欄位。行為的變化：Client 的角色走速和 Match 不同，以前報 `Rules`，之後報 `Character`。
@@ -213,7 +252,7 @@
 
 | 對象 | 改前 | 改後 |
 |---|---|---|
-| `character.json` | version 3，沒有 `movement` | version 4，選填 `movement{movement_speed, crouch_speed_scale, jump_speed｜jump_height}` |
+| `character.json` | version 3，沒有 `movement` | version 4，選填 `movement{movement_speed, crouch_speed_scale, jump_speed, sprint_speed_scale}` |
 | `rules/movement_rules.json` | version 3，六個值，不拒收未知成員 | version 4，`gravity`（選填）、`hold_jump`（必填），拒收未知成員 |
 | `characterDigest` | `character/3`（#410 合併後 `character/4`） | 加一，加收角色能力 |
 | `rulesDigest` | tag `rules/6` | tag `rules/7`，`movement` 少四個值 |
@@ -235,17 +274,17 @@
 
 用 #422 第 0 步的腳本（`CorePvpScript` 指定 arena 與隊伍規則）。證據放主 checkout `build/evidence/gyo2-movement-split/ab/`。
 
-- **Q1 B 的逐位元**：現在的起跳速度是 float 的 `std::sqrt(2 * 18.0F * 0.6F)`＝`4.64758015F`；十進位 `4.64758` 讀成 float 就是這個值（本份用 IEEE float32 算過：`2 × 18 × 0.6` → `21.6000004`，開根號 → `4.64758015`，`4.64758` 往返相同）。A/B 會實際驗；不同就停（6.5）。
+- **跳躍改用速度（Q1 B）後的逐位元**：現在的起跳速度是 float 的 `std::sqrt(2 * 18.0F * 0.6F)`＝`4.64758015F`；十進位 `4.64758` 讀成 float 就是這個值（本份用 IEEE float32 算過：`2 × 18 × 0.6` → `21.6000004`，開根號 → `4.64758015`，`4.64758` 往返相同）。A/B 會實際驗；不同就停（6.5）。
 - 這一組腳本有跳躍、蹲下、落地，所以三個值的搬動都會被它碰到。沒有：低重力、不同角色——那是新行為的單元測試（6.2）。
 
 ### 6.2 新的、改的測試（本機＋L1 三平台）
 
 | 測試 | 判定 |
 |---|---|
-| sim `[pvp-movement-ability-read]`（新） | `character.json` v4 的 `movement` 讀到各值；缺 `movement` 或缺某值 → 預設；非有限正數、`crouch_speed_scale` > 1、未知成員 → 讀取失敗；version 3 → 讀取失敗 |
-| sim `[pvp-movement-rules-v4]`（改，原 `RulesTests.cpp:132-169`） | v4 只讀 `gravity`、`hold_jump`；帶 `movement_speed`、`jump_height` 等舊成員 → 讀取失敗；version 3 → 讀取失敗 |
-| world `[pvp-final-movement]`（新） | 速度、蹲下倍率、起跳速度來自角色；重力來自世界。Q1 B：同一個起跳速度 4，重力 8 跳到 1.0、重力 16 跳到 0.5（「跳多高由世界決定」）；Q1 A：兩個重力都跳到角色的高度 |
-| world `[pvp-character-digest-movement]`（新） | 改角色的 `movement_speed`、`crouch_speed_scale`、跳躍 → `characterDigest` 變、`rulesDigest` 不變；改 `gravity`、`hold_jump` → 反過來 |
+| sim `[pvp-movement-ability-read]`（新） | `character.json` v4 的 `movement` 讀到四個值；缺 `movement` 或缺某值 → 預設；非有限正數、`crouch_speed_scale` > 1、`sprint_speed_scale` > 3、未知成員（含 `jump_height`）→ 讀取失敗；`crouch_speed_scale` 1、`sprint_speed_scale` 3 可以；version 3 → 讀取失敗 |
+| sim `[pvp-movement-rules-v4]`（改，原 `RulesTests.cpp:132-169`） | v4 只讀 `gravity`、`hold_jump`；帶 `movement_speed`、`jump_height`、`sprint_speed_scale` 等舊成員 → 讀取失敗；version 3 → 讀取失敗 |
+| world `[pvp-final-movement]`（新） | 速度、蹲下倍率、起跳速度來自角色；重力來自世界。同一個起跳速度 4，重力 8 跳到 1.0、重力 16 跳到 0.5（「跳多高由世界決定」）。出貨的角色＋出貨的世界跳到 0.6 m（4.3 的表對得上） |
+| world `[pvp-character-digest-movement]`（新） | 改角色的 `movement_speed`、`crouch_speed_scale`、`jump_speed`、`sprint_speed_scale` → `characterDigest` 變、`rulesDigest` 不變；改 `gravity`、`hold_jump` → 反過來 |
 | world「rules digest 跟著每個規則值」（改，`RuleLayerTests.cpp:130-175`） | 拿掉 `movement_speed`、`jump_height`、`crouch_speed_scale` 三個案（搬到上一列）；`gravity`、`hold_jump` 的案留 |
 | world `[pvp-character-mismatch]`（加一案，`WorldTests.cpp:499` 旁） | Client 的角色走速和 Match 不同 → `MismatchKind::Character`（改前同樣的差異是 `Rules`） |
 | 既有的跳躍高度、落下、落地傷害、蹲姿與速度的測試（`RulesTests.cpp:35-130`） | 改成給 `sim::Movement`（最後值）；判定的數值不變 |
@@ -255,7 +294,7 @@
 
 - **守的性質**：「作者改了走速、跳躍、蹲下倍率，Client 與 Match 不一致時會被發現」。
 - **緩的面**：`rulesDigest` 不再因這三個值改變（`RuleLayerTests.cpp:171-175` 的三個案拿掉）。
-- **緊的面**：`characterDigest` 開始因它們改變（`[pvp-character-digest-movement]`），`[pvp-character-mismatch]` 加的那一案驗到端對端。
+- **緊的面**：`characterDigest` 開始因它們改變（`[pvp-character-digest-movement]`），`[pvp-character-mismatch]` 加的那一案驗到端對端。`sprint_speed_scale` 現在 `rulesDigest` 收、但沒有測試盯著；搬後由 `[pvp-character-digest-movement]` 盯（多一個面，不算緩）。
 - **緩掉的性質由誰守**：同一個「不一致會被發現」改由 `characterDigest` 守，Client 本來就比它（`PvpWorld.cpp:1094`）。證據：上兩條測試與突變 M2。
 
 ### 6.4 相關突變（D184：新的，和 `find` 落在改動範圍內的）
@@ -263,12 +302,13 @@
 | # | 突變 | 期望被誰殺 |
 |---|---|---|
 | M1 | `FinalMovement` 的速度改用預設、不讀角色 | `[pvp-final-movement]` |
-| M2 | `CharacterDigest` 不收 `movement` | `[pvp-character-digest-movement]` |
+| M2 | `CharacterDigest` 不收 `movement` 的某一個值（逐值一條，四條，含 `sprint_speed_scale`） | `[pvp-character-digest-movement]` |
 | M3 | `HashValue(MovementRules)` 不收 `gravity` | `[pvp-character-digest-movement]`（反向那半）、`RuleLayerTests.cpp:130` 的 gravity 案 |
 | M4 | `ParseMovementRules` 拿掉 `OnlyMembers` | `[pvp-movement-rules-v4]` |
 | M5 | `character.json` 的 version 檢查放過 3 | `[pvp-movement-ability-read]` |
 | M6 | 蹲下不乘 `crouch_speed_scale` | 既有 `MoveSpeed` 測試 |
-| M7 | Q1 B：起跳速度改回由重力與高度算／Q1 A：高度改讀世界 | `[pvp-final-movement]` |
+| M7 | 起跳速度改回由重力與一個固定高度算（`sqrt(2 × gravity × 0.6)`） | `[pvp-final-movement]`（重力 8／16 那兩案） |
+| M9 | `sprint_speed_scale` 的上限檢查拿掉 | `[pvp-movement-ability-read]` |
 | M8 | `LandingDamage` 讀到角色以外的重力（例：常數 18） | 既有 `[pvp-landing-gravity]`（`RulesTests.cpp:91`） |
 | — | `mutations.json` 既有的 `movement_speed`、`jump_height` 兩條（`:4483`、`:4496`）改 `find` 指到新的讀檔 | 原本殺它們的測試搬家後仍殺 |
 
@@ -299,7 +339,7 @@ v8-arch-gyo2-movement-split（一個 PR，開向 gyo2）
 |---|---|---|---|---|---|
 | 0 | 第 6.1 的改前輸出 | 下段（跑既有腳本、存檔；ギアボックスの low） | Opus／low | — | — |
 | 1 | 第 3、4 節；第 6.2 的測試 | **上段**：資料格式（`character.json`、`movement_rules.json` 升版）、digest 的組成 | Opus／high | Opus／high（設計審查） | Opus／high |
-| 2 | 第 6.1、6.4；文件（`docs/object_fps_pvp/assets.zh-Hant.md` 第 2 節目錄樹與 `rules/` 那一行、`world/Rules.hpp` 開頭的種類說明、`character.json` 的格式說明處）；dev_log；設計審查（Opus／high，唯讀）；純淨 Code Review（Fable／high，只給 git 範圍） | 下段（執行與紀錄）；檢驗的是上段成果，檢證者不用小模型 | Opus／medium | — | Opus／high |
+| 2 | 第 6.1、6.4；文件（`docs/object_fps_pvp/assets.zh-Hant.md` 第 2 節目錄樹裡 `character.json` 與 `rules/` 那兩行、新的一節「角色的移動能力」（4.3）、`world/Rules.hpp` 開頭的種類說明）；dev_log；設計審查（Opus／high，唯讀）；純淨 Code Review（Fable／high，只給 git 範圍） | 下段（執行與紀錄）；檢驗的是上段成果，檢證者不用小模型 | Opus／medium | — | Opus／high |
 
 - 模型都不超過主會話（Opus）；Fable 只在純淨 Code Review（navigator，不另問）。
 - 預計時間（推定）：第 0 步 0.5～1 h；第 1 步 4～6 h；第 2 步 3～4 h。合計約 7.5～11 h。
@@ -315,20 +355,27 @@ v8-arch-gyo2-movement-split（一個 PR，開向 gyo2）
 | #410 第三人稱持握（draft） | `CharacterRig`、`ContentHash.cpp`；`CharacterDigest` tag `character/3` → `/4` | 後合的那一個 merge gyo2 後把 tag 再加一；兩邊加的欄位不同，不是結構衝突 |
 | #404 存檔（draft，正在 merge gyo2） | `ContentHash.hpp／.cpp`；`plays/multi.json` 的 `seat` | 本卡不動 `plays/`；`ContentHash` 是各加各的函式，merge 時照合 |
 | I4（#413、#415）、商人（#411） | `FinalStats` 之後會加物品修正 | 3.1 已留位置（角色基準 → 物品修正 → 和世界合算）；不衝突 |
-| 技能研究 #374（擱著） | `double_jump`、`sprint_boost` 會改角色能力 | 走 `FinalMovement`；`sprint_boost` 要等衝刺本身（Q2） |
+| 技能研究 #374（擱著） | `double_jump`、`sprint_boost` 會改角色能力 | 走 `FinalMovement`；`sprint_boost` 要等衝刺本身，那時改的是角色的 `sprint_speed_scale`（Q2 B） |
 | 地圖 mesh 轉化（〈機制層總覽〉，未排） | 斜面出現後 `kGroundNormalY` 有作用 | 那一批把它搬到角色能力（2.3 第一列） |
 | 安全屋「不受傷」、場地規則（#421 T） | 場地層 | 判準 3：「換地方就不同」的移動值（例：低重力區）歸場地或 scene，不歸這兩邊 |
 
 ---
 
-## 9. 要使用者決定的點
+## 9. 要使用者決定的點（修訂 1：兩題都已答）
+
+答案（HANDOFF `v8-arch-gyo2-movement-sound-q`，2026-12-04，side chat 轉主會話；是題目的答案，不是動工前核准）：
+
+- **Q1：B**（照推薦）。原話：「選B，可以給作者一個examples 來做參考，或者有一些預制參數。」→ 本文照 B 寫；範例與預設參數見 4.3。
+- **Q2：B**（不採推薦的 A）。原話：「B，這個未來需要使用的，目前作者就是我們自己。下一個」→ `sprint_speed_scale` 搬到角色資料，照舊沒作用、不在本批接上行為（2.2、4.1）。
+
+下表是當時問的原樣：
 
 | Q | 問 | 選項 | 推薦與理由 |
 |---|---|---|---|
 | **Q1** | 角色的跳躍能力寫成「跳多高」還是「起跳速度」？例：之後有一張重力只有一半的地圖，偵察兵在那裡跳多高？ | **(A) 跳多高**（`jump_height` 0.6）：角色在任何重力下都跳 0.6 m，起跳速度由合算用 `sqrt(2 g h)` 反推<br>**(B) 起跳速度**（`jump_speed` 4.64758）：角色的腿力固定，重力一半就跳到 1.2 m；跳多高＝腿力和世界合出來的 | **(B)**。機制：使用者的比喻「我的能力＋世界的限制」——(A) 讓世界的重力完全管不到跳多高，世界那一邊只剩落下的快慢，「跳多高」其實沒分到兩邊。別家：avian `JumpImpulse`（`dynamic_character_3d/plugin.rs:50`）、Godot `JUMP_VELOCITY`（`basic_movement.gd:7`）、Jolt `sJumpSpeed`（`CharacterBaseTest.h:79`）、Unreal `JumpZVelocity`（未確認）都用速度。取捨：地圖作者想的是「台子多高跳得上去」，(B) 要換算（現在 4.64758 ↔ 0.6 m，重力 18）；改重力會連帶改所有台子能不能上，(A) 不會。A/B：兩者都能逐位元相同（6.1） |
 | **Q2** | `sprint_speed_scale`（1.0，沒有任何程式用它）怎麼辦？ | **(A) 刪除**：衝刺做的那一批再加（那時才知道它是倍率還是一個速度、放角色哪裡）<br>**(B) 搬到角色**，照舊沒有作用 | **(A)**。機制：AGENTS §2.2「先問該不該存在」；它讀了、進 digest、卻沒有作用，作者改了不會有反應。取捨：#379 P11 當時「原樣搬過來」是為了不擴大那張卡的範圍；本卡本來就要改這張表的格式（升 version 4），刪它不多花成本。之後做衝刺時多一個欄位 |
 
-不列成問題、自己判的（判準與別家都寫在上面，主會話可推翻）：`hold_jump` 留共通規則（2.2）；寫死的十項這一版都不搬（2.3，沒有作用的值不進資料）；角色能力照 `body`、`stats` 放 `GameRules` 的一份複本、不做每實體 Component（1.3）；世界那邊的種類名 `movement` 不改（4.1）；`movement` 的各值選填、有預設（4.1，照 `body`）。
+不列成問題、自己判的（判準與別家都寫在上面，主會話可推翻）：`hold_jump` 留共通規則（2.2）；寫死的十項這一版都不搬（2.3，沒有作用的值不新加進資料）；角色能力照 `body`、`stats` 放 `GameRules` 的一份複本、不做每實體 Component（1.3）；世界那邊的種類名 `movement` 不改（4.1）；`movement` 的各值選填、有預設（4.1，照 `body`）。修訂 1 新增：範例與預設參數放「程式預設值＋出貨的 `character.json`＋`assets.zh-Hant.md` 的換算表」、不放資料檔註解、不做換算工具（4.3）；`sprint_speed_scale` 不進 `FinalMovement`（3.1）。
 
 ---
 
@@ -337,4 +384,5 @@ v8-arch-gyo2-movement-split（一個 PR，開向 gyo2）
 - Unreal（`MaxWalkSpeed` 在 `UCharacterMovementComponent`、重力在 `AWorldSettings`、`GetGravityZ` × `GravityScale`）：憑記憶，本機沒有源碼。
 - Source 的 `gamemovement.cpp`（`sv_gravity` 等 ConVar、`MaxSpeed()`、實體重力倍率）：本機 `source-sdk-2013-files` 只取了 6 個怪物相關的檔，沒有它；未下載（任務卡：不下載新東西）。
 - `bevy_tnua`：本機沒有。
-- Q1 B 的逐位元：只在本機用 IEEE float32 算過，實作時由 A/B 實際驗（三平台的 L1 也跑既有的跳躍高度測試）。
+- Unreal 的 `JumpZVelocity` 預設值放在建構子（4.3 的表）：憑記憶。
+- 跳躍改用速度後的逐位元：只在本機用 IEEE float32 算過，實作時由 A/B 實際驗（三平台的 L1 也跑既有的跳躍高度測試）。
