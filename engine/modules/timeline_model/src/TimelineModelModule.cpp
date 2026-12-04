@@ -79,13 +79,11 @@ SystemResult FollowModelNodes(
     Kernel::Query<Kernel::Read<WorldTimeline::TimelineBindings>> bindings,
     Kernel::Query<Kernel::Write<Transform::Transform>> targets, Kernel::Res<WorldAsset::AssetView> assets,
     Kernel::Res<WorldAsset::AssetRequests> requests, Kernel::Local<FollowState> state) {
-    WorldTimeline::WriteTracks(
+    WorldTimeline::WriteTracks<Timeline::Segments>(
         players, bindings, *assets, kModelNodeKind,
-        [&](const WorldTimeline::TimelinePlayer& player, const Timeline::Track& track,
+        [&](const WorldTimeline::TimelinePlayer& player, const Timeline::Track& track, const Timeline::Segments& segments,
             const Kernel::EntityId bound) -> std::optional<TimelineIssueCode> {
-            const auto* segments = std::get_if<Timeline::Segments>(&track.body);
-            if (segments == nullptr) return std::nullopt;
-            const Choice choice = ChooseSegment(*segments, player.playhead.time);
+            const Choice choice = ChooseSegment(segments, player.playhead.time);
             if (choice.segment == nullptr) return std::nullopt; // before the first segment: nothing to write
             const Timeline::Segment& segment = *choice.segment;
             const Asset::Handle<Model::ModelData>& handle = state->HandleOf(segment.asset, *requests);

@@ -3,6 +3,7 @@
 // in the test (no asset content). Each case shows what the advance System and the kinds' Systems write and send.
 #include <doctest/doctest.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -43,8 +44,13 @@ struct Seen final {
     std::vector<WTL::TimelineFinished> finished;
     std::vector<WTL::TimelineSegment> segments;
     std::vector<M::Vec3> globalAfterTimeline; // the bound entity's GlobalTransform translation, read in PostUpdate
-    // Per frame: whether the player, its status and the bound entity's Transform were marked changed.
-    std::vector<int> changed;
+    // Per frame: how many players, statuses and Transforms were marked changed.
+    struct Changed final {
+        std::size_t players = 0;
+        std::size_t statuses = 0;
+        std::size_t transforms = 0;
+    };
+    std::vector<Changed> changed;
 };
 Seen& Log() {
     static Seen seen;
@@ -62,7 +68,7 @@ K::SystemResult Record(K::MessageReader<WTL::TimelineMarker> markers, K::Message
 K::SystemResult CountChanged(K::Query<K::Read<WTL::TimelinePlayer>, K::Changed<WTL::TimelinePlayer>> players,
                              K::Query<K::Read<WTL::TimelineStatus>, K::Changed<WTL::TimelineStatus>> statuses,
                              K::Query<K::Read<T::Transform>, K::Changed<T::Transform>> transforms) {
-    Log().changed.push_back(static_cast<int>(players.Count() + statuses.Count() + transforms.Count()));
+    Log().changed.push_back(Seen::Changed{players.Count(), statuses.Count(), transforms.Count()});
     return {};
 }
 
@@ -231,7 +237,7 @@ TEST_CASE("world_timeline: a curve writes the bound entity's Transform before th
     REQUIRE(Log().globalAfterTimeline.size() == 2);
     CHECK_MESSAGE(Log().globalAfterTimeline.back().x == doctest::Approx(0.5F), "[wtl-before-propagate] GlobalTransform lags");
     CHECK(w.Get<WTL::TimelineStatus>(1) != nullptr);
-    CHECK(w.Get<WTL::TimelineStatus>(1)->ready);
+    CHECK(w.Get<WTL::TimelineStatus>(1)->Ready());
     CHECK(w.Get<WTL::TimelineStatus>(1)->issues.empty());
 }
 
@@ -278,6 +284,10 @@ TEST_CASE("world_timeline: a missing binding, an unknown kind and a wrong type s
     data.tracks.push_back(Curve<float>("transform.scale", "target", {0.0F}, {3.0F}, TL::Interp::Step));
     data.tracks.push_back(Curve<M::Vec3>("transform.scale", "target", {0.0F}, {M::Vec3{4, 4, 4}}, TL::Interp::Step));
     data.tracks.push_back(Curve<float>("camera.fov", "target", {0.0F}, {1.0F}, TL::Interp::Step));
+    // A wrong type on a track nobody is bound to, and segments under a curve's kind: the data's issue only.
+    data.tracks.push_back(Curve<float>("transform.scale", "nobody", {0.0F}, {3.0F}, TL::Interp::Step));
+    data.tracks.push_back(TL::Track{"transform.translation", "target",
+                                    TL::Segments{TL::Segment{0.0F, 1.0F, "some.asset", {}, 0.0F, 1.0F, {}}}});
     auto p = Make();
     Play(WorldOf(*p), Make(std::move(data)));
     Frames(*p);
@@ -295,7 +305,9 @@ TEST_CASE("world_timeline: a missing binding, an unknown kind and a wrong type s
     CHECK_MESSAGE(has(1, WTL::TimelineIssueCode::UnknownKind), "[wtl-unknown-kind]");
     CHECK_MESSAGE(has(2, WTL::TimelineIssueCode::WrongType), "[wtl-wrong-type]");
     CHECK_MESSAGE(has(4, WTL::TimelineIssueCode::NoTarget), "[wtl-no-target] the entity has no Projection");
-    CHECK(issues.size() == 4);
+    CHECK(has(5, WTL::TimelineIssueCode::WrongType));
+    CHECK_MESSAGE(has(6, WTL::TimelineIssueCode::WrongType), "[wtl-segments-under-curve-kind]");
+    CHECK_MESSAGE(issues.size() == 6, "[wtl-one-issue-a-track] a track has more than one issue");
 }
 
 TEST_CASE("world_timeline: the camera kinds switch a camera, set its fov and its letterbox") {
@@ -444,7 +456,7 @@ TEST_CASE("world_timeline: a player without a timeline writes nothing and does n
     PutTransform(w, 2);
     PutPlayer(w, 1, WTL::TimelinePlayer{});
     Frames(*p, 2);
-    CHECK_FALSE(w.Get<WTL::TimelineStatus>(1)->ready);
+    CHECK_FALSE(w.Get<WTL::TimelineStatus>(1)->Ready());
     CHECK(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 0.0F);
 }
 
@@ -526,7 +538,8 @@ TEST_CASE("world_timeline: writing playhead.time directly is a silent jump: segm
     CHECK(Log().segments[2].clipTime == doctest::Approx(0.4375F));
 }
 
-TEST_CASE("world_timeline: a binding given after the end is written, and its missing-binding issue lasts until then") {
+TEST_CASE("world_timeline: a binding given after the end is written once, and its missing-binding issue shows until then") {
+    // TimelineBindings changing is a change the tracks are written for, whatever the player holds.
     auto p = Make();
     K::World& w = WorldOf(*p);
     PutTransform(w, 2);
@@ -536,30 +549,67 @@ TEST_CASE("world_timeline: a binding given after the end is written, and its mis
     w.Insert(1, WTL::TimelineBindings{}); // "target" not bound yet
     Frames(*p, 12);                       // played to its end
     REQUIRE(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 0.5F);
-    CHECK(w.Get<WTL::TimelineStatus>(1)->issues.size() == 1);
+    CHECK_MESSAGE(w.Get<WTL::TimelineStatus>(1)->issues.size() == 1, "[wtl-issue-kept] the issue went when the player let go");
     CHECK(X(w) == 0.0F);
     w.GetMut<WTL::TimelineBindings>(1)->Set("target", 2);
     Frames(*p);
     CHECK_MESSAGE(X(w) == 2.0F, "[wtl-late-binding] a binding given after the end was never written");
     CHECK(w.Get<WTL::TimelineStatus>(1)->issues.empty());
+    w.GetMut<T::Transform>(2)->translation.x = 9.0F;
+    Frames(*p, 2);
+    CHECK_MESSAGE(X(w) == 9.0F, "[wtl-rebound-once] the bindings' change kept the player writing");
 }
 
-TEST_CASE("world_timeline: a target that gets its component after the end is written; NoTarget lasts until then") {
+TEST_CASE("world_timeline: what arrives after the end is written by a player that holds, not by one that let go") {
+    // The bound entity gets the component the track writes after the playhead reached its end.
+    for (const auto holding : {WTL::TimelineHolding::Release, WTL::TimelineHolding::Hold}) {
+        CAPTURE(static_cast<int>(holding));
+        TL::TimelineData data;
+        data.duration = 0.125F;
+        data.tracks.push_back(Curve<float>("rotor.speed", "target", {0.0F, 0.125F}, {0.0F, 100.0F}, TL::Interp::Linear));
+        auto p = Make();
+        K::World& w = WorldOf(*p);
+        Play(w, Make(std::move(data))); // entity 2 has a Transform but no Rotor yet
+        w.GetMut<WTL::TimelinePlayer>(1)->afterEnd = holding;
+        Frames(*p, 4);
+        REQUIRE(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 0.125F);
+        const auto& issues = w.Get<WTL::TimelineStatus>(1)->issues;
+        REQUIRE_MESSAGE(issues.size() == 1, "[wtl-no-target-shown]");
+        CHECK(issues[0].code == WTL::TimelineIssueCode::NoTarget);
+        w.Insert(2, Rotor{});
+        Frames(*p, 2);
+        if (holding == WTL::TimelineHolding::Release) {
+            CHECK_MESSAGE(w.Get<Rotor>(2)->speed == 0.0F, "[wtl-release-no-retry] a player that let go wrote again");
+            CHECK_MESSAGE(issues.size() == 1, "[wtl-issue-kept] what was missing when it let go is not shown");
+        } else {
+            CHECK_MESSAGE(w.Get<Rotor>(2)->speed == 100.0F, "[wtl-hold-late-target] a holding player did not write what arrived");
+            CHECK(issues.empty());
+        }
+    }
+}
+
+TEST_CASE("world_timeline: a track that cannot be written does not keep a releasing player writing") {
+    // One good track and one nobody is bound to; played to the end, then left alone.
     TL::TimelineData data;
     data.duration = 0.125F;
-    data.tracks.push_back(Curve<float>("rotor.speed", "target", {0.0F, 0.125F}, {0.0F, 100.0F}, TL::Interp::Linear));
+    data.tracks.push_back(Curve<M::Vec3>("transform.translation", "target", {0.0F, 0.125F},
+                                         {M::Vec3{0, 0, 0}, M::Vec3{2, 0, 0}}, TL::Interp::Linear));
+    data.tracks.push_back(Curve<M::Vec3>("transform.scale", "nobody", {0.0F}, {M::Vec3{4, 4, 4}}, TL::Interp::Step));
     auto p = Make();
     K::World& w = WorldOf(*p);
-    Play(w, Make(std::move(data))); // entity 2 has a Transform but no Rotor yet
+    Play(w, Make(std::move(data)));
     Frames(*p, 4);
-    REQUIRE(w.Get<WTL::TimelinePlayer>(1)->playhead.time == 0.125F);
-    const auto& issues = w.Get<WTL::TimelineStatus>(1)->issues;
-    REQUIRE(issues.size() == 1);
-    CHECK_MESSAGE(issues[0].code == WTL::TimelineIssueCode::NoTarget, "[wtl-no-target-lasts]");
-    w.Insert(2, Rotor{});
-    Frames(*p);
-    CHECK_MESSAGE(w.Get<Rotor>(2)->speed == 100.0F, "[wtl-late-target]");
-    CHECK(w.Get<WTL::TimelineStatus>(1)->issues.empty());
+    REQUIRE(X(w) == 2.0F);
+    REQUIRE(w.Get<WTL::TimelineStatus>(1)->issues.size() == 1);
+    w.GetMut<T::Transform>(2)->translation.x = 99.0F;
+    Frames(*p); // the author's write is this frame's change
+    Log().changed.clear();
+    Frames(*p, 2);
+    CHECK_MESSAGE(X(w) == 99.0F, "[wtl-release-with-issue] an issue on another track kept the player writing");
+    REQUIRE(Log().changed.size() == 2);
+    CHECK_MESSAGE(Log().changed.back().statuses == 0, "[wtl-release-with-issue] the status was marked changed");
+    CHECK(Log().changed.back().transforms == 0);
+    CHECK_FALSE(w.Get<WTL::TimelineStatus>(1)->writing);
 }
 
 TEST_CASE("world_timeline: a binding moved to another entity after the end writes the new entity") {
@@ -615,8 +665,52 @@ TEST_CASE("world_timeline: a still player that let go marks nothing changed; see
     Log().changed.clear();
     Frames(*p, 3);
     REQUIRE(Log().changed.size() == 3);
-    CHECK_MESSAGE(Log().changed.back() == 0, "[wtl-still-unchanged] a still player marked its components changed");
+    CHECK_MESSAGE(Log().changed.back().players == 0, "[wtl-still-unchanged] a still player was marked changed");
+    CHECK_MESSAGE(Log().changed.back().statuses == 0, "[wtl-still-unchanged] a still player's status was marked changed");
+    CHECK_MESSAGE(Log().changed.back().transforms == 0, "[wtl-still-unchanged] the entity it let go was marked changed");
     w.GetMut<WTL::TimelinePlayer>(1)->Seek(0.25F, TL::Crossing::Silent);
     Frames(*p);
     CHECK(X(w) == doctest::Approx(1.25F));
+}
+
+TEST_CASE("world_timeline: while it plays the tracks are written every frame, with no time passing too") {
+    auto p = Make();
+    K::World& w = WorldOf(*p);
+    Play(w, Slide());
+    Frames(*p, 2); // x = 0.5
+    *w.ResourceMut<WT::TimeSampling>() = WT::TimeSampling{0, WT::SamplingMode::ManualDelta};
+    Frames(*p); // this frame still has the time sampled before
+    const float held = X(w);
+    w.GetMut<T::Transform>(2)->translation.x = -5.0F;
+    Frames(*p);
+    CHECK(w.Get<WTL::TimelineStatus>(1)->activity == WTL::TimelineActivity::Playing);
+    CHECK_MESSAGE(X(w) == held, "[wtl-playing-writes] a playing timeline did not write on a frame with no time");
+}
+
+TEST_CASE("world_timeline: what the playhead is doing, and when the tracks are written") {
+    using A = WTL::TimelineActivity;
+    using H = WTL::TimelineHolding;
+    // The activity: no timeline, then finished, then whether it runs.
+    CHECK(WTL::ActivityOf(false, true, true) == A::Idle);
+    CHECK_MESSAGE(WTL::ActivityOf(true, true, true) == A::Ended, "[wtl-activity-ended] finished comes before running");
+    CHECK(WTL::ActivityOf(true, false, true) == A::Ended);
+    CHECK(WTL::ActivityOf(true, true, false) == A::Playing);
+    CHECK(WTL::ActivityOf(true, false, false) == A::Paused);
+    for (const bool changed : {false, true}) {
+        for (const H whilePaused : {H::Hold, H::Release}) {
+            for (const H afterEnd : {H::Hold, H::Release}) {
+                CAPTURE(changed);
+                CAPTURE(static_cast<int>(whilePaused));
+                CAPTURE(static_cast<int>(afterEnd));
+                CHECK_MESSAGE(!WTL::WritesTracks(A::Idle, changed, whilePaused, afterEnd), "[wtl-writes-idle]");
+                CHECK_MESSAGE(WTL::WritesTracks(A::Playing, changed, whilePaused, afterEnd), "[wtl-writes-playing]");
+                CHECK_MESSAGE(WTL::WritesTracks(A::Paused, changed, whilePaused, afterEnd) ==
+                                  (changed || whilePaused == H::Hold),
+                              "[wtl-writes-paused]");
+                CHECK_MESSAGE(WTL::WritesTracks(A::Ended, changed, whilePaused, afterEnd) ==
+                                  (changed || afterEnd == H::Hold),
+                              "[wtl-writes-ended]");
+            }
+        }
+    }
 }

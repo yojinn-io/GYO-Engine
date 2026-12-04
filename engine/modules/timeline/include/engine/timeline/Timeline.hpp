@@ -67,27 +67,25 @@ struct CurveKeys final {
 using CurveValues = std::variant<CurveKeys<float>, CurveKeys<Math::Vec3>, CurveKeys<Math::Quaternion>,
                                  CurveKeys<Color>, CurveKeys<bool>, CurveKeys<std::string>>;
 
+namespace Detail {
 // The ValueType of CurveValues's alternative at index (the one place the
 // order is turned into a value).
 [[nodiscard]] constexpr ValueType ValueTypeAt(const std::size_t index) noexcept {
     return static_cast<ValueType>(index + 1);
 }
 
-[[nodiscard]] constexpr ValueType ValueTypeOf(const CurveValues& curve) noexcept { return ValueTypeAt(curve.index()); }
-
-namespace Detail {
-// Where CurveKeys<T> is among CurveValues's alternatives, and how many times.
+// Where T is among a variant's alternatives, and how many times.
 template <class T, class Variant>
 struct AlternativeOf;
 template <class T, class... Alternatives>
 struct AlternativeOf<T, std::variant<Alternatives...>> {
     static constexpr bool kSame[] = {std::is_same_v<T, Alternatives>...};
-    static constexpr std::size_t count = [] {
+    static constexpr std::size_t kCount = [] {
         std::size_t n = 0;
         for (const bool same : kSame) n += same ? 1U : 0U;
         return n;
     }();
-    static constexpr std::size_t index = [] {
+    static constexpr std::size_t kIndex = [] {
         for (std::size_t i = 0; i < sizeof...(Alternatives); ++i) {
             if (kSame[i]) return i;
         }
@@ -96,13 +94,21 @@ struct AlternativeOf<T, std::variant<Alternatives...>> {
 };
 } // namespace Detail
 
-// A curve's value type: one whose CurveKeys is an alternative of CurveValues.
+[[nodiscard]] constexpr ValueType ValueTypeOf(const CurveValues& curve) noexcept {
+    return Detail::ValueTypeAt(curve.index());
+}
+
+// The keys of a curve of one value type: an alternative of CurveValues.
+template <class Body>
+concept CurveBody = Detail::AlternativeOf<Body, CurveValues>::kCount == 1;
+
+// A curve's value type: one whose CurveKeys is a CurveBody.
 template <class T>
-concept CurveValue = Detail::AlternativeOf<CurveKeys<T>, CurveValues>::count == 1;
+concept CurveValue = CurveBody<CurveKeys<T>>;
 
 // The ValueType of a curve value type, from its place in CurveValues.
 template <CurveValue T>
-inline constexpr ValueType kValueTypeFor = ValueTypeAt(Detail::AlternativeOf<CurveKeys<T>, CurveValues>::index);
+inline constexpr ValueType kValueTypeFor = Detail::ValueTypeAt(Detail::AlternativeOf<CurveKeys<T>, CurveValues>::kIndex);
 
 static_assert(kValueTypeFor<float> == ValueType::Float && kValueTypeFor<Math::Vec3> == ValueType::Vec3 &&
               kValueTypeFor<Math::Quaternion> == ValueType::Quat && kValueTypeFor<Color> == ValueType::Color &&
@@ -122,7 +128,6 @@ struct Segment final {
     // What the kind that reads the segment makes of it (timeline_model: the
     // model node followed); the core never reads it, as Marker::payload.
     std::string payload;
-    friend bool operator==(const Segment&, const Segment&) = default;
 };
 
 using Segments = std::vector<Segment>;
@@ -141,7 +146,6 @@ struct Marker final {
     std::string payload;
     // Reported by Skip too when Skip passes it.
     bool onSkip = false;
-    friend bool operator==(const Marker&, const Marker&) = default;
 };
 
 struct TimelineData final {

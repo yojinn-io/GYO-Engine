@@ -96,19 +96,22 @@ void UpdateSegments(const Kernel::EntityId id, const Timeline::Timeline& timelin
     });
 }
 
-// The curves no kind's System can write, from the timeline's data: an unknown
-// kind or a value type the kind does not take. (A missing binding and what
-// the bound entity lacks are found by the Systems that write, WriteTracks.)
-void CheckCurves(const Timeline::Timeline& timeline, const TimelineKinds& kinds, TimelineStatus& status) {
+// The tracks of a registered kind that its System cannot write, from the
+// timeline's data: a curve of an unknown kind, or a body that is not a curve
+// of the kind's value type. (A missing binding and what the bound entity
+// lacks are found by the Systems that write, WriteTracks.)
+void CheckTracks(const Timeline::Timeline& timeline, const TimelineKinds& kinds, std::vector<TimelineIssue>& issues) {
     const auto& tracks = timeline.Data().tracks;
     for (std::size_t i = 0; i < tracks.size(); ++i) {
         const auto* curve = std::get_if<Timeline::CurveValues>(&tracks[i].body);
-        if (curve == nullptr) continue;
         const Timeline::ValueType* type = kinds.Find(tracks[i].kind);
         if (type == nullptr) {
-            status.issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::UnknownKind});
-        } else if (*type != Timeline::ValueTypeOf(*curve)) {
-            status.issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::WrongType});
+            // Segments have no registered kind: whoever plays them reads TimelineSegment.
+            if (curve != nullptr) {
+                issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::UnknownKind});
+            }
+        } else if (curve == nullptr || *type != Timeline::ValueTypeOf(*curve)) {
+            issues.push_back(TimelineIssue{static_cast<std::uint32_t>(i), TimelineIssueCode::WrongType});
         }
     }
 }
@@ -164,10 +167,6 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
         TimelinePlayer player = playerMut.Read();
         TimelineStatus status = statusMut.Read();
         TimelineStatus::Memory& memory = status.memory;
-        // Everything is written since the playhead stopped: last frame wrote, the playhead stopped there (finished,
-        // paused, its clock paused or at speed 0), and no issue came.
-        if (status.writing && memory.stopped && status.issues.empty()) memory.settled = true;
-        status.issues.clear();
         const Timeline::Timeline* timeline = TimelineOf(player, *assets);
         std::uint64_t revision = 0;
         if (const auto* handle = std::get_if<Asset::Handle<Timeline::Timeline>>(&player.timeline)) {
@@ -176,7 +175,7 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
         // What makes the segments start over this frame, by priority: another timeline or another value of it (a
         // reload), a jump, a loop's turn. Every segment playing leaves once, with that cause.
         std::optional<TimelineSegmentCause> restart;
-        if (player.timeline != memory.seen || revision != memory.seenRevision || (timeline != nullptr) != status.ready) {
+        if (player.timeline != memory.seen || revision != memory.seenRevision || (timeline != nullptr) != status.Ready()) {
             memory.seen = player.timeline;
             memory.seenRevision = revision;
             if (timeline != nullptr) {
@@ -186,7 +185,8 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
             }
             restart = TimelineSegmentCause::Replace;
         }
-        status.ready = timeline != nullptr;
+        bool running = false;
+        // The playhead got somewhere this frame: by time, by a jump, or onto another timeline.
         bool moved = restart.has_value();
         if (timeline != nullptr) {
             crossed.resize(timeline->Data().markers.size());
@@ -208,28 +208,25 @@ SystemResult AdvanceTimelines(Kernel::Query<Kernel::Write<TimelinePlayer>, Kerne
 
             if (restart) LeaveAll(id, status, *restart, out);
             // Running: the clock and the playhead go, at a speed that moves it.
-            const bool running = clockRunning && !player.playhead.paused && player.playhead.speed != 0.0F;
+            running = clockRunning && !player.playhead.paused && player.playhead.speed != 0.0F;
             const TimelineSegmentCause leave = running ? TimelineSegmentCause::Time : TimelineSegmentCause::Run;
             const TimelineSegmentCause enter =
                 restart ? *restart : (memory.ran ? TimelineSegmentCause::Time : TimelineSegmentCause::Run);
             UpdateSegments(id, *timeline, player.playhead.time, running, leave, enter, status, out);
             moved = restart.has_value() || player.playhead.time != before;
             memory.lastTime = player.playhead.time;
-            memory.ran = running;
-            memory.stopped = !running || player.playhead.finished;
-            CheckCurves(*timeline, *kinds, status);
-        } else {
-            if (restart) LeaveAll(id, status, *restart, out);
-            memory.stopped = false;
+        } else if (restart) {
+            LeaveAll(id, status, *restart, out);
         }
-        // What to write: moved, held, or not everything written since it stopped (bindings changed: again).
-        if (moved || rebound.Contains(id)) memory.settled = false;
-        const bool holds = !moved && status.ready &&
-                           (player.playhead.finished ? player.afterEnd : player.whilePaused) == TimelineHolding::Hold;
-        status.writing = status.ready && (moved || holds || !memory.settled);
-        if (player.playhead != playerMut.Read().playhead || player.jump != playerMut.Read().jump) {
-            playerMut.Get() = std::move(player);
-        }
+        memory.ran = running;
+        status.activity = ActivityOf(timeline != nullptr, running, player.playhead.finished);
+        status.writing =
+            WritesTracks(status.activity, moved || rebound.Contains(id), player.whilePaused, player.afterEnd);
+        // The issues are those of the last frame the tracks were written: started over when they are written
+        // again (the Systems that write add theirs), none without a timeline.
+        if (status.writing || timeline == nullptr) status.issues.clear();
+        if (status.writing) CheckTracks(*timeline, *kinds, status.issues);
+        if (player != playerMut.Read()) playerMut.Get() = std::move(player);
         if (status != statusMut.Read()) statusMut.Get() = std::move(status);
     });
     return {};

@@ -32,14 +32,55 @@ using TimelineRef =
 // game is paused) or real time (it does not).
 enum class TimelineClock : std::uint8_t { Active = 1, Real = 2 };
 
-// Whether a player keeps writing what its tracks drive while it does not
-// move. Hold: every frame, so nothing else can change those values (Bevy
-// keeps applying a paused or finished animation until it is stopped,
-// bevy_animation lib.rs:1235-1290, :580-582, :888-891). Release: once
-// everything is written it writes nothing, and the entities are the author's
-// (Godot stops processing on pause and at the end, animation_player.cpp:651-653,
-// :363-364, :835).
+// What a player does with what its tracks drive while its playhead does not
+// play. Hold: it writes every frame, so nothing else can change those values
+// (Bevy applies an animation every frame while it is among the active ones,
+// paused and finished included, until stop() removes it: bevy_animation
+// lib.rs:1096-1120, :1262-1297, :888-891; Unity's DirectorWrapMode.Hold).
+// Release: it writes on the frame the playhead arrives and nothing after; the
+// values are the author's, and what was not there on that frame is not tried
+// again (Godot stops processing a player on pause and at the end,
+// animation_player.cpp:651-653, :363-364, :306-310; Unity's
+// DirectorWrapMode.None).
 enum class TimelineHolding : std::uint8_t { Hold = 1, Release = 2 };
+
+// What a player's playhead is doing.
+enum class TimelineActivity : std::uint8_t {
+    // No timeline (none given, or its asset is not loaded): the playhead does
+    // not move and no track is written.
+    Idle = 1,
+    // It runs: its clock goes, it is not paused, its speed is not 0, and it
+    // has not finished.
+    Playing = 2,
+    // It does not run and has not finished: its pause, its clock's, or speed 0.
+    Paused = 3,
+    // It has finished: at the end it moves toward, or skipped.
+    Ended = 4,
+};
+
+// running: the clock goes, the playhead is not paused and its speed is not 0.
+[[nodiscard]] constexpr TimelineActivity ActivityOf(const bool hasTimeline, const bool running,
+                                                    const bool finished) noexcept {
+    if (!hasTimeline) return TimelineActivity::Idle;
+    if (finished) return TimelineActivity::Ended;
+    return running ? TimelineActivity::Playing : TimelineActivity::Paused;
+}
+
+// Whether a player's tracks are written this frame (TimelineStatus::writing).
+// Playing: every frame. Paused and Ended: every frame when the player holds
+// (whilePaused, afterEnd); when it releases, only on a frame something changed
+// (the playhead got there, by time or by a jump; the timeline was replaced;
+// TimelineBindings changed).
+[[nodiscard]] constexpr bool WritesTracks(const TimelineActivity activity, const bool changed,
+                                          const TimelineHolding whilePaused, const TimelineHolding afterEnd) noexcept {
+    switch (activity) {
+    case TimelineActivity::Idle: return false;
+    case TimelineActivity::Playing: return true;
+    case TimelineActivity::Paused: return changed || whilePaused == TimelineHolding::Hold;
+    case TimelineActivity::Ended: return changed || afterEnd == TimelineHolding::Hold;
+    }
+    return false;
+}
 
 // One timeline played on one entity (Bevy's AnimationPlayer). The author sets
 // the timeline, the playhead's speed and pause, and asks for seeks and skips;
@@ -50,11 +91,11 @@ struct TimelinePlayer final {
     TimelineRef timeline;
     Timeline::Playhead playhead;
     TimelineClock clock = TimelineClock::Active;
-    // While paused (the playhead's pause, or its clock's): by default the
-    // timeline keeps the entities, since a pause is expected to resume.
+    // While TimelineActivity::Paused: by default the timeline keeps what it
+    // drives, since a pause is expected to resume.
     TimelineHolding whilePaused = TimelineHolding::Hold;
-    // After the end (finished, a skip included): by default it lets them go,
-    // so the game takes them back when a cutscene ends.
+    // While TimelineActivity::Ended: by default it lets go, so the game takes
+    // the entities back when a cutscene ends.
     TimelineHolding afterEnd = TimelineHolding::Release;
 
     // A jump the advance System makes on its next run, before it advances,
@@ -73,6 +114,8 @@ struct TimelinePlayer final {
 
     void Seek(const float time, const Timeline::Crossing crossing) { jump = Jump{SeekTo{time, crossing}}; }
     void Skip() { jump = Jump{SkipToEnd{}}; }
+
+    friend bool operator==(const TimelinePlayer&, const TimelinePlayer&) = default;
 };
 
 // Whom a timeline's bindings name (Unity's SetGenericBinding, Unreal's
@@ -99,12 +142,13 @@ struct TimelineBindings final {
     }
 };
 
-// Why one track wrote nothing this frame. The other tracks are written as
-// usual; nothing stops (the error informs, the author decides: AGENTS §1-9).
+// Why one track was not written. The other tracks are written as usual;
+// nothing stops (the error informs, the author decides: AGENTS §1-9).
 enum class TimelineIssueCode : std::uint8_t {
     // No registered kind has the curve's kind name.
     UnknownKind = 1,
-    // The kind's value type is not the curve's.
+    // The kind's value type is not the track's: a curve of another value
+    // type, or segments.
     WrongType = 2,
     // TimelineBindings has no entity for the binding name.
     NoBinding = 3,
@@ -114,7 +158,8 @@ enum class TimelineIssueCode : std::uint8_t {
     // What a segment reads is not there: its asset failed to load, or has no
     // clip or part of the segment's names (a System that samples segments).
     NoSource = 5,
-    // What a track reads is still loading.
+    // What a track reads was still loading. A player that holds or plays
+    // writes the track once it is there; one that had let go does not.
     Waiting = 6,
 };
 
@@ -136,30 +181,25 @@ struct TimelineIssue final {
     friend bool operator==(const TimelineIssue&, const TimelineIssue&) = default;
 };
 
-// What the Systems found this frame, and what the advance System keeps
-// between frames. Comes with TimelinePlayer (its initial value). The advance
-// System writes it, and the player, only when a value changes.
+// What the Systems found, and what the advance System keeps between frames.
+// Comes with TimelinePlayer (its initial value). The advance System writes it,
+// and the player, only when a value changes.
 struct TimelineStatus final {
-    // The timeline is there (loaded, or the author's); no track is written
-    // while it is not.
-    bool ready = false;
-    // The tracks are written this frame: the playhead moved (its time, a
-    // jump, another timeline); or it is still and holds its entities
-    // (TimelinePlayer::afterEnd once finished, whilePaused otherwise: paused,
-    // its clock paused, or at speed 0); or it is still and not everything has
-    // been written since it stopped. A releasing player writes every track
-    // until a frame in which it is stopped passes with no issue (a model
-    // loading, a binding missing, a component missing are issues), then
-    // nothing until it moves or its bindings change (as Godot stops processing a player that stopped,
-    // animation_player.cpp:306-310; Bevy writes every frame while an animation
-    // is there, bevy_animation lib.rs:1262-1297). A System that writes tracks
-    // writes only when this is set.
+    // What the playhead is doing, as of the advance System's last run (which
+    // reads its own last answer to tell a timeline that came or went).
+    TimelineActivity activity = TimelineActivity::Idle;
+    // The tracks are written this frame (WritesTracks). A System that writes
+    // tracks writes only when this is set.
     bool writing = false;
-    // This frame's issues: the advance System's (the timeline's data), then
-    // those of the Systems that write tracks (only on frames they write; an
-    // issue keeps a releasing player writing, so it is there every frame
-    // until it is solved).
+    // What kept tracks from being written on the last frame the tracks were
+    // written: the advance System's (the timeline's data: UnknownKind,
+    // WrongType), then those of the Systems that write tracks. Kept while
+    // nothing is written, so a player that let go still shows what was not
+    // there when it did; none while there is no timeline.
     std::vector<TimelineIssue> issues;
+
+    // The timeline is there (loaded, or the author's).
+    [[nodiscard]] bool Ready() const noexcept { return activity != TimelineActivity::Idle; }
 
     // A segment playing, by (track, segment), so leaving it needs no timeline.
     struct Playing final {
@@ -169,17 +209,13 @@ struct TimelineStatus final {
     };
     // The advance System's memory, not the author's to write: the timeline it
     // last saw (the reference itself) and for an asset AssetView::Revision;
-    // the time it left the playhead at; whether the playhead ran last frame and
-    // whether it was stopped after it (finished, paused, its clock paused, at
-    // speed 0); whether everything was written since it stopped; the segments
-    // playing.
+    // the time it left the playhead at; whether the playhead ran last frame;
+    // the segments playing.
     struct Memory final {
         TimelineRef seen;
         std::uint64_t seenRevision = 0;
         float lastTime = 0.0F;
         bool ran = false;
-        bool stopped = false;
-        bool settled = false;
         std::vector<Playing> playing;
         friend bool operator==(const Memory&, const Memory&) = default;
     };
