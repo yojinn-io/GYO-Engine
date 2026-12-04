@@ -6,22 +6,26 @@
 add_executable(gyo_net_tests TestMain.cpp HeaderTests.cpp ConnectionTests.cpp TransportTests.cpp LinkTests.cpp
     SessionTests.cpp ModuleTests.cpp ReplicationTests.cpp ScenarioTests.cpp InputTests.cpp ReconnectTests.cpp ConnectTargetTests.cpp ClockTests.cpp
     ResourceTests.cpp RollbackClientTests.cpp VisibilityTests.cpp PlacedTests.cpp
-    BandwidthTests.cpp RelationshipReplicationTests.cpp)
+    BandwidthTests.cpp RelationshipReplicationTests.cpp ClientMessageTests.cpp)
 # GYO::StateMachine: the "statesync:" cases join the state machine and the net Module as a product does (neither
 # Module depends on the other).
 target_link_libraries(gyo_net_tests PRIVATE GYO::Net GYO::StateMachine doctest::doctest)
 if(MSVC)
-    target_compile_options(gyo_net_tests PRIVATE /W4 /permissive-)
+    # /bigobj: RelationshipReplicationTests.cpp exceeds MSVC's default section limit (C1128).
+    target_compile_options(gyo_net_tests PRIVATE /W4 /permissive- /bigobj)
     target_compile_definitions(gyo_net_tests PRIVATE NOMINMAX)
 else()
     target_compile_options(gyo_net_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 foreach(group IN ITEMS header connection transport link handshake liveness module replication scenario input reconnect connect-target clock
-    resource statesync k3 visibility placed bandwidth relationship)
+    resource statesync k3 visibility placed bandwidth relationship spawn_budget)
     add_test(NAME net.${group} COMMAND gyo_net_tests "--test-case=${group}:*")
     set_tests_properties(net.${group} PROPERTIES LABELS "cpu" TIMEOUT 120
         FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 endforeach()
+# The client's messages (save-loadout declaration 5.2): their case names have a space ("client message: ...").
+add_test(NAME net.client-message COMMAND gyo_net_tests "--test-case=client message:*")
+set_tests_properties(net.client-message PROPERTIES LABELS "cpu" TIMEOUT 120 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 # Gate 2's bandwidth judgement counts bytes (not time) over 3 x 2 000 ticks of 9 Products: a longer timeout.
 set_tests_properties(net.bandwidth PROPERTIES TIMEOUT 600)
 

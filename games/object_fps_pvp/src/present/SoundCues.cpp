@@ -1,9 +1,11 @@
 #include "object_fps_pvp/present/SoundCues.hpp"
 
 #include "data/JsonFields.hpp"
+#include "engine/base/Assert.hpp"
 #include "engine/math/scalar/Angle.hpp"
 #include "engine/math/scalar/Scalar.hpp"
 
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -15,13 +17,25 @@ namespace Math = GYO::Engine::Math;
 
 namespace {
 
-constexpr const char* CueNames[SoundCueCount] = {"local_shot", "remote_shot", "hit_taken", "hit_confirmed",
-                                                 "footstep", "landing", "door_open", "door_close"};
+constexpr auto CueNames = std::to_array<const char*>({"local_shot", "remote_shot", "hit_taken", "hit_confirmed", "footstep",
+                                                       "landing", "door_open", "door_close", "weapon_holster", "weapon_draw",
+                                                       "dry_fire", "player_death", "item_pickup"});
+static_assert(CueNames.size() == SoundCueCount, "a name for every cue");
+
+constexpr std::int64_t kSettingsVersion = 6;
+constexpr std::int64_t kEventSoundsVersion = 2;
 
 float Bounded(const Json::Value& value, const float low, const float high, const char* what) {
     const auto number = static_cast<float>(data::Number(value, what));
     if (!std::isfinite(number) || number < low || number > high) throw std::runtime_error(what);
     return number;
+}
+
+// The index of a group named in the content; refused when the settings have none of that name.
+std::size_t GroupNamed(const Json::ObjectView& entry, const SoundSettings& settings) {
+    const auto group = FindGroup(settings, data::String(data::Member(entry, "group"), "group"));
+    if (!group) throw std::runtime_error("a group is one of the sound settings' groups");
+    return *group;
 }
 
 float PlanarDistance(const Math::Vec3 a, const Math::Vec3 b) noexcept {
@@ -41,8 +55,12 @@ std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::st
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the settings");
-        if (data::Integer(data::Member(json, "version"), "version") != 5) throw std::runtime_error("unsupported version");
+        if (data::Integer(data::Member(json, "version"), "version") != kSettingsVersion) throw std::runtime_error("unsupported version");
         SoundSettings settings;
+        for (const auto group : data::AsObject(data::Member(json, "groups"), "groups")) {
+            if (group.key.empty()) throw std::runtime_error("a group has a name");
+            settings.groups.push_back({std::string(group.key), Bounded(group.value, 0, 1, "group coefficients are in [0, 1]")});
+        }
         const auto cues = data::AsObject(data::Member(json, "cues"), "cues");
         for (std::size_t i = 0; i < SoundCueCount; ++i) {
             const auto cue = data::AsObject(data::Member(cues, CueNames[i]), CueNames[i]);
@@ -53,6 +71,7 @@ std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::st
                 settings.cues[i].maximumDistance =
                     Bounded(data::Member(cue, "maximum_distance"), 0.01F, 100000, "the maximum distance is positive");
             }
+            settings.cues[i].group = GroupNamed(cue, settings);
         }
         const auto spatial = data::AsObject(data::Member(json, "spatial"), "spatial");
         settings.referenceDistance =
@@ -74,7 +93,41 @@ std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::st
     }
 }
 
+std::optional<EventSound> ParseEventSound(const std::string& text, const std::string_view event, const SoundSettings& settings,
+                                         std::string& error) {
+    error.clear();
+    try {
+        const auto document = data::ParseDocument(text);
+        const auto json = data::AsObject(document.Root(), "the event sounds");
+        if (data::Integer(data::Member(json, "version"), "version") != kEventSoundsVersion) throw std::runtime_error("unsupported version");
+        const auto entry = data::AsObject(data::Member(data::AsObject(data::Member(json, "events"), "events"), event), event);
+        EventSound sound;
+        sound.clip = data::String(data::Member(entry, "sound_asset_id"), "sound_asset_id");
+        if (sound.clip.empty()) throw std::runtime_error("an event names its clip");
+        sound.syncSeconds = Bounded(data::Member(entry, "sync_seconds"), 0, std::numeric_limits<float>::max(), "the sync is not negative");
+        sound.gain = Bounded(data::Member(entry, "gain"), 0, 4, "gains are in [0, 4]");
+        sound.group = GroupNamed(entry, settings);
+        return sound;
+    } catch (const std::exception& failure) {
+        error = std::string("event sounds: ") + failure.what();
+        return std::nullopt;
+    }
+}
+
 StereoGains CentredGains(const float volume) noexcept { return {volume, volume}; }
+
+std::optional<std::size_t> FindGroup(const SoundSettings& settings, const std::string_view name) noexcept {
+    for (std::size_t i = 0; i < settings.groups.size(); ++i) {
+        if (settings.groups[i].name == name) return i;
+    }
+    return std::nullopt;
+}
+
+StereoGains Grouped(const StereoGains gains, const std::size_t group, const SoundSettings& settings) noexcept {
+    GYO_ASSERT(group < settings.groups.size() && "the group's index FindGroup gave");
+    const float coefficient = settings.groups[group].coefficient;
+    return {gains.left * coefficient, gains.right * coefficient};
+}
 
 StereoGains SpatialGains(const Math::Vec3 listener, const float listenerYaw, const Math::Vec3 source,
                          const float volume, const SoundSettings& settings) noexcept {
@@ -131,6 +184,29 @@ FootstepTracker::Step FootstepTracker::Observe(const Math::Vec3 position, const 
     if (travelled_ < settings.strideDistance) return Step::None;
     travelled_ = std::fmod(travelled_, settings.strideDistance);
     return Step::Footstep;
+}
+
+bool RecordWatch::Observe(const std::uint64_t tick) noexcept {
+    if (!last_) {
+        last_ = tick;
+        return false;
+    }
+    if (tick <= *last_) return false;
+    last_ = tick;
+    return true;
+}
+
+PlayerSoundWatch::Cues PlayerSoundWatch::Observe(const PlayerSoundState& state) noexcept {
+    const auto at = [](const SoundCue cue) { return static_cast<std::size_t>(cue); };
+    Cues cues;
+    if (state.held) {
+        cues[at(SoundCue::WeaponHolster)] = holster_.Observe(state.held->changing ? state.held->since : 0);
+        cues[at(SoundCue::WeaponDraw)] = draw_.Observe(state.held->readyTick);
+    }
+    cues[at(SoundCue::DryFire)] = dry_.Observe(state.dryTick);
+    cues[at(SoundCue::PlayerDeath)] = death_.Observe(state.dead ? state.lifeTick : 0);
+    if (state.pickupTick) cues[at(SoundCue::ItemPickup)] = pickup_.Observe(*state.pickupTick);
+    return cues;
 }
 
 } // namespace object_fps_pvp::present

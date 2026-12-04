@@ -47,6 +47,7 @@ struct ItemMatch {
         World().Insert(id, combat);
         World().Insert(id, PW::ShotRecord{});
         World().Insert(id, PW::HitRecord{});
+        World().Insert(id, PW::PickupRecord{});
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
@@ -391,7 +392,7 @@ TEST_CASE("world: the entry's plan refuses each bad entry with its reason and ma
         CAPTURE(reason);
         const PW::CarriedPlan plan = PW::PlanCarried(rules, 7, List{good, entry, {"nailer_v2", "primary", 12, 0}});
         REQUIRE_MESSAGE(plan.refused.size() == 1, "[pvp-entry-refused] one entry refused");
-        CHECK_MESSAGE(plan.refused.front() == (PW::CarriedRefusal{7, entry.item, entry.slot, reason}), "[pvp-entry-refused] " << plan.refused.front().reason);
+        CHECK_MESSAGE(plan.refused.front() == (PW::CarriedRefusal{7, entry.item, entry.slot, reason, 1}), "[pvp-entry-refused] " << plan.refused.front().reason);
         // The others are made: the good stack and the Nailer after the bad entry.
         CHECK_MESSAGE(plan.items.size() == 2U, "[pvp-entry-others-made]");
         CHECK_MESSAGE(plan.items.front().stack == std::optional<PW::Stack>{PW::Stack{60}}, "[pvp-entry-others-made]");
@@ -462,9 +463,9 @@ TEST_CASE("world: a seated player's bad entries are told in CarriedAtEntry and t
     K::World& match = session.Match();
     const PW::CarriedAtEntry& entry = *match.Resource<PW::CarriedAtEntry>();
     REQUIRE_MESSAGE(entry.refused.size() == 2, "[pvp-seat-refused]");
-    CHECK_MESSAGE(entry.refused[0] == (PW::CarriedRefusal{1, "nailer_v2", "secondary", "the item does not go in a slot of kind 'secondary'"}),
+    CHECK_MESSAGE(entry.refused[0] == (PW::CarriedRefusal{1, "nailer_v2", "secondary", "the item does not go in a slot of kind 'secondary'", 5}),
                   "[pvp-seat-refused] " << entry.refused[0].reason);
-    CHECK_MESSAGE(entry.refused[1] == (PW::CarriedRefusal{1, "ghost", "secondary", "no item has this id"}), "[pvp-seat-refused] " << entry.refused[1].reason);
+    CHECK_MESSAGE(entry.refused[1] == (PW::CarriedRefusal{1, "ghost", "secondary", "no item has this id", 6}), "[pvp-seat-refused] " << entry.refused[1].reason);
     const K::EntityId one = PlayerOf(match, 1);
     REQUIRE(one != 0);
     CHECK_MESSAGE(HeldSet(match, one).size() == 5, "[pvp-seat-others-made]");
