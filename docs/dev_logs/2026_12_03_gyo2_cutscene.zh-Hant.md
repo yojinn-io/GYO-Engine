@@ -123,6 +123,19 @@ Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene
 - **突變**：改 find／replace 6 條（`wtl-unknown-kind-silent`、`wtl-wrong-type-written`、`wtl-segments-under-curve-kind-silent`、`wtl-issues-cleared-when-released`、`wtl-rebind-not-seen`、`wtl-reload-resets-time`，都是所在的程式搬了位置，守的性質不變）；新加 2 條（`wtl-unknown-segment-kind-silent`〔S1〕、`wtl-issues-restarted-every-write`〔S2〕）；`tm-reader-not-registered` 加了又退（見上）。`Memory::hadTimeline` 沒有突變：測試裡沒有 life 結束的 asset，寫在目錄的說明裡。
 - **規則對照**：S1（登記只管一半的名字空間）該被「機制要對稱」的設計審查抓到，重建時我只把片段種類的檢查寫成註解「片段沒有登記的種類」就放過了，是純淨審查抓到的。S2 是重建時「issues 改成留著」之後，我沒有回頭對照「值變了才寫回」這條既有的性質。
 
+## 素材晚到：使用者的決定與提案（2026-12-04）
+
+- **使用者的決定**（side chat 轉主會話轉本卡）：「用Cod的解法，動畫是等加載完成之後才能跳過。」先前提的 (1) 產品等載完才播、(2) loader 宣告引用、(3) `afterEnd` 預設改 `Hold` 都沒採。這不是合併核准。
+- **這一輪只改文件**：合併核准頁第 7 節第 7 件改寫成提案，宣告加修訂 3（記下決定，改第 6.2、6.9 節各一句）。程式沒動，head 的程式仍是 `dd457a879` 的內容。
+- **讀程式時發現的一點**：只擋 Skip 不夠。`timeline_model` 是播到片段才第一次要求 model（`TimelineModelModule.cpp:35-41`、`:89`），還沒播到的片段（含決定終點姿勢的最後一個）在 Skip 之前沒有人要求載入；要有人先把整份 timeline 指的 asset 要求一遍。
+- **提案的三點**（待使用者定，推薦都標在核准頁）：
+  - 7a 層次：Engine 只回答「到齊了沒」、產品決定顯不顯示與接不接受（推薦）；不由播放器拒絕。三家的跳轉都沒有條件，「到齊」都是載入層的查詢（Bevy `bevy_asset/src/server/mod.rs:1163`、Godot `core/io/resource_loader.cpp:887`；Unity 本機無源碼，公開鏡像 `PlayableDirector.bindings.cs:131`）。
+  - 7b 誰回答：另開一批讓 `TimelineLoader` 宣告片段的引用（第 5 件 S2＝A），之後 `AssetView::Ready({timeline}).complete` 就是答案；那一批合併之前產品自己列。
+  - 7c 自然播完時素材還沒到：寫入端不處理，產品用同一個查詢決定等或補。這個情況新解不蓋，核准頁照實列出。
+- **更正自己先前寫的**：先前 (2) 那一列寫「timeline 的 asset 要等依賴都載完才算好」不準確。`AssetView::Get` 只看 asset 自己是不是 `Loaded`（`AssetView.cpp:61-67`），宣告引用不會讓播放器等。已在核准頁標出。
+- **沒驗的**：「Skip 的那一幀 `timeline_model` 第一次要求 model，因為依賴握住同一個 life、當幀讀得到」是照 `AssetView.cpp:38-45` 與 `AssetStore.cpp:1022-1056` 讀的，沒有跑過；列在那一批的測試裡。
+- **規則對照**：該抓到的規則＝AGENTS §1-1（機制與可換的規則分開）、§2-3（講現況先看程式）。實際由誰抓到＝「Skip 要等素材」是使用者定的；「還沒播到的片段沒有人要求載入」與 (2) 那一列的不準確，是這一輪重讀 asset 與 `timeline_model` 的程式時卡片自己抓到的。
+
 ## 驗證
 
 - **本機**（macOS 26.7.1，x86_64，`test` preset）：
