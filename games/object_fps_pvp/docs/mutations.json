@@ -2551,13 +2551,14 @@
    "id": "pvp-landing-unhurt",
    "what": "a landing never hurts",
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(rules->tables.movement.gravity, rules->tables.damage, *stepped);",
+   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
    "replace": "        const std::uint32_t damage = 0;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a landing from above*",
    "expect": "pvp-fall-damage",
    "guards": [
-    "v8-product-pvp-playtest-fixes"
+    "v8-product-pvp-playtest-fixes",
+    "movement-split-declaration 6.4"
    ]
   },
   {
@@ -3083,17 +3084,18 @@
    "expect": "refused: no layer names interaction rules"
   },
   {
-   "id": "pvp-rules-digest-no-stance",
-   "what": "the rules digest leaves the movement rules out",
+   "id": "pvp-character-digest-no-crouch",
+   "what": "the character digest leaves the crouch speed scale out",
    "guards": [
-    "mode-config-declaration 3.3"
+    "mode-config-declaration 3.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
    "find": "    HashValue(h, v.crouchSpeedScale);",
    "replace": "    (void)v.crouchSpeedScale;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the rules digest follows*",
-   "expect": "the movement rules"
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp-character-digest-movement\\] the crouch speed scale"
   },
   {
    "id": "pvp-team-rules-not-followed",
@@ -4274,29 +4276,31 @@
   },
   {
    "id": "pvp-movement-speed-unread",
-   "what": "the movement rules' speed is not read (always the default)",
+   "what": "the character's movement speed is not read (always the default)",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
-   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
-   "find": "        rules.movementSpeed = data::PositiveOr(json, \"movement_speed\", rules.movementSpeed);",
-   "replace": "        (void)data::PositiveOr(json, \"movement_speed\", rules.movementSpeed);",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        ability.movementSpeed = data::PositiveOr(json, \"movement_speed\", ability.movementSpeed);",
+   "replace": "        (void)data::PositiveOr(json, \"movement_speed\", ability.movementSpeed);",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement rules: what a movement rules file says*",
-   "expect": "pvp-movement-speed-read"
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-read\\] movement_speed"
   },
   {
    "id": "pvp-movement-jump-unread",
-   "what": "the movement rules' jump height is not read (always the default)",
+   "what": "the character's jump speed is not read (always the default)",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
-   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
-   "find": "        rules.jumpHeight = data::PositiveOr(json, \"jump_height\", rules.jumpHeight);",
-   "replace": "        (void)data::PositiveOr(json, \"jump_height\", rules.jumpHeight);",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        ability.jumpSpeed = data::PositiveOr(json, \"jump_speed\", ability.jumpSpeed);",
+   "replace": "        (void)data::PositiveOr(json, \"jump_speed\", ability.jumpSpeed);",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement rules: what a movement rules file says*",
-   "expect": "pvp-movement-jump-read"
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-read\\] jump_speed"
   },
   {
    "id": "pvp-movement-gravity-unread",
@@ -4315,50 +4319,54 @@
    "id": "pvp-movement-scale-unbounded",
    "what": "a crouch speed scale above 1 is read",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
-   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
-   "find": "        if (rules.crouchSpeedScale > 1) throw",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        if (ability.crouchSpeedScale > 1) throw",
    "replace": "        if (false) throw",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP movement rules: what a movement rules file says*",
-   "expect": "1\\.5"
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "crouch_speed_scale is above 1"
   },
   {
    "id": "pvp-world-speed-default",
-   "what": "a World moves at the default speed, not its rules'",
+   "what": "a World moves at the default speed, not its character's",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    const float speed = sim::MoveSpeed(rules.tables.movement, crouched);",
-   "replace": "    const float speed = sim::MoveSpeed(sim::MovementRules{}, crouched);",
+   "find": "    const float speed = sim::MoveSpeed(movement, crouched);",
+   "replace": "    const float speed = sim::MoveSpeed(sim::MovementOf(sim::MovementAbility{}, sim::MovementRules{}), crouched);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
-   "expect": "pvp-world-movement"
+   "expect": "pvp-final-movement"
   },
   {
    "id": "pvp-world-gravity-default",
    "what": "a World falls under the default gravity, not its rules'",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "sim::Fall(start.y, body.verticalVelocity, rules.tables.movement.gravity, seconds, arena.floor);",
+   "find": "sim::Fall(start.y, body.verticalVelocity, movement.gravity, seconds, arena.floor);",
    "replace": "sim::Fall(start.y, body.verticalVelocity, sim::MovementRules{}.gravity, seconds, arena.floor);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
-   "expect": "pvp-world-movement"
+   "expect": "pvp-final-movement"
   },
   {
    "id": "pvp-world-damage-ignored",
    "what": "a World's landings hurt by the shipped fall damage, not its rules'",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        const std::uint32_t damage = sim::LandingDamage(rules->tables.movement.gravity, rules->tables.damage, *stepped);",
-   "replace": "        const std::uint32_t damage = sim::LandingDamage(rules->tables.movement.gravity, sim::DamageRules{sim::FallDamage{4.0F, 15'000U}}, *stepped);",
+   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
+   "replace": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, sim::DamageRules{sim::FallDamage{4.0F, 15'000U}}, *stepped);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a World plays its team rule's*",
    "expect": "pvp-world-damage"
@@ -4443,17 +4451,18 @@
    "expect": "pvp-body-refused"
   },
   {
-   "id": "pvp-rules-digest-no-speed",
-   "what": "the rules digest leaves the movement speed out",
+   "id": "pvp-character-digest-no-speed",
+   "what": "the character digest leaves the movement speed out",
    "guards": [
-    "arena-rules-split-declaration 6.3"
+    "arena-rules-split-declaration 6.3",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
    "find": "    HashValue(h, v.movementSpeed);",
    "replace": "    (void)v.movementSpeed;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the rules digest follows*",
-   "expect": "pvp-rules-digest-speed"
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp-character-digest-movement\\] the movement speed"
   },
   {
    "id": "pvp-rules-digest-no-gravity",
@@ -4548,12 +4557,13 @@
   },
   {
    "id": "pvp-character-version-unchecked",
-   "what": "a character file of version 1 loads",
+   "what": "a character file of version 1 or 3 loads",
    "guards": [
-    "arena-rules-split-declaration 6.3 (design review S1)"
+    "arena-rules-split-declaration 6.3 (design review S1)",
+    "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "\"version\") != 3) throw std::runtime_error(\"character.json: unsupported version\");",
+   "find": "\"version\") != 4) throw std::runtime_error(\"character.json: unsupported version\");",
    "replace": "\"version\") < 1) throw std::runtime_error(\"character.json: unsupported version\");",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character's body is read*",
@@ -8955,6 +8965,227 @@
     "./services/matches/"
    ],
    "expect": "fake match: arguments"
+  },
+  {
+   "id": "pvp-final-movement-default-ability",
+   "what": "a player moves with the default ability, not its character's (FinalMovement leaves the character out)",
+   "file": "games/object_fps_pvp/src/world/FinalStats.cpp",
+   "find": "return sim::MovementOf(view.rules.movementAbility, view.rules.tables.movement);",
+   "replace": "return sim::MovementOf(sim::MovementAbility{}, view.rules.tables.movement);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement\\] one second",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-final-movement-default-gravity",
+   "what": "a player moves under the default gravity, not the world's (FinalMovement leaves the rules out)",
+   "file": "games/object_fps_pvp/src/world/FinalStats.cpp",
+   "find": "return sim::MovementOf(view.rules.movementAbility, view.rules.tables.movement);",
+   "replace": "return sim::MovementOf(view.rules.movementAbility, sim::MovementRules{});",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement\\] the jump height is the world's",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-of-default-jump",
+   "what": "the composed movement does not take the character's jump speed",
+   "file": "games/object_fps_pvp/src/sim/Movement.cpp",
+   "find": "                    .jumpSpeed = ability.jumpSpeed,",
+   "replace": "                    .jumpSpeed = MovementAbility{}.jumpSpeed,",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement rules: the stance heights*",
+   "expect": "pvp-final-movement\\] the jump is the character's",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-jump-from-fixed-height",
+   "what": "the jump speed is computed from a fixed height under the gravity (the height is then not the world's to decide)",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        body.verticalVelocity = movement.jumpSpeed;",
+   "replace": "        body.verticalVelocity = std::sqrt(2 * movement.gravity * 0.6F);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement\\] the jump height is the world's",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-world-landing-default-gravity",
+   "what": "a World reads a landing's height under the default gravity, not the one the body fell with",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);",
+   "replace": "        const std::uint32_t damage = sim::LandingDamage(18.0F, rules->tables.damage, *stepped);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a World plays its team rule's*",
+   "expect": "pvp-final-movement\\] the landing under the world's gravity",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-crouch-speed-unscaled",
+   "what": "a crouched body walks at the full speed",
+   "file": "games/object_fps_pvp/src/sim/Movement.cpp",
+   "find": "    return crouched ? movement.movementSpeed * movement.crouchSpeedScale : movement.movementSpeed;",
+   "replace": "    return movement.movementSpeed;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement rules: the stance heights*",
+   "expect": "MoveSpeed\\(movement, true\\)",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-character-digest-no-movement",
+   "what": "the character digest leaves the whole movement ability out",
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, character.movementAbility);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows the body*,world: the character's movement is read*",
+   "expect": "pvp-character-digest-movement",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-character-digest-no-jump",
+   "what": "the character digest leaves the jump speed out",
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.jumpSpeed);",
+   "replace": "    (void)v.jumpSpeed;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp-character-digest-movement\\] the jump speed",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-character-digest-no-sprint",
+   "what": "the character digest leaves the sprint speed scale out (it acts on nothing yet, but is compared)",
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, v.sprintSpeedScale);",
+   "replace": "    (void)v.sprintSpeedScale;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows the body*",
+   "expect": "pvp-character-digest-movement\\] the sprint speed scale",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-rules-take-anything",
+   "what": "the world's movement rules read a character's value (a speed or the jump) without a word",
+   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
+   "find": "        data::OnlyMembers(json, {\"version\", \"gravity\", \"hold_jump\"}, \"the movement rules\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement rules: what a movement rules file says*",
+   "expect": "pvp-movement-rules-v4",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-rules-version",
+   "what": "movement rules of version 3 (with the character's speeds and jump) are read",
+   "file": "games/object_fps_pvp/src/sim/MovementRules.cpp",
+   "find": "\"version\") != 4) throw std::runtime_error(\"unsupported version\");",
+   "replace": "\"version\") < 3) throw std::runtime_error(\"unsupported version\");",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement rules: what a movement rules file says*",
+   "expect": "pvp-movement-rules-v4",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-ability-take-anything",
+   "what": "a character's movement reads a member it does not know (the world's gravity, the old jump height)",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        data::OnlyMembers(json, {\"movement_speed\", \"crouch_speed_scale\", \"jump_speed\", \"sprint_speed_scale\"}, \"movement\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-only",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-crouch-unread",
+   "what": "the character's crouch speed scale is not read (always the default)",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        ability.crouchSpeedScale = data::PositiveOr(json, \"crouch_speed_scale\", ability.crouchSpeedScale);",
+   "replace": "        (void)data::PositiveOr(json, \"crouch_speed_scale\", ability.crouchSpeedScale);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-read\\] crouch_speed_scale",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-sprint-unread",
+   "what": "the character's sprint speed scale is not read (always the default)",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        ability.sprintSpeedScale = data::PositiveOr(json, \"sprint_speed_scale\", ability.sprintSpeedScale);",
+   "replace": "        (void)data::PositiveOr(json, \"sprint_speed_scale\", ability.sprintSpeedScale);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-read\\] sprint_speed_scale",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-movement-sprint-unbounded",
+   "what": "a sprint speed scale above 3 is read",
+   "file": "games/object_fps_pvp/src/sim/MovementAbility.cpp",
+   "find": "        if (ability.sprintSpeedScale > 3) throw",
+   "replace": "        if (false) throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP movement ability: what a character's movement says*",
+   "expect": "pvp-movement-ability-sprint-range",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-character-movement-unset",
+   "what": "the rig keeps the default movement, not its file's",
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "        rig.movementAbility = *movementAbility;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's movement is read*",
+   "expect": "pvp-character-movement-read",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
+  },
+  {
+   "id": "pvp-world-movement-uncopied",
+   "what": "a World plays the default movement ability, not its character's (GameRulesOf leaves it out)",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    rules.movementAbility = content.character->movementAbility;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's movement is read*",
+   "expect": "pvp-character-movement-read\\] the World's copy",
+   "guards": [
+    "movement-split-declaration 6.4"
+   ]
   }
  ]
 }

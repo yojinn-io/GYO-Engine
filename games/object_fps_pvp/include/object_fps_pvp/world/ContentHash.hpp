@@ -12,6 +12,7 @@
 #include "object_fps_pvp/sim/DamageRules.hpp"
 #include "object_fps_pvp/sim/DeathRules.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 #include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/sim/ReachRules.hpp"
@@ -25,6 +26,7 @@
 
 namespace object_fps_pvp::sim {
 void HashValue(GYO::Kernel::Hasher& h, const MovementRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const MovementAbility& v);
 void HashValue(GYO::Kernel::Hasher& h, const FallDamage& v);
 void HashValue(GYO::Kernel::Hasher& h, const DamageRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const BodySize& v);

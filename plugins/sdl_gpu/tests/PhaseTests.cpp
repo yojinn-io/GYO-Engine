@@ -324,17 +324,21 @@ TEST_CASE("sdl_gpu phases: a target asked to be made again (render asks again wh
 TEST_CASE("sdl_gpu frame draws: a frame's drawings are the receipt's, and a target's picture, only once the frame is handed to the GPU") {
     // No GPU: the adapter's account of one frame (FrameDraws.hpp).
     G::FrameDraws draws;
-    CHECK_MESSAGE((draws.Begin(1, false) && !draws.Begin(1, false)), "[gd-draws-first-clears] a target without a picture: its first pass of the frame clears it, the next keeps it");
-    CHECK_MESSAGE(!draws.Begin(2, true), "[gd-draws-picture-kept] a target with a picture is kept");
+    CHECK_MESSAGE((draws.Begin(1, 0, false) && !draws.Begin(1, 0, false)), "[gd-draws-first-clears] a target without a picture: its first pass of the frame clears it, the next keeps it");
+    CHECK_MESSAGE(!draws.Begin(2, 0, true), "[gd-draws-picture-kept] a target with a picture is kept");
+    CHECK_MESSAGE((draws.Begin(4, 0, false) && draws.Begin(4, 1, false) && !draws.Begin(4, 1, false) && !draws.Begin(4, 2, true)),
+                  "[gd-draws-layer-clears] an array's layers apart: a layer this frame has not drawn on, without a picture, is cleared by its first pass");
     CHECK_MESSAGE((draws.Drew(1) && draws.Drew(2) && !draws.Drew(3)), "[gd-draws-drew] what this frame drew on may be sampled");
     // Not handed to the GPU: forgotten, nothing in the receipt.
     R::RenderFrameReceipt receipt;
     draws.Clear();
-    CHECK_MESSAGE((!draws.Drew(1) && receipt.Empty() && draws.Begin(1, false)), "[gd-draws-not-handed] a frame not handed leaves nothing: the next one clears again");
+    CHECK_MESSAGE((!draws.Drew(1) && receipt.Empty() && draws.Begin(1, 0, false) && draws.Begin(4, 1, false)),
+                  "[gd-draws-not-handed] a frame not handed leaves nothing: the next one clears again");
     // Handed: in the receipt, given back for the picture, and cleared.
-    const std::vector<std::uint32_t> committed = draws.Commit(receipt);
-    CHECK_MESSAGE((committed == std::vector<std::uint32_t>{1} && receipt.DrawnTargets().size() == 1 && receipt.DrawnTargets()[0] == R::TextureId{1} && !draws.Drew(1)),
-                  "[gd-draws-committed] handed: in the receipt, given back, cleared");
+    const std::vector<G::FrameDraws::Layer> committed = draws.Commit(receipt);
+    CHECK_MESSAGE((committed == std::vector<G::FrameDraws::Layer>{{1, 0}, {4, 1}} && receipt.DrawnTargets().size() == 2 && receipt.DrawnTargets()[0] == R::TextureId{1} &&
+                   receipt.DrawnTargets()[1] == R::TextureId{4} && !draws.Drew(1)),
+                  "[gd-draws-committed] handed: each target in the receipt, each layer given back, cleared");
 }
 
 TEST_CASE("sdl_gpu contracts: a frame whose sampled target is drawn this frame, then retained, passes the backend's checks") {

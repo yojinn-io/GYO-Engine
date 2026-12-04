@@ -66,8 +66,7 @@ TEST_CASE("world: the single player's team rule is the solo one, wherever team_r
 
 TEST_CASE("world: team rules read; one with other rules has another digest, the same values the same one") {
     RulesFolder folder;
-    folder.Write("rules/slow.json", R"({"version": 3, "movement_speed": 3, "jump_height": 0.6, "gravity": 18, "crouch_speed_scale": 0.25,)"
-                                     R"( "sprint_speed_scale": 1.0, "hold_jump": true})");
+    folder.Write("rules/slow.json", R"({"version": 4, "gravity": 9, "hold_jump": true})");
     // The movement rules from the team rules, not the common layer: each team rule gives its own.
     folder.Write("rules/rules.json", LayerText(CommonWithout("movement")));
     // The same values as the shipped written otherwise (CRLF, other spaces): the digest does not see the bytes.
@@ -83,7 +82,7 @@ TEST_CASE("world: team rules read; one with other rules has another digest, the 
     CHECK(Multi(*content, 0).digest == Multi(*ShippedContent(), 0).digest);
     // Another id with the same values: the same rules (the id is compared on its own: MismatchKind::TeamRules).
     CHECK(Multi(*content, 1).digest == Multi(*content, 0).digest);
-    CHECK(Multi(*content, 2).tables.movement.crouchSpeedScale == 0.25F);
+    CHECK(Multi(*content, 2).tables.movement.gravity == 9.0F);
     CHECK(Multi(*content, 2).digest != Multi(*content, 0).digest);
 }
 
@@ -131,8 +130,7 @@ TEST_CASE("world: a rule kind is in one layer only: the common rules, an end's o
 TEST_CASE("world: the rules digest follows each rule value: the movement, damage, death, interaction and ground item rules, the weapons and the items") {
     // The common layer read with one rule value changed at a time: each gives another digest.
     const auto& content = *ShippedContent();
-    const std::string shippedMovement = R"({"version": 3, "movement_speed": 3, "jump_height": 0.6, "gravity": 18, "crouch_speed_scale": 0.5,)"
-                                        R"( "sprint_speed_scale": 1.0, "hold_jump": true})";
+    const std::string shippedMovement = R"({"version": 4, "gravity": 18, "hold_jump": true})";
     const std::string shippedDamage = R"({"version": 1, "fall_damage": {"safe_height": 4.0, "points_per_metre": 15}})";
     const std::string shippedDeath = R"({"version": 1, "after_death": {"respawn": {"seconds": 3}}})";
     const std::string shippedInteraction = R"({"version": 1, "reach": 1.5})";
@@ -169,14 +167,11 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     };
     const std::uint64_t base = digestOf(shippedMovement, shippedDamage, shipped);
     CHECK(digestOf(shippedMovement, shippedDamage, shipped) == base);
-    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"crouch_speed_scale\": 0.5", "\"crouch_speed_scale\": 0.4"), shippedDamage, shipped) != base,
-                  "rulesDigest: the movement rules' crouch speed scale");
-    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"movement_speed\": 3", "\"movement_speed\": 3.5"), shippedDamage, shipped) != base,
-                  "[pvp-rules-digest-speed] rulesDigest: the movement speed");
-    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"jump_height\": 0.6", "\"jump_height\": 0.7"), shippedDamage, shipped) != base,
-                  "[pvp-rules-digest-jump] rulesDigest: the jump height");
+    // The speeds and the jump are the character's (its digest: ContentTests' [pvp-character-digest-movement]).
     CHECK_MESSAGE(digestOf(with(shippedMovement, "\"gravity\": 18", "\"gravity\": 17"), shippedDamage, shipped) != base,
                   "[pvp-rules-digest-gravity] rulesDigest: the gravity");
+    CHECK_MESSAGE(digestOf(with(shippedMovement, "\"hold_jump\": true", "\"hold_jump\": false"), shippedDamage, shipped) != base,
+                  "[pvp-rules-digest-hold-jump] rulesDigest: hold_jump");
     CHECK_MESSAGE(digestOf(shippedMovement, with(shippedDamage, "4.0", "4.5"), shipped) != base,
                   "[pvp-rules-digest-fall] rulesDigest: the fall damage's safe height");
     CHECK_MESSAGE(digestOf(shippedMovement, with(shippedDamage, "15}", "16}"), shipped) != base,

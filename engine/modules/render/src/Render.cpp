@@ -97,6 +97,7 @@ std::vector<TextureId> ReadsOf(const RenderPass& pass) {
                                if (texture != TextureId{}) reads.push_back(texture);
                            }
                        }
+                       if (p.lighting.shadows) reads.push_back(*p.lighting.shadows);
                    },
                    [&](const PassFullscreen& p) { reads = p.inputs; },
                    // A depth-only pass's draws have no texture.
@@ -224,6 +225,12 @@ TextureId RenderTextures::CreateTarget(const RenderTargetDesc desc) {
         GYO_ASSERT(fixed->width > 0 && fixed->height > 0 && "a target of zero size");
     } else if (const std::optional<TextureId>& followed = std::get<FollowTarget>(desc.size).target) {
         GYO_ASSERT(FindTarget(*followed) != nullptr && "a target following an id that is not a live target");
+    }
+    if (desc.shape == TargetShape::Plane) {
+        GYO_ASSERT(desc.layers == 1 && "a plane target of other than one layer");
+    } else {
+        GYO_ASSERT(desc.layers >= 1 && desc.layers <= kMaxTargetLayers && "an array target of no layers or more than kMaxTargetLayers");
+        GYO_ASSERT(desc.format == RenderTargetFormat::Depth && "an array target of a format other than Depth");
     }
     GYO_ASSERT(next_ != 0 && "every texture id has been given");
     const TextureId id{next_++};
