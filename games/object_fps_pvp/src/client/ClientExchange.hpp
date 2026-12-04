@@ -66,8 +66,8 @@ struct PlayerSnapshot final {
     std::optional<PW::ShotRecord> shot;
     std::optional<PW::PlayerName> name;
 };
-// A door of the scene as the Sim World has it (interact-door declaration section 8: one vector per gameplay set of
-// the scene's objects, each element the id and what the set replicates, by ascending id).
+// A door of the scene as the Sim World has it (interact-door declaration section 8: one vector per scene kind of the
+// scene's objects, each element the id and what the kind replicates, by ascending id).
 struct DoorSnapshot final {
     K::EntityId id = 0;
     PW::DoorShape shape;

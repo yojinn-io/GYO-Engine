@@ -55,15 +55,15 @@ void BuildMenu(O::WorldSetup& setup, const ScreenChange& change);
 // content and, once generation has ended (the boot logo faded too), goes to next. Content that did not load closes the
 // window (FrameNotes::content).
 void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, ScreenChange next, GYO::Engine::Asset::AssetExecutor* jobs);
-// dataDirectory: the player's (ClientStart); modes: the installed modes, in order, each with the arenas it plays (the
-// single player plays the first, on one of its arenas).
-void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory, const std::vector<ModeChoice>& modes);
-// What the Gateway's screens need from the Product: this player's directory (the device id), the Gateway, the modes a
-// room can be made with (the installed modes, in order, each with the arenas it plays).
+// dataDirectory: the player's (ClientStart); choices: what a room can be made with (the single player plays the solo team
+// rule, on any installed expedition).
+void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory, const RoomChoices& choices);
+// What the Gateway's screens need from the Product: this player's directory (the device id), the Gateway, what a room can
+// be made with (the installed team rules and expeditions).
 struct GatewayContext final {
     std::string dataDirectory;
     GYO::Engine::OS::SocketAddress gateway;
-    std::vector<ModeChoice> modes;
+    RoomChoices choices;
 };
 void BuildLobby(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context);
 void BuildRoom(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context);

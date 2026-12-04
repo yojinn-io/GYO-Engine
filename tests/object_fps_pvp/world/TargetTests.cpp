@@ -1,6 +1,6 @@
 // The targets set (world/Targets.hpp; overhead-ui declaration 3.5) and what the core says of a shot that meets one
-// (JudgeShots, O8 (a')), from outside, with the shipped content: the sandbox mode turns the set on, and pvp_arena's
-// scene has three targets: 101 at (2.5, 0, 16) and 102 at (8, 0, 16) (0.6 x 1.8 x 0.3 m, 150 points, whole again 3 s
+// (JudgeShots, O8 (a')), from outside, with the shipped content and its survival team rule: pvp_arena's scene has three
+// targets: 101 at (2.5, 0, 16) and 102 at (8, 0, 16) (0.6 x 1.8 x 0.3 m, 150 points, whole again 3 s
 // after they break) and 103 at (15, 0, 16) (1.2 x 2.4 x 0.4 m, 600 points, 5 s). A shooter at (2.5, 0, 13) looking
 // along +Z meets 101's near face (z 15.85) 2.85 m away.
 #include <doctest/doctest.h>
@@ -32,14 +32,8 @@ constexpr K::EntityId kTarget = PW::SceneEntity(101);
 constexpr K::EntityId kBig = PW::SceneEntity(103);
 constexpr Math::Vec3 kBefore{2.5F, 0.0F, 13.0F};
 
-std::size_t Mode(const char* id) {
-    const auto mode = ShippedContent()->FindMode(id);
-    REQUIRE(mode.has_value());
-    return *mode;
-}
-
 struct TargetMatch : PlayedMatch {
-    explicit TargetMatch(const std::size_t mode = Mode("sandbox")) : PlayedMatch(ShippedContent(), mode) {}
+    explicit TargetMatch(const std::size_t arena = 0) : PlayedMatch(ShippedContent(), Survival(), arena) {}
     const PW::TargetState& State(const K::EntityId target = kTarget) {
         const PW::TargetState* state = World().Get<PW::TargetState>(target);
         REQUIRE(state != nullptr);
@@ -52,7 +46,7 @@ struct TargetMatch : PlayedMatch {
 
 } // namespace
 
-TEST_CASE("world: targets: the shipped sandbox puts pvp_arena's targets, whole, standing on their bottoms") {
+TEST_CASE("world: targets: the shipped survival puts pvp_arena's targets, whole, standing on their bottoms") {
     TargetMatch match;
     for (const std::uint32_t id : {101U, 102U, 103U}) {
         CAPTURE(id);
@@ -199,15 +193,10 @@ TEST_CASE("world: targets: two shots at one target in one step take twice, in th
     CHECK_MESSAGE(match.State().hp == whole - first - match.BodyHit(whole - first), "[pvp-target-damage-each] each shot counts");
 }
 
-TEST_CASE("world: targets: the core PvP mode leaves them off: no target, and every World hit names nothing") {
-    TargetMatch match(Mode("core_pvp"));
-    CHECK_MESSAGE(match.World().Get<PW::TargetState>(kTarget) == nullptr, "[pvp-target-off] no target in core PvP");
-    CHECK(match.World().Get<PW::TargetShape>(kTarget) == nullptr);
-    CHECK(match.World().Get<PW::Shootable>(kTarget) == nullptr);
-    const K::EntityId shooter = match.AddPlayer(kBefore);
-    match.Tap(shooter, PW::kPressFire);
-    CHECK(match.Shot(shooter).kind == sim::ShotHitKind::World);
-    CHECK_MESSAGE(match.Shot(shooter).target == 0, "[pvp-target-off] the far wall, not a target");
+TEST_CASE("world: targets: the target is the arena's: an arena whose scene places none has none") {
+    // The user's decision (map-is-map declaration 0.1): a scene object is the map's, whatever rules the match plays.
+    TargetMatch bare(BareArena());
+    CHECK_MESSAGE(bare.World().Get<PW::TargetState>(kTarget) == nullptr, "[pvp-map-is-map] an arena whose scene places no target has none");
 }
 
 TEST_CASE("world: targets: a target's data is checked; its picture is not compared") {
@@ -217,10 +206,10 @@ TEST_CASE("world: targets: a target's data is checked; its picture is not compar
                R"(, "color": [0.5, 0.5, 0.5]}}]})";
     };
     const std::string plain = R"("size": [0.6, 1.8, 0.3], "health": 150, "reset_seconds": 3, "overhead": "engaged")";
-    REQUIRE_MESSAGE(PW::ParseScene(target(plain), PW::GameSets(), PW::ItemTables{}, error).has_value(), error);
-    CHECK(PW::ParseScene(target(plain + R"(, "name": "的")"), PW::GameSets(), PW::ItemTables{}, error).has_value());
+    REQUIRE_MESSAGE(PW::ParseScene(target(plain), PW::SceneKinds(), PW::ItemTables{}, error).has_value(), error);
+    CHECK(PW::ParseScene(target(plain + R"(, "name": "的")"), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
     const auto refused = [&](const std::string& fields, const std::string& what) {
-        CHECK_FALSE(PW::ParseScene(target(fields), PW::GameSets(), PW::ItemTables{}, error).has_value());
+        CHECK_FALSE(PW::ParseScene(target(fields), PW::SceneKinds(), PW::ItemTables{}, error).has_value());
         CHECK_MESSAGE(error.find(what) != std::string::npos, "[pvp-target-read] expected '" << what << "', read: " << error);
         CHECK_MESSAGE(error.find("id 101") != std::string::npos, error);
     };
@@ -236,9 +225,9 @@ TEST_CASE("world: targets: a target's data is checked; its picture is not compar
     // The picture (name, when the bar shows, color) is the picture's: two ends whose targets differ only in it are
     // furnished alike; the box, the health and the reset time are not.
     const auto digest = [&](const std::string& text) {
-        const auto scene = PW::ParseScene(text, PW::GameSets(), PW::ItemTables{}, error);
+        const auto scene = PW::ParseScene(text, PW::SceneKinds(), PW::ItemTables{}, error);
         REQUIRE_MESSAGE(scene.has_value(), error);
-        return PW::SceneDigest(*scene, ShippedContent()->modes[Mode("sandbox")].on, PW::GameSets());
+        return PW::SceneDigest(*scene);
     };
     std::string pictured = target(R"("size": [0.6, 1.8, 0.3], "health": 150, "reset_seconds": 3, "overhead": "always", "name": "的")");
     pictured.replace(pictured.find("[0.5, 0.5, 0.5]"), 15, "[0.9, 0.1, 0.1]");
@@ -252,7 +241,7 @@ TEST_CASE("world: targets: a target's data is checked; its picture is not compar
 }
 
 TEST_CASE("world: targets: a Match and a Client: the target is attached before the start and its state reaches the Client") {
-    Session session(1, 4, 0, ShippedContent(), {1}, 60, std::nullopt, nullptr, Mode("sandbox"));
+    Session session(1, 4, 0, ShippedContent(), {1}, 60, std::nullopt, nullptr, Survival());
     session.Frames(90);
     K::World& client = session.Client(0);
     REQUIRE(client.Resource<PW::ContentMismatch>()->kind == PW::MismatchKind::None);

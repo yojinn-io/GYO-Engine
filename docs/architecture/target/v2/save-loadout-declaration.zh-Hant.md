@@ -26,6 +26,8 @@
 
 修訂 10（2026-12-01）：**#406 併入對齊**（#406 head `6eef0154` 修訂 6；Q7 A，主會話轉告）。第 6.11 節的條目與秒數項都寫進正文：第 4 節的斷線列、第 6.3 節（`entry` 在上繳前寫、放棄重送進 `ResumeMatch`、接手等 R 確認、已放棄 → `Depart`、已結算 → 重送 `CarriedOut`、斷線不刪）、第 6.4 節重寫、第 6.5 節（拿掉 `fromHandIn`）、第 8.1、8.2、12.1 節。新增第 17 節（併入的設計、設定檔、推翻的自判、要另交核准的範圍與估時）。第 1 步 net 的實作與審查紀錄在第 16 節。
 
+修訂 11（2026-12-04）：**照 #422 地圖與模式分開改放的位置**（`v8-arch-gyo2-map-is-map`，gyo2 `9b3b5927`；[map-is-map 宣告](map-is-map-declaration.zh-Hant.md)第 7 節 #404 列、[合併前核准頁](map-is-map-merge-approval.zh-Hant.md)第 4 節；主會話 2026-12-04 轉告）。模式檔拿掉，規則分三層（共通 `rules/rules.json`、端 `plays/solo.json`／`plays/multi.json`、隊伍規則 `team_rules/`），一個種類只在一層：`result` 放**共通規則**（兩端必填；Q2 B 的場地規則由 #421 T 建立後移過去），`seat` 放**多人端** `plays/multi.json`（只有多人端必填）。值、必填、進 `rulesDigest`、程式無預設都不變（C1 的理由「不綁地圖」不變）。`sandbox` 隨 #422 Q3 A 拿掉，D2「sandbox 不寫回」沒有對象，由 T 的「訓練不讀不寫」承接；`rules/result_no_write_back.json` 沒有人用，刪掉。讀法改成 `world/Rules.cpp` 種類表的兩列（`RuleTables::result`、`RuleTables::seat`），`rulesDigest` 的 tag 升 `rules/7`；`MatchInfo` 同時帶 #422 的 `teamRulesId` 與本批的 `matchId`，codec 升 v8。第 6.5、17.2 節照改（改前的文字刪線保留）。
+
 **#406 併入部分的核准**（2026-12-01，HANDOFF `v8-arch-gyo2-save-loadout-keep-seat-approved`；使用者原話「核准，但是Linux的任務推後。」，主會話轉告）：核准修訂 10（head `da926264`）的第 6.11 節全部條目、第 17 節、第 17.9 節推翻的 9 處；一併確認 sandbox 結算時還斷線＝全丟、秒數的出貨值照第 17.8 節。**Linux 主機的工作延後**：K5（實測重開時間、定 `hold_seconds`）與其他要用 Linux 主機的步驟，等使用者回來、主機可用後再做；在那之前建置、測試、突變在 Mac 上跑。
 
 出處：HANDOFF `v8-arch-gyo2-save-loadout-rules`、`-inventory-settlement`、`-inventory-i1-b`、`-inventory-i1-approved`（G1、H1）、`-inventory-i1-d`、`-weapon-switch-review-7`、`-unarmed-punch-a4-holster`、`-mode-config-u3`、`-authority-hash-not-fixed-needs`；統合宣告 `inventory-integration-declaration.zh-Hant.md`（#390 分支）S2、S3、S4、S5、S7、第 2.2 節；I1 宣告 `inventory-i1-declaration.zh-Hant.md` 第 3.4 節。
@@ -364,7 +366,8 @@ Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& s
   - 收據已處理過、`carried` 卻不是空的（只會在同一資料目錄開兩個 Client 時發生）→ 原本的移到 `stash`，不丟。
 - **單機**同一個 `CarriedOf`、同一個「寫不寫回」的讀法（第 6.2 節第 3 點）。單機沒有中途的離場，所以單機的「不寫回」一律是「進場那份扣掉被拒的件」，和聯機 `fromHandIn` 為 true 時相同。
 - **中途離開**（聯機：選單離開、保留逾時）不是這局結束：照 P3 是死亡、全丟，不論模式寫不寫回（D2 的「還原」只在收到 `CarriedOut` 時做）。斷線本身不是離開（第 6.4 節）。
-- **「寫不寫回」的設定**（決策點 C 已定 C1，`v8-arch-gyo2-save-loadout-c`）：模式規則表的新種類 `result`。
+- **修訂 11（#422 之後的現況）**：`result` 是規則種類表（`world/Rules.cpp` 的 `kRuleKinds`）的一列，`RuleTables::result`，兩端必填；出貨放在共通規則 `rules/rules.json`（`"result": "rules/result_write_back.json"`，`true`）。單人與聯機的 Client 都從 `GameContent::RulesOf(端, 隊伍規則)` 組好的 `tables.result` 讀（`ClientWorld.cpp` 的 `GameOrigin`）。Q2 B：場地規則（`stages/`）由 #421 T 建立後，`result` 移到場地規則（訓練不讀不寫，D13 B）。下面是改前（模式時代）的設計，刪線不改寫，留作紀錄。
+- ~~**「寫不寫回」的設定**（決策點 C 已定 C1，`v8-arch-gyo2-save-loadout-c`）：模式規則表的新種類 `result`。~~
   - **檔**：`assets/object_fps_pvp/rules/` 下，`{ "version": 1, "write_back": true }`。兩個模式的值相同就共用一個檔（照 `movement_rules.json` 的共用法）；不同就各一個（`core_pvp` 填 `true`，PvP 的結果是要帶出去的；`sandbox` 填 `false`，D2 已定，`-save-loadout-d`）。值不同，所以兩個檔：`rules/result_write_back.json`（`core_pvp`）、`rules/result_no_write_back.json`（`sandbox`）。
   - **模式檔**：`core_pvp.json`、`sandbox.json` 的 `rules` 都加 `"result": "rules/…"`。
   - **讀法**（`src/world/Modes.cpp`）：認得的種類加 `result`（`:143-144` 的清單；I1 合併後是 `movement`、`damage`、`death`、`result`）。**必填**：模式的 `rules` 沒有 `result` → 讀取失敗「rules names no result rules」（照 `:161` 的 `movement` 必填的寫法；程式不留預設，`-weapon-data-a` 的精神）。`version` 不是 1、沒有 `write_back`、`write_back` 不是布林、多出不認得的鍵 → 讀取失敗，原因寫明是哪個檔、哪個鍵（照 `movement`、`damage` 表的讀法）。
@@ -777,7 +780,8 @@ blocker 0 之後不再循環修訂（`declaration-detail-at-right-level`）；�
 - **「已離開」**：`Seats` 記 userId；admission（`Seats::Take`）拒絕「left the match」（Q2 A）。已結算的使用者不在 admission 擋（要讓他拿回 `CarriedOut`）。
 - **接手**：三條路（同一幀結束、舊連線還開著、`vacant`）都等新連線的上繳 R 確認，照第 6.3 節的表。`waitForHandIn = false` 時照現在立刻接手。
 - **`LeaveOnRequest`**（`Main`／`Update`，在 `TakeHandIns`、`SeatPlayers`、`SettleRounds` 之前）：第 17.6 節。
-- **模式規則表 `seat`**：`{ "version": 1, "hold_seconds": <實測值> }`，必填、進 `rulesDigest`；`hold_seconds = 0`＝不保留；`core_pvp.json`、`sandbox.json` 都列；值照 #406 第 9.4 節的實測（K5）在合併前寫進檔。
+- **修訂 11（#422 之後的現況）**：`seat` 是規則種類表的一列，`RuleTables::seat`，**只有多人端必填**（`kMultiEnd`）；出貨放在多人端 `plays/multi.json`（`"seat": "rules/seat_rules.json"`）。單人沒有座位可留，`plays/solo.json` 不列。Match 從 `GameRules::tables.seat` 讀（`ExpireVacantSeats`），Client 從組好的 `tables.seat` 抄進 `entry.hold_seconds`。值仍照 #406 第 9.4 節的實測（K5）在合併前寫進 `rules/seat_rules.json`。
+- ~~**模式規則表 `seat`**：`{ "version": 1, "hold_seconds": <實測值> }`，必填、進 `rulesDigest`；`hold_seconds = 0`＝不保留；`core_pvp.json`、`sandbox.json` 都列；值照 #406 第 9.4 節的實測（K5）在合併前寫進檔。~~
 
 ### 17.3 存檔的 `entry` 與 `MatchInfo.matchId`（#406 第 4.10 節）
 

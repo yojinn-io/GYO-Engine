@@ -4,9 +4,9 @@
 //   gyo_object_fps_pvp                       listens on port 40000, plays the first installed expedition
 //   gyo_object_fps_pvp --port P              listens on port P
 //   gyo_object_fps_pvp --expedition ID       plays the installed expedition whose id is ID (the room's map): its
-//                                            first leg, an arena with its own mode or the room's
-//   gyo_object_fps_pvp --mode ID             the room's mode: the installed mode whose id is ID (default: the first in
-//                                            modes/modes.json); it must play the leg's arena when the leg is the room's
+//                                            first leg's arena
+//   gyo_object_fps_pvp --team-rules ID             the room's team rule: the installed team rule whose id is ID (default:
+//                                            the first in team_rules/team_rules.json)
 //   gyo_object_fps_pvp --ticks N             stops after N fixed steps (the tests)
 //   gyo_object_fps_pvp --content DIR         reads the content from DIR (default: next to the executable)
 //   gyo_object_fps_pvp --verbose             logs who joins and leaves and every kill
@@ -133,7 +133,7 @@ int main(int argc, char** argv) {
     std::uint16_t port = 40000;
     std::int64_t ticks = -1;
     std::string expeditionId;
-    std::string modeId;
+    std::string teamRulesId;
     std::optional<std::string> contentRoot;
     bool verbose = false;
     std::uint32_t capacity = 4;
@@ -159,8 +159,8 @@ int main(int argc, char** argv) {
             }
         } else if (argument == "--expedition" && hasValue) {
             expeditionId = argv[++index];
-        } else if (argument == "--mode" && hasValue) {
-            modeId = argv[++index];
+        } else if (argument == "--team-rules" && hasValue) {
+            teamRulesId = argv[++index];
         } else if (argument == "--content" && hasValue) {
             contentRoot = argv[++index];
         } else if (argument == "--verbose") {
@@ -210,7 +210,7 @@ int main(int argc, char** argv) {
         } else {
             Log(GYO::Engine::Base::LogLevel::Error,
                 "unknown argument '" + std::string(argument) +
-                    "' (--port P, --expedition ID, --mode ID, --ticks N, --content DIR, --verbose, --capacity N, --load-threads N, --match-id ID, "
+                    "' (--port P, --expedition ID, --team-rules ID, --ticks N, --content DIR, --verbose, --capacity N, --load-threads N, --match-id ID, "
                     "--admission-key-stdin, --player-names-stdin, --idle-seconds N, --expect-users ID,..., "
                     "--start-deadline-seconds N)");
             return 2;
@@ -291,24 +291,17 @@ int main(int argc, char** argv) {
         }
         expedition = *found;
     }
-    std::size_t roomMode = 0;
-    if (!modeId.empty()) {
-        const auto found = shared->FindMode(modeId);
+    std::size_t teamRules = 0;
+    if (!teamRulesId.empty()) {
+        const auto found = shared->FindTeamRules(teamRulesId);
         if (!found) {
-            Log(GYO::Engine::Base::LogLevel::Error, "no installed mode has the id '" + modeId + "'");
+            Log(GYO::Engine::Base::LogLevel::Error, "no installed team rule has the id '" + teamRulesId + "'");
             return 2;
         }
-        roomMode = *found;
-    }
-    if (!shared->Offers(roomMode, expedition)) {
-        Log(GYO::Engine::Base::LogLevel::Error, "a room of mode '" + shared->modes[roomMode].id + "' is not offered expedition '" +
-                                                    shared->expeditions[expedition].id + "'");
-        return 2;
+        teamRules = *found;
     }
     // The expedition's first leg (the next legs: the safehouse research's second phase).
-    const PW::GameContent::LegPlay first = shared->Leg(expedition, 0, roomMode);
-    const std::size_t arena = first.arena;
-    const std::size_t mode = first.mode;
+    const std::size_t arena = shared->expeditions[expedition].legs.front().arena;
 
     // The map is read while the World generates: the asset store reads its files on one thread, the walls are built on
     // another (Bevy keeps IoTaskPool and AsyncComputeTaskPool apart: bevy_tasks/src/usages.rs).
@@ -335,7 +328,7 @@ int main(int argc, char** argv) {
     net.admission = admission ? PW::MatchAdmission(seats, std::move(*admission)) : PW::SeatAdmission(seats);
     net.session = config->net;
     description.options.Set(net);
-    O::WorldDescription world = PW::MatchWorld({.content = shared, .arena = arena, .mode = mode, .seats = seats, .expectUsers = expectUsers,
+    O::WorldDescription world = PW::MatchWorld({.content = shared, .arena = arena, .teamRules = teamRules, .seats = seats, .expectUsers = expectUsers,
                                                 .startDeadlineSeconds = startDeadline, .playerNames = std::move(playerNames),
                                                 .jobs = &compute, .waitForHandIn = true,
                                                 .handInTimeoutSeconds = config->handInTimeoutSeconds, .matchId = id});
@@ -372,7 +365,7 @@ int main(int argc, char** argv) {
         Log(GYO::Engine::Base::LogLevel::Error, "no timer to pace the frames: " + GYO::Engine::Base::Describe(waiter.error()));
         return 1;
     }
-    Log(GYO::Engine::Base::LogLevel::Info, "the match plays " + shared->arenas[arena].id + " (" + shared->modes[mode].id + ", the first leg of " +
+    Log(GYO::Engine::Base::LogLevel::Info, "the match plays " + shared->arenas[arena].id + " (" + shared->rules.teamRules[teamRules].id + ", the first leg of " +
                                                shared->expeditions[expedition].id + ") on UDP port " + std::to_string(port));
     const auto started = GYO::Engine::Time::MonotonicClock::now();
     bool mapReady = false;

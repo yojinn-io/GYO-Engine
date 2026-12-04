@@ -25,7 +25,7 @@ type Spec struct {
 	MatchID  uint64
 	Key      []byte
 	Capacity int
-	Mode     string
+	TeamRules     string
 	Map      string
 	// Players are the room's members: the Match starts when each one's
 	// Client is ready (game-flow declaration 3.5); none: played at once.
@@ -91,7 +91,7 @@ func New(config Config) (*Service, error) {
 // Request is a room's allocation request.
 type Request struct {
 	RoomID   uint64   `json:"roomId"`
-	Mode     string   `json:"mode"`
+	TeamRules     string   `json:"team_rules"`
 	Map      string   `json:"map"`
 	Capacity int      `json:"capacity"`
 	Players  []Player `json:"players"`
@@ -142,7 +142,7 @@ func (s *Service) allocate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	running, err := s.config.Provider.Start(r.Context(), Spec{MatchID: matchID, Key: key,
-		Capacity: request.Capacity, Mode: request.Mode, Map: request.Map, Players: request.Players})
+		Capacity: request.Capacity, TeamRules: request.TeamRules, Map: request.Map, Players: request.Players})
 	if err != nil {
 		api.WriteError(w, http.StatusServiceUnavailable, "no_match_available")
 		return

@@ -131,7 +131,8 @@ std::size_t PlayersOf(K::World& world, const std::uint64_t user) {
 
 std::size_t Items(K::World& world) {
     std::size_t count = 0;
-    for (const K::EntityId id : world.Entities()) count += world.Get<PW::Item>(id) != nullptr ? 1 : 0;
+    // The items players hold (not those a scene places on the ground).
+    for (const K::EntityId id : world.Entities()) count += world.Get<PW::ItemIn>(id) != nullptr ? 1 : 0;
     return count;
 }
 

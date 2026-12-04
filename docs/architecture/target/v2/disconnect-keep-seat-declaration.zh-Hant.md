@@ -2,6 +2,8 @@
 
 上段（網路與權威、玩家資料）。**本卡只寫宣告；使用者動工前核准之前不動工。**
 
+修訂 7（2026-12-04）：**`seat` 的位置照 #422 改**（`v8-arch-gyo2-map-is-map`；[map-is-map 宣告](map-is-map-declaration.zh-Hant.md)第 7 節 #404 列；細節記在[存檔批宣告](save-loadout-declaration.zh-Hant.md)修訂 11）。模式規則表拿掉，`seat` 改放多人端 `plays/multi.json`、只有多人端必填（種類表 `world/Rules.cpp` 的 `kMultiEnd`）；值、必填、進 `rulesDigest`、程式無預設都不變。本文的「模式規則表」「`core_pvp.json`、`sandbox.json`」照當時寫法保留，現在讀作「多人端 `plays/multi.json`」。
+
 修訂 6（2026-12-01）：主會話轉來 `-keep-seat-net-settings-and-tradeoff`（修訂 5 已先照 HANDOFF 寫入），補上「兩端哪些值要一致」的源碼判斷：握手不比這四個值，沒有必須相等的，只有大小關係（第 4.12 節的表）。
 
 修訂 5（2026-12-01）：net 的連線設定也放設定檔，「躲危險」記成已知取捨（HANDOFF `v8-arch-gyo2-keep-seat-net-settings-and-tradeoff`）。原話：「1）照建議。2）可以記下來，不過目前風險還沒有那麼誇張，這個是玩法設定的問題，只有在上線之後經歷真實玩家對戰才好處理，想是想不出來的。（強行設定反而還會影響正常玩法）」→ (1) Client 的 `client.json` 與新的 Match 設定檔 `match.json` 各加 `net` 區塊，遊戲讀出來放進 `NetProductOptions::session` 傳給 net，Engine 不改（第 4.12 節）；(2) 第 12 節記已知取捨，不加對策。
@@ -166,6 +168,8 @@
 - tick 計時用 World 的 tick 與 `sim::TicksFor`（和死亡規則的重生秒數同一個換算），不讀牆上時間。
 
 ### 4.3 模式規則表：新種類 `seat`
+
+修訂 7：現在是多人端 `plays/multi.json` 的種類（只有多人端必填），見本文開頭的修訂 7。
 
 照存檔批 C1 的 `result`、I1 的 `death` 的寫法（`Modes.cpp` 的種類清單、必填、未知鍵讀取失敗）：
 
