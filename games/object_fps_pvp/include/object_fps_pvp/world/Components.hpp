@@ -277,9 +277,10 @@ struct GameRules final {
     // The game's weapons and items (GameContent's: the same for every team rule). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
-    // The character's body, base values and equipment slots (character->bodySize, stats, equipmentSlots: one source,
-    // copied with the rules).
+    // The character's body, movement ability, base values and equipment slots (character->bodySize, movementAbility,
+    // stats, equipmentSlots: one source, copied with the rules). A player moves with FinalMovement.
     sim::BodySize body;
+    sim::MovementAbility movementAbility;
     sim::CharacterStats stats;
     std::vector<sim::EquipmentSlot> slots;
     // The arena's walls (BoxSet::Digest): a Client compares it with the Match's (MatchInfo).

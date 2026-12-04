@@ -1,5 +1,5 @@
-// The movement, damage, body and combat rules that need no World (sim/MovementRules.hpp, sim/DamageRules.hpp,
-// sim/BodySize.hpp, sim/CombatRules.hpp): the jump reaches the rules' height, the fall stops at the floor, a landing's
+// The movement, damage, body and combat rules that need no World (sim/MovementRules.hpp, sim/MovementAbility.hpp,
+// sim/DamageRules.hpp, sim/BodySize.hpp, sim/CombatRules.hpp): the jump reaches jump_speed^2 / (2 g), the fall stops at the floor, a landing's
 // damage, the stance heights, the damage of each part, the steps of a duration, the view
 // direction, the shot's tie rules and the spawn choice.
 #include <doctest/doctest.h>
@@ -8,6 +8,7 @@
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/sim/DamageRules.hpp"
+#include "object_fps_pvp/sim/MovementAbility.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
 
 #include <cmath>
@@ -33,11 +34,13 @@ ArenaContent Arena() {
 } // namespace
 
 TEST_CASE("PvP movement rules: a jump peaks at the rules' height whatever the step") {
-    const MovementRules rules;
+    // The default character under the default world: 0.6 m (the shipped jump, assets.zh-Hant.md 3.2).
+    const Movement rules = MovementOf(MovementAbility{}, MovementRules{});
+    const float jumpHeight = 0.6F;
     for (const double step : {1.0 / 64, 1.0 / 60, 1.0 / 30}) {
         CAPTURE(step);
         float y = 0;
-        float v = JumpSpeed(rules);
+        float v = rules.jumpSpeed;
         float peak = 0;
         int steps = 0;
         do {
@@ -49,9 +52,9 @@ TEST_CASE("PvP movement rules: a jump peaks at the rules' height whatever the st
         } while (y > 0 && steps < 1000);
         CHECK(y == 0.0F);
         CHECK(v == 0.0F);
-        CHECK(peak <= rules.jumpHeight + 1e-4F);
+        CHECK(peak <= jumpHeight + 1e-4F);
         // The analytic fall reaches the height within one step's worth of the top of the arc.
-        CHECK(peak > rules.jumpHeight - 0.5F * rules.gravity * static_cast<float>(step * step) - 1e-4F);
+        CHECK(peak > jumpHeight - 0.5F * rules.gravity * static_cast<float>(step * step) - 1e-4F);
     }
 }
 
@@ -109,7 +112,7 @@ TEST_CASE("PvP movement rules: a step jumps on a press; with hold_jump also whil
     CHECK_FALSE(StepJumps(false, false, rules));
 }
 
-TEST_CASE("PvP movement rules: the stance heights are the body's, the speeds the rules'") {
+TEST_CASE("PvP movement rules: the stance heights are the body's, the speeds and the jump the character's, the gravity the world's") {
     BodySize body;
     body.height = 2.0F;
     body.eyeHeight = 1.7F;
@@ -119,53 +122,90 @@ TEST_CASE("PvP movement rules: the stance heights are the body's, the speeds the
     CHECK(BodyHeight(body, true) == 1.3F);
     CHECK(EyeHeight(body, false) == 1.7F);
     CHECK(EyeHeight(body, true) == 1.1F);
-    MovementRules rules;
-    rules.movementSpeed = 4.0F;
-    rules.crouchSpeedScale = 0.25F;
-    CHECK(MoveSpeed(rules, false) == 4.0F);
-    CHECK(MoveSpeed(rules, true) == 1.0F);
-    rules.gravity = 8.0F;
-    rules.jumpHeight = 1.0F;
-    CHECK(JumpSpeed(rules) == 4.0F);
+    MovementAbility ability;
+    ability.movementSpeed = 4.0F;
+    ability.crouchSpeedScale = 0.25F;
+    ability.jumpSpeed = 5.0F;
+    ability.sprintSpeedScale = 2.0F;
+    MovementRules world;
+    world.gravity = 8.0F;
+    const Movement movement = MovementOf(ability, world);
+    CHECK(MoveSpeed(movement, false) == 4.0F);
+    CHECK(MoveSpeed(movement, true) == 1.0F);
+    CHECK_MESSAGE(movement.jumpSpeed == 5.0F, "[pvp-final-movement] the jump is the character's");
+    CHECK_MESSAGE(movement.gravity == 8.0F, "[pvp-final-movement] the gravity is the world's");
 }
 
 TEST_CASE("PvP movement rules: what a movement rules file says and what it refuses") {
-    const auto file = [](const std::string& patch) {
-        return R"({"version": 3, "crouch_speed_scale": 0.4, "sprint_speed_scale": 1, "hold_jump": true)" + patch + "}";
-    };
     std::string error;
-    const auto bare = ParseMovementRules(file(""), error);
+    const auto bare = ParseMovementRules(R"({"version": 4, "hold_jump": true})", error);
     REQUIRE_MESSAGE(bare.has_value(), error);
-    // The speed, the jump and the gravity are optional: the defaults.
-    CHECK(bare->movementSpeed == MovementRules{}.movementSpeed);
-    CHECK(bare->jumpHeight == MovementRules{}.jumpHeight);
+    // The gravity is optional: the default.
     CHECK(bare->gravity == MovementRules{}.gravity);
-    CHECK(bare->crouchSpeedScale == 0.4F);
     CHECK(bare->holdJump);
-    const auto named = ParseMovementRules(file(R"(, "movement_speed": 5, "jump_height": 1.2, "gravity": 9.5)"), error);
+    const auto named = ParseMovementRules(R"({"version": 4, "gravity": 9.5, "hold_jump": false})", error);
     REQUIRE_MESSAGE(named.has_value(), error);
-    CHECK_MESSAGE(named->movementSpeed == 5.0F, "[pvp-movement-speed-read]");
-    CHECK_MESSAGE(named->jumpHeight == 1.2F, "[pvp-movement-jump-read]");
     CHECK_MESSAGE(named->gravity == 9.5F, "[pvp-movement-gravity-read]");
-    for (const std::string bad : {R"(, "movement_speed": 0)", R"(, "movement_speed": -1)", R"(, "jump_height": 0)", R"(, "gravity": -18)",
-                                  R"(, "gravity": "18")", R"(, "gravity": 1e38, "jump_height": 1e38)"}) {
+    CHECK_FALSE(named->holdJump);
+    for (const std::string bad : {R"({"version": 4, "gravity": 0, "hold_jump": true})", R"({"version": 4, "gravity": -18, "hold_jump": true})",
+                                  R"({"version": 4, "gravity": "18", "hold_jump": true})", R"({"version": 4, "gravity": 1e39, "hold_jump": true})"}) {
         CAPTURE(bad);
-        CHECK_FALSE(ParseMovementRules(file(bad), error).has_value());
+        CHECK_FALSE(ParseMovementRules(bad, error).has_value());
+    }
+    // hold_jump is required and a boolean.
+    CHECK_FALSE(ParseMovementRules(R"({"version": 4})", error).has_value());
+    CHECK_FALSE(ParseMovementRules(R"({"version": 4, "hold_jump": 1})", error).has_value());
+    // What a character can do is not the world's: the speeds, the jump and the scales are refused here.
+    for (const char* member : {"movement_speed", "jump_height", "jump_speed", "crouch_speed_scale", "sprint_speed_scale"}) {
+        CAPTURE(member);
+        CHECK_FALSE_MESSAGE(ParseMovementRules(std::string(R"({"version": 4, "hold_jump": true, ")") + member + R"(": 1})", error).has_value(),
+                            "[pvp-movement-rules-v4] a character's value in the world's rules was read");
+        CHECK_MESSAGE(error == std::string("the movement rules takes no '") + member + "'", "[pvp-movement-rules-v4] " << error);
+    }
+    // Version 3 carried the character's speeds and jump (now character.json's movement): not read as version 4.
+    CHECK_FALSE(ParseMovementRules(R"({"version": 3, "movement_speed": 3, "jump_height": 0.6, "gravity": 18, "crouch_speed_scale": 0.5,)"
+                                   R"( "sprint_speed_scale": 1.0, "hold_jump": true})",
+                                   error)
+                    .has_value());
+    CHECK_MESSAGE(error == "unsupported version", "[pvp-movement-rules-v4] " << error);
+}
+
+TEST_CASE("PvP movement ability: what a character's movement says and what it refuses") {
+    const auto character = [](const std::string& movement) { return R"({"version": 4, "movement": )" + movement + "}"; };
+    std::string error;
+    // No movement, or a member of it missing: the defaults.
+    const auto none = ParseMovementAbility(R"({"version": 4})", error);
+    REQUIRE_MESSAGE(none.has_value(), error);
+    CHECK(*none == MovementAbility{});
+    const auto empty = ParseMovementAbility(character("{}"), error);
+    REQUIRE_MESSAGE(empty.has_value(), error);
+    CHECK(*empty == MovementAbility{});
+    const auto named = ParseMovementAbility(
+        character(R"({"movement_speed": 5, "crouch_speed_scale": 0.25, "jump_speed": 6, "sprint_speed_scale": 1.5})"), error);
+    REQUIRE_MESSAGE(named.has_value(), error);
+    CHECK_MESSAGE(named->movementSpeed == 5.0F, "[pvp-movement-ability-read] movement_speed");
+    CHECK_MESSAGE(named->crouchSpeedScale == 0.25F, "[pvp-movement-ability-read] crouch_speed_scale");
+    CHECK_MESSAGE(named->jumpSpeed == 6.0F, "[pvp-movement-ability-read] jump_speed");
+    CHECK_MESSAGE(named->sprintSpeedScale == 1.5F, "[pvp-movement-ability-read] sprint_speed_scale");
+    // The default jump is the shipped one: 0.6 m under the default gravity, to the float.
+    CHECK(MovementAbility{}.jumpSpeed == std::sqrt(2 * MovementRules{}.gravity * 0.6F));
+    for (const std::string bad : {R"({"movement_speed": 0})", R"({"movement_speed": -1})", R"({"jump_speed": 0})", R"({"jump_speed": "4"})",
+                                  R"({"jump_speed": 1e39})", R"({"crouch_speed_scale": 0})", R"({"sprint_speed_scale": -1})", R"([])"}) {
+        CAPTURE(bad);
+        CHECK_FALSE_MESSAGE(ParseMovementAbility(character(bad), error).has_value(), "[pvp-movement-ability-read] " << bad);
     }
     // The scales: crouching in (0, 1], sprinting in (0, 3].
-    CHECK_FALSE(ParseMovementRules(R"({"version": 3, "crouch_speed_scale": 1.5, "sprint_speed_scale": 1, "hold_jump": true})", error).has_value());
-    CHECK_FALSE(ParseMovementRules(R"({"version": 3, "crouch_speed_scale": 0, "sprint_speed_scale": 1, "hold_jump": true})", error).has_value());
-    CHECK_FALSE(ParseMovementRules(R"({"version": 3, "crouch_speed_scale": 0.5, "sprint_speed_scale": 3.5, "hold_jump": true})", error).has_value());
-    CHECK(ParseMovementRules(R"({"version": 3, "crouch_speed_scale": 1, "sprint_speed_scale": 3, "hold_jump": true})", error).has_value());
-    // hold_jump is required and a boolean.
-    CHECK_FALSE(ParseMovementRules(R"({"version": 3, "crouch_speed_scale": 0.4, "sprint_speed_scale": 1})", error).has_value());
-    CHECK_FALSE(ParseMovementRules(R"({"version": 3, "crouch_speed_scale": 0.4, "sprint_speed_scale": 1, "hold_jump": 1})", error).has_value());
-    // Version 2 carried the crouched body (now the character's): not read as version 3.
-    CHECK_FALSE(ParseMovementRules(
-                    R"({"version": 2, "crouch_body_height": 1.1, "crouch_eye_height": 0.9, "crouch_speed_scale": 0.4, "sprint_speed_scale": 1, "hold_jump": true})",
-                    error)
-                    .has_value());
-    CHECK(error == "unsupported version");
+    CHECK_FALSE(ParseMovementAbility(character(R"({"crouch_speed_scale": 1.5})"), error).has_value());
+    CHECK(error == "crouch_speed_scale is above 1");
+    CHECK_FALSE(ParseMovementAbility(character(R"({"sprint_speed_scale": 3.5})"), error).has_value());
+    CHECK_MESSAGE(error == "sprint_speed_scale is above 3", "[pvp-movement-ability-sprint-range] " << error);
+    CHECK(ParseMovementAbility(character(R"({"crouch_speed_scale": 1, "sprint_speed_scale": 3})"), error).has_value());
+    // A member it does not know: the world's gravity, the old jump height.
+    for (const char* member : {"gravity", "jump_height", "hold_jump"}) {
+        CAPTURE(member);
+        CHECK_FALSE(ParseMovementAbility(character(std::string(R"({")") + member + R"(": 1})"), error).has_value());
+        CHECK_MESSAGE(error == std::string("movement takes no '") + member + "'", "[pvp-movement-ability-only] " << error);
+    }
 }
 
 TEST_CASE("PvP damage rules: what a damage rules file says and what it refuses") {

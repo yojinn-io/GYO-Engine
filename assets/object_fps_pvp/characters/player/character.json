@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "model_asset_id": "object_fps_pvp.model.character.player_v20",
   "animation_set_asset_id": "object_fps_pvp.player.animations",
   "animation_binding": {
@@ -8,6 +8,7 @@
     "ignored_source_nodes": ["Mannequin"]
   },
   "body": {"height": 1.8, "radius": 0.25, "eye_height": 1.6, "crouch_height": 1.2, "crouch_eye_height": 1.0},
+  "movement": {"movement_speed": 3, "crouch_speed_scale": 0.5, "jump_speed": 4.64758, "sprint_speed_scale": 1},
   "equipment_slots": [
     { "name": "primary",   "kind": "primary" },
     { "name": "secondary", "kind": "secondary" },

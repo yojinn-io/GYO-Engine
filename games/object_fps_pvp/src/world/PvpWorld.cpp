@@ -385,10 +385,10 @@ Math::Vec3 InsideBounds(const sim::ArenaContent& arena, const float radius, Math
     return feet;
 }
 
-// One movement step of a living body with input (present): the view, the stance, the jump, the fall and the slide
-// against the walls and inside the arena's bounds; a body without input keeps its view and stance and only falls.
-// Gives the downward speed it landed at in this step (0: it did not land).
-Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRules& rules, PlayerBody& body,
+// One movement step of a living body with input (present), moving with movement (FinalMovement): the view, the
+// stance, the jump, the fall and the slide against the walls and inside the arena's bounds; a body without input keeps
+// its view and stance and only falls. Gives the downward speed it landed at in this step (0: it did not land).
+Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRules& rules, const sim::Movement& movement, PlayerBody& body,
                                                const PlayerInput& input, const bool alive, const double seconds) {
     const sim::ArenaContent& arena = rules.arena;
     const sim::BodySize& size = rules.body;
@@ -412,7 +412,7 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
     }
     body.crouched = crouched ? 1 : 0;
     const float height = sim::BodyHeight(size, crouched);
-    const float speed = sim::MoveSpeed(rules.tables.movement, crouched);
+    const float speed = sim::MoveSpeed(movement, crouched);
     const sim::GroundPoint step = steering ? sim::ComputePlanarDisplacement(std::clamp(input.forward, -1.0F, 1.0F),
                                                                             std::clamp(input.right, -1.0F, 1.0F), body.yaw,
                                                                             speed, static_cast<float>(seconds))
@@ -423,7 +423,7 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
         body.grounded = *ground ? 1 : 0;
     }
     if (steering && input.Pressed(kPressJump) && body.grounded != 0 && !crouched) {
-        body.verticalVelocity = sim::JumpSpeed(rules.tables.movement);
+        body.verticalVelocity = movement.jumpSpeed;
         body.grounded = 0;
     }
     float desiredY = start.y;
@@ -431,18 +431,18 @@ Base::Result<float, P::Physics3dError> StepBody(const Walls& walls, const GameRu
     float descent = 0.0F;
     const bool airborne = body.grounded == 0;
     if (airborne) {
-        const sim::VerticalStep fall = sim::Fall(start.y, body.verticalVelocity, rules.tables.movement.gravity, seconds, arena.floor);
+        const sim::VerticalStep fall = sim::Fall(start.y, body.verticalVelocity, movement.gravity, seconds, arena.floor);
         desiredY = fall.y;
         body.verticalVelocity = fall.velocity;
         descent = std::max(fall.impact, -fall.velocity);
     }
-    const Math::Vec3 movement{step.x, desiredY - start.y, step.z};
+    const Math::Vec3 displacement{step.x, desiredY - start.y, step.z};
     Math::Vec3 end = start;
-    if (Math::LengthSquared(movement) > 0.0F) {
+    if (Math::LengthSquared(displacement) > 0.0F) {
         P::MoveAndSlideConfig config = MoveConfig();
         if (body.grounded != 0) config.planes.push_back(Math::Vec3{0.0F, 1.0F, 0.0F});
         const float invSeconds = static_cast<float>(1.0 / seconds);
-        auto moved = P::MoveAndSlide(walls, BodyShape(height, size.radius), BodyPose(start, height), movement * invSeconds,
+        auto moved = P::MoveAndSlide(walls, BodyShape(height, size.radius), BodyPose(start, height), displacement * invSeconds,
                                      static_cast<float>(seconds), config);
         if (!moved) return Base::Err(std::move(moved).error());
         end = InsideBounds(arena, size.radius, moved->position - Math::Vec3{0.0F, 0.5F * height, 0.0F});
@@ -517,18 +517,20 @@ K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat
     const double seconds = StepSeconds(*time);
     if (!(seconds > 0.0)) return {};
     const std::uint64_t now = tick->value;
+    const StatView view = ViewOf(*rules, items);
     players.ForEach([&](const K::EntityId id, const PlayerInput& input, K::Mut<PlayerCombat> combat, K::Mut<PlayerBody> body) {
         if (failure) return;
         PlayerBody next = body.Read();
         const bool alive = combat.Read().life == sim::LifeState::Alive;
-        auto stepped = StepBody(walls, *rules, next, Playable(input, *info, now), alive, seconds);
+        const sim::Movement movement = FinalMovement(view, id);
+        auto stepped = StepBody(walls, *rules, movement, next, Playable(input, *info, now), alive, seconds);
         if (!stepped) {
             failure = std::move(stepped).error();
             return;
         }
         if (!(next == body.Read())) body.Get() = next;
         if (!alive) return;
-        const std::uint32_t damage = sim::LandingDamage(rules->tables.movement.gravity, rules->tables.damage, *stepped);
+        const std::uint32_t damage = sim::LandingDamage(movement.gravity, rules->tables.damage, *stepped);
         const bool fellOut = sim::BelowKillHeight(rules->arena, next.feet.y);
         if (damage == 0 && !fellOut) return;
         PlayerCombat after = combat.Read();
@@ -1349,6 +1351,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.character = content.character;
     rules.characterDigest = content.characterDigest;
     rules.body = content.character->bodySize;
+    rules.movementAbility = content.character->movementAbility;
     rules.stats = content.character->stats;
     rules.slots = content.character->equipmentSlots;
     rules.arenaDigest = ArenaDigest(content.arenas[arena]);

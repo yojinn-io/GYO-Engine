@@ -23,6 +23,7 @@
 
 namespace object_fps_pvp::sim {
 void HashValue(GYO::Kernel::Hasher& h, const MovementRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const MovementAbility& v);
 void HashValue(GYO::Kernel::Hasher& h, const FallDamage& v);
 void HashValue(GYO::Kernel::Hasher& h, const DamageRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const BodySize& v);
