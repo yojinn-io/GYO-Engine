@@ -81,9 +81,11 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot) {
         const ShownGroundItem now{item.name, item.count, item.fits};
         const ShownGroundItem* had = world.Get<ShownGroundItem>(item.id);
         if (had == nullptr) {
-            // Its box from its bottom's centre, where it lies (an item on the ground does not move).
-            world.Insert(item.id, T::Transform{item.lying.position,
-                                               Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, item.lying.yaw)});
+            // Its box from its bottom's centre, where it lies (an item on the ground does not move). A World's own insert
+            // takes no hook: the GlobalTransform mesh_render draws by is put with the Transform.
+            const T::Transform at{item.lying.position, Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, item.lying.yaw)};
+            world.Insert(item.id, at);
+            world.Insert(item.id, T::GlobalTransform{T::ToMatrix(at)});
             R::Mesh3d mesh;
             mesh.model = BoxModel(item.size, Math::Vec3{0.5F, 0.0F, 0.5F});
             mesh.color = R::Color8{byte(item.color.x), byte(item.color.y), byte(item.color.z), 255};

@@ -26,6 +26,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace object_fps_pvp::character {
@@ -75,8 +77,8 @@ struct CharacterRig final {
     float scale = 1.0F;
     Math::Vec3 anchor{};
     std::vector<HitShapeDefinition> hitShapes;
-    std::uint32_t weaponNode = 0;
-    Math::Matrix4 weaponMount{};
+    // The presentation's sockets: each name and the body node it is.
+    std::vector<std::pair<std::string, std::uint32_t>> sockets;
 };
 
 // Reads the character under root (the game's asset directory). nullopt with error naming the file and what was wrong
@@ -102,8 +104,15 @@ void ModelSpace(const CharacterRig& rig, const std::vector<Model::LocalTransform
 [[nodiscard]] std::vector<HitShape> PlaceHitShapes(const CharacterRig& rig, const std::vector<Math::Matrix4>& modelSpace,
                                                    const Math::Vec3& feet, float yaw);
 
-// The third-person weapon's world matrix (the mount on its node, times the body's placement).
-[[nodiscard]] Math::Matrix4 WeaponToWorld(const CharacterRig& rig, const std::vector<Math::Matrix4>& modelSpace,
-                                          const Math::Vec3& feet, float yaw);
+// The body node of a socket (nullopt: the character has no socket of that name).
+[[nodiscard]] std::optional<std::uint32_t> SocketNode(const CharacterRig& rig, std::string_view socket);
+
+// A weapon's grip as a matrix on its socket's node.
+[[nodiscard]] Math::Matrix4 GripMatrix(const sim::WeaponGrip& grip);
+
+// The third-person weapon's world matrix: its grip (GripMatrix) on the socket's node (SocketNode), times the body's
+// placement.
+[[nodiscard]] Math::Matrix4 WeaponToWorld(const CharacterRig& rig, const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet,
+                                          float yaw, std::uint32_t socketNode, const Math::Matrix4& grip);
 
 } // namespace object_fps_pvp::character

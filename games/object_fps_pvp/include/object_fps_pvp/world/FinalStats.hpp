@@ -1,7 +1,7 @@
 #pragma once
 
 // The values the rules act with (inventory-i1 declaration 2.5; integration declaration S10): each owner keeps base
-// values -- a weapon its rules (weapon.json), a character its health (character.json), a mode its rule tables -- and
+// values -- a weapon its rules (weapon.json), a character its health (character.json), the rules their tables (world/Rules.hpp) -- and
 // whatever acts on them reads the final value here: the base value, and later what modifies it (a modifier is a
 // component on an item, found by these functions; none yet, so the base value is the final one). Final values are
 // not kept: they are computed when used.

@@ -19,7 +19,7 @@ struct SpawnPoint final {
 // An arena file (maps/*.json, version 5): one map and, optionally, one scene played together, with what the ground
 // decides -- the arena's size, the spawns, the map it plays on (the catalog id of the tool's chunked map, read as an
 // asset when a World is built; world/ArenaLoad.hpp), the scene that furnishes it (doors and the like, another file),
-// and its bounds. The rules a match plays with are the mode's (world/Modes.hpp), the body the character's
+// and its bounds. The rules a match plays with are its layers' (world/Rules.hpp), the body the character's
 // (sim/BodySize.hpp): a map adapts to the rules, it does not decide them. The bounds are what the ground decides, not
 // colliders: no body goes outside [radius, width - radius] x [radius, depth - radius] (an invisible wall, with the
 // character's radius), a floor plane may stand at a height (an arena whose map has no ground of its own), and a body
@@ -39,7 +39,7 @@ struct ArenaContent final {
     float killHeight = 0.0F;
 };
 
-// The longest id an arena or a mode has (the bytes MatchInfo carries for each).
+// The longest id an arena or a team rule has (the bytes MatchInfo carries for each).
 inline constexpr std::size_t kMaxContentIdBytes = 64;
 
 inline constexpr std::size_t kMinimumSpawns = 2;

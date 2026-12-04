@@ -5,14 +5,16 @@
 //
 //   { "version": 1,
 //     "rules": { "shot_damage": 25, "maximum_shot_damage": 50, "shot_range": 100, "cooldown_seconds": 0.1666...,
-//                "body_action": "shoot",
+//                "body_action": "shoot", "hide_seconds": 0.367, "draw_seconds": 0.833, "automatic": false,
 //                "magazine": { "capacity": 12, "reload_seconds": 1.5, "caliber": "nail" } },
 //     "viewmodel": "viewmodel/....json", "world": "world/character.json" }
 //
-// rules holds what every weapon has; its magazine, what a weapon that uses a magazine has (none: the weapon uses no
-// ammunition and cannot reload, as fists). Every value is a base value: the rules act with the final values
-// (world/FinalStats.hpp). viewmodel and world are the first- and third-person definitions, relative to the weapon's
-// folder (world optional: none, nothing is drawn in the third person's hand); only a Client reads them.
+// rules holds what every weapon has (hide_seconds and draw_seconds: how long putting it away and taking it out take
+// when the player changes weapons; automatic: whether holding the trigger keeps firing on its cooldown); its magazine,
+// what a weapon that uses a magazine has (none: the weapon uses no ammunition and cannot reload, as fists). Every value
+// is a base value: the rules act with the final values (world/FinalStats.hpp). viewmodel and world are the first- and
+// third-person definitions, relative to the weapon's folder (world optional: none, nothing is drawn in the third
+// person's hand); only a Client reads them.
 
 #include <cstdint>
 #include <optional>
@@ -40,6 +42,12 @@ struct WeaponRules final {
     float shotRange = 0.0F;
     double cooldownSeconds = 0.0;
     BodyAction bodyAction = BodyAction::Shoot;
+    // Changing weapons (weapon-switch declaration 4.2): this one is put away over hideSeconds, the next taken out
+    // over its drawSeconds.
+    double hideSeconds = 0.0;
+    double drawSeconds = 0.0;
+    // Held fire keeps firing on the cooldown (else one shot per press).
+    bool automatic = false;
     // None: it uses no ammunition and cannot reload.
     std::optional<MagazineRules> magazine;
     friend bool operator==(const WeaponRules&, const WeaponRules&) = default;
@@ -63,9 +71,10 @@ inline constexpr std::size_t kMaxCaliberBytes = 32;
 [[nodiscard]] std::optional<std::vector<std::string>> ParseWeaponList(std::string_view text, std::string& error);
 
 // Reads a weapon file (path left empty: the table's entry is the caller's). nullopt with error: not version 1; a member
-// of rules missing or of the wrong kind; a damage not a whole number of milli-points from 0 to 2^32 - 1; shot_range or
-// cooldown_seconds not a finite positive number; body_action not "shoot"; magazine not an object, or one of its three
-// members missing or of the wrong kind, reload_seconds not a finite positive number, capacity not a whole number from 1
+// of rules missing or of the wrong kind; a damage not a whole number of milli-points from 0 to 2^32 - 1; shot_range not
+// a finite positive number; cooldown_seconds, hide_seconds or draw_seconds not a finite positive number; automatic not a
+// boolean; body_action not "shoot"; magazine not an object, or one of its three members missing or of the wrong kind,
+// reload_seconds not a finite positive number, capacity not a whole number from 1
 // to 2^32 - 1, caliber not of 1 to 32 bytes; viewmodel missing, viewmodel or world not a path inside the content.
 [[nodiscard]] std::optional<WeaponDefinition> ParseWeapon(std::string_view text, std::string& error);
 

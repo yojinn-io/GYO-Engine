@@ -53,6 +53,9 @@ void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v) {
     HashValue(h, v.shotRange);
     HashValue(h, v.cooldownSeconds);
     HashValue(h, static_cast<std::uint8_t>(v.bodyAction));
+    HashValue(h, v.hideSeconds);
+    HashValue(h, v.drawSeconds);
+    HashValue(h, static_cast<std::uint8_t>(v.automatic ? 1 : 0));
     HashValue(h, static_cast<std::uint8_t>(v.magazine.has_value() ? 1 : 0));
     if (v.magazine) {
         HashValue(h, v.magazine->capacity);
@@ -75,6 +78,10 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) { HashValue(h, v.respawnSeconds); }
+
+void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v) { HashValue(h, v.reach); }
+
+void HashValue(GYO::Kernel::Hasher& h, const GroundItemRules& v) { HashValue(h, v.reach); }
 
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v) {
     HashValue(h, v.maximumHp);

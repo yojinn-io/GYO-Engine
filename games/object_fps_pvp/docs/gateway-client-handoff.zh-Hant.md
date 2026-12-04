@@ -24,7 +24,7 @@
 |---|---|---|---|
 | `POST /v1/session` | — | `{"deviceId":"<1..128 個可見 ASCII>"}` | `{"userId":7,"sessionToken":"…","expiresAt":<Unix 秒>}` |
 | `GET /v1/rooms` | Bearer | — | `{"rooms":[{"id","mode","map","players","capacity","state":"open"}]}`（只列 open） |
-| `POST /v1/rooms` | Bearer、Idempotency-Key | `{"mode":"<mode id>","map":"<arena id>"}`（mode：Match 已安裝的模式，`modes/modes.json`；修訂前是 `coop`／`survival`） | 房間（建的人自動加入、是房主） |
+| `POST /v1/rooms` | Bearer、Idempotency-Key | `{"mode":"<mode id>","map":"<expedition id>"}`（mode：Match 已安裝的模式，`modes/modes.json`；修訂前是 `coop`／`survival`。map：Match 已安裝的遠征，`expeditions/expeditions.json`；2026-12-03 前是 arena id，現有的 arena 各有一個同 id 的一段遠征） | 房間（建的人自動加入、是房主） |
 | `GET /v1/rooms/{id}` | Bearer | — | 房間：`{"id","mode","map","players","capacity","state","owner","members":[{"userId","ready"}],"connect"?}` |
 | `POST /v1/rooms/{id}/join` | Bearer、Idempotency-Key | — | 房間（加入別的房會自動離開原本的 open 房） |
 | `POST /v1/rooms/{id}/ready` | Bearer、Idempotency-Key | `{"ready":true\|false}` | 房間 |
@@ -75,7 +75,7 @@ build/target/_services/object_fps_pvp/bin/gyo_object_fps_pvp-services all --gate
 ```
 
 - 服務的執行檔由 `cmake --build <build> --target gyo_object_fps_pvp-services` 產生（要 Go）。
-- `--content` 讓房間只收 Match 有的地圖（`pvp_training_v1`、`pvp_corners_v1`、`biome_trial`；檔名不是 id）。
+- `--content` 讓房間只收 Match 有的地圖（content 的遠征 id，`expeditions/expeditions.json` 列的檔裡的 `id`；檔名不是 id）。matches 起 Match 時帶 `--expedition <房間的 map>`（2026-12-03 前是 `--arena`）。
 - Match 由 matches 服務起在 7800～7899（`--first-port`／`--last-port`），advertise 預設 127.0.0.1（跨機時給 `--advertise`）。
 - 一行一行試：`curl -s -X POST localhost:7700/v1/session -d '{"deviceId":"x"}'`，再帶 `Authorization: Bearer …` 建房、ready、start、GET 房間。
 
