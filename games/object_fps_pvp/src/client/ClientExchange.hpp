@@ -45,7 +45,7 @@ struct HeldView final {
         friend bool operator==(const MagazineView&, const MagazineView&) = default;
     };
     std::uint32_t weapon = 0;
-    std::string item;  // its item definition's id (the HUD names the weapon by it)
+    std::string item;  // its item definition's id (the HUD names the weapon by it; empty: the default weapon, no item)
     std::optional<MagazineView> magazine;
     std::optional<std::uint32_t> rounds;
     std::optional<std::uint32_t> carried;
