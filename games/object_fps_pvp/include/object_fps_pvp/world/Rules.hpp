@@ -16,7 +16,8 @@
 // one layer only: two layers naming one kind is content that does not load (nothing overrides anything: which layer
 // owns a kind is seen at a glance). Each layer is read on its own and the layers are composed when a World is built
 // (ComposeRules). The kinds the game knows (RuleKinds in Rules.cpp), each a file under the content root, and the ends
-// that require them: movement (sim/MovementRules.hpp, both), damage (sim/DamageRules.hpp, neither; none: a landing
+// that require them: movement (sim/MovementRules.hpp, both: the world's gravity and hold_jump; a character's speeds
+// and jump are its own, character.json's movement), damage (sim/DamageRules.hpp, neither; none: a landing
 // never hurts), death (sim/DeathRules.hpp, both), interaction and ground_items (sim/ReachRules.hpp, both). The weapons
 // and the items are the game's content (sim/WeaponRules.hpp, sim/ItemDefinition.hpp), the same in every match, and go
 // into every rules digest. The arena a match plays adapts to the rules: it decides none of them (arena-rules-split
