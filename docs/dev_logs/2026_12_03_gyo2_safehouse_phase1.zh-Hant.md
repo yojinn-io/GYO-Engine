@@ -83,3 +83,4 @@ Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a
 - 修正中的突變：相關 35 個第一次 33 killed。`pvp-train-leave-writes`（離開時寫死亡數）與新的 `pvp-train-leave-writes-save` 存活：訓練圖測試在 Client 開始遊玩前就殺死玩家，Client 沒記到死亡、寫進去的是 0，存檔位元組不變。改成等 `playing` 之後才殺（和既有測試同一寫法），結算那案也死一次；並拿掉訓練圖結算分支多設的 `settled`（`request.next` 已經擋住重複；`settled` 讓 `WriteDeathsOnLeave` 跳過、遮住「不收的場地不寫」的判斷）。處理後全殺。
 - 修正後：建置無警告；CTest `-R object_fps_pvp`（含 network）19/19；`client: training*` 3 案、`world: training*` 1 案全過。
 - L1 `bfbda0a3e`（run 47389517003）：windows-x64、macos-arm64 success；linux-x64 在警告比較失敗：GCC 對 `ExpeditionChoice` 的 designated initializer 省略的成員報 `-Wmissing-field-initializers`（clang 不報）。照 `ScreenChange` 的寫法給成員加 `{}`。
+- L1 `52ab1b858`（run 47399191137）：`L1 / linux-x64`、`windows-x64`、`macos-arm64` 三個 job 都是 success。T 完成，等使用者在主會話說「合併」。

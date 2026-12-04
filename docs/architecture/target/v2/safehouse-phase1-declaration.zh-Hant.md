@@ -15,7 +15,7 @@
 | 批 | 狀態 | 備註 |
 |---|---|---|
 | **E1** `v8-product-expedition` | **已合併**（#421，`49de83e55`，使用者在主會話說「合併 #421」） | 純粹 Code Review 已處理（第 1.6 節）；相關突變 33/33；L1 三平台 success（`d321de24d`，run 46932316427）；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
-| **T** `v8-product-training-no-save` | 純粹 Code Review 已處理（第 2.8 節），等 L1 | 分支 `claude/gyo2-safehouse-phase1-t`（PR #431）；CTest 19/19；相關突變處理後全殺（dev_log） |
+| **T** `v8-product-training-no-save` | 完成，等使用者在主會話說「合併 #431」 | 分支 `claude/gyo2-safehouse-phase1-t`（PR #431）；CTest 19/19；相關突變處理後全殺；純粹 Code Review 已處理（第 2.8 節）；L1 三平台 success（run 47399191137，dev_log） |
 | **S1** `-safehouse-base` | 等 E1、T | Goxel 圖未到，先用初稿 |
 | **S4** `-stash-ui` | 等 S1 | — |
 
