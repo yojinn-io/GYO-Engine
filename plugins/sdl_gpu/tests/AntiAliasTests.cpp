@@ -3,7 +3,8 @@
 // whose edge runs through pixel centres drawn on a multisampled picture, resolved and copied onto the target by
 // render's ComposePasses, against the same triangle with one sample; the resolved picture sampled by a 2D pass; and a
 // picture through the FXAA pass against the tests' CPU reference of the same steps (FxaaReference.hpp). Tags "[ga-...]"
-// are the mutants' expectations.
+// are the mutants' expectations. A later camera's anti-aliased picture over an earlier camera's is put on premultiplied
+// (Q-D2R-1 A): red and blue add up at each pixel.
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -44,6 +45,7 @@ namespace {
 
 constexpr R::Color8 kBlack{0, 0, 0, 255};
 constexpr R::Color8 kRed{255, 0, 0, 255};
+constexpr R::Color8 kBlue{0, 0, 255, 255};
 
 G::GPUDevice& Device() {
     static std::unique_ptr<G::GPUDevice> device = [] {
@@ -133,8 +135,8 @@ R::ExtractedCamera CameraOn(const R::TextureId picture, const std::optional<R::T
     R::ExtractedCamera camera;
     camera.is3d = true;
     camera.clear = kBlack;
-    camera.picture = picture;
-    camera.multisampled = multisampled;
+    camera.picture = R::CameraPicture{picture, std::nullopt, std::nullopt};
+    camera.picture->multisampled = multisampled;
     camera.depth = depth;
     camera.computed.viewport = C::Viewport{{0, 0}, {8, 8}};
     return camera;
@@ -150,6 +152,47 @@ R::RenderCommands Composed(const R::ExtractedCamera& camera) {
     R::RenderCommands out;
     R::ComposePasses(cameras, passes, TestShaderNames(), out);
     return out;
+}
+
+// The frame of two cameras on the main target: the first clears it blue and draws nothing; later, without a colour,
+// draws a red triangle (corners over extent) on its picture, its output pass putting that over the blue (ComposePasses).
+Picture Overlaid(AaCase& c, const float extent, const std::array<std::array<float, 2>, 3> corners, R::ExtractedCamera later) {
+    const C::Viewport whole{{0, 0}, {static_cast<int>(c.size.width), static_cast<int>(c.size.height)}};
+    R::ExtractedCamera background;
+    background.entity = 1;
+    background.clear = kBlue;
+    background.computed.viewport = whole;
+    later.entity = 2;
+    later.order = 1;
+    later.is3d = true;
+    later.clear = std::nullopt;
+    later.computed.viewport = whole;
+    R::ExtractedCameras cameras;
+    cameras.cameras = {background, later};
+    R::CameraPasses passes;
+    passes.byCamera.resize(2);
+    passes.byCamera[1][R::CameraPhase::Opaque].push_back(Triangle(R::PhaseTarget(later, R::CameraPhase::Opaque), later.depth, extent, corners, kRed));
+    R::RenderCommands out;
+    R::ComposePasses(cameras, passes, TestShaderNames(), out);
+    return c.Frame(out);
+}
+
+// Red at coverage k over blue, put on premultiplied, is (255 k, 0, 255 (1 - k)): red and blue add up to 255 at every
+// pixel (straight alpha would take k twice and leave the edge dark). between: how many pixels are neither colour.
+bool AddsUp(const Picture& p, int& between, const char* tag) {
+    bool sums = true;
+    between = 0;
+    for (std::uint32_t y = 0; y < p.image.size.height; ++y) {
+        for (std::uint32_t x = 0; x < p.image.size.width; ++x) {
+            const R::Color8 got = p.At(x, y);
+            if (std::abs(got.r + got.b - 255) > 3 || got.g > 1) {
+                sums = false;
+                MESSAGE(tag << " pixel (" << x << ", " << y << ") is " << Text(got));
+            }
+            if (got.r >= 32 && got.r <= 224) ++between;
+        }
+    }
+    return sums;
 }
 
 bool Hard(const R::Color8 c) { return Within(c, kRed, 1) || Within(c, kBlack, 1); }
@@ -223,15 +266,13 @@ TEST_CASE("sdl_gpu msaa: 8 samples where the device takes them; else the most it
     const Picture eight = c.Frame(Composed(CameraOn(picture, multisampled, depth)));
     MESSAGE("8 samples: " << std::string(eight.tally.fewerSamples == 0 ? "taken" : "fewer, counted ") << eight.tally.fewerSamples << "; skipped draws "
                           << eight.tally.skippedDraws);
-    // Fewer for one format than for the other skips the draws (counted); else the edge is between as with 4.
-    CHECK_MESSAGE((eight.tally.skippedDraws == 0 || eight.tally.fewerSamples > 0), "[ga-msaa8-skip-counted] draws skipped only where samples were fewer");
-    if (eight.tally.skippedDraws == 0) {
-        bool softEdge = true;
-        for (std::uint32_t i = 0; i < 8; ++i) {
-            if (!Between(eight.At(i, i))) softEdge = false;
-        }
-        CHECK_MESSAGE(softEdge, "[ga-msaa8-edge] each edge pixel between the two");
+    // Fewer samples, the colour and its depth alike: the draws are drawn, the edge between as with 4.
+    CHECK_MESSAGE(eight.tally.skippedDraws == 0, "[ga-msaa8-drawn] whatever samples the device takes, the colour and its depth take the same: drawn");
+    bool softEdge = true;
+    for (std::uint32_t i = 0; i < 8; ++i) {
+        if (!Between(eight.At(i, i))) softEdge = false;
     }
+    CHECK_MESSAGE(softEdge, "[ga-msaa8-edge] each edge pixel between the two");
 }
 
 TEST_CASE("sdl_gpu fxaa: an edge's pixels come out between, flat areas as they are; every pixel the CPU's, within two") {
@@ -290,6 +331,46 @@ TEST_CASE("sdl_gpu fxaa: an edge's pixels come out between, flat areas as they a
     CHECK_MESSAGE(flat, "[ga-fxaa-flat] a pixel whose neighbours are all its colour is as it is");
     CHECK_MESSAGE(between > 0, "[ga-fxaa-edge] pixels by the edge come out between the two colours");
     MESSAGE("pixels between: " << between);
+}
+
+TEST_CASE("sdl_gpu msaa: a later camera's anti-aliased edge over an earlier camera's picture is its coverage of its colour, the rest what is under it") {
+    {
+        AaCase c(R::TargetSize{8, 8});
+        R::ExtractedCamera later;
+        later.picture = R::CameraPicture{c.Target(R::RenderTargetFormat::Rgba8Unorm), c.Target(R::RenderTargetFormat::Rgba8Unorm, 4), std::nullopt};
+        later.depth = c.Target(R::RenderTargetFormat::Depth, 4);
+        const Picture p = Overlaid(c, 8.0F, kDiagonal, later);
+        REQUIRE_MESSAGE(p.tally.skippedDraws == 0, "[ga-over-msaa-drawn] " << p.tally.lastRefusal);
+        int between = 0;
+        CHECK_MESSAGE(AddsUp(p, between, "msaa"), "[ga-over-msaa] Msaa: each edge pixel red by its coverage, blue by the rest");
+        CHECK_MESSAGE(between > 0, "[ga-over-msaa-edge] the edge's pixels are between");
+    }
+    {
+        AaCase c(R::TargetSize{8, 8});
+        R::ExtractedCamera later;
+        later.hdr = true;
+        later.tonemapping = R::Tonemapping::Method::None;
+        later.picture =
+            R::CameraPicture{c.Target(R::RenderTargetFormat::Rgba16Float), c.Target(R::RenderTargetFormat::Rgba16Float, 4), std::nullopt};
+        later.depth = c.Target(R::RenderTargetFormat::Depth, 4);
+        const Picture p = Overlaid(c, 8.0F, kDiagonal, later);
+        REQUIRE_MESSAGE(p.tally.skippedDraws == 0, "[ga-over-hdr-drawn] " << p.tally.lastRefusal);
+        int between = 0;
+        CHECK_MESSAGE(AddsUp(p, between, "hdr"), "[ga-over-hdr] Hdr and Msaa: the curve takes the colour without its coverage, the bytes times it again");
+        CHECK_MESSAGE(between > 0, "[ga-over-hdr-edge] the edge's pixels are between");
+    }
+    {
+        AaCase c(R::TargetSize{16, 16});
+        constexpr std::array<std::array<float, 2>, 3> kShallow{{{-1.0F, 2.3F}, {17.0F, 2.3F}, {-1.0F, 9.1F}}};
+        R::ExtractedCamera later;
+        later.fxaa = R::Fxaa{};
+        later.picture = R::CameraPicture{c.Target(R::RenderTargetFormat::Rgba8Unorm), std::nullopt, std::nullopt};
+        const Picture p = Overlaid(c, 16.0F, kShallow, later);
+        REQUIRE_MESSAGE(p.tally.skippedDraws == 0, "[ga-over-fxaa-drawn] " << p.tally.lastRefusal);
+        int between = 0;
+        CHECK_MESSAGE(AddsUp(p, between, "fxaa"), "[ga-over-fxaa] Fxaa: its alpha filtered with its colour, red and blue add up");
+        CHECK_MESSAGE(between > 0, "[ga-over-fxaa-edge] the edge's pixels are between");
+    }
 }
 
 } // namespace GYO::Plugins::SDLGPU

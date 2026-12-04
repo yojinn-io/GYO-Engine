@@ -198,5 +198,7 @@ float4 main(FullscreenVarying input) : SV_Target0
     } else {
         finalUv.x += finalOffset * stepLength;
     }
-    return float4(picture.SampleLevel(pictureSampler, finalUv, 0.0f).rgb, centerSample.a);
+    // All four channels, as the picture's colours are premultiplied: an edge's coverage is filtered with its colour
+    // (Q-D2R-1 A; Bevy keeps the centre's alpha, its main texture being opaque).
+    return picture.SampleLevel(pictureSampler, finalUv, 0.0f);
 }

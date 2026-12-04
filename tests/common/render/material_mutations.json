@@ -249,8 +249,8 @@
     "render-pipeline-declaration 17.6 RD-16"
    ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-   "find": "            if (p.colour == colour && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;",
-   "replace": "            const bool sameColour = p.colour.has_value() == colour.has_value() &&\n                                    (!colour || (p.colour->format == colour->format && p.colour->blend == colour->blend));\n            if (sameColour && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;",
+   "find": "            if (p.samples == samples && p.colour == colour && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;",
+   "replace": "            const bool sameColour = p.colour.has_value() == colour.has_value() &&\n                                    (!colour || (p.colour->format == colour->format && p.colour->blend == colour->blend));\n            if (p.samples == samples && sameColour && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu material: a material's textures*",
    "expect": "\\[gm\\-shader\\-pipeline\\]"

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Declared mutants of MSAA and FXAA (render-pipeline D declaration section 2, v8-arch-gyo2-render-d2; 判定 D2-1 to D2-6; render RD〔MSAA〕, RD〔相機的畫面〕, RD-14, RD-12, RP-3, RD-4, numbers given by the main session). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The ga- mutants need a GPU (label gpu, Lavapipe); the shader ones (fxaa.frag.hlsl, copy.frag.hlsl) rebuild the embedded shaders. Kept elsewhere, not repeated: a later camera's output pass replacing (cp-hdr-always-replaces, hdr_mutations.json: the same find and replace for every output pass), the picture read at its nearest texel (tm-sync-filter, hdr_mutations.json, rewritten with D2). Not added (with the reason): TAA run on a multisampled camera and SSAO likewise (neither exists yet: they come with D3 and C4, whose cases add them); the backend's count of fewer samples (whether a device takes 8 is the device's: Metal takes 8, Lavapipe 4 and counts 2, colour and depth; a case that cannot ask the device cannot tell a count left out, so sdl_gpu msaa's 8-sample case prints it and checks only that draws are skipped where samples were fewer); the shader's edge threshold and its minimum swapped (no pixel of the GPU case lies between the two thresholds; the thresholds' order is guarded on the data side by aa-fxaa-lanes-swapped and aa-fxaa-thresholds-swapped); a multisampled texture made with the sampler usage (SDL's validation asserts it, SDL_gpu.c:1265-1271); FXAA's luma taken as Bevy takes it (its square root) and the first step of the edge search taken back on the uv2 side (Bevy's uv2 - offset): both survived sdl_gpu fxaa (run 2026-12-04, Lavapipe), every pixel within two of the CPU reference, so they guard nothing the case can see (the two differences from Bevy are written in fxaa.frag.hlsl's header).",
+  "description": "Declared mutants of MSAA and FXAA (render-pipeline D declaration section 2, v8-arch-gyo2-render-d2; 判定 D2-1 to D2-6; render RD〔MSAA〕, RD〔相機的畫面〕, RD-14, RD-12, RP-3, RD-4, numbers given by the main session). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The ga- mutants need a GPU (label gpu, Lavapipe); the shader ones (fxaa.frag.hlsl, copy.frag.hlsl) rebuild the embedded shaders. Kept elsewhere, not repeated: a later camera's output pass replacing (cp-hdr-always-replaces, hdr_mutations.json: the same find and replace for every output pass), the picture read at its nearest texel (tm-sync-filter, hdr_mutations.json, rewritten with D2). Not added (with the reason): TAA run on a multisampled camera and SSAO likewise (neither exists yet: they come with D3 and C4, whose cases add them); the backend's count of fewer samples (whether a device takes 8 is the device's: Metal takes 8, Lavapipe 4 and counts 2, colour and depth; a case that cannot ask the device cannot tell a count left out, so sdl_gpu msaa's 8-sample case prints it and checks that the draws are drawn); the colour and its depth downgraded each by its own format, as before the D2 review (Metal and Lavapipe take the same samples for every target format, so no case here can tell it); the shader's edge threshold and its minimum swapped (no pixel of the GPU case lies between the two thresholds; the thresholds' order is guarded on the data side by aa-fxaa-lanes-swapped and aa-fxaa-thresholds-swapped); a multisampled texture made with the sampler usage (SDL's validation asserts it, SDL_gpu.c:1265-1271); FXAA's luma taken as Bevy takes it (its square root) and the first step of the edge search taken back on the uv2 side (Bevy's uv2 - offset): both survived sdl_gpu fxaa (run 2026-12-04, Lavapipe), every pixel within two of the CPU reference, so they guard nothing the case can see (the two differences from Bevy are written in fxaa.frag.hlsl's header). Added after the D2 review (Q-D2R-1 A, 2026-12-05): a later camera's output pass put on premultiplied, the backend's premultiplied blend, the tonemapping's alpha taken out and put back, FXAA's alpha filtered (ga-over-*). camera_render handing PictureNeedOf no Fxaa is not a mutant of its own: a camera with Hdr and Fxaa then has no bytes for its tonemapping, which ComposePasses asserts before render.extract's tags are reached (wrong_failure, run 2026-12-05); aa-fxaa-alone-no-picture guards the same decision where the case can see it.",
   "mutants": [
     {
       "id": "aa-msaa-default-sample4",
@@ -38,9 +38,9 @@
         "render-pipeline-d-declaration 判定 D2-2",
         "render RD〔相機的畫面〕"
       ],
-      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "if (camera.hdr || samples > 1 || camera.fxaa) {",
-      "replace": "if (true) {",
+      "file": "engine/modules/render/src/RenderTargets.cpp",
+      "find": "    if (!hdr && samples <= 1 && !fxaa) return std::nullopt;",
+      "replace": "    if (false) return std::nullopt;",
       "target": "gyo_render_tests",
       "cases": "render_extract: Msaa and Fxaa give*",
       "expect": "\\[aa\\-extract\\-off\\]"
@@ -60,19 +60,19 @@
       "expect": "\\[aa\\-extract\\-fxaa\\]"
     },
     {
-      "id": "aa-extract-encoded-dropped",
-      "what": "D2-3: a camera with Hdr and Fxaa asks no picture of bytes for FXAA",
+      "id": "aa-fxaa-alone-no-picture",
+      "what": "D2-2: a 3D camera with Fxaa alone draws on its target (no picture for its FXAA pass)",
       "guards": [
         "render-pipeline-d-declaration 判定 D2-3",
         "render RD〔相機的畫面〕",
         "render RD-14"
       ],
-      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "camera.hdr, samples, camera.hdr && camera.fxaa.has_value()});",
-      "replace": "camera.hdr, samples, false});",
+      "file": "engine/modules/render/src/RenderTargets.cpp",
+      "find": "    if (!hdr && samples <= 1 && !fxaa) return std::nullopt;",
+      "replace": "    if (!hdr && samples <= 1) return std::nullopt;",
       "target": "gyo_render_tests",
       "cases": "render_extract: Msaa and Fxaa give*",
-      "expect": "\\[aa\\-extract\\-hdr\\-fxaa\\]"
+      "expect": "\\[aa\\-extract\\-fxaa\\]"
     },
     {
       "id": "aa-sync-multisampled-not-made",
@@ -82,25 +82,25 @@
         "render RD〔MSAA〕"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "            if (need.samples > 1) made.multisampled = make(need.output, format, need.samples);\n",
+      "find": "            if (need.samples > 1) made.picture.multisampled = make(need.output, format, need.samples);\n",
       "replace": "",
       "target": "gyo_render_tests",
       "cases": "render: camera pictures*",
       "expect": "\\[cp\\-multisampled\\]"
     },
     {
-      "id": "aa-sync-encoded-not-made",
-      "what": "D2-2: a need of a picture of bytes made none",
+      "id": "aa-sync-tonemapped-not-made",
+      "what": "D2-2: a need of Hdr and Fxaa made no bytes for its tonemapping to write",
       "guards": [
         "render-pipeline-d-declaration 判定 D2-2",
         "render RD〔相機的畫面〕"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "            if (need.encoded) made.encoded = make(need.output, RenderTargetFormat::Rgba8Unorm, 1);\n",
+      "find": "            if (need.hdr && need.fxaa) made.picture.tonemapped = make(need.output, RenderTargetFormat::Rgba8Unorm, 1);\n",
       "replace": "",
       "target": "gyo_render_tests",
       "cases": "render: camera pictures*",
-      "expect": "\\[cp\\-encoded\\]"
+      "expect": "\\[cp\\-tonemapped\\]"
     },
     {
       "id": "aa-depth-shared-across-samples",
@@ -222,9 +222,9 @@
         "render-pipeline-d-declaration 判定 D2-2",
         "render RD〔相機的畫面〕"
       ],
-      "file": "engine/modules/render/src/Compose.cpp",
-      "find": "if (camera.multisampled && phase <= CameraPhase::Transparent) return camera.multisampled;",
-      "replace": "if (camera.multisampled && phase <= CameraPhase::PostProcess) return camera.multisampled;",
+      "file": "engine/modules/render/include/engine/render/Compose.hpp",
+      "find": "    case CameraPhase::Transparent: return PhaseSurface::Multisampled;\n    case CameraPhase::PostProcess: return PhaseSurface::Picture;",
+      "replace": "    case CameraPhase::Transparent:\n    case CameraPhase::PostProcess: return PhaseSurface::Multisampled;",
       "target": "gyo_render_tests",
       "cases": "pipeline3d: a multisampled camera draws*",
       "expect": "\\[aa\\-phase\\-resolved\\]"
@@ -237,8 +237,8 @@
         "render RD〔相機的畫面〕"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "ClearOnly(camera.multisampled ? camera.multisampled : camera.picture,",
-      "replace": "ClearOnly(camera.picture,",
+      "find": "ClearOnly(camera.picture->multisampled.value_or(camera.picture->colour),",
+      "replace": "ClearOnly(camera.picture->colour,",
       "target": "gyo_render_tests",
       "cases": "compose: a multisampled camera clears*",
       "expect": "\\[aa\\-msaa\\-clear\\-multisampled\\]"
@@ -251,8 +251,8 @@
         "render RD〔MSAA〕"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "        if (camera.multisampled) out.passes.push_back(PassResolve{*camera.multisampled, *camera.picture});\n        Append(phases.After(CameraPhase::Transparent).first(1), out);",
-      "replace": "        Append(phases.After(CameraPhase::Transparent).first(1), out);\n        if (camera.multisampled) out.passes.push_back(PassResolve{*camera.multisampled, *camera.picture});",
+      "find": "    if (from == PhaseSurface::Multisampled && camera.picture->multisampled) {",
+      "replace": "    if (to == PhaseSurface::Target && camera.picture->multisampled) {",
       "target": "gyo_render_tests",
       "cases": "compose: a multisampled camera clears*",
       "expect": "\\[aa\\-msaa\\-resolve\\-placed\\]"
@@ -265,7 +265,7 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "    } else {\n        out.passes.push_back(CopyPass(shaders, picture, camera.target, viewport, blend));\n    }",
+      "find": "    } else {\n        out.passes.push_back(CopyPass(shaders, picture.colour, camera.target, viewport, blend));\n    }",
       "replace": "    }",
       "target": "gyo_render_tests",
       "cases": "compose: a multisampled camera clears*",
@@ -279,7 +279,7 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "    if (camera.encoded) {",
+      "find": "    if (camera.hdr && camera.fxaa) {",
       "replace": "    if (false) {",
       "target": "gyo_render_tests",
       "cases": "compose: the output pass of each*",
@@ -321,8 +321,8 @@
         "render RD〔MSAA〕"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "            if (p.samples != samples) continue;\n",
-      "replace": "",
+      "find": "if (p.samples == samples && p.colour == colour",
+      "replace": "if (p.colour == colour",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu msaa: 4 samples*",
       "expect": "\\[ga\\-msaa\\-"
@@ -335,7 +335,7 @@
         "render RD〔MSAA〕"
       ],
       "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
-      "find": "colour.store_op = SDL_GPU_STOREOP_RESOLVE_AND_STORE;",
+      "find": "colour.store_op = SDL_GPU_STOREOP_RESOLVE;",
       "replace": "colour.store_op = SDL_GPU_STOREOP_STORE;",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu msaa: 4 samples*",
@@ -368,6 +368,76 @@
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu fxaa:*",
       "expect": "\\[ga\\-fxaa\\-reference\\]"
+    },
+    {
+      "id": "ga-over-later-straight",
+      "what": "Q-D2R-1 A: a later camera's output pass put on by straight alpha (an anti-aliased edge's coverage taken twice: dark)",
+      "guards": [
+        "render-pipeline-d-declaration 2.3 point 2 (Q-D2R-1 A)",
+        "render RD-14"
+      ],
+      "file": "engine/modules/render/src/Compose.cpp",
+      "find": "first ? BlendMode::Opaque : BlendMode::Premultiplied",
+      "replace": "first ? BlendMode::Opaque : BlendMode::Alpha",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu msaa: a later camera*",
+      "expect": "\\[ga\\-over\\-msaa\\]"
+    },
+    {
+      "id": "ga-over-premultiplied-as-straight",
+      "what": "Q-D2R-1 A: the backend blends Premultiplied as straight alpha (the source times its alpha again)",
+      "guards": [
+        "render-pipeline-d-declaration 2.3 point 2 (Q-D2R-1 A)",
+        "render RD-14"
+      ],
+      "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+      "find": "        } else if (blend == R::BlendMode::Premultiplied) {\n            target.blend_state.enable_blend = true;\n            target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;",
+      "replace": "        } else if (blend == R::BlendMode::Premultiplied) {\n            target.blend_state.enable_blend = true;\n            target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu msaa: a later camera*",
+      "expect": "\\[ga\\-over\\-msaa\\]"
+    },
+    {
+      "id": "ga-over-tonemap-coverage-curved",
+      "what": "Q-D2R-1 A: the tonemapping puts a premultiplied colour through its curve (an edge's coverage curved and encoded)",
+      "guards": [
+        "render-pipeline-d-declaration 2.3 point 2 (Q-D2R-1 A)",
+        "render RD-14"
+      ],
+      "file": "engine/modules/render/shaders/tonemapping.frag.hlsl",
+      "find": "    const float3 straight = alpha > 0.0f ? light.rgb / alpha : float3(0.0f, 0.0f, 0.0f);",
+      "replace": "    const float3 straight = light.rgb;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu msaa: a later camera*",
+      "expect": "\\[ga\\-over\\-hdr\\]"
+    },
+    {
+      "id": "ga-over-tonemap-not-remultiplied",
+      "what": "Q-D2R-1 A: the tonemapping writes the colour without its alpha again (straight bytes put on premultiplied: bright edges)",
+      "guards": [
+        "render-pipeline-d-declaration 2.3 point 2 (Q-D2R-1 A)",
+        "render RD-14"
+      ],
+      "file": "engine/modules/render/shaders/tonemapping.frag.hlsl",
+      "find": "    return float4(LinearToSrgb(mapped) * alpha, alpha);",
+      "replace": "    return float4(LinearToSrgb(mapped), alpha);",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu msaa: a later camera*",
+      "expect": "\\[ga\\-over\\-hdr\\]"
+    },
+    {
+      "id": "ga-over-fxaa-centre-alpha",
+      "what": "Q-D2R-1 A: FXAA keeps the centre's alpha (Bevy's), filtering the colour only",
+      "guards": [
+        "render-pipeline-d-declaration 2.3 point 2 (Q-D2R-1 A)",
+        "render RD-14"
+      ],
+      "file": "engine/modules/render/shaders/fxaa.frag.hlsl",
+      "find": "    return picture.SampleLevel(pictureSampler, finalUv, 0.0f);",
+      "replace": "    return float4(picture.SampleLevel(pictureSampler, finalUv, 0.0f).rgb, centerSample.a);",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu msaa: a later camera*",
+      "expect": "\\[ga\\-over\\-fxaa\\]"
     }
   ]
 }

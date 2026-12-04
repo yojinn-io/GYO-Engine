@@ -97,6 +97,12 @@ void SyncTargetTextures(const RenderTargets* source, RenderTextures& textures, T
     mapped.entries = std::move(next);
 }
 
+std::optional<CameraPictureNeed> PictureNeedOf(const std::uint64_t camera, const std::optional<TextureId>& output, const bool hdr,
+                                                 const std::uint32_t samples, const bool fxaa) {
+    if (!hdr && samples <= 1 && !fxaa) return std::nullopt;
+    return CameraPictureNeed{camera, output, hdr, samples, fxaa};
+}
+
 const CameraPictures::Picture* CameraPictures::Of(const std::uint64_t camera) const noexcept {
     for (const Picture& p : pictures) {
         if (p.need.camera == camera) return &p;
@@ -130,9 +136,9 @@ void SyncCameraPictures(const std::span<const CameraPictureNeed> needs, RenderTe
             pictures.pictures.erase(same);
         } else {
             const RenderTargetFormat format = need.hdr ? RenderTargetFormat::Rgba16Float : RenderTargetFormat::Rgba8Unorm;
-            CameraPictures::Picture made{need, make(need.output, format, 1), std::nullopt, std::nullopt};
-            if (need.samples > 1) made.multisampled = make(need.output, format, need.samples);
-            if (need.encoded) made.encoded = make(need.output, RenderTargetFormat::Rgba8Unorm, 1);
+            CameraPictures::Picture made{need, CameraPicture{make(need.output, format, 1), std::nullopt, std::nullopt}};
+            if (need.samples > 1) made.picture.multisampled = make(need.output, format, need.samples);
+            if (need.hdr && need.fxaa) made.picture.tonemapped = make(need.output, RenderTargetFormat::Rgba8Unorm, 1);
             kept.push_back(made);
         }
         const auto drawsWith = [&](const CameraPictures::Depth& d) { return d.output == need.output && d.samples == need.samples; };
@@ -146,9 +152,9 @@ void SyncCameraPictures(const std::span<const CameraPictureNeed> needs, RenderTe
         }
     }
     for (const CameraPictures::Picture& gone : pictures.pictures) {
-        if (gone.encoded) textures.Release(*gone.encoded);
-        if (gone.multisampled) textures.Release(*gone.multisampled);
-        textures.Release(gone.picture);
+        if (gone.picture.tonemapped) textures.Release(*gone.picture.tonemapped);
+        if (gone.picture.multisampled) textures.Release(*gone.picture.multisampled);
+        textures.Release(gone.picture.colour);
     }
     for (const CameraPictures::Depth& gone : pictures.depths) textures.Release(gone.depth);
     pictures.pictures = std::move(kept);

@@ -186,9 +186,7 @@ inline std::array<std::uint8_t, 4> At(const Image& image, const std::uint32_t px
     } else {
         fu += finalOffset * stepLength;
     }
-    std::array<float, 4> out = image.Sample(fu, fv);
-    out[3] = center[3];
-    return bytes(out);
+    return bytes(image.Sample(fu, fv));
 }
 
 } // namespace GYO::Plugins::SDLGPU::FxaaReference

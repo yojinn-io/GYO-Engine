@@ -48,6 +48,57 @@ Owner：渲染 D 段的任務卡。分支 `claude/gyo2-render-d-4b5070`（從 `g
 - **突變（D184，Linux）**：新 `antialias_mutations.json` 第一次 28 個中 24 個 killed：`aa-sync-multisampled-not-made` 是 wrong_failure（沒帶標籤的 `REQUIRE` 先失敗，補標籤）；`aa-resolve-source-single-unchecked` 存活（測試的來源大小也不同，被大小的檢查先抓到；改成同大小、同格式的單一取樣來源）；`ga-fxaa-luma-sqrt`、`ga-fxaa-uv2-stepped-back`（我加的、不在宣告的候選裡）存活：這個場景每個像素仍在 CPU 參考的 ±2 內，從目錄拿掉、理由寫進描述。修完重跑 2/2，目錄 26/26 killed（門檻 30）。既有的（find 落在改動行上、或殺它的測試被改）：`hdr_mutations.json` 31/31、`phase_mutations.json` 3/3、`target_mutations.json` 2/2、`render_mutations.json` 的 `g3-key-*` 3/3、`material_mutations.json` 的 `mt-pipeline-key-without-fragment` 1/1，全 killed。合計 66/66。
 - L1：推送後由主會話看。
 
+## 審查與修正（2026-12-05）
+
+主會話排兩個審查（「排渲染 D、F 的審查」，經監控卡轉）：設計審查（子 agent，Opus／high，批次表〈每批的設計審查〉五項）、純粹 Code Review（`pure-code-reviewer`，Fable／high，prompt 只給範圍）。範圍 `b5a8e6bdc..af73d4972`（D2 一個 commit）。報告在主 checkout 的 `build/evidence/v8-arch-gyo2-render-d2/`。下表「設」＝設計審查、「純」＝純粹 Code Review 的編號。
+
+| 項 | 判 | 理由／做法 |
+|---|---|---|
+| 設 1、設 9、純 3、純 11（`encoded`） | 修 | 「相機要哪些畫面、輸出 pass 怎麼選」原本分在三處，資料寫得出 hdr＋fxaa＋畫面卻沒有輸出前畫面的狀態（FXAA 靜默消失）。改成：要不要畫面只由 `PictureNeedOf` 判；`CameraPictureNeed` 帶 `fxaa`（原因）不帶 `encoded`（推導結果），輸出前畫面由 `SyncCameraPictures` 從「Hdr 且 Fxaa」推；`CameraPicture{colour, multisampled, tonemapped}` 由 `CameraPictures` 與 `ExtractedCamera::picture` 共用；`AppendOutput` 照 `hdr`／`fxaa` 選（缺 `tonemapped` 是 Programmer Error，斷言）。`encoded` 改名 `tonemapped`（和 `ColourSpace::Encoded` 撞義）。 |
+| 設 2、純 4 | 修 | phase 畫在哪張圖只由 `SurfaceOf(phase)`（`PhaseSurface`）定；`PhaseTarget` 照它給目標，`ComposePasses` 逐個 phase 走、在它改變處放 resolve（離開多重取樣畫面）與輸出 pass（到目標），拿掉 `.first(1)`。 |
+| 設 4、純 2 | 修 | 降級改成「對每種 render target 格式都支援的最多 sample 數」：顏色與深度一起降，3D pass 照畫（原本逐格式降、兩者不同時整個 3D pass 被跳過）。`[ga-msaa8-skip-counted]` 改成 `[ga-msaa8-drawn]`（skippedDraws＝0，收緊）。Metal 與 Lavapipe 對三種格式支援一樣，這條在兩台上都打不出差別，沒加突變（記在下面）。純 2 (b)（公開能力值、extract 時夾住）不做：資料側照作者要的值、後端計數，是宣告第 2.3 節定的「告訴外面、不擋」。 |
+| 設 6 | 修 | resolve 照宣告改回 `STOREOP_RESOLVE`（實作寫成了 `RESOLVE_AND_STORE`，多寫回一次多重取樣畫面）。`PassResolve` 的條文補「之後 source 的內容未定」；合成在 resolve 之後不再碰多重取樣畫面（下一幀先清）。 |
+| 設 5 | 修（只改文字） | 「多重取樣的不能取樣」是 SDL_GPU 的限制：`RenderTextures.hpp` 的註解、RD-22 標明，宣告補 RC-D2-5（後端能取樣時放寬）。斷言照留。 |
+| 設 7 | 修 | 3D pipeline 的鍵併回一個比較式（`p.samples == samples && …`），`mt-pipeline-key-without-fragment` 的 find 跟著改寫。 |
+| 設 8、純 10（`MakeTexture`） | 修一半 | `MakeTexture` 的 samples 移到輸出參數 `error` 之前、不再有預設值。`samples` 換 enum 不做（下一列）。 |
+| 純 6、設 8（enum） | 不修 | `RenderTargetDesc::samples` 和 `layers` 同一個寫法（`CreateTarget` 斷言，Programmer Error 用 Assert，AGENTS §1-9）；作者面對的是 `Msaa` enum。換 enum 會動公開資料的形狀，沒有收益。 |
+| 純 11（匿名 namespace）、純 12（`ToFxaaParameters(1, 4)`） | 修 | 合成一個；測試改用 `Sensitivity` 的值。 |
+| 純 5 | 不修 | `Fxaa` 的五級照 Bevy 的 `Sensitivity`（核准的宣告第 2.3 節）；超出範圍的值只有誤用寫得出（不加守衛）；`kIterations` 等寫死同 Bevy 的 shader。 |
+| 純 7 | 不修 | 沒有 `Msaa`＝`Off`、只看 `Camera3d` 是 Q-D2-1 A 與 RC-D2-2；不同 samples 不共用深度是 GPU 的要求（附件的 samples 要一樣）。 |
+| 純 8 | 不修 | 只換 FXAA 時重建全部：切換是少見的事件；畫面跟整個目標大小是 A4 的規則（RC-A4-6、RC-D2-4 管記憶體）；多重取樣畫面沒有 sampler 用途，`Linear` 不影響它。 |
+| 純 9 | 不修 | 只有一個後端；規則表等第二個後端出現再收（AGENTS §2.2 先問該不該存在：現在不需要）。 |
+| 純 10 其他 | 不修 | resolve 是明示的 pass 是宣告核准的偏離（RC-D2-1）；略過 resolve 記在 `skippedDraws`、`fewerSamples` 是事件數，和既有計數同一形狀；SDL 的 sample count 值是連續的 API。 |
+| 純 12 其他 | 不修 | `FxaaReference` 驗後端與取樣的一致，演算法本身由 flat／between 的性質檢查獨立驗（D2 已知的限制）；固定索引就是合成順序的契約；sdl_gpu tests 的 helper 重複是既有的。 |
+| 純 1 | 修（Q-D2R-1 A，使用者定） | 讀程式確認成立：後面的相機的畫面從透明黑開始畫、內容是 premultiplied，straight alpha 疊回去邊緣變暗；D2 之前只有半透明會碰到，D2 起每條邊都會。使用者 2026-12-05「Q-D2R-1 選 A」（HANDOFF `v8-arch-gyo2-render-d2-review-q`；B＝共用主圖、推翻「每台相機一張」）。做法：`BlendMode` 加 `Premultiplied`（render 的公開 enum 多一個值；原本排在 D1 給 bloom 用，提前）；之後的相機的輸出 pass 用它；tonemapping 先除 alpha、過曲線、再乘回；FXAA 連 alpha 一起濾（`FxaaReference` 跟著改）。新 `sdl_gpu.msaa` 一案 `[ga-over-*]`：藍的前一台上疊 MSAA、Hdr＋MSAA（`None`）、FXAA 的紅，逐像素紅＋藍＝255±3。沒改：畫面的清除色不乘 alpha（半透明的清除色在有畫面的相機上照 premultiplied 解讀；沒有畫面的之後相機以 `Opaque` 的四邊形取代 viewport，兩者本來就不同，是 A4 就有的邊角）。 |
+| 設 3 | D3 修訂（Q-D2R-2 B，使用者定） | tonemapping 之後能不能插 pass（Bevy 的 tonemapping 與 FXAA 是 post_process_write 的一般節點）。使用者「Q-D2R-2 選 B」：D3 的「目前的畫面」延伸到 tonemapping 之後，輸出 pass 收成複製一種；寫成小宣告第 3.10 節「D3 修訂 1」，待使用者核准，D2 不動。 |
+
+修正後的測試：`render.data` 加 `[cp-need-*]`（`PictureNeedOf`）、`[cp-encoded]` 改名 `[cp-tonemapped]`、`[aa-output-hdr-fxaa-encoded]` 改名 `[aa-output-hdr-fxaa-tonemapped]`；其餘照新形狀改寫存取（意思不變）。突變：find 落在改動行上的 19 個改寫 find（意思不變；`aa-extract-encoded-dropped` 改成 `aa-extract-fxaa-dropped`、`aa-sync-encoded-not-made` 改成 `aa-sync-tonemapped-not-made`），`render_mutations.json` 的 `g3-cull-front-cw` 照舊是 merge base 就壞的那個。
+
+**改判定的檢證（審查後）**：
+
+| 改的判定 | 守的性質 | 放寬面 | 收緊面 | 放寬的性質由誰繼續守 | 證據 |
+|---|---|---|---|---|---|
+| `[cp-hdr-later-blends]`、`[cp-hdr-each-tonemaps]`、`[aa-output-later-blends]`、`[aa-output-fxaa]`、`[aa-output-copy]`：之後的相機的輸出 pass `Alpha` → `Premultiplied`（Q-D2R-1 A，使用者定） | 之後的相機疊在前面的相機畫的東西上、不蓋掉它沒畫的地方 | 無（不透明處與全透明處兩種混合結果相同） | 部分覆蓋的像素：從「覆蓋率²×顏色」變成「覆蓋率×顏色」 | —（「沒畫的地方留著」由 `sdl_gpu.hdr` 的 `[gh-blend-over]`、`[gh-ui-kept]` 照過；新的 `[ga-over-*]` 守部分覆蓋） | `Pipeline3dTests.cpp`；`hdr_mutations.json` 的 `cp-hdr-always-replaces`、`cp-hdr-always-blends` 改寫 find |
+| `[ga-msaa8-skip-counted]` → `[ga-msaa8-drawn]`（降級時 `skippedDraws == 0`） | 8× 在不支援的裝置上降級 | 無 | 降級後也要畫出來（原本「跳過也算合格」） | — | `AntiAliasTests.cpp` |
+| FXAA 的 CPU 參考 alpha 從「中心的」改成「濾過的」 | FXAA 的每個像素和 GPU 一致 | 無（這個場景不透明，alpha 都是 255） | 透明的畫面上 alpha 也要一致 | — | `FxaaReference.hpp`；`[ga-fxaa-reference]` |
+
+**沒法用突變守的**：顏色與深度一起降級（Metal、Lavapipe 對三種格式支援一樣，退回逐格式降也一樣畫）。
+
+**驗證（2026-12-05，審查後的修正）**：
+- **本機（Apple Silicon、Metal）**：增量建置沒有警告；`ctest -L 'cpu|shader|gpu'` 303/303。
+- **Linux（同上的 docker context、映像、named volume）**：
+  - gcc-14 建置的紀錄 `warning:` 0。修正途中有一次 26 個 `-Wmissing-field-initializers`：測試寫 `CameraPicture{.colour = …}`，gcc 對 designated initializer 也會警告；改成三個欄位都給之後就沒有了。
+  - `ctest --preset ci-linux` 只有 `build.ci` 失敗（容器沒有 `.git`）；`ctest -L gpu` 18/18。
+- **突變（D184）**：
+  - Linux 上跑：`antialias_mutations.json` 31 個中 30 個 killed、`hdr_mutations.json` 52 個中 51 個 killed、`phase_mutations.json` 3/3、`target_mutations.json` 2/2、`render_mutations.json` 4/4（`g3-key-*` 3 個＋`gp-blend-opaque-too`）、`material_mutations.json` 1/1。
+  - 沒殺掉的兩個：
+    - `aa-extract-fxaa-dropped` 是 wrong_failure：need 少了 fxaa 時，Hdr＋Fxaa 的相機在合成時先撞上 `AppendOutput` 的斷言、abort，標籤還沒跑到。改成 `aa-fxaa-alone-no-picture`，在 `PictureNeedOf` 這一側守同一個決定。
+    - `gh-method-lane` 是 stale：tonemapping.frag 改了之後 find 沒跟著改，改寫 find。
+  - 這兩個在本機 Metal 重跑都 killed。合計 93/93（91 個在 Linux、2 個在本機）。
+- **停止條件**：`antialias_mutations.json` 31 個，超過宣告第 2.8 節的「超過 30 → 停下報數量與理由」。
+  - 理由：Q-D2R-1 A（使用者定）加了 5 個 `ga-over-*`（之後的相機的混合、後端的 premultiplied、tonemapping 除 alpha、tonemapping 乘回 alpha、FXAA 濾 alpha），各自抓別的抓不到的錯；扣掉拿掉的 `aa-extract-fxaa-dropped`，淨加 5 個。
+  - 停下回報主會話，門檻交主會話（使用者）定，不自己改。
+
 ## 後續事項（本批之外）
 
 - `docs/architecture/target/v2/scripts/render_mutations.json` 的 `gp-world-no-forget`、`g3-cull-front-cw` 在 merge base（`b5a8e6bdc`）就已找不到 find，不是本批造成的，沒動。

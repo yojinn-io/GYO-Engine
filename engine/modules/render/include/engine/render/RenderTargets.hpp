@@ -100,8 +100,7 @@ inline void HashValue(Kernel::Hasher&, const TargetTextures&) {}
 // let go.
 void SyncTargetTextures(const RenderTargets* source, RenderTextures& textures, TargetTextures& mapped);
 
-// A 3D camera drawing this frame on a picture of its own (render-pipeline D declaration 2.3 point 2: it has Hdr, Msaa
-// above Off or Fxaa), and what that picture needs.
+// A 3D camera drawing this frame on a picture of its own, and what that picture needs (PictureNeedOf).
 struct CameraPictureNeed final {
     std::uint64_t camera = 0;
     // The pass target its own target maps to (nullopt: the main target).
@@ -110,10 +109,27 @@ struct CameraPictureNeed final {
     bool hdr = false;
     // Its Msaa's samples (1: Off).
     std::uint32_t samples = 1;
-    // Its tonemapping writes bytes for a later pass to read (Hdr with Fxaa).
-    bool encoded = false;
+    // It has Fxaa: its output pass is the FXAA pass, which reads bytes (after its tonemapping, with Hdr).
+    bool fxaa = false;
 
     friend bool operator==(const CameraPictureNeed&, const CameraPictureNeed&) = default;
+};
+
+// What a 3D camera with these settings draws on (render-pipeline D declaration 2.3 point 2): a picture of its own when
+// it has Hdr, Msaa above Off (samples above 1) or Fxaa; nullopt: it draws on its target.
+[[nodiscard]] std::optional<CameraPictureNeed> PictureNeedOf(std::uint64_t camera, const std::optional<TextureId>& output, bool hdr,
+                                                             std::uint32_t samples, bool fxaa);
+
+// A camera's picture and the targets that go with it (CameraPictures makes them from its CameraPictureNeed).
+struct CameraPicture final {
+    // What its phases up to PostProcess end on and its output pass reads: Rgba16Float with Hdr, else Rgba8Unorm.
+    TextureId colour{};
+    // With Msaa: the multisampled picture of colour's format its phases up to Transparent draw on, resolved into colour.
+    std::optional<TextureId> multisampled;
+    // With Hdr and Fxaa: the bytes (Rgba8Unorm) its tonemapping writes and its FXAA pass reads.
+    std::optional<TextureId> tonemapped;
+
+    friend bool operator==(const CameraPicture&, const CameraPicture&) = default;
 };
 
 // The render World's targets for those cameras (render-pipeline declaration 16, revision 16.8; D declaration 2.3), all
@@ -133,9 +149,7 @@ struct CameraPictureNeed final {
 struct CameraPictures final {
     struct Picture {
         CameraPictureNeed need;
-        TextureId picture{};
-        std::optional<TextureId> multisampled;
-        std::optional<TextureId> encoded;
+        CameraPicture picture;
     };
     struct Depth {
         std::optional<TextureId> output;

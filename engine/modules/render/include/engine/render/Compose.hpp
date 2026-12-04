@@ -47,6 +47,22 @@ enum class CameraPhase : std::uint8_t {
 };
 inline constexpr std::size_t kCameraPhaseCount = static_cast<std::size_t>(CameraPhase::Overlay) + 1;
 
+// What a camera with a picture (ExtractedCamera::picture) draws a phase on: its multisampled picture (its picture when
+// it has no Msaa) for the scene, its picture for PostProcess, its target for the rest. The one place that says so:
+// PhaseTarget gives the pipelines their pass targets from it, and ComposePasses puts the resolve and the output pass
+// where it changes.
+enum class PhaseSurface : std::uint8_t { Multisampled, Picture, Target };
+[[nodiscard]] constexpr PhaseSurface SurfaceOf(const CameraPhase phase) noexcept {
+    switch (phase) {
+    case CameraPhase::Prepass:
+    case CameraPhase::Opaque:
+    case CameraPhase::Transparent: return PhaseSurface::Multisampled;
+    case CameraPhase::PostProcess: return PhaseSurface::Picture;
+    case CameraPhase::Overlay: return PhaseSurface::Target;
+    }
+    return PhaseSurface::Target;
+}
+
 // One camera's passes, phase by phase.
 class CameraPhases final {
 public:
@@ -90,18 +106,17 @@ inline void HashValue(Kernel::Hasher&, const CameraPasses&) {}
 // A camera with a picture (ExtractedCamera::picture: Hdr, Msaa or Fxaa; render-pipeline declaration section 16, revision
 // 16.8, and D declaration 2.3 point 2) clears its target as one without does, its picture being its own: its picture is
 // cleared whole each frame (its multisampled picture when it has Msaa; to its colour, or transparent black: it draws over
-// what the cameras before it drew, which its picture does not hold); its phases up to PostProcess draw on its pictures
-// (PhaseTarget), a PassResolve after its Transparent phase averaging the multisampled one into the other; then its
-// output pass puts the picture on its target over its viewport (its tonemapping with Hdr, then its FXAA pass with Fxaa;
-// the copy pass with neither), replacing what is there when it is the first camera on the target and blending over it
+// what the cameras before it drew, which its picture does not hold); its phases draw on what SurfaceOf says, a
+// PassResolve averaging the multisampled picture into its picture where the scene ends; then, where its phases reach
+// its target, its output pass puts the picture on its target over its viewport (its tonemapping with Hdr, then its FXAA
+// pass with Fxaa; the copy pass with neither), replacing what is there when it is the first camera on the target and blending over it
 // (alpha) when it is not (Bevy's upscaling, bevy_core_pipeline/src/upscaling/mod.rs:70-78); then its Overlay, bytes on
 // its target (RP-4). So such a camera keeps what earlier cameras drew where it draws nothing, as one without does.
 // shaders: the render World's (RenderShaders.hpp), which names the output passes' shaders.
 void ComposePasses(const ExtractedCameras& cameras, CameraPasses& passes, RenderShaders& shaders, RenderCommands& out);
 
-// Where a camera's passes of a phase draw: a camera with a picture draws its phases up to Transparent on its
-// multisampled picture when it has one, else on its picture, and its PostProcess on its picture; the rest (and every
-// phase of a camera without a picture) on its target. The pipelines take their pass targets from here.
+// Where a camera's passes of a phase draw: for a camera with a picture, the texture of SurfaceOf(phase); for one
+// without, its target. The pipelines take their pass targets from here.
 [[nodiscard]] std::optional<TextureId> PhaseTarget(const ExtractedCamera& camera, CameraPhase phase) noexcept;
 
 // A Hdr camera's tonemapping pass: the built-in full-screen shader (ShaderAbi.hpp, kTonemappingFragmentSource; its id

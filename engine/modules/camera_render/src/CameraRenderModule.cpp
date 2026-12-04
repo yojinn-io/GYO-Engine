@@ -158,9 +158,7 @@ SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hd
         if (const Render::Fxaa* f = fxaas.Get(camera.entity)) camera.fxaa = *f;
         const Render::Msaa* m = msaas.Get(camera.entity);
         const std::uint32_t samples = m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1;
-        if (camera.hdr || samples > 1 || camera.fxaa) {
-            needs.push_back(Render::CameraPictureNeed{camera.entity, camera.target, camera.hdr, samples, camera.hdr && camera.fxaa.has_value()});
-        }
+        if (const auto need = Render::PictureNeedOf(camera.entity, camera.target, camera.hdr, samples, camera.fxaa.has_value())) needs.push_back(*need);
     }
     Render::SyncCameraPictures(needs, textures.Get(), pictures.Get());
     for (Render::ExtractedCamera& camera : cameras.Get().cameras) {
@@ -168,8 +166,6 @@ SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hd
         std::uint32_t samples = 1;
         if (const Render::CameraPictures::Picture* p = pictures.Read().Of(camera.entity)) {
             camera.picture = p->picture;
-            camera.multisampled = p->multisampled;
-            camera.encoded = p->encoded;
             samples = p->need.samples;
         }
         camera.depth = pictures.Read().DepthOf(camera.target, samples);

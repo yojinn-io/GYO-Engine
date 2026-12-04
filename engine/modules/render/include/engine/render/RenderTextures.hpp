@@ -151,9 +151,10 @@ struct RenderTargetDesc final {
     std::uint32_t layers = 1;
     // The samples of each pixel: 1, 2, 4 or 8 (render-pipeline D declaration 2.3 point 3; SDL_GPUSampleCount). Above 1
     // (multisampled, a plane): passes draw on it and a PassResolve averages it into a target of one sample; nothing
-    // samples it (SDL_GPU makes such a texture with no sampler use, SDL_gpu.c:1265-1271). A 3D pass's depth takes as
-    // many as its colour target. A device that takes fewer for its format draws it with the most it takes (counted by
-    // the backend).
+    // samples it, a limit of today's backend rather than of the data (SDL_GPU makes such a texture with no sampler use,
+    // SDL_gpu.c:1265-1271; wgpu samples one). A 3D pass's depth takes as many as its colour target. A device that takes
+    // fewer draws it with the most it takes for every target format, so a colour target and its depth stay alike
+    // (counted by the backend).
     std::uint32_t samples = 1;
 
     friend bool operator==(const RenderTargetDesc&, const RenderTargetDesc&) = default;

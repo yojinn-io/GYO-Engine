@@ -73,12 +73,17 @@ enum class BlendMode : std::uint8_t {
     Alpha = 1,
     // The source replaces the target, alpha included (Bevy's AlphaMode2D::Opaque).
     Opaque,
+    // Premultiplied alpha (the source's colour already times its alpha): colour = src + dst * (1 - src.a); alpha the
+    // same (Bevy's BlendState::PREMULTIPLIED_ALPHA_BLENDING). A camera's picture holds such colours (its draws start
+    // on transparent black), so a later camera's output pass puts it on the target with this (Q-D2R-1 A).
+    Premultiplied,
 };
 
 [[nodiscard]] constexpr const char* ToString(const BlendMode mode) noexcept {
     switch (mode) {
     case BlendMode::Alpha: return "Alpha";
     case BlendMode::Opaque: return "Opaque";
+    case BlendMode::Premultiplied: return "Premultiplied";
     }
     return "Unknown";
 }
@@ -381,7 +386,8 @@ struct PassDepth final : MeshGeometry {
 // servers/rendering/rendering_device.h:489): each pixel of target becomes the average of source's samples at it, the
 // whole target replaced. source is multisampled (RenderTargetDesc::samples above 1), target is not; both of one format
 // and one size: otherwise a Programmer Error (FirstMismatchedResolve). It draws on target and reads source (WritesOf,
-// ReadsOf: RP-3 holds for source as for what a pass samples). Bevy resolves at the store of each pass on its
+// ReadsOf: RP-3 holds for source as for what a pass samples); what source holds after it is undefined until it is
+// cleared again (a backend need not write its samples back). Bevy resolves at the store of each pass on its
 // multisampled main texture (bevy_render/src/view/mod.rs, get_color_attachment); here the resolve is a pass of its own,
 // so the data says which picture is written where (RP-3; RC-D2-1).
 struct PassResolve final {

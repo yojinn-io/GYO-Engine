@@ -1287,8 +1287,8 @@ TEST_CASE("render_extract: Hdr 3D cameras have a picture each and share their ta
     const R::ExtractedCamera* flat = ExtractedOf(*p, 4);
     REQUIRE((world != nullptr && viewmodel != nullptr && plain != nullptr && flat != nullptr));
     REQUIRE_MESSAGE((world->picture.has_value() && viewmodel->picture.has_value()), "[re-hdr-picture] a Hdr 3D camera has a picture");
-    CHECK_MESSAGE(*world->picture != *viewmodel->picture, "[re-hdr-picture-each] each Hdr camera its own");
-    const R::TextureId picture = *world->picture;
+    CHECK_MESSAGE(world->picture->colour != viewmodel->picture->colour, "[re-hdr-picture-each] each Hdr camera its own");
+    const R::TextureId picture = world->picture->colour;
     const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
     const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
     const R::RenderTargetDesc* desc = textures.FindTarget(picture);
@@ -1309,11 +1309,11 @@ TEST_CASE("render_extract: Hdr 3D cameras have a picture each and share their ta
             return p3 != nullptr && p3->target == target && p3->depth == world->depth;
         });
     };
-    CHECK_MESSAGE((drawsOn(picture) == 1 && drawsOn(*viewmodel->picture) == 1 && TonemapsOf(all, picture, shaders) == 1 && TonemapsOf(all, *viewmodel->picture, shaders) == 1),
+    CHECK_MESSAGE((drawsOn(picture) == 1 && drawsOn(viewmodel->picture->colour) == 1 && TonemapsOf(all, picture, shaders) == 1 && TonemapsOf(all, viewmodel->picture->colour, shaders) == 1),
                   "[re-hdr-composed] each Hdr camera's scene on its picture with the shared depth, tonemapped onto the target");
     CHECK_MESSAGE(!Unwritten(all, seen.back().retained, textures), "[re-hdr-rp3] the pictures are drawn before they are sampled");
     Frames(*p);
-    CHECK_MESSAGE((ExtractedOf(*p, 1)->picture == picture && Count(seen.back().asks, 3) == 0), "[re-hdr-kept] the same targets the next frame, none made");
+    CHECK_MESSAGE((ExtractedOf(*p, 1)->picture && ExtractedOf(*p, 1)->picture->colour == picture && Count(seen.back().asks, 3) == 0), "[re-hdr-kept] the same targets the next frame, none made");
     const R::TextureId depth = *world->depth;
     game.Remove<R::Hdr>(1);
     game.Remove<R::Hdr>(2);
@@ -1352,17 +1352,20 @@ TEST_CASE("render_extract: Msaa and Fxaa give a 3D camera a picture; its depth i
     REQUIRE((msaa != nullptr && fxaa != nullptr && both != nullptr && off != nullptr && flat != nullptr));
     const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
     const auto desc = [&](const std::optional<R::TextureId> id) { return id ? textures.FindTarget(*id) : nullptr; };
-    REQUIRE_MESSAGE((msaa->picture && msaa->multisampled && !msaa->encoded && !msaa->hdr), "[aa-extract-msaa] Msaa alone: a picture and a multisampled one");
-    CHECK_MESSAGE((desc(msaa->picture)->format == R::RenderTargetFormat::Rgba8Unorm && desc(msaa->picture)->samples == 1 &&
-                   desc(msaa->multisampled)->format == R::RenderTargetFormat::Rgba8Unorm && desc(msaa->multisampled)->samples == 4),
+    const auto colour = [](const R::ExtractedCamera* c) { return c->picture ? std::optional<R::TextureId>{c->picture->colour} : std::nullopt; };
+    const auto multisampledOf = [](const R::ExtractedCamera* c) { return c->picture ? c->picture->multisampled : std::nullopt; };
+    const auto tonemappedOf = [](const R::ExtractedCamera* c) { return c->picture ? c->picture->tonemapped : std::nullopt; };
+    REQUIRE_MESSAGE((msaa->picture && multisampledOf(msaa) && !tonemappedOf(msaa) && !msaa->hdr), "[aa-extract-msaa] Msaa alone: a picture and a multisampled one");
+    CHECK_MESSAGE((desc(colour(msaa))->format == R::RenderTargetFormat::Rgba8Unorm && desc(colour(msaa))->samples == 1 &&
+                   desc(multisampledOf(msaa))->format == R::RenderTargetFormat::Rgba8Unorm && desc(multisampledOf(msaa))->samples == 4),
                   "[aa-extract-msaa-formats] bytes without Hdr; the multisampled one of Msaa's samples");
-    REQUIRE_MESSAGE((fxaa->picture && !fxaa->multisampled && fxaa->fxaa), "[aa-extract-fxaa] Fxaa alone: a picture, none multisampled");
+    REQUIRE_MESSAGE((fxaa->picture && !multisampledOf(fxaa) && fxaa->fxaa), "[aa-extract-fxaa] Fxaa alone: a picture, none multisampled");
     CHECK_MESSAGE((fxaa->fxaa->edgeThreshold == R::Fxaa::Sensitivity::Low && fxaa->fxaa->edgeThresholdMin == R::Fxaa::Sensitivity::Extreme),
                   "[aa-extract-fxaa-values] its thresholds as put");
-    REQUIRE_MESSAGE((both->picture && both->encoded && both->hdr), "[aa-extract-hdr-fxaa] Hdr and Fxaa: a picture and a picture of bytes for FXAA");
-    CHECK_MESSAGE((desc(both->picture)->format == R::RenderTargetFormat::Rgba16Float && desc(both->encoded)->format == R::RenderTargetFormat::Rgba8Unorm),
+    REQUIRE_MESSAGE((both->picture && tonemappedOf(both) && both->hdr), "[aa-extract-hdr-fxaa] Hdr and Fxaa: a picture and a picture of bytes for FXAA");
+    CHECK_MESSAGE((desc(colour(both))->format == R::RenderTargetFormat::Rgba16Float && desc(tonemappedOf(both))->format == R::RenderTargetFormat::Rgba8Unorm),
                   "[aa-extract-hdr-fxaa-formats] the linear picture, then bytes");
-    CHECK_MESSAGE((!off->picture && !off->multisampled), "[aa-extract-off] Msaa Off is no picture");
+    CHECK_MESSAGE((!off->picture && !multisampledOf(off)), "[aa-extract-off] Msaa Off is no picture");
     CHECK_MESSAGE((!flat->picture && !flat->fxaa && !flat->depth), "[aa-extract-2d-ignored] Msaa and Fxaa on a 2D camera are not looked at");
     REQUIRE((msaa->depth && fxaa->depth));
     CHECK_MESSAGE((desc(msaa->depth)->samples == 4 && desc(fxaa->depth)->samples == 1 && *msaa->depth != *fxaa->depth),
@@ -1375,12 +1378,12 @@ TEST_CASE("render_extract: Msaa and Fxaa give a 3D camera a picture; its depth i
     CHECK_MESSAGE((!R::FirstMultisampledRead(commands, textures) && !R::FirstMismatchedResolve(commands, textures) &&
                    !R::FirstDepthOfOtherSamples(commands, textures)),
                   "[aa-extract-contracts] nothing samples the multisampled picture, the resolve fits, each scene's depth of its samples");
-    const R::TextureId multisampled = *msaa->multisampled;
+    const R::TextureId multisampled = *multisampledOf(msaa);
     const R::TextureId deep = *msaa->depth;
     game.Insert(1, R::Msaa{R::Msaa::Samples::Sample2});
     Frames(*p);
     const R::ExtractedCamera* two = ExtractedOf(*p, 1);
-    CHECK_MESSAGE((two->multisampled && desc(two->multisampled)->samples == 2 && textures.FindTarget(multisampled) == nullptr &&
+    CHECK_MESSAGE((multisampledOf(two) && desc(multisampledOf(two))->samples == 2 && textures.FindTarget(multisampled) == nullptr &&
                    textures.FindTarget(deep) == nullptr && desc(two->depth)->samples == 2),
                   "[aa-extract-samples-changed] other samples: the pictures and depth made again, the old let go");
     game.Remove<R::Msaa>(1);
@@ -1404,7 +1407,7 @@ TEST_CASE("render_extract: a Hdr camera on a render target that does not update:
     const R::TextureId screen = *found;
     const R::ExtractedCamera* camera = ExtractedOf(*p, 1);
     REQUIRE_MESSAGE((camera != nullptr && camera->picture.has_value()), "[re-hdr-update-first-drawn] a target with no picture is drawn, its camera with its picture");
-    const R::TextureId picture = *camera->picture;
+    const R::TextureId picture = camera->picture->colour;
     const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
     const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
     CHECK_MESSAGE((PassesOn(seen[0].all, screen) > 0 && TonemapsOf(seen[0].all, picture, shaders) == 1 && !Retains(seen[0], screen) &&
@@ -1418,7 +1421,7 @@ TEST_CASE("render_extract: a Hdr camera on a render target that does not update:
     source.Insert(1, R::TargetUpdate{R::TargetUpdate::Mode::Once});
     Frames(*p);
     const R::ExtractedCamera* again = ExtractedOf(*p, 1);
-    CHECK_MESSAGE((again != nullptr && again->picture.has_value() && *again->picture != picture && TonemapsOf(seen[2].all, *again->picture, shaders) == 1 &&
+    CHECK_MESSAGE((again != nullptr && again->picture.has_value() && again->picture->colour != picture && TonemapsOf(seen[2].all, again->picture->colour, shaders) == 1 &&
                    !Unwritten(seen[2].all, seen[2].retained, textures)),
                   "[re-hdr-update-once-drawn] Once draws again, on a picture made again");
     Frames(*p);

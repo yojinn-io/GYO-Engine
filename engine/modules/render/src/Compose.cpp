@@ -5,12 +5,12 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "engine/base/Assert.hpp"
 #include "engine/render/ShaderAbi.hpp"
 
 namespace GYO::Engine::Render {
@@ -31,36 +31,43 @@ Pass2D ClearOnly(const std::optional<TextureId>& target, const Color8 colour) {
     return pass;
 }
 
-void Append(const std::span<std::vector<RenderPass>> phases, RenderCommands& out) {
-    for (std::vector<RenderPass>& phase : phases) {
-        for (RenderPass& pass : phase) out.passes.push_back(std::move(pass));
-        phase.clear();
-    }
+void Append(std::vector<RenderPass>& phase, RenderCommands& out) {
+    for (RenderPass& pass : phase) out.passes.push_back(std::move(pass));
+    phase.clear();
 }
 
-} // namespace
-
-namespace {
-
 // The passes that put a camera's picture on its target over its viewport, replacing what is there when it is the first
-// camera on the target and blending over it (alpha) when it is not (Bevy's upscaling,
-// bevy_core_pipeline/src/upscaling/mod.rs:70-78): Hdr, its tonemapping; Hdr and Fxaa, its tonemapping into its picture of
+// camera on the target and blending over it when it is not (Bevy's upscaling, bevy_core_pipeline/src/upscaling/mod.rs:70-78;
+// premultiplied, as the picture holds: its draws start on transparent black, so a resolved or filtered edge is colour
+// times coverage, which straight alpha would darken again; Q-D2R-1 A): Hdr, its tonemapping; Hdr and Fxaa, its tonemapping into its picture of
 // bytes (whole: FXAA reads around each pixel), then its FXAA pass; Fxaa alone, its FXAA pass; else (Msaa alone) the copy
 // pass (render-pipeline D declaration 2.3 point 2).
 void AppendOutput(const ExtractedCamera& camera, const bool first, RenderShaders& shaders, RenderCommands& out) {
-    const TextureId picture = *camera.picture;
+    const CameraPicture& picture = *camera.picture;
     const PixelRect viewport = PixelsOf(camera.computed.viewport);
-    const BlendMode blend = first ? BlendMode::Opaque : BlendMode::Alpha;
-    if (camera.encoded) {
-        out.passes.push_back(TonemappingPass(shaders, picture, *camera.encoded, std::nullopt, camera.tonemapping, BlendMode::Opaque));
-        out.passes.push_back(FxaaPass(shaders, *camera.encoded, camera.target, viewport, camera.fxaa.value_or(Fxaa{}), blend));
+    const BlendMode blend = first ? BlendMode::Opaque : BlendMode::Premultiplied;
+    if (camera.hdr && camera.fxaa) {
+        GYO_ASSERT(picture.tonemapped && "a camera with Hdr and Fxaa has the bytes its tonemapping writes (CameraPictures)");
+        out.passes.push_back(TonemappingPass(shaders, picture.colour, *picture.tonemapped, std::nullopt, camera.tonemapping, BlendMode::Opaque));
+        out.passes.push_back(FxaaPass(shaders, *picture.tonemapped, camera.target, viewport, *camera.fxaa, blend));
     } else if (camera.hdr) {
-        out.passes.push_back(TonemappingPass(shaders, picture, camera.target, viewport, camera.tonemapping, blend));
+        out.passes.push_back(TonemappingPass(shaders, picture.colour, camera.target, viewport, camera.tonemapping, blend));
     } else if (camera.fxaa) {
-        out.passes.push_back(FxaaPass(shaders, picture, camera.target, viewport, *camera.fxaa, blend));
+        out.passes.push_back(FxaaPass(shaders, picture.colour, camera.target, viewport, *camera.fxaa, blend));
     } else {
-        out.passes.push_back(CopyPass(shaders, picture, camera.target, viewport, blend));
+        out.passes.push_back(CopyPass(shaders, picture.colour, camera.target, viewport, blend));
     }
+}
+
+// The passes between a camera's phases where what it draws on changes (SurfaceOf): leaving its multisampled picture,
+// the resolve into its picture; reaching its target, its output pass.
+void AppendSurfaceChange(const ExtractedCamera& camera, const PhaseSurface from, const PhaseSurface to, const bool first, RenderShaders& shaders,
+                         RenderCommands& out) {
+    if (!camera.picture || from == to) return;
+    if (from == PhaseSurface::Multisampled && camera.picture->multisampled) {
+        out.passes.push_back(PassResolve{*camera.picture->multisampled, camera.picture->colour});
+    }
+    if (to == PhaseSurface::Target) AppendOutput(camera, first, shaders, out);
 }
 
 PassFullscreen FullscreenPass(RenderShaders& shaders, const std::string_view source, const TextureId input, std::optional<TextureId> output,
@@ -114,22 +121,29 @@ void ComposePasses(const ExtractedCameras& cameras, CameraPasses& passes, Render
         // A camera's picture, its own, cleared whole every frame (drawn before its output pass samples it, RP-3): its
         // multisampled one when it has Msaa, which the resolve after its Transparent phase then writes whole into it.
         if (camera.picture) {
-            out.passes.push_back(ClearOnly(camera.multisampled ? camera.multisampled : camera.picture, camera.clear.value_or(kTransparentBlack)));
+            out.passes.push_back(ClearOnly(camera.picture->multisampled.value_or(camera.picture->colour), camera.clear.value_or(kTransparentBlack)));
         }
         CameraPhases none;
         CameraPhases& phases = i < passes.byCamera.size() ? passes.byCamera[i] : none;
-        Append(phases.Through(CameraPhase::Transparent), out);
-        if (camera.multisampled) out.passes.push_back(PassResolve{*camera.multisampled, *camera.picture});
-        Append(phases.After(CameraPhase::Transparent).first(1), out);
-        if (camera.picture) AppendOutput(camera, first, shaders, out);
-        Append(phases.After(CameraPhase::PostProcess), out);
+        PhaseSurface on = PhaseSurface::Multisampled;
+        for (std::size_t k = 0; k < kCameraPhaseCount; ++k) {
+            const auto phase = static_cast<CameraPhase>(k);
+            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);
+            on = SurfaceOf(phase);
+            Append(phases[phase], out);
+        }
+        AppendSurfaceChange(camera, on, PhaseSurface::Target, first, shaders, out);
     }
 }
 
 std::optional<TextureId> PhaseTarget(const ExtractedCamera& camera, const CameraPhase phase) noexcept {
-    if (!camera.picture || phase > CameraPhase::PostProcess) return camera.target;
-    if (camera.multisampled && phase <= CameraPhase::Transparent) return camera.multisampled;
-    return camera.picture;
+    if (!camera.picture) return camera.target;
+    switch (SurfaceOf(phase)) {
+    case PhaseSurface::Multisampled: return camera.picture->multisampled.value_or(camera.picture->colour);
+    case PhaseSurface::Picture: return camera.picture->colour;
+    case PhaseSurface::Target: return camera.target;
+    }
+    return camera.target;
 }
 
 PassFullscreen TonemappingPass(RenderShaders& shaders, const TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,

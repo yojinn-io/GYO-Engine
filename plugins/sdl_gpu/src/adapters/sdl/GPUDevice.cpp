@@ -12,6 +12,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <optional>
 #include <span>
@@ -545,6 +546,14 @@ struct GPUDevice::State {
             target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
             target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
             target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+        } else if (blend == R::BlendMode::Premultiplied) {
+            target.blend_state.enable_blend = true;
+            target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
         }
         return target;
     }
@@ -596,8 +605,7 @@ struct GPUDevice::State {
                                            std::string& error) {
         const bool writes = draw.depthTest && draw.depthWrite;
         for (const Pipeline3D& p : pipelines3d) {
-            if (p.samples != samples) continue;
-            if (p.colour == colour && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;
+            if (p.samples == samples && p.colour == colour && p.depthTest == draw.depthTest && p.depthWrite == writes && p.cull == draw.cull) return p.pipeline;
         }
         const bool depthOnly = !colour;
         SDL_GPUShader* fragmentShader = depthFragment;
@@ -809,8 +817,7 @@ struct GPUDevice::State {
     // A 2D texture of samples (a multisampled one is drawn on only: usage without SAMPLER); nullptr when the device does
     // not take the format for usage or SDL refuses (error says which).
     SDL_GPUTexture* MakeTexture(const std::uint32_t width, const std::uint32_t height, const SDL_GPUTextureUsageFlags usage,
-                                const SDL_GPUTextureFormat format, std::string& error,
-                                const SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1) const {
+                                const SDL_GPUTextureFormat format, const SDL_GPUSampleCount samples, std::string& error) const {
         // SDL_gpu.h:4478: a format is not taken for every usage on every driver (Lavapipe included); asked, not assumed.
         if (!SDL_GPUTextureSupportsFormat(device, format, SDL_GPU_TEXTURETYPE_2D, usage)) {
             error = "the device does not support this texture format for this usage";
@@ -830,10 +837,16 @@ struct GPUDevice::State {
         return made;
     }
 
-    // The most samples up to asked the device takes for a format (SDL_gpu.h:4494; 1 always).
-    SDL_GPUSampleCount SupportedSamples(const SDL_GPUTextureFormat format, const SDL_GPUSampleCount asked) const {
+    // The most samples up to asked the device takes for every render target format (SDL_gpu.h:4494; 1 always): a
+    // colour target and the depth a 3D pass draws on it with are asked for with the same samples, and so made with the
+    // same, whatever their formats.
+    SDL_GPUSampleCount SupportedSamples(const SDL_GPUSampleCount asked) const {
+        const std::array<SDL_GPUTextureFormat, 3> formats{SDLTargetFormat(R::RenderTargetFormat::Rgba8Unorm, depthFormat),
+                                                          SDLTargetFormat(R::RenderTargetFormat::Rgba16Float, depthFormat), depthFormat};
         for (SDL_GPUSampleCount count = asked; count > SDL_GPU_SAMPLECOUNT_1; count = static_cast<SDL_GPUSampleCount>(count - 1)) {
-            if (SDL_GPUTextureSupportsSampleCount(device, format, count)) return count;
+            if (std::all_of(formats.begin(), formats.end(), [&](const SDL_GPUTextureFormat f) { return SDL_GPUTextureSupportsSampleCount(device, f, count); })) {
+                return count;
+            }
         }
         return SDL_GPU_SAMPLECOUNT_1;
     }
@@ -918,7 +931,7 @@ struct GPUDevice::State {
             if (const auto* make = std::get_if<R::TextureCreate>(&ask)) {
                 const SDL_GPUTextureFormat format = SDLTextureFormat(make->desc.format);
                 SDL_GPUTexture* texture =
-                    MakeTexture(make->desc.width, make->desc.height, SDL_GPU_TEXTUREUSAGE_SAMPLER, format, tally.lastRefusal);
+                    MakeTexture(make->desc.width, make->desc.height, SDL_GPU_TEXTUREUSAGE_SAMPLER, format, SDL_GPU_SAMPLECOUNT_1, tally.lastRefusal);
                 if (texture == nullptr) {
                     ++tally.refusedAsks;
                     continue;
@@ -954,7 +967,7 @@ struct GPUDevice::State {
                 GPUTarget& t = it->second;
                 ReleaseTarget(t);
                 t.size = sized->size;
-                t.samples = SupportedSamples(t.format, t.askedSamples);
+                t.samples = SupportedSamples(t.askedSamples);
                 if (t.samples != t.askedSamples) ++tally.fewerSamples;
                 // A multisampled texture is drawn on and resolved, never sampled (SDL_gpu.c:1265-1271).
                 const bool multisampled = t.samples != SDL_GPU_SAMPLECOUNT_1;
@@ -962,7 +975,7 @@ struct GPUDevice::State {
                                                                  : (multisampled ? SDL_GPU_TEXTUREUSAGE_COLOR_TARGET : kTargetUsage);
                 t.texture = t.array ? MakeLayeredTexture(SDL_GPU_TEXTURETYPE_2D_ARRAY, t.size.width, t.size.height, t.layers,
                                                          SDL_GPU_TEXTUREUSAGE_SAMPLER, t.format, tally.lastRefusal)
-                                    : MakeTexture(t.size.width, t.size.height, usage, t.format, tally.lastRefusal, t.samples);
+                                    : MakeTexture(t.size.width, t.size.height, usage, t.format, t.samples, tally.lastRefusal);
                 t.picture = false;
                 t.layerPictures.assign(t.layers, false);
                 if (t.texture == nullptr) {
@@ -1705,10 +1718,9 @@ struct GPUDevice::State {
             GYO_ASSERT(t.isDepth && "a 3D pass's depth is a Depth target");
             if (t.size != on.size || t.samples != on.samples) {
                 // On the data side the two are one size and of the same samples (the backend's caller asserts it,
-                // FirstDepthOfAnotherSize, FirstDepthOfOtherSamples); here the main target is the window's picture,
-                // whose size may differ from the data side's for a frame (a window being dragged), and the device may
-                // take fewer samples for one format than for the other (FrameTally::fewerSamples): the draws are skipped
-                // and counted, the colour as the rule says.
+                // FirstDepthOfAnotherSize, FirstDepthOfOtherSamples, and SupportedSamples keeps them so); here the main
+                // target is the window's picture, whose size may differ from the data side's for a frame (a window
+                // being dragged): the draws are skipped and counted, the colour as the rule says.
                 tally.skippedDraws += pass.draws.size();
                 SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &colour, 1, nullptr));
                 return;
@@ -1954,10 +1966,11 @@ struct GPUDevice::State {
     }
 
     // Records one PassResolve on its target (on, a render target: render's PassResolve names one): a render pass on its
-    // source that keeps what is there and resolves it into the target at its store (SDL_GPU's STOREOP_RESOLVE_AND_STORE,
-    // SDL_gpu.h:658: the source keeps its samples for a later pass), the target's picture replaced whole. A source the
-    // device made with one sample (it takes no more for its format; counted when made) is copied instead. Nothing is
-    // done, and it is counted as a skipped draw, when the source has no GPU texture or here is of another size.
+    // source that keeps what is there and resolves it into the target at its store (SDL_GPU's STOREOP_RESOLVE,
+    // SDL_gpu.h:657: the source's samples are not written back, and what it holds after is undefined, RP-3), the
+    // target's picture replaced whole. A source the device made with one sample (it takes no more for its format;
+    // counted when made) is copied instead. Nothing is done, and it is counted as a skipped draw, when the source has no
+    // GPU texture or here is of another size.
     void RecordPassResolve(SDL_GPUCommandBuffer* cmd, const Target& on, const R::PassResolve& pass, FrameTally& tally) {
         const auto it = targets.find(pass.source.value);
         if (it == targets.end() || it->second.texture == nullptr || it->second.size != on.size) {
@@ -1979,7 +1992,7 @@ struct GPUDevice::State {
         SDL_GPUColorTargetInfo colour{};
         colour.texture = source.texture;
         colour.load_op = SDL_GPU_LOADOP_LOAD;
-        colour.store_op = SDL_GPU_STOREOP_RESOLVE_AND_STORE;
+        colour.store_op = SDL_GPU_STOREOP_RESOLVE;
         colour.resolve_texture = on.texture;
         SDL_EndGPURenderPass(SDL_BeginGPURenderPass(cmd, &colour, 1, nullptr));
     }
@@ -2097,7 +2110,7 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
         return Err(DeviceFailure::Make(DeviceFailureCode::SetupFailed, SDLError("SDL_CreateGPUSampler")));
     }
     // The white texture (TextureId{}): one opaque white pixel.
-    state->white.texture = state->MakeTexture(1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, error);
+    state->white.texture = state->MakeTexture(1, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_SAMPLECOUNT_1, error);
     state->white.width = 1;
     state->white.height = 1;
     if (state->white.texture == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::SetupFailed, std::move(error)));
@@ -2191,7 +2204,7 @@ Engine::Base::Result<CapturedImage, CaptureFailure> GPUDevice::Capture(const std
     SDL_GPUDevice* device = state_->device;
     std::string made;
     SDL_GPUTexture* target =
-        state_->MakeTexture(size.width, size.height, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, made);
+        state_->MakeTexture(size.width, size.height, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_SAMPLECOUNT_1, made);
     if (target == nullptr) return Err(std::move(made));
     const std::uint32_t bytes = size.width * size.height * 4;
     SDL_GPUTransferBufferCreateInfo downloadInfo{};

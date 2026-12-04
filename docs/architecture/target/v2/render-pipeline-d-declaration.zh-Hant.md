@@ -1,6 +1,6 @@
 # 渲染管線 D 段「後處理」的小宣告（`v8-arch-gyo2-render-d`）
 
-更新：2026-12-03。Owner：D 段任務卡（GYO2 主會話開）。**狀態：宣告階段。第 4 節的四題已定（全部 A，2026-12-03）；動工前核准仍待，核准前不實作。** 實作先後由主會話排定為 **D2 → D1 → D3**（第 5 節）。
+更新：2026-12-05（D2 審查後使用者定 Q-D2R-1 A、Q-D2R-2 B，HANDOFF `v8-arch-gyo2-render-d2-review-q`：第 2.3 節第 2 點與偏離表的 premultiplied、第 3.10 節 **D3 修訂 1（待使用者核准）**、第 5 節）；2026-12-03。Owner：D 段任務卡（GYO2 主會話開）。**狀態：宣告階段。第 4 節的四題已定（全部 A，2026-12-03）；動工前核准仍待，核准前不實作。** 實作先後由主會話排定為 **D2 → D1 → D3**（第 5 節）。
 總宣告：[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)（第 5 節的樹與第 5.1 節的批次表；A 段第 13～16 節、B 段第 17～20 節）。C、E、F 三段同時在另一張卡寫宣告，所以 D 段寫成分頁、不在總宣告裡占節號；總宣告第 5.1 節末只加一行指到這裡。
 
 **核心一句**（照總宣告）：清單照原樣全做。Engine 只給「只有 Engine 做得到」的機制；bloom、霧、color grading、MSAA、FXAA、TAA 是 Engine 給的預設規則，作者可以換掉；哪台相機開哪個效果、參數多少，是遊戲的資料。
@@ -45,7 +45,7 @@
 
 - 本段改的**基盤介面**（`split-large-task-integrator-first`：不和別批並寫；主會話已排 D2 先於 D1，第 5 節）：D2 的 `RenderPass` 加一種（`PassResolve`）、`RenderTargetDesc` 加 sample 數、相機的畫面一般化（`HdrTargets`、`ExtractedCamera`、`PhaseTarget`、合成）；D3 的 prepass 多一個輸出（和 C4 的 MRT 同一處）。
 - **和 C 段同一處**：`GpuView`（slot 0）——D1 加霧與 grading，C1／C2 加陰影、C3 加 IBL、C4 加 AO 的讀法，多半也要碰 `Lighting.hlsli` 與 `standard*.frag`。D3 的 motion vector 接在 C4 的 prepass 上。
-- **和 E 段同一處**：`BlendMode`——D1 加 `Premultiplied`（第 1.3 節第 2 點），E1 加 `Add`（批次表）。Bevy 的 `AlphaMode::Add` 就是 premultiplied 的混合、shader 輸出 alpha 0（`crates/bevy_pbr/src/material.rs:696`），建議兩邊共用一個值，名字由先合併的那張定。
+- **和 E 段同一處**：`BlendMode`——`Premultiplied` 由 D2 加（Q-D2R-1 A，2026-12-05；原本排在 D1，第 1.3 節第 2 點照用），E1 加 `Add`（批次表）。Bevy 的 `AlphaMode::Add` 就是 premultiplied 的混合、shader 輸出 alpha 0（`crates/bevy_pbr/src/material.rs:696`），建議兩邊共用一個值，名字由先合併的那張定。
 - **和 F 段同一處**：F1 的 mip 與貼圖格式（`RenderTextures.hpp` 的格式、後端的 sampler）。TAA 在有 mip 之後要 mip bias（Bevy 的 `MipBias`，D3 的 RC）。
 - 共享筆記：`gyo2-render-d-coordination.zh-Hant.md`（本卡留）。
 
@@ -195,7 +195,7 @@ Opus／high（上段：公開介面＝相機的元件 `Msaa`、`Fxaa`；**基盤
    - **場景的畫面**：`Hdr` 時 `Rgba16Float`，否則 `Rgba8Unorm`（照 bytes，同直接畫在目標上的顏色，`ColourSpace` 的規則不變）；`Linear`、跟著目標的大小。`Msaa` 不是 `Off` 時另有一張同格式、同 sample 數的**多重取樣畫面**（不能取樣）。
    - **深度**：每個（目標、sample 數）一張、那個目標上同 sample 數的 3D 相機共用（照 Bevy `core_3d/mod.rs:700`；A4 是每個目標一張）。sample 數不同的相機不共用深度（同 Bevy：viewmodel 相機要和世界相機同 sample 數才疊得上）。
    - **phase 畫在哪**（`PhaseTarget`）：`Prepass`～`Transparent` 在多重取樣畫面（沒有 MSAA 時在場景的畫面）；`PostProcess` 在場景的畫面；`Overlay` 在目標。
-   - **合成**：場景的畫面每幀清整張（清除色或透明黑，A4 照舊）；有 MSAA 時清的是多重取樣畫面，`Transparent` 之後放一個 `PassResolve` 解到場景的畫面；`PostProcess` 之後放**輸出 pass**把畫面放到目標的 viewport——第一台取代、之後的 alpha 混合（A4 的規則）：
+   - **合成**：場景的畫面每幀清整張（清除色或透明黑，A4 照舊）；有 MSAA 時清的是多重取樣畫面，`Transparent` 之後放一個 `PassResolve` 解到場景的畫面；`PostProcess` 之後放**輸出 pass**把畫面放到目標的 viewport——第一台取代、之後的以 `Premultiplied` 混合（A4 是 straight alpha；**D2 審查後改，Q-D2R-1 A**：畫面從透明黑開始畫、內容是 premultiplied，resolve 或 FXAA 後的邊緣是「顏色×覆蓋率」，straight alpha 會再乘一次覆蓋率、邊緣變暗。`BlendMode` 因此在 D2 就多一個值 `Premultiplied`，render 的公開 enum 的改動；tonemapping 先除 alpha、過曲線、再乘回；FXAA 連 alpha 一起濾）：
      - `Hdr`、沒有 `Fxaa`：tonemapping pass（A4）。
      - `Hdr`、有 `Fxaa`：tonemapping 寫進一張 `Rgba8Unorm` 的**輸出前畫面**（整張取代），再由 FXAA pass 放到目標。
      - 不帶 `Hdr`、有 `Fxaa`：FXAA pass。
@@ -217,7 +217,8 @@ Opus／high（上段：公開介面＝相機的元件 `Msaa`、`Fxaa`；**基盤
 | 每台相機都有主圖、upscaling 放到輸出 | 只有要畫面的相機有（Hdr、MSAA、FXAA、TAA）；其他直接畫在目標 | RP-4 與「今天的畫面不變」；A4 的分法延伸 | 合成多一個分支（輸出 pass 四種） |
 | `Msaa` 必帶、預設 `Sample4` | 沒有元件＝`Off` | Q-D2-2 A：今天的畫面不變、同 Godot 的預設 | 無 |
 | 每個 pass 的 store 時 resolve | 場景最後一個 `PassResolve` | 資料裡看得到寫入；同 Godot | 一種 pass；RC-D2-1 |
-| `msaa_writeback` 把前一台的輸出抄進多重取樣主圖 | 不需要：GYO 的畫面每台相機一張、透明處以 alpha 混合放回目標 | A4 修訂 1 的「每台相機一張」 | 無 |
+| 同目標、同格式、同 msaa 的相機共用主圖，後面的相機畫在前一台的內容上；upscaling 對後面的相機用 straight alpha（`upscaling/mod.rs:70-78`） | 每台一張畫面，後面的相機的輸出 pass 以 `Premultiplied` 疊上（Q-D2R-1 A） | 畫面從透明黑開始、是 premultiplied；共用主圖要推翻 A4 修訂 1 的「每台相機一張」 | `BlendMode` 一個值；tonemapping 除再乘 alpha、FXAA 濾 alpha |
+| `msaa_writeback` 把前一台的輸出抄進多重取樣主圖 | 不需要：GYO 的畫面每台相機一張、透明處以 premultiplied 混合放回目標 | A4 修訂 1 的「每台相機一張」 | 無 |
 | `Fxaa::enabled` | 有元件就是開 | 「空殼刪掉」 | 無 |
 | 主圖照目標共用 | 每台相機一張（A4 修訂 1 的理由：UI 照 bytes 在目標上） | 同 A4 | 多幾張畫面（RC-A4-6） |
 
@@ -248,8 +249,9 @@ Opus／high（上段：公開介面＝相機的元件 `Msaa`、`Fxaa`；**基盤
 
 - **RC-D2-1**：Apple（tile）上多讀一次多重取樣畫面的成本成問題 → resolve 併進場景最後一個 pass 的 store（Bevy 的做法；要合成知道哪一個是最後的 pass）。
 - **RC-D2-2**：2D 相機要 MSAA → 2D 的多重取樣（Godot 有 `msaa_2d`）。
-- **RC-D2-3**：作者要 SMAA、CAS（Bevy 的 `bevy_anti_alias` 有）→ 照 FXAA 的形狀加輸出前的全畫面 pass。
+- **RC-D2-3**：作者要 SMAA、CAS（Bevy 的 `bevy_anti_alias` 有）→ 照 FXAA 的形狀加輸出前的全畫面 pass。**D3 修訂 1（第 3.10 節）以後**由「目前的畫面」接：作者的 pass 讀目前的、寫自己的、設成目前的，不再照組合加分支。
 - **RC-D2-4**：相機的畫面多到記憶體成問題 → RC-A4-6（依目標共用）一起看。
+- **RC-D2-5**（2026-12-05，D2 設計審查第 5 項補）：換上能取樣多重取樣貼圖的後端（wgpu 可以，Bevy 的 `mesh_view_bindings.wesl:62`）→ `FirstMultisampledRead` 的限制放寬；現在的「不能取樣」是 SDL_GPU 的限制（`SDL_gpu.c:1265-1271`），不是資料的規則。
 
 ### 2.8 停止條件
 
@@ -371,6 +373,78 @@ Opus／high（上段：RC-RD 5——相機在渲染 World 的跨幀狀態；Extr
 
 DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵測鏡頭切換（RC-D3-4）；粒子的 motion vector（RC-D3-2）。
 
+### 3.10 修訂 1：「目前的畫面」延伸到 tonemapping 之後（2026-12-05，Q-D2R-2 B；**待使用者核准，核准前 D3 不動工**）
+
+**來源**：D2 的設計審查第 3 項（Opus／high，報告在主 checkout 的 `build/evidence/v8-arch-gyo2-render-d2/`）。使用者 2026-12-05 原話「Q-D2R-1 選 A，Q-D2R-2 選 B」（經主會話轉，HANDOFF `v8-arch-gyo2-render-d2-review-q`）。
+
+**比過的選項**：
+- A：維持 D2 的封閉輸出鏈，只把偏離補進偏離表。
+- B ←選：tonemapping 與 FXAA 改成「目前的畫面」上的一般 pass，Bevy `post_process_write` 的形狀。
+
+**例子**：
+- 現況：PvP 的世界相機帶 `Hdr`、`Fxaa`，作者想在 tonemapping 之後加一個 CRT 濾鏡（讀 bytes 的畫面）。D2 的輸出鏈是「tonemapping → 輸出前畫面 → FXAA → 目標」，中間沒有作者的位置。
+- 修訂後的 `PostProcess`：TAA（D3）→ bloom（D1）→ 作者的 HDR 後處理 → **tonemapping**（讀目前的 `Rgba16Float`，寫 bytes 的畫面，設成目前的）→ **作者的 CRT 濾鏡**（讀目前的，寫自己的 target，設成目前的）→ **FXAA**（讀目前的，寫另一張 bytes，設成目前的）。
+- 之後由**輸出 pass**（複製，Bevy 的 upscaling）把目前的畫面放到目標的 viewport。
+
+**〔源〕Bevy**：
+- tonemapping 與 FXAA 都是 `PostProcess` 裡的節點，以 `post_process_write` 讀「來源」、寫「目的」，兩張主圖互換（`bevy_core_pipeline/src/tonemapping/node.rs:61`、`bevy_anti_alias/src/fxaa/node.rs:30`、`fxaa/mod.rs:105` 的 `fxaa.after(tonemapping).in_set(PostProcess)`；互換在 `bevy_render/src/view/mod.rs:1043-1065`）。
+- 最後由 upscaling 放到輸出（`upscaling/mod.rs:64-80`）。
+
+**前提**：
+
+| 項 | 前提 | 理由 |
+|---|---|---|
+| 「目前的畫面」的欄位、Engine 的 pass 讀寫它的順序、最後的輸出 pass | **〔Engine〕** | 合成由 Engine 排；作者伸不進輸出 pass |
+| tonemapping 之後要不要插 pass、插什麼 | **〔作者〕** | 作者的後處理（RP-1）；要的是位置，不是 Engine 的效果 |
+
+**改的設計**（取代第 3.3 節第 6 點的範圍，其餘第 3.3 節不變）：
+1. **目前的畫面**：`ExtractedCamera` 有「目前的畫面」，每幀從相機的畫面（resolve 後的那張）開始。`PostProcess` 的 pass 寫出一張新畫面時把它換成那張；後面的 pass 讀它。名字實作時照既有的寫法定。
+2. **tonemapping 與 FXAA 變成 `PostProcess` 的 pass**：由 `camera_render` 的 System 排在相機的 `PostProcess`，用 System 的先後定順序。
+   - tonemapping（帶 `Hdr` 時）：讀目前的（`Rgba16Float`），寫一張 bytes 的畫面，設成目前的。
+   - FXAA（帶 `Fxaa` 時）：讀目前的 bytes，寫另一張，設成目前的。
+   - 作者的 pass 用 before／after 排在兩者前後。
+   - D2 的「輸出前畫面」收進這個機制，相機的畫面組改成「場景的畫面＋各格式需要的幾張」。
+3. **輸出 pass 收成一種**：複製 pass 讀目前的畫面、寫目標的 viewport；第一台取代、之後的以 `Premultiplied` 混合（Q-D2R-1 A 照舊）。D2 的四種分支拿掉。
+4. **D1 的接點**：bloom 疊回場景的畫面（`Premultiplied`），不換畫面；grading 的參數在 tonemapping pass，只換位置，不改內容。
+5. **RC-A4-2**（Hdr 相機的 `PostProcess` 讀改不了中間圖）由這一點解。RC-D2-3 照第 2.7 節的補記。
+
+**偏離 Bevy 的地方**：
+
+| Bevy | gyo2 | 理由 | 膠水 |
+|---|---|---|---|
+| 兩張同格式的主圖互換 | 「目前的畫面」是一個 id；Engine 的 pass 寫 Engine 做的畫面，作者的 pass 寫自己建的 target | tonemapping 換格式（`Rgba16Float` → bytes，RP-4 的編碼在 shader），兩張互換放不下兩種格式 | 一個欄位；相機的畫面組照需要多幾張 |
+| upscaling 也做縮放 | 複製 pass 只放到 viewport | GYO 沒有渲染解析度與輸出解析度之分（不做 TAAU，第 3.9 節） | 無 |
+
+**成本**：
+- Hdr 相機多一個全畫面 pass。原本 tonemapping 直接寫目標，修訂後是 tonemapping 寫畫面、再複製。
+- 帶 `Fxaa` 的相機同樣多一個。
+- 記憶體多一張 bytes 的畫面。
+- 成本成問題時 → **RC-D3-5**：最後一個 pass 直接寫目標的 viewport，省掉複製。這需要知道哪一個是最後的 pass，同 RC-D2-1。
+
+**判定（加進第 3.4 節）**：
+- **D3-7**（cpu，`render.pipeline3d`）：
+  - 有 `Hdr` 的相機的 `PostProcess` 順序：場景的 pass → tonemapping → FXAA。
+  - tonemapping 讀場景的畫面、寫 bytes，目前的畫面換成它；FXAA 讀它、寫另一張。
+  - 輸出 pass 只有複製一種，讀目前的畫面。
+  - 作者排在 tonemapping 之後的 pass 讀到的是 bytes 的畫面；排在之前的讀到場景的畫面。
+  - `FirstUnwrittenRead` 為空。
+- **D3-8**（gpu）：D2 的四種組合（Hdr、Hdr＋Fxaa、Fxaa、只有 MSAA）的像素和 D2 一樣（既有的 `sdl_gpu.hdr`、`sdl_gpu.msaa`、`sdl_gpu.fxaa`，含 `[ga-over-*]`，照過、不改期待值）。另加一個在 tonemapping 與 FXAA 之間插作者全畫面 pass 的像素案。
+
+**突變**：門檻 25 → **32**。候選：
+- tonemapping 不換目前的畫面（FXAA 讀到 HDR）。
+- 輸出 pass 讀場景的畫面，不讀目前的。
+- FXAA 排在 tonemapping 之前。
+- 作者 tonemapping 之後的 pass 讀到 HDR。
+- tonemapping 仍直接寫目標。
+- 沒有 `Hdr` 的相機也跑 tonemapping。
+- 目前的畫面沒有每幀重設（留著上一幀的）。
+
+**停止條件（加）**：
+- D2 四種組合的像素變了 → 停下，不改期待值。
+- 要改 Kernel 的 System 排序機制才排得出 tonemapping 前後 → 停下回報。
+
+**估時**：加 8～12 h〔估，未量〕，D3 合計 34～48 h。
+
 ## 4. 已定：交使用者的四題（2026-12-03，全部 A）
 
 **決定**：使用者 2026-12-03 在 side chat「btw: 一件件來」決定、轉主會話記錄（HANDOFF `v8-arch-gyo2-render-d-q`，gyo2 `c2a6ee8d`）。**原話**：「#420 照建議」。四題都選 A；比過、沒選的選項與理由照下面原樣留著。題目的答案不等於動工前核准。
@@ -400,12 +474,12 @@ DLSS、FSR、TAAU（上採樣）；motion blur（清單沒點名）；自動偵�
 
 | 檔案／介面 | D1 | D2 | D3 | 其他段可能也碰 |
 |---|---|---|---|---|
-| `render/.../RenderCommands.hpp`：`BlendMode` | 加 `Premultiplied` | — | — | E1 加 `Add`（建議共用一個值，第 0.5 節） |
+| `render/.../RenderCommands.hpp`：`BlendMode` | 用 `Premultiplied`（bloom 疊回） | 加 `Premultiplied`（Q-D2R-1 A，審查後） | — | E1 加 `Add`（建議共用一個值，第 0.5 節） |
 | `RenderCommands.hpp`：`RenderPass`、`WritesOf`／`ReadsOf`／`TargetOf`／`PassKindName` | — | ＊加 `PassResolve` | — | C4（prepass 的 MRT）、A3 的 pass 名字 |
 | `RenderCommands.hpp`：`ViewLighting`、`Pass3D`、`PassDepth` | `ViewLighting` 加霧、grading | — | ＊`PassDepth`（prepass）加 motion 輸出與前一幀的 instance〔待 C4〕 | C1／C2（陰影）、C3（IBL）、C4（prepass） |
 | `RenderTextures.hpp`：`RenderTargetDesc`、`RenderTargetFormat` | — | ＊加 `samples` | 加 `Rg16Float` | C4（法線的格式）、F1（壓縮格式、mip） |
 | `RenderTargets.hpp/.cpp`：`HdrTargets`、`SyncHdrTargets` | `BloomTargets` | ＊改成「相機的畫面」（`Linear`；深度以（目標、sample 數）為鍵） | `TaaHistories` | C4（prepass 的深度／法線 target） |
-| `Compose.hpp/.cpp`：`ComposePasses`、`PhaseTarget`、`TonemappingPass`、`CameraPasses` | tonemapping 參數加 grading | ＊輸出 pass 四種、resolve | ＊「目前的畫面」 | C4（prepass 放哪）、E1（粒子放 `Transparent`） |
+| `Compose.hpp/.cpp`：`ComposePasses`、`PhaseTarget`、`TonemappingPass`、`CameraPasses` | tonemapping 參數加 grading | ＊輸出 pass 四種、resolve；審查後 `SurfaceOf` | ＊「目前的畫面」延伸到 tonemapping 之後，輸出 pass 收成複製一種（修訂 1） | C4（prepass 放哪）、E1（粒子放 `Transparent`） |
 | `Pipeline2d.hpp`：`ExtractedCamera` | 加霧、grading、bloom | ＊畫面、sample 數 | jitter、歷史 | C 段（陰影的 view） |
 | `Drawables.hpp`（元件） | `Bloom`、`DistanceFog`、`ColorGrading` | `Msaa`、`Fxaa` | `TemporalAntiAliasing`、`PreviousGlobalTransform`、`PreviousSkinPose` | C、E 段的元件 |
 | `StandardMaterial.hpp/.cpp` | `fogEnabled` | — | — | C 段（陰影的接收旗標等） |

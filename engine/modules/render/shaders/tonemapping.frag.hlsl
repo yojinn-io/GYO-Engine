@@ -1,6 +1,8 @@
 // The tonemapping pass, fragment stage (render-pipeline declaration section 16; ShaderAbi.hpp's kTonemapping*): the
 // HDR picture's light at this pixel (the picture is as large as the target; the nearest texel), through the method's
-// curve, clamped and sRGB-encoded for the 8-bit target; alpha as the picture's.
+// curve, clamped and sRGB-encoded for the 8-bit target; alpha as the picture's. The picture's colours are premultiplied
+// (render's BlendMode::Premultiplied): the curve takes the colour without its alpha, and the bytes are multiplied by it
+// again, so an edge's coverage is not put through the curve (Q-D2R-1 A).
 #include "Fullscreen.hlsli"
 #include "Color.hlsli"
 #include "Tonemapping.hlsli"
@@ -20,6 +22,8 @@ float4 main(FullscreenVarying input) : SV_Target0
     float height;
     picture.GetDimensions(width, height);
     const float4 light = picture.Sample(pictureSampler, input.position.xy / float2(width, height));
-    const float3 mapped = Tonemap((uint)tonemapping.x, light.rgb);
-    return float4(LinearToSrgb(mapped), saturate(light.a));
+    const float alpha = saturate(light.a);
+    const float3 straight = alpha > 0.0f ? light.rgb / alpha : float3(0.0f, 0.0f, 0.0f);
+    const float3 mapped = Tonemap((uint)tonemapping.x, straight);
+    return float4(LinearToSrgb(mapped) * alpha, alpha);
 }
