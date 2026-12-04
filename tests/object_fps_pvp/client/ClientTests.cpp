@@ -2263,14 +2263,14 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
     for (const std::string_view event : {PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
         CHECK_MESSAGE(fists.ClipsOf(event) == nullptr, "[pvp-fists-fp-rows] H1: " << event);
     }
-    CHECK_MESSAGE(fists.reloadSound.empty(), "[pvp-viewmodel-no-reload-sound]");
+    CHECK_MESSAGE(fists.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound]");
     // The guns: all five events, and the reload's sound.
     for (std::size_t weapon = 0; weapon < 2; ++weapon) {
         CAPTURE(weapon);
         for (const std::string_view event : {PC::kViewmodelIdle, PC::kViewmodelShoot, PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
             CHECK_MESSAGE(shipped->viewmodels[weapon].ClipsOf(event) != nullptr, "[pvp-viewmodel-guns-five] " << event);
         }
-        CHECK_FALSE(shipped->viewmodels[weapon].reloadSound.empty());
+        CHECK_FALSE(shipped->viewmodels[weapon].reloadSound.clip.empty());
     }
     // A copy of the content whose Nailer's table is rewritten.
     const std::filesystem::path root =
@@ -2297,7 +2297,7 @@ TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip
     CHECK_MESSAGE(nailer.ClipsOf(PC::kViewmodelShoot)->size() == 2U, "[pvp-viewmodel-row-array]");
     CHECK_MESSAGE(nailer.ClipsOf(PC::kViewmodelReload) == nullptr, "[pvp-viewmodel-rows-optional]");
     CHECK_MESSAGE(nailer.ClipsOf("Slash") != nullptr, "[pvp-viewmodel-row-kept] a row no event plays yet");
-    CHECK_MESSAGE(nailer.reloadSound.empty(), "[pvp-viewmodel-no-reload-sound] no Reload row: no event, no sound");
+    CHECK_MESSAGE(nailer.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound] no Reload row: no event, no sound");
     CHECK_MESSAGE(Math::Length(nailer.anchor - shipped->viewmodels[0].anchor) < 1e-6F, "[pvp-viewmodel-anchor] the Idle's start, as before");
     // No Idle: anchored at the weapon model's rest pose.
     table(R"({"version": 2, "clips": {"Shoot": )" + shoot + "}}");

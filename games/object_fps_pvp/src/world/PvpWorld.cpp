@@ -82,6 +82,7 @@ void HashValue(K::Hasher& h, const PlayerCombat& v) {
     HashValue(h, v.respawnTick);
     HashValue(h, v.lastShotTick);
     HashValue(h, v.shots);
+    HashValue(h, v.lastDryTick);
 }
 void HashValue(K::Hasher&, const Shootable&) {}
 void HashValue(K::Hasher& h, const ShotRecord& v) {
@@ -98,6 +99,7 @@ void HashValue(K::Hasher& h, const HitRecord& v) {
     HashValue(h, v.attacker);
     HashValue(h, static_cast<std::uint8_t>(v.part));
 }
+void HashValue(K::Hasher& h, const PickupRecord& v) { HashValue(h, v.tick); }
 void HashValue(K::Hasher& h, const Owner& v) { HashValue(h, v.userId); }
 void HashValue(K::Hasher& h, const PlayerName& v) { HashValue(h, v.text); }
 void HashValue(K::Hasher&, const PlayerNames&) {}
@@ -185,13 +187,14 @@ N::Codec<PlayerCombat> CombatCodec() {
                 w.Value(v.respawnTick);
                 w.Value(v.lastShotTick);
                 w.Value(v.shots);
+                w.Value(v.lastDryTick);
             },
             [](N::NetReader& r, PlayerCombat& v) {
                 return r.Value(v.hp) && r.Value(v.life) && r.Value(v.lives) && r.Value(v.lifeTick) && r.Value(v.respawnTick) &&
-                       r.Value(v.lastShotTick) && r.Value(v.shots);
+                       r.Value(v.lastShotTick) && r.Value(v.shots) && r.Value(v.lastDryTick);
             },
-            // 3: the weapon's magazine and timing moved to the weapon (Magazine, WeaponTiming).
-            3};
+            // 3: the weapon's magazine and timing moved to the weapon (Magazine, WeaponTiming). 4: lastDryTick.
+            4};
 }
 N::Codec<Item> ItemCodec() {
     return {[](N::NetWriter& w, const Item& v) { w.Value(v.definition); }, [](N::NetReader& r, Item& v) { return r.Value(v.definition); }, 1};
@@ -260,6 +263,10 @@ N::Codec<HitRecord> HitCodec() {
                 w.Value(v.part);
             },
             [](N::NetReader& r, HitRecord& v) { return r.Value(v.tick) && r.Value(v.hits) && r.Value(v.attacker) && r.Value(v.part); },
+            1};
+}
+N::Codec<PickupRecord> PickupCodec() {
+    return {[](N::NetWriter& w, const PickupRecord& v) { w.Value(v.tick); }, [](N::NetReader& r, PickupRecord& v) { return r.Value(v.tick); },
             1};
 }
 N::Codec<Owner> OwnerCodec() {
@@ -594,8 +601,9 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
 // fires, once it is ready (not while the player changes
 // weapons: SwitchWeapons). A reload starts when the magazine is not full and the player carries a round of its caliber,
 // and when it ends takes what the magazine lacks from those stacks, in slot order (as many as there are). The trigger
-// is the press of Fire, or for an automatic weapon Fire held too (it keeps firing on the cooldown). A weapon without a
-// magazine fires on its cooldown alone and does not reload.
+// is the press of Fire, or for an automatic weapon Fire held too (it keeps firing on the cooldown); a press on an empty
+// magazine, when it could fire, is a click (PlayerCombat::lastDryTick). A weapon without a magazine fires on its cooldown
+// alone and does not reload.
 K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>> players, ActiveQuery active, HeldQuery held,
                            ItemQuery items, K::Query<K::Write<Magazine>> magazines, K::Query<K::Write<WeaponTiming>> timings,
                            K::Query<K::Write<Stack>> stacks, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
@@ -643,9 +651,15 @@ K::SystemResult UseWeapons(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat>
                 };
                 if (startsReload()) {
                     timing.reloadEndTick = now + sim::TicksFor(magazine.reloadSeconds, step);
-                } else if (trigger && rounds > 0 && now >= timing.nextShotTick) {
-                    --rounds;
-                    Fire(timing, combat, wielded->rules, now, step);
+                } else if (trigger && now >= timing.nextShotTick) {
+                    if (rounds > 0) {
+                        --rounds;
+                        Fire(timing, combat, wielded->rules, now, step);
+                    } else if (input.Pressed(kPressFire)) {
+                        // The trigger pulled on an empty magazine: a click, once a press (held, an automatic does not
+                        // click again); nothing else moves (sound-fill declaration 2.1).
+                        combat.lastDryTick = now;
+                    }
                 }
             }
             if (rounds != magazineCell.Read().rounds) magazineCell->rounds = rounds;
@@ -838,11 +852,13 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
         const std::uint32_t lives = combat.lives + 1;
         const std::uint64_t lastShot = combat.lastShotTick;
         const std::uint32_t shots = combat.shots;
+        const std::uint64_t lastDry = combat.lastDryTick;
         *players.GetMut<PlayerBody>(id) = BodyAt(rules->arena.spawns[**spawn]);
         PlayerCombat fresh = FreshCombat(FinalCharacterStats(view, id), lives);
         fresh.lifeTick = now;
         fresh.lastShotTick = lastShot;
         fresh.shots = shots;
+        fresh.lastDryTick = lastDry;
         *players.GetMut<PlayerCombat>(id) = fresh;
         *players.GetMut<HitRecord>(id) = HitRecord{};
         if (auto own = timings.GetMut<WeaponTiming>(id); own && !(own.Read() == WeaponTiming{})) own.Get() = WeaponTiming{};
@@ -869,7 +885,8 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
 // ---- The Systems of the frame
 
 // A player keeps its default weapon's timing (WeaponTiming) itself: the default weapon is no item.
-using PlayerSpawn = K::Spawn<K::Bundle<PlayerBody, PlayerCombat, ShotRecord, HitRecord, Owner, PlayerInput, PlayerMotion, ActiveItem, WeaponTiming>>;
+using PlayerSpawn =
+    K::Spawn<K::Bundle<PlayerBody, PlayerCombat, ShotRecord, HitRecord, PickupRecord, Owner, PlayerInput, PlayerMotion, ActiveItem, WeaponTiming>>;
 using ItemSpawn = K::Spawn<K::Bundle<Item, ItemIn>>;
 
 // The entry (integration declaration S7): the items of a user's plan (TakeCarried), spawned in the new player's slots
@@ -1118,8 +1135,8 @@ Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, co
     // As it enters it has no items: its final values are the character's base values.
     PlayerCombat combat = FreshCombat(rules.stats, 1);
     combat.lifeTick = tick;
-    auto id = spawn.New(body, combat, ShotRecord{}, HitRecord{}, Owner{user}, PlayerInput{}, PlayerMotion{}, plan ? plan->active : ActiveItem{},
-                        WeaponTiming{});
+    auto id = spawn.New(body, combat, ShotRecord{}, HitRecord{}, PickupRecord{}, Owner{user}, PlayerInput{}, PlayerMotion{},
+                        plan ? plan->active : ActiveItem{}, WeaponTiming{});
     if (!id) return Base::Err(std::move(id).error());
     if (auto items = SpawnCarried(plan, *id, spawnItem, controls); !items) return Base::Err(std::move(items).error());
     controls.Insert(peer, N::PeerControls{*id});
@@ -1454,7 +1471,7 @@ K::SystemResult SpawnLocalPlayer(K::Query<K::Read<Owner>> players, K::Res<LocalU
     PlayerCombat combat = FreshCombat(rules->stats, 1);
     combat.lifeTick = tick->value;
     const std::optional<CarriedPlan> plan = TakeCarried(*rules, carried.Get(), user->userId);
-    auto id = spawn.New(BodyAt(point), combat, ShotRecord{}, HitRecord{}, Owner{user->userId}, PlayerInput{}, PlayerMotion{},
+    auto id = spawn.New(BodyAt(point), combat, ShotRecord{}, HitRecord{}, PickupRecord{}, Owner{user->userId}, PlayerInput{}, PlayerMotion{},
                         plan ? plan->active : ActiveItem{}, WeaponTiming{});
     if (!id) return Base::Err(std::move(id).error());
     return SpawnCarried(plan, *id, spawnItem, commands);
@@ -1959,6 +1976,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // An item on the ground (inventory-i2 declaration 4.3): changed only by the authority, never rolled back. Registered
     // after the core's other decision data, so their places in the digest do not move.
     authority.Component<OnGround>("OnGround", {.rollback = A::RollbackChoice::NoRollback});
+    // When a player last picked something up (sound-fill declaration 2.2): written only by the authority's pickup, never
+    // rolled back; after the others, as OnGround.
+    authority.Component<PickupRecord>("PickupRecord", {.rollback = A::RollbackChoice::NoRollback});
     r.Component<Owner>({.name = "Owner"});
     r.Component<PlayerMotion>({.name = "PlayerMotion"});
     r.Component<Shootable>({.name = "Shootable"});
@@ -2006,6 +2026,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         net.Replicate<Magazine>("Magazine", MagazineCodec(), {.privateComponent = true});
         net.Replicate<Stack>("Stack", StackCodec(), {.privateComponent = true});
         net.Replicate<OnGround>("OnGround", OnGroundCodec());
+        net.Replicate<PickupRecord>("PickupRecord", PickupCodec());
         N::NetEntry::ResourceOptions<MatchInfo> info;
         info.codec = MatchInfoCodec();
         net.ReplicateResource<MatchInfo>("MatchInfo", std::move(info));

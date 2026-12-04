@@ -3,11 +3,14 @@
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "engine/math/linear/Vec3.hpp"
 
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace object_fps_pvp::present {
 
@@ -15,13 +18,17 @@ namespace object_fps_pvp::present {
 // it reads the game state, never changes it, and knows nothing of how sound is
 // mixed or played.
 
-enum class SoundCue : std::uint8_t { LocalShot, RemoteShot, HitTaken, HitConfirmed, Footstep, Landing, DoorOpen, DoorClose };
-inline constexpr std::size_t SoundCueCount = 8;
+enum class SoundCue : std::uint8_t {
+    LocalShot, RemoteShot, HitTaken, HitConfirmed, Footstep, Landing, DoorOpen, DoorClose,
+    WeaponHolster, WeaponDraw, DryFire, PlayerDeath, ItemPickup
+};
+inline constexpr std::size_t SoundCueCount = 13;
 
-// audio/sfx.json (version 5: the doors' two cues): the clip each cue plays, its volume, how far a
-// spatial cue carries, and the spatial and footstep tuning. Content, so it is
-// edited without code. The sounds of animation events are the weapon's own
-// data, not here.
+// audio/sfx.json (version 6: the volume groups, and a group on every cue): the
+// clip each cue plays, its volume and group, how far a spatial cue carries, and
+// the spatial and footstep tuning. Content, so it is edited without code. The
+// sounds of animation events are the weapon's own data, not here; they name a
+// group of these settings too.
 struct SoundSettings final {
     struct Cue final {
         std::string clip; // an asset id of type sound
@@ -29,8 +36,18 @@ struct SoundSettings final {
         // A spatial cue farther than this from the listener is not played
         // (maximum_distance; absent: heard at any distance).
         float maximumDistance = std::numeric_limits<float>::infinity();
+        std::size_t group{}; // its group: an index into groups
     };
     Cue cues[SoundCueCount]{};
+    // The volume groups: each sound names one, and is sent at its gains times
+    // the group's coefficient. A name read from the content is turned into
+    // the group's index as it is read (FindGroup), and a name that is not
+    // there is refused then.
+    struct Group final {
+        std::string name;
+        float coefficient{}; // 0 to 1
+    };
+    std::vector<Group> groups;
     // Spatial cues are full volume within the reference distance, then fall
     // off as reference / distance, never below the minimum gain.
     float referenceDistance{};
@@ -45,6 +62,23 @@ struct SoundSettings final {
 };
 
 [[nodiscard]] std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::string& error);
+
+// The sound one animation event plays, from a weapon's event sounds
+// (viewmodel.event_sounds.json, version 2): its clip (an asset id of type
+// sound), how much earlier than the event it starts, its gain and its group.
+struct EventSound final {
+    std::string clip;
+    float syncSeconds{};
+    float gain{};
+    std::size_t group{}; // an index into the settings' groups
+    friend bool operator==(const EventSound&, const EventSound&) = default;
+};
+// The sound of the event named in the event sounds' text; nullopt with error
+// when the text is not version 2, has no such event, its clip is empty, its
+// gain is not in [0, 4] or its sync negative, or it names a group the settings
+// do not have.
+[[nodiscard]] std::optional<EventSound> ParseEventSound(const std::string& text, std::string_view event,
+                                                       const SoundSettings& settings, std::string& error);
 [[nodiscard]] const char* SoundCueName(SoundCue cue) noexcept;
 
 struct StereoGains final {
@@ -53,6 +87,11 @@ struct StereoGains final {
 
 // A non-spatial cue: the volume on both sides.
 [[nodiscard]] StereoGains CentredGains(float volume) noexcept;
+// The index of the group of this name, if the settings have one.
+[[nodiscard]] std::optional<std::size_t> FindGroup(const SoundSettings& settings, std::string_view name) noexcept;
+// What a sound of a group is sent at: its gains times the group's coefficient.
+// group is an index into the settings' groups (one FindGroup gave).
+[[nodiscard]] StereoGains Grouped(StereoGains gains, std::size_t group, const SoundSettings& settings) noexcept;
 // A cue at a world position heard from the listener: constant-power panning by
 // the bearing relative to the listener's yaw (yaw turns +Z toward +X, as in
 // HitFeedback), and the settings' distance falloff.
@@ -92,6 +131,51 @@ private:
     bool grounded_{};
     std::uint64_t life_{};
     float travelled_{};
+};
+
+// A record a player's state keeps of something it does again and again (a tick,
+// larger each time). The first observation is only where it stands (what
+// happened before was not heard here); a larger tick after it sounds once.
+class RecordWatch final {
+public:
+    [[nodiscard]] bool Observe(std::uint64_t tick) noexcept;
+
+private:
+    std::optional<std::uint64_t> last_;
+};
+
+// A player's change of weapons as its picture shows it, while it holds a
+// weapon: the tick the change began and whether one is under way (putting the
+// weapon in hand away), and the tick the weapon in hand is ready (set when one
+// is taken out; a new life sets it back to 0, and a weapon picked up into an
+// empty hand leaves it).
+struct WeaponChangeTicks final {
+    std::uint64_t since = 0;
+    bool changing = false;
+    std::uint64_t readyTick = 0;
+};
+
+// What of a player's state the sound fill's cues follow.
+struct PlayerSoundState final {
+    std::optional<WeaponChangeTicks> held; // none: it holds no weapon
+    std::uint64_t dryTick = 0;             // its last empty click
+    bool dead = false;
+    std::uint64_t lifeTick = 0;            // dead: the tick it died
+    std::optional<std::uint64_t> pickupTick; // its last pickup (none: not known yet)
+};
+
+// The sound fill's cues of one player: putting a weapon away when a change
+// begins, taking one out when its ready tick moves on, an empty click, a
+// death, a pickup. Each follows a tick of the state with a RecordWatch; the
+// weapon's only while it holds one (with nothing in hand there is nothing to
+// put away, and the first observation that holds one is where it stands).
+class PlayerSoundWatch final {
+public:
+    using Cues = std::bitset<SoundCueCount>; // indexed by SoundCue
+    [[nodiscard]] Cues Observe(const PlayerSoundState& state) noexcept;
+
+private:
+    RecordWatch holster_, draw_, dry_, death_, pickup_;
 };
 
 } // namespace object_fps_pvp::present
