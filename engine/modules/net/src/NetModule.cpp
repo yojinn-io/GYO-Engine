@@ -285,6 +285,7 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
         link.idRange = givenRange;
         link.registry = std::make_shared<const NetRegistry>(table.registry);
         link.valueBytesPerTick = table.valueBytesPerTick;
+        link.spawnBytesPerTick = table.spawnBytesPerTick;
         if (rollbackStrategy) {
             link.rollsBack = true;
             link.rollbackDepth = rollbackStrategy->DefaultInputLength();

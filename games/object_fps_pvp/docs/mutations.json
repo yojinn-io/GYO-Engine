@@ -74,8 +74,8 @@
     "port-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "rounds > 0 && now >= timing.nextShotTick",
-   "replace": "rounds > 0 && true",
+   "find": "trigger && now >= timing.nextShotTick) {\n                    if (rounds > 0) {",
+   "replace": "trigger) {\n                    if (rounds > 0) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot hits*",
    "expect": "the cooldown holds the next"
@@ -2471,7 +2471,7 @@
   },
   {
    "id": "pvp-remote-steps-silent",
-   "what": "only the own player's steps are played",
+   "what": "only the own player's sounds (its steps among them) are played",
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "            } else {\n                spatial(cue, body);\n            }",
    "replace": "            }",
@@ -8756,6 +8756,305 @@
    "expect": "fake match: arguments"
   },
   {
+   "id": "pvp-sound-group-ignored",
+   "what": "a sound is sent at its gains, its group's coefficient not applied",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    return {gains.left * coefficient, gains.right * coefficient};",
+   "replace": "    static_cast<void>(coefficient);\n    return gains;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound groups*",
+   "expect": "centred.left"
+  },
+  {
+   "id": "pvp-sound-group-twice",
+   "what": "the group's coefficient is applied twice",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    return {gains.left * coefficient, gains.right * coefficient};",
+   "replace": "    return {gains.left * coefficient * coefficient, gains.right * coefficient * coefficient};",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound groups*",
+   "expect": "centred.left"
+  },
+  {
+   "id": "pvp-sound-group-optional",
+   "what": "a cue without a group is read, as in the first group",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "            settings.cues[i].group = GroupNamed(cue, settings);",
+   "replace": "            settings.cues[i].group = data::HasMember(cue, \"group\") ? GroupNamed(cue, settings) : 0;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings parse*",
+   "expect": "a cue without a group"
+  },
+  {
+   "id": "pvp-event-sound-group-unknown",
+   "what": "a weapon's event sound naming a group the settings lack is read, as in the first group",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "        sound.group = GroupNamed(entry, settings);",
+   "replace": "        sound.group = FindGroup(settings, data::String(data::Member(entry, \"group\"), \"group\")).value_or(0);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP event sounds*",
+   "expect": "a group the settings lack"
+  },
+  {
+   "id": "pvp-event-sound-gain-unbounded",
+   "what": "a weapon's event sound takes any gain",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "        sound.gain = Bounded(data::Member(entry, \"gain\"), 0, 4, \"gains are in [0, 4]\");",
+   "replace": "        sound.gain = static_cast<float>(data::Number(data::Member(entry, \"gain\"), \"gain\"));",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP event sounds*",
+   "expect": "a gain above 4"
+  },
+  {
+   "id": "pvp-sound-holster-each-observation",
+   "what": "a change under way puts the weapon away at every observation",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "        cues[at(SoundCue::WeaponHolster)] = holster_.Observe(state.held->changing ? state.held->since : 0);",
+   "replace": "        cues[at(SoundCue::WeaponHolster)] = state.held->changing;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP player sounds: put away*",
+   "expect": "sound-holster-once"
+  },
+  {
+   "id": "pvp-sound-change-before-held",
+   "what": "with nothing in hand the weapon's ticks are watched as 0: the first observation holding one sounds",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    if (state.held) {\n        cues[at(SoundCue::WeaponHolster)] = holster_.Observe(state.held->changing ? state.held->since : 0);\n        cues[at(SoundCue::WeaponDraw)] = draw_.Observe(state.held->readyTick);\n    }",
+   "replace": "    {\n        const WeaponChangeTicks held = state.held.value_or(WeaponChangeTicks{});\n        cues[at(SoundCue::WeaponHolster)] = holster_.Observe(held.changing ? held.since : 0);\n        cues[at(SoundCue::WeaponDraw)] = draw_.Observe(held.readyTick);\n    }",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP player sounds: the first observation that holds*",
+   "expect": "sound-change-first-held"
+  },
+  {
+   "id": "pvp-sound-death-any-life",
+   "what": "a new life sounds as a death (its life tick watched alive or dead)",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    cues[at(SoundCue::PlayerDeath)] = death_.Observe(state.dead ? state.lifeTick : 0);",
+   "replace": "    cues[at(SoundCue::PlayerDeath)] = death_.Observe(state.lifeTick);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP player sounds: a death*",
+   "expect": "Dead\\(80, false\\)"
+  },
+  {
+   "id": "pvp-sound-pickup-unknown-as-0",
+   "what": "a pickup record not known yet is watched as 0: the first one known sounds",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    if (state.pickupTick) cues[at(SoundCue::ItemPickup)] = pickup_.Observe(*state.pickupTick);",
+   "replace": "    cues[at(SoundCue::ItemPickup)] = pickup_.Observe(state.pickupTick.value_or(0));",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP player sounds: an empty click*",
+   "expect": "sound-pickup-first-known"
+  },
+  {
+   "id": "pvp-sound-record-smaller",
+   "what": "a record going back (a new life's ticks back to 0) sounds",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    if (tick <= *last_) return false;",
+   "replace": "    if (tick == *last_) return false;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP player sounds: put away*",
+   "expect": "sound-respawn-not-draw"
+  },
+  {
+   "id": "pvp-sound-record-first-heard",
+   "what": "the first observation of a record sounds",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "        last_ = tick;\n        return false;",
+   "replace": "        last_ = tick;\n        return true;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP record watch*",
+   "expect": "Observe"
+  },
+  {
+   "id": "pvp-sound-record-unchanged",
+   "what": "an unchanged record sounds again",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    if (tick <= *last_) return false;",
+   "replace": "    if (tick < *last_) return false;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP record watch*",
+   "expect": "Observe"
+  },
+  {
+   "id": "pvp-dry-every-step",
+   "what": "an automatic weapon held on an empty magazine clicks every step",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                    } else if (input.Pressed(kPressFire)) {\n                        // The trigger pulled on an empty magazine",
+   "replace": "                    } else if (true) {\n                        // The trigger pulled on an empty magazine",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: dry fire*",
+   "expect": "dry-auto-once"
+  },
+  {
+   "id": "pvp-dry-loaded-clicks",
+   "what": "a shot also clicks",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                        Fire(timing, combat, wielded->rules, now, step);\n                    } else if (input.Pressed(kPressFire)) {",
+   "replace": "                        Fire(timing, combat, wielded->rules, now, step);\n                        combat.lastDryTick = now;\n                    } else if (input.Pressed(kPressFire)) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: dry fire*",
+   "expect": "dry-loaded-fires"
+  },
+  {
+   "id": "pvp-dry-while-reloading",
+   "what": "the trigger works while reloading (an empty one clicks)",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            if (steering && timing.reloadEndTick == 0) {",
+   "replace": "            if (steering) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: dry fire*",
+   "expect": "dry-not-reloading"
+  },
+  {
+   "id": "pvp-dry-while-changing",
+   "what": "the trigger works while changing weapons (an empty one clicks)",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        const bool steering = input.present != 0 && hand != nullptr && hand->Ready(now);",
+   "replace": "        const bool steering = input.present != 0 && hand != nullptr;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: dry fire*",
+   "expect": "dry-not-changing"
+  },
+  {
+   "id": "pvp-dry-before-cooldown",
+   "what": "an empty magazine clicks before the last shot's cooldown is over",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                } else if (trigger && now >= timing.nextShotTick) {\n                    if (rounds > 0) {",
+   "replace": "                } else if (trigger) {\n                    if (rounds > 0 && now >= timing.nextShotTick) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: dry fire*",
+   "expect": "dry-after-cooldown"
+  },
+  {
+   "id": "pvp-dry-respawn-clears",
+   "what": "a respawn clears the last click",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        fresh.lastDryTick = lastDry;",
+   "replace": "        static_cast<void>(lastDry);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: dry fire*",
+   "expect": "dry-respawn-keeps"
+  },
+  {
+   "id": "pvp-dry-counts-shot",
+   "what": "a click counts as a shot",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                        combat.lastDryTick = now;\n                    }",
+   "replace": "                        combat.lastDryTick = now;\n                        ++combat.shots;\n                    }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: dry fire*",
+   "expect": "dry-no-shot"
+  },
+  {
+   "id": "pvp-dry-not-carried",
+   "what": "the combat Codec does not carry the last click",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "r.Value(v.shots) && r.Value(v.lastDryTick);",
+   "replace": "r.Value(v.shots) && r.Value(v.lastDryTick) && (v.lastDryTick = 0, true);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: dry fire*",
+   "expect": "dry-public"
+  },
+  {
+   "id": "pvp-pickup-record-refused",
+   "what": "a refused pickup writes the record",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (plan.refused) continue;",
+   "replace": "        if (plan.refused) {\n            if (auto record = records.GetMut<PickupRecord>(used->actor)) record->tick = used->tick;\n            continue;\n        }",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a pickup that moves*",
+   "expect": "pickup-record-refused"
+  },
+  {
+   "id": "pvp-pickup-record-merge-silent",
+   "what": "a box merged into stacks held (none of it into a slot) writes no record",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "        if (merged != 0 || plan.slot != 0) {",
+   "replace": "        if (plan.slot != 0) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a pickup that moves*",
+   "expect": "pickup-record-merge"
+  },
+  {
+   "id": "pvp-pickup-record-not-replicated",
+   "what": "the pickup record is not replicated: the Clients never see it",
+   "guards": [
+    "sound-fill-declaration 5.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        net.Replicate<PickupRecord>(\"PickupRecord\", PickupCodec());",
+   "replace": "        static_cast<void>(&PickupCodec);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a Match and two Clients: a pickup reaches*",
+   "expect": "pickup-record-public"
+   },
+   {
    "id": "pvp-final-movement-default-ability",
    "what": "a player moves with the default ability, not its character's (FinalMovement leaves the character out)",
    "file": "games/object_fps_pvp/src/world/FinalStats.cpp",

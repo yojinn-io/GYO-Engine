@@ -84,6 +84,7 @@
 #include <mutex>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -267,6 +268,7 @@ struct RemoteSample final {
     std::optional<PW::PlayerCombat> combat;
     std::optional<PW::HitRecord> hits;
     std::optional<PW::ShotRecord> shot;
+    std::optional<PW::PickupRecord> pickup;
 };
 struct RemoteHistory final {
     std::deque<RemoteSample> samples;          // ascending ticks
@@ -402,6 +404,8 @@ struct ClientSound final {
     std::map<K::EntityId, std::uint64_t> shotsHeard;  // per player: the last shot tick played
     std::uint64_t confirmedHeard = 0;                 // the own ShotRecord tick played
     std::map<K::EntityId, present::FootstepTracker> steps;  // per player
+    // Per player: what its state's records of the sound fill have already sounded for (sound-fill declaration 2).
+    std::map<K::EntityId, present::PlayerSoundWatch> players;
     // The own player's hits, as the hit feedback sees them (a new hit of a living player sounds).
     present::LocalHitFeedback hits;
     // Sounds at a place, from the last picture (a door's state that changed): played, or dropped without a device.
@@ -435,6 +439,13 @@ struct AimedName final {
     std::optional<double> last;
 };
 void HashValue(K::Hasher&, const AimedName&) {}
+
+// Every sound this game sends goes out here: at its gains times its group's coefficient (audio/sfx.json's groups).
+void SendSound(AU::Submitter& submitter, const AU::Clip& clip, const present::StereoGains gains, const std::size_t group,
+               const present::SoundSettings& settings, const TM::TimePoint at) {
+    const present::StereoGains sent = present::Grouped(gains, group, settings);
+    static_cast<void>(submitter.Play(AU::PlayRequest{clip, at, sent.left, sent.right, false}));
+}
 
 // The Product's submitter (ConfigureClient).
 struct SoundPort final {
@@ -594,8 +605,8 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
         a.heldSockets.push_back(socket);
         auto& models = a.viewmodels.emplace_back();
         for (const ViewmodelModel& model : viewmodel.models) models.push_back(requests->Load<GYO::Engine::Model::ModelData>(A::AssetId(model.asset)));
-        if (!viewmodel.reloadSound.empty() && a.clips.count(viewmodel.reloadSound) == 0) {
-            a.clips[viewmodel.reloadSound] = requests->Load<AU::Clip>(A::AssetId(viewmodel.reloadSound));
+        if (!viewmodel.reloadSound.clip.empty() && a.clips.count(viewmodel.reloadSound.clip) == 0) {
+            a.clips[viewmodel.reloadSound.clip] = requests->Load<AU::Clip>(A::AssetId(viewmodel.reloadSound.clip));
         }
     }
     a.font = requests->Load<TX::FontData>(A::AssetId("object_fps_pvp.font.ui"));
@@ -1088,13 +1099,13 @@ K::SystemResult PoseViewmodel(K::Res<PW::LocalUser> user, K::Res<ClientView> sim
         if (input.reloadStart && input.reloadEnd && held->reloadEndTick != characters->reloadSounded && sound->submitter != nullptr) {
             const double span = *input.reloadEnd - *input.reloadStart;
             const double eventAt = *input.reloadStart + span * viewmodel.magazineInSeconds / viewmodel.reload.Duration();
-            if (input.seconds >= eventAt - viewmodel.reloadSoundSync) {
+            if (input.seconds >= eventAt - viewmodel.reloadSound.syncSeconds) {
                 characters->reloadSounded = held->reloadEndTick;
-                const auto found = assets->clips.find(viewmodel.reloadSound);
+                const auto found = assets->clips.find(viewmodel.reloadSound.clip);
                 if (found != assets->clips.end()) {
                     if (const AU::Clip* reloadClip = view->Get(found->second)) {
-                        static_cast<void>(sound->submitter->Play(AU::PlayRequest{*reloadClip, TM::MonotonicClock::now(), viewmodel.reloadSoundGain,
-                                                                                 viewmodel.reloadSoundGain, false}));
+                        SendSound(*sound->submitter, *reloadClip, present::CentredGains(viewmodel.reloadSound.gain), viewmodel.reloadSound.group,
+                                  screen->presentation->sound, TM::MonotonicClock::now());
                     }
                 }
             }
@@ -1265,7 +1276,8 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
                            K::Res<ClientScreen> screen, K::Res<ClientControls> controls, K::Res<PW::GameRules> rules,
                            K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::ShotRecord>,
                                     K::Read<PW::HitRecord>> players,
-                           K::Res<WT::ActiveTime> time, K::Res<ClientOccluders> occluders, K::ResMut<ClientSound> sound) {
+                           K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PickupRecord>> pickups, K::Res<WT::ActiveTime> time,
+                           K::Res<ClientOccluders> occluders, K::ResMut<ClientSound> sound) {
     ClientSound& s = sound.Get();
     // The placed cues are this frame's whether or not they can be played.
     const std::vector<PlacedCue> placedCues = std::exchange(s.cues, {});
@@ -1278,7 +1290,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         if (found == assets->clips.end()) return;
         const AU::Clip* clip = view->Get(found->second);
         if (clip == nullptr) return;
-        static_cast<void>(s.submitter->Play(AU::PlayRequest{*clip, at, gains.left, gains.right, false}));
+        SendSound(*s.submitter, *clip, gains, c.group, settings, at);
     };
     const auto volume = [&](const present::SoundCue cue) { return settings.cues[static_cast<std::size_t>(cue)].volume; };
     const PW::PlayerBody* own = nullptr;
@@ -1320,16 +1332,31 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
                 spatial(present::SoundCue::RemoteShot, body);
             }
         }
-        // Every player's steps: the own at the centre, the others where they walk.
-        const auto step = s.steps[id].Observe(body.feet, body.grounded != 0, body.crouched != 0, combat.lives, settings);
-        if (step != present::FootstepTracker::Step::None) {
-            const present::SoundCue cue =
-                step == present::FootstepTracker::Step::Footstep ? present::SoundCue::Footstep : present::SoundCue::Landing;
+        // A player's own sounds: the own player's at the centre, the others' where they are.
+        const auto sounded = [&](const present::SoundCue cue) {
             if (mine) {
                 play(cue, present::CentredGains(volume(cue)));
             } else {
                 spatial(cue, body);
             }
+        };
+        // Every player's steps.
+        const auto step = s.steps[id].Observe(body.feet, body.grounded != 0, body.crouched != 0, combat.lives, settings);
+        if (step != present::FootstepTracker::Step::None) {
+            sounded(step == present::FootstepTracker::Step::Footstep ? present::SoundCue::Footstep : present::SoundCue::Landing);
+        }
+        // The sound fill's cues (sound-fill declaration 2).
+        present::PlayerSoundState state;
+        state.dryTick = combat.lastDryTick;
+        state.dead = combat.life == sim::LifeState::Dead;
+        state.lifeTick = combat.lifeTick;
+        if (const HeldView* held = helds.Get<HeldView>(id)) {
+            state.held = present::WeaponChangeTicks{held->change.since, held->change.target != 0, held->change.readyTick};
+        }
+        if (const PW::PickupRecord* pickup = pickups.Get<PW::PickupRecord>(id)) state.pickupTick = pickup->tick;
+        const present::PlayerSoundWatch::Cues cues = s.players[id].Observe(state);
+        for (std::size_t cue = 0; cue < cues.size(); ++cue) {
+            if (cues[cue]) sounded(static_cast<present::SoundCue>(cue));
         }
         if (mine) {
             if (shot.tick > s.confirmedHeard) {
@@ -1353,6 +1380,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
     // A player gone (left, or no longer seen) starts again silently if it comes back.
     std::erase_if(s.steps, [&](const auto& entry) { return seen.count(entry.first) == 0; });
     std::erase_if(s.shotsHeard, [&](const auto& entry) { return seen.count(entry.first) == 0; });
+    std::erase_if(s.players, [&](const auto& entry) { return seen.count(entry.first) == 0; });
     return {};
 }
 
@@ -2447,6 +2475,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
         player.held = HeldViewOf(world, id);
         copy(player.hits);
         copy(player.shot);
+        copy(player.pickup);
         // A World without the net (Solo) has no names.
         if (world.Types().ComponentIdOf<PW::PlayerName>()) copy(player.name);
         snapshot.players.push_back(std::move(player));
@@ -2547,12 +2576,13 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
             putOptional(player.id, player.combat);
             putOptional(player.id, player.hits);
             putOptional(player.id, player.shot);
+            putOptional(player.id, player.pickup);
             continue;
         }
         RemoteHistory& history = remote.players[player.id];
         history.goneAt.reset();
         if (confirmed && (history.samples.empty() || history.samples.back().tick < *confirmed)) {
-            history.samples.push_back(RemoteSample{*confirmed, player.held, player.body, player.combat, player.hits, player.shot});
+            history.samples.push_back(RemoteSample{*confirmed, player.held, player.body, player.combat, player.hits, player.shot, player.pickup});
         }
     }
     for (const K::EntityId gone : mirror.players) {
@@ -2593,9 +2623,9 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
 K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> real, K::ResMut<RemoteView> remote,
                                    K::Query<K::Write<PW::PlayerBody>> bodies, K::Query<K::Write<PW::PlayerCombat>> combats,
                                    K::Query<K::Write<PW::HitRecord>> hits, K::Query<K::Write<PW::ShotRecord>> shots,
-                                   K::Query<K::Write<HeldView>> helds,
-                                   K::CommandsFor<K::Inserts<PW::PlayerBody, PW::PlayerCombat, PW::HitRecord, PW::ShotRecord, HeldView>,
-                                                  K::Removes<PW::PlayerBody, PW::PlayerCombat, PW::HitRecord, PW::ShotRecord, HeldView>> commands,
+                                   K::Query<K::Write<PW::PickupRecord>> pickups, K::Query<K::Write<HeldView>> helds,
+                                   K::CommandsFor<K::Inserts<PW::PlayerBody, PW::PlayerCombat, PW::HitRecord, PW::ShotRecord, PW::PickupRecord, HeldView>,
+                                                  K::Removes<PW::PlayerBody, PW::PlayerCombat, PW::HitRecord, PW::ShotRecord, PW::PickupRecord, HeldView>> commands,
                                    K::Despawn despawn) {
     RemoteView& view = remote.Get();
     const auto step = static_cast<double>(sim->stepNanoseconds);
@@ -2655,6 +2685,7 @@ K::SystemResult InterpolateRemotes(K::Res<ClientView> sim, K::Res<WT::RealTime> 
         write(id, combats, shown.combat);
         write(id, hits, shown.hits);
         write(id, shots, shown.shot);
+        write(id, pickups, shown.pickup);
         write(id, helds, shown.held);
         ++it;
     }
@@ -2755,6 +2786,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Component<PW::PlayerCombat>({.name = "PlayerCombat"});
     r.Component<PW::HitRecord>({.name = "HitRecord"});
     r.Component<PW::ShotRecord>({.name = "ShotRecord"});
+    r.Component<PW::PickupRecord>({.name = "PickupRecord"});
     r.Component<PW::PlayerName>({.name = "PlayerName"});
     r.Component<HeldView>({.name = "object_fps_pvp.HeldView"});
     // The scene's targets, as copies (TargetView).
@@ -3150,7 +3182,8 @@ constexpr std::int64_t kAnimEventsVersion = 2;
 
 // A weapon's first-person definition (its catalog id) and its third-person model, read from its third-person definition
 // (its catalog id; none: nothing in the hand).
-ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weaponId, const std::optional<std::string>& heldId) {
+ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weaponId, const std::optional<std::string>& heldId,
+                                  const present::SoundSettings& sound) {
     ViewmodelDefinition viewmodel;
     const auto definitionDocument = data::ParseDocument(files.TextOf(weaponId));
     const auto definition = data::AsObject(definitionDocument.Root(), weaponId);
@@ -3245,12 +3278,10 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
     }
     if (!found) throw std::runtime_error(eventsId + ": the reload clip has no magazine_in");
     const std::string soundsId = data::String(data::Member(definition, "event_sounds_asset_id"), "event_sounds_asset_id");
-    const auto soundsDocument = data::ParseDocument(files.TextOf(soundsId));
-    const auto soundEvents = data::AsObject(data::Member(data::AsObject(soundsDocument.Root(), soundsId), "events"), "events");
-    const auto magazine = data::AsObject(data::Member(soundEvents, "magazine_in"), "magazine_in");
-    viewmodel.reloadSound = data::String(data::Member(magazine, "sound_asset_id"), "sound_asset_id");
-    viewmodel.reloadSoundSync = static_cast<float>(data::Number(data::Member(magazine, "sync_seconds"), "sync_seconds"));
-    viewmodel.reloadSoundGain = static_cast<float>(data::Number(data::Member(magazine, "gain"), "gain"));
+    std::string soundError;
+    auto reloadSound = present::ParseEventSound(files.TextOf(soundsId), "magazine_in", sound, soundError);
+    if (!reloadSound) throw std::runtime_error(soundsId + ": " + soundError);
+    viewmodel.reloadSound = std::move(*reloadSound);
     // The third-person weapon: its definition names its model.
     if (heldId) {
         std::string error;
@@ -3403,7 +3434,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
             const std::size_t slash = path.rfind('/');
             const std::string folder = "weapons/" + (slash == std::string::npos ? std::string() : path.substr(0, slash + 1));
             const std::optional<std::string> held = weapon->world ? std::optional<std::string>(files.IdOf(folder + *weapon->world)) : std::nullopt;
-            content.viewmodels.push_back(LoadViewmodel(files, files.IdOf(folder + weapon->viewmodel), held));
+            content.viewmodels.push_back(LoadViewmodel(files, files.IdOf(folder + weapon->viewmodel), held, content.sound));
         }
     } catch (const std::exception& exception) {
         error = exception.what();

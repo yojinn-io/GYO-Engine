@@ -96,6 +96,7 @@ struct PickupMatch : PlayedMatch {
         World().Insert(id, combat);
         World().Insert(id, PW::ShotRecord{});
         World().Insert(id, PW::HitRecord{});
+        World().Insert(id, PW::PickupRecord{});
         World().Insert(id, PW::Owner{id});
         World().Insert(id, PW::PlayerInput{});
         World().Insert(id, PW::PlayerMotion{});
@@ -508,6 +509,14 @@ TEST_CASE("world: pickups: a Match and two Clients: a pickup reaches both as one
     }
     CHECK_MESSAGE(session.Client(0).Get<PW::ActiveItem>(player)->slot == kPrimary,
                   "[pu-rollback-across-pickup] the own Client's ActiveItem comes to the Match's");
+    // The pickup's tick (its sound's): the Match writes it, both Clients have the same.
+    const std::uint64_t picked = session.Match().Get<PW::PickupRecord>(player)->tick;
+    REQUIRE(picked != 0U);
+    for (std::size_t i = 0; i < 2; ++i) {
+        const PW::PickupRecord* record = session.Client(i).Get<PW::PickupRecord>(player);
+        REQUIRE_MESSAGE(record != nullptr, "[pickup-record-public] client " << i << " has the record");
+        CHECK_MESSAGE(record->tick == picked, "[pickup-record-public] client " << i);
+    }
 }
 
 TEST_CASE("world: pickups: a Match and two Clients: a pickup changes the body's set from the character's own to the Nailer's at both ends") {
@@ -584,6 +593,7 @@ TEST_CASE("world: pickups: a Local World (the single player's survival) places t
     REQUIRE_MESSAGE(world.Get<PW::ItemIn>(gun) != nullptr, "[pu-local-pickup] the Local World is the authority: E picks it up");
     CHECK(world.Get<PW::ItemIn>(gun)->holder == player);
     CHECK(world.Get<PW::ActiveItem>(player)->slot == kPrimary);
+    CHECK_MESSAGE(world.Get<PW::PickupRecord>(player)->tick != 0U, "[pickup-record-local] the Local World writes the pickup's tick");
 }
 
 TEST_CASE("world: pickups: a Match and a Client: one E over the net acts once, though the net repeats it") {
@@ -783,4 +793,59 @@ TEST_CASE("world: pickups: the training map's AK, picked up empty-handed, is hel
     match.Run(static_cast<int>(sim::TicksFor(2.0, static_cast<std::uint64_t>(kStep))) + 4);
     CHECK_MESSAGE(match.World().Get<PW::Magazine>(ak)->rounds == 30, "[ws-pickup-ak] reloaded");
     CHECK_MESSAGE(CountOf(match.World(), rounds) == 59, "[ws-pickup-ak] from the rifle rounds");
+}
+
+TEST_CASE("world: pickups: a pickup that moves something writes the step's tick in the actor's PickupRecord; a refused one does not") {
+    // The step whose E acts: the next fixed step after the press (Step holds the key for exactly one).
+    const auto picked = [](PickupMatch& match, const K::EntityId player, const K::EntityId item) {
+        const std::uint64_t before = TickOf(match.World());
+        match.PickAt(player, item);
+        return before;
+    };
+    SUBCASE("a gun, whole") {
+        PickupMatch match;
+        const K::EntityId gun = PointItem(match.World(), kGunPoint);
+        const K::EntityId player = match.AddBare({6.5F, 0.0F, 4.5F});
+        match.Run(2);
+        REQUIRE(match.World().Get<PW::PickupRecord>(player)->tick == 0U);
+        const std::uint64_t before = picked(match, player, gun);
+        REQUIRE(match.World().Get<PW::ItemIn>(gun) != nullptr);
+        CHECK_MESSAGE(match.World().Get<PW::PickupRecord>(player)->tick == before + 1, "[pickup-record-whole]");
+    }
+    SUBCASE("a box, all of it into a stack held") {
+        PickupMatch match;
+        const K::EntityId box = PointItem(match.World(), kAmmoPointA);
+        match.World().GetMut<PW::Stack>(box)->count = 10;
+        const K::EntityId player = match.AddBare({7.0F, 0.0F, 4.0F}, {{"nail_ammo", "pocket_1", 0, 40}});
+        match.Run(2);
+        const std::uint64_t before = picked(match, player, box);
+        REQUIRE(CountOf(match.World(), match.InSlot(player, kPocket1)) == 50);
+        REQUIRE(match.World().Get<PW::Item>(box) == nullptr);
+        CHECK_MESSAGE(match.World().Get<PW::PickupRecord>(player)->tick == before + 1, "[pickup-record-merge] merged whole");
+    }
+    SUBCASE("a box, part of it into a stack held") {
+        PickupMatch match;
+        const K::EntityId box = PointItem(match.World(), kAmmoPointA);
+        const K::EntityId player = match.AddBare({7.0F, 0.0F, 4.0F}, {{"nail_ammo", "pocket_1", 0, 40},
+                                                                       {"nail_ammo", "pocket_2", 0, 60},
+                                                                       {"nail_ammo", "pocket_3", 0, 60},
+                                                                       {"nail_ammo", "pocket_4", 0, 60}});
+        match.Run(2);
+        const std::uint64_t before = picked(match, player, box);
+        REQUIRE(CountOf(match.World(), box) == 40);
+        REQUIRE(match.World().Get<PW::OnGround>(box) != nullptr);
+        CHECK_MESSAGE(match.World().Get<PW::PickupRecord>(player)->tick == before + 1, "[pickup-record-merge] part, the rest left");
+    }
+    SUBCASE("refused: no room") {
+        PickupMatch match;
+        const K::EntityId box = PointItem(match.World(), kAmmoPointA);
+        const K::EntityId player = match.AddBare({7.0F, 0.0F, 4.0F}, {{"nail_ammo", "pocket_1", 0, 60},
+                                                                       {"nail_ammo", "pocket_2", 0, 60},
+                                                                       {"nail_ammo", "pocket_3", 0, 60},
+                                                                       {"nail_ammo", "pocket_4", 0, 60}});
+        match.Run(2);
+        picked(match, player, box);
+        REQUIRE(CountOf(match.World(), box) == 60);
+        CHECK_MESSAGE(match.World().Get<PW::PickupRecord>(player)->tick == 0U, "[pickup-record-refused]");
+    }
 }
