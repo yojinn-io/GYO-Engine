@@ -69,6 +69,8 @@ void WindowModule::Build(Orchestration::WorldSetup& setup) {
     r.Message<ResizeWindow>({.name = "ResizeWindow"});
     r.Message<SetWindowMode>({.name = "SetWindowMode"});
     r.Message<CopyToClipboard>({.name = "CopyToClipboard"});
+    r.Message<ShowFileDialog>({.name = "ShowFileDialog"});
+    r.Message<FileDialogResult>({.name = "FileDialogResult"});
     r.Resource<WindowState>({.name = "WindowState"});
     r.Resource<Clipboard>({.name = "Clipboard"});
     r.Resource<WindowRequest>({.name = "WindowRequest"});

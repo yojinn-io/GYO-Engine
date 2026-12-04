@@ -101,7 +101,8 @@ SystemResult WriteWindowMessages(Kernel::ResMut<SDLWindowHandle> handle, Kernel:
                                  Kernel::MessageWriter<Win::WindowFocused> focused,
                                  Kernel::MessageWriter<Win::WindowModeChanged> modeChanged,
                                  Kernel::MessageWriter<Win::WindowCloseRequested> closeRequested,
-                                 Kernel::MessageWriter<Win::ClipboardChanged> clipboard) {
+                                 Kernel::MessageWriter<Win::ClipboardChanged> clipboard,
+                                 Kernel::MessageWriter<Win::FileDialogResult> dialogs) {
     if (!handle.Present() || handle.Read().service == nullptr) return {};
     Service& service = *handle.Read().service;
     if (handle.Read().windowSnapshotPending) {
@@ -125,23 +126,27 @@ SystemResult WriteWindowMessages(Kernel::ResMut<SDLWindowHandle> handle, Kernel:
                    },
                    item);
     }
+    // The file dialogs' answers that arrived since the last frame (SDL answers on any thread).
+    for (Win::FileDialogResult& answer : service.Dialogs().Take(Engine::Time::Now())) dialogs.Send(std::move(answer));
     return {};
 }
 
 // The request side (Bevy's changed_windows in Last, bevy_winit/src/system.rs; through the adapter,
 // -sdl-system-calls-via-adapter): each field applied only when it differs from what SDL accepted last; a refusal is
 // counted and tried again next frame. It is not the System's error (the World goes on; SDLWindowPump tells it).
-// The one-shot ones in the order: modes, sizes, warps, copies (a mode first: a size sent with Windowed is the Windowed
+// The one-shot ones in the order: modes, sizes, warps, copies, file dialogs (a mode first: a size sent with Windowed is the Windowed
 // size, given once the window left fullscreen). The close request is applied last: the window goes and the runner
 // ends after this frame.
 SystemResult ApplyWindowRequests(Kernel::Res<SDLWindowHandle> handle, Kernel::Res<In::TextInputRequest> textInput,
                                  Kernel::Res<Win::WindowRequest> window, Kernel::MessageReader<Win::WarpCursor> warps,
                                  Kernel::MessageReader<Win::SetWindowMode> modes, Kernel::MessageReader<Win::ResizeWindow> resizes,
-                                 Kernel::MessageReader<Win::CopyToClipboard> copies) {
+                                 Kernel::MessageReader<Win::CopyToClipboard> copies,
+                                 Kernel::MessageReader<Win::ShowFileDialog> dialogs) {
     const auto warpList = warps.Read();
     const auto modeList = modes.Read();
     const auto resizeList = resizes.Read();
     const auto copyList = copies.Read();
+    const auto dialogList = dialogs.Read();
     if (!handle.Present() || handle->service == nullptr) return {};
     Service& service = *handle->service;
     WindowBackend* backend = service.Backend();
@@ -154,6 +159,7 @@ SystemResult ApplyWindowRequests(Kernel::Res<SDLWindowHandle> handle, Kernel::Re
         for (const Win::SetWindowMode* mode : modeList) deferred.modes.push_back(*mode);
         for (const Win::ResizeWindow* resize : resizeList) deferred.resizes.push_back(*resize);
         for (const Win::CopyToClipboard* copy : copyList) deferred.copies.push_back(*copy);
+        for (const Win::ShowFileDialog* dialog : dialogList) deferred.dialogs.push_back(*dialog);
         return {};
     }
     AppliedRequests& applied = service.Applied();
@@ -192,6 +198,7 @@ SystemResult ApplyWindowRequests(Kernel::Res<SDLWindowHandle> handle, Kernel::Re
     for (const Win::CopyToClipboard& copy : deferred.copies) {
         if (!backend->SetClipboard(copy.text)) service.Refused(backend->LastError());
     }
+    for (Win::ShowFileDialog& dialog : deferred.dialogs) service.Dialogs().Show(std::move(dialog), backend->Native());
     deferred = {};
     for (const Win::SetWindowMode* mode : modeList) {
         if (!backend->SetMode(mode->mode)) service.Refused(backend->LastError());
@@ -205,6 +212,7 @@ SystemResult ApplyWindowRequests(Kernel::Res<SDLWindowHandle> handle, Kernel::Re
     for (const Win::CopyToClipboard* copy : copyList) {
         if (!backend->SetClipboard(copy->text)) service.Refused(backend->LastError());
     }
+    for (const Win::ShowFileDialog* dialog : dialogList) service.Dialogs().Show(*dialog, backend->Native());
     if (!backend->FlushWindowedSize()) service.Refused(backend->LastError());
     if (window.Present() && window->close) service.Close();
     return {};

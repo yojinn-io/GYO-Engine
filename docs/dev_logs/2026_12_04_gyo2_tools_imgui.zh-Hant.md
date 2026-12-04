@@ -1,0 +1,50 @@
+# 2026-12-04 工具移植 T0：Dear ImGui 的三列（`v8-arch-gyo2-tools-imgui`）
+
+Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `claude/gyo2-tools-imgui`（開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[tools-port-declaration.zh-Hant.md](../architecture/target/v2/tools-port-declaration.zh-Hant.md)（修訂 1＋第 2 點的更新，`97593cd4d`）。
+
+## 前提
+
+1. 動工前核准：`v8-arch-gyo2-1204-approve-428-416`（使用者原話「#428 核准，#416 核准」，對象 `97593cd4d`）。
+2. 「tools 線不需要實機證據」選 A：規則不改，T0 的完成條件寫一次例外「Windows 實機按一次輸入法」（`v8-arch-gyo2-tools-real-machine-rule-a`）。
+3. 動工時 fetch 並一般 merge origin/gyo2（`be7bb4e2e`），沒有衝突。
+
+## 做了什麼
+
+### 三列（宣告第 4.2 節）
+
+- `plugins/imgui`（`library_only`）：FetchContent 釘 Dear ImGui 1.92.5（`6d910d54`，不用它的 CMake）；`ImguiConfig.hpp`（`ImDrawIdx`＝`unsigned int`、`IMGUI_DISABLE_OBSOLETE_FUNCTIONS`、`IM_ASSERT`→`GYO_ASSERT`）；字型 `BIZUDPGothic-Regular.ttf`（OFL，和 `assets/object_fps_pvp` 的同一個檔）建置時由 `EmbedFont.cmake` 嵌成 `ToolFontBytes()`，`AddToolFont` 用 `AddFontFromMemoryTTF`（不交給 atlas 釋放）；交接的資料 `ImguiFrame`（頂點、32 位元索引、每個命令的裁切／偏移／貼圖 id、貼圖的要求）與 `ImguiTargetTexture`／`TargetOfTexture`（第 63 位元標記 render target）。`static_assert` 確認 `ImDrawVert` 與 `Render::Vertex2D` 同佈局。
+- `plugins/world_imgui`：`ImguiContext` Resource（`threadBound`，World 建時 `CreateContext`、刪時 `DestroyContext`）；`ImguiBegin`（`PreUpdate`、`kInputSet` 之後）照時間先後餵輸入、算顯示大小（相機 viewport 的邏輯像素）、`NewFrame`；`ImguiEnd`（`PostUpdate`）畫組字（master 的 `ImeComposition`）、`Render`、抄貼圖要求（`SetTexID` 再 OK）與 draw data、只在 Dear ImGui 的意思變了才寫 `TextInputRequest`（IN-4）、寫 `cursorIcon` 與 `CopyToClipboard`、把 context 還給執行緒。預設相機＝主目標上 `(order, entity)` 最大的 active 相機；`ImguiCamera` 可指定。
+- `plugins/imgui_render`：`ExtractImgui`（重放貼圖要求、記 key→`TextureId`；換 context 就全放掉）；`QueueImgui`（`ComposeCameraPasses` 之前，一個 `Pass2D` 進那個相機的 Overlay；`view`＝viewport 的邏輯大小；貼圖解不到的 draw 不畫）。
+
+### 檔案對話框（宣告第 4.2 節第 9 點）
+
+- `window`：`ShowFileDialog`／`FileDialogResult`（`FileDialogKind`、`FileDialogFilter`、`FileDialogOutcome`）兩個 `Message`，WN-1 與 `window.zh-Hant.md` 的「請求」同步。
+- `sdl_window`：`FileDialogs`（GYO 的詞）＋ adapter `FileDialogs.cpp`（照 master 的登錄表與信箱：回呼 noexcept、任何執行緒、可能回兩次；NULL＝`Failed` 帶 `SDL_GetError()`，空清單或空路徑＝`Cancelled`；第一個不是 `Failed` 的回答或第二個回答之後請求離開登錄表）。`FileDialogLauncher` 是測試可換的那一步（master 的 `PathDialogLauncher`）。`ApplyWindowRequests` 在 live frame 裡延後、之後依序開；`WriteWindowMessages` 每輪把收到的回答寫成 `FileDialogResult`。
+
+### 測試（宣告第 7.1 節）
+
+- `plugins/imgui_render/tests/`（`imgui.product`，cpu）：17 案，T0-a（鍵照字元／位置、修飾鍵、滾輪方向、提交的文字、失焦、點擊與 viewport 的原點）、T0-b（`TextInputRequest` 開關、游標形狀、複製與貼上）、T0-c（組字的頂點）、T0-d（一個 pass、viewport、`view`、頂點／索引、每個 draw 的裁切與偏移，兩個 draw list）、T0-e（建、局部更新、圖集長大後放掉舊的）、T0-h（兩個相機只畫 order 大的、指定、沒相機）、T0-i（預覽的 draw 取 `TargetTextures::Find`、預覽 pass 在 UI 之前、放掉後是空格）、T0-j（兩個 Product 交錯、外來的 context、計數的配置器：都刪掉後 0）、T0-k（「日本語」非 fallback）、T0-l（給的目錄、寫出 `imgui.ini`、拿不到時 `nullptr`、macOS／Linux 指到測試目錄的 `UserDataDirectory`）。
+- `plugins/sdl_window/tests/adapters/sdl/FileDialogTests.cpp`（`sdl_window.dialogs`，cpu）：5 案（參數、選了／取消／空路徑／失敗、回兩次、別的執行緒、對話框物件不在之後的回答）。
+- `tests/common/input/InputTests.cpp`：`window` 的兩個 `Message` 登記、一輪後清掉。
+
+本機（Intel macOS，`build/target/_build/imgui`，`GYO_PLUGINS=world_imgui;imgui_render;sdl_window`、`GYO_TEST_PROFILE=core`）：`imgui.product`、`sdl_window.events`、`sdl_window.dialogs`、`input.module`、`window.module` 全過。
+
+### 突變（D184）
+
+- `plugins/imgui_render/tests/imgui_mutations.json`：宣告點名的 22 個 `tools-imgui-*`。`docs/architecture/target/v2/scripts/sdl_mutations.json`：`tools-dialog-*` 3 個。
+- 第一次：24/25 killed；`tools-imgui-update-as-create`（原本放在 `world_imgui`，把更新標成新建）是 wrong_failure：大小 0 的新建先撞 `RenderTextures` 的斷言，而且圖集在第一幀之後就有局部更新，斷言出在別的階段的 tag 下。改放在 `imgui_render`（把更新重放成新建，宣告的意思），測試的 `FAIL` 訊息也改成字串（原本印成 `1`）。測試檔改過（命名空間、`FAIL`），25 個全部重跑：**25/25 killed**。
+
+### 實作時的偏離
+
+照宣告第 4.4 節（三個頂層目錄、`Imgui` 拼法、多兩條依賴、同 order 取實體大的、測試的位置、`IM_ASSERT`、沒清 `GyoComponents`、對話框 `Failed` 之後再收一次、`imgui.ini` 的位置、macOS 的 Ctrl／Cmd、字型不裁子集）。
+
+### 規則對照
+
+- 命名守衛（`tests/common/naming/naming_guard.py`）抓到兩個測試檔在檔案層級寫命名空間別名（N1）；照 `SDLWindowTests.cpp` 包進各自 Plugin 的命名空間。
+- 宣告第 4.2 節第 6 點「同 order 取實體小的」是宣告時讀錯；寫程式時對照 `world_ui` 與 Bevy 發現（第 4.4 節第 4 點）。
+
+## 還沒做
+
+- L1 三平台、設計審查、純粹 Code Review。
+- Windows 實機按一次輸入法（T0 完成條件的例外；交主會話安排）。
+- 清 `GyoComponents`（停止條件，交主會話）。

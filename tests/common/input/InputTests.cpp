@@ -9,6 +9,7 @@
 #include <memory>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -319,4 +320,64 @@ TEST_CASE("window_camera: the window's size becomes the main target's, written o
     REQUIRE(size != nullptr);
     CHECK_MESSAGE((size->physicalSize == GYO::Engine::Math::Vec2i{1920, 1080}), "[wc-size] the main target is the window's size");
     CHECK_MESSAGE(size->scaleFactor == 1.5F, "[wc-scale] with its scale");
+}
+
+namespace {
+
+// The file dialog's two Messages (tools-port declaration section 4.2, point 9): data only; a backend shows the dialog.
+bool sendDialog = false;
+std::vector<W::ShowFileDialog> dialogsRead;
+std::vector<W::FileDialogResult> resultsRead;
+
+SystemResult WriteDialog(K::MessageWriter<W::ShowFileDialog> show, K::MessageWriter<W::FileDialogResult> result) {
+    if (!sendDialog) return {};
+    sendDialog = false;
+    show.Send(W::ShowFileDialog{7, W::FileDialogKind::SaveFile, {{"Map", "json"}}, "maps"});
+    result.Send(W::FileDialogResult{7, W::FileDialogOutcome::Chosen, "maps/a.json", "", At(3)});
+    return {};
+}
+
+SystemResult ReadDialog(K::MessageReader<W::ShowFileDialog> show, K::MessageReader<W::FileDialogResult> result) {
+    for (const W::ShowFileDialog* s : show.Read()) dialogsRead.push_back(*s);
+    for (const W::FileDialogResult* r : result.Read()) resultsRead.push_back(*r);
+    return {};
+}
+
+K::SystemOptions InStage(std::string name, std::string_view stage) {
+    K::SystemOptions o;
+    o.name = std::move(name);
+    K::Mount m;
+    m.schedule = std::string(O::DefaultSchedules::frame);
+    m.stage = std::string(stage);
+    o.mounts.push_back(std::move(m));
+    return o;
+}
+
+} // namespace
+
+TEST_CASE("window: ShowFileDialog and FileDialogResult are window's Messages, read once in the frame they are written") {
+    sendDialog = false;
+    dialogsRead.clear();
+    resultsRead.clear();
+    O::ProductDescription d;
+    d.name = "tool";
+    O::WorldDescription w;
+    w.name = "Main";
+    w.build = [](O::WorldSetup& setup) {
+        setup.Registrar().AddSystem<&WriteDialog>(InStage("TestWriteDialog", O::DefaultSchedules::update));
+        setup.Registrar().AddSystem<&ReadDialog>(InStage("TestReadDialog", O::DefaultSchedules::last));
+    };
+    d.worlds.push_back(std::move(w));
+    auto built = O::Product::Build(std::move(d), Units());
+    REQUIRE_MESSAGE(static_cast<bool>(built), (built ? std::string() : built.error().detail));
+    O::Product& p = **built;
+    sendDialog = true;
+    Frame(p);
+    REQUIRE_MESSAGE((dialogsRead.size() == 1 && resultsRead.size() == 1), "[wn-dialog-messages] each read in the frame it is written");
+    CHECK((dialogsRead[0].tag == 7 && dialogsRead[0].kind == W::FileDialogKind::SaveFile && dialogsRead[0].filters.size() == 1 &&
+           dialogsRead[0].filters[0].pattern == "json" && dialogsRead[0].defaultLocation == "maps"));
+    CHECK((resultsRead[0].tag == 7 && resultsRead[0].outcome == W::FileDialogOutcome::Chosen && resultsRead[0].path == "maps/a.json"));
+    Frame(p);
+    Frame(p);
+    CHECK_MESSAGE((dialogsRead.size() == 1 && resultsRead.size() == 1), "[wn-dialog-once] read once, then gone");
 }

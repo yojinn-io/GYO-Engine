@@ -19,7 +19,8 @@
 | 批 | 狀態 | 備註 |
 |---|---|---|
 | 宣告 | 修訂 1 寫完，交主會話給使用者核准 | Q1～Q4 全定＝A（12-04，HANDOFF `v8-arch-gyo2-tools-port-q1-audio-first`、`-q2-native-dialog`、`-q3-release-all`、`-q4-insert-line`）；敵對式檢查已做（使用者選「先檢查再核准」），處理見第 13 節；沒有新增要問使用者的題；交回主會話的五件已處理（第 13.3 節；第 2 點使用者選 A，HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`，已寫進第 6.1 節）；等動工前核准 |
-| T0～T5 | 未開始（等動工前核准） | — |
+| T0 | 實作中（分支 `claude/gyo2-tools-imgui`） | 12-04 動工前核准（使用者原話「#428 核准，#416 核准」，HANDOFF `v8-arch-gyo2-1204-approve-428-416`）。三列、相機綁定、預覽、檔案對話框、嵌入字型寫完；第 7.1 節 T0-a～e、g～l 的測試本機（Intel macOS）全過；宣告的突變 25 個全 killed（`tools-imgui-*` 22、`tools-dialog-*` 3）。實作時的偏離見第 4.4 節。**沒做**：清 `GyoComponents`（第 8 節第 1 個停止條件，第 4.4 節第 7 點）。**等**：Windows 實機按一次輸入法（T0 完成條件的例外，交主會話安排） |
+| T1～T5 | 未開始 | — |
 
 ---
 
@@ -152,6 +153,22 @@
 
 - 偏離處：Bevy 生態的 egui 整合把 egui 的 context 放在 ECS 元件裡（每個視窗或相機一個）〔知〕；我們照 P3 用 ImGui 的全域 context（明列例外，範圍見第 4.2 節第 2 點）。膠水只在 `world_imgui` 一處（餵 IO、複製 draw data）。
 - 一致處：兩半的切法、Extract 唯讀、渲染側配貼圖 id、UI 綁一個相機且有預設（`UiTargetCamera`〔知〕；gyo2 `ui_render` 同形）、Overlay 排在場景之後、預覽是 render target 被 UI 當貼圖引用。
+
+### 4.4 T0 實作時的偏離（卡片判，可推翻）
+
+寫程式時和第 4.2 節、第 7.1 節不同的地方。理由都附出處；沒有一項動到第 8 節的停止條件（第 7 點除外，它是照停止條件不做）。
+
+1. **三列放三個頂層目錄**：`plugins/imgui`、`plugins/world_imgui`、`plugins/imgui_render`，不是都放 `plugins/imgui/`。`GyoBuild` 每一列 `add_subdirectory(plugins/<dir>)`，命名守衛把每個 `plugins/<dir>` 對到一個 `GYO::Plugins::<CamelCase>`；三列擠一個目錄會撞（`plugins/ink` 也是一列一個目錄）。
+2. **名字拼成 `Imgui`**：命名空間 `GYO::Plugins::Imgui`／`WorldImgui`／`ImguiRender`，型別與常數 `ImguiCamera`、`ImguiTargetTexture`、`kImguiBegin`／`kImguiEnd`（第 4.2 節寫 `ImGuiCamera`、`ImGuiTargetTexture`、`ImGuiBegin`）。拼法是守衛從目錄名推的；`GYO::Plugins::ImGui` 會在 `GYO::Plugins` 裡遮住 Dear ImGui 的 `::ImGui`。CMake 的 target 名照登記檔（`GYO::ImGui`、`GYO::WorldImGui`、`GYO::ImGuiRender`）。
+3. **依賴多兩條**：`imgui` 依賴 `render`、`camera`（交接的 `ImguiFrame` 用 `Render::Vertex2D`、`TextureRegion` 與 `Camera::CameraTarget`）；`world_imgui` 多 `camera`（預設相機要讀相機的元件）。
+4. **同 order 取實體大的**（第 4.2 節第 6 點寫「小的」，讀錯了）：照 `world_ui` 的預設相機（`engine/modules/world_ui/src/WorldUiModule.cpp:204`）與 Bevy 的 `DefaultUiCamera`（`~/Code/GitHome/bevy/crates/bevy_ui/src/ui_node.rs:3487`，`max_by_key((order, entity))`）。`camera_render` 同 order 時照實體升冪排（`CameraRenderModule.cpp:135-136`），實體大的最後畫、在最上面——兩者是同一件事。
+5. **測試放 `plugins/imgui_render/tests/`**（T0-j 寫 `plugins/imgui/tests/`）：`imgui` 這列最先加入，它的目錄裡還看不到 `GYO::WorldImGui`；兩半一起測，放在最後加入的那列，`world_imgui` 沒建時不加。
+6. **`IM_ASSERT` 接 `GYO_ASSERT`**（新加；master 用預設的 `<cassert>`，發版建置不檢查）：Dear ImGui 的斷言是程式的誤用（`Begin` 沒配 `End`、幀的順序錯），照 AGENTS §1.9 歸斷言，每種建置都檢查，測試裝的處理器接得到。
+7. **沒清 `GyoComponents`**（第 3.2 節「T0 一起清」）：拿掉 `IMGUI`、`SDL_RENDERER` 要改既有測試 `tests/common/cmake/ComponentTests.cmake:63-64`、`:78-79` 的判定（第 8 節第 1 個停止條件），而且 `GyoGameProject.cmake:130`、`GyoPackaging.cmake:91`、`GyoRuntimeDeployment.cmake:70` 也在用，不只第 3 行。交主會話另開。
+8. **對話框：`Failed` 之後可以再來一次**（T0-g 寫「回兩次只認第一次」）：照 master 的登錄表——SDL 3.4 在 Windows 新式對話框開不起來時先回 `Failed`，再改用舊式、用玩家的選擇再回一次（`src/dialog/windows/SDL_windowsdialog.c`）。所以：第一個回答不是 `Failed` 就結束；是 `Failed` 就再收一次。`window.zh-Hant.md` 與 `Window.hpp` 寫明。
+9. **`imgui.ini` 的位置由作者給**：`WorldImguiOptions::settingsDirectory`，沒給時 `UserDataDirectory(settingsOrganization, settingsApplication)`；`settingsApplication` 空就不存（每個工具給自己的名字）。測試只把 macOS／Linux 的使用者資料夾指到測試目錄（`HOME`、`XDG_DATA_HOME`）；Windows 的 Roaming AppData 改不了，那條路在 Windows 不測（不在開發機的使用者目錄留檔）。
+10. **macOS 的 Ctrl／Cmd 對調照 Dear ImGui 的預設**（`io.ConfigMacOSXBehaviors`，對調在 Dear ImGui 自己的 `AddKeyEvent`，`imgui.cpp:1754-1755`）：`world_imgui` 照實送 `Control`；作者不要就關掉。
+11. **字型不裁子集**（第 4.2 節第 4 點「T0 量了再定」）：量到嵌入的腳本約 11 s、編譯約 7 s（一次性，Intel macOS），目的檔約 4.5 MB。裁子集要選字表、日後缺字，不划算。
 
 ---
 

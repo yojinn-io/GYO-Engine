@@ -3,6 +3,7 @@
 # PRIVATE and only src/adapters/sdl/ and tests/adapters/sdl/ include SDL3/ (Design Invariant SDL-1).
 add_library(gyo_sdl_window STATIC
     src/SDLWindowPlugin.cpp
+    src/adapters/sdl/FileDialogs.cpp
     src/adapters/sdl/WindowBackend.cpp
 )
 add_library(GYO::SDLWindow ALIAS gyo_sdl_window)

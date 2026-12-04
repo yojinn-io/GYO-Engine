@@ -1,0 +1,61 @@
+#pragma once
+
+// imgui_render (docs/architecture/target/v2/tools-port-declaration.zh-Hant.md, section 4.2): Dear ImGui's draw data in
+// the render World (with extractFrom the World world_imgui is in; render_world and camera_render before it). It
+// never touches Dear ImGui's context: it reads world_imgui's ImguiFrame, plain data, through the Extract.
+//
+// - ExtractImgui, in render_world's extract schedule: copies the source's ImguiFrame into ExtractedImgui and replays
+//   its textures' asks as RenderTextures' (make, update a region, let go), keeping which TextureId each of Dear
+//   ImGui's keys got (ImguiTextures; another context, as after the source World is replaced, lets the old ones go).
+// - QueueImgui, in ImguiRenderOptions::schedule / stage (Main / PostUpdate, before camera_render's
+//   ComposeCameraPasses): one Pass2D over the one camera the frame names (ImguiFrame::camera; none: nothing), in the
+//   Overlay phase of that camera's slot of CameraPasses, so the UI lies over what the camera drew. Its view is the
+//   camera viewport's logical size (Dear ImGui's coordinates); vertices, indices and draws as Dear ImGui made them.
+//   A draw's texture: one of Dear ImGui's own by its key, a render target of the source (ImguiTargetTexture) by
+//   render's TargetTextures; one that names nothing live (a target let go, not made yet) is left out.
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "engine/kernel/Hash.hpp"
+#include "engine/orchestration/Plugin.hpp"
+#include "engine/orchestration/ScheduleSkeleton.hpp"
+#include "engine/orchestration/Setup.hpp"
+#include "engine/render/RenderTextures.hpp"
+#include "plugins/imgui/ImguiFrame.hpp"
+
+namespace GYO::Plugins::ImguiRender {
+
+// imgui_render's Resource: this frame's draw data, as extracted.
+struct ExtractedImgui final {
+    Imgui::ImguiFrame frame;
+};
+
+// imgui_render's Resource: the TextureId each of Dear ImGui's textures got, and which context they are of.
+struct ImguiTextures final {
+    std::uint64_t context = 0;
+    std::vector<std::pair<std::uint64_t, Engine::Render::TextureId>> byKey;
+
+    // The texture made for a key, or TextureId{} (none).
+    [[nodiscard]] Engine::Render::TextureId Find(std::uint64_t key) const noexcept;
+};
+
+inline void HashValue(Kernel::Hasher&, const ExtractedImgui&) {}
+inline void HashValue(Kernel::Hasher&, const ImguiTextures&) {}
+
+// Where QueueImgui runs (WorldDescription::options; none given: the default skeleton).
+struct ImguiRenderOptions final {
+    std::string schedule = std::string(Engine::Orchestration::DefaultSchedules::frame);
+    std::string stage = std::string(Engine::Orchestration::DefaultSchedules::postUpdate);
+};
+
+class ImguiRenderPlugin final : public Engine::Orchestration::Plugin {
+public:
+    ImguiRenderPlugin() = default;
+
+    void Build(Engine::Orchestration::WorldSetup& setup) override;
+};
+
+} // namespace GYO::Plugins::ImguiRender

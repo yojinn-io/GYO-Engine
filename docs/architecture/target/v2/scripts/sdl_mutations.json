@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the SDL line (docs/architecture/target/v2/sdl-declaration.zh-Hant.md; Design Invariants in docs/architecture/target/v2/sdl.zh-Hant.md). Sub-batch P (v8-arch-gyo2-sdl-p): only selected Plugins are added. The plugins/ roots of the OS guards are in docs/architecture/plans/os-subsystem/scripts/mutations.json (sdlp-*). A mutant is killed only when its check fails with the expected message. Run with tests/common/mutation/run_mutations.py --build-dir <a test build> --catalog docs/architecture/target/v2/scripts/sdl_mutations.json. Sub-batch A (v8-arch-gyo2-sdl-a): sdla-* run gyo_sdl_audio_tests with SDL's audio driver set in the environment.",
+ "description": "Declared mutants of the SDL line (docs/architecture/target/v2/sdl-declaration.zh-Hant.md; Design Invariants in docs/architecture/target/v2/sdl.zh-Hant.md). Sub-batch P (v8-arch-gyo2-sdl-p): only selected Plugins are added. The plugins/ roots of the OS guards are in docs/architecture/plans/os-subsystem/scripts/mutations.json (sdlp-*). A mutant is killed only when its check fails with the expected message. Run with tests/common/mutation/run_mutations.py --build-dir <a test build> --catalog docs/architecture/target/v2/scripts/sdl_mutations.json. Sub-batch A (v8-arch-gyo2-sdl-a): sdla-* run gyo_sdl_audio_tests with SDL's audio driver set in the environment. Tools line T0 (v8-arch-gyo2-tools-imgui): tools-dialog-* run gyo_sdl_window_tests' file dialog cases (a test launcher, no driver).",
  "mutants": [
   {
    "id": "sdlp-selection-no-closure",
@@ -253,6 +253,48 @@
     "plugins/sdl/tests/ExpectUnattendedAbort.cmake"
    ],
    "expect": "\\[sdl\\-assert\\-no\\-handler\\-text\\]"
+  },
+  {
+   "id": "tools-dialog-cancel-as-pick",
+   "what": "T0-g: a cancel (an empty list or an empty path) is answered as a choice",
+   "guards": [
+    "tools-port-declaration 7.1 T0-g",
+    "tools-port-declaration 4.2 point 9"
+   ],
+   "file": "plugins/sdl_window/src/adapters/sdl/FileDialogs.cpp",
+   "find": "            answer.outcome = Win::FileDialogOutcome::Cancelled;",
+   "replace": "            answer.outcome = Win::FileDialogOutcome::Chosen;",
+   "target": "gyo_sdl_window_tests",
+   "cases": "sdl_window_dialog:*",
+   "expect": "\\[dialog-cancelled\\]"
+  },
+  {
+   "id": "tools-dialog-failed-as-cancel",
+   "what": "T0-g: SDL's failure (no list) is answered as a cancel",
+   "guards": [
+    "tools-port-declaration 7.1 T0-g",
+    "tools-port-declaration 4.2 point 9"
+   ],
+   "file": "plugins/sdl_window/src/adapters/sdl/FileDialogs.cpp",
+   "find": "            answer.outcome = Win::FileDialogOutcome::Failed;\n            answer.error = SDL_GetError();",
+   "replace": "            answer.outcome = Win::FileDialogOutcome::Cancelled;",
+   "target": "gyo_sdl_window_tests",
+   "cases": "sdl_window_dialog:*",
+   "expect": "\\[dialog-failed\\]"
+  },
+  {
+   "id": "tools-dialog-second-answer-kept",
+   "what": "T0-g: a request stays after a choice, so a second answer is written too",
+   "guards": [
+    "tools-port-declaration 7.1 T0-g",
+    "tools-port-declaration 4.2 point 9"
+   ],
+   "file": "plugins/sdl_window/src/adapters/sdl/FileDialogs.cpp",
+   "find": "    const bool last = answer.outcome != Win::FileDialogOutcome::Failed || pending.answers.empty();",
+   "replace": "    const bool last = pending.answers.empty();",
+   "target": "gyo_sdl_window_tests",
+   "cases": "sdl_window_dialog:*",
+   "expect": "\\[dialog-second-dropped\\]"
   }
  ]
 }
