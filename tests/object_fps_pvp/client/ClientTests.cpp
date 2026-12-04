@@ -91,6 +91,8 @@ namespace {
 // content given): the boot logo's options, and the content's load (the start screen runs it; none: given).
 std::optional<BL::BootLogoOptions> setupBootLogo;
 std::function<PC::ClientContent::Loaded()> setupLoad;
+// A test's change to the presentation the Setup loads (none: as shipped).
+std::function<void(PC::PresentationContent&)> setupPresentation;
 
 // The shipped map an arena plays, read from its files (its catalog id names maps/<name>/), as the asset store reads it.
 object_fps_pvp::data::ArenaMap ShippedMapOf(const object_fps_pvp::sim::ArenaContent& arena) {
@@ -266,6 +268,7 @@ struct Setup final {
         std::string error;
         auto loaded = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
         REQUIRE_MESSAGE(loaded.has_value(), error);
+        if (setupPresentation) setupPresentation(*loaded);
         this->presentation = std::make_shared<const PC::PresentationContent>(std::move(*loaded));
         auto given = std::make_shared<PC::ClientContent>();
         if (setupLoad) {
@@ -1098,8 +1101,9 @@ TEST_CASE("client: an own hit sounds at the target: heard near, not across the b
         const float apart = GYO::Engine::Math::Length(setup.Client().Get<PW::PlayerBody>(rival)->feet -
                                                       setup.Client().Get<PW::PlayerBody>(own)->feet);
         const auto& cue = setup.presentation->sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::HitConfirmed)];
+        REQUIRE(cue);
         const bool near = arena == 0;
-        REQUIRE((near ? apart < cue.maximumDistance : apart > cue.maximumDistance));
+        REQUIRE((near ? apart < cue->maximumDistance : apart > cue->maximumDistance));
         const std::uint64_t before = SoundsSubmitted(*setup.client);
         K::World& match = GameWorld(*setup.match);
         PW::ShotRecord record;
@@ -1119,6 +1123,51 @@ TEST_CASE("client: an own hit sounds at the target: heard near, not across the b
             CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 1, "[pvp-hit-sound-near] the hit on a near target sounds");
         } else {
             CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-hit-sound-far] the hit on a far target is not heard");
+        }
+    }
+}
+
+// A cue the sound settings do not write is not played (sound-required declaration 3): the own shot (at the centre) and
+// the hit on a near target (where it lands) sound nothing, and the Client runs on; the hit marker still shows.
+TEST_CASE("client: a cue the sound settings do not write is not played, and the client runs on") {
+    for (const bool written : {true, false}) {
+        CAPTURE(written);
+        if (!written) {
+            setupPresentation = [](PC::PresentationContent& presentation) {
+                for (const auto cue : {object_fps_pvp::present::SoundCue::LocalShot, object_fps_pvp::present::SoundCue::HitConfirmed})
+                    presentation.sound.cues[static_cast<std::size_t>(cue)].reset();
+            };
+        }
+        Setup setup;
+        setupPresentation = nullptr;
+        setup.Loaded();
+        setup.Frames(60);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
+        REQUIRE(own != 0);
+        REQUIRE(rival != 0);
+        const std::uint64_t before = SoundsSubmitted(*setup.client);
+        K::World& match = GameWorld(*setup.match);
+        match.GetMut<PW::PlayerCombat>(own)->lastShotTick = TickOf(match);
+        PW::ShotRecord record;
+        record.tick = TickOf(match);
+        record.kind = sim::ShotHitKind::Player;
+        record.target = rival;
+        record.part = sim::HitPart::Body;
+        record.damage = 1;
+        *match.GetMut<PW::ShotRecord>(own) = record;
+        bool marked = false;
+        for (int i = 0; i < 20; ++i) {
+            setup.Frame();
+            marked = marked || HitMarkerColor(setup.Client()).has_value();
+        }
+        CHECK_MESSAGE(marked, "[sound-unwritten-marker] the hit marker shows");
+        if (written) {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 2, "[sound-unwritten-written] the shot and the hit sound: "
+                                                                            << SoundsSubmitted(*setup.client) - before);
+        } else {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[sound-unwritten-silent] neither sounds: "
+                                                                        << SoundsSubmitted(*setup.client) - before);
         }
     }
 }
@@ -1721,6 +1770,73 @@ TEST_CASE("client: the other player's stand-in goes when it leaves; closing tell
     CHECK_MESSAGE(PlayerOf(GameWorld(*setup.match), 2) == 0, "the Match took the player off without waiting for the timeout");
     CHECK_MESSAGE(PlayerOf(setup.Client(), 2) == 0, "[pvp-frame-mirror] the Frame World's copy went with the Sim World's player");
     CHECK(BodiesAt(setup.Client(), at) == 0);
+}
+
+// The rest of what the presentation reads, beside what a ContentFolder has (the weapons among it): the sound settings
+// and the shipped sounds' folder, the interface's files, the controls and the content's index.
+void CopyPresentationFiles(const ContentFolder& folder) {
+    const std::filesystem::path root(PVP_CONTENT_ROOT);
+    for (const char* sub : {"audio", "ui", "controls"}) {
+        std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
+    }
+    std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
+}
+
+// A cue audio/sfx.json does not write is left out, and LoadPresentation names it for the caller to tell once
+// (sound-required declaration section 3); the product content leaves nothing out.
+TEST_CASE("client: the presentation reads without a cue its sound settings do not write, and names it") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK_MESSAGE(shipped->leftOut.empty(), "[sound-abandoned-none] the product content leaves nothing out");
+    ContentFolder folder;
+    const std::filesystem::path root(PVP_CONTENT_ROOT);
+    CopyPresentationFiles(folder);
+    std::string text = ContentFolder::ReadText(root / "audio" / "sfx.json");
+    const std::string landing = "\"landing\": {";
+    const auto begin = text.find(landing);
+    REQUIRE(begin != std::string::npos);
+    const auto end = text.find("},", begin);
+    REQUIRE(end != std::string::npos);
+    text.erase(begin, end + 2 - begin);
+    folder.Write("audio/sfx.json", text);
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    CHECK_FALSE(presentation->sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::Landing)]);
+    REQUIRE(presentation->leftOut.size() == 1);
+    CHECK_MESSAGE(presentation->leftOut.front() == folder.root.string() + "/audio/sfx.json does not write the cue landing (it is not played)",
+                  "[sound-abandoned-named] " << presentation->leftOut.front());
+}
+
+// Sound settings that write only their version have no groups: no sound with a group is played, the weapons' event
+// sounds included (the main session's ruling v8-arch-gyo2-sound-groups-absent; the weapons' side is the viewmodel's
+// load, unarmed-punch), and the Client starts with them.
+TEST_CASE("client: sound settings without groups sound none of the weapons' event sounds, and the client starts") {
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    folder.Write("audio/sfx.json", "{\"version\": 7}");
+    std::string error;
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), "[pvp-sound-groups-absent] " << error);
+    CHECK_FALSE(presentation->sound.groups);
+    std::size_t sounded = 0;
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sound-groups-absent] no reload sound");
+        CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sound-groups-absent] no shot sound");
+    }
+    // The shipped weapons do sound (two of them, the fists aside), so the check above is about the groups.
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    for (const PC::ViewmodelDefinition& viewmodel : shipped->viewmodels) sounded += viewmodel.shotSound ? 1 : 0;
+    CHECK_MESSAGE(sounded == 2, "[pvp-sound-groups-absent] the shipped weapons' shots sound: " << sounded);
+    // The Client runs with them: the game reaches its first frames and plays without a sound.
+    setupPresentation = [&](PC::PresentationContent& loaded) { loaded = *presentation; };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Loaded();
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    setup.Frames(60);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-sound-groups-absent] nothing is sounded");
 }
 
 // Every weapon's first person is placed by its definition: at rest turned by its rotation, its anchor at its offset.

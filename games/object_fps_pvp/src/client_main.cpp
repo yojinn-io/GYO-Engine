@@ -686,6 +686,7 @@ int main(int argc, char** argv) {
             loaded.error = error;
             return loaded;
         }
+        for (const std::string& left : presentation->leftOut) Log(GYO::Engine::Base::LogLevel::Warning, left);
         loaded.game = std::make_shared<const PW::GameContent>(std::move(*game));
         loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
         if (verbose) {

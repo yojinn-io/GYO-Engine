@@ -2421,8 +2421,8 @@
    "id": "pvp-sound-no-range",
    "what": "a spatial cue is played at any distance",
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "if (Math::Distance(listener, source) > c.maximumDistance) return std::nullopt;",
-   "replace": "(void)c.maximumDistance;",
+   "find": "if (Math::Distance(listener, source) > c->maximumDistance) return std::nullopt;",
+   "replace": "(void)c->maximumDistance;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP heard gains*",
    "expect": "HeardGains",
@@ -2434,8 +2434,8 @@
    "id": "pvp-sound-no-occlusion",
    "what": "the map between the listener and the cue does not lower it",
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "    if (occluded) {\n        gains.left *= settings.occludedGain;",
-   "replace": "    if (false) {\n        gains.left *= settings.occludedGain;",
+   "find": "    if (occluded) {\n        gains.left *= settings.spatial->occludedGain;",
+   "replace": "    if (false) {\n        gains.left *= settings.spatial->occludedGain;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP heard gains*",
    "expect": "occludedGain",
@@ -2735,7 +2735,7 @@
    "what": "the shooter hears the hit at the centre, however far the target",
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
    "find": "                        spatial(present::SoundCue::HitConfirmed, *target->second);",
-   "replace": "                        play(present::SoundCue::HitConfirmed, present::CentredGains(volume(present::SoundCue::HitConfirmed)));",
+   "replace": "                        centred(present::SoundCue::HitConfirmed);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own hit sounds*",
    "expect": "pvp-hit-sound-far",
@@ -8999,8 +8999,8 @@
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "            settings.cues[i].group = GroupNamed(cue, settings);",
-   "replace": "            settings.cues[i].group = data::HasMember(cue, \"group\") ? GroupNamed(cue, settings) : 0;",
+   "find": "            cue.group = GroupNamed(entry, settings);",
+   "replace": "            cue.group = data::HasMember(entry, \"group\") ? GroupNamed(entry, settings) : 0;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP sound settings parse*",
    "expect": "a cue without a group"
@@ -10143,7 +10143,7 @@
     "unarmed-punch-declaration 4.8 (revision 18)"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "                if (data::HasMember(cue, \"clip\") || data::HasMember(cue, \"group\"))\n",
+   "find": "                if (data::HasMember(entry, \"clip\") || data::HasMember(entry, \"group\"))\n",
    "replace": "                if (false)\n",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP sound settings parse*",
@@ -10182,11 +10182,252 @@
     "unarmed-punch-declaration 4.8 (revision 18)"
    ],
    "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
-   "find": "            if (settings.cues[i].clip.empty()) throw std::runtime_error(\"a cue names its clip\");\n",
+   "find": "            if (cue.clip.empty()) throw std::runtime_error(\"a cue names its clip\");\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP sound settings parse*",
    "expect": "a cue with an empty clip"
+  },
+  {
+   "id": "pvp-sound-unwritten-cue-refused",
+   "what": "a cue the file does not write is refused, as before",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "            if (!cues || !data::HasMember(*cues, CueNames[i])) continue;",
+   "replace": "            if (!cues || !data::HasMember(*cues, CueNames[i])) throw std::runtime_error(\"every cue is written\");",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings leave out*",
+   "expect": "REQUIRE\\( parsed \\)"
+  },
+  {
+   "id": "pvp-sound-unwritten-cue-unnamed",
+   "what": "a cue the file does not write is left out without being named",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "        if (!settings.cues[i]) left.push_back(std::string(\"the cue \") + CueNames[i] + \" (it is not played)\");",
+   "replace": "        static_cast<void>(i);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings leave out*",
+   "expect": "only landing is named"
+  },
+  {
+   "id": "pvp-sound-unwritten-spatial-unnamed",
+   "what": "an unwritten spatial section is not named",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    if (!settings.spatial) left.emplace_back(\"the spatial section (no cue is heard from a position)\");",
+   "replace": "    static_cast<void>(0);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings leave out*",
+   "expect": "spatial is named"
+  },
+  {
+   "id": "pvp-sound-unwritten-footsteps-unnamed",
+   "what": "an unwritten footstep section is not named",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    if (!settings.footsteps) left.emplace_back(\"the footstep section (no footstep or landing is played)\");",
+   "replace": "    static_cast<void>(0);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings leave out*",
+   "expect": "footsteps is named"
+  },
+  {
+   "id": "pvp-sound-no-spatial-heard",
+   "what": "without a spatial section a cue is still heard from a position (at zero tuning)",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    if (!c || !settings.spatial) return std::nullopt;\n    if (Math::Distance(listener, source) > c->maximumDistance) return std::nullopt;\n    StereoGains gains = SpatialGains(listener, listenerYaw, source, c->volume, *settings.spatial);",
+   "replace": "    if (!c) return std::nullopt;\n    if (Math::Distance(listener, source) > c->maximumDistance) return std::nullopt;\n    StereoGains gains = SpatialGains(listener, listenerYaw, source, c->volume, settings.spatial.value_or(SoundSettings::Spatial{}));",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings leave out*",
+   "expect": "a step is not heard from a position"
+  },
+  {
+   "id": "pvp-sound-no-footsteps-steps",
+   "what": "without a footstep section the tracker still steps (at zero tuning)",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    if (!settings.footsteps) return Step::None;\n    const SoundSettings::Footsteps& tuning = *settings.footsteps;",
+   "replace": "    const SoundSettings::Footsteps tuning = settings.footsteps.value_or(SoundSettings::Footsteps{});",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings leave out*",
+   "expect": "no step or landing"
+  },
+  {
+   "id": "pvp-sound-written-incomplete-as-unwritten",
+   "what": "a spatial section written without its occluded gain is taken as not written",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "        if (const auto spatial = section(\"spatial\")) {",
+   "replace": "        if (const auto spatial = section(\"spatial\"); spatial && data::HasMember(*spatial, \"occluded_gain\")) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings parse*",
+   "expect": "no occluded gain"
+  },
+  {
+   "id": "pvp-presentation-left-out-unfilled",
+   "what": "LoadPresentation does not name what the sound settings leave out",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        for (const std::string& left : present::LeftOut(content.sound)) content.leftOut.push_back(",
+   "replace": "        for (const std::string& left : std::vector<std::string>{}) content.leftOut.push_back(",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the presentation reads without*",
+   "expect": "leftOut.size\\(\\) == 1"
+  },
+  {
+   "id": "pvp-sound-only-version-refused",
+   "what": "a file that writes only its version is refused (everything left out is taken as an error)",
+   "guards": [
+    "sound-required-declaration 5",
+    "v8-arch-gyo2-sound-required-only-version-row"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "        return settings;\n    } catch (const std::exception& failure) {\n        error = std::string(\"sound settings: \") + failure.what();",
+   "replace": "        if (!settings.groups && !settings.spatial && !settings.footsteps) throw std::runtime_error(\"nothing is written\");\n        return settings;\n    } catch (const std::exception& failure) {\n        error = std::string(\"sound settings: \") + failure.what();",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings parse*",
+   "expect": "sound-only-version"
+  },
+  {
+   "id": "pvp-sound-unknown-section-read",
+   "what": "a section the settings do not know is read past, not refused",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "        data::OnlyMembers(json, {\"version\", \"groups\", \"cues\", \"spatial\", \"footsteps\"}, \"the settings\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings parse*",
+   "expect": "an unknown section"
+  },
+  {
+   "id": "pvp-sound-unknown-cue-read",
+   "what": "a cue the settings do not know is read past, not refused",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "                if (std::find(CueNames.begin(), CueNames.end(), entry.key) == CueNames.end())\n                    throw",
+   "replace": "                if (false)\n                    throw",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings parse*",
+   "expect": "an unknown cue"
+  },
+  {
+   "id": "pvp-sound-groups-unwritten-refused",
+   "what": "a file without its groups is refused, as before",
+   "guards": [
+    "sound-required-declaration 3",
+    "v8-arch-gyo2-sound-groups-absent"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "            if (!settings.groups) {\n                // Without the groups",
+   "replace": "            if (!settings.groups) {\n                throw std::runtime_error(\"the groups are written\");\n                // Without the groups",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings leave out*",
+   "expect": "sound-unwritten-groups"
+  },
+  {
+   "id": "pvp-sound-groups-unwritten-played",
+   "what": "without the groups a written cue is kept (played, in a group that is not there)",
+   "guards": [
+    "sound-required-declaration 3",
+    "v8-arch-gyo2-sound-groups-absent"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "                static_cast<void>(data::String(data::Member(entry, \"group\"), \"group\"));\n                continue;",
+   "replace": "                static_cast<void>(data::String(data::Member(entry, \"group\"), \"group\"));\n                settings.cues[i] = std::move(cue);\n                continue;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings leave out*",
+   "expect": "no cue is played"
+  },
+  {
+   "id": "pvp-sound-groups-unwritten-unread",
+   "what": "without the groups a written cue is not read (a wrong one is not refused)",
+   "guards": [
+    "sound-required-declaration 3",
+    "v8-arch-gyo2-sound-groups-absent"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "            SoundSettings::Cue cue;\n",
+   "replace": "            if (!settings.groups) continue;\n            SoundSettings::Cue cue;\n",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings parse*",
+   "expect": "no groups, a volume above 4"
+  },
+  {
+   "id": "pvp-sound-groups-unwritten-unnamed",
+   "what": "unwritten groups are not named",
+   "guards": [
+    "sound-required-declaration 3",
+    "v8-arch-gyo2-sound-groups-absent"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "        left.emplace_back(\"the groups section (no sound with a group is played)\");",
+   "replace": "        static_cast<void>(0);",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings leave out*",
+   "expect": "the groups are named once"
+  },
+  {
+   "id": "pvp-sound-groups-unwritten-told-per-cue",
+   "what": "unwritten groups are told cue by cue as well as once",
+   "guards": [
+    "sound-required-declaration 3",
+    "v8-arch-gyo2-sound-groups-absent"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    if (!settings.groups) {\n        left.emplace_back(",
+   "replace": "    if (!settings.groups) {\n        for (const char* name : CueNames) left.push_back(name);\n        left.emplace_back(",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings leave out*",
+   "expect": "the groups are named once"
+  },
+  {
+   "id": "pvp-sound-no-footsteps-standing-steps",
+   "what": "without a footstep section the tracker runs at zero tuning: standing steps every frame (fmod(0, 0))",
+   "guards": [
+    "sound-required-declaration 5",
+    "v8-arch-gyo2-sound-required (main session forwarding of #433's review)"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    if (!settings.footsteps) return Step::None;\n    const SoundSettings::Footsteps& tuning = *settings.footsteps;",
+   "replace": "    const SoundSettings::Footsteps tuning = settings.footsteps.value_or(SoundSettings::Footsteps{});",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP sound settings leave out*",
+   "expect": "standing makes no step"
+  },
+  {
+   "id": "pvp-sound-groups-absent-weapons-refused",
+   "what": "sound settings without groups stop the weapons' load (their event sounds look for a group)",
+   "guards": [
+    "v8-arch-gyo2-sound-groups-absent"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            if (!sound.groups) {\n",
+   "replace": "            if (false) {\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: sound settings without groups*",
+   "expect": "pvp-sound-groups-absent"
   }
  ]
 }

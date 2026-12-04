@@ -3,6 +3,7 @@
 #include "object_fps_pvp/present/HitFeedback.hpp"
 #include "engine/math/linear/Vec3.hpp"
 
+#include <array>
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
@@ -30,7 +31,9 @@ inline constexpr std::size_t SoundCueCount = 13;
 // of animation events and of shots are the weapon's own data, not here (its
 // event sounds); they name a group of these settings too. The shot cues
 // (IsShotCue) are how loud and how far a shot is heard: their clip is empty and
-// their group unused (a clip or a group written there is refused).
+// their group unused (a clip or a group written there is refused). What the file
+// does not write is not played (a cue, the groups, the spatial or the footstep
+// section); what it writes is complete and in range.
 struct SoundSettings final {
     struct Cue final {
         std::string clip; // an asset id of type sound (empty: a shot cue)
@@ -40,7 +43,8 @@ struct SoundSettings final {
         float maximumDistance = std::numeric_limits<float>::infinity();
         std::size_t group{}; // its group: an index into groups
     };
-    Cue cues[SoundCueCount]{};
+    // By SoundCue; none: the content does not write it, and it is not played.
+    std::array<std::optional<Cue>, SoundCueCount> cues{};
     // The volume groups: each sound names one, and is sent at its gains times
     // the group's coefficient. A name read from the content is turned into
     // the group's index as it is read (FindGroup), and a name that is not
@@ -49,21 +53,36 @@ struct SoundSettings final {
         std::string name;
         float coefficient{}; // 0 to 1
     };
-    std::vector<Group> groups;
-    // Spatial cues are full volume within the reference distance, then fall
-    // off as reference / distance, never below the minimum gain.
-    float referenceDistance{};
-    float minimumGain{};
-    // A spatial cue the map stands between it and the listener sounds at this
-    // fraction of its gain (occluded_gain, 0 to 1): gain only, no filter.
-    float occludedGain{};
-    // Planar distance between two footsteps while grounded, and the planar jump
-    // beyond which a position change is a teleport (respawn, correction), not a step.
-    float strideDistance{};
-    float teleportDistance{};
+    // None: the content does not write its groups, and no sound with a group
+    // is played (every cue but the shot cues, and every event sound, has one).
+    std::optional<std::vector<Group>> groups;
+    struct Spatial final {
+        // Spatial cues are full volume within the reference distance, then fall
+        // off as reference / distance, never below the minimum gain.
+        float referenceDistance{};
+        float minimumGain{};
+        // A spatial cue the map stands between it and the listener sounds at this
+        // fraction of its gain (occluded_gain, 0 to 1): gain only, no filter.
+        float occludedGain{};
+    };
+    // None: no cue is heard from a position (only those at the centre play).
+    std::optional<Spatial> spatial;
+    struct Footsteps final {
+        // Planar distance between two footsteps while grounded, and the planar jump
+        // beyond which a position change is a teleport (respawn, correction), not a step.
+        float strideDistance{};
+        float teleportDistance{};
+    };
+    // None: no footstep or landing.
+    std::optional<Footsteps> footsteps;
 };
 
+// Refuses an unknown member of the file or of its cues (a misspelt name is not
+// taken for one left out).
 [[nodiscard]] std::optional<SoundSettings> ParseSoundSettings(const std::string& text, std::string& error);
+// What the settings leave out, one phrase each (the cue or the section, and what
+// is then not played), for the caller to tell: none when every cue and section is there.
+[[nodiscard]] std::vector<std::string> LeftOut(const SoundSettings& settings);
 
 // LocalShot and RemoteShot: their sound is the shooter's weapon's.
 [[nodiscard]] bool IsShotCue(SoundCue cue) noexcept;
@@ -101,14 +120,14 @@ struct StereoGains final {
 [[nodiscard]] StereoGains Grouped(StereoGains gains, std::size_t group, const SoundSettings& settings) noexcept;
 // A cue at a world position heard from the listener: constant-power panning by
 // the bearing relative to the listener's yaw (yaw turns +Z toward +X, as in
-// HitFeedback), and the settings' distance falloff.
+// HitFeedback), and the spatial settings' distance falloff.
 [[nodiscard]] StereoGains SpatialGains(GYO::Engine::Math::Vec3 listener, float listenerYaw,
                                        GYO::Engine::Math::Vec3 source, float volume,
-                                       const SoundSettings& settings) noexcept;
-// One spatial cue as the listener hears it: nullopt beyond the cue's maximum
-// distance (not played); else SpatialGains at the cue's volume, times the
-// occluded gain when the map stands between them (occluded: the caller's
-// query of the map).
+                                       const SoundSettings::Spatial& spatial) noexcept;
+// One spatial cue as the listener hears it: nullopt when the settings have no
+// such cue or no spatial section, or beyond the cue's maximum distance (not
+// played); else SpatialGains at the cue's volume, times the occluded gain when
+// the map stands between them (occluded: the caller's query of the map).
 [[nodiscard]] std::optional<StereoGains> HeardGains(SoundCue cue, GYO::Engine::Math::Vec3 listener, float listenerYaw,
                                                     GYO::Engine::Math::Vec3 source, bool occluded,
                                                     const SoundSettings& settings) noexcept;
@@ -124,7 +143,7 @@ struct StereoGains final {
 // covered while grounded and standing (a crouched walk is silent, and the
 // distance it covers does not count toward the next step), and a landing when
 // it touches the ground again. A teleport, a new life or losing the body
-// restarts it without a sound.
+// restarts it without a sound. Settings without footsteps never step.
 class FootstepTracker final {
 public:
     enum class Step : std::uint8_t { None, Footstep, Landing };

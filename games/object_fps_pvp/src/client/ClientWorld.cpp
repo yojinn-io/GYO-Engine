@@ -614,8 +614,9 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
         }
     }
     a.font = requests->Load<TX::FontData>(A::AssetId("object_fps_pvp.font.ui"));
-    for (const present::SoundSettings::Cue& cue : screen->presentation->sound.cues) {
-        if (!cue.clip.empty() && a.clips.count(cue.clip) == 0) a.clips[cue.clip] = requests->Load<AU::Clip>(A::AssetId(cue.clip));
+    for (const std::optional<present::SoundSettings::Cue>& cue : screen->presentation->sound.cues) {
+        // A shot cue has no clip of its own (its weapon's shot sound is requested above).
+        if (cue && !cue->clip.empty() && a.clips.count(cue->clip) == 0) a.clips[cue->clip] = requests->Load<AU::Clip>(A::AssetId(cue->clip));
     }
     return {};
 }
@@ -1316,11 +1317,14 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         if (clip == nullptr) return;
         SendSound(*s.submitter, *clip, gains, group, settings, at);
     };
-    const auto play = [&](const present::SoundCue cue, const present::StereoGains gains) {
-        const present::SoundSettings::Cue& c = settings.cues[static_cast<std::size_t>(cue)];
-        send(c.clip, gains, c.group);
+    // A cue the settings do not have is not played: each way to play looks it up once, and goes on only with it.
+    const auto cueOf = [&](const present::SoundCue cue) -> const std::optional<present::SoundSettings::Cue>& {
+        return settings.cues[static_cast<std::size_t>(cue)];
     };
-    const auto volume = [&](const present::SoundCue cue) { return settings.cues[static_cast<std::size_t>(cue)].volume; };
+    const auto play = [&](const present::SoundSettings::Cue& c, const present::StereoGains gains) { send(c.clip, gains, c.group); };
+    const auto centred = [&](const present::SoundCue cue) {
+        if (const auto& c = cueOf(cue)) play(*c, present::CentredGains(c->volume));
+    };
     const PW::PlayerBody* own = nullptr;
     std::map<K::EntityId, const PW::PlayerBody*> bodies;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat&,
@@ -1337,21 +1341,25 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         return present::HeardGains(cue, ear, controls->controls.Yaw(), source, occluded, settings);
     };
     const auto heardAt = [&](const present::SoundCue cue, const Math::Vec3 source) {
-        if (const auto gains = heardGains(cue, source)) play(cue, *gains);
+        const auto& c = cueOf(cue);
+        if (!c) return;
+        if (const auto gains = heardGains(cue, source)) play(*c, *gains);
     };
     const auto middle = [&](const PW::PlayerBody& body) {
         return body.feet + Math::Vec3{0.0F, 0.5F * sim::BodyHeight(rules->body, body.crouched != 0), 0.0F};
     };
     const auto spatial = [&](const present::SoundCue cue, const PW::PlayerBody& body) { heardAt(cue, middle(body)); };
     // A shot sounds its weapon's shot sound (none: silent, the fists), at its gain times the shot cue's volume and
-    // reach: the own at the centre (LocalShot), the others' where they are (RemoteShot).
+    // reach: the own at the centre (LocalShot), the others' where they are (RemoteShot). A shot cue the settings do not
+    // write is not heard, whatever the weapon's shot sound.
     const auto shotHeard = [&](const K::EntityId id, const bool mine, const PW::PlayerBody& body) {
         const HeldView* held = helds.Get<HeldView>(id);
         const auto& viewmodels = screen->presentation->viewmodels;
         if (held == nullptr || held->weapon >= viewmodels.size() || !viewmodels[held->weapon].shotSound) return;
         const present::EventSound& shot = *viewmodels[held->weapon].shotSound;
-        const auto gains = mine ? std::optional{present::CentredGains(volume(present::SoundCue::LocalShot))}
-                                : heardGains(present::SoundCue::RemoteShot, middle(body));
+        const auto& c = cueOf(mine ? present::SoundCue::LocalShot : present::SoundCue::RemoteShot);
+        if (!c) return;
+        const auto gains = mine ? std::optional{present::CentredGains(c->volume)} : heardGains(present::SoundCue::RemoteShot, middle(body));
         if (gains) send(shot.clip, present::Scaled(*gains, shot.gain), shot.group);
     };
     // A door is heard from its leaf (its own leaf does not stand between: the cue is inside it).
@@ -1374,7 +1382,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
         // A player's own sounds: the own player's at the centre, the others' where they are.
         const auto sounded = [&](const present::SoundCue cue) {
             if (mine) {
-                play(cue, present::CentredGains(volume(cue)));
+                centred(cue);
             } else {
                 spatial(cue, body);
             }
@@ -1412,7 +1420,7 @@ K::SystemResult PlaySounds(K::Res<PW::LocalUser> user, K::Res<ClientAssets> asse
             const present::HitFeedbackObservation taken =
                 s.hits.Observe(present::LifeHitRecord{combat.lives, hits.hits}, combat.life, body.feet, std::nullopt, now);
             if (present::HitTakenSounds(taken.outcome)) {
-                play(present::SoundCue::HitTaken, present::CentredGains(volume(present::SoundCue::HitTaken)));
+                centred(present::SoundCue::HitTaken);
             }
         }
     });
@@ -3328,7 +3336,7 @@ ViewmodelDefinition LoadViewmodel(ContentFiles& files, const std::string& weapon
         // Sound settings with no groups at all sound none of the weapon's event sounds: each is left out, said once.
         // Groups named, but not the event's: refused.
         const auto eventSound = [&](const char* event) -> std::optional<present::EventSound> {
-            if (sound.groups.empty()) {
+            if (!sound.groups) {
                 GYO::Engine::Base::Log(GYO::Engine::Base::LogLevel::Warning, GYO_GAME_ID,
                                        soundsId + ": the sound settings have no groups: its '" + event + "' sound is not sounded");
                 return std::nullopt;
@@ -3489,14 +3497,16 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
     GYO::Engine::IO::FS::NativeFileSystem fs;
     PresentationContent content;
     {
-        auto text = ReadText(fs, root + "/audio/sfx.json", error);
+        const std::string path = root + "/audio/sfx.json";
+        auto text = ReadText(fs, path, error);
         if (!text) return std::nullopt;
         auto settings = present::ParseSoundSettings(*text, error);
         if (!settings) {
-            error = root + "/audio/sfx.json: " + error;
+            error = path + ": " + error;
             return std::nullopt;
         }
         content.sound = std::move(*settings);
+        for (const std::string& left : present::LeftOut(content.sound)) content.leftOut.push_back(path + " does not write " + left);
     }
     {
         auto text = ReadText(fs, root + "/ui/doors.json", error);
