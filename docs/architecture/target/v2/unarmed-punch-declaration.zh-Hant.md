@@ -36,6 +36,8 @@
 
 修訂 9（2026-12-02）：使用者補充（主會話）：「注意，這個隨機，是動畫而已。傷害和出拳頻率（攻擊間隔）還是一樣的。」寫明：序號**只選動畫**（`Punch_Jab` 或 `Punch_Cross` 的片段）；傷害、攻擊間隔（冷卻）、射程、判定時機都不看序號，兩段一樣。兩段片段長度不同（0.867 s、1.000 s）：第三人稱一律拉伸到同一個跨度（0.5 s＝冷卻），第一人稱照原速播、不影響間隔。**唯一會因序號不同的是上半身姿勢，也就是 Match 擺命中形狀用的姿勢**——這是姿勢，不是數值（第 4.6 節）。檢查過全文，沒有讓兩段數值不同的寫法。
 
+修訂 10（2026-12-04）：**開工前對照**（主會話通知 #410 已合併，HANDOFF `v8-arch-gyo2-1204-merge-410-approve-413-425`；本分支已 merge `origin/gyo2` `91ecf06e`）。對照 #384（`cdd3402e`）與 #410（`51a04c14`）實際合併的程式，結果在第 12 節。**有一處要先決定（第 12.1 節 K）**，其他照合併後的名字改、不改意思。決定前不動工。
+
 **使用者原話**（最初）：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 
 **依據**：HANDOFF `v8-arch-gyo2-inventory-i1-a`～`-f`、`-inventory-i1-approved`、`-inventory-settlement`、`-authority-hash-not-fixed-needs`、`-weapon-switch-*`、`-weapon-model-draw-hide-emptyhand`、`-render-b2-b4-punch-approved`；#390 分支（`claude/infallible-mayer-554ad2`，head `04816cb7`）的 `inventory-integration-declaration.zh-Hant.md`、`inventory-i1-declaration.zh-Hant.md`；#384 分支（`claude/gyo2-weapon-switch`，head `2132e237`）的 `weapon-switch-declaration.zh-Hant.md`；`origin/gyo2` `3eac99d5` 的程式。
@@ -592,3 +594,41 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 - `Punch_Cross` 的第 0 幀是不是架式（疊在架式上像不像原片段）：研究也標未確認，看畫面。
 - 揮拳片段的 `spine_01`、`spine_03` 轉多少（軀幹與頭的 hitbox 會移動多少）：沒有量，實作時用第 9.7 節的測試看。
 - 開槍聲改看武器時，射釘槍現在的聲音從哪一份檔來（`viewmodel.event_sounds.json` 還是寫死）：`ClientWorld.cpp:1173-1188` 用的是 `present::SoundCue::LocalShot`，聲音檔對應沒有追，實作時查。
+
+---
+
+## 12. 開工前對照（修訂 10，2026-12-04）
+
+對照的是 `origin/gyo2` `91ecf06e` 上的程式：#384 換槍（合併 `cdd3402e`）、#410 第三人稱持握（合併 `51a04c14`）、I1（#390）。
+
+### 12.1 要先決定的：收槍的目標怎麼記（K）
+
+- **合併後的程式**：`ActiveItem{slot, target, since, readyTick}`，**`target == 0` 的意思是「沒在換」**（`games/object_fps_pvp/include/object_fps_pvp/world/Components.hpp:239-247`，`Ready()` 也看 `target == 0`）。`SwitchWeapons`（`src/world/PvpWorld.cpp:556-584`）只在 `select` 指到「有武器的另一格」時開始換，收完那一步 `slot = target`、`target = 0`。
+- **宣告寫的**（第 4.9 節）：收槍＝換到預設武器，「目標＝0」，收完 `ActiveItem` 變成 0。**這和 `target == 0`＝沒在換衝突**：照字面寫，收槍永遠不會開始。
+- 收槍這件事的意思不變（還是走 #384 的換槍、舊槍 `Hide` → slot 0 → 拳頭拔出），要決定的是**資料怎麼記**。這是權威、複製、回滾的資料（`ActiveItem` 進權威 hash、有 codec），所以列出來交使用者：
+
+| 選項 | 做法 | 代價 |
+|---|---|---|
+| **K1（推薦）** | `target` 用一個保留值代表「換到預設武器」（例 `kDefaultWeaponSlot = 0xFFFFFFFF`，和 `select = 255` 對應），收完那一步 `slot = 0`、`target = 0` | `ActiveItem` 的欄位、codec 不變；`target` 多一個保留值，`SwitchWeapons` 與 `HeldChangeOf`（`PvpWorld.cpp:1718`）認得它；欄位的意思變寬，要在註解與測試寫清楚 |
+| K2 | `ActiveItem` 加一個欄位（例 `toDefault`） | 意思最清楚；`ActiveItem` 的 codec 升版、權威 hash 多一欄、#384 剛合併的資料形狀又改 |
+| K3 | 把「沒在換」改成另一種記法（例 `since == 0`），`target == 0` 留給預設武器 | 改 #384 的語意，`Ready()`、拔槍中斷等每一處都要改；風險最大 |
+
+推薦 K1 的理由：資料形狀不變、不升 codec；保留值的做法和 `select` 本來就有的「0＝沒按」同一種。
+
+### 12.2 照合併後的名字改、不改意思的（不交決定）
+
+| # | 宣告寫的 | 合併後的程式 | 怎麼改 |
+|---|---|---|---|
+| 1 | 拳頭 `weapon.json` 填 `body_action: "shoot"`（第 4.1 節） | #410 拿掉了 `body_action`（`weapons/nailer_v2/weapon.json` 沒有這一欄） | 拳頭不寫 `body_action` |
+| 2 | 覆寫表 `third_person.shoot`、跨度欄「`span_seconds`，以持握批為準」（第 4.6 節） | `"third_person": { "clips": { "<role>": <clip> 或 [<clip>, …] }, "shot_seconds": … }`（`src/sim/RoleClipsJson.hpp:13-15`、`src/sim/WeaponRules.cpp:82-86`、`include/object_fps_pvp/sim/ClipTable.hpp:20-31`） | 拳頭寫 `"third_person": { "clips": { "shoot": [Punch_Jab, Punch_Cross] }, "shot_seconds": 0.5 }` |
+| 3 | 片段序號由 sim 帶進 `AnimationInput`（第 4.6 節） | `AnimationInput::shotClip` 已有、取「模片段數」（`include/object_fps_pvp/sim/PlayerAnimation.hpp:115-118`）；**現在沒有人填，一律 0**（`AnimationInputOf`，`PvpWorld.cpp:1724-1758`） | 本批在 `AnimationInputOf` 填 `hash(Owner.userId, shots)`（D4） |
+| 4 | 拿拳頭時第三人稱是基本組的架式、出拳看拳頭的表（第 4.6 節） | `AnimationInput::holding`：0＝角色自己的組、`w + 1`＝武器 `w` 的表（`PlayerAnimation.hpp:115-116`、`HoldingOf`，`PvpWorld.cpp:1722`）；基本組已是 `boxing_guard`（`characters/player/animations.animset.json`） | `ActiveItem{0}` 時 `holding`＝拳頭的索引＋1；拳頭的表只有 `shoot`，其他 role 落回基本組的架式 |
+| 5 | 「讀目前的武器」：`ActiveItem{0}`＝預設武器（第 4.2 節） | 唯一的讀法在 `src/world/Wielding.hpp`（`SlotItem` 在 slot 0 回 0、`WeaponInSlot`、`WieldedBy`，`Wielded{item, rules, weapon}`）；`FinalWeaponRules` 不是武器時回 `nullopt`（`world/FinalStats.hpp:24-25`） | slot 0 時回 `Wielded{item = 玩家自己（帶 WeaponTiming）, 預設武器的規則, 拳頭的索引}`；`FinalWeaponRules(view, 0, holder)` 回預設武器。從拳頭換到槍時，`SwitchWeapons` 的「手上那一把」也就是拳頭，收的時間是拳頭的 `hide_seconds`（宣告原意） |
+| 6 | 拳頭的 `hide_seconds`、`draw_seconds` 0.1、`automatic: false`（第 4.1 節、H1） | #384 的三欄是 `rules` 的必填（`WeaponRules.cpp:78-80`，`PositiveSeconds`） | 照填 |
+| 7 | 沒有 `magazine` 的武器不換彈、按冷卻開槍 | I1 已是（`UseWeapons`，`PvpWorld.cpp:609-612`） | 不用改 `UseWeapons` 的開槍規則 |
+
+### 12.3 另外記下的
+
+- 建置與測試的機器規則換了（Linux 主機只經 docker context，記憶 `linux-host-ssh-key`）：實作時照新規則，第 9.1 節的「`~/Workspace/unarmed-punch`」改成主會話指定的地方。
+- 第一人稱的手臂片段（第 4.7.1 節）還沒收到：第 4 步等素材；其他步不受影響。
+
