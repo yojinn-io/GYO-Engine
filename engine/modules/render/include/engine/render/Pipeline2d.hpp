@@ -53,6 +53,14 @@ struct ExtractedCamera final {
     Tonemapping::Method tonemapping = Tonemapping{}.method;
     // What its lit materials multiply their light by (its Exposure's Scale, or the default's).
     float exposure = Exposure{}.Scale();
+    // Its DistanceFog as its lit materials take it (ViewFogOf; Off without one).
+    ViewFog fog;
+    // Its ColorGrading as its tonemapping takes it (ViewColorGradingOf; grading nothing without one).
+    ViewColorGrading grading;
+    // A 3D camera with Hdr and Bloom: its Bloom (nullopt: none, or no Hdr), and the targets of its mip chain
+    // (BloomTargets, Bloom.hpp; mip 0 first), which ComposePasses' bloom passes draw on.
+    std::optional<Bloom> bloom;
+    std::vector<TextureId> bloomMips;
     Camera::ComputedCamera computed;
     // The camera's view (CameraView): world to clip space and view space, the one value the pipelines take.
     Camera::CameraView view;

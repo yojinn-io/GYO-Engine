@@ -1,6 +1,6 @@
 # 渲染管線 D 段「後處理」的小宣告（`v8-arch-gyo2-render-d`）
 
-更新：2026-12-05（D2 審查後使用者定 Q-D2R-1 A、Q-D2R-2 B，HANDOFF `v8-arch-gyo2-render-d2-review-q`：第 2.3 節第 2 點與偏離表的 premultiplied、第 3.10 節 **D3 修訂 1**、第 5 節；同日使用者核准方向「B，下一個」，HANDOFF `v8-arch-gyo2-render-d3-rev1-direction`，比較後照 Bevy 型改寫第 3.10 節，同日使用者動工前核准「#420 D3 核准」，HANDOFF `v8-arch-gyo2-approve-433-rev2-420-d3`）；2026-12-03。Owner：D 段任務卡（GYO2 主會話開）。**狀態：宣告階段。第 4 節的四題已定（全部 A，2026-12-03）；動工前核准仍待，核准前不實作。** 實作先後由主會話排定為 **D2 → D1 → D3**（第 5 節）。
+更新：2026-12-05（D1 實作後的對照，第 1.10 節；D2 審查後使用者定 Q-D2R-1 A、Q-D2R-2 B，HANDOFF `v8-arch-gyo2-render-d2-review-q`：第 2.3 節第 2 點與偏離表的 premultiplied、第 3.10 節 **D3 修訂 1**、第 5 節；同日使用者核准方向「B，下一個」，HANDOFF `v8-arch-gyo2-render-d3-rev1-direction`，比較後照 Bevy 型改寫第 3.10 節，同日使用者動工前核准「#420 D3 核准」，HANDOFF `v8-arch-gyo2-approve-433-rev2-420-d3`）；2026-12-03。Owner：D 段任務卡（GYO2 主會話開）。**狀態：第 4 節的四題已定（全部 A，2026-12-03）；D 段動工前核准 2026-12-03（HANDOFF `v8-arch-gyo2-approve-415-420`）。D2 實作完（2026-12-05）；D1 實作完（2026-12-05，第 1.10 節）；D3 照第 3.10 節修訂 1，在 D1 之後。** 實作先後由主會話排定為 **D2 → D1 → D3**（第 5 節）。
 總宣告：[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)（第 5 節的樹與第 5.1 節的批次表；A 段第 13～16 節、B 段第 17～20 節）。C、E、F 三段同時在另一張卡寫宣告，所以 D 段寫成分頁、不在總宣告裡占節號；總宣告第 5.1 節末只加一行指到這裡。
 
 **核心一句**（照總宣告）：清單照原樣全做。Engine 只給「只有 Engine 做得到」的機制；bloom、霧、color grading、MSAA、FXAA、TAA 是 Engine 給的預設規則，作者可以換掉；哪台相機開哪個效果、參數多少，是遊戲的資料。
@@ -116,12 +116,12 @@ Opus／high（上段：公開介面＝相機的元件 `Bloom`、`DistanceFog`、
 
 - **D1-1**（cpu，`render.data`）：三個元件的預設＝Bevy 的值；`fogEnabled` 預設 true、進 flags；bloom 的 mip 數（512 → 8；`maxMipDimension` 4 → 至少 1 層〔Bevy 的 `.max(2) - 1`〕）、每層大小（照 viewport 比例、四捨五入、至少 1）；`compute_blend_factor` 對照 Bevy 的式子（倍精度另算，容許 1e-6）；門檻的預先計算；四種 falloff 與散射的 CPU 參考（`FogReference.hpp`）；grading 的 CPU 參考（`ColorGradingReference.hpp`，倍精度、照 `tonemapping.wesl`）；白平衡的 3×3；`None` 不 grading、`Linear` grading。
 - **D1-2**（cpu，`render.pipeline3d`／`render.extract`）：只有帶 `Hdr` 的 3D 相機有 bloom 的 pass；pass 的數目、順序、目標、輸入（第一個讀中間圖、之後讀上一層）、viewport、混合（`Premultiplied`）；bloom 的 pass 在 `PostProcess` 的作者 pass 之前、tonemapping 之前；`FirstUnwrittenRead` 為空；`BloomTargets` 同一台相機下一幀同一組、viewport 變了重建、相機不畫了放掉；`DistanceFog`、`ColorGrading` 抽進 `ExtractedCamera` 與 `Pass3D::lighting`（沒有元件＝沒有霧、恆等的 grading）；帶 `Msaa` 的 Hdr 相機上，bloom 的第一個 pass 讀的是 resolve 後的場景的畫面、排在 `PassResolve` 之後。
-- **D1-3**（shader，`sdl_gpu.shaders`）：`bloom_downsample.frag`、`bloom_upsample.frag` 嵌進去、資源數和 `ShaderAbi.hpp` 一致；`standard*.frag` 的 storage buffer 數不變。
+- **D1-3**（shader，`sdl_gpu.shaders`）：`bloom_downsample.frag`、`bloom_upsample.frag` 嵌進去、資源數和 `ShaderAbi.hpp` 一致；`standard*.frag` 的 storage buffer 數：打光的兩支不變（2），**unlit 的兩支從 0 變 1**（霧讀 `GpuView`；Q-D1-1 A＋Q-B4-4 A 的「只要相機位置的 shader（霧）也要宣告這個 buffer」，實作時才對出這個後果，第 1.10 節第 4 點）。
 - **D1-4**（gpu，`sdl_gpu.bloom`，Lavapipe，第 5.1 節的驗收）：16×16 的中間圖中間一個亮度 8 的像素、其他 0 → bloom 後鄰近的像素 > 0、離越遠越暗、中心比原值暗（`EnergyConserving`）；`Additive` 時中心不變暗；和 CPU 參考（同樣的縮放與 tent 在 CPU 跑一次）差 ≤ 2 byte（tonemapping `None`）。
 - **D1-5**（gpu，`sdl_gpu.fog`）：同一個受光面放在相機前 1 m 與 50 m，四種 falloff 各一案，像素和 `FogReference` 差 ≤ 2；`fogEnabled = false` 的材質不變；沒有 `DistanceFog` 的相機像素和 B4 一樣。
 - **D1-6**（gpu，`sdl_gpu.hdr` 延伸）：grading（exposure、白平衡、分段 gamma、`postSaturation`）在 tonemapping pass 與 `TONEMAP_IN_SHADER` 兩處的像素都和 CPU 參考差 ≤ 2；`Linear` 只 grading。
 - **D1-7**：既有測試照過——`sdl_gpu.hdr`、`sdl_gpu.msaa`、`sdl_gpu.fxaa`（D2）、`sdl_gpu.lighting`、`sdl_gpu.pass3d`、`sdl_gpu.material`、`render.*`、`camera.module`；第 1.5 節的突變全部 killed。
-- **既有判定的改動**：無預定（中間圖 `Nearest` → `Linear` 的判定改動移到 D2，第 2.4 節）。
+- **既有判定的改動**：無預定（中間圖 `Nearest` → `Linear` 的判定改動移到 D2，第 2.4 節）。實作時出現一處：`sdl_gpu.shaders` 的 `[gl-abi-resources]`（unlit 的 storage buffer 0 → 1），改判定的檢證五點在 dev_log（第 1.10 節第 4 點）。
 
 ### 1.5 測試與突變
 
@@ -160,6 +160,25 @@ Opus／high（上段：公開介面＝相機的元件 `Bloom`、`DistanceFog`、
 ### 1.9 不做
 
 `DebandDither`（RC-D1-3）；auto exposure、DOF、motion blur、lens flare（清單沒點名，總宣告第 8 節）；霧對背景的作用、volumetric fog；2D 相機的後處理（總宣告第 8 節）；bloom 的 preset 常數；B1 的 unlit 的霧（Q-D1-1）。
+
+### 1.10 實作後的對照（2026-12-05）
+
+1. **bloom 的 pass 放的位置**：第 1.3 節第 2 點寫「`camera_render` 的 System 放進 `PostProcess`，排在作者的 `PostProcess` System 之前」。實作改成 `ComposePasses` 在相機的 `PostProcess` 一開頭插入 `BloomPasses`（`Compose.cpp`，同 tonemapping 由合成放）。理由：phase 內的先後是 System 的 before／after，作者的 System 要排在 bloom 之後就得知道 bloom 的 System 名；由合成放，「resolve 之後、作者的 `PostProcess` 之前、tonemapping 之前」不靠任何 System 的排序就成立。`camera_render` 的 System 只管 target（`ExtractCameraSettings` 裡 `SyncBloomTargets`）。觀察得到的性質（D1-2）不變。
+2. **偏離表補四列**（第 1.3 節的表之外，實作時對出）：
+
+| Bevy | gyo2 | 理由 | 膠水 |
+|---|---|---|---|
+| `BloomUniforms::aspect` | 不帶 | Bevy 的 shader 沒有讀它（`bloom.wesl` 全檔） | 無 |
+| `UNIFORM_SCALE` 的常數 offset 一路＋一般一路 | 只有一般一路 | scale 為 1 時兩路的取樣點相同（`bloom.wesl:66-105`） | 無 |
+| `TONEMAP_IN_SHADER` 的 mesh pipeline 沒有 grading 的 shader def（色相、白平衡、分段不跑） | `standard.frag` 在 shader 裡跑完整的 grading | 同一個 `ToneMapping` 函式、同一份 `GpuView::grading`；兩處結果一致（D1-6） | 無 |
+| `rgb_to_hsv` 的灰色（chroma 0）除以 0 | 灰色的色相取 0 | WGSL 與 HLSL 對 0/0 的結果不保證一致 | 無 |
+
+   Bevy 分段 grading 的下緣 margin 混的是 midtones 與 highlights（`tonemapping.wesl:313-371`）照原樣保留（CPU 參考同樣，`[cg-ref-margin-bevy]`）。
+3. **D1-4 的「中心比原值暗」**：tonemapping `None` 把亮度 8 夾到 1，bytes 看不出變暗；改用亮度 0.5 的像素比 `EnergyConserving` 與 `Additive`（`[gb-energy-darker]`、`[gb-additive-not-darker]`），亮度 8 的案比擴散與 CPU 參考（`[gb-reference]`、`[gb-spread]`）。另加 Bevy 預設鏈（512，八層）與門檻的參考比對、viewport 的讀寫範圍（`[gb-default-reference]`、`[gb-threshold-reference]`、`[gb-viewport-*]`）。
+4. **既有判定的改動**：`[gl-abi-resources]` 的 unlit 從 storage buffer 0 變 1（第 1.4 節 D1-3）。守的性質（每支內建 shader 宣告的資源數和 ABI 一致）不變；放寬面無（期待值跟著 ABI 改，仍逐一比對）；收緊面無。五點在 dev_log。
+5. **為了讓突變看得到而加的案**：`sdl_gpu fog: on a target of bytes…`（`[gf-before-curve]`：既有的霧案都用 `None` 曲線，霧在曲線前後混看不出差別）；`sdl_gpu hdr` 的 grading 案加 `[gg-sections-range]`（既有的分段案都用預設的 midtones 範圍）。
+6. **突變**：`postprocess_mutations.json` 27 個（門檻 30）；候選照第 1.5 節，「bloom 的先後」拆成三個（tonemapping 之後、resolve 之前、作者的 `PostProcess` 之後），另加 bloom shader 三個（Karis、第一次縮小的讀取範圍、放大乘 `c`）與 shader 裡的 grading 一個（D1-6 的第二處）。
+7. **RC-D1-2**：C1 的方向光陰影已合併，條件已到；本批不做（範圍照第 1.3 節第 3 點），回報主會話排。
 
 ## 2. D2 小宣告：MSAA 與 FXAA（`v8-arch-gyo2-render-d2`）
 

@@ -147,6 +147,20 @@ TEST_CASE("sdl_gpu shaders: the tonemapping pass's and the linear target's 2D an
     }
 }
 
+TEST_CASE("sdl_gpu shaders: the bloom passes' built-in shaders use what render's ABI says") {
+    const G::EmbeddedShader* down = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kBloomDownsampleFragmentSource)));
+    const G::EmbeddedShader* up = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kBloomUpsampleFragmentSource)));
+    REQUIRE_MESSAGE((down != nullptr && up != nullptr), "[sg-bloom-embedded] they are embedded");
+    CHECK_MESSAGE((down->resources.samplers == Abi::kBloomDownsampleInputs && up->resources.samplers == Abi::kBloomUpsampleInputs),
+                  "[sg-bloom-inputs] one input each");
+    for (const G::EmbeddedShader* shader : {down, up}) {
+        CHECK_MESSAGE(shader->stage == G::ShaderStage::Fragment, "[sg-bloom-stages] fragment stages");
+        CHECK_MESSAGE(shader->resources.uniformBuffers == 1, "[sg-bloom-parameters] their parameters");
+        CHECK_MESSAGE((shader->resources.storageTextures == 0 && shader->resources.storageBuffers == 0), "[sg-bloom-no-storage]");
+        CHECK_MESSAGE(!shader->compiled.empty(), "[sg-bloom-compiled] at least one format is embedded");
+    }
+}
+
 TEST_CASE("sdl_gpu shaders: the copy and FXAA passes' built-in shaders use what render's ABI says") {
     const G::EmbeddedShader* copy = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kCopyFragmentSource)));
     const G::EmbeddedShader* fxaa = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kFxaaFragmentSource)));

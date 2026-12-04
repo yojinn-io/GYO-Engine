@@ -46,10 +46,12 @@ struct StandardMaterial final {
     // The normal map is DirectX's (green down).
     bool flipNormalMapY = false;
     // Not lit: baseColor times baseColorTexture times the instance colour, in linear light (Bevy's unlit, glTF's
-    // KHR_materials_unlit; the user's Q-B4-1). The emissive light, the lights and the exposure are not read, and as
-    // every unlit material it is not tonemapped (U1). Unlike UnlitMaterial, which multiplies the bytes as they are
+    // KHR_materials_unlit; the user's Q-B4-1). The emissive light, the lights and the exposure are not read (but the
+    // camera's fog is, with fogEnabled), and as every unlit material it is not tonemapped (U1). Unlike UnlitMaterial, which multiplies the bytes as they are
     // (today's pictures), it multiplies linear light: the two differ when the colours are not white.
     bool unlit = false;
+    // The camera's DistanceFog is mixed into its light (lit or unlit; Bevy's fog_enabled, pbr_material.rs:690, 946).
+    bool fogEnabled = true;
     BlendMode blend = BlendMode::Opaque;
     bool depthTest = true;
     // None: written when opaque, not when blended (as Mesh3d's).

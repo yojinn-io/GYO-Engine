@@ -53,8 +53,8 @@
         "render RD-4"
       ],
       "file": "engine/modules/render/include/engine/render/ShaderAbi.hpp",
-      "find": "TonemappingParameters{{static_cast<float>(method), 0.0F, 0.0F, 0.0F}}",
-      "replace": "TonemappingParameters{{0.0F, static_cast<float>(method), 0.0F, 0.0F}}",
+      "find": "TonemappingParameters{{static_cast<float>(method), 0.0F, 0.0F, 0.0F}",
+      "replace": "TonemappingParameters{{0.0F, static_cast<float>(method), 0.0F, 0.0F}",
       "target": "gyo_render_tests",
       "cases": "render: what a tonemapping pass*",
       "expect": "\\[tm\\-pass\\-method\\]"
@@ -380,8 +380,8 @@
         "render-pipeline-declaration RP-4"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);\n            Append(phases[phase], out);",
-      "replace": "            Append(phases[phase], out);\n            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);",
+      "find": "            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);\n            if (phase == CameraPhase::PostProcess) {\n                for (PassFullscreen& pass : BloomPasses(shaders, camera)) out.passes.push_back(std::move(pass));\n            }\n            Append(phases[phase], out);",
+      "replace": "            Append(phases[phase], out);\n            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);\n            if (phase == CameraPhase::PostProcess) {\n                for (PassFullscreen& pass : BloomPasses(shaders, camera)) out.passes.push_back(std::move(pass));\n            }",
       "target": "gyo_render_tests",
       "cases": "compose: a Hdr camera clears its picture*",
       "expect": "\\[cp\\-hdr\\-tonemap\\-placed\\]"
@@ -394,8 +394,8 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "TonemappingPass(shaders, picture.colour, camera.target, viewport, camera.tonemapping, blend)",
-      "replace": "TonemappingPass(shaders, picture.colour, camera.target, viewport, Tonemapping::Method::None, blend)",
+      "find": "TonemappingPass(shaders, picture.colour, camera.target, viewport, camera.tonemapping, camera.grading, blend)",
+      "replace": "TonemappingPass(shaders, picture.colour, camera.target, viewport, Tonemapping::Method::None, camera.grading, blend)",
       "target": "gyo_render_tests",
       "cases": "compose: a Hdr camera clears its picture*",
       "expect": "\\[cp\\-hdr\\-tonemap\\-pass\\]"
@@ -408,8 +408,8 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/Compose.cpp",
-      "find": "TonemappingPass(shaders, picture.colour, camera.target, viewport, camera.tonemapping, blend)",
-      "replace": "TonemappingPass(shaders, picture.colour, camera.target, std::nullopt, camera.tonemapping, blend)",
+      "find": "TonemappingPass(shaders, picture.colour, camera.target, viewport, camera.tonemapping, camera.grading, blend)",
+      "replace": "TonemappingPass(shaders, picture.colour, camera.target, std::nullopt, camera.tonemapping, camera.grading, blend)",
       "target": "gyo_render_tests",
       "cases": "compose: a Hdr camera clears its picture*",
       "expect": "\\[cp\\-hdr\\-tonemap\\-pass\\]"
@@ -508,8 +508,8 @@
         "render RD-4"
       ],
       "file": "engine/modules/render/shaders/tonemapping.frag.hlsl",
-      "find": "Tonemap((uint)tonemapping.x, straight)",
-      "replace": "Tonemap((uint)tonemapping.y, straight)",
+      "find": "ToneMapping((uint)tonemapping.x, straight, grading)",
+      "replace": "ToneMapping((uint)tonemapping.y, straight, grading)",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu hdr: light past 1*",
       "expect": "\\[gh\\-curve\\-reinhard\\]"

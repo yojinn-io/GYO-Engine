@@ -1392,6 +1392,100 @@ TEST_CASE("render_extract: Msaa and Fxaa give a 3D camera a picture; its depth i
                   "[aa-extract-msaa-removed] no Msaa: no picture, the depth of one sample");
 }
 
+TEST_CASE("render_extract: a Hdr camera's Bloom draws its mip chain after the resolve, before the author's PostProcess and the tonemapping") {
+    O::WorldDescription render = Render({"entity_ids", "render_world", "camera_render", "sprite_render", "mesh_render"});
+    render.build = [](O::WorldSetup& s) {
+        Backend(s.Registrar());
+        K::SystemOptions early = In("TestQueueEarly", "Main", O::DefaultSchedules::update);
+        early.mounts[0].before = {"Queue3dPasses", "Queue2dPasses"};
+        s.Registrar().AddSystem<&QueueEarly>(std::move(early));
+    };
+    auto p = Make(std::move(render));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{64, 32}, 1.0F});
+    Camera3dAt(game, 1, 0);
+    game.Insert(1, R::Hdr{});
+    game.Insert(1, R::Msaa{});
+    R::Bloom bloom;
+    bloom.prefilter.threshold = 1.0F;
+    bloom.prefilter.thresholdSoftness = 0.5F;
+    game.Insert(1, bloom);
+    // Bloom without Hdr, and on a 2D camera: not extracted.
+    Camera3dAt(game, 2, 1);
+    game.Insert(2, R::Bloom{});
+    game.Insert(2, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    Camera2dAt(game, 3, 2);
+    game.Insert(3, R::Hdr{});
+    game.Insert(3, R::Bloom{});
+    game.Insert(3, R::ClearColorConfig{R::ClearColorConfig::Mode::None, {}});
+    Frames(*p);
+    const R::ExtractedCamera* world = ExtractedOf(*p, 1);
+    const R::ExtractedCamera* plain = ExtractedOf(*p, 2);
+    const R::ExtractedCamera* flat = ExtractedOf(*p, 3);
+    REQUIRE((world != nullptr && plain != nullptr && flat != nullptr));
+    REQUIRE_MESSAGE((world->bloom && world->picture && world->bloomMips.size() == 8), "[bloom-extract] a Hdr 3D camera's Bloom and its eight levels (512)");
+    CHECK_MESSAGE((world->bloom->prefilter.threshold == 1.0F && world->bloom->prefilter.thresholdSoftness == 0.5F), "[bloom-extract-values] its Bloom as put");
+    CHECK_MESSAGE((!plain->bloom && plain->bloomMips.empty()), "[bloom-extract-no-hdr] Bloom without Hdr is not extracted");
+    CHECK_MESSAGE((!flat->bloom && flat->bloomMips.empty()), "[bloom-extract-2d] Bloom on a 2D camera is not looked at");
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    bool shaped = true;
+    for (std::size_t mip = 0; mip < world->bloomMips.size(); ++mip) {
+        const R::RenderTargetDesc* desc = textures.FindTarget(world->bloomMips[mip]);
+        const auto* size = desc != nullptr ? std::get_if<R::TargetSize>(&desc->size) : nullptr;
+        shaped = shaped && size != nullptr && desc->format == R::RenderTargetFormat::Rgba16Float && desc->filter == R::TextureFilter::Linear &&
+                 *size == R::TargetSize{1024U >> mip, 512U >> mip};
+    }
+    CHECK_MESSAGE(shaped, "[bloom-extract-chain] a fixed linear target per level: the 64 x 32 viewport scaled to 512 high, halved each level");
+
+    const std::vector<R::RenderPass>& all = seen.back().all;
+    const auto nameOf = [&](const R::RenderPass& pass) {
+        const auto* f = std::get_if<R::PassFullscreen>(&pass);
+        const std::string* name = f != nullptr ? shaders.NameOf(f->shader) : nullptr;
+        return name != nullptr ? *name : std::string();
+    };
+    std::vector<std::size_t> blooms;
+    std::size_t resolve = all.size();
+    std::size_t post = all.size();
+    std::size_t tonemap = all.size();
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const std::string name = nameOf(all[i]);
+        if (name == "bloom_downsample.frag" || name == "bloom_upsample.frag") blooms.push_back(i);
+        if (name == "post") post = i;
+        if (name == "tonemapping.frag" && std::get<R::PassFullscreen>(all[i]).inputs == std::vector<R::TextureId>{world->picture->colour}) tonemap = i;
+        if (const auto* r = std::get_if<R::PassResolve>(&all[i]); r != nullptr && r->target == world->picture->colour) resolve = i;
+    }
+    REQUIRE_MESSAGE(blooms.size() == 16, "[bloom-passes-count] eight downsamples, seven upsamples, the last onto the picture: the one camera's");
+    CHECK_MESSAGE((resolve < blooms.front() && blooms.back() < post && post < tonemap && blooms.back() - blooms.front() == 15),
+                  "[bloom-order] after the resolve, together, before the author's PostProcess pass and the tonemapping");
+    const auto& firstDown = std::get<R::PassFullscreen>(all[blooms.front()]);
+    const auto& last = std::get<R::PassFullscreen>(all[blooms.back()]);
+    CHECK_MESSAGE((firstDown.inputs == std::vector<R::TextureId>{world->picture->colour} && firstDown.target == world->bloomMips[0]),
+                  "[bloom-extract-first] the first downsample reads the resolved picture into level 0");
+    CHECK_MESSAGE((last.target == world->picture->colour && last.inputs == std::vector<R::TextureId>{world->bloomMips[0]} &&
+                   last.viewport == R::PixelRect{0, 0, 64, 32} && last.blend == R::BlendMode::Premultiplied),
+                  "[bloom-extract-last] the last upsample over the picture's viewport, premultiplied");
+    CHECK_MESSAGE(!Unwritten(all, seen.back().retained, textures), "[bloom-rp3] every level drawn before it is read");
+
+    const std::vector<R::TextureId> mips = world->bloomMips;
+    Frames(*p);
+    CHECK_MESSAGE((ExtractedOf(*p, 1)->bloomMips == mips && Count(seen.back().asks, 3) == 0), "[bloom-targets-kept] the same chain the next frame, none made");
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{64, 64}, 1.0F});
+    Frames(*p);
+    const R::ExtractedCamera* resized = ExtractedOf(*p, 1);
+    const R::RenderTargetDesc* level0 = resized->bloomMips.empty() ? nullptr : textures.FindTarget(resized->bloomMips[0]);
+    CHECK_MESSAGE((resized->bloomMips.size() == 8 && resized->bloomMips != mips && textures.FindTarget(mips[0]) == nullptr && Released(seen.back().asks, mips[7]) &&
+                   level0 != nullptr && std::get<R::TargetSize>(level0->size) == R::TargetSize{512, 512}),
+                  "[bloom-targets-resized] another viewport: the chain made again at its size, the old let go");
+    const std::vector<R::TextureId> square = resized->bloomMips;
+    game.Remove<R::Bloom>(1);
+    Frames(*p);
+    const std::vector<R::RenderPass>& after = seen.back().all;
+    CHECK_MESSAGE((ExtractedOf(*p, 1)->bloomMips.empty() && textures.FindTarget(square[0]) == nullptr &&
+                   std::none_of(after.begin(), after.end(), [&](const R::RenderPass& pass) { return nameOf(pass).rfind("bloom", 0) == 0; })),
+                  "[bloom-targets-let-go] no Bloom: no chain, no bloom pass");
+}
+
 TEST_CASE("render_extract: a Hdr camera on a render target that does not update: drawn with a picture, then its target retained") {
     auto p = Make(Render({"entity_ids", "render_world", "camera_render", "sprite_render", "mesh_render"}));
     K::World& source = GameOf(*p);

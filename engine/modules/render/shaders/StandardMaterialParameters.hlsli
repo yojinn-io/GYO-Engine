@@ -10,7 +10,7 @@ cbuffer StandardMaterialParameters : register(b0, space3)
     float4 emissive;
     // x the perceptual roughness, y the metallic, z the reflectance.
     float4 surface;
-    // x a normal map, y its green flipped, z both faces lit as the front.
+    // x a normal map, y its green flipped, z both faces lit as the front, w the camera's fog mixed in (fogEnabled).
     float4 flags;
 };
 #endif

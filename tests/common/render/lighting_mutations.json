@@ -296,7 +296,7 @@
     "render-pipeline-declaration 判定 L6"
    ],
    "file": "engine/modules/render/shaders/standard.frag.hlsl",
-   "find": "LinearToSrgb(Tonemap(viewBuffer[0].counts.z, light.rgb))",
+   "find": "LinearToSrgb(ToneMapping(view.counts.z, light.rgb, view.grading))",
    "replace": "LinearToSrgb(light.rgb)",
    "target": "gyo_sdl_gpu_tests",
    "cases": "sdl_gpu lighting: on a target of bytes the shader tonemaps with the camera's curve; on a Hdr picture the pass does; once",

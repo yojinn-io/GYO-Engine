@@ -615,7 +615,7 @@ TEST_CASE("compose: a Hdr camera clears its picture, draws there, tonemaps after
     const auto* tonemap = std::get_if<R::PassFullscreen>(&out.passes[4]);
     REQUIRE_MESSAGE(tonemap != nullptr, "[cp-hdr-tonemap-placed] the tonemapping right after its PostProcess passes");
     const R::PassFullscreen expected =
-        R::TonemappingPass(shaders, picture, std::nullopt, R::PixelRect{10, 0, 80, 100}, R::Tonemapping::Method::AcesFitted, R::BlendMode::Opaque);
+        R::TonemappingPass(shaders, picture, std::nullopt, R::PixelRect{10, 0, 80, 100}, R::Tonemapping::Method::AcesFitted, R::ViewColorGrading{}, R::BlendMode::Opaque);
     CHECK_MESSAGE((tonemap->target == expected.target && tonemap->viewport == expected.viewport && tonemap->shader == expected.shader &&
                    tonemap->inputs == expected.inputs && tonemap->parameters == expected.parameters),
                   "[cp-hdr-tonemap-pass] the picture through its curve onto its target, over its viewport");

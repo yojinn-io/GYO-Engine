@@ -293,6 +293,50 @@ struct ViewPointLight final {
     float spotOffset = 1.0F;
 };
 
+// A camera's colour grading as its tonemapping takes it (render-pipeline D declaration 1.3 point 4; Bevy's
+// ColorGradingUniform, bevy_render/src/view/mod.rs:576-588, made by ColorGrading's From, :818-882): the white balance as
+// one linear 3x3 (rows, row times the colour), each section's saturation, contrast, gamma, gain and lift (x shadows, y
+// midtones, z highlights), the midtones' range, the exposure in stops, the hue rotation in radians, the saturation after
+// the curve, and which parts run (kColorGrading*: Bevy's pipeline flags, tonemapping/mod.rs:340-356; a part that does
+// not run is skipped, as Bevy's shader without its define). Its defaults grade nothing. render's ViewColorGradingOf
+// (Lights.hpp) makes it from a camera's ColorGrading; the tonemapping pass and a lit material on a target of bytes take
+// the same.
+inline constexpr std::uint8_t kColorGradingHueRotate = 1;
+inline constexpr std::uint8_t kColorGradingWhiteBalance = 2;
+inline constexpr std::uint8_t kColorGradingSectional = 4;
+struct ViewColorGrading final {
+    Math::Vec3 balance[3]{{1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}, {0.0F, 0.0F, 1.0F}};
+    Math::Vec3 saturation{1.0F, 1.0F, 1.0F};
+    Math::Vec3 contrast{1.0F, 1.0F, 1.0F};
+    Math::Vec3 gamma{1.0F, 1.0F, 1.0F};
+    Math::Vec3 gain{1.0F, 1.0F, 1.0F};
+    Math::Vec3 lift{};
+    Math::Vec2 midtonesRange{0.2F, 0.7F};
+    float exposure = 0.0F;
+    float hue = 0.0F;
+    float postSaturation = 1.0F;
+    std::uint8_t parts = 0;
+};
+
+// A camera's distance fog as a lit material takes it (render-pipeline D declaration 1.3 point 3; Bevy's GpuFog,
+// bevy_pbr/src/render/fog.rs:18-33): its falloff (kFog*; Off: no fog), its colour and the colour towards the directional
+// lights (linear, alpha its strength), the exponent of that colour's alignment, and the falloff's values: Linear be.x the
+// start, be.y the end; Exponential and ExponentialSquared be.x the density; Atmospheric be the extinction and bi the
+// inscattering per channel. render's ViewFogOf (Lights.hpp) makes it from a camera's DistanceFog.
+inline constexpr std::uint8_t kFogOff = 0;
+inline constexpr std::uint8_t kFogLinear = 1;
+inline constexpr std::uint8_t kFogExponential = 2;
+inline constexpr std::uint8_t kFogExponentialSquared = 3;
+inline constexpr std::uint8_t kFogAtmospheric = 4;
+struct ViewFog final {
+    std::uint8_t falloff = kFogOff;
+    Math::Vec4 colour{};
+    Math::Vec4 directionalLightColour{};
+    float directionalLightExponent = 0.0F;
+    Math::Vec3 be{};
+    Math::Vec3 bi{};
+};
+
 // The lights one camera's lit materials see (render-pipeline declaration 19.3 points 3 and 6; Design Invariant RD-17;
 // Bevy's view uniform and its lights' buffers): where the camera is, its exposure (Exposure::Scale; it multiplies the
 // lit light), the ambient light (its colour, linear, times its brightness), the curve a material drawn on a target of
@@ -316,6 +360,10 @@ struct ViewLighting final {
     Math::Vec4 viewDepth{0.0F, 0.0F, 1.0F, 0.0F};
     std::uint8_t shadowFiltering = GYO_SHADOW_FILTER_GAUSSIAN;
     std::optional<TextureId> shadows;
+    // The camera's fog (a lit material mixes it in before it tonemaps) and its colour grading (a lit material on a
+    // target of bytes grades before its curve, as the tonemapping pass does).
+    ViewFog fog;
+    ViewColorGrading grading;
 };
 
 // A 3D pass on one target (one camera's 3D scene). Its depth starts cleared unless clearDepth is false (each camera

@@ -145,6 +145,9 @@ struct Tonemapping final {
         SomewhatBoringDisplayTransform = GYO_TONEMAP_SOMEWHAT_BORING_DISPLAY_TRANSFORM,
         // Khronos PBR Neutral (tonemapping.wesl:258-301).
         KhronosPbrNeutral = GYO_TONEMAP_KHRONOS_PBR_NEUTRAL,
+        // No curve, the camera's ColorGrading still applied (Bevy's Linear, tonemapping.wesl:403-404); None grades
+        // nothing.
+        Linear = GYO_TONEMAP_LINEAR,
     };
     // A curve that compresses the highlights by default (render-pipeline declaration 19.3 point 11, the user's choice
     // of 2026-11-30): with lights in Bevy's units at Bevy's default exposure, a white surface facing the default sun is
@@ -200,6 +203,110 @@ struct Fxaa final {
     Sensitivity edgeThreshold = Sensitivity::High;
     // The contrast below which a dark pixel is not an edge whatever the relative one says (edge_threshold_min).
     Sensitivity edgeThresholdMin = Sensitivity::High;
+};
+
+// On a Camera3d with Hdr: the bright parts of its picture spread into a glow around them before its tonemapping (Bevy's
+// Bloom, bevy_post_process/src/bloom/settings.rs; the values and defaults of its NATURAL, :132-144, 185-189). The
+// picture's viewport is made smaller step by step into a chain of pictures, at most maxMipDimension tall at its first,
+// which are made larger again and added back, each step as Bevy's (render-pipeline D declaration 1.3 point 2). Not looked
+// at on a camera without Hdr (Bevy's require(Hdr)) nor on one that is not a Camera3d.
+struct Bloom final {
+    // How the glow is put back over the picture (Bevy's BloomCompositeMode, settings.rs:218-221).
+    enum class CompositeMode : std::uint8_t {
+        // Blended in: the picture takes less of itself where it takes more glow (src·c + dst·(1 − c)).
+        EnergyConserving = 1,
+        // Added: the picture as it was plus the glow (src·c + dst).
+        Additive,
+    };
+    // Which light the first step lets through (Bevy's BloomPrefilter, settings.rs:201-214): light below threshold is
+    // left out, softened over thresholdSoftness (0: a hard cut, 1: the whole range). threshold 0: all of it.
+    struct Prefilter final {
+        float threshold = 0.0F;
+        float thresholdSoftness = 0.0F;
+    };
+    // How strong the glow is at its sharpest, before the boost.
+    float intensity = 0.15F;
+    // How much more of the wide (low-frequency) glow there is, and how fast the boost falls off to the narrow parts.
+    float lowFrequencyBoost = 0.7F;
+    float lowFrequencyBoostCurvature = 0.95F;
+    // How much of the narrow (high-frequency) glow is kept (1: all of it).
+    float highPassFrequency = 1.0F;
+    Prefilter prefilter{};
+    CompositeMode compositeMode = CompositeMode::EnergyConserving;
+    // The first picture of the chain's height at most (and the chain's length: log2 of it, less one, at least one).
+    std::uint32_t maxMipDimension = 512;
+    // The glow's stretch on each axis (1, 1: round).
+    Math::Vec2 scale{1.0F, 1.0F};
+};
+
+// On a Camera3d: fog that grows with the distance from the camera (Bevy's DistanceFog, bevy_pbr/src/fog.rs:56-75; its
+// defaults, :469-479). The lit StandardMaterials (and their unlit flag) with fogEnabled mix it in after their light,
+// before the curve (render-pipeline D declaration 1.3 point 3); B1's UnlitMaterial and a Mesh3d without a material do
+// not (Q-D1-1 A). The background (the clear colour) is not fogged: as in Bevy, the author clears to the fog's colour.
+struct DistanceFog final {
+    // Distances from start to end, the fog's alpha 0 to 1 (Bevy's FogFalloff::Linear).
+    struct Linear final {
+        float start = 0.0F;
+        float end = 100.0F;
+    };
+    // 1 − 1 / e^(distance × density) (FogFalloff::Exponential).
+    struct Exponential final {
+        float density = 0.0F;
+    };
+    // 1 − 1 / e^((distance × density)²) (FogFalloff::ExponentialSquared).
+    struct ExponentialSquared final {
+        float density = 0.0F;
+    };
+    // Each channel of the light taken away (extinction) and the fog's colour added (inscattering) at its own rate
+    // (FogFalloff::Atmospheric, fog.rs:240-284).
+    struct Atmospheric final {
+        Math::Vec3 extinction{};
+        Math::Vec3 inscattering{};
+    };
+    // Its colour, sRGB bytes, alpha its strength (decoded to linear light when extracted).
+    Color8 color{255, 255, 255, 255};
+    // The colour added looking towards a directional light (alpha its strength; 0: none), as bytes.
+    Color8 directionalLightColor{0, 0, 0, 0};
+    // How narrow that colour is around the light's direction.
+    float directionalLightExponent = 8.0F;
+    std::variant<Linear, Exponential, ExponentialSquared, Atmospheric> falloff = Linear{};
+};
+
+// On a Camera3d: colour grading in its tonemapping, before and after the curve (Bevy's ColorGrading,
+// bevy_render/src/view/mod.rs:498-669, its defaults grade nothing). In the tonemapping pass of a Hdr camera, and in the
+// shader of a lit material on a camera without Hdr (as its curve); a curve of None grades nothing (Bevy's None runs no
+// tonemapping). render's ViewColorGradingOf (Lights.hpp) makes what the shaders take.
+struct ColorGrading final {
+    // What applies to every pixel (Bevy's ColorGradingGlobal).
+    struct Global final {
+        // Stops: the light times 2^exposure.
+        float exposure = 0.0F;
+        // The white balance's shift of the white point: temperature along x (warmer below 0), tint along y.
+        float temperature = 0.0F;
+        float tint = 0.0F;
+        // The hue rotation in radians.
+        float hue = 0.0F;
+        // The saturation after the curve (1: as it is, 0: grey).
+        float postSaturation = 1.0F;
+        // Where the midtones are, by a pixel's mean of its channels: below the start shadows, past the end highlights,
+        // a margin of 0.1 blended either side.
+        Math::Vec2 midtonesRange{0.2F, 0.7F};
+    };
+    // What applies to the shadows, the midtones or the highlights (Bevy's ColorGradingSection; the ASC CDL with
+    // saturation and contrast first): ((c × gain + lift) ^ (1 / gamma)).
+    struct Section final {
+        float saturation = 1.0F;
+        float contrast = 1.0F;
+        float gamma = 1.0F;
+        float gain = 1.0F;
+        float lift = 0.0F;
+
+        friend bool operator==(const Section&, const Section&) = default;
+    };
+    Global global{};
+    Section shadows{};
+    Section midtones{};
+    Section highlights{};
 };
 
 // The source World's default clear colour (Bevy's ClearColor; opaque black here, where Bevy's is a dark grey: the

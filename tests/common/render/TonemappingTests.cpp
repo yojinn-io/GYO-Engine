@@ -204,7 +204,7 @@ TEST_CASE("render: what a tonemapping pass writes for a pixel, and the pass's da
                   "[tm-bytes-none] clamped and encoded");
     R::RenderShaders shaders;
     const R::PassFullscreen pass =
-        R::TonemappingPass(shaders, R::TextureId{7}, R::TextureId{3}, R::PixelRect{1, 2, 3, 4}, Method::AcesFitted, R::BlendMode::Alpha);
+        R::TonemappingPass(shaders, R::TextureId{7}, R::TextureId{3}, R::PixelRect{1, 2, 3, 4}, Method::AcesFitted, R::ViewColorGrading{}, R::BlendMode::Alpha);
     CHECK_MESSAGE((pass.target == R::TextureId{3} && pass.viewport == R::PixelRect{1, 2, 3, 4}), "[tm-pass-on] on the camera's target, over its viewport");
     CHECK_MESSAGE((shaders.NameOf(pass.shader) != nullptr && *shaders.NameOf(pass.shader) == "tonemapping.frag"),
                   "[tm-pass-shader] the built-in tonemapping shader by its name (through RenderShaders)");

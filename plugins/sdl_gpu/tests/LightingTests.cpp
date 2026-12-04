@@ -34,6 +34,8 @@
 #include "TestMaterials.hpp"
 #include "TestShaders.hpp"
 #include "TonemappingReference.hpp"
+#include "ColorGradingReference.hpp"
+#include "engine/render/Lights.hpp"
 
 // The whole file is in the Plugin's namespace (naming N17: a unit opens only its own root, aliases included).
 namespace GYO::Plugins::SDLGPU {
@@ -220,21 +222,23 @@ TEST_CASE("sdl_gpu shaders: StandardMaterial's shaders use what render's materia
     namespace Abi = GYO::Engine::Render::ShaderAbi;
     struct Expected {
         std::string_view name;
+        std::uint32_t textures;
         std::uint32_t viewTextures;
         std::uint32_t storageBuffers;
     };
     // Lit: its four textures and the view's shadows, the one view texture it reads (C declaration 1.2 point 1; the
-    // user's Q3 C), the lights' two buffers.
+    // user's Q3 C), the lights' two buffers. Unlit: its base colour texture and the view's buffer alone, for the
+    // camera's fog (D declaration 1.3 point 3, Q-D1-1 A; the view's buffer without the point lights, Q-B4-4).
     constexpr std::uint32_t kShadows = Abi::ViewTextureBit(Abi::kViewShadowsTexture);
-    for (const Expected& e : {Expected{"standard.frag", kShadows, 2}, Expected{"standard_linear.frag", kShadows, 2},
-                              Expected{"standard_unlit.frag", 0, 0}, Expected{"standard_unlit_linear.frag", 0, 0}}) {
+    for (const Expected& e : {Expected{"standard.frag", Abi::kStandardTextures, kShadows, 2}, Expected{"standard_linear.frag", Abi::kStandardTextures, kShadows, 2},
+                              Expected{"standard_unlit.frag", 1, 0, 1}, Expected{"standard_unlit_linear.frag", 1, 0, 1}}) {
         const G::EmbeddedShader* shader = G::FindEmbeddedShader(e.name);
         REQUIRE_MESSAGE(shader != nullptr, "[gl-abi-carried] " << e.name);
-        const std::uint32_t textures = e.storageBuffers != 0 ? Abi::kStandardTextures : 1;
+        const std::uint32_t textures = e.textures;
         CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && shader->resources.samplers == Abi::MaterialSamplers(textures, e.viewTextures) &&
                        shader->resources.viewTextures == e.viewTextures && shader->resources.uniformBuffers == 1 &&
                        shader->resources.storageTextures == 0 && shader->resources.storageBuffers == e.storageBuffers),
-                      "[gl-abi-resources] " << e.name << ": its textures (and the view's shadows when lit), its parameters, the lights when lit, no linear colour");
+                      "[gl-abi-resources] " << e.name << ": its textures (and the view's shadows when lit), its parameters, the lights when lit (the view's alone when unlit), no linear colour");
     }
     CHECK_MESSAGE((Abi::LightingStorageBuffersAccepted(0) && Abi::LightingStorageBuffersAccepted(1) && Abi::LightingStorageBuffersAccepted(2) &&
                    !Abi::LightingStorageBuffersAccepted(3)),
@@ -532,7 +536,7 @@ TEST_CASE("sdl_gpu lighting: on a target of bytes the shader tonemaps with the c
     R::RenderCommands hdr;
     hdr.passes.push_back(Clear(picture));
     hdr.passes.push_back(scene(picture));
-    hdr.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, R::Tonemapping::Method::Reinhard,
+    hdr.passes.push_back(R::TonemappingPass(TestShaderNames(), picture, std::nullopt, std::nullopt, R::Tonemapping::Method::Reinhard, R::ViewColorGrading{},
                                             R::BlendMode::Opaque));
     const Picture throughPass = c.Frame(hdr);
     REQUIRE_MESSAGE(throughPass.tally.skippedDraws == 0, throughPass.tally.lastRefusal);
@@ -578,6 +582,36 @@ TEST_CASE("sdl_gpu lighting: the base colour and emissive pictures and the insta
     CHECK_MESSAGE(Matches(p, 0, 0, 3, 8, front), "[gl-textures-instance] the pictures decoded and the instance colour decoded, as the reference's");
     CHECK_MESSAGE(Matches(p, 3, 0, 6, 8, front), "[gl-double-sided] both faces lit: the back face lit as the front");
     CHECK_MESSAGE(Matches(p, 6, 0, 8, 8, front), "[gl-no-normal] no normals: the triangle's own, facing the camera");
+}
+
+
+TEST_CASE("sdl_gpu lighting: on a target of bytes the shader grades with the camera's ColorGrading before and after its curve, as the pass") {
+    namespace CG = GYO::Test::ColorGrading;
+    LightingCase c;
+    // Only emissive light (no light, no ambient, weight 0): the surface's light is its emissive colour.
+    R::StandardMaterial glow;
+    glow.baseColor = {0.0F, 0.0F, 0.0F, 1.0F};
+    glow.emissive = {0.6F, 0.3F, 0.1F};
+    R::ColorGrading g{};
+    g.global.exposure = 0.5F;
+    g.global.temperature = -0.05F;
+    g.midtones.saturation = 1.5F;
+    g.global.postSaturation = 0.8F;
+    for (const auto method : {R::Tonemapping::Method::Reinhard, R::Tonemapping::Method::Linear, R::Tonemapping::Method::None}) {
+        R::RenderCommands commands;
+        commands.passes.push_back(Clear(std::nullopt));
+        R::Pass3D pass = Scene();
+        pass.lighting.tonemapping = static_cast<std::uint8_t>(method);
+        pass.lighting.grading = R::ViewColorGradingOf(g);
+        pass.materials = {Standard(glow)};
+        Quad(pass, 0, 0, 8, 8, 0);
+        commands.passes.push_back(std::move(pass));
+        const Picture p = c.Frame(commands);
+        REQUIRE_MESSAGE(p.tally.skippedDraws == 0, p.tally.lastRefusal);
+        const R::Color8 expected = CG::GradeToBytes(method, {0.6, 0.3, 0.1}, g);
+        CHECK_MESSAGE(Matches(p, 0, 0, 8, 8, [&](std::uint32_t, std::uint32_t) { return expected; }),
+                      "[gl-grading-in-shader] method " << static_cast<int>(method) << ": graded, curved, graded, encoded (None: not graded)");
+    }
 }
 
 } // namespace GYO::Plugins::SDLGPU

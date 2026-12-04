@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "engine/base/Assert.hpp"
+#include "engine/render/Bloom.hpp"
 #include "engine/render/ShaderAbi.hpp"
 
 namespace GYO::Engine::Render {
@@ -48,10 +49,10 @@ void AppendOutput(const ExtractedCamera& camera, const bool first, RenderShaders
     const BlendMode blend = first ? BlendMode::Opaque : BlendMode::Premultiplied;
     if (camera.hdr && camera.fxaa) {
         GYO_ASSERT(picture.tonemapped && "a camera with Hdr and Fxaa has the bytes its tonemapping writes (CameraPictures)");
-        out.passes.push_back(TonemappingPass(shaders, picture.colour, *picture.tonemapped, std::nullopt, camera.tonemapping, BlendMode::Opaque));
+        out.passes.push_back(TonemappingPass(shaders, picture.colour, *picture.tonemapped, std::nullopt, camera.tonemapping, camera.grading, BlendMode::Opaque));
         out.passes.push_back(FxaaPass(shaders, *picture.tonemapped, camera.target, viewport, *camera.fxaa, blend));
     } else if (camera.hdr) {
-        out.passes.push_back(TonemappingPass(shaders, picture.colour, camera.target, viewport, camera.tonemapping, blend));
+        out.passes.push_back(TonemappingPass(shaders, picture.colour, camera.target, viewport, camera.tonemapping, camera.grading, blend));
     } else if (camera.fxaa) {
         out.passes.push_back(FxaaPass(shaders, picture.colour, camera.target, viewport, *camera.fxaa, blend));
     } else {
@@ -130,6 +131,9 @@ void ComposePasses(const ExtractedCameras& cameras, CameraPasses& passes, Render
             const auto phase = static_cast<CameraPhase>(k);
             AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);
             on = SurfaceOf(phase);
+            if (phase == CameraPhase::PostProcess) {
+                for (PassFullscreen& pass : BloomPasses(shaders, camera)) out.passes.push_back(std::move(pass));
+            }
             Append(phases[phase], out);
         }
         AppendSurfaceChange(camera, on, PhaseSurface::Target, first, shaders, out);
@@ -147,9 +151,9 @@ std::optional<TextureId> PhaseTarget(const ExtractedCamera& camera, const Camera
 }
 
 PassFullscreen TonemappingPass(RenderShaders& shaders, const TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,
-                               const Tonemapping::Method method, const BlendMode blend) {
+                               const Tonemapping::Method method, const ViewColorGrading& grading, const BlendMode blend) {
     PassFullscreen pass = FullscreenPass(shaders, ShaderAbi::kTonemappingFragmentSource, picture, std::move(output), std::move(viewport), blend);
-    SetParameters(pass, ShaderAbi::ToParameters(static_cast<std::uint8_t>(method)));
+    SetParameters(pass, ShaderAbi::ToParameters(static_cast<std::uint8_t>(method), grading));
     return pass;
 }
 

@@ -107,7 +107,8 @@ inline void HashValue(Kernel::Hasher&, const CameraPasses&) {}
 // 16.8, and D declaration 2.3 point 2) clears its target as one without does, its picture being its own: its picture is
 // cleared whole each frame (its multisampled picture when it has Msaa; to its colour, or transparent black: it draws over
 // what the cameras before it drew, which its picture does not hold); its phases draw on what SurfaceOf says, a
-// PassResolve averaging the multisampled picture into its picture where the scene ends; then, where its phases reach
+// PassResolve averaging the multisampled picture into its picture where the scene ends, its bloom passes (BloomPasses,
+// Bloom.hpp; a camera with Bloom) first in its PostProcess phase; then, where its phases reach
 // its target, its output pass puts the picture on its target over its viewport (its tonemapping with Hdr, then its FXAA
 // pass with Fxaa; the copy pass with neither), replacing what is there when it is the first camera on the target and blending over it
 // (alpha) when it is not (Bevy's upscaling, bevy_core_pipeline/src/upscaling/mod.rs:70-78); then its Overlay, bytes on
@@ -120,9 +121,10 @@ void ComposePasses(const ExtractedCameras& cameras, CameraPasses& passes, Render
 [[nodiscard]] std::optional<TextureId> PhaseTarget(const ExtractedCamera& camera, CameraPhase phase) noexcept;
 
 // A Hdr camera's tonemapping pass: the built-in full-screen shader (ShaderAbi.hpp, kTonemappingFragmentSource; its id
-// from shaders) over viewport of output, sampling picture, the method in its parameters, put on output by blend.
+// from shaders) over viewport of output, sampling picture, the method and the grading in its parameters, put on output
+// by blend.
 [[nodiscard]] PassFullscreen TonemappingPass(RenderShaders& shaders, TextureId picture, std::optional<TextureId> output, std::optional<PixelRect> viewport,
-                                             Tonemapping::Method method, BlendMode blend);
+                                             Tonemapping::Method method, const ViewColorGrading& grading, BlendMode blend);
 
 // A camera's FXAA pass: the built-in shader (kFxaaFragmentSource) over viewport of output, sampling picture (bytes),
 // fxaa's thresholds in its parameters, put on output by blend.

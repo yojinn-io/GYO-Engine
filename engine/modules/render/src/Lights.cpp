@@ -7,6 +7,7 @@
 #include <numbers>
 #include <optional>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "engine/base/Assert.hpp"
@@ -134,11 +135,84 @@ ExtractedLight ExtractLight(const std::uint64_t entity, const Math::Matrix4& wor
 
 Math::Vec3 AmbientOf(const Color8 color, const float brightness) noexcept { return LinearOf(color) * brightness; }
 
+ViewColorGrading ViewColorGradingOf(const ColorGrading& grading) {
+    // bevy_render/src/view/mod.rs:72-101 (RGB_TO_LMS, LMS_TO_RGB as glam's columns; D65's xy and LMS) and :829-858.
+    constexpr double kRgbToLms[3][3] = {{0.311692, 0.0905138, 0.00764433}, {0.652085, 0.901341, 0.0486554}, {0.0362225, 0.00814478, 0.943700}};
+    constexpr double kLmsToRgb[3][3] = {{4.06305, -0.40791, -0.0118812}, {-2.93241, 1.40437, -0.0486532}, {-0.130646, 0.00353630, 1.0605344}};
+    constexpr double kD65Lms[3] = {0.975538, 1.01648, 1.08475};
+    const double x = 0.31272 - static_cast<double>(grading.global.temperature);
+    const double y = 0.32903 + static_cast<double>(grading.global.tint);
+    const double whiteLms[3] = {0.701634 + (-0.051461 + 0.452749 * x) / y, 1.15856 + (0.045854 - 0.296122 * x) / y,
+                                -0.904175 + (0.953127 - 0.955206 * x) / y};
+    ViewColorGrading out;
+    // balance = LMS_TO_RGB * diag(D65 / white) * RGB_TO_LMS; row i, column j: sum over k of
+    // LMS_TO_RGB[k][i] * (D65[k] / white[k]) * RGB_TO_LMS[j][k] (matrix[column][row]).
+    for (int i = 0; i < 3; ++i) {
+        float row[3]{};
+        for (int j = 0; j < 3; ++j) {
+            double sum = 0.0;
+            for (int k = 0; k < 3; ++k) sum += kLmsToRgb[k][i] * (kD65Lms[k] / whiteLms[k]) * kRgbToLms[j][k];
+            row[j] = static_cast<float>(sum);
+        }
+        out.balance[i] = Math::Vec3{row[0], row[1], row[2]};
+    }
+    const ColorGrading::Section& s = grading.shadows;
+    const ColorGrading::Section& m = grading.midtones;
+    const ColorGrading::Section& h = grading.highlights;
+    out.saturation = Math::Vec3{s.saturation, m.saturation, h.saturation};
+    out.contrast = Math::Vec3{s.contrast, m.contrast, h.contrast};
+    out.gamma = Math::Vec3{s.gamma, m.gamma, h.gamma};
+    out.gain = Math::Vec3{s.gain, m.gain, h.gain};
+    out.lift = Math::Vec3{s.lift, m.lift, h.lift};
+    out.midtonesRange = grading.global.midtonesRange;
+    out.exposure = grading.global.exposure;
+    out.hue = grading.global.hue;
+    out.postSaturation = grading.global.postSaturation;
+    const ColorGrading::Section identity{};
+    out.parts = static_cast<std::uint8_t>((grading.global.hue != 0.0F ? kColorGradingHueRotate : 0) |
+                                          (grading.global.temperature != 0.0F || grading.global.tint != 0.0F ? kColorGradingWhiteBalance : 0) |
+                                          (s != identity || m != identity || h != identity ? kColorGradingSectional : 0));
+    return out;
+}
+
+ViewFog ViewFogOf(const DistanceFog& fog) {
+    ViewFog out;
+    const Math::Vec3 colour = LinearOf(fog.color);
+    out.colour = Math::Vec4{colour.x, colour.y, colour.z, static_cast<float>(fog.color.a) / 255.0F};
+    const Math::Vec3 towardLight = LinearOf(fog.directionalLightColor);
+    out.directionalLightColour = Math::Vec4{towardLight.x, towardLight.y, towardLight.z, static_cast<float>(fog.directionalLightColor.a) / 255.0F};
+    out.directionalLightExponent = fog.directionalLightExponent;
+    struct Falloff {
+        ViewFog& out;
+        void operator()(const DistanceFog::Linear& f) const {
+            out.falloff = kFogLinear;
+            out.be = Math::Vec3{f.start, f.end, 0.0F};
+        }
+        void operator()(const DistanceFog::Exponential& f) const {
+            out.falloff = kFogExponential;
+            out.be = Math::Vec3{f.density, 0.0F, 0.0F};
+        }
+        void operator()(const DistanceFog::ExponentialSquared& f) const {
+            out.falloff = kFogExponentialSquared;
+            out.be = Math::Vec3{f.density, 0.0F, 0.0F};
+        }
+        void operator()(const DistanceFog::Atmospheric& f) const {
+            out.falloff = kFogAtmospheric;
+            out.be = f.extinction;
+            out.bi = f.inscattering;
+        }
+    };
+    std::visit(Falloff{out}, fog.falloff);
+    return out;
+}
+
 ViewLighting ViewLightingOf(const ExtractedCamera& camera) {
     ViewLighting out;
     if (const std::optional<Math::Matrix4> worldFromView = Math::Inverse(camera.view.viewFromWorld)) out.cameraPosition = PositionOf(*worldFromView);
     out.exposure = camera.exposure;
     out.tonemapping = static_cast<std::uint8_t>(camera.tonemapping);
+    out.fog = camera.fog;
+    out.grading = camera.grading;
     // viewFromWorld's third row (column-major: values[c * 4 + 2]).
     const Math::Matrix4& v = camera.view.viewFromWorld;
     out.viewDepth = Math::Vec4{v.values[2], v.values[6], v.values[10], v.values[14]};
