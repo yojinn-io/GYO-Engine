@@ -10,6 +10,8 @@
 
 修訂 3（2026-12-04）：使用者答了修訂 2 的兩題（HANDOFF `v8-arch-gyo2-i4-rev2-q3-q4`，主會話轉告）。**Q4 撤題**：前提錯誤——進場不會放不下（背包不會進地圖就變小；有多個背包也是在安全屋整理好才出發）；I4 不為進場容量加任何拒收或移倉庫的路，以「進場會放不下」為前提的段落拿掉。#404 既有的「Match 拒絕的件移進倉庫」原因是存檔裡有這個版本不認得的物品、同一帳號另一台機器，不是容量，本份不碰。**Q3′ 已定**：屍體留不留寫在規則資料裡（場地規則的 `death`，看地方），預設值照 A。另照「先問該不該存在」自查修訂 2，拿掉兩處同類的前提（第 6.1 節第 12 條「結算時沒回來不生成屍體」的特例、Q3′ 替安全屋填值）。第 0、1.1、3、6、6.1、8、10 節跟著改。本份的動工前核准還沒給。
 
+修訂 4（2026-12-04）：照安全屋 T 的 Q-T2 改引用（HANDOFF `v8-arch-gyo2-safehouse-t-q1-q3`，使用者原話「Q-T1、Q-T2、Q-T3 都選 A」，主會話轉告）：`result` 種類拿掉，場地規則只留 `entry{carried}`——收了才寫回、不收就不讀不寫。改 P7、第 3.3 節存檔批一列、第 10 節第 1 列的說法；不改形狀，也不動子批的範圍（I4-data 只讓帶出的清單含容器內容，寫不寫回照 `entry`）。`death` 在場地規則的形狀以 T（PR #431）為準，I4-death 照用。
+
 讀的現況：修訂 2 讀 gyo2 `a77ea97cd`（含 #414、#422、#384）；修訂 0～1 讀 gyo2 `f135a30d`（I1、I2 已合併）；存檔批 #404 `claude/gyo2-save-loadout` head `742ede16`（未合併，含併入的 #406 斷線保留座位）；商人批的宣告草稿（工作樹 `gyo2-merchant-af7974`，未 commit，2026-12-02 讀；只當參考，以它核准的版本為準）。
 
 出處：物品統合宣告 [`inventory-integration-declaration.zh-Hant.md`](inventory-integration-declaration.zh-Hant.md)（以下稱「物品統合」，S1～S10）；背包研究 [`inventory-equipment-research.zh-Hant.md`](inventory-equipment-research.zh-Hant.md)（#382）；HANDOFF 的 `-inventory-u1`～`-u6`、`-inventory-u4-search-budget`、`-inventory-i2-q4`、`-inventory-settlement`、`-save-loadout-rules`、`-save-loadout-a`～`-g`、`-disconnect-keep-seat`、`-keep-seat-q2-q4-q5-q7`、`-relationship-mechanism-only`、`-authority-hash-not-fixed-needs`、`-net-relationship-approved`、`-stat-layout-redesign-after-inventory`、`-object-pvp-route-a`、`-tarkov-is-reference`、`-linux-hold-1202`。
@@ -47,7 +49,7 @@
 | P4 | 只回滾每 tick 輸入改的值；撿、丟、搬只在 Match 改；防複製六條 | 使用者 `-inventory-u4` | 作者；通道由 net 提供（#404 第 1 步的 `ClientMessage`） | S11、第 5 節 |
 | P5 | 翻找：逐件翻出、翻出才看得到；時間與順序是模式配置；Engine 提供每 tick 每玩家新增可見物品的上限；要量 N 人同時翻找 | 使用者 `-inventory-u4-search-budget` | 規則：作者；上限：**Engine**（使用者已定） | S12、N2、I4-search |
 | P6 | 玩家丟棄、死亡掉落、撤離時的物品處理三件一起設計，排在 I4 這段 | 使用者 `-inventory-i2-q4` | 作者 | I4-move、I4-death、I4-data |
-| P7 | 結算內容由遊戲定義；這局怎樣算結束是遊戲或地圖的規則；寫不寫回由**場地規則**的 `result`（修訂 2：#422 Q2 B 把它從模式移到遠征段帶的場地規則） | 使用者 `-inventory-settlement`、`-save-loadout-c`、`-save-loadout-g`、`-map-is-map-q1-q6` | 作者 | I4-data（只讓帶出的清單含容器內容） |
+| P7 | 結算內容由遊戲定義；這局怎樣算結束是遊戲或地圖的規則；寫不寫回由**場地規則**的 `entry{carried}`：收了才寫回、不收就不讀不寫（修訂 2：#422 Q2 B 把它從模式移到遠征段帶的場地規則；修訂 4：T 的 Q-T2 A 拿掉 `result`、併進 `entry`） | 使用者 `-inventory-settlement`、`-save-loadout-c`、`-save-loadout-g`、`-map-is-map-q1-q6` | 作者 | I4-data（只讓帶出的清單含容器內容） |
 | P8 | 存檔分「身上」「倉庫」；聯機進場上繳、收據後「身上」清空；中途退出＝死亡＝全丟；單機死亡不丟。修訂 2：上繳發生在進**收「身上」的那一段**（場地規則 `entry.carried`）；安全屋與訓練圖不收（#414 第 4.1 節 A、D13 B；#422 Q2 B） | 使用者 `-save-loadout-rules`、`-game-flow-spec-1202`、`-map-is-map-q1-q6` | 作者 | S7、Q2 |
 | P9 | 斷線保留座位；離場（`Depart`）時物品刪除，「等 I4 搜屍再換」；`ItemIn` 維持 `Detach`。修訂 2：保留的出貨值改成**保留到一局結束**，結算時還沒回來照死亡算；作者仍可設固定秒數（K5 取消） | 使用者 `-disconnect-keep-seat`、`-keep-seat-q2-q4-q5-q7`、`-seat-hold-until-round-end` | 作者 | I4-death、Q2、Q3′、第 6.1 節第 12 條 |
 | P10 | 權威 hash 不依賴固定的玩法需求（格數、件數、層數來自資料） | 使用者 `-authority-hash-not-fixed-needs` | 作者 | S2、S5、S7 |
@@ -187,7 +189,7 @@
 
 | 對象 | 關係 | 誰改什麼 | 先後 |
 |---|---|---|---|
-| **存檔批 #404**（`-save-loadout`，含 #406；修訂 2：`seat` 移到 `plays/multi.json`、寫不寫回由場地規則決定，#422） | I4 用它的 `ClientMessage`、`save.json` v1、`CarriedWire`、`CarriedOf`、`Depart`、`SettleRounds`、收據流程 | I4-data 升 `save.json` 與 `CarriedWire`；I4-death 改 `Depart`。#404 第 6.4 節寫明交 I4 的兩條縫（「離場改成掉地上」「入座到收據寫進磁碟之間交出物品再當機」）：Q2＝B 接受，留下的縫寫在第 5 節 | I4 的實作全部等 #404 合併；宣告可以先寫 |
+| **存檔批 #404**（`-save-loadout`，含 #406；修訂 2：`seat` 移到 `plays/multi.json`、寫不寫回由場地規則決定，#422；修訂 4：由 `entry{carried}` 決定，T 的 Q-T2 A） | I4 用它的 `ClientMessage`、`save.json` v1、`CarriedWire`、`CarriedOf`、`Depart`、`SettleRounds`、收據流程 | I4-data 升 `save.json` 與 `CarriedWire`；I4-death 改 `Depart`。#404 第 6.4 節寫明交 I4 的兩條縫（「離場改成掉地上」「入座到收據寫進磁碟之間交出物品再當機」）：Q2＝B 接受，留下的縫寫在第 5 節 | I4 的實作全部等 #404 合併；宣告可以先寫 |
 | **商人批 S3**（#411 重寫成安全屋的商人；`-merchant-rev2-e1-b1`） | 兩邊都改「身上」：商人只寫存檔的「身上」（不碰倉庫，P16）；I4-data 把「身上」改成樹；I4-move 改撿起的放法 | 商人先合：I4-data 讓商人的轉接保留 `contents`；I4-move 改 `PlanPickup` 時商人跟著同一個放法（S9′）。I4 先合：商人照樹與新的放法寫。商人批核准的形狀以它的為準 | 商人等 #414 S1；I4 等 #404；誰先由主會話排 |
 | **換槍 #384** | `ActiveItem`、`select` 只指角色的格；拿著的武器被搬走時的規則（S6′） | I4-move 定「搬走拿著的武器」時收槍、換彈怎麼處理（照 #384 的收槍規則，不改 #384 的形狀） | #384 先合（I4 在它之後） |
 | **揮拳 #397** | 空格＝預設武器（拳頭）；拳頭不是物品，不進容器、不進 S7 | 不改 | 照批次表 |
@@ -330,7 +332,7 @@ I4 不碰物品統合 S10（基礎值與取最終值的函式）。交界：I4 �
 
 | # | 決定 | 和 I4 的關係 | 處理 |
 |---|---|---|---|
-| 1 | #422「地圖就是地圖」（已合併 `9b3b5927`；`-map-is-map`、`-map-is-map-q1-q6`）：模式檔刪除，`sandbox` 拿掉、`core_pvp` 改名 `survival`；規則分三層＋場地規則，每種只放一處；`death`、`result`、`entry` 是場地規則 | **衝突**：Q3 的兩個對象不存在了。#422 宣告第 7 節自己寫了「I4 開工前照新分層重問 Q3」 | Q3′；P7、P12、P15；`search` 放共通（第 6.1 節第 10 條）；I4-death 等 #421 T |
+| 1 | #422「地圖就是地圖」（已合併 `9b3b5927`；`-map-is-map`、`-map-is-map-q1-q6`）：模式檔刪除，`sandbox` 拿掉、`core_pvp` 改名 `survival`；規則分三層＋場地規則，每種只放一處；`death`、`result`、`entry` 是場地規則（修訂 4：T 的 Q-T2 A 拿掉 `result`，場地規則剩 `death` 與 `entry{carried}`） | **衝突**：Q3 的兩個對象不存在了。#422 宣告第 7 節自己寫了「I4 開工前照新分層重問 Q3」 | Q3′；P7、P12、P15；`search` 放共通（第 6.1 節第 10 條）；I4-death 等 #421 T |
 | 2 | 座位保留到一局結束（`-seat-hold-until-round-end`；K5 取消）；該列寫「之後再定（I4）：離場時物品刪除還是留屍體」 | **前提變動**：逾時離場多半發生在結算那一刻。離場留不留屍體由 Q3′ 回答（規則資料，預設留）；結算那一刻照 #404 的結算，不加特例 | P9；第 6.1 節第 12 條 |
 | 3 | 商人修訂 2（`-merchant-rev2-e1-b1`）：推翻 B1；全部放得進「身上」才給、放不下什麼都不給；商人永遠不碰倉庫 | **衝突**：S9′ 寫的是「放進最外層或倉庫」（修訂 2 另提的 Q4 已撤題：進場不會放不下） | S9′ 重寫、P16 |
 | 4 | I4-net 的宣告 #415 已核准（`-approve-415-420`、`-i4-net-q1-q3`） | 不衝突：N1、N2 照它 | 第 3.1 節註明 |
