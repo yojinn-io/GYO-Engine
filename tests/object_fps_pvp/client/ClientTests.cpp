@@ -4920,6 +4920,7 @@ TEST_CASE("client: training: a multiplayer game on the training stage reads and 
     setup->Frames(60);
     CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->pending.empty(), "[pvp-train-client-no-hand-in] nothing handed in");
     CHECK_MESSAGE(MatchItems(*setup) == 0, "[pvp-train-client-no-hand-in] empty-handed at the Match");
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items.empty(), "[pvp-train-client-no-hand-in] no carried list read");
     KillAtMatch(*setup);
     setup->Frames(40);
     // Evacuated (the pause's first button, once the loading page has left): out of the game, the save byte for byte as

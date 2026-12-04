@@ -6753,19 +6753,6 @@
    "expect": "sv-refused-stashed"
   },
   {
-   "id": "sv-solo-record-only-written-back",
-   "what": "a game not written back does not count in the record",
-   "guards": [
-    "save-loadout-declaration 8.2"
-   ],
-   "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n",
-   "replace": "    if (writeBack) {\n        ++save.record.games;\n        save.record.deaths += deaths;\n    }\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: save: the single player's refused entries*",
-   "expect": "sv-solo-record-no-write-back"
-  },
-  {
    "id": "sv-solo-deaths-not-added",
    "what": "the settlement does not add the game's deaths",
    "guards": [
@@ -6855,20 +6842,6 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a Local World's player enters with its list*",
    "expect": "sv-local-refused"
-  },
-  {
-   "id": "sv-result-not-in-digest",
-   "what": "write_back is not in the rules digest (moved to the kind table: map-is-map, v8-arch-gyo2-save-loadout; the property is the same)",
-   "guards": [
-    "save-loadout-declaration 8.2",
-    "map-is-map-declaration 7"
-   ],
-   "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "    for (const RuleKind& kind : kRuleKinds) kind.hash(h, tables);",
-   "replace": "    for (const RuleKind& kind : kRuleKinds) if (kind.name != \"result\") kind.hash(h, tables);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: result: write_back is in the rules digest*",
-   "expect": "sv-result-digest"
   },
   {
    "id": "sv-lobby-record-none-counted",
@@ -7207,32 +7180,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: save: a settlement whose receipt was not taken*",
    "expect": "sv-settle-without-receipt"
-  },
-  {
-   "id": "sv-settle-no-write-back-restores-refused",
-   "what": "a game not written back puts the refused entries back in the carried list",
-   "guards": [
-    "save-loadout-declaration 8.2"
-   ],
-   "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "        if (!out[i]) kept.push_back(entered[i]);",
-   "replace": "        kept.push_back(entered[i]);",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: save: a settled game not written back*",
-   "expect": "sv-settle-no-write-back"
-  },
-  {
-   "id": "sv-settle-no-write-back-no-record",
-   "what": "a game not written back does not write its deaths",
-   "guards": [
-    "save-loadout-declaration 8.2"
-   ],
-   "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    save.record.deaths += deaths;\n    save.entry.reset();",
-   "replace": "    if (writeBack) save.record.deaths += deaths;\n    save.entry.reset();",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: save: a settled game not written back*",
-   "expect": "sv-settle-no-write-back-record"
   },
   {
    "id": "sv-settle-entry-kept",
@@ -7653,20 +7600,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: resume: an entry without hold_seconds*",
    "expect": "ks-resume-until-end"
-  },
-  {
-   "id": "sv-result-rules-not-given",
-   "what": "the composed rules leave the result rules as constructed (write_back false whatever the common rules say)",
-   "guards": [
-    "save-loadout-declaration 8.2",
-    "map-is-map-declaration 7"
-   ],
-   "file": "games/object_fps_pvp/src/world/Rules.cpp",
-   "find": "            kRuleKinds[kind].take(into, layer->tables);",
-   "replace": "            if (kRuleKinds[kind].name != \"result\") kRuleKinds[kind].take(into, layer->tables);",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: result: the shipped common rules*",
-   "expect": "sv-result-shipped"
   },
   {
    "id": "ks-entry-hold",

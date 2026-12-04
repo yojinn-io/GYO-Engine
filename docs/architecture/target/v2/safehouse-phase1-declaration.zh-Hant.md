@@ -14,8 +14,8 @@
 
 | 批 | 狀態 | 備註 |
 |---|---|---|
-| **E1** `v8-product-expedition` | **完成**（先合併，等使用者在主會話說「合併 #421」，HANDOFF `v8-arch-gyo2-421-e1-before-422`） | 純粹 Code Review 已處理（第 1.6 節）；相關突變 33/33；L1 三平台 success（`d321de24d`，run 46932316427）；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
-| **T** `v8-product-training-no-save` | 實作中：Q-T1、Q-T2、Q-T3 已定 A（第 2.3 節） | 分支 `claude/gyo2-safehouse-phase1-t`（PR #431） |
+| **E1** `v8-product-expedition` | **已合併**（#421，`49de83e55`，使用者在主會話說「合併 #421」） | 純粹 Code Review 已處理（第 1.6 節）；相關突變 33/33；L1 三平台 success（`d321de24d`，run 46932316427）；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
+| **T** `v8-product-training-no-save` | 實作完成，等 L1 與純粹 Code Review（Q-T1～Q-T3 已定 A，第 2.3 節） | 分支 `claude/gyo2-safehouse-phase1-t`（PR #431）；CTest 19/19；相關突變處理後全殺（dev_log） |
 | **S1** `-safehouse-base` | 等 E1、T | Goxel 圖未到，先用初稿 |
 | **S4** `-stash-ui` | 等 S1 | — |
 
@@ -126,34 +126,36 @@ Fable／high（`pure-code-reviewer`，只給 git 範圍 `05ec2ede5..2c0480953`�
 
 | **Q-T3**（實作時發現） | 多人時存檔裡的「身上」什麼時候讀？例：小林選訓練圖的房間按開始，存檔壞了（版本不認得）：要不要擋住他進訓練圖？ | **(A) 第一次上繳時讀**（`HandIn` 本來就在那一刻讀存檔、寫 `entry`）：訓練圖不上繳就完全不讀；交出去的清單和現在相同（同一份存檔、同一個 Client）。#404 的一個斷言「進畫面時 `entry` 已帶著存檔的清單」（`ClientTests.cpp` 多人上繳一案）改成「第一次上繳時帶著」<br>(B) 照 #404 在進畫面時讀；只有訓練圖不讀：畫面在連上 Match 前就要知道這局收不收，房間要多算一份「這個隊伍規則×這個場地收不收」，或讀檔時點分兩條路 | **(A)**。機制：讀檔的時點跟著「要不要上繳」走，不另外判；#414 第 4.1 節也寫「上繳時再讀一次」（第二期安全屋裡會改存檔）。取捨：改 #404 一個斷言的時點（改判定的檢證：保護的性質「交出去的清單＝存檔的身上」不變；放寬的只有「讀的時刻」；由同一案的 `[sv-receipt-written]` 與交出的清單比對繼續守） |
 
-### 2.4 範圍與不碰
+### 2.4 範圍與不碰（Q-T1～Q-T3 A 之後）
 
-**範圍**（Q-T1 A、Q-T2 A 的寫法；選別的就照改）：
+**範圍**：
 
-- 場地規則層：`stages/stages.json`（安裝清單）＋`stages/<id>.json`；`InstalledRules` 加 `stages`；`ComposeRules(rules, end, teamRules, stage)`；讀檔時檢查每一種組合（隊伍規則×場地×端）「一個種類只在一層」與各端必填的種類。
-- 種類：新增 `entry`（`{version, carried}`，兩端必填）；`death` 從共通移到場地（`training`、`field` 都是現在的 3 秒重生）；`result` 依 Q-T2。
-- 遠征段：`{arena, stage}`（遠征檔版本 3）；`ResolveExpedition` 檢查場地已安裝；`GameContent::Leg` 帶場地。
-- Match：`waitForHandIn` 拿掉，入座等不等上繳看這一段的 `entry.carried`；`MatchInfo::stageId`（Q-T1）。
-- Client：`ScreenChange::stage`；`carried: false` 時不讀存檔（`EnterGame`、單人的 `SoloEntry`）、不上繳（`HandIn`）、離開與撤離不寫（`WriteDeathsOnLeave`、`Evacuate`、`LeaveByMenu`）；`MismatchKind::Stage` 重建。
-- 資料：`stages/training.json`、`stages/field.json`、`rules/entry_*.json`；六個遠征檔加 `stage`；`rules/rules.json` 拿掉 `death`（與 `result`）。
-- 文件：模式配置宣告與 #422 宣告的牽動處、遊戲流程宣告、`net.zh-Hant.md` 的 `MatchInfo`（Q-T1）。
+- 場地規則層：`stages/stages.json`（`training`、`field`；第一個是沒指定時的預設，取不碰存檔的那一個）＋`stages/<id>.json` `{version, id, rules}`；`InstalledRules::stages`；`ComposeRules(rules, end, teamRules, stage)`；讀檔時檢查每一種組合（隊伍規則×場地×端）一個種類只在一層、各端必填的種類都有。
+- 種類：新增 `entry`（`{version, carried}`，兩端必填）；`death` 從共通移到場地（兩個場地都指 `rules/death_rules.json`，值不變）；**`result` 種類拿掉**（Q-T2）。
+- 遠征段：`{arena, stage}`（遠征檔版本 3）；`ResolveExpedition` 檢查場地已安裝；`ExpeditionContent::Leg::stage`。
+- Match：`WorldOptions::waitForHandIn` 拿掉，`SeatedPlayers::waitForHandIn` 由這一段的 `entry.carried` 設；`--expedition` 的第一段帶場地；`MatchInfo::stageId`（`MatchInfoCodec` 9）、`ActiveRules::stageId`、`MismatchKind::Stage`（Q-T1）。
+- Client：`ScreenChange::stage`、`ClientOptions::stage`、`ExpeditionChoice::{stage, soloTakesCarried}`；`GameOrigin::takesCarried`（取代 `writeBack`）。不收的場地：單人房不讀存檔、`Evacuate` 不寫、`HandIn` 不上繳、`WriteDeathsOnLeave`／`WriteOutcome` 不寫。多人的「身上」在第一次上繳時讀（Q-T3；`EnterGame` 只產生 `request`）。場地不同時照 Match 的場地重建。`SettleSoloGame`／`SettleMultiGame` 的 `writeBack` 參數與還原分支拿掉。
+- 資料：`stages/training.json`、`stages/field.json`、`rules/entry_carried.json`、`rules/entry_empty.json`；`rules/result_*.json` 刪除；六個遠征檔加 `stage`（`pvp_training_v1`＝`training`，其他＝`field`）；`rules/rules.json` 拿掉 `death`、`result`。
+- 文件：遊戲流程宣告修訂 13。
 
 **不碰**：安全屋的場地與 scene 種類（S1）；換段（第二期）；倉庫頁（S4）；隊伍規則與端軸的內容。
 
 ### 2.5 判定、測試、突變
 
-測試標籤 `[pvp-stage-…]`、`[pvp-train-…]`；突變 id `pvp-stage-…`、`pvp-train-…`。實作前把每列寫成測試。
+測試標籤 `[pvp-stage-…]`、`[pvp-train-…]`、`[sv-entry-at-hand-in]`；突變 id `pvp-stage-…`、`pvp-train-…`、`pvp-hand-in-list-at-entry`。
 
-| 判定 | 測試（外部可觀察） | 突變 |
+| 判定 | 測試 | 突變 |
 |---|---|---|
-| T-a 場地清單與場地檔照格式讀；每種錯一案 | `world: stages: a list and its files read…`／`…does not load` | 新增 |
-| T-b 每種組合（隊伍規則×場地×端）一個種類只在一層、各端必填的都有；場地沒裝、遠征段指到沒裝的場地，讀取失敗 | `world: stages: a kind in two layers…`、`…a leg names an installed stage` | 新增 |
-| T-c 出貨：`pvp_training_v1` 的段是 `training`（不收身上），其他五個是 `field`（收、寫回）；死亡規則兩者都是現在的值 | `world: stages: the shipped stages…` | 讀取的突變涵蓋 |
-| T-d **訓練圖單人**：進場前後存檔逐位元組相同（撿了槍、死過、撤離）；空手出生 | `client: training: a single player's game changes nothing in the save` | `pvp-train-solo-reads`、`-solo-writes` |
-| T-e **訓練圖多人**：Match 不等上繳就入座；Client 不送上繳；離開（撤離、選單離開、斷線）後存檔逐位元組相同 | `world: training: a Match seats a player without a hand-in`、`client: training: a multiplayer game changes nothing in the save` | `pvp-train-match-waits`、`-client-hands-in`、`-leave-writes` |
-| T-f **正式地圖照舊**：`field` 的單人與多人上繳、寫回、局數與死亡數照 #404 | #404 的既有測試原樣通過（判定不變；輸入資料換成場地規則） | #404 的突變中 find 落在改動範圍的重跑 |
-| T-g #404 的訓練圖還原路徑不存在（Q-T2 A）：`writeBack` 參數與還原分支拿掉 | 由 T-d、T-e、T-f 外部觀察 | — |
-| T-h Client 照 Match 的場地（Q-T1 A）：`stageId` 不同、Client 有那個場地 → 照它重建；沒有 → 離開並說原因 | `client: a game whose Match plays another stage…` | `pvp-stage-not-followed` |
+| T-a 場地清單與場地檔照格式讀；每種錯一案 | `world: stages: a list and its files read…`、`…a list or a stage file that says what the game does not take…` | `pvp-stage-same-id`（下一列） |
+| T-b 每種組合（隊伍規則×場地×端）一個種類只在一層、必填都有；遠征段指到沒裝的場地，讀取失敗 | `world: stages: every composition with every stage is checked…`、`world: expeditions: a leg names an installed arena and an installed stage` | `pvp-stage-composition-first-only`、`pvp-stage-same-id`、`pvp-stage-entry-optional`、`pvp-stage-leg-unchecked`、`pvp-stage-leg-first` |
+| T-b′ `entry` 表照格式讀、進 `rulesDigest`；場地收法不同的 Client 是規則不一致 | `world: entry: …`（三案） | `pvp-stage-entry-strict` |
+| T-c 出貨：`pvp_training_v1` 的段是 `training`、其他五個是 `field`；`field` 收、`training` 不收；死亡規則兩者都是 3 秒 | `world: expeditions: the shipped ones…`、`world: entry: the shipped field…`、`world: stages: a list and its files read…` | 讀取的突變涵蓋 |
+| T-d 訓練圖單人：房間不讀存檔、空手；撤離後存檔逐位元組相同 | `client: training: a single player's game on the training stage reads and writes nothing of the save` | `pvp-train-solo-reads`、`pvp-train-solo-writes` |
+| T-e 訓練圖多人：Match 不等上繳就讓他空手入座；Client 不上繳；撤離後存檔逐位元組相同 | `world: training: on a stage that takes nothing…`、`client: training: a multiplayer game on the training stage…` | `pvp-train-match-waits`、`pvp-train-client-hands-in`、`pvp-train-leave-writes` |
+| T-f 正式地圖照舊：上繳、收據、寫回、局數與死亡數照 #404 | #404 的既有測試（判定不變；輸入改成 `field`，見第 2.7 節） | #404 的突變中 find 落在改動範圍的重跑 |
+| T-g 「收了又還原」的路不存在（Q-T2） | 由 T-d～T-f 外部觀察；還原路徑的測試與突變刪除（第 2.7 節） | — |
+| T-h Client 照 Match 的場地重建（Q-T1） | `client: multiplayer: a game whose Match plays another stage is built again on it, the entry kept` | `pvp-stage-not-followed`、`pvp-stage-mismatch-unchecked`、`pvp-stage-info-not-said` |
+| T-i 多人的「身上」在第一次上繳時讀，交出去的清單＝存檔的身上（Q-T3） | 多人上繳一案與重建一案的 `[sv-entry-at-hand-in]` | `pvp-hand-in-list-at-entry` |
 
 ### 2.6 停止條件
 
@@ -161,3 +163,13 @@ Fable／high（`pure-code-reviewer`，只給 git 範圍 `05ec2ede5..2c0480953`�
 - 核心 PvP（`field`＋生存）的權威 digest 逐位元變了 → 停（場地規則的值和現在相同，只換層）。
 - Q-T1、Q-T2 的答案和推薦不同而牽動已寫的部分 → 照答案改，估時重估。
 - 估時 6～9 h（#414 的 4～6 h，加上場地規則層與 Q-T1）；超過 1.5 倍停下回報。
+
+### 2.7 改判定的檢證（既有測試的改動）
+
+| 改了什麼 | 為什麼 | 守的性質與誰繼續守 |
+|---|---|---|
+| #404 多人上繳一案：「進畫面時 `entry` 已帶著存檔的清單」→「第一次上繳時帶著」（`[sv-entry-at-hand-in]`） | Q-T3 A（讀的時點跟著上繳走） | 「交出的清單＝存檔的身上」不變；放寬的只有讀的時刻；同一案的 `[sv-receipt-written]` 與 `[sv-entry-at-hand-in]` 繼續守 |
+| #404 單人「不寫回：身上維持進場那份」一案、`SaveTests` 的「不寫回」兩處、16 個 `sv-result-*`／`sv-*-no-write-back*`／`sv-solo-record-only-written-back` 突變刪除（11 個在實作時刪；另 5 個在相關突變跑出 survived／build_failed 才發現，同樣是那條路的突變） | Q-T2 A：那條路不存在了 | 不再有要守的行為；「不收就不寫」由 T-d、T-e 守 |
+| #404／#422 的單人存檔測試、經 Gateway 的端到端測試：輸入改成 `field` 的圖（`AllOnField()`、`.stage = "field"`、大廳選第二張） | 第一張圖（訓練圖）不讀不寫，這些測試要驗的是正式地圖的存檔流程 | 判定不變 |
+| #422 的規則層測試：`death` 與 `result` 的輸入從共通層移到場地層（或另寫一個場地）；`result` 三案改寫成 `entry` 三案 | `death` 移到場地；`result` 拿掉 | 「一個種類只在一層」「必填」「進 digest」「嚴格讀」的判定不變，對象換成 `entry` |
+| 測試直接改死亡秒數的地方：`rules.common` → `rules.stages[*]` | `death` 移到場地 | 判定不變 |
