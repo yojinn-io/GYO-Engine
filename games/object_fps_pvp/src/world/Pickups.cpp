@@ -86,6 +86,40 @@ K::SystemResult SpawnPickups(K::Query<K::Read<PickupPoint>, K::Write<PickupSlot>
     }
     return {};
 }
+} // namespace
+
+PickupContent ReadItemContent(const Json::ObjectView& what, const ItemTables& tables, const std::string_view name) {
+    const std::string at(name);
+    data::OnlyMembers(what, {"item", "rounds", "count"}, at);
+    PickupContent content;
+    const std::string id = data::String(data::Member(what, "item"), at + ".item");
+    const std::optional<std::uint32_t> definition = FindItem(tables, id);
+    if (!definition) throw std::runtime_error(at + ".item '" + id + "' is no item's id");
+    content.definition = *definition;
+    const auto whole = [&](const char* key) -> std::uint32_t {
+        if (!data::HasMember(what, key)) return 0;
+        const std::uint64_t value = data::Unsigned(data::Member(what, key), key);
+        if (value > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(at + "." + key + " is too large");
+        return static_cast<std::uint32_t>(value);
+    };
+    content.rounds = whole("rounds");
+    content.count = whole("count");
+    // A weapon with a magazine names its rounds (an empty one: 0) and a stack its count; neither names the other's,
+    // not even as 0.
+    const sim::WeaponRules* weapon = BaseWeaponRules(tables, Item{*definition});
+    const bool magazine = weapon != nullptr && weapon->magazine.has_value();
+    const bool stacks = tables.items[*definition].stack.has_value();
+    if (magazine && !data::HasMember(what, "rounds")) throw std::runtime_error(at + ".rounds is missing for a weapon with a magazine");
+    if (!magazine && data::HasMember(what, "rounds")) throw std::runtime_error(at + ": rounds for an item without a magazine");
+    if (stacks && !data::HasMember(what, "count")) throw std::runtime_error(at + ".count is missing for an item that stacks");
+    if (!stacks && data::HasMember(what, "count")) throw std::runtime_error(at + ": count for an item that does not stack");
+    std::string reason;
+    if (!PlanInstance(tables, content.definition, content.rounds, content.count, reason)) throw std::runtime_error(at + ": " + reason);
+    return content;
+}
+
+namespace {
+
 // A point's data: at, yaw, content {item, rounds (a weapon with a magazine), count (an item that stacks)}, and an
 // optional respawn {seconds}.
 std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const ItemTables& tables, std::string& error) {
@@ -94,33 +128,7 @@ std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const Ite
         data::OnlyMembers(data, {"at", "yaw", "content", "respawn"}, "a pickup point");
         point.at = data::Vector3(data::Member(data, "at"), "at");
         point.yaw = data::Finite(data::Member(data, "yaw"), "yaw");
-        const auto what = data::AsObject(data::Member(data, "content"), "content");
-        data::OnlyMembers(what, {"item", "rounds", "count"}, "content");
-        const std::string id = data::String(data::Member(what, "item"), "content.item");
-        const std::optional<std::uint32_t> definition = FindItem(tables, id);
-        if (!definition) throw std::runtime_error("content.item '" + id + "' is no item's id");
-        point.content.definition = *definition;
-        const auto whole = [&](const char* key) -> std::uint32_t {
-            if (!data::HasMember(what, key)) return 0;
-            const std::uint64_t value = data::Unsigned(data::Member(what, key), key);
-            if (value > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(std::string("content.") + key + " is too large");
-            return static_cast<std::uint32_t>(value);
-        };
-        point.content.rounds = whole("rounds");
-        point.content.count = whole("count");
-        // A weapon with a magazine names its rounds (an empty one: 0) and a stack its count; neither names the other's,
-        // not even as 0.
-        const sim::WeaponRules* weapon = BaseWeaponRules(tables, Item{*definition});
-        const bool magazine = weapon != nullptr && weapon->magazine.has_value();
-        const bool stacks = tables.items[*definition].stack.has_value();
-        if (magazine && !data::HasMember(what, "rounds")) throw std::runtime_error("content.rounds is missing for a weapon with a magazine");
-        if (!magazine && data::HasMember(what, "rounds")) throw std::runtime_error("content: rounds for an item without a magazine");
-        if (stacks && !data::HasMember(what, "count")) throw std::runtime_error("content.count is missing for an item that stacks");
-        if (!stacks && data::HasMember(what, "count")) throw std::runtime_error("content: count for an item that does not stack");
-        std::string reason;
-        if (!PlanInstance(tables, point.content.definition, point.content.rounds, point.content.count, reason)) {
-            throw std::runtime_error("content: " + reason);
-        }
+        point.content = ReadItemContent(data::AsObject(data::Member(data, "content"), "content"), tables, "content");
         if (data::HasMember(data, "respawn")) {
             const auto respawn = data::AsObject(data::Member(data, "respawn"), "respawn");
             data::OnlyMembers(respawn, {"seconds"}, "respawn");

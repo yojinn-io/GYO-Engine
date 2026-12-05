@@ -523,6 +523,20 @@ v8-arch-gyo2-merchant（S1 合併後開工；一條線、一個 PR：#411 接著
 
 ---
 
+## 13. 實作時的記錄（2026-12-05，S1 #441 合併後）
+
+和上面的設計不同、或設計沒寫到的地方（判斷照第 9.1 節沒有碰到停止條件）：
+
+1. **第 0 步核對 H1～H5**：H1、H2、H4、H5 照假設成立。H3：S1 已經把三種擺設畫成盒子（`WorldSnapshot::fixtures` 的 `FixtureSnapshot`、Frame 的 `ShownFixture`、`ApplyFixtures`，`client/FixtureView.cpp`），所以第 4.1 節的快照 `merchants` 與 `ShowMerchants` 不做；`PromptMerchants`（排在 `PromptDeploy` 同一處）與 `OpenTalk` 讀 `ShownFixture` 的 `FixtureKind::Merchant`。圖的工作量照第 1.6 節的預期減掉。
+2. **交易列表**：`fixed_step_list` 的一列不能放能按的元素（`gyo.ui` 的驗證，`UiValidation.cpp:327`），「點一列＝拿」做不到。改照大廳房間列表的另一半作法（`LobbyScreen.cpp` 的 `RoomRows`）：選中的一列標「▶」，`▲`／`▼`（`pvp.offer_prev`／`pvp.offer_next`）換選、`受け取る`（`pvp.offer`）拿選中的那一個；動作都不帶資料。
+3. **結果行**：物品還沒有顯示用的名字，寫物品 `id`、疊數與去的格名（例 `nailer_v2 → primary、nail_ammo 60 → pocket_1`）；讀不了的存檔與寫不成時寫 `SaveText` 的原因。
+4. **物品的讀法**：交易的每件和擺放點的 `content` 同形，把 `ReadPickupPoint` 裡讀 `content` 的那段抽成 `world::ReadItemContent`（`world/Pickups.hpp`），兩邊共用；擺放點的錯誤訊息不變。突變 `pu-point-content-unchecked` 的 `find` 跟著改字面（意思不變）。`PlanPickup`、`PlanInstance`、`FindInteraction` 的行為沒有改。
+5. **頁面**：gyo2 的 `GamePage` 已有 `Leaving`，本批加在後面：`{ Loading, Playing, Paused, Leaving, Talk, Shop }`。
+6. **測試的放法**：`[mc-give-*]` 是 `GiveOffer` 的純函式測試（`tests/object_fps_pvp/client/MerchantTests.cpp`）。存檔那一層（倉庫、戰績、`entry` 不變；放不下時位元組不變；讀不了的存檔不寫）在 ClientTests 的 `[mc-shop-solo]`、`[mc-save-unreadable]` 驗：放不下的檢查先把存檔改成 `WriteSave` 以外的排版，重寫就會變。`[mc-shop-multi]` 用記憶體連線（標籤 `cpu`，L1 跑）；Setup 的另一個 Client 沒有存檔目錄，「另一個 Client 的存檔不變」改驗「Match 上自己的玩家身上不變」。
+7. **突變**：20 條（第 10.2 節的表逐條一條；「給東西時改了 `record`」由 `[mc-shop-solo]` 殺，不是 `[mc-give-empty]`：`GiveOffer` 不碰存檔的其他部分）。
+
+---
+
 ## 修訂紀錄
 
 - **修訂 3**（2026-12-04）：照使用者 12-04（`-merchant-rev2-e1-b1`）推翻 B1、改 B3：給之前用 `PlanPickup` 算，全部放得進「身上」才寫一次；放不下就不給、身上與倉庫都不動，交易頁顯示商人資料的 `no_room` 台詞；商人永遠不碰倉庫（P15）。E 定 E1（原第 7.0 節併入第 7.1 節）。加第 7.3 節：修訂 3 卡片另加的判斷 5 條（等使用者確認）。改 DI-MC3、RC-MC4、S9 的 diff；測試 `[mc-give-overflow]` → `[mc-give-no-room]`、`[mc-give-repeat]` 改寫；突變 17 → 約 20；估時不變。
