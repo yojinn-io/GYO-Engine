@@ -17,7 +17,6 @@
 #include <utility>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -159,7 +158,6 @@ struct AmbientLight final {
     Color8 color{255, 255, 255, 255};
     float brightness = 80.0F;
 };
-
 
 // A directional light's shadow as the render World extracts it: its biases (DirectionalLight's) and its cascades'
 // config (its entity's CascadeShadowConfig, or the default).

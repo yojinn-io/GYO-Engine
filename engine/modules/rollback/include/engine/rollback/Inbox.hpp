@@ -28,7 +28,6 @@
 // (MC-2; the net Module's declaration section 13: not used).
 
 #include "engine/base/Result.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/TypeKey.hpp"
 
@@ -288,6 +287,5 @@ private:
     std::map<Kernel::EntityId, std::set<std::uint64_t>> notSent_;
     std::optional<std::uint64_t> confirmed_;
 };
-
 
 } // namespace GYO::Engine::Rollback

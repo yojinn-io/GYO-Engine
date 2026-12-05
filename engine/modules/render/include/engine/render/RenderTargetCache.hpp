@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/render/RenderTextures.hpp"
 
 namespace GYO::Engine::Render {
@@ -44,6 +43,5 @@ private:
     };
     std::vector<Entry> entries_;
 };
-
 
 } // namespace GYO::Engine::Render

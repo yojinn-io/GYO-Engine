@@ -27,7 +27,9 @@ namespace object_fps_pvp::world {
 
 // A target of the interaction: what kind it is is the other components on the entity.
 struct Interactable final {
-    static constexpr bool kInSummary = false;
+    // In the World summary by being there: it has no field, so its hash writes nothing and the summary has which
+    // entities hold it.
+    friend void HashValue(K::Hasher&, const Interactable&) {}
 };
 
 // How far a player reaches this target (metres from the eye), when it is not the rules' (GameRules::interaction). Put at

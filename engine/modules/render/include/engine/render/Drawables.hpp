@@ -25,7 +25,6 @@
 #include "engine/asset/AssetTypeName.hpp"
 #include "engine/asset/Handle.hpp"
 #include "engine/image/ImageData.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Matrix4.hpp"
@@ -394,6 +393,5 @@ struct CulledEntities final {
 
     friend bool operator==(const CulledEntities&, const CulledEntities&) = default;
 };
-
 
 } // namespace GYO::Engine::Render

@@ -17,7 +17,6 @@
 #include <optional>
 #include <string>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/math/linear/VecInt.hpp"
 #include "engine/time/MonotonicClock.hpp"
@@ -202,6 +201,5 @@ struct WindowRequest final {
     // UpdateWindowState sets close when a WindowCloseRequested arrives (WindowSettings::closeWhenRequested).
     bool closeWhenRequested = true;
 };
-
 
 } // namespace GYO::Engine::Window

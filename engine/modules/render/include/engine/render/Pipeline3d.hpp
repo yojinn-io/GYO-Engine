@@ -18,7 +18,6 @@
 #include <string>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec4.hpp"
@@ -185,7 +184,6 @@ private:
 
 // Whether a model mesh has something to draw: vertices, and indices of whole triangles.
 [[nodiscard]] bool HasGeometry(const Model::Mesh& mesh) noexcept;
-
 
 // A model mesh's vertices as Vertex3D: positions, normals (zero when the mesh has none), uvs (zero when none) and
 // tangents (zero when none).

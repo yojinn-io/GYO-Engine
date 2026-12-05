@@ -1,7 +1,6 @@
 #pragma once
 
 #include "engine/audio/Mixer.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/orchestration/Setup.hpp"
 #include "engine/time/MonotonicClock.hpp"
 
@@ -62,7 +61,6 @@ struct GameSound final {
     bool holding = false;
     GainRamp duck;
 };
-
 
 // The product's configure: registers the game's loaders and the Engine loaders
 // its content needs, and makes the SoundPort when a mixer is there. A refusal

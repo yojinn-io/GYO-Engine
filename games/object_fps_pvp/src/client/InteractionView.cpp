@@ -28,7 +28,6 @@ namespace WT = GYO::Engine::WorldTime;
 namespace PW = object_fps_pvp::world;
 namespace sim = object_fps_pvp::sim;
 
-
 namespace {
 
 // Sim (or Solo) World, Main/Update: what the own living player's view would use, by the Match's rule.

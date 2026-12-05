@@ -170,7 +170,6 @@ struct ClientStart final {
 // An address as --connect and a room's connect give it: an IPv4 address and a port (A.B.C.D:P, port 1 to 65535).
 [[nodiscard]] std::optional<GYO::Engine::OS::SocketAddress> ParseMatchAddress(std::string_view text);
 
-
 // What a room can choose as its map: an installed expedition (world::ExpeditionContent), its id, the name the player
 // reads and the arena of its first leg, by id.
 struct ExpeditionChoice final {

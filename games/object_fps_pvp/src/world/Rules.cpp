@@ -201,7 +201,6 @@ std::optional<TeamRulesFile> ParseTeamRules(const std::string_view text, std::st
     }
 }
 
-
 std::optional<InstalledRules> LoadRules(const std::string& root, std::string& error) {
     error.clear();
     GYO::Engine::IO::FS::NativeFileSystem fs;

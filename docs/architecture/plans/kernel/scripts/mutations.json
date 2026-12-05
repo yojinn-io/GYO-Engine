@@ -9047,8 +9047,8 @@
         "v8-arch-gyo2-summary-exclude"
       ],
       "file": "engine/ecs/kernel/include/engine/kernel/Registry.hpp",
-      "find": "std::is_trivially_copyable_v<T>, !ExcludedFromSummary<T>};",
-      "replace": "std::is_trivially_copyable_v<T>, Hashable<T>};",
+      "find": "                         .inSummary = !ExcludedFromSummary<T>};",
+      "replace": "                         .inSummary = Hashable<T>};",
       "target": "gyo_kernel_tests",
       "cases": "DI-KS 27: a type declared out of the summary leaves nothing*",
       "expect": "\\[ks\\-sx\\-undeclared\\-still\\-missing\\]"
@@ -9061,11 +9061,25 @@
         "v8-arch-gyo2-summary-exclude"
       ],
       "file": "engine/ecs/kernel/src/Registry.cpp",
-      "find": "false, !ExcludedFromSummary<KernelSettings>, kKernelOwnerName});",
-      "replace": "false, true, kKernelOwnerName});",
+      "find": "                                          .inSummary = settings.inSummary,",
+      "replace": "                                          .inSummary = true,",
       "target": "gyo_kernel_tests",
       "cases": "DI-KS 27: a type declared out of the summary leaves nothing*",
       "expect": "\\[ks\\-sx\\-registry\\-lists\\] KernelSettings"
+    },
+    {
+      "id": "sx-relationship-target-in-summary",
+      "what": "a relationship's target stays in the summary when its source is declared out of it",
+      "guards": [
+        "DI-KS 27",
+        "v8-arch-gyo2-summary-exclude"
+      ],
+      "file": "engine/ecs/kernel/include/engine/kernel/Relationship.hpp",
+      "find": "    static constexpr bool kInSummary = !ExcludedFromSummary<R>;",
+      "replace": "    static constexpr bool kInSummary = true;",
+      "target": "gyo_kernel_tests",
+      "cases": "DI-KS 27: a relationship whose source*",
+      "expect": "\\[ks\\-sx\\-relationship\\-follows\\] target"
     }
   ]
 }

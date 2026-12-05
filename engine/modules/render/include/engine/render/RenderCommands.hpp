@@ -32,7 +32,6 @@
 #include <variant>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec2.hpp"
@@ -417,7 +416,6 @@ struct RenderCommands final {
     // frame; an author's System may retain a target it draws itself. Emptied with the passes.
     std::vector<TextureId> retained;
 };
-
 
 // RP-3 (render-pipeline declaration 14.3 point 5 and 14.11): "讀的 target 必須這一幀寫過或明示沿用，兩者皆非就斷言" —
 // the first pass that samples a render target of textures when no earlier pass of the frame drew on it and it is not

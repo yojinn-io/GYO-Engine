@@ -11,7 +11,6 @@
 #include <variant>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/render/RenderCommands.hpp"
 
 namespace GYO::Engine::Render {
@@ -49,6 +48,5 @@ private:
     std::vector<std::uint32_t> live_;
     std::vector<MeshOp> pending_;
 };
-
 
 } // namespace GYO::Engine::Render

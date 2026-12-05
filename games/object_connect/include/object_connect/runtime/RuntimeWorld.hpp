@@ -10,7 +10,6 @@
 #include "engine/asset/Handle.hpp"
 #include "engine/audio/Clip.hpp"
 #include "engine/image/ImageData.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/orchestration/Setup.hpp"
 #include "engine/text/FontData.hpp"
 #include "engine/text/TextContext.hpp"
@@ -122,6 +121,5 @@ void BuildRuntime(GYO::Engine::Orchestration::WorldSetup& setup);
 struct PresentMenusSystem final {
     static constexpr std::string_view kName = "object_connect.PresentMenus";
 };
-
 
 } // namespace object_connect::runtime

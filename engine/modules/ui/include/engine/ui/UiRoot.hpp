@@ -21,7 +21,6 @@
 
 #include "engine/asset/Handle.hpp"
 #include "engine/image/ImageData.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/kernel/World.hpp"
 #include "engine/ui/UiAsset.hpp"
 #include "engine/ui/UiRuntime.hpp"
@@ -118,6 +117,5 @@ struct UiAction final {
     std::string element;
     UiActionPayload payload;
 };
-
 
 } // namespace GYO::Engine::Ui

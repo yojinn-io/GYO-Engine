@@ -94,20 +94,27 @@ struct Cache {
     static constexpr bool kInSummary = false;
     std::int32_t v;
 };
-// Left out and hashed: what Registrar::Shape::Of rejects at compile time (never registered here).
-// A constant that is true says nothing: the type is in the summary.
+// A constant that is true says nothing: the type is in the summary. (Left out and hashed is a compile error at
+// registration: compile_fail/SummarySample.cpp.)
 struct SaysInSummary {
     static constexpr bool kInSummary = true;
     std::int32_t v;
 };
-struct LeftOutButHashed {
-    static constexpr bool kInSummary = false;
-    std::int32_t v;
+// A marker: no field, so its hash writes nothing; it is in the summary by which entities hold it.
+struct Mark {
+    friend void HashValue(Hasher&, const Mark&) {}
 };
-[[maybe_unused]] void HashValue(Hasher& h, const LeftOutButHashed& v) { HashValue(h, v.v); }
+// A relationship whose source is declared out of the summary: its target is too.
+struct LeftOutSeat {
+    static constexpr bool kInSummary = false;
+    EntityId on = 0;
+    static constexpr RelationshipKind kRelationship{.source = "LeftOutSeat", .target = "LeftOutRiders"};
+    static EntityId TargetOf(const LeftOutSeat& value) noexcept { return value.on; }
+};
+using LeftOutRiders = RelationshipTarget<LeftOutSeat>;
 
 static_assert(ExcludedFromSummary<Handle> && !Hashable<Handle>);
-static_assert(ExcludedFromSummary<LeftOutButHashed> && Hashable<LeftOutButHashed>);
+static_assert(!ExcludedFromSummary<Children> && Hashable<Children>);
 static_assert(ExcludedFromSummary<KernelSettings> && !Hashable<KernelSettings>);
 static_assert(!ExcludedFromSummary<Padded> && !ExcludedFromSummary<Unhashed> && !ExcludedFromSummary<Tag>);
 static_assert(!ExcludedFromSummary<SaysInSummary>);
@@ -287,6 +294,37 @@ TEST_CASE("DI-KS 27: a type declared out of the summary leaves nothing in it; an
     CHECK_MESSAGE(!types.Resources()[*types.ResourceIdOf<Cache>()].inSummary, "[ks-sx-registry-lists] Cache");
     CHECK_MESSAGE(!types.Resources()[*types.ResourceIdOf<KernelSettings>()].inSummary,
                   "[ks-sx-registry-lists] KernelSettings");
+}
+
+TEST_CASE("DI-KS 27: a marker with no field is in the summary by which entities hold it") {
+    const auto summaryWith = [](const std::vector<EntityId>& marked) {
+        auto rig = MakeRig([](Registrar& r) {
+            r.Component<Tag>({.name = "Tag"});
+            r.Component<Mark>({.name = "Mark"});
+            r.Schedule(TickSchedule());
+        });
+        World& world = rig->world();
+        world.Insert(1, Tag{1});
+        world.Insert(2, Tag{2});
+        for (const EntityId id : marked) world.Insert(id, Mark{});
+        auto summary = world.Summary();
+        REQUIRE_MESSAGE(static_cast<bool>(summary), (summary ? std::string() : summary.error().Text()));
+        return *summary;
+    };
+    CHECK_MESSAGE(summaryWith({}) != summaryWith({1}), "[ks-sx-marker-presence] holding a marker is not in the summary");
+    CHECK_MESSAGE(summaryWith({1}) != summaryWith({2}), "[ks-sx-marker-presence] which entity holds the marker is not in it");
+}
+
+TEST_CASE("DI-KS 27: a relationship whose source is declared out of the summary is out of it with its target") {
+    auto rig = MakeRig([](Registrar& r) {
+        r.Relationship<LeftOutSeat>();
+        r.Schedule(TickSchedule());
+    });
+    const FrozenRegistry& types = rig->built.registry->Frozen();
+    CHECK_MESSAGE(!types.Components()[*types.ComponentIdOf<LeftOutSeat>()].inSummary, "[ks-sx-relationship-follows] source");
+    CHECK_MESSAGE(!types.Components()[*types.ComponentIdOf<LeftOutRiders>()].inSummary,
+                  "[ks-sx-relationship-follows] target");
+    CHECK_MESSAGE(types.Components()[*types.ComponentIdOf<Children>()].inSummary, "[ks-sx-relationship-follows] Children");
 }
 
 TEST_CASE("DI-KS 27: a type declared out of the summary changes nothing in it: not its values, not that it is registered") {

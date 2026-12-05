@@ -8,7 +8,6 @@ namespace A = GYO::Engine::Asset;
 namespace VM = GYO::Engine::VoxelMap;
 namespace WA = GYO::Engine::WorldAsset;
 
-
 namespace {
 
 std::string Describe(const std::vector<WA::AssetReadyFailure>& failures) {

@@ -241,13 +241,20 @@ std::optional<std::uint32_t> ClaimType(RegistryData& data, TypeKey key, std::siz
     return id;
 }
 
+// The column a registration gives a component of shape shape.
+ColumnInfo ColumnOf(std::string name, const TypeShape& shape, std::string owner) {
+    return ColumnInfo{.name = std::move(name),
+                      .size = shape.size,
+                      .align = shape.align,
+                      .trivialRelocate = shape.trivialRelocate,
+                      .inSummary = shape.inSummary,
+                      .owner = std::move(owner)};
+}
+
 // One of the two components of a relationship, as its registration gives it.
 struct RelationshipComponent {
     TypeKey key;
-    std::size_t size;
-    std::size_t align;
-    bool trivialRelocate;
-    bool inSummary;
+    TypeShape shape;
     MakeColumnFn make;
 };
 
@@ -258,16 +265,15 @@ struct RelationshipComponent {
 void AddRelationship(RegistryData& data, std::uint32_t owner, const RelationshipComponent& source,
                      const RelationshipComponent& target, const RelationshipKind& kind, const RelationshipOps& ops) {
     const bool sourceFree =
-        TypeKeyFree(data, source.key, source.size, source.align, TypeRole::Component, owner, kind.source);
+        TypeKeyFree(data, source.key, source.shape.size, source.shape.align, TypeRole::Component, owner, kind.source);
     const bool targetFree =
-        TypeKeyFree(data, target.key, target.size, target.align, TypeRole::Component, owner, kind.target);
+        TypeKeyFree(data, target.key, target.shape.size, target.shape.align, TypeRole::Component, owner, kind.target);
     if (!sourceFree || !targetFree) return;
     const auto put = [&](const RelationshipComponent& component, const char* name) {
         const auto id = static_cast<ComponentId>(data.components.size());
-        data.types.push_back(TypeEntry{component.key, component.size, component.align, TypeRole::Component, id, owner});
-        data.components.push_back(
-            ColumnInfo{name, component.size, component.align, component.trivialRelocate, component.inSummary,
-                       data.OwnerName(owner)});
+        data.types.push_back(
+            TypeEntry{component.key, component.shape.size, component.shape.align, TypeRole::Component, id, owner});
+        data.components.push_back(ColumnOf(name, component.shape, data.OwnerName(owner)));
         data.columnMakers.push_back(component.make);
         return id;
     };
@@ -401,8 +407,7 @@ ComponentId Registrar::RegisterComponent(TypeKey key, Shape shape, ComponentOpti
         const Detail::TypeEntry* existing = data.FindType(key);
         return existing != nullptr ? existing->id : 0;
     }
-    data.components.push_back(ColumnInfo{std::move(options.name), shape.size, shape.align, shape.trivialRelocate,
-                                         shape.inSummary, data.OwnerName(owner_)});
+    data.components.push_back(Detail::ColumnOf(std::move(options.name), shape, data.OwnerName(owner_)));
     data.columnMakers.push_back(make);
     return id;
 }
@@ -412,16 +417,15 @@ void Registrar::RegisterRelationship(TypeKey source, Shape sourceShape, Detail::
                                      Detail::RelationshipOps ops) {
     GYO_ASSERT(data_->building);
     Detail::AddRelationship(*data_, owner_,
-                            {source, sourceShape.size, sourceShape.align, sourceShape.trivialRelocate,
-                             sourceShape.inSummary, makeSource},
-                            {target, targetShape.size, targetShape.align, targetShape.trivialRelocate,
-                             targetShape.inSummary, makeTarget},
+                            {.key = source, .shape = sourceShape, .make = makeSource},
+                            {.key = target, .shape = targetShape, .make = makeTarget},
                             kind, ops);
 }
 
 ComponentId TypeKeyCollisionProbe::RegisterComponent(Registrar& registrar, TypeKey key, std::size_t size,
                                                      std::size_t align, ComponentOptions options) {
-    return registrar.RegisterComponent(key, Registrar::Shape{size, align, true, true}, std::move(options), nullptr);
+    const Registrar::Shape shape{.size = size, .align = align, .trivialRelocate = true, .inSummary = true};
+    return registrar.RegisterComponent(key, shape, std::move(options), nullptr);
 }
 
 ResourceId Registrar::RegisterResource(TypeKey key, Shape shape, ResourceOptions options, Detail::MakeResourceFn make) {
@@ -432,8 +436,12 @@ ResourceId Registrar::RegisterResource(TypeKey key, Shape shape, ResourceOptions
         const Detail::TypeEntry* existing = data.FindType(key);
         return existing != nullptr ? existing->id : 0;
     }
-    data.resources.push_back(ResourceInfo{std::move(options.name), shape.size, shape.align, options.threadBound,
-                                          shape.inSummary, data.OwnerName(owner_)});
+    data.resources.push_back(ResourceInfo{.name = std::move(options.name),
+                                          .size = shape.size,
+                                          .align = shape.align,
+                                          .threadBound = options.threadBound,
+                                          .inSummary = shape.inSummary,
+                                          .owner = data.OwnerName(owner_)});
     data.resourceMakers.push_back(make);
     return id;
 }
@@ -451,7 +459,9 @@ MessageTypeId Registrar::RegisterMessage(TypeKey key, Shape shape, MessageOption
     data.messages.push_back(MessageInfo{.name = std::move(options.name),
                                         .owner = data.OwnerName(owner_),
                                         .capacity = options.capacity,
-                                        .inSummary = shape.inSummary});
+                                        .inSummary = shape.inSummary,
+                                        .readers = {},
+                                        .writers = {}});
     data.messageMakers.push_back(make);
     return id;
 }
@@ -714,20 +724,23 @@ namespace {
 // never shift with the owners.
 void AddKernelRegistrations(RegistryData& data) {
     data.kernelSettings = static_cast<ResourceId>(data.resources.size());
-    data.types.push_back(TypeEntry{KeyOf<KernelSettings>(), sizeof(KernelSettings), alignof(KernelSettings),
-                                   TypeRole::Resource, data.kernelSettings, kKernelOwner});
-    data.resources.push_back(ResourceInfo{"KernelSettings", sizeof(KernelSettings), alignof(KernelSettings),
-                                          false, !ExcludedFromSummary<KernelSettings>, kKernelOwnerName});
+    const TypeShape settings = TypeShape::Of<KernelSettings>();
+    data.types.push_back(TypeEntry{KeyOf<KernelSettings>(), settings.size, settings.align, TypeRole::Resource,
+                                   data.kernelSettings, kKernelOwner});
+    data.resources.push_back(ResourceInfo{.name = "KernelSettings",
+                                          .size = settings.size,
+                                          .align = settings.align,
+                                          .threadBound = false,
+                                          .inSummary = settings.inSummary,
+                                          .owner = kKernelOwnerName});
     data.resourceMakers.push_back(&MakeResource<KernelSettings>);
     data.effects.push_back(EffectRecord{kDiagnosticsEffect, kKernelOwner});
     // The relationship pair (DI-KS 29; declaration v8-arch-gyo2-kernel-relationship 5.1):
     // every World has ChildOf and Children, as every Bevy World has bevy_ecs's
     // (ComponentId 0 and 1, the first row of the relationship table, DI-KS 34).
     AddRelationship(data, kKernelOwner,
-                    {KeyOf<ChildOf>(), sizeof(ChildOf), alignof(ChildOf), std::is_trivially_copyable_v<ChildOf>,
-                     !ExcludedFromSummary<ChildOf>, &MakeColumn<ChildOf>},
-                    {KeyOf<Children>(), sizeof(Children), alignof(Children), std::is_trivially_copyable_v<Children>,
-                     !ExcludedFromSummary<Children>, &MakeColumn<Children>},
+                    {.key = KeyOf<ChildOf>(), .shape = TypeShape::Of<ChildOf>(), .make = &MakeColumn<ChildOf>},
+                    {.key = KeyOf<Children>(), .shape = TypeShape::Of<Children>(), .make = &MakeColumn<Children>},
                     ChildOf::kRelationship, RelationshipOpsOf<ChildOf>());
 }
 

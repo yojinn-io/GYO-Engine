@@ -21,7 +21,6 @@
 #include <vector>
 
 #include "engine/camera/Camera.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -144,7 +143,6 @@ private:
     };
     std::map<ImageKey, Entry> entries_;
 };
-
 
 // The vertices and indices of a sprite of this size (world units), uv over region (0..1 of the picture), as two
 // triangles.

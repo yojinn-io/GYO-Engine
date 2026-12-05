@@ -39,6 +39,9 @@ namespace PW = object_fps_pvp::world;
 // caliber (none: unknown here -- another player's are private -- or no magazine), and when its reload ends (0: none;
 // everyone's is seen).
 struct HeldView final {
+    // Not in the World summary: the Frame World's copy of the picture, not simulation state.
+    static constexpr bool kInSummary = false;
+
     struct MagazineView final {
         std::uint32_t capacity = 0;
         double reloadSeconds = 0.0;

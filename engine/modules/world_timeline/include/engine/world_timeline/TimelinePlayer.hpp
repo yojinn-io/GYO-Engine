@@ -15,7 +15,6 @@
 #include <vector>
 
 #include "engine/asset/Handle.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/kernel/World.hpp"
 #include "engine/timeline/Playhead.hpp"
 #include "engine/timeline/Timeline.hpp"
@@ -296,6 +295,5 @@ struct TimelineSegment final {
     // Entering: where in its clip the segment is (Timeline::ClipTime).
     float clipTime = 0.0F;
 };
-
 
 } // namespace GYO::Engine::WorldTimeline

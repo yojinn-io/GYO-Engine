@@ -20,7 +20,6 @@
 #include <string>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/time/MonotonicClock.hpp"
 

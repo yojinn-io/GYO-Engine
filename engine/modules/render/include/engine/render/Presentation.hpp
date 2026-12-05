@@ -9,8 +9,6 @@
 
 #include <cstdint>
 
-#include "engine/kernel/Hash.hpp"
-
 namespace GYO::Engine::Render {
 
 // Bevy's PresentMode, its two values that fall back by themselves (bevy_render/src/view/window/mod.rs:882-911); a
@@ -39,6 +37,5 @@ struct Presentation final {
 
     friend bool operator==(const Presentation&, const Presentation&) = default;
 };
-
 
 } // namespace GYO::Engine::Render

@@ -18,7 +18,6 @@
 #include <span>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/math/geometry/Aabb.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/render/Lights.hpp"

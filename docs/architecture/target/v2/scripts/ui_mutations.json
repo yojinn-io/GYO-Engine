@@ -478,6 +478,20 @@
       "target": "gyo_ui_tests",
       "cases": "ui_world:*",
       "expect": "\\[ui\\-world\\-accepts\\-input\\]"
+    },
+    {
+      "id": "ui-text-in-summary",
+      "what": "UiText (fonts, an atlas, a cache) is not declared out of the World summary and has no hash function: a World with the UI has no summary",
+      "guards": [
+        "kernel DI-KS 27",
+        "v8-arch-gyo2-summary-exclude"
+      ],
+      "file": "engine/modules/ui/include/engine/ui/UiText.hpp",
+      "find": "    // Not in the World summary: fonts, an atlas and a cache, not simulation state.\n    static constexpr bool kInSummary = false;\n",
+      "replace": "",
+      "target": "gyo_ui_tests",
+      "cases": "ui_world: a World with the UI*",
+      "expect": "\\[ui\\-world\\-summary\\]"
     }
   ]
 }

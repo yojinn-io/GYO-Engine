@@ -85,7 +85,9 @@ struct PlayerCombat final {
 // does. The core deals it no damage and knows no kind of it (overhead-ui declaration 3.5, O8 (a')). Not decision data,
 // not replicated: put at both ends from the scene.
 struct Shootable final {
-    static constexpr bool kInSummary = false;
+    // In the World summary by being there: it has no field, so its hash writes nothing and the summary has which
+    // entities hold it.
+    friend void HashValue(K::Hasher&, const Shootable&) {}
 };
 
 // The Match's judgement of a player's last shot (written only at the Match): kind Player, target the player hit (the

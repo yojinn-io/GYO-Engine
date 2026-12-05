@@ -10200,6 +10200,20 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: it connects*",
    "expect": "\\[pvp-orders-resolved\\]"
+  },
+  {
+   "id": "pvp-held-view-in-summary",
+   "what": "HeldView (the Frame World's copy of the picture) is not declared out of the World summary and has no hash function: the Client's Frame World has no summary",
+   "guards": [
+    "kernel DI-KS 27",
+    "v8-arch-gyo2-summary-exclude"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientExchange.hpp",
+   "find": "    // Not in the World summary: the Frame World's copy of the picture, not simulation state.\n    static constexpr bool kInSummary = false;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: it connects*",
+   "expect": "\\[pvp\\-summary\\-ok\\]"
   }
  ]
 }

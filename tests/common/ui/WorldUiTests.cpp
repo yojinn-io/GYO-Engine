@@ -419,6 +419,20 @@ TEST_CASE("ui_world: a failure stays in the root's state; the World runs on and 
     CHECK(!StateOf(game, root).failure.has_value());
 }
 
+TEST_CASE("ui_world: a World with the UI, and its render World, each has a summary") {
+    auto p = Make(true);
+    K::World& game = GameOf(*p);
+    WindowOf(game, 200, 200, 2.0F);
+    CameraAt(game, 1);
+    Menu(game, 2);
+    Frames(*p);
+    for (const std::string name : {"Game", "Render"}) {
+        auto summary = p->World(name).GetWorld().Summary();
+        CHECK_MESSAGE(static_cast<bool>(summary),
+                      "[ui-world-summary] " << name << ": " << (summary ? std::string() : summary.error().detail));
+    }
+}
+
 TEST_CASE("ui_world: without a camera given, a root is laid out in the camera on target 0 with the largest order") {
     auto p = Make(false);
     K::World& game = GameOf(*p);

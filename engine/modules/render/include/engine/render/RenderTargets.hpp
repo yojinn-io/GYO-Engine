@@ -26,7 +26,6 @@
 #include <vector>
 
 #include "engine/camera/Camera.hpp"
-#include "engine/kernel/Hash.hpp"
 #include "engine/render/RenderTextures.hpp"
 
 namespace GYO::Engine::Render {
@@ -68,7 +67,6 @@ private:
     std::vector<std::pair<std::uint32_t, SourceTargetDesc>> live_;
 };
 
-
 // The size camera's CameraTargetSizes should hold for a target: a fixed size with scale factor 1 (Bevy's
 // ImageRenderTarget::scale_factor default), or the followed target's size and scale factor in sizes; nullopt when
 // that one has no size (the window's is not known yet).
@@ -90,7 +88,6 @@ struct TargetTextures final {
     // The texture made for the source's target, or nullptr (also for the main target).
     [[nodiscard]] const TextureId* Find(Camera::CameraTarget source) const noexcept;
 };
-
 
 // Brings mapped in step with the source's targets (null: the source has none). Another table than the last (a replaced
 // source World) lets go of every target made for the old one: its ids, given again from 1, are other targets. A target
@@ -132,7 +129,6 @@ struct HdrTargets final {
     [[nodiscard]] std::optional<TextureId> PictureOf(std::uint64_t camera) const noexcept;
     [[nodiscard]] std::optional<TextureId> DepthOf(const std::optional<TextureId>& output) const noexcept;
 };
-
 
 // Keeps a picture for each of cameras (made the first time, kept while the camera draws on the same target) and a depth
 // for each camera target they draw on, and lets go of the others: a camera that does not draw this frame, a target no

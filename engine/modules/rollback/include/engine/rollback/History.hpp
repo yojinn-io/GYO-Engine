@@ -11,7 +11,6 @@
 // starts from). The history is a cache to rebuild, not simulation state: its
 // hash function hashes nothing (authority-rollback declaration 3.3).
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/kernel/Params.hpp"
 #include "engine/rollback/Inbox.hpp"
 
@@ -405,6 +404,5 @@ struct RollbackHistory {
         return found;
     }
 };
-
 
 } // namespace GYO::Engine::Rollback

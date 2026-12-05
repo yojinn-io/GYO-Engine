@@ -6,7 +6,6 @@
 
 namespace object_fps_pvp::world {
 
-
 namespace P = GYO::Engine::Physics3d;
 
 Math::Ray ViewRay(const GameRules& rules, const PlayerBody& body) {

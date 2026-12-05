@@ -20,7 +20,6 @@ namespace Math = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
-
 namespace {
 
 // The own player (0: none).

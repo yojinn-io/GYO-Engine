@@ -113,7 +113,6 @@ namespace WT = GYO::Engine::WorldTime;
 namespace PW = object_fps_pvp::world;
 namespace VM = GYO::Engine::VoxelMap;
 
-
 namespace {
 
 // What the player reads for a content mismatch (world::ContentMismatch says what differs; the words are the Client's).
@@ -247,7 +246,6 @@ WT::Nanoseconds StaleLimit(const SimControls& state) {
     const WT::Nanoseconds longest = state.recent.empty() ? 0 : *std::max_element(state.recent.begin(), state.recent.end());
     return std::max(kStaleMinimum, kStaleIntervals * longest);
 }
-
 
 // The Frame World: the players it shows (the Sim World's, by their ids) and the last picture applied.
 struct FrameMirror final {

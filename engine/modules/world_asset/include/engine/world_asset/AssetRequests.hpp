@@ -5,7 +5,6 @@
 #include "engine/asset/AssetStore.hpp"
 #include "engine/asset/AssetTypeName.hpp"
 #include "engine/asset/Handle.hpp"
-#include "engine/kernel/Hash.hpp"
 
 // The request entry of a World (declaration docs/architecture/target/v2/asset-declaration.zh-Hant.md, 5.4, 5.5;
 // Design Invariants AS-1, AS-11): a Resource world_asset puts into every World it is built into. A System holds it
@@ -49,6 +48,5 @@ private:
     // The Product's content watch (render-pipeline declaration 20), for the apply System only.
     Detail::AssetWatcher* watcher_;
 };
-
 
 } // namespace GYO::Engine::WorldAsset

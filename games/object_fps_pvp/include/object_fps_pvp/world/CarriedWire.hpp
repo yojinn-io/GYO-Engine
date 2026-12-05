@@ -91,7 +91,6 @@ struct LeftMatch final {
     friend bool operator==(const LeftMatch&, const LeftMatch&) = default;
 };
 
-
 [[nodiscard]] GYO::Engine::Net::Codec<HandInCarried> HandInCarriedCodec();
 [[nodiscard]] GYO::Engine::Net::Codec<CarriedReceived> CarriedReceivedCodec();
 [[nodiscard]] GYO::Engine::Net::Codec<CarriedOut> CarriedOutCodec();

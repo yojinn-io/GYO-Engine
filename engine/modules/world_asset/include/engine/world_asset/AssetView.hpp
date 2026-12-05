@@ -15,7 +15,6 @@
 #include "engine/asset/AssetRef.hpp"
 #include "engine/asset/AssetSnapshot.hpp"
 #include "engine/asset/Handle.hpp"
-#include "engine/kernel/Hash.hpp"
 
 // What a World sees of the store (declaration docs/architecture/target/v2/asset-declaration.zh-Hant.md, 5.4, 5.6,
 // 5.7, 5.17; Design Invariants AS-1, AS-4, AS-10 (a), AS-11): a Resource world_asset puts into every World it is
@@ -191,6 +190,5 @@ private:
     Asset::AssetSnapshot snapshot_;
     std::vector<Asset::AssetId> modified_;
 };
-
 
 } // namespace GYO::Engine::WorldAsset

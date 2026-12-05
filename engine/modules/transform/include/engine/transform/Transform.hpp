@@ -69,5 +69,4 @@ inline void HashValue(Kernel::Hasher& h, const Transform& v) {
     Kernel::HashValue(h, v.scale.z);
 }
 
-
 } // namespace GYO::Engine::Transform

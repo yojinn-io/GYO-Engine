@@ -22,8 +22,6 @@
 #include <variant>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
-
 namespace GYO::Engine::Render {
 
 // A texture's id. TextureId{} (0) is the white texture, always there, never made or let go: a draw with it shows its
@@ -220,7 +218,6 @@ private:
     std::vector<TextureTargetSize> applied_;
 };
 
-
 // render_world's Resource. The asks of a frame stay until render_world clears them after the frame was drawn (its
 // Cleanup stage); a backend reads them in order before it draws. Ids are never given twice.
 class RenderTextures final {
@@ -307,6 +304,5 @@ private:
     std::optional<TargetSize> main_;
     std::vector<TextureOp> pending_;
 };
-
 
 } // namespace GYO::Engine::Render

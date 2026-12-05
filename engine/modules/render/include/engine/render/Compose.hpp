@@ -22,7 +22,6 @@
 #include <span>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderShaders.hpp"
@@ -76,7 +75,6 @@ struct CameraPasses final {
     std::vector<RenderPass> beforeCameras;
     std::vector<CameraPhases> byCamera;
 };
-
 
 // Appends the frame's passes to out (and the cameras' retained targets to out.retained): beforeCameras, then camera by
 // camera in order. A camera's clear goes first (as

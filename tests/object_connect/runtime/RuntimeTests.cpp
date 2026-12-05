@@ -112,7 +112,6 @@ K::SystemResult ReadRequests(K::MessageReader<W::WarpCursor> warps, K::ResMut<As
     return {};
 }
 
-
 class Game {
 public:
     // withMixer: a mixer in the Product's buffer where sdl_audio puts its own (no device: the test renders it).

@@ -20,7 +20,6 @@
 #include <string>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
@@ -56,7 +55,6 @@ struct UiAtlasTextures final {
     std::vector<Render::TextureId> pages;
     std::vector<Render::TextureDesc> sizes;
 };
-
 
 // Where QueueUiPasses runs (WorldDescription::options; none given: the default skeleton).
 struct UiRenderOptions final {

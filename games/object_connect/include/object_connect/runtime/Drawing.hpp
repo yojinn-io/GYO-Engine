@@ -9,7 +9,6 @@
 #include "object_connect/tentacle/RibbonStrip.hpp"
 #include "object_connect/ui/MenuLayout.hpp"
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/orchestration/Setup.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTextures.hpp"
@@ -99,7 +98,6 @@ struct DrawResources final {
 
     [[nodiscard]] std::optional<GYO::Engine::Render::TextureId> NodeTexture(std::string_view path) const;
 };
-
 
 // The level (the original PuzzleRenderer::Draw): background, vessels, dead nodes, halos and pulses, nodes.
 // texture(path) gives a node picture's texture, nullopt when there is none (a placeholder is drawn instead).

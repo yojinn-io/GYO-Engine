@@ -185,7 +185,28 @@ enum class StagePlace : std::uint8_t {
 
 namespace Detail {
 struct RegistryData;
-}
+
+// What a registration keeps of a type: its layout and whether World::Summary hashes its values. One place for
+// every registration, the kernel's own included, so the check below holds for all of them.
+struct TypeShape {
+    std::size_t size;
+    std::size_t align;
+    bool trivialRelocate;
+    // Whether World::Summary hashes the type's values (Hash.hpp, kInSummary).
+    bool inSummary;
+
+    template <class T>
+    static TypeShape Of() noexcept {
+        static_assert(!(ExcludedFromSummary<T> && Hashable<T>),
+                      "GYO_KERNEL_REJECT_SUMMARY_EXCLUDED_HASHED: a type that declares kInSummary = false has no "
+                      "HashValue: the World summary and the authority digest hash through the same function (DI-KS 27)");
+        return TypeShape{.size = sizeof(T),
+                         .align = alignof(T),
+                         .trivialRelocate = std::is_trivially_copyable_v<T>,
+                         .inSummary = !ExcludedFromSummary<T>};
+    }
+};
+} // namespace Detail
 
 // Who registers (the orchestration layer gives it; declaration 3.2): the kernel
 // only stores it, compares two for equality and prints the name. The first
@@ -402,21 +423,7 @@ private:
     friend class Registry;
     friend struct TypeKeyCollisionProbe;
 
-    struct Shape {
-        std::size_t size;
-        std::size_t align;
-        bool trivialRelocate;
-        // Whether World::Summary hashes the type's values (Hash.hpp, kInSummary).
-        bool inSummary;
-
-        template <class T>
-        static Shape Of() noexcept {
-            static_assert(!(ExcludedFromSummary<T> && Hashable<T>),
-                          "a type that declares kInSummary = false has no HashValue: the World summary and the "
-                          "authority digest hash through the same function (DI-KS 27)");
-            return Shape{sizeof(T), alignof(T), std::is_trivially_copyable_v<T>, !ExcludedFromSummary<T>};
-        }
-    };
+    using Shape = Detail::TypeShape;
 
     Registrar(Detail::RegistryData& data, std::uint32_t owner) : data_(&data), owner_(owner) {}
 

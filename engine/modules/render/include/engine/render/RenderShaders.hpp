@@ -20,7 +20,6 @@
 #include <utility>
 #include <vector>
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/ShaderData.hpp"
 
@@ -93,6 +92,5 @@ private:
     std::map<std::string, std::uint32_t, std::less<>> named_;
     std::map<std::pair<ShaderKey, ColourSpace>, std::uint32_t> loaded_;
 };
-
 
 } // namespace GYO::Engine::Render
