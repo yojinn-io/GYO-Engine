@@ -287,6 +287,7 @@ Engine 機制
 | **效能 HUD：曲線的層級**（PO-3）：#445 的曲線是 camera `Overlay` phase 的 pass，永遠在最上面；作者把 UI 根放在 `kOverlayOrder` 之上時字會被蓋、曲線不會。Bevy 的曲線是 UI node，`FPS_OVERLAY_ZINDEX = i32::MAX - 32` 讓作者疊得過整個 overlay（`bevy_dev_tools/src/fps_overlay.rs:34-37`） | 主會話 2026-12-05（`v8-arch-gyo2-performance-overlay-approve-final`） | 有作者需要疊過 HUD 時 |
 | **效能 HUD 與 `boot_logo` 的共用抽取**：`SystemOptions` 掛 schedule 的建構、`Pass2D` 加 quad 兩處重複；抽成共用函式會動到 `Orchestration` 與 `render` 的介面 | #445 純粹 Code Review 第 6 條（HUD 卡轉交） | 下一個碰 `Orchestration`／`render` 介面的批 |
 | **`render_mutations.json` 有 5 個 find 對不上 gyo2 的程式**：`gp-world-no-forget`、`p2-new-life-kept`、`p3-mesh-old-life-kept`、`g3-cull-front-cw`、`mh-status-not-told`（這 5 個突變等於沒在檢查）；不是 #419 的 merge 造成的 | 渲染 F 卡 2026-12-05（#419 merge gyo2 時發現） | 下一個碰 render 的批 |
+| **`tests/common/authority_scan/mutations.json` 引用的檔案路徑已不存在**（這組突變等於沒在檢查）；gyo2 既有，不是 #420 的 merge 造成的 | 渲染 D 卡 2026-12-05（#420 merge gyo2 時發現） | 下一個碰 authority 的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 
