@@ -54,4 +54,4 @@ Owner：「任務卡」商人（主會話開）。分支 `claude/gyo2-merchant`�
   - 第一次（20＋6 條）`mc-load-*` 6 條是 `wrong_failure`：測試有失敗，但 doctest 的 `CAPTURE` 把 `const char*` 的標籤印成 `1`，輸出裡沒有 `mc-load-errors`；標籤改成 `std::string` 後 killed（判定不變，只改標籤的印法）。
   - 審查後 `mc-talk-any-fixture` 第一次存活：倉庫箱只有 0.8 m 高，平視時不在焦點裡，「看著倉庫箱按 E」其實沒有看著它；測試先要求焦點是倉庫箱（往下看 0.7 rad）後 killed。
 - L1 第一次（run 47496495289，head `99f88ab74`）：linux-x64、macos-arm64 成功；windows-x64 建置失敗：`ClientWorld.cpp : fatal error C1128: number of sections exceeded object file format limit: compile with /bigobj`（商人頁的 System 與模板讓這個檔超過 MSVC 的節數上限）。照 `PvpWorld.cpp` 已有的作法（`games/object_fps_pvp/CMakeLists.txt` 的 world 函式庫），Client 函式庫在 MSVC 加 `/bigobj`。把商人頁拆成自己的檔是另一條路（純淨 Code Review 也提過檔案過大），要把 overlay 的共用函式移出匿名 namespace，列在宣告第 13 節第 8 點的「沒採的」。
-- L1 第二次：待跑（本記錄之後補）。
+- L1 第二次（run 47500025519，head `9afe5240a`）：linux-x64、windows-x64、macos-arm64 三個都成功，CI gate 成功。
