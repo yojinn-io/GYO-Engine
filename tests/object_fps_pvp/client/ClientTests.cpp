@@ -1878,6 +1878,68 @@ TEST_CASE("client: sound settings without groups sound none of the weapons' even
     CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-sound-groups-absent] nothing is sounded");
 }
 
+// audio/sfx.json not there while the content has weapons (required-assets-fix declaration G5, with the sound-required
+// ruling v8-arch-gyo2-sound-groups-absent): the presentation loads and names the file once, the weapons load without
+// their sounds, and the game plays: a click fires at the Match, and the shot sounds nothing. With the file there, the
+// same shot sounds (so the silence is the file's).
+TEST_CASE("client: no sound settings while there are weapons: the game plays, a shot fires silently, the file is told") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    std::filesystem::remove(folder.root / "audio" / "sfx.json");
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), "[pvp-sfx-absent-weapons] " << error);
+    REQUIRE(presentation->leftOut.size() == 1);
+    CHECK_MESSAGE(presentation->leftOut.front() == folder.root.string() + "/audio/sfx.json is not there (the sounds are left out)",
+                  "[pvp-sfx-absent-weapons] " << presentation->leftOut.front());
+    CHECK_FALSE(presentation->sound.groups);
+    REQUIRE_FALSE(presentation->viewmodels.empty());
+    CHECK_MESSAGE(presentation->viewmodels.size() == shipped->viewmodels.size(), "[pvp-sfx-absent-weapons] every weapon loads");
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sfx-absent-weapons] no reload sound");
+        CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sfx-absent-weapons] no shot sound");
+    }
+    for (const bool there : {true, false}) {
+        CAPTURE(there);
+        setupPresentation = [&](PC::PresentationContent& loaded) { loaded = there ? *shipped : *presentation; };
+        Setup setup;
+        setupPresentation = nullptr;
+        setup.Loaded();
+        setup.Frames(120);
+        REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).playing, "[pvp-sfx-absent-weapons] the game plays");
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        REQUIRE(own != 0);
+        // The loading screen gone: a click before it is the screen's, not the game's.
+        setup.Shown();
+        I::MouseButtonInput click;
+        click.button = I::MouseButton::Left;
+        click.position = {640.0F, 360.0F};
+        const auto press = [&](const I::ButtonState state) {
+            click.state = state;
+            setup.Next().buttons.push_back(click);
+            setup.Frame();
+        };
+        press(I::ButtonState::Pressed);  // takes the pointer
+        press(I::ButtonState::Released);
+        REQUIRE(PC::StatusOf(setup.Client()).captured);
+        setup.Frames(4);
+        const std::uint32_t shots = GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots;
+        const std::uint64_t before = SoundsSubmitted(*setup.client);
+        press(I::ButtonState::Pressed);  // fires
+        press(I::ButtonState::Released);
+        setup.Frames(20);
+        CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots == shots + 1, "[pvp-sfx-absent-weapons] the shot reached the Match");
+        if (there) {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) > before, "[pvp-sfx-absent-weapons] with the file the shot sounds");
+        } else {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-sfx-absent-weapons] without it nothing is sounded: "
+                                                                         << SoundsSubmitted(*setup.client) - before);
+        }
+    }
+}
+
 // Every weapon's first person is placed by its definition: at rest turned by its rotation, its anchor at its offset.
 // A weapon's clip of an event (the first of its row): the test needs the row.
 const PC::ViewmodelClip& ClipOf(const PC::ViewmodelDefinition& viewmodel, const std::string_view event) {

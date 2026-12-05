@@ -9435,7 +9435,7 @@
    "id": "pvp-overhead-clearance-alone-labels",
    "what": "the head clearance written alone makes a label (every player and target tagged, nothing ever shown)",
    "guards": [
-    "required-assets-fix-declaration 4.2 G6"
+    "required-assets-fix-declaration 4.1 G6"
    ],
    "file": "games/object_fps_pvp/src/present/Overhead.cpp",
    "find": "        if (readName || readBar) {\n",
@@ -9448,7 +9448,7 @@
    "id": "pvp-overhead-needed-before-unknown",
    "what": "the cross-member check runs before the unknown-member check: a misspelt key is reported as the missing clearance",
    "guards": [
-    "required-assets-fix-declaration 4.2 G6"
+    "required-assets-fix-declaration 4.1 G6"
    ],
    "file": "games/object_fps_pvp/src/present/Overhead.cpp",
    "find": "        data::OnlyMembers(json, {\"version\", \"head_clearance_metres\", \"name\", \"bar\", \"engaged\"}, \"the settings\");\n        OverheadSettings settings;\n",
@@ -10536,6 +10536,20 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the presentation reads without*",
    "expect": "leftOut.size\\(\\) == 1"
+  },
+  {
+   "id": "pvp-sfx-absent-required",
+   "what": "audio/sfx.json not there stops the presentation's load again (the weapons' content cannot go without it)",
+   "guards": [
+    "required-assets-fix-declaration 4.1 G5",
+    "v8-arch-gyo2-sound-groups-absent"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        load(\"audio/sfx.json\", \"the sounds\", present::ParseSoundSettings, leftOut, content.sound);\n",
+   "replace": "        if (!ReadIfThere(fs, root + \"/audio/sfx.json\")) throw std::runtime_error(root + \"/audio/sfx.json is not there\");\n        load(\"audio/sfx.json\", \"the sounds\", present::ParseSoundSettings, leftOut, content.sound);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: no sound settings while there are weapons*",
+   "expect": "pvp-sfx-absent-weapons\\]"
   },
   {
    "id": "pvp-sound-only-version-refused",

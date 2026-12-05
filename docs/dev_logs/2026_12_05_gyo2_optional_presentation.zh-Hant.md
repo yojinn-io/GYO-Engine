@@ -87,7 +87,21 @@ Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825
 - 相關突變 20/20 killed：衝突與自動合併碰到的 `LoadPresentation` 的 3 個，與 `CharacterRig.cpp`（本線的 tp 缺 clip 照 idle、gyo2 的拳頭組）的 17 個。object_connect 的 `RuntimeWorld.cpp` 沒有突變目錄。
 - L1（`803da79ac`，run 47507064984，手動 dispatch）：linux-x64、windows-x64、macos-arm64 全部 success。
 
-### 交給主會話
+### 主會話的判斷（2026-12-05）
 
-- `controls/controls.json` 要不要也改成「不在就略過」：設計判斷，本次不動（照 gyo2 必讀）。
-- 上面「未跑／未確認」的「`sfx.json` 不在＋有武器」：#435、#397 都已在 gyo2，條件已接上，但仍**沒有**測試走這個情況（本次只解衝突）。
+1. **`controls/controls.json` 維持必讀**，不改成「不在就略過」。這條線拿掉的是「沒有理由的寫死必填」；controls 沒有可用的預設（`holsterHoldSeconds = 0` 會被解析器拒絕），缺檔時用錯誤告訴外面才對，不算寫死。
+2. **「`sfx.json` 不在＋有武器」要補測試**，放在本 PR。它是這條線的契約（呈現檔不在就列入遺棄、照常運作）和 #435／#397 接上後的組合，屬「契約要補」。
+
+### 「`sfx.json` 不在＋有武器」的測試
+
+- 新案例 `client: no sound settings while there are weapons: the game plays, a shot fires silently, the file is told`（`[pvp-sfx-absent-weapons]`），寫的是期望行為：
+  - `LoadPresentation` 成功，`leftOut` 只有一行，說 `audio/sfx.json is not there (the sounds are left out)`；`sound.groups` 是空的。
+  - 武器數和出貨內容相同，每把都沒有換彈聲和開槍聲。
+  - 遊戲進到 playing，點擊開火，Match 的 `shots` 加一，`SoundsSubmitted` 不變。
+  - 同一個流程用出貨的呈現（`sfx.json` 在）對照一次：同一槍有出聲。這樣「不出聲」才確定是缺檔造成的，不是預設武器本來就沒聲音。
+- 先跑：**現在就通過**。#435 的「沒有 groups 就不出帶群組的聲音」和本線的「檔案不在＝預設 `SoundSettings`」接起來就成立，不用改程式。留著當守衛。
+- 新突變 `pvp-sfx-absent-required`：在讀 `sfx.json` 之前加一句「不在就 throw」，也就是讓 `sfx.json` 回到必讀。killed。另外手動確認過：拿掉新案例，套上這個突變，client 149 案、logic 114 案全過，也就是之前沒有任何測試守這件事。
+- 一起重跑 `pvp-presentation-left-out-unfilled`、`pvp-presentation-file-untold`、`pvp-sound-groups-absent-weapons-refused`：4/4 killed。
+- 順手更正：本線兩個突變的 `guards` 寫成「4.2 G6」，G5～G8 在宣告的 4.1（4.2 是 object_connect），改成 4.1。
+
+上面「未跑／未確認」裡「`sfx.json` 不在＋有武器」那一條，由這個案例補上。
