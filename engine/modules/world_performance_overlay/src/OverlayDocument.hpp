@@ -1,30 +1,33 @@
 #pragma once
 
-// The document world_performance_overlay shows: built from its own gyo.ui text, in the 1280 x 720 design canvas every root
-// of ui fits (Ui::FitDesignCanvas). One canvas: a box anchored to the top-right corner with the numbers ("summary"), an
-// empty band for performance_overlay_render's graph (GraphArea) and the author's lines ("lines").
+// The documents world_performance_overlay shows: its own (data/performance_overlay.ui.json, carried in the program) or
+// the author's, and what it reads of either by the contract in PerformanceOverlay.hpp: the bindings it declares, the
+// element the graph is drawn over and the graph's colours.
 
 #include <memory>
+#include <string>
 #include <string_view>
+#include <unordered_set>
+#include <vector>
 
-#include "engine/math/geometry/Rect.hpp"
-#include "engine/math/linear/Vec2.hpp"
+#include "engine/performance_overlay/PerformanceOverlay.hpp"
 #include "engine/ui/UiDocument.hpp"
 #include "engine/ui/UiTypes.hpp"
 
 namespace GYO::Engine::WorldPerformanceOverlay::Detail {
 
-// The font's id in the document (UiText::AddFont).
+// The font's id in the engine's document (its "fonts"; UiText::AddFont gives it the author's font asset).
 inline constexpr std::string_view kFontId = "gyo.performance_overlay.font";
-inline constexpr std::string_view kCanvas = "overlay";
-inline constexpr std::string_view kSummaryBinding = "summary";
-inline constexpr std::string_view kLinesBinding = "lines";
-inline constexpr std::string_view kLineField = "line";
 
-[[nodiscard]] Math::Vec2 DesignSize() noexcept;
-// Where the graph goes, in design units: inside the box, between the numbers and the lines.
-[[nodiscard]] Math::Rect GraphArea() noexcept;
-
+// The engine's document as written (generated from data/performance_overlay.ui.json).
+[[nodiscard]] std::string_view OverlayDocumentText() noexcept;
 [[nodiscard]] Ui::UiResult<std::shared_ptr<const Ui::UiDocument>> MakeOverlayDocument();
+
+// The ids of the bindings a document declares.
+[[nodiscard]] std::unordered_set<std::string> DeclaredBindings(const Ui::UiDocument& document);
+// Whether the canvas the overlay shows has an element of that id (outside a list's template).
+[[nodiscard]] bool HasElement(const Ui::UiDocument& document, std::string_view id);
+// The graph's colours from the document's "colors"; the names of those it lacks into missing.
+[[nodiscard]] PerformanceOverlay::GraphColours GraphColoursOf(const Ui::UiDocument& document, std::vector<std::string>& missing);
 
 } // namespace GYO::Engine::WorldPerformanceOverlay::Detail

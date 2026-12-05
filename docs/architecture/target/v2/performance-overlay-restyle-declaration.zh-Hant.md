@@ -1,7 +1,7 @@
 # 效能 HUD 照 Metal HUD 重排樣式的事前宣告（`v8-arch-gyo2-performance-overlay-restyle`）
 
 日期：2026-12-05。「任務卡」效能 HUD 照 Metal HUD 重排樣式（架構師開的卡）。作者 Opus 5.5／high。
-狀態：**草稿，等使用者核准**。核准之後才動手實作。
+狀態：**已核准**（2026-12-05，使用者在卡片會話回「核准」；第 9 節第 1 點選 B「B，放進來」）。核准後的修訂在第 10 節。
 
 **使用者原話**（2026-12-05，主會話）：「那個性能顯示的module，為何不直接抄那個，查閃爍任務卡的樣式。現在自己做一個，難看死了。」
 「那個」是 Apple 的 Metal Performance HUD（`MTL_HUD_ENABLED=1`），閃爍卡查問題時用的就是它（[閃爍宣告](client-flicker-declaration.zh-Hant.md) 第 1 節）。
@@ -76,8 +76,9 @@ Bevy 在 `fps_overlay.rs:50-52` 建議能用原生的就用原生的（Metal 用
 │ FPS                     59.8 │  ← 標籤白色靠左；數值依好壞上色、靠右
 │ Frame                16.7 ms │
 │ Max                  33.4 ms │
+│ Memory             234.4 MiB │  ← 第 9 節選 B 後加上
 │ ▁▁▂▁▁▁▁█▁▁▁▁▁▁▁▂▁▁▁▁▁▁▁▁▁▁▁ │  ← 長條，最近 120 幀；- - - 目標線（1／targetFps）
-│ GPU   AMD Radeon Pro 5500M … │  ← 作者的行：標籤靠左、數值靠右
+│ AMD Radeon Pro 5500M (metal) │  ← 作者的行：標籤靠左、數值靠右（GPU 名稱獨佔一行）
 │ Window       1920x1080 Vsync │
 │ Record      0.10 ms (4 pass) │
 │ GPU done <=         16.53 ms │
@@ -103,9 +104,9 @@ Bevy 在 `fps_overlay.rs:50-52` 建議能用原生的就用原生的（Metal 用
 | present delay | 沒有 | 不做 | SDL 沒有提供 |
 | Direct／Composited | 沒有 | 不做 | 只有 macOS 的 WindowServer 知道，SDL 沒有提供 |
 | Game Mode | 沒有 | 不做 | 只有 macOS 有，SDL 沒有提供 |
-| 行程的記憶體 | 沒有 | **不在這一批**（第 9 節第 1 點） | 量得到，但 OS 層現在沒有這個函數（`engine/core/os/include/engine/os/` 沒有），要在 OS 層三個平台各寫一份 |
+| 行程的記憶體 | 沒有 | **這一批**（第 9 節第 1 點選 B）：自己的一行（`Memory`），binding `memory` | OS 層新增 `OS::Process::ResidentMemoryBytes()`（第 10 節） |
 
-這一批沒有新增欄位，原因是：量得到的都已經有了，量不到的不放。要多的只有「依好壞上色」和「兩欄對齊」，這兩件是版面的事，不是欄位的事。
+除了記憶體（第 9 節選 B），這一批沒有新增欄位：量得到的都已經有了，量不到的不放。其他要多的只有「依好壞上色」和「兩欄對齊」，這兩件是版面的事，不是欄位的事。
 
 ### 4.3 樣式搬到資料
 
@@ -121,7 +122,7 @@ Bevy 在 `fps_overlay.rs:50-52` 建議能用原生的就用原生的（Metal 用
 | 約定 | 內容 | 文件沒有時 |
 |---|---|---|
 | canvas | `overlay` | 根的 failure（`world_ui` 本來就這樣報） |
-| binding（Module 寫） | `fps`、`frame`、`max`（string）；`fps_level`、`frame_level`、`max_level`（enum：`good`／`warn`／`bad`）；`lines`（list，欄位 `label`、`value`） | **不寫**：文件沒宣告的 binding，Module 就不寫。作者可以拿掉任何一欄 |
+| binding（Module 寫） | `fps`、`frame`、`max`、`memory`（string）；`fps_level`、`frame_level`、`max_level`（enum：`good`／`warn`／`bad`）；`lines`（list，欄位 `label`、`value`） | **不寫**：文件沒宣告的 binding，Module 就不寫。作者可以拿掉任何一欄 |
 | 曲線的位置 | id 為 `graph` 的元素：Module 讀它排好之後的矩形（`UiRuntime::EvaluateLayout` 的 `boundsPixels`，`UiRuntime.hpp:26-34`、`:131`），曲線就畫在那裡 | 不畫曲線（作者拿掉曲線） |
 | 曲線的顏色 | 文件 `colors` 裡的 `graph_good`、`graph_warn`、`graph_bad`、`graph_target` | 有 `graph` 元素卻少了顏色：`PerformanceOverlayFailure` 說少了哪一個，不畫曲線（不拿寫死的顏色頂替） |
 
@@ -137,7 +138,7 @@ Bevy 在 `fps_overlay.rs:50-52` 建議能用原生的就用原生的（Metal 用
 | `PerformanceOverlayLines` | `std::vector<std::string> lines` | `std::vector<PerformanceOverlayLine> lines`，`PerformanceOverlayLine{label, value}`（`value` 空：標籤佔整行） |
 | `kMaxLines`（8） | Module 只取前 8 行 | **拿掉**：Module 全部交給文件，最多顯示幾行由文件的 `max_items` 決定 |
 | `PerformanceOverlayFontFailure` | 字型被拒絕或載入失敗 | 改名 `PerformanceOverlayFailure`：字型或文件（asset）被拒絕或載入失敗，或文件少了曲線的顏色 |
-| `PerformanceOverlayGraph` | `view`（設計畫布）、`area`（設計單位）、`fastestSeconds`、`slowestSeconds`、歷史 | `area` 改成 camera viewport 的像素（從排版來）、拿掉 `view`；多 `targetSeconds`、`warnSeconds`、四種顏色 |
+| `PerformanceOverlayGraph` | `view`（設計畫布）、`area`（設計單位）、`fastestSeconds`、`slowestSeconds`、歷史 | `area` 改成 camera viewport 的像素（從排版來）、拿掉 `view`；多 `targetSeconds`、四種顏色（`GraphColours`） |
 | `Detail::DesignSize()`、`GraphArea()` | 寫死的位置 | 拿掉 |
 
 `PerformanceOverlayConfig`（`visible`、`refreshNanoseconds`、`targetFps`、`minFps`）不變。
@@ -153,7 +154,7 @@ FPS、平均、最長都用同一套規則（FPS 用平均幀間隔判）。門�
 
 ### 4.6 Object_PvP 的接法
 
-- `client_main.cpp` 的 `OverlayLines`（`:448-464`）改成回傳「標籤＋數值」：`GPU`／`AMD Radeon Pro 5500M (metal)`、`Window`／`1920x1080 Vsync`、`Record`／`0.10 ms (4 passes)`、`GPU done <=`／`16.53 ms`。
+- `client_main.cpp` 的 `OverlayLines`（`:448-464`）改成回傳「標籤＋數值」：`AMD Radeon Pro 5500M (metal)`（數值空，獨佔一行；第 10 節）、`Window`／`1920x1080 Vsync`、`Record`／`0.10 ms (4 passes)`、`GPU done <=`／`16.53 ms`。
 - 用預設文件，不給 `document`。字型照舊是 `kUiFont`。
 - 設定頁和暫停畫面的開關不變。
 
@@ -234,3 +235,27 @@ v8-arch-gyo2-performance-overlay-restyle
 2. **整體方向**：照第 4 節做（Engine 出一份照 Metal HUD 排的預設文件，作者可以整份換掉）。核准就照做。
 
 列的順序（第 3 節）、顏色的值、5% 的容許、長條加目標線，這些照卡片的指示和別家的做法由卡片判。看了截圖不滿意，再調預設文件就好：只改資料，不改程式。
+
+## 10. 核准後的修訂（2026-12-05〜06，實作時）
+
+**第 9 節的決定**：1 選 B（記憶體放進來）；2 照第 4 節做。實作中使用者補了兩句：「首先，如果我們的os層支撐不了就加OS的功能。」「第二，這個HUD是一個Module別忘了。」
+
+**記憶體**（第 4.2 節）：
+- OS 層新增 `OS::Process::ResidentMemoryBytes()`（`engine/core/os/include/engine/os/Process.hpp`），回傳行程現在佔用的實體記憶體（bytes），失敗回 `OSError`。macOS 用 `task_info(MACH_TASK_BASIC_INFO)` 的 `resident_size`，Linux 讀 `/proc/self/statm` 的第二欄乘上頁大小，Windows 用 `GetProcessMemoryInfo` 的 `WorkingSetSize`（連結 `psapi`）。照 Bevy 的做法：`bevy_diagnostic` 的 `system_information_diagnostics_plugin.rs:149-163` 用 sysinfo 的 `Process::memory()`，sysinfo 在這三個平台讀的也是同樣的來源。
+- Module 讀 OS 層，再把數字寫進 `memory` binding（`134.5 MiB`；讀不到寫 `n/a`）。HUD 仍然是一個 Module：遊戲不用做任何事。
+- 測試：`tests/common/os/ProcessTests.cpp` 碰 64 MiB 的記憶體，確認數字至少增加一半。
+
+**和第 4.4 節不同、或第 4.4 節沒列的公開形狀**（都是第 4.3、4.5 節已核准內容的寫法，不是新的設計）：
+- `FrameLevel`、`FrameLevelOf`、`FrameLevelName`、`kTargetSlack`（第 4.5 節的分級）。
+- 約定的名字寫成常數：`kCanvas`、`kFpsBinding` 等 binding id、`kLevelSuffix`、`kLabelField`、`kValueField`、`kGraphElement`、`kGraphColours`（第 4.3 節的約定）。
+- `PerformanceOverlayGraph` 沒有第 4.4 節寫的 `warnSeconds`：分級只要 `targetSeconds` 和 `slowestSeconds` 就夠，多一個欄位是重複的資料。
+
+**實作時測試抓到的錯**：曲線的顏色原本直接把文件的顏色轉成 0〜255。gyo.ui 的顏色是線性的（`UiColor`），`ui_render` 畫的時候會先轉成 sRGB（`UiRenderModule.cpp:136-142`），所以同一個顏色名字，曲線會比文字暗。`GraphPass` 改成和 `ui_render` 一樣先轉 sRGB；突變 `rs-graph-colour-linear` 守這一點。
+
+**拿掉的程式**：`ShowOverlay` 裡「asset 載入成功就清掉 `PerformanceOverlayFailure::asset`」那一行。Handle 失敗後不會重新要，同一個 World 裡失敗的 asset 不會變成成功；新的 World 在 `Prepare` 本來就重設 failure。這一行跑不到，所以拿掉（AGENTS §2.2）。
+
+**測試用的作者文件**（`tests/common/performance_overlay/content/`）：`author`（只宣告 `fps`，`graph` 擺在別處）、`no_graph`（沒有 `graph`，也沒有曲線的顏色：確認沒有曲線的文件不會被要求曲線的顏色）、`no_bad`（有 `graph`、少了 `graph_bad`）。
+
+**突變**（第 6 節列的是計畫時的名字，實際的名字以 `performance_overlay_mutations.json` 為準）：改了 `po-lines-dropped`、`po-font-failure-untold`；新增 `rs-document-failure-untold`、`rs-level-no-slack`、`rs-level-bad-at-slowest`、`rs-level-max-by-mean`、`rs-level-target-fixed`、`rs-memory-unread`、`rs-undeclared-written`、`rs-author-document-ignored`、`rs-graph-element-ignored`、`rs-no-graph-asks-colours`、`rs-missing-colour-drawn`、`rs-missing-colour-untold`、`rs-graph-one-colour`、`rs-graph-colour-linear`、`rs-target-line-misplaced`。第 6 節的 `rs-graph-colour-fallback`（少了顏色時用寫死的顏色）沒有加：程式裡沒有寫死的顏色可以退回去，少了顏色就不畫，由 `rs-missing-colour-drawn` 守。
+
+**macOS 截圖後的調整**（`06-restyle-macos-window-gpu-overlap.jpg`）：`GPU` 那一行的數值（`AMD Radeon Pro 5500M (metal)`）太長，靠右對齊時蓋到左邊的標籤。改成照 Metal HUD 的裝置那一行：GPU 名稱當標籤、數值留空，獨佔一行（約定本來就允許數值空時標籤佔整行）。只改 Object_PvP 的 `OverlayLines`，不改 Module 和預設文件。

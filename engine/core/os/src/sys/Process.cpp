@@ -65,6 +65,8 @@ Base::Result<std::chrono::nanoseconds, OSError> CurrentThreadCpuTime() {
     return std::chrono::seconds{time.tv_sec} + std::chrono::nanoseconds{time.tv_nsec};
 }
 
+Base::Result<std::uint64_t, OSError> ResidentMemoryBytes() { return Detail::CurrentPlatform().ResidentBytes(); }
+
 Base::Result<std::uint32_t, OSError> AnsiCodePage() {
     return Base::Err(OSError::Make(OSErrorCode::Unsupported, "this platform has no ANSI code page"));
 }

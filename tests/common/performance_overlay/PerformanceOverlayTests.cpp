@@ -4,6 +4,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cmath>
 #include <cstdint>
@@ -31,6 +32,7 @@
 #include "engine/text/FontLoader.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/transform/TransformModule.hpp"
+#include "engine/ui/UiDocumentLoader.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/ui_render/UiRenderModule.hpp"
 #include "engine/window/WindowModule.hpp"
@@ -62,6 +64,11 @@ constexpr K::EntityId kCamera = 1;
 // The test content's font assets (CMakeLists.txt): a font, and a file that is not one.
 constexpr const char* kFont = "test.performance_overlay.font";
 constexpr const char* kNotFont = "test.performance_overlay.not_font";
+// The author's documents (content/*.ui.json): the frame rate and the graph moved; no graph; no graph_bad; not one.
+constexpr const char* kDocument = "test.performance_overlay.document";
+constexpr const char* kNoGraph = "test.performance_overlay.no_graph";
+constexpr const char* kNoBad = "test.performance_overlay.no_bad";
+constexpr const char* kNotDocument = "test.performance_overlay.not_document";
 
 // What the last frame's Submit saw.
 std::vector<R::RenderPass> seen;
@@ -180,6 +187,7 @@ std::unique_ptr<O::Product> Make(const Setup& setup = {}) {
     const auto* registry = std::as_const((*built)->Buffer()).Find<A::AssetLoaderRegistry>();
     REQUIRE(registry != nullptr);
     REQUIRE(static_cast<bool>(registry->Register<GYO::Engine::Text::FontLoader>()));
+    REQUIRE(static_cast<bool>(registry->Register<Ui::UiDocumentLoader>()));
     return std::move(*built);
 }
 
@@ -209,18 +217,35 @@ K::EntityId OverlayRoot(K::World& w) {
 
 const Ui::UiRoot& RootOf(K::World& w) { return *w.Get<Ui::UiRoot>(OverlayRoot(w)); }
 
-std::string Summary(K::World& w) {
-    const Ui::UiBindingValue* value = w.Get<Ui::UiBindings>(OverlayRoot(w))->Find("summary");
-    REQUIRE(value != nullptr);
+// A binding's value as the root has it; none: the binding is not written.
+const Ui::UiBindingValue* Binding(K::World& w, const std::string& id) { return w.Get<Ui::UiBindings>(OverlayRoot(w))->Find(id); }
+std::string Text(K::World& w, const std::string& id) {
+    const Ui::UiBindingValue* value = Binding(w, id);
+    REQUIRE_MESSAGE(value != nullptr, id);
     return std::get<std::string>(*value);
 }
+// The numbers, as one line to compare.
+std::string Numbers(K::World& w) { return Text(w, "fps") + " | " + Text(w, "frame") + " | " + Text(w, "max"); }
 
-std::vector<std::string> Lines(K::World& w) {
-    const Ui::UiBindingValue* value = w.Get<Ui::UiBindings>(OverlayRoot(w))->Find("lines");
+std::vector<PO::PerformanceOverlayLine> Lines(K::World& w) {
+    const Ui::UiBindingValue* value = Binding(w, "lines");
     REQUIRE(value != nullptr);
-    std::vector<std::string> lines;
-    for (const Ui::UiListItem& item : std::get<Ui::UiList>(*value).items) lines.push_back(std::get<std::string>(item.fields.at("line")));
+    std::vector<PO::PerformanceOverlayLine> lines;
+    for (const Ui::UiListItem& item : std::get<Ui::UiList>(*value).items) {
+        lines.push_back({std::get<std::string>(item.fields.at("label")), std::get<std::string>(item.fields.at("value"))});
+    }
     return lines;
+}
+
+// The document the root shows: the engine's (held) or the author's (an asset).
+const Ui::UiDocument& ShownDocument(K::World& w) {
+    const auto* held = std::get_if<std::shared_ptr<const Ui::UiDocument>>(&RootOf(w).document);
+    REQUIRE_MESSAGE(held != nullptr, "the engine's document is held");
+    return **held;
+}
+bool HasElementIn(const std::vector<Ui::UiElement>& elements, const std::string& id) {
+    return std::any_of(elements.begin(), elements.end(),
+                       [&](const Ui::UiElement& e) { return e.id == id || HasElementIn(e.children, id); });
 }
 
 PO::PerformanceOverlayConfig& Config(K::World& w) { return *w.ResourceMut<PO::PerformanceOverlayConfig>(); }
@@ -228,8 +253,8 @@ const PO::FrameIntervals& History(K::World& w) { return w.Resource<PO::Performan
 
 void SetFrame(K::World& w, const WT::Nanoseconds frame) { w.SetResource(WT::TimeSampling{frame, WT::SamplingMode::ManualDelta}); }
 
-// The place in the frame's passes of the overlay's graph pass (the 2D pass in design units: a view of its own) and of
-// the UI's pass (the 2D pass on the camera's own pixels); none: seen.size().
+// The place in the frame's passes of the overlay's graph pass (the 2D pass with a view of its own, the viewport's
+// pixels) and of the UI's pass (the 2D pass without one); none: seen.size().
 std::size_t GraphPlace() {
     for (std::size_t i = 0; i < seen.size(); ++i) {
         const auto* pass = std::get_if<R::Pass2D>(&seen[i]);
@@ -249,18 +274,32 @@ const R::Pass2D* GraphPass() {
     return place < seen.size() ? std::get_if<R::Pass2D>(&seen[place]) : nullptr;
 }
 
-// The bars of the graph pass: every quad after the band.
+// The quads of the graph pass: one bar per interval, then the target line (the last).
 struct Bar {
+    float x = 0.0F;
+    float top = 0.0F;
     float height = 0.0F;
     R::Color8 colour{};
 };
-std::vector<Bar> Bars(const R::Pass2D& pass) {
-    std::vector<Bar> bars;
-    for (std::size_t v = 4; v + 3 < pass.vertices.size(); v += 4) {
-        bars.push_back({pass.vertices[v + 2].position.y - pass.vertices[v].position.y, pass.vertices[v].color});
+std::vector<Bar> Quads(const R::Pass2D& pass) {
+    std::vector<Bar> quads;
+    for (std::size_t v = 0; v + 3 < pass.vertices.size(); v += 4) {
+        quads.push_back({pass.vertices[v].position.x, pass.vertices[v].position.y,
+                         pass.vertices[v + 2].position.y - pass.vertices[v].position.y, pass.vertices[v].color});
     }
+    return quads;
+}
+std::vector<Bar> Bars(const R::Pass2D& pass) {
+    std::vector<Bar> bars = Quads(pass);
+    REQUIRE_MESSAGE(!bars.empty(), "the target line");
+    bars.pop_back();
     return bars;
 }
+// The engine document's colours of the graph (data/performance_overlay.ui.json), as the pass gives them.
+constexpr R::Color8 kGood{0x4C, 0x8D, 0xFF, 0xFF};
+constexpr R::Color8 kWarn{0xFF, 0x9F, 0x0A, 0xFF};
+constexpr R::Color8 kBad{0xFF, 0x45, 0x3A, 0xFF};
+bool Same(const R::Color8 a, const R::Color8 b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
 
 } // namespace
 
@@ -290,11 +329,81 @@ TEST_CASE("performance_overlay: its root is over every other, takes no input and
     // Bevy's FPS_OVERLAY_ZINDEX: over every order but the 32 left above it.
     CHECK_MESSAGE(root.order == std::numeric_limits<std::int32_t>::max() - 32, "[po-order-top] " << root.order);
     CHECK_MESSAGE(!root.acceptsInput, "[po-no-input]");
-    CHECK_MESSAGE(Summary(Game(*p)) == "40.0 FPS  25.0 ms  max 25.0 ms", "[po-summary] " << Summary(Game(*p)));
+    CHECK_MESSAGE(root.canvas == "overlay", "[rs-canvas] " << root.canvas);
+    // 25 ms is slower than the target (1 / 60 s with its slack) and faster than the slowest (1 / 30 s): warn.
+    CHECK_MESSAGE(Numbers(Game(*p)) == "40.0 | 25.0 ms | 25.0 ms", "[po-numbers] " << Numbers(Game(*p)));
+    for (const char* level : {"fps_level", "frame_level", "max_level"}) {
+        CHECK_MESSAGE(Text(Game(*p), level) == "warn", "[rs-level] " << level << " " << Text(Game(*p), level));
+    }
+    // What the OS gives, in MiB (the platform's own figure is the OS tests').
+    const std::string memory = Text(Game(*p), "memory");
+    CHECK_MESSAGE(memory.size() > 4, "[rs-memory] " << memory);
+    CHECK_MESSAGE(memory.ends_with(" MiB"), "[rs-memory] " << memory);
     const Ui::UiRootState* state = Game(*p).Get<Ui::UiRootState>(OverlayRoot(Game(*p)));
     REQUIRE(state != nullptr);
     CHECK_MESSAGE(!state->failure.has_value(), "the document lays out: " << (state->failure ? state->failure->message : std::string()));
     CHECK(state->camera == std::optional<K::EntityId>(kCamera));
+}
+
+TEST_CASE("performance_overlay: the engine's document keeps the contract: the canvas, every binding, the graph and its colours") {
+    auto p = Make();
+    Frames(*p, 3);
+    const Ui::UiDocument& document = ShownDocument(Game(*p));
+    const auto canvas = std::find_if(document.canvases.begin(), document.canvases.end(), [](const Ui::UiCanvas& c) { return c.id == PO::kCanvas; });
+    REQUIRE_MESSAGE(canvas != document.canvases.end(), "[rs-doc-canvas]");
+    CHECK_MESSAGE(HasElementIn(canvas->children, PO::kGraphElement), "[rs-doc-graph]");
+    const auto declared = [&](const std::string& id) {
+        return std::find_if(document.bindings.begin(), document.bindings.end(), [&](const Ui::UiBindingDeclaration& b) { return b.id == id; });
+    };
+    for (const char* id : {"fps", "frame", "max", "memory"}) {
+        const auto binding = declared(id);
+        REQUIRE_MESSAGE(binding != document.bindings.end(), "[rs-doc-bindings] " << id);
+        CHECK(binding->type == Ui::UiBindingType::String);
+    }
+    for (const char* id : {"fps_level", "frame_level", "max_level"}) {
+        const auto binding = declared(id);
+        REQUIRE_MESSAGE(binding != document.bindings.end(), "[rs-doc-bindings] " << id);
+        CHECK(binding->type == Ui::UiBindingType::Enum);
+        CHECK(binding->enumValues == std::vector<std::string>{"good", "warn", "bad"});
+    }
+    const auto lines = declared("lines");
+    REQUIRE_MESSAGE(lines != document.bindings.end(), "[rs-doc-bindings] lines");
+    CHECK(lines->itemFields.contains("label"));
+    CHECK(lines->itemFields.contains("value"));
+    for (const char* colour : PO::kGraphColours) CHECK_MESSAGE(document.colors.contains(colour), "[rs-doc-colours] " << colour);
+    CHECK(Game(*p).Resource<PO::PerformanceOverlayFailure>()->missingColours.empty());
+}
+
+TEST_CASE("performance_overlay: a frame is good at the target with its slack, bad slower than the slowest, warn between") {
+    const double target = 1.0 / 60.0;
+    const double slowest = 1.0 / 30.0;
+    CHECK_MESSAGE(PO::FrameLevelOf(0.001, target, slowest) == PO::FrameLevel::Good, "[rs-level-good]");
+    CHECK_MESSAGE(PO::FrameLevelOf(target * PO::kTargetSlack, target, slowest) == PO::FrameLevel::Good, "[rs-level-slack] at the slack");
+    CHECK_MESSAGE(PO::FrameLevelOf(target * PO::kTargetSlack * 1.001, target, slowest) == PO::FrameLevel::Warn, "[rs-level-slack] past it");
+    CHECK_MESSAGE(PO::FrameLevelOf(slowest, target, slowest) == PO::FrameLevel::Warn, "[rs-level-bad] at the slowest");
+    CHECK_MESSAGE(PO::FrameLevelOf(slowest * 1.001, target, slowest) == PO::FrameLevel::Bad, "[rs-level-bad] past it");
+    CHECK(std::string(PO::FrameLevelName(PO::FrameLevel::Good)) == "good");
+    CHECK(std::string(PO::FrameLevelName(PO::FrameLevel::Warn)) == "warn");
+    CHECK(std::string(PO::FrameLevelName(PO::FrameLevel::Bad)) == "bad");
+
+    // Five 10 ms frames and one of 40 ms: the mean (15 ms) is good, the max bad; fps goes with the mean.
+    Setup setup;
+    setup.frame = 10 * kMs;
+    auto p = Make(setup);
+    // Written every frame.
+    Config(Game(*p)).refreshNanoseconds = 1;
+    Frames(*p, 5);
+    SetFrame(Game(*p), 40 * kMs);
+    Frames(*p);
+    CHECK_MESSAGE(Numbers(Game(*p)) == "66.7 | 15.0 ms | 40.0 ms", "[po-numbers] " << Numbers(Game(*p)));
+    CHECK_MESSAGE(Text(Game(*p), "fps_level") == "good", "[rs-level-mean] " << Text(Game(*p), "fps_level"));
+    CHECK_MESSAGE(Text(Game(*p), "frame_level") == "good", "[rs-level-mean] " << Text(Game(*p), "frame_level"));
+    CHECK_MESSAGE(Text(Game(*p), "max_level") == "bad", "[rs-level-max] " << Text(Game(*p), "max_level"));
+    // The author's target: at 100 fps 15 ms is no longer good.
+    Config(Game(*p)).targetFps = 100.0;
+    SetFrame(Game(*p), 15 * kMs);
+    Frames(*p, 10);
+    CHECK_MESSAGE(Text(Game(*p), "frame_level") == "warn", "[rs-level-config] " << Text(Game(*p), "frame_level"));
 }
 
 TEST_CASE("performance_overlay: the numbers are written every refresh interval of real time, and at once when it is shown again") {
@@ -305,17 +414,17 @@ TEST_CASE("performance_overlay: the numbers are written every refresh interval o
     Config(Game(*p)).visible = true;
     SetFrame(Game(*p), 50 * kMs);
     Frames(*p);
-    const std::string shownAgain = Summary(Game(*p));
-    CHECK_MESSAGE(shownAgain != "40.0 FPS  25.0 ms  max 25.0 ms", "[po-write-on-show] written as it is shown: " << shownAgain);
+    const std::string shownAgain = Numbers(Game(*p));
+    CHECK_MESSAGE(shownAgain != "40.0 | 25.0 ms | 25.0 ms", "[po-write-on-show] written as it is shown: " << shownAgain);
     Frames(*p);
-    CHECK_MESSAGE(Summary(Game(*p)) == shownAgain, "[po-refresh-wait] 50 ms after: not yet");
+    CHECK_MESSAGE(Numbers(Game(*p)) == shownAgain, "[po-refresh-wait] 50 ms after: not yet");
     Frames(*p);
-    const std::string refreshed = Summary(Game(*p));
+    const std::string refreshed = Numbers(Game(*p));
     CHECK_MESSAGE(refreshed != shownAgain, "[po-refresh] 100 ms after: written again");
     // The author's interval: every frame.
     Config(Game(*p)).refreshNanoseconds = 50 * kMs;
     Frames(*p);
-    CHECK_MESSAGE(Summary(Game(*p)) != refreshed, "[po-refresh-config] the config's interval");
+    CHECK_MESSAGE(Numbers(Game(*p)) != refreshed, "[po-refresh-config] the config's interval");
 }
 
 TEST_CASE("performance_overlay: hidden, it has no root and no graph is drawn, but it goes on measuring") {
@@ -346,16 +455,18 @@ TEST_CASE("performance_overlay: PerformanceOverlayOptions::visible false starts 
     CHECK(History(Game(*p)).Size() == 3);
 }
 
-TEST_CASE("performance_overlay: the author's lines go under the numbers, the first eight") {
+TEST_CASE("performance_overlay: the author's lines go to the document, every one, a label and its value") {
     auto p = Make();
     PO::PerformanceOverlayLines given;
-    for (int i = 0; i < 10; ++i) given.lines.push_back("line " + std::to_string(i));
+    for (int i = 0; i < 10; ++i) given.lines.push_back({"label " + std::to_string(i), i == 9 ? std::string() : "value " + std::to_string(i)});
     Game(*p).SetResource(given);
     Frames(*p, 5);
-    const std::vector<std::string> lines = Lines(Game(*p));
-    REQUIRE_MESSAGE(lines.size() == 8, "[po-lines] " << lines.size());
-    CHECK(lines.front() == "line 0");
-    CHECK(lines.back() == "line 7");
+    const std::vector<PO::PerformanceOverlayLine> lines = Lines(Game(*p));
+    CHECK_MESSAGE(lines == given.lines, "[po-lines] " << lines.size());
+    const Ui::UiRootState* state = Game(*p).Get<Ui::UiRootState>(OverlayRoot(Game(*p)));
+    REQUIRE(state != nullptr);
+    CHECK_MESSAGE(!state->failure.has_value(), "the document takes more lines than it shows: "
+                                                   << (state->failure ? state->failure->message : std::string()));
 }
 
 TEST_CASE("performance_overlay: a World replaced goes on with the same frame intervals and the same config") {
@@ -373,13 +484,13 @@ TEST_CASE("performance_overlay: a World replaced goes on with the same frame int
     CHECK(OverlayRoots(Game(*p)).empty());
 }
 
-TEST_CASE("performance_overlay_render: one bar per interval over the UI on the root's camera, higher and redder as it is slower") {
+TEST_CASE("performance_overlay_render: one bar per interval over the document's graph, as high and coloured as it is slow, and the target") {
     Setup setup;
     setup.frame = 5 * kMs;
     auto p = Make(setup);
     Frames(*p, 3);
     // Halfway between the scale's fastest (1 / (60 * 1.2) s) and slowest (1 / 30 s) on a log2 scale (their geometric
-    // mean): half the band.
+    // mean, 21.5 ms): half the band.
     const double middle = std::sqrt(1.0 / 72.0 * (1.0 / 30.0));
     SetFrame(Game(*p), static_cast<WT::Nanoseconds>(std::llround(middle * 1e9)));
     Frames(*p);
@@ -394,6 +505,15 @@ TEST_CASE("performance_overlay_render: one bar per interval over the UI on the r
     CHECK(pass->viewport->height == 900);
     CHECK_MESSAGE(!pass->target.has_value(), "[po-graph-target] the camera's target (the main one)");
     CHECK_MESSAGE(pass->draws.size() == 1, "[po-graph-one-draw]");
+    // The engine's "graph" element as laid out: the box 8 design units from the top right of 1280 x 720, the graph 6
+    // in and 63 down, 228 x 40; at 1600 x 900, 1.25 pixels a unit.
+    CHECK_MESSAGE(graph.area.x == doctest::Approx((1280.0 - 8.0 - 240.0 + 6.0) * 1.25), "[rs-graph-area] " << graph.area.x);
+    CHECK_MESSAGE(graph.area.y == doctest::Approx((8.0 + 63.0) * 1.25), "[rs-graph-area] " << graph.area.y);
+    CHECK_MESSAGE(graph.area.width == doctest::Approx(228.0 * 1.25), "[rs-graph-area] " << graph.area.width);
+    CHECK_MESSAGE(graph.area.height == doctest::Approx(40.0 * 1.25), "[rs-graph-area] " << graph.area.height);
+    REQUIRE(pass->view.has_value());
+    CHECK_MESSAGE(pass->view->width == 1600.0F, "[rs-graph-pixels] the view is the viewport's pixels");
+    CHECK(pass->view->height == 900.0F);
     const std::vector<Bar> bars = Bars(*pass);
     REQUIRE_MESSAGE(bars.size() == graph.intervals.Size(), "[po-graph-bars] one bar per interval: " << bars.size());
     REQUIRE(bars.size() == 5);
@@ -401,35 +521,107 @@ TEST_CASE("performance_overlay_render: one bar per interval over the UI on the r
     CHECK_MESSAGE(bars.front().height == doctest::Approx(PO::kLeastBarHeight), "[po-graph-height] " << bars.front().height);
     CHECK_MESSAGE(bars.back().height == doctest::Approx(graph.area.height), "[po-graph-height] " << bars.back().height);
     CHECK_MESSAGE(bars[3].height == doctest::Approx(graph.area.height / 2.0F).epsilon(0.01), "[po-graph-height] log2: " << bars[3].height);
-    CHECK_MESSAGE(bars.front().colour.g > bars.front().colour.r, "[po-graph-colour] a fast frame is green");
-    CHECK_MESSAGE(bars.back().colour.r == 255, "[po-graph-colour] a slow frame is red");
-    CHECK(bars.back().colour.g == 0);
-    // The author's scale: 10 fps at the slowest, 40 ms is no longer the whole band.
+    CHECK_MESSAGE(bars.back().top == doctest::Approx(graph.area.y), "[rs-graph-area] bars stand on the area's bottom");
+    // The newest on the right, at the area's right edge.
+    const float barWidth = graph.area.width / static_cast<float>(PO::kHistoryFrames);
+    CHECK_MESSAGE(bars.back().x == doctest::Approx(graph.area.x + graph.area.width - barWidth), "[rs-graph-area] " << bars.back().x);
+    // Each by its level, in the document's colours.
+    CHECK_MESSAGE(Same(bars.front().colour, kGood), "[rs-graph-colour] a fast frame is good");
+    CHECK_MESSAGE(Same(bars[3].colour, kWarn), "[rs-graph-colour] 21.5 ms is warn");
+    CHECK_MESSAGE(Same(bars.back().colour, kBad), "[rs-graph-colour] 40 ms is bad");
+    // The target line: across the area at 1 / 60 s on the scale, in graph_target (#FFFFFF80), over the bars.
+    const Bar line = Quads(*pass).back();
+    const double share = std::log2(72.0 / 60.0) / std::log2(72.0 / 30.0);
+    CHECK_MESSAGE(line.top + line.height / 2.0F == doctest::Approx(graph.area.y + graph.area.height - share * graph.area.height),
+                  "[rs-graph-target] " << line.top);
+    CHECK_MESSAGE(line.x == doctest::Approx(graph.area.x), "[rs-graph-target] across the area");
+    CHECK_MESSAGE(Same(line.colour, R::Color8{0xFF, 0xFF, 0xFF, 0x80}), "[rs-graph-target] graph_target");
+    // The author's scale: 10 fps at the slowest, 40 ms is no longer the whole band, and no longer bad.
     const float band = graph.area.height;
     Config(Game(*p)).minFps = 10.0;
     Frames(*p);
     REQUIRE(GraphPass() != nullptr);
     CHECK_MESSAGE(Bars(*GraphPass()).back().height < band * 0.9F, "[po-graph-scale] " << Bars(*GraphPass()).back().height);
+    CHECK_MESSAGE(Same(Bars(*GraphPass()).back().colour, kWarn), "[rs-graph-colour] the config's slowest");
 }
 
-TEST_CASE("performance_overlay: a font asset refused or that does not load is told, which and why, and nothing is shown") {
-    // An id the catalog does not have (refused at the request), and an asset that is not a font (failed to load).
-    for (const char* font : {"test.performance_overlay.none", kNotFont}) {
-        CAPTURE(font);
+TEST_CASE("performance_overlay: the author's document in place of the engine's: its bindings only, its graph, its colours") {
+    Setup setup;
+    setup.options->document = kDocument;
+    auto p = Make(setup);
+    Frames(*p, 4);
+    REQUIRE_MESSAGE(OverlayRoots(Game(*p)).size() == 1, "[rs-author-root]");
+    CHECK_MESSAGE(std::holds_alternative<A::Handle<Ui::UiAsset>>(RootOf(Game(*p)).document), "[rs-author-doc] the author's asset is shown");
+    CHECK_MESSAGE(Text(Game(*p), "fps") == "40.0", "[rs-author-bindings] " << Text(Game(*p), "fps"));
+    // The document declares fps only: no other binding is written (world_ui would refuse an undeclared one).
+    for (const char* id : {"frame", "max", "memory", "fps_level", "lines"}) {
+        CHECK_MESSAGE(Binding(Game(*p), id) == nullptr, "[rs-author-bindings] " << id << " written");
+    }
+    const Ui::UiRootState* state = Game(*p).Get<Ui::UiRootState>(OverlayRoot(Game(*p)));
+    REQUIRE(state != nullptr);
+    CHECK_MESSAGE(!state->failure.has_value(), "[rs-author-bindings] " << (state->failure ? state->failure->message : std::string()));
+    // Its "graph" at (100, 200), 300 x 50 design units of 1280 x 720, at 1.25 pixels a unit.
+    const PO::PerformanceOverlayGraph& graph = *Game(*p).Resource<PO::PerformanceOverlayGraph>();
+    REQUIRE_MESSAGE(graph.shown, "[rs-author-graph]");
+    CHECK_MESSAGE(graph.area.x == doctest::Approx(125.0), "[rs-author-graph] " << graph.area.x);
+    CHECK_MESSAGE(graph.area.y == doctest::Approx(250.0), "[rs-author-graph] " << graph.area.y);
+    CHECK_MESSAGE(graph.area.width == doctest::Approx(375.0), "[rs-author-graph] " << graph.area.width);
+    CHECK_MESSAGE(graph.area.height == doctest::Approx(62.5), "[rs-author-graph] " << graph.area.height);
+    REQUIRE(GraphPass() != nullptr);
+    // 25 ms is warn: the author's graph_warn, #FFFF00.
+    CHECK_MESSAGE(Same(Bars(*GraphPass()).back().colour, R::Color8{0xFF, 0xFF, 0x00, 0xFF}), "[rs-author-colours]");
+    CHECK(Game(*p).Resource<PO::PerformanceOverlayFailure>()->missingColours.empty());
+    CHECK_MESSAGE(!Game(*p).Resource<PO::PerformanceOverlayFailure>()->asset.has_value(), "[rs-author-ok]");
+}
+
+TEST_CASE("performance_overlay: an author's document without a graph shows no graph; one lacking a graph colour tells which") {
+    {
         Setup setup;
-        setup.options->font = font;
+        setup.options->document = kNoGraph;
         auto p = Make(setup);
         Frames(*p, 4);
-        const auto& told = Game(*p).Resource<PO::PerformanceOverlayFontFailure>()->failure;
-        REQUIRE_MESSAGE(told.has_value(), "[po-font-failed] PerformanceOverlayFontFailure");
-        CHECK_MESSAGE(GYO::Engine::Base::Describe(*told).find(font) != std::string::npos, "[po-font-failed] " << GYO::Engine::Base::Describe(*told));
-        CHECK_MESSAGE(OverlayRoots(Game(*p)).empty(), "[po-font-failed] no root");
+        CHECK_MESSAGE(OverlayRoots(Game(*p)).size() == 1, "[rs-no-graph] the rest is shown");
+        CHECK_MESSAGE(!Game(*p).Resource<PO::PerformanceOverlayGraph>()->shown, "[rs-no-graph]");
+        CHECK_MESSAGE(GraphPass() == nullptr, "[rs-no-graph]");
+        CHECK_MESSAGE(Game(*p).Resource<PO::PerformanceOverlayFailure>()->missingColours.empty(), "[rs-no-graph] no graph asks no colour");
+    }
+    Setup setup;
+    setup.options->document = kNoBad;
+    auto p = Make(setup);
+    Frames(*p, 4);
+    CHECK_MESSAGE(OverlayRoots(Game(*p)).size() == 1, "[rs-missing-colour] the rest is shown");
+    CHECK_MESSAGE(Game(*p).Resource<PO::PerformanceOverlayFailure>()->missingColours == std::vector<std::string>{"graph_bad"},
+                  "[rs-missing-colour] graph_bad told");
+    CHECK_MESSAGE(!Game(*p).Resource<PO::PerformanceOverlayGraph>()->shown, "[rs-missing-colour] no graph");
+    CHECK_MESSAGE(GraphPass() == nullptr, "[rs-missing-colour] no graph");
+}
+
+TEST_CASE("performance_overlay: a font or document asset refused or that does not load is told, which and why, and nothing is shown") {
+    // An id the catalog does not have (refused at the request), and an asset that is not one (failed to load): a font
+    // for the engine's document, the author's document.
+    struct Case {
+        const char* font;
+        const char* document;
+        const char* told;
+    };
+    for (const Case c : {Case{"test.performance_overlay.none", "", "test.performance_overlay.none"}, Case{kNotFont, "", kNotFont},
+                         Case{kFont, "test.performance_overlay.none", "test.performance_overlay.none"}, Case{kFont, kNotDocument, kNotDocument}}) {
+        CAPTURE(c.told);
+        Setup setup;
+        setup.options->font = c.font;
+        setup.options->document = c.document;
+        auto p = Make(setup);
+        Frames(*p, 4);
+        const auto& told = Game(*p).Resource<PO::PerformanceOverlayFailure>()->asset;
+        REQUIRE_MESSAGE(told.has_value(), "[po-asset-failed] PerformanceOverlayFailure::asset");
+        CHECK_MESSAGE(GYO::Engine::Base::Describe(*told).find(c.told) != std::string::npos, "[po-asset-failed] " << GYO::Engine::Base::Describe(*told));
+        CHECK_MESSAGE(OverlayRoots(Game(*p)).empty(), "[po-asset-failed] no root");
         CHECK(GraphPass() == nullptr);
         CHECK(History(Game(*p)).Size() == 4);
     }
     auto p = Make();
     Frames(*p, 3);
-    CHECK_MESSAGE(!Game(*p).Resource<PO::PerformanceOverlayFontFailure>()->failure.has_value(), "[po-font-ok]");
+    CHECK_MESSAGE(!Game(*p).Resource<PO::PerformanceOverlayFailure>()->asset.has_value(), "[po-asset-ok]");
     // Carried by the executable, listed by no World: no options is no error.
     Setup unlisted;
     unlisted.listed = false;

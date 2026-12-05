@@ -3,6 +3,8 @@
 #include "../../common/Paths.hpp"
 
 #include <cerrno>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -56,6 +58,25 @@ public:
             }
             buffer.resize(buffer.size() * 2);
         }
+    }
+
+    Base::Result<std::uint64_t, OSError> ResidentBytes() const override {
+        // /proc/self/statm: the sizes in pages; the second is the resident one.
+        std::FILE* statm = std::fopen("/proc/self/statm", "r");
+        if (statm == nullptr) {
+            const int error = errno;
+            return Base::Err(MakeOSError(OSErrorCode::Unsupported, "cannot read the resident memory",
+                {NativeErrorDomain::Errno, error}));
+        }
+        unsigned long long size = 0;
+        unsigned long long resident = 0;
+        const int read = std::fscanf(statm, "%llu %llu", &size, &resident);
+        std::fclose(statm);
+        const long page = ::sysconf(_SC_PAGESIZE);
+        if (read != 2 || page <= 0) {
+            return Base::Err(OSError::Make(OSErrorCode::Unsupported, "cannot read the resident memory: /proc/self/statm"));
+        }
+        return static_cast<std::uint64_t>(resident) * static_cast<std::uint64_t>(page);
     }
 
     Base::Result<std::string, OSError> UserDataBase() const override {

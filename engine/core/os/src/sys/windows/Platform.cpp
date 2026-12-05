@@ -33,6 +33,9 @@ public:
     Base::Result<std::string, OSError> NativeExecutablePath() const override {
         return Base::Err(OSError::Make(OSErrorCode::Unsupported, "not used on Windows"));
     }
+    Base::Result<std::uint64_t, OSError> ResidentBytes() const override {
+        return Base::Err(OSError::Make(OSErrorCode::Unsupported, "not used on Windows"));
+    }
 
     // The Roaming AppData known folder (%APPDATA%). SHGetFolderPathW wraps
     // SHGetKnownFolderPath (FOLDERID_RoamingAppData) and lives in shell32, which

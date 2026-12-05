@@ -36,6 +36,8 @@ public:
     [[nodiscard]] virtual bool CaseSensitivePaths() const noexcept = 0;
     // Process: the executable's path as the OS reports it (not yet checked for UTF-8).
     [[nodiscard]] virtual Base::Result<std::string, OSError> NativeExecutablePath() const = 0;
+    // Process: the bytes the process has resident in physical memory.
+    [[nodiscard]] virtual Base::Result<std::uint64_t, OSError> ResidentBytes() const = 0;
     // Files: the directory every application's user data directory is made in,
     // absolute, in '/' form (not yet checked for UTF-8); IOFailed when the
     // platform cannot name one (sys/UserData.cpp).
