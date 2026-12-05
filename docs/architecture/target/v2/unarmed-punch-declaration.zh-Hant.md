@@ -1,6 +1,6 @@
 # 空手揮拳：事前宣告（`v8-arch-gyo2-unarmed-punch`）
 
-任務卡 2026-11-30。這份是事前宣告；修訂 4 已由使用者核准（修訂 5），**修訂 7 也已核准**（修訂 8，「#397 修訂 7 核准，Jab／Cross 隨機」）。實作排在換槍 #384 合併之後（F1，已定）。**收槍的目標怎麼記（K）已定 K3′**（修訂 12）；K3′ 的實作排在 #427（音效）合併進 `gyo2` 之後。修訂 12 已由使用者動工前核准（「#397 修訂 12 核准」）；**修訂 13（第一人稱的事件表）是使用者已定的方向，照主會話的指示寫完直接做**；修訂 14（玩家身上的 `WeaponTiming` 公開）是主會話判的；修訂 16（第一人稱表的 `seconds` 與拳頭的片段）是使用者定的（主會話轉來）；修訂 17 是照已定的 K3′ 實作；修訂 18（開槍聲看武器的格式）、修訂 19（sfx 沒有 groups 時武器的聲音）是主會話判的。作者 Opus 5.5／high。
+任務卡 2026-11-30。這份是事前宣告；修訂 4 已由使用者核准（修訂 5），**修訂 7 也已核准**（修訂 8，「#397 修訂 7 核准，Jab／Cross 隨機」）。實作排在換槍 #384 合併之後（F1，已定）。**收槍的目標怎麼記（K）已定 K3′**（修訂 12）；K3′ 的實作排在 #427（音效）合併進 `gyo2` 之後。修訂 12 已由使用者動工前核准（「#397 修訂 12 核准」）；**修訂 13（第一人稱的事件表）是使用者已定的方向，照主會話的指示寫完直接做**；修訂 14（玩家身上的 `WeaponTiming` 公開）是主會話判的；修訂 16（第一人稱表的 `seconds` 與拳頭的片段）是使用者定的（主會話轉來）；修訂 17 是照已定的 K3′ 實作；修訂 18（開槍聲看武器的格式）、修訂 19（sfx 沒有 groups 時武器的聲音）是主會話判的；修訂 20（撿槍走正常換手、開槍聲從 `sync_seconds` 的對齊點起播）是使用者定的（主會話轉來），在 #397 合併後用後續 PR 做。作者 Opus 5.5／high。
 
 修訂 1（2026-11-30）：照主會話轉來的使用者問題「第一人稱的動畫，能不能用第三人稱的來改？」，第 2.4 節加 `Model::Retarget` 的查證與兩套 rest pose 的比較，第 3 節加網路查證（UAL 能不能做第一人稱），決策點 E 改成主會話給的三個方向（E1 離線、E2 執行期、E3 真第一人稱）加 E4（E2 原型→E1 精修）、E5（不畫）。推薦不變（E1）。
 
@@ -61,6 +61,15 @@
 
 修訂 18（2026-12-04）：**開槍聲看武器（第 4.8 節）照 A 做**（主會話判，不交使用者；使用者要推翻時主會話再轉）。主會話的理由：沒有推翻使用者的決定（#427 的 sfx 格式是卡片自己的設計）；A 讓 `sfx.json` 管「怎麼聽到」、武器表管「播哪個聲音」，格式說的就是實際行為；B 留下沒人讀的 clip，C 只做了第 4.8 節的一半。格式與播放在第 4.8 節。卡片自判一點：**開槍 cue 也不帶 `group`**——武器的 `shoot` 用 `ParseEventSound` 的格式，本來就必填 `group`，cue 再帶一個就有一邊沒人讀（已告知音效卡）。和音效卡（G4，PR #435）的分工：`sfx.json` 只由本批升 v7；G4 只放寬讀取、不升版；`SoundCues.cpp` 的 cue 迴圈兩邊都動，後合併的一方解衝突（`IsShotCue` 的分支留在「有寫」那一邊）。`SoundCuesTests.cpp` 的期望值改變寫進 dev_log 的改判定的檢證（停止條件 7，照主會話先前的條件）。
 修訂 19（2026-12-05）：**sfx 沒有 groups 時武器的聲音**（主會話判 A，HANDOFF `v8-arch-gyo2-sound-groups-absent`；#435 的審查發現）。`ParseEventSound` 不動；呼叫端 `LoadViewmodel` 在 sound settings 整段沒有群組時跳過那個聲音（`magazine_in`、`shoot`）、記一次 log；群組有寫但沒有那個名字，照舊拒絕。本分支的 `ParseSoundSettings` 要求每個帶 clip 的 cue 都有群組，所以「沒有群組」要等 #435（只寫版本的 `sfx.json`）才出現；端到端的測試由後合併的一方補（本批後合併就在 merge #435 時補）。同批也照第 6 步的審查改：開槍聲的 gain 乘積上限 4（`present::Scaled`；volume 4 × gain 4 原本是 16，超過混音器的 `kMaxGain` 8 會 assert）、拿掉 `HeldChange::target`（沒有正式程式讀）、撿起時正在換的判定補測試。
+
+修訂 20（2026-12-05）：**撿槍走正常換手；`sync_seconds` 是音檔裡的對齊點，開槍聲從那裡起播**（使用者定，主會話轉來；#397 第 6 步審查留給主會話的兩題）。#397 已合併（`efeb9dd2a`），本修訂是後續 PR（分支 `claude/gyo2-punch-pickup-sync`，從 `origin/gyo2` `f767dc596` 開）。
+1. **撿槍**（HANDOFF `v8-arch-gyo2-unarmed-pickup-sync-seconds`，原話「兩題都照你的建議」；改修訂 17 第 2 點與第 13.1 節 #9）：空手（`slot == 0` 且沒在換）撿起武器時，不再整個換成 `Holding(plan.slot)`，改成開始一次換手：`target = plan.slot`、`since` 是撿起那一步的 tick（`Interacted::tick`，和 `PickupRecord` 同一個）。之後由 `SwitchWeapons` 照一般換手走：拳頭收起（拳頭的 `hide_seconds`）→ 換到那一格 → 槍拔出（槍的 `draw_seconds`，`readyTick`），拔出前不能開槍。拳頭還在拔出時（收槍剛走完）撿起，拳頭的拔出被切掉，和按數字鍵換槍時一樣（`-weapon-switch-draw-interrupt`），`readyTick` 不歸零、等換到槍時改成槍的。理由（主會話，使用者採納）：撿槍不該跳過換手的時間成本，否則「收槍→撿槍」比正常換槍快。正在換的時候撿起，照舊只放進那一格、不動換手（`[ws-pickup-changing]`）。聲音跟著換手：撿起後會聽到收起與拔出（`PlayerSoundWatch` 不用改；`[sound-pickup-not-draw]` 的單元測試判定不變，只改註解）。
+2. **`sync_seconds`**（HANDOFF `v8-arch-gyo2-shot-sound-sync-offset`；使用者問「那我如何對其音效？例如換彈時的音效我如何與音頻文件對其。」，看完主會話的 A、B 後原話「改選B」；同一題先前的「開槍聲寫了就拒絕」作廢；改第 4.8 節的格式）：`sync_seconds` 只有一個意思：**音檔裡的對齊點**（事件在音檔的第幾秒被聽到）。兩種聲音都改成選填，不寫＝不對齊、從頭播，不可為負。
+   - `magazine_in`：照舊，提前 `sync_seconds` 起播，讓對齊點落在 `magazine_in` 那一刻（`ClientWorld.cpp` 換彈聲那一段）。不寫＝在 `magazine_in` 那一刻從頭播。
+   - `shoot`：在開槍那一刻起播，從對齊點開始，前段跳過：`PlayRequest::clipOffset`（Engine 混音器，`Mixer.hpp:58-60`）＝`present::SyncFrames(sound, AU::kSampleRate)`（`sync_seconds × 48000`，取最近的 frame）。不寫＝從頭播。
+   - 出貨的 Nailer、AK 的 `shoot` 拿掉 `"sync_seconds": 0.0`（不寫就是從頭播，聽起來不變）；`magazine_in` 的 0.33 不動。
+3. **測試與突變**：新測試 `[ws-pickup-change]`（拳頭拔出中撿起 AK：開始換手、`since` 是撿起那一步、拳頭收起後換到 AK、`readyTick` 是撿起 + 拳頭收起 + AK 拔出、拔出前開槍不出、拔完開一槍）；`[sound-sync-optional]`（不寫對齊點讀得進來、是 0）；`[sound-sync-frames]`（秒換 frame，0.25 s＝12000、最近的 frame、超過上限取最大值）；`[pvp-shot-sound-sync]`（Client 端到端：Nailer 的對齊點改 0.1 s，開一槍後 Client 的混音器裡有一個排程中的播放從第 4800 個 frame 起播）；拒絕的輸入加「開槍聲的對齊點是負的」。期望值改變的既有測試（`[pu-local-pickup]`、`[ws-pickup-ak]`、Local World 的撿起）寫在第 9.6 節與 dev_log 的改判定的檢證。突變照 D184：新的、find 改寫的、殺它們的測試被改到的。
+4. **A/B（第 9.5 節）不重跑**（沒有跑，是讀程式的判斷）：核心 PvP 的腳本只按跳、開火、換彈、蹲（`tests/object_fps_pvp/script/CorePvpScript.cpp:385-389`），不按互動，所以沒有撿起；每個玩家進場就拿 Nailer（同檔 `:276-277`），撿起的分支（`slot == 0`）也進不去。武器的事件聲音只有 Client 的聲音讀，腳本的結果行不讀。各 digest 有沒有變沒有查；就算變，也在第 9.5 節「允許不同」裡。審查認為要跑時再跑。
 
 **使用者原話**（最初）：「我要加一個功能，應該不算複雜，就是空手的情況下如果是用使用射擊鍵（鼠標左鍵）就是揮拳，動畫應該在UAL系列裡面有。」
 
@@ -358,7 +367,7 @@ A4 之後的接法：
 - 聲音：開槍聲現在是看 `lastShotTick` 播同一個聲音（`ClientWorld.cpp:1173-1188`）。揮拳也會寫 `lastShotTick`，**會播出射釘槍的槍聲**。所以本批把「開槍聲」改成看目前的武器：現在開槍聲是固定的 `present::SoundCue::LocalShot`／`RemoteShot`，不是每把武器各一個；本批讓聲音由武器的定義帶（帶在哪一個檔，實作時照現有的 `viewmodel.event_sounds.json` 這類每把各一份的檔定，第 11 節），拳頭沒有聲音素材＝不播；第三人稱別人開槍的聲音一樣看那個人目前的武器。揮拳、打中的音效有素材時另加（第 7 節）。
 - **格式（修訂 18，A）**：
   - `audio/sfx.json` version 6 → 7：`local_shot`、`remote_shot` 只有 `volume`（必填）與 `maximum_distance`（選填），是「開槍聲多大聲、傳多遠」；寫了 `clip` 或 `group` 是讀檔錯誤（`present::IsShotCue`）。其他 11 個 cue 不變。
-  - 每把武器的 `viewmodel.event_sounds.json`（version 2 不變）的 `events` 加選填的 `"shoot"`，格式同 `magazine_in`（`sound_asset_id`、`sync_seconds`、`gain`、`group`；`sync_seconds` 寫 0＝在開槍那一刻）。Nailer、AK 寫 `gun_shoot`、gain 1.0、`effects`；拳頭沒有 `event_sounds` 檔＝不播。
+  - 每把武器的 `viewmodel.event_sounds.json`（version 2 不變）的 `events` 加選填的 `"shoot"`，格式同 `magazine_in`（`sound_asset_id`、`gain`、`group`，選填的 `sync_seconds`；**修訂 20**：`sync_seconds` 是音檔裡的對齊點，兩種聲音都選填、不寫＝從頭播；開槍聲在開槍那一刻從對齊點起播〔`clipOffset`〕，換彈聲照舊提前起播）。Nailer、AK 寫 `gun_shoot`、gain 1.0、`effects`；拳頭沒有 `event_sounds` 檔＝不播。
   - 播放：自己＝置中、音量 `LocalShot.volume × shoot.gain`；別人＝`HeardGains(RemoteShot, …)`（距離、遮擋照 RemoteShot）× `shoot.gain`；group 用武器的。開槍的人目前的武器讀 Client 的 `HeldView.weapon`。出貨的值和改前相同（gain 1.0、同一個 clip、同一個 group），聽起來不變。
 - **別家對照**：本機查得到的是 Doom 3：角色身上的聲音是它自己定義裡的 `snd_*` 鍵（`~/Code/GitHome/doom3-files/neo/game/Actor.cpp:685-688`，頭部附件照抄身體定義的 `snd_*`）——每個實體自帶聲音，和「每把武器自帶開槍聲」同一型。本機的 Doom 3 只有 11 個檔，沒有武器的那一份。Source（`weapon_*.txt` 的 SoundData）、Unreal Lyra 未讀到原始碼（本機的 Source SDK 只有 NPC 等幾個檔），不當出處。
 
@@ -533,6 +542,7 @@ v8-arch-gyo2-unarmed-punch（一個 PR，開向 gyo2；#384 與持握批 T1 合�
 | #384 的 `[ws-one-weapon]`、`[ws-ignore]`（修訂 17） | 兩個迴圈拿掉 `select = 255`（以前代表「超過角色欄位」，現在是收槍）；「超過欄位」由 `7` 繼續守；拳頭在手上時 `255` 不理，另立 `[ws-holster-in-hand]` | 4.9 節；K3′ 第 13.3 節 |
 | K3′ 的「沒在換」寫法（修訂 17） | 第 13.3 節的 10 處：`target` 從 0 改成等於 `slot` | 第 13.3 節 |
 | #427 的 `SoundCuesTests.cpp`（修訂 18） | `LocalShot.clip == gun_shoot` → 開槍 cue 沒有 clip；「每個 cue 在 effects」→「有 clip 的 cue」；拒絕的輸入換成還有 group 的 cue；`[sound-assets-load]` 跳過空 clip、加武器的 `shoot` | 第 4.8 節（A，主會話判；停止條件 7 照主會話給的條件逐條寫進 dev_log） |
+| 撿起的槍直接在手上（修訂 20） | `[pu-local-pickup]`：撿起後「`slot == kPrimary`」→「`target == kPrimary`」，換手走完（1 s）後才查 `slot == kPrimary`，換彈的部分照舊；`[ws-pickup-ak]`：「`ActiveItem{2, 2, 0, 0}`（立刻拿上手）」→「`ActiveItem{0, 2, 撿起的 tick, 0}`（開始換手）」，走完後 `slot == 2` 再開槍；Local World 的撿起：「`slot == kPrimary`」→「`target == kPrimary`」（撿起後只跑 5 步，拳頭還沒收完） | 修訂 20 第 1 點（使用者定）；新寫法由 `[ws-pickup-change]` 守住時間 |
 | 刪除或合併的測試 | 沒有 | — |
 
 守的性質、緩的面、締的面、其他判定是否繼續守、證據位置，寫在 dev_log；檢證者 Opus／high 照實際資料確認。

@@ -24,6 +24,8 @@
 namespace GYO::Engine::Render {
 
 struct ExtractedCamera;
+struct ColorGrading;
+struct DistanceFog;
 
 // Light from far away, the same direction everywhere (the sun; Bevy's DirectionalLight,
 // bevy_light/src/directional_light.rs:73). With shadowMapsEnabled it casts shadows (C declaration 2.3; Design
@@ -230,8 +232,18 @@ struct ExtractedLights final {
 // An ambient light's colour, linear, times its brightness.
 [[nodiscard]] Math::Vec3 AmbientOf(Color8 color, float brightness) noexcept;
 
-// What one 3D camera's lighting takes of the camera: its position, its exposure, its tonemapping curve and its
-// view-space depth row; no lights, no ambient light and no shadow (Queue3d's pass starts with it).
+// A camera's ColorGrading as its tonemapping takes it (Bevy's From<ColorGrading> for ColorGradingUniform,
+// bevy_render/src/view/mod.rs:818-882): the white balance's matrix worked out from the white point (D65 moved by the
+// temperature and the tint, through the LMS space, :829-858), the sections' values by section, and the parts that run
+// (Bevy's tonemapping_key_flags, bevy_core_pipeline/src/tonemapping/mod.rs:340-356: a hue other than 0, a temperature or
+// tint other than 0, a section other than the default). The one rule the tonemapping pass and the lit materials share.
+[[nodiscard]] ViewColorGrading ViewColorGradingOf(const ColorGrading& grading);
+// A camera's DistanceFog as a lit material takes it (Bevy's prepare_fog, bevy_pbr/src/render/fog.rs:60-110): its colours
+// decoded to linear light (alpha its strength), its falloff's kind and values.
+[[nodiscard]] ViewFog ViewFogOf(const DistanceFog& fog);
+
+// What one 3D camera's lighting takes of the camera: its position, its exposure, its tonemapping curve, its colour
+// grading, its fog and its view-space depth row; no lights, no ambient light and no shadow (Queue3d's pass starts with it).
 [[nodiscard]] ViewLighting ViewLightingOf(const ExtractedCamera& camera);
 
 // The lights one 3D camera's pass holds (Pass3D::lighting; render-pipeline declaration 19.3 point 3), its

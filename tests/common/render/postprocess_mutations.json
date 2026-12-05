@@ -1,0 +1,386 @@
+{
+  "version": 1,
+  "description": "Declared mutants of the bloom, the distance fog and the colour grading (render-pipeline D declaration section 1, v8-arch-gyo2-render-d1; 判定 D1-1 to D1-6; render RD〔bloom〕, RD〔霧〕, RD-14, RD-4, RD-18; threshold 30). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The gb-, gf-, gg- and gl- expectations need a GPU (label gpu, Lavapipe); the shader ones rebuild the embedded shaders. From the declaration's candidates (1.5), with the order mutant split in three (after the tonemapping, before the resolve, after the author's PostProcess) and three of the bloom's shaders added (Karis's average, the first downsample's read rectangle, the upsample's factor) and the in-shader grading's input (D1-6's second place). Kept elsewhere, not repeated: the tonemapping pass's grading lanes (cp-hdr- and tm-pass- of hdr_mutations.json, whose finds now carry camera.grading). Not added (with the reason): Bloom's aspect (Bevy's BloomUniforms::aspect is read by no shader, so not ported); the threshold's clamp bounds and the 0.00001 guards (no stimulus reaches them); Bevy's UNIFORM_SCALE path (the same taps as the general path at scale 1: one path here).",
+  "mutants": [
+    {
+      "id": "pp-bloom-mip-count-one-less",
+      "what": "D1-1: the chain one level short of Bevy's (ilog2 less two)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-1",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/src/Bloom.cpp",
+      "find": "3U) - 2U;",
+      "replace": "3U) - 3U;",
+      "target": "gyo_render_tests",
+      "cases": "render: the chain's levels*",
+      "expect": "\\[bloom\\-mip\\-count\\]"
+    },
+    {
+      "id": "pp-bloom-mip-size-square",
+      "what": "D1-1: level 0 not in the viewport's proportion (square)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-1",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/src/Bloom.cpp",
+      "find": "const TargetSize base{scaled(viewport.width), scaled(viewport.height)};",
+      "replace": "const TargetSize base{scaled(viewport.height), scaled(viewport.height)};",
+      "target": "gyo_render_tests",
+      "cases": "render: the chain's levels*",
+      "expect": "\\[bloom\\-mip\\-size\\]"
+    },
+    {
+      "id": "pp-bloom-blend-no-boost",
+      "what": "D1-1: the blend factor without its low-frequency boost",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-1",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/src/Bloom.cpp",
+      "find": "return (bloom.intensity + lowFrequencyBoost) * highPass;",
+      "replace": "return bloom.intensity * highPass;",
+      "target": "gyo_render_tests",
+      "cases": "render: the blend factor*",
+      "expect": "\\[bloom\\-blend\\]"
+    },
+    {
+      "id": "pp-bloom-energy-alpha-zero",
+      "what": "D1-2: EnergyConserving's upsample writes alpha 0 (added, not conserved)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-2",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/src/Bloom.cpp",
+      "find": "p.scaleBlend[3] = bloom.compositeMode == Bloom::CompositeMode::EnergyConserving ? factor : 0.0F;",
+      "replace": "p.scaleBlend[3] = 0.0F;",
+      "target": "gyo_render_tests",
+      "cases": "render: BloomPasses*",
+      "expect": "\\[bloom\\-up\\-factor\\]"
+    },
+    {
+      "id": "pp-bloom-threshold-no-softness",
+      "what": "D1-1: the threshold's knee without the softness",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-1",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/src/Bloom.cpp",
+      "find": "const float knee = threshold * std::clamp(bloom.prefilter.thresholdSoftness, 0.0F, 1.0F);",
+      "replace": "const float knee = 0.0F;",
+      "target": "gyo_render_tests",
+      "cases": "render: BloomPasses*",
+      "expect": "\\[bloom\\-threshold\\]"
+    },
+    {
+      "id": "pp-bloom-last-onto-level0",
+      "what": "D1-2: the last upsample onto the chain's level 0, not the camera's picture",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-2",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/src/Bloom.cpp",
+      "find": "mips[0], camera.picture->colour, up(0));",
+      "replace": "mips[0], mips[0], up(0));",
+      "target": "gyo_render_tests",
+      "cases": "render: BloomPasses*",
+      "expect": "\\[bloom\\-passes\\-last\\]"
+    },
+    {
+      "id": "pp-bloom-targets-every-frame",
+      "what": "D1-2: BloomTargets made again every frame",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-2",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/src/Bloom.cpp",
+      "find": "if (same != targets.chains.end()) {",
+      "replace": "if (false && same != targets.chains.end()) {",
+      "target": "gyo_render_tests",
+      "cases": "render: BloomTargets*",
+      "expect": "\\[bloom\\-sync\\-kept\\]"
+    },
+    {
+      "id": "pp-bloom-extract-without-hdr",
+      "what": "D1-2: Bloom extracted on a camera without Hdr",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-2",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "b != nullptr && camera.hdr) camera.bloom = *b;",
+      "replace": "b != nullptr) camera.bloom = *b;",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: a Hdr camera's Bloom*",
+      "expect": "\\[bloom\\-extract\\-no\\-hdr\\]"
+    },
+    {
+      "id": "pp-bloom-after-tonemapping",
+      "what": "D1-2: the bloom after the tonemapping (in Overlay, past the output pass)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-2",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/src/Compose.cpp",
+      "find": "if (phase == CameraPhase::PostProcess) {",
+      "replace": "if (phase == CameraPhase::Overlay) {",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: a Hdr camera's Bloom*",
+      "expect": "\\[bloom\\-order\\]"
+    },
+    {
+      "id": "pp-bloom-before-resolve",
+      "what": "D1-2: with Msaa, the bloom before the resolve (reading last frame's picture)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-2",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/src/Compose.cpp",
+      "find": "            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);\n            if (phase == CameraPhase::PostProcess) {\n                for (PassFullscreen& pass : BloomPasses(shaders, camera)) out.passes.push_back(std::move(pass));\n            }\n",
+      "replace": "            if (phase == CameraPhase::PostProcess) {\n                for (PassFullscreen& pass : BloomPasses(shaders, camera)) out.passes.push_back(std::move(pass));\n            }\n            AppendSurfaceChange(camera, on, SurfaceOf(phase), first, shaders, out);\n            on = SurfaceOf(phase);\n",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: a Hdr camera's Bloom*",
+      "expect": "\\[bloom\\-order\\]"
+    },
+    {
+      "id": "pp-bloom-after-author-post",
+      "what": "D1-2: the bloom after the author's PostProcess passes",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-2",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/src/Compose.cpp",
+      "find": "                for (PassFullscreen& pass : BloomPasses(shaders, camera)) out.passes.push_back(std::move(pass));\n            }\n            Append(phases[phase], out);\n",
+      "replace": "            }\n            Append(phases[phase], out);\n            if (phase == CameraPhase::PostProcess) {\n                for (PassFullscreen& pass : BloomPasses(shaders, camera)) out.passes.push_back(std::move(pass));\n            }\n",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: a Hdr camera's Bloom*",
+      "expect": "\\[bloom\\-order\\]"
+    },
+    {
+      "id": "pp-bloom-no-karis",
+      "what": "D1-4: the first downsample without Karis's average",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-4",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/shaders/bloom_downsample.frag.hlsl",
+      "find": "    return 1.0f / (1.0f + luma);",
+      "replace": "    return 1.0f + 0.0f * luma;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu bloom: a bright pixel*",
+      "expect": "\\[gb\\-reference\\]"
+    },
+    {
+      "id": "pp-bloom-read-rect-ignored",
+      "what": "D1-4: the first downsample reads the whole picture, not the camera's viewport",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-4",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/shaders/bloom_downsample.frag.hlsl",
+      "find": "SampleInput13Tap(readRect.xy + input.uv * readRect.zw, true)",
+      "replace": "SampleInput13Tap(input.uv, true)",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu bloom: a camera's viewport*",
+      "expect": "\\[gb\\-viewport\\-reference\\]"
+    },
+    {
+      "id": "pp-bloom-upsample-unscaled",
+      "what": "D1-4: the upsample's tent not times the blend factor",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-4",
+        "render RD〔bloom〕"
+      ],
+      "file": "engine/modules/render/shaders/bloom_upsample.frag.hlsl",
+      "find": "SampleInput3x3Tent(input.uv) * scaleBlend.z, scaleBlend.w",
+      "replace": "SampleInput3x3Tent(input.uv), scaleBlend.w",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu bloom: a bright pixel*",
+      "expect": "\\[gb\\-reference\\]"
+    },
+    {
+      "id": "pp-fog-view-z",
+      "what": "D1-5: the fog's distance along view z, not its length (fog.wesl uses length)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-5",
+        "render RD〔霧〕"
+      ],
+      "file": "engine/modules/render/shaders/Fog.hlsli",
+      "find": "const float distance = length(viewToWorld);",
+      "replace": "const float distance = abs(viewToWorld.z);",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu fog: each falloff*",
+      "expect": "\\[gf\\-linear\\]"
+    },
+    {
+      "id": "pp-fog-exponential-squared-unsquared",
+      "what": "D1-5: ExponentialSquared without its square (as Exponential)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-5",
+        "render RD〔霧〕"
+      ],
+      "file": "engine/modules/render/shaders/Fog.hlsli",
+      "find": "colour.a *= 1.0f - 1.0f / exp(d * d);",
+      "replace": "colour.a *= 1.0f - 1.0f / exp(d);",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu fog: each falloff*",
+      "expect": "\\[gf\\-exponential\\-squared\\]"
+    },
+    {
+      "id": "pp-fog-atmospheric-swapped",
+      "what": "D1-1: Atmospheric's extinction and inscattering swapped",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-1",
+        "render RD〔霧〕",
+        "render RD-4"
+      ],
+      "file": "engine/modules/render/src/Lights.cpp",
+      "find": "            out.be = f.extinction;\n            out.bi = f.inscattering;",
+      "replace": "            out.be = f.inscattering;\n            out.bi = f.extinction;",
+      "target": "gyo_render_tests",
+      "cases": "render: a fog is packed*",
+      "expect": "\\[fog\\-atmospheric\\]"
+    },
+    {
+      "id": "pp-fog-colour-not-decoded",
+      "what": "D1-1: the fog's colour taken as bytes, not decoded to linear light",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-1",
+        "render RD〔霧〕"
+      ],
+      "file": "engine/modules/render/src/Lights.cpp",
+      "find": "const Math::Vec3 colour = LinearOf(fog.color);",
+      "replace": "const Math::Vec3 colour{fog.color.r / 255.0F, fog.color.g / 255.0F, fog.color.b / 255.0F};",
+      "target": "gyo_render_tests",
+      "cases": "render: a fog is packed*",
+      "expect": "\\[fog\\-colour\\-decoded\\]"
+    },
+    {
+      "id": "pp-fog-flag-ignored",
+      "what": "D1-1: fogEnabled not looked at (always on)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-1",
+        "render RD-18"
+      ],
+      "file": "engine/modules/render/src/StandardMaterial.cpp",
+      "find": "p.flags[3] = material.fogEnabled ? 1.0F : 0.0F;",
+      "replace": "p.flags[3] = 1.0F;",
+      "target": "gyo_render_tests",
+      "cases": "render: a camera's fog goes*",
+      "expect": "\\[fog\\-flag\\]"
+    },
+    {
+      "id": "pp-fog-after-curve",
+      "what": "D1-5: on a target of bytes the fog mixed after the curve",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-5",
+        "render RD〔霧〕"
+      ],
+      "file": "engine/modules/render/shaders/standard.frag.hlsl",
+      "find": "    if (flags.w > 0.5f)\n    {\n        light = ApplyFog(light, input.worldPosition);\n    }\n    const GpuView view = viewBuffer[0];\n    return float4(LinearToSrgb(ToneMapping(view.counts.z, light.rgb, view.grading)), saturate(light.a));",
+      "replace": "    const GpuView view = viewBuffer[0];\n    light.rgb = ToneMapping(view.counts.z, light.rgb, view.grading);\n    if (flags.w > 0.5f)\n    {\n        light = ApplyFog(light, input.worldPosition);\n    }\n    return float4(LinearToSrgb(light.rgb), saturate(light.a));",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu fog: on a target of bytes*",
+      "expect": "\\[gf\\-before\\-curve\\]"
+    },
+    {
+      "id": "pp-fog-scattering-no-exposure",
+      "what": "D1-5: the directional light's scattering not times the exposure",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-5",
+        "render RD〔霧〕"
+      ],
+      "file": "engine/modules/render/shaders/Fog.hlsli",
+      "find": "* d.colour.rgb * view.cameraPositionExposure.w;",
+      "replace": "* d.colour.rgb;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu fog: a lit surface's*",
+      "expect": "\\[gf\\-scattering\\]"
+    },
+    {
+      "id": "pp-grading-none-grades",
+      "what": "D1-6: None grades (Bevy runs no tonemapping node for it)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-6",
+        "render RD-14"
+      ],
+      "file": "engine/modules/render/shaders/Tonemapping.hlsli",
+      "find": "    if (method == GYO_TONEMAP_NONE)\n    {\n        return c;\n    }\n    const uint parts",
+      "replace": "    const uint parts",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu hdr: the tonemapping pass grades*",
+      "expect": "\\[gg\\-none\\]"
+    },
+    {
+      "id": "pp-grading-linear-curved",
+      "what": "D1-6: Linear takes a curve (Reinhard's)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-6",
+        "render RD-14"
+      ],
+      "file": "engine/modules/render/shaders/Tonemapping.hlsli",
+      "find": "    case GYO_TONEMAP_LINEAR:\n    case GYO_TONEMAP_NONE:",
+      "replace": "    case GYO_TONEMAP_LINEAR:\n        return c / (1.0f + c);\n    case GYO_TONEMAP_NONE:",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu hdr: the tonemapping pass grades*",
+      "expect": "\\[gg\\-white\\-balance\\]"
+    },
+    {
+      "id": "pp-grading-post-saturation-before-curve",
+      "what": "D1-6: postSaturation before the curve",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-6",
+        "render RD-14"
+      ],
+      "file": "engine/modules/render/shaders/Tonemapping.hlsli",
+      "find": "    c = Tonemap(method, c);\n    return TonemappingSaturation(c, grading.exposureHueSaturationParts.z);",
+      "replace": "    c = TonemappingSaturation(c, grading.exposureHueSaturationParts.z);\n    return Tonemap(method, c);",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu hdr: the tonemapping pass grades*",
+      "expect": "\\[gg\\-post\\-saturation\\]"
+    },
+    {
+      "id": "pp-grading-balance-transposed",
+      "what": "D1-1: the white balance's matrix transposed",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-1",
+        "render RD-14"
+      ],
+      "file": "engine/modules/render/src/Lights.cpp",
+      "find": "sum += kLmsToRgb[k][i] * (kD65Lms[k] / whiteLms[k]) * kRgbToLms[j][k];",
+      "replace": "sum += kLmsToRgb[k][j] * (kD65Lms[k] / whiteLms[k]) * kRgbToLms[i][k];",
+      "target": "gyo_render_tests",
+      "cases": "render: the white balance's matrix*",
+      "expect": "\\[cg\\-balance\\]"
+    },
+    {
+      "id": "pp-grading-midtones-range-ignored",
+      "what": "D1-6: the sections' midtones range not looked at (Bevy's default taken)",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-6",
+        "render RD-14"
+      ],
+      "file": "engine/modules/render/shaders/Tonemapping.hlsli",
+      "find": "const float2 range = grading.midtonesRange.xy;",
+      "replace": "const float2 range = float2(0.2f, 0.7f);",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu hdr: the tonemapping pass grades*",
+      "expect": "\\[gg\\-sections\\-range\\]"
+    },
+    {
+      "id": "pp-grading-in-shader-ungraded",
+      "what": "D1-6: StandardMaterial on bytes tonemaps without the view's grading",
+      "guards": [
+        "render-pipeline-d-declaration 判定 D1-6",
+        "render RD-14",
+        "render RD-4"
+      ],
+      "file": "engine/modules/render/shaders/standard.frag.hlsl",
+      "find": "ToneMapping(view.counts.z, light.rgb, view.grading)",
+      "replace": "ToneMapping(view.counts.z, light.rgb, (GpuColorGrading)0)",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu lighting: on a target of bytes the shader grades*",
+      "expect": "\\[gl\\-grading\\-in\\-shader\\]"
+    }
+  ]
+}

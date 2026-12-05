@@ -106,8 +106,9 @@ struct PlayerSave final {
 [[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> ReadSave(const std::string& path);
 // Writes the whole save as the file at path (in one step: WriteLocalText).
 [[nodiscard]] GYO::Engine::Base::Result<void, SaveFailure> WriteSave(const std::string& path, const PlayerSave& save);
-// The save at path read, changed and written whole: every write of the save goes this way, so what change does not
-// touch stays as it is. A save that does not read is not written. The save as written.
+// The save at path read, changed and written whole, so what change does not touch stays as it is: every write of the
+// save goes this way but a merchant's (GiveOfferToSave, client/Merchants.hpp), which reads and writes the same way and
+// does not write when what it gives does not fit. A save that does not read is not written. The save as written.
 [[nodiscard]] GYO::Engine::Base::Result<PlayerSave, SaveFailure> RewriteSave(const std::string& path,
                                                                              const std::function<void(PlayerSave&)>& change);
 

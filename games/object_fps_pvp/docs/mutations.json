@@ -6611,13 +6611,13 @@
   },
   {
    "id": "pu-no-active-on-pickup",
-   "what": "a weapon picked up empty-handed is not held",
+   "what": "a weapon picked up empty-handed is not changed to",
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "holding.Get() = ActiveItem::Holding(plan.slot);",
-   "replace": "holding.Get() = ActiveItem::Holding(0);",
+   "find": "                    holding->target = plan.slot;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: E at a gun*",
    "expect": "pu-local-pickup"
@@ -6707,7 +6707,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/Pickups.cpp",
-   "find": "        if (!PlanInstance(tables, point.content.definition, point.content.rounds, point.content.count, reason)) {\n            throw std::runtime_error(\"content: \" + reason);\n        }\n",
+   "find": "    if (!PlanInstance(tables, content.definition, content.rounds, content.count, reason)) throw std::runtime_error(at + \": \" + reason);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a pickup point's data*",
@@ -10044,16 +10044,16 @@
   },
   {
    "id": "pvp-k3-pickup-not-holding",
-   "what": "a weapon picked up empty-handed sets the slot only (target left 0)",
+   "what": "a weapon picked up empty-handed sets the slot, not the change's target",
    "guards": [
     "unarmed-punch-declaration 13.4 (K3′)"
    ],
    "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
-   "find": "holding.Get() = ActiveItem::Holding(plan.slot);",
+   "find": "holding->target = plan.slot;",
    "replace": "holding->slot = plan.slot;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: pickups: the training map*",
-   "expect": "ws\\-pickup\\-ak"
+   "cases": "world: pickups: a weapon picked up empty-handed is put*",
+   "expect": "ws\\-pickup\\-change\\]"
   },
   {
    "id": "pvp-k3-held-change-never",
@@ -10288,6 +10288,84 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP sound settings parse*",
    "expect": "a cue with an empty clip"
+  },
+  {
+   "id": "pvp-pickup-held-at-once",
+   "what": "a weapon picked up empty-handed is in hand at once (no hide, no draw)",
+   "guards": [
+    "unarmed-punch-declaration revision 20 (v8-arch-gyo2-unarmed-pickup-sync-seconds)"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "                    holding->target = plan.slot;\n                    holding->since = used->tick;\n",
+   "replace": "                    holding.Get() = ActiveItem::Holding(plan.slot);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a weapon picked up empty-handed is put*",
+   "expect": "ws\\-pickup\\-change\\]"
+  },
+  {
+   "id": "pvp-pickup-since-kept",
+   "what": "a pickup's change keeps the last change's tick (the default weapon's hide skipped)",
+   "guards": [
+    "unarmed-punch-declaration revision 20 (v8-arch-gyo2-unarmed-pickup-sync-seconds)"
+   ],
+   "file": "games/object_fps_pvp/src/world/GroundItems.cpp",
+   "find": "                    holding->since = used->tick;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: a weapon picked up empty-handed is put*",
+   "expect": "ws\\-pickup\\-change\\]"
+  },
+  {
+   "id": "pvp-shot-sync-unsent",
+   "what": "a shot's sound is played from its clip's start, its sync point not sent",
+   "guards": [
+    "unarmed-punch-declaration revision 20 (v8-arch-gyo2-shot-sound-sync-offset)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "shot.group, present::SyncFrames(shot, AU::kSampleRate));",
+   "replace": "shot.group);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a shot's sound is played from*",
+   "expect": "pvp\\-shot\\-sound\\-sync"
+  },
+  {
+   "id": "pvp-sync-frames-none",
+   "what": "a sync point is no frames into its clip",
+   "guards": [
+    "unarmed-punch-declaration revision 20 (v8-arch-gyo2-shot-sound-sync-offset)"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "    const double frames = std::round(static_cast<double>(sound.syncSeconds) * framesPerSecond);",
+   "replace": "    const double frames = 0;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP event sounds: a sound's sync point*",
+   "expect": "sound\\-sync\\-frames"
+  },
+  {
+   "id": "pvp-sync-frames-truncated",
+   "what": "a sync point is truncated to a frame, not the nearest",
+   "guards": [
+    "unarmed-punch-declaration revision 20 (v8-arch-gyo2-shot-sound-sync-offset)"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "std::round(static_cast<double>(sound.syncSeconds) * framesPerSecond)",
+   "replace": "std::floor(static_cast<double>(sound.syncSeconds) * framesPerSecond)",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP event sounds: a sound's sync point*",
+   "expect": "the nearest frame"
+  },
+  {
+   "id": "pvp-sync-required",
+   "what": "an event sound's sync point is required (none written: refused)",
+   "guards": [
+    "unarmed-punch-declaration revision 20 (v8-arch-gyo2-shot-sound-sync-offset)"
+   ],
+   "file": "games/object_fps_pvp/src/present/SoundCues.cpp",
+   "find": "        if (data::HasMember(entry, \"sync_seconds\")) {",
+   "replace": "        if (true) {",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP event sounds: a weapon's event names*",
+   "expect": "sync_seconds"
   },
   {
    "id": "pvp-orders-unresolved",
@@ -11063,6 +11141,305 @@
    "guards": [
     "inventory-i4-data-declaration 7.3"
    ]
+  },
+  {
+   "id": "mc-give-partial",
+   "what": "an offer that does not fit gives the items before the one that does not",
+   "guards": [
+    "merchant declaration 4.3 (B3), 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "            return GiveResult{GiveRefusal{index, plan.refused}, {}, {}};",
+   "replace": "            return GiveResult{GiveRefusal{index, plan.refused}, result.carried, result.given};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: an offer that does not fit*",
+   "expect": "mc-give-no-room"
+  },
+  {
+   "id": "mc-shop-refused-to-stash",
+   "what": "what does not fit goes to the stash, the save written",
+   "guards": [
+    "merchant declaration 4.3 (B3), 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    if (given.refused) return given;\n",
+   "replace": "    if (given.refused) {\n        save->stash.push_back(StashedItem{rules.items[offer.items.front().definition].id, 0, 0});\n        (void)WriteSave(path, *save);\n        return given;\n    }\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: an offer given to the save*",
+   "expect": "mc-give-to-save"
+  },
+  {
+   "id": "mc-give-left-over",
+   "what": "part of a stack left over is not a refusal (the rest dropped, the others given)",
+   "guards": [
+    "merchant declaration 4.3 (B3), 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "        if (plan.refused || plan.left != 0) {",
+   "replace": "        if (plan.refused) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: an offer that does not fit*",
+   "expect": "mc-give-no-room"
+  },
+  {
+   "id": "mc-shop-refused-written",
+   "what": "an offer that does not fit still writes the save (unchanged)",
+   "guards": [
+    "merchant declaration 4.3 (B3), 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    if (given.refused) return given;\n",
+   "replace": "    if (given.refused) {\n        (void)WriteSave(path, *save);\n        return given;\n    }\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: an offer given to the save*",
+   "expect": "mc-give-to-save"
+  },
+  {
+   "id": "mc-give-unseen-stacks",
+   "what": "the carried list is not given to the plan: its stacks and slots unseen",
+   "guards": [
+    "merchant declaration 4.3 (B3), 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    for (std::size_t at = 0; at < result.carried.size(); ++at) held.push_back(entryOf(at));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: a box fills the stacks*",
+   "expect": "mc-give-merge"
+  },
+  {
+   "id": "mc-give-unknown-no-slot",
+   "what": "an entry whose item the rules do not know takes no slot",
+   "guards": [
+    "merchant declaration 4.3 (B3), 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "                             .slot = slotOf(item.slot),",
+   "replace": "                             .slot = definition ? slotOf(item.slot) : 0U,",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: what the save carries that the game does not know*",
+   "expect": "mc-give-unknown"
+  },
+  {
+   "id": "mc-shop-unreadable-written",
+   "what": "a save that does not read is written as the empty save",
+   "guards": [
+    "merchant declaration 4.3 (B3), 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    if (!save) return Base::Err(std::move(save).error());\n    GiveResult given",
+   "replace": "    if (!save) {\n        (void)WriteSave(path, PlayerSave{});\n        return Base::Err(std::move(save).error());\n    }\n    GiveResult given",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: an offer given to the save*",
+   "expect": "mc-give-to-save"
+  },
+  {
+   "id": "mc-give-once",
+   "what": "an offer whose last item is carried is not given again",
+   "guards": [
+    "merchant declaration 4.3 (B3), 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    GiveResult result;\n    result.carried.assign(carried.begin(), carried.end());\n",
+   "replace": "    GiveResult result;\n    for (const PW::CarriedItem& had : carried) {\n        if (had.item == rules.items[offer.items.back().definition].id) return GiveResult{GiveRefusal{0, std::nullopt}, {}, {}};\n    }\n    result.carried.assign(carried.begin(), carried.end());\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: asked again*",
+   "expect": "mc-give-repeat"
+  },
+  {
+   "id": "mc-load-unknown-item",
+   "what": "an offered item no item table has is read (as the first item)",
+   "guards": [
+    "merchant declaration 4.2, 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "    if (!definition) throw std::runtime_error(at + \".item '\" + id + \"' is no item's id\");",
+   "replace": "    if (!definition) return PickupContent{};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: a file that may not be read*",
+   "expect": "mc-load-errors"
+  },
+  {
+   "id": "mc-load-unchecked-instance",
+   "what": "an offered item’s state is not checked by PlanInstance",
+   "guards": [
+    "merchant declaration 4.2, 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/Pickups.cpp",
+   "find": "    if (!PlanInstance(tables, content.definition, content.rounds, content.count, reason)) throw std::runtime_error(at + \": \" + reason);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: a file that may not be read*",
+   "expect": "mc-load-errors"
+  },
+  {
+   "id": "mc-load-any-key",
+   "what": "a merchant file takes keys it does not have",
+   "guards": [
+    "merchant declaration 4.2, 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "        data::OnlyMembers(json, {\"version\", \"id\", \"name\", \"greeting\", \"no_room\", \"offers\"}, \"the merchant\");\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: a file that may not be read*",
+   "expect": "mc-load-errors"
+  },
+  {
+   "id": "mc-load-offer-id-twice",
+   "what": "two offers of one id are read",
+   "guards": [
+    "merchant declaration 4.2, 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "            if (taken) throw std::runtime_error(\"two offers have the id '\" + read.id + \"'\");",
+   "replace": "            (void)taken;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: a file that may not be read*",
+   "expect": "mc-load-errors"
+  },
+  {
+   "id": "mc-shop-record-cleared",
+   "what": "giving clears the save’s record",
+   "guards": [
+    "merchant declaration 4.3 (B3), 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    save->carried = given.carried;\n",
+   "replace": "    save->carried = given.carried;\n    save->record = {};\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: an offer given to the save*",
+   "expect": "mc-give-to-save"
+  },
+  {
+   "id": "mc-talk-no-focus",
+   "what": "E opens the talk without a merchant in focus",
+   "guards": [
+    "merchant declaration 4.1, 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (!controls->interactPressed || !prompt->target) return {};\n    const ShownFixture* found = fixtures.Get<ShownFixture>(*prompt->target);",
+   "replace": "    if (!controls->interactPressed) return {};\n    if (!prompt->target) {\n        page->Request(GamePage::Talk);\n        return {};\n    }\n    const ShownFixture* found = fixtures.Get<ShownFixture>(*prompt->target);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a single player*",
+   "expect": "mc-talk-solo"
+  },
+  {
+   "id": "mc-talk-skipped",
+   "what": "E at a merchant opens its shop, the talk skipped",
+   "guards": [
+    "merchant declaration 4.1, 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    visit.Get() = MerchantVisit{found->fixture.merchant, 0, {}};\n    page->Request(GamePage::Talk);",
+   "replace": "    visit.Get() = MerchantVisit{found->fixture.merchant, 0, {}};\n    page->Request(GamePage::Shop);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a single player*",
+   "expect": "mc-talk-solo"
+  },
+  {
+   "id": "mc-shop-back-to-game",
+   "what": "the shop’s 戻る goes back to the game, not the talk",
+   "guards": [
+    "merchant declaration 4.1, 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (id == \"pvp.shop_back\") {\n            page->Request(GamePage::Talk);",
+   "replace": "        if (id == \"pvp.shop_back\") {\n            page->Request(GamePage::Playing);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a single player*",
+   "expect": "mc-shop-solo"
+  },
+  {
+   "id": "mc-load-empty-line",
+   "what": "a line’s id may be empty",
+   "guards": [
+    "merchant declaration 4.2, 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    return MerchantLine{ReadWords(object, \"line\", name + \".line\"), ReadWords(object, \"text\", name + \".text\")};",
+   "replace": "    return MerchantLine{data::String(data::Member(object, \"line\"), name + \".line\"), ReadWords(object, \"text\", name + \".text\")};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: a file that may not be read*",
+   "expect": "mc-load-errors"
+  },
+  {
+   "id": "mc-load-empty-text",
+   "what": "a line’s words may be empty",
+   "guards": [
+    "merchant declaration 4.2, 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/Merchants.cpp",
+   "find": "    return MerchantLine{ReadWords(object, \"line\", name + \".line\"), ReadWords(object, \"text\", name + \".text\")};",
+   "replace": "    return MerchantLine{ReadWords(object, \"line\", name + \".line\"), data::String(data::Member(object, \"text\"), name + \".text\")};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchants: a file that may not be read*",
+   "expect": "mc-load-errors"
+  },
+  {
+   "id": "mc-prompt-no-focus",
+   "what": "the merchant’s prompt shows with nothing in focus",
+   "guards": [
+    "merchant declaration 4.1, 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
+   "find": "    if (!prompt.Read().target) return {};\n    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);\n    if (found == nullptr || found->fixture.kind != FixtureKind::Merchant) return {};",
+   "replace": "    if (!prompt.Read().target) {\n        prompt->text = std::string(kMerchantPrompt);\n        return {};\n    }\n    const ShownFixture* found = shown.Get<ShownFixture>(*prompt.Read().target);\n    if (found == nullptr || found->fixture.kind != FixtureKind::Merchant) return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a single player*",
+   "expect": "mc-focus-prompt"
+  },
+  {
+   "id": "mc-shop-escape-kept",
+   "what": "Esc at the shop keeps the shop",
+   "guards": [
+    "merchant declaration 4.1, 10.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (controls.Read().escapePressed) {\n        BackToGame(controls.Get(), page.Get());\n        return {};\n    }\n    const Merchant* merchant = VisitedMerchant(*shop, *visit);\n",
+   "replace": "    const Merchant* merchant = VisitedMerchant(*shop, *visit);\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a single player*",
+   "expect": "mc-shop-solo"
+  },
+  {
+   "id": "mc-shop-offer-picked-ignored",
+   "what": "受け取る gives the first offer whichever is picked",
+   "guards": [
+    "merchant declaration 4.1, 10.2 (design review 1)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "            const MerchantOffer& offer = merchant->offers[v.picked];",
+   "replace": "            const MerchantOffer& offer = merchant->offers[0];",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: ▲ and ▼ pick*",
+   "expect": "mc-shop-offers"
+  },
+  {
+   "id": "mc-talk-any-fixture",
+   "what": "E at any fixture in focus opens the talk",
+   "guards": [
+    "merchant declaration 4.1, 10.2 (design review 7)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (found == nullptr || found->fixture.kind != FixtureKind::Merchant) return {};\n    visit.Get() = MerchantVisit",
+   "replace": "    if (found == nullptr) return {};\n    visit.Get() = MerchantVisit",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a single player*",
+   "expect": "mc-talk-solo"
+  },
+  {
+   "id": "mc-shop-carried-stage-given",
+   "what": "a merchant gives where the stage takes the carried items (the game end then overwrites them)",
+   "guards": [
+    "merchant declaration 4.3 (B3), 10.2 (design review 4, pure Code Review 1)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        } else if (id == \"pvp.offer\" && origin->takesCarried) {\n            v.result = \"ここでは受け取れません\";\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: where the stage takes*",
+   "expect": "mc-shop-carried-stage"
   }
  ]
 }

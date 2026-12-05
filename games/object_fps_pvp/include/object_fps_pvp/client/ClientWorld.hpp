@@ -65,6 +65,8 @@
 //                                   when the pause's box is not shown and the game takes the pointer
 //                    Resume         pvp.resume: Playing again; the game takes the pointer once the pause's box is gone
 //                                   (as a click does)
+//                    SwitchPerformanceOverlay pvp.performance_overlay on the pause: the settings in force show or
+//                                   hide the engine's performance overlay at once, and are saved
 //                    StashRefusedEntries single player: once its player is made, the entries the entry refused move
 //                                   from the save's carried list to its stash (client/Save.hpp)
 //                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
@@ -94,6 +96,7 @@
 // Frame World has no rollback: what it makes stays until it takes it away.
 
 #include "object_fps_pvp/data/ArenaMap.hpp"
+#include "object_fps_pvp/client/Merchants.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/DoorPicture.hpp"
 #include "object_fps_pvp/present/HitFeedback.hpp"
@@ -101,6 +104,8 @@
 #include "object_fps_pvp/present/SoundCues.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+
+#include "object_fps_pvp/client/Settings.hpp"
 
 #include "engine/image/ImageData.hpp"
 #include "engine/math/linear/Quaternion.hpp"
@@ -110,6 +115,7 @@
 #include "engine/net/Handshake.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/orchestration/Orchestration.hpp"
+#include "engine/performance_overlay/PerformanceOverlay.hpp"
 
 #include <functional>
 #include <map>
@@ -264,18 +270,21 @@ struct PresentationContent final {
 // write and the game can go without is in leftOut.
 [[nodiscard]] std::optional<PresentationContent> LoadPresentation(const std::string& root, std::string& error);
 
-// The game's content and the presentation's, shared by every World's build (boot-logo declaration 4.6): given at
-// once, or loaded by the start screen behind the boot logo (load runs once, on another thread).
+// The game's content, the presentation's and the merchants' (Merchants.hpp: the Client's alone), shared by every
+// World's build (boot-logo declaration 4.6): given at once, or loaded by the start screen behind the boot logo (load
+// runs once, on another thread).
 struct ClientContent final {
     std::shared_ptr<const world::GameContent> game;
     std::shared_ptr<const PresentationContent> presentation;
-    // What load gives: both, or the text of why they did not load (error not empty).
+    std::shared_ptr<const MerchantContent> merchants;
+    // What load gives: all three, or the text of why they did not load (error not empty).
     struct Loaded final {
         std::shared_ptr<const world::GameContent> game;
         std::shared_ptr<const PresentationContent> presentation;
+        std::shared_ptr<const MerchantContent> merchants;
         std::string error;
     };
-    // None: game and presentation are given.
+    // None: game, presentation and merchants are given.
     std::function<Loaded()> load;
 };
 
@@ -295,6 +304,12 @@ struct ClientOptions final {
 // none: the menu), the game's loaders join the asset store (the map's, world::ConfigureGame; fbx, png, fonts, sounds,
 // gyo.ui documents), and a submitter of sdl_audio's mixer when there is one (none: the Client is silent).
 void ConfigureClient(O::ProductSetup& setup);
+
+// The font asset of the game's UI (asset_catalog.json).
+inline constexpr std::string_view kUiFont = "object_fps_pvp.font.ui";
+// The engine's performance overlay (world_performance_overlay, in the Frame World; its graph: performance_overlay_render, in
+// the Render World): the product option a Client program gives, shown as the player's settings say, in the UI's font.
+[[nodiscard]] GYO::Engine::PerformanceOverlay::PerformanceOverlayOptions PerformanceOverlayFor(const ClientSettings& settings);
 
 // The Frame World's own entities (the stand-in bodies): outside the Match's and the Sim World's ranges, whose
 // players it copies by their ids.

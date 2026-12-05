@@ -74,6 +74,10 @@ enum class BlendMode : std::uint8_t {
     Alpha = 1,
     // The source replaces the target, alpha included (Bevy's AlphaMode2D::Opaque).
     Opaque,
+    // Premultiplied alpha (the source's colour already times its alpha): colour = src + dst * (1 - src.a); alpha the
+    // same (Bevy's BlendState::PREMULTIPLIED_ALPHA_BLENDING). A camera's picture holds such colours (its draws start
+    // on transparent black), so a later camera's output pass puts it on the target with this (Q-D2R-1 A).
+    Premultiplied,
     // Light added: colour = src * src.a + dst; alpha = dst.a (render-effects declaration E.4.2 point 1; Bevy's
     // AlphaMode::Add result, pbr_functions.wesl:936-950, made by the blend state as Godot's BLEND_MODE_ADD,
     // material_storage.cpp:670-678, whatever the shader writes in alpha). On a Hdr camera's picture (linear light) it is
@@ -86,6 +90,7 @@ enum class BlendMode : std::uint8_t {
     switch (mode) {
     case BlendMode::Alpha: return "Alpha";
     case BlendMode::Opaque: return "Opaque";
+    case BlendMode::Premultiplied: return "Premultiplied";
     case BlendMode::Add: return "Add";
     }
     return "Unknown";
@@ -339,6 +344,50 @@ struct ViewPointLight final {
     float spotOffset = 1.0F;
 };
 
+// A camera's colour grading as its tonemapping takes it (render-pipeline D declaration 1.3 point 4; Bevy's
+// ColorGradingUniform, bevy_render/src/view/mod.rs:576-588, made by ColorGrading's From, :818-882): the white balance as
+// one linear 3x3 (rows, row times the colour), each section's saturation, contrast, gamma, gain and lift (x shadows, y
+// midtones, z highlights), the midtones' range, the exposure in stops, the hue rotation in radians, the saturation after
+// the curve, and which parts run (kColorGrading*: Bevy's pipeline flags, tonemapping/mod.rs:340-356; a part that does
+// not run is skipped, as Bevy's shader without its define). Its defaults grade nothing. render's ViewColorGradingOf
+// (Lights.hpp) makes it from a camera's ColorGrading; the tonemapping pass and a lit material on a target of bytes take
+// the same.
+inline constexpr std::uint8_t kColorGradingHueRotate = 1;
+inline constexpr std::uint8_t kColorGradingWhiteBalance = 2;
+inline constexpr std::uint8_t kColorGradingSectional = 4;
+struct ViewColorGrading final {
+    Math::Vec3 balance[3]{{1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}, {0.0F, 0.0F, 1.0F}};
+    Math::Vec3 saturation{1.0F, 1.0F, 1.0F};
+    Math::Vec3 contrast{1.0F, 1.0F, 1.0F};
+    Math::Vec3 gamma{1.0F, 1.0F, 1.0F};
+    Math::Vec3 gain{1.0F, 1.0F, 1.0F};
+    Math::Vec3 lift{};
+    Math::Vec2 midtonesRange{0.2F, 0.7F};
+    float exposure = 0.0F;
+    float hue = 0.0F;
+    float postSaturation = 1.0F;
+    std::uint8_t parts = 0;
+};
+
+// A camera's distance fog as a lit material takes it (render-pipeline D declaration 1.3 point 3; Bevy's GpuFog,
+// bevy_pbr/src/render/fog.rs:18-33): its falloff (kFog*; Off: no fog), its colour and the colour towards the directional
+// lights (linear, alpha its strength), the exponent of that colour's alignment, and the falloff's values: Linear be.x the
+// start, be.y the end; Exponential and ExponentialSquared be.x the density; Atmospheric be the extinction and bi the
+// inscattering per channel. render's ViewFogOf (Lights.hpp) makes it from a camera's DistanceFog.
+inline constexpr std::uint8_t kFogOff = 0;
+inline constexpr std::uint8_t kFogLinear = 1;
+inline constexpr std::uint8_t kFogExponential = 2;
+inline constexpr std::uint8_t kFogExponentialSquared = 3;
+inline constexpr std::uint8_t kFogAtmospheric = 4;
+struct ViewFog final {
+    std::uint8_t falloff = kFogOff;
+    Math::Vec4 colour{};
+    Math::Vec4 directionalLightColour{};
+    float directionalLightExponent = 0.0F;
+    Math::Vec3 be{};
+    Math::Vec3 bi{};
+};
+
 // The lights one camera's lit materials see (render-pipeline declaration 19.3 points 3 and 6; Design Invariant RD-17;
 // Bevy's view uniform and its lights' buffers): where the camera is, its exposure (Exposure::Scale; it multiplies the
 // lit light), the ambient light (its colour, linear, times its brightness), the curve a material drawn on a target of
@@ -362,6 +411,10 @@ struct ViewLighting final {
     Math::Vec4 viewDepth{0.0F, 0.0F, 1.0F, 0.0F};
     std::uint8_t shadowFiltering = GYO_SHADOW_FILTER_GAUSSIAN;
     std::optional<TextureId> shadows;
+    // The camera's fog (a lit material mixes it in before it tonemaps) and its colour grading (a lit material on a
+    // target of bytes grades before its curve, as the tonemapping pass does).
+    ViewFog fog;
+    ViewColorGrading grading;
 };
 
 // A 3D pass on one target (one camera's 3D scene). Its depth starts cleared unless clearDepth is false (each camera
@@ -428,7 +481,20 @@ struct PassDepth final : MeshGeometry {
     std::vector<MeshDraw> draws;
 };
 
-using RenderPass = std::variant<Pass2D, Pass3D, PassFullscreen, PassDepth>;
+// A resolve (render-pipeline D declaration 2.3 point 3; Godot's RenderingDevice::texture_resolve_multisample,
+// servers/rendering/rendering_device.h:489): each pixel of target becomes the average of source's samples at it, the
+// whole target replaced. source is multisampled (RenderTargetDesc::samples above 1), target is not; both of one format
+// and one size: otherwise a Programmer Error (FirstMismatchedResolve). It draws on target and reads source (WritesOf,
+// ReadsOf: RP-3 holds for source as for what a pass samples); what source holds after it is undefined until it is
+// cleared again (a backend need not write its samples back). Bevy resolves at the store of each pass on its
+// multisampled main texture (bevy_render/src/view/mod.rs, get_color_attachment); here the resolve is a pass of its own,
+// so the data says which picture is written where (RP-3; RC-D2-1).
+struct PassResolve final {
+    TextureId source;
+    TextureId target;
+};
+
+using RenderPass = std::variant<Pass2D, Pass3D, PassFullscreen, PassDepth, PassResolve>;
 
 // What a pass draws on. Its colour target when it draws colour (every pass but a depth-only one): colourTarget,
 // nullopt being the main target. Its depth target when it names one (Pass3D::depth, a depth-only pass's target).
@@ -448,12 +514,14 @@ struct PassWrites final {
 // depth target.
 [[nodiscard]] std::optional<TextureId> TargetOf(const RenderPass& pass) noexcept;
 
-// The name of a pass's kind: its type's ("Pass2D", "Pass3D", "PassFullscreen", "PassDepth"), for a backend's debug
+// The name of a pass's kind: its type's ("Pass2D", "Pass3D", "PassFullscreen", "PassDepth", "PassResolve"), for a backend's debug
 // labels and reports (render-pipeline declaration 15).
 [[nodiscard]] const char* PassKindName(const RenderPass& pass) noexcept;
 
 // What a pass samples, in the order it names them: its draws' textures (a 3D draw's: every texture of its material;
-// the white texture left out; then a 3D pass's view textures, its lighting's shadows) or a full-screen pass's inputs. What it draws on (WritesOf) is not sampled: a backend skips a draw that names it.
+// the white texture left out; then a 3D pass's view textures, its lighting's shadows) or a full-screen pass's inputs;
+// a resolve's source (read, not sampled). What it draws on (WritesOf) is not sampled: a backend skips a draw that names
+// it.
 [[nodiscard]] std::vector<TextureId> ReadsOf(const RenderPass& pass);
 
 // This frame's passes, drawn in their order (render_world's Resource; empty at the start of each frame).
@@ -487,6 +555,20 @@ struct UnwrittenRead final {
 // The backend asserts it before it draws (a Programmer Error); on the GPU, where the main target is the window's picture
 // and may differ from the data side's size for a frame, the backend skips such a pass's draws and counts them.
 [[nodiscard]] std::optional<std::size_t> FirstDepthOfAnotherSize(const RenderCommands& commands, const RenderTextures& textures);
+
+// The first pass that samples a multisampled render target (RenderTargetDesc::samples above 1; a resolve reads its
+// source, it does not sample it); nullopt when none does. Such a target is drawn on and resolved only. The backend
+// asserts it before it draws (a Programmer Error).
+[[nodiscard]] std::optional<std::size_t> FirstMultisampledRead(const RenderCommands& commands, const RenderTextures& textures);
+
+// The first PassResolve whose source is not multisampled or whose target is, or whose two are of other formats or, as
+// the data side decides them (RenderTextures::SizeOf), of other sizes; nullopt when every one fits. Asserted by the
+// backend.
+[[nodiscard]] std::optional<std::size_t> FirstMismatchedResolve(const RenderCommands& commands, const RenderTextures& textures);
+
+// The first Pass3D whose depth target's samples are not its colour target's (the main target's: 1); nullopt when every
+// one matches. Asserted by the backend.
+[[nodiscard]] std::optional<std::size_t> FirstDepthOfOtherSamples(const RenderCommands& commands, const RenderTextures& textures);
 
 // Clip space of a view: clip = position * scale + offset (x right and y up, -1 to 1 over the target).
 struct ViewTransform final {

@@ -105,7 +105,7 @@ endif()
 
 gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     PUBLIC_LIBRARIES ${object_fps_pvp_world} GYO::Asset GYO::Audio GYO::Camera GYO::Image GYO::Input GYO::Model GYO::Render
-        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::SaveVersion
+        GYO::Text GYO::Ui GYO::Window GYO::WorldAsset GYO::OS GYO::Http GYO::IO GYO::StateMachine GYO::SaveVersion GYO::PerformanceOverlay
     PRIVATE_LIBRARIES GYO::Json GYO::RenderWorld GYO::MeshRender
     SOURCES
     src/client/BoxModel.cpp
@@ -119,6 +119,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/TargetView.cpp
     src/client/LobbyScreen.cpp
     src/client/LocalFiles.cpp
+    src/client/Merchants.cpp
     src/client/Overhead.cpp
     src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp
@@ -127,13 +128,17 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/Settings.cpp
     src/client/SoloScreen.cpp)
 target_include_directories(${object_fps_pvp_client} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+# ClientWorld.cpp's Systems and their templates pass MSVC's section limit of an object file (C1128), as PvpWorld.cpp's.
+if(MSVC)
+    target_compile_options(${object_fps_pvp_client} PRIVATE /bigobj)
+endif()
 
 gyo_game_add_executable(main MAIN OUT_TARGET object_fps_pvp_main
     LIBRARIES ${object_fps_pvp_client} GYO::OS GYO::Threads GYO::MeshRender
     SOURCES
     src/client_main.cpp)
 gyo_product_units(${object_fps_pvp_main} MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
-    world_ui ui_render
+    world_ui ui_render world_performance_overlay performance_overlay_render
     PLUGINS sdl_window sdl_audio sdl_gpu)
 
 gyo_game_add_executable(match OUT_TARGET object_fps_pvp_match

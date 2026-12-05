@@ -28,9 +28,13 @@
 
 修訂 13（2026-12-02）：存檔批（`v8-arch-gyo2-save-loadout`）實作後，S7 的「定義者」欄補 Client 端與 wire 的實作位置（`save.json`、`HandInCarried`、`CarriedReceived`、`CarriedOut`）；不改形狀。實作狀態，最終文字在存檔批合併前核准定。
 
-修訂 14（2026-12-04）：照 I4 統合宣告（[I4 統合](inventory-i4-integration-declaration.zh-Hant.md)，修訂 3 head `4467a3950`；使用者核准 HANDOFF `v8-arch-gyo2-1204-merge-410-approve-413-425`，原話「#413 核准」）第 2.3 節改 S2、S4、S5、S6、S7、S8、S9 的格、第 1 節末與第 2.1、2.2 節 I4 那一處。形狀的意思與欄位由 I4 統合定（S2′～S13、N1～N3），本份只指過去。
+修訂 14（2026-12-05）：照商人宣告（`merchant-declaration.zh-Hant.md` 修訂 3，使用者核准 HANDOFF `v8-arch-gyo2-1204-approve-411-427`，原話「#411 修訂 3 核准」）第 8.2 節改 S9、第 2.2 節商人那一列、第 4 節最後一列與第 6 節商人那一條：商人是安全屋的 NPC，給的東西直接寫 Client 存檔的「身上」（全部放得進才給、不碰倉庫），不經 Match、不生成物品實體。商人批的 PR 裡改。
 
-修訂 15（2026-12-05）：照 I4 統合修訂 5（HANDOFF `v8-arch-gyo2-i4-data-no-rig`）改 S5 的「之後擴充」：I4 只加背包一種穿戴格，不做胸掛格。
+修訂 15（2026-12-04）：照 I4 統合宣告（[I4 統合](inventory-i4-integration-declaration.zh-Hant.md)，修訂 3 head `4467a3950`；使用者核准 HANDOFF `v8-arch-gyo2-1204-merge-410-approve-413-425`，原話「#413 核准」）第 2.3 節改 S2、S4、S5、S6、S7、S8、S9 的格、第 1 節末與第 2.1、2.2 節 I4 那一處。形狀的意思與欄位由 I4 統合定（S2′～S13、N1～N3），本份只指過去。
+
+修訂 16（2026-12-05）：照 I4 統合修訂 5（HANDOFF `v8-arch-gyo2-i4-data-no-rig`）改 S5 的「之後擴充」：I4 只加背包一種穿戴格，不做胸掛格。
+
+修訂 17（2026-12-05）：商人批（#411）先合併，S9 以它的版本為準（上面修訂 14）；I4 只在後面加「改「身上」時保留已有件的 `contents`、`PlanPickup` 的輸入是「身上」的樹」（I4 統合 S9′，修訂 6）。原本 I4 那一處的「之後擴充：倉庫」照商人拿掉（商人不碰倉庫、不經 Match）。merge `gyo2` 時解衝突改，修訂 15、16 是原本 I4 的修訂 14、15 改號。
 
 修訂 16（2026-12-05）：I4-data（`v8-arch-gyo2-inventory-i4-data`）實作後，S7 的「定義者」欄補樹的實作位置（`contents`、存檔第 2 版、wire 第 2 版、前序編號）；不改形狀。實作狀態，最終文字在 I4-data 合併前核准定。
 
@@ -96,7 +100,7 @@
 | **S7** | 進場的「身上」 | 一份清單，每件：物品 `id`（S2）、放在哪一格（S5 的名字）、實例狀態（武器的 `Magazine`、可堆疊的 `Stack`）。同一份資料有三個用處：存檔的「身上」、Client 交給 Match 的 wire、這局結束時 Match 傳回的結果。I4：每件可帶 `contents`（樹，I4 統合 S7′）；倉庫的一件也可以 | 形狀：**本份**；Match 端入口「照清單生成物品實體、掛進裝備欄」：**I1**；Client 端讀寫、wire、回覆、寫回：**存檔批**〔實作狀態，`v8-arch-gyo2-save-loadout`：Client 端＝`save.json` 的 `carried`（`client/Save.hpp`）；wire＝`HandInCarried`（Client → Match，net 的 `ClientMessage`）、`CarriedReceived`（收據）、`CarriedOut`（這局結束的結果；兩者 Match → Client，`ServerMessage`），codec 在 `world/CarriedWire.hpp`、兩端共用，清單的每件都是 S7 的一件；回覆的被拒件以清單裡的位置指（`CarriedRefusal::index`，加欄）；形狀不變〕〔實作狀態，`v8-arch-gyo2-inventory-i4-data`：`CarriedItem::contents`（`world/Carried.hpp`）；`save.json` 第 2 版，`carried` 與 `stash` 的件可帶 `contents`，第 1 版照讀（`client/Save.hpp`）；`HandInCarried`、`CarriedOut` 的 codec 第 2 版遞迴寫 `contents`；被拒件的 `index` 改成樹的前序編號（平的清單和以前相同）〕 | Match 的入場、單機的入場、存檔、測試與 A/B | 倉庫（存檔批，只在存檔裡、不進場）；格子（I5） |
 | **S8** | 地上的物品 | 物品實體沒有 `ItemIn`、有 `OnGround{位置、朝向}`；撿起＝拿掉 `OnGround`、插入 `ItemIn`，同一個實體。訓練圖的那一把與子彈由 scene 的**擺放點**指定（玩法組 `pickups`，照 `games/object_fps_pvp/docs/scene-format.zh-Hant.md`；擺放點的資料寫明放什麼（`content`）與要不要重生、幾秒（`respawn`），可配置（I2 Q5））；Match（單機是 Local World）開局**生成物品實體**、Server 配號、照一般實體複製；物品本身不是 scene 物件、不是 `Placed`（I2 宣告 Q1 選 A，HANDOFF `v8-arch-gyo2-inventory-i2-q1`）。I7 的戰利品點是同一條路加擲骰（U6） | **撿起批（I2）**（擺放點：I2 Q1） | 交互（`Interacted`）、`Walls`、可見性 | 丟下：I4-move；屍體：I4-death（I4 統合 S13）；帶出的清單含容器內容：I4-data（I2 宣告 Q4，`-inventory-i2-q4`）；戰利品點：I7 |
 | **S10** | 數值的歸屬與最終值（F） | **三個擁有者，各放基礎值**：武器（`weapon.json` 的 `rules`：傷害、最大傷害、射程、冷卻；有彈匣的再有 `rules.magazine` 的容量、換彈、`caliber`）；角色（`character.json` 的 `health`：生命上限、頭／軀幹／腿的部位倍率）；模式（模式規則表：`movement`、`damage`，以及死亡後怎麼處理，見決策點 G）。**取最終值的函式**：`FinalWeaponRules(武器那一件, 持有者)`（武器那一件是 0：持有者角色的預設武器，揮拳批 #397）、`FinalCharacterStats(角色實體)`，參數是實體，所以之後修正值（裝備、配件上的 component）只改函式裡面，呼叫的地方不變；現在沒有修正值，原樣回傳基礎值。開槍、換彈、傷害、生命上限、HUD 一律經它們讀，不直接讀表（設計審查看，不加守衛）。最終值不存、不進 hash | 函式與基礎值的型別：**I1**；修正值的 component 與疊加順序：**修正值批**（另排）；哪個值歸誰：背包完成後重新設計（`-stat-layout-redesign-after-inventory`） | `UseWeapons`、`JudgeShots`（傷害讀**被打的人**的部位倍率）、`Die`／重生、HUD | 修正值批：修正值 component、疊加；I4 之後：數值分布重新設計（值可能換擁有者） |
-| **S9** | 給物品的人（商人） | 商人的資料檔（給什麼、價錢）；和對話台本分開（`-dialogue-not-shop`）：對話最多發「打開商店」事件，交易由商店系統做；給的東西照 S7 的一件生成物品實體、插入 `ItemIn`；120 發＝I1 定的同一種子彈物品（`nail_ammo`），疊數照 S2 的 `stack`。依商人批核准的版本；I4：用撿起的放法、全部放得下才給、不碰倉庫、保留已有件的 `contents`（I4 統合 S9′） | **商人批** | 交互、商店 UI、存檔（這局結果寫回時才寫進「身上」） | 倉庫、買賣 |
+| **S9** | 給物品的人（商人） | 商人的資料檔（`merchants/merchants.json` 列 `merchants/<m>/merchant.json`；每個交易列給的物品，每件＝物品 `id`＋實例狀態，和 S7 的一件去掉格名同形；不放價錢）；商人是**安全屋 scene 的 NPC**（`merchants` 組），按 E 先交流、再打開交易頁；給的東西**直接寫 Client 存檔**（不經 Match）：給之前照撿起的放法（`PlanPickup`）算，全部放得進「身上」才寫，放不下就什麼都不給、商人說台詞（`no_room`）；商人不碰「倉庫」；不生成物品實體，進遊戲一律經 S7 的進場清單；和對話台本分開（`-dialogue-not-shop`）：「打開交易頁」是遊戲畫面的頁面請求，交流頁的按鈕發它，台本之後發同一個請求；120 發＝`nail_ammo` 兩盒 60（S2 的 `stack`）。I4：改「身上」時原樣保留已有件的 `contents`，`PlanPickup` 的輸入是「身上」的樹（I4 統合 S9′） | **商人批** | 交互（焦點）、交流頁與交易頁、存檔（讀改寫） | 代價（物品清單）、賣、對話、正式地圖裡的交易（[商人宣告](merchant-declaration.zh-Hant.md) RC-MC2） |
 
 **刻意不放進共用形狀的**：`ActiveItem` 的換槍狀態（#384 自己的）、存檔檔案的外層格式（存檔批自己的，只要求「身上」的每件長得像 S7）、商店 UI。翻找的預算原列在這裡，I4 起改由 I4 統合 S12、N2 定。
 
@@ -137,7 +141,7 @@
 | **存檔批**（`v8-arch-gyo2-save-loadout`） | I1 的 S2、S7 入口 | Client 存檔的「身上」與「倉庫」；聯機進場時把「身上」交給 Match、等回覆才刪；單機進場讀；**收到這局結果＋地圖說要寫回 → 寫回**（聯機由 Match 傳回、單機在本機；決策點 C）；拿掉 `PlayerSave.hpp`、`SaveSync.hpp`、`MatchSaves`（Gateway D7） | 物品的形狀（照 S2、S7）；結算的內容與畫面（遊戲定義：帶出的戰利品、擊殺數…）；這局怎樣算結束（遊戲或地圖的規則）；寫不寫回（地圖或模式的設定） | I2 之後、緊接著合（B1）；和換槍的先後未指定 |
 | **換槍 #384** | I1 的 S1、S5、S6（裝備欄有 N 把） | AK；S1 的 `hide_seconds`、`draw_seconds`、`automatic`；S6 的 `since` 與目標；`PlayerInput.select`、hold `Fire`；第一人稱多把切換、第三人稱 `sockets`／`grip`；`select` 指到沒有武器的格（空格、口袋）時不理 | 裝備從哪裡來（照 S7）；`ActiveItem` 的存在與初值（I1） | I1、I2 之後；和存檔批的先後未指定 |
 | **揮拳 #397**（`v8-arch-gyo2-unarmed-punch`） | I1 的 S1（兩層形狀與「沒有 `magazine`」的讀法、J1）、S6；#384 的換槍流程（收槍） | `weapons/fists/weapon.json`（照 S1 的兩層，沒有 `magazine`、沒有 `world`）；角色資料的 `default_weapon`；`ActiveItem{0}`＝用預設武器、預設武器的 `WeaponTiming` 在玩家身上；`body_action` 的 `punch` 與 hitbox 姿勢；主動收槍 | S1 的兩層形狀本身（I1 定）；拳頭不是物品，不進 S2、S7 | 宣告依 I1 的兩層形狀；先後照批次表 |
-| **商人批**（代號開卡時定） | I1 的 S2、S3、S7；存檔批（這局結果寫回才進存檔）；交互 | S9；照 I1 的子彈物品（`nail_ammo`）給 120 發（決策點 D 已定 D2：子彈物品與扣除在 I1） | 對話台本的內容（`-dialogue-not-shop`） | 存檔批之後 |
+| **商人批**（`v8-arch-gyo2-merchant`） | I1 的 S2、S5、`PlanInstance`；I2 的 `PlanPickup` 與交互的焦點；存檔批的 Client 存檔（`ReadSave`、`WriteSave`）；安全屋 S1 的 `merchants` 組 | S9；照 I1 的子彈物品（`nail_ammo`）給 120 發（決策點 D 已定 D2：子彈物品與扣除在 I1） | 對話台本、倉庫頁、`merchants` 組的讀檔與放置 | 安全屋 S1 之後 |
 | **修正值批**（代號開卡時定） | I1 的 S10 函式；有修正值的來源（裝備、配件，I4／I6 起） | 修正值 component（在物品實體上，進 per-component hash）、疊加順序；只改 `FinalWeaponRules`／`FinalCharacterStats` 的裡面 | 基礎值放哪（S1、S5、模式） | 另排（批次表）；數值分布重新設計之前或之後，開卡時定 |
 | **#367 模式配置** | — | 模式的規則表（`movement`、`damage`；G 選 G1 時加 `death`）與玩法組；**不列**武器、物品、起始裝備 | 能帶什麼 | `:181`、`:265` 的改寫在 I1 的 PR（E1）；#384 不改 `:265` |
 | **I4 起** | 以上 | I4：容器、翻找、屍體（6 個子批，I4 統合第 3 節）；I5 格子、I6 護甲、I7 戰利品點照舊 | — | #384 之後（批次表）；I4 子批的先後見 I4 統合第 3.1 節 |
@@ -194,7 +198,7 @@
 | 守恆（每件物品恰在一處）、同一步兩人撿同一把 | I2 起（#382 第 12.5 節） |
 | 裝備欄有 0～3 把時的換槍 | #384（測試用 S7 入口給裝備，T1） |
 | 撿子彈、併疊、口袋滿了 | I2 |
-| 商人可重複給、給的東西在這局結果寫回後進存檔 | 商人批 |
+| 商人可重複給、給的東西寫進存檔的「身上」（全部放得進才給）、進場時照進場清單生成 | 商人批 |
 
 ---
 
@@ -235,7 +239,7 @@ F 在 I1 宣告第 9 節（已定：重看，`-inventory-i1-f`）；它把數值
 - Bevy 生態有沒有背包、裝備欄的 crate：本機沒有，未查。Unity、Mass 沒有物品範例。
 - net 批 #393 的 Q-A、Q-C 已定（#393 已核准，HANDOFF `v8-arch-gyo2-net-relationship-approved`：Q-A 選 A、Q-A1 選 (i)、Q-A2 選 (a″)；Q-C 選 A，`-net-relationship-qc`）；本份照它寫（S4）。I2 要注意：物品一停止跟隨（丟到地上、持有者被刪），就改看它自己的 `PeerVisibility`；`ShowPlayers`（開打前只給自己的玩家與 `Placed`）要把地上的物品算進去，不然開打前丟下的物品會在 Client 上被刪、下一 tick 再生成（#393 宣告第 6.4 節「作者的規則要照常算跟隨中的實體」）。I1 沒有丟下，重生也不刪實體；但**連線結束時 `SeatPlayers` 會刪掉玩家**，`ItemIn` 是 `Detach`，他身上的物品留在 Match 上成為孤兒（不在任何人身上、也不在地上）。這是 I1 的已知缺口（I2 卡與存檔批卡讀 I1 實作時發現），I1 不修，由斷線保留座位那一批修：斷線不刪玩家、同一個 userId 重連接回原本的實體，`ItemIn` 維持 `Detach`（#406，`v8-arch-gyo2-disconnect-keep-seat`；使用者在主會話的原話「照建議」，HANDOFF `v8-arch-gyo2-i1-gap1-deferred`）。
 - 訓練圖上擺幾盒子彈、每盒幾發、撿起時口袋滿了怎麼辦：I2 定（是地圖與撿起的規則）。
-- 商人放在哪張圖、怎麼觸發（NPC 實體、交互、商店 UI）：使用者只定了給什麼，商人批開卡時定。
+- ~~商人放在哪張圖、怎麼觸發（NPC 實體、交互、商店 UI）：使用者只定了給什麼，商人批開卡時定。~~ 已定（#414 第 5.2 節、`-approve-414-phase1`）：安全屋 scene 的 NPC，按 E 交流、再打開交易頁（[商人宣告](merchant-declaration.zh-Hant.md)）。
 - 這局結束時 Match 傳回的結果裡，除了「身上」還要不要給存檔別的（局數、死亡數：`-save-loadout-rules` 說「若還要，改放 Client 存檔」）：存檔批定。結算畫面顯示什麼（擊殺怪物數、擊殺玩家數等）由遊戲定義，不在本份。
 - 基礎值＋修正值的別家做法（Unreal GAS 的 base value＋modifier、塔科夫的配件改數值）：side chat 憑記憶舉的；本機 `~/Code/GitHome` 沒有 Unreal、塔科夫的源碼，Bevy、flecs、Unity Entities、MassSample、Godot 裡也找不到屬性修正值的範例（`grep` `StatModifier`、`AttributeModifier`、`BaseValue` 零命中）。所以 S10 只定「基礎值在表、讀的地方經函式」這個形，修正值的疊加順序由修正值批對照別家時定。
 - `mode-config-declaration.zh-Hant.md:267`（G6 那一列）寫「傷害表＝頭 2000‰、軀幹 1000‰、腿 750‰」，把部位倍率放在模式的 `damage` 表；F 定為跟著角色走，兩者相反。**已定：A**——併進 I1 的 PR 一起改，照 F 改成部位倍率跟著角色走（HANDOFF `v8-arch-gyo2-inventory-i1-approved`；使用者在主會話的原話「#390 照推薦，核准」，head `9481047b`）；新句子見 I1 宣告第 5 節。

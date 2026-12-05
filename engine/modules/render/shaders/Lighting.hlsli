@@ -3,12 +3,13 @@
 // The lights a lit material reads (render-pipeline declaration 19.3 point 6; the C++ side is
 // include/engine/render/ShaderAbi.hpp's GpuView and GpuPointLight, Design Invariant RD-4): two fragment
 // storage buffers after the material's sampled textures: slot 0 the view (viewBuffer: the camera, its exposure and
-// curve, the lights' header and the directional lights with their shadows' cascades), slot 1 the point and spot lights
+// curve, the lights' header and the directional lights with their shadows' cascades, its fog and its colour grading), slot 1 the point and spot lights
 // (pointLights). Their registers, GYO_LIGHTING_VIEW_REGISTER t[the shader's sampler count] and
 // GYO_LIGHTING_POINTS_REGISTER the next, are the shader tool's: it reads the shader once, then compiles it with them
 // right after the textures it reads (its own and the view's, ViewTextures.hlsli; StandardMaterial's four and the
 // shadows: t5 and t6). The Engine's lit materials and a game's lit shaders read the same.
 #include "../include/engine/render/LightingLimits.h"
+#include "ColorGrading.hlsli"
 
 #ifndef GYO_LIGHTING_VIEW_REGISTER
 #error "the shader tool gives GYO_LIGHTING_VIEW_REGISTER (t[the shader's sampler count])"
@@ -39,6 +40,21 @@ struct GpuDirectionalLight
     GpuCascade cascades[GYO_MAX_CASCADES_PER_LIGHT];
 };
 
+// The camera's distance fog (Bevy's GpuFog, bevy_pbr/src/render/fog.rs:18-33; Fog.hlsli mixes it in).
+struct GpuFog
+{
+    // Its colour and the colour towards the directional lights (linear; w the strength).
+    float4 colour;
+    float4 directionalLightColour;
+    // The falloff's values (Linear: x start, y end; Exponential and ExponentialSquared: x the density; Atmospheric: the
+    // extinction); w the directional colour's exponent.
+    float4 beExponent;
+    // Atmospheric: the inscattering.
+    float4 bi;
+    // x the falloff (0 off, 1 linear, 2 exponential, 3 exponential squared, 4 atmospheric; RenderCommands.hpp's kFog*).
+    uint4 falloff;
+};
+
 struct GpuView
 {
     // x, y, z the camera's position; w its exposure (what the lit light is multiplied by).
@@ -51,6 +67,9 @@ struct GpuView
     // The camera's view-space depth of a world position p: dot(viewDepth, float4(p, 1)).
     float4 viewDepth;
     GpuDirectionalLight directional[GYO_MAX_DIRECTIONAL_LIGHTS];
+    // After the lights (render-pipeline D declaration 1.3 points 3 and 4): the camera's fog and its colour grading.
+    GpuFog fog;
+    GpuColorGrading grading;
 };
 
 struct GpuPointLight

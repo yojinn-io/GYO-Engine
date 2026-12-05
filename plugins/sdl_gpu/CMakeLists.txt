@@ -122,6 +122,10 @@ add_custom_command(OUTPUT "${gyo_embedded_shaders}"
             --shader pass2d_linear.frag fragment "${gyo_render_shader_dir}/pass2d_linear.frag.hlsl"
             --shader mesh3d_linear.frag fragment "${gyo_render_shader_dir}/mesh3d_linear.frag.hlsl"
             --shader tonemapping.frag fragment "${gyo_render_shader_dir}/tonemapping.frag.hlsl"
+            --shader copy.frag fragment "${gyo_render_shader_dir}/copy.frag.hlsl"
+            --shader fxaa.frag fragment "${gyo_render_shader_dir}/fxaa.frag.hlsl"
+            --shader bloom_downsample.frag fragment "${gyo_render_shader_dir}/bloom_downsample.frag.hlsl"
+            --shader bloom_upsample.frag fragment "${gyo_render_shader_dir}/bloom_upsample.frag.hlsl"
             --shader standard.frag fragment "${gyo_render_shader_dir}/standard.frag.hlsl"
             --shader standard_linear.frag fragment "${gyo_render_shader_dir}/standard_linear.frag.hlsl"
             --shader standard_unlit.frag fragment "${gyo_render_shader_dir}/standard_unlit.frag.hlsl"
@@ -143,6 +147,16 @@ add_library(gyo_sdl_gpu STATIC
     "${gyo_embedded_shaders}"
 )
 add_library(GYO::SDLGPU ALIAS gyo_sdl_gpu)
+
+# The window's Metal layer (client-flicker declaration, section 4): AppKit and Core Animation on Apple platforms, nothing
+# elsewhere. The platform picks the file here, so no source branches on it.
+if(APPLE)
+    target_sources(gyo_sdl_gpu PRIVATE src/adapters/sdl/MetalLayer.mm)
+    set_source_files_properties(src/adapters/sdl/MetalLayer.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(gyo_sdl_gpu PRIVATE "-framework AppKit" "-framework QuartzCore")
+else()
+    target_sources(gyo_sdl_gpu PRIVATE src/adapters/sdl/MetalLayerNone.cpp)
+endif()
 
 target_include_directories(gyo_sdl_gpu
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
