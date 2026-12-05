@@ -9,6 +9,7 @@
 #include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,7 +32,7 @@ PC::PlayerSave SaveOf(std::vector<PW::CarriedItem> carried, std::vector<PC::Stas
     save.carried = std::move(carried);
     save.stash = std::move(stash);
     save.record = {3, 2};
-    save.entry = PC::SaveEntry{.request = 10, .match = 11, .user = 12, .where = PC::EntryAddress{"127.0.0.1:1"}};
+    save.entry = PC::SaveEntry{10, 11, 12, PC::EntryAddress{"127.0.0.1:1"}, std::nullopt, false};
     return save;
 }
 
