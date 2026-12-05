@@ -127,3 +127,28 @@ add_test(NAME sdl_gpu.shader_content
             --required-only "${CMAKE_CURRENT_BINARY_DIR}/shader_content/required-only.json"
             --work "${CMAKE_CURRENT_BINARY_DIR}/shader_content/work")
 set_tests_properties(sdl_gpu.shader_content PROPERTIES LABELS "shader" TIMEOUT 600)
+
+# The window's Metal layer (src/adapters/sdl/MetalLayer.hpp, client-flicker declaration section 5): adapter tests, so
+# they include SDL3/ and sit in adapters/sdl/ (SDL-1). On Apple platforms a Metal view on a hidden Cocoa window, marked
+# and read back (no display shown, no GPU drawn on); elsewhere a window of SDL's dummy video driver, nothing marked.
+# Label cpu, every CI row.
+if(APPLE)
+    set(gyo_metal_layer_test adapters/sdl/MetalLayerTests.mm)
+    set_source_files_properties(adapters/sdl/MetalLayerTests.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+else()
+    set(gyo_metal_layer_test adapters/sdl/MetalLayerNoneTests.cpp)
+endif()
+add_executable(gyo_sdl_gpu_adapter_tests adapters/sdl/TestMain.cpp ${gyo_metal_layer_test})
+target_include_directories(gyo_sdl_gpu_adapter_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(gyo_sdl_gpu_adapter_tests PRIVATE gyo_sdl_unattended_assertions GYO::SDLGPU SDL3::SDL3-static doctest::doctest)
+if(APPLE)
+    target_link_libraries(gyo_sdl_gpu_adapter_tests PRIVATE "-framework QuartzCore")
+endif()
+if(MSVC)
+    target_compile_options(gyo_sdl_gpu_adapter_tests PRIVATE /W4 /permissive-)
+    target_compile_definitions(gyo_sdl_gpu_adapter_tests PRIVATE NOMINMAX)
+else()
+    target_compile_options(gyo_sdl_gpu_adapter_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME sdl_gpu.metal_layer COMMAND gyo_sdl_gpu_adapter_tests "--test-case=sdl_gpu metal layer:*")
+set_tests_properties(sdl_gpu.metal_layer PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")

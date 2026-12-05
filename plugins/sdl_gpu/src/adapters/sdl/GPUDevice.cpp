@@ -1,4 +1,4 @@
-// sdl_gpu's adapter (Design Invariant SDL-1: with ShaderTool.cpp, the only place of sdl_gpu that includes SDL3/). It
+// sdl_gpu's adapter (Design Invariant SDL-1: with ShaderTool.cpp and MetalLayer, the only place of sdl_gpu that includes SDL3/). It
 // implements GPUDevice (../../GPUDevice.hpp): the device, the window's swapchain, the textures (render targets among
 // them) and meshes keyed by render's ids, the passes' pipelines and the frame (uploads in one copy pass, then one
 // render pass per pass of RenderCommands, in their order, each on its target). Shapes follow SDL's own GPU examples and Dear ImGui's SDL_GPU backend
@@ -8,6 +8,7 @@
 // recording timed on the CPU, and each frame handed to the GPU with a fence, looked at later without waiting, for the
 // frame seen done on the GPU (render-pipeline declaration 15, 15.9).
 #include "../../GPUDevice.hpp"
+#include "MetalLayer.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -359,6 +360,8 @@ struct GPUDevice::State {
     bool videoStarted = false;
     std::string driver;
     std::string deviceName;
+    // What KeepComposited did to the window's Metal layer when the window was claimed.
+    WindowCompositing compositing = WindowCompositing::NotApplicable;
     // SDL claims the window with VSYNC (SDL_ClaimWindowForGPUDevice).
     SwapchainPresentMode presentMode = SwapchainPresentMode::Vsync;
     SDL_GPUShader* vertex = nullptr;
@@ -2125,6 +2128,7 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
             return Err(DeviceFailure::Make(DeviceFailureCode::ClaimFailed, SDLError("SDL_ClaimWindowForGPUDevice")));
         }
         state->window = sdlWindow;
+        state->compositing = KeepComposited(sdlWindow);
     }
     std::string error;
     for (const BuiltIn& builtIn : builtIns) {
@@ -2376,6 +2380,7 @@ std::size_t GPUDevice::MeshCount() const noexcept { return state_->meshes.size()
 
 const std::string& GPUDevice::DriverName() const noexcept { return state_->driver; }
 const std::string& GPUDevice::DeviceName() const noexcept { return state_->deviceName; }
+WindowCompositing GPUDevice::Compositing() const noexcept { return state_->compositing; }
 
 std::optional<std::string_view> GPUDevice::ViewFallbackRefused(const std::uint32_t slot) const noexcept {
     const ViewFallback& fallback = state_->ViewFallbackOf(slot);

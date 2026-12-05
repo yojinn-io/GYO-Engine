@@ -158,6 +158,8 @@ public:
     // The device's name as its driver says it (SDL_PROP_GPU_DEVICE_NAME_STRING: no fixed form, to print); empty when the
     // driver does not say it.
     [[nodiscard]] const std::string& DeviceName() const noexcept;
+    // What KeepComposited did to the window when it was claimed (NotApplicable without a window).
+    [[nodiscard]] WindowCompositing Compositing() const noexcept;
     // The last frame Submit or Capture recorded: each pass in a debug group named PassLabel, its CPU time
     // (render-pipeline declaration 15.3), copied; none before the first.
     [[nodiscard]] std::optional<FrameTiming> LastFrameTiming() const;
