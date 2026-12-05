@@ -13,6 +13,7 @@
 #include "engine/window/Window.hpp"
 
 #include "EventQueue.hpp"
+#include "FileDialogs.hpp"
 #include "WindowBackend.hpp"
 
 namespace GYO::Plugins::SDLWindow {
@@ -47,8 +48,11 @@ public:
         std::vector<Engine::Window::SetWindowMode> modes;
         std::vector<Engine::Window::ResizeWindow> resizes;
         std::vector<Engine::Window::CopyToClipboard> copies;
+        std::vector<Engine::Window::ShowFileDialog> dialogs;
     };
     [[nodiscard]] DeferredRequests& Deferred() noexcept { return deferred_; }
+    // The file dialogs shown and their answers (window's ShowFileDialog, FileDialogResult).
+    [[nodiscard]] FileDialogs& Dialogs() noexcept { return dialogs_; }
 
     void Pump() {
         if (backend_) backend_->Pump(queue_);
@@ -81,6 +85,7 @@ private:
     EventQueue queue_;
     AppliedRequests applied_;
     DeferredRequests deferred_;
+    FileDialogs dialogs_;
     bool closed_ = false;
     bool shutdownSeen_ = false;
     std::uint64_t refused_ = 0;
