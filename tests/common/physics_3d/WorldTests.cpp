@@ -64,7 +64,7 @@ O::RegisteredUnits Units(const bool time = false) {
     return units;
 }
 
-K::SystemOptions At(std::string name, std::string schedule, std::string stage, std::vector<std::string> after = {}) {
+K::SystemOptions At(std::string name, std::string schedule, std::string stage, std::vector<K::OrderTarget> after = {}) {
     K::SystemOptions o;
     o.name = std::move(name);
     K::Mount m;

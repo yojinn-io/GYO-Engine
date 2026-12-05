@@ -27,6 +27,10 @@ namespace GYO::Engine::WorldUi {
 
 namespace {
 
+struct MapUiInputSystem final {
+    static constexpr std::string_view kName = "MapUiInput";
+};
+
 // MapUiInput's memory between frames (a Local: nothing of the World's): whether the input method was composing when
 // the last frame ended (a key pressed while it composes is the input method's, UI-5).
 struct UiInputMapState final {
@@ -389,13 +393,13 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui:
 }
 
 Kernel::SystemOptions InSet(std::string name, const std::string& schedule, const std::string& stage,
-                            std::vector<std::string> after) {
+                            std::vector<Kernel::OrderTarget> after) {
     Kernel::SystemOptions system;
     system.name = std::move(name);
     Kernel::Mount mount;
     mount.schedule = schedule;
     mount.stage = stage;
-    mount.sets.push_back(std::string(kUiSet));
+    mount.sets.push_back(UiSet{});
     mount.after = std::move(after);
     system.mounts.push_back(std::move(mount));
     return system;
@@ -418,18 +422,18 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
     r.Message<Ui::UiAction>({.name = "UiAction"});
     r.Resource<Ui::UiInput>({.name = "UiInput"});
     r.Resource<Ui::UiText>({.name = "UiText"});
-    r.Set({.name = std::string(kUiSet), .schedule = options.inputSchedule});
+    r.Set({.name = std::string(UiSet::kName), .schedule = options.inputSchedule});
     if (options.composeSchedule != options.inputSchedule) {
-        r.Set({.name = std::string(kUiSet), .schedule = options.composeSchedule});
+        r.Set({.name = std::string(UiSet::kName), .schedule = options.composeSchedule});
     }
-    std::vector<std::string> afterInput{std::string(Input::kInputSet)};
+    std::vector<Kernel::OrderTarget> afterInput{Input::InputSet{}};
     if (options.defaultInputMapping) {
-        r.AddSystem<&MapUiInput>(InSet("MapUiInput", options.inputSchedule, options.inputStage, afterInput));
-        afterInput.push_back("MapUiInput");
+        r.AddSystem<&MapUiInput>(InSet(std::string(MapUiInputSystem::kName), options.inputSchedule, options.inputStage, afterInput));
+        afterInput.push_back(MapUiInputSystem{});
     }
     r.AddSystem<&UpdateUi>(InSet("UpdateUi", options.inputSchedule, options.inputStage, std::move(afterInput)));
     r.AddSystem<&ComposeUi>(InSet("ComposeUi", options.composeSchedule, options.composeStage,
-                                  {std::string(Camera::kUpdateSet)}));
+                                  {Camera::UpdateSet{}}));
     setup.Prepare([](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         PutIfAbsent(world, Ui::UiInput{});
         PutIfAbsent(world, Ui::UiText{});

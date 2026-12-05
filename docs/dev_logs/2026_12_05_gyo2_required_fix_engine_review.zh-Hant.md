@@ -55,3 +55,20 @@ Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825
 
 - L1 三平台：推送後看。
 - `ui.zh-Hant.md` 的預設值表（多了 image tint、背景狀態兩列）與 BL-5 的最終文字，合併前給使用者看。
+
+## 合併 gyo2（`5c79da6cc`）
+
+主會話轉來使用者的話「叫各卡 merge gyo2 解衝突」。merge（不 rebase），只解機械性衝突。
+
+| 檔案 | 衝突 | 解法 |
+|---|---|---|
+| `ui_mutations.json` | 兩邊都在尾端加突變（本線 B2〜B5、gyo2 的 `ui-text-in-summary`） | 兩邊都留，id 無重複 |
+| `ClientTests.cpp`（編譯錯誤） | gyo2 新加的 `ElementCentre` 把 `EvaluateLayout` 的結果當元素清單走；本線 B2 把 `UiLayout` 改成 `{elements, skipped}` | 改走 `layout->elements`，判定不變 |
+
+兩邊都改過、自動合併的 `BootLogoModule.cpp`、`UiRoot.hpp`、`WorldUiModule.cpp`、`client_main.cpp`：本線是圖片讀不到與略過元素，gyo2 是順序標籤與摘要宣告，互不重疊；`UiRootState` 新加的 `skipped` 落在 gyo2 已宣告不入摘要的型別上。
+
+### 結果
+
+- 本機 macOS x86_64：全量建置（警告只有既有的 ld 重複程式庫）；`ctest -L 'cpu|shader' -LE network` 293/293。
+- 所有突變目錄的 `find` 都對得上。相關突變 21/21 killed：`find` 在兩邊都改過的檔案裡的 ui 9 個、boot_logo 11 個，加 gyo2 的 `ui-text-in-summary`。
+- L1：推送後手動 dispatch。

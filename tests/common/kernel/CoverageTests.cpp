@@ -39,11 +39,11 @@ SystemResult HookReadsSettings(Res<KernelSettings>) { return Ok(); }
 SystemResult HookWritesSettings(ResMut<KernelSettings>) { return Ok(); }
 bool ResIsSet(Res<TestRes>) { return true; }
 
-std::vector<Mount> Sim(std::vector<std::string> before = {}, std::vector<std::string> after = {}) {
+std::vector<Mount> Sim(std::vector<OrderTarget> before = {}, std::vector<OrderTarget> after = {}) {
     return {At("FixedUpdate", "Simulate", std::move(before), std::move(after))};
 }
 
-Mount InSet(Mount mount, std::string set) {
+Mount InSet(Mount mount, SetTarget set) {
     mount.sets.push_back(std::move(set));
     return mount;
 }
@@ -55,9 +55,9 @@ Mount InSet(Mount mount, std::string set) {
 TEST_CASE("J-24: a cycle downstream of an earlier System is reported with its own members") {
     Built built = FinishOne([](Registrar& r) {
         SharedData(r);
-        r.AddSystem<&ReadB>(Sys("Down", Sim({}, {"One"})));
-        r.AddSystem<&WriteA>(Sys("One", Sim({"Two"})));
-        r.AddSystem<&ReadA>(Sys("Two", Sim({"One"})));
+        r.AddSystem<&ReadB>(Sys("Down", Sim({}, {OrderName<"One">{}})));
+        r.AddSystem<&WriteA>(Sys("One", Sim({OrderName<"Two">{}})));
+        r.AddSystem<&ReadA>(Sys("Two", Sim({OrderName<"One">{}})));
     });
     REQUIRE(ErrorCount(built, StartupCode::DE6) == 1);
     const StartupError& error = built.result.error().errors.front();
@@ -82,32 +82,34 @@ TEST_CASE("J-19: a Registrar cannot be copied or moved out of its call") {
 // ---- B2: one schedule's errors are collected, not stopped at the first
 
 // The second error used to be an ambiguity (D-E8), which went with the ambiguity
-// detection (v8-arch-gyo2-no-ambiguity-detection). The first case keeps two errors
-// of one step of the analysis (D-E4 and D-E5 both come from the declared-order
-// step); the second keeps one of that step (D-E4) and one of a later step
-// (D-E16), so only the second shows that the analysis goes on after a step that
-// found an error.
+// detection (v8-arch-gyo2-no-ambiguity-detection); the first used to be a missing
+// target (D-E4), which is no error since v8-arch-gyo2-typed-order-targets (an
+// unmatched order is listed instead, FrozenRegistry::UnresolvedOrders). The case
+// keeps one error of the declared-order step (D-E5) and one of a later step
+// (D-E6), so it shows that the analysis goes on after a step that found an error.
 // rs-fix-b2-stop-after-declared-edges: an error of the declared-order step does not stop the analysis; the cycle
 // is found after it.
-TEST_CASE("J-24: a missing target and an order cycle in one schedule are both reported") {
+TEST_CASE("J-24: an order against the stage order and an order cycle in one schedule are both reported") {
     Built built = FinishOne([](Registrar& r) {
         SharedData(r);
-        r.AddSystem<&WriteA>(Sys("WriteA", Sim({"Gone", "ReadA"})));
-        r.AddSystem<&ReadA>(Sys("ReadA", Sim({"WriteA"})));
+        r.AddSystem<&WriteA>(Sys("WriteA", Sim({OrderName<"ReadA">{}})));
+        r.AddSystem<&ReadA>(Sys("ReadA", Sim({OrderName<"WriteA">{}})));
+        r.AddSystem<&ReadB>(Sys("Late", {At("FixedUpdate", "Present", {OrderName<"WriteA">{}})}));
     });
-    CHECK(ErrorCount(built, StartupCode::DE4) == 1);
+    CHECK(ErrorCount(built, StartupCode::DE5) == 1);
     CHECK_MESSAGE(ErrorCount(built, StartupCode::DE6) == 1,
                   "[rs-b2-after-declared] the analysis stopped after the declared-order step found an error: " << Describe(built));
 }
 
-TEST_CASE("J-24: a missing target and an order against the stage order in one schedule are both reported") {
+TEST_CASE("J-24: an order whose target is missing is no error beside an order against the stage order") {
     Built built = FinishOne([](Registrar& r) {
         SharedData(r);
-        r.AddSystem<&WriteA>(Sys("WriteA", Sim({"Gone"})));
-        r.AddSystem<&ReadA>(Sys("ReadA", {At("FixedUpdate", "Present", {"WriteA"})}));
+        r.AddSystem<&WriteA>(Sys("WriteA", Sim({OrderName<"Gone">{}})));
+        r.AddSystem<&ReadA>(Sys("ReadA", {At("FixedUpdate", "Present", {OrderName<"WriteA">{}})}));
     });
-    CHECK(ErrorCount(built, StartupCode::DE4) == 1);
+    REQUIRE_FALSE(static_cast<bool>(built.result));
     CHECK(ErrorCount(built, StartupCode::DE5) == 1);
+    CHECK_MESSAGE(built.result.error().errors.size() == 1, Describe(built));
 }
 
 // ---- B4: the read-only view after BuildPlans has final named sets and Systems
@@ -133,10 +135,10 @@ TEST_CASE("J-19: after BuildPlans the read-only view has resolved named sets and
 
 TEST_CASE("J-21: a set's before / after orders every member") {
     Built built = FinishOne([](Registrar& r) {
-        r.Set({.name = "Late", .schedule = "Update", .after = {"First1"}});
-        r.AddSystem<&ReadMarker>(Sys("Member1", {InSet(At("Update", "First"), "Late")}));
+        r.Set({.name = "Late", .schedule = "Update", .after = {OrderName<"First1">{}}});
+        r.AddSystem<&ReadMarker>(Sys("Member1", {InSet(At("Update", "First"), SetName<"Late">{})}));
         const auto member2 = [](Query<Read<TestMarker>>) -> SystemResult { return {}; };
-        r.AddSystem<decltype(member2)>(Sys("Member2", {InSet(At("Update", "First"), "Late")}));
+        r.AddSystem<decltype(member2)>(Sys("Member2", {InSet(At("Update", "First"), SetName<"Late">{})}));
         const auto first = []() -> SystemResult { return {}; };
         r.AddSystem<decltype(first)>(Sys("First1", {At("Update", "First")}));
     });
@@ -148,7 +150,7 @@ TEST_CASE("J-21: a set's before / after orders every member") {
 TEST_CASE("J-12: a set's run-condition reads join every member's reads") {
     Built built = FinishOne([](Registrar& r) {
         r.Set({.name = "Gated", .schedule = "Update"}, {Condition<&ResIsSet>("ResIsSet")});
-        r.AddSystem<&ReadMarker>(Sys("SetGated", {InSet(At("Update", "First"), "Gated")}));
+        r.AddSystem<&ReadMarker>(Sys("SetGated", {InSet(At("Update", "First"), SetName<"Gated">{})}));
     });
     KERNEL_REQUIRE_OK(built);
     const ResourceId res = *built.registry->Frozen().ResourceIdOf<TestRes>();
@@ -168,7 +170,7 @@ TEST_CASE("J-24: a mount's or a set's run condition may read KernelSettings") {
     KERNEL_REQUIRE_OK(conditionSettings);
     Built setSettings = FinishOne([](Registrar& r) {
         r.Set({.name = "Gated", .schedule = "Update"}, {Condition<&SettingsOn>("SettingsOn")});
-        r.AddSystem<&ReadMarker>(Sys("Gated", {InSet(At("Update", "First"), "Gated")}));
+        r.AddSystem<&ReadMarker>(Sys("Gated", {InSet(At("Update", "First"), SetName<"Gated">{})}));
     });
     KERNEL_REQUIRE_OK(setSettings);
 }
@@ -234,7 +236,7 @@ Built Variant(bool renamed, bool added, std::string field = {}) {
     // Same structure in every variant; field flips one declared value.
     return FinishOne([=](Registrar& r) {
         SharedData(r);
-        r.AddSystem<&WriteA>(Sys("WriteA", Sim({"ReadA"})));
+        r.AddSystem<&WriteA>(Sys("WriteA", Sim({OrderName<"ReadA">{}})));
         r.AddSystem<&ReadA>(Sys("ReadA", Sim()));
         r.AddSystem<&ReadMarker>(Sys(renamed ? "ShowMarkRenamed" : "ShowMark", {At("Update", "First")}));
         r.AddSystem<&Nothing>(Sys("StageNothing", {At("FixedUpdate", "Ingress")}));

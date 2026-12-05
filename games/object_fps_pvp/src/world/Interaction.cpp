@@ -20,7 +20,6 @@ namespace N = GYO::Engine::Net;
 namespace P = GYO::Engine::Physics3d;
 namespace WT = GYO::Engine::WorldTime;
 
-void HashValue(K::Hasher&, const Interactable&) {}
 void HashValue(K::Hasher& h, const InteractionReach& v) { HashValue(h, v.metres); }
 
 Base::Result<std::optional<K::EntityId>, P::Physics3dError> FindInteraction(const Colliders& colliders, const K::Query<K::Read<Interactable>>& targets,
@@ -70,7 +69,7 @@ void RegisterInteraction(O::WorldSetup& setup) {
     r.Component<Interactable>({.name = "Interactable"});
     r.Component<InteractionReach>({.name = "InteractionReach"});
     A::AuthorityEntry(setup).Message<Interacted>("Interacted");
-    r.AddSystem<&JudgeInteractions>(FixedSystem(kJudgeInteractions, std::string(O::DefaultSchedules::postUpdate), {kRespawnPlayers}, Networked(setup)));
+    r.AddSystem<&JudgeInteractions>(FixedSystem(std::string(JudgeInteractionsSystem::kName), std::string(O::DefaultSchedules::postUpdate), {RespawnPlayersSystem{}}, Networked(setup)));
 }
 
 } // namespace object_fps_pvp::world

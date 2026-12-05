@@ -81,10 +81,10 @@ std::string Reported(const Built& built) {
 // What the World's PeerConnected and PeerDisconnected messages said (a reader keeps them; the World trims what
 // no reader holds).
 struct Seen {
+    static constexpr bool kInSummary = false;
     std::vector<N::PeerConnected> connected;
     std::vector<N::PeerDisconnected> disconnected;
 };
-inline void HashValue(K::Hasher&, const Seen&) {}
 
 inline K::SystemResult RememberPeers(K::MessageReader<N::PeerConnected> connected, K::MessageReader<N::PeerDisconnected> disconnected,
                                      K::ResMut<Seen> seen) {

@@ -48,6 +48,9 @@ struct NetProductOptions final {
 // new World with the same target as the live connection keeps it (and asks for a resync, R2); another target closes
 // the old connection and opens a new one. Like the World's other facts, it is not decided state.
 struct NetConnectTarget final {
+    // Not in the World summary: where to connect, not decided state.
+    static constexpr bool kInSummary = false;
+
     // Over UDP: the server's address. Over a Link the product gave: the server's Endpoint on it. The other kind, or
     // none, connects to nothing (a wrong kind is counted as a link failure: NetFailureCode::LinkFailed).
     std::variant<std::monostate, OS::SocketAddress, Endpoint> server;

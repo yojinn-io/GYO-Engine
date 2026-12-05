@@ -15,12 +15,19 @@
 // AssetView (world_asset), so a handle loaded in the source this frame is drawn this frame.
 
 #include <string>
+#include <string_view>
 
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
 
 namespace GYO::Engine::SpriteRender {
+
+// The System that queues the 2D passes, as an order target: a System that puts a pass before the pipelines' runs
+// before it.
+struct Queue2dPassesSystem final {
+    static constexpr std::string_view kName = "Queue2dPasses";
+};
 
 // Where Queue2dPasses runs (WorldDescription::options; none given: the default skeleton).
 struct SpriteRenderOptions final {

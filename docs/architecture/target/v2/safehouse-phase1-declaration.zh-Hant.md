@@ -4,7 +4,7 @@
 
 **動工前核准**：HANDOFF `v8-arch-gyo2-approve-414-phase1`（使用者本人在主會話：「#414 第一期核准」）。核准的是 #414 研究（head `ce824fe24`，修訂 5＋D5）第 7.3 節第一期的 T、E1、S1、S3、S4；本卡做 E1、T、S1、S4，S3 交原商人卡（#411）。各批的範圍、不碰、判定以 #414 第 7.3 節為準；本份只把判定寫成測試與突變，不重開決定點。
 
-依據：#414 `docs/architecture/target/v2/research/safehouse-prep-phase-research.zh-Hant.md`（第 6.1～6.4、7、11.5、11.6 節）；gyo2 `05ec2ede5`（分支點）。
+依據：#414 `docs/architecture/target/v2/research/safehouse-prep-phase-research.zh-Hant.md`（第 6.1～6.4、7、11.5、11.6 節）；gyo2 `05ec2ede5`（E1 的分支點）。T 起另照 #422 [map-is-map-declaration.zh-Hant.md](map-is-map-declaration.zh-Hant.md) 第 2.2、2.3、4、7 節（場地規則）；T 的分支點 gyo2 `759b8cd09`。
 
 ---
 
@@ -14,9 +14,9 @@
 
 | 批 | 狀態 | 備註 |
 |---|---|---|
-| **E1** `v8-product-expedition` | **完成**（先合併，等使用者在主會話說「合併 #421」，HANDOFF `v8-arch-gyo2-421-e1-before-422`） | 純粹 Code Review 已處理（第 1.6 節）；相關突變 33/33；L1 三平台 success（`d321de24d`，run 46932316427）；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
-| **T** `v8-product-training-no-save` | 等 #404 合併（停在這裡） | #404 仍是 draft（2026-12-03 查，head `2d1fcc619`）；S1 要用 T 的 `entry` 規則，所以 S1、S4 也等。**範圍有變**（主會話轉告，HANDOFF `v8-arch-gyo2-map-is-map-q1-q6`）：#422 Q2 選 B，訓練圖的「不存檔、無限重生」由遠征段的場地規則 `stages/training.json` 帶，實作放在 T；段的欄位由 #422 從 `{arena, mode}` 改成 `{arena, stage}`。T 開工前先讀 #422 宣告（`claude/gyo2-map-is-map`）確認場地規則的形狀，再改寫本份的 T 一節 |
-| **S1** `-safehouse-base` | 等 E1、T | Goxel 圖未到，先用初稿 |
+| **E1** `v8-product-expedition` | **已合併**（#421，`49de83e55`，使用者在主會話說「合併 #421」） | 純粹 Code Review 已處理（第 1.6 節）；相關突變 33/33；L1 三平台 success（`d321de24d`，run 46932316427）；紀錄在 [dev_log](../../../dev_logs/2026_12_03_gyo2_safehouse_phase1.zh-Hant.md) |
+| **T** `v8-product-training-no-save` | **已合併**（#431，`30ea0eb96`，使用者在主會話說「合併 #418、#435、#431」） | 分支 `claude/gyo2-safehouse-phase1-t`（PR #431）；CTest 19/19；相關突變處理後全殺；純粹 Code Review 已處理（第 2.8 節）；L1 三平台 success（run 47399191137）；跟上 gyo2 後重驗（突變 89 個全殺、L1 run 47424619134，dev_log） |
+| **S1** `v8-product-safehouse-base` | 完成；已跟上 gyo2（#438、#439），新 head 的 L1 待結果，綠了由主會話合併 | 分支 `claude/gyo2-safehouse-phase1-s1`（PR #441）；CTest 19/19；相關突變 32/32；L1 `f4e0c175f`（run 47455522803）三平台 success；跟上 gyo2 後 CTest 19/19、相關突變 35/35（dev_log「跟上 gyo2」）；既有測試改三處出貨內容的斷言（第 3.6 節，主會話已確認：HANDOFF `v8-arch-gyo2-safehouse-s1-shipped-asserts`）；Goxel 圖未到，先用初稿 |
 | **S4** `-stash-ui` | 等 S1 | — |
 
 ---
@@ -97,3 +97,202 @@ Fable／high（`pure-code-reviewer`，只給 git 範圍 `05ec2ede5..2c0480953`�
 | N4 | 兩個 `MapText` | **採用**：單人房的改名 `MapLine` |
 | N5 | `ResolveExpedition` 自己找 arena 與模式 | 不採用（標頭層次） |
 | N6 | 測試名過時；ContentFolder 的副作用；log 分不出 arena 與遠征；寫死的 port | 測試名改了；其餘照舊（出貨的遠征與 arena 同 id 是 E1-J1 的選擇） |
+
+---
+
+## 2. T `v8-product-training-no-save`：場地規則層、訓練圖不讀不寫存檔
+
+### 2.1 遊戲的例子
+
+小林單人進「pvp_training_v1」（一段的遠征，場地 `training`），空手出生，地上撿了 AK，死了 3 秒後重生，撤離回單人房。存檔和進場前一個位元組都不差：身上、倉庫、局數、死亡數都沒變。多人選同一個遠征也一樣：Match 不等上繳就讓他入座，Client 不讀存檔、不送上繳、離開時不寫任何東西。換成「pvp_corners_v1」（場地 `field`）就是現在的行為：進場讀「身上」（聯機上繳），撤離寫回。
+
+### 2.2 前提（已定，本份不推翻）
+
+| # | 前提 | 出處 |
+|---|---|---|
+| T-P1 | 訓練圖不讀也不寫存檔：空手進場、不上繳，槍彈只從地上撿；判定是「進場前後存檔內容相同」 | #414 D13 B、第 7.3 節 T |
+| T-P2 | 「換一個地方就不同」的規則由遠征段帶（場地規則）：段＝`{arena, stage}`；`stages/<id>.json` `{version, id, rules}`；種類有 `result`、`entry`、`death`（之後 S1 的不受傷）；一個種類只在一層；出貨 `training`（訓練圖）與 `field`（其他五張圖，現在的行為） | #422 Q2 B、宣告第 2.2、2.3、4 節；`-map-is-map-segment-arena-only`（段的 `stage` 由 T 加） |
+| T-P3 | 拿掉 #404 為訓練圖做的「上繳、結束時還原」 | #414 第 11.6 節（主會話判） |
+| T-P4 | 「收不收身上」由這一段的規則說，取代程序選項 `waitForHandIn`（同一個 Match 會先後玩好幾段） | #414 第 4.1、6.2 節 |
+
+### 2.3 使用者決定的三點
+
+**已定**（2026-12-04，使用者本人在主會話：「Q-T1、Q-T2、Q-T3 都選 A」；HANDOFF `v8-arch-gyo2-safehouse-t-q1-q3`）：Q-T1 A（`MatchInfo` 加 `stageId`）、Q-T2 A（只留 `entry`，拿掉 `result` 種類與 #404「收了又還原」的分支；推翻 #404 C1 與 #422 第 2.2 節把 `result` 列成一個種類的寫法，使用者同意）、Q-T3 A（多人在第一次上繳時讀「身上」；#404 一行斷言照改判定的檢證改寫）。下表留作依據。
+
+| # | 問題（例子） | 選項 | 推薦 |
+|---|---|---|---|
+| **Q-T1** | 多人時 Client 怎麼知道這一段的場地？例：小林用 `--connect` 直接連一個正在玩訓練段的 Match，或第二期 Match 從安全屋換到撤離圖（Client 不讀遠征的順序）。`rulesDigest` 含場地規則，Client 用錯場地就和 Match 對不上 | **(A) `MatchInfo` 加 `stageId`**（和 #422 的 `teamRulesId` 同形）：`MatchInfoCodec` 版本＋1；`MismatchKind` 加 `Stage`，Client 有那個場地就照 Match 的場地重建（和換隊伍規則、換 arena 同一條路）<br>(B) Client 從房間的遠征算第一段的場地，`MatchInfo` 不變：`--connect`（沒有遠征）用不到；第二期換段時 Client 要讀遠征的順序 | **(A)**。機制：場地和 arena、隊伍規則一樣是「這一局玩什麼」，Client 照 Match 說的建（#414 第 3.3 節「Client 不讀遠征的順序」）；(B) 在第二期就要改回 (A)。取捨：協議 hash 變、Codec 版本＋1（#422 改 `teamRulesId` 時同樣做過）；兩端同一個 commit 建 |
+| **Q-T2** | `result`（寫不寫回）和 `entry`（收不收身上）要不要分成兩個種類？例：訓練＝不收、不寫；正式地圖＝收、寫；安全屋（S1）＝不收、不寫。T-P3 拿掉「收了又還原」後，「收、不寫」沒有地方用；「不收、寫」會用撿到的東西蓋掉存檔裡的身上 | **(A) 一個種類 `entry`（`{carried}`）**：收了才寫回，不收就不讀不寫；`result` 種類拿掉（#404 C1 把「寫不寫回」放進規則表的理由「不綁地圖」不變，只是它和「收不收」是同一件事）<br>(B) 兩個種類都留，讀檔時擋掉不一致的組合（`carried` 和 `write_back` 不同就讀取失敗） | **(A)**。機制：兩個值永遠相同時，兩個欄位就是同一個事實寫兩次（「該不該存在」）；(B) 多一條讀檔檢查去守它們相等。取捨：(A) 推翻 #404 C1 與 #422 第 2.2 節把 `result` 列成一個種類的寫法（使用者核准過），所以要問；`SettleMultiGame`／`SettleSoloGame` 的 `writeBack == false` 分支（還原）跟著刪掉 |
+
+| **Q-T3**（實作時發現） | 多人時存檔裡的「身上」什麼時候讀？例：小林選訓練圖的房間按開始，存檔壞了（版本不認得）：要不要擋住他進訓練圖？ | **(A) 第一次上繳時讀**（`HandIn` 本來就在那一刻讀存檔、寫 `entry`）：訓練圖不上繳就完全不讀；交出去的清單和現在相同（同一份存檔、同一個 Client）。#404 的一個斷言「進畫面時 `entry` 已帶著存檔的清單」（`ClientTests.cpp` 多人上繳一案）改成「第一次上繳時帶著」<br>(B) 照 #404 在進畫面時讀；只有訓練圖不讀：畫面在連上 Match 前就要知道這局收不收，房間要多算一份「這個隊伍規則×這個場地收不收」，或讀檔時點分兩條路 | **(A)**。機制：讀檔的時點跟著「要不要上繳」走，不另外判；#414 第 4.1 節也寫「上繳時再讀一次」（第二期安全屋裡會改存檔）。取捨：改 #404 一個斷言的時點（改判定的檢證：保護的性質「交出去的清單＝存檔的身上」不變；放寬的只有「讀的時刻」；由同一案的 `[sv-receipt-written]` 與交出的清單比對繼續守） |
+
+### 2.4 範圍與不碰（Q-T1～Q-T3 A 之後）
+
+**範圍**：
+
+- 場地規則層：`stages/stages.json`（`training`、`field`；第一個是沒指定時的預設，取不碰存檔的那一個）＋`stages/<id>.json` `{version, id, rules}`；`InstalledRules::stages`；`ComposeRules(rules, end, teamRules, stage)`；讀檔時檢查每一種組合（隊伍規則×場地×端）一個種類只在一層、各端必填的種類都有。
+- 種類：新增 `entry`（`{version, carried}`，兩端必填）；`death` 從共通移到場地（兩個場地都指 `rules/death_rules.json`，值不變）；**`result` 種類拿掉**（Q-T2）。
+- 遠征段：`{arena, stage}`（遠征檔版本 3）；`ResolveExpedition` 檢查場地已安裝；`ExpeditionContent::Leg::stage`。
+- Match：`WorldOptions::waitForHandIn` 拿掉，`SeatedPlayers::waitForHandIn` 由這一段的 `entry.carried` 設；`--expedition` 的第一段帶場地；`MatchInfo::stageId`（`MatchInfoCodec` 9）、`ActiveRules::stageId`、`MismatchKind::Stage`（Q-T1）。
+- Client：`ScreenChange::stage`、`ClientOptions::stage`、`ExpeditionChoice::{stage, soloTakesCarried}`；`GameOrigin::takesCarried`（取代 `writeBack`）。不收的場地：單人房不讀存檔、`Evacuate` 不寫、`HandIn` 不上繳、`WriteDeathsOnLeave`／`WriteOutcome` 不寫。多人的「身上」在第一次上繳時讀（Q-T3；`EnterGame` 只產生 `request`）。場地不同時照 Match 的場地重建。`SettleSoloGame`／`SettleMultiGame` 的 `writeBack` 參數與還原分支拿掉。
+- 資料：`stages/training.json`、`stages/field.json`、`rules/entry_carried.json`、`rules/entry_empty.json`；`rules/result_*.json` 刪除；六個遠征檔加 `stage`（`pvp_training_v1`＝`training`，其他＝`field`）；`rules/rules.json` 拿掉 `death`、`result`。
+- 文件：遊戲流程宣告修訂 13。
+
+**不碰**：安全屋的場地與 scene 種類（S1）；換段（第二期）；倉庫頁（S4）；隊伍規則與端軸的內容。
+
+### 2.5 判定、測試、突變
+
+測試標籤 `[pvp-stage-…]`、`[pvp-train-…]`、`[sv-entry-at-hand-in]`；突變 id `pvp-stage-…`、`pvp-train-…`、`pvp-hand-in-list-at-entry`。
+
+| 判定 | 測試 | 突變 |
+|---|---|---|
+| T-a 場地清單與場地檔照格式讀；每種錯一案 | `world: stages: a list and its files read…`、`…a list or a stage file that says what the game does not take…` | `pvp-stage-same-id`（下一列） |
+| T-b 每種組合（隊伍規則×場地×端）一個種類只在一層、必填都有；遠征段指到沒裝的場地，讀取失敗 | `world: stages: every composition with every stage is checked…`、`world: expeditions: a leg names an installed arena and an installed stage` | `pvp-stage-composition-first-only`、`pvp-stage-same-id`、`pvp-stage-entry-optional`、`pvp-stage-leg-unchecked`、`pvp-stage-leg-first` |
+| T-b′ `entry` 表照格式讀、進 `rulesDigest`；場地收法不同的 Client 是規則不一致 | `world: entry: …`（三案） | `pvp-stage-entry-strict` |
+| T-c 出貨：`pvp_training_v1` 的段是 `training`、其他五個是 `field`；`field` 收、`training` 不收；死亡規則兩者都是 3 秒 | `world: expeditions: the shipped ones…`、`world: entry: the shipped field…`、`world: stages: a list and its files read…` | 讀取的突變涵蓋 |
+| T-d 訓練圖單人：房間不讀存檔、空手；撤離後存檔逐位元組相同 | `client: training: a single player's game on the training stage reads and writes nothing of the save` | `pvp-train-solo-reads`、`pvp-train-solo-writes` |
+| T-e 訓練圖多人：Match 不等上繳就讓他空手入座；Client 不上繳；撤離後存檔逐位元組相同 | `world: training: on a stage that takes nothing…`、`client: training: a multiplayer game on the training stage…` | `pvp-train-match-waits`、`pvp-train-client-hands-in`、`pvp-train-leave-writes` |
+| T-f 正式地圖照舊：上繳、收據、寫回、局數與死亡數照 #404 | #404 的既有測試（判定不變；輸入改成 `field`，見第 2.7 節） | #404 的突變中 find 落在改動範圍的重跑 |
+| T-g 「收了又還原」的路不存在（Q-T2） | 由 T-d～T-f 外部觀察；還原路徑的測試與突變刪除（第 2.7 節） | — |
+| T-h Client 照 Match 的場地重建（Q-T1） | `client: multiplayer: a game whose Match plays another stage is built again on it, the entry kept` | `pvp-stage-not-followed`、`pvp-stage-mismatch-unchecked`、`pvp-stage-info-not-said` |
+| T-i 多人的「身上」在第一次上繳時讀，交出去的清單＝存檔的身上（Q-T3） | 多人上繳一案與重建一案的 `[sv-entry-at-hand-in]` | `pvp-hand-in-list-at-entry` |
+| T-j （審查 1a）不收的場地多人入座後離開：經離開頁確認、送 `LeaveMatch`，Match 放走玩家、不保留座位；存檔不寫 | `client: training: a multiplayer game on the training stage reads and writes nothing of the save` | `pvp-train-leave-not-told`、`pvp-train-leave-writes-save` |
+| T-k （審查 1b）不收的場地上 Match 結束這名玩家：Client 回大廳、不寫 | `client: training: a multiplayer game on the training stage ended by the Match…` | `pvp-train-outcome-ignored` |
+| T-l （審查 10）不收的場地上 Match 不收、也不回上繳 | `world: training: on a stage that takes nothing…` | `pvp-train-match-takes-hand-in` |
+
+### 2.6 停止條件
+
+- 為了通過要改既有測試的判定（不是輸入資料）→ 停。
+- 核心 PvP（`field`＋生存）的權威 digest 逐位元變了 → 停（場地規則的值和現在相同，只換層）。
+- Q-T1、Q-T2 的答案和推薦不同而牽動已寫的部分 → 照答案改，估時重估。
+- 估時 6～9 h（#414 的 4～6 h，加上場地規則層與 Q-T1）；超過 1.5 倍停下回報。
+
+### 2.7 改判定的檢證（既有測試的改動）
+
+| 改了什麼 | 為什麼 | 守的性質與誰繼續守 |
+|---|---|---|
+| #404 多人上繳一案：「進畫面時 `entry` 已帶著存檔的清單」→「第一次上繳時帶著」（`[sv-entry-at-hand-in]`） | Q-T3 A（讀的時點跟著上繳走） | 「交出的清單＝存檔的身上」不變；放寬的只有讀的時刻；同一案的 `[sv-receipt-written]` 與 `[sv-entry-at-hand-in]` 繼續守 |
+| #404 單人「不寫回：身上維持進場那份」一案、`SaveTests` 的「不寫回」兩處、16 個 `sv-result-*`／`sv-*-no-write-back*`／`sv-solo-record-only-written-back` 突變刪除（11 個在實作時刪；另 5 個在相關突變跑出 survived／build_failed 才發現，同樣是那條路的突變） | Q-T2 A：那條路不存在了 | 不再有要守的行為；「不收就不寫」由 T-d、T-e 守 |
+| #404／#422 的單人存檔測試、經 Gateway 的端到端測試：輸入改成 `field` 的圖（`AllOnField()`、`.stage = "field"`、大廳選第二張） | 第一張圖（訓練圖）不讀不寫，這些測試要驗的是正式地圖的存檔流程 | 判定不變 |
+| #422 的規則層測試：`death` 與 `result` 的輸入從共通層移到場地層（或另寫一個場地）；`result` 三案改寫成 `entry` 三案 | `death` 移到場地；`result` 拿掉 | 「一個種類只在一層」「必填」「進 digest」「嚴格讀」的判定不變，對象換成 `entry` |
+| 測試直接改死亡秒數的地方：`rules.common` → `rules.stages[*]` | `death` 移到場地 | 判定不變 |
+| #404 的「without waitForHandIn a player is seated at once and the first hand-in becomes its entry」刪除 | 純粹 Code Review 10：不收的場地不收上繳 | 「不收的場地立刻入座、空手」由 `world: training: …` 守，並加上「上繳不收、不回」 |
+| 訓練圖多人的 client 測試：撤退改成經離開頁確認（`AskLeave`） | 純粹 Code Review 1a：不收的場地入座後也走離開頁、通知 Match | 「存檔逐位元組不變」照舊；加上「Match 放走玩家、不保留座位」 |
+
+### 2.8 純粹 Code Review 的處理
+
+Fable／high（`pure-code-reviewer`，只給 git 範圍 `2bb004770..44ed3cea2`）。指出 12 條（高 2、中 3、中低 3、低 4；1 有 1a～1d 四個子項）。
+
+| # | 指出 | 處理 |
+|---|---|---|
+| 1a | 訓練圖多人撤退時，Client 以「存檔有 entry」判斷要不要走離開頁，不收的場地永遠沒有，直接斷線；Match 當成斷線、留著座位，出貨的座位規則不限時，角色留到對戰結束 | **採用**：入座的判斷改成「存檔有 entry，或不收的場地且已連上」；離開頁在不收的場地不寫存檔、只送 `LeaveMatch`。測試 `[pvp-train-leave-tells-match]`（Match 放走玩家、沒有保留座位），突變 `pvp-train-leave-not-told`、`pvp-train-leave-writes-save` |
+| 1b | 不收的場地上 Match 結束一名玩家（`EndRound`）時送 request 0 的 `CarriedOut`，Client 的結算被 `takesCarried` 擋掉、request 也對不上，停在沒有角色的畫面 | **採用**：不收的場地收到結算就回大廳、不寫。現在只有測試會送 `EndRound`，但 S1 的「全員開門 → 離開」會走到。測試 `[pvp-train-outcome-leaves]`，突變 `pvp-train-outcome-ignored` |
+| 1c | resume 的「是不是同一場 Match」檢查在 `HandIn` 裡，不收的場地提早 return，attempt 連到改玩不收場地的另一場 Match 時不會結束 | **不採用（記入第二期）**：第一期一個 Match 只玩一段、entry 只會在收的場地產生，要同一位址換成另一場不收場地的 Match 才會遇到；第二期 Match 會換段（安全屋 → 撤離圖），resume 跨場地的行為要在那時一起設計 |
+| 1d | 逾時不進 `ResumeMatch`、不記局數與死亡 | **不採用**：T-P1「訓練圖不讀也不寫存檔」本來就這樣（沒有 entry 可回去，也不記戰績） |
+| 2 | World 不執行自己的規則：不收的場地上 `WorldOptions::carried` 照樣給裝備；`[pvp-train-match-seats]` 空手是因為測試清空了清單 | **部分採用（取審查的第二案）**：先試第一案（World 在不收的場地忽略 `carried`、預設場地改成 field），world／client 共 73 個測試失敗。原因是這些測試的通用夾具就是「Match 立刻入座、清單由程式給」，任何出貨的場地都給不出這個組合。所以把規則的意思收窄成「這個場地從存檔拿身上的東西」（多人＝上繳、單人＝單人房讀存檔）；程式自己給 World 的清單（`WorldOptions::carried`）不是存檔的，規則不管。`EntryRules` 與 `WorldOptions::carried` 的說明照這個改寫；訓練圖的 world 測試改成「照 Match 程式不給清單」，並加上「上繳不收」。`soloTakesCarried` 保留：存檔讀不到時要留在單人房顯示原因，只能在那裡判斷 |
+| 3 | 「不碰存檔」散在四個 System 各自的 `!takesCarried` 判斷，兩個 System 靠「到不了」成立 | **部分採用**：1a 讓離開頁可以在不收的場地走到，所以 `LeaveByMenu` 的寫入加上判斷；改成 run condition 或換掉存檔讀寫物件不採用（這個檔的 System 都在本體裡判斷，換寫法是跨 T 範圍的整理） |
+| 4 | (arena, teamRules, stage) 是 Data Clump；`ScreenChange` 的 expedition、arena、stage 可能互相矛盾 | **不採用（記為後續）**：stage 照 arena 與隊伍規則既有的形狀加；收成一個參數物件要動 wire 與畫面，第四個軸出現時一起做 |
+| 5 | 預設場地看清單位置；`ClientOptions::stage` 沒人設；測試的索引寫死 | **部分採用**：`ClientOptions::stage` 拿掉（沒指定時用第一個場地）；依賴「訓練圖是第 0 個」的 digest 測試改成用 `FindStage`，並斷言這個前提。預設場地維持第一個（訓練）：試過改成 field，見上面第 2 條；直連先猜再照 Match 重建，和 arena、隊伍規則同一條路 |
+| 6 | `EntryCarried::items` 兩階段，空清單分不出「沒讀」和「讀了是空的」 | **不採用**：收據只會在第一次上繳之後來，第一次上繳就填清單；用 optional 要在每個用處多一層判斷 |
+| 7 | `LoadRules` 讀場地那段整段複製隊伍規則那段 | **不採用**：兩段的錯誤字串與檢查順序不同（場地還要檢查每種組合）；共用部分已抽成 `ReadId` 與 `data::ParseFileList` |
+| 8 | `stage` 一詞三義；`HandInMatch` 名不符實；`takesCarried` 與 `soloTakesCarried` | **不採用**：「場地」（stage）是 #422 定的詞；`HandInMatch` 是「等上繳的 Match（field）」，名字對；`soloTakesCarried` 是單人端的值，和遊戲的 `takesCarried` 不是同一個 |
+| 9 | 四處相同的「每個場地的復活秒數 +1」迴圈 | **採用**：三處收成 `OtherRules()`（另一處設成 2 秒，不同） |
+| 10 | Match 不等上繳時仍收上繳、建 entry、回收據，和規則的意思相反 | **採用**：不收的場地不收、也不回上繳；這個分支是 #404 為「收了又還原」做的，Q-T2 拿掉還原後沒有用處。測試 `[pvp-train-hand-in-not-taken]`，突變 `pvp-train-match-takes-hand-in`；舊測試「without waitForHandIn…」刪除（第 2.7 節） |
+| 11 | 位置式初始化；版本號寫死 | **部分採用**：`GameOrigin`、`ExpeditionChoice` 改成 designated initializer；版本號照既有寫法 |
+| 12 | 經 Gateway 的測試用按鍵次數選第二張圖 | **不採用**：照既有 UI 測試的操作方式 |
+
+順手修正：插入 `StageOf` 時把 `RoomTeamRulesOf` 的說明切斷了，接回去；`Evacuate` 說明裡 #404 的「寫不寫回」改成場地的說法。
+
+---
+
+## 3. S1 `v8-product-safehouse-base`：安全屋的場地、不受傷與友傷、scene 的商人／倉庫箱／出發點、全員出發
+
+分支點 gyo2 `03de4c099`（#431 合併後）；分支 `claude/gyo2-safehouse-phase1-s1`。
+
+### 3.1 遊戲的例子
+
+房間選「安全屋」這個遠征。全隊出現在同一間屋子，看得到彼此走動；從高處跳下來不扣血，拳頭打到隊友也不扣血。屋裡站著商人（盒子）、擺著倉庫箱、牆邊有一扇出發的門。看著門，提示是「[E] 出発する（0/2 人）」；按 E，變成「（1/2 人）」；另一個人也按了，這一段結束，兩個人都回大廳（單人回單人房）。存檔沒有被讀、也沒有被寫。商人與倉庫箱在這一批只站著、擋路，按 E 打開頁面是 S3（商人卡）與 S4。
+
+### 3.2 前提與自判
+
+| # | 內容 | 出處 |
+|---|---|---|
+| S1-P1 | 安全屋＝一段的遠征 `{arena: safehouse_team, stage: safehouse}`、`after_last: leave`；第一期的門不換 World，「全員開門」→ 這一段結束 → 全隊離開 | #414 第 6.4.4、7.2 節；E1-J2（安全屋一段的遠征在 S1 加） |
+| S1-P2 | 「換一個地方就不同」的規則放場地（`stages/<id>.json`）；一個種類只在一層 | #422 Q2 B；T-P2（「之後 S1 的不受傷」） |
+| S1-P3 | 安全屋不收「身上」（`entry.carried: false`）：不讀不寫存檔 | #414 第 6.2 節；T 的 `entry` |
+| S1-P4 | 安全屋的物件放 scene（`merchants`、`stash`、`deploy`），照地圖放、不看規則；物件的 id：商人 301 起、倉庫箱 401 起、出發點 501 起 | #414 第 6.1 節；scene 格式第 3、5 節 |
+| S1-P5 | 地圖：使用者給 Goxel 圖（D10），圖到之前先用初稿 | HANDOFF `v8-arch-gyo2-approve-414-phase1` |
+
+| # | 自判（卡片；可推翻） | 理由 |
+|---|---|---|
+| **S1-J1** | **#414 第 6.2 節的「安全屋模式」與 `modes/safehouses.json` 不做**：#422 之後沒有模式檔，模式的角色拆成隊伍規則（房間選）與場地（段帶）。安全屋＝場地 `safehouse`＋arena `safehouse_team`＋它的 scene；玩法組的開關（第 6.2 節的 `sets`）也不需要：scene 物件照地圖放（#422 第 3 節），安全屋的 scene 不放靶子、拾取點就沒有 | 研究寫在 #422 之前；照 #422 的層，研究要的東西都有地方放，不另開一層 |
+| **S1-J2** | **不受傷＝場地的種類 `harm`**（`{version, players_take_damage}`，選填；沒寫＝會受傷，照現在的行為，和 `damage` 的選填同一種寫法、照 AGENTS §1.10「既定值方便」）：出貨的 `field`、`training` 明寫 `true`，`safehouse` 為 `false`。`false` 時玩家落下不扣血、被射中（含拳頭）不扣血；掉出地圖（kill height）照舊死亡（那是地圖的界外，不是傷害）；靶子照舊會壞（靶子不是玩家） | 研究第 5.3 節寫「`damage` 表多兩欄」，但 `damage` 在共通層、一個種類只在一層，「不受傷」是隨地方變的，所以是場地的一個新種類。欄名照研究的 `players_take_damage` |
+| **S1-J3** | **友傷＝隊伍規則的種類 `teammates`**（`{version, friendly_fire}`，選填；沒寫＝有友傷，照現在的行為）：出貨的 `survival` 明寫 `true`。`false` 時一名玩家的射擊（含拳頭）不扣另一名玩家的血（一場 Match 的玩家都是同一個房間＝同一隊）；落下照舊 | 研究第 5.3 節「生存與合作只差友傷」：隨房間選的規則變，所以在隊伍規則層。合作的隊伍規則還沒有，`false` 這條路由測試驗 |
+| **S1-J4** | **三種 scene 物件**：`merchants` `{at, yaw, size, color, merchant, reach?}`、`stash` `{at, yaw, size, color, reach?}`、`deploy` `{at, yaw, size, color, reach?}`。都是立在地上的盒子（`FixtureShape`，和靶子同一種擺法）、帶 `Interactable` 與碰撞體；種類各自一個元件（`MerchantStand{merchant}`、`StashChest`、`DeployGate`）。`merchant` 只檢查是名字（1～64 bytes），不對商人資料（資料只有 Client 讀，scene 兩端都讀；#411 第 4.2 節同判）。**畫面三種都由 S1 畫成盒子**（#411 H3「若 S1 已畫，本批照用」）；提示只做出發點的，商人、倉庫箱的提示與按 E 是 S3、S4 | 商人卡 #411 第 1.6 節的 H1、H2 照這個形狀；`needs: [interaction]` 是模式時代的寫法，#422 之後 Interaction 每個 World 都有 |
+| **S1-J5** | **全員出發的計數**（權威端：Match 與單人的 Local World）：要算的人＝入座、連線中的玩家（保留座位中的不算，離開的不算）；每個人看著出發點按 E 一次＝他出發了（只增不減；保留座位再連回來的人，記號還在）；至少一人、而且要算的人全都出發了 → 這一段結束（`LegEnd`，一次）。出發點帶複製的 `DeployState{ready, needed}`，Client 的提示顯示人數 | 斷線的人不擋全隊（否則座位保留的時間內誰都走不了）；L4D 的終點安全室也只看在場的倖存者（憑記憶，未確認） |
+| **S1-J6** | **這一段結束之後（第一期：離開）**：Match 對每個玩家（含保留座位中的）寫 `EndRound`，走現有的 `SettleRounds` → `CarriedOut` → Client 回大廳（T 審查 1b 的路；收的場地則照 #404 結算寫檔）；單人的 Local World 沒有 `SettleRounds`，由 Client 看快照裡的「這一段結束了」回單人房（收的場地照撤離寫檔）。換到下一段是 E2 | #414 第 6.4.3、7.2 節；不新增 wire |
+| **S1-J7** | **E1 審查 S5（房間顯示）不需處理**：T 之後段只帶場地、不帶隊伍規則；房間畫面顯示的「ルール」就是這一段玩的隊伍規則，「マップ」是遠征名 | #422 的層；E1 第 1.6 節 S5 |
+| **S1-J8** | **地圖初稿**：1 m 格、`floor: 0`、外牆 6 m 高的一間屋子（外側 18 × 14 m，屋內 16 × 12 m；實作時把牆從 3 m 加高到 6 m：4 m 的平台上跳起來不會翻出牆）＋一座 4 m 高的平台與一道 1 m 一階的台階（測「從高處跳下不扣血」）；`gyo_voxel_map_editor import-boxes` → `build-map`；來源放主 checkout 的 `build/art-source/object_fps_pvp/maps/`（不進 git，照既有 README）。出生點 4 個、彼此相鄰 | D10；Goxel 圖到了用 `import-gox` 換掉，arena 與 scene 的座標跟著調 |
+
+### 3.3 範圍與不碰
+
+**範圍**：
+
+- 規則：`harm`（場地）、`teammates`（隊伍規則）兩個選填種類，進 `rulesDigest`（tag 加一）；`rules/harm_players.json`、`rules/harm_none.json`、`rules/teammates_friendly_fire.json`；`stages/field.json`、`stages/training.json` 加 `harm`；`team_rules/survival.json` 加 `teammates`；新場地 `stages/safehouse.json`。`MovePlayers`（落下）與 `JudgeShots`（射中玩家）照它們。
+- scene：`merchants`、`stash`、`deploy` 三種（讀檔、放置、`sceneDigest`）；scene 格式文件加三種與 id 的分配。
+- 全員出發：`DeployGate` 的 System（權威端，`JudgeInteractions` 之後）、`DeployState` 複製、`LegEnd`；Match 的 `EndRound`；Client 的快照帶三種物件與 `LegEnd`、畫面的盒子、出發點的提示、單人的回單人房。
+- 資料：arena `maps/safehouse_team.json`（地圖資產初稿、目錄登記）、`scenes/safehouse_team.json`、遠征 `expeditions/safehouse_team.json`（id 與 arena 相同，照 E1-J1；排在清單最後：排在前面會改變既有 UI 測試「按鍵選第幾張圖」的輸入）。
+- 測試支援（輸入與 harness，不改判定）：`PlayedMatch` 可指定場地、`Session` 可關掉一個 Client、`BuildClient` 可指定場地、client 測試的 `Setup` 讓另一個 Client 照 Match 的場地建。
+- 文件：scene 格式、遊戲流程宣告（安全屋一段）、本宣告的現況、dev_log。
+
+**不碰**：換段（E2）；撤離點、回程、結算彈框（S2）；商店頁、商人資料（S3）；倉庫頁（S4）；Gateway 的協議；Engine。
+
+### 3.4 判定、測試、突變
+
+測試標籤 `[pvp-safe-…]`；突變 id `pvp-safe-…`。
+
+| 判定 | 測試 | 突變 |
+|---|---|---|
+| S1-a `harm`、`teammates` 照格式讀（每種錯一案）；沒寫的照預設（受傷、有友傷）；值進 `rulesDigest`（沒寫和明寫預設值同一個 digest） | `world: harm and teammates: …` | `pvp-safe-harm-strict`、`pvp-safe-harm-default-unhurt`、`pvp-safe-teammates-default-off`、`pvp-safe-harm-not-in-digest`、`pvp-safe-teammates-not-in-digest` |
+| S1-b 出貨：`field`、`training` 受傷、`safehouse` 不受傷也不收；`survival` 有友傷；遠征 `safehouse_team`（名字「セーフハウス」）是一段、`after_last: leave` | `world: safehouse: the shipped stage, team rule and expedition` | 讀取的突變涵蓋 |
+| S1-c 不受傷的場地：落下不扣血、射中不扣血；受傷的場地照舊 | `world: safehouse: a stage where players take no damage…`（Local World 與 Match） | `pvp-safe-landing-hurts`、`pvp-safe-shot-hurts` |
+| S1-d 沒有友傷：一名玩家射中另一名不扣血；有友傷照舊 | `world: teammates: without friendly fire…` | `pvp-safe-friendly-fire-ignored` |
+| S1-e 三種 scene 物件照格式讀（每種錯一案）、兩端同號放下（`Interactable`、碰撞體、種類元件）、進 `sceneDigest`（顏色不進） | `world: scene: merchants, stash and deploy…` | `pvp-safe-merchant-id-unread`、`pvp-safe-fixture-not-interactable`、`pvp-safe-fixture-color-in-digest` |
+| S1-f 全員出發：兩人只有一人按 → 沒結束、兩端都是 `1/2`；兩人都按 → 結束、兩人的這一局都結算（`SettleRounds`，玩家離開 Match；`CarriedOut` 到 Client 由 S1-g 的回大廳驗）；保留座位中的不擋（它的這一局也結束）；離開的不算；只增不減 | `world: deploy: …`（Match 數案、Local 一案） | `pvp-safe-deploy-counts-vacant`、`pvp-safe-deploy-one-enough`、`pvp-safe-deploy-toggles`（實作時由 `-not-once` 改名：守的是「再按一次不取消」）、`pvp-safe-deploy-no-end-round`、`pvp-safe-deploy-state-not-sent` |
+| S1-g Client：多人兩人都出發 → 都回大廳、存檔逐位元組不變；單人出發 → 回單人房、存檔不變；提示顯示人數；三種物件畫成盒子 | `client: safehouse: …` | `pvp-safe-solo-leg-end-ignored`、`pvp-safe-prompt-no-count`、`pvp-safe-fixtures-not-drawn`、`pvp-safe-prompt-stale`（審查 6 後加） |
+
+### 3.5 停止條件
+
+- 為了通過要改既有測試的判定（不是輸入資料）→ 停。
+- 核心 PvP（`field`＋生存）的權威 digest 逐位元變了以外的行為改變（`rulesDigest` 因新種類而變是預期的；比對的值兩端一起變）→ 停。
+- 要用實機、或要使用者決定的事 → 停，報主會話。
+- 估時 12～16 h（#414）；超過 1.5 倍停下回報。
+
+### 3.6 改判定的檢證（既有測試的改動）
+
+三處都是「出貨的內容是什麼」的斷言（出貨資料多了一個場地、一張 arena、一個遠征），不是機制的判定；照 T 的 2.7 節同一種處理記下。主會話已確認不算改判定（HANDOFF `v8-arch-gyo2-safehouse-s1-shipped-asserts`：原本守的性質都還在，新增的值由 S1-b 守）。
+
+| 改了什麼 | 為什麼 | 守的性質與誰繼續守 |
+|---|---|---|
+| `RuleLayerTests` 出貨場地：2 個 → 3 個，第三個是 `safehouse`（`[pvp-stage-shipped]` 一案） | 出貨多了 `stages/safehouse.json` | 「第一個是 `training`（沒說時玩它）」「`field` 第二」不變；`safehouse` 的值由 S1-b 守 |
+| `ArenaTests` 出貨 arena：6 張 → 7 張，最後一張是 `safehouse_team.json`，`kiriyu_incident_250m.json` 仍在第 6 張 | 出貨多了 `maps/safehouse_team.json`（排最後） | 「每張都讀得進、有出生點與地圖」照舊逐張檢查 |
+| `ExpeditionTests` 出貨遠征：每段的場地除了「訓練圖 → `training`、其他 → `field`」，加上「`safehouse_team` → `safehouse`」 | 出貨多了安全屋的遠征 | 「遠征＝arena、id 相同、一段、順序相同、`leave`」不變（E1-J1；所以安全屋的遠征 id 用 `safehouse_team`）；安全屋的場地由 S1-b 守 |
+
+### 3.7 純粹 Code Review 的處理
+
+Fable 5.2／high，只給 git 範圍 `03de4c099..e06088e66`。12 條，沒有確定的 bug。
+
+| # | 指出的 | 處理 | 理由 |
+|---|---|---|---|
+| 1 | 段結束後的政策兩端各寫一份、`after_last`／多段沒人讀；`LegEnd{reached, settled}` 兩個 bool 有不可能的狀態；段結束後才入座的人收不到 `EndRound` | **部分採用**：`LegEnd` 只留 `ended`；`EndLeg` 每一步對還在的玩家寫 `EndRound`（結算的人在那一步就離開，所以不重複；之後才入座的人也走）。這條「之後才入座」沒有專用測試。「段結束後做什麼」的共用決策與 `after_last` 的執行期讀者**不採用** | E1-P4 定第一期 `after_last` 只讀、只驗值，換段是 E2；在載入時拒絕多段會推翻 E1 的格式決定 |
+| 2 | `friendly_fire` 沒有隊伍概念、和 `harm` 對射擊效果重疊；`JudgeShots` 的紀錄寫兩次 | **部分採用**：判斷抽成 `LandingHurts`、`ShotHurtsPlayers` 兩個函式，傷害點只呼叫它們；`JudgeShots` 的紀錄只在尾端寫一次。名字不改 | 一場 Match 的玩家＝一個房間＝一隊（S1-J3）；名字照 #414 第 5.3 節，合作的隊伍規則到了才會有「隊」以外的玩家 |
+| 3 | 物件的種類有三份表示（scene 種類、三個元件、Client 的 enum），`Gather` 用 `if constexpr` 分支 | **不採用**（記下） | 共用的 `FixtureShape` 元件要由三個獨立的 scene 種類共同登記，現在 scene 種類表沒有共用的登記處（實作時碰過）；S3、S4 加上商人與倉庫箱的讀者時再一起看 |
+| 4 | 「立在地上的盒子」和靶子重複；物件不是 occluder | **部分採用**：`GatherOccluders` 加上三種物件（聲音與頭頂名字的遮擋和靶子一致）。和靶子共用的盒子型別**不採用** | 抽共用型別要動靶子的讀檔與 digest，超出 S1；記成後續 |
+| 5 | 提示用 `after` 名單串起來 | **不採用**（記下） | 既有的串法（門 → 撿取），S1 只接在尾端；改成 set 是 Client 提示整體的整理 |
+| 6 | Match 不送時，出發口的人數停在舊值 | **採用**：快照沒帶就清空，提示消失（和門一樣）；client 測試加一段、突變 `pvp-safe-prompt-stale` | — |
+| 7 | `DeployState` 在每個出發口各一份；沒有出發口的場景也註冊 System | **不採用** | 出發口是畫面上的東西，人數跟著它複製最直接；空跑的 System 只看一個空查詢 |
+| 8 | 商人 id、商人與倉庫箱沒有讀者 | **不採用** | 讀者是 S3（商人卡）與 S4；畫面與擋路是 S1 的範圍（S1-J4） |
+| 9 | 規則 parser 重複、`0` 沒有名字 | **部分採用**：加 `kNoEnd`（`damage`、`harm`、`teammates`）。parser 共用**不採用** | 各檔的錯誤訊息與型別各自；共用的收益小 |
+| 10 | `EndSoloGame` 寫檔又組字串 | **不採用** | 延續既有的撤離結算（`Evacuate`），S1 只把它抽出來共用 |
+| 11 | 種類名風格、`ReadDeploy` 再包一層、`"SettleRounds"` 字面 | **不採用** | 種類名在出貨 scene 裡（改名要改資料）；其餘是既有寫法 |
+| 12 | 機制測試綁出貨內容；參數列長；缺三個分支 | **部分採用**：出發口的機制測試改用測試自己的 scene（一個出發口）；`SafehouseArena`、Local World 的建法各收成一處；補「不受傷也照樣掉出地圖死」「沒有友傷時落下照樣扣血」「一人已出發、另一人斷線 → 結束」。長參數列**不採用** | 參數列是既有的 harness 形狀，整理不屬 S1 |

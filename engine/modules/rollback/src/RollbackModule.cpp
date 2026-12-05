@@ -51,12 +51,12 @@ void RollbackModule::Build(Orchestration::WorldSetup& setup) {
         r.Message<RollbackAbandoned>({.name = "RollbackAbandoned"});
         r.Component<KeepThroughRollback>({.name = "KeepThroughRollback"});
         Kernel::SystemOptions decide;
-        decide.name = "RunRollback";
+        decide.name = std::string(RunRollbackSystem::kName);
         decide.mounts.push_back(Kernel::Mount{frame, options->decideStage, {}, {}, {}, {}});
         r.AddSystem<&RunRollback>(decide);
         Kernel::SystemOptions send;
         send.name = "SendRollbackNotes";
-        send.mounts.push_back(Kernel::Mount{frame, options->decideStage, {}, {"RunRollback"}, {}, {}});
+        send.mounts.push_back(Kernel::Mount{frame, options->decideStage, {}, {RunRollbackSystem{}}, {}, {}});
         r.AddSystem<&SendRollbackNotes>(send);
         Kernel::SystemOptions correct;
         correct.name = "CorrectFrame";

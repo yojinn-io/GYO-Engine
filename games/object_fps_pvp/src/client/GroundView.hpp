@@ -12,17 +12,18 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
 
 // Frame World: an item on the ground as shown (its name, count and whether it fits, for the prompt).
 struct ShownGroundItem final {
+    static constexpr bool kInSummary = false;
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
 };
-void HashValue(K::Hasher&, const ShownGroundItem&);
 
 // Of the Sim (or Solo) World, for its picture: every item with OnGround, by ascending id.
 [[nodiscard]] std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world);
@@ -34,7 +35,9 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot);
 void RegisterGroundViewTypes(O::WorldSetup& setup);
 void BuildGroundView(O::WorldSetup& setup);
 
-// The name PromptPickups is mounted with (ShowHud runs after it).
-inline constexpr const char* kPromptPickups = "object_fps_pvp.PromptPickups";
+// PromptPickups as an order target (ShowHud runs after it).
+struct PromptPickupsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PromptPickups";
+};
 
 } // namespace object_fps_pvp::client

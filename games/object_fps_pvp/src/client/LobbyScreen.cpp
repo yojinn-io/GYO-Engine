@@ -27,12 +27,17 @@ namespace WT = GYO::Engine::WorldTime;
 
 namespace {
 
+struct LobbyActionsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.LobbyActions";
+};
+
 constexpr std::int64_t kListEvery = 1'000'000'000;
 // The rows the document's list shows (pvp_lobby.json: room_list's max_items).
 constexpr std::size_t kRows = 6;
 
 // The lobby's own state.
 struct LobbyState final {
+    static constexpr bool kInSummary = false;
     std::vector<Room> rooms;
     std::uint64_t picked = 0;  // the room picked, by id (0: none); found again in each new list
     // The new room's team rule (an index into choices.teamRules) and map (an index into choices.expeditions: any team rule
@@ -44,7 +49,6 @@ struct LobbyState final {
     bool asking = false;                 // a join or a creation is going
     std::string gateway;                 // its address, for the player's words
 };
-void HashValue(K::Hasher&, const LobbyState&) {}
 
 // The rows shown, and where the picked room is among them.
 std::size_t Shown(const LobbyState& state) { return std::min(state.rooms.size(), kRows); }
@@ -162,8 +166,8 @@ K::SystemResult LobbyGateway(K::Res<WT::RealTime> time, K::ResMut<LobbyState> st
 void BuildLobby(O::WorldSetup& setup, const ScreenChange& change, const GatewayContext& context) {
     K::Registrar& r = setup.Registrar();
     r.Resource<LobbyState>({.name = "object_fps_pvp.LobbyState"});
-    r.AddSystem<&LobbyActions>(InScreenUpdate("object_fps_pvp.LobbyActions"));
-    r.AddSystem<&LobbyGateway>(InScreenUpdate("object_fps_pvp.LobbyGateway", {"object_fps_pvp.LobbyActions"}));
+    r.AddSystem<&LobbyActions>(InScreenUpdate(std::string(LobbyActionsSystem::kName)));
+    r.AddSystem<&LobbyGateway>(InScreenUpdate("object_fps_pvp.LobbyGateway", {LobbyActionsSystem{}}));
     setup.Prepare([change, context, savePath = SavePath(context.dataDirectory)](K::World& w) -> Base::Result<void, O::OrchestrationError> {
         LobbyState state;
         state.choices = context.choices;

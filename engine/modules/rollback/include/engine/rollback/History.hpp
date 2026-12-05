@@ -11,7 +11,6 @@
 // starts from). The history is a cache to rebuild, not simulation state: its
 // hash function hashes nothing (authority-rollback declaration 3.3).
 
-#include "engine/kernel/Hash.hpp"
 #include "engine/kernel/Params.hpp"
 #include "engine/rollback/Inbox.hpp"
 
@@ -363,6 +362,7 @@ private:
 
 // The World Resource the official strategy keeps its history in.
 struct RollbackHistory {
+    static constexpr bool kInSummary = false;
     std::vector<std::unique_ptr<ColumnHistoryBase>> columns;
     std::vector<std::unique_ptr<InputHistoryBase>> inputs;
     // The alive set after each recorded tick.
@@ -404,7 +404,5 @@ struct RollbackHistory {
         return found;
     }
 };
-
-inline void HashValue(Kernel::Hasher&, const RollbackHistory&) {}
 
 } // namespace GYO::Engine::Rollback

@@ -1,8 +1,9 @@
 # Tests of the render Module and render_world (docs/architecture/target/v2/render.zh-Hant.md, RD-1 to RD-4). Data and
 # arithmetic only: no backend, no GPU (the 2D pass on a GPU is sdl_gpu's test, label gpu).
-add_executable(gyo_render_tests TestMain.cpp RenderTests.cpp TonemappingTests.cpp RenderWorldTests.cpp Pipeline2dTests.cpp Pipeline3dTests.cpp PipelineWorldTests.cpp VisibilityTests.cpp ShaderDataTests.cpp MaterialFileTests.cpp LightingTests.cpp ShadowTests.cpp)
+add_executable(gyo_render_tests TestMain.cpp RenderTests.cpp TonemappingTests.cpp RenderWorldTests.cpp Pipeline2dTests.cpp Pipeline3dTests.cpp PipelineWorldTests.cpp VisibilityTests.cpp ShaderDataTests.cpp MaterialFileTests.cpp LightingTests.cpp ShadowTests.cpp
+    EffectsTests.cpp EffectRenderTests.cpp)
 target_link_libraries(gyo_render_tests PRIVATE GYO::Render GYO::RenderWorld GYO::WorldRender GYO::CameraRender GYO::SpriteRender GYO::MeshRender
-    GYO::Visibility GYO::EntityIds gyo_test_support doctest::doctest)
+    GYO::EffectRender GYO::WorldTime GYO::Visibility GYO::EntityIds gyo_test_support doctest::doctest)
 # The asset path of sprite_render reads a real PNG through world_asset (the store's test executor and content).
 target_link_libraries(gyo_render_tests PRIVATE GYO::WorldAsset GYO::Image GYO::Model)
 target_include_directories(gyo_render_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tests/common/asset" "${GYO_REPOSITORY_ROOT}/tests/common/world_asset")
@@ -26,7 +27,11 @@ add_test(NAME render.visibility COMMAND gyo_render_tests "--test-case=visibility
 add_test(NAME render.shader_data COMMAND gyo_render_tests "--test-case=render shader data:*")
 # Named parameters and material files (render-pipeline declaration 18).
 add_test(NAME render.material COMMAND gyo_render_tests "--test-case=render material:*")
-set_tests_properties(render.data render.world render.pipeline2d render.extract render.pipeline3d render.visibility render.shader_data render.material PROPERTIES LABELS "cpu" TIMEOUT 60
+# effect_render in a render World (render-effects declaration E.4.3 P4, E.5.3 T2): its particles and trails, their state
+# and its queued draws.
+add_test(NAME effect_render.module COMMAND gyo_render_tests "--test-case=effect_render:*")
+set_tests_properties(render.data render.world render.pipeline2d render.extract render.pipeline3d render.visibility render.shader_data render.material
+    effect_render.module PROPERTIES LABELS "cpu" TIMEOUT 60
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 
 include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")
@@ -41,6 +46,10 @@ function(gyo_expect_render_links)
     gyo_expect_links(gyo_camera_render GYO::Base GYO::Kernel GYO::Orchestration GYO::Render GYO::RenderWorld)
     gyo_expect_links(gyo_sprite_render GYO::Base GYO::CameraRender GYO::Kernel GYO::Orchestration GYO::Render GYO::RenderWorld)
     gyo_expect_links(gyo_mesh_render GYO::Base GYO::CameraRender GYO::Kernel GYO::Orchestration GYO::Render GYO::RenderWorld)
+    # render-effects declaration E.2 point 1: effect_render links the render World's units before it, and world_time
+    # for the source's VirtualTime (a type it reads).
+    gyo_expect_links(gyo_effect_render GYO::Base GYO::CameraRender GYO::Kernel GYO::MeshRender GYO::Orchestration GYO::Render GYO::RenderWorld
+                     GYO::WorldTime)
     # big-map declaration K4: the visibility Module links render, transform and camera (types and set names) and the
     # core; no render World unit.
     gyo_expect_links(gyo_visibility GYO::Base GYO::Camera GYO::Kernel GYO::Math GYO::Orchestration GYO::Render GYO::Transform)

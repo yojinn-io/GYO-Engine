@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "clips": {
+    "Idle": { "model_asset_id": "object_fps_pvp.model.animation.fists.viewmodel.idle", "clip": "Punch_Idle" },
+    "Shoot": [
+      { "model_asset_id": "object_fps_pvp.model.animation.fists.viewmodel.punch_left", "clip": "Punch_Attack_Left" },
+      { "model_asset_id": "object_fps_pvp.model.animation.fists.viewmodel.punch_right", "clip": "Punch_Attack_Right" }
+    ]
+  },
+  "seconds": { "Shoot": 0.5 }
+}
