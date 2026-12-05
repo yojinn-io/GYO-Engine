@@ -138,3 +138,5 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4 統合卡）。分支 `claude/g
 ## L1
 
 - dispatch run `47386441583`（head `c317f0a99`）：檢證後的修正推上去時被取消（同一個 concurrency group）。
+- dispatch run `47387744728`（head `4ad743568`，檢證後的修正）：通過；linux-x64、windows-x64、macos-arm64 三個 L1 job 都是 success。
+- dispatch run `47506261218`（head `1c1e37ef5`，merge `gyo2` 之後）：通過；linux-x64、windows-x64、macos-arm64 三個 L1 job 都是 success，CI gate success。
