@@ -1,7 +1,8 @@
 # Applies GYO's patches (patches/*.patch, in name order) to the fetched SDL
 # source. FetchContent may run the patch step again on a tree it already
 # patched, so a patch that is already applied is skipped.
-# Inputs: SOURCE_DIR, PATCH_DIR, GIT_EXECUTABLE.
+# Inputs: SOURCE_DIR, PATCH_DIR, GIT_EXECUTABLE (PATCH_DIGEST is unused here: it
+# only makes the patch command change with the patches).
 #
 # The source is an unpacked release archive, not a clone, and it lies inside
 # the build tree, which may itself be inside a git work tree (build/target is
