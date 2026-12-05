@@ -384,11 +384,12 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     return product;
 }
 
-// adjust: the test's own additions to the client World (its Systems around the game's).
+// adjust: the test's own additions to the client World (its Systems around the game's); stage: the stage it plays (an
+// index into the content's stages: the Match's).
 inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameContent> content, std::shared_ptr<N::Link> link,
                                                const std::uint64_t userId, std::function<N::NetTime()> clock,
                                                const std::size_t arena = 0, const std::size_t teamRules = 0,
-                                               const std::function<void(O::WorldDescription&)>& adjust = {}) {
+                                               const std::function<void(O::WorldDescription&)>& adjust = {}, const std::size_t stage = 0) {
     O::ProductDescription description;
     description.name = "pvp-client";
     N::NetProductOptions net;
@@ -397,7 +398,8 @@ inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameCon
     net.clock = std::move(clock);
     description.options.Set(net);
     ReadShippedMaps(description);
-    O::WorldDescription world = Stepped(PW::ClientWorld({.content = std::move(content), .arena = arena, .teamRules = teamRules, .localUser = userId}));
+    O::WorldDescription world =
+        Stepped(PW::ClientWorld({.content = std::move(content), .arena = arena, .teamRules = teamRules, .stage = stage, .localUser = userId}));
     // Whom it connects to (net-connect-target: a client World's NetConnectTarget, put by its prepare function).
     world.prepare.push_back([target = N::NetConnectTarget{N::MemoryLink::EndpointA(), userId, {}}](K::World& w) -> ::GYO::Engine::Base::Result<void, O::OrchestrationError> {
         w.SetResource(target);
@@ -485,10 +487,18 @@ struct Session {
     }
     K::World& Match() { return GameWorld(*match); }
     K::World& Client(const std::size_t i) { return GameWorld(*clients[i]); }
+    // Client i closes (as a program whose window closes): the Match sees the connection end at once; its frames run
+    // without it.
+    void Close(const std::size_t i) {
+        auto* service = clients[i]->Buffer().Find<N::NetService>();
+        service->Close();
+        service->Flush(service->Now(), N::Stamp{});
+        clients[i].reset();
+    }
     // One frame everywhere; inputs[i] (when given) is client i's input for its next step.
     void Frame(const std::vector<std::optional<PW::PlayerInput>>& inputs = {}) {
         for (std::size_t i = 0; i < clients.size(); ++i) {
-            if (i < inputs.size() && inputs[i]) {
+            if (clients[i] && i < inputs.size() && inputs[i]) {
                 if (auto* local = N::LocalInput<PW::PlayerInput>(Client(i))) {
                     const auto target = static_cast<std::uint32_t>(TickOf(Client(i)) + 1);
                     local->Set(target, *inputs[i], N::ViewTime{target, 0});
@@ -496,7 +506,9 @@ struct Session {
             }
         }
         REQUIRE(static_cast<bool>(match->RunFrame()));
-        for (auto& client : clients) REQUIRE(static_cast<bool>(client->RunFrame()));
+        for (auto& client : clients) {
+            if (client) REQUIRE(static_cast<bool>(client->RunFrame()));
+        }
         for (auto& link : links) link.first.Advance();
         *clock += Ms(16);
     }
@@ -513,6 +525,13 @@ inline PW::RuleTables MatchTables(const PW::GameContent& content, const std::siz
 // What a Match plays on an arena of a content with its first team rule.
 inline PW::GameRules MatchRules(const PW::GameContent& content, const std::size_t arena = 0) {
     return PW::GameRulesOf(content, MatchTables(content), arena);
+}
+
+// The shipped safehouse arena (an index into the shipped content's arenas).
+inline std::size_t SafehouseArena() {
+    const auto arena = ShippedContent()->FindArena("safehouse_team");
+    REQUIRE(arena.has_value());
+    return *arena;
 }
 
 // The shipped survival team rule (an index into the shipped content's teamRules).
@@ -725,11 +744,13 @@ struct PlayedMatch {
     K::EntityId next = 5'000'001;
     K::EntityId nextItem = 6'000'001;
 
-    // wrap: the test's own registrations around the Match's World.
+    // wrap: the test's own registrations around the Match's World; stage: the stage it plays (an index into the
+    // content's stages).
     PlayedMatch(std::shared_ptr<const PW::GameContent> content, const std::size_t teamRules, const std::size_t arena = 0,
-                const std::function<O::WorldDescription(O::WorldDescription)>& wrap = {}) {
+                const std::function<O::WorldDescription(O::WorldDescription)>& wrap = {}, const std::size_t stage = 0) {
+        const auto onStage = [stage](PW::WorldOptions& options) { options.stage = stage; };
         product = BuildMatch(std::move(content), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                             [c = clock] { return *c; }, arena, {}, 60, teamRules, {}, LoadoutForUsers(), {}, wrap);
+                             [c = clock] { return *c; }, arena, {}, 60, teamRules, {}, LoadoutForUsers(), onStage, wrap);
         Run(1);
     }
     K::World& World() { return GameWorld(*product); }

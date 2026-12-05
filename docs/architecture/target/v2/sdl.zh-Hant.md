@@ -65,6 +65,7 @@ plugins/<名>/
 | 補丁 | 缺陷 | 移除條件 |
 |---|---|---|
 | `gyo-cocoa-ime-composing-keydown` | macOS：組字中，輸入法處理一個鍵卻沒改組字時，SDL 照樣送出按下（日文輸入法的第一個 Return 只確定候選字），程式中途收到 Return。補丁讓組字中按下的鍵不送給程式，除非輸入法把它當命令轉出（`doCommandBySelector:`），同 winit。由來：master `f775acb2`（`v8-tool-ui-editor-ime-enter`） | SDL 上游修好；或升版後補丁上不去（先在新版重現缺陷，再移植補丁） |
+| `gyo-cocoa-fullscreen-fail-state` | macOS：進入全螢幕空間被拒時（例如同時有兩個程式要進全螢幕），SDL 沒有清掉「轉換中」的狀態，之後視窗大小的改變都不送 `PIXEL_SIZE_CHANGED`。畫面被拉伸到視窗實際的大小，UI 的命中版面卻停在舊的大小，點擊座標偏移。補丁在 `windowDidFailToEnterFullScreen` 清掉轉換狀態。由來：上游 `1a9801a16`（release-3.4.14 起），GYO2 `v8-arch-gyo2-sdl-fullscreen-fail`（dev_log `2026_12_05_gyo2_client_cursor_ui`） | 升到 3.4.14 以上（上游已含，補丁拿掉） |
 
 ### 升版
 
