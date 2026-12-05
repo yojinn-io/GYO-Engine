@@ -59,9 +59,9 @@ struct EffectRenderStatusLink final {
     EffectRenderStatus* status = nullptr;
 };
 
-// An effect's material: its entity's MeshMaterial3d (a material file's asset not loaded yet: nullopt, not drawn this
+// An effect's material: its entity's EffectMaterial3d (a material file's asset not loaded yet: nullopt, not drawn this
 // frame), else the built-in unlit one, white, straight alpha (as a Sprite's).
-std::optional<Render::Material3d> SourceMaterial(const Render::MeshMaterial3d* given, const WorldAsset::AssetView* view, bool& fromContent) {
+std::optional<Render::Material3d> SourceMaterial(const Render::EffectMaterial3d* given, const WorldAsset::AssetView* view, bool& fromContent) {
     fromContent = false;
     if (given != nullptr && !given->file.Id().Empty()) {
         const Render::Material3d* loaded = view != nullptr ? view->Get(given->file) : nullptr;
@@ -89,9 +89,9 @@ struct MaterialTables final {
 
 // An effect's material as this frame draws it; one without a vertex stage of its own takes vertexShader (the Engine's
 // for the effect).
-EffectMaterial ExtractEffectMaterial(const Render::MeshMaterial3d* given, const WorldAsset::AssetView* view, const std::string_view vertexShader,
+ExtractedEffectMaterial ExtractEffectMaterial(const Render::EffectMaterial3d* given, const WorldAsset::AssetView* view, const std::string_view vertexShader,
                                      const MaterialTables& tables) {
-    EffectMaterial out;
+    ExtractedEffectMaterial out;
     bool fromContent = false;
     const std::optional<Render::Material3d> material = SourceMaterial(given, view, fromContent);
     if (!material) return out;
@@ -113,7 +113,7 @@ EffectMaterial ExtractEffectMaterial(const Render::MeshMaterial3d* given, const 
 std::uint32_t LayersOf(const Render::RenderLayers* given) { return given != nullptr ? given->mask : Render::RenderLayers{}.mask; }
 
 SystemResult ExtractEffects(Kernel::Extract<Kernel::Read<Render::ParticleEmitter>> emitters, Kernel::Extract<Kernel::Read<Render::Trail>> trails,
-                            Kernel::Extract<Kernel::Read<Render::MeshMaterial3d>> meshMaterials,
+                            Kernel::Extract<Kernel::Read<Render::EffectMaterial3d>> materials,
                             Kernel::Extract<Kernel::Read<Transform::GlobalTransform>> globals,
                             Kernel::Extract<Kernel::Read<Render::RenderLayers>> layers, Kernel::ExtractRes<WorldAsset::AssetView> assets,
                             Kernel::ExtractRes<WorldTime::VirtualTime> time, Kernel::ResMut<ExtractedEffects> out,
@@ -134,7 +134,7 @@ SystemResult ExtractEffects(Kernel::Extract<Kernel::Read<Render::ParticleEmitter
         e.emitter = emitter;
         e.world = g->matrix;
         e.layers = LayersOf(layers.Get(id));
-        e.material = ExtractEffectMaterial(meshMaterials.Get(id), view, FacingVertexShader(emitter.facing), tables);
+        e.material = ExtractEffectMaterial(materials.Get(id), view, FacingVertexShader(emitter.facing), tables);
         extracted.emitters.push_back(std::move(e));
     });
     trails.ForEach([&](const Kernel::EntityId id, const Render::Trail& trail) {
@@ -145,7 +145,7 @@ SystemResult ExtractEffects(Kernel::Extract<Kernel::Read<Render::ParticleEmitter
         t.trail = trail;
         t.position = Math::TransformPoint(g->matrix, Math::Vec3{});
         t.layers = LayersOf(layers.Get(id));
-        t.material = ExtractEffectMaterial(meshMaterials.Get(id), view, Render::ShaderAbi::ShaderName(Render::ShaderAbi::kTrailVertexSource), tables);
+        t.material = ExtractEffectMaterial(materials.Get(id), view, Render::ShaderAbi::ShaderName(Render::ShaderAbi::kTrailVertexSource), tables);
         extracted.trails.push_back(std::move(t));
     });
     out.Get() = std::move(extracted);
@@ -189,7 +189,7 @@ bool SphereInFrustum(const Math::Frustum& frustum, const Math::Vec3 centre, cons
 }
 
 // A draw of an effect standing at origin, in its material.
-Render::Queued3dDraw EffectDraw(const std::uint64_t entity, const Math::Vec3 origin, const EffectMaterial& material) {
+Render::Queued3dDraw EffectDraw(const std::uint64_t entity, const Math::Vec3 origin, const ExtractedEffectMaterial& material) {
     Render::Queued3dDraw draw;
     draw.entity = entity;
     draw.origin = origin;
